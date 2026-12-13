@@ -23,6 +23,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "../base/xdefs.h"
+#include "../base/xstable_id.h"
 #include "../base/xio_policy.h"
 
 struct XrModule;
@@ -46,8 +47,16 @@ XR_FUNC const XrStdlibSourceDescriptor *xr_stdlib_source_descriptor(const char *
 // Returns NULL if module not found.
 XR_FUNC const char *xr_get_embedded_stdlib(const char *module_name);
 
+/* A single immutable build row binds exact source bytes to their module
+ * fingerprint. A disk file or overlay at the same path has no such proof. */
+typedef struct {
+    const char *logical_path;
+    const char *text;
+    XrFingerprint fingerprint;
+} XrStdlibLogicalSource;
+
 /* Resolve an exact logical source path without publishing a namespace entry. */
-XR_FUNC const char *xr_get_embedded_stdlib_source(const char *logical_path);
+XR_FUNC const XrStdlibLogicalSource *xr_get_embedded_stdlib_source(const char *logical_path);
 
 // Install the generated native entries a module declares.
 // A module that declares none succeeds without adding exports.

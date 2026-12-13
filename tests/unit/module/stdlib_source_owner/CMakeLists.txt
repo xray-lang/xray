@@ -17,12 +17,14 @@ file(GLOB_RECURSE generator_inputs CONFIGURE_DEPENDS
 add_custom_command(OUTPUT "${generated}"
     COMMAND ${Python3_EXECUTABLE} -X utf8 "${XR_ROOT}/scripts/generate_stdlib_embedded.py"
         --root "${XR_ROOT}" --source-output "${generated}"
+        --submodule-source "${XR_ROOT}/stdlib/path/_lexical.xr"
         "${XR_ROOT}/stdlib/io/io.xr" "${XR_ROOT}/stdlib/path/path.xr"
     DEPENDS "${XR_ROOT}/scripts/generate_stdlib_embedded.py" ${generator_inputs}
-        "${XR_ROOT}/stdlib/stdlib_boundary.toml"
+        "${XR_ROOT}/stdlib/stdlib_boundary.toml" "${XR_ROOT}/stdlib/path/_lexical.xr"
         "${XR_ROOT}/stdlib/io/io.xr" "${XR_ROOT}/stdlib/path/path.xr"
     VERBATIM)
 add_executable(test_stdlib_source_owner ../test_stdlib_source_owner.c
+    "${XR_ROOT}/src/module/xmodule_fingerprint.c"
     "${XR_ROOT}/src/module/stdlib_embedded.c" "${XR_ROOT}/src/base/xsha256.c" "${generated}")
 target_include_directories(test_stdlib_source_owner PRIVATE "${XR_ROOT}/src" "${CMAKE_CURRENT_BINARY_DIR}/generated")
 if(MSVC)

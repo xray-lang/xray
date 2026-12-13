@@ -5,6 +5,7 @@
  * Licensed under the MIT License
  */
 #include "module/xmodule_identity.h"
+#include "module/xstdlib_embedded.h"
 #include "../../xir/xir_construction_fixture.h"
 #include "module/xmodule_graph.h"
 #include "module/xlockfile.h"
@@ -264,6 +265,58 @@ static void many_modules(void) {
     }
     puts("module: 21-file growth keeps source edges valid; actual spec resize OOM cleaned with physical zero PASS");
 }
+static void stdlib_fingerprints(void) {
+    const char *logical = "path/_lexical.xr";
+    const XrStdlibLogicalSource *embedded = xr_get_embedded_stdlib_source(logical);
+    const char overlay[] = "export const origin = 2\n";
+    CHECK(embedded);
+    char path[4096];
+    int written = snprintf(path, sizeof(path), "%s/%s", root_path, logical);
+    CHECK(written > 0 && (size_t)written < sizeof(path));
+    enum { IMPORT, INCLUDE, DISK, OVERLAY };
+    for (int mode = IMPORT; mode <= OVERLAY; ++mode) {
+        reset(SIZE_MAX);
+        XrCompileResources *owner = NULL;
+        XrCompilerSession *session = NULL;
+        XrModuleResolver *resolver = NULL;
+        XrModuleGraph *graph = NULL;
+        XrModuleResolverConfig config = {.stdlib_path = mode >= DISK ? root_path : NULL};
+        CHECK(xr_compile_resources_new(&unlimited, &owner) == XR_COMPILE_RESOURCE_OK);
+        CHECK(xr_compile_session_new(owner, &session) == XR_COMPILE_RESOURCE_OK);
+        CHECK(xr_compile_module_resolver_new(owner, &config, &resolver) == XR_MODULE_OK);
+        if (mode == OVERLAY) {
+            XrModuleOverlayInput input = {{XR_MODULE_IDENTITY_STDLIB, "path", root_path},
+                logical, path, overlay, sizeof(overlay) - 1};
+            CHECK(xr_compile_module_resolver_set_overlay(resolver, &input, 1) == XR_MODULE_OK);
+        }
+        CHECK(xr_compile_module_graph_new(owner, session, resolver, &graph) == XR_MODULE_OK);
+        XrModuleIdentityAuthority script = {XR_MODULE_IDENTITY_SCRIPT, NULL, root_path};
+        const char *source = mode == INCLUDE ? "var value = 42\n" : "import \"std/path/_lexical\" as lexical\n";
+        CHECK(xr_compile_module_graph_build_logical_source(graph, &script, "main.xr", main_path, source, NULL) == XR_MODULE_OK);
+        if (mode == INCLUDE) {
+            CHECK(xr_compile_module_graph_include_stdlib_source(graph, "path", logical, NULL) == XR_MODULE_OK);
+            CHECK(xr_compile_module_graph_include_stdlib_source(graph, "path", logical, NULL) == XR_MODULE_OK);
+        }
+        CHECK(graph->spec_count == 2);
+        const XrModuleSpec *spec = &graph->specs[1];
+        const char *expected = mode == OVERLAY ? overlay : mode == DISK ? "export const origin = 1\r\n" : embedded->text;
+        CHECK(spec->source_text != expected && !strcmp(spec->source_text, expected));
+        XrFingerprint content;
+        xr_module_source_fingerprint(expected, &content);
+        CHECK(!memcmp(content.bytes, spec->source_content_fingerprint.bytes, sizeof(content.bytes)));
+        CHECK((memcmp(content.bytes, embedded->fingerprint.bytes, sizeof(content.bytes)) == 0) == (mode < DISK));
+        if (mode == INCLUDE) {
+            XrModuleIdentityAuthority stdlib = {XR_MODULE_IDENTITY_STDLIB, "path", NULL};
+            CHECK(xr_compile_module_graph_include_logical_source(graph, &stdlib, logical, NULL, overlay, NULL) == XR_MODULE_INVALID);
+        }
+        xr_compile_module_graph_free(graph);
+        xr_compile_module_resolver_free(resolver);
+        xr_compile_session_free(session);
+        xr_compile_resources_release(owner);
+        CHECK(!physical_live && !block_count);
+    }
+}
+
 static void catalog_root_spellings(void) {
     char slash_root[4096], wrong_root[4096];
     size_t length = strlen(root_path);
@@ -360,6 +413,7 @@ int main(int argc, char **argv) {
     CHECK(snprintf(cycle_path,sizeof(cycle_path),"%s/cycle_a.xr",root_path) > 0);
     CHECK(snprintf(missing_path,sizeof(missing_path),"%s/missing.xr",root_path) > 0);
     make_packet();
+    stdlib_fingerprints();
     catalog_root_spellings();
     if (argc == 3) {
         for (unsigned kind = 0; kind < 4; ++kind) qualify(kind);

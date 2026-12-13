@@ -7,12 +7,21 @@
  * test_stdlib_source_owner.c - Source metadata without runtime binders
  */
 #include "module/xstdlib_embedded.h"
+#include "module/xmodule_fingerprint.h"
 #include "base/xsha256.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #define CHECK(c) do { if (!(c)) { fprintf(stderr,"%d: %s\n",__LINE__,#c); exit(1); } } while (0)
 
+static const char *logical_source(const char *path) {
+    const XrStdlibLogicalSource *row=xr_get_embedded_stdlib_source(path);
+    CHECK(row && row->text && !strcmp(row->logical_path,path));
+    XrFingerprint computed;
+    xr_module_source_fingerprint(row->text,&computed);
+    CHECK(!memcmp(row->fingerprint.bytes,computed.bytes,sizeof(computed.bytes)));
+    return row->text;
+}
 static void source_identity(const char *name) {
     const XrStdlibSourceDescriptor *descriptor=xr_stdlib_source_descriptor(name);
     const char *source=xr_get_embedded_stdlib(name);
@@ -26,6 +35,10 @@ static void source_identity(const char *name) {
 }
 int main(void) {
     source_identity("io");source_identity("path");
+    CHECK(logical_source("io/io.xr")==xr_get_embedded_stdlib("io"));
+    CHECK(logical_source("path/path.xr")==xr_get_embedded_stdlib("path"));
+    CHECK(logical_source("path/_lexical.xr") && !xr_get_embedded_stdlib("_lexical"));
+    CHECK(!xr_get_embedded_stdlib_source("path/path") && !xr_get_embedded_stdlib_source(NULL));
     const XrStdlibSourceDescriptor *io=xr_stdlib_source_descriptor("io");
     CHECK(io && io->has_native_entries);
     CHECK(!xr_stdlib_source_descriptor("?") && !xr_get_embedded_stdlib("?"));
