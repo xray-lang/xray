@@ -49,6 +49,16 @@ XR_FUNC void xir_compile_view_root_resolver_free(XirViewRootResolver *resolver) 
     if (!resolver) return;
     view_root_resolver_drop(resolver);xr_compile_resources_free(resolver);
 }
+XR_FUNC XrXirStatus xir_compile_view_root_resolver_scope(const XirViewRootResolver *resolver,
+    const XrXirCompileContext *context,const XrXirModule *module,const uint8_t **flags,uint64_t *reserved) {
+    if (!resolver || resolver->busy || !context || !module || !flags || *flags || !reserved)
+        return XR_XIR_BAD_STRUCTURE;
+    const ViewRootCheck *c=&resolver->check;
+    if (c->context!=context || c->module!=module || !resolver->flags || c->flags!=resolver->flags ||
+        !module->types || c->reserved<sizeof(*resolver)+module->types->count) return XR_XIR_BAD_STRUCTURE;
+    if (c->reserved>context->limits.frame_bytes) return XR_XIR_BUDGET;
+    *flags=c->flags;*reserved=c->reserved;return XR_XIR_OK;
+}
 static XrXirStatus view_root_resolver_create(const XrXirCompileContext *context,XirEffectInput input,
     bool verify,XirViewRootResolver **output,XrXirDiagnostic *diagnostic) {
     const XrXirModule *module=input.module;const XrXirConstruction *construction=input.construction;

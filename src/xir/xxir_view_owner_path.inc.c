@@ -108,7 +108,7 @@ XR_FUNC XrXirStatus xir_compile_view_owner_path_possible(const XrXirCompileConte
         status = xir_compile_view_static_flags_new(&limited, module->types, &flags);
     p.may.affine.types = flags;
     if (status==XR_XIR_OK && (!flags || !affine_owner(&p.may.affine,request->owner))) status=XR_XIR_BAD_TYPE;
-    if (status==XR_XIR_OK) status=view_may_allocate(&p.may);
+    if (status==XR_XIR_OK) status=view_may_allocate(&p.may,module->types->count);
     if (status==XR_XIR_OK) status=owner_path_result(&p,&result);
     if (status!=XR_XIR_OK && diagnostic) {*diagnostic=p.may.affine.location;diagnostic->status=status;}
     xr_compile_resources_free(p.may.extra);affine_free(&p.may.affine);

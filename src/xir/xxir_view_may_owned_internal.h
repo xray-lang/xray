@@ -12,6 +12,7 @@
 #ifndef XXIR_VIEW_MAY_OWNED_INTERNAL_H
 #define XXIR_VIEW_MAY_OWNED_INTERNAL_H
 #include "xxir.h"
+#include "xxir_view_roots_internal.h"
 
 typedef struct XrXirViewOwnerSet {
     const uint32_t *values;
@@ -46,7 +47,9 @@ XR_FUNC XrXirStatus xir_compile_view_may_owned_verified(const XrXirCompileContex
 /* Replays one function with the same independent analysis. The callback's
  * borrowed context reports remaining frame space after all live analysis
  * storage, so a receiving analysis can compose its actual scratch budget.
- * The context itself expires with the callback; resources retain their owner. */
+ * Pass the original context. The resolver supplies both its immutable type
+ * table and its current charge. The context expires with the callback. */
 XR_FUNC XrXirStatus xir_compile_view_may_owned_function_scoped(const XrXirCompileContext *context,
-    const XrXirModule *module,uint32_t function,XrXirViewOwnerVisitor visitor,void *user,XrXirDiagnostic *diagnostic);
+    const XrXirModule *module,const XirViewRootResolver *resolver,uint32_t function,
+    XrXirViewOwnerVisitor visitor,void *user,XrXirDiagnostic *diagnostic);
 #endif // XXIR_VIEW_MAY_OWNED_INTERNAL_H

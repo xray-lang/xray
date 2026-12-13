@@ -894,9 +894,8 @@ static XrXirStatus view_access_check(const XrXirCompileContext *context,
         if (!needed) continue;
         status=view_access_function_new(&access,f);
         if (status==XR_XIR_OK) {
-            access.initial_reservation=c->reserved;XrXirCompileContext remaining=*context;
-            remaining.limits.frame_bytes-=access.initial_reservation;
-            status=xir_compile_view_may_owned_function_scoped(&remaining,module,f,view_access_visit,&access,diagnostic);
+            access.initial_reservation=c->reserved;
+            status=xir_compile_view_may_owned_function_scoped(context,module,resolver,f,view_access_visit,&access,diagnostic);
         }
         view_access_function_free(&access);if (status!=XR_XIR_OK) break;
     }

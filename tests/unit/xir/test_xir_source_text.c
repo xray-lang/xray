@@ -16,6 +16,7 @@
 #include "xir/xxir_types.h"
 #include "xir/xxir_view_types_internal.h"
 #include "xir/xxir_view_roots_internal.h"
+#include "xir/xxir_view_may_owned_internal.h"
 #include "xir/xxir_view_access_internal.h"
 #include "base/xmalloc.h"
 #include "toolchain/xcompiler_session.h"
@@ -112,6 +113,34 @@ static void text_view_leaf_flags(void) {
     xr_compile_resources_release(context.resources);
     text_physical_zero();
 }
+/* Scoped replay borrows exactly one live flag table. An equivalent-looking
+ * module or even a context copy with the same ledger is not its owner. */
+static void text_access_scope(const XrXirCompileContext *context,XirEffectInput input) {
+    const XrXirModule *module=input.module;
+    XirViewRootResolver *resolver=NULL;
+    CHECK(xir_compile_view_root_resolver_new(context,input,&resolver,NULL)==XR_XIR_OK);
+    XrXirCompileContext copy=*context;
+    XrXirModule other=*module;
+    const uint8_t *flags=NULL;uint64_t reserved=0;
+    size_t first=source_fixture_compile_attempts;
+    CHECK(xir_compile_view_may_owned_function_scoped(&copy,module,resolver,0,NULL,NULL,NULL)==XR_XIR_BAD_STRUCTURE);
+    CHECK(xir_compile_view_may_owned_function_scoped(context,&other,resolver,0,NULL,NULL,NULL)==XR_XIR_BAD_STRUCTURE);
+    CHECK(xir_compile_view_may_owned_function_scoped(context,module,NULL,0,NULL,NULL,NULL)==XR_XIR_BAD_STRUCTURE);
+    CHECK(xir_compile_view_root_resolver_scope(resolver,context,module,&flags,&reserved)==XR_XIR_OK);
+    CHECK(flags && reserved>module->types->count && reserved<=context->limits.frame_bytes);
+    CHECK(source_fixture_compile_attempts==first);
+    size_t live=source_fixture_compile_live,bytes=source_fixture_compile_bytes;
+    for (uint32_t f=0;f<module->function_count;++f) {
+        CHECK(xir_compile_view_may_owned_function_scoped(context,module,resolver,f,NULL,NULL,NULL)==XR_XIR_OK);
+        CHECK(source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
+    }
+    size_t scoped=source_fixture_compile_attempts-first;
+    first=source_fixture_compile_attempts;
+    CHECK(xir_compile_view_may_owned_verified(context,module,NULL,NULL,NULL)==XR_XIR_OK);
+    CHECK(source_fixture_compile_attempts-first==scoped+1);
+    CHECK(source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
+    xir_compile_view_root_resolver_free(resolver);
+}
 /* Access must borrow the same ledger as the checked effects. Replay all
  * failures across concrete verification and the symbolic query lifetime. */
 static void text_access_graph(const XrXirCompileContext *context,XirEffectInput input,
@@ -161,6 +190,8 @@ static void text_access_graph(const XrXirCompileContext *context,XirEffectInput 
     CHECK(xir_compile_view_cell_access_verified_input(&bounded,input,effects,NULL)==XR_XIR_OK);
     CHECK(source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
     printf("View access graph frame=%llu\n",(unsigned long long)low);
+    text_access_scope(context,input);
+    CHECK(source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
 }
 /* A pointer producer needs a graph but no concrete slice scratch. Compare
  * the exact graph admission boundary with the independent resolver. */
