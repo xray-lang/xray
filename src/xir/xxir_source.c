@@ -239,7 +239,14 @@ typedef struct SourceHirProjection {
     uint32_t value,recipe,block,formal,argument;
     XrXirType type;
     bool instruction,has_value,defaulted;
+    /* Free slots following this record in its fixed recipe allocation.
+     * Restoring a saved list head also restores its allocation cursor. */
+    uint8_t spare;
 } SourceHirProjection;
+_Static_assert(_Alignof(SourceMemory)>=_Alignof(SourceRecipeStorage) &&
+    _Alignof(SourceRecipeStorage)>=_Alignof(SourceHirProjection) &&
+    sizeof(SourceRecipeStorage)%_Alignof(SourceHirProjection)==0,
+    "recipe storage must align typed projection records");
 typedef struct SourceLexicalEvent {
     struct SourceLexicalEvent *next;
     XirLexicalEvent event;

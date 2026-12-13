@@ -389,6 +389,22 @@ static void constructor_cancellation(const XrXirSourceRequest *request) {
         "fn make(n:i64) -> i64 { return Parcel(n).id }\n";
     text_cancellation(request,source,sizeof(source)-1,"Constructor");
 }
+static void repeated_argument_facts(const XrXirSourceResult *result,const char *path) {
+    const XrXirModule *module=xr_xir_compile_artifact_module(result->checked);
+    CHECK(path&&module&&result->snapshot);
+    uint32_t calls=0;
+    for(uint32_t f=0;f<module->function_count;++f) {
+        const XrXirFunction *fn=&module->functions[f];
+        for(uint32_t i=0;i<fn->instruction_count;++i) {
+            const XrXirInstruction *op=&fn->instructions[i];
+            if(op->op!=XR_XIR_CALL||op->args[1]!=6)continue;
+            CHECK(fn->parameter_count==1&&op->args[0]<=fn->operand_count&&fn->operand_count-op->args[0]>=6);
+            for(uint32_t a=0;a<6;++a)CHECK(fn->operands[op->args[0]+a]==0);
+            ++calls;
+        }
+    }
+    CHECK(calls==1);
+}
 static void callable_query_facts(const XrXirSourceResult *result,const char *path) {
     const XrXirSourceView *view=xr_xir_compile_source_snapshot_view(result->snapshot);
     CHECK(path && view && view->complete && view->types);
@@ -1313,6 +1329,13 @@ int main(int argc,char **argv) {
             "  var inside=flip\n  if(inside(false)){return n+2}\n  return 0\n }\n"
             " const after=seed\n return nested(before())+after()\n}\nprint(apply())\n";
         text_allocations(&request,nested,sizeof(nested)-1,callable_query_facts);
+        /* The dead step crosses a projection block boundary. Its six uses
+         * must retire before the live call reuses the saved block tail. */
+        static const char repeated[] =
+            "fn add(a:i64,b:i64,c:i64,d:i64,e:i64,f:i64)->i64{return a+b+c+d+e+f}\n"
+            "fn repeated(n:i64)->i64{\n for(var i=0;i<n;add(n,n,n,n,n,n)){break}\n"
+            " return add(n,n,n,n,n,n)\n}\nprint(repeated(7))\n";
+        text_allocations(&request,repeated,sizeof(repeated)-1,repeated_argument_facts);
         static const char fixed[] =
             "fn change(a:[i64;17])->[i64;17]{var b=a;b[16]=-42;return b}\n"
             "fn folded()->i64{const a:[i64;17]=[1;17];const b=change(a);return a[16]+b[16]+len(b)}\n"

@@ -60,11 +60,12 @@ static bool source_region_seal(SourceContext *ctx,const uint32_t *map,uint32_t v
     source_retire_array(ctx,body->operands);
     body->operands=NULL;body->operand_count=body->operand_capacity=0;
     body->region_sealed=true; body->root_values=root_values;body->debug_points=points;
+    body->typed_projections=NULL;
     while (body->recipe_storage) {
         SourceRecipeStorage *storage=body->recipe_storage;body->recipe_storage=storage->next;
         source_release_private(storage);
     }
     body->expressions=NULL;body->expression_count=0;
-    body->recipes=NULL;body->blocks=NULL;body->capacity=0;body->block_capacity=0;body->typed_projections=NULL;
+    body->recipes=NULL;body->blocks=NULL;body->capacity=0;body->block_capacity=0;
     return true;
 }
