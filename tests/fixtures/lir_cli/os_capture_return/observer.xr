@@ -125,12 +125,13 @@ export fn verifyCancelledCaptureScope() {
     assert(cancelled.awaitResult().ordinal == 2)
 }
 
-export fn verifyRecoveredCaptureScope() {
+export fn verifyFailedCaptureScopeResult() {
     var failed = go failedCaptureScope()
-    assert(failed.awaitResult().ordinal == 2)
+    failed.awaitResult()
+    print("unreachable")
 }
 
-// A failing scope child remains fatal outside a recovery boundary.
+// A panic in a scope child ends the process.
 export fn verifyFailedCaptureScope() {
     var failed = go failedCaptureScope()
     await failed
@@ -161,13 +162,13 @@ export fn verifyCancelledCaptureTask() {
     print("capture task cancellation")
 }
 
-export fn verifyRecoveredCaptureTask() {
+export fn verifyFailedCaptureTaskResult() {
     var failed = go failedCaptureWaiter()
-    assert(failed.awaitResult().ordinal == 2)
-    print("capture task panic")
+    failed.awaitResult()
+    print("unreachable")
 }
 
-// The same worker is fatal outside the recovery boundary.
+// The same worker panics when observed through a handle.
 export fn verifyFailedCaptureTask() {
     var failed = go failedCaptureWaiter()
     await failed

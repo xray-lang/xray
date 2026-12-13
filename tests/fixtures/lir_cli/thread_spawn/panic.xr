@@ -1,4 +1,4 @@
-// Outside a recovery boundary the thread can end the process before join.
+// A panic in the thread ends the process before join can return.
 import sys
 
 fn divide(a: i64, b: i64) -> i64 {

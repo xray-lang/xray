@@ -7,7 +7,10 @@ fn guard(receiver: Receiver<Array<u8>>) {
 
 fn verify() {
     const (sender, receiver) = Channel<Array<u8>>(1)
+    const payload: Array<u8> = [17, 255]
+    assert(sender.trySend(copy payload) == SendResult.Sent)
     guard(receiver)
+    assert(sender.trySend(copy payload) == SendResult.Sent)
     sender.close()
 }
 

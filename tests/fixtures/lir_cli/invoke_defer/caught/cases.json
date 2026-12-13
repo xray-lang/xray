@@ -25,7 +25,9 @@
     "stderr": ""
   },
   "callee_may_panic": {
-    "lowering_error": ":12:9: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
+    "exit": 1,
+    "stdout": "10\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
   "scope_catch_inside": {
     "exit": 0,
@@ -43,16 +45,22 @@
     "stderr": ""
   },
   "guard_wrong_edge": {
-    "lowering_error": ":10:11: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
   "guard_after_merge": {
-    "lowering_error": ":11:11: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
+    "exit": 1,
+    "stdout": "zero\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
   "string_across_leaving_call": {
     "lowering_error": ":11:9: managed state across invoke successor is not supported by LIR lowering yet"
   },
   "string_payload_call_inside": {
-    "lowering_error": ":9:9: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "caught\ncleanup\n",
+    "stderr": ""
   },
   "string_payload_throw_inside": {
     "exit": 0,

@@ -72,9 +72,7 @@ def main():
         program = work / "main.xr"
         program.write_text("import os\nos.verifyCaptures()\nos.verifyCaptureTasks()\n"
             "os.verifyCancelledCaptureTask()\n"
-            'try { os.verifyRecoveredCaptureTask() } catch panic { print("unexpected task failure") }\n'
             "os.verifyScopedCapture()\n"
-            'try { os.verifyRecoveredCaptureScope() } catch panic { print("unexpected scope failure") }\n'
             "os.verifyCancelledCaptureScope()\n"
             "os.verifyOnePipe()\n"
             f"assert(os.drainChild({json.dumps(sys.executable)}, {json.dumps(str(child))}) == 47)\n"
@@ -105,8 +103,8 @@ def main():
         executable = work / ("capture.exe" if os.name == "nt" else "capture")
         built = run("build", [xray, "build", "--native", program, "-o", executable])
         assert built[0] == 0 and not built[2] and executable.is_file(), built
-        expected = (0, b"capture owners\ncapture task owners\ncapture task cancellation\ncapture task panic\n"
-                    b"scoped capture owners\ncapture sibling retired\ncapture scope retired\n"
+        expected = (0, b"capture owners\ncapture task owners\ncapture task cancellation\n"
+                    b"scoped capture owners\n"
                     b"capture worker retired\ncapture worker retired\ncancelled capture scope retired\n"
                     b"one pipe retired\nboth streams retired\n", b"")
         for workers in ("1", "4"):
@@ -116,10 +114,11 @@ def main():
             assert vm == native == expected, (workers, vm, native)
             print(f"capture owner and genuine dual drain matched with {workers} worker(s)")
 
-        # A failing capture worker or scope child panics outside a recovery
-        # boundary: both products end the program with the same fatal report.
+        # Waiting for a result cannot turn a worker panic into a task value.
         for verifier, message in (("verifyFailedCaptureTask", b"capture worker failed"),
-                                  ("verifyFailedCaptureScope", b"scoped capture worker failed")):
+                                  ("verifyFailedCaptureTaskResult", b"capture worker failed"),
+                                  ("verifyFailedCaptureScope", b"scoped capture worker failed"),
+                                  ("verifyFailedCaptureScopeResult", b"scoped capture worker failed")):
             fatal = work / f"{verifier}.xr"
             fatal.write_text(f"import os\nos.{verifier}()\n", encoding="utf-8", newline="\n")
             product = work / (f"{verifier}.exe" if os.name == "nt" else verifier)
@@ -189,14 +188,13 @@ export fn verifyDuplicateCapture() {
         assert "XrtManagedHeader *xrl_made = xrt_native_task_receive_exec_result(" in generated
         assert all("XrtNativeFileResult" not in line for line in generated.splitlines()
                    if "xrt_native_task_receive_exec_result(" in line)
-        # Reuse the exact byte, truncation and alias assertions in a recovered
-        # caller. The capture group drains before its deferred pipe closes.
+        # Retain the second caller across a real call boundary.
         body, call, tail = exec_probe.read_text(encoding="utf-8").rpartition("\ncheckExec()")
         assert call and not tail.strip()
-        recovered = work / "exec-recovered.xr"
-        recovered.write_text(body + '\ntry { checkExec() } catch panic (p) { print("unexpected", p.code) }\n',
-                             encoding="utf-8", newline="\n")
-        for label, probe in (("exec-result", exec_probe), ("exec-recovered", recovered)):
+        wrapped = work / "exec-wrapped.xr"
+        wrapped.write_text(body + '\nfn invokeExec() { checkExec() }\ninvokeExec()\n',
+                           encoding="utf-8", newline="\n")
+        for label, probe in (("exec-result", exec_probe), ("exec-wrapped", wrapped)):
             native_exec = work / (label + (".exe" if os.name == "nt" else ""))
             built = run(f"{label}-native", [xray, "build", "--native", probe, "-o", native_exec])
             assert built[0] == 0 and not built[2] and native_exec.is_file(), built

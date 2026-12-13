@@ -34,7 +34,9 @@
     "stderr": ""
   },
   "callee_may_panic": {
-    "lowering_error": ":13:5: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
+    "exit": 1,
+    "stdout": "1\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
   "arithmetic_loop": {
     "exit": 0,
@@ -57,7 +59,9 @@
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
   "callee_with_cleanup_may_panic": {
-    "lowering_error": ":12:5: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
   "division_panic": {
     "exit": 1,

@@ -8,7 +8,7 @@ Each directory is a separate profile for `run_lir_invoke_try_assert.py`. Pass th
 
 `sync/shared_exit` crosses the same two registrations on normal and business-error paths. It distinguishes leaving the inner block from returning from the function. `sync/per_iteration` checks one cleanup per iteration across continue, fallthrough and break.
 
-`panic/cleanup_panic_on_return` divides by zero in a cleanup that a normal return runs. Outside every recovery boundary the panic ends the program there: the return value is never printed.
+`panic/cleanup_panic_on_return` divides by zero in a cleanup that a normal return runs. The panic ends the program before the return value can be printed.
 
 `source/forbidden_escape` pins E0387 for a business error that escapes a cleanup body.
 
@@ -16,15 +16,15 @@ Each directory is a separate profile for `run_lir_invoke_try_assert.py`. Pass th
 
 `propagation/business_propagation` checks cleanup in two functions and the original error at the root. The caller invokes the callee while a cleanup is active.
 
-## Panic unwinding
+## Fatal panic
 
-`panic/assertion_panic` requires the callee's cleanup before the business failure becomes E0446 and the caller's cleanup during panic unwinding. A later registration remains unexecuted.
+`panic/assertion_panic` requires the callee's cleanup before the business failure becomes E0446. The panic ends the process before either caller cleanup can run.
 
 Clean Windows Release `f24409284` stops at `CLEANUP_REGISTER` after Source checking. The synchronous profile targets the subsequent synchronous implementation. The propagation and panic runtime byte oracles cover later execution support.
 
 ## Suspending cleanup
 
-The seven programs in `suspending/` replace the former concurrency rejection cases. Their stdout oracles cover resumption after yielding, a channel rendezvous, late-bound callable capture, task creation and an actual OS thread followed by a join. Use the profile with the VM/native runner once suspending exit lowering is available. The Source CLI suite checks all seven. The `thread_spawn` case starts a thread inside a cleanup, which needs a panic landing in the cleanup that LIR lowering does not have yet.
+The seven programs in `suspending/` replace the former concurrency rejection cases. Their stdout oracles cover resumption after yielding, a channel rendezvous, late-bound callable capture, task creation and an actual OS thread followed by a join. Use the profile with the VM/native runner once suspending exit lowering is available. The Source CLI suite checks all seven. The `thread_spawn` case starts a thread inside a cleanup.
 
 The `source/` profile checks E0392 for direct suspension and nested task creation in a generator cleanup, the inferred prohibition for a contextual `nosuspend` function literal, and the existing restrictions on business errors and returns.
 
