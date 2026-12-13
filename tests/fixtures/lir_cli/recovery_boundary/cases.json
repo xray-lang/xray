@@ -531,6 +531,12 @@
     "stdout": "[{\"name\":\"abc\",\"index\":7}]\nabc 42\nretired\n[{\"name\":\"abc\",\"index\":7}]\nretired\ncaught 420\n[{\"name\":\"abc\",\"index\":7}]\nabc 21\nretired\n7\n",
     "stderr": ""
   },
+  "owner_prefix": {
+    "exit": 0,
+    "stdout": "420\n420\n420\n420\n420\n420\n420\n420\n2780\n0\n",
+    "stderr": "",
+    "c_count": {"xrt_managed_home_clear(": 56, "goto xrl_prefix": 5}
+  },
   "buffer_cleanup": {
     "exit": 0,
     "stdout": "17 23 4\n42\nretired 1\n17 23 4\nretired 0\ncaught 420\n17 23 4\n21\nretired 2\n",

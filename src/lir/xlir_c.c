@@ -1521,9 +1521,10 @@ static void c_path(LirC *c, const XrLirSource *source) {
  * whichever landing enters it. A tail too short to be worth a jump is
  * repeated instead. */
 typedef struct LirCRung {
-    uint32_t child, sibling;
+    uint32_t child, sibling, next;
+    uint32_t head, share, stop, exit;
     size_t at, length, tail;
-    bool emitted, referenced, placed;
+    bool emitted, referenced, placed, entry;
 } LirCRung;
 enum { C_LADDER_MIN_TAIL = 48 };
 
@@ -1552,7 +1553,7 @@ static uint32_t c_ladder_rung(LirC *c, LirCRung *rungs, uint32_t *count, uint32_
     for (uint32_t r = rungs[parent].child; r; r = rungs[r].sibling)
         if (rungs[r].length == length && !memcmp(c->text + rungs[r].at, c->text + at, length)) return r;
     uint32_t r = (*count)++;
-    rungs[r] = (LirCRung){.sibling = rungs[parent].child, .at = at, .length = length,
+    rungs[r] = (LirCRung){.sibling = rungs[parent].child, .next = parent, .at = at, .length = length,
         .tail = length + rungs[parent].tail};
     rungs[parent].child = r;
     return r;
@@ -4513,7 +4514,14 @@ static void c_emit(LirC *c, XrLirType root_result) {
             XrLirBlockView view;
             xr_lir_block_at(c->request->module, c->function, b, &block);
             xr_lir_block_view(c->request->module, block, &view);
-            if (c_ladder_block(c, block, &view)) mark_count += view.instruction_count + 1;
+            if (c_ladder_block(c, block, &view)) {
+                if (view.instruction_count >= UINT32_MAX - mark_count) {
+                    xr_compile_resources_free(layout); xr_compile_resources_free(offsets);
+                    c_error(c, XR_LIR_C_OVERFLOW, "too many release ladder marks");
+                    return;
+                }
+                mark_count += view.instruction_count + 1;
+            }
         }
         void *mark_storage = NULL, *landing_storage = NULL;
         if (!c_resource(c, xr_compile_resources_calloc(c->request->resources, (size_t)mark_count + 1,
