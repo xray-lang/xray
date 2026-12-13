@@ -68,7 +68,7 @@ def main() -> None:
              "view_copy_unused_parameter", "view_call_module_write", "panic_nullable_view", "string_append_values", "string_append_ref",
              "string_join", "string_append_loop", "string_append_assignment", "string_append_grouping",
              "string_append_invariant", "string_append_carried_literal", "string_parameter_loop", "panic_nullable_string_append", "map_snapshots", "map_display",
-             "map_stationary_reads", "map_mixed_scalar_cycle", "map_local_forwarding", "map_edit_lifetime",
+             "map_stationary_reads", "map_mixed_scalar_cycle", "map_local_read", "map_local_forwarding", "map_edit_lifetime",
              "map_key_mutation", "map_borrowed_literal_key",
              "set_values", "yaml_typed_values", "yaml_stringify_values", "yaml_parse_values", "xml_report_roundtrip")
     rejected_sources = {
@@ -474,16 +474,33 @@ def main() -> None:
                                  generated_text)
             assert len(updates) == (2 if name == "map_edit_lifetime" else 1) and len(set(updates)) == 1
         if name == "map_stationary_reads":
-            readers = {function for function, body in re.findall(
-                r"^static int64_t xrl_f(\d+)(?:_s)?\([^\n]*\) \{\n(.*?)^}", generated_text, re.MULTILINE | re.DOTALL
-            ) if "xrt_map_lookup_i64(" in body}
-            moving = {function for function, body in re.findall(
-                r"^static XrtManagedStatus xrl_edge_(\d+)_\d+_\d+\([^\n]*\) \{\n(.*?)^}",
-                generated_text, re.MULTILINE | re.DOTALL
-            ) if "xrl_move_" in body or "xrl_copy_" in body}
-            # A merge of owners that never overlap keeps one home; only the
-            # selection between two Maps that both stay live still moves.
-            assert len(readers) == 4 and len(readers & moving) == 1
+            readers = [body for body in re.findall(
+                r"^static int64_t xrl_f\d+(?:_s)?\([^\n]*\) \{\n(.*?)^}", generated_text, re.MULTILINE | re.DOTALL
+            ) if "xrt_map_lookup_i64(" in body]
+            # The selection between simultaneously live Maps still moves.
+            # All other readers stay in the same local across the backedge.
+            assert len(readers) == 4 and "xrl_edge_" not in generated_text
+            assert sum("xrt_managed_home_take(&xrl_owner" in body for body in readers) == 1
+            for body in readers:
+                assert "xrl_frame" not in body and "xrl_payload" not in body
+                assert body.count("xrt_map_lookup_i64(") == 1
+                assert body.index("431, UINT32_C(") < body.index("xrl_mm0 = true;")
+        if name == "map_display":
+            assert "xrt_managed_home_store(&xrl_owner0, xrt_native_map_project(p0, XRT_MAP_DISPLAY," in generated_text
+            assert "xrl_returned = xrt_managed_home_take(&xrl_owner0);" in generated_text
+        if name == "map_local_read":
+            bodies = re.findall(r"^static [^\n]* xrl_f\d+(?:_s)?\([^\n]*\) \{\n(.*?)^}", generated_text,
+                                re.MULTILINE | re.DOTALL)
+            scalar, = [body for body in bodies if "xrt_native_map_bool_get(" in body]
+            indexed, = [body for body in bodies if "xrt_native_map_string_index(" in body]
+            assert scalar.count("xrt_native_map_f64_get(") == 1 and scalar.count("431, UINT32_C(") == 2
+            assert indexed.count("xrt_map_lookup_i64(") == 2 and "431, UINT32_C(" in indexed
+            assert re.findall(r"xrt_native_map_project\(xrl_owner\d+, XRT_MAP_(\w+),", indexed) == ["KEYS", "VALUES"]
+            for body in (scalar, indexed):
+                assert not any(token in body for token in ("xrl_frame", "xrl_payload", "xrl_root"))
+                owners = re.findall(r"XrtManagedHeader \*(xrl_owner\d+) = NULL;", body)
+                pending = body.split("xrl_pending: ;")[1]
+                assert owners and re.findall(r"if \((xrl_owner\d+)\) xrt_managed_home_clear\(&\1\);", pending) == owners
         # The original large-case oracles check both length and element 299.
         # Keep that executed span check independent of C literal spelling.
         for ordinal, compiler in enumerate(args.compiler or [None]):

@@ -622,7 +622,17 @@ static bool c_local_owner_slots(LirC *c) {
             case XR_LIR_CALL_INTRINSIC: {
                 XrLirArrayIntrinsic shape = {0};
                 if (!c_array_intrinsic(c, v, &shape)) {
-                    if (c_map_role(c, v) != XR_LIR_MAP_OP_LEN) return false;
+                    uint32_t role = c_map_role(c, v);
+                    if (role == XR_LIR_MAP_OP_LEN) break;
+                    /* These exact scalar Map shapes return a scalar or
+                     * one owner. Nullable and composite lookups require
+                     * a different result layout. Mutations need a binding. */
+                    if (role == XR_LIR_MAP_OP_NEW) {
+                        if (!xr_lir_map_element(v->type)) return false;
+                    } else if (role == XR_LIR_MAP_OP_INDEX || role == XR_LIR_MAP_OP_CONTAINS ||
+                            role == XR_LIR_MAP_OP_DISPLAY || xr_lir_map_is_snapshot(role)) {
+                        if (!xr_lir_map_element(c_value_type(c, v->operands[0]))) return false;
+                    } else return false;
                     break;
                 }
                 if (!c_array_kind(xr_lir_array_intrinsic_element(&shape))) return false;

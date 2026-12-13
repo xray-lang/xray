@@ -1,0 +1,27 @@
+fn read(key: string) -> i64 {
+    const scores = {"one": 20, "two": 40}
+    const labels = {"one": "first", "two": "last", "other": "third"}
+    const names = scores.keys()
+    const values = scores.values()
+    print(scores.containsKey(key) ? 1 : 0)
+    const label = labels[key]
+    print(label)
+    return scores[key] + len(names) + len(values) + len(label)
+}
+
+fn check(key: string) {
+    try { print(read(key)) } catch panic (p) { print("caught", p.code) }
+}
+
+fn scalar(key: string) {
+    const flags = {"yes": true, "no": false}
+    const rates = {"yes": 2.5}
+    if (flags[key]) { print(rates[key]) }
+}
+
+scalar("yes")
+scalar("no")
+check("one")
+check("missing")
+check("other")
+check("two")
