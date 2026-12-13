@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 from test_lir_c_native import run
+from lir_consumed_native_observer import consumed_observer_source
 from test_lir_carriers_native import _f64_profile, _f64_reject
 from test_lir_fixed_c_native import fixed_c_cases
 
@@ -55,6 +56,7 @@ def main():
     print(json.dumps(identity), flush=True)
     identity['fixedValues'] = fixed_c_cases(args, root)
     cases = {
+        'consumed-optimized': (args.include.parent / 'tests/fixtures/lir_cli/array_lower/array_move_lengths.xr', b'7\n3\n'),
         'fib': ('fn fib(n:i64)->i64{if(n<2){return n}\nreturn fib(n-1)+fib(n-2)}\nprint(fib(32))\n', b'2178309\n'),
         'sum': ('fn sum(n:i64)->i64{var i=0\nvar total=0\nwhile(i<n){total=total+i\ni=i+1}\nreturn total}\nprint(sum(100000000))\n', b'4999999950000000\n'),
         'calls': ('fn main()->i64{return 42}\nfn show(x:i64){print(x)}\nshow(main())\nshow(-9223372036854775807-1)\nshow(9223372036854775807)\n',
@@ -276,6 +278,18 @@ def main():
         run(command, cwd=root)
         completed = run([executable], cwd=root)
         assert completed.stdout == expected and completed.stderr == b'', (name, completed)
+        if name == 'consumed-optimized':
+            probe = root / 'consumed-observer.c'
+            probe.write_text(consumed_observer_source(text), encoding='ascii')
+            internal = ('/I' if args.kind == 'msvc' else '-I') + str(args.include.parent / 'src')
+            observed = root / ('consumed-observer.exe' if os.name == 'nt' else 'consumed-observer')
+            observe_command = [str(x).replace(str(executable), str(observed)) if x != adapter else str(probe)
+                               for x in command]
+            observe_command.insert(1, internal)
+            run(observe_command, cwd=root)
+            observed_result = run([observed], cwd=root)
+            assert observed_result.stdout == b'7\n' * 3 and not observed_result.stderr, observed_result
+            identity['consumedObserver'] = ['frame-oom', 'partial-adoption-oom', 'adopted-bounds']
         if name == 'literal-slot' or name.startswith('module-') or name.startswith('literal-terminator'):
             # Reuse the same compiled image and actual complete entry twice.
             repeat_name = 'literal' if name == 'literal-slot' else name

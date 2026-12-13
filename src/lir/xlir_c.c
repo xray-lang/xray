@@ -58,7 +58,8 @@ enum { LIR_C_FUNCTION_VISITED = 1u, LIR_C_FUNCTION_STRING_BINDING = 2u, LIR_C_TA
     LIR_C_TIMEOUT_ROOT_STEP = 32768u, LIR_C_TASK_SPLIT = 65536u,
     LIR_C_DIRECT_RESULT_TARGET = 131072u, LIR_C_DIRECT_RESULT_PENDING = 262144u,
     LIR_C_PIPE_CALL_TARGET = 524288u, LIR_C_EAGER_RESULT_FRAME = 1048576u,
-    LIR_C_SCALAR_REF_SCANNED = 2097152u, LIR_C_SCALAR_REF_LEAF = 4194304u, LIR_C_PENDING = 8388608u };
+    LIR_C_SCALAR_REF_SCANNED = 2097152u, LIR_C_SCALAR_REF_LEAF = 4194304u, LIR_C_PENDING = 8388608u,
+    LIR_C_LOCAL_OWNER_SLOTS = 16777216u };
 
 /* What a literal is used as; one literal can be both. */
 enum { C_LITERAL_BYTES = 1, C_LITERAL_ERROR_METADATA = 2 };
@@ -163,7 +164,6 @@ typedef struct LirC {
     /* Only a complete, unconditional Array NEW establishes this block fact. */
     uint32_t array_frame_block;
     bool frame_ready; /* all paths to this point have an active frame */
-    bool binding_prepare_deferred; /* string bindings prepare after the formals are adopted */
     size_t binding_forward_cursor, array_take_cursor;
     const XrLirHomeEvent *binding_forward_pending;
     /* One-based operand of the call being emitted that its callee runs in
@@ -213,7 +213,6 @@ static uint32_t c_failure_status(const LirC *);
 static void c_leave_pending(LirC *c, const char *indent);
 static void c_managed_leave(LirC *, const char *, uint32_t);
 static const char *c_exec(LirC *);
-static bool c_values_unadopted(LirC *, uint32_t, bool);
 static void c_values_literal_keeper(LirC *, const XrLirInstructionView *, uint32_t);
 static void c_held_instruction(LirC *, const XrLirInstructionView *, uint32_t);
 static void c_values_call_landing(LirC *, uint32_t, uint32_t);
@@ -407,6 +406,10 @@ static void c_value(LirC *c, uint32_t id) {
     } else if (c->homes && (c->homes->values[id].owner_count || c->homes->values[id].view_workspace ||
         c->homes->values[id].value_home)) {
         const XrLirValueHome *home = &c->homes->values[id];
+        if (c->seen[c->function.id - 1] & LIR_C_LOCAL_OWNER_SLOTS) {
+            c_format(c, "xrl_owner%zu", home->first_owner);
+            return;
+        }
         /* Project only the consumed home; rebuilding every address at each
          * acquisition point makes generated code quadratic in owned values. */
         c_format(c, "(*(XrlValue_%" PRIu32 " *)((unsigned char *)xrl_payload + %zu))", home->type, home->offset);
@@ -4526,7 +4529,6 @@ static void c_emit(LirC *c, XrLirType root_result) {
             if (c_indirect_parameter(c, type))
                 c_format(c, "    %s p%" PRIu32 " = *arg%" PRIu32 ";\n", c_type(c, type), p, p);
         }
-        c->binding_prepare_deferred = false;
         c->pending_return = false;
         c->frame_ready = false;
         c->leave_edge = 0;
@@ -4621,10 +4623,16 @@ static void c_emit(LirC *c, XrLirType root_result) {
         if (c->cold_length) c_bytes(c, c->cold, c->cold_length);
         if (c->pending_return) {
             c_text(c, "xrl_pending: ;\n");
+            /* Each consumed C parameter owns its reference until take
+             * clears it. The landing formal already belongs to the caller. */
+            for (uint32_t k = 0; k < c->view.consumed_parameter_count && c_request_poll(c); ++k) {
+                uint32_t p = c->view.consumed_parameters[k];
+                if (!c_landing_formal(c, p))
+                    c_format(c, "    if (p%" PRIu32 ") xrt_managed_home_clear(&p%" PRIu32 ");\n", p, p);
+            }
             c_values_leave(c, 0);
             c_pending_return(c);
         }
-        XR_DCHECK(c->status != XR_LIR_C_OK || !c->binding_prepare_deferred, "deferred string bindings are prepared");
         c_text(c, "}\n\n");
         if (c_values_status(c, c->function.id)) c_values_status_entry(c);
         else if (c_exec_form(c, c->function.id)) c_status_entry(c);

@@ -114,21 +114,6 @@ static void c_array_copy_end(LirC *c, uint32_t value, uint32_t source) {
     }
     c_text(c, "    xrt_managed_home_store("); c_frame_owner(c, home->first_owner); c_text(c, ", owner); }\n");
 }
-/* The adopted formal already carries the caller's reference. Adoption is
- * the entry block's first event, so the home's slot is still empty and takes
- * the reference directly. String bindings deferred until then prepare after
- * the last one. */
-static void c_array_adopt_end(LirC *c, uint32_t value, uint32_t source) {
-    const XrLirValueHome *home=&c->homes->values[value];
-    c_text(c, ";\n");
-    c_text(c, "    *"); c_frame_owner(c, home->first_owner); c_text(c, " = owner; }\n");
-    if (c->binding_prepare_deferred && !c_values_unadopted(c, c->instruction, false)) {
-        c_format(c, "    if (xrt_native_string_binding_prepare(UINT32_C(%" PRIu32 "))) {\n", source);
-        c_leave_pending(c, "        ");
-        c_text(c, "    }\n");
-        c->binding_prepare_deferred = false;
-    }
-}
 static void c_array_item(LirC *c, XrLirType element, uint32_t operand) {
     const char *kind = c_array_kind(element);
     if (!kind) {
@@ -646,7 +631,16 @@ static void c_array_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
     } else if (v->op==XR_LIR_ARRAY_RETAIN) {
         c_text(c,"    { XrtManagedHeader *owner = "); c_value(c,v->operands[0]); c_array_copy_end(c,v->result,source);
     } else if (v->op==XR_LIR_PARAMETER_ADOPT) {
-        c_text(c,"    { XrtManagedHeader *owner = "); c_value(c,v->operands[0]); c_array_adopt_end(c,v->result,source);
+        /* Adopts lead the entry block. The first acquisition dominates
+         * the remaining adopts, and each take empties one C parameter. */
+        size_t slot = c->homes->values[v->result].first_owner;
+        if (c->seen[c->function.id - 1] & LIR_C_LOCAL_OWNER_SLOTS)
+            c_format(c, "    XrtManagedHeader *xrl_owner%zu = ", slot);
+        else {
+            c_text(c, "    *"); c_frame_owner(c, slot); c_text(c, " = ");
+            if (!c_task_step(c, c->function.id)) c->frame_ready = true;
+        }
+        c_text(c, "xrt_managed_home_take(&"); c_value(c, v->operands[0]); c_text(c, ");\n");
     } else if (v->op==XR_LIR_ARRAY_DROP || v->op==XR_LIR_ARRAY_CELL_DROP) {
         size_t slot=v->op==XR_LIR_ARRAY_DROP ? c->homes->values[v->operands[0]].first_owner : c->homes->bindings[v->operands[0]].first_owner;
         c_frame_owner_clear(c,"    ",slot);

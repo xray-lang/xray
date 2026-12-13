@@ -276,6 +276,7 @@ static bool c_values_owned_type(LirC *c, XrLirType type) {
 static void c_values_declarations(LirC *c) {
     if (!c_task_step(c, c->function.id) && (c_values_owned_type(c, c->view.result) || c_slice_type(c, c->view.result))) c_text(c, "    (void)xrl_result;\n");
     if (!c->homes || !c->homes->owned_frame_needed) return;
+    if (c->seen[c->function.id - 1] & LIR_C_LOCAL_OWNER_SLOTS) return;
     /* Borrowed literals never touch the Frame, so a function may declare
      * one that this code never enters or projects. */
     c_text(c, "    XrtManagedRoot *xrl_root = NULL;\n    XrtManagedFrame *xrl_frame = NULL;\n    void *xrl_payload = NULL;\n"
@@ -293,34 +294,15 @@ static bool c_values_declare(LirC *c, uint32_t value) {
         c->homes->values[value].value_home ||
         (c->homes->bindings && c->homes->bindings[value].kind == XR_LIR_HOME_BINDING_LOCAL));
 }
-/* The caller takes a consumed argument out of its own slot before the call,
- * so until the formal's adopt runs its reference is held only by the C
- * parameter. Adopts are the formals' first uses, all in the entry block;
- * this names the non-landing ones at or after an entry ordinal and, when
- * asked, releases them on a failure path. */
-static bool c_values_unadopted(LirC *c, uint32_t from, bool drop) {
-    if (!c->view.consumed_parameter_count || c->block != c->view.entry) return false;
-    XrLirBlock block; XrLirBlockView view;
-    xr_lir_block_at(c->request->module, c->function, c->view.entry - 1, &block);
-    xr_lir_block_view(c->request->module, block, &view);
-    bool waiting = false;
-    for (uint32_t i = from; i < view.instruction_count && c_request_poll(c); ++i) {
-        XrLirInstructionView v;
-        xr_lir_instruction_view(c->request->module, block, i, &v);
-        if (v.op != XR_LIR_PARAMETER_ADOPT || c_landing(c, v.result)) continue;
-        waiting = true;
-        if (!drop) return true;
-        c_text(c, " xrt_managed_drop("); c_value(c, v.operands[0]); c_text(c, ");");
-    }
-    return waiting;
-}
 /* The owner field of one slot of this activation's Frame. Generated code
  * reads and writes it in place: the verified plan names the slot, and only
  * this activation's executor reaches it. */
 static void c_frame_owner(LirC *c, size_t slot) {
     XR_CHECK(c->homes && c->homes->frame.owned_offsets && slot < c->homes->frame.slot_count,
         "an owner slot belongs to the receiving frame");
-    c_format(c, "(XrtManagedHeader **)(void *)((unsigned char *)xrl_payload + %zu)", c->homes->frame.owned_offsets[slot]);
+    if (c->seen[c->function.id - 1] & LIR_C_LOCAL_OWNER_SLOTS)
+        c_format(c, "&xrl_owner%zu", slot);
+    else c_format(c, "(XrtManagedHeader **)(void *)((unsigned char *)xrl_payload + %zu)", c->homes->frame.owned_offsets[slot]);
 }
 /* Opens a store of a producer's returned owner into one owner slot of the
  * receiving Frame; the caller emits the producer call and closes with ");". */
@@ -366,13 +348,11 @@ static void c_nullable_home_close(LirC *c, uint32_t value) {
 }
 static void c_values_ensure(LirC *c, uint32_t source) {
     XR_CHECK(c->homes && c->homes->owned_frame_needed, "owned production has a stable receiving frame");
-    if (c->frame_ready || (c->array_frame_block && c->array_frame_block == c->block)) return;
-    bool waiting = c->instruction && c_values_unadopted(c, c->instruction - 1, false);
+    if ((c->seen[c->function.id - 1] & LIR_C_LOCAL_OWNER_SLOTS) ||
+        c->frame_ready || (c->array_frame_block && c->array_frame_block == c->block)) return;
     bool string_binding = (c->seen[c->function.id - 1] & LIR_C_FUNCTION_STRING_BINDING) != 0;
-    /* A shared cold entry can leave directly only when there are no
-     * unadopted owners, step returns or caller-local failure labels.
-     * Keep the two-stage String binding setup together in its own guard. */
-    bool outline = !waiting && !string_binding && !c->leave_edge &&
+    /* Keep the two-stage String binding setup together in its own guard. */
+    bool outline = !string_binding && !c->leave_edge &&
         (!c_task_step(c, c->function.id) || c_compact_task(c, c->function.id));
     if (c->view.block_count >= 256 && outline && !c->binding_forwarding) {
         c->frame_require_payload_helper = true;
@@ -406,23 +386,16 @@ static void c_values_ensure(LirC *c, uint32_t source) {
         else c_format(c, "        XrtManagedStatus status = xrl_root ? xrt_managed_frame_enter_payload(xrl_root, &xrl_frame_%" PRIu32 ", &xrl_frame, &xrl_payload) : XRT_MANAGED_OK;\n", c->function.id);
         c_text(c, "        if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, ");
         c_owned_source(c, source);
-        c_text(c, ");\n        if (!xrl_root || status != XRT_MANAGED_OK) {");
-        if (waiting) c_values_unadopted(c, c->instruction - 1, true);
-        c_text(c, "\n");
+        c_text(c, ");\n        if (!xrl_root || status != XRT_MANAGED_OK) {\n");
         c_leave_pending(c, "            ");
         c_text(c, "        }\n");
     }
     if (c->binding_forwarding)
         c_text(c, "        xrl_frame = xrl_frame_locations.frame; xrl_payload = xrl_frame_locations.payload;\n");
-    /* Preparing string bindings can fail; it waits until no formal is held
-     * only by its C parameter. */
     if (string_binding) {
-        if (waiting) c->binding_prepare_deferred = true;
-        else {
-            c_format(c, "        if (xrt_native_string_binding_prepare(UINT32_C(%" PRIu32 "))) {\n", source);
-            c_leave_pending(c, "            ");
-            c_text(c, "        }\n");
-        }
+        c_format(c, "        if (xrt_native_string_binding_prepare(UINT32_C(%" PRIu32 "))) {\n", source);
+        c_leave_pending(c, "            ");
+        c_text(c, "        }\n");
     }
     c_text(c, "    }\n");
 }
@@ -518,6 +491,47 @@ static void c_values_landing_types(LirC *c) {
             c_value_landing_type(c,c->value_types,(uint32_t)result + 1);
     }
 }
+/* A straight-line read of consumed owners needs no stable address.
+ * A hold or unhold changes the name of one reference, and each reference
+ * ends in one explicit drop. Neither a call nor a suspension can intervene. */
+static bool c_local_owner_slots(LirC *c) {
+    if (!c->view.consumed_parameter_count || c->view.block_count != 1 ||
+        c->homes->landing_parameter || c->binding_forwarding || c->view.error ||
+        c_task_step(c, c->function.id) || c_values_owned_type(c, c->view.result) ||
+        c_slice_type(c, c->view.result) ||
+        (c->seen[c->function.id - 1] & (LIR_C_EAGER_RESULT_FRAME | LIR_C_FUNCTION_STRING_BINDING))) return false;
+    const XrLirBlockData *block = &c->request->module->functions[c->function.id - 1].blocks[0];
+    uint32_t drops = 0;
+    for (uint32_t i = 0; i < block->instruction_count && c_request_poll(c); ++i) {
+        const XrLirInstructionView *v = &block->instructions[i].view;
+        switch (v->op) {
+        case XR_LIR_PARAMETER_ADOPT: case XR_LIR_STRING_LEN: case XR_LIR_STRING_BYTE_LEN:
+        case XR_LIR_ARRAY_HELD_LEN: case XR_LIR_STRING_HELD_LEN:
+            break;
+        case XR_LIR_ARRAY_HOLD: case XR_LIR_ARRAY_UNHOLD:
+        case XR_LIR_STRING_HOLD: case XR_LIR_STRING_UNHOLD:
+            if (c->homes->values[v->operands[0]].first_owner != c->homes->values[v->result].first_owner)
+                return false;
+            break;
+        case XR_LIR_ARRAY_DROP: case XR_LIR_ARRAY_HELD_DROP:
+        case XR_LIR_STRING_DROP: case XR_LIR_STRING_HELD_DROP: case XR_LIR_MAP_DROP:
+            ++drops;
+            break;
+        case XR_LIR_CALL_INTRINSIC: {
+            XrLirArrayIntrinsic shape = {0};
+            if ((!c_array_intrinsic(c, v, &shape) || shape.operation != XR_LIR_ARRAY_OP_LEN) &&
+                c_map_role(c, v) != XR_LIR_MAP_OP_LEN) return false;
+            break;
+        }
+        case XR_LIR_CALL: case XR_LIR_FAIL_STATUS: case XR_LIR_FAIL_RETURN: case XR_LIR_FAIL_DOUBLE:
+            return false;
+        default:
+            if (v->edge_count || !c_export_instruction(v->op)) return false;
+            break;
+        }
+    }
+    return drops == c->view.consumed_parameter_count;
+}
 static void c_values_helpers(LirC *c) {
     if (!c->value_homes) return;
     for (uint32_t i = 0; i < c->closure_count && c_request_poll(c); ++i) {
@@ -530,6 +544,10 @@ static void c_values_helpers(LirC *c) {
             for (size_t event = 0; event < c->homes->event_count; ++event)
                 returns |= c->homes->events[event].kind == XR_LIR_OWNERSHIP_RETURN_TRANSFER;
             if (!returns) c_value_landing(c, c->homes);
+        }
+        if (c->homes->owned_frame_needed && c_local_owner_slots(c)) {
+            c->seen[c->function.id - 1] |= LIR_C_LOCAL_OWNER_SLOTS;
+            continue;
         }
         if (c->homes->owned_frame_needed) c_value_frame(c, c->homes);
         if (!c_task_step(c, c->function.id) && (c_values_owned_type(c, c->view.result) || c_slice_type(c, c->view.result))) c_value_returns(c, c->homes);
@@ -850,7 +868,7 @@ static void c_values_literal_keeper(LirC *c, const XrLirInstructionView *literal
  * a pending failure must never be overwritten during retirement. */
 static void c_values_leave(LirC *c, uint32_t source) {
     (void)source;
-    if (c->homes && c->homes->owned_frame_needed)
+    if (c->homes && c->homes->owned_frame_needed && !(c->seen[c->function.id - 1] & LIR_C_LOCAL_OWNER_SLOTS))
         c_text(c, "    if (xrl_frame && xrt_managed_frame_leave(xrl_root, xrl_frame) != XRT_MANAGED_OK) abort();\n");
 }
 /* A line's scalar texts are formatted into stack buffers and its Strings

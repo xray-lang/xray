@@ -34,7 +34,7 @@ def main() -> None:
              "panic_map_index_missing", "panic_map_direct_missing", "panic_map_formal_missing", "panic_map_stationary_cleanup", "panic_nullable_managed", "callable_map_capture", "callable_map_value", "callable_unit_owned", "reject_owned_binding",
              "range_fill", "panic_range_negative", "panic_range_reversed", "panic_range_end",
              "snapshots", "array_local_move_cow", "array_local_move_cfg", "panic_array_local_move_bounds",
-             "array_move_parameter", "panic_array_move_parameter_bounds",
+             "array_move_parameter", "array_move_lengths", "panic_array_move_parameter_bounds",
              "callable_local_class_ref", "class_local_ref", "class_local_ref_yield", "class_local_ref_yield_helper", "class_local_ref_cancel",
              "panic_class_local_ref_yield", "class_state_ref", "class_state_ref_caller_yield", "panic_class_state_ref_bounds",
              "values", "strings", "imports", "conditional", "class_constructor_array_field", "class_recursive_snapshot", "class_recursive_sum", "array_class_elements", "bool_values",
@@ -247,6 +247,21 @@ def main() -> None:
             moved = re.findall(r"XrtManagedHeader \*(xrl_moved\d+) = xrt_managed_home_take\(", generated_text)
             assert len(moved) == transfers, name
             assert all(re.search(r"xrl_f\d+(?:_s)?\([^;]*\b" + owner + r"\b", generated_text) for owner in moved), name
+        if name == "array_move_lengths":
+            bodies = re.findall(r"^static int64_t xrl_f\d+(?:_s)?\([^\n]*\bp0,[^\n]*\bp1\) \{\n(.*?)^}", generated_text,
+                                re.MULTILINE | re.DOTALL)
+            assert len(bodies) == 2
+            for body in bodies:
+                assert re.findall(r"xrt_managed_home_take\(&p(\d+)\)", body) == ["0", "1"]
+            read, = (body for body in bodies if "xrl_owner" in body)
+            assert not any(token in read for token in ("xrl_frame", "xrl_payload", "xrl_root", "xrl_pending"))
+            assert sorted(re.findall(r"xrt_managed_home_clear\(&xrl_owner(\d+)\)", read)) == ["0", "1"]
+            change, = (body for body in bodies if "xrt_native_array_held_update_place(" in body)
+            prefix, pending = change.split("xrl_pending: ;")
+            assert prefix.count("if (!xrl_frame)") == 1
+            assert prefix.index("goto xrl_pending;") < prefix.index("xrt_managed_home_take(&p0)")
+            assert "xrt_managed_drop(p" not in prefix and "xrt_managed_home_clear(&p" not in prefix
+            assert re.findall(r"if \(p(\d+)\) xrt_managed_home_clear\(&p\1\);", pending) == ["0", "1"]
         if name == "class_local_ref_yield":
             assert "xrt_managed_frame_park(" in generated_text and "xrt_managed_frame_resume(" in generated_text
             assert "xrt_managed_frame_discard(&frame->owned)" in generated_text
