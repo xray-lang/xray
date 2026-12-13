@@ -120,6 +120,15 @@ XR_FUNC bool xr_xir_type_is_thread(const XrXirTypes *types, XrXirType type);
 XR_FUNC bool xr_xir_task_parameter_supported(const XrXirTypes *types, XrXirType type);
 XR_FUNC XrXirType xr_xir_atomic_element(const XrXirTypes *types, XrXirType type);
 XR_FUNC bool xr_xir_type_is_array(const XrXirTypes *types, XrXirType type);
+/* Ordinary mutable view parameters use the unsigned window carriers. Local
+ * mutable loans and read windows also support i64. Fixed storage does not
+ * grant a borrowing ABI to any of its elements. */
+static inline bool xr_xir_unsigned_window_element(XrXirType element) {
+    return element == XR_XIR_U8 || element == XR_XIR_U32 || element == XR_XIR_U64;
+}
+static inline bool xr_xir_array_window_element(XrXirType element) {
+    return element == XR_XIR_I64 || xr_xir_unsigned_window_element(element);
+}
 /* Fixed byte lengths are scalar metadata, never repeated parameter rows. */
 static inline uint32_t xr_xir_type_parameter_slots(const XrXirTypeNode *node) {
     return node && node->kind!=XR_XIR_TYPE_FIXED_ARRAY ? node->parameter_count : 0;

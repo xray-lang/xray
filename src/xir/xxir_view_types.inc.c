@@ -181,7 +181,7 @@ static bool view_boundary_supported(const XrXirTypes *types,const uint8_t *flags
     if (node && node->kind==XR_XIR_TYPE_NULLABLE && view_pointer(types,node->element))
         node=xr_xir_type_node(types,node->element);
     if (node && node->kind==XR_XIR_TYPE_SLICE)
-        return node->element==XR_XIR_I64 || xr_xir_fixed_array_element_admitted(node->element);
+        return xr_xir_array_window_element(node->element);
     return node && (node->kind==XR_XIR_TYPE_PTR || node->kind==XR_XIR_TYPE_MUT_PTR) && node->element==XR_XIR_U8;
 }
 XR_FUNC XrXirStatus xir_compile_view_module_boundary_input(const XrXirCompileContext *context,
@@ -210,7 +210,7 @@ XR_FUNC XrXirStatus xir_compile_view_module_boundary_input(const XrXirCompileCon
         for (uint32_t p=0;p<body->parameter_count && status==XR_XIR_OK;++p) {
             const XrXirTypeNode *type=xr_xir_type_node(module->types,body->parameters[p]);
             bool mutable_window_parameter=type && type->kind==XR_XIR_TYPE_MUT_SLICE &&
-                xr_xir_fixed_array_element_admitted(type->element) &&
+                xr_xir_unsigned_window_element(type->element) &&
                 body->block_count && !identity->native_callable && !identity->capture_owner && !identity->capture_count &&
                 !(identity->promises&(XR_XIR_FUNCTION_GENERATOR|XR_XIR_FUNCTION_REST|XR_XIR_FUNCTION_PACKAGE_C));
             if (!view_boundary_supported(module->types,flags,body->parameters[p])&&
@@ -233,7 +233,7 @@ XR_FUNC XrXirStatus xir_compile_view_module_boundary_input(const XrXirCompileCon
             if (!view_boundary_supported(module->types,flags,body->instructions[i].type)) {
                 const XrXirTypeNode *temporary=xr_xir_type_node(module->types,body->instructions[i].type);
                 bool local=temporary && temporary->kind==XR_XIR_TYPE_MUT_SLICE &&
-                    (temporary->element==XR_XIR_I64 || xr_xir_fixed_array_element_admitted(temporary->element));
+                    xr_xir_array_window_element(temporary->element);
                 if (!local) {
                     status=XR_XIR_BAD_TYPE;
                     if (diagnostic) *diagnostic=(XrXirDiagnostic){status,f,UINT32_MAX,i,XR_XIR_DIAGNOSTIC_VIEW_BOUNDARY};

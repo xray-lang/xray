@@ -141,6 +141,7 @@ def main() -> None:
         "reject_mutable_byte_view_owner_read": b"during view lifetime normalization",
         "reject_mutable_byte_view_formal_alias": b"constructed XIR failed checking",
         "reject_mutable_byte_view_formal_return": b"this view type is not supported here yet",
+        "mutslice_parameter": b"2:4: error: this view type is not supported here yet",
         "reject_view_copy_live_write": b"during view lifetime normalization",
         "reject_view_module_alias": b"during view lifetime normalization",
         "reject_view_module_write": b"E0382: Slice of module binding `values` conflicts with write by `first` via `grow`",
@@ -459,7 +460,8 @@ def main() -> None:
             failures.append((name, "Source callback borrowing control", out, err))
 
     def run_source_refusal(name, diagnostic, work, run, failures):
-        source = fixtures / (name + ".xr")
+        directory = root / "tests/fixtures/ref_overlap" if name == "mutslice_parameter" else fixtures
+        source = directory / (name + ".xr")
         _, out, err = run(name + "-check", [binary, "check", source], 1)
         if out or diagnostic not in err:
             failures.append((name, "Source diagnostic", out, err))
