@@ -448,6 +448,22 @@ static void rune_sort_facts(const XrXirSourceResult *result,const char *path) {
     }
     CHECK(keys==2 && swaps==2 && publications==1);
 }
+static void enum_join_facts(const XrXirSourceResult *result,const char *path) {
+    const XrXirModule *module=xr_xir_compile_artifact_module(result->checked);
+    CHECK(path && module && result->snapshot);
+    unsigned reads=0,tags=0,appends=0;
+    for (uint32_t f=0;f<module->function_count;++f) {
+        const XrXirFunction *body=&module->functions[f];
+        if (body->name_length!=6 || memcmp(body->name,"render",6)) continue;
+        for (uint32_t i=0;i<body->instruction_count;++i) {
+            const XrXirInstruction *op=&body->instructions[i];
+            if (op->op==XR_XIR_ARRAY_GET && xr_xir_type_is_enum(module->types,op->type)) ++reads;
+            if (op->op==XR_XIR_ENUM_TAG) ++tags;
+            if (op->op==XR_XIR_CELL_STRING_APPEND) ++appends;
+        }
+    }
+    CHECK(reads==1 && tags==1 && appends==2);
+}
 static void string_iteration_facts(const XrXirSourceResult *result,const char *path) {
     const XrXirModule *module=xr_xir_compile_artifact_module(result->checked);
     const XrXirSourceView *view=xr_xir_compile_source_snapshot_view(result->snapshot);
@@ -1006,6 +1022,9 @@ int main(int argc,char **argv) {
             "fn keep(cb:fn(i64)->i64){var saved=cb}\n";
         static const char ordered[] =
             "fn order()->Array<rune>{var values=['z','a'];return values.sort()}\n";
+        static const char joined[] =
+            "enum Tone { Low, Mid, High }\n"
+            "fn render(values:Array<Tone>)->string{return values.join(\"|\")}\n";
         static const char iterated[] =
             "fn walk(text:string){\nfor(i,point in text){if(i==1){continue};if(point=='x'){break}}\n}\n";
         static const char handles[] =
@@ -1013,6 +1032,7 @@ int main(int argc,char **argv) {
             "fn keep(item:Item,loan:Slice<i64>)->i64{const items=[item,item];return loan[0]+items[0].tag}\n";
         text_allocations(&request,entry_text,sizeof(entry_text)-1,text_facts);
         text_allocations(&request,ordered,sizeof(ordered)-1,rune_sort_facts);
+        text_allocations(&request,joined,sizeof(joined)-1,enum_join_facts);
         text_allocations(&request,iterated,sizeof(iterated)-1,string_iteration_facts);
         text_allocations(&request,mixed,sizeof(mixed)-1,selective_lexical_facts);
         text_allocations(&request,fixed,sizeof(fixed)-1,fixed_facts);

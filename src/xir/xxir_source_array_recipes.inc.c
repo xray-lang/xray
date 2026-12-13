@@ -93,12 +93,15 @@ static bool source_equal_admitted(SourceContext *ctx, AstNode *node, XrXirType t
     XrXirStatus status = xr_xir_compile_type_markers_prove(&ctx->compile, &proof, type, XR_XIR_CONSTRAINT_EQUAL);
     return status == XR_XIR_OK || source_fail(ctx, node, status, "equality requires its declaration predicate");
 }
-/* The element text of join: strings as they are, numbers and bools as print spells them. */
+/* Join uses the same declaration-bound spelling as print for plain enums.
+ * The display check excludes payloads, generic instances and interface tags. */
 static bool source_array_join_piece(SourceContext *ctx, AstNode *node, SourceValue element, SourceValue *piece) {
     if (element.type == XR_XIR_STRING) { *piece = element; return true; }
+    if (xr_xir_type_is_enum(&ctx->types, element.type))
+        return source_enum_text(ctx, node, element, SOURCE_ENUM_DISPLAY, piece);
     if (element.type == XR_XIR_BOOL || element.type == XR_XIR_RUNE || xr_xir_type_is_number(element.type))
         return source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_TO_STRING, XR_XIR_STRING, {element.id, 0}, {0}, 0, {0}}, piece);
-    return source_fail(ctx, node, XR_XIR_BAD_TYPE, "join requires string, number, bool or rune elements");
+    return source_fail(ctx, node, XR_XIR_BAD_TYPE, "join requires string, number, bool, rune or plain enum elements");
 }
 static bool source_array_query_values(SourceContext *, AstNode *, SourceArrayRecipe, SourceValue, SourceValue, SourceValue *);
 /* contains, indexOf and join walk the snapshot; clear rebinds the named root to an empty Array. */
@@ -135,8 +138,6 @@ static bool source_array_query_call(SourceContext *ctx, AstNode *node, SourceArr
         if (supplied) {
             if (argument.type != XR_XIR_STRING) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "join separator must be a string");
         } else if (!source_string_literal(ctx, node, "", 0, &argument)) return false;
-        if (element_type != XR_XIR_STRING && element_type != XR_XIR_BOOL && element_type != XR_XIR_RUNE && !xr_xir_type_is_number(element_type))
-            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "join requires string, number, bool or rune elements");
     } else {
         if (argument.type != element_type)
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "searched value must have the element type");

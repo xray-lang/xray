@@ -1,0 +1,3 @@
+enum Choice<T> { Left, Right }
+const empty: Array<Choice<i64>> = []
+print(empty.join(","))
