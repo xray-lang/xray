@@ -15,6 +15,77 @@
 
 static size_t admission_receive(XrXirSourceRequest,XrCompileRequestControl *,XrXirStatus);
 
+/* checked_read_mode ends in artifact verification and one final poll.
+ * Its preceding poll ends Source facts construction. Interrupt both sides
+ * of the retain without hard-coding any packet-dependent work counts. */
+static void admission_decode_cancel(const XrXirCompileContext *context,const XrXirCheckedPacket *packet) {
+    size_t live=source_fixture_compile_live,held=source_fixture_compile_bytes;
+    XrXirArtifact *artifact=NULL;
+    TextCancel state={0,0};
+    XrCompileRequestOptions options={.cancel_poll=text_cancel_poll,.cancel_context=&state};
+    XrCompileRequestControl control={0};
+    CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
+    CHECK(xir_checked_read(context,packet->bytes,packet->length,&artifact,NULL,&control)==XR_XIR_OK);
+    size_t total=state.polls;
+    state.polls=0;
+    CHECK(xir_artifact_verify(artifact,NULL,&control)==XR_XIR_OK);
+    CHECK(state.polls && total>state.polls+1);
+    size_t before=total-state.polls-1;
+    xr_xir_compile_artifact_free(artifact);
+    artifact=NULL;
+    CHECK(source_fixture_compile_live==live && source_fixture_compile_bytes==held);
+    for (unsigned after=0;after<2;++after) {
+        state=(TextCancel){0,before+after};
+        control=(XrCompileRequestControl){0};
+        CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
+        CHECK(xir_checked_read(context,packet->bytes,packet->length,&artifact,NULL,&control)==XR_XIR_CANCELLED);
+        CHECK(state.polls==state.trigger && !artifact);
+        CHECK(source_fixture_compile_live==live && source_fixture_compile_bytes==held);
+    }
+}
+
+/* The artifact releases both references at destruction. A separately held
+ * facts lease and an effects reference must each survive the other. */
+static void admission_decode(const XrXirCompileContext *context,const XrXirCheckedPacket *packet) {
+    size_t live=source_fixture_compile_live,held=source_fixture_compile_bytes,sites=0;
+    for (unsigned order=0;order<2;++order) {
+        XrXirArtifact *artifact=NULL;
+        size_t before=source_fixture_compile_attempts;
+        CHECK(xr_xir_compile_checked_read(context,packet->bytes,packet->length,&artifact,NULL)==XR_XIR_OK);
+        sites=source_fixture_compile_attempts-before;
+        CHECK(sites && artifact->source_facts && artifact->checked_effects);
+        if (!order) fprintf(stderr,"Math decode: %zu allocations, %zu retained bytes\n",
+            sites,source_fixture_compile_bytes-held);
+        XirSourceFacts *facts=NULL;
+        XrXirEffects *effects=NULL;
+        CHECK(xir_source_facts_acquire(artifact,&facts,NULL,NULL)==XR_XIR_OK);
+        CHECK(xir_effects_retain(context,artifact->checked_effects,&effects,NULL)==XR_XIR_OK);
+        const XrXirEffects *saved=xir_source_facts_effects(facts);
+        CHECK(saved && effects);
+        CHECK(XR_XIR_PARANOID ? saved!=effects : saved==effects);
+        CHECK(xir_source_facts_prepare_decoded(artifact,NULL,NULL)==XR_XIR_BAD_STRUCTURE);
+        xr_xir_compile_artifact_free(artifact);
+        if (order) {
+            xir_source_facts_release(facts);
+            CHECK(xr_xir_effects_read(effects,0).status==XR_XIR_OK);
+            xr_xir_compile_effects_free(effects);
+        } else {
+            xr_xir_compile_effects_free(effects);
+            CHECK(xr_xir_effects_read(saved,0).status==XR_XIR_OK);
+            xir_source_facts_release(facts);
+        }
+        CHECK(source_fixture_compile_live==live && source_fixture_compile_bytes==held);
+    }
+    XrXirArtifact *failed=NULL;
+    source_fixture_compile_injected=false;
+    source_fixture_compile_fail_at=source_fixture_compile_attempts+sites-1;
+    CHECK(xr_xir_compile_checked_read(context,packet->bytes,packet->length,&failed,NULL)==XR_XIR_OUT_OF_MEMORY);
+    CHECK(source_fixture_compile_injected && !failed);
+    source_fixture_compile_fail_at=SIZE_MAX;
+    source_fixture_compile_injected=false;
+    CHECK(source_fixture_compile_live==live && source_fixture_compile_bytes==held);
+}
+
 /* Produce a real module, then destroy the producing session and packet before
  * importing through a catalog rooted in the consumer's empty directory. */
 static XrXirLibraryCatalog *admission_catalog(XrXirCompileContext *context,XrXirSourceRequest receiver) {
@@ -31,6 +102,8 @@ static XrXirLibraryCatalog *admission_catalog(XrXirCompileContext *context,XrXir
     CHECK(xr_xir_compile_checked_write(producer.checked,&packet,NULL)==XR_XIR_OK);
     xr_xir_compile_source_result_free(&producer);
     xr_compile_session_free(session);
+    admission_decode(context,&packet);
+    admission_decode_cancel(context,&packet);
     XrXirLibraryModuleInput binding={{XR_MODULE_IDENTITY_STDLIB,"math",receiver.stdlib_path},"math/math.xr"};
     XrXirLibraryInput input={packet.bytes,packet.length,{0},&binding,1};
     xr_sha256(packet.bytes,packet.length,input.sha256);
