@@ -53,6 +53,10 @@ if(MSVC)
     endif()
     if(CMAKE_C_COMPILER_ID STREQUAL "MSVC")
         target_compile_options(xray_native_runtime_objects PRIVATE /experimental:c11atomics)
+        # /O2 packages functions separately, but a retained static callback
+        # table still references the scheduler even for a task-free root.
+        # Give the linker the same data granularity as on ELF and Mach-O.
+        target_compile_options(xray_native_runtime_objects PRIVATE "$<$<NOT:$<CONFIG:Debug>>:/Gw>")
     endif()
 else()
     target_compile_options(xray_native_runtime_objects PRIVATE -Wall -Wextra -Werror -pedantic -ffp-contract=off)
