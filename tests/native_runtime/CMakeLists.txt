@@ -632,7 +632,7 @@ if(XR_XIR_PARANOID)
     xray_proven_rejections(test_native_module_state 14)
     xray_proven_rejections(test_lir_value_image 7)
     xray_proven_rejections(test_lir_value_layout 2)
-    xray_proven_rejections(test_native_execution 5)
+    xray_proven_rejections(test_native_execution 22)
     xray_proven_rejections(test_native_sched_tasks 3)
 endif()
 

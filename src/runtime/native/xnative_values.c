@@ -1105,10 +1105,11 @@ static XrtManagedRoot *native_current_frame_root(void) {
 
 XRAY_API XrtManagedStatus xrt_native_local_class_ref(const XrtValueImage *image, uint32_t type,
     XrtPlace place, XrtScopedFrameSlot *empty) {
-    if (!empty || empty->owner || empty->root || empty->current || empty->busy ||
-        !place.frame || place.external || place.nulls != XRT_PLACE_NONNULL || !image || !image->types ||
-        !type || type > image->type_count || image->types[type - 1].kind != XRT_VALUE_CLASS ||
-        image->types[type - 1].class_storage) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(empty && image && image->types && type && type <= image->type_count &&
+        image->types[type - 1].kind == XRT_VALUE_CLASS && !image->types[type - 1].class_storage,
+        "a local class loan names a plain class and its destination");
+    if (empty->owner || empty->root || empty->current || empty->busy ||
+        !place.frame || place.external || place.nulls != XRT_PLACE_NONNULL) return XRT_MANAGED_ARGUMENT;
     XrtManagedRoot *root = native_current_frame_root();
     if (!xrt_managed_root_has_active_frame(root, place.frame)) return XRT_MANAGED_ARGUMENT;
     XrtManagedSlotLocation slot = {0};
@@ -1131,7 +1132,8 @@ XRAY_API XrtManagedStatus xrt_native_local_class_ref(const XrtValueImage *image,
 
 XRAY_API XrtManagedStatus xrt_native_local_class_ref_place(const XrtScopedFrameSlot *binding,
     XrtExternalOwner *turn, XrtPlace *output) {
-    if (!output || !turn || !binding || binding->current != native_current_frame_root ||
+    XRT_PROVEN(output && turn && binding, "a local class loan has binding and place addresses");
+    if (binding->current != native_current_frame_root ||
         !binding->owner || !binding->root || binding->root != native_current_frame_root())
         return XRT_MANAGED_ARGUMENT;
     *turn = (XrtExternalOwner){.owner=binding->owner, .busy=binding->busy,
@@ -2209,16 +2211,13 @@ typedef struct XrtCheckedCapture {
 
 static void capture_class_turn(void *context) {
     XrtCheckedCapture *capture = context;
-    if (!xrt_value_image_capture_class(capture->image, capture->type) &&
-        !xrt_value_image_exec_result_class(capture->image, capture->type)) {
-        (void)xrt_fail_managed(xrt_exec_current(), XRT_MANAGED_ARGUMENT, capture->source);
-        return;
-    }
     capture->made = xrt_native_class_create(capture->image, capture->type, capture->row, capture->source);
 }
 
 XRAY_API XrtManagedHeader *xrt_native_capture_class_create_checked(const XrtValueImage *image,
     uint32_t type, const void *row, uint32_t source) {
+    XRT_PROVEN(xrt_value_image_capture_class(image, type) || xrt_value_image_exec_result_class(image, type),
+        "a capture constructor has a Capture or ExecResult class");
     XrtCheckedCapture capture = {image, type, row, source, NULL};
     if (xrt_native_pipe_call_checked(capture_class_turn, &capture, source)) {
         XR_CHECK(capture.made, "a completed capture has one class owner");
@@ -2838,7 +2837,7 @@ XRAY_API void xrt_native_task_poll_into_status(XrtTaskHandle task, const XrtValu
 /* Public field entries leave through the landing pad when the class cannot
  * be bound; every other access is then a kernel call. */
 static XrtManagedStatus native_class_field_access(const XrtNativeClassField *field, XrtClassFieldAccess *access) {
-    if (!field) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(field && access, "a class operation has its field descriptor and destination");
     XrtBoundClass binding = {0};
     XrtManagedStatus status = native_class_bound_lookup(xrt_value_root_active(), field->image, field->type, &binding);
     if (status == XRT_MANAGED_OK)
@@ -2877,7 +2876,8 @@ static bool native_plan_field(const XrtNativeClassField *lifecycle, XrtClassFiel
 }
 
 static bool native_parallel_range_check(bool callbacks_valid, int64_t start, int64_t count, uint32_t source) {
-    if (!callbacks_valid || count < 0) {
+    XRT_PROVEN(callbacks_valid, "a parallel range has its callbacks");
+    if (count < 0) {
         (void)xrt_fail_managed(xrt_exec_current(), XRT_MANAGED_ARGUMENT, source);
         return false;
     }
@@ -3754,7 +3754,7 @@ XRAY_API void xrt_native_array_get(const XrtManagedHeader *array, XrtBackingArra
     native_status_failure(xrt_array_backing_get((const XrtArrayBacking *)array, kind, index, output), source_id);
 }
 XRAY_API XrtManagedStatus xrt_native_capture_byte_get(const XrtManagedHeader *array, int64_t index, uint8_t *byte) {
-    if (!byte) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(byte, "a captured byte has a destination");
     XrtArrayItem item = {0};
     const XrtManagedStatus status = xrt_array_backing_get((const XrtArrayBacking *)array,
         XRT_BACKING_ARRAY_U8, index, &item);

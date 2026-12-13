@@ -2354,18 +2354,21 @@ static XrtManagedHeader *task_receive_nullable(XrtTaskResult result, bool borrow
     XrtManagedHeader *owner = !borrowed && xrt_task_managed_kind(result.kind) ? result.managed : NULL;
     if (result.kind != expected || result.failure) {
         xrt_managed_drop(owner);
-        if (!xrt_native_task_result_status(result, source))
-            (void)xrt_fail_managed(xrt_exec_current(), XRT_MANAGED_ARGUMENT, source);
+        XrtStatus failed = xrt_task_result_fail(xrt_exec_current(), result, source);
+        XRT_PROVEN(failed != XRT_STATUS_OK, "a nullable class call ends with the expected result or a failure");
+        (void)failed;
         return NULL;
     }
     const XrtValuePlan *plan = bound;
-    XrtManagedStatus status = task_result_shape(&result) ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
-    if (status == XRT_MANAGED_OK && !plan)
-        status = xrt_native_values_optional_element(xrt_value_root_active(), image, type, &plan);
+    XRT_PROVEN(task_result_shape(&result), "a nullable class result has its declared backing");
+    XrtManagedStatus status = XRT_MANAGED_OK;
+    if (!plan) status = xrt_native_values_optional_element(xrt_value_root_active(), image, type, &plan);
+    XRT_PROVEN(status != XRT_MANAGED_OK || (expected == XRT_TASK_NULLABLE_EXEC_RESULT ?
+        xrt_exec_result_class_plan(plan) : xrt_capture_result_class_plan(plan)),
+        "a nullable class result names the receiving class plan");
+    /* The incoming and displaced owners must both belong to the actual receiving plan. */
     if (status == XRT_MANAGED_OK &&
-        (!(expected == XRT_TASK_NULLABLE_EXEC_RESULT ? xrt_exec_result_class_plan(plan) :
-            xrt_capture_result_class_plan(plan)) ||
-        (result.managed && !xrt_class_backing_matches(result.managed, plan)) ||
+        ((result.managed && !xrt_class_backing_matches(result.managed, plan)) ||
         (previous && !xrt_class_backing_matches(previous, plan))))
         status = XRT_MANAGED_ARGUMENT;
     if (status == XRT_MANAGED_OK && result.managed && borrowed) {
@@ -2430,8 +2433,9 @@ XRAY_API XrtTaskResult xrt_native_thread_join(XrtTaskHandle id, uint32_t source)
     XrtTaskResult result = {0};
     XrtManagedStatus status = sched_thread_wait(scheduler, id, source);
     if (status == XRT_MANAGED_OK) status = xrt_sched_poll(scheduler, id, &ready, &result);
-    if (status != XRT_MANAGED_OK || !ready) {
-        (void)xrt_fail_managed(xrt_exec_current(), status != XRT_MANAGED_OK ? status : XRT_MANAGED_ARGUMENT, source);
+    XRT_PROVEN(status != XRT_MANAGED_OK || ready, "a joined thread has published its result");
+    if (status != XRT_MANAGED_OK) {
+        (void)xrt_fail_managed(xrt_exec_current(), status, source);
         return (XrtTaskResult){0};
     }
     if (xrt_native_task_result_status(result, source)) return (XrtTaskResult){0};

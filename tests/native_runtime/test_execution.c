@@ -25,6 +25,7 @@
 #include "runtime/native/xnative_host_nullable.h"
 #include "runtime/native/xnative_host_pipe.h"
 #include "runtime/native/xnative_host_stat.h"
+#include "runtime/native/xnative_host_temp.h"
 #include "runtime/native/xnative_managed_root.h"
 #include "runtime/native/xnative_values.h"
 #include "runtime/native/xnative_string_backing_ops.h"
@@ -35,6 +36,8 @@
 #include "os/os_time.h"
 #include "xray_native_values.h"
 #include "xray_native_array.h"
+#include "xray_native_channel.h"
+#include "xray_native_runtime.h"
 #include "xray_native_place.h"
 #include "xray_native_state.h"
 #include "xray_native_map.h"
@@ -768,6 +771,20 @@ static void guarded_slot_edit_trial(void *context) {
     (void)xrt_native_guarded_slot_write(&trial->field, 1, 0, protected_edit, (uintptr_t)&trial->edit, 1);
 }
 
+#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
+static void malformed_scope_result(void) {
+    XrtScheduler *scheduler = xrt_execution_tasks();
+    XrtTaskScope *scope = xrt_native_scope_open(1);
+    XrtTaskHandle task = 0;
+    CHECK(scope && xrt_sched_promise(scheduler, &task) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_resolve(scheduler, task, (XrtTaskResult){.kind=XRT_TASK_NULLABLE_CAPTURE}) == XRT_MANAGED_OK);
+    xrt_native_scope_watch_unit(scope, task);
+    XrtTaskResult result = {0};
+    CHECK(!xrt_native_scope_await_unit(scope, &result, 1));
+    (void)xrt_native_scope_finish_unit(scope, result, 1);
+}
+#endif
+
 static void guarded_slot_snapshot(void) {
     enum { SLOT_TYPE = 2, WRAPPER_TYPE = 5, WRITER_TYPE = 8 };
     static const size_t owned[] = {0, sizeof(void *)};
@@ -794,6 +811,17 @@ static void guarded_slot_snapshot(void) {
     XrtManagedHeader *payload[2] = {0}, *wrapper = NULL;
     if (!managed_ok(xrt_managed_slot_borrow(frame, 0, &payload[0]))) return;
     if (!managed_ok(xrt_managed_slot_borrow(frame, 1, &payload[1]))) return;
+#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
+    REJECT_PROVEN("a successful scalar scope observation has a value", malformed_scope_result());
+    REJECT_PROVEN("a nullable class call ends with the expected result or a failure",
+        xrt_native_task_receive_exec_result((XrtTaskResult){.kind=XRT_TASK_VALUE}, true, NULL, 0, NULL, 1));
+    REJECT_PROVEN("a nullable class result has its declared backing",
+        xrt_native_task_receive_nullable_capture((XrtTaskResult){.kind=XRT_TASK_NULLABLE_CAPTURE, .managed=payload[1]},
+            true, NULL, 0, NULL, 1));
+    XrtTaskArgument malformed = {.kind=XRT_TASK_ARGUMENT_BOOL, .as.scalar=2};
+    REJECT_PROVEN("a Bool task argument has a canonical representation",
+        xrt_native_task_spawn_arguments_status(guarded_step_leaf_start, &malformed, 1, 1, NULL, 0));
+#endif
     REJECT_PROVEN("an Atomic i64 update names a verified operation",
         xrt_native_atomic_i64_rmw(payload[1], 1, (XrtAtomicI64Rmw)99, XR_ORDER_SEQ_CST, 1));
     slot_keep(frame, 2, xrt_native_class_create(&image, WRAPPER_TYPE, payload, 1));
@@ -874,6 +902,14 @@ static void guarded_slot_snapshot(void) {
 }
 
 static void native_unit_guard_root(void *data) {
+    XrtTaskResult failed = {.kind=XRT_TASK_PANIC, .value=420, .source_id=1};
+    CHECK(!xrt_native_task_receive_nullable_capture(failed, true, NULL, 0, NULL, 1));
+    CHECK(xrt_exec_current()->status == XRT_STATUS_PANIC);
+    XrtExecutionFailure observed = {0};
+    xrt_exec_take(xrt_exec_current(), &observed);
+    CHECK(observed.kind == XRT_FAILURE_TYPED_PANIC && observed.detail.panic.code == 420 &&
+        observed.detail.panic.source_id == 1);
+    xrt_execution_failure_drop(&observed);
     guarded_slot_snapshot();
     static const size_t owned[] = {0};
     static const XrtValueImageSlot field[] = {{.type=1,.name_length=4}};
@@ -4452,6 +4488,30 @@ int main(int argc, char **argv) {
 #if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
     if (argc == 2 && rejection_probe(argv[1])) {
         native_unit_guard_resource_failure();
+        REJECT_PROVEN("a process launch uses String paths and arrays of String",
+            xrt_native_process_spawn(&(XrtNativeProcessArguments){0}, 1));
+        REJECT_PROVEN("a shell command is a String", xrt_native_exec_shell_spawn(NULL, 0, 0, 1));
+        REJECT_PROVEN("a temporary creation has both output addresses",
+            xrt_host_temp_publish(NULL, false, NULL, NULL, NULL, 1, NULL, NULL));
+        REJECT_PROVEN("a guarded String receive has a result",
+            xrt_native_channel_string_recv_guard(NULL, NULL, NULL, NULL, 1));
+        REJECT_PROVEN("a guarded String receive has a result",
+            xrt_native_channel_string_recv_guard_resume(NULL, (XrtTaskResult){0}, NULL, NULL, 1));
+        REJECT_PROVEN("a guarded String receive has a result",
+            xrt_native_channel_string_recv_timeout_guard(NULL, 0, NULL, NULL, NULL, 1));
+        REJECT_PROVEN("a guarded String receive has a result",
+            xrt_native_channel_string_recv_timeout_guard_resume(NULL, (XrtTaskResult){0}, NULL, NULL, 1));
+        REJECT_PROVEN("a local class loan names a plain class and its destination",
+            xrt_native_local_class_ref(NULL, 0, (XrtPlace){0}, &(XrtScopedFrameSlot){0}));
+        REJECT_PROVEN("a local class loan has binding and place addresses",
+            xrt_native_local_class_ref_place(NULL, NULL, NULL));
+        REJECT_PROVEN("a capture constructor has a Capture or ExecResult class",
+            xrt_native_capture_class_create_checked(NULL, 0, NULL, 1));
+        REJECT_PROVEN("a class operation has its field descriptor and destination",
+            xrt_native_class_atomic_i64_rmw(NULL, 1, false, XR_ORDER_SEQ_CST, 1));
+        REJECT_PROVEN("a parallel range has its callbacks",
+            xrt_native_parallel_plan_i64(NULL, 0, 0, 0, 0, 0, NULL, 0, 1));
+        REJECT_PROVEN("a captured byte has a destination", xrt_native_capture_byte_get(NULL, 0, NULL));
         XrtManagedHeader *made = NULL;
         REJECT_PROVEN("a standard stream has an empty File destination",
             xrt_host_file_standard((XrtBoundClass){0}, 1, &made));

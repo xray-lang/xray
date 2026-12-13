@@ -419,9 +419,10 @@ XRAY_API XrtTaskHandle xrt_native_scope_await_result(XrtTaskScope *scope, uint32
 static bool scope_finish_value(XrtTaskScope *scope, XrtTaskResult result, uint32_t source) {
     if (scope->body_raised || scope->closed) return false;
     XrtExec *exec = xrt_exec_current();
-    if (xrt_task_result_fail(exec, result, source) == XRT_STATUS_OK)
-        return xrt_native_scope_status(scope, result.kind == XRT_TASK_VALUE ?
-            XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT, source);
+    if (xrt_task_result_fail(exec, result, source) == XRT_STATUS_OK) {
+        XRT_PROVEN(result.kind == XRT_TASK_VALUE, "a successful scalar scope observation has a value");
+        return true;
+    }
     xrt_exec_take(exec, &scope->body_failure);
     if (xrt_execution_failure_is_fatal(&scope->body_failure)) {
         (void)xrt_fail_rethrow_take(exec, &scope->body_failure);

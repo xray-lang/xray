@@ -203,6 +203,19 @@ static int64_t spawn_argv_frame(const ProcessProbe *probe, int64_t stdin_token, 
         .environment_values=borrow_argument(frame, ENV_VALUES),
         .tokens={stdin_token,output[0],stderr_token},.redirected={true,true,true}};
     XrtNativeProcessArguments mismatch = input;
+    for (int i = 0; i < 2; ++i) {
+        mismatch = input;
+        if (i) mismatch.environment_keys = NULL;
+        else mismatch.environment_values = NULL;
+        CHECK(xrt_native_process_spawn(&mismatch, 1) == 0);
+        XrtExecutionFailure failure = {0};
+        CHECK(xrt_exec_current()->status != XRT_STATUS_OK);
+        xrt_exec_take(xrt_exec_current(), &failure);
+        CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_BAD_ARGUMENT &&
+            failure.detail.value.source_id == 1);
+        xrt_execution_failure_drop(&failure);
+    }
+    mismatch = input;
     mismatch.environment_values = input.arguments;
     CHECK(xrt_native_process_spawn(&mismatch, 1) == 0);
     CHECK(xrt_native_process_spawn(&input, 1) == 0);

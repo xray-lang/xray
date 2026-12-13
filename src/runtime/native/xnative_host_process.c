@@ -11,6 +11,7 @@
 #include "xnative_class_array.h"
 #include "xnative_execution.h"
 #include "xnative_host_io.h"
+#include "xnative_status.h"
 #include "xnative_string_backing.h"
 #include "xnative_task_record.h"
 #include "xnative_values.h"
@@ -236,12 +237,14 @@ static XrtHostProcessStart process_spawn_arguments(const XrtNativeProcessArgumen
 }
 
 XRAY_API int64_t xrt_native_process_spawn(const XrtNativeProcessArguments *input, uint32_t source) {
-    if (!input || !xrt_backing_string_matches(input->program) ||
-        !xrt_backing_array_matches(input->arguments, XRT_BACKING_ARRAY_STRING) ||
-        (input->cwd && !xrt_backing_string_matches(input->cwd)) ||
-        (!!input->environment_keys != !!input->environment_values) ||
-        (input->environment_keys && (!xrt_backing_array_matches(input->environment_keys, XRT_BACKING_ARRAY_STRING) ||
-                                     !xrt_backing_array_matches(input->environment_values, XRT_BACKING_ARRAY_STRING)))) {
+    XRT_PROVEN(input && xrt_backing_string_matches(input->program) &&
+        xrt_backing_array_matches(input->arguments, XRT_BACKING_ARRAY_STRING) &&
+        (!input->cwd || xrt_backing_string_matches(input->cwd)) &&
+        (!input->environment_keys || xrt_backing_array_matches(input->environment_keys, XRT_BACKING_ARRAY_STRING)) &&
+        (!input->environment_values || xrt_backing_array_matches(input->environment_values, XRT_BACKING_ARRAY_STRING)),
+        "a process launch uses String paths and arrays of String");
+    /* The optional arguments can be absent independently at run time. */
+    if (!!input->environment_keys != !!input->environment_values) {
         (void)xrt_fail_managed(xrt_exec_current(), XRT_MANAGED_ARGUMENT, source);
         return 0;
     }
@@ -250,10 +253,7 @@ XRAY_API int64_t xrt_native_process_spawn(const XrtNativeProcessArguments *input
 
 XRAY_API int64_t xrt_native_exec_shell_spawn(const XrtManagedHeader *command, int64_t stdout_token,
     int64_t stderr_token, uint32_t source) {
-    if (!xrt_backing_string_matches(command)) {
-        (void)xrt_fail_managed(xrt_exec_current(), XRT_MANAGED_ARGUMENT, source);
-        return 0;
-    }
+    XRT_PROVEN(xrt_backing_string_matches(command), "a shell command is a String");
     const XrOsProcessText shell = process_text_view(command);
     if (!shell.length || memchr(shell.text, 0, shell.length)) return 0;
     const XrtHostProcessRequest request = {.shell=&shell,

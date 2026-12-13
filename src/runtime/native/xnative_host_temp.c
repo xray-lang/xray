@@ -117,7 +117,8 @@ XR_FUNC XrtHostTempResult xrt_host_temp_publish(const XrtManagedHeader *root, bo
     XrtHostTempRetry **retained, XrtManagedHeader **empty) {
     /* Refuse an occupied destination before creating a file or assuming
      * any rollback obligation. Neither caller-owned output may be lost. */
-    if (!retained || *retained || !empty || *empty) return (XrtHostTempResult){.managed=XRT_MANAGED_ARGUMENT};
+    XRT_PROVEN(retained && empty, "a temporary creation has both output addresses");
+    if (*retained || *empty) return (XrtHostTempResult){.managed=XRT_MANAGED_ARGUMENT};
     XRT_PROVEN(xrt_backing_string_matches(root), "a temporary path is made under a String root");
     XrOsFileTempMode mode = xr_os_io_temp_mode(directory);
     if (mode == XR_OS_TEMP_UNAVAILABLE) return (XrtHostTempResult){.host=XR_OS_IO_UNSUPPORTED};

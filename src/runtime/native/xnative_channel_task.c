@@ -225,6 +225,8 @@ static XrtTaskHandle spawn_arguments(XrtExec *exec, XrtNativeTaskOwnedStart work
     bool publishes_net_handle = false;
     for (uint32_t i = 0; i < count; ++i) {
         XrtTaskArgument value = borrowed[i];
+        XRT_PROVEN(value.kind != XRT_TASK_ARGUMENT_BOOL || (uint64_t)value.as.scalar <= 1u,
+            "a Bool task argument has a canonical representation");
         if (value.kind == XRT_TASK_ARGUMENT_NET_LISTENER || value.kind == XRT_TASK_ARGUMENT_NET_CONN)
             publishes_net_handle = true;
         if (value.kind == XRT_TASK_ARGUMENT_TASK) {
@@ -247,10 +249,6 @@ static XrtTaskHandle spawn_arguments(XrtExec *exec, XrtNativeTaskOwnedStart work
             *bindings = *value.as.function;
             value.as.function_offset = (size_t)((unsigned char *)bindings - (unsigned char *)&values[i]);
             ++bindings;
-        } else if (value.kind == XRT_TASK_ARGUMENT_BOOL && (uint64_t)value.as.scalar > 1u) {
-            drop_task_arguments(values);
-            (void)xrt_fail_managed(exec, XRT_MANAGED_ARGUMENT, source);
-            return 0;
         } else if (!task_argument_scalar(value.kind)) {
             XRT_PROVEN(task_managed_argument_matches(value), "a task argument matches its declared kind");
             if (!xrt_managed_retain(value.as.managed)) status = XRT_MANAGED_REFCOUNT;
@@ -571,30 +569,21 @@ XRAY_API bool xrt_native_channel_string_recv_discard_guard(XrtManagedHeader *rec
 }
 XRAY_API bool xrt_native_channel_string_recv_guard(XrtManagedHeader *receiver, XrtChannelI64Wait *empty,
     XrtChannelStringResult *answer, XrtChannelSendFailure *failure, uint32_t source) {
-    if (!answer) {
-        (void)xrt_fail_managed(xrt_exec_current(), XRT_MANAGED_ARGUMENT, source);
-        return true;
-    }
+    XRT_PROVEN(answer, "a guarded String receive has a result");
     *answer = (XrtChannelStringResult){0};
     ScopeChannelCall call = {.endpoint=receiver, .string=true, .wait=empty, .answer=answer, .source=source};
     return channel_send_guard(scope_channel_recv, &call, failure);
 }
 XRAY_API bool xrt_native_channel_string_recv_guard_resume(XrtChannelI64Wait *wait, XrtTaskResult dependency,
     XrtChannelStringResult *answer, XrtChannelSendFailure *failure, uint32_t source) {
-    if (!answer) {
-        (void)xrt_fail_managed(xrt_exec_current(), XRT_MANAGED_ARGUMENT, source);
-        return true;
-    }
+    XRT_PROVEN(answer, "a guarded String receive has a result");
     *answer = (XrtChannelStringResult){0};
     ScopeChannelCall call = {.string=true, .wait=wait, .answer=answer, .dependency=dependency, .source=source};
     return channel_send_guard(scope_channel_resume, &call, failure);
 }
 XRAY_API bool xrt_native_channel_string_recv_timeout_guard(XrtManagedHeader *receiver, int64_t ms,
     XrtChannelI64Wait *empty, XrtChannelStringResult *answer, XrtChannelSendFailure *failure, uint32_t source) {
-    if (!answer) {
-        (void)xrt_fail_managed(xrt_exec_current(), XRT_MANAGED_ARGUMENT, source);
-        return true;
-    }
+    XRT_PROVEN(answer, "a guarded String receive has a result");
     *answer = (XrtChannelStringResult){0};
     ScopeChannelCall call = {.endpoint=receiver, .string=true, .timed=true, .wait=empty,
         .answer=answer, .value=ms, .source=source};
@@ -602,10 +591,7 @@ XRAY_API bool xrt_native_channel_string_recv_timeout_guard(XrtManagedHeader *rec
 }
 XRAY_API bool xrt_native_channel_string_recv_timeout_guard_resume(XrtChannelI64Wait *wait, XrtTaskResult dependency,
     XrtChannelStringResult *answer, XrtChannelSendFailure *failure, uint32_t source) {
-    if (!answer) {
-        (void)xrt_fail_managed(xrt_exec_current(), XRT_MANAGED_ARGUMENT, source);
-        return true;
-    }
+    XRT_PROVEN(answer, "a guarded String receive has a result");
     *answer = (XrtChannelStringResult){0};
     ScopeChannelCall call = {.string=true, .timed=true, .wait=wait, .answer=answer, .dependency=dependency, .source=source};
     return channel_send_guard(scope_channel_resume, &call, failure);
