@@ -22,6 +22,7 @@
 #define CHECK(c) do { if (!(c)) { fprintf(stderr,"%d: %s\n",__LINE__,#c); exit(1); } } while (0)
 #include "xir_effect_analysis_owner.h"
 #include "xir/xxir_effects.c"
+#include "xir_local_error_atom_cases.h"
 static XrXirStatus preparation_observer_failure(void *context,const XrXirModule *module,
     uint32_t function,uint32_t instruction,const XrXirInstruction *op) {
     (void)module;(void)function;(void)op;
@@ -1839,6 +1840,7 @@ int main(int argc, char **argv) {
         {signal_escaping_contracts,false},
         {storage_environment_guard_cases,false},
         {control_summary_kernel,true},
+        {local_error_atom_cases,true},
         {indirect_callable_binding_cases,false},
     };
     bool control_only = argc==2 && !strcmp(argv[1],"--control-summary");

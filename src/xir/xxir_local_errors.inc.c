@@ -16,6 +16,14 @@
 #include "xxir_task_result.h"
 
 typedef struct LocalErrorAtom { XrXirType type;uint32_t variant; } LocalErrorAtom;
+/* One verification of one module. Only the module enum prefix is invariant.
+ * The remaining slots are scratch for the current function's substitutions
+ * and type parameters, never facts about a previous function. */
+typedef struct LocalErrorAtoms {
+    LocalErrorAtom *items;
+    uint32_t prefix_count,capacity;
+    bool prepared;
+} LocalErrorAtoms;
 typedef struct LocalErrorCfg {
     const XrXirCompileContext *memory;
     const XrXirModule *input;
@@ -23,7 +31,7 @@ typedef struct LocalErrorCfg {
     EffectTerms terms;
     XrXirInstruction *operations;
     XrXirType *types,*calls;
-    LocalErrorAtom *atoms;
+    const LocalErrorAtom *atoms;
     uint32_t *slots,*roots,*queue;
     uint8_t *reachable,*queued;
     uint64_t *states,*row,*edge,*snapshot,*temporary;
@@ -41,7 +49,7 @@ static void *local_error_alloc(LocalErrorCfg *cfg,uint64_t count,size_t size,XrX
 }
 static void local_error_free(LocalErrorCfg *cfg) {
     xr_compile_resources_free(cfg->operations);xr_compile_resources_free(cfg->types);
-    xr_compile_resources_free(cfg->calls);xr_compile_resources_free(cfg->atoms);
+    xr_compile_resources_free(cfg->calls);
     xr_compile_resources_free(cfg->slots);xr_compile_resources_free(cfg->roots);
     xr_compile_resources_free(cfg->queue);xr_compile_resources_free(cfg->reachable);
     xr_compile_resources_free(cfg->queued);xr_compile_resources_free(cfg->states);
@@ -86,8 +94,15 @@ static bool local_error_join(uint64_t *to,const uint64_t *from,size_t words) {
 static void local_error_type(LocalErrorCfg *cfg,XrXirType type,uint64_t *set) {
     type=local_error_payload(&cfg->terms.types,type);
     if (type==XR_XIR_ERROR) { set[0]|=1;return; }
-    for (uint32_t a=0;a<cfg->atom_count;++a)
-        if (xr_xir_error_bound_accepts(&cfg->terms.types,cfg->atoms[a].type,type)) set[(a+1)/64]|=UINT64_C(1)<<((a+1)%64);
+    /* The bound relation depends on the enum type, not its variant. */
+    for (uint32_t a=0;a<cfg->atom_count;) {
+        XrXirType actual=cfg->atoms[a].type;
+        bool accepted=xr_xir_error_bound_accepts(&cfg->terms.types,actual,type);
+        do {
+            if (accepted) set[(a+1)/64]|=UINT64_C(1)<<((a+1)%64);
+            ++a;
+        } while (a<cfg->atom_count && cfg->atoms[a].type==actual);
+    }
 }
 static XrXirStatus local_error_subset_bound(LocalErrorCfg *cfg,const uint64_t *set,XrXirType bound) {
     if (bound==XR_XIR_ERROR) return XR_XIR_OK;
@@ -208,28 +223,44 @@ static XrXirStatus local_error_prepare(LocalErrorCfg *cfg) {
     }
     return XR_XIR_OK;
 }
-static XrXirStatus local_error_storage(LocalErrorCfg *cfg) {
-    const XrXirTypes *types=&cfg->terms.types;uint64_t atoms=0;
-    uint32_t parameters=cfg->input->generics?cfg->input->generics[cfg->function].parameter_count:0;
-    for (uint32_t t=0;t<types->count;++t) {
-        XrXirType type=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+t);
-        if (!xr_xir_type_is_enum(types,type)) continue;
-        uint32_t n=types->nodes[t].nominal.declaration;
-        atoms+=types->nominals->declarations?types->nominals->declarations[n].variant_count:types->nominals->identities[n].variant_count;
-    }
-    if (atoms+parameters>UINT32_MAX-1u) return XR_XIR_OVERFLOW;
-    cfg->atom_count=(uint32_t)atoms+parameters;cfg->words=(uint32_t)((atoms+parameters+64)/64);
-    XrXirStatus status=XR_XIR_OK;cfg->atoms=local_error_alloc(cfg,cfg->atom_count,sizeof(*cfg->atoms),&status);
-    if (status!=XR_XIR_OK) return status;
-    uint32_t at=0;
-    for (uint32_t t=0;t<types->count;++t) {
+static uint64_t local_error_enum_atoms(const XrXirTypes *types,uint32_t first,LocalErrorAtom *output) {
+    uint64_t atoms=0;
+    for (uint32_t t=first;t<types->count;++t) {
         XrXirType type=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+t);
         if (!xr_xir_type_is_enum(types,type)) continue;
         uint32_t n=types->nodes[t].nominal.declaration;
         uint32_t count=types->nominals->declarations?types->nominals->declarations[n].variant_count:types->nominals->identities[n].variant_count;
-        for (uint32_t v=0;v<count;++v) cfg->atoms[at++]=(LocalErrorAtom){type,v};
+        if (output) for (uint32_t v=0;v<count;++v) output[atoms+v]=(LocalErrorAtom){type,v};
+        atoms+=count;
     }
-    for (uint32_t p=0;p<parameters;++p) cfg->atoms[at++]=(LocalErrorAtom){(XrXirType)(XR_XIR_TYPE_PARAMETER_BASE+p),UINT32_MAX};
+    return atoms;
+}
+static XrXirStatus local_error_storage(LocalErrorCfg *cfg,LocalErrorAtoms *scratch) {
+    const XrXirTypes *types=&cfg->terms.types,*base=cfg->input->types;
+    /* EffectTerms starts with the module types and appends substituted nodes.
+     * Its node array can move, so the shared prefix holds numeric IDs only. */
+    uint64_t prefix=scratch->prepared?scratch->prefix_count:local_error_enum_atoms(base,0,NULL);
+    uint64_t atoms=prefix+local_error_enum_atoms(types,base->count,NULL);
+    uint32_t parameters=cfg->input->generics?cfg->input->generics[cfg->function].parameter_count:0;
+    if (atoms+parameters>UINT32_MAX-1u) return XR_XIR_OVERFLOW;
+    cfg->atom_count=(uint32_t)atoms+parameters;cfg->words=(uint32_t)((atoms+parameters+64)/64);
+    if (cfg->atom_count>scratch->capacity) {
+        uint64_t bytes=(uint64_t)cfg->atom_count*sizeof(*scratch->items);
+        if (bytes>SIZE_MAX) return XR_XIR_OVERFLOW;
+        void *items=scratch->items;
+        XrCompileResourceStatus grown=xr_compile_resources_resize(cfg->memory->resources,&items,(size_t)bytes);
+        if (grown!=XR_COMPILE_RESOURCE_OK) return xir_compile_resource_status(grown);
+        scratch->items=items;scratch->capacity=cfg->atom_count;
+    }
+    if (!scratch->prepared) {
+        if (prefix) local_error_enum_atoms(base,0,scratch->items);
+        scratch->prefix_count=(uint32_t)prefix;scratch->prepared=true;
+    }
+    if (atoms>prefix) local_error_enum_atoms(types,base->count,scratch->items+scratch->prefix_count);
+    for (uint32_t p=0;p<parameters;++p)
+        scratch->items[atoms+p]=(LocalErrorAtom){(XrXirType)(XR_XIR_TYPE_PARAMETER_BASE+p),UINT32_MAX};
+    cfg->atoms=scratch->items;
+    XrXirStatus status=XR_XIR_OK;
     if ((uint64_t)cfg->active*cfg->words>SIZE_MAX/sizeof(uint64_t)) return XR_XIR_OVERFLOW;
     cfg->stride=(size_t)cfg->active*cfg->words;
     if (cfg->stride && cfg->head.block_count>SIZE_MAX/cfg->stride) return XR_XIR_OVERFLOW;
@@ -249,16 +280,17 @@ static XrXirStatus local_error_storage(LocalErrorCfg *cfg) {
 
 static XrXirStatus local_errors_request(const XrXirCompileContext *memory,
     const XrXirModule *input,XrXirDiagnostic *diagnostic) {
-    for (uint32_t f=0;f<input->function_count;++f) {
+    LocalErrorAtoms scratch={0};XrXirStatus status=XR_XIR_OK;
+    for (uint32_t f=0;status==XR_XIR_OK && f<input->function_count;++f) {
         LocalErrorCfg cfg={.memory=memory,.input=input,.function=f,.block=UINT32_MAX,
             .instruction=UINT32_MAX,.diagnostic=diagnostic};
-        XrXirStatus status=local_error_prepare(&cfg);
-        if (status==XR_XIR_OK && cfg.head.block_count) status=local_error_storage(&cfg);
+        status=local_error_prepare(&cfg);
+        if (status==XR_XIR_OK && cfg.head.block_count) status=local_error_storage(&cfg,&scratch);
         if (status==XR_XIR_OK && cfg.head.block_count) status=local_error_solve(&cfg);
         local_error_free(&cfg);
-        if (status!=XR_XIR_OK) return status;
     }
-    return XR_XIR_OK;
+    xr_compile_resources_free(scratch.items);
+    return status;
 }
 XR_FUNC XrXirStatus xir_compile_local_errors_verify(const XrXirCompileContext *memory,
     const XrXirModule *module,XrXirDiagnostic *diagnostic) {
@@ -274,11 +306,13 @@ XR_FUNC XrXirStatus xir_compile_local_error_reachability(const XrXirCompileConte
         return XR_XIR_BAD_STRUCTURE;
     LocalErrorCfg cfg={.memory=memory,.input=input,.function=function,.block=UINT32_MAX,
         .instruction=UINT32_MAX};
+    LocalErrorAtoms scratch={0};
     XrXirStatus status=local_error_prepare(&cfg);
-    if (status==XR_XIR_OK) status=local_error_storage(&cfg);
+    if (status==XR_XIR_OK) status=local_error_storage(&cfg,&scratch);
     if (status==XR_XIR_OK) status=local_error_solve(&cfg);
     if (status==XR_XIR_OK) memcpy(reachable,cfg.reachable,count);
     local_error_free(&cfg);
+    xr_compile_resources_free(scratch.items);
     return status;
 }
 XR_FUNC XrXirStatus xir_compile_worker_error_verify(const XrXirCompileContext *context,
