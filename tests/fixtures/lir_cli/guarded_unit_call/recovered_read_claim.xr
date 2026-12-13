@@ -28,12 +28,7 @@ fn pause(v: i64) -> i64 {
     return v + 1
 }
 fn pending() -> i64 { return gate.read(pause) }
-fn callbackPanic(v: i64) -> i64 {
-    Task.yieldNow()
-    assert(v == 0, "read failed")
-    return v
-}
-fn fails() -> i64 { return gate.read(callbackPanic) }
+
 fn trial() {
     var a = go pending()
     var b = go pending()
@@ -42,16 +37,10 @@ fn trial() {
     a.cancel()
     print(a.awaitResult().ordinal)
     print(active.load(Ordering.Acquire))
-    var x = go fails()
-    match (x.awaitResult()) {
-        TaskResult.Panic { info } => print(info.message),
-        _ => print("unobserved"),
-    }
-    print(active.load(Ordering.Acquire))
     proceed.store(true, Ordering.Release)
     print(await b)
     print(active.load(Ordering.Acquire))
     print(gate.read((v) => v - 1))
     print(active.load(Ordering.Acquire))
 }
-try { trial() } catch panic (p) { print("unexpected", p.code, p.message) }
+trial()

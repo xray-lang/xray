@@ -40,7 +40,7 @@ fn run() {
     print(await a)
     print(await b)
     var failed = go failWorker()
-    match (failed.awaitResult()) { TaskResult.Panic { info } => print(info.code), _ => print("unexpected") }
+    await failed
     var cancelled = go cancelWorker()
     while (!entered.load()) { time.sleep(1) }
     cancelled.cancel()

@@ -58,9 +58,12 @@
     "stderr": "",
     "c_count": {
       "xrt_fail_arithmetic(": 2,
-      "XrtManagedHeader *xrl_owner0 = NULL;": 0,
+      "XrtManagedHeader *xrl_owner0 = NULL;": 2,
       "xrt_managed_home_store(": 6,
-      "xrt_managed_home_clear(": 6
+      "xrt_managed_home_clear(": 12,
+      "if (xrl_owner0) xrt_managed_home_clear(&xrl_owner0);": 2,
+      "if (xrl_owner1) xrt_managed_home_clear(&xrl_owner1);": 2,
+      "if (xrl_owner2) xrt_managed_home_clear(&xrl_owner2);": 2
     }
   },
   "scalar_owner_divide": {
@@ -69,9 +72,12 @@
     "stderr": "[Uncaught Panic] E0420: division by zero\n",
     "c_count": {
       "xrt_fail_arithmetic(": 2,
-      "XrtManagedHeader *xrl_owner0 = NULL;": 0,
+      "XrtManagedHeader *xrl_owner0 = NULL;": 2,
       "xrt_managed_home_store(": 6,
-      "xrt_managed_home_clear(": 6
+      "xrt_managed_home_clear(": 12,
+      "if (xrl_owner0) xrt_managed_home_clear(&xrl_owner0);": 2,
+      "if (xrl_owner1) xrt_managed_home_clear(&xrl_owner1);": 2,
+      "if (xrl_owner2) xrt_managed_home_clear(&xrl_owner2);": 2
     }
   },
   "scalar_owner_remainder": {
@@ -79,10 +85,13 @@
     "stdout": "",
     "stderr": "[Uncaught Panic] E0421: modulo by zero\n",
     "c_count": {
-      "xrt_fail_arithmetic(": 2,
-      "XrtManagedHeader *xrl_owner0 = NULL;": 0,
-      "xrt_managed_home_store(": 6,
-      "xrt_managed_home_clear(": 6
+      "xrt_fail_arithmetic(": 1,
+      "XrtManagedHeader *xrl_owner0 = NULL;": 1,
+      "xrt_managed_home_store(": 3,
+      "xrt_managed_home_clear(": 6,
+      "if (xrl_owner0) xrt_managed_home_clear(&xrl_owner0);": 1,
+      "if (xrl_owner1) xrt_managed_home_clear(&xrl_owner1);": 1,
+      "if (xrl_owner2) xrt_managed_home_clear(&xrl_owner2);": 1
     }
   },
   "rune_conversion": {
@@ -1549,11 +1558,11 @@
     "stdout": "2780\n0\n",
     "stderr": "",
     "c_count": {
-      "XrtManagedHeader *xrl_owner[24] = {0};": 0,
-      "    xrt_managed_home_clear(&xrl_owner[": 0,
+      "XrtManagedHeader *xrl_owner[24] = {0};": 1,
+      "    xrt_managed_home_clear(&xrl_owner[": 24,
       "goto xrl_prefix": 0,
-      "for (size_t i = 0; i < 24; ++i) if (xrl_owner[i]) xrt_managed_home_clear(&xrl_owner[i]);": 0,
-      "xrt_managed_home_clear(": 24,
+      "for (size_t i = 0; i < 24; ++i) if (xrl_owner[i]) xrt_managed_home_clear(&xrl_owner[i]);": 1,
+      "xrt_managed_home_clear(": 25,
       "xrt_managed_home_store(": 24,
       "xrt_fail_arithmetic(": 8
     }
@@ -1563,11 +1572,11 @@
     "stdout": "",
     "stderr": "[Uncaught Panic] E0420: division by zero\n",
     "c_count": {
-      "XrtManagedHeader *xrl_owner[24] = {0};": 0,
-      "    xrt_managed_home_clear(&xrl_owner[": 0,
+      "XrtManagedHeader *xrl_owner[24] = {0};": 1,
+      "    xrt_managed_home_clear(&xrl_owner[": 24,
       "goto xrl_prefix": 0,
-      "for (size_t i = 0; i < 24; ++i) if (xrl_owner[i]) xrt_managed_home_clear(&xrl_owner[i]);": 0,
-      "xrt_managed_home_clear(": 24,
+      "for (size_t i = 0; i < 24; ++i) if (xrl_owner[i]) xrt_managed_home_clear(&xrl_owner[i]);": 1,
+      "xrt_managed_home_clear(": 25,
       "xrt_managed_home_store(": 24,
       "xrt_fail_arithmetic(": 8
     }
@@ -1577,11 +1586,11 @@
     "stdout": "",
     "stderr": "[Uncaught Panic] E0420: division by zero\n",
     "c_count": {
-      "XrtManagedHeader *xrl_owner[24] = {0};": 0,
-      "    xrt_managed_home_clear(&xrl_owner[": 0,
+      "XrtManagedHeader *xrl_owner[24] = {0};": 1,
+      "    xrt_managed_home_clear(&xrl_owner[": 24,
       "goto xrl_prefix": 0,
-      "for (size_t i = 0; i < 24; ++i) if (xrl_owner[i]) xrt_managed_home_clear(&xrl_owner[i]);": 0,
-      "xrt_managed_home_clear(": 24,
+      "for (size_t i = 0; i < 24; ++i) if (xrl_owner[i]) xrt_managed_home_clear(&xrl_owner[i]);": 1,
+      "xrt_managed_home_clear(": 25,
       "xrt_managed_home_store(": 24,
       "xrt_fail_arithmetic(": 8
     }
@@ -1591,11 +1600,11 @@
     "stdout": "",
     "stderr": "[Uncaught Panic] E0420: division by zero\n",
     "c_count": {
-      "XrtManagedHeader *xrl_owner[24] = {0};": 0,
-      "    xrt_managed_home_clear(&xrl_owner[": 0,
+      "XrtManagedHeader *xrl_owner[24] = {0};": 1,
+      "    xrt_managed_home_clear(&xrl_owner[": 24,
       "goto xrl_prefix": 0,
-      "for (size_t i = 0; i < 24; ++i) if (xrl_owner[i]) xrt_managed_home_clear(&xrl_owner[i]);": 0,
-      "xrt_managed_home_clear(": 24,
+      "for (size_t i = 0; i < 24; ++i) if (xrl_owner[i]) xrt_managed_home_clear(&xrl_owner[i]);": 1,
+      "xrt_managed_home_clear(": 25,
       "xrt_managed_home_store(": 24,
       "xrt_fail_arithmetic(": 8
     }
@@ -1605,11 +1614,11 @@
     "stdout": "",
     "stderr": "[Uncaught Panic] E0420: division by zero\n",
     "c_count": {
-      "XrtManagedHeader *xrl_owner[24] = {0};": 0,
-      "    xrt_managed_home_clear(&xrl_owner[": 0,
+      "XrtManagedHeader *xrl_owner[24] = {0};": 1,
+      "    xrt_managed_home_clear(&xrl_owner[": 24,
       "goto xrl_prefix": 0,
-      "for (size_t i = 0; i < 24; ++i) if (xrl_owner[i]) xrt_managed_home_clear(&xrl_owner[i]);": 0,
-      "xrt_managed_home_clear(": 24,
+      "for (size_t i = 0; i < 24; ++i) if (xrl_owner[i]) xrt_managed_home_clear(&xrl_owner[i]);": 1,
+      "xrt_managed_home_clear(": 25,
       "xrt_managed_home_store(": 24,
       "xrt_fail_arithmetic(": 8
     }
@@ -1619,11 +1628,11 @@
     "stdout": "",
     "stderr": "[Uncaught Panic] E0420: division by zero\n",
     "c_count": {
-      "XrtManagedHeader *xrl_owner[24] = {0};": 0,
-      "    xrt_managed_home_clear(&xrl_owner[": 0,
+      "XrtManagedHeader *xrl_owner[24] = {0};": 1,
+      "    xrt_managed_home_clear(&xrl_owner[": 24,
       "goto xrl_prefix": 0,
-      "for (size_t i = 0; i < 24; ++i) if (xrl_owner[i]) xrt_managed_home_clear(&xrl_owner[i]);": 0,
-      "xrt_managed_home_clear(": 24,
+      "for (size_t i = 0; i < 24; ++i) if (xrl_owner[i]) xrt_managed_home_clear(&xrl_owner[i]);": 1,
+      "xrt_managed_home_clear(": 25,
       "xrt_managed_home_store(": 24,
       "xrt_fail_arithmetic(": 8
     }
@@ -1633,11 +1642,11 @@
     "stdout": "",
     "stderr": "[Uncaught Panic] E0420: division by zero\n",
     "c_count": {
-      "XrtManagedHeader *xrl_owner[24] = {0};": 0,
-      "    xrt_managed_home_clear(&xrl_owner[": 0,
+      "XrtManagedHeader *xrl_owner[24] = {0};": 1,
+      "    xrt_managed_home_clear(&xrl_owner[": 24,
       "goto xrl_prefix": 0,
-      "for (size_t i = 0; i < 24; ++i) if (xrl_owner[i]) xrt_managed_home_clear(&xrl_owner[i]);": 0,
-      "xrt_managed_home_clear(": 24,
+      "for (size_t i = 0; i < 24; ++i) if (xrl_owner[i]) xrt_managed_home_clear(&xrl_owner[i]);": 1,
+      "xrt_managed_home_clear(": 25,
       "xrt_managed_home_store(": 24,
       "xrt_fail_arithmetic(": 8
     }
@@ -1647,11 +1656,11 @@
     "stdout": "",
     "stderr": "[Uncaught Panic] E0420: division by zero\n",
     "c_count": {
-      "XrtManagedHeader *xrl_owner[24] = {0};": 0,
-      "    xrt_managed_home_clear(&xrl_owner[": 0,
+      "XrtManagedHeader *xrl_owner[24] = {0};": 1,
+      "    xrt_managed_home_clear(&xrl_owner[": 24,
       "goto xrl_prefix": 0,
-      "for (size_t i = 0; i < 24; ++i) if (xrl_owner[i]) xrt_managed_home_clear(&xrl_owner[i]);": 0,
-      "xrt_managed_home_clear(": 24,
+      "for (size_t i = 0; i < 24; ++i) if (xrl_owner[i]) xrt_managed_home_clear(&xrl_owner[i]);": 1,
+      "xrt_managed_home_clear(": 25,
       "xrt_managed_home_store(": 24,
       "xrt_fail_arithmetic(": 8
     }
@@ -1661,11 +1670,11 @@
     "stdout": "",
     "stderr": "[Uncaught Panic] E0420: division by zero\n",
     "c_count": {
-      "XrtManagedHeader *xrl_owner[24] = {0};": 0,
-      "    xrt_managed_home_clear(&xrl_owner[": 0,
+      "XrtManagedHeader *xrl_owner[24] = {0};": 1,
+      "    xrt_managed_home_clear(&xrl_owner[": 24,
       "goto xrl_prefix": 0,
-      "for (size_t i = 0; i < 24; ++i) if (xrl_owner[i]) xrt_managed_home_clear(&xrl_owner[i]);": 0,
-      "xrt_managed_home_clear(": 24,
+      "for (size_t i = 0; i < 24; ++i) if (xrl_owner[i]) xrt_managed_home_clear(&xrl_owner[i]);": 1,
+      "xrt_managed_home_clear(": 25,
       "xrt_managed_home_store(": 24,
       "xrt_fail_arithmetic(": 8
     }

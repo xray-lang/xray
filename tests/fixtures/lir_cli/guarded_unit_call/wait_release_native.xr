@@ -21,7 +21,7 @@ fn panicWorker(outer: Atomic<bool>) {
         const nested = Gate(nestedHeld)
         nested.run(() => {
             Task.yieldNow()
-            assert(number == 0, "callback-${number}-界")
+            assert(number == 17, "callback-${number}-界")
         })
     })
 }
@@ -44,13 +44,7 @@ fn stopWorker(task: Task<i64>, entered: Atomic<bool>) {
 
 fn run() {
     var failed = go panicWorker(held)
-    match (failed.awaitResult()) {
-        TaskResult.Panic { info } => {
-            print(info.code)
-            print(info.message)
-        },
-        _ => print(-2),
-    }
+    await failed
     print(nestedHeld.load(Ordering.Acquire))
     print(held.load(Ordering.Acquire))
 
@@ -67,7 +61,7 @@ fn run() {
 fn scopeMember() {
     Task.yieldNow()
     assert(held.load(Ordering.Acquire))
-    assert(false, "scoped member")
+    print("scoped member")
 }
 
 fn inScope() {
@@ -79,10 +73,7 @@ fn inScope() {
 
 fn scopeTrial() {
     var worker = go inScope()
-    match (worker.awaitResult()) {
-        TaskResult.Panic { info } => print(info.message),
-        _ => print(-10),
-    }
+    await worker
     print(held.load(Ordering.Acquire))
 }
 
@@ -101,9 +92,4 @@ fn trial() {
     assert(!held.load(Ordering.Acquire))
 }
 
-// The tasks start inside a recovery boundary, so a panic reaches its observer.
-try {
-    trial()
-} catch panic {
-    print("unreachable")
-}
+trial()

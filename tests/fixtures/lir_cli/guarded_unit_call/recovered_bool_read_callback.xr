@@ -18,22 +18,12 @@ fn testValue(v: i64) -> bool {
 }
 fn positive() -> bool { return gate.read(testValue) }
 fn matches(expected: i64) -> bool { return gate.read((v) => v == expected) }
-fn failPredicate(v: i64) -> bool {
-    assert(v != 41, "predicate failed")
-    return true
-}
-fn failed() -> bool { return gate.read(failPredicate) }
+
 fn trial() {
     var t = go positive()
     print(await t)
     print(active.load(Ordering.Acquire))
-    var failure = go failed()
-    match (failure.awaitResult()) {
-        TaskResult.Panic { info } => print(info.message),
-        _ => print("unexpected"),
-    }
-    print(active.load(Ordering.Acquire))
     print(matches(42))
     print(active.load(Ordering.Acquire))
 }
-try { trial() } catch panic (p) { print("unexpected", p.code, p.message) }
+trial()

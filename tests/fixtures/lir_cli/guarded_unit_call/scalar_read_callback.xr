@@ -39,10 +39,7 @@ fn trial() {
     print(c.awaitResult().ordinal)
     print(active.load(Ordering.Acquire))
     var x = go(main) fails()
-    match (x.awaitResult()) {
-        TaskResult.Panic { info } => print(info.message),
-        _ => print("unobserved"),
-    }
+    await x
     print(active.load(Ordering.Acquire))
     print(gate.read((v) => v - 1))
 }

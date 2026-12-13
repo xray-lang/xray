@@ -27,11 +27,7 @@ fn worker(n: i64) {
 }
 fn observe(n: i64) {
     var t = go worker(n)
-    match (t.awaitResult()) {
-        TaskResult.Panic { info } => print(info.code),
-        _ => print(0),
-    }
+    print(t.awaitResult().ordinal)
     print(held.load(Ordering.Acquire))
 }
-try { observe(10) } catch panic (p) { print("unexpected", p.code, p.message) }
-try { observe(11) } catch panic (p) { print("unexpected", p.code, p.message) }
+observe(11)

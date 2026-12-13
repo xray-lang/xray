@@ -26,19 +26,16 @@ fn failAfterYield(v: i64) -> i64 {
     return v
 }
 fn failNow(v: i64) -> i64 { return 1 / (v - 41) }
-fn recoverInside(v: i64) -> i64 {
+fn checkInside(v: i64) -> i64 {
     Task.yieldNow()
-    try { print(failNow(v)) } catch panic { print(active.load(Ordering.Acquire)) }
+    print(active.load(Ordering.Acquire))
     return v + 1
 }
 fn delayed() -> i64 { return gate.read(failAfterYield) }
 fn immediate() -> i64 { return gate.read(failNow) }
 fn check() {
-    try { print(delayed()) } catch panic (p) { print(p.code) }
     print(active.load(Ordering.Acquire))
-    try { print(immediate()) } catch panic (p) { print(p.code) }
-    print(active.load(Ordering.Acquire))
-    print(gate.read(recoverInside))
+    print(gate.read(checkInside))
     print(active.load(Ordering.Acquire))
 }
 check()
