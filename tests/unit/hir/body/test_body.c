@@ -87,6 +87,17 @@ static void typed_owners(void) {
     XrHirBodyProjection edge={.function=0,.block=2,.value=17,.has_value=true,.type=XR_XIR_I64};
     CHECK(xr_hir_body_project(body,first,&edge,NULL,NULL)==XR_XIR_OK);
     CHECK(xr_hir_body_project(body,second,&edge,NULL,NULL)==XR_XIR_OK&&xr_hir_body_project(body,first,&edge,NULL,NULL)==XR_XIR_BAD_STRUCTURE);
+    CHECK(xr_hir_body_retire(body,first)==XR_XIR_BAD_STRUCTURE);
+    for(uint32_t i=2;i<out.index;++i)
+        CHECK(xr_hir_body_retire(body,(XrHirBodyUse){body,i})==XR_XIR_OK);
+    CHECK(xr_hir_body_project(body,last,&edge,NULL,NULL)==XR_XIR_BAD_STRUCTURE);
+    edge.formal=1;
+    CHECK(xr_hir_body_project(body,out,&edge,NULL,NULL)==XR_XIR_BAD_STRUCTURE);
+    CHECK(xr_hir_body_finish(body,NULL)==XR_XIR_BAD_STRUCTURE);
+    edge.formal=0;
+    CHECK(xr_hir_body_project(body,out,&edge,NULL,NULL)==XR_XIR_OK);
+    memset(&edge,0xa5,sizeof(edge));
+    CHECK(xr_hir_body_finish(body,NULL)==XR_XIR_OK);
     xr_hir_body_end(body);memset(&types,0xa5,sizeof(types));
     CHECK(xr_hir_body_check(body,&types,&input,NULL,&out,NULL)==XR_XIR_BAD_STRUCTURE);
     xr_hir_body_free(body);xr_hir_body_free(other);

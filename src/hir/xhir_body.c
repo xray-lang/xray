@@ -28,7 +28,6 @@
 typedef struct HirBodyUse {
     XrHirBodyOrigin origin,definition;
     XrHirBodyAction action;
-    XrHirBodyProjection projection;
     uint32_t source_value,selector,field,next_argument,source_operand;
     uint32_t default_value,default_call;
     uint32_t capture_function;
@@ -302,8 +301,8 @@ XR_FUNC XrXirStatus xr_hir_body_finish(XrHirBody *body,XrCompileRequestControl *
     if(!body||body->ended)return XR_XIR_BAD_STRUCTURE;
     for(uint32_t i=0;i<body->count;++i) {
         if(!(i%64)){XrXirStatus status=body_poll(control);if(status!=XR_XIR_OK)return status;}
-        HirBodyUse use=body->uses[i];
-        if(!use.consumed||(!use.projected&&!use.retired))return XR_XIR_BAD_STRUCTURE;
+        const HirBodyUse *use=&body->uses[i];
+        if(!use->consumed||(!use->projected&&!use->retired))return XR_XIR_BAD_STRUCTURE;
     }
     for(uint32_t i=0;i<body->signatures.count;++i) {
         if(!(i%64)){XrXirStatus status=body_poll(control);if(status!=XR_XIR_OK)return status;}
@@ -611,9 +610,8 @@ XR_FUNC XrXirStatus xr_hir_body_project(XrHirBody *body,XrHirBodyUse handle,cons
         binding->lexical_value = projection->has_value ? projection->value :
             binding->lexical_role!=XIR_LEXICAL_LOCAL ? binding->location : UINT32_MAX;
     }
-    row->projection=*projection;row->projection.source_arguments=NULL;row->projection.source_value_map=NULL;
-    row->projection.default_type_arguments=NULL;
-    row->projection.collection_declarations=NULL;
+    /* The emission coordinates and borrowed operands are consumed above.
+     * Finish only needs proof that this distinct use was projected once. */
     row->projected=true;if(reason)*reason=NULL;return XR_XIR_OK;
 }
 XR_FUNC uint32_t xr_hir_body_use_count(const XrHirBody *body){return body?body->count:0;}
