@@ -749,10 +749,10 @@ static bool lir_home_container_chain_start(const XrLirModule *module, const XrLi
 }
 
 
-/* A sealed MOVE chain has one origin and at most one independent definition
- * per block. A certified binding round trip continues that same owner, even
- * if the mutation replaces its backing. COPY edges and unrelated origins do
- * not share homes. Explicit releases and checked operations keep their sites.
+/* Every sealed MOVE chain has at most one live member at a time.
+ * A certified binding round trip continues that same owner, even if the
+ * mutation replaces its backing. COPY edges and overlapping owners do not
+ * share homes. Explicit releases and checked operations keep their sites.
  * Failure drain sees the producer's full set of owner slots exactly once.
  * A split hold or unhold result starts its own chain instead of continuing
  * its operand's. */
