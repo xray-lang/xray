@@ -191,7 +191,9 @@ static size_t c_ladder_prefixes(LirC *c, LirCRung *rungs, uint32_t count) {
         }
         for (uint32_t r = first; r; r = rungs[r].sibling) {
             uint32_t head = rungs[r].head;
-            if (!head || rungs[head].tail - rungs[end].tail < 3u * C_LADDER_MIN_TAIL) continue;
+            /* Share at least two releases. A shorter spelling for a
+             * local owner does not make its drop cheaper at run time. */
+            if (!head || rungs[head].next == end) continue;
             if (!c_request_poll(c)) return 0;
             uint32_t best = head, stop = 0;
             for (uint32_t other = first; other; other = rungs[other].sibling) {

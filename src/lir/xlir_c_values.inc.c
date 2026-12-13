@@ -278,7 +278,9 @@ static bool c_values_owned_type(LirC *c, XrLirType type) {
  * fixed C array only when its indices exactly match the canonical homes
  * in declaration and pending-exit order. No workspace slots are allocated. */
 static size_t c_dense_local_owners(LirC *c) {
-    enum { C_DENSE_OWNERS_MIN = 64 };
+    /* Beyond a small set of independent locals the pending path
+     * should scan a dense range instead of testing each slot in turn. */
+    enum { C_DENSE_OWNERS_MIN = 16 };
     if (c->view.value_count < C_DENSE_OWNERS_MIN) return 0;
     size_t count = 0;
     for (uint32_t id = 1; id <= c->view.value_count && c_request_poll(c); ++id) {

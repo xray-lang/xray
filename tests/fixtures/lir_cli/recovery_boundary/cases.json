@@ -624,7 +624,13 @@
     "exit": 0,
     "stdout": "420\n420\n420\n420\n420\n420\n420\n420\n2780\n0\n",
     "stderr": "",
-    "c_count": {"xrt_managed_home_clear(": 56, "goto xrl_prefix": 5}
+    "c_count": {
+      "XrtManagedHeader *xrl_owner[24] = {0};": 1,
+      "    xrt_managed_home_clear(&xrl_owner[": 56,
+      "goto xrl_prefix": 5,
+      "for (size_t i = 0; i < 24; ++i) if (xrl_owner[i]) xrt_managed_home_clear(&xrl_owner[i]);": 1,
+      "xrt_managed_home_clear(": 57
+    }
   },
   "buffer_cleanup": {
     "exit": 0,
