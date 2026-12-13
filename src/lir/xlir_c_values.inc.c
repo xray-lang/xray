@@ -273,10 +273,24 @@ static bool c_values_owned_type(LirC *c, XrLirType type) {
     return c_managed_leaf(type) || (type >= XR_LIR_TYPE_COUNT &&
         type - XR_LIR_TYPE_COUNT < c->constructed_count && c->constructed_types[type - XR_LIR_TYPE_COUNT].layout.managed);
 }
+/* Declare each distinct home once. Ordinary exits already have explicit
+ * LIR drops. A direct status exit retires just the locals still occupied. */
+static void c_local_owners(LirC *c, bool retire) {
+    for (uint32_t id = 1; id <= c->view.value_count && c_request_poll(c); ++id) {
+        const XrLirValueHome *home = &c->homes->values[id];
+        if (!home->owner_count || home->parameter || (home->stationary_owner && home->stationary_owner != id)) continue;
+        if (retire)
+            c_format(c, "    if (xrl_owner%zu) xrt_managed_home_clear(&xrl_owner%zu);\n", home->first_owner, home->first_owner);
+        else c_format(c, "    XrtManagedHeader *xrl_owner%zu = NULL;\n", home->first_owner);
+    }
+}
 static void c_values_declarations(LirC *c) {
     if (!c_task_step(c, c->function.id) && (c_values_owned_type(c, c->view.result) || c_slice_type(c, c->view.result))) c_text(c, "    (void)xrl_result;\n");
     if (!c->homes || !c->homes->owned_frame_needed) return;
-    if (c->seen[c->function.id - 1] & LIR_C_LOCAL_OWNER_SLOTS) return;
+    if (c->seen[c->function.id - 1] & LIR_C_LOCAL_OWNER_SLOTS) {
+        c_local_owners(c, false);
+        return;
+    }
     /* Borrowed literals never touch the Frame, so a function may declare
      * one that this code never enters or projects. */
     c_text(c, "    XrtManagedRoot *xrl_root = NULL;\n    XrtManagedFrame *xrl_frame = NULL;\n    void *xrl_payload = NULL;\n"
@@ -491,46 +505,60 @@ static void c_values_landing_types(LirC *c) {
             c_value_landing_type(c,c->value_types,(uint32_t)result + 1);
     }
 }
-/* A straight-line read of consumed owners needs no stable address.
- * A hold or unhold changes the name of one reference, and each reference
- * ends in one explicit drop. Neither a call nor a suspension can intervene. */
+/* A private owner stays in a C local through holds and control flow.
+ * Copying edges, addressable storage, composite values and continuations
+ * need their own representation. A MOVE edge takes every source before
+ * publishing any destination, including an exchange on a backedge. */
 static bool c_local_owner_slots(LirC *c) {
-    if (!c->view.consumed_parameter_count || c->view.block_count != 1 ||
-        c->homes->landing_parameter || c->binding_forwarding || c->view.error ||
-        c_task_step(c, c->function.id) || c_values_owned_type(c, c->view.result) ||
+    const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
+    if (f->has_cleanups || f->cleanup_owner || c->homes->landing_parameter || c->binding_forwarding ||
+        c->view.error || c_task_step(c, c->function.id) || c_values_owned_type(c, c->view.result) ||
         c_slice_type(c, c->view.result) ||
         (c->seen[c->function.id - 1] & (LIR_C_EAGER_RESULT_FRAME | LIR_C_FUNCTION_STRING_BINDING))) return false;
-    const XrLirBlockData *block = &c->request->module->functions[c->function.id - 1].blocks[0];
-    uint32_t drops = 0;
-    for (uint32_t i = 0; i < block->instruction_count && c_request_poll(c); ++i) {
-        const XrLirInstructionView *v = &block->instructions[i].view;
-        switch (v->op) {
-        case XR_LIR_PARAMETER_ADOPT: case XR_LIR_STRING_LEN: case XR_LIR_STRING_BYTE_LEN:
-        case XR_LIR_ARRAY_HELD_LEN: case XR_LIR_STRING_HELD_LEN:
-            break;
-        case XR_LIR_ARRAY_HOLD: case XR_LIR_ARRAY_UNHOLD:
-        case XR_LIR_STRING_HOLD: case XR_LIR_STRING_UNHOLD:
-            if (c->homes->values[v->operands[0]].first_owner != c->homes->values[v->result].first_owner)
+    for (size_t i = 0; i < c->homes->transfer_count && c_request_poll(c); ++i) {
+        const XrLirHomeTransfer *t = &c->homes->transfers[i];
+        if (t->transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_MOVE || t->source_workspace || t->target_workspace ||
+            t->borrowed_owner_workspace != SIZE_MAX || c->homes->values[t->source].parameter ||
+            c->homes->values[t->target].owner_count != 1 || c->homes->values[t->source].owner_count != 1) return false;
+    }
+    for (uint32_t id = 1; id <= c->view.value_count && c_request_poll(c); ++id) {
+        const XrLirValueHome *home = &c->homes->values[id];
+        if (!home->type || home->parameter) continue;
+        if (home->owner_count != 1 || home->value_home || home->view_workspace ||
+            home->first_owner >= c->homes->frame.slot_count || !c_managed_leaf(c_value_type(c, id))) return false;
+    }
+    for (uint32_t b = 0; b < f->block_count && c_request_poll(c); ++b) {
+        const XrLirBlockData *block = &f->blocks[b];
+        for (uint32_t i = 0; i < block->instruction_count && c_request_poll(c); ++i) {
+            const XrLirInstructionView *v = &block->instructions[i].view;
+            switch (v->op) {
+            case XR_LIR_PARAMETER_ADOPT: case XR_LIR_STRING_LEN: case XR_LIR_STRING_BYTE_LEN:
+            case XR_LIR_ARRAY_HOLD: case XR_LIR_ARRAY_UNHOLD: case XR_LIR_ARRAY_HELD_LEN:
+            case XR_LIR_STRING_HOLD: case XR_LIR_STRING_UNHOLD: case XR_LIR_STRING_HELD_LEN:
+            case XR_LIR_ARRAY_DROP: case XR_LIR_ARRAY_HELD_DROP: case XR_LIR_ARRAY_HELD_GET:
+            case XR_LIR_STRING_DROP: case XR_LIR_STRING_HELD_DROP: case XR_LIR_MAP_DROP: case XR_LIR_PRINT:
+                break;
+            case XR_LIR_CALL_INTRINSIC: {
+                XrLirArrayIntrinsic shape = {0};
+                if (!c_array_intrinsic(c, v, &shape)) {
+                    if (c_map_role(c, v) != XR_LIR_MAP_OP_LEN) return false;
+                    break;
+                }
+                if (!c_array_kind(xr_lir_array_intrinsic_element(&shape))) return false;
+                if (shape.operation != XR_LIR_ARRAY_OP_LEN && shape.operation != XR_LIR_ARRAY_OP_NEW &&
+                    shape.operation != XR_LIR_ARRAY_OP_REPEAT && shape.operation != XR_LIR_ARRAY_OP_WITH_CAPACITY &&
+                    shape.operation != XR_LIR_ARRAY_OP_GET) return false;
+                break;
+            }
+            case XR_LIR_CALL: case XR_LIR_FAIL_DOUBLE:
                 return false;
-            break;
-        case XR_LIR_ARRAY_DROP: case XR_LIR_ARRAY_HELD_DROP:
-        case XR_LIR_STRING_DROP: case XR_LIR_STRING_HELD_DROP: case XR_LIR_MAP_DROP:
-            ++drops;
-            break;
-        case XR_LIR_CALL_INTRINSIC: {
-            XrLirArrayIntrinsic shape = {0};
-            if ((!c_array_intrinsic(c, v, &shape) || shape.operation != XR_LIR_ARRAY_OP_LEN) &&
-                c_map_role(c, v) != XR_LIR_MAP_OP_LEN) return false;
-            break;
-        }
-        case XR_LIR_CALL: case XR_LIR_FAIL_STATUS: case XR_LIR_FAIL_RETURN: case XR_LIR_FAIL_DOUBLE:
-            return false;
-        default:
-            if (v->edge_count || !c_export_instruction(v->op)) return false;
-            break;
+            default:
+                if (!c_export_instruction(v->op)) return false;
+                break;
+            }
         }
     }
-    return drops == c->view.consumed_parameter_count;
+    return c->status == XR_LIR_C_OK;
 }
 static void c_values_helpers(LirC *c) {
     if (!c->value_homes) return;

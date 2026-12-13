@@ -207,6 +207,7 @@ static void c_nullable_home_open(LirC *);
 static void c_nullable_home_close(LirC *, uint32_t);
 static void c_checked_managed_frame(LirC *);
 static void c_values_leave(LirC *, uint32_t);
+static void c_local_owners(LirC *, bool);
 static void c_values_replace_arguments(LirC *, uint32_t);
 static void c_edge(LirC *, const XrLirEdgeView *, uint32_t, uint32_t, uint32_t);
 static uint32_t c_failure_status(const LirC *);
@@ -2163,13 +2164,14 @@ static void c_awaited_owner(LirC *c, const XrLirBlockView *target, uint32_t sele
 
 static void c_edge(LirC *c, const XrLirEdgeView *edge, uint32_t selected,
     uint32_t source, uint32_t offset) {
-    if (c_values_edge(c, edge, selected, source, offset)) return;
+    bool local = (c->seen[c->function.id - 1] & LIR_C_LOCAL_OWNER_SLOTS) != 0;
+    if (!local && c_values_edge(c, edge, selected, source, offset)) return;
     XrLirBlock target = {c->request->module, c->function.id, edge->target};
     XrLirBlockView block;
     xr_lir_block_view(c->request->module, target, &block);
     XR_DCHECK(block.parameter_count == edge->argument_count + offset, "validated edge matches its target");
     for (uint32_t a = 0; a < edge->argument_count; ++a)
-        if (c_managed_leaf(c_value_type(c, edge->arguments[a])) &&
+        if (!local && c_managed_leaf(c_value_type(c, edge->arguments[a])) &&
             !xr_lir_home_stationary_edge(c->homes, edge->arguments[a], block.parameters[a + offset])) {
             c_error(c, XR_LIR_C_INVALID_LIR, "owned edge lost its common transfer");
             return;
@@ -2185,7 +2187,9 @@ static void c_edge(LirC *c, const XrLirEdgeView *edge, uint32_t selected,
             return;
         }
         c_format(c, "        %s v%" PRIu64 " = ", c_type(c, c_value_type(c, edge->arguments[a])), temp);
-        c_value(c, edge->arguments[a]);
+        if (local && c->homes->values[edge->arguments[a]].owner_count) {
+            c_text(c, "xrt_managed_home_take(&"); c_value(c, edge->arguments[a]); c_text(c, ")");
+        } else c_value(c, edge->arguments[a]);
         c_text(c, ";\n");
         if (c_value_type(c, edge->arguments[a]) == XR_LIR_STATE_REF)
             c_format(c, "        XrtModuleAccess xrl_edge_access%" PRIu32
@@ -2194,11 +2198,24 @@ static void c_edge(LirC *c, const XrLirEdgeView *edge, uint32_t selected,
     for (uint32_t a = 0; a < edge->argument_count && c->status == XR_LIR_C_OK; ++a) {
         if (xr_lir_home_stationary_edge(c->homes, edge->arguments[a], block.parameters[a + offset]) ||
             c_aliased(c, block.parameters[a + offset])) continue;
-        c_format(c, "        v%" PRIu32 " = v%" PRIu32 ";\n", block.parameters[a + offset],
+        if (local && c->homes->values[edge->arguments[a]].owner_count) {
+            uint32_t target_id = block.parameters[a + offset];
+            c_format(c, "        XrtManagedHeader *xrl_old%u = ", a);
+            c_value(c, target_id); c_text(c, ";\n        "); c_value(c, target_id);
+            c_format(c, " = v%" PRIu32 ";\n", c->scratch + 1 + a);
+        } else c_format(c, "        v%" PRIu32 " = v%" PRIu32 ";\n", block.parameters[a + offset],
                  c->scratch + 1 + a);
         if (c_value_type(c, edge->arguments[a]) == XR_LIR_STATE_REF)
             c_format(c, "        xrl_access%" PRIu32 " = xrl_edge_access%" PRIu32 ";\n",
                 block.parameters[a + offset], a);
+    }
+    if (local) {
+        for (uint32_t a = 0; a < edge->argument_count && c_request_poll(c); ++a) {
+            uint32_t id = block.parameters[a + offset];
+            if (!c->homes->values[id].owner_count || xr_lir_home_stationary_edge(c->homes, edge->arguments[a], id) ||
+                c_aliased(c, id)) continue;
+            c_format(c, "        if (xrl_old%u) xrt_managed_drop(xrl_old%u);\n", a, a);
+        }
     }
     c_held_edge(c, edge, &block, offset);
     if (scoped) c_text(c, "    }\n");
@@ -4630,6 +4647,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
                 if (!c_landing_formal(c, p))
                     c_format(c, "    if (p%" PRIu32 ") xrt_managed_home_clear(&p%" PRIu32 ");\n", p, p);
             }
+            if (c->seen[c->function.id - 1] & LIR_C_LOCAL_OWNER_SLOTS) c_local_owners(c, true);
             c_values_leave(c, 0);
             c_pending_return(c);
         }

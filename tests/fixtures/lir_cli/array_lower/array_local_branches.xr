@@ -1,0 +1,29 @@
+fn selected(flag: bool) -> i64 {
+    const a = [1, 2]
+    const b = [3, 4, 5]
+    const c = flag ? a : b
+    return len(c)
+}
+
+fn count(a: move Array<u8>, b: move Array<u8>, flag: bool) -> i64 {
+    var n = 0
+    var k = 0
+    while (k < 3) {
+        if (flag) { n += len(a) }
+        else { n += len(b) }
+        k += 1
+    }
+    if (flag) { print(a[1]) }
+    else { print(b[1]) }
+    return n
+}
+
+fn run(flag: bool) {
+    var x = Array<u8>(4)
+    var y = Array<u8>(3)
+    print(selected(flag))
+    print(count(move x, move y, flag))
+}
+
+run(true)
+run(false)

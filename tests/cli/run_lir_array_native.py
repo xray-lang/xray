@@ -34,7 +34,7 @@ def main() -> None:
              "panic_map_index_missing", "panic_map_direct_missing", "panic_map_formal_missing", "panic_map_stationary_cleanup", "panic_nullable_managed", "callable_map_capture", "callable_map_value", "callable_unit_owned", "reject_owned_binding",
              "range_fill", "panic_range_negative", "panic_range_reversed", "panic_range_end",
              "snapshots", "array_local_move_cow", "array_local_move_cfg", "panic_array_local_move_bounds",
-             "array_move_parameter", "array_move_lengths", "panic_array_move_parameter_bounds",
+             "array_move_parameter", "array_move_lengths", "array_local_branches", "panic_array_move_parameter_bounds",
              "callable_local_class_ref", "class_local_ref", "class_local_ref_yield", "class_local_ref_yield_helper", "class_local_ref_cancel",
              "panic_class_local_ref_yield", "class_state_ref", "class_state_ref_caller_yield", "panic_class_state_ref_bounds",
              "values", "strings", "imports", "conditional", "class_constructor_array_field", "class_recursive_snapshot", "class_recursive_sum", "array_class_elements", "bool_values",
@@ -247,6 +247,22 @@ def main() -> None:
             moved = re.findall(r"XrtManagedHeader \*(xrl_moved\d+) = xrt_managed_home_take\(", generated_text)
             assert len(moved) == transfers, name
             assert all(re.search(r"xrl_f\d+(?:_s)?\([^;]*\b" + owner + r"\b", generated_text) for owner in moved), name
+        if name == "array_local_branches":
+            bodies = re.findall(r"^static int64_t xrl_f\d+(?:_s)?\([^\n]*\bp0[^\n]*\) \{\n(.*?)^}",
+                                generated_text, re.MULTILINE | re.DOTALL)
+            assert len(bodies) == 2
+            for body in bodies:
+                assert "xrl_owner" in body and "xrl_pending: ;" in body
+                assert not any(token in body for token in ("xrl_frame", "xrl_payload", "xrl_root", "xrl_edge_"))
+                locals_ = re.findall(r"XrtManagedHeader \*(xrl_owner\d+) = NULL;", body)
+                pending = body.split("xrl_pending: ;")[1]
+                assert locals_ and re.findall(r"xrt_managed_home_clear\(&(xrl_owner\d+)\);", pending) == locals_
+            selected, = (body for body in bodies if "xrl_old" in body)
+            # A multi-owner edge snapshots both sources before the first publication.
+            assert re.search(r"(?:XrtManagedHeader \* v\d+ = xrt_managed_home_take\(&xrl_owner\d+\);\s+){2}"
+                             r"XrtManagedHeader \*xrl_old0 = xrl_owner\d+;", selected)
+            count, = (body for body in bodies if "xrt_managed_home_take(&p0)" in body)
+            assert "XRT_MANAGED_BOUNDS" in count and "xrl_hn" in count
         if name == "array_move_lengths":
             bodies = re.findall(r"^static int64_t xrl_f\d+(?:_s)?\([^\n]*\bp0,[^\n]*\bp1\) \{\n(.*?)^}", generated_text,
                                 re.MULTILINE | re.DOTALL)
