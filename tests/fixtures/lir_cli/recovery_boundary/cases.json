@@ -1,4 +1,10 @@
 {
+  "scalar_owner": {
+    "exit": 0,
+    "stdout": "div 420\nrem 421\n12\n13\n",
+    "stderr": "",
+    "c_count": {"xrt_fail_arithmetic(": 2, "XrtManagedHeader *xrl_owner0 = NULL;": 2}
+  },
   "rune_conversion": {
     "exit": 0,
     "stdout": "A\ncaught 422\nA\ncaught 422\nA\ncaught 422\nA\nC\nB\n",
