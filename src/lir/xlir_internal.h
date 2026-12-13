@@ -978,7 +978,7 @@ static inline bool xr_lir_invoke_record_union(const XrLirModule *m, XrLirType ty
 }
 
 /* Ordinary tagged value with one Array<String> owner and fieldless alternatives. */
-static inline bool xr_lir_invoke_string_array_enum(const XrLirModule *m, XrLirType type) {
+static inline bool xr_lir_invoke_text_enum(const XrLirModule *m, XrLirType type, bool array) {
     const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
     if (!row || row->record.name || row->record.flags || !row->layout.size || !row->layout.managed)
         return false;
@@ -987,7 +987,11 @@ static inline bool xr_lir_invoke_string_array_enum(const XrLirModule *m, XrLirTy
     uint32_t field_count = 0, variant_count = 0;
     return xr_lir_sum_variants(m, type, &fields, &field_count, &variants, &variant_count) &&
         variant_count > 1 && field_count == 1 &&
-        fields[0].type == XR_LIR_ARRAY && fields[0].array_element == XR_LIR_STRING;
+        (array ? fields[0].type == XR_LIR_ARRAY && fields[0].array_element == XR_LIR_STRING :
+            fields[0].type == XR_LIR_STRING);
+}
+static inline bool xr_lir_invoke_string_array_enum(const XrLirModule *m, XrLirType type) {
+    return xr_lir_invoke_text_enum(m, type, true);
 }
 
 /* A callback arm owns one persistent environment. Its enclosing record
@@ -1044,10 +1048,11 @@ static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType
         xr_lir_json_scalar_type(m, element) ||
         xr_lir_invoke_nominal_payload_type(m, element);
 }
-/* A String Rune cursor retains immutable text and closes without running a
- * guest producer. Only a direct call's local continuation can move it. */
+/* Direct continuations can also move a local endpoint, immutable
+ * Rune cursor or single-text enum. This does not widen the call ABI. */
 static inline bool xr_lir_invoke_forward_owner_type(const XrLirModule *m, XrLirOp invoke, XrLirType type) {
-    return (invoke == XR_LIR_INVOKE && type == XR_LIR_ITERATOR_RUNE) || xr_lir_invoke_edge_owner_type(m, type);
+    return xr_lir_invoke_edge_owner_type(m, type) || (invoke == XR_LIR_INVOKE &&
+        (type == XR_LIR_ITERATOR_RUNE || xr_lir_channel_endpoint(type) || xr_lir_invoke_text_enum(m, type, false)));
 }
 /* Cold backend collection immediately follows successful verification of this
  * exact unchanged finished module. Public plan_create still revalidates all IR.

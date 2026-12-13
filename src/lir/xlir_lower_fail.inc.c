@@ -73,8 +73,8 @@ static bool lower_fail_admitted_padded(const LowerFunction *f, uint32_t b, bool 
                 (lower_physical_cell(f->owner->module, function, v->result - 1) ||
                     xr_lir_cell_value_type(f->owner->module, v->type, NULL)))) return false;
         }
-    /* A test with an automatic deadline checks it on its own exits, which a
-     * failure landing does not reach. */
+    /* Automatic deadlines guard backedges and ordinary returns. A failed
+     * action leaves through the status landing with its failure intact. */
     /* A landing runs active cleanup code only where a handler can be active.
      * A cleanup body lands only where its owner escalates the failure. */
     uint32_t body = (uint32_t)(f->source - f->owner->source->functions);
@@ -82,7 +82,7 @@ static bool lower_fail_admitted_padded(const LowerFunction *f, uint32_t b, bool 
     return (!f->source->blocks[b].frontier || f->owner->recovery) && !cleanup && !function->strict_utf8 &&
         !function->test_error_boundary && (!function->generator || lower_task_recovered(f)) &&
         (!f->local_tasks || lower_task_recovered(f)) &&
-        (!f->array_cells.count || lower_task_recovered(f)) && !f->deadline_checks;
+        (!f->array_cells.count || lower_task_recovered(f)) && (!f->deadline_checks || lower_task_recovered(f));
 }
 static bool lower_fail_admitted(const LowerFunction *f, uint32_t b) {
     return lower_fail_admitted_padded(f, b, false);

@@ -91,8 +91,13 @@ static bool lower_json_union_body(Lower *c, XrLirFunction function, XrXirType ty
         XrLirValue payload = {0}, result = {0};
         const XrLirInstruction returned = {.op=XR_LIR_RET, .type=XR_LIR_UNIT, .operands=&result, .operand_count=1};
         body.blocks = &selected;
-        if (!lower_data_union_project(&body, 0, type, member, input, &payload) ||
-            (lower_managed_type(c, lower_type(c, member)) && !lower_json_point(&body, 0, &payload)) ||
+        if (!lower_data_union_project(&body, 0, type, member, input, &payload)) return false;
+        /* A managed projection can be a plain retain. Only copies with a
+         * status result can branch to a failure landing. */
+        const XrLirFunctionData *fn = &c->module->functions[function.id - 1];
+        const XrLirInstructionView *copy = xr_lir_internal_value_definition(fn, payload.id);
+        if (!copy || (lower_managed_type(c, lower_type(c, member)) &&
+                xr_lir_internal_status_instruction(c->module, fn, copy) && !lower_json_point(&body, 0, &payload)) ||
             !lower_emit_json_owned(&body, 0, member, payload, XIR_JSON_ENCODING_DEPTH, &result) ||
             !lower_build(c, xr_lir_set_terminator(c->module, selected, &returned))) return false;
         dispatch = next;

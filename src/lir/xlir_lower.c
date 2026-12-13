@@ -5060,6 +5060,8 @@ static bool lower_declare(Lower *c, uint32_t index) {
         const XrLirFunctionSpec spec = {.name = function->name, .name_length = function->name_length,
             .parameters = &parameter, .parameter_count = 1, .result = XR_LIR_I64,
             .kind = XR_LIR_FUNCTION_EXTERNAL, .extern_kind = XR_LIR_EXTERN_PACKAGE_C_I64,
+            /* Binding is checked at admission. The bridge returns only an i64. */
+            .cannot_fail = true,
             .package_main_only = (promises & XR_XIR_FUNCTION_PACKAGE_C_MAIN) != 0,
             .package_pinned = (promises & XR_XIR_FUNCTION_PACKAGE_C_PINNED) != 0,
             .package_blocks = (promises & XR_XIR_FUNCTION_PACKAGE_C_BLOCKS) != 0};
@@ -5146,6 +5148,16 @@ static void lower_function_free(LowerFunction *f) {
     xr_free(f->live);
     xr_free(f->recovery_entries);
 }
+/* A test session may attach a deadline to an explicit cancellation
+ * check after lowering. Keep its probe and the matching cleanup exit
+ * together so both backends can select the deadline at that point. */
+static bool lower_explicit_test_probe(const Lower *c) {
+    for (uint32_t i = 0; i < c->deadline_role_count; ++i)
+        if (c->deadline_roles[i].function == c->function)
+            return !c->deadline_roles[i].automatic_deadline;
+    return false;
+}
+
 static bool lower_automatic_test_deadline(const Lower *c, uint32_t function) {
     for (uint32_t i = 0; i < c->deadline_role_count; ++i)
         if (c->deadline_roles[i].automatic_deadline && c->deadline_roles[i].function == function)
@@ -5550,7 +5562,10 @@ static bool lower_invoke_owner_edges(const LowerFunction *f, const XrXirInstruct
             !(f->live[(size_t)call->targets[0] * f->cell_count + cell] ||
               f->live[(size_t)call->targets[1] * f->cell_count + cell])) continue;
         /* These owners can retire before a handler without running guest code. */
-        if (scoped && type != XR_LIR_STRING && type != XR_LIR_ARRAY && type != XR_LIR_ITERATOR_RUNE) return false;
+        if (scoped && type != XR_LIR_STRING && type != XR_LIR_ARRAY && type != XR_LIR_ITERATOR_RUNE &&
+            !(asserted && (xr_lir_channel_endpoint(type) || xr_lir_class_payload(f->owner->module, type, NULL) ||
+                xr_lir_map_value_type(f->owner->module, type) ||
+                xr_lir_invoke_text_enum(f->owner->module, type, false)))) return false;
         crossing = true;
     }
     return crossing;
@@ -7716,7 +7731,8 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
         } else if (!handled && op->op == XR_XIR_TASK_CHECK_CANCELLED) {
             XrLirInstruction check = {.op=XR_LIR_TASK_CHECK_CANCELLED, .type=XR_LIR_UNIT, .source=lower_source(c)};
             if (block->frontier && f->source->instructions[block->frontier - 1].op == XR_XIR_CLEANUP_REGISTER &&
-                (!lower_task_recovered(f) || !lower_lexical_defer_frontier(f->source, block->frontier))) {
+                (!lower_task_recovered(f) || !lower_lexical_defer_frontier(f->source, block->frontier) ||
+                    (!block->panic && lower_explicit_test_probe(c)))) {
                 if (!lower_cleanup_guard_edge(f,b,NULL)) return false;
             } else if (!lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &check))) return false;
         } else if (!handled && op->op == XR_XIR_TASK_IS_MAIN) {

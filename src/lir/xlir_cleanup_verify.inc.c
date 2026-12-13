@@ -181,7 +181,11 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
     switch (op->op) {
     case XR_LIR_CONST:
         /* A landing compares its u8 status with constants. */
-        return lir_cleanup_scalar(op->type) || op->type == XR_LIR_U64 || op->type == XR_LIR_U8;
+        return lir_cleanup_scalar(op->type) || op->type == XR_LIR_U64 || op->type == XR_LIR_U8 ||
+            op->type == XR_LIR_F64;
+    case XR_LIR_FCMP:
+        /* Comparing two verified floating-point operands runs no guest code. */
+        return true;
     case XR_LIR_ADD: case XR_LIR_SUB: case XR_LIR_MUL:
         return lir_cleanup_scalar(op->type);
     case XR_LIR_TASK_LOCAL_LOOKUP: case XR_LIR_TASK_LOCAL_PUSH: case XR_LIR_TASK_LOCAL_POP:
@@ -249,18 +253,27 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
     }
     case XR_LIR_CALL_INTRINSIC: {
         if (xr_lir_string_role(m, op) == XR_LIR_STRING_OP_BORROW_CELL) return true;
+        if (xr_lir_internal_map_role(m, op) == XR_LIR_MAP_OP_LEN) return true;
         const XrLirArrayIntrinsic *shape = xr_lir_internal_array_intrinsic(m, op->intrinsic);
         return shape && ((shape->operation == XR_LIR_ARRAY_OP_NEW && op->operand_count == 0) ||
             (shape->operation == XR_LIR_ARRAY_OP_LEN && op->operand_count == 1));
     }
+    /* Borrowing a local collection names its existing binding. Any access
+     * through that binding still needs its own failure proof. */
     case XR_LIR_ARRAY_BORROW: return f->values[op->operands[0] - 1].type == XR_LIR_ARRAY_CELL;
+    case XR_LIR_MAP_BORROW: return f->values[op->operands[0] - 1].type == XR_LIR_MAP_STRING_I64_CELL;
+    case XR_LIR_SET_BORROW: return f->values[op->operands[0] - 1].type == XR_LIR_SET_I64_CELL;
+    case XR_LIR_SET_LEN:
     case XR_LIR_STRING_HOLD: case XR_LIR_STRING_UNHOLD: case XR_LIR_STRING_HELD_LEN:
     case XR_LIR_ARRAY_HOLD: case XR_LIR_ARRAY_UNHOLD: case XR_LIR_ARRAY_HELD_LEN:
         /* Frame-local view moves and header reads never acquire a backing.
          * An access or edit still requires its own landed status point. */
         return true;
+    case XR_LIR_MAP_CELL_DROP:
+        return f->values[op->operands[0] - 1].type == XR_LIR_MAP_STRING_I64_CELL;
+    case XR_LIR_MAP_DROP: case XR_LIR_SET_DROP: case XR_LIR_SET_CELL_DROP:
     case XR_LIR_ARRAY_RETAIN: case XR_LIR_ARRAY_DROP: case XR_LIR_ARRAY_CELL_DROP:
-        /* Snapshots and local bindings retain and retire within the active scope. */
+        /* Retiring a builtin collection snapshot or binding runs no guest code. */
         return true;
     case XR_LIR_SLICE_CLEANUP: case XR_LIR_SLICE_FORMAL_CLEANUP:
         /* Retiring a temporary view loan only releases the recorded loan. */
@@ -1507,9 +1520,10 @@ static bool lir_test_deadline_scalar_prefix(const XrLirFunctionData *f, const Li
     for (uint32_t v = 0; v < f->value_count; ++v) {
         const XrLirValueData *value = &f->values[v];
         if (!value->block || !g->cursor[value->block - 1] || lir_cleanup_scalar(value->type)) continue;
-        if (value->type != XR_LIR_I64_CELL) return false;
         const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, v + 1);
-        if (!definition || definition->op != XR_LIR_CELL_NEW) return false;
+        /* A checked call's status byte owns nothing across the poll. */
+        if (value->type == XR_LIR_U8 && definition && definition->op == XR_LIR_FAIL_STATUS) continue;
+        if (value->type != XR_LIR_I64_CELL || !definition || definition->op != XR_LIR_CELL_NEW) return false;
     }
     return true;
 }
@@ -1719,9 +1733,11 @@ static bool lir_cleanup_landed_paths(const XrLirModule *m, const XrLirFunctionDa
             if (!lir_directory_loop_exit(m, f, g, names, owner, from, block, &scalar_frame)) return false;
             continue;
         }
-        /* A callback is already unwinding its owner's frontier and must
-         * complete normally even when it registers its own cleanup. */
-        if (f->cleanup_owner && (term->op == XR_LIR_INVOKE || term->op == XR_LIR_PANIC_ERROR))
+        /* A checked assertion in a callback must land in the callback
+         * itself or end the fast process. The caller handles a second
+         * failure while the original status is parked. */
+        if (f->cleanup_owner && term->op == XR_LIR_PANIC_ERROR &&
+            !f->fast && !(f->recovered && xr_lir_failure_landed(term)))
             return false;
         /* Outside every recovery boundary a panic ends the program before any
          * cleanup runs, so it needs no landing. */
@@ -1851,7 +1867,7 @@ static bool lir_cleanup_landed_paths(const XrLirModule *m, const XrLirFunctionDa
         if (term->op == XR_LIR_HOST_DIRECTORY_FAIL) return false;
         if (from || f->cleanup_owner) {
             if (term->op == XR_LIR_INVOKE) {
-                if (!from || !lir_cleanup_invoke_shape(m, f, term, from, g, owner)) return false;
+                if (!lir_cleanup_invoke_shape(m, f, term, from, g, owner)) return false;
             } else if (term->op != XR_LIR_BR && term->op != XR_LIR_CONDBR && term->op != XR_LIR_SCOPE_JOIN &&
                 !(f->cleanup_owner && !from && (term->op == XR_LIR_TASK_AWAIT || term->op == XR_LIR_TASK_WAIT_RESULT)) &&
                 /* A landed await's own landing runs the frontier's cleanup. */

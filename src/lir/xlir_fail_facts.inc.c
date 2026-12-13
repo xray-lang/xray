@@ -61,6 +61,8 @@ static bool lir_fail_quiet_op(XrLirOp op) {
     /* Closing a channel, reading its state and requesting a task's
      * cancellation always succeed. */
     case XR_LIR_CHANNEL_CLOSE: case XR_LIR_CHANNEL_CAPACITY: case XR_LIR_CHANNEL_IS_CLOSED: case XR_LIR_TASK_CANCEL:
+    /* This probe only selects the unwind path. Its terminator reports cancellation. */
+    case XR_LIR_TASK_BEGIN_CANCEL_UNWIND:
     case XR_LIR_FAIL_STATUS: case XR_LIR_FAIL_BR: case XR_LIR_FAIL_DOUBLE: case XR_LIR_FUNCTION_WEAKEN:
     /* Moving the recovery count and setting a failure aside run no guest
      * code. A handler's PanicInfo is allocated or the process ends. */
@@ -209,6 +211,11 @@ static bool lir_fail_unlanded(const XrLirModule *m, const XrLirFunctionData *f, 
     }
     if (i + 1 >= data->instruction_count) {
         if (xr_lir_failure_landed(op)) return false;
+        /* An explicit cancellation or test deadline leaves after its
+         * paired guard drained the frontier. The cleanup verifier checks
+         * the sole predecessor, probe, source and unwind order. */
+        if (op->op == XR_LIR_TASK_RAISE_CANCEL &&
+            (f->has_cleanups || xr_lir_test_deadline_guard(op->op, op->bits))) return false;
         if (xr_lir_await_error(op)) return !xr_lir_invoke_dispatch(f, op->edges[1].target);
         switch (op->op) {
         case XR_LIR_BR: case XR_LIR_CONDBR: case XR_LIR_RET: case XR_LIR_RETURN_ERROR:

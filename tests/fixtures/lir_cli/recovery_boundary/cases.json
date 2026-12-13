@@ -148,6 +148,17 @@
     "stdout": "closing\n3\nfalse\nclosing\ncaught 420\nfalse\nclosing\n21\nfalse\n",
     "stderr": ""
   },
+  "checked_cleanup_owners": {
+    "exit": 0,
+    "stdout": "inner\nouter\ncaught 446\nprior\ncleanup 446\n2\n3 3 4 5\ninner\nouter\n2\nprior\ntrue true\n",
+    "stderr": ""
+  },
+  "yield_collection_cleanup": {
+    "exit": 0,
+    "set_env": {"XRAY_WORKERS": "2"},
+    "stdout": "3 item-0 true\ncleanup 0\ncaught 420\ntrue true\n4 item-1 true\n42\ncleanup 1\ncaught 431\ntrue true\n5 item-2 true\n21\n7 5 item-2 1 3\ncleanup 2\ntrue true\n",
+    "stderr": ""
+  },
   "yield_owners": {
     "exit": 0,
     "set_env": {"XRAY_WORKERS": "2"},

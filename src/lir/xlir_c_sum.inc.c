@@ -158,18 +158,12 @@ static void c_sum_take(LirC *c, const XrLirInstructionView *v, size_t variant) {
     c_text(c, "      xrt_managed_home_store("); c_frame_owner(c, home->first_owner); c_text(c, ", owner);\n    }\n");
 }
 /* Validate full-width lanes before publishing the tag or moving any owner. */
-static void c_sum_rune(LirC *c, uint32_t value, uint32_t source, uint32_t status) {
-    if (status) c_format(c, "    if (v%" PRIu32 " == XRT_STATUS_OK) v%" PRIu32 " = ", status, status);
-    else c_text(c, "    if (");
-    c_format(c, "xrt_native_rune_validate(%s, ", c_exec(c));
+static void c_sum_rune(LirC *c, uint32_t value, uint32_t source) {
+    c_format(c, "    if (xrt_native_rune_validate(%s, ", c_exec(c));
     c_value(c, value);
-    c_format(c, ", UINT32_C(%" PRIu32 "))", source);
-    if (status) c_text(c, ";\n");
-    else {
-        c_text(c, " != XRT_STATUS_OK) {\n");
-        c_leave_pending(c, "        ");
-        c_text(c, "    }\n");
-    }
+    c_format(c, ", UINT32_C(%" PRIu32 ")) != XRT_STATUS_OK) {\n", source);
+    c_leave_pending(c, "        ");
+    c_text(c, "    }\n");
 }
 
 static void c_sum_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
@@ -222,7 +216,7 @@ static void c_sum_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
             c_format(c, "    v%" PRIu32 " = ", v->result);
             c_value(c, v->operands[0]);
             c_format(c, ".payload.variant%zu.f%" PRIu64 ";\n", variant, at);
-            if (rune) c_sum_rune(c, v->result, source, 0);
+            if (rune) c_sum_rune(c, v->result, source);
             return;
         }
         c_error(c, XR_LIR_C_INVALID_LIR, "tagged sum projection lost its variant field");
@@ -237,12 +231,12 @@ static void c_sum_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
         c_error(c, XR_LIR_C_INVALID_LIR, "tagged sum construction lost its payload fields");
         return;
     }
-    uint32_t status = c_failure_status(c);
-    if (status) c_format(c, "    v%" PRIu32 " = XRT_STATUS_OK;\n", status);
+    /* Failed validation jumps directly to the failure transfer. Every
+     * path that reaches a successful use now constructs the payload. */
+    c->leave_edge = c_failure_status(c);
     for (uint32_t f = 0; f < v->operand_count && c_request_poll(c); ++f)
         if (c_value_type(c, v->operands[f]) == XR_LIR_RUNE)
-            c_sum_rune(c, v->operands[f], source, status);
-    if (status) c_format(c, "    if (v%" PRIu32 " == XRT_STATUS_OK) {\n", status);
+            c_sum_rune(c, v->operands[f], source);
     if (c->homes->values[v->result].value_home) c_values_ensure(c, 0);
     c_format(c, "    { const %s input = {", c_type(c, v->type));
     bool wrote = false;
@@ -274,7 +268,6 @@ static void c_sum_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
         c_managed_leave(c, "XRT_MANAGED_REFCOUNT", source);
     }
     c_sum_publish(c, v);
-    if (status) c_text(c, "    }\n");
 }
 
 /* Operations that may sit between a C-local owner's definition and its
