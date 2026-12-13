@@ -42,11 +42,12 @@ fn borrowedAcross() -> i64 {
     scope { go worker(0) }
     return view[0]
 }
-fn borrowedPanic() -> i64 {
+fn borrowedError() -> i64 {
     var values = [42]
     const view: Slice<i64> = values[:]
-    try { scope { go worker(0); assert(false) } } catch panic {}
-    return view[0]
+    try { scope { go worker(0); businessError() } }
+    catch (error: WorkError) { return view[0] }
+    return -1
 }
 fn borrowedBeforeJoin() {
     var values = [42]
@@ -112,36 +113,34 @@ export fn breakBoundary() -> i64 {
     }
     return caught ? 42 : 0
 }
-fn deferredWorker(ready: Channel<i64>, waiting: Channel<i64>) {
-    defer { assert(waiting.isClosed) }
+fn deferredWorker(ready: Sender<i64>, waiting: Receiver<i64>) {
+    defer { assert(waiting.isClosed()) }
     ready.send(1)
     waiting.recv()
 }
 export fn exitOrder() -> i64 {
-    const ready = Channel<i64>(1)
-    const waiting = Channel<i64>(1)
+    const (notify, ready) = Channel<i64>(1)
+    const (release, waiting) = Channel<i64>(1)
     var value = 1
     scope {
-        go deferredWorker(ready, waiting)
+        go deferredWorker(notify, waiting)
         match (ready.recv()) {
             Recv.Value { value: signal } => { assert(signal == 1) },
             _ => { assert(false) },
         }
-        defer { value = 42; waiting.close() }
+        defer { value = 42; release.close() }
         return value
     }
 }
 export fn panicBoundary() -> i64 {
-    try {
-        scope {
-            const task = go failed()
-            try {
-                try { await task } catch panic {}
-                return 1
-            } catch panic { return 2 }
-        }
-    } catch panic { return 42 }
+    scope {
+        const task = go failed()
+        await task
+        return 1
+    }
 }
+export fn panicOnJoin() { scope { go failed() } }
+export fn panicInBody() { scope { go worker(0); assert(false) } }
 export fn childFirstFailure() -> i64 {
     var caught = 0
     try {
@@ -154,12 +153,12 @@ export fn childFirstFailure() -> i64 {
       catch (error: WorkError) { caught = 1 }
     return caught
 }
-fn blockedError(waiting: Channel<i64>) throws(WorkError) {
+fn blockedError(waiting: Receiver<i64>) throws(WorkError) {
     waiting.recv()
     throw WorkError.Failed
 }
 fn bodyFirstFailure() -> i64 {
-    const waiting = Channel<i64>(1)
+    const (release, waiting) = Channel<i64>(1)
     var caught = 0
     try {
         scope {
@@ -173,10 +172,8 @@ fn bodyFirstFailure() -> i64 {
     } catch (error: WorkError) { caught = 1 }
     return caught
 }
-fn assertedBody() {
-    var caught = false
-    try { scope { go worker(0); try! businessError() } } catch panic { caught = true }
-    assert(caught)
+export fn assertedBody() {
+    scope { go worker(0); try! businessError() }
 }
 const selectOrder = Atomic(0)
 fn selectedDelay() -> i64 {
@@ -184,15 +181,15 @@ fn selectedDelay() -> i64 {
     selectOrder.add(1)
     return 0
 }
-fn selectedChannel(channel: Channel<i64>) -> Channel<i64> {
+fn selectedChannel(channel: Receiver<i64>) -> Receiver<i64> {
     assert(selectOrder.load() == 1)
     selectOrder.add(1)
     return channel
 }
 fn selections() {
-    const words = Channel<string>(1)
-    const numbers = Channel<i64>(1)
-    words.send("selected")
+    const (wordSender, words) = Channel<string>(1)
+    const (numberSender, numbers) = Channel<i64>(1)
+    wordSender.send("selected")
     var chosen = 0
     select {
         word from words => { assert(word == "selected"); chosen = 1 }
@@ -211,12 +208,12 @@ fn selections() {
     }
     assert(chosen == 3 && selectOrder.load() == 2)
     scope {
-        go fn() { numbers.send(42) }()
+        go fn() { numberSender.send(42) }()
         select { number from numbers => { assert(number == 42); chosen = 4 } }
     }
     assert(chosen == 4)
-    const maybe = Channel<i64?>(1)
-    maybe.send(null)
+    const (maybeSender, maybe) = Channel<i64?>(1)
+    maybeSender.send(null)
     select {
         value from maybe => { assert(value == null); chosen = 5 }
         _ => { assert(false) }
@@ -270,12 +267,11 @@ export fn main() -> i64 {
     selections()
     assert(bodyFirstFailure() == 42)
     ownershipTransfers()
-    assert(borrowedAcross() == 42 && borrowedPanic() == 42)
+    assert(borrowedAcross() == 42 && borrowedError() == 42)
     borrowedBeforeJoin()
     handledBody()
     protectedBody()
     childErrors()
-    assertedBody()
     scope { go worker(20); go fn() { total.add(22) }() }
     assert(total.load() == 42)
     scope(isolated) { go worker(1); go worker(2) }
@@ -287,10 +283,10 @@ export fn main() -> i64 {
     assert(total.load() == 50)
     scope { for (var i = 0; i < 3; i++) { go worker(1) } }
     assert(total.load() == 53)
-    scope { try { assert(false) } catch panic {}; go worker(1) }
+    scope { try { businessError() } catch (error: WorkError) {}; go worker(1) }
     assert(total.load() == 54)
     var caught = false
-    try { scope { go failed() } } catch panic { caught = true }
+    try { scope { go businessError() } } catch (error: WorkError) { caught = true }
     assert(caught)
     const result = returning()
     assert(len(result) == 1 && result[0] == 42)

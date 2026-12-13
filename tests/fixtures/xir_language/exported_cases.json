@@ -1,0 +1,104 @@
+{
+  "xir_array_capacity/transaction/root.xr": {
+    "negativeNew": {"call": "negativeNew()", "stdout": "", "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"},
+    "negativeReserve": {"call": "negativeReserve()", "stdout": "", "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"}
+  },
+  "xir_array_capacity_native/root.xr": {
+    "negativeNew": {"call": "negativeNew()", "stdout": "", "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"},
+    "negativeReserve": {"call": "negativeReserve()", "stdout": "", "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"}
+  },
+  "xir_array_entries/matrix7/root.xr": {
+    "checkPayload": {"call": "checkPayload()", "stdout": "", "stderr": ""},
+    "fatalDivide": {"call": "fatalDivide()", "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"}
+  },
+  "xir_array_resize/matrix7/root.xr": {
+    "checkPayload": {"call": "checkPayload()", "stdout": "", "stderr": ""},
+    "fatalDivide": {"call": "fatalDivide()", "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"}
+  },
+  "xir_array_concat/transaction/root.xr": {
+    "caught": {"call": "caught()", "stdout": "12\n", "stderr": "[Uncaught Panic] E0445: argument failure\n    at {raw_source}:17:59\n"}
+  },
+  "xir_array_fill/transaction/root.xr": {
+    "caughtRange": {"call": "caughtRange()", "stdout": "", "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"}
+  },
+  "xir_array_source/root.xr": {
+    "nestedCaughtFault": {"call": "nestedCaughtFault()", "stdout": "red\nblue\n2\ngreen\nblue\ngreen\n3\n", "stderr": "[Uncaught Panic] E0430: array index out of range: 0 (length 0)\n"}
+  },
+  "xir_cell_owner/lifecycle.xr": {
+    "caughtPanic": {"call": "caughtPanic()", "stdout": "1\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+    "caughtThrow": {"call": "print(caughtThrow(),cellCounter())", "stdout": "11\n12 12\n", "stderr": ""},
+    "suspended": {"call": "print(suspended(),cellCounter())\nprint(run())", "stdout": "1\n13\n117\n3 117\n119\n", "stderr": ""}
+  },
+  "xir_cell_owner/indirect_ref_lifecycle.xr": {
+    "caughtPanic": {"call": "caughtPanic()", "stdout": "1\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+    "caughtThrow": {"call": "print(caughtThrow(),cellCounter())", "stdout": "11\n12 12\n", "stderr": ""},
+    "suspended": {"call": "print(suspended(),cellCounter())\nprint(run())", "stdout": "1\n13\n117\n3 117\n119\n", "stderr": ""}
+  },
+  "xir_cell_owner/project_lifecycle.xr": {
+    "caughtPanic": {"call": "caughtPanic()", "stdout": "1\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+    "caughtThrow": {"call": "print(caughtThrow(),cellCounter())", "stdout": "11\n12 12\n", "stderr": ""},
+    "suspended": {"call": "print(suspended(),cellCounter())\nprint(run())", "stdout": "1\n13\n117\n3 117\n119\n", "stderr": ""}
+  },
+  "xir_cell_owner/class_project_lifecycle.xr": {
+    "caughtPanic": {"call": "caughtPanic()", "stdout": "1\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+    "caughtThrow": {"call": "print(caughtThrow(),cellCounter())", "stdout": "11\n12 12\n", "stderr": ""},
+    "suspended": {"call": "print(suspended(),cellCounter())\nprint(run())", "stdout": "1\n13\n117\n3 117\n119\n", "stderr": ""}
+  },
+  "xir_channel_blocking/root.xr": {
+    "synchronous": {"call": "const (tx, rx) = Channel<i64>(0)\ntx.close()\nassert(rx.isClosed())\nfatalSend(tx)", "stdout": "", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
+    "worker": {"call": "const (tx, rx) = Channel<i64>(0)\ntx.close()\nassert(rx.isClosed())\nawait go fatalSend(tx)", "stdout": "", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
+    "direct": {"call": "const (tx, rx) = Channel<i64>(0)\ntx.close()\nassert(rx.isClosed())\ndirectSend(tx, Atomic<i64>(0))", "stdout": "", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
+    "forwarded": {"call": "const (tx, rx) = Channel<i64>(0)\ntx.close()\nassert(rx.isClosed())\nforwardedSend(tx)", "stdout": "", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
+    "escaped": {"call": "const (tx, rx) = Channel<i64>(0)\ntx.close()\nassert(rx.isClosed())\nescapedTaskError(tx)", "stdout": "", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
+    "main": {"call": "print(main())", "stdout": "42 7 -3 -5\n113 114\n211\n3 31 -3\n317 318\n5 5\n41 6 6\n17 95\n451\n99\n", "stderr": ""}
+  },
+  "xir_cleanup_source/root.xr": {
+    "panic": {"call": "panic()", "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+    "fatalReturn": {"call": "fatalReturn()", "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+    "fatalPanic": {"call": "fatalPanic()", "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+    "fatalError": {"call": "fatalError()", "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] Problem.Failed\n"},
+    "memberFailure": {"call": "memberFailure()", "stdout": "100\n100 9\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"}
+  },
+  "xir_compile_owner/root.xr": {
+    "owner": {"call": "", "stdout": "owner中-ok 42 true\n", "stderr": ""}
+  },
+  "xir_effect_source/root.xr": {
+    "panicOnly": {"call": "panicOnly()", "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+    "cellPanicCleanup": {"call": "cellPanicCleanup()", "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+    "cellPanicSnapshot": {"call": "cellPanicSnapshot()", "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+    "panicThrows": {"call": "panicThrows()", "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"}
+  },
+  "xir_math/driver.xr": {
+    "caughtMathRange": {"call": "caughtMathRange()", "stdout": "", "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n", "prelude": "import math"}
+  },
+  "xir_p20_task_faults/root.xr": {
+    "run": {"call": "run()", "stdout": "thrown\n", "stderr": "[Uncaught Panic] E0445: task-panic\n    at {raw_source}:10:5\n", "location": "worker.xr"}
+  },
+  "xir_panic_source/root.xr": {
+    "direct": {"call": "direct()", "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+    "bound": {"call": "bound()", "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+    "nested": {"call": "nested()", "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+    "throughOrdinary": {"call": "throughOrdinary()", "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+    "indirect": {"call": "indirect()", "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+    "suspended": {"call": "suspended()", "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+    "uncaught": {"call": "uncaught()", "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+    "localState": {"call": "localState()", "stdout": "5\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+    "remainder": {"call": "remainder()", "stdout": "", "stderr": "[Uncaught Panic] E0421: modulo by zero\n"},
+    "bounds": {"call": "bounds()", "stdout": "", "stderr": "[Uncaught Panic] E0430: array index out of range: 4 (length 1)\n"},
+    "unmatched": {"call": "unmatched()", "stdout": "", "stderr": "[Uncaught Panic] E0442: non-exhaustive match\n"},
+    "channels": {"call": "print(channels())", "stdout": "23\n", "stderr": ""},
+    "suspendedHandler": {"call": "print(suspendedHandler())", "stdout": "Business\n", "stderr": ""},
+    "information": {"call": "print(typeName(information()))", "stdout": "Business\n", "stderr": ""}
+  },
+  "xir_task_scope_source/scope.xr": {
+    "panicBoundary": {"call": "panicBoundary()", "stdout": "", "stderr": "[Uncaught Panic] E0445: \n    at {raw_source}:6:15\n"},
+    "panicOnJoin": {"call": "panicOnJoin()", "stdout": "", "stderr": "[Uncaught Panic] E0445: \n    at {raw_source}:6:15\n"},
+    "panicInBody": {"call": "panicInBody()", "stdout": "", "stderr": "[Uncaught Panic] E0445: \n    at {raw_source}:143:49\n"},
+    "assertedBody": {"call": "assertedBody()", "stdout": "", "stderr": "[Uncaught Panic] E0446: try! failed: WorkError.Failed\n"},
+    "main": {"call": "print(main())", "stdout": "42\n", "stderr": ""}
+  },
+  "xir_text_output/root.xr": {
+    "caught": {"call": "caught()", "stdout": "65\n1\n", "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"},
+    "ordinary": {"call": "ordinary()", "stdout": "", "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"}
+  }
+}

@@ -14,9 +14,9 @@ fn receiver()->Array<i64>{trace=trace*10+1;return root}
 fn firstArg()->Array<i64>{trace=trace*10+2;root=[99];return argument}
 fn secondArg()->Array<i64>{trace=trace*10+3;argument[0]=77;root=[90,91];return [5]}
 export fn rebound()->Array<i64>{trace=0;root=[1,2];argument=[3,4];return receiver().concat(firstArg(),secondArg())}
-fn failingArg()->Array<i64>{trace=trace*10+2;assert(false,"argument failure");return []}
+fn failingArg()->Array<i64>{trace=trace*10+2;print(trace);assert(false,"argument failure");return []}
 fn lateArg()->Array<i64>{trace=trace*10+3;return [8]}
-export fn caught()->i64{trace=0;try{const xs=receiver().concat(failingArg(),lateArg());return len(xs)}catch panic(p:PanicInfo){return p.code}}
+export fn caught()->i64{trace=0;return len(receiver().concat(failingArg(),lateArg()))}
 export fn nested()->Array<Array<i64>>{var xs:Array<Array<i64>>=[[1,2]];const result=xs.concat([[3]]);xs[0][0]=9;return result}
 class Box{number:i64=1}
 export fn identity()->Array<i64>{const box=Box();var xs=[box];const result=xs.concat(xs);box.number=7;xs[0]=Box();return [xs[0].number,result[0].number,result[1].number]}

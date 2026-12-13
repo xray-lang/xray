@@ -5,7 +5,7 @@ fn middle(value: ref i64) -> i64 { const action = leaf; action(ref value); value
 export fn run() -> i64 { const action = middle; return action(ref counter); }
 export fn cellCounter() -> i64 { return counter; }
 
-fn throwing(value: ref i64) {
+fn throwing(value: ref i64) throws(Problem) {
     defer { value += 10; print(value); }
     value += 1;
     throw Problem.Failed;
@@ -15,16 +15,16 @@ export fn caughtThrow() -> i64 {
     counter += 1;
     return counter;
 }
-export fn uncaughtThrow() -> i64 { const action = throwing; action(ref counter); return 0; }
+export fn uncaughtThrow() throws(Problem) -> i64 { const action = throwing; action(ref counter); return 0; }
 fn panicking(value: ref i64) -> i64 {
     defer { value += 10; print(value); }
     value += 1;
+    print(value);
     return 10 / 0;
 }
 export fn caughtPanic() -> i64 {
-    try { const action = panicking; action(ref counter); } catch panic { }
-    counter += 1;
-    return counter;
+    const action = panicking;
+    return action(ref counter);
 }
 
 fn paused(value: ref i64) -> i64 {
@@ -41,5 +41,11 @@ fn bridge(value: ref i64) -> i64 {
     value += 4;
     return result;
 }
-export fn suspended() -> i64 { const action = bridge; return action(ref counter); }
+export fn suspended() -> i64 {
+    var value = counter;
+    defer { counter = value; }
+    const action = bridge;
+    const result = action(ref value);
+    return result;
+}
 fn main() -> i64 { return run(); }

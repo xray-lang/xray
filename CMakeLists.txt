@@ -3494,6 +3494,18 @@ if(BUILD_TESTS)
         TIMEOUT 600
     )
 
+    add_test(
+        NAME xir_exported_surface_cli
+        COMMAND ${XRAY_PYTHON}
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli/run_language_surface_tests.py
+                --xray $<TARGET_FILE:xray> --exports
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    )
+    set_tests_properties(xir_exported_surface_cli PROPERTIES
+        LABELS "cli;vm;aot;canonical-program"
+        TIMEOUT 600
+    )
+
     # Exclusive ref places of one call: path overlap is decided by `check`.
     add_test(
         NAME ref_overlap_cli

@@ -10,6 +10,11 @@ export fn reserveSnapshot()->Array<string>{return roots[index()].reserve(request
 export fn snapshot()->Array<string>{return roots[0]}
 export fn traceValue()->i64{return trace}
 export fn mutate()->i64{roots[0][0]="mutated";return 0}
-export fn negativeNew()->i64{try{const xs=Array<i64>.withCapacity(-1);return len(xs)}catch panic(p:PanicInfo){return p.code}}
-export fn negativeReserve()->i64{var xs=[1,2];const cap=xs.capacity;try{const result=xs.reserve(-1);return len(result)}catch panic(p:PanicInfo){if(len(xs)==2&&xs[0]==1&&xs[1]==2&&xs.capacity==cap){return p.code};return 0}}
+export fn negativeNew()->i64{return len(Array<i64>.withCapacity(-1))}
+export fn negativeReserve()->i64{
+    var xs=[1,2]
+    const cap=xs.capacity
+    assert(len(xs)==2&&xs[0]==1&&xs[1]==2&&cap>=2)
+    return len(xs.reserve(-1))
+}
 export fn overflow()->Array<i64>{return Array<i64>.withCapacity(9223372036854775807)}

@@ -43,4 +43,4 @@ fn layer<T>(value:T)->T?{return value}
 export fn nullable()->Array<i64??>{var xs:Array<i64??>=[null,layer<i64?>(layer<i64>(7)),null];return xs.fill(null,1,2)}
 export fn committedThenAllocate()->Array<i64>{const result=root.fill(7,1,2);const after=["owned"];if(len(after)!=1){return []};return result}
 export fn committedThenAssert()->Array<i64>{defer{trace=99};const result=root.fill(7,1,2);assert(false,"after fill");return result}
-export fn caughtRange()->i64{defer{trace=55};try{const result=root.fill(7,-1,2);return len(result)}catch panic(p:PanicInfo){return p.code}}
+export fn caughtRange()->i64{defer{trace=55;print(trace)};return len(root.fill(7,-1,2))}

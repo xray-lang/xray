@@ -1,6 +1,6 @@
 import { next } from "./counter"
 import { label } from "./label"
-fn checked<T:Equal>(a:T,b:T) { assertEqual(a,b) }
+fn checked<T:Equal>(a:T,b:T) { assert(a==b) }
 var runs = 1
 runs++
 checked(runs, 2)

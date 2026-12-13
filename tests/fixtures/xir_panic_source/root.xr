@@ -1,57 +1,44 @@
 import "./faults" as faults
 
-export fn direct()->i64 {
-    try { return 10/0 } catch panic { return 17 }
-}
-export fn bound()->string {
-    try { faults.divide(0) } catch panic(p:PanicInfo) { return p.message }
-    return "not caught"
-}
-export fn bounds()->string {
-    try { const xs=[7]; const value=xs[4]; return "not caught" }
-    catch panic(p) { return p.message }
+export fn direct()->i64 { return 10/0 }
+export fn bound()->i64 { return faults.divide(0) }
+export fn bounds()->i64 {
+    const xs=[7]
+    return xs[4]
 }
 export fn nested()->i64 {
-    try {
-        try { return faults.divide(0) }
-        catch panic(p) { return faults.remainder(0) }
-    } catch panic(outer) { return outer.code }
+    defer { print("cleanup"); print(10%0) }
+    return faults.divide(0)
 }
+export fn remainder()->i64 { return faults.remainder(0) }
 export fn channels()->i64 {
-    try {
-        try { return faults.business() } catch panic { return 0 }
-    } catch(e:faults.Business) { return 23 }
+    try { return faults.business() } catch(e:faults.Business) { return 23 }
 }
+fn possible() throws(faults.Business)->i64 { return faults.divide(0) }
 export fn throughOrdinary()->i64 {
-    try {
-        try { return faults.divide(0) } catch(e) { return 0 }
-    } catch panic(p) { return p.code }
+    try { return possible() } catch(e) { return 0 }
 }
 export fn localState()->i64 {
     var x=3
-    try { x=5; return faults.divide(0) } catch panic { return x }
+    x=5
+    print(x)
+    return faults.divide(0)
 }
 export fn indirect()->i64 {
     const f:fn(i64)->i64=faults.divide
-    try { return f(0) } catch panic(p) { return p.code }
+    return f(0)
 }
-export fn suspended()->string {
-    try { faults.paused() } catch panic(p) { return p.message }
-    return "not caught"
-}
+export fn suspended()->i64 { return faults.paused() }
 export fn suspendedHandler()->string {
-    try { faults.divide(0) }
-    catch panic(p) { Coro.yield(); return faults.identity<string>(p.message) }
+    try { faults.business() }
+    catch(e:faults.Business) { Coro.yield(); return faults.identity<string>(typeName(e)) }
     return "not caught"
 }
-export fn information()->PanicInfo {
-    try { faults.divide(0) }
-    catch panic(p) { return faults.identity<PanicInfo>(p) }
-    return information()
+export fn information()->faults.Business {
+    try { faults.business() }
+    catch(e:faults.Business) { return faults.identity<faults.Business>(e) }
+    assert(false, "business error was lost")
+    return faults.Business.Failed
 }
-export fn unmatched()->i64 {
-    try { return match(false) {true=>1,} } catch panic(p) { return p.code }
-}
+export fn unmatched()->i64 { return match(false) {true=>1,} }
 export fn uncaught()->i64 { return faults.divide(0) }
-
-print(direct(),nested(),channels(),localState())
