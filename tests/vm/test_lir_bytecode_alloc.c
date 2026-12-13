@@ -621,13 +621,18 @@ static void compiled_string_edge_owners(bool stationary) {
             XrLirInstruction op={.op=XR_LIR_STRING_LITERAL,.type=XR_LIR_STRING,.bits=literal.id};
             OK(xr_lir_emit_value(m,entry,&op,&values[n]));
         } else {
-            // An unwrapped call result keeps a real transfer; a local producer would stay in one home.
             values[n]=test_text_call(m,entry,
                 test_text_function(m,n ? "moved_text_short" : "moved_text_long",n ? 1234 : 12345));
         }
         OK(xr_lir_block_parameter(m,join,n,&parameters[n]));
     }
-    test_branch(m,entry,join,values,2);XrLirValue length={0};
+    if (stationary) test_branch(m,entry,join,values,2);
+    else {
+        XrLirValue swapped[]={values[1],values[0]},choose=test_constant(m,entry,XR_LIR_I1,1);
+        OK(xr_lir_set_terminator(m,entry,&(XrLirInstruction){.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,
+            .operands=&choose,.operand_count=1,.edges={{join,values,2},{join,swapped,2}},.edge_count=2}));
+    }
+    XrLirValue length={0};
     XrLirInstruction op={.op=XR_LIR_STRING_LEN,.type=XR_LIR_I64,.operands=&parameters[0],.operand_count=1};
     OK(xr_lir_emit_value(m,join,&op,&length));
     for(unsigned n=0;n<2;++n) {
@@ -649,7 +654,12 @@ static void compiled_string_edge_owners(bool stationary) {
             CHECK(xr_lir_home_stationary_edge(homes,values[n].id,parameters[n].id));
         CHECK(homes->values[values[0].id].first_owner != homes->values[values[1].id].first_owner);
     } else {
-        CHECK(homes->edge_count==1 && homes->edges[0].count==2);
+        CHECK(homes->edge_count==2 && homes->edges[0].count==2 && homes->edges[1].count==2);
+        for(unsigned e=0;e<2;++e) for(unsigned n=0;n<2;++n) {
+            const XrLirHomeTransfer *move=&homes->transfers[homes->edges[e].first+n];
+            CHECK(move->source==values[n^e].id && move->target==parameters[n].id);
+            CHECK(move->transfer_mode==XR_LIR_OWNERSHIP_TRANSFER_MOVE);
+        }
     }
     for(unsigned repeat=0;repeat<2;++repeat) {
         uint64_t result=0;

@@ -28,10 +28,8 @@ static XrLirFunction test_text_function(XrLirModule *m, const char *name, uint64
     test_return(m, body, some);
     return f;
 }
-/* A plain String call result starts a stationary owner chain in its own
- * home, so passing it across an edge usually moves nothing. The String
- * unwrapped from a nullable call result starts no such chain, so a caller
- * that passes it across an edge exercises a real owner transfer. */
+/* A String unwrapped from a nullable call result owns a separate
+ * reference. It can stay in its own slot across disjoint moves. */
 static XrLirValue test_text_call(XrLirModule *m, XrLirBlock block, XrLirFunction callee) {
     XrLirType type = XR_LIR_STRING;
     OK(xr_lir_nullable_type(m, XR_LIR_STRING, &type));

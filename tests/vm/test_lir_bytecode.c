@@ -2761,6 +2761,21 @@ static void test_fresh_string_stationary_edges(void) {
     xr_rbc_program_destroy(program);
 }
 
+/* The two Strings are live together and may swap. Their receivers cannot
+ * share a slot, so the selected String needs real transfers downstream. */
+static XrLirValue moving_text(XrLirModule *m,XrLirFunction f,XrLirBlock *cursor,XrLirFunction make) {
+    XrLirType types[]={XR_LIR_STRING,XR_LIR_STRING};
+    XrLirBlock from=*cursor,to=test_block(m,f,types,2);
+    XrLirValue first=test_text_call(m,from,make);
+    XrLirValue second=test_text_call(m,from,test_text_function(m,"other_text",1234));
+    XrLirValue pair[]={first,second},swapped[]={second,first},choose=test_constant(m,from,XR_LIR_I1,1);
+    OK(xr_lir_set_terminator(m,from,&(XrLirInstruction){.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,
+        .operands=&choose,.operand_count=1,.edges={{to,pair,2},{to,swapped,2}},.edge_count=2}));
+    frame_drop(m,to,block_parameter(m,to,1),false);
+    *cursor=to;
+    return block_parameter(m,to,0);
+}
+
 /* A loop carries a String owner beside two scalars that swap on every turn.
  * The typed edge operations move only the owner; the scalars travel as
  * ordinary parallel copies, including the swap cycle. */
@@ -2772,7 +2787,7 @@ static void test_mixed_edge_scalar_copies(void) {
     XrLirBlock entry=test_block(m,f,NULL,0),loop=test_block(m,f,carried,4),body=test_block(m,f,carried,4);
     XrLirBlock done=test_block(m,f,carried,3);
     OK(xr_lir_set_entry(m,f,entry));
-    XrLirValue text=test_text_call(m,entry,make);
+    XrLirValue text=moving_text(m,f,&entry,make);
     XrLirValue initial[]={text,test_constant(m,entry,XR_LIR_I64,3),test_constant(m,entry,XR_LIR_I64,10),
         test_constant(m,entry,XR_LIR_I64,0)};
     test_branch(m,entry,loop,initial,4);
@@ -2807,7 +2822,7 @@ static void test_mixed_edge_scalar_copies(void) {
             ++owners;
         }
     }
-    CHECK(owners>=3);
+    CHECK(owners>=7);
     xr_lir_module_destroy(m);
     CHECK(run(program,NULL,0)==10035);
     xr_rbc_program_destroy(program);
@@ -2847,7 +2862,8 @@ static void test_owner_words(void) {
     frame_drop(m,g_body,kept,false);test_return(m,g_body,kept_length);
     XrLirBlock entry=test_block(m,f,NULL,0),loop=test_block(m,f,carried,2),body=test_block(m,f,carried,2);
     XrLirBlock done=test_block(m,f,carried,2);OK(xr_lir_set_entry(m,f,entry));
-    XrLirValue initial[]={test_text_call(m,entry,make),test_constant(m,entry,XR_LIR_I64,0)};
+    XrLirValue text=moving_text(m,f,&entry,make);
+    XrLirValue initial[]={text,test_constant(m,entry,XR_LIR_I64,0)};
     test_branch(m,entry,loop,initial,2);
     XrLirValue at_loop[2],at_body[2],at_done[2];
     for(unsigned n=0;n<2;++n){at_loop[n]=block_parameter(m,loop,n);at_body[n]=block_parameter(m,body,n);
@@ -2885,7 +2901,7 @@ static void test_owner_words(void) {
         if(parameter_copy) formal_function=n; else if(owner_words(module,n,XR_RBC_OWNER_EDGE)) root=n;
     }
     CHECK(root!=UINT32_MAX && formal_function!=UINT32_MAX);
-    CHECK(owner_words(module,root,XR_RBC_OWNER_COPY)==1 && owner_words(module,root,XR_RBC_OWNER_DROP)==2 &&
+    CHECK(owner_words(module,root,XR_RBC_OWNER_COPY)==1 && owner_words(module,root,XR_RBC_OWNER_DROP)==3 &&
         owner_words(module,root,XR_RBC_OWNER_EDGE)>=1);
     CHECK(!owner_words(module,formal_function,XR_RBC_OWNER_COPY) && owner_words(module,formal_function,XR_RBC_OWNER_DROP)==1);
     xr_lir_module_destroy(m);
@@ -2921,8 +2937,7 @@ static void test_backward_owned_dag(void) {
     XrLirBlock entry=test_block(m,f,NULL,0),join=test_block(m,f,&text_type,1),producer=test_block(m,f,NULL,0);
     OK(xr_lir_set_entry(m,f,entry));test_branch(m,entry,producer,NULL,0);
     for(uint32_t n=0;n<260;++n)(void)test_constant(m,producer,XR_LIR_I64,n);
-    // An unwrapped call result keeps a real transfer; a local String producer would stay in one home.
-    XrLirValue text=test_text_call(m,producer,make);test_branch(m,producer,join,&text,1);
+    XrLirValue text=moving_text(m,f,&producer,make);test_branch(m,producer,join,&text,1);
     XrLirValue value=block_parameter(m,join,0),length;
     XrLirInstruction op={.op=XR_LIR_STRING_LEN,.type=XR_LIR_I64,.operands=&value,.operand_count=1};
     OK(xr_lir_emit_value(m,join,&op,&length));frame_drop(m,join,value,false);test_return(m,join,length);
