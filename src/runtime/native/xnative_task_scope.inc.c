@@ -295,7 +295,7 @@ XRAY_API XrtTaskHandle xrt_native_scope_leave(XrtTaskScope *scope, XrtScopeExit 
     /* The body owns this payload until leave commits. A failed copy can
      * neither leave the scheduler locked nor publish a partial exit. */
     if (body.failure && body.failure != &scope->body_failure) {
-        if (!xrt_execution_failure_copy(body.failure, &scope->body_failure)) {
+        if (!task_failure_copy(&body, &scope->body_failure)) {
             (void)xrt_fail_managed(xrt_exec_current(), XRT_MANAGED_REFCOUNT, source);
             return 0;
         }
@@ -570,7 +570,7 @@ static XrtStatus scope_finish_result(XrtExec *exec, XrtTaskScope *scope, XrtTask
     bool unwinding) {
     XrtExecutionFailure failure = {0};
     bool captured = result.failure != NULL;
-    bool copied = !captured || xrt_execution_failure_copy(result.failure,&failure);
+    bool copied = !captured || task_failure_copy(&result,&failure);
     xrt_sched_set_cancel_mask(scope->scheduler, scope->enclosing_mask);
     result.failure = NULL;
     if (unwinding) {

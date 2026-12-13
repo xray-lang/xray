@@ -48,7 +48,8 @@ typedef struct XrtHostClockFailure {
 } XrtHostClockFailure;
 
 typedef enum XrtExecutionFailureKind {
-    XRT_FAILURE_OUTPUT,
+    /* Zero is the empty failure slot used by batch, Plan and VM joins. */
+    XRT_FAILURE_OUTPUT = 1,
     XRT_FAILURE_TYPED_PANIC,
     XRT_FAILURE_HOST_CLOCK,
     XRT_FAILURE_VALUE,

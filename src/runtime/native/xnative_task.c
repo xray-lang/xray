@@ -1219,13 +1219,22 @@ static XrtTaskResult failure_unkept(XrtTaskResult kept) {
         return (XrtTaskResult){.kind=XRT_TASK_CANCELLED,.source_id=kept.source_id,.cancel_scope=kept.cancel_scope};
     return (XrtTaskResult){.kind=XRT_TASK_PANIC,.source_id=kept.source_id,.failure=&task_memory_failure};
 }
+/* The allocation-free OOM record is shared and therefore has no location.
+ * Restore the task's own source in the destination of every owning copy,
+ * before it can escape into another task, promise, snapshot or the caller. */
+static bool task_failure_copy(const XrtTaskResult *result, XrtExecutionFailure *empty) {
+    if (!xrt_execution_failure_copy(result->failure,empty)) return false;
+    if (result->failure == &task_memory_failure) empty->detail.value.source_id = result->source_id;
+    return true;
+}
+
 static XrtManagedStatus promise_copy_result(XrtScheduler *s, XrtTask *t, XrtTaskResult *result) {
     (void)s;
     XRT_PROVEN(task_result_shape(result), "a promise result has a declared kind and its owner");
     if (result->failure) {
         XrtTaskCold *cold=task_cold_existing(t);
         XR_CHECK(cold, "a promise keeps its cold block from its creation");
-        if (!xrt_execution_failure_copy(result->failure,&cold->failure)) return XRT_MANAGED_REFCOUNT;
+        if (!task_failure_copy(result,&cold->failure)) return XRT_MANAGED_REFCOUNT;
         result->failure = &cold->failure;
     }
     if (xrt_task_managed_kind(result->kind) && result->managed &&
@@ -1315,7 +1324,7 @@ XR_FUNC XrtManagedStatus xrt_task_failure_snapshot(XrtScheduler *s, XrtTaskResul
     if (status != XRT_MANAGED_OK) return status;
     XrtTaskFailureSnapshot *snapshot = (XrtTaskFailureSnapshot *)pending.value;
     if (result.failure) {
-        if (!xrt_execution_failure_copy(result.failure, &snapshot->failure)) {
+        if (!task_failure_copy(&result, &snapshot->failure)) {
             xrt_managed_abort(&pending);
             return XRT_MANAGED_REFCOUNT;
         }
@@ -1632,7 +1641,7 @@ static XR_NOINLINE void step_keep_failure(XrtScheduler *s, XrtTask *t, XrtTaskRe
         *result=failure_unkept(*result);
         return;
     }
-    if (!xrt_execution_failure_copy(result->failure,&cold->failure)) step_fault(s,XRT_MANAGED_REFCOUNT);
+    if (!task_failure_copy(result,&cold->failure)) step_fault(s,XRT_MANAGED_REFCOUNT);
     result->failure=&cold->failure;
 }
 /* The caller does not hold the scheduler lock: the step runs and ends
@@ -2320,7 +2329,7 @@ XR_FUNCDEF XrtStatus xrt_task_result_fail(XrtExec *exec, XrtTaskResult result, u
     }
     if (result.failure) {
         XrtExecutionFailure owned={0};
-        if (!xrt_execution_failure_copy(result.failure,&owned)) return xrt_fail_managed(exec,XRT_MANAGED_REFCOUNT,source);
+        if (!task_failure_copy(&result,&owned)) return xrt_fail_managed(exec,XRT_MANAGED_REFCOUNT,source);
         return xrt_fail_publish(exec,owned);
     }
     if (result.kind==XRT_TASK_PANIC) return xrt_fail_typed(exec,(uint32_t)result.value,result.source_id);
@@ -2821,7 +2830,7 @@ static void root_await_adopted(RootLoop *r) {
     if (result.failure) {
         /* The continuation's failure ends the root; own it before the
          * continuation is released. */
-        if (xrt_execution_failure_copy(result.failure,&r->propagated)) r->propagate=true;
+        if (task_failure_copy(&result,&r->propagated)) r->propagate=true;
         else r->status=XRT_MANAGED_REFCOUNT;
         result.failure=NULL;
     }
@@ -2887,7 +2896,7 @@ static void root_body(void *context) {
         if (next.result.failure) {
             /* The continuation propagates the dependency's borrowed failure;
              * own it before the dependency is released. */
-            if (xrt_execution_failure_copy(next.result.failure,&r->propagated)) r->propagate=true;
+            if (task_failure_copy(&next.result,&r->propagated)) r->propagate=true;
             else r->status=XRT_MANAGED_REFCOUNT;
             next.result.failure=NULL;
             root_advance(r,&next);

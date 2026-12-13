@@ -533,6 +533,38 @@ static void test_map_into_shared(XrtManagedFrame *frame, const XrtBackingTypes *
     CHECK(!failure.kind && map_into_slot(frame, 0) == next && !next->length && next->capacity >= 2048);
 }
 
+static void output_failure_lane(void *context, uint32_t lane, int64_t start,
+    uint64_t begin, uint64_t end, unsigned char *output) {
+    (void)context;
+    CHECK(!lane && !start && !begin && end == 1 && output);
+    XrtIoResult failure = {.failed=true, .domain=XRT_IO_ERRNO, .code=5};
+    CHECK(xrt_fail_output(xrt_exec_current(), failure, XRT_OUTPUT_WRITE, 1) == XRT_STATUS_FATAL);
+}
+
+static void parallel_map_output(void *context) {
+    (void)context;
+    XrtScheduler *scheduler = xrt_execution_tasks();
+    scheduler->requested_workers = 1;
+    CHECK(xrt_sched_init(scheduler) == XRT_MANAGED_OK);
+    XrtValueRoot *values = xrt_value_root_current(1);
+    const XrtBackingTypes *types = NULL;
+    CHECK(xrt_native_values_share(values) == XRT_MANAGED_OK);
+    CHECK(xrt_native_values_backings(values, &types) == XRT_MANAGED_OK);
+    XrtExecutionFailure failure = {0};
+    /* A lane which fails before producing its first value cannot publish
+     * an uninitialized Array. The output error must reach the joiner. */
+    XrtManagedHeader *unpublished = NULL;
+    CHECK(xrt_parallel_map_scalar(&unpublished,types,XRT_BACKING_ARRAY_I64,0,1,1,
+        output_failure_lane,NULL,&failure) == XRT_MANAGED_OK);
+    CHECK(!unpublished && failure.kind == XRT_FAILURE_OUTPUT);
+    CHECK(!xrt_execution_batch_end(XRT_MANAGED_OK,&failure,1));
+    CHECK(!failure.kind && xrt_exec_current()->status == XRT_STATUS_FATAL);
+    xrt_exec_take(xrt_exec_current(), &failure);
+    CHECK(failure.kind == XRT_FAILURE_OUTPUT && failure.detail.output.source_id == 1 &&
+        failure.detail.output.io.code == 5);
+    xrt_execution_failure_drop(&failure);
+}
+
 static void parallel_map_into(void *context) {
     (void)context;
     /* The lane failures below are caught, as inside a recovery boundary. */
@@ -1985,6 +2017,42 @@ static void complete_owned_await(void *context) {
     CHECK(status == xrt_exec_current()->status && !owners.slots && !owners.count);
 }
 
+static XrtTaskResult fail_without_storage(const int64_t *args, uint32_t count) {
+    (void)args;
+    CHECK(!count);
+    xrt_billing_owner_fail_after(xrt_execution_tasks()->billing, 0);
+    CHECK(xrt_fail_managed(xrt_exec_current(), XRT_MANAGED_OOM, 1) == XRT_STATUS_FATAL);
+    return (XrtTaskResult){0};
+}
+
+static void failure_without_storage(void *context) {
+    (void)context;
+    XrtScheduler *s = xrt_execution_tasks();
+    s->requested_workers = 1;
+    XrtTaskHandle task = xrt_native_task_spawn_status(fail_without_storage,NULL,0,1,NULL,0);
+    CHECK(task);
+    XrtTaskResult result = {0};
+    CHECK(xrt_sched_await(s,task,&result) == XRT_MANAGED_OK);
+    xrt_billing_owner_fail_after(s->billing, SIZE_MAX);
+    CHECK(result.kind == XRT_TASK_PANIC && result.failure && result.source_id == 1);
+    /* The failure may outlive this task via either a fresh copy or an
+     * observation snapshot. Neither may borrow mutable shared storage. */
+    XrtManagedHeader *snapshot = NULL;
+    CHECK(xrt_task_failure_snapshot(s,result,&snapshot) == XRT_MANAGED_OK);
+    CHECK(xrt_task_result_fail(xrt_exec_current(),result,0) == XRT_STATUS_FATAL);
+    XrtExecutionFailure failure = {0};
+    xrt_exec_take(xrt_exec_current(), &failure);
+    xrt_native_task_release(task,1);
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM &&
+        failure.detail.value.source_id == 1);
+    const XrtTaskResult *saved = xrt_task_failure_snapshot_borrow(snapshot);
+    CHECK(saved && saved->source_id == 1 && saved->failure && saved->failure->kind == XRT_FAILURE_VALUE &&
+        saved->failure->detail.value.status == XR_XIR_VALUE_OOM && saved->failure->detail.value.source_id == 1);
+    xrt_managed_drop(snapshot);
+    xrt_execution_failure_drop(&failure);
+    CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
+}
+
 static void owned_await_retirement(void *context) {
     (void)context;
     XrtScheduler *s = xrt_execution_tasks();
@@ -2197,6 +2265,8 @@ int main(int argc,char **argv) {
     CHECK(xrt_value_root_empty(&map_owner));
     CHECK(xrt_run_embedded(locations,&failure,root_mask_landing,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,owned_await_retirement,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,parallel_map_output,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,failure_without_storage,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,overlapping_local_owner_retirement,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,ordinary_worker_resume,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,idle_monitor_parks,NULL)==XRT_EXECUTION_COMPLETED);
