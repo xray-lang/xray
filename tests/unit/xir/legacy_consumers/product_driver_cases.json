@@ -30672,7 +30672,7 @@
       "independent_execution_model": "Complete original top-level/local empty call-result bindings, two typeName assertions and two prints. Only obsolete null assertions and their comment migrate to the published Unit() identity. No result binding/body/observation removed;physical slots,inlining,FI,lifetime and full providers remain unqualified.",
       "preserved_original_identity": {
         "source": "tests/diff/cases/semantics/optimizer/known_empty_call_result_is_null.xr",
-        "source_lf_sha256": "130cdccab3b462b0b294870f5de4d18dd29675d080d275debd8d0b570e1e8865"
+        "source_lf_sha256": "dc9fe5d9f7a3c802bab14cdd06f9122bbb48a2527e4b58420d3a453838a4db9b"
       },
       "remaining_gates": [
         "Complete original empty/local call body, all three function declarations, two result bindings, two assertions and two prints kept.",

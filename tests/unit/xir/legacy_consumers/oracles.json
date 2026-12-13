@@ -10584,7 +10584,7 @@
       "inputs": [
         {
           "path": "tests/diff/cases/semantics/optimizer/known_empty_call_result_is_null.xr",
-          "lf_sha256": "130cdccab3b462b0b294870f5de4d18dd29675d080d275debd8d0b570e1e8865",
+          "lf_sha256": "dc9fe5d9f7a3c802bab14cdd06f9122bbb48a2527e4b58420d3a453838a4db9b",
           "role": "preserved_source"
         },
         {

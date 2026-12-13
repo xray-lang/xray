@@ -7,6 +7,7 @@ import math
 ROOT = Path(__file__).resolve().parent.parents[3]
 _UNIT_NAME = 'known_empty_call_result_is_null'
 _UNIT_ORIGINAL = 'tests/diff/cases/semantics/optimizer/known_empty_call_result_is_null.xr'
+_UNIT_NEGATIVE = 'tests/fixtures/lir_cli/print_line/unit_null_assertion.xr'
 _UNIT_PORT = 'tests/unit/xir/legacy_consumers/fixtures/unit_call_result/root.xr'
 _INPUTS = {'tests/diff/cases/semantics/functions/unproven_callee_targets.xr': '559ec30a96887af5d4e77a632fb9ef66c01fa6422d0ca3c4f50b2e6a8a428511',
  'spec/source/sections/003-2-type-system.md': 'b53fe65114ebc6cfe5d480e620fb9ed0d809c08e2392f0287061646b9fe1f677',
@@ -30,9 +31,10 @@ _INPUTS = {'tests/diff/cases/semantics/functions/unproven_callee_targets.xr': '5
  'tests/diff/cases/semantics/functions/unit_return_expression.xr': '4b81fbb553915041991acedf1aeeb839106aed96534178019fddb0a0a8a6aace',
  'tests/diff/cases/semantics/functions/unit_value_rendering.xr': '124a25aebe1c994719ac358c459883f16bb65f2e7ca40855d68d9458a22c6a33',
  'tests/unit/xir/legacy_consumers/fixtures/callable_explicit_fill/root.xr': '1a26a78e2aca830df18cde987175eb16ae6d0f31e684976a896ce8f0b3d2cb92'}
-_INPUTS[_UNIT_ORIGINAL] = '130cdccab3b462b0b294870f5de4d18dd29675d080d275debd8d0b570e1e8865'
+_INPUTS[_UNIT_NEGATIVE] = '130cdccab3b462b0b294870f5de4d18dd29675d080d275debd8d0b570e1e8865'
+_INPUTS[_UNIT_ORIGINAL] = 'dc9fe5d9f7a3c802bab14cdd06f9122bbb48a2527e4b58420d3a453838a4db9b'
 _INPUTS[_UNIT_PORT] = 'dc9fe5d9f7a3c802bab14cdd06f9122bbb48a2527e4b58420d3a453838a4db9b'
-_REQUIRED_INPUTS = (_UNIT_ORIGINAL, _UNIT_PORT, 'tests/diff/cases/semantics/functions/unproven_callee_targets.xr',
+_REQUIRED_INPUTS = (_UNIT_ORIGINAL, _UNIT_NEGATIVE, _UNIT_PORT, 'tests/diff/cases/semantics/functions/unproven_callee_targets.xr',
  'spec/source/sections/003-2-type-system.md',
  'spec/source/sections/004-3-expressions.md',
  'spec/source/sections/005-4-statements.md',
@@ -301,6 +303,10 @@ def expected_rows():
     if (set(_INPUTS) != set(_REQUIRED_INPUTS) or len(_REQUIRED_INPUTS) != len(set(_REQUIRED_INPUTS))
             or set(_PROGRAMS) != _NAMES or len(set(_PROGRAMS.values())) != len(_NAMES)):
         raise ValueError('Complete callable model lost a reviewed program or input')
+    original_unit = (ROOT/_UNIT_NEGATIVE).read_bytes().replace(b'\r\n',b'\n').decode('utf-8')
+    migrated = unit_call_port(original_unit).encode('utf-8')
+    if any((ROOT/path).read_bytes().replace(b'\r\n',b'\n') != migrated for path in (_UNIT_ORIGINAL, _UNIT_PORT)):
+        raise ValueError('Unit migration changed more than the two obsolete assertions and comment')
     for name, expected in _INPUTS.items():
         path = Path(name)
         if path.is_absolute() or path.as_posix() != name or '..' in path.parts or path.parts[0] not in {'spec','tests'}:
@@ -315,9 +321,6 @@ def expected_rows():
     text = (ROOT/original).read_bytes().replace(b'\r\n',b'\n').decode('utf-8')
     if text.count(before) != 1 or (ROOT/selected).read_bytes().replace(b'\r\n',b'\n') != text.replace(before,after).encode('utf-8'):
         raise ValueError('Callable array port must preserve the entire original program with explicit valid fill')
-    original_unit = (ROOT/_UNIT_ORIGINAL).read_bytes().replace(b'\r\n',b'\n').decode('utf-8')
-    if (ROOT/_UNIT_PORT).read_bytes().replace(b'\r\n',b'\n') != unit_call_port(original_unit).encode('utf-8'):
-        raise ValueError('Unit migration changed more than the two obsolete assertions and comment')
     original_cycle=(ROOT/_CYCLE_ORIGINAL).read_bytes().replace(b'\r\n',b'\n').decode('utf-8')
     if (ROOT/_CYCLE_PORT).read_bytes().replace(b'\r\n',b'\n')!=cycle_receiver_port(original_cycle).encode():
         raise ValueError('Acyclic class receiver port changed more than one receiver qualifier')

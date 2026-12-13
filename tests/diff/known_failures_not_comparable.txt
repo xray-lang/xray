@@ -152,7 +152,6 @@ tests/diff/cases/semantics/functions/higher_order_closures.xr  # error: method d
 tests/diff/cases/semantics/functions/lambda_forms.xr  # error: generic anonymous function syntax is not yet supported by the compiler
 tests/diff/cases/semantics/functions/lambda_inference_sources.xr  # ARRAY_NEW is not supported by LIR lowering yet
 tests/diff/cases/semantics/functions/parenthesized_function_type.xr  # invalid LIR construction argument
-tests/diff/cases/semantics/functions/unit_value_rendering.xr  # error: unit argument is not admitted
 tests/diff/cases/semantics/generator/generator_in_coroutine.xr  # task scope with an observed child or additional body operation is not supported by LIR lowering yet
 tests/diff/cases/semantics/generator/heap_value_yield.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/generator/iterator_error_beats_exhaustion.xr  # error: match scrutinee family is not admitted
@@ -214,7 +213,6 @@ tests/diff/cases/semantics/oop/repr_c_struct_aggregate_param.xr  # error: source
 tests/diff/cases/semantics/oop/repr_packed_aligned_struct_aggregate_param.xr  # error: struct declaration contract is not admitted
 tests/diff/cases/semantics/oop/union_fixed_array_overlay.xr  # error: this statement syntax is not yet supported by the compiler
 tests/diff/cases/semantics/oop/union_fixed_layout_overlay.xr  # error: this statement syntax is not yet supported by the compiler
-tests/diff/cases/semantics/optimizer/known_empty_call_result_is_null.xr  # error: unit argument is not admitted
 tests/diff/cases/semantics/optimizer/known_struct_copy_is_not_an_alias.xr  # error: equality requires its declaration predicate
 tests/diff/cases/semantics/optimizer/tbaa_raw_pointer_store_kills_array_load.xr  # error: Array member has no admitted value-operation contract
 tests/diff/cases/semantics/optional_call.xr  # error: optional index and call chains are not implemented

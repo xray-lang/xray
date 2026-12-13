@@ -39,6 +39,11 @@
   "unit_alias": {
     "lowering_error": ":4:11: observable local Unit Cell identity is not supported by LIR lowering yet"
   },
+  "unit_null_assertion": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0445: \n    at {raw_source}:10:5\n"
+  },
   "unit_wrong": {
     "source_error": ":4:5: error: expression cannot satisfy its declared type"
   },
