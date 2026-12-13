@@ -791,6 +791,31 @@ static void class_array_view_facts(const XrXirSourceResult *result,const char *p
     }
     CHECK(arrays==1);
 }
+static void text_lexical_nesting(const XrXirSourceRequest *request) {
+    /* The callback is four full expressions deep. The conditional return
+     * leaves the surrounding arms, while the other path finishes normally. */
+    static const char source[] =
+        "fn seed()->i64{return 7}\nfn pick(cb:fn()->i64,n:i64)->i64{\n"
+        " const a=match(n){\n  0=>{\n   const b=match(n){\n    0=>{\n"
+        "     const c=match(n){0=>{const d=cb();d+1},_=>0}\n"
+        "     if(c==8){return c+2}\n     c\n    },_=>0}\n   b+1\n"
+        "  },_=>1}\n return a\n}\nprint(pick(seed,0))\nprint(pick(seed,1))\n";
+    XrXirSourceResult result={0};
+    CHECK(text_check(request,"root.xr",source,sizeof(source)-1,text_limits(),&result)==XR_XIR_OK);
+    const XrXirModule *module=xr_xir_compile_artifact_module(result.checked);
+    CHECK(module&&result.snapshot);
+    uint32_t calls=0,returns=0;
+    for(uint32_t f=0;f<module->function_count;++f) {
+        const XrXirFunction *fn=&module->functions[f];
+        if(fn->name_length!=4||memcmp(fn->name,"pick",4))continue;
+        for(uint32_t i=0;i<fn->instruction_count;++i) {
+            if(fn->instructions[i].op==XR_XIR_CALL_INDIRECT)++calls;
+            if(fn->instructions[i].op==XR_XIR_RETURN)++returns;
+        }
+    }
+    CHECK(calls==1&&returns==2);
+    xr_xir_compile_source_result_free(&result);text_physical_zero();
+}
 static void text_lexical_rewind(const XrXirSourceRequest *request) {
     /* A discarded step must not split the later statements or add an
      * extra temporary. The final print spans an allocation boundary. */
@@ -1407,6 +1432,7 @@ int main(int argc,char **argv) {
         text_allocations(&request,iterated,sizeof(iterated)-1,string_iteration_facts);
         text_allocations(&request,mixed,sizeof(mixed)-1,selective_lexical_facts);
         text_lexical_rewind(&request);
+        text_lexical_nesting(&request);
         text_allocations(&request,fixed,sizeof(fixed)-1,fixed_facts);
         text_allocations(&request,field,sizeof(field)-1,fixed_field_facts);
         text_allocations(&request,capacities,sizeof(capacities)-1,array_capacity_context_facts);

@@ -254,8 +254,9 @@ typedef struct SourceLexicalEvent {
 } SourceLexicalEvent;
 
 typedef struct SourceLexicalTemporary {
-    struct SourceLexicalTemporary *parent;
-    uint32_t statement;
+    /* Each enclosing emitter saves its own pair across nested expression
+     * emission. Recipes and events only observe the current pair. */
+    uint32_t statement, parent_statement;
 } SourceLexicalTemporary;
 typedef struct SourceFunction {
     XrXirLiteral *call_parameter_names;
@@ -265,7 +266,7 @@ typedef struct SourceFunction {
     XrHirBodyScope typed_scope;
     SourceHirProjection *typed_projections;
     SourceLexicalEvent *lexical_events;
-    SourceLexicalTemporary *lexical_temporary;
+    SourceLexicalTemporary lexical_temporary;
     XirLexicalFunction lexical;
     SourceLexicalInstruction *lexical_instructions;
     bool lexical_unresolved, lexical_required;
@@ -1123,9 +1124,7 @@ static bool source_recipe_append(SourceContext *ctx, XrXirInstruction op, Source
         ctx->debug_function == ctx->function ? ctx->debug_point
                                              : (XrXirSourceDebugPoint) {.flags = 0},
         lexical_scope.index,
-        body->lexical_temporary ? body->lexical_temporary->statement : 0,
-        body->lexical_temporary && body->lexical_temporary->parent ?
-            body->lexical_temporary->parent->statement : 0};
+        body->lexical_temporary.statement, body->lexical_temporary.parent_statement};
     body->recipes[body->count].debug.environment=environment;
     if (ctx->debug_function==ctx->function && ctx->debug_entry && (op.op!=XR_XIR_JUMP || ctx->debug_jump_entry)) {
         body->recipes[body->count].debug.flags=XR_XIR_SOURCE_DEBUG_ENTRY;
@@ -3363,11 +3362,13 @@ static bool scoped_statement(SourceContext *ctx, AstNode *node) {
 static bool source_if(SourceContext *ctx, AstNode *node) {
     SourceValue condition;
     SourceExpressionPlan *condition_plan=source_plan_collect(ctx,node->as.if_stmt.condition,(SourceExpectedType){0});
-    if (!condition_plan || !source_lexical_temporary(ctx,node->as.if_stmt.condition,true) ||
+    if (!condition_plan) return false;
+    SourceLexicalTemporary enclosing=ctx->bodies[ctx->function].lexical_temporary;
+    if (!source_lexical_temporary(ctx,node->as.if_stmt.condition,enclosing,true) ||
         !source_plan_complete(ctx,condition_plan,&condition)) return false;
     XrHirBoolean typed;
     if (!source_boolean_check(ctx,node,XR_HIR_BOOLEAN_IF,&condition,&typed) ||
-        !source_lexical_temporary(ctx,node->as.if_stmt.condition,false)) return false;
+        !source_lexical_temporary(ctx,node->as.if_stmt.condition,enclosing,false)) return false;
     SourceFunction *body = &ctx->bodies[ctx->function];
     if (!body->block_count && !begin_block(ctx)) return false;
     uint32_t branch = body->count, yes = body->block_count;
@@ -3423,11 +3424,12 @@ static bool source_increment(SourceContext *ctx, AstNode *node) {
 static bool source_step(SourceContext *ctx, AstNode *node) {
     if (!node) return true;
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-    if (!source_lexical_temporary(ctx,node,true)) return false;
+    SourceLexicalTemporary enclosing=ctx->bodies[ctx->function].lexical_temporary;
+    if (!source_lexical_temporary(ctx,node,enclosing,true)) return false;
     SourceValue ignored;
     bool ok=node->type == AST_INC || node->type == AST_DEC ?
         source_increment(ctx,node) : expression(ctx,node,&ignored);
-    return ok && source_lexical_temporary(ctx,node,false);
+    return ok && source_lexical_temporary(ctx,node,enclosing,false);
 }
 static bool check_dead_step(SourceContext *ctx, AstNode *node) {
     if (!node) return true;
@@ -3497,15 +3499,18 @@ static bool source_loop(SourceContext *ctx, AstNode *node, AstNode *condition_no
     uint32_t condition_block = body->block_count;
     if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_JUMP, XR_XIR_UNIT, {0}, {condition_block, 0}, 0, {0}}, NULL) || !begin_block(ctx)) return false;
     SourceValue condition;SourceExpressionPlan *condition_plan=NULL;
+    SourceLexicalTemporary enclosing={0};
     if (condition_node) {
         condition_plan=source_plan_collect(ctx,condition_node,(SourceExpectedType){0});
-        if (!condition_plan || !source_lexical_temporary(ctx,condition_node,true) ||
+        if (!condition_plan) return false;
+        enclosing=body->lexical_temporary;
+        if (!source_lexical_temporary(ctx,condition_node,enclosing,true) ||
             !source_plan_complete(ctx,condition_plan,&condition)) return false;
     }
     else if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CONST_BOOL, XR_XIR_BOOL, {0}, {0}, 1, {0}}, &condition)) return false;
     XrHirBoolean typed;
     if (!source_boolean_check(ctx,node,XR_HIR_BOOLEAN_LOOP,&condition,&typed)) return false;
-    if (condition_node && !source_lexical_temporary(ctx,condition_node,false)) return false;
+    if (condition_node && !source_lexical_temporary(ctx,condition_node,enclosing,false)) return false;
     uint32_t branch = body->count, entry = body->block_count;
     if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_BRANCH, XR_XIR_UNIT, {condition.id, 0}, {entry, 0}, 0, {0}}, NULL) || !begin_block(ctx) ||
         (condition_plan && !source_condition_enter(ctx,condition_plan,true))) return false;

@@ -22,9 +22,8 @@ static bool source_lexical_event(SourceContext *ctx, XirLexicalEvent event) {
         body->lexical_spare = (uint8_t)(count - 1);
     }
     if (event.kind != XIR_LEXICAL_TEMP_BEGIN && event.kind != XIR_LEXICAL_TEMP_END) {
-        event.statement = body->lexical_temporary ? body->lexical_temporary->statement : 0;
-        event.parent_statement = body->lexical_temporary && body->lexical_temporary->parent ?
-            body->lexical_temporary->parent->statement : 0;
+        event.statement = body->lexical_temporary.statement;
+        event.parent_statement = body->lexical_temporary.parent_statement;
     }
     event.block = body->block_count ? body->current_block.identity : 0;
     event.frontier = body->frontier;
@@ -38,27 +37,24 @@ static bool source_lexical_event(SourceContext *ctx, XirLexicalEvent event) {
     return true;
 }
 
-static bool source_lexical_temporary(SourceContext *ctx, AstNode *node, bool begin) {
+static bool source_lexical_temporary(SourceContext *ctx, AstNode *node, SourceLexicalTemporary enclosing, bool begin) {
     if (!node) return true;
     if (node->node_id == UINT32_MAX)
         return source_fail(ctx, node, XR_XIR_BUDGET, "full expression identity exhausted");
     XrHirBodyScope scope = {0};
     if (!source_hir_current_scope(ctx, &scope)) return false;
     SourceFunction *body = &ctx->bodies[ctx->function];
-    SourceLexicalTemporary *temporary = body->lexical_temporary;
+    SourceLexicalTemporary temporary = body->lexical_temporary;
     if (begin) {
-        temporary = source_alloc(ctx, 1, sizeof(*temporary));
-        if (!temporary) return false;
-        *temporary = (SourceLexicalTemporary){body->lexical_temporary,node->node_id + 1};
-    } else if (!temporary || temporary->statement != node->node_id + 1) {
+        temporary = (SourceLexicalTemporary){node->node_id + 1, enclosing.statement};
+    } else if (temporary.statement != node->node_id + 1 || temporary.parent_statement != enclosing.statement) {
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"full expression lost its lexical parent");
     }
     if (!source_lexical_event(ctx, (XirLexicalEvent){
         .scope=scope.index, .target=scope.index, .binding=UINT32_MAX, .value=UINT32_MAX,
-        .statement=temporary->statement,
-        .parent_statement=temporary->parent ? temporary->parent->statement : 0,
+        .statement=temporary.statement, .parent_statement=temporary.parent_statement,
         .kind=begin ? XIR_LEXICAL_TEMP_BEGIN : XIR_LEXICAL_TEMP_END})) return false;
-    body->lexical_temporary = begin ? temporary : temporary->parent;
+    body->lexical_temporary = begin ? temporary : enclosing;
     return true;
 }
 
