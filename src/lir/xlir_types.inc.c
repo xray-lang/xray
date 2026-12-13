@@ -567,7 +567,7 @@ static bool lir_sum_names_valid(const XrLirModule *m, XrLirTypeView shape, const
     bool nominal = identity && identity->name;
     if (nominal && identity->module && lir_record_declaration_equal(identity, &lir_task_result_identity)) {
         if (identity->flags != LIR_SUM_TASK_RESULT || identity->native_id || identity->exported ||
-            identity->argument_count != 2 || !identity->arguments || shape.count != 4) return false;
+            identity->argument_count != 2 || !identity->arguments || shape.count != XR_XIR_TASK_RESULT_COUNT) return false;
         XrLirRecordArgument success = identity->arguments[0];
         XrLirRecordArgument error = identity->arguments[1];
         bool unit = success.type == XR_LIR_UNIT;
@@ -576,7 +576,6 @@ static bool lir_sum_names_valid(const XrLirModule *m, XrLirTypeView shape, const
             xr_lir_fieldless_error(m, error.type, NULL) && variants[XR_XIR_TASK_RESULT_SUCCESS].field_count == first &&
             (unit ? !success.array_element : fields[0].type == success.type && fields[0].array_element == success.array_element) &&
             variants[XR_XIR_TASK_RESULT_ERROR].field_count == 1 && fields[first].type == XR_LIR_ERASED_ERROR &&
-            variants[XR_XIR_TASK_RESULT_PANIC].field_count == 1 && fields[first + 1].type == XR_LIR_PANIC_INFO &&
             variants[XR_XIR_TASK_RESULT_CANCELLED].field_count == 0;
     }
     if (identity && identity->flags == LIR_SUM_JSON_SCALAR)
@@ -918,14 +917,14 @@ XR_FUNC XrLirStatus xr_lir_sum_type(XrLirModule *m, const XrLirRecordField *fiel
 }
 XR_FUNC XrLirStatus xr_lir_internal_task_result_type(XrLirModule *m, XrLirType error,
     const XrLirRecordField *fields, uint32_t field_count, const XrLirSumVariant *variants, XrLirType *output) {
-    if (!fields || field_count < 2 || !variants) return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
+    if (!fields || !variants || field_count != 1u + !!variants[XR_XIR_TASK_RESULT_SUCCESS].field_count) return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
     XrLirRecordArgument arguments[2] = {{XR_LIR_UNIT, 0}, {error, 0}};
     if (variants[XR_XIR_TASK_RESULT_SUCCESS].field_count)
         arguments[0] = (XrLirRecordArgument){fields[0].type, fields[0].array_element};
     XrLirRecordIdentity identity = lir_task_result_identity;
     identity.arguments = arguments;
     identity.argument_count = 2;
-    return lir_sum_type(m, &identity, fields, field_count, variants, 4, output);
+    return lir_sum_type(m, &identity, fields, field_count, variants, XR_XIR_TASK_RESULT_COUNT, output);
 }
 
 XR_FUNC XrLirType xr_lir_internal_task_result_error(const XrLirModule *m, XrLirType type) {

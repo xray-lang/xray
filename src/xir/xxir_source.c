@@ -967,9 +967,6 @@ static bool source_type_ref(SourceContext *ctx, XrTypeRef *ref, XrXirType *type)
         if (source_text_same(ctx, NULL, ref->name, "Error") && !source_nominal_name(ctx, ref->name)) {
             *type = XR_XIR_ERROR; return true;
         }
-        if (source_text_same(ctx, NULL, ref->name, "PanicInfo") && !source_nominal_name(ctx, ref->name)) {
-            *type = XR_XIR_PANIC_INFO; return true;
-        }
         if (!source_native_type_shadowed(ctx,ref->name)) {
             const XrModuleSpec *spec_=&ctx->graph->specs[ctx->module];
             const XrInternalStorageType *storage_=spec_->authority.namespace_id ?
@@ -1518,7 +1515,6 @@ static bool source_function_call(SourceContext *ctx,AstNode *node,SourceName *bi
 #include "xxir_source_move.inc.c"
 #include "xxir_source_constructors.inc.c"
 #include "xxir_source_range.inc.c"
-#include "xxir_source_panic.inc.c"
 static bool finish_body(SourceContext *ctx);
 static bool source_generator_yield(SourceContext *ctx,AstNode *node,bool top);
 #include "xxir_source_requirement_calls.inc.c"
@@ -2187,8 +2183,6 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
             }
             if (intrinsic && intrinsic->id == XR_CORE_BUILTIN_LEN)
                 return source_length(ctx, node, intrinsic, value);
-            if (source_text_same(ctx, NULL, name, "PanicInfo"))
-                return source_fail(ctx, node, XR_XIR_BAD_TYPE, "PanicInfo construction requires class support");
             if (source_text_same(ctx, NULL, name, "rune") || source_text_same(ctx, NULL, name, "i64"))
                 return source_rune_call(ctx,node,source_text_same(ctx,NULL,name,"rune"),value);
             if (source_text_same(ctx, NULL, name, "string")) {
@@ -2380,8 +2374,6 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
                     return source_fail(ctx, node, XR_XIR_BAD_TYPE, "enum toString accepts no value or type arguments");
                 return source_enum_text(ctx, callee, receiver, SOURCE_ENUM_TOSTRING, value);
             }
-            if (receiver.type == XR_XIR_PANIC_INFO)
-                return source_fail(ctx, node, XR_XIR_BAD_TYPE, "PanicInfo methods require class support");
             if ((uint32_t)receiver.type >= XR_XIR_TYPE_PARAMETER_BASE &&
                 (uint32_t)receiver.type < XR_XIR_TYPE_PARAMETER_LIMIT)
                 return source_requirement_call(ctx,node,receiver,result_context,value);

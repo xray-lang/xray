@@ -14,8 +14,8 @@ typedef struct XrXirTypes XrXirTypes;
 typedef enum XrXirTaskResultVariant {
     XR_XIR_TASK_RESULT_SUCCESS,
     XR_XIR_TASK_RESULT_ERROR,
-    XR_XIR_TASK_RESULT_PANIC,
-    XR_XIR_TASK_RESULT_CANCELLED
+    XR_XIR_TASK_RESULT_CANCELLED,
+    XR_XIR_TASK_RESULT_COUNT
 } XrXirTaskResultVariant;
 
 typedef struct XrXirTaskResultType {

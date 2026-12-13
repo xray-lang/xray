@@ -3,7 +3,6 @@
 enum TaskResult<T, E: Error> {
     Success { value: T },
     Error { error: E },
-    Panic { info: PanicInfo },
     Cancelled,
 }
 class Task<T: Sendable, E: Error & Sendable = Never> {

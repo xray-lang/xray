@@ -1322,7 +1322,7 @@ XR_FUNC XrtManagedStatus xrt_failure_snapshot(XrtValueRoot *root, XrtTaskResult 
     if (status != XRT_MANAGED_OK) xrt_managed_abort(&pending);
     return status;
 }
-/* Receive the governed Success, Error, Panic and Cancelled arms. Validate the
+/* Receive the governed Success, Error and Cancelled arms. Validate the
  * physical row before publishing a tag or writing a pointer into its payload. */
 XR_FUNC bool xrt_task_observation_shape(const XrtValueImage *image, uint32_t optional, XrtValueKind *success_kind) {
     if (!image || !image->types || !optional || optional > image->type_count) return false;
@@ -1331,17 +1331,17 @@ XR_FUNC bool xrt_task_observation_shape(const XrtValueImage *image, uint32_t opt
         outer->nullable_element >= optional || outer->nullable_tag >= outer->size || outer->nullable_payload > outer->size)
         return false;
     const XrtValueImageType *sum = &image->types[outer->nullable_element - 1];
-    bool unit = sum->field_count == 2;
+    bool unit = sum->field_count == 1;
     if (sum->kind != XRT_VALUE_SUM || !sum->dynamic_owners || sum->size > outer->size - outer->nullable_payload ||
-        sum->sum_tag_size != 1 || sum->sum_tag >= sum->size || sum->variant_count != 4 ||
-        (!unit && sum->field_count != 3) ||
+        sum->sum_tag_size != 1 || sum->sum_tag >= sum->size || sum->variant_count != XR_XIR_TASK_RESULT_COUNT ||
+        (!unit && sum->field_count != 2) ||
         !image->slots || !image->variants || sum->first_variant > image->variant_count ||
-        image->variant_count - sum->first_variant < 4 || sum->first_field > image->slot_count ||
+        image->variant_count - sum->first_variant < XR_XIR_TASK_RESULT_COUNT || sum->first_field > image->slot_count ||
         image->slot_count - sum->first_field < sum->field_count) return false;
     XrtValueKind success = XRT_VALUE_UNIT;
-    for (unsigned i = 0, first = 0; i < 4; ++i) {
+    for (unsigned i = 0, first = 0; i < XR_XIR_TASK_RESULT_COUNT; ++i) {
         const XrtValueImageVariant *variant = &image->variants[sum->first_variant + i];
-        unsigned count = i < 3 && !(unit && !i);
+        unsigned count = i != XR_XIR_TASK_RESULT_CANCELLED && !(unit && !i);
         if (variant->first_field != first || variant->field_count != count) return false;
         if (!count) continue;
         const XrtValueImageSlot *field = &image->slots[sum->first_field + first++];
@@ -1354,7 +1354,7 @@ XR_FUNC bool xrt_task_observation_shape(const XrtValueImage *image, uint32_t opt
         if (i == 0) {
             if (leaf->kind != XRT_VALUE_BOOL && leaf->kind != XRT_VALUE_I64 &&
                 leaf->kind != XRT_VALUE_STRING && leaf->kind != XRT_VALUE_ARRAY_I64) return false;
-        } else if (leaf->kind != (i == 1 ? XRT_VALUE_ERASED_ERROR : XRT_VALUE_PANIC_INFO)) return false;
+        } else if (leaf->kind != XRT_VALUE_ERASED_ERROR) return false;
         if (!i) success = leaf->kind;
     }
     if (success_kind) *success_kind = success;
@@ -1392,10 +1392,10 @@ XR_FUNC XrtManagedStatus xrt_sched_poll_into(XrtScheduler *s, XrtTaskHandle id, 
             if (!xrt_managed_retain(result.managed)) return XRT_MANAGED_REFCOUNT;
             owner = result.managed;
             break;
-        case XRT_TASK_ERROR: case XRT_TASK_PANIC:
+        case XRT_TASK_ERROR:
             status = xrt_failure_snapshot(s->values, result, &owner);
             if (status != XRT_MANAGED_OK) return status;
-            tag = result.kind == XRT_TASK_ERROR ? XR_XIR_TASK_RESULT_ERROR : XR_XIR_TASK_RESULT_PANIC;
+            tag = XR_XIR_TASK_RESULT_ERROR;
             break;
         case XRT_TASK_CANCELLED: tag = XR_XIR_TASK_RESULT_CANCELLED; break;
         default: XRT_PROVEN(false, "a finished task has a declared result kind"); XR_UNREACHABLE();

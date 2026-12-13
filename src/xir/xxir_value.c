@@ -445,18 +445,6 @@ static bool task_result_error_header(const XrXirTypeArena *arena,XrXirType bound
     if (actual->arena!=arena && !xir_type_arena_local_type(arena,actual->arena,actual->type,&local)) return false;
     return xr_xir_error_bound_accepts(xr_xir_compile_type_arena_types(arena),local,bound);
 }
-static bool task_result_panic_header(const XrXirTypeArena *arena,const XrXirValue *value) {
-    if (!value || value->type!=XR_XIR_PANIC_INFO || !value_header_valid(value)) return false;
-    const XrXirPanicPayload *panic=&((const XirPanicInfo *)object_pointer(value))->panic;
-    const XrXirValue *errors[]={&panic->error,&panic->replaced_error};
-    for (uint32_t i=0;i<2;++i) {
-        if (unit_value(errors[i])) continue;
-        if (!task_result_error_header(arena,XR_XIR_ERROR,errors[i])) return false;
-        const XirObject *error=object_pointer(errors[i]);
-        if (error->arena!=arena || !xr_xir_compile_type_arena_enum_sendable(error->arena,error->type)) return false;
-    }
-    return true;
-}
 /* Restricting an already admitted Cell needs its body header, not another
  * traversal of the logical aggregate. Payload admission stays independent. */
 static bool cell_empty_local(const XirCell *cell) {
@@ -558,8 +546,6 @@ XR_FUNC bool xr_xir_value_valid(const XrXirValue *value) {
         if (xr_xir_task_result_type_info(types,object->type,&outcome)) {
             if (record->variant==XR_XIR_TASK_RESULT_ERROR &&
                 !task_result_error_header(object->arena,outcome.error,&record->fields[0])) return false;
-            if (record->variant==XR_XIR_TASK_RESULT_PANIC &&
-                !task_result_panic_header(object->arena,&record->fields[0])) return false;
         }
         return true;
     }

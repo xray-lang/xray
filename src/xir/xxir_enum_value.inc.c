@@ -52,10 +52,6 @@ static XrXirValueStatus xr_xir_enum_new_graph_operation(XrXirType type, uint32_t
         }
         if (!task_result_error_header(arena,outcome.error,fields)) return XR_XIR_VALUE_BAD_ARGUMENT;
     }
-    if (task_result && variant==XR_XIR_TASK_RESULT_PANIC) {
-        XrXirValueStatus status=xr_xir_panic_graph_admit(fields,XR_XIR_PANIC_INFO,admission);
-        if (status!=XR_XIR_VALUE_OK) return status;
-    }
     uint64_t bytes = sizeof(XirNominalValue) + (uint64_t) count * sizeof(XrXirValue);
     if (bytes > SIZE_MAX) return XR_XIR_VALUE_LIMIT;
     XrXirValueStatus status = XR_XIR_VALUE_OK;

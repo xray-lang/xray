@@ -53,7 +53,7 @@ XR_FUNC XrLirType xr_lir_internal_task_error_projection(const XrLirModule *m, co
         XrLirType sum = f->values[value - 1].type;
         XrLirType error = xr_lir_internal_task_result_error(m, sum);
         const XrLirTypeData *row = xr_lir_internal_constructed_data(m, sum);
-        return error && row->variants && row->variant_count == 4 &&
+        return error && row->variants && row->variant_count == XR_XIR_TASK_RESULT_COUNT &&
             definition->bits == row->variants[XR_XIR_TASK_RESULT_ERROR].field_begin ? error : XR_LIR_TYPE_INVALID;
     }
     return XR_LIR_TYPE_INVALID;
@@ -2120,12 +2120,12 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             xr_lir_type_view(m, v->type, &option) != XR_LIR_OK || option.kind != XR_LIR_TYPE_NULLABLE ||
             xr_lir_internal_task_result_error(m, option.element) != v->bits ||
             !xr_lir_sum_variants(m, option.element, &fields, &field_count, &variants, &variant_count) ||
-            field_count != (unit ? 2u : 3u) || variant_count != 4 ||
+            field_count != (unit ? 1u : 2u) || variant_count != XR_XIR_TASK_RESULT_COUNT ||
             (!unit && fields[0].type != xr_lir_task_payload(task)) ||
             (task == XR_LIR_TASK_ARRAY_I64 && fields[0].array_element != XR_LIR_I64) ||
-            fields[unit ? 0 : 1].type != XR_LIR_ERASED_ERROR || fields[unit ? 1 : 2].type != XR_LIR_PANIC_INFO) goto invalid;
+            fields[unit ? 0 : 1].type != XR_LIR_ERASED_ERROR) goto invalid;
         for (uint32_t i = 0, first = 0; i < variant_count; ++i) {
-            uint32_t count = i < 3 && !(unit && !i);
+            uint32_t count = i != XR_XIR_TASK_RESULT_CANCELLED && !(unit && !i);
             if (variants[i].field_begin != first || variants[i].field_count != count) goto invalid;
             first += count;
         }

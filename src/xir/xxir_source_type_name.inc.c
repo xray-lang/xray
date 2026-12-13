@@ -34,7 +34,6 @@ static const char *source_scalar_type_name(XrXirType type) {
     case XR_XIR_F64: return TYPE_NAME_F64;
     case XR_XIR_STRING: return TYPE_NAME_STRING;
     case XR_XIR_JSON_VALUE: return "JSON.Value";
-    case XR_XIR_PANIC_INFO: return TYPE_NAME_PANIC_INFO;
     default: return NULL;
     }
 }

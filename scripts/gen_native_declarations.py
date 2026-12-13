@@ -713,7 +713,7 @@ def render_task_identity(root):
             if raw.strip() and not raw.strip().startswith('//')]
     expected = [
         'enum TaskResult<T, E: Error> {', 'Success { value: T },', 'Error { error: E },',
-        'Panic { info: PanicInfo },', 'Cancelled,', '}',
+        'Cancelled,', '}',
         'class Task<T: Sendable, E: Error & Sendable = Never> {', 'ref cancel()',
         'ref poll() -> TaskResult<T, E>?', 'ref awaitResult() -> TaskResult<T, E>', '}',
     ]
@@ -731,7 +731,8 @@ def render_task_identity(root):
         raise ValueError('Task source differs from its complete governed declaration')
     output = []
     facts = []
-    for index, (number, raw) in enumerate(rows[7:-1]):
+    task_header = next(i for i, text in enumerate(expected) if text.startswith("class Task<"))
+    for index, (number, raw) in enumerate(rows[task_header+1:-1]):
         text = raw.strip()
         private = text.startswith('private static ')
         if private:
@@ -790,7 +791,7 @@ def render_task_identity(root):
             'XR_NATIVE_TERM_'+{'cancel':'UNIT', 'poll':'NULLABLE_TASK_RESULT', 'awaitResult':'TASK_RESULT',
                 '__allBegin':'TASK_ARRAY','__firstBegin':'TASK_ELEMENT','all':'ARRAY_ELEMENT','first':'ELEMENT','timeout':'ELEMENT',
                 'checkCancelled':'UNIT','isMain':'BOOL','yieldNow':'UNIT'}[name]]) + '},')
-    number, raw = rows[6]
+    number, raw = rows[task_header]
     digest = hashlib.sha256(source.encode('utf-8')).digest()
     output += ['};', 'static const char *const xr_native_task_type_parameters[] = {"T", "E"};',
         'static const XrNativeTypeDeclaration xr_native_task = {',
@@ -1002,7 +1003,7 @@ def channel_result_rows(root):
             ('Endian', 'ENDIAN', [('Native','NONE'),('LE','NONE'),('BE','NONE')], 0, 0),
             ('Cancelled', 'CANCELLED', [('Cancelled','NONE')], 18, 0),
             ('Timeout', 'TASK_TIMEOUT', [('Timeout','NONE')], 0, 0),
-            ('TaskResult', 'TASK_RESULT', [('Success','TYPE_PARAM_0'),('Error','ERROR'),('Panic','PANIC_INFO'),('Cancelled','NONE')], 19, 2),
+            ('TaskResult', 'TASK_RESULT', [('Success','TYPE_PARAM_0'),('Error','ERROR'),('Cancelled','NONE')], 19, 2),
             ('CompressionError', 'COMPRESSION_ERROR', [('InvalidData','NONE'),('OutputLimitExceeded','NONE')], 0, 0),
             ('NumberParseError', 'NUMBER_PARSE_ERROR', [('InvalidSyntax','NONE'),('OutOfRange','NONE')], 0, 0)]
     for name, kind, variants, _, arity in rows:
@@ -1027,7 +1028,7 @@ def render_channel_result_identities(root):
         variable={7:'recv', 8:'send_result', 17:'utf8_error', 18:'cancelled', 19:'task_result'}[native_id]
         line,raw=next((number,raw) for number,raw in enumerate(prelude.splitlines(),1) if 'XR_BUILTIN_ENUM("'+name+'",' in raw)
         if native_id==19:
-            for index,(field,spelling,term) in enumerate((('value','T','ELEMENT'),('error','E','UNADMITTED'),('info','PanicInfo','UNADMITTED'))):
+            for index,(field,spelling,term) in enumerate((('value','T','ELEMENT'),('error','E','UNADMITTED'))):
                 lines += ['static const XrNativeParameter xr_native_task_result_parameters_'+str(index)+'[] = {',
                           '    {'+c_string(field)+', '+c_string(spelling)+', XR_NATIVE_TERM_'+term+', false, false, false}', '};']
         elif arity:
@@ -1070,7 +1071,7 @@ def render_prelude_source(root):
     prelude,rows=channel_result_rows(root);digest=hashlib.sha256(prelude.encode('utf-8')).digest()
     text='// builtin_symbols.def sha256 '+digest.hex()+'\n'
     for name, _, variants, _, arity in rows:
-        payloads={'TYPE_PARAM_0':' { value: T }', 'ERROR':' { error: E }', 'PANIC_INFO':' { info: PanicInfo }', 'NONE':''}
+        payloads={'TYPE_PARAM_0':' { value: T }', 'ERROR':' { error: E }', 'NONE':''}
         values=[variant+payloads[payload] for variant,payload in variants]
         suffix='<T, E: Error>' if arity==2 else '<T>' if arity else ''
         text+='export enum '+name+suffix+' { '+', '.join(values)+' }\n'
