@@ -8,7 +8,7 @@ backends -- and because a refusal is not a divergence, the full lane still exits
 green. That is how the whole corpus went unmeasured while the CLI changed under
 it.
 
-This check is deliberately small (two programs, one process, a few seconds) and
+This check is deliberately small (three programs, one runner, a few seconds) and
 end to end: it runs the real runner against the real binary over cases that must
 be comparable. A refusal here is a hard failure, and the console names the
 command that was refused.
@@ -18,17 +18,21 @@ Usage: check_diff_cli_contract.py <xray-binary>
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
+
+import run_backend_diff as diff
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 
-# Small enough to build fast, wide enough to exercise the two forms: one
-# constant-printing program and one with a call and a loop.
+# Exercise normal output, control flow and a real process-ending fault.
 CASES = {
+    "contract/zero.xr": '// death: E0420\nprint("before")\nvar z = 0\nprint(1 / z)\n',
     "contract/hello.xr": 'print("hello")\n',
     "contract/arith.xr": (
         "fn sum(n: i64) -> i64 {\n"
@@ -39,6 +43,38 @@ CASES = {
         "print(sum(5))\n"
     ),
 }
+
+
+def check_death_contract(root: Path, xray: Path) -> None:
+    """A missing case, incomplete oracle or matching backend bug must fail."""
+    case = root / "contract/zero.xr"
+    path = case.with_suffix(".xr.death.json")
+    expected = {"exit": 1, "stdout": "before\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"}
+    config = diff.RunnerConfig(xray, ["vm", "aot"], 1, root / "cache", False, 30)
+    with patch.object(diff, "CASE_DIR", root):
+        assert sorted(diff.collect_cases("", "")) == sorted(root / name for name in CASES)
+        assert diff.run_case(config, 0, case).status == "fail"
+        path.write_text(json.dumps(expected), encoding="utf-8")
+        missing = root / "missing.xr.death.json"
+        missing.write_bytes(path.read_bytes())
+        try:
+            diff.collect_cases("", "")
+        except ValueError as exc:
+            assert str(missing) in str(exc)
+        else:
+            raise AssertionError("orphan death oracle was silently dropped")
+        missing.unlink()
+    good = diff.BackendResult(1, b"before\n", expected["stderr"].encode())
+    for bad in (diff.BackendResult(200, b"BUILDFAIL\n", b"", b"refused"),
+                diff.BackendResult(0, good.stdout, good.stderr),
+                diff.BackendResult(1, b"", good.stderr),
+                diff.BackendResult(1, good.stdout, good.stderr + b"extra\n")):
+        for pair in ((good, bad), (bad, good), (bad, bad)):
+            with patch.object(diff, "run_backend", side_effect=pair):
+                assert diff.run_case(config, 0, case).status == "fail"
+    for backends in (["vm"], ["aot"], []):
+        with patch.object(config, "backends", backends):
+            assert diff.run_case(config, 0, case).status == "fail"
 
 
 def main(argv: list[str]) -> int:
@@ -59,6 +95,7 @@ def main(argv: list[str]) -> int:
             case.write_text(text, encoding="utf-8")
             lines.append(str(case))
         manifest.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        check_death_contract(root, xray)
         environment = dict(os.environ)
         environment.update(
             {
@@ -81,18 +118,18 @@ def main(argv: list[str]) -> int:
         output = result.stdout + result.stderr
     if result.returncode != 0:
         print(output)
-        print("FAIL: the differential runner could not compare two trivial cases")
+        print("FAIL: the differential runner could not compare all contract cases")
         print("      A refusal means its build or run command no longer matches the CLI.")
         return 1
     if "unknown option" in output:
         print(output)
         print("FAIL: the runner passed an option the CLI rejected")
         return 1
-    if "2 passed" not in output:
+    if "3 passed, 0 failed, 0 refused, 0 skipped" not in output or "PASS (death)" not in output:
         print(output)
-        print("FAIL: expected both contract cases to be compared")
+        print("FAIL: expected all three contract cases to be compared")
         return 1
-    print("backend-diff contract: two trivial cases compare on VM and native: PASS")
+    print("backend-diff contract: ordinary and death cases compare on VM and native: PASS")
     return 0
 
 
