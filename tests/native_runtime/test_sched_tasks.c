@@ -1023,9 +1023,9 @@ static void observe_failure(void *context) {
     bool ready = true;
     CHECK(xrt_sched_poll(scheduler, task, &ready, &outcome) == XRT_MANAGED_OK && !ready);
     CHECK(xrt_sched_await(scheduler, task, &outcome) == XRT_MANAGED_OK && outcome.kind == XRT_TASK_PANIC);
-    CHECK(xrt_task_failure_snapshot(scheduler, outcome, &saved[0]) == XRT_MANAGED_OK);
+    CHECK(xrt_failure_snapshot(scheduler->values, outcome, &saved[0]) == XRT_MANAGED_OK);
     CHECK(xrt_sched_poll(scheduler, task, &ready, &outcome) == XRT_MANAGED_OK && ready);
-    CHECK(xrt_task_failure_snapshot(scheduler, outcome, &saved[1]) == XRT_MANAGED_OK);
+    CHECK(xrt_failure_snapshot(scheduler->values, outcome, &saved[1]) == XRT_MANAGED_OK);
     xrt_native_task_release(task, 1);
 }
 static void inspect_failure_after_shutdown(XrtManagedHeader **saved) {
@@ -2068,7 +2068,7 @@ static void failure_without_storage(void *context) {
     /* The failure may outlive this task via either a fresh copy or an
      * observation snapshot. Neither may borrow mutable shared storage. */
     XrtManagedHeader *snapshot = NULL;
-    CHECK(xrt_task_failure_snapshot(s,result,&snapshot) == XRT_MANAGED_OK);
+    CHECK(xrt_failure_snapshot(s->values,result,&snapshot) == XRT_MANAGED_OK);
     CHECK(xrt_task_result_fail(xrt_exec_current(),result,0) == XRT_STATUS_FATAL);
     XrtExecutionFailure failure = {0};
     xrt_exec_take(xrt_exec_current(), &failure);

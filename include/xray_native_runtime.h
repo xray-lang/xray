@@ -345,8 +345,9 @@ XRAY_API XrtStatus xrt_fail_replace_error(XrtExec *, const struct XrtValueImage 
 XRAY_API bool xrt_unwind_begin(XrtExec *exec);
 XRAY_API void xrt_unwind_end(XrtExec *exec);
 /* A panic handler takes the pending panic: as its PanicInfo, or dropped
- * when the handler does not bind one. */
-XRAY_API struct XrtManagedHeader *xrt_panic_take(XrtExec *exec);
+ * when the handler does not bind one. Materialization failure consumes the
+ * panic, returns NULL and leaves the physical failure pending. */
+XRAY_API struct XrtManagedHeader *xrt_panic_take(XrtExec *exec, uint32_t source);
 XRAY_API void xrt_panic_discard(XrtExec *exec);
 /* Status forms of the failures above. Each records its failure in the
  * context, sets its status and returns it; none of them leaves the caller. */

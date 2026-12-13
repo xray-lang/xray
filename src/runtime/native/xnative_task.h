@@ -96,7 +96,6 @@ struct XrtScheduler {
      * The entry drops it so locally counted Task payloads stay on their executor. */
     XrtTask *_Atomic foreign_owner_releases;
     XrtTask *foreign_owner_tail;
-    XrtManagedOps *failure_snapshot_ops;
     const XrtSourceMap *sources;
     /* Frames made by a thread that held no processor of this execution;
      * each processor keeps its own list. */
@@ -468,7 +467,7 @@ XR_FUNC XrtManagedStatus xrt_sched_poll(XrtScheduler *, XrtTaskHandle, bool *rea
 XR_FUNC void xrt_sched_local_owners_drop(XrtScheduler *, XrtTaskLocalOwners);
 /* TaskResult.Error and .Panic outlive the observed task. Their managed leaves
  * preserve the complete native failure and any message or error it owns. */
-XR_FUNC XrtManagedStatus xrt_task_failure_snapshot(XrtScheduler *, XrtTaskResult, XrtManagedHeader **empty);
+XR_FUNC XrtManagedStatus xrt_failure_snapshot(XrtValueRoot *, XrtTaskResult, XrtManagedHeader **empty);
 XR_FUNC const XrtTaskResult *xrt_task_failure_snapshot_borrow(const XrtManagedHeader *);
 XR_FUNC bool xrt_task_observation_shape(const XrtValueImage *, uint32_t optional, XrtValueKind *success_kind);
 XR_FUNC XrtManagedStatus xrt_sched_poll_into(XrtScheduler *, XrtTaskHandle, const XrtValueImage *,

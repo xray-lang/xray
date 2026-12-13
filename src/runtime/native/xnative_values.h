@@ -32,6 +32,8 @@ XR_FUNC void xrt_literal_registry_dispose(XrtLiteralRegistry *);
  * no managed frame, backing setup or guest value is created. Failure leaves
  * *empty unchanged. The caller drains this root if later setup fails. */
 XR_FUNC XrtManagedStatus xrt_native_values_prepare(XrtValueRoot *, XrtBillingOwner **empty);
+/* All failure snapshots use one immutable type per execution. */
+XR_FUNC XrtManagedStatus xrt_native_failure_prepare(XrtValueRoot *, const XrtRuntimeTypeSpec *, XrtManagedPending *);
 /* A non-allocating check for services shared with other task roots. */
 XR_FUNC bool xrt_native_values_has_billing(const XrtValueRoot *, const XrtBillingOwner *);
 /* Open a fresh budget attached to an existing live value domain. */

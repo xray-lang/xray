@@ -87,6 +87,7 @@ struct XrtNativeValues {
     XrtChannelTypes channels;
     XrtManagedOps *atomic_cell_ops;
     XrtManagedOps *iterator_ops;
+    XrtManagedOps *failure_ops;
     XrtValuePlan *channel_i64, *channel_string;
     /* Runners share these caches: entries are published whole, never removed
      * before retirement. */
@@ -219,6 +220,29 @@ static XrtManagedStatus native_values_prepare(XrtValueRoot *owner, XrtBillingOwn
     }
     *output = owner->managed->billing;
     return XRT_MANAGED_OK;
+}
+
+/* Synchronous handlers can materialize PanicInfo without a scheduler.
+ * Runners may race to publish the descriptor. It stays alive until all
+ * runners have left, like the other execution-owned type caches. */
+XR_FUNC XrtManagedStatus xrt_native_failure_prepare(XrtValueRoot *root, const XrtRuntimeTypeSpec *spec,
+    XrtManagedPending *empty) {
+    XrtBillingOwner *billing = NULL;
+    XrtManagedStatus status = xrt_native_values_prepare(root, &billing);
+    if (status != XRT_MANAGED_OK) return status;
+    struct XrtNativeValues *values = root->managed;
+    xr_lock_acquire(&values->spill_lock);
+    if (!values->failure_ops) {
+        XrtRuntimeTypePlan *plan = NULL;
+        status = xrt_runtime_type_plan_new(billing, spec, &plan);
+        if (status == XRT_MANAGED_OK) {
+            status = xrt_managed_ops_bind(billing, plan, &values->failure_ops);
+            xrt_runtime_type_plan_drop(plan);
+        }
+    }
+    xr_lock_release(&values->spill_lock);
+    if (status != XRT_MANAGED_OK) return status;
+    return xrt_managed_prepare(values->failure_ops, spec->fixed_size, empty);
 }
 
 XR_FUNC bool xrt_native_values_has_billing(const XrtValueRoot *root, const XrtBillingOwner *billing) {
@@ -4136,6 +4160,8 @@ static void native_values_retire_managed(struct XrtNativeValues *values) {
     xrt_channel_types_drop(&values->channels);
     xrt_managed_ops_drop(values->atomic_cell_ops);
     values->atomic_cell_ops = NULL;
+    xrt_managed_ops_drop(values->failure_ops);
+    values->failure_ops = NULL;
     xrt_managed_ops_drop(values->iterator_ops);
     values->iterator_ops = NULL;
     xrt_value_plan_drop(values->channel_i64);

@@ -386,7 +386,13 @@ static void c_nullable_home_close(LirC *c, uint32_t value) {
     c_frame_home_replace(c, c->homes->values[value].first_owner);
     c_text(c, "xrl_made);\n    }\n");
 }
-static void c_values_ensure(LirC *c, uint32_t source) {
+/* A taken panic is live before the handler has an activation. Every
+ * failed setup must release that temporary before leaving the function. */
+static void c_setup_failure(LirC *c, bool taken, const char *indent) {
+    if (taken) c_format(c, "%sxrt_managed_drop(xrl_taken);\n", indent);
+    c_leave_pending(c, indent);
+}
+static void c_values_ensure_receiving(LirC *c, uint32_t source, bool taken) {
     XR_CHECK(c->homes && c->homes->owned_frame_needed, "owned production has a stable receiving frame");
     if ((c->seen[c->function.id - 1] & LIR_C_LOCAL_OWNER_SLOTS) ||
         c->frame_ready || (c->array_frame_block && c->array_frame_block == c->block)) return;
@@ -399,7 +405,7 @@ static void c_values_ensure(LirC *c, uint32_t source) {
         c_format(c, "    if (!xrl_require_payload(&xrl_root, &xrl_frame_%" PRIu32 ", &xrl_frame, &xrl_payload, ", c->function.id);
         c_owned_source(c, source);
         c_text(c, ")) {\n");
-        c_leave_pending(c, "        ");
+        c_setup_failure(c, taken, "        ");
         c_text(c, "    }\n");
         return;
     }
@@ -414,7 +420,7 @@ static void c_values_ensure(LirC *c, uint32_t source) {
         }
         c_owned_source(c, source);
         c_text(c, ");\n        if (!xrl_root) {\n");
-        c_leave_pending(c, "            ");
+        c_setup_failure(c, taken, "            ");
         c_text(c, "        }\n");
     } else {
         c_text(c, "        xrl_root = xrt_native_managed_root(");
@@ -427,17 +433,20 @@ static void c_values_ensure(LirC *c, uint32_t source) {
         c_text(c, "        if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, ");
         c_owned_source(c, source);
         c_text(c, ");\n        if (!xrl_root || status != XRT_MANAGED_OK) {\n");
-        c_leave_pending(c, "            ");
+        c_setup_failure(c, taken, "            ");
         c_text(c, "        }\n");
     }
     if (c->binding_forwarding)
         c_text(c, "        xrl_frame = xrl_frame_locations.frame; xrl_payload = xrl_frame_locations.payload;\n");
     if (string_binding) {
         c_format(c, "        if (xrt_native_string_binding_prepare(UINT32_C(%" PRIu32 "))) {\n", source);
-        c_leave_pending(c, "            ");
+        c_setup_failure(c, taken, "            ");
         c_text(c, "        }\n");
     }
     c_text(c, "    }\n");
+}
+static void c_values_ensure(LirC *c, uint32_t source) {
+    c_values_ensure_receiving(c, source, false);
 }
 static void c_values_replace_arguments(LirC *c, uint32_t value) {
     const XrLirValueHome *home = &c->homes->values[value];

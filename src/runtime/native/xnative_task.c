@@ -1303,24 +1303,11 @@ XR_FUNC const XrtTaskResult *xrt_task_failure_snapshot_borrow(const XrtManagedHe
     return xrt_managed_layout_matches_static(owner, &task_failure_snapshot_type) ?
         &((const XrtTaskFailureSnapshot *)owner)->result : NULL;
 }
-XR_FUNC XrtManagedStatus xrt_task_failure_snapshot(XrtScheduler *s, XrtTaskResult result, XrtManagedHeader **empty) {
+XR_FUNC XrtManagedStatus xrt_failure_snapshot(XrtValueRoot *root, XrtTaskResult result, XrtManagedHeader **empty) {
     XRT_PROVEN(empty && !*empty && (result.kind == XRT_TASK_ERROR || result.kind == XRT_TASK_PANIC),
         "a failure snapshot copies an error or panic into an empty output");
-    XrtManagedStatus status = prepare(s);
-    if (status != XRT_MANAGED_OK) return status;
-    xrt_sched_lock(s);
-    if (!s->failure_snapshot_ops) {
-        XrtRuntimeTypePlan *plan = NULL;
-        status = xrt_runtime_type_plan_new(s->billing, &task_failure_snapshot_type, &plan);
-        if (status == XRT_MANAGED_OK) {
-            status = xrt_managed_ops_bind(s->billing, plan, &s->failure_snapshot_ops);
-            xrt_runtime_type_plan_drop(plan);
-        }
-    }
-    xrt_sched_unlock(s);
-    if (status != XRT_MANAGED_OK) return status;
     XrtManagedPending pending = {0};
-    status = xrt_managed_prepare(s->failure_snapshot_ops, sizeof(XrtTaskFailureSnapshot), &pending);
+    XrtManagedStatus status = xrt_native_failure_prepare(root, &task_failure_snapshot_type, &pending);
     if (status != XRT_MANAGED_OK) return status;
     XrtTaskFailureSnapshot *snapshot = (XrtTaskFailureSnapshot *)pending.value;
     if (result.failure) {
@@ -1406,7 +1393,7 @@ XR_FUNC XrtManagedStatus xrt_sched_poll_into(XrtScheduler *s, XrtTaskHandle id, 
             owner = result.managed;
             break;
         case XRT_TASK_ERROR: case XRT_TASK_PANIC:
-            status = xrt_task_failure_snapshot(s, result, &owner);
+            status = xrt_failure_snapshot(s->values, result, &owner);
             if (status != XRT_MANAGED_OK) return status;
             tag = result.kind == XRT_TASK_ERROR ? XR_XIR_TASK_RESULT_ERROR : XR_XIR_TASK_RESULT_PANIC;
             break;
@@ -2175,8 +2162,6 @@ XR_FUNC void xrt_sched_dispose(XrtScheduler *s) {
     s->disposing=true;
     bool live=xrt_sched_live(s)!=0;
     if (live) live_each(s,dispose_watches,NULL);
-    xrt_managed_ops_drop(s->failure_snapshot_ops);
-    s->failure_snapshot_ops = NULL;
     xrt_sched_timer_dispose(s);
     /* No runner is left: every record goes, whatever still references it.
      * Clearing one may retire another, which then rests as a free record. */

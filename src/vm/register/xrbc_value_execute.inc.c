@@ -3490,8 +3490,10 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         }
         /* Building an activation refuses a pending failure: a handler whose
          * first typed operation takes its PanicInfo takes it first. */
-        if (operation.operation == XR_RBC_VALUE_PANIC_TAKE)
-            stack->panic_held = xrt_panic_take(xrt_exec_current());
+        if (operation.operation == XR_RBC_VALUE_PANIC_TAKE) {
+            stack->panic_held = xrt_panic_take(xrt_exec_current(), source);
+            if (!stack->panic_held) return rbc_failure_pending;
+        }
         XrtManagedStatus preparation = XRT_MANAGED_OK;
         /* The receive guard publishes only the cancellation of an active wait.
          * Frame preparation still uses the ordinary activation failure path. */
@@ -3783,8 +3785,9 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     switch (access.operation) {
     case XR_RBC_VALUE_PANIC_TAKE: {
         /* The panic leaves the context before anything else can run. */
-        XrtManagedHeader *taken = stack->panic_held ? stack->panic_held : xrt_panic_take(xrt_exec_current());
+        XrtManagedHeader *taken = stack->panic_held ? stack->panic_held : xrt_panic_take(xrt_exec_current(), source);
         stack->panic_held = NULL;
+        if (!taken) return rbc_failure_pending;
         const XrLirValueHome *home = rbc_value_home(activation->code,access.result);
         status = rbc_value_store_owner(activation, home->first_owner, XRT_MANAGED_OK, taken);
         break;

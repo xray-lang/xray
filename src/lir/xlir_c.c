@@ -201,6 +201,7 @@ static void c_values_json_host_result(LirC *);
 static void c_root_unpin(LirC *);
 static bool c_values_edge(LirC *, const XrLirEdgeView *, uint32_t, uint32_t, uint32_t);
 static void c_values_ensure(LirC *, uint32_t);
+static void c_values_ensure_receiving(LirC *, uint32_t, bool);
 static void c_runtime_open(LirC *c);
 static void c_runtime_close(LirC *c);
 static void c_frame_owner(LirC *, size_t);
@@ -853,7 +854,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     /* These synchronous operations also use task storage or cancellation.
      * They do not by themselves turn the function into a task step. */
     switch (v->op) {
-    case XR_LIR_PANIC_TAKE: case XR_LIR_HOST_ONCE_GATE:
+    case XR_LIR_HOST_ONCE_GATE:
     case XR_LIR_HOST_OPTIONAL_STRING_QUERY: case XR_LIR_HOST_STRING_QUERY:
     case XR_LIR_HOST_PATH_BOOL: case XR_LIR_HOST_PATH_CLASS: case XR_LIR_HOST_CHDIR: case XR_LIR_HOST_CHMOD:
     case XR_LIR_HOST_ENVIRONMENT_EDIT: case XR_LIR_HOST_ENVIRONMENT_SNAPSHOT:
@@ -1080,7 +1081,11 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             c->runtime=true;
             break;
         case XR_LIR_PANIC_TAKE:
-            /* The taken PanicInfo is a managed value kept in a frame home. */
+            /* Only a bound panic materializes a snapshot. */
+            if (v->result && c_located(&v->source)) {
+                if (c->location_count == UINT32_MAX) c_error(c, XR_LIR_C_OVERFLOW, "panic source map overflow");
+                else ++c->location_count;
+            }
             c->runtime=true;
             c->inline_values=true;
             break;
@@ -1629,7 +1634,7 @@ static void c_locations(LirC *c) {
                      !c_nullable_managed_point(c, &v) && !c_class_ref_point(c, &v) &&
                      !c_arithmetic_point(c, &v) && !c_sum_location_point(c, &v) && !xr_lir_buffer_pointer_op(v.op) &&
                      v.op != XR_LIR_FIXED_ARRAY_GET && v.op != XR_LIR_FIXED_ARRAY_UPDATE && v.op != XR_LIR_NULLABLE_UNWRAP &&
-                     v.op != XR_LIR_PANIC_ERROR && !xr_lir_parallel_op(v.op)) || !c_located(&v.source))
+                     v.op != XR_LIR_PANIC_ERROR && !(v.op == XR_LIR_PANIC_TAKE && v.result) && !xr_lir_parallel_op(v.op)) || !c_located(&v.source))
                     continue;
                 ++id;
                 c_text(c, "    { ");
@@ -4134,18 +4139,26 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         /* The taken PanicInfo is an owner, received in its frame home. The
          * panic is taken first: entering the frame needs a context with no
          * pending failure. */
-        case XR_LIR_PANIC_TAKE:
+        case XR_LIR_PANIC_TAKE: {
+            uint32_t site = v->result && c_located(&v->source) ? ++c->location_cursor : 0;
             if (!v->result) {
                 c_format(c, "    xrt_panic_discard(%s);\n", c_exec(c));
             } else if (c->homes && c->homes->values[v->result].owner_count) {
-                c_format(c, "    { XrtManagedHeader *xrl_taken = xrt_panic_take(%s);\n", c_exec(c));
-                c_values_ensure(c, 0);
+                c_format(c, "    { XrtManagedHeader *xrl_taken = xrt_panic_take(%s, UINT32_C(%" PRIu32 "));\n", c_exec(c), site);
+                c_text(c, "    if (!xrl_taken) {\n");
+                c_leave_pending(c, "        ");
+                c_text(c, "    }\n");
+                c_values_ensure_receiving(c, site, true);
                 c_frame_home_store(c, c->homes->values[v->result].first_owner);
                 c_text(c, "xrl_taken); }\n");
             } else {
-                c_format(c, "    v%" PRIu32 " = xrt_panic_take(%s);\n", v->result, c_exec(c));
+                c_format(c, "    v%" PRIu32 " = xrt_panic_take(%s, UINT32_C(%" PRIu32 "));\n", v->result, c_exec(c), site);
+                c_format(c, "    if (!v%" PRIu32 ") {\n", v->result);
+                c_leave_pending(c, "        ");
+                c_text(c, "    }\n");
             }
             break;
+        }
         case XR_LIR_PANIC_ERROR: case XR_LIR_UNCAUGHT_ERROR: case XR_LIR_REPLACED_ERROR_ENTER: {
             /* A landed assertion records its panic and hands the status to
              * its landing's first parameter. */

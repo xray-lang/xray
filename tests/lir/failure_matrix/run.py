@@ -263,7 +263,7 @@ def group(args, spec):
     source.write_bytes(program(site, owner, family).encode())
     env = dict(os.environ, NO_COLOR="1", XRAY_STDLIB_PATH=str(args.root / "stdlib"),
                XRAY_WORKERS="2", **args.policy)
-    for name in ("XR_MATRIX_EMBED", "XR_MATRIX_CALLBACK", "XR_MATRIX_NATIVE", "XR_MATRIX", "XR_DOUBLE"):
+    for name in ("XR_MATRIX_EMBED", "XR_MATRIX_TAKE", "XR_MATRIX_CALLBACK", "XR_MATRIX_NATIVE", "XR_MATRIX", "XR_DOUBLE"):
         env.pop(name, None)
 
     def compile_guest(key, output, **selectors):
@@ -342,6 +342,47 @@ def report(args, products):
     return records
 
 
+def panic_take_probes(args):
+    """Exercise the two allocation sites between leaving try and entering catch."""
+    directory = args.work / "panic-take"
+    directory.mkdir()
+    source = directory / "catch.xr"
+    source.write_bytes(b"""fn receive(divisor: i64) {
+    defer { print("outer") }
+    try { print(42 / divisor) }
+    catch panic (p) { print("handled", p.code) }
+}
+receive(0)
+""")
+    guest = directory / ("guest.exe" if os.name == "nt" else "guest")
+    env = dict(os.environ, NO_COLOR="1", XRAY_STDLIB_PATH=str(args.root / "stdlib"), **args.policy)
+    for name in ("XR_MATRIX_TAKE", "XR_MATRIX_CALLBACK", "XR_MATRIX_NATIVE", "XR_MATRIX", "XR_DOUBLE"):
+        env.pop(name, None)
+    env["XR_MATRIX_EMBED"] = "1"
+    if not execute(directory, "build", [args.cli, "build", source, "-o", guest], env).ok:
+        raise RuntimeError("Cannot compile PanicInfo allocation probes")
+    failure = fixture_stderr("XR_RUN_6002: value operation rejected (status 3) at {source}:1:4-1:11\n", source)
+    observations = []
+    for stage in ("control", "snapshot", "frame"):
+        fault = stage != "control"
+        expected = (1, b"", failure) if fault else (0, b"handled 420\nouter\n", b"")
+        for engine, cmd in (("vm", [args.cli, "run", source]), ("native", [guest])):
+            key = stage + "." + engine
+            result = execute(directory, key, cmd, dict(env, XR_MATRIX_TAKE=stage) if fault else env)
+            records = {p.suffix: p.read_text(encoding="ascii").strip()
+                       for p in (directory / key).glob("matrix.*")}
+            checks = records.get(".checks", "").splitlines()
+            passed = (not result.timed_out and signature(result) == expected and
+                      records.get(".fault", "") == (stage if fault else "") and
+                      records.get(".status", "") == ("4" if fault else "") and
+                      refunded(records.get(".balance", "")) and
+                      all(("LSan=0" if c == "LSan" else c) in checks for c in args.evidence["enabled"]))
+            observations.append(dict(key=key, passed=passed, records=records))
+    save(directory / "results.json", observations)
+    if not all(row["passed"] for row in observations):
+        raise RuntimeError("PanicInfo allocation or refund mismatch")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
@@ -387,6 +428,7 @@ def main():
                 products.update(result)
     finally:
         records = report(args, products)
+    panic_take_probes(args)
     return int(any(r["state"] != "PASS" for r in records))
 
 

@@ -148,6 +148,7 @@ static XrtIoResult observe_write(unsigned stream, const char *bytes, size_t leng
 /* The callback route submits the actual guest root to the runtime's foreign
  * call trampoline. The host probe uses a second, embedded execution for
  * physical failure accounting because standalone fatal exits use _Exit. */
+#define xrt_panic_take matrix_panic_take
 #define xrt_run_standalone_state matrix_standalone_state
 #define xrt_run_standalone matrix_standalone
 #define xrt_run_process_owned matrix_process
@@ -159,6 +160,25 @@ XR_FUNC XrtExecutionStatus matrix_embedded(const XrtLocationOwner *, XrtExecutio
 #undef xrt_run_process_owned
 #undef xrt_run_standalone
 #undef xrt_run_standalone_state
+#undef xrt_panic_take
+
+/* Isolate allocation of the first bound PanicInfo and the subsequent
+ * creation of its receiving frame. No product allocator is replaced. */
+XRAY_API XrtManagedHeader *xrt_panic_take(XrtExec *exec, uint32_t source) {
+    const char *stage = getenv("XR_MATRIX_TAKE");
+    if (!stage) return matrix_panic_take(exec, source);
+    XrtBillingOwner *owner = NULL;
+    XR_CHECK(xrt_native_values_prepare(xrt_execution_tasks()->values, &owner) == XRT_MANAGED_OK,
+        "the handler has a live billing domain");
+    if (!strcmp(stage, "snapshot")) xrt_billing_owner_fail_after(owner, 0);
+    XrtManagedHeader *info = matrix_panic_take(exec, source);
+    if (!strcmp(stage, "frame")) {
+        XR_CHECK(info, "the pending snapshot must exist before a frame fault");
+        xrt_billing_owner_fail_after(owner, 0);
+    }
+    record_fault(stage);
+    return info;
+}
 
 typedef struct MatrixGuest {
     XrtSynchronousRoot root;

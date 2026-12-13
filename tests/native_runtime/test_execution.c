@@ -3240,6 +3240,53 @@ static void string_binding_root(void *context) {
     if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
     ++call->completed;
 }
+typedef struct SnapshotProbe {
+    XrtBillingOwner *billing;
+    size_t allowance;
+    bool caught;
+} SnapshotProbe;
+
+static void snapshot_probe_root(void *context) {
+    SnapshotProbe *probe = context;
+    XrtExec *exec = xrt_exec_current();
+    CHECK(xrt_fail_arithmetic(exec, 420, 1) == XRT_STATUS_PANIC);
+    xrt_billing_owner_fail_after(probe->billing, probe->allowance);
+    XrtManagedHeader *info = xrt_panic_take(exec, 1);
+    xrt_billing_owner_fail_after(probe->billing, SIZE_MAX);
+    if (!info) {
+        CHECK(exec->status == XRT_STATUS_FATAL);
+        return;
+    }
+    CHECK(exec->status == XRT_STATUS_OK);
+    probe->caught = true;
+    xrt_managed_drop(info);
+}
+
+static void snapshot_failures(void) {
+    XrtLocationOwner *map = locations("panic-take.xr");
+    bool caught = false;
+    for (size_t allowance = 0; allowance < 16 && !caught; ++allowance) {
+        XrtValueRoot owner = {0};
+        XrtExecutionFailure failure = {0};
+        SnapshotProbe probe = {.allowance=allowance};
+        CHECK(xrt_native_values_prepare(&owner, &probe.billing) == XRT_MANAGED_OK &&
+            xrt_billing_owner_retain(probe.billing));
+        XrtExecutionStatus status = xrt_run_embedded_owned(map, &failure, snapshot_probe_root, &probe, &owner);
+        caught = probe.caught;
+        if (caught) CHECK(allowance && status == XRT_EXECUTION_COMPLETED);
+        else {
+            CHECK(status == XRT_EXECUTION_FAILURE && failure.kind == XRT_FAILURE_VALUE &&
+                failure.detail.value.status == XR_XIR_VALUE_OOM && failure.detail.value.source_id == 1);
+            xrt_execution_failure_drop(&failure);
+        }
+        CHECK(xrt_value_root_empty(&owner) && !xrt_value_root_active());
+        CHECK(xrt_billing_owner_stats(probe.billing).blocks == 1);
+        xrt_billing_owner_drop(probe.billing);
+    }
+    CHECK(caught);
+    xrt_locations_release(map);
+}
+
 static void managed_string_bindings(void) {
     XrtLocationOwner *map = locations("string-binding.xr");
     for (unsigned reject = 0; reject < 2; ++reject) {
@@ -4577,6 +4624,7 @@ int main(int argc, char **argv) {
     managed_map_literals();
     managed_environments();
     managed_cells();
+    snapshot_failures();
     managed_string_bindings();
     standalone_state_string();
     state_literals_across_native_roots();

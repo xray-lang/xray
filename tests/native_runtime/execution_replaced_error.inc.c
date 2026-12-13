@@ -91,7 +91,7 @@ static void replaced_producer(void *context) {
 static void replaced_receiver(void *context) {
     ReplacedProbe *probe = context;
     XrtManagedHeader *panic = NULL;
-    CHECK(xrt_task_failure_snapshot(xrt_execution_tasks(), xrt_task_failure_result(&probe->failure), &panic) == XRT_MANAGED_OK);
+    CHECK(xrt_failure_snapshot(xrt_execution_tasks()->values, xrt_task_failure_result(&probe->failure), &panic) == XRT_MANAGED_OK);
     xrt_execution_failure_drop(&probe->failure);
     XrtManagedHeader *saved = xrt_native_panic_info_replaced_error(panic, 1);
     xrt_managed_drop(panic);

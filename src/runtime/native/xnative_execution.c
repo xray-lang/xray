@@ -492,16 +492,16 @@ XR_FUNC void xrt_unwinds_drop(XrtExec *exec, struct XrtUnwind *kept) {
         xr_free(entry);
     }
 }
-XRAY_API XrtManagedHeader *xrt_panic_take(XrtExec *exec) {
+XRAY_API XrtManagedHeader *xrt_panic_take(XrtExec *exec, uint32_t source) {
     XrtExecutionBinding *binding = exec_binding(exec);
-    XR_CHECK(binding && binding->tasks && exec->status == XRT_STATUS_PANIC,
+    XR_CHECK(binding && binding->tasks && binding->tasks->values && exec->status == XRT_STATUS_PANIC,
         "a panic handler takes the pending panic");
     XrtExecutionFailure failure = {0};
     xrt_exec_take(exec, &failure);
     XrtManagedHeader *info = NULL;
-    XrtManagedStatus status = xrt_task_failure_snapshot(binding->tasks, xrt_task_failure_result(&failure), &info);
+    XrtManagedStatus status = xrt_failure_snapshot(binding->tasks->values, xrt_task_failure_result(&failure), &info);
     xrt_execution_failure_drop(&failure);
-    XR_CHECK(status == XRT_MANAGED_OK, "a caught panic's PanicInfo is allocated");
+    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(exec, status, source);
     return info;
 }
 XRAY_API void xrt_panic_discard(XrtExec *exec) {
@@ -1328,7 +1328,7 @@ XRAY_API XrtManagedHeader *xrt_native_panic_info_replaced_error(const XrtManaged
     XrtExecutionFailure failure = {.kind=XRT_FAILURE_UNCAUGHT_ERROR, .detail.error=saved};
     XrtTaskResult error = {.kind=XRT_TASK_ERROR, .value=saved->selected, .failure=&failure};
     XrtManagedHeader *made = NULL;
-    XrtManagedStatus status = xrt_task_failure_snapshot(binding->tasks, error, &made);
+    XrtManagedStatus status = xrt_failure_snapshot(binding->tasks->values, error, &made);
     if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(exec, status, source);
     return made;
 }
