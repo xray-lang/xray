@@ -2397,8 +2397,8 @@ static void native_i64_field_call(void *context) {
 XRAY_API int64_t xrt_native_call_i64_field(const XrtNativeClassField *field,
     int64_t (*entry)(XrtNativeI64Ref), uint32_t source) {
     XrtBoundClass bound = {0};
-    XrtManagedStatus status = field && entry ?
-        native_class_bound_lookup(xrt_value_root_active(), field->image, field->type, &bound) : XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(field && entry, "a field call supplies a receiver and an entry");
+    XrtManagedStatus status = native_class_bound_lookup(xrt_value_root_active(), field->image, field->type, &bound);
     XrtExecutionFrameBoundary boundary = xrt_execution_frame_boundary(xrt_value_root_current(source));
     NativeI64FieldCall call = {.entry=entry};
     if (status == XRT_MANAGED_OK) status = xrt_class_i64_borrow_begin(

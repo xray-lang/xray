@@ -1135,7 +1135,9 @@ static void scalar_field_exclusivity(void) {
     XrtValuePlan *plan = new_plan(&f, (XrtValuePlanSpec){.kind=XRT_VALUE_CLASS,.element=row,
         .size=sizeof(void *),.alignment=alignof(void *),.owned_offsets=&owner_offset,.owned_count=1});
     XrtManagedOps *ops = NULL;
+    REJECT_PROVEN("a TLS context binds its admitted storage plan", xrt_tls_context_bind(f.billing, plan, &ops));
     OK(xrt_class_backing_bind(f.billing, plan, &ops));
+    REJECT_PROVEN("a class binding has billing and an empty destination", xrt_class_backing_bind(f.billing, plan, &ops));
     const int64_t values[] = {10,7};
     OK(SLOT_INTO(f.frame, 0, xrt_class_create(ops, values, &slot_out)));
     ScalarFieldEdit edit = {.access={.plan=plan},.frame=f.frame};
@@ -1145,11 +1147,12 @@ static void scalar_field_exclusivity(void) {
     CHECK(type == integer);
     XrtClassFieldAccess other = edit.access;
     other.index = 1;
-    XrtClassI64Borrow held = {0}, second = {0};
+    XrtClassI64Borrow held = {0};
     OK(xrt_class_i64_borrow_begin(&edit.access, &held));
     CHECK(held.owner == edit.access.instance && held.field == edit.address && *held.field == 10);
-    (void)second;
+    REJECT_PROVEN("a field borrow starts with an empty claim", xrt_class_i64_borrow_begin(&edit.access, &held));
     xrt_class_i64_borrow_end(&held);
+    REJECT_PROVEN("a field edit has a callback", xrt_class_edit_i64_field(&edit.access, NULL, &edit));
     CHECK(!held.owner && !held.field && !held.busy);
     STATUS(xrt_class_edit_i64_field(&other, edit_scalar_field, &edit), XRT_MANAGED_ARGUMENT);
     other.index = 2;
@@ -1579,6 +1582,7 @@ int main(int argc, char **argv) {
 #if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
     if (argc == 2 && rejection_probe(argv[1])) {
         record_with_callback_enum();
+        scalar_field_exclusivity();
         return 1;
     }
 #endif

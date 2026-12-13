@@ -1149,8 +1149,12 @@ static void tls_context_drop(XrtManagedHeader *header, void *unused) {
 }
 XR_FUNCDEF XrtManagedStatus xrt_tls_context_bind(XrtBillingOwner *billing, const XrtValuePlan *plan,
     XrtManagedOps **empty) {
-    XrtManagedLease identity = tls_context_storage_lease(plan);
-    if (!identity.context) return XRT_MANAGED_ARGUMENT;
+    /* Both image construction and the VM resolver select this binder by
+     * storage kind. The separate external identity query can still fail. */
+    XRT_PROVEN(plan && plan->view.kind == XRT_VALUE_CLASS &&
+        plan->view.class_storage == XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE,
+        "a TLS context binds its admitted storage plan");
+    XrtManagedLease identity = {(void *)plan, class_plan_retain, class_plan_drop};
     const XrtRuntimeTypeSpec schema = {.fixed_size=sizeof(XrtTlsContext), .alignment=alignof(XrtTlsContext),
         .capacity_offset=SIZE_MAX, .drop_payload=tls_context_drop, .code=identity};
     XrtRuntimeTypePlan *type = NULL;
@@ -1219,11 +1223,10 @@ XR_FUNCDEF bool xrt_class_context_chain(const XrtManagedHeader *owner, int64_t *
 XR_FUNCDEF XrtManagedStatus xrt_class_backing_bind(XrtBillingOwner *billing,
     const XrtValuePlan *class_plan, XrtManagedOps **empty) {
     XRT_PROVEN(class_plan && class_plan->view.kind == XRT_VALUE_CLASS, "a class backing binds a class plan");
+    XRT_PROVEN(billing && empty && !*empty, "a class binding has billing and an empty destination");
     XrtManagedLease identity = {(void *)class_plan, class_plan_retain, class_plan_drop};
-    if (class_plan->view.context_snapshot) {
-        if (!billing || !empty || *empty) return XRT_MANAGED_ARGUMENT;
+    if (class_plan->view.context_snapshot)
         return context_backing_bind(billing, &class_plan->view.element->view, identity, empty);
-    }
     if (class_plan->view.class_storage == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE)
         return protected_slot_bind(billing, identity, empty);
     if (class_plan->view.class_storage == XR_NATIVE_DECLARATION_FILE_STORAGE)
@@ -1627,7 +1630,8 @@ static XrtManagedStatus class_store_i64(void *context, int64_t *destination) {
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_class_i64_borrow_begin(const XrtClassFieldAccess *access, XrtClassI64Borrow *empty) {
-    if (!access || !empty || empty->owner || empty->field || empty->busy) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(access && empty && !empty->owner && !empty->field && !empty->busy,
+        "a field borrow starts with an empty claim");
     const XrtValueSlotSpec *slot;
     const XrtValuePlanSpec *row;
     XrtManagedStatus status = class_field_slot(access->instance, access->plan, access->index, &slot, &row);
@@ -1658,7 +1662,7 @@ XR_FUNCDEF void xrt_class_i64_borrow_end(XrtClassI64Borrow *borrow) {
 
 XR_FUNCDEF XrtManagedStatus xrt_class_edit_i64_field(const XrtClassFieldAccess *access,
     XrtClassI64Edit edit, void *context) {
-    if (!edit) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(edit, "a field edit has a callback");
     XrtClassI64Borrow borrow = {0};
     XrtManagedStatus status = xrt_class_i64_borrow_begin(access, &borrow);
     if (status != XRT_MANAGED_OK) return status;
