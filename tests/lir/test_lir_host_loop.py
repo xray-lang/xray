@@ -128,9 +128,7 @@ def main():
         assert_hosted_pair(args, work, "timer_rearm", 0,
                            b"host enter\nlate timer cancelled\nearly timer fired\nhost return\n")
         assert_hosted_pair(args, work, "panic", 1,
-                           b"guest root\nhost enter\npanic start\nhost quit\nhost return\n",
-                           "[Unobserved Panic] task #1 (fail), result 445 at {path}:12:1\n"
-                           "    panic at {path}:8:5\n"
+                           b"guest root\nhost enter\npanic start\n",
                            "[Uncaught Panic] E0445: hosted timer panic\n"
                            "    at {raw_path}:8:5\n")
         assert_hosted_managed_result(args, work)

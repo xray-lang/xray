@@ -71,8 +71,11 @@ XR_FUNC XrtManagedStatus xrt_native_values_channel_new(XrtValueRoot *owner, XrtV
 
 XRAY_API void xrt_native_channel_new(int64_t capacity, XrtValueKind element, XrtManagedHeader **sender,
     XrtManagedHeader **receiver, uint32_t source) {
-    native_channel_status(xrt_exec_current(),
-        xrt_native_values_channel_new(xrt_value_root_current(source), element, capacity, source, sender, receiver), source);
+    XrtManagedStatus status = xrt_native_values_channel_new(xrt_value_root_current(source),
+        element, capacity, source, sender, receiver);
+    if (status == XRT_MANAGED_BOUNDS)
+        xrt_fatal_static(xrt_exec_current(), XR_ERR_INDEX_OUT_OF_BOUNDS, "channel capacity out of range", source);
+    native_channel_status(xrt_exec_current(), status, source);
 }
 
 /* The governed SendResult and Recv declarations both place success at zero,

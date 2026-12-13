@@ -200,7 +200,7 @@ static bool c_compact_recursive_step(LirC *c, uint32_t id, const XrLirFunctionDa
             case XR_LIR_CONST: case XR_LIR_ADD: case XR_LIR_SUB: case XR_LIR_MUL: case XR_LIR_NEG:
             case XR_LIR_BIT_AND: case XR_LIR_BIT_OR: case XR_LIR_BIT_XOR: case XR_LIR_ICMP:
             case XR_LIR_INTCAST: case XR_LIR_BR: case XR_LIR_CONDBR: case XR_LIR_RET:
-            case XR_LIR_PRINT: break;
+            case XR_LIR_PRINT: case XR_LIR_FAIL_STATUS: case XR_LIR_FAIL_BR: case XR_LIR_FAIL_RETURN: break;
             default: return false;
             }
         }

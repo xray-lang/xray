@@ -7,12 +7,12 @@
   "recovered_capacity_lower": {
     "exit": 1,
     "stdout": "",
-    "stderr": "[Uncaught Panic] E0430: uncaught panic\n"
+    "stderr": "[Uncaught Panic] E0430: channel capacity out of range\n"
   },
   "recovered_capacity_upper": {
     "exit": 1,
     "stdout": "",
-    "stderr": "[Uncaught Panic] E0430: uncaught panic\n"
+    "stderr": "[Uncaught Panic] E0430: channel capacity out of range\n"
   },
   "recovered_defer_close_endpoint": {
     "exit": 0,

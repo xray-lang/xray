@@ -83,13 +83,23 @@ static bool c_recursive_range(const XrLirFunctionData *f, uint32_t id, LirCRecur
         for (uint32_t i = 0; i + 1 < body->instruction_count; ++i) {
             const XrLirInstructionView *v = &body->instructions[i].view;
             if (c_compact_scalar(v)) continue;
+            /* The recursive call immediately before this check was proved
+             * to stay in the closed range. No other failure point qualifies. */
+            if (v->op == XR_LIR_FAIL_STATUS && i && i + 2 == body->instruction_count &&
+                body->instructions[i - 1].view.op == XR_LIR_CALL &&
+                body->instructions[i + 1].view.op == XR_LIR_FAIL_BR) continue;
             if (path != C_RANGE_RECURSIVE || v->op != XR_LIR_CALL ||
                 !c_range_recursive_call(f, id, v, range)) return false;
         }
         const XrLirInstructionView *end = &body->instructions[body->instruction_count - 1].view;
         if (end->op == XR_LIR_RET) continue;
-        if (end->op != XR_LIR_BR && end->op != XR_LIR_CONDBR) return false;
-        for (uint32_t e = block == range->base_guard ? 1 : 0; e < end->edge_count; ++e) {
+        bool checked = end->op == XR_LIR_FAIL_BR;
+        if (checked) {
+            if (body->instruction_count < 3 ||
+                body->instructions[body->instruction_count - 2].view.op != XR_LIR_FAIL_STATUS) return false;
+        } else if (end->op != XR_LIR_BR && end->op != XR_LIR_CONDBR) return false;
+        uint32_t edges = checked ? 1 : end->edge_count;
+        for (uint32_t e = block == range->base_guard ? 1 : 0; e < edges; ++e) {
             uint32_t target = c_compact_leaf_edge(end, block, e);
             if (!target) return false;
             uint8_t incoming = block == f->entry ? (e ? C_RANGE_RECURSIVE : C_RANGE_BASE) : path;
@@ -117,14 +127,14 @@ static void c_range_body(LirC *c, const XrLirFunctionData *f, uint32_t id, LirCR
         for (uint32_t i = 0; i + 1 < body->instruction_count; ++i) {
             const XrLirInstructionView *v = &body->instructions[i].view;
             if (v->op == XR_LIR_CALL) c_range_call(c, id, v);
-            else c_compact_leaf_scalar(c, v, 4);
+            else if (v->op != XR_LIR_FAIL_STATUS) c_compact_leaf_scalar(c, v, 4);
         }
         const XrLirInstructionView *end = &body->instructions[body->instruction_count - 1].view;
         if (end->op == XR_LIR_RET) {
             c_text(c, "    return ");
             c_compact_leaf_value(c, end->operands[0]);
             c_text(c, ";\n");
-        } else if (block == range.base_guard || end->op == XR_LIR_BR)
+        } else if (block == range.base_guard || end->op == XR_LIR_BR || end->op == XR_LIR_FAIL_BR)
             c_format(c, "    goto bb%" PRIu32 ";\n", end->edges[block == range.base_guard].target);
         else {
             c_text(c, "    if (");
