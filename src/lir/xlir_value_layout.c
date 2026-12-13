@@ -846,7 +846,7 @@ static XrLirValueLayoutStatus rewrite_enum(const XrLirValueLayouts *set, ErrorRe
                 return XR_LIR_VALUE_LAYOUT_ARGUMENT;
         }
     }
-    return XR_LIR_VALUE_LAYOUT_OK;
+    return rewrite_copy(r, &word) && word <= 1 ? XR_LIR_VALUE_LAYOUT_OK : XR_LIR_VALUE_LAYOUT_ARGUMENT;
 }
 /* One record from its header: the header changes form, an enum record
  * rewrites its fields, and a union record rewrites its member types and then

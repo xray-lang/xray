@@ -175,7 +175,12 @@ static uint32_t lower_catch_alias_root(const Lower *c, const XrXirFunction *sour
     while (value >= source->parameter_count) {
         const XrXirInstruction *op = &source->instructions[value - source->parameter_count];
         if (op->op != XR_XIR_ERROR_NARROW && op->op != XR_XIR_ERROR_ERASE) break;
-        if (op->op == XR_XIR_ERROR_NARROW && lower_is_error_union(c, lower_catch_type(c, source, op->args[0]))) break;
+        if (op->op == XR_XIR_ERROR_NARROW) {
+            XrXirType caught = lower_catch_type(c, source, op->args[0]);
+            /* Both a union projection and an erased payload copy introduce
+             * an independent owner, not an alias of the incoming error. */
+            if (caught == XR_XIR_ERROR || lower_is_error_union(c, caught)) break;
+        }
         value = op->args[0];
     }
     return value;

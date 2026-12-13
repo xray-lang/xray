@@ -156,6 +156,7 @@ typedef struct XrLirTypeData {
     uint32_t inline_array_ordinal;
     uint32_t inline_array_operations[XR_LIR_ARRAY_OP_PUSH];
     bool inline_display;
+    bool error_sendable; /* Checked proved Sendable for every variant. */
     bool class_payload_only; /* A row with fields admitted only in class payloads. */
     bool local_channel; /* An owned path reaches a channel with local-only endpoints. */
     bool callback_arm; /* At least one variant stores a persistent closure. */

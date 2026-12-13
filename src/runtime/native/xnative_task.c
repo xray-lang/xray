@@ -1243,10 +1243,10 @@ static XrtTaskResult promise_failure(XrtScheduler *s, XrtTask *promise, XrtManag
     return xrt_task_failure_result(&cold->failure);
 }
 static XrtManagedStatus task_result_publish(const XrtScheduler *s, const XrtTaskResult *result) {
+    if (result->failure)
+        return xrt_execution_failure_publish(result->failure, s->billing, s->requested_workers >= 2);
     if (s->requested_workers < 2) return XRT_MANAGED_OK;
     if (xrt_task_managed_kind(result->kind)) return xrt_managed_publish(s->billing, result->managed);
-    if (result->failure && result->failure->kind == XRT_FAILURE_MESSAGE_PANIC)
-        return xrt_managed_publish(s->billing, result->failure->detail.message.message);
     return XRT_MANAGED_OK;
 }
 static XrtManagedStatus resolve_promise(XrtScheduler *s, XrtTaskHandle id, XrtTaskResult result, bool timeout_expired) {
@@ -1281,12 +1281,10 @@ static void task_failure_snapshot_drop(XrtManagedHeader *owner, void *context) {
     (void)context;
     xrt_execution_failure_drop(&((XrtTaskFailureSnapshot *)owner)->failure);
 }
-/* A panic message may be an immortal literal of the execution. */
+/* Messages and displaced error fields can be immortal execution literals. */
 static XrtManagedStatus task_failure_snapshot_thaw(XrtManagedHeader *owner, void *context) {
     (void)context;
-    XrtExecutionFailure *failure = &((XrtTaskFailureSnapshot *)owner)->failure;
-    return failure->kind == XRT_FAILURE_MESSAGE_PANIC ? xrt_managed_thaw(&failure->detail.message.message) :
-        XRT_MANAGED_OK;
+    return xrt_execution_failure_thaw(&((XrtTaskFailureSnapshot *)owner)->failure);
 }
 static const XrtRuntimeTypeSpec task_failure_snapshot_type = {
     .fixed_size=sizeof(XrtTaskFailureSnapshot), .alignment=_Alignof(XrtTaskFailureSnapshot),
@@ -1720,6 +1718,15 @@ static bool task_caught(XrtScheduler *s,XrtExecutionFailure *failure) {
         *failure=(XrtExecutionFailure){0};
         step_end(s,t,&(XrtTaskStep){.result=unkept});
         return true;
+    }
+    /* Reject at the producer's panic site before handing the failure to a
+     * different task. The driver may be waiting at a different source point. */
+    if (failure->replaced && !xrt_execution_failure_sendable(failure)) {
+        uint32_t source = xrt_task_failure_result(failure).source_id;
+        xrt_execution_failure_drop(failure);
+        *failure = (XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,
+            .detail.value={.status=XR_XIR_VALUE_NOT_SENDABLE, .source_id=source}};
+        return false;
     }
     cold->failure=*failure;
     *failure=(XrtExecutionFailure){0};

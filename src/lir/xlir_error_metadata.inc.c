@@ -136,7 +136,8 @@ static bool lir_error_metadata(const XrLirModule *m,XrLirType type,LirErrorMetad
             offset+=(uint32_t)child.size;
         }
     }
-    return true;
+    const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
+    return row && lir_error_u32(metadata, row->error_sendable ? 1u : 0u);
 }
 
 XrLirStatus xr_lir_error_literal(XrLirModule *m,XrLirType type,XrLirLiteral *output) {

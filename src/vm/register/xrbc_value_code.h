@@ -123,6 +123,7 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_TASK_ERROR,
     /* The exact fieldless error a TaskResult Error field holds erased. */
     XR_RBC_VALUE_TASK_ERROR_EXACT,
+    XR_RBC_VALUE_ERROR_IS, XR_RBC_VALUE_ERROR_NARROW,
     XR_RBC_VALUE_SCOPE_ERROR,
     /* GENERATOR_NEW constructs result's Iterator over the generator body in
      * index, called with the scalar arguments first/count. GENERATOR_YIELD

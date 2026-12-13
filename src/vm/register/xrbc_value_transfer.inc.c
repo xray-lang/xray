@@ -196,6 +196,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
                 state->state[r]==RBC_VIEW_FRAME || state->state[r]==RBC_VIEW_CELL ||
                 state->state[r]==RBC_VIEW_SLICE || state->state[r]==RBC_VIEW_RETURNED) return false;
         return true;
+    case XR_RBC_VALUE_ERROR_IS: case XR_RBC_VALUE_ERROR_NARROW:
     case XR_RBC_VALUE_PANIC_INFO_REPLACED_ERROR:
     case XR_RBC_VALUE_PANIC_INFO_CODE: case XR_RBC_VALUE_PANIC_INFO_MESSAGE: case XR_RBC_VALUE_TASK_ERROR_EXACT:
         if (!rbc_value_flow_read(state,code,access.source,&incoming)) return false;

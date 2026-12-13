@@ -29,6 +29,9 @@ typedef struct XrtTaskLocalOwners {
 struct XrtManagedFrame;
 XRAY_API int64_t xrt_native_panic_info_code(const XrtManagedHeader *, uint32_t source_id);
 XRAY_API XrtManagedHeader *xrt_native_panic_info_message(const XrtManagedHeader *, uint32_t source_id);
+/* Borrow an exact nominal payload only while its erased Error remains live. */
+XRAY_API const void *xrt_native_error_payload(const XrtManagedHeader *, const uint8_t *metadata,
+    size_t metadata_size, size_t required_size, uint32_t source);
 XRAY_API XrtManagedHeader *xrt_native_panic_info_replaced_error(const XrtManagedHeader *, uint32_t source_id);
 /* The variant ordinal of the business error a TaskResult Error field holds,
  * below the error's variant count. */

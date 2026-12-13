@@ -720,6 +720,14 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return a == XR_LIR_PANIC_INFO && xr_lir_type_view(m, v->type, &optional) == XR_LIR_OK &&
                 optional.kind == XR_LIR_TYPE_NULLABLE && optional.element == XR_LIR_ERASED_ERROR;
         }
+        case XR_LIR_ERROR_IS: case XR_LIR_ERROR_NARROW: {
+            XrLirType target = (XrLirType)(v->bits >> 32);
+            XrLirRecordIdentity identity = {0};
+            return a == XR_LIR_ERASED_ERROR &&
+                v->type == (v->op == XR_LIR_ERROR_IS ? XR_LIR_I1 : target) &&
+                xr_lir_error_sum_identity(m, target, &identity) &&
+                xr_lir_error_literal_matches(m, target, (uint32_t)v->bits);
+        }
         /* A TaskResult Error field holds a typed worker's fieldless error. */
         case XR_LIR_TASK_ERROR_EXACT:
             return a == XR_LIR_ERASED_ERROR &&
@@ -1699,6 +1707,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_RECORD_FIELD && v->op != XR_LIR_CLASS_FIELD &&
         v->op != XR_LIR_CLASS_IS &&
         v->op != XR_LIR_PANIC_ERROR && v->op != XR_LIR_UNCAUGHT_ERROR &&
+        v->op != XR_LIR_ERROR_IS && v->op != XR_LIR_ERROR_NARROW &&
         v->op != XR_LIR_REPLACED_ERROR_ENTER && v->op != XR_LIR_FAIL_DOUBLE &&
         v->op != XR_LIR_RECOVERY_SET && v->op != XR_LIR_ARITHMETIC_PANIC &&
         v->op != XR_LIR_SUM_NEW && v->op != XR_LIR_SUM_GET && v->op != XR_LIR_SUM_TAKE &&

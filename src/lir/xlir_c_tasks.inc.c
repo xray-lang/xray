@@ -114,6 +114,7 @@ static bool c_task_points(XrLirOp op) {
     return op == XR_LIR_TASK_YIELD || op == XR_LIR_TASK_TRACK || op == XR_LIR_TASK_LOCAL_LOOKUP || op == XR_LIR_TASK_LOCAL_PUSH || op == XR_LIR_TASK_LOCAL_POP ||
         op == XR_LIR_CONTEXT_CAPTURE || op == XR_LIR_CONTEXT_SPREAD ||
         op == XR_LIR_PANIC_INFO_CODE || op == XR_LIR_PANIC_INFO_MESSAGE || op == XR_LIR_PANIC_INFO_REPLACED_ERROR ||
+        op == XR_LIR_ERROR_IS || op == XR_LIR_ERROR_NARROW ||
         op == XR_LIR_TASK_ERROR_EXACT || op == XR_LIR_SCOPE_BEGIN || op == XR_LIR_SCOPED_GO || op == XR_LIR_SCOPE_JOIN ||
         op == XR_LIR_HOST_ONCE_ACQUIRE || c_channel_wait(op) || op == XR_LIR_NET_RESOLVE || op == XR_LIR_NET_CONNECT ||
         op == XR_LIR_NET_ACCEPT || op == XR_LIR_NET_TLS_HANDSHAKE || op == XR_LIR_NET_TLS_READ_OWNED ||
@@ -3590,6 +3591,29 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         c_text(c, "xrt_native_panic_info_message("); c_value(c, arg);
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", site);
         c_checked_owner_close(c, c->homes->values[v->result].first_owner);
+        return;
+    }
+    if (v->op == XR_LIR_ERROR_IS || v->op == XR_LIR_ERROR_NARROW) {
+        bool test = v->op == XR_LIR_ERROR_IS;
+        uint32_t literal = (uint32_t)v->bits;
+        const XrLirValueHome *home = test ? NULL : &c->homes->values[v->result];
+        if (home && home->value_home) c_values_ensure(c, site);
+        c_text(c, "    { const void *xrl_error = xrt_native_error_payload(");
+        c_value(c, arg);
+        c_format(c, ", xrl_error_metadata%" PRIu32 ", sizeof(xrl_error_metadata%" PRIu32 "), ", literal, literal);
+        if (test) c_format(c, "0, UINT32_C(%" PRIu32 "));\n      v%" PRIu32 " = xrl_error != NULL;\n", site, v->result);
+        else {
+            c_text(c, "sizeof(");
+            c_value(c, v->result);
+            c_format(c, "), UINT32_C(%" PRIu32 "));\n", site);
+            c_status_leave(c, "      ");
+            if (home->value_home) {
+                c_record_value_copy_begin(c, home);
+                c_text(c, "xrl_error");
+                c_record_value_copy_end(c, home, site);
+            } else c_format(c, "      memcpy(&v%" PRIu32 ", xrl_error, sizeof(v%" PRIu32 "));\n", v->result, v->result);
+        }
+        c_text(c, "    }\n");
         return;
     }
     if (v->op == XR_LIR_TASK_ERROR_EXACT) {

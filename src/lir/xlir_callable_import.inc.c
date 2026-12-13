@@ -136,6 +136,7 @@ static XrLirStatus lir_import_dependencies(XrLirModule *target, const XrLirModul
                 variants, shape.count, &mapping[n]);
             continue;
         }
+        uint32_t prior_types = target->type_count;
         status = lir_intern_type(target, shape,
             shape.kind == XR_LIR_TYPE_CALLABLE ? &callable : NULL, cell_element,
             lir_imported_dependency(mapping, data->class_parent),
@@ -143,6 +144,11 @@ static XrLirStatus lir_import_dependencies(XrLirModule *target, const XrLirModul
                 shape.kind == XR_LIR_TYPE_SUM ? fields : NULL,
             (LirNominalType){.identity=record.name ? &record : NULL, .allow_class_fields=data->class_payload_only},
             shape.kind == XR_LIR_TYPE_SUM ? variants : NULL, &mapping[n]);
+        if (status == XR_LIR_OK) {
+            XrLirTypeData *imported = &target->types[mapping[n] - XR_LIR_TYPE_COUNT];
+            if (target->type_count != prior_types) imported->error_sendable = data->error_sendable;
+            else if (imported->error_sendable != data->error_sendable) status = lir_fail(target, XR_LIR_INVALID_ARGUMENT);
+        }
     }
     if (status == XR_LIR_OK) *output = mapping[count - 1];
 done:

@@ -57,7 +57,7 @@ static bool lir_fail_quiet_op(XrLirOp op) {
      * The Context constructor owns the subsequent retain. */
     case XR_LIR_CONTEXT_CAPTURE:
     /* A task's business error is read after its Error variant matched. */
-    case XR_LIR_TASK_ERROR_EXACT:
+    case XR_LIR_TASK_ERROR_EXACT: case XR_LIR_ERROR_IS:
     /* Closing a channel, reading its state and requesting a task's
      * cancellation always succeed. */
     case XR_LIR_CHANNEL_CLOSE: case XR_LIR_CHANNEL_CAPACITY: case XR_LIR_CHANNEL_IS_CLOSED: case XR_LIR_TASK_CANCEL:
@@ -229,6 +229,7 @@ static bool lir_fail_unlanded(const XrLirModule *m, const XrLirFunctionData *f, 
      * PanicInfo fails only for a host failure, which ends the execution, and
      * output fails only as the host does, which is fatal. */
     if (op->op == XR_LIR_STRING_LITERAL || op->op == XR_LIR_PANIC_INFO_CODE ||
+        op->op == XR_LIR_ERROR_NARROW ||
         op->op == XR_LIR_PANIC_INFO_MESSAGE || op->op == XR_LIR_PANIC_INFO_REPLACED_ERROR ||
         op->op == XR_LIR_PRINT) return false;
     /* Building a record or a Class instance, or copying a field out of a
