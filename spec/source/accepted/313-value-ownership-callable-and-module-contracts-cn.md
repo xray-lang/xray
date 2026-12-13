@@ -128,7 +128,7 @@ Task322的 `requires_root` 是执行权限的安全效果，定义处推导、�
 | 普通 read 方法接口与静态泛型见证 | 实际 spec §5.5“方法要求身份与静态泛型见证”；[精确合同](../../../../xray-docs/design/xir/xir-interface-witnesses.md)包含身份、继承合并、签名/权限/效应、统一约束字段、拥有式映射及正负/生命周期矩阵 | CLOSED（仅合同；源码/Checked/特化/执行实现 OPEN，不含完整属性、其他 receiver、泛型方法、class/override 或接口值） |
 | 见证与约束蕴含 | 实现唯一性、交叉约束同名歧义、继承、结构字段精确匹配、属性读写及借用/noescape/receiver 兼容 | OPEN |
 | 能力集合与相等关系 | 内置能力精确操作集、IEEE 相等与键等价、各容器 API 所需约束；Numeric/Default 仅在有用例时增补 | OPEN |
-| 有限 Equal 值相等子集 | 实际 spec §2.2/§9.2/§13.5/§17.33；[唯一 typed 相等合同](../../../../xray-docs/design/xir/xir-value-equality.md)冻结 ordinary TYPE + builtin Equal bit4、inline/where、同T ==/!=/assertEqual、有限D、EQUAL117 immediate0/1、Checked57/wire22、typed状态/预算及独立正负/物理矩阵 | CLOSED（仅合同；正式实现/完整资格 PENDING；不关闭上一行，也不涵盖nominal/derive、nullable、Map/Set/JSON及原四CLI） |
+| 有限 Equal 值相等子集 | 实际 spec §2.2/§9.2/§13.5/§17.33；[唯一 typed 相等合同](../../../../xray-docs/design/xir/xir-value-equality.md)冻结 ordinary TYPE + builtin Equal bit4、inline/where、同T ==/!=/expectEqual、有限D、EQUAL117 immediate0/1、Checked57/wire22、typed状态/预算及独立正负/物理矩阵 | CLOSED（仅合同；正式实现/完整资格 PENDING；不关闭上一行，也不涵盖nominal/derive、nullable、Map/Set/JSON及原四CLI） |
 | 内部根权限与有限高阶公式 | 322 §§6.2–6.3的root上界、owned TEMPLATE/INSTANCE、physical参数及actual绑定、const捕获/清理/透传与原子产物身份；不新增用户注解 | CLOSED（合同；f68私有编译子集已验证，完整实现/VM/native/Library/SDK/P1–P5资格OPEN） |
 | 通用符号效应声明面 | 每个回调/见证成员的效应参数和上界、公开承诺语法、override/接口实现兼容、递归/未知调用与清理路径 | OPEN（throw/挂起/阻塞/分配等通用声明面；不阻塞上一行已冻结的322根权限子集） |
 | 生产端方法 no_suspend 承诺 | [声明效应合同](../../../../xray-docs/design/xir/xir-declared-effects.md)：模块/owner/方法选择、显式参数排除 receiver、静态/绑定方法的期望 callable 检查；[实施记录](../../../../xray-docs/analysis/task-313-316-method-promises-2026-09-30-cn.md) | CLOSED（合同；范围实现与验证已记录，完整安全资格 FAIL，产品载体及接口/override OPEN） |

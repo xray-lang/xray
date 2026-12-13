@@ -13,13 +13,12 @@
     "cleanup",
     "E0387",
     "panic",
-    "PanicInfo",
     "throws",
     "try?",
     "try!",
     "Never"
   ],
-  "lead": "Business errors are enum values declared by throws(E); omitted throws means Never. Propagation is explicit and checking is local. Panic remains a separate channel. These are target rules pending compiler and runtime implementation.",
+  "lead": "Business errors are enum values declared by throws(E) and propagate by default. Omitted throws means Never. A panic terminates the process.",
   "sections": [
     {
       "heading": "throw",
@@ -27,19 +26,15 @@
     },
     {
       "heading": "try / catch",
-      "markdown": "`try { ... } catch (e: ErrType) { ... }` handles errors locally; calls in its protected body need no individual marker. The region excludes nested function and closure bodies and that try statement's own handlers; a nested handler may still be protected by an outer try. Typed catches filter enum types; catch (e) binds Error. A bare uppercase-leading catch head is rejected with a suggestion to use catch (e: T). Remaining errors must fit the enclosing signature. A panic-only try also permits business calls but does not consume their errors: they must reach an outer ordinary catch or the function's throws, otherwise E0331. A handler cannot catch its own or a sibling handler's new error or panic.",
-      "fences": [
-        "error-panic-only",
-        "error-panic-mixed-redundant"
-      ]
+      "markdown": "`try { ... } catch (e: ErrType) { ... }` handles errors locally; calls in its protected body need no individual marker. The region excludes nested function and closure bodies and that try statement's own handlers; a nested handler may still be protected by an outer try. Typed catches filter enum types; catch (e) binds Error. A bare uppercase-leading catch head is rejected with a suggestion to use catch (e: T). Remaining errors must fit the enclosing signature. A handler cannot catch a new error from itself or a sibling handler."
     },
     {
-      "heading": "catch panic",
-      "markdown": "The panic channel is separate from ordinary enum errors. Each try has at most one panic handler: `catch panic { ... }`, `catch panic (p) { ... }`, or `catch panic (p: PanicInfo) { ... }`. An annotation must be exactly PanicInfo. The binding is read-only and scoped to its handler; copies preserve class identity and do not imply Sendable. A handler protects only its try body, so a panic raised in a handler seeks an outer handler. The language PanicInfo class includes message, code, stack, cause and data. A panic escaping a cleanup boundary follows the independent terminal rule in spec 8.2.5."
+      "heading": "Fatal panic",
+      "markdown": "A panic in any task flushes stdout, reports [Uncaught Panic] with the diagnostic code and message on stderr and exits with code 1. There is no unwinding or further cleanup. Use a child process for isolation."
     },
     {
       "heading": "Error propagation",
-      "markdown": "Business errors propagate by default. `try? expr` turns them into null, and `try! expr` turns them into a panic carrying the original error value. None converts cancellation or catches an independent panic. An expression marker with no business-error source is E0336. Any try block with an ordinary catch also needs a body source, even if it has a panic handler. A try with only a panic handler is exempt from that block-level check, including a pure body; inner expression markers are still checked. Direct throw counts as a source. An inner try?, try! or ordinary catch consuming an error does not erase the source fact in an outer body; E0336 is not dead-handler analysis. Unsubstituted generic E counts at definition time, but a caller's complete Never instantiation does not. try? preserves an already Optional result type without adding or recursively flattening layers; write (try? expr) ?? fallback. Entry-file top-level code permits errors. A main function must declare its escaping errors. Callee signatures, not whole-program inference, determine escaping errors."
+      "markdown": "Business errors propagate by default. `try? expr` turns them into null, and `try! expr` turns them into a panic carrying the original error value. None converts cancellation or catches an independent panic. An expression marker with no business-error source is E0336. Every try block requires a business-error source (E0336). Direct throw counts as a source. An inner try?, try! or ordinary catch consuming an error does not erase the source fact in an outer body; E0336 is not dead-handler analysis. Unsubstituted generic E counts at definition time, but a caller's complete Never instantiation does not. try? preserves an already Optional result type without adding or recursively flattening layers; write (try? expr) ?? fallback. Entry-file top-level code permits errors. A main function must declare its escaping errors. Callee signatures, not whole-program inference, determine escaping errors."
     },
     {
       "heading": "Debugger execution-flow boundaries",
@@ -47,7 +42,7 @@
     },
     {
       "heading": "defer must not let errors escape",
-      "markdown": "A cleanup body must statically have escaping error type Never (E0387). Use non-throwing APIs or handle errors inside the defer; no target runtime fallback accepts escaping business errors. Panic can be caught inside cleanup. Escape terminates uncatchably with status 70 during normal return, error, panic or cancellation cleanup; report the original panic code/message plus cleanup context and any in-flight outcome separately. CTFE instead fails the job as CLEANUP_PANIC without exiting the compiler. Runtime migration and validation remain pending.",
+      "markdown": "A defer body must have escaping error type Never (E0387). Handle business errors inside the body. A panic while propagating an error reports [Replaced Error]. A panic during cancellation exits with code 70. The compile-time evaluator reports a diagnostic and releases compiler resources.",
       "fences": [
         "defer-must-not-throw"
       ]

@@ -9,7 +9,7 @@
 | ID | 决策 | 内容 | 来源 |
 |---|---|---|---|
 | G1 | class 继承：维持现状 | 保留 `extends`、`super`、`protected`、`final`：class 默认可继承，`final class` 禁止继承；覆写必须写 `override`（Task308 §11）。实现归 Task327 F03。性能由 Task328 P3 的 class 方法去虚化承担：`final class` 的方法和没有被任何子类覆写的方法直接调用，其余经虚表。整体评审 L3 改为不采纳 | L3（不采纳）；用户 2026-10-20 |
-| G2 | `scope` 只表示结构化并发 | 见 G2 小节：默认一个失败全部取消；isolated 失败互不影响，只汇总业务错误为 `TaskFailures<E>`，panic 独立传播；E=Never 保留免 `try`；删除 `linked` | L5；用户 2026-10-20；2026-10-21 明确 panic 通道 |
+| G2 | `scope` 只表示结构化并发 | 见 G2 小节：默认一个失败全部取消；isolated 失败互不影响，只汇总业务错误为 `TaskFailures<E>`，panic 立即终止进程；E=Never 保留免 `try`；删除 `linked` | L5；用户 2026-10-20；2026-10-21 明确 panic 通道 |
 | G3 | 整数溢出：语义不变，增加两种检查 | 见 G3 小节：所有配置下都环绕；静态溢出审查（`[check] overflow`，默认 `off`）；可选运行时溢出检查（`overflow-checks`），冒烟门和 CI 默认打开；`wrapping*` / `checked*` / `saturating*` / `overflowing*` 扩展到全部定宽整数。取代原 G3"默认 panic" | L6（改判）；用户 2026-10-20 |
 | G4 | 泛型实参按语法消歧，不依赖空白 | 采用 C# 的规则：`<` 之后的内容能解析为类型实参列表，并且与之配对的 `>` 后面紧跟 `(`、`)`、`]`、`}`、`:`、`;`、`,`、`.`、`?`、`==`、`!=` 或行尾时，按类型实参解析；否则按比较运算解析。删除规范 §1.2"`<` 前有无空白决定含义"的规则。`a < b > (c)` 按规则解析为泛型调用；`b` 不是类型或 `a` 不是泛型时报错，提示写成 `(a < b) > (c)`。类型位置的写法不变，嵌套泛型的 `>>` 照旧按语法位置拆分。格式化器统一输出：泛型不加空格（`Array<i64>`），比较运算两侧加空格（`a < b`），格式只是风格，不影响含义 | L7；用户 2026-10-20 |
 | G5 | 正则字面量改为 `re"..."` | 与原始字符串 `r"..."` 同一种词法形式：`re` 后面紧跟双引号时才是正则字面量，单独的 `re` 仍是普通标识符；内容按原始字符串处理，不解释转义。标志写在正则内部：`(?i)` 忽略大小写、`(?m)` 多行、`(?s)` 点号匹配换行，不再有后缀标志。删除 `g` 标志，全局匹配用 `findAll`、`replaceAll`，首个匹配用 `find`、`replace`。字面量在编译期解析并预编译，写错时报编译错误并指出位置；动态拼出的正则用 `Regex(text)`，在运行时检查。`/` 只表示除号，§1.2.1 续行规则中与 `/` 有关的特例删除。本条取代 Task288 的 `/pattern/ims` 写法，288 的编译期 RegexPlan 语义保留 | 评审 §3.8；用户 2026-10-20 |
@@ -31,17 +31,17 @@
 
 | 行为 | 普通 scope | isolated scope |
 |---|---|---|
-| 子成员首次 Error/Panic | 发布时立即请求兄弟取消 | 不因子失败取消兄弟 |
-| 主体 Error/Panic 或向外正常控制转移 | cancel+drain 全部已接管成员 | 相同 |
-| 结束仲裁 | 全部 drain 后普通 Panic 优先；同类取首个线性化发布者 | 全部 drain 后普通 Panic 优先，其次直接传播主体 B，否则仅汇总子业务 Error |
+| 子成员首次 Error | 发布时立即请求兄弟取消 | 不因子失败取消兄弟 |
+| 主体 Error 或向外正常控制转移 | cancel+drain 全部已接管成员 | 相同 |
+| 结束仲裁 | 全部 drain 后传播首个发布的业务错误 | 全部 drain 后优先传播主体 B，否则仅汇总子业务错误 |
 | 完整静态业务错误 | B ∪ E | B ∪ TaskFailures<E>；E=Never 时不产生子汇总错误通道 |
 | 无业务错误 | B/E 均 Never 时免 scope 前 try | 相同；可能 panic 不增加 throws |
 
 - 子成员是块内（不含嵌套函数）直接 go；块内无 go 时提示改为普通块。删除 linked scope、linked go 和上下文关键字 linked，块外 go 仍独立。
-- 首发布指同步点上的线性化顺序，不是墙钟、worker ID 或源码顺序。Error→Panic 与 Panic→Error 均最终传播 Panic；更早 Error 已触发的普通 scope 取消继续生效。不能在首个 Error 到达时提前结束 join。
-- isolated 的子业务错误按实际成功接管成员的注册序号升序汇总。循环产生不同成员，序号不得回绕重用；主体 B 不伪造为子成员。次级 Error/Panic 均保留独立拥有式诊断，Panic 不进入 TaskFailures。
-- 隐式 join 不增加 Cancelled；子成员因 scope、父或独立取消而结束都不算失败，独立子取消不取消父或兄弟。主体显式 await 被取消成员仍按 Task329 E5 观察类型化 Cancelled，它可能进入 B。
-- 父已在合法检查点进入自身取消展开时，cancel+drain 后继续不可捕获的父取消。请求标志不直接改帧，也不替换已发布终态；不新增回边取消检查。cleanup 内可局部捕获 panic；逃逸时按 [Task329 §2.8](../../../../xray-docs/tasks/329-errors-in-signatures-cn.md#28-panic) 处理：正常离开或业务错误展开时成为当前可捕获的 panic，并拥有被取代的业务错误；只有已有 panic 或取消正在展开时才是不可捕获的双重故障。独立程序在双重故障时退出 70；CTFE 的单个 cleanup panic 按普通 panic 报告编译失败，双重故障才返回 CLEANUP_PANIC，两者均保住宿主。
+- 首发布指同步点上的线性化顺序。首个 Error 到达时不能提前结束 join。
+- isolated 的子业务错误按实际成功接管成员的注册序号升序汇总。循环产生不同成员，序号不得回绕重用；主体 B 不伪造为子成员。次级业务错误保留独立拥有式诊断。
+- 隐式 join 不增加 Cancelled。子成员因 scope、父或独立取消而结束都不算失败，独立子取消不取消父或兄弟。显式 await 取消的成员按 G11 传播取消。
+- 父已在合法检查点进入自身取消展开时，cancel+drain 后继续不可捕获的父取消。请求标志不直接改帧，也不替换已发布终态；不新增回边取消检查。清理期间的致命故障按参考手册 §8 处理。
 - try scope 只标记退出时的隐式传播，不建立 try 块保护区。主体调用仍须 try/try?/try! 或位于真实 try 主体，保护不跨嵌套函数或同级 handler。普通 catch 和 try? 不得借聚合吞 Panic。
 - 向外 return/break/continue 先成为拥有式 pending 转移，保活返回值、主体帧及有效借用，cancel+drain 后才履行；更高优先级失败覆盖时恰好释放 pending 值。
 - scope(...) 本轮只定义 isolated；不为 nominal TaskFailures<Never> 发明全局 Never 别名。
@@ -82,7 +82,7 @@
 
 ### G11 并发 API 精简
 
-当前已交付typed await的E|Cancelled、最小定向cancel和TaskResult四态/poll/awaitResult，真实Source、VM、生成C/native及SDK消费者见[STATUS](../../../../xray-docs/STATUS.md)。poll不驱动任务；TaskResult.Panic本地构造也要求完整图可复制且Sendable，按[Task329 §2.6](../../../../xray-docs/tasks/329-errors-in-signatures-cn.md#26-接口覆写与-task)统一检查。Task.all/first/firstSuccess/timeout、yieldNow/isCancelled及完整结构化并发/取消模型仍须各自完成，不能以这批句柄消费者关闭整个G11。
+任务结果的变体与观察规则见参考手册 §10。
 
 **1. 等待多个任务改为库函数。** 它们是挂起函数，直接返回结果，前面不写 `await`；通过 intrinsic 注册表（Task327 R2.6）映射到现有的聚合等待实现，不新增 opcode。
 
@@ -97,15 +97,15 @@
 
 - 输入必须是同一类型的 `Array<Task<T, E>>`；类型不同的任务，用 `scope` 加逐个 `await`。
 - 原 `await any` 改名为 `Task.first`，避免与 JS 中含义不同的 `any` / `race` 混淆。现行规范中 `await any` 与 `await anySuccess` 的描述实际相同，由这两个函数明确区分。
-- `TaskFailures<E>` 是内建的业务错误汇总类型，由 `try scope(isolated)` 和 `Task.firstSuccess` 共用（G2 讨论中的 `ScopeFailures<E>` 改名为此）。它逐个列出发生业务错误的任务：调试名称（`go(name: ...)`）、位置、错误值 E；不包含 `PanicInfo` 或 Cancelled。scope 的位置是实际成员注册序号，库聚合函数的位置是输入位置，scope 排序已按 G2 冻结，库函数按输入位置。panic 保持独立通道；`Task.firstSuccess` 的成功与 panic 竞争、全部未成功时的混合选择须在实现前明确，不从汇总类型反推。
+- `TaskFailures<E>` 是内建的业务错误汇总类型，由 `try scope(isolated)` 和 `Task.firstSuccess` 共用（G2 讨论中的 `ScopeFailures<E>` 改名为此）。它逐个列出发生业务错误的任务：调试名称（`go(name: ...)`）、位置、错误值 E；不包含 取消。scope 的位置是实际成员注册序号，库聚合函数的位置是输入位置，scope 排序已按 G2 冻结，库函数按输入位置。panic 保持独立通道；`Task.firstSuccess` 的成功与 panic 竞争、全部未成功时的混合选择须在实现前明确，不从汇总类型反推。
 
 <a id="task-aggregate-return-and-cleanup-2026-11-02"></a>
 **聚合返回与清理（2026-11-02 用户决定）。** 本条冻结调用返回的时机，实施仍须完成下述验收，不构成功能已交付声明。
 
 - `Task.first`、`Task.firstSuccess` 及 `Task.all` 的失败分支按各自规则选定结果后，先向其余尚未结束的输入任务发出取消请求，再返回或传播；不把余任务终结、`defer` 或资源清理完成作为返回前置。成功的 `Task.all` 仍等待全部输入成功，并按输入顺序返回。
 - 余任务继续由原执行器持有、驱动至终态，保留原有 scope 成员关系。聚合调用不转移或解除 scope 的接管；scope 退出前仍等待全部成员终结和清理完成。原生/VM均不得保留调用者短命帧、视图或请求的借用以代替拥有式运行状态。
-- 余任务后续结局不追溯改写已返回的聚合结果；后续业务错误、panic及清理失败按原归属与各自通道处理，不能因早返回丢弃。当前等待者自身的不可捕获取消展开规则不变。合作式取消不承诺抢占或固定返回时限，根执行器的对外完成仍按其完整收尾规则。
-- 本决定不改变 `Task.timeout`，也不补定下述 `Task.firstSuccess` 成功与panic竞争或全部未成功的混合仲裁；这些边界不能从本条推定。
+- 余任务后续结局不追溯改写已返回的聚合结果；后续业务错误及清理失败按原归属与各自通道处理，不能因早返回丢弃。当前等待者自身的不可捕获取消展开规则不变。合作式取消不承诺抢占或固定返回时限，根执行器的对外完成仍按其完整收尾规则。
+- 本决定不改变 `Task.timeout`。任一任务的 panic 立即终止进程，不参加结果仲裁。
 
 实现沿本节现役intrinsic库调用接缝：Source准入真实普通CALL，现行执行消费者接canonical begin与既有TASK_AWAIT，不新增聚合opcode，不以Task328 P4为前置，不保留旧await修饰词的兼容路径。
 
@@ -117,12 +117,12 @@
 2026-11-03 用户在阅读[错误与 panic 的方案 A/B 深度比较](../../../../xray-docs/analysis/error-panic-scheme-a-vs-b-2026-11-03-cn.md)后选择 **A**，并要求吸收 B 中适用的改进。实施规则、诊断、性能约束及验收矩阵见 [Task336](../../../../xray-docs/tasks/336-error-panic-scheme-a-implementation-cn.md)。panic-only try、严格业务错误来源判定及规范生成已同批接收；未来性能约束不据此取得实现资格，不解冻 P4。
 
 1. `await t` 的业务错误类型只有 `E`。`Task.all`、`Task.first` 为 `E`，`Task.firstSuccess` 全部失败时为 `TaskFailures<E>`，`Task.timeout` 为 `E | Timeout`。任何等待的业务错误类型都不再含 `Cancelled`。
-2. 被等待的任务以 `Cancelled` 结束时，等待方在该 `await` 处进入自身的取消展开：执行 `defer`，`catch (e)` 与 `catch panic` 都不能捕获，自身终态为 `Cancelled`，再按同一规则影响它的等待者（Kotlin 式传播）。聚合函数遇到非自己请求的输入取消时同样处理：`Task.all` 任一输入被取消、`Task.first` 最先结束的是取消、`Task.timeout` 的 `t` 在超时前被取消。被取消的输入如何参与 `Task.firstSuccess`，随其未决的混合结果仲裁一并冻结。
+2. 被等待的任务以 `Cancelled` 结束时，等待方在该 `await` 处进入自身的取消展开：执行 `defer`，`catch (e)` 不能捕获，自身终态为 `Cancelled`，再按同一规则影响它的等待者（Kotlin 式传播）。聚合函数遇到非自己请求的输入取消时同样处理：`Task.all` 任一输入被取消、`Task.first` 最先结束的是取消、`Task.timeout` 的 `t` 在超时前被取消。被取消的输入如何参与 `Task.firstSuccess`，随其未决的混合结果仲裁一并冻结。
 3. `awaitResult()` / `poll()` 不变，以 `TaskResult.Cancelled` 值报告且不传播；这是观察取消而不传播的唯一途径。
 4. 默认 scope 因成员失败而取消其余成员后，主体在等待其中某个成员时进入的取消展开止于 scope 边界，scope 照常 drain 并按 G2 传播首个失败。父任务自身被取消、或成员被 `t.cancel()` 独立取消时不吸收，继续向外传播。
 5. 取消展开到达逻辑根任务时，独立程序在 stderr 打印 `[Uncaught Cancellation]` 并以退出码 1 结束（与未捕获的 Error、panic 一致），嵌入宿主只结束本次执行。本条由评估补定，用户可另行改判。
 6. `Channel.send` 与 `select` 发送分支对已关闭的 channel 产生 `E0702` panic；`send` 不再声明业务错误。`trySend` / `sendTimeout` 仍返回 `SendResult.Closed`。2026-11-10 起 Channel 拆为 `Sender<T>`/`Receiver<T>`，这条规则作用于已被 `close()` 的发送端；接收端全部消失后 `send` 取消发送任务（[Task335](../../../../xray-docs/tasks/335-coroutine-execution-and-scheduler-cn.md) §6.16）。
-7. **多余的 `try` 是编译错误 `E0336`（2026-11-02 决定；2026-11-03 选择 A 定界，不做兼容）。** `try`、`try?`、`try!` 的作用范围没有业务错误来源时报错；含普通 catch 的 `try { }` 主体同样检查，即使还含 `catch panic` 也不豁免。**仅含 `catch panic` 的块作为 panic 捕获边界合法，不要求主体具有业务错误来源**；块内的 try 表达式仍独立检查，业务错误仍须满足外层处理或所在函数签名。来源包括可能抛业务错误的调用、`await`、`scope` 和直接 `throw`；按定义处声明与实际求值规则判断，`Never` 不算，含未替换类型参数的 E 算可能抛错，泛型体不因某次实例化为 `Never` 而误报。因此 `Task<T, Never>` 上的 `try await t`、新 `send` 上的 `try ch.send(x)` 直接报 E0336。区域内有来源不等于 handler 可达，不把内层已消费错误的死 handler 分析混入本诊断；完整词法范围、默认值与 CTFE 规则见 [Task336 §2](../../../../xray-docs/tasks/336-error-panic-scheme-a-implementation-cn.md#2-唯一的源码与通道规则)。
+7. `try?`、`try!` 或 `try` 块主体没有业务错误来源时报告 `E0336`。词法范围、默认值与泛型实例化规则见参考手册 §8。
 
 用户知情的代价：`t.cancel()` 之后再 `await t` 会让调用链一路取消到根，中途没有诊断，只在根处报告；需要观察取消的代码改用 `awaitResult()`。
 
@@ -136,19 +136,19 @@
 
 **退出条件**：E=Never 的 `await` 无 `try` 通过，E 非空仍要求标记；子任务被取消后 `await` 使等待方执行 `defer`、不可捕获、其等待者继续传播、根退出码 1 并输出诊断；`awaitResult()` 观察 `Cancelled` 不传播；聚合函数三种情形与 scope 吸收/不吸收两种情形均有正负例；关闭后 `send` 及 `select` 发送分支产生 `E0702`，`trySend` / `sendTimeout` 不变；`E0336` 对 `try`、`try?`、`try!`、`try { }` 四种形式各有正负例，泛型体中错误类型为类型参数的调用不误报。以上 VM 与原生输出一致；迁移后原并发 demos 与 README 例双侧通过、黄金输出不变，冒烟棘轮与首诊断不降。
 
-2026-11-03 选择 A 后，E0336 退出还须覆盖仅 panic handler 合法、混合 handler 不豁免、内部多余表达式仍拒绝、直接 throw 与嵌套区域、业务 E 穿过 panic-only 边界的签名检查；以 [Task336 §5 验收矩阵](../../../../xray-docs/tasks/336-error-panic-scheme-a-implementation-cn.md#5-验收矩阵)补齐证据，不以原四种形式的粗粒度通过代替。
+E0336 检查覆盖直接 throw、嵌套区域和内部多余表达式。旧式 panic 捕获按 E0337 独立拒绝。
 
 **2. Task 句柄。**
 
 - 保留 `await t`、`cancel()`、`poll()`、`awaitResult()`。
 - 删除 `done`、`status`（连同 `TaskStatus`）和 `awaitTimeout(ms)`。
 - `poll()` 返回 `TaskResult<T, E>?`，任务未结束时返回 `null`。
-- `TaskResult<T, E>` 只有四个变体：`Success(T) | Error(E) | Panic(PanicInfo) | Cancelled`。删除 `Pending` 和 `Timeout`：`awaitResult()` 不会返回它们，保留只会让每个 match 多一条走不到的分支。
+- `TaskResult<T, E>` 只有三个变体：`Success(T) | Error(E) | Cancelled`。删除 `Pending` 和 `Timeout`：`awaitResult()` 不会返回它们，保留只会让每个 match 多一条走不到的分支。
 
 **3. 取消模型。**
 
 - 只在挂起点检查取消：`await`、Channel 操作、`select`、`Task.yieldNow()`、sleep 与 IO（Task328 已定）。删除现行规范 §10.4 中"后向跳转"这个检查点。
-- 被取消的任务在挂起点开始展开：照常执行 `defer`，但不能被 `catch (e)` 或 `catch panic` 捕获，也不写进函数签名。
+- 被取消的任务在挂起点开始展开：照常执行 `defer`，但不能被 `catch (e)` 捕获，也不写进函数签名。
 - 用 `await` 或聚合函数等待它的一方自身进入取消展开，取消沿等待链传播；`awaitResult()` / `poll()` 以 `TaskResult.Cancelled` 报告而不传播（2026-11-02 用户决定，见[等待与取消传播](../../../../xray-docs/tasks/331-language-surface-convergence-cn.md#await-cancel-propagation-and-closed-send-2026-11-02)，取代原 Task329 E5 的 `E | Cancelled`）。
 - `cancel()` 幂等（Task316 §5.1）。
 - `Task.isCancelled()` 用于长循环中主动检查、提前收尾。

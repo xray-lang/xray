@@ -65,7 +65,7 @@ xray 在开发过程中借鉴了现有语言的许多优秀设计，但还是有
 |--|--|--|
 | 可空 `?` | 有 | 有 |
 | `!` 解包 | 有 | 有 |
-| 错误处理 | `try?` 折叠为 nil；`try!` abort | `throw` / `catch` 值返回通道；`T?` + `??` |
+| 错误处理 | `try?` 折叠为 nil，`try!` 失败终止程序 | 业务错误按签名传播，`try?` 返回 null，`try!` 失败触发致命 panic |
 | struct vs class | 值/引用 | 值/引用 |
 | 协议 | 有强 | `interface` 较弱 |
 | 并发 | actor + async/await | 协程 + Channel + `go`/`await`/`scope` |
@@ -133,7 +133,7 @@ Xray draws inspiration from many existing languages but has notable differences 
 |--|--|--|
 | Optional `?` | yes | yes |
 | `!` unwrap | yes | yes |
-| Error handling | `try?` collapses to nil; `try!` aborts | `throw` / `catch` value-return channel; `T?` + `??` |
+| Error handling | `try?` yields nil and a failed `try!` terminates the program | Declared errors propagate by signature. On failure `try?` yields null and `try!` triggers a fatal panic. |
 | struct vs class | value/reference | value/reference |
 | Protocols | strong | `interface`, weaker |
 | Concurrency | actors + async/await | coroutines + channels + `go`/`await`/`scope` |

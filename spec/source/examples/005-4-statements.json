@@ -77,12 +77,10 @@
   },
   "stmt-try": {
     "fence": "xray @id=stmt-try @fragment",
-    "code": "enum AppError { NotFound, Timeout { milliseconds: i64 } }\n\n// 可恢复错误：enum 值经值返回通道传播，由 catch (e) 捕获\ntry { throw AppError.NotFound } catch (e) {\n    match (e) {\n        AppError.NotFound => log.error(\"not found\"),\n        AppError.Timeout { milliseconds: ms } => log.error(\"timeout after ${ms}ms\"),\n    }\n}\n\n// catch panic (p) 是运行时故障（除零、越界、expr!）的独立边界\ntry { risky() } catch panic (p) {\n    log.error(\"fault:\", p)\n}\n\nthrow AppError.NotFound                      // 值返回错误通道\n// 没有 finally；用 defer 做确定性清理（见 §4.9）",
+    "code": "enum AppError { NotFound, Timeout { milliseconds: i64 } }\n\n// 可恢复错误：enum 值经值返回通道传播，由 catch (e) 捕获\ntry { throw AppError.NotFound } catch (e) {\n    match (e) {\n        AppError.NotFound => log.error(\"not found\"),\n        AppError.Timeout { milliseconds: ms } => log.error(\"timeout after ${ms}ms\"),\n    }\n}\n\nthrow AppError.NotFound",
     "trivia": {
       "en": {
-        "12": "\n\n// Recoverable errors: enum values flow through the value-return channel,\n// caught by catch (e)\n",
-        "58": "\n\n// catch panic (p) is a separate boundary for runtime faults\n// (div-by-zero, out-of-bounds, expr!)\n",
-        "83": "                      // value-return error channel\n// There is no finally; use defer for deterministic cleanup (see §4.9)"
+        "12": "\n\n// Recoverable errors: enum values flow through the value-return channel,\n// caught by catch (e)\n"
       }
     }
   },

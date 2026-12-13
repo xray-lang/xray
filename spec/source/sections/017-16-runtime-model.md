@@ -46,7 +46,7 @@ L0 在特化后判定类型是否可能成环，L1 允许通过 `weak` 显式断
 - **阻塞调用**：在 hosted 目标上，调用会阻塞 OS 线程的外部 C 函数或阻塞式系统调用时，同一线程上排队的其它协程转到别的线程继续运行。阻塞调用本身不是挂起点，期间不响应取消。为阻塞调用另开的线程有上限：达到上限时其它任务排队等待，持续得不到线程时程序以 `E0704` 结束，并列出正在阻塞的调用。调用返回后，任务在原线程上继续运行。freestanding 目标不提供这项保证。
 - **长计算**：多个 worker 时，一个不让出的计算长时间占住 worker 而其它任务在等待，运行时可以另开线程运行这些任务。这只缓解等待：长计算本身仍不让出、不响应取消，程序不得依赖这项行为。
 - **公平性**：调度顺序不暴露用户级优先级；程序不得依赖任务的启动顺序或完成顺序。
-- **栈**：只有可能挂起的函数保存跨挂起点的状态；不挂起的调用使用普通调用栈，深递归受其容量限制。hosted 目标上每个任务的普通调用至少有 8 MiB 栈；Linux 的主线程跟随系统栈限制，低于 8 MiB 时启动打印警告。栈溢出打印 `stack overflow` 诊断与调用栈，然后以失败状态结束程序；它不展开，不能被 `catch panic` 捕获。freestanding 目标的栈由目标清单给出。
+- **栈**：只有可能挂起的函数保存跨挂起点的状态；不挂起的调用使用普通调用栈，深递归受其容量限制。hosted 目标上每个任务的普通调用至少有 8 MiB 栈；Linux 的主线程跟随系统栈限制，低于 8 MiB 时启动打印警告。栈溢出打印 `stack overflow` 诊断与调用栈，然后以失败状态结束程序；它不展开，不可捕获。freestanding 目标的栈由目标清单给出。
 
 ### 16.5 进程级全局访问
 
@@ -61,30 +61,11 @@ L0 在特化后判定类型是否可能成环，L1 允许通过 `weak` 显式断
 
 ### 16.6 Panic 运行时
 
-内置 `PanicInfo` 类是 prelude 类型（声明：`stdlib/types/panic_info.xr`），仅属于 **panic 通道**。运行时故障（越界、除零、不完整 `match`、运行时不变量违背等）由 VM/AOT runtime 构造 `PanicInfo` 对象：
-
-<!-- xr-source:example 017-16-runtime-model-example-001 -->
-```xray
-class PanicInfo {
-    message: string             // 人类可读消息
-    stack: Array<string>        // 自动 capture 的调用栈，每帧一行格式化字符串
-    cause: PanicInfo?           // 链式 cause
-    code: i64                   // 错误码（从 "E0xxx: ..." 前缀自动解析，默认 0）
-    data: JSON.Value            // 运行时故障的结构化附加数据；无数据时为 JSON null
-
-    init(message: string = "", cause: PanicInfo? = null)
-    fn toString() -> string
-}
-```
-<!-- /xr-source -->
-
-用户级可恢复错误不使用 `PanicInfo`：`throw` 语句只接受 enum 变体值（见 §8.1.1）；非 enum 错误值在编译期被拒绝（错误码 `E0370`）。
-
-栈展开（仅 panic 通道，且只在恢复边界之内，§8.2.1）：VM `xvm_unwind_stack()` 按 try-table 查找 `catch panic` handler。恢复边界之外的 panic 不展开，在故障点终止程序。每条跨越 cleanup 所属作用域的边都进入编译期生成的静态 cleanup 区域，按 LIFO 顺序执行后再释放局部并继续展开；运行时不维护动态 defer 栈。可恢复错误走值返回通道，不展开栈。详见 §8。
+运行时只有一个 panic 致命出口。VM 与原生代码在故障点按 §8.2 打印诊断并结束进程。运行时不搜索处理器，不展开栈，也不执行尚未运行的清理。
 
 ### 16.7 值返回错误通道运行时
 
-`throw <enum>` 将枚举值写入帧的 `pending_error` 槽位，设置错误标志位并返回。调用方通过 `OP_ERR_CHECK` 检测标志位，决定进入 `catch` handler 或继续向上返回。该通道不展开栈、不分配 `PanicInfo`；在需要传播或捕获错误的调用边界，正常路径只经过可预测的错误标志分支。
+`throw <enum>` 交付业务错误值并返回错误状态。调用方按签名选择处理或向上传播。运行时状态只有 0（成功）、1（业务错误）和 2（取消）。取消由挂起点送达，不能由 `catch` 捕获。
 
 ### 16.8 绑定释放与临时值生命周期
 
@@ -94,7 +75,7 @@ class PanicInfo {
 
 临时值在完整语句结束时释放，已经转移的除外。READ 和 `ref` 参数是借用，由原 owner 管理释放。消费参数在函数入口成为局部拥有式绑定，捕获随闭包环境存活，任务参数由任务拥有。最后一份强引用释放时进入普通 RC 销毁路径，环的边界见 §16.3。
 
-`defer` 覆盖正常退出、返回、循环转移、错误传播、取消，以及恢复边界之内的 panic。当前 M2 清理体保持 NoSuspend/NoTask 义务，取消在清理期间屏蔽。后继阶段的清理效应和本节释放优化的当前实现资格见 §17。语言没有用户定义的析构或 `Drop` 回调。标准库的资源句柄，以及用户以 C 释放函数包装的资源，由运行时在最后一个引用释放时关闭；这是运行时内部的类型析构，不运行 Xray 代码。句柄在引用环中时，于任务结束、回收域断环后关闭；在共享带上时，由最后释放它的任务在其线程上关闭。需要按顺序清理或取得关闭失败结果时，使用 `defer` 与显式 `close()`。资源句柄的当前实现资格见 §17。
+`defer` 覆盖正常退出、返回、循环转移、错误传播、取消。当前 M2 清理体保持 NoSuspend/NoTask 义务，取消在清理期间屏蔽。后继阶段的清理效应和本节释放优化的当前实现资格见 §17。语言没有用户定义的析构或 `Drop` 回调。标准库的资源句柄，以及用户以 C 释放函数包装的资源，由运行时在最后一个引用释放时关闭；这是运行时内部的类型析构，不运行 Xray 代码。句柄在引用环中时，于任务结束、回收域断环后关闭；在共享带上时，由最后释放它的任务在其线程上关闭。需要按顺序清理或取得关闭失败结果时，使用 `defer` 与显式 `close()`。资源句柄的当前实现资格见 §17。
 
 ### 16.9 并发内存模型
 
@@ -229,7 +210,7 @@ Identity objects, intern caches and weak handles obey the same publication invar
 - **Blocking calls**: on hosted targets, while an external C function or blocking system call blocks an OS thread, the other coroutines queued on that thread continue on another thread. The blocking call itself is not a suspension point and does not observe cancellation meanwhile. Threads opened for blocking calls have a limit: at the limit other tasks queue, and when they keep finding no thread the program ends with `E0704` and lists the blocking calls in flight. When the call returns, the task continues on the original thread. Freestanding targets do not provide this guarantee.
 - **Long computations**: with several workers, when a computation that does not yield holds a worker for a long time while other tasks wait, the runtime may run those tasks on an extra thread. This only relieves the wait: the computation itself still does not yield or observe cancellation, and programs must not rely on this behavior.
 - **Fairness**: scheduling order exposes no user-level priorities; programs must not rely on the order in which tasks start or finish.
-- **Stack**: only functions that may suspend keep state across a suspension point; non-suspending calls use the ordinary call stack, so deep recursion is bounded by its capacity. On hosted targets every task's ordinary calls have at least 8 MiB of stack; the Linux main thread follows the system stack limit and warns at startup when that is below 8 MiB. A stack overflow prints a `stack overflow` diagnostic and the call stack, then ends the program with a failure status; it does not unwind and cannot be caught by `catch panic`. On freestanding targets the target manifest gives the stack.
+- **Stack**: only functions that may suspend keep state across a suspension point; non-suspending calls use the ordinary call stack, so deep recursion is bounded by its capacity. On hosted targets every task's ordinary calls have at least 8 MiB of stack; the Linux main thread follows the system stack limit and warns at startup when that is below 8 MiB. A stack overflow prints a `stack overflow` diagnostic and the call stack, then ends the program with a failure status; it does not unwind and cannot be caught. On freestanding targets the target manifest gives the stack.
 
 ### 16.5 Process-Level Global Access
 
@@ -244,30 +225,11 @@ See `stdlib/os/` for details.
 
 ### 16.6 Panic Runtime
 
-The built-in `PanicInfo` class is a prelude type (declared in `stdlib/types/panic_info.xr`) and belongs only to the **panic channel**. Runtime faults (out-of-bounds, division by zero, non-exhaustive `match`, runtime invariant violations, and similar faults) are represented by `PanicInfo` objects constructed by the VM/AOT runtime:
-
-<!-- xr-source:example 017-16-runtime-model-example-001 -->
-```xray
-class PanicInfo {
-    message: string             // human-readable message
-    stack: Array<string>        // automatically captured call stack, one formatted line per frame
-    cause: PanicInfo?           // chained cause
-    code: i64                   // error code (auto-parsed from "E0xxx: ..." prefix; default 0)
-    data: JSON.Value            // structured data for a runtime fault; JSON null when absent
-
-    init(message: string = "", cause: PanicInfo? = null)
-    fn toString() -> string
-}
-```
-<!-- /xr-source -->
-
-Recoverable user-level errors do not use `PanicInfo`: a `throw` statement accepts enum variant values only (see §8.1.1); non-enum error values are rejected at compile time (error code `E0370`).
-
-Stack unwinding (panic channel only, and only inside a recovery boundary, §8.2.1): the VM's `xvm_unwind_stack()` walks the try-table to find `catch panic` handlers. A panic outside every recovery boundary does not unwind; it ends the program at the fault. Every edge that crosses a cleanup's owning scope enters a statically generated cleanup region, runs it in LIFO order, then releases locals and continues unwinding; the runtime maintains no dynamic defer stack. Recoverable errors use the value-return channel and never unwind the stack. See §8 for details.
+The runtime has one fatal panic exit. At the fault, VM and native code report the diagnostic specified in §8.2 and terminate the process. The runtime does not search for handlers, unwind the stack or run pending cleanups.
 
 ### 16.7 Value-return Error Channel Runtime
 
-`throw <enum>` writes the enum value into the frame's `pending_error` slot, sets the error flag, and returns. The caller detects the flag via `OP_ERR_CHECK` and either enters a `catch` handler or continues returning upward. This channel performs no stack unwinding and allocates no `PanicInfo`; at call boundaries that may propagate or catch errors, the happy path goes through only a predictable error-flag branch.
+`throw <enum>` delivers the business-error value and returns an error status. The caller handles or propagates it according to the signature. The only runtime statuses are 0 (success), 1 (business error) and 2 (cancellation). Suspension points deliver cancellation. A `catch` clause cannot intercept it.
 
 ### 16.8 Binding Release and Temporary Lifetimes
 
@@ -277,7 +239,7 @@ Ownership can transfer into owning storage, a consuming parameter, a return, an 
 
 Temporaries are released at the end of the complete statement unless transferred. READ and `ref` parameters are loans whose original owners manage release. A consuming parameter becomes an owning local at function entry, captures live with the closure environment, and task arguments are owned by the task. Releasing the final strong reference starts ordinary RC destruction, with cycle boundaries specified in §16.3.
 
-`defer` covers normal exit, return, loop transfers, error propagation, cancellation, and panic inside a recovery boundary. Current M2 cleanup bodies retain NoSuspend/NoTask obligations, with cancellation masked during cleanup. Qualification of later cleanup effects and the release optimizations in this section is specified in §17. The language has no user-defined destructor or `Drop` callback. Standard-library resource handles, and resources a user wraps with a C release function, are closed by the runtime when their last reference is released; this is a runtime-internal type destructor and runs no Xray code. A handle inside a reference cycle closes when its task ends and the reclamation domain breaks the cycle; a handle in the shared band closes on the thread of the task that releases it last. Cleanup that must run in order, or that needs the result of closing, uses `defer` with an explicit `close()`. Current qualification of resource handles is specified in §17.
+`defer` covers normal exit, return, loop transfers, error propagation and cancellation. Current M2 cleanup bodies retain NoSuspend/NoTask obligations, with cancellation masked during cleanup. Qualification of later cleanup effects and the release optimizations in this section is specified in §17. The language has no user-defined destructor or `Drop` callback. Standard-library resource handles, and resources a user wraps with a C release function, are closed by the runtime when their last reference is released; this is a runtime-internal type destructor and runs no Xray code. A handle inside a reference cycle closes when its task ends and the reclamation domain breaks the cycle; a handle in the shared band closes on the thread of the task that releases it last. Cleanup that must run in order, or that needs the result of closing, uses `defer` with an explicit `close()`. Current qualification of resource handles is specified in §17.
 
 ### 16.9 Concurrency Memory Model
 
