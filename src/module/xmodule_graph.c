@@ -154,9 +154,6 @@ static void spec_add_dep(ModuleWork *work, XrModuleSpec *spec, int index) {
     }
     if ((work)->status == XR_MODULE_OK) spec->dep_indices[spec->dep_count++] = index;
 }
-static const char *graph_embedded_source(XrModuleKind kind, const char *name, const char *logical_path) {
-    return kind == XR_MOD_STDLIB ? xr_get_embedded_stdlib_source(logical_path) : xr_get_embedded_stdlib(name);
-}
 static void graph_resolve_dependency(ModuleWork *work, XrModuleGraph *graph, int from, const char *specifier) {
     if (!specifier) { module_status(work,XR_MODULE_INVALID); return; }
     XrModuleSpec *source = &graph->specs[from]; XrModuleId id = {0};
@@ -164,7 +161,8 @@ static void graph_resolve_dependency(ModuleWork *work, XrModuleGraph *graph, int
     if (work->status != XR_MODULE_OK) return;
     bool embedded = false;
     if (!id.source_path && (id.kind == XR_MOD_STDLIB || id.kind == XR_MOD_PACKAGE)) {
-        if (!graph_embedded_source(id.kind, id.authority.namespace_id, id.logical_path)) {
+        if (id.kind == XR_MOD_STDLIB ? !xr_get_embedded_stdlib_source(id.logical_path)
+                                     : !xr_get_embedded_stdlib(id.authority.namespace_id)) {
             xr_compile_module_id_cleanup(&id);
             return;
         }
@@ -263,6 +261,7 @@ typedef struct GraphSourceRoot {
     const XrModuleIdentityAuthority *authority;
     const char *source;
     AstNode *ast;
+    const XrStdlibLogicalSource *embedded;
 } GraphSourceRoot;
 static XrModuleStatus parse_status(XrParseStatus status) {
     switch (status) {
@@ -352,9 +351,10 @@ static void graph_expand(ModuleWork *work, XrModuleGraph *graph, const GraphSour
             !module_equal(work,found->authority.namespace_id,root->authority->namespace_id) ||
             !module_equal(work,found->authority.physical_root,root->authority->physical_root)) { module_status(work,XR_MODULE_INVALID); return; }
         if (found->status >= XR_MODSPEC_RESOLVED) {
-            if (root->source) {
+            if (root->embedded || root->source) {
                 XrFingerprint content = {0};
-                xr_module_source_fingerprint(root->source,&content);
+                if (root->embedded) content = root->embedded->fingerprint;
+                else xr_module_source_fingerprint(root->source,&content);
                 if (((work)->status == XR_MODULE_OK) &&
                     memcmp(content.bytes,found->source_content_fingerprint.bytes,sizeof(content.bytes)))
                     module_status(work,XR_MODULE_INVALID);
@@ -390,8 +390,10 @@ static void graph_expand(ModuleWork *work, XrModuleGraph *graph, const GraphSour
             graph_imports(work,graph,index,root->ast);
             continue;
         }
-        bool supplied = index == entry && root->source;
-        const char *text = root->source; XrFileBytes bytes = {0};
+        const XrStdlibLogicalSource *embedded = index == entry ? root->embedded : NULL;
+        const char *text = embedded ? embedded->text : root->source;
+        bool supplied = index == entry && text;
+        XrFileBytes bytes = {0};
         if (graph->resolver->overlay) {
             const XrModuleOverlayEntry *overlay = NULL;
             if(spec->authority.kind==XR_MODULE_IDENTITY_MEMORY)
@@ -401,13 +403,16 @@ static void graph_expand(ModuleWork *work, XrModuleGraph *graph, const GraphSour
             if (overlay && work->status == XR_MODULE_OK) {
                 if (supplied && text != overlay->source.text && !module_equal(work,text,overlay->source.text))
                     module_status(work,XR_MODULE_INVALID);
-                text = overlay->source.text; supplied = true;
+                text = overlay->source.text; supplied = true; embedded = NULL;
             }
             if (work->status != XR_MODULE_OK) break;
         }
         if ((!spec->source_path && !supplied) || spec->status >= XR_MODSPEC_RESOLVED) continue;
         if (!supplied && spec->embedded_source) {
-            text = graph_embedded_source(spec->kind, spec->authority.namespace_id, spec->logical_path);
+            if (spec->kind == XR_MOD_STDLIB) {
+                embedded = xr_get_embedded_stdlib_source(spec->logical_path);
+                text = embedded ? embedded->text : NULL;
+            } else text = xr_get_embedded_stdlib(spec->authority.namespace_id);
             if (!text) module_status(work,XR_MODULE_INVALID);
         } else if (!supplied) {
             module_status(work,read_status(xr_os_io_read_under_root(&policy,spec->authority.physical_root,spec->logical_path,SIZE_MAX-1,&bytes)));
@@ -431,7 +436,8 @@ static void graph_expand(ModuleWork *work, XrModuleGraph *graph, const GraphSour
                 graph->compiler_session,text,spec->source_path,&diagnostics,&ast)));
         }
         if (work->status == XR_MODULE_OK) {
-            xr_module_source_fingerprint(text,&spec->source_content_fingerprint);
+            if (embedded) spec->source_content_fingerprint = embedded->fingerprint;
+            else xr_module_source_fingerprint(text,&spec->source_content_fingerprint);
             size_t length=bytes.size;
             char *owned=bytes.data?bytes.data:graph_source_copy(work,graph,text,&length);
             if(work->status==XR_MODULE_OK) {
@@ -473,7 +479,7 @@ static XrModuleStatus graph_include_path(XrModuleGraph *graph, const char *path,
     if (work.status == XR_MODULE_OK) module_io(&work,xr_realpath_owned(&policy,path,&absolute));
     if (work.status == XR_MODULE_OK) module_status(&work,xr_compile_module_identity_from_source(graph->resources,authority,absolute,&identity,&logical));
     if (work.status == XR_MODULE_OK) {
-        GraphSourceRoot root = {identity,logical,absolute,authority_kind(authority),authority,NULL,NULL}; graph_expand(&work,graph,&root);
+        GraphSourceRoot root = {identity,logical,absolute,authority_kind(authority),authority,NULL,NULL,NULL}; graph_expand(&work,graph,&root);
     }
     xr_compile_resources_free(absolute); xr_compile_resources_free(identity); xr_compile_resources_free(logical);
     return graph_result(&work,graph,error);
@@ -509,7 +515,7 @@ static XrModuleStatus graph_include_logical_input(XrModuleGraph *graph,
         } else if (authority->kind != XR_MODULE_IDENTITY_STDLIB) module_status(&work,XR_MODULE_INVALID);
     }
     if (work.status == XR_MODULE_OK) {
-        GraphSourceRoot root = {identity,logical,path,authority_kind(authority),authority,input.source,input.ast};
+        GraphSourceRoot root = {identity,logical,path,authority_kind(authority),authority,input.source,input.ast,NULL};
         graph_expand(&work,graph,&root);
     }
     xr_compile_resources_free(identity); xr_compile_resources_free(physical); xr_compile_resources_free(physical_logical);
@@ -551,9 +557,10 @@ XR_FUNC XrModuleStatus xr_compile_module_graph_include_stdlib_source(XrModuleGra
     if (work.status == XR_MODULE_OK)
         module_status(&work, xr_compile_module_resolver_stdlib_source(graph->resolver, owner, logical, &id));
     if (work.status == XR_MODULE_OK) {
-        const char *text = id.source_path ? NULL : graph_embedded_source(id.kind, owner, logical);
-        GraphSourceRoot root = {id.canonical, id.logical_path, id.source_path, id.kind, &id.authority, text, NULL};
-        graph_expand(&work, graph, &root);
+        const XrStdlibLogicalSource *embedded = id.source_path ? NULL : xr_get_embedded_stdlib_source(logical);
+        GraphSourceRoot root = {id.canonical, id.logical_path, id.source_path, id.kind, &id.authority, NULL, NULL, embedded};
+        if (!id.source_path && !embedded) module_status(&work, XR_MODULE_INVALID);
+        else graph_expand(&work, graph, &root);
     }
     xr_compile_module_id_cleanup(&id);
     return graph_result(&work, graph, error);

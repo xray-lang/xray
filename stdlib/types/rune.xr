@@ -7,7 +7,9 @@ class rune {
     toString() -> string
     // @native-operation RUNE_IS_LETTER allocation=no_heap failures=none ownership=owned
     isLetter() -> bool
+    // @native-operation RUNE_IS_NUMBER allocation=no_heap failures=none ownership=owned
     isNumber() -> bool
+    // @native-operation RUNE_IS_ALPHANUMERIC allocation=no_heap failures=none ownership=owned
     isAlphanumeric() -> bool
     // @native-operation RUNE_IS_WHITESPACE allocation=no_heap failures=none ownership=owned
     isWhitespace() -> bool

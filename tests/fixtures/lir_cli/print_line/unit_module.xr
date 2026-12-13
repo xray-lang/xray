@@ -1,0 +1,11 @@
+fn step(n:i64) {print(n)}
+var slot: () = step(1)
+fn run() {
+    var local: () = step(2)
+    slot = local
+    local = slot
+    slot = step(3)
+    print(slot, local)
+}
+run()
+print(slot)

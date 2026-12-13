@@ -93,12 +93,15 @@ static bool source_equal_admitted(SourceContext *ctx, AstNode *node, XrXirType t
     XrXirStatus status = xr_xir_compile_type_markers_prove(&ctx->compile, &proof, type, XR_XIR_CONSTRAINT_EQUAL);
     return status == XR_XIR_OK || source_fail(ctx, node, status, "equality requires its declaration predicate");
 }
-/* The element text of join: strings as they are, numbers and bools as print spells them. */
+/* Join uses the same declaration-bound spelling as print for plain enums.
+ * The display check excludes payloads, generic instances and interface tags. */
 static bool source_array_join_piece(SourceContext *ctx, AstNode *node, SourceValue element, SourceValue *piece) {
     if (element.type == XR_XIR_STRING) { *piece = element; return true; }
+    if (xr_xir_type_is_enum(&ctx->types, element.type))
+        return source_enum_text(ctx, node, element, SOURCE_ENUM_DISPLAY, piece);
     if (element.type == XR_XIR_BOOL || element.type == XR_XIR_RUNE || xr_xir_type_is_number(element.type))
         return source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_TO_STRING, XR_XIR_STRING, {element.id, 0}, {0}, 0, {0}}, piece);
-    return source_fail(ctx, node, XR_XIR_BAD_TYPE, "join requires string, number, bool or rune elements");
+    return source_fail(ctx, node, XR_XIR_BAD_TYPE, "join requires string, number, bool, rune or plain enum elements");
 }
 static bool source_array_query_values(SourceContext *, AstNode *, SourceArrayRecipe, SourceValue, SourceValue, SourceValue *);
 /* contains, indexOf and join walk the snapshot; clear rebinds the named root to an empty Array. */
@@ -135,8 +138,6 @@ static bool source_array_query_call(SourceContext *ctx, AstNode *node, SourceArr
         if (supplied) {
             if (argument.type != XR_XIR_STRING) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "join separator must be a string");
         } else if (!source_string_literal(ctx, node, "", 0, &argument)) return false;
-        if (element_type != XR_XIR_STRING && element_type != XR_XIR_BOOL && element_type != XR_XIR_RUNE && !xr_xir_type_is_number(element_type))
-            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "join requires string, number, bool or rune elements");
     } else {
         if (argument.type != element_type)
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "searched value must have the element type");
@@ -675,8 +676,17 @@ static bool source_array_recipe_callbacks(SourceContext *ctx, AstNode *node, Sou
  * writes cannot publish a partially sorted caller root. No callback is invoked. */
 static bool source_array_sort_type(SourceContext *ctx,AstNode *node,XrXirType array) {
     XrXirType element=xr_xir_type_is_array(&ctx->types,array)?xr_xir_array_element(&ctx->types,array):XR_XIR_UNIT;
-    return element==XR_XIR_I64 || element==XR_XIR_STRING ||
-        source_fail(ctx,node,XR_XIR_BAD_TYPE,"sort currently requires exact Array<i64> or Array<string> and no comparator");
+    return element==XR_XIR_I64 || element==XR_XIR_STRING || element==XR_XIR_RUNE ||
+        source_fail(ctx,node,XR_XIR_BAD_TYPE,"sort currently requires exact Array<i64>, Array<string> or Array<rune> and no comparator");
+}
+static bool source_array_sort_less(SourceContext *ctx,SourceValue left,SourceValue right,SourceValue *less) {
+    /* Only the ordering keys are code points. The array still exchanges runes. */
+    if (left.type==XR_XIR_RUNE) {
+        if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_RUNE_TO_INTEGER,XR_XIR_I64,{left.id},{0},0,{0}},&left) ||
+            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_RUNE_TO_INTEGER,XR_XIR_I64,{right.id},{0},0,{0}},&right)) return false;
+    }
+    XrXirOp order=left.type==XR_XIR_STRING?XR_XIR_LT_STRING:XR_XIR_LT_INT;
+    return source_recipe_record(ctx,(XrXirInstruction){order,XR_XIR_BOOL,{left.id,right.id},{0},0,{0}},less);
 }
 static bool source_array_sort_call(SourceContext *ctx,AstNode *node,SourceValue *value,SourceNativeCallShape *shape) {
     CallExprNode *call=&node->as.call_expr;
@@ -701,7 +711,7 @@ static bool source_array_sort_call(SourceContext *ctx,AstNode *node,SourceValue 
     if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_READ,root.type,{place.id},{0},0,{0}},&current) ||
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ARRAY_GET,element,{current.id,outer.index.id},{0},0,{0}},&left) ||
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ARRAY_GET,element,{current.id,inner.index.id},{0},0,{0}},&right) ||
-        !source_recipe_record(ctx,(XrXirInstruction){element==XR_XIR_STRING?XR_XIR_LT_STRING:XR_XIR_LT_INT,XR_XIR_BOOL,{right.id,left.id},{0},0,{0}},&less) ||
+        !source_array_sort_less(ctx,right,left,&less) ||
         !source_guard_open(ctx,less,false,&swap)) return false;
     SourceValue left_write[]={place,outer.index,right},right_write[]={place,inner.index,left};
     if (!source_recipe_group(ctx,(XrXirInstruction){XR_XIR_ARRAY_SET,XR_XIR_UNIT,{0},{0},0,{0}},left_write,3,NULL) ||

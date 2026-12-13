@@ -459,10 +459,13 @@ static void c_process_spawn(LirC *c, const XrLirInstructionView *v, uint32_t sou
 static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (v->op == XR_LIR_CLASS_I64_REF_CALL) {
         const XrLirValueHome *object = &c->homes->values[v->operands[0]];
-        c_format(c, "    v%" PRIu32 " = xrt_native_call_i64_field(&(XrtNativeClassField){", v->result);
+        if (v->type == XR_LIR_UNIT) c_text(c, "    (void)");
+        else c_format(c, "    v%" PRIu32 " = ", v->result);
+        c_text(c, "xrt_native_call_i64_field(&(XrtNativeClassField){");
         c_value(c, v->operands[0]);
         c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu64 ")}, ", object->type, v->bits);
-        c_function_name(c, v->callee);
+        if (v->type == XR_LIR_UNIT) c_format(c, "xrl_field_unit%" PRIu32, v->callee);
+        else c_function_name(c, v->callee);
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
         uint32_t status = c_failure_status(c);
         if (status) c_format(c, "    v%u = %s->status;\n", status, c_exec(c));

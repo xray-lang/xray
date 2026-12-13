@@ -64,13 +64,22 @@ static bool source_scalar_call(SourceContext *ctx,AstNode *node,SourceValue rece
     if (text) return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_TO_STRING,XR_XIR_STRING,{receiver.id,0},{0},0,{0}},value);
     switch (member->operation) {
     case XR_NATIVE_OPERATION_RUNE_IS_LETTER:
+    case XR_NATIVE_OPERATION_RUNE_IS_NUMBER:
+    case XR_NATIVE_OPERATION_RUNE_IS_ALPHANUMERIC:
     case XR_NATIVE_OPERATION_RUNE_IS_WHITESPACE: {
-        bool letter=member->operation==XR_NATIVE_OPERATION_RUNE_IS_LETTER;
-        if (receiver.type!=XR_XIR_RUNE || native->id!=XR_NATIVE_DECLARATION_RUNE || member->id!=(letter ? 3u : 6u) ||
+        static const struct { XrNativeOperation operation; XrXirOp op; } predicates[]={
+            {XR_NATIVE_OPERATION_RUNE_IS_LETTER,XR_XIR_RUNE_IS_LETTER},
+            {XR_NATIVE_OPERATION_RUNE_IS_NUMBER,XR_XIR_RUNE_IS_NUMBER},
+            {XR_NATIVE_OPERATION_RUNE_IS_ALPHANUMERIC,XR_XIR_RUNE_IS_ALPHANUMERIC},
+            {XR_NATIVE_OPERATION_RUNE_IS_WHITESPACE,XR_XIR_RUNE_IS_WHITESPACE}
+        };
+        uint32_t index=member->id-3u;
+        if (receiver.type!=XR_XIR_RUNE || native->id!=XR_NATIVE_DECLARATION_RUNE ||
+            index>=sizeof(predicates)/sizeof(predicates[0]) || predicates[index].operation!=member->operation ||
             member->result!=XR_NATIVE_TERM_BOOL || member->allocation!=XR_NATIVE_ALLOCATION_NO_HEAP ||
             member->ownership!=XR_NATIVE_RESULT_OWNERSHIP_OWNED || strcmp(member->failures,"none"))
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Rune predicate requires its exact ordinary declaration");
-        return source_recipe_record(ctx,(XrXirInstruction){letter ? XR_XIR_RUNE_IS_LETTER : XR_XIR_RUNE_IS_WHITESPACE,XR_XIR_BOOL,
+        return source_recipe_record(ctx,(XrXirInstruction){predicates[index].op,XR_XIR_BOOL,
             {receiver.id,0},{0},0,{0}},value);
     }
     case XR_NATIVE_OPERATION_RUNE_TO_U32:

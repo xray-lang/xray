@@ -52,13 +52,7 @@ static XrXirStatus cell_proof_raw_methods(const XrXirCompileContext *context,con
     if(!xir_compile_context_valid(context) || !module || !module->functions ||
         f>=module->function_count || i>=module->functions[f].instruction_count ||
         !module->functions[f].instructions)return XR_XIR_BAD_STRUCTURE;
-    const XrXirInstruction *op=&module->functions[f].instructions[i];
-    if(op->op!=XR_XIR_CLASS_METHOD_REF || op->args[0]>=(uint64_t)module->functions[f].parameter_count+i)
-        return XR_XIR_BAD_STRUCTURE;
-    XrXirType receiver=xr_xir_operand_type(&module->functions[f],op->args[0]);XirClassMethodTarget selected={0};
-    XrXirStatus status=xir_compile_class_method_site(module,f,i,receiver,&selected,NULL);
-    return status!=XR_XIR_OK?status:xir_compile_class_method_candidates(module,receiver,
-        (uint32_t)op->immediate,visit,data,NULL);
+    return xir_compile_class_method_site_candidates(module,f,i,visit,data,NULL);
 }
 static XrXirCellProofBodyRead cell_proof_raw_body(const XrXirCompileContext *context,const XrXirModule *module) {
     return (XrXirCellProofBodyRead){xir_metadata_domain_from_module(module),context->resources,module,

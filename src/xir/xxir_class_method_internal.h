@@ -20,11 +20,25 @@ typedef struct XirClassMethodTarget {
 } XirClassMethodTarget;
 typedef XrXirStatus (*XirClassMethodVisitor)(void *owner,const XirClassMethodTarget *target);
 
+/* Check the producer, including the caller's scope and callable signature.
+ * The slot and static receiver identify the enumeration within this module.
+ * This alone does not select any actual target. */
+typedef struct XirClassMethodSite {
+    uint32_t slot;
+    XrXirType receiver, anchor_receiver;
+} XirClassMethodSite;
+XR_FUNC XrXirStatus xir_compile_class_method_binding(const XrXirModule *module,
+    uint32_t caller,uint32_t instruction,XirClassMethodSite *site,XrCompileRequestControl *control);
+
 /* The caller and instruction identify a checked CLASS_METHOD_REF producer.
  * The actual receiver must come from that Program's owning class arena. */
 XR_FUNC XrXirStatus xir_compile_class_method_site(const XrXirModule *module,
     uint32_t caller,uint32_t instruction,XrXirType actual_receiver,
     XirClassMethodTarget *output,XrCompileRequestControl *control);
+/* Validate the binding and visit its static target followed by all overrides. */
+XR_FUNC XrXirStatus xir_compile_class_method_site_candidates(const XrXirModule *module,
+    uint32_t caller,uint32_t instruction,XirClassMethodVisitor visit,
+    void *owner,XrCompileRequestControl *control);
 XR_FUNC XrXirStatus xir_compile_class_method_candidates(const XrXirModule *module,
     XrXirType static_receiver,uint32_t slot,XirClassMethodVisitor visit,
     void *owner,XrCompileRequestControl *control);

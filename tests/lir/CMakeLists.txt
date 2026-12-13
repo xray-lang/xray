@@ -108,7 +108,18 @@ add_executable(test_lir_print test_lir_print.c)
 target_link_libraries(test_lir_print PRIVATE xray_lir)
 add_executable(test_lir_print_allocations test_lir_print_allocations.c)
 target_link_libraries(test_lir_print_allocations PRIVATE xray_lir)
+set(lir_math_archive_driver)
+if(TARGET xray_stdlib_scalar_export AND XRAY_STDLIB_CHECKED_INTERFACE_C)
+    set(lir_math_archive_driver test_lir_math_archive)
+    add_executable(test_lir_math_archive test_lir_math_archive.c)
+    target_link_libraries(test_lir_math_archive PRIVATE xray_cli_lir xray_lir_bytecode xray_stdlib_scalar_export)
+    if(MINGW)
+        target_link_options(test_lir_math_archive PRIVATE -municode)
+    endif()
+    add_dependencies(test_lir_c test_lir_math_archive)
+endif()
 foreach(target test_lir_assertion test_lir_binding_homes test_lir_callable_bytecode test_lir_callable_facts test_lir_carriers test_lir_inline test_lir_inline_faults test_lir_sccp test_lir_sccp_faults test_lir_rebuild test_lir_rebuild_faults test_lir_owner_elide lir_c_run lir_pipeline_eval test_lir_c test_lir_c_faults test_lir_core test_lir_source_input test_lir_lower test_lir_lower_allocations test_lir_lower_allocations_l3
+        ${lir_math_archive_driver}
         test_lir_allocations test_lir_allocations_l3 test_lir_block_facts_faults test_lir_print test_lir_print_allocations test_lir_state test_lir_state_projection test_lir_value_layout test_lir_value_image test_lir_array test_lir_array_faults test_lir_array_hold test_lir_array_hold_source test_lir_consumed
         test_lir_ownership test_lir_ownership_faults test_lir_c_value_types test_lir_c_value_transfers lir_host_stat_control lir_host_remove_control lir_test_suite_vm test_lir_test_deadline lir_catalog_root_driver test_lir_net_tls_checked)
     target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/src")
@@ -203,7 +214,8 @@ if(TARGET xray_stdlib_scalar_export)
     set(stdlib_export_sanitizers)
     set(stdlib_export_interface)
     if(XRAY_STDLIB_CHECKED_INTERFACE_C)
-        list(APPEND stdlib_export_interface --interface "${XRAY_STDLIB_CHECKED_INTERFACE_C}")
+        list(APPEND stdlib_export_interface --interface "${XRAY_STDLIB_CHECKED_INTERFACE_C}"
+            --bytecode $<TARGET_FILE:test_lir_math_archive>)
     endif()
     if(ENABLE_ASAN OR ENABLE_SANITIZERS)
         list(APPEND stdlib_export_sanitizers --asan)
@@ -499,6 +511,12 @@ set_tests_properties(test_lir_cli_sys_products PROPERTIES LABELS "lir;vm;native;
 add_test(NAME test_lir_cli_stdlib_products COMMAND ${XRAY_PYTHON} "${stdlib_products}"
     $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}" portable)
 set_tests_properties(test_lir_cli_stdlib_products PROPERTIES LABELS "lir;vm;native;stdlib" TIMEOUT 180)
+# TOML and XML import io even when the original case only parses text.
+if(XR_STDLIB_FULL OR (XR_STDLIB_DATA AND XR_STDLIB_FILESYSTEM))
+    add_test(NAME test_lir_cli_embedded_formats COMMAND ${XRAY_PYTHON} "${stdlib_products}"
+        $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}" embedded_formats)
+    set_tests_properties(test_lir_cli_embedded_formats PROPERTIES LABELS "lir;vm;native;stdlib;embed" TIMEOUT 120)
+endif()
 add_test(NAME test_lir_cli_standard_streams COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_standard_streams.py"
     $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
 set_tests_properties(test_lir_cli_standard_streams PROPERTIES LABELS "lir;vm;native;stdlib;host" TIMEOUT 120)

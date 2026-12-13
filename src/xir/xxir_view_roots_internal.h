@@ -59,6 +59,11 @@ typedef struct XirViewRootRequest {
  * observation, source bit or caller-supplied root grants access permission. */
 XR_FUNC XrXirStatus xir_compile_view_root_resolver_new(const XrXirCompileContext *context,XirEffectInput input,XirViewRootResolver **output,XrXirDiagnostic *diagnostic);
 XR_FUNC void xir_compile_view_root_resolver_free(XirViewRootResolver *resolver);
+/* Lend the pointer-inclusive table only to the creating context and module.
+ * The table expires with the resolver. Deduct its full resident frame once,
+ * including the table, before composing any nested owner analysis. */
+XR_FUNC XrXirStatus xir_compile_view_root_resolver_scope(const XirViewRootResolver *resolver,
+    const XrXirCompileContext *context,const XrXirModule *module,const uint8_t **flags,uint64_t *reserved);
 XR_FUNC XrXirStatus xir_compile_view_root_resolver_query(XirViewRootResolver *resolver,
     const XirViewRootRequest *request,XrXirViewRootVisitor visitor,void *user,XrXirDiagnostic *diagnostic,
     XrCompileRequestControl *control);

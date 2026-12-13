@@ -65,6 +65,11 @@ typedef struct SourceImportedParameterNames {
 typedef struct SourceDecimalQuery {
     uint32_t declaration, member;
 } SourceDecimalQuery;
+/* Query arrays can move. Native member ordinals are local to their parent. */
+typedef struct SourceHashDeclarations {
+    uint32_t module, declaration;
+    uint32_t *members;
+} SourceHashDeclarations;
 typedef struct SourceChannelDeclaration {
     uint32_t module, declaration, members[7];
 } SourceChannelDeclaration;
@@ -216,6 +221,7 @@ typedef struct SourceContext {
     uint32_t query_module_capacity, array_module, array_declaration, array_members[XR_NATIVE_OPERATION_COUNT], length_declaration;
     uint32_t string_module, string_declaration, string_members[5], string_static_members[4];
     SourceDecimalQuery i64_parse, f64_parse, bool_parse;
+    SourceHashDeclarations map_declarations, set_declarations;
 } SourceContext;
 static const XrHirInterfaceView *source_interface_value(const SourceContext *ctx,XrXirType type) {
     if(!ctx->interface_values)return NULL;

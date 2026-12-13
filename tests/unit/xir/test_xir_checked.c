@@ -1572,6 +1572,7 @@ static void match_fault_shape(void) {
 #include "xir_default_binding_cases.h"
 #include "xir_default_owner_tuple_cases.h"
 #include "xir_default_invoke_cases.h"
+#include "xir_constructor_group_cases.h"
 int main(int argc,char **argv) {
     if (argc==2 && !strcmp(argv[1],"--wire-smoke")) {
         consumer_context=consumer_context_default();
@@ -1591,6 +1592,7 @@ int main(int argc,char **argv) {
     }
     CHECK(argc==1);
     consumer_context=consumer_context_default();
+    constructor_group_cases();
     consumer_context=consumer_context_default();
     default_invoke_cases();
     consumer_context=consumer_context_default();

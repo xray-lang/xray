@@ -1,0 +1,13 @@
+fn step(n: i64) { print(n) }
+fn show(flag: bool) {
+    var first: () = step(1)
+    var second = step(2)
+    if (flag) { first = step(3) } else { second = step(4) }
+    first = second
+    print(first, "${second}", typeName(first))
+    var i = 0
+    while (i < 2) { second = step(i + 5); i += 1 }
+    print(second, i)
+}
+show(true)
+show(false)

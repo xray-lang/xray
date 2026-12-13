@@ -9,6 +9,7 @@ dependency sources are keyed by their complete logical paths.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.util
 import os
 import re
@@ -57,7 +58,10 @@ def collect_entries(root: Path, sources: list[Path]) -> list[tuple[str, Path, by
         if name in seen:
             raise RuntimeError(f"duplicate stdlib module source: {name}")
         seen.add(name)
-        entries.append((name, path, path.read_bytes()))
+        data = path.read_bytes()
+        if b"\0" in data:
+            raise RuntimeError(f"NUL in embedded stdlib source: {name}")
+        entries.append((name, path, data))
     entries.sort(key=lambda item: item[0])
     return entries
 
@@ -122,25 +126,30 @@ def emit_sources(root: Path, entries: list[tuple[str, Path, bytes]],
                  descriptors: list[tuple[str, str | None, bool]],
                  submodules: list[tuple[str, bytes]]) -> str:
     out = ["/* Auto-generated source metadata. Do not edit by hand. */", ""]
+    logical_sources = []
     for idx, (name, path, data) in enumerate(entries):
-        ident = c_ident(name)
+        symbol = f"xr_stdlib_src_{c_ident(name)}_{idx}"
+        logical_sources.append((f"{name}/{name}.xr", symbol, data))
         rel = path.relative_to(root).as_posix()
         out.append(f"/* {rel} */")
-        out.append(f"static const char xr_stdlib_src_{ident}_{idx}[] =")
+        out.append(f"static const char {symbol}[] =")
         out.append(c_string_bytes(data))
         out.append(";")
         out.append("")
 
-    logical_sources = [(f"{name}/{name}.xr", symbol) for name, symbol, _bound in descriptors if symbol]
     for index, (logical, data) in enumerate(submodules):
         symbol = f"xr_stdlib_submodule_{index}"
         out.extend([f"/* stdlib/{logical} */", f"static const char {symbol}[] =",
                     c_string_bytes(data), ";", ""])
-        logical_sources.append((logical, symbol))
+        logical_sources.append((logical, symbol, data))
 
     out.append("static const XrStdlibLogicalSource xr_stdlib_logical_sources[] = {")
-    for logical, symbol in sorted(logical_sources):
-        out.append(f'    {{"{logical}", {symbol}}},')
+    for logical, symbol, data in sorted(logical_sources):
+        # Match xr_module_source_fingerprint on exactly the octets emitted above.
+        digest = hashlib.sha256(b"xray-module-source-v1\0" + len(data).to_bytes(8, "little") + data).digest()
+        fingerprint = ", ".join(f"0x{byte:02x}" for byte in digest)
+        initializer = "{{" + fingerprint + "}}"
+        out.append(f'    {{"{logical}", {symbol}, {initializer}}},')
     out.extend(["};", ""])
     out.append("static const XrStdlibSourceDescriptor xr_stdlib_source_descriptors[] = {")
     for name, source_symbol, bound in descriptors:
@@ -205,8 +214,8 @@ def self_test() -> int:
         submodules = collect_submodules(root, [noncanonical_source], {"demo"})
         assert submodules == [("demo/helper.xr", noncanonical_source.read_bytes())]
         source_text = emit_sources(root, selected, rows, submodules)
-        assert '{"demo/helper.xr", xr_stdlib_submodule_0}' in source_text
-        assert '{"demo/demo.xr", xr_stdlib_src_demo_0}' in source_text
+        assert '{"demo/helper.xr", xr_stdlib_submodule_0, {{' in source_text
+        assert '{"demo/demo.xr", xr_stdlib_src_demo_0, {{' in source_text
         for sources, owners in (([noncanonical_source, noncanonical_source], {"demo"}),
                                 ([noncanonical_source], set()), ([canonical_source], {"demo"})):
             try:
@@ -243,6 +252,17 @@ def self_test() -> int:
                     file=sys.stderr,
                 )
                 return 1
+        for path in (canonical_source, noncanonical_source):
+            path.write_bytes(b"valid\x00ignored")
+            try:
+                if path == canonical_source:
+                    collect_entries(root, [path])
+                else:
+                    collect_submodules(root, [path], {"demo"})
+            except RuntimeError as error:
+                assert "NUL" in str(error)
+            else:
+                raise AssertionError("embedded NUL accepted")
     print("stdlib source embedding self-test: PASS")
     return 0
 
@@ -262,6 +282,11 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.self_test:
+        if args.root is not None:
+            cluster = args.root / "stdlib" / "cluster"
+            expected = int(cluster / "cluster.xr" in args.sources)
+            if args.submodule_source.count(cluster / "_task_watch.xr") != expected:
+                parser.error("the cluster task watcher must be selected exactly with its owner")
         return self_test()
     if args.root is None:
         parser.error("--root is required")

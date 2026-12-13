@@ -6989,10 +6989,12 @@ BigInt 使用 `123n` 字面量或 `i64.toBigInt()`；JSON 使用 `JSON.parse<T>`
 |--|--|--|
 | `toString()` | `() -> string` | 返回单 Unicode scalar 字符串 |
 | `toUInt32()` | `() -> u32` | 返回 Unicode scalar code point |
-| `isLetter()` | `() -> bool` | 是否为 Unicode 字母 |
-| `isNumber()` | `() -> bool` | 是否为 Unicode 数字 |
-| `isAlphanumeric()` | `() -> bool` | 是否为字母或数字 |
+| `isLetter()` | `() -> bool` | 是否属于 Unicode 字母类别 `L` |
+| `isNumber()` | `() -> bool` | 是否属于 Unicode 数字类别 `N`（`Nd`、`Nl`、`No`） |
+| `isAlphanumeric()` | `() -> bool` | 是否属于 `L` 或 `N` |
 | `isWhitespace()` | `() -> bool` | 是否为空白字符 |
+
+前三个分类方法按 Unicode 17.0.0 的 `General_Category` 判断单个码点。例如，`'7'`（`Nd`）、`'Ⅰ'`（`Nl`）和 `'²'`（`No`）的 `isNumber()` 和 `isAlphanumeric()` 均为 `true`。组合标记和符号均不属于 `L` 或 `N`。这些方法不改变数值字面量的词法规则，`Ⅰ` 和 `²` 不能用作十进制数位。
 
 `rune` 是独立原始类型，不继承整数方法；需要码点时显式使用 `toUInt32()`。 `toUInt32()`／`i64(c)` 返回完整码点，不失败、不分配、不挂起；`toString()`／`string(c)` 产生拥有式 UTF-8，U+0000 保留长度为 1 的 NUL 字节。
 
@@ -7062,7 +7064,7 @@ print(a[0], a[1])           // head head
 ```
 <!-- /xr-source -->
 
-同源 Array 清单保留全部 32 个成员，包括 30 个实例方法、1 个静态方法和 1 个属性。当前准入 28 个成员，包括 26 个实例方法、withCapacity 和 capacity。sort 当前仅接收 Array<i64> 的零实参升序调用，比较器与其他元素类型仍拒绝。toString 复用现役 Array 容器显示。未准入的四个实例方法为 iterator、entriesIterator、ptr 和 mutPtr。操作身份来自 `stdlib/types/array.xr` 的同源结构化声明，名字只用于查找。准入是编译和执行边界，完整安全、资源与性能资格仍须各批实际证据。
+同源 Array 清单保留全部 32 个成员，包括 30 个实例方法、1 个静态方法和 1 个属性。当前准入 28 个成员，包括 26 个实例方法、withCapacity 和 capacity。零实参 `sort()` 对 `Array<i64>`、`Array<string>` 和 `Array<rune>` 升序排序，分别按整数值、UTF-8 字节字典序和 Unicode 标量值比较。`rune` 排序按 `i64(c)` 的码点比较，不引入直接关系运算。比较器与其他元素类型仍拒绝。toString 复用现役 Array 容器显示。未准入的四个实例方法为 iterator、entriesIterator、ptr 和 mutPtr。操作身份来自 `stdlib/types/array.xr` 的同源结构化声明，名字只用于查找。准入是编译和执行边界，完整安全、资源与性能资格仍须各批实际证据。
 
 这些 READ 回调/查询先取得 receiver 的拥有式快照，再按源码顺序各求实参一次；reduce 的顺序为 receiver、callback、initial。map/filter/forEach 按递增索引执行，可接受声明允许的省略尾 index 回调；find/findIndex/every/some 按单元素 bool 回调短路。空 reduce 返回 initial，空 every 为 true，空 some/contains 为 false，无匹配 find 为 none、findIndex/indexOf 为 -1。contains/indexOf 在定义处要求 T:Equal；join 本片只支持 string/bool/rune/已准入数值，separator 默认为空字符串并保留 UTF-8/NUL 字节。ref clear 使用既有可写 place 与写回合同，复制值保持独立。回调继续使用普通间接调用的 throw/panic/suspend/取消与所有权管线，不能从未来实例补足约束。本段冻结操作合同，完整回归、安全、OOM 与物理释放资格以实际批次证据为准。
 
@@ -7374,6 +7376,10 @@ TCP 等待操作使用协程友好的 netpoll 路径。`setReadDeadline(conn, de
 `shutdownRead(conn)`、`shutdownWrite(conn)` 和 `shutdown(conn)` 暴露 TCP 半关闭语义。通用 proxy/relay 应优先使用 `copyBidirectional(a, b)`，它会在单向 EOF 后半关闭对端写侧，并返回两个方向的字节统计。
 
 TLS 客户端连接统一使用 `dial(host, port, DialOptions(timeoutMs, true, alpnProtocols))`；需要自定义 CA、客户端证书或 STARTTLS 时使用 `TlsClientContext`。`TlsServerContext` 接受按服务端优先级排列的 ALPN 列表，`negotiatedProtocol(conn)` 返回双方协商的协议或 `null`。ALPN 只配置协商能力，是否接受选中结果仍由 HTTP/2、WebSocket 等协议模块决定。TLS read/write/copy 与 plain TCP 共享同一套 deadline、错误诊断和 typed handle 生命周期语义。
+
+WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该分隔符。`ws.connect` 和 `ws.serve` 将同一次读取中分隔符之后的字节留给 `WsConn.recv`。这些字节可以是半帧、完整帧或多帧，仍须经过掩码、帧格式和消息大小检查。
+
+自行完成升级时，可通过 `WsConn` 的末参数 `initialBytes` 传入已经读到的帧字节。该参数是 `Array<u8>`，默认为空数组。连接按原顺序先处理这些字节，再按需读取传输流。构造后修改调用方的数组不会改变连接的读缓冲区。
 
 ### 15.3 数据格式
 

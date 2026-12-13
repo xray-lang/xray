@@ -50,6 +50,63 @@ static bool lower_slice_effect_span(Lower *c, XirModuleEffectExportView source,
     output->first = output->count ? first : 0;
     return true;
 }
+/* Each ordinary dispatch arm forwards the receiver and every explicit READ
+ * parameter at its original ordinal. State, if present, is trailing. Preserve
+ * every possible access, write and result origin, including unknown effects.
+ * Count first, then copy the already relocated numeric spans. */
+static bool lower_slice_dispatch_rows(Lower *c, XirModuleEffectExportView source,
+    XrLirSliceFunctionFact *rows, XrLirSliceEffect *terms, size_t capacity, size_t *used) {
+    if (!c->class_calls) return true;
+    const size_t relocated = *used;
+    for (uint32_t n = 0; n < source.function_count; ++n) {
+        const LowerClassCall *calls = c->class_calls[n].calls;
+        if (!c->active[n] || !calls) continue;
+        for (uint32_t i = 0; i < c->source->functions[n].instruction_count; ++i) {
+            const LowerClassCall *method = &calls[i];
+            if (!method->dispatch) continue;
+            c->function = n; c->instruction = i;
+            if (method->dispatch > c->module->function_count || (rows && rows[method->dispatch].function))
+                return lower_unsupported(c,"Slice dispatch target identity differs");
+            XrLirSliceFunctionFact row = {.function=method->dispatch,.result_parameter=UINT32_MAX,
+                .parameter_count=c->module->functions[method->dispatch - 1].parameter_count,.available=true};
+            XrLirSliceEffectSpan *output[] = {&row.access,&row.write,&row.result_origin};
+            for (size_t k = 0; k < sizeof(output)/sizeof(*output); ++k) {
+                size_t first = *used;
+                for (uint32_t a = 0; a <= method->override_count; ++a) {
+                    uint32_t target = a ? method->overrides[a - 1] : method->callee - 1;
+                    if (target >= source.function_count || !c->active[target] || !c->functions[target].id)
+                        return lower_unsupported(c,"Slice dispatch target has no receiving function");
+                    const XirModuleEffectFunction *from = &source.functions[target];
+                    if (from->capture_count || from->callback_loans.count)
+                        return lower_unsupported(c,"Slice dispatch requires ordinary method parameters");
+                    if (!rows) {
+                        const XirModuleEffectSpan spans[] = {from->access,from->write,from->result_origin};
+                        if (spans[k].count > SIZE_MAX - *used)
+                            return lower_unsupported(c,"Slice dispatch summary term extent");
+                        *used += spans[k].count;
+                        continue;
+                    }
+                    const XrLirSliceFunctionFact *arm = &rows[c->functions[target].id];
+                    if (arm->function != c->functions[target].id || arm->result_parameter != UINT32_MAX ||
+                        arm->parameter_count != from->parameter_count + lower_hidden_state(c,target) ||
+                        from->parameter_count != c->source->functions[n].instructions[i].args[1] + 1)
+                        return lower_unsupported(c,"Slice dispatch target differs from the receiving signature");
+                    row.available &= arm->available;
+                    const XrLirSliceEffectSpan spans[] = {arm->access,arm->write,arm->result_origin};
+                    if (spans[k].first > relocated || spans[k].count > relocated - spans[k].first ||
+                        *used > capacity || spans[k].count > capacity - *used)
+                        return lower_unsupported(c,"Slice dispatch summary term extent");
+                    if (spans[k].count)
+                        memcpy(terms + *used, terms + spans[k].first, spans[k].count * sizeof(*terms));
+                    *used += spans[k].count;
+                }
+                if (*used != first) *output[k] = (XrLirSliceEffectSpan){first,*used - first};
+            }
+            if (rows) rows[method->dispatch] = row;
+        }
+    }
+    return true;
+}
 static bool lower_slice_effects_receive(Lower *c, XirModuleEffectExportView source) {
     if (source.function_count != c->source->function_count || source.slot_count != c->source->declarations->slot_count)
         return lower_unsupported(c,"Slice effects differ from the lowered Artifact");
@@ -68,6 +125,7 @@ static bool lower_slice_effects_receive(Lower *c, XirModuleEffectExportView sour
             capacity += spans[s].count;
         }
     }
+    if (!lower_slice_dispatch_rows(c,source,NULL,NULL,0,&capacity)) return false;
     if (loans && !source.callback_loans)
         return lower_unsupported(c,"Slice callback loan directory is unavailable");
     if (loans && !source.callback_loans_complete)
@@ -137,6 +195,7 @@ static bool lower_slice_effects_receive(Lower *c, XirModuleEffectExportView sour
                 .result_parameter=UINT32_MAX,.available=true};
         }
     }
+    if (good) good = lower_slice_dispatch_rows(c,source,rows,terms,capacity,&used);
     if (good) good = borrowed==loans && lower_build(c,xr_lir_internal_slice_effects_set(c->module,
         (XrLirSliceFactsView){.functions=rows,.terms=terms,.callback_loans=relations,
             .function_count=c->module->function_count,.term_count=used,.callback_loan_count=borrowed,

@@ -1,0 +1,20 @@
+enum Signal { Red, Yellow, Green }
+enum Light { Red }
+var lights = [Signal.Yellow, Signal.Red, Signal.Green, Signal.Red]
+
+fn separator() -> string {
+    print("separator")
+    lights[0] = Signal.Green
+    return " → "
+}
+
+fn choose() -> Array<Signal> {
+    print("receiver")
+    return lights
+}
+
+print(choose().join(separator: separator()))
+print(lights.join())
+print([Light.Red].join(":"))
+const empty: Array<Signal> = []
+print("[" + empty.join(separator()) + "]")

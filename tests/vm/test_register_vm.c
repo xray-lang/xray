@@ -1159,6 +1159,39 @@ static void test_unknown_arithmetic_panic(void) {
     }
 }
 
+static void test_rune_predicate_panic(void) {
+    uint32_t code[2];
+    const uint32_t ids[] = {1, 0};
+    XrRbcFunction function = {
+        .code = code, .code_count = 2, .register_count = 1, .parameter_count = 1,
+        .source_ids = ids, .source_id_count = 2,
+    };
+    XrRbcModule module = {.functions = &function, .function_count = 1};
+    const XrtSourceLocation source = {"rune.xr", 7, 4, 8, 4, 18};
+    XrtLocationOwner *owner = NULL;
+    CHECK(xrt_locations_create(&source, 1, &owner) == XRT_LOCATION_OK);
+    emit(code, 1, XR_RBC_RET, 0, 0, 0);
+    const XrRbcOp ops[] = {XR_RBC_RUNE_IS_NUMBER, XR_RBC_RUNE_IS_ALPHANUMERIC};
+    const uint64_t invalid[] = {0xd800, 0x110000, UINT64_MAX, UINT64_C(0x100000032)};
+    for (size_t i = 0; i < sizeof(ops) / sizeof(ops[0]); ++i) {
+        emit(code, 0, ops[i], 0, 0, 0);
+        for (size_t j = 0; j < sizeof(invalid) / sizeof(invalid[0]); ++j) {
+            XrRbcExecution *execution = NULL;
+            CHECK(xr_rbc_module_prepare(&module, 0, &invalid[j], 1, owner, &execution) == XR_RBC_OK);
+            XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
+            xr_rbc_execution_free(&execution);
+            XrtArithmeticPanic facts;
+            const XrtLocationOwner *borrowed = NULL;
+            CHECK(xr_rbc_outcome_arithmetic_panic(outcome, &facts, &borrowed));
+            CHECK(facts.code == 422 && facts.source_id == 1 && borrowed == owner);
+            const XrtSourceLocation *loc = xrt_locations_get(borrowed, facts.source_id);
+            CHECK(loc && loc->line == 4 && loc->column == 8);
+            xr_rbc_outcome_free(&outcome);
+        }
+    }
+    xrt_locations_release(owner);
+}
+
 static void test_arithmetic_panic_terminator(void) {
     uint32_t code;
     uint32_t source_id = 2;
@@ -1905,6 +1938,7 @@ int main(int argc, char **argv) {
     test_owned_execution();
     test_source_maps();
     test_unknown_arithmetic_panic();
+    test_rune_predicate_panic();
     test_arithmetic_panic_terminator();
     test_workloads(argc == 2 && strcmp(argv[1], "--timing") == 0);
     printf("register_vm: passed (%s)\n", xr_rbc_dispatch_name());

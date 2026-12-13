@@ -1857,6 +1857,7 @@ static void class_method_state_control(void) {
 }
 
 #include "lir_lower_array_cases.h"
+#include "lir_class_field_ref_cases.h"
 #include "lir_fixed_lower_cases.h"
 #include "lir_view_lower_cases.h"
 
@@ -2349,6 +2350,7 @@ int main(int argc, char **argv) {
     /* The fixture's own copy runs its tasks inside a recovery boundary, which
      * lowering does not admit yet; this structural check needs only the shape. */
     guarded_callback_admission(argv[1], "guarded-wait-release");
+    class_field_ref_admission(argv[1]);
     class_layout_sources();
     class_method_local_control();
     class_method_evaluation_control();

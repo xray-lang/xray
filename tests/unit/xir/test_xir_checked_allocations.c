@@ -676,10 +676,12 @@ static void specialization_correspondence_attacks(void) {
     }
     xr_xir_compile_artifact_free(closed);closed=NULL; xr_xir_compile_artifact_free(source);source=NULL; CHECK(live==consumer_context_owner_count && live_bytes==consumer_context_ledger_bytes());
 }
+#include "xir_instruction_type_use_cases.h"
 int main(void) {
     CHECK(setvbuf(stdout,NULL,_IONBF,0)==0);
     generic_argument_span_cases();
     consumer_context=consumer_context_default();
+    instruction_type_use_cases();
     packet_failures(20); packet_failures(21);
     specialization_failures(9);
     packet_failures(19);

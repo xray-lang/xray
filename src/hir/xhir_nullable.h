@@ -42,6 +42,10 @@ typedef struct XrHirNullableContext {
     void *intern_owner;
     XrHirNullableIntern intern;
 } XrHirNullableContext;
+/* A bare null beside a known value needs exactly one outer nullable layer.
+ * This supplies a type hint only, before checking the actual null operand. */
+XR_FUNC XrXirStatus xr_hir_nullable_null_hint(const XrHirNullableContext *,XrXirType,
+    XrXirType *,const char **reason);
 typedef struct XrHirNullablePlan {
     XrHirNullableOrigin origin;
     XrHirNullableRole role;

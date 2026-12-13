@@ -397,6 +397,8 @@ def parse_source(source, prelude):
             15: {'RUNE_TO_U32': ('toUInt32', '() -> u32', 'no_heap', 'none'),
                 'RUNE_TO_STRING': ('toString', '() -> string', 'may_heap', 'allocation,retain,limit'),
                 'RUNE_IS_LETTER': ('isLetter', '() -> bool', 'no_heap', 'none'),
+                'RUNE_IS_NUMBER': ('isNumber', '() -> bool', 'no_heap', 'none'),
+                'RUNE_IS_ALPHANUMERIC': ('isAlphanumeric', '() -> bool', 'no_heap', 'none'),
                 'RUNE_IS_WHITESPACE': ('isWhitespace', '() -> bool', 'no_heap', 'none')},
         }[header[0]]
         used = set()

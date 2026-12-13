@@ -1,0 +1,3 @@
+struct Entry { value: i64 }
+const item = Entry{value: 1}
+print([item].join(","))

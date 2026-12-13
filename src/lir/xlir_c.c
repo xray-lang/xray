@@ -60,7 +60,7 @@ enum { LIR_C_FUNCTION_VISITED = 1u, LIR_C_FUNCTION_STRING_BINDING = 2u, LIR_C_TA
     LIR_C_PIPE_CALL_TARGET = 524288u, LIR_C_EAGER_RESULT_FRAME = 1048576u,
     LIR_C_SCALAR_REF_SCANNED = 2097152u, LIR_C_SCALAR_REF_LEAF = 4194304u, LIR_C_PENDING = 8388608u,
     LIR_C_LOCAL_OWNER_SLOTS = 16777216u, LIR_C_LANDING_REQUIRED = 33554432u,
-    LIR_C_OWNER_RETURN = 67108864u };
+    LIR_C_OWNER_RETURN = 67108864u, LIR_C_UNIT_FIELD_TARGET = 134217728u };
 
 /* What a literal is used as; one literal can be both. */
 enum { C_LITERAL_BYTES = 1, C_LITERAL_ERROR_METADATA = 2 };
@@ -778,6 +778,8 @@ static bool c_arithmetic_point(const LirC *c, const XrLirInstructionView *v) {
     return v->op == XR_LIR_ARITHMETIC_PANIC || v->op == XR_LIR_FTOI ||
         v->op == XR_LIR_RUNE_FROM_I64 || v->op == XR_LIR_RUNE_IS_WHITESPACE ||
         v->op == XR_LIR_RUNE_IS_LETTER ||
+        v->op == XR_LIR_RUNE_IS_NUMBER ||
+        v->op == XR_LIR_RUNE_IS_ALPHANUMERIC ||
         ((v->op == XR_LIR_DIV || v->op == XR_LIR_REM) &&
         c->fixed_divisors && !c->fixed_divisors[v->operands[1]]);
 }
@@ -958,7 +960,10 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     if (xr_lir_range_point(c->request->module, v)) return;
     if (c_record_point(v)) {
-        if (v->op == XR_LIR_CLASS_I64_REF_CALL) c_visit(c, v->callee);
+        if (v->op == XR_LIR_CLASS_I64_REF_CALL) {
+            c_visit(c, v->callee);
+            if (v->type == XR_LIR_UNIT) c->seen[v->callee - 1] |= LIR_C_UNIT_FIELD_TARGET;
+        }
         c->host_directory |= v->op == XR_LIR_HOST_DIRECTORY || v->op == XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE ||
             v->op == XR_LIR_HOST_DIRECTORY_CLEANUP_POLL ||
             (v->op >= XR_LIR_HOST_DIRECTORY_FRAME && v->op <= XR_LIR_HOST_DIRECTORY_FAIL);
@@ -1102,6 +1107,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_RUNE_ORDINAL:
             break;
         case XR_LIR_RUNE_IS_LETTER:
+        case XR_LIR_RUNE_IS_NUMBER:
+        case XR_LIR_RUNE_IS_ALPHANUMERIC:
         case XR_LIR_RUNE_IS_WHITESPACE:
         case XR_LIR_RUNE_FROM_I64:
             c->runtime = true;
@@ -4013,6 +4020,8 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             c_text(c, ";\n");
             break;
         case XR_LIR_RUNE_IS_LETTER:
+        case XR_LIR_RUNE_IS_NUMBER:
+        case XR_LIR_RUNE_IS_ALPHANUMERIC:
         case XR_LIR_RUNE_IS_WHITESPACE:
         case XR_LIR_RUNE_FROM_I64: {
             uint32_t location = c_located(&v->source) ? ++c->location_cursor : 0;
@@ -4020,6 +4029,8 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             if (status) c_format(c, "    v%" PRIu32 " = ", status);
             else c_text(c, "    if (");
             c_format(c, "%s(%s, ", v->op == XR_LIR_RUNE_IS_LETTER ? "xrt_native_rune_is_letter" :
+                v->op == XR_LIR_RUNE_IS_NUMBER ? "xrt_native_rune_is_number" :
+                v->op == XR_LIR_RUNE_IS_ALPHANUMERIC ? "xrt_native_rune_is_alphanumeric" :
                 v->op == XR_LIR_RUNE_FROM_I64 ?
                 "xrt_native_rune_from_i64" : "xrt_native_rune_is_whitespace", c_exec(c));
             c_value(c, v->operands[0]);
@@ -4543,6 +4554,13 @@ static void c_emit(LirC *c, XrLirType root_result) {
         }
         c_signature(c, false);
         uint32_t roles = c->seen[c->function.id - 1];
+        /* The borrow guard takes an i64-returning function pointer. Keep the
+         * leaf's void signature intact and discard the adapter result at the call. */
+        if (roles & LIR_C_UNIT_FIELD_TARGET) {
+            c_format(c, "static int64_t xrl_field_unit%" PRIu32 "(XrlI64Ref field) { ", c->function.id);
+            c_function_name(c, c->function.id);
+            c_text(c, "(field); return 0; }\n");
+        }
         if (roles & LIR_C_PIPE_CALL_TARGET) c_pipe_call_target(c);
         if (roles & LIR_C_TASK_WORKER) c_task_worker(c, false);
         if (roles & LIR_C_STEP_WORKER) c_task_worker(c, true);

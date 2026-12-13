@@ -25,10 +25,9 @@ tests/diff/cases/semantics/cleanup/resource_release_order.xr  # CLEANUP_REGISTER
 tests/diff/cases/semantics/closure/capture_forms.xr  # FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
 tests/diff/cases/semantics/closure/shared_mutable_capture_cell.xr  # error: constructed XIR failed checking at function 0 block 4294967295 instruction 9 (status 10)
 tests/diff/cases/semantics/collections/array_capacity_panic_shared_core.xr  # error: name is not an initialized value
-tests/diff/cases/semantics/collections/array_char_compact.xr  # error: sort currently requires exact Array<i64> or Array<string> and no comparator
 tests/diff/cases/semantics/collections/array_fill_ref_cross_module.xr  # ARRAY_NEW is not supported by LIR lowering yet
 tests/diff/cases/semantics/collections/array_join_shared_core.xr  # error: null requires an exact nullable context
-tests/diff/cases/semantics/collections/array_join_special_object_shared_core.xr  # error: join requires string, number, bool or rune elements
+tests/diff/cases/semantics/collections/array_join_special_object_shared_core.xr  # error: join requires string, number, bool, rune or plain enum elements
 tests/diff/cases/semantics/collections/array_sort_shared_core.xr  # error: sort currently accepts no comparator arguments
 tests/diff/cases/semantics/collections/bool_conversion_truthy_shared_core.xr  # error: bool(x) is not a conversion; compare explicitly or use bool.parse / bool.tryParse
 tests/diff/cases/semantics/collections/byte_array_append_repeat_safe_shared_core.xr  # error: Array member has no admitted value-operation contract
@@ -153,7 +152,6 @@ tests/diff/cases/semantics/functions/higher_order_closures.xr  # error: method d
 tests/diff/cases/semantics/functions/lambda_forms.xr  # error: generic anonymous function syntax is not yet supported by the compiler
 tests/diff/cases/semantics/functions/lambda_inference_sources.xr  # ARRAY_NEW is not supported by LIR lowering yet
 tests/diff/cases/semantics/functions/parenthesized_function_type.xr  # invalid LIR construction argument
-tests/diff/cases/semantics/functions/unit_value_rendering.xr  # error: unit argument is not admitted
 tests/diff/cases/semantics/generator/generator_in_coroutine.xr  # task scope with an observed child or additional body operation is not supported by LIR lowering yet
 tests/diff/cases/semantics/generator/heap_value_yield.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/generator/iterator_error_beats_exhaustion.xr  # error: match scrutinee family is not admitted
@@ -190,7 +188,6 @@ tests/diff/cases/semantics/modules/xmod_dead_net_helper.xr  # error: name is not
 tests/diff/cases/semantics/modules/xmod_ptr_offset_imported_const.xr  # error: this function declaration syntax is not yet supported by the compiler
 tests/diff/cases/semantics/narrowing/narrowed_types_reach_codegen.xr  # error: len receiver family is not admitted
 tests/diff/cases/semantics/object/object_width_json_as_extra_key.xr  # error: name is not an initialized value
-tests/diff/cases/semantics/oop/class_field_copy_ref_local.xr  # FIELD_PLACE is not supported by LIR lowering yet
 tests/diff/cases/semantics/oop/class_fixed_array_field_storage.xr  # error: class field carrier is not implemented
 tests/diff/cases/semantics/oop/class_native_heap_instance.xr  # error: method declaration contract is not admitted
 tests/diff/cases/semantics/oop/class_native_receiver_as_value.xr  # error: method declaration contract is not admitted
@@ -198,7 +195,6 @@ tests/diff/cases/semantics/oop/class_native_ref_field_ownership.xr  # error: met
 tests/diff/cases/semantics/oop/computed_accessor_inheritance.xr  # error: computed accessors were removed; use an explicit method
 tests/diff/cases/semantics/oop/enum_dynamic_read_aggregate.xr  # Nullable payload has no inline POD layout is not supported by LIR lowering yet
 tests/diff/cases/semantics/oop/enum_nullable_materialize.xr  # error: method declaration contract is not admitted
-tests/diff/cases/semantics/oop/enum_value_aot_identity.xr  # error: join requires string, number, bool or rune elements
 tests/diff/cases/semantics/oop/fixed_array_ref_whole_store.xr  # error: source declaration type structure is invalid
 tests/diff/cases/semantics/oop/function_typed_field_call.xr  # error: optional index and call chains are not implemented
 tests/diff/cases/semantics/oop/generic_class_constructor_lambda_return.xr  # error: declared no_suspend function may suspend or call an unqualified callable. Reason init via init paramete
@@ -216,7 +212,6 @@ tests/diff/cases/semantics/oop/repr_c_struct_aggregate_param.xr  # error: source
 tests/diff/cases/semantics/oop/repr_packed_aligned_struct_aggregate_param.xr  # error: struct declaration contract is not admitted
 tests/diff/cases/semantics/oop/union_fixed_array_overlay.xr  # error: this statement syntax is not yet supported by the compiler
 tests/diff/cases/semantics/oop/union_fixed_layout_overlay.xr  # error: this statement syntax is not yet supported by the compiler
-tests/diff/cases/semantics/optimizer/known_empty_call_result_is_null.xr  # error: unit argument is not admitted
 tests/diff/cases/semantics/optimizer/known_struct_copy_is_not_an_alias.xr  # error: equality requires its declaration predicate
 tests/diff/cases/semantics/optimizer/tbaa_raw_pointer_store_kills_array_load.xr  # error: Array member has no admitted value-operation contract
 tests/diff/cases/semantics/optional_call.xr  # error: optional index and call chains are not implemented
@@ -303,7 +298,6 @@ tests/diff/cases/semantics/stdlib/sys_threadlocal_init_throw_retry.xr  # class w
 tests/diff/cases/semantics/stdlib/sys_threadlocal_nullable.xr  # module slot payload type is not supported by LIR lowering yet
 tests/diff/cases/semantics/stdlib/sys_threadlocal_recursive_init.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/string/builtin_runtime_string_split.xr  # error: E0330: throwing call requires try or a try body
-tests/diff/cases/semantics/string/char_scalar.xr  # error: scalar method requires its exact admitted ordinary declaration
 tests/diff/cases/semantics/string/multiconcat.xr  # error: null requires an exact nullable context
 tests/diff/cases/semantics/string/string_surface_declared_methods.xr  # error: E0330: throwing call requires try or a try body
 tests/diff/cases/semantics/type/is_generic_instance_target.xr  # error: is requires a closed data-union operand

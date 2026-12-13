@@ -43,10 +43,13 @@ static bool source_iteration_factory(SourceContext *ctx,AstNode *node,
     member->type=AST_MEMBER_ACCESS;member->line=keyword.line;member->column=keyword.column;
     member->end_line=keyword.line;member->end_column=keyword.column+3;
     member->as.member_access.object=node->as.for_in_stmt.collection;
-    member->as.member_access.name="iterator";call->as.call_expr.callee=member;
+    member->as.member_access.name=receiver.type==XR_XIR_STRING ? "runes" : "iterator";
+    call->as.call_expr.callee=member;
     bool parameter=(uint32_t)receiver.type>=XR_XIR_TYPE_PARAMETER_BASE &&
         (uint32_t)receiver.type<XR_XIR_TYPE_PARAMETER_LIMIT;
-    if(parameter) {
+    if(receiver.type==XR_XIR_STRING) {
+        if(!source_string_call(ctx,call,receiver,iterator)) return false;
+    } else if(parameter) {
         if(!source_requirement_call(ctx,call,receiver,(SourceExpectedType){0},iterator)) return false;
     } else {
         XrXirType receiver_type=xr_xir_type_is_cell(&ctx->types,receiver.type) ?

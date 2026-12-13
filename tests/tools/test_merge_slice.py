@@ -50,6 +50,19 @@ def json_file(path, data):
 
 
 class ProductGateTests(unittest.TestCase):
+    def test_ref_overlap_is_common(self):
+        content = (QUEUE.parent / "current_gate_tests.json").read_text(encoding="utf-8")
+        self.assertIn("ref_overlap_cli", json.loads(content)["common"])
+        for targets in merge_slice.HOST_TARGETS.values():
+            for target in targets:
+                system, machine = target.split("-", 1)
+                with self.subTest(target=target):
+                    names = gate_tests(content, system, machine, execution64=True)
+                    self.assertEqual(names.count("ref_overlap_cli"), 1)
+                    shards = (gate_shard(names, i, merge_slice.SAN_SHARDS)
+                              for i in range(1, merge_slice.SAN_SHARDS + 1))
+                    self.assertEqual(sum(shard.count("ref_overlap_cli") for shard in shards), 1)
+
     def test_temporary_creation_host_gates(self):
         content = (QUEUE.parent / "current_gate_tests.json").read_text(encoding="utf-8")
         required = {"test_lir_cli_host_temp_directory", "test_lir_cli_host_temp_file", "test_lir_cli_io_path_products"}

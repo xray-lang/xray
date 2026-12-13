@@ -1,0 +1,2 @@
+var values = ['a']
+values.sort(fn(left: rune, right: rune) -> i64 { return 0 })

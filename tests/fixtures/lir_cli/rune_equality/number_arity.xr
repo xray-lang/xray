@@ -1,0 +1,1 @@
+print('Ⅰ'.isNumber(1))

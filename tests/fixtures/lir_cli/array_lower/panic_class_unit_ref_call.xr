@@ -1,0 +1,12 @@
+class Slot {
+    value: i64
+    init(value: i64) { this.value = value }
+    update() { advance(ref this.value) }
+}
+
+fn advance(value: ref i64) {
+    value += 1
+    value = 1 / (value - 11)
+}
+
+Slot(10).update()

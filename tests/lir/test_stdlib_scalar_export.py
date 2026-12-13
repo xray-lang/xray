@@ -433,7 +433,7 @@ int main(void) {
     assert not list(empty.iterdir())
 
 
-def ordinary_import_binding(args, root):
+def ordinary_import_binding(args, root, empty):
     fixtures = args.internal_include.parent / "tests/fixtures/lir_cli/math_archive_binding"
     altered = root / "altered-math"
     shutil.copytree(args.stdlib, altered)
@@ -462,6 +462,27 @@ def ordinary_import_binding(args, root):
         run([args.xray, "build", source, "-o", native], cwd=root, env=env)
         aot = run([native], cwd=root, env=env)
         assert vm.stdout == aot.stdout == expected and vm.stderr == aot.stderr == b"", name
+        if args.bytecode:
+            # The C count also includes the declaration. The VM must select
+            # the archive at both direct and function-value call sites.
+            calls = bindings - 1 if bindings else 0
+            result = run([args.bytecode, source, stdlib, calls], cwd=root, env=env)
+            assert result.stdout == expected and result.stderr == b"", name
+
+    if args.bytecode:
+        result = run([args.bytecode, fixtures / "indirect_only.xr", empty, 1], cwd=root,
+                     env=dict(os.environ, XRAY_STDLIB_PATH=str(empty)))
+        assert result.stdout == b"-7.0\n" and result.stderr == b""
+
+    # A broken explicit override must not be hidden by the linked implementation.
+    math.write_bytes(b"export fn lerp(1)\n")
+    source = fixtures / "canonical.xr"
+    env = dict(os.environ, XRAY_STDLIB_PATH=str(altered), NO_COLOR="1")
+    rejected = root / ("rejected" + (".exe" if os.name == "nt" else ""))
+    vm = run([args.xray, "run", source], cwd=root, env=env, expected_exit=1)
+    build = run([args.xray, "build", source, "-o", rejected], cwd=root, env=env, expected_exit=1)
+    assert vm.stderr == build.stderr and vm.stderr.endswith(b"math.xr:1:16: error: expected parameter name\n")
+    assert not vm.stdout and not build.stdout and not rejected.exists()
 
 
 def main():
@@ -471,6 +492,7 @@ def main():
     parser.add_argument("--archive", type=Path, required=True)
     parser.add_argument("--generated", type=Path, required=True)
     parser.add_argument("--interface", type=Path)
+    parser.add_argument("--bytecode", type=Path)
     parser.add_argument("--internal-include", type=Path, required=True)
     parser.add_argument("--stdlib", type=Path, required=True)
     parser.add_argument("--compiler", type=Path, required=True)
@@ -482,13 +504,14 @@ def main():
     parser.add_argument("--tsan", action="store_true")
     parser.add_argument("native_test", nargs=argparse.REMAINDER)
     args = parser.parse_args()
+    assert bool(args.interface) == bool(args.bytecode)
     args.work.mkdir(parents=True, exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix="stdlib-export-", dir=args.work))
     empty = authority_cases(args, root)
     private_dependency(args, root)
     bundle_cases(args, root)
     link_archive(args, root, empty)
-    ordinary_import_binding(args, root)
+    ordinary_import_binding(args, root, empty)
     print(f"Same-build standard library archive and authority checks passed: {root}", flush=True)
     subprocess.run(args.native_test[1:], check=True)
 

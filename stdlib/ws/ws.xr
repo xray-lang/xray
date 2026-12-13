@@ -772,11 +772,12 @@ export final class WsConn {
         isServer: bool,
         url: string,
         error: string?,
-        maxMessage: i64
+        maxMessage: i64,
+        initialBytes: Array<u8> = []
     ) {
         this._conn = conn
         this._isServer = isServer
-        this._rbuf = Array<u8>()
+        this._rbuf = initialBytes
         this._fragBuf = Array<u8>()
         this._fragOpcode = 0
         this._closed = conn == null
@@ -945,8 +946,21 @@ fn _crlfCrlf(raw: Array<u8>, start: i64) -> i64 {
     return -1
 }
 
-// Read an HTTP upgrade head (through the terminating CRLFCRLF) as text.
-fn _wsReadHandshake(conn: NetConn, timeoutMs: i64) -> string? {
+// Only the HTTP head is text. One read may already include part or all of
+// several frames, so preserve the exact bytes after the delimiter for recv.
+class _WsHandshake {
+    head: string
+    initialBytes: Array<u8>
+
+    init(raw: Array<u8>, end: i64) {
+        this.head = string.fromUtf8Lossy(raw[:end])
+        var tail = Array<u8>()
+        if (end < len(raw)) { tail.appendFrom(raw[end:]) }
+        this.initialBytes = tail
+    }
+}
+
+fn _wsReadHandshake(conn: NetConn, timeoutMs: i64) -> _WsHandshake? {
     var raw = Array<u8>()
     net.setReadDeadline(conn, time.monotonic() + timeoutMs)
     while (len(raw) < _WS_UPGRADE_MAX_BYTES) {
@@ -958,8 +972,7 @@ fn _wsReadHandshake(conn: NetConn, timeoutMs: i64) -> string? {
         for (var i = 0; i < n; i++) { raw.push(chunk[i]) }
         const end = _crlfCrlf(raw, start)
         if (end >= 0 && end <= _WS_UPGRADE_MAX_BYTES) {
-            var head: Slice<u8> = raw[0:end]
-            return string.fromUtf8Lossy(head)
+            return _WsHandshake(raw, end)
         }
     }
     return null
@@ -993,27 +1006,27 @@ export fn connect(url: string, options: WsConnectOptions? = null) -> WsConn {
         return WsConn(null, false, url, "Handshake failed", opts.maxMessageSize)
     }
 
-    var responseText = _wsReadHandshake(live, opts.timeoutMs)
-    if (responseText == null) {
+    const response = _wsReadHandshake(live, opts.timeoutMs)
+    if (response == null) {
         net.close(live)
         return WsConn(null, false, url, "Handshake failed", opts.maxMessageSize)
     }
-    var upgrade = parseUpgradeResponse(responseText!, key, null, false)
+    var upgrade = parseUpgradeResponse(response!.head, key, null, false)
     if (upgrade == null || upgrade!.statusCode != 101) {
         net.close(live)
         return WsConn(null, false, url, "Handshake failed", opts.maxMessageSize)
     }
-    return WsConn(live, false, url, null, opts.maxMessageSize)
+    return WsConn(live, false, url, null, opts.maxMessageSize, response!.initialBytes)
 }
 
 fn _wsServeConn(conn: move NetConn, handler: escaping sendable fn(ref WsConn), maxMessage: i64) {
     var live = conn
-    var head = _wsReadHandshake(live, 30000)
-    if (head == null) {
+    const handshake = _wsReadHandshake(live, 30000)
+    if (handshake == null) {
         net.close(live)
         return
     }
-    var request = parseUpgradeRequest(head!, null, false, null)
+    var request = parseUpgradeRequest(handshake!.head, null, false, null)
     if (request == null) {
         net.writeBytes(live, "HTTP/1.1 400 Bad Request\r\n\r\n".copyBytes())
         net.close(live)
@@ -1025,7 +1038,7 @@ fn _wsServeConn(conn: move NetConn, handler: escaping sendable fn(ref WsConn), m
         net.close(live)
         return
     }
-    var wsconn = WsConn(live, true, request!.requestTarget, null, maxMessage)
+    var wsconn = WsConn(live, true, request!.requestTarget, null, maxMessage, handshake!.initialBytes)
     handler(ref wsconn)
     wsconn.close()
 }

@@ -985,7 +985,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_CLASS_I64_REF_CALL:
         return rbc_value_flow_read(state, code, access.source, &incoming) &&
-            rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
+            (!access.result || rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}}));
     case XR_RBC_VALUE_CLASS_REFERENCE_CLEAR:
     case XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR: case XR_RBC_VALUE_CLEANUP_CLASS_READ_RELEASE:
         return rbc_value_flow_read(state, code, access.source, &incoming);

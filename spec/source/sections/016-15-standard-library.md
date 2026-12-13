@@ -56,6 +56,10 @@ TCP 等待操作使用协程友好的 netpoll 路径。`setReadDeadline(conn, de
 
 TLS 客户端连接统一使用 `dial(host, port, DialOptions(timeoutMs, true, alpnProtocols))`；需要自定义 CA、客户端证书或 STARTTLS 时使用 `TlsClientContext`。`TlsServerContext` 接受按服务端优先级排列的 ALPN 列表，`negotiatedProtocol(conn)` 返回双方协商的协议或 `null`。ALPN 只配置协商能力，是否接受选中结果仍由 HTTP/2、WebSocket 等协议模块决定。TLS read/write/copy 与 plain TCP 共享同一套 deadline、错误诊断和 typed handle 生命周期语义。
 
+WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该分隔符。`ws.connect` 和 `ws.serve` 将同一次读取中分隔符之后的字节留给 `WsConn.recv`。这些字节可以是半帧、完整帧或多帧，仍须经过掩码、帧格式和消息大小检查。
+
+自行完成升级时，可通过 `WsConn` 的末参数 `initialBytes` 传入已经读到的帧字节。该参数是 `Array<u8>`，默认为空数组。连接按原顺序先处理这些字节，再按需读取传输流。构造后修改调用方的数组不会改变连接的读缓冲区。
+
 ### 15.3 数据格式
 
 | 模块 | 主题 |
@@ -199,6 +203,10 @@ TCP waiting operations use the coroutine-friendly netpoll path. `setReadDeadline
 `shutdownRead(conn)`, `shutdownWrite(conn)`, and `shutdown(conn)` expose TCP half-close semantics. Generic proxy and relay code should prefer `copyBidirectional(a, b)`, which half-closes the opposite write side after one-way EOF and returns byte counts for both directions.
 
 TLS clients use the single `dial(host, port, DialOptions(timeoutMs, true, alpnProtocols))` entry point. `TlsClientContext` supplies custom trust, client identity, and STARTTLS policy. `TlsServerContext` accepts an ALPN list in server-preference order, while `negotiatedProtocol(conn)` returns the selected protocol or `null`. ALPN configures negotiation only; HTTP/2, WebSocket, and other protocol modules own acceptance of the selected value. TLS read/write/copy share the same deadline, diagnostic error, and typed-handle lifecycle semantics as plain TCP.
+
+The WebSocket handshake ends at the first `CRLFCRLF`. The 16 KiB header limit includes this delimiter. Both `ws.connect` and `ws.serve` preserve any bytes read beyond it for `WsConn.recv`. These bytes may contain part of a frame, a complete frame or several frames. Masking, frame format and message size checks still apply.
+
+If you handle the upgrade yourself, pass any frame bytes already read as the final `WsConn` argument, `initialBytes`. It takes an `Array<u8>` and defaults to an empty array. The connection processes those bytes in order before reading more from the transport as needed. Changes to the caller's array after construction do not affect the connection's read buffer.
 
 ### 15.3 Data Formats
 

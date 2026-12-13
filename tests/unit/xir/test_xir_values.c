@@ -13,6 +13,7 @@
 
 
 #include "xir/xxir_output.h"
+#include "xir/xxir_scalar.h"
 #include "xir/xxir_atomic.h"
 #include "xir/xxir_type_arena.h"
 #include "xir/xxir_value_internal.h"
@@ -33,6 +34,16 @@ static void bytes_equal(const XrXirValue *value, const char *expected, size_t co
     CHECK(length == count && !memcmp(bytes, expected, count));
 }
 static void unicode_cases(void) {
+    int64_t predicate = -1;
+    CHECK(xr_xir_rune_is_number(0xd800, &predicate) == XR_XIR_RUN_BAD_ARGUMENT);
+    CHECK(xr_xir_rune_is_alphanumeric(0x110000, &predicate) == XR_XIR_RUN_BAD_ARGUMENT);
+    CHECK(xr_xir_rune_is_number(-1, &predicate) == XR_XIR_RUN_BAD_ARGUMENT);
+    CHECK(xr_xir_rune_is_alphanumeric(INT64_MAX, &predicate) == XR_XIR_RUN_BAD_ARGUMENT);
+    CHECK(predicate == -1);
+    CHECK(xr_xir_rune_is_number(0x2160, NULL) == XR_XIR_RUN_BAD_ARGUMENT);
+    CHECK(xr_xir_rune_is_alphanumeric(0xb2, NULL) == XR_XIR_RUN_BAD_ARGUMENT);
+    CHECK(xr_xir_rune_is_number(0x2160, &predicate) == XR_XIR_RUN_OK && predicate == 1);
+    CHECK(xr_xir_rune_is_alphanumeric(0xb2, &predicate) == XR_XIR_RUN_OK && predicate == 1);
     XrXirDomain *domain = NULL;
     CHECK(xr_xir_domain_new(65536, &domain) == XR_XIR_VALUE_OK);
     XrXirDomainStats initial = xr_xir_domain_stats(domain);

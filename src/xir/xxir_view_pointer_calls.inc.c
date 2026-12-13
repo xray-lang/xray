@@ -45,11 +45,8 @@ static XrXirStatus view_pointer_indirect(const XrXirModule *module,uint32_t func
             return XR_XIR_OK;
         }
         if(producer->op==XR_XIR_CLASS_METHOD_REF) {
-            XrXirType receiver=xr_xir_operand_type(body,producer->args[0]);XirClassMethodTarget selected={0};
-            status=xir_compile_class_method_site(module,function,instruction,receiver,&selected,control);
-            if(status!=XR_XIR_OK)return status;
             ViewPointerTargets query={module,candidates,false,UINT32_MAX};
-            status=xir_compile_class_method_candidates(module,receiver,(uint32_t)producer->immediate,
+            status=xir_compile_class_method_site_candidates(module,function,instruction,
                 view_pointer_target,&query,control);
             if(status==XR_XIR_OK && query.present)*output=query.candidate;
             return status;

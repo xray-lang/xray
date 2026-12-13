@@ -69,17 +69,20 @@ static XrXirSourceType source_hash_schema(SourceContext *ctx, XrNativeTypeTerm t
 }
 static bool source_hash_reference(SourceContext *ctx, AstNode *node,
     const XrNativeTypeDeclaration *native, const XrNativeMemberDeclaration *member) {
-    uint32_t parent = 0, declaration = 0;
-    if (!source_native_hash_declaration(ctx, native, &parent)) return false;
-    for (uint32_t i = 0; i < ctx->query.declaration_count; ++i) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        const XrXirSourceDeclaration *record = (XrXirSourceDeclaration *)&ctx->query.declarations[i];
-        if (record->kind == XR_XIR_SOURCE_MEMBER && record->parent == parent && record->native_identity == member->id) {
-            declaration = record->id; break;
-        }
+    SourceHashDeclarations *owner = source_hash_declarations(ctx, native);
+    if (!owner) return false;
+    if (!member || !member->id || member->id > native->member_count || member != &native->members[member->id - 1])
+        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "hash member does not belong to its declaration");
+    if (!owner->members) {
+        owner->members = source_alloc(ctx, native->member_count, sizeof(*owner->members));
+        if (!owner->members) return false;
     }
-    if (!declaration) {
-        uint32_t module = ctx->query.declarations[parent - 1].range.module;
+    uint32_t parent = owner->declaration, module = owner->module;
+    uint32_t declaration = owner->members[member->id - 1];
+    if (declaration) {
+        if (!source_hash_declaration_matches(ctx, declaration, module, XR_XIR_SOURCE_MEMBER, parent, member->id))
+            return false;
+    } else {
         SourceName symbol = {0}; symbol.name = source_owned_text(ctx, member->name);
         if (!symbol.name || !source_query_declare(ctx, &symbol, XR_XIR_SOURCE_MEMBER, parent,
             (XrXirSourceRange){module, (int)member->line, (int)member->column,
@@ -100,7 +103,9 @@ static bool source_hash_reference(SourceContext *ctx, AstNode *node,
         record->exported = true; record->mutable = member->receiver == XR_NATIVE_RECEIVER_REF;
         record->generic_parent = parent; record->generic_parent_count = native->parameter_count;
     }
-    return source_query_target_token_reference(ctx, node, declaration, XR_XIR_SOURCE_CALL);
+    if (!source_query_target_token_reference(ctx, node, declaration, XR_XIR_SOURCE_CALL)) return false;
+    owner->members[member->id - 1] = declaration;
+    return true;
 }
 static bool source_hash_query_types(SourceContext *ctx) {
     SourceHashQueryTypes query={0};

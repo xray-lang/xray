@@ -242,7 +242,7 @@ static bool source_for_in(SourceContext *ctx, AstNode *node) {
     } else {
         if (!source_iteration_receiver(ctx,node,&array)) return false;
         const XrXirTypeNode *iter=xr_xir_type_node(&ctx->types,array.type);
-        if(iter && iter->kind==XR_XIR_TYPE_ITERATOR) return source_iterator_loop(ctx,node,array);
+        if(iter && iter->kind==XR_XIR_TYPE_ITERATOR) return source_iterator_loop(ctx,node,array,false);
         if(iter && iter->kind==XR_XIR_TYPE_RECEIVER) return source_receiver_loop(ctx,node,array);
         if(iter && iter->kind==XR_XIR_TYPE_MAP && syntax->is_keyvalue)
             return source_map_iteration(ctx,node,array);
@@ -250,7 +250,8 @@ static bool source_for_in(SourceContext *ctx, AstNode *node) {
             return source_stored_range_loop(ctx,node,array);
         if (!xr_xir_type_is_array(&ctx->types,array.type)) {
             SourceValue iterator;
-            return source_iteration_factory(ctx,node,array,&iterator) && source_iterator_loop(ctx,node,iterator);
+            return source_iteration_factory(ctx,node,array,&iterator) &&
+                source_iterator_loop(ctx,node,iterator,array.type==XR_XIR_STRING);
         }
         element_type = xr_xir_array_element(&ctx->types,array.type);
         if (!source_native_array_declaration(ctx) ||

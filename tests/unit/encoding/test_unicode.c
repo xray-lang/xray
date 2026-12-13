@@ -14,7 +14,24 @@
 
 #include "../test_framework.h"
 #include "base/xunicode.h"
-#include "shared/xr_unicode_letter.h"
+#include "shared/xr_unicode_number.h"
+
+TEST(unicode_rune_numbers_17) {
+    /* Independent UnicodeData census: 770 Nd, 239 Nl and 915 No scalars. */
+    uint64_t hash = UINT64_C(0xcbf29ce484222325);
+    uint32_t count = 0, alphanumeric = 0;
+    for (uint32_t cp = 0; cp <= 0x10ffffu; ++cp) {
+        uint32_t number = xr_unicode_rune_is_number(cp);
+        count += number;
+        alphanumeric += (uint32_t)xr_unicode_rune_is_alphanumeric(cp);
+        hash = (hash ^ number) * UINT64_C(0x100000001b3);
+    }
+    ASSERT_EQ_UINT(count, 1924);
+    ASSERT_EQ_UINT(hash, UINT64_C(0x1cccd777e18ba96f));
+    ASSERT_EQ_UINT(alphanumeric, 145672 + 1924);
+    ASSERT_FALSE(xr_unicode_rune_is_number(0x110000u));
+    ASSERT_FALSE(xr_unicode_rune_is_alphanumeric(UINT32_MAX));
+}
 
 TEST(unicode_rune_letters_17) {
     /* Pinned against all Lu, Ll, Lt, Lm and Lo entries in UnicodeData 17.0.0. */
@@ -219,6 +236,7 @@ TEST_MAIN_BEGIN()
 
 RUN_TEST_SUITE("Unicode - Rune Classification");
 RUN_TEST(unicode_rune_letters_17);
+RUN_TEST(unicode_rune_numbers_17);
 
 RUN_TEST_SUITE("Unicode - Property Lookup");
 RUN_TEST(unicode_property_lookup_valid);

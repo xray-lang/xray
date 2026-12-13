@@ -18,6 +18,8 @@ with tempfile.TemporaryDirectory(prefix="xray-module-owner-") as directory:
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(source, encoding="utf-8")
+    (root / "path").mkdir()
+    (root / "path/_lexical.xr").write_bytes(b"export const origin = 1\r\n")
     for i in range(20):
         (root / f"many_{i}.xr").write_text(f"var value_{i} = {i}\n", encoding="utf-8")
     (root / "many.xr").write_text("".join(f'import "./many_{i}"\n' for i in range(20)), encoding="utf-8")

@@ -10,6 +10,8 @@ else()
     target_compile_options(test_hashable_witness PRIVATE -Wall -Wextra -Werror -pedantic)
 endif()
 add_test(NAME hashable_witness_owner COMMAND test_hashable_witness)
+add_test(NAME hash_native_declarations COMMAND test_hashable_witness --hash-query)
+set_tests_properties(hash_native_declarations PROPERTIES TIMEOUT 180 LABELS "unit;xir;checked;ownership;fault;source")
 set_tests_properties(hashable_witness_owner PROPERTIES TIMEOUT 180 LABELS "unit;xir;checked;ownership;fault;source")
 add_test(NAME hashable_witness_source COMMAND ${XRAY_PYTHON} -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/test_hashable_source.py" --binary $<TARGET_FILE:xray>)

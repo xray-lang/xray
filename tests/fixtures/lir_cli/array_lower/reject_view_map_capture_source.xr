@@ -1,0 +1,9 @@
+fn make(origin: Map<string, i64>) -> fn() -> i64 {
+    var table = origin
+    var values = [1, 2]
+    const part: Slice<i64> = values[:]
+    print(part[0])
+    return fn() -> i64 { return table["key"] }
+}
+const read = make({"key": 4})
+print(read())

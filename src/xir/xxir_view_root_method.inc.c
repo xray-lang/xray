@@ -34,6 +34,9 @@ typedef struct ViewRootMethodEdges {
     const XrXirInstruction *binding,*call;
     uint32_t function,*count;
     bool fill;
+    uint32_t targets;
+    XirClassMethodSite site;
+    XirClassMethodTarget first;
 } ViewRootMethodEdges;
 static XrXirStatus view_root_method_edge(ViewRootMethodEdges *q,uint32_t target,
     uint32_t parameter,uint32_t value) {
@@ -47,8 +50,8 @@ static XrXirStatus view_root_method_edge(ViewRootMethodEdges *q,uint32_t target,
     }
     ++*q->count;return XR_XIR_OK;
 }
-static XrXirStatus view_root_method_candidate(void *owner,const XirClassMethodTarget *target) {
-    ViewRootMethodEdges *q=owner;ViewRootCheck *c=q->check;
+static XrXirStatus view_root_method_apply(ViewRootMethodEdges *q,const XirClassMethodTarget *target) {
+    ViewRootCheck *c=q->check;
     if(target->function>=c->module->function_count || !c->module->functions[target->function].parameter_count)
         return XR_XIR_BAD_STRUCTURE;
     const XrXirFunction *callee=&c->module->functions[target->function];
@@ -59,6 +62,12 @@ static XrXirStatus view_root_method_candidate(void *owner,const XirClassMethodTa
     for(uint32_t p=0;p<q->call->args[1] && status==XR_XIR_OK;++p)
         status=view_root_method_edge(q,target->function,p+1u,caller->operands[q->call->args[0]+p]);
     return status;
+}
+static XrXirStatus view_root_method_candidate(void *owner,const XirClassMethodTarget *target) {
+    ViewRootMethodEdges *q=owner;
+    if(!q->targets)q->first=*target;
+    ++q->targets;
+    return view_root_method_apply(q,target);
 }
 static XrXirStatus view_root_method_edges(ViewRootMethodEdges *query,uint32_t instruction,
     bool *handled,XrCompileRequestControl *control) {
@@ -74,11 +83,31 @@ static XrXirStatus view_root_method_edges(ViewRootMethodEdges *query,uint32_t in
     if(producer==UINT32_MAX)return XR_XIR_OK;
     const XrXirInstruction *binding=&body->instructions[producer];
     if(binding->op!=XR_XIR_CLASS_METHOD_REF)return XR_XIR_OK;
-    XrXirType receiver=xr_xir_operand_type(body,binding->args[0]);XirClassMethodTarget selected={0};
-    XrXirStatus status=xir_compile_class_method_site(c->module,f,producer,receiver,&selected,control);
+    query->call=producer==instruction?NULL:op;
+    /* Aliases of the same producer have already passed the binding checks
+     * within this function. Each call still supplies its own arguments. */
+    if(query->binding==binding && query->targets==1) {
+        XrXirStatus status=xir_receive_poll(control);
+        if(status==XR_XIR_OK)status=view_root_method_apply(query,&query->first);
+        *handled=status==XR_XIR_OK;
+        return status;
+    }
+    XirClassMethodSite site={0};
+    XrXirStatus status=xir_compile_class_method_binding(c->module,f,producer,&site,control);
     if(status!=XR_XIR_OK)return status;
-    query->binding=binding;query->call=producer==instruction?NULL:op;
-    *handled=true;
-    return xir_compile_class_method_candidates(c->module,receiver,(uint32_t)binding->immediate,
-        view_root_method_candidate,query,control);
+    query->binding=binding;
+    /* A different producer must prove its own signature and visibility.
+     * Only the completed singleton enumeration depends solely on slot and
+     * static receiver within this immutable graph pass. */
+    if(query->targets==1 && query->site.slot==site.slot && query->site.receiver==site.receiver) {
+        status=xir_receive_poll(control);
+        if(status==XR_XIR_OK)status=view_root_method_apply(query,&query->first);
+    } else {
+        query->site=site;query->targets=0;
+        status=xir_compile_class_method_candidates(c->module,site.receiver,site.slot,
+            view_root_method_candidate,query,control);
+    }
+    if(status!=XR_XIR_OK)query->targets=0;
+    *handled=status==XR_XIR_OK;
+    return status;
 }

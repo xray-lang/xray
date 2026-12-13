@@ -43,9 +43,9 @@ def main():
         'extra-argument':'print(rune(32)!.isWhitespace(1))\n',
         'type-argument':'print(rune(32)!.isWhitespace<i64>())\n',
         'wrong-result':'fn f(r:rune)->i64 { return r.isWhitespace() }\nprint(f(rune(32)!))\n',
-        'letter-still-closed':'print(rune(65)!.isLetter())\n',
-        'number-still-closed':'print(rune(65)!.isNumber())\n',
-        'alphanumeric-still-closed':'print(rune(65)!.isAlphanumeric())\n'}
+        'letter-extra-argument':'print(rune(65)!.isLetter(1))\n',
+        'number-extra-argument':'print(rune(65)!.isNumber(1))\n',
+        'alphanumeric-extra-argument':'print(rune(65)!.isAlphanumeric(1))\n'}
     for name,text in rejected.items():
         path=output/(name+'.xr');path.write_text(text,encoding='utf-8',newline='\n')
         for mode in ['check','run','build']:
@@ -54,6 +54,6 @@ def main():
             if mode=='build':command+=['--native','-o',target]
             run(name+'-'+mode,command,False)
             assert not target.exists(),name
-    print('Rune whitespace exact Source/VM/CTFE/C and closed unrelated methods PASS')
+    print('Rune whitespace exact Source/VM/CTFE/C and predicate argument checks PASS')
 
 if __name__=='__main__':main()

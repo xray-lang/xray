@@ -1056,6 +1056,8 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_RUNE_FROM_I64:
             return v->type == XR_LIR_RUNE && a == XR_LIR_I64;
         case XR_LIR_RUNE_IS_LETTER:
+        case XR_LIR_RUNE_IS_NUMBER:
+        case XR_LIR_RUNE_IS_ALPHANUMERIC:
         case XR_LIR_RUNE_IS_WHITESPACE:
             return v->type == XR_LIR_I1 && a == XR_LIR_RUNE;
         case XR_LIR_RUNE_ORDINAL:
@@ -1923,13 +1925,14 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_CLASS_I64_REF_CALL) {
-        if (!v->callee || v->callee > m->function_count || v->type != XR_LIR_I64 || v->edge_count ||
+        if (!v->callee || v->callee > m->function_count ||
+            (v->type != XR_LIR_I64 && v->type != XR_LIR_UNIT) || v->edge_count ||
             !v->source.path || !v->source.line || !v->source.column) goto invalid;
         const XrLirFunctionData *target = &m->functions[v->callee - 1];
         const XrLirRecordField *fields;
         XrLirType payload;
         uint32_t count;
-        if (target->kind != XR_LIR_FUNCTION_DEFINITION || target->result != XR_LIR_I64 ||
+        if (target->kind != XR_LIR_FUNCTION_DEFINITION || target->result != v->type ||
             target->error || target->cleanup_owner || target->closure.callable ||
             target->parameter_count != 1 || target->parameter_types[0] != XR_LIR_I64_REF ||
             xr_lir_class_storage(m, f->values[v->operands[0] - 1].type) ||

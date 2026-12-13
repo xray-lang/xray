@@ -1039,9 +1039,16 @@ foreach(XRAY_SOURCELESS_MODULE ${XRAY_STDLIB_SOURCELESS_MODULES})
     list(APPEND XRAY_STDLIB_SOURCELESS_MODULE_ARGS
         "--native-only-module" "${XRAY_SOURCELESS_MODULE}")
 endforeach()
-set(XRAY_STDLIB_EMBEDDED_DEPENDENCIES
-    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/cluster/_task_watch.xr"
+set(XRAY_STDLIB_EMBEDDED_DEPENDENCIES)
+if("${CMAKE_CURRENT_SOURCE_DIR}/stdlib/cluster/cluster.xr" IN_LIST XRAY_STDLIB_SCRIPT_SOURCES)
+    list(APPEND XRAY_STDLIB_EMBEDDED_DEPENDENCIES
+        "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/cluster/_task_watch.xr")
+endif()
+list(APPEND XRAY_STDLIB_EMBEDDED_DEPENDENCIES
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/path/_lexical.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/path/logical.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/path/posix.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/path/windows.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/syntax.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/inspection.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/lexical-string.xr"
@@ -1050,7 +1057,15 @@ set(XRAY_STDLIB_EMBEDDED_DEPENDENCIES
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/float-decoding.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/string-decoding.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/dynamic-document.xr"
-    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/scalar-document-decoding.xr")
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/scalar-document-decoding.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/types.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/dynamic-encoding.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/float-encoding.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/string-encoding.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/record-with-rest.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/path-require.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/path-editing.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/merge-rest.xr")
 set(XRAY_STDLIB_DEPENDENCY_ARGS)
 foreach(source IN LISTS XRAY_STDLIB_EMBEDDED_DEPENDENCIES)
     list(APPEND XRAY_STDLIB_DEPENDENCY_ARGS --submodule-source "${source}")
@@ -2014,7 +2029,9 @@ if(BUILD_TESTS)
         NAME stdlib_embedded_generator_self_test
         COMMAND ${XRAY_PYTHON}
                 ${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate_stdlib_embedded.py
-                --self-test
+                --self-test --root ${CMAKE_CURRENT_SOURCE_DIR}
+                ${XRAY_STDLIB_DEPENDENCY_ARGS}
+                ${XRAY_STDLIB_SCRIPT_SOURCES}
     )
     set_tests_properties(stdlib_embedded_generator_self_test PROPERTIES
         LABELS "stdlib;embed;generator;unit"
@@ -2027,6 +2044,13 @@ if(BUILD_TESTS)
                 $<TARGET_FILE:xray> ${CMAKE_CURRENT_SOURCE_DIR})
     set_tests_properties(stdlib_embedded_private_source PROPERTIES
         LABELS "vm;aot;stdlib;embed;regression" TIMEOUT 120)
+    if(XR_STDLIB_FULL)
+        add_test(NAME stdlib_embedded_all_imports
+            COMMAND ${XRAY_PYTHON} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli/test_embedded_private_stdlib.py
+                    $<TARGET_FILE:xray> ${CMAKE_CURRENT_SOURCE_DIR} --all29)
+        set_tests_properties(stdlib_embedded_all_imports PROPERTIES
+            LABELS "vm;aot;stdlib;embed;product" TIMEOUT 120)
+    endif()
 
     add_test(
         NAME test_stdlib_return_ownership_gate

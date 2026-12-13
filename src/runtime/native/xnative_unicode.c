@@ -12,7 +12,7 @@
 #include "xray_native_runtime.h"
 #include "xray_native_values.h"
 #include "shared/xr_unicode_property.h"
-#include "shared/xr_unicode_letter.h"
+#include "shared/xr_unicode_number.h"
 #include "shared/xr_text_kernel.h"
 
 XRAY_API XrtStatus xrt_native_rune_validate(XrtExec *exec, uint64_t value, uint32_t source_id) {
@@ -30,6 +30,20 @@ XRAY_API XrtStatus xrt_native_rune_is_letter(XrtExec *exec, uint64_t value, uint
     XrtStatus status = xrt_native_rune_validate(exec, value, source_id);
     if (status != XRT_STATUS_OK) return status;
     *out = xr_unicode_rune_is_letter((uint32_t)value);
+    return XRT_STATUS_OK;
+}
+
+XRAY_API XrtStatus xrt_native_rune_is_number(XrtExec *exec, uint64_t value, uint32_t source_id, bool *out) {
+    XrtStatus status = xrt_native_rune_validate(exec, value, source_id);
+    if (status != XRT_STATUS_OK) return status;
+    *out = xr_unicode_rune_is_number((uint32_t)value);
+    return XRT_STATUS_OK;
+}
+
+XRAY_API XrtStatus xrt_native_rune_is_alphanumeric(XrtExec *exec, uint64_t value, uint32_t source_id, bool *out) {
+    XrtStatus status = xrt_native_rune_validate(exec, value, source_id);
+    if (status != XRT_STATUS_OK) return status;
+    *out = xr_unicode_rune_is_alphanumeric((uint32_t)value);
     return XRT_STATUS_OK;
 }
 

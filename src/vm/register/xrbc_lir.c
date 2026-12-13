@@ -880,6 +880,8 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     case XR_LIR_FIXED_ARRAY_NEW: case XR_LIR_FIXED_ARRAY_GET:
     case XR_LIR_FIXED_ARRAY_UPDATE:
     case XR_LIR_RUNE_IS_LETTER:
+    case XR_LIR_RUNE_IS_NUMBER:
+    case XR_LIR_RUNE_IS_ALPHANUMERIC:
     case XR_LIR_RUNE_FROM_I64: case XR_LIR_RUNE_ORDINAL: case XR_LIR_RUNE_IS_WHITESPACE:
     case XR_LIR_CONST: case XR_LIR_ADD: case XR_LIR_SUB: case XR_LIR_MUL:
     case XR_LIR_BIT_AND: case XR_LIR_BIT_OR: case XR_LIR_BIT_XOR:
@@ -2082,6 +2084,10 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
     }
     case XR_LIR_RUNE_IS_LETTER:
         return rbc_lir_emit(c, XR_RBC_RUNE_IS_LETTER, result, c->slots[i->operands[0]], 0, 0);
+    case XR_LIR_RUNE_IS_NUMBER:
+        return rbc_lir_emit(c, XR_RBC_RUNE_IS_NUMBER, result, c->slots[i->operands[0]], 0, 0);
+    case XR_LIR_RUNE_IS_ALPHANUMERIC:
+        return rbc_lir_emit(c, XR_RBC_RUNE_IS_ALPHANUMERIC, result, c->slots[i->operands[0]], 0, 0);
     case XR_LIR_RUNE_IS_WHITESPACE:
         return rbc_lir_emit(c, XR_RBC_RUNE_IS_WHITESPACE, result, c->slots[i->operands[0]], 0, 0);
     case XR_LIR_RUNE_FROM_I64:

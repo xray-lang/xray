@@ -1,0 +1,34 @@
+fn make(first: string) -> string {
+    print("once")
+    return first + "中\u{0}\u{1F600}\u{10FFFF}"
+}
+
+fn visit(head: string) {
+    for (point in make(head)) {
+        if (point == '\u{0}') { continue }
+        print(i64(point))
+        if (point == '\u{1F600}') { break }
+    }
+
+    var text = head + "中\u{0}\u{1F600}\u{10FFFF}"
+    outer: for (idx, point in text) {
+        text = "changed"
+        for (inner in "xy") {
+            if (idx == 1) { continue outer }
+            break
+        }
+        print(idx, i64(point))
+    }
+    print(text)
+    for (_, point in "e\u{301}") { print(i64(point)) }
+    for (idx, _ in "你好") { print(idx) }
+    for (missing in "") { print(0) }
+}
+
+fn first(text: string) -> i64 {
+    for (point in text) { return i64(point) }
+    return -1
+}
+
+visit("é")
+print(first("中"), first(""))

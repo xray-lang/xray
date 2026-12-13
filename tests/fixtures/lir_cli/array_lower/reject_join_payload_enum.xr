@@ -1,0 +1,3 @@
+enum Result { Empty, Number { value: i64 } }
+const empty: Array<Result> = []
+print(empty.join(","))

@@ -6,7 +6,6 @@
  *
  * xxir_view_root_resolver.inc.c - Owned symbolic root replay for actual accesses
  */
-struct XirViewRootResolver { ViewRootCheck check; uint8_t *flags; bool busy; };
 
 /* Slot names do not prove distinct cells. Replay concrete initializers;
  * ordinary admission rejects slot rebinding before this query is used. */
@@ -40,30 +39,70 @@ static XrXirStatus view_root_symbolic_slot(ViewRootQuery *q,uint32_t slot,ViewOr
     }
     return found?XR_XIR_OK:view_root_emit(q,(ViewOriginPair){UINT32_MAX,slot},context,XR_XIR_VIEW_ROOT_MODULE);
 }
-XR_FUNC void xir_compile_view_root_resolver_free(XirViewRootResolver *resolver) {
-    if (!resolver) return;
+static void view_root_resolver_drop(XirViewRootResolver *resolver) {
     XR_CHECK(!resolver->busy,"root replay storage is released outside its borrowed callback");
     ViewRootCheck *c=&resolver->check;view_root_set_drop(c,&c->captured);
     xr_compile_resources_free(c->meta);xr_compile_resources_free(c->edges);
-    xr_compile_resources_free(resolver->flags);xr_compile_resources_free(resolver);
+    xr_compile_resources_free(resolver->flags);
 }
-XR_FUNC XrXirStatus xir_compile_view_root_resolver_new(const XrXirCompileContext *context,XirEffectInput input,XirViewRootResolver **output,XrXirDiagnostic *diagnostic) {
+XR_FUNC void xir_compile_view_root_resolver_free(XirViewRootResolver *resolver) {
+    if (!resolver) return;
+    view_root_resolver_drop(resolver);xr_compile_resources_free(resolver);
+}
+XR_FUNC XrXirStatus xir_compile_view_root_resolver_scope(const XirViewRootResolver *resolver,
+    const XrXirCompileContext *context,const XrXirModule *module,const uint8_t **flags,uint64_t *reserved) {
+    if (!resolver || resolver->busy || !context || !module || !flags || *flags || !reserved)
+        return XR_XIR_BAD_STRUCTURE;
+    const ViewRootCheck *c=&resolver->check;
+    if (c->context!=context || c->module!=module || !resolver->flags || c->flags!=resolver->flags ||
+        !module->types || c->reserved<sizeof(*resolver)+module->types->count) return XR_XIR_BAD_STRUCTURE;
+    if (c->reserved>context->limits.frame_bytes) return XR_XIR_BUDGET;
+    *flags=c->flags;*reserved=c->reserved;return XR_XIR_OK;
+}
+static XrXirStatus view_root_resolver_create(const XrXirCompileContext *context,XirEffectInput input,
+    bool verify,XirViewRootResolver **output,XrXirDiagnostic *diagnostic) {
     const XrXirModule *module=input.module;const XrXirConstruction *construction=input.construction;
     if (!xir_compile_context_valid(context) || !module || !module->functions || !module->function_count ||
         !output || *output) return XR_XIR_BAD_STRUCTURE;
     if (!module->types || !module->types->count) return XR_XIR_BAD_TYPE;
-    if (sizeof(XirViewRootResolver)>context->limits.frame_bytes ||
-        module->types->count>context->limits.frame_bytes-sizeof(XirViewRootResolver)) return XR_XIR_BUDGET;
+    XirViewRootResolver prepared={0};
     XrXirStatus status=XR_XIR_OK;
-    XirViewRootResolver *r=xir_compile_calloc(context,1,sizeof(*r),&status);if (!r) return status;
-    r->check=(ViewRootCheck){.context=context,.module=module,.construction=construction,.reserved=sizeof(*r),.symbolic_parameters=true,
-        .location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE}};
-    status=view_flags_build_mode(context,module->types,&r->flags,true);r->check.flags=r->flags;
-    if (status==XR_XIR_OK) status=view_root_graph(&r->check,input.control);
+    if (verify) {
+        status=view_roots_check(context,input,NULL,NULL,NULL,diagnostic,&prepared);
+        if (status!=XR_XIR_OK) return status;
+    }
+    /* Concrete roots may need more scratch than symbolic queries. Charge
+     * the resolver only after the concrete pass has retired its scratch. */
+    if (sizeof(prepared)>context->limits.frame_bytes ||
+        module->types->count>context->limits.frame_bytes-sizeof(prepared)) {
+        view_root_resolver_drop(&prepared);return XR_XIR_BUDGET;
+    }
+    if (prepared.check.reserved>context->limits.frame_bytes-sizeof(prepared)) {
+        if (diagnostic) *diagnostic=(XrXirDiagnostic){XR_XIR_BUDGET,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE};
+        view_root_resolver_drop(&prepared);return XR_XIR_BUDGET;
+    }
+    XirViewRootResolver *r=xir_compile_calloc(context,1,sizeof(*r),&status);
+    if (!r) {view_root_resolver_drop(&prepared);return status;}
+    if (prepared.flags) {
+        *r=prepared;
+        status=xir_receive_poll(input.control);
+    } else {
+        r->check=(ViewRootCheck){.context=context,.module=module,.construction=construction};
+    }
+    r->check.reserved+=sizeof(*r);r->check.symbolic_parameters=true;
+    r->check.location=(XrXirDiagnostic){XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE};
+    if (!r->flags) {
+        status=view_flags_build_mode(context,module->types,&r->flags,true);r->check.flags=r->flags;
+        if (status==XR_XIR_OK) status=view_root_graph(&r->check,input.control);
+    }
     if (status==XR_XIR_OK) status=view_root_walk(&r->check,true,input.control);
     if (status==XR_XIR_OK) {*output=r;return XR_XIR_OK;}
     if (diagnostic) {*diagnostic=r->check.location;diagnostic->status=status;}
     xir_compile_view_root_resolver_free(r);return status;
+}
+XR_FUNC XrXirStatus xir_compile_view_root_resolver_new(const XrXirCompileContext *context,XirEffectInput input,
+    XirViewRootResolver **output,XrXirDiagnostic *diagnostic) {
+    return view_root_resolver_create(context,input,false,output,diagnostic);
 }
 typedef struct ViewRootForward { XrXirViewRootVisitor visitor; void *user; uint32_t count; } ViewRootForward;
 static XrXirStatus view_root_forward(void *user,const XrXirCompileContext *context,const XrXirViewRootEvent *event) {

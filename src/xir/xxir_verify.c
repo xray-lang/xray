@@ -731,6 +731,11 @@ static XrXirStatus function_shape(const XrXirFunction *function, XrXirStage stag
         if (xr_xir_type_is_cell(context->module->types, function->parameters[p]) && !context->module->declarations)
             return XR_XIR_BAD_TYPE;
     }
+    /* For builtin IDs the type proof sees a fixed function, scope and
+     * constraint environment. The default-call exception needs a constructed
+     * enum and must never authorize a different instruction. */
+    _Static_assert(XR_XIR_CONSTRUCTED_TYPE_BASE >= 32u, "builtin proof mask overlaps constructed types");
+    uint32_t proved_builtins = 0;
     uint32_t end = 0, operand_end = 0, type_end = 0;
     for (uint32_t b = 0; b < function->block_count; ++b) {
         context->location.block = b;
@@ -744,8 +749,13 @@ static XrXirStatus function_shape(const XrXirFunction *function, XrXirStage stag
             context->location.instruction = i;
 
             const XrXirInstruction *op = &function->instructions[i];
-            visibility = instruction_type_use_context(context, function, function_id, op);
-            if (visibility != XR_XIR_OK) return visibility;
+            uint32_t id = (uint32_t)op->type;
+            uint32_t bit = id < 32u ? UINT32_C(1) << id : 0;
+            if (!(proved_builtins & bit)) {
+                visibility = instruction_type_use_context(context, function, function_id, op);
+                if (visibility != XR_XIR_OK) return visibility;
+                proved_builtins |= bit;
+            }
 
             XrXirStatus status = instruction_shape(function,op,stage,context);
             if (status != XR_XIR_OK)
@@ -1496,7 +1506,8 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
         if (op->type != XR_XIR_I64 && op->type != XR_XIR_U32) return XR_XIR_BAD_TYPE;
         expected = XR_XIR_RUNE;
     }
-    if (op->op == XR_XIR_RUNE_IS_WHITESPACE || op->op == XR_XIR_RUNE_IS_LETTER) expected = XR_XIR_RUNE;
+    if (op->op == XR_XIR_RUNE_IS_WHITESPACE || op->op == XR_XIR_RUNE_IS_LETTER ||
+        op->op == XR_XIR_RUNE_IS_NUMBER || op->op == XR_XIR_RUNE_IS_ALPHANUMERIC) expected = XR_XIR_RUNE;
     if (op->op==XR_XIR_STRING_COPY_BYTES || op->op==XR_XIR_STRING_REPLACE || op->op==XR_XIR_STRING_RUNES) expected=XR_XIR_STRING;
     if (op->op == XR_XIR_INTEGER_TO_RUNE) expected = XR_XIR_I64;
     if (op->op == XR_XIR_TO_STRING) {

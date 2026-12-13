@@ -1,0 +1,10 @@
+fn lookup(table: Map<string, i64>) -> i64 { return table["key"] }
+fn make() -> fn() -> i64 {
+    var table = {"key": 4}
+    var values = [1, 2]
+    const part: Slice<i64> = values[:]
+    print(part[0])
+    return fn() -> i64 { return lookup(table) }
+}
+const read = make()
+print(read())

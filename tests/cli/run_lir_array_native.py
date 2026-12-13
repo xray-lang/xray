@@ -32,16 +32,17 @@ def main() -> None:
              "scalar_ref_call", "scalar_ref_array_callable", "scalar_ref_indirect",
              "map_values", "map_bindings", "map_pod_calls", "map_fixed_operations", "record_values", "record_nullable", "record_lifetimes", "record_multileaf", "record_nullable_pod", "record_state_first_read", "record_generic_branch", "record_generic_owned_branch", "nullable_managed",
              "panic_map_index_missing", "panic_map_direct_missing", "panic_map_formal_missing", "panic_map_stationary_cleanup", "panic_nullable_managed", "callable_map_capture", "callable_map_value", "callable_unit_owned", "reject_owned_binding",
-             "range_fill", "panic_range_negative", "panic_range_reversed", "panic_range_end",
+             "range_fill", "rune_sort", "panic_range_negative", "panic_range_reversed", "panic_range_end",
              "snapshots", "array_local_move_cow", "array_local_move_cfg", "panic_array_local_move_bounds",
              "array_move_parameter", "array_move_lengths", "array_local_branches", "array_local_update", "array_local_return", "collection_local_return", "panic_array_move_parameter_bounds",
              "callable_local_class_ref", "class_local_ref", "class_local_ref_yield", "class_local_ref_yield_helper", "class_local_ref_cancel",
              "panic_class_local_ref_yield", "class_state_ref", "class_state_ref_caller_yield", "panic_class_state_ref_bounds",
              "values", "strings", "imports", "conditional", "class_constructor_array_field", "class_recursive_snapshot", "class_recursive_sum", "array_class_elements", "bool_values",
              "record_array_push", "record_array_last_read", "record_array_siblings", "reject_bool", "module_compact_arrays", "reject_bool_ref_replace", "array_record_owners", "array_recursive_sum_elements", "array_sum_elements", "array_sum_push",
-             "array_enum_matrix",
+             "array_enum_matrix", "array_enum_join",
              "byte_copy_before_write", "byte_bulk_append", "byte_repeat_from", "byte_repeat_field", "panic_byte_repeat_field_range",
              "class_byte_array_field", "record_byte_array_field", "class_readonly_scalar_array_field", "class_mutable_f64_array_field", "class_owned_class_field", "class_scalar_field", "class_i64_ref_call", "panic_class_i64_ref_call", "large", "large_string",
+             "class_field_copy_ref_local", "class_unit_ref_call", "panic_class_unit_ref_call",
              "array_capacity_reserve", "panic_array_reserve_negative", "panic_array_with_capacity_negative", "array_borrowed_formal_binding", "buffered_writer_bytes",
              "string_copy_bytes", "buffered_writer_string", "nullable_class", "nullable_class_aggregate", "panic_nullable_class",
              "nullable_array", "nullable_array_index_context", "nullable_inline_array", "nullable_inline_array_signature", "panic_nullable_array", "cfn_scalar_home_control",
@@ -65,7 +66,7 @@ def main() -> None:
              "view_late_callable", "view_scalar_callable_write", "view_scalar_branch_cells", "view_state_callback_read", "view_callback_relay", "view_callback_scalar_context", "view_call", "view_return", "view_loop", "view_copy", "view_module_alias",
              "view_module_const", "view_module_nullable_class", "view_conditional_cleanup", "view_phi", "view_phi_mixed", "view_copy_argument",
              "view_return_module_unrelated", "view_recursive_module_unrelated", "view_multiple_module_unrelated",
-             "view_copy_unused_parameter", "view_call_module_write", "panic_nullable_view", "string_append_values", "string_append_ref",
+             "view_copy_unused_parameter", "view_call_module_write", "view_map_capture", "panic_nullable_view", "string_append_values", "string_append_ref",
              "string_join", "string_append_loop", "string_append_assignment", "string_append_grouping",
              "string_append_invariant", "string_append_carried_literal", "string_parameter_loop", "panic_nullable_string_append", "map_snapshots", "map_display",
              "map_stationary_reads", "map_mixed_scalar_cycle", "map_local_read", "map_local_forwarding", "map_edit_lifetime",
@@ -78,6 +79,10 @@ def main() -> None:
         "reject_module_bool_write": b"value mutation requires a mutable named root",
         "reject_module_bool_ref": b"ref argument requires a mutable stored binding",
         "reject_module_rune_as_u32": b"expression cannot satisfy its declared type",
+        "reject_rune_sort_const": b"value mutation requires a mutable named root",
+        "reject_rune_sort_comparator": b"sort currently accepts no comparator arguments",
+        "reject_rune_order": b"operator requires a declared concrete operand contract",
+        "reject_sort_u8": b"sort currently requires exact Array<i64>, Array<string> or Array<rune> and no comparator",
         "reject_repeat_mutable": b"fixed array length must be a constant integer",
         "reject_repeat_zero": b"fixed array length must be a constant integer",
         "reject_repeat_limit": b"fixed array length must be a constant integer",
@@ -91,6 +96,9 @@ def main() -> None:
         "ref_global_alias": b"E0382: ref of module binding `shared` conflicts with access by `update` via `inspect`",
         "string_append_ref": b"E0382: ref of module binding `published` conflicts with access by `actual` via `actual`",
         "reject_display_nullable_fixed": b"value has no admitted builtin display",
+        "reject_join_payload_enum": b"value has no admitted builtin display",
+        "reject_join_generic_enum": b"value has no admitted builtin display",
+        "reject_join_record": b"join requires string, number, bool, rune or plain enum elements",
         "reject_fixed_empty": b"this fixed byte length",
         "reject_fixed_length_mismatch": b"expression cannot satisfy its declared type",
         "reject_fixed_signed_lane": b"expression cannot satisfy its declared type",
@@ -133,10 +141,23 @@ def main() -> None:
         "reject_mutable_byte_view_owner_read": b"during view lifetime normalization",
         "reject_mutable_byte_view_formal_alias": b"constructed XIR failed checking",
         "reject_mutable_byte_view_formal_return": b"this view type is not supported here yet",
+        "mutslice_parameter": b"2:4: error: this view type is not supported here yet",
         "reject_view_copy_live_write": b"during view lifetime normalization",
         "reject_view_module_alias": b"during view lifetime normalization",
         "reject_view_module_write": b"E0382: Slice of module binding `values` conflicts with write by `first` via `grow`",
         "reject_view_capture_module_write": b"during view lifetime normalization",
+        "reject_view_map_capture_write": b"(FUNCTION_REF)",
+        "reject_view_map_capture_creator": b"(FUNCTION_REF)",
+        "reject_view_map_capture_frame": b"(FUNCTION_REF)",
+        "reject_view_map_capture_alias": b"(FUNCTION_REF)",
+        "reject_view_map_capture_forward": b"(FUNCTION_REF)",
+        "reject_view_map_capture_source": b"(FUNCTION_REF)",
+        "reject_view_map_capture_nested": b"(FUNCTION_REF)",
+        "reject_view_map_capture_phi": b"(FUNCTION_REF)",
+        "reject_view_map_capture_multiple": b"(FUNCTION_REF)",
+        "reject_view_map_capture_type": b"(FUNCTION_REF)",
+        "reject_view_map_capture_escape": b"E0383: borrowed closure capture cannot escape through a return",
+        "reject_view_map_capture_owner": b"(ARRAY_SET)",
         # These are capability boundaries, not proof of captured local Array
         # write conflict checking. Their original inputs remain unchanged.
         "reject_view_indirect_callback_write": b"borrowing captured Array storage is not implemented yet",
@@ -154,6 +175,7 @@ def main() -> None:
         "reject_scalar_ref_indirect_suspend": b"scalar reference callback requires a synchronous integer leaf",
         "reject_scalar_ref_indirect_capture": b"function reference with a scalar ref parameter",
         "reject_class_i64_ref_call_nested": b"class field reference requires a synchronous integer leaf",
+        "reject_class_unit_ref_call_nested": b"class field reference requires a synchronous integer leaf",
         "reject_mutual_array_sum": b"recursive enum payload requires an indirect value plan",
         "reject_class_mutable_bool_array_field": b"record field has no canonical physical carrier",
         "reject_array_move_return": b"Array move without one local Cell initializer",
@@ -197,7 +219,12 @@ def main() -> None:
     gate = SpawnGate()
 
     def run_ordinary(name, work, run, failures):
-        source = fixtures / (name + ".xr")
+        if name == "class_field_copy_ref_local":
+            source = root / "tests/diff/cases/semantics/oop/class_field_copy_ref_local.xr"
+            oracle = source.with_suffix(".xr.expected")
+        else:
+            source = fixtures / (name + ".xr")
+            oracle = source.with_suffix(".out")
         panic = name.startswith("panic_")
         panic_location = source.name.encode()
         if name == "panic_array_repeated_affine_bounds":
@@ -213,7 +240,7 @@ def main() -> None:
         if range_panic:
             diagnostic = b"[Uncaught Panic] E0422: numeric conversion is out of range\n"
             panic_location = b""
-        elif name in ("panic_class_local_ref_yield", "panic_class_i64_ref_call"):
+        elif name in ("panic_class_local_ref_yield", "panic_class_i64_ref_call", "panic_class_unit_ref_call"):
             diagnostic = b"[Uncaught Panic] E0420: division by zero"
             panic_location = b""
         elif name.startswith("panic_map_"):
@@ -242,7 +269,7 @@ def main() -> None:
             if panic:
                 if out or not matches_diagnostic(err):
                     failures.append((name, "VM runtime diagnostic", out, err))
-            elif out != source.with_suffix(".out").read_bytes() or err:
+            elif out != oracle.read_bytes() or err:
                 failures.append((name, "VM output", out, err))
             if reference is not None and reference != result:
                 failures.append((name, "VM repeat", reference, result))
@@ -253,6 +280,13 @@ def main() -> None:
             return
         generated_text = generated.read_text(encoding="utf-8")
         assert "({" not in generated_text
+        if name in ("class_field_copy_ref_local", "class_unit_ref_call", "class_i64_ref_call"):
+            targets = re.findall(r"static int64_t xrl_field_unit(\d+)\(XrlI64Ref field\)", generated_text)
+            expected_targets, expected_calls = {"class_field_copy_ref_local": (1, 1),
+                                                "class_unit_ref_call": (2, 3),
+                                                "class_i64_ref_call": (0, 0)}[name]
+            assert len(targets) == len(set(targets)) == expected_targets, name
+            assert generated_text.count("(void)xrt_native_call_i64_field(") == expected_calls, name
         if name in ("array_move_parameter", "panic_array_move_parameter_bounds"):
             transfers = 2 if name == "array_move_parameter" else 1
             # Each moved Array leaves its caller home once and enters the callee as an argument.
@@ -520,7 +554,7 @@ def main() -> None:
                 if panic:
                     if out or not matches_diagnostic(err):
                         failures.append((name, "runtime diagnostic", out, err))
-                elif out != source.with_suffix(".out").read_bytes() or err:
+                elif out != oracle.read_bytes() or err:
                     failures.append((name, "output", out, err))
                 if result != reference:
                     failures.append((name, "VM/native byte comparison", reference, result))
@@ -541,7 +575,8 @@ def main() -> None:
             failures.append((name, "Source callback borrowing control", out, err))
 
     def run_source_refusal(name, diagnostic, work, run, failures):
-        source = fixtures / (name + ".xr")
+        directory = root / "tests/fixtures/ref_overlap" if name == "mutslice_parameter" else fixtures
+        source = directory / (name + ".xr")
         _, out, err = run(name + "-check", [binary, "check", source], 1)
         if out or diagnostic not in err:
             failures.append((name, "Source diagnostic", out, err))

@@ -529,6 +529,14 @@ int main(void) {
     supported_length();
     callback_loan_lowering_failures();
     all_workspace_failures(
+        "var side=[3,4]\nvar data=[1,2]\n"
+        "class Base {value:i64;init(v:i64){this.value=v}\n"
+        " first(x:i64)->i64{return this.value+x} second(x:i64)->i64{return this.value+x}}\n"
+        "class Child extends Base {init(v:i64){super(v)}\n"
+        " override first(x:i64)->i64{side[0]=x;return this.value-x}}\n"
+        "fn inspect(b:Base,c:Child){var p:Slice<i64>=data[:]\n"
+        " print(b.first(p[0]),c.second(p[1]),p[0])}\ninspect(Child(20),Child(30))\n");
+    all_workspace_failures(
         "enum Color { Red, Blue }\n"
         "fn same(a:Color?,b:Color?)->bool{return a==b}\n"
         "print(same(null,Color.Blue))\n");
@@ -536,6 +544,10 @@ int main(void) {
     all_workspace_failures(
         "fn render(value:i64)->string{return value.toHex()}\n"
         "print(render(-42))\n");
+    all_workspace_failures(
+        "fn empty(){}\n"
+        "fn run(flag:bool){var u:()=empty();if(flag){u=empty()};print(u)}\n"
+        "run(true)\n");
     all_workspace_failures(
         "enum Failure { Bad }\n"
         "fn key(fail:bool) throws(Failure)->Array<u8> {if(fail){throw Failure.Bad};return [2 as u8]}\n"

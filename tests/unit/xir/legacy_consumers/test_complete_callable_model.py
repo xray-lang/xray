@@ -61,8 +61,11 @@ class CallableTraces(unittest.TestCase):
                 model.unit_type_name(value)
 
     def test_unit_port_changes_only_two_labels_and_inaccurate_comment(self):
-        original=(model.ROOT/model._UNIT_ORIGINAL).read_text()
+        import hashlib
+        original=(model.ROOT/model._UNIT_NEGATIVE).read_text()
+        self.assertEqual(hashlib.sha256(original.encode('utf-8')).hexdigest(),model._INPUTS[model._UNIT_NEGATIVE])
         selected=(model.ROOT/model._UNIT_PORT).read_text()
+        self.assertEqual((model.ROOT/model._UNIT_ORIGINAL).read_text(),selected)
         self.assertEqual(model.unit_call_port(original),selected)
         self.assertEqual(3,selected.count('fn '))
         self.assertEqual(2,selected.count('assert(typeName('))
@@ -74,7 +77,7 @@ class CallableTraces(unittest.TestCase):
                          '// value the caller may bind, and that value compares equal to null. Inlining the').replace('== "()"','== "null"'))
 
     def test_unit_port_rejects_lost_or_already_migrated_labels(self):
-        original=(model.ROOT/model._UNIT_ORIGINAL).read_text()
+        original=(model.ROOT/model._UNIT_NEGATIVE).read_text()
         changed_sources=(original.replace('== "null"','== "()"',1),
                          original.replace('// value the caller may bind,','// unrelated comment,'),
                          model.unit_call_port(original))
@@ -106,9 +109,10 @@ class CallableTraces(unittest.TestCase):
         row=select.expected_for(selected,preserved,model.expected_rows())
         self.assertEqual(model._UNIT_PORT,row['source'])
         self.assertEqual('()\n()\n',row['expected']['stdout_utf8'])
-        selected.update(selected_source=model._UNIT_ORIGINAL,canonical_port_selected=False,
-                        selected_source_lf_sha256=model._INPUTS[model._UNIT_ORIGINAL])
-        self.assertIsNone(select.expected_for(selected,preserved,model.expected_rows()))
+        for source in (model._UNIT_ORIGINAL, model._UNIT_NEGATIVE):
+            selected.update(selected_source=source,canonical_port_selected=False,
+                            selected_source_lf_sha256=model._INPUTS[source])
+            self.assertIsNone(select.expected_for(selected,preserved,model.expected_rows()))
 
     def test_unit_router_manifest_and_frozen_transition_name_same_complete_source(self):
         import audit,json

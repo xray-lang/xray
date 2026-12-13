@@ -15,6 +15,8 @@ static XrXirStatus view_access_class_fresh_input(ViewAccess *,const XrXirViewRoo
 static bool view_access_scalar_storage(XrXirType);
 #include "xxir_view_access_relation.inc.c"
 #include "xxir_view_types_internal.h"
+#include "xxir_map.h"
+#include "xxir_view_loan_internal.h"
 static XrXirStatus view_access_buffer_alias(ViewAccess *a,uint32_t *value) {
     uint32_t progress=0;
     while (*value>=a->body->parameter_count) {
@@ -563,6 +565,116 @@ static XrXirStatus view_access_plain_storage(ViewAccess *a,XrXirType type,bool *
 static bool view_access_scalar_storage(XrXirType type) {
     return type==XR_XIR_BOOL || type==XR_XIR_RUNE || xr_xir_type_is_number(type);
 }
+/* Scan every physical operand, including all branches and back edges. In
+ * the creator classify all Cell uses together. The sole environment input
+ * in the target must be read directly. A loaded map can only feed a query,
+ * never an alias, a forwarded value or an update. */
+static XrXirStatus view_access_map_uses(ViewAccess *a,const XrXirFunction *body,bool creator) {
+    const XrXirModule *module=a->resolver->check.module;
+    for (uint32_t i=0;i<body->instruction_count;++i) {
+        XrXirStatus status=xir_receive_step(a->cells->control,&a->map_progress);
+        if (status!=XR_XIR_OK) return status;
+        const XrXirInstruction *op=body->instructions+i;
+        uint32_t count=xir_instruction_operand_count(body,op,module);
+        bool table=xr_xir_op_uses_operand_table(op->op);
+        if (table ? (op->args[0]>body->operand_count || count>body->operand_count-op->args[0]) :
+            count>sizeof(op->args)/sizeof(op->args[0])) return XR_XIR_BAD_STRUCTURE;
+        for (uint32_t p=0;p<count;++p) {
+            status=xir_receive_step(a->cells->control,&a->map_progress);
+            if (status!=XR_XIR_OK) return status;
+            if (op->op==XR_XIR_PHI && !(p&1u)) continue;
+            uint32_t value=table?body->operands[op->args[0]+p]:op->args[p];
+            bool loaded=false;
+            if (value>=body->parameter_count) {
+                if (value-body->parameter_count>=body->instruction_count) return XR_XIR_BAD_STRUCTURE;
+                const XrXirInstruction *producer=body->instructions+(value-body->parameter_count);
+                if (producer->op==XR_XIR_CELL_READ) {
+                    if (!p && (op->op==XR_XIR_MAP_GET || op->op==XR_XIR_MAP_INDEX ||
+                        op->op==XR_XIR_HASH_LEN || op->op==XR_XIR_HASH_CONTAINS)) continue;
+                    value=producer->args[0];
+                    if (value>=(uint64_t)body->parameter_count+body->instruction_count) return XR_XIR_BAD_STRUCTURE;
+                    loaded=true;
+                } else if (creator && (producer->op==XR_XIR_MAP_LITERAL || producer->op==XR_XIR_MAP_NEW)) {
+                    ViewAccessCache *entry=a->cache+value;
+                    if (op->op==XR_XIR_CELL_NEW && !p && !entry->bound) entry->bound=true;
+                    else entry->other_use=true;
+                    continue;
+                } else if (producer->op!=XR_XIR_CELL_NEW) continue;
+            }
+            if (!loaded && op->op==XR_XIR_CELL_READ && !p) continue;
+            if (!creator) {
+                if (!value) return XR_XIR_UNRESOLVED;
+                continue;
+            }
+            ViewAccessCache *cache=a->cache+value;
+            if (!loaded && op->op==XR_XIR_FUNCTION_REF && !cache->bound) cache->bound=true;
+            else cache->other_use=true;
+        }
+    }
+    return XR_XIR_OK;
+}
+/* Map<string,i64> is the supported Map Cell binding. Its fresh payload and
+ * Cell must each have a single binding. The shared constructor uses the upper
+ * bound of observed placements: a frame occurrence cannot cancel an owning
+ * one. A missing, unresolved or partial observation proves nothing. */
+static XrXirStatus view_access_map_capture(ViewAccess *a,const XrXirInstruction *binding,
+    uint32_t value,XrXirType payload) {
+    const ViewRootCheck *c=&a->resolver->check;
+    const XrXirModule *module=c->module;
+    if (!a->cells || !a->cells->owner || !a->cells->role || !a->cells->effects || binding->args[1]!=1 ||
+        binding->immediate<0 || (uint64_t)binding->immediate>=module->function_count ||
+        value<a->body->parameter_count || value-a->body->parameter_count>=a->body->instruction_count ||
+        !xr_xir_type_is_map(module->types,payload) || xr_xir_map_key(module->types,payload)!=XR_XIR_STRING ||
+        xr_xir_map_element(module->types,payload)!=XR_XIR_I64) return XR_XIR_UNRESOLVED;
+    uint32_t target=(uint32_t)binding->immediate;
+    const XrXirInstruction *cell=a->body->instructions+(value-a->body->parameter_count);
+    if (cell->op!=XR_XIR_CELL_NEW || !module->functions[target].parameter_count ||
+        xr_xir_cell_provenance_origin(a->cells->owner,a->function,value)!=XR_XIR_CELL_ORIGIN_OWNED ||
+        a->cells->role(a->cells->owner,target,0)!=XR_XIR_CELL_PROOF_OWNED_CAPTURE)
+        return XR_XIR_UNRESOLVED;
+    uint32_t initial=cell->args[0];
+    if (initial<a->body->parameter_count || initial-a->body->parameter_count>=a->body->instruction_count)
+        return XR_XIR_UNRESOLVED;
+    XrXirOp source=a->body->instructions[initial-a->body->parameter_count].op;
+    if (source!=XR_XIR_MAP_LITERAL && source!=XR_XIR_MAP_NEW) return XR_XIR_UNRESOLVED;
+    uint32_t edge=c->heads[c->offsets[target]];
+    if (edge>=c->edge_count || c->edges[edge].next!=UINT32_MAX ||
+        c->edges[edge].function!=a->function || c->edges[edge].value!=value) return XR_XIR_UNRESOLVED;
+    XirViewLoanFacts facts={0};
+    XrXirStatus status=xir_effects_view_loan_facts(c->context,a->cells->effects,&facts);
+    if (status!=XR_XIR_OK) return status;
+    if (facts.restrictions.function_count!=module->function_count) return XR_XIR_BAD_STRUCTURE;
+    const XirClosurePlacement *rows=facts.restrictions.placements;
+    if (!rows) return XR_XIR_UNRESOLVED;
+    uint32_t first=0,end=facts.restrictions.placement_count,result=a->body->parameter_count+a->instruction;
+    while (first<end) {
+        status=xir_receive_step(a->cells->control,&a->map_progress);
+        if (status!=XR_XIR_OK) return status;
+        uint32_t mid=first+(end-first)/2;
+        if (rows[mid].function<a->function || (rows[mid].function==a->function && rows[mid].value<result))
+            first=mid+1;
+        else end=mid;
+    }
+    if (first>=facts.restrictions.placement_count || rows[first].function!=a->function || rows[first].value!=result)
+        return XR_XIR_UNRESOLVED;
+    bool owned=false;
+    for (uint32_t n=first;n<facts.restrictions.placement_count &&
+        rows[n].function==a->function && rows[n].value==result;++n) {
+        status=xir_receive_step(a->cells->control,&a->map_progress);
+        if (status!=XR_XIR_OK) return status;
+        if ((rows[n].storage!=XIR_CLOSURE_FRAME && rows[n].storage!=XIR_CLOSURE_OWNED) || rows[n].remainder ||
+            rows[n].environment==XIR_EXECUTION_UNKNOWN_ENVIRONMENT) return XR_XIR_UNRESOLVED;
+        owned|=rows[n].storage==XIR_CLOSURE_OWNED;
+    }
+    if (!owned) return XR_XIR_UNRESOLVED;
+    if (!a->cache[value].bound) {
+        status=view_access_map_uses(a,a->body,true);
+        if (status!=XR_XIR_OK) return status;
+    }
+    if (!a->cache[value].bound || a->cache[value].other_use ||
+        !a->cache[initial].bound || a->cache[initial].other_use) return XR_XIR_UNRESOLVED;
+    return view_access_map_uses(a,module->functions+target,false);
+}
 #include "xxir_view_access_class_candidate.inc.c"
 #include "xxir_view_access_uncaptured.inc.c"
 static XrXirStatus view_access_callback_origin(ViewAccess *a,uint32_t value,uint32_t *parameter,bool *complete) {
@@ -817,17 +929,22 @@ static XrXirStatus view_access_instruction(ViewAccess *a,const XrXirViewOwnerEve
             if (status != XR_XIR_OK) return status;
         } else if (cell || object || type==XR_XIR_BUFFER_STORAGE || place!=XR_XIR_PLACE_NONE) {
             /* Binding observes and retains identity; invocation has its own access obligations. */
-            if (op->op==XR_XIR_FUNCTION_REF && cell &&
-                view_access_scalar_storage(xr_xir_cell_element(types,type))) {
-                /* A scalar Cell capture transports only its identity, not a
-                 * referent read or write. Actual accesses remain checked. */
-                continue;
+            if (op->op==XR_XIR_FUNCTION_REF && cell) {
+                XrXirType payload=xr_xir_cell_element(types,type);
+                if (view_access_scalar_storage(payload)) continue;
+                if (role==XR_XIR_OPERAND_VALUE && place==XR_XIR_PLACE_NONE)
+                    return view_access_map_capture(a,op,value,payload);
             }
             bool read=op->op==XR_XIR_CELL_READ || op->op==XR_XIR_CLASS_GET || op->op==XR_XIR_CLASS_METHOD_REF ||
                 role==XR_XIR_OPERAND_READ || (receiver_read && p==0);
             /* Storing a class handle makes its fields accessible through the array.
              * Check publication against live loans on the stored object as a write. */
             bool publish_class=object && op->op==XR_XIR_ARRAY_PUSH && p==1;
+            if (object && op->op==XR_XIR_ARRAY_NEW && place==XR_XIR_PLACE_NONE && role==XR_XIR_OPERAND_VALUE) {
+                const XrXirTypeNode *array=xr_xir_type_node(types,op->type);
+                publish_class=array && array->kind==XR_XIR_TYPE_ARRAY && array->element==type &&
+                    !view_flags_at(types,flags,op->type);
+            }
             bool write=publish_class || (call && !(receiver_read && p==0)) || op->op==XR_XIR_CELL_TAKE || op->op==XR_XIR_CELL_WRITE_TAKE || op->op==XR_XIR_CELL_WRITE || op->op==XR_XIR_CELL_LOCAL_WRITE ||
                 op->op==XR_XIR_CELL_STRING_APPEND || op->op==XR_XIR_CLASS_SET || role==XR_XIR_OPERAND_WRITE;
             if (!read && !write) return XR_XIR_UNRESOLVED;
@@ -872,9 +989,9 @@ static XrXirStatus view_access_check(const XrXirCompileContext *context,
     }
     if (!needed) return XR_XIR_OK;
     XrXirStatus status=view_types_verify(context,module->types);
-    if (status==XR_XIR_OK) status=xir_compile_view_roots_verified(context,(XirEffectInput){module,cells?cells->construction:NULL,cells?cells->control:NULL},NULL,NULL,diagnostic);
     XirViewRootResolver *resolver=NULL;
-    if (status==XR_XIR_OK) status=xir_compile_view_root_resolver_new(context,(XirEffectInput){module,cells?cells->construction:NULL,cells?cells->control:NULL},&resolver,diagnostic);
+    XirEffectInput input={module,cells?cells->construction:NULL,cells?cells->control:NULL};
+    if (status==XR_XIR_OK) status=view_root_resolver_create(context,input,true,&resolver,diagnostic);
     if (status!=XR_XIR_OK) return status;
     ViewRootCheck *c=&resolver->check;uint64_t fixed=sizeof(ViewAccess)+sizeof(XrXirCompileContext);
     if (c->reserved>context->limits.frame_bytes || fixed>context->limits.frame_bytes-c->reserved) {
@@ -889,9 +1006,8 @@ static XrXirStatus view_access_check(const XrXirCompileContext *context,
         if (!needed) continue;
         status=view_access_function_new(&access,f);
         if (status==XR_XIR_OK) {
-            access.initial_reservation=c->reserved;XrXirCompileContext remaining=*context;
-            remaining.limits.frame_bytes-=access.initial_reservation;
-            status=xir_compile_view_may_owned_function_scoped(&remaining,module,f,view_access_visit,&access,diagnostic);
+            access.initial_reservation=c->reserved;
+            status=xir_compile_view_may_owned_function_scoped(context,module,resolver,f,view_access_visit,&access,diagnostic);
         }
         view_access_function_free(&access);if (status!=XR_XIR_OK) break;
     }

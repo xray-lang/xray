@@ -7052,10 +7052,12 @@ This section summarizes the methods, signatures, and behavior of each built-in t
 |--|--|--|
 | `toString()` | `() -> string` | return a one-Unicode-scalar string |
 | `toUInt32()` | `() -> u32` | return the Unicode scalar code point |
-| `isLetter()` | `() -> bool` | whether the scalar is a Unicode letter |
-| `isNumber()` | `() -> bool` | whether the scalar is a Unicode number |
-| `isAlphanumeric()` | `() -> bool` | whether the scalar is a letter or number |
+| `isLetter()` | `() -> bool` | whether the scalar belongs to Unicode category `L` |
+| `isNumber()` | `() -> bool` | whether the scalar belongs to Unicode category `N` (`Nd`, `Nl`, or `No`) |
+| `isAlphanumeric()` | `() -> bool` | whether the scalar belongs to `L` or `N` |
 | `isWhitespace()` | `() -> bool` | whether the scalar is whitespace |
+
+These three classification methods use the scalar's Unicode 17.0.0 `General_Category`. For example, `'7'` (`Nd`), `'Ⅰ'` (`Nl`), and `'²'` (`No`) all return `true` for both `isNumber()` and `isAlphanumeric()`. Combining marks and symbols belong to neither `L` nor `N`. These predicates do not change the lexical rules for numeric literals. Neither `Ⅰ` nor `²` can serve as a decimal digit.
 
 `rune` is an independent primitive type and does not inherit integer methods; use `toUInt32()` explicitly when the code point is needed. `toUInt32()` / `i64(c)` return the complete code point without failure, allocation or suspension. `toString()` / `string(c)` produce owned UTF-8; U+0000 preserves one NUL byte with length one.
 
@@ -7129,7 +7131,7 @@ print(a[0], a[1])           // head head
 ```
 <!-- /xr-source -->
 
-The source-derived Array inventory retains all 32 members, including 30 instance methods, one static method and one field. Structured declarations currently admit 28 members, including 26 instance methods, withCapacity and capacity. The executable sort subset accepts only zero-argument ascending Array<i64> calls, with comparators and other element types still rejected. toString uses the existing Array container display. The four unadmitted instance methods are iterator, entriesIterator, ptr and mutPtr. Operation identities come from the structured declarations in `stdlib/types/array.xr`. Names serve lookup only. Admission defines the compiler and execution boundary. Full safety, resource and performance qualification still requires batch evidence.
+The source-derived Array inventory retains all 32 members, including 30 instance methods, one static method and one field. Structured declarations currently admit 28 members, including 26 instance methods, withCapacity and capacity. With no arguments, `sort()` orders `Array<i64>`, `Array<string>` and `Array<rune>` in ascending order by integer value, lexicographic UTF-8 byte order and Unicode scalar value, respectively. Rune sorting compares the code points given by `i64(c)` without introducing direct relational operators. Comparators and other element types are still rejected. toString uses the existing Array container display. The four unadmitted instance methods are iterator, entriesIterator, ptr and mutPtr. Operation identities come from the structured declarations in `stdlib/types/array.xr`. Names serve lookup only. Admission defines the compiler and execution boundary. Full safety, resource and performance qualification still requires batch evidence.
 
 These READ callbacks/queries first own the receiver snapshot, then evaluate each explicit argument once in source order; reduce orders receiver, callback, initial. map/filter/forEach visit increasing indices and allow the trailing index argument to be omitted where the declaration permits it. find/findIndex/every/some short-circuit using a single-element bool callback. Empty reduce returns initial, empty every is true, empty some/contains is false, and no match produces none for find or -1 for findIndex/indexOf. contains/indexOf require T:Equal at the definition. This join subset admits string/bool/rune/admitted numeric elements, defaults its separator to the empty string and preserves UTF-8/NUL bytes. ref clear uses existing writable-place and writeback contracts; copied values remain independent. Callbacks keep ordinary indirect-call throw/panic/suspend/cancellation and ownership semantics; future instances cannot supply missing constraints. This paragraph freezes operation contracts; full regression, safety, OOM and physical-release qualification requires actual batch evidence.
 
@@ -7434,6 +7436,10 @@ TCP waiting operations use the coroutine-friendly netpoll path. `setReadDeadline
 `shutdownRead(conn)`, `shutdownWrite(conn)`, and `shutdown(conn)` expose TCP half-close semantics. Generic proxy and relay code should prefer `copyBidirectional(a, b)`, which half-closes the opposite write side after one-way EOF and returns byte counts for both directions.
 
 TLS clients use the single `dial(host, port, DialOptions(timeoutMs, true, alpnProtocols))` entry point. `TlsClientContext` supplies custom trust, client identity, and STARTTLS policy. `TlsServerContext` accepts an ALPN list in server-preference order, while `negotiatedProtocol(conn)` returns the selected protocol or `null`. ALPN configures negotiation only; HTTP/2, WebSocket, and other protocol modules own acceptance of the selected value. TLS read/write/copy share the same deadline, diagnostic error, and typed-handle lifecycle semantics as plain TCP.
+
+The WebSocket handshake ends at the first `CRLFCRLF`. The 16 KiB header limit includes this delimiter. Both `ws.connect` and `ws.serve` preserve any bytes read beyond it for `WsConn.recv`. These bytes may contain part of a frame, a complete frame or several frames. Masking, frame format and message size checks still apply.
+
+If you handle the upgrade yourself, pass any frame bytes already read as the final `WsConn` argument, `initialBytes`. It takes an `Array<u8>` and defaults to an empty array. The connection processes those bytes in order before reading more from the transport as needed. Changes to the caller's array after construction do not affect the connection's read buffer.
 
 ### 15.3 Data Formats
 

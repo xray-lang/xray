@@ -107997,7 +107997,7 @@
     },
     {
       "case_id": "tests/diff/cases/semantics/optimizer/known_empty_call_result_is_null.xr",
-      "source_lf_sha256": "130cdccab3b462b0b294870f5de4d18dd29675d080d275debd8d0b570e1e8865",
+      "source_lf_sha256": "dc9fe5d9f7a3c802bab14cdd06f9122bbb48a2527e4b58420d3a453838a4db9b",
       "primary_family": "scalar-integer-bool-control",
       "secondary_families": [
         "ownership-read-ref-move-copy-drop",
@@ -108025,7 +108025,7 @@
         "P13",
         "P14"
       ],
-      "semantic_basis": "Preserve full loop bounds, exit/latch targets, guarded zero-trip behavior, scalar/aggregate copies and observable effect order at the actual optimization levels; historical divergence comments are not current execution evidence. Original typeName assertions say null while the sidecar prints Unit (). Frozen Unit/null distinction requires a real reflection replacement; do not preserve erased null as target truth.",
+      "semantic_basis": "Preserve full loop bounds, exit/latch targets, guarded zero-trip behavior, scalar/aggregate copies and observable effect order at the actual optimization levels; historical divergence comments are not current execution evidence. The two typeName assertions now require Unit (). The unchanged assertions for null execute separately as a negative fixture.",
       "original_runner_entries": [
         {
           "suite": "differential",

@@ -1,0 +1,8 @@
+fn sample() -> i64 {
+    var table = {"key": 4}
+    var values = [1, 2]
+    const read = fn() -> i64 { return table["key"] }
+    const part: Slice<i64> = values[:]
+    return part[0] + read()
+}
+print(sample())

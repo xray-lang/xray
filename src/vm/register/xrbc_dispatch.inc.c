@@ -352,6 +352,22 @@ XR_RBC_CASE(RUNE_IS_LETTER) {
     XR_RBC_REG(XR_RBC_A()) = letter;
     XR_RBC_NEXT();
 }
+XR_RBC_CASE(RUNE_IS_NUMBER) {
+    bool number;
+    XrtStatus status = xrt_native_rune_is_number(xrt_exec_current(),
+        XR_RBC_REG(XR_RBC_B()), XR_RBC_SOURCE(), &number);
+    if (XR_UNLIKELY(status != XRT_STATUS_OK)) return rbc_failure_pending;
+    XR_RBC_REG(XR_RBC_A()) = number;
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(RUNE_IS_ALPHANUMERIC) {
+    bool alphanumeric;
+    XrtStatus status = xrt_native_rune_is_alphanumeric(xrt_exec_current(),
+        XR_RBC_REG(XR_RBC_B()), XR_RBC_SOURCE(), &alphanumeric);
+    if (XR_UNLIKELY(status != XRT_STATUS_OK)) return rbc_failure_pending;
+    XR_RBC_REG(XR_RBC_A()) = alphanumeric;
+    XR_RBC_NEXT();
+}
 XR_RBC_CASE(RUNE_IS_WHITESPACE) {
     bool whitespace;
     XrtStatus status = xrt_native_rune_is_whitespace(xrt_exec_current(),

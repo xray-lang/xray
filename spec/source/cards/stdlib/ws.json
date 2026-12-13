@@ -1,5 +1,11 @@
 {
   "module": "ws",
   "summary": "WebSocket client and server",
-  "lead": "WebSocket client and server."
+  "lead": "WebSocket client and server.",
+  "sections": [
+    {
+      "heading": "Bytes after the upgrade",
+      "markdown": "`connect` and `serve` keep bytes read past the HTTP header delimiter for `WsConn.recv`. For a custom upgrade, pass the bytes following the delimiter as the optional final `WsConn` argument, `initialBytes` (`Array<u8>`, default `[]`). The connection reads this snapshot first and applies the usual framing, masking and message size checks."
+    }
+  ]
 }

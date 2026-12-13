@@ -1,0 +1,7 @@
+receiver
+separator
+Signal.Yellow → Signal.Red → Signal.Green → Signal.Red
+Signal.GreenSignal.RedSignal.GreenSignal.Red
+Light.Red
+separator
+[]

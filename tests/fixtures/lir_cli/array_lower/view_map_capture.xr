@@ -1,0 +1,35 @@
+fn make(seed: i64) -> fn() -> i64 {
+    var table = {"key": seed}
+    var empty = Map<string, i64>()
+    var data = [seed, seed + 1]
+    const part: Slice<i64> = data[1:2]
+    const read = fn() -> i64 {
+        if (table.containsKey("key")) {
+            return len(table) + (table.get("key") ?? 0) + table["key"]
+        }
+        return 0
+    }
+    print(part[0], len(table))
+    data[0] = 9
+    const alternate = fn() -> i64 { return empty.containsKey("other") ? 1 : len(empty) }
+    if (seed == 99) { return alternate }
+    return read
+}
+
+fn readCopy(seed: i64) -> i64 {
+    const local = make(seed)
+    const copy = local
+    return copy()
+}
+
+fn exercise() {
+    const outer = make(10)
+    print(outer(), readCopy(20))
+    print(outer())
+}
+
+const saved = make(7)
+print(saved())
+exercise()
+print(readCopy(99))
+print(saved())

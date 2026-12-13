@@ -1,0 +1,1 @@
+for (i, point in "abc".runes()) { print(i, point) }

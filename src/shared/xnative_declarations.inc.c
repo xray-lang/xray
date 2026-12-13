@@ -338,13 +338,13 @@ static const XrNativeMemberDeclaration xr_native_rune_members[] = {
     {1, "toUInt32", "() -> u32", "u32", 5, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_RUNE_TO_U32, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_U32},
     {2, "toString", "() -> string", "string", 7, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_RUNE_TO_STRING, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_STRING},
     {3, "isLetter", "() -> bool", "bool", 9, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_RUNE_IS_LETTER, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_BOOL},
-    {4, "isNumber", "() -> bool", "bool", 10, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN, "", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, NULL, 0, XR_NATIVE_TERM_BOOL},
-    {5, "isAlphanumeric", "() -> bool", "bool", 11, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN, "", XR_NATIVE_RESULT_OWNERSHIP_UNKNOWN, NULL, 0, XR_NATIVE_TERM_BOOL},
-    {6, "isWhitespace", "() -> bool", "bool", 13, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_RUNE_IS_WHITESPACE, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_BOOL},
+    {4, "isNumber", "() -> bool", "bool", 11, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_RUNE_IS_NUMBER, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_BOOL},
+    {5, "isAlphanumeric", "() -> bool", "bool", 13, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_RUNE_IS_ALPHANUMERIC, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_BOOL},
+    {6, "isWhitespace", "() -> bool", "bool", 15, 5, XR_NATIVE_RECEIVER_READ, false, true, false, true, XR_NATIVE_OPERATION_RUNE_IS_WHITESPACE, XR_NATIVE_ALLOCATION_NO_HEAP, "none", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_BOOL},
 };
 static const XrNativeTypeDeclaration xr_native_rune = {
     15, XR_NATIVE_DECLARATION_VALUE, "rune", NULL, 0,
-    "stdlib/types/rune.xr", "xray-native:prelude/rune", {{39, 9, 3, 165, 231, 117, 235, 182, 61, 129, 87, 192, 71, 1, 190, 190, 22, 115, 32, 253, 123, 17, 24, 78, 209, 202, 4, 182, 81, 196, 173, 71}},
+    "stdlib/types/rune.xr", "xray-native:prelude/rune", {{239, 162, 108, 93, 31, 222, 247, 173, 174, 137, 169, 88, 91, 183, 3, 164, 55, 67, 44, 255, 144, 242, 193, 99, 134, 176, 8, 19, 126, 9, 249, 252}},
     3, 7, xr_native_rune_members, 6
 };
 
