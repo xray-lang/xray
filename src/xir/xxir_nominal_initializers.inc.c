@@ -101,6 +101,24 @@ static XrXirStatus construction_module_slots(
     return XR_XIR_OK;
 }
 #include "xxir_borrow_returns.inc.c"
+/* Collect one group without reporting a later declaration's duplicate
+ * before an earlier initializer has been checked. Owners are one-based. */
+typedef struct NominalConstructors {
+    uint64_t present,duplicate;
+} NominalConstructors;
+static NominalConstructors nominal_constructors(const XrXirModule *m,uint32_t first) {
+    NominalConstructors group={0};
+    for (uint32_t f=0;f<m->function_count;++f) {
+        const XrXirFunctionIdentity *id=&m->declarations->functions[f];
+        if (id->method_kind!=XR_XIR_CONSTRUCTOR || id->nominal_owner<=first) continue;
+        uint32_t offset=id->nominal_owner-first-1u;
+        if (offset>=64u) continue;
+        uint64_t bit=UINT64_C(1)<<offset;
+        group.duplicate|=group.present&bit;
+        group.present|=bit;
+    }
+    return group;
+}
 XR_FUNC XrXirStatus xir_construction_verify(
     const XrXirCompileContext *context, const XrXirModule *m, const XrXirConstruction *construction,XrCompileRequestControl *control) {
     if (!xir_compile_context_valid(context) || !m) return XR_XIR_BAD_STRUCTURE;
@@ -108,6 +126,10 @@ XR_FUNC XrXirStatus xir_construction_verify(
     if (shape != XR_XIR_OK) return shape;
     shape=construction_module_slots(m,&construction->slots);
     if (shape!=XR_XIR_OK) return shape;
+    /* Effect-input verification can reach this point before the standalone
+     * declaration pass. Both materializers and constructors read this table. */
+    if (m->declarations && m->function_count && !m->declarations->functions)
+        return XR_XIR_BAD_STRUCTURE;
     shape=xir_materialization_verify(context,m,construction);
     if (shape!=XR_XIR_OK) return shape;
     shape=xir_comptime_verify(context,m,construction);
@@ -137,6 +159,7 @@ XR_FUNC XrXirStatus xir_construction_verify(
     if (!table || m->stage == XR_XIR_LOWERED) return XR_XIR_OK;
     if (table->count && !table->declarations) return XR_XIR_BAD_STRUCTURE;
     bool instance = xir_effect_evidence_is_closed(m);
+    NominalConstructors constructors = {0};
     for (uint32_t n = 0; n < table->count; ++n) {
 
         const XrXirNominalDeclaration *owner = &table->declarations[n];
@@ -145,15 +168,13 @@ XR_FUNC XrXirStatus xir_construction_verify(
         if (status != XR_XIR_OK) return status;
         /* An ordinary definition has one constructor identity at most. An
          * INSTANCE may contain several concrete origins of the same template. */
-        bool constructor = false;
-        for (uint32_t f = 0; !instance && m->declarations && f < m->function_count; ++f) {
-
-            const XrXirFunctionIdentity *id = &m->declarations->functions[f];
-            if (id->nominal_owner != n+1 || id->method_kind != XR_XIR_CONSTRUCTOR) continue;
-            if (constructor || (row->default_initializer && row->default_initializer != f+1))
-                return XR_XIR_BAD_STRUCTURE;
-            constructor = true;
-        }
+        if (!instance && m->declarations && n%64u==0)
+            constructors=nominal_constructors(m,n);
+        uint64_t bit=UINT64_C(1)<<(n%64u);
+        /* For a nonzero default, nominal_initializer_target has proved that
+         * its exact function is a constructor of n. Uniqueness binds it. */
+        if (constructors.duplicate&bit) return XR_XIR_BAD_STRUCTURE;
+        bool constructor=(constructors.present&bit)!=0;
         if (!instance && owner->kind == XR_XIR_NOMINAL_STRUCT &&
             !!(owner->flags & XR_XIR_NOMINAL_MODULE_LITERAL) != (constructor && !row->default_initializer))
             return XR_XIR_BAD_STRUCTURE;
