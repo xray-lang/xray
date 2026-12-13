@@ -294,8 +294,9 @@ XR_FUNC void xrt_connect_socket_attach(XrtManagedHeader *header, xr_socket_t *ow
 static XrtManagedStatus connect_udp_open(XrtManagedHeader **output, XrtBoundClass binding,
     int64_t port, const XrtStringBacking *address, bool multicast, int64_t ttl, bool loopback) {
     XrtValueRoot *values = xrt_value_root_active();
-    if (!output || *output || !values || !xrt_connect_socket_binding_matches(binding) ||
-        !xrt_backing_string_matches((const XrtManagedHeader *)address)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(output && !*output && values && xrt_connect_socket_binding_matches(binding) &&
+        xrt_backing_string_matches((const XrtManagedHeader *)address),
+        "a UDP bind starts with a string address and an empty socket result");
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = xrt_native_values_prepare(values, &billing);
     if (status != XRT_MANAGED_OK) return status;
@@ -348,8 +349,8 @@ XR_FUNC bool xrt_connect_socket_borrow(const XrtManagedHeader *header, const Xrt
 
 XR_FUNC XrtManagedStatus xrt_connect_socket_fd(const XrtManagedHeader *header,
     const XrtValuePlan *plan, int64_t *descriptor) {
-    if (!descriptor || !connect_storage(plan) || !xrt_class_backing_matches(header, plan))
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(descriptor && connect_storage(plan) && xrt_class_backing_matches(header, plan),
+        "a connection reports its descriptor through its own plan");
     XrtConnectSocket *owner = (XrtConnectSocket *)header;
     xr_lock_acquire(&owner->transport_lock);
     *descriptor = owner->transport == CONNECT_CLOSED ? -1 : owner->socket_id;
@@ -366,8 +367,8 @@ XR_FUNC XrtManagedStatus xrt_connect_socket_close(XrtManagedHeader *header, cons
 
 XR_FUNC XrtManagedStatus xrt_connect_socket_shutdown(XrtManagedHeader *header, const XrtValuePlan *plan,
     int64_t direction, bool *shut_down) {
-    if (!shut_down || !connect_storage(plan) || !xrt_class_backing_matches(header, plan))
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(shut_down && connect_storage(plan) && xrt_class_backing_matches(header, plan),
+        "a connection shuts down through its own plan");
     *shut_down = false;
     if (direction < 0 || direction > 2) return XRT_MANAGED_OK;
     XrtConnectSocket *owner = (XrtConnectSocket *)header;
@@ -450,13 +451,17 @@ static XrNetErrorKind connect_last_code(XrOsConnectStatus status) {
     case XR_OS_CONNECT_RESET: return XR_NETERR_RESET;
     case XR_OS_CONNECT_REFUSED: return XR_NETERR_REFUSED;
     case XR_OS_CONNECT_INVALID: return XR_NETERR_INVALID;
-    default: return XR_NETERR_IO;
+    case XR_OS_CONNECT_IO: return XR_NETERR_IO;
+    default:
+        XRT_PROVEN(false, "a connection reports a terminal connect outcome");
+        XR_UNREACHABLE();
     }
 }
 
 XR_FUNC XrtManagedStatus xrt_connect_socket_udp_peer(const XrtManagedHeader *header,
     const XrtValuePlan *plan, XrOsUdpPeer *peer) {
-    if (!peer || !connect_storage(plan) || !xrt_class_backing_matches(header, plan)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(peer && connect_storage(plan) && xrt_class_backing_matches(header, plan),
+        "a connection reports its datagram peer through its own plan");
     XrtConnectSocket *owner = (XrtConnectSocket *)header;
     xr_lock_acquire(&owner->transport_lock);
     *peer = owner->last_peer;
@@ -477,8 +482,8 @@ XR_FUNC XrtManagedStatus xrt_connect_socket_last_code(const XrtManagedHeader *he
 
 XR_FUNC XrtManagedStatus xrt_connect_socket_last_errno(const XrtManagedHeader *header,
     const XrtValuePlan *plan, int64_t *error) {
-    if (!error || !connect_storage(plan) || !xrt_class_backing_matches(header, plan))
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(error && connect_storage(plan) && xrt_class_backing_matches(header, plan),
+        "a connection reports its OS error through its own plan");
     XrtConnectSocket *owner = (XrtConnectSocket *)header;
     xr_lock_acquire(&owner->transport_lock);
     *error = owner->last_errno;
@@ -487,7 +492,8 @@ XR_FUNC XrtManagedStatus xrt_connect_socket_last_errno(const XrtManagedHeader *h
 }
 
 XR_FUNC XrtManagedStatus xrt_connect_socket_record_invalid(XrtManagedHeader *header, const XrtValuePlan *plan) {
-    if (!connect_storage(plan) || !xrt_class_backing_matches(header, plan)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(connect_storage(plan) && xrt_class_backing_matches(header, plan),
+        "a connection records a rejected input through its own plan");
     XrtConnectSocket *owner = (XrtConnectSocket *)header;
     xr_lock_acquire(&owner->transport_lock);
     connect_record(owner, owner->transport == CONNECT_CLOSED ? XR_NETERR_CLOSED : XR_NETERR_INVALID, 0);
@@ -703,6 +709,21 @@ XR_FUNC void xrt_connect_secure_io_complete(XrtManagedHeader *header, const XrtM
     }
     xr_lock_release(&owner->transport_lock);
     xrt_managed_drop(release);
+}
+
+/* The transport maps ordinary readiness outcomes, including socket errors.
+ * Only provider allocation failures propagate through the managed status. */
+static XrtManagedStatus connect_ready_status(XrtNetReadyStatus observed) {
+    switch (observed) {
+    case XRT_NET_READY: case XRT_NET_READY_TIMEOUT: case XRT_NET_READY_CANCELLED: case XRT_NET_READY_IO:
+        return XRT_MANAGED_OK;
+    case XRT_NET_READY_OOM: return XRT_MANAGED_OOM;
+    case XRT_NET_READY_LIMIT: return XRT_MANAGED_LIMIT;
+    case XRT_NET_READY_OVERFLOW: return XRT_MANAGED_OVERFLOW;
+    default:
+        XRT_PROVEN(false, "a socket operation receives a known readiness outcome");
+        XR_UNREACHABLE();
+    }
 }
 
 #include "xnative_tcp_read.inc.c"

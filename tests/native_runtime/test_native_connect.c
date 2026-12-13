@@ -421,6 +421,16 @@ int main(int argc, char **argv) {
         REJECT_PROVEN("a readInto reservation starts empty", xrt_net_read_into_prepare(&into, place, 8));
         REJECT_PROVEN("a listener reports its OS error to a result", xrt_listener_last_errno(NULL, NULL, NULL));
         REJECT_PROVEN("a poller lookup writes an empty output", xrt_net_poller_for_execution(NULL, NULL, NULL));
+        REJECT_PROVEN("a connection reports its descriptor through its own plan", xrt_connect_socket_fd(NULL, NULL, NULL));
+        REJECT_PROVEN("a datagram starts with an empty output and a verified socket",
+            xrt_udp_receive_begin(NULL, NULL, NULL, NULL, 1, 1));
+        REJECT_PROVEN("a datagram is finished once after it completed", xrt_datagram_finish(NULL, NULL));
+        REJECT_PROVEN("a TCP read starts with an empty output and a verified socket",
+            xrt_tcp_read_begin_billed(NULL, NULL, NULL, NULL, 1, NULL));
+        REJECT_PROVEN("a TCP write is finished once after it completed", xrt_tcp_write_finish(NULL, NULL));
+        REJECT_PROVEN("a TLS context plan lookup fills an empty output", xrt_native_tls_context_plan(NULL, 0, NULL, NULL));
+        REJECT_PROVEN("a connection names its call", xrt_native_net_connect_begin(NULL, NULL, NULL, 1));
+        REJECT_PROVEN("an accept names its call", xrt_native_net_accept_begin(NULL, NULL, NULL, 1));
         return 1;
     }
 #endif
