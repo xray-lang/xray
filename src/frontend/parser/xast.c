@@ -2455,7 +2455,7 @@ XrCatchClause *xr_ast_catch_clause(XrCompilerSession *session, const char *var_n
     c->pattern = NULL;
     c->body = body;
     c->symbol_id = 0;
-    c->is_panic = false;
+    c->forbidden_header = false;
     return c;
 }
 

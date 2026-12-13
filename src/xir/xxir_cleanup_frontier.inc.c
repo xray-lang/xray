@@ -51,11 +51,6 @@ static XrXirStatus cleanup_frontiers(const Graph *graph, const XrXirFunction *fu
         } else for (uint32_t e = 0; e < op_rules[end->op].edges; ++e) {
             if (function->blocks[end->targets[e]].frontier != frontier) return XR_XIR_BAD_STRUCTURE;
         }
-        if (block->panic) {
-            XrXirStatus status = cleanup_ancestor(graph, function, frontier,
-                function->blocks[block->panic].frontier);
-            if (status != XR_XIR_OK) return status;
-        }
     }
     return XR_XIR_OK;
 }

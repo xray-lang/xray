@@ -74,18 +74,15 @@ static bool source_scope_join(SourceContext *ctx,AstNode *node,const SourceTaskS
         .targets={body->block_count}},NULL)||!begin_block(ctx))return false;
     uint32_t error=body->block_count,origin=body->count;
     if(error==UINT32_MAX)return source_fail(ctx,node,XR_XIR_OVERFLOW,"scope continuation overflow");
-    body->blocks[body->current_block.identity].panic_scope=scope->block+1;
     SourceErrorContext *saved=body->error_context;body->error_context=scope->error_context;
     SourceValue caught={0};
     bool ok=source_recipe_append(ctx,(XrXirInstruction){XR_XIR_SCOPE_JOIN,XR_XIR_UNIT,
         {scope->group.id},{error+1,error},abandon?1:0,{0}},NULL)&&begin_block(ctx);
-    if(ok)body->blocks[body->current_block.identity].panic_scope=scope->block+1;
     ok=ok&&source_recipe_append(ctx,(XrXirInstruction){XR_XIR_INVOKE_ERROR,XR_XIR_ERROR,{0},{0},origin,{0}},&caught);
     if(ok)ok=body->error_context?(source_error_edge(ctx,caught)&&source_handler_site(ctx,origin,caught.id)):
         source_recipe_append(ctx,(XrXirInstruction){XR_XIR_THROW,XR_XIR_UNIT,{caught.id},{0},0,{0}},NULL);
     if(ok)body->recipes[origin].instruction.targets[0]=body->block_count;
     ok=ok&&begin_block(ctx);
-    if(ok)body->blocks[body->current_block.identity].panic_scope=scope->block+1;
     body->error_context=saved;return ok;
 }
 static bool source_task_scope_transfer(SourceContext *ctx,AstNode *node,uint32_t frontier) {
@@ -108,7 +105,7 @@ static bool source_task_scope(SourceContext *ctx,AstNode *node) {
         .body_error=XR_XIR_NEVER,.child_error=XR_XIR_NEVER,.mode=scope->scope_mode,.error_context=body->error_context};
     if(!source_scope_cleanup(ctx,node)||!source_task_type(ctx,node,XR_XIR_UNIT,XR_XIR_NEVER,&group.group.type))return false;
     group.begin=body->count;
-    group.block=body->current_block.identity;group.frontier=body->frontier;
+    group.frontier=body->frontier;
     if(!source_recipe_append(ctx,(XrXirInstruction){XR_XIR_SCOPE_BEGIN,group.group.type,{0},{0},scope->scope_mode,{0}},&group.group))return false;
     ctx->task_scope=&group;bool ok=statement(ctx,scope->body,false);ctx->task_scope=group.parent;
     if(ok&&group.body_error!=XR_XIR_NEVER)

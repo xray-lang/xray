@@ -25,7 +25,7 @@ static void default_binding_case(unsigned mode,bool generic) {
   {XR_XIR_RETURN,XR_XIR_UNIT,{1},{0},0,{0}}};
  XrXirInstruction helper[]={{XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},41,{0}},
   {XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}},{0}};
- XrXirBlock one={0,1,0,0},three={0,3,0,0},two={0,2,0,0};
+ XrXirBlock one={.count=1},three={.count=3},two={.count=2};
  XrXirType i64=XR_XIR_I64;uint32_t operands[]={0};
  XrXirFunction functions[]={
   {"init",4,NULL,0,XR_XIR_UNIT,&one,1,&ret,1,NULL,0,.error_type=XR_XIR_NEVER},

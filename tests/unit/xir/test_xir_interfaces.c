@@ -151,7 +151,7 @@ static void rejection_and_budget(void) {
 static XrXirStatus check_interface_module(const XrXirCompileContext *context, const XrXirTypes *types, XrXirFunction function,
     XrXirArtifact **checked, XrXirDiagnostic *diagnostic) {
     XrXirInstruction ret = {XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}};
-    XrXirBlock block = {0,1,0,0};
+    XrXirBlock block = {.count=1};
     XrXirFunction functions[] = {function,
         {"init",4,NULL,0,XR_XIR_UNIT,&block,1,&ret,1,NULL,0,.error_type=XR_XIR_NEVER},
         {"init",4,NULL,0,XR_XIR_UNIT,&block,1,&ret,1,NULL,0,.error_type=XR_XIR_NEVER}};
@@ -170,7 +170,7 @@ static void checked_owner_lifetime(void) {
             {XR_XIR_CONST_INT, XR_XIR_I64, {0,0}, {0,0}, 41, {0}},
             {XR_XIR_RETURN, XR_XIR_UNIT, {0,0}, {0,0}, 0, {0}}
         };
-        XrXirBlock block = {0,2,0,0};
+        XrXirBlock block = {.count=2};
         XrXirFunction function = {"entry",5,NULL,0,XR_XIR_I64,&block,1,instructions,2,NULL,0,.error_type=XR_XIR_NEVER};
         attempts = 0; fail_at = site ? site - 1 : SIZE_MAX;
         XrXirArtifact *checked = NULL;
@@ -197,7 +197,7 @@ static void checked_owner_lifetime(void) {
 }
 static XrXirStatus inherited_module_verify(Fixture *f, XrXirCompileContext *budget) {
     XrXirInstruction op = {XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}};
-    XrXirBlock block = {0,1,0,0}, entry_block = {0,2,0,0};
+    XrXirBlock block = {.count=1}, entry_block = {.count=2};
     XrXirInstruction entry[] = {{XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},0,{0}},
         {XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}}};
     XrXirFunction functions[] = {
@@ -244,7 +244,7 @@ static void interface_parameters_remain_declaration_scoped(void) {
             {XR_XIR_COPY, XR_XIR_I64, {0,0}, {0,0}, 0, {0}},
             {XR_XIR_RETURN, XR_XIR_UNIT, {0,0}, {0,0}, 0, {0}}
         };
-        XrXirBlock block = {0,3,0,0};
+        XrXirBlock block = {.count=3};
         XrXirFunction function = {"entry",5,NULL,0,XR_XIR_I64,&block,1,instructions,3,NULL,0,.error_type=XR_XIR_NEVER};
         if (attack == 1 || attack == 4) {
             function.parameters = &leaked; function.parameter_count = 1;
@@ -274,7 +274,7 @@ static void checked_owner_outlives_producer(void) {
     XrXirInstruction instructions[] = {
         {XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},41,{0}},
         {XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}}};
-    XrXirBlock block = {0,2,0,0};
+    XrXirBlock block = {.count=2};
     XrXirFunction function = {"entry",5,NULL,0,XR_XIR_I64,&block,1,instructions,2,NULL,0,.error_type=XR_XIR_NEVER};
     XrXirArtifact *checked = NULL;
     CHECK(check_interface_module(&context,&f.types,function,&checked,NULL)==XR_XIR_OK && checked);

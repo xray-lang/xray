@@ -98,7 +98,7 @@ static inline bool xir_stringable_body(const XrXirModule *m,uint32_t index,XrXir
         f->parameters[0]!=subject || f->result!=XR_XIR_STRING ||
         f->error_type!=XR_XIR_NEVER || f->block_count!=1 || !f->blocks ||
         !f->instruction_count || !f->instructions || f->blocks[0].first ||
-        f->blocks[0].count!=f->instruction_count || f->blocks[0].panic || f->blocks[0].frontier || f->operand_count || f->operands) return false;
+        f->blocks[0].count!=f->instruction_count || f->blocks[0].frontier || f->operand_count || f->operands) return false;
     uint32_t value=0;XrXirType type=subject;bool converted=subject==XR_XIR_STRING;
     for (uint32_t i=0;i<f->instruction_count;++i) {
         if (!xir_stringable_step(read)) return false;

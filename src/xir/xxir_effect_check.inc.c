@@ -77,7 +77,7 @@ typedef struct EffectCheckNode {
     uint32_t component, reason[EFFECT_ROOT_FACTS], parameter_seed, suspend_parameter_seed, suspend_seed_instruction[2];
     uint32_t package_dispatch_seed, package_dispatch;
     XrXirType type;
-    uint32_t block, mode, cleanup_call, cleanup_parent, cleanup_handler, cleanup_panic_frontier;
+    uint32_t block, mode, cleanup_call, cleanup_parent;
     bool cell, escaping, weaken, erased, callable_opaque, callable_input, storable_value, module_cell;
     uint32_t suspend_reason[2], suspend_call[2], suspend_parameter[2], suspend_instruction[2], suspend_distance[2], suspend_order[2];
     uint8_t cell_use, origin, bound, closed, suspend_bound, root_seed, suspend_seed;
@@ -170,8 +170,6 @@ typedef struct EffectCheckCleanupExit {
 typedef struct EffectCheckCleanupUse {
     uint32_t function, instruction, block, order, registration;
     XirExecutionPort port;
-    bool after_panic;
-    uint32_t handler;
 } EffectCheckCleanupUse;
 
 typedef struct EffectCheckOriginEdge {
@@ -1364,10 +1362,6 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
             uint32_t block = build->roots->node[value].block;
             if (block >= function->block_count) return false;
             build->roots->node[value].cleanup_parent = function->blocks[block].frontier;
-            uint32_t handler = function->blocks[block].panic;
-            if (handler >= function->block_count) return false;
-            build->roots->node[value].cleanup_handler = handler;
-            build->roots->node[value].cleanup_panic_frontier = handler ? function->blocks[handler].frontier : 0;
         }
         if ((callable || effect_module_view_type(build->module->types, op->type)) &&
             !effect_check_call(build, value, (uint32_t)op->immediate, op, i, EFFECT_CHECK_OUTPUT_VALUE)) return false;

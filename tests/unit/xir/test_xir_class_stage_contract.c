@@ -38,7 +38,7 @@ typedef struct StageFixture {
 static void stage_function(StageFixture *f,uint32_t index,uint32_t count) {
     static const char *const names[]={"baseModule","childModule","BaseInit","BaseFields",
         "ChildInit","ChildFields","entry","ordinary","duplicate"};
-    f->blocks[index]=(XrXirBlock){0,count,0,0};
+    f->blocks[index]=(XrXirBlock){.count=count};
     f->functions[index]=(XrXirFunction){.name=names[index],.name_length=(uint32_t)strlen(names[index]),
         .blocks=f->blocks+index,.block_count=1,.instructions=f->instructions[index],
         .instruction_count=count,.operands=f->operands[index],.error_type=XR_XIR_NEVER};
@@ -204,7 +204,7 @@ static void stage_empty_and_root(void) {
     stage_fixture(&f);f.identities[1].parent=0;
     f.declarations[CHILD_HELPER]=(XrXirFunctionIdentity){.module=1};stage_function(&f,CHILD_HELPER,1);
     f.instructions[CHILD_HELPER][0]=(XrXirInstruction){.op=XR_XIR_RETURN};
-    XrXirBlock blocks[]={{0,2,0,0},{2,2,0,0},{4,2,0,0}};
+    XrXirBlock blocks[]={{.count=2},{.first=2,.count=2},{.first=4,.count=2}};
     f.functions[CHILD_CTOR].blocks=blocks;f.functions[CHILD_CTOR].block_count=3;
     f.functions[CHILD_CTOR].instruction_count=6;f.functions[CHILD_CTOR].operand_count=3;
     memset(f.operands[CHILD_CTOR],0,sizeof(f.operands[CHILD_CTOR]));

@@ -4,7 +4,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xxir_view_may_owned.inc.c - Forward possible-owner union and panic prefixes
+ * xxir_view_may_owned.inc.c - Forward possible-owner union
  *
  * KEY CONCEPT:
  *   Reuse actual affine transfers without changing the strict checker.
@@ -15,7 +15,7 @@ typedef struct ViewMayOwner {
     AffineCheck affine;
     XrXirViewOwnerVisitor visitor;
     void *user;
-    uint64_t *extra,*before,*panic;
+    uint64_t *extra,*before;
     uint32_t *values;
     uint64_t frame_bytes;
 } ViewMayOwner;
@@ -29,7 +29,7 @@ static XrXirStatus view_may_allocate(ViewMayOwner *m,uint32_t flag_bytes) {
         count+=affine_owner(a,v);
     }
     if (!count) return XR_XIR_OK;
-    uint64_t words=(count+63u)/64u,extra=words*2u*sizeof(uint64_t)+count*sizeof(uint32_t);
+    uint64_t words=(count+63u)/64u,extra=words*sizeof(uint64_t)+count*sizeof(uint32_t);
     uint64_t bytes=sizeof(*m)+(uint64_t)flag_bytes+values*sizeof(uint32_t)+
         (uint64_t)f->block_count*5u+((uint64_t)f->block_count+4u)*words*sizeof(uint64_t)+extra;
     if (extra>SIZE_MAX || bytes>a->context->limits.frame_bytes) return XR_XIR_BUDGET;
@@ -37,7 +37,7 @@ static XrXirStatus view_may_allocate(ViewMayOwner *m,uint32_t flag_bytes) {
     XrXirStatus status=affine_allocate(a);if (status!=XR_XIR_OK) return status;
     XR_CHECK(a->count==count && a->words==words,"possible owners share the actual affine inventory");
     m->extra=xir_compile_calloc(a->context,1,(size_t)extra,&status);if (!m->extra) return status;
-    m->before=m->extra;m->panic=m->before+a->words;m->values=(uint32_t *)(m->panic+a->words);
+    m->before=m->extra;m->values=(uint32_t *)(m->before+a->words);
     for (uint32_t v=0;v<(uint32_t)values;++v) {
 
         if (a->indices[v]!=UINT32_MAX) m->values[a->indices[v]]=v;
@@ -61,7 +61,6 @@ static XrXirStatus view_may_emit(ViewMayOwner *m,XrXirViewOwnerEvent *event) {
 static XrXirStatus view_may_transfer(ViewMayOwner *m,uint32_t b,bool emit) {
     AffineCheck *a=&m->affine;a->location.block=b;a->location.instruction=UINT32_MAX;
     XrXirStatus status=affine_copy(a,a->current,a->inputs+(size_t)b*a->words);
-    if (status==XR_XIR_OK) status=affine_copy(a,m->panic,a->current);
     if (status!=XR_XIR_OK) return status;
     if (emit) {
         XrXirViewOwnerEvent event={.kind=XR_XIR_VIEW_OWNER_ENTRY,.instruction=UINT32_MAX,.target=UINT32_MAX,
@@ -73,10 +72,6 @@ static XrXirStatus view_may_transfer(ViewMayOwner *m,uint32_t b,bool emit) {
 
         if (emit) {status=affine_copy(a,m->before,a->current);if (status!=XR_XIR_OK) return status;}
         status=affine_instruction(a,i,false,NULL);if (status!=XR_XIR_OK) return status;
-        for (uint32_t w=0;w<a->words;++w) {
-
-            m->panic[w]|=a->current[w];
-        }
         if (emit) {
             XrXirViewOwnerEvent event={.kind=XR_XIR_VIEW_OWNER_INSTRUCTION,.instruction=i,.target=UINT32_MAX,
                 .before={.bits=m->before},.after={.bits=a->current}};
@@ -88,16 +83,14 @@ static XrXirStatus view_may_transfer(ViewMayOwner *m,uint32_t b,bool emit) {
 static XrXirStatus view_may_edges(ViewMayOwner *m,uint32_t b,bool emit,bool *changed) {
     AffineCheck *a=&m->affine;const XrXirBlock *block=a->function->blocks+b;
     uint32_t last=block->first+block->count-1u;const XrXirInstruction *term=a->function->instructions+last;
-    for (uint32_t e=0;e<3;++e) {
-
-        if (e<2?e>=affine_rules[term->op].edges:!block->panic) continue;
-        uint32_t target=e<2?term->targets[e]:block->panic;
-        XrXirStatus status=affine_copy(a,a->edge,e<2?a->current:m->panic);
-        if (status==XR_XIR_OK && e<2) status=affine_phi_edge(a,b,target,false);
+    for (uint32_t e=0;e<affine_rules[term->op].edges;++e) {
+        uint32_t target=term->targets[e];
+        XrXirStatus status=affine_copy(a,a->edge,a->current);
+        if (status==XR_XIR_OK) status=affine_phi_edge(a,b,target,false);
         if (status!=XR_XIR_OK) return status;
         if (emit) {
             a->location.instruction=last;
-            XrXirViewOwnerEvent event={.kind=XR_XIR_VIEW_OWNER_EDGE,.instruction=last,.target=target,.panic=e==2,
+            XrXirViewOwnerEvent event={.kind=XR_XIR_VIEW_OWNER_EDGE,.instruction=last,.target=target,
                 .before={.bits=a->current},.after={.bits=a->edge}};
             status=view_may_emit(m,&event);if (status!=XR_XIR_OK) return status;
         } else for (uint32_t w=0;w<a->words;++w) {

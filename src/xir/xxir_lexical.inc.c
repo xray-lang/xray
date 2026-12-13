@@ -180,29 +180,20 @@ static XrXirStatus lexical_outcome_edge(void *opaque,const XirInstructionFlowEdg
 static bool lexical_event_outcome(const XrXirFunction *function,const XirLexicalEvent *event) {
     if (!function->instructions) return false;
     const XrXirInstruction *op=&function->instructions[event->instruction];
-    bool panic=event->position==XIR_LEXICAL_PANIC_EDGE;
     bool invoke=xr_xir_op_is_call_invoke(op->op);
     if (event->position==XIR_LEXICAL_ERROR_EDGE &&
         (invoke ? event->ordinal!=1 :
          (op->op!=XR_XIR_CLEANUP_ERROR && op->op!=XR_XIR_JUMP && op->op!=XR_XIR_THROW) ||
             event->ordinal!=0)) return false;
     if (event->position==XIR_LEXICAL_NORMAL_EDGE && invoke && event->ordinal!=0) return false;
-    if (panic ? event->kind!=XIR_LEXICAL_PANIC :
-        event->position==XIR_LEXICAL_ERROR_EDGE ? event->kind!=XIR_LEXICAL_THROW :
+    if (event->position==XIR_LEXICAL_ERROR_EDGE ? event->kind!=XIR_LEXICAL_THROW :
         event->kind!=XIR_LEXICAL_LEAVE && event->kind!=XIR_LEXICAL_BREAK &&
             event->kind!=XIR_LEXICAL_CONTINUE) return false;
     LexicalOutcome outcome={function,event,false};
     XrXirStatus status=xr_xir_instruction_flow_visit(function,event->instruction,event->block,
-        panic ? XIR_INSTRUCTION_FLOW_PANIC : XIR_INSTRUCTION_FLOW_TARGET,lexical_outcome_edge,&outcome);
+        XIR_INSTRUCTION_FLOW_TARGET,lexical_outcome_edge,&outcome);
     if (status!=XR_XIR_OK) return false;
-    XirInstructionFlowPoint point={function,op,event->instruction,event->block};
-    if (panic && xr_xir_instruction_cleanup_exit(op->op)) {
-        status=xr_xir_cleanup_panic_edges(&point,true,lexical_outcome_edge,&outcome);
-        if (status!=XR_XIR_OK) return false;
-    } else if (panic && !function->blocks[event->block].panic &&
-        xr_xir_instruction_has_panic_port(op->op) && !event->ordinal && !event->target_frontier &&
-        event->target==UINT32_MAX) outcome.found=true;
-    if (!panic && op->op==XR_XIR_THROW && event->position==XIR_LEXICAL_ERROR_EDGE &&
+    if (op->op==XR_XIR_THROW && event->position==XIR_LEXICAL_ERROR_EDGE &&
         !event->ordinal && !event->target_frontier && event->target==UINT32_MAX) outcome.found=true;
     return outcome.found;
 }
@@ -213,7 +204,7 @@ static bool lexical_event_valid(const XrXirFunction *function,
         (event->target != UINT32_MAX && event->target >= directory->scope_count) ||
         (event->binding != UINT32_MAX && event->binding >= directory->binding_count) ||
         event->block >= function->block_count || !function->blocks ||
-        (uint32_t)event->position > XIR_LEXICAL_PANIC_EDGE ||
+        (uint32_t)event->position > XIR_LEXICAL_ERROR_EDGE ||
         (uint32_t)event->kind > XIR_LEXICAL_TEMP_END || event->frontier > function->instruction_count ||
         event->target_frontier > function->instruction_count) return false;
     const XrXirBlock *block = &function->blocks[event->block];

@@ -72,8 +72,6 @@ static XrXirCtfeStatus ctfe_call_body_admit(const XrXirArtifact *artifact,uint32
         admitted=ctfe_body_type_admit(artifact,body->parameters[a],true,summaries);
         if (admitted!=XR_XIR_CTFE_OK) return admitted;
     }
-    for (uint32_t b=0;b<body->block_count;++b)
-        if (body->blocks[b].panic) return XR_XIR_CTFE_NOT_SUPPORTED;
     for (uint32_t i=0;i<body->instruction_count;++i) {
 
         const XrXirInstruction *op=&body->instructions[i];

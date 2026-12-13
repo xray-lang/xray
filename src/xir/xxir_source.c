@@ -196,7 +196,7 @@ typedef struct SourceInstructionRecipe {
 typedef struct SourceLexicalInstruction {
     uint32_t scope,statement,parent_statement;
 } SourceLexicalInstruction;
-typedef struct SourceBlockRecipe { XrXirBlock block; uint32_t owner, identity, runtime, panic_scope; } SourceBlockRecipe;
+typedef struct SourceBlockRecipe { XrXirBlock block; uint32_t owner, identity, runtime; } SourceBlockRecipe;
 typedef struct SourceRecipeStorage { struct SourceRecipeStorage *next; } SourceRecipeStorage;
 typedef struct SourceThrowRecipe {
     struct SourceThrowRecipe *next;
@@ -331,7 +331,7 @@ typedef struct SourceTaskScope {
     XrXirType body_error;
     XrXirType child_error;
     uint32_t begin,mode;
-    uint32_t block,frontier;
+    uint32_t frontier;
     SourceErrorContext *error_context;
 } SourceTaskScope;
 struct SourceErrorEdge {
@@ -1048,7 +1048,7 @@ static bool begin_block(SourceContext *ctx) {
         if (!source_copy_bytes(ctx, NULL, blocks, body->blocks, body->block_count * sizeof(*blocks))) return false;
         body->blocks = blocks; body->block_capacity = capacity;
     }
-    body->blocks[body->block_count] = (SourceBlockRecipe){{body->count,0,0,body->frontier},ctx->function,body->block_count,body->block_count,0};
+    body->blocks[body->block_count] = (SourceBlockRecipe){{.first=body->count,.frontier=body->frontier},ctx->function,body->block_count,body->block_count};
     body->current_block=(SourceBlockReference){ctx->function,body->block_count};
     ++body->block_count;
     --ctx->remaining_blocks; ctx->returned = false; return true;
@@ -2181,7 +2181,7 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
             size_t name_length = source_text_size(ctx, name);
             if (ctx->diagnostic.status != XR_XIR_OK) return false;
             intrinsic = xr_core_intrinsic_by_source_name(name, name_length);
-            if (intrinsic && (intrinsic->id == XR_CORE_BUILTIN_ASSERT || intrinsic->id == XR_CORE_BUILTIN_ASSERT_PANICS || intrinsic->id == XR_CORE_BUILTIN_ASSERT_EQUAL || intrinsic->id == XR_CORE_BUILTIN_ASSERT_THROWS)) {
+            if (intrinsic && (intrinsic->id == XR_CORE_BUILTIN_ASSERT || intrinsic->id == XR_CORE_BUILTIN_ASSERT_EQUAL || intrinsic->id == XR_CORE_BUILTIN_ASSERT_THROWS)) {
                 target = binding = source_core_assertion(ctx, node, intrinsic->id);
                 if (!target) return false;
             }
@@ -3535,13 +3535,12 @@ static bool source_unreachable_statement(SourceContext *ctx, AstNode *node);
 #include "xxir_source_statements.inc.c"
 static bool source_core_result_scope(SourceContext *ctx, AstNode *node, uint32_t index) {
     FunctionDeclNode *decl = &node->as.function_decl;
-    bool throws = index == 4;
-    uint32_t count = throws ? 2 : 1;
+    const uint32_t count = 2;
     const XrXirGeneric declared = ctx->generics[index];
     if (declared.parameter_count != count - 1 || decl->param_count != 2 ||
         !decl->params || !decl->params[0] || !decl->params[0]->type ||
-        (throws && (!declared.constraints || declared.constraints[0].markers != XR_XIR_CONSTRAINT_ERROR ||
-            declared.constraints[0].interfaces || declared.constraints[0].interface_count)))
+        (!declared.constraints || declared.constraints[0].markers != XR_XIR_CONSTRAINT_ERROR ||
+            declared.constraints[0].interfaces || declared.constraints[0].interface_count))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"core action result scope is invalid");
     XrTypeRef *action = decl->params[0]->type;
     XrTypeRef *result = action->kind == XR_TREF_FUNCTION && action->nchildren == 1 && action->children ? action->children[0] : NULL;
@@ -3555,11 +3554,9 @@ static bool source_core_result_scope(SourceContext *ctx, AstNode *node, uint32_t
     parameter->name = (char *)result->name;
     parameters[0] = parameter;
     kinds[0] = XR_XIR_BINDER_RESULT_VARIABLE;
-    if (throws) {
-        parameters[1] = decl->type_params[0];
-        constraints[1] = declared.constraints[0];
-        kinds[1] = XR_XIR_BINDER_TYPE;
-    }
+    parameters[1] = decl->type_params[0];
+    constraints[1] = declared.constraints[0];
+    kinds[1] = XR_XIR_BINDER_TYPE;
     SourceFunction *body = &ctx->bodies[index];
     body->type_parameters = parameters;
     body->type_parameter_count = count;
@@ -3668,7 +3665,7 @@ static bool declare_function(SourceContext *ctx, AstNode *node, uint32_t index) 
                 return source_fail(ctx, node, XR_XIR_BAD_TYPE, "duplicate type parameter");
         }
     }
-    if (ctx->core_factory && (index == 2 || index == 4) && !source_core_result_scope(ctx,node,index)) return false;
+    if (ctx->core_factory && index == 3 && !source_core_result_scope(ctx,node,index)) return false;
     body->parameters = decl->param_count ? source_alloc(ctx, (size_t) decl->param_count, sizeof(*body->parameters)) : NULL;
     if (decl->param_count && !body->parameters) return false;
     XrXirFunction *function = &ctx->functions[index];
@@ -3917,7 +3914,7 @@ static bool collect_declarations(SourceContext *ctx) {
             return source_fail(ctx, NULL, XR_XIR_OVERFLOW, "net native callable capacity overflow");
         capacity += natives;
     }
-    if (!ctx->core_factory && capacity <= UINT32_MAX - 9) capacity += 9;
+    if (!ctx->core_factory && capacity <= UINT32_MAX - 7) capacity += 7;
     if (readers>UINT32_MAX-capacity) return source_fail(ctx,NULL,XR_XIR_BUDGET,"binding reader capacity exhausted");
     capacity+=readers;
     if (capacity > ctx->compile.limits.functions) capacity = ctx->compile.limits.functions;
@@ -4469,7 +4466,6 @@ static bool source_closure(SourceContext *ctx, AstNode *node, SourceExpectedType
 #include "xxir_source_string_split.inc.c"
 #include "xxir_source_hash_foreach.inc.c"
 #include "xxir_source_set_construct.inc.c"
-#include "xxir_source_core_panics.inc.c"
 #include "xxir_source_core_throws.inc.c"
 #include "xxir_source_comptime_expression.inc.c"
 #include "xxir_source_json_record_reader.inc.c"
@@ -4660,13 +4656,11 @@ static bool build_bodies(SourceContext *ctx) {
             if (!source_recipe_record(ctx, (XrXirInstruction){XR_XIR_ASSERT_CONDITION,
                     XR_XIR_UNIT,{0,1},{0},0,{0}}, NULL) || !finish_body(ctx)) return false;
         } else if (ctx->core_factory && f == 2) {
-            if (!source_core_panics_body(ctx) || !finish_body(ctx)) return false;
-        } else if (ctx->core_factory && f == 3) {
             SourceValue condition;
             if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_EQUAL,XR_XIR_BOOL,{0,1},{0},0,{0}},&condition) ||
                 !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ASSERT_CONDITION,XR_XIR_UNIT,{condition.id,2},{0},0,{0}},NULL) ||
                 !finish_body(ctx)) return false;
-        } else if (ctx->core_factory && f == 4) {
+        } else if (ctx->core_factory && f == 3) {
             if (!source_core_throws_body(ctx) || !finish_body(ctx)) return false;
         } else if (!statement(ctx, decl->body, false) || !finish_body(ctx)) return false;
     }

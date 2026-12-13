@@ -65,15 +65,12 @@ static bool catch_pattern_names_variants(Parser *parser, AstNode *pattern) {
 
 /*
  * Parse try-catch statement.
- * Every ordinary catch header is parenthesized; only a panic clause may omit
- * its header:
+ * A catch header is parenthesized.
  *   try { ... }
  *   catch (e: NetErr)                   { ... }   // typed binding
  *   catch (DbErr.QueryFailed { query }) { ... }   // enum variant pattern
  *   catch (NetErr.Timeout, NetErr.Lost) { ... }   // same-enum alternatives
  *   catch (e)                           { ... }   // catch-all binding
- *   catch panic (p)                     { ... }   // recoverable-fault boundary
- *   catch panic                         { ... }
  * Inside the parentheses a name followed by ':' or ')' is a binding; anything
  * else is a pattern. There is no `finally`; use `defer` for cleanup.
  */
@@ -107,12 +104,13 @@ AstNode *xr_parse_try_statement(Parser *parser) {
             if (!xr_parser_healthy(parser)) return NULL;
         } while (0);  // consume 'catch'
 
-        /* `catch panic` optionally binds its panic value with `(p)`.
-         * `panic` is a contextual keyword here, not a reserved word. */
-        bool is_panic = false;
+        /* Retain a forbidden header only to diagnose it in Checked, even
+         * when the body has no error source. Point to the offending token. */
+        int header_line = parser->current.line, header_column = parser->current.column;
+        bool forbidden_header = false;
         if (parser->current.type == TK_NAME && parser->current.length == 5 &&
             xr_parser_compare_bytes(parser, parser->current.start, "panic", 5) == 0) {
-            is_panic = true;
+            forbidden_header = true;
             do {
                 xr_parser_advance(parser);
                 if (!xr_parser_healthy(parser)) return NULL;
@@ -125,7 +123,7 @@ AstNode *xr_parse_try_statement(Parser *parser) {
         XrTypeRef *type_ann = NULL;
         AstNode *pattern = NULL;
 
-        if (!is_panic && !xr_parser_check(parser, TK_LPAREN)) {
+        if (!forbidden_header && !xr_parser_check(parser, TK_LPAREN)) {
             do {
                 xr_parser_error(parser, "expected '(' after catch");
                 if (!xr_parser_healthy(parser)) return NULL;
@@ -172,9 +170,9 @@ AstNode *xr_parse_try_statement(Parser *parser) {
                         if (!xr_parser_healthy(parser)) return NULL;
                     } while (0);
             } else {
-                if (is_panic) {
+                if (forbidden_header) {
                     do {
-                        xr_parser_error(parser, "catch panic requires a variable binding");
+                        xr_parser_error(parser, "expected a binding in the catch header");
                         if (!xr_parser_healthy(parser)) return NULL;
                     } while (0);
                     return NULL;
@@ -227,7 +225,11 @@ AstNode *xr_parse_try_statement(Parser *parser) {
                                                     var_column, type_ann, body);
         if (!xr_parser_healthy(parser)) return NULL;
         clause->pattern = pattern;
-        clause->is_panic = is_panic;
+        if (forbidden_header) {
+            clause->forbidden_header = true;
+            clause->var_line = header_line;
+            clause->var_column = header_column;
+        }
         do {
             XR_PARSE_PUSH(parser, clauses, catch_count, catch_cap, clause);
             if (!xr_parser_healthy(parser)) return NULL;

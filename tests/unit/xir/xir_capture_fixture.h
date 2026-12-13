@@ -44,18 +44,18 @@ static XrXirArtifact *capture_checked(const XrXirCompileContext *context, bool t
         {XR_XIR_RETURN,XR_XIR_UNIT,{5},{0},0,{0}},
         {XR_XIR_INVOKE_ERROR,XR_XIR_ERROR,{0},{0},1,{0}},
         {XR_XIR_THROW,XR_XIR_UNIT,{7},{0},0,{0}}};
-    XrXirBlock throwing_wrap_blocks[] = {{0,2,0,0},{2,3,0,0},{5,2,0,0}};
+    XrXirBlock throwing_wrap_blocks[] = {{.count=2},{.first=2,.count=3},{.first=5,.count=2}};
     XrXirInstruction pure_invoke[] = {
         {XR_XIR_CALL_INDIRECT,XR_XIR_STRING,{0,1},{0},0,{0}},
         {XR_XIR_RETURN,XR_XIR_UNIT,{2},{0},0,{0}}};
-    XrXirBlock pure_invoke_block = {0,2,0,0};
+    XrXirBlock pure_invoke_block = {.count=2};
     XrXirInstruction invoke[] = {
         {XR_XIR_INVOKE_INDIRECT,XR_XIR_STRING,{0,1},{1,2},0,{0}},
         {XR_XIR_INVOKE_RESULT,XR_XIR_STRING,{0},{0},0,{0}},
         {XR_XIR_RETURN,XR_XIR_UNIT,{3},{0},0,{0}},
         {XR_XIR_INVOKE_ERROR,XR_XIR_ERROR,{0},{0},0,{0}},
         {XR_XIR_THROW,XR_XIR_UNIT,{5},{0},0,{0}}};
-    XrXirBlock invoke_blocks[] = {{0,1, 0, 0},{1,2, 0, 0},{3,2, 0, 0}};
+    XrXirBlock invoke_blocks[] = {{.count=1},{.first=1,.count=2},{.first=3,.count=2}};
     XrXirInstruction target[] = {{XR_XIR_SUSPEND,XR_XIR_UNIT,{0},{0},0, {0}},
         {XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0, {0}}};
     XrXirInstruction failure[] = {{XR_XIR_SUSPEND,XR_XIR_UNIT,{0},{0},0,{0}},
@@ -66,7 +66,7 @@ static XrXirArtifact *capture_checked(const XrXirCompileContext *context, bool t
     XrXirType parameters[] = {fn,XR_XIR_STRING,t,XR_XIR_STRING}, concrete = XR_XIR_STRING;
     uint32_t captures[] = {0,1}, argument = 1;
     XrXirConstraint constraint = {0};
-    XrXirBlock blocks[] = {{0,1, 0, 0},{0,2, 0, 0},{0,4, 0, 0}};
+    XrXirBlock blocks[] = {{.count=1},{.count=2},{.count=4}};
     XrXirFunction functions[] = {
         {"init",4,NULL,0,XR_XIR_UNIT,blocks,1,init,1,NULL,0,.error_type=XR_XIR_NEVER},
         {"root",4,NULL,0,XR_XIR_I64,blocks+1,1,root,2,NULL,0,.error_type=XR_XIR_NEVER},

@@ -28,7 +28,7 @@ static void method_owner_cases(void) {
         {XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}}};
     XrXirInstruction member_code[2] = {code[0],code[1]}; member_code[1].args[0] = 1;
     XrXirInstruction init = {XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}};
-    XrXirBlock block = {0,2,0,0}, init_block = {0,1,0,0};
+    XrXirBlock block = {.count=2}, init_block = {.count=1};
     XrXirFunction functions[3] = {
         {"main",4,NULL,0,XR_XIR_I64,&block,1,code,2,NULL,0,.error_type=XR_XIR_NEVER},
         {"init",4,NULL,0,XR_XIR_UNIT,&init_block,1,&init,1,NULL,0,.error_type=XR_XIR_NEVER},
@@ -63,7 +63,7 @@ static void method_owner_cases(void) {
             {XR_XIR_STRUCT_NEW,(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+1),{0},{0},0,{0}},
             {XR_XIR_CALL,XR_XIR_I64,{0,1},{0},2,{0,2}},
             {XR_XIR_RETURN,XR_XIR_UNIT,{1},{0},0,{0}}};
-        XrXirBlock entry_block={0,3,0,0};uint32_t operands[]={0};
+        XrXirBlock entry_block={.count=3};uint32_t operands[]={0};
         XrXirFunction original_main=functions[0];
         functions[0]=(XrXirFunction){"main",4,NULL,0,XR_XIR_I64,&entry_block,1,entry_ops,3,operands,1,.error_type=XR_XIR_NEVER};
         generic[0]=(XrXirGeneric){NULL,0,call_args,2, NULL};types.nodes=pair;types.count=2;

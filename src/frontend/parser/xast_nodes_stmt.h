@@ -98,7 +98,7 @@ typedef struct ContinueStmtNode {
 /* ========== Exception Handling ========== */
 
 // A single catch clause: catch (e), catch (e: NetErr), catch (NetErr.Timeout),
-// catch (DbErr.Failed { query }), catch panic, or catch panic (p)
+// or a variant with destructured payload such as catch (DbErr.Failed { query }).
 typedef struct XrCatchClause {
     char *var_name;
     int var_line;      // Line of catch variable (1-indexed)
@@ -107,7 +107,7 @@ typedef struct XrCatchClause {
     AstNode *pattern;  // Enum variant pattern header; NULL for binding headers
     AstNode *body;
     uint32_t symbol_id;  // Analyzer-assigned unique ID; 0 = unresolved
-    bool is_panic;       // true = catch panic (p) clause for panic channel handling
+    bool forbidden_header;  // Keep the offending token location for the Checked diagnostic.
 } XrCatchClause;
 
 typedef struct TryCatchNode {

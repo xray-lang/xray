@@ -150,7 +150,7 @@ static void fmt_try_catch(XrFmtContext *ctx, AstNode *node) {
         if (!cc)
             continue;
         xfmt_write_str(ctx, " catch");
-        if (cc->is_panic)
+        if (cc->forbidden_header)
             xfmt_write_str(ctx, " panic");
         if (cc->pattern) {
             xfmt_write_str(ctx, " (");

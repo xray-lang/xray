@@ -25,7 +25,6 @@ typedef enum XrXirViewOwnerKind {
 typedef struct XrXirViewOwnerEvent {
     XrXirViewOwnerKind kind;
     uint32_t function,block,instruction,target;
-    bool panic;
     XrXirViewOwnerSet before,after;
 } XrXirViewOwnerEvent;
 typedef XrXirStatus (*XrXirViewOwnerVisitor)(void *user,const XrXirCompileContext *context,
@@ -34,10 +33,7 @@ typedef XrXirStatus (*XrXirViewOwnerVisitor)(void *user,const XrXirCompileContex
 /* Requires complete ordinary and independent affine admission of the same
  * immutable module generation. Inputs meet by union; explicit END/CLEANUP
  * and Mut transfers kill owners, while Shared copies retain their sources.
- * Normal edges apply simultaneous Mut PHI source transfers. A panic edge
- * includes every protected block prefix, including local definitions that
- * do not dominate its handler. Its before set is the normal block exit;
- * its after set is the union of possible prefix states, without PHI inputs.
+ * Edges apply simultaneous Mut PHI source transfers.
  * Events visit only reachable blocks in forward instruction order. Arrays
  * expire on callback return; discard all partial observations on failure.
  * None wrappers may own an empty physical slot. No liveness, root lifetime,

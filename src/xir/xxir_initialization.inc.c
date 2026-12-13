@@ -8,8 +8,6 @@
  *
  * KEY CONCEPT:
  *   Detached entries inherit a checkpoint without adding executable control flow.
- *   A panic edge leaves every instruction of a protected block before that
- *   instruction's own effect, so handlers see only completed writes.
  */
 #include "xxir_instruction_flow.h"
 typedef struct InitializationNode {
@@ -50,7 +48,7 @@ static XrXirStatus initialization_allocate(InitializationGraph *graph, const XrX
         ++views; nodes += (uint64_t)r->function.instruction_count-r->first_instruction+1;
         if (views>UINT32_MAX || nodes>UINT32_MAX) return XR_XIR_BUDGET;
     }
-    uint64_t edges = nodes*3+views;
+    uint64_t edges = nodes*2+views;
     uint64_t bytes = views*sizeof(*graph->views)+nodes*sizeof(*graph->nodes)+edges*sizeof(*graph->edges);
     if (views>UINT32_MAX || nodes>UINT32_MAX || edges>UINT32_MAX || bytes>SIZE_MAX ||
         !(bytes <= SIZE_MAX)) return XR_XIR_BUDGET;
@@ -81,7 +79,7 @@ static XrXirStatus initialization_successor(void *opaque, const XirInstructionFl
         (edge->kind == XIR_INSTRUCTION_FLOW_TARGET && !view->region &&
          edge->target == view->function->instruction_count)) return XR_XIR_BAD_STRUCTURE;
     initialization_edge(connect->graph, view->offset + edge->source - view->first,
-        view->offset + edge->target - view->first, edge->kind != XIR_INSTRUCTION_FLOW_PANIC);
+        view->offset + edge->target - view->first, true);
     return XR_XIR_OK;
 }
 static XrXirStatus initialization_connect(InitializationGraph *graph) {

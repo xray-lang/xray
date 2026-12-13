@@ -194,8 +194,9 @@ static XrXirStatus entry_cleanup_case(const XrXirArtifact *artifact, bool qualif
             uint32_t found = UINT32_MAX;
             CHECK(xir_storage_flow_environment(effects->checked_roots->storage,context.source_application,context.environment,&found) == XR_XIR_OK && found == sample);
             CHECK(after.applications[sample].instruction == context.instruction + 1 &&
-                after.applications[sample].cleanup_handler == context.cleanup_handler &&
-                after.applications[sample].after_panic == context.after_panic);
+                after.applications[sample].port == context.port &&
+                after.applications[sample].order == context.order &&
+                after.applications[sample].outcome == context.outcome);
         }
     }
     xr_compile_resources_free((void *)map.values);

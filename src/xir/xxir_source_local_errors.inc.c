@@ -449,13 +449,6 @@ done:
 }
 static bool source_redundant_try(SourceContext *ctx,AstNode *node) {
     if(node&&node->type==AST_TRY_CATCH) {
-        TryCatchNode *attempt=&node->as.try_catch;
-        for(int i=0;i<attempt->catch_count;++i) {
-            if(!(i&63)&&!source_request_poll(ctx,node))return false;
-            if(attempt->catch_clauses[i]->is_panic)
-                return source_fail(ctx,node,XR_XIR_BAD_TYPE,
-                    "E0336: try body has no business-error source; for a panic-only intent keep only the panic boundary and review ordinary handler logic before removal");
-        }
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,
             "E0336: try body has no business-error source; remove or revise the ordinary catch boundary, preserving its handler logic");
     }

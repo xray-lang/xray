@@ -103,7 +103,7 @@ static void callable_error_interface(const XrXirCompileContext *work) {
     XrXirInstruction init={XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}};
     XrXirInstruction measure[]={{XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},41,{0}},
         {XR_XIR_RETURN,XR_XIR_UNIT,{1},{0},0,{0}}};
-    XrXirBlock one={0,1,0,0},two={0,2,0,0};
+    XrXirBlock one={.count=1},two={.count=2};
     XrXirFunction functions[]={
         {.name="init",.name_length=4,.blocks=&one,.block_count=1,.instructions=&init,
          .instruction_count=1,.error_type=XR_XIR_NEVER},
@@ -207,8 +207,8 @@ static void callable_error_fixture(CallableErrorFixture *f,XrXirType error) {
     f->callee[0]=(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},42,{0}};
     f->callee[1]=(XrXirInstruction){XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}};
     f->pass=(XrXirInstruction){XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}};
-    f->blocks[0]=(XrXirBlock){0,1,0,0};f->blocks[1]=(XrXirBlock){0,count,0,0};
-    f->blocks[2]=(XrXirBlock){0,2,0,0};f->blocks[3]=(XrXirBlock){0,1,0,0};
+    f->blocks[0]=(XrXirBlock){.count=1};f->blocks[1]=(XrXirBlock){.count=count};
+    f->blocks[2]=(XrXirBlock){.count=2};f->blocks[3]=(XrXirBlock){.count=1};
     f->pass_parameter=f->wide_type;
     f->functions[0]=(XrXirFunction){.name="init",.name_length=4,.blocks=&f->blocks[0],.block_count=1,
         .instructions=&f->init,.instruction_count=1,.error_type=XR_XIR_ERROR};
@@ -372,7 +372,7 @@ static void callable_error_library(const XrXirCompileContext *work,bool nested) 
     xr_xir_compile_checked_packet_free(&packet);
     XrCompilerSession *session=NULL;CHECK(xr_compile_session_new(work->resources,&session)==XR_COMPILE_RESOURCE_OK);
     XrXirSourceRequest request={session,root,&authority,work,XR_SOURCE_STDLIB,NULL,XR_XIR_PROGRAM,catalog, XR_XIR_HOST_TARGET};
-    char text[128];CHECK(snprintf(text,sizeof(text),"import {entry} from \"./lib\"\nvar f=entry<%s>()\ntry f()\n",nested?"i64":"Error")>0);
+    char text[128];CHECK(snprintf(text,sizeof(text),"import {entry} from \"./lib\"\nvar f=entry<%s>()\nf()\n",nested?"i64":"Error")>0);
     XrXirSourceText input={"root.xr",text,strlen(text)};
     XrXirSourceResult source={0};XrXirSourceDiagnostic diagnostic={0};
     XrXirStatus status=xr_xir_compile_source_check_text(&request,&input,&source,&diagnostic,NULL);

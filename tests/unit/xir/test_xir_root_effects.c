@@ -877,25 +877,16 @@ static void suspension_dependency_reclosure(void) {
 }
 
 typedef struct ExecutionCleanupOracle {
-    uint32_t normal, panic, captures, after_panic;
+    uint32_t normal, captures;
 } ExecutionCleanupOracle;
 static XrXirStatus execution_cleanup_oracle(void *context, const XirExecutionSite *site) {
     ExecutionCleanupOracle *oracle = context;
     CHECK(site->kind == XIR_EXECUTION_CLEANUP_USE && site->protocol == 4 && site->function == 0);
     CHECK(site->registration != UINT32_MAX);
-    if (site->after_panic) {
-        CHECK(site->port == XIR_EXECUTION_NORMAL && site->instruction == 2 && site->block == 2 &&
-            site->order == 1 && site->declaration == 1 && !site->cleanup_handler);
-        ++oracle->after_panic;
-    } else if (site->port == XIR_EXECUTION_PANIC) {
-        CHECK(site->instruction == UINT32_MAX && (site->block == 1 || site->block == 2));
-        CHECK(site->declaration == (site->block == 1 ? 1u : 2u - site->order));
-        ++oracle->panic;
-    } else {
-        CHECK(site->instruction == 2 && site->block == 2 && site->order == oracle->normal);
-        CHECK(site->declaration == 2 - site->order);
-        ++oracle->normal;
-    }
+    CHECK(site->port == XIR_EXECUTION_NORMAL && oracle->normal < 2);
+    CHECK(site->instruction == 2 && site->block == 2 && site->order == oracle->normal);
+    CHECK(site->declaration == 2 - site->order);
+    ++oracle->normal;
     return XR_XIR_OK;
 }
 static XrXirStatus execution_capture_oracle(void *context, const XirExecutionSite *site) {
@@ -930,7 +921,7 @@ static void execution_cleanup_order(void) {
     ExecutionCleanupOracle oracle = {0};
     CHECK(xir_execution_visit_calls(roots, execution_cleanup_oracle, &oracle) == XR_XIR_OK);
     CHECK(xir_execution_visit_captures(roots, execution_capture_oracle, &oracle) == XR_XIR_OK);
-    CHECK(oracle.normal == 2 && !oracle.panic && oracle.captures == 2 && oracle.after_panic == 1);
+    CHECK(oracle.normal == 2 && oracle.captures == 2);
     XirExecutionSite site = {0};
     CHECK(xir_execution_site(roots, XIR_EXECUTION_CLEANUP_USE, 0, &site) == XR_XIR_OK);
     effect_checked_roots_free(roots);
@@ -948,7 +939,7 @@ static void execution_cleanup_order(void) {
     for (uint32_t n = 0; n < roots->nodes; ++n) CHECK(roots->node[n].component == UINT32_MAX);
     oracle = (ExecutionCleanupOracle){0};
     CHECK(xir_execution_visit_calls(roots, execution_cleanup_oracle, &oracle) == XR_XIR_OK);
-    CHECK(oracle.normal == 2 && !oracle.panic && oracle.after_panic == 1);
+    CHECK(oracle.normal == 2);
     XirStorageFlowView storage = {0};
     CHECK(xir_storage_flow_seal(roots->storage, &storage) == XR_XIR_OK && storage.function_count == 3);
     EffectCheckBuild close = {.memory = &effect_context, .roots = roots};
@@ -956,7 +947,7 @@ static void execution_cleanup_order(void) {
     for (uint32_t n = 0; n < roots->nodes; ++n) CHECK(roots->node[n].component != UINT32_MAX);
     effect_checked_roots_free(roots);
     effect_mark_check(baseline);
-    printf("ordered normal/panic cleanup uses retain registration identities and %zu failure boundaries PASS\n", sites);
+    printf("ordered cleanup uses on actual exits retain registration identities and %zu failure boundaries PASS\n", sites);
 }
 
 static void execution_origin_namespaces(void) {

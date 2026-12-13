@@ -7,7 +7,7 @@
  * xxir_view_liveness.inc.c - Finite backward borrowed demand and PHI edges
  *
  * KEY CONCEPT:
- *   Normal edge operands and protected entry demand are distinct CFG facts.
+ *   Each PHI input is live on the corresponding predecessor edge.
  */
 #include "xxir_view_liveness_internal.h"
 #include "xxir_view_loan_internal.h"
@@ -63,7 +63,7 @@ static XrXirStatus view_live_allocate(ViewLive *a) {
     if (!a->count) return XR_XIR_OK;
     a->words=a->count/64u+(a->count%64u!=0);
     uint64_t cells=((uint64_t)f->block_count*2u+3u)*a->words;
-    uint64_t bytes=(total+a->count)*sizeof(uint32_t)+(uint64_t)f->block_count*(8u*sizeof(uint32_t)+2u);
+    uint64_t bytes=(total+a->count)*sizeof(uint32_t)+(uint64_t)f->block_count*(6u*sizeof(uint32_t)+2u);
     if (bytes>SIZE_MAX || bytes>a->context->limits.frame_bytes ||
         cells>(a->context->limits.frame_bytes-bytes)/sizeof(uint64_t) || cells>SIZE_MAX/sizeof(uint64_t))
         return XR_XIR_BUDGET;
@@ -73,7 +73,7 @@ static XrXirStatus view_live_allocate(ViewLive *a) {
     XrXirStatus status=XR_XIR_OK;
     a->indices=xir_compile_alloc(a->context,(size_t)total*sizeof(*a->indices),&status);
     a->values=xir_compile_alloc(a->context,(size_t)a->count*sizeof(*a->values),&status);
-    a->graph=xir_type_copy_zero(a->context,f->block_count,8u*sizeof(*a->graph),&status,a->control);
+    a->graph=xir_type_copy_zero(a->context,f->block_count,6u*sizeof(*a->graph),&status,a->control);
     a->reachable=xir_type_copy_zero(a->context,f->block_count,1,&status,a->control);
     a->queued=xir_type_copy_zero(a->context,f->block_count,1,&status,a->control);
     a->storage=xir_type_copy_zero(a->context,(size_t)cells,sizeof(*a->storage),&status,a->control);
@@ -86,7 +86,7 @@ static XrXirStatus view_live_allocate(ViewLive *a) {
     }
     XR_CHECK(count==a->count,"borrowed demand inventory is immutable during analysis");
     a->queue=a->graph;a->heads=a->queue+f->block_count;
-    a->predecessors=a->heads+f->block_count;a->next=a->predecessors+(size_t)f->block_count*3u;
+    a->predecessors=a->heads+f->block_count;a->next=a->predecessors+(size_t)f->block_count*2u;
     a->inputs=a->storage;a->outputs=a->inputs+(size_t)f->block_count*a->words;
     a->current=a->outputs+(size_t)f->block_count*a->words;a->edge=a->current+a->words;a->after=a->edge+a->words;
     return XR_XIR_OK;
@@ -148,10 +148,8 @@ static XrXirStatus view_live_graph(ViewLive *a) {
         uint32_t b=a->queue[a->head++];if (a->head==f->block_count) a->head=0;
         --a->pending;a->queued[b]=0;const XrXirBlock *block=&f->blocks[b];
         const XrXirInstruction *term=&f->instructions[block->first+block->count-1u];
-        for (uint32_t e=0;e<3;++e) {
-
-            if (e<2 ? e>=affine_rules[term->op].edges : !block->panic) continue;
-            uint32_t target=e<2 ? term->targets[e] : block->panic;
+        for (uint32_t e=0;e<affine_rules[term->op].edges;++e) {
+            uint32_t target=term->targets[e];
             if (target>=f->block_count) return XR_XIR_BAD_STRUCTURE;
             uint32_t edge=a->edges++;a->predecessors[edge]=b;a->next[edge]=a->heads[target];a->heads[target]=edge;
             if (!a->reachable[target]) {a->reachable[target]=1;view_live_enqueue(a,target);}
@@ -164,9 +162,9 @@ static XrXirStatus view_live_graph(ViewLive *a) {
     }
     return XR_XIR_OK;
 }
-static XrXirStatus view_live_edge(ViewLive *a,uint32_t from,uint32_t target,bool panic) {
+static XrXirStatus view_live_edge(ViewLive *a,uint32_t from,uint32_t target) {
     XrXirStatus status=view_live_row(a,a->edge,a->inputs+(size_t)target*a->words,false);
-    if (status!=XR_XIR_OK || panic) return status;
+    if (status!=XR_XIR_OK) return status;
     const XrXirFunction *f=a->function;const XrXirBlock *block=&f->blocks[target];
     for (uint32_t i=block->first;i<block->first+block->count;++i) {
 
@@ -221,11 +219,9 @@ static XrXirStatus view_live_output(ViewLive *a,uint32_t b) {
     const XrXirInstruction *term=&a->function->instructions[block->first+block->count-1u];
 
     XrXirStatus cleared=view_live_row(a,a->current,NULL,false);if (cleared!=XR_XIR_OK) return cleared;
-    for (uint32_t e=0;e<3;++e) {
-
-        if (e<2 ? e>=affine_rules[term->op].edges : !block->panic) continue;
-        uint32_t target=e<2 ? term->targets[e] : block->panic;
-        XrXirStatus status=view_live_edge(a,b,target,e==2);
+    for (uint32_t e=0;e<affine_rules[term->op].edges;++e) {
+        uint32_t target=term->targets[e];
+        XrXirStatus status=view_live_edge(a,b,target);
         if (status==XR_XIR_OK) status=view_live_row(a,a->current,a->edge,true);
         if (status!=XR_XIR_OK) return status;
     }
@@ -285,13 +281,11 @@ static XrXirStatus view_live_visit(ViewLive *a) {
             status=view_live_emit(a,&event);if (status!=XR_XIR_OK) return status;
         }
         const XrXirInstruction *term=&f->instructions[block->first+block->count-1u];
-        for (uint32_t e=0;e<3;++e) {
-
-            if (e<2 ? e>=affine_rules[term->op].edges : !block->panic) continue;
-            uint32_t target=e<2 ? term->targets[e] : block->panic;
-            status=view_live_edge(a,b,target,e==2);if (status!=XR_XIR_OK) return status;
+        for (uint32_t e=0;e<affine_rules[term->op].edges;++e) {
+            uint32_t target=term->targets[e];
+            status=view_live_edge(a,b,target);if (status!=XR_XIR_OK) return status;
             a->location.instruction=block->first+block->count-1u;
-            event=(XrXirViewLiveEvent){.kind=XR_XIR_VIEW_LIVE_EDGE,.instruction=a->location.instruction,.target=target,.panic=e==2,
+            event=(XrXirViewLiveEvent){.kind=XR_XIR_VIEW_LIVE_EDGE,.instruction=a->location.instruction,.target=target,
                 .before={.bits=a->outputs+(size_t)b*a->words},.after={.bits=a->edge}};
             status=view_live_emit(a,&event);if (status!=XR_XIR_OK) return status;
         }

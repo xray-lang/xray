@@ -30,40 +30,40 @@ fill(ref holder.bytes)
 assert(__timingSafeEqualBytes(saved, [11, 11, 11, 11]))
 var empty: Array<u8> = []
 fill(ref empty)
-assertEqual(len(empty), 0)
+try! expectEqual(len(empty), 0)
 assert(__timingSafeEqualBytes(empty, empty))
 var input = "a-b"
 var calls: i64 = 0
 fn separator() -> string { input = "changed"; calls += 1; return "-" }
 var snapshot = try! input.split(separator())
-assertEqual(snapshot[0], "a")
-assertEqual(snapshot[1], "b")
-assertEqual(input, "changed")
-assertEqual(calls, 1)
+try! expectEqual(snapshot[0], "a")
+try! expectEqual(snapshot[1], "b")
+try! expectEqual(input, "changed")
+try! expectEqual(calls, 1)
 var none = try! "".split(":")
-assertEqual(len(none), 1)
-assertEqual(none[0], "")
+try! expectEqual(len(none), 1)
+try! expectEqual(none[0], "")
 var edges = try! ":a::".split(":")
-assertEqual(edges, ["", "a", "", ""])
+try! expectEqual(edges, ["", "a", "", ""])
 var unicode = try! "a你😀b你😀".split("你😀")
-assertEqual(unicode, ["a", "b", ""])
+try! expectEqual(unicode, ["a", "b", ""])
 var nul = try! "A\0B\0".split("\0")
-assertEqual(nul, ["A", "B", ""])
+try! expectEqual(nul, ["A", "B", ""])
 var combining = try! "é".split("é")
-assertEqual(combining, ["é"])
+try! expectEqual(combining, ["é"])
 var alias = edges
 edges[0] = "new"
-assertEqual(alias[0], "")
+try! expectEqual(alias[0], "")
 var events: i64 = 0
 fn receiver() -> string { events = events * 10 + 1; return "a" }
 fn emptySeparator() -> string { events = events * 10 + 2; return "" }
 var caught = false
 try { receiver().split(emptySeparator()) } catch (e: StringPatternError) {
-    assertEqual(e.toString(), "StringPatternError.EmptyPattern")
+    try! expectEqual(e.toString(), "StringPatternError.EmptyPattern")
     caught = true
 }
 assert(caught)
-assertEqual(events, 12)
+try! expectEqual(events, 12)
 events = 0
 fn badSeparator() throws(CryptoError) -> string {
     events = events * 10 + 2
@@ -72,5 +72,5 @@ fn badSeparator() throws(CryptoError) -> string {
 caught = false
 try { receiver().split(badSeparator()) } catch (e: CryptoError) { caught = true }
 assert(caught)
-assertEqual(events, 12)
+try! expectEqual(events, 12)
 print(42)

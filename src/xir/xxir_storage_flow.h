@@ -60,8 +60,6 @@ typedef struct XirStorageApplication {
     XirExecutionPort port, outcome;
     uint8_t protocol;
     uint32_t first, count;
-    bool after_panic;
-    uint32_t cleanup_handler;
     /* A relative call viewed in one actual parent frame. It is a context,
      * not an additional execution site or an additional possible caller. */
     bool context_only;

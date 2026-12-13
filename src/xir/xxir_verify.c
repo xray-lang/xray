@@ -10,9 +10,7 @@
  * KEY CONCEPT:
  *   Structural admission precedes graph traversal. Dominance is checked from
  *   control flow, never inferred from the order of blocks in storage.
- *   A protected block may fault before any of its instructions completes, so
- *   its panic edge leaves from the block's start: a handler sees only values
- *   that strictly dominate every block it protects.
+ *   Only explicit terminator edges can transfer control to another block.
  */
 
 #include "../hir/xhir_escape.h"
@@ -92,7 +90,6 @@ typedef struct Graph {
     uint32_t *owner;
     uint32_t *queue;
     uint32_t *head;
-    uint32_t *fault_head;
     uint32_t *predecessor;
     uint32_t *next;
     uint8_t *reachable;
@@ -741,8 +738,7 @@ static XrXirStatus function_shape(const XrXirFunction *function, XrXirStage stag
         context->location.block = b;
         const XrXirBlock *block = &function->blocks[b];
         if (!block->count || block->first != end ||
-            block->count > function->instruction_count - end ||
-            block->panic >= function->block_count || (block->panic && (block->panic == b || !b)))
+            block->count > function->instruction_count - end)
             return XR_XIR_BAD_STRUCTURE;
         end += block->count;
         for (uint32_t i = block->first; i < end; ++i) {
@@ -785,9 +781,9 @@ static XrXirStatus graph_allocate(Graph *graph, const XrXirFunction *function,
     uint64_t blocks = function->block_count;
     graph->words = (uint32_t) ((blocks + 63) / 64);
     uint64_t bytes = (uint64_t) function->instruction_count * sizeof(uint32_t) +
-        blocks * (9 * sizeof(uint32_t) + sizeof(uint8_t)) +
+        blocks * (6 * sizeof(uint32_t) + sizeof(uint8_t)) +
         (blocks + 1) * graph->words * sizeof(uint64_t);
-    if ((bytes > SIZE_MAX) || bytes > SIZE_MAX || blocks > UINT32_MAX / 3)
+    if (bytes > SIZE_MAX || blocks > UINT32_MAX / 2)
         return XR_XIR_BUDGET;
     /* Wider arrays come first for alignment. A new function gets no facts
      * from its predecessor, even when their storage has the same shape. */
@@ -806,10 +802,9 @@ static XrXirStatus graph_allocate(Graph *graph, const XrXirFunction *function,
     graph->owner = (uint32_t *) (graph->meet + graph->words);
     graph->queue = graph->owner + function->instruction_count;
     graph->head = graph->queue + blocks;
-    graph->fault_head = graph->head + blocks;
-    graph->predecessor = graph->fault_head + blocks;
-    graph->next = graph->predecessor + blocks * 3;
-    graph->reachable = (uint8_t *) (graph->next + blocks * 3);
+    graph->predecessor = graph->head + blocks;
+    graph->next = graph->predecessor + blocks * 2;
+    graph->reachable = (uint8_t *) (graph->next + blocks * 2);
     /* Only these bytes are read before current graph construction writes them.
      * Every owner, edge, nonentry dominator and meet row is assigned in full.
      * The entry queue slot and all words of its dominator row start afresh. */
@@ -828,7 +823,7 @@ static const XrXirInstruction *terminator(const XrXirFunction *function, uint32_
 static XrXirStatus graph_connect(Graph *graph, const XrXirFunction *function) {
     uint32_t edge = 0;
     for (uint32_t b = 0; b < function->block_count; ++b)
-        graph->head[b] = graph->fault_head[b] = UINT32_MAX;
+        graph->head[b] = UINT32_MAX;
     for (uint32_t b = 0; b < function->block_count; ++b) {
         const XrXirBlock *block = &function->blocks[b];
 
@@ -841,11 +836,6 @@ static XrXirStatus graph_connect(Graph *graph, const XrXirFunction *function) {
             graph->next[edge] = graph->head[target];
             graph->head[target] = edge++;
         }
-        if (block->panic) {
-            graph->predecessor[edge] = b;
-            graph->next[edge] = graph->fault_head[block->panic];
-            graph->fault_head[block->panic] = edge++;
-        }
     }
     uint32_t front = 0, count = 1;
     graph->reachable[0] = 1;
@@ -853,8 +843,8 @@ static XrXirStatus graph_connect(Graph *graph, const XrXirFunction *function) {
 
         uint32_t block = graph->queue[front++];
         const XrXirInstruction *op = terminator(function, block);
-        for (uint32_t i = 0; i <= op_rules[op->op].edges; ++i) {
-            uint32_t target = i < op_rules[op->op].edges ? op->targets[i] : function->blocks[block].panic;
+        for (uint32_t i = 0; i < op_rules[op->op].edges; ++i) {
+            uint32_t target = op->targets[i];
             if (target && !graph->reachable[target]) {
                 graph->reachable[target] = 1;
                 graph->queue[count++] = target;
@@ -885,9 +875,9 @@ static XrXirStatus graph_reverse_postorder(Graph *graph, const XrXirFunction *fu
         if (block >= function->block_count) return XR_XIR_BAD_STRUCTURE;
         const XrXirInstruction *op = terminator(function, block);
         uint32_t target = 0;
-        for (uint32_t i = 0; i <= op_rules[op->op].edges; ++i) {
+        for (uint32_t i = 0; i < op_rules[op->op].edges; ++i) {
 
-            target = i < op_rules[op->op].edges ? op->targets[i] : function->blocks[block].panic;
+            target = op->targets[i];
             if (target >= function->block_count) return XR_XIR_BAD_STRUCTURE;
             if (target && graph->reachable[target] == 1) break;
             target = 0;
@@ -936,14 +926,6 @@ static XrXirStatus graph_dominators(Graph *graph, const XrXirFunction *function)
                 size_t offset = (size_t) graph->predecessor[edge] * graph->words;
                 for (uint32_t w = 0; w < graph->words; ++w)
                     graph->meet[w] &= graph->dominators[offset + w];
-            }
-            for (uint32_t edge = graph->fault_head[b]; edge != UINT32_MAX; edge = graph->next[edge]) {
-
-                uint32_t from = graph->predecessor[edge];
-                size_t offset = (size_t) from * graph->words;
-                for (uint32_t w = 0; w < graph->words; ++w)
-                    graph->meet[w] &= graph->dominators[offset + w] &
-                        ~(w == from / 64 ? UINT64_C(1) << (from % 64) : 0);
             }
             graph->meet[b / 64] |= UINT64_C(1) << (b % 64);
             size_t offset = (size_t) b * graph->words;
@@ -1210,7 +1192,6 @@ static XrXirStatus class_uses(const Graph *graph, const XrXirFunction *function,
 
 #include "xxir_invoke_verify.inc.c"
 #include "xxir_error_verify.inc.c"
-#include "xxir_panic_verify.inc.c"
 #include "xxir_tuple_verify.inc.c"
 #include "xxir_fixed_array_verify.inc.c"
 #include "xxir_atomic_verify.inc.c"
@@ -1673,8 +1654,6 @@ static XrXirStatus verify_function(const XrXirFunction *function, XrXirStage sta
         status = graph_dominators(&graph, function);
     if (status == XR_XIR_OK)
         status = invoke_edges(&graph, function, context);
-    if (status == XR_XIR_OK)
-        status = panic_edges(&graph, function, context);
     if (status == XR_XIR_OK)
         status = cleanup_frontiers(&graph, function, context);
     if (status == XR_XIR_OK)

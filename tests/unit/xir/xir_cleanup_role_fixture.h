@@ -16,8 +16,8 @@ static XrXirArtifact *cleanup_role_fixture(const XrXirCompileContext *context) {
         {XR_XIR_CALL, XR_XIR_UNIT, {0}, {0}, 2, {1, 1}},
         {XR_XIR_CONST_INT, XR_XIR_I64, {0}, {0}, 0, {0}},
         {XR_XIR_RETURN, XR_XIR_UNIT, {2}, {0}, 0, {0}}};
-    XrXirBlock one = {0, 1, 0, 0}, four = {0, 4, 0, 0};
-    XrXirBlock registration_blocks[] = {{0, 1, 0, 0}, {1, 1, 0, 1}};
+    XrXirBlock one = {.count=1}, four = {.count=4};
+    XrXirBlock registration_blocks[] = {{.count=1}, {.first=1,.count=1,.frontier=1}};
     XrXirInstruction owner_ops[] = {
         {XR_XIR_CLEANUP_REGISTER, XR_XIR_UNIT, {0}, {1}, 3, {0, 1}},
         {XR_XIR_RETURN, XR_XIR_UNIT, {0}, {0}, 0, {0}}};

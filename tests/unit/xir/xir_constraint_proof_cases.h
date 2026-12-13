@@ -277,7 +277,7 @@ static void constraint_proof_interface_identity_cases(void) {
 static void constraint_proof_scalar_signatures(void) {
     const XrXirType invalid[] = {(XrXirType)XR_XIR_TYPE_PARAMETER_BASE,
         (XrXirType)XR_XIR_CONSTRUCTED_TYPE_BASE,(XrXirType)UINT32_MAX};
-    XrXirBlock block = {0,1,0,0};
+    XrXirBlock block = {.count=1};
     XrXirInstruction op = {XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}};
     for (uint32_t i = 0; i < 1 + 2*sizeof(invalid)/sizeof(*invalid); ++i) {
         XrXirType parameter = XR_XIR_I64;
@@ -302,7 +302,7 @@ static void constraint_proof_scalar_generic_forwarding(void) {
     XrXirInstruction forwarding[] = {
         {XR_XIR_CALL,(XrXirType)XR_XIR_TYPE_PARAMETER_BASE,{0,1},{0},0,{0,1}},
         {XR_XIR_RETURN,XR_XIR_UNIT,{1},{0},0,{0}}};
-    XrXirBlock leaf = {0,1,0,0}, body = {0,2,0,0};
+    XrXirBlock leaf = {.count=1}, body = {.count=2};
     XrXirFunction functions[] = {
         {"identity",8,&parameter,1,parameter,&leaf,1,&identity,1,NULL,0,.error_type=XR_XIR_NEVER},
         {"forward",7,&parameter,1,parameter,&body,1,forwarding,2,&operand,1,.error_type=XR_XIR_NEVER}};
@@ -319,7 +319,7 @@ static void constraint_proof_scalar_slot_sharing(void) {
     XrXirInstruction op = {XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}};
     XrXirInstruction entry[] = {{XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},41,{0}},
         {XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}}};
-    XrXirBlock block = {0,1,0,0}, main_block = {0,2,0,0};
+    XrXirBlock block = {.count=1}, main_block = {.count=2};
     XrXirFunction functions[] = {
         {"provider_init",13,NULL,0,XR_XIR_UNIT,&block,1,&op,1,NULL,0,.error_type=XR_XIR_NEVER},
         {"root_init",9,NULL,0,XR_XIR_UNIT,&block,1,&op,1,NULL,0,.error_type=XR_XIR_NEVER},
@@ -330,17 +330,17 @@ static void constraint_proof_scalar_slot_sharing(void) {
     XrXirSlot slot = {1,XR_XIR_ERROR,0};
     XrXirDeclarations declarations = {.modules=modules, .module_count=2, .functions=identities, .slots=&slot, .slot_count=1, .literals=NULL, .literal_count=0, .root_module=1, .entry_function=2, .implementations=NULL, .map_literals=NULL, .map_literal_count=0};
     XrXirModule module = {XR_XIR_BUILT,functions,3,&declarations,NULL,NULL,NULL, XR_XIR_PROGRAM, NULL};
-    /* Declaration obligations precede initializer execution. Error and PanicInfo
-     * are valid owned slot types, but neither can be shared from another module. */
+    /* Declaration obligations precede initializer execution. An Error slot
+     * requires its own module. Rune and String are shareable. */
     for (uint32_t type = 0; type < 3; ++type) for (uint32_t owner = 0; owner < 2; ++owner) {
-        slot.type = type == 0 ? XR_XIR_ERROR : type == 1 ? XR_XIR_PANIC_INFO : XR_XIR_STRING;
+        slot.type = type == 0 ? XR_XIR_ERROR : type == 1 ? XR_XIR_RUNE : XR_XIR_STRING;
         slot.module = owner;
         XrXirCompileContext budget = interface_context_default();
         CHECK(xr_xir_compile_declarations_verify(&budget, &declarations, NULL, 3, module.linkage_kind, NULL)==XR_XIR_OK);
         for (uint32_t f = 0; f < 3; ++f)
             CHECK(xr_xir_compile_type_expression_shape(&budget, NULL, functions[f].result, 0)==XR_XIR_OK);
         CHECK(xr_xir_compile_module_constraints_verify(&budget, &module)==
-            (owner == 1 || type == 2 ? XR_XIR_OK : XR_XIR_BAD_TYPE));
+            (owner == 1 || type != 0 ? XR_XIR_OK : XR_XIR_BAD_TYPE));
         CHECK(stage_stats(&budget).held_bytes == stage_owner_baseline.held_bytes && interface_live == stage_owner_count);
     }
 }

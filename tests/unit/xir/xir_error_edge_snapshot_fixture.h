@@ -11,7 +11,7 @@
 #include "xir/xxir_nominal.h"
 enum { EE_ENUM=256, EE_CELL=257, EE_SCALARS=512, EE_BLOCKS=32, EE_MAX_OPS=576 };
 typedef enum EdgeCase {
-    EE_JUMP, EE_BRANCH, EE_FILTER, EE_INVOKE, EE_CLEANUP, EE_PANIC,
+    EE_JUMP, EE_BRANCH, EE_FILTER, EE_INVOKE, EE_CLEANUP, EE_CLEANUP_ERROR,
     EE_TEMPORARY, EE_PHI, EE_BULK
 } EdgeCase;
 typedef struct EdgeFixture {
@@ -47,13 +47,15 @@ static void ee_cleanup_fixture(EdgeFixture *f, EdgeCase mode, bool snapshot) {
     f->blocks[0]=(XrXirBlock){.count=5};f->blocks[1]=(XrXirBlock){.first=5,.count=1,.frontier=5};
     f->blocks[2]=(XrXirBlock){.first=6,.count=2};
     f->functions[1].block_count=3;f->functions[1].instruction_count=8;
-    if (mode==EE_PANIC) {
-        f->subject[5].targets[0]=3;f->blocks[1].panic=2;
-        f->subject[6]=(XrXirInstruction){.op=XR_XIR_PANIC_CATCH};
+    if (mode==EE_CLEANUP_ERROR) {
+        /* Carry the pre-cleanup Error through the exit while cleanup mutates
+         * the Cell. Both the snapshot and a fresh read can be rethrown. */
+        f->functions[1].error_type=XR_XIR_ERROR;
+        f->subject[5]=(XrXirInstruction){.op=XR_XIR_CLEANUP_ERROR,.args={5},.targets={2}};
+        f->subject[6]=(XrXirInstruction){.op=XR_XIR_INVOKE_ERROR,.type=XR_XIR_ERROR,.immediate=5};
         f->subject[7]=(XrXirInstruction){.op=XR_XIR_CELL_READ,.type=(XrXirType)EE_ENUM,.args={3}};
-        f->subject[8]=(XrXirInstruction){.op=XR_XIR_THROW,.args={snapshot?5u:9u}};
-        f->subject[9]=f->init;f->blocks[2].count=3;f->blocks[3]=(XrXirBlock){.first=9,.count=1};
-        f->functions[1].block_count=4;f->functions[1].instruction_count=10;
+        f->subject[8]=(XrXirInstruction){.op=XR_XIR_THROW,.args={snapshot?8u:9u}};
+        f->blocks[2].count=3;f->functions[1].instruction_count=9;
     }
 }
 static void ee_phi_fixture(EdgeFixture *f) {
@@ -156,7 +158,7 @@ static void ee_fixture(EdgeFixture *f, EdgeCase mode, bool snapshot) {
         f->subject[9]=(XrXirInstruction){.op=XR_XIR_THROW,.args={snapshot?5u:10u}};
         f->blocks[1].count=5;f->functions[1].instruction_count=10;
     }
-    if (mode==EE_CLEANUP || mode==EE_PANIC) ee_cleanup_fixture(f,mode,snapshot);
+    if (mode==EE_CLEANUP || mode==EE_CLEANUP_ERROR) ee_cleanup_fixture(f,mode,snapshot);
     if (mode==EE_PHI) ee_phi_fixture(f);
     if (mode==EE_BULK) ee_bulk_fixture(f);
 }

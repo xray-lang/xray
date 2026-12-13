@@ -98,7 +98,7 @@ static void check_declaration_packet(const XrXirCompileContext *work,XrXirType e
     NeverFixture *producer=xr_malloc(sizeof(*producer));
     CHECK(producer);
     fixture_init(producer);
-    const XrXirBlock block={0,1,0,0};
+    const XrXirBlock block={.count=1};
     const XrXirInstruction op={XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}};
     XrXirFunction function={.name="declared",.name_length=8,.result=XR_XIR_UNIT,
         .blocks=&block,.block_count=1,.instructions=&op,.instruction_count=1};
@@ -171,7 +171,7 @@ static void check_declaration_packet(const XrXirCompileContext *work,XrXirType e
 }
 
 static void check_generic_error_argument(const XrXirCompileContext *work) {
-    const XrXirBlock blocks[2]={{0,2,0,0},{0,1,0,0}};
+    const XrXirBlock blocks[2]={{.count=2},{.count=1}};
     const XrXirInstruction caller[]={
         {XR_XIR_CALL,XR_XIR_UNIT,{0},{0},1,{0,1}},
         {XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}}};
@@ -214,7 +214,7 @@ static void check_generic_error_argument(const XrXirCompileContext *work) {
 }
 
 static void check_generic_declaration(const XrXirCompileContext *work) {
-    const XrXirBlock blocks[2]={{0,2,0,0},{0,1,0,0}};
+    const XrXirBlock blocks[2]={{.count=2},{.count=1}};
     const XrXirInstruction caller[]={
         {XR_XIR_CALL,XR_XIR_UNIT,{0},{0},1,{0,1}},
         {XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}}};
@@ -266,7 +266,7 @@ static void check_lowered_error_remap(const XrXirCompileContext *work) {
     nodes[0].parameter_span=1;
     nodes[0].nominal.arguments=&parameter;
     fixture.types.nodes=nodes;fixture.types.count=2;
-    const XrXirBlock blocks[3]={{0,1,0,0},{0,3,0,0},{0,1,0,0}};
+    const XrXirBlock blocks[3]={{.count=1},{.count=3},{.count=1}};
     const XrXirInstruction caller[]={
         {XR_XIR_CALL,XR_XIR_UNIT,{0},{0},2,{0,1}},
         {XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},0,{0}},
@@ -597,7 +597,7 @@ static void check_imported_default(const XrXirCompileContext *work,bool wide) {
     request.session=session;request.entry_path=root;request.linkage_kind=XR_XIR_PROGRAM;request.libraries=catalog;
     if (!wide) {
         char redundant[]="import {raw} from \"./lib\"\n"
-            "export fn fromDefault(x:i64=raw())->i64{return x}\ntry fromDefault()\n";
+            "export fn fromDefault(x:i64=raw())->i64{return x}\nvar result = try? fromDefault()\n";
         input=(XrXirSourceText){"root.xr",redundant,sizeof(redundant)-1};
         XrXirStatus rejected=xr_xir_compile_source_check_text(&request,&input,&source,&diagnostic,NULL);
         CHECK(rejected==XR_XIR_BAD_TYPE && diagnostic.status==rejected && !source.checked && !source.snapshot);
@@ -609,7 +609,7 @@ static void check_imported_default(const XrXirCompileContext *work,bool wide) {
     }
     char consumer[256];
     int length=snprintf(consumer,sizeof(consumer),"import {raw} from \"./lib\"\n"
-        "export fn fromDefault(x:i64=%sraw())->i64{return x}\n%sfromDefault()\n",wide?"try ":"",wide?"try ":"");
+        "export fn fromDefault(x:i64=raw())->i64{return x}\nfromDefault()\n");
     CHECK(length>0 && (size_t)length<sizeof(consumer));
     input=(XrXirSourceText){"root.xr",consumer,(size_t)length};
     XrXirStatus status=xr_xir_compile_source_check_text(&request,&input,&source,&diagnostic,NULL);
@@ -711,7 +711,9 @@ static void check_catch_binding_names(const XrXirCompileContext *work) {
         {"catch (error)",true,false},
         {"catch (Fault: Fault)",true,false},
         {"catch (Fault.Bad)",true,false},
-        {"catch panic (P)",true,false},
+        {"catch panic (P)",false,false},
+        {"catch panic",false,false},
+        {"catch (panic)",true,false},
         {"catch (\xCE\xB4)",true,false},
         {"catch (\xCE\xA2)",true,false},
         {"catch (_Fault)",true,false},
@@ -719,7 +721,8 @@ static void check_catch_binding_names(const XrXirCompileContext *work) {
     };
     for (size_t i=0;i<sizeof(cases)/sizeof(cases[0]);++i) {
         char text[256];
-        const char *body=cases[i].redundant || !strncmp(cases[i].clause,"catch panic",11)?"":"throw Fault.Bad";
+        bool panic_clause=!strncmp(cases[i].clause,"catch panic",11);
+        const char *body=cases[i].redundant || panic_clause?"":"throw Fault.Bad";
         int length=snprintf(text,sizeof(text),
             "enum Fault { Bad }\nfn caller() {\n    try {%s} %s {}\n}\n",body,cases[i].clause);
         CHECK(length>0 && (size_t)length<sizeof(text));
@@ -740,7 +743,10 @@ static void check_catch_binding_names(const XrXirCompileContext *work) {
             CHECK(status==XR_XIR_BAD_TYPE && diagnostic.status==status);
             CHECK(!result.checked && !result.snapshot);
             CHECK(diagnostic.line==3);
-            if (cases[i].redundant) {
+            if (panic_clause) {
+                CHECK(diagnostic.column==18);
+                CHECK(!strcmp(diagnostic.message,"E0337: panic cannot be caught"));
+            } else if (cases[i].redundant) {
                 CHECK(strncmp(diagnostic.message,"E0336:",6)==0);
                 CHECK(strstr(diagnostic.message,"try body has no business-error source"));
             } else {

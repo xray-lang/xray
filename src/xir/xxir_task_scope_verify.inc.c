@@ -64,9 +64,9 @@ static XrXirStatus task_scope_between(const Graph *graph,const XrXirFunction *fu
     uint32_t front=0,count=1;scratch->queue[0]=scratch->states;bool reached=false;
     while(front<count) {
         XrXirStatus status=xir_receive_step(control,&steps);if(status!=XR_XIR_OK)return status;
-        uint32_t state=scratch->queue[front++],block=state==scratch->states?graph->owner[use]:state/2;
+        uint32_t state=scratch->queue[front++],block=state==scratch->states?graph->owner[use]:state;
         const XrXirBlock *range=function->blocks+block;
-        uint32_t end=state==scratch->states?use:state%2?range->first:range->first+range->count;
+        uint32_t end=state==scratch->states?use:range->first+range->count;
         bool found=false;
         for(uint32_t i=end;i>range->first;) {
             --i;status=xir_receive_step(control,&steps);if(status!=XR_XIR_OK)return status;
@@ -84,13 +84,12 @@ static XrXirStatus task_scope_between(const Graph *graph,const XrXirFunction *fu
         }
         if(found)continue;
         bool predecessor=false;
-        for(uint32_t fault=0;fault<2;++fault)
-            for(uint32_t edge=fault?graph->fault_head[block]:graph->head[block];edge!=UINT32_MAX;edge=graph->next[edge]) {
-                status=xir_receive_step(control,&steps);if(status!=XR_XIR_OK)return status;
-                uint32_t incoming=graph->predecessor[edge]*2+fault;predecessor=true;
-                if(scratch->seen[incoming])continue;
-                scratch->seen[incoming]=1;scratch->queue[count++]=incoming;
-            }
+        for(uint32_t edge=graph->head[block];edge!=UINT32_MAX;edge=graph->next[edge]) {
+            status=xir_receive_step(control,&steps);if(status!=XR_XIR_OK)return status;
+            uint32_t incoming=graph->predecessor[edge];predecessor=true;
+            if(scratch->seen[incoming])continue;
+            scratch->seen[incoming]=1;scratch->queue[count++]=incoming;
+        }
         if(!predecessor)return XR_XIR_BAD_VALUE;
     }
     return reached?XR_XIR_OK:XR_XIR_BAD_VALUE;
@@ -139,8 +138,8 @@ static XrXirStatus task_scope_uses(const Graph *graph,const XrXirFunction *funct
         present|=function->instructions[i].op==XR_XIR_SCOPE_BEGIN;
     }
     if(!present)return XR_XIR_OK;
-    if(function->block_count>(UINT32_MAX-1)/2)return XR_XIR_OVERFLOW;
-    uint32_t states=function->block_count*2;
+    if(function->block_count==UINT32_MAX)return XR_XIR_OVERFLOW;
+    uint32_t states=function->block_count;
     if((uint64_t)states+1>SIZE_MAX/(sizeof(uint32_t)+1))return XR_XIR_OVERFLOW;
     size_t bytes=((size_t)states+1)*(sizeof(uint32_t)+1);
     if(context->graph_capacity>context->remaining.limits.frame_bytes||

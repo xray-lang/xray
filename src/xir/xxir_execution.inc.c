@@ -57,8 +57,6 @@ static XirExecutionSite execution_cleanup_site(const EffectCheckedRoots *roots, 
     site.block = use->block;
     site.order = use->order;
     site.port = use->port;
-    site.after_panic = use->after_panic;
-    site.cleanup_handler = use->handler;
     site.registration = use->registration;
     return site;
 }

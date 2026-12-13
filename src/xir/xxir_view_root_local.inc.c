@@ -22,7 +22,7 @@ static XrXirStatus view_root_local_unknown(ViewRootLocal *l) {
     return view_root_emit(l->query,(ViewOriginPair){l->function,l->slot},
         (ViewOriginPair){l->context.first|1u,l->context.second},XR_XIR_VIEW_ROOT_UNRESOLVED);
 }
-static XrXirStatus view_root_local_scan(ViewRootLocal *l,uint32_t block,uint32_t cutoff,bool prefixes,bool *closed) {
+static XrXirStatus view_root_local_scan(ViewRootLocal *l,uint32_t block,uint32_t cutoff,bool *closed) {
     *closed=false;const XrXirBlock *span=l->body->blocks+block;
     if (cutoff<span->first || cutoff-span->first>span->count) return XR_XIR_BAD_STRUCTURE;
     for (uint32_t i=cutoff;i>span->first;) {
@@ -39,9 +39,7 @@ static XrXirStatus view_root_local_scan(ViewRootLocal *l,uint32_t block,uint32_t
         XrXirStatus status=initialized?view_root_push(l->query,l->function,value,l->context.first,l->context.second):
             view_root_local_unknown(l);
         if (status!=XR_XIR_OK) return status;
-        /* A normal observation stops at its most recent definition. A panic
-         * observation also includes every earlier protected prefix. */
-        if (!prefixes) {*closed=true;return XR_XIR_OK;}
+        *closed=true;return XR_XIR_OK;
     }
     return XR_XIR_OK;
 }
@@ -54,10 +52,9 @@ static XrXirStatus view_root_local_predecessors(ViewRootLocal *l,uint32_t block)
         const XrXirInstruction *end=l->body->instructions+source->first+source->count-1u;
         bool normal=false;
         for (uint32_t e=0;e<view_root_local_edges[end->op];++e) normal|=end->targets[e]==block;
-        for (uint32_t prefix=0;prefix<2;++prefix) {
-            if (prefix?(!source->panic || source->panic!=block):!normal) continue;
+        if (normal) {
             uint32_t ignored=0;found=true;
-            XrXirStatus status=view_root_intern(c,&l->tasks,(ViewOriginPair){b,prefix},&ignored);
+            XrXirStatus status=view_root_intern(c,&l->tasks,(ViewOriginPair){b,0},&ignored);
             if (status!=XR_XIR_OK) return status;
         }
     }
@@ -78,12 +75,12 @@ static XrXirStatus view_root_local_at(ViewRootQuery *q,ViewOriginPair site,uint3
         if (instruction>=span->first && instruction-span->first<span->count) block=b;
     }
     if (status==XR_XIR_OK && block==UINT32_MAX) status=XR_XIR_BAD_STRUCTURE;
-    if (status==XR_XIR_OK) status=view_root_local_scan(&l,block,instruction,false,&closed);
+    if (status==XR_XIR_OK) status=view_root_local_scan(&l,block,instruction,&closed);
     if (status==XR_XIR_OK && !closed) status=view_root_local_predecessors(&l,block);
     for (uint32_t i=0;i<l.tasks.count && status==XR_XIR_OK;++i) {
         /* Parent root interning may grow independently of this copied task. */
         ViewOriginPair task=l.tasks.pairs[i];const XrXirBlock *span=body->blocks+task.first;
-        status=view_root_local_scan(&l,task.first,span->first+span->count,task.second!=0,&closed);
+        status=view_root_local_scan(&l,task.first,span->first+span->count,&closed);
         if (status==XR_XIR_OK && !closed) status=view_root_local_predecessors(&l,task.first);
     }
     view_root_set_drop(c,&l.tasks);

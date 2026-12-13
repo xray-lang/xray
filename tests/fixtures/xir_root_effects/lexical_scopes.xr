@@ -40,10 +40,17 @@ fn lexicalView(seed: i64) -> i64 {
     return seed
 }
 
-fn lexicalPanic(seed: i64) -> i64 {
+enum LexicalFailure { Bad }
+
+fn lexicalRequire(seed: i64) throws(LexicalFailure) -> i64 {
+    if (seed < 0) { throw LexicalFailure.Bad }
+    return seed + 1
+}
+
+fn lexicalError(seed: i64) throws(LexicalFailure) -> i64 {
     defer { print(seed) }
-    try { const inner = seed + 1; assert(seed > 0, "seed"); return inner }
-    catch panic { return seed }
+    try { const inner = lexicalRequire(seed); assert(seed > 0, "seed"); return inner }
+    catch (e: LexicalFailure) { throw e }
 }
 
 fn lexicalPlanned(value: i64) -> i64 { return match (value) { 0 => 1, _ => value, } }

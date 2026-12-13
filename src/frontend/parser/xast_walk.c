@@ -804,7 +804,7 @@ static bool write_payload(const AstNode *n, SigBuf *s) {
                 const XrCatchClause *c =
                     n->as.try_catch.catch_clauses ? n->as.try_catch.catch_clauses[i] : NULL;
                 sig_name(s, "var", c ? c->var_name : NULL);
-                sig_add(s, " panic=%d", c && c->is_panic ? 1 : 0);
+                if (c && c->forbidden_header) sig_add(s, " invalid-header");
             }
             return true;
 

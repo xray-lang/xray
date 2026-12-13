@@ -45,8 +45,7 @@ typedef enum XirLexicalPositionKind {
     XIR_LEXICAL_BEFORE,
     XIR_LEXICAL_AFTER,
     XIR_LEXICAL_NORMAL_EDGE,
-    XIR_LEXICAL_ERROR_EDGE,
-    XIR_LEXICAL_PANIC_EDGE
+    XIR_LEXICAL_ERROR_EDGE
 } XirLexicalPositionKind;
 
 typedef enum XirLexicalEventKind {
@@ -56,7 +55,6 @@ typedef enum XirLexicalEventKind {
     XIR_LEXICAL_BREAK,
     XIR_LEXICAL_CONTINUE,
     XIR_LEXICAL_THROW,
-    XIR_LEXICAL_PANIC,
     XIR_LEXICAL_BIND,
     XIR_LEXICAL_REPLACE,
     XIR_LEXICAL_TAKE,

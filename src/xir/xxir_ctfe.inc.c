@@ -152,7 +152,7 @@ static XrXirCtfeStatus ctfe_admit(const XrXirArtifact *artifact, uint32_t select
     for (uint32_t b = 0; b < body->block_count; ++b) {
 
         const XrXirBlock *block = &body->blocks[b];
-        if (block->panic || block->frontier) return XR_XIR_CTFE_NOT_LEAF;
+        if (block->frontier) return XR_XIR_CTFE_NOT_LEAF;
     }
     for (uint32_t i = 0; i < body->instruction_count; ++i) {
 

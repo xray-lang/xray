@@ -157,13 +157,12 @@ static void checked_function(CheckedCursor *c, XrXirFunction *f) {
     }
     f->result = (XrXirType) checked_u32(c, (uint32_t) f->result);
     f->error_type = (XrXirType) checked_u32(c, (uint32_t) f->error_type);
-    f->block_count = checked_count(c, f->block_count, &c->structural.blocks, 16);
-    XrXirBlock *blocks = checked_array(c, f->blocks, f->block_count, sizeof(*blocks), 16);
+    f->block_count = checked_count(c, f->block_count, &c->structural.blocks, 12);
+    XrXirBlock *blocks = checked_array(c, f->blocks, f->block_count, sizeof(*blocks), 12);
     f->blocks = blocks;
     for (uint32_t i = 0; i < f->block_count && c->status == XR_XIR_OK; ++i) {
         XrXirBlock b = blocks[i];
         b.first = checked_u32(c, b.first); b.count = checked_u32(c, b.count);
-        b.panic = checked_u32(c, b.panic);
         b.frontier = checked_u32(c, b.frontier);
         if (c->reading) blocks[i] = b;
     }

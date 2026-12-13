@@ -11,7 +11,7 @@
 #include "xxir_construction.h"
 #include "xxir_effect_input_internal.h"
 /* Reuses the complete ordinary module/type/declaration/function/SSA prefix of
- * the production verifier, including cleanup, panic and initialization rules.
+ * the production verifier, including cleanup and initialization rules.
  * No Artifact, effects, Cell provenance, borrowed permission or lifetime proof
  * is published. The producer must keep this generation immutable during its
  * analysis and repeat full admission after any rewrite. */

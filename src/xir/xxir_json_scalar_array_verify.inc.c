@@ -76,7 +76,7 @@ static XrXirStatus json_scalar_array_reader_verify(const XrXirModule *module, co
         XrXirStatus status = xir_receive_step(control, &progress);
         if (status != XR_XIR_OK) return status;
         const XrXirBlock *block = &body->blocks[b];
-        if (!json_class_reader_end(body, b) || block->first != next || block->panic || block->frontier)
+        if (!json_class_reader_end(body, b) || block->first != next || block->frontier)
             return XR_XIR_BAD_STRUCTURE;
         next += block->count;
     }

@@ -75,8 +75,8 @@ static void lexical_directory_ownership(void) {
         case 7:bad_events[0].ordinal=1;break;
         case 8:bad_events[0].position=XIR_LEXICAL_NORMAL_EDGE;
             bad_events[0].ordinal=UINT32_MAX;break;
-        default:bad_events[0].position=XIR_LEXICAL_PANIC_EDGE;
-            bad_events[0].kind=XIR_LEXICAL_PANIC;break;
+        default:bad_events[0].position=(XirLexicalPositionKind)(XIR_LEXICAL_ERROR_EDGE+1);
+            bad_events[0].kind=XIR_LEXICAL_THROW;break;
         }
         CHECK(xir_lexical_verify(&effect_context,&module,&bad_program)==XR_XIR_BAD_STRUCTURE);
         effect_mark_check(baseline);

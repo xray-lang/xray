@@ -69,7 +69,7 @@ static XrXirStatus class_stage_wrapper(const XrXirModule *module,ClassStagePair 
     if(instructions>UINT32_MAX || operands>UINT32_MAX || instructions+parameters>UINT32_MAX)return XR_XIR_BUDGET;
     if(helper->error_type!=XR_XIR_NEVER)return XR_XIR_UNSUPPORTED;
     if(body->block_count!=1 || !body->blocks || body->blocks[0].first || body->blocks[0].count!=instructions ||
-        body->blocks[0].panic || body->blocks[0].frontier || body->instruction_count!=instructions ||
+        body->blocks[0].frontier || body->instruction_count!=instructions ||
         !body->instructions || body->operand_count!=operands || (operands && !body->operands))return XR_XIR_BAD_STRUCTURE;
     const XrXirInstruction *call=body->instructions;
     if(call->op!=XR_XIR_CALL || call->type!=helper->result || call->immediate!=pair.helper ||
@@ -144,7 +144,7 @@ static XrXirStatus class_stage_parent_body(const XrXirModule *module,ClassStageP
     ClassStagePair parent,XrCompileRequestControl *control) {
     const XrXirFunction *body=&module->functions[pair.helper];
     if(body->block_count!=1 || !body->blocks || body->blocks[0].first ||
-        body->blocks[0].count!=body->instruction_count || body->blocks[0].panic || body->blocks[0].frontier)
+        body->blocks[0].count!=body->instruction_count || body->blocks[0].frontier)
         return XR_XIR_UNSUPPORTED;
     if(!body->instruction_count || !body->instructions)return XR_XIR_BAD_STRUCTURE;
     if((uint64_t)body->parameter_count+body->instruction_count>UINT32_MAX)return XR_XIR_BUDGET;

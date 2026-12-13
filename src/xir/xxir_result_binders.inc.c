@@ -21,38 +21,6 @@ static bool result_instruction(const XrXirInstruction *a, XrXirInstruction b) {
         a->immediate == b.immediate && a->type_arguments[0] == b.type_arguments[0] &&
         a->type_arguments[1] == b.type_arguments[1];
 }
-static bool result_panic_recipe(const XrXirModule *m, uint32_t f) {
-    const XrXirFunction *function = &m->functions[f];
-    if (function->parameter_count != 2 || !function->parameters || function->result != XR_XIR_UNIT ||
-        function->parameters[1] != XR_XIR_STRING || function->operand_count || function->operands ||
-        function->block_count != 5 || !function->blocks || function->instruction_count != 10 || !function->instructions)
-        return false;
-    const XrXirTypeNode *action = xr_xir_callable_signature(m->types,function->parameters[0]);
-    if (!action || action->parameter_count || action->parameters ||
-        action->flags != XR_XIR_CALLABLE_ROOT_UNRESOLVED ||
-        action->parameter_span != 1 || action->result != XR_XIR_TYPE_PARAMETER_BASE) return false;
-    const XrXirBlock blocks[] = {{0,1,0,0},{1,1,4,0},{2,4,0,0},{6,2,0,0},{8,2,0,0}};
-    for (uint32_t b = 0; b < 5; ++b) {
-        const XrXirBlock *a = &function->blocks[b];
-        if (a->first != blocks[b].first || a->count != blocks[b].count ||
-            a->panic != blocks[b].panic || a->frontier != blocks[b].frontier) return false;
-    }
-    const XrXirInstruction instructions[] = {
-        {XR_XIR_JUMP,XR_XIR_UNIT,{0},{1,0},0,{0}},
-        {XR_XIR_INVOKE_INDIRECT,XR_XIR_TYPE_PARAMETER_BASE,{0},{2,3},0,{0}},
-        {XR_XIR_INVOKE_DISCARD,XR_XIR_UNIT,{0},{0},1,{0}},
-        {XR_XIR_CONST_BOOL,XR_XIR_BOOL,{0},{0},0,{0}},
-        {XR_XIR_ASSERT_CONDITION,XR_XIR_UNIT,{5,1},{0},0,{0}},
-        {XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}},
-        {XR_XIR_INVOKE_ERROR,XR_XIR_ERROR,{0},{0},1,{0}},
-        {XR_XIR_THROW,XR_XIR_UNIT,{8,0},{0},0,{0}},
-        {XR_XIR_PANIC_CATCH,XR_XIR_UNIT,{0},{0},0,{0}},
-        {XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}}
-    };
-    for (uint32_t i = 0; i < 10; ++i)
-        if (!result_instruction(&function->instructions[i],instructions[i])) return false;
-    return true;
-}
 static bool result_throw_recipe(const XrXirModule *m, uint32_t f) {
     const XrXirFunction *function = &m->functions[f];
     if (function->parameter_count != 2 || !function->parameters || function->result != XR_XIR_UNIT ||
@@ -63,11 +31,11 @@ static bool result_throw_recipe(const XrXirModule *m, uint32_t f) {
     if (!action || action->parameter_count || action->parameters || action->element != XR_XIR_TYPE_PARAMETER_BASE+1 ||
         action->flags != XR_XIR_CALLABLE_ROOT_UNRESOLVED || action->parameter_span != 2 ||
         action->result != XR_XIR_TYPE_PARAMETER_BASE) return false;
-    const XrXirBlock blocks[] = {{0,1,0,0},{1,1,0,0},{2,4,0,0},{6,2,0,0}};
+    const XrXirBlock blocks[] = {{.count=1},{.first=1,.count=1},{.first=2,.count=4},{.first=6,.count=2}};
     for (uint32_t b = 0; b < 4; ++b) {
         const XrXirBlock *a = &function->blocks[b];
         if (a->first != blocks[b].first || a->count != blocks[b].count ||
-            a->panic != blocks[b].panic || a->frontier != blocks[b].frontier) return false;
+            a->frontier != blocks[b].frontier) return false;
     }
     const XrXirInstruction instructions[] = {
         {XR_XIR_JUMP,XR_XIR_UNIT,{0},{1,0},0,{0}},
@@ -88,7 +56,7 @@ static bool result_default_recipe(const XrXirModule *m, uint32_t f) {
     if (!m->defaults || !m->defaults->records || !m->declarations ||
         function->parameter_count || function->parameters || function->result != XR_XIR_STRING ||
         function->operand_count || function->operands || function->block_count != 1 || !function->blocks ||
-        function->blocks[0].first || function->blocks[0].count != 2 || function->blocks[0].panic ||
+        function->blocks[0].first || function->blocks[0].count != 2 ||
         function->blocks[0].frontier || function->instruction_count != 2 || !function->instructions) return false;
     const XrXirInstruction *literal = &function->instructions[0];
     if (literal->immediate < 0 || (uint64_t)literal->immediate >= m->declarations->literal_count ||
@@ -103,8 +71,7 @@ static bool result_default_recipe(const XrXirModule *m, uint32_t f) {
             const XrXirGeneric *owner = &m->generics[binding->owner];
             return owner->parameter_count == m->generics[f].parameter_count &&
                 xr_xir_binder_kind(owner,0) == XR_XIR_BINDER_RESULT_VARIABLE &&
-                (owner->parameter_count == 2 ? result_throw_recipe(m,binding->owner) :
-                    result_panic_recipe(m,binding->owner));
+                owner->parameter_count == 2 && result_throw_recipe(m,binding->owner);
         }
     }
     return false;
@@ -119,14 +86,13 @@ XR_FUNCDEF XrXirStatus xr_xir_compile_result_binders_verify(const XrXirCompileCo
         if (!g->parameter_kinds) continue;
 
 
-        if (!g->parameter_count || g->parameter_count > 2 || !g->constraints || g->argument_count || g->arguments ||
+        if (g->parameter_count != 2 || !g->constraints || g->argument_count || g->arguments ||
             g->parameter_kinds[0] != XR_XIR_BINDER_RESULT_VARIABLE || g->constraints[0].markers ||
             g->constraints[0].interface_count || g->constraints[0].interfaces) return XR_XIR_BAD_TYPE;
-        bool throws = g->parameter_count == 2;
-        if (throws && (g->parameter_kinds[1] != XR_XIR_BINDER_TYPE ||
+        if (g->parameter_kinds[1] != XR_XIR_BINDER_TYPE ||
             g->constraints[1].markers != XR_XIR_CONSTRAINT_ERROR ||
-            g->constraints[1].interface_count || g->constraints[1].interfaces)) return XR_XIR_BAD_TYPE;
-        if (!(throws ? result_throw_recipe(m,f) : result_panic_recipe(m,f)) && !result_default_recipe(m,f))
+            g->constraints[1].interface_count || g->constraints[1].interfaces) return XR_XIR_BAD_TYPE;
+        if (!result_throw_recipe(m,f) && !result_default_recipe(m,f))
             return XR_XIR_BAD_TYPE;
     }
     return XR_XIR_OK;

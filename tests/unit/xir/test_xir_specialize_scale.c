@@ -34,7 +34,7 @@ static void scale_fixture(ScaleFixture *f,uint32_t n) {
     for (uint32_t i=0;i<n*2;++i) f->arguments[i]=XR_XIR_I64;
     f->body[0]=(XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=7};
     f->body[1]=(XrXirInstruction){.op=XR_XIR_RETURN,.type=XR_XIR_UNIT,.args={0}};
-    f->body_block=(XrXirBlock){0,2,0,0};f->entry_block=(XrXirBlock){0,n*2+2,0,0};
+    f->body_block=(XrXirBlock){.count=2};f->entry_block=(XrXirBlock){.count=n*2+2};
     for (uint32_t i=0;i<n*2;++i)
         f->calls[i]=(XrXirInstruction){.op=XR_XIR_CALL,.type=XR_XIR_I64,.immediate=1+i%n,.type_arguments={i,1}};
     f->calls[n*2]=(XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=42};

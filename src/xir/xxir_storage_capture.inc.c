@@ -530,15 +530,7 @@ static XrXirStatus storage_call_footprint(XirStorageFlow *flow, const XirExecuti
          * through the true exit argument, as for an ordinary call. Concrete
          * captured Cells are read at this cleanup's port and LIFO order. */
         use.reference = reference;
-        use.point = XIR_STORAGE_NORMAL;
-        if (site->after_panic || site->port == XIR_EXECUTION_PANIC) use.point = XIR_STORAGE_PANIC;
-        else if (site->port == XIR_EXECUTION_ERROR) use.point = XIR_STORAGE_ERROR;
-        if (use.instruction == UINT32_MAX) {
-            const XrXirFunction *body = flow->rows[site->function].body;
-            if (site->block >= body->block_count || !body->blocks[site->block].count) return XR_XIR_BAD_STRUCTURE;
-            XrXirBlock block = body->blocks[site->block];
-            use.instruction = block.first + block.count - 1;
-        }
+        use.point = site->port == XIR_EXECUTION_ERROR ? XIR_STORAGE_ERROR : XIR_STORAGE_NORMAL;
     } else if (actual.cell) {
         if (actual.caller_handle == UINT32_MAX) return storage_reference_pending(flow, XIR_EXECUTION_REMAINDER_OPAQUE);
         if (actual.caller_handle >= flow->view.functions[site->function].physical_values ||

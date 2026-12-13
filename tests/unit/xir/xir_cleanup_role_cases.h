@@ -41,7 +41,7 @@ static void cleanup_role_rejections(XrXirArtifact *checked) {
     XrXirFunction *body = (XrXirFunction *)&module->functions[3], saved = *body;
     XrXirInstruction suspend[] = {{XR_XIR_SUSPEND, XR_XIR_UNIT, {0}, {0}, 0, {0}},
         {XR_XIR_RETURN, XR_XIR_UNIT, {0}, {0}, 0, {0}}};
-    XrXirBlock block = {0, 2, 0, 0}; body->blocks = &block; body->block_count = 1;
+    XrXirBlock block = {.count=2}; body->blocks = &block; body->block_count = 1;
     body->instructions = suspend; body->instruction_count = 2;
     XrXirGeneric saved_generic = generics[3]; generics[3].arguments = NULL; generics[3].argument_count = 0;
     XrXirDiagnostic diagnostic = {0};

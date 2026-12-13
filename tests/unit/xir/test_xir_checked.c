@@ -149,7 +149,7 @@ static CheckedPacketFunction packet_function(const XrXirCheckedPacket *packet,ui
         at=packet_span(packet,at+4,packet32(packet,at),4);
         row.result=at;at=packet_span(packet,at,2,4);
         row.block_count=packet32(packet,at);row.blocks=at+4;
-        at=packet_span(packet,row.blocks,row.block_count,16);
+        at=packet_span(packet,row.blocks,row.block_count,12);
         row.instruction_count=packet32(packet,at);row.instructions=at+4;
         at=packet_span(packet,row.instructions,row.instruction_count,40);
         row.operand_count=packet32(packet,at);row.operands=at+4;
@@ -248,7 +248,7 @@ static void wire_target_attacks(XrXirCheckedPacket *packet) {
 static void byte_order(void) {
     XrXirInstruction ops[]={{XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},INT64_MIN,{0}},
         {XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}}};
-    XrXirBlock block={0,2,0,0};
+    XrXirBlock block={.count=2};
     XrXirFunction function={"n",1,NULL,0,XR_XIR_I64,&block,1,ops,2,NULL,0,.error_type=XR_XIR_NEVER};
     XrXirModule built={XR_XIR_BUILT,&function,1,NULL,NULL,NULL,NULL,XR_XIR_PROGRAM,NULL};
     XrXirArtifact *checked=NULL,*decoded=NULL;
@@ -261,12 +261,12 @@ static void byte_order(void) {
     CHECK(packet32(&packet,64)==XR_XIR_PROGRAM && packet32(&packet,68)==1 && packet32(&packet,72)==0);
     /* One literal function row, independent of header identity and producer
      * buffers: no parameter or qualifier ordinals, Never and two operations. */
-    uint8_t original[133]={0};
+    uint8_t original[129]={0};
     put32(original,1);original[4]='n';put32(original+17,XR_XIR_I64);
     put32(original+21,XR_XIR_NEVER);put32(original+25,1);put32(original+33,2);
-    put32(original+45,2);put32(original+49,XR_XIR_CONST_INT);put32(original+53,XR_XIR_I64);
-    original[80]=128;put32(original+89,XR_XIR_RETURN);
-    const size_t row=76,instruction=row+49;
+    put32(original+41,2);put32(original+45,XR_XIR_CONST_INT);put32(original+49,XR_XIR_I64);
+    original[76]=128;put32(original+85,XR_XIR_RETURN);
+    const size_t row=76,instruction=row+45;
     CHECK(packet.length>=row+sizeof(original) && !memcmp(packet.bytes+row,original,sizeof(original)));
     for(unsigned extra=32;extra<=36;extra+=4) {
         put32(packet.bytes+instruction+extra,1);digest_packet(&packet);rejected(packet.bytes,packet.length);
@@ -274,10 +274,22 @@ static void byte_order(void) {
     }
     put32(packet.bytes+instruction+40,XR_XIR_THROW);digest_packet(&packet);rejected(packet.bytes,packet.length);
     memcpy(packet.bytes+row,original,sizeof(original));digest_packet(&packet);
-    for(uint32_t handler=1;handler<=2;++handler) {
-        put32(packet.bytes+row+37,handler);digest_packet(&packet);rejected(packet.bytes,packet.length);
+    for(uint32_t frontier=1;frontier<=2;++frontier) {
+        put32(packet.bytes+row+37,frontier);digest_packet(&packet);rejected(packet.bytes,packet.length);
         memcpy(packet.bytes+row,original,sizeof(original));digest_packet(&packet);
     }
+    /* Reinsert a fourth word into the block row and sign the larger
+     * packet. Even a zero handler must not qualify in the current schema. */
+    CHECK(packet.length<=UINT32_MAX-4);
+    XrXirCheckedPacket stale={xr_malloc(packet.length+4),packet.length+4};
+    CHECK(stale.bytes);
+    memcpy(stale.bytes,packet.bytes,row+37);
+    memcpy(stale.bytes+row+41,packet.bytes+row+37,packet.length-(row+37));
+    put32(stale.bytes+24,(uint32_t)(stale.length-64));
+    for(uint32_t handler=0;handler<=2;++handler) {
+        put32(stale.bytes+row+37,handler);digest_packet(&stale);rejected(stale.bytes,stale.length);
+    }
+    xr_free(stale.bytes);
     put32(packet.bytes+row+17,XR_XIR_U8);put32(packet.bytes+instruction+4,XR_XIR_U8);
     memset(packet.bytes+instruction+24,0,8);put32(packet.bytes+instruction+24,256);
     digest_packet(&packet);rejected(packet.bytes,packet.length);
@@ -517,7 +529,7 @@ static void nonescape_bound_prefix(void) {
     XrXirInstruction leak[] = {{.op=XR_XIR_RETURN,.type=XR_XIR_UNIT,.args={0}}};
     XrXirInstruction leaf[] = {{.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=7},
         {.op=XR_XIR_RETURN,.type=XR_XIR_UNIT,.args={0}}};
-    XrXirBlock blocks[] = {{0,3,0,0},{0,1,0,0},{0,2,0,0}};
+    XrXirBlock blocks[] = {{.count=3},{.count=1},{.count=2}};
     uint32_t operand=0, escaping=0;
     XrXirFunction functions[] = {
         {.name="root",.name_length=4,.result=XR_XIR_UNIT,.blocks=&blocks[0],.block_count=1,
@@ -656,7 +668,7 @@ static void nonescape_cell_capture_contract(void) {
     XrXirInstruction entry[]={
         {.op=XR_XIR_CONST_INT,.type=XR_XIR_I64},
         {.op=XR_XIR_RETURN,.type=XR_XIR_UNIT,.args={0}}};
-    XrXirBlock blocks[]={{0,1,0,0},{0,3,0,0},{0,2,0,0},{0,2,0,0}};
+    XrXirBlock blocks[]={{.count=1},{.count=3},{.count=2},{.count=2}};
     uint32_t operands[]={0,0};
     XrXirFunction functions[]={
         {.name="init",.name_length=4,.result=XR_XIR_UNIT,.blocks=&blocks[0],.block_count=1,
@@ -724,7 +736,7 @@ static void nonescape_facts_ownership(void) {
     XrXirInstruction ops[]={{.op=XR_XIR_COPY,.type=callable,.args={0}},
         {.op=XR_XIR_CALL_INDIRECT,.type=XR_XIR_I64,.immediate=1},
         {.op=XR_XIR_RETURN,.type=XR_XIR_UNIT,.args={2}}};
-    XrXirBlock block={0,3,0,0};
+    XrXirBlock block={.count=3};
     XrXirFunction body={.name="apply",.name_length=5,.parameters=&callable,.parameter_count=1,
         .result=XR_XIR_I64,.blocks=&block,.block_count=1,.instructions=ops,.instruction_count=3,.error_type=XR_XIR_NEVER};
     XrXirModule built={.stage=XR_XIR_BUILT,.functions=&body,.function_count=1,.types=&types,.linkage_kind=XR_XIR_PROGRAM};
@@ -771,7 +783,7 @@ static void nonescape_observer_ownership(void) {
     XrXirTypes types={.nodes=&signature,.count=1};
     XrXirInstruction ret={.op=XR_XIR_RETURN,.type=XR_XIR_UNIT};
     XrXirInstruction ops[]={{.op=XR_XIR_CALL,.type=XR_XIR_UNIT,.args={0,1},.immediate=1},ret};
-    XrXirBlock leaf={0,1,0,0},block={0,2,0,0};
+    XrXirBlock leaf={.count=1},block={.count=2};
     uint32_t argument=0;
     XrXirFunction functions[]={
         {.name="root",.name_length=4,.result=XR_XIR_UNIT,.blocks=&leaf,.block_count=1,
@@ -820,7 +832,7 @@ static void nonescape_c_callback_contract(void) {
     parameter.escaping=1;
     CHECK(!xr_xir_callable_parameter_storage_valid(&types,&parameter));
     XrXirInstruction ret={.op=XR_XIR_RETURN,.type=XR_XIR_UNIT,.args={0}};
-    XrXirBlock block={0,1,0,0};
+    XrXirBlock block={.count=1};
     XrXirFunction body={.name="preserve",.name_length=8,.parameters=&callback,.parameter_count=1,
         .result=callback,.blocks=&block,.block_count=1,.instructions=&ret,.instruction_count=1,.error_type=XR_XIR_NEVER};
     XrXirModule module={.stage=XR_XIR_BUILT,.functions=&body,.function_count=1,.types=&types,.linkage_kind=XR_XIR_PROGRAM};
@@ -845,7 +857,7 @@ static void nonescape_capture_calls(void) {
         {.op=XR_XIR_INVOKE,.type=callable,.args={0,1},.targets={1,2},.immediate=1},
         {.op=XR_XIR_INVOKE_RESULT,.type=callable,.immediate=0},ret,
         {.op=XR_XIR_INVOKE_ERROR,.type=XR_XIR_ERROR,.immediate=0},ret};
-    XrXirBlock leaf={0,1,0,0},block={0,2,0,0},edges[]={{0,1,0,0},{1,2,0,0},{3,2,0,0}};
+    XrXirBlock leaf={.count=1},block={.count=2},edges[]={{.count=1},{.first=1,.count=2},{.first=3,.count=2}};
     uint32_t argument=0,escaping=0;
     XrXirFunction functions[]={
         {.name="root",.name_length=4,.result=XR_XIR_UNIT,.blocks=&leaf,.block_count=1,
@@ -1340,7 +1352,7 @@ static void uninitialized_packet(void) {
         {XR_XIR_LOCAL_READ, XR_XIR_I64, {1}, {0}, 0, {0}},
         {XR_XIR_RETURN, XR_XIR_UNIT, {3}, {0}, 0, {0}}
     };
-    const XrXirBlock block = {0, 4, 0, 0};
+    const XrXirBlock block = {.count=4};
     const XrXirFunction function = {"u", 1, &parameter, 1, XR_XIR_I64, &block, 1, ops, 4, NULL, 0,.error_type=XR_XIR_NEVER};
     const XrXirModule built = {XR_XIR_BUILT, &function, 1, NULL, NULL, NULL, NULL, XR_XIR_PROGRAM, NULL};
     XrXirArtifact *checked = NULL, *decoded = NULL;
@@ -1415,7 +1427,7 @@ static void string_query_contracts(void) {
         {XR_XIR_CALL_INTRINSIC, XR_XIR_BOOL, {2,2}, {0}, 2, {0}},
         {XR_XIR_CALL_INTRINSIC, XR_XIR_BOOL, {4,2}, {0}, 3, {0}},
         {XR_XIR_RETURN, XR_XIR_UNIT, {7,0}, {0}, 0, {0}}};
-    XrXirBlock block = {0,7, 0, 0};
+    XrXirBlock block = {.count=7};
     XrXirFunction function = {"queries",7,parameters,2,XR_XIR_BOOL,&block,1,ops,7,operands,6,.error_type=XR_XIR_NEVER};
     XrXirModule built = {XR_XIR_BUILT,&function,1,NULL,NULL,NULL,NULL, XR_XIR_PROGRAM, NULL};
     XrXirArtifact *checked = NULL, *decoded = NULL;
@@ -1470,7 +1482,7 @@ static void string_search_packets(void) {
         {XR_XIR_STRING_INDEX_OF, XR_XIR_I64, {0,3}, {0}, 0, {0}},
         {XR_XIR_STRING_LAST_INDEX_OF, XR_XIR_I64, {0,1}, {0}, 0, {0}},
         {XR_XIR_RETURN, XR_XIR_UNIT, {3,0}, {0}, 0, {0}}};
-    XrXirBlock block = {0,3, 0, 0};
+    XrXirBlock block = {.count=3};
     XrXirFunction function = {"search",6,parameters,3,XR_XIR_I64,&block,1,ops,3,operands,3,.error_type=XR_XIR_NEVER};
     XrXirModule built = {XR_XIR_BUILT,&function,1,NULL,NULL,NULL,NULL, XR_XIR_PROGRAM, NULL};
     XrXirArtifact *checked = NULL, *decoded = NULL;
@@ -1534,7 +1546,7 @@ static void enum_packet_cases(void) {
 #include "xir_enum_packet_cases.h"
 static void match_fault_shape(void) {
     XrXirInstruction op={XR_XIR_MATCH_FAIL,XR_XIR_UNIT,{0},{0},0, {0}};
-    const XrXirBlock block={0,1, 0, 0};
+    const XrXirBlock block={.count=1};
     const XrXirFunction fn={"fault",5,NULL,0,XR_XIR_UNIT,&block,1,&op,1,NULL,0,.error_type=XR_XIR_NEVER};
     const XrXirModule module={XR_XIR_BUILT,&fn,1,NULL,NULL,NULL,NULL, XR_XIR_PROGRAM, NULL};
     for (unsigned variant=0;variant<7;++variant) {

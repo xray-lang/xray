@@ -19,8 +19,6 @@ static XrXirStatus local_error_edge(LocalErrorCfg *cfg,uint32_t to,const XrXirIn
     if (cfg->stride) memcpy(cfg->edge,cfg->row,cfg->stride*sizeof(uint64_t));
     if (branch && !local_error_filter(cfg,branch,yes)) return XR_XIR_OK;
     const XrXirBlock *block=&cfg->head.blocks[to];
-    if (cfg->head.blocks[cfg->block].panic==to && cfg->head.blocks[cfg->block].frontier!=block->frontier)
-        local_error_cells(cfg,cfg->edge,UINT32_MAX,NULL);
     if (cfg->stride) memcpy(cfg->snapshot,cfg->edge,cfg->stride*sizeof(uint64_t));
     for (uint32_t i=block->first;i<block->first+block->count;++i) {
         const XrXirInstruction *phi=&cfg->operations[i];if (phi->op!=XR_XIR_PHI) break;
@@ -52,13 +50,10 @@ static XrXirStatus local_error_block(LocalErrorCfg *cfg,uint32_t b) {
         block->count>cfg->head.instruction_count-block->first) return XR_XIR_BAD_STRUCTURE;
     if (cfg->stride) memcpy(cfg->row,cfg->states+(size_t)b*cfg->stride,cfg->stride*sizeof(uint64_t));
     for (uint32_t i=block->first;i<block->first+block->count;++i) {
-        XrXirStatus flow = xr_xir_instruction_flow_visit(&cfg->head, i, b,
-            XIR_INSTRUCTION_FLOW_PANIC, local_error_successor, cfg);
-        if (flow != XR_XIR_OK) return flow;
         XrXirStatus status=local_error_instruction(cfg,i);if (status!=XR_XIR_OK) return status;
     }
     return xr_xir_instruction_flow_visit(&cfg->head, block->first + block->count - 1, b,
-        XIR_INSTRUCTION_FLOW_NORMAL, local_error_successor, cfg);
+        XIR_INSTRUCTION_FLOW_ALL, local_error_successor, cfg);
 }
 static XrXirStatus local_error_solve(LocalErrorCfg *cfg) {
     for (uint32_t p=0;p<cfg->head.parameter_count;++p) {

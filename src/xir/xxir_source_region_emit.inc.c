@@ -148,7 +148,6 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,bool sea
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) goto done;
         XrXirBlock block=body->blocks[layout[b]].block;
         if (block.first>body->count || block.count>body->count-block.first) goto invalid;
-        if (block.panic && !source_region_id(blocks,body->block_count,block.panic,&block.panic)) goto invalid;
         if (block.frontier) {
             uint32_t value;
             if (block.frontier-1>=body->count || !source_region_id(map,value_count,body->recipes[block.frontier-1].value,&value)) goto invalid;

@@ -13,5 +13,5 @@ fn text<T:Stringable>(value:T)->string{return value.toString()}
 print(Box<i64>(42).toString())
 print(Box<string>("hello").toString())
 print(Pair<string,i64>("age",25).toString())
-assertEqual(text<i64>(-42),"-42")
-assertEqual(text<string>("abc"),"abc")
+try! expectEqual(text<i64>(-42),"-42")
+try! expectEqual(text<string>("abc"),"abc")
