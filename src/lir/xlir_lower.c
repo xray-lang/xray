@@ -8320,7 +8320,7 @@ static bool lower_task_prefix_terminator(XrXirOp op) {
     return op == XR_XIR_RETURN || op == XR_XIR_JUMP || op == XR_XIR_BRANCH ||
         op == XR_XIR_TASK_AWAIT || op == XR_XIR_TASK_AWAIT_RESULT || op == XR_XIR_SCOPE_JOIN ||
         op == XR_XIR_CLEANUP_REGISTER || op == XR_XIR_CLEANUP_LEAVE || op == XR_XIR_INVOKE ||
-        op == XR_XIR_TASK_TIMEOUT || op == XR_XIR_THROW;
+        op == XR_XIR_TASK_TIMEOUT || op == XR_XIR_THROW || op == XR_XIR_PANIC_ERROR;
 }
 
 /* Two paths carrying ordered prefixes of different lengths disagree only
@@ -8613,8 +8613,8 @@ static bool lower_task_handler_prefix(LowerFunction *f, uint32_t n, const uint32
 
 /* Each persistent constructor appends one distinct owner in reverse postorder.
  * Carry the length of this ordered prefix over real edges. Joins and backedges
- * must agree on the entire prefix. Each normal return and typed error exit
- * retires the prefix it reached. A loop without
+ * must agree on the entire prefix. Each normal return, typed error exit
+ * and assertion failure retires the prefix it reached. A loop without
  * constructors preserves its input. In a recovered function an owner lives
  * only where the handler of the try body that constructed it cannot be
  * active: the try body's exits release it, and so do its landings. */
@@ -9056,6 +9056,9 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
         bool landed = false;
         good = lower_fail_assert(f, b, value, &instruction.edges[0], &landed);
         if (landed) instruction.edge_count = 1;
+        /* The landing retires the prefix after unwinding its defers. A
+         * terminal assertion has no such edge and retires it here. */
+        else if (good) good = lower_guard_release_tasks(f, b, f->blocks[b], instruction.source, 0);
     }
     if (good && directory_closed) {
         XrLirInstruction poll = {.op=XR_LIR_HOST_DIRECTORY_CLEANUP_POLL, .type=XR_LIR_UNIT,

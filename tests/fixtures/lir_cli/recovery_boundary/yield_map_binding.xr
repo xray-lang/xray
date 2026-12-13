@@ -1,0 +1,20 @@
+fn worker(n: i64) {
+    var values = {"held": n + 3}
+    const original = values
+    values["held"] = n + 4
+    defer { print("cleanup", n) }
+    Task.yieldNow()
+    print(values["held"])
+    Task.yieldNow()
+    values["held"] = n + 5
+    print(42 / n)
+    print(values["held"], original["held"])
+}
+fn run(n: i64) {
+    try {
+        const child = go worker(n)
+        await child
+    } catch panic (p) { print("caught", p.code) }
+}
+run(0)
+run(2)

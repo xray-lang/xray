@@ -849,8 +849,7 @@ static bool c_task_managed_leaf(const LirC *c,uint32_t id) {
     XrLirType type=value->type;
     if (value->parameter && !value->block &&
         (xr_lir_task_class_argument(c->request->module,type) || c_task_class_formal(c, id))) return true;
-    return type == XR_LIR_STRING || type == XR_LIR_ARRAY || type == XR_LIR_ERASED_ERROR || type == XR_LIR_PANIC_INFO ||
-        xr_lir_channel_endpoint(type) || xr_lir_atomic_handle(type) || xr_lir_iterator_handle(type);
+    return c_managed_leaf(type);
 }
 
 static bool c_task_owned_leaf(const LirC *c, uint32_t id) {
@@ -992,12 +991,19 @@ static bool c_task_exec_pipe_row(const XrLirModule *module, XrLirType type) {
 /* Rebuild a local borrow from its cell after reattaching this activation.
  * A parameter or State place may belong to another frame and cannot be saved. */
 static uint32_t c_task_local_borrow(LirC *c, uint32_t id, XrLirType type) {
-    if ((type != XR_LIR_STRING_REF && type != XR_LIR_ARRAY_REF) || !c->homes || !c->homes->bindings ||
+    if (!c->homes || !c->homes->bindings ||
         c->homes->bindings[id].kind != XR_LIR_HOME_BINDING_CELL_BORROW) return 0;
     uint32_t source = c->homes->bindings[id].source;
     if (!source || source > c->view.value_count || c->homes->bindings[source].kind != XR_LIR_HOME_BINDING_LOCAL)
         return 0;
-    XrLirType cell = type == XR_LIR_STRING_REF ? XR_LIR_STRING_CELL : XR_LIR_ARRAY_CELL;
+    XrLirType cell;
+    switch (type) {
+    case XR_LIR_STRING_REF: cell = XR_LIR_STRING_CELL; break;
+    case XR_LIR_ARRAY_REF: cell = XR_LIR_ARRAY_CELL; break;
+    case XR_LIR_MAP_STRING_I64_REF: cell = XR_LIR_MAP_STRING_I64_CELL; break;
+    case XR_LIR_SET_I64_REF: cell = XR_LIR_SET_I64_CELL; break;
+    default: return 0;
+    }
     return c_value_type(c, source) == cell ? source : 0;
 }
 
@@ -1246,7 +1252,8 @@ static void c_task_frame(LirC *c) {
             c->homes->bindings[id].kind : XR_LIR_HOME_BINDING_NONE;
         /* A local cell has a real slot in this activation, which can be
          * reconstructed from the same frame after reattaching it. */
-        bool local_cell = (type == XR_LIR_ARRAY_CELL || type == XR_LIR_STRING_CELL) &&
+        bool local_cell = (type == XR_LIR_ARRAY_CELL || type == XR_LIR_STRING_CELL ||
+            type == XR_LIR_SET_I64_CELL || xr_lir_map_local_cell(c->request->module, type)) &&
             binding == XR_LIR_HOME_BINDING_LOCAL;
         bool local_class_cell = binding == XR_LIR_HOME_BINDING_LOCAL && xr_lir_class_ref_payload(c->request->module, type);
         bool owned_callable = c->homes && c_callable_type(c, type, NULL) &&
@@ -1276,10 +1283,11 @@ static void c_task_frame(LirC *c) {
         bool local_pipe_row = exec_result && !c->task_live[id].spilled && !definition && f->values[id - 1].parameter &&
             c_task_exec_pipe_row(c->request->module, type) && c->homes &&
             !c->homes->values[id].parameter && !c->homes->values[id].landing;
-        /* Only a direct call may borrow a caller's active binding. A
-         * continuation never saves its caller's String or Array place. */
-        bool active_ref = (type == XR_LIR_ARRAY_REF || type == XR_LIR_STRING_REF) && !c->task_live[id].spilled &&
-            (binding == XR_LIR_HOME_BINDING_PARAMETER || binding == XR_LIR_HOME_BINDING_CELL_BORROW);
+        /* A continuation only reconstructs places from its own frame. */
+        bool active_ref = !c->task_live[id].spilled &&
+            (((type == XR_LIR_ARRAY_REF || type == XR_LIR_STRING_REF) &&
+              (binding == XR_LIR_HOME_BINDING_PARAMETER || binding == XR_LIR_HOME_BINDING_CELL_BORROW)) ||
+             c_task_local_borrow(c, id, type));
         /* The incoming tagged handle belongs to the direct call. Only an
          * ordinary activation-owned copy can be live after suspension. */
         bool entry_optional = direct_read && !c->task_live[id].spilled && f->values[id - 1].parameter &&

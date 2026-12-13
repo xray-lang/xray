@@ -2479,10 +2479,12 @@ static XrLirStatus lir_definitions(const XrLirModule *m, uint32_t index, uint8_t
                     ? "channel send landing requires an active cleanup frontier" : "cancellation landing requires an active cleanup frontier",
                     index + 1, b + 1, i + 1, &v->source);
             if (v->op == XR_LIR_TASK_UNWIND_RELEASE) {
-                XrLirOp exit = lir_terminator(f,b)->op;
+                const XrLirInstructionView *term = lir_terminator(f,b);
+                XrLirOp exit = term->op;
                 if (exit != XR_LIR_TASK_RAISE_CANCEL && exit != XR_LIR_TASK_AWAIT_RAISE && exit != XR_LIR_SCOPE_RAISE_DRAINED &&
                     exit != XR_LIR_SLEEP_RAISE && exit != XR_LIR_CHANNEL_SEND_RAISE && exit != XR_LIR_SCOPE_RAISE_OPEN &&
                     exit != XR_LIR_MANAGED_FAILURE && exit != XR_LIR_RETURN_ERROR && exit != XR_LIR_FAIL_RETURN &&
+                    !(exit == XR_LIR_PANIC_ERROR && !term->edge_count) &&
                     exit != XR_LIR_SCOPE_PROPAGATE_PENDING && !lir_failure_landing(f, b + 1))
                     return xr_lir_internal_error(d, "task unwind release requires a guarded failure exit",
                         index + 1, b + 1, i + 1, &v->source);

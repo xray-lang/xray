@@ -269,6 +269,36 @@
     "stdout": "first step 420\n42\nresumed 420\ndone\n",
     "stderr": ""
   },
+  "task_owner_try_assert": {
+    "exit": 0,
+    "stdout": "second\nfirst\ncaught 446\nouter 10\n1\ninner 4\nsecond\nfirst\nouter 10\n",
+    "stderr": ""
+  },
+  "task_owner_try_assert_double": {
+    "exit": 70,
+    "stdout": "inner\n",
+    "stderr": "[Fatal Cleanup] E0420: division by zero\n[Prior Panic] E0446: try! failed: Failure.Bad\n"
+  },
+  "task_owner_try_assert_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Failure.Bad\n"
+  },
+  "yield_map_binding": {
+    "exit": 0,
+    "stdout": "4\ncleanup 0\ncaught 420\n6\n21\n7 5\ncleanup 2\n",
+    "stderr": ""
+  },
+  "yield_map_strings": {
+    "exit": 0,
+    "stdout": "item-0\ncleanup 0\ncaught 420\nitem-2\n21\nitem-2\ncleanup 2\n",
+    "stderr": ""
+  },
+  "yield_set_binding": {
+    "exit": 0,
+    "stdout": "true\ncleanup 0\ncaught 420\ntrue\n21\ntrue\ncleanup 2\n",
+    "stderr": ""
+  },
   "task_outside_fatal": {
     "exit": 1,
     "stdout": "",
