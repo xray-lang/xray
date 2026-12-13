@@ -2338,7 +2338,9 @@ static XrtManagedStatus rbc_parallel_arguments(const XrRbcModule *module, const 
                 if (!xrt_native_atomic_matches(atomic, XRT_VALUE_ATOMIC_I64)) return XRT_MANAGED_ARGUMENT;
                 continue;
             }
-            if (!rbc_state_scalar_load(kind, address, &bits))
+            /* Unit state reads have no destination bits. A scalar capture
+             * always carries a value, even when the parallel body returns Unit. */
+            if (kind == XRT_VALUE_UNIT || !rbc_state_scalar_load(kind, address, &bits))
                 return XRT_MANAGED_ARGUMENT;
         } else bits = stack->spills[call->frame_captures + p].bits;
         if (capture.kind != XR_RBC_CALLABLE_SCALAR || !xr_rbc_callable_scalar_valid(capture, bits))
@@ -2390,9 +2392,10 @@ static XrtManagedStatus rbc_parallel_receive_result(const XrRbcModule *module, X
     if (status == XRT_MANAGED_OK) {
         *output = (RbcParallelRange){
             .module=module, .owner=owner, .layout=state ? owner->layout : NULL, .state=state,
-            .locations=owner->pending->locations, .captures=storage, .owned=owned ? call : (RbcFunctionCall){0},
+            .locations=owner->pending->locations, .captures=storage,
             .target=target, .source=source, .start=start, .result=result
         };
+        if (owned) output->owned = call;
     } else if (storage) xrt_native_task_frame_free(storage);
     return status;
 }

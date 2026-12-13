@@ -147,13 +147,19 @@ typedef struct XrRbcAggregateLayout {
     uint32_t size, alignment, scalar_slots;
 } XrRbcAggregateLayout;
 
+/* The module verifier admits every aggregate type and checks the size of
+ * its home before execution. Calls copy that same physical representation. */
+static inline XrRbcAggregateLayout xr_rbc_admitted_aggregate_layout(XrPodType type) {
+    bool lanes = type.kind == XR_POD_FIXED_INT && type.count <= XR_RBC_AGGREGATE_INLINE_SCALARS;
+    return (XrRbcAggregateLayout){lanes ? type.count * 8u : type.physical.size,
+        lanes ? 8u : type.physical.alignment, lanes ? type.count : 0u};
+}
+
 static inline bool xr_rbc_aggregate_layout(XrPodType type, XrRbcAggregateLayout *output) {
     if (!output || (type.kind != XR_POD_FIXED_INT && type.kind != XR_POD_NULLABLE) ||
         !type.physical.size || !type.physical.alignment || type.physical.alignment > 8 ||
         (type.physical.alignment & (type.physical.alignment - 1))) return false;
-    bool lanes = type.kind == XR_POD_FIXED_INT && type.count <= XR_RBC_AGGREGATE_INLINE_SCALARS;
-    *output = (XrRbcAggregateLayout){lanes ? type.count * 8u : type.physical.size,
-        lanes ? 8u : type.physical.alignment, lanes ? type.count : 0u};
+    *output = xr_rbc_admitted_aggregate_layout(type);
     return true;
 }
 

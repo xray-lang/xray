@@ -621,7 +621,55 @@ static void ready_await_allocations(void) {
     xrt_locations_release(locations);
 }
 
+/* A state read can legitimately have no result register. An environment
+ * field supplying an actual scalar argument must always produce bits. */
+static void parallel_capture_fields(void) {
+    XrtBillingOwner *billing = NULL;
+    XR_CHECK(xrt_billing_owner_new(NULL, SIZE_MAX, &billing) == XRT_MANAGED_OK, "capture billing");
+    XrtBillingStats before = xrt_billing_owner_stats(billing);
+    XrtRuntimeTypeSpec spec = {.fixed_size=sizeof(XrtManagedHeader)+8, .alignment=8, .capacity_offset=SIZE_MAX};
+    XrtRuntimeTypePlan *plan = NULL;
+    XrtManagedOps *ops = NULL;
+    XrtManagedPending pending = {0};
+    XrtManagedHeader *owner = NULL;
+    XR_CHECK(xrt_runtime_type_plan_new(billing, &spec, &plan) == XRT_MANAGED_OK, "capture type");
+    XR_CHECK(xrt_managed_ops_bind(billing, plan, &ops) == XRT_MANAGED_OK, "capture operations");
+    xrt_runtime_type_plan_drop(plan);
+    XR_CHECK(xrt_managed_prepare(ops, spec.fixed_size, &pending) == XRT_MANAGED_OK, "capture storage");
+    xrt_managed_ops_drop(ops);
+    uint8_t *bytes = (uint8_t *)(pending.value + 1);
+    bytes[0] = 1;
+    bytes[1] = 2;
+    XR_CHECK(xrt_managed_commit(&pending, &owner) == XRT_MANAGED_OK, "capture owner");
+    XrtValueImageType types[] = {{.kind=XRT_VALUE_BOOL}, {.kind=XRT_VALUE_ENVIRONMENT,.capture_count=1}};
+    XrtValueImageSlot field = {.type=1};
+    XrtValueImage image = {.types=types,.type_count=2,.slots=&field,.slot_count=1};
+    XrRbcCallableValue capture = {.kind=XR_RBC_CALLABLE_SCALAR,.type=XR_POD_BOOL};
+    XrRbcFunction entry = {.captures=&capture,.capture_count=1};
+    XrRbcModule module = {.functions=&entry,.function_count=1,.borrowed_value_image=&image};
+    XrRbcCallableEntry fn = {.environment_type=2};
+    RbcFunctionCall call = {.binding={.owner=owner},.entry=&fn,.captures=bytes};
+    XrtModuleState *state = NULL;
+    uint64_t out = 73;
+    XR_CHECK(rbc_parallel_arguments(&module, NULL, &call, &out, &state) == XRT_MANAGED_OK && out == 1,
+        "the environment supplies the captured Bool");
+    out = 73;
+    field.offset = 1;
+    XR_CHECK(rbc_parallel_arguments(&module, NULL, &call, &out, &state) == XRT_MANAGED_ARGUMENT && out == 73,
+        "invalid Bool rejected without publishing a result");
+    field.offset = 0;
+    types[0].kind = XRT_VALUE_UNIT;
+    XR_CHECK(rbc_state_scalar_load(XRT_VALUE_UNIT, bytes, &out) && out == 73, "Unit has no register");
+    XR_CHECK(rbc_parallel_arguments(&module, NULL, &call, &out, &state) == XRT_MANAGED_ARGUMENT && out == 73,
+        "Unit cannot provide a scalar capture");
+    xrt_managed_drop(owner);
+    XrtBillingStats after = xrt_billing_owner_stats(billing);
+    XR_CHECK(before.bytes == after.bytes && before.blocks == after.blocks, "capture balance");
+    xrt_billing_owner_drop(billing);
+}
+
 int main(void) {
+    parallel_capture_fields();
     ready_await_allocations();
     nullable_allocation_failures();
     aggregate_call_failures();
