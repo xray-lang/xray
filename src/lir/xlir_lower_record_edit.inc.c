@@ -69,22 +69,19 @@ static bool lower_record_edit_read(LowerFunction *f, uint32_t block, const XrXir
     if (!lower_value(f, root->args[0], reference)) return false;
     XrLirInstruction read = {.op=XR_LIR_STATE_READ,.type=lower_type(c,root->type),
         .operands=reference,.operand_count=1,.source=lower_source(c)};
-    return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &read, record)) &&
-        lower_fail_runtime_forward(f, block, record, 1);
+    return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &read, record));
 }
 
 /* When a local record dies at its update, the projected Array can be
  * unique before the push. As in hold_record_field, only plain sibling
- * loads and integer induction are movable. On a split edit a handler
- * must never see an already retired record. */
+ * loads and integer induction are movable. */
 static bool lower_record_last_projection(LowerFunction *f, uint32_t block, uint32_t index,
     XrLirValue record, const XrLirRecordField *fields, uint32_t count, uint32_t member) {
     Lower *c = f->owner;
     const XrLirFunctionData *fn = &c->module->functions[f->function.id - 1];
     const XrLirBlockData *bb = &fn->blocks[f->blocks[block].id - 1];
     if (!block || bb->instruction_count != 1 || fn->error || fn->scope_count ||
-        fn->closure.callable || fn->generator || fn->initializer_module || fn->callable_parameter_count ||
-        lower_recovery_handler(c, f->source, block)) return false;
+        fn->closure.callable || fn->generator || fn->initializer_module || fn->callable_parameter_count) return false;
     uint32_t p = 0;
     while (p < bb->parameter_count && bb->parameters[p] != record.id) ++p;
     if (p == bb->parameter_count) return false;
@@ -128,7 +125,7 @@ static bool lower_record_replace_field(LowerFunction *f, uint32_t block, XrLirTy
         XrLirInstruction drop = {.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,
             .operands=field.operands,.operand_count=1,.source=field.source};
         good = lower_build(c, xr_lir_emit_effect(c->module, f->blocks[block], &drop)) &&
-            lower_array_held_write(f, block, push, 0, 2, true, &parts[field.bits]);
+            lower_array_held_write(f, block, push, 2, true, &parts[field.bits]);
     }
     XrLirInstruction build = {.op=XR_LIR_RECORD_NEW,.type=type,.operands=parts,
         .operand_count=count,.source=field.source};
@@ -151,34 +148,25 @@ static bool lower_record_publish(LowerFunction *f, uint32_t block, const XrXirIn
 }
 
 static bool lower_record_array_push(LowerFunction *f, uint32_t block, XrLirType element,
-    XrLirValue *saved, uint32_t depth, XrLirValue *updated) {
+    XrLirValue *array, XrLirValue *updated) {
     Lower *c = f->owner;
-    /* Each normal continuation carries the enclosing records, the
-     * snapshot and the item until the last use of that owner. */
-    XrLirValue *array = &saved[depth], *item = &saved[depth + 1];
-    /* A split push must carry its held projection and every enclosing record
-     * across the success edge. The failure edge releases the held owner. */
-    if (lower_task_recovered(f) && !f->has_frontier && xr_lir_array_holdable(element))
-        return lower_array_held_write(f, block, saved, depth, 2, true, updated);
+    if (!f->has_frontier && xr_lir_array_holdable(element))
+        return lower_array_held_write(f, block, array, 2, true, updated);
     uint32_t intrinsic = 0;
     if (!lower_build(c, xr_lir_array_mutator(c->module, element, XR_LIR_ARRAY_CELL,
         XR_LIR_ARRAY_OP_PUSH, &intrinsic))) return false;
     XrLirInstruction cell = {.op=XR_LIR_CELL_NEW,.type=XR_LIR_ARRAY_CELL,
         .operand_count=1,.operands=array,.source=lower_source(c)};
     XrLirValue args[2] = {{0}};
-    if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &cell, &args[0])) ||
-        !lower_fail_runtime_forward(f, block, saved, depth + 2)) return false;
-    args[1] = *item;
+    if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &cell, &args[0]))) return false;
+    args[1] = array[1];
     XrLirInstruction release = {.op=XR_LIR_ARRAY_DROP,.type=XR_LIR_UNIT,
         .operand_count=1,.operands=array,.source=cell.source};
     XrLirInstruction append = {.op=XR_LIR_CALL_INTRINSIC,.type=XR_LIR_UNIT,
         .intrinsic=intrinsic,.operand_count=2,.operands=args,.source=cell.source};
     if (!lower_build(c, xr_lir_emit_effect(c->module, f->blocks[block], &release)) ||
         !lower_build(c, xr_lir_emit_effect(c->module, f->blocks[block], &append)) ||
-        !lower_fail_runtime_forward(f, block, saved, depth) ||
-        !lower_array_read(f, block, args[0], array) ||
-        !lower_fail_runtime_forward(f, block, saved, depth + 1)) return false;
-    *updated = *array;
+        !lower_array_read(f, block, args[0], updated)) return false;
     release.op = XR_LIR_ARRAY_CELL_DROP;
     release.operands = args;
     return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[block], &release));
@@ -228,7 +216,7 @@ static bool lower_record_edit_instruction(LowerFunction *f, uint32_t block, uint
     if (!lower_value(f, op->args[1], &value)) return false;
     if (pushing) {
         records[depth + 1] = value;
-        if (depth == 1 && !reference.id && element == XR_LIR_I64 && lower_task_recovered(f) && !f->has_frontier) {
+        if (depth == 1 && !reference.id && element == XR_LIR_I64 && !f->has_frontier) {
             XrLirType parent = lower_type(c, root->type);
             const XrLirRecordField *fields;
             uint32_t count;
@@ -240,7 +228,7 @@ static bool lower_record_edit_instruction(LowerFunction *f, uint32_t block, uint
                     lower_record_publish(f, block, root, reference, value);
             }
         }
-        if (!lower_record_array_push(f, block, element, records, depth, &value)) return false;
+        if (!lower_record_array_push(f, block, element, leaf, &value)) return false;
     }
     for (uint32_t n = 0; n < depth; ++n) {
         XrLirType parent = lower_type(c, n + 1 == depth ? root->type : path[n + 1]->type);

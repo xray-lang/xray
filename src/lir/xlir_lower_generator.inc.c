@@ -70,8 +70,8 @@ static bool lower_iterator_cleanup_helper(const Lower *c, uint32_t function) {
 static bool lower_iterator_frontier(const Lower *c, const XrXirFunction *f, uint32_t frontier) {
     if (!frontier) return false;
     while (frontier) {
-        uint32_t parent = 0, handler = 0;
-        if (xr_xir_cleanup_frontier(f, frontier, &parent, &handler) != XR_XIR_OK || handler) return false;
+        uint32_t parent = 0;
+        if (xr_xir_cleanup_frontier(f, frontier, &parent) != XR_XIR_OK) return false;
         const XrXirInstruction *registration = &f->instructions[frontier - 1];
         if (registration->op != XR_XIR_CLEANUP_REGISTER || registration->immediate < 0 ||
             !lower_iterator_cleanup_helper(c, (uint32_t)registration->immediate)) return false;
@@ -86,8 +86,8 @@ static bool lower_iterator_frontier(const Lower *c, const XrXirFunction *f, uint
 static bool lower_region_capture(const LowerFunction *f, uint32_t block, uint32_t value) {
     const XrXirFunction *source = f->source;
     for (uint32_t frontier = source->blocks[block].frontier; frontier;) {
-        uint32_t parent = 0, handler = 0;
-        if (xr_xir_cleanup_frontier(source, frontier, &parent, &handler) != XR_XIR_OK) return false;
+        uint32_t parent = 0;
+        if (xr_xir_cleanup_frontier(source, frontier, &parent) != XR_XIR_OK) return false;
         const XrXirInstruction *registration = &source->instructions[frontier - 1];
         if (registration->op == XR_XIR_CLEANUP_REGISTER && registration->immediate >= 0 &&
             registration->args[1] == 1 && source->operands[registration->args[0]] == value &&
@@ -274,17 +274,10 @@ static bool lower_generator_yield(LowerFunction *f, uint32_t b, const XrXirInstr
     XrLirInstruction park = {.op=XR_LIR_GENERATOR_YIELD, .type=XR_LIR_I1, .operands=&element,
         .operand_count=1, .source=site};
     LowerGuardOwners owners = {0};
-    /* The next pull can have a different caller and recovery count. Give
-     * this pull back its count, then enter our handlers relative to the
-     * next pull's count only after it has restored the parked owners. */
-    uint32_t depth = lower_task_recovered(f) && lower_recovery_inside(c, f->source, b) ?
-        lower_recovery_depth(f->source, b) : 0;
     bool good = lower_generator_park_owners(f, b, (uint32_t)(op - f->source->instructions), entry, site, &owners) &&
-        (!depth || lower_recovery_set(f, entry, 0)) &&
         lower_build(c, xr_lir_emit_value(c->module, entry, &park, &closing));
-    if (good) good = lower_task_recovered(f) ? lower_fail_split(f, b, 0, &owners) :
+    if (good) good = lower_can_cancel(f) ? lower_fail_split(f, b, 0, &owners) :
         lower_forward_branch(f, b, 0, &owners);
-    if (good && depth) good = lower_recovery_set(f, f->blocks[b], depth);
     xr_free(owners.values);
     xr_free(owners.types);
     xr_free(owners.forward);

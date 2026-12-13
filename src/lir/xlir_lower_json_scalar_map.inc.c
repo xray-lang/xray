@@ -18,13 +18,12 @@ static bool lower_json_map_lookup(LowerFunction *f, XrLirType map_type,
         map_type, &intrinsic))) return false;
     const XrLirInstruction lookup = {.op=XR_LIR_CALL_INTRINSIC, .type=found_type, .intrinsic=intrinsic,
         .operands=receiver, .operand_count=2};
-    if (!strings) return lower_build(c, xr_lir_emit_value(c->module, f->blocks[0], &lookup, value)) &&
-        lower_json_point(f, 0, value);
+    if (!strings) return lower_build(c, xr_lir_emit_value(c->module, f->blocks[0], &lookup, value));
 
     XrLirValue found = {0};
     const XrLirInstruction unwrap = {.op=XR_LIR_NULLABLE_UNWRAP, .type=XR_LIR_STRING, .bits=XR_LIR_UNWRAP_PRESENT,
         .operands=&found, .operand_count=1};
-    return lower_build(c, xr_lir_emit_value(c->module, f->blocks[0], &lookup, &found)) && lower_json_point(f, 0, &found) &&
+    return lower_build(c, xr_lir_emit_value(c->module, f->blocks[0], &lookup, &found)) &&
         lower_build(c, xr_lir_emit_value(c->module, f->blocks[0], &unwrap, value)) &&
         lower_json_drop(c, f->blocks[0], (XrLirSource){0}, found_type, found);
 }
@@ -65,10 +64,9 @@ static bool lower_json_map_body(Lower *c, XrLirFunction function, XrLirType map_
     const XrLirInstruction step = {.op=XR_LIR_CONST, .type=XR_LIR_I64, .bits=1};
     const XrLirInstruction start = {.op=XR_LIR_BR, .type=XR_LIR_UNIT, .edge_count=1,
         .edges={{.target=check, .arguments=start_values, .argument_count=2}}};
-    LowerJsonScope scope = {.values=start_values, .count=1, .drop=XR_LIR_MAP_CELL_DROP};
-    LowerFunction body = {.owner=c, .function=function, .blocks=&entry, .json_scope=&scope};
+
+    LowerFunction body = {.owner=c, .function=function, .blocks=&entry};
     if (!lower_build(c, xr_lir_emit_value(c->module, entry, &keys, &start_values[0])) ||
-        !lower_json_point(&body, 0, &start_values[0]) ||
         !lower_build(c, xr_lir_emit_value(c->module, entry, &length, &bound)) ||
         !lower_json_map_open(&body, 0, (XrLirSource){0}, &builder) ||
         !lower_build(c, xr_lir_emit_value(c->module, entry, &zero, &start_values[1])) ||
@@ -85,10 +83,7 @@ static bool lower_json_map_body(Lower *c, XrLirFunction function, XrLirType map_
             {.target=finish, .arguments=&scanned, .argument_count=1}}};
     const XrLirInstruction get = {.op=XR_LIR_CALL_INTRINSIC, .type=XR_LIR_STRING, .intrinsic=get_id,
         .operands=access, .operand_count=2};
-    LowerJsonScope key = {.parent=&scope, .values=&lookup[1], .count=1};
-    scope.values = next;
-    scope.cell = builder.cell;
-    body.json_scope = &key;
+
     body.blocks = &append;
     const XrLirInstruction add = {.op=XR_LIR_ADD, .type=XR_LIR_I64, .operands=increment, .operand_count=2};
     const XrLirInstruction repeat = {.op=XR_LIR_BR, .type=XR_LIR_UNIT, .edge_count=1,
@@ -96,7 +91,6 @@ static bool lower_json_map_body(Lower *c, XrLirFunction function, XrLirType map_
     if (!lower_build(c, xr_lir_emit_value(c->module, check, &test, &active)) ||
         !lower_build(c, xr_lir_set_terminator(c->module, check, &branch)) ||
         !lower_build(c, xr_lir_emit_value(c->module, append, &get, &lookup[1])) ||
-        !lower_json_point(&body, 0, &lookup[1]) ||
         !lower_json_map_lookup(&body, map_type, lookup, &item) ||
         !lower_emit_json_owned(&body, 0, element, item, XIR_JSON_ENCODING_DEPTH, &json) ||
         !lower_json_map_append(&body, 0, (XrLirSource){0}, builder, lookup[1], json) ||
@@ -106,8 +100,7 @@ static bool lower_json_map_body(Lower *c, XrLirFunction function, XrLirType map_
     XrLirValue output = {0};
     const XrLirInstruction returned = {.op=XR_LIR_RET, .type=XR_LIR_UNIT, .operands=&output, .operand_count=1};
     body.blocks = &finish;
-    body.json_scope = &scope;
-    scope.count = 0;
+
     if (!lower_json_drop(c, finish, (XrLirSource){0}, XR_LIR_ARRAY, done) ||
         !lower_json_map_close(&body, 0, (XrLirSource){0}, builder.cell, false, &output) ||
         !lower_build(c, xr_lir_set_terminator(c->module, finish, &returned))) return false;
@@ -151,6 +144,5 @@ static bool lower_emit_json_scalar_map(LowerFunction *f, uint32_t block, XrXirJs
     Lower *c = f->owner;
     const XrLirInstruction call = {.op=XR_LIR_CALL, .type=c->json_scalar, .callee=c->json_scalar_map[arm],
         .operands=&input, .operand_count=1, .source=lower_source(c)};
-    return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &call, output)) &&
-        lower_json_point(f, block, output);
+    return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &call, output));
 }

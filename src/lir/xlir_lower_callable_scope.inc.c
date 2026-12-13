@@ -104,17 +104,6 @@ static bool lower_lexical_index(LowerFunction *f) {
         if (event->position == XIR_LEXICAL_BLOCK_ENTRY) head = &lexical->entries[event->block];
         else if (event->position == XIR_LEXICAL_BEFORE) head = &lexical->before[event->instruction];
         else if (event->position == XIR_LEXICAL_AFTER) head = &lexical->after[event->instruction];
-        else if (event->kind == XIR_LEXICAL_PANIC) {
-            if (event->target == UINT32_MAX) continue;
-            uint32_t handler = lower_recovery_handler(f->owner, f->source, event->block);
-            if (!handler) continue;
-            uint32_t target = event->target + 1;
-            if (event->target_frontier != f->source->blocks[handler].frontier ||
-                (lexical->incoming[handler] != UINT32_MAX && lexical->incoming[handler] != target))
-                return lower_unsupported(f->owner, "panic edges disagree on a handler's lexical extent");
-            lexical->incoming[handler] = target;
-            continue;
-        }
         else if (lower_lexical_invoke_panic(f->source, event)) continue;
         else return lower_unsupported(f->owner, "owned function extent on an unsupported outcome");
         lexical->next[n - 1] = *head;

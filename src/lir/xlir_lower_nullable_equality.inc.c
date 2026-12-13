@@ -114,27 +114,18 @@ static bool lower_define_nullable_equality(Lower *c, XrXirType type) {
         .operand_count=1, .operands=&finish_values[2]};
     if (!lower_build(c, xr_lir_set_terminator(c->module, both, &done)) ||
         !lower_build(c, xr_lir_set_terminator(c->module, finish, &ret))) return false;
-    /* One pure comparison body is shared by all callers, including
-     * assertEqual inside an active recovery boundary. */
-    c->module->functions[function.id - 1].recovered = c->recovery;
     c->nullable_equal[index] = function;
     return true;
 }
 
 static bool lower_emit_nullable_equality(LowerFunction *f, uint32_t b, XrXirType type,
-    XrLirValue *inputs, uint32_t input_count, XrLirPredicate predicate, XrLirValue *result) {
+    XrLirValue *inputs, XrLirPredicate predicate, XrLirValue *result) {
     Lower *c = f->owner;
     if (!lower_define_nullable_equality(c, type)) return false;
     XrLirInstruction call = {.op=XR_LIR_CALL, .type=XR_LIR_I1,
         .callee=c->nullable_equal[(uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE],
         .operand_count=2, .operands=inputs, .source=lower_source(c)};
     if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &call, result))) return false;
-    /* The String comparison retains both optional operands. Its failure
-     * must leave before the result is observed, including by negation. */
-    if (lower_task_recovered(f) && lower_fail_point_blocks(f) &&
-        xr_xir_nullable_element(c->source->types, type) == XR_XIR_STRING &&
-        /* assertEqual also needs its message in the continuation. */
-        !lower_fail_edge_forward(f, b, 0, inputs, input_count)) return false;
     if (predicate == XR_LIR_EQ) return true;
     XrLirInstruction zero = {.op=XR_LIR_CONST, .type=XR_LIR_I1};
     XrLirValue operands[2] = {*result, {0}};

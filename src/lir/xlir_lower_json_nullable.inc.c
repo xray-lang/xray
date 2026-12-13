@@ -14,8 +14,7 @@ static bool lower_emit_json_branch_encoder(LowerFunction *f, uint32_t block, XrX
     XrLirFunction encoder = c->json_branch_encoders[type - XR_XIR_CONSTRUCTED_TYPE_BASE].function;
     const XrLirInstruction call = {.op=XR_LIR_CALL, .type=c->json_scalar, .callee=encoder,
         .operands=&input, .operand_count=1, .source=lower_source(c)};
-    return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &call, output)) &&
-        lower_json_point(f, block, output);
+    return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &call, output));
 }
 
 static bool lower_declare_json_branch_encoder(Lower *c, XrXirType type, XrLirFunction *function) {
@@ -92,12 +91,7 @@ static bool lower_json_union_body(Lower *c, XrLirFunction function, XrXirType ty
         const XrLirInstruction returned = {.op=XR_LIR_RET, .type=XR_LIR_UNIT, .operands=&result, .operand_count=1};
         body.blocks = &selected;
         if (!lower_data_union_project(&body, 0, type, member, input, &payload)) return false;
-        /* A managed projection can be a plain retain. Only copies with a
-         * status result can branch to a failure landing. */
-        const XrLirFunctionData *fn = &c->module->functions[function.id - 1];
-        const XrLirInstructionView *copy = xr_lir_internal_value_definition(fn, payload.id);
-        if (!copy || (lower_managed_type(c, lower_type(c, member)) &&
-                xr_lir_internal_status_instruction(c->module, fn, copy) && !lower_json_point(&body, 0, &payload)) ||
+        if (!xr_lir_internal_value_definition(&c->module->functions[function.id - 1], payload.id) ||
             !lower_emit_json_owned(&body, 0, member, payload, XIR_JSON_ENCODING_DEPTH, &result) ||
             !lower_build(c, xr_lir_set_terminator(c->module, selected, &returned))) return false;
         dispatch = next;
@@ -127,7 +121,6 @@ static bool lower_define_json_branch_encoders(Lower *c) {
             else if (map_element != XR_XIR_UNIT)
                 good = lower_json_map_body(c, function, lower_type(c, type), map_element);
             else good = lower_json_nullable_body(c, function, xr_xir_nullable_element(types, type));
-            if (good) c->module->functions[function.id - 1].recovered = c->recovery;
         }
     c->function = previous_function;
     return good;

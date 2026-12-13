@@ -62,7 +62,7 @@ static inline const XrXirInstruction *xr_lir_scope_observed_await(const XrXirMod
          type->element != XR_XIR_I64 && !xr_xir_type_is_nullable(m->types,type->element))) return NULL;
     const XrXirBlock *error = &f->blocks[block + 1], *normal = &f->blocks[block + 2];
     const XrXirInstruction *marker = &f->instructions[error->first];
-    if (normal->frontier != body->frontier || error->frontier != body->frontier || error->panic ||
+    if (normal->frontier != body->frontier || error->frontier != body->frontier ||
         error->count != 2 || marker->op != XR_XIR_INVOKE_ERROR ||
         marker->immediate != await - f->instructions || marker[1].op != XR_XIR_THROW ||
         marker[1].args[0] != f->parameter_count + error->first) return NULL;
@@ -91,11 +91,9 @@ static inline bool xr_lir_scope_store_observation(const XrXirModule *m, const Xr
 
 /* Source emits a body block followed by a separate join block. The group's
  * synthetic defer remains active on both successors. Read existing ordinals
- * directly so that cold Checked and warm specializations have one contract.
- * A panic handler can surround the scope only in a RECOVERED function, whose
- * join lands its failure. */
+ * directly so that cold Checked and warm specializations have one contract. */
 static inline const char *xr_lir_scope_plan(const XrXirModule *m, const XrXirFunction *f, uint32_t body,
-    XrLirScopeProcessProof process_proof, const void *proof_context, bool recovered, XrLirScopePlan *out) {
+    XrLirScopeProcessProof process_proof, const void *proof_context, XrLirScopePlan *out) {
     const XrXirBlock *block = &f->blocks[body];
     const XrXirInstruction *begin = &f->instructions[block->first];
     if (begin->op != XR_XIR_SCOPE_BEGIN || !block->frontier ||
@@ -115,7 +113,6 @@ static inline const char *xr_lir_scope_plan(const XrXirModule *m, const XrXirFun
     for (uint32_t b = body; b < f->block_count && !join; ++b) {
         const XrXirBlock *part = &f->blocks[b];
         if (part->frontier != plan.frontier) return "task scope with non-linear body control flow";
-        if (part->panic && !recovered) return "task scope with a panic handler";
         if (b == await_error) continue;
         for (uint32_t n = b == body; n < part->count; ++n) {
             const XrXirInstruction *op = &f->instructions[part->first + n];
@@ -234,12 +231,10 @@ static inline const char *xr_lir_scope_plan(const XrXirModule *m, const XrXirFun
     plan.error_block = join->targets[1];
     const XrXirBlock *normal = &f->blocks[plan.normal_block], *error = &f->blocks[plan.error_block];
     const XrXirInstruction *leave = &f->instructions[normal->first], *marker = &f->instructions[error->first];
-    uint32_t parent, handler;
-    if (xr_xir_cleanup_frontier(f, plan.frontier, &parent, &handler) != XR_XIR_OK ||
+    uint32_t parent;
+    if (xr_xir_cleanup_frontier(f, plan.frontier, &parent) != XR_XIR_OK ||
         f->instructions[plan.frontier - 1].targets[0] != body)
         return "task scope without its lexical cleanup registration";
-    if ((block->panic || join_block->panic || normal->panic || error->panic || handler) && !recovered)
-        return "task scope with a panic handler";
     if (normal->frontier != plan.frontier || normal->count != 1 || leave->op != XR_XIR_CLEANUP_LEAVE ||
         leave->immediate != parent || error->frontier != plan.frontier || error->count != 2 || marker->op != XR_XIR_INVOKE_ERROR ||
         marker->immediate != join_block->first || marker[1].op != XR_XIR_THROW ||

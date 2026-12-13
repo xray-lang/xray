@@ -97,13 +97,7 @@ static bool lower_string_append(LowerFunction *f, uint32_t b, uint32_t i, bool *
             XrLirValue input = arguments[1];
             XrLirInstruction format = {.op=type == XR_LIR_I64 ? XR_LIR_STRING_I64 : XR_LIR_STRING_F64,
                 .type=XR_LIR_STRING, .operands=&input, .operand_count=1, .source=lower_source(c)};
-            /* The formatted suffix exists on the normal edge only. Keep
-             * its SSA name in the forwarding table until the append. */
-            XrLirValue *suffix = &f->values[f->source->parameter_count + i];
-            if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &format, suffix)) ||
-                !lower_fail_runtime(f, b)) return false;
-            arguments[1] = *suffix;
-            *suffix = (XrLirValue){0};
+            if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &format, &arguments[1]))) return false;
         } else if (!lower_display(f, b, arguments[1], &arguments[1])) return false;
     }
     uint32_t binding = update == LOWER_STRING_APPEND ? f->source->instructions[i + 1].args[0] : op->args[0];
@@ -111,48 +105,27 @@ static bool lower_string_append(LowerFunction *f, uint32_t b, uint32_t i, bool *
     bool promoted = cell != UINT32_MAX;
     if (promoted) arguments[0] = f->current[cell];
     else if (!lower_value(f, binding, &arguments[0])) return false;
-    XrLirType receiver = c->module->functions[f->function.id - 1].values[arguments[0].id - 1].type;
-    XrLirStringOperation role = promoted ? XR_LIR_STRING_OP_APPEND_OWNED : receiver == XR_LIR_STATE_REF ?
-        XR_LIR_STRING_OP_APPEND_STATE : receiver == XR_LIR_STRING_REF ?
-        XR_LIR_STRING_OP_APPEND_REF : XR_LIR_STRING_OP_APPEND_CELL;
-    uint32_t intrinsic;
-    if (!lower_build(c, xr_lir_string_operation(c->module, role, &intrinsic))) return false;
-    XrLirInstruction call = {.op=XR_LIR_CALL_INTRINSIC, .type=promoted ? XR_LIR_STRING : XR_LIR_UNIT,
-        .intrinsic=intrinsic, .operands=arguments, .operand_count=2, .source=lower_source(c)};
-    uint32_t handler = promoted ? lower_recovery_handler(c, f->source, b) : 0;
-    if (handler && lower_block_state_parameter(f, handler, cell)) {
-        /* The consuming append cannot lend its source to the handler. A
-         * live pre-edit binding keeps its own reference through the split.
-         * Only the normal edge publishes the replacement. */
-        XrLirValue *made = &f->values[f->source->parameter_count + i];
-        if (!lower_managed_copy(f, b, arguments[0], &arguments[0]) ||
-            !lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &call, made)) ||
-            !lower_fail_runtime(f, b)) return false;
-        XrLirInstruction drop = {.op=XR_LIR_STRING_DROP, .type=XR_LIR_UNIT, .operands=&f->current[cell],
-            .operand_count=1, .source=call.source};
-        if (!lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &drop))) return false;
-        f->current[cell] = *made;
-        *made = (XrLirValue){0};
-        return true;
-    }
-    if (promoted && lower_task_recovered(f)) {
-        /* A private binding can stay held through the edit. A failed edit
-         * keeps that same owner for its landing, never a partial result. */
+    if (promoted) {
+        XrLirSource source = lower_source(c);
         XrLirValue left = arguments[0];
         XrLirInstruction hold = {.op=XR_LIR_STRING_HOLD,.type=XR_LIR_STRING,.bits=1,
-            .operands=&left,.operand_count=1,.source=call.source};
+            .operands=&left,.operand_count=1,.source=source};
         XrLirInstruction append = {.op=XR_LIR_STRING_HELD_APPEND,.type=XR_LIR_UNIT,
-            .operands=arguments,.operand_count=2,.source=call.source};
+            .operands=arguments,.operand_count=2,.source=source};
         XrLirInstruction unhold = {.op=XR_LIR_STRING_UNHOLD,.type=XR_LIR_STRING,
-            .operands=arguments,.operand_count=1,.source=call.source};
+            .operands=arguments,.operand_count=1,.source=source};
         return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &hold, arguments)) &&
             lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &append)) &&
-            lower_fail_runtime_forward(f, b, arguments, 1) &&
             lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &unhold, &f->current[cell]));
     }
-    return lower_build(c, promoted ?
-        xr_lir_emit_value(c->module, f->blocks[b], &call, &f->current[cell]) :
-        xr_lir_emit_effect(c->module, f->blocks[b], &call));
+    XrLirType receiver = lower_value_type(f, arguments[0]);
+    XrLirStringOperation role = receiver == XR_LIR_STATE_REF ? XR_LIR_STRING_OP_APPEND_STATE :
+        receiver == XR_LIR_STRING_REF ? XR_LIR_STRING_OP_APPEND_REF : XR_LIR_STRING_OP_APPEND_CELL;
+    uint32_t intrinsic;
+    if (!lower_build(c, xr_lir_string_operation(c->module, role, &intrinsic))) return false;
+    XrLirInstruction call = {.op=XR_LIR_CALL_INTRINSIC, .type=XR_LIR_UNIT,
+        .intrinsic=intrinsic, .operands=arguments, .operand_count=2, .source=lower_source(c)};
+    return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &call));
 }
 
 static bool lower_string_borrow(LowerFunction *f, uint32_t block, XrLirValue *argument) {

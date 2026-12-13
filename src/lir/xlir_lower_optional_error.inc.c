@@ -63,14 +63,12 @@ static void lower_count_operand_uses(const Lower *c,const XrXirFunction *f,uint8
 
 /* The sealed Checked graph verifies the predecessor set of every PHI and
  * gives each INVOKE landing block exactly one predecessor. */
-/* RECOVERED says the function lands every failure point, so a landing inside
- * a panic handler's try body still reaches its catch. */
 static const XrXirInstruction *lower_forwarded_error_call(const XrXirFunction *f,
-    uint32_t block,uint32_t value,uint32_t join,XrXirOp exit_op,bool recovered) {
+    uint32_t block,uint32_t value,uint32_t join,XrXirOp exit_op) {
     const XrXirBlock *landing=&f->blocks[block];
     const XrXirInstruction *marker=&f->instructions[landing->first];
     const XrXirInstruction *exit=lower_invoke_landing_exit(f,landing);
-    if (!exit || (landing->panic && !recovered) || exit->op!=exit_op ||
+    if (!exit || exit->op!=exit_op ||
         marker->op!=XR_XIR_INVOKE_ERROR || marker->type!=XR_XIR_ERROR ||
         marker->immediate<0 || (uint64_t)marker->immediate>=f->instruction_count ||
         value!=f->parameter_count+landing->first ||
@@ -101,14 +99,14 @@ static bool lower_optional_error_shape(const Lower *c,const XrXirFunction *f,
     const uint8_t *uses,uint32_t block) {
     const XrXirBlock *join=&f->blocks[block];
     const XrXirInstruction *phi=&f->instructions[join->first];
-    if (join->count!=3 || join->panic || join->frontier || uses[join->first] ||
+    if (join->count!=3 || join->frontier || uses[join->first] ||
         phi[1].op!=XR_XIR_NULLABLE_NONE || !xr_xir_type_is_nullable(c->source->types,phi[1].type) ||
         phi[2].op!=XR_XIR_JUMP ||
         !lower_optional_result_join(f,block,phi+1))
         return false;
     for (uint32_t a=0; a<phi->args[1]; a+=2) {
         const uint32_t *input=f->operands+phi->args[0]+a;
-        if (!lower_forwarded_error_call(f,input[0],input[1],block,XR_XIR_JUMP,false) ||
+        if (!lower_forwarded_error_call(f,input[0],input[1],block,XR_XIR_JUMP) ||
             uses[f->blocks[input[0]].first]!=1) return false;
     }
     return phi->args[1]!=0;

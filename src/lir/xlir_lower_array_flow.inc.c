@@ -39,9 +39,6 @@ static bool lower_array_place_consumer(XrXirOp op, uint32_t a) {
 static bool lower_array_take_call(const Lower *c, uint32_t instruction, uint32_t argument);
 
 static bool lower_array_flow_inventory(LowerFunction *f) {
-    /* In a verified status body the only managed value is the caller's
-     * borrowed formal. It dominates both successors without an owning Cell. */
-    if (f->managed_append) return true;
     Lower *c = f->owner;
     const XrXirFunction *source = f->source;
     bool needed = c->arrays || c->string_appends || c->maps;
@@ -97,8 +94,7 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
             f->promoted_arrays[array_return->args[0]] = 0;
         for (uint32_t i = block->first; i < block->first + block->count; ++i) {
             const XrXirInstruction *op = &source->instructions[i];
-            const XrXirInstruction *capture = lower_task_recovered(f) ? NULL :
-                lower_capture_append(c, source, block->frontier, op);
+            const XrXirInstruction *capture = lower_capture_append(c, source, block->frontier, op);
             if (capture) {
                 uint32_t owner = capture->args[0] + 1;
                 if (f->capture_byte_cell && f->capture_byte_cell != owner)
@@ -349,8 +345,8 @@ static void lower_array_flow_liveness(LowerFunction *f, uint32_t b, uint32_t i) 
     if (i == source->blocks[b].first) {
         uint32_t frontier = source->blocks[b].frontier;
         while (frontier) {
-            uint32_t parent = 0, handler = 0;
-            if (xr_xir_cleanup_frontier(source, frontier, &parent, &handler) != XR_XIR_OK) break;
+            uint32_t parent = 0;
+            if (xr_xir_cleanup_frontier(source, frontier, &parent) != XR_XIR_OK) break;
             const XrXirInstruction *registration = &source->instructions[frontier - 1];
             for (uint32_t a = 0; a < registration->args[1]; ++a) {
                 uint32_t value = source->operands[registration->args[0] + a];

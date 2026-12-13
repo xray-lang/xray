@@ -24,33 +24,6 @@ static bool lower_declare_json_array_encoder(Lower *c, const char *name, size_t 
         lower_build(c, xr_lir_set_array_shape(c->module, parameter, &shape));
 }
 
-/* A source injection uses the surrounding handler and defer chain. A
- * synthesized loop or tagged arm reports to its caller and drops its own
- * partially built collection. Only the normal edge carries the new row. */
-static bool lower_json_point(LowerFunction *f, uint32_t b, XrLirValue *result) {
-    Lower *c = f->owner;
-    if (!c->recovery || (f->source && !lower_task_recovered(f))) return true;
-    if (f->source && !lower_fail_admitted_padded(f, b, true))
-        return lower_unsupported(c, "JSON encoder failure landing");
-    if (!f->source) c->module->functions[f->function.id - 1].recovered = true;
-    LowerGuardOwners owners = {0};
-    uint32_t undefined = result ? result->id : 0;
-    bool admitted = false;
-    bool good = lower_fail_owners(f, f->blocks[b], undefined, &owners, &admitted);
-    if (good && !admitted) good = lower_unsupported(c, "JSON encoder live owners");
-    if (good) good = lower_fail_split_from(f, b, undefined, &owners,
-        f->source ? f->source->blocks[b].frontier : 0, LOWER_FAIL_NO_OUTER);
-    if (good) {
-        if (result) lower_guard_forward(&owners, result, 1);
-        for (LowerJsonScope *s = f->json_scope; s; s = s->parent)
-            lower_guard_forward(&owners, s->values, s->count);
-    }
-    xr_free(owners.values);
-    xr_free(owners.types);
-    xr_free(owners.forward);
-    return good;
-}
-
 /* Borrow this exact Array and retire each indexed row after conversion.
  * The local accumulator publishes only a complete canonical Array. */
 static bool lower_json_array_body(Lower *c, XrLirFunction function, XrXirType member, XrLirType element) {
@@ -81,11 +54,9 @@ static bool lower_json_array_body(Lower *c, XrLirFunction function, XrXirType me
         .intrinsic=length_id, .operands=&input, .operand_count=1};
     const XrLirInstruction start = {.op=XR_LIR_BR, .type=XR_LIR_UNIT, .edge_count=1,
         .edges={{.target=check,.arguments=&zero,.argument_count=1}}};
-    LowerJsonScope scope = {.values=&seed, .count=1, .drop=XR_LIR_ARRAY_CELL_DROP};
-    LowerFunction body = {.owner=c, .function=function, .blocks=&entry, .json_scope=&scope};
+
     if (!lower_build(c, xr_lir_emit_value(c->module, entry, &construct, &seed)) ||
-        !lower_json_point(&body, 0, &seed) ||
-        !lower_build(c, xr_lir_emit_value(c->module, entry, &bind, &cell)) || !lower_json_point(&body, 0, &cell) ||
+        !lower_build(c, xr_lir_emit_value(c->module, entry, &bind, &cell)) ||
         !lower_build(c, xr_lir_emit_effect(c->module, entry, &drop_seed)) ||
         !lower_build(c, xr_lir_emit_value(c->module, entry, &from, &zero)) ||
         !lower_build(c, xr_lir_emit_value(c->module, entry, &step, &one)) ||
@@ -104,17 +75,16 @@ static bool lower_json_array_body(Lower *c, XrLirFunction function, XrXirType me
     const XrLirInstruction add = {.op=XR_LIR_ADD, .type=XR_LIR_I64, .operands=increment, .operand_count=2};
     const XrLirInstruction repeat = {.op=XR_LIR_BR, .type=XR_LIR_UNIT, .edge_count=1,
         .edges={{.target=check,.arguments=&next,.argument_count=1}}};
-    scope.values = &json;
-    scope.cell = cell;
-    body.blocks = &append;
+
+    LowerFunction body = {.owner=c, .function=function, .blocks=&append};
     if (!lower_build(c, xr_lir_emit_value(c->module, check, &test, &active)) ||
         !lower_build(c, xr_lir_set_terminator(c->module, check, &branch)) ||
-        !lower_build(c, xr_lir_emit_value(c->module, append, &get, &item)) || !lower_json_point(&body, 0, &item) ||
+        !lower_build(c, xr_lir_emit_value(c->module, append, &get, &item)) ||
         !lower_emit_json_owned(&body, 0, member, item, XIR_JSON_ENCODING_DEPTH, &json)) return false;
     const XrLirValue push_values[] = {cell, json};
     const XrLirInstruction push = {.op=XR_LIR_CALL_INTRINSIC, .type=XR_LIR_UNIT, .intrinsic=push_id,
         .operands=push_values, .operand_count=2};
-    if (!lower_build(c, xr_lir_emit_effect(c->module, append, &push)) || !lower_json_point(&body, 0, NULL) ||
+    if (!lower_build(c, xr_lir_emit_effect(c->module, append, &push)) ||
         !lower_build(c, xr_lir_emit_effect(c->module, append, &drop_item)) ||
         !lower_build(c, xr_lir_emit_value(c->module, append, &add, &next)) ||
         !lower_build(c, xr_lir_set_terminator(c->module, append, &repeat))) return false;
@@ -125,10 +95,8 @@ static bool lower_json_array_body(Lower *c, XrLirFunction function, XrXirType me
     const XrLirInstruction tagged = {.op=XR_LIR_SUM_NEW, .type=c->json_scalar, .bits=XR_XIR_JSON_ARRAY_ARM,
         .operands=&array, .operand_count=1};
     const XrLirInstruction returned = {.op=XR_LIR_RET, .type=XR_LIR_UNIT, .operands=&output, .operand_count=1};
-    body.blocks = &finish;
-    scope.count = 0;
+
     if (!lower_build(c, xr_lir_emit_value(c->module, finish, &read, &array)) ||
-        !lower_json_point(&body, 0, &array) ||
         !lower_build(c, xr_lir_emit_effect(c->module, finish, &drop_cell)) ||
         !lower_build(c, xr_lir_emit_value(c->module, finish, &tagged, &output)) ||
         !lower_build(c, xr_lir_set_terminator(c->module, finish, &returned))) return false;
@@ -156,6 +124,5 @@ static bool lower_emit_json_scalar_array(LowerFunction *f, uint32_t block, XrXir
     Lower *c = f->owner;
     const XrLirInstruction call = {.op=XR_LIR_CALL, .type=c->json_scalar, .callee=c->json_scalar_array[arm],
         .operands=&input, .operand_count=1, .source=lower_source(c)};
-    return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &call, output)) &&
-        lower_json_point(f, block, output);
+    return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &call, output));
 }

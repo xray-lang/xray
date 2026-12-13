@@ -66,8 +66,6 @@ static bool lower_class_dispatch(LowerFunction *f, const LowerClassCall *method,
             lower_build(c, xr_lir_add_block(c->module, *selected, NULL, 0, &next)) &&
             lower_build(c, xr_lir_set_entry(c->module, *selected, next));
     }
-    if (good && lower_source_recovered(c, c->function))
-        c->module->functions[selected->id - 1].recovered = true;
     for (uint32_t p = 0; good && p < count; ++p) {
         good = lower_build(c, xr_lir_function_parameter(c->module, *selected, p, &arguments[p]));
         if (good && types[p] == XR_LIR_ARRAY) {

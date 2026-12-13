@@ -146,11 +146,6 @@ static bool lower_map_instruction(LowerFunction *f, uint32_t block, uint32_t ind
             captured.payload == XR_LIR_MAP_STRING_I64;
         if (!mutation) {
             good = lower_map_read(f, block, args[0], family, &args[0]);
-            /* A snapshot read can fail before the lookup. Carry its key
-             * and the new snapshot through the read's normal edge. */
-            if (good && !xr_lir_map_value_type(c->module, receiver) &&
-                lower_task_recovered(f) && lower_fail_point_blocks(f))
-                good = lower_fail_edge_forward(f, block, args[0].id, args, count);
         } else if (json) {
             if (receiver != XR_LIR_STATE_REF && receiver != XR_LIR_MAP_JSON_CELL)
                 good = lower_unsupported(c, "JSON Map mutation requires an admitted mutable binding");
