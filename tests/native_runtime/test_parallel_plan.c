@@ -271,7 +271,7 @@ static void check_plan_map_into(PlanProbe *plan, XrtManagedFrame *frame,
     CHECK(atomic_load(&plan->arrived) == 2);
     check_plan_map_contents(original, 0);
 
-    CHECK(xrt_backing_slot_copy(frame, 6, &original->managed) == XRT_MANAGED_OK);
+    CHECK(xrt_place_copy_borrowed((XrtPlace){.frame=frame,.slot=6,.nulls=XRT_PLACE_NONNULL}, &original->managed) == XRT_MANAGED_OK);
     probe.bias = 4000;
     check_plan_map_into_failure(&probe);
     CHECK(plan_test_owner(frame, 1) == &original->managed);

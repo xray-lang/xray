@@ -43,9 +43,4 @@ XR_FUNC bool xrt_backing_array_matches(const XrtManagedHeader *, XrtBackingArray
 /* Check scalar array, Map<string,i64> or Set<i64> storage before borrowing it. */
 XR_FUNC bool xrt_backing_collection_matches(const XrtManagedHeader *, XrtValueKind);
 
-/* Copy one real reference into an entirely empty stable slot. Failed adoption
- * releases only the extra owner; no payload allocation or owner lookup occurs.
- * The input is a real managed borrow, never an arbitrary pointer to validate. */
-XR_FUNC XrtManagedStatus xrt_backing_slot_copy(XrtManagedFrame *, size_t,
-    const XrtManagedHeader *borrowed);
 #endif // XNATIVE_BACKING_TYPES_H

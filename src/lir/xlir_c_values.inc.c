@@ -249,10 +249,8 @@ static void c_values_function(LirC *c) {
     c->homes = c->value_homes ? c->value_homes[c->function.id - 1] : NULL;
     c->home_edge_block_start = 0;
     c->home_edge_cursor = 0;
-    c->string_event_cursor = c->string_workspace_cursor = 0;
-    c->array_stage_event_cursor = c->array_stage_workspace_cursor = 0;
-    c->map_stage_event_cursor = c->map_stage_workspace_cursor = 0;
-    c->set_stage_event_cursor = c->set_stage_workspace_cursor = c->set_event_cursor = 0;
+    c->string_event_cursor = c->set_event_cursor = 0;
+    c->array_copy_event_cursor = c->map_copy_event_cursor = c->set_copy_event_cursor = 0;
     c->view_call_cursor = c->view_event_cursor = c->landing_call_cursor = 0;
     c->array_frame_block = 0;
     c->binding_forward_cursor = c->array_take_cursor = 0;

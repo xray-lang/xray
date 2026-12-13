@@ -222,13 +222,3 @@ XR_FUNCDEF XrtManagedStatus xrt_backing_types_init(XrtBillingOwner *billing, Xrt
     *output = types;
     return XRT_MANAGED_OK;
 }
-XR_FUNCDEF XrtManagedStatus xrt_backing_slot_copy(XrtManagedFrame *frame, size_t slot,
-    const XrtManagedHeader *borrowed) {
-    XRT_PROVEN(borrowed, "a slot copy names its borrowed owner");
-    // Payload constness does not freeze the live allocation's ownership counter.
-    XrtManagedHeader *owned = (XrtManagedHeader *)borrowed;
-    if (!xrt_managed_retain(owned)) return XRT_MANAGED_REFCOUNT;
-    XrtManagedStatus status = xrt_managed_slot_adopt(frame, slot, &owned);
-    xrt_managed_drop(owned);
-    return status;
-}

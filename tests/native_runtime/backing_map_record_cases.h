@@ -61,7 +61,7 @@ static void record_map_order_and_replacement(void) {
     bool found = true;
     OK(xrt_map_record_get(snapshot, plan, third, &scratch, &found));
     CHECK(!found && !scratch.label);
-    OK(xrt_backing_slot_copy(fixture.frame, 9, (XrtManagedHeader *)&snapshot->managed));
+    OK(xrt_place_copy_borrowed((XrtPlace){.frame=fixture.frame,.slot=9,.nulls=XRT_PLACE_NONNULL}, (XrtManagedHeader *)&snapshot->managed));
     const XrtPlace place = {.frame=fixture.frame, .slot=8, .nulls=XRT_PLACE_NONNULL};
     const XrtMapRecordInput edit = {first, entries[1].box};
     const XrtMapRecordInput append = {third, entries[0].box};
@@ -202,7 +202,7 @@ static void record_map_raw_set_owns_values(void) {
     XrtPlace place = {.frame=target.frame, .slot=1, .nulls=XRT_PLACE_NONNULL};
     OK(xrt_map_record_set_value(place, &binding, key, &first));
     XrtManagedHeader *original = borrow(&target, 1);
-    OK(xrt_backing_slot_copy(target.frame, 3, original));
+    OK(xrt_place_copy_borrowed((XrtPlace){.frame=target.frame,.slot=3,.nulls=XRT_PLACE_NONNULL}, original));
     XrtBillingStats before = xrt_billing_owner_stats(target.billing);
     xrt_billing_owner_fail_after(target.billing, 1);
     CHECK(xrt_map_record_set_value(place, &binding, key, &second) == XRT_MANAGED_OOM);

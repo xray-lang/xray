@@ -4,10 +4,10 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * test_managed_root.c - Stable activation owners, publication and nonlocal drain
+ * test_managed_root.c - Stable activation owners, publication and status-driven drain
  *
  * KEY CONCEPT:
- *   External ownership survives longjmp without consulting abandoned C activations.
+ *   A failed callee leaves the frame chain available for the caller to drain.
  */
 #include "runtime/native/xnative_managed_root.h"
 #include "slot_support.h"
@@ -17,7 +17,7 @@
 #include "xray_native_values.h"
 #include "base/xmalloc.h"
 #include "base/xmax_align.h"
-#include <setjmp.h>
+#include "xray_native_place.h"
 #include <stdalign.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -353,44 +353,46 @@ static void partial_children(void) {
     fixture_finish(&fixture);
 }
 
-typedef struct JumpContext { Fixture *fixture; XrtManagedRoot *root; } JumpContext;
-static void abandoned_frames(JumpContext *context, jmp_buf target) {
-    XrtManagedFrame *parent = NULL, *child = NULL;
-    OK(xrt_managed_frame_enter(context->root, 2, &parent));
-    XrtManagedHeader *owned = make_value(context->fixture, 10);
+/* Failure to allocate a deeper frame leaves the two published owners
+ * live until the caller drains the root, even while allocations fail. */
+static XrtManagedStatus nested_frame_failure(Fixture *fixture, XrtManagedRoot *root) {
+    XrtManagedFrame *parent = NULL, *child = NULL, *failed = NULL;
+    OK(xrt_managed_frame_enter(root, 2, &parent));
+    XrtManagedHeader *owned = make_value(fixture, 10);
     OK(xrt_managed_slot_adopt(parent, 0, &owned));
-    OK(xrt_managed_frame_enter(context->root, 2, &child));
-    owned = make_value(context->fixture, 20);
+    OK(xrt_managed_frame_enter(root, 2, &child));
+    owned = make_value(fixture, 20);
     OK(xrt_managed_slot_adopt(child, 0, &owned));
-    longjmp(target, 1);
+    XrtBillingStats before = xrt_billing_owner_stats(fixture->billing);
+    xrt_billing_owner_fail_after(fixture->billing, 0);
+    XrtManagedStatus status = xrt_managed_frame_enter(root, 2, &failed);
+    CHECK(!failed && !fixture->audit.count);
+    same_storage(before, xrt_billing_owner_stats(fixture->billing));
+    return status;
 }
-static void run_jump(JumpContext *context) {
-    jmp_buf target;
-    /* The owned Root and every changed owner reside outside this function. */
-    if (setjmp(target) == 0) abandoned_frames(context, target);
-    OK(xrt_managed_root_drain(context->root));
-}
-static void nonlocal_cleanup(void) {
+static void failed_frame_cleanup(void) {
     Fixture fixture;
     fixture_init(&fixture);
-    JumpContext *context = xr_malloc(sizeof(*context));
-    CHECK(context);
-    *context = (JumpContext){&fixture, NULL};
-    OK(xrt_managed_root_new(fixture.billing, &context->root));
+    XrtManagedRoot *root = NULL;
+    OK(xrt_managed_root_new(fixture.billing, &root));
     XrtBillingStats before = xrt_billing_owner_stats(fixture.billing);
-    run_jump(context);
+    CHECK(nested_frame_failure(&fixture, root) == XRT_MANAGED_OOM);
+    OK(xrt_managed_root_drain(root));
+    OK(xrt_managed_root_drain(root));
+    xrt_billing_owner_fail_after(fixture.billing, SIZE_MAX);
     /* Drain retires the abandoned chain from its newest frame. */
     CHECK(fixture.audit.count == 2);
     CHECK(event_position(&fixture.audit, 20) < event_position(&fixture.audit, 10));
     same_storage(before, xrt_billing_owner_stats(fixture.billing));
     XrtManagedFrame *recovered = NULL;
-    OK(xrt_managed_frame_enter(context->root, 1, &recovered));
+    OK(xrt_managed_frame_enter(root, 1, &recovered));
     XrtManagedPending staged = {0};
     prepare_value(&fixture, &staged, 22);
     OK(publish_value(&staged, recovered, 0));
-    OK(xrt_managed_frame_leave(context->root, recovered));
-    OK(xrt_managed_root_destroy(&context->root));
-    xr_free(context);
+    OK(xrt_managed_frame_leave(root, recovered));
+    CHECK(fixture.audit.count == 3 && fixture.audit.events[2] == 22);
+    same_storage(before, xrt_billing_owner_stats(fixture.billing));
+    OK(xrt_managed_root_destroy(&root));
     fixture_finish(&fixture);
 }
 static void metadata_failures(void) {
@@ -627,39 +629,45 @@ static void frame_extent_overflow(void) {
     OK(xrt_managed_root_destroy(&root));
     fixture_finish(&fixture);
 }
-static void run_inline_jump(Fixture *fixture, XrtManagedRoot *root) {
-    jmp_buf target;
-    if (setjmp(target) == 0) {
-        size_t offsets[] = {offsetof(InlineHomes, first), offsetof(InlineHomes, second)};
-        XrtManagedFrameSpec spec = {.slot_count=2, .payload_size=sizeof(InlineHomes),
-            .payload_alignment=alignof(InlineHomes), .owned_offsets=offsets};
-        XrtManagedFrame *frame = NULL;
-        OK(xrt_managed_frame_enter_layout(root, &spec, &frame));
-        XrtManagedPending staged = {0};
-        Payload *parent = prepare_value(fixture, &staged, 50);
-        OK(publish_value(&staged, frame, 0));
-        XrtManagedFrame *callee = NULL;
-        OK(xrt_managed_frame_enter_layout(root, &spec, &callee));
-        Payload *child = prepare_value(fixture, &staged, 51);
-        CHECK(xrt_managed_retain(&parent->header));
-        child->child = &parent->header;
-        OK(publish_value(&staged, callee, 0));
-        longjmp(target, 1);
-    }
-    OK(xrt_managed_root_drain(root));
+static XrtManagedStatus inline_copy_failure(Fixture *fixture, XrtManagedRoot *root) {
+    size_t offsets[] = {offsetof(InlineHomes, first), offsetof(InlineHomes, second)};
+    XrtManagedFrameSpec spec = {.slot_count=2, .payload_size=sizeof(InlineHomes),
+        .payload_alignment=alignof(InlineHomes), .owned_offsets=offsets};
+    XrtManagedFrame *frame = NULL;
+    OK(xrt_managed_frame_enter_layout(root, &spec, &frame));
+    XrtManagedPending staged = {0};
+    Payload *parent = prepare_value(fixture, &staged, 50);
+    OK(publish_value(&staged, frame, 0));
+    XrtManagedFrame *callee = NULL;
+    OK(xrt_managed_frame_enter_layout(root, &spec, &callee));
+    Payload *child = prepare_value(fixture, &staged, 51);
+    CHECK(xrt_managed_retain(&parent->header));
+    child->child = &parent->header;
+    OK(publish_value(&staged, callee, 0));
+    CHECK(xr_signed_rc_read(&parent->header.references) == 2);
+    atomic_store(&parent->header.references, INT32_MAX);
+    XrtManagedStatus status = xrt_place_copy_borrowed(
+        (XrtPlace){.frame=callee,.slot=0,.nulls=XRT_PLACE_NONNULL}, &parent->header);
+    CHECK(xr_signed_rc_read(&parent->header.references) == INT32_MAX && !fixture->audit.count);
+    atomic_store(&parent->header.references, 2);
+    XrtManagedHeader *current = NULL;
+    OK(xrt_managed_slot_borrow(callee, 0, &current));
+    CHECK(current == &child->header && child->child == &parent->header);
+    return status;
 }
-static void inline_payload_jump(void) {
+static void inline_payload_failure(void) {
     Fixture fixture;
     fixture_init(&fixture);
     XrtManagedRoot *root = NULL;
     OK(xrt_managed_root_new(fixture.billing, &root));
     XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
-    run_inline_jump(&fixture, root);
+    CHECK(inline_copy_failure(&fixture, root) == XRT_MANAGED_REFCOUNT);
+    OK(xrt_managed_root_drain(root));
     CHECK(fixture.audit.count == 2 && fixture.audit.events[0] == 51 && fixture.audit.events[1] == 50);
     same_storage(baseline, xrt_billing_owner_stats(fixture.billing));
     OK(xrt_managed_root_destroy(&root));
     fixture_finish(&fixture);
-    puts("inline frame longjmp: drain retires the newest frame's aggregate owners first PASS");
+    puts("Inline frame drain after a rejected copy retires the newest aggregate first PASS");
 }
 
 typedef struct ExecutionValues {
@@ -1055,7 +1063,7 @@ int main(void) {
     replacement_and_extent();
     committed_owner_replacement();
     partial_children();
-    nonlocal_cleanup();
+    failed_frame_cleanup();
     metadata_failures();
     scalar_and_closed();
     inline_payload_homes();
@@ -1067,11 +1075,11 @@ int main(void) {
     managed_frame_forwarding();
     managed_frame_local_transactions();
     frame_extent_overflow();
-    inline_payload_jump();
+    inline_payload_failure();
     explicit_payload_alignment();
     fixed_execution_boundary();
     fixed_cold_setup();
     execution_live_value_domain();
-    puts("Stable managed Root/Frame: real aliases, publication, extent rollback and longjmp drain PASS");
+    puts("Stable managed Root/Frame aliases, publication, extent rollback and failure drain PASS");
     return 0;
 }

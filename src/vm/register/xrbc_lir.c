@@ -161,7 +161,7 @@ typedef struct {
     uint32_t *value_edges;
     size_t value_access_capacity, value_argument_capacity, value_display_capacity, value_call_cursor;
     size_t value_region_access_capacity;
-    size_t binding_event_cursor, binding_workspace_cursor, binding_forwarding_cursor, array_local_cursor;
+    size_t binding_event_cursor, binding_forwarding_cursor, array_local_cursor;
     bool typed_values, invoke_edges, deadline_root;
     /* In a recovered function: the JMP word of the RECOVERY_MARK that waits
      * for its failure point's FAIL_STATUS, and of the UNWIND_BEGIN that waits

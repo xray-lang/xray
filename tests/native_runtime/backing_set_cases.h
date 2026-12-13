@@ -28,7 +28,7 @@ static void set_values_and_transactions(void) {
     OK(xrt_set_update_place(binding,&f.types,&edit,&removed)); CHECK(!removed && borrow(&f,0)==&first->managed);
     int64_t reinserted[]={0,INT64_MAX,INT64_MIN}; set_order(first,reinserted,3); same_bill(f.billing,baseline);
     CHECK(xrt_billing_owner_stats(f.billing).allocations==baseline.allocations);
-    OK(xrt_backing_slot_copy(f.frame,2,&first->managed));
+    OK(xrt_place_copy_borrowed((XrtPlace){.frame=f.frame,.slot=2,.nulls=XRT_PLACE_NONNULL}, &first->managed));
     edit.key=0; OK(xrt_set_update_place(binding,&f.types,&edit,&removed));
     CHECK(borrow(&f,0)==borrow(&f,2) && !removed);
     edit=(XrtSetUpdate){XRT_SET_UPDATE_REMOVE,17};

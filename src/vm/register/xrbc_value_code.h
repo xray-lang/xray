@@ -245,31 +245,30 @@ typedef struct XrRbcValueAccess {
      * UINT32_MAX when there is no common typed edge, never ambiguous edge zero.
      * A sealed Array capacity ENTRY or LATCH uses a one-based window. */
     /* ARRAY/MAP index is the verified catalog role, first/count its complete
-     * SSA operands. A mutator's window selects its common pending workspace.
+     * SSA operands. Mutations operate directly on their binding.
      * Keyed Map reads also project source/other to local Frame owner slots
      * (one-based, zero for a borrowed Map or String origin). For a Map
      * formal, window is its zero-based parameter, otherwise UINT32_MAX.
      * Local keyed edits project source to the writable binding slot and
-     * other to the borrowed key slot, while keeping their pending workspace. */
+     * other to the borrowed key slot. */
     /* SET index is the dedicated LIR operation and other its one-based common
-     * SET_OPERATION event. Operands and workspace follow the same real homes. */
+     * SET_OPERATION event. */
     /* CLASS_ARRAY_SET uses source for the instance, index for its field
      * ordinal, other for the item, and first/count for the signed index SSA
-     * operand. Window names the same pending workspace as a field append. */
+     * operand. */
     /* SLICE index is its closed role, first/count its full SSA operand span.
      * Only NEW over a real State reference uses source=XR_LIR_STATE_REF as the
      * received closed READ binding role, not another SSA operand or write cap.
      * window is a one-based common loan event for construction/END, zero for
      * readers and materialization. Natural bytes never carry a keeper owner. */
     /* STRING_APPEND_OWNED index is its one-based APPEND_TRANSFER event.
-     * source moves, other borrows, and result has its own real staging slot. */
+     * source moves, other borrows, and result has its own receiving slot. */
     /* STRING_SLICE borrows source, with the start and end SSA ids in other and index. */
     /* STRING_INDEX_OF borrows source and other and names the start SSA id in index. */
     /* STRING_TEST borrows source and other; index is its runtime test ordinal. */
     /* String BINDING accesses and STRING_APPEND_BINDING index their exact
-     * common event. A writing access uses window=UINT32_MAX without a stage,
-     * otherwise the zero-based independent VALUE workspace ordinal. Append
-     * never has a stage; a borrowed String formal copy uses its stage. */
+     * common event. A writing access uses window=UINT32_MAX. The receiving
+     * binding retains a borrowed formal before it replaces the old owner. */
     /* CELL index is its exact one-based common Cell event. Aliases use other
      * for a physical scope capability; operation hooks keep their normal SSA
      * operands. Scope exit and RELEASE never read retired natural bytes. */

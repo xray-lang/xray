@@ -6,6 +6,7 @@
  *
  * test_managed_status.c - Actual storage failures retain diagnostic identities
  */
+#include "xray_native_place.h"
 #include "runtime/native/xnative_array_ops.h"
 #include "slot_support.h"
 #include "runtime/native/xnative_status.h"
@@ -47,7 +48,7 @@ int main(void) {
     borrowed = NULL;
     OK(xrt_managed_slot_borrow(frame, 0, &borrowed));
     atomic_store(&borrowed->references, INT32_MAX);
-    status = xrt_backing_slot_copy(frame, 2, borrowed);
+    status = xrt_place_copy_borrowed((XrtPlace){.frame=frame,.slot=2,.nulls=XRT_PLACE_NONNULL}, borrowed);
     CHECK(status == XRT_MANAGED_REFCOUNT && xrt_managed_value_status(status) == XR_XIR_VALUE_REFCOUNT_LIMIT);
     atomic_store(&borrowed->references, 1);
     xrt_billing_owner_close(billing);

@@ -65,7 +65,7 @@ static SetLirFixture set_edge_fixture(bool condition) {
 }
 static void set_bytecode_run(SetLirFixture c,uint64_t expected) {
     OK(xr_lir_module_finish(c.module,NULL)); XrRbcProgram *program=compile(c.module,c.entry);
-    const XrRbcModule *module=xr_rbc_program_view(program); bool reader=false,stage=false;
+    const XrRbcModule *module=xr_rbc_program_view(program); bool reader=false,borrowed_copy=false;
     for (size_t f=0;f<module->function_count;++f) {
         const XrRbcValueCode *code=xr_rbc_module_value_code(module,(uint32_t)f);
         CHECK(code && code->homes);
@@ -80,15 +80,24 @@ static void set_bytecode_run(SetLirFixture c,uint64_t expected) {
                     code->homes->events[access.other-1].kind==XR_LIR_OWNERSHIP_SET_OPERATION);
             }
             if (access.operation!=XR_RBC_VALUE_BINDING_NEW && access.operation!=XR_RBC_VALUE_BINDING_WRITE) continue;
-            if (access.window==UINT32_MAX) continue;
-            CHECK(access.window<code->homes->workspace_count);
-            const XrLirHomeWorkspace *workspace=&code->homes->workspaces[access.window];
-            CHECK(workspace->kind==XR_LIR_HOME_WORKSPACE_VALUE && workspace->value);
-            stage=true;
+            CHECK(access.window==UINT32_MAX && access.index && access.index<=code->homes->event_count);
+            const XrLirHomeEvent *event=&code->homes->events[access.index-1];
+            uint32_t input=access.operation==XR_RBC_VALUE_BINDING_NEW ? access.source : access.other;
+            CHECK(event->target==input && event->source==(access.operation==XR_RBC_VALUE_BINDING_NEW ?
+                access.result : access.source));
+            const XrLirValueHome *home=&code->homes->values[input];
+            if (!home->parameter) continue;
+            CHECK(home->offset==SIZE_MAX && home->first_owner==SIZE_MAX && !code->homes->workspace_count);
+            XrRbcValueAccess *row=&((XrRbcValueAccess *)code->accesses)[n];
+            XrRbcExecution *invalid=NULL;
+            row->window=0;
+            CHECK(xr_rbc_module_prepare(module,0,NULL,0,xr_rbc_program_locations(program),&invalid)==XR_RBC_INVALID && !invalid);
+            row->window=access.window;
+            borrowed_copy=true;
         }
     }
     if (c.make.id) CHECK(reader);
-    if (c.write.id && !c.make.id) CHECK(stage);
+    if (c.write.id && !c.make.id) CHECK(borrowed_copy);
     XrRbcModule raw=*module; raw.code_lease=(XrRbcCodeLease){0}; XrRbcExecution *foreign=NULL;
     CHECK(xr_rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&foreign)==XR_RBC_INVALID && !foreign);
     xr_lir_module_destroy(c.module); execute(program,expected);

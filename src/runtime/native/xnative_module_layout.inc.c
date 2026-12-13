@@ -118,9 +118,7 @@ static XrtManagedStatus module_layout_slots(XrtModuleLayout *layout) {
         (void)aligned;
         end += slot->size;
         ++layout->slot_counts[slot->module];
-        if (type->spec.dynamic_owners && type->spec.size > layout->dynamic_size) layout->dynamic_size = type->spec.size;
         if (type->spec.size > layout->scratch_size) layout->scratch_size = type->spec.size;
-        if (type->spec.owned_count > layout->max_leaves) layout->max_leaves = type->spec.owned_count;
         if (type->depth > layout->depth) layout->depth = type->depth;
     }
     bool aligned = module_align(&end, layout->view.payload_alignment);

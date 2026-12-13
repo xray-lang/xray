@@ -61,7 +61,7 @@ static void array_place_updates(void) {
         XrtArrayItem unavailable={.kind=XRT_BACKING_ARRAY_U64,.value.u64=99};
         CHECK(xrt_array_backing_get(changed,kind,3,&unavailable)==XRT_MANAGED_BOUNDS);
         CHECK(unavailable.kind==XRT_BACKING_ARRAY_U64 && unavailable.value.u64==99);
-        OK(xrt_backing_slot_copy(f.frame,2,&changed->managed));
+        OK(xrt_place_copy_borrowed((XrtPlace){.frame=f.frame,.slot=2,.nulls=XRT_PLACE_NONNULL}, &changed->managed));
         baseline=xrt_billing_owner_stats(f.billing); xrt_billing_owner_fail_after(f.billing,0);
         edit.operation=XRT_ARRAY_UPDATE_SET;
         CHECK(xrt_array_update_place(binding,kind,&f.types,&edit)==XRT_MANAGED_OOM);
@@ -88,7 +88,7 @@ static void array_place_updates(void) {
     OK(xrt_array_update_place(binding,XRT_BACKING_ARRAY_STRING,&strings.types,&edit));
     CHECK(borrow(&strings,0)==array && tail((XrtArrayBacking *)array,0)==&next->managed);
     CHECK(xr_signed_rc_read(&old->managed.references)==1 && xr_signed_rc_read(&next->managed.references)==2);
-    OK(xrt_backing_slot_copy(strings.frame,2,array));
+    OK(xrt_place_copy_borrowed((XrtPlace){.frame=strings.frame,.slot=2,.nulls=XRT_PLACE_NONNULL}, array));
     XrtBillingStats baseline=xrt_billing_owner_stats(strings.billing);
     CHECK(xrt_array_update_place(binding,XRT_BACKING_ARRAY_STRING,&strings.types,&edit)==XRT_MANAGED_OOM);
     same_bill(strings.billing,baseline); CHECK(!borrow(&strings,1));
@@ -150,7 +150,7 @@ static void map_place_updates(void) {
     CHECK(!removed && borrow(&f, 0) == original && xr_signed_rc_read(&keys[0]->managed.references) == refs);
     CHECK(xrt_billing_owner_stats(f.billing).allocations == baseline.allocations); same_bill(f.billing, baseline);
     map_value((XrtMapBacking *)original, keys[0], true, 42);
-    OK(xrt_backing_slot_copy(f.frame, 2, original));
+    OK(xrt_place_copy_borrowed((XrtPlace){.frame=f.frame,.slot=2,.nulls=XRT_PLACE_NONNULL}, original));
     edit = (XrtMapUpdate){XRT_MAP_UPDATE_REMOVE, keys[4], 0}; removed = true;
     OK(xrt_map_update_place(binding, &f.types, &edit, &removed));
     CHECK(!removed && borrow(&f, 0) == original && xr_signed_rc_read(&original->references) == 2);
@@ -187,7 +187,7 @@ static void map_place_updates(void) {
     edit = (XrtMapUpdate){.operation=XRT_MAP_UPDATE_CLEAR};
     OK(xrt_map_update_place(binding, &f.types, &edit, &removed));
     CHECK(!removed && !((XrtMapBacking *)borrow(&f, 0))->length);
-    OK(xrt_backing_slot_copy(f.frame, 2, borrow(&f, 0)));
+    OK(xrt_place_copy_borrowed((XrtPlace){.frame=f.frame,.slot=2,.nulls=XRT_PLACE_NONNULL}, borrow(&f, 0)));
     baseline = xrt_billing_owner_stats(f.billing); xrt_billing_owner_fail_after(f.billing, 0);
     OK(xrt_map_update_place(binding, &f.types, &edit, &removed));
     CHECK(borrow(&f, 0) == borrow(&f, 2)); same_bill(f.billing, baseline);
@@ -229,7 +229,7 @@ static void map_local_edits(void) {
     same_bill(f.billing, baseline);
     CHECK(xrt_billing_owner_stats(f.billing).allocations == baseline.allocations);
     edit = (XrtMapUpdate){XRT_MAP_UPDATE_REMOVE, keys[1], 0};
-    OK(xrt_backing_slot_copy(frame, 2, owner));
+    OK(xrt_place_copy_borrowed((XrtPlace){.frame=frame,.slot=2,.nulls=XRT_PLACE_NONNULL}, owner));
     OK(xrt_map_try_update_local(frame, 0, &edit, &applied, &removed));
     CHECK(!applied && !removed && map->length == 2);
     OK(xrt_managed_slot_drop(frame, 2));

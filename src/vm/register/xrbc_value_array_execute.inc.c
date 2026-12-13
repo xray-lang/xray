@@ -174,9 +174,11 @@ static XrtManagedStatus rbc_value_binding_step(const XrRbcModule *module,XrRbcSt
     bool read=access.operation==XR_RBC_VALUE_BINDING_READ;
     uint32_t value=read ? access.result : access.operation==XR_RBC_VALUE_BINDING_NEW ? access.source : access.other;
     XrtValueKind kind=rbc_value_kind(module,activation->code,binding);
-    if (!read && (kind==XRT_VALUE_STRING || kind==XRT_VALUE_MAP_STRING_I64 || kind==XRT_VALUE_SET_I64 ||
-        kind==XRT_VALUE_MAP_STRING_JSON_SCALAR) && access.window!=UINT32_MAX) {
-        const XrLirHomeWorkspace *workspace=&activation->code->homes->workspaces[access.window];
+    const XrLirValueHome *input=rbc_value_home(activation->code,value);
+    if (!read && (input->parameter || input->literal_borrow) &&
+        (kind==XRT_VALUE_STRING || kind==XRT_VALUE_MAP_STRING_I64 || kind==XRT_VALUE_SET_I64 ||
+         kind==XRT_VALUE_MAP_STRING_JSON_SCALAR || kind==XRT_VALUE_MAP_STRING_STRING ||
+         kind==XRT_VALUE_MAP_STRING_BOOL || kind==XRT_VALUE_MAP_STRING_F64 || kind==XRT_VALUE_MAP_STRING_RECORD)) {
         const XrtManagedHeader *borrowed=NULL;
         if (kind==XRT_VALUE_STRING) {
             const XrtStringBacking *string=NULL;
@@ -188,12 +190,7 @@ static XrtManagedStatus rbc_value_binding_step(const XrRbcModule *module,XrRbcSt
             const XrtMapBacking *map=NULL;
             status=rbc_value_map_borrow(module,activation,value,&map); borrowed=(const XrtManagedHeader *)map;
         }
-        if (status==XRT_MANAGED_OK) status=xrt_backing_slot_copy(activation->frame,workspace->first_owner,borrowed);
-        if (status!=XRT_MANAGED_OK) return status;
-        XrtPlace stage={.frame=activation->frame,.slot=workspace->first_owner,.nulls=XRT_PLACE_NONNULL};
-        status=xrt_place_move_replace(place,stage,NULL);
-        XrtManagedStatus cleanup=xrt_managed_slot_drop(activation->frame,workspace->first_owner);
-        return status==XRT_MANAGED_OK ? cleanup : status;
+        return status==XRT_MANAGED_OK ? xrt_place_copy_borrowed(place,borrowed) : status;
     }
     RbcValueOrigin from=read ? (RbcValueOrigin){activation,value} : rbc_value_origin(activation,value);
     status=rbc_value_place(from,0,&other);

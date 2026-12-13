@@ -43,7 +43,7 @@ typedef struct ModuleType {
 struct XrtModuleLayout {
     _Atomic(int32_t) references;
     XrtBillingOwner *billing;
-    size_t bytes, scratch_size, dynamic_size, max_leaves, depth;
+    size_t bytes, scratch_size, depth;
     XrtValueImagePlans *plans;
     XrtModuleLayoutView view;
     ModuleType *types;
@@ -64,19 +64,17 @@ struct XrtModuleState {
     XrtBillingOwner *billing;
     XrtLiteralRegistry literals;
     size_t bytes;
-    uint8_t *payload, *scratch, *dynamic, *flags, *modules;
+    uint8_t *payload, *scratch, *flags, *modules;
     uint32_t *construction, *publication, *remaining;
     _Atomic(uint32_t) *published_at;
     _Atomic(uint32_t) committed_publications;
     XrtModuleRef *initializers, *published;
     ModuleValidation *validation;
-    XrtExternalOwner *destinations, *sources;
-    XrtPlaceEdge *edges;
     /* Value objects of immutable members: immortal until this state drops. */
     XrtManagedHeader **immortal;
     size_t immortal_count, immortal_capacity;
     uint32_t construction_count, publication_count;
-    bool busy, scratch_busy;
+    bool busy;
 };
 
 static bool module_extent(size_t *bytes, size_t count, size_t stride) {
@@ -174,8 +172,8 @@ static XrtManagedStatus module_byte_sender_array_copy_guard(void *context, XrtPl
     XRT_PROVEN(action == XRT_PLACE_COPY_FROM, "a byte-sender State Array is only copied out of its place");
     return module_binding_guard(context, action);
 }
-static XrtModuleStatus module_external_owner(const XrtModuleRef *reference, size_t leaf,
-    XrtExternalOwner *out, bool checked_replacement) {
+XRAY_API XrtModuleStatus xrt_module_external_owner(const XrtModuleRef *reference, size_t leaf,
+    XrtExternalOwner *out) {
     XRT_PROVEN(out && module_reference_valid(reference), "a State binding has a reference and output");
     XRT_PROVEN(module_slot_accessible(reference->state, reference->slot),
         "the compiler confines byte-sender State members to the root execution");
@@ -185,18 +183,13 @@ static XrtModuleStatus module_external_owner(const XrtModuleRef *reference, size
     XRT_PROVEN(leaf < spec->owned_count, "a State binding names an owned leaf");
     /* The ordinary external place may take an independent snapshot. Only
      * the checked State replacement publishes this local-channel array. */
-    XrtManagedStatus (*guard)(void *, XrtPlaceAction) = type->local_byte_sender_array && !checked_replacement ?
+    XrtManagedStatus (*guard)(void *, XrtPlaceAction) = type->local_byte_sender_array ?
         module_byte_sender_array_copy_guard : module_binding_guard;
     *out = (XrtExternalOwner){(XrtManagedHeader **)((uint8_t *)module_payload(state, reference->slot) +
         spec->owned_offsets[leaf]), module_frozen_slot(reference) ? NULL : &state->busy,
         guard, (void *)reference, NULL};
     return XRT_MANAGED_OK;
 }
-XRAY_API XrtModuleStatus xrt_module_external_owner(const XrtModuleRef *reference, size_t leaf,
-    XrtExternalOwner *out) {
-    return module_external_owner(reference, leaf, out, false);
-}
-
 /* The caller has admitted the complete typed binding, including its immutable
  * backend entry and code lifetime. Storage validation cannot authenticate an
  * opaque foreign entry or infer signature identity from a plan address. */
@@ -335,88 +328,52 @@ static XrtManagedStatus module_prepare_copy(XrtModuleState *state, const ModuleT
         "a State write copies an aligned value from outside the scratch row");
     if (spec->size) memcpy(state->scratch, value, spec->size);
     module_validate(state, type, state->scratch);
-    XrtManagedStatus status = XRT_MANAGED_OK;
-    if (spec->dynamic_owners) {
-        if (status == XRT_MANAGED_OK) status = xrt_value_copy_empty(type->plan,state->scratch,state->dynamic);
-        /* scratch already holds the validated bytes. Transfer the retained
-         * references by clearing the staging copy without releasing them. */
-        xrt_value_zero(type->plan,status == XRT_MANAGED_OK ? state->dynamic : state->scratch);
-        return status;
-    }
-    size_t retained = 0;
-    if (status == XRT_MANAGED_OK) {
-        for (; retained < spec->owned_count; ++retained) {
-            XrtManagedHeader *owner;
-            memcpy(&owner, state->scratch + spec->owned_offsets[retained], sizeof(owner));
-            if (owner && !xrt_managed_retain(owner)) { status = XRT_MANAGED_REFCOUNT; break; }
-        }
-    }
+    if (!spec->owned_count && !spec->dynamic_owners) return XRT_MANAGED_OK;
+    size_t pinned = 0;
+    XrtManagedStatus status = xrt_value_pin_owners(type->plan, state->scratch, &pinned);
     if (status != XRT_MANAGED_OK) {
-        for (size_t i = 0; i < retained; ++i) {
-            XrtManagedHeader *owner;
-            memcpy(&owner, state->scratch + spec->owned_offsets[i], sizeof(owner));
-            xrt_managed_drop(owner);
-        }
+        xrt_value_unpin_prefix(type->plan, state->scratch, &pinned);
+        XR_CHECK(!pinned, "a failed State copy releases precisely its retained prefix");
         xrt_value_zero(type->plan, state->scratch);
     }
     return status;
 }
-static void module_nonowners(const XrtValuePlanSpec *spec, uint8_t *to, const uint8_t *from) {
-    size_t previous = 0;
-    for (size_t i = 0; i <= spec->owned_count; ++i) {
-        size_t end = i == spec->owned_count ? spec->size : spec->owned_offsets[i];
-        if (from) memcpy(to + previous, from + previous, end - previous);
-        else memset(to + previous, 0, end - previous);
-        previous = end + sizeof(XrtManagedHeader *);
+
+/* The prepared row owns all its leaves. Exchange complete rows under the
+ * State guard, with no calls out until the new tag and every owner are in
+ * place. The old row keeps its own tags for the retirement walk. */
+static void module_install(XrtModuleState *state, const ModuleType *type, uint8_t *destination) {
+    size_t remaining = type->spec.size;
+    uint8_t *source = state->scratch;
+    if (!type->spec.owned_count && !type->spec.dynamic_owners) {
+        if (remaining) memcpy(destination, source, remaining);
+        xrt_value_zero(type->plan, source);
+        return;
     }
+    while (remaining) {
+        uint8_t old[128];
+        size_t bytes = remaining < sizeof(old) ? remaining : sizeof(old);
+        memcpy(old, destination, bytes);
+        memcpy(destination, source, bytes);
+        memcpy(source, old, bytes);
+        destination += bytes;
+        source += bytes;
+        remaining -= bytes;
+    }
+    xrt_value_drop(type->plan, state->scratch);
 }
-typedef struct ModulePublication { XrtModuleState *state; const ModuleType *type; void *destination; } ModulePublication;
-static void module_publish_bytes(void *context) {
-    ModulePublication *publication = context;
-    module_nonowners(&publication->type->spec, publication->destination, publication->state->scratch);
-    module_nonowners(&publication->type->spec, publication->state->scratch, NULL);
-}
-static XrtManagedStatus module_scratch_guard(void *context, XrtPlaceAction action) {
-    (void)context;
-    XRT_PROVEN(action == XRT_PLACE_MOVE_FROM, "the scratch row is only moved from");
-    (void)action;
-    return XRT_MANAGED_OK;
-}
+
 XRAY_API XrtModuleStatus xrt_module_replace(XrtModuleRef *reference, const void *value) {
-    XRT_PROVEN(xrt_module_reference_ready(reference) && !reference->state->busy &&
+    bool ready = xrt_module_reference_ready(reference);
+    XRT_PROVEN(ready && !reference->state->busy &&
         (reference->state->layout->view.slots[reference->slot].flags & XRT_MODULE_SLOT_MUTABLE),
         "compiled code replaces a ready mutable member outside any State operation");
+    if (!ready) return XRT_MANAGED_UNINITIALIZED;
     XrtModuleState *state = reference->state;
     const ModuleType *type = module_slot_type(state, reference->slot);
     state->busy = true;
     XrtManagedStatus status = module_prepare_copy(state, type, value);
-    if (status == XRT_MANAGED_OK && type->spec.dynamic_owners) {
-        void *destination = module_payload(state,reference->slot);
-        memcpy(state->dynamic,destination,type->spec.size);
-        memcpy(destination,state->scratch,type->spec.size);
-        xrt_value_zero(type->plan,state->scratch);
-        xrt_value_drop(type->plan,state->dynamic);
-        state->busy = false;
-        return XRT_MANAGED_OK;
-    }
-    state->busy = false;
-    if (status != XRT_MANAGED_OK) return status;
-    for (size_t i = 0; i < type->spec.owned_count; ++i) {
-        XR_CHECK(module_external_owner(reference, i, &state->destinations[i], true) == XRT_MANAGED_OK,
-            "validated State replacement keeps its exact destination place");
-        state->sources[i] = (XrtExternalOwner){(XrtManagedHeader **)(state->scratch + type->spec.owned_offsets[i]),
-            &state->scratch_busy, module_scratch_guard, state, NULL};
-        state->edges[i] = (XrtPlaceEdge){.destination={.external=&state->destinations[i], .nulls=XRT_PLACE_NULLABLE},
-            .source={.external=&state->sources[i], .nulls=XRT_PLACE_NULLABLE},
-            .transfer=XRT_PLACE_TRANSFER_MOVE};
-    }
-    ModulePublication context = {state, type, module_payload(state, reference->slot)};
-    XrtPlacePublication publication = {module_publish_bytes, &context};
-    if (!type->spec.owned_count) state->busy = true;
-    status = xrt_place_edge_transfer(state->edges, type->spec.owned_count, &publication);
-    if (!type->spec.owned_count) state->busy = false;
-    state->busy = true;
-    xrt_value_drop(type->plan, state->scratch);
+    if (status == XRT_MANAGED_OK) module_install(state, type, module_payload(state, reference->slot));
     state->busy = false;
     return status;
 }
@@ -433,7 +390,6 @@ static bool module_state_storage(XrtModuleState *state, const XrtModuleLayout *l
     size_t scratch = layout->scratch_size ? layout->scratch_size : 1;
     MODULE_PART(payload, payload, uint8_t, layout->view.payload_alignment);
     MODULE_PART(scratch, scratch, uint8_t, layout->view.payload_alignment);
-    MODULE_PART(dynamic, layout->dynamic_size, uint8_t, layout->view.payload_alignment);
     MODULE_PART(flags, layout->view.slot_count, uint8_t, alignof(uint8_t));
     MODULE_PART(published_at, layout->view.slot_count, _Atomic(uint32_t), alignof(_Atomic(uint32_t)));
     MODULE_PART(modules, layout->view.module_count, uint8_t, alignof(uint8_t));
@@ -443,9 +399,6 @@ static bool module_state_storage(XrtModuleState *state, const XrtModuleLayout *l
     MODULE_PART(initializers, layout->view.slot_count, XrtModuleRef, alignof(XrtModuleRef));
     MODULE_PART(published, layout->view.slot_count, XrtModuleRef, alignof(XrtModuleRef));
     MODULE_PART(validation, layout->depth, ModuleValidation, alignof(ModuleValidation));
-    MODULE_PART(destinations, layout->max_leaves, XrtExternalOwner, alignof(XrtExternalOwner));
-    MODULE_PART(sources, layout->max_leaves, XrtExternalOwner, alignof(XrtExternalOwner));
-    MODULE_PART(edges, layout->max_leaves, XrtPlaceEdge, alignof(XrtPlaceEdge));
 #undef MODULE_PART
     return true;
 }

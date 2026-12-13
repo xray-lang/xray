@@ -77,23 +77,6 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
     return binding->kind==XR_LIR_HOME_BINDING_CELL_BORROW && source && source->type==binding->type &&
         (source->kind==XR_LIR_HOME_BINDING_LOCAL || source->kind==XR_LIR_HOME_BINDING_PARAMETER);
 }
-static const XrLirHomeWorkspace *rbc_value_binding_workspace(const XrRbcValueCode *code,
-    XrRbcValueAccess access,const XrLirHomeEvent *event,uint32_t receiver,uint32_t input) {
-    const XrLirValueHomes *homes=code->homes;
-    if (!homes || !homes->workspaces || access.window>=homes->workspace_count || !homes->owned_frame_needed ||
-        !homes->frame.owned_offsets || homes->frame.payload_alignment<_Alignof(XrtManagedHeader *)) return NULL;
-    const XrLirHomeWorkspace *workspace=&homes->workspaces[access.window];
-    const XrLirHomeBinding *binding=rbc_value_binding(code,receiver);
-    if (!binding || workspace->kind!=XR_LIR_HOME_WORKSPACE_VALUE || workspace->value!=receiver ||
-        workspace->type!=binding->type || workspace->block!=event->block || workspace->instruction!=event->instruction ||
-        workspace->first_owner>=homes->frame.slot_count || workspace->offset%_Alignof(XrtManagedHeader *) ||
-        workspace->offset>homes->frame.payload_size || sizeof(XrtManagedHeader *)>homes->frame.payload_size-workspace->offset ||
-        homes->frame.owned_offsets[workspace->first_owner]!=workspace->offset ||
-        workspace->first_owner==binding->first_owner) return NULL;
-    const XrLirValueHome *source=rbc_value_home(code,input);
-    if (source && workspace->first_owner==source->first_owner) return NULL;
-    return workspace;
-}
 static bool rbc_value_binding_event(const XrRbcModule *module,const XrRbcValueCode *code,
     XrRbcValueAccess access,uint32_t receiver,uint32_t target,XrLirOwnershipFactKind kind) {
     uint32_t value_kind=rbc_value_kind(module,code,receiver);
@@ -118,12 +101,12 @@ static bool rbc_value_binding_event(const XrRbcModule *module,const XrRbcValueCo
         kind==XR_LIR_OWNERSHIP_BINDING_WRITE ? XR_LIR_STRING_OP_WRITE_REF : 0u)) return false;
     bool read=kind==XR_LIR_OWNERSHIP_BINDING_READ;
     bool copy=kind==XR_LIR_OWNERSHIP_BINDING_NEW || kind==XR_LIR_OWNERSHIP_BINDING_WRITE;
-    if (append || copy) {
+    if (access.window != (append || copy ? UINT32_MAX : 0)) return false;
+    if (copy) {
         const XrLirValueHome *input=rbc_value_home(code,target);
-        if (copy && input && input->parameter) {
-            if (!rbc_value_binding_workspace(code,access,event,receiver,target)) return false;
-        } else if (access.window!=UINT32_MAX) return false;
-    } else if (access.window) return false;
+        if (!input || (input->parameter && (input->offset!=SIZE_MAX || input->first_owner!=SIZE_MAX ||
+            input->type!=rbc_value_binding(code,receiver)->type))) return false;
+    }
     if (!append && !copy && !read) return true;
     uint32_t argument=kind==XR_LIR_OWNERSHIP_BINDING_NEW ? 0u : 1u;
     for (size_t n=access.index;n<code->homes->event_count;++n) {

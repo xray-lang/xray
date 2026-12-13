@@ -120,8 +120,7 @@ typedef struct XrLirHomeBinding {
     size_t offset, first_owner;
 } XrLirHomeBinding;
 typedef enum XrLirHomeWorkspaceKind {
-    XR_LIR_HOME_WORKSPACE_VALUE,
-    XR_LIR_HOME_WORKSPACE_VIEW_HOLD,
+    XR_LIR_HOME_WORKSPACE_VIEW_HOLD = 1,
     XR_LIR_HOME_WORKSPACE_CELL_BORROW_STAGE,
     /* One real Header-only slot. Logical formal COPY first retains all
      * sources here before one physical edge MOVE publication. */
@@ -133,20 +132,10 @@ typedef enum XrLirHomeWorkspaceKind {
 typedef struct XrLirHomeWorkspace {
     uint32_t block, instruction, type;
     size_t offset, first_owner;
-    /* Transitional staging pair for a workspace that still publishes through
-     * a frame slot pair; SIZE_MAX otherwise. */
+    /* VIEW_HOLD has a second Slice bundle for simultaneous edge
+     * publication. Its offset starts a complete bundle with a hold slot. */
     size_t temporary_offset, temporary_first_owner;
-    /* VIEW_HOLD uses the shared Slice bundle geometry, not type's owner leaves.
-     * offset starts a complete bundle with one actual hold slot. Other
-     * workspaces keep their existing VALUE interpretation. */
     XrLirHomeWorkspaceKind kind;
-    /* A borrowed String/Array/Map/Set copy VALUE stage names the actual
-     * nonconsumed binding here.
-     * It has one pending/owner slot. BINDING_NEW/WRITE
-     * supplies a borrowed String/Array/Map/Set formal copied into this true-empty stage. Its
-     * registered owner is distinct from the actual destination; a single
-     * replacement MOVEs it after retain/adopt without fabricating a formal
-     * source Place. */
     uint32_t value;
 } XrLirHomeWorkspace;
 

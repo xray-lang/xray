@@ -157,10 +157,8 @@ typedef struct LirC {
     size_t home_edge_block_start;
     /* The next home edge record a selected edge is looked up from. */
     size_t home_edge_cursor;
-    size_t string_event_cursor, string_workspace_cursor;
-    size_t array_stage_event_cursor, array_stage_workspace_cursor;
-    size_t map_stage_event_cursor, map_stage_workspace_cursor;
-    size_t set_stage_event_cursor, set_stage_workspace_cursor, set_event_cursor;
+    size_t string_event_cursor, set_event_cursor;
+    size_t array_copy_event_cursor, map_copy_event_cursor, set_copy_event_cursor;
     size_t view_call_cursor, view_event_cursor, landing_call_cursor;
     /* Only a complete, unconditional Array NEW establishes this block fact. */
     uint32_t array_frame_block;
@@ -225,7 +223,7 @@ static bool c_values_owned_type(LirC *, XrLirType);
 static void c_cell_scope_release(LirC *);
 static void c_cell_events_prepare(LirC *);
 static void c_cell_instruction(LirC *, const XrLirInstructionView *, uint32_t);
-static void c_collection_binding_stage_copy(LirC *, uint32_t, uint32_t, uint32_t);
+static void c_collection_binding_copy(LirC *, uint32_t, uint32_t, uint32_t);
 static bool c_binding_forward_begin(LirC *, const XrLirInstructionView *);
 static bool c_binding_forward_drop(LirC *, const XrLirInstructionView *);
 

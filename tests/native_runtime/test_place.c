@@ -217,7 +217,15 @@ static void external_transfers(void) {
     XrtExternalOwner external = {&outside, &busy, preflight, &guard, NULL};
     XrtPlace field = {.external=&external, .nulls=XRT_PLACE_NONNULL};
     OK(xrt_place_move_replace(field, slot(&fixture, 0), NULL)); CHECK(outside == one && !busy);
+    atomic_store(&one->references, INT32_MAX);
+    CHECK(xrt_place_copy_borrowed(field,one) == XRT_MANAGED_REFCOUNT && outside == one && !busy);
+    CHECK(xr_signed_rc_read(&one->references) == INT32_MAX);
+    atomic_store(&one->references, 1);
+    OK(xrt_place_copy_borrowed(field,one));
+    CHECK(outside == one && xr_signed_rc_read(&one->references) == 1 && !busy);
     guard.writable = false;
+    CHECK(xrt_place_copy_borrowed(field,two) == XRT_MANAGED_CLOSED);
+    CHECK(outside == one && xr_signed_rc_read(&two->references) == 1 && !busy);
     CHECK(xrt_place_move_replace(field, slot(&fixture, 1), NULL) == XRT_MANAGED_CLOSED);
     CHECK(outside == one && xr_signed_rc_read(&two->references) == 1 && !busy);
     guard.writable = true; guard.readable = false;

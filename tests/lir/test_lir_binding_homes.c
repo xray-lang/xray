@@ -4,7 +4,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * test_lir_binding_homes.c - Stable binding owners and instruction-local pending slots
+ * test_lir_binding_homes.c - Stable binding owners and direct borrowed copies
  */
 #include "lir/xlir_value_homes.h"
 #include "../native_runtime/slot_support.h"
@@ -16,6 +16,7 @@
 #include "lir/xlir_sccp.h"
 #include "lir/xlir_owner_elide.h"
 #include "xray_native_function.h"
+#include "xray_native_place.h"
 #include "runtime/native/xnative_array_backing.h"
 #include "runtime/native/xnative_map_backing.h"
 #include "runtime/native/xnative_capture_backing.h"
@@ -334,7 +335,7 @@ static void *home_resize(void *old,size_t bytes) {
 #define xr_free(memory) home_free(memory)
 #include "lir/xlir_value_homes.c"
 
-static void borrowed_map_stages(void) {
+static void borrowed_map_copies(void) {
     for (unsigned writes=0;writes<2;++writes) {
         XrLirModule *module=borrowed_map_fixture(writes!=0); XrtBillingOwner *billing=NULL;
         MANAGED(xrt_billing_owner_new(NULL,SIZE_MAX,&billing));
@@ -349,18 +350,18 @@ static void borrowed_map_stages(void) {
             formal->offset==SIZE_MAX && formal->first_owner==SIZE_MAX);
         if (!writes) CHECK(!homes->workspace_count && !homes->owned_frame_needed && !homes->frame.slot_count && !homes->frame.payload_size);
         else {
-            CHECK(homes->workspace_count==4 && homes->owned_frame_needed);
-            unsigned kinds_seen=0; bool state_write=false,state_read=false;
-            for (size_t w=0;w<homes->workspace_count;++w) {
-                const XrLirHomeWorkspace *stage=&homes->workspaces[w]; size_t matching=0;
-                CHECK(stage->kind==XR_LIR_HOME_WORKSPACE_VALUE && stage->type==formal->type &&
-                    stage->first_owner<homes->frame.slot_count && homes->frame.owned_offsets[stage->first_owner]==stage->offset);
-                for (size_t e=0;e<homes->event_count;++e) {
-                    const XrLirHomeEvent *event=&homes->events[e];
-                    if (event->block!=stage->block || event->instruction!=stage->instruction || event->source!=stage->value) continue;
-                    CHECK((event->kind==XR_LIR_OWNERSHIP_BINDING_NEW || event->kind==XR_LIR_OWNERSHIP_BINDING_WRITE) &&
-                        event->target==incoming && homes->bindings[event->source].type==stage->type); ++matching;
-                    XrLirInstructionView op; OK(xr_lir_instruction_view(module,(XrLirBlock){module,1,event->block},event->instruction-1,&op));
+            CHECK(!homes->workspace_count && homes->owned_frame_needed);
+            unsigned kinds_seen=0, copies=0; bool state_write=false,state_read=false;
+            for (size_t e=0;e<homes->event_count;++e) {
+                const XrLirHomeEvent *event=&homes->events[e];
+                if (event->kind==XR_LIR_OWNERSHIP_BINDING_NEW || event->kind==XR_LIR_OWNERSHIP_BINDING_WRITE) {
+                    CHECK(event->source && event->target==incoming && event->block && event->instruction &&
+                        homes->bindings[event->source].type==formal->type &&
+                        event->transfer_mode==XR_LIR_OWNERSHIP_TRANSFER_NONE);
+                    XrLirInstructionView op;
+                    OK(xr_lir_instruction_view(module,(XrLirBlock){module,1,event->block},event->instruction-1,&op));
+                    CHECK(op.operand_count && op.operands[op.operand_count-1]==incoming);
+                    CHECK(event->source==(op.op==XR_LIR_CELL_NEW ? op.result : op.operands[0]));
                     kinds_seen|=op.op==XR_LIR_CELL_NEW ? 1u : op.op==XR_LIR_CELL_WRITE ? 2u :
                         op.op==XR_LIR_MAP_REF_WRITE ? 4u : op.op==XR_LIR_STATE_WRITE ? 8u : 0u;
                     if (op.op==XR_LIR_STATE_WRITE) {
@@ -368,18 +369,12 @@ static void borrowed_map_stages(void) {
                         CHECK(binding->kind==XR_LIR_HOME_BINDING_STATE_BORROW && binding->source==event->source &&
                             binding->offset==SIZE_MAX && binding->first_owner==SIZE_MAX); state_write=true;
                     }
-                    const XrLirHomeBinding *binding=&homes->bindings[event->source];
-                    CHECK(binding->first_owner==SIZE_MAX || binding->first_owner!=stage->first_owner);
+                    ++copies;
                 }
-                CHECK(matching==1);
-                for (size_t v=1;v<=homes->value_count;++v) CHECK(homes->values[v].first_owner!=stage->first_owner);
-            }
-            for (size_t e=0;e<homes->event_count;++e) {
-                const XrLirHomeEvent *event=&homes->events[e];
                 state_read|=event->kind==XR_LIR_OWNERSHIP_BINDING_READ &&
                     homes->bindings[event->source].kind==XR_LIR_HOME_BINDING_STATE_BORROW;
             }
-            CHECK(kinds_seen==15 && state_write && state_read);
+            CHECK(copies==4 && kinds_seen==15 && state_write && state_read);
         }
         xr_lir_value_homes_destroy(homes); homes=NULL; CHECK(!live);
         for (size_t point=1;point<=sites;++point) {
@@ -401,9 +396,9 @@ static XrLirValueLayouts *layouts(XrLirModule *module,XrtBillingOwner *billing) 
     }
     XrLirValueLayouts *set=NULL; HOME(xr_lir_value_layouts_create(module,roots,count,billing,&set)); return set;
 }
-static unsigned kinds,array_roles,map_roles,literal_borrows,string_roles,string_stages;
+static unsigned kinds,array_roles,map_roles,literal_borrows,string_roles,string_copies;
 static void check_projection(const XrLirValueHomes *homes,XrtBillingOwner *billing,
-    const XrtBackingTypes *types,const XrtValueKind *workspace_kinds,uint32_t string_type) {
+    const XrtBackingTypes *types,const XrtValueKind *local_kinds,uint32_t string_type) {
     for (uint32_t v=0;v<=homes->value_count;++v) {
         const XrLirValueHome *home=&homes->values[v];
         if (!home->literal_borrow) continue;
@@ -425,7 +420,6 @@ static void check_projection(const XrLirValueHomes *homes,XrtBillingOwner *billi
         if (row->kind==XR_LIR_HOME_BINDING_CELL_BORROW) CHECK(row->source && homes->bindings[row->source].type==row->type);
         if (row->kind==XR_LIR_HOME_BINDING_STATE_BORROW) CHECK(row->source && !homes->values[row->source].type);
     }
-    size_t expected=0;
     for (size_t i=0;i<homes->event_count;++i) {
         const XrLirHomeEvent *event=&homes->events[i];
         if (event->kind==XR_LIR_OWNERSHIP_ARRAY_OPERATION) {
@@ -443,7 +437,7 @@ static void check_projection(const XrLirValueHomes *homes,XrtBillingOwner *billi
             if (borrowed_copy) {
                 const XrLirValueHome *source=&homes->values[event->target];
                 CHECK(source->offset==SIZE_MAX && source->first_owner==SIZE_MAX);
-                CHECK(event->transfer_mode==XR_LIR_OWNERSHIP_TRANSFER_NONE); ++string_stages;
+                CHECK(event->transfer_mode==XR_LIR_OWNERSHIP_TRANSFER_NONE); ++string_copies;
             } else {
                 CHECK(event->operation==XR_LIR_STRING_OP_APPEND_CELL || event->operation==XR_LIR_STRING_OP_APPEND_STATE ||
                     event->operation==XR_LIR_STRING_OP_APPEND_REF);
@@ -452,26 +446,10 @@ static void check_projection(const XrLirValueHomes *homes,XrtBillingOwner *billi
             CHECK(event->source && event->target);
             const XrLirHomeBinding *binding=&homes->bindings[event->source];
             CHECK(binding->kind && binding->type==homes->values[event->target].type);
-            size_t matched=0;
-            for (size_t w=0;w<homes->workspace_count;++w) {
-                const XrLirHomeWorkspace *workspace=&homes->workspaces[w];
-                if (workspace->block!=event->block || workspace->instruction!=event->instruction) continue;
-                CHECK(workspace->kind==XR_LIR_HOME_WORKSPACE_VALUE && workspace->type==binding->type &&
-                    workspace->value==event->source && workspace->first_owner!=binding->first_owner &&
-                    workspace->first_owner!=homes->values[event->target].first_owner);
-                ++matched;
-            }
-            /* An append builds its replacement in its own pending backing:
-             * only a borrowed formal copy keeps a frame stage. */
-            CHECK(matched==(borrowed_copy ? 1u : 0u)); expected+=borrowed_copy;
+            CHECK(event->block && event->instruction);
         }
     }
-    CHECK(homes->workspace_count==expected);
-    for (size_t i=0;i<homes->workspace_count;++i) {
-        XrLirHomeWorkspace row=homes->workspaces[i]; CHECK(row.block && row.instruction && row.type);
-        CHECK(row.first_owner<homes->frame.slot_count && homes->frame.owned_offsets[row.first_owner]==row.offset);
-        for (size_t j=0;j<i;++j) CHECK(row.offset!=homes->workspaces[j].offset);
-    }
+    CHECK(!homes->workspace_count && !homes->workspaces);
     /* A function whose bindings only mutate in place owns no frame slot. */
     if (!homes->owned_frame_needed) { CHECK(!homes->workspace_count && !homes->frame.slot_count); return; }
     XrtManagedRoot *root=NULL; XrtManagedFrame *frame=NULL;
@@ -481,8 +459,12 @@ static void check_projection(const XrLirValueHomes *homes,XrtBillingOwner *billi
         XrtManagedHeader *owner=(XrtManagedHeader *)(uintptr_t)1;
         memcpy(&owner,(unsigned char *)payload+homes->frame.owned_offsets[i],sizeof(owner)); CHECK(!owner);
     }
-    for (size_t i=0;i<homes->workspace_count;++i) {
-        XrLirHomeWorkspace row=homes->workspaces[i]; XrtValueKind kind=workspace_kinds[i];
+    size_t local=0;
+    for (uint32_t v=1;homes->bindings && v<=homes->value_count;++v) {
+        XrLirHomeBinding row=homes->bindings[v];
+        if (row.kind!=XR_LIR_HOME_BINDING_LOCAL) continue;
+        CHECK(local<8);
+        XrtValueKind kind=local_kinds[local++];
         XrtManagedOps *ops=NULL; size_t extent=sizeof(XrtArrayBacking);
         switch (kind) {
         case XRT_VALUE_STRING: ops=types->string; extent=sizeof(XrtStringBacking)+1; break;
@@ -504,7 +486,11 @@ static void check_projection(const XrLirValueHomes *homes,XrtBillingOwner *billi
         XrtBillingStats after=xrt_billing_owner_stats(billing); CHECK(after.bytes==before.bytes && after.blocks==before.blocks);
         MANAGED(xrt_managed_prepare(ops,extent,&pending));
         XrtManagedHeader *made=NULL; MANAGED(xrt_managed_commit(&pending,&made)); XrtManagedHeader *installed=made;
-        MANAGED(xrt_managed_slot_replace(frame,row.first_owner,&made)); CHECK(!made && *location.owner==installed);
+        XrtPlace place={.frame=frame,.slot=row.first_owner,.nulls=XRT_PLACE_NONNULL};
+        xrt_billing_owner_fail_after(billing,0);
+        MANAGED(xrt_place_copy_borrowed(place,made)); CHECK(*location.owner==installed);
+        xrt_billing_owner_fail_after(billing,SIZE_MAX);
+        xrt_managed_drop(made); CHECK(*location.owner==installed && xr_signed_rc_read(&installed->references)==1);
         MANAGED(xrt_managed_slot_drop(frame,row.first_owner)); CHECK(!*location.owner);
         after=xrt_billing_owner_stats(billing); CHECK(after.bytes==before.bytes && after.blocks==before.blocks);
     }
@@ -519,7 +505,7 @@ static void project(XrLirModule *module,bool faults) {
     XrLirOwnershipPlan *plan=NULL; OK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){module,facts,count},&plan,NULL));
     size_t functions=xr_lir_function_count(module); CHECK(functions<=8); XrLirValueHomes *homes[8]={0};
     size_t owned_blocks[8]={0},owned_bytes[8]={0};
-    XrtValueKind workspace_kinds[8][8]={{0}};
+    XrtValueKind local_kinds[8][8]={{0}};
     for (uint32_t f=0;f<functions;++f) {
         XrLirFunction function={0}; OK(xr_lir_function_at(module,f,&function));
         /* Earlier functions remain owned until the source-retirement checks. */
@@ -541,17 +527,21 @@ static void project(XrLirModule *module,bool faults) {
             CHECK(live-baseline_blocks==owned_blocks[f] && home_live_bytes()-baseline_bytes==owned_bytes[f]);
             printf("binding home allocation rollback sites: %zu\n",total);
         }
-        CHECK(homes[f] && homes[f]->workspace_count<=8);
-        for (size_t i=0;i<homes[f]->workspace_count;++i) {
+        CHECK(homes[f] && !homes[f]->workspace_count);
+        size_t local=0;
+        for (uint32_t v=1;homes[f]->bindings && v<=homes[f]->value_count;++v) {
+            const XrLirHomeBinding *binding=&homes[f]->bindings[v];
+            if (binding->kind!=XR_LIR_HOME_BINDING_LOCAL) continue;
+            CHECK(local<8);
             XrLirValueLayoutKey key; const XrtValuePlan *payload_plan=NULL; XrtValuePlanSpec payload_spec;
-            HOME(xr_lir_value_layouts_at(set,homes[f]->workspaces[i].type-1,&key,&payload_plan));
-            MANAGED(xrt_value_plan_view(payload_plan,&payload_spec)); workspace_kinds[f][i]=payload_spec.kind;
+            HOME(xr_lir_value_layouts_at(set,binding->type-1,&key,&payload_plan));
+            MANAGED(xrt_value_plan_view(payload_plan,&payload_spec)); local_kinds[f][local++]=payload_spec.kind;
         }
     }
     XrtBackingTypes types={0}; MANAGED(xrt_backing_types_init(billing,&types));
     xr_lir_module_destroy(module); xr_lir_ownership_plan_destroy(plan); xr_lir_value_layouts_destroy(set);
     for (size_t f=0;f<functions;++f) {
-        CHECK(homes[f]); check_projection(homes[f],billing,&types,workspace_kinds[f],string_type);
+        CHECK(homes[f]); check_projection(homes[f],billing,&types,local_kinds[f],string_type);
         size_t before_blocks=live,before_bytes=home_live_bytes();
         CHECK(before_blocks>=owned_blocks[f] && before_bytes>=owned_bytes[f]);
         xr_lir_value_homes_destroy(homes[f]);
@@ -596,7 +586,7 @@ static void string_projections(void) {
     project(string_state_fixture(false),true); project(string_state_fixture(true),true);
     module=NULL; OK(string_ref_fixture(&module)); project(module,true);
     CHECK(string_roles==((1u<<1)|(1u<<2)|(1u<<3)|(1u<<4)|(1u<<5)|(1u<<6)|(1u<<7)));
-    CHECK(string_stages==4);
+    CHECK(string_copies==4);
 }
 static void callable_projection(bool owned,bool scopes) {
     XrLirModule *module=NULL; XrLirFunction root={0};
@@ -954,7 +944,7 @@ static void string_forwarding_routes(uint32_t blocks, bool side_entry) {
 }
 
 int main(void) {
-    borrowed_map_stages();
+    borrowed_map_copies();
     string_projections();
     string_forwarding_routes(0,false); string_forwarding_routes(16,false); string_forwarding_routes(16,true);
     scoped_cells();

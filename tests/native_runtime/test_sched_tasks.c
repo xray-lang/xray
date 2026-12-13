@@ -503,7 +503,7 @@ static void test_map_into_shared(XrtManagedFrame *frame, const XrtBackingTypes *
     XrtParallelMapRequest request = {90, 1024, 2, map_into_lane, probe};
     XrtExecutionFailure failure = {0};
     const XrtArrayBacking *original = probe->array;
-    CHECK(xrt_backing_slot_copy(frame, 2, &original->managed) == XRT_MANAGED_OK);
+    CHECK(xrt_place_copy_borrowed((XrtPlace){.frame=frame,.slot=2,.nulls=XRT_PLACE_NONNULL}, &original->managed) == XRT_MANAGED_OK);
     const unsigned arrived = atomic_load(&probe->arrived);
     xrt_billing_owner_fail_after(billing, 0);
     CHECK(xrt_parallel_map_into_scalar(binding, types, XRT_BACKING_ARRAY_I64, &request, &failure) == XRT_MANAGED_OOM);

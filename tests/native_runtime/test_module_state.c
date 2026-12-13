@@ -1192,6 +1192,67 @@ static void payloadless_sum_state(void) {
     xrt_billing_owner_drop(billing);
     CHECK(!audit.leases && !audit.bytes && !audit.blocks);
 }
+/* A row spanning several exchange chunks and more owners than a small
+ * edge table. A failed final retain must release every earlier alias. */
+static void wide_string_state(void) {
+    enum { WIDTH = 33 };
+    typedef XrtManagedHeader *Row[WIDTH];
+    const XrtValueImageType rows[] = {
+        {.kind=XRT_VALUE_STRING,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1},
+        {.kind=XRT_VALUE_TUPLE,.size=sizeof(Row),.alignment=alignof(Row),.field_count=WIDTH,
+            .first_owned=1,.owned_count=WIDTH}
+    };
+    XrtValueImageSlot items[WIDTH];
+    size_t offsets[WIDTH + 1] = {0};
+    for (size_t i = 0; i < WIDTH; ++i) {
+        offsets[i+1] = i * sizeof(XrtManagedHeader *);
+        items[i] = (XrtValueImageSlot){.type=1,.offset=offsets[i+1]};
+    }
+    const XrtValueImage values = {rows,2,items,WIDTH,NULL,0,offsets,WIDTH + 1,NULL,0,NULL,0};
+    const XrtModuleSpec module = {0};
+    const XrtModuleSlotSpec slot = {0,2,XRT_MODULE_SLOT_MUTABLE,0,sizeof(Row),alignof(Row)};
+    const XrtModuleLayoutSpec spec = {&values,&module,1,NULL,0,&slot,1,sizeof(Row),alignof(Row)};
+    Audit audit = {0};
+    XrtBillingOwner *billing = billing_new(&audit,SIZE_MAX);
+    XrtModuleLayout *layout = NULL;
+    XrtModuleState *state = NULL;
+    XrtBackingTypes setup = {0};
+    OK(xrt_module_layout_new(billing,&spec,(XrtManagedLease){0},&layout));
+    OK(xrt_module_state_new(layout,billing,&state));
+    OK(xrt_backing_types_init(billing,&setup));
+    XrtManagedHeader *old = NULL, *next = NULL, *last = NULL;
+    OK(xrt_string_backing_create(&setup,"old",3,0,&old));
+    OK(xrt_string_backing_create(&setup,"new",3,0,&next));
+    OK(xrt_string_backing_create(&setup,"end",3,0,&last));
+    Row original, incoming;
+    for (size_t i = 0; i < WIDTH; ++i) { original[i] = old; incoming[i] = next; }
+    incoming[WIDTH-1] = last;
+    XrtModuleRef *ref = NULL;
+    OK(xrt_module_begin(state,0));
+    OK(xrt_module_construct(state,0,original,&ref));
+    OK(xrt_module_publish(ref));
+    OK(xrt_module_ready(state,0));
+    const void *payload = NULL;
+    OK(xrt_module_borrow(ref,&payload));
+    size_t calls = audit.calls;
+    xrt_billing_owner_fail_after(billing,0);
+    atomic_store(&last->references,INT32_MAX);
+    CHECK(xrt_module_replace(ref,incoming) == XRT_MANAGED_REFCOUNT);
+    CHECK(atomic_load(&next->references) == 1 && atomic_load(&last->references) == INT32_MAX &&
+        atomic_load(&old->references) == WIDTH + 1 && !memcmp(payload,original,sizeof(Row)));
+    atomic_store(&last->references,1);
+    OK(xrt_module_replace(ref,incoming));
+    OK(xrt_module_replace(ref,payload));
+    CHECK(atomic_load(&old->references) == 1 && atomic_load(&next->references) == WIDTH &&
+        atomic_load(&last->references) == 2 && !memcmp(payload,incoming,sizeof(Row)) && audit.calls == calls);
+    xrt_module_state_drop(&state);
+    CHECK(atomic_load(&next->references) == 1 && atomic_load(&last->references) == 1);
+    xrt_managed_drop(old); xrt_managed_drop(next); xrt_managed_drop(last);
+    xrt_backing_types_drop(&setup);
+    xrt_module_layout_drop(&layout);
+    xrt_billing_owner_drop(billing);
+    CHECK(!audit.leases && !audit.bytes && !audit.blocks);
+}
 static void tagged_string_state(void) {
     const XrtValueImageType rows[] = {
         {.kind=XRT_VALUE_STRING,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1},
@@ -1335,7 +1396,8 @@ int main(int argc, char **argv) {
 #endif
     (void)argv;
     CHECK(argc == 1);
-    recursive_sum_state_identity(); tagged_string_state(); payloadless_sum_state(); mixed_scalar_group(); optional_scalar_group();
+    recursive_sum_state_identity(); tagged_string_state(); wide_string_state(); payloadless_sum_state();
+    mixed_scalar_group(); optional_scalar_group();
     atomic_channel_pair(); atomic_i64_group_span(); atomic_record(); family_borrows(); array_state_guards();
     compact_array_state(false,false); compact_array_state(true,false);
     compact_array_state(false,true); compact_array_state(true,true);

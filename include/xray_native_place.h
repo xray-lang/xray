@@ -66,6 +66,9 @@ typedef struct XrtPlace {
  * External guards also distinguish an initialized NULL from an unreadable field.
  * No Root infrastructure object may itself be stored as a payload owner here. */
 XRAY_API XrtManagedStatus xrt_place_borrow(XrtPlace, const XrtManagedHeader **);
+/* A borrowed non-null formal remains live for this call. The destination
+ * may already own the same value. Failure leaves that owner untouched. */
+XRAY_API XrtManagedStatus xrt_place_copy_borrowed(XrtPlace destination, const XrtManagedHeader *borrowed);
 /* The callback publishes only non-owning payload bytes after all incoming owner
  * fields are installed and before any replaced owner is retired. It must return
  * normally, allocate nothing, perform no Root/Place operation and never write

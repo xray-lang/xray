@@ -1092,7 +1092,7 @@ static void array_c_output(const char *name, const char *path) {
         cs_binding_setup_scope(output.bytes);
     }
     if (!strcmp(name,"string-bindings")) {
-        CHECK(strstr(output.bytes,"xrt_place_move_replace("));
+        CHECK(strstr(output.bytes,"xrt_place_copy_borrowed(") && !strstr(output.bytes,"xrt_place_move_replace("));
         const char *borrowed=strstr(output.bytes,"static void xrl_f3(XrtPlace p0) {\n"); CHECK(borrowed);
         const char *end=strstr(borrowed,"\n}\n"),*frame=strstr(borrowed,"xrl_frame"); CHECK(end);
         CHECK(!frame || frame>end);
@@ -1103,14 +1103,13 @@ static void array_c_output(const char *name, const char *path) {
     if (!strncmp(name,"map-formal-",11)) {
         CHECK(!strstr(output.bytes,"xrt_native_string_binding_prepare("));
         if (strcmp(name,"map-formal-construct") && strcmp(name,"map-formal-initialize")) {
-            const char *retain = strstr(output.bytes, "XrtManagedStatus status = xrt_managed_retain(owner) ? "
-                "XRT_MANAGED_OK : XRT_MANAGED_REFCOUNT;\n");
-            CHECK(retain);
-            const char *guard = strstr(retain, "if (status != XRT_MANAGED_OK)");
-            const char *stage = strstr(retain, " = owner;\n      status = xrt_place_move_replace(");
-            CHECK(guard && stage && guard < stage);
+            const char *copy = strstr(output.bytes, "XrtManagedStatus status = xrt_place_copy_borrowed(");
+            CHECK(copy && !strstr(output.bytes, "xrt_place_move_replace("));
+            const char *end = strstr(copy,"\n    }\n");
+            const char *guard = strstr(copy, "if (status != XRT_MANAGED_OK)");
+            CHECK(end && guard && guard < end);
             const char *failure = strstr(guard, "xrt_fail_managed(");
-            CHECK(failure && failure < stage);
+            CHECK(failure && failure < end);
         }
     }
     if (!strncmp(name,"slice-boundary-",15)) {

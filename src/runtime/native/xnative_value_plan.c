@@ -1688,19 +1688,6 @@ XR_FUNCDEF XrtManagedStatus xrt_class_string_field_borrow(const XrtManagedHeader
     return XRT_MANAGED_OK;
 }
 
-typedef struct ClassReferenceSlot {
-    const XrtValuePlan *type;
-    XrtManagedHeader **owner;
-} ClassReferenceSlot;
-
-static XrtManagedStatus class_reference_copy_preflight(void *context, XrtPlaceAction action) {
-    const ClassReferenceSlot *slot = context;
-    XRT_PROVEN(action == XRT_PLACE_COPY_FROM && xrt_class_backing_assignable(*slot->owner, slot->type),
-        "a class reference field is only copied and holds its declared class");
-    (void)slot; (void)action;
-    return XRT_MANAGED_OK;
-}
-
 XR_FUNCDEF XrtManagedStatus xrt_class_reference_field_copy(const XrtClassFieldAccess *access,
     XrtManagedHeader **empty) {
     XRT_PROVEN(empty && !*empty, "a field copy publishes into a true-empty output");
@@ -1714,44 +1701,35 @@ XR_FUNCDEF XrtManagedStatus xrt_class_reference_field_copy(const XrtClassFieldAc
         "a reference field copy reads a mutable class reference field");
     unsigned char *bytes = (unsigned char *)access->instance + class_payload_offset(row);
     bool *guards = (bool *)(bytes + row->size);
-    ClassReferenceSlot reference = {.type=slot->type,.owner=(XrtManagedHeader **)(bytes + slot->offset)};
     XrtManagedSlotLocation guard = {.busy=&guards[access->index]};
     status = xrt_managed_domain_enter(guard);
     if (status != XRT_MANAGED_OK) return status;
-    status = class_reference_copy_preflight(&reference, XRT_PLACE_COPY_FROM);
-    if (status == XRT_MANAGED_OK) {
-        if (xrt_managed_retain(*reference.owner)) *empty = *reference.owner;
-        else status = XRT_MANAGED_REFCOUNT;
-    }
+    XrtManagedHeader *value = payload_child(bytes, slot->offset);
+    XRT_PROVEN(xrt_class_backing_assignable(value, slot->type),
+        "a class reference field holds its declared class");
+    if (xrt_managed_retain(value)) *empty = value;
+    else status = XRT_MANAGED_REFCOUNT;
     xrt_managed_domain_leave(guard);
     return status;
 }
 
-typedef struct ClassMapSlot {
-    const XrtValuePlan *type;
-    XrtManagedHeader **owner;
-} ClassMapSlot;
-
-static XrtManagedStatus class_map_slot_preflight(void *context, XrtPlaceAction action) {
-    const ClassMapSlot *slot = context;
-    XRT_PROVEN((action == XRT_PLACE_COPY_FROM || action == XRT_PLACE_REPLACE) &&
-        class_leaf_matches(slot->type, *slot->owner, false), "a Map field is copied or replaced and holds its type");
-    (void)slot; (void)action;
-    return XRT_MANAGED_OK;
-}
-
 static XrtManagedStatus class_map_field_replace(const XrtValueSlotSpec *slot, unsigned char *destination,
     bool *field_busy, const void *input) {
+    XrtManagedSlotLocation guard = {.busy=field_busy};
+    XrtManagedStatus status = xrt_managed_domain_enter(guard);
+    if (status != XRT_MANAGED_OK) return status;
     XrtManagedHeader *incoming = payload_child(input, 0);
-    bool incoming_busy = false;
-    ClassMapSlot target = {slot->type, (XrtManagedHeader **)destination};
-    ClassMapSlot source = {slot->type, &incoming};
-    const XrtExternalOwner field = {.owner=target.owner,.busy=field_busy,
-        .preflight=class_map_slot_preflight,.context=&target};
-    const XrtExternalOwner replacement = {.owner=source.owner,.busy=&incoming_busy,
-        .preflight=class_map_slot_preflight,.context=&source};
-    return xrt_place_copy_replace((XrtPlace){.external=&field,.nulls=XRT_PLACE_NONNULL},
-        (XrtPlace){.external=&replacement,.nulls=XRT_PLACE_NONNULL}, NULL);
+    XrtManagedHeader *old = payload_child(destination, 0);
+    XRT_PROVEN(class_leaf_matches(slot->type, incoming, false) && class_leaf_matches(slot->type, old, false),
+        "a Map field and its replacement hold the declared type");
+    (void)slot;
+    if (!xrt_managed_retain(incoming)) status = XRT_MANAGED_REFCOUNT;
+    else {
+        memcpy(destination, &incoming, sizeof(incoming));
+        xrt_managed_drop(old);
+    }
+    xrt_managed_domain_leave(guard);
+    return status;
 }
 
 static XrtManagedStatus class_optional_enum_replace(XrtBillingOwner *billing, const XrtValuePlan *plan,
@@ -1793,7 +1771,7 @@ XR_FUNCDEF XrtManagedStatus xrt_class_scalar_field_write(XrtManagedHeader *owner
         return class_edit_i64(destination, busy, class_store_i64, &value);
     }
     if (writable_class_map(type))
-        return class_map_field_replace(slot, destination, &((bool *)(fields + row->size))[index], bytes);
+        return class_map_field_replace(slot, destination, busy, bytes);
     XRT_PROVEN(class_sum_value_valid(slot->type, bytes), "a scalar write stores a valid value of the field's type");
     if (class_optional_enum(type))
         return class_optional_enum_replace(owner->ops->billing, slot->type, destination, bytes);

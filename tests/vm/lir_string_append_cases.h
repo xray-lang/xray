@@ -197,7 +197,7 @@ static XrLirModule *string_binding_fixture(uint32_t mode,XrLirFunction *root) {
     string_binding_return(module,block,result); OK(xr_lir_module_finish(module,NULL)); return module;
 }
 static void string_binding_retirement(void) {
-    static const size_t expected_stages[]={3,0,1},expected_caps[]={0,1,2};
+    static const size_t expected_copies[]={3,0,1},expected_caps[]={0,1,2};
     static const size_t lengths[]={12,21,28},runes[]={11,18,25};
     static const char *const expected[]={"cell\0\xc3\xa9!!!!!", "cell\0\xc3\xa9" "cell\0\xc3\xa9" "cell\0\xc3\xa9",
         "cell\0\xc3\xa9" "cell\0\xc3\xa9" "cell\0\xc3\xa9written"};
@@ -212,19 +212,27 @@ static void string_binding_retirement(void) {
         }
         fail_at_attempt=SIZE_MAX; program=compile(input,root); check_receiving(program);
         const XrRbcModule *module=xr_rbc_program_view(program);
-        size_t stages=0,appends=0,self_caps=0,state_stages=0;
+        size_t copies=0,appends=0,self_caps=0,state_copies=0;
         for (uint32_t f=0;f<module->function_count;++f) {
             const XrRbcValueCode *code=xr_rbc_module_value_code(module,f); CHECK(code && code->string_binding_setup);
             for (size_t n=0;n<code->access_count;++n) {
                 XrRbcValueAccess a=code->accesses[n];
                 appends+=a.operation==XR_RBC_VALUE_STRING_APPEND_BINDING;
-                stages+=(a.operation==XR_RBC_VALUE_BINDING_NEW || a.operation==XR_RBC_VALUE_BINDING_WRITE) && a.window!=UINT32_MAX;
-                if (state==2 && a.operation==XR_RBC_VALUE_BINDING_WRITE && a.window!=UINT32_MAX) {
+                if (a.operation!=XR_RBC_VALUE_BINDING_NEW && a.operation!=XR_RBC_VALUE_BINDING_WRITE) continue;
+                CHECK(a.window==UINT32_MAX && !code->homes->workspace_count && a.index && a.index<=code->homes->event_count);
+                uint32_t input_value=a.operation==XR_RBC_VALUE_BINDING_NEW ? a.source : a.other;
+                const XrLirHomeEvent *event=&code->homes->events[a.index-1];
+                CHECK(event->target==input_value && event->source==(a.operation==XR_RBC_VALUE_BINDING_NEW ?
+                    a.result : a.source));
+                const XrLirValueHome *incoming=&code->homes->values[input_value];
+                if (!incoming->parameter) continue;
+                CHECK(incoming->offset==SIZE_MAX && incoming->first_owner==SIZE_MAX);
+                ++copies;
+                if (state==2 && a.operation==XR_RBC_VALUE_BINDING_WRITE) {
                     const XrLirHomeBinding *binding=&code->homes->bindings[a.source];
-                    const XrLirValueHome *incoming=&code->homes->values[a.other];
                     CHECK(binding->kind==XR_LIR_HOME_BINDING_STATE_BORROW && binding->source==a.source &&
                         incoming->parameter==1 && incoming->offset==SIZE_MAX && incoming->first_owner==SIZE_MAX);
-                    ++state_stages;
+                    ++state_copies;
                 }
             }
             for (uint32_t v=1;v<=code->value_count;++v) if (code->homes->bindings &&
@@ -232,7 +240,7 @@ static void string_binding_retirement(void) {
                 CHECK(code->locations[v].kind==XR_RBC_VALUE_REGISTER || code->locations[v].kind==XR_RBC_VALUE_SPILL); ++self_caps;
             }
         }
-        CHECK(appends==2 && stages==expected_stages[state] && self_caps==expected_caps[state] && state_stages==(state==2 ? 1u : 0u));
+        CHECK(appends==2 && copies==expected_copies[state] && self_caps==expected_caps[state] && state_copies==(state==2 ? 1u : 0u));
         xr_lir_module_destroy(input); XrRbcExecution *execution=NULL;
         CHECK(xr_rbc_program_prepare(program,NULL,0,&execution)==XR_RBC_OK); xr_rbc_program_destroy(program);
         XrRbcOutcome *outcome=xr_rbc_execution_run(execution);
@@ -242,5 +250,5 @@ static void string_binding_retirement(void) {
         CHECK(text && text->length==lengths[state] && text->runes==runes[state] && !memcmp(text->bytes,expected[state],lengths[state]));
         xr_rbc_outcome_free(&outcome); CHECK(!compiler_live_allocations);
     }
-    puts("String bindings: borrowed stages, actual aliases, State capabilities and retired creators passed");
+    puts("String binding tests passed for borrowed copies, aliases, State capabilities and retired creators");
 }

@@ -378,7 +378,7 @@ static void json_map_literals_and_lifetimes(void) {
     xrt_managed_ops_drop(projected.ops);
     xrt_managed_drop(map_pin);
 
-    OK(xrt_backing_slot_copy(destination.frame, 2, &missing->managed));
+    OK(xrt_place_copy_borrowed((XrtPlace){.frame=destination.frame,.slot=2,.nulls=XRT_PLACE_NONNULL}, &missing->managed));
     xrt_managed_ops_drop(boxes);
     xrt_managed_ops_drop(maps);
     xrt_value_plan_drop(other);
@@ -520,7 +520,7 @@ static void json_map_binding_writes(void) {
     OK(json_map_write(place,&binding,XRT_MAP_UPDATE_SET,key,&number,&removed));
     CHECK(!removed);
     XrtManagedHeader *original = borrow(&fixture,0);
-    OK(xrt_backing_slot_copy(fixture.frame,2,original));
+    OK(xrt_place_copy_borrowed((XrtPlace){.frame=fixture.frame,.slot=2,.nulls=XRT_PLACE_NONNULL}, original));
 
     XrtBillingStats before = xrt_billing_owner_stats(fixture.billing);
     for (size_t failure = 0; failure < 2; ++failure) {
@@ -544,7 +544,7 @@ static void json_map_binding_writes(void) {
     OK(json_map_write(place,&binding,XRT_MAP_UPDATE_SET,other,&number,&removed));
     CHECK(changed->length == 2);
 
-    OK(xrt_backing_slot_copy(fixture.frame,6,&changed->managed));
+    OK(xrt_place_copy_borrowed((XrtPlace){.frame=fixture.frame,.slot=6,.nulls=XRT_PLACE_NONNULL}, &changed->managed));
     XrtManagedHeader *saturated = changed->rows[1].value_owner;
     int32_t actual_refs = xr_signed_rc_read(&saturated->references);
     atomic_store(&saturated->references,INT32_MAX);

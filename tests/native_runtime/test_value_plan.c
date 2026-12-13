@@ -1254,6 +1254,14 @@ static void replace_string_map_class_field(void) {
     OK(xrt_class_field_borrow(instance, class_plan, 0, &read_type, &read_value));
     CHECK(read_type == map && *(XrtManagedHeader *const *)read_value == original);
     CHECK(xr_signed_rc_read(&original->references) == 2 && xr_signed_rc_read(&wrong_family->references) == 1);
+    /* A borrowed field may alias its own replacement. The copy still
+     * retains before it publishes, and a failed retain leaves it intact. */
+    atomic_store(&original->references, INT32_MAX);
+    STATUS(xrt_class_scalar_field_write(instance, class_plan, 0, read_value, sizeof(original)), XRT_MANAGED_REFCOUNT);
+    atomic_store(&original->references, 2);
+    CHECK(*(XrtManagedHeader *const *)read_value == original);
+    OK(xrt_class_scalar_field_write(instance, class_plan, 0, read_value, sizeof(original)));
+    CHECK(xr_signed_rc_read(&original->references) == 2);
     OK(xrt_class_scalar_field_write(instance, class_plan, 0, &replacement, sizeof(replacement)));
     OK(xrt_class_scalar_field_write(instance, class_plan, 0, &replacement, sizeof(replacement)));
     CHECK(xr_signed_rc_read(&original->references) == 1 && xr_signed_rc_read(&replacement->references) == 2);

@@ -427,10 +427,10 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
     if (v->type != XR_LIR_UNIT) c_format(c, "    v%" PRIu32 " = removed;\n", v->result);
     c_text(c, "    }\n");
 }
-static void c_collection_binding_stage_copy(LirC *c,uint32_t receiver,uint32_t input,uint32_t source) {
+static void c_collection_binding_copy(LirC *c,uint32_t receiver,uint32_t input,uint32_t source) {
     const XrLirHomeBinding *binding=&c->homes->bindings[receiver];
     const XrLirValueHome *home=&c->homes->values[input];
-    const XrLirHomeEvent *event=NULL; const XrLirHomeWorkspace *stage=NULL;
+    const XrLirHomeEvent *event=NULL;
     XrLirType type=c_value_type(c,input);
     bool set=type==XR_LIR_SET_I64, array=type==XR_LIR_ARRAY;
     XrLirArrayShape shape={0};
@@ -440,16 +440,12 @@ static void c_collection_binding_stage_copy(LirC *c,uint32_t receiver,uint32_t i
     }
     const XrtValuePlan *plan=NULL;
     uint32_t value_type=0;
-    size_t *event_cursor=set?&c->set_stage_event_cursor:&c->map_stage_event_cursor;
-    size_t *workspace_cursor=set?&c->set_stage_workspace_cursor:&c->map_stage_workspace_cursor;
-    if (array) {
-        event_cursor=&c->array_stage_event_cursor;
-        workspace_cursor=&c->array_stage_workspace_cursor;
-    }
+    size_t *event_cursor=array ? &c->array_copy_event_cursor : set ? &c->set_copy_event_cursor : &c->map_copy_event_cursor;
     if ((type != XR_LIR_MAP_STRING_I64 && !xr_lir_json_map_element(c->request->module,type) && !set && !array) ||
         xr_lir_value_layouts_lookup(c->value_layouts,(XrLirValueLayoutKey){type,shape.element,0},&plan,&value_type)!=
             XR_LIR_VALUE_LAYOUT_OK || binding->type!=value_type || home->type!=binding->type ||
-        !home->parameter || home->offset!=SIZE_MAX || home->first_owner!=SIZE_MAX) {
+        !home->parameter || home->parameter>c->view.parameter_count || c->view.parameters[home->parameter-1]!=input ||
+        home->offset!=SIZE_MAX || home->first_owner!=SIZE_MAX) {
         c_error(c,XR_LIR_C_INVALID_LIR,"collection binding copy lost its genuine borrowed formal"); return;
     }
     while (*event_cursor<c->homes->event_count && c_request_poll(c)) {
@@ -462,36 +458,21 @@ static void c_collection_binding_stage_copy(LirC *c,uint32_t receiver,uint32_t i
             candidate->transfer_mode==XR_LIR_OWNERSHIP_TRANSFER_NONE) event=candidate;
         break;
     }
-    while (event && *workspace_cursor<c->homes->workspace_count && c_request_poll(c)) {
-        const XrLirHomeWorkspace *candidate=&c->homes->workspaces[(*workspace_cursor)++];
-        if (candidate->kind!=XR_LIR_HOME_WORKSPACE_VALUE || !candidate->value || candidate->type!=value_type) continue;
-        if (candidate->block==c->block && candidate->instruction==c->instruction &&
-            candidate->value==receiver && candidate->type==binding->type) stage=candidate;
-        break;
+    if (!event) {
+        c_error(c,XR_LIR_C_INVALID_LIR,"collection binding copy lost its exact producer event"); return;
     }
-    const XrtManagedFrameSpec *frame=&c->homes->frame;
-    if (!stage || !c->homes->owned_frame_needed || !frame->owned_offsets ||
-        stage->first_owner>=frame->slot_count || stage->offset%_Alignof(XrtManagedHeader *) ||
-        stage->offset>frame->payload_size || sizeof(XrtManagedHeader *)>frame->payload_size-stage->offset ||
-        frame->owned_offsets[stage->first_owner]!=stage->offset || stage->first_owner==binding->first_owner) {
-        c_error(c,XR_LIR_C_INVALID_LIR,"collection binding copy lost its exact common pending workspace"); return;
-    }
-    c_values_ensure(c,source);
+    if (c->homes->owned_frame_needed) c_values_ensure(c,source);
     if (c_value_type(c,receiver)==XR_LIR_STATE_REF) {
         c_state_check_value(c,receiver,source);
         c_text(c,"    { XrtManagedStatus status = xrt_module_external_owner("); c_value(c,receiver);
         c_format(c,", 0, &xrl_array_binding%" PRIu32 ");\n",receiver); c_binding_require(c,source); c_text(c,"    }\n");
     }
-    c_text(c,"    { XrtManagedHeader *owner = "); c_value(c,input); c_text(c,";\n");
-    c_text(c,"      XrtManagedStatus status = xrt_managed_retain(owner) ? XRT_MANAGED_OK : XRT_MANAGED_REFCOUNT;\n");
-    c_binding_require(c,source);
-    c_text(c,"      *"); c_frame_owner(c,stage->first_owner); c_text(c," = owner;\n");
-    c_text(c,"      status = xrt_place_move_replace(");
+    c_text(c,"    { XrtManagedStatus status = xrt_place_copy_borrowed(");
     if (c_value_type(c,receiver)==XR_LIR_STATE_REF)
         c_format(c,"(XrtPlace){.external=&xrl_array_binding%" PRIu32 ",.nulls=XRT_PLACE_NONNULL}",receiver);
     else c_value(c,receiver);
-    c_format(c,", (XrtPlace){.frame=xrl_frame,.slot=%zu,.nulls=XRT_PLACE_NONNULL}, NULL);\n",stage->first_owner);
-    c_frame_owner_clear(c,"      ",stage->first_owner); c_binding_require(c,source); c_text(c,"    }\n");
+    c_text(c,", "); c_value(c,input); c_text(c,");\n");
+    c_binding_require(c,source); c_text(c,"    }\n");
 }
 /* A landing Map's Cell is the caller's landing: binding the adopted owner,
  * releasing it, reading the Cell for the return and releasing the Cell all
@@ -605,7 +586,7 @@ static void c_map_operation(LirC *c, const XrLirInstructionView *v, uint32_t sou
         (v->op==XR_LIR_CELL_NEW && xr_lir_map_local_cell(c->request->module, v->type)) ||
         (v->op==XR_LIR_CELL_WRITE && xr_lir_map_local_cell(c->request->module, c_value_type(c,v->operands[0])));
     if (binding_copy && c->homes->values[v->operands[v->operand_count-1]].parameter) {
-        c_collection_binding_stage_copy(c,v->op==XR_LIR_CELL_NEW ? v->result : v->operands[0],
+        c_collection_binding_copy(c,v->op==XR_LIR_CELL_NEW ? v->result : v->operands[0],
             v->operands[v->operand_count-1],source); return;
     }
     if (v->op == XR_LIR_MAP_REF_WRITE && c->homes->bindings[v->operands[0]].kind == XR_LIR_HOME_BINDING_CELL_PAYLOAD_BORROW) {

@@ -627,7 +627,7 @@ static void c_array_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
     if (c_array_intrinsic(c,v,&shape)) { c_array_call(c,v,&shape,source); return; }
     bool binding_copy=v->op==XR_LIR_CELL_NEW || v->op==XR_LIR_CELL_WRITE || v->op==XR_LIR_ARRAY_REF_WRITE;
     if (binding_copy && c->homes->values[v->operands[v->operand_count-1]].parameter) {
-        c_collection_binding_stage_copy(c,v->op==XR_LIR_CELL_NEW ? v->result : v->operands[0],
+        c_collection_binding_copy(c,v->op==XR_LIR_CELL_NEW ? v->result : v->operands[0],
             v->operands[v->operand_count-1],source); return;
     }
     /* The landing formal is already where its chain lives. */

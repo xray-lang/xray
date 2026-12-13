@@ -131,6 +131,26 @@ XRAY_API XrtManagedStatus xrt_place_borrow(XrtPlace place, const XrtManagedHeade
     xrt_managed_domain_leave(location.slot);
     return status;
 }
+XRAY_API XrtManagedStatus xrt_place_copy_borrowed(XrtPlace destination, const XrtManagedHeader *borrowed) {
+    XRT_PROVEN(borrowed, "a borrowed formal names a live owner");
+    PlaceLocation to;
+    place_location(destination, &to);
+    XrtManagedStatus status = place_admit(&to);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_domain_enter(to.slot);
+    if (status != XRT_MANAGED_OK) return status;
+    status = place_check(to, XRT_PLACE_REPLACE);
+    if (status == XRT_MANAGED_OK) {
+        XrtManagedHeader *owner = (XrtManagedHeader *)borrowed;
+        if (!xrt_managed_retain(owner)) status = XRT_MANAGED_REFCOUNT;
+        else {
+            XrtManagedHeader *old = *to.slot.owner;
+            *to.slot.owner = owner;
+            xrt_managed_drop(old);
+        }
+    }
+    xrt_managed_domain_leave(to.slot);
+    return status;
+}
 static XrtManagedStatus place_replace(XrtPlace destination, XrtPlace source, bool copy,
     const XrtPlacePublication *publication) {
     XRT_PROVEN(!publication || publication->publish, "a publication names its callback");

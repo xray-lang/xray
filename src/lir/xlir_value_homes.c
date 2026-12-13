@@ -328,10 +328,9 @@ static bool lir_home_binding_fact(LirHomeBuilder *b, XrLirOwnershipFact fact) {
         return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"binding read or replacement lost its snapshot");
     return true;
 }
-/* A container or Class Array mutator builds its replacement in its own
- * pending backing and needs no frame row. Only a binding that copies a
- * borrowed formal stages the retained owner in a row of its own. */
-static bool lir_home_workspace(LirHomeBuilder *b, XrLirOwnershipFact fact) {
+/* A borrowed formal has no owning slot. The destination retains it
+ * synchronously after checking its own write authority. */
+static bool lir_home_binding_input(LirHomeBuilder *b, XrLirOwnershipFact fact) {
     bool string = fact.kind == XR_LIR_OWNERSHIP_STRING_OPERATION;
     bool borrowed_copy = (fact.kind == XR_LIR_OWNERSHIP_BINDING_NEW || fact.kind == XR_LIR_OWNERSHIP_BINDING_WRITE) &&
         fact.target_value && fact.target_value <= b->homes->value_count && b->homes->values[fact.target_value].parameter;
@@ -353,13 +352,11 @@ static bool lir_home_workspace(LirHomeBuilder *b, XrLirOwnershipFact fact) {
         spec.kind != XRT_VALUE_MAP_STRING_STRING && spec.kind != XRT_VALUE_MAP_STRING_BOOL &&
         spec.kind != XRT_VALUE_MAP_STRING_F64 &&
         spec.kind != XRT_VALUE_SET_I64 && !xrt_value_kind_is_array(spec.kind)) return true;
-    XrLirHomeWorkspace workspace = {.block=fact.block,.instruction=fact.instruction,.type=type,.value=fact.value,
-        .temporary_offset=SIZE_MAX,.temporary_first_owner=SIZE_MAX};
-    if (b->homes->values[fact.target_value].type != workspace.type ||
-        b->homes->values[fact.target_value].offset != SIZE_MAX || b->homes->values[fact.target_value].first_owner != SIZE_MAX)
+    const XrLirValueHome *input = &b->homes->values[fact.target_value];
+    if (input->type != type || input->offset != SIZE_MAX || input->first_owner != SIZE_MAX ||
+        fact.transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_NONE)
         return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"borrowed binding copy lost its incoming formal");
-    if (!lir_home_reserve(b,&spec,&workspace.offset,&workspace.first_owner)) return false;
-    return lir_home_append(b,&b->workspaces,&workspace);
+    return true;
 }
 static bool lir_home_callable_rows(LirHomeBuilder *b, const XrLirOwnershipPlan *ownership, XrLirValueHome *values) {
     XrLirOwnershipFunction function;
@@ -1390,7 +1387,7 @@ static bool lir_home_function(LirHomeBuilder *b, const XrLirOwnershipPlan *owner
             (fact.view_cleanup && (fact.kind!=XR_LIR_OWNERSHIP_VIEW_END ||
              fact.view_operation!=XR_LIR_SLICE_OP_CLEANUP)))
             return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"invalid physical Slice cleanup fact");
-        if (!lir_home_binding_fact(b,fact) || !lir_home_workspace(b,fact)) return false;
+        if (!lir_home_binding_fact(b,fact) || !lir_home_binding_input(b,fact)) return false;
         if ((fact.forwarding_mode || fact.forwarding_drop) &&
             (fact.forwarding_mode!=XR_LIR_OWNERSHIP_TRANSFER_MOVE ||
              (fact.kind!=XR_LIR_OWNERSHIP_BINDING_NEW && fact.kind!=XR_LIR_OWNERSHIP_BINDING_READ) ||

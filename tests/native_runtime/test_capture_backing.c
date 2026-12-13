@@ -10,6 +10,7 @@
  *   Tests keep real owners across creator retirement and root failures, without
  *   a callable executor, compiler pool or heap allocation for frame closures.
  */
+#include "xray_native_place.h"
 #include "runtime/native/xnative_array_backing.h"
 #include "runtime/native/xnative_capture_backing.h"
 #include "slot_support.h"
@@ -299,12 +300,12 @@ static void identity_cells(void) {
     XrtCaptureType *integer_type=type_new(&f,i64),*map_type=type_new(&f,maps);
     XrtMapBacking *first=make_map(&f,1,10),*second=make_map(&f,2,20);
     OK(SLOT_INTO(f.frame, 3, xrt_i64_cell_create(integer_type,41, &slot_out))); XrtI64Cell *number=(XrtI64Cell *)borrow(&f,3);
-    OK(xrt_backing_slot_copy(f.frame,4,&number->managed)); CHECK(xr_signed_rc_read(&number->managed.references)==2);
+    OK(xrt_place_copy_borrowed((XrtPlace){.frame=f.frame,.slot=4,.nulls=XRT_PLACE_NONNULL}, &number->managed)); CHECK(xr_signed_rc_read(&number->managed.references)==2);
     OK(xrt_i64_cell_write_exclusive(number,42)); int64_t answer=0;
     OK(xrt_i64_cell_read((XrtI64Cell *)borrow(&f,4),&answer)); CHECK(answer==42);
     answer=0; OK(xrt_i64_cell_read(number,&answer)); CHECK(answer==42);
     OK(SLOT_INTO(f.frame, 5, xrt_map_cell_create(map_type,first, &slot_out))); XrtMapCell *cell=(XrtMapCell *)borrow(&f,5);
-    OK(xrt_backing_slot_copy(f.frame,6,&cell->managed));
+    OK(xrt_place_copy_borrowed((XrtPlace){.frame=f.frame,.slot=6,.nulls=XRT_PLACE_NONNULL}, &cell->managed));
     OK(SLOT_INTO(f.frame, 7, xrt_map_cell_read_copy(cell, &slot_out))); CHECK(borrow(&f,7)==&first->managed);
     OK(xrt_managed_slot_drop(f.frame,1));
     XrtBillingStats before=xrt_billing_owner_stats(f.billing); size_t calls=atomic_load(&f.audit.calls);
@@ -340,7 +341,7 @@ static void cross_root_cell_guard(void) {
     XrtMapCell *cell = (XrtMapCell *)borrow(&f,3);
     XrtManagedRoot *other = NULL; XrtManagedFrame *other_frame = NULL;
     OK(xrt_managed_root_new(f.billing,&other)); OK(xrt_managed_frame_enter(other,8,&other_frame));
-    OK(xrt_backing_slot_copy(other_frame,2,&cell->managed));
+    OK(xrt_place_copy_borrowed((XrtPlace){.frame=other_frame,.slot=2,.nulls=XRT_PLACE_NONNULL}, &cell->managed));
     xrt_capture_type_drop(&type); xrt_value_plan_drop(plan); xrt_value_plan_drop(map);
     OK(xrt_managed_slot_drop(f.frame,1));
     OK(SLOT_INTO(other_frame, 0, xrt_map_cell_read_copy(cell, &slot_out)));
