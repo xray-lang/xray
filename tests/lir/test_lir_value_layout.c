@@ -6,6 +6,7 @@
  *
  * test_lir_value_layout.c - Natural C layouts and independent metered receiving plans
  */
+#include "../native_runtime/proven_rejection.h"
 #include "lir/xlir_value_layout.h"
 #include "../native_runtime/slot_support.h"
 #include "lir/xlir_value_image.h"
@@ -375,10 +376,12 @@ static void callable_layouts(void) {
         reference.signature.result == get(set, XR_LIR_I1));
     XrtValuePlan *invalid = NULL;
     reference.signature.flags |= XRT_VALUE_C_ABI;
-    CHECK(xrt_value_plan_new(owner.billing, &reference, &invalid) == XRT_MANAGED_ARGUMENT && !invalid);
+    REJECT_PROVEN("a value plan spec describes one valid layout",
+        xrt_value_plan_new(owner.billing, &reference, &invalid));
     reference.signature.flags = 0;
     reference.signature.result = view(get(set, unit)).signature.result;
-    CHECK(xrt_value_plan_new(owner.billing, &reference, &invalid) == XRT_MANAGED_ARGUMENT && !invalid);
+    REJECT_PROVEN("a value plan spec describes one valid layout",
+        xrt_value_plan_new(owner.billing, &reference, &invalid));
     XrtValuePlanSpec empty = view(get(set, unit));
     CHECK(!empty.signature.parameter_count && !empty.signature.parameters && view(empty.signature.result).kind == XRT_VALUE_UNIT);
     const XrtValuePlan *seen[32]; size_t count = xr_lir_value_layouts_count(set); CHECK(count <= 32);
@@ -979,7 +982,15 @@ static void opaque_storage_layout(uint32_t native_id, const char *owner, const c
     }
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
+    if (argc == 2 && rejection_probe(argv[1])) {
+        callable_layouts();
+        return 1;
+    }
+#endif
+    (void)argv;
+    CHECK(argc == 1);
     opaque_storage_layout(XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE,
         "stdlib-module-v1:module=3:net:path=10:net/net.xr", "__TlsContextStorage");
     opaque_storage_layout(XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE,
