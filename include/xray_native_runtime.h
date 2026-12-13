@@ -186,7 +186,12 @@ XRAY_API const XrtSourceMap xrt_standalone_source_map;
 // panic is delivered to the host instead of ending the process where it
 // happens.
 enum { XRT_EXECUTION_TRACK_LIVE_VALUES = 1u, XRT_EXECUTION_HOST_BOUNDARY = 2u };
-XRAY_API void xrt_run_standalone(const XrtSourceMap *map, XrtSynchronousRoot root, void *context, uint32_t flags);
+/* The generated entry supplies the scheduler for every program that
+ * can use it. A closed synchronous program without such operations passes
+ * NULL. Both run with the same execution binding and failure semantics. */
+typedef struct XrtTaskRuntime XrtTaskRuntime;
+XRAY_API const XrtTaskRuntime *xrt_task_runtime(void);
+XRAY_API void xrt_run_standalone(const XrtSourceMap *map, XrtSynchronousRoot root, void *context, uint32_t flags, const XrtTaskRuntime *runtime);
 /* Generated roots register one empty managed result slot before taking
  * ownership. The slot stays live through execution. A successful runner
  * leaves the caller owning the result. On failure, including retirement
@@ -197,7 +202,7 @@ XRAY_API void xrt_standalone_guard_result(struct XrtManagedHeader **empty);
  * this entry: the process owns the receiving binding that leaf publishes into
  * and reports an unresolved rollback instead of returning it. */
 XRAY_API void xrt_run_standalone_receiving_temp(const XrtSourceMap *map, XrtSynchronousRoot root,
-    void *context, uint32_t flags);
+    void *context, uint32_t flags, const XrtTaskRuntime *runtime);
 /* One line per unresolved rollback obligation; the process still owns it. */
 XRAY_API void xrt_temp_failure_report(const XrtSourceLocation *source);
 

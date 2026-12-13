@@ -209,7 +209,7 @@ XR_FUNC XrtExecutionStatus xrt_run_process_owned(const XrtLocationOwner *locatio
     MatrixGuest guest = {root, context};
     matrix_bind_callback(&guest, &root, &context);
     if (root != matrix_reentrant) return matrix_process(locations, failure, root, context, strings, receiver);
-    const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close, .temp=receiver,
+    const XrtExecutionHooks hooks = {.runtime=xrt_task_runtime(), .close_metadata=xr_os_io_file_metadata_close, .temp=receiver,
                                       .owns_process=true, .host_boundary=true};
     return run_embedded_owned(locations, failure, root, context, strings, hooks);
 }
@@ -230,7 +230,7 @@ static void matrix_host_run(const XrtSourceMap *map, XrtSynchronousRoot root, vo
     MatrixGuest guest = {root, context};
     matrix_bind_callback(&guest, &root, &context);
     XrtExecutionFailure failure = {0};
-    const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close,
+    const XrtExecutionHooks hooks = {.runtime=xrt_task_runtime(), .close_metadata=xr_os_io_file_metadata_close,
                                     .owns_process=!embedded, .host_boundary=true};
     XrtExecutionStatus status = run_bound(map, &failure, root, context, values, hooks);
     if (state) xrt_module_state_drop(state);
@@ -247,10 +247,10 @@ static void matrix_host_run(const XrtSourceMap *map, XrtSynchronousRoot root, vo
 }
 
 XRAY_API void xrt_run_standalone(const XrtSourceMap *map, XrtSynchronousRoot root, void *context,
-    uint32_t flags) {
+    uint32_t flags, const XrtTaskRuntime *runtime) {
     bool embed = getenv("XR_MATRIX_EMBED") != NULL;
     if (!embed && !getenv("XR_MATRIX_CALLBACK")) {
-        matrix_standalone(map, root, context, flags);
+        matrix_standalone(map, root, context, flags, runtime);
         return;
     }
     XR_CHECK(root && source_map_valid(map), "a host root uses a valid source map");
@@ -259,10 +259,10 @@ XRAY_API void xrt_run_standalone(const XrtSourceMap *map, XrtSynchronousRoot roo
 }
 
 XRAY_API void xrt_run_standalone_state(const XrtSourceMap *map, XrtSynchronousStateRoot root,
-    void *context, const XrtModuleLayoutSpec *spec, uint32_t flags) {
+    void *context, const XrtModuleLayoutSpec *spec, uint32_t flags, const XrtTaskRuntime *runtime) {
     bool embed = getenv("XR_MATRIX_EMBED") != NULL;
     if (!embed && !getenv("XR_MATRIX_CALLBACK")) {
-        matrix_standalone_state(map, root, context, spec, flags);
+        matrix_standalone_state(map, root, context, spec, flags, runtime);
         return;
     }
     XR_CHECK(root && spec && source_map_valid(map), "a host root uses a valid source map and layout");

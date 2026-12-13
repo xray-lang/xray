@@ -2270,34 +2270,34 @@ int main(int argc,char **argv) {
         }
         XrtSourceMap map={.locations=&loc,.count=1};
         if (!strcmp(argv[1],"--main-callback-wrong-thread")) {
-            xrt_run_standalone(&map,main_callback_cross_thread,NULL,0);
+            xrt_run_standalone(&map,main_callback_cross_thread,NULL,0, xrt_task_runtime());
             return 2;
         }
         if (!strcmp(argv[1],"--parallel-reduce")) {
-            xrt_run_standalone(&map,parallel_reduce,NULL,0);
+            xrt_run_standalone(&map,parallel_reduce,NULL,0, xrt_task_runtime());
             return 0;
         }
         if (!strcmp(argv[1],"--parallel-map-string")) {
-            xrt_run_standalone(&map,parallel_map_string,NULL,0);
+            xrt_run_standalone(&map,parallel_map_string,NULL,0, xrt_task_runtime());
             return 0;
         }
         if (!strcmp(argv[1],"--parallel-map-into")) {
-            xrt_run_standalone(&map,parallel_map_into,NULL,0);
+            xrt_run_standalone(&map,parallel_map_into,NULL,0, xrt_task_runtime());
             return 0;
         }
         if (!strcmp(argv[1],"--blocking-scaled-growth")) {
-            xrt_run_standalone(&map,scaled_blocking_growth,NULL,0);
+            xrt_run_standalone(&map,scaled_blocking_growth,NULL,0, xrt_task_runtime());
             printf("scaled blocking growth: %u blocked calls, %u concurrent executor threads\n",
                 (unsigned)BLOCKING_SCALED_WAITERS,(unsigned)BLOCKING_SCALED_EXECUTORS);
             return 0;
         }
         if (!strcmp(argv[1],"--blocking-exhaustion")) {
             BlockingProbeMode exhausted_limit = BLOCKING_EXHAUSTION;
-            xrt_run_standalone(&map,nested_blocking_handoff,&exhausted_limit,0);
+            xrt_run_standalone(&map,nested_blocking_handoff,&exhausted_limit,0, xrt_task_runtime());
             fprintf(stderr,"blocking exhaustion unexpectedly returned\n");
             return 1;
         }
-        xrt_run_standalone(&map,detached_failure,argv[1],0);
+        xrt_run_standalone(&map,detached_failure,argv[1],0, xrt_task_runtime());
         return 0;
     }
     CHECK(xrt_locations_create(&loc,1,&locations)==XRT_LOCATION_OK);

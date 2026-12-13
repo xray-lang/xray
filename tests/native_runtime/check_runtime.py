@@ -130,7 +130,7 @@ int xray_header_values(void) {
             ' if (!xray_header_values()) return;\n'
             ' text(&header, 1, 0); (void)leaf(xrt_exec_current(), *(uint32_t *)context, 0); }\n'
             'int main(void) { uint32_t code = 421;\n'
-            'xrt_run_standalone(&xrt_standalone_source_map, invoke, &code, 0); return 77; }\n')
+            'xrt_run_standalone(&xrt_standalone_source_map, invoke, &code, 0, NULL); return 77; }\n')
     records = []
     for language in ('c11', 'c++17'):
         client = logs / ('header-client.' + ('c' if language == 'c11' else 'cpp'))

@@ -840,8 +840,8 @@ static void c_values_root(LirC *c) {
     const char *runner = c->state ?
         (c->host_text_result ? "xrt_run_standalone_state_receiving_temp" : "xrt_run_standalone_state") :
         (c->host_text_result ? "xrt_run_standalone_receiving_temp" : "xrt_run_standalone");
-    c_format(c, "    %s(&xrt_standalone_source_map, xrl_invoke, &result%s, %s);\n",
-        runner, c->state ? ", &xrl_state_spec" : "", c_execution_flags(c));
+    c_format(c, "    %s(&xrt_standalone_source_map, xrl_invoke, &result%s, %s, %s);\n",
+        runner, c->state ? ", &xrl_state_spec" : "", c_execution_flags(c), c_task_runtime(c));
     c_text(c, "    return result;\n}\n");
 }
 static void c_values_json_host_result(LirC *c) {

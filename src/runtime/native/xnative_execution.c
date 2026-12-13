@@ -1481,7 +1481,17 @@ XRAY_API XrtStatus xrt_fail_bounds(XrtExec *exec, uint32_t source_id) {
     return xrt_fail_value(exec, (XrtValueFailure){.status=XR_XIR_VALUE_BOUNDS,.source_id=source_id});
 }
 
+/* Only roots that can schedule work reference this lifecycle. Keeping
+ * these edges out of the shared driver lets the linker discard worker
+ * dispatch and shutdown in synchronous standalone programs. */
+struct XrtTaskRuntime {
+    XrtManagedStatus (*start)(XrtScheduler *);
+    void (*settle)(XrtExec *, XrtScheduler *);
+    void (*dispose)(XrtScheduler *);
+};
+
 typedef struct XrtExecutionHooks {
+    const XrtTaskRuntime *runtime;
     XrtMetadataCloser close_metadata;
     const XrtHostExecutionControl *control;
     XrtTempFailure *temp;
@@ -1584,22 +1594,16 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
         XrtBillingOwner *billing = NULL;
         started = xrt_native_values_prepare(strings, &billing);
     }
-    if (started == XRT_MANAGED_OK) started = xrt_sched_init(tasks);
+    if (started == XRT_MANAGED_OK && hooks.runtime) started = hooks.runtime->start(tasks);
     if (started == XRT_MANAGED_OK && deadline) (void)test_deadline_start(&binding.exec, deadline);
     if (started != XRT_MANAGED_OK) (void)xrt_fail_managed(&binding.exec, started, 0);
     else if (binding.exec.status == XRT_STATUS_OK) root(context);
     /* A root that failed returns with the failure pending. */
     if (started == XRT_MANAGED_OK && binding.exec.status == XRT_STATUS_OK) {
-        xrt_sched_require_host_uninstalled(tasks);
+        if (hooks.runtime) xrt_sched_require_host_uninstalled(tasks);
         if (deadline) (void)test_deadline_finish(&binding.exec, deadline);
-        XrtManagedStatus settled = binding.exec.status == XRT_STATUS_OK ?
-            xrt_sched_settle(tasks) : XRT_MANAGED_OK;
-        if (settled != XRT_MANAGED_OK && binding.exec.status == XRT_STATUS_OK)
-            (void)xrt_fail_managed(&binding.exec, settled, 0);
-        if (binding.exec.status == XRT_STATUS_OK && xrt_sched_live(tasks)) {
-            if (xrt_sched_report_shutdown(&binding.exec, tasks) == XRT_STATUS_OK)
-                (void)xrt_sched_require_finished(&binding.exec, tasks);
-        }
+        if (hooks.runtime && binding.exec.status == XRT_STATUS_OK)
+            hooks.runtime->settle(&binding.exec, tasks);
     }
     if (binding.exec.status != XRT_STATUS_OK) {
         if (deadline) deadline->started_ns = 0;
@@ -1607,7 +1611,7 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
         execution_restore(tasks,0);
         result = XRT_EXECUTION_FAILURE;
     }
-    xrt_sched_dispose(tasks);
+    if (hooks.runtime) hooks.runtime->dispose(tasks);
     /* Every runner has left: later rollback failures follow the first. */
     if (tasks->temp_orphans) {
         XR_CHECK(hooks.temp && hooks.temp->owner, "later rollback failures follow the first");
@@ -1721,15 +1725,32 @@ static void configure_workers(XrtScheduler *tasks) {
     tasks->cpu_limit = xr_os_cpu_limit;
 }
 
+static XrtManagedStatus execution_start_tasks(XrtScheduler *tasks) {
+    tasks->scheduler_seed = environment_unsigned("XRAY_SCHEDULER_SEED");
+    tasks->alive_report_ms = environment_unsigned("XRAY_ALIVE_REPORT_MS");
+    tasks->blocking_limits.initial = environment_unsigned("XRAY_BLOCKING_THREADS");
+    tasks->blocking_limits.maximum = environment_unsigned("XRAY_BLOCKING_THREADS_MAX");
+    configure_workers(tasks);
+    return xrt_sched_init(tasks);
+}
+
+static void execution_settle_tasks(XrtExec *exec, XrtScheduler *tasks) {
+    XrtManagedStatus settled = xrt_sched_settle(tasks);
+    if (settled != XRT_MANAGED_OK && exec->status == XRT_STATUS_OK)
+        (void)xrt_fail_managed(exec, settled, 0);
+    if (exec->status == XRT_STATUS_OK && xrt_sched_live(tasks) &&
+        xrt_sched_report_shutdown(exec, tasks) == XRT_STATUS_OK)
+        (void)xrt_sched_require_finished(exec, tasks);
+}
+
+XRAY_API const XrtTaskRuntime *xrt_task_runtime(void) {
+    static const XrtTaskRuntime runtime = {execution_start_tasks, execution_settle_tasks, xrt_sched_dispose};
+    return &runtime;
+}
+
 static XrtExecutionStatus run_bound(const XrtSourceMap *map, XrtExecutionFailure *failure,
     XrtSynchronousRoot root, void *context, XrtValueRoot *strings, XrtExecutionHooks hooks) {
-    XrtScheduler tasks = {.values=strings,.sources=map,
-        .scheduler_seed=environment_unsigned("XRAY_SCHEDULER_SEED"),
-        .alive_report_ms=environment_unsigned("XRAY_ALIVE_REPORT_MS"),
-        .blocking_limits={.initial=environment_unsigned("XRAY_BLOCKING_THREADS"),
-            .maximum=environment_unsigned("XRAY_BLOCKING_THREADS_MAX")},
-        .owns_process=hooks.owns_process};
-    configure_workers(&tasks);
+    XrtScheduler tasks = {.values=strings, .sources=map, .owns_process=hooks.owns_process};
     xrt_stack_execution(map, hooks.owns_process);
     XrtRootResultGuard result_guard = {0};
     hooks.result_guard = &result_guard;
@@ -1763,28 +1784,28 @@ static bool execution_tracks_live_values(uint32_t flags) {
 }
 
 XRAY_API void xrt_run_standalone_receiving_temp(const XrtSourceMap *map, XrtSynchronousRoot root,
-    void *context, uint32_t flags) {
+    void *context, uint32_t flags, const XrtTaskRuntime *runtime) {
     XR_CHECK(root && source_map_valid(map), "A receiving standalone root requires a valid prepared map");
     xrt_io_standalone_begin();
     XrtValueRoot strings = {.track_live_values=execution_tracks_live_values(flags)};
     XrtExecutionFailure failure = {0};
     XrtTempFailure receiver = {0};
     const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close, .temp=&receiver,
-        .owns_process=true, .host_boundary=(flags & XRT_EXECUTION_HOST_BOUNDARY) != 0};
+        .runtime=runtime, .owns_process=true, .host_boundary=(flags & XRT_EXECUTION_HOST_BOUNDARY) != 0};
     if (run_bound(map, &failure, root, context, &strings, hooks) == XRT_EXECUTION_FAILURE)
         native_failure_exit(map, &failure);
     /* A completed run owns no rollback obligation. */
     XR_CHECK(!receiver.owner, "a completed standalone run holds no temporary rollback");
 }
 XRAY_API void xrt_run_standalone(const XrtSourceMap *map, XrtSynchronousRoot root, void *context,
-    uint32_t flags) {
+    uint32_t flags, const XrtTaskRuntime *runtime) {
     XR_CHECK(root && source_map_valid(map), "A standalone root requires a valid prepared source map");
     xrt_io_standalone_begin();
     XrtValueRoot strings = {.track_live_values=execution_tracks_live_values(flags)};
     XrtExecutionFailure failure = {0};
     /* A failed drain leaves the handle owned until standalone process exit. */
     const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close,
-        .owns_process=true, .host_boundary=(flags & XRT_EXECUTION_HOST_BOUNDARY) != 0};
+        .runtime=runtime, .owns_process=true, .host_boundary=(flags & XRT_EXECUTION_HOST_BOUNDARY) != 0};
     if (run_bound(map, &failure, root, context, &strings, hooks) == XRT_EXECUTION_FAILURE)
         native_failure_exit(map, &failure);
 }
@@ -1801,7 +1822,7 @@ static void state_root_invoke(void *context) {
 }
 
 XRAY_API void xrt_run_standalone_state(const XrtSourceMap *map, XrtSynchronousStateRoot root,
-    void *context, const XrtModuleLayoutSpec *spec, uint32_t flags) {
+    void *context, const XrtModuleLayoutSpec *spec, uint32_t flags, const XrtTaskRuntime *runtime) {
     XR_CHECK(root && spec && source_map_valid(map), "A state root requires a prepared map and layout");
     xrt_io_standalone_begin();
     XrtValueRoot values = {.track_live_values=execution_tracks_live_values(flags)};
@@ -1824,14 +1845,14 @@ XRAY_API void xrt_run_standalone_state(const XrtSourceMap *map, XrtSynchronousSt
     xrt_native_values_use_state(&values, state, spec->values);
     XrtStateInvocation invocation = {root, context, state};
     const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close,
-        .owns_process=true, .host_boundary=(flags & XRT_EXECUTION_HOST_BOUNDARY) != 0};
+        .runtime=runtime, .owns_process=true, .host_boundary=(flags & XRT_EXECUTION_HOST_BOUNDARY) != 0};
     XrtExecutionStatus result = run_bound(map, &failure, state_root_invoke, &invocation, &values, hooks);
     xrt_module_state_drop(&state);
     if (result == XRT_EXECUTION_FAILURE) native_failure_exit(map, &failure);
 }
 
 XRAY_API void xrt_run_standalone_state_receiving_temp(const XrtSourceMap *map, XrtSynchronousStateRoot root,
-    void *context, const XrtModuleLayoutSpec *spec, uint32_t flags) {
+    void *context, const XrtModuleLayoutSpec *spec, uint32_t flags, const XrtTaskRuntime *runtime) {
     XR_CHECK(root && spec && source_map_valid(map), "A receiving state root requires a prepared map and layout");
     xrt_io_standalone_begin();
     XrtValueRoot values = {.track_live_values=execution_tracks_live_values(flags)};
@@ -1855,7 +1876,7 @@ XRAY_API void xrt_run_standalone_state_receiving_temp(const XrtSourceMap *map, X
     XrtStateInvocation invocation = {root, context, state};
     XrtTempFailure receiver = {0};
     const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close, .temp=&receiver,
-        .owns_process=true, .host_boundary=(flags & XRT_EXECUTION_HOST_BOUNDARY) != 0};
+        .runtime=runtime, .owns_process=true, .host_boundary=(flags & XRT_EXECUTION_HOST_BOUNDARY) != 0};
     XrtExecutionStatus result = run_bound(map, &failure, state_root_invoke, &invocation, &values, hooks);
     xrt_module_state_drop(&state);
     if (result == XRT_EXECUTION_FAILURE) native_failure_exit(map, &failure);
@@ -1884,6 +1905,7 @@ static XrtExecutionStatus run_embedded_owned(const XrtLocationOwner *locations,
         if (active->strings == strings || (hooks.temp && active->temp == hooks.temp))
             return XRT_EXECUTION_INVALID;
     XrtSourceMap map = {xrt_locations_get(locations, 1), xrt_locations_count(locations), NULL, 0};
+    hooks.runtime = xrt_task_runtime();
     return run_bound(&map, failure, root, context, strings, hooks);
 }
 

@@ -90,7 +90,7 @@ typedef struct LirC {
     /* Leaf waits of this task body detach its managed frame instead of
      * leaving it, so every owner stays in place across the suspension. */
     bool task_parks_frame, task_parks_aggregates, resolver, connector, tls_handshakes, pipe_transfers;
-    bool track_live_values;
+    bool track_live_values, task_services;
     bool tasks, channels, atomics, explicit_checkpoint, guarded_await, task_arrays, task_timeouts, iterators;
     /* The entry reaches go(main) or a foreign function that must run on the
      * main thread, so its root stays on the entry thread. */
@@ -680,6 +680,12 @@ static const char *c_execution_flags(const LirC *c) {
     return c->track_live_values ? "XRT_EXECUTION_TRACK_LIVE_VALUES" : "0";
 }
 
+static const char *c_task_runtime(const LirC *c) {
+    return c->tasks || c->task_services || c->channels || c->atomics || c->connector ||
+        c->host_text_result || c->host_directory || c->test_deadlines.count ?
+        "xrt_task_runtime()" : "NULL";
+}
+
 static void c_array_require(LirC *c, uint32_t source);
 static void c_binding_require(LirC *c, uint32_t source);
 #include "xlir_c_state.inc.c"
@@ -837,6 +843,20 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         if (v->op != XR_LIR_CALL) c->seen[v->callee - 1] |= LIR_C_LANDING_REQUIRED;
     }
     if (xr_lir_instruction_needs_main(c->request->module, v)) c->root_pinned = true;
+    /* These synchronous operations also use task storage or cancellation.
+     * They do not by themselves turn the function into a task step. */
+    switch (v->op) {
+    case XR_LIR_PANIC_TAKE: case XR_LIR_HOST_ONCE_GATE:
+    case XR_LIR_HOST_OPTIONAL_STRING_QUERY: case XR_LIR_HOST_STRING_QUERY:
+    case XR_LIR_HOST_PATH_BOOL: case XR_LIR_HOST_PATH_CLASS: case XR_LIR_HOST_CHDIR: case XR_LIR_HOST_CHMOD:
+    case XR_LIR_HOST_ENVIRONMENT_EDIT: case XR_LIR_HOST_ENVIRONMENT_SNAPSHOT:
+    case XR_LIR_HOST_PROCESS_SPAWN: case XR_LIR_HOST_EXEC_SHELL_SPAWN: case XR_LIR_HOST_PROCESS_TRY_WAIT:
+    case XR_LIR_HOST_PROCESS_SIGNAL: case XR_LIR_HOST_PIPE_OPEN: case XR_LIR_HOST_PIPE_CLOSE:
+    case XR_LIR_HOST_PIPE_CLEANUP_CLOSE: case XR_LIR_HOST_PIPE_CLEANUP_FINISH:
+        c->task_services = true;
+        break;
+    default: break;
+    }
     if (c->export_symbol && !c_export_instruction(v->op)) {
         c_error(c, XR_LIR_C_UNSUPPORTED, "scalar export requires a runtime-free call closure");
         return;
@@ -4278,10 +4298,10 @@ static void c_standalone_root(LirC *c, XrLirType result) {
     c_format(c, "%s xray_lir_entry(void) {\n", type);
     const char *runner = c->host_text_result ? "xrt_run_standalone_receiving_temp" : "xrt_run_standalone";
     if (result == XR_LIR_UNIT) {
-        c_format(c, "    %s(&xrt_standalone_source_map, xrl_invoke, NULL, %s);\n", runner, c_execution_flags(c));
+        c_format(c, "    %s(&xrt_standalone_source_map, xrl_invoke, NULL, %s, %s);\n", runner, c_execution_flags(c), c_task_runtime(c));
     } else {
         c_format(c, "    %s result;\n", type);
-        c_format(c, "    %s(&xrt_standalone_source_map, xrl_invoke, &result, %s);\n", runner, c_execution_flags(c));
+        c_format(c, "    %s(&xrt_standalone_source_map, xrl_invoke, &result, %s, %s);\n", runner, c_execution_flags(c), c_task_runtime(c));
         c_text(c, "    return result;\n");
     }
     c_text(c, "}\n\n");
@@ -4314,7 +4334,7 @@ static void c_hosted_entry(LirC *c, XrLirType result) {
         (c->host_text_result ? "xrt_run_standalone_receiving_temp" : "xrt_run_standalone");
     /* The host's loop outlives the run, so the run starts inside a recovery
      * boundary and a panic comes back to the host. */
-    c_format(c, "    %s(&xrt_standalone_source_map, xrl_hosted_invoke, &host%s, %s | XRT_EXECUTION_HOST_BOUNDARY);\n",
+    c_format(c, "    %s(&xrt_standalone_source_map, xrl_hosted_invoke, &host%s, %s | XRT_EXECUTION_HOST_BOUNDARY, xrt_task_runtime());\n",
         runner, c->state ? ", &xrl_state_spec" : "", c_execution_flags(c));
     if (has_result) c_text(c, "    return host.result;\n");
     c_text(c, "}\n");

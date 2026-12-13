@@ -199,6 +199,7 @@ def main():
             assert 'static const unsigned char xrl_literal' in text
         assert 'invoke_io' not in text and 'fail_io' not in text and 'switch' not in text
         if name == 'fib':
+            assert 'xrt_task_runtime()' not in text
             functions = re.findall(r'static int64_t (xrl_f[0-9]+)\(int64_t p0\) \{(.*?)\n\}', text, re.S)
             assert any(body.count(symbol + '(') == 2 and 'xrt_' not in body for symbol, body in functions)
         if name == 'typed-root-call':

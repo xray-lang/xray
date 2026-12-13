@@ -377,6 +377,6 @@ static void parallel_plan(void *context) {
 int main(void) {
     const XrtSourceLocation location = {.path="plan.xr", .path_length=7, .line=4, .column=2};
     const XrtSourceMap map = {.locations=&location, .count=1};
-    xrt_run_standalone(&map, parallel_plan, NULL, 0);
+    xrt_run_standalone(&map, parallel_plan, NULL, 0, xrt_task_runtime());
     return 0;
 }

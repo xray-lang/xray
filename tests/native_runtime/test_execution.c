@@ -3339,7 +3339,7 @@ static void standalone_state_string(void) {
     XrtModuleLayoutSpec spec = {&image,&module,1,NULL,0,&slot,1,8,8};
     XrtSourceLocation location = {"standalone-state.xr",19,1,1,0,0}; XrtSourceMap map = {&location,1,NULL,0};
     unsigned completed = 0;
-    xrt_run_standalone_state(&map,state_string_root,&completed,&spec,0);
+    xrt_run_standalone_state(&map,state_string_root,&completed,&spec,0, NULL);
     CHECK(completed == 1 && !xrt_value_root_active());
 }
 
