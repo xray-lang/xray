@@ -5,13 +5,11 @@ fn worker(n: i64) -> i64 {
 
 fn collect(i: i64) {
     const jobs = [go worker(2)]
-    try {
+    {
         const saved = jobs[i]
         print(await saved)
-    } catch panic (p) { print("caught", p.code) }
+    }
     print(await jobs[0])
 }
 
-collect(-1)
 collect(0)
-collect(1)

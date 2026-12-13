@@ -13,13 +13,12 @@ fn nested(n: i64) {
     const text = "outer"
     const values = [n, n + 1]
     defer { print(text, values[0]) }
-    try {
+    {
         defer { print(values[1], text) }
         print(20 / n)
-    } catch panic (p) { print("inner", p.code) }
+    }
 }
 
-try { child("one", 0) } catch panic (p) { print("caught", p.code) }
-try { child("two", 2) } catch panic (p) { print("unexpected", p.code) }
-try { nested(0) } catch panic (p) { print("unexpected", p.code) }
-try { nested(2) } catch panic (p) { print("unexpected", p.code) }
+child("two", 2)
+
+nested(2)

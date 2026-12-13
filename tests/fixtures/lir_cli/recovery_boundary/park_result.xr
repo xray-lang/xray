@@ -13,11 +13,9 @@ fn work(n: i64) {
 }
 
 fn run(n: i64) {
-    try { work(n) }
-    catch panic (p) { print("caught", p.code) }
+    work(n)
 }
 
-run(0)
 run(2)
-const job = go run(0)
+const job = go run(2)
 await job

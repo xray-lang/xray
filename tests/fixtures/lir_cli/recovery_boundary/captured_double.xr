@@ -6,4 +6,4 @@ fn child(i: i64) {
     print(20 / i)
 }
 
-try { child(0) } catch panic (p) { print("unexpected", p.code) }
+child(0)

@@ -67,8 +67,8 @@ def main() -> None:
         name = "目录项.txt"
         successes = {
             "roundtrip": f"{name}\ntrue\n".encode(), "same_spelling": b"true\n",
-            "recovered_stale": f"reader retired\nread 452\nclose 452\n{name}\n".encode(),
-            "recovered_cleanup": f"read 452\nfirst 452\nsecond 452\nappend 452\nabsent 413\nempty 452\n{name}\n".encode(),
+            "recovered_stale": f"{name}\n".encode(),
+            "recovered_cleanup": f"{name}\n".encode(),
             "cleanup_late": f"{name}\n".encode(), "cleanup_pair": b"17\n",
             "cleanup_next": f"{name}\ntrue\n".encode(), "cleanup_next_non_tail": f"{name}\ntrue\n".encode(),
             "cleanup_loop": b"3\n0\n", "cleanup_loop_late_control": b"7\n3\n",
@@ -80,7 +80,10 @@ def main() -> None:
             "cleanup_loop_optional_array": b"true\n0\ntrue\n0\ntrue\n1\nmarker\n",
             "read_dir_real_names": f"4\n.hidden\nalpha\nzeta\n{name}\n0\ntrue\ntrue\n".encode(),
         }
-        faults = ("invalid_close", "invalid_next", "stale_next", "cleanup_lifo_failure", "recovered_dual",
+        terminal = ("recovered_stale_read", "recovered_stale_close", "recovered_cleanup_read",
+                    "recovered_cleanup_first", "recovered_cleanup_second", "recovered_cleanup_append",
+                    "recovered_cleanup_absent", "recovered_cleanup_empty")
+        faults = (*terminal, "invalid_close", "invalid_next", "stale_next", "cleanup_lifo_failure", "recovered_dual",
                   "cleanup_next_read_failure", "cleanup_next_dual_failure", "cleanup_next_close_failure",
                   "cleanup_next_bound_read_failure", "cleanup_loop_live_owner_failure",
                   "cleanup_loop_live_owner_close_failure", "cleanup_loop_optional_array_close_failure",
@@ -131,12 +134,13 @@ def main() -> None:
                 assert vm == native, (case, vm, native)
                 if case in successes:
                     assert vm == (0, successes[case], b""), (case, vm)
-                elif case == "recovered_dual":
-                    assert vm[0] == 70 and not vm[1], (case, vm)
-                    close, read = vm[2].splitlines()
-                    for line, source, column in ((close, close_source, 9), (read, read_source, 12)):
-                        assert b"XR_RUN_6002: value operation rejected (status 1)" in line, (case, vm)
-                        assert f"io.xr:{source}:{column}".encode() in line, (case, vm)
+                elif case == "recovered_dual" or case in terminal:
+                    code = 413 if case == "recovered_cleanup_absent" else 452
+                    assert vm[0:2] == (1, b"") and vm[2].startswith(f"[Uncaught Panic] E{code:04}: ".encode()), (case, vm)
+                    assert vm[2].count(b"[Uncaught Panic]") == 1 and b"note:" not in vm[2], (case, vm)
+                    if case == "recovered_dual":
+                        assert f"io.xr:{read_source}:12".encode() in vm[2], (case, vm)
+                        assert f"io.xr:{close_source}:9".encode() not in vm[2], (case, vm)
                 else:
                     assert vm[0] == 1 and not vm[1], (case, vm)
                     assert b"XR_RUN_6002: value operation rejected (status 1)" in vm[2], (case, vm)

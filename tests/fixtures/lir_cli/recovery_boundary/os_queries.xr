@@ -25,8 +25,4 @@ fn maybe(pass: bool) -> i64? {
     return 42
 }
 
-try {
-    assert(maybe(true)! == 42)
-    print(maybe(false)!)
-} catch panic (p) { print(p.code, p.message) }
-try { retire() } catch panic (p) { print(p.code, p.message) }
+retire()

@@ -11,9 +11,7 @@ fn collect(n: i64) {
 }
 
 fn run(n: i64) {
-    try { collect(n) }
-    catch panic (p) { print("caught", p.code) }
+    collect(n)
 }
 
-run(0)
 run(2)

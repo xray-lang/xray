@@ -1,0 +1,11 @@
+fn main() {
+    defer { print("main cleanup") }
+    var zero = 0
+    {
+        var values: Array<i64> = [1, 2, 3]
+        print(values[5])
+    }
+    print("unreachable")
+}
+
+main()

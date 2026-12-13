@@ -11,7 +11,6 @@ nosuspend fn probe(flag: bool) -> i64 {
         }
         callback = pure
     }
-    try { return 17 }
-    catch panic { return -1 }
+    return 17
 }
 print(probe(true))

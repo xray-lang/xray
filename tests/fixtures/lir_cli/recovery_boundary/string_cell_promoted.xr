@@ -1,0 +1,36 @@
+fn divide(value: i64) -> i64 { return 6 / value }
+
+fn change(text: ref string, divisor: i64) {
+    text += "!"
+    print(divide(divisor))
+    text += "ok"
+}
+
+fn retained(divisor: i64) {
+    var text = "entry"
+    {
+        change(ref text, divisor)
+    }
+    print(text)
+}
+
+fn late(divisor: i64) {
+    print(divide(divisor))
+    var text = "late"
+    change(ref text, divisor)
+    print(text)
+}
+
+fn promoted() {
+    var text = "start"
+    {
+        text += "+"
+        assert(false)
+    }
+    print(text)
+}
+
+retained(2)
+
+late(2)
+promoted()

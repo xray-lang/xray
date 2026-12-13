@@ -13,8 +13,8 @@ fn run(fail: bool) {
 }
 
 fn main() {
-    try { run(false) } catch panic { print("unexpected") }
-    try { run(true) } catch panic (p) { print("caught", p.code) }
+    run(false)
+    run(true)
 }
 
 main()

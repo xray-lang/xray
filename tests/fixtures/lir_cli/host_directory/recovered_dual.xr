@@ -9,4 +9,4 @@ fn checked() {
     io.directoryProbeNextPair(first, second, -1)
 }
 
-try { checked() } catch panic (p) { print("unexpected", p.code) }
+checked()

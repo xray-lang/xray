@@ -1,0 +1,21 @@
+struct Entry {
+    name: string
+    index: i64
+}
+
+fn encode(rows: Array<Entry>, label: string?, divisor: i64) {
+    defer { print("retired") }
+    assert(label == "ready")
+    const snapshot = JSON.value(rows)
+    print(try! JSON.stringify(snapshot))
+    print(rows[0].name, 42 / divisor)
+}
+
+fn exercise() {
+    const rows = [Entry{name: "abc", index: 7}]
+    for (d in [1, 0, 2]) {
+        encode(rows, "ready", d)
+    }
+    print(rows[0].index)
+}
+exercise()

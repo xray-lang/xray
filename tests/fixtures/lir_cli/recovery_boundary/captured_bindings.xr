@@ -16,11 +16,11 @@ fn nested(n: i64) {
     var label = "outer"
     var values = [n, n + 1]
     defer { print("outer", label, values[0]) }
-    try {
+    {
         defer { values[0] = values[0] + 2; label += "!" }
         label = "entered"
         print(try! read(n))
-    } catch panic (p) { print("inner", p.code, label, values[0]) }
+    }
 }
 
 fn failDuringExit(n: i64) {
@@ -37,16 +37,12 @@ fn failDuringExit(n: i64) {
 fn sample() {
     var message = "outer"
     var numbers = [0, 1]
-    try { change(ref message, ref numbers, 0) } catch panic (p) {
-        print("caught", p.code, message, numbers[0])
-    }
-    try { change(ref message, ref numbers, 2) } catch panic (p) { print("unexpected", p.code) }
+
+    change(ref message, ref numbers, 2)
     print(message, numbers[0])
 }
 
 sample()
-nested(-1)
-nested(0)
 nested(2)
-try { failDuringExit(0) } catch panic (p) { print("exit", p.code) }
-try { failDuringExit(2) } catch panic (p) { print("unexpected", p.code) }
+
+failDuringExit(2)

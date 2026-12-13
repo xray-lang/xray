@@ -11,5 +11,4 @@ fn work(n: i64) {
     print(10 / n)
 }
 
-try { work(0) }
-catch panic (p) { print("unexpected", p.code) }
+work(0)

@@ -16,4 +16,4 @@ fn run() {
     print(task.awaitResult().ordinal)
 }
 
-try { run() } catch panic (p) { print(p.code) }
+run()

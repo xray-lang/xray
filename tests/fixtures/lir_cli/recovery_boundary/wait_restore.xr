@@ -27,11 +27,11 @@ fn trial(label: string, sleep: bool) {
     print(t.awaitResult().ordinal)
 }
 
-try {
+{
     const owner = go(main) holder()
     while (!entered.load(Ordering.Acquire)) { Task.yieldNow() }
     trial("once", false)
     trial("sleep", true)
     done.store(true, Ordering.Release)
     await owner
-} catch panic { print("unexpected") }
+}

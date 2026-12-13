@@ -13,11 +13,8 @@ fn read(n: i64, keep: bool) {
 }
 
 fn run(n: i64, keep: bool) {
-    try { read(n, keep) }
-    catch panic (p) { print("caught", p.code) }
+    read(n, keep)
 }
 
-run(0, true)
 run(2, true)
-run(0, false)
 run(3, false)

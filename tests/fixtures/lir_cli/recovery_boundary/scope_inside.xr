@@ -11,21 +11,19 @@ fn waiting(ready: Sender<i64>, gate: Receiver<i64>) -> i64 {
     return match (gate.recv()) { Recv.Value { value: n } => n, _ => -1 }
 }
 
-// Keeps the gate's sender open until the handler has run: once the waiting
+// Keeps the gate's sender open until the fatal fault: once the waiting
 // member drops the only receiver, a send would fail.
 fn hold(gate: Sender<i64>) {}
 
 fn main() {
     const (readyTx, readyRx) = Channel<i64>(1)
     const (tx, rx) = Channel<i64>(1)
-    try {
+    {
         scope {
             go waiting(readyTx, rx)
             go boom(readyRx, 0)
         }
         print("unreachable")
-    } catch panic (p) {
-        print("caught", p.code)
     }
     hold(tx)
     print("done")

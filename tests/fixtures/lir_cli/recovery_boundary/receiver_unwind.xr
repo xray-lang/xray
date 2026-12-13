@@ -27,7 +27,7 @@ fn run() {
     proceed.store(true, Ordering.Release)
     print(task.awaitResult().ordinal)
     print(busy.load(Ordering.Acquire))
-    try { print(gate.run(0, proceed)) } catch panic (p) { print("caught", p.code) }
+
     print(busy.load(Ordering.Acquire))
     print(gate.run(2, proceed))
     print(busy.load(Ordering.Acquire))

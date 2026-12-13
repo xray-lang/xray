@@ -30,7 +30,7 @@ def main() -> None:
         ("read_cancel", b"pipe read cancelled and retired\n", []),
         ("roundtrip", b"0\n128\n255\n", []),
         ("write_cancel", b"pipe write cancelled and retired\n", []),
-        ("recovered_wait", b"445 pipe retired\n", []),
+        ("recovered_wait", b"", []),
         ("wrapper_defer", b"cleanup\n", []),
         ("pipe_presence_defer", b"pipe check cleanup\npipe check cleanup\npipe presence\n", []),
         ("nil_return_defer", b"inner cleanup\nouter cleanup\nabsent capture with closed channel\n", []),
@@ -161,7 +161,10 @@ def main() -> None:
             built = run([binary, "build", "--native", source, "-o", program], cwd, "build", case_env)
             assert built[0] == 0 and not built[2] and program.is_file(), (vm, built)
             native = run([*wrapper, program], cwd, "native", runtime_env)
-            assert vm == native == (0, expected, b""), (name, vm, native)
+            outcome = (0, expected, b"")
+            if name == "recovered_wait":
+                outcome = (1, b"", f"[Uncaught Panic] E0445: pipe retired\n    at {source}:25:5\n".encode())
+            assert vm == native == outcome, (name, vm, native)
             print(f"{name} matched on both products")
 
         def reject(source, diagnostic):

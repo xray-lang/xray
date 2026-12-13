@@ -327,22 +327,21 @@ def main() -> None:
             locals_ = re.findall(r"XrtManagedHeader \*(xrl_owner\d+) = NULL;", caller)
             assert len(locals_) == 3 and re.findall(r"xrt_managed_home_clear\(&(xrl_owner\d+)\);", pending) == locals_
         if name == "array_local_return":
-            # The ordinary and recovered definitions both return one owner.
-            # The first caller keeps the saved result across recovery, the
-            # second consumes its result locally inside the recovery scope.
-            functions = re.findall(r"^static XrtManagedHeader \* (xrl_f\d+(?:_s)?)\([^\n]*\) \{\n(.*?)^}",
-                                   generated_text, re.MULTILINE | re.DOTALL)
-            results = [(fn, body) for fn, body in functions if "return xrl_returned;" in body]
-            assert len(results) == 2 and {fn.endswith("_s") for fn, _ in results} == {True, False}
-            assert "XrlLanding_" not in generated_text and "xrl_return_" not in generated_text
-            for fn, body in results:
-                assert not any(token in body for token in ("xrl_frame", "xrl_root", "xrl_payload"))
-                assert re.search(r"xrl_returned = xrt_managed_home_take\(&xrl_owner\d+\);", body)
-                assert "return NULL;" in body
-                if fn.endswith("_s"):
-                    assert re.search(r"xrt_managed_home_store\(&xrl_owner\d+, " + fn + r"\(xrl_exec,", generated_text)
-                else:
-                    assert re.search(r"xrt_managed_home_store\([^\n]*xrl_payload [^\n]*" + fn + r"\(", generated_text)
+            # Both callers consume one returned owner. The saved array
+            # must remain live while the other caller builds its own result.
+            (fn, body), = re.findall(r"^static XrtManagedHeader \* (xrl_f\d+)\(int64_t p0\) \{\n(.*?)^}",
+                                     generated_text, re.MULTILINE | re.DOTALL)
+            assert not re.search(r"xrl_f\d+_s\b|XrlLanding_|xrl_return_", generated_text)
+            assert not any(token in body for token in ("xrl_frame", "xrl_root", "xrl_payload"))
+            assert re.search(r"xrl_returned = xrt_managed_home_take\(&xrl_owner\d+\);", body)
+            assert body.count("return xrl_returned;") == 1
+            assert len(re.findall(r"xrt_managed_home_store\(&xrl_owner\d+, " + fn + r"\(", generated_text)) == 2
+            caller, = re.findall(r"^static void xrl_f\d+\(int64_t p0\) \{\n(.*?)^}", generated_text,
+                                 re.MULTILINE | re.DOTALL)
+            saved, = re.findall(r"xrt_managed_home_store\(&(xrl_owner\d+), " + fn + r"\(", caller)
+            call, = re.finditer(r" = xrl_f\d+\(p0\);", caller)
+            assert caller.index(fn + "(") < call.start() < caller.index("xrt_managed_home_clear(&" + saved + ")")
+            assert re.search(r"xrl_he\d+\[\(size_t\)v\d+\]", caller[call.end():])
         if name == "array_local_update":
             body, = re.findall(r"^static int64_t xrl_f\d+(?:_s)?\([^\n]*\bp0,[^\n]*\bp1\) \{\n(.*?)^}",
                                generated_text, re.MULTILINE | re.DOTALL)

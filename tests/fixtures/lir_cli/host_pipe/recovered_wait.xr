@@ -19,10 +19,10 @@ fn run() {
     time.sleep(25)
     assert(!pipe.closeRead())
     child.cancel()
-    assert(child.awaitResult().ordinal == 3)
+    assert(child.awaitResult().ordinal == 2)
     assert(pipe.closeRead())
     assert(pipe.closeWrite())
     assert(false, "pipe retired")
 }
 
-try { run() } catch panic (p) { print(p.code, p.message) }
+run()

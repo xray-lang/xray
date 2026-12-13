@@ -15,8 +15,8 @@ fn run(input: Receiver<i64>) {
 }
 
 const (ready, input) = Channel<i64>(1)
-try { run(input) } catch panic (p) { print("caught", p.code) }
+
 const (tx, rx) = Channel<i64>(1)
 ready.send(11)
-try { run(input) } catch panic (p) { print("unexpected", p.code) }
+run(input)
 print(rx.recvOr(-1))

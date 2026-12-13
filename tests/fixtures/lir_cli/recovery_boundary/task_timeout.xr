@@ -12,5 +12,5 @@ fn waitFor(n: i64) {
     catch(e: Timeout) { print("timeout") }
     print(label)
 }
-try { waitFor(0) } catch panic (p) { print("caught", p.code) }
-try { waitFor(2) } catch panic { print("unexpected") }
+
+waitFor(2)

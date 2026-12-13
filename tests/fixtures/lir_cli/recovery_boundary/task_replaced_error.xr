@@ -10,10 +10,10 @@ fn worker(n: i64) -> i64 {
 }
 
 fn main() {
-    try {
+    {
         const t = go worker(0)
         print(await t)
-    } catch panic (p) { print(p.code, p.replacedError != null) }
+    }
 }
 
 main()

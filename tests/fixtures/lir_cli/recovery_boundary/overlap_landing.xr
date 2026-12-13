@@ -21,16 +21,13 @@ fn sum(divisor: i64) -> i64 {
 }
 
 fn run(divisor: i64) {
-    try { print(sum(divisor)) }
-    catch panic (p) { print("caught", p.code) }
+    print(sum(divisor))
 }
 
-run(1)
-run(30)
 run(83)
 
 fn branch(n: i64) {
-    try {
+    {
         if (n != 10) {
             var first = go increment(n)
             var second = go increment(n)
@@ -38,9 +35,8 @@ fn branch(n: i64) {
             const part = 40 / n
             print(next + part + await first)
         }
-    } catch panic (p) { print("branch", p.code) }
+    }
 }
 
 branch(10)
-branch(0)
 branch(2)

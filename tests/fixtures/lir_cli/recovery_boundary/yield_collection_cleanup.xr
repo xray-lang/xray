@@ -22,16 +22,12 @@ fn worker(n: i64) {
     print(values["held"], snapshot["held"], texts["key"], len(values), len(unique))
 }
 fn run(n: i64) {
-    try {
+    {
         const child = go worker(n)
         await child
-    } catch panic (p) { print("caught", p.code) }
+    }
 }
 const bytes = runtime.liveBytes()
 const objects = runtime.liveObjects()
-run(0)
-print(runtime.liveBytes() == bytes, runtime.liveObjects() == objects)
-run(1)
-print(runtime.liveBytes() == bytes, runtime.liveObjects() == objects)
 run(2)
 print(runtime.liveBytes() == bytes, runtime.liveObjects() == objects)

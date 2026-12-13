@@ -280,8 +280,9 @@ def main() -> None:
         stdlib = observer_stdlib(work, root, fixtures)
         private_types = ("file_storage_private", "file_stat_private")
         chdir_rejections = ("chdir_string", "chdir_unrelated")
+        mutations = tuple("recovered_mutation_" + op for op in ("chdir", "chmod", "mkdir", "rename"))
         for name in ("mkdir", "mkdirp", "nul_path", "chdir", "chdir_nul", *chdir_rejections,
-                     "rename", "rename_nul_source", "rename_nul_destination", "recovered_mutation",
+                     "rename", "rename_nul_source", "rename_nul_destination", "recovered_mutation", *mutations,
                      "remove", "remove_nul", "rmdir", "rmdir_nul", "touch", "touch_nul", "symlink_same_directory",
                      "file_open_write", "file_open_refused", "file_stat", "file_stat_nul",
                      "file_stat_public", "file_identity", *private_types):
@@ -300,7 +301,7 @@ def main() -> None:
                     (cwd / "起点.txt").write_bytes(b"old\x00bytes")
                     (cwd / "source").write_bytes(b"new")
                     (cwd / "occupied").write_bytes(b"existing")
-                elif name in ("rename_nul_source", "rename_nul_destination", "remove_nul", "recovered_mutation"):
+                elif name in ("rename_nul_source", "rename_nul_destination", "remove_nul", "recovered_mutation", *mutations):
                     (cwd / "must-stay").write_bytes(b"untouched")
                 if name in ("remove", "rmdir"):
                     (cwd / "nonempty").mkdir()
@@ -355,8 +356,12 @@ def main() -> None:
                     assert vm == (0, b"true\n" * 9, b""), vm
                 elif name == "chdir_nul":
                     assert vm[0] == 1 and not vm[1] and b"XR_RUN_6002: value operation rejected (status 1)" in vm[2], vm
-                elif name == "recovered_mutation":
-                    assert vm == (0, b"chdir 452\nchmod 452\nmkdir 452\npaths retired\nrename 452\nretained\n", b""), vm
+                elif name in ("recovered_mutation", *mutations):
+                    if name == "recovered_mutation":
+                        assert vm == (0, b"retained\n", b""), vm
+                    else:
+                        assert vm[0:2] == (1, b"") and vm[2].startswith(b"[Uncaught Panic] E0452: "), vm
+                        assert vm[2].count(b"[Uncaught Panic]") == 1, vm
                     for cwd in (vm_dir, native_dir):
                         assert (cwd / "must-stay").read_bytes() == b"untouched"
                         assert not (cwd / "must-not-exist").exists()

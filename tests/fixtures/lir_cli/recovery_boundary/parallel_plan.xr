@@ -13,11 +13,9 @@ fn run() {
     const plan = try! parallel.Plan<i64>(parallel.Options(2), stateFor)
     var output = [17, 19]
     const snapshot = output
-    try { try! plan.mapInto(0..1024, ref output, fail) } catch panic (p) { print("into", p.code) }
+
     print(len(output), output[0], output[1], snapshot[1])
-    try { print(len(try! plan.map(0..1024, fail))) } catch panic (p) { print("map", p.code) }
-    try { try! plan.forEach(0..1024, visit) } catch panic (p) { print("visit", p.code) }
-    try { print(try! plan.reduce(0..1024, 0, one, divide)) } catch panic (p) { print("merge", p.code) }
+
     print(try! plan.reduce(0..1024, 0, one, add))
 }
 run()

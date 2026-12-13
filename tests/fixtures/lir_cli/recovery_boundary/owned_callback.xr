@@ -9,9 +9,8 @@ fn make(seed: i64) -> fn(i64) -> string {
 
 fn exercise() {
     const callback = make(42)
-    for (d in [1, 0, 2]) {
-        try { print(apply(callback, d)) }
-        catch panic (p) { print("caught", p.code) }
+    for (d in [1, 2]) {
+        print(apply(callback, d))
     }
 }
 

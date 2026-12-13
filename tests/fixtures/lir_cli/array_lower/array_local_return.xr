@@ -12,9 +12,9 @@ fn run(n: i64) -> i64 {
 
 fn check(n: i64) {
     const saved = make(3)
-    try { print(run(n)) } catch panic (p) { print("caught", p.code, saved[0]) }
+    print(run(n))
+    print(saved[0])
 }
 
 check(2)
-check(0)
 check(4)

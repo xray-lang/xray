@@ -11,10 +11,8 @@ fn later(n: i64) -> i64 {
 }
 
 fn run(n: i64) {
-    try { print(call(divide, n)) } catch panic (p) { print("sync", p.code) }
-    try { print(call(later, n)) } catch panic (p) { print("step", p.code) }
+    print(call(divide, n))
+    print(call(later, n))
 }
 
-run(-1)
-run(0)
 run(2)

@@ -15,4 +15,4 @@ fn retire() {
     defer { print("probe retired") }
     probe()
 }
-try { retire() } catch panic (p) { print(p.code, p.message) }
+retire()

@@ -6,11 +6,7 @@ fn work(zero: i64) -> i64 {
 }
 
 fn main() {
-    try {
-        print(work(0))
-    } catch panic (p) {
-        print("caught panic ${p.code}")
-    }
+
     print(work(1))
     print("done")
 }

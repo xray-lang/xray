@@ -10,7 +10,7 @@ fn read(key: string) -> i64 {
 }
 
 fn check(key: string) {
-    try { print(read(key)) } catch panic (p) { print("caught", p.code) }
+    print(read(key))
 }
 
 fn scalar(key: string) {
@@ -22,6 +22,4 @@ fn scalar(key: string) {
 scalar("yes")
 scalar("no")
 check("one")
-check("missing")
-check("other")
 check("two")

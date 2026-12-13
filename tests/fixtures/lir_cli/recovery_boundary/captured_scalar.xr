@@ -11,8 +11,8 @@ fn update(value: ref i64, divisor: i64) {
 
 fn sample() {
     var n = 0
-    try { update(ref n, 0) } catch panic (p) { print("caught", p.code, n) }
-    try { update(ref n, 2) } catch panic (p) { print("unexpected", p.code) }
+
+    update(ref n, 2)
     print(n)
 }
 
@@ -22,8 +22,7 @@ fn read() { increment(ref later) }
 fn write() { save(ref later) }
 
 sample()
-try { read() } catch panic (p) { print("read", p.code) }
-try { write() } catch panic (p) { print("write", p.code) }
+
 var later = 5
-try { read() } catch panic (p) { print("unexpected", p.code) }
+read()
 print(later)

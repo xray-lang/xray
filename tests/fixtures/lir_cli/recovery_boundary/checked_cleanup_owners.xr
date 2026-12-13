@@ -31,13 +31,10 @@ fn cleanup(n: i64) {
     defer { print(try! checked(n)) }
 }
 fn run(n: i64) {
-    try { exercise(n) }
-    catch panic (p) { print("caught", p.code) }
-    try { cleanup(n) }
-    catch panic (p) { print("cleanup", p.code) }
+    exercise(n)
+    cleanup(n)
 }
 const objects = runtime.liveObjects()
 const bytes = runtime.liveBytes()
-run(0)
 run(2)
 print(runtime.liveObjects() == objects, runtime.liveBytes() == bytes)

@@ -9,10 +9,9 @@ fn worker(n: i64) {
     print(values.contains(n + 2))
 }
 fn run(n: i64) {
-    try {
+    {
         const child = go worker(n)
         await child
-    } catch panic (p) { print("caught", p.code) }
+    }
 }
-run(0)
 run(2)

@@ -16,5 +16,5 @@ fn run(n: i64) {
     }
     catch(e: Timeout) { print("expired") }
 }
-try { run(0) } catch panic (p) { print("caught", p.code) }
-try { run(2) } catch panic { print("unexpected") }
+
+run(2)

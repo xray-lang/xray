@@ -11,11 +11,8 @@ fn remainder(n: i64) -> i64 {
 }
 
 fn run(n: i64) {
-    try { print(quotient(n)) }
-    catch panic (p) { print("div", p.code) }
-    try { print(remainder(n)) }
-    catch panic (p) { print("rem", p.code) }
+    print(quotient(n))
+    print(remainder(n))
 }
 
-run(0)
 run(5)

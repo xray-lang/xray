@@ -19,11 +19,10 @@ fn waiting(ready: Sender<i64>) -> i64 {
 }
 
 const (tx, rx) = Channel<i64>(1)
-try {
+{
     var task = go waiting(tx)
     rx.recv()
     task.cancel()
     print(task.awaitResult().ordinal)
     print(await task)
 }
-catch panic (p) { print("unexpected", p.code) }

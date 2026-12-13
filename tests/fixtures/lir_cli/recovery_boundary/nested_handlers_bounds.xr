@@ -1,0 +1,13 @@
+fn main() {
+    var zero = 0
+    {
+        defer { print("outer body cleanup") }
+        {
+            var values: Array<i64> = []
+        print(values[0])
+        }
+    }
+    print("done")
+}
+
+main()

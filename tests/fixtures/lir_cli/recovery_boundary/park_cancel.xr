@@ -15,5 +15,4 @@ fn example() {
     Task.checkCancelled()
     print(1)
 }
-try { example() }
-catch panic (p) { print("unexpected", p.code) }
+example()

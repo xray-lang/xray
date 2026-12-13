@@ -10,9 +10,7 @@ fn worker(n: i64) -> i64 {
 }
 
 fn run(n: i64) {
-    try { print(worker(n)) }
-    catch panic (p) { print("caught", p.code) }
+    print(worker(n))
 }
 
-run(0)
 run(2)

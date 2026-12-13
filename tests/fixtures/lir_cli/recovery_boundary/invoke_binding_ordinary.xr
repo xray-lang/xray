@@ -1,0 +1,23 @@
+enum Failure { Bad }
+
+fn read(n: i64) throws(Failure) -> i64 {
+    if (n < 0) { throw Failure.Bad }
+    return 42 / n
+}
+
+fn check(n: i64, asserted: bool) {
+    var values = [11, 22, 33]
+    var label = "before"
+    {
+        defer { print("cleanup") }
+        label = "entered"
+        if (asserted) {
+            print(try! read(n))
+        } else {
+            try { print(read(n)) } catch (e: Failure) { print("business", label) }
+        }
+    }
+    print(values[1], label)
+}
+
+check(0, false)

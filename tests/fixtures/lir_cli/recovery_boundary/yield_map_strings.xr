@@ -8,10 +8,9 @@ fn worker(n: i64) {
     print(values["held"])
 }
 fn run(n: i64) {
-    try {
+    {
         const child = go worker(n)
         await child
-    } catch panic (p) { print("caught", p.code) }
+    }
 }
-run(0)
 run(2)

@@ -1,0 +1,19 @@
+fn call(cb: escaping sendable fn(i64) -> i64, n: i64) -> i64 {
+    const label = "input-${n}"
+    defer { print(label) }
+    return cb(n) + 1
+}
+
+nosuspend fn divide(n: i64) -> i64 { return 84 / n }
+fn later(n: i64) -> i64 {
+    if (n >= 0) { Task.yieldNow() }
+    return 42 / (n * (n + 1))
+}
+
+fn run(n: i64) {
+    print(call(divide, n))
+    print(call(later, n))
+}
+
+run(0)
+run(2)

@@ -6,14 +6,13 @@ fn refusing(n: i64) throws(Failure) -> i64 {
 fn value(n: i64) -> i64 { return n + 3 }
 fn exercise(n: i64) {
     const outer = go value(7)
-    try {
+    {
         const inner = go value(n)
         defer { print("first") }
         defer { print("second") }
         print(try! refusing(n))
         print("inner", await inner)
-    } catch panic (p) { print("caught", p.code) }
+    }
     print("outer", await outer)
 }
-exercise(0)
 exercise(1)

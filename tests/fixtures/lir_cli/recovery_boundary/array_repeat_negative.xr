@@ -11,9 +11,8 @@ fn strings(n: i64) -> Array<string> {
     return Array<string>(n, seed())
 }
 fn check(n: i64) {
-    try { print(len(integers(n))) } catch panic (p) { print("integers", p.code) }
-    try { print(len(strings(n))) } catch panic (p) { print("strings", p.code) }
+    print(len(integers(n)))
+    print(len(strings(n)))
 }
-check(-1)
 check(0)
 check(3)

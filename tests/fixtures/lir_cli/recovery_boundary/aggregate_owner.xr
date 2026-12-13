@@ -16,10 +16,8 @@ fn inspect(n: i64) {
 }
 
 fn run(n: i64) {
-    try { inspect(n) }
-    catch panic (p) { print("caught", p.code) }
+    inspect(n)
 }
 
 run(2)
-run(0)
 run(3)

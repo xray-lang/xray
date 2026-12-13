@@ -24,7 +24,7 @@ fn main() {
         Task.yieldNow()
         box.number = 12 / box.number
     }
-    try { print(run(reject)) } catch panic (p) { print("caught", p.code) }
-    try { print(run(change)) } catch panic (p) { print("unexpected", p.code) }
+
+    print(run(change))
 }
 main()

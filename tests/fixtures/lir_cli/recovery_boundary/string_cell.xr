@@ -8,10 +8,8 @@ fn change(text: ref string, divisor: i64) {
 
 fn retained(divisor: i64) {
     var text = "entry"
-    try {
+    {
         change(ref text, divisor)
-    } catch panic (p) {
-        print("caught", p.code, text)
     }
     print(text)
 }
@@ -25,17 +23,14 @@ fn late(divisor: i64) {
 
 fn promoted() {
     var text = "start"
-    try {
+    {
         text += "+"
-        assert(false)
-    } catch panic (p) {
-        print("promoted", p.code, text)
+        assert(text == "start+")
     }
     print(text)
 }
 
-retained(0)
 retained(2)
-try { late(0) } catch panic (p) { print("before", p.code) }
-try { late(2) } catch panic (p) { print("unexpected", p.code) }
+
+late(2)
 promoted()

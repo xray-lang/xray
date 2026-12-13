@@ -1,0 +1,22 @@
+import parallel
+
+nosuspend fn stateFor(lane: i64) -> i64 { return lane + 10 }
+nosuspend fn fail(state: i64, i: i64) -> i64 { return state / (i - 87) }
+nosuspend fn one(state: i64, index: i64) -> i64 { return 1 }
+nosuspend fn divide(left: i64, right: i64) -> i64 { return right / left + 1 }
+nosuspend fn add(left: i64, right: i64) -> i64 { return left + right }
+nosuspend fn visit(state: i64, i: i64) {
+    if (i == 87) { print(state / (i - 87)) }
+}
+
+fn run() {
+    const plan = try! parallel.Plan<i64>(parallel.Options(2), stateFor)
+    var output = [17, 19]
+    const snapshot = output
+
+    print(len(output), output[0], output[1], snapshot[1])
+
+    print(try! plan.reduce(0..1024, 0, one, divide))
+    print(try! plan.reduce(0..1024, 0, one, add))
+}
+run()

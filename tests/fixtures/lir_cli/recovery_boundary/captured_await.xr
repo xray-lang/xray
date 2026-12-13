@@ -14,7 +14,6 @@ fn work(n: i64) {
     print(await child)
 }
 fn invoke(n: i64) {
-    try { work(n) } catch panic (p) { print("caught", p.code) }
+    work(n)
 }
-invoke(0)
 invoke(2)

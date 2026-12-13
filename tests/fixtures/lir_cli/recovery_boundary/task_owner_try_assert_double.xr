@@ -12,7 +12,7 @@ fn exercise(n: i64) {
     print(try! refusing(n))
     print(await resource)
 }
-try {
+{
     const child = go exercise(0)
     await child
-} catch panic { print("unexpected") }
+}

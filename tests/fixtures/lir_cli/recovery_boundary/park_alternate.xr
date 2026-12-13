@@ -13,11 +13,10 @@ fn work(n: i64) {
         const t = go child(n)
         print(await t)
     }
-    print(10 / (n - n))
+    assert(n > 0)
 }
 fn run(n: i64) {
-    try { work(n) }
-    catch panic (p) { print(n, p.code) }
+    work(n)
 }
 
 const x = go run(1)
