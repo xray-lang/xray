@@ -5,6 +5,7 @@
     "test_lir_carriers",
     "test_lir_source_input",
     "stdlib_embedded_generator_self_test",
+    "test_stdlib_source_owner",
     "test_lir_lower",
     "test_lir_lower_allocations",
     "test_unicode",
@@ -173,6 +174,7 @@
     "test_lir_cli_rune_equality",
     "test_xir_source_text",
     "hash_native_declarations",
+    "test_xir_control_summary_owner",
     "test_xir_source_storage_owner",
     "test_lir_cli_class_optional_i64",
     "test_lir_cli_class_string_fields",
@@ -338,6 +340,7 @@
     "os_process_owned_unix"
   ],
   "windows": [
+    "test_module_owner",
     "native_host_process",
     "native_realpath_projection",
     "os_file_links_following_path"
