@@ -1,0 +1,16 @@
+fn divideZero(value: i64) -> i64 { return 1 / value }
+fn fatalChild(ready: Sender<i64>) -> i64 {
+    defer { print("fatal-cleanup"); const ignored = divideZero(0) }
+    print("fatal-started")
+    ready.send(1)
+    while (true) { Coro.yield() }
+    return 0
+}
+fn main() {
+    const (ready, started) = Channel<i64>(1)
+    var task = go fatalChild(ready)
+    started.recv()
+    task.cancel()
+    print(task.awaitResult().ordinal)
+}
+main()

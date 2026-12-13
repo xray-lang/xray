@@ -1,0 +1,31 @@
+enum Failure { Bad }
+fn work(mode: i64, wait: Receiver<i64>) throws(Failure) -> i64 {
+    if (mode == 1) { throw Failure.Bad }
+    if (mode == 2) { wait.recv() }
+    return 42
+}
+fn observe(mode: i64) {
+    const (wake, wait) = Channel<i64>(1)
+    var task = go work(mode, wait)
+    if (mode == 2) {
+        assert(task.poll() == null)
+        task.cancel()
+        task.cancel()
+    }
+    const result = task.awaitResult()
+    print(result.ordinal)
+    match (result) {
+        TaskResult.Success { value } => print(value),
+        TaskResult.Error { error } => {
+            try { throw error }
+            catch (e: Failure) { print("error") }
+        },
+        TaskResult.Cancelled => print("cancelled"),
+    }
+    assert(task.poll()!.ordinal == result.ordinal)
+    assert(task.awaitResult().ordinal == result.ordinal)
+    wake.close()
+}
+observe(0)
+observe(1)
+observe(2)

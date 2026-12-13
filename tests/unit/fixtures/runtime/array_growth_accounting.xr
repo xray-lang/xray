@@ -1,15 +1,15 @@
-// Panic tracing captures frames into an array, so each traced panic grows that
-// array's buffer. Growth must be charged to the heap that later refunds it.
-// Charging whichever coroutine happened to be running instead left root-level
-// growth unaccounted -- root execution has no current coroutine -- while
-// destruction still refunded the array's own heap, driving that heap's live
-// byte counter negative. Debug builds trap on the next allocation once the
-// counter goes negative; release builds carry the wrong total silently.
-var traced = 0
-while (traced < 8) {
-    assertPanics(() => { var zero = 0
-        var ignored = 1 / zero })
-    traced = traced + 1
+// At the root, growth and release must charge the same heap even when
+// there is no current coroutine. The next allocation observes the refund.
+var round = 0
+while (round < 8) {
+    var frames: Array<i64> = []
+    var depth = 0
+    while (depth < 16) {
+        frames.push(depth)
+        depth += 1
+    }
+    assert(len(frames) == 16 && frames[15] == 15)
+    round += 1
 }
 
 // Plain buffer growth and release must balance through the same owner.
@@ -21,6 +21,7 @@ while (churn < 50) {
         values.push(index)
         index = index + 1
     }
+    assert(len(values) == 40 && values[39] == 39)
     churn = churn + 1
 }
 

@@ -1,0 +1,13 @@
+final class LocalPayload { value: i64 init(value: i64) { this.value = value } }
+enum UnsafeError { Bad { hidden: LocalPayload } }
+enum B { Bad { text: string } }
+fn failB() throws(B) -> i64 { throw B.Bad { text: "panic é\0界" } }
+fn failLocal() throws(UnsafeError) -> i64 {
+    throw UnsafeError.Bad { hidden: LocalPayload(7) }
+}
+fn panicLocal() throws(UnsafeError) -> i64 {
+    defer { const ignored = try! failB() }
+    return failLocal()
+}
+try { print(panicLocal()) }
+catch (e: UnsafeError) { print("unreachable") }

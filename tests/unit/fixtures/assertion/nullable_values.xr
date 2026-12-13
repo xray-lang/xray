@@ -7,10 +7,10 @@ fn send<T:Sendable>(v:T) {}
 fn capture(value:string?)->fn()->string? { return fn()->string? { return value } }
 
 var blank:i64?
-assertEqual(blank,null)
-assertEqual(defaultNone(),null)
-assertEqual(defaultSome(),7)
-assertEqual(identity(blank),null)
+try! expectEqual(blank,null)
+try! expectEqual(defaultNone(),null)
+try! expectEqual(defaultSome(),7)
+try! expectEqual(identity(blank),null)
 assert(blank == null)
 assert(null == blank)
 assert(blank != 0)
@@ -22,32 +22,32 @@ assert(7 == small)
 assert(relay(small,7))
 assert(relay(7,small))
 var real:f32? = -1.5
-assertEqual(real,-1.5)
+try! expectEqual(real,-1.5)
 var nested:Array<string?>? = [null,"value"]
-assertEqual(nested,[null,"value"])
+try! expectEqual(nested,[null,"value"])
 send(nested)
 const captured = capture("captured")
-assertEqual(captured(),"captured")
+try! expectEqual(captured(),"captured")
 var order = 0
 fn onceLeft()->i64 { order = order * 10 + 1; return 7 }
 fn onceRight()->i64? { order = order * 10 + 2; return 7 }
-assertEqual(onceLeft(),onceRight())
-assertEqual(order,12)
+try! expectEqual(onceLeft(),onceRight())
+try! expectEqual(order,12)
 
 var items:Array<string?> = [null,"original"]
 const alias = items
 items[0] = "changed"
 items.push(null)
-assertEqual(items,["changed","original",null])
-assertEqual(alias,[null,"original"])
+try! expectEqual(items,["changed","original",null])
+try! expectEqual(alias,[null,"original"])
 
 struct Holder { text:string? }
 const holder = Holder{text:"owned"}
-assertEqual(holder.text,"owned")
+try! expectEqual(holder.text,"owned")
 enum Choice { Empty, Present { text:string? } }
 const choice = Choice.Present{text:"variant"}
 const selected:string? = match(choice) { Choice.Empty => null, Choice.Present{text} => text, }
-assertEqual(selected,"variant")
+try! expectEqual(selected,"variant")
 
 var getCount = 0
 final class Box {
@@ -57,7 +57,7 @@ final class Box {
     set(text:string?) { this.text = text }
 }
 const box = Box("field")
-assertEqual(box.get(),"field")
+try! expectEqual(box.get(),"field")
 box.set(null)
-assertEqual(box.get(),null)
-assertEqual(getCount,2)
+try! expectEqual(box.get(),null)
+try! expectEqual(getCount,2)
