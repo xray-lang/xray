@@ -1,0 +1,8 @@
+var trace:i64=0
+fn mark(n:i64)->i64{trace=trace*10+n;return n}
+enum RestError{Failed}
+fn fail() throws(RestError)->i64{trace=trace*10+2;throw RestError.Failed}
+fn sum(...xs:i64)->i64{var n=0;for(x in xs){n+=x};return n}
+try {sum(mark(1),fail(),mark(3));assert(false)}
+catch (e:RestError){assert(trace==12)}
+print(trace)

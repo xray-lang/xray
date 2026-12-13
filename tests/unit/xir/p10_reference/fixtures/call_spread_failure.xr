@@ -5,6 +5,7 @@ fn saved() -> (Array<i64>, i64) {
 }
 fn failing() -> i64 {
     trace = trace * 10 + 2
+    print(trace)
     assert(false, "call-spread-argument-failure")
     return 0
 }
@@ -15,10 +16,7 @@ fn late() -> i64 {
 fn combine(items: Array<i64>, first: i64, middle: i64, last: i64) -> i64 { return items[0] + first + middle + last }
 export fn referenceAnswer() -> i64 {
     trace = 0
-    try {
-        const result = combine(...saved(), failing(), late())
-        return result
-    } catch panic (panic: PanicInfo) {
-        return panic.code * 100 + trace
-    }
+    const result = combine(...saved(), failing(), late())
+    return result
 }
+print(referenceAnswer())

@@ -20,7 +20,8 @@ fn capturedValues<T>(seed:T,...xs:T)->Iterator<T>{
  return items()
 }
 fn plainValues(xs:Array<i64>)->Iterator<i64>{for(x in xs){yield x}}
-fn fail()->i64{trace=trace*10+2;assert(false,"rest-partial-failure");return 0}
+enum RestError { Failed }
+fn fail() throws(RestError)->i64{trace=trace*10+2;throw RestError.Failed}
 fn nested(seed:i64)->i64{
  fn add(...xs:i64)->i64{return seed+sum(...xs)}
  const f:fn(...i64)->i64=add
@@ -72,7 +73,7 @@ export fn referenceAnswer()->i64{
     assert(trace==912345,"rest-line-38")
     trace=0
     try {sum(mark(1),fail(),mark(3));assert(false)}
-    catch panic(p:PanicInfo){assert(p.code==445 && trace==12)}
+    catch (e:RestError){assert(trace==12)}
     const texts=collect<string>("A\0中","B")
  assert(len(texts)==2 && len(texts[0])==3 && texts[0]=="A\0中","rest-string")
  assert(nested(1)==42,"rest-nested")

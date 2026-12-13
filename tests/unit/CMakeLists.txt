@@ -1919,6 +1919,10 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/xir/stdlib_families.cmake)
 add_subdirectory(xir/p10_reference)
 
 add_subdirectory(xir/ctfe_cleanup)
+add_test(NAME test_xir_fatal_inputs
+    COMMAND ${XRAY_PYTHON} -X utf8 -B "${CMAKE_CURRENT_SOURCE_DIR}/xir/test_fatal_inputs.py"
+        --binary $<TARGET_FILE:xray>)
+set_tests_properties(test_xir_fatal_inputs PROPERTIES TIMEOUT 180 LABELS "unit;xir;ctfe;cli;native;ownership")
 add_subdirectory(hir/literal)
 add_subdirectory(hir/conversion)
 add_subdirectory(hir/binary)
