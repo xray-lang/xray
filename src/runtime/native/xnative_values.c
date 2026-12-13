@@ -8,7 +8,7 @@
  *
  * KEY CONCEPT:
  *   Publish each context owner before the next fallible operation. The enclosing
- *   execution drains the same storage on normal return and longjmp recovery.
+ *   execution drains the same storage on success and failure.
  */
 #include "base/xmax_align.h"
 #include "xnative_task.h"
@@ -145,12 +145,6 @@ XRAY_API XrtStatus xrt_fail_managed(XrtExec *exec, XrtManagedStatus status, uint
     if (status == XRT_MANAGED_UNINITIALIZED) return xrt_fail_typed(exec, XR_ERR_MOD_UNINITIALIZED, source_id);
     return xrt_fail_value(exec, (XrtValueFailure){.status=xrt_managed_value_status(status),.source_id=source_id});
 }
-XRAY_API_NORET void xrt_native_managed_failure(XrtManagedStatus status, uint32_t source_id) {
-    XrtExec *exec = xrt_exec_current();
-    (void)xrt_fail_managed(exec, status, source_id);
-    xrt_exec_raise(exec);
-}
-
 XRAY_API XrtStatus xrt_fail_managed_call(XrtExec *exec, uint64_t fault, uint32_t call_site) {
     uint32_t status = (uint32_t)fault, site = (uint32_t)(fault >> 32);
     XR_CHECK(status > XRT_MANAGED_OK && status <= XRT_MANAGED_DEADLOCK && site <= value_binding.sources,

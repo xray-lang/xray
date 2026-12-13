@@ -36,7 +36,7 @@ typedef enum XrtPlaceNull {
  * replace it.
  * Preflight is mandatory and consumes the receiver's readiness/mutability facts.
  * Its domain is already busy; that fact is not a reason to reject this call.
- * It must not allocate, longjmp, mutate any place/descriptor/domain, or retire
+ * It must not allocate, exit nonlocally, mutate any place/descriptor/domain, or retire
  * these borrowed handles. It returns normally before any owner publication. */
 typedef struct XrtExternalOwner {
     XrtManagedHeader **owner;

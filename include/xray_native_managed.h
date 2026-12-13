@@ -53,8 +53,8 @@ typedef enum XrtManagedStatus {
     XRT_MANAGED_DUPLICATE_KEY, XRT_MANAGED_UNINITIALIZED, XRT_MANAGED_DEADLOCK
 } XrtManagedStatus;
 
-/* Every callback in this interface must return normally, without longjmp,
- * exceptions or another nonlocal exit. Retain may report failure only by false;
+/* Every callback in this interface must return normally, without exceptions
+ * or other nonlocal exits. Retain may report failure only by false;
  * drop/deallocate/payload destruction cannot report failure. */
 typedef struct XrtManagedLease {
     void *context;
@@ -109,7 +109,7 @@ XRAY_API void xrt_managed_metadata_free_aligned(XrtBillingOwner *, void *, size_
  * stride selects fixed_size and requires capacity_offset=SIZE_MAX; otherwise
  * extent is fixed_size + capacity*stride,
  * with an aligned size_t capacity at capacity_offset within the fixed payload.
- * drop_payload clears additional payload only: it may not fail, longjmp, free the
+ * drop_payload clears additional payload only: it may not fail, exit nonlocally, free the
  * header or release its last billing owner. It must tolerate zero initialization
  * and partial construction. Ordinary static runtime callbacks need no code lease;
  * callbacks/context that can retire must supply their actual owning lease.

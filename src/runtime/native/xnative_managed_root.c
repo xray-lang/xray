@@ -7,7 +7,7 @@
  * xnative_managed_root.c - Metered activation owners with failure-atomic publication
  *
  * KEY CONCEPT:
- *   Heap frames survive longjmp.
+ *   Heap frames live until their owner releases them.
  *   A frame that leaves while only its chain refers to it releases its owners
  *   and parks its memory in a short per-Root stack, billed as released; the
  *   next frame of the same extent is charged again and reuses that memory.

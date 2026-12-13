@@ -630,7 +630,9 @@ XR_RBC_CASE(SCOPE_AWAIT_UNIT) {
             return XR_RBC_OK;
         }
     }
-    XR_RBC_REG(XR_RBC_B()) = !xrt_native_scope_finish_unit(group->handle,result,source);
+    bool finished = xrt_native_scope_finish_unit(group->handle,result,source);
+    if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
+    XR_RBC_REG(XR_RBC_B()) = !finished;
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(SCOPE_DRAIN_SLEEP)
@@ -652,6 +654,7 @@ XR_RBC_CASE(SCOPE_JOIN_CHECK) {
         if (op == XR_RBC_SCOPE_DRAIN_PENDING && !xrt_native_scope_accept_pipe_failure(group->handle))
             return XR_RBC_INVALID;
         group->join = xrt_native_scope_join_handle(group->handle, source);
+        if (!group->join) return rbc_failure_pending;
     }
     bool ready = false;
     XrtTaskResult result = {0};

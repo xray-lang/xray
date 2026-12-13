@@ -71,11 +71,6 @@ XRAY_API XrtManagedStatus xrt_native_managed_root_checked(XrtManagedRoot **empty
 /* Records a managed kernel failure in the context and returns its status:
  * cancellation, a panic, or a fatal physical failure. */
 XRAY_API XrtStatus xrt_fail_managed(XrtExec *exec, XrtManagedStatus, uint32_t source_id);
-#ifdef __cplusplus
-[[noreturn]] XRAY_API void xrt_native_managed_failure(XrtManagedStatus, uint32_t source_id);
-#else
-_Noreturn XRAY_API void xrt_native_managed_failure(XrtManagedStatus, uint32_t source_id);
-#endif
 /* Private synchronous call result: zero is success. A preparation failure
  * has source zero and is attributed to the caller's actual call site. */
 static inline uint64_t xrt_native_managed_call_status(XrtManagedStatus status, uint32_t source) {

@@ -2751,6 +2751,16 @@ static bool c_scalar_worker(const XrLirFunctionData *f, bool atomic) {
     return true;
 }
 static void c_task_error_edge(LirC *, const XrLirEdgeView *, const char *, uint32_t);
+/* A guarded body failure normally stays in the group until all children
+ * drain. A pending execution failure instead abandons the group now. */
+static void c_scope_pending(LirC *c, uint32_t group) {
+    c_format(c, "    if (%s->status != XRT_STATUS_OK) {\n"
+        "        if (frame && frame->group == v%u) frame->group = NULL;\n"
+        "        xrt_native_scope_drop(v%u);\n", c_exec(c), group, group);
+    c_leave_pending(c, "        ");
+    c_text(c, "    }\n");
+}
+
 static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t site) {
     if (v->op == XR_LIR_SCOPE_BEGIN) {
         /* Establish the activation before the group can own any children. A
@@ -2857,7 +2867,7 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         { c_text(c,"    if (xrl_frame) "); c_frame_owner_clear(c,"",c->homes->values[id].first_owner); }
     c_format(c,"    { void *storage = frame; XrtTaskHandle join = xrt_native_scope_poll(v%u,&storage,&dependency,%u);\n",
         group,site);
-    c_status_leave(c, "      ");
+    c_scope_pending(c, group);
     c_format(c,"      if (join) { frame = storage; frame->group = v%u; frame->departing = true;\n",group);
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     for (uint32_t id=1; id<=f->value_count; ++id)
@@ -2884,7 +2894,7 @@ leave:
     c_format(c,"xrl_scope_leave%u: ;\n",group);
     c_format(c, "    { void *scope_frame = frame; XrtTaskHandle wait = xrt_native_scope_poll(v%" PRIu32
         ", &scope_frame, &dependency, %" PRIu32 ");\n", group, site);
-    c_status_leave(c, "      ");
+    c_scope_pending(c, group);
     c_format(c, "      if (wait) { frame = scope_frame; frame->group = v%" PRIu32 ";\n", group);
     c_task_save(c, site);
     c_format(c, "        return (XrtTaskStep){.wait_for=wait, .resume=%s%" PRIu32
@@ -3072,6 +3082,7 @@ static void c_scope_await_result(LirC *c, const XrLirInstructionView *v, uint32_
         c_frame_owner(c, c->homes->values[normal].first_owner);
         c_format(c, ", &xrl_observed%u, %u);\n", c->task_pc, site);
     }
+    c_scope_pending(c, group);
     c_format(c,"    if (xrl_capture_published%u) {\n",c->task_pc);
     if (v->type == XR_LIR_I64) c_format(c,"        v%u = xrl_observed%u;\n",normal,c->task_pc);
     else {
@@ -3145,6 +3156,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         c_task_restore_values(c,site);
         c_format(c,"xrl_ready%u: v%u = !xrt_native_scope_finish_unit(v%u, dependency, %u);\n",
             c->task_pc,v->result,group,site);
+        c_scope_pending(c, group);
         return;
     }
     if (v->op == XR_LIR_SCOPE_SUBMIT_FAILED) {
@@ -3164,7 +3176,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         }
         c_format(c,"    { void *storage = frame; XrtTaskHandle join = xrt_native_scope_poll(v%u,&storage,&dependency,%u);\n",
             group,site);
-        c_status_leave(c, "      ");
+        c_scope_pending(c, group);
         c_format(c,"      if (join) { frame = storage; frame->group = v%u;\n",group);
         c_task_save(c, site);
         c_format(c,"        return (XrtTaskStep){.wait_for=join,.frame=frame,.resume=%s%u,.drop_frame=xrl_task_drop%u,"

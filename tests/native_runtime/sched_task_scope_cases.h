@@ -176,6 +176,39 @@ static void scope_submit_oom(XrtScheduler *scheduler, bool has_member) {
     xrt_billing_owner_fail_after(scheduler->billing,SIZE_MAX);
 }
 
+static void scope_double_fault(void *context) {
+    (void)context;
+    XrtExecutionFailure body = {.kind=XRT_FAILURE_TYPED_PANIC, .detail.panic={.code=420, .source_id=1}};
+    XrtExecutionFailure cleanup = {.kind=XRT_FAILURE_VALUE, .detail.value={.status=XR_XIR_VALUE_IO, .source_id=2}};
+    CHECK(xrt_fail_cleanup_take(&body, &cleanup) == XRT_STATUS_FATAL);
+}
+
+/* A double fault belongs to the execution. It must not start another
+ * join or transfer the first continuation away from an abandoned scope. */
+static void scope_fatal_pending(XrtScheduler *s) {
+    CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s) && !s->scopes);
+    XrtTaskScope *scope = xrt_native_scope_open_reserved(sizeof(int64_t),1);
+    const int64_t argument = 12;
+    unsigned started = runs;
+    XrtTaskHandle child = xrt_native_scope_submit(scope,scalar,NULL,&argument,1,1);
+    CHECK(child);
+    xrt_native_task_release(child,1);
+    CHECK(!xrt_native_scope_guard(scope,scope_double_fault,NULL));
+    CHECK(!xrt_native_scope_body_failed(scope) && xrt_exec_current()->status == XRT_STATUS_FATAL);
+    XrtTaskResult result = {.value=19};
+    void *frame = NULL;
+    CHECK(!xrt_native_scope_poll(scope,&frame,&result,1) && !frame && result.value == 19);
+    xrt_native_scope_drop(scope);
+    XrtExecutionFailure caught = {0};
+    xrt_exec_take(xrt_exec_current(), &caught);
+    CHECK(caught.kind == XRT_FAILURE_CLEANUP_DOUBLE && caught.original_kind == XRT_FAILURE_TYPED_PANIC &&
+        caught.detail.panic.code == 420 && caught.cleanup.kind == XRT_FAILURE_VALUE &&
+        caught.cleanup.detail.value.status == XR_XIR_VALUE_IO && caught.cleanup.detail.value.source_id == 2);
+    xrt_execution_failure_drop(&caught);
+    CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
+    CHECK(runs == started && !xrt_sched_live(s) && !xrt_sched_frames_held(s) && !s->scopes);
+}
+
 static void scope_open_probe(void *context) {
     (void)context;
     CHECK(!xrt_native_scope_open_reserved(sizeof(int64_t),1));
@@ -268,6 +301,7 @@ static void scope_kernel(void *context) {
     XrtScheduler *s = xrt_execution_tasks();
     scope_submit_oom(s,false);
     scope_submit_oom(s,true);
+    scope_fatal_pending(s);
     scope_open_oom(s);
     scope_owned_body_failure(s);
     scope_ordered_panics(s);

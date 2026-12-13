@@ -7,7 +7,7 @@
  * xnative_value.h - One execution owner for stable managed values
  *
  * KEY CONCEPT:
- *   The outer caller owns this control object across setjmp. Guest owners live
+ *   The outer caller owns this control object throughout the execution. Guest owners live
  *   only in managed frames or actual State bindings, never a guest-count table.
  */
 #ifndef XNATIVE_VALUE_H

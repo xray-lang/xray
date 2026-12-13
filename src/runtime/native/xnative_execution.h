@@ -177,14 +177,6 @@ XR_FUNC XrtStatus xrt_fail_value(XrtExec *, XrtValueFailure);
 static inline XrtStatus xrt_fail_status(XrtExec *exec, XrXirValueStatus status, uint32_t source_id) {
     return xrt_fail_value(exec, (XrtValueFailure){.status=status,.source_id=source_id});
 }
-/* Transitional: a caller that cannot yet return the status leaves to the
- * landing pad of the context, which already holds the record. Value roots
- * also serve hosts with no execution; recording a failure there stops the
- * process, so an absent context has nothing to leave with. */
-XR_FUNC XR_NORET void xrt_exec_raise(XrtExec *);
-static inline void xrt_exec_bridge(XrtExec *exec) {
-    if (XR_UNLIKELY(exec && exec->status != XRT_STATUS_OK)) xrt_exec_raise(exec);
-}
 /* A message failure owns one fixed String and a typed error owns its
  * snapshot independently of execution retirement. Clear the owner before
  * drop callbacks. A receiver must drop or transfer it before reusing failure. */
@@ -195,7 +187,6 @@ XR_FUNC bool xrt_execution_failure_copy(const XrtExecutionFailure *, XrtExecutio
 XR_FUNC void xrt_exec_take(XrtExec *, XrtExecutionFailure *empty);
 /* Move an owned failure, such as a child task's, into the context's record. */
 XR_FUNC XrtStatus xrt_fail_rethrow_take(XrtExec *, XrtExecutionFailure *owned);
-XR_FUNC XR_NORET void xrt_execution_rethrow_take(XrtExecutionFailure *owned);
 /* A completed batch transfers any worker failure to the submitting
  * execution. Only a successful batch can publish its result. */
 XR_FUNC bool xrt_execution_batch_end(XrtManagedStatus status, XrtExecutionFailure *failure, uint32_t source);
@@ -205,7 +196,7 @@ XR_FUNC bool xrt_execution_take_pipe_failure(XrtExecutionFailure *);
 static inline bool xrt_execution_failure_is_fatal(const XrtExecutionFailure *failure) {
     return failure->kind == XRT_FAILURE_CLEANUP_DOUBLE || failure->kind == XRT_FAILURE_TEMP;
 }
-/* Task-local landing pad. It shares the current execution's values and source
+/* Task-local failure receiver. It shares the current execution's values and source
  * map; its recovery target expires when this synchronous step returns. */
 /* The root of the current run names a caller-owned value it may write
  * into. Once every task has finished, the runner replaces each immortal
@@ -240,12 +231,9 @@ typedef bool (*XrtExecutionCaught)(void *context, XrtExecutionFailure *failure);
  * the contexts later bound inside it on this thread keep it. */
 typedef void (*XrtFatalObserver)(void *context, const XrtExecutionFailure *failure);
 XR_FUNC void xrt_execution_observe_fatal(XrtFatalObserver observer, void *context);
-/* One landing pad for a loop of steps, so no step pays for its own. A failure
- * lands in failure and goes to caught, which runs under the same pad. When it
- * is absorbed, body runs again and resumes from the progress it keeps in
- * context; otherwise it returns with the failure pending on the enclosing
- * execution. The cancel mask is
- * restored on every landing and when body returns. */
+/* Each failed step hands its owned failure to caught after restoring the
+ * cancel mask. A handled failure resumes body using progress in context.
+ * An unhandled failure returns pending on the enclosing execution. */
 XR_FUNC void xrt_execution_loop(XrtSynchronousRoot body, XrtExecutionCaught caught, void *context,
     XrtExecutionFailure *failure);
 XR_FUNC bool xrt_temp_failure_take(XrtTempFailure *received, XrtTempFailure *empty);
@@ -378,7 +366,7 @@ XR_FUNC XrtStdoutBinding xrt_stdout_get_guard(void);
 
 struct XrtScheduler;
 /* Only the immutable execution view and execution-lifetime owners cross the
- * lease. The receiver installs its own C landing pad and value binding. */
+ * lease. The receiver installs its own execution and value bindings. */
 typedef struct XrtExecutionLoan {
     struct XrtScheduler *tasks;
     XrtValueRoot *values;

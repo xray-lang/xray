@@ -308,15 +308,6 @@ XRAY_API XrtStatus xrt_native_exec_pipe_cleanup_finish(void);
 // bindings, codes or ids violate host preconditions and abort. Embedded roots
 // capture facts for the host; standalone roots render once and exit with 1,
 // even if the diagnostic sink fails. No guest cleanup or exit callback runs.
-#ifdef __cplusplus
-#define XRT_NORETURN [[noreturn]]
-#else
-#define XRT_NORETURN _Noreturn
-#endif
-/* Transitional: leaves generated code whose caller cannot yet test the
- * status. The context already holds the failure; its landing pad takes it. */
-XRT_NORETURN XRAY_API void xrt_exec_leave(XrtExec *exec);
-#undef XRT_NORETURN
 XRAY_API XrtStatus xrt_fail_arithmetic(XrtExec *exec, uint32_t code, uint32_t source_id);
 XRAY_API XrtStatus xrt_native_rune_from_i64(XrtExec *exec, int64_t value, uint32_t source_id, uint64_t *out);
 XRAY_API XrtStatus xrt_native_rune_validate(XrtExec *exec, uint64_t value, uint32_t source_id);

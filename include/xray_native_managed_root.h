@@ -40,7 +40,7 @@ typedef struct XrtManagedFrameLocations {
 } XrtManagedFrameLocations;
 
 /* These handles come only from their constructors. A Root is exclusively
- * owned outside the function containing setjmp. Frames and borrowed values are
+ * owned by the enclosing execution. Frames and borrowed values are
  * valid only within their real active lifetimes; a retired handle is not an
  * input that this API can validate. No managed frame is needed for scalar calls.
  * One executor mutates a Root; concurrent use is unsupported. Cleanup

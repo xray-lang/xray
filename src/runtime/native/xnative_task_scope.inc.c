@@ -353,7 +353,7 @@ static void scope_publish_submit_failure(void *context) {
 XRAY_API bool xrt_native_scope_guard(XrtTaskScope *scope, void (*operation)(void *), void *context) {
     if (scope->body_raised || scope->closed) return false;
     if (xrt_execution_task_guard(operation,context,&scope->body_failure)) return true;
-    if (scope->body_failure.kind == XRT_FAILURE_CLEANUP_DOUBLE) {
+    if (xrt_execution_failure_is_fatal(&scope->body_failure)) {
         (void)xrt_fail_rethrow_take(xrt_exec_current(), &scope->body_failure);
         return false;
     }
@@ -423,7 +423,7 @@ static bool scope_finish_value(XrtTaskScope *scope, XrtTaskResult result, uint32
         return xrt_native_scope_status(scope, result.kind == XRT_TASK_VALUE ?
             XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT, source);
     xrt_exec_take(exec, &scope->body_failure);
-    if (scope->body_failure.kind == XRT_FAILURE_CLEANUP_DOUBLE) {
+    if (xrt_execution_failure_is_fatal(&scope->body_failure)) {
         (void)xrt_fail_rethrow_take(exec, &scope->body_failure);
         return false;
     }
@@ -460,7 +460,7 @@ static bool scope_finish_capture(XrtTaskScope *scope, uint32_t slot, XrtTaskResu
         published = exec->status == XRT_STATUS_OK;
         if (!published) {
             xrt_exec_take(exec, &scope->body_failure);
-            if (scope->body_failure.kind == XRT_FAILURE_CLEANUP_DOUBLE)
+            if (xrt_execution_failure_is_fatal(&scope->body_failure))
                 (void)xrt_fail_rethrow_take(exec, &scope->body_failure);
             else scope->body_raised = true;
         }
@@ -537,6 +537,9 @@ XRAY_API bool xrt_native_scope_accept_pipe_failure(XrtTaskScope *scope) {
 }
 
 XRAY_API XrtTaskHandle xrt_native_scope_join_handle(XrtTaskScope *scope, uint32_t source) {
+    /* The guard sent a fatal failure straight to this execution. Its owner
+     * drops the group without admitting a join or taking a continuation. */
+    if (xrt_exec_current()->status != XRT_STATUS_OK) return 0;
     /* Only the scope's own task reads or closes it here; leave locks. */
     scope->enclosing_mask = xrt_sched_cancel_masked(scope->scheduler);
     if (!scope->closed) {
@@ -593,6 +596,8 @@ static XrtTaskResult scope_drained_result(XrtExec *exec, XrtTaskScope *scope, ui
     XrtTaskResult result = {0};
     XrtManagedStatus status = xrt_sched_poll(scope->scheduler,scope->join,&ready,&result);
     if (status != XRT_MANAGED_OK) {
+        xrt_sched_set_cancel_mask(scope->scheduler, scope->enclosing_mask);
+        xrt_native_scope_drop(scope);
         (void)xrt_fail_managed(exec,status,source);
         return (XrtTaskResult){0};
     }

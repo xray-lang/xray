@@ -3428,6 +3428,7 @@ static XrRbcStatus rbc_scope_capture_step(const XrRbcModule *module, XrRbcStack 
     if (rbc_value_scalar(activation->code,&module->functions[frame->function],access.result,XR_RBC_BITS)) {
         int64_t value;
         bool published = xrt_native_scope_finish_i64(group,access.index,result,&value,source);
+        if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
         if (published) rbc_value_register(stack,activation,access.result)->bits = (uint64_t)value;
         stack->slots[frame->base + access.window].bits = !published;
         frame->pc = pc;
