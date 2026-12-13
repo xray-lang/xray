@@ -699,80 +699,6 @@ static const XrXirInstruction *lower_empty_array_site(const Lower *c, const XrXi
     return site;
 }
 
-static const XrXirInstruction *lower_allocation_cleanup_print(const Lower *c, uint32_t role) {
-    if (role >= c->source->function_count || !c->source->declarations->functions[role].cleanup_owner)
-        return NULL;
-    const XrXirFunction *body = &c->source->functions[role];
-    if (body->block_count != 1 || body->blocks[0].frontier || body->blocks[0].panic ||
-        body->parameter_count > 1 || body->result != XR_XIR_UNIT || !lower_empty_error(body->error_type) ||
-        body->instruction_count < 2 || body->instruction_count > 3 || body->operand_count != 1)
-        return NULL;
-    const XrXirInstruction *first = body->instructions;
-    const XrXirInstruction *print = first + (body->instruction_count - 2);
-    if (print->op != XR_XIR_PRINT || print->args[0] || print->args[1] != 1 || print[1].op != XR_XIR_RETURN)
-        return NULL;
-    if (print == first)
-        return body->parameter_count == 1 && body->parameters[0] == XR_XIR_I64 &&
-            !body->operands[0] ? print : NULL;
-    if (first->type != XR_XIR_I64 || body->operands[0] != body->parameter_count) return NULL;
-    if (first->op == XR_XIR_CONST_INT) return body->parameter_count ? NULL : print;
-    return first->op == XR_XIR_CELL_READ && !first->args[0] && body->parameter_count == 1 &&
-        lower_cleanup_cell(c, body->parameters[0]) ? print : NULL;
-}
-
-static bool lower_allocation_cleanup_shape(const Lower *c, const XrXirFunction *f, uint32_t frontier) {
-    while (frontier) {
-        uint32_t parent, handler;
-        if (xr_xir_cleanup_frontier(f, frontier, &parent, &handler) != XR_XIR_OK || handler ||
-            !lower_allocation_cleanup_print(c, (uint32_t)f->instructions[frontier - 1].immediate)) return false;
-        frontier = parent;
-    }
-    return true;
-}
-
-static bool lower_allocation_cleanup_chain(LowerFunction *f, XrLirBlock block, uint32_t frontier) {
-    Lower *c = f->owner;
-    while (frontier) {
-        const XrXirInstruction *registration = &f->source->instructions[frontier - 1];
-        uint32_t role = (uint32_t)registration->immediate;
-        const XrXirInstruction *print = lower_allocation_cleanup_print(c, role);
-        if (!print) return false;
-        const XrXirFunction *body = &c->source->functions[role];
-        const XrXirInstruction *first = body->instructions;
-        uint32_t function = c->function, instruction = c->instruction;
-        c->function = role;
-        c->instruction = 0;
-        XrLirSource source = lower_source(c);
-        c->instruction = (uint32_t)(print - first);
-        XrLirSource print_source = lower_source(c);
-        c->function = function;
-        c->instruction = instruction;
-
-        XrLirValue value = {0};
-        if (body->parameter_count &&
-            !lower_value(f, f->source->operands[registration->args[0]], &value)) return false;
-        if (print != first) {
-            XrLirInstruction input = {.op=XR_LIR_CONST,.type=XR_LIR_I64,.source=source};
-            if (first->op == XR_XIR_CELL_READ) {
-                input.op = XR_LIR_CELL_READ;
-                input.operands = &value;
-                input.operand_count = 1;
-            } else input.bits = (uint64_t)first->immediate;
-            XrLirValue evaluated = {0};
-            if (!lower_build(c, xr_lir_emit_value(c->module, block, &input, &evaluated))) return false;
-            value = evaluated;
-        }
-        XrLirInstruction output = {.op=XR_LIR_PRINT,.type=XR_LIR_UNIT,
-            .operands=&value,.operand_count=1,.source=print_source};
-        if (!lower_build(c, xr_lir_emit_effect(c->module, block, &output))) return false;
-        uint32_t parent, handler;
-        if (xr_xir_cleanup_frontier(f->source, frontier, &parent, &handler) != XR_XIR_OK || handler)
-            return false;
-        frontier = parent;
-    }
-    return true;
-}
-
 static bool lower_directory_close_chain(LowerFunction *, XrLirBlock, uint32_t, XrLirValue *);
 
 static bool lower_checked_empty_array(LowerFunction *f, uint32_t b, uint32_t result,
@@ -803,7 +729,9 @@ static bool lower_checked_empty_array(LowerFunction *f, uint32_t b, uint32_t res
     if (!lower_build(c, xr_lir_set_terminator(c->module, check, &construct))) return false;
     if (directory) {
         if (!lower_directory_close_chain(f, failure, frontier, &failed[1])) return false;
-    } else if (!lower_allocation_cleanup_chain(f, failure, frontier)) return false;
+    }
+    /* An allocation failure is fatal. No guest cleanup is allowed on
+     * this edge, even if a cleanup body could have been inlined. */
     if (!lower_build(c, xr_lir_set_terminator(c->module, failure, &fail))) return false;
     f->blocks[b] = normal;
     return true;

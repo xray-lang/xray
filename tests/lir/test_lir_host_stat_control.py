@@ -72,10 +72,12 @@ def main():
             assert cancelled == (b'11\n', b'[Uncaught Cancellation] at unknown source\n'), (driver, cancelled)
         print('RBC and emitted C agree on file size and cancellation before class publication')
 
+    # Status 4 releases owners without entering guest defers. Successful
+    # runs still require the captured values in LIFO order.
     array_cases = (
-        ('managed-array-cleanup.xr', b'7\n0\n71\n22\n', b'7\n71\n', b'6:9-6:34'),
+        ('managed-array-cleanup.xr', b'7\n0\n71\n22\n', b'7\n', b'6:9-6:34'),
         ('managed-inline-array-cleanup.xr', b'7\n69\n0\n23\n77\n22\n',
-         b'7\n69\n23\n77\n', b'19:11-19:37'),
+         b'7\n69\n', b'19:11-19:37'),
     )
     for name, expected_normal, expected_failure, location in array_cases:
         array_source = tests / 'programs' / name

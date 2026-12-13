@@ -1908,11 +1908,10 @@ static void checked_empty_array_contract(void) {
     }
     CHECK(site && activation && activation->parameter_count == 2);
     XrLirBlockData *failure = &activation->blocks[site->edges[1].target - 1];
-    CHECK(failure->instruction_count == 2);
-    XrLirInstructionView *print = &failure->instructions[0].view;
-    XrLirInstructionView *terminate = &failure->instructions[1].view;
-    CHECK(print->op == XR_LIR_PRINT && print->operand_count == 1 &&
-        print->operands[0] == activation->parameters[0] && terminate->op == XR_LIR_MANAGED_FAILURE);
+    CHECK(failure->instruction_count == 1);
+    XrLirInstructionView *terminate = &failure->instructions[0].view;
+    CHECK(terminate->op == XR_LIR_MANAGED_FAILURE && terminate->operand_count == 1 &&
+        terminate->operands[0] == failure->parameters[0]);
 
     uint64_t family = site->bits;
     uint32_t incompatible = 0;
@@ -1924,10 +1923,21 @@ static void checked_empty_array_contract(void) {
         strstr(diagnostic.message, "edge"));
     site->bits = family;
 
-    const uint32_t *capture = print->operands;
-    print->operands = &activation->parameters[1];
-    CHECK(xr_lir_verify(module, &diagnostic) == XR_LIR_VERIFY_ERROR);
-    print->operands = capture;
+    /* Neither the actual capture nor a different parameter may be
+     * printed on the physical failure edge. */
+    XrLirInstructionData *saved = failure->instructions;
+    uint32_t capacity = failure->instruction_capacity;
+    XrLirInstructionData injected[2] = {{.view={.op=XR_LIR_PRINT, .type=XR_LIR_UNIT,
+        .operand_count=1, .source=terminate->source}}, saved[0]};
+    failure->instructions = injected;
+    failure->instruction_count = failure->instruction_capacity = 2;
+    for (uint32_t p = 0; p < 2; ++p) {
+        injected[0].view.operands = &activation->parameters[p];
+        CHECK(xr_lir_verify(module, &diagnostic) == XR_LIR_VERIFY_ERROR);
+    }
+    failure->instructions = saved;
+    failure->instruction_count = 1;
+    failure->instruction_capacity = capacity;
 
     XrLirSource original = terminate->source;
     ++terminate->source.line;

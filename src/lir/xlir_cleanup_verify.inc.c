@@ -1259,61 +1259,13 @@ static bool lir_directory_loop_exit(const XrLirModule *m, const XrLirFunctionDat
         remaining == frontier;
 }
 
-static const XrLirInstructionView *lir_allocation_cleanup_print(const XrLirFunctionData *role) {
-    if (!role->cleanup_owner || role->has_cleanups || role->error || role->result != XR_LIR_UNIT ||
-        role->block_count != 1 || !role->blocks || role->parameter_count > 1 ||
-        (role->parameter_count && (!role->parameters || !role->parameter_types))) return NULL;
-    const XrLirBlockData *body = &role->blocks[0];
-    if (!body->instructions || body->instruction_count < 2 || body->instruction_count > 3) return NULL;
-    const XrLirInstructionView *print = &body->instructions[body->instruction_count - 2].view;
-    const XrLirInstructionView *ret = &body->instructions[body->instruction_count - 1].view;
-    if (ret->op != XR_LIR_RET || ret->operand_count || print->op != XR_LIR_PRINT ||
-        print->operand_count != 1 || !print->operands || !print->operands[0] ||
-        print->operands[0] > role->value_count || role->values[print->operands[0] - 1].type != XR_LIR_I64) return NULL;
-    return print;
-}
-
 static bool lir_allocation_cleanup_chain(const XrLirModule *m, const XrLirFunctionData *f,
     uint32_t owner, uint32_t frontier, const XrLirInstructionView *allocation, bool directory) {
     const XrLirBlockData *block = &f->blocks[allocation->edges[1].target - 1];
     if (block->cleanup || block->parameter_count != 1) return false;
     uint32_t position = 0, close = 0;
-    if (directory) {
-        if (!lir_directory_steps(m, owner, frontier, block, &position, &close)) return false;
-        frontier = 0;
-    }
-    while (frontier) {
-        const XrLirCleanupBlock *registration = lir_cleanup_registration(m, owner, frontier);
-        if (!registration || (registration->capture_count && !registration->captures)) return false;
-        const XrLirFunctionData *role = &m->functions[frontier - 1];
-        if (registration->capture_count != role->parameter_count) return false;
-        const XrLirInstructionView *print = lir_allocation_cleanup_print(role);
-        if (!print) return false;
-        uint32_t input = registration->capture_count ? registration->captures[0] : 0;
-        const XrLirBlockData *body = &role->blocks[0];
-        if (body->instruction_count == 3) {
-            const XrLirInstructionView *original = &body->instructions[0].view;
-            if (position >= block->instruction_count || original->result != print->operands[0] ||
-                original->type != XR_LIR_I64) return false;
-            const XrLirInstructionView *copy = &block->instructions[position++].view;
-            if (copy->op != original->op || copy->type != XR_LIR_I64 ||
-                !lir_cleanup_same_source(&copy->source, &original->source)) return false;
-            if (original->op == XR_LIR_CONST) {
-                if (input || copy->bits != original->bits) return false;
-            } else if (original->op == XR_LIR_CELL_READ) {
-                if (!input || role->parameter_types[0] != XR_LIR_I64_REF || original->operand_count != 1 ||
-                    !original->operands || original->operands[0] != role->parameters[0] ||
-                    !copy->operands || copy->operands[0] != input) return false;
-            } else return false;
-            input = copy->result;
-        } else if (!input || role->parameter_types[0] != XR_LIR_I64 ||
-            print->operands[0] != role->parameters[0]) return false;
-        if (!input || position >= block->instruction_count) return false;
-        const XrLirInstructionView *copy = &block->instructions[position++].view;
-        if (copy->op != XR_LIR_PRINT || copy->operand_count != 1 || copy->operands[0] != input ||
-            !lir_cleanup_same_source(&copy->source, &print->source)) return false;
-        frontier = registration->frontier;
-    }
+    /* Only the native directory close may precede a fatal status. */
+    if (directory && !lir_directory_steps(m, owner, frontier, block, &position, &close)) return false;
     if (position + 1 != block->instruction_count) return false;
     const XrLirInstructionView *exit = &block->instructions[position].view;
     return exit->op == XR_LIR_MANAGED_FAILURE && exit->operands[0] == block->parameters[0] &&

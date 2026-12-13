@@ -3964,6 +3964,9 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     case XR_RBC_VALUE_HOST_PATH_CLASS:
     case XR_RBC_VALUE_HOST_FILE_READ:
         status = rbc_value_host_file(module, stack, activation, access, source);
+        /* Host cancellation leaves the managed operation successful but
+         * publishes no value. Do not advance to the next guest instruction. */
+        if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
         break;
     case XR_RBC_VALUE_NET_RESOLVE: {
         XrtManagedHeader **home = xrt_managed_frame_local_owner(&activation->frame_locations,
