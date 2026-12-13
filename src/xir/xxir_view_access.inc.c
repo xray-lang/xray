@@ -877,9 +877,9 @@ static XrXirStatus view_access_check(const XrXirCompileContext *context,
     }
     if (!needed) return XR_XIR_OK;
     XrXirStatus status=view_types_verify(context,module->types);
-    if (status==XR_XIR_OK) status=xir_compile_view_roots_verified(context,(XirEffectInput){module,cells?cells->construction:NULL,cells?cells->control:NULL},NULL,NULL,diagnostic);
     XirViewRootResolver *resolver=NULL;
-    if (status==XR_XIR_OK) status=xir_compile_view_root_resolver_new(context,(XirEffectInput){module,cells?cells->construction:NULL,cells?cells->control:NULL},&resolver,diagnostic);
+    XirEffectInput input={module,cells?cells->construction:NULL,cells?cells->control:NULL};
+    if (status==XR_XIR_OK) status=view_root_resolver_create(context,input,true,&resolver,diagnostic);
     if (status!=XR_XIR_OK) return status;
     ViewRootCheck *c=&resolver->check;uint64_t fixed=sizeof(ViewAccess)+sizeof(XrXirCompileContext);
     if (c->reserved>context->limits.frame_bytes || fixed>context->limits.frame_bytes-c->reserved) {

@@ -16,6 +16,7 @@
 #include "xir/xxir_types.h"
 #include "xir/xxir_view_types_internal.h"
 #include "xir/xxir_view_roots_internal.h"
+#include "xir/xxir_view_access_internal.h"
 #include "base/xmalloc.h"
 #include "toolchain/xcompiler_session.h"
 #include "../test_win_compat.h"
@@ -111,6 +112,88 @@ static void text_view_leaf_flags(void) {
     xr_compile_resources_release(context.resources);
     text_physical_zero();
 }
+/* Access must borrow the same ledger as the checked effects. Replay all
+ * failures across concrete verification and the symbolic query lifetime. */
+static void text_access_graph(const XrXirCompileContext *context,XirEffectInput input,
+    const XrXirEffects *effects) {
+    size_t live=source_fixture_compile_live,bytes=source_fixture_compile_bytes;
+    XrCompileRequestControl control={0};
+    TextCancel state={0,SIZE_MAX};
+    XrCompileRequestOptions options={.cancel_poll=text_cancel_poll,.cancel_context=&state};
+    CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
+    input.control=&control;
+    size_t first=source_fixture_compile_attempts;
+    CHECK(xir_compile_view_cell_access_verified_input(context,input,effects,NULL)==XR_XIR_OK);
+    size_t allocations=source_fixture_compile_attempts-first,polls=state.polls;
+    CHECK(allocations>0 && polls>0);
+    CHECK(source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
+    printf("View access graph allocations=%zu polls=%zu\n",allocations,polls);
+    for(size_t i=0;i<allocations;++i) {
+        source_fixture_compile_injected=false;
+        source_fixture_compile_fail_at=source_fixture_compile_attempts+i;
+        CHECK(xir_compile_view_cell_access_verified_input(context,input,effects,NULL)==XR_XIR_OUT_OF_MEMORY);
+        CHECK(source_fixture_compile_injected && source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
+        source_fixture_compile_fail_at=SIZE_MAX;
+    }
+    source_fixture_compile_injected=false;
+    for(size_t i=1;i<=polls;++i) {
+        state=(TextCancel){0,i};
+        control=(XrCompileRequestControl){0};
+        CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
+        CHECK(xir_compile_view_cell_access_verified_input(context,input,effects,NULL)==XR_XIR_CANCELLED);
+        CHECK(source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
+    }
+    input.control=NULL;
+    XrXirCompileContext bounded=*context;
+    uint64_t low=1,high=context->limits.frame_bytes;
+    while(low<high) {
+        bounded.limits.frame_bytes=low+(high-low)/2;
+        XrXirStatus status=xir_compile_view_cell_access_verified_input(&bounded,input,effects,NULL);
+        CHECK(status==XR_XIR_OK || status==XR_XIR_BUDGET);
+        if(status==XR_XIR_OK)high=bounded.limits.frame_bytes;
+        else low=bounded.limits.frame_bytes+1;
+        CHECK(source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
+    }
+    CHECK(low>1);
+    bounded.limits.frame_bytes=low-1;
+    CHECK(xir_compile_view_cell_access_verified_input(&bounded,input,effects,NULL)==XR_XIR_BUDGET);
+    bounded.limits.frame_bytes=low;
+    CHECK(xir_compile_view_cell_access_verified_input(&bounded,input,effects,NULL)==XR_XIR_OK);
+    CHECK(source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
+    printf("View access graph frame=%llu\n",(unsigned long long)low);
+}
+/* A pointer producer needs a graph but no concrete slice scratch. Compare
+ * the exact graph admission boundary with the independent resolver. */
+static void text_pointer_graph_budget(const XrXirSourceRequest *request) {
+    static const char source[]="fn use()->MutPtr<u8> {return MutPtr<u8>.null()}\nprint(1)\n";
+    XrXirSourceResult result={0};
+    CHECK(text_check(request,NULL,source,sizeof(source)-1,text_limits(),&result)==XR_XIR_OK);
+    XrXirCompileContext context=*xr_xir_compile_artifact_context(result.checked);
+    const XrXirModule *module=xr_xir_compile_artifact_module(result.checked);
+    XirEffectInput input={module,NULL,NULL};
+    size_t live=source_fixture_compile_live,bytes=source_fixture_compile_bytes;
+    uint64_t low=1,high=context.limits.frame_bytes;
+    while (low<high) {
+        context.limits.frame_bytes=low+(high-low)/2;
+        XirViewRootResolver *resolver=NULL;
+        XrXirStatus status=xir_compile_view_root_resolver_new(&context,input,&resolver,NULL);
+        CHECK(status==XR_XIR_OK || status==XR_XIR_BUDGET);
+        if (status==XR_XIR_OK) high=context.limits.frame_bytes;
+        else low=context.limits.frame_bytes+1;
+        xir_compile_view_root_resolver_free(resolver);
+        CHECK(source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
+    }
+    CHECK(low>1);
+    context.limits.frame_bytes=low-1;
+    XrXirDiagnostic diagnostic={0};
+    CHECK(xir_compile_view_access_verified(&context,module,&diagnostic)==XR_XIR_BUDGET);
+    CHECK(diagnostic.status==XR_XIR_BUDGET && diagnostic.function==UINT32_MAX &&
+        diagnostic.block==UINT32_MAX && diagnostic.instruction==UINT32_MAX &&
+        diagnostic.reason==XR_XIR_DIAGNOSTIC_NONE);
+    CHECK(source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
+    xr_xir_compile_source_result_free(&result);
+    text_physical_zero();
+}
 /* A checked module can lend its static view flags to the root replay
  * performed inside the same boundary check. Independent queries each
  * retain their own construction and verification responsibilities. */
@@ -161,6 +244,7 @@ static void text_view_boundary(const XrXirSourceRequest *request,const char *sou
     XrXirCompileContext tiny=context;
     tiny.limits.frame_bytes=module->types->count-1;
     CHECK(xir_compile_view_module_boundary_input(&tiny,input,NULL)==XR_XIR_BUDGET);
+    text_access_graph(xr_xir_compile_artifact_context(result.checked),input,result.checked->checked_effects);
     CHECK(xir_compile_view_module_boundary_input(&context,input,NULL)==XR_XIR_OK);
     xr_compile_resources_release(context.resources);
     xr_xir_compile_source_result_free(&result);
@@ -1059,6 +1143,7 @@ int main(int argc,char **argv) {
         constructor_cancellation(&memory_request);
         text_view_leaf_flags();
         text_view_scan(&memory_request);
+        text_pointer_graph_budget(&memory_request);
         text_view_boundary(&memory_request,
             "fn sample()->i64 {var data:Array<i64>=[1,2,3]\n"
             "var outer:Slice<i64>=data[:]; var part:Slice<i64>=outer[1:3]; return part[0]}\n"
@@ -1067,6 +1152,11 @@ int main(int argc,char **argv) {
             "fn pick(values:Slice<i64>)->i64 {return values[0]}\n"
             "fn sample()->i64 {var data:Array<i64>=[1,2,3]\n"
             "var outer:Slice<i64>=data[:]; var part:Slice<i64>=outer[1:3]; return pick(part)}\n"
+            "print(sample())\n");
+        text_view_boundary(&memory_request,
+            "fn sample()->i64 {var data:Array<i64>=[1,2,3];var other=1\n"
+            "const bump=fn()->i64 {other=other+1;return other}\n"
+            "const part:Slice<i64>=data[1:3];const n=part[0];return n+bump()}\n"
             "print(sample())\n");
         text_static_string_conversions(memory_request);
         for(uint32_t child=0;child<3;++child) class_method_index_program(&memory_request,child);

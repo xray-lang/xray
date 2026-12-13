@@ -263,10 +263,13 @@ static XrXirStatus view_root_walk(ViewRootCheck *c,bool captures,XrCompileReques
     }
     return XR_XIR_OK;
 }
+struct XirViewRootResolver { ViewRootCheck check; uint8_t *flags; bool busy; };
 /* Only the enclosing module boundary can lend its pointer-inclusive flags.
  * The graph, capture replay and concrete roots always come from this input. */
 static XrXirStatus view_roots_check(const XrXirCompileContext *context,XirEffectInput input,
-    const uint8_t *flags,XrXirViewRootVisitor visitor,void *user,XrXirDiagnostic *diagnostic) {
+    const uint8_t *flags,XrXirViewRootVisitor visitor,void *user,XrXirDiagnostic *diagnostic,
+    XirViewRootResolver *prepared) {
+    if (prepared && (flags || visitor || user)) return XR_XIR_BAD_STRUCTURE;
     const XrXirModule *module=input.module;const XrXirConstruction *construction=input.construction;
     if (!xir_compile_context_valid(context) || !module || !module->function_count || !module->functions) return XR_XIR_BAD_STRUCTURE;
     XrXirStatus status=xir_receive_poll(input.control);
@@ -300,11 +303,18 @@ static XrXirStatus view_roots_check(const XrXirCompileContext *context,XirEffect
     if (status==XR_XIR_OK) status=view_root_walk(&c,true,input.control);
     if (status==XR_XIR_OK) status=view_root_walk(&c,false,input.control);
     if (diagnostic && status!=XR_XIR_OK) {*diagnostic=c.location;diagnostic->status=status;}
-    view_root_set_drop(&c,&c.captured);xr_compile_resources_free(c.meta);xr_compile_resources_free(c.edges);
+    view_root_set_drop(&c,&c.captured);
+    if (status==XR_XIR_OK && prepared) {
+        /* Only transfer the owned immutable graph. Symbolic replay rebuilds
+         * its own capture set and starts with a fresh diagnostic location. */
+        prepared->check=c;prepared->flags=owned;
+        return XR_XIR_OK;
+    }
+    xr_compile_resources_free(c.meta);xr_compile_resources_free(c.edges);
     xr_compile_resources_free(owned);return status;
 }
 XR_FUNC XrXirStatus xir_compile_view_roots_verified(const XrXirCompileContext *context,XirEffectInput input,XrXirViewRootVisitor visitor,void *user,XrXirDiagnostic *diagnostic) {
-    return view_roots_check(context,input,NULL,visitor,user,diagnostic);
+    return view_roots_check(context,input,NULL,visitor,user,diagnostic,NULL);
 }
 
 #include "xxir_view_root_resolver.inc.c"
