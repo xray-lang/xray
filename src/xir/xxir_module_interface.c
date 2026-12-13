@@ -64,8 +64,10 @@ static XrXirStatus interface_set(ModuleInterface *context, XrSHA256Context *hash
     return XR_XIR_OK;
 }
 
-static bool interface_scalar(XrXirType type) {
-    return type == XR_XIR_BOOL || type == XR_XIR_RUNE || xr_xir_type_is_number(type);
+/* String has one stable built-in identity regardless of the backing storage
+ * or literal pool. Passing modes, loans and state access are checked separately. */
+static bool interface_builtin(XrXirType type) {
+    return type == XR_XIR_STRING || type == XR_XIR_BOOL || type == XR_XIR_RUNE || xr_xir_type_is_number(type);
 }
 
 /* A constructed type number is local to this check. Encode the shape and
@@ -75,7 +77,7 @@ static bool interface_signature_type(XrSHA256Context *hash, const XrXirTypes *ty
     XrXirType type, bool result) {
     bool array = xr_xir_type_is_array(types, type);
     XrXirType element = array ? xr_xir_array_element(types, type) : type;
-    if (!interface_scalar(element) && !(result && !array && type == XR_XIR_UNIT)) return false;
+    if (!interface_builtin(element) && !(result && !array && type == XR_XIR_UNIT)) return false;
     interface_integer(hash, array);
     interface_integer(hash, element);
     return true;
@@ -122,7 +124,7 @@ static XrXirStatus interface_state_set(ModuleInterface *interface, XirModuleEffe
         if (slot->module >= declarations->module_count || !name->name_length ||
             !name->name || name->slot != term->identity) { status = XR_XIR_BAD_STRUCTURE; break; }
         XrXirType type = slot->mutable ? xr_xir_cell_element(interface->checked->module.types, slot->type) : slot->type;
-        if (!interface_scalar(type)) { status = XR_XIR_UNSUPPORTED; break; }
+        if (!interface_builtin(type)) { status = XR_XIR_UNSUPPORTED; break; }
         const XrXirSourceModule *owner = &declarations->modules[slot->module];
         XrSHA256Context entry;
         xr_sha256_init(&entry);

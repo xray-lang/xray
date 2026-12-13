@@ -817,7 +817,8 @@ static void module_scalar_inputs(const XrXirSourceRequest *request, XrModuleOver
     static const struct { const char *type, *literal; } scalars[] = {
         {"i8", "1"}, {"i16", "1"}, {"i32", "1"}, {"i64", "1"},
         {"u8", "1"}, {"u16", "1"}, {"u32", "1"}, {"u64", "1"},
-        {"f32", "1.5"}, {"f64", "1.5"}, {"rune", "'a'"}, {"bool", "true"}
+        {"f32", "1.5"}, {"f64", "1.5"}, {"rune", "'a'"}, {"bool", "true"},
+        {"string", "\"text\""}
     };
     enum { SCALARS = sizeof(scalars) / sizeof(scalars[0]) };
     /* Only one type varies in each family. The adapter does not use probe.
@@ -871,8 +872,10 @@ static void module_array_inputs(const XrXirSourceRequest *request, XrModuleOverl
         "export fn probe(arg:Array<f64>)->bool{return true}",
         "export fn probe(arg:Array<rune>)->bool{return true}",
         "export fn probe(arg:Array<bool>)->bool{return true}",
+        "export fn probe(arg:Array<string>)->bool{return true}",
         "export fn probe(arg:bool)->Array<i64>{return [1]}",
         "export fn probe(arg:bool)->Array<u8>{return [1]}",
+        "export fn probe(arg:bool)->Array<string>{return [\"x\"]}",
     };
     enum { COUNT = sizeof(probes) / sizeof(*probes) };
     const char *names[] = {leaf_id, adapter_id};
@@ -982,7 +985,8 @@ static void module_interface_fingerprints(const char *stdlib_path) {
     CHECK(!memcmp(&leaf_inputs, &changed, sizeof(changed)));
     request.entry_path = entry;
 
-    enum { BODY_EDIT, EXPORT_ORDER, LABEL_ORDER, RESULT_TYPE, SLOT_READ, OTHER_SLOT_READ };
+    enum { BODY_EDIT, EXPORT_ORDER, LABEL_ORDER, RESULT_TYPE, SLOT_READ, OTHER_SLOT_READ,
+        TEXT_SLOT, OTHER_TEXT_SLOT };
     const struct { const char *source; bool same; } revisions[] = {
         [BODY_EDIT] = {"var bias: i64 = 2\nvar offset: i64 = 2\n"
          "export fn combine(left: i64, right: i64) -> i64 { return left + right + 1 }\n"
@@ -1001,6 +1005,12 @@ static void module_interface_fingerprints(const char *stdlib_path) {
          "export fn identity(value: bool) -> bool { return value }\n", false},
         [OTHER_SLOT_READ] = {"var bias: i64 = 2\nvar offset: i64 = 2\n"
          "export fn combine(left: i64, right: i64) -> i64 { return left + offset }\n"
+         "export fn identity(value: bool) -> bool { return value }\n", false},
+        [TEXT_SLOT] = {"var bias: string = \"ab\"\nvar offset: string = \"ab\"\n"
+         "export fn combine(left: i64, right: i64) -> i64 { return left + len(bias) }\n"
+         "export fn identity(value: bool) -> bool { return value }\n", false},
+        [OTHER_TEXT_SLOT] = {"var bias: string = \"ab\"\nvar offset: string = \"ab\"\n"
+         "export fn combine(left: i64, right: i64) -> i64 { return left + len(offset) }\n"
          "export fn identity(value: bool) -> bool { return value }\n", false},
     };
     XrFingerprint read_effect = {0};
@@ -1023,7 +1033,7 @@ static void module_interface_fingerprints(const char *stdlib_path) {
          * unless the intermediary's checked interface actually changes. */
         bool same_adapter = !memcmp(&adapter_inputs.surface, &changed.surface, sizeof(digest));
         if (i == BODY_EDIT || i == LABEL_ORDER || i == RESULT_TYPE) CHECK(same_adapter);
-        if (i == SLOT_READ || i == OTHER_SLOT_READ) CHECK(!same_adapter);
+        if (i == SLOT_READ || i == OTHER_SLOT_READ || i == TEXT_SLOT || i == OTHER_TEXT_SLOT) CHECK(!same_adapter);
         XIR_OK(one_module_input(&request, &edit, 1, main_id, &changed, NULL));
         CHECK((memcmp(&main_inputs.input, &changed.input, sizeof(digest)) == 0) == same_adapter);
         if (i == BODY_EDIT || i == LABEL_ORDER) {
@@ -1035,19 +1045,36 @@ static void module_interface_fingerprints(const char *stdlib_path) {
             XIR_OK(xir_source_module_interface(&request, &edit, 1, adapter_id, &digest, NULL));
             CHECK(!memcmp(adapter.bytes, digest.bytes, sizeof(adapter.bytes)));
         }
-        if (i == SLOT_READ) read_effect = digest;
-        if (i == OTHER_SLOT_READ) CHECK(memcmp(read_effect.bytes, digest.bytes, sizeof(digest.bytes)) != 0);
+        if (i == SLOT_READ || i == TEXT_SLOT) read_effect = digest;
+        if (i == OTHER_SLOT_READ || i == OTHER_TEXT_SLOT)
+            CHECK(memcmp(read_effect.bytes, digest.bytes, sizeof(digest.bytes)) != 0);
     }
 
     XrFingerprint preserved = original;
     changed = main_inputs;
     CHECK(one_module_input(&request, NULL, 0, missing_id, &changed, NULL) == XR_XIR_UNRESOLVED);
     CHECK(!memcmp(&main_inputs, &changed, sizeof(changed)));
-    /* The requested scalar surface remains available when an import exposes
-     * more than is representable. Never publish an incomplete input hash. */
     const char unrelated_export[] = "export fn combine(left:i64,right:i64)->i64{return left+right}\n"
         "export fn other()->string{return \"text\"}\n";
-    XrModuleOverlayInput incomplete = {authority, "leaf.xr", leaf, unrelated_export, sizeof(unrelated_export) - 1};
+    XrModuleOverlayInput text_edit = {authority, "leaf.xr", leaf, unrelated_export, sizeof(unrelated_export) - 1};
+    XirModuleInputs text_before[3], text_after[3];
+    XIR_OK(xir_source_module_inputs(&request, &text_edit, 1, order, 3, text_before, NULL));
+    const char text_revision[] = "export fn combine(left:i64,right:i64)->i64{return left+right}\n"
+        "export fn other()->string{return \"replacement\"}\n";
+    text_edit.text = text_revision;
+    text_edit.length = sizeof(text_revision) - 1;
+    XIR_OK(xir_source_module_inputs(&request, &text_edit, 1, order, 3, text_after, NULL));
+    for (size_t i = 0; i < 3; ++i) {
+        CHECK(!memcmp(&text_before[i].surface, &text_after[i].surface, sizeof(XrFingerprint)));
+        CHECK((memcmp(&text_before[i].input, &text_after[i].input, sizeof(XrFingerprint)) != 0)
+            == (strcmp(order[i], leaf_id) == 0));
+    }
+    /* A default expression is additional interface information. Keep the
+     * valid String export and prove its sibling prevents partial publication. */
+    const char with_default[] = "export fn combine(left:i64,right:i64)->i64{return left+right}\n"
+        "export fn other()->string{return \"text\"}\n"
+        "export fn additional(arg:string=\"a\")->string{return arg}\n";
+    XrModuleOverlayInput incomplete = {authority, "leaf.xr", leaf, with_default, sizeof(with_default) - 1};
     XIR_OK(xir_source_module_interface(&request, &incomplete, 1, adapter_id, &direct, NULL));
     CHECK(!memcmp(&adapter, &direct, sizeof(adapter)));
     CHECK(one_module_input(&request, &incomplete, 1, adapter_id, &changed, NULL) == XR_XIR_UNSUPPORTED);
@@ -1080,12 +1107,25 @@ static void module_interface_fingerprints(const char *stdlib_path) {
     CHECK(xir_source_module_interface(&request, NULL, 0, unsupported_id, &preserved, NULL) == XR_XIR_UNSUPPORTED);
     CHECK(!memcmp(original.bytes, preserved.bytes, sizeof(original.bytes)));
 
-    const char *unsupported_exports[] = {"export fn value() -> string { return \"text\" }\n",
-        "export fn value(input:Array<Array<i64>>)->bool{return true}\n",
+    const char *string_exports[] = {"export fn value() -> string { return \"text\" }\n",
         "export fn value(input:Array<string>)->bool{return true}\n",
+        "export fn value()->Array<string>{return [\"x\"]}\n"};
+    for (size_t i = 0; i < sizeof(string_exports) / sizeof(*string_exports); ++i) {
+        const char *text = string_exports[i];
+        XrModuleOverlayInput edit = {authority, "unsupported.xr", unsupported, text, strlen(text)};
+        XIR_OK(xr_xir_compile_source_check_overlay(&request, &edit, 1, &accepted, NULL, NULL));
+        xr_xir_compile_source_result_free(&accepted);
+        XIR_OK(xir_source_module_interface(&request, &edit, 1, unsupported_id, &direct, NULL));
+        XIR_OK(one_module_input(&request, &edit, 1, unsupported_id, &changed, NULL));
+        CHECK(!memcmp(&direct, &changed.surface, sizeof(direct)));
+    }
+    const char *unsupported_exports[] = {
+        "export fn value(input:Array<Array<i64>>)->bool{return true}\n",
+        "export fn value(input:Array<Array<string>>)->bool{return true}\n",
+        "export fn value(input:ref Array<string>)->bool{return true}\n",
+        "export fn value()->Array<Array<string>>{return [[\"x\"]]}\n",
         "export fn value(input:ref Array<i64>)->bool{return true}\n",
         "export fn value(input:move Array<i64>)->bool{return true}\n",
-        "export fn value()->Array<string>{return [\"x\"]}\n",
         "var data:Array<i64>=[1]\nexport fn value(input:Array<i64>)->i64{return data[0]}\n",
         "export const value: i64 = 42\n", "export fn value(input: i64=42) -> i64 { return input }\n"};
     for (size_t i = 0; i < sizeof(unsupported_exports) / sizeof(*unsupported_exports); ++i) {
