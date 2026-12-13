@@ -978,9 +978,14 @@
     "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] Failure.Bad\n"
   },
   "defer_replaced_error": {
-    "exit": 0,
-    "stdout": "true true\nordinary 420 true\n",
-    "stderr": ""
+    "exit": 1,
+    "stdout": "true\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "defer_replaced_error_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] Failure.Bad(\"old é\u0000界\", 23)\n"
   },
   "task_replaced_error": {
     "exit": 1,
@@ -989,18 +994,48 @@
   },
   "rethrow_saved_error": {
     "exit": 0,
-    "stdout": "42 42 413\n",
+    "stdout": "42 42\n",
     "stderr": ""
+  },
+  "rethrow_saved_error_null": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0413: null value unwrapped at {source}:18:11-18:11\n"
+  },
+  "rethrow_saved_error_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] Failure.Bad(\"old é\u0000界\", 23)\n"
+  },
+  "rethrow_task_error_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] Failure.Bad(\"old é\u0000界\", 23)\n"
   },
   "rethrow_task_error": {
     "exit": 0,
     "stdout": "42\n",
     "stderr": ""
   },
+  "rethrow_class_error_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] Failure.Bad(Mark(value: 42))\n"
+  },
   "rethrow_class_error": {
     "exit": 0,
     "stdout": "42\n42\ntrue true\n",
     "stderr": ""
+  },
+  "rethrow_union_error_failure": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] Failure.Bad(\"old é\u0000界\", 23)\n"
+  },
+  "rethrow_union_error_other": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] Other.Empty\n"
   },
   "rethrow_union_error": {
     "exit": 0,
@@ -1013,7 +1048,7 @@
     },
     "exit": 1,
     "stdout": "",
-    "stderr": "XR_RUN_6002: value operation rejected (status 13, task failure contains a non-Sendable error) at {source}:4:28-4:28\n"
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] UnsafeFailure.Empty\n"
   },
   "rethrow_unsafe_local": {
     "set_env": {
@@ -1021,7 +1056,7 @@
     },
     "exit": 1,
     "stdout": "",
-    "stderr": "XR_RUN_6002: value operation rejected (status 13, task failure contains a non-Sendable error) at {source}:4:28-4:28\n"
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] UnsafeFailure.Unsafe(Local(value: 42))\n"
   },
   "assert_panics": {
     "exit": 1,

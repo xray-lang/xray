@@ -14,10 +14,10 @@ fn unsafeWorker() -> i64 {
 }
 
 fn run() {
-    try {
+    {
         const task = go unsafeWorker()
         print(await task)
-    } catch panic (p) { print("forbidden", p.code) }
+    }
 }
 
 run()

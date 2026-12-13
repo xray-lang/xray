@@ -14,11 +14,9 @@ fn fail(n: i64) throws(Failure) -> i64 {
 }
 
 fn recover() -> i64 {
-    try { return fail(0) }
-    catch (e: Failure) { return -1 }
-    catch panic (p) {
-        if (p.code != 420 || p.replacedError == null) { return -2 }
-        try { throw p.replacedError! }
+    try { return fail(1) }
+    catch (original) {
+        try { throw original }
         catch (e: Failure) {
             return match (e) { Failure.Bad { info: x } => x.value, }
         }
