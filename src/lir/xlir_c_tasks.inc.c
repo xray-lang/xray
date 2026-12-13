@@ -38,9 +38,10 @@ static bool c_compact_task(const LirC *c, uint32_t id) {
     return (c->seen[id - 1] & LIR_C_COMPACT_STEP) != 0;
 }
 
-/* A landed instruction transfers directly to its failure successor. A
- * failed step returns to its driver. Synchronous activations without a
- * landing retire their own Frame before the caller observes the status. */
+/* A landed instruction transfers directly to its failure successor.
+ * A step without a landing may still be on its caller's C stack. Retire
+ * its active frame before letting the caller observe the failure. A
+ * parked frame stays with the continuation until it resumes or drops. */
 static void c_leave_pending(LirC *c, const char *indent) {
     if (c->task_live && c->task_owner_slots)
         c_format(c, "%sif (xrl_owners.temporary) xrt_native_task_local_owners_drop(&xrl_owners);\n", indent);
@@ -50,14 +51,8 @@ static void c_leave_pending(LirC *c, const char *indent) {
         c_format(c, "%sgoto xrl_driven_failure%" PRIu32 ";\n", indent, c->leave_edge);
         return;
     }
-    if (c_compact_task(c, c->function.id))
-        c_format(c, "%sout->step = (XrtTaskStep){.failed=true}; out->slow = true; return 0;\n", indent);
-    else if (c_task_step(c, c->function.id))
-        c_format(c, "%sreturn (XrtTaskStep){.failed=true};\n", indent);
-    else {
-        c->pending_return = true;
-        c_format(c, "%sgoto xrl_pending;\n", indent);
-    }
+    c->pending_return = true;
+    c_format(c, "%sgoto xrl_pending;\n", indent);
 }
 static bool c_task_root_adapter(const LirC *c, uint32_t id);
 /* Code the root runs synchronously outside every task: the startup entry,
@@ -2897,10 +2892,11 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         if (c_task_spilled(c,id,c->task_pc) && xr_lir_task_handle(f->values[id-1].type) &&
             !xr_lir_internal_task_borrowed(&f->values[id-1]))
             c_format(c,"    if (frame) frame->v%u = 0;\n    xrt_native_task_release(v%u,%u);\n",id,id,site);
-    c_values_leave(c,site);
     c_format(c,"    if (xrt_native_scope_finish_status(v%u,dependency,%u)) {\n",group,site);
     c_leave_pending(c,"      ");
-    c_text(c,"    }\n    return (XrtTaskStep){.result=dependency};\n");
+    c_text(c,"    }\n");
+    c_values_leave(c,site);
+    c_text(c,"    return (XrtTaskStep){.result=dependency};\n");
 leave:
     c_format(c,"xrl_scope_leave%u: ;\n",group);
     c_format(c, "    { void *scope_frame = frame; XrtTaskHandle wait = xrt_native_scope_poll(v%" PRIu32

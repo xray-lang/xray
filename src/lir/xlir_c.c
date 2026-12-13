@@ -1875,7 +1875,11 @@ static void c_status_entry(LirC *c) {
 /* Only the status is live on this return. A byte-returning INVOKE must
  * select its failure edge without publishing a success value. */
 static void c_pending_return(LirC *c) {
-    if (c->view.error && !c_error_twin(c, c->function.id)) c_text(c, "    return UINT8_C(1);\n");
+    if (c_compact_task(c, c->function.id))
+        c_text(c, "    out->step = (XrtTaskStep){.failed=true}; out->slow = true; return 0;\n");
+    else if (c_task_step(c, c->function.id))
+        c_text(c, "    return (XrtTaskStep){.failed=true};\n");
+    else if (c->view.error && !c_error_twin(c, c->function.id)) c_text(c, "    return UINT8_C(1);\n");
     else if (c->view.result == XR_LIR_UNIT || c_values_owned_type(c, c->view.result) ||
         c_slice_type(c, c->view.result)) c_text(c, "    return;\n");
     else if (!c->runtime) c_text(c, "    return 0;\n");
@@ -3761,9 +3765,9 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
                 c_text(c,"    { XrlDirectStepResult xrl_returned = {.value=");
                 c_value(c,v->operands[0]); c_text(c,".f0, .second="); c_value(c,v->operands[0]);
                 c_text(c,".f1, .ready=true};\n");
-                c_values_leave(c,0);
                 c_text(c,"      if (!xrl_result_out)");
                 c_managed_leave(c, "XRT_MANAGED_ARGUMENT", 0);
+                c_values_leave(c,0);
                 c_text(c,
                     "      *xrl_result_out = xrl_returned; return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE}}; }\n");
                 return;
@@ -3777,9 +3781,9 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
                 c_text(c, ", .ok="); c_value(c, v->operands[0]); c_text(c, ".f1");
             }
             c_text(c, ", .ready=true};\n");
-            c_values_leave(c, 0);
             c_text(c, "      if (!xrl_result_out)");
             c_managed_leave(c, "XRT_MANAGED_ARGUMENT", 0);
+            c_values_leave(c, 0);
             c_text(c,
                 "      *xrl_result_out = xrl_returned;\n"
                 "      return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE}}; }\n");
@@ -4207,10 +4211,12 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_FAIL_RETURN:
             /* A first step can fail before it parks. Return that failure to
              * the calling step so its recovery edge runs, just as on resume. */
-            c_values_leave(c, 0);
             if (c_task_step(c, c->function.id) || c_compact_task(c, c->function.id))
                 c_leave_pending(c, "    ");
-            else c_pending_return(c);
+            else {
+                c_values_leave(c, 0);
+                c_pending_return(c);
+            }
             break;
         default:
             XR_CHECK(false, "C instruction passed admission");
