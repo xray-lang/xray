@@ -635,9 +635,9 @@ static void *source_query_append(SourceContext *ctx, const void *array, uint32_t
     if (grown && grown != array) source_retire_array(ctx,array);
     return grown;
 }
-/* Only expression rows have no outstanding element borrows. Both producers
- * fill the new slot immediately, root refinement saves numeric indices, and
- * snapshots copy the final table after construction. */
+/* Expression refinement and call observations retain indices. No producer
+ * borrows an expression, reference or selection across another append to
+ * that table. Snapshots copy the final rows after construction. */
 static XrXirSourceExpression *source_query_expression_slot(SourceContext *ctx) {
     const XrXirSourceExpression *old = ctx->query.expressions;
     XrXirSourceExpression *records = source_array_append(ctx, old, &ctx->query.expression_count,
@@ -646,6 +646,24 @@ static XrXirSourceExpression *source_query_expression_slot(SourceContext *ctx) {
     ctx->query.expressions = records;
     if (old && old != records) source_release_private((void *)old);
     return &records[ctx->query.expression_count - 1];
+}
+static XrXirSourceReference *source_query_reference_slot(SourceContext *ctx) {
+    const XrXirSourceReference *old = ctx->query.references;
+    XrXirSourceReference *records = source_array_append(ctx, old, &ctx->query.reference_count,
+        &ctx->reference_capacity, sizeof(*records));
+    if (!records) return NULL;
+    ctx->query.references = records;
+    if (old && old != records) source_release_private((void *)old);
+    return &records[ctx->query.reference_count - 1];
+}
+static XrXirSourceRange *source_query_selection_slot(SourceContext *ctx) {
+    const XrXirSourceRange *old = ctx->syntax.references;
+    XrXirSourceRange *records = source_array_append(ctx, old, &ctx->syntax.reference_count,
+        &ctx->syntax_reference_capacity, sizeof(*records));
+    if (!records) return NULL;
+    ctx->syntax.references = records;
+    if (old && old != records) source_release_private((void *)old);
+    return &records[ctx->syntax.reference_count - 1];
 }
 static XrXirSourceRange source_query_range(SourceContext *ctx, AstNode *node, const char *name) {
     XrXirSourceRange range = {ctx->module, 0, 0, 0, 0};
@@ -722,12 +740,11 @@ static void source_query_binding_type(SourceContext *ctx, SourceName *symbol) {
 static bool source_query_reference(SourceContext *ctx, AstNode *node, SourceName *binding,
     SourceName *target, XrXirSourceAccess access) {
     if (!binding || !target || !binding->declaration || !target->declaration) return true;
-    XrXirSourceReference *records = source_query_append(ctx, ctx->query.references,
-        &ctx->query.reference_count, &ctx->reference_capacity, sizeof(*records));
-    if (!records) return false;
-    ctx->query.references = records;
-    XrXirSourceReference *record = &records[ctx->query.reference_count - 1];
+    /* Name scanning may poll the request. Resolve the reserved row afterwards. */
+    if (!source_query_reference_slot(ctx)) return false;
+    uint32_t reference=ctx->query.reference_count-1;
     XrXirSourceRange selection=source_query_token_range(ctx,node);
+    XrXirSourceReference *record=(XrXirSourceReference *)&ctx->query.references[reference];
     /* Variable leaves carry a start token but need no parser-owned end span. */
     *record = (XrXirSourceReference) {node && node->type==AST_VARIABLE ? selection : source_query_range(ctx,node,NULL),
         binding->declaration,target->declaration,access};

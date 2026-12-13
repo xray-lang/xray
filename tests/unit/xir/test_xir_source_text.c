@@ -473,6 +473,52 @@ static void core_expression_snapshot(const XrXirSourceRequest *request) {
     xr_xir_compile_source_result_free(&result);
     text_physical_zero();
 }
+static void reference_growth_snapshot(const XrXirSourceRequest *request) {
+    /* A constraint, ordinary reads and selected calls share reference
+     * ordinals with syntax selections across the first growth. */
+    char source[] =
+        "interface Echo { echo(v:i64)->i64 }\n"
+        "fn invoke<T:Echo>(value:T)->i64{return value.echo(1)}\n"
+        "fn ping(v:i64)->i64{return v}\nfn probe(n:i64)->i64{\n"
+        " const total=ping(n)+ping(n)+ping(n)+ping(n)+ping(n)+ping(n)+ping(n)+ping(n)+ping(n)\n"
+        " assert(total>0)\n return total\n}\nprint(probe(3))\n";
+    XrXirSourceResult result={0};
+    CHECK(text_check(request,NULL,source,sizeof(source)-1,text_limits(),&result)==XR_XIR_OK);
+    memset(source,'?',sizeof(source));
+    xr_xir_compile_artifact_free(result.checked);result.checked=NULL;
+    const XrXirSourceView *view=xr_xir_compile_source_snapshot_view(result.snapshot);
+    const XrXirSourceSyntaxView *syntax=xr_xir_compile_source_snapshot_syntax(result.snapshot);
+    CHECK(view && view->complete && syntax && view->reference_count==syntax->reference_count);
+    unsigned constraints=0,calls=0,reads=0;
+    bool early=false,late=false;
+    for (uint32_t i=0;i<view->reference_count;++i) {
+        const XrXirSourceReference *ref=&view->references[i];
+        XrXirSourceRange token=syntax->references[i];
+        CHECK(ref->target && ref->target<=view->declaration_count);
+        const char *name=view->declarations[ref->target-1].name;
+        CHECK(name && ref->declaration==ref->target && token.module==ref->range.module);
+        if (ref->access==XR_XIR_SOURCE_TYPE_USE) {
+            CHECK(!strcmp(name,"Echo") && token.line==2 && token.column==13 && token.end_column==17);
+            ++constraints;
+        }
+        if (token.line!=5) continue;
+        CHECK(token.end_line==5 && token.module==0);
+        if (ref->access==XR_XIR_SOURCE_CALL) {
+            CHECK(!strcmp(name,"ping") && calls<9 && token.column==14+(int)calls*8);
+            CHECK(token.end_column==token.column+4);
+            if (i<16) early=true;
+            else late=true;
+            ++calls;
+        } else {
+            CHECK(ref->access==XR_XIR_SOURCE_READ && !strcmp(name,"n") && reads<9);
+            CHECK(token.column==19+(int)reads*8 && token.end_column==token.column+1);
+            ++reads;
+        }
+    }
+    CHECK(constraints==1 && calls==9 && reads==9 && early && late);
+    xr_xir_compile_source_result_free(&result);
+    text_physical_zero();
+}
 static void text_facts(const XrXirSourceResult *result, const char *path) {
     const XrXirSourceView *view = xr_xir_compile_source_snapshot_view(result->snapshot);
     CHECK(view && view->complete && view->diagnostic.status == XR_XIR_OK);
@@ -1664,6 +1710,7 @@ int main(int argc,char **argv) {
         private_literal_types(&memory_request);
         library_admission_cases(&request);
         core_expression_snapshot(&memory_request);
+        reference_growth_snapshot(&memory_request);
         dependency_snapshot_cases(&memory_request);
         debug_snapshot_cases(&memory_request);
         constructor_cancellation(&memory_request);
