@@ -932,6 +932,34 @@ static void selective_lexical_facts(const XrXirSourceResult *result,const char *
     }
     CHECK(omitted==1 && retained==1);
 }
+/* Function, parameters and locals cross the first four name blocks. The
+ * outer binding remains visible after the nested return and scope exit. */
+static const char scoped_names[] =
+    "fn choose(n:i64,flag:bool)->i64 {\n"
+    " var value=n\n if(flag) {\n  var value=n+1\n  var inside=value\n  return inside\n }\n"
+    " var after=value\n return after\n}\n";
+static void scoped_name_facts(const XrXirSourceResult *result,const char *path) {
+    const XrXirSourceView *view=xr_xir_compile_source_snapshot_view(result->snapshot);
+    CHECK(path && result->checked && view && view->complete);
+    uint32_t outer=0,inner=0;
+    for (uint32_t i=0;i<view->declaration_count;++i) {
+        const XrXirSourceDeclaration *decl=&view->declarations[i];
+        if (strcmp(decl->name,"value")) continue;
+        CHECK(decl->kind==XR_XIR_SOURCE_BINDING && decl->type.known && decl->type.type==XR_XIR_I64);
+        if (decl->range.line==2) { CHECK(!outer);outer=decl->id; }
+        else { CHECK(!inner && decl->range.line==4);inner=decl->id; }
+    }
+    CHECK(outer && inner && outer!=inner);
+    unsigned reads=0;
+    for (uint32_t i=0;i<view->reference_count;++i) {
+        const XrXirSourceReference *ref=&view->references[i];
+        if (ref->declaration!=inner && ref->declaration!=outer) continue;
+        CHECK(ref->access==XR_XIR_SOURCE_READ && ref->target==ref->declaration);
+        CHECK(ref->range.line==(ref->declaration==inner ? 5 : 8));
+        reads|=ref->declaration==inner ? 1u : 2u;
+    }
+    CHECK(reads==3);
+}
 static void text_allocations(const XrXirSourceRequest *request,const char *source,size_t length,
     void (*facts)(const XrXirSourceResult *,const char *)) {
     size_t sites = 0; XrCompileResourceStats required = {0};
@@ -1454,6 +1482,7 @@ int main(int argc,char **argv) {
             "fn repeated(n:i64)->i64{\n for(var i=0;i<n;add(n,n,n,n,n,n)){break}\n"
             " return add(n,n,n,n,n,n)\n}\nprint(repeated(7))\n";
         text_allocations(&request,repeated,sizeof(repeated)-1,repeated_argument_facts);
+        text_allocations(&request,scoped_names,sizeof(scoped_names)-1,scoped_name_facts);
         static const char fixed[] =
             "fn change(a:[i64;17])->[i64;17]{var b=a;b[16]=-42;return b}\n"
             "fn folded()->i64{const a:[i64;17]=[1;17];const b=change(a);return a[16]+b[16]+len(b)}\n"
@@ -1518,6 +1547,7 @@ int main(int argc,char **argv) {
         dependency_snapshot_cases(&memory_request);
         debug_snapshot_cases(&memory_request);
         constructor_cancellation(&memory_request);
+        text_cancellation(&memory_request,scoped_names,sizeof(scoped_names)-1,"Scoped names");
         static const char callable[]="fn keep(cb:fn()->i64){}\n";
         text_cancellation(&memory_request,callable,sizeof(callable)-1,"Callable query");
         text_view_leaf_flags();

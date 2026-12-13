@@ -106,6 +106,8 @@ typedef struct SourceContext {
     uint32_t fresh_iterator;
     XrXirSourceDiagnostic diagnostic;
     SourceMemory *memory,*retired_arrays;
+    SourceName *name_block;
+    uint8_t name_used, name_capacity;
     XrXirConstruction *construction;
     bool view_normalized;
     SourceSemanticEnvironment **semantic_output;
