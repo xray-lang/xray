@@ -2322,7 +2322,7 @@ XRAY_API void xrt_native_cleanup_class_read_release(const XrtManagedHeader *owne
 /* A managed receiver pins the verified immutable slot throughout the access. */
 XR_FUNC XrtManagedStatus xrt_class_protected_slot_borrow(const XrtManagedHeader *receiver, const XrtValuePlan *plan,
     uint32_t field, XrtManagedHeader **slot) {
-    if (!slot || *slot) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(slot && !*slot, "a protected field has an empty borrow destination");
     const XrtValuePlan *selected = NULL;
     const void *location = NULL;
     XrtManagedStatus status = xrt_class_field_borrow(receiver, plan, field, &selected, &location);
@@ -2348,7 +2348,8 @@ static XrtManagedStatus guarded_snapshot_finish(XrtManagedStatus status, const X
 XR_FUNC XrtManagedStatus xrt_guarded_slot_read(const XrtManagedHeader *receiver, const XrtValuePlan *plan,
     uint32_t field, uint32_t release_field, uint32_t nested, bool counted, uint32_t source, int64_t *output) {
     XrtManagedHeader *slot = NULL;
-    XrtManagedStatus status = output ? xrt_class_protected_slot_borrow(receiver, plan, field, &slot) : XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(output, "a guarded read has a scalar destination");
+    XrtManagedStatus status = xrt_class_protected_slot_borrow(receiver, plan, field, &slot);
     if (status == XRT_MANAGED_OK) status = protected_i64_snapshot(slot, output);
     return guarded_snapshot_finish(status, receiver, plan, release_field, nested, counted, source);
 }

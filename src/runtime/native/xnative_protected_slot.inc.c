@@ -48,7 +48,10 @@ static bool protected_slot_storage(const XrtManagedOps *ops) {
 }
 static XrtManagedStatus protected_slot_create(XrtManagedOps *ops, XrtValueKind kind, int64_t initial,
     XrtManagedHeader *payload, XrtManagedHeader **empty) {
-    if (!empty || *empty || !protected_slot_storage(ops)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(empty && !*empty, "a protected slot constructor has an empty destination");
+    /* The opaque storage plan is shared by multiple payload kinds. Check
+     * the actual binding before treating its storage as a protected cell. */
+    if (!protected_slot_storage(ops)) return XRT_MANAGED_ARGUMENT;
     if (payload && !xrt_managed_retain(payload)) return XRT_MANAGED_REFCOUNT;
     /* The cell is built in a pending allocation and placed only when complete;
      * an abort retires the payload it already owns. */
@@ -102,7 +105,8 @@ static void protected_slot_end_read(XrtProtectedSlot *cell) {
 }
 XR_FUNCDEF XrtManagedStatus xrt_protected_owner_snapshot(XrtManagedHeader *owner, XrtValueKind kind,
     XrtManagedHeader **empty) {
-    if (!empty || *empty || !protected_owner_kind(kind)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(empty && !*empty, "a protected snapshot has an empty destination");
+    if (!protected_owner_kind(kind)) return XRT_MANAGED_ARGUMENT;
     XrtManagedStatus status = protected_slot_claim(owner, kind, false);
     if (status != XRT_MANAGED_OK) return status;
     XrtProtectedSlot *cell = (XrtProtectedSlot *)owner;
@@ -113,7 +117,7 @@ XR_FUNCDEF XrtManagedStatus xrt_protected_owner_snapshot(XrtManagedHeader *owner
     return status;
 }
 XR_FUNCDEF XrtManagedStatus xrt_protected_i64_begin_read(XrtManagedHeader *owner, XrtProtectedI64Read *empty) {
-    if (!empty || empty->owner || empty->value) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(empty && !empty->owner && !empty->value, "a protected read starts with an empty claim");
     XrtManagedStatus status = protected_slot_claim(owner, XRT_VALUE_I64, false);
     if (status == XRT_MANAGED_OK) *empty = (XrtProtectedI64Read){owner, &((XrtProtectedSlot *)owner)->payload.scalar};
     return status;
@@ -125,7 +129,7 @@ XR_FUNCDEF void xrt_protected_i64_end_read(XrtProtectedI64Read *read) {
     protected_slot_end_read(cell);
 }
 XR_FUNCDEF XrtManagedStatus xrt_protected_i64_begin_write(XrtManagedHeader *owner, XrtProtectedI64Write *empty) {
-    if (!empty || empty->owner || empty->value) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(empty && !empty->owner && !empty->value, "a protected write starts with an empty claim");
     XrtManagedStatus status = protected_slot_claim(owner, XRT_VALUE_I64, true);
     if (status == XRT_MANAGED_OK) *empty = (XrtProtectedI64Write){owner, &((XrtProtectedSlot *)owner)->payload.scalar};
     return status;

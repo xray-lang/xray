@@ -14,6 +14,7 @@
 #include "runtime/native/xnative_array_backing.h"
 #include "runtime/native/xnative_capture_backing.h"
 #include "slot_support.h"
+#include "proven_rejection.h"
 #include "base/xmalloc.h"
 #include "shared/xnative_declaration.h"
 #include "os/os_thread.h"
@@ -188,6 +189,8 @@ static void protected_owner_snapshots(Fixture *f, XrtManagedOps *ops) {
     const int64_t sample = 42;
     OK(SLOT_INTO(f->frame, 3, xrt_array_backing_i64_create(&f->types, &sample, 1, 1, &slot_out)));
     XrtManagedHeader *array = borrow(f, 3), *empty = NULL;
+    REJECT_PROVEN("a protected slot constructor has an empty destination",
+        xrt_protected_i64_create(ops, 19, &array));
     STATUS(SLOT_INTO(f->frame, 4, xrt_protected_owner_create(ops, XRT_VALUE_STRING, array, &slot_out)), XRT_MANAGED_ARGUMENT);
     STATUS(SLOT_INTO(f->frame, 4, xrt_protected_owner_create(f->types.string, XRT_VALUE_ARRAY_I64, array, &slot_out)), XRT_MANAGED_ARGUMENT);
     atomic_store(&f->audit.remaining, 0);
@@ -198,6 +201,8 @@ static void protected_owner_snapshots(Fixture *f, XrtManagedOps *ops) {
     XrtManagedHeader *slot = borrow(f, 3);
     CHECK(xr_signed_rc_read(&array->references) == -1);
     OK(xrt_managed_publish(f->billing, slot));
+    REJECT_PROVEN("a protected snapshot has an empty destination",
+        xrt_protected_owner_snapshot(slot, XRT_VALUE_ARRAY_I64, &array));
     XrtProtectedI64Write denied = {0};
     STATUS(xrt_protected_i64_begin_write(slot, &denied), XRT_MANAGED_ARGUMENT);
     STATUS(xrt_protected_owner_snapshot(slot, XRT_VALUE_STRING, &empty), XRT_MANAGED_ARGUMENT);
@@ -269,6 +274,8 @@ static void overlapping_cell_reads(void) {
     XrtProtectedI64Read third = {0};
     OK(xrt_protected_i64_begin_read(number, &third));
     CHECK(*third.value == 19);
+    REJECT_PROVEN("a protected read starts with an empty claim",
+        xrt_protected_i64_begin_read(number, &third));
     xrt_protected_i64_end_read(&third);
     XrtProtectedI64Write writer = {0};
     STATUS(xrt_protected_i64_begin_write(number, &writer), XRT_MANAGED_ARGUMENT);
@@ -279,7 +286,8 @@ static void overlapping_cell_reads(void) {
     CHECK(writer.owner == number);
     XrtProtectedI64Read denied = {0};
     STATUS(xrt_protected_i64_begin_read(number, &denied), XRT_MANAGED_ARGUMENT);
-    STATUS(xrt_protected_i64_begin_write(number, &writer), XRT_MANAGED_ARGUMENT);
+    REJECT_PROVEN("a protected write starts with an empty claim",
+        xrt_protected_i64_begin_write(number, &writer));
     CHECK(!denied.owner && !denied.value);
     *writer.value += 4;
     xrt_protected_i64_end_write(&writer);
@@ -702,7 +710,15 @@ static void tagged_json_captures(void) {
     puts("sealed JSON captures select live arms and retire after creator release");
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
+    if (argc == 2 && rejection_probe(argv[1])) {
+        overlapping_cell_reads();
+        return 1;
+    }
+#endif
+    (void)argv;
+    CHECK(argc == 1);
     overlapping_cell_reads();
     identity_cells(); cross_root_cell_guard(); creator_retirement(); owned_environment_context(); failures_and_pending(); actual_payload_quota(); empty_and_deep_environments();
     tagged_json_captures();
