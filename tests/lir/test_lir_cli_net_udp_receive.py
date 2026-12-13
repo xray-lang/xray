@@ -35,7 +35,7 @@ fn observe() {
     time.sleep(30)
     assert(child.poll() == null)
     child.cancel()
-    assert(child.awaitResult().ordinal == 3)
+    assert(child.awaitResult().ordinal == 2)
     assert(runtime.finalizerCount() == base)
 }
 fn acknowledge(conn: net.NetConn, host: string, port: i64) {

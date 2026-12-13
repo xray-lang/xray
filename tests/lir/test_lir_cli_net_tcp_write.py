@@ -142,7 +142,7 @@ def drive(xray, source, workspace, env, mode, native):
         elif mode == "cancel":
             assert 0 < len(received) < 16 * 1024 * 1024, len(received)
             assert received.count(165) == len(received), len(received)
-            assert result.stdout == b"3\n", result.stdout
+            assert result.stdout == b"2\n", result.stdout
             print(f"{'native' if native else 'register'} cancelled after {len(received)} peer bytes", flush=True)
         else:
             assert received == bytes([255, 128, 0, 65, 66, 0]), received

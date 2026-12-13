@@ -42,8 +42,8 @@ def main():
         check_native(timer, b"1\n42\n", b"1\n-1\n", atomic_count=1, ordinary_spawn="xrt_native_task_spawn_owned_status")
         run([binary, "run", serial], b"42\n", XRAY_WORKERS="2")
         # The root cancels the already resumed worker during its atomic loop.
-        check_native(checkpoint, b"3\n", None, atomic_count=0)
-        run([binary, "run", checkpoint], b"3\n", XRAY_WORKERS="2")
+        check_native(checkpoint, b"2\n", None, atomic_count=0)
+        run([binary, "run", checkpoint], b"2\n", XRAY_WORKERS="2")
 
 
 if __name__ == "__main__":

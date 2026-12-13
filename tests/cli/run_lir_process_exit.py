@@ -109,12 +109,14 @@ print(9)
 fn refusesExit() { os.exit(17) }
 
 @test
-fn keepsRunning() { assertEqual(2 + 2, 4) }
+fn keepsRunning() { print("continued"); expectEqual(2 + 2, 4) }
 """)
     result = stage("test-owner", [binary, "test", denied])
-    output = result[1] + result[2]
-    assert result[0] == 1 and b"XR_RUN_6021: this execution has no receiving binding" in output, result
-    assert b"1 passed, 1 failed" in output, result
+    # An unbound process exit is fatal. No next test or suite report may run.
+    assert result == (1, b"", b"XR_RUN_6021: this execution has no receiving binding at unknown source\n"), result
+    isolated = stage("test-next", [binary, "test", denied, "--filter", "keepsRunning"])
+    assert isolated[0] == 0 and b"continued\n" in isolated[1], isolated
+    assert b"1 passed, 0 failed, 1 skipped" in isolated[1] + isolated[2], isolated
     const = write("ctfe.xr", """import os
 fn processExit() -> i64 {
     os.exit(17)

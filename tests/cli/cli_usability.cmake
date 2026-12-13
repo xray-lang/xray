@@ -72,7 +72,7 @@ add_test(NAME test_cli_test_jobs
         ProgramTestCommand.test_file_jobs_console_owns_diagnostics_in_serial_file_order
         ProgramTestCommand.test_cancelled_file_jobs_keep_prior_report
         ProgramTestCommand.test_file_jobs_keep_string_and_integer_records_whole
-        ProgramTestCommand.test_file_jobs_broken_stdout_does_not_hold_record_lock)
+        ProgramTestCommand.test_file_jobs_broken_stdout_is_fatal_before_report_publication)
 set_tests_properties(test_cli_test_jobs PROPERTIES
     TIMEOUT 120 PROCESSORS 2 LABELS "cli;vm;concurrency;test-role")
 endif()
