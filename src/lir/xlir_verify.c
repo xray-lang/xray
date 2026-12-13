@@ -1043,6 +1043,8 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_RUNE_FROM_I64:
             return v->type == XR_LIR_RUNE && a == XR_LIR_I64;
         case XR_LIR_RUNE_IS_LETTER:
+        case XR_LIR_RUNE_IS_NUMBER:
+        case XR_LIR_RUNE_IS_ALPHANUMERIC:
         case XR_LIR_RUNE_IS_WHITESPACE:
             return v->type == XR_LIR_I1 && a == XR_LIR_RUNE;
         case XR_LIR_RUNE_ORDINAL:

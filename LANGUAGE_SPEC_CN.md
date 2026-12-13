@@ -6966,10 +6966,12 @@ BigInt 使用 `123n` 字面量或 `i64.toBigInt()`；JSON 使用 `JSON.parse<T>`
 |--|--|--|
 | `toString()` | `() -> string` | 返回单 Unicode scalar 字符串 |
 | `toUInt32()` | `() -> u32` | 返回 Unicode scalar code point |
-| `isLetter()` | `() -> bool` | 是否为 Unicode 字母 |
-| `isNumber()` | `() -> bool` | 是否为 Unicode 数字 |
-| `isAlphanumeric()` | `() -> bool` | 是否为字母或数字 |
+| `isLetter()` | `() -> bool` | 是否属于 Unicode 字母类别 `L` |
+| `isNumber()` | `() -> bool` | 是否属于 Unicode 数字类别 `N`（`Nd`、`Nl`、`No`） |
+| `isAlphanumeric()` | `() -> bool` | 是否属于 `L` 或 `N` |
 | `isWhitespace()` | `() -> bool` | 是否为空白字符 |
+
+前三个分类方法按 Unicode 17.0.0 的 `General_Category` 判断单个码点。例如，`'7'`（`Nd`）、`'Ⅰ'`（`Nl`）和 `'²'`（`No`）的 `isNumber()` 和 `isAlphanumeric()` 均为 `true`。组合标记和符号均不属于 `L` 或 `N`。这些方法不改变数值字面量的词法规则，`Ⅰ` 和 `²` 不能用作十进制数位。
 
 `rune` 是独立原始类型，不继承整数方法；需要码点时显式使用 `toUInt32()`。 `toUInt32()`／`i64(c)` 返回完整码点，不失败、不分配、不挂起；`toString()`／`string(c)` 产生拥有式 UTF-8，U+0000 保留长度为 1 的 NUL 字节。
 

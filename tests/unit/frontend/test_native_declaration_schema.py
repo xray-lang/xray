@@ -488,7 +488,7 @@ class StringBuilder {
                     self.assertNotEqual(target.stat().st_mtime_ns, expected[relative][1], relative)
 
     def test_scalar_complete_contracts_and_fail_closed_mutations(self):
-        for stem, identity, total, admitted in [('f64',13,12,10),('bool',14,2,2),('rune',15,6,4)]:
+        for stem, identity, total, admitted in [('f64',13,12,10),('bool',14,2,2),('rune',15,6,6)]:
             source = (ROOT / 'stdlib/types' / (stem+'.xr')).read_text(encoding='utf-8')
             header, members = schema.parse_source(source, self.prelude)
             self.assertEqual((identity,stem,()),header[:3])
@@ -509,6 +509,10 @@ class StringBuilder {
             ('rune','toString() -> string','ref toString() -> string'),
             ('rune','isWhitespace() -> bool','isWhitespace() -> i64'),
             ('rune','isLetter() -> bool','isLetter() -> i64'),
+            ('rune','isNumber() -> bool','isNumber() -> i64'),
+            ('rune','isAlphanumeric() -> bool','isAlphanumeric() -> i64'),
+            ('rune','RUNE_IS_NUMBER allocation=no_heap','RUNE_IS_NUMBER allocation=may_heap'),
+            ('rune','RUNE_IS_ALPHANUMERIC allocation=no_heap','RUNE_IS_ALPHANUMERIC allocation=may_heap'),
             ('rune','RUNE_IS_LETTER allocation=no_heap','RUNE_IS_LETTER allocation=may_heap'),
             ('rune','RUNE_IS_WHITESPACE allocation=no_heap','RUNE_IS_WHITESPACE allocation=may_heap'),
         ]

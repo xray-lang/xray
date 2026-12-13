@@ -1,0 +1,37 @@
+fn number(value: rune) -> bool {
+    return value.isNumber()
+}
+
+fn alphanumeric(value: rune) -> bool {
+    return value.isAlphanumeric()
+}
+
+fn report(value: rune) {
+    print(value.isLetter(), number(value), alphanumeric(value))
+}
+
+var calls = 0
+fn nextRune() -> rune {
+    calls += 1
+    return '²'
+}
+
+const roman = comptime ('Ⅰ'.isNumber())
+const superscript = comptime alphanumeric('²')
+const combining = comptime number('\u{0301}')
+const symbol = comptime ('+'.isAlphanumeric())
+print(roman, superscript, combining, symbol)
+print(nextRune().isNumber(), calls)
+print(nextRune().isAlphanumeric(), calls)
+report('7')
+report('٧')
+report('Ⅰ')
+report('²')
+report('\u{1FBF9}')
+report('四')
+report('λ')
+report('\u{0301}')
+report('\u{20DD}')
+report('+')
+report('😀')
+report('\u{10FFFF}')

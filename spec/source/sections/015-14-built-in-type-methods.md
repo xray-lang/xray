@@ -72,10 +72,12 @@ order: 015
 |--|--|--|
 | `toString()` | `() -> string` | 返回单 Unicode scalar 字符串 |
 | `toUInt32()` | `() -> u32` | 返回 Unicode scalar code point |
-| `isLetter()` | `() -> bool` | 是否为 Unicode 字母 |
-| `isNumber()` | `() -> bool` | 是否为 Unicode 数字 |
-| `isAlphanumeric()` | `() -> bool` | 是否为字母或数字 |
+| `isLetter()` | `() -> bool` | 是否属于 Unicode 字母类别 `L` |
+| `isNumber()` | `() -> bool` | 是否属于 Unicode 数字类别 `N`（`Nd`、`Nl`、`No`） |
+| `isAlphanumeric()` | `() -> bool` | 是否属于 `L` 或 `N` |
 | `isWhitespace()` | `() -> bool` | 是否为空白字符 |
+
+前三个分类方法按 Unicode 17.0.0 的 `General_Category` 判断单个码点。例如，`'7'`（`Nd`）、`'Ⅰ'`（`Nl`）和 `'²'`（`No`）的 `isNumber()` 和 `isAlphanumeric()` 均为 `true`。组合标记和符号均不属于 `L` 或 `N`。这些方法不改变数值字面量的词法规则，`Ⅰ` 和 `²` 不能用作十进制数位。
 
 `rune` 是独立原始类型，不继承整数方法；需要码点时显式使用 `toUInt32()`。 `toUInt32()`／`i64(c)` 返回完整码点，不失败、不分配、不挂起；`toString()`／`string(c)` 产生拥有式 UTF-8，U+0000 保留长度为 1 的 NUL 字节。
 
@@ -476,10 +478,12 @@ This section summarizes the methods, signatures, and behavior of each built-in t
 |--|--|--|
 | `toString()` | `() -> string` | return a one-Unicode-scalar string |
 | `toUInt32()` | `() -> u32` | return the Unicode scalar code point |
-| `isLetter()` | `() -> bool` | whether the scalar is a Unicode letter |
-| `isNumber()` | `() -> bool` | whether the scalar is a Unicode number |
-| `isAlphanumeric()` | `() -> bool` | whether the scalar is a letter or number |
+| `isLetter()` | `() -> bool` | whether the scalar belongs to Unicode category `L` |
+| `isNumber()` | `() -> bool` | whether the scalar belongs to Unicode category `N` (`Nd`, `Nl`, or `No`) |
+| `isAlphanumeric()` | `() -> bool` | whether the scalar belongs to `L` or `N` |
 | `isWhitespace()` | `() -> bool` | whether the scalar is whitespace |
+
+These three classification methods use the scalar's Unicode 17.0.0 `General_Category`. For example, `'7'` (`Nd`), `'Ⅰ'` (`Nl`), and `'²'` (`No`) all return `true` for both `isNumber()` and `isAlphanumeric()`. Combining marks and symbols belong to neither `L` nor `N`. These predicates do not change the lexical rules for numeric literals. Neither `Ⅰ` nor `²` can serve as a decimal digit.
 
 `rune` is an independent primitive type and does not inherit integer methods; use `toUInt32()` explicitly when the code point is needed. `toUInt32()` / `i64(c)` return the complete code point without failure, allocation or suspension. `toString()` / `string(c)` produce owned UTF-8; U+0000 preserves one NUL byte with length one.
 

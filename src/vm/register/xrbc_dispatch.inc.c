@@ -345,6 +345,14 @@ XR_RBC_CASE(RUNE_IS_LETTER) {
     XR_RBC_REG(XR_RBC_A()) = xrt_native_rune_is_letter(XR_RBC_REG(XR_RBC_B()), XR_RBC_SOURCE());
     XR_RBC_NEXT();
 }
+XR_RBC_CASE(RUNE_IS_NUMBER) {
+    XR_RBC_REG(XR_RBC_A()) = xrt_native_rune_is_number(XR_RBC_REG(XR_RBC_B()), XR_RBC_SOURCE());
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(RUNE_IS_ALPHANUMERIC) {
+    XR_RBC_REG(XR_RBC_A()) = xrt_native_rune_is_alphanumeric(XR_RBC_REG(XR_RBC_B()), XR_RBC_SOURCE());
+    XR_RBC_NEXT();
+}
 XR_RBC_CASE(RUNE_IS_WHITESPACE) {
     XR_RBC_REG(XR_RBC_A()) = xrt_native_rune_is_whitespace(XR_RBC_REG(XR_RBC_B()), XR_RBC_SOURCE());
     XR_RBC_NEXT();

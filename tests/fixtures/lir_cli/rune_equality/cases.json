@@ -41,6 +41,23 @@
     "stdout": "true false\ntrue 1\ntrue true false false false\ntrue true true true true\nfalse false false false\ntrue true true false\nfalse false false false false\n",
     "stderr": ""
   },
+  "number": {
+    "exit": 0,
+    "stdout": "true true false false\ntrue 1\ntrue 2\nfalse true true\nfalse true true\nfalse true true\nfalse true true\nfalse true true\ntrue false true\ntrue false true\nfalse false false\nfalse false false\nfalse false false\nfalse false false\nfalse false false\n",
+    "stderr": ""
+  },
+  "number_arity": {
+    "source_error": ":1:13: error: scalar method requires its exact admitted ordinary declaration"
+  },
+  "alphanumeric_receiver": {
+    "source_error": ":1:12: error: string member has no admitted value-operation contract"
+  },
+  "number_decimal_nl": {
+    "source_error": ":1:8: error: expected ')' after argument list"
+  },
+  "number_decimal_no": {
+    "source_error": ":1:8: error: expected ')' after argument list"
+  },
   "equality": {
     "exit": 0,
     "stdout": "true\ntrue\nfalse\nfalse\ntrue\nfalse\n1\n2\n",

@@ -7026,10 +7026,12 @@ This section summarizes the methods, signatures, and behavior of each built-in t
 |--|--|--|
 | `toString()` | `() -> string` | return a one-Unicode-scalar string |
 | `toUInt32()` | `() -> u32` | return the Unicode scalar code point |
-| `isLetter()` | `() -> bool` | whether the scalar is a Unicode letter |
-| `isNumber()` | `() -> bool` | whether the scalar is a Unicode number |
-| `isAlphanumeric()` | `() -> bool` | whether the scalar is a letter or number |
+| `isLetter()` | `() -> bool` | whether the scalar belongs to Unicode category `L` |
+| `isNumber()` | `() -> bool` | whether the scalar belongs to Unicode category `N` (`Nd`, `Nl`, or `No`) |
+| `isAlphanumeric()` | `() -> bool` | whether the scalar belongs to `L` or `N` |
 | `isWhitespace()` | `() -> bool` | whether the scalar is whitespace |
+
+These three classification methods use the scalar's Unicode 17.0.0 `General_Category`. For example, `'7'` (`Nd`), `'Ⅰ'` (`Nl`), and `'²'` (`No`) all return `true` for both `isNumber()` and `isAlphanumeric()`. Combining marks and symbols belong to neither `L` nor `N`. These predicates do not change the lexical rules for numeric literals. Neither `Ⅰ` nor `²` can serve as a decimal digit.
 
 `rune` is an independent primitive type and does not inherit integer methods; use `toUInt32()` explicitly when the code point is needed. `toUInt32()` / `i64(c)` return the complete code point without failure, allocation or suspension. `toString()` / `string(c)` produce owned UTF-8; U+0000 preserves one NUL byte with length one.
 

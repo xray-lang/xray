@@ -260,12 +260,14 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
             with self.subTest(source=source[:80]), self.assertRaises(ValueError):
                 inventory.collect_native_declaration(ROOT, self.path, source, "stdlib", "array")
 
-    def test_rune_letter_predicate(self) -> None:
-        row, = [row for row in inventory.collect_native_types(ROOT) if
-                row["namespace"] == "rune" and row["name"] == "isLetter"]
-        self.assertEqual((row["native_type_id"], row["native_member_id"], row["signature"],
-                          row["operation"], row["xir_admitted"]),
-                         (15, 3, "(): bool", "RUNE_IS_LETTER", True))
+    def test_rune_predicates(self) -> None:
+        rows = inventory.collect_native_types(ROOT)
+        for member, name in enumerate(("isLetter", "isNumber", "isAlphanumeric", "isWhitespace"), 3):
+            with self.subTest(name=name):
+                row, = [row for row in rows if row["namespace"] == "rune" and row["name"] == name]
+                self.assertEqual((row["native_type_id"], row["native_member_id"], row["signature"],
+                                  row["operation"], row["xir_admitted"]),
+                                 (15, member, "(): bool", "RUNE_IS_" + name[2:].upper(), True))
 
     def test_combined_container_and_scalar_owners(self) -> None:
         entries = inventory.collect_native_types(ROOT)

@@ -15,7 +15,7 @@
 #include "../base/xmalloc.h"
 #include "../base/xchecks.h"
 #include "../base/xunicode.h"
-#include "../shared/xr_unicode_letter.h"
+#include "../shared/xr_unicode_number.h"
 #include <limits.h>
 
 _Static_assert(sizeof(XrXirValue) == 16, "scalar boundary size");
@@ -25,6 +25,18 @@ _Static_assert(offsetof(XrXirValue, payload) == 8, "scalar payload offset");
 XrXirRunStatus xr_xir_rune_is_letter(int64_t payload, int64_t *output) {
     if (!output || !xr_xir_rune_payload_valid(payload)) return XR_XIR_RUN_BAD_ARGUMENT;
     *output = xr_unicode_rune_is_letter((uint32_t)payload) ? 1 : 0;
+    return XR_XIR_RUN_OK;
+}
+
+XrXirRunStatus xr_xir_rune_is_number(int64_t payload, int64_t *output) {
+    if (!output || !xr_xir_rune_payload_valid(payload)) return XR_XIR_RUN_BAD_ARGUMENT;
+    *output = xr_unicode_rune_is_number((uint32_t)payload) ? 1 : 0;
+    return XR_XIR_RUN_OK;
+}
+
+XrXirRunStatus xr_xir_rune_is_alphanumeric(int64_t payload, int64_t *output) {
+    if (!output || !xr_xir_rune_payload_valid(payload)) return XR_XIR_RUN_BAD_ARGUMENT;
+    *output = xr_unicode_rune_is_alphanumeric((uint32_t)payload) ? 1 : 0;
     return XR_XIR_RUN_OK;
 }
 
