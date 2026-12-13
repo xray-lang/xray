@@ -2850,7 +2850,8 @@ static void managed_root(void *context) {
         if (!managed_ok(xrt_managed_slot_drop(frame,0))) return;
         if (!slot_text(frame, 0, "continued",9)) return;
     }
-    if (!managed_ok(xrt_managed_frame_leave(root,frame))) return; ++call->after;
+    if (!managed_ok(xrt_managed_frame_leave(root,frame))) return;
+    ++call->after;
 }
 static void managed_scopes(void) {
     XrtLocationOwner *map = locations("fixed-execution.xr");
@@ -3092,7 +3093,8 @@ static void string_binding_root(void *context) {
         xr_signed_rc_read(&suffix->references) == 1 && !memcmp(text->bytes, "abzabz", 6));
     XrtBillingStats stats = xrt_billing_owner_stats(call->billing);
     CHECK(stats.allocations == before && !stats.fail_after);
-    if (!managed_ok(xrt_managed_frame_leave(root, frame))) return; ++call->completed;
+    if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
+    ++call->completed;
 }
 static void managed_string_bindings(void) {
     XrtLocationOwner *map = locations("string-binding.xr");
@@ -3132,9 +3134,11 @@ static void state_string_root(void *context, XrtModuleState *state) {
     if (!slot_text(frame, 0, "state",5)) return;
     XrtManagedHeader *first = NULL;
     if (!managed_ok(xrt_managed_slot_borrow(frame,0,&first))) return;
-    if (!managed_ok(xrt_module_begin(state,0))) return; XrtModuleRef *reference = NULL;
+    if (!managed_ok(xrt_module_begin(state,0))) return;
+    XrtModuleRef *reference = NULL;
     if (!managed_ok(xrt_module_construct(state,0,&first,&reference))) return;
-    if (!managed_ok(xrt_module_publish(reference))) return; if (!managed_ok(xrt_module_ready(state,0))) return;
+    if (!managed_ok(xrt_module_publish(reference))) return;
+    if (!managed_ok(xrt_module_ready(state,0))) return;
     XrtExternalOwner source; if (!managed_ok(xrt_module_external_owner(reference,0,&source))) return;
     if (!managed_ok(xrt_place_copy_replace((XrtPlace){.frame=frame,.slot=1,.nulls=XRT_PLACE_NONNULL},
         (XrtPlace){.external=&source,.nulls=XRT_PLACE_NONNULL},NULL))) return;
