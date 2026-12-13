@@ -24,10 +24,8 @@ fn run(n: i64) {
 }
 
 fn main() {
-    try { run(2) } catch panic { print("unexpected") }
-    try { run(-1) } catch panic { print("unexpected") }
-    try { run(1) } catch panic (p) { print("caught", p.code) }
-    try { run(0) } catch panic (p) { print("caught", p.code) }
+    run(2)
+    run(-1)
 }
 
 main()

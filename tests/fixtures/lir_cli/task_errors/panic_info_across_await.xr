@@ -7,12 +7,10 @@ fn relay(n: i64) -> i64 {
     var b = go slow(5)
     var out = 0
     match (a.awaitResult()) {
-        TaskResult.Success { value: v } => { out = v },
-        TaskResult.Panic { info } => {
-            var x = await b
-            print(x)
-            print(info.code)
-            out = 2
+        TaskResult.Success { value: v } => {
+            const x = await b
+            assert(x == 6)
+            out = v
         },
         _ => { out = 1 },
     }
@@ -22,9 +20,4 @@ fn main() {
     print(relay(1))
     print(relay(0))
 }
-// The tasks start inside a recovery boundary, so a panic reaches its observer.
-try {
-    main()
-} catch panic {
-    print("unreachable")
-}
+main()

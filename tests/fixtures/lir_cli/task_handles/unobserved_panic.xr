@@ -1,14 +1,12 @@
-// Borrowing a handle without awaiting it leaves its panic unobserved. The task
-// starts inside a recovery boundary; outside one its panic would end the
-// program at once.
-fn boom() -> i64 {
+fn boom(ready: Receiver<i64>) -> i64 {
+    ready.recv()
     var a = [1]
     return a[5]
 }
 fn ignore(task: Task<i64>) -> i64 { return 1 }
-try {
-    var task = go boom()
+{
+    const (release, ready) = Channel<i64>(1)
+    var task = go boom(ready)
     print(ignore(task))
-} catch panic {
-    print("unreachable")
+    release.send(1)
 }

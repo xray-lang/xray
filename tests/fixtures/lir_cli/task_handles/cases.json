@@ -1,6 +1,19 @@
 {
-  "recovered_discarded_mixed_panic": {"exit": 1, "stdout": "7\n", "stderr": "[Unobserved Panic] task #1 (fail), result 420 at {source}:7:5\n    panic at {source}:3:25\n[Uncaught Panic] E0420: division by zero\n"},
-  "recovered_typed_worker_exit_observation": {"exit": 0, "stdout": "index-job:completed\ndelivery-job:offline\nrefresh-job:panic\nmaintenance-job:cancelled\n", "stderr": ""},
+  "recovered_discarded_mixed_panic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "recovered_discarded_mixed_panic_normal": {
+    "exit": 0,
+    "stdout": "21\n7\n",
+    "stderr": ""
+  },
+  "recovered_typed_worker_exit_observation": {
+    "exit": 0,
+    "stdout": "index-job:completed\ndelivery-job:offline\nmaintenance-job:cancelled\n",
+    "stderr": ""
+  },
   "reject_forwarded_nonescaping": {"source_error": ":14:11: error: E0398: parameter 'cb' cannot escape through a task or generator. Declare 'cb: escaping fn(...)'"},
   "scoped_forwarded_callback": {"exit": 0, "stdout": "42\n74\n", "stderr": ""},
   "cancel_forwarded_callback": {
@@ -54,7 +67,11 @@
   "borrowed_await": {"exit": 0, "stdout": "8\n108\n7\n", "stderr": ""},
   "borrowed_cancel": {"exit": 1, "stdout": "", "stderr": "[Uncaught Cancellation] at {source}:10:1-10:1\n"},
   "borrowed_cleanup": {"exit": 0, "stdout": "work\ncleanup\ncleanup\ndone\n", "stderr": ""},
-  "borrowed_cleanup_panic": {"exit": 0, "stdout": "cleanup\ncaught\n", "stderr": ""},
+  "borrowed_cleanup_panic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 5 (length 1)\n"
+  },
   "borrowed_discard": {"exit": 0, "stdout": "work\ndone\n", "stderr": ""},
   "borrowed_suspend": {"exit": 0, "stdout": "10\n", "stderr": ""},
   "borrowed_timeout": {"exit": 0, "stdout": "9\n9\n-1\n", "stderr": ""},
@@ -75,13 +92,30 @@
   "module_task_read": {"lowering_error": ":4:20: observable module task storage is not supported by LIR lowering yet"},
   "returned_handle": {"lowering_error": ":3:4: task owner returned from a function is not supported by LIR lowering yet"},
   "typed_parameter": {"exit": 0, "stdout": "1\n", "stderr": "[Unobserved Error] task #1 (fail), result 0 at {source}:5:5\n"},
-  "typed_direct_observation": {"exit": 0, "stdout": "42\nsecond\nworker panic\ncancelled\n", "stderr": ""},
+  "typed_direct_observation": {
+    "exit": 0,
+    "stdout": "42\nsecond\ncancelled\n",
+    "stderr": ""
+  },
+  "typed_direct_observation_fatal": {
+    "exit": 1,
+    "stdout": "42\nsecond\n",
+    "stderr": "[Uncaught Panic] E0445: worker panic\n    at {raw_source}:6:22\n"
+  },
   "typed_wrong_error": {"source_error": ":9:19: error: expression cannot satisfy its declared type"},
   "typed_worker_argument": {"exit": 0, "stdout": "1\n", "stderr": "[Unobserved Error] task #1 (fail), result 1 at {source}:5:11\n"},
-  "typed_worker_exit_observation": {"exit": 1, "stdout": "index-job:completed\ndelivery-job:offline\n", "stderr": "[Uncaught Panic] E0445: worker panic\n    at {raw_source}:6:22\n"},
+  "typed_worker_exit_observation": {
+    "exit": 1,
+    "stdout": "index-job:completed\ndelivery-job:offline\n",
+    "stderr": "[Uncaught Panic] E0445: worker panic\n    at {raw_source}:6:22\n"
+  },
   "typed_worker_wrong_error": {"source_error": ":9:33: error: expression cannot satisfy its declared type"},
   "typed_indirect_argument": {"lowering_error": ":6:11: typed Task formals require a direct call"},
-  "unobserved_panic": {"exit": 1, "stdout": "1\n", "stderr": "[Unobserved Panic] task #1 (boom), result 0 at {source}:10:9\n    panic at {source}:6:5\nXR_RUN_6002: value operation rejected (status 6) at {source}:6:5-6:5\n"},
+  "unobserved_panic": {
+    "exit": 1,
+    "stdout": "1\n",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 5 (length 1)\n"
+  },
   "worker_argument": {"exit": 0, "stdout": "mixed\n40\n9\n9\n4\n", "stderr": ""},
   "worker_outlives_owner": {"exit": 0, "stdout": "launched\nreturned\n5\n", "stderr": ""}
 }

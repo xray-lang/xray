@@ -14,7 +14,6 @@ fn show(n: i64) {
         TaskResult.Error { error: e } => {
             print("error")
         },
-        TaskResult.Panic { info } => print(info.code),
         TaskResult.Cancelled => print("cancelled"),
     }
 }

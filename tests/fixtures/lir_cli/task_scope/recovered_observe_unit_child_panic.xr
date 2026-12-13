@@ -19,4 +19,4 @@ fn owner() {
     }
     print("unreachable owner")
 }
-try { owner() } catch panic (p) { print("caught", p.code, p.message) }
+owner()

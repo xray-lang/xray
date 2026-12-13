@@ -30,4 +30,4 @@ fn run() throws(net.NetError) -> i64 {
 }
 
 fn check() { print(try! run()) }
-try { check() } catch panic { print("unexpected") }
+check()

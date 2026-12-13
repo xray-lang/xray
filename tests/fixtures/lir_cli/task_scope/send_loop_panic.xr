@@ -17,7 +17,8 @@ fn receive(rx: Receiver<i64>) {
         _ => print(-1),
     }
     finishCleanup()
-    // The pending scope cancellation must prevent this day-long wait.
+    // The second send completes only after the marker is printed.
+    assert(rx.recvOr(-1) == 0)
     time.sleep(86400000)
     print(-2)
 }
@@ -28,15 +29,10 @@ fn owner() {
         go receive(rx)
         for (i in 0..3) {
             tx.send(i + 41)
+            tx.send(0)
             tx.close()
         }
     }
     print(-3)
 }
-// The owner runs inside a recovery boundary, so its panic unwinds the scope,
-// which cancels its member.
-try {
-    owner()
-} catch panic (p) {
-    print(p.message)
-}
+owner()

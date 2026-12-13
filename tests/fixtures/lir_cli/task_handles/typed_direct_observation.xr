@@ -22,7 +22,6 @@ fn observe(job: Task<i64, Failure>) {
                 }
             }
         },
-        TaskResult.Panic { info } => { print(info.message) },
         TaskResult.Cancelled => { print("cancelled") },
     }
 }
@@ -47,13 +46,7 @@ fn exercise(mode: i64) {
 fn main() {
     exercise(0)
     exercise(1)
-    exercise(2)
     exercise(3)
 }
 
-// The tasks start inside a recovery boundary, so a panic reaches its observer.
-try {
-    main()
-} catch panic {
-    print("unreachable")
-}
+main()

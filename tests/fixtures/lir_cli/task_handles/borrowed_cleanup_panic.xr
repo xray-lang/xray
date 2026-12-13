@@ -1,6 +1,3 @@
-// A borrowed task's panic raised from an await with a cleanup pending runs
-// the cleanup first. The task starts inside a recovery boundary, which takes
-// the rethrown panic.
 fn boom() {
     var a = [1]
     print(a[5])
@@ -9,10 +6,8 @@ fn join(task: Task<null>) {
     defer { print("cleanup") }
     await task
 }
-try {
+{
     var task = go boom()
     join(task)
     print("unreachable")
-} catch panic {
-    print("caught")
 }

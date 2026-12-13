@@ -20,7 +20,6 @@ fn diagnosticWatcher(name: string, job: Task<i64, Failure>, notices: Sender<stri
                 }
             }
         },
-        TaskResult.Panic { info: _ } => { notices.send(name + ":panic") },
         TaskResult.Cancelled => { notices.send(name + ":cancelled") },
     }
 }
@@ -47,8 +46,7 @@ fn observe(prefix: string, mode: i64) {
 fn main() {
     observe("index", 0)
     observe("delivery", 1)
-    observe("refresh", 2)
     observe("maintenance", 3)
 }
 
-try { main() } catch panic (p) { print("unexpected", p.code, p.message) }
+main()

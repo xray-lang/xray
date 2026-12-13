@@ -13,7 +13,6 @@ fn run(n: i64) {
     match (a.awaitResult()) {
         TaskResult.Success { value } => print("observed", value),
         TaskResult.Error { error } => print("observed error"),
-        TaskResult.Panic { info } => print("observed panic", info.code),
         _ => assert(false),
     }
     try { print(await a) } catch (e: Failure) {
@@ -26,9 +25,8 @@ fn run(n: i64) {
 }
 
 fn main() {
-    try { run(1) } catch panic { print("unexpected") }
-    try { run(-1) } catch panic { print("unexpected") }
-    try { run(0) } catch panic (p) { print("caught", p.code) }
+    run(1)
+    run(-1)
 }
 
 main()

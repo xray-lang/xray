@@ -7,7 +7,6 @@ fn example() {
     go fail(0)
     for (i in 0..2) { go noop() }
     time.sleep(35)
-    print(7)
 }
 
-try { example() } catch panic (p) { print("caught", p.code, p.message) }
+example()

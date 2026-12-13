@@ -5,9 +5,4 @@ fn parent() {
     scope { go child(); time.sleep(0) }
     print("unreachable")
 }
-// The tasks start inside a recovery boundary, so a panic reaches its observer.
-try {
-    parent()
-} catch panic (p) {
-    print(p.message)
-}
+parent()
