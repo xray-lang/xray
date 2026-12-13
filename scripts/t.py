@@ -178,6 +178,9 @@ T0_TESTS: Dict[str, Tuple[str, ...]] = {
     "test_lir_print": ("test_lir_print",),
     "test_lir_print_allocations": ("test_lir_print_allocations",),
     "test_lir_ownership_inventory_scope": (),
+    "test_lir_failure_matrix_driver": (),
+    "test_lir_step_failure_owners": ("xray",),
+    "native_runtime_failure_symbols": ("xray", "xray_native_runtime"),
     # Register bytecode and the VM that executes it.
     "register_vm": ("test_register_vm",),
     "register_vm_print": ("test_register_vm",),

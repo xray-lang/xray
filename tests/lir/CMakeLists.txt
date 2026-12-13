@@ -898,4 +898,6 @@ set_tests_properties(test_lir_c test_lir_c_faults test_lir_core test_lir_allocat
     test_lir_lower_allocations test_lir_ownership_inventory_scope test_lir_print test_lir_print_allocations
     PROPERTIES LABELS "unit;lir;fast" TIMEOUT 30)
 
+add_subdirectory(failure_matrix)
+
 xray_prepend_windows_asan_runtime_to_directory_tests()

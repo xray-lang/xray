@@ -1,0 +1,62 @@
+name: Task362 instrumented failure matrix
+
+on:
+  push:
+    branches: ['probe/task362-matrix/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  matrix:
+    name: Failure paths (Clang ASan, LSan, UBSan and paranoid)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      CC: clang
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONUTF8: '1'
+      ASAN_OPTIONS: abort_on_error=1:detect_leaks=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build the isolated CLI and observer
+        run: |
+          cmake -S . -G Ninja -B "$RUNNER_TEMP/matrix-build" -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_C_COMPILER=clang -DENABLE_ASAN=ON -DENABLE_UBSAN=ON -DXR_XIR_PARANOID=ON
+          cmake --build "$RUNNER_TEMP/matrix-build" --target xray_task362 --parallel 3
+          ctest --test-dir "$RUNNER_TEMP/matrix-build" --no-tests=error --output-on-failure \
+            -R '^test_lir_failure_matrix_driver$'
+      - name: Compare all 441 coordinates and verify refunds
+        run: |
+          python -B -X utf8 tests/lir/failure_matrix/run.py \
+            --build "$RUNNER_TEMP/matrix-build" --work "$RUNNER_TEMP/matrix-results" --jobs 2
+      - name: Record totals and require all passes
+        if: always()
+        shell: python
+        run: |
+          import json, os
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"]) / "matrix-results"
+          data = json.loads((root / "matrix.json").read_text(encoding="utf-8"))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as output:
+              print("### Failure matrix", os.environ["GITHUB_SHA"], file=output)
+              print(data["states"], file=output)
+          if data["total"] != 441 or data["states"] != {"PASS": 441}:
+              raise SystemExit("Missing or failed matrix coordinates")
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: failure-matrix-${{ github.sha }}
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/matrix-build/CMakeCache.txt
+            ${{ runner.temp }}/matrix-build/tests/lir/failure_matrix/private/xray_native_link_paths.h
+            ${{ runner.temp }}/matrix-results/**
+            !${{ runner.temp }}/matrix-results/**/guest
