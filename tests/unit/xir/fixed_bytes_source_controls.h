@@ -92,7 +92,7 @@ static void fixed_sendable_controls(const XrXirCompileContext *context) {
         node=original;
         if(attack==0)node.parameter_count=0;
         if(attack==1)node.parameter_count=65536;
-        if(attack==2)node.element=XR_XIR_I64;
+        if(attack==2)node.element=XR_XIR_I32;
         if(attack==3)node.parameters=&parameter;
         if(attack==4)node.result=XR_XIR_I64;
         if(attack==5)node.flags=1;
@@ -106,6 +106,8 @@ static void fixed_sendable_controls(const XrXirCompileContext *context) {
         CHECK(xr_xir_compile_type_markers_prove(context,&proof,type,XR_XIR_CONSTRAINT_SENDABLE)==XR_XIR_OK);
     }
     CHECK(xr_xir_compile_type_markers_prove(context,&proof,type,XR_XIR_CONSTRAINT_EQUAL)==XR_XIR_BAD_TYPE);
+    node.element=XR_XIR_I64;
+    CHECK(xr_xir_compile_type_markers_prove(context,&proof,type,XR_XIR_CONSTRAINT_SENDABLE)==XR_XIR_OK);
     CHECK(fixed_held(context)==held);
 }
 /* These are private negative probes over copies of real verified declarations,

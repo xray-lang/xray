@@ -32,6 +32,8 @@ typedef enum XrHirConversionRoot {
 } XrHirConversionRoot;
 typedef struct XrHirConversion {
     XrHirConversionOrigin origin;
+    /* For nullable injection the bound is the exact inner type. A distinct
+     * bound records the one checked ancestor view to form before SOME. */
     XrXirType source,target,declared_bound;
     XrHirConversionKind kind;
     XrHirConversionRoot root;
@@ -50,7 +52,7 @@ typedef struct XrHirInterfaceView {
 typedef struct XrHirConversionInput {
     XrHirConversionOrigin origin;
     XrXirType actual,expected;
-    bool has_expected,infer_result,inferred,argument_bound;
+    bool has_expected,infer_result,inferred,argument_bound,move_expression;
     /* Only an authenticated prelude JSON.value call may select a container. */
     bool explicit_json_value;
     /* Borrowed only during checking. Never infer this authority from an enum shape. */

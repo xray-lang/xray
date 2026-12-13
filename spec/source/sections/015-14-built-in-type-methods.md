@@ -363,14 +363,11 @@ print(len(empty))           // 0
 | `replace(s, replacement)` | 替换 |
 | `split(s, limit?)` | 分割 |
 
-### 14.15 `StringBuilder`
+### 14.15 构建字符串
 
-| 方法 | 说明 |
-|--|--|
-| `len(builder)` | 当前 rune 数量 |
-| `append(s)` | 追加并返回自身 |
-| `toString()` | 输出字符串 |
-| `clear()` | 清空并返回自身 |
+循环中可用 `result += part` 逐段追加。追加只更新目标变量的值，先前保存的字符串副本保持不变。已有 `Array<string>` 时，可用 `parts.join("")` 直接拼接各段，或用 `parts.join(separator)` 在相邻片段间插入分隔符。
+
+`StringBuilder` 是普通标识符。用户可以声明同名类，其构造和格式化遵循普通类规则。没有可见声明时，`StringBuilder()` 按未解析名称处理。
 
 ### 14.16 `PanicInfo`
 
@@ -767,14 +764,11 @@ The `datetime` module provides factory functions through `import datetime`: `now
 | `replace(s, replacement)` | replacement |
 | `split(s, limit?)` | split |
 
-### 14.15 `StringBuilder`
+### 14.15 Building Strings
 
-| Method | Description |
-|--|--|
-| `len(builder)` | current rune count |
-| `append(s)` | append and return self |
-| `toString()` | output string |
-| `clear()` | empty and return self |
+In a loop, use `result += part` to append one part at a time. Each append updates only the target variable and preserves earlier copies of the string. For an existing `Array<string>`, use `parts.join("")` to concatenate the parts or `parts.join(separator)` to insert a separator between adjacent parts.
+
+`StringBuilder` is an ordinary identifier. A user-defined class with that name follows the usual rules for construction and formatting. Without a visible declaration, `StringBuilder()` produces an unresolved name error.
 
 ### 14.16 `PanicInfo`
 

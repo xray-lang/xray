@@ -12,6 +12,7 @@ struct string {
     static fromUtf8Lossy(bytes: Slice<u8>) -> string
     // @native-operation STRING_FROM_RUNE allocation=may_heap failures=allocation,retain,limit ownership=owned
     static fromRune(value: rune) -> string
+    // @native-operation STRING_JOIN allocation=may_heap failures=allocation,retain,limit ownership=owned
     static join(parts: Array<string>, separator?: string) -> string
     // @native-operation STRING_CONTAINS allocation=no_heap failures=none ownership=owned
     contains(search: string) -> bool

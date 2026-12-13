@@ -783,8 +783,9 @@ static bool source_typed_body_finish(SourceContext *ctx) {
     return status==XR_XIR_OK || source_fail(ctx,NULL,status,"typed body has an unconsumed or unprojected use");
 }
 
-/* Ordinary and closure IDs are settled. Add one private companion for each
- * owned implicit base actually needed by a staged child. */
+/* Ordinary and closure IDs are settled. Implicit derived constructors
+ * and the implicit parents of staged children each need one private
+ * companion, including intermediate classes in either declaration order. */
 static bool source_class_implicit_stages(SourceContext *ctx,uint32_t *begin,uint32_t *end) {
     *begin=*end=ctx->function_count;
     uint8_t *needed=NULL;
@@ -794,18 +795,27 @@ static bool source_class_implicit_stages(SourceContext *ctx,uint32_t *begin,uint
         uint32_t parent=ctx->nominals.declarations[d].parent;
         if(!parent)continue;
         SourceName *child=ctx->nominal_sources[d],*base=ctx->nominal_sources[parent-1];
-        if(child->checked_library || base->checked_library || (needed && needed[parent-1]))continue;
+        if(child->checked_library)continue;
         if(!source_request_poll(ctx,child->node))return false;
-        uint32_t constructor=source_hir_nominal_defaults(ctx,d).constructor;
-        if(!constructor || !ctx->bodies[constructor].constructor_stage)continue;
-        XrHirNominalDefaults defaults=source_hir_nominal_defaults(ctx,parent-1);
+        XrHirNominalDefaults own=source_hir_nominal_defaults(ctx,d);
         if(ctx->diagnostic.status!=XR_XIR_OK)return false;
-        if(!defaults.implicit_initializer || ctx->bodies[defaults.implicit_initializer].constructor_stage)continue;
+        if(!own.constructor)
+            return source_fail(ctx,child->node,XR_XIR_BAD_TYPE,"derived class has no available constructor");
+        if(own.implicit_initializer && !source_class_stage_layout(ctx,child->node))
+            return source_fail(ctx,child->node,XR_XIR_UNSUPPORTED,"derived initializer requires a supported public field transaction");
+        if(!own.implicit_initializer && !ctx->bodies[own.constructor].constructor_stage)continue;
+        bool implicit_base=false;
+        if(!base->checked_library && !(needed && needed[parent-1])) {
+            implicit_base=source_hir_nominal_defaults(ctx,parent-1).implicit_initializer!=0;
+            if(ctx->diagnostic.status!=XR_XIR_OK)return false;
+        }
+        if(!own.implicit_initializer && !implicit_base)continue;
         if(!needed) {
             needed=source_alloc(ctx,ctx->nominals.count,sizeof(*needed));
             if(!needed)return false;
         }
-        needed[parent-1]=1;++count;
+        if(own.implicit_initializer && !needed[d]) {needed[d]=1;++count;}
+        if(implicit_base) {needed[parent-1]=1;++count;}
     }
     if(!count)return ctx->diagnostic.status==XR_XIR_OK;
     uint32_t limit=ctx->compile.limits.functions;
@@ -831,6 +841,17 @@ static bool source_class_implicit_stages_prepare(SourceContext *ctx,uint32_t beg
         if(!source_initialization_prepare(ctx,f))return false;
     return true;
 }
+/* Resolve the generated initializer graph before applying the existing
+ * non-throwing class transaction boundary, including unused declarations. */
+static bool source_class_implicit_stages_check(SourceContext *ctx,uint32_t begin,uint32_t end) {
+    for(uint32_t f=begin;f<end;++f) {
+        if(!source_request_poll(ctx,ctx->bodies[f].node))return false;
+        if(ctx->functions[f].error_type!=XR_XIR_NEVER)
+            return source_fail(ctx,ctx->bodies[f].node,XR_XIR_UNSUPPORTED,
+                "implicit class field transaction requires non-throwing initialization");
+    }
+    return true;
+}
 static void source_construct(SourceContext *ctx, XrXirSourceResult *output) {
     if(!source_hir_body_begin(ctx))return;
     ctx->query_ready = true;
@@ -845,7 +866,9 @@ static void source_construct(SourceContext *ctx, XrXirSourceResult *output) {
         source_prepare_generic_record_readers(ctx) &&
         source_binding_readers(ctx) && source_history_graph_commit(ctx) &&
         source_instance_literals_finish(ctx) && source_materialization_finish(ctx) && source_check_record_alignments(ctx) &&
-        source_class_carriers(ctx) && source_local_errors_finish(ctx) && source_parameter_names_finish(ctx) && source_typed_body_finish(ctx) && source_effect_prepare(ctx) && source_construction_ready(ctx) && source_semantic_prepare(ctx) && source_lexical_prepare(ctx) && source_view_prepare(ctx) && source_lexical_refresh(ctx,NULL)) {
+        source_class_carriers(ctx) && source_local_errors_finish(ctx) &&
+        source_class_implicit_stages_check(ctx,first_implicit_stage,last_implicit_stage) &&
+        source_parameter_names_finish(ctx) && source_typed_body_finish(ctx) && source_effect_prepare(ctx) && source_construction_ready(ctx) && source_semantic_prepare(ctx) && source_lexical_prepare(ctx) && source_view_prepare(ctx) && source_lexical_refresh(ctx,NULL)) {
         source_release_retired_arrays(ctx);
         if (!source_quiescent_storage(ctx)){xr_hir_body_end(ctx->typed_body);return;}
         XrXirDeclarations declarations;

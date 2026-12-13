@@ -1,0 +1,3 @@
+fn words() -> [u64; 2] { return [1, 2] }
+const result: [i64; 2] = comptime words()
+print(result[0])

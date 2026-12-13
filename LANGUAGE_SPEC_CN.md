@@ -340,7 +340,7 @@ IdContinue ::= IdStart | '0'..'9'
 类型注解中写 `unknown` 会被解析器拒绝；它不是词法关键字，表达式位置仍可作为普通标识符使用。
 
 > **注意**：以下名字**不是**词法关键字，而是 `stdlib/prelude/builtin_symbols.def` 自动引入的类型符号：
-> `Array` · `Atomic` · `BigInt` · `JSON` · `Map` · `OsBarrier` · `OsCondvar` · `OsMutex` · `OsOnce` · `OsRwLock` · `PanicInfo` · `Path` · `Range` · `Receiver` · `Regex` · `Sender` · `Set` · `Slice` · `StringBuilder` · `Thread`。
+> `Array` · `Atomic` · `BigInt` · `JSON` · `Map` · `OsBarrier` · `OsCondvar` · `OsMutex` · `OsOnce` · `OsRwLock` · `PanicInfo` · `Path` · `Range` · `Receiver` · `Regex` · `Sender` · `Set` · `Slice` · `Thread`。
 > `Channel` 是构造端点对的 prelude 函数。
 > `DateTime`、`Logger` 等模块类型必须从对应模块显式 import。
 > 这些名字**不可被重新声明**：`class Array {}`、`enum TaskResult {}`、`interface Stringable {}` 一律是编译错误。
@@ -749,7 +749,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | 容器 | `Array<T>`、`Map<K,V>`、`Set<T>`、`Sender<T>` / `Receiver<T>` |
 | 定长布局 | `[T; N]` |
 | 借用视图 | `Slice<T>` / `MutSlice<T>`（共享只读 / 独占可写，不拥有元素，见 §2.4.2） |
-| Prelude 特殊类型/命名空间 | `JSON`（含 `JSON.Value` / `JSON.Object`）、`BigInt`、`Range`、`Regex`、`StringBuilder`、`Atomic<T>`、`Path`、`Thread<T>`、`Os*` 同步类型 |
+| Prelude 特殊类型/命名空间 | `JSON`（含 `JSON.Value` / `JSON.Object`）、`BigInt`、`Range`、`Regex`、`Atomic<T>`、`Path`、`Thread<T>`、`Os*` 同步类型 |
 | 模块导出类型 | `DateTime`、`Logger`、`NetConn`、`NetListener`、`Plan`、`Mutex<T>` 等；必须从定义它们的模块显式 import |
 | 错误处理 prelude | `PanicInfo`（见 §8） |
 | Nullable | `T?` |
@@ -1242,9 +1242,9 @@ for (i in 3..=5) {
 
 范围可用于 `for-in`、`match` 范围模式以及集合查询。完整表达式语义见 §3.9，成员见 §14.12。
 
-#### 2.4.10 `DateTime` / `Regex` / `StringBuilder`
+#### 2.4.10 `DateTime` / `Regex`
 
-`Regex` 与 `StringBuilder` 是 prelude 类型。`DateTime` 不是 prelude 名字，必须通过 `import { DateTime } from datetime`（或其它显式 import）进入当前作用域。成员索引见 §14。
+`Regex` 是 prelude 类型。`DateTime` 不是 prelude 名字，必须通过 `import { DateTime } from datetime`（或其它显式 import）进入当前作用域。成员索引见 §14。
 
 ### 2.5 可空类型
 
@@ -2077,7 +2077,7 @@ BinOp ::= '+' | '-' | '*' | '/' | '%'
 - 结果类型为 `f64`/`f32` 的除法遵循 IEEE-754：`1.0 / 0.0` 产生 `+inf`，`-1.0 / 0.0` 产生 `-inf`，`0.0 / 0.0` 产生 `NaN`；可用 `x.isNaN()` 或 `math.isNaN(x)` 检测 NaN。
 - `%` 仅接受整数操作数；静态类型包含 f64 的求模（如 `5.0 % 2.0`）在分析期编译错误。运行时 `XR_ERR_TYPE_MISMATCH` (E0404) 仅作为动态兜底。
 - 整数溢出：见 §2.3.1。
-- 字符串 `+ string` 是 O(n) 拼接；密集拼接请用 `StringBuilder`。
+- `string + string` 拼接的时间复杂度为 O(n)。循环追加和已有片段的拼接见 §14.15。
 - `rune` 是独立的 Unicode scalar 类型，不参与算术；需要码点时显式写 `i64(c)`。
 
 #### 3.3.2 位运算
@@ -2625,7 +2625,7 @@ var m = Map<string, i64>()
 
 **用于**：
 - 类与 struct 实例化（`TypeName(args)`）。
-- 容器内置类型构造（`Array`/`Map`/`Set`/`Channel`/`Array<u8>`/`StringBuilder` 等，同样是 `TypeName(args)`）。
+- 容器内置类型构造（`Array`/`Map`/`Set`/`Channel`/`Array<u8>` 等，同样是 `TypeName(args)`）。
 - 消歧由 analyzer 按符号种类判定：类型名构造，函数名调用（命名约定：类型大写、函数小写）。
 
 **与字面量的关系**：
@@ -7280,14 +7280,11 @@ print(len(empty))           // 0
 | `replace(s, replacement)` | 替换 |
 | `split(s, limit?)` | 分割 |
 
-### 14.15 `StringBuilder`
+### 14.15 构建字符串
 
-| 方法 | 说明 |
-|--|--|
-| `len(builder)` | 当前 rune 数量 |
-| `append(s)` | 追加并返回自身 |
-| `toString()` | 输出字符串 |
-| `clear()` | 清空并返回自身 |
+循环中可用 `result += part` 逐段追加。追加只更新目标变量的值，先前保存的字符串副本保持不变。已有 `Array<string>` 时，可用 `parts.join("")` 直接拼接各段，或用 `parts.join(separator)` 在相邻片段间插入分隔符。
+
+`StringBuilder` 是普通标识符。用户可以声明同名类，其构造和格式化遵循普通类规则。没有可见声明时，`StringBuilder()` 按未解析名称处理。
 
 ### 14.16 `PanicInfo`
 
@@ -7338,7 +7335,7 @@ print(len(empty))           // 0
 >
 > `base64`、`cluster`、`compress`、`crypto`、`csv`、`datetime`、`encoding`、`http`、`io`、`log`、`math`、`mem`、`net`、`os`、`parallel`、`path`、`regex`、`runtime`、`sync`、`sys`、`text`、`time`、`toml`、`url`、`ws`、`xml`、`yaml`。
 >
-> 不需要 import 的 prelude 类型/命名空间为：`Array`、`Atomic`、`OsBarrier`、`BigInt`、`Channel`、`OsCondvar`、`PanicInfo`、`JSON`（含 `JSON.Value` / `JSON.Object`）、`Map`、`OsMutex`、`OsOnce`、`Path`、`Range`、`Regex`、`OsRwLock`、`Set`、`StringBuilder`、`Thread`。`Array<u8>` 是 `Array` 的具体化；`DateTime`、`Logger`、`NetConn`、`NetListener` 等模块类型需要从对应模块导入。详见 §1.5.6 / §2.2。
+> 无需显式导入的 prelude 名称包括 `Array`、`Atomic`、`OsBarrier`、`BigInt`、`Channel`、`OsCondvar`、`PanicInfo`、`JSON`（含 `JSON.Value` / `JSON.Object`）、`Map`、`OsMutex`、`OsOnce`、`Path`、`Range`、`Regex`、`OsRwLock`、`Set`、`Thread`。`Array<u8>` 是 `Array` 的具体化；`DateTime`、`Logger`、`NetConn`、`NetListener` 等模块类型需要从对应模块导入。详见 §1.5.6 / §2.2。
 
 ### 15.1 文件 IO 与系统
 

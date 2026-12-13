@@ -49,6 +49,31 @@ static void type_controls(XrXirCompileContext *context) {
     XrXirTypeNode nodes[130]={0};
     for(unsigned i=0;i<130;++i){nodes[i].kind=XR_XIR_TYPE_ARRAY;nodes[i].element=i==129?XR_XIR_I64:(XrXirType)(257+i);}
     XrXirTypes types={nodes,130,NULL,NULL};uint64_t frame=held(context->resources);
+    /* The other 129 constructed types are unrelated to this scalar array. */
+    XrXirType flat=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+129);
+    XrCompileResourceStats before={0},after={0};
+    CHECK(xr_compile_resources_stats(context->resources,&before)==XR_COMPILE_RESOURCE_OK);
+    for(unsigned i=0;i<128;++i) CHECK(xir_display_type(context,&types,flat,NULL)==XR_XIR_OK);
+    CHECK(xr_compile_resources_stats(context->resources,&after)==XR_COMPILE_RESOURCE_OK);
+    printf("Scalar array display checks=128 pool=130 allocations=%llu bytes=%llu\n",
+        (unsigned long long)(after.allocation_count-before.allocation_count),
+        (unsigned long long)(after.allocated_bytes-before.allocated_bytes));
+    CHECK(after.allocation_count==before.allocation_count && after.allocated_bytes==before.allocated_bytes &&
+        after.held_bytes==frame);
+    nodes[129].kind=XR_XIR_TYPE_NULLABLE;
+    nodes[129].element=XR_XIR_STRING;
+    CHECK(xir_display_type(context,&types,flat,NULL)==XR_XIR_OK);
+    CHECK(xr_compile_resources_stats(context->resources,&after)==XR_COMPILE_RESOURCE_OK);
+    CHECK(after.allocation_count==before.allocation_count && after.held_bytes==frame);
+    nodes[129].parameter_span=1;
+    CHECK(xir_display_type(context,&types,flat,NULL)==XR_XIR_BAD_TYPE);
+    nodes[129].parameter_span=0;
+    nodes[129].kind=XR_XIR_TYPE_ARRAY;
+    nodes[129].element=XR_XIR_JSON_VALUE;
+    CHECK(xir_display_type(context,&types,flat,NULL)==XR_XIR_BAD_TYPE);
+    CHECK(xir_display_type(context,&types,XR_XIR_JSON_VALUE,NULL)==XR_XIR_OK);
+    CHECK(xir_display_type(context,&types,XR_XIR_UNIT,NULL)==XR_XIR_BAD_TYPE);
+    nodes[129].element=XR_XIR_I64;
     const XrXirStatus expected[]={XR_XIR_CANCELLED,XR_XIR_DEADLINE,XR_XIR_CLOCK_FAILURE};
     for(mode=1;mode<=3;++mode) {
         polls=0;observed_now=1;XrCompileRequestControl control={0};
@@ -56,6 +81,7 @@ static void type_controls(XrXirCompileContext *context) {
         CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
         CHECK(xir_display_type(context,&types,(XrXirType)256,&control)==expected[mode-1]);
         CHECK(held(context->resources)==frame && polls>=3);
+        CHECK(xir_display_type(context,&types,flat,&control)==expected[mode-1]);
         CHECK(xir_display_type(context,&types,(XrXirType)256,&control)==expected[mode-1]);
         observed_now=1;XrCompileRequestControl fresh={0};CHECK(xr_compile_request_control_init(&(XrCompileRequestOptions){0},&fresh)==XR_COMPILE_RESOURCE_OK);
         CHECK(xir_display_type(context,&types,(XrXirType)256,&fresh)==XR_XIR_OK && held(context->resources)==frame);
@@ -63,6 +89,7 @@ static void type_controls(XrXirCompileContext *context) {
     nodes[129].element=XR_XIR_BUFFER_STORAGE;
     CHECK(xir_display_type(context,&types,(XrXirType)256,NULL)==XR_XIR_BAD_TYPE && held(context->resources)==frame);
     nodes[129].element=XR_XIR_I64;uint64_t limit=context->limits.frame_bytes;context->limits.frame_bytes=1;
+    CHECK(xir_display_type(context,&types,flat,NULL)==XR_XIR_BUDGET && held(context->resources)==frame);
     CHECK(xir_display_type(context,&types,(XrXirType)256,NULL)==XR_XIR_BUDGET && held(context->resources)==frame);context->limits.frame_bytes=limit;
 }
 static void exact_text(const XrXirValue *value,const char *expected,size_t size) {

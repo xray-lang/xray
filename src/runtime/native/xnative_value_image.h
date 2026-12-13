@@ -421,6 +421,7 @@ static inline bool xrt_value_image_array_row_set(const XrtValueImage *image, uin
     const XrtValueImageType *row = &image->types[index];
     if (row->kind == XRT_VALUE_RECORD) return true;
     if (row->kind == XRT_VALUE_CLASS) return xrt_value_image_ordinary_class(image, index + 1);
+    if (!row->flags && xrt_value_image_payloadless_sum(row)) return true;
     return !row->flags && xrt_value_image_array_sum_shape(image, index) &&
         (!index || !xrt_value_image_recursive_array_pair(image, index - 1));
 }

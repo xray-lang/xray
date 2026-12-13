@@ -13,6 +13,7 @@
 #include "xxir_checked.h"
 #include "xxir_compile_memory.h"
 #include "xxir_nominal.h"
+#include "xxir_types.h"
 #include "xxir_interface.h"
 #include "xxir_implementation.h"
 #include "xxir_internal.h"

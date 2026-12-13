@@ -1,0 +1,4 @@
+enum Hidden { Secret }
+export fn secret() -> Hidden {
+    return Hidden.Secret
+}

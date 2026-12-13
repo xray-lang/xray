@@ -1,0 +1,34 @@
+fn edit(input: [i64; 3]) -> [i64; 3] {
+    var copy = input
+    copy[2] = -300
+    return copy
+}
+
+fn snapshot() -> i64 {
+    const original: [i64; 3] = [-1, -9223372036854775808, 5]
+    const changed = edit(original)
+    return changed[2] + original[2] + len(changed)
+}
+
+fn lanes() -> i64 {
+    const a: [i64; 17] = [-9223372036854775808; 17]
+    return a[16]
+}
+
+fn bytes() -> u8 {
+    var value = b"abc"
+    value[0] = 255
+    return value[0]
+}
+
+fn unsigned() -> u64 {
+    var value: [u64; 4] = [1; 4]
+    value[3] = 18446744073709551615
+    return value[3]
+}
+
+print(comptime snapshot())
+print(snapshot())
+print(comptime lanes())
+print(comptime bytes())
+print(comptime unsigned())

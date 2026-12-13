@@ -902,6 +902,27 @@ static void nongoverned_record_selector(void) {
 }
 
 int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "--enum-encode-failures")) {
+        const char enum_writer[] = "enum WireKind { Text, Binary, Other }\n"
+            "fn write(value: WireKind) -> JSON.Value { return JSON.value(value) }\n";
+        failures_for(enum_writer, sizeof(enum_writer)-1, false);
+        return 0;
+    }
+    if (argc == 2 && !strcmp(argv[1], "--enum-decode-failures")) {
+        const char enum_reader[] = "enum WireKind { Text, Binary, Other }\n"
+            "fn read(value: JSON.Value) -> WireKind? { return JSON.decode<WireKind>(value) }\n";
+        failures_for(enum_reader, sizeof(enum_reader)-1, false);
+        const char array_reader[] = "enum WireKind { Text, Binary }\n"
+            "fn read(value: JSON.Value) -> Array<WireKind>? { return JSON.decode<Array<WireKind>>(value) }\n";
+        failures_for(array_reader, sizeof(array_reader)-1, false);
+        return 0;
+    }
+    if (argc == 2 && !strcmp(argv[1], "--nullable-class-array-failures")) {
+        const char reader[] = "@derive(JSON) class Parcel { id:i64; init(id:i64) {this.id=id} }\n"
+            "fn read(value: JSON.Value) -> Array<Parcel>? { return JSON.decode<Array<Parcel>?>(value)! }\n";
+        failures_for(reader, sizeof(reader)-1, false);
+        return 0;
+    }
     if (argc==2 && !strcmp(argv[1],"--projection-failures")) {
         const char projection[]="fn read(value:JSON.Value)->string {return (value as string?)!}\n"
             "const result=comptime read(\"a\\0b\")\n";

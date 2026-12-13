@@ -117,12 +117,14 @@ static bool source_direct_arguments(SourceContext *ctx, AstNode *node,
         if(!plan.values)return false;
     }
     if ((!plan.named_arguments && !source_argument_arity(ctx,node,index,supplied)) || !source_call_plan_arguments(ctx,node,&plan,&syntax,own_constraints)) return false;
+    XrXirType payload = request->json_parse_classes && count == 1 ?
+        xr_xir_nullable_element(&ctx->types, types[0]) : XR_XIR_UNIT;
     XrXirType record_element = request->json_parse_classes && count == 1 ?
-        xir_json_lexical_record_array_element(&ctx->types, types[0]) : XR_XIR_UNIT;
+        xir_json_lexical_record_array_element(&ctx->types, payload ? payload : types[0]) : XR_XIR_UNIT;
     const bool lexical_record = request->json_parse_classes && count == 1 &&
         (xr_xir_type_is_class(&ctx->types, types[0]) || xr_xir_type_is_struct(&ctx->types, types[0]) ||
          source_json_optional_record_payload(ctx, types[0]) != XR_XIR_UNIT ||
-         record_element != XR_XIR_UNIT ||
+         record_element != XR_XIR_UNIT || xir_json_record_map_element(&ctx->types, payload ? payload : types[0]) ||
          xr_xir_nested_i64_array_element(&ctx->types, types[0]) != XR_XIR_UNIT);
     const bool lexical_scalar_tree = request->json_parse_classes && count == 1 &&
         (xir_json_direct_array_tree_leaf(&ctx->types, types[0]) ||
@@ -143,8 +145,6 @@ static bool source_direct_arguments(SourceContext *ctx, AstNode *node,
             return source_fail(ctx, node, visibility, "JSON parser requires an accessible nominal type");
         if (!lexical_scalar_tree &&
             !source_json_concrete_schema(ctx, node, types[0], &proof, request->json_parse_classes)) goto done;
-        if (*request->json_parse_classes && record_element && !xr_xir_type_is_class(&ctx->types, record_element))
-            return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "JSON record arrays require struct fields without class constructors");
         const bool concrete_expansion = *request->json_parse_classes || lexical_scalar_tree;
         if (!concrete_expansion &&
             !source_instantiation_prove(ctx, node, (XrXirDeclarationContext){XR_XIR_CONTEXT_FUNCTION,index,0},

@@ -204,9 +204,10 @@ static bool lower_class_field_instruction(LowerFunction *f, uint32_t b, uint32_t
 /* A promoted owner with no observable old binding needs no temporary
  * Cell or read-back. The status splits the write, never the hold itself.
  * The chain pass can later join adjacent held regions across loop edges. */
-static bool lower_array_held_write(LowerFunction *f, uint32_t b, uint32_t cell, XrLirValue *args,
-    uint32_t count, bool push) {
+static bool lower_array_held_write(LowerFunction *f, uint32_t b, XrLirValue *saved,
+    uint32_t enclosing, uint32_t count, bool push, XrLirValue *result) {
     Lower *c = f->owner;
+    XrLirValue *args = saved + enclosing;
     XrLirValue owner = args[0];
     XrLirInstruction hold = {.op=XR_LIR_ARRAY_HOLD, .type=XR_LIR_ARRAY, .bits=1,
         .operands=&owner, .operand_count=1, .source=lower_source(c)};
@@ -216,8 +217,8 @@ static bool lower_array_held_write(LowerFunction *f, uint32_t b, uint32_t cell, 
         .operands=args, .operand_count=1, .source=lower_source(c)};
     return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &hold, args)) &&
         lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &update)) &&
-        lower_fail_runtime_forward(f, b, args, 1) &&
-        lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &unhold, &f->current[cell]));
+        lower_fail_runtime_forward(f, b, saved, enclosing + 1) &&
+        lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &unhold, result));
 }
 
 /* A sole local use either transfers a fresh constructor into its binding
@@ -403,7 +404,8 @@ static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bo
             preserve = handler && cell != UINT32_MAX && lower_block_state_parameter(f, handler, cell);
             if (!preserve && type == XR_LIR_ARRAY && cell != UINT32_MAX && xr_lir_array_holdable(element) &&
                 lower_task_recovered(f)) {
-                good = lower_array_held_write(f, b, cell, args, count, operation == XR_LIR_ARRAY_OP_PUSH);
+                good = lower_array_held_write(f, b, args, 0, count, operation == XR_LIR_ARRAY_OP_PUSH,
+                    &f->current[cell]);
                 xr_free(args);
                 return good;
             }
@@ -428,12 +430,16 @@ static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bo
         XrLirStatus query = mutation ? xr_lir_array_mutator(c->module,
             element, lower_value_type(f, args[0]), operation, &intrinsic) :
             xr_lir_array_operation(c->module, element, operation, &intrinsic);
-        /* The query has no intrinsic row for an inline element constructor.
-         * Name the missing capability instead of failing on the empty block. */
+        /* A missing intrinsic row is a capability gap. Finishing the partially
+         * lowered block instead would diagnose a missing terminator. */
         if (query == XR_LIR_UNSUPPORTED && element == XR_LIR_RUNE)
             good = lower_unsupported(c, "Array<rune> operation");
         else if (query == XR_LIR_UNSUPPORTED && operation == XR_LIR_ARRAY_OP_WITH_CAPACITY)
             good = lower_unsupported(c, "Array.withCapacity for an inline element");
+        else if (query == XR_LIR_UNSUPPORTED && operation == XR_LIR_ARRAY_OP_REPEAT)
+            good = lower_unsupported(c, "Array repetition for this element");
+        else if (query == XR_LIR_UNSUPPORTED && operation == XR_LIR_ARRAY_OP_RESERVE)
+            good = lower_unsupported(c, "Array.reserve for this element");
         else if (query == XR_LIR_UNSUPPORTED && operation == XR_LIR_ARRAY_OP_SET)
             good = lower_unsupported(c, "indexed assignment for this Array element");
         else good = lower_build(c, query);

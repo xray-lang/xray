@@ -30,6 +30,11 @@ static uint32_t view_leaves_at(const XrXirTypes *types,const uint8_t *flags,XrXi
     const XrXirTypeNode *node=xr_xir_type_node(types,type);
     return node && flags ? flags[(uint32_t)type-XR_XIR_CONSTRUCTED_TYPE_BASE]>>2 : 0;
 }
+static uint8_t view_slice_permission(const XrXirTypeNode *node) {
+    if (node->kind==XR_XIR_TYPE_SLICE) return XR_XIR_VIEW_SHARED;
+    if (node->kind==XR_XIR_TYPE_MUT_SLICE) return XR_XIR_VIEW_MUTABLE;
+    return 0;
+}
 
 /* The descriptor pass has already checked every edge and payload. A single
  * ascending walk visits each physical Tuple edge once, including shared DAGs. */
@@ -41,7 +46,7 @@ static XrXirStatus view_flags_build_mode(const XrXirCompileContext *context,
     bool present=false;
     for (uint32_t i=0;i<types->count;++i) {
 
-        present|=types->nodes[i].kind==XR_XIR_TYPE_SLICE || types->nodes[i].kind==XR_XIR_TYPE_MUT_SLICE ||
+        present|=view_slice_permission(types->nodes+i) ||
             (pointers && view_pointer(types,(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+i)));
     }
     if (!present) return XR_XIR_OK;
@@ -52,8 +57,8 @@ static XrXirStatus view_flags_build_mode(const XrXirCompileContext *context,
     for (uint32_t i=0;i<types->count && status==XR_XIR_OK;++i) {
 
         const XrXirTypeNode *node=&types->nodes[i];
-        if (node->kind==XR_XIR_TYPE_SLICE) flags[i]=XR_XIR_VIEW_SHARED|4u;
-        else if (node->kind==XR_XIR_TYPE_MUT_SLICE) flags[i]=XR_XIR_VIEW_MUTABLE|4u;
+        uint8_t permission=view_slice_permission(node);
+        if (permission) flags[i]=(uint8_t)(permission|4u);
         else if (pointers && view_pointer(types,(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+i)))
             flags[i]=XR_XIR_VIEW_SHARED|4u;
         else if (node->kind==XR_XIR_TYPE_NULLABLE) flags[i]=(uint8_t)(view_flags_at(types,flags,node->element)|
@@ -140,8 +145,14 @@ XR_FUNC XrXirStatus xr_xir_compile_view_type_flags(const XrXirCompileContext *co
     if (!xir_compile_context_valid(context) || !output) return XR_XIR_BAD_STRUCTURE;
 
     const XrXirTypeNode *node=xr_xir_type_node(types,type);
-    if (!node || (node->kind!=XR_XIR_TYPE_SLICE && node->kind!=XR_XIR_TYPE_MUT_SLICE &&
-        node->kind!=XR_XIR_TYPE_TUPLE && node->kind!=XR_XIR_TYPE_NULLABLE)) {*output=0;return XR_XIR_OK;}
+    if (!node || (node->kind!=XR_XIR_TYPE_TUPLE && node->kind!=XR_XIR_TYPE_NULLABLE)) {
+        /* In an admitted pool only these two composites propagate a borrowed
+         * leaf. A direct slice needs no table but keeps its descriptor bound. */
+        uint8_t permission=node ? view_slice_permission(node) : 0;
+        if (permission && types->count>context->limits.frame_bytes) return XR_XIR_BUDGET;
+        *output=permission;
+        return XR_XIR_OK;
+    }
     uint8_t *flags=NULL;
     XrXirStatus status=view_flags_build(context,types,&flags);
     if (status==XR_XIR_OK) *output=view_flags_at(types,flags,type);
@@ -182,7 +193,7 @@ XR_FUNC XrXirStatus xir_compile_view_module_boundary_input(const XrXirCompileCon
     XrXirStatus status=view_flags_build_mode(context,module->types,&flags,true);
     if (status!=XR_XIR_OK || !flags) return status;
     status=view_origins_verify(context,module,input.construction,flags,diagnostic,input.control);
-    if (status==XR_XIR_OK) status=xir_compile_view_roots_verified(context,(XirEffectInput){module,input.construction,input.control},NULL,NULL,diagnostic);
+    if (status==XR_XIR_OK) status=view_roots_check(context,input,flags,NULL,NULL,diagnostic);
     for (uint32_t f=0;f<module->function_count && status==XR_XIR_OK;++f) {
         const XrXirFunction *body=&module->functions[f];
         const XrXirFunctionIdentity *identity=&module->declarations->functions[f];

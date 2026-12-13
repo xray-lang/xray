@@ -104,6 +104,14 @@ static XrXirCtfeStatus ctfe_unit_enum_admit(
 static XrXirCtfeStatus ctfe_type_info(const XrXirCompileContext *context,
     const XrXirTypes *types,XrXirType type,bool internal,CtfeTypeInfo *output) {
     if (!xir_compile_context_valid(context)) return XR_XIR_CTFE_BAD_ARGUMENT;
+    /* A root fixed array stores only integer lanes, without child owners. */
+    if (xr_xir_type_is_fixed_array(types,type)) {
+        const XrXirTypeNode *node=xr_xir_type_node(types,type);
+        if (!xr_xir_fixed_array_element_admitted(node->element) || !node->parameter_count ||
+            node->parameter_count>65535 || node->parameters || node->flags || node->parameter_span ||
+            node->result!=XR_XIR_UNIT) return XR_XIR_CTFE_NOT_SUPPORTED;
+        *output=(CtfeTypeInfo){false,false,true};return XR_XIR_CTFE_OK;
+    }
     if (internal && ctfe_slice_u8_type(types,type)) {
         *output=(CtfeTypeInfo){true,false,true};return XR_XIR_CTFE_OK;
     }
@@ -312,7 +320,9 @@ static XrXirCtfeStatus ctfe_tuple_scratch(const XrXirArtifact *artifact,uint32_t
                 count = 2;
             continue;
         }
-        if (body->instructions[i].op==XR_XIR_ARRAY_NEW || body->instructions[i].op==XR_XIR_CLASS_NEW || body->instructions[i].op==XR_XIR_STRUCT_NEW || body->instructions[i].op==XR_XIR_ENUM_NEW || body->instructions[i].op==XR_XIR_FUNCTION_REF) {
+        if (body->instructions[i].op==XR_XIR_ARRAY_NEW || body->instructions[i].op==XR_XIR_FIXED_ARRAY_NEW ||
+            body->instructions[i].op==XR_XIR_CLASS_NEW || body->instructions[i].op==XR_XIR_STRUCT_NEW ||
+            body->instructions[i].op==XR_XIR_ENUM_NEW || body->instructions[i].op==XR_XIR_FUNCTION_REF) {
             uint32_t arity=body->instructions[i].args[1];
             if (arity > count)
                 count = arity;

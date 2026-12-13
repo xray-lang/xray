@@ -339,7 +339,7 @@ The current lexer reserves **63 keywords**. Appendix B is generated from the lex
 Writing `unknown` in a type annotation is rejected by the parser; it is not a lexical keyword, and remains usable as an ordinary identifier in expression position.
 
 > **Note**: the following names are **not** lexer keywords; `stdlib/prelude/builtin_symbols.def` introduces them automatically:
-> `Array` · `Atomic` · `BigInt` · `JSON` · `Map` · `OsBarrier` · `OsCondvar` · `OsMutex` · `OsOnce` · `OsRwLock` · `PanicInfo` · `Path` · `Range` · `Receiver` · `Regex` · `Sender` · `Set` · `Slice` · `StringBuilder` · `Thread`.
+> `Array` · `Atomic` · `BigInt` · `JSON` · `Map` · `OsBarrier` · `OsCondvar` · `OsMutex` · `OsOnce` · `OsRwLock` · `PanicInfo` · `Path` · `Range` · `Receiver` · `Regex` · `Sender` · `Set` · `Slice` · `Thread`.
 > `Channel` is the prelude constructor for an endpoint pair.
 > `Array<u8>` is an `Array` specialization, not a separate name. Module-owned types such as `DateTime` and `Logger` require explicit imports from their modules.
 > These names **cannot be redeclared**: `class Array {}`, `enum TaskResult {}` and `interface Stringable {}` are all compile errors.
@@ -748,7 +748,7 @@ Xray is statically typed; every expression has a determined type at compile time
 | Containers | `Array<T>`, `Map<K,V>`, `Set<T>`, `Sender<T>` / `Receiver<T>`; `Array<u8>` is the contiguous-byte specialization of `Array` |
 | Fixed layout | `[T; N]` |
 | Borrowed view | `Slice<T>` / `MutSlice<T>` (shared read-only / exclusive writable; no element ownership, see §2.4.2) |
-| Special prelude types/namespaces | `JSON` (including `JSON.Value` / `JSON.Object`), `BigInt`, `Range`, `Regex`, `StringBuilder`, `Atomic<T>`, `Path`, `Thread<T>`, and the `Os*` synchronization types |
+| Special prelude types/namespaces | `JSON` (including `JSON.Value` / `JSON.Object`), `BigInt`, `Range`, `Regex`, `Atomic<T>`, `Path`, `Thread<T>`, and the `Os*` synchronization types |
 | Module-exported types | `DateTime`, `Logger`, `NetConn`, `NetListener`, `Plan`, `Mutex<T>`, and others; these require explicit imports from their defining modules |
 | Error-handling prelude | `PanicInfo` (see §8) |
 | Nullable | `T?` |
@@ -1254,9 +1254,9 @@ for (i in 3..=5) {
 
 Ranges work with `for-in`, range patterns in `match`, and collection queries. See §3.9 for expression semantics and §14.12 for members.
 
-#### 2.4.10 `DateTime` / `Regex` / `StringBuilder`
+#### 2.4.10 `DateTime` / `Regex`
 
-`Regex` and `StringBuilder` are prelude types. `DateTime` is not a prelude name; bring it into scope with `import { DateTime } from datetime` (or another explicit import). See §14 for the member index.
+`Regex` is a prelude type. `DateTime` is not a prelude name; bring it into scope with `import { DateTime } from datetime` (or another explicit import). See §14 for the member index.
 
 ### 2.5 Nullable Types
 
@@ -2105,7 +2105,7 @@ BinOp ::= '+' | '-' | '*' | '/' | '%'
 - Division whose result type is `f64`/`f32` follows IEEE-754: `1.0 / 0.0` produces `+inf`, `-1.0 / 0.0` produces `-inf`, and `0.0 / 0.0` produces `NaN`; use `x.isNaN()` or `math.isNaN(x)` to test NaN.
 - `%` accepts integer operands only; modulo with a static type that contains f64 (e.g. `5.0 % 2.0`) is a compile-time analyzer error. Runtime `XR_ERR_TYPE_MISMATCH` (E0404) remains only as a dynamic fallback.
 - Integer overflow: see §2.3.1.
-- `string + string` is O(n) concatenation; for heavy concatenation use `StringBuilder`.
+- `string + string` concatenation takes O(n) time. See §14.15 for repeated appends and joining existing parts.
 - `rune` is an independent Unicode scalar type and does not participate in arithmetic; use `i64(c)` explicitly when the code point is needed.
 
 #### 3.3.2 Bitwise Operators
@@ -2653,7 +2653,7 @@ var m = Map<string, i64>()
 
 **Used for**:
 - Class and struct instantiation (`TypeName(args)`).
-- Constructing built-in container types (`Array` / `Map` / `Set` / `Channel` / `Array<u8>` / `StringBuilder`, etc.; also `TypeName(args)`).
+- Constructing built-in container types (`Array` / `Map` / `Set` / `Channel` / `Array<u8>`, etc.; also `TypeName(args)`).
 - Disambiguation is by symbol kind in the analyzer: type names construct, function names call (naming convention: types capitalized, functions lowercase).
 
 **Relation to literals**:
@@ -7340,14 +7340,11 @@ The `datetime` module provides factory functions through `import datetime`: `now
 | `replace(s, replacement)` | replacement |
 | `split(s, limit?)` | split |
 
-### 14.15 `StringBuilder`
+### 14.15 Building Strings
 
-| Method | Description |
-|--|--|
-| `len(builder)` | current rune count |
-| `append(s)` | append and return self |
-| `toString()` | output string |
-| `clear()` | empty and return self |
+In a loop, use `result += part` to append one part at a time. Each append updates only the target variable and preserves earlier copies of the string. For an existing `Array<string>`, use `parts.join("")` to concatenate the parts or `parts.join(separator)` to insert a separator between adjacent parts.
+
+`StringBuilder` is an ordinary identifier. A user-defined class with that name follows the usual rules for construction and formatting. Without a visible declaration, `StringBuilder()` produces an unresolved name error.
 
 ### 14.16 `PanicInfo`
 
@@ -7398,7 +7395,7 @@ The complete constraints and operation admission follow §9.2/§10.9: the type r
 >
 > `base64`, `cluster`, `compress`, `crypto`, `csv`, `datetime`, `encoding`, `http`, `io`, `log`, `math`, `mem`, `net`, `os`, `parallel`, `path`, `regex`, `runtime`, `sync`, `sys`, `text`, `time`, `toml`, `url`, `ws`, `xml`, `yaml`.
 >
-> The exact prelude type/namespace set is: `Array`, `Atomic`, `OsBarrier`, `BigInt`, `Channel`, `OsCondvar`, `PanicInfo`, `JSON` (including `JSON.Value` / `JSON.Object`), `Map`, `OsMutex`, `OsOnce`, `Path`, `Range`, `Regex`, `OsRwLock`, `Set`, `StringBuilder`, and `Thread`. `Array<u8>` is an `Array` specialization; module types such as `DateTime`, `Logger`, `NetConn`, and `NetListener` must be imported. See §1.5.6 / §2.2.
+> Prelude names available without an explicit import include `Array`, `Atomic`, `OsBarrier`, `BigInt`, `Channel`, `OsCondvar`, `PanicInfo`, `JSON` (including `JSON.Value` / `JSON.Object`), `Map`, `OsMutex`, `OsOnce`, `Path`, `Range`, `Regex`, `OsRwLock`, `Set`, and `Thread`. `Array<u8>` is an `Array` specialization; module types such as `DateTime`, `Logger`, `NetConn`, and `NetListener` must be imported. See §1.5.6 / §2.2.
 
 ### 15.1 File I/O and System
 

@@ -1,0 +1,6 @@
+fn identity(value: i64) -> i64 { return value }
+fn example() {
+    const callback: CFn<fn(i64) -> i64> = identity
+    print(callback)
+}
+example()

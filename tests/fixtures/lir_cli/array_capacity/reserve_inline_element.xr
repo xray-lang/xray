@@ -1,0 +1,7 @@
+enum Unit { Off, On }
+fn test() {
+    var items = [Unit.Off, Unit.On]
+    items.reserve(4)
+    print(len(items))
+}
+test()

@@ -1,0 +1,26 @@
+var calls = 0
+
+@derive(JSON)
+export class Animal {
+    age: i64
+    init(age: i64) {
+        calls = calls * 10 + age
+        this.age = age
+    }
+}
+
+export struct Entry { pet: Animal }
+
+export fn count() -> i64 { return calls }
+
+@derive(JSON)
+export class Locked {
+    age: i64
+    private init(age: i64) { this.age = age }
+}
+
+export struct LockedEntry { pet: Locked }
+
+export fn read(text: string) throws(JSON.ParseError) -> Array<Entry> {
+    return JSON.parse<Array<Entry>>(text)
+}

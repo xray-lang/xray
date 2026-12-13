@@ -95,7 +95,12 @@ static void typed_owners(void) {
 #include "test_body_collection_projection.inc.c"
 #include "test_body_declared_closures.inc.c"
 #include "test_body_reexports.inc.c"
+#include "test_body_derived.inc.c"
 int main(int argc,char **argv) {
+    if (argc==2 && !strcmp(argv[1],"--derived-allocations")) {
+        derived_failures();
+        return 0;
+    }
     if (argc==2 && !strcmp(argv[1],"--reexport-allocations")) {
         reexport_allocation_failures();
         return 0;

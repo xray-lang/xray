@@ -221,6 +221,9 @@ static bool source_json_encode_payload(SourceContext *ctx, AstNode *site, unsign
         return source_fail(ctx, site, XR_XIR_BUDGET, "JSON encoding schema depth exhausted");
     if (xr_xir_type_is_nullable(&ctx->types, input->type))
         return source_json_encode_optional(ctx, site, *input, budget, input);
+    if (source_json_plain_enum(&ctx->types, input->type))
+        return source_enum_text(ctx, site, *input, SOURCE_ENUM_JSON_NAME, input) &&
+            source_json_carrier(ctx, site, input);
     const XrXirTypeNode *shape = xr_xir_type_node(&ctx->types, input->type);
     if (shape && shape->kind == XR_XIR_TYPE_DATA_UNION)
         return source_json_encode_union(ctx, site, *input, budget, input);

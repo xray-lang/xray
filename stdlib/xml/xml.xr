@@ -532,14 +532,21 @@ class XmlParser {
         }
     }
 
+    // Only for already matched ASCII punctuation and names. Whitespace
+    // and text still go through advance() for CR/LF accounting.
+    consumeMarkup(width: i64) {
+        this.pos = this.pos + width
+        this.column = this.column + width
+    }
+
     parseName() -> string {
-        if (!_isNameStart(this.peek())) { return "" }
-        var start = this.pos
-        this.advance()
-        while (!this.atEnd() && _isNameChar(this.peek())) {
-            this.advance()
-        }
-        return this.data.slice(start, this.pos)
+        const start = this.pos
+        const data = this.data
+        if (start >= len(data) || !_isNameStart(data.slice(start, start + 1))) { return "" }
+        var end = start + 1
+        while (end < len(data) && _isNameChar(data.slice(end, end + 1))) { end++ }
+        this.consumeMarkup(end - start)
+        return data.slice(start, end)
     }
 
     decodeEntities(value: string, startLine: i64, startColumn: i64) -> string {
@@ -716,7 +723,7 @@ class XmlParser {
 
     parseOpeningTag() -> _OpenElement? {
         if (this.peek() != "<") { return null }
-        this.advance()
+        this.consumeMarkup(1)
         var rawTag = this.parseName()
         if (len(rawTag) == 0) {
             this.addError(XmlErrorKind.InvalidTag, "Invalid tag start")
@@ -726,14 +733,13 @@ class XmlParser {
         var attrNames: Map<string, i64> = {}
         while (!this.atEnd()) {
             this.skipWhitespace()
-            if (this.startsWith("/>")) {
-                this.advance()
-                this.advance()
-                return _OpenElement(rawTag, attrs, true)
-            }
             if (this.peek() == ">") {
-                this.advance()
+                this.consumeMarkup(1)
                 break
+            }
+            if (this.startsWith("/>")) {
+                this.consumeMarkup(2)
+                return _OpenElement(rawTag, attrs, true)
             }
             var attrLine = this.line
             var attrColumn = this.column
@@ -773,13 +779,18 @@ class XmlParser {
         var stack: Array<_OpenElement> = [root!]
         while (!this.atEnd()) {
             const element = stack[len(stack) - 1]
-            if (this.startsWith("</")) {
-                this.advance()
-                this.advance()
+            if (this.peek() != "<") {
+                var textNode = this.parseTextNode()
+                if (textNode != null) { element.children.push(textNode!) }
+                continue
+            }
+            const marker = this.peekAt(1)
+            if (marker == "/") {
+                this.consumeMarkup(2)
                 var closeTag = this.parseName()
                 this.skipWhitespace()
                 if (this.peek() == ">") {
-                    this.advance()
+                    this.consumeMarkup(1)
                 } else {
                     this.addError(XmlErrorKind.InvalidTag, "Expected > after closing tag")
                 }
@@ -793,7 +804,7 @@ class XmlParser {
                 continue
             }
 
-            if (this.startsWith("<!--")) {
+            if (marker == "!" && this.startsWith("<!--")) {
                 var commentNode = this.parseCommentNode()
                 if (this.preserveComments && commentNode != null) {
                     element.children.push(commentNode!)
@@ -801,39 +812,33 @@ class XmlParser {
                 continue
             }
 
-            if (this.startsWith("<![CDATA[")) {
+            if (marker == "!" && this.startsWith("<![CDATA[")) {
                 var cdataNode = this.parseCDataNode()
                 if (cdataNode != null) { element.children.push(cdataNode!) }
                 continue
             }
 
-            if (this.startsWith("<?")) {
+            if (marker == "?") {
                 this.skipProcessingInstruction()
                 continue
             }
 
-            if (this.startsWithIgnoreCase("<!DOCTYPE")) {
+            if (marker == "!" && this.startsWithIgnoreCase("<!DOCTYPE")) {
                 this.addError(XmlErrorKind.InvalidTag, "DOCTYPE is only allowed before the root element")
                 this.skipDoctype()
                 continue
             }
 
-            if (this.peek() == "<") {
-                if (len(stack) >= XML_MAX_DEPTH) {
-                    this.addError(XmlErrorKind.MaxDepthExceeded, "Maximum nesting depth exceeded")
-                    this.depthExceeded = true
-                    break
-                }
-                const child = this.parseOpeningTag()
-                if (child != null) {
-                    if (child!.closed) { element.children.push(child!.finish()) }
-                    else { stack.push(child!) }
-                }
-                continue
+            if (len(stack) >= XML_MAX_DEPTH) {
+                this.addError(XmlErrorKind.MaxDepthExceeded, "Maximum nesting depth exceeded")
+                this.depthExceeded = true
+                break
             }
-
-            var textNode = this.parseTextNode()
-            if (textNode != null) { element.children.push(textNode!) }
+            const child = this.parseOpeningTag()
+            if (child != null) {
+                if (child!.closed) { element.children.push(child!.finish()) }
+                else { stack.push(child!) }
+            }
         }
 
         while (len(stack) > 1) {

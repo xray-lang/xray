@@ -1,0 +1,14 @@
+fn step(n: i64) { print(n) }
+fn folded() -> string { return "fold=${()}" }
+fn answer() -> i64 { return 42 }
+const summary = comptime folded()
+const mixed = "${()}${comptime answer()}${()}"
+print("before", step(1), "between", step(2), "after")
+const noValue = step(3)
+fn show() {
+    const local: () = step(4)
+    const missing: string? = null
+    print(noValue, local, (), missing, typeName(local))
+    print("pieces=${step(5)}${step(6)}${local}", summary, mixed)
+}
+show()

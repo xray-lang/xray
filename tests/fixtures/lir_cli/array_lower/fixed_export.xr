@@ -1,0 +1,21 @@
+fn table() -> [i64; 3] {
+    var a: [i64; 3] = [-9223372036854775808, 0, 9223372036854775807]
+    a[1] = -17
+    return a
+}
+
+const numbers = comptime table()
+const bytes = comptime b"AB"
+const words: [u32; 2] = comptime [1, 4294967295]
+const unsigned: [u64; 2] = comptime [18446744073709551615; 2]
+print(numbers[0])
+print(numbers[1])
+print(numbers[2])
+print(bytes[0])
+print(bytes[1])
+print(words[1])
+print(unsigned[0])
+var changed = numbers
+changed[1] = 9
+print(changed[1])
+print(numbers[1])

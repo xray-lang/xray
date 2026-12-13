@@ -76,7 +76,8 @@ static bool source_comptime_store(SourceContext *ctx,const XrXirModule *module,
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     const XrXirTypeNode *tuple=xr_xir_tuple_signature(module->types,result);
     site->result_arity=tuple?tuple->parameter_count:(xr_xir_type_is_nullable(module->types,result) ||
-        xr_xir_type_is_array(module->types,result) || xr_xir_type_is_struct(module->types,result) ||
+        xr_xir_type_is_array(module->types,result) || xr_xir_type_is_fixed_array(module->types,result) ||
+        xr_xir_type_is_struct(module->types,result) ||
         xr_xir_type_is_enum(module->types,result))?1:0;
     if (!source_comptime_result_value(ctx,site->syntax,value,site->result_arity))
         return source_fail(ctx,site->syntax,ctx->diagnostic.status==XR_XIR_OK?XR_XIR_BAD_STRUCTURE:ctx->diagnostic.status,

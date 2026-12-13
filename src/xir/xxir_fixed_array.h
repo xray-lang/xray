@@ -19,7 +19,12 @@ XR_FUNC XrXirValueStatus xr_xir_fixed_array_new(XrXirType type,const XrXirValue 
 /* bytes holds count elements at the type's element width, in host order. */
 XR_FUNC XrXirValueStatus xr_xir_fixed_array_from_bytes(XrXirType type,const uint8_t *bytes,
     uint32_t count,XrXirValueAdmission *admission,XrXirValue *output);
+/* Rebuild the same exact integer lanes under a different arena and domain. */
+XR_FUNC XrXirValueStatus xr_xir_fixed_array_receive(XrXirType type,const XrXirValue *source,
+    XrXirValueAdmission *admission,XrXirValue *output);
 XR_FUNC XrXirValueStatus xr_xir_fixed_array_get(const XrXirValue *value,int64_t index,
     XrXirValue *output,XrXirFaultDetail *fault);
+XR_FUNC XrXirValueStatus xr_xir_fixed_array_update(const XrXirValue *value,int64_t index,
+    const XrXirValue *element,XrXirValueAdmission *admission,XrXirValue *output,XrXirFaultDetail *fault);
 XR_FUNC XrXirValueStatus xr_xir_fixed_array_count(const XrXirValue *value,int64_t *output);
 #endif

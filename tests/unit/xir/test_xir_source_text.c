@@ -1,6 +1,9 @@
 /* xray - Copyright (c) 2026 Xinglei Xu. Licensed under the MIT License. */
 #include "xir/xxir_compile_memory.h"
 #include "xir/xxir_checked.h"
+#include "xir/xxir_ctfe.h"
+#include "xir/xxir_fixed_array.h"
+#include "base/xsha256.h"
 #include "xir/xxir_class_method_internal.h"
 #include "xir/xxir_comptime_pending_internal.h"
 #include "xir/xxir_construction_internal.h"
@@ -8,7 +11,11 @@
 #include "xir/xxir_generic.h"
 #include "xir/xxir_internal.h"
 #include "xir/xxir_implementation_verify.h"
+#include "xir/xxir_lexical.h"
+#include "xir/xxir_source_query_internal.h"
 #include "xir/xxir_types.h"
+#include "xir/xxir_view_types_internal.h"
+#include "xir/xxir_view_roots_internal.h"
 #include "base/xmalloc.h"
 #include "toolchain/xcompiler_session.h"
 #include "../test_win_compat.h"
@@ -24,14 +31,16 @@ static XrCompileResourceLimits text_limits(void) {
     return (XrCompileResourceLimits){XR_COMPILE_MEMORY_ORDINARY,0,true};
 }
 /* This wraps the real resource/session/source calls. No result is fabricated. */
-static XrXirStatus text_check(const XrXirSourceRequest *input, const char *logical,
-    const char *text, size_t length, XrCompileResourceLimits limits, XrXirSourceResult *output) {
+static XrXirStatus text_check_control(const XrXirSourceRequest *input, const char *logical,
+    const char *text, size_t length, XrCompileResourceLimits limits, XrXirSourceResult *output,
+    XrCompileRequestControl *control) {
     XrXirCompileContext context = {0}; XrCompilerSession *session = NULL;
     XrCompileResourceStatus created = xr_compile_resources_new(&limits, &context.resources);
     if (created != XR_COMPILE_RESOURCE_OK)
         return xir_compile_resource_status(created);
     context.limits = xr_xir_compile_default_limits();
     XrCompileResourceStatus made = xr_compile_session_new(context.resources, &session);
+    if (made == XR_COMPILE_RESOURCE_OK && control) made = xr_compile_session_bind_request(session, control);
     XrXirStatus status = xir_compile_resource_status(made);
     if (status == XR_XIR_OK) {
         XrXirSourceRequest request = *input; request.context = &context; request.session = session;
@@ -44,8 +53,222 @@ static XrXirStatus text_check(const XrXirSourceRequest *input, const char *logic
     xr_compile_resources_release(context.resources);
     return status;
 }
+static XrXirStatus text_check(const XrXirSourceRequest *input, const char *logical,
+    const char *text, size_t length, XrCompileResourceLimits limits, XrXirSourceResult *output) {
+    return text_check_control(input, logical, text, length, limits, output, NULL);
+}
 static void text_physical_zero(void) {
     CHECK(!source_fixture_compile_live && !source_fixture_compile_bytes);
+}
+typedef struct TextCancel { size_t polls, trigger; } TextCancel;
+static bool text_cancel_poll(const void *opaque) {
+    TextCancel *state = (TextCancel *)opaque;
+    ++state->polls;
+    return state->trigger && state->polls >= state->trigger;
+}
+static void text_view_leaf_flags(void) {
+    XrCompileResourceLimits limits=text_limits();
+    XrXirCompileContext context={.limits=xr_xir_compile_default_limits()};
+    CHECK(xr_compile_resources_new(&limits,&context.resources)==XR_COMPILE_RESOURCE_OK);
+    XrXirCallableParameter fields[]={ {(XrXirType)256,0,0}, {(XrXirType)257,0,0} };
+    XrXirTypeNode nodes[]={
+        {.kind=XR_XIR_TYPE_SLICE,.element=XR_XIR_I64},
+        {.kind=XR_XIR_TYPE_MUT_SLICE,.element=XR_XIR_I64},
+        {.kind=XR_XIR_TYPE_TUPLE,.parameters=fields,.parameter_count=2},
+        {.kind=XR_XIR_TYPE_NULLABLE,.element=(XrXirType)258},
+        {.kind=XR_XIR_TYPE_PTR,.element=XR_XIR_U8}
+    };
+    XrXirTypes types={nodes,5,NULL,NULL};
+    CHECK(xr_xir_compile_types_structure_verify(&context,&types)==XR_XIR_OK);
+    uint8_t *packed=NULL;
+    CHECK(xir_compile_view_flags_new(&context,&types,&packed)==XR_XIR_OK && packed);
+    CHECK(packed[0]==(XR_XIR_VIEW_SHARED|4u) && packed[1]==(XR_XIR_VIEW_MUTABLE|4u));
+    CHECK(packed[2]==(XR_XIR_VIEW_SHARED|XR_XIR_VIEW_MUTABLE|8u) && packed[3]==packed[2] && !packed[4]);
+    xr_compile_resources_free(packed);
+    packed=NULL;
+    CHECK(xir_compile_view_static_flags_new(&context,&types,&packed)==XR_XIR_OK && packed);
+    CHECK(packed[4]==(XR_XIR_VIEW_SHARED|4u));
+    xr_compile_resources_free(packed);
+    uint32_t flags=99;
+    context.limits.frame_bytes=types.count-1;
+    CHECK(xr_xir_compile_view_type_flags(&context,&types,(XrXirType)256,&flags)==XR_XIR_BUDGET && flags==99);
+    context.limits.frame_bytes=types.count;
+    source_fixture_compile_injected=false;
+    source_fixture_compile_fail_at=source_fixture_compile_attempts;
+    for (unsigned i=0;i<128;++i) {
+        CHECK(xr_xir_compile_view_type_flags(&context,&types,(XrXirType)256,&flags)==XR_XIR_OK && flags==XR_XIR_VIEW_SHARED);
+        CHECK(xr_xir_compile_view_type_flags(&context,&types,(XrXirType)257,&flags)==XR_XIR_OK && flags==XR_XIR_VIEW_MUTABLE);
+        CHECK(xr_xir_compile_view_type_flags(&context,&types,(XrXirType)260,&flags)==XR_XIR_OK && flags==0);
+    }
+    CHECK(source_fixture_compile_attempts==source_fixture_compile_fail_at && !source_fixture_compile_injected);
+    flags=99;
+    CHECK(xr_xir_compile_view_type_flags(&context,&types,(XrXirType)259,&flags)==XR_XIR_OUT_OF_MEMORY);
+    CHECK(source_fixture_compile_injected && flags==99);
+    source_fixture_compile_fail_at=SIZE_MAX;
+    source_fixture_compile_injected=false;
+    CHECK(xr_xir_compile_view_type_flags(&context,&types,(XrXirType)259,&flags)==XR_XIR_OK &&
+        flags==(XR_XIR_VIEW_SHARED|XR_XIR_VIEW_MUTABLE));
+    xr_compile_resources_release(context.resources);
+    text_physical_zero();
+}
+/* A checked module can lend its static view flags to the root replay
+ * performed inside the same boundary check. Independent queries each
+ * retain their own construction and verification responsibilities. */
+static void text_view_boundary(const XrXirSourceRequest *request,const char *source) {
+    XrXirSourceResult result={0};
+    CHECK(text_check(request,NULL,source,strlen(source),text_limits(),&result)==XR_XIR_OK);
+    const XrXirModule *module=xr_xir_compile_artifact_module(result.checked);
+    XirEffectInput input={module,xr_xir_compile_artifact_construction(result.checked),NULL};
+    CHECK(input.construction && module->types && module->types->count);
+    XrXirCompileContext context={.limits=xr_xir_compile_default_limits()};
+    XrCompileResourceLimits limits=text_limits();
+    CHECK(xr_compile_resources_new(&limits,&context.resources)==XR_COMPILE_RESOURCE_OK);
+    XrCompileResourceStats before={0},separate={0},combined={0};
+    CHECK(xr_compile_resources_stats(context.resources,&before)==XR_COMPILE_RESOURCE_OK);
+    CHECK(xir_compile_view_return_origins_verified(&context,input,NULL)==XR_XIR_OK);
+    CHECK(xir_compile_view_roots_verified(&context,input,NULL,NULL,NULL)==XR_XIR_OK);
+    CHECK(xr_compile_resources_stats(context.resources,&separate)==XR_COMPILE_RESOURCE_OK);
+    size_t first=source_fixture_compile_attempts;
+    CHECK(xir_compile_view_module_boundary_input(&context,input,NULL)==XR_XIR_OK);
+    size_t attempts=source_fixture_compile_attempts-first;
+    CHECK(xr_compile_resources_stats(context.resources,&combined)==XR_COMPILE_RESOURCE_OK);
+    CHECK(combined.held_bytes==before.held_bytes && separate.held_bytes==before.held_bytes);
+    printf("View boundary allocations separate=%llu combined=%llu types=%u saved=%llu physical=%zu\n",
+        (unsigned long long)(separate.allocation_count-before.allocation_count),
+        (unsigned long long)(combined.allocation_count-separate.allocation_count),module->types->count,
+        (unsigned long long)((separate.allocated_bytes-before.allocated_bytes)-(combined.allocated_bytes-separate.allocated_bytes)),attempts);
+    CHECK(combined.allocation_count-separate.allocation_count < separate.allocation_count-before.allocation_count);
+    CHECK(combined.allocated_bytes-separate.allocated_bytes < separate.allocated_bytes-before.allocated_bytes);
+    size_t live=source_fixture_compile_live,bytes=source_fixture_compile_bytes;
+    CHECK(attempts>0);
+    for(size_t i=0;i<attempts;++i) {
+        source_fixture_compile_injected=false;
+        source_fixture_compile_fail_at=source_fixture_compile_attempts+i;
+        CHECK(xir_compile_view_module_boundary_input(&context,input,NULL)==XR_XIR_OUT_OF_MEMORY);
+        CHECK(source_fixture_compile_injected && source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
+        source_fixture_compile_fail_at=SIZE_MAX;
+    }
+    source_fixture_compile_injected=false;
+    TextCancel state={0,1};
+    XrCompileRequestControl control={0};
+    XrCompileRequestOptions options={.cancel_poll=text_cancel_poll,.cancel_context=&state};
+    CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
+    input.control=&control;
+    CHECK(xir_compile_view_module_boundary_input(&context,input,NULL)==XR_XIR_CANCELLED);
+    CHECK(xir_compile_view_roots_verified(&context,input,NULL,NULL,NULL)==XR_XIR_CANCELLED);
+    CHECK(source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
+    input.control=NULL;
+    XrXirCompileContext tiny=context;
+    tiny.limits.frame_bytes=module->types->count-1;
+    CHECK(xir_compile_view_module_boundary_input(&tiny,input,NULL)==XR_XIR_BUDGET);
+    CHECK(xir_compile_view_module_boundary_input(&context,input,NULL)==XR_XIR_OK);
+    xr_compile_resources_release(context.resources);
+    xr_xir_compile_source_result_free(&result);
+    text_physical_zero();
+}
+/* A module without views reaches the end of the demand scan. Cancellation
+ * must be observable after entry even when no root graph will be built. */
+static void text_view_scan(const XrXirSourceRequest *request) {
+    static const char source[] =
+        "fn sample(n:i64)->i64 {var v=n\n"
+        "v+=1;v+=2;v+=3;v+=4;v+=5;v+=6;v+=7;v+=8;\n"
+        "v+=1;v+=2;v+=3;v+=4;v+=5;v+=6;v+=7;v+=8;\n"
+        "v+=1;v+=2;v+=3;v+=4;v+=5;v+=6;v+=7;v+=8; return v}\n";
+    XrXirSourceResult result={0};
+    CHECK(text_check(request,NULL,source,sizeof(source)-1,text_limits(),&result)==XR_XIR_OK);
+    const XrXirModule *module=xr_xir_compile_artifact_module(result.checked);
+    XrXirCompileContext context={.limits=xr_xir_compile_default_limits()};
+    XrCompileResourceLimits limits=text_limits();
+    CHECK(xr_compile_resources_new(&limits,&context.resources)==XR_COMPILE_RESOURCE_OK);
+    size_t rows=module->function_count;
+    for(uint32_t f=0;f<module->function_count;++f)rows+=module->functions[f].instruction_count;
+    CHECK(rows>=64);
+    for(unsigned mode=0;mode<3;++mode) {
+        TextCancel state={0,mode==0?2u:0u};
+        XrCompileRequestControl control={0};
+        XrCompileRequestOptions options={.cancel_poll=text_cancel_poll,.cancel_context=&state};
+        if(mode==1)options.deadline_mode=XR_COMPILE_DEADLINE_AFTER;
+        CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
+        XirEffectInput input={module,xr_xir_compile_artifact_construction(result.checked),&control};
+        XrXirStatus status=xir_compile_view_roots_verified(&context,input,NULL,NULL,NULL);
+        if(mode==0)CHECK(status==XR_XIR_CANCELLED && state.polls==2);
+        if(mode==1)CHECK(status==XR_XIR_DEADLINE);
+        if(mode==2)CHECK(status==XR_XIR_OK && state.polls==1+rows/64);
+    }
+    xr_compile_resources_release(context.resources);
+    xr_xir_compile_source_result_free(&result);
+    text_physical_zero();
+}
+static void private_literal_types(const XrXirSourceRequest *request) {
+    static const char source[] =
+        "struct Inner {private value:Array<string>;static inner()->Inner{return Inner{value:[\"a\",\"b\"]}};"
+        "get()->i64{return len(this.value)}}\n"
+        "fn read()->i64{const value=comptime Inner.inner();return value.get()}\n"
+        "print(read())\n";
+    XrXirSourceResult result={0};
+    CHECK(text_check(request,NULL,source,sizeof(source)-1,text_limits(),&result)==XR_XIR_OK);
+    const XrXirArtifact *checked=result.checked;
+    CHECK(checked && checked->construction && checked->construction->materialization_count==1);
+    const XrXirCompileContext *context=xr_xir_compile_artifact_context(checked);
+    size_t live=source_fixture_compile_live,bytes=source_fixture_compile_bytes;
+    uint32_t helper=checked->construction->materializations[0].function;
+    bool literal=true;
+    source_fixture_compile_injected=false;
+    source_fixture_compile_fail_at=source_fixture_compile_attempts;
+    CHECK(xir_literal_type_names(context,&checked->module,checked->construction,helper,&literal)==XR_XIR_OUT_OF_MEMORY);
+    CHECK(source_fixture_compile_injected && !literal && source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
+    source_fixture_compile_fail_at=SIZE_MAX;
+    source_fixture_compile_injected=false;
+    size_t begin=source_fixture_compile_attempts;
+    CHECK(xir_literal_type_names(context,&checked->module,checked->construction,helper,&literal)==XR_XIR_OK && literal);
+    CHECK(source_fixture_compile_attempts-begin==1 && source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
+    begin=source_fixture_compile_attempts;
+    XrCompileResourceStats before={0},after={0};
+    CHECK(xr_compile_resources_stats(context->resources,&before)==XR_COMPILE_RESOURCE_OK);
+    CHECK(xir_materialization_verify(context,&checked->module,checked->construction)==XR_XIR_OK);
+    CHECK(xr_compile_resources_stats(context->resources,&after)==XR_COMPILE_RESOURCE_OK);
+    printf("Private array verification allocations=%llu bytes=%llu\n",
+        (unsigned long long)(after.allocation_count-before.allocation_count),
+        (unsigned long long)(after.allocated_bytes-before.allocated_bytes));
+    /* Coverage, result type graph and call graph. */
+    CHECK(after.held_bytes==before.held_bytes && after.allocation_count-before.allocation_count<=3);
+    size_t attempts=source_fixture_compile_attempts-begin;
+    CHECK(attempts && attempts==after.allocation_count-before.allocation_count);
+    for(size_t n=0;n<attempts;++n) {
+        source_fixture_compile_injected=false;
+        source_fixture_compile_fail_at=source_fixture_compile_attempts+n;
+        CHECK(xir_materialization_verify(context,&checked->module,checked->construction)==XR_XIR_OUT_OF_MEMORY);
+        CHECK(source_fixture_compile_injected && source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
+        source_fixture_compile_fail_at=SIZE_MAX;
+        source_fixture_compile_injected=false;
+        CHECK(xir_materialization_verify(context,&checked->module,checked->construction)==XR_XIR_OK);
+        CHECK(source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
+    }
+    xr_xir_compile_source_result_free(&result);
+    text_physical_zero();
+}
+#include "xir_dependency_snapshot_cases.h"
+#include "xir_debug_snapshot_cases.h"
+static void constructor_cancellation(const XrXirSourceRequest *request) {
+    static const char source[] =
+        "class Parcel { id:i64; init(id:i64) { this.id=id; this.id+=1 } }\n"
+        "fn make(n:i64) -> i64 { return Parcel(n).id }\n";
+    size_t polls = 0;
+    for (size_t trigger = 0; trigger <= polls; ++trigger) {
+        TextCancel state = {0, trigger};
+        XrCompileRequestControl control = {0};
+        XrCompileRequestOptions options = {.cancel_poll=text_cancel_poll,.cancel_context=&state};
+        CHECK(xr_compile_request_control_init(&options, &control) == XR_COMPILE_RESOURCE_OK);
+        XrXirSourceResult result = {0};
+        XrXirStatus status = text_check_control(request, NULL, source, sizeof(source)-1, text_limits(), &result, &control);
+        if (!trigger) {
+            CHECK(status == XR_XIR_OK && result.checked && result.snapshot && state.polls);
+            polls = state.polls;
+        } else CHECK(status == XR_XIR_CANCELLED && !result.checked && !result.snapshot);
+        xr_xir_compile_source_result_free(&result);
+        text_physical_zero();
+    }
+    printf("Constructor cancellation prefixes=%zu physical=0/0\n", polls);
 }
 static void text_facts(const XrXirSourceResult *result, const char *path) {
     const XrXirSourceView *view = xr_xir_compile_source_snapshot_view(result->snapshot);
@@ -144,18 +367,107 @@ static void text_rejections(const XrXirSourceRequest *request) {
         CHECK(!result.checked && !result.snapshot); text_physical_zero();
     }
 }
-static void text_allocations(const XrXirSourceRequest *request) {
+static void fixed_receiving(const XrXirSourceRequest *request) {
+    static const char text[] =
+        "fn table()->[i64;3]{return [-9223372036854775808,-1,7]}\n"
+        "fn keep(a:[i64;3])->[i64;3]{return a}\n"
+        "fn unsignedTable(a:[u64;3])->[u64;3]{return a}\n"
+        "fn shorter(a:[i64;2])->[i64;2]{return a}\n"
+        "print(keep(table())[0])\nprint(unsignedTable([1;3])[0])\nprint(shorter([1;2])[0])\n";
+    XrXirSourceResult source={0};
+    CHECK(text_check(request,"root.xr",text,sizeof(text)-1,text_limits(),&source)==XR_XIR_OK);
+    XrXirArtifact *closed=NULL,*lowered=NULL;
+    CHECK(xr_xir_compile_specialize(source.checked,&closed,NULL,NULL)==XR_XIR_OK);
+    xr_xir_compile_source_result_free(&source);
+    XrXirCheckedPacket packet={0};
+    CHECK(xr_xir_compile_checked_write(closed,&packet,NULL)==XR_XIR_OK);
+    XrXirCtfeCallRequest call={.evaluation={.target=XR_XIR_HOST_TARGET,
+        .limits={XR_XIR_CTFE_MAX_STEPS,XR_XIR_CTFE_MAX_FRAME_BYTES,23}},.call_depth=XR_XIR_CTFE_MAX_CALL_DEPTH};
+    xr_sha256(packet.bytes,packet.length,call.evaluation.checked_identity);
+    xr_xir_compile_checked_packet_free(&packet);
+    CHECK(xr_xir_compile_lower(closed,&call.evaluation.target,NULL,&lowered,NULL)==XR_XIR_OK);
+    xr_xir_compile_artifact_free(closed);
+    call.evaluation.artifact=lowered;
+    const XrXirModule *module=xr_xir_compile_artifact_module(lowered);
+    const char *names[]={"table","keep","unsignedTable","shorter"};
+    XrXirValue table={0},received={0};
+    for (unsigned i=0;i<4;++i) {
+        uint32_t f=0;
+        for (;f<module->function_count;++f)
+            if (module->functions[f].name_length==strlen(names[i]) &&
+                !memcmp(module->functions[f].name,names[i],strlen(names[i]))) break;
+        CHECK(f<module->function_count);
+        call.evaluation.function=f;
+        if (!i) {
+            CHECK(xr_xir_compile_ctfe_calls(&call,&table)==XR_XIR_CTFE_OUTPUT_LIMIT && !table.type && !table.payload);
+            call.evaluation.limits.output_bytes=24;
+            CHECK(xr_xir_compile_ctfe_calls(&call,&table)==XR_XIR_CTFE_OK);
+            call.evaluation.arguments=&table;call.evaluation.argument_count=1;
+        } else if (i==1) {
+            CHECK(xr_xir_compile_ctfe_calls(&call,&received)==XR_XIR_CTFE_OK);
+            CHECK(received.payload!=table.payload && xr_xir_value_arena(&received)!=xr_xir_value_arena(&table));
+        } else {
+            XrXirValue invalid={0};
+            CHECK(xr_xir_compile_ctfe_calls(&call,&invalid)==XR_XIR_CTFE_BAD_ARGUMENT && !invalid.type && !invalid.payload);
+        }
+    }
+    xr_xir_value_drop(&table);
+    xr_xir_compile_artifact_free(lowered);
+    XrXirValue lane={0};
+    CHECK(xr_xir_fixed_array_get(&received,0,&lane,NULL)==XR_XIR_VALUE_OK &&
+        lane.type==XR_XIR_I64 && lane.payload==INT64_MIN);
+    xr_xir_value_drop(&lane);xr_xir_value_drop(&received);text_physical_zero();
+}
+static void fixed_facts(const XrXirSourceResult *result, const char *path) {
+    CHECK(path && result->checked && result->snapshot);
+    const XrXirModule *module=xr_xir_compile_artifact_module(result->checked);
+    CHECK(module);
+    unsigned folded=0;
+    for (uint32_t f=0;f<module->function_count;++f) {
+        const XrXirFunction *body=&module->functions[f];
+        for (uint32_t i=0;i<body->instruction_count;++i) {
+            const XrXirInstruction *op=&body->instructions[i];
+            if (op->op==XR_XIR_CONST_INT && op->type==XR_XIR_I64 && op->immediate==-24) ++folded;
+        }
+    }
+    CHECK(folded==1);
+}
+static void selective_lexical_facts(const XrXirSourceResult *result,const char *path) {
+    const XrXirModule *module=xr_xir_compile_artifact_module(result->checked);
+    CHECK(path && module && result->snapshot);
+    unsigned retained=0,omitted=0;
+    for (uint32_t f=0;f<module->function_count;++f) {
+        const XrXirFunction *body=&module->functions[f];
+        XirLexicalFunction row={0};
+        if (body->name_length==6 && !memcmp(body->name,"scalar",6)) {
+            CHECK(xr_xir_compile_lexical_function(result->checked,f,&row)==XR_XIR_UNRESOLVED);
+            CHECK(!row.scopes && !row.bindings && !row.events);
+            ++omitted;
+        } else if (body->name_length==4 && !memcmp(body->name,"keep",4)) {
+            CHECK(xr_xir_compile_lexical_function(result->checked,f,&row)==XR_XIR_OK);
+            CHECK(row.scope_count && row.binding_count>=2 && row.event_count);
+            for (uint32_t b=0;b<row.binding_count;++b) {
+                const XirLexicalBinding *binding=&row.bindings[b];
+                CHECK(binding->key.function==f && binding->scope<row.scope_count && binding->order==b);
+            }
+            ++retained;
+        }
+    }
+    CHECK(omitted==1 && retained==1);
+}
+static void text_allocations(const XrXirSourceRequest *request,const char *source,size_t length,
+    void (*facts)(const XrXirSourceResult *,const char *)) {
     size_t sites = 0; XrCompileResourceStats required = {0};
     for (size_t probe = 0; probe <= sites; ++probe) {
         source_fixture_compile_attempts = 0;
         source_fixture_compile_fail_at = probe ? probe-1 : SIZE_MAX;
         source_fixture_compile_injected = false;
         XrXirSourceResult result = {0};
-        XrXirStatus status = text_check(request, "root.xr", entry_text, sizeof(entry_text)-1, text_limits(), &result);
+        XrXirStatus status = text_check(request, "root.xr", source, length, text_limits(), &result);
         if (!probe) {
             CHECK(status == XR_XIR_OK && result.checked && result.snapshot);
             sites = source_fixture_compile_attempts; required = text_stats; CHECK(sites);
-            text_facts(&result, request->entry_path);
+            facts(&result, request->entry_path);
         } else {
             CHECK(status == XR_XIR_OUT_OF_MEMORY && source_fixture_compile_injected);
             CHECK(source_fixture_compile_attempts > source_fixture_compile_fail_at);
@@ -169,9 +481,9 @@ static void text_allocations(const XrXirSourceRequest *request) {
         XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_FINITE,
             (uint64_t)((int64_t)required.peak_bytes + delta),true};
         XrXirSourceResult result = {0};
-        CHECK(text_check(request, "root.xr", entry_text, sizeof(entry_text)-1, limits, &result) ==
+        CHECK(text_check(request, "root.xr", source, length, limits, &result) ==
             (delta < 0 ? XR_XIR_MEMORY_LIMIT : XR_XIR_OK));
-        if (delta < 0) CHECK(!result.checked && !result.snapshot); else text_facts(&result, request->entry_path);
+        if (delta < 0) CHECK(!result.checked && !result.snapshot); else facts(&result, request->entry_path);
         xr_xir_compile_source_result_free(&result); text_physical_zero();
     }
     printf("Entry text fresh allocation sites=%zu; held-memory exact/minus1/plus1; physical=0/0\n", sites);
@@ -419,6 +731,8 @@ static void exported_requirement_proof(const XrXirSourceRequest *request) {
     text_physical_zero();
 }
 
+#include "xir_layout_input_cases.h"
+
 int main(int argc,char **argv) {
     CHECK(argc==1 || (argc==2 && !strcmp(argv[1],"--facts")));
     XrXirSourceResult absent = {0}; XrXirSourceDiagnostic diagnostic = {0};
@@ -452,7 +766,20 @@ int main(int argc,char **argv) {
     text_facts(&result, path);
     xr_xir_compile_source_result_free(&result); text_physical_zero();
     /* The physical entry no longer exists: supplied bytes still have the same identity. */
-    if (argc==1) text_allocations(&request);
+    if (argc==1) {
+        static const char fixed[] =
+            "fn change(a:[i64;17])->[i64;17]{var b=a;b[16]=-42;return b}\n"
+            "fn folded()->i64{const a:[i64;17]=[1;17];const b=change(a);return a[16]+b[16]+len(b)}\n"
+            "print(comptime folded())\n"
+            "const saved=comptime change([1;17])\nprint(saved[16])\n";
+        static const char mixed[] =
+            "fn scalar(x:i64)->i64{var n=x;if(x>0){n=n+1};return n}\n"
+            "fn keep(cb:fn(i64)->i64){var saved=cb}\n";
+        text_allocations(&request,entry_text,sizeof(entry_text)-1,text_facts);
+        text_allocations(&request,mixed,sizeof(mixed)-1,selective_lexical_facts);
+        text_allocations(&request,fixed,sizeof(fixed)-1,fixed_facts);
+        fixed_receiving(&request);
+    }
     text_rejections(&request);text_null_descriptor(&request);
     XrModuleIdentityAuthority memory = {XR_MODULE_IDENTITY_MEMORY, "entry-query", NULL};
     XrXirSourceRequest memory_request = {NULL, NULL, &memory, NULL, NULL, NULL, XR_XIR_PROGRAM, NULL, XR_XIR_HOST_TARGET};
@@ -467,12 +794,28 @@ int main(int argc,char **argv) {
     CHECK(text_check(&memory_request, "root.xr", entry_text, sizeof(entry_text)-1, text_limits(), &result) == XR_XIR_BAD_STRUCTURE);
     CHECK(!result.checked && !result.snapshot); text_physical_zero();
     if (argc == 1) {
+        private_literal_types(&memory_request);
+        dependency_snapshot_cases(&memory_request);
+        debug_snapshot_cases(&memory_request);
+        constructor_cancellation(&memory_request);
+        text_view_leaf_flags();
+        text_view_scan(&memory_request);
+        text_view_boundary(&memory_request,
+            "fn sample()->i64 {var data:Array<i64>=[1,2,3]\n"
+            "var outer:Slice<i64>=data[:]; var part:Slice<i64>=outer[1:3]; return part[0]}\n"
+            "print(sample())\n");
+        text_view_boundary(&memory_request,
+            "fn pick(values:Slice<i64>)->i64 {return values[0]}\n"
+            "fn sample()->i64 {var data:Array<i64>=[1,2,3]\n"
+            "var outer:Slice<i64>=data[:]; var part:Slice<i64>=outer[1:3]; return pick(part)}\n"
+            "print(sample())\n");
         text_static_string_conversions(memory_request);
         class_method_index_program(&memory_request,false);
         class_method_index_program(&memory_request,true);
         class_method_index_evaluation(&memory_request);
         timeout_checked(&memory_request);
         exported_requirement_proof(&memory_request);
+        text_layout_reads(&memory_request);
     }
     CHECK(xr_test_rmdir(directory) == 0);
     puts("Entry bytes: fixed bindings/ranges, disk shadow, absent entry, producer death and failures passed");

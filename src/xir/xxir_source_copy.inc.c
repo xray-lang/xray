@@ -9,7 +9,8 @@
 static bool source_copy_result_type(SourceContext *ctx,XrXirType input,XrXirType *output) {
     *output=input;
     const XrXirTypeNode *node=xr_xir_type_node(&ctx->types,input);
-    if (!node || node->kind!=XR_XIR_TYPE_SLICE || node->element!=XR_XIR_I64) return true;
+    if (!node || node->kind!=XR_XIR_TYPE_SLICE ||
+        (node->element!=XR_XIR_I64 && node->element!=XR_XIR_U8)) return true;
     return source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=node->element},output);
 }
 static bool source_copy_position(SourceContext *ctx,AstNode *node) {

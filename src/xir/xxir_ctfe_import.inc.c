@@ -145,6 +145,10 @@ static XrXirCtfeStatus ctfe_external_argument_store(ScalarRun *run,uint32_t offs
             if (!xr_xir_string_view(&current,&bytes,&length)) { status=XR_XIR_CTFE_BAD_ARGUMENT;break; }
             status=ctfe_value_status(xr_xir_string_new(state->domain,bytes,length,&result));
             if (status!=XR_XIR_CTFE_OK) break;
+        } else if (xr_xir_type_is_fixed_array(run->module->types,target)) {
+            XrXirValueAdmission admission=ctfe_value_admission(state);
+            status=ctfe_value_status(xr_xir_fixed_array_receive(target,&current,&admission,&result));
+            if (status!=XR_XIR_CTFE_OK) break;
         } else if (target!=XR_XIR_UNIT) {
             for (uint32_t i=0;i<stack.depth;++i) {
                 if (stack.frames[i].source.type==current.type && stack.frames[i].source.payload==current.payload) {

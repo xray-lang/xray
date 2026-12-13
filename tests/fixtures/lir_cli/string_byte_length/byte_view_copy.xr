@@ -1,0 +1,27 @@
+fn materialize(view: Slice<u8>) -> Array<u8> {
+    return copy view
+}
+fn fromText(text: string) {
+    const bytes = text.bytes()
+    const part: Slice<u8> = bytes[1:4]
+    var saved = copy part
+    saved[0] = 90 as u8
+    print(len(saved))
+    print(saved[0])
+    print(saved[1])
+    print(saved[2])
+    print(part[0])
+    print(bytes[1])
+    print(len(materialize(bytes[0:0])))
+}
+fn fromArray() {
+    var values: Array<u8> = [10, 255, 30]
+    const view: Slice<u8> = values[1:]
+    const saved = materialize(view)
+    values[1] = 77 as u8
+    print(saved[0])
+    print(saved[1])
+    print(values[1])
+}
+fromText("Xé\0Y")
+fromArray()

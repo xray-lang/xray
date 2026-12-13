@@ -79,12 +79,6 @@ static bool source_receiver_loop(SourceContext *ctx, AstNode *node, SourceValue 
 
 /* A counting loop over [first, bound) or [first, bound] on an i64 cursor cell. The emitter is left in the
  * body block with the loop registered for break and continue; the body reads `index` once per iteration. */
-typedef struct SourceCounter {
-    SourceValue cursor, index, bound;
-    uint32_t head, branch, last_branch;
-    bool inclusive;
-    SourceLoop loop;
-} SourceCounter;
 static bool source_counter_open(SourceContext *ctx, SourceValue first, SourceValue bound, bool inclusive,
     SourceCounter *counter) {
     XrXirType cursor_type;
@@ -179,6 +173,31 @@ static bool source_range_bounds(SourceContext *ctx, AstNode *node, SourceValue *
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"range endpoints must be i64");
     return true;
 }
+/* The stored Range is one evaluated snapshot. Its public fields and
+ * contains(end) distinguish the two endpoint conventions without using the
+ * private flag, a saturating count, or arithmetic past either i64 limit. */
+static bool source_stored_range_loop(SourceContext *ctx,AstNode *node,SourceValue range) {
+    if(node->as.for_in_stmt.is_keyvalue)
+        return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"a range for-in binds one name");
+    uint32_t declaration=xr_xir_type_node(&ctx->types,range.type)->nominal.declaration;
+    XrXirStatus status=library_range_record(&ctx->nominals.declarations[declaration]);
+    if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"canonical Range fields are invalid");
+    SourceValue first,bound,inclusive,at_end;
+    SourceCounter counter;
+    if(!source_hir_nominal_get(ctx,node,range,0,0,&first) ||
+        !source_hir_nominal_get(ctx,node,range,1,0,&bound) ||
+        !source_range_query(ctx,node,range,"contains",&bound,XR_XIR_BOOL,&inclusive) ||
+        !source_counter_open(ctx,first,bound,true,&counter))return false;
+    counter.loop.label=source_loop_label(node);
+    SourceGuard final,excluded;
+    bool ok=source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_EQ_INT,.type=XR_XIR_BOOL,
+        .args={counter.index.id,bound.id}},&at_end) &&
+        source_guard_open(ctx,at_end,false,&final) && source_guard_open(ctx,inclusive,true,&excluded) &&
+        source_counter_break(ctx) && source_guard_close(ctx,&excluded) && source_guard_close(ctx,&final) &&
+        source_for_in_body(ctx,node,counter.index,counter.index);
+    ctx->loop=counter.loop.parent;
+    return ok && source_counter_close(ctx,&counter);
+}
 static bool source_iteration_tuple_head(SourceContext *ctx,AstNode *node) {
     const ForInStmtNode *loop=&node->as.for_in_stmt;
     if (!loop->is_tuple_head) return true;
@@ -227,6 +246,8 @@ static bool source_for_in(SourceContext *ctx, AstNode *node) {
         if(iter && iter->kind==XR_XIR_TYPE_RECEIVER) return source_receiver_loop(ctx,node,array);
         if(iter && iter->kind==XR_XIR_TYPE_MAP && syntax->is_keyvalue)
             return source_map_iteration(ctx,node,array);
+        if (iter && iter->kind==XR_XIR_TYPE_NOMINAL && source_range_is(ctx,array.type))
+            return source_stored_range_loop(ctx,node,array);
         if (!xr_xir_type_is_array(&ctx->types,array.type)) {
             SourceValue iterator;
             return source_iteration_factory(ctx,node,array,&iterator) && source_iterator_loop(ctx,node,iterator);

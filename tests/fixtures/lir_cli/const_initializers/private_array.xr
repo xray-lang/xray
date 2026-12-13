@@ -1,0 +1,12 @@
+struct Inner {
+    private value: Array<string>
+    static inner() -> Inner { return Inner{value: ["a", "b"]} }
+    get() -> i64 { return len(this.value) }
+}
+
+fn read() -> i64 {
+    const value = comptime Inner.inner()
+    return value.get()
+}
+
+print(read())

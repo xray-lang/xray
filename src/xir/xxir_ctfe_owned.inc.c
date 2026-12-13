@@ -72,7 +72,9 @@ static XrXirCtfeStatus ctfe_bounds_fault(CtfeOwnedState *state,XrXirFaultDetail 
 }
 static bool ctfe_cell_type(const XrXirTypes *types,XrXirType type) {
     XrXirType element=xr_xir_cell_element(types,type);
-    return xr_xir_type_is_cell(types,type) && (element==XR_XIR_ERROR || element==XR_XIR_PANIC_INFO || element==XR_XIR_JSON_VALUE || ctfe_result_type(element) || ctfe_execution_node(types,element,true));
+    return xr_xir_type_is_cell(types,type) && (element==XR_XIR_ERROR || element==XR_XIR_PANIC_INFO ||
+        element==XR_XIR_JSON_VALUE || ctfe_result_type(element) || xr_xir_type_is_fixed_array(types,element) ||
+        ctfe_execution_node(types,element,true));
 }
 static bool ctfe_storage_instruction(const XrXirModule *module,const XrXirFunction *body,
     const XrXirInstruction *op) {
@@ -94,6 +96,11 @@ static bool ctfe_storage_instruction(const XrXirModule *module,const XrXirFuncti
     if (op->op==XR_XIR_CELL_READ || op->op==XR_XIR_CELL_WRITE || op->op==XR_XIR_CELL_LOCAL_WRITE)
         return ctfe_cell_type(module->types,xr_xir_operand_type(body,op->args[0]));
     if (ctfe_scalar_type(op->type) || op->type==XR_XIR_UNIT) return true;
+    if (xr_xir_type_is_fixed_array(module->types,op->type))
+        return op->op==XR_XIR_FIXED_ARRAY_NEW || op->op==XR_XIR_FIXED_ARRAY_UPDATE ||
+            op->op==XR_XIR_CALL || op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_PHI ||
+            op->op==XR_XIR_LOCAL_UNINIT || op->op==XR_XIR_OWNED_LOCAL_NEW ||
+            op->op==XR_XIR_OWNED_LOCAL_READ || op->op==XR_XIR_OWNED_RETAIN;
     if (op->type==XR_XIR_JSON_VALUE) return op->op==XR_XIR_JSON_NULL || op->op==XR_XIR_JSON_VALUE_INJECT ||
         op->op==XR_XIR_CALL || op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_PHI ||
         op->op==XR_XIR_OWNED_LOCAL_NEW || op->op==XR_XIR_OWNED_LOCAL_READ || op->op==XR_XIR_OWNED_RETAIN ||

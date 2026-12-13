@@ -276,7 +276,7 @@ typedef struct LowerFunction {
     Lower *owner;
     const XrXirFunction *source;
     XrLirFunction function;
-    bool local_tasks;
+    bool local_tasks, has_frontier;
     uint32_t *array_task_release, *array_task_resume;
     uint16_t *task_lifetimes;
     uint32_t *task_await_ends; /* per temporary, rank + 1 of its unique observation */
@@ -4137,6 +4137,11 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         !lower_receive_type(c, op->type)) return false;
     if (lower_array_element(c, op->type) || lower_type(c, op->type) == XR_LIR_ARRAY_CELL)
         c->arrays = true;
+    if (op->op == XR_XIR_ARRAY_CAPACITY) {
+        XrLirType element = lower_array_element(c, xr_xir_operand_type(f, op->args[0]));
+        if (xr_lir_inline_array_ordinal(c->module, element))
+            c->module->types[element - XR_LIR_TYPE_COUNT].needs_inline_capacity = true;
+    }
     c->maps |= lower_map_type(c, payload) || lower_string_map_type(c, payload) ||
         lower_bool_map_type(c, payload) || lower_f64_map_type(c, payload);
     if (op->op == XR_XIR_OBJECT_PLACE)
@@ -5598,6 +5603,7 @@ static bool lower_blocks(LowerFunction *f) {
     for (uint32_t b = 0; b < source->block_count; ++b)
         if (f->reachable[b]) {
             const XrXirBlock *block = &source->blocks[b];
+            f->has_frontier |= block->frontier != 0;
             uint32_t phis = 0, count = 0;
             while (!lower_optional_error_join(c,b) && phis < block->count &&
                    source->instructions[block->first + phis].op == XR_XIR_PHI)

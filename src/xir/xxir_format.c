@@ -51,7 +51,8 @@ XR_FUNC int xr_xir_format_scalar(const XrXirValue *value,XrValueFormatView *view
         return 1;
     }
     if (xr_xir_function_binding(value)) {
-        view->kind=XR_VALUE_FORMAT_LITERAL;view->name="<fn>";view->name_size=4;
+        XrXirLiteral text = xr_xir_function_display();
+        view->kind=XR_VALUE_FORMAT_LITERAL;view->name=text.bytes;view->name_size=text.length;
         return 1;
     }
     uint32_t floating = xr_xir_float_bits(type);

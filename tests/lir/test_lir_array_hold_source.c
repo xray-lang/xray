@@ -381,7 +381,92 @@ static void consumed_string_map_formals(bool process_root) {
     free(tag); free(put); free(both); free(main_body); free(printed.bytes);
 }
 
+/* A last read of the sole Array field takes its own reference before
+ * retiring the old record. The hold must test sharing after that drop.
+ * Keep the original retirement when a sibling field, cleanup, or other
+ * operation prevents this local proof. */
+/* The exit and the failure pads can print between two successful parts
+ * of the edit. Read only the actual normal path from projection to backedge. */
+static char *record_edit_path(const char *grow) {
+    Text path = {0};
+    const char *at = strstr(grow, "record_field");
+    CHECK(at);
+    for (size_t limit = occurrences(grow, "\n  ^b"); limit; --limit) {
+        const char *end = strstr(at, "\n  ^b");
+        if (!end) end = at + strlen(at);
+        CHECK(text_write(&path, at, (size_t)(end - at)));
+        const char *split = strstr(at, "fail_br ");
+        if (!split || split >= end) {
+            const char *back = strstr(at, "br ^b");
+            CHECK(back && back < end);
+            return path.bytes;
+        }
+        unsigned target = 0;
+        CHECK(sscanf(split, "fail_br %*[^,], ^b%u", &target) == 1);
+        char label[40];
+        snprintf(label, sizeof(label), "\n  ^b%u(", target);
+        at = strstr(grow, label);
+        CHECK(at);
+        ++at;
+    }
+    CHECK(false);
+    return NULL;
+}
+
+static void record_push_order(bool process_root, const char *text, bool early) {
+    Text printed = held_root(text, process_root);
+    char *grow = function_text(&printed, "func @f1_grow");
+    const char *push = strstr(grow, "array_held_push");
+    CHECK(push && !strstr(push + 1, "array_held_push"));
+    char *field = record_edit_path(grow);
+    push = strstr(field, "array_held_push");
+    CHECK(push && field < push);
+    const char *hold = strstr(field, "array_hold ");
+    const char *drop = strstr(field, "value_drop ");
+    CHECK(hold && hold < push && drop);
+    CHECK(early ? drop < hold : push < drop);
+    free(field);
+    free(grow);
+    free(printed.bytes);
+}
+
+static void record_push_cases(bool process_root) {
+    record_push_order(process_root, "struct Bag { items: Array<i64> }\n"
+        "fn grow(n:i64) { var b = Bag{items: []}\nvar i = 0\n"
+        "while (i < n) { b.items.push(i); i += 1 }\nprint(len(b.items)) }\ngrow(10)\n", true);
+    record_push_order(process_root, "struct Bag { items: Array<i64>\n    tag: string }\n"
+        "fn grow(n:i64) { var b = Bag{items: [], tag: \"kept\"}\nvar i = 0\n"
+        "while (i < n) { b.items.push(i); i += 1 }\nprint(len(b.items), b.tag) }\ngrow(10)\n", false);
+    record_push_order(process_root, "struct Bag { items: Array<i64> }\n"
+        "fn grow(n:i64) { var b = Bag{items: []}\nvar i = 0\n"
+        "while (i < n) { b.items.push(i); print(i); i += 1 }\nprint(len(b.items)) }\ngrow(10)\n", false);
+    record_push_order(process_root, "struct Bag { id:i64; items:Array<i64>; hot:bool; rate:f64 }\n"
+        "fn grow(n:i64) { var b = Bag{id: 9, items: [], hot: true, rate: 2.5}\nvar i = 0\n"
+        "while (i < n) { b.items.push(i); i += 1 }\nprint(b.rate, len(b.items), b.hot, b.id) }\ngrow(10)\n", true);
+    record_push_order(process_root, "struct Bag { items:Array<i64>; mark:rune }\n"
+        "fn grow(n:i64) { var b = Bag{items: [], mark: 'X'}\nvar i = 0\n"
+        "while (i < n) { b.items.push(i); i += 1 }\nprint(len(b.items), b.mark) }\ngrow(10)\n", false);
+    record_push_order(process_root, "struct Bag { items:Array<i64>; other:Array<i64> }\n"
+        "fn grow(n:i64) { var b = Bag{items: [], other: [7]}\nvar i = 0\n"
+        "while (i < n) { b.items.push(i); i += 1 }\nprint(len(b.items), b.other[0]) }\ngrow(10)\n", false);
+    /* A registered cleanup keeps the complete unprojected Cell round trip. */
+    Text printed = held_root("struct Bag { items: Array<i64> }\n"
+        "fn grow(n:i64) { var b = Bag{items: []}\nvar i = 0\n"
+        "while (i < n) { b.items.push(i); i += 1 }\nprint(len(b.items))\ndefer { print(n) } }\ngrow(10)\n", process_root);
+    char *grow = function_text(&printed, "func @f1_grow");
+    char *field = record_edit_path(grow);
+    CHECK(field && !strstr(grow, "array_held_push"));
+    const char *retired = strstr(field, "array_cell_drop");
+    const char *drop = strstr(field, "value_drop ");
+    CHECK(retired && drop && retired < drop);
+    free(field);
+    free(grow);
+    free(printed.bytes);
+}
+
 int main(void) {
+    record_push_cases(true);
+    record_push_cases(false);
     consumed_string_map_formals(true);
     consumed_string_map_formals(false);
     landing_formals();

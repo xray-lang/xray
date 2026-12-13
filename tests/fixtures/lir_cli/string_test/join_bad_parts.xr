@@ -1,0 +1,1 @@
+print(string.join([1, 2]))

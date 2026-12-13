@@ -1,0 +1,38 @@
+import { WireKind as Tag } from "./enum_decode_owner"
+
+enum WireKind { Other, Text, Binary }
+enum Single { Only }
+
+var visits = 0
+
+fn actual() -> Tag {
+    visits += 1
+    return Tag.Binary
+}
+
+fn snapshot() -> JSON.Value {
+    var values = [Tag.Text, Tag.Binary, Tag.Other]
+    const saved = JSON.value(values)
+    values.push(Tag.Text)
+    print(len(values))
+    return saved
+}
+
+fn verify() {
+    const first = JSON.value(actual())
+    print(visits, JSON.kindOf(first))
+    print(JSON.decode<Tag>(first)! == Tag.Binary)
+    print(try! JSON.stringify(Tag.Text))
+    print(try! JSON.stringify(WireKind.Other))
+    print(try! JSON.stringify(Single.Only))
+    const some: Tag? = Tag.Text
+    const none: Tag? = null
+    print(try! JSON.stringify(some), try! JSON.stringify(none))
+    const original = snapshot()
+    print(try! JSON.stringify(original))
+    const pair = [Tag.Other, Tag.Text]
+    print(try! JSON.stringify(pair))
+    print(try! JSON.stringify(first))
+}
+
+verify()

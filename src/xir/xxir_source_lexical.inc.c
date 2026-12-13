@@ -13,6 +13,10 @@ typedef struct SourceLexicalMaps {
 #include "xxir_source_lexical_flow.inc.c"
 #include "xxir_source_lexical_need.inc.c"
 
+static bool source_lexical_local_rows(const SourceFunction *body) {
+    return body->lexical_required && !body->checked_library && !body->lexical_unresolved;
+}
+
 static bool source_lexical_scopes(SourceContext *ctx, XirLexicalFunction *functions,
     SourceLexicalMaps *maps) {
     for (uint32_t s=0;s<maps->scope_count;++s) {
@@ -27,9 +31,10 @@ static bool source_lexical_scopes(SourceContext *ctx, XirLexicalFunction *functi
     }
     for (uint32_t f=0;f<ctx->function_count;++f) {
         XirLexicalFunction *row=&functions[f];
-        if (!row->scope_count) continue;
-        row->scopes=source_alloc(ctx,row->scope_count,sizeof(*row->scopes));
-        if (!row->scopes) return false;
+        if (row->scope_count && source_lexical_local_rows(&ctx->bodies[f])) {
+            row->scopes=source_alloc(ctx,row->scope_count,sizeof(*row->scopes));
+            if (!row->scopes) return false;
+        }
         row->scope_count=0;
     }
     for (uint32_t s=0;s<maps->scope_count;++s) {
@@ -40,7 +45,7 @@ static bool source_lexical_scopes(SourceContext *ctx, XirLexicalFunction *functi
         XirLexicalFunction *row=&functions[origin.function];
         uint32_t at=row->scope_count++;
         if (parent.owner && (parent.index>=s || maps->scopes[parent.index]==UINT32_MAX)) return false;
-        ((XirLexicalScope *)row->scopes)[at]=(XirLexicalScope){
+        if (row->scopes) ((XirLexicalScope *)row->scopes)[at]=(XirLexicalScope){
             parent.owner ? maps->scopes[parent.index] : UINT32_MAX,origin.node};
         maps->scopes[s]=at;
     }
@@ -87,9 +92,10 @@ static bool source_lexical_bindings(SourceContext *ctx, XirLexicalFunction *func
     }
     for (uint32_t f=0;f<ctx->function_count;++f) {
         XirLexicalFunction *row=&functions[f];
-        if (!row->binding_count) continue;
-        row->bindings=source_alloc(ctx,row->binding_count,sizeof(*row->bindings));
-        if (!row->bindings) return false;
+        if (row->binding_count && source_lexical_local_rows(&ctx->bodies[f])) {
+            row->bindings=source_alloc(ctx,row->binding_count,sizeof(*row->bindings));
+            if (!row->bindings) return false;
+        }
         row->binding_count=0;
     }
     for (uint32_t b=0;b<maps->binding_count;++b) {
@@ -104,11 +110,12 @@ static bool source_lexical_bindings(SourceContext *ctx, XirLexicalFunction *func
             return false;
         uint32_t at=row->binding_count++;
         XrHirBindingKey key=declaration.key;
-        ((XirLexicalBinding *)row->bindings)[at]=(XirLexicalBinding){
+        XirLexicalBinding actual={
             {key.module,key.declaration,key.node,key.parent_declaration,f,key.storage},
             maps->scopes[declaration.scope.index],at,binding.value,XR_XIR_UNIT,XR_XIR_UNIT,
             declaration.mode,binding.role,declaration.rebindable,declaration.direct_borrowed};
-        if (!source_lexical_binding_types(ctx,function,&((XirLexicalBinding *)row->bindings)[at],NULL)) return false;
+        if (!source_lexical_binding_types(ctx,function,&actual,NULL)) return false;
+        if (row->bindings) ((XirLexicalBinding *)row->bindings)[at]=actual;
         maps->bindings[b]=at;
     }
     return true;
@@ -164,13 +171,20 @@ static bool source_lexical_prepare(SourceContext *ctx) {
     maps.scopes=maps.scope_count ? source_alloc(ctx,maps.scope_count,sizeof(*maps.scopes)) : NULL;
     maps.bindings=maps.binding_count ? source_alloc(ctx,maps.binding_count,sizeof(*maps.bindings)) : NULL;
     if (!functions || (maps.scope_count && !maps.scopes) || (maps.binding_count && !maps.bindings)) return false;
-    if (!source_lexical_scopes(ctx,functions,&maps) || !source_lexical_bindings(ctx,functions,&maps))
-        return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"lexical declarations lost their emitted identity");
+    /* Every declaration still needs its scope, ordinal and actual value checked.
+     * Only retained directories need storage for the resulting rows. */
     for (uint32_t f=0;f<ctx->function_count;++f) {
         if (!source_request_poll(ctx,NULL)) return false;
         bool required=source_lexical_function_needed(&need,f);
         if (ctx->diagnostic.status!=XR_XIR_OK) return false;
-        if (!required) {
+        ctx->bodies[f].lexical_required=required;
+    }
+    if (need.seen) source_release_private(need.seen);
+    if (!source_lexical_scopes(ctx,functions,&maps) || !source_lexical_bindings(ctx,functions,&maps))
+        return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"lexical declarations lost their emitted identity");
+    for (uint32_t f=0;f<ctx->function_count;++f) {
+        if (!source_request_poll(ctx,NULL)) return false;
+        if (!ctx->bodies[f].lexical_required) {
             functions[f]=(XirLexicalFunction){0};
             ctx->bodies[f].lexical=functions[f];
             continue;
@@ -188,6 +202,8 @@ static bool source_lexical_prepare(SourceContext *ctx) {
             return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"lexical event lost its emitted boundary");
         ctx->bodies[f].lexical=functions[f];
     }
+    if (maps.bindings) source_release_private(maps.bindings);
+    if (maps.scopes) source_release_private(maps.scopes);
     ctx->effect_evidence->lexical=(XirLexicalProgram){functions,ctx->function_count};
     return true;
 }

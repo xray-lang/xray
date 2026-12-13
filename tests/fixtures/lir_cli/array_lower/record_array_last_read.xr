@@ -1,0 +1,44 @@
+struct Bucket {
+    items: Array<i64>
+}
+
+fn append(n: i64) -> i64 {
+    var bucket = Bucket{items: [41]}
+    const original = bucket
+    const alias = bucket.items
+    var i = 0
+    while (i < n) {
+        bucket.items.push(i)
+        i += 1
+    }
+    print(len(original.items), original.items[0], len(alias), alias[0])
+    return len(bucket.items) + bucket.items[n]
+}
+
+fn task(signal: Atomic<bool>) -> i64 {
+    var bucket = Bucket{items: [7]}
+    const original = bucket
+    var i = 0
+    while (i < 2048) {
+        bucket.items.push(i)
+        i += 1
+    }
+    signal.store(true)
+    while (signal.load()) { Task.yieldNow() }
+    return len(original.items) + len(bucket.items)
+}
+
+fn cancel() {
+    var signal = Atomic<bool>(false)
+    var child = go task(signal)
+    while (!signal.load()) { Task.yieldNow() }
+    child.cancel()
+    match (child.awaitResult()) {
+        TaskResult.Cancelled => print("cancelled"),
+        _ => print("unexpected"),
+    }
+}
+
+print(append(0))
+print(append(4096))
+cancel()

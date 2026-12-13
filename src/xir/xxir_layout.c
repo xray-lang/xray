@@ -93,15 +93,10 @@ static XrXirStatus layout_outgoing(const LayoutInputRequest *request,
                 count=op->op==XR_XIR_TUPLE_NEW?count+1u:2u;
             }
         }
-        if (borrowed_phi && phi_count>outgoing) outgoing=phi_count;
+        /* Each PHI accounts for its prefix. The next non-PHI ends the run
+         * when it is read normally and needs no speculative read here. */
         if (op->op!=XR_XIR_PHI) { phi_count=0;borrowed_phi=false; }
-        else if (i+1u<function->instruction_count) {
-            XrXirInstruction next_storage;const XrXirInstruction *next=NULL;
-            reading=request->input->instruction(budget,request->input->owner,index,i+1u,&next_storage,&next);
-            if (reading!=XR_XIR_OK) return reading;
-            if (!next) return XR_XIR_BAD_STRUCTURE;
-            if (next->op!=XR_XIR_PHI) { phi_count=0;borrowed_phi=false; }
-        }
+        else if (borrowed_phi && phi_count>outgoing) outgoing=phi_count;
         if (op->op==XR_XIR_VIEW_CLEANUP) count=op->args[1];
         else if (op->op>=XR_XIR_VIEW_NEW && op->op<=XR_XIR_VIEW_END && count<2) count=2;
         if (count > outgoing) outgoing = count;

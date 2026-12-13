@@ -254,6 +254,38 @@ static void test_raw_fixed_state_frontier(void) {
     emit(code, 2, XR_RBC_STATE_READ, 1, 2, XRT_VALUE_FIXED_INT);
     emit(code, 3, XR_RBC_RET, 1, 0, 0);
     reject_prepare(&module, 0, NULL, 0);
+
+    /* A fixed State initializer must match lane identity, not just extent. */
+    types[0] = (XrtValueImageType){.kind=XRT_VALUE_I64,.size=8,.alignment=8};
+    types[1] = (XrtValueImageType){.kind=XRT_VALUE_FIXED_INT,.count=1,.size=8,.alignment=8,.element=1};
+    spec.payload_size = slot.size = 8;
+    spec.payload_alignment = slot.alignment = 8;
+    XrPodType fixed = xr_rbc_fixed_type(1, XR_POD_I64);
+    module.aggregate_types = &fixed;
+    module.aggregate_type_count = 1;
+    XrRbcAggregateValue home = {0};
+    XrRbcArrayLocation operands[] = {{1, false}, {0, false}};
+    XrRbcAggregateAccess accesses[] = {
+        {.operation=XR_RBC_AGGREGATE_NEW,.count=1},
+        {.operation=XR_RBC_AGGREGATE_STATE_INITIALIZE,.first=1,.count=1}};
+    uint32_t init[5];
+    immediate(init, 0, XR_RBC_MODULE_BEGIN, 0, 0);
+    immediate(init, 1, XR_RBC_LOADI, 1, -1);
+    immediate(init, 2, XR_RBC_AGGREGATE_ACCESS, 0, 0);
+    immediate(init, 3, XR_RBC_AGGREGATE_ACCESS, 0, 1);
+    emit(init, 4, XR_RBC_RET, 1, 0, 0);
+    function = (XrRbcFunction){.code=init,.code_count=5,.register_count=2,
+        .parameter_count=1,.register_kinds=kinds,.register_kind_count=2,
+        .aggregate_values=&home,.aggregate_value_count=1,.aggregate_size=8,
+        .aggregate_accesses=accesses,.aggregate_access_count=2,
+        .aggregate_operands=operands,.aggregate_operand_count=2};
+    CHECK(execute(&module, 0, NULL, 0, &result) == XR_RBC_OK && result == UINT64_MAX);
+    types[0].kind = XRT_VALUE_U64;
+    reject_prepare(&module, 0, NULL, 0);
+    fixed = xr_rbc_fixed_type(1, XR_POD_U64);
+    CHECK(execute(&module, 0, NULL, 0, &result) == XR_RBC_OK && result == UINT64_MAX);
+    types[0].kind = XRT_VALUE_I64;
+    reject_prepare(&module, 0, NULL, 0);
 }
 
 static void test_raw_callable_state_requires_typed_transport(void) {

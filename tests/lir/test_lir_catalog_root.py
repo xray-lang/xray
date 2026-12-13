@@ -911,6 +911,15 @@ def run_json_lexical_record_map(args, work):
     run_public_json_document(args, work / "row-constructors", "public_record_map_row_constructors")
     run_json_public_panic(args, work / "late-row-ctor", "indexed_record_map_row_late_reject",
                           b"[Uncaught Panic] E0446: try! failed: ParseError.TypeMismatch")
+    rows = fixtures / "root-row-consumer.xr"
+    private = b"JSON class decoding requires an accessible public explicit constructor"
+    run_json_class_forwarder_case(args, work / "root-row-constructors",
+                                 fixtures / "root-row-provider.xr", rows,
+                                 rows.with_suffix(".out").read_bytes(),
+                                 extra_denials=(("array", fixtures / "root-row-private-array.xr", private),
+                                                ("optional-array", fixtures / "root-row-private-optional-array.xr", private),
+                                                ("optional-class", fixtures / "root-row-private-optional-class.xr", private),
+                                                ("map", fixtures / "root-row-private-map.xr", private)))
 
 
 def run_json_generic_lexical_record_map(args, work):
@@ -1626,8 +1635,11 @@ def run_json_class_array_decode(args, work):
 
 def run_json_class_array_path(args, work):
     fixture = "public_class_array_path"
+    nullable = "public_nullable_class_array_decode"
     run_public_json_document(args, work / "warm-class-array-path", fixture)
-    run_cold_json_require_path(args, work, ((fixture, "cold-class-array-path"),))
+    run_public_json_document(args, work / "warm-nullable-class-array", nullable)
+    run_cold_json_require_path(args, work, ((fixture, "cold-class-array-path"),
+                                           (nullable, "cold-nullable-class-array")))
 
 
 def run_json_nullable_scalar_array_parse(args, work):

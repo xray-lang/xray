@@ -1,0 +1,19 @@
+fn render(value: i64) -> string { return value.toHex() }
+const minus = comptime render(-42)
+const lowest = comptime render(-9223372036854775807 - 1)
+print(minus, lowest)
+print(render(0), render(15), render(16), render(4096), render(9223372036854775807))
+var calls = 0
+fn once() -> i64 {
+    calls += 1
+    return -255
+}
+print(once().toHex(), calls)
+fn collect() -> string {
+    var joined = ""
+    for (v in [10, 0, -11]) {
+        joined += v.toHex()
+    }
+    return joined
+}
+print(collect())

@@ -1,0 +1,1 @@
+print(string.join(["a"], parts: ["b"]))

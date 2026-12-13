@@ -1,0 +1,2 @@
+export enum WireKind { Text, Binary, Other }
+enum Hidden { Secret }

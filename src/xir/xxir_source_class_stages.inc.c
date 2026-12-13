@@ -36,7 +36,7 @@ static bool source_class_stage_scan(AstNode *node,void *pointer) {
     bool ok=xr_ast_for_each_child(node,source_class_stage_scan,scan);
     --scan->depth;scan->parent=parent;return ok;
 }
-static bool source_class_stage_eligible(SourceContext *ctx,AstNode *node) {
+static bool source_class_stage_layout(SourceContext *ctx,AstNode *node) {
     if(!node || node->type!=AST_CLASS_DECL)return false;
     ClassDeclNode *type=&node->as.class_decl;
     if(type->type_param_count || type->explicit_final)return false;
@@ -44,6 +44,11 @@ static bool source_class_stage_eligible(SourceContext *ctx,AstNode *node) {
     for(int f=0;f<type->field_count;++f)
         if(type->fields[f]->type!=AST_FIELD_DECL || type->fields[f]->as.field_decl.is_private ||
             type->fields[f]->as.field_decl.is_protected)return false;
+    return true;
+}
+static bool source_class_stage_eligible(SourceContext *ctx,AstNode *node) {
+    if(!source_class_stage_layout(ctx,node))return false;
+    ClassDeclNode *type=&node->as.class_decl;
     for(int m=0;m<type->method_count;++m) {
         if(type->methods[m]->type!=AST_METHOD_DECL || !type->methods[m]->as.method_decl.is_constructor)continue;
         MethodDeclNode *method=&type->methods[m]->as.method_decl;
@@ -135,17 +140,79 @@ static bool source_class_stage_wrapper(SourceContext *ctx) {
 static bool source_class_field_defaults(SourceContext *ctx,uint32_t first) {
     SourceFunction *body=&ctx->bodies[ctx->function];
     uint32_t owner=ctx->identities[ctx->function].nominal_owner-1,count=ctx->nominals.declarations[owner].field_count;
-    XrXirType type=visible_name(ctx,"this")->type;
+    XrXirType type;
+    if(!source_constructor_field_owner(ctx,&type))return false;
+    bool implicit=body->node->type==AST_CLASS_DECL;
+    XrHirNominalDefaults defaults=source_hir_nominal_defaults(ctx,owner);
+    if(ctx->diagnostic.status!=XR_XIR_OK)return false;
+    if(first>count || defaults.count!=count || (count && !defaults.fields))
+        return source_fail(ctx,body->node,XR_XIR_BAD_STRUCTURE,"class field defaults have no matching owner");
     for(uint32_t f=first;f<count;++f) {
-        uint32_t initializer=source_hir_nominal_defaults(ctx,owner).fields[f];
-        if(!initializer)continue;
-        SourceValue value;XrXirType storage;
-        if(!source_constructor_storage_type(ctx,type,f,&storage) ||
-            !source_hir_nominal_helper(ctx,body->node,type,f,&value,NULL) ||
-            !source_recipe_record(ctx,(XrXirInstruction){xr_xir_type_is_cell(&ctx->types,storage)?XR_XIR_CELL_LOCAL_WRITE:XR_XIR_LOCAL_WRITE,
-                XR_XIR_UNIT,{body->constructor_places[f],value.id},{0},0,{0}},NULL))return false;
+        if(!(f%64) && !source_request_poll(ctx,body->node))return false;
+        SourceValue value;
+        if(defaults.fields[f]) {
+            if(!source_hir_nominal_helper(ctx,body->node,type,f,&value,NULL))return false;
+        } else if(implicit) {
+            XrXirType storage;
+            if(!source_constructor_storage_type(ctx,type,f,&storage) ||
+                !source_default_value(ctx,body->node,storage,&value))return false;
+        } else continue;
+        if(!source_constructor_store(ctx,f,value))return false;
     }
     return true;
+}
+static bool source_class_parent_stage(SourceContext *ctx,AstNode *node,uint32_t parent,
+    uint32_t *constructor,uint32_t *helper) {
+    if(!parent || parent>ctx->nominals.count)
+        return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"parent field transaction has no owner");
+    *constructor=source_hir_nominal_defaults(ctx,parent-1).constructor;
+    if(ctx->diagnostic.status!=XR_XIR_OK)return false;
+    if(!*constructor || *constructor>=ctx->function_count ||
+        ctx->identities[*constructor].nominal_owner!=parent ||
+        ctx->identities[*constructor].method_kind!=XR_XIR_CONSTRUCTOR ||
+        ctx->identities[*constructor].member_access!=XR_XIR_MEMBER_PUBLIC)
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"parent constructor is not publicly callable");
+    /* Source binds one stage at declaration. A Checked constructor wrapper
+     * already has a verified first call, relocated with its owner. Neither
+     * kind of child needs a search through all imported functions. */
+    const SourceFunction *body=&ctx->bodies[*constructor];
+    uint32_t stage=body->checked_library?0:body->constructor_stage;
+    if(body->checked_library) {
+        const XrXirFunction *wrapper=&ctx->functions[*constructor];
+        if(wrapper->instruction_count && wrapper->instructions && wrapper->instructions[0].op==XR_XIR_CALL &&
+            wrapper->instructions[0].immediate<ctx->function_count)
+            stage=(uint32_t)wrapper->instructions[0].immediate+1;
+    }
+    if(!stage || stage>ctx->function_count || ctx->bodies[stage-1].checked_library!=body->checked_library ||
+        ctx->identities[stage-1].nominal_owner!=parent ||
+        ctx->identities[stage-1].module!=ctx->identities[*constructor].module ||
+        ctx->identities[stage-1].method_kind!=XR_XIR_CONSTRUCTOR_FIELDS)
+        return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"parent constructor has no owned field transaction");
+    *helper=stage-1;
+    return true;
+}
+static bool source_class_accept_prefix(SourceContext *ctx,AstNode *node,uint32_t parent,SourceValue tuple) {
+    uint32_t prefix=ctx->nominals.declarations[parent-1].field_count;
+    for(uint32_t f=0;f<prefix;++f) {
+        SourceValue field;
+        if(!source_tuple_projection(ctx,node,tuple,f,&field) || !source_constructor_store(ctx,f,field))return false;
+    }
+    ctx->bodies[ctx->function].constructor_super=true;
+    return source_class_field_defaults(ctx,prefix);
+}
+static bool source_class_implicit_derived(SourceContext *ctx,SourceName *owner,uint32_t parent) {
+    AstNode *node=owner->node;
+    if(ctx->identities[ctx->function].method_kind!=XR_XIR_CONSTRUCTOR_FIELDS)
+        return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"derived initializer has no field transaction");
+    uint32_t constructor,helper;
+    if(!source_class_parent_stage(ctx,node,parent,&constructor,&helper))return false;
+    if(ctx->functions[constructor].parameter_count)
+        return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"implicit derived construction requires a zero-parameter parent constructor");
+    XrXirNominalDeclaration decl=ctx->nominals.declarations[owner->index];
+    SourceValue tuple;
+    return source_constructor_places(ctx,owner->type,&decl) &&
+        source_class_stage_call(ctx,node,helper,NULL,&tuple) &&
+        source_class_accept_prefix(ctx,node,parent,tuple) && source_constructor_return(ctx,node);
 }
 static bool source_class_super(SourceContext *ctx,AstNode *node,SourceValue *value) {
     SourceFunction *body=&ctx->bodies[ctx->function];
@@ -157,15 +224,8 @@ static bool source_class_super(SourceContext *ctx,AstNode *node,SourceValue *val
     if(first && first->type==AST_EXPR_STMT)first=first->as.expr_stmt;
     uint32_t owner=ctx->identities[ctx->function].nominal_owner-1,parent=ctx->nominals.declarations[owner].parent;
     if(!parent || first!=node)return source_fail(ctx,node,XR_XIR_BAD_TYPE,"super must be the first derived constructor statement");
-    uint32_t constructor=source_hir_nominal_defaults(ctx,parent-1).constructor,helper=UINT32_MAX;
-    if(!constructor || ctx->identities[constructor].member_access!=XR_XIR_MEMBER_PUBLIC)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"parent constructor is not publicly callable");
-    for(uint32_t f=0;f<ctx->function_count;++f)
-        if(ctx->identities[f].nominal_owner==parent && ctx->identities[f].method_kind==XR_XIR_CONSTRUCTOR_FIELDS) {
-            if(helper!=UINT32_MAX)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"parent field helper is not unique");
-            helper=f;
-        }
-    if(helper==UINT32_MAX)return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"parent constructor has no owned field transaction");
+    uint32_t constructor,helper;
+    if(!source_class_parent_stage(ctx,node,parent,&constructor,&helper))return false;
     SourceCallSyntax syntax;
     if(!source_call_syntax(ctx,node,&syntax))return false;
     if(!syntax.arg_labels&&!source_argument_arity(ctx,node,constructor,(uint32_t)syntax.arg_count))return false;
@@ -183,12 +243,6 @@ static bool source_class_super(SourceContext *ctx,AstNode *node,SourceValue *val
     SourceValue tuple;
     if(!source_hir_call_commit(ctx,node,&plan,storage.values,function.parameter_count,(uint32_t)syntax.arg_count) ||
         !source_hir_call_group(ctx,plan.signature,(XrXirInstruction){.op=XR_XIR_CALL,.type=function.result,.immediate=helper},storage.values,&tuple))return false;
-    uint32_t prefix=ctx->nominals.declarations[parent-1].field_count;
-    for(uint32_t f=0;f<prefix;++f) {
-        SourceValue field;
-        if(!source_tuple_projection(ctx,node,tuple,f,&field) || !source_constructor_store(ctx,f,field))return false;
-    }
-    body->constructor_super=true;
-    if(!source_class_field_defaults(ctx,prefix))return false;
+    if(!source_class_accept_prefix(ctx,node,parent,tuple))return false;
     *value=(SourceValue){.id=UINT32_MAX,.type=XR_XIR_UNIT};return true;
 }

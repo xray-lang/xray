@@ -1,0 +1,9 @@
+fn illegal() {
+    var values: Array<u8> = [7]
+    const view: Slice<u8> = values[:]
+    const saved = copy view
+    values[0] = 1 as u8
+    print(view[0])
+    print(saved[0])
+}
+illegal()

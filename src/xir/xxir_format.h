@@ -16,6 +16,12 @@
 #include "xxir_declarations.h"
 #include "../shared/xr_value_format_core.h"
 
+/* A function's spelling is independent of its binding, captures and debug names. */
+static inline XrXirLiteral xr_xir_function_display(void) {
+    static const char bytes[] = "<fn>";
+    return (XrXirLiteral){bytes, sizeof(bytes) - 1};
+}
+
 /* The root owner remains alive and immutable throughout a synchronous walk.
  * Child nodes borrow context slots only until the next child selection at the
  * same or an outer depth. The shared walker consumes each child immediately;

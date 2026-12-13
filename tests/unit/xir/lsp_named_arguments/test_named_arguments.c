@@ -77,6 +77,9 @@ static void native(XlspSourceWorkspace *workspace,const char *uri,const char *te
     signature(workspace,uri,text,"end:3",1,NULL);
     signature(workspace,uri,text,"start:1",0,NULL);
     signature(workspace,uri,text,"value:'A'",0,"fn string.fromRune(value: rune) -> string");
+    const char *join="fn string.join(parts: Array<string>, separator?: string) -> string";
+    signature(workspace,uri,text,"separator:",1,join);
+    signature(workspace,uri,text,"parts:",0,join);
     signature(workspace,uri,text,"n:4",0,"fn u8.rotateLeft(n: i64) -> u8");
     signature(workspace,uri,text,"n:17",0,"fn i32.rotateLeft(n: i64) -> i32");
     XrJsonValue *out=hints(workspace,uri,text);CHECK(xjson_array_len(out)==0);xjson_free(out);
@@ -192,6 +195,7 @@ int main(int argc,char **argv) {
         "var data:Array<i64>=[1,2]\nvar filled=data.fill(value:9,end:2,start:0)\n"
         "var sliced=\"abcd\".slice(end:3,start:1)\n"
         "var letter=string.fromRune(value:'A')\n"
+        "var joined=string.join(separator:\"|\",parts:[\"a\",\"b\"])\n"
         "var x:u8=1\nvar y:i32=2\nvar b=x.rotateLeft(n:4)\nvar c=y.rotateLeft(n:17)\n",native);
     run_case(argv[1],
         "fn outer()->i64{\nvar base=7\nfn add(a:i64,b:i64=2)->i64{return base+a+b}\n"

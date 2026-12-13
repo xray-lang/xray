@@ -109,7 +109,8 @@ static XrXirCtfeStatus ctfe_import_types_equal(const XrXirCompileContext *contex
                 if (from->parameters[p].mode || to->parameters[p].mode) { status=XR_XIR_CTFE_BAD_ARGUMENT;break; }
                 status=ctfe_import_type_pair(&traversal,from->parameters[p].type,to->parameters[p].type);
             }
-        } else if (from->kind==XR_XIR_TYPE_ARRAY || from->kind==XR_XIR_TYPE_NULLABLE)
+        } else if (from->kind==XR_XIR_TYPE_ARRAY || from->kind==XR_XIR_TYPE_NULLABLE ||
+            from->kind==XR_XIR_TYPE_FIXED_ARRAY)
             status=ctfe_import_type_pair(&traversal,from->element,to->element);
         else status=XR_XIR_CTFE_NOT_SUPPORTED;
     }

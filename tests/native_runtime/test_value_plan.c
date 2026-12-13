@@ -1403,6 +1403,44 @@ static void matrix_sum_owners(Fixture *fixture, XrtValuePlan *matrix, XrtManaged
     xrt_value_plan_drop(record);
 }
 
+static void payloadless_array_replacement(void) {
+    Fixture f;
+    fixture_init(&f, SIZE_MAX, true);
+    const XrtValueSumVariantSpec variants[257] = {{0,0}};
+    XrtValuePlan *plan = new_plan(&f, (XrtValuePlanSpec){.kind=XRT_VALUE_SUM,
+        .size=sizeof(uint16_t),.alignment=alignof(uint16_t),.sum={0,2,2,variants,257}});
+    XrtManagedOps *ops = NULL;
+    OK(xrt_array_backing_inline_bind(f.billing, plan, &ops));
+    const uint16_t rows[] = {1, 256}, invalid = 257;
+    OK(SLOT_INTO(f.frame, 0, xrt_array_backing_inline_create(ops, rows, 2, 2, &slot_out)));
+    XrtPlace binding = {.frame=f.frame,.slot=0,.nulls=XRT_PLACE_NONNULL};
+    XrtManagedHeader *original = NULL, *read = NULL;
+    OK(xrt_managed_slot_borrow(f.frame, 0, &original));
+    const void *first = NULL, *last = NULL;
+    OK(xrt_array_backing_inline_at((const XrtArrayBacking *)original, plan, 0, &first));
+    OK(xrt_array_backing_inline_at((const XrtArrayBacking *)original, plan, 1, &last));
+    XrtBillingStats baseline = xrt_billing_owner_stats(f.billing);
+    xrt_billing_owner_fail_after(f.billing, 0);
+    STATUS(xrt_array_backing_inline_aggregate_set(binding, ops, plan, 0, &invalid), XRT_MANAGED_ARGUMENT);
+    CHECK(*(const uint16_t *)first == 1);
+    OK(xrt_array_backing_inline_aggregate_set(binding, ops, plan, 0, first));
+    OK(xrt_array_backing_inline_aggregate_set(binding, ops, plan, 0, last));
+    CHECK(*(const uint16_t *)first == 256);
+    CHECK(xrt_managed_retain(original));
+    STATUS(xrt_array_backing_inline_aggregate_set(binding, ops, plan, 0, rows), XRT_MANAGED_OOM);
+    xrt_billing_owner_fail_after(f.billing, SIZE_MAX);
+    same_bill(&f, baseline);
+    OK(xrt_array_backing_inline_aggregate_set(binding, ops, plan, 0, rows));
+    OK(xrt_managed_slot_borrow(f.frame, 0, &read));
+    const void *updated = NULL;
+    OK(xrt_array_backing_inline_at((const XrtArrayBacking *)read, plan, 0, &updated));
+    CHECK(read != original && *(const uint16_t *)first == 256 && *(const uint16_t *)updated == 1);
+    xrt_managed_drop(original);
+    xrt_managed_ops_drop(ops);
+    xrt_value_plan_drop(plan);
+    fixture_done(&f);
+}
+
 static void record_array_replacement_preserves_owners(void) {
     Fixture f;
     fixture_init(&f, SIZE_MAX, true);
@@ -1601,6 +1639,7 @@ int main(int argc, char **argv) {
     tls_context_image();
     json_scalar_image(); path_segment_array_image(); nested_array_aggregate_fields();
     record_array_replacement_preserves_owners();
+    payloadless_array_replacement();
     nested_matrix_keeps_exact_backing(XRT_VALUE_ARRAY_U8);
     nested_matrix_keeps_exact_backing(XRT_VALUE_ARRAY_F64);
     nested_matrix_keeps_exact_backing(XRT_VALUE_ARRAY_BOOL);

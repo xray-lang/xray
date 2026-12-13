@@ -1,0 +1,2 @@
+enum Mixed { Empty, Number { value: i64 } }
+print(JSON.decode<Mixed>("Empty") == null)

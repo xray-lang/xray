@@ -534,12 +534,21 @@ int main(void) {
         "print(same(null,Color.Blue))\n");
     all_workspace_failures("const n=6*7\nconst f=(n as f64)/2.0\nconst b=f>20.0\nprint(n)\n");
     all_workspace_failures(
+        "fn render(value:i64)->string{return value.toHex()}\n"
+        "print(render(-42))\n");
+    all_workspace_failures(
         "enum Failure { Bad }\n"
         "fn key(fail:bool) throws(Failure)->Array<u8> {if(fail){throw Failure.Bad};return [2 as u8]}\n"
         "fn put(out:ref Array<u8>, v:Array<u8>){out[0]=v[0]}\n"
         "fn run(fail:bool)->Array<u8>{var out=Array<u8>(1);out[0]=7 as u8\n"
         "try {const v=key(fail);put(ref out,v)} catch(e:Failure){return [9 as u8]};return out}\n"
         "print(run(true)[0] as i64)\n");
+    all_workspace_failures("struct Bag { items: Array<i64> }\n"
+        "fn grow(n:i64) { var b = Bag{items: []}\nvar i = 0\n"
+        "while (i < n) { b.items.push(i); i += 1 }\nprint(len(b.items)) }\ngrow(10)\n");
+    all_workspace_failures("struct Bag { id:i64; items:Array<i64>; hot:bool }\n"
+        "fn grow(n:i64) { var b = Bag{id: 9, items: [], hot: true}\nvar i = 0\n"
+        "while (i < n) { b.items.push(i); i += 1 }\nprint(b.id, len(b.items), b.hot) }\ngrow(10)\n");
     diagnostic_copy_failure();
     CHECK(!lower_live && !lower_bytes);
     puts("representative lowering workspace and diagnostic-copy failures passed");

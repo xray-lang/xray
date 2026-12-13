@@ -6,7 +6,7 @@ typedef struct SourceJsonDecodeEdge {
 } SourceJsonDecodeEdge;
 
 typedef struct SourceJsonDecodeRecord {
-    XrXirType object, record_array, record_map;
+    XrXirType object, record_array, record_map, root_enum;
     SourceValue reject, map_row_policy;
     bool explicit_policy, nested_collections;
     SourceJsonDecodeEdge *failures;
@@ -228,9 +228,15 @@ static bool source_json_decode_optional_value(SourceContext *ctx, AstNode *node,
     return source_guard_close(ctx, &guard) && source_json_decode_phi(ctx, empty, none, present, some, output);
 }
 
+static bool source_json_plain_enum(const XrXirTypes *types, XrXirType type) {
+    const XrXirTypeNode *node = xr_xir_type_node(types, type);
+    return node && xr_xir_type_is_enum(types, type) && !node->nominal.argument_count && !node->nominal.field_count;
+}
+
 static bool source_json_schema_decoding(const XrXirTypes *types, XrXirType type, bool class_arrays) {
     XrXirType element = xr_xir_array_element(types, type);
     return xr_xir_type_is_struct(types, type) || xr_xir_type_is_class(types, type) || xr_xir_type_is_nullable(types, type) ||
+        source_json_plain_enum(types, type) || source_json_plain_enum(types, element) ||
         xr_xir_json_scalar_map_element(types, type) || xir_json_record_map_element(types, type) ||
         xr_xir_json_implicit_scalar(element) || xir_json_nullable_scalar_array_element(types, type) ||
         xr_xir_type_is_struct(types, element) ||
@@ -424,6 +430,56 @@ static bool source_json_decode_scalar_map(SourceContext *ctx, AstNode *node, Sou
     return source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_MAP_NEW,.type=type}, vectors, 2, output);
 }
 
+/* The concrete Decodable proof excludes payloads. Only the selected
+ * declaration name constructs a value, through the ordinary nominal action. */
+static bool source_json_decode_enum(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
+    XrXirType type, SourceValue spelling, SourceValue *output) {
+    XrXirTypeDescription description = {0};
+    XrXirStatus status = xr_xir_compile_type_description(&ctx->compile, &ctx->types, type, &description);
+    if (status != XR_XIR_OK) return source_fail(ctx, node, status, "JSON enum declaration is unavailable");
+    uint32_t count = description.variant_count;
+    if (!source_json_enum_declaration(ctx, node, &description)) return false;
+    if (count > UINT32_MAX / 2)
+        return source_fail(ctx, node, XR_XIR_BUDGET, "JSON enum member count exhausted");
+    SourceFunction *body = &ctx->bodies[ctx->function];
+    SourceValue *inputs = count > 1 ? source_alloc(ctx, 2 * count, sizeof(*inputs)) : NULL;
+    uint32_t *jumps = count > 1 ? source_alloc(ctx, count, sizeof(*jumps)) : NULL;
+    if (count > 1 && (!inputs || !jumps)) return false;
+    for (uint32_t i = 0; i < count; ++i) {
+        SourceValue name, matches;
+        if (!source_request_poll(ctx, node) ||
+            !source_enum_text_literal(ctx, node, &description, i, false, &name) ||
+            !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_EQUAL,.type=XR_XIR_BOOL,
+                .args={spelling.id,name.id}}, &matches)) return false;
+        uint32_t branch = body->count;
+        if (i + 1 < count) {
+            if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_BRANCH,.type=XR_XIR_UNIT,
+                .args={matches.id},.targets={body->block_count,0}}, NULL) || !begin_block(ctx)) return false;
+        } else if (!source_json_decode_test(ctx, matches, decode)) return false;
+        SourceValue member;
+        if (!source_hir_nominal_construct(ctx, node, &(SourceNominalEmission){.type=type,.variant=i}, &member))
+            return false;
+        if (count == 1) {
+            *output = member;
+            return true;
+        }
+        inputs[2 * i] = (SourceValue){.id=body->current_block.identity,.type=XR_XIR_UNIT};
+        inputs[2 * i + 1] = member;
+        jumps[i] = body->count;
+        if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_JUMP,.type=XR_XIR_UNIT}, NULL)) return false;
+        if (i + 1 < count) body->recipes[branch].instruction.targets[1] = body->block_count;
+        if (!begin_block(ctx)) return false;
+    }
+    for (uint32_t i = 0; i < count; ++i) {
+        if (!source_request_poll(ctx, node)) return false;
+        body->recipes[jumps[i]].instruction.targets[0] = body->current_block.identity;
+    }
+    source_retire_array(ctx, jumps);
+    bool ok = source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_PHI,.type=type}, inputs, 2 * count, output);
+    source_retire_array(ctx, inputs);
+    return ok;
+}
+
 static bool source_json_decode_value(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
     XrXirType type, SourceValue input, unsigned depth, SourceValue *output,
     SourceJsonPendingRecord **deferred) {
@@ -445,7 +501,8 @@ static bool source_json_decode_value(SourceContext *ctx, AstNode *node, SourceJs
                 .args={value.id}}, output);
     }
     element = xr_xir_array_element(&ctx->types, type);
-    if (xr_xir_json_implicit_scalar(element) || xir_json_nullable_scalar_array_element(&ctx->types, type))
+    if (xr_xir_json_implicit_scalar(element) || xir_json_nullable_scalar_array_element(&ctx->types, type) ||
+        (decode->root_enum && decode->root_enum == element))
         return source_json_decode_array(ctx, node, decode, type, element, input, depth, output);
     if (xir_json_nested_scalar_array_element(&ctx->types, type) ||
         xir_json_scalar_map_array_element(&ctx->types, type))
@@ -474,7 +531,8 @@ static bool source_json_decode_value(SourceContext *ctx, AstNode *node, SourceJs
     if (element && decode->nested_collections && deferred)
         return source_json_decode_record_map(ctx, node, decode, type, element, input, depth - 1, output, deferred);
     const bool record = xr_xir_type_is_struct(&ctx->types, type) || xr_xir_type_is_class(&ctx->types, type);
-    const XrXirType payload = record ? decode->object : type;
+    const bool enumeration = decode->root_enum && decode->root_enum == type;
+    const XrXirType payload = record ? decode->object : enumeration ? XR_XIR_STRING : type;
     const XrXirJsonArm arm = xr_xir_json_inject_arm(&ctx->types, payload);
     if (arm == XR_XIR_JSON_ARM_COUNT)
         return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "JSON record field has no admitted value decoder");
@@ -484,6 +542,7 @@ static bool source_json_decode_value(SourceContext *ctx, AstNode *node, SourceJs
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ENUM_GET,.type=payload,
             .args={input.id},.immediate=arm}, &value)) return false;
     if (record) return source_json_decode_fields(ctx, node, decode, type, value, depth, output, deferred);
+    if (enumeration) return source_json_decode_enum(ctx, node, decode, type, value, output);
     *output = value;
     return true;
 }
@@ -505,10 +564,15 @@ static bool source_json_decode_checked(SourceContext *ctx, AstNode *node, XrXirT
     bool direct_record = input.type == decode.object && xr_xir_type_is_struct(&ctx->types, type);
     if (!source_json_has_record_collection(ctx, node, root, true, &decode.nested_collections)) return false;
     XrXirType record_element = xr_xir_array_element(&ctx->types, root);
+    /* A direct Value can contain JSON null or an array. Object-only and
+     * checked generic readers retain their existing result constraints. */
+    bool class_rows = root == type || (!checked_reader && input.type == XR_XIR_JSON_VALUE);
     if (xr_xir_type_is_struct(&ctx->types, record_element) ||
-        (root == type && source_json_find_class(decode.classes, record_element)))
+        (class_rows && source_json_find_class(decode.classes, record_element)))
         decode.record_array = root;
     if (xir_json_record_map_element(&ctx->types, root)) decode.record_map = root;
+    if (source_json_plain_enum(&ctx->types, root)) decode.root_enum = root;
+    else if (source_json_plain_enum(&ctx->types, record_element)) decode.root_enum = record_element;
     bool direct_map = input.type == decode.object &&
         (decode.record_map || xr_xir_json_scalar_map_element(&ctx->types, root));
     if (!direct_record && !direct_map && !source_json_carrier(ctx, node, &input)) return false;

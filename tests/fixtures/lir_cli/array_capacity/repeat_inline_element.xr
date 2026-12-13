@@ -1,0 +1,8 @@
+struct Pair {
+    key: i64
+    value: i64
+}
+fn make(n: i64) -> Array<Pair> {
+    return Array<Pair>(n, Pair{ key: 1, value: 2 })
+}
+print(len(make(2)))

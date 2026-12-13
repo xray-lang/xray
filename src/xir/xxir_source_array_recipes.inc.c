@@ -100,6 +100,7 @@ static bool source_array_join_piece(SourceContext *ctx, AstNode *node, SourceVal
         return source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_TO_STRING, XR_XIR_STRING, {element.id, 0}, {0}, 0, {0}}, piece);
     return source_fail(ctx, node, XR_XIR_BAD_TYPE, "join requires string, number, bool or rune elements");
 }
+static bool source_array_query_values(SourceContext *, AstNode *, SourceArrayRecipe, SourceValue, SourceValue, SourceValue *);
 /* contains, indexOf and join walk the snapshot; clear rebinds the named root to an empty Array. */
 static bool source_array_query_call(SourceContext *ctx, AstNode *node, SourceArrayRecipe recipe,
     const SourceValue *evaluated, SourceValue *value, SourceNativeCallShape *shape) {
@@ -125,16 +126,15 @@ static bool source_array_query_call(SourceContext *ctx, AstNode *node, SourceArr
     if (!xr_xir_type_is_array(&ctx->types, array.type))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array method receiver is not an Array");
     XrXirType element_type = xr_xir_array_element(&ctx->types, array.type);
-    SourceValue argument = {0}, separator = {0};
+    SourceValue argument = {0};
     XrXirType parameter=recipe==SOURCE_ARRAY_JOIN ? XR_XIR_STRING : element_type;
     uint32_t supplied;
     if (!source_native_read_arguments(ctx,node,&(SourceNativeReadInput){.parameters=&parameter,.minimum=recipe==SOURCE_ARRAY_JOIN ? 0u : 1u,.maximum=1,
         .values=&argument,.supplied=&supplied,.diagnostic="Array method requires its declared arguments",.native_owner=XR_NATIVE_DECLARATION_ARRAY})) return false;
     if (recipe == SOURCE_ARRAY_JOIN) {
         if (supplied) {
-            separator=argument;
-            if (separator.type != XR_XIR_STRING) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "join separator must be a string");
-        } else if (!source_string_literal(ctx, node, "", 0, &separator)) return false;
+            if (argument.type != XR_XIR_STRING) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "join separator must be a string");
+        } else if (!source_string_literal(ctx, node, "", 0, &argument)) return false;
         if (element_type != XR_XIR_STRING && element_type != XR_XIR_BOOL && element_type != XR_XIR_RUNE && !xr_xir_type_is_number(element_type))
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "join requires string, number, bool or rune elements");
     } else {
@@ -142,8 +142,32 @@ static bool source_array_query_call(SourceContext *ctx, AstNode *node, SourceArr
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "searched value must have the element type");
         if (!source_equal_admitted(ctx, node, element_type)) return false;
     }
-    XrXirType shown=recipe==SOURCE_ARRAY_JOIN?separator.type:argument.type;
-    if(!source_native_call_shape(ctx,shape,array.type,&shown,1))return false;
+    return source_native_call_shape(ctx,shape,array.type,&argument.type,1) &&
+        source_array_query_values(ctx,node,recipe,array,argument,value);
+}
+/* Bind string.join using its own declaration. Only the evaluated values enter the Array loop. */
+static bool source_string_join_call(SourceContext *ctx, AstNode *node, SourceValue *value) {
+    const XrNativeMemberDeclaration *member=NULL;
+    XrXirType parameters[2]={0,XR_XIR_STRING};
+    if (!source_string_join_signature(ctx,node,&member) ||
+        !source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=XR_XIR_STRING},parameters)) return false;
+    SourceValue arguments[2]={0};
+    bool present[2]={false};
+    uint32_t supplied=0;
+    SourceCallDisplayBinding display={0};
+    if (!source_native_read_arguments(ctx,node,&(SourceNativeReadInput){.parameters=parameters,.minimum=1,.maximum=2,
+        .values=arguments,.supplied=&supplied,.present=present,.diagnostic="string.join requires parts and an optional separator",
+        .native_owner=XR_NATIVE_DECLARATION_STRING,.display=&display})) return false;
+    if (!present[0] || arguments[0].type!=parameters[0] || (present[1] && arguments[1].type!=XR_XIR_STRING))
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"string.join requires Array<string> and an optional string separator");
+    if (!present[1] && !source_string_literal(ctx,node,"",0,&arguments[1])) return false;
+    return source_array_query_values(ctx,node,SOURCE_ARRAY_JOIN,arguments[0],arguments[1],value) &&
+        source_string_static_reference(ctx,node->as.call_expr.callee,member,parameters,2) &&
+        source_native_read_signature(ctx,node,XR_XIR_STRING,member,parameters,2,XR_XIR_STRING,&display);
+}
+static bool source_array_query_values(SourceContext *ctx, AstNode *node, SourceArrayRecipe recipe,
+    SourceValue array, SourceValue argument, SourceValue *value) {
+    XrXirType element_type = xr_xir_array_element(&ctx->types, array.type);
     XrXirType store_type = recipe == SOURCE_ARRAY_CONTAINS ? XR_XIR_BOOL : recipe == SOURCE_ARRAY_INDEX_OF ? XR_XIR_I64 : XR_XIR_STRING;
     SourceValue seed, store;
     XrXirType store_cell;
@@ -168,7 +192,7 @@ static bool source_array_query_call(SourceContext *ctx, AstNode *node, SourceArr
         SourceValue later, piece;
         if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_LT_INT, XR_XIR_BOOL, {zero.id, counter.index.id}, {0}, 0, {0}}, &later) ||
             !source_guard_open(ctx, later, false, &guard) ||
-            !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CELL_STRING_APPEND, XR_XIR_UNIT, {store.id, separator.id}, {0}, 0, {0}}, NULL) ||
+            !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CELL_STRING_APPEND, XR_XIR_UNIT, {store.id, argument.id}, {0}, 0, {0}}, NULL) ||
             !source_guard_close(ctx, &guard) ||
             !source_array_join_piece(ctx, node, element, &piece) ||
             !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CELL_STRING_APPEND, XR_XIR_UNIT, {store.id, piece.id}, {0}, 0, {0}}, NULL)) return false;

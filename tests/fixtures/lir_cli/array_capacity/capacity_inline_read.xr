@@ -1,0 +1,33 @@
+enum Label { First, Second }
+struct Row { text: string }
+fn info(rows: Array<Row>) -> i64 { return rows.capacity }
+fn test() -> bool {
+    var labels: Array<Label> = []
+    if (labels.capacity < len(labels)) { return false }
+    labels.push(Label.First)
+    const before = labels
+    const old = labels.capacity
+    labels.push(Label.Second)
+    labels[0] = Label.Second
+    return before.capacity == old && labels.capacity >= old &&
+        labels.capacity >= len(labels) && before[0] == Label.First
+}
+const folded = comptime test()
+print(folded, test())
+fn values() {
+    var rows = [Row{text:"kept"}]
+    const cap = info(rows)
+    const before = rows
+    rows.push(Row{text:"next"})
+    print(info(before) == cap, info(rows) >= 2, info(rows) >= cap)
+    var nested: Array<Array<i64>> = [[4]]
+    print(nested.capacity >= 1)
+}
+values()
+
+var calls = 0
+fn once() -> Array<(string, i64)> {
+    calls += 1
+    return [("ok", 1)]
+}
+print(once().capacity, calls)

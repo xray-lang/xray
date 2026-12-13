@@ -50,7 +50,7 @@ typedef struct XrXirCtfeRequest {
 
 /* Receive a closed compiler value family from its structurally verified pool.
  * This memory-owned iterative admission accepts primitive/String/Unit and
- * immutable Tuple/Nullable/Array and declared struct/enum data. Finite storage
+ * root fixed integer arrays, immutable Tuple/Nullable/Array and declared struct/enum data. Finite storage
  * handles may close recursive metadata; inline cycles, pure Array cycles and
  * authority-bearing fields refuse. Actual value graphs are admitted separately and
  * no execution permission follows. Failure preserves caller metadata. */
@@ -62,7 +62,8 @@ XR_FUNC XrXirCtfeStatus xr_xir_compile_ctfe_type_admit(const XrXirCompileContext
  * frame-owned locals and private Cells of admitted value families. Immutable
  * Tuples and Nullable values can be constructed/projected and exported by logical
  * active field-byte sum and canonical discriminants; Unit fields occupy zero
- * output bytes. Nullable unwrap of None returns NULL_UNWRAP. External composites
+ * output bytes. Fixed array results charge length times lane width.
+ * Nullable unwrap of None returns NULL_UNWRAP. External composites
  * receive independent bounded snapshots after complete cross-arena type matching. Private storage
  * remains inside the bounded admitted opcode graph. Local
  * writes produce Unit without a result slot. Every call repeats full artifact

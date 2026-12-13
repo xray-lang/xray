@@ -11,9 +11,10 @@
  */
 static bool source_member_place(SourceContext *ctx, AstNode *node, AstNode *object,
     const char *name, unsigned access, SourceMemberPlace *member) {
-    if (source_constructor_receiver(ctx, object)) {
+    SourceName *self = source_constructor_receiver(ctx, object);
+    if (self) {
         member->constructor = true;
-        XrXirType receiver=visible_name(ctx,"this")->type;
+        XrXirType receiver=self->type;
         XrHirPlaceAction field;
         if(!source_struct_field(ctx,node,receiver,name,access,&member->field,&member->type)||
             !source_hir_place_check(ctx,node,(XrHirPlaceInput){.kind=XR_HIR_PLACE_CONSTRUCTOR,.value=receiver,

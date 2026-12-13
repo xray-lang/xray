@@ -313,8 +313,22 @@ XR_FUNC XrXirStatus xr_hir_body_nominal_schedule(XrHirBody *body,uint32_t functi
                 body->types->nominals->declarations[d].native.native_id==XR_NATIVE_DECLARATION_FILE_STAT ||
                 (native && native->kind==XR_NATIVE_DECLARATION_STORAGE) ||
                 (row.kind!=XR_XIR_NOMINAL_STRUCT&&row.kind!=XR_XIR_NOMINAL_CLASS))continue;
+            /* The direct parent's constructor supplies the inherited prefix
+             * in one checked transaction. Only the new fields need defaults
+             * here. A parent with no construction path cannot supply them. */
+            uint32_t parent=body->types->nominals->declarations[d].parent,first=0;
+            if(parent) {
+                if(parent>count || parent==d+1) {status=XR_XIR_BAD_STRUCTURE;break;}
+                HirBodyNominalDeclaration base=((HirBodyNominalDeclaration *)body->nominal_declarations.items)[parent-1];
+                /* Imported declarations bind their actual constructor after
+                 * scheduling. Their default table does not list explicit
+                 * constructors. The same exact stage check applies later. */
+                if(!base.imported && !base.explicit_initializer && !available[parent-1])continue;
+                if(base.count>row.count) {status=XR_XIR_BAD_STRUCTURE;break;}
+                first=base.count;
+            }
             bool ready=true;
-            for(uint32_t f=0;f<row.count;++f) {
+            for(uint32_t f=first;f<row.count;++f) {
                 if (!(f % 64))
                     status = body_poll(control);
                 if (status != XR_XIR_OK) {

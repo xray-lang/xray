@@ -1,0 +1,8 @@
+enum Kind { Small, Big }
+enum Width { Small, Big }
+
+fn test() {
+    var items = [Kind.Small, Kind.Big]
+    items[0] = Width.Big
+}
+test()

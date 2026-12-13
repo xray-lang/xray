@@ -1,0 +1,6 @@
+fn write() -> i64 {
+    var a: [u32; 3] = [7; 3]
+    a[3] = 8
+    return len(a)
+}
+print(comptime write())

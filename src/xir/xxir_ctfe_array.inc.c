@@ -11,6 +11,7 @@
  *   ancestors. Private Cell places borrow canonical payloads synchronously.
  */
 #include "xxir_array.h"
+#include "xxir_fixed_array.h"
 #include "xxir_struct.h"
 typedef struct CtfeAdmissionFrame { XrXirValue value;uint32_t next,count;bool owned;const XrXirFunctionBinding *function; } CtfeAdmissionFrame;
 static XrXirCtfeStatus ctfe_array_elements_admit(ScalarRun *run,CtfeOwnedState *state,
@@ -173,6 +174,8 @@ static XrXirCtfeStatus ctfe_value_graph_admit(ScalarRun *run,CtfeOwnedState *sta
     return ctfe_value_graph_visit(run,state,value);
 }
 static bool ctfe_array_opcode(XrXirOp op) {
+    if (op==XR_XIR_FIXED_ARRAY_NEW || op==XR_XIR_FIXED_ARRAY_GET ||
+        op==XR_XIR_FIXED_ARRAY_LEN || op==XR_XIR_FIXED_ARRAY_UPDATE) return true;
     return op==XR_XIR_CELL_PROJECT || op==XR_XIR_RANGE_CHECK || op==XR_XIR_ARRAY_NEW || op==XR_XIR_ARRAY_REPEAT || op==XR_XIR_ARRAY_GET || op==XR_XIR_ARRAY_LEN ||
         op==XR_XIR_ARRAY_SET || op==XR_XIR_ARRAY_PUSH || op==XR_XIR_ARRAY_CAPACITY ||
         op==XR_XIR_ARRAY_WITH_CAPACITY || op==XR_XIR_ARRAY_RESERVE || op==XR_XIR_OBJECT_PLACE || op==XR_XIR_CELL_PLACE || op==XR_XIR_INDEX_PLACE || op==XR_XIR_FIELD_PLACE ||
@@ -207,8 +210,10 @@ static XrXirCtfeStatus ctfe_array_step(ScalarRun *run,VmState *vm,CtfeOwnedState
     XrXirValueAdmission admission=ctfe_value_admission(state);
     XrXirValue result={0},receiver={0},receiver_cell={0};XrXirValuePlace place={0};XrXirFaultDetail fault={0};
     XrXirCtfeStatus status=XR_XIR_CTFE_OK;XrXirValueStatus value_status=XR_XIR_VALUE_OK;
-    const uint32_t *ids=op->op==XR_XIR_ARRAY_SET?&run->function->operands[op->args[0]]:op->args;
-    bool create=op->op==XR_XIR_ARRAY_NEW || op->op==XR_XIR_ARRAY_REPEAT || op->op==XR_XIR_ARRAY_WITH_CAPACITY;
+    bool grouped=op->op==XR_XIR_ARRAY_SET || op->op==XR_XIR_FIXED_ARRAY_UPDATE;
+    const uint32_t *ids=grouped?&run->function->operands[op->args[0]]:op->args;
+    bool create=op->op==XR_XIR_ARRAY_NEW || op->op==XR_XIR_ARRAY_REPEAT ||
+        op->op==XR_XIR_ARRAY_WITH_CAPACITY || op->op==XR_XIR_FIXED_ARRAY_NEW;
     if (!create && (xr_xir_place_kind(run->function,ids[0])==XR_XIR_PLACE_OBJECT || xr_xir_place_kind(run->function,ids[0])==XR_XIR_PLACE_INDEX || xr_xir_place_kind(run->function,ids[0])==XR_XIR_PLACE_FIELD))
         return ctfe_index_path_step(run,vm,state);
     if (!create) {
@@ -225,7 +230,27 @@ static XrXirCtfeStatus ctfe_array_step(ScalarRun *run,VmState *vm,CtfeOwnedState
         status=ctfe_value_graph_admit(run,state,&receiver);if (status!=XR_XIR_CTFE_OK) return status;
     }
     if (create) { status=ctfe_value_type_admit(run,state,op->type);if (status!=XR_XIR_CTFE_OK) return status; }
-    if (op->op==XR_XIR_ARRAY_NEW) {
+    if (op->op==XR_XIR_FIXED_ARRAY_NEW) {
+        uint32_t count=op->args[1];
+        if (!count || !vm->arguments || count>run->layout->outgoing_count) return XR_XIR_CTFE_BAD_ARTIFACT;
+        for (uint32_t i=0;i<count;++i) {
+            if (!(i&63u)) {
+                status=ctfe_control_poll(state->control);
+                if (status!=XR_XIR_CTFE_OK) return status;
+            }
+            vm->arguments[i]=ctfe_array_operand(run,run->function->operands[op->args[0]+i]);
+        }
+        value_status=xr_xir_fixed_array_new(op->type,vm->arguments,count,&admission,&result);
+    } else if (op->op==XR_XIR_FIXED_ARRAY_GET) {
+        value_status=xr_xir_fixed_array_get(&receiver,ctfe_array_operand(run,ids[1]).payload,&result,&fault);
+    } else if (op->op==XR_XIR_FIXED_ARRAY_LEN) {
+        result.type=XR_XIR_I64;
+        value_status=xr_xir_fixed_array_count(&receiver,&result.payload);
+    } else if (op->op==XR_XIR_FIXED_ARRAY_UPDATE) {
+        XrXirValue element=ctfe_array_operand(run,ids[2]);
+        value_status=xr_xir_fixed_array_update(&receiver,ctfe_array_operand(run,ids[1]).payload,
+            &element,&admission,&result,&fault);
+    } else if (op->op==XR_XIR_ARRAY_NEW) {
         uint32_t count=op->args[1];if (count && (!vm->arguments || count>run->layout->outgoing_count)) return XR_XIR_CTFE_BAD_ARTIFACT;
         for (uint32_t i=0;i<count;++i) {
             vm->arguments[i]=ctfe_array_operand(run,run->function->operands[op->args[0]+i]);

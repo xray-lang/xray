@@ -77,9 +77,12 @@ static bool source_default_value(SourceContext *ctx,AstNode *node,XrXirType type
     return source_hir_nominal_status(ctx,node,status,reason)&&source_hir_nominal_emit(ctx,node,&action,value);
 }
 static bool source_class_stage_wrapper(SourceContext *ctx);
+static bool source_class_implicit_derived(SourceContext *,SourceName *,uint32_t);
 static bool source_struct_constructor_body(SourceContext *ctx) {
     if(ctx->bodies[ctx->function].constructor_stage)return source_class_stage_wrapper(ctx);
     uint32_t d=ctx->identities[ctx->function].nominal_owner-1;SourceName *symbol=ctx->nominal_sources[d];
+    uint32_t parent=ctx->nominals.declarations[d].parent;
+    if(parent)return source_class_implicit_derived(ctx,symbol,parent);
     ClassDeclNode *source=symbol->node->type==AST_CLASS_DECL?&symbol->node->as.class_decl:&symbol->node->as.struct_decl;
     XrHirNominalShape shape={0};XrHirNominalInfo info={0};
     if(!source_hir_nominal_shape(ctx,symbol->node,symbol->type,&shape,&info))return false;

@@ -166,6 +166,35 @@ static void test_directory_frame_after_entry_jump(void) {
     xr_rbc_program_destroy(program);
 }
 
+static void test_inline_capacity_image_authority(void) {
+    const size_t offset = 0;
+    const XrtValueImageType types[] = {
+        {.kind=XRT_VALUE_RECORD,.size=1,.alignment=1},
+        {.kind=XRT_VALUE_ARRAY_INLINE,.size=sizeof(void *),.alignment=_Alignof(void *),.owned_count=1,.element=1}
+    };
+    const XrtValueImage image = {.types=types,.type_count=2,.owned_offsets=&offset,.owned_count=1};
+    const XrLirValueHome values[] = {{0},{.type=2,.size=sizeof(void *),.owner_count=1},{0}};
+    const XrLirValueHomes homes = {.values=values,.value_count=2};
+    const XrRbcValueLocation locations[] = {{0},{0},{XR_RBC_VALUE_REGISTER,0}};
+    uint32_t word = XR_RBC_VALUE_ACCESS, argument = 1;
+    XrRbcValueAccess access = {.operation=XR_RBC_VALUE_ARRAY,.index=XR_LIR_ARRAY_OP_LEN,
+        .result=2,.count=1,.window=UINT32_MAX};
+    const XrRbcValueCode code = {.homes=&homes,.locations=locations,.value_count=2,
+        .arguments=&argument,.argument_count=1,.accesses=&access,.access_count=1};
+    const XrRbcValueCode *borrowed[] = {&code};
+    const XrRbcFunction function = {.code=&word,.code_count=1,.register_count=1};
+    XrRbcModule module = {.functions=&function,.function_count=1,.borrowed_value_codes=borrowed,
+        .borrowed_value_code_count=1,.borrowed_value_image=&image};
+    CHECK(xr_rbc_value_instruction_valid(&module, &function, 0));
+    access.index = XR_LIR_ARRAY_OP_CAPACITY;
+    CHECK(!xr_rbc_value_instruction_valid(&module, &function, 0));
+    const XrtModuleLayoutSpec layout = {.values=&image};
+    module.state_spec = &layout;
+    CHECK(xr_rbc_value_instruction_valid(&module, &function, 0));
+    access.result = 1;
+    CHECK(!xr_rbc_value_instruction_valid(&module, &function, 0));
+}
+
 static void test_raw_typed_error_rejected(void) {
     XrtLocationOwner *locations=NULL;
     CHECK(xrt_locations_create(NULL,0,&locations)==XRT_LOCATION_OK);
@@ -2950,6 +2979,7 @@ int main(int argc, char **argv) {
     test_edge_moves();
     test_owned_arithmetic_panics();
     test_raw_typed_error_rejected();
+    test_inline_capacity_image_authority();
     test_directory_frame_after_entry_jump();
     test_cleanup_root_authority(false);
     test_cleanup_root_authority(true);

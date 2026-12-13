@@ -1,0 +1,16 @@
+fn make(seed: i64) -> fn(i64) -> i64 {
+    print("made", seed)
+    return fn(delta: i64) -> i64 { return seed + delta }
+}
+fn apply(callback: fn(i64) -> i64) {
+    print(callback, string(callback), callback(2))
+}
+fn example() {
+    const saved = make(40)
+    print("values", make(1), string(make(2)), "end")
+    print("template=${make(3)}", "text=" + string(make(4)))
+    print(saved)
+    apply(saved)
+    print(saved(3))
+}
+example()

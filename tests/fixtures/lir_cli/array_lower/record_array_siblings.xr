@@ -1,0 +1,49 @@
+struct Sample {
+    key: i64
+    enabled: bool
+    entries: Array<i64>
+    price: f64
+    inverse: i64
+}
+
+fn run(n: i64) {
+    var sample = Sample{key: -9, enabled: true, entries: [41], price: 5.25, inverse: 10}
+    const original = sample
+    const alias = sample.entries
+    var i = 0
+    while (i < n) {
+        sample.entries.push(i)
+        i += 1
+    }
+    print(len(original.entries), original.entries[0], len(alias), alias[0])
+    print(sample.key, sample.enabled, len(sample.entries), sample.entries[n], sample.price, sample.inverse)
+}
+
+fn worker(signal: Atomic<bool>) -> i64 {
+    var s = Sample{key: 7, enabled: false, entries: [5], price: 3.5, inverse: -2}
+    const saved = s
+    var i = 0
+    while (i < 256) {
+        s.entries.push(i)
+        i += 1
+    }
+    print(s.key, s.enabled, len(s.entries), s.entries[256], s.price, s.inverse)
+    signal.store(true)
+    while (signal.load()) { Task.yieldNow() }
+    return len(saved.entries) + len(s.entries)
+}
+
+fn cancel() {
+    var signal = Atomic<bool>(false)
+    var child = go worker(signal)
+    while (!signal.load()) { Task.yieldNow() }
+    child.cancel()
+    match (child.awaitResult()) {
+        TaskResult.Cancelled => print("cancelled"),
+        _ => print("unexpected"),
+    }
+}
+
+run(0)
+run(4096)
+cancel()

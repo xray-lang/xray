@@ -1,0 +1,6 @@
+fn make(seed: i64) -> fn() -> i64 {
+    print("made", seed)
+    assert(seed != 2, "function producer failed")
+    return fn() -> i64 { return seed }
+}
+print("unpublished", make(1), make(2), make(3))
