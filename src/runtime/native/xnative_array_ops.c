@@ -231,7 +231,7 @@ typedef struct ArrayBindingUpdate {
 /* A unique scalar backing grows in place: the allocation may move, so every
  * borrow of the old backing must already have ended. A shared or String
  * backing returns without growing and takes the copying replacement. */
-static XrtManagedStatus array_grow_local_scalar(XrtPlaceUpdate *binding,
+static XrtManagedStatus array_grow_local_scalar(XrtManagedHeader **binding,
     XrtBackingArrayKind kind, const XrtBackingTypes *types, ArrayBindingUpdate *edit) {
     size_t length = edit->source->length, capacity = 0, stride = xrt_backing_array_stride(kind);
     if (kind == XRT_BACKING_ARRAY_STRING || edit->update->operation != XRT_ARRAY_UPDATE_PUSH) return XRT_MANAGED_OK;
@@ -239,7 +239,7 @@ static XrtManagedStatus array_grow_local_scalar(XrtPlaceUpdate *binding,
         edit->source->capacity, length + 1, stride, &capacity);
     if (status != XRT_MANAGED_OK) return status;
     XrtManagedHeader *grown = NULL;
-    status = xrt_place_update_grow_scalar_tail(binding, types->arrays[kind],
+    status = xrt_managed_grow_unique_scalar_tail(binding, types->arrays[kind],
         sizeof(XrtArrayBacking) + capacity * stride, &grown);
     if (status != XRT_MANAGED_OK || !grown) return status;
     XrtArrayBacking *array = (XrtArrayBacking *)grown;
@@ -249,35 +249,42 @@ static XrtManagedStatus array_grow_local_scalar(XrtPlaceUpdate *binding,
     edit->applied = true;
     return XRT_MANAGED_OK;
 }
-static XrtManagedStatus array_update_place(XrtPlace binding, XrtBackingArrayKind kind,
-    const XrtBackingTypes *types, const XrtArrayUpdate *update, bool allow_growth) {
-    XRT_PROVEN(xrt_backing_array_stride(kind) && update && kind == update->item.kind && types && types->arrays[kind],
-        "a place update names one Array family");
-    XrtPlaceUpdate place={0};
-    XrtManagedStatus status=xrt_place_update_begin(binding,&place);
-    if (status!=XRT_MANAGED_OK) return status;
-    ArrayBindingUpdate edit={.update=update,.source=(XrtArrayBacking *)xrt_place_update_owner(&place)};
-    status=xrt_array_backing_try_update(edit.source,update,&edit.applied);
-    if (status == XRT_MANAGED_OK && !edit.applied && allow_growth &&
-        edit.source->length == edit.source->capacity)
-        status = array_grow_local_scalar(&place, kind, types, &edit);
-    if (status==XRT_MANAGED_OK && !edit.applied) {
-        XrtManagedHeader *made=NULL;
-        status=array_update_create(types,edit.source,update,true,&made);
-        if (status==XRT_MANAGED_OK) xrt_place_update_publish(&place,made);
-    }
-    xrt_place_update_end(&place);
+/* A held scalar receiver gives exclusive access to the owner field.
+ * A general place may still have payload borrows, so only a held receiver
+ * can replace the allocation by growing it directly. */
+static XrtManagedStatus array_update_prepare(XrtArrayBacking *source, XrtManagedHeader **growable,
+    XrtBackingArrayKind kind, const XrtBackingTypes *types, const XrtArrayUpdate *update,
+    XrtManagedHeader **replacement) {
+    ArrayBindingUpdate edit = {.update=update, .source=source};
+    XrtManagedStatus status = xrt_array_backing_try_update(source, update, &edit.applied);
+    if (status == XRT_MANAGED_OK && !edit.applied && growable && source->length == source->capacity)
+        status = array_grow_local_scalar(growable, kind, types, &edit);
+    if (status == XRT_MANAGED_OK && !edit.applied)
+        return array_update_create(types, edit.source, update, true, replacement);
     return status;
 }
 XR_FUNCDEF XrtManagedStatus xrt_array_update_place(XrtPlace binding, XrtBackingArrayKind kind,
     const XrtBackingTypes *types, const XrtArrayUpdate *update) {
-    return array_update_place(binding, kind, types, update, false);
+    XRT_PROVEN(xrt_backing_array_stride(kind) && update && kind == update->item.kind && types && types->arrays[kind],
+        "a place update names one Array family");
+    XrtPlaceUpdate place = {0};
+    XrtManagedStatus status = xrt_place_update_begin(binding, &place);
+    if (status != XRT_MANAGED_OK) return status;
+    XrtManagedHeader *made = NULL;
+    status = array_update_prepare((XrtArrayBacking *)xrt_place_update_owner(&place), NULL, kind, types, update, &made);
+    if (made) xrt_place_update_publish(&place, made);
+    xrt_place_update_end(&place);
+    return status;
 }
-XR_FUNCDEF XrtManagedStatus xrt_array_held_update_place(XrtPlace binding, XrtBackingArrayKind kind,
+XR_FUNCDEF XrtManagedStatus xrt_array_held_update_owner(XrtManagedHeader **owner, XrtBackingArrayKind kind,
     const XrtBackingTypes *types, const XrtArrayUpdate *update) {
-    XRT_PROVEN(binding.frame && !binding.external && kind != XRT_BACKING_ARRAY_STRING,
-        "a held update grows a scalar frame Array");
-    return array_update_place(binding, kind, types, update, true);
+    if (!owner || !*owner || (unsigned)kind >= XRT_BACKING_ARRAY_COUNT || kind == XRT_BACKING_ARRAY_STRING ||
+        !types || !types->arrays[kind] || !update || kind != update->item.kind || !xrt_backing_array_matches(*owner, kind))
+        return XRT_MANAGED_ARGUMENT;
+    XrtManagedHeader *made = NULL;
+    XrtManagedStatus status = array_update_prepare((XrtArrayBacking *)*owner, owner, kind, types, update, &made);
+    xrt_managed_home_store(owner, made);
+    return status;
 }
 typedef struct ArrayShiftI64 {
     const XrtArrayBacking *source;

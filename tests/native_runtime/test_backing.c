@@ -707,7 +707,46 @@ static XrtManagedStatus held_push(XrtPlace place, const XrtBackingTypes *types, 
     XrtArrayUpdate update = {XRT_ARRAY_UPDATE_PUSH, 0, {.kind=kind}};
     if (kind == XRT_BACKING_ARRAY_U8) update.item.value.u8 = (uint8_t)bits;
     else memcpy(&update.item.value.i64, &bits, sizeof(bits));
-    return xrt_array_held_update_place(place, kind,types, &update);
+    XrtPlaceUpdate receiver = {0};
+    OK(xrt_place_update_begin(place, &receiver));
+    XrtManagedStatus status = xrt_array_held_update_owner(receiver.domain.owner, kind, types, &update);
+    xrt_place_update_end(&receiver);
+    return status;
+}
+/* A local receiver owns a single reference even if its backing is shared.
+ * A rejected edit preserves both aliases and incurs no pending charge. */
+static void held_local_receiver(void) {
+    Fixture fixture;
+    fixture_init(&fixture, SIZE_MAX);
+    XrtBillingStats empty = xrt_billing_owner_stats(fixture.billing);
+    XrtManagedHeader *owner = NULL;
+    const int64_t initial[] = {11, 19};
+    OK(xrt_array_backing_i64_create(&fixture.types, initial, 2, 2, &owner));
+    XrtManagedHeader *snapshot = owner;
+    CHECK(xrt_managed_retain(snapshot));
+    XrtBillingStats before = xrt_billing_owner_stats(fixture.billing);
+    XrtArrayUpdate edit = {.operation=XRT_ARRAY_UPDATE_SET, .index=2,
+        .item={.kind=XRT_BACKING_ARRAY_I64, .value.i64=29}};
+    CHECK(xrt_array_held_update_owner(&owner, XRT_BACKING_ARRAY_I64, &fixture.types, &edit) == XRT_MANAGED_BOUNDS);
+    edit.index = 1;
+    CHECK(xrt_array_held_update_owner(&owner, XRT_BACKING_ARRAY_U8, &fixture.types, &edit) == XRT_MANAGED_ARGUMENT);
+    edit.item.kind = XRT_BACKING_ARRAY_U8;
+    CHECK(xrt_array_held_update_owner(&owner, XRT_BACKING_ARRAY_U8, &fixture.types, &edit) == XRT_MANAGED_ARGUMENT);
+    edit.item.kind = XRT_BACKING_ARRAY_I64;
+    xrt_billing_owner_fail_after(fixture.billing, 0);
+    CHECK(xrt_array_held_update_owner(&owner, XRT_BACKING_ARRAY_I64, &fixture.types, &edit) == XRT_MANAGED_OOM);
+    CHECK(owner == snapshot && xr_signed_rc_read(&snapshot->references) == 2);
+    CHECK(!memcmp(((XrtArrayBacking *)owner)->elements, initial, sizeof(initial)));
+    same_bill(fixture.billing, before);
+    xrt_billing_owner_fail_after(fixture.billing, SIZE_MAX);
+    OK(xrt_array_held_update_owner(&owner, XRT_BACKING_ARRAY_I64, &fixture.types, &edit));
+    CHECK(owner != snapshot && xr_signed_rc_read(&snapshot->references) == 1);
+    CHECK(!memcmp(((XrtArrayBacking *)snapshot)->elements, initial, sizeof(initial)));
+    CHECK(scalar_at((XrtArrayBacking *)owner, XRT_BACKING_ARRAY_I64, 1) == 29);
+    xrt_managed_drop(snapshot);
+    xrt_managed_home_clear(&owner);
+    same_bill(fixture.billing, empty);
+    fixture_done(&fixture);
 }
 static void held_scalar_growth(void) {
     size_t full_bytes = 0;
@@ -1997,6 +2036,7 @@ int main(int argc, char **argv) {
     bool_array_checked_replacement();
     array_random_updates();
     held_scalar_growth();
+    held_local_receiver();
     string_updates();
     sole_child_updates();
     repeat_and_get();

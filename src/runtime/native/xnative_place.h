@@ -31,12 +31,6 @@ static inline XrtManagedHeader *xrt_place_update_owner(const XrtPlaceUpdate *upd
 }
 /* Swap in a committed owner and retire the old one. */
 XR_FUNC void xrt_place_update_publish(XrtPlaceUpdate *, XrtManagedHeader *owned);
-/* Grow only a binding of the executing Frame, whose owner is billed to this
- * execution. The caller has ended old payload borrows and initializes the
- * newly used elements before end. An empty output leaves the old owner
- * intact, as it does for a binding of another domain. */
-XR_FUNC XrtManagedStatus xrt_place_update_grow_scalar_tail(XrtPlaceUpdate *, XrtManagedOps *expected,
-    size_t bytes, XrtManagedHeader **grown);
 XR_FUNC void xrt_place_update_end(XrtPlaceUpdate *);
 
 /* Reject an expired or foreign class binding before touching its slot guard. */

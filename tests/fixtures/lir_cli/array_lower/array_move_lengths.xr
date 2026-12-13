@@ -1,10 +1,13 @@
+fn size(a: ref Array<u8>) -> i64 { return len(a) }
+
 fn sizes(a: move Array<u8>, b: move Array<u8>) -> i64 {
     return len(a) + len(b)
 }
 
 fn change(a: move Array<u8>, b: move Array<u8>) -> i64 {
+    var copy = b
     a[0] = 5
-    return len(a) + len(b)
+    return len(a) + size(ref copy)
 }
 
 fn run() {

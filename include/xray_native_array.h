@@ -208,9 +208,10 @@ XRAY_API XrtManagedStatus xrt_native_array_update_place_checked(XrtPlace, XrtBac
     const XrtArrayUpdate *);
 /* Generated code completes a held write here when the owner is shared, the
  * index is out of bounds or a push needs capacity, and makes the owner of a
- * loop that writes on every iteration unshared before it starts. The held view's length was
- * written back first; the backing may move, so the caller reloads its view. */
-XRAY_API XrtManagedStatus xrt_native_array_held_update_place(XrtPlace, XrtBackingArrayKind binding_kind,
+ * loop that writes on every iteration unshared before it starts. The caller
+ * holds exclusive access to the receiver field, writes back its length and
+ * reloads the view on success because the backing may move. */
+XRAY_API XrtManagedStatus xrt_native_array_held_update_owner(XrtManagedHeader **owner, XrtBackingArrayKind binding_kind,
     const XrtArrayUpdate *, uint32_t source_id);
 #ifdef __cplusplus
 }

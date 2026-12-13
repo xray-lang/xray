@@ -165,11 +165,10 @@ static void c_held_flush(LirC *c, uint32_t value) {
 static void c_held_runtime(LirC *c, uint32_t held, XrLirType element, const char *operation) {
     const XrLirValueHome *home = &c->homes->values[held];
     c_held_flush(c, held);
-    if (home->landing)
-        c_format(c, "    { XrtManagedStatus xrl_held_status = xrt_native_array_held_update_place((XrtPlace){.frame=xrl_result.frame, .slot=xrl_result.first_owner, "
-            ".nulls=XRT_PLACE_NONNULL}, %s, &(XrtArrayUpdate){%s, ", c_array_kind(element), operation);
-    else c_format(c, "    { XrtManagedStatus xrl_held_status = xrt_native_array_held_update_place((XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NONNULL}, "
-        "%s, &(XrtArrayUpdate){%s, ", home->first_owner, c_array_kind(element), operation);
+    c_text(c, "    { XrtManagedStatus xrl_held_status = xrt_native_array_held_update_owner(");
+    if (home->landing) c_text(c, "(XrtManagedHeader **)(void *)xrl_result.destination");
+    else c_frame_owner(c, home->first_owner);
+    c_format(c, ", %s, &(XrtArrayUpdate){%s, ", c_array_kind(element), operation);
 }
 /* A failed access transfers the held owner without publishing a result,
  * reloading the view, or marking its backing unique. */

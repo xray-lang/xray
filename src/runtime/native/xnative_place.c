@@ -106,14 +106,6 @@ XR_FUNCDEF void xrt_place_update_publish(XrtPlaceUpdate *update, XrtManagedHeade
     *update->domain.owner = owned;
     xrt_managed_drop(old);
 }
-XR_FUNCDEF XrtManagedStatus xrt_place_update_grow_scalar_tail(XrtPlaceUpdate *update,
-    XrtManagedOps *expected, size_t bytes, XrtManagedHeader **grown) {
-    XRT_PROVEN(update && update->domain.owner, "only a begun update grows its binding");
-    /* A binding of another domain may be billed elsewhere; it is replaced
-     * through publication instead. */
-    if (!update->local) return XRT_MANAGED_OK;
-    return xrt_managed_grow_unique_scalar_tail(update->domain.owner, expected, bytes, grown);
-}
 XR_FUNCDEF void xrt_place_update_end(XrtPlaceUpdate *update) {
     XR_CHECK(update && update->domain.owner, "only a begun update ends");
     xrt_managed_domain_leave(update->domain);

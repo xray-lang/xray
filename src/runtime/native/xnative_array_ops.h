@@ -43,7 +43,7 @@ XR_FUNC XrtManagedStatus xrt_array_update_place(XrtPlace, XrtBackingArrayKind bi
 /* The same update for a held Array of fixed scalar elements. A push into a
  * full unique backing grows it in place, so the allocation may move: the
  * caller holds no other borrow of it and reloads its view afterwards. */
-XR_FUNC XrtManagedStatus xrt_array_held_update_place(XrtPlace, XrtBackingArrayKind binding_kind,
+XR_FUNC XrtManagedStatus xrt_array_held_update_owner(XrtManagedHeader **owner, XrtBackingArrayKind binding_kind,
     const XrtBackingTypes *, const XrtArrayUpdate *);
 
 XR_FUNC XrtManagedStatus xrt_array_backing_repeat_bytes_create(const XrtBackingTypes *,

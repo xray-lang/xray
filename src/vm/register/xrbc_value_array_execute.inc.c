@@ -394,7 +394,12 @@ static XrtManagedStatus rbc_value_array_held(const XrRbcModule *module,XrRbcStac
         else if (kind==XRT_BACKING_ARRAY_F64) memcpy(&update.item.value.f64,&bits,sizeof(bits));
         else if (kind==XRT_BACKING_ARRAY_U64) update.item.value.u64=bits;
         else memcpy(&update.item.value.i64,&bits,sizeof(bits));
-        status=xrt_array_held_update_place(place,kind,types,&update);
+        if (!place.frame || place.external) return XRT_MANAGED_ARGUMENT;
+        XrtPlaceUpdate receiver={0};
+        status=xrt_place_update_begin(place,&receiver);
+        if (status!=XRT_MANAGED_OK) return status;
+        status=xrt_array_held_update_owner(receiver.domain.owner,kind,types,&update);
+        xrt_place_update_end(&receiver);
         if (status!=XRT_MANAGED_OK) return status;
     }
     const XrtManagedHeader *header=NULL;

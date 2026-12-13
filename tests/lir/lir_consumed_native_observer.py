@@ -7,7 +7,7 @@ def consumed_observer_source(emitted):
     # owner transfers, pending exit and retirement operations intact.
     functions = re.finditer(r"^static int64_t xrl_f\d+(?:_s)?\([^\n]*\bp0,[^\n]*\bp1\) \{\n(.*?)^\}",
                             emitted, re.MULTILINE | re.DOTALL)
-    target, = (m for m in functions if 'xrt_native_array_held_update_place(' in m[1])
+    target, = (m for m in functions if 'xrt_native_array_held_update_owner(' in m[1])
     body = target[1]
     source, = re.findall(r'xrl_enter_payload\([^;]*UINT32_C\((\d+)\)\);', body)
     index, = re.findall(r'if \(\(uint64_t\)(v\d+) >= xrl_hn\d+\)', body)

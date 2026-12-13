@@ -3809,11 +3809,11 @@ XRAY_API XrtManagedStatus xrt_native_array_update_place_checked(XrtPlace binding
         "a checked update names a frame slot of the receiving activation");
     return native_array_update_place(owner, binding, kind, update);
 }
-XRAY_API XrtManagedStatus xrt_native_array_held_update_place(XrtPlace binding, XrtBackingArrayKind kind,
+XRAY_API XrtManagedStatus xrt_native_array_held_update_owner(XrtManagedHeader **owner, XrtBackingArrayKind kind,
     const XrtArrayUpdate *update, uint32_t source_id) {
     const XrtBackingTypes *types = NULL;
     XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source_id), &types);
-    return status == XRT_MANAGED_OK ? xrt_array_held_update_place(binding, kind, types, update) : status;
+    return status == XRT_MANAGED_OK ? xrt_array_held_update_owner(owner, kind, types, update) : status;
 }
 
 #include "xnative_map_literal_value.inc.c"
