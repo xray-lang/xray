@@ -128,10 +128,7 @@ typedef enum XrLirHomeWorkspaceKind {
     XR_LIR_HOME_WORKSPACE_VIEW_BORROW_STAGE,
     /* A READ Set formal has natural Header bytes and no owning Place. Its
      * selected-edge COPY pins one Header here before the complete edge MOVE. */
-    XR_LIR_HOME_WORKSPACE_HEADER_BORROW_STAGE,
-    /* A hosted read into a caller-provided byte Array stages the provided
-     * owner here while the read is pending. */
-    XR_LIR_HOME_WORKSPACE_NET_READ_INTO
+    XR_LIR_HOME_WORKSPACE_HEADER_BORROW_STAGE
 } XrLirHomeWorkspaceKind;
 typedef struct XrLirHomeWorkspace {
     uint32_t block, instruction, type;

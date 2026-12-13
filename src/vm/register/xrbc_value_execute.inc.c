@@ -4384,16 +4384,15 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
             return XR_RBC_OK;
         }
         if (into) {
-            const XrLirHomeWorkspace *stage = &activation->code->homes->workspaces[access.first - 1];
             int64_t count;
             if (udp) count = xrt_native_net_udp_receive_into_finish(&stack->udp_receive,
-                &stack->net_read_into, place, stage->first_owner, source);
+                &stack->net_read_into, place, source);
 #ifdef XR_PRODUCT_NET_TLS
             else count = xrt_native_net_stream_read_into_finish(&stack->stream_read,
-                &stack->net_read_into, place, stage->first_owner, source);
+                &stack->net_read_into, place, source);
 #else
             else count = xrt_native_net_tcp_read_into_finish(&stack->tcp_read,
-                &stack->net_read_into, place, stage->first_owner, source);
+                &stack->net_read_into, place, source);
 #endif
             if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
             rbc_value_register(stack, activation, access.result)->bits = (uint64_t)count;

@@ -573,16 +573,6 @@ XR_FUNCDEF bool xrt_managed_root_has_active_frame(const XrtManagedRoot *root, co
 XR_FUNCDEF bool xrt_managed_frame_uses_billing(const XrtManagedFrame *frame, const XrtBillingOwner *billing) {
     return frame && frame->root && frame->header.ops->billing == billing;
 }
-XR_FUNCDEF uint8_t *xrt_managed_frame_scalar_byte(XrtManagedFrame *frame, size_t offset) {
-    if (!frame || !frame->root || offset >= frame->payload_size) return NULL;
-    XrtManagedSlot *slots = xrt_managed_frame_slots(frame);
-    for (size_t i = 0; i < frame->slot_count; ++i) {
-        size_t owner = slots[i].owner_offset;
-        if (owner != SIZE_MAX && owner <= offset && offset - owner < sizeof(XrtManagedHeader *)) return NULL;
-    }
-    return (uint8_t *)frame + frame->payload_offset + offset;
-}
-
 XR_FUNCDEF XrtManagedStatus xrt_managed_slot_edit_local(XrtManagedFrame *frame, size_t binding,
     XrtManagedPayloadEdit edit, void *context) {
     XRT_PROVEN(edit, "a local edit names its callback");

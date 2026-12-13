@@ -69,7 +69,7 @@ static XrtManagedStatus net_read_into_edit(XrtManagedHeader *owner, void *contex
     return edit->scratch->capacity == current->capacity ? XRT_MANAGED_OK : XRT_MANAGED_REFCOUNT;
 }
 
-XR_FUNC XrtManagedStatus xrt_net_read_into_publish(XrtNetReadInto *into, XrtPlace place, size_t temporary,
+XR_FUNC XrtManagedStatus xrt_net_read_into_publish(XrtNetReadInto *into, XrtPlace place,
     XrtNetReadResult *result) {
     if (!into || !into->prepared || !result || !net_read_into_local(place))
         return XRT_MANAGED_ARGUMENT;
@@ -83,8 +83,7 @@ XR_FUNC XrtManagedStatus xrt_net_read_into_publish(XrtNetReadInto *into, XrtPlac
 
     /* The update holds the binding while the edit runs against its borrowed
      * owner. The scratch Array already exists, so publishing it as the
-     * replacement cannot allocate; the verified staging slot stays unused. */
-    (void)temporary;
+     * replacement cannot allocate. */
     NetReadIntoEdit edit = {.into=into,.scratch=scratch,.length=(size_t)result->count};
     XrtPlaceUpdate update = {0};
     XrtManagedStatus status = xrt_place_update_begin(place, &update);
@@ -106,11 +105,11 @@ XRAY_API void xrt_net_read_into_drop(XrtNetReadInto *into) {
     *into = (XrtNetReadInto){0};
 }
 
-XR_FUNC int64_t xrt_net_read_into_finish(XrtNetReadInto *into, XrtPlace place, size_t temporary,
+XR_FUNC int64_t xrt_net_read_into_finish(XrtNetReadInto *into, XrtPlace place,
     XrtNetReadResult *result, XrtManagedStatus status, uint32_t source) {
     const XrtTaskResult cancellation = result->cancellation;
     const int64_t count = result->count;
-    if (status == XRT_MANAGED_OK) status = xrt_net_read_into_publish(into, place, temporary, result);
+    if (status == XRT_MANAGED_OK) status = xrt_net_read_into_publish(into, place, result);
     xrt_net_read_result_drop(result);
     xrt_net_read_into_drop(into);
     if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, source);

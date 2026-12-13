@@ -1265,10 +1265,8 @@ static bool lir_home_positions(LirHomeBuilder *b, const XrLirHomeEvent *const *s
                 if (binding->kind != XR_LIR_HOME_BINDING_LOCAL || binding->first_owner == SIZE_MAX ||
                     !lir_home_binding_spec(b, binding->type, &spec) || spec.kind != XRT_VALUE_ARRAY_U8)
                     return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "Net readInto lost its local byte Array home");
-                XrLirHomeWorkspace stage = {.block=id.id,.instruction=n + 1,.type=binding->type,.value=value,
-                    .kind=XR_LIR_HOME_WORKSPACE_NET_READ_INTO,.temporary_offset=SIZE_MAX,.temporary_first_owner=SIZE_MAX};
-                if (!lir_home_reserve(b, &spec, &stage.offset, &stage.first_owner) ||
-                    !lir_home_append(b, &b->workspaces, &stage)) return false;
+                /* The wait owns the scratch Array. Only the local binding
+                 * needs a home across suspension. */
             }
             if (instruction.op == XR_LIR_CALL) {
                 XrLirHomeCall call = {.block=id.id,.instruction=n + 1,.callee=instruction.callee,

@@ -1819,18 +1819,6 @@ static XrtManagedStatus class_owner_field(const XrtClassFieldAccess *access, boo
     return XRT_MANAGED_OK;
 }
 
-static uint8_t *class_owner_destination_tag(XrtManagedFrame *frame, size_t offset,
-    XrtManagedSlotLocation destination, const XrtValuePlanSpec *type) {
-    void *payload = NULL;
-    size_t extent = 0;
-    if (xrt_managed_frame_payload(frame, &payload, &extent) != XRT_MANAGED_OK ||
-        offset > extent || type->size > extent - offset) return NULL;
-    uint8_t *bytes = (uint8_t *)payload + offset;
-    if ((uintptr_t)bytes % type->alignment ||
-        (uint8_t *)destination.owner != bytes + type->nullable.payload_offset) return NULL;
-    return xrt_managed_frame_scalar_byte(frame, offset + type->nullable.tag_offset);
-}
-
 static bool class_optional_value_valid(const XrtManagedHeader *owner, uint8_t present, const XrtValuePlan *element) {
     return present == 1 ? xrt_class_backing_assignable(owner, element) : !present && !owner;
 }
@@ -1872,27 +1860,10 @@ XR_FUNCDEF XrtManagedStatus xrt_class_string_field_copy(const XrtClassFieldAcces
     uint8_t *present, XrtManagedHeader **empty) {
     return class_owner_field_copy(access, present, empty, false);
 }
-/* The frame form publishes the copy into the receiving Nullable home: its
- * owner slot and the presence byte at offset. */
 XR_FUNCDEF XrtManagedStatus xrt_class_optional_reference_copy(const XrtClassFieldAccess *access,
-    XrtManagedFrame *frame, size_t destination, size_t offset) {
-    ClassOwnerField source;
-    XrtManagedStatus status = class_owner_field(access, true, true, &source);
-    if (status != XRT_MANAGED_OK) return status;
-    XrtManagedSlotLocation target;
-    status = xrt_managed_slot_location(frame, destination, &target);
-    if (status != XRT_MANAGED_OK) return status;
-    uint8_t *tag = class_owner_destination_tag(frame, offset, target, source.type);
-    if (!tag) return XRT_MANAGED_ARGUMENT;
+    XrtManagedHeader **empty) {
     uint8_t present = 0;
-    XrtManagedHeader *value = NULL;
-    status = class_owner_field_copy(access, &present, &value, true);
-    if (status != XRT_MANAGED_OK) return status;
-    /* A None field leaves the destination slot empty. */
-    status = value ? xrt_managed_slot_replace(frame, destination, &value) : xrt_managed_slot_drop(frame, destination);
-    if (status == XRT_MANAGED_OK) *tag = present;
-    xrt_managed_drop(value);
-    return status;
+    return class_owner_field_copy(access, &present, empty, true);
 }
 XR_FUNCDEF XrtManagedStatus xrt_class_reference_field_clear(const XrtClassFieldAccess *access) {
     ClassOwnerField field;

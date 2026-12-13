@@ -217,15 +217,13 @@ static void c_class_owner_field(LirC *c, const XrLirInstructionView *v, uint32_t
     bool nullable = type != XR_LIR_STRING;
     const XrLirValueHome *object = &c->homes->values[v->operands[0]];
     const XrLirValueHome *home = read ? &c->homes->values[v->result] : NULL;
-    /* An optional Class reference field copies through the frame slot of its
-     * owner; a String field returns the new reference for the caller to store. */
     bool reference = read && xr_lir_optional_class_reference(c->request->module, type);
     if (read) {
         c_values_ensure(c, source);
         XR_CHECK(home->owner_count == 1 && home->offset != SIZE_MAX,
             reference ? "verified reference field snapshot has one stable inline owner" :
             "verified String field snapshot has one stable inline owner");
-        if (reference) c_text(c, "    ");
+        if (reference) c_nullable_home_open(c);
         else if (nullable) c_text(c, "    { uint8_t xrl_present = 0;\n      XrtManagedHeader *xrl_made = ");
         else c_checked_owner_open(c);
     } else c_text(c, "    ");
@@ -234,8 +232,7 @@ static void c_class_owner_field(LirC *c, const XrLirInstructionView *v, uint32_t
     c_value(c, v->operands[0]);
     c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu64 ")}", object->type, v->bits);
     if (read) {
-        if (reference) c_format(c, ", xrl_frame, %zu, %zu", home->first_owner, home->offset);
-        else c_text(c, nullable ? ", &xrl_present" : ", NULL");
+        if (!reference) c_text(c, nullable ? ", &xrl_present" : ", NULL");
     } else {
         c_text(c, ", (const XrtManagedHeader *)");
         c_value(c, v->operands[1]);
@@ -252,11 +249,11 @@ static void c_class_owner_field(LirC *c, const XrLirInstructionView *v, uint32_t
         return;
     }
     c_status_leave(c, "    ");
-    if (reference) return;
+    if (reference) { c_nullable_home_close(c, v->result); return; }
+    c_text(c, "      "); c_value(c, v->result);
+    c_text(c, ".tag = xrl_present;\n");
     c_frame_home_replace(c, home->first_owner);
-    c_text(c, "xrl_made);\n      ");
-    c_value(c, v->result);
-    c_text(c, ".tag = xrl_present;\n    }\n");
+    c_text(c, "xrl_made);\n    }\n");
 }
 static void c_host_optional_string_query(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     const XrLirValueHome *home = &c->homes->values[v->result];

@@ -90,8 +90,6 @@ XR_FUNC XrtManagedRoot *xrt_managed_frame_root(XrtManagedFrame *);
  * caller frame. Another task may be parking its distinct frame concurrently. */
 XR_FUNC bool xrt_managed_root_has_active_frame(const XrtManagedRoot *, const XrtManagedFrame *);
 XR_FUNC bool xrt_managed_frame_uses_billing(const XrtManagedFrame *, const XrtBillingOwner *);
-/* Borrow one scalar byte in the frame after excluding every owner field. */
-XR_FUNC uint8_t *xrt_managed_frame_scalar_byte(XrtManagedFrame *, size_t offset);
 
 /* A Cell domain pins its real owner before entering its atomic Header guard.
  * A bool domain belongs to one executor. An unguarded domain is a Frame slot

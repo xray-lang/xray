@@ -603,6 +603,15 @@ static void class_reference_field_append(XrtBillingOwner *billing, XrtManagedRoo
         xrt_billing_owner_stats(billing).blocks == empty.blocks);
 }
 
+static XrtManagedStatus optional_class_snapshot(const XrtClassFieldAccess *access, XrtHostNullableOwner *target) {
+    XrtManagedHeader *made = NULL;
+    XrtManagedStatus status = xrt_class_optional_reference_copy(access, &made);
+    if (status == XRT_MANAGED_OK) {
+        target->present = made != NULL;
+        xrt_managed_home_replace(&target->owner, made);
+    } else CHECK(!made);
+    return status;
+}
 static void optional_class_field_clear(void) {
     StringRetirement audit = {0};
     XrtManagedAllocator allocator = {&audit, string_allocator_alloc, string_allocator_free,
@@ -658,13 +667,18 @@ static void optional_class_field_clear(void) {
     CHECK(backing->payload.field.owner == item.owner && backing->payload.field.present && !snapshot->owner);
     const XrtClassFieldAccess hidden = {&backing->header,type,1};
     CHECK(xrt_class_reference_field_clear(&hidden) == XRT_MANAGED_BOUNDS);
-    CHECK(xrt_class_optional_reference_copy(&hidden, frame, SNAPSHOT, 0) == XRT_MANAGED_BOUNDS);
-    OK(xrt_class_optional_reference_copy(&access, frame, SNAPSHOT, 0));
+    CHECK(optional_class_snapshot(&hidden, snapshot) == XRT_MANAGED_BOUNDS);
+    CHECK(xr_signed_rc_read(&item.owner->references) == 2);
+    atomic_store(&item.owner->references, INT32_MAX);
+    CHECK(optional_class_snapshot(&access, snapshot) == XRT_MANAGED_REFCOUNT);
+    CHECK(!snapshot->owner && !snapshot->present && !backing->guards[0]);
+    atomic_store(&item.owner->references, 2);
+    OK(optional_class_snapshot(&access, snapshot));
     OK(xrt_managed_slot_drop(frame, CHILD));
     OK(xrt_class_reference_field_clear(&access));
     CHECK(!backing->payload.field.owner && !backing->payload.field.present && snapshot->owner == item.owner && snapshot->present);
     OK(xrt_class_reference_field_clear(&access));
-    OK(xrt_class_optional_reference_copy(&access, frame, SNAPSHOT, 0));
+    OK(optional_class_snapshot(&access, snapshot));
     CHECK(!snapshot->owner && !snapshot->present && backing->payload.stamp == stamp && !backing->guards[0]);
 
     OK(xrt_managed_slot_drop(frame, HOLDER));
@@ -688,7 +702,7 @@ static void optional_class_field_clear(void) {
     /* A published snapshot never reads or writes the confined mutation guard. */
     backing->guards[0] = true;
     CHECK(xrt_class_reference_field_clear(&published) == XRT_MANAGED_ARGUMENT);
-    OK(xrt_class_optional_reference_copy(&published, frame, SNAPSHOT, 0));
+    OK(optional_class_snapshot(&published, snapshot));
     CHECK(snapshot->present && snapshot->owner == shared.owner && backing->payload.field.owner == shared.owner);
     CHECK(backing->guards[0] && backing->payload.stamp == stamp);
     backing->guards[0] = false;

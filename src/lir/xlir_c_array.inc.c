@@ -97,14 +97,6 @@ static void c_frame_move_owner(LirC *c, size_t destination, size_t source) {
     c_frame_owner(c, source);
     c_text(c, "));\n");
 }
-/* The pending workspace an edit of a frame-resident Array stages through. */
-static const XrLirHomeWorkspace *c_array_workspace(LirC *c) {
-    for (size_t i=0;i<c->homes->workspace_count;++i) {
-        const XrLirHomeWorkspace *workspace=&c->homes->workspaces[i];
-        if (workspace->block==c->block && workspace->instruction==c->instruction) return workspace;
-    }
-    c_error(c,XR_LIR_C_INVALID_LIR,"Array mutation has no common pending workspace"); return NULL;
-}
 /* Borrowed input stays protected by its actual caller or source home. Retain
  * and adoption return normally before a failure can leave the C activation. */
 static void c_array_copy_end(LirC *c, uint32_t value, uint32_t source) {

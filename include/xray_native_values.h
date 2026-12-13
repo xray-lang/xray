@@ -162,11 +162,9 @@ XRAY_API void xrt_native_parallel_plan_map_into_scalar(const struct XrtPlace *,
     uintptr_t environment, uint32_t source_id);
 XRAY_API void xrt_native_class_scalar_field_write(const XrtNativeClassField *,
     const void *bytes, size_t size, uint32_t source_id);
-/* Copies an independently owned field snapshot into a slot in the active
- * frame root. SIZE_MAX selects String. Otherwise offset names the start of
- * the canonical Nullable containing that slot's owner. */
-XRAY_API void xrt_native_class_optional_reference_copy(const XrtNativeClassField *,
-    XrtManagedFrame *, size_t destination, size_t offset, uint32_t source_id);
+/* The retained field owner, or NULL for None. The caller publishes its
+ * tag and owner together, after releasing the field guard. */
+XRAY_API XrtManagedHeader *xrt_native_class_optional_reference_copy(const XrtNativeClassField *, uint32_t source_id);
 XRAY_API void xrt_native_class_reference_field_clear(const XrtNativeClassField *, uint32_t source_id);
 /* Returns a new reference to the field's String for the caller to store. A
  * NULL present selects String; otherwise the field is Nullable<String>,

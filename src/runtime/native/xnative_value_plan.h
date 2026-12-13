@@ -394,8 +394,7 @@ typedef XrtManagedStatus (*XrtClassI64Edit)(void *context, int64_t *field);
  * Completed writes survive a failure result. */
 XR_FUNC XrtManagedStatus xrt_class_edit_i64_field(const struct XrtClassFieldAccess *,
     XrtClassI64Edit, void *context);
-XR_FUNC XrtManagedStatus xrt_class_optional_reference_copy(const struct XrtClassFieldAccess *,
-    XrtManagedFrame *, size_t destination, size_t offset);
+XR_FUNC XrtManagedStatus xrt_class_optional_reference_copy(const struct XrtClassFieldAccess *, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_class_reference_field_clear(const struct XrtClassFieldAccess *);
 XR_FUNC XrtManagedStatus xrt_class_reference_field_copy(const struct XrtClassFieldAccess *,
     XrtManagedHeader **empty);

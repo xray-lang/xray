@@ -18,9 +18,9 @@ typedef struct XrtNetReadResult {
     int64_t count;
 } XrtNetReadResult;
 
-XR_FUNC XrtManagedStatus xrt_net_read_into_publish(XrtNetReadInto *, XrtPlace, size_t temporary,
+XR_FUNC XrtManagedStatus xrt_net_read_into_publish(XrtNetReadInto *, XrtPlace,
     XrtNetReadResult *);
-XR_FUNC int64_t xrt_net_read_into_finish(XrtNetReadInto *, XrtPlace, size_t temporary,
+XR_FUNC int64_t xrt_net_read_into_finish(XrtNetReadInto *, XrtPlace,
     XrtNetReadResult *, XrtManagedStatus, uint32_t source);
 XR_FUNC void xrt_net_read_result_drop(XrtNetReadResult *);
 

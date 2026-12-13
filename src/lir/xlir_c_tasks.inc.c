@@ -2322,9 +2322,10 @@ static void c_net_wait_instruction(LirC *c, const XrLirInstructionView *v, uint3
         secure_dispatch ? "frame->stream_read.ready" : plain ? "frame->tcp_read.ready" :
         read ? "frame->tls_read.ready" : "frame->tls_handshake.ready";
     const XrLirHomeBinding *binding = into ? &c->homes->bindings[v->operands[1]] : NULL;
-    const XrLirHomeWorkspace *stage = into ? c_array_workspace(c) : NULL;
-    if (into && (!stage || stage->kind != XR_LIR_HOME_WORKSPACE_NET_READ_INTO || stage->value != v->operands[1] ||
-        binding->kind != XR_LIR_HOME_BINDING_LOCAL || stage->first_owner == binding->first_owner)) {
+    if (into && (binding->kind != XR_LIR_HOME_BINDING_LOCAL ||
+        binding->first_owner >= c->homes->frame.slot_count ||
+        binding->offset != c->homes->frame.owned_offsets[binding->first_owner] ||
+        binding->first_owner == c->homes->values[v->operands[0]].first_owner)) {
         c_error(c, XR_LIR_C_INVALID_LIR, "Net readInto lost its verified caller homes");
         return;
     }
@@ -2428,8 +2429,8 @@ static void c_net_wait_instruction(LirC *c, const XrLirInstructionView *v, uint3
         c_text(c, "    ");
         c_value(c, v->result);
         c_format(c, " = xrt_native_net_%s_into_finish(&frame->%s, &frame->read_into, "
-            "(XrtPlace){.frame=xrl_frame,.slot=%zu,.nulls=XRT_PLACE_NONNULL}, %zu, %u);\n",
-            operation, operation, binding->first_owner, stage->first_owner, site);
+            "(XrtPlace){.frame=xrl_frame,.slot=%zu,.nulls=XRT_PLACE_NONNULL}, %u);\n",
+            operation, operation, binding->first_owner, site);
         if (!c_failure_status(c)) c_status_leave(c, "    ");
         return;
     }

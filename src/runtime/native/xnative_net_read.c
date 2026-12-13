@@ -141,10 +141,10 @@ XRAY_API XrtManagedStatus xrt_native_net_tcp_read_into_begin(XrtNativeTcpReadWai
 }
 
 XRAY_API int64_t xrt_native_net_tcp_read_into_finish(XrtNativeTcpReadWait *wait, XrtNetReadInto *into,
-    XrtPlace place, size_t temporary, uint32_t source) {
+    XrtPlace place, uint32_t source) {
     XrtNetReadResult result = {0};
     XrtManagedStatus status = xrt_net_tcp_read_collect(wait, &result);
-    return xrt_net_read_into_finish(into, place, temporary, &result, status, source);
+    return xrt_net_read_into_finish(into, place, &result, status, source);
 }
 
 XRAY_API void xrt_native_net_tcp_read_resume(XrtNativeTcpReadWait *wait, XrtTaskResult wake) {
@@ -268,7 +268,7 @@ XRAY_API void xrt_native_net_udp_receive_drop(XrtNativeUdpReceiveWait *wait) {
 }
 
 XRAY_API int64_t xrt_native_net_udp_receive_into_finish(XrtNativeUdpReceiveWait *wait, XrtNetReadInto *into,
-    XrtPlace place, size_t temporary, uint32_t source) {
+    XrtPlace place, uint32_t source) {
     if (!wait || wait->ready) {
         xrt_native_net_udp_receive_drop(wait);
         xrt_net_read_into_drop(into);
@@ -282,7 +282,7 @@ XRAY_API int64_t xrt_native_net_udp_receive_into_finish(XrtNativeUdpReceiveWait 
     XrtNetReadResult result = {.count=packet.count,.array=wait->scratch,.cancellation=packet.cancellation};
     wait->scratch = NULL;
     xrt_native_net_udp_receive_drop(wait);
-    return xrt_net_read_into_finish(into, place, temporary, &result, status, source);
+    return xrt_net_read_into_finish(into, place, &result, status, source);
 }
 
 #include "xnative_net_read_into.inc.c"

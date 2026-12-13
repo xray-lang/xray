@@ -421,10 +421,11 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
             }
             if ((slot.flags & XRT_VALUE_FIELD_MUTABLE) && !rbc_writable_class_scalar(activation->image,field_type)) {
                 const XrLirValueHome *destination=rbc_value_home(activation->code,access.result);
-                if (rbc_optional_class_field(activation->image, slot.type))
-                    return xrt_class_optional_reference_copy(&field_access, activation->frame,
-                        destination->first_owner, destination->offset);
                 XrtManagedHeader *made=NULL;
+                if (rbc_optional_class_field(activation->image, slot.type)) {
+                    status=xrt_class_optional_reference_copy(&field_access,&made);
+                    return rbc_value_store_nullable(activation,destination,status,made);
+                }
                 if (rbc_writable_class_string(activation->image,field_type)) {
                     if (field_type->kind!=XRT_VALUE_NULLABLE) {
                         status=xrt_class_string_field_copy(&field_access,NULL,&made);
@@ -443,8 +444,8 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
                         xrt_managed_drop(made);
                         return status;
                     }
-                    xrt_managed_home_replace(owner,made);
                     result.address[field_type->nullable_tag]=present;
+                    xrt_managed_home_replace(owner,made);
                     return XRT_MANAGED_OK;
                 }
                 if (field_type->kind == XRT_VALUE_CLASS) {

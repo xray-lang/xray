@@ -1,0 +1,16 @@
+final class Payload {
+    const label: string
+    init(label: string) { this.label = label }
+}
+final class Holder {
+    next: Payload?
+    init(next: Payload?) { this.next = next }
+}
+fn exercise(label: string) -> string {
+    const holder = Holder(Payload(label))
+    const before = holder.next
+    holder.next = null
+    if (holder.next != null) { return "wrong" }
+    return before!.label
+}
+print(exercise("kept"))

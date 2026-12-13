@@ -419,10 +419,10 @@ XRAY_API XrtManagedStatus xrt_native_net_stream_read_into_begin(XrtNativeStreamR
 }
 
 XRAY_API int64_t xrt_native_net_stream_read_into_finish(XrtNativeStreamReadWait *wait, XrtNetReadInto *into,
-    XrtPlace place, size_t temporary, uint32_t source) {
+    XrtPlace place, uint32_t source) {
     XrtNetReadResult result = {0};
     XrtManagedStatus status = xrt_net_stream_read_collect(wait, &result);
-    return xrt_net_read_into_finish(into, place, temporary, &result, status, source);
+    return xrt_net_read_into_finish(into, place, &result, status, source);
 }
 
 XRAY_API void xrt_native_net_stream_read_resume(XrtNativeStreamReadWait *wait, XrtTaskResult wake) {

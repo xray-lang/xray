@@ -78,7 +78,7 @@ XRAY_API void xrt_net_read_into_drop(XrtNetReadInto *);
 XRAY_API XrtManagedStatus xrt_native_net_tcp_read_into_begin(XrtNativeTcpReadWait *, XrtNetReadInto *,
     const XrtNativeTcpReadCall *, uint32_t source);
 XRAY_API int64_t xrt_native_net_tcp_read_into_finish(XrtNativeTcpReadWait *, XrtNetReadInto *,
-    XrtPlace, size_t temporary, uint32_t source);
+    XrtPlace, uint32_t source);
 
 XRAY_API XrtManagedStatus xrt_native_net_tcp_read_begin(XrtNativeTcpReadWait *, const XrtNativeTcpReadCall *, uint32_t source);
 XRAY_API void xrt_native_net_tcp_read_resume(XrtNativeTcpReadWait *, XrtTaskResult);
@@ -121,7 +121,7 @@ XRAY_API XrtManagedStatus xrt_native_net_udp_receive_into_begin(XrtNativeUdpRece
     const XrtNativeTcpReadCall *, uint32_t source);
 XRAY_API void xrt_native_net_udp_receive_resume(XrtNativeUdpReceiveWait *, XrtTaskResult);
 XRAY_API int64_t xrt_native_net_udp_receive_into_finish(XrtNativeUdpReceiveWait *, XrtNetReadInto *,
-    XrtPlace, size_t temporary, uint32_t source);
+    XrtPlace, uint32_t source);
 XRAY_API void xrt_native_net_udp_receive_drop(XrtNativeUdpReceiveWait *);
 
 typedef struct XrtNativeUdpSendWait {
