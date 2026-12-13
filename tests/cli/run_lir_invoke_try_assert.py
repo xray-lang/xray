@@ -30,7 +30,17 @@ def main() -> None:
     args = parser.parse_args()
     root, binary = args.root.resolve(), args.binary.resolve()
     fixtures = root / args.fixtures
-    cases = json.loads((fixtures / "cases.json").read_text(encoding="utf-8"))
+    manifest = fixtures / "cases.json"
+
+    def unique_fields(pairs):
+        fields = {}
+        for key, value in pairs:
+            if key in fields:
+                parser.error(f"{manifest}: duplicate key {key!r}")
+            fields[key] = value
+        return fields
+
+    cases = json.loads(manifest.read_text(encoding="utf-8"), object_pairs_hook=unique_fields)
     if not cases:
         parser.error("Error call fixtures and cases.json must match exactly")
     variant_sources = any("source" in case for case in cases.values())
