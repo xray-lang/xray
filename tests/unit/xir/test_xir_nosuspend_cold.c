@@ -15,6 +15,10 @@
 #include "xir/xxir_checked.h"
 #include "xir/xxir_library_catalog.h"
 #include "xir/xxir_source.h"
+#include "xir/xxir_source_corpus.h"
+#include "xir/xxir_source_calls.h"
+#include "xir/xxir_types.h"
+#include "shared/xr_core_intrinsic.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -129,12 +133,79 @@ static void reject_short_identities(const XrXirCompileContext *receiving, XrXirC
     CHECK(status == XR_XIR_BAD_STRUCTURE && !rejected);
 }
 
+static void expectation_signatures(const char *root, const XrModuleIdentityAuthority *authority) {
+    static const char *const rejected[] = {
+        "fn ordinary() { expect(false) }",
+        "enum Other { Refused }\nfn other() throws(Other) { throw Other.Refused }\n@test\nfn example() { other() }",
+        "@test\nfn example() { expect(true, __line: 2) }",
+        "@test\nfn example() { expectEqual(3, 3, \"ok\", 4) }",
+        "@test\nfn example() { expect(true, null) }",
+        "@test\nfn example() { assertEqual(1, 1) }",
+        "@test\nfn example() { assertThrows(() => {}) }",
+        "@test\nfn example() { assertPanics(() => {}) }"
+    };
+    XrXirCompileContext compile = context_new();
+    for (size_t i=0; i<sizeof(rejected)/sizeof(*rejected); ++i) {
+        XrXirSourceResult result = {0};
+        XrXirSourceDiagnostic diagnostic = {0};
+        XrXirStatus status = check_text(&compile, root, authority, "invalid.xr", rejected[i], XR_XIR_PROGRAM,
+            NULL, &result, &diagnostic);
+        CHECK(status == (i>=5 ? XR_XIR_BAD_VALUE : XR_XIR_BAD_TYPE) && !result.checked && !result.snapshot);
+        if (i<2) CHECK(strstr(diagnostic.message,"E0331") && strstr(diagnostic.message,i?"Other":"TestFailure"));
+        if (i>=5) CHECK(strstr(diagnostic.message,"name is not an initialized value"));
+    }
+    char entry[2048];
+    int length = snprintf(entry, sizeof(entry), "%s/observed.xr", root);
+    CHECK(length > 0 && (size_t)length < sizeof(entry));
+    static const char source[] = "enum Other { Refused }\n"
+        "fn other() throws(Other) { throw Other.Refused }\n"
+        "@test\nfn combined() throws(Other) {\n"
+        "    expect(false)\n    expectEqual(b: 2, a: 1)\n    expectThrows(other, \"message\")\n"
+        "    assert(true)\n    other()\n}\n"
+        "fn actions() throws(TestFailure) { expectThrows(() => { throw Other.Refused })\n"
+        "    expectThrows(() => {}) }\n"
+        "fn handled() { try { expect(false) } catch (e: TestFailure) { print(1) } }\n";
+    XrCompilerSession *session = NULL;
+    CHECK(xr_compile_session_new(compile.resources, &session) == XR_COMPILE_RESOURCE_OK);
+    XrXirSourceRequest request = {.session=session, .entry_path=entry, .authority=authority,
+        .context=&compile, .stdlib_path=root, .linkage_kind=XR_XIR_PROGRAM, .target=XR_XIR_HOST_TARGET};
+    XrModuleOverlayInput input = {*authority, "observed.xr", entry, source, sizeof(source)-1};
+    XrXirSourceCorpusRequest corpus={&request, &input, 1, NULL, 0};
+    XrXirSourceResult result = {0};
+    XrXirSourceDiagnostic diagnostic = {0};
+    XrXirStatus status = xr_xir_compile_source_check_corpus(&corpus, &result, &diagnostic, NULL);
+    xr_compile_session_free(session);
+    if (status != XR_XIR_OK) fprintf(stderr,"expectation corpus %u: %s\n",(unsigned)status,diagnostic.message);
+    CHECK(status == XR_XIR_OK);
+    const XrXirSourceView *view=xr_xir_compile_source_snapshot_view(result.snapshot);
+    const XrXirSourceCalls *calls=xr_xir_compile_source_snapshot_calls(result.snapshot);
+    CHECK(view && calls);
+    uint32_t seen=0;
+    for (uint32_t i=0; i<calls->count; ++i) {
+        const XrXirSourceCall *call=&calls->items[i];
+        uint32_t target=view->references[call->reference].target;
+        if (!target) continue;
+        const XrXirSourceDeclaration *decl=&view->declarations[target-1];
+        if (decl->kind!=XR_XIR_SOURCE_INTRINSIC || !decl->native_identity) continue;
+        const XrCoreIntrinsicDesc *intrinsic=xr_core_intrinsic_by_id((XrCoreBuiltinId)decl->native_identity);
+        CHECK(intrinsic && decl->parameter_count==intrinsic->max_arity &&
+            call->signature.parameter_count==intrinsic->max_arity && call->argument_binding_known &&
+            call->argument_count>=intrinsic->min_arity && call->argument_count<=intrinsic->max_arity);
+        if (intrinsic->id==XR_CORE_BUILTIN_EXPECT_EQUAL)
+            CHECK(call->argument_count==2 && call->argument_formals[0]==1 && call->argument_formals[1]==0);
+        ++seen;
+    }
+    CHECK(seen==7);
+    xr_xir_compile_source_result_free(&result);
+    xr_compile_resources_release(compile.resources);
+}
 static void cold_test_options(const char *root, const XrModuleIdentityAuthority *authority) {
     static const char source[] =
         "@test(panics: \"E0430\")\nfn bounds() { defer { print(9) } }\n"
-        "@test(timeout: 17)\nfn timed() {}\n"
+        "enum Refusal { No }\nfn refuse() throws(Refusal) { throw Refusal.No }\n"
+        "@test(timeout: 17)\nfn timed() { expectEqual(3, 3)\n expectThrows(refuse) }\n"
         "@test(skip)\nfn skipped() {}\n"
-        "@before_each\nfn setup() {}\n";
+        "@before_each\nfn setup() { expect(true, \"ready\") }\n";
     XrXirCompileContext producer = context_new(), receiving = context_new();
     XrXirSourceResult result = {0};
     XrXirSourceDiagnostic diagnostic = {0};
@@ -344,6 +415,7 @@ int main(int argc, char **argv) {
         "nosuspend fn use(receiver:Base)->i64{return receiver.pulse()}\n"
         "print(use(Child(41)))\n";
     XrModuleIdentityAuthority script = {XR_MODULE_IDENTITY_SCRIPT, NULL, root};
+    expectation_signatures(root, &script);
     cold_test_options(root, &script);
     puts("Expected panic and timeout metadata survive producer retirement and reject forged roles PASS");
     cold_catalog(root, &script, "provider.xr", script_consumer);

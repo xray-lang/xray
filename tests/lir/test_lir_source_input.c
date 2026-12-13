@@ -431,10 +431,22 @@ static void literal_output_source_facts(void) {
     xr_xir_compile_artifact_free(closed);
 }
 
-/* A short-lived writer assigned these two instructions each other's ordinal.
- * Their result types distinguish the wire forms on every host target. */
-static void checked_boolean_opcode_compatibility(void) {
-    _Static_assert(XR_XIR_DATA_UNION_IS == 235 && XR_XIR_BOOL_TRY_PARSE == 236,
+/* Even a fresh digest cannot authorize an old schema or a swapped opcode.
+ * Mutate one record at a time to exercise both rejection paths. */
+static void reject_boolean_packet(const XrXirCompileContext *context, uint8_t *bytes, size_t length,
+    XrXirStatus reason) {
+    XrSHA256Context sha;
+    xr_sha256_init(&sha);
+    xr_sha256_update(&sha, bytes, 32);
+    xr_sha256_update(&sha, bytes + 64, length - 64);
+    xr_sha256_final(&sha, bytes + 32);
+    XrXirArtifact *decoded = NULL;
+    XrXirStatus status = xr_xir_compile_checked_read(context, bytes, length, &decoded, NULL);
+    if (status != reason) fprintf(stderr, "boolean packet status %u expected %u\n", (unsigned)status, (unsigned)reason);
+    CHECK(status == reason && !decoded);
+}
+static void checked_boolean_opcodes(void) {
+    _Static_assert(XR_XIR_DATA_UNION_IS == 231 && XR_XIR_BOOL_TRY_PARSE == 232,
         "published Checked instruction ordinals must remain stable");
     XrXirSourceResult source = compile_text(
         "final class A {}\nfinal class B {}\n"
@@ -446,6 +458,8 @@ static void checked_boolean_opcode_compatibility(void) {
     uint8_t *legacy = xr_malloc(canonical.length);
     CHECK(legacy);
     memcpy(legacy, canonical.bytes, canonical.length);
+    legacy[12] = 130; legacy[13] = legacy[14] = legacy[15] = 0;
+    reject_boolean_packet(&source.checked->context, legacy, canonical.length, XR_XIR_BAD_STRUCTURE);
     unsigned changed = 0;
     for (uint32_t f = 0; f < module->function_count; ++f) {
         const XrXirFunction *fn = &module->functions[f];
@@ -457,7 +471,9 @@ static void checked_boolean_opcode_compatibility(void) {
             unsigned matches = 0;
             for (size_t pos = 64; pos + 40 <= canonical.length; ++pos) {
                 if (memcmp(canonical.bytes + pos, prefix, sizeof(prefix))) continue;
-                legacy[pos] = op->op == XR_XIR_DATA_UNION_IS ? 236 : 235;
+                memcpy(legacy, canonical.bytes, canonical.length);
+                legacy[pos] = op->op == XR_XIR_DATA_UNION_IS ? XR_XIR_BOOL_TRY_PARSE : XR_XIR_DATA_UNION_IS;
+                reject_boolean_packet(&source.checked->context, legacy, canonical.length, XR_XIR_BAD_TYPE);
                 ++matches;
             }
             CHECK(matches == 1);
@@ -465,13 +481,8 @@ static void checked_boolean_opcode_compatibility(void) {
         }
     }
     CHECK(changed == 2);
-    XrSHA256Context sha;
-    xr_sha256_init(&sha);
-    xr_sha256_update(&sha, legacy, 32);
-    xr_sha256_update(&sha, legacy + 64, canonical.length - 64);
-    xr_sha256_final(&sha, legacy + 32);
     XrXirArtifact *decoded = NULL;
-    XIR_OK(xr_xir_compile_checked_read(&source.checked->context, legacy, canonical.length, &decoded, NULL));
+    XIR_OK(xr_xir_compile_checked_read(&source.checked->context, canonical.bytes, canonical.length, &decoded, NULL));
     XIR_OK(xr_xir_compile_checked_write(decoded, &restored, NULL));
     CHECK(restored.length == canonical.length && !memcmp(restored.bytes, canonical.bytes, canonical.length));
     xr_xir_compile_checked_packet_free(&restored);
@@ -519,12 +530,16 @@ static void integer_parse_checked_roundtrip(void) {
 }
 
 static void builtin_loader_identity(void) {
-    XrXirSourceResult source=compile_text("assert(true)\nassertEqual(1,1)\n");
+    XrXirSourceResult source=compile_text(
+        "assert(true)\n"
+        "try! expect(true)\n"
+        "try! expectEqual(1,1)\n"
+        "try! expectThrows(() => {})\n");
     const XrXirModule *checked=xr_xir_compile_artifact_module(source.checked);
     const XrXirSourceView *view=xr_xir_compile_source_snapshot_view(source.snapshot);
     const uint32_t expected[] = {
-        XR_CORE_BUILTIN_ASSERT, XR_CORE_BUILTIN_ASSERT_EQUAL, XR_CORE_BUILTIN_ASSERT_THROWS,
-        XR_CORE_BUILTIN_ASSERT_PANICS
+        XR_CORE_BUILTIN_ASSERT, XR_CORE_BUILTIN_EXPECT, XR_CORE_BUILTIN_EXPECT_EQUAL,
+        XR_CORE_BUILTIN_EXPECT_THROWS
     };
     XrXirSourceBuiltinBinding bindings[sizeof(expected)/sizeof(expected[0])]={{0}};
     uint32_t count=0;
@@ -540,6 +555,34 @@ static void builtin_loader_identity(void) {
         ++count;
     }
     CHECK(count==sizeof(expected)/sizeof(expected[0]));
+    const XrXirType failure=checked->functions[bindings[1].function].error_type;
+    CHECK(xr_xir_type_is_enum(checked->types,failure));
+    CHECK(checked->functions[bindings[0].function].error_type==XR_XIR_NEVER);
+    uint32_t positions=0;
+    for (uint32_t f=0;f<checked->function_count;++f) {
+        const XrXirFunction *caller=&checked->functions[f];
+        for (uint32_t i=0;i<caller->instruction_count;++i) {
+            const XrXirInstruction *call=&caller->instructions[i];
+            if (call->op!=XR_XIR_INVOKE && call->op!=XR_XIR_CALL) continue;
+            for (uint32_t n=1;n<count;++n) {
+                if (call->immediate!=bindings[n].function) continue;
+                const XrXirFunction *callee=&checked->functions[bindings[n].function];
+                CHECK(callee->error_type==failure && call->op==XR_XIR_INVOKE &&
+                    call->args[1]==callee->parameter_count && call->args[1]==(n==2 ? 5u : 4u));
+                const uint32_t *args=caller->operands+call->args[0];
+                for (uint32_t p=0;p<2;++p) {
+                    uint32_t id=args[call->args[1]-2+p];
+                    CHECK(id>=caller->parameter_count && id-caller->parameter_count<i);
+                    const XrXirInstruction *position=&caller->instructions[id-caller->parameter_count];
+                    CHECK(position->op==XR_XIR_CONST_INT && position->type==XR_XIR_I64 &&
+                        position->immediate==(p?6u:n+1));
+                }
+                CHECK(!(positions & (1u<<n)));
+                positions|=1u<<n;
+            }
+        }
+    }
+    CHECK(positions==14);
     XrXirSourceSnapshot *observations=NULL;
     XIR_OK(xr_xir_compile_source_snapshot_copy_v2(&source.checked->context,view,
         xr_xir_compile_artifact_construction(source.checked),&observations));
@@ -914,7 +957,7 @@ int main(int argc, char **argv) {
     scalar_input_facts();
     literal_output_source_facts();
     builtin_loader_identity();
-    checked_boolean_opcode_compatibility();
+    checked_boolean_opcodes();
     integer_parse_checked_roundtrip();
     specialization_origins();
     lowered_origin_rejected();

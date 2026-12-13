@@ -2177,7 +2177,7 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
             size_t name_length = source_text_size(ctx, name);
             if (ctx->diagnostic.status != XR_XIR_OK) return false;
             intrinsic = xr_core_intrinsic_by_source_name(name, name_length);
-            if (intrinsic && (intrinsic->id == XR_CORE_BUILTIN_ASSERT || intrinsic->id == XR_CORE_BUILTIN_ASSERT_EQUAL || intrinsic->id == XR_CORE_BUILTIN_ASSERT_THROWS)) {
+            if (intrinsic && intrinsic->category == XR_CORE_INTRINSIC_CATEGORY_ASSERTION) {
                 target = binding = source_core_assertion(ctx, node, intrinsic->id);
                 if (!target) return false;
             }
@@ -3529,7 +3529,7 @@ static bool source_core_result_scope(SourceContext *ctx, AstNode *node, uint32_t
     FunctionDeclNode *decl = &node->as.function_decl;
     const uint32_t count = 2;
     const XrXirGeneric declared = ctx->generics[index];
-    if (declared.parameter_count != count - 1 || decl->param_count != 2 ||
+    if (declared.parameter_count != count - 1 || decl->param_count != 4 ||
         !decl->params || !decl->params[0] || !decl->params[0]->type ||
         (!declared.constraints || declared.constraints[0].markers != XR_XIR_CONSTRAINT_ERROR ||
             declared.constraints[0].interfaces || declared.constraints[0].interface_count))
@@ -3672,6 +3672,14 @@ static bool declare_function(SourceContext *ctx, AstNode *node, uint32_t index) 
         (uint32_t) decl->param_count, XR_XIR_UNIT, NULL, 0, NULL, 0, NULL, 0, XR_XIR_NEVER,0,NULL,0,NULL};
     if (!source_type(ctx, decl->return_type, &function->result) ||
         !source_error_clause_type(ctx, node, &decl->throws_clause, &function->error_type)) return false;
+    if (identity.test_role) {
+        const SourceName *failure=source_prelude_name(ctx,"TestFailure");
+        if (!failure || failure->kind!=SOURCE_NOMINAL || !xr_xir_type_is_enum(&ctx->types,failure->type))
+            return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"test role requires the prelude TestFailure enum");
+        XrXirCallableParameter members[]={{.type=function->error_type},{.type=failure->type}};
+        if (!source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_UNION,.parameters=members,
+            .parameter_count=2},&function->error_type)) return false;
+    }
     if (identity.test_role && function->result != XR_XIR_UNIT)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "test functions and hooks cannot return a value");
     for (int i = 0; i < decl->param_count; ++i) {
@@ -3913,7 +3921,7 @@ static bool collect_declarations(SourceContext *ctx) {
             return source_fail(ctx, NULL, XR_XIR_OVERFLOW, "net native callable capacity overflow");
         capacity += natives;
     }
-    if (!ctx->core_factory && capacity <= UINT32_MAX - 7) capacity += 7;
+    if (!ctx->core_factory && capacity <= UINT32_MAX - 15) capacity += 15;
     if (readers>UINT32_MAX-capacity) return source_fail(ctx,NULL,XR_XIR_BUDGET,"binding reader capacity exhausted");
     capacity+=readers;
     if (capacity > ctx->compile.limits.functions) capacity = ctx->compile.limits.functions;
@@ -4654,13 +4662,8 @@ static bool build_bodies(SourceContext *ctx) {
         if (ctx->core_factory && f == 1) {
             if (!source_recipe_record(ctx, (XrXirInstruction){XR_XIR_ASSERT_CONDITION,
                     XR_XIR_UNIT,{0,1},{0},0,{0}}, NULL) || !finish_body(ctx)) return false;
-        } else if (ctx->core_factory && f == 2) {
-            SourceValue condition;
-            if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_EQUAL,XR_XIR_BOOL,{0,1},{0},0,{0}},&condition) ||
-                !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ASSERT_CONDITION,XR_XIR_UNIT,{condition.id,2},{0},0,{0}},NULL) ||
-                !finish_body(ctx)) return false;
-        } else if (ctx->core_factory && f == 3) {
-            if (!source_core_throws_body(ctx) || !finish_body(ctx)) return false;
+        } else if (ctx->core_factory && f >= 2 && f <= 4) {
+            if (!source_core_expect_body(ctx,f) || !finish_body(ctx)) return false;
         } else if (!statement(ctx, decl->body, false) || !finish_body(ctx)) return false;
     }
     if(ctx->next_nested_default!=ctx->first_closure)

@@ -66,17 +66,23 @@ static void source_query_publish(SourceContext *ctx, XrXirSourceResult *output) 
             (XrXirSourceBuiltinBinding){XR_CORE_BUILTIN_ASSERT, ctx->assertion->index,
                 ctx->assertion->declaration}, xr_xir_compile_artifact_module(output->checked));
     }
-    if (status == XR_XIR_OK && ctx->assert_equal) {
+    if (status == XR_XIR_OK && ctx->expect) {
+        failure = "source condition expectation binding publication failed";
+        status = xr_xir_compile_source_builtin_bind(output->snapshot,
+            (XrXirSourceBuiltinBinding){XR_CORE_BUILTIN_EXPECT, ctx->expect->index,
+                ctx->expect->declaration}, xr_xir_compile_artifact_module(output->checked));
+    }
+    if (status == XR_XIR_OK && ctx->expect_equal) {
         failure = "source equality assertion binding publication failed";
         status = xr_xir_compile_source_builtin_bind(output->snapshot,
-            (XrXirSourceBuiltinBinding){XR_CORE_BUILTIN_ASSERT_EQUAL, ctx->assert_equal->index,
-                ctx->assert_equal->declaration}, xr_xir_compile_artifact_module(output->checked));
+            (XrXirSourceBuiltinBinding){XR_CORE_BUILTIN_EXPECT_EQUAL, ctx->expect_equal->index,
+                ctx->expect_equal->declaration}, xr_xir_compile_artifact_module(output->checked));
     }
-    if (status == XR_XIR_OK && ctx->assert_throws) {
+    if (status == XR_XIR_OK && ctx->expect_throws) {
         failure = "source typed-error assertion binding publication failed";
         status = xr_xir_compile_source_builtin_bind(output->snapshot,
-            (XrXirSourceBuiltinBinding){XR_CORE_BUILTIN_ASSERT_THROWS, ctx->assert_throws->index,
-                ctx->assert_throws->declaration}, xr_xir_compile_artifact_module(output->checked));
+            (XrXirSourceBuiltinBinding){XR_CORE_BUILTIN_EXPECT_THROWS, ctx->expect_throws->index,
+                ctx->expect_throws->declaration}, xr_xir_compile_artifact_module(output->checked));
     }
     if (status == XR_XIR_OK) {
         failure = "source dependency snapshot publication failed";

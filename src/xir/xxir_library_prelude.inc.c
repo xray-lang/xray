@@ -595,7 +595,17 @@ static XrXirStatus library_prelude_module(
         const XirPreludeEnum *expected=&xir_prelude_source.enums[match];
         if (record->parameter_count!=expected->parameter_count || record->field_count!=expected->field_count)
             return XR_XIR_BAD_STRUCTURE;
-        if (expected->field_count && expected->native_id!=XR_NATIVE_DECLARATION_TASK_RESULT) {
+        if (!strcmp(expected->name, "TestFailure")) {
+            const char *names[]={"message","line","column"};
+            if (record->field_count!=3 || !record->fields) return XR_XIR_BAD_STRUCTURE;
+            for (uint32_t f=0;f<3;++f) {
+                bool equal=false;
+                status=library_prelude_literal(record->fields[f].name,names[f],&equal);
+                if (status!=XR_XIR_OK) return status;
+                if (!equal || record->fields[f].flags || record->fields[f].type!=(f?XR_XIR_I64:XR_XIR_STRING))
+                    return XR_XIR_BAD_STRUCTURE;
+            }
+        } else if (expected->field_count && expected->native_id!=XR_NATIVE_DECLARATION_TASK_RESULT) {
             bool field_name=false;
             status=library_prelude_literal(record->fields[0].name,"value",&field_name);
             if (status!=XR_XIR_OK) return status;
@@ -618,7 +628,7 @@ static XrXirStatus library_prelude_module(
             const XrXirNominalVariant *variant=&record->variants[v]; bool equal=false;
             status=library_prelude_literal(variant->name,expected->variants[v],&equal);
             if (status!=XR_XIR_OK) return status;
-            uint32_t count=expected->field_count && !v ? 1u : 0u;
+            uint32_t count=!v ? expected->field_count : 0u;
             if (!equal || variant->field_begin!=begin || variant->field_count!=count) return XR_XIR_BAD_STRUCTURE;
             begin+=count;
         }

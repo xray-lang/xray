@@ -10,6 +10,7 @@
 #include "lir/xlir_verify.h"
 #include "vm/register/xrbc_lir.h"
 #include "vm/register/xrbc_code_owner.h"
+#include "../vm/vm_death.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -57,6 +58,14 @@ static XrLirModule *assertion_module(bool condition, unsigned transport, XrLirFu
     return module;
 }
 static void assertion_execute(bool condition, unsigned transport) {
+    if (!condition) {
+        /* The explicit length keeps the embedded NUL and UTF-8 suffix in the
+         * report check, including when the assertion was called indirectly. */
+        static const char expected[] = "[Uncaught Panic] E0445: a\0\xe4\xb8\xad\n"
+                                       "    at assert-kernel.xr:7:3\n";
+        if (!vm_death_enter_bytes(__func__, __LINE__, transport+1, "-", expected, sizeof(expected)-1))
+            return;
+    }
     XrLirFunction root={0}; XrLirModule *module=assertion_module(condition,transport,&root);
     XrRbcProgram *program=NULL; XrRbcCompileDiagnostic diagnostic={0};
     XrRbcCompileStatus status=xr_rbc_compile(module,root,&program,&diagnostic);
@@ -80,15 +89,7 @@ static void assertion_execute(bool condition, unsigned transport) {
     XrRbcExecution *execution=NULL; CHECK(xr_rbc_program_prepare(program,NULL,0,&execution)==XR_RBC_OK);
     xr_lir_module_destroy(module); xr_rbc_program_destroy(program);
     XrRbcOutcome *outcome=xr_rbc_execution_run(execution); xr_rbc_execution_free(&execution);
-    if (condition) CHECK(xr_rbc_outcome_status(outcome)==XR_RBC_OK);
-    else {
-        uint32_t code=0,source=0; const char *bytes=NULL; size_t length=0; const XrtLocationOwner *locations=NULL;
-        CHECK(xr_rbc_outcome_message_panic(outcome,&code,&bytes,&length,&source,&locations));
-        CHECK(code==445 && length==5 && !memcmp(bytes,"a\0\xe4\xb8\xad",5));
-        const XrtSourceLocation *location=xrt_locations_get(locations,source);
-        CHECK(location && location->line==7 && location->column==3 &&
-            location->path_length==sizeof("assert-kernel.xr")-1 && !memcmp(location->path,"assert-kernel.xr",location->path_length));
-    }
+    CHECK(condition && xr_rbc_outcome_status(outcome)==XR_RBC_OK);
     xr_rbc_outcome_free(&outcome);
 }
 static void invalid_entries(void) {
@@ -122,11 +123,16 @@ static void invalid_effect(void) {
     CHECK(xr_lir_module_finish(module,NULL)!=XR_LIR_OK);
     xr_lir_module_destroy(module);
 }
-int main(void) {
+int main(int argc, char **argv) {
+    if (vm_death_child(argc,argv)) {
+        for (unsigned transport=0;transport<3;++transport) assertion_execute(false,transport);
+        return 2;
+    }
+    CHECK(argc==1);
     invalid_entries(); invalid_effect();
     for (unsigned transport=0;transport<3;++transport) {
         assertion_execute(true,transport); assertion_execute(false,transport);
     }
-    puts("Typed assertion effects, entries, sources and retired messages passed");
+    puts("Typed assertion effects, entries, fatal messages and source locations passed");
     return 0;
 }

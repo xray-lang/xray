@@ -1075,6 +1075,15 @@ def render_prelude_source(root):
         values=[variant+payloads[payload] for variant,payload in variants]
         suffix='<T, E: Error>' if arity==2 else '<T>' if arity else ''
         text+='export enum '+name+suffix+' { '+', '.join(values)+' }\n'
+    failure = (root / 'stdlib/prelude/test_failure.xr').read_text(encoding='utf-8')
+    if ' '.join(re.sub(r'//[^\n]*', '', failure).split()) != (
+            'export enum TestFailure { Failed { message: string, line: i64, column: i64 } }'):
+        raise ValueError('TestFailure must carry the message and source location')
+    core = (root / 'src/xir/xcore_declarations.xr').read_text(encoding='utf-8')
+    if ' '.join(re.sub(r'//[^\n]*', '', failure).split()) not in core.splitlines():
+        raise ValueError('isolated assertion factory disagrees with the TestFailure prelude declaration')
+    text += '// test_failure.xr sha256 ' + hashlib.sha256(failure.encode('utf-8')).hexdigest() + '\n' + failure
+    rows.append(('TestFailure', None, [('Failed', 'TEST_FAILURE')], 0, 0))
     range_source=(root/'stdlib/prelude/range.xr').read_text(encoding='utf-8').replace('\r\n','\n')
     range_digest=hashlib.sha256(range_source.encode('utf-8')).digest()
     text+='// range.xr sha256 '+range_digest.hex()+'\n'+range_source
@@ -1122,7 +1131,7 @@ def render_prelude_source(root):
         lines.append('static const char *const xir_prelude_variants_'+str(index)+'[] = {'+', '.join(c_string(v) for v,_ in variants)+'};')
     lines.append('static const XirPreludeEnum xir_prelude_enums[] = {')
     for index,(name,_,variants,native_id,arity) in enumerate(rows):
-        field_count=sum(payload!='NONE' for _,payload in variants)
+        field_count=sum(3 if payload == 'TEST_FAILURE' else int(payload != 'NONE') for _,payload in variants)
         lines.append('    {'+c_string(name)+', '+str(native_id)+', '+str(len(variants))+', '+str(arity)+', '+str(field_count)+', xir_prelude_variants_'+str(index)+'},')
     lines += ['};','static const XirPreludeSource xir_prelude_source = {','    '+c_string(text)+',',
               '    {'+', '.join(str(byte) for byte in digest)+'},','    xir_prelude_enums, '+str(len(rows))+',',

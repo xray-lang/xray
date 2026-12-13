@@ -13,15 +13,15 @@
 XR_CORE_INTRINSIC(ASSERT, 1, "assert", ASSERTION, DIRECT_ONLY, BOOL_OPTIONAL_MESSAGE, 1, 2, UNIT,
                   MAY_PANIC, ASSERT_TRUE, NONE, ASSERT_CONDITION, ASSERTION_ALL,
                   "condition assertion")
-XR_CORE_INTRINSIC(ASSERT_EQUAL, 2, "assertEqual", ASSERTION, DIRECT_ONLY,
-                  SAME_TYPE_PAIR_OPTIONAL_MESSAGE, 2, 3, UNIT, MAY_PANIC, NONE, NONE,
-                  ASSERT_EQUAL, ASSERTION_ALL, "equality assertion")
-XR_CORE_INTRINSIC(ASSERT_THROWS, 3, "assertThrows", ASSERTION, DIRECT_ONLY,
-                  ACTION_OPTIONAL_MESSAGE, 1, 2, UNIT, INVOKES_ACTION_MAY_PANIC, NONE,
-                  TYPED_ERROR, ASSERT_THROWS, ASSERTION_ALL, "typed-error assertion")
-XR_CORE_INTRINSIC(ASSERT_PANICS, 4, "assertPanics", ASSERTION, DIRECT_ONLY,
-                  ACTION_OPTIONAL_MESSAGE, 1, 2, UNIT, INVOKES_ACTION_MAY_PANIC, NONE,
-                  PANIC, ASSERT_PANICS, ASSERTION_ALL, "panic assertion")
+XR_CORE_INTRINSIC(EXPECT_EQUAL, 2, "expectEqual", ASSERTION, DIRECT_ONLY,
+                  SAME_TYPE_PAIR_OPTIONAL_MESSAGE, 2, 3, UNIT, THROWS_TEST_FAILURE, NONE, NONE,
+                  EXPECT_EQUAL, ASSERTION_ALL, "equality assertion")
+XR_CORE_INTRINSIC(EXPECT_THROWS, 3, "expectThrows", ASSERTION, DIRECT_ONLY,
+                  ACTION_OPTIONAL_MESSAGE, 1, 2, UNIT, INVOKES_ACTION_THROWS_TEST_FAILURE, NONE,
+                  TYPED_ERROR, EXPECT_THROWS, ASSERTION_ALL, "typed-error assertion")
+XR_CORE_INTRINSIC(EXPECT, 4, "expect", ASSERTION, DIRECT_ONLY, BOOL_OPTIONAL_MESSAGE, 1, 2, UNIT,
+                  THROWS_TEST_FAILURE, NONE, NONE, EXPECT_CONDITION, ASSERTION_ALL,
+                  "test condition")
 /* Grouped heterogeneous output requires one call-site plan, so print cannot
  * be captured or passed as an ordinary callable value. */
 XR_CORE_INTRINSIC(PRINT, 5, "print", OUTPUT, DIRECT_ONLY, VARIADIC_VALUES, 0, UINT16_MAX, UNIT,
