@@ -641,7 +641,7 @@ static uint32_t spec_owner_depth(const XrtValuePlanSpec *spec) {
         spec->nullable.element->owner_depth + 1 : spec->kind == XRT_VALUE_ENVIRONMENT ?
         slot_owner_depth(spec->captures, spec->capture_count) : slot_owner_depth(spec->fields, spec->field_count);
 }
-static bool sum_valid(const XrtValuePlanSpec *spec) {
+static bool sum_valid(const XrtValuePlanSpec *spec, const XrtValuePlan *backedge) {
     const XrtValueSumSpec *sum = &spec->sum;
     if (!sum->variants || !sum->variant_count || sum->tag_offset) return false;
     if (sum->tag_size != 0 && sum->tag_size != 1 && sum->tag_size != 2 && sum->tag_size != 4) return false;
@@ -655,11 +655,13 @@ static bool sum_valid(const XrtValuePlanSpec *spec) {
         size_t end = payload;
         for (size_t f = 0; f < variant.field_count; ++f) {
             const XrtValueSlotSpec *slot = &spec->fields[fields + f];
-            if (!slot->type || slot->type->class_payload_only || slot->name || slot->name_length || slot->flags) return false;
-            const XrtValuePlanSpec *child = &slot->type->view;
-            if (!child->size || !child->alignment || (slot->type->checked_leaf_owners &&
+            const XrtValuePlan *type = slot->type ? slot->type : backedge;
+            if (!type || type->class_payload_only || slot->name || slot->name_length || slot->flags) return false;
+            const XrtValuePlanSpec *child = &type->view;
+            /* A recursive sum cannot be a closed two-leaf collection union. */
+            if (!child->size || !child->alignment || (type->checked_leaf_owners &&
                 child->kind != XRT_VALUE_RECORD && !record_inline_scalar_array(child) &&
-                !xrt_value_plan_collection_union(spec)) ||
+                (backedge || !xrt_value_plan_collection_union(spec))) ||
                 (child->kind == XRT_VALUE_JSON_CONTAINER && !spec->json_scalar)) return false;
             if (!xrt_value_spec_owner_free(child)) dynamic = true;
             if (child->alignment > alignment) alignment = child->alignment;
@@ -739,7 +741,7 @@ static bool json_scalar_sum_valid(const XrtValuePlanSpec *spec) {
     return true;
 }
 
-XR_UNUSED static bool spec_valid(const XrtValuePlanSpec *spec, bool recursive_array) {
+static bool spec_valid(const XrtValuePlanSpec *spec, bool recursive_array, const XrtValuePlan *backedge) {
     if (!spec->alignment || spec->alignment > XR_ALIGNMENT_LIMIT || (spec->alignment & (spec->alignment - 1)) ||
         spec->size % spec->alignment || !lease_valid(spec->code) ||
         (spec->dynamic_owners && spec->kind != XRT_VALUE_SUM && spec->kind != XRT_VALUE_NULLABLE &&
@@ -781,7 +783,7 @@ XR_UNUSED static bool spec_valid(const XrtValuePlanSpec *spec, bool recursive_ar
     }
     if (spec->kind == XRT_VALUE_CLASS && !class_payload_valid(spec)) return false;
     if (spec->kind == XRT_VALUE_SUM)
-        return sum_valid(spec) && (!spec->json_scalar || json_scalar_sum_valid(spec));
+        return sum_valid(spec, backedge) && (!spec->json_scalar || json_scalar_sum_valid(spec));
     if (pointer_kind(spec->kind))
         return spec->size == sizeof(XrtManagedHeader *) && spec->alignment == alignof(XrtManagedHeader *) &&
             spec->owned_count == 1 && !spec->owned_offsets[0] &&
@@ -915,31 +917,27 @@ static void plan_facts(XrtValuePlan *plan) {
  * plan predicates before construction, including the two reciprocal
  * rows of a recursive group. Neither temporary plan escapes. */
 XR_FUNCDEF bool xrt_value_plan_admits_image_row(const XrtValuePlanSpec *spec,
-    const XrtValuePlanSpec *array, XrtValueSlotSpec *scratch) {
+    const XrtValuePlanSpec *array) {
     if (!plan_vectors_present(spec)) return false;
-    if (!array) return spec_valid(spec, false);
+    if (!array) return spec_valid(spec, false, NULL);
     if (!plan_vectors_present(array) || array->kind != XRT_VALUE_ARRAY_INLINE || array->element ||
         spec->kind != XRT_VALUE_SUM || !spec->dynamic_owners || spec->json_scalar ||
-        !spec->field_count || scratch != spec->fields) return false;
+        !spec->field_count) return false;
     size_t variants = spec->sum.variant_count;
     if (!variants || spec->sum.tag_size != (variants == 1 ? 0u : variants <= 256 ? 1u : variants <= 65536 ? 2u : 4u))
         return false;
     XrtValuePlan sum = {.view=*spec}, handle = {.view=*array};
     handle.view.element = &sum;
-    if (!spec_valid(&handle.view, true)) return false;
+    if (!spec_valid(&handle.view, true, NULL)) return false;
     bool recursive = false;
     for (size_t n = 0; n < spec->field_count; ++n) {
-        const XrtValuePlan *field = scratch[n].type;
+        const XrtValuePlan *field = spec->fields[n].type;
         if (!field) recursive = true;
         else if (!xrt_value_array_sum_field(field->view.kind) &&
             (field->local_channel || (!class_reference_array(&field->view) &&
                 (field->view.kind != XRT_VALUE_CLASS || field->view.class_storage)))) return false;
     }
-    if (!recursive) return false;
-    for (size_t n = 0; n < spec->field_count; ++n) if (!scratch[n].type) scratch[n].type = &handle;
-    bool valid = spec_valid(spec, false);
-    for (size_t n = 0; n < spec->field_count; ++n) if (scratch[n].type == &handle) scratch[n].type = NULL;
-    return valid;
+    return recursive && spec_valid(spec, false, &handle);
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_value_plan_new(XrtBillingOwner *billing, const XrtValuePlanSpec *spec, XrtValuePlan **empty) {
@@ -949,7 +947,7 @@ XR_FUNCDEF XrtManagedStatus xrt_value_plan_new(XrtBillingOwner *billing, const X
     size_t bytes = 0, dependencies = 0;
     XrtManagedStatus status = plan_extent(spec, &bytes, &dependencies);
     if (status != XRT_MANAGED_OK) return status;
-    XRT_PROVEN(spec_valid(spec, false), "a value plan spec describes one valid layout");
+    XRT_PROVEN(spec_valid(spec, false, NULL), "a value plan spec describes one valid layout");
     if (spec_owner_depth(spec) > XRT_VALUE_OWNER_DEPTH_LIMIT) return XRT_MANAGED_LIMIT;
     XrtValuePlan *plan = NULL;
     char *names = NULL;
@@ -1008,7 +1006,7 @@ XR_FUNCDEF XrtManagedStatus xrt_value_plan_recursive_array_sum_new(XrtBillingOwn
     if (status != XRT_MANAGED_OK) return status;
     XrtValuePlanSpec handle = *array_spec;
     handle.element = sum;
-    XRT_PROVEN(spec_valid(&handle, true), "the recursive Array handle describes one valid layout");
+    XRT_PROVEN(spec_valid(&handle, true, NULL), "the recursive Array handle describes one valid layout");
     status = plan_extent(&handle, &bytes, &dependencies);
     if (status == XRT_MANAGED_OK) status = plan_allocate(billing, &handle, bytes, dependencies, &array, &array_names);
     if (status == XRT_MANAGED_OK) {
@@ -1016,7 +1014,7 @@ XR_FUNCDEF XrtManagedStatus xrt_value_plan_recursive_array_sum_new(XrtBillingOwn
         array->group_owner = sum;
         XrtValueSlotSpec *fields = (XrtValueSlotSpec *)sum->view.fields;
         for (size_t n = 0; n < sum->view.field_count; ++n) if (!fields[n].type) fields[n].type = array;
-        XRT_PROVEN(spec_valid(&sum->view, false), "the closed recursive sum describes one valid layout");
+        XRT_PROVEN(spec_valid(&sum->view, false, NULL), "the closed recursive sum describes one valid layout");
         plan_facts(array);
         plan_facts(sum);
         if (sum->owner_depth > XRT_VALUE_OWNER_DEPTH_LIMIT) status = XRT_MANAGED_LIMIT;

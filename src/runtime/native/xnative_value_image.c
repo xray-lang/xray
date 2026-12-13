@@ -242,7 +242,7 @@ static XrtManagedStatus image_bind_recursive_array(XrtValueImagePlans *set, cons
     image_plans(set)[index + 1] = NULL;
     XrtValuePlanSpec array = image_plan(set, image, index, scratch, (XrtManagedLease){0});
     XrtValuePlanSpec sum = image_plan(set, image, index + 1, scratch, (XrtManagedLease){0});
-    if (admitting && !xrt_value_plan_admits_image_row(&sum, &array, scratch->fields)) return XRT_MANAGED_ARGUMENT;
+    if (admitting && !xrt_value_plan_admits_image_row(&sum, &array)) return XRT_MANAGED_ARGUMENT;
     XrtManagedStatus status = xrt_value_plan_recursive_array_sum_new(set->billing, &sum, &array,
         &image_plans(set)[index + 1], &image_plans(set)[index]);
     if (status != XRT_MANAGED_OK) return status;
@@ -303,7 +303,7 @@ static XrtManagedStatus image_bind(XrtBillingOwner *billing, const XrtValueImage
             if (i + 1 == json_type) {
                 plan = (XrtValuePlan *)json_plan;
                 if (!xrt_value_plan_retain(plan)) status = XRT_MANAGED_REFCOUNT;
-            } else if (admitting && !xrt_value_plan_admits_image_row(&spec, NULL, NULL))
+            } else if (admitting && !xrt_value_plan_admits_image_row(&spec, NULL))
                 status = XRT_MANAGED_ARGUMENT;
             else status = xrt_value_plan_new(billing, &spec, &plan);
             if (status == XRT_MANAGED_OK) {

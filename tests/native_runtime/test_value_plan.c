@@ -484,6 +484,21 @@ static void raw_image_fixture(RawImageFixture *raw) {
         .first_capture=3,.capture_count=1,.entry_ordinal=42,.entry_signature=6};
     raw->image=(XrtValueImage){raw->types,7,raw->slots,4,&raw->parameter,1,raw->owned,5,raw->names,20,NULL,0};
 }
+static void readonly_recursive_admission(void) {
+    static const size_t zero = 0;
+    static const XrtValueSumVariantSpec variants[] = {{0,1},{1,1}};
+    static const XrtValueSlotSpec fields[] = {{.offset=alignof(void *)},{.offset=alignof(void *)}};
+    const XrtValuePlanSpec handle = {.kind=XRT_VALUE_ARRAY_INLINE, .size=sizeof(void *),
+        .alignment=alignof(void *), .owned_offsets=&zero, .owned_count=1};
+    XrtValuePlanSpec sum = {.kind=XRT_VALUE_SUM, .size=alignof(void *) + sizeof(void *),
+        .alignment=alignof(void *), .fields=fields, .field_count=2, .dynamic_owners=true,
+        .sum={0, 1, alignof(void *), variants, 2}};
+    CHECK(xrt_value_plan_admits_image_row(&sum, &handle));
+    CHECK(!xrt_value_plan_admits_image_row(&sum, NULL));
+    sum.size += alignof(void *);
+    CHECK(!xrt_value_plan_admits_image_row(&sum, &handle));
+}
+
 static void raw_image_retirement(void) {
     Fixture metadata,data; fixture_init(&metadata,SIZE_MAX,false); fixture_init(&data,SIZE_MAX,true);
     RawImageFixture raw; raw_image_fixture(&raw);
@@ -1569,7 +1584,7 @@ int main(int argc, char **argv) {
 #endif
     (void)argv;
     CHECK(argc == 1);
-    raw_image_retirement(); raw_image_failures();
+    readonly_recursive_admission(); raw_image_retirement(); raw_image_failures();
     empty_record_storage(); explicit_record_alignment();
     inline_frame_replacement();
     inline_owners(); retain_failure_and_alias(); nullable_values(); nullable_array_elements();
