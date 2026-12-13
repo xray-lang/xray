@@ -242,6 +242,8 @@ def main() -> None:
     args = parser.parse_args()
     root, binary = args.root.resolve(), args.binary.resolve()
     sys.path.insert(0, str(root / "scripts"))
+    sys.path.insert(0, str(root / "tests/lib"))
+    from xraytest.diagnostics import fixture_stderr
     from xray_process import run_child
 
     fixtures = root / "tests/fixtures/lir_cli/host_path"
@@ -280,6 +282,15 @@ def main() -> None:
         stdlib = observer_stdlib(work, root, fixtures)
         private_types = ("file_storage_private", "file_stat_private")
         chdir_rejections = ("chdir_string", "chdir_unrelated")
+        io_source = root / "stdlib/io/io.xr"
+        io_lines = io_source.read_text(encoding="utf-8").splitlines()
+
+        def mutation_failure(operation):
+            site, = (f"{n}:{line.index('__' + operation + '(') + 1}"
+                     for n, line in enumerate(io_lines, 1) if line.startswith(f"export fn {operation}("))
+            return fixture_stderr(f"XR_RUN_6002: value operation rejected (status 1) at {{source}}:{site}-{site}\n",
+                                  io_source)
+
         mutations = tuple("recovered_mutation_" + op for op in ("chdir", "chmod", "mkdir", "rename"))
         for name in ("mkdir", "mkdirp", "nul_path", "chdir", "chdir_nul", *chdir_rejections,
                      "rename", "rename_nul_source", "rename_nul_destination", "recovered_mutation", *mutations,
@@ -360,8 +371,8 @@ def main() -> None:
                     if name == "recovered_mutation":
                         assert vm == (0, b"retained\n", b""), vm
                     else:
-                        assert vm[0:2] == (1, b"") and vm[2].startswith(b"[Uncaught Panic] E0452: "), vm
-                        assert vm[2].count(b"[Uncaught Panic]") == 1, vm
+                        expected = mutation_failure(name.removeprefix("recovered_mutation_"))
+                        assert vm == (1, b"", expected), (name, vm, expected)
                     for cwd in (vm_dir, native_dir):
                         assert (cwd / "must-stay").read_bytes() == b"untouched"
                         assert not (cwd / "must-not-exist").exists()

@@ -10,7 +10,6 @@
 #include "xnative_execution.h"
 #include "xnative_status.h"
 #include "xnative_host_io.h"
-#include "xnative_task_record.h"
 #include "xnative_class_array.h"
 #include "xnative_backing_types.h"
 #include "base/xchecks.h"
@@ -82,21 +81,7 @@ static void host_path_request_free(void *context, void *memory) {
 
 static bool host_path_request_current(void *context) {
     const HostPathRequest *request = context;
-    return request->control->current(request->control->context);
-}
-
-typedef struct HostPathControl {
-    const XrtHostExecutionControl *host;
-    XrtTaskResult task;
-    uint32_t source;
-} HostPathControl;
-
-static bool host_path_execution_current(void *context) {
-    HostPathControl *control = context;
-    if (control->task.kind == XRT_TASK_CANCELLED) return false;
-    if (xrt_sched_cancel_due(xrt_execution_tasks()) &&
-        xrt_native_task_take_cancel(control->source, &control->task)) return false;
-    return !control->host || control->host->current(control->host->context);
+    return !request->control || request->control->current(request->control->context);
 }
 
 /* False with the failure recorded in exec when the host refuses the request. */
@@ -123,9 +108,7 @@ static bool host_path_bool(XrtExec *exec, uint32_t callable, const XrtStringBack
     if (prepared != XRT_MANAGED_OK) {
         xrt_fatal_managed(exec, prepared, source_id);
     }
-    HostPathControl cancellation = {.host=xrt_execution_host_control(), .source=source_id};
-    const XrtHostExecutionControl control = {host_path_execution_current, &cancellation};
-    HostPathRequest request = {xrt_host_io_policy(billing), &control};
+    HostPathRequest request = {xrt_host_io_policy(billing), xrt_execution_host_control()};
     XrOsIoPolicy policy = controlled ?
         (XrOsIoPolicy){&request, host_path_request_allocate, host_path_request_free} : request.billed;
     bool (*current)(void *) = controlled ? host_path_request_current : NULL;
@@ -181,10 +164,6 @@ static bool host_path_bool(XrtExec *exec, uint32_t callable, const XrtStringBack
     XR_CHECK(!local.handle, "POSIX path mutation owns no metadata handle");
 #endif
     if (status == XR_OS_IO_OK && current && !current(policy.context)) status = XR_OS_IO_CANCELLED;
-    if (cancellation.task.kind == XRT_TASK_CANCELLED) {
-        (void)xrt_native_task_result_status(cancellation.task, source_id);
-        return false;
-    }
     if (status == XR_OS_IO_CANCELLED) {
         (void)xrt_fail_cancel(exec, source_id);
         return false;
@@ -241,16 +220,10 @@ static bool host_mutation_bound(const XrtManagedHeader *path, const XrtValuePlan
         xrt_fatal_managed(xrt_exec_current(), managed, source);
     }
 
-    HostPathControl cancellation = {.host=xrt_execution_host_control(), .source=source};
-    const XrtHostExecutionControl control = {host_path_execution_current, &cancellation};
-    HostPathRequest request = {xrt_host_io_policy(billing), &control};
+    HostPathRequest request = {xrt_host_io_policy(billing), xrt_execution_host_control()};
     bool changed = false;
     const XrOsIoStatus status = host_mutation_path((const XrtStringBacking *)text, &request, mode, &changed);
     xrt_managed_drop(text);
-    if (cancellation.task.kind == XRT_TASK_CANCELLED) {
-        (void)xrt_native_task_result_status(cancellation.task, source);
-        return false;
-    }
     if (status == XR_OS_IO_CANCELLED) {
         (void)xrt_fail_cancel(xrt_exec_current(), source);
         return false;

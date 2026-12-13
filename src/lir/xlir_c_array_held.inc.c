@@ -474,8 +474,13 @@ static void c_held_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
     if (v->op >= XR_LIR_STRING_HOLD && v->op <= XR_LIR_STRING_HELD_LEN) { c_held_text_instruction(c, v, source); return; }
     uint32_t held = v->operands[0], hs = c_held_slot(c, held);
     XrLirType element = c_held_element(c, v->op == XR_LIR_ARRAY_HOLD ? v->result : held);
-    const char *bounds = xr_lir_held_fact(&c->held_facts, c->block, c->instruction - 1, XR_LIR_HELD_IN_BOUNDS) ? NULL :
-        "    if ((uint64_t)";
+    if ((v->op == XR_LIR_ARRAY_HELD_GET || v->op == XR_LIR_ARRAY_HELD_SET) &&
+        !xr_lir_held_fact(&c->held_facts, c->block, c->instruction - 1, XR_LIR_HELD_IN_BOUNDS)) {
+        c_text(c, "    if ((uint64_t)"); c_value(c, v->operands[1]);
+        c_format(c, " >= xrl_hn%" PRIu32 ") xrt_fatal_index(%s, UINT32_C(%" PRIu32 "), ", hs, c_exec(c), source);
+        c_value(c, v->operands[1]);
+        c_format(c, ", xrl_hn%" PRIu32 ");\n", hs);
+    }
     bool unshared = xr_lir_held_fact(&c->held_facts, c->block, c->instruction - 1, XR_LIR_HELD_UNSHARED);
     switch (v->op) {
     case XR_LIR_ARRAY_HELD_DROP:
@@ -502,11 +507,6 @@ static void c_held_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
         c_format(c, "    v%" PRIu32 " = (int64_t)xrl_hn%" PRIu32 ";\n", v->result, hs);
         return;
     case XR_LIR_ARRAY_HELD_GET:
-        if (bounds) {
-            c_text(c, bounds); c_value(c, v->operands[1]);
-            c_format(c, " >= xrl_hn%" PRIu32 ")", hs);
-            c_managed_leave(c, "XRT_MANAGED_BOUNDS", source);
-        }
         if (element == XR_LIR_U8) {
             c_format(c, "    v%" PRIu32 " = xrl_he%" PRIu32 "[(size_t)", v->result, hs);
             c_value(c, v->operands[1]); c_text(c, "];\n");
@@ -517,11 +517,6 @@ static void c_held_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
         }
         return;
     case XR_LIR_ARRAY_HELD_SET: {
-        if (bounds) {
-            c_text(c, bounds); c_value(c, v->operands[1]);
-            c_format(c, " >= xrl_hn%" PRIu32 ")", hs);
-            c_managed_leave(c, "XRT_MANAGED_BOUNDS", source);
-        }
         uint32_t label = unshared ? 0 : c_cold_label(c);
         if (!unshared) c_format(c, "    if (!xrl_hu%" PRIu32 ") goto xrl_cold%" PRIu32 ";\n", hs, label);
         if (element == XR_LIR_U8) {

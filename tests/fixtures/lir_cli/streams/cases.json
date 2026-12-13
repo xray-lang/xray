@@ -35,12 +35,12 @@
   "stream_capacity_read": {
     "exit": 1,
     "stdout": "",
-    "stderr": "[Uncaught Panic] E0430: uncaught panic\n"
+    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:7:11-7:43\n"
   },
   "stream_capacity_drain": {
     "exit": 1,
     "stdout": "",
-    "stderr": "[Uncaught Panic] E0430: uncaught panic\n"
+    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:13:11-13:43\n"
   },
   "unread_panic": {
     "exit": 1,

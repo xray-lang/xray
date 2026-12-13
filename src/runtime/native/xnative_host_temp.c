@@ -11,17 +11,13 @@
 #include "xnative_host_io.h"
 #include "xnative_status.h"
 #include "xnative_string_backing.h"
-#include "xnative_task_record.h"
 #include "xnative_values.h"
 #include "xray_native_values.h"
 #include "base/xchecks.h"
 
-/* Retries form a chain when tasks of one execution fail their rollbacks at
- * once: the execution's receiver takes the first, the others follow it. */
 struct XrtHostTempRetry {
     XrtBillingOwner *billing;
     XrOsFileTempOwner owner;
-    XrtHostTempRetry *next;
 };
 typedef struct TempPreparation {
     XrtManagedHeader *made;
@@ -77,26 +73,15 @@ static void temp_retry_free(XrtHostTempRetry *retry) {
 
 XR_FUNC XrOsIoStatus xrt_host_temp_retry(XrtHostTempRetry **retained) {
     if (!retained) return XR_OS_IO_BAD_ARGUMENT;
-    XrOsIoStatus first = XR_OS_IO_OK;
-    XrtHostTempRetry **link = retained;
-    while (*link) {
-        XrtHostTempRetry *retry = *link;
-        const XrOsIoPolicy policy = xrt_host_io_policy(retry->billing);
-        XrOsIoStatus status = xr_os_io_temp_finish(&policy, &retry->owner, false);
-        if (status == XR_OS_IO_OK) {
-            *link = retry->next;
-            temp_retry_free(retry);
-        } else {
-            if (first == XR_OS_IO_OK) first = status;
-            link = &retry->next;
-        }
+    XrtHostTempRetry *retry = *retained;
+    if (!retry) return XR_OS_IO_OK;
+    const XrOsIoPolicy policy = xrt_host_io_policy(retry->billing);
+    XrOsIoStatus status = xr_os_io_temp_finish(&policy, &retry->owner, false);
+    if (status == XR_OS_IO_OK) {
+        *retained = NULL;
+        temp_retry_free(retry);
     }
-    return first;
-}
-XR_FUNC void xrt_host_temp_chain(XrtHostTempRetry **head, XrtHostTempRetry *more) {
-    XR_CHECK(head, "a retry chain has a head slot");
-    while (*head) head = &(*head)->next;
-    *head = more;
+    return status;
 }
 
 static XrtManagedStatus temp_retry_prepare(XrtBillingOwner *billing, XrtHostTempRetry **output) {
@@ -178,54 +163,25 @@ XR_FUNC XrtHostTempResult xrt_host_temp_publish(const XrtManagedHeader *root, bo
     return result;
 }
 
-typedef struct TempCancellation {
-    const XrtHostExecutionControl *host;
-    bool (*current)(void *);
-    void *context;
-    uint32_t source;
-    bool task_masked;
-    XrtTaskResult task;
-} TempCancellation;
-
-static bool temp_execution_current(void *context) {
-    TempCancellation *cancellation = context;
-    if (!cancellation->task_masked && xrt_sched_cancel_due(xrt_execution_tasks()) &&
-        xrt_native_task_take_cancel(cancellation->source, &cancellation->task)) return false;
-    return (!cancellation->host || cancellation->host->current(cancellation->host->context)) &&
-        (!cancellation->current || cancellation->current(cancellation->context));
-}
-
 XR_FUNC XrtHostTempResult xrt_execution_temp_result(XrtExec *exec,
     const XrtManagedHeader *root, bool directory, const XrtBoundClass *path, bool (*current)(void *), void *context,
-    bool task_masked, uint32_t source_id, XrtManagedHeader **empty) {
-    XrtHostTempResult result = xrt_execution_receiving_admission(source_id);
-    if (result.host != XR_OS_IO_OK || result.managed != XRT_MANAGED_OK) return result;
-    XrtTempFailure failure = {.source_id=source_id};
-    if (xr_os_io_temp_mode(directory) == XR_OS_TEMP_COMMIT_ON_CREATE) {
-        /* Creation commits the path, so a pending cancellation is observed
-         * before it and becomes this call's failure. */
-        TempCancellation cancellation = {.host=xrt_execution_host_control(), .current=current,
-            .context=context, .source=source_id, .task_masked=task_masked};
-        failure.result = xrt_host_temp_publish(root, directory, path, temp_execution_current,
-            &cancellation, source_id, &failure.owner, empty);
-        XRT_PROVEN(!failure.owner, "a committed creation leaves no rollback");
-        if (failure.result.present) return failure.result;
-        if (cancellation.task.kind == XRT_TASK_CANCELLED)
-            (void)xrt_task_result_fail(exec, cancellation.task, source_id);
-        else if (failure.result.host == XR_OS_IO_CANCELLED)
-            (void)xrt_fail_cancel(exec, source_id);
-        return failure.result;
-    }
-    failure.result = xrt_host_temp_publish(root, directory, path, current, context, source_id,
-        &failure.owner, empty);
-    if (failure.owner) xrt_fatal_temp_take(exec, &failure);
-    return failure.result;
+    uint32_t source_id, XrtManagedHeader **empty) {
+    if (!xrt_execution_has_host_text(source_id)) return (XrtHostTempResult){.host=XR_OS_IO_UNSUPPORTED};
+    XrtHostTempRetry *retry = NULL;
+    XrtHostTempResult result = xrt_host_temp_publish(root, directory, path, current, context, source_id,
+        &retry, empty);
+    /* On an unresolved rollback the process still owns the directory handle.
+     * A host must never receive it as a recoverable guest outcome. */
+    if (retry) xrt_fatal_temp(exec, source_id);
+    if (result.host == XR_OS_IO_CANCELLED) (void)xrt_fail_cancel(exec, source_id);
+    return result;
 }
 
 XR_FUNC XrtStatus xrt_execution_temp_path(XrtExec *exec, const XrtManagedHeader *root, bool directory,
-    const XrtBoundClass *path, bool task_masked, uint32_t source, XrtManagedHeader **empty) {
-    XrtHostTempResult result = xrt_execution_temp_result(exec, root, directory, path, NULL, NULL,
-        task_masked, source, empty);
+    const XrtBoundClass *path, uint32_t source, XrtManagedHeader **empty) {
+    const XrtHostExecutionControl *control = xrt_execution_host_control();
+    XrtHostTempResult result = xrt_execution_temp_result(exec, root, directory, path,
+        control ? control->current : NULL, control ? control->context : NULL, source, empty);
     /* A cancelled publication already installed its cancellation record. */
     if (exec->status != XRT_STATUS_OK) return exec->status;
     if (result.managed != XRT_MANAGED_OK) xrt_fatal_managed(exec, result.managed, source);

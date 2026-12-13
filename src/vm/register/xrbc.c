@@ -269,7 +269,6 @@ struct XrRbcOutcome {
     XrRbcRegisterKind result_kind;
     bool bool_result;
     XrtExecutionFailure failure;
-    XrtTempFailure temp;
     XrtLocationOwner *locations;
     bool fatal_trace;
     XrPodType aggregate_type;
@@ -306,7 +305,7 @@ struct XrRbcExecution {
     XrRbcCodeLease code_lease;
     XrtFunction owned_function;
     XrRbcOwnedJson *json_input;
-    bool consumed;
+    bool consumed, timed_test;
 };
 
 static bool xr_rbc_grow(void **storage, size_t *capacity, size_t count, size_t item_size) {
@@ -576,7 +575,7 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
     size_t remaining = function->code_count - pc;
     bool comparison = xr_rbc_op_is_branch(op);
     switch (op) {
-    case XR_RBC_UNWIND_END:
+    case XR_RBC_CANCEL_CLEAR: case XR_RBC_UNWIND_END:
         if (!function->may_cancel || a || b || c) return false;
         break;
     case XR_RBC_CANCEL_MARK: case XR_RBC_UNWIND_BEGIN:
@@ -870,7 +869,8 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
                 a >= registers || rbc_register_kind(function, a) != XR_RBC_BITS)) return false;
         break;
     case XR_RBC_TASK_YIELD:
-        return xr_rbc_module_code_owner(module) && !function->cleanup_only && !function->generator_element && !a && !b && !c;
+        /* A sealed cleanup resumes under the mask of its registered call. */
+        return xr_rbc_module_code_owner(module) && !function->generator_element && !a && !b && !c;
     case XR_RBC_SLEEP_GUARD: case XR_RBC_SLEEP_RAISE:
         if (!xr_rbc_module_code_owner(module) ||
             function->spill_count - function->reference_spill_count - function->spill_parameter_count <
@@ -1988,6 +1988,14 @@ static XrtTaskStep rbc_root_resume(void *frame, XrtTaskResult dependency) {
     RbcRootResume resume = {frame, dependency};
     XrtExecutionFailure failure = {0};
     if (!xrt_execution_task_step(&resume.execution->values, rbc_root_dispatch, &resume, &failure)) {
+        /* The continuation belongs to the same root. Its uncaught error
+         * ends the root on the driving thread, never a guest worker task.
+         * Keep the snapshot private until the scheduler returns the root. */
+        if (failure.kind == XRT_FAILURE_UNCAUGHT_ERROR) {
+            XR_CHECK(!resume.execution->scope_failure.kind, "one resumed root owns its failure");
+            resume.execution->scope_failure = failure;
+            return (XrtTaskStep){.result.kind=XRT_TASK_VALUE};
+        }
         (void)xrt_fail_rethrow_take(xrt_exec_current(), &failure);
         return (XrtTaskStep){0};
     }
@@ -1996,14 +2004,21 @@ static XrtTaskStep rbc_root_resume(void *frame, XrtTaskResult dependency) {
 
 static void rbc_root_run(void *context) {
     XrRbcExecution *execution = context;
-    if (execution->module->root_roams) xrt_native_task_root_unpin();
+    /* A timed action's deadline belongs to its entry-thread binding. */
+    if (execution->module->root_roams && !execution->timed_test) xrt_native_task_root_unpin();
     xr_rbc_dispatch_task(execution);
     XrtTaskStep step = rbc_root_step(execution);
     /* Activations keep their frames on the root's chain across waits, and
      * the execution unwinds them itself. */
     /* A failure, here or in the drive, stays pending for the root. */
-    if (step.wait_for && xrt_exec_current()->status == XRT_STATUS_OK)
+    if (step.wait_for && xrt_exec_current()->status == XRT_STATUS_OK) {
         (void)xrt_sched_drive_root(step, step.wait_source, false);
+        if (execution->scope_failure.kind) {
+            XrtExec *exec = xrt_exec_current();
+            if (exec->status == XRT_STATUS_OK) (void)xrt_fail_rethrow_take(exec, &execution->scope_failure);
+            else xrt_execution_failure_drop(&execution->scope_failure);
+        }
+    }
 }
 static void rbc_root_unwind_groups(void *context) {
     XrRbcExecution *execution = context;
@@ -3204,7 +3219,7 @@ typedef struct XrRbcRunHooks {
     XrtMetadataCloser test_close;
     XrRbcHostedRoot *host;
     XrtTestActionOptions test_budget;
-    bool receives_temp, process_owned;
+    bool host_text, process_owned;
 } XrRbcRunHooks;
 
 static XrRbcOutcome *rbc_execution_run(XrRbcExecution *execution, XrRbcRunHooks hooks) {
@@ -3213,18 +3228,19 @@ static XrRbcOutcome *rbc_execution_run(XrRbcExecution *execution, XrRbcRunHooks 
     XrRbcOutcome *outcome = execution->pending;
     XrtExecutionStatus status;
     if (hooks.test_close) {
+        execution->timed_test = hooks.test_budget.milliseconds != 0;
         status = xrt_run_embedded_test_action(outcome->locations, &outcome->failure,
             xr_rbc_root, execution, &execution->values, hooks.test_close, hooks.retirement, hooks.control,
             hooks.test_budget);
     } else if (hooks.process_owned) {
         status = xrt_run_process_owned(outcome->locations, &outcome->failure, xr_rbc_root, execution,
-            &execution->values, hooks.receives_temp ? &outcome->temp : NULL);
+            &execution->values, hooks.host_text);
     } else {
         XrtSynchronousRoot root = hooks.host ? rbc_hosted_root : xr_rbc_root;
         void *context = hooks.host ? (void *)hooks.host : execution;
-        status = hooks.receives_temp ?
-            xrt_run_embedded_receiving_temp(outcome->locations, &outcome->failure, root, context,
-                &execution->values, &outcome->temp) :
+        status = hooks.host_text ?
+            xrt_run_embedded_host_text(outcome->locations, &outcome->failure, root, context,
+                &execution->values) :
             xrt_run_embedded_owned_controlled(outcome->locations, &outcome->failure, root, context,
                 &execution->values, hooks.control);
     }
@@ -3234,8 +3250,6 @@ static XrRbcOutcome *rbc_execution_run(XrRbcExecution *execution, XrRbcRunHooks 
         outcome->status = XR_RBC_VALUE_FAILURE;
     else if (status == XRT_EXECUTION_FAILURE && outcome->failure.kind == XRT_FAILURE_UNCAUGHT_ERROR)
         outcome->status = XR_RBC_UNCAUGHT_ERROR;
-    else if (status == XRT_EXECUTION_FAILURE && outcome->failure.kind == XRT_FAILURE_TEMP)
-        outcome->status = XR_RBC_TEMP_FAILURE;
     else if (status == XRT_EXECUTION_FAILURE && outcome->failure.kind == XRT_FAILURE_DEADLOCK)
         outcome->status = XR_RBC_DEADLOCK;
     else if (status == XRT_EXECUTION_FAILURE && outcome->failure.kind == XRT_FAILURE_TEST_TIMEOUT)
@@ -3263,18 +3277,18 @@ XR_FUNC XrRbcOutcome *xr_rbc_execution_run_controlled(XrRbcExecution *execution,
 }
 
 XR_FUNC XrRbcOutcome *xr_rbc_execution_run_hosted(XrRbcExecution *execution, const XrtHostLoop *loop,
-    XrtSynchronousRoot run_host, void *context, bool receives_temp) {
+    XrtSynchronousRoot run_host, void *context, bool host_text) {
     if (!loop || !loop->post || !loop->quit || !run_host) return NULL;
     XrRbcHostedRoot host = {.execution=execution,.loop=*loop,.run_host=run_host,.context=context};
-    return rbc_execution_run(execution, (XrRbcRunHooks){.host=&host,.receives_temp=receives_temp});
+    return rbc_execution_run(execution, (XrRbcRunHooks){.host=&host,.host_text=host_text});
 }
 
-XR_FUNC XrRbcOutcome *xr_rbc_execution_run_receiving_temp(XrRbcExecution *execution) {
-    return rbc_execution_run(execution, (XrRbcRunHooks){.receives_temp=true});
+XR_FUNC XrRbcOutcome *xr_rbc_execution_run_host_text(XrRbcExecution *execution) {
+    return rbc_execution_run(execution, (XrRbcRunHooks){.host_text=true});
 }
 
-XR_FUNC XrRbcOutcome *xr_rbc_execution_run_process_owned(XrRbcExecution *execution, bool receives_temp) {
-    return rbc_execution_run(execution, (XrRbcRunHooks){.receives_temp=receives_temp, .process_owned=true});
+XR_FUNC XrRbcOutcome *xr_rbc_execution_run_process_owned(XrRbcExecution *execution, bool host_text) {
+    return rbc_execution_run(execution, (XrRbcRunHooks){.host_text=host_text, .process_owned=true});
 }
 
 XR_FUNC XrRbcOutcome *xr_rbc_execution_run_test_action(XrRbcExecution *execution,
@@ -3468,19 +3482,9 @@ XR_FUNC const XrtSourceLocation *xr_rbc_outcome_test_timeout_location(const XrRb
         ? xrt_locations_get(outcome->locations, outcome->failure.detail.test_timeout_source) : NULL;
 }
 
-XR_FUNC bool xr_rbc_outcome_take_temp(XrRbcOutcome *outcome, XrtTempFailure *empty) {
-    return outcome && outcome->status == XR_RBC_TEMP_FAILURE &&
-        xrt_temp_failure_take(&outcome->temp, empty);
-}
-XR_FUNC const XrtSourceLocation *xr_rbc_outcome_temp_location(const XrRbcOutcome *outcome) {
-    return outcome && outcome->status == XR_RBC_TEMP_FAILURE ?
-        xrt_locations_get(outcome->locations, outcome->temp.source_id) : NULL;
-}
-
 XR_FUNC bool xr_rbc_outcome_free(XrRbcOutcome **outcome) {
     if (!outcome || !*outcome) return true;
     XrRbcOutcome *owned = *outcome;
-    if (owned->temp.owner) return false;
     *outcome = NULL;
     xrt_execution_failure_drop(&owned->failure);
     xr_free(owned->aggregate_bytes);

@@ -1390,7 +1390,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     uint32_t observed = receiver && a.index < code->access_count ? code->accesses[a.index].result : a.result;
     bool register_guard = (origin == XR_RBC_VALUE_SCOPE_AWAIT_RESULT && rbc_value_scalar(code,function,observed,XR_RBC_BITS)) ||
         origin == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE ||
-        origin == XR_RBC_VALUE_CHECKED_PIPE_OPEN || origin == XR_RBC_VALUE_CHECKED_PROCESS_WAIT;
+        origin == XR_RBC_VALUE_CHECKED_PROCESS_WAIT;
     bool checked = rbc_value_checked_primitive(a.operation);
     bool push_status = a.operation == XR_RBC_VALUE_CLASS_ARRAY_PUSH_STATUS;
     /* Class Array mutators build their replacement in a pending backing. */
@@ -2267,16 +2267,8 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return owned && !function->cleanup_only && !a.source && !a.other && !a.first && !a.count && !a.window &&
             a.index == XR_NATIVE_CALLABLE_SYS_PIPE_OPEN && xr_rbc_module_code_owner(module) &&
             rbc_value_pipe_open_home(module, code, a.result);
-    case XR_RBC_VALUE_CHECKED_PIPE_OPEN:
-        return owned && !function->cleanup_only && !a.source && !a.first && a.count <= 1 &&
-            (a.index == XR_NATIVE_CALLABLE_SYS_PIPE_OPEN || a.index == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_OPEN) &&
-            xr_rbc_module_code_owner(module) &&
-            rbc_value_pipe_open_home(module, code, a.result) &&
-            rbc_value_scalar(code, function, a.other, XR_RBC_BITS) &&
-            a.window < function->register_count && rbc_register_kind(function, a.window) == XR_RBC_CALL_WINDOW &&
-            rbc_checked_receivers(module, function, code, pc, (uint32_t)index, a);
     case XR_RBC_VALUE_CHECKED_PIPE_CALL: {
-        if (!owned || function->cleanup_only || (a.source != 0 && a.source != 2 && a.source != 3) ||
+        if (!owned || function->cleanup_only || (a.source != 0 && a.source != 2) ||
             (!a.source && a.first) || a.count > 1 ||
             a.index >= module->function_count || a.window >= function->register_count ||
             rbc_register_kind(function, a.window) != XR_RBC_CALL_WINDOW ||
@@ -2295,10 +2287,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             if (!code->arguments || a.first > code->argument_count || a.source > code->argument_count - a.first ||
                 !callee->parameters) return false;
             const uint32_t *args = code->arguments + a.first;
-            if (a.source == 3 && (!rbc_value_string(module, code, args[0], false) ||
-                !rbc_value_string(module, callee, callee->parameters[0], false))) return false;
-            uint32_t first_scalar = a.source == 3 ? 1u : 0u;
-            for (uint32_t p = first_scalar; p < a.source; ++p)
+            for (uint32_t p = 0; p < a.source; ++p)
                 if (!rbc_value_scalar(code, function, args[p], XR_RBC_BITS) ||
                     !rbc_value_scalar(callee, target, callee->parameters[p], XR_RBC_BITS)) return false;
         }
@@ -2325,14 +2314,6 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
              xrt_value_image_capture_result(xr_rbc_module_value_image(module),rbc_value_home(code,a.result)->type))) &&
             a.window < function->register_count && rbc_register_kind(function,a.window) == XR_RBC_CALL_WINDOW &&
             rbc_checked_receivers(module,function,code,pc,(uint32_t)index,a);
-    case XR_RBC_VALUE_CHECKED_PIPE_READ:
-        return owned && !function->cleanup_only && !a.first && a.count <= 1 && xr_rbc_module_code_owner(module) &&
-            rbc_value_scalar(code, function, a.source, XR_RBC_BITS) &&
-            rbc_value_scalar(code, function, a.index, XR_RBC_BITS) &&
-            rbc_value_scalar(code, function, a.other, XR_RBC_BITS) &&
-            rbc_value_host_nullable_backing(module, code, a.result, XRT_VALUE_ARRAY_U8) &&
-            a.window < function->register_count && rbc_register_kind(function, a.window) == XR_RBC_CALL_WINDOW &&
-            rbc_checked_receivers(module, function, code, pc, (uint32_t)index, a);
     case XR_RBC_VALUE_CHECKED_CAPTURE_NEW: {
         const XrLirValueHome *home = rbc_value_home(code, a.result);
         const XrtValueImage *image = xr_rbc_module_value_image(module);
@@ -2565,7 +2546,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             rbc_value_kind(module,code,receiver) == XRT_VALUE_ARRAY_STRING;
     }
     case XR_RBC_VALUE_MANAGED_FAILURE: {
-        if (a.result || a.index > XR_LIR_MANAGED_PIPE_READ || (a.index && a.other) ||
+        if (a.result || a.index > XR_LIR_MANAGED_PIPE_ROOT || (a.index && a.other) ||
             !rbc_value_scalar(code,function,a.source,XR_RBC_BITS)) return false;
         if (!a.other) return true;
         if (!code->directory_frame_source || !pc || !rbc_value_scalar(code,function,a.other,XR_RBC_BITS))

@@ -61,6 +61,10 @@ static void c_leave_pending(LirC *c, const char *indent) {
     c_format(c, "%sgoto xrl_pending;\n", indent);
 }
 static bool c_task_root_adapter(const LirC *c, uint32_t id);
+static bool c_test_timer_root(const LirC *c, uint32_t id) {
+    return c->request->module->functions[id - 1].test_deadline_guarded &&
+        xr_lir_test_deadlines_include(c->test_deadlines, id);
+}
 /* Code the root runs synchronously outside every task: the startup entry,
  * module initializers, and the adapters only the root calls that drive
  * steps, in a program with tasks. A step it drives that fails returns here
@@ -68,7 +72,7 @@ static bool c_task_root_adapter(const LirC *c, uint32_t id);
 static bool c_root_driver(const LirC *c, uint32_t id) {
     return c->runtime && c->tasks && !c_task_step(c, id) && !c_compact_task(c, id) &&
         (id == c->request->entry.id || c->request->module->functions[id - 1].initializer_module != 0 ||
-            c_task_root_adapter(c, id));
+            c_task_root_adapter(c, id) || c_test_timer_root(c, id));
 }
 /* Leaves after a step drive or a root driver's call when a failure is
  * pending: a root driver takes the failure edge after the call, if it has
@@ -120,7 +124,7 @@ static bool c_task_points(XrLirOp op) {
         op == XR_LIR_NET_ACCEPT || op == XR_LIR_NET_TLS_HANDSHAKE || op == XR_LIR_NET_TLS_READ_OWNED ||
         op == XR_LIR_NET_TCP_READ_OWNED || op == XR_LIR_NET_STREAM_READ_OWNED || op == XR_LIR_NET_WRITE || op == XR_LIR_NET_UDP_SEND ||
         op == XR_LIR_NET_READ_INTO ||
-        op == XR_LIR_HOST_PIPE_READ || op == XR_LIR_CHECKED_PIPE_READ || op == XR_LIR_CHECKED_PROCESS_WAIT ||
+        op == XR_LIR_HOST_PIPE_READ || op == XR_LIR_CHECKED_PROCESS_WAIT ||
         op == XR_LIR_HOST_PIPE_WRITE || op == XR_LIR_SLEEP_RAISE || op == XR_LIR_SLEEP_GUARD || op == XR_LIR_SLEEP ||
         op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT ||
         op == XR_LIR_TASK_POLL || op == XR_LIR_TASK_CANCEL || op == XR_LIR_TASK_CHECK_CANCELLED || op == XR_LIR_TASK_IS_MAIN ||
@@ -393,12 +397,38 @@ static bool c_unit_step_site(const LirC *c, const XrLirFunctionData *f, const Xr
         c_callable_can_step(c, f->values[v->operands[0] - 1].type);
 }
 
+/* A selected deadline root may drive its verified timer leaf directly.
+ * No other action, helper, or initializer may schedule work in a session. */
+static bool c_test_timer_steps(const LirC *c) {
+    bool timer = false;
+    for (uint32_t n = 0; n < c->closure_count; ++n) {
+        uint32_t id = c->closure[n];
+        const XrLirFunctionData *f = &c->request->module->functions[id - 1];
+        bool selected = xr_lir_test_deadlines_include(c->test_deadlines, id);
+        for (uint32_t b = 0; b < f->block_count; ++b) {
+            const XrLirBlockData *block = &f->blocks[b];
+            for (uint32_t i = 0; i < block->instruction_count; ++i) {
+                const XrLirInstructionView *v = &block->instructions[i].view;
+                if (v->callee && c_task_step(c, v->callee)) {
+                    if (!selected || !f->test_deadline_guarded || v->op != XR_LIR_CALL) return false;
+                    timer = true;
+                }
+                if (!c_task_points(v->op)) continue;
+                if (selected && (v->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || v->op == XR_LIR_TASK_RAISE_CANCEL) &&
+                    (!f->test_deadline_guarded || xr_lir_test_deadline_guard(v->op, v->bits))) continue;
+                if (v->op != XR_LIR_SLEEP || !v->operand_count) return false;
+            }
+        }
+    }
+    return timer;
+}
+
 /* Root adapters may drive an unfinished step. A synchronous helper with a
  * terminal call can pass that step back unchanged. Other synchronous call
  * sites need a separate continuation of their own. */
 static void c_task_calls(LirC *c) {
     if (!c->tasks) return;
-    if (c->test_action_count) {
+    if (c->test_action_count && !c_test_timer_steps(c)) {
         c_error(c, XR_LIR_C_UNSUPPORTED, "task scheduling in native test sessions");
         return;
     }
@@ -409,7 +439,7 @@ static void c_task_calls(LirC *c) {
         for (uint32_t n = 0; n < c->closure_count && c_request_poll(c); ++n) {
             uint32_t id = c->closure[n];
             const XrLirFunctionData *f = &c->request->module->functions[id - 1];
-            bool root_driver = c_task_root_adapter(c,id);
+            bool root_driver = c_task_root_adapter(c,id) || c_test_timer_root(c,id);
             bool root_initializer = f->initializer_module && c_synchronous_root_caller(c,id);
             for (uint32_t b = 0; b < f->block_count; ++b) {
                 const XrLirBlockData *block = &f->blocks[b];
@@ -439,8 +469,8 @@ static void c_task_calls(LirC *c) {
                             !target->closure.capture_count && !target->consumed_parameter_count &&
                             target->parameter_types[0] == XR_LIR_STRING &&
                             c_callable_type(c, target->closure.callable, &signature) && c_string_step_signature(signature);
-                        if (target->error || (!class_result && !string_step && target->result != XR_LIR_I64 &&
-                            target->result != XR_LIR_U64 && target->result != XR_LIR_UNIT)) {
+                        if (target->error || (!class_result && !string_step && target->result != XR_LIR_I1 &&
+                            target->result != XR_LIR_I64 && target->result != XR_LIR_U64 && target->result != XR_LIR_UNIT)) {
                             c_error(c, XR_LIR_C_UNSUPPORTED, "suspending callable requires a scalar result"); return;
                         }
                         for (uint32_t p = 0; p < argument_count; ++p)
@@ -1122,7 +1152,7 @@ static void c_task_frame(LirC *c) {
                 tcp_read = true;
 #endif
             }
-            if (v->op == XR_LIR_HOST_PIPE_READ || v->op == XR_LIR_CHECKED_PIPE_READ) pipe_read = true;
+            if (v->op == XR_LIR_HOST_PIPE_READ) pipe_read = true;
             if (v->op == XR_LIR_HOST_PIPE_WRITE) pipe_write = true;
             if (v->op == XR_LIR_HOST_ONCE_ACQUIRE) once_acquire = true;
             if (v->op == XR_LIR_SLEEP || v->op == XR_LIR_SLEEP_GUARD || v->op == XR_LIR_CHECKED_PROCESS_WAIT)
@@ -2496,55 +2526,6 @@ static void c_pipe_transfer_instruction(LirC *c, const XrLirInstructionView *v, 
     }
 }
 
-static void c_checked_pipe_read(LirC *c, const XrLirInstructionView *v, uint32_t site) {
-    const XrLirModule *m = c->request->module;
-    XrLirBlockView normal, failure;
-    xr_lir_block_view(m, (XrLirBlock){m,c->function.id,v->edges[0].target}, &normal);
-    xr_lir_block_view(m, (XrLirBlock){m,c->function.id,v->edges[1].target}, &failure);
-    ++c->task_pc;
-    c_values_ensure(c, site);
-    c_text(c, "    { XrtPipeWait empty; XrtPipeWait *wait; bool completed;\n"
-        "      const int64_t token = ");
-    c_value(c, v->operands[0]);
-    c_text(c, ", length = ");
-    c_value(c, v->operands[1]);
-    c_format(c, ";\n      if (token < 0 || length < 0) {\n"
-        "        empty = (XrtPipeWait){0}; wait = &empty; goto xrl_pipe_read_publish%u; }\n",
-        c->task_pc);
-    c_text(c, "      bool fresh = !frame; XrtManagedStatus pipe_stage = XRT_MANAGED_OK;\n"
-        "      if (fresh) { void *storage = NULL;\n"
-        "        pipe_stage = xrt_native_task_frame_allocate_checked(sizeof(*frame), &storage);\n"
-        "        frame = storage; }\n"
-        "      if (pipe_stage == XRT_MANAGED_OK) {\n"
-        "        frame->pipe_token = token; frame->pipe_length = length;\n");
-    (void)c_task_capture_status(c, true, "pipe_stage");
-    c_text(c, "        if (pipe_stage == XRT_MANAGED_OK) { frame->root = xrl_root;\n");
-    c_task_frame_fields(c, NULL);
-    c_text(c, "        }\n"
-        "      }\n"
-        "      if (pipe_stage != XRT_MANAGED_OK)");
-    c_managed_leave(c, "pipe_stage", site);
-    c_task_park_handle(c, "XRT_TASK_YIELD", site);
-    c_format(c, "xrl_resume%u: ;\n", c->task_pc);
-    c_text(c, "      if (frame->pipe_wait.request) { xrt_native_pipe_resume(&frame->pipe_wait, dependency); completed = true; }\n");
-    c_format(c, "      else completed = xrt_native_pipe_read_begin_checked(&frame->pipe_wait, frame->pipe_token,"
-        " frame->pipe_length, dependency, %u);\n      if (frame->pipe_wait.ready)\n", site);
-    c_task_park_handle(c, "frame->pipe_wait.ready", site);
-    c_task_resume_homes(c);
-    c_format(c, "      if (!completed) goto xrl_pipe_read_failure%u;\n"
-        "      wait = &frame->pipe_wait;\nxrl_pipe_read_publish%u: ;\n"
-        "      { XrtManagedHeader *xrl_made = xrt_native_pipe_read_finish_checked(wait, &completed, %u);\n"
-        "        if (completed) {\n", c->task_pc, c->task_pc, site);
-    c_nullable_home_close(c, normal.parameters[0]);
-    c_text(c, "      }\n      if (completed) {\n");
-    c_edge(c, &v->edges[0], 1, site, 1);
-    c_format(c, "      }\nxrl_pipe_read_failure%u: ;\n      v%u = UINT64_C(1);\n",
-        c->task_pc, failure.parameters[0]);
-    c_status_leave(c, "      ");
-    c_edge(c, &v->edges[1], 2, site, 1);
-    c_text(c, "    }\n");
-}
-
 static void c_checked_process_wait(LirC *c, const XrLirInstructionView *v, uint32_t site) {
     const XrLirModule *m = c->request->module;
     XrLirBlockView normal, failure;
@@ -3382,7 +3363,6 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         c_net_wait_instruction(c, v, site); return;
     }
     if (v->op == XR_LIR_HOST_ONCE_ACQUIRE) { c_once_acquire_instruction(c, v, site); return; }
-    if (v->op == XR_LIR_CHECKED_PIPE_READ) { c_checked_pipe_read(c, v, site); return; }
     if (v->op == XR_LIR_CHECKED_PROCESS_WAIT) { c_checked_process_wait(c, v, site); return; }
     if (v->op == XR_LIR_HOST_PIPE_READ || v->op == XR_LIR_HOST_PIPE_WRITE) {
         c_pipe_transfer_instruction(c, v, site);

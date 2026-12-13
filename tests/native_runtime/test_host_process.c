@@ -294,7 +294,7 @@ static void held_child(void *context) {
     const XrtBackingTypes *types = NULL;
     XrtManagedFrame *frame = open_frame(root, &types);
     if (cancelled_at) {
-        CHECK(child.status == XR_OS_IO_CANCELLED && !child.token && !child.cancelled.kind);
+        CHECK(child.status == XR_OS_IO_CANCELLED && !child.token);
         pipe_read(frame, output[0], NULL, 0);
     } else {
         CHECK(child.status == XR_OS_IO_OK && child.token > 0);
@@ -353,10 +353,18 @@ static XrtTaskStep cancel_spawn(void *context, uint32_t worker, const int64_t *a
     XrtScheduler *scheduler = xrt_execution_tasks();
     XrtTaskHandle running = xrt_task_current(scheduler);
     CHECK(running && xrt_sched_cancel(scheduler, running, 1) == XRT_MANAGED_OK);
-    const XrtHostProcessRequest request = {.launch={.program=probe->executable}};
-    const XrtHostProcessStart failed = xrt_host_process_spawn(&request, 1);
-    CHECK(failed.status == XR_OS_IO_CANCELLED && !failed.token && failed.cancelled.kind == XRT_TASK_CANCELLED);
-    return (XrtTaskStep){.result=failed.cancelled};
+    const XrOsProcessText args_child[] = {PROCESS_TEXT("--owned-cancel-probe")};
+    const XrtHostProcessRequest request = {.launch={.program=probe->executable,
+        .arguments=args_child,.argument_count=1}};
+    const XrtHostProcessStart child = xrt_host_process_spawn(&request, 1);
+    CHECK(child.status == XR_OS_IO_OK && child.token > 0);
+    await_exit(child.token, 19);
+    int64_t code = 0;
+    CHECK(xrt_native_process_try_wait(child.token, &code, 1) && code == 19);
+    close_process(child.token);
+    CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
+    CHECK(xrt_native_task_checkpoint_status(1) == XRT_STATUS_CANCEL);
+    return (XrtTaskStep){0};
 }
 
 static void task_cancellation(void *context) {
@@ -384,6 +392,7 @@ static void run_case(const char *name, XrtSynchronousRoot run, ProcessProbe *pro
 }
 
 int main(int argc, char **argv) {
+    if (argc > 1 && !strcmp(argv[1], "--owned-cancel-probe")) return 19;
     if (argc > 1 && !strcmp(argv[1], "--owned-child")) return child_argv_stdio(argc, argv);
     if (argc > 1 && !strcmp(argv[1], "--owned-hold")) { child_hold(); return 99; }
     bool death = vm_death_child(argc, argv);

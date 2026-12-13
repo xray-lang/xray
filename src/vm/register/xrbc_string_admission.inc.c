@@ -563,7 +563,7 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
         case XR_RBC_TEST_RAISE_DEADLINE: return rbc_string_exit(s);
         case XR_RBC_TASK_CHECK_CANCELLED: case XR_RBC_TASK_MASK_CLEANUP: case XR_RBC_TASK_RESTORE_CLEANUP:
         case XR_RBC_REPLACED_ERROR_LEAVE: break;
-        case XR_RBC_UNWIND_END:
+        case XR_RBC_CANCEL_CLEAR: case XR_RBC_UNWIND_END:
             break;
         case XR_RBC_FAIL_STATUS:
             if (!rbc_bits_destination(s,v.a)) return false;
@@ -1072,7 +1072,7 @@ static bool rbc_tracked_task_word(const RbcStringAdmission *s, XrRbcOperands v, 
     switch (v.op) {
     case XR_RBC_TASK_TRACK: case XR_RBC_JMP: case XR_RBC_MOV: case XR_RBC_RELOAD: case XR_RBC_SPILL:
     case XR_RBC_LOADI: case XR_RBC_LOADK: case XR_RBC_OWNER_DROP: case XR_RBC_OWNER_COPY: case XR_RBC_OWNER_EDGE:
-    case XR_RBC_ARITHMETIC_PANIC:
+    case XR_RBC_CANCEL_CLEAR: case XR_RBC_ARITHMETIC_PANIC:
         return true;
     case XR_RBC_TASK_AWAIT:
         return xr_rbc_consuming_await(v.c);
@@ -1113,6 +1113,19 @@ static bool rbc_string_block(RbcStringGraph *g, uint32_t index) {
              * registers as they are before it, except that a failed join has
              * already dropped its group. */
             uint32_t next = pc + 2 < f->code_count ? f->code[pc + 2] : 0;
+            /* A marked scope raise consumes the group and always lands.
+             * The landing still has to retire every captured owner and
+             * close each active callable scope before leaving the frame. */
+            if (v.op == XR_RBC_CANCEL_MARK && pc + 2 < f->code_count &&
+                (xr_rbc_word_op(next) == XR_RBC_SCOPE_RAISE_OPEN || xr_rbc_word_op(next) == XR_RBC_SCOPE_RAISE_DRAINED)) {
+                uint32_t group = (next >> 8) & 255, status = (next >> 16) & 255;
+                if (xr_rbc_word_op(next) == XR_RBC_SCOPE_RAISE_OPEN) {
+                    if (g->work.state[group] != RBC_GROUP_OWNED || g->work.state[status] != RBC_BITS ||
+                        g->work.origin[status] != group + 1) return false;
+                } else if (g->work.state[group] != RBC_GROUP_DRAINED) return false;
+                g->work.state[group] = RBC_EMPTY;
+                return rbc_string_propagate(g, pc + 1, false);
+            }
             if (v.op == XR_RBC_CANCEL_MARK && pc + 2 < f->code_count && xr_rbc_word_op(next) == XR_RBC_SCOPE_JOIN) {
                 uint32_t group = (next >> 8) & 255;
                 if (g->work.state[group] != RBC_GROUP_OWNED) return false;

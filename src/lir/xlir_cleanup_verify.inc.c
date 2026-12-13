@@ -461,22 +461,6 @@ static bool lir_cleanup_forwarded(const XrLirFunctionData *f, const LirGraph *g,
     return found;
 }
 
-/* A completed read may retire the forwarded Pipe independently of the new
- * byte owner. The original field receiver and the incoming argument agree. */
-static bool lir_cleanup_read_receiver_drop(const XrLirFunctionData *f, const LirGraph *g,
-    uint32_t block, const XrLirInstructionView *operation) {
-    uint32_t pred = g->offsets[block];
-    if (operation->op != XR_LIR_VALUE_DROP || g->offsets[block + 1] - pred != 1) return false;
-    const XrLirInstructionView *read = lir_terminator(f, g->predecessors[pred]);
-    if (read->op != XR_LIR_CHECKED_PIPE_READ || read->edges[0].target != block + 1) return false;
-    const XrLirValueData *owner = &f->values[operation->operands[0] - 1];
-    if (!owner->parameter || owner->block != block + 1 || !owner->instruction ||
-        owner->instruction - 1 >= read->edges[0].argument_count) return false;
-    const XrLirInstructionView *field = xr_lir_internal_value_definition(f, read->operands[0]);
-    return field && field->op == XR_LIR_CLASS_FIELD &&
-        field->operands[0] == read->edges[0].arguments[owner->instruction - 1];
-}
-
 /* Checked synchronous calls reserve their complete value frame at entry. */
 static bool lir_cleanup_capture_frame(const XrLirFunctionData *f, const LirGraph *g, uint32_t block) {
     while (block != g->entry) {
@@ -548,21 +532,12 @@ static bool lir_cleanup_checked_projection(const XrLirModule *m, const XrLirFunc
         begin = g->offsets[block];
         if (g->offsets[block + 1] - begin != 1) return false;
         const XrLirInstructionView *origin = lir_terminator(f, g->predecessors[begin]);
-        if ((origin->op != XR_LIR_CHECKED_PIPE_CALL && origin->op != XR_LIR_CHECKED_PIPE_READ &&
-             origin->op != XR_LIR_CHECKED_EXEC_SPAWN &&
-             !(unwrap && origin->op == XR_LIR_CHECKED_EXEC_PIPE_OPEN)) ||
-            origin->edges[0].target != block + 1) return false;
+        if (origin->op != XR_LIR_CHECKED_PIPE_CALL || origin->edges[0].target != block + 1) return false;
         uint32_t tested = 1;
         for (uint32_t i = 0; i + 1 < body->instruction_count; ++i) {
             const XrLirInstructionView *instruction = &body->instructions[i].view;
             if (instruction == condition || instruction == tag || instruction == constant) ++tested;
-            else if (origin->op == XR_LIR_CHECKED_EXEC_SPAWN && instruction->op == XR_LIR_STRING_DROP) {
-                /* The success edge may retire the now-unused command owner. */
-                const XrLirValueData *command = &f->values[instruction->operands[0] - 1];
-                if (!command->parameter || command->block != block + 1 || !command->instruction ||
-                    command->instruction > origin->edges[0].argument_count ||
-                    origin->edges[0].arguments[command->instruction - 1] != origin->operands[0]) return false;
-            } else if (!lir_cleanup_read_receiver_drop(f, g, block, instruction)) return false;
+            else return false;
         }
         return tested == (constant ? 4u : 2u);
     }
@@ -625,18 +600,25 @@ static bool lir_cleanup_capture_some(const XrLirModule *m, const XrLirFunctionDa
         ret->operand_count == 1 && ret->operands[0] == operation->result;
 }
 
-/* Returning a snapshot retains it after the last logical lock release.
- * Keep only the exact result that the ordinary return will transfer. */
-static bool lir_cleanup_snapshot_return(const XrLirBlockData *block, uint32_t i) {
-    if (i < 2 || i + 1 >= block->instruction_count) return false;
-    const XrLirInstructionView *read = &block->instructions[i - 2].view;
-    const XrLirInstructionView *release = &block->instructions[i - 1].view;
+/* After the final cleanup, a return can acquire its result owner or
+ * widen the replaced error. Neither operation may feed another use. */
+static bool lir_cleanup_prepare_return(const XrLirBlockData *block, uint32_t i) {
+    if (!i || i + 1 >= block->instruction_count) return false;
+    const XrLirInstructionView *before = &block->instructions[i - 1].view;
     const XrLirInstructionView *hold = &block->instructions[i].view;
     const XrLirInstructionView *ret = &block->instructions[block->instruction_count - 1].view;
-    return read->op == XR_LIR_GUARDED_CLASS_SLOT_READ && release->op == XR_LIR_CALL &&
-        release->callee == read->callee && (hold->op == XR_LIR_STRING_RETAIN || hold->op == XR_LIR_ARRAY_RETAIN) &&
-        hold->type == read->type && hold->operands[0] == read->result && ret->op == XR_LIR_RET && ret->operand_count == 1 &&
-        ret->operands[0] == hold->result;
+    if (hold->operand_count != 1 || ret->operand_count != 1 || ret->operands[0] != hold->result) return false;
+    if (hold->op == XR_LIR_SUM_WIDEN) {
+        if (before->op != XR_LIR_REPLACED_ERROR_LEAVE || ret->op != XR_LIR_RETURN_ERROR) return false;
+        uint32_t enter = i - 1;
+        while (enter && block->instructions[enter - 1].view.op == XR_LIR_CALL) --enter;
+        if (!enter || enter == i - 1) return false;
+        const XrLirInstructionView *save = &block->instructions[enter - 1].view;
+        return save->op == XR_LIR_REPLACED_ERROR_ENTER && save->operand_count == 1 &&
+            save->operands[0] == hold->operands[0];
+    }
+    return before->op == XR_LIR_CALL && ret->op == XR_LIR_RET &&
+        (hold->op == XR_LIR_STRING_RETAIN || hold->op == XR_LIR_ARRAY_RETAIN);
 }
 /* A failure landing runs its cleanups between UNWIND_BEGIN and UNWIND_END,
  * which skip them for a fatal status; no other block may. */
@@ -711,7 +693,7 @@ static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f, 
                 /* The cleanups an error's propagation ran have ended. */
                 if (!lir_cleanup_retirement(call->op) &&
                     call->op != XR_LIR_REPLACED_ERROR_LEAVE &&
-                    !(phase == CLEANUPS && !*frontier && lir_cleanup_snapshot_return(block, i))) return false;
+                    !(!landing && !*frontier && lir_cleanup_prepare_return(block, i))) return false;
                 phase = RETIREMENT;
             } else if (*frontier && !f->cleanup_owner && lir_task_scope_frontier(m,f,owner,*frontier) &&
                 (lir_scope_callable_marker(call) || call->op == XR_LIR_SCOPE_BEGIN || call->op == XR_LIR_CHANNEL_SEND ||
@@ -733,13 +715,9 @@ static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f, 
                     call->op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || call->op == XR_LIR_TASK_GUARDED_I64) &&
                     *frontier && !f->cleanup_owner) {
                 continue;
-            } else if (guarded && i + 1 == count && call->op == XR_LIR_CLASS_FIELD &&
-                       block->instructions[count].view.op == XR_LIR_CHECKED_PIPE_READ) {
-                const XrLirInstructionView *read = &block->instructions[count].view;
-                if (read->operands[0] != call->result || call->bits ||
-                    !xr_lir_sys_pipe_class(m, f->values[call->operands[0] - 1].type)) return false;
             } else if (f->cleanup_owner && !*frontier &&
                 (call->op == XR_LIR_GO || call->op == XR_LIR_TASK_RELEASE || call->op == XR_LIR_THREAD_JOIN ||
+                    call->op == XR_LIR_TASK_YIELD ||
                     (call->op == XR_LIR_SLEEP && !call->operand_count))) {
                 /* A join raises its body's panic from the cleanup as an await does. */
                 continue;
@@ -756,7 +734,6 @@ static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f, 
             } else if (guarded && xr_lir_internal_suspend_point(call->op) && !lir_cleanup_nopanic(m, f, call) &&
                 !lir_cleanup_capture_transfer(m, f, g, (uint32_t)(block - f->blocks), call) &&
                 !lir_cleanup_checked_projection(m, f, g, (uint32_t)(block - f->blocks), call) &&
-                !lir_cleanup_read_receiver_drop(f, g, (uint32_t)(block - f->blocks), call) &&
                 !lir_cleanup_capture_some(m, f, g, (uint32_t)(block - f->blocks), call) &&
                 !lir_directory_nopanic_name(m, f, names, (uint32_t)(block - f->blocks), call) &&
                 !lir_transparent_frontier(m, owner, *frontier)) return false;
@@ -773,7 +750,10 @@ static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f, 
             if ((!endpoint && target->parameter_types[a] != XR_LIR_STRING && target->parameter_types[a] != XR_LIR_ARRAY) ||
                 !lir_cleanup_forwarded(f, g, call->operands[a], registration->captures[a], endpoint)) return false;
         }
-        if (lir_cleanup_pipe_closer(target)) {
+        /* A cancellable caller runs the physical close as an ordinary
+         * cleanup, on both the normal and the status path. Only a checked
+         * operation with its own pending witness needs a pipe exit. */
+        if (!f->may_cancel && lir_cleanup_pipe_closer(target)) {
             if (directory_closed || ordinary_cleanup) return false;
             pipe_cleanup = true;
         } else {
@@ -836,14 +816,13 @@ static bool lir_cleanup_invoke_shape(const XrLirModule *m, const XrLirFunctionDa
     if (first->op == XR_LIR_REPLACED_ERROR_ENTER && failure->instruction_count > 1)
         first = &failure->instructions[1].view;
     if (call->type == XR_LIR_STRING) {
-        /* The owned result is delivered solely to the same-scope normal
-         * receiver. The separate dispatch carries no result through an
-         * unwind. The ordinary owner verifier checks its move or drop. */
+        /* The same-scope normal receiver owns the String. A non-cancellable
+         * callee sends its business error directly to the handler. */
         uint32_t normal = call->edges[0].target;
         const XrLirBlockData *success = &f->blocks[normal - 1];
-        if (!f->may_cancel || !call->callee || call->callee > m->function_count ||
-            !m->functions[call->callee - 1].may_cancel ||
-            !xr_lir_invoke_dispatch(f, call->edges[1].target) ||
+        if (!call->callee || call->callee > m->function_count) return false;
+        bool cancellable = m->functions[call->callee - 1].may_cancel;
+        if ((cancellable && !f->may_cancel) || cancellable != xr_lir_invoke_dispatch(f, call->edges[1].target) ||
             lir_cleanup_frontier(f, normal) != frontier || !success->parameter_count ||
             f->values[success->parameters[0] - 1].type != XR_LIR_STRING) return false;
     } else if (call->type != XR_LIR_UNIT && !lir_cleanup_scalar(call->type)) return false;
@@ -1275,7 +1254,7 @@ static uint32_t lir_scope_pipe_chain(const XrLirModule *m, const XrLirFunctionDa
     uint32_t pipe = group->frontier;
     for (uint32_t count = 0; count < 2; ++count) {
         const XrLirCleanupBlock *registration = lir_cleanup_registration(m,owner,pipe);
-        if (!registration || f->may_cancel != m->functions[pipe - 1].may_cancel ||
+        if (!registration || m->functions[pipe - 1].may_cancel ||
             !xr_lir_internal_pipe_closer(&m->functions[pipe - 1])) return 0;
         pipe = registration->frontier;
     }
@@ -1681,19 +1660,6 @@ static bool lir_cleanup_landed_paths(const XrLirModule *m, const XrLirFunctionDa
                 }
                 if (scoped && !scope_pipe) return false;
             }
-            if (term->op == XR_LIR_CHECKED_PIPE_READ) {
-                const XrLirCleanupBlock *registration = lir_cleanup_registration(m, owner, from);
-                const XrLirInstructionView *token = xr_lir_internal_value_definition(f, term->operands[0]);
-                if (!registration || registration->frontier || !lir_cleanup_pipe_closer(&m->functions[from - 1]) ||
-                    block->instruction_count < 2 || token != &block->instructions[block->instruction_count - 2].view ||
-                    token->op != XR_LIR_CLASS_FIELD || token->bits ||
-                    !xr_lir_sys_pipe_class(m, f->values[token->operands[0] - 1].type)) return false;
-                /* The published module capability is supplied by the caller;
-                 * only explicit guest arguments participate in this guard. */
-                uint32_t arguments = xr_lir_worker_arguments(f->parameter_count, f->parameter_types);
-                for (uint32_t p = 0; p < arguments; ++p)
-                    if (f->parameter_types[p] != XR_LIR_I64) return false;
-            }
             if (term->op == XR_LIR_CHECKED_STRING_RECV) {
                 const XrLirCleanupBlock *registration = lir_cleanup_registration(m, owner, from);
                 if (!registration || registration->frontier ||
@@ -1824,7 +1790,7 @@ static bool lir_cleanup_may_fail_task(const XrLirFunctionData *body) {
     for (uint32_t b = 0; b < body->block_count; ++b)
         for (uint32_t i = 0; i < body->blocks[b].instruction_count; ++i) {
             XrLirOp op = body->blocks[b].instructions[i].view.op;
-            if (op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT ||
+            if (op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT || op == XR_LIR_TASK_YIELD ||
                 (op == XR_LIR_SLEEP && !body->blocks[b].instructions[i].view.operand_count) ||
                 op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || op == XR_LIR_THREAD_JOIN || xr_lir_task_timeout(op)) return true;
         }
@@ -1922,60 +1888,6 @@ static bool lir_cleanup_private_children(const XrLirModule *m, const XrLirFuncti
     return true;
 }
 
-
-static bool lir_exec_spawn_intrinsic(const XrLirModule *m, uint32_t id) {
-    const XrLirArrayIntrinsic *array = xr_lir_internal_array_intrinsic(m, id);
-    if (array && array->operation == XR_LIR_ARRAY_OP_NEW && array->result_element == XR_LIR_STRING) return true;
-    for (uint32_t i = 0; i < m->intrinsic_count; ++i) {
-        const XrLirIntrinsic *op = &m->intrinsics[i];
-        if (op->id == id)
-            return xr_lir_map_is_snapshot(op->operation) && xr_lir_map_intrinsic_valid(m, op) &&
-                op->parameters[0] == XR_LIR_MAP_STRING_STRING;
-    }
-    return false;
-}
-
-/* The launch body may fail, but the execution guard cannot park it. Verify
- * its closed, synchronous operations before giving it a pending cause slot. */
-static bool lir_exec_spawn_calls(const XrLirModule *m, uint32_t function, uint32_t depth,
-    uint32_t *remaining, unsigned *providers) {
-    const XrLirFunctionData *f = &m->functions[function - 1];
-    if (depth == 16 || f->kind != XR_LIR_FUNCTION_DEFINITION || f->error || f->initializer_module ||
-        f->closure.callable || f->generator || f->cleanup_owner || f->has_cleanups ||
-        f->consumed_parameter_count) return false;
-    for (uint32_t b = 0; b < f->block_count; ++b) {
-        for (uint32_t i = 0; i < f->blocks[b].instruction_count; ++i) {
-            if (!*remaining) return false;
-            --*remaining;
-            const XrLirInstructionView *op = &f->blocks[b].instructions[i].view;
-            switch (op->op) {
-            case XR_LIR_CONST: case XR_LIR_ICMP: case XR_LIR_BR: case XR_LIR_CONDBR: case XR_LIR_RET:
-            case XR_LIR_NULLABLE_NONE: case XR_LIR_NULLABLE_SOME: case XR_LIR_NULLABLE_IS_SOME:
-            case XR_LIR_NULLABLE_UNWRAP: case XR_LIR_RECORD_NEW: case XR_LIR_RECORD_FIELD:
-            case XR_LIR_CLASS_NEW: case XR_LIR_CLASS_FIELD: case XR_LIR_VALUE_RETAIN: case XR_LIR_VALUE_DROP:
-            case XR_LIR_STRING_LITERAL: case XR_LIR_STRING_EQUAL: case XR_LIR_STRING_RETAIN: case XR_LIR_STRING_DROP:
-            case XR_LIR_ARRAY_RETAIN: case XR_LIR_ARRAY_DROP: case XR_LIR_MAP_DROP:
-                break;
-            case XR_LIR_HOST_EXEC_SHELL_SPAWN:
-                *providers |= 1u;
-                break;
-            case XR_LIR_HOST_PROCESS_SPAWN:
-                *providers |= 2u;
-                break;
-            case XR_LIR_CALL_INTRINSIC:
-                if (!lir_exec_spawn_intrinsic(m, op->intrinsic)) return false;
-                break;
-            case XR_LIR_CALL:
-                if (!lir_exec_spawn_calls(m, op->callee, depth + 1, remaining, providers)) return false;
-                break;
-            default:
-                return false;
-            }
-        }
-    }
-    return true;
-}
-
 static XrLirStatus lir_cleanup_call_targets(const XrLirModule *m, XrLirDiagnostic *d) {
     uint8_t *task_roles = NULL;
     LirCleanupCallProof *child_proofs = NULL;
@@ -2000,15 +1912,6 @@ static XrLirStatus lir_cleanup_call_targets(const XrLirModule *m, XrLirDiagnosti
                     "checked Pipe call must return its provider endpoints in the new Pipe",
                     f + 1, b + 1, block->instruction_count, &term->source);
                 break;
-            }
-            if (term->op == XR_LIR_CHECKED_EXEC_SPAWN) {
-                uint32_t remaining = 1024;
-                unsigned providers = 0;
-                if (!lir_exec_spawn_calls(m, term->callee, 0, &remaining, &providers) || providers != 3u) {
-                    status = xr_lir_internal_error(d, "checked exec spawn requires its synchronous host launch body",
-                        f + 1, b + 1, block->instruction_count, &term->source);
-                    break;
-                }
             }
             bool unwinding = false;
             for (uint32_t i = 0; task_roles && i + 1 < block->instruction_count; ++i) {

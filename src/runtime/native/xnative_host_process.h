@@ -26,7 +26,6 @@ typedef struct XrtHostProcessRequest {
 
 typedef struct XrtHostProcessStart {
     XrOsIoStatus status;
-    XrtTaskResult cancelled;
     int64_t token;
 } XrtHostProcessStart;
 

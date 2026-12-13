@@ -251,6 +251,11 @@ static void c_task_array_call(LirC *c, const XrLirInstructionView *v,
         c_text(c, ", ");
         c_value(c, v->operands[1]);
         c_text(c, ", &xrl_task);");
+        c_format(c, " if (xrl_status == XRT_MANAGED_BOUNDS) xrt_fatal_index(%s, %u, ", c_exec(c), source);
+        c_value(c, v->operands[1]);
+        c_text(c, ", (uint64_t)xrt_native_task_array_length(");
+        c_value(c, v->operands[0]);
+        c_format(c, ", %u));", source);
         c_task_array_failed(c, source);
         c_format(c, " v%u = xrl_task; }\n", v->result);
     } else if (op == XR_LIR_ARRAY_OP_LEN) {
@@ -477,16 +482,8 @@ static void c_array_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
             c_leave_pending(c, "    ");
             return;
         }
-        if (v->bits == XR_LIR_MANAGED_PIPE_CALL || v->bits == XR_LIR_MANAGED_PIPE_ROOT ||
-            v->bits == XR_LIR_MANAGED_PIPE_READ) {
+        if (v->bits == XR_LIR_MANAGED_PIPE_CALL || v->bits == XR_LIR_MANAGED_PIPE_ROOT) {
             c_text(c, "    xrt_fail_pipe_call(");
-            c_value(c, v->operands[0]);
-            c_text(c, ");\n");
-            c_leave_pending(c, "    ");
-            return;
-        }
-        if (v->bits == XR_LIR_MANAGED_PIPE_OPEN) {
-            c_text(c, "    xrt_native_pipe_open_failure(");
             c_value(c, v->operands[0]);
             c_text(c, ");\n");
             c_leave_pending(c, "    ");

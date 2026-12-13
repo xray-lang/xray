@@ -78,6 +78,27 @@ def main():
             assert result.returncode == 0 and not result.stderr, (options, result)
             assert result.stdout == expected.encode() * 2, (options, result.stdout)
 
+        # A roaming root resumes on a worker but owns its uncaught error.
+        # Render the retained snapshot after the program and VM frames retire.
+        path = root / 'resumed-root.xr'
+        path.write_text("""import time
+enum Failure { Bad { text: string, number: i64 } }
+fn resume(prefix: string) throws(Failure) {
+    const text = prefix + "-owner"
+    defer { print("retire") }
+    time.sleep(2)
+    throw Failure.Bad { text: text, number: 42 }
+}
+resume("root")
+""", encoding='utf-8')
+        for options in ([], ['--optimize']):
+            command = [args.driver, str(path), '--stdlib', str(stdlib), *options]
+            result = subprocess.run([*command, '--root-roams', '1'], capture_output=True, timeout=15)
+            assert (result.returncode, result.stdout, result.stderr) == (0, b'', b''), (options, result)
+            result = subprocess.run([*command, '--hosted'], capture_output=True, timeout=15)
+            assert (result.returncode, result.stdout, result.stderr.splitlines()) == (
+                1, b'retire\n', [b'[Uncaught Error] Failure.Bad("root-owner", 42)']), (options, result)
+
         time_library = stdlib / 'time/time.xr'
         time_bytes = time_library.read_bytes()
         path = root / 'time.xr'

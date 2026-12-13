@@ -1969,6 +1969,7 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
     case XR_LIR_TASK_WAIT_RESULT:
         return rbc_lir_await_mark(c, i) &&
             rbc_lir_emit(c, XR_RBC_TASK_AWAIT, 0, c->slots[i->operands[0]], XR_RBC_AWAIT_COMPLETION, 0) &&
+            (c->cancel_mark == SIZE_MAX || rbc_lir_emit(c, XR_RBC_CANCEL_CLEAR, 0, 0, 0, 0)) &&
             rbc_lir_edge(c, i->edges[0], 1) && rbc_lir_await_landing(c, i);
     case XR_LIR_TASK_AWAIT:
         return rbc_lir_await_mark(c, i) && rbc_lir_task_await(c, i) && rbc_lir_await_landing(c, i);
@@ -2640,7 +2641,7 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
             c->diagnostic->block = block.id;
             c->diagnostic->instruction = n + 1;
             rbc_lir_error(c->diagnostic, XR_RBC_COMPILE_OK, "", i.source);
-            bool close = false, cleanup = rbc_lir_cleanup_call(c, &i);
+            bool close = false, cleanup = rbc_lir_cleanup_call(c, &i), marked = false;
             if (c->view.may_cancel && n + 1 < bv.instruction_count) {
                 XrLirInstructionView status;
                 xr_lir_instruction_view(c->input, block, n + 1, &status);
@@ -2648,6 +2649,7 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
                     if (c->cancel_mark != SIZE_MAX)
                         return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "failure point lost its status check");
                     c->cancel_mark = c->code_count + 1;
+                    marked = true;
                     c->cancel_masked = cleanup;
                     if (!rbc_lir_emit(c, XR_RBC_CANCEL_MARK, 0, 0, 0, 0) || !rbc_lir_emit(c, XR_RBC_JMP, 0, 0, 0, 0))
                         return false;
@@ -2671,6 +2673,10 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
             if (!rbc_lir_memo_open(c, block, n, &bv, &i, &close) ||
                 (cleanup && !rbc_lir_emit(c, XR_RBC_TASK_MASK_CLEANUP, 0, 0, 0, 0)) ||
                 !rbc_lir_spilled_instruction(c, &i) ||
+                /* Some operations span several words or a parked call. Only
+                 * normal completion passes this point. A cancellation takes
+                 * and clears the mark directly in rbc_fail_resume. */
+                ((marked || group) && !rbc_lir_emit(c, XR_RBC_CANCEL_CLEAR, 0, 0, 0, 0)) ||
                 (cleanup && !rbc_lir_emit(c, XR_RBC_TASK_RESTORE_CLEANUP, 0, 0, 0, 0)) ||
                 (close && !rbc_lir_memo_close(c))) return false;
         }

@@ -58,11 +58,19 @@ static void verify_adoption(XrtManagedStatus failure) {
         atomic_load(&state->watch1->references) != (adopt_mode == 2 ? 3 : 2)) abort();
     if (fputc('V', stderr) == EOF || fflush(stderr)) abort();
 }
+#define xrt_fatal_index(exec, site, index, length) do { \
+    const XrtSourceLocation *at = xrt_execution_location(site); \
+    if (!at || at->line != 9 || at->column != 5 || at->end_line != 9 || at->end_column != 5 || \
+        (index) != INT64_MAX || (length) != 2) abort(); \
+    verify_adoption(XRT_MANAGED_BOUNDS); \
+    xrt_fatal_index((exec), (site), (index), (length)); \
+} while (0)
 #define xrt_fatal_managed(exec, status, site) do { \
     verify_adoption(status); \
     xrt_fatal_managed((exec), (status), (site)); \
 } while (0)
 ''' + emitted + r'''
+#undef xrt_fatal_index
 #undef xrt_fatal_managed
 int main(int argc, char **argv) {
     if (argc != 2 || argv[1][0] < '0' || argv[1][0] > '3' || argv[1][1]) abort();

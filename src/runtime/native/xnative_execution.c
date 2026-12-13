@@ -68,7 +68,7 @@ typedef struct XrtExecutionBinding {
     bool pipe_pending;
     XrtValueRoot *strings;
     const XrtHostExecutionControl *host_control;
-    XrtTempFailure *temp;
+    bool host_text;
     XrtScheduler *tasks;
     XrtRootResultGuard *result_guard;
     XrtTestActionDeadline *test_deadline;
@@ -147,7 +147,7 @@ XR_FUNC XrtExecutionLoan xrt_execution_loan_capture(void) {
     const XrtExecutionBinding *binding = current_execution;
     if (!binding || !binding->tasks) return (XrtExecutionLoan){0};
     return (XrtExecutionLoan){.tasks=binding->tasks,.values=binding->tasks->values,
-        .map=binding->map,.host_control=binding->host_control,.temp=binding->temp,
+        .map=binding->map,.host_control=binding->host_control,.host_text=binding->host_text,
         .stdout_guard=xrt_stdout_get_guard()};
 }
 
@@ -158,7 +158,7 @@ XR_FUNC bool xrt_execution_loan_run(const XrtExecutionLoan *loan, struct XrtMana
         "a substitute binds the execution only while it has the lease");
     XrtExecutionBinding binding = {.worker_state=xrt_native_values_worker_state(loan->values),
         .map=loan->map,.failure=failure,.strings=loan->values,
-        .host_control=loan->host_control,.temp=loan->temp,.tasks=loan->tasks};
+        .host_control=loan->host_control,.host_text=loan->host_text,.tasks=loan->tasks};
     const XrtStdoutBinding previous_stdout = xrt_stdout_get_guard();
     const XrtValueBinding previous_values = xrt_value_root_bind((XrtValueBinding){.root=loan->values,
         .sources=loan->map.count,.frames=frames,.metadata=metadata});
@@ -1193,7 +1193,8 @@ XR_FUNC bool xrt_execution_failure_sendable(const XrtExecutionFailure *failure) 
 }
 
 /* Nested TaskResult owners participate in the enclosing publication graph.
- * Visit the active enum slots without independently promoting any references. */
+ * Publication and export from a retiring root both require Sendable. Local
+ * construction and reads never visit or promote the active owner slots. */
 XR_FUNC XrtManagedStatus xrt_error_owners(const XrtExecutionFailure *failure, XrtManagedOwnerVisitor visit,
     void *context) {
     XRT_PROVEN(failure && failure->kind == XRT_FAILURE_UNCAUGHT_ERROR && !failure->replaced,
@@ -1389,36 +1390,15 @@ XR_FUNC void xrt_execution_failure_drop(XrtExecutionFailure *failure) {
     xrt_managed_drop(message);
     error_snapshot_drop(error);
 }
-XR_FUNC bool xrt_temp_failure_take(XrtTempFailure *received, XrtTempFailure *empty) {
-    if (!received || !received->owner || !empty || empty->owner) return false;
-    *empty = *received;
-    received->owner = NULL;
-    return true;
-}
-/* The receiver belongs to the root's thread: with a scheduler, other
- * runners only test whether a rollback failure has claimed it. */
-static bool temp_receiver_taken(const XrtExecutionBinding *binding) {
-    return binding->tasks ? atomic_load_explicit(&binding->tasks->temp_claimed, memory_order_acquire) :
-        binding->temp->owner != NULL;
-}
-XR_FUNC XrtHostTempResult xrt_execution_receiving_admission(uint32_t source_id) {
+XR_FUNC bool xrt_execution_has_host_text(uint32_t source_id) {
     const XrtExecutionBinding *binding = current_execution;
-    if (!binding || !binding->temp) return (XrtHostTempResult){.host=XR_OS_IO_UNSUPPORTED};
-    XRT_PROVEN(source_id <= binding->map.count, "a receiving operation names a source of its execution");
-    /* A rollback failure on another runner has already claimed the receiver:
-     * the execution is ending and nothing more is received. */
-    if (temp_receiver_taken(binding)) return (XrtHostTempResult){.managed=XRT_MANAGED_CLOSED};
-    return (XrtHostTempResult){0};
+    XRT_PROVEN(!binding || source_id <= binding->map.count, "a host text operation names the active map");
+    (void)source_id;
+    return binding && binding->host_text;
 }
 XR_FUNC XrtStatus xrt_execution_link_result(XrtExec *exec, const XrtManagedHeader *path, bool follow,
     uint32_t source_id, XrtManagedHeader **empty) {
-    XrtHostTempResult admitted = xrt_execution_receiving_admission(source_id);
-    if (admitted.managed != XRT_MANAGED_OK)
-        xrt_fatal_managed(exec, admitted.managed, source_id);
-    /* An absent receiving binding has no place to publish a present answer,
-     * so the query must not run at all. The caller reports the missing
-     * binding rather than the host's empty optional. */
-    if (admitted.host != XR_OS_IO_OK) xrt_fatal_status(exec, XR_XIR_VALUE_UNSUPPORTED, source_id);
+    if (!xrt_execution_has_host_text(source_id)) xrt_fatal_status(exec, XR_XIR_VALUE_UNSUPPORTED, source_id);
     XrtHostLinkResult result = xrt_host_link_text_publish(path, follow, source_id, empty);
     if (exec->status != XRT_STATUS_OK) return exec->status;
     if (result.managed != XRT_MANAGED_OK) xrt_fatal_managed(exec, result.managed, source_id);
@@ -1429,27 +1409,10 @@ XR_FUNC XrtStatus xrt_execution_link_result(XrtExec *exec, const XrtManagedHeade
     return XRT_STATUS_OK;
 }
 
-XR_FUNC XR_NORET void xrt_fatal_temp_take(XrtExec *exec, XrtTempFailure *owned) {
-    XrtExecutionBinding *binding = exec_binding(exec);
-    XR_CHECK(binding && binding->temp &&
-        owned && owned->owner && !owned->result.present && owned->result.rollback != XR_OS_IO_OK &&
-        owned->source_id <= binding->map.count,
-        "the synchronous temporary-path leaf transfers to its admitted receiving binding");
-    XrtScheduler *tasks = binding->tasks;
-    if (tasks && atomic_exchange_explicit(&tasks->temp_claimed, true, memory_order_acq_rel)) {
-        /* Another task's rollback failure already ends the execution; this
-         * one's retry follows it to the receiver, and this task fails. */
-        xrt_sched_lock(tasks);
-        xrt_host_temp_chain(&tasks->temp_orphans, owned->owner);
-        xrt_sched_unlock(tasks);
-        owned->owner = NULL;
-        xrt_fatal_value(exec, (XrtValueFailure){.status=xrt_host_io_failure(owned->result.rollback),
-            .source_id=owned->source_id});
-    }
-    XR_CHECK(!binding->temp->owner, "the receiver takes one rollback failure");
-    *binding->temp = *owned;
-    owned->owner = NULL;
-    execution_fatal(exec, (XrtExecutionFailure){.kind=XRT_FAILURE_TEMP, .temp_source=owned->source_id});
+XR_FUNC XR_NORET void xrt_fatal_temp(XrtExec *exec, uint32_t source_id) {
+    XR_CHECK(exec && exec_binding(exec)->host_text && source_id <= exec_binding(exec)->map.count,
+        "a failed rollback belongs to its admitted host operation");
+    execution_fatal(exec, (XrtExecutionFailure){.kind=XRT_FAILURE_TEMP, .temp_source=source_id});
 }
 XR_FUNC const XrtSourceLocation *xrt_execution_location(uint32_t source_id) {
     const XrtExecutionBinding *binding = current_execution;
@@ -1477,12 +1440,9 @@ XRAY_API XrtStatus xrt_assert_check(XrtExec *exec, uint8_t condition, const XrtS
     if (!xrt_managed_retain(owned)) xrt_fatal_managed(exec, XRT_MANAGED_REFCOUNT, source_id);
     xrt_fatal_message_take(exec, &owned, 445, source_id);
 }
-XR_FUNC XR_NORET void xrt_fatal_index(XrtExec *exec, uint32_t source_id, int64_t index, uint64_t length) {
+XRT_API_NORET void xrt_fatal_index(XrtExec *exec, uint32_t source_id, int64_t index, uint64_t length) {
     execution_fatal(exec, (XrtExecutionFailure){.kind=XRT_FAILURE_TYPED_PANIC,
         .detail.panic={.code=430,.source_id=source_id,.index=index,.length=length,.has_bounds=true}});
-}
-XRT_API_NORET void xrt_fatal_bounds(XrtExec *exec, uint32_t source_id) {
-    xrt_fatal_value(exec, (XrtValueFailure){.status=XR_XIR_VALUE_BOUNDS,.source_id=source_id});
 }
 
 /* Only roots that can schedule work reference this lifecycle. Keeping
@@ -1498,7 +1458,7 @@ typedef struct XrtExecutionHooks {
     const XrtTaskRuntime *runtime;
     XrtMetadataCloser close_metadata;
     const XrtHostExecutionControl *control;
-    XrtTempFailure *temp;
+    bool host_text;
     const XrtTestRetirementHook *retirement;
     XrtRootResultGuard *result_guard;
     XrtTestActionOptions test_budget;
@@ -1511,11 +1471,27 @@ static XrtTestActionDeadline *current_test_deadline(void) {
         ? binding->test_deadline : NULL;
 }
 
-static void test_deadline_observe(XrtTestActionDeadline *deadline, uint32_t source_id, uint64_t now) {
+static uint64_t test_deadline_elapsed(const XrtTestActionDeadline *deadline, uint32_t source_id, uint64_t now) {
     if (!now || now > INT64_MAX || now < deadline->started_ns) {
         execution_fatal(xrt_exec_current(), (XrtExecutionFailure){.kind=XRT_FAILURE_HOST_CLOCK,
             .detail.clock={3, source_id, now > INT64_MAX ? XRT_CLOCK_OUT_OF_RANGE : XRT_CLOCK_READ_FAILED}});
-    } else if (now - deadline->started_ns >= deadline->duration_ns) {
+    }
+    return now - deadline->started_ns;
+}
+
+XR_FUNC int64_t xrt_test_action_deadline_delay(int64_t milliseconds, uint32_t source_id) {
+    const XrtTestActionDeadline *deadline = current_test_deadline();
+    if (!deadline || !deadline->started_ns || deadline->pending.kind ||
+        xrt_sched_cancel_masked(current_execution->tasks)) return milliseconds;
+    uint64_t elapsed = test_deadline_elapsed(deadline, source_id, xr_time_monotonic_ns());
+    if (elapsed >= deadline->duration_ns) return 0;
+    /* Round up so the timer never resumes early at a fractional millisecond. */
+    uint64_t remaining = (deadline->duration_ns - elapsed + UINT64_C(999999)) / UINT64_C(1000000);
+    return milliseconds > (int64_t)remaining ? (int64_t)remaining : milliseconds;
+}
+
+static void test_deadline_observe(XrtTestActionDeadline *deadline, uint32_t source_id, uint64_t now) {
+    if (test_deadline_elapsed(deadline, source_id, now) >= deadline->duration_ns) {
         deadline->pending = (XrtExecutionFailure){.kind=XRT_FAILURE_TEST_TIMEOUT,
             .detail.test_timeout_source=source_id};
     }
@@ -1578,7 +1554,7 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
     XrtExecutionBinding binding = {
         .worker_state=xrt_native_values_worker_state(strings), .map = *map, .previous = current_execution,
         .failure = failure,  .strings = strings,
-        .host_control = hooks.control, .temp = hooks.temp, .tasks = tasks,
+        .host_control = hooks.control, .host_text = hooks.host_text, .tasks = tasks,
         .result_guard = hooks.result_guard, .test_deadline = deadline, .root_driver = true};
     bind_execution(&binding);
     const XrtValueBinding previous_strings = xrt_value_root_bind((XrtValueBinding){.root=strings,.sources=map->count});
@@ -1606,38 +1582,26 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
         result = XRT_EXECUTION_FAILURE;
     }
     if (hooks.runtime) hooks.runtime->dispose(tasks);
-    /* Every runner has left: later rollback failures follow the first. */
-    if (tasks->temp_orphans) {
-        XR_CHECK(hooks.temp && hooks.temp->owner, "later rollback failures follow the first");
-        xrt_host_temp_chain(&hooks.temp->owner, tasks->temp_orphans);
-        tasks->temp_orphans = NULL;
-    }
-    /* The guarded result and a panic message outlive this execution, which
-     * releases its immortal objects when its root and state retire. Every
-     * other task has finished, so ordinary copies replace them in place. A
-     * result that cannot be made independent is dropped while they live. */
+    /* All tasks have finished. Replace immortal objects in outgoing values
+     * before retiring their root. An allocation failure cannot escape as
+     * an ordinary guest failure or leave literal storage pinned. */
     XrtManagedStatus thawed = XRT_MANAGED_OK;
     if (hooks.result_guard && hooks.result_guard->owner) {
         thawed = xrt_managed_thaw(hooks.result_guard->owner);
-        if (thawed != XRT_MANAGED_OK) drop_guarded_result(&hooks);
     } else if (hooks.result_guard && hooks.result_guard->json_plan && *hooks.result_guard->json_plan) {
         if (result == XRT_EXECUTION_COMPLETED)
             thawed = xrt_value_thaw_json_result(*hooks.result_guard->json_plan, hooks.result_guard->json_value);
-        if (result != XRT_EXECUTION_COMPLETED || thawed != XRT_MANAGED_OK) drop_guarded_result(&hooks);
+        else drop_guarded_result(&hooks);
     }
     if (thawed == XRT_MANAGED_OK && result == XRT_EXECUTION_FAILURE)
         thawed = xrt_execution_failure_thaw(failure);
+    if (thawed == XRT_MANAGED_OK && hooks.result_guard && hooks.result_guard->input)
+        thawed = xrt_managed_thaw(hooks.result_guard->input);
     if (thawed != XRT_MANAGED_OK) {
-        xrt_execution_failure_drop(failure);
-        *failure = (XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,
-            .detail.value={.status=xrt_managed_value_status(thawed)}};
-        result = XRT_EXECUTION_FAILURE;
+        if (result == XRT_EXECUTION_FAILURE) xrt_execution_failure_drop(failure);
+        drop_guarded_result(&hooks);
+        xrt_fatal_managed(&binding.exec, thawed, 0);
     }
-    /* The caller keeps its input whatever the outcome. When it cannot be
-     * thawed, this execution's literals stay allocated so it stays valid. */
-    if (hooks.result_guard && hooks.result_guard->input &&
-        xrt_managed_thaw(hooks.result_guard->input) != XRT_MANAGED_OK)
-        xrt_native_values_pin_literals(strings);
     if (hooks.retirement && hooks.retirement->retiring)
         hooks.retirement->retiring(hooks.retirement->context);
     XrOsIoStatus retired = xrt_value_root_drain_with(strings, hooks.close_metadata);
@@ -1774,25 +1738,11 @@ static bool source_map_valid(const XrtSourceMap *map) {
 }
 
 static bool execution_tracks_live_values(uint32_t flags) {
-    XR_CHECK(!(flags & ~(uint32_t)XRT_EXECUTION_TRACK_LIVE_VALUES),
+    XR_CHECK(!(flags & ~(uint32_t)(XRT_EXECUTION_TRACK_LIVE_VALUES | XRT_EXECUTION_HOST_TEXT)),
         "unknown execution flags");
     return (flags & XRT_EXECUTION_TRACK_LIVE_VALUES) != 0;
 }
 
-XRAY_API void xrt_run_standalone_receiving_temp(const XrtSourceMap *map, XrtSynchronousRoot root,
-    void *context, uint32_t flags, const XrtTaskRuntime *runtime) {
-    XR_CHECK(root && source_map_valid(map), "A receiving standalone root requires a valid prepared map");
-    xrt_io_standalone_begin();
-    XrtValueRoot strings = {.track_live_values=execution_tracks_live_values(flags)};
-    XrtExecutionFailure failure = {0};
-    XrtTempFailure receiver = {0};
-    const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close, .temp=&receiver,
-        .runtime=runtime, .owns_process=true};
-    if (run_bound(map, &failure, root, context, &strings, hooks) == XRT_EXECUTION_FAILURE)
-        native_failure_exit(map, &failure);
-    /* A completed run owns no rollback obligation. */
-    XR_CHECK(!receiver.owner, "a completed standalone run holds no temporary rollback");
-}
 XRAY_API void xrt_run_standalone(const XrtSourceMap *map, XrtSynchronousRoot root, void *context,
     uint32_t flags, const XrtTaskRuntime *runtime) {
     XR_CHECK(root && source_map_valid(map), "A standalone root requires a valid prepared source map");
@@ -1801,7 +1751,7 @@ XRAY_API void xrt_run_standalone(const XrtSourceMap *map, XrtSynchronousRoot roo
     XrtExecutionFailure failure = {0};
     /* A failed drain leaves the handle owned until standalone process exit. */
     const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close,
-        .runtime=runtime, .owns_process=true};
+        .runtime=runtime, .owns_process=true, .host_text=(flags & XRT_EXECUTION_HOST_TEXT) != 0};
     if (run_bound(map, &failure, root, context, &strings, hooks) == XRT_EXECUTION_FAILURE)
         native_failure_exit(map, &failure);
 }
@@ -1841,42 +1791,10 @@ XRAY_API void xrt_run_standalone_state(const XrtSourceMap *map, XrtSynchronousSt
     xrt_native_values_use_state(&values, state, spec->values);
     XrtStateInvocation invocation = {root, context, state};
     const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close,
-        .runtime=runtime, .owns_process=true};
+        .runtime=runtime, .owns_process=true, .host_text=(flags & XRT_EXECUTION_HOST_TEXT) != 0};
     XrtExecutionStatus result = run_bound(map, &failure, state_root_invoke, &invocation, &values, hooks);
     xrt_module_state_drop(&state);
     if (result == XRT_EXECUTION_FAILURE) native_failure_exit(map, &failure);
-}
-
-XRAY_API void xrt_run_standalone_state_receiving_temp(const XrtSourceMap *map, XrtSynchronousStateRoot root,
-    void *context, const XrtModuleLayoutSpec *spec, uint32_t flags, const XrtTaskRuntime *runtime) {
-    XR_CHECK(root && spec && source_map_valid(map), "A receiving state root requires a prepared map and layout");
-    xrt_io_standalone_begin();
-    XrtValueRoot values = {.track_live_values=execution_tracks_live_values(flags)};
-    XrtBillingOwner *billing = NULL;
-    XrtModuleLayout *layout = NULL;
-    XrtModuleState *state = NULL;
-    XrtModuleStatus status = xrt_native_values_prepare(&values, &billing);
-    if (status == XRT_MANAGED_OK)
-        status = xrt_module_layout_new(billing, spec, (XrtManagedLease){0}, &layout);
-    if (status == XRT_MANAGED_OK) status = xrt_module_state_new(layout, billing, &state);
-    xrt_module_layout_drop(&layout);
-    XrtExecutionFailure failure = {0};
-    if (status != XRT_MANAGED_OK) {
-        xrt_module_state_drop(&state);
-        (void)xrt_value_root_drain(&values);
-        failure.kind = XRT_FAILURE_VALUE;
-        failure.detail.value.status = xrt_managed_value_status(status);
-        native_failure_exit(map, &failure);
-    }
-    xrt_native_values_use_state(&values, state, spec->values);
-    XrtStateInvocation invocation = {root, context, state};
-    XrtTempFailure receiver = {0};
-    const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close, .temp=&receiver,
-        .runtime=runtime, .owns_process=true};
-    XrtExecutionStatus result = run_bound(map, &failure, state_root_invoke, &invocation, &values, hooks);
-    xrt_module_state_drop(&state);
-    if (result == XRT_EXECUTION_FAILURE) native_failure_exit(map, &failure);
-    XR_CHECK(!receiver.owner, "a completed standalone run holds no temporary rollback");
 }
 
 XR_FUNC XrtExecutionStatus xrt_run_embedded(const XrtLocationOwner *locations,
@@ -1894,11 +1812,11 @@ static XrtExecutionStatus run_embedded_owned(const XrtLocationOwner *locations,
     XrtExecutionFailure *failure, XrtSynchronousRoot root, void *context, XrtValueRoot *strings,
     XrtExecutionHooks hooks) {
     if (!locations || !failure || !root || !strings || !hooks.close_metadata ||
-        (hooks.control && !hooks.control->current) || (hooks.temp && hooks.temp->owner) ||
+        (hooks.control && !hooks.control->current) ||
         !xrt_native_values_prepared(strings))
         return XRT_EXECUTION_INVALID;
     for (const XrtExecutionBinding *active = current_execution; active; active = active->previous)
-        if (active->strings == strings || (hooks.temp && active->temp == hooks.temp))
+        if (active->strings == strings)
             return XRT_EXECUTION_INVALID;
     XrtSourceMap map = {xrt_locations_get(locations, 1), xrt_locations_count(locations), NULL, 0};
     hooks.runtime = xrt_task_runtime();
@@ -1907,8 +1825,8 @@ static XrtExecutionStatus run_embedded_owned(const XrtLocationOwner *locations,
 
 XR_FUNC XrtExecutionStatus xrt_run_process_owned(const XrtLocationOwner *locations,
     XrtExecutionFailure *failure, XrtSynchronousRoot root, void *context, XrtValueRoot *strings,
-    XrtTempFailure *receiver) {
-    const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close, .temp=receiver,
+    bool host_text) {
+    const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close, .host_text=host_text,
         .owns_process=true};
     return run_embedded_owned(locations, failure, root, context, strings, hooks);
 }
@@ -2135,12 +2053,9 @@ XR_FUNC XrtExecutionStatus xrt_test_session_run_native_with_retirement_hook(XrtT
     uint32_t action, const XrtTestRetirementHook *hook, XrtExecutionFailure *failure) {
     return run_native_test_action(session, action, hook, NULL, failure, NULL);
 }
-XR_FUNC XrtExecutionStatus xrt_run_embedded_receiving_temp(const XrtLocationOwner *locations,
-    XrtExecutionFailure *failure, XrtSynchronousRoot root, void *context, XrtValueRoot *strings,
-    XrtTempFailure *receiver) {
-    if (!receiver) return XRT_EXECUTION_INVALID;
-    const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close,
-        .temp=receiver};
+XR_FUNC XrtExecutionStatus xrt_run_embedded_host_text(const XrtLocationOwner *locations,
+    XrtExecutionFailure *failure, XrtSynchronousRoot root, void *context, XrtValueRoot *strings) {
+    const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close, .host_text=true};
     return run_embedded_owned(locations, failure, root, context, strings, hooks);
 }
 
@@ -2515,9 +2430,12 @@ XRT_API_NORET void xrt_fatal_null_unwrap(XrtExec *exec, uint32_t source_id) {
         .detail.panic=(XrtArithmeticPanic){.code=413, .source_id=source_id}});
 }
 
-XRAY_API bool xrt_range_valid(int64_t start, int64_t end, int64_t length, uint32_t source_id) {
-    if (XR_LIKELY(xr_range_valid(start, end, length))) return true;
-    xrt_fatal_bounds(xrt_exec_current(), source_id);
+XRAY_API void xrt_require_range(int64_t start, int64_t end, int64_t length, uint32_t source_id) {
+    if (XR_LIKELY(xr_range_valid(start, end, length))) return;
+    if (length < 0) xrt_fatal_value(xrt_exec_current(), (XrtValueFailure){.status=XR_XIR_VALUE_BOUNDS,.source_id=source_id});
+    if (start < 0 || start > length) xrt_fatal_index(xrt_exec_current(), source_id, start, (uint64_t)length);
+    if (end < 0 || end > length) xrt_fatal_index(xrt_exec_current(), source_id, end, (uint64_t)length);
+    xrt_fatal_index(xrt_exec_current(), source_id, start, (uint64_t)end);
 }
 
 /* message is process-lifetime text, or NULL for the default of code. */

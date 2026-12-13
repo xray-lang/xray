@@ -167,11 +167,6 @@ struct XrtScheduler {
     uint32_t alive_report_ms;
     /* The entry thread's watch while the end of the program waits. */
     struct XrtAliveWatch *alive;
-    /* Set by the first task whose temporary-path rollback fails, which the
-     * execution's receiver takes. Rollbacks that fail after it wait in
-     * temp_orphans, under the scheduler lock, until the execution ends. */
-    _Atomic(bool) temp_claimed;
-    struct XrtHostTempRetry *temp_orphans;
     uint8_t requested_workers;
     /* When the run names no worker count, the count follows the CPU limit,
      * which cpu_limit reads. The core then makes worker_capacity base

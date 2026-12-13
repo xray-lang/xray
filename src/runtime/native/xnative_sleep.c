@@ -159,6 +159,7 @@ static XrtStatus sleep_task_begin(XrtExec *exec, XrtScheduler *scheduler, int64_
 static XrtStatus sleep_begin(XrtExec *exec, int64_t ms, XrtSleepWait *empty, uint32_t source, bool direct) {
     XRT_PROVEN(empty && !empty->operation && !empty->ready, "a sleep begins on an empty token");
     if (ms < 0 || ms > XRT_TIMER_MAX_DELAY_MS) xrt_fatal_managed(exec, XRT_MANAGED_BOUNDS, source);
+    if (ms) ms = xrt_test_action_deadline_delay(ms, source);
     if (!ms) return XRT_STATUS_OK;
     XrtScheduler *scheduler = xrt_execution_tasks();
     XRT_PROVEN(scheduler && !scheduler->disposing, "a sleep runs in a live scheduler");

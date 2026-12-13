@@ -20,7 +20,14 @@ static void test_raw_range_checks(void) {
             outcome = xr_rbc_execution_run(execution);
             CHECK(outcome && xr_rbc_outcome_status(outcome) == XR_RBC_OK);
         } else {
-            VM_FATAL(xr_rbc_execution_run(execution), VM_VALUE_FAILURE(6, "range.xr:27:3-27:15"));
+            const char *const messages[] = {
+                "[Uncaught Panic] E0430: array index out of range: -1 (length 3)\n",
+                "[Uncaught Panic] E0430: array index out of range: 2 (length 1)\n",
+                "[Uncaught Panic] E0430: array index out of range: 4 (length 3)\n",
+                /* A negative backing length is malformed raw bytecode. */
+                VM_VALUE_FAILURE(6, "range.xr:27:3-27:15")
+            };
+            VM_FATAL(xr_rbc_execution_run(execution), messages[n - 4]);
         }
         xr_rbc_execution_free(&execution); xr_rbc_outcome_free(&outcome);
     }

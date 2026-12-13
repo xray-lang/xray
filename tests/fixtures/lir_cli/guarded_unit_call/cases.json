@@ -16,7 +16,9 @@
     }
   },
   "reject_suspending_predicate": {
-    "lowering_error": ":16:4: suspending guarded predicate is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "true\n",
+    "stderr": ""
   },
   "recovered_string_callback_result": {
     "exit": 0,
@@ -206,7 +208,7 @@
     "c_count": {
       "xrt_native_task_start_caller(": 2,
       "if (child.wait_for) {\n        XrlTaskFrame": 2,
-      "frame = previous; child.drop_frame(child.frame);": 2,
+      "frame = previous; child.drop_frame(child.frame);": 3,
       "xrt_native_task_stage_step(": 0,
       "xrt_native_task_publish_step(": 0
     }
@@ -306,7 +308,7 @@
     "c_count": {
       "xrt_native_guarded_unit_start_caller(": 1,
       "if (child.wait_for) {\n        XrlTaskFrame": 1,
-      "frame = previous; child.drop_frame(child.frame);": 9,
+      "frame = previous; child.drop_frame(child.frame);": 10,
       "xrt_native_task_stage_step(": 0,
       "xrt_native_task_publish_step(": 0
     }
@@ -321,7 +323,7 @@
     "c_count": {
       "xrt_native_guarded_unit_start_caller(": 1,
       "if (child.wait_for) {\n        XrlTaskFrame": 1,
-      "frame = previous; child.drop_frame(child.frame);": 9,
+      "frame = previous; child.drop_frame(child.frame);": 10,
       "xrt_native_task_stage_step(": 0,
       "xrt_native_task_publish_step(": 0
     }
@@ -336,7 +338,7 @@
     "c_count": {
       "xrt_native_guarded_unit_start_caller(": 1,
       "if (child.wait_for) {\n        XrlTaskFrame": 1,
-      "frame = previous; child.drop_frame(child.frame);": 9,
+      "frame = previous; child.drop_frame(child.frame);": 10,
       "xrt_native_task_stage_step(": 0,
       "xrt_native_task_publish_step(": 0
     }

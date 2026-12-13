@@ -269,7 +269,7 @@ static void c_state_root(LirC *c, XrLirType result) {
     c_format(c, "%s xray_lir_entry(void) {\n", type);
     if (result != XR_LIR_UNIT) c_format(c, "    %s result = {0};\n", type);
     c_format(c, "    %s(&xrt_standalone_source_map, xrl_invoke, %s, &xrl_state_spec, %s, %s);\n",
-        c->host_text_result ? "xrt_run_standalone_state_receiving_temp" : "xrt_run_standalone_state",
+        "xrt_run_standalone_state",
         result == XR_LIR_UNIT ? "NULL" : "&result", c_execution_flags(c), c_task_runtime(c));
     if (result != XR_LIR_UNIT) c_text(c, "    return result;\n");
     c_text(c, "}\n\n");

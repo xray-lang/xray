@@ -656,6 +656,8 @@ static uint32_t c_current_group(const LirC *c) {
 }
 
 static const char *c_execution_flags(const LirC *c) {
+    if (c->host_text_result) return c->track_live_values ?
+        "XRT_EXECUTION_TRACK_LIVE_VALUES | XRT_EXECUTION_HOST_TEXT" : "XRT_EXECUTION_HOST_TEXT";
     return c->track_live_values ? "XRT_EXECUTION_TRACK_LIVE_VALUES" : "0";
 }
 
@@ -912,6 +914,9 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             !c_class_ref_point(c, v))) {
         c_error(c, XR_LIR_C_UNSUPPORTED, "value operation has no bound target C execution interface"); return;
     }
+    /* Retiring a String uses the runtime, but neither a local drop nor
+     * a frame clear consumes a location. A landing can share this release. */
+    if (v->op == XR_LIR_STRING_DROP) c->runtime = true;
     if (c_string_point(c, v) || c_state_point(v) || c_array_point(c, v) || c_map_point(c, v) || c_set_point(c,v) || c_record_point(v) || c_view_point(c, v) ||
         c_nullable_managed_point(c, v) || c_class_ref_point(c, v) ||
         (v->op == XR_LIR_FIXED_ARRAY_GET || v->op == XR_LIR_FIXED_ARRAY_UPDATE || v->op == XR_LIR_NULLABLE_UNWRAP)) {
@@ -1215,7 +1220,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_NET_TLS_HANDSHAKE: case XR_LIR_NET_TLS_READ_OWNED: case XR_LIR_NET_TCP_READ_OWNED:
         case XR_LIR_NET_STREAM_READ_OWNED: case XR_LIR_NET_WRITE: case XR_LIR_NET_UDP_SEND: case XR_LIR_NET_READ_INTO:
         case XR_LIR_HOST_ONCE_ACQUIRE:
-        case XR_LIR_HOST_PIPE_READ: case XR_LIR_HOST_PIPE_WRITE: case XR_LIR_CHECKED_PIPE_READ:
+        case XR_LIR_HOST_PIPE_READ: case XR_LIR_HOST_PIPE_WRITE:
         case XR_LIR_SLEEP: case XR_LIR_TASK_YIELD: case XR_LIR_CHANNEL_SELECT: case XR_LIR_CHANNEL_SEND: case XR_LIR_CHANNEL_RECV: case XR_LIR_CHANNEL_RECV_OR:
         case XR_LIR_SCOPE_BEGIN: case XR_LIR_SCOPED_GO: case XR_LIR_SCOPE_JOIN:
         case XR_LIR_SCOPE_JOIN_CHECK: case XR_LIR_SCOPE_FINISH_OK:
@@ -1275,8 +1280,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 c->channels = true;
                 c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
             }
-            if (v->op == XR_LIR_HOST_PIPE_READ || v->op == XR_LIR_HOST_PIPE_WRITE ||
-                v->op == XR_LIR_CHECKED_PIPE_READ) {
+            if (v->op == XR_LIR_HOST_PIPE_READ || v->op == XR_LIR_HOST_PIPE_WRITE) {
                 c->pipe_transfers = c->arrays = true;
                 c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
             }
@@ -1324,7 +1328,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 else ++c->location_count;
             }
             break;
-        case XR_LIR_CHECKED_PIPE_CALL: case XR_LIR_CHECKED_EXEC_SPAWN:
+        case XR_LIR_CHECKED_PIPE_CALL:
             c->seen[v->callee - 1] |= LIR_C_PIPE_CALL_TARGET;
             c->seen[c->function.id - 1] |= LIR_C_EAGER_RESULT_FRAME;
             /* Both direct guards preserve one precisely located call edge. */
@@ -2361,17 +2365,14 @@ static void c_checked_direct_call(LirC *c, const XrLirInstructionView *v) {
 
 static void c_pipe_call_target(LirC *c) {
     uint32_t target = c->function.id;
-    bool spawn = c->view.parameter_count == 3;
     bool endpoints = c->view.parameter_count == 2;
     c_format(c, "typedef struct { XrlLanding_%u result; uint32_t source;", target);
-    if (spawn) c_text(c, " XrtManagedHeader *command; int64_t stdout_token, stderr_token;");
     if (endpoints) c_text(c, " int64_t read, write;");
     c_format(c, " } XrlPipeCall_%u;\n"
         "static void xrl_pipe_call_%u(void *context) {\n"
         "    const XrlPipeCall_%u *call = context;\n    ", target, target, target);
     c_function_name(c, target);
     c_text(c, "(call->result");
-    if (spawn) c_text(c, ", call->command, call->stdout_token, call->stderr_token");
     if (endpoints) c_text(c, ", call->read, call->write");
     if (c_strict_utf8_function(c, target)) c_text(c, ", call->source");
     c_text(c, ");\n}\n");
@@ -2781,8 +2782,11 @@ static void c_unit_step_call(LirC *c, const XrLirInstructionView *v, uint32_t si
     c_format(c, "      if (xrl_target->s%" PRIu32 ") { ", type);
     if (guarded) {
         if (v->result) {
-            c_format(c, "dependency = (XrtTaskResult){.kind=XRT_TASK_VALUE,.value=xrt_native_guarded_i64_call(xrl_target->s%"
-                PRIu32 ", xrl_unit.environment, ", type);
+            c_text(c, "dependency = (XrtTaskResult){.kind=XRT_TASK_VALUE,.value=xrt_native_guarded_i64_call(");
+            if (v->type == XR_LIR_I1)
+                c_format(c, "xrl_predicate_word, (uintptr_t)&(XrlPredicate){xrl_target->s%" PRIu32
+                    ", xrl_unit.environment}, ", type);
+            else c_format(c, "xrl_target->s%" PRIu32 ", xrl_unit.environment, ", type);
             c_value(c, v->operands[2]);
         } else c_format(c, "if (xrt_native_guarded_unit_call(xrl_target->s%" PRIu32 ", xrl_unit.environment", type);
         c_guarded_unit_release(c, v, site);
@@ -2824,7 +2828,8 @@ static void c_unit_step_call(LirC *c, const XrLirInstructionView *v, uint32_t si
     c_format(c, "    goto xrl_ready%" PRIu32 ";\n", c->task_pc);
     c_task_restore(c, site);
     c_format(c, "xrl_ready%" PRIu32 ": ;\n", c->task_pc);
-    if (v->result) c_format(c, "    v%" PRIu32 " = dependency.value;\n", v->result);
+    if (v->result) c_format(c, "    v%" PRIu32 " = dependency.value%s;\n", v->result,
+        v->type == XR_LIR_I1 ? " != 0" : "");
 }
 
 /* A typed direct call into a step body. A pending child spills this caller as
@@ -3686,7 +3691,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         return;
     }
     if (xr_lir_range_point(c->request->module, v)) {
-        c_text(c, "    (void)xrt_range_valid(");
+        c_text(c, "    xrt_require_range(");
         for (uint32_t p = 0; p < 3; ++p) {
             if (p) c_text(c, ", ");
             c_value(c, v->operands[p]);
@@ -3960,7 +3965,7 @@ static void c_standalone_root(LirC *c, XrLirType result) {
         c_format(c, "    if (xrt_exec_current()->status == XRT_STATUS_OK) *(%s *)context = xrl_result;\n", type);
     c_text(c, "}\n\n");
     c_format(c, "%s xray_lir_entry(void) {\n", type);
-    const char *runner = c->host_text_result ? "xrt_run_standalone_receiving_temp" : "xrt_run_standalone";
+    const char *runner = "xrt_run_standalone";
     if (result == XR_LIR_UNIT) {
         c_format(c, "    %s(&xrt_standalone_source_map, xrl_invoke, NULL, %s, %s);\n", runner, c_execution_flags(c), c_task_runtime(c));
     } else {
@@ -3994,8 +3999,7 @@ static void c_hosted_entry(LirC *c, XrLirType result) {
     c_text(c, "    if (!loop || !loop->post || !loop->quit || !run_host) abort();\n"
         "    XrlHostedEntry host = {.loop=*loop, .run_host=run_host, .context=context};\n");
     const char *runner = c->state ?
-        (c->host_text_result ? "xrt_run_standalone_state_receiving_temp" : "xrt_run_standalone_state") :
-        (c->host_text_result ? "xrt_run_standalone_receiving_temp" : "xrt_run_standalone");
+        "xrt_run_standalone_state" : "xrt_run_standalone";
     c_format(c, "    %s(&xrt_standalone_source_map, xrl_hosted_invoke, &host%s, %s, xrt_task_runtime());\n",
         runner, c->state ? ", &xrl_state_spec" : "", c_execution_flags(c));
     if (has_result) c_text(c, "    return host.result;\n");

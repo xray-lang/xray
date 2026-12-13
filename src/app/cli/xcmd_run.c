@@ -34,7 +34,6 @@ static int run_report(XrRbcOutcome *outcome, XrRbcStatus status) {
         xrt_execution_cleanup_failure_report(locations, failure);
         return 70;
     }
-    XrtTempFailure temp = {0};
     const XrtLocationOwner *locations;
     const XrtErrorSnapshot *error=xr_rbc_outcome_uncaught_error(outcome);
     const XrtDeadlockReport *deadlock=xr_rbc_outcome_deadlock(outcome);
@@ -49,8 +48,6 @@ static int run_report(XrRbcOutcome *outcome, XrRbcStatus status) {
             uint32_t close_id = xr_rbc_outcome_directory_close_source(outcome);
             xrt_value_failure_report_with_directory_close(value_status,
                 xrt_locations_get(locations, source_id), xrt_locations_get(locations, close_id));
-        } else if (xr_rbc_outcome_take_temp(outcome, &temp)) {
-            xrt_temp_failure_report(xr_rbc_outcome_temp_location(outcome));
         } else fprintf(stderr, "register VM execution failed (%u)\n", (unsigned)status);
     }
     return XR_CLI_EXIT_FAIL;
@@ -129,14 +126,14 @@ XR_FUNC int cmd_run(const XrCliInvocation *inv) {
     xr_lir_lowered_free(&lowered);
     xr_compile_resources_release(resources);
     /* Preparation moves the admitted value code into its execution image. */
-    const bool receives_temp = xr_rbc_program_receives_text_result(program);
+    const bool host_text = xr_rbc_program_receives_text_result(program);
     if (result == XR_CLI_EXIT_OK) {
         XrRbcExecution *execution = NULL;
         XrRbcStatus status = xr_rbc_program_prepare(program, NULL, 0, &execution);
         const char *backtrace=getenv("XRAY_BACKTRACE");
         if (status==XR_RBC_OK && backtrace && !strcmp(backtrace,"1")) xr_rbc_execution_enable_fatal_trace(execution);
         XrRbcOutcome *outcome = status == XR_RBC_OK ?
-            xr_rbc_execution_run_process_owned(execution, receives_temp) : NULL;
+            xr_rbc_execution_run_process_owned(execution, host_text) : NULL;
         if (status == XR_RBC_OK) status = xr_rbc_outcome_status(outcome);
         XrOsIoStatus retired = xr_rbc_execution_free(&execution);
         xr_rbc_program_destroy(program);

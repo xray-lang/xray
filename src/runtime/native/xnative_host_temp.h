@@ -30,11 +30,6 @@ XR_FUNC XrtHostTempResult xrt_host_temp_publish(const XrtManagedHeader *root, bo
     const XrtBoundClass *path, bool (*current)(void *), void *context, uint32_t source_id,
     XrtHostTempRetry **retained, XrtManagedHeader **empty);
 
-/* The sole caller owning this handle attempts rollback once, without an
- * active execution, for it and every retry chained behind it. Failure
- * preserves the actual handles and allocation leases of those that failed,
- * and reports the first failure. */
+/* An unsuccessful low-level rollback preserves the handle for another attempt. */
 XR_FUNC XrOsIoStatus xrt_host_temp_retry(XrtHostTempRetry **);
-/* Appends more, a retry or chain, behind the chain at head. */
-XR_FUNC void xrt_host_temp_chain(XrtHostTempRetry **head, XrtHostTempRetry *more);
 #endif // XNATIVE_HOST_TEMP_H

@@ -400,7 +400,7 @@ def main() -> None:
         native = run(name + "-native", [executable], 1)
         assert vm.stdout == native.stdout == b"", (name, vm.stdout, native.stdout)
         assert vm.stderr == native.stderr, (name, vm.stderr, native.stderr)
-        assert vm.stderr.startswith(b"XR_RUN_6002: value operation rejected (status 6) at "), (name, vm.stderr)
+        assert vm.stderr == b"[Uncaught Panic] E0430: array index out of range: -1 (length 0)\n", (name, vm.stderr)
 
         for stem, expected, diagnostic in (
             ("map_missing_index", b"true\n", b"[Uncaught Panic] E0431:"),
@@ -450,12 +450,18 @@ def main() -> None:
             (json_fixtures / "contains_path_wrong_root.xr", b"JSON path requires a JSON.Value or JSON.Object root"),
             (json_fixtures / "get_path_type_reject.xr", b"JSON path target has no admitted decoder"),
             (json_fixtures / "loop_path_edit_active_cleanup_reject.xr",
-             b"operation needs a panic landing with active cleanup is not supported by LIR lowering yet"),
+             b":6:13: INVOKE is not supported by LIR lowering yet"),
             (fixtures / "json_state" / "immutable_rejected.xr", b"assignment requires a mutable binding"),
         ):
             name = "json-" + source.stem
             executable = work / (name + (".exe" if os.name == "nt" else ""))
             vm = run(name + "-vm", [binary, "run", source], 1)
+            if source.stem == "loop_path_edit_active_cleanup_reject":
+                # The scoped JSON call still needs an unsupported Invoke
+                # contract. Frontend admission and the exact site matter.
+                checked = run(name + "-check", [binary, "check", source], 0)
+                assert checked.stdout == checked.stderr == b"", checked
+                assert vm.stderr == str(source.resolve()).encode("utf-8") + diagnostic + b"\n", vm.stderr
             refused = run(name + "-build", [binary, "build", "--native", source, "-o", executable], 1)
             assert vm.stdout == refused.stdout == b"", (name, vm.stdout, refused.stdout)
             assert vm.stderr == refused.stderr, (name, vm.stderr, refused.stderr)

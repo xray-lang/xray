@@ -12,7 +12,7 @@
   "array_bounds_in_cleanup": {
     "exit": 1,
     "stdout": "",
-    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:4:5-4:5\n"
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 2 (length 1)\n"
   },
   "array_repeat_in_cleanup": {
     "exit": 1,

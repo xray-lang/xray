@@ -30,6 +30,9 @@ typedef struct XrtNativeTestFile {
 } XrtNativeTestFile;
 
 typedef struct XrtTestSession XrtTestSession;
+/* Bound only the active test root's timer. Its resume guard owns timeout
+ * delivery, including any lexical cleanup and the guest call location. */
+XR_FUNC int64_t xrt_test_action_deadline_delay(int64_t milliseconds, uint32_t source_id);
 /* A verified safe point latches the current root's timeout or clock failure.
  * Its failure edge runs lexical cleanup before publishing the latched cause. */
 XR_FUNC bool xrt_test_action_deadline_begin_unwind(uint32_t source_id);

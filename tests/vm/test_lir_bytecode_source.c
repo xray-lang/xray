@@ -271,6 +271,11 @@ static void json_host_deny_final_allocation(void *context) {
     xrt_billing_owner_fail_after(*owner, 0);
 }
 
+static void json_host_cancel_after_staging(void *context) {
+    json_host_deny_final_allocation(context);
+    CHECK(xrt_fail_cancel(xrt_exec_current(), 0) == XRT_STATUS_CANCEL);
+}
+
 static void json_taken_lifetime(const char *stdlib) {
     uint32_t receivers[2], foreign_receivers[2];
     XrRbcProgram *program = json_value_program(stdlib, receivers);
@@ -304,12 +309,16 @@ static void json_taken_lifetime(const char *stdlib) {
     CHECK(xr_rbc_execution_free(&panicking) == XR_OS_IO_OK && !panicking);
     XrtBillingOwner *billing = NULL;
     XrtHostLoop loop = {.post=json_host_idle, .quit=json_host_idle, .ctx=NULL};
-    outcome = xr_rbc_execution_run_hosted(rollback, &loop, json_host_deny_final_allocation, &billing, false);
+    VM_FATAL_ARG(xr_rbc_execution_run_hosted(rollback, &loop, json_host_deny_final_allocation, &billing, false),
+        VM_VALUE_FAILURE(3, "unknown source"), stdlib);
+    /* A cancellation discards the staged value without thawing it, even
+     * when the same allocator refuses all further requests. */
+    outcome = xr_rbc_execution_run_hosted(rollback, &loop, json_host_cancel_after_staging, &billing, false);
     CHECK(billing && xr_rbc_execution_root_retired(rollback));
     XrXirValueStatus failure;
     uint32_t source;
     const XrtLocationOwner *locations = NULL;
-    CHECK(xr_rbc_outcome_value_failure(outcome, &failure, &source, &locations) && failure == XR_XIR_VALUE_OOM);
+    CHECK(xr_rbc_outcome_value_failure(outcome, &failure, &source, &locations) && failure == XR_XIR_VALUE_CANCELLED);
     CHECK(!xr_rbc_outcome_take_json(outcome, &again) && !again && xr_rbc_outcome_free(&outcome));
     CHECK(xr_rbc_execution_free(&rollback) == XR_OS_IO_OK && !rollback);
     XrtBillingOwner *empty_billing = NULL;
@@ -511,7 +520,7 @@ static void held_drop_description(void) {
         }
     }
     CHECK(unholds == 1 && run(program, 0) == 7);
-    VM_FATAL(run(program, 1), VM_VALUE_FAILURE(6, "memory-module-v1:id=12:lir-lowering:4:5-4:5"));
+    VM_FATAL(run(program, 1), "[Uncaught Panic] E0430: array index out of range: 1 (length 1)\n");
     xr_rbc_program_destroy(program);
 }
 
@@ -1426,7 +1435,7 @@ static void numbered_values(void) {
     CHECK(execute(program, &argument, 1, &bits) == XR_RBC_OK && bits == 1);
     argument = 5;
     VM_FATAL(execute(program, &argument, 1, &bits),
-        VM_VALUE_FAILURE(6, "memory-module-v1:id=12:lir-lowering:5:15-5:29"));
+        "[Uncaught Panic] E0430: array index out of range: 5 (length 2)\n");
     xr_rbc_program_destroy(program);
 
     /* A successful first read proves nothing about a different index.
@@ -1446,10 +1455,10 @@ static void numbered_values(void) {
     CHECK(execute(program, &argument, 1, &bits) == XR_RBC_OK && bits == 7);
     argument = 2;
     VM_FATAL(execute(program, &argument, 1, &bits),
-        VM_VALUE_FAILURE(6, "memory-module-v1:id=12:lir-lowering:6:9-6:9"));
+        "[Uncaught Panic] E0430: array index out of range: 3 (length 3)\n");
     argument = 3;
     VM_FATAL(execute(program, &argument, 1, &bits),
-        VM_VALUE_FAILURE(6, "memory-module-v1:id=12:lir-lowering:6:9-6:9"));
+        "[Uncaught Panic] E0430: array index out of range: 3 (length 3)\n");
     argument = 0;
     CHECK(execute(program, &argument, 1, &bits) == XR_RBC_OK && bits == 4);
     xr_rbc_program_destroy(program);

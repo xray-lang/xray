@@ -82,7 +82,6 @@ struct XrtNativeValues {
     XrtManagedRoot *root;
     XrtLiteralRegistry literals;
     XrtLiteralRegistry *borrowed_literals;
-    bool literals_pinned;
     XrtBackingTypes backings;
     XrtChannelTypes channels;
     XrtManagedOps *atomic_cell_ops;
@@ -1794,7 +1793,7 @@ XRAY_API XrtManagedHeader *xrt_native_host_text_result(uint32_t callable, const 
      * optional; the receiving binding is still required, so nothing is
      * published before it exists. */
     if (xr_os_io_temp_mode(directory) == XR_OS_TEMP_UNAVAILABLE) return NULL;
-    (void)xrt_execution_temp_path(exec, call->operand, directory, &path, false, source, &made);
+    (void)xrt_execution_temp_path(exec, call->operand, directory, &path, source, &made);
     return made;
 }
 
@@ -3031,6 +3030,7 @@ static void native_class_array_edit_row(const XrtNativeClassField *field, const 
     if (status == XRT_MANAGED_OK) status = index ?
         xrt_class_array_field_set_record(&access, binding, *index, item_row) :
         xrt_class_array_field_push_row(&access, binding, item_row);
+    if (index && status == XRT_MANAGED_BOUNDS) xrt_fatal_class_index(&access, source, *index);
     if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
 }
 
@@ -3039,6 +3039,16 @@ XRAY_API void xrt_native_class_array_field_push_row(const XrtNativeClassField *f
     native_class_array_edit_row(field, NULL, item_row, source);
 }
 
+/* The field owner can change after a rejected update releases its guard.
+ * Take an owned snapshot under the guard before inspecting the length. */
+XR_FUNC XR_NORET void xrt_fatal_class_index(const XrtClassFieldAccess *field, uint32_t source, int64_t index) {
+    XrtManagedHeader *owner = NULL;
+    XrtManagedStatus status = xrt_class_array_field_copy(field, &owner);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
+    uint64_t length = ((const XrtArrayBacking *)owner)->length;
+    xrt_managed_drop(owner);
+    xrt_fatal_index(xrt_exec_current(), source, index, length);
+}
 XRAY_API void xrt_native_class_array_field_set_record(const XrtNativeClassField *field,
     int64_t index, const void *item_row, uint32_t source) {
     native_class_array_edit_row(field, &index, item_row, source);
@@ -3051,6 +3061,7 @@ XRAY_API void xrt_native_class_array_field_set_i64(const XrtNativeClassField *fi
     XrtManagedStatus status = native_class_array_edit(xrt_value_root_current(source), field, &access, &types);
     if (status == XRT_MANAGED_OK)
         status = xrt_class_array_field_set_i64(&access, types, index, item);
+    if (status == XRT_MANAGED_BOUNDS) xrt_fatal_class_index(&access, source, index);
     if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
 }
 XRAY_API void xrt_native_class_array_field_set_f64(const XrtNativeClassField *field,
@@ -3060,6 +3071,7 @@ XRAY_API void xrt_native_class_array_field_set_f64(const XrtNativeClassField *fi
     XrtManagedStatus status = native_class_array_edit(xrt_value_root_current(source), field, &access, &types);
     if (status == XRT_MANAGED_OK)
         status = xrt_class_array_field_set_f64(&access, types, index, item);
+    if (status == XRT_MANAGED_BOUNDS) xrt_fatal_class_index(&access, source, index);
     if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
 }
 XRAY_API void xrt_native_class_array_field_push_f64(const XrtNativeClassField *field,
@@ -3078,6 +3090,7 @@ XRAY_API void xrt_native_class_array_field_set_string(const XrtNativeClassField 
     XrtManagedStatus status = native_class_array_edit(xrt_value_root_current(source), field, &access, &types);
     if (status == XRT_MANAGED_OK)
         status = xrt_class_array_field_set_string(&access, types, index, item);
+    if (status == XRT_MANAGED_BOUNDS) xrt_fatal_class_index(&access, source, index);
     if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
 }
 static NativeEnvironmentType *find_environment_type(NativeEnvironmentType *type, const XrtValuePlan *plan) {
@@ -3223,9 +3236,6 @@ XRAY_API XrtManagedHeader *xrt_native_string_create(const char *bytes, size_t le
 _Static_assert(SIZE_MAX / sizeof(_Atomic(XrtManagedHeader *)) >= UINT32_MAX, "literal table sizes fit size_t");
 static XrtLiteralRegistry *native_literal_registry(struct XrtNativeValues *values) {
     return values->borrowed_literals ? values->borrowed_literals : &values->literals;
-}
-XR_FUNCDEF void xrt_native_values_pin_literals(XrtValueRoot *owner) {
-    if (owner && owner->managed) owner->managed->literals_pinned = true;
 }
 XR_FUNCDEF XrtLiteralRegistry *xrt_native_values_literals(const XrtValueRoot *owner) {
     return owner && owner->managed ? native_literal_registry(owner->managed) : NULL;
@@ -4009,9 +4019,8 @@ XR_FUNCDEF void xrt_literal_registry_dispose(XrtLiteralRegistry *registry) {
 static void native_values_retire_managed(struct XrtNativeValues *values) {
     XrtManagedStatus status = xrt_managed_root_destroy(&values->root);
     XR_CHECK(status == XRT_MANAGED_OK, "execution retirement runs outside every managed mutation");
-    /* Frames may still hold literal Strings, which are immortal. Pinned
-     * tables and Strings are left allocated on purpose. */
-    if (!values->literals_pinned) xrt_literal_registry_dispose(&values->literals);
+    /* Frames must release their references before the literals retire. */
+    xrt_literal_registry_dispose(&values->literals);
     for (NativeEnvironmentType *type = atomic_exchange_explicit(&values->environments, NULL, memory_order_acquire);
         type;) {
         NativeEnvironmentType *next = type->next;

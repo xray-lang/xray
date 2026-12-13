@@ -29,20 +29,6 @@ struct XrtHostProcess {
     bool busy;
 };
 
-typedef struct ProcessControl {
-    const XrtHostExecutionControl *host;
-    XrtTaskResult cancelled;
-    uint32_t source;
-} ProcessControl;
-
-static bool process_current(void *context) {
-    ProcessControl *control = context;
-    if (control->cancelled.kind == XRT_TASK_CANCELLED) return false;
-    if (xrt_sched_cancel_due(xrt_execution_tasks()) &&
-        xrt_native_task_take_cancel(control->source, &control->cancelled)) return false;
-    return !control->host || control->host->current(control->host->context);
-}
-
 static XrtValueRoot *process_root(uint32_t source) {
     return xrt_value_root_active() ? xrt_execution_resource_root(source) : NULL;
 }
@@ -96,20 +82,21 @@ static XrOsIoStatus process_billing_status(XrtManagedStatus status) {
 }
 
 static XrOsIoStatus process_prepare(XrtHostProcess *entry, const XrtHostProcessRequest *request,
-    const XrOsIoPolicy *policy, ProcessControl *control, bool *created) {
+    const XrOsIoPolicy *policy, const XrtHostExecutionControl *control, uint32_t source, bool *created) {
     bool attached = false;
     XrOsIoStatus status = xrt_host_pipe_stdio_copy(&request->stdio, &entry->staged_stdio,
-        &attached, control->source);
+        &attached, source);
     if (status == XR_OS_IO_OK && attached) {
         XrOsProcessRequest launch = request->launch;
         for (size_t stream = 0; stream < 3; ++stream) {
             launch.streams[stream] = entry->staged_stdio.streams[stream].handle;
             launch.redirected[stream] = request->stdio.redirected[stream];
         }
-        const XrOsProcessQuery query = {control, process_current};
+        const XrOsProcessQuery query = control ? (XrOsProcessQuery){control->context, control->current} :
+            (XrOsProcessQuery){0};
         status = request->shell
-            ? xr_os_io_process_prepare_shell(policy, &query, &launch, request->shell, &entry->child, created)
-            : xr_os_io_process_prepare(policy, &query, &launch, &entry->child, created);
+            ? xr_os_io_process_prepare_shell(policy, control ? &query : NULL, &launch, request->shell, &entry->child, created)
+            : xr_os_io_process_prepare(policy, control ? &query : NULL, &launch, &entry->child, created);
     }
     XrOsIoStatus retired = xrt_host_pipe_stdio_close(&entry->staged_stdio);
     return status == XR_OS_IO_OK ? retired : status;
@@ -121,8 +108,8 @@ XR_FUNC XrtHostProcessStart xrt_host_process_spawn(const XrtHostProcessRequest *
     for (size_t stream = 0; stream < 3; ++stream)
         if (request->launch.redirected[stream] || request->launch.streams[stream])
             return (XrtHostProcessStart){.status=XR_OS_IO_BAD_ARGUMENT};
-    ProcessControl control = {.host=xrt_execution_host_control(), .source=source};
-    if (!process_current(&control)) return (XrtHostProcessStart){.status=XR_OS_IO_CANCELLED,.cancelled=control.cancelled};
+    const XrtHostExecutionControl *control = xrt_execution_host_control();
+    if (control && !control->current(control->context)) return (XrtHostProcessStart){.status=XR_OS_IO_CANCELLED};
 
     XrtBillingOwner *billing = NULL;
     const XrtManagedStatus prepared = xrt_native_values_prepare(root, &billing);
@@ -145,8 +132,8 @@ XR_FUNC XrtHostProcessStart xrt_host_process_spawn(const XrtHostProcessRequest *
     xr_lock_release(&list->lock);
 
     bool created = false;
-    status = process_prepare(entry, request, &policy, &control, &created);
-    if (status == XR_OS_IO_OK && !process_current(&control)) status = XR_OS_IO_CANCELLED;
+    status = process_prepare(entry, request, &policy, control, source, &created);
+    if (status == XR_OS_IO_OK && control && !control->current(control->context)) status = XR_OS_IO_CANCELLED;
     if (status == XR_OS_IO_OK && created) {
         status = xr_os_io_process_start(&entry->child);
         if (status == XR_OS_IO_OK) {
@@ -160,14 +147,10 @@ XR_FUNC XrtHostProcessStart xrt_host_process_spawn(const XrtHostProcessRequest *
     const XrOsIoStatus retired = process_retire(entry, &closed);
     if (retired == XR_OS_IO_OK && closed) process_dispose(list, entry, &policy);
     else process_release(list, entry, 0);
-    return (XrtHostProcessStart){.status=status == XR_OS_IO_OK ? retired : status, .cancelled=control.cancelled};
+    return (XrtHostProcessStart){.status=status == XR_OS_IO_OK ? retired : status};
 }
 
 static int64_t process_publish(XrtHostProcessStart result, uint32_t source) {
-    if (result.cancelled.kind == XRT_TASK_CANCELLED) {
-        (void)xrt_native_task_result_status(result.cancelled, source);
-        return 0;
-    }
     if (result.status == XR_OS_IO_CANCELLED) {
         (void)xrt_fail_cancel(xrt_exec_current(), source);
         return 0;
@@ -181,9 +164,10 @@ static XrOsProcessText process_text_view(const XrtManagedHeader *owner) {
     return (XrOsProcessText){text->bytes, text->length};
 }
 
-static XrOsIoStatus process_text_rows(const XrtArrayBacking *array, XrOsProcessText *rows, ProcessControl *control) {
+static XrOsIoStatus process_text_rows(const XrtArrayBacking *array, XrOsProcessText *rows,
+    const XrtHostExecutionControl *control) {
     for (size_t i = 0; i < array->length; ++i) {
-        if ((i & 63u) == 0 && !process_current(control)) return XR_OS_IO_CANCELLED;
+        if ((i & 63u) == 0 && control && !control->current(control->context)) return XR_OS_IO_CANCELLED;
         const XrtStringBacking *value = NULL;
         if (xrt_array_backing_string_at(array, i, &value) != XRT_MANAGED_OK || !value)
             return XR_OS_IO_BAD_ARGUMENT;
@@ -211,8 +195,8 @@ static XrtHostProcessStart process_spawn_arguments(const XrtNativeProcessArgumen
     const size_t total = arguments->length + 2 * request.launch.environment_count;
     if (!total) return xrt_host_process_spawn(&request, source);
 
-    ProcessControl control = {.host=xrt_execution_host_control(),.source=source};
-    if (!process_current(&control)) return (XrtHostProcessStart){.status=XR_OS_IO_CANCELLED,.cancelled=control.cancelled};
+    const XrtHostExecutionControl *control = xrt_execution_host_control();
+    if (control && !control->current(control->context)) return (XrtHostProcessStart){.status=XR_OS_IO_CANCELLED};
     XrtValueRoot *root = process_root(source);
     if (!root || root->implicit) return (XrtHostProcessStart){.status=XR_OS_IO_BAD_ARGUMENT};
     XrtBillingOwner *billing = NULL;
@@ -225,14 +209,14 @@ static XrtHostProcessStart process_spawn_arguments(const XrtNativeProcessArgumen
     XrOsProcessText *argv = storage;
     XrOsProcessText *environment_keys = argv + arguments->length;
     XrOsProcessText *environment_values = environment_keys + request.launch.environment_count;
-    status = process_text_rows(arguments, argv, &control);
-    if (status == XR_OS_IO_OK && keys) status = process_text_rows(keys, environment_keys, &control);
-    if (status == XR_OS_IO_OK && values) status = process_text_rows(values, environment_values, &control);
+    status = process_text_rows(arguments, argv, control);
+    if (status == XR_OS_IO_OK && keys) status = process_text_rows(keys, environment_keys, control);
+    if (status == XR_OS_IO_OK && values) status = process_text_rows(values, environment_values, control);
     request.launch.arguments = argv;
     request.launch.env_keys = environment_keys;
     request.launch.env_values = environment_values;
     const XrtHostProcessStart result = status == XR_OS_IO_OK ? xrt_host_process_spawn(&request, source) :
-        (XrtHostProcessStart){.status=status,.cancelled=control.cancelled};
+        (XrtHostProcessStart){.status=status};
     policy.free(policy.context, storage);
     return result;
 }
@@ -279,11 +263,6 @@ XR_FUNC XrOsIoStatus xrt_host_process_poll(int64_t token, XrOsProcessProgress *o
 
 XRAY_API bool xrt_native_process_try_wait(int64_t token, int64_t *code, uint32_t source) {
     XR_CHECK(code, "a verified Process poll supplies its nullable payload");
-    ProcessControl control = {.source=source};
-    if (!process_current(&control)) {
-        (void)xrt_native_task_result_status(control.cancelled, source);
-        return false;
-    }
     XrOsProcessProgress progress = {0};
     const XrOsIoStatus status = xrt_host_process_poll(token, &progress, source);
     if (status == XR_OS_IO_CANCELLED) {

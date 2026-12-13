@@ -859,8 +859,7 @@ static void c_values_root(LirC *c) {
         "    if (xrt_managed_frame_leave(root, landing) != XRT_MANAGED_OK) abort();\n}\n"
         "XrtManagedHeader *xray_lir_entry(void) {\n    XrtManagedHeader *result = NULL;\n");
     const char *runner = c->state ?
-        (c->host_text_result ? "xrt_run_standalone_state_receiving_temp" : "xrt_run_standalone_state") :
-        (c->host_text_result ? "xrt_run_standalone_receiving_temp" : "xrt_run_standalone");
+        "xrt_run_standalone_state" : "xrt_run_standalone";
     c_format(c, "    %s(&xrt_standalone_source_map, xrl_invoke, &result%s, %s, %s);\n",
         runner, c->state ? ", &xrl_state_spec" : "", c_execution_flags(c), c_task_runtime(c));
     c_text(c, "    return result;\n}\n");

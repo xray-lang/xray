@@ -115,11 +115,15 @@ static XrtManagedStatus rbc_value_slice_step(const XrRbcModule *module,XrRbcStac
         memcpy(&at,&index->bits,sizeof(at));
         if (access.index==XR_LIR_SLICE_OP_MUT_SET) {
             XrRbcRegister *input=rbc_value_register(stack,activation,args[2]);
-            return input ? xrt_mutable_window_write_bits(&slice,kind,at,input->bits) : XRT_MANAGED_ARGUMENT;
+            if (!input) return XRT_MANAGED_ARGUMENT;
+            status = xrt_mutable_window_write_bits(&slice,kind,at,input->bits);
+        } else {
+            XrRbcRegister *output=rbc_value_register(stack,activation,access.result);
+            if (access.index!=XR_LIR_SLICE_OP_MUT_GET || !output) return XRT_MANAGED_ARGUMENT;
+            status = xrt_mutable_window_read_bits(&slice,kind,at,&output->bits);
         }
-        XrRbcRegister *output=rbc_value_register(stack,activation,access.result);
-        if (access.index!=XR_LIR_SLICE_OP_MUT_GET || !output) return XRT_MANAGED_ARGUMENT;
-        return xrt_mutable_window_read_bits(&slice,kind,at,&output->bits);
+        if (status == XRT_MANAGED_BOUNDS) xrt_fatal_index(xrt_exec_current(), source, at, slice.count);
+        return status;
     }
     XrtReadonlyWindow slice; memcpy(&slice,payload.address,sizeof(slice));
     if (access.index==XR_LIR_SLICE_OP_REBORROW) {
@@ -158,5 +162,7 @@ static XrtManagedStatus rbc_value_slice_step(const XrRbcModule *module,XrRbcStac
     XrRbcRegister *index=rbc_value_register(stack,activation,args[1]);
     if (!index) return XRT_MANAGED_ARGUMENT;
     int64_t at; memcpy(&at,&index->bits,8);
-    return xrt_window_read_bits(&slice,kind,at,&output->bits);
+    status = xrt_window_read_bits(&slice,kind,at,&output->bits);
+    if (status == XRT_MANAGED_BOUNDS) xrt_fatal_index(xrt_exec_current(), source, at, slice.count);
+    return status;
 }

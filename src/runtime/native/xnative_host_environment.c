@@ -230,36 +230,19 @@ XR_FUNC XrtHostEnvironmentResult xrt_host_environment_snapshot_read(XrtValueRoot
     return result;
 }
 
-typedef struct EnvironmentSnapshotCancellation {
-    const XrtHostExecutionControl *host;
-    XrtTaskResult task;
-    uint32_t source;
-} EnvironmentSnapshotCancellation;
-
-static bool environment_snapshot_execution_current(void *context) {
-    EnvironmentSnapshotCancellation *cancellation = context;
-    if (xrt_sched_cancel_due(xrt_execution_tasks()) &&
-        xrt_native_task_take_cancel(cancellation->source, &cancellation->task)) return false;
-    return !cancellation->host || cancellation->host->current(cancellation->host->context);
-}
-
 XRAY_API XrtManagedHeader *xrt_native_host_environment_snapshot(uint32_t source) {
     XrtValueRoot *call = xrt_value_root_current(source);
     XrtScheduler *scheduler = xrt_execution_tasks();
     XrtValueRoot *owner = scheduler ? scheduler->values : call;
-    EnvironmentSnapshotCancellation cancellation = {.host=xrt_execution_host_control(), .source=source};
-    const XrtHostExecutionControl control = {environment_snapshot_execution_current, &cancellation};
     XrtManagedHeader *made = NULL;
     const XrtHostEnvironmentResult result = xrt_host_environment_snapshot_read(call, owner,
-        &control, xr_os_io_environment_snapshot_close, &made);
-    if (made && (cancellation.task.kind == XRT_TASK_CANCELLED || result.managed != XRT_MANAGED_OK ||
+        xrt_execution_host_control(), xr_os_io_environment_snapshot_close, &made);
+    if (made && (result.managed != XRT_MANAGED_OK ||
             result.host != XR_OS_IO_OK || result.close != XR_OS_IO_OK)) {
         xrt_managed_drop(made);
         made = NULL;
     }
-    if (cancellation.task.kind == XRT_TASK_CANCELLED)
-        (void)xrt_native_task_result_status(cancellation.task, source);
-    else if (result.managed != XRT_MANAGED_OK)
+    if (result.managed != XRT_MANAGED_OK)
         xrt_fatal_managed(xrt_exec_current(), result.managed, source);
     else if (result.host != XR_OS_IO_OK || result.close != XR_OS_IO_OK) {
         XrOsIoStatus status = result.host != XR_OS_IO_OK ? result.host : result.close;

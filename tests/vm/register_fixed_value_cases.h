@@ -91,7 +91,9 @@ static void test_raw_fixed_failures(void) {
         XrRbcExecution *execution = NULL;
         CHECK(xr_rbc_module_prepare(&module, 0, NULL, 0, locations, &execution) == XR_RBC_OK);
         VM_FATAL(xr_rbc_execution_run(execution), scenario < 3 ?
-            VM_VALUE_FAILURE(1, "fixed-get.xr:37:4-37:12") : VM_VALUE_FAILURE(6, "fixed-get.xr:37:4-37:12"));
+            VM_VALUE_FAILURE(1, "fixed-get.xr:37:4-37:12") : scenario == 3 ?
+            "[Uncaught Panic] E0430: array index out of range: -1 (length 1)\n" :
+            "[Uncaught Panic] E0430: array index out of range: 1 (length 1)\n");
         xr_rbc_execution_free(&execution);
     }
     constants[0] = 37; constants[1] = 0;

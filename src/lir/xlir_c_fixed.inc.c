@@ -75,7 +75,8 @@ static void c_fixed_instruction(LirC *c, const XrLirInstructionView *v) {
         "        volatile int64_t xrl_guard = xrl_index;\n        xrl_index = xrl_guard;\n    }\n"
         "    if ((uint64_t)xrl_index >= UINT64_C(%" PRIu32 ")) {\n",
         fixed->shape.count, fixed->shape.count);
-    c_format(c, "        xrt_fatal_bounds(%s, UINT32_C(%" PRIu32 "));\n", c_exec(c), source);
+    c_format(c, "        xrt_fatal_index(%s, UINT32_C(%" PRIu32 "), xrl_index, UINT64_C(%" PRIu32 "));\n",
+        c_exec(c), source, fixed->shape.count);
     c_text(c, "    }\n");
     c_format(c, "    v%" PRIu32 " = ", v->result);
     c_value(c, v->operands[0]);

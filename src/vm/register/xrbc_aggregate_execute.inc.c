@@ -99,7 +99,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_aggregate_step(const XrRbcModule *module, 
             uint64_t bits = xr_rbc_aggregate_scalar(stack, frame, f->aggregate_operands[access.first + p])->bits;
             memcpy(&arguments[p], &bits, sizeof(bits));
         }
-        return xrt_range_valid(arguments[0], arguments[1], arguments[2], source) ? XR_RBC_OK : rbc_failure_pending;
+        xrt_require_range(arguments[0], arguments[1], arguments[2], source);
+        return XR_RBC_OK;
     }
     XrRbcAggregateAccess access = f->aggregate_accesses[index];
     if (access.operation >= XR_RBC_AGGREGATE_STATE_READ && access.operation <= XR_RBC_AGGREGATE_STATE_INITIALIZE)
@@ -132,7 +133,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_aggregate_step(const XrRbcModule *module, 
         }
     } else if (access.operation == XR_RBC_AGGREGATE_GET) {
         uint64_t offset = xr_rbc_aggregate_scalar(stack, frame, f->aggregate_operands[access.first])->bits;
-        if (offset >= type.count) xrt_fatal_bounds(xrt_exec_current(), source);
+        if (offset >= type.count) xrt_fatal_index(xrt_exec_current(), source, xr_rbc_signed(offset), type.count);
         uint64_t bits = 0;
         if (layout.scalar_slots)
             memcpy(&bits, bytes + (size_t)offset * sizeof(bits), sizeof(bits));
@@ -141,7 +142,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_aggregate_step(const XrRbcModule *module, 
         xr_rbc_aggregate_scalar(stack, frame, access.result)->bits = bits;
     } else if (access.operation == XR_RBC_AGGREGATE_UPDATE) {
         uint64_t offset = xr_rbc_aggregate_scalar(stack, frame, f->aggregate_operands[access.first])->bits;
-        if (offset >= type.count) xrt_fatal_bounds(xrt_exec_current(), source);
+        if (offset >= type.count) xrt_fatal_index(xrt_exec_current(), source, xr_rbc_signed(offset), type.count);
         uint64_t bits = xr_rbc_aggregate_scalar(stack, frame, f->aggregate_operands[access.first + 1])->bits;
         uint32_t width = xr_rbc_pod_scalar_size(type.element);
         if (width < 8 && bits >= (UINT64_C(1) << (width * 8)))

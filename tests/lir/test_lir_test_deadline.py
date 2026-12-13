@@ -13,7 +13,8 @@ from xraytest.native_suite import compile_command
 def run_pair(args, work, source, mode, expected_location, *, stdout=b"91\n41\n"):
     work.mkdir()
     generated = work / "deadline.c"
-    vm = invoke(work, "vm", [args.driver, source, args.source_root / "stdlib", generated, mode])
+    limit = 5 if mode == "timer" else 30
+    vm = invoke(work, "vm", [args.driver, source, args.source_root / "stdlib", generated, mode], timeout=limit)
     if mode == "expectation":
         assert vm[:2] == (0, b"41\n") and generated.is_file(), (vm, work)
         assert vm[2].splitlines() == [b'[Uncaught Error] TestFailure.Failed("within budget", 5, 5)'], (vm, work)
@@ -44,7 +45,7 @@ def run_pair(args, work, source, mode, expected_location, *, stdout=b"91\n41\n")
         command = ["/Fo" + str(work) + os.sep if isinstance(arg, str) and arg.startswith("/Fo") else arg for arg in command]
     compiled = invoke(work, "compile", command)
     assert compiled[0] == 0, (compiled, work)
-    result = invoke(work, "native", [native, mode])
+    result = invoke(work, "native", [native, mode], timeout=limit)
     assert result == vm, (result, vm, work)
 
 
@@ -84,6 +85,18 @@ fn expires_before_return() {
 fn subsequent() { print(41) }
 ''')
     run_pair(args, work / "acyclic", acyclic, "acyclic", b":5:5-5:5", stdout=b"90\n91\n41\n")
+    timer = work / "timer.xr"
+    timer.write_bytes(b'''import time
+@test(timeout: 50)
+fn expires_during_sleep() {
+    defer { print(91) }
+    time.sleep(10000)
+    print(99)
+}
+@test
+fn subsequent() { print(41) }
+''')
+    run_pair(args, work / "timer", timer, "timer", b":5:5-5:5")
     run_pair(args, work / "frozen", args.source_root / "demos/07-advanced/testing.xr", "frozen", None)
     expectation = work / "expectation.xr"
     expectation.write_bytes(b'''@test(timeout: 5000)

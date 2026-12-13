@@ -356,8 +356,12 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
                     status=stack->layout ? xrt_module_layout_inline_array(stack->layout,field.type,&array) :
                         xrt_value_image_inline_array(rbc_value_plan_owner(stack)->plans,field.type,&array);
                     if (status != XRT_MANAGED_OK) return status;
-                    if (class_set) return xrt_class_array_field_set_record(&field_access,
-                        array, xr_rbc_signed(index->bits), activation->snapshots);
+                    if (class_set) {
+                        int64_t at = xr_rbc_signed(index->bits);
+                        status = xrt_class_array_field_set_record(&field_access, array, at, activation->snapshots);
+                        if (status == XRT_MANAGED_BOUNDS) xrt_fatal_class_index(&field_access, source, at);
+                        return status;
+                    }
                     return xrt_class_array_field_push_row(&field_access,
                         array,activation->snapshots);
                 }
@@ -377,21 +381,25 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
                     const XrtStringBacking *item=NULL;
                     status=rbc_value_string_borrow(activation,access.other,&item);
                     if (status != XRT_MANAGED_OK) return status;
-                    return class_set ? xrt_class_array_field_set_string(&field_access, types,
-                        xr_rbc_signed(index->bits), item) : xrt_class_array_field_push_string(&field_access, types, item);
+                    if (!class_set) return xrt_class_array_field_push_string(&field_access, types, item);
+                    status = xrt_class_array_field_set_string(&field_access, types, xr_rbc_signed(index->bits), item);
+                } else {
+                    XrRbcRegister *item=rbc_value_register(stack,activation,access.other);
+                    if (!item) return XRT_MANAGED_ARGUMENT;
+                    if (member->kind == XRT_VALUE_ARRAY_F64) {
+                        double value;
+                        memcpy(&value, &item->bits, sizeof(value));
+                        if (!class_set) return xrt_class_array_field_push_f64(&field_access, types, value);
+                        status = xrt_class_array_field_set_f64(&field_access, types, xr_rbc_signed(index->bits), value);
+                    } else {
+                        int64_t value = xr_rbc_signed(item->bits);
+                        if (!class_set) return xrt_class_array_field_push(&field_access, types, value);
+                        status = xrt_class_array_field_set_i64(&field_access, types, xr_rbc_signed(index->bits), value);
+                    }
                 }
-                XrRbcRegister *item=rbc_value_register(stack,activation,access.other);
-                if (!item) return XRT_MANAGED_ARGUMENT;
-                if (member->kind == XRT_VALUE_ARRAY_F64) {
-                    double value;
-                    memcpy(&value, &item->bits, sizeof(value));
-                    return class_set ? xrt_class_array_field_set_f64(&field_access, types,
-                        xr_rbc_signed(index->bits), value) :
-                        xrt_class_array_field_push_f64(&field_access, types, value);
-                }
-                return class_set ? xrt_class_array_field_set_i64(&field_access, types,
-                    xr_rbc_signed(index->bits), xr_rbc_signed(item->bits)) :
-                    xrt_class_array_field_push(&field_access, types, xr_rbc_signed(item->bits));
+                if (status == XRT_MANAGED_BOUNDS)
+                    xrt_fatal_class_index(&field_access, source, xr_rbc_signed(index->bits));
+                return status;
             }
             if (class_write) {
                 const XrLirValueHome *incoming_home=rbc_value_home(activation->code,access.other);

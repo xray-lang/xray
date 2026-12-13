@@ -86,7 +86,8 @@ int main(int argc, char **argv) {
     unsigned before_next = acyclic ? 2u : 1u;
     bool cross_frame = !strcmp(mode, "cross-frame"), suspending_root = !strcmp(mode, "suspending");
     bool expectation = !strcmp(mode, "expectation"), declared = !strcmp(mode, "declared");
-    bool automatic = frozen || acyclic || cross_frame || suspending_root || expectation || declared ||
+    bool timer = !strcmp(mode, "timer");
+    bool automatic = frozen || acyclic || cross_frame || suspending_root || expectation || declared || timer ||
         !strcmp(mode, "automatic");
     uint32_t role = frozen ? 6 : 0;
     XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, false};
@@ -109,7 +110,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "%s %s\n", failure.source.message, failure.lower.diagnostic.message);
     CHECK(compiled == XR_LIR_SOURCE_OK);
     XrLirTestPlanRole timed, ordinary, suspending;
-    CHECK(xr_lir_test_plan_role_at(plan, role, &timed) == XR_LIR_OK && timed.synchronous);
+    CHECK(xr_lir_test_plan_role_at(plan, role, &timed) == XR_LIR_OK && timed.synchronous == !timer);
     if (!frozen) CHECK(xr_lir_test_plan_role_at(plan, 1, &ordinary) == XR_LIR_OK && ordinary.synchronous);
     XrLirFunction actions[] = {timed.function, frozen ? (XrLirFunction){0} : ordinary.function};
     uint32_t count = frozen ? 1 : 2;

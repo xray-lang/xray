@@ -182,6 +182,7 @@
     X(RUNE_IS_WHITESPACE, AB) \
     X(REPLACED_ERROR_LEAVE, NONE) \
     X(CANCEL_MARK, NONE) \
+    X(CANCEL_CLEAR, NONE) \
     X(FAIL_STATUS, A) \
     X(FAIL_RETURN, NONE) \
     X(UNWIND_BEGIN, NONE) \
@@ -698,7 +699,6 @@ typedef enum {
     XR_RBC_OUT_OF_MEMORY,
     XR_RBC_VALUE_FAILURE,
     XR_RBC_UNCAUGHT_ERROR,
-    XR_RBC_TEMP_FAILURE,
     XR_RBC_DEADLOCK,
     /* A generator body parked at a yield. Its own Iterator resumes it; this
      * is never the outcome of an execution. */
@@ -741,7 +741,8 @@ typedef struct XrRbcOutcome XrRbcOutcome;
 // FLEK writes A with the F64 comparison B <= constants[C]. Its eight-bit C
 // field is a constant index, including 255, rather than a register operand.
 // CANCEL_MARK names the landing of the next cancellable operation through
-// its paired JMP. Execution normally skips the JMP. FAIL_STATUS writes the
+// its paired JMP. Execution normally skips the JMP. CANCEL_CLEAR retires a
+// completed operation's mark along the success path. FAIL_STATUS writes the
 // pending status to A. FAIL_RETURN leaves the frame with that status pending.
 // UNWIND_BEGIN sets the status aside while cleanup runs. UNWIND_END restores it.
 // PRINT reserves A as zero and writes one line of scalar registers. Bx selects
@@ -775,13 +776,11 @@ XR_FUNC XrRbcOutcome *xr_rbc_execution_run_controlled(XrRbcExecution *, const Xr
  * The descriptor is copied before guest execution. The host and callback
  * contexts are borrowed until return. Invalid input does not consume the
  * execution. The host callback returns normally, and a parked guest failure
- * is delivered through the ordinary owned outcome after uninstall. A caller
- * enabling receives_temp accepts the same rollback ownership as below. */
+ * is delivered through the ordinary owned outcome after uninstall. */
 XR_FUNC XrRbcOutcome *xr_rbc_execution_run_hosted(XrRbcExecution *, const XrtHostLoop *,
-    XrtSynchronousRoot run_host, void *context, bool receives_temp);
-/* A receiving caller accepts responsibility for a temporary-path owner and
- * must take it before discarding a failure outcome. */
-XR_FUNC XrRbcOutcome *xr_rbc_execution_run_receiving_temp(XrRbcExecution *);
+    XrtSynchronousRoot run_host, void *context, bool host_text);
+/* Explicitly grant access to admitted host text operations. */
+XR_FUNC XrRbcOutcome *xr_rbc_execution_run_host_text(XrRbcExecution *);
 XR_FUNC void xr_rbc_execution_enable_fatal_trace(XrRbcExecution *);
 /* Success consumes *execution. A failed native close preserves the retired
  * execution for another free attempt and cannot restart the guest. */
@@ -814,10 +813,6 @@ XR_FUNC bool xr_rbc_outcome_take_function(XrRbcOutcome *, XrtFunction *empty);
 XR_FUNC bool xr_rbc_outcome_value_failure(const XrRbcOutcome *outcome,
     XrXirValueStatus *status, uint32_t *source_id, const XrtLocationOwner **borrowed_locations);
 XR_FUNC uint32_t xr_rbc_outcome_directory_close_source(const XrRbcOutcome *outcome);
-XR_FUNC bool xr_rbc_outcome_take_temp(XrRbcOutcome *, XrtTempFailure *empty);
-/* Borrow the original source through the live outcome, even after take. */
-XR_FUNC const XrtSourceLocation *xr_rbc_outcome_temp_location(const XrRbcOutcome *);
-/* An unclaimed temporary-path owner leaves the entire outcome intact. */
 XR_FUNC bool xr_rbc_outcome_free(XrRbcOutcome **outcome);
 /* The failure owns its error payload and source through outcome destruction. */
 XR_FUNC const XrtErrorSnapshot *xr_rbc_outcome_uncaught_error(const XrRbcOutcome *);

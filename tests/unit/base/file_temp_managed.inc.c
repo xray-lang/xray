@@ -150,7 +150,8 @@ static int temp_managed_operation(TempManagedWitness *witness) {
 static void temp_managed_execution(void *context) {
     TempManagedWitness *witness = context;
     witness->checked = temp_managed_operation(witness) != 0;
-    if (witness->checked && witness->retry) xrt_fatal_status(xrt_exec_current(), XR_XIR_VALUE_IO, 1);
+    /* The low-level host still owns the retry while its guest is cancelled. */
+    if (witness->checked && witness->retry) (void)xrt_fail_cancel(xrt_exec_current(), 1);
 }
 
 static int temp_managed_run(TempManagedWitness *witness) {
@@ -163,7 +164,7 @@ static int temp_managed_run(TempManagedWitness *witness) {
     CHECK(witness->checked);
     if (witness->retry) {
         CHECK(outcome == XRT_EXECUTION_FAILURE && failure.kind == XRT_FAILURE_VALUE &&
-            failure.detail.value.status == XR_XIR_VALUE_IO && failure.detail.value.source_id == 1);
+            failure.detail.value.status == XR_XIR_VALUE_CANCELLED && failure.detail.value.source_id == 1);
     } else CHECK(outcome == XRT_EXECUTION_COMPLETED);
     xrt_execution_failure_drop(&failure);
     return 1;

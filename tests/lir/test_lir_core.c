@@ -753,11 +753,27 @@ static void cleanup_proves_transitive_calls(void) {
     }
 }
 
+static void synchronous_cleanup_rejects_yield(void) {
+    XrLirModule *m = NULL;
+    OK(xr_lir_module_create(NULL, &m));
+    XrLirFunction owner = test_function(m, "owner", NULL, 0, XR_LIR_UNIT), cleanup = {0};
+    OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="cleanup", .name_length=7,
+        .result=XR_LIR_UNIT, .cleanup_owner=owner.id}, &cleanup));
+    OK(xr_lir_define_function(m, cleanup));
+    XrLirBlock body = test_block(m, cleanup, NULL, 0);
+    OK(xr_lir_set_entry(m, cleanup, body));
+    CHECK(xr_lir_emit_effect(m, body, &(XrLirInstruction){.op=XR_LIR_TASK_YIELD,
+        .type=XR_LIR_UNIT}) == XR_LIR_VERIFY_ERROR);
+    xr_lir_module_destroy(m);
+}
+
 static void cleanup_suffix_precedes_retirement(void) {
-    for (unsigned crossed = 0; crossed < 2; ++crossed) {
+    enum { CLEAN, EARLY_DROP, RETURN_HELD, RETURN_ORIGINAL, EARLY_RETAIN };
+    for (unsigned mode = CLEAN; mode <= EARLY_RETAIN; ++mode) {
+        bool returning = mode >= RETURN_HELD;
         XrLirModule *module = NULL;
         OK(xr_lir_module_create(NULL, &module));
-        XrLirFunction owner = test_function(module, "owner", NULL, 0, XR_LIR_UNIT);
+        XrLirFunction owner = test_function(module, "owner", NULL, 0, returning ? XR_LIR_STRING : XR_LIR_UNIT);
         XrLirFunction cleanup[2] = {{0}};
         const char *names[] = {"outer", "inner"};
         for (uint32_t n = 0; n < 2; ++n) {
@@ -790,14 +806,19 @@ static void cleanup_suffix_precedes_retirement(void) {
             .operands = &value, .operand_count = 1};
         XrLirInstruction run = {.op = XR_LIR_CALL, .type = XR_LIR_UNIT, .callee = cleanup[1]};
         OK(xr_lir_emit_effect(module, active, &run));
-        if (crossed) OK(xr_lir_emit_effect(module, active, &drop));
+        if (mode == EARLY_DROP) OK(xr_lir_emit_effect(module, active, &drop));
+        XrLirValue held = {0};
+        XrLirInstruction retain = {.op=XR_LIR_STRING_RETAIN, .type=string, .operands=&value, .operand_count=1};
+        if (mode == EARLY_RETAIN) OK(xr_lir_emit_value(module, active, &retain, &held));
         run.callee = cleanup[0];
         OK(xr_lir_emit_effect(module, active, &run));
-        if (!crossed) OK(xr_lir_emit_effect(module, active, &drop));
-        test_return(module, active, (XrLirValue){0});
+        if (returning && mode != EARLY_RETAIN) OK(xr_lir_emit_value(module, active, &retain, &held));
+        if (mode == RETURN_ORIGINAL) drop.operands = &held;
+        if (mode != EARLY_DROP) OK(xr_lir_emit_effect(module, active, &drop));
+        test_return(module, active, mode == RETURN_ORIGINAL ? value : held);
         XrLirDiagnostic diagnostic = {0};
         XrLirStatus status = xr_lir_module_finish(module, &diagnostic);
-        if (crossed) {
+        if (mode == EARLY_DROP || mode == EARLY_RETAIN || mode == RETURN_ORIGINAL) {
             CHECK(status == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, "cleanup frontier"));
         } else {
             CHECK(status == XR_LIR_OK);
@@ -1072,7 +1093,7 @@ static void checked_pipe_call_preserves_its_failure(void) {
 
     XrLirInstructionView *raise = &m->functions[caller.id-1].blocks[failed.id-1].instructions[1].view;
     XrLirInstructionView saved = *raise;
-    raise->bits = XR_LIR_MANAGED_PIPE_OPEN;
+    raise->bits = XR_LIR_MANAGED_PIPE_ROOT;
     CHECK(xr_lir_verify(m, NULL) == XR_LIR_VERIFY_ERROR);
     *raise = saved;
     raise->operands = &unrelated.id;
@@ -3771,6 +3792,7 @@ int main(int argc, char **argv) {
     cleanup_closes_its_forwarded_endpoint();
     cleanup_proves_each_forwarded_owner();
     cleanup_proves_transitive_calls();
+    synchronous_cleanup_rejects_yield();
     cleanup_suffix_precedes_retirement();
     checked_pipe_call_preserves_its_failure();
     process_constructor_oom_source();

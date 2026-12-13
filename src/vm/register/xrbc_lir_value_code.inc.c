@@ -35,10 +35,21 @@ static bool rbc_lir_scalar_ref_call(const RbcLirCompiler *c, const XrLirInstruct
     return false;
 }
 static bool rbc_lir_value_call(RbcLirCompiler *c,const XrLirInstructionView *instruction) {
-    if (instruction->op!=XR_LIR_CALL || !c->homes || c->value_call_cursor>=c->homes->call_count) return false;
-    const XrLirHomeCall *row=&c->homes->calls[c->value_call_cursor];
-    if (row->block!=c->diagnostic->block || row->instruction!=c->diagnostic->instruction) return false;
-    ++c->value_call_cursor;
+    if (instruction->op != XR_LIR_CALL || !c->homes) return false;
+    /* A guarded release can consume a call directly, without a CALL word.
+     * Find the exact home row for this instruction in source order. */
+    const XrLirHomeCall *row = NULL;
+    while (c->value_call_cursor < c->homes->call_count) {
+        const XrLirHomeCall *candidate = &c->homes->calls[c->value_call_cursor];
+        if (candidate->block > c->diagnostic->block || (candidate->block == c->diagnostic->block &&
+            candidate->instruction > c->diagnostic->instruction)) break;
+        ++c->value_call_cursor;
+        if (candidate->block == c->diagnostic->block && candidate->instruction == c->diagnostic->instruction) {
+            row = candidate;
+            break;
+        }
+    }
+    if (!row) return false;
     bool typed=rbc_lir_scalar_ref_call(c,instruction) || (instruction->result &&
         c->homes->values[instruction->result].type && c->value_code->locations[instruction->result].kind==XR_RBC_VALUE_NOWHERE);
     for (size_t p=0;p<row->count;++p) {
@@ -103,7 +114,6 @@ static bool rbc_lir_value_needed(RbcLirCompiler *c) {
                 instruction.op == XR_LIR_HOST_PIPE_OPEN || instruction.op == XR_LIR_HOST_PIPE_CLOSE ||
                 instruction.op == XR_LIR_HOST_PIPE_CLEANUP_CLOSE || instruction.op == XR_LIR_HOST_PIPE_CLEANUP_FINISH ||
                 instruction.op == XR_LIR_HOST_PIPE_READ || instruction.op == XR_LIR_HOST_PIPE_WRITE ||
-                instruction.op == XR_LIR_CHECKED_PIPE_READ ||
                 instruction.op == XR_LIR_HOST_ONCE_GATE || instruction.op == XR_LIR_HOST_ONCE_ACQUIRE ||
                 instruction.op == XR_LIR_HOST_DIRECTORY_CLEANUP_POLL ||
                 (instruction.op >= XR_LIR_HOST_DIRECTORY_FRAME && instruction.op <= XR_LIR_HOST_DIRECTORY_FAIL) ||
@@ -1245,17 +1255,12 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.operation = XR_RBC_VALUE_HOST_DIRECTORY_FRAME;
         c->value_code->directory_frame_source = c->current_source_id;
         break;
-    case XR_LIR_CHECKED_PIPE_CALL: case XR_LIR_CHECKED_EXEC_SPAWN:
+    case XR_LIR_CHECKED_PIPE_CALL:
         *handled = true;
         access.operation = XR_RBC_VALUE_CHECKED_PIPE_CALL;
         access.index = c->functions[i->callee - 1] - 1;
         access.source = i->operand_count;
         if (access.source && !rbc_lir_value_arguments(c, i->operands, access.source, &access.first)) return false;
-        return rbc_lir_checked_primitive(c, i, access);
-    case XR_LIR_CHECKED_PIPE_OPEN: case XR_LIR_CHECKED_EXEC_PIPE_OPEN:
-        *handled = true;
-        access.operation = XR_RBC_VALUE_CHECKED_PIPE_OPEN;
-        access.index = (uint32_t)i->bits;
         return rbc_lir_checked_primitive(c, i, access);
     case XR_LIR_CHECKED_STRING_RECV:
         *handled = true;
@@ -1303,12 +1308,6 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.source = i->operands[0];
         access.index = (uint32_t)i->bits;
         return rbc_lir_checked_primitive(c,i,access);
-    case XR_LIR_CHECKED_PIPE_READ:
-        *handled = true;
-        access.operation = XR_RBC_VALUE_CHECKED_PIPE_READ;
-        access.source = i->operands[0];
-        access.index = i->operands[1];
-        return rbc_lir_checked_primitive(c, i, access);
     case XR_LIR_CHECKED_CAPTURE_NEW:
         *handled = true;
         access.operation = XR_RBC_VALUE_CHECKED_CAPTURE_NEW;

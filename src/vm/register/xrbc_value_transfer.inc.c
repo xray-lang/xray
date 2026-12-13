@@ -676,9 +676,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_CHECKED_PIPE_CALL:
         if (access.source) {
             const uint32_t *arguments = code->arguments + access.first;
-            if (access.source == 3 && !rbc_value_flow_read(state, code, arguments[0], &incoming)) return false;
-            uint32_t first_scalar = access.source == 3 ? 1u : 0u;
-            for (uint32_t p = first_scalar; p < access.source; ++p)
+            for (uint32_t p = 0; p < access.source; ++p)
                 if (!rbc_value_flow_bits(state, code, arguments[p])) return false;
         }
         if (!rbc_bits_destination(state, access.window)) return false;
@@ -695,12 +693,6 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         state->origin[access.window] = index + 1;
         return true;
     }
-    case XR_RBC_VALUE_CHECKED_PIPE_READ:
-        if (!rbc_value_flow_bits(state, code, access.source) || !rbc_value_flow_bits(state, code, access.index) ||
-            !rbc_bits_destination(state, access.window)) return false;
-        state->state[access.window] = RBC_BITS;
-        state->origin[access.window] = index + 1;
-        return true;
     case XR_RBC_VALUE_CHECKED_CAPTURE_NEW: {
         XrRbcValueAccess create = rbc_capture_new_access(access);
         for (uint32_t p = 0; p < create.count; ++p)
@@ -729,7 +721,6 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         state->origin[access.window] = index + 1;
         return true;
     case XR_RBC_VALUE_HOST_DIRECTORY_NEXT_CHECKED:
-    case XR_RBC_VALUE_CHECKED_PIPE_OPEN:
     case XR_RBC_VALUE_CHECKED_EMPTY_ARRAY:
     case XR_RBC_VALUE_CHECKED_CAPTURE_EMPTY:
         if ((access.source && !rbc_value_flow_bits(state,code,access.source)) ||
@@ -777,15 +768,8 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
                         return access.index == expected && code->homes &&
                             code->homes->owned_frame_needed && rbc_string_exit(state);
                     }
-                    if (landed == XR_RBC_VALUE_CHECKED_PIPE_OPEN) {
-                        uint32_t expected = code->accesses[fault.index].index == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_OPEN ?
-                            XR_LIR_MANAGED_PIPE_ROOT : XR_LIR_MANAGED_PIPE_OPEN;
-                        return access.index == expected && rbc_string_exit(state);
-                    }
                     if (landed == XR_RBC_VALUE_CHECKED_PIPE_CALL)
                         return access.index == XR_LIR_MANAGED_PIPE_CALL && rbc_string_exit(state);
-                    if (landed == XR_RBC_VALUE_CHECKED_PIPE_READ)
-                        return access.index == XR_LIR_MANAGED_PIPE_READ && rbc_string_exit(state);
                     if (landed == XR_RBC_VALUE_CHECKED_CAPTURE_NEW || landed == XR_RBC_VALUE_CHECKED_CAPTURE_BYTE ||
                         landed == XR_RBC_VALUE_CHECKED_PROCESS_WAIT || landed == XR_RBC_VALUE_CHECKED_CAPTURE_PUSH ||
                         landed == XR_RBC_VALUE_CHECKED_CAPTURE_EMPTY)

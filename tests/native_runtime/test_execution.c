@@ -22,7 +22,7 @@
 #include "runtime/native/xnative_host_nullable.h"
 #include "runtime/native/xnative_managed.h"
 #include "runtime/native/xnative_host_io.h"
-#include "runtime/native/xnative_host_nullable.h"
+#include "runtime/native/xnative_host_links.h"
 #include "runtime/native/xnative_host_pipe.h"
 #include "runtime/native/xnative_host_stat.h"
 #include "runtime/native/xnative_host_temp.h"
@@ -2507,6 +2507,32 @@ static bool host_lookup_current(void *context) {
     return ++control->polls <= control->allowed;
 }
 
+static void revoked_link_query(void *context) {
+    const bool follow = *(const bool *)context;
+    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedFrame *frame = NULL;
+    if (!managed_ok(xrt_managed_frame_enter(root, 1, &frame)) || !slot_text(frame, 0, ".", 1)) return;
+    XrtManagedHeader *made = NULL;
+    XrtHostLinkResult result = xrt_host_link_text_publish(host_environment_slot(frame, 0), follow, 1, &made);
+    CHECK(result.host == XR_OS_IO_CANCELLED && result.managed == XRT_MANAGED_OK && !made && !result.present);
+    if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
+}
+
+static void managed_host_link_revocation(void) {
+    XrtLocationOwner *owner = locations("revoked-link.xr");
+    for (unsigned query = 0; query < 2; ++query) {
+        bool follow = query != 0;
+        XrtExecutionFailure failure = {0};
+        XrtValueRoot root = {0};
+        HostLookupControl lookup = {0};
+        const XrtHostExecutionControl control = {host_lookup_current, &lookup};
+        CHECK(xrt_run_embedded_owned_controlled(owner, &failure, revoked_link_query, &follow, &root,
+            &control) == XRT_EXECUTION_COMPLETED);
+        CHECK(xrt_value_root_empty(&root) && lookup.polls == 1);
+    }
+    xrt_locations_release(owner);
+}
+
 typedef struct HostEnvironmentSnapshotProbe {
     XrOsIoPolicy memory;
     const char *key, *expected;
@@ -4190,7 +4216,7 @@ static void managed_nullable_bytes_result(void) {
     xrt_locations_release(owner);
 }
 
-typedef enum PipeOpenCheck { PIPE_OPEN_DIRECT, PIPE_OPEN_PACKED, PIPE_OPEN_PENDING } PipeOpenCheck;
+typedef enum PipeOpenCheck { PIPE_OPEN_DIRECT, PIPE_OPEN_NATIVE, PIPE_OPEN_CLEANUP } PipeOpenCheck;
 
 typedef struct PipeOpenRequest {
     unsigned polls, cancel_at;
@@ -4219,10 +4245,7 @@ static void controlled_pipe_open(void *context) {
         before = xrt_billing_owner_stats(prior_billing);
         const unsigned cancel_at = request->cancel_at;
         request->cancel_at = 0;
-        if (request->check == PIPE_OPEN_PENDING) {
-            bool opened = false;
-            CHECK(xrt_native_exec_pipe_open_checked(&prior_read, &prior_write, &opened, 0) == 0 && opened);
-        } else CHECK(xrt_native_pipe_open(&prior_read, &prior_write, 0));
+        CHECK(xrt_native_pipe_open(&prior_read, &prior_write, 0));
         request->cancel_at = cancel_at;
     }
     if (request->expected != XR_XIR_VALUE_CANCELLED) {
@@ -4243,21 +4266,15 @@ static void controlled_pipe_open(void *context) {
         (void)xrt_native_pipe_open(&request->read, &request->write, 1);
         return;
     }
-    XrtHostPipeOpenResult result = {0};
-    uint64_t saved = 0;
-    if (request->check == PIPE_OPEN_PENDING) {
-        bool opened = true;
-        saved = xrt_native_exec_pipe_open_checked(&request->read, &request->write, &opened, 1);
-        CHECK(saved == 1 && opened);
-    } else if (request->check == PIPE_OPEN_PACKED) {
-        bool opened = true;
-        saved = xrt_native_pipe_open_checked(&request->read, &request->write, &opened, 1);
-        CHECK(saved && opened);
-    } else {
-        result = xrt_host_pipe_open(1);
+    if (request->check == PIPE_OPEN_DIRECT) {
+        const XrtHostPipeOpenResult result = xrt_host_pipe_open(1);
         CHECK(!result.read_token && !result.write_token && result.source == 1);
-    }
-    if (request->check == PIPE_OPEN_PENDING) {
+        CHECK(xrt_host_pipe_open_failed(&result));
+    } else CHECK(!xrt_native_pipe_open(&request->read, &request->write, 1));
+    XrtExec *exec = xrt_exec_current();
+    CHECK(exec->status == XRT_STATUS_CANCEL);
+    CHECK(xrt_unwind_begin(exec));
+    if (request->check == PIPE_OPEN_CLEANUP) {
         xrt_native_exec_pipe_cleanup_close(-1, -1, 0);
         xrt_native_exec_pipe_cleanup_close(prior_read, prior_write, 0);
         CHECK(!xrt_native_exec_pipe_close(prior_read, -1, 0));
@@ -4270,10 +4287,8 @@ static void controlled_pipe_open(void *context) {
     CHECK(after.bytes == before.bytes + request->reserved_bytes &&
         after.blocks == before.blocks + (request->reserved != NULL));
     request->retired_prior = true;
-    if (request->check == PIPE_OPEN_PENDING) CHECK(xrt_fail_pipe_call(saved) != XRT_STATUS_OK);
-    else if (request->check == PIPE_OPEN_PACKED) xrt_native_pipe_open_failure(saved);
-    else CHECK(xrt_host_pipe_open_failed(&result));
-    CHECK(xrt_exec_current()->status != XRT_STATUS_OK);
+    xrt_unwind_end(exec);
+    CHECK(exec->status == XRT_STATUS_CANCEL);
 }
 
 static void managed_host_pipe_open_failure(bool retire_prior, PipeOpenCheck check) {
@@ -4470,7 +4485,7 @@ static void managed_pipe_cleanup_failures(void) {
 }
 
 typedef struct PipeCancelObservation {
-    bool checked, retired;
+    bool native, retired;
 } PipeCancelObservation;
 
 static XrtTaskStep cancel_pipe_open_after_prior_pair(void *context, uint32_t worker,
@@ -4485,24 +4500,24 @@ static XrtTaskStep cancel_pipe_open_after_prior_pair(void *context, uint32_t wor
     CHECK(running);
     if (!managed_ok(xrt_sched_cancel(scheduler, running, 1))) return (XrtTaskStep){.failed=true};
     PipeCancelObservation *observation = context;
-    XrtHostPipeOpenResult result = {0};
-    uint64_t saved = 0;
-    if (observation->checked) {
-        int64_t read = -13, write = -17;
-        bool opened = false;
-        saved = xrt_native_pipe_open_checked(&read, &write, &opened, 0);
-        CHECK(saved && !opened && read == -13 && write == -17);
+    /* Synchronous open may be revoked by its host. A task request remains
+     * pending across both publication and retirement until the checkpoint. */
+    int64_t read = -13, write = -17;
+    if (observation->native) {
+        CHECK(xrt_native_pipe_open(&read, &write, 0));
     } else {
-        result = xrt_host_pipe_open(0);
-        CHECK(!result.read_token && !result.write_token && result.host == XR_OS_IO_CANCELLED);
-        CHECK(!result.source && result.cancelled.kind == XRT_TASK_CANCELLED && result.cancelled.source_id == 1);
+        const XrtHostPipeOpenResult result = xrt_host_pipe_open(0);
+        CHECK(!xrt_host_pipe_open_failed(&result));
+        read = result.read_token;
+        write = result.write_token;
     }
+    CHECK(read > 0 && write == read + 1 && read != reader);
+    CHECK(xrt_native_exec_pipe_close(read, write, 0));
     CHECK(xrt_native_exec_pipe_close(reader, writer, 0));
     CHECK(!xrt_native_exec_pipe_close(reader, writer, 0));
     observation->retired = true;
-    if (observation->checked) xrt_native_pipe_open_failure(saved);
-    else CHECK(xrt_host_pipe_open_failed(&result));
-    CHECK(xrt_exec_current()->status != XRT_STATUS_OK);
+    CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
+    CHECK(xrt_native_task_checkpoint_status(0) == XRT_STATUS_CANCEL);
     return (XrtTaskStep){0};
 }
 
@@ -4516,11 +4531,11 @@ static void wait_for_cancelled_pipe_open(void *context) {
     if (!managed_ok(xrt_sched_release(scheduler, task))) return;
 }
 
-static void managed_host_pipe_task_cancellation(bool checked) {
+static void managed_host_pipe_task_cancellation(bool native) {
     XrtLocationOwner *owner = locations("pipe-open-task-cancellation.xr");
     XrtExecutionFailure failure = {0};
     XrtValueRoot root = {0};
-    PipeCancelObservation observation = {.checked=checked};
+    PipeCancelObservation observation = {.native=native};
     CHECK(xrt_run_embedded_owned(owner, &failure, wait_for_cancelled_pipe_open, &observation, &root) ==
         XRT_EXECUTION_COMPLETED);
     CHECK(observation.retired && xrt_value_root_empty(&root));
@@ -4691,14 +4706,15 @@ int main(int argc, char **argv) {
     managed_host_file();
     managed_host_file_read();
     managed_host_environment();
+    managed_host_link_revocation();
 #if !defined(XR_OS_WINDOWS)
     posix_environment_mutation();
 #endif
     managed_host_pipe();
     managed_host_pipe_open_failure(false, PIPE_OPEN_DIRECT);
     managed_host_pipe_open_failure(true, PIPE_OPEN_DIRECT);
-    managed_host_pipe_open_failure(true, PIPE_OPEN_PACKED);
-    managed_host_pipe_open_failure(true, PIPE_OPEN_PENDING);
+    managed_host_pipe_open_failure(true, PIPE_OPEN_NATIVE);
+    managed_host_pipe_open_failure(true, PIPE_OPEN_CLEANUP);
     managed_pipe_wrapper_failures();
     managed_pipe_cleanup_failures();
     managed_host_pipe_task_cancellation(false);

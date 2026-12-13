@@ -173,6 +173,14 @@ static void c_view_require(LirC *c, uint32_t source) {
     c_text(c, ");\n");
     c_text(c, "    }\n");
 }
+static void c_view_index_require(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    c_format(c, "    if (status == XRT_MANAGED_BOUNDS) xrt_fatal_index(%s, UINT32_C(%" PRIu32 "), ", c_exec(c), source);
+    c_value(c, v->operands[1]);
+    c_text(c, ", (");
+    c_value(c, v->operands[0]);
+    c_text(c, ").count);\n");
+    c_view_require(c, source);
+}
 static void c_view_bind(LirC *c, const XrLirInstructionView *v,
     const XrLirSliceIntrinsic *shape, const XrLirHomeWorkspace *workspace, uint32_t source) {
     const char *kind = c_array_kind(shape->element);
@@ -277,7 +285,7 @@ static void c_view_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
         c_value(c, value);
         c_format(c, ", %s", c_array_kind(shape.element));
         for (uint32_t a = 1; a < v->operand_count; ++a) { c_text(c, ", "); c_value(c, v->operands[a]); }
-        c_text(c, ");\n"); c_view_require(c, source); c_text(c, "    }\n"); return;
+        c_text(c, ");\n"); c_view_index_require(c, v, source); c_text(c, "    }\n"); return;
     }
     if (shape.operation == XR_LIR_SLICE_OP_STRICT_UTF8) {
         XR_CHECK(c->homes->values[v->result].owner_count == 1, "strict decoding yields a one-owner Nullable");
@@ -332,7 +340,7 @@ static void c_view_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
         c_format(c, "    { uint64_t bits = 0;\n    XrtManagedStatus status = xrt_%swindow_read_bits(&", prefix);
         c_value(c, value);
         c_format(c, ", %s, ", c_array_kind(shape.element)); c_value(c, v->operands[1]); c_text(c, ", &bits);\n");
-        c_view_require(c, source);
+        c_view_index_require(c, v, source);
         if (shape.element == XR_LIR_I64) c_format(c, "    memcpy(&v%" PRIu32 ", &bits, sizeof(bits));\n", v->result);
         else c_format(c, "    v%" PRIu32 " = (%s)bits;\n", v->result, c_type(c, v->type));
         c_text(c, "    }\n"); return;

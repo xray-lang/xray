@@ -596,6 +596,7 @@ XR_RBC_CASE(SCOPE_JOIN_ERROR) {
         return rbc_failure_pending;
     }
     if (typed) XR_RBC_REG(XR_RBC_B()) = error;
+    frame->landing = 0;
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(SCOPE_WATCH_UNIT)
@@ -749,6 +750,8 @@ XR_RBC_CASE(TASK_AWAIT) {
         frame->pc = pc - 1;
         return XR_RBC_OK;
     }
+    /* A business-error probe and the value await can share a mark. The
+     * completion probe alone must not retire it before the value is read. */
     if (XR_RBC_C() == XR_RBC_AWAIT_COMPLETION) XR_RBC_NEXT();
     if (XR_RBC_C() == XR_RBC_AWAIT_OWNED_CAPTURE ||
         (XR_RBC_C() == XR_RBC_AWAIT_MANAGED && function->register_kinds[XR_RBC_B()] == XR_RBC_TASK_CAPTURE)) {
@@ -765,6 +768,7 @@ XR_RBC_CASE(TASK_AWAIT) {
             if (xrt_native_task_await_complete_capture(xrt_native_task_local_owner_take(&stack->task_owners, slot),
                     value, XR_RBC_SOURCE())) return rbc_failure_pending;
         }
+        frame->landing = 0;
         XR_RBC_NEXT();
     }
     if (owned) {
@@ -773,9 +777,11 @@ XR_RBC_CASE(TASK_AWAIT) {
                 value, XR_RBC_SOURCE())) return rbc_failure_pending;
         if (XR_RBC_C() == XR_RBC_AWAIT_OWNED_I64)
             memcpy(&XR_RBC_REG(XR_RBC_A()), &value.value, sizeof(value.value));
+        frame->landing = 0;
         XR_RBC_NEXT();
     }
     if (xrt_native_task_result_status(value, XR_RBC_SOURCE())) return rbc_failure_pending;
+    frame->landing = 0;
     if (XR_RBC_C() == XR_RBC_AWAIT_MANAGED) {
         XrtTaskResultKind expected = function->register_kinds[XR_RBC_B()] == XR_RBC_TASK_STRING ? XRT_TASK_STRING : XRT_TASK_ARRAY_I64;
         RbcValueActivation *activation = stack->values ? stack->values->top : NULL;
@@ -1002,6 +1008,10 @@ XR_RBC_CASE(CANCEL_MARK) {
     int32_t jump = jump_bits <= XR_RBC_JUMP_MAX ? (int32_t)jump_bits : (int32_t)jump_bits - 16777216;
     frame->landing = (uint32_t)(pc + 1 + (size_t)jump);
     ++pc;
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(CANCEL_CLEAR) {
+    frame->landing = 0;
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(FAIL_STATUS) {

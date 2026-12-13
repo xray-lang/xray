@@ -35,7 +35,6 @@ typedef struct XrtHostPipeStdio {
 typedef struct XrtHostPipeOpenResult {
     XrtManagedStatus managed;
     XrOsIoStatus host;
-    XrtTaskResult cancelled;
     uint32_t source;
     int64_t read_token, write_token;
 } XrtHostPipeOpenResult;

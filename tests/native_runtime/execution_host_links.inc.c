@@ -129,20 +129,19 @@ static void managed_realpath_projection(void) {
     XrtLocationOwner *owner = locations("realpath.xr");
     for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
         XrtValueRoot values = {0};
-        XrtTempFailure receiver = {0};
         XrtExecutionFailure failure = {0};
         realpath_probe = &cases[i];
         if (cases[i].failure == XR_XIR_VALUE_IO || cases[i].failure == XR_XIR_VALUE_OOM) {
-            VM_FATAL(xrt_run_embedded_receiving_temp(owner, &failure, realpath_publish, &cases[i], &values, &receiver),
+            VM_FATAL(xrt_run_embedded_host_text(owner, &failure, realpath_publish, &cases[i], &values),
                 cases[i].failure == XR_XIR_VALUE_IO ? VALUE_AT(10,"realpath.xr") : VALUE_AT(3,"realpath.xr"));
             realpath_probe = NULL;
             continue;
         }
         XrtExecutionStatus status = cases[i].failure == XR_XIR_VALUE_OK
-            ? xrt_run_process_owned(owner, &failure, realpath_publish, &cases[i], &values, &receiver)
-            : xrt_run_embedded_receiving_temp(owner, &failure, realpath_publish, &cases[i], &values, &receiver);
+            ? xrt_run_process_owned(owner, &failure, realpath_publish, &cases[i], &values, true)
+            : xrt_run_embedded_host_text(owner, &failure, realpath_publish, &cases[i], &values);
         realpath_probe = NULL;
-        CHECK(cases[i].saw_provider && xrt_value_root_empty(&values) && !receiver.owner);
+        CHECK(cases[i].saw_provider && xrt_value_root_empty(&values));
         if (cases[i].failure == XR_XIR_VALUE_OK) CHECK(status == XRT_EXECUTION_COMPLETED);
         else {
             CHECK(status == XRT_EXECUTION_FAILURE && failure.kind == XRT_FAILURE_VALUE);

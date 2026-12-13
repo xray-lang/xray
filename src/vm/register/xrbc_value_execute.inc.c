@@ -2077,6 +2077,9 @@ static XrtManagedStatus rbc_value_task_error(const XrRbcModule *module,XrRbcStac
     bool failed=result.kind==XRT_TASK_ERROR && !result.failure;
     stack->slots[stack->frames[activation->depth-1].base+access.window].bits=failed;
     if (!failed) return XRT_MANAGED_OK;
+    /* The business arm completes the await here. Only the other arm will
+     * execute a second TASK_AWAIT to fetch the value. */
+    stack->frames[activation->depth-1].landing=0;
     const XrLirValueHome *home=rbc_value_home(activation->code,access.result);
     const XrtValueImageType *error=home ? &activation->image->types[home->type-1] : NULL;
     if (!error || result.value<0 || (uint64_t)result.value>=error->variant_count) return XRT_MANAGED_ARGUMENT;
@@ -2435,7 +2438,7 @@ static XrtManagedStatus rbc_value_buffer_binding(const XrRbcModule *module, XrRb
     *binding = *local;
     return XRT_MANAGED_OK;
 }
-static XrtManagedStatus rbc_value_host_text_result(const XrRbcModule *module, XrRbcStack *stack,
+static XrtManagedStatus rbc_value_host_text_result(XrRbcStack *stack,
     RbcValueActivation *activation, XrRbcValueAccess access, uint32_t source) {
     const XrtStringBacking *operand = NULL;
     XrtManagedStatus status = rbc_value_string_borrow(activation, access.source, &operand);
@@ -2464,7 +2467,7 @@ static XrtManagedStatus rbc_value_host_text_result(const XrRbcModule *module, Xr
     if (status != XRT_MANAGED_OK) return status;
     XrtExec *exec = xrt_exec_current();
     if (xrt_execution_temp_path(exec, (const XrtManagedHeader *)operand, directory, &path,
-            rbc_task_cancel_masked(module, stack), source, &made) != XRT_STATUS_OK) return XRT_MANAGED_OK;
+            source, &made) != XRT_STATUS_OK) return XRT_MANAGED_OK;
     return rbc_value_store_nullable(activation, home, XRT_MANAGED_OK, made);
 }
 
@@ -2503,7 +2506,7 @@ static XrtManagedStatus rbc_value_host_directory(XrRbcStack *stack,
 }
 
 static XrtManagedStatus rbc_value_host_pipe_open(const XrRbcModule *module, XrRbcStack *stack,
-    RbcValueActivation *activation, uint32_t value, uint32_t source, uint64_t *fault, bool capture) {
+    RbcValueActivation *activation, uint32_t value, uint32_t source) {
     RbcValuePayload output;
     XrtManagedStatus status = rbc_value_payload(module, stack, rbc_value_origin(activation, value), &output);
     if (status != XRT_MANAGED_OK) return status;
@@ -2513,12 +2516,8 @@ static XrtManagedStatus rbc_value_host_pipe_open(const XrRbcModule *module, XrRb
     const XrtValueImageType *pair = &image->types[optional->nullable_element - 1];
     const XrtValueImageSlot *fields = image->slots + pair->first_field;
     int64_t ends[2] = {0};
-    bool opened = false;
-    if (fault) {
-        *fault = capture ? xrt_native_exec_pipe_open_checked(&ends[0], &ends[1], &opened, source) :
-            xrt_native_pipe_open_checked(&ends[0], &ends[1], &opened, source);
-        if (*fault) return XRT_MANAGED_OK;
-    } else opened = xrt_native_pipe_open(&ends[0], &ends[1], source);
+    bool opened = xrt_native_pipe_open(&ends[0], &ends[1], source);
+    if (xrt_exec_current()->status != XRT_STATUS_OK) return XRT_MANAGED_OK;
     memset(output.address, 0, output.size);
     if (opened) {
         uint8_t *payload = output.address + optional->nullable_payload;
@@ -2595,13 +2594,9 @@ static XrRbcStatus rbc_value_report_managed_failure(XrRbcStack *stack, const XrR
         (void)xrt_fail_rethrow_take(xrt_exec_current(), &stack->pipe_call.original);
         return rbc_failure_pending;
     }
-    if (access.index == XR_LIR_MANAGED_PIPE_ROOT || access.index == XR_LIR_MANAGED_PIPE_READ) {
+    if (access.index == XR_LIR_MANAGED_PIPE_ROOT) {
         if (fault->bits != 1) return XR_RBC_INVALID;
         (void)xrt_fail_pipe_call(1);
-        return rbc_failure_pending;
-    }
-    if (access.index == XR_LIR_MANAGED_PIPE_OPEN) {
-        xrt_native_pipe_open_failure(fault->bits);
         return rbc_failure_pending;
     }
     if (access.index == XR_LIR_MANAGED_NULL_UNWRAP) {
@@ -3508,14 +3503,11 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         if (preparation != XRT_MANAGED_OK) {
             frame = &stack->frames[stack->depth - 1];
             uint64_t fault = (uint64_t)preparation;
-            if (operation.operation == XR_RBC_VALUE_CHECKED_PIPE_READ ||
-                operation.operation == XR_RBC_VALUE_CHECKED_CAPTURE_NEW ||
+            if (operation.operation == XR_RBC_VALUE_CHECKED_CAPTURE_NEW ||
                 operation.operation == XR_RBC_VALUE_CHECKED_CAPTURE_BYTE ||
                 operation.operation == XR_RBC_VALUE_CHECKED_PROCESS_WAIT ||
                 operation.operation == XR_RBC_VALUE_CHECKED_CAPTURE_PUSH ||
-                operation.operation == XR_RBC_VALUE_CHECKED_CAPTURE_EMPTY ||
-                (operation.operation == XR_RBC_VALUE_CHECKED_PIPE_OPEN &&
-                 operation.index == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_OPEN)) {
+                operation.operation == XR_RBC_VALUE_CHECKED_CAPTURE_EMPTY) {
                 xrt_fatal_managed(xrt_exec_current(), preparation, source);
             }
             if (operation.operation == XR_RBC_VALUE_SCOPE_AWAIT_RESULT) {
@@ -3731,6 +3723,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         return rbc_failure_pending;
     }
     if (access.operation==XR_RBC_VALUE_INVOKE_RESULT || access.operation==XR_RBC_VALUE_INVOKE_ERROR) {
+        stack->frames[stack->depth-1].landing=0;
         stack->frames[stack->depth-1].pc=pc;
         return XR_RBC_OK;
     }
@@ -4695,14 +4688,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     }
     case XR_RBC_VALUE_CHECKED_PIPE_CALL:
         return rbc_value_checked_pipe_call(module, stack, activation, access, pc, source);
-    case XR_RBC_VALUE_CHECKED_PIPE_OPEN:
-        status = rbc_value_host_pipe_open(module, stack, activation, access.result, source,
-            &stack->slots[stack->frames[activation->depth - 1].base + access.window].bits,
-            access.index == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_OPEN);
-        if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
-        break;
     case XR_RBC_VALUE_HOST_PIPE_OPEN:
-        status = rbc_value_host_pipe_open(module, stack, activation, access.result, source, NULL, false);
+        status = rbc_value_host_pipe_open(module, stack, activation, access.result, source);
         if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
         break;
     case XR_RBC_VALUE_CHECKED_CAPTURE_NEW: {
@@ -4778,17 +4765,14 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         stack->slots[stack->frames[activation->depth - 1].base + access.window].bits = 0;
         break;
     }
-    case XR_RBC_VALUE_CHECKED_PIPE_READ:
     case XR_RBC_VALUE_HOST_PIPE_READ: case XR_RBC_VALUE_HOST_PIPE_WRITE: {
-        const bool checked = access.operation == XR_RBC_VALUE_CHECKED_PIPE_READ;
-        bool begun = true;
         bool write = access.operation == XR_RBC_VALUE_HOST_PIPE_WRITE;
         if (stack->guarded_wait) {
             stack->resuming_wait = false;
             xrt_native_pipe_resume(&stack->pipe_wait, stack->guarded_dependency);
             stack->guarded_dependency = (XrtTaskResult){0};
         } else {
-            if (!checked && rbc_cancel_point(module, stack, source)) return rbc_failure_pending;
+            if (rbc_cancel_point(module, stack, source)) return rbc_failure_pending;
             int64_t token = xr_rbc_signed(rbc_value_register(stack, activation, access.source)->bits);
             if (write) {
                 const XrtManagedHeader *bytes = NULL;
@@ -4798,11 +4782,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
                 if (status == XRT_MANAGED_OK)
                     status = xrt_native_pipe_write_begin(&stack->pipe_wait, token, bytes, source);
             } else {
-                const uint32_t operand = checked ? access.index : access.other;
-                int64_t length = xr_rbc_signed(rbc_value_register(stack, activation, operand)->bits);
-                if (checked) begun = xrt_native_pipe_read_begin_checked(&stack->pipe_wait, token, length,
-                    (XrtTaskResult){0}, source);
-                else status = xrt_native_pipe_read_begin(&stack->pipe_wait, token, length, source);
+                int64_t length = xr_rbc_signed(rbc_value_register(stack, activation, access.other)->bits);
+                status = xrt_native_pipe_read_begin(&stack->pipe_wait, token, length, source);
             }
         }
         if (status != XRT_MANAGED_OK) break;
@@ -4820,18 +4801,9 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
             result->bits = (uint64_t)xrt_native_pipe_write_finish(&stack->pipe_wait, source);
         } else {
             const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
-            if (checked) {
-                bool completed = false;
-                XrtManagedHeader *made = begun ?
-                    xrt_native_pipe_read_finish_checked(&stack->pipe_wait, &completed, source) : NULL;
-                if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
-                if (completed) status = rbc_value_store_nullable(activation, home, XRT_MANAGED_OK, made);
-                stack->slots[stack->frames[activation->depth - 1].base + access.window].bits = !completed;
-            } else {
-                XrtManagedHeader *made = xrt_native_pipe_read_finish(&stack->pipe_wait, source);
-                if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
-                status = rbc_value_store_nullable(activation, home, XRT_MANAGED_OK, made);
-            }
+            XrtManagedHeader *made = xrt_native_pipe_read_finish(&stack->pipe_wait, source);
+            if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
+            status = rbc_value_store_nullable(activation, home, XRT_MANAGED_OK, made);
         }
         if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
         break;
@@ -4853,7 +4825,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         break;
     }
     case XR_RBC_VALUE_HOST_TEXT_RESULT:
-        status = rbc_value_host_text_result(module, stack, activation, access, source);
+        status = rbc_value_host_text_result(stack, activation, access, source);
         if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
         break;
     case XR_RBC_VALUE_HOST_DIRECTORY:

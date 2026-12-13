@@ -1121,12 +1121,11 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_HOST_STRING_QUERY:
             return v->type == XR_LIR_STRING && v->bits <= UINT32_MAX &&
                 xr_native_host_shape((uint32_t)v->bits) == XR_NATIVE_HOST_OWNED_STRING_QUERY;
-        case XR_LIR_HOST_PIPE_OPEN: case XR_LIR_CHECKED_PIPE_OPEN: case XR_LIR_CHECKED_EXEC_PIPE_OPEN: {
+        case XR_LIR_HOST_PIPE_OPEN: {
             XrLirTypeView optional, pair;
             const XrLirRecordField *fields = NULL;
             uint32_t count = 0;
-            return v->bits == (v->op == XR_LIR_CHECKED_EXEC_PIPE_OPEN ?
-                    XR_NATIVE_CALLABLE_OS_EXEC_PIPE_OPEN : XR_NATIVE_CALLABLE_SYS_PIPE_OPEN) &&
+            return v->bits == XR_NATIVE_CALLABLE_SYS_PIPE_OPEN &&
                 xr_lir_type_view(m, v->type, &optional) == XR_LIR_OK && optional.kind == XR_LIR_TYPE_NULLABLE &&
                 xr_lir_type_view(m, optional.element, &pair) == XR_LIR_OK && pair.kind == XR_LIR_TYPE_TUPLE &&
                 xr_lir_aggregate_fields(m, optional.element, &fields, &count) == XR_LIR_OK &&
@@ -1146,9 +1145,6 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_HOST_PIPE_READ:
             return v->bits == XR_NATIVE_CALLABLE_SYS_PIPE_READ && a == XR_LIR_I64 && b == XR_LIR_I64 &&
                 xr_lir_nullable_array_element(m, v->type) == XR_LIR_U8;
-        case XR_LIR_CHECKED_PIPE_READ:
-            return !f->cleanup_owner && !v->bits && v->source.path_length && v->source.line && v->source.column &&
-                a == XR_LIR_I64 && b == XR_LIR_I64 && xr_lir_nullable_array_element(m, v->type) == XR_LIR_U8;
         case XR_LIR_CHECKED_PROCESS_WAIT:
             return !f->cleanup_owner && !v->bits && v->source.path_length && v->source.line && v->source.column &&
                 v->type == XR_LIR_I64 && xr_lir_sys_process_class(m, a);
@@ -1277,16 +1273,6 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return v->operand_count == 2 ? a == XR_LIR_I64 && b == XR_LIR_I64 && xr_lir_sys_pipe_class(m, v->type) :
                 !v->operand_count && lir_pipe_call_class(m, v->type) != XR_LIR_TYPE_INVALID;
         }
-        case XR_LIR_CHECKED_EXEC_SPAWN: {
-            if (!v->callee || v->callee > m->function_count || !v->source.path_length || !v->source.line ||
-                !v->source.column || a != XR_LIR_STRING || b != XR_LIR_I64 ||
-                f->values[v->operands[2] - 1].type != XR_LIR_I64 || !lir_exec_spawn_result(m, v->type)) return false;
-            const XrLirFunctionData *target = &m->functions[v->callee - 1];
-            return target->kind == XR_LIR_FUNCTION_DEFINITION && target->parameter_count == 3 &&
-                target->parameter_types[0] == XR_LIR_STRING && target->parameter_types[1] == XR_LIR_I64 &&
-                target->parameter_types[2] == XR_LIR_I64 && !target->consumed_parameter_count &&
-                !target->error && target->result == v->type;
-        }
         case XR_LIR_CHECKED_NULLABLE_I64_UNWRAP:
             return v->type == XR_LIR_I64 && xr_lir_internal_optional_i64_field(m, a);
         case XR_LIR_CHECKED_CAPTURE_NEW:
@@ -1306,7 +1292,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return v->type == XR_LIR_UNIT && a == XR_LIR_ARRAY_CELL && b == XR_LIR_U8 &&
                 f->values[v->operands[0] - 1].array_element == XR_LIR_U8;
         case XR_LIR_MANAGED_FAILURE:
-            return v->type == XR_LIR_UNIT && a == XR_LIR_U64 && v->bits <= XR_LIR_MANAGED_PIPE_READ &&
+            return v->type == XR_LIR_UNIT && a == XR_LIR_U64 && v->bits <= XR_LIR_MANAGED_PIPE_ROOT &&
                 (v->operand_count == 1 || (!v->bits && v->operand_count == 2 && b == XR_LIR_U64));
         case XR_LIR_HOST_DIRECTORY_FRAME: return v->type == XR_LIR_UNIT;
         case XR_LIR_HOST_DIRECTORY_NEXT_CHECKED:
@@ -1745,7 +1731,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_NET_READ_INTO && v->op != XR_LIR_NET_SOCKET_FD && v->op != XR_LIR_NET_SOCKET_ERRNO &&
         v->op != XR_LIR_NET_WRITE && v->op != XR_LIR_NET_UDP_SEND &&
         v->op != XR_LIR_BUFFER_ALLOC && v->op != XR_LIR_BUFFER_LENGTH && v->op != XR_LIR_BUFFER_BORROW_PTR &&
-        v->op != XR_LIR_HOST_PIPE_OPEN && v->op != XR_LIR_CHECKED_PIPE_OPEN && v->op != XR_LIR_CHECKED_EXEC_PIPE_OPEN &&
+        v->op != XR_LIR_HOST_PIPE_OPEN &&
         v->op != XR_LIR_HOST_PIPE_CLOSE &&
         v->op != XR_LIR_HOST_PIPE_READ && v->op != XR_LIR_HOST_PIPE_WRITE &&
         v->op != XR_LIR_HOST_ONCE_GATE && v->op != XR_LIR_HOST_ONCE_ACQUIRE &&
@@ -2099,7 +2085,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
                 xr_lir_test_deadline_guard(v->op, v->bits)))) goto invalid;
         return XR_LIR_OK;
     }
-    if (v->op == XR_LIR_TASK_YIELD && (f->cleanup_owner || f->generator)) goto invalid;
+    if (v->op == XR_LIR_TASK_YIELD && (f->generator || (f->cleanup_owner && !f->may_suspend))) goto invalid;
     if (v->op == XR_LIR_TASK_YIELD || v->op == XR_LIR_TASK_CHECK_CANCELLED || v->op == XR_LIR_SLEEP_RAISE || v->op == XR_LIR_CHANNEL_SEND_RAISE || v->op == XR_LIR_TASK_RAISE_CANCEL) {
         if (v->type != XR_LIR_UNIT || v->result || v->edge_count ||
             (v->bits && !(f->test_deadline_guarded && v->source.path_length &&
@@ -2481,11 +2467,11 @@ static XrLirStatus lir_definitions(const XrLirModule *m, uint32_t index, uint8_t
                 return xr_lir_internal_error(d, "terminator must be the final instruction",
                                              index + 1, b + 1, i + 1, &v->source);
             if ((xr_lir_task_timeout(v->op) || v->op == XR_LIR_TASK_YIELD) &&
-                (f->cleanup_owner || (block->cleanup && block->cleanup->frontier &&
+                ((f->cleanup_owner && v->op != XR_LIR_TASK_YIELD) || (block->cleanup && block->cleanup->frontier &&
                     !(f->may_cancel && block->instruction_count - i == 3 &&
                       block->instructions[i + 1].view.op == XR_LIR_FAIL_STATUS &&
                       block->instructions[i + 2].view.op == XR_LIR_FAIL_BR))))
-                return xr_lir_internal_error(d, "yield or Task.timeout requires an ordinary activation and a failure edge under active cleanup",
+                return xr_lir_internal_error(d, "Task.timeout requires an ordinary activation and both timeout and yield need a failure edge under active cleanup",
                                              index + 1, b + 1, i + 1, &v->source);
             if ((v->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || v->op == XR_LIR_TASK_RAISE_CANCEL ||
                  v->op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || v->op == XR_LIR_TASK_AWAIT_RAISE ||
@@ -4282,8 +4268,9 @@ static XrLirStatus lir_verify_yield_paths(const XrLirModule *m, XrLirDiagnostic 
     for (uint32_t n = 0; n < queued && status == XR_LIR_OK; ++n) {
         uint32_t fn = work[n];
         const XrLirFunctionData *f = &m->functions[fn];
-        if (f->closure.callable || f->cleanup_owner || f->generator) {
-            status = xr_lir_internal_error(d,"yield requires a direct ordinary activation",fn + 1,0,0,NULL);
+        if (f->closure.callable || f->generator ||
+            (f->cleanup_owner && (!f->may_suspend || m->functions[f->cleanup_owner - 1].generator))) {
+            status = xr_lir_internal_error(d,"yield requires a direct non-generator activation",fn + 1,0,0,NULL);
             break;
         }
         for (uint32_t b = 0; b < f->block_count && status == XR_LIR_OK; ++b) {
@@ -4291,8 +4278,11 @@ static XrLirStatus lir_verify_yield_paths(const XrLirModule *m, XrLirDiagnostic 
             if (!block->cleanup || !block->cleanup->frontier) continue;
             for (uint32_t i = 0; i < block->instruction_count && status == XR_LIR_OK; ++i) {
                 const XrLirInstructionView *v = &block->instructions[i].view;
-                if ((v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE) && yielding[v->callee - 1])
-                    status = xr_lir_internal_error(d,"yield cannot cross an active caller cleanup",fn + 1,b + 1,i + 1,&v->source);
+                if ((v->op != XR_LIR_CALL && v->op != XR_LIR_INVOKE) || !yielding[v->callee - 1]) continue;
+                /* A registered cleanup is entered under a cancellation mask.
+                 * The cleanup verifier proves its captures and exit edge. */
+                if (v->op == XR_LIR_CALL && m->functions[v->callee - 1].cleanup_owner == fn + 1) continue;
+                status = xr_lir_internal_error(d,"yield cannot cross an active caller cleanup",fn + 1,b + 1,i + 1,&v->source);
             }
         }
         if (status != XR_LIR_OK) break;

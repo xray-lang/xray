@@ -988,6 +988,7 @@ static void test_prepare_unreachable(void) {
     const uint32_t invalid[] = {
         XR_RBC_TASK_CHECK_CANCELLED | (1u << 8), XR_RBC_TASK_CHECK_CANCELLED | (1u << 16),
         XR_RBC_TASK_CHECK_CANCELLED | (1u << 24),
+        XR_RBC_CANCEL_CLEAR,
         /* Only sealed compiler code can split cancellation delivery across a cleanup. */
         XR_RBC_TASK_BEGIN_CANCEL_UNWIND, XR_RBC_TASK_RAISE_CANCEL, XR_RBC_CHANNEL_SEND_RAISE,
         XR_RBC_TASK_MASK_CLEANUP, XR_RBC_TASK_RESTORE_CLEANUP,
@@ -1006,6 +1007,14 @@ static void test_prepare_unreachable(void) {
         code[0] = invalid[n];
         reject_prepare(&module, 0, NULL, 0);
     }
+    /* Even in a cancellable function, clearing the continuation has no
+     * encoded register or immediate operands. Check all reserved fields. */
+    functions[1].may_cancel = true;
+    for (unsigned shift = 8; shift <= 24; shift += 8) {
+        code[0] = XR_RBC_CANCEL_CLEAR | (1u << shift);
+        reject_prepare(&module, 0, NULL, 0);
+    }
+    functions[1].may_cancel = false;
     for (uint32_t op = XR_RBC_LT; op <= XR_RBC_EQ; ++op) {
         code[0] = op;
         reject_prepare(&module, 0, NULL, 0); // The next word is not JMP.

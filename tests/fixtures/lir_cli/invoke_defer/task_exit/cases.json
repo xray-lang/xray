@@ -2,5 +2,13 @@
   "saved_return": {"exit": 0, "stdout": "enter\nchild\n13\nfinished\n17\n", "stderr": ""},
   "worker_return": {"exit": 0, "stdout": "enter\nchild\n13\nfinished\n17\n17\n", "stderr": ""},
   "outer_remaining": {"exit": 0, "stdout": "3\nouter\n", "stderr": ""},
+  "yield_cancel": {
+    "exit": 0,
+    "stdout": "normal\ncleanup task-42\nresumed task-42\n2\n",
+    "stderr": "",
+    "c_count": {
+      ".wait_for=XRT_TASK_YIELD": 2
+    }
+  },
   "panic": {"exit": 1, "stdout": "body\nenter\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"}
 }

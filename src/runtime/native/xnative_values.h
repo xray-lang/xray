@@ -103,6 +103,8 @@ typedef struct XrtParallelMapRequest {
     XrtParallelMapLane callback;
     void *context;
 } XrtParallelMapRequest;
+struct XrtClassFieldAccess;
+XR_FUNC XR_NORET void xrt_fatal_class_index(const struct XrtClassFieldAccess *, uint32_t source, int64_t index);
 struct XrtPlace;
 XR_FUNC XR_NORET void xrt_fatal_place_index(const struct XrtPlace *, uint32_t source, int64_t index);
 /* The caller reserves output and its scratch before dispatch. Each lane
@@ -148,9 +150,6 @@ XR_FUNC XrtModuleState *xrt_native_values_root_state(const XrtValueRoot *);
  * root then makes its literals in the State's registry, because members of
  * the State keep them after the root retires. */
 XR_FUNC void xrt_native_values_use_state(XrtValueRoot *, XrtModuleState *, const XrtValueImage *);
-/* Retirement leaves this root's own literals allocated, because a value
- * that outlives it still refers to them. */
-XR_FUNC void xrt_native_values_pin_literals(XrtValueRoot *);
 /* The registry this root makes and finds literals through. */
 XR_FUNC XrtLiteralRegistry *xrt_native_values_literals(const XrtValueRoot *);
 /* Make and find literals through a longer-lived owner's registry instead of

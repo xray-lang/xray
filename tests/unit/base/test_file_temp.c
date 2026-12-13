@@ -245,14 +245,19 @@ static int temp_drive_relative(void) {
 }
 #include "file_temp_managed.inc.c"
 #include "file_temp_transport_win.inc.c"
-int main(void) {
-    reset_memory();int passed=setup_paths();char root[65536];
+int main(int argc, char **argv) {
+    reset_memory();
+    if (vm_death_child(argc, argv)) {
+        (void)temp_transport_child();
+        return 2;
+    }
+    int passed=setup_paths();char root[65536];
     if(passed)passed=xr_win_utf16_to_utf8(paths.child,wcslen(paths.child),root,sizeof(root));
     for(unsigned directory=0;directory<2&&passed;++directory)
         passed=temp_visible(root,directory!=0)&&temp_faults(root,directory!=0)&&temp_collisions(root,directory!=0);
     if(passed)passed=temp_long_positive()&&temp_drive_relative();
     if(passed)passed=temp_managed_windows(root);
-    if(passed)passed=temp_transport_embedded(root)&&temp_transport_rbc(root);
+    if(passed)passed=temp_transport_embedded(root)&&temp_transport_rbc(root)&&temp_transport_deaths();
     if(temp_long_root_created) {
         bool removed=directory_operation(temp_long_root_path,false)!=0;
         if(removed)temp_long_root_created=false;
