@@ -27,7 +27,7 @@ typedef struct ModuleInterface {
     const XrXirArtifact *checked;
     const XrXirDeclarations *declarations;
     const XrXirSlotFacts *slots;
-    XirModuleEffectExportView effects;
+    XirInterfaceEffects effects;
     XrCompileRequestControl *control;
     uint32_t progress;
 } ModuleInterface;
@@ -103,7 +103,7 @@ static XrXirStatus interface_declared_function(ModuleInterface *context, const A
 static XrXirStatus interface_state_set(ModuleInterface *interface, XirModuleEffectSpan span,
     XrSHA256Context *hash) {
     const XrXirDeclarations *declarations = interface->declarations;
-    const XirModuleEffectExportView *effects = &interface->effects;
+    const XirInterfaceEffects *effects = &interface->effects;
     if (span.first > effects->term_count || span.count > effects->term_count - span.first ||
         span.count > UINT32_MAX) return XR_XIR_BAD_STRUCTURE;
     XrXirStatus status = XR_XIR_OK;
@@ -350,9 +350,7 @@ XR_FUNC XrXirStatus xir_module_interface_project(const XrModuleGraph *graph,
         status = interface_inventory(&context, &graph->specs[ordinal], (uint32_t)ordinal, &single, &total);
     }
 
-    XirModuleEffectExport *effects = NULL;
-    if (status == XR_XIR_OK) status = xir_effects_module_export_copy(checked, &effects);
-    if (status == XR_XIR_OK) status = xir_effects_module_export_view(effects, &context.effects);
+    if (status == XR_XIR_OK) status = xir_effects_interface_copy(checked, &context.effects);
     XrFingerprint *entries = NULL;
     if (status == XR_XIR_OK && total)
         entries = xir_compile_calloc(&checked->context, total, sizeof(*entries), &status);
@@ -379,7 +377,7 @@ XR_FUNC XrXirStatus xir_module_interface_project(const XrModuleGraph *graph,
         if (status == XR_XIR_OK) status = interface_inputs(&context, graph, rows, scratch);
     }
     xr_compile_resources_free(entries);
-    xir_effects_module_export_free(effects);
+    xir_effects_interface_free(&context.effects);
     xr_compile_resources_free(rows);
     if (status == XR_XIR_OK) status = xir_receive_poll(control);
     return status;

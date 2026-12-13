@@ -15,6 +15,45 @@ static bool module_export_contains(XirModuleEffectExportView view, XirModuleEffe
         if (view.terms[span.first + n].kind == kind && view.terms[span.first + n].identity == identity) return true;
     return false;
 }
+static void compare_interface_effects(const XrXirArtifact *artifact, XirModuleEffectExportView full) {
+    XirInterfaceEffects summary = {0};
+    EffectMark before = effect_mark();
+    XirInterfaceEffects occupied = {.term_count=42};
+    CHECK(xir_effects_interface_copy(artifact, &occupied) == XR_XIR_BAD_STRUCTURE && occupied.term_count == 42);
+    attempts = 0;
+    CHECK(xir_effects_interface_copy(artifact, &summary) == XR_XIR_OK);
+    size_t sites = attempts;
+    CHECK(summary.function_count == full.function_count && summary.slot_count == full.slot_count);
+    CHECK(summary.module_access_complete == full.module_access_complete);
+    CHECK(xir_effects_interface_copy(artifact, &summary) == XR_XIR_BAD_STRUCTURE);
+    for (uint32_t f = 0; f < full.function_count; ++f) {
+        const XirModuleEffectFunction *a = &full.functions[f], *b = &summary.functions[f];
+        CHECK(a->module == b->module && a->parameter_count == b->parameter_count &&
+            a->capture_count == b->capture_count && a->callback_loans.count == b->callback_loans.count);
+        CHECK(!b->first_value && !b->value_count);
+        const XirModuleEffectSpan left[] = {a->access, a->write, a->result_origin};
+        const XirModuleEffectSpan right[] = {b->access, b->write, b->result_origin};
+        for (size_t s = 0; s < sizeof(left)/sizeof(left[0]); ++s) {
+            CHECK(left[s].count == right[s].count && right[s].first <= summary.term_count &&
+                right[s].count <= summary.term_count - right[s].first);
+            for (size_t t = 0; t < left[s].count; ++t) {
+                XirModuleEffectTerm x = full.terms[left[s].first+t], y = summary.terms[right[s].first+t];
+                CHECK(x.kind == y.kind && x.identity == y.identity && x.witness_function == y.witness_function &&
+                    x.witness_instruction == y.witness_instruction);
+            }
+        }
+    }
+    xir_effects_interface_free(&summary);
+    CHECK(!summary.functions && !summary.terms && !summary.function_count);
+    effect_mark_check(before);
+    for (size_t point = 0; point < sites; ++point) {
+        attempts = 0; injected = false; fail_at = point;
+        CHECK(xir_effects_interface_copy(artifact, &summary) == XR_XIR_OUT_OF_MEMORY && injected);
+        fail_at = SIZE_MAX;
+        CHECK(!summary.functions && !summary.terms && !summary.term_count && !summary.function_count);
+        effect_mark_check(before);
+    }
+}
 static void module_export_retirement(void) {
     EffectMark baseline = effect_mark(); XrXirCompileContext context = effect_owner_new(effect_caps());
     ModuleBorrowFixture fixture; module_borrow_fixture(&fixture, false);
@@ -25,6 +64,7 @@ static void module_export_retirement(void) {
     CHECK(xir_effects_module_export_copy(artifact, &owned) == XR_XIR_OK && owned); size_t sites = attempts;
     XirModuleEffectExportView view;
     CHECK(xir_effects_module_export_view(owned, &view) == XR_XIR_OK && view.module_access_complete && view.slot_count == 2);
+    compare_interface_effects(artifact, view);
     CHECK(module_export_contains(view, view.functions[1].access, XIR_MODULE_EFFECT_SLOT, 1));
     XirModuleEffectExport *preserved = owned;
     CHECK(xir_effects_module_export_copy(artifact, &owned) == XR_XIR_BAD_STRUCTURE && owned == preserved);
@@ -35,6 +75,8 @@ static void module_export_retirement(void) {
     uint32_t member = roots->node[roots->function[1].root].module_sets[EFFECT_MODULE_ACCESS];
     CHECK(member < roots->module_members); uint8_t kind = roots->module_member[member].kind;
     roots->module_member[member].kind = UINT8_MAX;
+    XirInterfaceEffects invalid = {0};
+    CHECK(xir_effects_interface_copy(artifact, &invalid) == XR_XIR_BAD_STRUCTURE && !invalid.functions && !invalid.terms);
     CHECK(xir_effects_module_export_copy(artifact, &owned) == XR_XIR_BAD_STRUCTURE && !owned);
     roots->module_member[member].kind = kind; effect_mark_check(source);
     for (size_t point = 0; point < sites; ++point) {
@@ -57,6 +99,7 @@ static void module_export_slice_sources(void) {
     XirModuleEffectExport *owned = NULL; XirModuleEffectExportView view;
     CHECK(xir_effects_module_export_copy(artifact, &owned) == XR_XIR_OK);
     CHECK(xir_effects_module_export_view(owned, &view) == XR_XIR_OK && view.module_access_complete && !view.slot_count);
+    compare_interface_effects(artifact, view);
     const char *names[] = {"tail","relay","carry"};
     for (size_t n = 0; n < sizeof(names)/sizeof(*names); ++n) {
         uint32_t f = root_find(&artifact->module, names[n]);
@@ -277,6 +320,7 @@ static void module_export_callback_loans(void) {
     XirModuleEffectExport *owned=NULL;XirModuleEffectExportView view;
     CHECK(xir_effects_module_export_copy(source,&owned)==XR_XIR_OK && owned);
     CHECK(xir_effects_module_export_view(owned,&view)==XR_XIR_OK);
+    compare_interface_effects(source, view);
     module_export_callback_pair(view,invoke,1,0);module_export_callback_pair(view,relay,0,1);
     xir_effects_module_export_free(owned);owned=NULL;
     module_callback_producer_failures(source);
@@ -285,6 +329,7 @@ static void module_export_callback_loans(void) {
     CHECK(xir_effects_module_export_copy(closed,&owned)==XR_XIR_OK && owned);
     CHECK(xir_effects_module_export_view(owned,&view)==XR_XIR_OK);
     CHECK(closed->module.provenance && closed->module.provenance->kind==XR_XIR_EVIDENCE_INSTANCE);
+    compare_interface_effects(closed, view);
     unsigned families=0,instances=0;
     for(uint32_t f=0;f<closed->module.function_count;++f) {
         if(closed->module.provenance->origins[f].function!=relay)continue;

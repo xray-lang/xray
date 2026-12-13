@@ -73,4 +73,20 @@ typedef struct XirModuleEffectExport XirModuleEffectExport;
 XR_FUNC XrXirStatus xir_effects_module_export_copy(const XrXirArtifact *, XirModuleEffectExport **empty);
 XR_FUNC XrXirStatus xir_effects_module_export_view(const XirModuleEffectExport *, XirModuleEffectExportView *);
 XR_FUNC void xir_effects_module_export_free(XirModuleEffectExport *);
+
+/* Module fingerprints inspect the function equations, never individual
+ * instruction origins. This owner cannot be supplied as a lowering export.
+ * Result and callback spans retain their counts so unsupported signatures
+ * cannot look like functions with no loans. As in the full export, both
+ * Checked and derived instances use their exact producer and relocation.
+ * Pass a zero-initialized destination. Failure leaves it untouched. */
+typedef struct XirInterfaceEffects {
+    const XirModuleEffectFunction *functions;
+    const XirModuleEffectTerm *terms;
+    uint32_t function_count, slot_count;
+    size_t term_count;
+    bool module_access_complete;
+} XirInterfaceEffects;
+XR_FUNC XrXirStatus xir_effects_interface_copy(const XrXirArtifact *, XirInterfaceEffects *empty);
+XR_FUNC void xir_effects_interface_free(XirInterfaceEffects *);
 #endif
