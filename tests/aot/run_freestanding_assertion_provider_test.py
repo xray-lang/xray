@@ -71,14 +71,13 @@ def main(argv: list[str]) -> int:
         generated_text = generated.read_text(encoding="utf-8")
         required = (
             "xrt_freestanding_assertion_condition(",
-            "xrt_freestanding_assertion_equal(",
             "#include \"xrt_core_freestanding.h\"",
         )
         for spelling in required:
             if spelling not in generated_text:
                 return fail(f"generated C lacks exact assertion adapter: {spelling}")
         forbidden = ("xrt_assertion_condition(", "xrt_assertion_equal(",
-                     "xrt_assert_condition_failed(")
+                     "xrt_freestanding_assertion_equal(", "xrt_assert_condition_failed(")
         for spelling in forbidden:
             if spelling in generated_text:
                 return fail(f"generated C retained hosted/retired adapter: {spelling}")

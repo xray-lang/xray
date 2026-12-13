@@ -1,6 +1,6 @@
 fn xray_assert_hook_shape(x: i64) -> i64 {
     assert(x >= 0)
-    assertEqual(x, x)
+    assert(x == x)
     assert(!(x == x + 1))
     assert(true)
     assert(!(false))

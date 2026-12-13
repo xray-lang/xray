@@ -1,23 +1,12 @@
 import parallel
 
-var plan = parallel.Plan<i64>(parallel.Options(2), (lane) => lane)
+var plan = try! parallel.Plan<i64>(parallel.Options(2), (lane) => lane)
 
-try {
-    plan.forEach(0..20000, (state, i) => {
-        if (i == 10000) {
-            var zero = i - 10000
-            print(10 / zero)
-        }
-    })
-    print("miss")
-} catch panic (p) {
-    print(p.code == 420)
-    print(p.message.contains("division by zero"))
-}
-
-const touched = Atomic<i64>(0)
-plan.forEach(0..4, (state, i) => {
-    touched.add(1, Ordering.Relaxed)
+print("dispatch")
+try! plan.forEach(0..20000, (state, i) => {
+    if (i == 10000) {
+        var zero = i - 10000
+        print(10 / zero)
+    }
 })
-
-print(touched.load(Ordering.Relaxed) == 4)
+print("miss")

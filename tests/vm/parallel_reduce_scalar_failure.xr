@@ -1,0 +1,21 @@
+import parallel
+
+const touched = Atomic<i64>(0)
+
+print("dispatch")
+var failed = try! parallel.reduce(
+    0..20000,
+    0,
+    (i) => {
+        touched.add(1, Ordering.Relaxed)
+        if (i == 10000) {
+            var zero = i - 10000
+            return 10 / zero
+        }
+        return 1
+    },
+    (a, b) => a + b,
+    parallel.Options(4)
+)
+print(failed)
+print("miss")

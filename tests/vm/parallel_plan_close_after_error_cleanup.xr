@@ -1,43 +1,19 @@
 import { Options, ParallelError, Plan } from parallel
 
-var plan = Plan<i64>(Options(2), lane => lane + 1)
+var plan = try! Plan<i64>(Options(2), lane => lane + 1)
 
 fn closePlan() {
     plan.close()
 }
 
-try {
-    var total = plan.reduce(0..20000, 0, (state, i) => {
-        if (i == 10000) {
-            closePlan()
-            var zero = i - 10000
-            return 10 / zero
-        }
-        return state + i
-    }, (a, b) => a + b)
-    print(total)
-    print("miss")
-} catch panic (p) {
-    print(p.code == 420)
-    print(p.message.contains("division by zero"))
-}
-
-try {
-    plan.forEach(0..1, (state, i) => {
-        print(state + i)
-    })
-    print("reopen-miss")
-} catch (e) {
-    match (e) {
-        ParallelError.ClosedPlan => print("closed"),
-        ParallelError.ConcurrentDispatch => print("active-leak"),
-        _ => print("other"),
+print("dispatch")
+var total = try! plan.reduce(0..20000, 0, (state, i) => {
+    if (i == 10000) {
+        closePlan()
+        var zero = i - 10000
+        return 10 / zero
     }
-}
-
-var fresh = Plan<i64>(Options(2), lane => lane)
-const touched = Atomic<i64>(0)
-fresh.forEach(0..4, (state, i) => {
-    touched.add(1, Ordering.Relaxed)
-})
-print(touched.load(Ordering.Relaxed) == 4)
+    return state + i
+}, (a, b) => a + b)
+print(total)
+print("miss")

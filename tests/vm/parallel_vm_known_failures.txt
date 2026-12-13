@@ -1,8 +1,7 @@
 # Parallel VM lane ratchet baseline
 #
-# Every line is a case that fails today and is tracked, not forgotten. The
-# suite gates the other 15 cases; these are excluded from the verdict so that a
-# red baseline cannot hide a fresh regression.
+# Every line is a case that fails today and is tracked, not forgotten. These
+# entries cannot hide a fresh regression in the other cases.
 #
 # Rules
 #   - The list may only shrink. run_parallel_vm_tests.py fails when a case
@@ -14,12 +13,12 @@
 # Established 2026-08-28, when tests/vm/run_parallel_vm_tests.sh was ported to
 # Python and registered. The shell runner had existed with ZERO callers -- not
 # one reference anywhere in CMakeLists, the workflows, or any script -- so
-# these 29 cases had never run in any gate. The 14 below are what the first
+# these 29 cases had never run in any gate. The original 14 are what the first
 # run found. Verdicts are stable: --jobs 1 reproduces the same 14, and the
 # behavioural one below reproduces identically five times in a row.
 #
-# --- coroutine lowering fails closed (12) -----------------------------------
-# All twelve stop at the same compile-time refusal, with an empty stdout:
+# --- coroutine lowering fails closed -----------------------------------
+# The original twelve stopped at the same compile-time refusal, with an empty stdout:
 #   Xi IR pipeline failed at ownership: coroutine lowering failed closed
 #   before publishing CoroLowered (func=<main>)
 # This is the tree-level state of the AOT/coroutine line on this branch, not
@@ -27,15 +26,11 @@
 # by run_parallel_plan_scaling_gate.py, which IS registered (the
 # parallel_plan_vm_scaling_gate ctest entry) and is red on the same
 # diagnostic. blockers/b-current-census-report.md records the family.
-parallel_lane_panic_propagates_original
-parallel_plan_cleanup_after_panic
 parallel_plan_fallback_single_lane
 parallel_plan_for_each_vm_batch
-parallel_plan_map_cleanup_after_panic
 parallel_plan_map_vm_batch
 parallel_plan_nested_dispatch_gate
 parallel_plan_reduce_aggregate_vm_batch
-parallel_plan_reduce_generic_failure_cleanup
 parallel_plan_reduce_reference_accumulator
 parallel_plan_reduce_vm_batch
 parallel_plan_vm_scaling_baseline

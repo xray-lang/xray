@@ -1,0 +1,18 @@
+import { Options, Plan } from parallel
+
+var plan = try! Plan<i64>(Options(4), lane => lane)
+
+var result = try! plan.reduce(
+    0..20000,
+    0,
+    (state, i) => state + i,
+    (a, b) => {
+        return a + b
+    }
+)
+
+const afterReduce = Atomic<i64>(0)
+try! plan.forEach(0..4, (state, i) => {
+    afterReduce.add(1, Ordering.Relaxed)
+})
+print(afterReduce.load(Ordering.Relaxed) == 4)
