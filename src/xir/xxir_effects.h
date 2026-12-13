@@ -14,6 +14,8 @@ typedef struct XrXirFunctionEffects {
     XrXirEffect suspend, throws;
     /* Every suspension term depends on an actual parameter or its contents. */
     bool suspend_conditional;
+    /* Host authority can be withdrawn even during a synchronous operation. */
+    bool host_cancel;
 } XrXirFunctionEffects;
 
 typedef enum XrXirEffectCause {

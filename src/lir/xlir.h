@@ -406,7 +406,7 @@ typedef struct XrLirFunctionView {
      * pull resumes it until its next GENERATOR_YIELD or its return. */
     XrLirType generator;
     /* Read from the declared error type and the Closed suspension fact. */
-    bool may_error, may_cancel, cancel_conditional;
+    bool may_error, may_cancel, may_suspend, host_cancel, suspend_conditional;
 } XrLirFunctionView;
 /* The Xray name of a function: its symbol without the identity prefix that
  * lowering adds and without the suffix of a consuming specialization. A name the

@@ -110,10 +110,10 @@ static const char *lower_generator_waits(Lower *c, const XrXirFunction *body) {
         case XR_XIR_CALL_INDIRECT: case XR_XIR_INVOKE_INDIRECT: case XR_XIR_CALL_REQUIREMENT:
             return "generator body that calls a function value";
         case XR_XIR_CALL: case XR_XIR_INVOKE: case XR_XIR_CALL_DEFAULT: case XR_XIR_INVOKE_DEFAULT: {
-            XrXirEffect suspend = XR_XIR_EFFECT_UNKNOWN;
+            XrXirFunctionEffects control = {0};
             if (op->immediate < 0 || (uint64_t)op->immediate >= c->source->function_count ||
-                xr_xir_compile_specialization_suspend(c->request->closed, (uint32_t)op->immediate, &suspend, NULL) != XR_XIR_OK ||
-                suspend != XR_XIR_EFFECT_NONE)
+                xr_xir_compile_specialization_control(c->request->closed, (uint32_t)op->immediate, &control) != XR_XIR_OK ||
+                control.suspend != XR_XIR_EFFECT_NONE)
                 return "generator body that calls a function that may suspend";
             break;
         }

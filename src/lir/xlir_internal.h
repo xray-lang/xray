@@ -14,6 +14,7 @@
 #ifndef XLIR_INTERNAL_H
 #define XLIR_INTERNAL_H
 #include "xlir_builder.h"
+#include "../shared/xnative_host_leaf.h"
 #include "xlir_state.h"
 #include "xlir_array.h"
 #include "xlir_types.h"
@@ -118,7 +119,7 @@ typedef struct XrLirFunctionData {
     XrLirFunctionKind kind;
     XrLirExternKind extern_kind;
     bool defined, package_main_only, package_pinned, package_blocks;
-    bool may_error, may_cancel, cancel_conditional;
+    bool may_error, may_cancel, may_suspend, host_cancel, suspend_conditional;
     XrLirType generator;
     uint32_t entry;
     XrLirBlockData *blocks;
@@ -666,9 +667,23 @@ static inline bool xr_lir_channel_blocking_status(XrLirOp op) {
 XR_FUNC uint32_t xr_lir_internal_map_role(const XrLirModule *, const XrLirInstructionView *);
 
 /* Cancellation is delivered at suspension or an explicit poll. */
-static inline bool xr_lir_cancel_point(XrLirOp op) {
-    return xr_lir_internal_suspend_point(op) || op == XR_LIR_TASK_CHECK_CANCELLED ||
-        op == XR_LIR_HOST_DIRECTORY_CLEANUP_POLL;
+static inline bool xr_lir_cancel_point(XrLirOp op, uint64_t bits) {
+    /* Only host operations encode a native callable in bits. Masked closes
+     * deliver revocation at their explicit poll after releasing the handle. */
+    switch (op) {
+    case XR_LIR_HOST_PATH_BOOL: case XR_LIR_HOST_PATH_CLASS:
+    case XR_LIR_HOST_OPTIONAL_STRING_QUERY: case XR_LIR_HOST_TEXT_RESULT:
+    case XR_LIR_HOST_DIRECTORY: case XR_LIR_HOST_IDENTITY_QUERY:
+    case XR_LIR_HOST_LOAD_AVERAGE: case XR_LIR_HOST_PROCESS_SIGNAL:
+    case XR_LIR_HOST_ENVIRONMENT_EDIT: case XR_LIR_HOST_ENVIRONMENT_SNAPSHOT:
+    case XR_LIR_HOST_CHDIR: case XR_LIR_HOST_CHMOD: case XR_LIR_HOST_PIPE_OPEN:
+    case XR_LIR_HOST_EXEC_SHELL_SPAWN: case XR_LIR_HOST_PROCESS_TRY_WAIT:
+    case XR_LIR_HOST_PROCESS_SPAWN:
+        return bits <= UINT32_MAX && xr_native_host_may_cancel((uint32_t)bits);
+    case XR_LIR_NET_LISTEN: case XR_LIR_HOST_DIRECTORY_CLEANUP_POLL:
+    case XR_LIR_TASK_CHECK_CANCELLED: return true;
+    default: return xr_lir_internal_suspend_point(op);
+    }
 }
 /* Whether one-based BLOCK only reads the status an INVOKE's error edge
  * delivers and forwards its formals to the handler on a business error. */

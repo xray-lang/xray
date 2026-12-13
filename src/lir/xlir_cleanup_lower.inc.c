@@ -388,9 +388,9 @@ static bool lower_cleanup_unwind_from(LowerFunction *f, XrLirBlock block, uint32
             return lower_unsupported(f->owner, "invalid synchronous cleanup frontier");
         const XrXirInstruction *registration = &f->source->instructions[frontier - 1];
         bool directory = lower_directory_cleanup_call(f->owner, (uint32_t)registration->immediate) != NULL;
-        bool masked = directory && lower_fail_suspends(f->owner, (uint32_t)(f->source - f->owner->source->functions));
+        bool masked = directory && lower_may_cancel(f->owner, (uint32_t)(f->source - f->owner->source->functions));
         if (lower_pipe_cleanup_call(f->owner, (uint32_t)registration->immediate) &&
-            !lower_fail_suspends(f->owner, (uint32_t)(f->source - f->owner->source->functions))) {
+            !lower_may_cancel(f->owner, (uint32_t)(f->source - f->owner->source->functions))) {
             if ((!pipe_closed && !pipe_failure_pending) || ordinary_cleanup || (directory_closed && *directory_closed))
                 return lower_unsupported(f->owner, "Pipe close needs its own complete cleanup exit");
             pipe_cleanup = true;
@@ -405,7 +405,7 @@ static bool lower_cleanup_unwind_from(LowerFunction *f, XrLirBlock block, uint32
             ordinary_cleanup = true;
         }
         uint32_t body = (uint32_t)registration->immediate;
-        bool splits = landed && !directory && body < f->owner->source->function_count && lower_fail_suspends(f->owner, body);
+        bool splits = landed && !directory && body < f->owner->source->function_count && lower_may_cancel(f->owner, body);
         if (splits && retire) {
             if (!lower_cleanup_retire_iterators(f, block, retire, frontier) ||
                 !lower_continue_cleanup(f, landed - 1, frontier)) return false;
@@ -530,7 +530,7 @@ static const XrXirInstruction *lower_directory_tail(const Lower *c, const XrXirF
 }
 
 static const XrXirInstruction *lower_directory_tail_frame(const Lower *c, const XrXirFunction *f) {
-    if (lower_fail_suspends(c, (uint32_t)(f - c->source->functions))) return NULL;
+    if (lower_may_cancel(c, (uint32_t)(f - c->source->functions))) return NULL;
     if (!lower_empty_error(f->error_type) ||
         xr_xir_nullable_element(c->source->types, f->result) != XR_XIR_STRING) return NULL;
     for (uint32_t p = 0; p < f->parameter_count; ++p)
@@ -706,7 +706,7 @@ static bool lower_directory_array_return_guard(LowerFunction *f, uint32_t b, con
  * supply a length on its present path before that iteration retires it. */
 static LowerDirectoryLoop lower_directory_loop(Lower *c, const XrXirFunction *f) {
     LowerDirectoryLoop site = {0}, absent = {0};
-    if (lower_fail_suspends(c, (uint32_t)(f - c->source->functions))) return absent;
+    if (lower_may_cancel(c, (uint32_t)(f - c->source->functions))) return absent;
     bool returns_array = lower_directory_array_result(c, f);
     if ((!returns_array && f->result != XR_XIR_I64) || !lower_empty_error(f->error_type)) return absent;
     for (uint32_t p = 0; p < f->parameter_count; ++p)

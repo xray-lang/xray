@@ -507,8 +507,10 @@ static bool lir_signature_copy(XrLirModule *m, const XrLirFunctionSpec *spec,
     f->package_blocks = spec->package_blocks;
     f->generator = spec->generator;
     f->may_error = spec->error != 0;
-    f->may_cancel = spec->may_cancel;
-    f->cancel_conditional = spec->cancel_conditional;
+    f->may_suspend = spec->may_suspend;
+    f->host_cancel = spec->host_cancel;
+    f->may_cancel = f->may_suspend || f->host_cancel;
+    f->suspend_conditional = spec->suspend_conditional;
     if (spec->consumed_parameter_count) {
         f->consumed_parameters = lir_copy(m, spec->consumed_parameters, spec->consumed_parameter_count,
             sizeof(*f->consumed_parameters));
@@ -1095,7 +1097,8 @@ XR_FUNC XrLirStatus xr_lir_function_view(const XrLirModule *m, XrLirFunction han
                                 f->initializer_module, f->cleanup_owner,
                                 f->consumed_parameters, f->consumed_parameter_count, f->task_name_offset,
                                 f->task_name_length, f->package_main_only, f->package_pinned, f->package_blocks,
-                                f->generator, f->may_error, f->may_cancel, f->cancel_conditional};
+                                f->generator, f->may_error, f->may_cancel, f->may_suspend,
+                                f->host_cancel, f->suspend_conditional};
     return XR_LIR_OK;
 }
 XR_FUNC XrLirStatus xr_lir_startup_entry(const XrLirModule *m, XrLirFunction *out, uint32_t *module_count) {

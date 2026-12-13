@@ -44,7 +44,7 @@ typedef struct XrLirFunctionSpec {
     bool package_main_only, package_pinned, package_blocks;
     XrLirType generator; /* Element type of a generator body, or zero. */
     /* Closed suspension fact. Business errors are declared by the error type. */
-    bool may_cancel, cancel_conditional;
+    bool may_suspend, host_cancel, suspend_conditional;
     /* Exact business error of each borrowed Task formal, or zero. */
     const XrLirType *task_parameter_errors;
 } XrLirFunctionSpec;

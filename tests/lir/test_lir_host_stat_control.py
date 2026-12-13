@@ -72,8 +72,22 @@ def main():
             assert cancelled == (b'11\n', b'[Uncaught Cancellation] at unknown source\n'), (driver, cancelled)
         print('RBC and emitted C agree on file size and cancellation before class publication')
 
-    # Status 4 releases owners without entering guest defers. Successful
-    # runs still require the captured values in LIFO order.
+    # Revocation can cross a nosuspend function value and its direct caller.
+    # A cancelled host primitive must skip the read result, then unwind each
+    # caller in the same order as the successful control.
+    callback = tests / 'programs' / 'host-stat-callback.xr'
+    with tempfile.TemporaryDirectory(prefix='stat-callback-', dir=args.work) as directory:
+        work = Path(directory).resolve()
+        (work / 'file.txt').write_bytes(b'measure')
+        native = compile_native(args, tests, work, callback, stdlib)
+        for driver in (args.driver, native):
+            ordinary = invoke(work, [driver, callback, stdlib, 'run'])
+            assert ordinary == (b'11\n14\n15\n16\n7\n22\n', b''), (driver, ordinary)
+            cancelled = invoke(work, [driver, callback, stdlib, 'cancel'], expected=1)
+            assert cancelled == (b'11\n14\n15\n16\n', b'[Uncaught Cancellation] at unknown source\n'), (driver, cancelled)
+
+    # Allocation failure terminates immediately. Successful runs still
+    # require the captured values in LIFO order.
     array_cases = (
         ('managed-array-cleanup.xr', b'7\n0\n71\n22\n', b'7\n', b'6:9-6:34'),
         ('managed-inline-array-cleanup.xr', b'7\n69\n0\n23\n77\n22\n',

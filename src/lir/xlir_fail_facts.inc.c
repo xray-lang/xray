@@ -19,21 +19,21 @@ static bool lir_cancel_point(const XrLirModule *m, const XrLirFunctionData *f,
         XrLirCallableType signature;
         return op->operand_count &&
             xr_lir_callable_type_view(m, f->values[op->operands[0] - 1].type, &signature) == XR_LIR_OK &&
-            !signature.throws && !(signature.flags & XR_LIR_CALLABLE_NO_SUSPEND);
+            !signature.throws && (f->host_cancel || !(signature.flags & XR_LIR_CALLABLE_NO_SUSPEND));
     }
-    return xr_lir_cancel_point(op->op);
+    return xr_lir_cancel_point(op->op, op->bits);
 }
 
 static XrLirStatus lir_fail_facts(const XrLirModule *m, XrLirDiagnostic *d) {
     for (uint32_t id = 1; id <= m->function_count; ++id) {
         const XrLirFunctionData *f = &m->functions[id - 1];
-        if (f->cancel_conditional && (!f->may_cancel || !f->parameter_count))
+        if (f->suspend_conditional && (!f->may_suspend || !f->parameter_count))
             return lir_status_error(d, XR_LIR_VERIFY_ERROR, "conditional suspension requires a parameter");
         if (f->may_error != (f->error != 0))
             return lir_status_error(d, XR_LIR_VERIFY_ERROR, "error fact disagrees with the declared error type");
         if (f->kind != XR_LIR_FUNCTION_DEFINITION) continue;
         XrLirCallableType signature;
-        if (f->closure.callable && f->may_cancel &&
+        if (f->closure.callable && f->may_suspend &&
             xr_lir_callable_type_view(m, f->closure.callable, &signature) == XR_LIR_OK &&
             (signature.flags & XR_LIR_CALLABLE_NO_SUSPEND))
             return lir_status_error(d, XR_LIR_VERIFY_ERROR, "suspending closure has a synchronous type");
@@ -46,7 +46,7 @@ static XrLirStatus lir_fail_facts(const XrLirModule *m, XrLirDiagnostic *d) {
                     (i && !lir_cancel_point(m, f, &block->instructions[i - 1].view))))
                     message = "failure edge requires a cancellable operation";
                 else if (op->op == XR_LIR_FUNCTION_REF && op->callee && op->callee <= m->function_count &&
-                    m->functions[op->callee - 1].may_cancel &&
+                    m->functions[op->callee - 1].may_suspend &&
                     xr_lir_callable_type_view(m, op->type, &signature) == XR_LIR_OK &&
                     (signature.flags & XR_LIR_CALLABLE_NO_SUSPEND))
                     message = "suspending target has a synchronous function type";
@@ -54,8 +54,8 @@ static XrLirStatus lir_fail_facts(const XrLirModule *m, XrLirDiagnostic *d) {
                  * away by passing a synchronous callback. Closed already proved
                  * this for the caller, even if the callee's ABI is more general. */
                 else if (op->op == XR_LIR_CALL && op->callee && op->callee <= m->function_count &&
-                    m->functions[op->callee - 1].may_cancel && !m->functions[op->callee - 1].cancel_conditional &&
-                    !f->may_cancel)
+                    m->functions[op->callee - 1].may_suspend && !m->functions[op->callee - 1].suspend_conditional &&
+                    !f->may_suspend)
                     message = "synchronous function calls a suspending target";
                 if (message) return xr_lir_internal_error(d, message, id, b + 1, i + 1, &op->source);
             }

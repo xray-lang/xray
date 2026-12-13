@@ -704,7 +704,7 @@ static void cleanup_proves_transitive_calls(void) {
         XrLirFunction owner = test_function(module, "owner", NULL, 0, XR_LIR_UNIT);
         XrLirFunction helper, leaf;
         XrLirFunctionSpec spec = {.name="helper", .name_length=6, .result=XR_LIR_UNIT,
-            .may_cancel=mode == CHECKPOINT};
+            .may_suspend=mode == CHECKPOINT};
         OK(xr_lir_declare_function(module, &spec, &helper));
         OK(xr_lir_define_function(module, helper));
         spec.name="leaf";
@@ -1353,11 +1353,11 @@ static void directory_requires_masked_close_and_poll(void) {
         XrLirType scalar = XR_LIR_I64;
         XrLirFunction owner, cleanup;
         OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="owner",.name_length=5,
-            .result=XR_LIR_UNIT,.may_cancel=true}, &owner));
+            .result=XR_LIR_UNIT,.may_suspend=true}, &owner));
         OK(xr_lir_define_function(m, owner));
         OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="close",.name_length=5,
             .parameters=&scalar,.parameter_count=1,.result=XR_LIR_UNIT,.cleanup_owner=owner.id,
-            .may_cancel=false}, &cleanup));
+            .may_suspend=false}, &cleanup));
         OK(xr_lir_define_function(m, cleanup));
         XrLirBlock body = test_block(m, cleanup, NULL, 0);
         OK(xr_lir_set_entry(m, cleanup, body));
@@ -3265,7 +3265,7 @@ static void task_owner_borrowed(void) {
 static XrLirFunction fail_fact_function(XrLirModule *m, const char *name, bool may_cancel) {
     XrLirType parameter = XR_LIR_I64;
     XrLirFunctionSpec spec = {.name = name, .name_length = strlen(name), .parameters = &parameter,
-        .parameter_count = 1, .result = XR_LIR_I64, .may_cancel = may_cancel};
+        .parameter_count = 1, .result = XR_LIR_I64, .may_suspend = may_cancel};
     XrLirFunction f = {0};
     OK(xr_lir_declare_function(m, &spec, &f));
     OK(xr_lir_define_function(m, f));
@@ -3293,7 +3293,7 @@ static void function_failure_facts(void) {
         XrLirType type = XR_LIR_I64;
         XrLirFunctionSpec print_spec = {.name = "xrt_clock_utc_offset_at", .name_length = 23, .parameters = &type,
             .parameter_count = 1, .result = XR_LIR_I64, .kind = XR_LIR_FUNCTION_EXTERNAL,
-            .extern_kind = XR_LIR_EXTERN_UTC_OFFSET_AT, .may_cancel = !quiet_print};
+            .extern_kind = XR_LIR_EXTERN_UTC_OFFSET_AT, .may_suspend = !quiet_print};
         XrLirFunction print = {0};
         OK(xr_lir_declare_function(m, &print_spec, &print));
         XrLirFunction leaf = fail_fact_function(m, "leaf", false);
@@ -3468,7 +3468,7 @@ static void managed_cell_failure_edges(bool array) {
         OK(xr_lir_module_create(NULL, &m));
         XrLirType type = array ? XR_LIR_ARRAY : XR_LIR_STRING, status = XR_LIR_U8;
         XrLirFunctionSpec spec = {.name="binding",.name_length=7,.parameters=&type,
-            .parameter_count=1,.result=XR_LIR_I64,.may_cancel=true};
+            .parameter_count=1,.result=XR_LIR_I64,.may_suspend=true};
         XrLirFunction f = {0};
         OK(xr_lir_declare_function(m, &spec, &f));
         OK(xr_lir_define_function(m, f));
@@ -3530,7 +3530,7 @@ static void identity_cell_failure_edges(void) {
         OK(xr_lir_module_create(NULL, &m));
         XrLirType identity = 0;
         OK(xr_lir_cell_type(m, (XrLirCellType){XR_LIR_I64, 0}, &identity));
-        XrLirFunctionSpec spec = {.name="identity",.name_length=8,.result=XR_LIR_I64,.may_cancel=true};
+        XrLirFunctionSpec spec = {.name="identity",.name_length=8,.result=XR_LIR_I64,.may_suspend=true};
         XrLirFunction f = {0};
         OK(xr_lir_declare_function(m, &spec, &f));
         OK(xr_lir_define_function(m, f));
@@ -3666,11 +3666,11 @@ static void failing_cleanup_escalates(void) {
     OK(xr_lir_module_create(NULL, &m));
     XrLirFunction owner, cleanup = {0};
     OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="owner",.name_length=5,
-        .result=XR_LIR_UNIT,.may_cancel=true}, &owner));
+        .result=XR_LIR_UNIT,.may_suspend=true}, &owner));
     OK(xr_lir_define_function(m, owner));
     XrLirType scalar = XR_LIR_I64;
     XrLirFunctionSpec spec = {.name = "cleanup", .name_length = 7, .parameters = &scalar,
-        .parameter_count = 1, .result = XR_LIR_UNIT, .cleanup_owner = owner.id, .may_cancel = true};
+        .parameter_count = 1, .result = XR_LIR_UNIT, .cleanup_owner = owner.id, .may_suspend = true};
     OK(xr_lir_declare_function(m, &spec, &cleanup));
     OK(xr_lir_define_function(m, cleanup));
     XrLirBlock body = test_block(m, cleanup, NULL, 0);

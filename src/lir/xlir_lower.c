@@ -174,7 +174,13 @@ typedef struct Lower {
     uint8_t clock_kinds;
 } Lower;
 
-static bool lower_fail_suspends(const Lower *, uint32_t);
+static void lower_merge_control(const Lower *c, uint32_t function, XrLirFunctionSpec *spec) {
+    XrXirFunctionEffects effects = {0};
+    spec->may_suspend |= xr_xir_compile_specialization_control(c->request->closed, function, &effects) != XR_XIR_OK ||
+        effects.suspend != XR_XIR_EFFECT_NONE;
+    spec->host_cancel |= effects.host_cancel;
+}
+static bool lower_may_cancel(const Lower *, uint32_t);
 typedef struct LowerArrayCells {
     XrLirValue *owners;
     uint32_t *indices;
@@ -2282,7 +2288,7 @@ static bool lower_fail_shapes(LowerFunction *, XrLirBlock, const XrLirValue *, u
 static bool lower_fail_landing_from(LowerFunction *, uint32_t, XrLirBlock, const XrLirType *, const XrLirValue *,
     uint32_t, uint32_t, uint32_t, bool);
 static bool lower_can_cancel(const LowerFunction *f) {
-    return f->source && lower_fail_suspends(f->owner, (uint32_t)(f->source - f->owner->source->functions));
+    return f->source && lower_may_cancel(f->owner, (uint32_t)(f->source - f->owner->source->functions));
 }
 
 #include "xlir_cleanup_lower.inc.c"
@@ -2462,9 +2468,9 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
     XrXirType error = indirect ? signature->element : callee->error_type;
     XrLirType result = lower_type(c,call->type);
     if (xr_lir_recursive_array_sum_type(c->module, result)) {
-        XrXirEffect suspend = XR_XIR_EFFECT_UNKNOWN;
-        if (indirect || xr_xir_compile_specialization_suspend(c->request->closed, target, &suspend, NULL) != XR_XIR_OK ||
-            suspend != XR_XIR_EFFECT_NONE) return false;
+        XrXirFunctionEffects control = {0};
+        if (indirect || xr_xir_compile_specialization_control(c->request->closed, target, &control) != XR_XIR_OK ||
+            control.suspend != XR_XIR_EFFECT_NONE) return false;
     }
     /* An empty error bound uses the ordinary CALL result path. This includes
      * declaration defaults and function calls evaluated inside the arguments. */
@@ -2489,12 +2495,12 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
         XrLirType carrier = lower_type(c, type);
         if (carrier == XR_LIR_STRING_CELL) {
             const XrXirInstruction *cell = lower_place_definition(f, argument);
-            XrXirEffect suspend = XR_XIR_EFFECT_UNKNOWN;
+            XrXirFunctionEffects control = {0};
             if (indirect || method || string_reference || lower_empty_error(error) || call->type != XR_XIR_UNIT ||
                 !cell || cell->op != XR_XIR_CELL_NEW || cell->type != type ||
                 lower_module_cell(c, (uint32_t)(f - c->source->functions), argument) != UINT32_MAX ||
-                xr_xir_compile_specialization_suspend(c->request->closed, (uint32_t)call->immediate,
-                    &suspend, NULL) != XR_XIR_OK || suspend != XR_XIR_EFFECT_NONE) return false;
+                xr_xir_compile_specialization_control(c->request->closed, (uint32_t)call->immediate,
+                    &control) != XR_XIR_OK || control.suspend != XR_XIR_EFFECT_NONE) return false;
             string_reference = true;
             continue;
         }
@@ -2539,16 +2545,21 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
         const XrXirTypeNode *node = xr_xir_type_node(c->source->types,type);
         if (!indirect && node && node->kind == XR_XIR_TYPE_CALLABLE) {
             XrLirCallableType callback;
-            XrXirEffect suspend = XR_XIR_EFFECT_UNKNOWN;
+            XrXirFunctionEffects control = {0};
+            /* The specialized expectThrows action can suspend even when it
+             * has no declared errors. Its own error edge is then impossible,
+             * while the enclosing expectation can still throw TestFailure. */
+            bool action = a == 0 && node->element == XR_XIR_NEVER && !node->parameter_count &&
+                lower_core_builtin(c, target) == XR_CORE_BUILTIN_EXPECT_THROWS;
             /* This call may be checked before the target's formals are received. */
-            if (node->element == XR_XIR_NEVER && (node->flags & XR_XIR_CALLABLE_NO_SUSPEND) &&
+            if ((action || (node->element == XR_XIR_NEVER && (node->flags & XR_XIR_CALLABLE_NO_SUSPEND))) &&
                 !lower_receive_type(c, type)) return false;
             XrLirType formal = lower_type(c, type);
             if (xr_lir_callable_type_view(c->module, formal, &callback) == XR_LIR_OK &&
                 (callback.throws ? xr_lir_internal_throwing_callable_abi(c->module, &callback) :
-                    lower_invoke_scoped_callback(&callback) &&
-                    xr_xir_compile_specialization_suspend(c->request->closed, target, &suspend, NULL) == XR_XIR_OK &&
-                    suspend == XR_XIR_EFFECT_NONE) &&
+                    action || (lower_invoke_scoped_callback(&callback) &&
+                        xr_xir_compile_specialization_control(c->request->closed, target, &control) == XR_XIR_OK &&
+                        control.suspend == XR_XIR_EFFECT_NONE)) &&
                 xr_lir_callable_accepts(c->module, formal,
                     lower_type(c, xr_xir_operand_type(f, argument))) &&
                 xr_xir_declared_parameter_mode(c->source->types, type, callee->consume_parameters,
@@ -2974,7 +2985,7 @@ static uint32_t lower_cleanup_exec_spawn(const Lower *c, const XrXirInstruction 
     const XrXirFunction *body = &c->source->functions[target];
     const XrXirDeclarations *declarations = c->source->declarations;
     const XrXirFunctionIdentity *identity = &declarations->functions[target];
-    XrXirEffect suspend = XR_XIR_EFFECT_UNKNOWN;
+    XrXirFunctionEffects control = {0};
     return xir_os_native_scope(declarations, target, c->source->function_count) &&
         body->name_length == sizeof(name) - 1 && !memcmp(body->name, name, sizeof(name) - 1) &&
         !identity->capture_owner && !identity->cleanup_owner && !identity->native_callable && !identity->nominal_owner &&
@@ -2982,8 +2993,8 @@ static uint32_t lower_cleanup_exec_spawn(const Lower *c, const XrXirInstruction 
         body->parameters[1] == XR_XIR_I64 && body->parameters[2] == XR_XIR_I64 &&
         body->result == op->type && xr_xir_type_is_nullable(c->source->types, body->result) &&
         !body->consume_parameter_count && lower_empty_error(body->error_type) && !lower_hidden_state(c, target) &&
-        xr_xir_compile_specialization_suspend(c->request->closed, target, &suspend, NULL) == XR_XIR_OK &&
-        suspend == XR_XIR_EFFECT_NONE ? target + 1 : 0;
+        xr_xir_compile_specialization_control(c->request->closed, target, &control) == XR_XIR_OK &&
+        control.suspend == XR_XIR_EFFECT_NONE ? target + 1 : 0;
 }
 
 static uint32_t lower_cleanup_pipe_wrapper(const Lower *c, const XrXirInstruction *op) {
@@ -3000,13 +3011,13 @@ static uint32_t lower_cleanup_pipe_wrapper(const Lower *c, const XrXirInstructio
         identity->method_kind != XR_XIR_STATIC_METHOD || identity->member_access != XR_XIR_MEMBER_PUBLIC ||
         identity->cleanup_owner || identity->capture_owner || identity->native_callable) return 0;
     const XrXirNominalDeclaration *nominal = &nominals->declarations[identity->nominal_owner - 1];
-    XrXirEffect suspend = XR_XIR_EFFECT_UNKNOWN;
+    XrXirFunctionEffects control = {0};
     if (nominal->name.length != 4 || memcmp(nominal->name.bytes, "Pipe", 4) ||
         !body->name || body->name_length != 4 || memcmp(body->name,"open",4) ||
         !body->block_count || body->parameter_count || body->result != op->type ||
         !lower_empty_error(body->error_type) || lower_hidden_state(c, target) ||
-        xr_xir_compile_specialization_suspend(c->request->closed, target, &suspend, NULL) != XR_XIR_OK ||
-        suspend != XR_XIR_EFFECT_NONE) return 0;
+        xr_xir_compile_specialization_control(c->request->closed, target, &control) != XR_XIR_OK ||
+        control.suspend != XR_XIR_EFFECT_NONE) return 0;
     return target + 1;
 }
 
@@ -3522,9 +3533,9 @@ static bool lower_resumable_sendable_environment(const Lower *c, const XrXirInst
     if (!type || type->kind != XR_XIR_TYPE_CALLABLE || !(type->flags & XR_XIR_CALLABLE_SENDABLE) ||
         (type->flags & XR_XIR_CALLABLE_C_ABI) || lower_hidden_state(c, (uint32_t)reference->immediate))
         return false;
-    XrXirEffect effect;
-    if (xr_xir_compile_specialization_suspend(c->request->closed, c->function, &effect, NULL) != XR_XIR_OK ||
-        effect == XR_XIR_EFFECT_NONE) return false;
+    XrXirFunctionEffects effect;
+    if (xr_xir_compile_specialization_control(c->request->closed, c->function, &effect) != XR_XIR_OK ||
+        effect.suspend == XR_XIR_EFFECT_NONE) return false;
     const XrXirFunction *body = &c->source->functions[c->function];
     for (uint32_t p = 0; p < reference->args[1]; ++p)
         if (xr_xir_operand_type(body, body->operands[reference->args[0] + p]) != XR_XIR_I64) return false;
@@ -3717,12 +3728,12 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         if (!c->worker_modes) c->worker_modes = lower_alloc(c, c->source->function_count, 1);
         if (!c->worker_modes) return false;
         if (!c->worker_modes[target]) {
-            XrXirEffect suspend;
-            if (xr_xir_compile_specialization_suspend(c->request->closed, target, &suspend, NULL) != XR_XIR_OK)
+            XrXirFunctionEffects control;
+            if (xr_xir_compile_specialization_control(c->request->closed, target, &control) != XR_XIR_OK)
                 return lower_unsupported(c, "unresolved go worker suspension effect");
             /* An unconstrained Xray callback may park. Only a proved
              * no-suspend body uses the synchronous worker entry. */
-            c->worker_modes[target] = 1 + (suspend == XR_XIR_EFFECT_NONE ? XR_LIR_GO_SYNC : XR_LIR_GO_MAY_SUSPEND);
+            c->worker_modes[target] = 1 + (control.suspend == XR_XIR_EFFECT_NONE ? XR_LIR_GO_SYNC : XR_LIR_GO_MAY_SUSPEND);
         }
         if (xr_xir_type_is_thread(c->source->types, op->type) && c->worker_modes[target] != 1 + XR_LIR_GO_SYNC)
             return lower_unsupported(c, "sys.Thread.spawn body that may suspend");
@@ -3999,11 +4010,11 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         /* Borrow State only for the ordinary activation. Checked suspension
          * facts include the actual callbacks at calls in the creator. */
         if (lower_hidden_state(c, callee) && !lower_empty_error(target->error_type)) {
-            XrXirEffect owner_suspend, target_suspend;
+            XrXirFunctionEffects owner_suspend, target_suspend;
             if (owned || placement != XIR_CLOSURE_FRAME ||
-                xr_xir_compile_specialization_suspend(c->request->closed, c->function, &owner_suspend, NULL) != XR_XIR_OK ||
-                xr_xir_compile_specialization_suspend(c->request->closed, callee, &target_suspend, NULL) != XR_XIR_OK ||
-                owner_suspend != XR_XIR_EFFECT_NONE || target_suspend != XR_XIR_EFFECT_NONE)
+                xr_xir_compile_specialization_control(c->request->closed, c->function, &owner_suspend) != XR_XIR_OK ||
+                xr_xir_compile_specialization_control(c->request->closed, callee, &target_suspend) != XR_XIR_OK ||
+                owner_suspend.suspend != XR_XIR_EFFECT_NONE || target_suspend.suspend != XR_XIR_EFFECT_NONE)
                 return lower_unsupported(c, "throwing State callback needs a verified synchronous frame");
         }
         for (uint32_t p = 0; p < op->args[1]; ++p) {
@@ -4404,11 +4415,11 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
             return lower_unsupported(c, "ordered record Map function parameter");
         if (!lower_receive_type(c, f->parameters[p])) return false;
         if (xr_lir_class_ref_payload(c->module, lower_type(c, f->parameters[p]))) {
-            XrXirEffect suspend = XR_XIR_EFFECT_UNKNOWN;
+            XrXirFunctionEffects control = {0};
             const XrXirFunctionIdentity *identity = &c->source->declarations->functions[function];
             if (p < identity->capture_count || identity->cleanup_owner || lower_function_error(c, function) ||
-                xr_xir_compile_specialization_suspend(c->request->closed, function, &suspend, NULL) != XR_XIR_OK ||
-                (suspend != XR_XIR_EFFECT_NONE && (!c->closure_types || !c->closure_types[function] ||
+                xr_xir_compile_specialization_control(c->request->closed, function, &control) != XR_XIR_OK ||
+                (control.suspend != XR_XIR_EFFECT_NONE && (!c->closure_types || !c->closure_types[function] ||
                     lower_type(c, f->result) != XR_LIR_UNIT ||
                     p != identity->capture_count || p + 1 != f->parameter_count)))
                 return lower_unsupported(c, "Class ref requires an ordinary synchronous direct entry");
@@ -4654,9 +4665,11 @@ static bool lower_declare_function(Lower *c, uint32_t index, const uint32_t *con
                               .callable_parameters=contracts,
                               .callable_parameter_count=contract_count,
                               .consumed_parameters = consumed_formals, .consumed_parameter_count = consumed_count};
-    XrXirEffect declaration_suspend = XR_XIR_EFFECT_UNKNOWN;
-    spec.may_cancel = xr_xir_compile_specialization_suspend(c->request->closed, index, &declaration_suspend,
-        &spec.cancel_conditional) != XR_XIR_OK || declaration_suspend != XR_XIR_EFFECT_NONE;
+    XrXirFunctionEffects declared = {0};
+    spec.may_suspend = xr_xir_compile_specialization_control(c->request->closed, index, &declared) != XR_XIR_OK ||
+        declared.suspend != XR_XIR_EFFECT_NONE;
+    spec.suspend_conditional = declared.suspend_conditional;
+    spec.host_cancel = declared.host_cancel;
     if (c->worker_modes && c->worker_modes[index]) {
         spec.task_name_offset = (uint32_t)prefix;
         spec.task_name_length = f->name_length;
@@ -4703,16 +4716,16 @@ static bool lower_declare_function(Lower *c, uint32_t index, const uint32_t *con
          * Prove every compatible closed target synchronous after discovery,
          * without a separate walk per call site. */
         if (c->guarded_predicate && xr_lir_callable_accepts(c->module, c->guarded_predicate, closure.callable)) {
-            XrXirEffect suspend;
-            if (xr_xir_compile_specialization_suspend(c->request->closed, index, &suspend, NULL) != XR_XIR_OK ||
-                suspend != XR_XIR_EFFECT_NONE)
+            XrXirFunctionEffects control;
+            if (xr_xir_compile_specialization_control(c->request->closed, index, &control) != XR_XIR_OK ||
+                control.suspend != XR_XIR_EFFECT_NONE)
                 good = lower_unsupported(c, "suspending guarded predicate");
         }
         if (f->parameter_count && xr_lir_class_ref_payload(c->module, parameters[f->parameter_count - 1])) {
-            XrXirEffect suspend = XR_XIR_EFFECT_UNKNOWN;
-            if (xr_xir_compile_specialization_suspend(c->request->closed, index, &suspend, NULL) != XR_XIR_OK)
+            XrXirFunctionEffects control = {0};
+            if (xr_xir_compile_specialization_control(c->request->closed, index, &control) != XR_XIR_OK)
                 good = lower_unsupported(c, "unresolved class ref callback suspension effect");
-            else closure.scoped_class_ref = suspend != XR_XIR_EFFECT_NONE;
+            else closure.scoped_class_ref = control.suspend != XR_XIR_EFFECT_NONE;
         }
         if (good) good = lower_build(c, xr_lir_set_closure_target(c->module, *output, closure));
     }
@@ -4739,7 +4752,8 @@ static bool lower_declare(Lower *c, uint32_t index) {
     if (kind != XR_LIR_EXTERN_NONE) {
         XrLirHostExternal host = xr_lir_host_external(kind);
         const XrLirFunctionSpec spec = {.name=host.name, .name_length=strlen(host.name), .result=host.result,
-            .kind=XR_LIR_FUNCTION_EXTERNAL, .extern_kind=kind};
+            .kind=XR_LIR_FUNCTION_EXTERNAL, .extern_kind=kind,
+            .host_cancel=xr_native_host_may_cancel(c->source->declarations->functions[index].native_callable)};
         return lower_build(c, xr_lir_declare_function(c->module, &spec, &c->functions[index]));
     }
     return lower_declare_function(c, index, NULL, 0, &c->functions[index]);
@@ -6387,7 +6401,7 @@ static bool lower_net_wait(LowerFunction *f, uint32_t b, uint32_t i, uint32_t na
         if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &deadline, &limit))) return false;
         /* Only the actual wait can deliver cancellation. */
         bool landed = lower_can_cancel(f);
-        if (lower_fail_suspends(c, forwarding.deadline) &&
+        if (lower_may_cancel(c, forwarding.deadline) &&
             !lower_fail_edge_forward(f, b, 0, operands, wait.operand_count)) return false;
         operands[2] = limit;
         wait.type = XR_LIR_I64;
@@ -6398,7 +6412,7 @@ static bool lower_net_wait(LowerFunction *f, uint32_t b, uint32_t i, uint32_t na
             .operands=pair,.operand_count=2 + result_state,.source=source};
         XrLirValue *value = &f->values[f->source->parameter_count + i];
         return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &result, value)) &&
-            (!lower_fail_suspends(c, forwarding.result) || lower_fail_edge(f, b, value->id));
+            (!lower_may_cancel(c, forwarding.result) || lower_fail_edge(f, b, value->id));
     }
     return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &wait,
         &f->values[f->source->parameter_count + i]));
@@ -6473,10 +6487,10 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
         uint32_t target = (uint32_t)op->immediate;
         if (root && c->functions[target].id) {
             const XrLirFunctionData *callee = &c->module->functions[c->functions[target].id - 1];
-            XrXirEffect effect;
+            XrXirFunctionEffects effect;
             if (callee->parameter_count != 1 || callee->parameter_types[0] != XR_LIR_I64_REF ||
-                xr_xir_compile_specialization_suspend(c->request->closed, target, &effect, NULL) != XR_XIR_OK ||
-                effect != XR_XIR_EFFECT_NONE)
+                xr_xir_compile_specialization_control(c->request->closed, target, &effect) != XR_XIR_OK ||
+                effect.suspend != XR_XIR_EFFECT_NONE)
                 return lower_unsupported(c, "class integer field reference requires a verified synchronous target");
             XrLirValue receiver = {0};
             if (!lower_value(f, root->args[0], &receiver)) return false;
@@ -8837,7 +8851,7 @@ static bool lower_net_storage_body(Lower *c, uint32_t index, uint32_t id) {
     return lower_build(c, xr_lir_emit_value(c->module, block, &project, &operands[0])) &&
         lower_build(c, returns_value ? xr_lir_emit_value(c->module, block, &call, &result) :
             xr_lir_emit_effect(c->module, block, &call)) &&
-        (!xr_lir_cancel_point(op) || lower_synthetic_status_projected(c, function, &block,
+        (!xr_lir_cancel_point(op, call.bits) || lower_synthetic_status_projected(c, function, &block,
             result_type, &result, call.source, &operands[0], 1)) &&
         lower_build(c, xr_lir_emit_effect(c->module, block, &drop)) &&
         lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
@@ -8889,7 +8903,7 @@ static bool lower_net_body(Lower *c, uint32_t index, uint32_t id) {
     for (uint32_t i = 0; i < body->parameter_count; ++i)
         if (!lower_build(c, xr_lir_function_parameter(c->module, function, i, &operands[i]))) return false;
     return lower_build(c, xr_lir_emit_value(c->module, block, &call, &result)) &&
-        (!xr_lir_cancel_point(op) || lower_synthetic_status(c, function, &block, call.type, &result, call.source)) &&
+        (!xr_lir_cancel_point(op, call.bits) || lower_synthetic_status(c, function, &block, call.type, &result, call.source)) &&
         lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
 }
 
@@ -8920,7 +8934,7 @@ static bool lower_mem_body(Lower *c, uint32_t index, uint32_t id) {
         if (!lower_build(c, xr_lir_function_parameter(c->module, function, n, &arguments[n]))) return false;
     return lower_build(c, effect ? xr_lir_emit_effect(c->module, block, &call) :
         xr_lir_emit_value(c->module, block, &call, &result)) &&
-        (!xr_lir_cancel_point(operation) ||
+        (!xr_lir_cancel_point(operation, call.bits) ||
             lower_synthetic_status(c, function, &block, call.type, &result, call.source)) &&
         lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
 }
@@ -9003,7 +9017,7 @@ static bool lower_host_function(Lower *c, uint32_t index) {
         .operands=arguments, .operand_count=body->parameter_count,
         .bits=native == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_OPEN ? XR_NATIVE_CALLABLE_SYS_PIPE_OPEN : native};
     if (!lower_host_call(c,block,&call,arguments,fields,&paths,&result)) return false;
-    if (xr_lir_cancel_point(operation) &&
+    if (xr_lir_cancel_point(operation, call.bits) &&
         !lower_synthetic_status_projected(c, function, &block, call.type, &result, call.source, arguments, paths))
         return false;
     if (!lower_host_release_paths(c, block, arguments, paths)) return false;
@@ -9083,7 +9097,7 @@ static bool lower_parallel_range_body(Lower *c, XrLirFunction function, XrLirOp 
         .operands=value ? &result : NULL, .operand_count=value ? 1u : 0u};
     if (!lower_build(c, value ? xr_lir_emit_value(c->module, block, &batch, &result) :
             xr_lir_emit_effect(c->module, block, &batch))) return false;
-    if (xr_lir_cancel_point(operation) &&
+    if (xr_lir_cancel_point(operation, batch.bits) &&
         !lower_synthetic_status(c, function, &block, type, &result, batch.source)) return false;
     return lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
 }
@@ -9231,9 +9245,9 @@ static bool lower_test_action(Lower *c, uint32_t selected, XrLirFunction *output
     XrLirType capability = XR_LIR_STATE;
     bool stateful = lower_hidden_state(c, selected);
     XrLirFunctionSpec spec = {.name = name, .name_length = (size_t)length,
-        .may_cancel = lower_fail_suspends(c, selected),
         .parameters = stateful ? &capability : NULL, .parameter_count = stateful,
         .result = XR_LIR_UNIT};
+    lower_merge_control(c, selected, &spec);
     XrLirFunction wrapper = {0};
     XrLirBlock block = {0};
     XrLirValue state = {0};
@@ -9260,11 +9274,11 @@ static bool lower_wrapper(Lower *c, uint32_t entry, XrLirFunction *output) {
     XrLirType capability = XR_LIR_STATE;
     bool stateful = c->state_layout.slot_count != 0;
     XrLirFunctionSpec spec = {.name = "main", .name_length = 4,
-        .may_cancel = entry != UINT32_MAX && lower_fail_suspends(c, entry),
         .parameters = stateful ? &capability : NULL, .parameter_count = stateful ? 1u : 0u,
         .result = entry == UINT32_MAX ? XR_LIR_UNIT : lower_type(c, c->source->functions[entry].result)};
+    if (entry != UINT32_MAX) lower_merge_control(c, entry, &spec);
     for (uint32_t i = 0; i < c->initialization_count; ++i)
-        spec.may_cancel |= lower_fail_suspends(c, d->modules[c->module_order[i]].initializer);
+        lower_merge_control(c, d->modules[c->module_order[i]].initializer, &spec);
     XrLirFunction wrapper = {0};
     XrLirBlock block = {0};
     XrLirValue result = {0}, state = {0};
@@ -9730,11 +9744,11 @@ static bool lower_test_role(Lower *c, uint32_t function, XrXirTestRole role, boo
     if (d->functions[function].test_timeout_milliseconds && !automatic_deadline)
         return lower_unsupported(c, "test-role startup with a deadline");
     if (automatic_deadline) {
-        XrXirEffect suspend;
+        XrXirFunctionEffects control;
         if (!session || role != XR_XIR_TEST_ROLE_TEST ||
             !d->functions[function].test_timeout_milliseconds ||
-            xr_xir_compile_specialization_suspend(c->request->closed, function, &suspend, NULL) != XR_XIR_OK ||
-            suspend != XR_XIR_EFFECT_NONE || !lower_test_failure(c, test->error_type))
+            xr_xir_compile_specialization_control(c->request->closed, function, &control) != XR_XIR_OK ||
+            control.suspend != XR_XIR_EFFECT_NONE || !lower_test_failure(c, test->error_type))
             return lower_unsupported(c, "test deadline requires a synchronous action throwing only TestFailure");
     }
     if (test->parameter_count || test->result != XR_XIR_UNIT || !test->block_count ||

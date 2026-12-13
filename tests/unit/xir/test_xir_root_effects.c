@@ -206,6 +206,7 @@ static XrXirArtifact *root_source_expect(const char *file,XrXirStatus expected,c
 static XrXirArtifact *root_source(const char *file,XrXirStatus expected) {
     return root_source_expect(file,expected,NULL);
 }
+#include "xir_host_cancel_cases.h"
 #include "xir_signal_escaping_cases.h"
 #include "xir_closure_placement_cases.h"
 #include "xir_lexical_owner_cases.h"
@@ -1811,6 +1812,7 @@ int main(int argc, char **argv) {
         {callback_receiver_owner_cases,false},
         {root_unbound_contents_causes,false},
         {view_loan_transport_cases,false},
+        {host_cancel_cases,true},
         {control_summary_detached,true},
         {suspension_parameter_equations,true},
         {suspension_reason_order,true},

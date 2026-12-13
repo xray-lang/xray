@@ -117,12 +117,12 @@ static bool lower_class_payloadless_read(const Lower *c, uint32_t target, uint32
         xr_xir_function_parameter_escaping(&c->source->functions[target], parameter)) return false;
     XrXirTypeDescription description = {0};
     const XrXirCompileContext *context = xr_xir_compile_artifact_context(c->request->closed);
-    XrXirEffect suspend = XR_XIR_EFFECT_UNKNOWN;
+    XrXirFunctionEffects control = {0};
     return xr_xir_compile_type_description(context, c->source->types, type, &description) == XR_XIR_OK &&
         description.instance && !description.instance->argument_count && description.variant_count &&
         !description.field_count &&
-        xr_xir_compile_specialization_suspend(c->request->closed, target, &suspend, NULL) == XR_XIR_OK &&
-        suspend == XR_XIR_EFFECT_NONE;
+        xr_xir_compile_specialization_control(c->request->closed, target, &control) == XR_XIR_OK &&
+        control.suspend == XR_XIR_EFFECT_NONE;
 }
 
 static bool lower_class_target_fits(const Lower *c, const XrXirFunction *body,

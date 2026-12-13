@@ -8,8 +8,8 @@
  */
 typedef struct EffectCleanupSuspend {
     EffectCheckBuild *build;
-    uint32_t caller, parameter, head;
-    bool complete, used;
+    uint32_t caller, parameter, head, host_head;
+    bool complete, used, host_incomplete;
 } EffectCleanupSuspend;
 
 static XrXirStatus effect_cleanup_suspend_origin(void *opaque, const XirExecutionSite *site) {
@@ -65,6 +65,7 @@ static XrXirStatus effect_cleanup_suspend_actual(EffectCleanupSuspend *projectio
     projection->parameter = parameter;
     if (actual.cell) {
         if (actual.caller_handle == UINT32_MAX) {
+            projection->host_incomplete = true;
             projection->complete = false;
             return XR_XIR_OK;
         }
@@ -78,7 +79,11 @@ static XrXirStatus effect_cleanup_suspend_actual(EffectCleanupSuspend *projectio
             bound = true;
             break;
         }
-        if (!bound) {projection->complete = false; return XR_XIR_OK;}
+        if (!bound) {
+            projection->host_incomplete = true;
+            projection->complete = false;
+            return XR_XIR_OK;
+        }
         projection->parameter += roots->function[site->target].parameters;
     }
     bool complete = false;
@@ -87,6 +92,19 @@ static XrXirStatus effect_cleanup_suspend_actual(EffectCleanupSuspend *projectio
         effect_cleanup_suspend_origin, projection, &complete, &remainder,
         (ExecutionOriginRequest){.kind = EXECUTION_ORIGINS_EFFECTS, .allow_bottom=true});
     if (status == XR_XIR_OK && (!complete || remainder)) projection->complete = false;
+    if (status != XR_XIR_OK || projection->host_incomplete) return status;
+    const EffectCheckFunction *target = &roots->function[site->target];
+    uint32_t formal = (actual.cell ? target->contents : target->first) + parameter;
+    if (!roots->node[formal].host_capture) return status;
+    /* Weakening can erase suspension evidence without changing the physical
+     * callback at exit. Keep its host query out of the suspension equations. */
+    EffectCleanupSuspend host = {.build=projection->build, .caller=projection->caller,
+        .parameter=projection->parameter, .head=projection->host_head, .complete=true};
+    status = execution_visit_origins(roots, reference.function, reference.value, reference.environment,
+        effect_cleanup_suspend_origin, &host, &complete, &remainder,
+        (ExecutionOriginRequest){.kind = EXECUTION_ORIGINS_CALLABLE, .allow_bottom=true});
+    projection->host_incomplete = !host.complete || !complete || remainder;
+    projection->host_head = host.head;
     return status;
 }
 
@@ -104,7 +122,7 @@ static XrXirStatus effect_cleanup_suspend_project(EffectCheckBuild *build) {
     bool projected = false;
     for (uint32_t c = 0; status == XR_XIR_OK && c < roots->calls; ++c)
         rows[c] = (EffectCleanupSuspend){.build=build, .caller=roots->node[roots->call[c].output].function,
-            .head=UINT32_MAX, .complete=true};
+            .head=UINT32_MAX, .host_head=UINT32_MAX, .complete=true};
     for (uint32_t a = 0; status == XR_XIR_OK && a < storage.application_count; ++a) {
         if (!effect_check_poll(build)) {status = build->status; break;}
         XirStorageApplication app = storage.applications[a];
@@ -118,9 +136,21 @@ static XrXirStatus effect_cleanup_suspend_project(EffectCheckBuild *build) {
             status = effect_cleanup_suspend_actual(&rows[c], &storage, app, &site, p);
     }
     for (uint32_t u = 0; status == XR_XIR_OK && u < roots->cleanup_uses; ++u)
-        if (!seen[u]) rows[roots->cleanup_use[u].registration].complete = false;
+        if (!seen[u]) {
+            EffectCleanupSuspend *row = &rows[roots->cleanup_use[u].registration];
+            row->complete = false;
+            row->host_incomplete = true;
+        }
     for (uint32_t c = 0; status == XR_XIR_OK && c < roots->calls; ++c) {
-        if (!rows[c].used || !rows[c].complete) continue;
+        if (!rows[c].used) continue;
+        if (!rows[c].host_incomplete) {
+            roots->call[c].host_actuals = rows[c].host_head;
+            for (uint32_t a = rows[c].host_head; a != UINT32_MAX; a = roots->suspend_actual[a].next)
+                if (!effect_check_dependency(build, roots->suspend_actual[a].source, roots->call[c].output)) {
+                    status = build->status; break;
+                }
+        }
+        if (status != XR_XIR_OK || !rows[c].complete) continue;
         roots->call[c].suspend_actuals = rows[c].head;
         roots->call[c].suspend_projected = true;
         for (uint32_t a = rows[c].head; a != UINT32_MAX; a = roots->suspend_actual[a].next)
