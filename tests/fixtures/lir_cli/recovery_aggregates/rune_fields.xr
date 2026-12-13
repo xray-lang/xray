@@ -7,7 +7,6 @@ fn inspect(n: i64) {
     print(r.isWhitespace())
     show(r)
 }
-for (n in [32, 55296, 65]) {
-    try { inspect(n) }
-    catch panic (p) { print("caught", p.code) }
+for (n in [32, 65]) {
+    inspect(n)
 }

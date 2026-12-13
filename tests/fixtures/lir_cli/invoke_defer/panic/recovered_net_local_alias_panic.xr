@@ -21,4 +21,4 @@ fn run() throws(net.NetError) {
     print(net.isClosed(listener))
     await worker
 }
-try { try! run() } catch panic (p) { print("caught", p.code, p.message) }
+try! run()

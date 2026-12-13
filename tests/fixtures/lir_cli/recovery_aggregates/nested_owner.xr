@@ -55,5 +55,4 @@ fn exercise() {
     detach(2)
     print(len(peers))
 }
-try { exercise() }
-catch panic (p) { print("unexpected", p.code) }
+exercise()

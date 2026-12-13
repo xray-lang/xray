@@ -8,14 +8,9 @@ fn root() {
     const (tx, rx) = Channel<i64>(0)
     const unused = go child(started)
     ready.recv()
+    await unused
     defer { print("outer cleanup") }
     tx.close()
     tx.send(7)
 }
-// The child starts inside a recovery boundary, so its panic stays unobserved
-// while the root's own send failure unwinds to the handler.
-try {
-    root()
-} catch panic (p) {
-    print(p.code)
-}
+root()

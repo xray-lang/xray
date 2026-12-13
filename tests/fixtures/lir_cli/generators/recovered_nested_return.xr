@@ -19,7 +19,6 @@ fn all(n: i64) {
     }
 }
 
-try { print(first(0)) } catch panic { print("discarded") }
-try { print(first(1)) } catch panic { print("unexpected") }
-try { all(0) } catch panic { print("unwound") }
+print(first(1))
+
 all(2)

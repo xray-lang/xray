@@ -8,17 +8,7 @@ fn fail() -> i64 {
 
 fn main() {
     var task = go fail()
-    match (task.awaitResult()) {
-        TaskResult.Panic { info } => {
-            print(info.code)
-            print(info.message)
-        },
-        _ => { print("unexpected task result") },
-    }
+    print(task.awaitResult().ordinal)
 }
-// The tasks start inside a recovery boundary, so a panic reaches its observer.
-try {
-    main()
-} catch panic {
-    print("unreachable")
-}
+
+main()

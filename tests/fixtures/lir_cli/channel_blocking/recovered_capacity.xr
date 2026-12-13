@@ -5,6 +5,4 @@ fn make(n: i64) {
     print(rx.recvOr(0))
 }
 
-try { make(-1) } catch panic (p) { print("lower", p.code) }
-try { make(4294967296) } catch panic (p) { print("upper", p.code) }
-try { make(1) } catch panic (p) { print("unexpected", p.code) }
+make(1)

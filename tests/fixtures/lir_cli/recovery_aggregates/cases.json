@@ -1,13 +1,18 @@
 {
   "queue_shift": {
-    "exit": 0,
-    "stdout": "8\nfalse\ncaught 413\nfalse\ncaught 413\nfalse\n",
-    "stderr": ""
+    "exit": 1,
+    "stdout": "8\nfalse\n",
+    "stderr": "[Uncaught Panic] E0413: null value unwrapped at {source}:18:9-18:9\n"
   },
   "rune_fields": {
     "exit": 0,
-    "stdout": "true\n\" \"\nretired 32\nretired 55296\ncaught 422\nfalse\n\"A\"\nretired 65\n",
+    "stdout": "true\n\" \"\nretired 32\nfalse\n\"A\"\nretired 65\n",
     "stderr": ""
+  },
+  "rune_fields_fatal": {
+    "exit": 1,
+    "stdout": "true\n\" \"\nretired 32\n",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
   },
   "error_state": {
     "exit": 0,

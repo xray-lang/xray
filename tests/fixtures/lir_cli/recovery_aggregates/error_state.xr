@@ -24,6 +24,5 @@ fn probe(mode: i64) {
     print(plain)
 }
 for (mode in [1, 2, 0]) {
-    try { probe(mode) }
-    catch panic (p) { print("unexpected", p.code) }
+    probe(mode)
 }

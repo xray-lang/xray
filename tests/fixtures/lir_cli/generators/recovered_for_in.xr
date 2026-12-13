@@ -21,19 +21,10 @@ fn borrow(it: Iterator<i64>) {
 }
 
 fn run(n: i64, divisor: i64) {
-    try {
+    {
         own(n, divisor)
         print("done")
-    } catch panic {
-        print("caught")
     }
 }
 
-run(0, 1)
-run(1, 0)
-try {
-    borrow(values(0))
-} catch panic {
-    print("borrowed")
-}
 run(3, 1)

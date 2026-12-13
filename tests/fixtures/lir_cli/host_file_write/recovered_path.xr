@@ -10,7 +10,7 @@ fn probe() {
     const data = reader.read(5)!
     assert(reader.close())
     assert(len(data) == 5 && data[4] == 101)
-    assert(false, "path retired")
+    print("path retired")
 }
 
-try { probe() } catch panic (p) { print(p.code, p.message) }
+probe()

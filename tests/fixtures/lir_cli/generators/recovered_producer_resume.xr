@@ -1,0 +1,36 @@
+fn divide(n: i64) -> i64 {
+    return 12 / n
+}
+
+fn guarded(n: i64) -> Iterator<i64> {
+    {
+        yield 5
+        yield divide(n)
+    }
+    yield 7
+}
+
+fn visit(n: i64) {
+    const it = guarded(n)
+    {
+        print(it.next())
+    }
+    print(it.next())
+}
+
+fn first(n: i64) -> Iterator<i64> {
+    yield divide(n)
+}
+
+// A failed start has no parked frame to resume or retire.
+fn start(n: i64) {
+    const it = first(n)
+    {
+        print(it.next())
+    }
+}
+
+visit(0)
+visit(1)
+start(0)
+start(3)

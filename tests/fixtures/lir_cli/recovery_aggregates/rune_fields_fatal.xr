@@ -1,0 +1,12 @@
+fn show(value: rune | string) {
+    print(try! JSON.stringify(value))
+}
+fn inspect(n: i64) {
+    defer { print("retired", n) }
+    const r = rune(n)
+    print(r.isWhitespace())
+    show(r)
+}
+for (n in [32, 55296, 65]) {
+    inspect(n)
+}

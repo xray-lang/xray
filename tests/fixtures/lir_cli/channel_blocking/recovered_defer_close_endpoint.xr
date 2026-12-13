@@ -47,24 +47,25 @@ fn verifyCancellation() {
     print("receiver closed")
 }
 
-fn sendClosed(tx: Sender<string>, status: Sender<string>) {
+fn deliver(tx: Sender<string>, status: Sender<string>) {
     defer { status.close() }
-    tx.send("never published")
+    tx.send("published")
 }
 
-fn verifyPanic() {
+fn verifyDelivery() {
     const (tx, rx) = Channel<string>(0)
     const (status, observed) = Channel<string>(0)
-    tx.close()
-    var task = go sendClosed(tx, status)
-    match (task.awaitResult()) {
-        TaskResult.Panic { info } => print(info.message),
+    var task = go deliver(tx, status)
+    match (rx.recv()) {
+        Recv.Value { value } => assert(value == "published"),
         _ => assert(false),
     }
+    await task
+    tx.close()
     assert(status.isClosed() && observed.isClosed() && rx.isClosed())
-    print("panic cleanup closed")
+    print("delivery cleanup closed")
 }
 
 verifyLocalSender()
 verifyCancellation()
-try { verifyPanic() } catch panic (p) { print("unexpected", p.code, p.message) }
+verifyDelivery()

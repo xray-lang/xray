@@ -30,10 +30,6 @@ fn receive(mode: i64) {
             assert(mode == 4)
             print("cancelled")
         },
-        TaskResult.Panic { info } => {
-            assert(mode == 5)
-            print(info.message)
-        },
         _ => assert(false),
     }
     if (mode == 5) {
@@ -84,4 +80,3 @@ positiveTimeout()
 receive(2)
 receive(3)
 receive(4)
-try { receive(5) } catch panic (p) { print("unexpected", p.code, p.message) }

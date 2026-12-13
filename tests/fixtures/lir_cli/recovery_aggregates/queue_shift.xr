@@ -22,8 +22,7 @@ final class Queue {
 fn exercise() {
     const queue = Queue()
     for (i in [0, 1, 2]) {
-        try { print(queue.take()) }
-        catch panic (p) { print("caught", p.code) }
+        print(queue.take())
         print(queue.held())
     }
 }
