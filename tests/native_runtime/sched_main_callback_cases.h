@@ -55,6 +55,14 @@ static void main_widget_handler(void *context) {
     CHECK(xrt_managed_slot_borrow(probe->driver,0,&live) == XRT_MANAGED_OK && live == probe->driver_value);
     if (probe->hosted) CHECK(probe->worker_left);
     ++probe->invoked;
+    XrtScheduler *scheduler = xrt_execution_tasks();
+    XrtExec *exec = xrt_exec_current();
+    XrtTaskDispatch *dispatch = xrt_task_dispatch_for(scheduler);
+    CHECK(dispatch && dispatch->driving);
+    XrtTaskStep ready = {.result={.kind=XRT_TASK_VALUE, .value=call->event->value}};
+    CHECK(xrt_native_task_drive_step(ready,1).value == call->event->value);
+    CHECK(xrt_exec_current() == exec && xrt_task_dispatch_for(scheduler) == dispatch && dispatch->driving);
+    CHECK(xrt_managed_frame_boundary(probe->root) == probe->driver);
     if (call->event->value == -1) {
         XrtManagedFrame *owned = NULL;
         CHECK(xrt_managed_frame_enter(probe->root,2,&owned) == XRT_MANAGED_OK);
@@ -66,7 +74,11 @@ static void main_widget_handler(void *context) {
         CHECK(probe->invoked == 3 && probe->c_returns == 1 && !probe->nested_returned && !probe->outer_returned);
         if (vm_death_name) xrt_fatal_message_take(xrt_exec_current(), &message,445,1);
         xrt_managed_drop(message);
-        CHECK(xrt_fail_cancel(xrt_exec_current(), 1) == XRT_STATUS_CANCEL);
+        XrtTaskStep cancelled = {.result={.kind=XRT_TASK_CANCELLED, .source_id=1}};
+        (void)xrt_native_task_drive_step(cancelled,0);
+        CHECK(exec == xrt_exec_current() && exec->status == XRT_STATUS_CANCEL);
+        CHECK(xrt_task_dispatch_for(scheduler) == dispatch && dispatch->driving);
+        CHECK(xrt_managed_frame_boundary(probe->root) == owned);
         return;
     }
     if (call->event->value == 7) {

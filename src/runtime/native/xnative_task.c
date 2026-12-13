@@ -2846,6 +2846,16 @@ XR_FUNC XrtTaskResult xrt_sched_drive_root(XrtTaskStep step,uint32_t source,bool
     /* The first step ran in the caller and left its failure pending. */
     if (XR_UNLIKELY(step.failed)) return (XrtTaskResult){0};
     XrtScheduler *s=xrt_execution_tasks();
+    /* A synchronous callback holds the drive guard. A completed first
+     * step has no continuation to schedule and keeps the current execution
+     * binding for result delivery, including cancellation. */
+    if (!step.wait_for) {
+        XRT_PROVEN(s && !s->disposing && !step.resume && !step.frame && !step.drop_frame &&
+            task_result_shape(&step.result), "a completed root step owns only its result");
+        if (root_step_failed() || xrt_native_task_result_status(step.result,source))
+            return (XrtTaskResult){0};
+        return step.result;
+    }
     XRT_PROVEN(s && !xrt_task_dispatch_driving(s) && !s->disposing,
         "a root step drives from the entry thread outside the drive loop");
     XRT_PROVEN(step.wait_for!=XRT_TASK_YIELD || yield_step_valid(&step),
@@ -2853,7 +2863,7 @@ XR_FUNC XrtTaskResult xrt_sched_drive_root(XrtTaskStep step,uint32_t source,bool
     RootLoop r={.scheduler=s,.dispatch={.scheduler=s},.previous_dispatch=xrt_task_dispatch,.step=step,
         .exec=xrt_exec_boundary(),.native_frames=native_frames};
     xrt_task_dispatch = &r.dispatch;
-    if (step.wait_for && root_may_roam(&r)) root_adopt(&r);
+    if (root_may_roam(&r)) root_adopt(&r);
     xrt_execution_loop(root_body,root_caught,&r,&r.failure);
     xrt_task_dispatch = r.previous_dispatch;
     XrtExec *exec=xrt_exec_current();
