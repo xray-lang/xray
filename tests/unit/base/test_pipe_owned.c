@@ -308,6 +308,7 @@ static void child_stdio(bool writer,bool alias){
 }
 #else
 #include <errno.h>
+#include <pthread.h>
 #include <spawn.h>
 #include <sys/wait.h>
 #include "os/os_pipe.h"
@@ -324,9 +325,45 @@ static int pipe_posix_probe_close(XrPipeHandle handle) {
     return result;
 }
 
+static bool refuse_pipe_key, refuse_pipe_thread, refuse_key_delete;
+static atomic_bool refuse_key_binding;
+static unsigned keys_created, keys_deleted;
+
+static int pipe_probe_key_create(pthread_key_t *key, void (*retire)(void *)) {
+    if (refuse_pipe_key) return EAGAIN;
+    int error = pthread_key_create(key, retire);
+    if (!error) ++keys_created;
+    return error;
+}
+
+static int pipe_probe_key_delete(pthread_key_t key) {
+    if (refuse_key_delete) return EBUSY;
+    int error = pthread_key_delete(key);
+    if (!error) ++keys_deleted;
+    return error;
+}
+
+static int pipe_probe_key_bind(pthread_key_t key, const void *value) {
+    if (atomic_exchange(&refuse_key_binding, false)) return ENOMEM;
+    return pthread_setspecific(key, value);
+}
+
+static int pipe_probe_thread_create(pthread_t *thread, const pthread_attr_t *attrs,
+    void *(*worker)(void *), void *context) {
+    return refuse_pipe_thread ? EAGAIN : pthread_create(thread, attrs, worker, context);
+}
+
+#define pthread_create pipe_probe_thread_create
+#define pthread_key_create pipe_probe_key_create
+#define pthread_key_delete pipe_probe_key_delete
+#define pthread_setspecific pipe_probe_key_bind
 #define xr_pipe_close pipe_posix_probe_close
 #include "os/unix/pipe_owned_unix.c"
 #undef xr_pipe_close
+#undef pthread_setspecific
+#undef pthread_key_delete
+#undef pthread_key_create
+#undef pthread_create
 #include "pipe_probe_posix_cases.h"
 
 extern char **environ;
@@ -419,6 +456,60 @@ static XrOsPipeProgress pipe_posix_finish_at(XrOsPipeOperation *operation, int c
 static void pipe_posix_close_operation(XrOsPipeOperation *operation) {
     bool closed = false;
     CHECK(xr_os_io_pipe_operation_close(operation, &closed) == XR_OS_IO_OK && closed && !operation->state);
+}
+
+static void pipe_posix_worker_exit(void) {
+    PipeTestBudget budget = {0};
+    XrOsIoPolicy memory = {&budget, pipe_test_alloc, pipe_test_free};
+    XrOsPipeOwner first = {0}, second = {0};
+    bool opened = false, closed = false;
+    CHECK(xr_os_io_pipe_open(&memory, NULL, &first, &opened) == XR_OS_IO_OK && opened);
+    CHECK(xr_os_io_pipe_open(&memory, NULL, &second, &opened) == XR_OS_IO_OK && opened);
+    PipeCompletionProbe notifications = {.caller=xr_thread_current_id()};
+    const XrOsPipeRequest read = {.end=XR_OS_PIPE_READ, .length=1, .completion={&notifications, count_completion}};
+    XrOsPipeOperation a = {0}, b = {0};
+    unsigned before = keys_created;
+    refuse_pipe_key = true;
+    CHECK(xr_os_io_pipe_begin(&first, &read, NULL, &a) == XR_OS_IO_MEMORY_LIMIT);
+    refuse_pipe_key = false;
+    CHECK(pipe_posix_finish(&a).status == XR_OS_IO_MEMORY_LIMIT);
+    pipe_posix_close_operation(&a);
+    CHECK(keys_created == before && keys_deleted == before);
+    refuse_pipe_thread = true;
+    CHECK(xr_os_io_pipe_begin(&first, &read, NULL, &a) == XR_OS_IO_MEMORY_LIMIT);
+    refuse_pipe_thread = false;
+    CHECK(pipe_posix_finish(&a).status == XR_OS_IO_MEMORY_LIMIT);
+    pipe_posix_close_operation(&a);
+    CHECK(keys_created == before + 1 && keys_deleted == keys_created);
+    atomic_store(&refuse_key_binding, true);
+    CHECK(xr_os_io_pipe_begin(&first, &read, NULL, &a) == XR_OS_IO_OK);
+    wait_worker_completions(&notifications, 1);
+    XrOsPipeProgress progress = pipe_posix_finish(&a);
+    CHECK(progress.status == XR_OS_IO_OUT_OF_MEMORY && progress.native_error == ENOMEM && !progress.bytes);
+    refuse_key_delete = true;
+    CHECK(xr_os_io_pipe_operation_close(&a, &closed) == XR_OS_IO_IO && a.state);
+    refuse_key_delete = false;
+    pipe_posix_close_operation(&a);
+    CHECK(keys_created == before + 2 && keys_deleted == keys_created);
+    check_completions(&notifications, 2, 1);
+
+    /* Two pairs share one key. Joining the first cannot disarm the
+     * cancellation notification of a still-blocked second reader. */
+    CHECK(xr_os_io_pipe_begin(&first, &read, NULL, &a) == XR_OS_IO_OK);
+    CHECK(xr_os_io_pipe_begin(&second, &read, NULL, &b) == XR_OS_IO_OK);
+    CHECK(xr_os_io_pipe_cancel(&a) == XR_OS_IO_OK);
+    wait_worker_completions(&notifications, 2);
+    CHECK(pipe_posix_finish(&a).status == XR_OS_IO_CANCELLED);
+    pipe_posix_close_operation(&a);
+    CHECK(keys_created == before + 3 && keys_deleted == before + 2);
+    CHECK(xr_os_io_pipe_cancel(&b) == XR_OS_IO_OK);
+    wait_worker_completions(&notifications, 3);
+    CHECK(pipe_posix_finish(&b).status == XR_OS_IO_CANCELLED);
+    pipe_posix_close_operation(&b);
+    check_completions(&notifications, 2, 3);
+    CHECK(keys_deleted == keys_created);
+    CHECK(xr_os_io_pipe_dispose(&first, &closed) == XR_OS_IO_OK && closed);
+    CHECK(xr_os_io_pipe_dispose(&second, &closed) == XR_OS_IO_OK && closed && !budget.live);
 }
 
 static void pipe_posix_workers(void) {
@@ -664,12 +755,14 @@ int main(int argc,char **argv){
  CHECK(argc == 1);
  pipe_owned_posix();
  pipe_posix_close_reports_retirement();
+ pipe_posix_worker_exit();
  pipe_posix_workers();
  pipe_posix_partial_write();
  pipe_posix_cancel_full_write();
  pipe_posix_child_stdio(argv[0], true);
  pipe_posix_child_stdio(argv[0], false);
  pipe_probe_closed_tail();
+ CHECK(keys_created == keys_deleted);
 #endif
  puts("42");return 0;
 }
