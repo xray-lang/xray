@@ -639,9 +639,9 @@ static void c_array_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         /* Adopts lead the entry block. The first acquisition dominates
          * the remaining adopts, and each take empties one C parameter. */
         size_t slot = c->homes->values[v->result].first_owner;
-        if (c->seen[c->function.id - 1] & LIR_C_LOCAL_OWNER_SLOTS)
-            c_format(c, "    xrl_owner%zu = ", slot);
-        else {
+        if (c->seen[c->function.id - 1] & LIR_C_LOCAL_OWNER_SLOTS) {
+            c_text(c, "    "); c_local_owner_name(c, slot); c_text(c, " = ");
+        } else {
             c_text(c, "    *"); c_frame_owner(c, slot); c_text(c, " = ");
             if (!c_task_step(c, c->function.id)) c->frame_ready = true;
         }

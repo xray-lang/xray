@@ -1,0 +1,23 @@
+fn title(value: f64) -> string { return "v=${value}" }
+
+fn dictionary(n: i64) -> Map<string, i64> { return {"x": n} }
+
+fn snapshot(values: Set<i64>) -> Set<i64> { return values }
+
+fn lengths(values: Set<i64>, n: i64) -> i64 {
+    const name = title(3.5)
+    print(name)
+    const items = dictionary(n)
+    const saved = snapshot(values)
+    return len(name) + len(items) + len(saved)
+}
+
+fn run() {
+    var values = Set([1, 2, 3, 2])
+    const saved = snapshot(values)
+    values.add(4)
+    print(lengths(saved, 7))
+    print(len(values))
+}
+
+run()

@@ -248,6 +248,7 @@ static void c_values_emit_types(LirC *c) {
 static void c_values_function(LirC *c) {
     c->homes = c->value_homes ? c->value_homes[c->function.id - 1] : NULL;
     c->home_edge_block_start = 0;
+    c->local_owner_count = 0;
     c->home_edge_cursor = 0;
     c->string_event_cursor = c->set_event_cursor = 0;
     c->array_copy_event_cursor = c->map_copy_event_cursor = c->set_copy_event_cursor = 0;
@@ -273,9 +274,32 @@ static bool c_values_owned_type(LirC *c, XrLirType type) {
     return c_managed_leaf(type) || (type >= XR_LIR_TYPE_COUNT &&
         type - XR_LIR_TYPE_COUNT < c->constructed_count && c->constructed_types[type - XR_LIR_TYPE_COUNT].layout.managed);
 }
+/* Large functions can retire hundreds of owners in succession. Use one
+ * fixed C array only when its indices exactly match the canonical homes
+ * in declaration and pending-exit order. No workspace slots are allocated. */
+static size_t c_dense_local_owners(LirC *c) {
+    enum { C_DENSE_OWNERS_MIN = 64 };
+    if (c->view.value_count < C_DENSE_OWNERS_MIN) return 0;
+    size_t count = 0;
+    for (uint32_t id = 1; id <= c->view.value_count && c_request_poll(c); ++id) {
+        const XrLirValueHome *home = &c->homes->values[id];
+        if (!home->owner_count || home->parameter || (home->stationary_owner && home->stationary_owner != id)) continue;
+        if (home->first_owner != count) return 0;
+        ++count;
+    }
+    return count >= C_DENSE_OWNERS_MIN ? count : 0;
+}
 /* Declare each distinct home once. Ordinary exits already have explicit
  * LIR drops. A direct status exit retires just the locals still occupied. */
 static void c_local_owners(LirC *c, bool retire) {
+    if (!retire) c->local_owner_count = c_dense_local_owners(c);
+    if (c->local_owner_count) {
+        if (retire)
+            c_format(c, "    for (size_t i = 0; i < %zu; ++i) if (xrl_owner[i]) xrt_managed_home_clear(&xrl_owner[i]);\n",
+                c->local_owner_count);
+        else c_format(c, "    XrtManagedHeader *xrl_owner[%zu] = {0};\n", c->local_owner_count);
+        return;
+    }
     for (uint32_t id = 1; id <= c->view.value_count && c_request_poll(c); ++id) {
         const XrLirValueHome *home = &c->homes->values[id];
         if (!home->owner_count || home->parameter || (home->stationary_owner && home->stationary_owner != id)) continue;
@@ -316,9 +340,9 @@ static bool c_values_declare(LirC *c, uint32_t value) {
 static void c_frame_owner(LirC *c, size_t slot) {
     XR_CHECK(c->homes && c->homes->frame.owned_offsets && slot < c->homes->frame.slot_count,
         "an owner slot belongs to the receiving frame");
-    if (c->seen[c->function.id - 1] & LIR_C_LOCAL_OWNER_SLOTS)
-        c_format(c, "&xrl_owner%zu", slot);
-    else c_format(c, "(XrtManagedHeader **)(void *)((unsigned char *)xrl_payload + %zu)", c->homes->frame.owned_offsets[slot]);
+    if (c->seen[c->function.id - 1] & LIR_C_LOCAL_OWNER_SLOTS) {
+        c_text(c, "&"); c_local_owner_name(c, slot);
+    } else c_format(c, "(XrtManagedHeader **)(void *)((unsigned char *)xrl_payload + %zu)", c->homes->frame.owned_offsets[slot]);
 }
 /* Opens a store of a producer's returned owner into one owner slot of the
  * receiving Frame; the caller emits the producer call and closes with ");". */
@@ -495,7 +519,9 @@ static bool c_owner_return(LirC *c, uint32_t id, const XrLirValueHomes *homes) {
     uint32_t uses = c->seen[id - 1];
     if (!homes || !homes->result_type || !homes->owned_frame_needed || homes->landing_parameter ||
         !(uses & (LIR_C_CALLED_FROM_ROOT | LIR_C_NONROOT_USE)) || (uses & LIR_C_LANDING_REQUIRED) ||
-        f->kind != XR_LIR_FUNCTION_DEFINITION || f->error || f->result != XR_LIR_ARRAY ||
+        f->kind != XR_LIR_FUNCTION_DEFINITION || f->error || c_strict_utf8_function(c, id) ||
+        (f->result != XR_LIR_ARRAY && f->result != XR_LIR_STRING && !xr_lir_map_element(f->result) &&
+            f->result != XR_LIR_SET_I64) ||
         id == c->request->entry.id || (c->json_host_reader && id == c->json_host_reader->id) ||
         c_task_step(c, id) || c_compact_task(c, id)) return false;
     const XrtValuePlanSpec *spec = &c->value_types->rows[homes->result_type - 1].spec;
@@ -571,7 +597,12 @@ static bool c_local_owner_slots(LirC *c) {
             case XR_LIR_STRING_HOLD: case XR_LIR_STRING_UNHOLD: case XR_LIR_STRING_HELD_LEN:
             case XR_LIR_ARRAY_DROP: case XR_LIR_ARRAY_HELD_DROP: case XR_LIR_ARRAY_HELD_GET:
             case XR_LIR_ARRAY_HELD_SET: case XR_LIR_ARRAY_HELD_PUSH: case XR_LIR_ARRAY_RETAIN:
-            case XR_LIR_STRING_DROP: case XR_LIR_STRING_HELD_DROP: case XR_LIR_MAP_DROP: case XR_LIR_PRINT:
+            case XR_LIR_STRING_DROP: case XR_LIR_STRING_HELD_DROP: case XR_LIR_STRING_LITERAL:
+            case XR_LIR_STRING_I64: case XR_LIR_STRING_F64: case XR_LIR_STRING_RUNE: case XR_LIR_STRING_CONCAT:
+            case XR_LIR_STRING_RETAIN: case XR_LIR_STRING_EQUAL: case XR_LIR_STRING_REPLACE: case XR_LIR_STRING_SLICE:
+            case XR_LIR_MAP_LITERAL_NEW: case XR_LIR_MAP_RETAIN: case XR_LIR_MAP_DROP:
+            case XR_LIR_SET_NEW: case XR_LIR_SET_RETAIN: case XR_LIR_SET_DROP: case XR_LIR_SET_LEN:
+            case XR_LIR_SET_CONTAINS: case XR_LIR_SET_DISPLAY: case XR_LIR_PRINT:
                 break;
             case XR_LIR_CALL_INTRINSIC: {
                 XrLirArrayIntrinsic shape = {0};
@@ -995,6 +1026,43 @@ static void c_socket_nullable_close(LirC *c, uint32_t value) {
     c_nullable_home_close(c, value);
     if (c_failure_status(c)) c_text(c, "    }\n");
 }
+/* Find the physical offset of an ordinary String release. A literal
+ * borrow and a separately materialized owner never use this storage. */
+static size_t c_string_clear_offset(const LirC *c, const XrLirInstructionView *v) {
+    if (v->op != XR_LIR_STRING_DROP) return SIZE_MAX;
+    uint32_t id = v->operands[0];
+    const XrLirValueHome *home = &c->homes->values[id];
+    if (home->literal_borrow || home->landing || home->parameter || home->owner_count != 1 ||
+        (c->owner_local && c->owner_local[id]) || home->first_owner >= c->homes->frame.slot_count) return SIZE_MAX;
+    if (c->local_owner_count) return home->first_owner < c->local_owner_count ? home->first_owner : SIZE_MAX;
+    return c->homes->frame.owned_offsets[home->first_owner];
+}
+/* Keep visiting the individual instructions for their source locations.
+ * The first emits a loop over exactly the consecutive fields selected by
+ * the plan. Shared release ladders still require individual jump targets. */
+static bool c_string_clear_run(LirC *c, const XrLirInstructionView *v) {
+    if (c->release_ladder || !c->homes || !c->homes->frame.owned_offsets ||
+        (!c->local_owner_count && (c->seen[c->function.id - 1] & LIR_C_LOCAL_OWNER_SLOTS))) return false;
+    if (c->instruction <= c->string_clear_until) return true;
+    size_t start = c_string_clear_offset(c, v);
+    if (start == SIZE_MAX) return false;
+    const XrLirBlockData *block = &c->request->module->functions[c->function.id - 1].blocks[c->block - 1];
+    size_t previous = start, step = c->local_owner_count ? 1 : sizeof(XrtManagedHeader *);
+    uint32_t last = c->instruction;
+    while (last < block->instruction_count && c_request_poll(c)) {
+        size_t next = c_string_clear_offset(c, &block->instructions[last].view);
+        if (next == SIZE_MAX || next < previous || next - previous != step) break;
+        previous = next;
+        ++last;
+    }
+    uint32_t count = last - c->instruction + 1;
+    if (count < 8) return false;
+    c->string_clear_until = last;
+    c_format(c, "    for (size_t i = 0; i < %" PRIu32 "; ++i) xrt_managed_home_clear(", count);
+    if (c->local_owner_count) c_format(c, "&xrl_owner[%zu + i]);\n", start);
+    else c_format(c, "(XrtManagedHeader **)(void *)((unsigned char *)xrl_payload + %zu + i * sizeof(XrtManagedHeader *)));\n", start);
+    return true;
+}
 static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (v->op == XR_LIR_MEM_FENCE) {
         c_text(c, "    xrt_native_mem_fence(");
@@ -1223,6 +1291,7 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         return true;
     }
     if (v->op == XR_LIR_STRING_DROP) {
+        if (c_string_clear_run(c, v)) return true;
         if (c->homes->values[v->operands[0]].literal_borrow) return true;
         if (c->owner_local && c->owner_local[v->operands[0]]) {
             c_text(c, "    xrt_managed_drop("); c_value(c, v->operands[0]); c_text(c, ");\n");

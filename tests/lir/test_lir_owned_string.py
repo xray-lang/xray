@@ -1,13 +1,16 @@
 """Compare complete Source String programs through owned LIR, RBC and native C."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import subprocess
 import sys
 import tempfile
+from threading import Lock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from xraytest.toolchain import archive_link_arguments, native_c11_options, native_runtime_link_inputs
@@ -340,12 +343,14 @@ def main():
     parser.add_argument('--msvc-runtime', default='MultiThreaded')
     parser.add_argument('--asan', action='store_true')
     parser.add_argument('--no-main-reuse', action='store_true')
+    parser.add_argument('--jobs', type=int, choices=(1, 2), default=1)
     args = parser.parse_args()
     args.runtime_archives, args.runtime_system_libraries = native_runtime_link_inputs(args.library)
     args.work.mkdir(parents=True, exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix='owned-string-', dir=args.work)).resolve()
     records = []
     products = set()
+    shared_lock = Lock()
     entry_includes = msvc_release_entry_includes(args)
     shared_entries = None if entry_includes is None else EntryDriverObjects(
         root / 'entry-drivers', args.compiler, entry_includes)
@@ -377,7 +382,9 @@ def main():
         objects = []
         for source in (generated, main):
             if source == main and reuse_main and shared_entries is not None:
-                obj, receipt, reused = shared_entries.compile(main, flags, run)
+                # Different flags stage the same main.c filename.
+                with shared_lock:
+                    obj, receipt, reused = shared_entries.compile(main, flags, run)
                 (folder / ('main-object-' + optimization + '.json')).write_text(
                     json.dumps({**receipt, 'reused': reused}, indent=2) + '\n', encoding='utf-8')
                 objects.append(obj)
@@ -398,9 +405,10 @@ def main():
         assert linked.returncode == 0, folder
         ran = run('native-' + optimization, [executable], folder)
         assert (ran.returncode, ran.stdout, ran.stderr) == (0, expected, b''), folder
-        products.update([*objects, executable])
-        if args.kind == 'msvc' and executable.with_suffix('.pdb').is_file():
-            products.add(executable.with_suffix('.pdb'))
+        with shared_lock:
+            products.update([*objects, executable])
+            if args.kind == 'msvc' and executable.with_suffix('.pdb').is_file():
+                products.add(executable.with_suffix('.pdb'))
 
     def frame_observer(folder, generated, expected, drops, string_result=False, expected_result=0):
         observer = folder / 'normal-frame-observer.c'
@@ -526,13 +534,38 @@ def main():
                 # The initial owned literal dominates all materializations.
                 assert text.count('if (!xrl_frame) {') == 1
                 assert text.count('xrt_native_string_binding_prepare(') == 1
+                assert text.count('for (size_t i = 0; i < 281; ++i) xrt_managed_home_clear('
+                                  '(XrtManagedHeader **)(void *)((unsigned char *)xrl_payload + 0 + '
+                                  'i * sizeof(XrtManagedHeader *)));') == 1
             if mode == 'raw' and name == 'length-spill-branches':
-                # Only the positive arm needs a frame. No guard may move
-                # above the branch or disappear from the arm that uses it.
-                assert text.count('if (!xrl_require_payload(') == 1
-                assert text.index('if (p0 >') < text.index('if (!xrl_require_payload(') < text.index(
-                    'xrt_native_literal_keep(')
-            if 'xrt_native_string_' in text:
+                # The untaken arm needs no acquisition, even under pressure.
+                assert 'xrl_require_payload' not in text
+                assert text.index('if (p0 >') < text.index('xrt_native_literal_keep(')
+                assert text.count('xrt_native_literal_keep(') == 101
+                assert text.count('XrtManagedHeader *xrl_owner[338] = {0};') == 1
+                # Preserve the LIR order, including the gap at slot 199.
+                assert re.search(r'for \(size_t i = 0; i < 198; \+\+i\) xrt_managed_home_clear\(&xrl_owner\[1 \+ i\]\);\s+'
+                                 r'for \(size_t i = 0; i < 137; \+\+i\) xrt_managed_home_clear\(&xrl_owner\[200 \+ i\]\);\s+'
+                                 r'xrt_managed_home_clear\(&xrl_owner\[0\]\);\s+'
+                                 r'xrt_managed_home_clear\(&xrl_owner\[199\]\);\s+'
+                                 r'xrt_managed_home_clear\(&xrl_owner\[337\]\);', text)
+            if name in ('length-spill-branches', 'literal-edges', 'loop-alias', 'loop-branches', 'loop-temporary',
+                        'managed-loop', 'phi', 'sequential'):
+                assert 'xrt_native_string_' in text and 'XrtManagedHeader *xrl_owner' in text
+                assert not any(token in text for token in ('xrt_managed_frame_enter', 'xrl_payload', 'xrl_frame'))
+                for body in re.findall(r'^static [^\n]* xrl_f\d+(?:_s)?\([^\n]*\) \{\n(.*?)^}', text,
+                                       re.MULTILINE | re.DOTALL):
+                    if 'xrl_pending: ;' in body:
+                        locals_ = re.findall(r'XrtManagedHeader \*(xrl_owner\d+) = NULL;', body)
+                        pending = body.split('xrl_pending: ;')[1]
+                        if name == 'length-spill-branches' and 'XrtManagedHeader *xrl_owner[' in body:
+                            assert not locals_
+                            assert 'XrtManagedHeader *xrl_owner[338] = {0};' in body
+                            assert pending.count('for (size_t i = 0; i < 338; ++i) if (xrl_owner[i]) '
+                                                 'xrt_managed_home_clear(&xrl_owner[i]);') == 1
+                        else:
+                            assert re.findall(r'if \((xrl_owner\d+)\) xrt_managed_home_clear\(&\1\);', pending) == locals_
+            elif 'xrt_native_string_' in text:
                 assert ('xrt_managed_frame_enter_payload(' in text or 'xrt_managed_frame_enter_locations(' in text) and 'XrtManagedHeader *' in text
             main = folder / 'main.c'
             if name in frame_drops:
@@ -547,8 +580,18 @@ def main():
             else:
                 main.write_text('#include <stdint.h>\nextern int64_t xray_lir_entry(void);\n'
                                 'int main(void){if(xray_lir_entry()!=0)return 1;return xray_lir_entry()!=0;}\n', encoding='ascii')
-            for optimization in (('Od', 'O1', 'O2', 'Ox') if mode == 'raw' else ('O2',)):
-                compile_run(folder,generated,main,optimization,expected * 2,reuse_main=True)
+            # Preserve case order and finish all workers before running observers.
+            # Each optimization writes distinct objects, executables and journals.
+            def check_variant(optimization):
+                compile_run(folder, generated, main, optimization, expected * 2, reuse_main=True)
+
+            variants = ('Od', 'O1', 'O2', 'Ox') if mode == 'raw' else ('O2',)
+            if len(variants) > 1 and args.jobs > 1:
+                with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+                    list(pool.map(check_variant, variants))
+            else:
+                for optimization in variants:
+                    check_variant(optimization)
             if name == 'literal-cache' and mode == 'raw':
                 # The initializer owns one more reference to the execution's
                 # literal; the append suffix only borrows it, through a local

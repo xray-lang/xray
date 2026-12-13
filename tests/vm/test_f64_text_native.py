@@ -36,7 +36,7 @@ def adapter(public=False, cpp=False):
                  '_Static_assert(_Generic(&xrt_native_string_f64_create,XrtManagedHeader *(*)(XrtExec *,uint64_t,uint32_t):1,default:0),"public text ABI");\n')
         text += 'const XrtSourceMap xrt_standalone_source_map={NULL,0,NULL,0};\n'
     else:
-        text += ('typedef void (*Text)(XrtManagedFrame *,XrtManagedHeader **,uint64_t);\nextern Text f64_text_get(void);\n'
+        text += ('typedef XrtManagedHeader *(*Text)(uint64_t);\nextern Text f64_text_get(void);\n'
                  'extern const XrtSourceMap *f64_text_source_map(void);\n')
     text += r'''
 #if defined(_M_X64) || defined(__x86_64__)
@@ -82,7 +82,8 @@ static void invoke(void *data){
         text += (' { XrtManagedHeader *made=xrt_native_string_f64_create(xrt_exec_boundary(),row->bits,0);\n'
                  '   if(!made)abort(); xrt_managed_home_store(home,made); }\n')
     else:
-        text += ' f64_text_get()(frame,home,row->bits);\n'
+        text += (' { XrtManagedHeader *made=f64_text_get()(row->bits);\n'
+                 '   if(!made)abort(); xrt_managed_home_store(home,made); }\n')
     text += (' XrtManagedHeader *value=*home;\n'
              f' if(!value || !f64_text_matches(value,row->text,{0 if public else 1}))abort();\n'
              ' xrt_managed_home_clear(home);\n'
@@ -155,14 +156,13 @@ def main():
     expected = b'v=3.5\n-0.0\ninf -inf nan\n'
     (work / 'vectors.h').write_text(vectors(args.source_root), encoding='ascii')
     (work / 'gateway.c').write_text('#include <stdlib.h>\n#include <string.h>\n#include "whole.c"\n'
-        'typedef void (*Text)(XrtManagedFrame *,XrtManagedHeader **,uint64_t);\n'
-        f'typedef void (*Worker)(XrlLanding_{observation["callee"]},double);\n'
+        'typedef XrtManagedHeader *(*Text)(uint64_t);\n'
+        'typedef XrtManagedHeader *(*Worker)(double);\n'
         f'_Static_assert(_Generic(&xrl_f{observation["callee"]},Worker:1,default:0),"Source text ABI");\n'
-        'static void into_frame(XrtManagedFrame *frame,XrtManagedHeader **home,uint64_t bits){\n'
+        'static XrtManagedHeader *from_bits(uint64_t bits){\n'
         ' double input;memcpy(&input,&bits,sizeof(input));\n'
-        f' xrl_f{observation["callee"]}((XrlLanding_{observation["callee"]})'
-        '{frame,0,home},input);}\n'
-        'Text f64_text_get(void){return into_frame;}\n'
+        f' return xrl_f{observation["callee"]}(input);}}\n'
+        'Text f64_text_get(void){return from_bits;}\n'
         'const XrtSourceMap *f64_text_source_map(void){return &xrt_standalone_source_map;}\n', encoding='ascii')
     (work / 'adapter.c').write_text(adapter(), encoding='ascii')
     witness = work / 'text-witness.c'

@@ -124,6 +124,9 @@ typedef struct LirC {
      * because nothing between its definition and release can fail or
      * suspend. */
     uint8_t *owner_local;
+    size_t local_owner_count; /* dense C array when nonzero */
+    uint32_t string_clear_until; /* last release already emitted in this block */
+    bool release_ladder;
     XrLirSource source;
     uint32_t location_count, location_cursor;
     bool runtime, runtime_header, f64, f32, f32_arithmetic, f32_narrow;
@@ -382,6 +385,10 @@ static bool c_landing(const LirC *c, uint32_t id) {
 static bool c_landing_formal(const LirC *c, uint32_t parameter) {
     return c->homes && c->homes->landing_parameter == parameter + 1;
 }
+static void c_local_owner_name(LirC *c, size_t slot) {
+    XR_CHECK(!c->local_owner_count || slot < c->local_owner_count, "a local owner belongs to its array");
+    c_format(c, c->local_owner_count ? "xrl_owner[%zu]" : "xrl_owner%zu", slot);
+}
 static void c_value(LirC *c, uint32_t id) {
     XR_DCHECK(id && id <= c->view.value_count, "operand belongs to this function");
     if (c->aliases && c->aliases[id]) id = c->aliases[id];
@@ -409,7 +416,7 @@ static void c_value(LirC *c, uint32_t id) {
         c->homes->values[id].value_home)) {
         const XrLirValueHome *home = &c->homes->values[id];
         if (c->seen[c->function.id - 1] & LIR_C_LOCAL_OWNER_SLOTS) {
-            c_format(c, "xrl_owner%zu", home->first_owner);
+            c_local_owner_name(c, home->first_owner);
             return;
         }
         /* Project only the consumed home; rebuilding every address at each
@@ -4642,6 +4649,8 @@ static void c_emit(LirC *c, XrLirType root_result) {
             c->array_frame_block = 0;
             c_format(c, "bb%" PRIu32 ": ;\n", block.id);
             bool ladder = c_ladder_block(c, block, &view);
+            c->release_ladder = ladder;
+            c->string_clear_until = 0;
             landing_mark[b] = ladder ? marked : UINT32_MAX;
             for (uint32_t i = 0; i < view.instruction_count && c->status == XR_LIR_C_OK; ++i) {
                 XrLirInstructionView v;

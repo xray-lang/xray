@@ -34,7 +34,7 @@ def main() -> None:
              "panic_map_index_missing", "panic_map_direct_missing", "panic_map_formal_missing", "panic_map_stationary_cleanup", "panic_nullable_managed", "callable_map_capture", "callable_map_value", "callable_unit_owned", "reject_owned_binding",
              "range_fill", "panic_range_negative", "panic_range_reversed", "panic_range_end",
              "snapshots", "array_local_move_cow", "array_local_move_cfg", "panic_array_local_move_bounds",
-             "array_move_parameter", "array_move_lengths", "array_local_branches", "array_local_update", "array_local_return", "panic_array_move_parameter_bounds",
+             "array_move_parameter", "array_move_lengths", "array_local_branches", "array_local_update", "array_local_return", "collection_local_return", "panic_array_move_parameter_bounds",
              "callable_local_class_ref", "class_local_ref", "class_local_ref_yield", "class_local_ref_yield_helper", "class_local_ref_cancel",
              "panic_class_local_ref_yield", "class_state_ref", "class_state_ref_caller_yield", "panic_class_state_ref_bounds",
              "values", "strings", "imports", "conditional", "class_constructor_array_field", "class_recursive_snapshot", "class_recursive_sum", "array_class_elements", "bool_values",
@@ -268,6 +268,23 @@ def main() -> None:
                              r"XrtManagedHeader \*xrl_old0 = xrl_owner\d+;", selected)
             count, = (body for body in bodies if "xrt_managed_home_take(&p0)" in body)
             assert "XRT_MANAGED_BOUNDS" in count and "xrl_hn" in count
+        if name == "collection_local_return":
+            # Exact direct returns of a String, a Map and a Set. Their caller
+            # keeps all three alive while computing the sum of the lengths.
+            functions = re.findall(r"^static XrtManagedHeader \* (xrl_f\d+)\([^\n]*\) \{\n(.*?)^}",
+                                   generated_text, re.MULTILINE | re.DOTALL)
+            assert len(functions) == 3 and "XrlLanding_" not in generated_text
+            caller, = re.findall(r"^static int64_t xrl_f\d+\(XrtManagedHeader \* p0, int64_t p1\) \{\n(.*?)^}",
+                                 generated_text, re.MULTILINE | re.DOTALL)
+            assert all(not any(token in body for token in ("xrl_frame", "xrl_payload", "xrl_root"))
+                       for body in [caller] + [body for _, body in functions])
+            for fn, body in functions:
+                assert re.search(r"xrl_returned = xrt_managed_home_take\(&xrl_owner\d+\);", body)
+                assert "return xrl_returned;" in body and "return NULL;" in body
+                assert re.search(r"xrt_managed_home_store\(&xrl_owner\d+, " + fn + r"\(", caller)
+            pending = caller.split("xrl_pending: ;")[1]
+            locals_ = re.findall(r"XrtManagedHeader \*(xrl_owner\d+) = NULL;", caller)
+            assert len(locals_) == 3 and re.findall(r"xrt_managed_home_clear\(&(xrl_owner\d+)\);", pending) == locals_
         if name == "array_local_return":
             # The ordinary and recovered definitions both return one owner.
             # The first caller keeps the saved result across recovery, the

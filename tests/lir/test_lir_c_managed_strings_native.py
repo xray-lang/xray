@@ -253,7 +253,15 @@ def main():
             # transaction, publication hook or busy and pending reads.
             assert 'xrl_publish_' not in emitted and 'xrt_place_edge_transfer(' not in emitted
             assert 'locations->busy' not in emitted and 'pending.value' not in emitted
-            assert 'xrl_edge_' in emitted and 'xrl_return_' in emitted and 'xrl_move_' in emitted
+            assert all(word not in emitted for word in ('xrl_edge_', 'xrl_return_', 'xrl_move_', 'XrlLanding_'))
+            assert len(re.findall(r'XrtManagedHeader \*xrl_returned = xrt_managed_home_take\(&xrl_owner\d+\);\s+'
+                                  r'(?:if \(!xrl_returned\) abort\(\);\s+)?return xrl_returned;', emitted)) == 7
+            # Every transfer on the six loop edges snapshots its source,
+            # publishes the owner, then retires the displaced reference.
+            assert len(re.findall(r'XrtManagedHeader \* (v\d+) = xrt_managed_home_take\(&xrl_owner\d+\);\s+'
+                                  r'(?:int64_t v\d+ = v\d+;\s+)*XrtManagedHeader \*xrl_old0 = (xrl_owner\d+);\s+'
+                                  r'\2 = \1;\s+(?:v\d+ = v\d+;\s+)*if \(xrl_old0\) xrt_managed_drop\(xrl_old0\);',
+                                  emitted)) == 6
             normal = compile_run('normal', '#include ' + json.dumps(generated.as_posix()) +
                                  '\nint main(void) { return xray_lir_entry() != 0; }\n')
             assert (normal.stdout, normal.stderr) == (expected, b'')
