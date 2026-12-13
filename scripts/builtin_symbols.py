@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
 """Parser for ``stdlib/prelude/builtin_symbols.def``.
 
-That file is the single source of truth for every symbol the language provides
-without an import. Three tools read it — the API inventory, the specification
-generator, and the registry gate — so the parsing lives here once instead of in
-three regexes that can disagree about what the registry contains.
+The API inventory, specification generator and registry gate share the full
+prelude registry. It also includes the source-defined TestFailure enum.
 """
 
 from __future__ import annotations
@@ -54,6 +52,7 @@ class Symbol:
     variants: tuple[tuple[str, str], ...] = ()
     hint: str | None = None
     line: int = 1
+    source: str = DEF_RELPATH
 
     @property
     def is_language_surface(self) -> bool:
@@ -208,11 +207,24 @@ def load(root: Path | str = ".") -> Registry:
     return registry
 
 
+def load_prelude(root: Path) -> Registry:
+    """Include the same source declaration checked by native generation."""
+    import gen_native_declarations as native
+
+    registry = load(root)
+    _, line, (name, _, variants, _, arity) = native.test_failure_declaration(root)
+    if name in registry.names():
+        raise ValueError(f"{name} must have a single source declaration")
+    registry.symbols.append(Symbol(name=name, category="enum", arity=arity, variants=tuple(variants),
+                                   line=line, source=native.TEST_FAILURE_SOURCE))
+    return registry
+
+
 if __name__ == "__main__":
     import json
     import sys
 
-    reg = load(sys.argv[1] if len(sys.argv) > 1 else ".")
+    reg = load_prelude(Path(sys.argv[1]) if len(sys.argv) > 1 else Path('.'))
     print(
         json.dumps(
             [

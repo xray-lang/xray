@@ -333,6 +333,8 @@ add_custom_command(
             ${CMAKE_SOURCE_DIR}/stdlib/types/thread.xr
             ${CMAKE_SOURCE_DIR}/stdlib/types/coroutine.xr
             ${CMAKE_SOURCE_DIR}/stdlib/prelude/builtin_symbols.def
+            ${CMAKE_SOURCE_DIR}/stdlib/prelude/test_failure.xr
+            ${CMAKE_SOURCE_DIR}/src/xir/xcore_declarations.xr
             ${CMAKE_SOURCE_DIR}/stdlib/json/types.xr
             ${CMAKE_SOURCE_DIR}/stdlib/prelude/context_key.xr
             ${CMAKE_SOURCE_DIR}/stdlib/prelude/range.xr
@@ -4048,8 +4050,8 @@ if(BUILD_TESTS)
         TIMEOUT 30
     )
 
-    # Built-in symbol registry. stdlib/prelude/builtin_symbols.def is the single
-    # source of truth for every name available without an import; this gate keeps
+    # Built-in symbol registry. The declarations in builtin_symbols.def and
+    # test_failure.xr provide names available without an import. This gate keeps
     # the generated specification registry, the specification's normative prose,
     # and the per-symbol probes in tests/builtin_probes locked to it. The probes
     # run both `xray check` and `xray run` because a symbol can pass analysis and

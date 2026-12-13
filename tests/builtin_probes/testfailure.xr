@@ -1,0 +1,10 @@
+fn fail() throws(TestFailure) {
+    throw TestFailure.Failed { message: "m", line: 2, column: 5 }
+}
+try {
+    fail()
+} catch (error: TestFailure) {
+    match (error) {
+        TestFailure.Failed { message, line, column } => print(message, line, column),
+    }
+}

@@ -55,7 +55,7 @@ static const XmcpPromptDef PROMPTS[] = {
      {{"description", "Description of what the concurrent code should do", true}}},
     {"write-test",
      "Generate @test functions for the given Xray code. "
-     "Uses assert, assertEqual, assertThrows, and assertPanics.",
+     "Uses expect, expectEqual, expectThrows, and isolated panic tests.",
      1,
      {{"code", "Xray source code to write tests for", true}}},
 };
@@ -86,7 +86,7 @@ static const char SYSTEM_PREAMBLE[] =
     "- OOP: class (extends), struct (value type), interface (implements), "
     "enum\n"
     "- Generics: class Box<T>, fn map<T,U>(...)\n"
-    "- Testing: @test annotation, assert/assertEqual/assertThrows/assertPanics\n"
+    "- Testing uses @test with expect, expectEqual and expectThrows\n"
     "- Modules: import http/json/time/math/io/os/net/ws/crypto etc.\n\n";
 
 static const char CODE_REVIEW_SYSTEM[] =
@@ -135,12 +135,12 @@ static const char CONCURRENCY_SYSTEM[] =
 static const char WRITE_TEST_SYSTEM[] =
     "Generate @test functions for the given Xray code.\n"
     "1. Use @test annotation before each test function\n"
-    "2. Test function signature: fn test_xxx() { ... }\n"
-    "3. Use assertEqual(actual, expected) for same-type deep equality\n"
-    "4. Use assert(cond) or assert(!cond) for booleans\n"
-    "5. Use assertThrows(fn() { ... }) for typed errors and assertPanics for panics\n"
-    "6. Cover normal cases, edge cases, and error cases\n"
-    "7. Test names should be descriptive\n";
+    "2. Declare a test as fn test_xxx() { ... }\n"
+    "3. Use expectEqual(actual, expected) for values of the same Equal type\n"
+    "4. Use expect(cond) for booleans. A failed assert is fatal.\n"
+    "5. Use expectThrows(action) for a declared error from a zero-argument function\n"
+    "6. Isolate an expected panic with @test(panics: \"E0430\") using its actual diagnostic code\n"
+    "7. Name tests descriptively and cover normal, edge and error cases\n";
 
 /* --------------------------------------------------------------------------
  * prompts/list handler

@@ -1,4 +1,21 @@
-fn work() -> i64 { return 42 }
-var t = go work()
-var r: TaskResult<i64> = t.awaitTimeout(1000)
-print(match (r) { TaskResult.Success { value: v } => v, _ => -1, })
+enum Refusal { Denied }
+fn work(mode: i64, ready: Receiver<i64>) throws(Refusal) -> i64 {
+    if (mode == 1) { throw Refusal.Denied }
+    if (mode == 2) { ready.recv() }
+    return 42
+}
+fn observe(mode: i64) {
+    const (wake, ready) = Channel<i64>(1)
+    var job = go work(mode, ready)
+    if (mode == 2) { job.cancel() }
+    const r: TaskResult<i64, Refusal> = job.awaitResult()
+    match (r) {
+        TaskResult.Success { value } => print(value),
+        TaskResult.Error { error } => print("denied"),
+        TaskResult.Cancelled => print("cancelled"),
+    }
+    wake.close()
+}
+observe(0)
+observe(1)
+observe(2)

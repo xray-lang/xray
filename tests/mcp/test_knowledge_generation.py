@@ -368,9 +368,17 @@ def check_prompt_smoke_examples(root: Path, xray: Path) -> list[str]:
             "var result = await task\n"
         ),
         "write-test": (
+            "enum Refusal { Denied }\n"
             "@test\n"
             "fn test_add() {\n"
-            "    assertEqual(1 + 1, 2)\n"
+            "    expectEqual(1 + 1, 2)\n"
+            "    expect(2 > 1)\n"
+            "    expectThrows(() => { throw Refusal.Denied })\n"
+            "}\n"
+            "@test(panics: \"E0430\")\n"
+            "fn test_bounds() {\n"
+            "    const values = [3, 4]\n"
+            "    print(values[2])\n"
             "}\n"
         ),
     }
@@ -380,9 +388,11 @@ def check_prompt_smoke_examples(root: Path, xray: Path) -> list[str]:
             tmp.write(code)
             tmp_path = Path(tmp.name)
         try:
-            proc = run([str(xray), "check", str(tmp_path)], root)
-            if proc.returncode != 0:
-                errors.append(f"prompt {name} smoke example failed\n{proc.stdout}{proc.stderr}")
+            for command in (("check", "test") if name == "write-test" else ("check",)):
+                proc = run([str(xray), command, str(tmp_path)], root)
+                if proc.returncode != 0:
+                    errors.append(f"prompt {name} {command} smoke example failed\n{proc.stdout}{proc.stderr}")
+                    break
         finally:
             tmp_path.unlink(missing_ok=True)
     return errors

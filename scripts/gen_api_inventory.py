@@ -36,10 +36,6 @@ API_ID_FIELDS = ("category", "namespace", "name", "kind")
 
 
 GLOBAL_SIGNATURES = {
-    "assert": "(condition: bool, message?: string): ()",
-    "assertEqual": "(actual: T, expected: T, message?: string): ()",
-    "assertThrows": "(action: () -> any, message?: string): ()",
-    "assertPanics": "(action: () -> any, message?: string): ()",
     "string": "(value: any): string",
     "bool": "(value: any): bool",
     "char": "(value: any): char",
@@ -57,10 +53,10 @@ GLOBAL_SIGNATURES = {
 }
 
 GLOBAL_SUMMARIES = {
-    "assert": "Assert that a bool condition is true.",
-    "assertEqual": "Assert deep equality for values of the same static type.",
-    "assertThrows": "Assert that an action returns a typed error.",
-    "assertPanics": "Assert that an action panics.",
+    "assert": "A false condition terminates execution with a panic.",
+    "expect": "Require a true condition or throw TestFailure.",
+    "expectEqual": "Compare two values of the same Equal type or throw TestFailure.",
+    "expectThrows": "Require a declared error from the action or throw TestFailure.",
     "string": "Convert a value to string.",
     "bool": "Convert a value to bool.",
     "char": "Construct a char from a codepoint.",
@@ -1116,35 +1112,61 @@ def collect_native_types(root: Path) -> list[dict[str, Any]]:
     return out
 
 
+def assertion_signatures(root: Path) -> dict[str, str]:
+    """Expose source arguments, excluding the compiler-supplied coordinates."""
+    source = (root / "src/xir/xcore_declarations.xr").read_text(encoding="utf-8")
+    signatures = {}
+    private = ", __line: i64 = 0, __column: i64 = 0"
+    for name, signature in re.findall(r"^export fn (\w+)([^\n{}]+)\{\}$", source, re.MULTILINE):
+        if name in signatures:
+            raise ValueError(f"Duplicate assertion declaration {name}")
+        signature = signature.strip()
+        if name != "assert":
+            suffix = ") throws(TestFailure)"
+            if not signature.endswith(private + suffix):
+                raise ValueError(f"Invalid assertion coordinates or error type for {name}")
+            signature = signature.removesuffix(private + suffix) + suffix
+        signatures[name] = signature
+    return signatures
+
+
 def collect_globals(root: Path) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     core_path = root / "src/shared/xr_core_intrinsic.def"
     core_text = core_path.read_text(encoding="utf-8")
+    assertions = assertion_signatures(root)
     for match in re.finditer(
-        r"XR_CORE_INTRINSIC\(\s*[A-Z0-9_]+\s*,\s*[0-9]+\s*,\s*\"([^\"]+)\"",
+        r"XR_CORE_INTRINSIC\(\s*[A-Z0-9_]+\s*,\s*[0-9]+\s*,\s*\"([^\"]+)\"\s*,\s*([A-Z0-9_]+)",
         core_text,
     ):
-        name = match.group(1)
+        name, category = match.groups()
+        if category == "ASSERTION":
+            if name not in assertions:
+                raise ValueError(f"Missing assertion declaration {name}")
+            signature = assertions.pop(name)
+        else:
+            signature = GLOBAL_SIGNATURES.get(name, "")
         out.append(
             item(
                 category="global-builtin",
                 namespace="global",
                 name=name,
                 kind="function",
-                signature=GLOBAL_SIGNATURES.get(name, ""),
+                signature=signature,
                 summary=GLOBAL_SUMMARIES.get(name, ""),
                 source=rel(root, core_path),
                 line=line_for_offset(core_text, match.start()),
             )
         )
+    if assertions:
+        raise ValueError(f"Missing assertion intrinsics {sorted(assertions)}")
     return out
 
 
 def collect_prelude(root: Path) -> list[dict[str, Any]]:
-    """Prelude types and enums, both read from builtin_symbols.def."""
+    """Prelude types and enums from registry and source declarations."""
     out: list[dict[str, Any]] = []
-    registry = builtin_symbols.load(root)
-    source = rel(root, registry.path)
+    registry = builtin_symbols.load_prelude(root)
     for symbol in registry.by_category("prelude_type"):
         out.append(
             item(
@@ -1154,7 +1176,7 @@ def collect_prelude(root: Path) -> list[dict[str, Any]]:
                 kind="type",
                 signature=symbol.prelude_kind or "",
                 summary=f"Visible without import; native type {symbol.native_type}",
-                source=source,
+                source=symbol.source,
                 line=symbol.line,
             )
         )
@@ -1167,7 +1189,7 @@ def collect_prelude(root: Path) -> list[dict[str, Any]]:
                 kind="enum",
                 signature=" | ".join(name for name, _payload in symbol.variants),
                 summary="Built-in prelude enum.",
-                source=source,
+                source=symbol.source,
                 line=symbol.line,
             )
         )

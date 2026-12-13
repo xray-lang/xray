@@ -768,7 +768,7 @@ Predeclared type names whose ordinary declarations live in a standard-library mo
 
 #### 2.2.1 Built-in symbol registry
 
-Generated from `stdlib/prelude/builtin_symbols.def`, this is the complete set of names available without an import. The compiler, the LSP and this table read the same source of truth; any capitalized name outside it comes from an import or a user declaration.
+This table lists names available without an import. It is generated from `stdlib/prelude/builtin_symbols.def` and `stdlib/prelude/test_failure.xr`. Any other capitalized name comes from an import or a user declaration.
 
 **Built-in types**
 
@@ -802,7 +802,6 @@ Generated from `stdlib/prelude/builtin_symbols.def`, this is the complete set of
 | `OsMutex` | prelude |
 | `OsOnce` | prelude |
 | `OsRwLock` | prelude |
-| `TestFailure` | prelude |
 | `Path` | prelude |
 | `Ptr<T>` | resolver built-in |
 | `Range` | prelude |
@@ -829,7 +828,8 @@ Generated from `stdlib/prelude/builtin_symbols.def`, this is the complete set of
 | `StringPatternError` | `EmptyPattern` |
 | `Recv<T>` | `Value` \| `Empty` \| `Timeout` \| `Closed` |
 | `SendResult` | `Sent` \| `Full` \| `Timeout` \| `Closed` |
-| `TaskResult<T, E>` | `Success` \| `Error` \| `Panic` \| `Cancelled` |
+| `TaskResult<T, E>` | `Success` \| `Error` \| `Cancelled` |
+| `TestFailure` | `Failed` |
 
 **Built-in constraint interfaces**
 

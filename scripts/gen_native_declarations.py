@@ -1066,6 +1066,23 @@ def prelude_declaration_rows(root):
     return rows
 
 
+TEST_FAILURE_SOURCE = 'stdlib/prelude/test_failure.xr'
+
+
+def test_failure_declaration(root):
+    failure = (root / TEST_FAILURE_SOURCE).read_text(encoding='utf-8')
+    declaration = re.sub(r'//[^\n]*', '', failure)
+    normalized = ' '.join(declaration.split())
+    if normalized != (
+            'export enum TestFailure { Failed { message: string, line: i64, column: i64 } }'):
+        raise ValueError('TestFailure must carry the message and source location')
+    core = (root / 'src/xir/xcore_declarations.xr').read_text(encoding='utf-8')
+    if normalized not in core.splitlines():
+        raise ValueError('isolated assertion factory disagrees with the TestFailure prelude declaration')
+    line = declaration.count('\n', 0, declaration.index('export')) + 1
+    return failure, line, ('TestFailure', None, [('Failed', 'TEST_FAILURE')], 0, 0)
+
+
 def render_prelude_source(root):
     """Project complete governed enum definitions through ordinary Source checking."""
     prelude,rows=channel_result_rows(root);digest=hashlib.sha256(prelude.encode('utf-8')).digest()
@@ -1075,15 +1092,9 @@ def render_prelude_source(root):
         values=[variant+payloads[payload] for variant,payload in variants]
         suffix='<T, E: Error>' if arity==2 else '<T>' if arity else ''
         text+='export enum '+name+suffix+' { '+', '.join(values)+' }\n'
-    failure = (root / 'stdlib/prelude/test_failure.xr').read_text(encoding='utf-8')
-    if ' '.join(re.sub(r'//[^\n]*', '', failure).split()) != (
-            'export enum TestFailure { Failed { message: string, line: i64, column: i64 } }'):
-        raise ValueError('TestFailure must carry the message and source location')
-    core = (root / 'src/xir/xcore_declarations.xr').read_text(encoding='utf-8')
-    if ' '.join(re.sub(r'//[^\n]*', '', failure).split()) not in core.splitlines():
-        raise ValueError('isolated assertion factory disagrees with the TestFailure prelude declaration')
+    failure, _, row = test_failure_declaration(root)
     text += '// test_failure.xr sha256 ' + hashlib.sha256(failure.encode('utf-8')).hexdigest() + '\n' + failure
-    rows.append(('TestFailure', None, [('Failed', 'TEST_FAILURE')], 0, 0))
+    rows.append(row)
     range_source=(root/'stdlib/prelude/range.xr').read_text(encoding='utf-8').replace('\r\n','\n')
     range_digest=hashlib.sha256(range_source.encode('utf-8')).digest()
     text+='// range.xr sha256 '+range_digest.hex()+'\n'+range_source
