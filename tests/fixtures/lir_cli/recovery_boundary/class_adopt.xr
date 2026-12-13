@@ -12,6 +12,6 @@ fn project(value: Base, d: i64) -> i64 { return value.value(d) }
 fn check(child: Derived, d: i64) { print(project(child, d)) }
 
 const child = Derived()
-try { check(child, 2) } catch panic { print("unexpected") }
-try { check(child, 0) } catch panic (p) { print("caught", p.code) }
+check(child, 2)
+
 print(child.value(1))

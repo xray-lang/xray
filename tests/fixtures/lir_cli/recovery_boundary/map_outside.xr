@@ -3,6 +3,5 @@ fn lookup(key: string) {
     print(values[key])
 }
 
-try { lookup("missing") } catch panic (p) { print("caught", p.code) }
 lookup("key")
 lookup("missing")

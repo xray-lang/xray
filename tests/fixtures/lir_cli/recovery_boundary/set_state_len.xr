@@ -1,0 +1,21 @@
+fn add(items: ref Set<i64>) { items.add(2) }
+fn mutate() { add(ref state) }
+fn count() { print(len(state)) }
+
+count()
+var state = Set([1])
+fn local() {
+    var values = Set([1])
+    const old = values
+    add(ref values)
+    print(values.contains(2), old.contains(2))
+    print(values.delete(1), len(values))
+    print(values)
+    values.clear()
+    print(len(values))
+}
+{
+    mutate()
+    count()
+    local()
+}

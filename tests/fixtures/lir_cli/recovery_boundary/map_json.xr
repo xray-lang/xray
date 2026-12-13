@@ -2,5 +2,5 @@ fn read(key:string) {
     const object: JSON.Object = {"nil": null}
     print(JSON.isNull(object[key]))
 }
-try { read("xyz") } catch panic (p) { print("json",p.code) }
+
 read("nil")

@@ -1,0 +1,10 @@
+fn convert(value: i64) {
+    {
+        const it = "AB".runes()
+        print(string(it.next()))
+        print(string(rune(value)))
+        print(string(it.next()))
+    }
+}
+
+convert(0xd800)

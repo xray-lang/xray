@@ -1,0 +1,12 @@
+fn show() {
+    print(len(items), items.capacity >= 2)
+}
+
+show()
+var items = Array<i64>.withCapacity(2)
+items.push(8)
+{
+    show()
+    print(items[0])
+    print(items[2])
+}

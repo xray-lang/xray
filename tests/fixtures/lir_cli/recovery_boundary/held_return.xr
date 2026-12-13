@@ -13,12 +13,12 @@ fn rename(table: Map<string, i64>, n: i64) -> Map<string, i64> {
 fn exercise() {
     var values = [3, 5]
     const snapshot = values
-    try { values = update(values, 4) } catch panic (p) { print("fail", p.code, values, snapshot) }
-    try { values = update(values, 1) } catch panic (p) { print("unexpected", p.code) }
+
+    values = update(values, 1)
     print("ok", values, snapshot)
     var table = {"updated": 1}
     const previous = table
-    try { table = rename(table, 2) } catch panic (p) { print("unexpected", p.code) }
+    table = rename(table, 2)
     print(table["updated"] ?? 0, previous["updated"] ?? 0)
 }
 exercise()

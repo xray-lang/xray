@@ -10,9 +10,7 @@ fn boolean(key: string) {
     const values = {"x":true}
     print(values[key])
 }
-try { symbols("other") } catch panic (p) { print("string",p.code) }
-try { floating("other") } catch panic (p) { print("float",p.code) }
-try { boolean("other") } catch panic (p) { print("bool",p.code) }
+
 symbols("x")
 floating("x")
 boolean("x")

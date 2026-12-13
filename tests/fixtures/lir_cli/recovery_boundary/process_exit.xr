@@ -6,4 +6,4 @@ fn stop() {
     print("unexpected return")
 }
 
-try { stop() } catch panic (p) { print("unexpected", p.code) }
+stop()

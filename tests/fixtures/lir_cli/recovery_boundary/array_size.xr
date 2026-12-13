@@ -1,9 +1,8 @@
 fn check(n: i64) {
-    try { print(len(Array<i64>.withCapacity(n))) } catch panic (p) { print("capacity", p.code) }
-    try { print(len(Array<u8>(n))) } catch panic (p) { print("repeat", p.code) }
+    print(len(Array<i64>.withCapacity(n)))
+    print(len(Array<u8>(n)))
     var bytes: Array<u8> = [7 as u8]
-    try { print(len(bytes.reserve(n))) } catch panic (p) { print("reserve", p.code, bytes[0]) }
+    print(len(bytes.reserve(n)))
     print(bytes[0])
 }
-check(-1)
 check(3)

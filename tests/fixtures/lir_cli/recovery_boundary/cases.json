@@ -28,8 +28,23 @@
   },
   "rune_conversion": {
     "exit": 0,
-    "stdout": "A\ncaught 422\nA\ncaught 422\nA\ncaught 422\nA\nC\nB\n",
+    "stdout": "A\nC\nB\n",
     "stderr": ""
+  },
+  "rune_conversion_surrogate": {
+    "exit": 1,
+    "stdout": "A\n",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
+  },
+  "rune_conversion_negative": {
+    "exit": 1,
+    "stdout": "A\n",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
+  },
+  "rune_conversion_overflow": {
+    "exit": 1,
+    "stdout": "A\n",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
   },
   "owned_callback": {
     "exit": 0,
@@ -58,13 +73,33 @@
   },
   "slice_unwind": {
     "exit": 0,
-    "stdout": "read cleanup\n430 45\n45\nread cleanup\n24\n22\n",
+    "stdout": "read cleanup\n24\n22\n",
     "stderr": ""
+  },
+  "slice_unwind_read": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:4:5-4:5\n"
+  },
+  "slice_unwind_outer": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:12:9-12:9\n"
   },
   "slice_mut_bytes": {
     "exit": 0,
-    "stdout": "write 430\nread 430\n15 2\n97 3\n",
+    "stdout": "15 2\n97 3\n",
     "stderr": ""
+  },
+  "slice_mut_bytes_write": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:4:5-4:5\n"
+  },
+  "slice_mut_bytes_read": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:11:5-11:5\n"
   },
   "invoke_binding": {
     "exit": 0,
@@ -141,9 +176,19 @@
   },
   "reobserve_landing": {
     "exit": 0,
-    "set_env": {"XRAY_WORKERS": "2"},
-    "stdout": "42 42 10\ncaught 420\n42 42 2\n42 42 3\n42 42 5\n",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "42 42 2\n42 42 3\n42 42 5\n",
     "stderr": ""
+  },
+  "reobserve_landing_fatal": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "42 42 10\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
   "overlap_landing": {
     "exit": 0,
@@ -243,24 +288,49 @@
   },
   "thread_context": {
     "exit": 0,
-    "set_env": {"XRAY_WORKERS": "2"},
-    "stdout": "outer 420\nouter\nroot\ninner21\nouter\nroot\n",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "inner21\nouter\nroot\n",
     "stderr": ""
+  },
+  "thread_context_fatal": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
   "class_refs": {
     "exit": 0,
-    "stdout": "430\n3 7\n42 3\n",
+    "stdout": "3 7\n42 3\n",
     "stderr": ""
+  },
+  "class_refs_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:8:5-8:5\n"
   },
   "class_edits": {
     "exit": 0,
-    "stdout": "430\n1 changed 8 1\n2 finished 42 1\n",
+    "stdout": "0 before 1 1\n1 finished 42 1\n",
     "stderr": ""
+  },
+  "class_edits_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:11:5-11:5\n"
   },
   "class_adopt": {
     "exit": 0,
-    "stdout": "41\ncaught 420\n82\n",
+    "stdout": "41\n82\n",
     "stderr": ""
+  },
+  "class_adopt_fatal": {
+    "exit": 1,
+    "stdout": "41\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
   "host_optional": {
     "exit": 0,
@@ -269,8 +339,18 @@
   },
   "slice_task_frame": {
     "exit": 0,
-    "stdout": "42\ncaught 430\ncaught 420\n21\n22\n",
+    "stdout": "21\n22\n",
     "stderr": ""
+  },
+  "slice_task_frame_bounds": {
+    "exit": 1,
+    "stdout": "42\n",
+    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:13:5-13:5\n"
+  },
+  "slice_task_frame_job": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
   "inside_runs_defer": {
     "exit": 0,
@@ -478,8 +558,18 @@
   },
   "array_state": {
     "exit": 0,
-    "stdout": "early 505\n1 true\n8\nbounds 430\n1 true\n",
+    "stdout": "1 true\n8\n",
     "stderr": ""
+  },
+  "array_state_early": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
+  },
+  "array_state_bounds": {
+    "exit": 1,
+    "stdout": "1 true\n8\n",
+    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:10:5-10:5\n"
   },
   "warm_main": {
     "exit": 1,
@@ -488,102 +578,257 @@
   },
   "state_string": {
     "exit": 0,
-    "stdout": "read 505\nwrite 505\nready\nupdated\n",
+    "stdout": "ready\nupdated\n",
     "stderr": ""
+  },
+  "state_string_read": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
+  },
+  "state_string_write": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
   },
   "array_temporary_cell": {
     "exit": 0,
-    "stdout": "set 430\nfalse true\n",
+    "stdout": "false true\n",
     "stderr": ""
+  },
+  "array_temporary_cell_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:4:5-4:5\n"
   },
   "set_state": {
     "exit": 0,
-    "stdout": "add 505\nlen 505\n2\ntrue false\ntrue 1\nSet([2])\n0\n",
+    "stdout": "2\ntrue false\ntrue 1\nSet([2])\n0\n",
     "stderr": ""
+  },
+  "set_state_add": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
+  },
+  "set_state_len": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
   },
   "range_fill_state": {
     "exit": 0,
-    "stdout": "defer\nearly 505\ndefer\nnegative 430 1\ndefer\nreversed 430 2\ndefer\nend 430 3\ndefer\n[1, 7, 7] [1, 2, 3]\n",
+    "stdout": "defer\n[1, 7, 7] [1, 2, 3]\n",
     "stderr": ""
+  },
+  "range_fill_state_early": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
+  },
+  "range_fill_state_negative": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:3:5-3:5\n"
+  },
+  "range_fill_state_reversed": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:3:5-3:5\n"
+  },
+  "range_fill_state_end": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:3:5-3:5\n"
   },
   "held_names": {
     "exit": 0,
-    "stdout": "set 430\nnew row11 old 1\n",
+    "stdout": "new row11 old 1\n",
     "stderr": ""
+  },
+  "held_names_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:9:5-9:5\n"
   },
   "held_return": {
     "exit": 0,
-    "stdout": "fail 430 [3, 5] [3, 5]\nok [42, 99, 7] [3, 5]\n2 1\n",
+    "stdout": "ok [42, 99, 7] [3, 5]\n2 1\n",
     "stderr": ""
   },
+  "held_return_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:5:5-5:5\n"
+  },
   "held_text": {
-    "exit": 0,
-    "stdout": "32 hi\n64\ncaught 420 64 hi\n",
-    "stderr": ""
+    "exit": 1,
+    "stdout": "32 hi\n64\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
   "held_failure": {
     "exit": 0,
-    "stdout": "set 430\nget 430\n103\nsnapshot 430 7\n",
+    "stdout": "103\n",
     "stderr": ""
+  },
+  "held_failure_set": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:9:5-9:5\n"
+  },
+  "held_failure_get": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:10:5-10:5\n"
+  },
+  "held_failure_snapshot": {
+    "exit": 1,
+    "stdout": "103\n",
+    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:16:5-16:5\n"
   },
   "range_fill_alias": {
     "exit": 0,
-    "stdout": "error 430 old item\nnew old new old item\n",
+    "stdout": "new old new old item\n",
     "stderr": ""
+  },
+  "range_fill_alias_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:2:5-2:5\n"
   },
   "map_transfer": {
     "exit": 0,
-    "stdout": "42 null 42\n126\nmissing 431\n",
+    "stdout": "42 null 42\n126\n",
     "stderr": ""
+  },
+  "map_transfer_missing": {
+    "exit": 1,
+    "stdout": "42 null 42\n126\n",
+    "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
   },
   "map_ref": {
     "exit": 0,
-    "stdout": "write 505\n1 2 3\n",
+    "stdout": "1 2 3\n",
     "stderr": ""
+  },
+  "map_ref_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
   },
   "map_defer": {
     "exit": 0,
-    "stdout": "cleanup\nabsent 431\n2\ncleanup\n",
+    "stdout": "2\ncleanup\n",
     "stderr": ""
+  },
+  "map_defer_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
   },
   "map_outside": {
     "exit": 1,
-    "stdout": "caught 431\nready\n",
+    "stdout": "ready\n",
+    "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
+  },
+  "map_outside_early": {
+    "exit": 1,
+    "stdout": "",
     "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
   },
   "map_local": {
     "exit": 0,
-    "stdout": "duplicate 434\ncaught 431 1 2\n2 1 1\n2\n2 1 1\n",
+    "stdout": "2\n2 1 1\n",
     "stderr": ""
+  },
+  "map_local_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
+  },
+  "map_local_duplicate": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0434: duplicate key \"abc\" in Map literal (entries at {raw_source}:3:21 and {raw_source}:3:31)\n"
   },
   "map_scalar": {
     "exit": 0,
-    "stdout": "string 431\nfloat 431\nbool 431\nowned\n2.5\ntrue\n",
+    "stdout": "owned\n2.5\ntrue\n",
     "stderr": ""
+  },
+  "map_scalar_text": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
+  },
+  "map_scalar_float": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
+  },
+  "map_scalar_bool": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
   },
   "map_state": {
     "exit": 0,
-    "stdout": "set 505\nget 505\n2\nabsent 431 2\n",
+    "stdout": "2\n",
     "stderr": ""
+  },
+  "map_state_set": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
+  },
+  "map_state_get": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
+  },
+  "map_state_absent": {
+    "exit": 1,
+    "stdout": "2\n",
+    "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
   },
   "map_json": {
     "exit": 0,
-    "stdout": "json 431\ntrue\n",
+    "stdout": "true\n",
     "stderr": ""
+  },
+  "map_json_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
   },
   "map_record": {
     "exit": 0,
-    "stdout": "record 431\n持有\n",
+    "stdout": "持有\n",
     "stderr": ""
+  },
+  "map_record_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
   },
   "string_append": {
     "exit": 0,
-    "stdout": "append 505\nready! ready!?\nready!\nlocal local++\n",
+    "stdout": "ready! ready!?\nready!\nlocal local++\n",
     "stderr": ""
+  },
+  "string_append_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
   },
   "string_append_outside": {
     "exit": 1,
-    "stdout": "caught 505\n",
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
+  },
+  "string_append_outside_early": {
+    "exit": 1,
+    "stdout": "",
     "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
   },
   "string_cell": {
@@ -593,13 +838,38 @@
   },
   "string_state_ref": {
     "exit": 0,
-    "stdout": "append 505\nread 505\nready!\nupdated\n",
+    "stdout": "ready!\nupdated\n",
     "stderr": ""
+  },
+  "string_state_ref_append": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
+  },
+  "string_state_ref_read": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
   },
   "array_size": {
     "exit": 0,
-    "stdout": "capacity 422\nrepeat 422\nreserve 422 7\n7\n0\n3\n1\n7\n",
+    "stdout": "0\n3\n1\n7\n",
     "stderr": ""
+  },
+  "array_size_capacity": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
+  },
+  "array_size_repeat": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
+  },
+  "array_size_reserve": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
   },
   "array_repeat_negative": {
     "exit": 0,
@@ -608,13 +878,33 @@
   },
   "numeric_bounds": {
     "exit": 0,
-    "stdout": "get 430\nconvert 422\n98\n3\n",
+    "stdout": "98\n3\n",
     "stderr": ""
+  },
+  "numeric_bounds_get": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:3:5-3:5\n"
+  },
+  "numeric_bounds_convert": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
   },
   "array_inline": {
     "exit": 0,
-    "stdout": "get 430\nset 430\noriginal original\noriginal\nwritten original\n",
+    "stdout": "original\nwritten original\n",
     "stderr": ""
+  },
+  "array_inline_get": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:4:5-4:5\n"
+  },
+  "array_inline_set": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:5:5-5:5\n"
   },
   "fast_twin": {
     "exit": 1,
@@ -655,7 +945,12 @@
   },
   "buffer_cleanup": {
     "exit": 0,
-    "stdout": "17 23 4\n42\nretired 1\n17 23 4\nretired 0\ncaught 420\n17 23 4\n21\nretired 2\n",
+    "stdout": "17 23 4\n42\nretired 1\n17 23 4\n21\nretired 2\n",
     "stderr": ""
+  },
+  "buffer_cleanup_fatal": {
+    "exit": 1,
+    "stdout": "17 23 4\n42\nretired 1\n17 23 4\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
   }
 }

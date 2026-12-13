@@ -1,0 +1,19 @@
+class Holder {
+    items: Array<i64> = [7]
+}
+
+fn replace(holder: ref Holder, data: Array<i64>, i: i64) {
+    holder = Holder()
+    holder.items = copy data
+    holder.items[i] = 42
+}
+var holder = Holder()
+fn update(data: Array<i64>, i: i64) {
+    replace(ref holder, data, i)
+}
+const old = holder
+var data = [2, 3]
+update(data, 2)
+print(holder.items[1], old.items[0])
+update(data, 1)
+print(holder.items[1], data[1])

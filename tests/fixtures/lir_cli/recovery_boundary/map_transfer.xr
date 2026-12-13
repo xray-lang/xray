@@ -10,9 +10,8 @@ fn sum(table: Map<string,i64>, key: string, count: i64)->i64 {
     }
     return total
 }
-try {
+{
     const items = snapshot({"x": 42})
     print(items.get("x"), items.get("absent"), items.get("x"))
     print(sum(items, "x", 3))
-    print(sum(items, "absent", 1))
-} catch panic (p) { print("missing", p.code) }
+}

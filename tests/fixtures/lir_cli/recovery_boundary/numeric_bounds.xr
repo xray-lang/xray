@@ -1,8 +1,7 @@
 fn inspect(index: i64, n: f64) {
     const bytes = b"abc"
-    try { print(bytes[index]) } catch panic (p) { print("get", p.code) }
-    try { print(n as i64) } catch panic (p) { print("convert", p.code) }
+    print(bytes[index])
+    print(n as i64)
 }
 
-inspect(-1, 1.0e40)
 inspect(1, 3.75)

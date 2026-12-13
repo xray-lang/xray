@@ -10,10 +10,9 @@ fn push_and_edit(at: i64, index: i64) -> i64 {
     return before[0] + values[index]
 }
 fn exercise() {
-    try { print(push_and_edit(-1, 0)) } catch panic (p) { print("set", p.code) }
-    try { print(push_and_edit(0, 21)) } catch panic (p) { print("get", p.code) }
-    try { print(push_and_edit(0, 0)) } catch panic (p) { print("unexpected", p.code) }
+
+    print(push_and_edit(0, 0))
     var visible = [7]
-    try { visible[3] = 1 } catch panic (p) { print("snapshot", p.code, visible[0]) }
+
 }
 exercise()

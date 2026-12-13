@@ -12,9 +12,8 @@ fn read(index: i64) {
 }
 
 fn sample(index: i64) {
-    try { mutate(index) } catch panic (p) { print("write", p.code) }
-    try { read(index) } catch panic (p) { print("read", p.code) }
+    mutate(index)
+    read(index)
 }
 
-sample(4)
 sample(0)

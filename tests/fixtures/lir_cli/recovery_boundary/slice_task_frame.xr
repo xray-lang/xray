@@ -14,9 +14,7 @@ fn work(i: i64, n: i64) {
 }
 
 fn invoke(i: i64, n: i64) {
-    try { work(i, n) } catch panic (p) { print("caught", p.code) }
+    work(i, n)
 }
 
-invoke(4, 1)
-invoke(0, 0)
 invoke(0, 2)

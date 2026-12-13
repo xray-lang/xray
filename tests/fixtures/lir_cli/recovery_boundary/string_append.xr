@@ -16,11 +16,10 @@ fn appendLocal(suffix: string) {
     print(old, text)
 }
 
-try { appendState("early") } catch panic (p) { print("append", p.code) }
 var label = "ready"
-try {
+{
     appendState("!")
     appendRef(ref label, "?")
     print(label)
     appendLocal("+")
-} catch panic (p) { print("unexpected", p.code) }
+}

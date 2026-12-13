@@ -1,0 +1,22 @@
+class Holder {
+    items: Array<i64> = [1]
+    name: string = "before"
+    count: i64 = 0
+}
+fn apply(h: Holder, i: i64) {
+    h.count = h.count + 1
+    h.name = "changed"
+    h.items = [7]
+    h.items.push(8)
+    h.items[i] = 42
+    h.name = "finished"
+}
+fn check() {
+    const h = Holder()
+    const saved = h.items
+    apply(h, 2)
+    print(h.count, h.name, h.items[1], saved[0])
+    apply(h, 1)
+    print(h.count, h.name, h.items[1], saved[0])
+}
+check()

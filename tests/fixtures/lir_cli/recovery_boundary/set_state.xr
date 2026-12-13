@@ -1,8 +1,7 @@
 fn add(items: ref Set<i64>) { items.add(2) }
 fn mutate() { add(ref state) }
 fn count() { print(len(state)) }
-try { mutate() } catch panic (p) { print("add", p.code) }
-try { count() } catch panic (p) { print("len", p.code) }
+
 var state = Set([1])
 fn local() {
     var values = Set([1])
@@ -14,8 +13,8 @@ fn local() {
     values.clear()
     print(len(values))
 }
-try {
+{
     mutate()
     count()
     local()
-} catch panic (p) { print("unexpected", p.code) }
+}

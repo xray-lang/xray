@@ -1,0 +1,16 @@
+fn change(value: string) {
+    label = value
+}
+
+fn show() {
+    print(label)
+}
+
+show()
+change("early")
+var label = "ready"
+{
+    show()
+    change("updated")
+    show()
+}

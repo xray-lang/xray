@@ -1,13 +1,10 @@
 fn convert(value: i64) {
-    try {
+    {
         const it = "AB".runes()
         print(string(it.next()))
         print(string(rune(value)))
         print(string(it.next()))
-    } catch panic (p) { print("caught", p.code) }
+    }
 }
 
-convert(0xd800)
-convert(-1)
-convert(0x110000)
 convert(67)

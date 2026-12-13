@@ -10,7 +10,7 @@ fn edit(index: i64) {
     print(values[0], values[12], snapshot[0], len(snapshot))
 }
 fn exercise() {
-    try { edit(13) } catch panic (p) { print("set", p.code) }
-    try { edit(0) } catch panic (p) { print("unexpected", p.code) }
+
+    edit(0)
 }
 exercise()

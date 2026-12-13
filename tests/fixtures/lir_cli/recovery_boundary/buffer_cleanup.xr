@@ -14,7 +14,6 @@ fn edit(n: i64) {
     }
 }
 
-for (n in [1, 0, 2]) {
-    try { edit(n) }
-    catch panic (p) { print("caught", p.code) }
+for (n in [1, 2]) {
+    edit(n)
 }

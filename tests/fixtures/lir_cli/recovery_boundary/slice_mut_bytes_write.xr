@@ -1,0 +1,20 @@
+fn mutate(index: i64) {
+    var values = [11, 22, 33]
+    var part: MutSlice<i64> = values[1:3]
+    part[index] = 15
+    print(part[index], len(part))
+}
+
+fn read(index: i64) {
+    var text = "ab" + string(index)
+    const part: Slice<u8> = text.bytes()
+    print(part[index] as i64, len(part))
+}
+
+fn sample(index: i64) {
+    mutate(index)
+    read(index)
+}
+
+sample(4)
+sample(0)

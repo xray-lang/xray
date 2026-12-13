@@ -6,11 +6,9 @@ fn show() {
     print(label)
 }
 
-try { show() } catch panic (p) { print("read", p.code) }
-try { change("early") } catch panic (p) { print("write", p.code) }
 var label = "ready"
-try {
+{
     show()
     change("updated")
     show()
-} catch panic (p) { print("unexpected", p.code) }
+}

@@ -6,4 +6,4 @@ fn query(name: string) {
     else { print("present") }
 }
 
-try { query("XRAY_BAD_KEY\0MORE") } catch panic { print("unexpected") }
+query("XRAY_BAD_KEY\0MORE")

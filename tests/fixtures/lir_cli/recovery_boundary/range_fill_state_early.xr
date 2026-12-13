@@ -1,0 +1,12 @@
+fn fill(start: i64, end: i64) {
+    defer { print("defer") }
+    values.fill(7, start, end)
+}
+fill(0, 1)
+var values = [1,2,3]
+const saved = values
+fill(-1, 1)
+fill(2, 1)
+fill(1, 4)
+fill(1, 3)
+print(values, saved)

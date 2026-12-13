@@ -6,5 +6,4 @@ fn exercise(index: i64) {
     print(values[0], values[1])
 }
 
-try { exercise(2) } catch panic (p) { print("set", p.code) }
-try { exercise(0) } catch panic (p) { print("unexpected", p.code) }
+exercise(0)

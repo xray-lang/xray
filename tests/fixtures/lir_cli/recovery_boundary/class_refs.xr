@@ -13,7 +13,7 @@ fn update(data: Array<i64>, i: i64) {
 }
 const old = holder
 var data = [2, 3]
-try { update(data, 2) } catch panic (p) { print(p.code) }
-print(holder.items[1], old.items[0])
-try { update(data, 1) } catch panic { print("unexpected") }
+
+print(data[1], old.items[0])
+update(data, 1)
 print(holder.items[1], data[1])

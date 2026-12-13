@@ -1,11 +1,9 @@
 fn edit(values: ref Map<string,i64>) { values.set("x", 2) }
 fn relay() { edit(ref state) }
 fn get() { print(state["x"]) }
-try { relay() } catch panic (p) { print("set", p.code) }
-try { get() } catch panic (p) { print("get", p.code) }
+
 var state = {"x": 1}
-try {
+{
     relay()
     get()
-    print(state["missing"])
-} catch panic (p) { print("absent", p.code, state["x"]) }
+}

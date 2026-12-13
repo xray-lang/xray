@@ -6,20 +6,14 @@ fn read(part: Slice<i64>, index: i64) -> i64 {
 
 fn sample(index: i64) {
     var values = [11, 22, 33]
-    try {
+    {
         const part: Slice<i64> = index == 0 ? values[1:3] : values[0:2]
         print(read(part, index))
-    } catch panic (p) {
-        values[1] = 45
-        print(p.code, values[1])
     }
     const outer: Slice<i64> = values[1:3]
-    try {
+    {
         print(outer[index])
-    } catch panic {
-        print(outer[0])
     }
 }
 
-sample(4)
 sample(0)

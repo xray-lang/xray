@@ -1,0 +1,12 @@
+fn replace(values: ref Map<string,i64>, next: Map<string,i64>) {
+    values = next
+    values.set("new", 3)
+}
+fn edit() { replace(ref state, {"fresh": 2}) }
+edit()
+var state = {"original": 1}
+{
+    const old = state
+    edit()
+    print(old["original"], state["fresh"], state["new"])
+}

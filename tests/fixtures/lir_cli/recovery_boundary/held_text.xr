@@ -10,15 +10,13 @@ fn tag(text: string, n: i64) -> string {
 fn exercise() {
     var text = "hi"
     const saved = text
-    try {
+    {
         text = tag(text, 30)
         print(len(text), saved)
         text += text
         print(len(text))
         const zero = len(saved) - 2
         text += "${7 / zero}"
-    } catch panic (p) {
-        print("caught", p.code, len(text), saved)
     }
 }
 exercise()

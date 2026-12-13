@@ -1,0 +1,8 @@
+fn check(n: i64) {
+
+    var bytes: Array<u8> = [7 as u8]
+    print(len(bytes.reserve(n)))
+    print(bytes[0])
+}
+check(-1)
+check(3)
