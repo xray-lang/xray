@@ -206,9 +206,6 @@ static XrtManagedStatus submit(XrtScheduler *s, TaskStart start, const int64_t *
     XRT_PROVEN(!((marked && (scope || event)) || (pinned && (event || route != TASK_ROUTE_WORKER)) ||
         (thread && (!pinned || marked || scope)) || start.background || start.pinned || start.thread),
         "a spawn site carries only the mark combinations the verifier admits");
-    if (start.copy && (!start.owned || count || !start.copy_bytes || start.copy_bytes > XRT_TASK_START_BYTES ||
-        start.copy_offset >= start.copy_bytes))
-        return XRT_MANAGED_ARGUMENT;
     start.source_id &= ~XRT_TASK_SITE_MARKS;
     start.background = !event && !thread && (marked || (current && current->background));
     start.pinned = pinned;
@@ -379,7 +376,10 @@ XR_FUNC XrtManagedStatus xrt_sched_spawn_main_owned(XrtScheduler *s, XrtNativeTa
 XR_FUNC XrtManagedStatus xrt_sched_spawn_owned_copy(XrtScheduler *s, XrtNativeTaskOwnedStart worker,
     const void *copy, uint32_t bytes, uint32_t offset, XrtTaskFrameDrop drop, uint32_t source, const char *name,
     uint32_t name_length, XrtTaskScope *scope, bool main, XrtTaskHandle *empty) {
-    if (!worker || !drop || !copy) return XRT_MANAGED_ARGUMENT;
+    /* Only spawn_arguments builds this form, with at least one argument
+     * after the owner header and no separate scalar argument vector. */
+    XRT_PROVEN(worker && drop && copy, "a copied task start supplies its worker, destructor and source");
+    XRT_PROVEN(offset < bytes && bytes <= XRT_TASK_START_BYTES, "a copied task context fits in the start record");
     return submit(s,(TaskStart){.owned=worker,.drop_context=drop,.copy=copy,.copy_bytes=bytes,.copy_offset=offset,
         .source_id=source,.name=name,.name_length=name_length},NULL,0,empty,main ? TASK_ROUTE_MAIN : TASK_ROUTE_WORKER,
         scope);

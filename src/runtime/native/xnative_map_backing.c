@@ -53,12 +53,12 @@ static XrtManagedStatus map_snapshot_fill(XrtArrayBacking *array, const XrtMapBa
     for (size_t i = 0; i < map->order_count; ++i) {
         size_t ordinal = map->rows[i].order;
         if (!ordinal) continue;
+        XRT_PROVEN(ordinal <= map->length && count < array->capacity, "a snapshot index is within the live rows");
         const XrtMapBackingRow *entry = &map->rows[ordinal - 1];
-        XRT_PROVEN(ordinal <= map->length && count < array->capacity && entry->key && entry->entry_order == i,
-            "the order column names each live entry once");
+        XRT_PROVEN(entry->key && entry->entry_order == i, "the order column names each live entry once");
         if (kind == XRT_BACKING_ARRAY_STRING) {
             XrtStringBacking *string = keys ? entry->key : entry->string_value;
-            if (!string) return XRT_MANAGED_ARGUMENT;
+            XRT_PROVEN(string, "a live String column holds an owner");
             XrtManagedHeader *owner = &string->managed;
             if (!xrt_managed_retain(owner)) return XRT_MANAGED_REFCOUNT;
             memcpy(array->elements + count * sizeof(owner), &owner, sizeof(owner));

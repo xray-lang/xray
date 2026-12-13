@@ -5,6 +5,7 @@
  */
 #include "os/os_thread.h"
 #include "slot_support.h"
+#include "proven_rejection.h"
 #include "os/os_time.h"
 #include "base/xconstants.h"
 #include "runtime/native/xnative_execution.h"
@@ -2226,6 +2227,24 @@ static void default_workers(void) {
 void test_sched_resolver(const XrtSourceLocation *);
 
 int main(int argc,char **argv) {
+#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
+    if (argc == 2 && rejection_probe(argv[1])) {
+        XrtScheduler queue = {0};
+        XrtTaskHandle task = 0;
+        OwnedArgument argument = {0};
+        REJECT_PROVEN("a copied task start supplies its worker, destructor and source",
+            xrt_sched_spawn_owned_copy(&queue, start_argument, &argument, sizeof(argument), 0,
+                NULL, 1, NULL, 0, NULL, false, &task));
+        REJECT_PROVEN("a copied task context fits in the start record",
+            xrt_sched_spawn_owned_copy(&queue, start_argument, &argument, sizeof(argument), sizeof(argument),
+                drop_argument, 1, NULL, 0, NULL, false, &task));
+        unsigned char oversized[XRT_TASK_START_BYTES + 1] = {0};
+        REJECT_PROVEN("a copied task context fits in the start record",
+            xrt_sched_spawn_owned_copy(&queue, start_argument, oversized, sizeof(oversized), 0,
+                drop_argument, 1, NULL, 0, NULL, false, &task));
+        return 1;
+    }
+#endif
     CHECK(!xrt_native_task_is_main());
     default_workers();
     XrtLocationOwner *locations=NULL;

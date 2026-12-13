@@ -153,11 +153,12 @@ XR_FUNCDEF XrtManagedStatus xrt_class_array_field_set_record(const XrtClassField
     XrtClassArrayBinding binding;
     XrtManagedStatus status = xrt_class_array_binding(access, &binding);
     if (status != XRT_MANAGED_OK) return status;
-    if (!binding.element || binding.element != array.element) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(row && binding.element && binding.element == array.element, "a record update names the field's element");
+#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
     XrtValuePlanSpec element;
-    status = xrt_value_plan_view(binding.element, &element);
-    if (status != XRT_MANAGED_OK) return status;
-    if (element.kind != XRT_VALUE_RECORD) return XRT_MANAGED_ARGUMENT;
+    XR_CHECK(xrt_value_plan_view(binding.element, &element) == XRT_MANAGED_OK && element.kind == XRT_VALUE_RECORD,
+        "a record update requires a record element");
+#endif
     XrtPlace place = {.external=&binding.field,.nulls=XRT_PLACE_NONNULL};
     return xrt_array_backing_inline_aggregate_set(place, array.ops, binding.element, index, row);
 }

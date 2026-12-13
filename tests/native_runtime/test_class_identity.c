@@ -15,6 +15,7 @@
  *   image and construction path generated C uses, with no source compilation.
  */
 #include "runtime/native/xnative_value.h"
+#include "proven_rejection.h"
 #include "slot_support.h"
 #include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_array_backing.h"
@@ -877,8 +878,16 @@ static void class_string_matrix_edits(bool wrap_record) {
     const XrtBillingStats before = xrt_billing_owner_stats(billing);
     xrt_billing_owner_fail_after(billing, 0);
     CHECK(xrt_class_array_field_push_row(&access, array, &second) == XRT_MANAGED_OOM);
-    CHECK(xrt_class_array_field_set_record(&access, array, 0, &second) ==
-        (wrap_record ? XRT_MANAGED_OOM : XRT_MANAGED_ARGUMENT));
+    if (wrap_record) {
+        CHECK(xrt_class_array_field_set_record(&access, array, 0, &second) == XRT_MANAGED_OOM);
+        XrtBoundInlineArray wrong = array;
+        wrong.element = NULL;
+        REJECT_PROVEN("a record update names the field's element",
+            xrt_class_array_field_set_record(&access, wrong, 0, &second));
+    } else {
+        REJECT_PROVEN("a record update requires a record element",
+            xrt_class_array_field_set_record(&access, array, 0, &second));
+    }
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
     CHECK(xrt_billing_owner_stats(billing).bytes == before.bytes &&
         xrt_billing_owner_stats(billing).blocks == before.blocks && !slot_owner(frame, TEMPORARY));
@@ -1380,7 +1389,16 @@ static void buffer_storage_ownership(void) {
     xrt_billing_owner_drop(billing);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
+    if (argc == 2 && rejection_probe(argv[1])) {
+        class_string_matrix_edits(false);
+        class_string_matrix_edits(true);
+        return 1;
+    }
+#endif
+    (void)argv;
+    CHECK(argc == 1);
     protected_slot_field();
     buffer_storage_ownership();
     class_string_matrix_edits(false);

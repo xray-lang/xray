@@ -1597,6 +1597,16 @@ static void string_map_lifetimes(void) {
     const XrtMapBacking *map = (XrtMapBacking *)borrow(&fixture, 6);
     CHECK(xrt_map_string_value_matches(&map->managed));
     CHECK(map->length == 2 && map->rows[0].key == key && map->rows[0].string_value == next);
+#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
+    XrtMapBacking *forged = (XrtMapBacking *)borrow(&fixture, 6);
+    XrtManagedHeader *rejected_snapshot = NULL;
+    REJECT_PROVEN("a snapshot index is within the live rows",
+        (forged->rows[0].order = forged->capacity + 1,
+         xrt_map_backing_snapshot_held(&fixture.types, map, true, &rejected_snapshot)));
+    REJECT_PROVEN("a live String column holds an owner",
+        (forged->rows[0].string_value = NULL,
+         xrt_map_backing_snapshot_held(&fixture.types, map, false, &rejected_snapshot)));
+#endif
     CHECK(map->rows[1].key == empty && map->rows[1].string_value == empty);
     CHECK(xr_signed_rc_read(&old->managed.references) == 1);
     CHECK(xr_signed_rc_read(&empty->managed.references) == 3);
@@ -1948,6 +1958,7 @@ int main(int argc, char **argv) {
 #if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
     if (argc == 2 && rejection_probe(argv[1])) {
         rune_arrays();
+        string_map_lifetimes();
         return 1;
     }
 #endif
