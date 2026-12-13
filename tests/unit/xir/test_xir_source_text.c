@@ -363,6 +363,7 @@ static void private_literal_types(const XrXirSourceRequest *request) {
     text_physical_zero();
 }
 #include "xir_dependency_snapshot_cases.h"
+#include "xir_library_admission_cases.h"
 #include "xir_debug_snapshot_cases.h"
 static void text_cancellation(const XrXirSourceRequest *request, const char *source, size_t length,
     const char *label) {
@@ -1456,6 +1457,7 @@ int main(int argc,char **argv) {
     CHECK(!result.checked && !result.snapshot); text_physical_zero();
     if (argc == 1) {
         private_literal_types(&memory_request);
+        library_admission_cases(&request);
         dependency_snapshot_cases(&memory_request);
         debug_snapshot_cases(&memory_request);
         constructor_cancellation(&memory_request);
