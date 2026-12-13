@@ -4268,34 +4268,42 @@ static void c_emit(LirC *c, XrLirType root_result) {
             return;
         }
         size_t *starts = offsets;
-        /* A landing records where each of its instructions starts, ending
-         * at the next block's start. */
-        uint32_t mark_count = 0;
+        /* Classify blocks once, before any block can be elided. Each
+         * landing owns one mark per instruction and a final end mark. */
+        void *landing_storage = NULL;
+        if (!c_resource(c, xr_compile_resources_calloc(c->request->resources, c->view.block_count,
+                sizeof(uint32_t), &landing_storage))) {
+            xr_compile_resources_free(layout); xr_compile_resources_free(offsets);
+            xr_compile_resources_free(landing_storage);
+            return;
+        }
+        uint32_t *landing_mark = landing_storage, mark_count = 0;
         for (uint32_t b = 0; b < c->view.block_count; ++b) {
             XrLirBlock block;
             XrLirBlockView view;
             xr_lir_block_at(c->request->module, c->function, b, &block);
             xr_lir_block_view(c->request->module, block, &view);
-            if ((errors && errors[b] && errors[b] != UINT32_MAX) || c_ladder_block(c, block, &view)) {
+            landing_mark[b] = UINT32_MAX;
+            if (errors && errors[b] == UINT32_MAX) continue;
+            if ((errors && errors[b]) || c_ladder_block(c, block, &view)) {
                 if (view.instruction_count >= UINT32_MAX - mark_count) {
                     xr_compile_resources_free(layout); xr_compile_resources_free(offsets);
+                    xr_compile_resources_free(landing_mark);
                     c_error(c, XR_LIR_C_OVERFLOW, "too many release ladder marks");
                     return;
                 }
+                landing_mark[b] = mark_count;
                 mark_count += view.instruction_count + 1;
             }
         }
-        void *mark_storage = NULL, *landing_storage = NULL;
+        void *mark_storage = NULL;
         if (!c_resource(c, xr_compile_resources_calloc(c->request->resources, (size_t)mark_count + 1,
-                sizeof(size_t), &mark_storage)) ||
-            !c_resource(c, xr_compile_resources_calloc(c->request->resources, c->view.block_count,
-                sizeof(uint32_t), &landing_storage))) {
+                sizeof(size_t), &mark_storage))) {
             xr_compile_resources_free(layout); xr_compile_resources_free(offsets);
             xr_compile_resources_free(mark_storage); xr_compile_resources_free(landing_storage);
             return;
         }
         size_t *marks = mark_storage;
-        uint32_t *landing_mark = landing_storage, marked = 0;
         /* The layout stack and predecessor IDs remain available until
          * reordering. Read facts only from already emitted blocks. */
         uint32_t *frame_at_exit = layout + c->view.block_count;
@@ -4316,7 +4324,6 @@ static void c_emit(LirC *c, XrLirType root_result) {
             c->frame_ready = pred && pred <= b && frame_at_exit[pred - 1];
             c->array_frame_block = 0;
             uint32_t error = errors ? errors[b] : 0;
-            landing_mark[b] = UINT32_MAX;
             if (error == UINT32_MAX) {
                 /* Its only instruction still owns its source-map entry. */
                 XrLirInstructionView end;
@@ -4327,16 +4334,16 @@ static void c_emit(LirC *c, XrLirType root_result) {
             }
             c_format(c, "bb%" PRIu32 ": ;\n", block.id);
             if (error) c_stage_error(c, error);
-            bool ladder = error || c_ladder_block(c, block, &view);
+            uint32_t first = landing_mark[b];
+            bool ladder = first != UINT32_MAX;
             c->release_ladder = ladder;
             c->string_clear_until = 0;
-            if (ladder) landing_mark[b] = marked;
             for (uint32_t i = 0; i < view.instruction_count && c->status == XR_LIR_C_OK; ++i) {
                 XrLirInstructionView v;
                 xr_lir_instruction_view(c->request->module, block, i, &v);
                 c->instruction = i + 1;
                 c->source = v.source;
-                if (ladder) marks[marked++] = c->length;
+                if (ladder) marks[first + i] = c->length;
                 if (error && i + 1 == view.instruction_count) c_return_staged_error(c, error);
                 else c_instruction(c, &v);
                 if (c->unwind_transfer) {
@@ -4344,7 +4351,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
                     c->unwind_transfer = false;
                 }
             }
-            if (ladder) marks[marked++] = c->length;
+            if (ladder) marks[first + view.instruction_count] = c->length;
             frame_at_exit[b] = c->frame_ready;
         }
         starts[c->view.block_count] = c->length;

@@ -245,7 +245,17 @@ static void c_block_reorder(LirC *c, uint32_t *order, const size_t *starts, cons
     uint32_t *position = order + n;
     for (uint32_t k = 0; k < n; ++k) position[order[k]] = k;
     uint32_t landings = 0;
-    for (uint32_t b = 0; b < n; ++b) landings += landing_mark[b] != UINT32_MAX;
+    for (uint32_t b = 0; b < n; ++b) {
+        uint32_t first = landing_mark[b];
+        if (first == UINT32_MAX) continue;
+        uint32_t count = c_ladder_count(c, b);
+        if (first >= mark_count || count >= mark_count - first ||
+            marks[first] < starts[b] || marks[first + count] != starts[b + 1]) {
+            c_error(c, XR_LIR_C_INVALID_LIR, "release marks fall outside their block");
+            return;
+        }
+        ++landings;
+    }
     size_t total = 0;
     for (uint32_t k = 0; k < n; ++k) {
         uint32_t b = order[k];
