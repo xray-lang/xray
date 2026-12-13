@@ -166,7 +166,6 @@ XRAY_API int64_t xrt_native_channel_capacity(XrtManagedHeader *endpoint, uint32_
     XrtExec *exec = xrt_exec_current();
     int64_t capacity = 0;
     (void)native_channel_status(exec, xrt_channel_capacity(endpoint, &capacity), source_id);
-    xrt_exec_bridge(exec);
     return capacity;
 }
 
@@ -174,12 +173,10 @@ XRAY_API bool xrt_native_channel_is_closed(XrtManagedHeader *endpoint, uint32_t 
     XrtExec *exec = xrt_exec_current();
     bool closed = false;
     (void)native_channel_status(exec, xrt_channel_is_closed(endpoint, &closed), source_id);
-    xrt_exec_bridge(exec);
     return closed;
 }
 
 XRAY_API void xrt_native_channel_close(XrtManagedHeader *endpoint, uint32_t source_id) {
     XrtExec *exec = xrt_exec_current();
     (void)native_channel_status(exec, xrt_channel_close(endpoint), source_id);
-    xrt_exec_bridge(exec);
 }

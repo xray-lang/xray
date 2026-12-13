@@ -81,9 +81,6 @@ typedef struct XrtErrorClassPlans {
 XR_FUNC XrtStatus xrt_fail_typed_error(XrtExec *, const struct XrtValueImage *,
     const uint8_t *metadata, size_t metadata_size, const void *error, size_t error_size,
     uint32_t source, const XrtErrorClassPlans *);
-XR_FUNC XR_NORET void xrt_execution_typed_error(const struct XrtValueImage *,
-    const uint8_t *metadata, size_t metadata_size, const void *error, size_t error_size,
-    uint32_t source, const XrtErrorClassPlans *);
 XR_FUNC void xrt_execution_replaced_error_enter(const struct XrtValueImage *,
     const uint8_t *metadata, size_t metadata_size, const void *error, size_t error_size, const XrtErrorClassPlans *);
 XR_FUNC XrtStatus xrt_fail_replace_typed_error(XrtExec *, const struct XrtValueImage *,
@@ -188,7 +185,6 @@ XR_FUNC XR_NORET void xrt_exec_raise(XrtExec *);
 static inline void xrt_exec_bridge(XrtExec *exec) {
     if (XR_UNLIKELY(exec && exec->status != XRT_STATUS_OK)) xrt_exec_raise(exec);
 }
-XR_FUNC XR_NORET void xrt_value_failure_publish(XrtValueFailure);
 /* A message failure owns one fixed String and a typed error owns its
  * snapshot independently of execution retirement. Clear the owner before
  * drop callbacks. A receiver must drop or transfer it before reusing failure. */
@@ -255,12 +251,10 @@ XR_FUNC void xrt_execution_loop(XrtSynchronousRoot body, XrtExecutionCaught caug
 XR_FUNC bool xrt_temp_failure_take(XrtTempFailure *received, XrtTempFailure *empty);
 /* Report a typed panic with optional process-lifetime text, without allocation. */
 XR_FUNC XrtStatus xrt_fail_static(XrtExec *, uint32_t code, const char *message, uint32_t source_id);
-XR_FUNC XR_NORET void xrt_static_panic(uint32_t code, const char *message, uint32_t source_id);
 /* Consume an independently owned fixed String, publish it to preowned failure
- * storage, then leave the active execution. Duplicate-key code 434 and
+ * storage, then return the failure status. Duplicate-key code 434 and
  * assertion code 445 are admitted. Transfer allocates and looks up no owner. */
 XR_FUNC XrtStatus xrt_fail_message_take(XrtExec *, XrtManagedHeader **owned, uint32_t code, uint32_t source_id);
-XR_FUNC XR_NORET void xrt_message_panic_take(XrtManagedHeader **owned, uint32_t code, uint32_t source_id);
 
 typedef enum XrtExecutionStatus {
     XRT_EXECUTION_COMPLETED,
@@ -409,7 +403,6 @@ XR_FUNC XR_NORET void xrt_output_exit(const XrtSourceMap *map, XrtIoResult failu
 /* The monotonic clock a timer needs could not be read. */
 XR_FUNC XrtStatus xrt_fail_timer_clock(XrtExec *, uint32_t source_id);
 XR_FUNC void xrt_execution_cleanup_failure_report(const XrtLocationOwner *, const XrtExecutionFailure *);
-XR_FUNC XR_NORET void xrt_execution_timer_clock_failure(uint32_t source_id);
 XR_FUNC XR_NORET void xrt_clock_exit(const XrtSourceMap *map, XrtHostClockFailure failure);
 XR_FUNC void xrt_value_failure_report(XrXirValueStatus, const XrtSourceLocation *);
 XR_FUNC void xrt_value_failure_report_with_directory_close(XrXirValueStatus, const XrtSourceLocation *primary,

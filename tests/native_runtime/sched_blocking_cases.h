@@ -238,7 +238,7 @@ static XrtTaskStep blocking_probe_task(void *context, uint32_t role, const int64
         if (probe->mode == BLOCKING_CANCELLED) {
             /* The host call and its own frame retirement both complete before
              * the normal cancellation point observes the peer's request. */
-            xrt_native_task_checkpoint(1);
+            if (xrt_native_task_checkpoint_status(1)) return (XrtTaskStep){.failed=true};
         }
     }
     return (XrtTaskStep){.result.value=(int64_t)role + 1};

@@ -160,9 +160,8 @@ static XrtTaskStep cancelled_read(void *context, XrtTaskResult wake) {
     retire(probe);
     xrt_sched_external_release(&probe->wait);
     if (probe->cancellation.kind == XRT_TASK_CANCELLED) return (XrtTaskStep){.result=probe->cancellation};
-    xrt_native_task_checkpoint(1);
-    CHECK(false);
-    return (XrtTaskStep){0};
+    CHECK(xrt_native_task_checkpoint_status(1) == XRT_STATUS_CANCEL);
+    return (XrtTaskStep){.failed=true};
 }
 
 static XrtTaskStep worker(void *context, uint32_t id, const int64_t *args, uint32_t count) {

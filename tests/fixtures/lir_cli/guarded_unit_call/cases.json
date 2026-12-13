@@ -44,8 +44,10 @@
     "stderr": "",
     "c_count": {
       "xrt_native_guarded_unit_start_caller(": 1,
-      "xrt_native_task_stage_step(": 1,
-      "xrt_native_task_publish_step(": 1
+      "if (child.wait_for) {\n        XrlTaskFrame": 1,
+      "frame = previous; child.drop_frame(child.frame);": 2,
+      "xrt_native_task_stage_step(": 0,
+      "xrt_native_task_publish_step(": 0
     }
   },
   "resource_failure": {
@@ -87,8 +89,10 @@
     "stderr": "",
     "c_count": {
       "xrt_native_task_start_caller(": 2,
-      "xrt_native_task_stage_step(": 2,
-      "xrt_native_task_publish_step(": 2
+      "if (child.wait_for) {\n        XrlTaskFrame": 2,
+      "frame = previous; child.drop_frame(child.frame);": 2,
+      "xrt_native_task_stage_step(": 0,
+      "xrt_native_task_publish_step(": 0
     }
   },
   "wait_release": {
@@ -138,8 +142,10 @@
     "stderr": "",
     "c_count": {
       "xrt_native_guarded_unit_start_caller(": 1,
-      "xrt_native_task_stage_step(": 1,
-      "xrt_native_task_publish_step(": 1
+      "if (child.wait_for) {\n        XrlTaskFrame": 1,
+      "frame = previous; child.drop_frame(child.frame);": 10,
+      "xrt_native_task_stage_step(": 0,
+      "xrt_native_task_publish_step(": 0
     }
   },
   "park_contending_guards": {

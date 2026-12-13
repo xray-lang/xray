@@ -16,9 +16,11 @@ static uint32_t sleep_source;
 static unsigned cleanups, raises;
 
 static bool refuse_second_capture(XrtSleepWait *wait, XrtSleepFailure *failure, XrtManagedRoot *root,
-    XrtManagedFrame *active, XrtManagedFrame **parked, const XrtManagedFrameCapture *captures, size_t count, uint32_t source) {
+    XrtManagedFrame *active, XrtManagedFrame **parked, const XrtTaskFrameCaptures *all, uint32_t source) {
+    CHECK(all && !all->task_count);
+    const XrtManagedFrameCapture *captures = all->managed;
     CHECK(wait->ready && active && parked && !*parked && !sleep_source && source);
-    CHECK(count == 2);
+    CHECK(all->managed_count == 2);
     XrtManagedHeader *owner = captures[0].next;
     CHECK(owner && owner == captures[1].next);
     CHECK(!captures[0].previous && !captures[1].previous);
@@ -26,7 +28,7 @@ static bool refuse_second_capture(XrtSleepWait *wait, XrtSleepFailure *failure, 
      * then let the real RC limit refuse the second. Restore the test limit
      * before lexical cleanup or scheduler destruction can release the Sender. */
     int32_t previous = atomic_exchange(&owner->references, INT32_MAX - 1);
-    bool failed = xrt_native_sleep_guard_park(wait, failure, root, active, parked, captures, count, source);
+    bool failed = xrt_native_sleep_guard_park(wait, failure, root, active, parked, all, source);
     int32_t after = atomic_exchange(&owner->references, previous);
     CHECK(failed && after == INT32_MAX - 1 && !wait->ready && !wait->operation && !*parked);
     CHECK(failure->kind == XRT_FAILURE_VALUE && failure->code == XR_XIR_VALUE_REFCOUNT_LIMIT &&

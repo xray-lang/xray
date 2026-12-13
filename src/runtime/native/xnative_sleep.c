@@ -230,7 +230,7 @@ XRAY_API void *xrt_native_sleep_spill(size_t size, XrtSleepWait *token, uint32_t
     XrtManagedStatus status = xrt_sched_frame_allocate(xrt_execution_tasks(), size, &frame);
     if (status != XRT_MANAGED_OK) {
         xrt_native_sleep_drop(token);
-        xrt_native_managed_failure(status, source);
+        (void)xrt_fail_managed(xrt_exec_current(), status, source);
     }
     return frame;
 }
@@ -278,7 +278,11 @@ static bool sleep_guard(GuardedSleep *call,XrtSleepFailure *out) {
         *out=(XrtSleepFailure){.kind=failure.kind,.source=clock->source_id,.code=clock->reason,.clock=clock->kind};
     } else if (failure.kind==XRT_FAILURE_TYPED_PANIC && !failure.detail.panic.static_message) {
         *out=(XrtSleepFailure){.kind=failure.kind,.source=failure.detail.panic.source_id,.code=failure.detail.panic.code};
-    } else xrt_execution_rethrow_take(&failure);
+    } else {
+        /* A double fault cannot be represented by a saved timer failure.
+         * Preserve its complete payload on the enclosing execution. */
+        (void)xrt_fail_rethrow_take(xrt_exec_current(), &failure);
+    }
     return true;
 }
 XRAY_API bool xrt_native_sleep_guard_begin(int64_t ms,XrtSleepWait *wait,XrtSleepFailure *out,bool masked,uint32_t source) {
@@ -306,8 +310,8 @@ XRAY_API void *xrt_native_sleep_guard_spill(size_t size,XrtSleepWait *wait,XrtSl
     return call.frame;
 }
 XRAY_API bool xrt_native_sleep_guard_park(XrtSleepWait *wait, XrtSleepFailure *failure, XrtManagedRoot *root,
-    XrtManagedFrame *active, XrtManagedFrame **parked, const XrtManagedFrameCapture *captures, size_t count, uint32_t source) {
-    XrtManagedStatus status = xrt_managed_frame_park_captures(root, active, parked, captures, count);
+    XrtManagedFrame *active, XrtManagedFrame **parked, const XrtTaskFrameCaptures *captures, uint32_t source) {
+    XrtManagedStatus status = xrt_native_task_park_captures(root, active, parked, captures);
     if (status != XRT_MANAGED_OK) {
         xrt_native_sleep_drop(wait);
         *failure = (XrtSleepFailure){.kind=XRT_FAILURE_VALUE, .source=source, .code=xrt_managed_value_status(status)};

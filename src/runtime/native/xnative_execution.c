@@ -99,34 +99,7 @@ static XR_THREAD_LOCAL struct {
     XrtTaskLocalOwners owners;
     XrtTaskHandle inline_slots[XRT_TASK_LOCAL_OWNER_INLINE];
 } task_transit;
-static XR_THREAD_LOCAL struct {
-    const XrtExecutionBinding *binding;
-    XrtTaskFrameDrop drop;
-    void *frame;
-} step_transit;
 XR_DATADEF XR_THREAD_LOCAL XrtScheduler *xrt_bound_tasks;
-
-static void step_transit_clear(void) {
-    step_transit.binding = NULL;
-    step_transit.drop = NULL;
-    step_transit.frame = NULL;
-}
-
-XRAY_API void xrt_native_task_stage_step(const XrtTaskStep *step) {
-    XR_CHECK(current_execution && current_execution->tasks && !step_transit.binding &&
-        step && step->wait_for && step->resume && step->drop_frame && step->frame,
-        "the current landing protects one unpublished continuation");
-    step_transit.binding = current_execution;
-    step_transit.drop = step->drop_frame;
-    step_transit.frame = step->frame;
-}
-
-XRAY_API void xrt_native_task_publish_step(const XrtTaskStep *step) {
-    XR_CHECK(step_transit.binding && step_transit.binding == current_execution &&
-        step && step->drop_frame == step_transit.drop && step->frame == step_transit.frame,
-        "the current activation publishes its own continuation");
-    step_transit_clear();
-}
 
 static bool local_task_owners_empty(XrtTaskLocalOwners owners) {
     for (uint32_t slot = 0; slot < owners.count; ++slot)
@@ -250,12 +223,6 @@ static uint32_t landing_depth(const XrtScheduler *tasks) {
 static void landing_restore(XrtScheduler *tasks, uint32_t depth) {
     if (!tasks) return;
     xrt_sched_lock_unwind(tasks, depth);
-    if (step_transit.binding && step_transit.binding == current_execution) {
-        XrtTaskFrameDrop drop = step_transit.drop;
-        void *frame = step_transit.frame;
-        step_transit_clear();
-        drop(frame);
-    }
     if (task_transit.binding && task_transit.binding == current_execution) {
         xrt_sched_local_owners_drop(tasks, task_transit.owners);
         local_task_transit_reset();
@@ -1225,43 +1192,17 @@ XR_FUNC XrtStatus xrt_fail_typed_error(XrtExec *exec,const XrtValueImage *image,
         (XrtExecutionFailure){.kind=XRT_FAILURE_TRY_ASSERT,.detail.assertion=failure} :
         (XrtExecutionFailure){.kind=XRT_FAILURE_UNCAUGHT_ERROR,.detail.error=failure});
 }
-XR_FUNC XR_NORET void xrt_execution_typed_error(const XrtValueImage *image,const uint8_t *metadata,
-    size_t metadata_size,const void *error,size_t error_size,uint32_t source_id,const XrtErrorClassPlans *plans) {
-    XrtExec *exec=xrt_exec_current();
-    (void)xrt_fail_typed_error(exec,image,metadata,metadata_size,error,error_size,source_id,plans);
-    xrt_exec_raise(exec);
-}
 
 XRAY_API XrtStatus xrt_fail_try_assert(XrtExec *exec,const XrtValueImage *image,const uint8_t *metadata,
     size_t metadata_size,const void *error,size_t error_size,uint32_t source_id) {
     XR_CHECK(source_id,"A try assertion has a source location");
     return xrt_fail_typed_error(exec,image,metadata,metadata_size,error,error_size,source_id,NULL);
 }
-XRAY_API_NORET void xrt_try_assert_panic(const XrtValueImage *image,const uint8_t *metadata,size_t metadata_size,
-    const void *error,size_t error_size,uint32_t source_id) {
-    XrtExec *exec=xrt_exec_current();
-    (void)xrt_fail_try_assert(exec,image,metadata,metadata_size,error,error_size,source_id);
-    xrt_exec_raise(exec);
-}
 XRAY_API XrtStatus xrt_fail_uncaught_error(XrtExec *exec,const XrtValueImage *image,const uint8_t *metadata,
     size_t metadata_size,const void *error,size_t error_size) {
     return xrt_fail_typed_error(exec,image,metadata,metadata_size,error,error_size,0,NULL);
 }
-XRAY_API_NORET void xrt_uncaught_error(const XrtValueImage *image,const uint8_t *metadata,size_t metadata_size,
-    const void *error,size_t error_size) {
-    XrtExec *exec=xrt_exec_current();
-    (void)xrt_fail_uncaught_error(exec,image,metadata,metadata_size,error,error_size);
-    xrt_exec_raise(exec);
-}
 
-XR_FUNC XR_NORET void xrt_value_failure_publish(XrtValueFailure failure) {
-    XrtExec *exec = xrt_exec_current();
-    (void)xrt_fail_value(exec, failure);
-    xrt_exec_raise(exec);
-}
-XR_FUNC XR_NORET void xrt_value_failure(XrXirValueStatus status, uint32_t source_id) {
-    xrt_value_failure_publish((XrtValueFailure){.status=status,.source_id=source_id});
-}
 /* Exits a process the program owns; otherwise records the failure. */
 XRAY_API XrtStatus xrt_fail_process_exit(XrtExec *exec, int64_t code) {
     const XrtExecutionBinding *binding = current_execution;
@@ -1547,11 +1488,6 @@ XR_FUNC XrtStatus xrt_fail_message_take(XrtExec *exec, XrtManagedHeader **owned,
     return xrt_fail_publish(exec, (XrtExecutionFailure){.kind=XRT_FAILURE_MESSAGE_PANIC,
         .detail.message={.code=code,.source_id=source_id,.message=message}});
 }
-XR_FUNC XR_NORET void xrt_message_panic_take(XrtManagedHeader **owned, uint32_t code, uint32_t source_id) {
-    XrtExec *exec = xrt_exec_current();
-    (void)xrt_fail_message_take(exec, owned, code, source_id);
-    xrt_exec_raise(exec);
-}
 XRAY_API XrtStatus xrt_assert_check(XrtExec *exec, uint8_t condition, const XrtStringBacking *message,
     uint32_t source_id) {
     XR_CHECK(condition <= 1 && message, "assertion operands are an evaluated Bool and genuine String borrow");
@@ -1559,12 +1495,6 @@ XRAY_API XrtStatus xrt_assert_check(XrtExec *exec, uint8_t condition, const XrtS
     XrtManagedHeader *owned = (XrtManagedHeader *)&message->managed;
     if (!xrt_managed_retain(owned)) return xrt_fail_managed(exec, XRT_MANAGED_REFCOUNT, source_id);
     return xrt_fail_message_take(exec, &owned, 445, source_id);
-}
-XRAY_API void xrt_assert_condition(uint8_t condition, const XrtStringBacking *message, uint32_t source_id) {
-    if (condition) return;
-    XrtExec *exec = xrt_exec_current();
-    (void)xrt_assert_check(exec, condition, message, source_id);
-    xrt_exec_raise(exec);
 }
 XRAY_API XrtStatus xrt_fail_bounds(XrtExec *exec, uint32_t source_id) {
     return xrt_fail_value(exec, (XrtValueFailure){.status=XR_XIR_VALUE_BOUNDS,.source_id=source_id});
@@ -1614,13 +1544,6 @@ XR_FUNC XrtStatus xrt_test_action_deadline_fail(XrtExec *exec) {
         (deadline->pending.kind == XRT_FAILURE_TEST_TIMEOUT || deadline->pending.kind == XRT_FAILURE_HOST_CLOCK),
         "a test deadline publishes a latched cause after unwinding");
     return xrt_fail_rethrow_take(exec, &deadline->pending);
-}
-XR_FUNC XR_NORET void xrt_test_action_deadline_raise(void) {
-    XrtTestActionDeadline *deadline = current_test_deadline();
-    XR_CHECK(deadline && deadline->started_ns &&
-        (deadline->pending.kind == XRT_FAILURE_TEST_TIMEOUT || deadline->pending.kind == XRT_FAILURE_HOST_CLOCK),
-        "a test deadline publishes a latched cause after unwinding");
-    xrt_execution_rethrow_take(&deadline->pending);
 }
 
 static XrtStatus test_deadline_start(XrtExec *exec, XrtTestActionDeadline *deadline) {
@@ -2605,15 +2528,7 @@ XRAY_API XrtStatus xrt_fail_null_unwrap(XrtExec *exec, uint32_t source_id) {
     return xrt_fail_publish(exec, (XrtExecutionFailure){.kind=XRT_FAILURE_NULL_UNWRAP,
         .detail.panic=(XrtArithmeticPanic){.code=413, .source_id=source_id}});
 }
-XRAY_API_NORET void xrt_null_unwrap(uint32_t source_id) {
-    XrtExec *exec = xrt_exec_current();
-    (void)xrt_fail_null_unwrap(exec, source_id);
-    xrt_exec_raise(exec);
-}
 
-XRAY_API void xrt_range_check(int64_t start, int64_t end, int64_t length, uint32_t source_id) {
-    if (!xr_range_valid(start, end, length)) xrt_value_failure(XR_XIR_VALUE_BOUNDS, source_id);
-}
 XRAY_API bool xrt_range_valid(int64_t start, int64_t end, int64_t length, uint32_t source_id) {
     if (XR_LIKELY(xr_range_valid(start, end, length))) return true;
     (void)xrt_fail_value(xrt_exec_current(), (XrtValueFailure){.status=XR_XIR_VALUE_BOUNDS, .source_id=source_id});
@@ -2651,14 +2566,6 @@ XRAY_API_NORET void xrt_exec_leave(XrtExec *exec) {
 XRAY_API XrtStatus xrt_fail_typed(XrtExec *exec, uint32_t code, uint32_t source_id) {
     return xrt_fail_static(exec, code, NULL, source_id);
 }
-XR_FUNC XR_NORET void xrt_static_panic(uint32_t code, const char *message, uint32_t source_id) {
-    XrtExec *exec = xrt_exec_current();
-    (void)xrt_fail_static(exec, code, message, source_id);
-    xrt_exec_raise(exec);
-}
-XRAY_API_NORET void xrt_typed_panic(uint32_t code, uint32_t source_id) {
-    xrt_static_panic(code, NULL, source_id);
-}
 XRAY_API XrtStatus xrt_fail_arithmetic(XrtExec *exec, uint32_t code, uint32_t source_id) {
     XR_CHECK(code == 420 || code == 421 || code == 422, "arithmetic operations use their admitted panic codes");
     return xrt_fail_typed(exec, code, source_id);
@@ -2675,16 +2582,8 @@ XRAY_API XrtStatus xrt_native_rune_from_i64(XrtExec *exec, int64_t value, uint32
     return XRT_STATUS_OK;
 }
 
-static XR_NORET void clock_failure(uint32_t kind, uint32_t source_id, XrtHostClockReason reason) {
-    XrtExec *exec = xrt_exec_current();
-    (void)clock_fail(exec, kind, source_id, reason);
-    xrt_exec_raise(exec);
-}
 XR_FUNC XrtStatus xrt_fail_timer_clock(XrtExec *exec, uint32_t source_id) {
     return clock_fail(exec, 3, source_id, XRT_CLOCK_READ_FAILED);
-}
-XR_FUNC XR_NORET void xrt_execution_timer_clock_failure(uint32_t source_id) {
-    clock_failure(3, source_id, XRT_CLOCK_READ_FAILED);
 }
 /* Zero with the failure recorded in exec when the host clock cannot answer. */
 static int64_t clock_read(XrtExec *exec, uint32_t kind, uint32_t source_id) {

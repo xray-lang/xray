@@ -217,7 +217,7 @@ static void facade_positive_wait_budget(Fixture *f) {
     unsigned reads = f->reads, sleeps = f->sleeps;
 
     expect_try_send(f, 19, XRT_CHANNEL_SENT);
-    XrtChannelI64SelectResult outcome = xrt_native_channel_i64_select_begin(&arm, 1, XRT_SELECT_I64_AFTER, 1, &token, 1);
+    XrtChannelI64SelectResult outcome = xrt_native_channel_i64_select_begin_status(&arm, 1, XRT_SELECT_I64_AFTER, 1, &token, 1);
     CHECK(outcome.received && outcome.arm == 0 && outcome.value == 19);
     CHECK(!token.selection && !token.ready && !xrt_sched_timer_pending(f->scheduler));
     CHECK(f->reads == reads && f->sleeps == sleeps);
@@ -225,7 +225,7 @@ static void facade_positive_wait_budget(Fixture *f) {
     /* Positive delays retain fractional start time, even near a tick. */
     f->now = (f->now / MS + 1) * MS - 1;
     uint64_t start = f->now;
-    (void)xrt_native_channel_i64_select_begin(&arm, 1, XRT_SELECT_I64_AFTER, 1, &token, 1);
+    (void)xrt_native_channel_i64_select_begin_status(&arm, 1, XRT_SELECT_I64_AFTER, 1, &token, 1);
     CHECK(token.ready && xrt_sched_timer_pending(f->scheduler));
     f->now += MS - 1;
     CHECK(!xrt_sched_timer_run(f->scheduler) && xrt_sched_timer_pending(f->scheduler));
@@ -240,7 +240,7 @@ static void facade_wakeup_retry(Fixture *f) {
     uint64_t start = f->now;
     XrtChannelI64Select token = {0};
     XrtChannelI64SelectArm arm = {.kind=XRT_SELECT_I64_RECEIVE, .endpoint=f->pair.receiver};
-    (void)xrt_native_channel_i64_select_begin(&arm, 1, XRT_SELECT_I64_AFTER, 10, &token, 1);
+    (void)xrt_native_channel_i64_select_begin_status(&arm, 1, XRT_SELECT_I64_AFTER, 10, &token, 1);
     CHECK(token.ready);
     f->now += 7 * MS;
     expect_try_send(f, 42, XRT_CHANNEL_SENT);

@@ -68,8 +68,7 @@ static XrtTaskStep task_call_resume(void *context, XrtTaskResult input) {
     TaskCallChain *chain = context;
     bool owns_input = false;
     for (;;) {
-        /* Keep this frame on the chain until the callback returns or throws.
-         * An execution-level teardown can still release every owner. */
+        /* A fatal return leaves the current frame on the chain for its owner. */
         TaskReturn call = {.current=chain->inner, .input=input};
         XrtExecutionFailure failure = {0};
         bool returned = xrt_execution_task_guard(task_call_return, &call, &failure);
@@ -79,8 +78,10 @@ static XrtTaskStep task_call_resume(void *context, XrtTaskResult input) {
             return (XrtTaskStep){.failed=true};
         }
         if (!returned) call.next = (XrtTaskStep){.result=xrt_task_failure_result(&failure)};
-        else if (call.next.result.failure && !xrt_execution_failure_copy(call.next.result.failure, &failure))
-            xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, call.next.result.source_id);
+        else if (call.next.result.failure && !xrt_execution_failure_copy(call.next.result.failure, &failure)) {
+            (void)xrt_fail_managed(xrt_exec_current(), XRT_MANAGED_REFCOUNT, call.next.result.source_id);
+            return (XrtTaskStep){.failed=true};
+        }
         xrt_execution_failure_drop(&chain->failure);
         chain->failure = failure;
         if (call.next.result.failure) call.next.result.failure = &chain->failure;
@@ -143,7 +144,8 @@ XRAY_API XrtTaskStep xrt_native_task_spill_caller(XrtTaskStep callee, size_t siz
     if (status != XRT_MANAGED_OK) {
         if (callee.drop_frame) callee.drop_frame(callee.frame);
         if (!nested) xrt_native_task_frame_free(allocation.chain);
-        xrt_native_managed_failure(status, source);
+        (void)xrt_fail_managed(xrt_exec_current(), status, source);
+        return (XrtTaskStep){.failed=true};
     }
     if (!nested) allocation.chain->inner = callee;
     return task_call_attach(allocation.chain, allocation.caller, resume, drop, saved);
@@ -168,7 +170,8 @@ XRAY_API XrtTaskStep xrt_native_task_start_caller(XrtTaskStep (*start)(void *), 
     XrtManagedStatus status = task_call_allocate(&allocation, size);
     if (status != XRT_MANAGED_OK) {
         xrt_native_task_frame_free(allocation.chain);
-        xrt_native_managed_failure(status, source);
+        (void)xrt_fail_managed(xrt_exec_current(), status, source);
+        return (XrtTaskStep){.failed=true};
     }
     TaskCallStart call = {.start=start, .context=context};
     XrtExecutionFailure failure = {0};
@@ -282,14 +285,16 @@ static XrtTaskStep native_unit_step_resume(void *data, XrtTaskResult input) {
 static NativeGuardedUnit *native_unit_reserve(XrtManagedHeader *cell, uint32_t source) {
     if (!xrt_managed_retain(cell)) {
         xrt_atomic_guard_release(cell, source);
-        xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, source);
+        (void)xrt_fail_managed(xrt_exec_current(), XRT_MANAGED_REFCOUNT, source);
+        return NULL;
     }
     void *reserved = NULL;
     XrtManagedStatus status = xrt_native_task_frame_allocate_checked(sizeof(NativeGuardedUnit), &reserved);
     if (status != XRT_MANAGED_OK) {
         xrt_atomic_guard_release(cell, source);
         xrt_managed_drop(cell);
-        xrt_native_managed_failure(status, source);
+        (void)xrt_fail_managed(xrt_exec_current(), status, source);
+        return NULL;
     }
     NativeGuardedUnit *guard = reserved;
     *guard = (NativeGuardedUnit){.release=cell, .source=source};
@@ -299,12 +304,14 @@ static NativeGuardedUnit *native_unit_reserve(XrtManagedHeader *cell, uint32_t s
 XR_FUNC XrtTaskStep xrt_task_guarded_unit_step(XrtTaskStep (*start)(void *), void *context,
     XrtManagedHeader *cell, uint32_t source) {
     NativeUnitTurn turn = {.guard=native_unit_reserve(cell, source), .start=start, .context=context};
+    if (!turn.guard) return (XrtTaskStep){.failed=true};
     return native_unit_step_turn(&turn);
 }
 
 XR_FUNC XrtTaskStep xrt_task_guarded_unit_start_caller(XrtTaskStep (*start)(void *), void *context,
     size_t size, XrtTaskResume resume, XrtTaskFrameDrop drop, void **empty, XrtManagedHeader *cell, uint32_t source, bool scalar) {
     NativeGuardedUnit *guard = native_unit_reserve(cell, source);
+    if (!guard) return (XrtTaskStep){.failed=true};
     guard->scalar = scalar;
     XRT_PROVEN(empty && !*empty && resume && drop && size >= sizeof(XrtTaskCaller),
         "a guarded task call has its resume, drop and an empty caller frame");
@@ -313,7 +320,8 @@ XR_FUNC XrtTaskStep xrt_task_guarded_unit_start_caller(XrtTaskStep (*start)(void
     if (status != XRT_MANAGED_OK) {
         task_call_release_reserved(turn.reservation);
         native_unit_step_drop(guard);
-        xrt_native_managed_failure(status, source);
+        (void)xrt_fail_managed(xrt_exec_current(), status, source);
+        return (XrtTaskStep){.failed=true};
     }
     XrtTaskStep child = native_unit_step_turn(&turn);
     if (!child.wait_for) return child;

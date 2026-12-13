@@ -30,7 +30,7 @@ static void assertion_root(void *context) {
         call->saturated=message;
         atomic_store_explicit(&message->references,INT32_MAX,memory_order_relaxed);
     }
-    xrt_assert_condition(call->condition,(const XrtStringBacking *)message,1);
+    if (xrt_assert_check(xrt_exec_current(),call->condition,(const XrtStringBacking *)message,1)) return;
     call->after=true;
 }
 static void managed_assertion_owner(void) {

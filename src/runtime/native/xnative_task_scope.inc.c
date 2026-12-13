@@ -90,14 +90,6 @@ XRAY_API void xrt_native_task_cancel_fail(uint32_t source) {
     XrtExec *exec = xrt_exec_current();
     (void)xrt_task_result_fail(exec, (XrtTaskResult){.kind=XRT_TASK_CANCELLED}, source);
 }
-XRAY_API void xrt_native_task_checkpoint(uint32_t source) {
-    /* One execution lookup decides the common case: nothing to deliver. */
-    XrtScheduler *s = xrt_execution_tasks();
-    if (!xrt_sched_cancel_due(s)) return;
-    XrtExec *exec = xrt_exec_current();
-    (void)xrt_sched_checkpoint(exec, s, source);
-    xrt_exec_bridge(exec);
-}
 XRAY_API uint8_t xrt_native_task_checkpoint_status(uint32_t source) {
     XrtScheduler *s = xrt_execution_tasks();
     return xrt_sched_cancel_due(s) ? (uint8_t)xrt_sched_checkpoint(xrt_exec_current(), s, source) : 0;
@@ -417,17 +409,24 @@ XRAY_API XrtTaskHandle xrt_native_scope_await_result(XrtTaskScope *scope, uint32
     return scope_await_observed(scope,slot,result,source);
 }
 
-static void scope_check_unit(void *context) {
-    const TaskAwaitFailure *ready = context;
-    task_await_failure(context);
-    if (ready->result.kind != XRT_TASK_VALUE)
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,ready->source);
+static bool scope_finish_value(XrtTaskScope *scope, XrtTaskResult result, uint32_t source) {
+    if (scope->body_raised || scope->closed) return false;
+    XrtExec *exec = xrt_exec_current();
+    if (xrt_task_result_fail(exec, result, source) == XRT_STATUS_OK)
+        return xrt_native_scope_status(scope, result.kind == XRT_TASK_VALUE ?
+            XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT, source);
+    xrt_exec_take(exec, &scope->body_failure);
+    if (scope->body_failure.kind == XRT_FAILURE_CLEANUP_DOUBLE) {
+        (void)xrt_fail_rethrow_take(exec, &scope->body_failure);
+        return false;
+    }
+    scope->body_raised = true;
+    return false;
 }
 
 XRAY_API bool xrt_native_scope_finish_unit(XrtTaskScope *scope, XrtTaskResult result, uint32_t source) {
     XR_CHECK(scope && scope->observed[0], "finishing await retires its explicit Unit owner");
-    TaskAwaitFailure ready = {result, source};
-    bool ok = xrt_native_scope_guard(scope,scope_check_unit,&ready);
+    bool ok = scope_finish_value(scope,result,source);
     /* Copy a failure into the scope before the child may be reclaimed. */
     scope_release_observed(scope,0);
     return ok;
@@ -437,8 +436,7 @@ XRAY_API bool xrt_native_scope_finish_i64(XrtTaskScope *scope, uint32_t slot, Xr
     int64_t *output, uint32_t source) {
     XR_CHECK(scope && slot < XRT_SCOPE_CAPTURE_SLOTS && scope->observed[slot] && output,
         "finishing scalar await requires the live observation owner");
-    TaskAwaitFailure ready = {result, source};
-    bool ok = xrt_native_scope_guard(scope,scope_check_unit,&ready);
+    bool ok = scope_finish_value(scope,result,source);
     if (ok) *output = result.value;
     scope_release_observed(scope,slot);
     return ok;

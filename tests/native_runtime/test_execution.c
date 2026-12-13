@@ -313,7 +313,7 @@ static XrtTaskStep guarded_step_leaf_resume(void *data, XrtTaskResult result) {
     GuardedStepProbe *probe = frame->probe;
     CHECK(xrt_native_atomic_bool_load(probe->held, XR_ORDER_ACQUIRE, 1));
     ++probe->resumes;
-    xrt_native_task_check_result(result, 1);
+    if (xrt_native_task_result_status(result, 1)) return (XrtTaskStep){.failed=true};
     if (probe->resumes == 1)
         return (XrtTaskStep){.wait_for=XRT_TASK_YIELD, .resume=guarded_step_leaf_resume,
             .frame=frame, .drop_frame=guarded_step_leaf_drop, .wait_source=1};
@@ -332,8 +332,7 @@ static XrtTaskStep guarded_step_leaf_resume(void *data, XrtTaskResult result) {
 static XrtTaskResult guarded_step_cancelled_worker(const int64_t *unused, uint32_t count) {
     (void)unused;
     CHECK(!count);
-    xrt_native_task_checkpoint(1);
-    CHECK(0);
+    CHECK(xrt_native_task_checkpoint_status(1) == XRT_STATUS_CANCEL);
     return (XrtTaskResult){0};
 }
 
@@ -397,7 +396,7 @@ static XrtTaskStep guarded_caller_return(void *data, XrtTaskResult result) {
     CHECK(xrt_native_atomic_bool_load(probe->child.held, XR_ORDER_ACQUIRE, 1) ==
         (result.kind == XRT_TASK_VALUE));
     ++probe->returns;
-    xrt_native_task_check_result(result, 1);
+    if (xrt_native_task_result_status(result, 1)) return (XrtTaskStep){.failed=true};
     const XrtNativeClassField *release = &probe->child.release;
     xrt_native_cleanup_class_bool_clear(release->instance, release->image, release->type, 0, release->field, 1);
     uint64_t previous = 0;
@@ -421,7 +420,9 @@ static void guarded_caller_start(void *data) {
 static void guarded_caller_refuse_publication(void *data) {
     GuardedCallerProbe *probe = data;
     guarded_caller_start(probe);
-    xrt_native_task_stage_step(&probe->child.pending);
+    CHECK(!probe->child.pending.failed && probe->child.pending.drop_frame);
+    probe->child.pending.drop_frame(probe->child.pending.frame);
+    probe->child.pending = (XrtTaskStep){0};
     (void)xrt_fail_typed(xrt_exec_current(), 422, 1);
 }
 
@@ -3896,6 +3897,18 @@ static void receive_nullable_bytes(void *context) {
     check_file_read_bytes(frame, 0, bytes, sizeof(bytes), sizeof(bytes));
     CHECK(!host_file_borrow(frame, 1));
 
+    /* A cancelled read is not a successful None. It must leave the old
+     * home in place and carry the source to the caller. */
+    XrtTaskResult cancelled = {.kind=XRT_TASK_CANCELLED, .source_id=1};
+    CHECK(!xrt_native_task_receive_nullable_bytes(cancelled, true, 0));
+    CHECK(xrt_exec_current()->status == XRT_STATUS_CANCEL);
+    XrtExecutionFailure pending = {0};
+    xrt_exec_take(xrt_exec_current(), &pending);
+    CHECK(pending.kind == XRT_FAILURE_VALUE && pending.detail.value.status == XR_XIR_VALUE_CANCELLED &&
+        pending.detail.value.source_id == 1);
+    xrt_execution_failure_drop(&pending);
+    CHECK(optional->present == 1 && optional->owner == some.managed);
+    check_file_read_bytes(frame, 0, bytes, sizeof(bytes), sizeof(bytes));
 
     if (!managed_ok(SLOT_INTO(frame, 1, xrt_array_backing_u8_create(types, NULL, 0, 0, &slot_out)))) return;
     XrtTaskResult borrowed_empty = {.kind=XRT_TASK_NULLABLE_ARRAY_U8};

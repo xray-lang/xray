@@ -112,7 +112,7 @@ XRAY_API XrtChannelI64SelectArm *xrt_native_channel_i64_select_arms_new(uint32_t
     void *arms = NULL;
     if (status == XRT_MANAGED_OK)
         status = xrt_managed_metadata_allocate(scheduler->billing, count * sizeof(XrtChannelI64SelectArm), &arms);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, source);
     return arms;
 }
 XRAY_API void xrt_native_channel_i64_select_arms_drop(XrtChannelI64SelectArm *arms, uint32_t count) {
@@ -171,22 +171,6 @@ static XrtChannelI64SelectResult channel_i64_select_begin(XrtExec *exec, const X
     return channel_i64_select_poll(exec, empty, fallback == XRT_SELECT_I64_AFTER ? ms : 0, source);
 }
 
-static XrtChannelI64SelectResult channel_i64_select_begin_entry(const XrtChannelI64SelectArm *arms,
-    XrtChannelI64SelectArm *owned, uint32_t count, XrtChannelI64Fallback fallback, int64_t ms,
-    XrtChannelI64Select *empty, uint32_t source) {
-    XrtExec *exec = xrt_exec_current();
-    XrtChannelI64SelectResult result = channel_i64_select_begin(exec, arms, owned, count, fallback, ms, empty, source);
-    xrt_exec_bridge(exec);
-    return result;
-}
-XRAY_API XrtChannelI64SelectResult xrt_native_channel_i64_select_begin(const XrtChannelI64SelectArm *arms,
-    uint32_t count, XrtChannelI64Fallback fallback, int64_t ms, XrtChannelI64Select *empty, uint32_t source) {
-    return channel_i64_select_begin_entry(arms, NULL, count, fallback, ms, empty, source);
-}
-XRAY_API XrtChannelI64SelectResult xrt_native_channel_i64_select_begin_owned(XrtChannelI64SelectArm *arms,
-    uint32_t count, XrtChannelI64Fallback fallback, int64_t ms, XrtChannelI64Select *empty, uint32_t source) {
-    return channel_i64_select_begin_entry(arms, arms, count, fallback, ms, empty, source);
-}
 XRAY_API XrtChannelI64SelectResult xrt_native_channel_i64_select_begin_status(const XrtChannelI64SelectArm *arms,
     uint32_t count, XrtChannelI64Fallback fallback, int64_t ms, XrtChannelI64Select *empty, uint32_t source) {
     return channel_i64_select_begin(xrt_exec_current(), arms, NULL, count, fallback, ms, empty, source);
@@ -202,7 +186,7 @@ XRAY_API void *xrt_native_channel_i64_select_spill(size_t size, XrtChannelI64Sel
     XrtManagedStatus status = xrt_sched_frame_allocate(xrt_execution_tasks(), size, &frame);
     if (status != XRT_MANAGED_OK) {
         xrt_native_channel_i64_select_drop(token);
-        xrt_native_managed_failure(status, source);
+        (void)xrt_fail_managed(xrt_exec_current(), status, source);
     }
     return frame;
 }
