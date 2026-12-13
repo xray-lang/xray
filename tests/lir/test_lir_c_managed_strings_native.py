@@ -90,6 +90,69 @@ int main(void) {
 }
 '''
 
+# The first runtime append must copy the shared String. The second must
+# grow the unique backing. Reject each allocation without changing emission.
+HELD_FAILURE = r'''
+#include "runtime/native/xnative_execution.h"
+#include "runtime/native/xnative_values.h"
+#include "xray_native_values.h"
+#include <stdlib.h>
+#include <string.h>
+static unsigned step, reject, cleaned;
+static int32_t refs;
+static XrtManagedHeader *watch;
+static XrtManagedHeader *observe_append(XrtExec *exec, XrtManagedHeader **owner,
+    const XrtStringBacking *suffix, uint32_t source) {
+    if (++step != reject) return xrt_native_string_append_owned(exec, owner, suffix, source);
+    XrtBillingOwner *billing = NULL;
+    if (xrt_native_values_prepare(xrt_value_root_active(), &billing) != XRT_MANAGED_OK) abort();
+    watch = *owner;
+    refs = atomic_load(&watch->references);
+    const XrtStringBacking *before = (const XrtStringBacking *)watch;
+    size_t length = before->length;
+    if ((step == 1 && (refs != 2 || length != 7)) ||
+        (step == 2 && (refs != 1 || length + 1 != before->capacity))) abort();
+    xrt_billing_owner_fail_after(billing, 0);
+    XrtManagedHeader *made = xrt_native_string_append_owned(exec, owner, suffix, source);
+    xrt_billing_owner_fail_after(billing, SIZE_MAX);
+    if (made || exec->status != XRT_STATUS_FATAL || *owner != watch || atomic_load(&watch->references) != refs ||
+        before->length != length || before->runes != length || before->bytes[length] ||
+        memcmp(before->bytes, "seed200", 7) || !xrt_managed_retain(watch)) abort();
+    for (size_t i = 7; i < length; ++i) if (before->bytes[i] != '!') abort();
+    return NULL;
+}
+#define xrt_native_string_append_owned observe_append
+#include "GENERATED"
+#undef xrt_native_string_append_owned
+static void execute(void *context) {
+    int64_t *result = (int64_t *)context;
+    xrl_invoke(result);
+    /* Both the held owner and its saved snapshot have retired before
+     * the execution drain. Only our witness remains. */
+    if (*result != 7919 || !watch || step != reject || atomic_load(&watch->references) != 1) abort();
+    xrt_managed_drop(watch);
+    watch = NULL;
+    ++cleaned;
+}
+int main(void) {
+    XrtLocationOwner *locations = NULL;
+    if (xrt_locations_create(xrt_standalone_source_map.locations, xrt_standalone_source_map.count,
+            &locations) != XRT_LOCATION_OK) abort();
+    for (reject = 1; reject <= 2; ++reject) {
+        XrtValueRoot owner = {0};
+        XrtExecutionFailure failure = {0};
+        int64_t result = 7919;
+        step = 0;
+        if (xrt_run_embedded_owned(locations, &failure, execute, &result, &owner) != XRT_EXECUTION_FAILURE ||
+            !xrt_value_root_empty(&owner) || failure.kind != XRT_FAILURE_VALUE ||
+            failure.detail.value.status != XR_XIR_VALUE_OOM || cleaned != reject) abort();
+        xrt_execution_failure_drop(&failure);
+    }
+    xrt_locations_release(locations);
+    return 0;
+}
+'''
+
 ESCAPED = r'''
 #include "GENERATED"
 #include <string.h>
@@ -270,6 +333,20 @@ def main():
             'int main(void) {\n    volatile unsigned is_panic = ' + str(int(panic)) + ';')
         recovered = compile_run(name + '-recovery', recovery, private=True)
         assert not recovered.stderr
+    held = root / 'held-append.xr'
+    held.write_text('fn build(count:i64)->i64{\nvar text="seed${count}"\nconst saved=text\nvar i=0\n'
+                    'while(i<count){text+="!"\ni+=1}\nreturn len(text)+len(saved)\n}\nprint(build(200))\n',
+                    encoding='ascii')
+    generated = root / 'held-append-generated.c'
+    run([args.driver.resolve(), held, generated], root)
+    emitted = generated.read_text(encoding='ascii')
+    assert 'xrt_managed_frame_enter' not in emitted and 'xrt_native_string_append_place(' not in emitted
+    assert emitted.count('xrt_managed_home_store(xrl_left, xrt_native_string_append_owned(') == 1
+    normal = compile_run('held-normal', '#include "' + generated.name +
+                         '"\nint main(void) { return xray_lir_entry() != 0; }\n')
+    assert (normal.stdout, normal.stderr) == (b'214\n', b'')
+    failed = compile_run('held-failure', HELD_FAILURE.replace('GENERATED', generated.name), private=True)
+    assert not failed.stdout and not failed.stderr
     generated = root / 'escaped-generated.c'
     run([args.faults.resolve(), '--managed-string', generated], root)
     assert not compile_run('escaped', ESCAPED.replace('GENERATED', generated.name)).stdout
@@ -325,16 +402,28 @@ def main():
         ('frame-join', 'fn choose(n:i64)->i64{\nif(n>0){var value="left"\nvalue += "!"\nprint(value)}\n'
                        'var after="right"\nprint(after)\nreturn len(after)}\nprint(choose(0))\nprint(choose(1))\n',
                        b'right\n5\nleft!\nright\n5\n'),
+        ('frame-join-ref', 'fn grow(value:ref string){value+="!"}\nfn choose(n:i64)->i64{\n'
+                           'if(n>0){var value="left"\ngrow(ref value)\nprint(value)}\n'
+                           'var after="right"\ngrow(ref after)\nprint(after)\nreturn len(after)}\n'
+                           'print(choose(0))\nprint(choose(1))\n', b'right!\n6\nleft!\nright!\n6\n'),
     ]:
         source, generated = root / (name + '.xr'), root / (name + '-generated.c')
         source.write_text(text, encoding='utf-8')
         run([args.driver.resolve(), source, generated], root)
         if name == 'frame-join':
+            emitted = generated.read_text(encoding='ascii')
+            assert 'xrl_frame' not in emitted and 'xrt_native_string_append_place(' not in emitted
+            assert emitted.count('XrtManagedHeader *xrl_owner') == 2
+            assert emitted.index('if (p0 >') < emitted.index('xrt_managed_home_store(&xrl_owner0, xrl_kept)')
+            assert emitted.count('xrt_native_string_append_owned(') == 1
+        if name == 'frame-join-ref':
             # Only the positive arm has a frame at the join. The second
             # guard must survive even though the first arm was emitted first.
-            emitted = generated.read_text(encoding='utf-8')
-            assert emitted.count('if (!xrl_frame) {') == 2
-            assert emitted.index('if (p0 >') < emitted.index('if (!xrl_frame) {')
+            emitted = generated.read_text(encoding='ascii')
+            worker, = re.findall(r'^static int64_t xrl_f\d+\(int64_t p0\) \{\n(.*?)^}', emitted,
+                                 re.MULTILINE | re.DOTALL)
+            assert worker.count('if (!xrl_frame) {') == 2
+            assert worker.index('if (p0 >') < worker.index('if (!xrl_frame) {')
         normal = compile_run(name, '#include ' + json.dumps(generated.as_posix()) +
                              '\nint main(void) { (void)xray_lir_entry(); return 0; }\n')
         assert (normal.stdout, normal.stderr) == (expected, b'')

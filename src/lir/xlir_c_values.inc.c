@@ -283,7 +283,8 @@ static size_t c_dense_local_owners(LirC *c) {
     size_t count = 0;
     for (uint32_t id = 1; id <= c->view.value_count && c_request_poll(c); ++id) {
         const XrLirValueHome *home = &c->homes->values[id];
-        if (!home->owner_count || home->parameter || (home->stationary_owner && home->stationary_owner != id)) continue;
+        if (!home->owner_count || home->parameter || home->literal_borrow ||
+            (home->stationary_owner && home->stationary_owner != id)) continue;
         if (home->first_owner != count) return 0;
         ++count;
     }
@@ -302,7 +303,8 @@ static void c_local_owners(LirC *c, bool retire) {
     }
     for (uint32_t id = 1; id <= c->view.value_count && c_request_poll(c); ++id) {
         const XrLirValueHome *home = &c->homes->values[id];
-        if (!home->owner_count || home->parameter || (home->stationary_owner && home->stationary_owner != id)) continue;
+        if (!home->owner_count || home->parameter || home->literal_borrow ||
+            (home->stationary_owner && home->stationary_owner != id)) continue;
         if (retire)
             c_format(c, "    if (xrl_owner%zu) xrt_managed_home_clear(&xrl_owner%zu);\n", home->first_owner, home->first_owner);
         else c_format(c, "    XrtManagedHeader *xrl_owner%zu = NULL;\n", home->first_owner);
@@ -588,11 +590,14 @@ static bool c_local_owner_slots(LirC *c) {
         const XrLirHomeTransfer *t = &c->homes->transfers[i];
         if (t->transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_MOVE || t->source_workspace || t->target_workspace ||
             t->borrowed_owner_workspace != SIZE_MAX || c->homes->values[t->source].parameter ||
+            c->homes->values[t->source].literal_borrow || c->homes->values[t->target].literal_borrow ||
             c->homes->values[t->target].owner_count != 1 || c->homes->values[t->source].owner_count != 1) return false;
     }
     for (uint32_t id = 1; id <= c->view.value_count && c_request_poll(c); ++id) {
         const XrLirValueHome *home = &c->homes->values[id];
-        if (!home->type || home->parameter) continue;
+        /* A literal borrow already uses the execution's table. It never
+         * reserves an owner slot or participates in a local move. */
+        if (!home->type || home->parameter || home->literal_borrow) continue;
         if (home->owner_count != 1 || home->value_home || home->view_workspace ||
             home->first_owner >= c->homes->frame.slot_count || !c_managed_leaf(c_value_type(c, id))) return false;
     }
@@ -606,7 +611,8 @@ static bool c_local_owner_slots(LirC *c) {
             case XR_LIR_STRING_HOLD: case XR_LIR_STRING_UNHOLD: case XR_LIR_STRING_HELD_LEN:
             case XR_LIR_ARRAY_DROP: case XR_LIR_ARRAY_HELD_DROP: case XR_LIR_ARRAY_HELD_GET:
             case XR_LIR_ARRAY_HELD_SET: case XR_LIR_ARRAY_HELD_PUSH: case XR_LIR_ARRAY_RETAIN:
-            case XR_LIR_STRING_DROP: case XR_LIR_STRING_HELD_DROP: case XR_LIR_STRING_LITERAL:
+            case XR_LIR_STRING_DROP: case XR_LIR_STRING_HELD_DROP: case XR_LIR_STRING_HELD_APPEND:
+            case XR_LIR_STRING_LITERAL:
             case XR_LIR_STRING_I64: case XR_LIR_STRING_F64: case XR_LIR_STRING_RUNE: case XR_LIR_STRING_CONCAT:
             case XR_LIR_STRING_RETAIN: case XR_LIR_STRING_EQUAL: case XR_LIR_STRING_REPLACE: case XR_LIR_STRING_SLICE:
             case XR_LIR_MAP_LITERAL_NEW: case XR_LIR_MAP_RETAIN: case XR_LIR_MAP_DROP:
@@ -625,9 +631,17 @@ static bool c_local_owner_slots(LirC *c) {
                     shape.operation != XR_LIR_ARRAY_OP_GET) return false;
                 break;
             }
-            case XR_LIR_CALL:
-                if (!(c->seen[v->callee - 1] & LIR_C_OWNER_RETURN)) return false;
+            case XR_LIR_CALL: {
+                if (c->seen[v->callee - 1] & LIR_C_OWNER_RETURN) break;
+                /* A synchronous scalar call has no result landing. Its
+                 * consumed arguments move before entry, and failure resumes
+                 * in this same C activation with the other owners intact. */
+                const XrLirFunctionData *callee = &c->request->module->functions[v->callee - 1];
+                if (callee->kind != XR_LIR_FUNCTION_DEFINITION || callee->error || callee->cleanup_owner ||
+                    !c_export_type(callee->result) || c_task_call_site(c, v) || c_compact_task(c, v->callee))
+                    return false;
                 break;
+            }
             case XR_LIR_FAIL_DOUBLE:
                 return false;
             default:

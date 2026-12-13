@@ -140,10 +140,14 @@ def frame_observer_source(generated, minimum_frames=0, expected_result=0, string
 #include "xray_native_state.h"
 #include <stdlib.h>
 #include <string.h>
-static unsigned entered, left, active_frames;
+static unsigned entered, left, active_frames, peak_frames;
+static void record_entry(void) {
+    ++entered;
+    if (++active_frames > peak_frames) peak_frames = active_frames;
+}
 static XrtManagedStatus observed_enter(XrtManagedRoot *root, size_t slots, XrtManagedFrame **output) {
     XrtManagedStatus status = xrt_managed_frame_enter(root, slots, output);
-    if (status == XRT_MANAGED_OK) { ++entered; ++active_frames; }
+    if (status == XRT_MANAGED_OK) { record_entry(); }
     return status;
 }
 static XrtManagedStatus observed_payload(XrtManagedRoot *root, const XrtManagedFrameSpec *spec,
@@ -153,7 +157,7 @@ static XrtManagedStatus observed_payload(XrtManagedRoot *root, const XrtManagedF
         void *actual = NULL; size_t bytes = 0;
         if (!*output || xrt_managed_frame_payload(*output, &actual, &bytes) != XRT_MANAGED_OK ||
             actual != *payload) abort();
-        ++entered; ++active_frames;
+        record_entry();
     }
     return status;
 }
@@ -169,7 +173,7 @@ static XrtManagedStatus observed_locations(XrtManagedRoot *root, const XrtManage
         void *actual = NULL; size_t bytes = 0;
         if (!output->frame || xrt_managed_frame_payload(output->frame, &actual, &bytes) != XRT_MANAGED_OK ||
             actual != output->payload) abort();
-        ++entered; ++active_frames;
+        record_entry();
     }
     return status;
 }
@@ -218,6 +222,7 @@ static void observe(void *data) {
     /* String literals stay in the execution's literal table until it drains. */
     XrtBillingStats literals = xrt_native_values_literal_stats(&o->values);
     unsigned before = left; (void)before;
+    peak_frames = 0;
 '''
     invoke = 'xrl_invoke(&result,o->state)' if stateful else 'xrl_invoke(&result)'
     if string_result:
@@ -235,7 +240,7 @@ static void observe(void *data) {
              '    if (active_frames || entered != left || after.bytes - kept.bytes != baseline.bytes - literals.bytes ||\n'
              '        after.blocks - kept.blocks != baseline.blocks - literals.blocks) abort();\n')
     if minimum_frames:
-        text += f'    if (left - before < {minimum_frames}u) abort();\n'
+        text += f'    if (left - before < {minimum_frames}u || peak_frames < {minimum_frames}u) abort();\n'
     if watch_f64:
         text += '    if (f64_created != 4 * (o->visits + 1)) abort();\n'
     text += r'''    ++o->visits;
@@ -494,9 +499,14 @@ def main():
         'frame-returns': ('var text="seed"\nfn read(n:i64)->string{if(n<0){return text}\n'
             'if(n>0){text="changed"\nreturn text}\nreturn text}\n'
             'print(read(-1))\nprint(read(1))\nprint(read(0))\n', b'seed\nchanged\nchanged\n', 0),
+        # Each recursive level keeps both a private owner (frame) and a
+        # binding that must have a stable address across the call (bound).
         'frame-growth': ('var text="outer"\nfn frame(n:i64)->i64{var local="frame"\n'
             'const answer=recurse(n)\nreturn answer+len(local)}\n'
-            'fn recurse(n:i64)->i64{if(n==0){return len(text)}\nreturn frame(n-1)}\n'
+            'fn hold(value:ref string){value+="!"}\n'
+            'fn bound(n:i64)->i64{var marker="ref"\nconst answer=frame(n)\nhold(ref marker)\n'
+            'return answer+len(marker)-4}\n'
+            'fn recurse(n:i64)->i64{if(n==0){return len(text)}\nreturn bound(n-1)}\n'
             'print(recurse(80))\nprint(text)\n', b'405\nouter\n', 80),
     }
     frame_drops = {'original-parameter':0, 'managed-loop':0, 'loop-alias':0, 'loop-parameter':0}
@@ -549,9 +559,29 @@ def main():
                                  r'xrt_managed_home_clear\(&xrl_owner\[0\]\);\s+'
                                  r'xrt_managed_home_clear\(&xrl_owner\[199\]\);\s+'
                                  r'xrt_managed_home_clear\(&xrl_owner\[337\]\);', text)
-            if name in ('length-spill-branches', 'literal-edges', 'loop-alias', 'loop-branches', 'loop-temporary',
-                        'managed-loop', 'phi', 'sequential'):
-                assert 'xrt_native_string_' in text and 'XrtManagedHeader *xrl_owner' in text
+            if name == 'frame-growth' and mode == 'raw':
+                workers = re.findall(r'^static int64_t xrl_f\d+_s\([^\n]*\) \{\n(.*?)^}', text,
+                                     re.MULTILINE | re.DOTALL)
+                private, = [body for body in workers if re.search(r'xrl_literal\d+, 5,', body)]
+                assert not any(token in private for token in ('xrl_frame', 'xrl_payload', 'xrl_root'))
+                store = private.index('xrt_managed_home_store(&xrl_owner0, xrl_kept);')
+                call = re.search(r'= xrl_f\d+_s\(xrl_exec, p0, p1\);', private)
+                assert call and store < call.start() < private.index('(const XrtStringBacking *)xrl_owner0')
+                assert private.count('xrt_managed_home_clear(&xrl_owner0);') == 3
+                assert 'if (xrl_owner0) xrt_managed_home_clear(&xrl_owner0);' in private
+                bound, = [body for body in workers if 'xrt_native_literal_keep(' in body and
+                          'XrtPlace v' in body and re.search(r'xrl_literal\d+, 3,', body)]
+                assert bound.index('xrt_managed_frame_enter_payload(') < bound.index('xrt_native_literal_keep(')
+                assert re.search(r'= \(XrtPlace\)\{\.frame=xrl_frame, \.slot=\d+,', bound)
+            if name in ('length-spill-branches', 'length-unicode', 'literal-edges', 'loop-alias',
+                        'loop-branches', 'loop-temporary', 'loop-parameter', 'managed-loop', 'phi', 'sequential',
+                        'literal-cache', 'append-owner-snapshot', 'literal-chunks'):
+                if name == 'loop-parameter':
+                    assert text.count('xrt_native_literal_keep(') == 1
+                    assert re.search(r'xrl_f\d+_s\(xrl_exec, xrl_owner0\);', text)
+                else:
+                    assert 'xrt_native_string_' in text
+                assert 'XrtManagedHeader *xrl_owner' in text
                 assert not any(token in text for token in ('xrt_managed_frame_enter', 'xrl_payload', 'xrl_frame'))
                 for body in re.findall(r'^static [^\n]* xrl_f\d+(?:_s)?\([^\n]*\) \{\n(.*?)^}', text,
                                        re.MULTILINE | re.DOTALL):
@@ -615,17 +645,17 @@ def main():
                     ' suffix_literal=literal;\n return literal;}\n'
                     # A held append copies the literal inline; only an append that
                     # must copy or grow reaches the runtime, borrowing the literal.
-                    'static XrtManagedStatus observe_append(XrtPlace binding,\n'
+                    'static XrtManagedHeader *observe_append(XrtExec *exec,XrtManagedHeader **owner,\n'
                     '    const XrtStringBacking *suffix,uint32_t source){\n'
                     ' if(!suffix_literal || suffix!=(const XrtStringBacking *)suffix_literal)abort();\n'
-                    ' ++observed_appends;return xrt_native_string_append_place(binding,suffix,source);}\n'
+                    ' ++observed_appends;return xrt_native_string_append_owned(exec,owner,suffix,source);}\n'
                     '#define xrt_native_literal_keep(set,ordinal,bytes,length,source) \\\n'
                     '    observe_keep((set),(ordinal),(bytes),(length),(source))\n'
                     '#define xrt_native_literal_borrow(set,ordinal,bytes,length,source) \\\n'
                     '    observe_borrow((set),(ordinal),(bytes),(length),(source))\n'
-                    '#define xrt_native_string_append_place observe_append\n'
+                    '#define xrt_native_string_append_owned observe_append\n'
                     f'#include "{generated.name}"\n'
-                    '#undef xrt_native_string_append_place\n#undef xrt_native_literal_keep\n'
+                    '#undef xrt_native_string_append_owned\n#undef xrt_native_literal_keep\n'
                     '#undef xrt_native_literal_borrow\n', encoding='ascii')
                 observed_main = folder / 'literal-cache-main.c'
                 observed_main.write_text('#include <stdint.h>\nextern int64_t xray_lir_entry(void);\n'

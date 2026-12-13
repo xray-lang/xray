@@ -160,14 +160,19 @@ static void c_held_flush(LirC *c, uint32_t value) {
     c_format(c, "    if (xrl_hd%" PRIu32 ") { ((XrtArrayBacking *)", s); c_value(c, value);
     c_format(c, ")->length = xrl_hn%" PRIu32 "; xrl_hd%" PRIu32 " = false; }\n", s, s);
 }
+/* A held chain owns its receiver, including when it updates a caller's
+ * consumed landing. No dynamic binding may alias this owner field. */
+static void c_held_owner(LirC *c, uint32_t held) {
+    const XrLirValueHome *home = &c->homes->values[held];
+    if (home->landing) c_text(c, "(XrtManagedHeader **)(void *)xrl_result.destination");
+    else c_frame_owner(c, home->first_owner);
+}
 /* The ordinary copy-on-write update through the owner's home; the caller
  * completes the update and reloads the view, since the backing may move. */
 static void c_held_runtime(LirC *c, uint32_t held, XrLirType element, const char *operation) {
-    const XrLirValueHome *home = &c->homes->values[held];
     c_held_flush(c, held);
     c_text(c, "    { XrtManagedStatus xrl_held_status = xrt_native_array_held_update_owner(");
-    if (home->landing) c_text(c, "(XrtManagedHeader **)(void *)xrl_result.destination");
-    else c_frame_owner(c, home->first_owner);
+    c_held_owner(c, held);
     c_format(c, ", %s, &(XrtArrayUpdate){%s, ", c_array_kind(element), operation);
 }
 /* A failed access transfers the held owner without publishing a result,
@@ -451,26 +456,25 @@ static void c_held_text_instruction(LirC *c, const XrLirInstructionView *v, uint
             c_format(c, "    xrl_hn%" PRIu32 " += xrl_sn; xrl_hr%" PRIu32 " += xrl_sr;\n", hs, hs);
             c_text(c, "    }\n");
         }
-        const XrLirValueHome *home = &c->homes->values[held];
         /* The runtime append reads the suffix value itself, never the
          * scoped locals above. */
         size_t start = c_cold_open(c, label);
         if (literal) c_values_literal_keeper(c, literal, source);
         c_held_text_flush(c, held);
-        /* A landing String grows in its caller's slot. */
-        c_text(c, "    { XrtManagedStatus status = ");
-        if (home->landing)
-            c_text(c, "xrt_native_string_append_place((XrtPlace){.frame=xrl_result.frame, .slot=xrl_result.first_owner, "
-                ".nulls=XRT_PLACE_NONNULL}, (const XrtStringBacking *)");
-        else c_format(c, "xrt_native_string_append_place((XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NONNULL}, "
-            "(const XrtStringBacking *)", home->first_owner);
+        /* On growth the returned owner replaces the previous one. On
+         * failure the original owner remains live for the cleanup edge. */
+        c_runtime_open(c);
+        c_text(c, "      XrtManagedHeader **xrl_left = ");
+        c_held_owner(c, held);
+        c_text(c, ";\n      xrt_managed_home_store(xrl_left, xrt_native_string_append_owned(xrl_x, xrl_left, "
+            "(const XrtStringBacking *)");
         c_value(c, v->operands[1]);
-        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        c_format(c, ", UINT32_C(%" PRIu32 ")));\n", source);
         if (status) {
-            c_text(c, "    if (status != XRT_MANAGED_OK)");
-            c_held_failure(c, "status", source, status);
-        } else c_binding_require(c, source);
-        c_text(c, "    }\n");
+            c_format(c, "      if (xrl_x->status != XRT_STATUS_OK) { v%" PRIu32
+                " = xrl_x->status; goto xrl_held_failed%" PRIu32 "; }\n    }\n", status, status);
+            c->held_jumped = true;
+        } else c_runtime_close(c);
         c_held_text_load(c, held);
         c_cold_return(c, label, start);
         /* An empty literal leaves nothing to write back on either path. */

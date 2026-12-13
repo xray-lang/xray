@@ -574,6 +574,11 @@
     "stdout": "capacity 422\nrepeat 422\nreserve 422 7\n7\n0\n3\n1\n7\n",
     "stderr": ""
   },
+  "array_repeat_negative": {
+    "exit": 0,
+    "stdout": "integers\nintegers 422\nseed\nstrings\nstrings 422\nintegers\n0\nseed\nstrings\n0\nintegers\n3\nseed\nstrings\n3\n",
+    "stderr": ""
+  },
   "numeric_bounds": {
     "exit": 0,
     "stdout": "get 430\nconvert 422\n98\n3\n",

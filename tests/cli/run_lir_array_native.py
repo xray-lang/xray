@@ -208,9 +208,10 @@ def main() -> None:
             panic_location += b":2:5-2:5"
         if name == "panic_class_state_ref_bounds":
             panic_location += b":12:5-12:5"
-        if name in ("panic_array_reserve_negative", "panic_array_with_capacity_negative",
-                    "panic_repeat_negative", "panic_repeat_string_negative"):
-            diagnostic = b"[Uncaught Panic] E0422:"
+        range_panic = name in ("panic_array_reserve_negative", "panic_array_with_capacity_negative",
+                               "panic_repeat_negative", "panic_repeat_string_negative")
+        if range_panic:
+            diagnostic = b"[Uncaught Panic] E0422: numeric conversion is out of range\n"
             panic_location = b""
         elif name in ("panic_class_local_ref_yield", "panic_class_i64_ref_call"):
             diagnostic = b"[Uncaught Panic] E0420: division by zero"
@@ -225,6 +226,12 @@ def main() -> None:
             panic_location = b""
         else:
             diagnostic = b"XR_RUN_6002: value operation rejected"
+
+        def matches_diagnostic(err):
+            if range_panic:
+                return err == diagnostic
+            return diagnostic in err and panic_location in err
+
         status, _, _ = run(name + "-check", [binary, "check", source], 0)
         if status:
             return
@@ -233,7 +240,7 @@ def main() -> None:
             result = run(name + f"-vm-{repeat}", [binary, "run", source], 1 if panic else 0)
             _, out, err = result
             if panic:
-                if out or diagnostic not in err or panic_location not in err:
+                if out or not matches_diagnostic(err):
                     failures.append((name, "VM runtime diagnostic", out, err))
             elif out != source.with_suffix(".out").read_bytes() or err:
                 failures.append((name, "VM output", out, err))
@@ -422,21 +429,31 @@ def main() -> None:
                                    re.MULTILINE | re.DOTALL):
                 hot = body.split("\nxrl_cold", 1)[0]
                 assert "xrt_native_array_held_update_owner(" not in hot, hot
-        # Every owned append runs on a held String: an inline copy with the
-        # ordinary in-place append as its only runtime path.
+        # The held receiver is already a unique owner field. Only an
+        # actual dynamic binding still goes through the Place write guard.
         if name.startswith("string_append_"):
             assert "xrt_native_string_append_window(" not in generated_text, name
+            held, dynamic = {
+                "string_append_assignment": (4, 0), "string_append_grouping": (5, 0),
+                "string_append_invariant": (12, 0), "string_append_carried_literal": (7, 0),
+                "string_append_loop": (3, 0), "string_append_values": (5, 1),
+            }[name]
+            assert generated_text.count("xrt_native_string_append_place(") == dynamic
+            if dynamic:
+                assert generated_text.count("xrt_native_string_append_place((XrtPlace){.external=") == dynamic
+            if name in ("string_append_carried_literal", "string_append_grouping",
+                        "string_append_invariant", "string_append_loop"):
+                assert "xrl_frame" not in generated_text and "xrl_payload" not in generated_text
+                assert generated_text.count("XrtManagedHeader **xrl_left = &xrl_owner") == held
+            assert generated_text.count("xrt_native_string_append_owned(") == held
+            assert generated_text.count("xrt_managed_home_store(xrl_left, xrt_native_string_append_owned(") == held
+            for body in re.findall(r"^static [^\n]* xrl_f\d+(?:_s)?\([^\n]*\) \{\n(.*?)^}", generated_text,
+                                   re.MULTILINE | re.DOTALL):
+                assert "xrt_native_string_append_owned(" not in body.split("\nxrl_cold", 1)[0]
         if name == "string_append_assignment":
-            assert generated_text.count("xrt_native_string_append_owned(") == 0
-            assert generated_text.count("xrt_native_string_append_place(") == 4
             assert generated_text.count("xrt_native_string_concat_create(") == 1
         if name == "string_append_grouping":
-            assert generated_text.count("xrt_native_string_append_owned(") == 0
-            assert generated_text.count("xrt_native_string_append_place(") == 5
             assert generated_text.count("xrt_native_string_concat_create(") == 2
-        if name == "string_append_invariant":
-            assert generated_text.count("xrt_native_string_append_owned(") == 0
-            assert generated_text.count("xrt_native_string_append_place(") == 12
         if name == "string_append_carried_literal":
             # The two-byte literals passed to the calls expanded into main's
             # loop append their constant bytes. A suffix that is a parameter,
@@ -484,7 +501,7 @@ def main() -> None:
                 result = run(name + f"-native-{ordinal}-{repeat}", [executable], 1 if panic else 0)
                 _, out, err = result
                 if panic:
-                    if out or diagnostic not in err or panic_location not in err:
+                    if out or not matches_diagnostic(err):
                         failures.append((name, "runtime diagnostic", out, err))
                 elif out != source.with_suffix(".out").read_bytes() or err:
                     failures.append((name, "output", out, err))
