@@ -151,6 +151,7 @@ typedef struct LirC {
     size_t view_call_cursor, view_event_cursor, landing_call_cursor;
     /* Only a complete, unconditional Array NEW establishes this block fact. */
     uint32_t array_frame_block;
+    uint32_t inline_frame_checks;
     bool binding_prepare_deferred; /* string bindings prepare after the formals are adopted */
     size_t binding_forward_cursor;
     const XrLirHomeEvent *binding_forward_pending;
