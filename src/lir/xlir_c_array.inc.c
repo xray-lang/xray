@@ -88,17 +88,14 @@ static void c_array_require(LirC *c, uint32_t source) {
     c_text(c, "    if (status != XRT_MANAGED_OK)");
     c_managed_leave(c, "status", source);
 }
-/* A hosted operation that staged its result moves the staging owner into the
- * real owner slot of the value. */
-static void c_values_publish_leaf(LirC *c, uint32_t value, uint32_t source) {
-    const XrLirValueHome *home=&c->homes->values[value];
-    XR_CHECK(c->homes->owned_frame_needed && home->owner_count==1 && !home->parameter &&
-        home->first_owner<c->homes->frame.slot_count && home->temporary_first_owner<c->homes->frame.slot_count &&
-        home->first_owner!=home->temporary_first_owner,
-        "leaf publication uses distinct real owner slots in its one stable Frame");
-    c_format(c, "    { XrtManagedStatus status = xrt_place_frame_move_replace(xrl_frame, %zu, %zu);\n",
-        home->first_owner,home->temporary_first_owner);
-    c_array_require(c,source); c_text(c, "    }\n");
+/* A verified local MOVE needs no external guard or callback. Empty the
+ * source before the store can retire an earlier destination owner. */
+static void c_frame_move_owner(LirC *c, size_t destination, size_t source) {
+    if (destination == source) return;
+    c_frame_home_store(c, destination);
+    c_text(c, "xrt_managed_home_take(");
+    c_frame_owner(c, source);
+    c_text(c, "));\n");
 }
 /* The pending workspace an edit of a frame-resident Array stages through. */
 static const XrLirHomeWorkspace *c_array_workspace(LirC *c) {

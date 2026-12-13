@@ -291,23 +291,18 @@ XR_FUNC void xrt_connect_socket_attach(XrtManagedHeader *header, xr_socket_t *ow
     connect_socket_attach(header, owned, CONNECT_TCP);
 }
 
-static XrtManagedStatus connect_udp_open(const XrtHostNullableSlots *output, XrtBoundClass binding,
+static XrtManagedStatus connect_udp_open(XrtManagedHeader **output, XrtBoundClass binding,
     int64_t port, const XrtStringBacking *address, bool multicast, int64_t ttl, bool loopback) {
     XrtValueRoot *values = xrt_value_root_active();
-    XrtManagedRoot *root = values ? xrt_native_values_existing_root(values) : NULL;
-    if (!root || !xrt_connect_socket_binding_matches(binding) ||
+    if (!output || *output || !values || !xrt_connect_socket_binding_matches(binding) ||
         !xrt_backing_string_matches((const XrtManagedHeader *)address)) return XRT_MANAGED_ARGUMENT;
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = xrt_native_values_prepare(values, &billing);
     if (status != XRT_MANAGED_OK) return status;
     if (billing != binding.ops->billing) return XRT_MANAGED_ARGUMENT;
-    XrtHostNullablePlaces places;
-    status = xrt_host_nullable_prepare(output, root, &places);
-    if (status != XRT_MANAGED_OK) return status;
-    if (places.current && !xrt_class_backing_matches(places.current, binding.plan)) return XRT_MANAGED_ARGUMENT;
     if (port < 0 || port > UINT16_MAX || address->length >= INET6_ADDRSTRLEN ||
         (multicast && (!port || ttl < 0 || ttl > UINT8_MAX)) ||
-        memchr(address->bytes, 0, address->length)) return xrt_host_nullable_publish(&places, false);
+        memchr(address->bytes, 0, address->length)) return XRT_MANAGED_OK;
 
     XrtManagedHeader *owner = NULL;
     status = xrt_connect_socket_prepare(binding, &owner);
@@ -324,23 +319,17 @@ static XrtManagedStatus connect_udp_open(const XrtHostNullableSlots *output, Xrt
             return status;
         }
         connect_socket_attach(owner, &descriptor, CONNECT_DATAGRAM);
-        status = xrt_managed_slot_adopt(output->frame, output->temporary, &owner);
-    }
-    if (status == XRT_MANAGED_OK) {
-        status = xrt_host_nullable_publish(&places, opened);
-        if (status != XRT_MANAGED_OK && opened)
-            (void)xrt_managed_slot_drop(output->frame, output->temporary);
-    }
-    xrt_managed_drop(owner);
+        *output = owner;
+    } else xrt_managed_drop(owner);
     return status;
 }
 
-XR_FUNC XrtManagedStatus xrt_net_udp_bind(const XrtHostNullableSlots *output, XrtBoundClass binding,
+XR_FUNC XrtManagedStatus xrt_net_udp_bind(XrtManagedHeader **output, XrtBoundClass binding,
     int64_t port, const XrtStringBacking *address) {
     return connect_udp_open(output, binding, port, address, false, 0, false);
 }
 
-XR_FUNC XrtManagedStatus xrt_net_udp_multicast_bind(const XrtHostNullableSlots *output, XrtBoundClass binding,
+XR_FUNC XrtManagedStatus xrt_net_udp_multicast_bind(XrtManagedHeader **output, XrtBoundClass binding,
     const XrtStringBacking *group, int64_t port, int64_t ttl, bool loopback) {
     return connect_udp_open(output, binding, port, group, true, ttl, loopback);
 }

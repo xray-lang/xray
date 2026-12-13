@@ -175,7 +175,7 @@ XR_FUNC XrtManagedStatus xrt_class_atomic_release(const XrtManagedHeader *,
 XR_FUNC XrtManagedStatus xrt_class_protected_slot_borrow(const XrtManagedHeader *, const XrtValuePlan *,
     uint32_t field, XrtManagedHeader **slot);
 XR_FUNC XrtManagedStatus xrt_guarded_slot_owner_read(const XrtManagedHeader *, const XrtValuePlan *, uint32_t field, uint32_t release_field,
-    uint32_t nested, bool counted, uint32_t source, XrtManagedFrame *, size_t destination, XrtValueKind);
+    uint32_t nested, bool counted, uint32_t source, XrtValueKind, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_guarded_slot_read(const XrtManagedHeader *, const XrtValuePlan *, uint32_t field,
     uint32_t release_field, uint32_t nested, bool counted, uint32_t source, int64_t *output);
 XR_FUNC void xrt_atomic_guard_release(XrtManagedHeader *, uint32_t source);

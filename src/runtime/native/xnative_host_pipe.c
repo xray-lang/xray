@@ -7,7 +7,6 @@
  * xnative_host_pipe.c - Host handles stay behind their execution's endpoint tokens
  */
 #include "xnative_host_pipe.h"
-#include "xnative_host_nullable.h"
 #include "xnative_execution.h"
 #include "xnative_host_io.h"
 #include "xnative_array_backing.h"
@@ -619,52 +618,21 @@ XRAY_API bool xrt_native_pipe_read_begin_checked(XrtPipeWait *wait, int64_t toke
 
 typedef struct XrtPipeReadFinish {
     XrtPipeWait *wait;
-    const XrtNativeFileResult *result;
-    size_t owner_offset;
+    XrtManagedHeader *made;
     uint32_t source;
 } XrtPipeReadFinish;
 
-/* The checked form publishes the finished read through the caller's staging
- * slot pair: the destination keeps its old owner until the new one is staged
- * and the presence tag is written in the same publication. */
 static void pipe_read_finish_turn(void *context) {
-    const XrtPipeReadFinish *read = context;
-    XR_CHECK(read->result, "a checked pipe read requires a result location");
-    const XrtHostNullableSlots slots = {read->result->frame, read->result->destination, read->result->temporary,
-        read->result->offset, read->owner_offset};
-    XrtManagedRoot *active = xrt_native_values_existing_root(xrt_value_root_active());
-    XrtHostNullablePlaces places = {0};
-    XrtManagedStatus status = active ? xrt_host_nullable_prepare(&slots, active, &places) : XRT_MANAGED_ARGUMENT;
-    if (status == XRT_MANAGED_OK && places.current && !xrt_backing_array_matches(places.current, XRT_BACKING_ARRAY_U8))
-        status = XRT_MANAGED_ARGUMENT;
-    /* The transfer is finished whatever the staging check said; a recorded
-     * failure already owns the outcome and made no Array. */
-    XrtManagedHeader *made = xrt_native_pipe_read_finish(read->wait, read->source);
-    if (xrt_exec_current()->status != XRT_STATUS_OK) {
-        xrt_managed_drop(made);
-        return;
-    }
-    const bool present = made != NULL;
-    if (status == XRT_MANAGED_OK && present)
-        status = xrt_managed_slot_adopt(places.temporary.frame, places.temporary.slot, &made);
-    if (status == XRT_MANAGED_OK) {
-        status = xrt_host_nullable_publish(&places, present);
-        /* A failed move leaves the prior destination intact and the
-         * adopted Array in the caller's scratch slot. */
-        if (status != XRT_MANAGED_OK && present)
-            XR_CHECK(xrt_managed_slot_drop(places.temporary.frame, places.temporary.slot) == XRT_MANAGED_OK,
-                "a rejected Pipe read retires its staged Array");
-    }
-    if (status != XRT_MANAGED_OK) {
-        xrt_managed_drop(made);
-        (void)xrt_fail_managed(xrt_exec_current(), status, read->source);
-    }
+    XrtPipeReadFinish *read = context;
+    read->made = xrt_native_pipe_read_finish(read->wait, read->source);
 }
 
-XRAY_API bool xrt_native_pipe_read_finish_checked(XrtPipeWait *wait, const XrtNativeFileResult *result,
-    size_t owner_offset, uint32_t source) {
-    XrtPipeReadFinish read = {wait, result, owner_offset, source};
-    return xrt_native_pipe_call_checked(pipe_read_finish_turn, &read, source);
+XRAY_API XrtManagedHeader *xrt_native_pipe_read_finish_checked(XrtPipeWait *wait, bool *completed, uint32_t source) {
+    XrtPipeReadFinish read = {.wait=wait, .source=source};
+    *completed = xrt_native_pipe_call_checked(pipe_read_finish_turn, &read, source);
+    if (*completed) return read.made;
+    xrt_managed_drop(read.made);
+    return NULL;
 }
 
 XRAY_API void xrt_native_pipe_managed_pending(XrtManagedStatus status, uint32_t source) {

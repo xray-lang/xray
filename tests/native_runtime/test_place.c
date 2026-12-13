@@ -157,24 +157,24 @@ static void frame_move_transfers(void) {
     fixture.audit.observed_destination=owner_field(&fixture,1); fixture.audit.expected=one;
     fixture.audit.observed_source=owner_field(&fixture,0);
     fixture.audit.watch=true;
-    OK(xrt_place_frame_move_replace(fixture.frame,1,0));
+    xrt_managed_home_store(owner_field(&fixture,1), xrt_managed_home_take(owner_field(&fixture,0)));
     fixture.audit.watch=false;
     CHECK(!*owner_field(&fixture,0) && *owner_field(&fixture,1)==one &&
         xr_signed_rc_read(&one->references)==1 && atomic_load(&fixture.audit.retired)==1);
     atomic_store(&one->references,INT32_MAX);
-    OK(xrt_place_frame_move_replace(fixture.frame,1,1));
+    xrt_managed_home_store(owner_field(&fixture,1), xrt_managed_home_take(owner_field(&fixture,1)));
     CHECK(*owner_field(&fixture,1)==one && xr_signed_rc_read(&one->references)==INT32_MAX);
     atomic_store(&one->references,1);
     CHECK(*owner_field(&fixture,1)==one && !*owner_field(&fixture,0));
     OK(xrt_place_copy_replace(slot(&fixture,2),slot(&fixture,1),NULL));
     CHECK(xr_signed_rc_read(&one->references)==2);
-    OK(xrt_place_frame_move_replace(fixture.frame,2,1));
+    xrt_managed_home_store(owner_field(&fixture,2), xrt_managed_home_take(owner_field(&fixture,1)));
     CHECK(*owner_field(&fixture,2)==one && !*owner_field(&fixture,1) &&
         xr_signed_rc_read(&one->references)==1 && atomic_load(&fixture.audit.retired)==1);
     XrtManagedHeader *three=make(&fixture,3,3);
     size_t allocations=atomic_load(&fixture.audit.allocations);
     xrt_billing_owner_fail_after(fixture.billing,0); xrt_billing_owner_close(fixture.billing);
-    OK(xrt_place_frame_move_replace(fixture.frame,4,2));
+    xrt_managed_home_store(owner_field(&fixture,4), xrt_managed_home_take(owner_field(&fixture,2)));
     CHECK(*owner_field(&fixture,4)==one && !*owner_field(&fixture,2) &&
         *owner_field(&fixture,3)==three && xr_signed_rc_read(&one->references)==1 &&
         atomic_load(&fixture.audit.allocations)==allocations);
@@ -199,7 +199,7 @@ static void frame_move_inline_owner(void) {
     homes->destination.before[0]=4; homes->destination.before[1]=5; homes->destination.after=6;
     XrtManagedHeader *one=make(&fixture,0,1);
     make(&fixture,1,2);
-    OK(xrt_place_frame_move_replace(fixture.frame,1,0));
+    xrt_managed_home_store(owner_field(&fixture,1), xrt_managed_home_take(owner_field(&fixture,0)));
     CHECK(!homes->source.owner && homes->destination.owner==one &&
         homes->source.before[0]==1 && homes->source.before[1]==2 && homes->source.after==3 &&
         homes->destination.before[0]==4 && homes->destination.before[1]==5 && homes->destination.after==6);

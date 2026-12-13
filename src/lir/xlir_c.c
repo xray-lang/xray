@@ -207,7 +207,6 @@ static void c_frame_home_store(LirC *, size_t);
 static void c_frame_home_replace(LirC *, size_t);
 static void c_nullable_home_open(LirC *);
 static void c_nullable_home_close(LirC *, uint32_t);
-static void c_nullable_destination(LirC *, uint32_t, uint32_t);
 static void c_checked_managed_frame(LirC *);
 static void c_values_leave(LirC *, uint32_t);
 static void c_values_replace_arguments(LirC *, uint32_t);
@@ -796,20 +795,6 @@ static const char *c_step_owner_kind(const LirC *c, XrLirType type, XrLirType el
     if (xr_lir_exec_result_optional(c->request->module, type)) return "XRT_TASK_NULLABLE_EXEC_RESULT";
     if (type == XR_LIR_ARRAY && element == XR_LIR_STRING) return "XRT_TASK_ARRAY_STRING";
     return c_task_owner_kind(type);
-}
-
-/* A nullable result of a hosted operation lands through the frame slots of
- * its owner home and its staging owner. */
-static void c_nullable_destination(LirC *c, uint32_t value, uint32_t site) {
-    const XrLirValueHome *home = &c->homes->values[value];
-    const XrtValueImage *image = xr_lir_value_image_view(c->value_image);
-    const XrtValueImageType *optional = &image->types[home->type - 1];
-    XR_CHECK(optional->kind == XRT_VALUE_NULLABLE && home->temporary_offset != SIZE_MAX &&
-        optional->nullable_payload <= SIZE_MAX - home->temporary_offset,
-        "a nullable result has two verified owner homes");
-    c_format(c, ", &(XrtNativeFileResult){xrl_frame, %zu, %zu, %zu}, %zu, %u);\n",
-        home->first_owner, home->temporary_first_owner, home->offset,
-        home->temporary_offset + optional->nullable_payload, site);
 }
 
 /* A result is installed only after the receive (and any consuming await)
@@ -2594,16 +2579,18 @@ static void c_checked_capture_new(LirC *c, const XrLirInstructionView *v) {
     const XrLirValueHome *home = &c->homes->values[normal.parameters[0]];
     XrLirType payload;
     XR_CHECK(xr_lir_class_payload(module, v->type, &payload) && home->owner_count == 1 &&
-        home->temporary_first_owner != home->first_owner, "capture creation has a verified row and separate slots");
+        home->first_owner < c->homes->frame.slot_count, "capture creation has a verified row and owner");
     c_checked_managed_frame(c);
     c_format(c, "      { const %s capture = {", c_type(c, payload));
     for (uint32_t a = 0; a < v->operand_count; ++a) {
         if (a) c_text(c, ", ");
         c_value(c, v->operands[a]);
     }
-    c_format(c, "};\n        if (xrt_native_capture_class_create_checked(xrl_frame, %zu, %zu, "
-        "&xrl_value_image, UINT32_C(%u), &capture, UINT32_C(%u))) {\n",
-        home->temporary_first_owner, home->first_owner, home->type, source);
+    c_format(c, "};\n        XrtManagedHeader *xrl_made = xrt_native_capture_class_create_checked("
+        "&xrl_value_image, UINT32_C(%u), &capture, UINT32_C(%u));\n"
+        "        if (xrl_made) {\n", home->type, source);
+    c_frame_home_store(c, home->first_owner);
+    c_text(c, "xrl_made);\n");
     c_edge(c, &v->edges[0], 1, source, 1);
     c_format(c, "        }\n      } else xrt_native_pipe_managed_pending(xrl_checked_status, UINT32_C(%u));\n"
         "      v%u = UINT64_C(1);\n", source, failure.parameters[0]);

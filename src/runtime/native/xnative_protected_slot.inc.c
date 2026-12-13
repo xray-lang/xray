@@ -46,9 +46,9 @@ static bool protected_slot_storage(const XrtManagedOps *ops) {
         spec->capacity_offset == SIZE_MAX && !spec->stride && !spec->child_count &&
         !spec->tail_child_count && spec->drop_payload == protected_slot_drop && spec->thaw_payload == protected_slot_thaw;
 }
-static XrtManagedStatus protected_slot_create(XrtManagedFrame *frame, size_t slot, XrtManagedOps *ops,
-    XrtValueKind kind, int64_t initial, XrtManagedHeader *payload) {
-    if (!protected_slot_storage(ops)) return XRT_MANAGED_ARGUMENT;
+static XrtManagedStatus protected_slot_create(XrtManagedOps *ops, XrtValueKind kind, int64_t initial,
+    XrtManagedHeader *payload, XrtManagedHeader **empty) {
+    if (!empty || *empty || !protected_slot_storage(ops)) return XRT_MANAGED_ARGUMENT;
     if (payload && !xrt_managed_retain(payload)) return XRT_MANAGED_REFCOUNT;
     /* The cell is built in a pending allocation and placed only when complete;
      * an abort retires the payload it already owns. */
@@ -67,26 +67,19 @@ static XrtManagedStatus protected_slot_create(XrtManagedFrame *frame, size_t slo
          * owned payload before another Task can observe it through the slot. */
         status = xrt_managed_publish(ops->billing, payload);
     } else cell->payload.scalar = initial;
-    XrtManagedHeader *made = NULL;
-    if (status == XRT_MANAGED_OK) status = xrt_managed_commit(&pending, &made);
-    if (status != XRT_MANAGED_OK) {
-        xrt_managed_abort(&pending);
-        return status;
-    }
-    status = xrt_managed_slot_replace(frame, slot, &made);
-    xrt_managed_drop(made);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_commit(&pending, empty);
+    if (status != XRT_MANAGED_OK) xrt_managed_abort(&pending);
     return status;
 }
-XR_FUNCDEF XrtManagedStatus xrt_protected_i64_create(XrtManagedFrame *frame, size_t slot,
-    XrtManagedOps *ops, int64_t initial) {
-    return protected_slot_create(frame, slot, ops, XRT_VALUE_I64, initial, NULL);
+XR_FUNCDEF XrtManagedStatus xrt_protected_i64_create(XrtManagedOps *ops, int64_t initial, XrtManagedHeader **empty) {
+    return protected_slot_create(ops, XRT_VALUE_I64, initial, NULL, empty);
 }
-XR_FUNCDEF XrtManagedStatus xrt_protected_owner_create(XrtManagedFrame *frame, size_t slot,
-    XrtManagedOps *ops, XrtValueKind kind, XrtManagedHeader *initial) {
+XR_FUNCDEF XrtManagedStatus xrt_protected_owner_create(XrtManagedOps *ops, XrtValueKind kind,
+    XrtManagedHeader *initial, XrtManagedHeader **empty) {
     bool matches = kind == XRT_VALUE_STRING ? xrt_backing_string_matches(initial) :
         kind == XRT_VALUE_ARRAY_I64 && xrt_backing_array_matches(initial, XRT_BACKING_ARRAY_I64);
     if (!matches) return XRT_MANAGED_ARGUMENT;
-    return protected_slot_create(frame, slot, ops, kind, 0, initial);
+    return protected_slot_create(ops, kind, 0, initial, empty);
 }
 static XrtManagedStatus protected_slot_claim(XrtManagedHeader *owner, XrtValueKind kind, bool write) {
     if (!owner || !protected_slot_storage(owner->ops) || ((XrtProtectedSlot *)owner)->kind != kind)

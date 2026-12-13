@@ -2553,9 +2553,10 @@ static void c_checked_pipe_read(LirC *c, const XrLirInstructionView *v, uint32_t
     c_task_resume_homes(c);
     c_format(c, "      if (!completed) goto xrl_pipe_read_failure%u;\n"
         "      wait = &frame->pipe_wait;\nxrl_pipe_read_publish%u: ;\n"
-        "      completed = xrt_native_pipe_read_finish_checked(wait", c->task_pc, c->task_pc);
-    c_nullable_destination(c, normal.parameters[0], site);
-    c_text(c, "      if (completed) {\n");
+        "      { XrtManagedHeader *xrl_made = xrt_native_pipe_read_finish_checked(wait, &completed, %u);\n"
+        "        if (completed) {\n", c->task_pc, c->task_pc, site);
+    c_nullable_home_close(c, normal.parameters[0]);
+    c_text(c, "      }\n      if (completed) {\n");
     c_edge(c, &v->edges[0], 1, site, 1);
     c_format(c, "      }\nxrl_pipe_read_failure%u: ;\n      v%u = UINT64_C(1);\n",
         c->task_pc, failure.parameters[0]);

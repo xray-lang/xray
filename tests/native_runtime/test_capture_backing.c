@@ -187,13 +187,13 @@ static void protected_owner_snapshots(Fixture *f, XrtManagedOps *ops) {
     const int64_t sample = 42;
     OK(SLOT_INTO(f->frame, 3, xrt_array_backing_i64_create(&f->types, &sample, 1, 1, &slot_out)));
     XrtManagedHeader *array = borrow(f, 3), *empty = NULL;
-    STATUS(xrt_protected_owner_create(f->frame, 4, ops, XRT_VALUE_STRING, array), XRT_MANAGED_ARGUMENT);
-    STATUS(xrt_protected_owner_create(f->frame, 4, f->types.string, XRT_VALUE_ARRAY_I64, array), XRT_MANAGED_ARGUMENT);
+    STATUS(SLOT_INTO(f->frame, 4, xrt_protected_owner_create(ops, XRT_VALUE_STRING, array, &slot_out)), XRT_MANAGED_ARGUMENT);
+    STATUS(SLOT_INTO(f->frame, 4, xrt_protected_owner_create(f->types.string, XRT_VALUE_ARRAY_I64, array, &slot_out)), XRT_MANAGED_ARGUMENT);
     atomic_store(&f->audit.remaining, 0);
-    STATUS(xrt_protected_owner_create(f->frame, 3, ops, XRT_VALUE_ARRAY_I64, array), XRT_MANAGED_OOM);
+    STATUS(SLOT_INTO(f->frame, 3, xrt_protected_owner_create(ops, XRT_VALUE_ARRAY_I64, array, &slot_out)), XRT_MANAGED_OOM);
     atomic_store(&f->audit.remaining, SIZE_MAX);
     CHECK(borrow(f, 3) == array && xr_signed_rc_read(&array->references) == 1);
-    OK(xrt_protected_owner_create(f->frame, 3, ops, XRT_VALUE_ARRAY_I64, array));
+    OK(SLOT_INTO(f->frame, 3, xrt_protected_owner_create(ops, XRT_VALUE_ARRAY_I64, array, &slot_out)));
     XrtManagedHeader *slot = borrow(f, 3);
     CHECK(xr_signed_rc_read(&array->references) == -1);
     OK(xrt_managed_publish(f->billing, slot));
@@ -216,7 +216,7 @@ static void protected_owner_snapshots(Fixture *f, XrtManagedOps *ops) {
     OK(xrt_managed_immortal_add(&marking, text));
     OK(xrt_managed_immortal_commit(&marking, literal));
     CHECK(literal[0] == text && xr_signed_rc_immortal(&text->references));
-    OK(xrt_protected_owner_create(f->frame, 3, ops, XRT_VALUE_STRING, text));
+    OK(SLOT_INTO(f->frame, 3, xrt_protected_owner_create(ops, XRT_VALUE_STRING, text, &slot_out)));
     slot = borrow(f, 3);
     OK(xrt_managed_thaw_shared(&slot));
     empty = NULL;
@@ -239,7 +239,7 @@ static void overlapping_cell_reads(void) {
     XrtValuePlan *slot = plan_new(&f, hidden), *other_slot = plan_new(&f, hidden);
     OK(xrt_class_backing_bind(f.billing, slot, &ops));
     CHECK(xrt_class_ops_match(ops, slot) && !xrt_class_ops_match(ops, other_slot));
-    OK(xrt_protected_i64_create(f.frame, 0, ops, 19));
+    OK(SLOT_INTO(f.frame, 0, xrt_protected_i64_create(ops, 19, &slot_out)));
     protected_owner_snapshots(&f, ops);
     xrt_managed_ops_drop(ops);
     XrtManagedHeader *number = borrow(&f, 0);
@@ -252,7 +252,7 @@ static void overlapping_cell_reads(void) {
     OK(SLOT_INTO(f.frame, 1, xrt_i64_cell_create(ordinary, 20, &slot_out)));
     XrtProtectedI64Write wrong = {0};
     XrtManagedHeader *other = borrow(&f, 1);
-    STATUS(xrt_protected_i64_create(f.frame, 2, f.types.string, 20), XRT_MANAGED_ARGUMENT);
+    STATUS(SLOT_INTO(f.frame, 2, xrt_protected_i64_create(f.types.string, 20, &slot_out)), XRT_MANAGED_ARGUMENT);
     STATUS(xrt_protected_i64_begin_write(other, &wrong), XRT_MANAGED_ARGUMENT);
     CHECK(!wrong.owner && !wrong.value);
     atomic_store(&number->references, INT32_MAX);

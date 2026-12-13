@@ -143,8 +143,8 @@ static XrtManagedStatus rbc_value_store_nullable(RbcValueActivation *activation,
         xrt_managed_drop(made);
         return status;
     }
-    xrt_managed_home_replace(owner, made);
     value->present = made != NULL;
+    xrt_managed_home_replace(owner, made);
     return XRT_MANAGED_OK;
 }
 /* An activation's metadata layout depends only on its immutable value code,
@@ -3454,19 +3454,6 @@ static XrRbcStatus rbc_scope_capture_step(const XrRbcModule *module, XrRbcStack 
     return XR_RBC_OK;
 }
 
-/* Publish a host result staged in the value's temporary owner into its home.
- * Staging producers write the activation's own Frame, so the temporary sits
- * at its layout ordinal while the destination resolves as any local home. */
-static XrtManagedStatus rbc_value_publish_leaf(RbcValueActivation *activation, uint32_t result) {
-    XrtPlace destination;
-    XrtManagedStatus status = rbc_value_place((RbcValueOrigin){activation, result}, 0, &destination);
-    if (status != XRT_MANAGED_OK) return status;
-    const XrLirValueHome *home = rbc_value_home(activation->code, result);
-    if (!home || home->temporary_offset == SIZE_MAX ||
-        home->temporary_first_owner >= activation->frame_locations.slot_count) return XRT_MANAGED_ARGUMENT;
-    const XrtPlace temporary = {.frame = activation->frame, .slot = home->temporary_first_owner, .nulls = destination.nulls};
-    return xrt_place_move_replace(destination, temporary, NULL);
-}
 static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrRbcStack *stack,
     uint32_t index, size_t pc, uint32_t source) {
     RbcValueActivation *activation=stack->values ? stack->values->top : NULL;
@@ -4156,12 +4143,12 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         if (status != XRT_MANAGED_OK) break;
         uint64_t require_certificate = rbc_value_register(stack, activation, args[3])->bits;
         if (require_certificate > 1) return XR_RBC_INVALID;
-        const XrtNativeTlsServerContextCall call = {.frame=activation->frame,.destination=home->first_owner,
-            .temporary=home->temporary_first_owner,.offset=home->offset,
-            .temporary_owner_offset=home->temporary_offset + offsetof(XrtHostNullableOwner, owner),
+        const XrtNativeTlsServerContextCall call = {
             .cert_file=(const XrtManagedHeader *)files[0],.key_file=(const XrtManagedHeader *)files[1],
             .ca_file=(const XrtManagedHeader *)files[2],.require_client_certificate=require_certificate != 0,.alpn=alpn};
-        status = xrt_net_tls_server_context(&call, binding);
+        XrtManagedHeader *made = NULL;
+        status = xrt_net_tls_server_context(&call, binding, &made);
+        status = rbc_value_store_nullable(activation, home, status, made);
         break;
 #else
         return XR_RBC_INVALID;
@@ -4183,15 +4170,15 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         const XrtStringBacking *address = NULL;
         if (status == XRT_MANAGED_OK) status = rbc_value_string_borrow(activation, address_id, &address);
         if (status != XRT_MANAGED_OK) break;
-        const XrtHostNullableSlots output = {activation->frame, home->first_owner, home->temporary_first_owner,
-            home->offset, home->temporary_offset + offsetof(XrtHostNullableOwner, owner)};
+        XrtManagedHeader *made = NULL;
         const int64_t port = xr_rbc_signed(rbc_value_register(stack, activation, port_id)->bits);
         if (multicast) {
             const int64_t ttl = xr_rbc_signed(rbc_value_register(stack, activation, args[2])->bits);
             const uint64_t loop = rbc_value_register(stack, activation, args[3])->bits;
             if (loop > 1) return XR_RBC_INVALID;
-            status = xrt_net_udp_multicast_bind(&output, binding, address, port, ttl, loop != 0);
-        } else status = xrt_net_udp_bind(&output, binding, port, address);
+            status = xrt_net_udp_multicast_bind(&made, binding, address, port, ttl, loop != 0);
+        } else status = xrt_net_udp_bind(&made, binding, port, address);
+        status = rbc_value_store_nullable(activation, home, status, made);
         break;
     }
     case XR_RBC_VALUE_NET_LISTEN: {
@@ -4514,10 +4501,9 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
             status = rbc_value_borrow_header(rbc_value_origin(activation, access.source), input, &owner);
         if (status == XRT_MANAGED_OK) {
             const XrLirValueHome *result = rbc_value_home(activation->code, access.result);
-            const XrtNativeFileResult output = {activation->frame, result->first_owner, result->temporary_first_owner,
-                result->offset};
-            const size_t staging = result->temporary_offset + offsetof(XrtHostNullableOwner, owner);
-            status = xrt_net_tls_protocol_publish((XrtManagedHeader *)owner, binding.plan, &output, staging);
+            XrtManagedHeader *made = NULL;
+            status = xrt_net_tls_protocol((XrtManagedHeader *)owner, binding.plan, &made);
+            status = rbc_value_store_nullable(activation, result, status, made);
         }
         break;
     }
@@ -4829,10 +4815,11 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         } else {
             const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
             if (checked) {
-                const XrtNativeFileResult output = {activation->frame, home->first_owner, home->temporary_first_owner, home->offset};
-                const size_t offset = home->temporary_offset + offsetof(XrtHostNullableOwner, owner);
-                const bool completed = begun && xrt_native_pipe_read_finish_checked(&stack->pipe_wait, &output, offset, source);
+                bool completed = false;
+                XrtManagedHeader *made = begun ?
+                    xrt_native_pipe_read_finish_checked(&stack->pipe_wait, &completed, source) : NULL;
                 if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
+                if (completed) status = rbc_value_store_nullable(activation, home, XRT_MANAGED_OK, made);
                 stack->slots[stack->frames[activation->depth - 1].base + access.window].bits = !completed;
             } else {
                 XrtManagedHeader *made = xrt_native_pipe_read_finish(&stack->pipe_wait, source);
@@ -4891,8 +4878,11 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         XrtValueKind kind = rbc_value_kind(module, activation->code, access.result);
         if (kind == XRT_VALUE_STRING || kind == XRT_VALUE_ARRAY_I64) {
             const XrLirValueHome *destination = rbc_value_home(activation->code, access.result);
+            XrtManagedHeader **owner = xrt_managed_frame_local_owner(&activation->frame_locations, destination->first_owner);
+            XrtManagedHeader *made = NULL;
             status = xrt_guarded_slot_owner_read(receiver, binding.plan, access.index,
-                access.first, access.other, access.count != 0, source, activation->frame, destination->first_owner, kind);
+                access.first, access.other, access.count != 0, source, kind, owner ? &made : NULL);
+            if (status == XRT_MANAGED_OK) xrt_managed_home_store(owner, made);
         } else {
             XrRbcRegister *result = rbc_value_register(stack, activation, access.result);
             if (!result) return XR_RBC_INVALID;
@@ -4912,10 +4902,9 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         XrtValueKind kind = rbc_value_kind(module, activation->code, access.result);
         if (kind == XRT_VALUE_STRING || kind == XRT_VALUE_ARRAY_I64) {
             const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
-            xrt_native_protected_owner_read(activation->frame, home->temporary_first_owner, (XrtManagedHeader *)owner,
-                kind, source);
-            if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
-            status = rbc_value_publish_leaf(activation, access.result);
+            XrtManagedHeader *made = NULL;
+            status = xrt_protected_owner_snapshot((XrtManagedHeader *)owner, kind, &made);
+            status = rbc_value_store_owner(activation, home->first_owner, status, made);
         } else {
             XrRbcRegister *result = rbc_value_register(stack, activation, access.result);
             if (!result) return XR_RBC_INVALID;
@@ -4933,6 +4922,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
             xrt_value_image_class(rbc_value_plan_owner(stack)->plans, home->type, &binding);
         if (status != XRT_MANAGED_OK) break;
         XrtValueKind kind = rbc_value_kind(module, activation->code, access.source);
+        XrtManagedHeader *made = NULL;
         if (kind == XRT_VALUE_STRING || kind == XRT_VALUE_ARRAY_I64) {
             const XrtManagedHeader *initial = NULL;
             if (kind == XRT_VALUE_STRING) {
@@ -4941,16 +4931,15 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
                 if (status == XRT_MANAGED_OK) initial = &string->managed;
             } else status = rbc_value_array_borrow(stack, activation, access.source, &initial);
             if (status == XRT_MANAGED_OK)
-                status = xrt_protected_owner_create(activation->frame, home->temporary_first_owner, binding.ops,
-                    kind, (XrtManagedHeader *)initial);
+                status = xrt_protected_owner_create(binding.ops, kind, (XrtManagedHeader *)initial, &made);
         } else {
             const XrRbcRegister *input = rbc_value_register(stack, activation, access.source);
             if (!input) return XR_RBC_INVALID;
             int64_t initial;
             memcpy(&initial, &input->bits, sizeof(initial));
-            status = xrt_protected_i64_create(activation->frame, home->temporary_first_owner, binding.ops, initial);
+            status = xrt_protected_i64_create(binding.ops, initial, &made);
         }
-        if (status == XRT_MANAGED_OK) status = rbc_value_publish_leaf(activation, access.result);
+        status = rbc_value_store_owner(activation, home->first_owner, status, made);
         break;
     }
     case XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR: case XR_RBC_VALUE_CLEANUP_CLASS_READ_RELEASE: case XR_RBC_VALUE_CLASS_ATOMIC_I64_RMW: {

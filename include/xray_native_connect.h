@@ -43,8 +43,8 @@ XRAY_API int64_t xrt_native_net_conn_last_code(const XrtValueImage *, uint32_t t
     const XrtManagedHeader *, uint32_t source);
 XRAY_API int64_t xrt_native_net_udp_peer_port(const XrtValueImage *, uint32_t type,
     const XrtManagedHeader *, uint32_t source);
-XRAY_API void xrt_native_net_udp_peer_host(const XrtValueImage *, uint32_t type,
-    const XrtManagedHeader *, XrtManagedFrame *, size_t slot, uint32_t source);
+XRAY_API XrtManagedHeader *xrt_native_net_udp_peer_host(const XrtValueImage *, uint32_t type,
+    const XrtManagedHeader *, uint32_t source);
 XRAY_API int64_t xrt_native_net_conn_last_errno(const XrtValueImage *, uint32_t type,
     const XrtManagedHeader *, uint32_t source);
 XRAY_API bool xrt_native_net_conn_is_tls(const XrtValueImage *, uint32_t type,
@@ -149,13 +149,11 @@ XRAY_API void xrt_native_net_udp_send_drop(XrtNativeUdpSendWait *);
 typedef struct XrtNativeUdpBindCall {
     const XrtValueImage *image;
     uint32_t result_type;
-    XrtManagedFrame *frame;
-    size_t destination, temporary, offset, temporary_owner_offset;
     int64_t port;
     const struct XrtStringBacking *address;
 } XrtNativeUdpBindCall;
 
-XRAY_API void xrt_native_net_udp_bind(const XrtNativeUdpBindCall *, uint32_t source);
+XRAY_API XrtManagedHeader *xrt_native_net_udp_bind(const XrtNativeUdpBindCall *, uint32_t source);
 
 typedef struct XrtNativeUdpMulticastBindCall {
     XrtNativeUdpBindCall bind;
@@ -163,7 +161,7 @@ typedef struct XrtNativeUdpMulticastBindCall {
     bool loopback;
 } XrtNativeUdpMulticastBindCall;
 
-XRAY_API void xrt_native_net_udp_multicast_bind(const XrtNativeUdpMulticastBindCall *, uint32_t source);
+XRAY_API XrtManagedHeader *xrt_native_net_udp_multicast_bind(const XrtNativeUdpMulticastBindCall *, uint32_t source);
 
 typedef struct XrtNativeListenerCall {
     const XrtValueImage *image;

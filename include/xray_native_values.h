@@ -80,17 +80,17 @@ XRAY_API XrtStatus xrt_fail_managed_call(XrtExec *, uint64_t, uint32_t call_site
 /* Generated callers supply an exact type id from their own receiving image.
  * The constructor row is complete and borrowed until the call returns. A
  * field read is a synchronous borrow under the caller's live class owner. */
-XRAY_API void xrt_native_protected_owner_create(XrtManagedFrame *, size_t slot, const XrtValueImage *,
+XRAY_API XrtManagedHeader *xrt_native_protected_owner_create(const XrtValueImage *,
     uint32_t type, XrtValueKind, XrtManagedHeader *initial, uint32_t source_id);
-XRAY_API void xrt_native_protected_owner_read(XrtManagedFrame *, size_t slot, XrtManagedHeader *,
+XRAY_API XrtManagedHeader *xrt_native_protected_owner_read(XrtManagedHeader *,
     XrtValueKind, uint32_t source_id);
 XRAY_API int64_t xrt_native_protected_i64_read(XrtManagedHeader *, uint32_t source_id);
-XRAY_API void xrt_native_protected_i64_create(XrtManagedFrame *, size_t slot, const XrtValueImage *,
+XRAY_API XrtManagedHeader *xrt_native_protected_i64_create(const XrtValueImage *,
     uint32_t type, int64_t initial, uint32_t source_id);
 XRAY_API XrtManagedHeader *xrt_native_class_create(const XrtValueImage *, uint32_t type, const void *row,
     uint32_t source_id);
-XRAY_API bool xrt_native_capture_class_create_checked(XrtManagedFrame *, size_t staged, size_t result,
-    const XrtValueImage *, uint32_t type, const void *row, uint32_t source);
+XRAY_API XrtManagedHeader *xrt_native_capture_class_create_checked(const XrtValueImage *,
+    uint32_t type, const void *row, uint32_t source);
 XRAY_API void xrt_native_pipe_managed_pending(XrtManagedStatus, uint32_t source);
 XRAY_API const void *xrt_native_class_field(const XrtManagedHeader *, const XrtValueImage *,
     uint32_t type, uint32_t field, uint32_t source_id);
@@ -114,7 +114,7 @@ typedef struct XrtNativeClassField {
  * registered atomic Boolean is cleared or the integer reader count is
  * decremented; the unit call then returns true with the original failure
  * pending. The normal exit runs its ordinary lexical cleanup. */
-XRAY_API void xrt_native_guarded_slot_owner_read(XrtManagedFrame *, size_t destination, XrtValueKind,
+XRAY_API XrtManagedHeader *xrt_native_guarded_slot_owner_read(XrtValueKind,
     const XrtNativeClassField *, uint32_t release_field, uint32_t nested, bool counted, uint32_t source);
 XRAY_API int64_t xrt_native_guarded_slot_read(const XrtNativeClassField *, uint32_t release_field,
     uint32_t nested, bool counted, uint32_t source);
@@ -205,13 +205,6 @@ XRAY_API void xrt_native_class_array_field_set_string(const XrtNativeClassField 
  * this call only. A host refusal returns false with OK status. A failure
  * records its status after releasing temporary state and returns false. */
 XRAY_API bool xrt_native_host_path_bool(uint32_t callable, const XrtStringBacking *, uint32_t source_id);
-/* Transitional result protocol of the hosted operations that still publish
- * through a frame slot pair: temporary stages the new owner, destination
- * receives it, offset names the value bytes. */
-typedef struct XrtNativeFileResult {
-    XrtManagedFrame *frame;
-    size_t destination, temporary, offset;
-} XrtNativeFileResult;
 typedef struct XrtNativeFileOpen {
     const XrtValueImage *image;
     uint32_t type;

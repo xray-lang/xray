@@ -730,14 +730,16 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         } else {
             const XrLirValueHome *result = &c->homes->values[v->result];
             c_values_ensure(c, source);
-            c_format(c, "    xrt_native_guarded_slot_owner_read(xrl_frame, %zu, %s, &(XrtNativeClassField){",
-                result->first_owner, v->type == XR_LIR_STRING ? "XRT_VALUE_STRING" : "XRT_VALUE_ARRAY_I64");
+            c_frame_home_store(c, result->first_owner);
+            c_format(c, "xrt_native_guarded_slot_owner_read(%s, &(XrtNativeClassField){",
+                v->type == XR_LIR_STRING ? "XRT_VALUE_STRING" : "XRT_VALUE_ARRAY_I64");
         }
         c_value(c, v->operands[0]);
         c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 ")}, UINT32_C(%" PRIu32
-            "), UINT32_C(%" PRIu32 "), %s, UINT32_C(%" PRIu32 "));\n", home->type, (uint32_t)v->bits,
+            "), UINT32_C(%" PRIu32 "), %s, UINT32_C(%" PRIu32 "))%s;\n", home->type, (uint32_t)v->bits,
             (uint32_t)cleanup.bits, (uint32_t)(cleanup.bits >> 32),
-            cleanup.op == XR_LIR_CLEANUP_CLASS_READ_RELEASE ? "true" : "false", source);
+            cleanup.op == XR_LIR_CLEANUP_CLASS_READ_RELEASE ? "true" : "false", source,
+            v->type == XR_LIR_I64 ? "" : ")");
         c_status_leave(c, "    ");
         return;
     }
@@ -755,18 +757,18 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         }
         const XrLirValueHome *home = &c->homes->values[v->result];
         c_values_ensure(c, source);
+        c_frame_home_store(c, home->first_owner);
         if (create) {
-            c_format(c, "    xrt_native_protected_%s_create(xrl_frame, %zu, &xrl_value_image, UINT32_C(%" PRIu32 "), ",
-                payload == XR_LIR_I64 ? "i64" : "owner", home->temporary_first_owner, home->type);
+            c_format(c, "xrt_native_protected_%s_create(&xrl_value_image, UINT32_C(%" PRIu32 "), ",
+                payload == XR_LIR_I64 ? "i64" : "owner", home->type);
             if (payload != XR_LIR_I64) c_format(c, "%s, (XrtManagedHeader *)", kind);
         } else {
-            c_format(c, "    xrt_native_protected_owner_read(xrl_frame, %zu, ", home->temporary_first_owner);
+            c_text(c, "xrt_native_protected_owner_read(");
         }
         c_value(c, v->operands[0]);
         if (!create) c_format(c, ", %s", kind);
-        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        c_format(c, ", UINT32_C(%" PRIu32 ")));\n", source);
         c_status_leave(c, "    ");
-        c_values_publish_leaf(c, v->result, source);
         return;
     }
     bool class_new = v->op == XR_LIR_CLASS_NEW;

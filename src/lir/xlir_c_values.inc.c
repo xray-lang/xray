@@ -359,10 +359,12 @@ static void c_nullable_home_open(LirC *c) {
     c_text(c, "    { XrtManagedHeader *xrl_made = ");
 }
 static void c_nullable_home_close(LirC *c, uint32_t value) {
+    /* Releasing the old owner may invoke its provider. Publish both fields
+     * before that callback can inspect the destination. */
+    c_text(c, "      "); c_value(c, value);
+    c_text(c, ".tag = xrl_made != NULL;\n");
     c_frame_home_replace(c, c->homes->values[value].first_owner);
-    c_text(c, "xrl_made);\n      ");
-    c_value(c, value);
-    c_text(c, ".tag = xrl_made != NULL;\n    }\n");
+    c_text(c, "xrl_made);\n    }\n");
 }
 static void c_values_ensure(LirC *c, uint32_t source) {
     XR_CHECK(c->homes && c->homes->owned_frame_needed, "owned production has a stable receiving frame");
@@ -689,7 +691,7 @@ static bool c_values_signature(LirC *c, bool definition) {
 /* The call's verified home row says which argument, if any, the callee runs
  * in this call's landing. That argument moves into the result's own slot
  * first unless the two already share it. */
-static uint32_t c_values_landing_argument(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+static uint32_t c_values_landing_argument(LirC *c, const XrLirInstructionView *v) {
     /* Home calls are in block and instruction order, like emission. */
     const XrLirHomeCall *call = NULL;
     while (c->landing_call_cursor < c->homes->call_count) {
@@ -713,13 +715,7 @@ static uint32_t c_values_landing_argument(LirC *c, const XrLirInstructionView *v
         c_error(c, XR_LIR_C_INVALID_LIR, "landing call lost its caller owner slots");
         return 0;
     }
-    if (argument->first_owner != result->first_owner) {
-        c_format(c, "    { XrtManagedStatus status = xrt_place_frame_move_replace(xrl_frame, %zu, %zu);\n",
-            result->first_owner, argument->first_owner);
-        c_text(c, "    if (status != XRT_MANAGED_OK)");
-        c_managed_leave(c, "status", source);
-        c_text(c, "    }\n");
-    }
+    c_frame_move_owner(c, result->first_owner, argument->first_owner);
     return landing;
 }
 static void c_values_call_landing(LirC *c, uint32_t callee, uint32_t destination) {
@@ -909,6 +905,12 @@ static void c_socket_status(LirC *c) {
     if (status) c_format(c, "    v%u = %s->status;\n", status, c_exec(c));
     else c_status_leave(c, "    ");
 }
+static void c_socket_nullable_close(LirC *c, uint32_t value) {
+    c_socket_status(c);
+    if (c_failure_status(c)) c_format(c, "      if (!v%u) {\n", c_failure_status(c));
+    c_nullable_home_close(c, value);
+    if (c_failure_status(c)) c_text(c, "    }\n");
+}
 static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (v->op == XR_LIR_MEM_FENCE) {
         c_text(c, "    xrt_native_mem_fence(");
@@ -971,7 +973,7 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         XrLirFunctionView callee;
         xr_lir_function_view(c->request->module,(XrLirFunction){c->request->module,v->callee},&callee);
         c_values_ensure(c, source);
-        c->landing_argument = c_values_landing_argument(c, v, source);
+        c->landing_argument = c_values_landing_argument(c, v);
         if (c->status != XR_LIR_C_OK) return true;
         c_consumed_arguments_begin(c, &callee, v);
         /* With a failure edge, a callee with the context leaves its failure
@@ -1210,21 +1212,17 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         return true;
     }
     if (v->op == XR_LIR_NET_TLS_SERVER_CONTEXT) {
-        const XrLirValueHome *home = &c->homes->values[v->result];
-        const XrtValueImageType *optional = &xr_lir_value_image_view(c->value_image)->types[home->type - 1];
-        XR_CHECK(optional->kind == XRT_VALUE_NULLABLE && home->temporary_offset != SIZE_MAX &&
-            optional->nullable_payload <= SIZE_MAX - home->temporary_offset, "verified TLS context result owner offset");
         c_values_ensure(c, source);
-        c_format(c, "    xrt_native_tls_server_context(&(XrtNativeTlsServerContextCall){.image=&xrl_value_image, "
-            ".result_type=%u, .frame=xrl_frame, .destination=%zu, .temporary=%zu, .offset=%zu, .temporary_owner_offset=%zu",
-            home->type, home->first_owner, home->temporary_first_owner, home->offset, home->temporary_offset + optional->nullable_payload);
+        c_nullable_home_open(c);
+        c_format(c, "xrt_native_tls_server_context(&(XrtNativeTlsServerContextCall){.image=&xrl_value_image, "
+            ".result_type=%u", c->homes->values[v->result].type);
         const char *fields[] = {"cert_file", "key_file", "ca_file", "require_client_certificate", "alpn"};
         for (uint32_t i = 0; i < 5; ++i) {
             c_format(c, ", .%s=%s", fields[i], i == 3 ? "" : "(const XrtManagedHeader *)");
             c_value(c, v->operands[i]);
         }
         c_format(c, "}, %u);\n", source);
-        c_socket_status(c);
+        c_socket_nullable_close(c, v->result);
         return true;
     }
     if (v->op == XR_LIR_NET_LISTEN || v->op == XR_LIR_NET_UDP_BIND || v->op == XR_LIR_NET_UDP_MULTICAST_BIND) {
@@ -1232,19 +1230,13 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         const bool datagram = v->op != XR_LIR_NET_LISTEN;
         const XrLirValueHome *home = &c->homes->values[v->result];
         const XrtValueImageType *optional = &xr_lir_value_image_view(c->value_image)->types[home->type - 1];
-        XR_CHECK(optional->kind == XRT_VALUE_NULLABLE && (!datagram || (home->temporary_offset != SIZE_MAX &&
-            optional->nullable_payload <= SIZE_MAX - home->temporary_offset)),
-            "verified socket result has a stable nullable owner offset");
+        XR_CHECK(optional->kind == XRT_VALUE_NULLABLE, "verified socket result has a nullable owner");
         c_values_ensure(c, source);
+        c_nullable_home_open(c);
         if (datagram) {
-            /* A datagram socket lands through the frame slots of its result. */
-            if (multicast) c_text(c, "    xrt_native_net_udp_multicast_bind(&(XrtNativeUdpMulticastBindCall){.bind={");
-            else c_text(c, "    xrt_native_net_udp_bind(&(XrtNativeUdpBindCall){");
-            c_format(c, ".image=&xrl_value_image,"
-                " .result_type=%u, .frame=xrl_frame, .destination=%zu, .temporary=%zu, .offset=%zu,"
-                " .temporary_owner_offset=%zu, .port=",
-                home->type, home->first_owner, home->temporary_first_owner,
-                home->offset, home->temporary_offset + optional->nullable_payload);
+            if (multicast) c_text(c, "xrt_native_net_udp_multicast_bind(&(XrtNativeUdpMulticastBindCall){.bind={");
+            else c_text(c, "xrt_native_net_udp_bind(&(XrtNativeUdpBindCall){");
+            c_format(c, ".image=&xrl_value_image, .result_type=%u, .port=", home->type);
             c_value(c, v->operands[multicast ? 1 : 0]);
             c_text(c, ", .address=(const struct XrtStringBacking *)");
             c_value(c, v->operands[multicast ? 0 : 1]);
@@ -1255,10 +1247,9 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
                 c_value(c, v->operands[3]);
             }
             c_format(c, "}, %u);\n", source);
-            c_socket_status(c);
+            c_socket_nullable_close(c, v->result);
             return true;
         }
-        c_nullable_home_open(c);
         c_format(c, "xrt_native_net_listen(&(XrtNativeListenerCall){.image=&xrl_value_image,"
             " .result_type=%u, .port=", home->type);
         c_value(c, v->operands[0]);
@@ -1267,29 +1258,26 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_text(c, ", .force_ipv4=");
         c_value(c, v->operands[2]);
         c_format(c, "}, %u);\n", source);
-        c_socket_status(c);
-        if (c_failure_status(c)) c_format(c, "      if (!v%u) {\n", c_failure_status(c));
-        c_nullable_home_close(c, v->result);
-        if (c_failure_status(c)) c_text(c, "    }\n");
+        c_socket_nullable_close(c, v->result);
         return true;
     }
     if (v->op == XR_LIR_NET_UDP_PEER_HOST) {
         c_values_ensure(c, source);
-        c_format(c, "    xrt_native_net_udp_peer_host(&xrl_value_image, %u, ", c->homes->values[v->operands[0]].type);
+        c_frame_home_store(c, c->homes->values[v->result].first_owner);
+        c_format(c, "xrt_native_net_udp_peer_host(&xrl_value_image, %u, ", c->homes->values[v->operands[0]].type);
         c_value(c, v->operands[0]);
-        c_format(c, ", xrl_frame, %zu, %u);\n", c->homes->values[v->result].temporary_first_owner, source);
+        c_format(c, ", %u));\n", source);
         c_socket_status(c);
-        if (c_failure_status(c)) c_format(c, "    if (!v%u) ", c_failure_status(c));
-        c_values_publish_leaf(c, v->result, source);
         return true;
     }
     if (v->op == XR_LIR_NET_TLS_PROTOCOL) {
         c_values_ensure(c, source);
-        c_format(c, "    xrt_native_net_tls_negotiated_protocol(&xrl_value_image, %u, ",
+        c_nullable_home_open(c);
+        c_format(c, "xrt_native_net_tls_negotiated_protocol(&xrl_value_image, %u, ",
             c->homes->values[v->operands[0]].type);
         c_value(c, v->operands[0]);
-        c_nullable_destination(c, v->result, source);
-        c_socket_status(c);
+        c_format(c, ", %u);\n", source);
+        c_socket_nullable_close(c, v->result);
         return true;
     }
     if (v->op == XR_LIR_NET_CONN_CLOSE || v->op == XR_LIR_NET_LISTENER_CLOSE) {

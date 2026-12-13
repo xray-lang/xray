@@ -140,18 +140,14 @@ static void c_held_edge(LirC *c, const XrLirEdgeView *edge, const XrLirBlockView
 }
 /* Hold and unhold move the owner only between distinct homes; along a
  * stationary chain both values name one slot. */
-static void c_held_move(LirC *c, uint32_t from, uint32_t to, uint32_t source) {
+static void c_held_move(LirC *c, uint32_t from, uint32_t to) {
     const XrLirValueHome *origin = &c->homes->values[from], *destination = &c->homes->values[to];
     /* The landing chain never leaves the caller's landing. */
     XR_CHECK(origin->landing == destination->landing, "a hold stays on or off the landing chain");
     if (origin->landing) return;
     XR_CHECK(origin->owner_count == 1 && destination->owner_count == 1 && !origin->parameter &&
         !destination->parameter, "held Array transfers stay between local owner homes");
-    if (origin->first_owner == destination->first_owner) return;
-    c_format(c, "    { XrtManagedStatus status = xrt_place_frame_move_replace(xrl_frame, %zu, %zu);\n",
-        destination->first_owner, origin->first_owner);
-    c_array_require(c, source);
-    c_text(c, "    }\n");
+    c_frame_move_owner(c, destination->first_owner, origin->first_owner);
 }
 static void c_held_load(LirC *c, uint32_t value) {
     uint32_t s = c_held_slot(c, value);
@@ -385,7 +381,7 @@ static void c_held_text_instruction(LirC *c, const XrLirInstructionView *v, uint
     switch (v->op) {
     case XR_LIR_STRING_HOLD:
         if (!c_landing(c, v->result)) c_values_ensure(c, source);
-        c_held_move(c, held, v->result, source);
+        c_held_move(c, held, v->result);
         c_held_text_load(c, v->result);
         c_format(c, "    xrl_hd%" PRIu32 " = false;\n", c_held_slot(c, v->result));
         c_format(c, "    xrl_hu%" PRIu32 " = atomic_load_explicit(&((XrtStringBacking *)", c_held_slot(c, v->result));
@@ -394,7 +390,7 @@ static void c_held_text_instruction(LirC *c, const XrLirInstructionView *v, uint
     case XR_LIR_STRING_UNHOLD:
         if (!c_landing(c, v->result)) c_values_ensure(c, source);
         c_held_text_flush(c, held);
-        c_held_move(c, held, v->result, source);
+        c_held_move(c, held, v->result);
         return;
     case XR_LIR_STRING_HELD_DROP:
         c_held_text_flush(c, held);
@@ -508,7 +504,7 @@ static void c_held_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
         return;
     case XR_LIR_ARRAY_HOLD:
         if (!c_landing(c, v->result)) c_values_ensure(c, source);
-        c_held_move(c, held, v->result, source);
+        c_held_move(c, held, v->result);
         c_held_load(c, v->result);
         c_format(c, "    xrl_hu%" PRIu32 " = atomic_load_explicit(&((XrtArrayBacking *)", c_held_slot(c, v->result));
         c_value(c, v->result); c_text(c, ")->managed.references, memory_order_relaxed) == 1;\n");
@@ -516,7 +512,7 @@ static void c_held_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
     case XR_LIR_ARRAY_UNHOLD:
         if (!c_landing(c, v->result)) c_values_ensure(c, source);
         c_held_flush(c, held);
-        c_held_move(c, held, v->result, source);
+        c_held_move(c, held, v->result);
         return;
     case XR_LIR_ARRAY_HELD_LEN:
         c_format(c, "    v%" PRIu32 " = (int64_t)xrl_hn%" PRIu32 ";\n", v->result, hs);

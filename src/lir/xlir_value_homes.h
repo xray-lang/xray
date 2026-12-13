@@ -20,10 +20,8 @@ typedef struct XrLirValueHome {
      * common value-layout enumeration and its receiving raw image. */
     uint32_t type, parameter;
     size_t offset, size, first_owner, owner_count;
-    /* Transitional staging for the ops that still publish through a frame
-     * slot pair (XrtNativeFileResult): a distinct true-empty temporary the
-     * runtime fills before the move into the real owner. SIZE_MAX when the
-     * value replaces in place. */
+    /* Workspace for parallel transfers or a binding update. A direct
+     * producer needs only the destination home. SIZE_MAX if absent. */
     size_t temporary_offset, temporary_first_owner;
     size_t first_bytes, byte_count;
     /* Callable rows keep the same type id as their signature plan, while the

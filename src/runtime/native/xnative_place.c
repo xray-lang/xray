@@ -170,11 +170,6 @@ XRAY_API XrtManagedStatus xrt_place_move_replace(XrtPlace destination, XrtPlace 
     const XrtPlacePublication *publication) {
     return place_replace(destination, source, false, publication);
 }
-XRAY_API XrtManagedStatus xrt_place_frame_move_replace(XrtManagedFrame *frame, size_t destination,
-    size_t source) {
-    return place_replace((XrtPlace){.frame=frame, .slot=destination, .nulls=XRT_PLACE_NULLABLE},
-        (XrtPlace){.frame=frame, .slot=source, .nulls=XRT_PLACE_NONNULL}, false, NULL);
-}
 
 /* An edge resolves its 2 * count locations once: source and destination per
  * owner. Usual edges fit the stack table; larger ones allocate. */

@@ -27,13 +27,11 @@ typedef struct XrtNativeTlsCall {
 typedef struct XrtNativeTlsServerContextCall {
     const XrtValueImage *image;
     uint32_t result_type;
-    XrtManagedFrame *frame;
-    size_t destination, temporary, offset, temporary_owner_offset;
     const XrtManagedHeader *cert_file, *key_file, *ca_file, *alpn;
     bool require_client_certificate;
 } XrtNativeTlsServerContextCall;
 
-XRAY_API void xrt_native_tls_server_context(const XrtNativeTlsServerContextCall *, uint32_t source);
+XRAY_API XrtManagedHeader *xrt_native_tls_server_context(const XrtNativeTlsServerContextCall *, uint32_t source);
 
 typedef struct XrtNativeTlsServerCall {
     const XrtValueImage *image;
@@ -59,9 +57,8 @@ XRAY_API XrtManagedStatus xrt_native_net_tls_handshake_finish(XrtNativeTlsWait *
 XRAY_API void xrt_native_net_tls_handshake_drop(XrtNativeTlsWait *);
 
 struct XrtNativeTlsReadRequest;
-struct XrtNativeFileResult;
-XRAY_API void xrt_native_net_tls_negotiated_protocol(const XrtValueImage *, uint32_t type,
-    XrtManagedHeader *, const struct XrtNativeFileResult *, size_t temporary_owner_offset, uint32_t source);
+XRAY_API XrtManagedHeader *xrt_native_net_tls_negotiated_protocol(const XrtValueImage *, uint32_t type,
+    XrtManagedHeader *, uint32_t source);
 
 typedef struct XrtNativeTlsReadWait {
     struct XrtNativeTlsReadRequest *request;

@@ -1090,7 +1090,7 @@ static void protected_slot_field(void) {
     XrtManagedFrame *frame = NULL;
     OK(xrt_managed_root_new(billing, &root));
     OK(xrt_managed_frame_enter(root, 2, &frame));
-    OK(xrt_protected_i64_create(frame, 0, slot.ops, 21));
+    OK(SLOT_INTO(frame, 0, xrt_protected_i64_create(slot.ops, 21, &slot_out)));
     XrtManagedHeader *owner = slot_owner(frame, 0);
     /* A row for another class plan is proven away by the caller. */
     (void)foreign.ops;
