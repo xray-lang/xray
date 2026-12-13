@@ -5,8 +5,8 @@
   "stderr": "",
   "c_count": {
    "if (!xrt_managed_retain(lease))": 4,
-   "if (!lease) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, UINT32_C(0))": 0,
-   "if (!xrt_managed_retain(lease)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, UINT32_C(0))": 0
+   "xrt_native_managed_failure(": 0,
+   "XRT_MANAGED_REFCOUNT, UINT32_C(0)": 0
   }
  },
  "string_route": {
