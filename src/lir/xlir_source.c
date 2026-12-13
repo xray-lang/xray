@@ -19,6 +19,7 @@
 #include "shared/xr_string_core.h"
 #include "toolchain/xcompiler_session.h"
 #include "xir/xxir_builtin_stdlib.h"
+#include "xir/xxir_declarations.h"
 #include "xir/xxir_generic.h"
 #include "xir/xxir_source_query_internal.h"
 #include "xir/xxir_specialization_bindings.h"
@@ -196,6 +197,27 @@ static XrLirStatus source_lower_selected(const XrLirLowerRequest *request, XrLir
     return XR_LIR_OK;
 }
 
+/* The binding ABI alone loses argument labels and the checked effect contract.
+ * Compare the declaration before specialization changes its function ordinal. */
+static bool source_math_interface_matches(const XrXirArtifact *checked, uint32_t index,
+    const XrXirBuiltinFunction *exported) {
+    const XrXirDeclarations *declarations = xr_xir_compile_artifact_module(checked)->declarations;
+    if (declarations->functions[index].promises != exported->promises) return false;
+    const XrXirParameterNames *labels = xr_xir_parameter_names_find(declarations,
+        XR_XIR_PARAMETER_FUNCTION, index, 0);
+    if (!labels || labels->parameter_offset || labels->count != exported->parameter_count || !labels->names)
+        return false;
+    for (uint32_t p = 0; p < labels->count; ++p) {
+        const XrXirLiteral label = exported->parameters[p].name;
+        if (!label.bytes || !label.length || label.length != labels->names[p].length ||
+            memcmp(label.bytes, labels->names[p].bytes, label.length)) return false;
+    }
+    const XrXirEffectFacts facts = xr_xir_checked_effects_read(checked, index);
+    return facts.status == XR_XIR_OK && facts.control.suspend == exported->control.suspend &&
+        facts.control.throws == exported->control.throws && facts.root.requires_root == exported->root.requires_root &&
+        facts.root.unresolved == exported->root.unresolved && facts.root.requires_pinned == exported->root.requires_pinned;
+}
+
 /* The archive's fingerprint covers its dependency-free module source. Use the
  * Checked declaration owner before consulting that snapshot's bytes. Name or
  * signature alone cannot identify code supplied by the installed archive. */
@@ -203,7 +225,8 @@ static uint32_t source_math_archive_binding(const XrXirSourceResult *source,
     const XrXirArtifact *closed, const XrXirBuiltinStdlibModule *archive) {
     static const char name[] = "lerp";
     const XrXirTarget *target = xr_xir_compile_artifact_target(source->checked);
-    if (!archive || !target || !xr_xir_target_equal(&archive->producer_target, target)) return 0;
+    if (!archive || !target || !xr_xir_target_equal(&archive->producer_target, target) ||
+        !archive->bindings || !archive->functions || !archive->canonical.bytes || !archive->canonical.length) return 0;
     const XrXirBuiltinFunction *exported = NULL;
     for (uint32_t i = 0; i < archive->binding_count; ++i) {
         const XrXirBuiltinScalarBinding *binding = &archive->bindings[i];
@@ -211,12 +234,12 @@ static uint32_t source_math_archive_binding(const XrXirSourceResult *source,
             binding->function_row >= archive->function_count)
             continue;
         const XrXirBuiltinFunction *row = &archive->functions[binding->function_row];
-        if (row->name.length != sizeof(name) - 1 || memcmp(row->name.bytes, name, sizeof(name) - 1))
+        if (!row->name.bytes || row->name.length != sizeof(name) - 1 || memcmp(row->name.bytes, name, sizeof(name) - 1))
             continue;
         if (exported) return 0;
         exported = row;
     }
-    if (!exported || exported->parameter_count != 3 || exported->result.array ||
+    if (!exported || exported->parameter_count != 3 || !exported->parameters || exported->result.array ||
         exported->result.scalar != XR_XIR_F64 || exported->error != XR_XIR_NEVER) return 0;
     for (uint32_t i = 0; i < exported->parameter_count; ++i) {
         const XrXirBuiltinParameter *parameter = &exported->parameters[i];
@@ -261,7 +284,7 @@ static uint32_t source_math_archive_binding(const XrXirSourceResult *source,
             if (function->parameters[p] != XR_XIR_F64) return 0;
         checked_lerp = i;
     }
-    if (checked_lerp == UINT32_MAX) return 0;
+    if (checked_lerp == UINT32_MAX || !source_math_interface_matches(source->checked, checked_lerp, exported)) return 0;
     const XrXirModule *specialized = xr_xir_compile_artifact_module(closed);
     uint32_t selected = 0;
     for (uint32_t i = 0; i < specialized->function_count; ++i) {
