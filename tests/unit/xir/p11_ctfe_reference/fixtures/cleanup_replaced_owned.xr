@@ -14,34 +14,29 @@ fn bothFailure() throws(Failure) -> i64 {
     defer { const ignored = try! nextFailure() }
     throw Failure.Bad { text: "old é\0界", number: 23 }
 }
-fn saved() -> Error? {
-    try { const ignored = oldFailure() }
-    catch (e: Failure) { return null }
-    catch panic (p) { return p.replacedError }
-    return null
-}
-fn ordinary() -> i64 {
-    try { return divide(0) }
-    catch panic (p) { print(p.replacedError == null); return p.code }
-}
 fn returned() -> i64 { defer { const ignored = divide(0) }; return 17 }
-fn returnCatch() -> i64 {
-    try { return returned() }
-    catch panic (p) { print(p.replacedError == null); return p.code }
+fn saved() -> Failure {
+    try { const ignored = priorFailure() }
+    catch (e: Failure) { return e }
+    return Failure.Bad { text: "unexpected", number: -1 }
 }
 fn caughtCleanup() throws(Failure) -> i64 {
-    defer { try { const ignored = divide(0) } catch panic {} }
+    defer {
+        try { const ignored = nextFailure() }
+        catch (e: Failure) {
+            assert(match (e) { Failure.Bad { text: t, number: n } => t == "new é\0界" && n == 31, })
+        }
+    }
     throw Failure.Bad { text: "caught", number: 42 }
 }
 fn run() -> i64 {
     const kept = saved()
-    print(kept != null)
-    print(ordinary())
-    print(returnCatch())
-    try { const ignored = caughtCleanup() } catch (e: Failure) { print(42) }
-    try { return bothFailure() }
-    catch (e: Failure) { return -1 }
-    catch panic (p) { print(p.replacedError != null); return p.code }
+    try { throw kept }
+    catch (e: Failure) {
+        print(match (e) { Failure.Bad { text: t, number: n } => t == "prior é\0界" && n == 47, })
+    }
+    try { return caughtCleanup() }
+    catch (e: Failure) { return match (e) { Failure.Bad { text: t, number: n } => t == "caught" ? n : -1, } }
 }
 export fn fatalPanic() -> i64 {
     defer { print("forbidden-after-fatal") }
@@ -59,7 +54,6 @@ export fn ordinaryTask() -> i64 {
     try { const t = go singleWorker(); return await t }
     catch (e: Failure) { return -1 }
     catch (e) { return -3 }
-    catch panic (p) { return p.replacedError != null ? p.code : -2 }
 }
 export fn completedTask() -> Task<i64,Failure> { return go singleWorker() }
 export fn stopTask() -> i64 {
@@ -103,7 +97,6 @@ fn unsafeBusiness() throws(UnsafeFailure) -> i64 {
 fn unsafeWorker() -> i64 { try { return unsafeBusiness() } catch (e) { return -1 } }
 export fn unsafeOrdinary() -> i64 {
     try { return unsafeBusiness() } catch (e) { return -1 }
-    catch panic (p) { return p.replacedError != null ? p.code : -2 }
 }
 export fn unsafeTask() -> i64 { const task = go unsafeWorker(); return await task }
 export fn singleError() throws(Failure) -> i64 { return oldFailure() }

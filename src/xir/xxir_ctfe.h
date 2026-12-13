@@ -29,7 +29,7 @@ typedef enum XrXirCtfeStatus {
     XR_XIR_CTFE_FRAME_LIMIT, XR_XIR_CTFE_OUTPUT_LIMIT,
     XR_XIR_CTFE_DIVIDE_BY_ZERO, XR_XIR_CTFE_NUMERIC_RANGE,
     XR_XIR_CTFE_DEPTH_LIMIT, XR_XIR_CTFE_NOT_SUPPORTED, XR_XIR_CTFE_NULL_UNWRAP, XR_XIR_CTFE_BOUNDS, XR_XIR_CTFE_UNCAUGHT_ERROR,
-    XR_XIR_CTFE_ASSERTION_FAILURE, XR_XIR_CTFE_MATCH_FAILURE, XR_XIR_CTFE_CLEANUP_PANIC,
+    XR_XIR_CTFE_ASSERTION_FAILURE, XR_XIR_CTFE_MATCH_FAILURE,
     XR_XIR_CTFE_MEMORY_LIMIT, XR_XIR_CTFE_OVERFLOW, XR_XIR_CTFE_CANCELLED,
     XR_XIR_CTFE_DEADLINE, XR_XIR_CTFE_CLOCK_FAILURE, XR_XIR_CTFE_TRY_ASSERT_FAILURE
 } XrXirCtfeStatus;
@@ -92,13 +92,9 @@ XR_FUNC XrXirCtfeStatus xr_xir_compile_ctfe_leaf(const XrXirCtfeRequest *request
  * report NUMERIC_RANGE on invalid starts. Immutable
  * Tuple/Nullable/Array and admitted struct/enum exports retain their actual type
  * arena and active fields. External Cell/Function and other identity arguments, Function
- * exports remain unadmitted. Internal PanicInfo values originate only at real
- * panic handlers; code/message/replacedError use ordinary immutable Value operations. Panic
- * propagates through applicable cleanup to the actual caller's handler. An
- * escaping cleanup panic replaces a normal or business exit and carries its
- * replaced Error. A second panic during unwind returns CLEANUP_PANIC without
- * aborting the host; ordinary handlers can catch a single cleanup panic.
- * External PanicInfo inputs and exports remain refused. Internal enum Error values use
+ * exports remain unadmitted. A fault immediately stops evaluation.
+ * The compiler retires all job-owned resources and reports a diagnostic.
+ * Internal enum Error values use
  * authentic Value erasure/matching and explicit invoke/error continuations.
  * An uncaught error follows applicable cleanup before UNCAUGHT_ERROR; compiler
  * resource failures never enter language catch. Scoped projections use

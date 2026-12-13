@@ -37,5 +37,3 @@ print(folded)
 const owned: string? = try? text()
 print(owned ?? "missing")
 print((try? (part(31, false) + part(32, true) + part(33, false))) ?? -3)
-try { const ignored = divide(0); print(ignored) }
-catch panic (p) { print(p.code) }

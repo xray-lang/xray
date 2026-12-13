@@ -1,0 +1,5 @@
+fn first()->string{return "owned"+" prefix"}
+fn divide(n:i64)->i64{return 1/n}
+const ready=comptime first()
+const failed=comptime divide(0)
+print(ready,failed)

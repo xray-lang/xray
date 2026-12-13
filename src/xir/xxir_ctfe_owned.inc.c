@@ -30,7 +30,6 @@ typedef struct CtfeOwnedState {
     CtfeTypeInfo *type_info;
     uint64_t frame_spare,loan_base;
     uint64_t *loan_bytes;
-    XrXirFaultDetail fault;
     struct CtfeCallFrame *activation;
     const XrXirArtifact *artifact;
     struct CtfeOwnedState *identity;
@@ -66,13 +65,13 @@ static XrXirCtfeStatus ctfe_value_status(XrXirValueStatus status) {
         status==XR_XIR_VALUE_LIMIT?XR_XIR_CTFE_FRAME_LIMIT:
         status==XR_XIR_VALUE_UNSUPPORTED?XR_XIR_CTFE_NOT_SUPPORTED:XR_XIR_CTFE_BAD_ARTIFACT;
 }
-static XrXirCtfeStatus ctfe_bounds_fault(CtfeOwnedState *state,XrXirFaultDetail fault) {
+static XrXirCtfeStatus ctfe_bounds_fault(XrXirFaultDetail fault) {
     if (!xr_xir_fault_bounds_valid(fault)) return XR_XIR_CTFE_BAD_ARTIFACT;
-    state->fault=fault;return XR_XIR_CTFE_BOUNDS;
+    return XR_XIR_CTFE_BOUNDS;
 }
 static bool ctfe_cell_type(const XrXirTypes *types,XrXirType type) {
     XrXirType element=xr_xir_cell_element(types,type);
-    return xr_xir_type_is_cell(types,type) && (element==XR_XIR_ERROR || element==XR_XIR_PANIC_INFO ||
+    return xr_xir_type_is_cell(types,type) && (element==XR_XIR_ERROR ||
         element==XR_XIR_JSON_VALUE || ctfe_result_type(element) || xr_xir_type_is_fixed_array(types,element) ||
         ctfe_execution_node(types,element,true));
 }
@@ -85,10 +84,6 @@ static bool ctfe_storage_instruction(const XrXirModule *module,const XrXirFuncti
         op->op==XR_XIR_CALL || op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_CELL_READ || op->op==XR_XIR_TUPLE_FIELD || op->op==XR_XIR_ARRAY_GET ||
         op->op==XR_XIR_NULLABLE_UNWRAP || op->op==XR_XIR_ENUM_GET || op->op==XR_XIR_STRUCT_GET || op->op==XR_XIR_FIELD_PLACE || op->op==XR_XIR_PLACE_READ || op->op==XR_XIR_PHI ||
         op->op==XR_XIR_LOCAL_UNINIT || op->op==XR_XIR_OWNED_LOCAL_NEW || op->op==XR_XIR_OWNED_LOCAL_READ || op->op==XR_XIR_OWNED_RETAIN;
-    if (op->type==XR_XIR_PANIC_INFO) return op->op==XR_XIR_PANIC_CATCH || op->op==XR_XIR_CALL || op->op==XR_XIR_CALL_INDIRECT ||
-        op->op==XR_XIR_PHI || op->op==XR_XIR_LOCAL_UNINIT || op->op==XR_XIR_OWNED_LOCAL_NEW || op->op==XR_XIR_OWNED_LOCAL_READ ||
-        op->op==XR_XIR_OWNED_RETAIN || op->op==XR_XIR_CELL_READ || op->op==XR_XIR_TUPLE_FIELD || op->op==XR_XIR_NULLABLE_UNWRAP ||
-        op->op==XR_XIR_ENUM_GET || op->op==XR_XIR_STRUCT_GET || op->op==XR_XIR_ARRAY_GET;
     if (op->type==XR_XIR_ERROR) return op->op==XR_XIR_ERROR_ERASE || op->op==XR_XIR_INVOKE_ERROR || op->op==XR_XIR_CALL ||
         op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_PHI || op->op==XR_XIR_LOCAL_UNINIT || op->op==XR_XIR_OWNED_LOCAL_NEW ||
         op->op==XR_XIR_OWNED_LOCAL_READ || op->op==XR_XIR_OWNED_RETAIN || op->op==XR_XIR_CELL_READ ||
@@ -112,12 +107,12 @@ static bool ctfe_storage_instruction(const XrXirModule *module,const XrXirFuncti
         op->op==XR_XIR_ENUM_GET || op->op==XR_XIR_STRUCT_GET || op->op==XR_XIR_ARRAY_GET ||
         op->op==XR_XIR_PHI || op->op==XR_XIR_LOCAL_UNINIT || op->op==XR_XIR_OWNED_LOCAL_NEW ||
         op->op==XR_XIR_OWNED_LOCAL_READ || op->op==XR_XIR_OWNED_LOCAL_WRITE || op->op==XR_XIR_OWNED_RETAIN;
-    if (ctfe_composite_node(module->types,op->type)) return op->op==XR_XIR_PANIC_REPLACED_ERROR || op->op==XR_XIR_CLASS_GET || op->op==XR_XIR_ERROR_NARROW || op->op==XR_XIR_STRUCT_NEW || op->op==XR_XIR_STRUCT_GET || op->op==XR_XIR_ENUM_NEW || op->op==XR_XIR_ENUM_GET || op->op==XR_XIR_TUPLE_NEW ||
+    if (ctfe_composite_node(module->types,op->type)) return op->op==XR_XIR_CLASS_GET || op->op==XR_XIR_ERROR_NARROW || op->op==XR_XIR_STRUCT_NEW || op->op==XR_XIR_STRUCT_GET || op->op==XR_XIR_ENUM_NEW || op->op==XR_XIR_ENUM_GET || op->op==XR_XIR_TUPLE_NEW ||
         op->op==XR_XIR_NULLABLE_NONE || op->op==XR_XIR_NULLABLE_SOME || op->op==XR_XIR_NULLABLE_UNWRAP || op->op==XR_XIR_ARRAY_NEW || op->op==XR_XIR_ARRAY_REPEAT || op->op==XR_XIR_STRING_COPY_BYTES || op->op==XR_XIR_I64_TRY_PARSE || op->op==XR_XIR_F64_TRY_PARSE || op->op==XR_XIR_BOOL_TRY_PARSE ||
         op->op==XR_XIR_ARRAY_WITH_CAPACITY || op->op==XR_XIR_ARRAY_RESERVE || op->op==XR_XIR_ARRAY_GET || op->op==XR_XIR_CELL_PLACE || op->op==XR_XIR_INDEX_PLACE || op->op==XR_XIR_FIELD_PLACE || op->op==XR_XIR_PLACE_READ ||
         op->op==XR_XIR_TUPLE_FIELD || op->op==XR_XIR_CALL || op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_PHI || op->op==XR_XIR_LOCAL_UNINIT ||
         op->op==XR_XIR_OWNED_LOCAL_NEW || op->op==XR_XIR_OWNED_LOCAL_READ || op->op==XR_XIR_OWNED_RETAIN;
-    if (op->type==XR_XIR_STRING) return op->op==XR_XIR_CLASS_GET || op->op==XR_XIR_PANIC_MESSAGE || op->op==XR_XIR_STRUCT_GET || op->op==XR_XIR_ENUM_GET || op->op==XR_XIR_CELL_PLACE || op->op==XR_XIR_FIELD_PLACE || op->op==XR_XIR_CONST_STRING || op->op==XR_XIR_CONCAT_STRING || op->op==XR_XIR_TO_STRING ||
+    if (op->type==XR_XIR_STRING) return op->op==XR_XIR_CLASS_GET || op->op==XR_XIR_STRUCT_GET || op->op==XR_XIR_ENUM_GET || op->op==XR_XIR_CELL_PLACE || op->op==XR_XIR_FIELD_PLACE || op->op==XR_XIR_CONST_STRING || op->op==XR_XIR_CONCAT_STRING || op->op==XR_XIR_TO_STRING ||
         op->op==XR_XIR_STRING_REPLACE ||
         (op->op==XR_XIR_CALL_INTRINSIC && xr_xir_intrinsic(op->immediate) &&
             xr_xir_intrinsic(op->immediate)->ctfe && xr_xir_intrinsic(op->immediate)->member->result==XR_NATIVE_TERM_STRING &&
@@ -197,7 +192,7 @@ static XrXirCtfeStatus ctfe_cell_step(ScalarRun *run,uint32_t *cursor,CtfeOwnedS
         XrXirValuePath empty={0};XrXirFaultDetail fault={0};
         status=op->op==XR_XIR_CELL_READ?xr_xir_cell_authorized_path_read(&cell,&state->authority,&empty,&admission,&result,&fault):
             xr_xir_cell_authorized_path_write(&cell,&state->authority,&empty,&value,&admission,&fault);
-        if (status==XR_XIR_VALUE_BOUNDS) return ctfe_bounds_fault(state,fault);
+        if (status==XR_XIR_VALUE_BOUNDS) return ctfe_bounds_fault(fault);
     } else status=create?xr_xir_cell_new(state->domain,state->arena,type,&value,&admission,&result):
         op->op==XR_XIR_CELL_READ?xr_xir_cell_authorized_read(&cell,&state->authority,&result):
         xr_xir_cell_authorized_write(&cell,&state->authority,&value,&admission);
@@ -218,7 +213,6 @@ static const XrXirNominalVariant *ctfe_enum_variant_info(const XrXirTypes *types
 #include "xxir_ctfe_nullable.inc.c"
 #include "xxir_ctfe_nominal.inc.c"
 #include "xxir_ctfe_error_value.inc.c"
-#include "xxir_ctfe_panic_value.inc.c"
 #include "xxir_ctfe_class.inc.c"
 #include "xxir_ctfe_array.inc.c"
 #include "xxir_ctfe_path.inc.c"

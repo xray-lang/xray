@@ -28,7 +28,6 @@ typedef struct CtfeCallFrame {
     bool loans_committed,cleanup,invoked;
     uint8_t exit_kind;
     XrXirValue returned;
-    XrXirPanicPayload panic;
     VmState state;
     ScalarRun run;
 } CtfeCallFrame;
@@ -73,15 +72,14 @@ static XrXirCtfeStatus ctfe_call_body_admit(const XrXirArtifact *artifact,uint32
         admitted=ctfe_body_type_admit(artifact,body->parameters[a],true,summaries);
         if (admitted!=XR_XIR_CTFE_OK) return admitted;
     }
-    for (uint32_t b=0;b<body->block_count;++b) {
-
-    }
+    for (uint32_t b=0;b<body->block_count;++b)
+        if (body->blocks[b].panic) return XR_XIR_CTFE_NOT_SUPPORTED;
     for (uint32_t i=0;i<body->instruction_count;++i) {
 
         const XrXirInstruction *op=&body->instructions[i];
         admitted=ctfe_tuple_instruction_admit(artifact,body,op,summaries);
         if (admitted!=XR_XIR_CTFE_OK) return admitted;
-        bool unit=ctfe_unit_result(op->op) || (op->op==XR_XIR_PANIC_CATCH && op->type==XR_XIR_UNIT) ||
+        bool unit=ctfe_unit_result(op->op) ||
             ((op->op==XR_XIR_CALL || op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_INVOKE || op->op==XR_XIR_INVOKE_INDIRECT || op->op==XR_XIR_INVOKE_RESULT || op->op==XR_XIR_CELL_READ || op->op==XR_XIR_TUPLE_FIELD || op->op==XR_XIR_NULLABLE_UNWRAP) && op->type==XR_XIR_UNIT);
         if (!ctfe_storage_instruction(module,body,op) || (unit && op->type!=XR_XIR_UNIT) ||
             (!unit && op->type==XR_XIR_UNIT))
@@ -325,7 +323,6 @@ static XrXirCtfeStatus ctfe_call_enter(CtfeCallExecution *execution,
 }
 
 #include "xxir_ctfe_error_flow.inc.c"
-#include "xxir_ctfe_panic_flow.inc.c"
 
 static XrXirCtfeStatus ctfe_call_return(CtfeCallExecution *execution,
     const XrXirValue *value,XrXirValue *output) {
@@ -392,15 +389,11 @@ static XrXirCtfeStatus ctfe_call_execute(CtfeCallExecution *execution,XrXirValue
                 return status;
             continue;
         }
-        uint32_t at=frame->state.instruction;execution->owned.fault=(XrXirFaultDetail){0};
         XirScalarCoreAction action={0};
         XrXirCtfeStatus stepped=native?ctfe_native_callable_step(execution,&action):ctfe_call_step(execution,&action);
-        if (stepped!=XR_XIR_CTFE_OK) {
-            XrXirCtfeStatus caught=ctfe_panic_fault(execution,stepped,at);
-            if (caught != XR_XIR_CTFE_OK)
-                return caught;
-            continue;
-        }
+        /* A fault ends evaluation at the first failing operation. The caller
+         * retires compiler frames and loans without running guest cleanup. */
+        if (stepped!=XR_XIR_CTFE_OK) return stepped;
         if (action.kind==XIR_SCALAR_RETURN) {
             if (frame->state.frontier) {
                 XrXirCtfeStatus status=ctfe_value_graph_admit(run,&execution->owned,&action.value);

@@ -1,0 +1,7 @@
+enum ProbeError { Bad { message: string, number: i64 } }
+fn number(ok: bool) throws(ProbeError) -> i64 {
+    if (ok) { return 17 }
+    throw ProbeError.Bad { message: "é\0界", number: 23 }
+}
+const folded = comptime try! number(false)
+print(folded)

@@ -1,22 +1,62 @@
 {
   "plain": {
-    "exit": 0,
-    "stdout": "420\n",
-    "stderr": ""
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] Failure.Bad\n"
   },
   "optional": {
-    "exit": 0,
-    "stdout": "420\n",
-    "stderr": ""
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] Failure.Bad\n"
   },
   "owned": {
     "exit": 0,
-    "stdout": "true\ntrue\n420\ntrue\n420\n42\ntrue\n446\n",
+    "stdout": "true\n42\n",
     "stderr": ""
   },
   "fatal": {
-    "exit": 70,
-    "stdout": "true\ntrue\n420\ntrue\n420\n42\ntrue\n446\n",
-    "stderr": "[Fatal Cleanup] E0421: modulo by zero\n[Prior Panic] E0420: division by zero\n"
+    "exit": 1,
+    "stdout": "true\n42\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "fatal446": {
+    "exit": 1,
+    "stdout": "true\n42\n",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Failure.Bad(\"prior é\u0000界\", 47)\n"
+  },
+  "returned": {
+    "exit": 1,
+    "stdout": "true\n42\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "singleError": {
+    "exit": 1,
+    "stdout": "true\n42\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] Failure.Bad(\"old é\u0000界\", 23)\n"
+  },
+  "single446": {
+    "exit": 1,
+    "stdout": "true\n42\n",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Failure.Bad(\"new é\u0000界\", 31)\n[Replaced Error] Failure.Bad(\"old é\u0000界\", 23)\n"
+  },
+  "ordinaryTask": {
+    "exit": 1,
+    "stdout": "true\n42\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] Failure.Bad(\"old é\u0000界\", 23)\n"
+  },
+  "fatalTask": {
+    "exit": 1,
+    "stdout": "true\n42\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "unsafeOrdinary": {
+    "exit": 1,
+    "stdout": "true\n42\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] UnsafeFailure.Empty\n"
+  },
+  "unsafeTask": {
+    "exit": 1,
+    "stdout": "true\n42\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] UnsafeFailure.Empty\n"
   }
 }

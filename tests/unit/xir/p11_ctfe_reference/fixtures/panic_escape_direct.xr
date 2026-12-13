@@ -1,2 +1,2 @@
-fn unhandled()->i64{try{defer{assert(false,"escaped")};return 42}catch panic{return 0}}
+fn unhandled()->i64{defer{assert(false,"escaped")};return 42}
 export fn run()->i64{return unhandled()}

@@ -20,8 +20,7 @@ def main():
     fixtures = root/'tests/unit/xir/p11_ctfe_reference/fixtures'
     complete = (root/'tests/unit/xir/ctfe_cleanup/cleanup_owned.xr').read_bytes()
     assert complete.startswith((fixtures/'cleanup_replaced_owned.xr').read_bytes())
-    expected = ('true\ntrue\n420\ntrue\n420\n42\ntrue\n446\n42\n'
-                'try! failed: Failure.Bad("new é\0界", 31)\n42\n42\n42\n42\n42\n').encode()
+    expected = 'true\n42\n42\nreceived new é\0界\n42\n42\n42\n'.encode()
     evidence = args.evidence.resolve() if args.evidence else None
     if evidence:
         evidence.mkdir(parents=True, exist_ok=False)
@@ -30,7 +29,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='xray-ctfe-cleanup-') as temporary:
         directory = Path(temporary)
 
-        def command(label, argv, output=b'', exit_code=0, rejected=False):
+        def command(label, argv, output=b'', exit_code=0, diagnostic=b''):
             with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
                 code = run_child(list(map(str, argv)), cwd=directory, env=environment,
                                  stdout=stdout, stderr=stderr, timeout=120)
@@ -46,13 +45,29 @@ def main():
                 (evidence/(label+'.stderr')).write_bytes(errors)
                 (evidence/'commands.json').write_text(json.dumps(records, indent=2)+'\n')
             assert code == exit_code and actual == output, (label, code, actual, errors)
-            assert b'comptime panic escaped defer cleanup' in errors if rejected else not errors, (label, errors)
+            assert errors == diagnostic, (label, errors, diagnostic)
 
-        original = directory/'original.xr'
-        original.write_bytes((fixtures/'panic_cleanup_escape.xr').read_bytes()+
-                             b'\nconst value = comptime answer()\nprint(value)\n')
-        command('original-check', [binary, 'check', original])
-        command('original-run', [binary, 'run', original], b'0\n')
+        def reject(name, contents, function, reason):
+            source = directory/(name+'.xr')
+            prefix = contents+b'\n'
+            source.write_bytes(prefix+f'const denied = comptime {function}()\n'.encode())
+            line = prefix.count(b'\n') + 1
+            message = f'{source}:{line}:16: error: comptime {reason}\n'.encode()
+            command(name, [binary, 'check', source], exit_code=1, diagnostic=message)
+
+        for name, function, reason in (
+            ('panic_cleanup_escape', 'answer', 'division by zero'),
+            ('panic_escape_direct', 'unhandled', 'assertion failed'),
+            ('panic_owning_direct', 'unhandled', 'assertion failed'),
+            ('panic_direct', 'unhandled', 'division by zero'),
+            ('try_assert_owned', 'raw', 'forced try raised panic'),
+            ('panic_abort_direct', 'run', 'division by zero'),
+        ):
+            reject(name, (fixtures/(name+'.xr')).read_bytes(), function, reason)
+        for name in ('ctfeDouble', 'ctfeLexicalInside', 'ctfeLexicalOutside', 'ctfeReplace', 'returned'):
+            reject(name, complete, name, 'division by zero')
+        for name in ('ctfeDouble446', 'ctfeReplace446'):
+            reject(name, complete, name, 'forced try raised panic')
         source = directory/'owned.xr'
         source.write_bytes(complete)
         command('owned-check', [binary, 'check', source])
@@ -65,15 +80,12 @@ def main():
         command('owned-build', [binary, 'build', source, '--toolchain', 'msvc', '-o', native],
                 ('Built: '+str(native)+'\n').encode())
         command('owned-native', [native], expected)
-        for name in ('ctfeDouble', 'ctfeDouble446'):
-            source.write_bytes(complete+f'\nconst denied = comptime {name}()\n'.encode())
-            command(name, [binary, 'check', source], exit_code=1, rejected=True)
         if evidence:
             (evidence/'owned.xr').write_bytes(complete)
             (evidence/'owned.c').write_bytes(generated.read_bytes())
             (evidence/'summary.json').write_text(json.dumps(dict(state='PASS', commands=len(records),
                 source_bytes=len(complete), source_sha256=hashlib.sha256(complete).hexdigest()), indent=2)+'\n')
-    print('CTFE cleanup original/full source: VM, verified C, MSVC native and double-failure refusal PASS')
+    print('CTFE first-fault diagnostics, business cleanup and owned messages in VM and native code PASS')
 
 
 if __name__ == '__main__':

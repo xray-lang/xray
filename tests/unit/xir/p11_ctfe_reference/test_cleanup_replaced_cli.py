@@ -43,21 +43,25 @@ def main():
             check('generated native', [str(args.native_driver.resolve())], oracle['owned'])
             return
         binary = str(args.binary.resolve())
-        for name in ('plain', 'optional', 'owned', 'fatal'):
+        for name, expected in oracle.items():
             source = fixtures/f'cleanup_replaced_{name}.xr'
-            if name == 'fatal':
-                source = directory/'fatal.xr'
-                source.write_bytes((fixtures/'cleanup_replaced_owned.xr').read_bytes()+b'\nprint(fatalPanic())\n')
+            if name not in ('plain', 'optional', 'owned'):
+                source = directory/(name+'.xr')
+                entry = 'fatalPanic' if name == 'fatal' else name
+                statement = f'print({entry}())'
+                if name in ('singleError', 'single446'):
+                    statement = 'try { '+statement+' } catch (e: Failure) { print("unreached") }'
+                source.write_bytes((fixtures/'cleanup_replaced_owned.xr').read_bytes()+b'\n'+statement.encode()+b'\n')
             executable = directory/(name+'.exe')
-            check(name+' VM', [binary, 'run', str(source)], oracle[name])
+            check(name+' VM', [binary, 'run', str(source)], expected)
             check(name+' build', [binary, 'build', str(source), '-o', str(executable)],
                   dict(exit=0, stdout='Built: '+str(executable)+'\n', stderr=''))
             assert executable.is_file()
-            check(name+' native', [str(executable)], oracle[name])
+            check(name+' native', [str(executable)], expected)
             if evidence:
                 shutil.copyfile(source, evidence/(name+'.xr'))
                 shutil.copyfile(executable, evidence/(name+'.exe'))
-    print('Actual cleanup VM/build/native raw outputs and outermost fatal70 passed')
+    print('VM and native cleanup, fatal panic, replaced errors and task exits passed')
 
 
 if __name__ == '__main__':

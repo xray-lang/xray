@@ -1,2 +1,2 @@
-fn answer()->i64{var x=40;try{defer{x=x+2};return 1/0}catch panic{return x}}
+fn answer()->i64{var x=40;defer{x=x+2};return 1/0}
 export fn run()->i64{return comptime answer()}
