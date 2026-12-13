@@ -86,6 +86,25 @@ def serve(peer, outcomes):
             sock.sendall(b"\x09\x81\x82abcd\x09\x0b")
             assert control(sock, 8, False)[:2] == b"\x03\xe8"
             outcomes.append(1000)
+        with peer.accept()[0] as sock:
+            sock.settimeout(8)
+            # Each application ping opens the next batch. Split the next
+            # header or payload across batches, including the upgrade.
+            wire = b"".join(bytes((130, 1, i)) for i in range(192))
+            start = 4
+            upgrade(sock, first=wire[:start])
+            for end in (65 * 3 + 2, 129 * 3 + 1, len(wire)):
+                assert control(sock, 9, True) == b""
+                sock.sendall(wire[start:end])
+                start = end
+            assert control(sock, 8, True)[:2] == b"\x03\xe8"
+            outcomes.append(1000)
+        with peer.accept()[0] as sock:
+            sock.settimeout(8)
+            assert control(sock, 9, False) == b""
+            sock.sendall(b"\x82abcd\x0e\x09")
+            assert control(sock, 8, False)[:2] == b"\x03\xe8"
+            outcomes.append(1000)
         for expected in (1002, 1009):
             with peer.accept()[0] as sock:
                 sock.settimeout(8)
@@ -127,7 +146,7 @@ def main():
             server.start()
             result = run_product(command, workspace, env)
             server.join(12)
-            assert outcomes == [1000] * 5 + [1002, 1009, 1000, 1002, 1009, 1009, 1002, 1000, 1002], outcomes
+            assert outcomes == [1000] * 7 + [1002, 1009, 1000, 1002, 1009, 1009, 1002, 1000, 1002], outcomes
             expected = (b"0 255\nab\ncd\nef\ngh\nok\nhi\n"
                         b"protocol error\nmessage too large\n"
                         b"ok\nprotocol error\nmessage too large\nmessage too large\n"
