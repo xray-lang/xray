@@ -425,7 +425,7 @@ target_link_libraries(test_native_runtime_duplicate PRIVATE xray_native_runtime)
 
 add_test(NAME native_runtime_failure_symbols
     COMMAND ${XRAY_PYTHON} -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/check_failure_symbols.py"
-        "$<TARGET_FILE:xray_native_runtime>" "$<TARGET_FILE:xray>"
+        "$<TARGET_FILE:xray_native_runtime>" "${_native_link_archive}" "$<TARGET_FILE:xray>"
         "${CMAKE_CURRENT_BINARY_DIR}/results-failure-symbols")
 set_tests_properties(native_runtime_failure_symbols PROPERTIES LABELS "unit;native-runtime;ownership" TIMEOUT 200)
 

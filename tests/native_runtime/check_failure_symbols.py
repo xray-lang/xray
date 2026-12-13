@@ -42,12 +42,15 @@ def inspect(path, archive, logs):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("bootstrap", type=Path)
     parser.add_argument("archive", type=Path)
     parser.add_argument("cli", type=Path)
     parser.add_argument("logs", type=Path)
     args = parser.parse_args()
     args.logs.mkdir(parents=True, exist_ok=True)
     failures = inspect(args.archive, True, args.logs) + inspect(args.cli, False, args.logs)
+    if args.bootstrap.resolve() != args.archive.resolve():
+        failures.extend(inspect(args.bootstrap, True, args.logs))
     root = Path(__file__).resolve().parents[2]
     for directory in ("src", "include"):
         for path in sorted((root / directory).rglob("*")):
@@ -55,7 +58,7 @@ def main():
                 failures.append(str(path.relative_to(root)))
     if failures:
         raise SystemExit("unexpected nonlocal jumps\n" + "\n".join(failures))
-    print(f"Verified sources and undefined symbols in {args.archive} and {args.cli}")
+    print(f"Verified sources and undefined symbols in {args.bootstrap}, {args.archive} and {args.cli}")
 
 
 if __name__ == "__main__":
