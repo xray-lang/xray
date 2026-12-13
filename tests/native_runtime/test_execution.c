@@ -917,7 +917,7 @@ static void native_unit_guard_root(void *data) {
     CHECK(xrt_value_frame_root_bind(previous) == &foreign);
     if (!managed_ok(xrt_managed_root_destroy(&foreign))) return;
     XrtManagedFrameLocations restored = {0};
-    if (!managed_ok(xrt_managed_frame_resume(root, &parked, &restored))) return;
+    xrt_managed_frame_resume(root, &parked, &restored);
     CHECK(restored.frame == frame && !parked);
     NativeUnitGuardProbe probe = {.release={instance, &image, 3, 0}};
     const XrtBillingStats before = xrt_billing_owner_stats(billing);
@@ -3714,7 +3714,7 @@ static XrtTaskStep resume_bound_pipe_read(void *context, XrtTaskResult wake) {
     if (operation->wait.ready) return (XrtTaskStep){.wait_for=operation->wait.ready,
         .resume=resume_bound_pipe_read, .frame=operation, .drop_frame=drop_bound_pipe_read};
     XrtManagedFrameLocations locations = {0};
-    if (!managed_ok(xrt_managed_frame_resume(operation->root, &operation->parked, &locations))) return (XrtTaskStep){.failed=true};
+    xrt_managed_frame_resume(operation->root, &operation->parked, &locations);
     CHECK(!xrt_native_pipe_read_finish(&operation->wait, 1));
     CHECK(xrt_exec_current()->status != XRT_STATUS_OK && !operation->wait.request &&
         !operation->wait.ready && !*(uint8_t *)locations.payload);

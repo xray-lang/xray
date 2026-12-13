@@ -2329,54 +2329,37 @@ XR_UNUSED static bool task_nullable_kind(XrtTaskResultKind kind) {
 XRAY_API uint8_t xrt_native_task_result_status(XrtTaskResult result,uint32_t source) {
     return (uint8_t)xrt_task_result_fail(xrt_exec_current(),result,source);
 }
-/* A nullable class result lands in the receiving home of the generated frame:
- * its owner is staged in the temporary slot and published with its presence. */
-static void task_receive_nullable(XrtTaskResult result, bool borrowed, XrtTaskResultKind expected,
-    const XrtValueImage *image, uint32_t type, const XrtValuePlan *bound,
-    const XrtNativeFileResult *output, size_t temporary_owner_offset, uint32_t source) {
+/* Produce a complete owner before replacing anything in the receiving
+ * activation. The scheduler still owns a borrowed result until observation
+ * ends, so its reference must be acquired before retiring that observation. */
+static XrtManagedHeader *task_receive_nullable(XrtTaskResult result, bool borrowed, XrtTaskResultKind expected,
+    const XrtValueImage *image, uint32_t type, const XrtValuePlan *bound, const XrtManagedHeader *previous,
+    uint32_t source) {
     XrtManagedHeader *owner = !borrowed && xrt_task_managed_kind(result.kind) ? result.managed : NULL;
     if (result.kind != expected || result.failure) {
         xrt_managed_drop(owner);
         if (!xrt_native_task_result_status(result, source))
             (void)xrt_fail_managed(xrt_exec_current(), XRT_MANAGED_ARGUMENT, source);
-        return;
+        return NULL;
     }
-    XrtValueRoot *values = xrt_value_root_active();
-    XrtManagedRoot *root = bound && output ? xrt_managed_frame_root(output->frame) :
-        xrt_native_values_existing_root(values);
-    XrtManagedStatus status = XRT_MANAGED_ARGUMENT;
-    XrtHostNullablePlaces places = {0};
-    if (root && output && task_result_shape(&result)) {
-        const XrtHostNullableSlots slots = {output->frame, output->destination, output->temporary,
-            output->offset, temporary_owner_offset};
-        status = xrt_host_nullable_prepare(&slots, root, &places);
-        if (status == XRT_MANAGED_OK && expected != XRT_TASK_NULLABLE_ARRAY_U8) {
-            const XrtValuePlan *plan = bound;
-            if (!plan) status = xrt_native_values_optional_element(values, image, type, &plan);
-            if (status == XRT_MANAGED_OK &&
-                (!(expected == XRT_TASK_NULLABLE_EXEC_RESULT ? xrt_exec_result_class_plan(plan) :
-                    xrt_capture_result_class_plan(plan)) ||
-                (result.managed && !xrt_class_backing_matches(result.managed, plan)) ||
-                (places.current && !xrt_class_backing_matches(places.current, plan))))
-                status = XRT_MANAGED_ARGUMENT;
-        } else if (status == XRT_MANAGED_OK && places.current &&
-            !xrt_backing_array_matches(places.current, XRT_BACKING_ARRAY_U8)) status = XRT_MANAGED_ARGUMENT;
-    }
+    const XrtValuePlan *plan = bound;
+    XrtManagedStatus status = task_result_shape(&result) ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
+    if (status == XRT_MANAGED_OK && !plan)
+        status = xrt_native_values_optional_element(xrt_value_root_active(), image, type, &plan);
+    if (status == XRT_MANAGED_OK &&
+        (!(expected == XRT_TASK_NULLABLE_EXEC_RESULT ? xrt_exec_result_class_plan(plan) :
+            xrt_capture_result_class_plan(plan)) ||
+        (result.managed && !xrt_class_backing_matches(result.managed, plan)) ||
+        (previous && !xrt_class_backing_matches(previous, plan))))
+        status = XRT_MANAGED_ARGUMENT;
     if (status == XRT_MANAGED_OK && result.managed && borrowed) {
         if (xrt_managed_retain(result.managed)) owner = result.managed;
         else status = XRT_MANAGED_REFCOUNT;
     }
-    bool staged = false;
-    if (status == XRT_MANAGED_OK && owner) {
-        status = xrt_managed_slot_replace(places.temporary.frame, places.temporary.slot, &owner);
-        staged = status == XRT_MANAGED_OK;
-    }
-    if (status == XRT_MANAGED_OK) status = xrt_host_nullable_publish(&places, staged);
-    if (status != XRT_MANAGED_OK && staged)
-        XR_CHECK(xrt_managed_slot_drop(places.temporary.frame, places.temporary.slot) == XRT_MANAGED_OK,
-            "failed nullable result publication retires its staged owner");
+    if (status == XRT_MANAGED_OK) return owner;
     xrt_managed_drop(owner);
-    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, source);
+    (void)xrt_fail_managed(xrt_exec_current(), status, source);
+    return NULL;
 }
 /* A managed result has the awaited kind and its exact backing. A nullable
  * result arrives only through its receiving entry. */
@@ -2400,17 +2383,13 @@ XRAY_API XrtManagedHeader *xrt_native_task_copy_managed(XrtTaskResult result, Xr
     (void)xrt_fail_managed(xrt_exec_current(), XRT_MANAGED_REFCOUNT, source);
     return NULL;
 }
-XRAY_API void xrt_native_task_receive_nullable_capture(XrtTaskResult result, bool borrowed,
-    const XrtValueImage *image, uint32_t type, const XrtNativeFileResult *output,
-    size_t temporary_owner_offset, uint32_t source) {
-    task_receive_nullable(result, borrowed, XRT_TASK_NULLABLE_CAPTURE, image, type, NULL,
-        output, temporary_owner_offset, source);
+XRAY_API XrtManagedHeader *xrt_native_task_receive_nullable_capture(XrtTaskResult result, bool borrowed,
+    const XrtValueImage *image, uint32_t type, const XrtManagedHeader *previous, uint32_t source) {
+    return task_receive_nullable(result, borrowed, XRT_TASK_NULLABLE_CAPTURE, image, type, NULL, previous, source);
 }
-XRAY_API void xrt_native_task_receive_exec_result(XrtTaskResult result, bool borrowed,
-    const XrtValueImage *image, uint32_t type, const XrtNativeFileResult *output,
-    size_t temporary_owner_offset, uint32_t source) {
-    task_receive_nullable(result, borrowed, XRT_TASK_NULLABLE_EXEC_RESULT, image, type, NULL,
-        output, temporary_owner_offset, source);
+XRAY_API XrtManagedHeader *xrt_native_task_receive_exec_result(XrtTaskResult result, bool borrowed,
+    const XrtValueImage *image, uint32_t type, const XrtManagedHeader *previous, uint32_t source) {
+    return task_receive_nullable(result, borrowed, XRT_TASK_NULLABLE_EXEC_RESULT, image, type, NULL, previous, source);
 }
 /* The byte Array a resumable call produced, or NULL for None. A failed
  * result records its failure and returns NULL; an owned result it drops. */

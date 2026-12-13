@@ -13,7 +13,7 @@
 #include "os/os_thread.h"
 
 XR_FUNC bool xrt_native_scope_finish_capture_plan(XrtTaskScope *, uint32_t slot, XrtTaskResult, const XrtValuePlan *,
-    const struct XrtNativeFileResult *, size_t temporary_owner_offset, uint32_t source_id);
+    const XrtManagedHeader *previous, XrtManagedHeader **empty, uint32_t source_id);
 
 typedef struct XrtTask XrtTask;
 /* Padding that keeps a field written by one set of threads off the cache

@@ -332,18 +332,15 @@ XRAY_API XrtManagedHeader *xrt_native_task_copy_managed(XrtTaskResult, XrtTaskRe
  * result is recorded on the execution and leaves the home alone. */
 XRAY_API XrtManagedHeader *xrt_native_task_receive_nullable_bytes(XrtTaskResult, bool borrowed,
     uint32_t source_id);
-struct XrtNativeFileResult;
-/* A capture or exec result lands in the caller's staged nullable slot, which
- * remains separate from its current result. */
-XRAY_API void xrt_native_task_receive_nullable_capture(XrtTaskResult, bool borrowed,
-    const struct XrtValueImage *, uint32_t type, const struct XrtNativeFileResult *,
-    size_t temporary_owner_offset, uint32_t source_id);
-XRAY_API void xrt_native_task_receive_exec_result(XrtTaskResult, bool borrowed,
-    const struct XrtValueImage *, uint32_t type, const struct XrtNativeFileResult *,
-    size_t temporary_owner_offset, uint32_t source_id);
+/* Return one owner or NULL for None. The previous value is borrowed for
+ * backing validation only. A failed receive leaves it untouched. */
+XRAY_API XrtManagedHeader *xrt_native_task_receive_nullable_capture(XrtTaskResult, bool borrowed,
+    const struct XrtValueImage *, uint32_t type, const XrtManagedHeader *previous, uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_task_receive_exec_result(XrtTaskResult, bool borrowed,
+    const struct XrtValueImage *, uint32_t type, const XrtManagedHeader *previous, uint32_t source_id);
 XRAY_API bool xrt_native_scope_finish_capture(XrtTaskScope *, uint32_t slot, XrtTaskResult,
-    const struct XrtValueImage *, uint32_t type, const struct XrtNativeFileResult *,
-    size_t temporary_owner_offset, uint32_t source_id);
+    const struct XrtValueImage *, uint32_t type, const XrtManagedHeader *previous, XrtManagedHeader **empty,
+    uint32_t source_id);
 /* Allocate a zeroed continuation in the current execution. An empty output
  * remains empty on failure so its caller can finish lexical cleanup. */
 XRAY_API XrtManagedStatus xrt_native_task_frame_allocate_checked(size_t size, void **empty);

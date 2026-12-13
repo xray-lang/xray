@@ -812,18 +812,17 @@ static void c_nullable_destination(LirC *c, uint32_t value, uint32_t site) {
         home->temporary_offset + optional->nullable_payload, site);
 }
 
-static void c_task_nullable_destination(LirC *c, uint32_t value, bool borrowed, bool class_result, uint32_t site) {
-    c_text(c, borrowed ? ", true" : ", false");
-    if (class_result) c_format(c, ", &xrl_value_image, %u", c->homes->values[value].type);
-    c_nullable_destination(c, value, site);
-}
-
-/* Closes a receive opened with c_nullable_home_open; the producer returns the
- * byte Array or NULL for None. */
-static void c_task_nullable_bytes_destination(LirC *c, uint32_t value, bool borrowed, uint32_t site) {
-    c_format(c, borrowed ? ", true, %u);\n" : ", false, %u);\n", site);
-    c_status_leave(c, "      ");
-    c_nullable_home_close(c, value);
+/* A result is installed only after the receive (and any consuming await)
+ * has succeeded. Class results also validate the previous backing. */
+static void c_task_nullable_receive(LirC *c, uint32_t value, const char *receive, const char *result,
+    bool borrowed, bool class_result, uint32_t site) {
+    c_nullable_home_open(c);
+    c_format(c, "%s(%s, %s", receive, result, borrowed ? "true" : "false");
+    if (class_result) {
+        c_format(c, ", &xrl_value_image, %u, *", c->homes->values[value].type);
+        c_frame_owner(c, c->homes->values[value].first_owner);
+    }
+    c_format(c, ", %u);\n", site);
 }
 #include "../xir/xxir_prelude_identity.h"
 static bool c_test_deadline_guard(const LirC *c, const XrLirInstructionView *v) {
@@ -3085,10 +3084,10 @@ static void c_task_invoke(LirC *c, const XrLirInstructionView *v) {
         c_format(c, ", %u);\n", site);
         if (dispatch) c_format(c, "    if (%s->status == XRT_STATUS_OK) {\n", c_exec(c));
         else c_status_leave(c, "    ");
-        c_frame_home_replace(c, c->homes->values[normal.parameters[0]].first_owner);
-        c_text(c, "xrl_made);\n    ");
         c_value(c, normal.parameters[0]);
         c_text(c, ".tag = xrl_made != NULL;\n");
+        c_frame_home_replace(c, c->homes->values[normal.parameters[0]].first_owner);
+        c_text(c, "xrl_made);\n");
     } else {
         c_task_error_edge(c, &v->edges[1], result, site);
         if (produced) {
@@ -3652,14 +3651,10 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
                 /* The drive's result is read once no failure is pending. */
                 c_format(c, "), %" PRIu32 ");\n", site);
                 c_root_driven(c, "      ");
-                if (nullable_bytes) {
-                    c_nullable_home_open(c);
-                    c_text(c, "xrt_native_task_receive_nullable_bytes(xrl_driven");
-                    c_task_nullable_bytes_destination(c, v->result, false, site);
-                } else if (receive) {
-                    c_format(c, "    %s(xrl_driven", receive);
-                    c_task_nullable_destination(c, v->result, false, capture || exec_result, site);
+                if (receive) {
+                    c_task_nullable_receive(c, v->result, receive, "xrl_driven", false, capture || exec_result, site);
                     c_status_leave(c, "      ");
+                    c_nullable_home_close(c, v->result);
                 } else if (owner_kind) {
                     c_frame_home_store(c, c->homes->values[v->result].first_owner);
                     c_format(c, "xrt_native_task_take_managed(xrl_driven, %s, %u));\n", owner_kind, site);
@@ -3691,14 +3686,10 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
                 owner_kind ? owner_kind : "XRT_TASK_VALUE");
             c_result_check(c, "    ", guard, "dependency", site);
         }
-        if (nullable_bytes) {
-            c_nullable_home_open(c);
-            c_text(c, "xrt_native_task_receive_nullable_bytes(dependency");
-            c_task_nullable_bytes_destination(c, v->result, false, site);
-        } else if (receive) {
-            c_format(c, "    %s(dependency", receive);
-            c_task_nullable_destination(c, v->result, false, capture || exec_result, site);
-            c_status_leave(c, "    ");
+        if (receive) {
+            c_task_nullable_receive(c, v->result, receive, "dependency", false, capture || exec_result, site);
+            c_status_leave(c, "      ");
+            c_nullable_home_close(c, v->result);
         } else if (owner_kind) {
             c_frame_home_store(c, c->homes->values[v->result].first_owner);
             c_format(c, "xrt_native_task_take_managed(dependency, %s, %u));\n", owner_kind, site);
@@ -3709,14 +3700,10 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         if (owner_kind) {
             c->array_frame_block = 0;
             c_values_ensure(c, site);
-            if (nullable_bytes) {
-                c_nullable_home_open(c);
-                c_text(c, "xrt_native_task_receive_nullable_bytes(dependency");
-                c_task_nullable_bytes_destination(c, v->result, true, site);
-            } else if (receive) {
-                c_format(c, "    %s(dependency", receive);
-                c_task_nullable_destination(c, v->result, true, capture || exec_result, site);
-                c_status_leave(c, "    ");
+            if (receive) {
+                c_task_nullable_receive(c, v->result, receive, "dependency", true, capture || exec_result, site);
+                c_status_leave(c, "      ");
+                c_nullable_home_close(c, v->result);
             } else {
                 c_task_copy_result(c, v->result, owner_kind, site);
             }

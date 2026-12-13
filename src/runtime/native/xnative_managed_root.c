@@ -475,10 +475,10 @@ XRAY_API XrtManagedStatus xrt_managed_frame_suspend(XrtManagedRoot *root, XrtMan
     frame_detach(root, frame, empty);
     return XRT_MANAGED_OK;
 }
-XRAY_API XrtManagedStatus xrt_managed_frame_resume(XrtManagedRoot *root, XrtManagedFrame **owned,
+XRAY_API void xrt_managed_frame_resume(XrtManagedRoot *root, XrtManagedFrame **owned,
     XrtManagedFrameLocations *empty) {
     XRT_PROVEN(xrt_managed_frame_locations_empty(empty), "a resumed frame lends an empty view");
-    return xrt_managed_frame_attach(root, owned, empty);
+    xrt_managed_frame_attach(root, owned, empty);
 }
 XRAY_API XrtManagedStatus xrt_managed_frame_discard(XrtManagedFrame **owned) {
     XRT_PROVEN(owned && *owned && !(*owned)->root, "only a detached frame is discarded");

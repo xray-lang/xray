@@ -121,7 +121,15 @@ static void listener_run(void *context) {
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
 
     probe->armed = probe->stop_at != 0;
-    CHECK(SLOT_INTO(frame, 0, xrt_listener_open(binding, options, 1, &slot_out)) == XRT_MANAGED_OK && !probe->armed);
+    CHECK(SLOT_INTO(frame, 0, xrt_listener_open(binding, options, 1, &slot_out)) == XRT_MANAGED_OK);
+    if (probe->armed) {
+        XrtManagedHeader *unpublished = NULL;
+        CHECK(xrt_exec_current()->status == XRT_STATUS_CANCEL);
+        CHECK(xrt_managed_slot_borrow(frame, 0, &unpublished) == XRT_MANAGED_OK && !unpublished);
+        CHECK(xrt_billing_finalizer_count(billing) == 0);
+        return;
+    }
+    CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
     CHECK(probe->openings == 1 && probe->port && xrt_billing_finalizer_count(billing) == 1);
     XrtManagedHeader *owner = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 0, &owner) == XRT_MANAGED_OK && owner);
@@ -524,7 +532,8 @@ static void accept_task_store(XrtManagedFrame *frame, XrtManagedHeader *made) {
 static XrtTaskStep accept_task_resume(void *context, XrtTaskResult ready) {
     AcceptTaskProbe *probe = context;
     XrtManagedFrameLocations locations = {0};
-    CHECK(xrt_managed_frame_resume(probe->root, &probe->owned, &locations) == XRT_MANAGED_OK);
+    xrt_managed_frame_resume(probe->root, &probe->owned, &locations);
+    CHECK(!probe->owned && locations.frame == probe->frame);
     XrtHostNullableOwner *result = accept_task_row(probe->frame);
     if (probe->mode == ACCEPT_TASK_CANCEL) {
         CHECK(ready.kind == XRT_TASK_CANCELLED && ready.source_id == 1 && !ready.cancel_scope);

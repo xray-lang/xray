@@ -1687,7 +1687,7 @@ static void c_task_held_views(LirC *c, bool restore) {
 }
 
 static void c_task_save_frame_values(LirC *c, uint32_t site, const char *previous);
-static void c_task_resume_homes(LirC *c, uint32_t site);
+static void c_task_resume_homes(LirC *c);
 
 static void c_task_prepare_captures(LirC *, uint32_t site, bool managed, const char *previous);
 
@@ -1751,7 +1751,7 @@ static void c_task_save(LirC *c, uint32_t site) {
 }
 
 static void c_task_restore_values(LirC *c, uint32_t site) {
-    if (c->task_parks_aggregates) { c_task_resume_homes(c, site); return; }
+    if (c->task_parks_aggregates) { c_task_resume_homes(c); return; }
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     bool restored_frame = false;
     for (uint32_t id = 1; id <= f->value_count; ++id) {
@@ -1914,12 +1914,10 @@ static void c_task_save_frame(LirC *c, uint32_t site) {
 
 static void c_task_restore_frame_values(LirC *c);
 
-static void c_task_resume_homes(LirC *c, uint32_t site) {
+static void c_task_resume_homes(LirC *c) {
     c_text(c, "    if (frame->owned) { XrtManagedFrameLocations homes = {0};\n"
         "        xrl_root = frame->root;\n");
-    c_text(c, "        const XrtManagedStatus resume_status = xrt_managed_frame_resume(xrl_root, &frame->owned, &homes);\n");
-    c_text(c, "        if (resume_status != XRT_MANAGED_OK)");
-    c_managed_leave(c, "resume_status", site);
+    c_text(c, "        xrt_managed_frame_resume(xrl_root, &frame->owned, &homes);\n");
     c_text(c, "        xrl_frame = homes.frame; xrl_payload = homes.payload;\n");
     if (c->binding_forwarding) c_text(c, "        xrl_frame_locations = homes;\n");
     c_text(c, "    }\n");
@@ -1931,7 +1929,7 @@ static void c_task_resume_homes(LirC *c, uint32_t site) {
  * a handler can reuse the continuation. */
 static void c_task_restore_wait(LirC *c, uint32_t site, bool managed, const char *cleanup) {
     c_format(c, "xrl_resume%" PRIu32 ": ;\n", c->task_pc);
-    if (managed) c_task_resume_homes(c, site);
+    if (managed) c_task_resume_homes(c);
     else c_task_restore_values(c, site);
     c_format(c, "    if (xrt_native_task_result_status(dependency, %u)) {\n        %s\n", site, cleanup);
     c_leave_pending(c, "        ");
@@ -2290,7 +2288,7 @@ static void c_once_acquire_instruction(LirC *c, const XrLirInstructionView *v, u
     c_task_park_handle(c, "frame->once_wait.channel.ready", site);
     c_text(c, "    }\n");
     c_format(c, "xrl_resume%u: ;\n", c->task_pc);
-    c_task_resume_homes(c, site);
+    c_task_resume_homes(c);
     c_format(c, "    if (xrt_native_once_gate_finish(&frame->once_wait, dependency, %u)) {\n", site);
     c_leave_pending(c, "        ");
     c_format(c, "    }\nxrl_once_done%u: ;\n", done);
@@ -2411,7 +2409,7 @@ static void c_net_wait_instruction(LirC *c, const XrLirInstructionView *v, uint3
     c_format(c, "    }\n    if (%s)\n", ready);
     c_task_park_handle(c, ready, site);
     if (write || into || read) {
-        c_task_resume_homes(c, site);
+        c_task_resume_homes(c);
         if (checked) {
             c_text(c, "    if (xrt_exec_current()->status != XRT_STATUS_OK) {\n");
             if (into) c_text(c, "      xrt_net_read_into_drop(&frame->read_into);\n");
@@ -2446,7 +2444,7 @@ static void c_net_wait_instruction(LirC *c, const XrLirInstructionView *v, uint3
         "      XrtManagedStatus status = xrt_native_net_tls_handshake_finish(&frame->tls_handshake, &result);\n");
     c_array_require(c, site);
     c_result_check(c, "      ", NULL, "result.cancellation", site);
-    c_task_resume_homes(c, site);
+    c_task_resume_homes(c);
     c_text(c, "      ");
     c_value(c, v->result);
     c_text(c, " = result.code;\n    }\n");
@@ -2501,7 +2499,7 @@ static void c_pipe_transfer_instruction(LirC *c, const XrLirInstructionView *v, 
         c_text(c, "      xrt_managed_drop(frame->pipe_input); frame->pipe_input = NULL;\n");
     c_text(c, "    }\n    if (frame->pipe_wait.ready)\n");
     c_task_park_handle(c, "frame->pipe_wait.ready", site);
-    if (!write) c_task_resume_homes(c, site);
+    if (!write) c_task_resume_homes(c);
     c_status_leave(c, "    ");
     if (write) {
         c_text(c, "    ");
@@ -2552,7 +2550,7 @@ static void c_checked_pipe_read(LirC *c, const XrLirInstructionView *v, uint32_t
     c_format(c, "      else completed = xrt_native_pipe_read_begin_checked(&frame->pipe_wait, frame->pipe_token,"
         " frame->pipe_length, dependency, %u);\n      if (frame->pipe_wait.ready)\n", site);
     c_task_park_handle(c, "frame->pipe_wait.ready", site);
-    c_task_resume_homes(c, site);
+    c_task_resume_homes(c);
     c_format(c, "      if (!completed) goto xrl_pipe_read_failure%u;\n"
         "      wait = &frame->pipe_wait;\nxrl_pipe_read_publish%u: ;\n"
         "      completed = xrt_native_pipe_read_finish_checked(wait", c->task_pc, c->task_pc);
@@ -2575,7 +2573,7 @@ static void c_checked_process_wait(LirC *c, const XrLirInstructionView *v, uint3
     if (c->homes->owned_frame_needed) c_values_ensure(c, site);
     c_format(c, "    { XrtSleepWait pending = {0};\n"
         "      goto xrl_process_poll%u;\nxrl_resume%u: ;\n", step, step);
-    if (c->task_parks_frame) c_task_resume_homes(c, site);
+    if (c->task_parks_frame) c_task_resume_homes(c);
     else c_task_restore_values(c, site);
     c_format(c, "      pending = frame->sleep; frame->sleep = (XrtSleepWait){0};\n"
         "xrl_process_poll%u: ;\n"
@@ -2942,9 +2940,7 @@ static void c_scope_send(LirC *c, const XrLirInstructionView *v, uint32_t group,
         c_step_resume_symbol(c), c->function.id,site,c->task_pc);
     if (managed) {
         c_text(c,"      { XrtManagedFrameLocations homes = {0}; xrl_root = frame->root;\n");
-        c_text(c,"        XrtManagedStatus status = xrt_managed_frame_resume(xrl_root,&frame->owned,&homes);\n"
-            "        if (status != XRT_MANAGED_OK)");
-        c_managed_leave(c, "status", site);
+        c_text(c,"        xrt_managed_frame_resume(xrl_root,&frame->owned,&homes);\n");
         c_text(c,"        xrl_frame = homes.frame; xrl_payload = homes.payload;\n");
         if (c->binding_forwarding) c_text(c,"        xrl_frame_locations = homes;\n");
         c_text(c,"      }\n");
@@ -3022,7 +3018,7 @@ static void c_checked_string_recv(LirC *c, const XrLirInstructionView *v, uint32
     c_format(c, ", &pending, &answer, &xrl_send_failure, %u);\n      if (pending.ready) {\n", site);
     c_task_park_leaf(c, site, "wait", "xrt_native_channel_i64_spill", "xrt_native_task_cancel_masked()", true);
     c_format(c, "      }\n      goto xrl_channel_ready%u;\nxrl_resume%u: ;\n", c->task_pc, c->task_pc);
-    if (c->task_parks_frame) c_task_resume_homes(c, site);
+    if (c->task_parks_frame) c_task_resume_homes(c);
     else c_task_restore_values(c, site);
     c_format(c, "      failed = xrt_native_channel_string_recv%s_guard_resume(&frame->wait, dependency, "
         "&answer, &xrl_send_failure, %u);\nxrl_channel_ready%u: ;\n", timed ? "_timeout" : "", site, c->task_pc);
@@ -3064,18 +3060,25 @@ static void c_scope_await_result(LirC *c, const XrLirInstructionView *v, uint32_
     c_task_frame_fields(c, NULL);
     c_task_park_handle(c,"task",site);
     c_format(c,"      } }\n    goto xrl_ready%u;\nxrl_resume%u: ;\n",c->task_pc,c->task_pc);
-    if (managed) c_task_resume_homes(c,site);
+    if (managed) c_task_resume_homes(c);
     if (v->type == XR_LIR_I64) {
         c_format(c,"xrl_ready%u: ;\n    int64_t xrl_observed%u;\n"
             "    bool xrl_capture_published%u = xrt_native_scope_finish_i64(v%u, %u, dependency, &xrl_observed%u, %u);\n",
             c->task_pc,c->task_pc,c->task_pc,group,slot,c->task_pc,site);
     } else {
-        c_format(c,"xrl_ready%u: ;\n    bool xrl_capture_published%u = xrt_native_scope_finish_capture(v%u, %u, dependency, "
-            "&xrl_value_image, %u",c->task_pc,c->task_pc,group,slot,c->homes->values[normal].type);
-        c_nullable_destination(c,normal,site);
+        c_format(c,"xrl_ready%u: ;\n    XrtManagedHeader *xrl_observed%u = NULL;\n"
+            "    bool xrl_capture_published%u = xrt_native_scope_finish_capture(v%u, %u, dependency, "
+            "&xrl_value_image, %u, *",c->task_pc,c->task_pc,c->task_pc,group,slot,c->homes->values[normal].type);
+        c_frame_owner(c, c->homes->values[normal].first_owner);
+        c_format(c, ", &xrl_observed%u, %u);\n", c->task_pc, site);
     }
     c_format(c,"    if (xrl_capture_published%u) {\n",c->task_pc);
     if (v->type == XR_LIR_I64) c_format(c,"        v%u = xrl_observed%u;\n",normal,c->task_pc);
+    else {
+        c_nullable_home_open(c);
+        c_format(c, "xrl_observed%u;\n", c->task_pc);
+        c_nullable_home_close(c, normal);
+    }
     c_edge(c,&v->edges[0],1,site,1);
     c_text(c,"    }\n");
     if (staged) c_format(c,"xrl_capture_wait_failure%u: ",c->task_pc);
@@ -3206,7 +3209,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         c_format(c,"        if (!frame) { v%u = 1; goto xrl_sleep_done%u; }\n",v->result,c->task_pc);
         c_guarded_sleep_park(c, site, v->result);
         c_format(c,"      }\n      goto xrl_sleep_done%u;\nxrl_resume%u: ;\n",c->task_pc,c->task_pc);
-        if (c->task_parks_frame) c_task_resume_homes(c,site);
+        if (c->task_parks_frame) c_task_resume_homes(c);
         else c_task_restore_values(c,site);
         c_format(c,"      v%u = xrt_native_sleep_guard_resume(&frame->sleep, dependency, &xrl_sleep_failure, %u);\nxrl_sleep_done%u: ; }\n",
             v->result,site,c->task_pc);
@@ -3231,7 +3234,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         c_format(c, ", &pending, &xrl_send_failure, %u);\n      if (pending.ready) {\n", site);
         c_task_park_leaf(c, site, "wait", "xrt_native_channel_i64_spill", "xrt_native_task_cancel_masked()", true);
         c_format(c, "      }\n      goto xrl_channel_ready%u;\nxrl_resume%u: ;\n", c->task_pc, c->task_pc);
-        if (c->task_parks_frame) c_task_resume_homes(c, site);
+        if (c->task_parks_frame) c_task_resume_homes(c);
         else c_task_restore_values(c, site);
         c_format(c, "      v%u = xrt_native_channel_%s_send_guard_resume(&frame->wait, dependency, "
             "&xrl_send_failure, %u);\nxrl_channel_ready%u: ;\n", v->result, payload, site, c->task_pc);
@@ -3322,7 +3325,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
             c_text(c, "    }\n");
             c_task_park_handle(c, "XRT_TASK_YIELD", site);
             c_format(c, "xrl_resume%u: ;\n    (void)xrt_native_task_result_status(dependency, %u);\n", c->task_pc, site);
-            if (c->task_parks_frame) c_task_resume_homes(c, site);
+            if (c->task_parks_frame) c_task_resume_homes(c);
             else c_task_restore_values(c, site);
             c_status_leave(c, "    ");
             return;
@@ -3355,7 +3358,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         else if (typed) c_format(c,"      uint32_t task_error_ordinal;\n"
             "      unsigned timeout_outcome = xrt_native_task_timeout_error_finish(timeout_wait, dependency, %u, &task_error_ordinal, %u);\n",variants,site);
         else c_format(c,"      uint8_t timeout_expired = xrt_native_task_timeout_unit_finish(timeout_wait, dependency, %u);\n",site);
-        if (c->task_parks_frame) c_task_resume_homes(c,site);
+        if (c->task_parks_frame) c_task_resume_homes(c);
         else c_task_restore_values(c,site);
         c_status_leave(c,"      ");
         if (typed) {
@@ -3538,7 +3541,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
             " .cancel_masked=xrt_native_task_cancel_masked(), .wait_source=%u};\n      } }\n    goto xrl_ready%u;\n"
             "xrl_resume%u: ;\n", c_task_name(c, arg).text, c_step_resume_symbol(c), c->function.id, c->function.id,
             site, c->task_pc, c->task_pc);
-        if (c->task_parks_frame) c_task_resume_homes(c, site);
+        if (c->task_parks_frame) c_task_resume_homes(c);
         else c_task_restore_values(c, site);
         XrLirType task = c_value_type(c, arg);
         const char *kind = task == XR_LIR_TASK_CAPTURE ? "XRT_TASK_NULLABLE_CAPTURE" :
@@ -3692,7 +3695,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     c_format(c, "    goto xrl_ready%" PRIu32 ";\n", c->task_pc);
     if (capture) {
         c_format(c, "xrl_resume%u: ;\n", c->task_pc);
-        if (c->task_parks_frame) c_task_resume_homes(c, site);
+        if (c->task_parks_frame) c_task_resume_homes(c);
         else c_task_restore_values(c, site);
     } else if (consuming_await) {
         c_format(c, "xrl_resume%u: ;\n    if (xrt_native_task_await_complete_owned("
@@ -3716,14 +3719,16 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     if (capture) {
         c->array_frame_block = 0;
         c_values_ensure(c, site);
-        c_text(c, "    xrt_native_task_receive_nullable_capture(dependency");
-        c_task_nullable_destination(c, f->blocks[target - 1].parameters[0], true, true, site);
+        uint32_t value = f->blocks[target - 1].parameters[0];
+        c_task_nullable_receive(c, value, "xrt_native_task_receive_nullable_capture", "dependency", true, true, site);
         if (consuming_await) {
             c_format(c, "    if (xrt_native_task_await_complete_capture(xrt_native_task_local_owner_take("
                 "&xrl_owners, %u), dependency, %u)) {\n", slot, site);
+            c_text(c, "      xrt_managed_drop(xrl_made);\n");
             c_leave_pending(c, "      ");
             c_text(c, "    }\n");
         } else c_status_leave(c, "    ");
+        c_nullable_home_close(c, value);
     } else if (produced && !c_task_owner_kind(v->type))
         c_format(c, "    v%" PRIu32 " = dependency.value;\n", f->blocks[target - 1].parameters[0]);
     c_edge(c, &v->edges[0], 1, site, produced);

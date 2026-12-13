@@ -3440,9 +3440,14 @@ static XrRbcStatus rbc_scope_capture_step(const XrRbcModule *module, XrRbcStack 
         XrtManagedStatus prepared = rbc_value_image_plan(module,stack,type->nullable_element,&plan);
         (void)xrt_native_scope_status(group,prepared,source);
     }
-    const XrtNativeFileResult output = {activation->frame, home->first_owner, home->temporary_first_owner, home->offset};
-    const bool published = xrt_native_scope_finish_capture_plan(group,access.index,result,plan,&output,
-        home->temporary_offset + type->nullable_payload,source);
+    XrtManagedHeader **previous = xrt_managed_frame_local_owner(&activation->frame_locations, home->first_owner);
+    if (!previous) (void)xrt_native_scope_status(group, XRT_MANAGED_ARGUMENT, source);
+    XrtManagedHeader *owner = NULL;
+    bool published = xrt_native_scope_finish_capture_plan(group, access.index, result, plan, previous ? *previous : NULL,
+        &owner, source);
+    if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
+    if (published) published = xrt_native_scope_status(group,
+        rbc_value_store_nullable(activation, home, XRT_MANAGED_OK, owner), source);
     stack->slots[frame->base + access.window].bits = !published;
     frame->pc = pc;
     return XR_RBC_OK;
@@ -3672,24 +3677,13 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         const uint32_t element = activation->image->types[home->type - 1].nullable_element;
         const XrtValuePlan *plan = NULL;
         XrtManagedStatus status = rbc_value_image_plan(module, stack, element, &plan);
-        const XrtHostNullableSlots slots = {activation->frame, home->first_owner, home->temporary_first_owner,
-            home->offset, home->temporary_offset + offsetof(XrtHostNullableOwner, owner)};
-        XrtHostNullablePlaces places;
-        if (status == XRT_MANAGED_OK)
-            status = xrt_host_nullable_prepare(&slots, xrt_managed_frame_root(activation->frame), &places);
+        XrtManagedHeader **previous = xrt_managed_frame_local_owner(&activation->frame_locations, home->first_owner);
         XrtManagedHeader *owner = activation->awaited_owner;
-        if (status == XRT_MANAGED_OK && (!xrt_capture_result_class_plan(plan) ||
+        if (status == XRT_MANAGED_OK && (!previous || !xrt_capture_result_class_plan(plan) ||
             (owner && !xrt_class_backing_matches(owner, plan)) ||
-            (places.current && !xrt_class_backing_matches(places.current, plan)))) status = XRT_MANAGED_ARGUMENT;
-        bool staged = false;
-        if (status == XRT_MANAGED_OK && owner) {
-            status = xrt_managed_slot_replace(activation->frame, home->temporary_first_owner, &activation->awaited_owner);
-            staged = status == XRT_MANAGED_OK;
-        }
-        if (status == XRT_MANAGED_OK) status = xrt_host_nullable_publish(&places, staged);
-        if (staged && status != XRT_MANAGED_OK)
-            XR_CHECK(xrt_managed_slot_drop(activation->frame, home->temporary_first_owner) == XRT_MANAGED_OK,
-                "failed capture publication retires its staged owner");
+            (*previous && !xrt_class_backing_matches(*previous, plan)))) status = XRT_MANAGED_ARGUMENT;
+        activation->awaited_owner = NULL;
+        status = rbc_value_store_nullable(activation, home, status, owner);
         if (status != XRT_MANAGED_OK) return rbc_fail_managed(status, source);
         activation->awaited_kind = XRT_TASK_VALUE;
         stack->frames[stack->depth - 1].pc = pc;

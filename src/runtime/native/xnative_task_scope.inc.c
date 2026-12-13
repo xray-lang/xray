@@ -448,42 +448,36 @@ XRAY_API bool xrt_native_scope_finish_i64(XrtTaskScope *scope, uint32_t slot, Xr
     scope_release_observed(scope,slot);
     return ok;
 }
-typedef struct ScopeCaptureResult {
-    XrtTaskResult result;
-    const XrtValueImage *image;
-    const XrtValuePlan *plan;
-    const XrtNativeFileResult *output;
-    size_t temporary_owner_offset;
-    uint32_t type, source;
-} ScopeCaptureResult;
-
-static void scope_publish_capture(void *context) {
-    const ScopeCaptureResult *capture = context;
-    task_receive_nullable(capture->result,true,XRT_TASK_NULLABLE_CAPTURE,capture->image,capture->type,
-        capture->plan,capture->output,capture->temporary_owner_offset,capture->source);
-}
-
-static bool scope_finish_capture(XrtTaskScope *scope, uint32_t slot, ScopeCaptureResult *capture) {
-    XR_CHECK(scope && slot < XRT_SCOPE_CAPTURE_SLOTS && scope->observed[slot],
-        "capture publication needs the live observation owner");
-    bool published = xrt_native_scope_guard(scope,scope_publish_capture,capture);
-    scope_release_observed(scope,slot);
+static bool scope_finish_capture(XrtTaskScope *scope, uint32_t slot, XrtTaskResult result,
+    const XrtValueImage *image, uint32_t type, const XrtValuePlan *plan, const XrtManagedHeader *previous,
+    XrtManagedHeader **empty, uint32_t source) {
+    XR_CHECK(scope && slot < XRT_SCOPE_CAPTURE_SLOTS && scope->observed[slot] && empty && !*empty,
+        "capture publication needs the live observation owner and an empty result");
+    bool published = false;
+    if (!scope->body_raised && !scope->closed) {
+        XrtExec *exec = xrt_exec_current();
+        *empty = task_receive_nullable(result, true, XRT_TASK_NULLABLE_CAPTURE, image, type, plan, previous, source);
+        published = exec->status == XRT_STATUS_OK;
+        if (!published) {
+            xrt_exec_take(exec, &scope->body_failure);
+            if (scope->body_failure.kind == XRT_FAILURE_CLEANUP_DOUBLE)
+                (void)xrt_fail_rethrow_take(exec, &scope->body_failure);
+            else scope->body_raised = true;
+        }
+    }
+    scope_release_observed(scope, slot);
     return published;
 }
 
 XRAY_API bool xrt_native_scope_finish_capture(XrtTaskScope *scope, uint32_t slot, XrtTaskResult result,
-    const XrtValueImage *image, uint32_t type, const XrtNativeFileResult *output,
-    size_t temporary_owner_offset, uint32_t source) {
-    ScopeCaptureResult capture = {.result=result,.image=image,.output=output,
-        .temporary_owner_offset=temporary_owner_offset,.type=type,.source=source};
-    return scope_finish_capture(scope,slot,&capture);
+    const XrtValueImage *image, uint32_t type, const XrtManagedHeader *previous, XrtManagedHeader **empty,
+    uint32_t source) {
+    return scope_finish_capture(scope, slot, result, image, type, NULL, previous, empty, source);
 }
 
 XR_FUNC bool xrt_native_scope_finish_capture_plan(XrtTaskScope *scope, uint32_t slot, XrtTaskResult result,
-    const XrtValuePlan *plan, const XrtNativeFileResult *output, size_t temporary_owner_offset, uint32_t source) {
-    ScopeCaptureResult capture = {.result=result,.plan=plan,.output=output,
-        .temporary_owner_offset=temporary_owner_offset,.source=source};
-    return scope_finish_capture(scope,slot,&capture);
+    const XrtValuePlan *plan, const XrtManagedHeader *previous, XrtManagedHeader **empty, uint32_t source) {
+    return scope_finish_capture(scope, slot, result, NULL, 0, plan, previous, empty, source);
 }
 
 XRAY_API void *xrt_native_scope_reserved(XrtTaskScope *scope, XrtTaskFrameDrop drop) {
