@@ -53,7 +53,7 @@ def _bootstrap() -> None:
 
 
 _bootstrap()
-from xraytest import backend_cases, cache, platform, proc, progress, ratchet, scheduler  # noqa: E402
+from xraytest import backend_cases, cache, diagnostics, platform, proc, progress, ratchet, scheduler  # noqa: E402
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 PROJECT_DIR = SCRIPT_DIR.parent.parent
@@ -211,7 +211,7 @@ def read_death(case: Path) -> tuple[int, bytes, bytes] | None:
     prefix = "[Uncaught Panic]" if obj["exit"] == 1 else "[Fatal Cleanup]"
     if not obj["stderr"].startswith(f"{prefix} {marker}: ") or not obj["stderr"].endswith("\n"):
         raise ValueError(f"{path}: expected {prefix} {marker} and a final newline")
-    return obj["exit"], obj["stdout"].encode(), obj["stderr"].replace("{raw_source}", str(case)).encode()
+    return obj["exit"], obj["stdout"].encode(), diagnostics.fixture_stderr(obj["stderr"], case)
 
 
 def head_text(data: bytes, lines: int = _HEAD_LINES) -> str:
@@ -274,6 +274,7 @@ class RunnerConfig:
     # tree is killed on expiry (proc.run uses killpg on POSIX). Tunable via
     # XRAY_TEST_CASE_TIMEOUT; 0 disables (the historical behavior).
     case_timeout: float | None
+    required_cases: frozenset[str] = frozenset()
 
 
 def binary_cache_dir(config: RunnerConfig, kind: str) -> Path:
@@ -386,8 +387,11 @@ def run_case(config: RunnerConfig, order: int, case: Path) -> CaseResult:
         death = read_death(case)
     except (OSError, ValueError) as exc:
         return CaseResult(order, "fail", prefix + f"FAIL (death oracle: {exc})", name)
-    if death is not None and (set(enabled) != {"vm", "aot"} or aot_reject):
-        return CaseResult(order, "fail", prefix + "FAIL (death requires VM and native execution)", name)
+    required = death is not None or name in config.required_cases
+    if required and (set(enabled) != {"vm", "aot"} or aot_reject):
+        return CaseResult(order, "fail", prefix + "FAIL (requires VM and native execution)", name)
+    if required and death is None and read_expected_stdout(case) is None:
+        return CaseResult(order, "fail", prefix + "FAIL (missing expected result)", name)
     if len(enabled) < 2:
         # The rejection contract is an assertion about the native backend, so it
         # is only owed by a lane that runs it. A VM-only lane must not re-assert
@@ -436,18 +440,18 @@ def run_case(config: RunnerConfig, order: int, case: Path) -> CaseResult:
     ref = enabled[0]
     ref_result = results[ref]
 
-    # An ordinary refusal belongs to the coverage ratchet. A death oracle
-    # requires execution: even two identical build failures are a hard failure.
+    # Required cases must execute. Two identical build failures are still a
+    # hard failure. Other refusals belong to the coverage ratchet.
     refusers = [b for b in enabled if results[b].rc == 200]
     if refusers:
-        label = "FAIL (death)" if death is not None else "REFUSED"
+        label = "FAIL" if required else "REFUSED"
         lines = [prefix + f"{label} ({', '.join(refusers)} did not build)"]
         for backend in refusers:
             log = decode_build_log(results[backend].buildlog)
             lines.extend("      " + line for line in log.splitlines()[:20])
         return CaseResult(
             order,
-            "fail" if death is not None else "refused",
+            "fail" if required else "refused",
             "\n".join(lines),
             name,
             refusal_build_logs={backend: results[backend].buildlog for backend in refusers},
@@ -531,6 +535,8 @@ def append_case_manifest(manifest: str) -> Optional[list[Path]]:
         path = Path(line)
         if not path.is_absolute():
             path = PROJECT_DIR / line
+        if not path.is_file() or path.name.startswith("_"):
+            raise ValueError(f"{manifest_path}: no runnable case at {path}")
         cases.append(path)
     return cases
 
@@ -630,6 +636,9 @@ def main(argv: list[str]) -> int:
 
     try:
         shard_total, shard_index = validate_shard(shard_total_raw, shard_index_raw)
+        required = append_case_manifest(str(SCRIPT_DIR / "task373_cases.txt"))
+        if not required or len(set(required)) != len(required):
+            raise ValueError("empty, missing or duplicate Task373 cases")
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
@@ -643,6 +652,7 @@ def main(argv: list[str]) -> int:
         xray=xray, backends=backends, jobs=jobs,
         aot_bin_cache=aot_bin_cache,
         diff_stderr=diff_stderr, case_timeout=case_timeout,
+        required_cases=frozenset(rel_path(p) for p in required),
     )
 
     if single_case:

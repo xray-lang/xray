@@ -1,0 +1,11 @@
+// death: E0430
+fn show_bytes_copy_within_oob() {
+    var bytes: Array<u8> = Array<u8>.withCapacity(4)
+    unsafe {
+        bytes.push(1)
+    }
+    bytes.repeatFrom(2, 4)
+    print(bytes[0])
+}
+
+show_bytes_copy_within_oob()

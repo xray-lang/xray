@@ -1,0 +1,10 @@
+// death: E0432
+fn empty() -> Iterator<i64> {
+    for (var i = 0; i < 0; i++) {
+        yield i
+    }
+}
+
+var e = empty()
+print("empty-has " + string(e.hasNext()))
+print("unreachable " + string(e.next()))

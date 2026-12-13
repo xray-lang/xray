@@ -1,0 +1,16 @@
+// death: E0430
+struct Buf {
+    data: [i64; 4]
+}
+
+fn write_view(view: ref [i64; 4], i: i64) {
+    view[i] = 9
+}
+
+fn show_view_write(i: i64) {
+    var buf = Buf{data: [1, 2, 3, 4]}
+    write_view(ref buf.data, i)
+    print(buf.data[0])
+}
+
+show_view_write(5)

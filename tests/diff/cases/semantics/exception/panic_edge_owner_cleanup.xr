@@ -1,27 +1,13 @@
-// anchor: panic-edge-owner-cleanup
-// diff-backends: vm
-// The VM is the only form that lowers a panic handler today; the native path
-// refuses the protected body, so a two-form comparison would say nothing.
-// An owner used inside a protected body must have executable dispositions on
-// both the normal path and the implicit panic-handler edge. The handler also
-// reads the owner to pin its entry state to the XI_TRY registration point.
+// death: E0430
 fn normal_path() {
     var arr = [1, 2, 3]
-    try {
-        print(arr[0])
-    } catch panic (p) {
-        print("unexpected")
-    }
+    print(arr[0])
 }
 
 fn panic_path() {
     var arr = [1, 2, 3]
-    try {
-        print(arr[9])
-    } catch panic (p) {
-        print(arr[1])
-        print("caught")
-    }
+    print(arr[1])
+    print(arr[9])
 }
 
 normal_path()

@@ -1,0 +1,7 @@
+// death: E0432
+var m = {"k": 1, "j": 2}
+var mi = m.iterator()
+while (mi.hasNext()) {
+    print("map " + mi.next())
+}
+print("unreachable " + mi.next())

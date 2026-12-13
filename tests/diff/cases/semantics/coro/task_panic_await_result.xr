@@ -1,0 +1,23 @@
+// death: E0420
+// A task panic stops the process before the waiting parent can observe any result.
+fn worker(zero: i64) -> i64 {
+    defer { print("worker-cleanup") }
+    print("worker")
+    return 1 / zero
+}
+
+fn observe() {
+    var task = go worker(0)
+    match (task.awaitResult()) {
+        TaskResult.Success { value: v } => print(v),
+        _ => print("unexpected result"),
+    }
+}
+
+fn run() {
+    defer { print("parent-cleanup") }
+    var task = go observe()
+    await task
+}
+
+run()

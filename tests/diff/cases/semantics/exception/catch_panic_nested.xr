@@ -1,0 +1,20 @@
+// death: E0420
+// Runtime faults bypass the business-error handler.
+enum DivisionError { Negative }
+fn divide(a: i64, b: i64) throws(DivisionError) -> i64 {
+    if (b < 0) { throw DivisionError.Negative }
+    return a / b
+}
+
+fn nested(divisor: i64) -> string {
+    try {
+        var q = divide(5, divisor)
+        return "ok:" + string(q)
+    } catch (DivisionError.Negative) {
+        return "negative"
+    }
+}
+
+print(nested(-1))
+print(nested(0))
+print("done")

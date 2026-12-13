@@ -1,0 +1,5 @@
+{
+  "exit": 1,
+  "stdout": "",
+  "stderr": "[Uncaught Panic] E0413: null value unwrapped at {source}:4:1-4:1\n"
+}

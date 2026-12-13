@@ -1,0 +1,5 @@
+var payloads: Map<string, i64?> = {"present-null": null, "present-value": 5}
+if (payloads.containsKey("present-null")) {
+    print(payloads["present-null"] == null)
+}
+print(payloads.get("absent") == null)

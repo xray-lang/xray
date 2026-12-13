@@ -1,9 +1,11 @@
-// anchor: range-to-array-too-large-shared-core
-var huge = 0..10000001
-
-try {
-    print(len(huge.toArray()))
-} catch panic (p) {
-    print(p.message)
-    print(p.code)
+// anchor: range-to-array-over-ten-million
+// The result is valid without physical exhaustion.
+fn test() {
+    var huge = 0..10000001
+    var values = huge.toArray()
+    print(len(values))
+    print(values[0])
+    print(values[10000000])
 }
+
+test()

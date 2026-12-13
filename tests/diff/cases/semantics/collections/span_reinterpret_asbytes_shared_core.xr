@@ -1,4 +1,5 @@
 // anchor: span-reinterpret-asbytes-shared-core
+// death: E0430
 fn main() {
     var words = Array<u32>(2, 0)
     var wordSlice: Slice<u32> = words[:]
@@ -20,22 +21,9 @@ fn main() {
     roundtrip.fill(9)
     print((pairs[0] as i64))
     print((pairs[2] as i64))
-    try {
-        var badRaw: Slice<u8> = raw[0:5]
-        var bad: Slice<u32> = badRaw.reinterpret<u32>()
-        print(len(bad))
-    } catch panic (p) {
-        print(p.message)
-        print(p.code)
-    }
-    try {
-        var misalignedRaw: Slice<u8> = raw[1:5]
-        var misaligned: Slice<u32> = misalignedRaw.reinterpret<u32>()
-        print(len(misaligned))
-    } catch panic (p) {
-        print(p.message)
-        print(p.code)
-    }
+    var badRaw: Slice<u8> = raw[0:5]
+    var bad: Slice<u32> = badRaw.reinterpret<u32>()
+    print(len(bad))
 }
 
 main()

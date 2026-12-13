@@ -45,36 +45,78 @@ CASES = {
 }
 
 
+def check_migrated_cases() -> None:
+    """Every split program must be discovered once and have an exact oracle."""
+    selected = diff.collect_cases(str(SCRIPT_DIR / "task373_cases.txt"), "")
+    discovered = set(diff.collect_cases("", ""))
+    if not selected or len(set(selected)) != len(selected):
+        raise AssertionError("empty or duplicate Task373 cases")
+    for case in selected:
+        if case not in discovered:
+            raise AssertionError(f"not discovered: {case}")
+        if diff.read_death(case) is None and diff.read_expected_stdout(case) is None:
+            raise AssertionError(f"missing expected result: {case}")
+
+
 def check_death_contract(root: Path, xray: Path) -> None:
     """A missing case, incomplete oracle or matching backend bug must fail."""
     case = root / "contract/zero.xr"
     path = case.with_suffix(".xr.death.json")
     expected = {"exit": 1, "stdout": "before\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"}
     config = diff.RunnerConfig(xray, ["vm", "aot"], 1, root / "cache", False, 30)
+    def require_failure() -> None:
+        result = diff.run_case(config, 0, case)
+        if result.status != "fail":
+            raise AssertionError(f"invalid death case produced {result.status}: {result.output}")
+
     with patch.object(diff, "CASE_DIR", root):
-        assert sorted(diff.collect_cases("", "")) == sorted(root / name for name in CASES)
-        assert diff.run_case(config, 0, case).status == "fail"
+        if sorted(diff.collect_cases("", "")) != sorted(root / name for name in CASES):
+            raise AssertionError("discovery missed a contract case")
+        require_failure()
         path.write_text(json.dumps(expected), encoding="utf-8")
+        expected_file = case.with_suffix(".xr.expected")
+        expected_file.write_text("before\n", encoding="utf-8")
+        require_failure()
+        expected_file.unlink()
+        manifest = root / "partial.txt"
+        manifest.write_text(f"{case}\n{root / 'missing.xr'}\n", encoding="utf-8")
+        try:
+            diff.collect_cases(str(manifest), "")
+        except ValueError as exc:
+            if "missing.xr" not in str(exc):
+                raise
+        else:
+            raise AssertionError("manifest dropped a missing case")
         missing = root / "missing.xr.death.json"
         missing.write_bytes(path.read_bytes())
         try:
             diff.collect_cases("", "")
         except ValueError as exc:
-            assert str(missing) in str(exc)
+            if str(missing) not in str(exc):
+                raise
         else:
             raise AssertionError("orphan death oracle was silently dropped")
         missing.unlink()
+    ordinary = root / "contract/hello.xr"
+    ordinary.with_suffix(".xr.expected").write_bytes(b"hello\n")
+    built = diff.BackendResult(0, b"hello\n", b"")
+    refused = diff.BackendResult(200, b"BUILDFAIL\n", b"", b"refused")
+    with patch.object(config, "required_cases", frozenset({diff.rel_path(ordinary)})):
+        for pair in ((built, refused), (refused, built), (refused, refused)):
+            with patch.object(diff, "run_backend", side_effect=pair):
+                if diff.run_case(config, 0, ordinary).status != "fail":
+                    raise AssertionError("required ordinary case did not build")
     good = diff.BackendResult(1, b"before\n", expected["stderr"].encode())
-    for bad in (diff.BackendResult(200, b"BUILDFAIL\n", b"", b"refused"),
+    for bad in (refused,
                 diff.BackendResult(0, good.stdout, good.stderr),
                 diff.BackendResult(1, b"", good.stderr),
                 diff.BackendResult(1, good.stdout, good.stderr + b"extra\n")):
         for pair in ((good, bad), (bad, good), (bad, bad)):
             with patch.object(diff, "run_backend", side_effect=pair):
-                assert diff.run_case(config, 0, case).status == "fail"
+                require_failure()
     for backends in (["vm"], ["aot"], []):
         with patch.object(config, "backends", backends):
-            assert diff.run_case(config, 0, case).status == "fail"
+            require_failure()
 
 
 def main(argv: list[str]) -> int:
@@ -85,6 +127,7 @@ def main(argv: list[str]) -> int:
     if not (xray.is_file() and os.access(xray, os.X_OK)):
         sys.stderr.write(f"xray binary is missing or not executable: {xray}\n")
         return 1
+    check_migrated_cases()
     with tempfile.TemporaryDirectory(prefix="xray-diff-contract-") as temporary:
         root = Path(temporary)
         manifest = root / "cases.txt"

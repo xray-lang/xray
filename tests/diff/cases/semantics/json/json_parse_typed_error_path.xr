@@ -1,4 +1,4 @@
-// Task 260: typed parse reports the same stable path/kind errors in VM and AOT.
+// Task 260: typed parse reports the same error variants in VM and AOT.
 struct Geo {
     lat: f64
     verified: bool
@@ -17,9 +17,8 @@ fn parseCase(label: string, text: string) {
     try {
         var value = JSON.parse<Profile>(text)
         print(label + ":unexpected:" + value.name)
-    } catch panic (p) {
-        print(label + ":" + p.message)
-        print(p.code)
+    } catch (error: JSON.ParseError) {
+        print(label + ":" + error.name)
     }
 }
 

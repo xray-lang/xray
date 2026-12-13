@@ -8,14 +8,14 @@ enum GenErr {
     Msg { s: string }
 }
 
-fn gen() -> Iterator<i64> {
+fn gen() -> Iterator<i64, GenErr> {
     yield 1
     throw GenErr.Msg { s: "boom" }
 }
 
 // next() drives the producer itself when nothing is buffered, so the second
 // pull is the one that reaches the throw.
-fn direct() {
+fn direct() throws(GenErr) {
     var it = gen()
     print("direct " + string(it.next()))
     print("direct " + string(it.next()))
@@ -23,7 +23,7 @@ fn direct() {
 }
 
 // The hasNext() / next() loop reaches the same throw through hasNext().
-fn looped() {
+fn looped() throws(GenErr) {
     var it = gen()
     while (it.hasNext()) {
         print("looped " + string(it.next()))
@@ -33,20 +33,16 @@ fn looped() {
 
 try {
     direct()
-} catch (e) {
+} catch (e: GenErr) {
     match (e) {
         GenErr.Msg { s } => print("direct-caught " + s),
     }
-} catch panic (p) {
-    print("direct-panic " + string(p.code))
 }
 
 try {
     looped()
-} catch (e) {
+} catch (e: GenErr) {
     match (e) {
         GenErr.Msg { s } => print("looped-caught " + s),
     }
-} catch panic (p) {
-    print("looped-panic " + string(p.code))
 }

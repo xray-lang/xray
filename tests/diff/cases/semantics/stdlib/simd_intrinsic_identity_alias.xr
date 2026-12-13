@@ -4,8 +4,8 @@ import { ReexportedWords } from "./_simd_intrinsic_reexport"
 fn run() {
     var aliased = AliasedWords.splat(7).bitXor(AliasedWords.splat(3))
     var reexported = ReexportedWords.splat(9).bitXor(ReexportedWords.splat(5))
-    assertEqual(aliased.extract(0), 4)
-    assertEqual(reexported.extract(0), 12)
+    try! expectEqual(aliased.extract(0), 4)
+    try! expectEqual(reexported.extract(0), 12)
     print("OK simd intrinsic identity alias")
 }
 

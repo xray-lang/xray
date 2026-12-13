@@ -5,31 +5,31 @@
 
 import time
 
-fn recv_int(ch: Channel<i64>) -> i64 {
+fn recv_int(ch: Receiver<i64>) -> i64 {
     return match (ch.recv()) {
         Recv.Value { value: v } => v,
         _ => -1,
     }
 }
 
-fn send_after(ch: Channel<i64>, id: i64, delay_ms: i64) {
+fn send_after(ch: Sender<i64>, id: i64, delay_ms: i64) {
     time.sleep(delay_ms)
     ch.send(id)
 }
 
-const ch: Channel<i64> = Channel(3)
+const (tx, rx) = Channel<i64>(3)
 
-go send_after(ch, 1, 50)
-go send_after(ch, 2, 10)
-go send_after(ch, 3, 30)
+go send_after(tx, 1, 50)
+go send_after(tx, 2, 10)
+go send_after(tx, 3, 30)
 
-var first = recv_int(ch)
-var second = recv_int(ch)
-var third = recv_int(ch)
+var first = recv_int(rx)
+var second = recv_int(rx)
+var third = recv_int(rx)
 
-assertEqual(first, 2)
-assertEqual(second, 3)
-assertEqual(third, 1)
+try! expectEqual(first, 2)
+try! expectEqual(second, 3)
+try! expectEqual(third, 1)
 
 print(first)
 print(second)

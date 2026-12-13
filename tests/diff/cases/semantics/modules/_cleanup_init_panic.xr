@@ -1,6 +1,8 @@
-print("panic dependency body")
-defer { print("panic dependency cleanup") }
-var zero = 0
-print(1 / zero)
+fn initialize() -> i64 {
+    print("panic dependency body")
+    defer { print("panic dependency cleanup") }
+    var zero = 0
+    return 1 / zero
+}
 
-export fn unreachable_value() -> i64 { return 1 }
+export const unreachable_value = initialize()

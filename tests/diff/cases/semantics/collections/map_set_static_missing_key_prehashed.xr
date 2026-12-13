@@ -1,4 +1,5 @@
 // anchor: map-set-static-missing-key-prehashed
+// death: E0431
 // Top-level const Map/Set literals are AOT readonly static/prehashed candidates;
 // strict Map indexing must still preserve the E0431 missing-key panic.
 
@@ -10,10 +11,5 @@ print(SEEN.contains("missing"))
 print(SCORES["ada"])
 print(SEEN.contains("lin"))
 
-try {
-    print(SCORES["missing"])
-    print("bad-index")
-} catch panic (p) {
-    print(p.code)
-    print(p.message)
-}
+print(SCORES["missing"])
+print("bad-index")

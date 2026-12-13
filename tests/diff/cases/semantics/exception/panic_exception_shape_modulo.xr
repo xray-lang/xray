@@ -1,0 +1,6 @@
+// death: E0421
+fn show_mod_zero() {
+    print(10 % 0)
+}
+
+show_mod_zero()

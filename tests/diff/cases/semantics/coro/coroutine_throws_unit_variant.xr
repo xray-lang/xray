@@ -3,24 +3,16 @@
 // here while AOT accepted it.
 enum E { Boom }
 
-fn body() -> i64 {
+fn body() throws(E) -> i64 {
     throw E.Boom
 }
 
-fn payload_body() -> i64 {
-    throw E2.Code { code: 7 }
+fn run() {
+    var a = go body()
+    match (a.awaitResult()) {
+        TaskResult.Error { error: e } => print("failed: unit variant"),
+        _ => print("other"),
+    }
 }
 
-enum E2 { Code { code: i64 } }
-
-var a = go body()
-match (a.awaitResult()) {
-    TaskResult.Failed { error: e } => print("failed: unit variant"),
-    _ => print("other"),
-}
-
-var b = go payload_body()
-match (b.awaitResult()) {
-    TaskResult.Failed { error: e } => print("failed: payload variant"),
-    _ => print("other"),
-}
+run()

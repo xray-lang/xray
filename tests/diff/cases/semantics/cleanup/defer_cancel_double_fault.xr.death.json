@@ -1,0 +1,5 @@
+{
+  "exit": 70,
+  "stdout": "child-cleanup\n",
+  "stderr": "[Fatal Cleanup] E0420: division by zero\n[Prior Cancellation]\n"
+}

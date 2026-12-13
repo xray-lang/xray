@@ -1,0 +1,3 @@
+// death: E0432
+print("rune-nth " + string("ab".runes().nth(1)))
+print("unreachable " + string("ab".runes().nth(2)))

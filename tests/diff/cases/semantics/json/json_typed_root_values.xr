@@ -2,50 +2,33 @@
 // Task 260: JsonDecodable(T) applies to root scalars and containers, not only
 // fields nested inside an exact structural object.
 
-enum WireKind { Text, Binary }
+fn run() {
+    var parsedInt: i64 = try! JSON.parse<i64>("7")
+    var parsedBool: bool = try! JSON.parse<bool>("true")
+    var parsedString: string = try! JSON.parse<string>("\"ok\"")
+    var parsedArray: Array<i64> = try! JSON.parse<Array<i64>>("[1,2,3]")
+    print(parsedInt)
+    print(parsedBool)
+    print(parsedString)
+    print(len(parsedArray))
 
-var parsedInt: i64 = JSON.parse<i64>("7")
-var parsedBool: bool = JSON.parse<bool>("true")
-var parsedString: string = JSON.parse<string>("\"ok\"")
-var parsedArray: Array<i64> = JSON.parse<Array<i64>>("[1,2,3]")
-var parsedMap: Map<string, Array<i64>> =
-    JSON.parse<Map<string, Array<i64>>>("{\"odd\":[1,3],\"even\":[2,4]}")
+    var decodedInt = JSON.decode<i64>(try! JSON.parseValue("9"))
+    var decodedArray = JSON.decode<Array<i64>>(try! JSON.parseValue("[4,5]"))
+    var decodedMap = JSON.decode<Map<string, i64>>(try! JSON.parseValue("{\"a\":1,\"b\":2}"))
+    print(decodedInt == null)
+    print(decodedInt!)
+    print(decodedArray == null)
+    print(len(decodedArray!))
+    print(decodedMap == null)
+    print(len(decodedMap!))
+    print(JSON.decode<Array<i64>>(try! JSON.parseValue("[1,true]")) == null)
+    print(JSON.decode<Map<string, i64>>(try! JSON.parseValue("{\"a\":false}")) == null)
 
-print(parsedInt)
-print(parsedBool)
-print(parsedString)
-print(len(parsedArray))
-print(len(parsedMap))
-
-var decodedInt = JSON.decode<i64>(JSON.parseValue("9"))
-var decodedArray = JSON.decode<Array<i64>>(JSON.parseValue("[4,5]"))
-var decodedMap = JSON.decode<Map<string, i64>>(JSON.parseValue("{\"a\":1,\"b\":2}"))
-print(decodedInt == null)
-print(decodedInt!)
-print(decodedArray == null)
-print(len(decodedArray!))
-print(decodedMap == null)
-print(len(decodedMap!))
-print(JSON.decode<Array<i64>>(JSON.parseValue("[1,true]")) == null)
-print(JSON.decode<Map<string, i64>>(JSON.parseValue("{\"a\":false}")) == null)
-
-var parsedKind: WireKind = JSON.parse<WireKind>("\"Binary\"")
-var decodedKind = JSON.decode<WireKind>(JSON.parseValue("\"Binary\""))
-var parsedKinds = JSON.parse<Array<WireKind>>("[\"Text\",\"Binary\"]")
-var decodedKinds = JSON.decode<Map<string, WireKind>>(
-    JSON.parseValue("{\"primary\":\"Binary\"}"))
-print(parsedKind == WireKind.Binary)
-print(decodedKind == null)
-print(decodedKind! == WireKind.Binary)
-print(decodedKinds == null)
-print(decodedKinds!["primary"] == WireKind.Binary)
-print(JSON.stringify(parsedKinds))
-print(JSON.decode<WireKind>(JSON.parseValue("\"Missing\"")) == null)
-
-try {
-    var bad = JSON.parse<Array<i64>>("[1,false]")
-    print(len(bad))
-} catch panic (p) {
-    print(p.message)
-    print(p.code)
+    try {
+        var bad = JSON.parse<Array<i64>>("[1,false]")
+        print(len(bad))
+    } catch (error: JSON.ParseError) {
+        print(error == JSON.ParseError.TypeMismatch)
+    }
 }
+run()

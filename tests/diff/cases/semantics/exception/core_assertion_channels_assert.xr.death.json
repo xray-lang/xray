@@ -1,0 +1,5 @@
+{
+  "exit": 1,
+  "stdout": "",
+  "stderr": "[Uncaught Panic] E0445: invariant\n    at {raw_source}:5:5\n"
+}

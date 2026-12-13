@@ -1,0 +1,9 @@
+// death: E0432
+var a = [10, 20, 30]
+var aei = a.entriesIterator()
+while (aei.hasNext()) {
+    var entry = aei.next()
+    print("arr-entry " + string(entry[0]) + "=" + string(entry[1]))
+}
+var gone = aei.next()
+print("unreachable " + string(gone[0]))

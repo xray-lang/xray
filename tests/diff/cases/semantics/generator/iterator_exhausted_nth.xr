@@ -1,0 +1,13 @@
+// death: E0432
+fn one() -> Iterator<i64> {
+    yield 5
+}
+
+// next() without a preceding hasNext() is still fine while elements remain:
+// the guard performs the same drive the unguarded pull did.
+print("direct " + string(one().next()))
+
+// nth(index) consumes index + 1 elements and reports the same violation when
+// the producer runs dry first.
+print("nth-in-range " + string(one().nth(0)))
+print("unreachable " + string(one().nth(3)))

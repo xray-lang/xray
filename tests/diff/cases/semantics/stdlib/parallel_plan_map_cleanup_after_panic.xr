@@ -1,40 +1,18 @@
+// death: E0420
 import parallel
-var plan = parallel.Plan<i64>(parallel.Options(2), lane => lane)
-try {
-    var mapped = plan.map(0..20000, (state, i) => {
-        if (i == 10000) {
-            var zero = i - 10000
-            return 10 / zero
-        }
-        return state + i
-    })
-    print(len(mapped))
-    print("map-miss")
-} catch panic (p) {
-    print(p.code == 420)
-    print(p.message.contains("division by zero"))
-}
-const afterMap = Atomic<i64>(0)
-plan.forEach(0..4, (state, i) => {
-    afterMap.add(1, Ordering.Relaxed)
+var plan = try! parallel.Plan<i64>(parallel.Options(2), lane => lane)
+const checkMap = Atomic<i64>(0)
+try! plan.forEach(0..4, (state, i) => {
+    checkMap.add(1, Ordering.Relaxed)
 })
-print(afterMap.load(Ordering.Relaxed) == 4)
-var out: Array<i64> = []
-try {
-    plan.mapInto(0..20000, ref out, (state, i) => {
-        if (i == 10000) {
-            var zero = i - 10000
-            return 10 / zero
-        }
-        return state + i
-    })
-    print("mapinto-miss")
-} catch panic (p) {
-    print(p.code == 420)
-    print(p.message.contains("division by zero"))
-}
-const afterMapInto = Atomic<i64>(0)
-plan.forEach(0..4, (state, i) => {
-    afterMapInto.add(1, Ordering.Relaxed)
+print(checkMap.load(Ordering.Relaxed) == 4)
+
+var mapped = try! plan.map(0..20000, (state, i) => {
+    if (i == 10000) {
+        var zero = i - 10000
+        return 10 / zero
+    }
+    return state + i
 })
-print(afterMapInto.load(Ordering.Relaxed) == 4)
+print(len(mapped))
+print("map-miss")

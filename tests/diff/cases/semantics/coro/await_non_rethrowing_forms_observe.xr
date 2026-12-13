@@ -1,12 +1,8 @@
 // anchor: coro-await-non-rethrowing-forms
-// The boundary that re-raises is plain `await t`. The forms that report an
-// outcome as a value -- awaitResult(), awaitTimeout(ms), `await all`,
-// `await any` -- must keep observing failure instead of raising it, and must
-// stay out of the enclosing function's error set (task 248 §2.3). A function
-// built only from those forms is still no-throw, so it needs no catch at all.
+// A non-throwing observer handles both a task result and a deadline locally.
 enum E { Boom }
 
-fn failing() -> i64 {
+fn failing() throws(E) -> i64 {
     throw E.Boom
 }
 
@@ -14,23 +10,28 @@ fn ok(n: i64) -> i64 {
     return n + 1
 }
 
-// awaitResult(): failure arrives as TaskResult.Failed, not as a raise.
+// awaitResult(): failure arrives as TaskResult.Error, not as a raise.
 fn observe_result() -> string {
     var t = go failing()
     match (t.awaitResult()) {
         TaskResult.Success { value: v } => { return "success" },
-        TaskResult.Failed { error: e } => { return "failed" },
+        TaskResult.Error { error: e } => { return "failed" },
         _ => { return "other" },
     }
 }
 
-// awaitTimeout(): same, through the timeout surface.
+// Task.timeout propagates the child's typed error, independently of Timeout.
+fn fail_before_timeout() throws(E) { throw E.Boom }
+
 fn observe_timeout() -> string {
-    var t = go failing()
-    match (t.awaitTimeout(5000)) {
-        TaskResult.Success { value: v } => { return "success" },
-        TaskResult.Failed { error: e } => { return "failed" },
-        _ => { return "other" },
+    var t = go fail_before_timeout()
+    try {
+        Task.timeout(t, 5000)
+        return "success"
+    } catch (e: E) {
+        return "failed"
+    } catch (e: Timeout) {
+        return "timeout"
     }
 }
 
@@ -38,9 +39,9 @@ fn observe_timeout() -> string {
 fn aggregate() -> i64 {
     var a = go ok(1)
     var b = go ok(2)
-    var results = await all [a, b]
+    var results = Task.all([a, b])
     var total = 0
-    for (var i = 0; i < len(results); i++) {
+    for (i in 0..len(results)) {
         total = total + results[i]
     }
     return total

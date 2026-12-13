@@ -1,0 +1,10 @@
+// death: E0404
+fn main() {
+    var bytes = Array<u8>(6)
+    var raw: Slice<u8> = bytes[:]
+    var misalignedRaw: Slice<u8> = raw[1:5]
+    var misaligned: Slice<u32> = misalignedRaw.reinterpret<u32>()
+    print(len(misaligned))
+}
+
+main()

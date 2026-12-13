@@ -10,13 +10,13 @@ var octet = 7 as u8
 var nullableNull: i64? = null
 var value: i64 = 7
 
-assertEqual(octet, 7)
-assertEqual(7, octet)
-assertEqual(nullableNull, null)
-assertEqual(null, nullableNull)
-assertEqual(value, 7)
-assertEqual(1, 1)
-assertEqual(1.0, 1.0)
+try! expectEqual(octet, 7)
+try! expectEqual(7, octet)
+try! expectEqual(nullableNull, null)
+try! expectEqual(null, nullableNull)
+try! expectEqual(value, 7)
+try! expectEqual(1, 1)
+try! expectEqual(1.0, 1.0)
 
 var evaluationOrder = 0
 
@@ -30,8 +30,8 @@ fn expectedOnce() -> i64 {
     return 7
 }
 
-assertEqual(actualOnce(), expectedOnce())
-assertEqual(evaluationOrder, 12)
+try! expectEqual(actualOnce(), expectedOnce())
+try! expectEqual(evaluationOrder, 12)
 
 var anchoredCount = 0
 
@@ -40,7 +40,7 @@ fn anchoredOnce() -> u8 {
     return 7 as u8
 }
 
-assertEqual(7, anchoredOnce())
-assertEqual(anchoredCount, 1)
+try! expectEqual(7, anchoredOnce())
+try! expectEqual(anchoredCount, 1)
 
 print("assertion-same-t-parity-ok")
