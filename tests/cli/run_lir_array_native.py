@@ -34,7 +34,7 @@ def main() -> None:
              "panic_map_index_missing", "panic_map_direct_missing", "panic_map_formal_missing", "panic_map_stationary_cleanup", "panic_nullable_managed", "callable_map_capture", "callable_map_value", "callable_unit_owned", "reject_owned_binding",
              "range_fill", "panic_range_negative", "panic_range_reversed", "panic_range_end",
              "snapshots", "array_local_move_cow", "array_local_move_cfg", "panic_array_local_move_bounds",
-             "array_move_parameter", "array_move_lengths", "array_local_branches", "array_local_update", "panic_array_move_parameter_bounds",
+             "array_move_parameter", "array_move_lengths", "array_local_branches", "array_local_update", "array_local_return", "panic_array_move_parameter_bounds",
              "callable_local_class_ref", "class_local_ref", "class_local_ref_yield", "class_local_ref_yield_helper", "class_local_ref_cancel",
              "panic_class_local_ref_yield", "class_state_ref", "class_state_ref_caller_yield", "panic_class_state_ref_bounds",
              "values", "strings", "imports", "conditional", "class_constructor_array_field", "class_recursive_snapshot", "class_recursive_sum", "array_class_elements", "bool_values",
@@ -268,6 +268,23 @@ def main() -> None:
                              r"XrtManagedHeader \*xrl_old0 = xrl_owner\d+;", selected)
             count, = (body for body in bodies if "xrt_managed_home_take(&p0)" in body)
             assert "XRT_MANAGED_BOUNDS" in count and "xrl_hn" in count
+        if name == "array_local_return":
+            # The ordinary and recovered definitions both return one owner.
+            # The first caller keeps the saved result across recovery, the
+            # second consumes its result locally inside the recovery scope.
+            functions = re.findall(r"^static XrtManagedHeader \* (xrl_f\d+(?:_s)?)\([^\n]*\) \{\n(.*?)^}",
+                                   generated_text, re.MULTILINE | re.DOTALL)
+            results = [(fn, body) for fn, body in functions if "return xrl_returned;" in body]
+            assert len(results) == 2 and {fn.endswith("_s") for fn, _ in results} == {True, False}
+            assert "XrlLanding_" not in generated_text and "xrl_return_" not in generated_text
+            for fn, body in results:
+                assert not any(token in body for token in ("xrl_frame", "xrl_root", "xrl_payload"))
+                assert re.search(r"xrl_returned = xrt_managed_home_take\(&xrl_owner\d+\);", body)
+                assert "return NULL;" in body
+                if fn.endswith("_s"):
+                    assert re.search(r"xrt_managed_home_store\(&xrl_owner\d+, " + fn + r"\(xrl_exec,", generated_text)
+                else:
+                    assert re.search(r"xrt_managed_home_store\([^\n]*xrl_payload [^\n]*" + fn + r"\(", generated_text)
         if name == "array_local_update":
             body, = re.findall(r"^static int64_t xrl_f\d+(?:_s)?\([^\n]*\bp0,[^\n]*\bp1\) \{\n(.*?)^}",
                                generated_text, re.MULTILINE | re.DOTALL)

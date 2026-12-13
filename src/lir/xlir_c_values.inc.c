@@ -285,7 +285,9 @@ static void c_local_owners(LirC *c, bool retire) {
     }
 }
 static void c_values_declarations(LirC *c) {
-    if (!c_task_step(c, c->function.id) && (c_values_owned_type(c, c->view.result) || c_slice_type(c, c->view.result))) c_text(c, "    (void)xrl_result;\n");
+    if (!(c->seen[c->function.id - 1] & LIR_C_OWNER_RETURN) && !c_task_step(c, c->function.id) &&
+        (c_values_owned_type(c, c->view.result) || c_slice_type(c, c->view.result)))
+        c_text(c, "    (void)xrl_result;\n");
     if (!c->homes || !c->homes->owned_frame_needed) return;
     if (c->seen[c->function.id - 1] & LIR_C_LOCAL_OWNER_SLOTS) {
         c_local_owners(c, false);
@@ -485,12 +487,43 @@ static void c_values_scalar_publication(LirC *c, const XrLirHomeEdge *edge) {
         }
     c_text(c, "}\n");
 }
+/* A direct call can return one owner in a register when every return
+ * transfers a whole leaf and every user accepts that ABI. A callee running
+ * in a consumed argument's landing must preserve that identity. */
+static bool c_owner_return(LirC *c, uint32_t id, const XrLirValueHomes *homes) {
+    const XrLirFunctionData *f = &c->request->module->functions[id - 1];
+    uint32_t uses = c->seen[id - 1];
+    if (!homes || !homes->result_type || !homes->owned_frame_needed || homes->landing_parameter ||
+        !(uses & (LIR_C_CALLED_FROM_ROOT | LIR_C_NONROOT_USE)) || (uses & LIR_C_LANDING_REQUIRED) ||
+        f->kind != XR_LIR_FUNCTION_DEFINITION || f->error || f->result != XR_LIR_ARRAY ||
+        id == c->request->entry.id || (c->json_host_reader && id == c->json_host_reader->id) ||
+        c_task_step(c, id) || c_compact_task(c, id)) return false;
+    const XrtValuePlanSpec *spec = &c->value_types->rows[homes->result_type - 1].spec;
+    if (spec->owned_count != 1 || spec->owned_offsets[0] || spec->size != sizeof(XrtManagedHeader *)) return false;
+    bool returns = false;
+    for (size_t i = 0; i < homes->event_count && c_request_poll(c); ++i) {
+        const XrLirHomeEvent *event = &homes->events[i];
+        if (event->kind != XR_LIR_OWNERSHIP_RETURN_TRANSFER) continue;
+        const XrLirValueHome *source = &homes->values[event->source];
+        if (event->transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_MOVE || source->type != homes->result_type ||
+            source->landing || source->parameter || source->value_home || source->owner_count != 1 ||
+            source->size != spec->size || source->first_owner >= homes->frame.slot_count ||
+            !homes->frame.owned_offsets || homes->frame.owned_offsets[source->first_owner] != source->offset)
+            return false;
+        returns = true;
+    }
+    return returns && c->status == XR_LIR_C_OK;
+}
 /* Function entries with an identical managed result use one compatible C
  * parameter type, regardless of the selected worker's function identity. */
 static void c_values_landing_types(LirC *c) {
     if (!c->value_types) return;
     for (uint32_t i = 0; i < c->closure_count && c_request_poll(c); ++i) {
         const XrLirValueHomes *homes = c->value_homes[c->closure[i] - 1];
+        if (c_owner_return(c, c->closure[i], homes)) {
+            c->seen[c->closure[i] - 1] |= LIR_C_OWNER_RETURN;
+            continue;
+        }
         if (homes && homes->result_type && (!xrt_value_spec_owner_free(&c->value_types->rows[homes->result_type - 1].spec) ||
             c->value_types->rows[homes->result_type - 1].spec.kind == XRT_VALUE_SLICE_I64 ||
             c->value_types->rows[homes->result_type - 1].spec.kind == XRT_VALUE_SLICE_U8))
@@ -512,7 +545,8 @@ static void c_values_landing_types(LirC *c) {
 static bool c_local_owner_slots(LirC *c) {
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     if (f->has_cleanups || f->cleanup_owner || c->homes->landing_parameter || c->binding_forwarding ||
-        c->view.error || c_task_step(c, c->function.id) || c_values_owned_type(c, c->view.result) ||
+        c->view.error || c_task_step(c, c->function.id) ||
+        (c_values_owned_type(c, c->view.result) && !(c->seen[c->function.id - 1] & LIR_C_OWNER_RETURN)) ||
         c_slice_type(c, c->view.result) ||
         (c->seen[c->function.id - 1] & (LIR_C_EAGER_RESULT_FRAME | LIR_C_FUNCTION_STRING_BINDING))) return false;
     for (size_t i = 0; i < c->homes->transfer_count && c_request_poll(c); ++i) {
@@ -551,7 +585,10 @@ static bool c_local_owner_slots(LirC *c) {
                     shape.operation != XR_LIR_ARRAY_OP_GET) return false;
                 break;
             }
-            case XR_LIR_CALL: case XR_LIR_FAIL_DOUBLE:
+            case XR_LIR_CALL:
+                if (!(c->seen[v->callee - 1] & LIR_C_OWNER_RETURN)) return false;
+                break;
+            case XR_LIR_FAIL_DOUBLE:
                 return false;
             default:
                 if (!c_export_instruction(v->op)) return false;
@@ -579,7 +616,8 @@ static void c_values_helpers(LirC *c) {
             continue;
         }
         if (c->homes->owned_frame_needed) c_value_frame(c, c->homes);
-        if (!c_task_step(c, c->function.id) && (c_values_owned_type(c, c->view.result) || c_slice_type(c, c->view.result))) c_value_returns(c, c->homes);
+        if (!(c->seen[c->function.id - 1] & LIR_C_OWNER_RETURN) && !c_task_step(c, c->function.id) &&
+            (c_values_owned_type(c, c->view.result) || c_slice_type(c, c->view.result))) c_value_returns(c, c->homes);
         if (!c->homes->owned_frame_needed) continue;
         LirCEdgeEvents events = {0}; c_edge_events_prepare(c, c->homes, &events);
         for (size_t e = 0; e < c->homes->edge_count && c_request_poll(c); ++e) {
@@ -711,6 +749,7 @@ static void c_values_status_entry(LirC *c) {
     c_text(c, "}\n\n");
 }
 static bool c_values_signature(LirC *c, bool definition) {
+    if (c->seen[c->function.id - 1] & LIR_C_OWNER_RETURN) return false;
     if (!c_values_owned_type(c, c->view.result) && !c_slice_type(c, c->view.result)) return false;
     if (c_values_status(c, c->function.id)) {
         c_format(c, "static %s xrl_f%" PRIu32 "_s(XrtExec *xrl_exec, XrlLanding_%" PRIu32 " xrl_result",
@@ -1023,18 +1062,31 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_consumed_arguments_begin(c, &callee, v);
         /* With a failure edge, a callee with the context leaves its failure
          * there for the status read that follows. */
-        if (c_values_status(c, v->callee) && c_failure_status(c))
-            c_format(c, "    xrl_f%" PRIu32 "_s(%s, ", v->callee, c_exec(c));
-        else {
-            c_text(c, "    "); c_function_name(c, v->callee);
-            c_text(c, "(");
+        bool direct = (c->seen[v->callee - 1] & LIR_C_OWNER_RETURN) != 0;
+        bool context = c_values_status(c, v->callee) && c_failure_status(c);
+        if (direct) {
+            size_t slot = c->homes->values[v->result].first_owner;
+            if (c_value_paranoid()) {
+                c_text(c, "    if (");
+                if (!(c->seen[c->function.id - 1] & LIR_C_LOCAL_OWNER_SLOTS))
+                    c_text(c, "!xrl_root || !xrl_frame || !xrl_payload || ");
+                c_text(c, "*"); c_frame_owner(c, slot); c_text(c, ") abort();\n");
+            }
+            c_frame_home_store(c, slot);
         }
-        c_values_call_landing(c, v->callee, v->result);
+        else c_text(c, "    ");
+        if (context) c_format(c, "xrl_f%" PRIu32 "_s(%s", v->callee, c_exec(c));
+        else { c_function_name(c, v->callee); c_text(c, "("); }
+        if (!direct) {
+            if (context) c_text(c, ", ");
+            c_values_call_landing(c, v->callee, v->result);
+        }
         for (uint32_t a = 0; a < v->operand_count && c_request_poll(c); ++a) {
             if (a + 1 == c->landing_argument) continue;
-            c_text(c, ", "); c_consumed_argument(c, &callee, v, a);
+            if (!direct || context || a) c_text(c, ", ");
+            c_consumed_argument(c, &callee, v, a);
         }
-        c_text(c, ");\n");
+        c_text(c, direct ? "));\n" : ");\n");
         c_consumed_arguments_end(c, &callee);
         if (c_pending_call(c, v->callee) && !c_failure_status(c)) c_status_leave(c, "    ");
         /* A consumed argument already occupies the destination. Only a
@@ -1045,6 +1097,17 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
             c_text(c, "    }\n");
         }
         c->landing_argument = 0;
+        return true;
+    }
+    if (v->op == XR_LIR_RET && (c->seen[c->function.id - 1] & LIR_C_OWNER_RETURN)) {
+        if (c_value_paranoid() && !(c->seen[c->function.id - 1] & LIR_C_LOCAL_OWNER_SLOTS))
+            c_text(c, "    if (!xrl_root || !xrl_frame || !xrl_payload) abort();\n");
+        c_text(c, "    { XrtManagedHeader *xrl_returned = xrt_managed_home_take(");
+        c_frame_owner(c, c->homes->values[v->operands[0]].first_owner);
+        c_text(c, ");\n");
+        if (c_value_paranoid()) c_text(c, "    if (!xrl_returned) abort();\n");
+        c_values_leave(c, source);
+        c_text(c, "    return xrl_returned; }\n");
         return true;
     }
     if (v->op == XR_LIR_RET && v->operand_count == 1 && c_landing(c, v->operands[0])) {

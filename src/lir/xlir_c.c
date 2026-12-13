@@ -59,7 +59,8 @@ enum { LIR_C_FUNCTION_VISITED = 1u, LIR_C_FUNCTION_STRING_BINDING = 2u, LIR_C_TA
     LIR_C_DIRECT_RESULT_TARGET = 131072u, LIR_C_DIRECT_RESULT_PENDING = 262144u,
     LIR_C_PIPE_CALL_TARGET = 524288u, LIR_C_EAGER_RESULT_FRAME = 1048576u,
     LIR_C_SCALAR_REF_SCANNED = 2097152u, LIR_C_SCALAR_REF_LEAF = 4194304u, LIR_C_PENDING = 8388608u,
-    LIR_C_LOCAL_OWNER_SLOTS = 16777216u };
+    LIR_C_LOCAL_OWNER_SLOTS = 16777216u, LIR_C_LANDING_REQUIRED = 33554432u,
+    LIR_C_OWNER_RETURN = 67108864u };
 
 /* What a literal is used as; one literal can be both. */
 enum { C_LITERAL_BYTES = 1, C_LITERAL_ERROR_METADATA = 2 };
@@ -833,6 +834,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         bool root_call = c->function.id == c->request->entry.id && (v->op == XR_LIR_CALL ||
             (v->op == XR_LIR_INVOKE && c->request->module->functions[v->callee - 1].initializer_module));
         c->seen[v->callee - 1] |= root_call ? LIR_C_CALLED_FROM_ROOT : LIR_C_NONROOT_USE;
+        if (v->op != XR_LIR_CALL) c->seen[v->callee - 1] |= LIR_C_LANDING_REQUIRED;
     }
     if (xr_lir_instruction_needs_main(c->request->module, v)) c->root_pinned = true;
     if (c->export_symbol && !c_export_instruction(v->op)) {
@@ -1882,6 +1884,7 @@ static void c_pending_return(LirC *c) {
     else if (c_task_step(c, c->function.id))
         c_text(c, "    return (XrtTaskStep){.failed=true};\n");
     else if (c->view.error && !c_error_twin(c, c->function.id)) c_text(c, "    return UINT8_C(1);\n");
+    else if (c->seen[c->function.id - 1] & LIR_C_OWNER_RETURN) c_text(c, "    return NULL;\n");
     else if (c->view.result == XR_LIR_UNIT || c_values_owned_type(c, c->view.result) ||
         c_slice_type(c, c->view.result)) c_text(c, "    return;\n");
     else if (!c->runtime) c_text(c, "    return 0;\n");
@@ -4652,7 +4655,8 @@ static void c_emit(LirC *c, XrLirType root_result) {
             c_pending_return(c);
         }
         c_text(c, "}\n\n");
-        if (c_values_status(c, c->function.id)) c_values_status_entry(c);
+        if (c_values_status(c, c->function.id) && !(c->seen[c->function.id - 1] & LIR_C_OWNER_RETURN))
+            c_values_status_entry(c);
         else if (c_exec_form(c, c->function.id)) c_status_entry(c);
         xr_compile_resources_free(c->task_live); c->task_live = NULL;
         xr_compile_resources_free(c->task_spills); c->task_spills = NULL;
