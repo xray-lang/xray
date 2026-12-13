@@ -6576,17 +6576,23 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         for (uint32_t a = 0; a < instruction.operand_count; ++a)
             if (!lower_value(f, op->args[a], &operands[a]))
                 return false;
-        if ((instruction.op == XR_LIR_DIV || instruction.op == XR_LIR_REM) && instruction.type != XR_LIR_I64) {
-            /* Both operands fit exactly, even for u32. The i64 operation
-             * preserves the zero-divisor trap. Narrow only its result so
-             * signed MIN / -1 wraps and MIN % -1 remains zero. */
-            if (!lower_widen_integer(f, b, &operands[0]) || !lower_widen_integer(f, b, &operands[1]))
+        if (instruction.op == XR_LIR_DIV || instruction.op == XR_LIR_REM) {
+            /* Split at the division itself. The narrowing cast belongs only
+             * to the success path, even if the caller discards the result. */
+            bool narrow = instruction.type != XR_LIR_I64;
+            if (narrow && (!lower_widen_integer(f, b, &operands[0]) || !lower_widen_integer(f, b, &operands[1])))
                 return false;
             XrLirInstruction wide = {.op = instruction.op, .type = XR_LIR_I64,
                 .operand_count = 2, .operands = operands, .source = instruction.source};
             XrLirValue value = {0};
-            if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &wide, &value)))
+            if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &wide, &value)) ||
+                (!lower_cleanup_nonzero(c, f->source, b, op->args[1]) && !lower_fail_edge(f, b, 0)))
                 return false;
+            if (!narrow) {
+                f->values[result] = value;
+                return true;
+            }
+            /* Signed MIN / -1 wraps and MIN % -1 remains zero. */
             instruction.op = XR_LIR_INTCAST;
             instruction.operand_count = 1;
             operands[0] = value;
@@ -7802,8 +7808,6 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
                 if (!lower_build(c,xr_lir_emit_effect(c->module,f->blocks[b],&track))) return false;
             }
         } else if (!handled && !lower_emit_scalar(f, b, i)) return false;
-        if (!handled && (op->op == XR_XIR_DIV_INT || op->op == XR_XIR_REM_INT) && lower_fail_division(f, b, op) &&
-            !lower_fail_edge(f, b, 0)) return false;
         if (!lower_fail_runtime(f, b)) return false;
         if (f->array_values && f->array_values[result] != UINT32_MAX) {
             uint32_t cell = f->array_values[result];

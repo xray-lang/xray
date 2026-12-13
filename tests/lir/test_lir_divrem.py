@@ -150,7 +150,19 @@ def main():
             invoke(root, label + '-compile', compile_command(args, client, executable))
             invoke(root, label + '-native', [executable], int(bool(panic)), expected, diagnostic)
             if panic:
-                invoke(root, label + '-embedded', [executable, 'embedded'], output=expected, diagnostic=b'')
+                # A process root terminates at panic and may omit recovery edges.
+                # Compile the same source for a host that outlives the call
+                # before invoking its guest body with xrt_run_embedded.
+                hosted = root / (label + '-hosted.c')
+                invoke(root, label + '-hosted-emit', [args.driver, source, hosted, '--hosted', *options],
+                       output=b'', diagnostic=b'')
+                hosted_text = hosted.read_text(encoding='ascii')
+                assert 'XRT_EXECUTION_HOST_BOUNDARY' in hosted_text and '({' not in hosted_text
+                hosted_client = root / (label + '-hosted-client.c')
+                hosted_client.write_text(adapter(hosted, 0, panic, point), encoding='ascii')
+                hosted_exe = root / (label + '-hosted.exe')
+                invoke(root, label + '-hosted-compile', compile_command(args, hosted_client, hosted_exe))
+                invoke(root, label + '-embedded', [hosted_exe, 'embedded'], output=expected, diagnostic=b'')
             rows.append({'case': label, 'sourceSHA256': hashlib.sha256(program).hexdigest(), 'panic': panic,
                          'rbc': 'PASS'})
         assert source.read_bytes() == program
@@ -176,7 +188,7 @@ def main():
             if panic:
                 invoke(root, label + '-embedded', [executable, 'embedded'], output=b'', diagnostic=b'')
             rows.append({'case': label, 'panic': panic})
-    result = {'state': 'PASS', 'rows': rows, 'nativeImages': len(rows),
+    result = {'state': 'PASS', 'rows': rows, 'nativeImages': len(rows) + sum(bool(r.get('sourceSHA256') and r['panic']) for r in rows),
               'smallOptimizedRbcPrograms': len(small_programs),
               'largeOptimizedRbc': 'PASS'}
     (root / 'result.json').write_text(json.dumps(result, indent=2) + '\n', encoding='ascii')

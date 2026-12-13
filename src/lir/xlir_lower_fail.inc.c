@@ -598,17 +598,6 @@ static bool lower_fail_assert(LowerFunction *f, uint32_t b, XrLirValue error, Xr
     return true;
 }
 
-/* An integer division can panic unless its divisor is proved nonzero, by the
- * same proof that admits divisions as cleanup leaves. */
-static bool lower_fail_division(LowerFunction *f, uint32_t b, const XrXirInstruction *op) {
-    const XrLirFunctionData *function = &f->owner->module->functions[f->function.id - 1];
-    const XrLirBlockData *block = &function->blocks[f->blocks[b].id - 1];
-    if (block->terminated || !block->instruction_count) return false;
-    const XrLirInstructionView *last = &block->instructions[block->instruction_count - 1].view;
-    if ((last->op != XR_LIR_DIV && last->op != XR_LIR_REM) || last->type != XR_LIR_I64) return false;
-    return !lower_cleanup_nonzero(f->owner, f->source, b, op->args[1]);
-}
-
 /* A direct call to a definition fails when its callee may; that fact is
  * known only once the module is finished, so every eligible call gets the
  * edge and a backend reads a status of zero after a callee that cannot fail.
