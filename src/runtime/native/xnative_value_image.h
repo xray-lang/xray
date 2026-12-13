@@ -498,6 +498,8 @@ typedef struct XrtBoundClass {
  * All metadata, including temporary vectors, uses the supplied billing owner.
  * Failure leaves *empty unchanged. An entirely empty image succeeds without
  * allocation and leaves *empty NULL. A live set is move-only. */
+/* Validate external borrowed images before VM admission. */
+XR_FUNC XrtManagedStatus xrt_value_image_admit(XrtBillingOwner *, const XrtValueImage *);
 XR_FUNC XrtManagedStatus xrt_value_image_bind(XrtBillingOwner *, const XrtValueImage *,
     XrtManagedLease code, XrtValueImagePlans **empty);
 /* The caller authenticates an owned JSON value against this exact code and

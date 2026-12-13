@@ -1758,6 +1758,14 @@ static void test_borrowed_class_array_channel_admission(void) {
     XrtLocationOwner *locations = NULL;
     CHECK(xrt_locations_create(NULL, 0, &locations) == XRT_LOCATION_OK);
     CHECK(xr_rbc_module_admit(&module, locations) == XR_RBC_OK);
+    /* Raw images have neither a compiler layout proof nor a trusted type order. */
+    types[1].first_owned = 1;
+    CHECK(xr_rbc_module_admit(&module, locations) == XR_RBC_INVALID);
+    types[1].first_owned = 0;
+    types[1].alignment = 0;
+    CHECK(xr_rbc_module_admit(&module, locations) == XR_RBC_INVALID);
+    types[1].alignment = align;
+    CHECK(xr_rbc_module_admit(&module, locations) == XR_RBC_OK);
     // A local endpoint is valid in a record, but must never escape through a class.
     types[0].kind = XRT_VALUE_SENDER_ARRAY_U8;
     CHECK(xr_rbc_module_admit(&module, locations) == XR_RBC_INVALID);

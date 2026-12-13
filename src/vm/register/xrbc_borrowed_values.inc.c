@@ -123,10 +123,10 @@ static XrRbcStatus rbc_borrowed_values_admit(const XrRbcModule *module) {
     if (image) {
         if (image->type_count && !image->types) return XR_RBC_INVALID;
         for (uint32_t n=0;n<image->type_count;++n) if (image->types[n].kind==XRT_VALUE_ENVIRONMENT) return XR_RBC_INVALID;
-        XrtBillingOwner *billing=NULL; XrtValueImagePlans *plans=NULL;
+        XrtBillingOwner *billing=NULL;
         XrtManagedStatus status=xrt_billing_owner_new(NULL,SIZE_MAX,&billing);
-        if (status==XRT_MANAGED_OK) status=xrt_value_image_bind(billing,image,(XrtManagedLease){0},&plans);
-        xrt_value_image_drop(&plans); xrt_billing_owner_drop(billing);
+        if (status==XRT_MANAGED_OK) status=xrt_value_image_admit(billing,image);
+        xrt_billing_owner_drop(billing);
         if (status!=XRT_MANAGED_OK) return status==XRT_MANAGED_OOM ? XR_RBC_OUT_OF_MEMORY : XR_RBC_INVALID;
     }
     const XrRbcCallableEntry *entries=module->borrowed_callable_entries;

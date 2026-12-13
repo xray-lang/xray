@@ -158,6 +158,10 @@ XR_FUNC bool xrt_value_json_input_valid(const XrtValuePlan *, const void *);
  * An empty record has one private C11 padding byte, alignment one and no owned
  * leaves; its logical field count stays zero. Metadata references remain in
  * the shared counter band. */
+/* Only for admission of unverified borrowed bytecode. Backedges in
+ * the image scratch table are null until this check closes the group. */
+XR_FUNC bool xrt_value_plan_admits_image_row(const XrtValuePlanSpec *, const XrtValuePlanSpec *array,
+    XrtValueSlotSpec *scratch);
 XR_FUNC XrtManagedStatus xrt_value_plan_new(XrtBillingOwner *, const XrtValuePlanSpec *, XrtValuePlan **empty);
 /* Null field plans denote the same Array<sum> handle in this constructor.
  * Both outputs receive an owned reference to the verified plan group. */

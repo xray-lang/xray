@@ -911,6 +911,37 @@ static void plan_facts(XrtValuePlan *plan) {
     plan->owner_depth = spec_owner_depth(spec);
 }
 
+/* Raw bytecode cannot rely on the compiler's layout proof. Reuse the
+ * plan predicates before construction, including the two reciprocal
+ * rows of a recursive group. Neither temporary plan escapes. */
+XR_FUNCDEF bool xrt_value_plan_admits_image_row(const XrtValuePlanSpec *spec,
+    const XrtValuePlanSpec *array, XrtValueSlotSpec *scratch) {
+    if (!plan_vectors_present(spec)) return false;
+    if (!array) return spec_valid(spec, false);
+    if (!plan_vectors_present(array) || array->kind != XRT_VALUE_ARRAY_INLINE || array->element ||
+        spec->kind != XRT_VALUE_SUM || !spec->dynamic_owners || spec->json_scalar ||
+        !spec->field_count || scratch != spec->fields) return false;
+    size_t variants = spec->sum.variant_count;
+    if (!variants || spec->sum.tag_size != (variants == 1 ? 0u : variants <= 256 ? 1u : variants <= 65536 ? 2u : 4u))
+        return false;
+    XrtValuePlan sum = {.view=*spec}, handle = {.view=*array};
+    handle.view.element = &sum;
+    if (!spec_valid(&handle.view, true)) return false;
+    bool recursive = false;
+    for (size_t n = 0; n < spec->field_count; ++n) {
+        const XrtValuePlan *field = scratch[n].type;
+        if (!field) recursive = true;
+        else if (!xrt_value_array_sum_field(field->view.kind) &&
+            (field->local_channel || (!class_reference_array(&field->view) &&
+                (field->view.kind != XRT_VALUE_CLASS || field->view.class_storage)))) return false;
+    }
+    if (!recursive) return false;
+    for (size_t n = 0; n < spec->field_count; ++n) if (!scratch[n].type) scratch[n].type = &handle;
+    bool valid = spec_valid(spec, false);
+    for (size_t n = 0; n < spec->field_count; ++n) if (scratch[n].type == &handle) scratch[n].type = NULL;
+    return valid;
+}
+
 XR_FUNCDEF XrtManagedStatus xrt_value_plan_new(XrtBillingOwner *billing, const XrtValuePlanSpec *spec, XrtValuePlan **empty) {
     /* Plans come from compiled code or verified bytecode images. */
     XRT_PROVEN(billing && empty && !*empty && plan_vectors_present(spec),

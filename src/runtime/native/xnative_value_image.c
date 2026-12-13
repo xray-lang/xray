@@ -235,13 +235,14 @@ XR_FUNCDEF void xrt_value_image_drop(XrtValueImagePlans **owned) {
     xrt_billing_owner_drop(billing);
 }
 static XrtManagedStatus image_bind_recursive_array(XrtValueImagePlans *set, const XrtValueImage *image,
-    uint32_t index, ImageScratch *scratch) {
+    uint32_t index, ImageScratch *scratch, bool admitting) {
     /* Resolve both private backedges after materializing the physical rows.
      * Descending into the following row cannot touch later image types. */
     image_plans(set)[index] = NULL;
     image_plans(set)[index + 1] = NULL;
     XrtValuePlanSpec array = image_plan(set, image, index, scratch, (XrtManagedLease){0});
     XrtValuePlanSpec sum = image_plan(set, image, index + 1, scratch, (XrtManagedLease){0});
+    if (admitting && !xrt_value_plan_admits_image_row(&sum, &array, scratch->fields)) return XRT_MANAGED_ARGUMENT;
     XrtManagedStatus status = xrt_value_plan_recursive_array_sum_new(set->billing, &sum, &array,
         &image_plans(set)[index + 1], &image_plans(set)[index]);
     if (status != XRT_MANAGED_OK) return status;
@@ -253,12 +254,13 @@ static XrtManagedStatus image_bind_recursive_array(XrtValueImagePlans *set, cons
 }
 
 static XrtManagedStatus image_bind(XrtBillingOwner *billing, const XrtValueImage *image,
-    XrtManagedLease code, uint32_t json_type, const XrtValuePlan *json_plan, XrtValueImagePlans **output) {
-    /* Images come from compiled code or verified bytecode. */
+    XrtManagedLease code, uint32_t json_type, const XrtValuePlan *json_plan, bool admitting, XrtValueImagePlans **output) {
+    /* Borrowed bytecode is checked here before any plan relies on its layout. */
     XRT_PROVEN(billing && image && output && !*output && image_lease_valid(code), "an image binds into an empty home");
     if (code.retain && !code.retain(code.context)) return XRT_MANAGED_REFCOUNT;
     bool has_backings = false;
     bool shaped = image_shape(image, &has_backings);
+    if (admitting && !shaped) return XRT_MANAGED_ARGUMENT;
     XRT_PROVEN(shaped, "an image's types reference only earlier types");
     (void)shaped;
     XrtManagedStatus status = XRT_MANAGED_OK;
@@ -292,7 +294,7 @@ static XrtManagedStatus image_bind(XrtBillingOwner *billing, const XrtValueImage
         }
         for (uint32_t i = 0; status == XRT_MANAGED_OK && i < image->type_count; ++i) {
             if (xrt_value_image_recursive_array_pair(image, i)) {
-                status = image_bind_recursive_array(set, image, i, &scratch);
+                status = image_bind_recursive_array(set, image, i, &scratch, admitting);
                 ++i;
                 continue;
             }
@@ -301,7 +303,9 @@ static XrtManagedStatus image_bind(XrtBillingOwner *billing, const XrtValueImage
             if (i + 1 == json_type) {
                 plan = (XrtValuePlan *)json_plan;
                 if (!xrt_value_plan_retain(plan)) status = XRT_MANAGED_REFCOUNT;
-            } else status = xrt_value_plan_new(billing, &spec, &plan);
+            } else if (admitting && !xrt_value_plan_admits_image_row(&spec, NULL, NULL))
+                status = XRT_MANAGED_ARGUMENT;
+            else status = xrt_value_plan_new(billing, &spec, &plan);
             if (status == XRT_MANAGED_OK) {
                 image_plans(set)[set->count++] = plan;
                 if (set->backings) {
@@ -341,15 +345,21 @@ static XrtManagedStatus image_bind(XrtBillingOwner *billing, const XrtValueImage
     if (code.drop) code.drop(code.context);
     return status;
 }
+XR_FUNCDEF XrtManagedStatus xrt_value_image_admit(XrtBillingOwner *billing, const XrtValueImage *image) {
+    XrtValueImagePlans *plans = NULL;
+    XrtManagedStatus status = image_bind(billing, image, (XrtManagedLease){0}, 0, NULL, true, &plans);
+    xrt_value_image_drop(&plans);
+    return status;
+}
 XR_FUNCDEF XrtManagedStatus xrt_value_image_bind(XrtBillingOwner *billing, const XrtValueImage *image,
     XrtManagedLease code, XrtValueImagePlans **output) {
-    return image_bind(billing, image, code, 0, NULL, output);
+    return image_bind(billing, image, code, 0, NULL, false, output);
 }
 XR_FUNCDEF XrtManagedStatus xrt_value_image_bind_owned_json(XrtBillingOwner *billing,
     const XrtValueImage *image, XrtManagedLease code, uint32_t type, const XrtValuePlan *capture,
     XrtValueImagePlans **output) {
     XRT_PROVEN(type && capture, "an owned JSON image names its type and capture plan");
-    return image_bind(billing, image, code, type, capture, output);
+    return image_bind(billing, image, code, type, capture, false, output);
 }
 XR_FUNCDEF uint32_t xrt_value_image_count(const XrtValueImagePlans *set) { return set ? set->count : 0; }
 XR_FUNCDEF XrtManagedStatus xrt_value_image_get(const XrtValueImagePlans *set, uint32_t id,
