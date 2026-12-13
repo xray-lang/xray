@@ -177,6 +177,8 @@ XRAY_API int64_t xrt_native_atomic_i64_rmw(XrtManagedHeader *owner, int64_t oper
     (void)source;
     XRT_PROVEN(!(order > XR_ORDER_SEQ_CST || !xrt_native_atomic_matches(owner,XRT_VALUE_ATOMIC_I64)),
         "atomic operands are proven by the verifier");
+    XRT_PROVEN(op == XRT_ATOMIC_I64_ADD || op == XRT_ATOMIC_I64_SUB || op == XRT_ATOMIC_I64_EXCHANGE,
+        "an Atomic i64 update names a verified operation");
     NativeAtomicCell *cell = (NativeAtomicCell *)owner;
     memory_order ordering = xr_atomic_success_order(order);
     uint64_t previous;

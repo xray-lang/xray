@@ -14,6 +14,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include "runtime/native/xnative_execution.h"
+#include "proven_rejection.h"
 #include "slot_support.h"
 #include "runtime/native/xnative_array_backing.h"
 #include "runtime/native/xnative_host_environment.h"
@@ -793,6 +794,8 @@ static void guarded_slot_snapshot(void) {
     XrtManagedHeader *payload[2] = {0}, *wrapper = NULL;
     if (!managed_ok(xrt_managed_slot_borrow(frame, 0, &payload[0]))) return;
     if (!managed_ok(xrt_managed_slot_borrow(frame, 1, &payload[1]))) return;
+    REJECT_PROVEN("an Atomic i64 update names a verified operation",
+        xrt_native_atomic_i64_rmw(payload[1], 1, (XrtAtomicI64Rmw)99, XR_ORDER_SEQ_CST, 1));
     slot_keep(frame, 2, xrt_native_class_create(&image, WRAPPER_TYPE, payload, 1));
     if (!managed_ok(xrt_managed_slot_borrow(frame, 2, &wrapper))) return;
     const XrtValuePlan *plan = NULL;
@@ -4417,6 +4420,12 @@ int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "--realpath-projection")) {
         managed_realpath_projection();
         return 0;
+    }
+#endif
+#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
+    if (argc == 2 && rejection_probe(argv[1])) {
+        native_unit_guard_resource_failure();
+        return 1;
     }
 #endif
     frame_boundary_guard();
