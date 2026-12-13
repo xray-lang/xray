@@ -710,7 +710,15 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
     }
     bool owned = c->homes && c->homes->values[destination].owner_count;
     if (v->op == XR_LIR_VALUE_DROP) {
-        if (owned) { c_values_replace_begin(c, destination, source); c_text(c, "NULL"); c_values_replace_end(c, source); }
+        /* DROP consumes an existing owner. With one leaf there is no
+         * replacement to prepare and no retain that could fail. */
+        if (owned && result_home->owner_count == 1)
+            c_value_drop_home(c, result_home->type, "xrl_payload", result_home->offset);
+        else if (owned) {
+            c_values_replace_begin(c, destination, source);
+            c_text(c, "NULL");
+            c_values_replace_end(c, source);
+        }
         return;
     }
     if (v->op == XR_LIR_GUARDED_CLASS_SLOT_READ) {

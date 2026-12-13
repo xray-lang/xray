@@ -660,8 +660,22 @@ static bool lir_home_chain_disjoint(LirHomeCompiler *c, const XrLirFunctionData 
  * or replaces it: every member is the same endpoint reference, released by
  * the same instructions as before. Sharing one slot changes only where
  * failure drain finds it, which follows the producer like any frame slot. */
-static bool lir_home_chain_type(const XrLirValueData *value) {
-    return xr_lir_identity_free_owner(value->type, value->array_element) || xr_lir_channel_endpoint(value->type);
+static bool lir_home_container_chain_type(const XrLirModule *module, XrLirType type, XrLirType element) {
+    if (type == XR_LIR_ARRAY) return xr_lir_identity_free_owner(type, element) ||
+        xr_lir_invoke_array_owner_element(module, element);
+    return xr_lir_map_value_type(module, type) != XR_LIR_TYPE_INVALID;
+}
+
+/* A Nullable of a single Header moves its tag with that Header. Sharing
+ * the whole home preserves the tag even on the empty arm. */
+static bool lir_home_chain_type(const XrLirModule *module, const XrLirValueData *value) {
+    if (value->type == XR_LIR_STRING || xr_lir_channel_endpoint(value->type) ||
+        lir_home_container_chain_type(module, value->type, value->array_element)) return true;
+    XrLirTypeView shape;
+    if (value->type < XR_LIR_TYPE_COUNT || xr_lir_type_view(module, value->type, &shape) != XR_LIR_OK ||
+        shape.kind != XR_LIR_TYPE_NULLABLE) return false;
+    return shape.element == XR_LIR_STRING || lir_home_container_chain_type(module, shape.element,
+        shape.element == XR_LIR_ARRAY ? xr_lir_nullable_array_element(module, value->type) : XR_LIR_TYPE_INVALID);
 }
 
 /* A String chain starts at an instruction that creates its own owner. String
@@ -706,27 +720,35 @@ static bool lir_home_container_chain_start(const XrLirModule *module, const XrLi
     /* A direct call lands its owned result in this value's own home, so the
      * result starts a chain there; a callee running a landing formal reaches
      * the same home with its argument's owner. */
-    if (definition->op == XR_LIR_CALL && (definition->type == XR_LIR_ARRAY ||
-        definition->type == XR_LIR_MAP_STRING_I64 || definition->type == XR_LIR_STRING))
-        return true;
+    /* Only complete owning results start chains. A SUM_GET borrow,
+     * binding or caller parameter never supplies a home of its own. */
+    switch (definition->op) {
+    case XR_LIR_CALL: case XR_LIR_VALUE_RETAIN: case XR_LIR_RECORD_FIELD:
+    case XR_LIR_CLASS_FIELD: case XR_LIR_NULLABLE_NONE: case XR_LIR_NULLABLE_SOME:
+    case XR_LIR_NULLABLE_UNWRAP:
+        return !xr_lir_channel_endpoint(definition->type);
+    case XR_LIR_CELL_READ:
+        /* A read produces an independent snapshot, unless the verified
+         * last-use handoff already attached it to the input chain. */
+        return definition->type == XR_LIR_ARRAY || xr_lir_map_value_type(module, definition->type);
+    default: break;
+    }
     if (definition->type == XR_LIR_ARRAY) {
         /* A held segment split from its owner chain starts at hold or unhold. */
         if (definition->op == XR_LIR_ARRAY_RETAIN || definition->op == XR_LIR_ARRAY_HOLD ||
             definition->op == XR_LIR_ARRAY_UNHOLD || definition->op == XR_LIR_PARAMETER_ADOPT) return true;
-        const XrLirArrayIntrinsic *shape = definition->op == XR_LIR_CALL_INTRINSIC ?
-            xr_lir_internal_array_intrinsic(module, definition->intrinsic) : NULL;
-        return shape && (shape->operation == XR_LIR_ARRAY_OP_NEW || shape->operation == XR_LIR_ARRAY_OP_REPEAT);
     }
-    if (definition->type != XR_LIR_MAP_STRING_I64) return false;
-    if (definition->op == XR_LIR_MAP_LITERAL_NEW || definition->op == XR_LIR_MAP_RETAIN) return true;
-    /* Reading a local Map Cell creates an independent owning snapshot. */
-    if (definition->op == XR_LIR_CELL_READ)
-        return definition->operand_count == 1 &&
-            f->values[definition->operands[0] - 1].type == XR_LIR_MAP_STRING_I64_CELL;
-    XrLirIntrinsic entry;
-    return definition->op == XR_LIR_CALL_INTRINSIC &&
-        xr_lir_intrinsic_view(module, definition->intrinsic, &entry) == XR_LIR_OK &&
-        xr_lir_map_intrinsic_valid(module, &entry) && entry.operation == XR_LIR_MAP_OP_NEW;
+    if (definition->op == XR_LIR_CALL_INTRINSIC) {
+        const XrLirArrayIntrinsic *shape = xr_lir_internal_array_intrinsic(module, definition->intrinsic);
+        if (shape) return shape->operation == XR_LIR_ARRAY_OP_NEW || shape->operation == XR_LIR_ARRAY_OP_REPEAT ||
+            shape->operation == XR_LIR_ARRAY_OP_WITH_CAPACITY || shape->operation == XR_LIR_ARRAY_OP_GET;
+        XrLirIntrinsic entry;
+        return xr_lir_intrinsic_view(module, definition->intrinsic, &entry) == XR_LIR_OK &&
+            xr_lir_map_intrinsic_valid(module, &entry) &&
+            (xr_lir_map_is_snapshot(entry.operation) || entry.operation == XR_LIR_MAP_OP_NEW ||
+                entry.operation == XR_LIR_MAP_OP_GET || entry.operation == XR_LIR_MAP_OP_INDEX);
+    }
+    return definition->op == XR_LIR_MAP_LITERAL_NEW || definition->op == XR_LIR_MAP_RETAIN;
 }
 
 
@@ -746,7 +768,7 @@ static bool lir_home_chain_build(LirHomeBuilder *builder, const XrLirOwnershipPl
         return false;
     for (uint32_t v = 1; v <= f->value_count; ++v) {
         const XrLirValueData *value = &f->values[v - 1];
-        if (!lir_home_chain_type(value) || !value->block) continue;
+        if (!lir_home_chain_type(c->input, value) || !value->block) continue;
         chains[v].parent = v;
         if (!value->parameter && !chains[v].handoff_source) {
             chains[v].producer = v;
@@ -789,7 +811,7 @@ static bool lir_home_stationary_owners(LirHomeBuilder *builder, const XrLirOwner
     const XrLirFunctionData *f = &c->input->functions[c->function.id - 1];
     bool needed = false;
     for (uint32_t v = 0; v < f->value_count && !needed; ++v)
-        needed = lir_home_chain_type(&f->values[v]) && ((f->values[v].parameter && f->values[v].block) ||
+        needed = lir_home_chain_type(c->input, &f->values[v]) && ((f->values[v].parameter && f->values[v].block) ||
             f->values[v].held);
     if (!needed) return true;
     XrLirOwnershipFunction function;

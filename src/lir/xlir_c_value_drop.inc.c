@@ -210,6 +210,13 @@ static void c_value_drop_helper(LirC *c, size_t ordinal) {
     const XrtValuePlanSpec *spec = &c->value_types->rows[ordinal].spec;
     uint32_t type = (uint32_t)(ordinal + 1);
     c_format(c, "static void xrl_drop_%" PRIu32 "(void *home) {\n    unsigned char *xrl_bytes = home;\n", type);
+    if (!spec->dynamic_owners && spec->owned_count == 1) {
+        /* Publish the entire empty row, including a possible Nullable
+         * tag, before dropping a reference that may run a finalizer. */
+        c_format(c, "    XrtManagedHeader *owner; memcpy(&owner, xrl_bytes + %zu, sizeof(owner));\n"
+            "    memset(home, 0, %zu);\n    xrt_managed_drop(owner);\n}\n", spec->owned_offsets[0], spec->size);
+        return;
+    }
     c_value_walk(c, spec, LIR_C_WALK_DROP, "xrl_bytes", 0, 0);
     c_format(c, "    memset(home, 0, %zu);\n}\n", spec->size);
 }

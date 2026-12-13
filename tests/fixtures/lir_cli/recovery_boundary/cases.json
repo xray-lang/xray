@@ -1,4 +1,15 @@
 {
+  "map_owner": {
+    "exit": 0,
+    "stdout": "caught 420\n6 false true\ntrue\ncaught 420\n4 true false\ntrue\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_fail_arithmetic(": 1,
+      "XrtManagedHeader *xrl_move_": 0,
+      "static XrtManagedStatus xrl_edge_": 0,
+      "memset(home, 0, 16);\n    xrt_managed_drop(owner);": 1
+    }
+  },
   "scalar_owner": {
     "exit": 0,
     "stdout": "div 420\nrem 421\n12\n13\n",
