@@ -6581,7 +6581,7 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
             &f->values[f->source->parameter_count + i]));
     }
     const uint32_t once = lower_once_call(c, op);
-    if (op->op == XR_XIR_CALL && op->type == XR_XIR_I64 && op->args[1] == 1 &&
+    if (op->op == XR_XIR_CALL && (op->type == XR_XIR_I64 || op->type == XR_XIR_UNIT) && op->args[1] == 1 &&
         op->immediate >= 0 && (uint64_t)op->immediate < c->source->function_count) {
         uint32_t value = f->source->operands[op->args[0]];
         const XrXirInstruction *field = NULL;
@@ -6597,9 +6597,11 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
                 return lower_unsupported(c, "class integer field reference requires a verified synchronous target");
             XrLirValue receiver = {0};
             if (!lower_value(f, root->args[0], &receiver)) return false;
-            XrLirInstruction call = {.op=XR_LIR_CLASS_I64_REF_CALL,.type=XR_LIR_I64,
+            XrLirInstruction call = {.op=XR_LIR_CLASS_I64_REF_CALL,.type=lower_type(c, op->type),
                 .callee=c->functions[target],.operands=&receiver,.operand_count=1,
                 .bits=(uint64_t)field->immediate,.source=lower_source(c)};
+            if (call.type == XR_LIR_UNIT)
+                return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &call));
             return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &call,
                 &f->values[f->source->parameter_count + i]));
         }

@@ -1,0 +1,10 @@
+class Slot {
+    value: i64
+    init(value: i64) { this.value = value }
+    update() { advance(ref this.value) }
+}
+
+fn forward(value: ref i64) { value += 1 }
+fn advance(value: ref i64) { forward(ref value) }
+
+Slot(10).update()

@@ -57,7 +57,8 @@ enum { LIR_C_FUNCTION_VISITED = 1u, LIR_C_FUNCTION_STRING_BINDING = 2u, LIR_C_TA
     LIR_C_TIMEOUT_ROOT_STEP = 32768u, LIR_C_TASK_SPLIT = 65536u,
     LIR_C_DIRECT_RESULT_TARGET = 131072u, LIR_C_DIRECT_RESULT_PENDING = 262144u,
     LIR_C_PIPE_CALL_TARGET = 524288u, LIR_C_EAGER_RESULT_FRAME = 1048576u,
-    LIR_C_SCALAR_REF_SCANNED = 2097152u, LIR_C_SCALAR_REF_LEAF = 4194304u };
+    LIR_C_SCALAR_REF_SCANNED = 2097152u, LIR_C_SCALAR_REF_LEAF = 4194304u,
+    LIR_C_UNIT_FIELD_TARGET = 8388608u };
 
 /* What a literal is used as; one literal can be both. */
 enum { C_LITERAL_BYTES = 1, C_LITERAL_ERROR_METADATA = 2 };
@@ -837,7 +838,10 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     if (xr_lir_range_point(c->request->module, v)) return;
     if (c_record_point(v)) {
-        if (v->op == XR_LIR_CLASS_I64_REF_CALL) c_visit(c, v->callee);
+        if (v->op == XR_LIR_CLASS_I64_REF_CALL) {
+            c_visit(c, v->callee);
+            if (v->type == XR_LIR_UNIT) c->seen[v->callee - 1] |= LIR_C_UNIT_FIELD_TARGET;
+        }
         c->host_directory |= v->op == XR_LIR_HOST_DIRECTORY || v->op == XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE ||
             v->op == XR_LIR_HOST_DIRECTORY_CLEANUP_POLL ||
             (v->op >= XR_LIR_HOST_DIRECTORY_FRAME && v->op <= XR_LIR_HOST_DIRECTORY_FAIL);
@@ -3701,6 +3705,13 @@ static void c_emit(LirC *c, XrLirType root_result) {
         }
         c_signature(c, false);
         uint32_t roles = c->seen[c->function.id - 1];
+        /* The borrow guard takes an i64-returning function pointer. Keep the
+         * leaf's void signature intact and discard the adapter result at the call. */
+        if (roles & LIR_C_UNIT_FIELD_TARGET) {
+            c_format(c, "static int64_t xrl_field_unit%" PRIu32 "(XrlI64Ref field) { ", c->function.id);
+            c_function_name(c, c->function.id);
+            c_text(c, "(field); return 0; }\n");
+        }
         if (roles & LIR_C_PIPE_CALL_TARGET) c_pipe_call_target(c);
         if (roles & LIR_C_TASK_WORKER) c_task_worker(c, false);
         if (roles & LIR_C_STEP_WORKER) c_task_worker(c, true);

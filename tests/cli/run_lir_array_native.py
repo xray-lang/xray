@@ -42,6 +42,7 @@ def main() -> None:
              "array_enum_matrix", "array_enum_join",
              "byte_copy_before_write", "byte_bulk_append", "byte_repeat_from", "byte_repeat_field", "panic_byte_repeat_field_range",
              "class_byte_array_field", "record_byte_array_field", "class_readonly_scalar_array_field", "class_mutable_f64_array_field", "class_owned_class_field", "class_scalar_field", "class_i64_ref_call", "panic_class_i64_ref_call", "large", "large_string",
+             "class_field_copy_ref_local", "class_unit_ref_call", "panic_class_unit_ref_call",
              "array_capacity_reserve", "panic_array_reserve_negative", "panic_array_with_capacity_negative", "array_borrowed_formal_binding", "buffered_writer_bytes",
              "string_copy_bytes", "buffered_writer_string", "nullable_class", "nullable_class_aggregate", "panic_nullable_class",
              "nullable_array", "nullable_array_index_context", "nullable_inline_array", "nullable_inline_array_signature", "panic_nullable_array", "cfn_scalar_home_control",
@@ -173,6 +174,7 @@ def main() -> None:
         "reject_scalar_ref_indirect_suspend": b"scalar reference callback requires a synchronous integer leaf",
         "reject_scalar_ref_indirect_capture": b"function reference with a scalar ref parameter",
         "reject_class_i64_ref_call_nested": b"class field reference requires a synchronous integer leaf",
+        "reject_class_unit_ref_call_nested": b"class field reference requires a synchronous integer leaf",
         "reject_mutual_array_sum": b"recursive enum payload requires an indirect value plan",
         "reject_class_mutable_bool_array_field": b"record field has no canonical physical carrier",
         "reject_array_move_return": b"Array move without one local Cell initializer",
@@ -216,7 +218,12 @@ def main() -> None:
     gate = SpawnGate()
 
     def run_ordinary(name, work, run, failures):
-        source = fixtures / (name + ".xr")
+        if name == "class_field_copy_ref_local":
+            source = root / "tests/diff/cases/semantics/oop/class_field_copy_ref_local.xr"
+            oracle = source.with_suffix(".xr.expected")
+        else:
+            source = fixtures / (name + ".xr")
+            oracle = source.with_suffix(".out")
         panic = name.startswith("panic_")
         panic_location = source.name.encode()
         if name == "panic_array_repeated_affine_bounds":
@@ -230,7 +237,7 @@ def main() -> None:
         if name in ("panic_array_reserve_negative", "panic_array_with_capacity_negative"):
             diagnostic = b"[Uncaught Panic] E0422:"
             panic_location = b""
-        elif name in ("panic_class_local_ref_yield", "panic_class_i64_ref_call"):
+        elif name in ("panic_class_local_ref_yield", "panic_class_i64_ref_call", "panic_class_unit_ref_call"):
             diagnostic = b"[Uncaught Panic] E0420: division by zero"
             panic_location = b""
         elif name.startswith("panic_map_"):
@@ -250,7 +257,7 @@ def main() -> None:
             if panic:
                 if out or diagnostic not in err or panic_location not in err:
                     failures.append((name, "VM runtime diagnostic", out, err))
-            elif out != source.with_suffix(".out").read_bytes() or err:
+            elif out != oracle.read_bytes() or err:
                 failures.append((name, "VM output", out, err))
             if reference is not None and reference != result:
                 failures.append((name, "VM repeat", reference, result))
@@ -261,6 +268,13 @@ def main() -> None:
             return
         generated_text = generated.read_text(encoding="utf-8")
         assert "({" not in generated_text
+        if name in ("class_field_copy_ref_local", "class_unit_ref_call", "class_i64_ref_call"):
+            targets = re.findall(r"static int64_t xrl_field_unit(\d+)\(XrlI64Ref field\)", generated_text)
+            expected_targets, expected_calls = {"class_field_copy_ref_local": (1, 1),
+                                                "class_unit_ref_call": (2, 3),
+                                                "class_i64_ref_call": (0, 0)}[name]
+            assert len(targets) == len(set(targets)) == expected_targets, name
+            assert generated_text.count("(void)xrt_native_call_i64_field(") == expected_calls, name
         if name in ("array_move_parameter", "panic_array_move_parameter_bounds"):
             transfers = 2 if name == "array_move_parameter" else 1
             assert generated_text.count("xrt_managed_slot_take(") == transfers, name
@@ -424,7 +438,7 @@ def main() -> None:
                 if panic:
                     if out or diagnostic not in err or panic_location not in err:
                         failures.append((name, "runtime diagnostic", out, err))
-                elif out != source.with_suffix(".out").read_bytes() or err:
+                elif out != oracle.read_bytes() or err:
                     failures.append((name, "output", out, err))
                 if result != reference:
                     failures.append((name, "VM/native byte comparison", reference, result))

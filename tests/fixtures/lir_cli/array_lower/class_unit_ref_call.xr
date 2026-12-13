@@ -1,0 +1,40 @@
+class Slot {
+    pad: bool
+    left: i64
+    right: i64
+
+    init(start: i64) {
+        this.pad = true
+        this.left = start
+        this.right = start
+    }
+
+    update() -> i64 {
+        step(ref this.left)
+        step(ref this.right)
+        reduce(ref this.left)
+        return advance(ref this.right)
+    }
+}
+
+fn step(value: ref i64) {
+    if (value < 0) { value -= 1 }
+    else { value += 1 }
+}
+fn reduce(value: ref i64) { value -= 4 }
+fn advance(value: ref i64) -> i64 {
+    value += 3
+    return value
+}
+
+fn observe(start: i64) {
+    const slot = Slot(start)
+    const alias = slot
+    print(slot.update())
+    print(alias.left)
+    print(alias.right)
+    print(slot.pad)
+}
+
+observe(10)
+observe(-4)

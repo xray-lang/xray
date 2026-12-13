@@ -253,8 +253,7 @@ static XrRbcStatus rbc_field_ref_targets_valid(const XrRbcModule *module) {
 static bool rbc_class_i64_ref_call_valid(const XrRbcModule *module, const XrRbcValueCode *code,
     const XrRbcFunction *function, XrRbcValueAccess access) {
     if (!xr_rbc_module_code_owner(module) || access.index >= module->function_count ||
-        access.other || access.count || access.window || !rbc_value_inline(module, code, access.source, false) ||
-        !rbc_value_scalar(code, function, access.result, XR_RBC_BITS)) return false;
+        access.other || access.count || access.window || !rbc_value_inline(module, code, access.source, false)) return false;
     const XrtValueImage *image = xr_rbc_module_value_image(module);
     const XrLirValueHome *home = rbc_value_home(code, access.source);
     const XrtValueImageType *class_type = &image->types[home->type - 1];
@@ -268,10 +267,15 @@ static bool rbc_class_i64_ref_call_valid(const XrRbcModule *module, const XrRbcV
         image->types[field->type - 1].kind != XRT_VALUE_I64) return false;
     const XrRbcFunction *target = &module->functions[access.index];
     const XrRbcValueCode *callee = xr_rbc_module_value_code(module, access.index);
-    return target->result_kind == XR_RBC_BITS && !target->unit_result && !target->bool_result &&
+    if (!callee || !callee->homes) return false;
+    uint32_t result = callee->homes->result_type;
+    if (target->unit_result) {
+        if (access.result || !result || result > image->type_count || image->types[result - 1].kind != XRT_VALUE_UNIT)
+            return false;
+    } else if (result != field->type || !rbc_value_scalar(code, function, access.result, XR_RBC_BITS)) return false;
+    return target->result_kind == XR_RBC_BITS && !target->bool_result &&
         !target->aggregate_result_type && !target->generator_element && !target->cleanup_only &&
-        !target->capture_count && !target->state_capture && callee && !callee->error_type &&
-        callee->homes && callee->homes->result_type == field->type &&
+        !target->capture_count && !target->state_capture && !callee->error_type &&
         callee->parameter_count == 1 && target->parameter_count == 1 &&
         callee->parameters && rbc_value_i64_ref(module, callee, callee->parameters[0]);
 }
