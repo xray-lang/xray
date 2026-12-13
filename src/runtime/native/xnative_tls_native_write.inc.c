@@ -45,7 +45,7 @@ static XrtManagedStatus native_tls_write_begin(XrtNativeStreamWriteWait *wait, c
 
 XR_FUNC XrtManagedStatus xrt_net_stream_write_begin(XrtNativeStreamWriteWait *wait,
     const XrtNativeTcpWriteCall *call, const XrtValuePlan *plan, uint32_t source) {
-    if (!wait || wait->request || wait->ready || !call) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(wait && !wait->request && !wait->ready && call, "a stream write starts with an empty wait");
     bool secure = false;
     XrtManagedStatus status = xrt_connect_socket_is_tls(call->connection, plan, &secure);
     if (status != XRT_MANAGED_OK) return status;
@@ -64,7 +64,7 @@ XR_FUNC XrtManagedStatus xrt_net_stream_write_begin(XrtNativeStreamWriteWait *wa
 
 XRAY_API XrtManagedStatus xrt_native_net_stream_write_begin(XrtNativeStreamWriteWait *wait,
     const XrtNativeTcpWriteCall *call, uint32_t source) {
-    if (!call) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(call, "a stream write names its call");
     const XrtValuePlan *plan = NULL;
     XrtManagedStatus status = xrt_native_net_conn_plan(call->image, call->connection_type, call->connection, &plan);
     return status == XRT_MANAGED_OK ? xrt_net_stream_write_begin(wait, call, plan, source) : status;
@@ -97,11 +97,7 @@ XRAY_API void xrt_native_net_stream_write_drop(XrtNativeStreamWriteWait *wait) {
 }
 
 XRAY_API int64_t xrt_native_net_stream_write_finish(XrtNativeStreamWriteWait *wait, uint32_t source) {
-    if (!wait || !wait->request || wait->ready) {
-        xrt_native_net_stream_write_drop(wait);
-        (void)xrt_fail_managed(xrt_exec_current(), XRT_MANAGED_ARGUMENT, source);
-        return -1;
-    }
+    XRT_PROVEN(wait && wait->request && !wait->ready, "a stream write finishes a woken wait");
     if (!wait->secure) {
         int64_t result = xrt_native_net_tcp_write_finish(&wait->transport.tcp, source);
         *wait = (XrtNativeStreamWriteWait){0};
@@ -111,16 +107,15 @@ XRAY_API int64_t xrt_native_net_stream_write_finish(XrtNativeStreamWriteWait *wa
     XrtTlsWriteResult result = {.cancellation=wait->cancellation};
     XrtManagedStatus status = XRT_MANAGED_OK;
     if (result.cancellation.kind != XRT_TASK_CANCELLED) {
-        status = request && request->scheduler == xrt_execution_tasks() ?
+        XRT_PROVEN(request, "a TLS write that captured its inputs has a request");
+        status = request->scheduler == xrt_execution_tasks() ?
             xrt_tls_write_task_finish(&request->task, &result) : XRT_MANAGED_ARGUMENT;
     }
     xrt_native_net_stream_write_drop(wait);
     if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, source);
     else if (!xrt_native_task_result_status(result.cancellation, source)) {
         status = tls_io_status(result.outcome);
-        if (status == XRT_MANAGED_ARGUMENT && result.outcome != XR_OS_TLS_INVALID)
-            (void)xrt_fail_value(xrt_exec_current(), (XrtValueFailure){.status=XR_XIR_VALUE_IO,.source_id=source});
-        else if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, source);
+        if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, source);
     }
     return result.count || result.outcome == XR_OS_TLS_WRITTEN ? (int64_t)result.count : -1;
 }

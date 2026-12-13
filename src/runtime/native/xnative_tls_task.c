@@ -26,7 +26,7 @@ static XrtManagedStatus tls_wait_billing(XrtNetPoller *poller, XrtManagedHeader 
     const XrtValuePlan *plan, XrtBillingOwner **out) {
     XrtBillingOwner *billing = NULL;
     XrtValueRoot *active = xrt_value_root_active();
-    if (!active) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(active, "a TLS task prepares a wait inside a bound execution");
     XrtManagedStatus status = xrt_native_values_prepare(active, &billing);
     if (status != XRT_MANAGED_OK) return status;
     if (!xrt_connect_io_billing(connection, plan, billing) ||
@@ -51,7 +51,10 @@ static bool tls_ready_take(XrtNetReadiness **waiting, XrOsTlsStatus *out) {
     case XRT_NET_READY_OOM: *out = XR_OS_TLS_OOM; break;
     case XRT_NET_READY_LIMIT: *out = XR_OS_TLS_LIMIT; break;
     case XRT_NET_READY_OVERFLOW: *out = XR_OS_TLS_OVERFLOW; break;
-    default: *out = XR_OS_TLS_IO; break;
+    case XRT_NET_READY_IO: *out = XR_OS_TLS_IO; break;
+    default:
+        XRT_PROVEN(false, "the poller reports a known readiness outcome");
+        XR_UNREACHABLE();
     }
     return true;
 }
@@ -73,10 +76,10 @@ static void tls_task_cancellation(XrtTaskResult wake, uint32_t source, XrtTaskRe
 
 XR_FUNC XrtManagedStatus xrt_tls_handshake_task_adopt(XrtTlsHandshakeTask *task, XrtNetPoller *poller,
     XrtTlsConnect *prepared, const XrtValuePlan *connection_plan) {
-    if (!task || task->poller || !prepared || !prepared->deadline_ms || !prepared->upgrade.connection ||
-            !xrt_tls_stream_borrow(prepared->stream) ||
-            !xrt_class_backing_matches(prepared->upgrade.connection, connection_plan))
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(task && !task->poller && prepared && prepared->upgrade.connection &&
+        xrt_class_backing_matches(prepared->upgrade.connection, connection_plan),
+        "a TLS handshake task adopts a prepared connection once");
+    if (!prepared->deadline_ms || !xrt_tls_stream_borrow(prepared->stream)) return XRT_MANAGED_ARGUMENT;
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = tls_wait_billing(poller, prepared->upgrade.connection, connection_plan, &billing);
     if (status != XRT_MANAGED_OK) return status;
@@ -204,7 +207,9 @@ static void tls_read_record_outcome(XrtTlsReadTask *task) {
 
 XR_FUNC XrtManagedStatus xrt_tls_read_task_begin(XrtTlsReadTask *task, XrtNetPoller *poller,
     XrtManagedHeader *connection, const XrtValuePlan *plan, size_t maximum, uint64_t deadline) {
-    if (!task || task->connection || !connection || !connection->ops || !plan || !maximum || !deadline) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(task && !task->connection && connection && connection->ops && plan,
+        "a TLS read task starts empty with a connection");
+    if (!maximum || !deadline) return XRT_MANAGED_ARGUMENT;
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = tls_wait_billing(poller, connection, plan, &billing);
     if (status != XRT_MANAGED_OK) return status;

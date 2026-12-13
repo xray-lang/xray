@@ -143,7 +143,9 @@ XR_FUNC XrtManagedStatus xrt_tls_handshake_code(XrOsTlsStatus outcome, XrNetErro
     case XR_OS_TLS_OOM: return XRT_MANAGED_OOM;
     case XR_OS_TLS_LIMIT: return XRT_MANAGED_LIMIT;
     case XR_OS_TLS_OVERFLOW: return XRT_MANAGED_OVERFLOW;
-    default: return XRT_MANAGED_ARGUMENT;
+    default:
+        XRT_PROVEN(false, "a TLS handshake delivers only a terminal handshake outcome");
+        XR_UNREACHABLE();
     }
 }
 
@@ -285,7 +287,7 @@ XR_FUNC XrtManagedStatus xrt_tls_connect_publish(XrtTlsConnect *pending) {
 
 XR_FUNC XrtManagedStatus xrt_tls_negotiated_protocol(XrtManagedHeader *connection, const XrtValuePlan *plan,
     XrtTlsProtocol *protocol) {
-    if (!protocol) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(protocol, "a negotiated TLS protocol has a result");
     *protocol = (XrtTlsProtocol){0};
     XrtManagedHeader *carrier = NULL;
     XrtManagedStatus status = xrt_connect_secure_acquire(connection, plan, &carrier);

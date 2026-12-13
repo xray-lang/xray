@@ -6,7 +6,8 @@
 
 XR_FUNC XrtManagedStatus xrt_tls_write_task_begin(XrtTlsWriteTask *task, XrtNetPoller *poller,
     XrtManagedHeader *connection, const XrtValuePlan *plan, size_t length, uint64_t deadline) {
-    if (!task || task->connection || !connection || !connection->ops || !plan) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(task && !task->connection && connection && connection->ops && plan,
+        "a TLS write task starts empty with a connection");
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = tls_wait_billing(poller, connection, plan, &billing);
     if (status != XRT_MANAGED_OK) return status;
@@ -15,9 +16,10 @@ XR_FUNC XrtManagedStatus xrt_tls_write_task_begin(XrtTlsWriteTask *task, XrtNetP
     status = xrt_connect_secure_write_acquire(connection, plan, &carrier, &deadline);
     if (status != XRT_MANAGED_OK) return status;
     XrtTlsStream *stream = carrier ? xrt_tls_stream_borrow(carrier) : NULL;
-    if (carrier && (!stream || !xrt_tls_stream_claim(stream))) {
+    XRT_PROVEN(!carrier || stream, "an encrypted connection carries a TLS stream");
+    if (stream && !xrt_tls_stream_claim(stream)) {
         xrt_managed_drop(carrier);
-        return stream ? XRT_MANAGED_CLOSED : XRT_MANAGED_ARGUMENT;
+        return XRT_MANAGED_CLOSED;
     }
     if (!xrt_managed_retain(connection)) {
         if (stream) xrt_tls_stream_release_claim(stream);
@@ -117,7 +119,8 @@ XR_FUNC XrtTaskHandle xrt_tls_write_task_step(XrtTlsWriteTask *task, const uint8
 }
 
 XR_FUNC XrtManagedStatus xrt_tls_write_task_finish(XrtTlsWriteTask *task, XrtTlsWriteResult *result) {
-    if (!task || !task->completed || task->delivered || !result) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(task && result, "a TLS write task delivers to a result");
+    if (!task->completed || task->delivered) return XRT_MANAGED_ARGUMENT;
     *result = task->result;
     task->delivered = true;
     return XRT_MANAGED_OK;
