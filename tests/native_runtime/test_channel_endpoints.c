@@ -4,6 +4,7 @@
  * Licensed under the MIT License
  */
 #include "runtime/native/xnative_channel.h"
+#include "runtime/native/xnative_managed_plan.h"
 #include "slot_support.h"
 #include "runtime/native/xnative_array_backing.h"
 #include "runtime/native/xnative_string_backing_ops.h"
@@ -49,6 +50,46 @@ static XrtChannelResult receive(Fixture *f, XrtManagedHeader *rx, int64_t *outpu
     return result;
 }
 
+static void endpoint_identity(Fixture *f) {
+    static unsigned char other;
+    XrtChannelPair pair = make_pair(f, f->i64, 1);
+    CHECK(!xrt_channel_endpoint_plan(NULL, XRT_VALUE_SENDER_I64));
+    CHECK(!xrt_channel_endpoint_matches(pair.sender, XRT_VALUE_RECEIVER_I64));
+    CHECK(!xrt_channel_endpoint_matches(pair.sender, XRT_VALUE_SENDER_STRING));
+    CHECK(xrt_channel_endpoint_plan(pair.sender, XRT_VALUE_SENDER_I64) == f->i64);
+    CHECK(xrt_channel_endpoint_plan(pair.receiver, XRT_VALUE_RECEIVER_I64) == f->i64);
+    CHECK(!xrt_managed_synchronized_matches(pair.sender, &other));
+    const XrtRuntimeTypeSpec *spec = &pair.sender->ops->plan->spec;
+    for (int identified = 0; identified < 2; ++identified) {
+        XrtRuntimeTypePlan *plan = NULL;
+        if (identified) OK(xrt_runtime_type_plan_new_identified(f->billing, spec, &other, &plan));
+        else OK(xrt_runtime_type_plan_new_synchronized(f->billing, spec, &plan));
+        XrtManagedOps *ops = NULL;
+        OK(xrt_managed_ops_bind(f->billing, plan, &ops));
+        xrt_runtime_type_plan_drop(plan);
+        XrtManagedPending pending = {0};
+        OK(xrt_managed_prepare(ops, spec->fixed_size, &pending));
+        xrt_managed_ops_drop(ops);
+        XrtManagedHeader *copy = NULL;
+        OK(xrt_managed_commit(&pending, &copy));
+        CHECK(xrt_managed_layout_matches(copy, spec));
+        CHECK(xrt_managed_synchronized_matches(copy, &other) == (identified != 0));
+        /* Borrow the sender's payload for the query only. Even an exact
+         * layout and callback copy cannot grant the producer's identity. */
+        size_t bytes = spec->fixed_size - sizeof(*copy);
+        memcpy(copy + 1, pair.sender + 1, bytes);
+        CHECK(!xrt_channel_endpoint_matches(copy, XRT_VALUE_SENDER_I64));
+        memset(copy + 1, 0, bytes);
+        xrt_managed_drop(copy);
+    }
+    XrtManagedPublication publication = {.billing=f->billing};
+    OK(xrt_managed_publication_add(&publication, pair.sender));
+    OK(xrt_managed_publication_add(&publication, pair.receiver));
+    OK(xrt_managed_publication_commit(&publication));
+    CHECK(xrt_channel_endpoint_plan(pair.sender, XRT_VALUE_SENDER_I64) == f->i64);
+    drop_pair(pair);
+}
+
 static void shared_storage(Fixture *f) {
     uint64_t before = xrt_runtime_shared_sync_bytes();
     XrtBillingStats initial = xrt_billing_owner_stats(f->billing);
@@ -76,7 +117,6 @@ static void shared_storage(Fixture *f) {
 static void endpoints(Fixture *f) {
     XrtChannelPair pair = make_pair(f, f->i64, 2);
     int64_t value = 0, capacity = 0;
-    XrtChannelResult state;
     bool closed = true;
     OK(xrt_channel_capacity(pair.receiver, &capacity)); CHECK(capacity == 2);
     OK(xrt_channel_is_closed(pair.receiver, &closed)); CHECK(!closed);
@@ -461,6 +501,7 @@ int main(void) {
     channel_scheduler_cases(&f.types, f.i64); check_usage(&f, before);
     channel_wait_cases(&f.types, f.i64); check_usage(&f, before);
     uint64_t shared = xrt_runtime_shared_sync_bytes();
+    endpoint_identity(&f); check_usage(&f, before);
     shared_storage(&f);
     endpoints(&f); check_usage(&f, before);
     select_aliases(&f); check_usage(&f, before);

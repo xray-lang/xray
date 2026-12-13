@@ -112,12 +112,6 @@ struct XrtManagedOps {
     /* The last static layout this descriptor's immutable plan matched. */
     _Atomic(const XrtRuntimeTypeSpec *) verified;
 };
-/* The answer xrt_managed_layout_matches_static has already cached: true only
- * when this owner's descriptor matched the static layout before. */
-static inline bool xrt_managed_layout_known(const XrtManagedHeader *owner, const XrtRuntimeTypeSpec *expected) {
-    return owner && owner->ops &&
-        atomic_load_explicit(&((XrtManagedOps *)owner->ops)->verified, memory_order_relaxed) == expected;
-}
 
 /* Trusted contiguous-tail producers publish their initialized row count after
  * installing each row, even on pending objects. Only this prefix owns child

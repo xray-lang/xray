@@ -112,7 +112,8 @@ XR_FUNCDEF XrtManagedStatus xrt_managed_publication_apply(XrtManagedPublication 
         for (size_t index = publication->count; index; --index) {
             XrtManagedHeader *owner = nodes[index - 1];
             const XrtRuntimeTypePlan *plan = owner->ops->plan;
-            if (plan->share_payload) plan->share_payload(plan->spec.code.context);
+            if (!plan->synchronized && plan->publication.share_payload)
+                plan->publication.share_payload(plan->spec.code.context);
             XR_CHECK(xr_signed_rc_promote(&owner->references),
                 "prepared publication keeps each collected object alive");
         }

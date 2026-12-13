@@ -632,8 +632,8 @@ static XR_AINLINE ChannelI64Begun channel_i64_begin_inline(XrtScheduler *s, XrtM
     bool sending, int64_t value, XrtChannelI64Wait *empty, bool checkpoint) {
     ChannelEndpoint *end = (ChannelEndpoint *)endpoint;
     XrtTask *t = s ? xrt_task_current(s) : NULL;
-    if (XR_UNLIKELY(!s || !channel_i64_wait_empty(empty) || !xrt_managed_layout_known(endpoint, &channel_end_spec) || end->sender != sending ||
-        !end->queue || end->queue->element_kind != XRT_VALUE_I64 ||
+    if (XR_UNLIKELY(!s || !channel_i64_wait_empty(empty) || !xrt_managed_synchronized_matches(endpoint, &channel_end_key) ||
+        end->sender != sending || !end->queue || end->queue->element_kind != XRT_VALUE_I64 ||
         (checkpoint && t && !t->native_cancel_mask && atomic_load_explicit(&t->cancel_requested, memory_order_relaxed) &&
             !t->cancel_delivered)))
         return (ChannelI64Begun){.step=CHANNEL_I64_ADMIT};

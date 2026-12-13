@@ -7,6 +7,7 @@
 #include "xnative_backing_types.h"
 #include "xnative_task_record.h"
 #include "xnative_managed_frame.h"
+#include "xnative_managed_plan.h"
 #include "xnative_execution.h"
 #include "xnative_status.h"
 #include "xnative_value.h"
@@ -165,14 +166,16 @@ static XrtManagedStatus channel_end_thaw(XrtManagedHeader *header, void *unused)
     return status;
 }
 
+/* Only the address matters. Type queries need no reference to the queue
+ * destructor or to the scheduler it must wake on final release. */
+static unsigned char channel_end_key;
 static const XrtRuntimeTypeSpec channel_end_spec = {
     .fixed_size = sizeof(ChannelEndpoint), .alignment = alignof(ChannelEndpoint),
     .capacity_offset = SIZE_MAX, .drop_payload = channel_end_drop, .thaw_payload = channel_end_thaw
 };
 
 static ChannelEndpoint *channel_endpoint(XrtManagedHeader *header) {
-    return xrt_managed_layout_known(header, &channel_end_spec) ||
-        xrt_managed_layout_matches_static(header, &channel_end_spec) ? (ChannelEndpoint *)header : NULL;
+    return xrt_managed_synchronized_matches(header, &channel_end_key) ? (ChannelEndpoint *)header : NULL;
 }
 
 /* The stream takes over the handles of the pumps that feed it, once. On
@@ -250,7 +253,7 @@ XR_FUNC XrtStatus xrt_channel_stream_end(XrtExec *exec, XrtManagedHeader *receiv
 }
 
 XR_FUNC const XrtValuePlan *xrt_channel_endpoint_plan(const XrtManagedHeader *owner, XrtValueKind kind) {
-    if (!xrt_managed_layout_matches_static(owner, &channel_end_spec)) return NULL;
+    if (!xrt_managed_synchronized_matches(owner, &channel_end_key)) return NULL;
     const ChannelEndpoint *end = (const ChannelEndpoint *)owner;
     XrtValueKind element = xrt_value_channel_element(kind, end->sender);
     return end->queue && end->queue->element_kind == element ? end->queue->element : NULL;
@@ -280,7 +283,7 @@ XR_FUNC XrtManagedStatus xrt_channel_types_init(XrtBillingOwner *owner, XrtChann
     if (!xrt_billing_owner_retain(owner)) return XRT_MANAGED_REFCOUNT;
     XrtRuntimeTypePlan *plan = NULL;
     XrtManagedOps *ops = NULL;
-    XrtManagedStatus status = xrt_runtime_type_plan_new_synchronized(owner, &channel_end_spec, &plan);
+    XrtManagedStatus status = xrt_runtime_type_plan_new_identified(owner, &channel_end_spec, &channel_end_key, &plan);
     if (status == XRT_MANAGED_OK) status = xrt_managed_ops_bind(owner, plan, &ops);
     if (plan) xrt_runtime_type_plan_drop(plan);
     if (status != XRT_MANAGED_OK) {

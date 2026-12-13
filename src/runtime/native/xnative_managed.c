@@ -9,7 +9,7 @@
  * KEY CONCEPT:
  *   Weak descriptor indexes never own a cycle; final free precedes final leases.
  */
-#include "xnative_managed.h"
+#include "xnative_managed_plan.h"
 #include "xnative_status.h"
 #include "base/xchecks.h"
 #include "base/xmalloc.h"
@@ -33,19 +33,6 @@ XR_FUNCDEF void xrt_runtime_shared_sync_remove(size_t bytes) {
     XR_CHECK(previous >= bytes, "retired shared synchronization storage was accounted for");
 }
 
-struct XrtRuntimeTypePlan {
-    _Atomic(int32_t) references;
-    XrtBillingOwner *billing;
-    XrtRuntimeTypeSpec spec;
-    XrtManagedPayloadOwners payload_owners;
-    XrtManagedSharePayload share_payload;
-    XrtManagedChildActive child_active;
-    size_t owned_tail_length_offset;
-    bool synchronized;
-    /* Objects of a value plan change only through a unique owner, so one that
-     * several holders share is never written and may become immortal. */
-    bool value;
-};
 /* A runtime kind's descriptor is part of its owner: immortal, never billed,
  * never in the weak index, built once by its first user. */
 typedef struct OwnerKind {
@@ -506,7 +493,7 @@ XR_FUNCDEF XrtManagedOps *xrt_billing_kind_ops_dynamic(XrtBillingOwner *owner, X
             slot->plan.billing = owner;
             slot->plan.spec = *spec;
             slot->plan.payload_owners = owners;
-            slot->plan.share_payload = NULL;
+            slot->plan.publication.share_payload = NULL;
             slot->plan.owned_tail_length_offset = SIZE_MAX;
             slot->plan.synchronized = false;
             slot->plan.value = false;
@@ -559,7 +546,8 @@ static XrtManagedStatus runtime_type_plan_new(XrtBillingOwner *owner, const XrtR
     atomic_init(&plan->references, -1);
     plan->billing = owner; plan->spec = *spec;
     plan->payload_owners = payload_owners;
-    plan->share_payload = NULL;
+    if (synchronized) plan->publication.producer = NULL;
+    else plan->publication.share_payload = NULL;
     plan->child_active = child_active;
     plan->owned_tail_length_offset = owned_tail_length_offset;
     plan->synchronized = synchronized;
@@ -599,7 +587,7 @@ XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_shared_payload(XrtBillingO
     XrtManagedSharePayload share_payload, XrtRuntimeTypePlan **output) {
     XRT_PROVEN(share_payload, "a shared payload type names its share callback");
     XrtManagedStatus status = xrt_runtime_type_plan_new_dynamic(owner, spec, payload_owners, output);
-    if (status == XRT_MANAGED_OK) (*output)->share_payload = share_payload;
+    if (status == XRT_MANAGED_OK) (*output)->publication.share_payload = share_payload;
     return status;
 }
 XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_tagged(XrtBillingOwner *owner,
@@ -612,6 +600,13 @@ XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_synchronized(XrtBillingOwn
     const XrtRuntimeTypeSpec *spec, XrtRuntimeTypePlan **output) {
     XRT_PROVEN(spec && !spec->child_count && !spec->tail_child_count, "a synchronized type declares no owned fields");
     return runtime_type_plan_new(owner, spec, SIZE_MAX, true, false, NULL, NULL, output);
+}
+XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_identified(XrtBillingOwner *owner,
+    const XrtRuntimeTypeSpec *spec, const void *producer, XrtRuntimeTypePlan **output) {
+    XRT_PROVEN(producer, "an identified synchronized plan has a private producer key");
+    XrtManagedStatus status = xrt_runtime_type_plan_new_synchronized(owner, spec, output);
+    if (status == XRT_MANAGED_OK) (*output)->publication.producer = producer;
+    return status;
 }
 XRAY_API bool xrt_runtime_type_plan_retain(XrtRuntimeTypePlan *plan) {
     return plan && xr_signed_rc_retain(&plan->references);
