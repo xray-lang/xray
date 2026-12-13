@@ -58,7 +58,7 @@ typedef struct SpecContext {
     SpecMemory *memory;
     XrXirFunction *functions;
     XrXirFunctionIdentity *identities;
-    bool has_cleanup;
+    bool has_cleanup, bound_requirement;
     bool opaque_sendable;
     uint8_t *sendable_refs;
     uint32_t sendable_capacity;
@@ -600,6 +600,7 @@ static bool spec_call(SpecContext *c, uint32_t index, uint32_t i) {
         else { op->op=XR_XIR_INVOKE; op->args[0]=op->args[1]=0; }
     }
     if (op->op == XR_XIR_CALL_REQUIREMENT) {
+        c->bound_requirement = true;
         XrXirModule actual = {XR_XIR_CHECKED,c->functions,c->count,NULL,NULL,&c->types,NULL,XR_XIR_PROGRAM,NULL};
         XrXirProofContext context = {&actual,{XR_XIR_CONTEXT_CLOSED,0,0}};
         const XrXirInterfaceDeclaration *interface = &c->source->types->interfaces->declarations[op->targets[0]];
@@ -998,6 +999,14 @@ static XrXirStatus spec_run(const XrXirArtifact *checked,XrXirArtifact **output,
             c.diagnostic.status = xr_xir_compile_recheck_provenance_take(&limits, &specialized,
                 &receiving, &provenance, &built, &c.diagnostic, control);
             if (c.diagnostic.status == XR_XIR_OK) c.diagnostic.status = spec_sendable_environments(&c, built);
+            /* A requirement has an open suspension and revocation bound.
+             * Its concrete witness can be synchronous. Infer the actual
+             * call graph once, including callers of the specialized body,
+             * before publishing the artifact. */
+            if (c.diagnostic.status == XR_XIR_OK && c.bound_requirement && !evaluation)
+                c.diagnostic.status = xir_effects_infer_lifetimes_input(&c.remaining,
+                    (XirEffectInput){&built->module, built->construction, control},
+                    &built->checked_effects, &c.diagnostic);
         }
     }
     xr_xir_compile_construction_free(projected);
@@ -1073,10 +1082,12 @@ XR_FUNC XrXirStatus xr_xir_compile_specialization_control(const XrXirArtifact *a
     XrXirStatus status = xr_xir_compile_specialization_origin(artifact, function, &origin);
     if (status != XR_XIR_OK) return status;
     const XrXirProvenance *provenance = artifact->module.provenance;
-    const XrXirArtifact *source = provenance && provenance->kind == XR_XIR_EVIDENCE_INSTANCE ?
-        provenance->source : artifact;
-    if (!source->checked_effects) return XR_XIR_BAD_STAGE;
-    XrXirEffectFacts facts = xr_xir_effects_read(source->checked_effects, origin);
+    const XrXirEffects *effects = artifact->checked_effects;
+    if (effects) origin = function;
+    else if (provenance && provenance->kind == XR_XIR_EVIDENCE_INSTANCE)
+        effects = provenance->source->checked_effects;
+    if (!effects) return XR_XIR_BAD_STAGE;
+    XrXirEffectFacts facts = xr_xir_effects_read(effects, origin);
     if (facts.status == XR_XIR_OK) *output = facts.control;
     return facts.status;
 }

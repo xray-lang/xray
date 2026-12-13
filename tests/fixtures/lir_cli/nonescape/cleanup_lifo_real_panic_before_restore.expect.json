@@ -1,4 +1,0 @@
-{
-  "line": 8,
-  "message": "declared no_suspend function may suspend or call an unqualified callable. Reason probe via $cleanup7 parameter `callback` -> suspending (suspending operation)"
-}

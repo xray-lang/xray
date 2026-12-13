@@ -66,6 +66,9 @@ def main() -> None:
                     "callback_entry_pure_chain", "callback_entry_scalar_cell", "late_cell_calls", "module_stored_callbacks",
                     "returned_environment_contract", "opaque_factory_contract",
                     "cleanup_const_pure", "cleanup_task_late",
+                    # Fatal assertions have no continuation into older cleanups.
+                    "cleanup_first_panic_branch", "cleanup_nested_first_panic",
+                    "cleanup_lifo_real_panic_before_restore", "cleanup_registered_handler",
                     "cleanup_cell_unchanged",
                     "cleanup_cell_write_before_registration",
                     "cleanup_explicit_snapshot_before_change",
