@@ -3678,11 +3678,10 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         const XrtValuePlan *plan = NULL;
         XrtManagedStatus status = rbc_value_image_plan(module, stack, element, &plan);
         XrtManagedHeader **previous = xrt_managed_frame_local_owner(&activation->frame_locations, home->first_owner);
-        XrtManagedHeader *owner = activation->awaited_owner;
+        XrtManagedHeader *owner = xrt_managed_home_take(&activation->awaited_owner);
         if (status == XRT_MANAGED_OK && (!previous || !xrt_capture_result_class_plan(plan) ||
             (owner && !xrt_class_backing_matches(owner, plan)) ||
             (*previous && !xrt_class_backing_matches(*previous, plan)))) status = XRT_MANAGED_ARGUMENT;
-        activation->awaited_owner = NULL;
         status = rbc_value_store_nullable(activation, home, status, owner);
         if (status != XRT_MANAGED_OK) return rbc_fail_managed(status, source);
         activation->awaited_kind = XRT_TASK_VALUE;
@@ -3693,7 +3692,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         XrtTaskResultKind expected = access.operation == XR_RBC_VALUE_TASK_ARRAY_RESULT ? XRT_TASK_ARRAY_I64 : XRT_TASK_STRING;
         if (!activation->awaited_owner || activation->awaited_kind != expected) return XR_RBC_INVALID;
         const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
-        XrtManagedStatus status = xrt_managed_slot_replace(activation->frame, home->first_owner, &activation->awaited_owner);
+        XrtManagedStatus status = rbc_value_store_owner(activation, home->first_owner, XRT_MANAGED_OK,
+            xrt_managed_home_take(&activation->awaited_owner));
         if (status != XRT_MANAGED_OK) return rbc_fail_managed(status, source);
         activation->awaited_kind = XRT_TASK_VALUE;
         stack->frames[stack->depth - 1].pc = pc;

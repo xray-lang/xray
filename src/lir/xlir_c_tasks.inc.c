@@ -1551,10 +1551,10 @@ static void c_task_worker(LirC *c, bool may_suspend) {
             "    static const XrtManagedFrameSpec spec = {.slot_count=1, .payload_size=sizeof(XrtManagedHeader *),"
             " .payload_alignment=_Alignof(XrtManagedHeader *), .owned_offsets=offsets};\n"
             "    XrtManagedRoot *root = xrt_native_managed_root(0); XrtManagedFrame *landing = NULL; void *storage = NULL;\n");
-        c_format(c, "    if (!root) %s\n"
-            "    XrtManagedStatus status = xrt_managed_frame_enter_payload(root, &spec, &landing, &storage);\n"
-            "    if (status != XRT_MANAGED_OK) { (void)xrt_fail_managed(xrt_exec_current(), status, 0); %s }\n"
-            "    XrtManagedHeader **slots = storage;\n    ", failed, failed);
+        c_format(c, "    if (!root) %s\n", failed);
+        c_text(c, "    XrtManagedStatus status = xrt_managed_frame_enter_payload(root, &spec, &landing, &storage);\n");
+        c_format(c, "    if (status != XRT_MANAGED_OK) { (void)xrt_fail_managed(xrt_exec_current(), status, 0); %s }\n", failed);
+        c_text(c, "    XrtManagedHeader **slots = storage;\n    ");
     } else if (typed) {
         if (c->view.result != XR_LIR_UNIT) c_text(c, "    int64_t value = 0;\n");
         c_text(c, "    ");
@@ -2933,11 +2933,11 @@ static void c_scope_send(LirC *c, const XrLirInstructionView *v, uint32_t group,
     if (managed) c_format(c,"      frame->root = xrl_root; "
         "if (!xrt_native_scope_status(v%u, xrt_managed_frame_suspend(xrl_root,xrl_frame,&frame->owned),%u)) "
         "{ xrt_native_channel_i64_wait_drop(&frame->wait); goto xrl_scope_abort%u; }\n",group,site,group);
-    c_format(c,"      frame->group = v%u;\n"
-        "      return (XrtTaskStep){.wait_for=frame->wait.ready,.frame=frame,.drop_frame=xrl_task_drop%u,"
-        ".resume=%s%u,.cancel_masked=xrt_native_task_cancel_masked(),.wait_source=%u};\n"
-        "xrl_resume%u: ;\n      frame->group = NULL;\n",group,c->function.id,
-        c_step_resume_symbol(c), c->function.id,site,c->task_pc);
+    c_format(c,"      frame->group = v%u;\n",group);
+    c_format(c,"      return (XrtTaskStep){.wait_for=frame->wait.ready,.frame=frame,.drop_frame=xrl_task_drop%u,"
+        ".resume=%s%u,.cancel_masked=xrt_native_task_cancel_masked(),.wait_source=%u};\n",
+        c->function.id,c_step_resume_symbol(c),c->function.id,site);
+    c_format(c,"xrl_resume%u: ;\n      frame->group = NULL;\n",c->task_pc);
     if (managed) {
         c_text(c,"      { XrtManagedFrameLocations homes = {0}; xrl_root = frame->root;\n");
         c_text(c,"        xrt_managed_frame_resume(xrl_root,&frame->owned,&homes);\n");
