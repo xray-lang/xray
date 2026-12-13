@@ -305,7 +305,7 @@ static void main_host_panic(void *context) {
     CHECK(!xrt_main_drain(UINT64_MAX) && probe->quits == 1);
     probe->host_returned = true;
     CHECK(xr_signed_rc_read(&probe->witness->references) == 2);
-    CHECK(xrt_main_uninstall() == XRT_STATUS_PANIC);
+    CHECK(xrt_main_uninstall() == XRT_STATUS_FATAL);
 }
 
 static void main_host_failure_waits(const XrtLocationOwner *locations) {
@@ -314,6 +314,7 @@ static void main_host_failure_waits(const XrtLocationOwner *locations) {
     XrtExecutionFailure failure = {0};
     CHECK(xrt_run_embedded(locations,&failure,main_host_panic,&probe) == XRT_EXECUTION_FAILURE);
     CHECK(probe.host_returned && probe.quits == 1 && failure.kind == XRT_FAILURE_TYPED_PANIC);
+    CHECK(failure.unobserved && xrt_failure_status(&failure) == XRT_STATUS_FATAL);
     CHECK(failure.detail.panic.code == 420 && failure.detail.panic.source_id == 1);
     CHECK(!probe.result && xr_signed_rc_read(&probe.witness->references) == 1);
     xrt_managed_drop(probe.witness);

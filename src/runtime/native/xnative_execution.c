@@ -348,6 +348,7 @@ static XrtExecutionBinding *exec_binding(XrtExec *exec) {
 }
 
 XR_FUNCDEF XrtStatus xrt_failure_status(const XrtExecutionFailure *failure) {
+    if (failure->unobserved) return XRT_STATUS_FATAL;
     switch (failure->kind) {
     case XRT_FAILURE_TYPED_PANIC:
     case XRT_FAILURE_NULL_UNWRAP:
@@ -443,6 +444,19 @@ XR_FUNCDEF XrtStatus xrt_fail_publish(XrtExec *exec, XrtExecutionFailure owned) 
      * happens, inside a boundary or not. */
     if (XR_UNLIKELY(exec->status == XRT_STATUS_FATAL) && binding->tasks && binding->tasks->owns_process)
         failure_fatal(binding);
+    return exec->status;
+}
+
+/* The driver is taking over a panic, not awaiting the failed task.
+ * A handler around the last release must not consume it. Leave the original
+ * record intact for reporting, including across a host loop's quit/return
+ * handoff. The driver retires its owners before reporting the failure. */
+XR_FUNCDEF XrtStatus xrt_fail_unobserved(XrtExec *exec) {
+    XrtExecutionBinding *binding = exec_binding(exec);
+    XR_CHECK(binding && binding->failure && exec->status == XRT_STATUS_PANIC,
+        "the root owns a pending unobserved panic");
+    binding->failure->unobserved = true;
+    exec->status = XRT_STATUS_FATAL;
     return exec->status;
 }
 

@@ -715,6 +715,20 @@ static void basic(void *context) {
     xrt_native_task_release(detached,1);
     CHECK(xrt_sched_live(s)==1 && runs==2);
 }
+/* Complete the task while the handle still owns it. This makes the last
+ * release, inside another recovery boundary, the reporting point regardless
+ * of how eagerly a worker runs. The releasing frame cannot catch this panic. */
+static void release_finished_unobserved(void *context) {
+    (void)context;
+    XrtScheduler *s = xrt_execution_tasks();
+    XrtExec *exec = xrt_exec_current();
+    ++exec->recovery;
+    XrtTaskHandle task = xrt_native_task_spawn_status(fail, NULL, 0, 1, NULL, 0);
+    CHECK(task && xrt_sched_drain(s) == XRT_MANAGED_OK && exec->status == XRT_STATUS_OK);
+    xrt_native_task_release(task, 1);
+    CHECK(exec->status == XRT_STATUS_FATAL);
+    --exec->recovery;
+}
 static void failed_drive_preserves_result(void *context) {
     (void)context;
     XrtScheduler *s=xrt_execution_tasks();
@@ -728,7 +742,7 @@ static void failed_drive_preserves_result(void *context) {
     CHECK(xrt_sched_promise(s,&pending)==XRT_MANAGED_OK);
     XrtTaskResult result={.value=73};
     CHECK(xrt_sched_await(s,pending,&result)==XRT_MANAGED_OK);
-    CHECK(exec->status==XRT_STATUS_PANIC && result.value==73);
+    CHECK(exec->status==XRT_STATUS_FATAL && result.value==73);
     CHECK(xrt_sched_release(s,pending)==XRT_MANAGED_OK && !xrt_sched_live(s));
 }
 static void panic_task(void *context) {
@@ -2420,10 +2434,16 @@ int main(int argc,char **argv) {
     CHECK(xrt_run_embedded(locations,&failure,dependency_cancel_races,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,fanout,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,promise_fanout,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,release_finished_unobserved,NULL)==XRT_EXECUTION_FAILURE);
+    CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 420 && failure.detail.panic.source_id == 1);
+    CHECK(xrt_failure_status(&failure) == XRT_STATUS_FATAL);
+    xrt_execution_failure_drop(&failure);
     CHECK(xrt_run_embedded(locations,&failure,failed_drive_preserves_result,NULL)==XRT_EXECUTION_FAILURE);
+    CHECK(failure.unobserved && xrt_failure_status(&failure) == XRT_STATUS_FATAL);
     CHECK(failure.kind==XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code==420 && failure.detail.panic.source_id==1);
     xrt_execution_failure_drop(&failure);
     CHECK(xrt_run_embedded(locations,&failure,panic_task,NULL)==XRT_EXECUTION_FAILURE);
+    CHECK(!failure.unobserved && xrt_failure_status(&failure) == XRT_STATUS_PANIC);
     CHECK(failure.kind==XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code==420 && failure.detail.panic.source_id==1);
     xrt_execution_failure_drop(&failure);
     CHECK(xrt_run_embedded(locations,&failure,cancel_task,NULL)==XRT_EXECUTION_FAILURE);

@@ -160,6 +160,9 @@ typedef struct XrtExecutionFailure {
     /* A double fault keeps the original kind with detail above. It takes the
      * cleanup cause inline, even when both failures are out of memory. */
     XrtExecutionFailureKind original_kind;
+    /* The last handle retired without observing the panic. Keep the
+     * diagnostic, but no guest handler owns this execution failure. */
+    bool unobserved;
     struct {
         uint32_t temp_source;
         XrtExecutionFailureKind kind;
@@ -175,6 +178,7 @@ XR_FUNC XrtStatus xrt_failure_status(const XrtExecutionFailure *);
  * in a context outside every recovery boundary does not return: it is
  * reported where it happens and the process ends. */
 XR_FUNC XrtStatus xrt_fail_publish(XrtExec *, XrtExecutionFailure owned);
+XR_FUNC XrtStatus xrt_fail_unobserved(XrtExec *);
 XR_FUNC XrtStatus xrt_fail_value(XrtExec *, XrtValueFailure);
 static inline XrtStatus xrt_fail_status(XrtExec *exec, XrXirValueStatus status, uint32_t source_id) {
     return xrt_fail_value(exec, (XrtValueFailure){.status=status,.source_id=source_id});

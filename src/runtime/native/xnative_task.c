@@ -522,10 +522,10 @@ XR_FUNCDEF XrtStatus xrt_sched_unobserved_fail(XrtExec *exec, XrtScheduler *s) {
     xrt_sched_unlock(s);
     if (!failure) return XRT_STATUS_OK;
     /* report_unobserved held the task until the root could copy its
-     * failure. A recovering root need not keep the task until shutdown. */
+     * failure. Physical failures and double faults retain their status. */
     XrtStatus status=xrt_task_result_fail(exec,failure->step.result,failure->source_id);
     xrt_sched_unpin(s,failure);
-    return status;
+    return status == XRT_STATUS_PANIC ? xrt_fail_unobserved(exec) : status;
 }
 static void report_live(XrtScheduler *s, XrtTask *t, void *context) {
     (void)context;
