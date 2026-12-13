@@ -804,6 +804,45 @@ static void module_input_cancellation(XrXirSourceRequest request, const char *ca
     }
 }
 
+static void module_scalar_inputs(const XrXirSourceRequest *request, XrModuleOverlayInput leaf,
+    const char *adapter_id, XirModuleInputs original) {
+    static const struct { const char *type, *literal; } scalars[] = {
+        {"i8", "1"}, {"i16", "1"}, {"i32", "1"}, {"i64", "1"},
+        {"u8", "1"}, {"u16", "1"}, {"u32", "1"}, {"u64", "1"},
+        {"f32", "1.5"}, {"f64", "1.5"}, {"rune", "'a'"}, {"bool", "true"}
+    };
+    enum { SCALARS = sizeof(scalars) / sizeof(scalars[0]) };
+    /* Only one type varies in each family. The adapter does not use probe.
+     * Its own exports stay fixed, but every direct input must be distinct. */
+    for (unsigned family = 0; family < 3; ++family) {
+        XrFingerprint seen[SCALARS];
+        for (size_t i = 0; i < SCALARS; ++i) {
+            char source[512];
+            const char *type = scalars[i].type, *value = scalars[i].literal;
+            int n = snprintf(source, sizeof(source),
+                "var state: %s = %s\n"
+                "export fn combine(left:i64,right:i64)->i64{return left+right}\n"
+                "export fn probe(arg:%s)->%s{return %s}\n",
+                family == 2 ? type : "bool", family == 2 ? value : "true",
+                family == 0 ? type : "bool", family == 1 ? type : "bool",
+                family == 2 ? "state == state" : family == 1 ? value : "true");
+            CHECK(n > 0 && (size_t)n < sizeof(source));
+            leaf.text = source;
+            leaf.length = (size_t)n;
+            XirModuleInputs changed;
+            XrXirSourceDiagnostic diagnostic = {0};
+            XrXirStatus status = xir_source_module_inputs(request, &leaf, 1, adapter_id, &changed, &diagnostic);
+            if (status != XR_XIR_OK)
+                fprintf(stderr, "scalar interface %u/%s: %u: %s\n", family, type, status, diagnostic.message);
+            XIR_OK(status);
+            CHECK(!memcmp(&original.surface, &changed.surface, sizeof(changed.surface)));
+            for (size_t j = 0; j < i; ++j)
+                CHECK(memcmp(&seen[j], &changed.input, sizeof(changed.input)));
+            seen[i] = changed.input;
+        }
+    }
+}
+
 static void module_interface_fingerprints(const char *stdlib_path) {
     XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, false};
     XrXirCompileContext context = {.limits = xr_xir_compile_default_limits()};
@@ -839,6 +878,8 @@ static void module_interface_fingerprints(const char *stdlib_path) {
     CHECK(!memcmp(&leaf_inputs.surface, &original, sizeof(original)));
     CHECK(!memcmp(&adapter_inputs.surface, &adapter, sizeof(adapter)));
     module_input_cancellation(request, adapter_id, adapter_inputs, leaf_inputs);
+    module_scalar_inputs(&request, (XrModuleOverlayInput){authority, "leaf.xr", leaf, NULL, 0},
+        adapter_id, adapter_inputs);
     /* Introducing another direct edge changes graph ordinals, not the
      * selected adapter. Its newly adjacent dependency is measured separately. */
     const char diamond[] = "import {identity} from \"./leaf\"\nimport {apply} from \"./adapter\"\n"

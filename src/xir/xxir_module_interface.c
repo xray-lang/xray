@@ -15,6 +15,7 @@
 #include "xxir_internal.h"
 #include "xxir_receive_control.h"
 #include "xxir_types.h"
+#include "xxir_value.h"
 #include "base/xsha256.h"
 #include "frontend/parser/xast.h"
 #include "module/xmodule_graph.h"
@@ -64,7 +65,7 @@ static XrXirStatus interface_set(ModuleInterface *context, XrSHA256Context *hash
 }
 
 static bool interface_scalar(XrXirType type) {
-    return type == XR_XIR_I64 || type == XR_XIR_BOOL;
+    return type == XR_XIR_BOOL || type == XR_XIR_RUNE || xr_xir_type_is_number(type);
 }
 
 static XrXirStatus interface_declared_function(ModuleInterface *context, const AstNode *node) {
