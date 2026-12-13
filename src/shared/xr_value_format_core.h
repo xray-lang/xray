@@ -36,7 +36,8 @@
  *   enum    type, size, tag width, variant count, type argument count,
  *           module name, enum name, type arguments (type, array element),
  *           then per variant: name, field count, and per field a type
- *           reference, the payload offset and the field name
+ *           reference, the payload offset and the field name,
+ *           then the enum-wide Checked Sendable proof (0 or 1)
  *   union   type, size, tag width, member count, then per member a type
  *           reference and payload offset, then each member's enum record
  *           without a header
@@ -46,7 +47,7 @@
  * id in the image form. LIR writes the LIR form, each backend rewrites it to
  * its own image form while it prepares its value image, and runtime readers
  * accept only the image form. */
-#define XR_ERROR_METADATA_VERSION UINT32_C(3)
+#define XR_ERROR_METADATA_VERSION UINT32_C(4)
 #define XR_ERROR_METADATA_LIR_KEYS UINT32_C(1)
 #define XR_ERROR_METADATA_IMAGE_IDS UINT32_C(2)
 #define XR_ERROR_METADATA_ENUM UINT32_C(1)

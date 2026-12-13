@@ -1,0 +1,32 @@
+enum Failure { Empty, Bad { text: string, number: i64 } }
+enum Other { Empty, Bad { text: string, number: i64 } }
+
+fn divide(n: i64) -> i64 { return 1 / n }
+
+fn fail(n: i64) throws(Failure) -> i64 {
+    defer { const ignored = divide(n) }
+    throw Failure.Bad { text: "old é\0界", number: 23 }
+}
+
+fn saved(n: i64) -> Error? {
+    try { const ignored = fail(n) }
+    catch (e: Failure) { return null }
+    catch panic (p) { return p.replacedError }
+    return null
+}
+
+fn unwrap(e: Error?) -> i64 {
+    try { throw e! }
+    catch (other: Other) { return -1 }
+    catch (failure: Failure) {
+        return match (failure) {
+            Failure.Empty => -2,
+            Failure.Bad { text: t, number: n } => t == "old é\0界" && n == 23 ? 42 : -3,
+        }
+    }
+    catch (err) { return -4 }
+    catch panic (p) { return p.code }
+}
+
+const kept = saved(0)
+print(unwrap(kept), unwrap(kept), unwrap(saved(1)))

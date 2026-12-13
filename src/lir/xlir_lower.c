@@ -33,6 +33,7 @@
 #include "../xir/xxir_json_codec_selection.h"
 #include "../xir/xxir_implementation_verify.h"
 #include "../xir/xxir_type_description.h"
+#include "../xir/xxir_constraint_proof.h"
 #include "../xir/xxir_class_cycles.h"
 #include "../xir/xxir_class_method_internal.h"
 #include "../xir/xxir_compile_memory.h"
@@ -494,6 +495,7 @@ static const XrXirTypeNode *lower_catch_node(const Lower *c, XrXirType type) {
 }
 
 static XrLirType lower_type(const Lower *c, XrXirType type) {
+    if (type == XR_XIR_ERROR) return XR_LIR_ERASED_ERROR;
     const LowerCatchUnion *extra = lower_extra_catch_union(c, type);
     if (extra) return extra->physical;
     XrXirType atomic = xr_xir_atomic_element(c->source->types, type);
@@ -952,6 +954,16 @@ static bool lower_receive_enum_sum(Lower *c, XrXirType type) {
     } else if (good) {
         good = lower_build(c,xr_lir_sum_type(c->module,fields,physical_fields,variants,
             description.variant_count,&c->constructed_types[index]));
+    }
+    if (good && error) {
+        const XrXirProofContext proof = {.module=c->source, .owner={.kind=XR_XIR_CONTEXT_CLOSED}};
+        XrXirStatus status = xr_xir_compile_type_markers_prove(xr_xir_compile_artifact_context(c->request->closed),
+            &proof, type, XR_XIR_CONSTRAINT_SENDABLE);
+        if (status != XR_XIR_OK && status != XR_XIR_BAD_TYPE) {
+            lower_error(c, status == XR_XIR_OUT_OF_MEMORY ? XR_LIR_OUT_OF_MEMORY : XR_LIR_UNSUPPORTED,
+                "cannot prove whether a displaced error may cross a task boundary");
+            good = false;
+        } else c->module->types[c->constructed_types[index] - XR_LIR_TYPE_COUNT].error_sendable = status == XR_XIR_OK;
     }
     xr_free(fields); xr_free(variants);
     return good;
@@ -3938,6 +3950,11 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     if (op->op == XR_XIR_ERROR_IS || op->op == XR_XIR_ERROR_NARROW) {
         XrXirType exact = lower_catch_type(c,f,op->args[0]);
         uint32_t variant = 0;
+        if (exact == XR_XIR_ERROR) {
+            XrXirType target = op->op == XR_XIR_ERROR_IS ? (XrXirType)op->immediate : op->type;
+            return (lower_is_reportable_error_enum(c, target) && lower_receive_type(c, target)) ||
+                lower_unsupported(c, "nominal error type in a dynamic catch");
+        }
         if (exact && lower_is_error_union(c,exact))
             return lower_error_union_member(c,exact,op->op == XR_XIR_ERROR_IS ? (XrXirType)op->immediate : op->type,
                 &variant) || lower_unsupported(c,"catch-all over an error union");
@@ -7416,6 +7433,10 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
         uint32_t result = f->source->parameter_count + i;
         if (op->op == XR_XIR_PANIC_CATCH) {
             if (!lower_recovery_take(f, b, op, result)) return false;
+            /* A catch binding used in another block must leave the handler
+             * entry as a live owner just like an ordinary producer. */
+            if (f->array_values && f->array_values[result] != UINT32_MAX)
+                f->current[f->array_values[result]] = f->values[result];
             if (f->lexical.count && !lower_lexical_events(f, b, f->lexical.after[i])) return false;
             continue;
         }
@@ -10104,9 +10125,21 @@ static bool lower_timeout_error_types(Lower *c,const XrXirFunction *function) {
 }
 
 static bool lower_error_types(Lower *c) {
-    for (uint32_t f=0;f<c->source->function_count;++f)
+    for (uint32_t f=0;f<c->source->function_count;++f) {
+        const XrXirFunction *body = &c->source->functions[f];
         if (c->initializer_owner[f] == UINT32_MAX &&
-            !lower_record_error_bound(c, c->source->functions[f].error_type)) return false;
+            !lower_record_error_bound(c, body->error_type)) return false;
+        /* A dynamic catch can test a type that no callee declares. Record
+         * it before any other use interns the same enum as a structural sum. */
+        bool dynamic = false;
+        for (uint32_t n = 0; !dynamic && n < body->instruction_count; ++n)
+            dynamic = body->instructions[n].op == XR_XIR_NULLABLE_UNWRAP && body->instructions[n].type == XR_XIR_ERROR;
+        if (!dynamic) continue;
+        for (uint32_t n = 0; n < body->instruction_count; ++n) {
+            const XrXirInstruction *test = &body->instructions[n];
+            if (test->op == XR_XIR_ERROR_IS && !lower_record_error_bound(c, (XrXirType)test->immediate)) return false;
+        }
+    }
     return true;
 }
 

@@ -323,6 +323,42 @@
     "stdout": "420 true\n",
     "stderr": ""
   },
+  "rethrow_saved_error": {
+    "exit": 0,
+    "stdout": "42 42 413\n",
+    "stderr": ""
+  },
+  "rethrow_task_error": {
+    "exit": 0,
+    "stdout": "42\n",
+    "stderr": ""
+  },
+  "rethrow_class_error": {
+    "exit": 0,
+    "stdout": "42\n42\ntrue true\n",
+    "stderr": ""
+  },
+  "rethrow_union_error": {
+    "exit": 0,
+    "stdout": "42 17\n",
+    "stderr": ""
+  },
+  "rethrow_unsafe_empty": {
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "exit": 1,
+    "stdout": "",
+    "stderr": "XR_RUN_6002: value operation rejected (status 13, task failure contains a non-Sendable error) at {source}:4:28-4:28\n"
+  },
+  "rethrow_unsafe_local": {
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    },
+    "exit": 1,
+    "stdout": "",
+    "stderr": "XR_RUN_6002: value operation rejected (status 13, task failure contains a non-Sendable error) at {source}:4:28-4:28\n"
+  },
   "assert_panics": {
     "exit": 0,
     "stdout": "action cleanup\npassed\nmain cleanup\n",

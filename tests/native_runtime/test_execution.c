@@ -3042,6 +3042,7 @@ static void managed_message_owner(void) {
 #include "execution_map_literals.inc.c"
 #include "execution_environments.inc.c"
 #include "execution_assertions.inc.c"
+#include "execution_replaced_error.inc.c"
 typedef struct StringBindingCall {
     XrtValueRoot *owner;
     XrtBillingOwner *billing;
@@ -4339,6 +4340,7 @@ int main(int argc, char **argv) {
     managed_nullable_bytes_result();
     managed_message_owner();
     managed_assertion_owner();
+    managed_replaced_error();
     managed_map_literals();
     managed_environments();
     managed_cells();

@@ -1246,11 +1246,16 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_SCOPE_WATCH_RESULT: case XR_LIR_SCOPE_AWAIT_RESULT:
         case XR_LIR_TASK_AWAIT_DISCARD_GUARD: case XR_LIR_TASK_GUARDED_I64: case XR_LIR_TASK_AWAIT_RAISE: case XR_LIR_TASK_TIMEOUT_UNIT: case XR_LIR_TASK_TIMEOUT_I64: case XR_LIR_TASK_TIMEOUT_ERROR:
         case XR_LIR_PANIC_INFO_CODE: case XR_LIR_PANIC_INFO_MESSAGE: case XR_LIR_PANIC_INFO_REPLACED_ERROR:
+        case XR_LIR_ERROR_IS: case XR_LIR_ERROR_NARROW:
         case XR_LIR_TASK_ERROR_EXACT:
         case XR_LIR_TASK_LOCAL_LOOKUP: case XR_LIR_TASK_LOCAL_PUSH: case XR_LIR_TASK_LOCAL_POP:
         case XR_LIR_CONTEXT_CAPTURE: case XR_LIR_CONTEXT_SPREAD:
         case XR_LIR_TASK_WAIT_RESULT: case XR_LIR_TASK_POLL: case XR_LIR_GO: case XR_LIR_TASK_AWAIT: case XR_LIR_TASK_TRACK: case XR_LIR_TASK_CANCEL: case XR_LIR_TASK_CHECK_CANCELLED: case XR_LIR_TASK_BEGIN_CANCEL_UNWIND: case XR_LIR_TASK_RAISE_CANCEL: case XR_LIR_TASK_RELEASE: case XR_LIR_TASK_UNWIND_RELEASE: case XR_LIR_TASK_IS_MAIN:
         case XR_LIR_THREAD_JOIN: case XR_LIR_THREAD_DONE:
+            if (v->op == XR_LIR_ERROR_IS || v->op == XR_LIR_ERROR_NARROW) {
+                c->error_metadata = true;
+                c->used_literals[(uint32_t)v->bits - 1] |= C_LITERAL_ERROR_METADATA;
+            }
             if (xr_lir_task_timeout(v->op)) c->task_timeouts = true;
             if (v->op == XR_LIR_TASK_CHECK_CANCELLED || v->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND)
                 c->explicit_checkpoint = true;

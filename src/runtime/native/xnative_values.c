@@ -2599,6 +2599,9 @@ static XrtManagedStatus native_value_plan(const XrtValueImage *image, uint32_t t
     status = native_image_plans(values, image, (XrtManagedLease){0}, &plans);
     return status == XRT_MANAGED_OK ? xrt_value_image_get(plans, type, plan) : status;
 }
+XR_FUNC XrtManagedStatus xrt_native_error_sum_plan(const void *image, uint32_t type, const XrtValuePlan **plan) {
+    return native_value_plan(image, type, plan);
+}
 struct XrtNativeJsonHostValue {
     _Alignas(uint64_t) const XrtValueImage *image;
     XrtValuePlan *plan;

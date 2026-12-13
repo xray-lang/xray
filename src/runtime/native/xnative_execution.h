@@ -75,6 +75,7 @@ struct XrtValueImage;
 typedef struct XrtErrorClassPlans {
     const void *context;
     XrtManagedStatus (*read)(const void *, uint32_t, const struct XrtValuePlan **);
+    XrtManagedStatus (*sum)(const void *, uint32_t, const struct XrtValuePlan **);
 } XrtErrorClassPlans;
 /* A nonzero source reports a try assertion. The class plan reader is
  * borrowed synchronously from the executing product. */
@@ -190,6 +191,9 @@ static inline void xrt_exec_bridge(XrtExec *exec) {
  * drop callbacks. A receiver must drop or transfer it before reusing failure. */
 XR_FUNC void xrt_execution_failure_drop(XrtExecutionFailure *);
 XR_FUNC bool xrt_execution_failure_copy(const XrtExecutionFailure *, XrtExecutionFailure *empty);
+XR_FUNC bool xrt_execution_failure_sendable(const XrtExecutionFailure *);
+XR_FUNC XrtManagedStatus xrt_execution_failure_publish(const XrtExecutionFailure *, XrtBillingOwner *, bool parallel);
+XR_FUNC XrtManagedStatus xrt_execution_failure_thaw(XrtExecutionFailure *);
 /* Move the context's pending failure into empty and clear its status, for a
  * receiver that replaces or handles it. */
 XR_FUNC void xrt_exec_take(XrtExec *, XrtExecutionFailure *empty);

@@ -2349,6 +2349,11 @@ static XrtManagedStatus rbc_value_class_binding(const XrRbcValueClassResolver *r
         xrt_module_layout_class(resolver->stack->layout, id, binding) :
         xrt_value_image_class(rbc_value_plan_owner(resolver->stack)->plans, id, binding);
 }
+static XrtManagedStatus rbc_error_sum_plan(const void *context, uint32_t id, const XrtValuePlan **empty) {
+    const XrRbcValueClassResolver *resolver = context;
+    return resolver->stack->layout ? xrt_module_layout_plan(resolver->stack->layout, id, empty) :
+        xrt_value_image_get(rbc_value_plan_owner(resolver->stack)->plans, id, empty);
+}
 static XrtManagedStatus rbc_error_class_plan(const void *context,uint32_t id,const XrtValuePlan **empty) {
     XrtBoundClass binding={0};
     XrtManagedStatus status=rbc_value_class_binding(context,id,&binding);
@@ -3729,7 +3734,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         if (status!=XRT_MANAGED_OK) return rbc_fail_managed(status,source);
         const XrRbcLiteral *metadata=&module->literals[access.index];
         XrRbcValueClassResolver resolver={stack};
-        XrtErrorClassPlans plans={&resolver,rbc_error_class_plan};
+        XrtErrorClassPlans plans={&resolver,rbc_error_class_plan,rbc_error_sum_plan};
         if (access.operation==XR_RBC_VALUE_FAIL_REPLACE) {
             XrRbcRegister *output=rbc_value_register(stack,activation,access.result);
             if (!output || xrt_exec_current()->status < XRT_STATUS_PANIC) return XR_RBC_INVALID;
@@ -3752,7 +3757,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         const XrRbcLiteral *metadata=&module->literals[access.index];
         const XrtValueImage *image=xr_rbc_module_value_image(module);
         XrRbcValueClassResolver resolver={stack};
-        XrtErrorClassPlans plans={&resolver,rbc_error_class_plan};
+        XrtErrorClassPlans plans={&resolver,rbc_error_class_plan,rbc_error_sum_plan};
         (void)xrt_fail_typed_error(xrt_exec_current(),image,(const uint8_t *)metadata->bytes,metadata->length,
             value.address,value.size,panic ? source : 0,&plans);
         return rbc_failure_pending;
@@ -3806,6 +3811,25 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     case XR_RBC_VALUE_TASK_ERROR:
         status = rbc_value_task_error(module, stack, activation, access);
         break;
+    case XR_RBC_VALUE_ERROR_IS: case XR_RBC_VALUE_ERROR_NARROW: {
+        const XrtManagedHeader *owner = NULL;
+        status = rbc_value_borrow_header(rbc_value_origin(activation, access.source),
+            rbc_value_home(activation->code, access.source), &owner);
+        if (status != XRT_MANAGED_OK) break;
+        bool test = access.operation == XR_RBC_VALUE_ERROR_IS;
+        const XrRbcLiteral *metadata = &module->literals[access.index];
+        const XrLirValueHome *home = test ? NULL : rbc_value_home(activation->code, access.result);
+        size_t required = test ? 0 : activation->image->types[home->type - 1].size;
+        const void *saved = xrt_native_error_payload(owner, (const uint8_t *)metadata->bytes,
+            metadata->length, required, source);
+        if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
+        if (test) {
+            XrRbcRegister *output = rbc_value_register(stack, activation, access.result);
+            if (!output) return XR_RBC_INVALID;
+            output->bits = saved != NULL;
+        } else status = rbc_value_inline_replace(module, stack, rbc_value_origin(activation, access.result), saved);
+        break;
+    }
     case XR_RBC_VALUE_TASK_ERROR_EXACT:
         status = rbc_value_task_error_exact(module, stack, activation, access, source);
         break;

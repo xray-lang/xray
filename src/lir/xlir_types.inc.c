@@ -1531,6 +1531,7 @@ XR_FUNC XrLirStatus xr_lir_copy_types(XrLirModule *target, const XrLirModule *so
             source->types[n].shape.kind==XR_LIR_TYPE_SUM ? source->types[n].variants : NULL, &imported);
         if (status != XR_LIR_OK) return status;
         XR_DCHECK(imported == XR_LIR_TYPE_COUNT + n, "a fresh receiving pool preserves canonical order");
+        target->types[n].error_sendable = source->types[n].error_sendable;
         target->types[n].inline_array_ordinal = source->types[n].inline_array_ordinal;
     }
     target->inline_array_count = source->inline_array_count;

@@ -905,6 +905,7 @@ static bool rbc_value_typed_error_op(XrRbcValueOperation operation) {
     return operation==XR_RBC_VALUE_INVOKE || operation==XR_RBC_VALUE_INVOKE_INDIRECT || operation==XR_RBC_VALUE_INVOKE_RESULT ||
         operation==XR_RBC_VALUE_INVOKE_ERROR || operation==XR_RBC_VALUE_RETURN_ERROR ||
         operation==XR_RBC_VALUE_PANIC_ERROR || operation==XR_RBC_VALUE_UNCAUGHT_ERROR ||
+        operation==XR_RBC_VALUE_ERROR_IS || operation==XR_RBC_VALUE_ERROR_NARROW ||
         operation==XR_RBC_VALUE_REPLACED_ERROR || operation==XR_RBC_VALUE_FAIL_REPLACE;
 }
 
@@ -1501,6 +1502,25 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             rbc_value_scalar(code, function, a.source, success == XRT_VALUE_ARRAY_I64 ? XR_RBC_TASK_ARRAY_I64 :
                 success == XRT_VALUE_STRING ? XR_RBC_TASK_STRING :
                 success == XRT_VALUE_UNIT ? XR_RBC_TASK_UNIT : success == XRT_VALUE_BOOL ? XR_RBC_TASK_BOOL : XR_RBC_TASK_I64);
+    }
+    case XR_RBC_VALUE_ERROR_IS: case XR_RBC_VALUE_ERROR_NARROW: {
+        const XrtValueImage *image = xr_rbc_module_value_image(module);
+        if (!image || !image->types || a.first || a.count || a.window || !a.other ||
+            !module->literals || a.index >= module->literal_count ||
+            rbc_value_kind(module, code, a.source) != XRT_VALUE_ERASED_ERROR ||
+            !rbc_value_inline(module, code, a.source, false)) return false;
+        const XrRbcLiteral *metadata = &module->literals[a.index];
+        const uint8_t *bytes = (const uint8_t *)metadata->bytes;
+        if (!bytes || metadata->length < XR_ERROR_METADATA_HEADER_BYTES + 12 ||
+            xr_error_metadata_u32(bytes) != XR_ERROR_METADATA_VERSION ||
+            xr_error_metadata_u32(bytes + 4) != XR_ERROR_METADATA_IMAGE_IDS ||
+            xr_error_metadata_u32(bytes + 8) != XR_ERROR_METADATA_ENUM) return false;
+        if (xr_error_metadata_u32(bytes + XR_ERROR_METADATA_HEADER_BYTES) != a.other) return false;
+        uint32_t type = xr_error_metadata_u32(bytes + XR_ERROR_METADATA_HEADER_BYTES + 8);
+        if (!type || type > image->type_count || image->types[type - 1].kind != XRT_VALUE_SUM ||
+            xr_error_metadata_u32(bytes + XR_ERROR_METADATA_HEADER_BYTES + 4) != image->types[type - 1].size) return false;
+        return a.operation == XR_RBC_VALUE_ERROR_IS ? rbc_value_scalar(code, function, a.result, XR_RBC_BITS) :
+            rbc_error_home(module, code, a.result, type, true);
     }
     case XR_RBC_VALUE_TASK_ERROR_EXACT: {
         const XrLirValueHome *home = rbc_value_home(code, a.result);

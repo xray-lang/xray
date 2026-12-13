@@ -44,13 +44,14 @@ _Static_assert(offsetof(XrtManagedHeader, references) == 0 &&
 #endif
 
 /* UNINITIALIZED: a State access reached a slot before publication.
+ * TRANSFER: an owning result cannot cross a task boundary.
  * DEADLOCK: a wait that nothing can complete any more, because every task
  * left is waiting too; the scheduler keeps a report for the failure. */
 typedef enum XrtManagedStatus {
     XRT_MANAGED_OK, XRT_MANAGED_ARGUMENT, XRT_MANAGED_OOM,
     XRT_MANAGED_LIMIT, XRT_MANAGED_CLOSED, XRT_MANAGED_REFCOUNT,
     XRT_MANAGED_BAD_UTF8, XRT_MANAGED_OVERFLOW, XRT_MANAGED_BOUNDS,
-    XRT_MANAGED_DUPLICATE_KEY, XRT_MANAGED_UNINITIALIZED, XRT_MANAGED_DEADLOCK
+    XRT_MANAGED_DUPLICATE_KEY, XRT_MANAGED_UNINITIALIZED, XRT_MANAGED_TRANSFER, XRT_MANAGED_DEADLOCK
 } XrtManagedStatus;
 
 /* Every callback in this interface must return normally, without longjmp,

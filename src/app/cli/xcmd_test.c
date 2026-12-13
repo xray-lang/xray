@@ -295,7 +295,8 @@ static bool test_report_action_message(TestReportBytes *out, XrRbcStatus status,
         const XrtSourceLocation *site = xrt_locations_get(locations, source);
         const XrtSourceLocation *close = xrt_locations_get(locations, xr_rbc_outcome_directory_close_source(outcome));
         if (value == XR_XIR_VALUE_UNSUPPORTED ? !test_report_text(out, "XR_RUN_6021: this execution has no receiving binding") :
-            !test_report_format(out, "XR_RUN_6002: value operation rejected (status %u)", (unsigned)value))
+            !test_report_format(out, "XR_RUN_6002: value operation rejected (status %u%s)", (unsigned)value,
+                value == XR_XIR_VALUE_NOT_SENDABLE ? ", task failure contains a non-Sendable error" : ""))
             return false;
         if (site && (!test_report_text(out, " at ") || !test_report_location(out, site))) return false;
         return !close || (test_report_text(out, "\nnote: directory cleanup rejected its token at ") &&

@@ -52,6 +52,8 @@ XR_FUNC XrtManagedRoot *xrt_native_values_existing_root(const XrtValueRoot *);
  * their own Ops leases; the context remains the caller's actual outer owner.
  * Failure preserves output and no frame or guest value is created here. */
 XR_FUNC XrtManagedStatus xrt_native_values_backings(XrtValueRoot *, const XrtBackingTypes **empty);
+/* A replacement preserves an independent copy of its active enum. */
+XR_FUNC XrtManagedStatus xrt_native_error_sum_plan(const void *, uint32_t, const XrtValuePlan **);
 /* An error snapshot borrows an already bound class plan while its frame is
  * live. This path does not allocate or leave the current recovery target. */
 XR_FUNC XrtManagedStatus xrt_native_values_bound_class_plan(const XrtValueRoot *,

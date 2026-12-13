@@ -490,8 +490,9 @@ XR_FUNCDEF XrtStatus xrt_failure_status(const XrtExecutionFailure *failure) {
         switch (failure->detail.value.status) {
         case XR_XIR_VALUE_CANCELLED:
             return XRT_STATUS_CANCEL;
-        /* The runtime reports UNSUPPORTED only when the embedding host
-         * installed no receiving binding the operation needs. */
+        /* A missing host binding or a rejected cross-task payload cannot
+         * be recovered by guest code. */
+        case XR_XIR_VALUE_NOT_SENDABLE:
         case XR_XIR_VALUE_UNSUPPORTED:
         case XR_XIR_VALUE_OOM:
         case XR_XIR_VALUE_LIMIT:
@@ -774,6 +775,13 @@ struct XrtErrorSnapshot {
     const uint8_t *metadata;
     size_t metadata_size;
     XrtErrorField *values;
+    /* Diagnostics own their text. Only a replaced business error must
+     * additionally preserve the actual active enum for a later throw. */
+    const uint8_t *nominal;
+    size_t nominal_size, payload_size;
+    bool sendable;
+    void *payload;
+    XrtValuePlan *plan;
 };
 _Static_assert(_Alignof(XrtErrorSnapshot)>=_Alignof(XrtErrorField),"error field alignment");
 
@@ -977,6 +985,10 @@ typedef struct XrtErrorEnum {
     XrtErrorCursor active;
     const uint8_t *value;
     size_t value_size;
+    const uint8_t *nominal;
+    size_t nominal_size;
+    bool sendable;
+    uint32_t type;
 } XrtErrorEnum;
 
 static bool error_structured_field(XrtErrorCursor *cursor,const XrtValueImage *image,uint32_t id,
@@ -1019,6 +1031,7 @@ static const XrtValueImageVariant *error_variant(const XrtValueImage *image,cons
 
 static bool error_enum(XrtErrorCursor *cursor,const XrtValueImage *image,const uint8_t *value,size_t value_size,
     uint32_t exact,XrtErrorEnum *out) {
+    out->nominal = cursor->next;
     const XrtValueImageType *row=error_sum(cursor,image,exact);
     uint32_t arguments=0,module_size=0;
     const char *module=NULL;
@@ -1045,9 +1058,14 @@ static bool error_enum(XrtErrorCursor *cursor,const XrtValueImage *image,const u
                     !error_structured_field(cursor,image,id,NULL,NULL,(XrValueFormatSink){0}))) return false;
         }
     }
+    uint32_t sendable;
+    if (!error_u32(cursor, &sendable) || sendable > 1) return false;
+    out->sendable = sendable != 0;
     out->selected=selected;
     out->value=value;
     out->value_size=row->size;
+    out->type = (uint32_t)(row - image->types) + 1;
+    out->nominal_size = (size_t)(cursor->next - out->nominal);
     return true;
 }
 
@@ -1084,7 +1102,7 @@ static bool error_record(XrtErrorCursor *cursor,const XrtValueImage *image,const
 
 static XrtManagedStatus error_snapshot_create(XrtValueRoot *root,const XrtSourceLocation *location,
     const XrtValueImage *image,const uint8_t *metadata,size_t metadata_size,const uint8_t *value,size_t value_size,
-    const XrtErrorClassPlans *plans,XrtErrorSnapshot **output) {
+    const XrtErrorClassPlans *plans, bool preserve, XrtErrorSnapshot **output) {
     XrtErrorCursor cursor={metadata,metadata_size};
     XrtErrorEnum chosen={0};
     XRT_PROVEN(image && image->types && metadata && value, "an error snapshot reads compiled metadata and a value");
@@ -1123,6 +1141,11 @@ static XrtManagedStatus error_snapshot_create(XrtValueRoot *root,const XrtSource
     if (active_fields && sizeof(XrtErrorField)>(SIZE_MAX-sizeof(XrtErrorSnapshot))/active_fields)
         return XRT_MANAGED_OVERFLOW;
     size_t allocation=sizeof(XrtErrorSnapshot)+(size_t)active_fields*sizeof(XrtErrorField);
+    if (preserve) {
+        if (image->types[chosen.type - 1].alignment > _Alignof(XrtErrorField)) return XRT_MANAGED_ARGUMENT;
+        if (value_size > SIZE_MAX - allocation) return XRT_MANAGED_OVERFLOW;
+        allocation += value_size;
+    }
     size_t path_size=location ? location->path_length : 0;
     if (metadata_size>SIZE_MAX-allocation || path_size>SIZE_MAX-allocation-metadata_size ||
         text_size>SIZE_MAX-allocation-metadata_size-path_size)
@@ -1137,13 +1160,38 @@ static XrtManagedStatus error_snapshot_create(XrtValueRoot *root,const XrtSource
     if (status!=XRT_MANAGED_OK) { xrt_billing_owner_drop(billing); return status; }
     XrtErrorSnapshot *failure=storage;
     XrtErrorField *values=(XrtErrorField *)(failure+1);
-    uint8_t *copy=(uint8_t *)(values+active_fields);
+    uint8_t *payload=(uint8_t *)(values+active_fields);
+    uint8_t *copy=payload + (preserve ? value_size : 0);
     *failure=(XrtErrorSnapshot){.billing=billing,.allocation=allocation,
         .name=(const char *)copy+(name-(const char *)metadata),.name_size=name_size,
         .variant=(const char *)copy+(variant-(const char *)metadata),.variant_size=variant_size,
         .selected=selected,.fields=active_fields,.metadata=copy,.metadata_size=metadata_size,.values=values};
     atomic_init(&failure->references,1);
     memcpy(copy,metadata,metadata_size);
+    if (preserve) {
+        failure->nominal = copy + (chosen.nominal - metadata);
+        failure->nominal_size = chosen.nominal_size;
+        failure->payload = payload;
+        failure->payload_size = value_size;
+        failure->sendable = chosen.sendable;
+        if (image->types[chosen.type - 1].dynamic_owners) {
+            const XrtValuePlan *plan = NULL;
+            status = plans->sum(plans->context, chosen.type, &plan);
+            if (status == XRT_MANAGED_OK && !xrt_value_plan_retain((XrtValuePlan *)plan))
+                status = XRT_MANAGED_REFCOUNT;
+            if (status == XRT_MANAGED_OK) {
+                memset(payload, 0, value_size);
+                status = xrt_value_copy_empty(plan, value, payload);
+                if (status == XRT_MANAGED_OK) failure->plan = (XrtValuePlan *)plan;
+                else xrt_value_plan_drop((XrtValuePlan *)plan);
+            }
+            if (status != XRT_MANAGED_OK) {
+                xrt_managed_metadata_free(billing, failure, allocation);
+                xrt_billing_owner_drop(billing);
+                return status;
+            }
+        } else memcpy(payload, value, value_size);
+    }
     if (location) {
         char *path=(char *)(copy+metadata_size);
         if (path_size) memcpy(path,location->path,path_size);
@@ -1183,10 +1231,10 @@ XR_FUNC XrtStatus xrt_fail_typed_error(XrtExec *exec,const XrtValueImage *image,
     XR_CHECK(binding && source_id<=binding->map.count,
         "A typed failure uses its active execution root and actual source location");
     const XrtSourceLocation *location=source_id ? &binding->map.locations[source_id-1] : NULL;
-    XrtErrorClassPlans native={image,native_error_class_plan};
+    XrtErrorClassPlans native={image,native_error_class_plan,xrt_native_error_sum_plan};
     XrtErrorSnapshot *failure=NULL;
     XrtManagedStatus status=error_snapshot_create(binding->strings,location,image,metadata,metadata_size,
-        error,error_size,plans ? plans : &native,&failure);
+        error,error_size,plans ? plans : &native,false,&failure);
     if (status!=XRT_MANAGED_OK) return xrt_fail_managed(exec,status,source_id);
     return xrt_fail_publish(exec,source_id ?
         (XrtExecutionFailure){.kind=XRT_FAILURE_TRY_ASSERT,.detail.assertion=failure} :
@@ -1271,9 +1319,56 @@ XR_FUNC bool xrt_execution_failure_copy(const XrtExecutionFailure *source, XrtEx
 static void error_snapshot_drop(XrtErrorSnapshot *error) {
     if (error && atomic_fetch_sub_explicit(&error->references,1,memory_order_acq_rel) == 1) {
         XrtBillingOwner *billing=error->billing;
+        if (error->plan) {
+            xrt_value_drop(error->plan, error->payload);
+            xrt_value_plan_drop(error->plan);
+        }
         xrt_managed_metadata_free(billing,error,error->allocation);
         xrt_billing_owner_drop(billing);
     }
+}
+
+XR_FUNC bool xrt_execution_failure_sendable(const XrtExecutionFailure *failure) {
+    return !failure->replaced || failure->replaced->sendable;
+}
+
+/* Keep publication atomic even when both the panic message and a
+ * displaced error have owners. A local worker also needs the type proof. */
+XR_FUNC XrtManagedStatus xrt_execution_failure_publish(const XrtExecutionFailure *failure,
+    XrtBillingOwner *billing, bool parallel) {
+    const XrtErrorSnapshot *error = failure->replaced;
+    if (!xrt_execution_failure_sendable(failure)) return XRT_MANAGED_TRANSFER;
+    if (!parallel) return XRT_MANAGED_OK;
+    XrtManagedPublication graph = {.billing=billing};
+    if (failure->kind == XRT_FAILURE_MESSAGE_PANIC)
+        (void)xrt_managed_publication_add(&graph, failure->detail.message.message);
+    if (graph.status == XRT_MANAGED_OK && error && error->plan)
+        (void)xrt_value_prepare_publication(error->plan, error->payload, &graph);
+    return xrt_managed_publication_commit(&graph);
+}
+
+static XrtManagedStatus error_snapshot_thaw(XrtErrorSnapshot *error) {
+    return error && error->plan ? xrt_value_thaw(error->plan, error->payload) : XRT_MANAGED_OK;
+}
+
+/* At the final root boundary runtime literals must be copied before the
+ * execution's backing storage retires. A nested Error? snapshot carries
+ * its owning payload as detail.error, not as the panic's replacement. */
+static XrtManagedStatus failure_part_thaw(XrtExecutionFailureKind kind, XrtExecutionFailureDetail *detail,
+    XrtErrorSnapshot *replaced) {
+    XrtManagedStatus status = error_snapshot_thaw(replaced);
+    if (status != XRT_MANAGED_OK) return status;
+    if (kind == XRT_FAILURE_UNCAUGHT_ERROR) return error_snapshot_thaw(detail->error);
+    if (kind == XRT_FAILURE_MESSAGE_PANIC) return xrt_managed_thaw(&detail->message.message);
+    return XRT_MANAGED_OK;
+}
+
+XR_FUNC XrtManagedStatus xrt_execution_failure_thaw(XrtExecutionFailure *failure) {
+    bool both = failure->kind == XRT_FAILURE_CLEANUP_DOUBLE;
+    XrtManagedStatus status = failure_part_thaw(both ? failure->original_kind : failure->kind,
+        &failure->detail, failure->replaced);
+    if (status != XRT_MANAGED_OK || !both) return status;
+    return failure_part_thaw(failure->cleanup.kind, &failure->cleanup.detail, failure->cleanup.replaced);
 }
 
 /* A business error whose propagation is running cleanup code. A panic in
@@ -1318,10 +1413,10 @@ XR_FUNC XrtStatus xrt_fail_replace_typed_error(XrtExec *exec, const XrtValueImag
     XR_CHECK(binding && binding->failure && exec->status >= XRT_STATUS_PANIC,
         "a cleanup replaces its business error only on a failure edge");
     if (exec->status != XRT_STATUS_PANIC) return exec->status;
-    XrtErrorClassPlans native = {image, native_error_class_plan};
+    XrtErrorClassPlans native = {image, native_error_class_plan, xrt_native_error_sum_plan};
     XrtErrorSnapshot *snapshot = NULL;
     XrtManagedStatus status = error_snapshot_create(binding->strings, NULL, image, metadata, metadata_size,
-        error, error_size, plans ? plans : &native, &snapshot);
+        error, error_size, plans ? plans : &native, true, &snapshot);
     if (status != XRT_MANAGED_OK) {
         XrtExecutionFailure displaced = {0};
         xrt_exec_take(exec, &displaced);
@@ -1335,6 +1430,22 @@ XR_FUNC XrtStatus xrt_fail_replace_typed_error(XrtExec *exec, const XrtValueImag
 XRAY_API XrtStatus xrt_fail_replace_error(XrtExec *exec, const XrtValueImage *image,
     const uint8_t *metadata, size_t metadata_size, const void *error, size_t error_size) {
     return xrt_fail_replace_typed_error(exec, image, metadata, metadata_size, error, error_size, NULL);
+}
+
+XRAY_API const void *xrt_native_error_payload(const XrtManagedHeader *owner, const uint8_t *metadata,
+    size_t metadata_size, size_t required_size, uint32_t source) {
+    const XrtTaskResult *result = xrt_task_failure_snapshot_borrow(owner);
+    const XrtErrorSnapshot *saved = result && result->kind == XRT_TASK_ERROR && result->failure &&
+        result->failure->kind == XRT_FAILURE_UNCAUGHT_ERROR ? result->failure->detail.error : NULL;
+    /* The sealed enum description includes the module, type arguments,
+     * variant and field names, and resolved offsets. A union carries its
+     * selected enum's description, independent of the outer union. */
+    if (saved && saved->payload && metadata && metadata_size >= XR_ERROR_METADATA_HEADER_BYTES &&
+        saved->nominal_size == metadata_size - XR_ERROR_METADATA_HEADER_BYTES &&
+        !memcmp(saved->nominal, metadata + XR_ERROR_METADATA_HEADER_BYTES, saved->nominal_size) &&
+        (!required_size || required_size == saved->payload_size)) return saved->payload;
+    if (required_size) (void)xrt_fail_status(xrt_exec_current(), XR_XIR_VALUE_UNSUPPORTED, source);
+    return NULL;
 }
 
 XRAY_API XrtManagedHeader *xrt_native_panic_info_replaced_error(const XrtManagedHeader *owner, uint32_t source) {
@@ -1357,10 +1468,10 @@ XR_FUNC void xrt_execution_replaced_error_enter(const XrtValueImage *image, cons
     XrtExec *exec = xrt_exec_current();
     XrtExecutionBinding *binding = exec_binding(exec);
     XrtReplacedError *entry = xr_malloc(sizeof(*entry));
-    XrtErrorClassPlans native = {image, native_error_class_plan};
+    XrtErrorClassPlans native = {image, native_error_class_plan, xrt_native_error_sum_plan};
     XrtErrorSnapshot *snapshot = NULL;
     XrtManagedStatus status = entry ? error_snapshot_create(binding->strings, NULL, image, metadata, metadata_size,
-        error, error_size, plans ? plans : &native, &snapshot) : XRT_MANAGED_OOM;
+        error, error_size, plans ? plans : &native, true, &snapshot) : XRT_MANAGED_OOM;
     if (status != XRT_MANAGED_OK) {
         xr_free(entry);
         (void)xrt_fail_managed(exec, status, 0);
@@ -1656,8 +1767,8 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
             thawed = xrt_value_thaw_json_result(*hooks.result_guard->json_plan, hooks.result_guard->json_value);
         if (result != XRT_EXECUTION_COMPLETED || thawed != XRT_MANAGED_OK) drop_guarded_result(&hooks);
     }
-    if (thawed == XRT_MANAGED_OK && result == XRT_EXECUTION_FAILURE && failure->kind == XRT_FAILURE_MESSAGE_PANIC)
-        thawed = xrt_managed_thaw(&failure->detail.message.message);
+    if (thawed == XRT_MANAGED_OK && result == XRT_EXECUTION_FAILURE)
+        thawed = xrt_execution_failure_thaw(failure);
     if (thawed != XRT_MANAGED_OK) {
         xrt_execution_failure_drop(failure);
         *failure = (XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,

@@ -903,6 +903,11 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_PANIC_INFO_CODE: access.operation=XR_RBC_VALUE_PANIC_INFO_CODE; break;
     case XR_LIR_PANIC_INFO_MESSAGE: access.operation=XR_RBC_VALUE_PANIC_INFO_MESSAGE; break;
     case XR_LIR_PANIC_INFO_REPLACED_ERROR: access.operation=XR_RBC_VALUE_PANIC_INFO_REPLACED_ERROR; break;
+    case XR_LIR_ERROR_IS: case XR_LIR_ERROR_NARROW:
+        access.operation = i->op == XR_LIR_ERROR_IS ? XR_RBC_VALUE_ERROR_IS : XR_RBC_VALUE_ERROR_NARROW;
+        access.other = (uint32_t)(i->bits >> 32);
+        if (!rbc_lir_error_literal(c, (uint32_t)i->bits, &access.index)) return false;
+        break;
     case XR_LIR_TASK_ERROR_EXACT: access.operation=XR_RBC_VALUE_TASK_ERROR_EXACT; break;
     case XR_LIR_TASK_LOCAL_LOOKUP: access.operation = XR_RBC_VALUE_TASK_LOCAL_LOOKUP; break;
     case XR_LIR_TASK_LOCAL_PUSH: access.operation = XR_RBC_VALUE_TASK_LOCAL_PUSH; break;
