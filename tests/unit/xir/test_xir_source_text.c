@@ -792,6 +792,32 @@ static void class_array_view_facts(const XrXirSourceResult *result,const char *p
     }
     CHECK(arrays==1);
 }
+static void text_effect_node_cancellation(const XrXirArtifact *checked) {
+    /* Reuse the admitted body for every prefix, including a cancellation
+     * inside the effect node span. The final retry must own a fresh result. */
+    size_t live=source_fixture_compile_live,bytes=source_fixture_compile_bytes,polls=0;
+    for(size_t stop=0;stop<=polls;++stop) {
+        TextCancel state={0,stop};
+        XrCompileRequestControl control={0};
+        XrCompileRequestOptions options={.cancel_poll=text_cancel_poll,.cancel_context=&state};
+        CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
+        XirEffectInput input={&checked->module,checked->construction,&control};
+        XrXirEffects *pending=NULL;
+        XrXirStatus status=xir_effects_prepare_verified_input(&checked->context,input,NULL,&pending,NULL);
+        if(!stop) {
+            CHECK(status==XR_XIR_OK&&pending&&state.polls);
+            polls=state.polls;
+        } else CHECK(status==XR_XIR_CANCELLED&&!pending);
+        xr_xir_compile_effects_free(pending);
+        CHECK(source_fixture_compile_live==live&&source_fixture_compile_bytes==bytes);
+    }
+    XirEffectInput input={&checked->module,checked->construction,NULL};
+    XrXirEffects *pending=NULL;
+    CHECK(xir_effects_prepare_verified_input(&checked->context,input,NULL,&pending,NULL)==XR_XIR_OK&&pending);
+    xr_xir_compile_effects_free(pending);
+    CHECK(source_fixture_compile_live==live&&source_fixture_compile_bytes==bytes);
+    printf("Effect nodes cancellation prefixes=%zu balanced\n",polls);
+}
 static void text_binary_rewind(const XrXirSourceRequest *request) {
     /* A discarded multiplication precedes a live addition. The return then
      * crosses an expression block while earlier operators await operands. */
@@ -819,6 +845,7 @@ static void text_binary_rewind(const XrXirSourceRequest *request) {
         }
     }
     CHECK(arithmetic==20);
+    text_effect_node_cancellation(result.checked);
     xr_xir_compile_source_result_free(&result);text_physical_zero();
 }
 static void text_lexical_nesting(const XrXirSourceRequest *request) {
