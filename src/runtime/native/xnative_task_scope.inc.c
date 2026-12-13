@@ -292,12 +292,16 @@ XRAY_API XrtTaskHandle xrt_native_scope_leave(XrtTaskScope *scope, XrtScopeExit 
     XRT_PROVEN(scope && scope->scheduler == xrt_execution_tasks() && !scope->closed &&
         (unsigned)exit <= XRT_SCOPE_MEMBER_CANCEL && (unsigned)body.kind <= XRT_TASK_CANCELLED,
         "a scope leaves once, on its own scheduler, with a declared exit and result kind");
-    xrt_sched_lock(scope->scheduler);
-    if (body.failure) {
-        if (!xrt_execution_failure_copy(body.failure,&scope->body_failure))
-            xrt_native_managed_failure(XRT_MANAGED_REFCOUNT,source);
+    /* The body owns this payload until leave commits. A failed copy can
+     * neither leave the scheduler locked nor publish a partial exit. */
+    if (body.failure && body.failure != &scope->body_failure) {
+        if (!xrt_execution_failure_copy(body.failure, &scope->body_failure)) {
+            (void)xrt_fail_managed(xrt_exec_current(), XRT_MANAGED_REFCOUNT, source);
+            return 0;
+        }
         body.failure = &scope->body_failure;
     }
+    xrt_sched_lock(scope->scheduler);
     if (exit == XRT_SCOPE_PARENT_CANCEL && body.kind != XRT_TASK_CANCELLED)
         body = (XrtTaskResult){.kind=XRT_TASK_CANCELLED,.source_id=source};
     /* A body awaiting a sibling cancelled by this same scope unwinds
@@ -343,13 +347,16 @@ typedef struct ScopeSubmitFailure {
 
 static void scope_publish_submit_failure(void *context) {
     const ScopeSubmitFailure *failure = context;
-    xrt_native_managed_failure(failure->status,failure->source);
+    (void)xrt_fail_managed(xrt_exec_current(), failure->status, failure->source);
 }
 
 XRAY_API bool xrt_native_scope_guard(XrtTaskScope *scope, void (*operation)(void *), void *context) {
     if (scope->body_raised || scope->closed) return false;
     if (xrt_execution_task_guard(operation,context,&scope->body_failure)) return true;
-    if (scope->body_failure.kind == XRT_FAILURE_CLEANUP_DOUBLE) xrt_execution_rethrow_take(&scope->body_failure);
+    if (scope->body_failure.kind == XRT_FAILURE_CLEANUP_DOUBLE) {
+        (void)xrt_fail_rethrow_take(xrt_exec_current(), &scope->body_failure);
+        return false;
+    }
     scope->body_raised = true;
     return false;
 }
@@ -539,14 +546,10 @@ XRAY_API XrtTaskHandle xrt_native_scope_join_handle(XrtTaskScope *scope, uint32_
     /* Only the scope's own task reads or closes it here; leave locks. */
     scope->enclosing_mask = xrt_sched_cancel_masked(scope->scheduler);
     if (!scope->closed) {
-        /* leave takes its own copy. Move the pending failure out of the
-         * destination first, preserving ownership even for a String panic. */
-        XrtExecutionFailure pending = scope->body_failure;
-        scope->body_failure = (XrtExecutionFailure){0};
-        XrtTaskResult body = scope->body_raised ? xrt_task_failure_result(&pending) :
+        /* A guarded body already transferred its payload to the scope. */
+        XrtTaskResult body = scope->body_raised ? xrt_task_failure_result(&scope->body_failure) :
             (XrtTaskResult){.kind=XRT_TASK_VALUE};
-        (void)xrt_native_scope_leave(scope,XRT_SCOPE_NORMAL,body,source);
-        xrt_execution_failure_drop(&pending);
+        return xrt_native_scope_leave(scope, XRT_SCOPE_NORMAL, body, source);
     }
     return scope->join;
 }
@@ -554,8 +557,13 @@ XRAY_API XrtTaskHandle xrt_native_scope_join_handle(XrtTaskScope *scope, uint32_
 XRAY_API XrtTaskHandle xrt_native_scope_poll(XrtTaskScope *scope, void **frame, XrtTaskResult *result,
     uint32_t source) {
     XrtTaskHandle join = xrt_native_scope_join_handle(scope, source);
+    if (!join) return 0;
     bool ready = false;
-    check_status(xrt_sched_poll(scope->scheduler,join,&ready,result),source);
+    XrtManagedStatus status = xrt_sched_poll(scope->scheduler,join,&ready,result);
+    if (status != XRT_MANAGED_OK) {
+        (void)xrt_fail_managed(xrt_exec_current(), status, source);
+        return 0;
+    }
     if (ready) return 0;
     if (!*frame) *frame = xrt_native_scope_take_frame(scope);
     return join;

@@ -3638,18 +3638,14 @@ XRAY_API bool xrt_native_string_test(XrtExec *exec, const XrtStringBacking *text
     if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(exec, status, source_id);
     return output;
 }
-XRAY_API XrtManagedStatus xrt_native_string_append_owned(XrtManagedFrame *frame,
-    const XrtStringAppendOwned *input, uint32_t source_id) {
+XRAY_API XrtManagedHeader *xrt_native_string_append_owned(XrtExec *exec, XrtManagedHeader **source,
+    const XrtStringBacking *suffix, uint32_t source_id) {
     const XrtBackingTypes *types = NULL;
+    XrtManagedHeader *made = NULL;
     XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source_id), &types);
-    if (status == XRT_MANAGED_OK) status = xrt_string_backing_append_owned(frame, types, input);
-    /* The kernel preserves its source on refusal. The LIR transfer, however,
-     * consumed it on both edges and only forwards a result on success. */
-    if (status != XRT_MANAGED_OK) {
-        XrtManagedStatus dropped = xrt_managed_slot_drop(frame, input->source_slot);
-        XR_CHECK(dropped == XRT_MANAGED_OK, "a failed append released its private source slot");
-    }
-    return status;
+    if (status == XRT_MANAGED_OK) status = xrt_string_backing_append_owned(types, source, suffix, &made);
+    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(exec, status, source_id);
+    return made;
 }
 XRAY_API bool xrt_native_string_binding_prepare(uint32_t source_id) {
     const XrtBackingTypes *types = NULL;

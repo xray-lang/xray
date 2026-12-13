@@ -17,14 +17,6 @@
 #include <string.h>
 
 typedef struct XrtStringBacking XrtStringBacking;
-/* Both slots belong to one stable Frame and are distinct. The source is an
- * owned String consumed on success and the result can hold an old owner.
- * Suffix is borrowed throughout the call and may alias either String. These
- * coordinates carry no mutation permission. */
-typedef struct XrtStringAppendOwned {
-    size_t source_slot, result_slot;
-    const XrtStringBacking *suffix;
-} XrtStringAppendOwned;
 #ifndef __cplusplus
 #if defined(_MSC_VER)
 #pragma warning(push)

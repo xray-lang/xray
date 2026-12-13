@@ -199,6 +199,8 @@ static void c_values_json_host_result(LirC *);
 static void c_root_unpin(LirC *);
 static bool c_values_edge(LirC *, const XrLirEdgeView *, uint32_t, uint32_t, uint32_t);
 static void c_values_ensure(LirC *, uint32_t);
+static void c_runtime_open(LirC *c);
+static void c_runtime_close(LirC *c);
 static void c_frame_owner(LirC *, size_t);
 static void c_frame_owner_clear(LirC *, const char *, size_t);
 static void c_frame_home_store(LirC *, size_t);
@@ -831,8 +833,6 @@ static bool c_test_deadline_guard(const LirC *c, const XrLirInstructionView *v) 
     return !body->test_deadline_guarded || xr_lir_test_deadline_guard(v->op, v->bits);
 }
 
-static void c_runtime_open(LirC *c);
-static void c_runtime_close(LirC *c);
 #include "xlir_c_tasks.inc.c"
 static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     if (xr_lir_test_deadline_guard(v->op, v->bits) && !c_test_deadline_guard(c, v)) {

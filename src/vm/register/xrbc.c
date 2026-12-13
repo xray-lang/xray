@@ -426,7 +426,7 @@ static XR_NOINLINE void rbc_drop_frame_task_row(XrtScheduler *scheduler, const R
         }
     }
     /* Plain scalar code allocates its Task registers in value order. */
-    xrt_sched_local_owners_drop(scheduler, (XrtTaskLocalOwners){slots, XR_RBC_REGISTER_COUNT_MAX});
+    xrt_sched_local_owners_drop(scheduler, (XrtTaskLocalOwners){slots, XR_RBC_REGISTER_COUNT_MAX, false});
 }
 
 static void rbc_drop_frame_tasks_after(XrRbcStack *stack, size_t depth) {
@@ -1170,7 +1170,7 @@ static XrtManagedStatus rbc_reserve_task_owners(XrRbcStack *stack, const XrRbcFu
         if (!slots) return XRT_MANAGED_OOM;
     }
     if (stack->task_owners.slots != stack->inline_task_owners) xr_free(stack->task_owners.slots);
-    stack->task_owners = (XrtTaskLocalOwners){slots, count};
+    stack->task_owners = (XrtTaskLocalOwners){slots, count, false};
     return XRT_MANAGED_OK;
 }
 

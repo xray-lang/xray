@@ -3148,7 +3148,7 @@ typedef struct StringBindingCall {
     XrtBillingOwner *billing;
     size_t allowance, preparation_allocations;
     unsigned projections, completed;
-    bool scan;
+    bool scan, reject;
 } StringBindingCall;
 static void string_binding_root(void *context) {
     StringBindingCall *call = context;
@@ -3181,12 +3181,23 @@ static void string_binding_root(void *context) {
     const XrtStringBacking *text = (const XrtStringBacking *)after;
     CHECK(after == left && text->length == 6 && !memcmp(text->bytes, "abzabz", 6) &&
         xr_signed_rc_read(&after->references) == 1);
+    if (!call->reject) {
+        CHECK(xrt_billing_owner_stats(call->billing).allocations == before);
+        if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
+        ++call->completed;
+        return;
+    }
     /* The append consumes its input on failure. The original binding and
      * suffix are still owned, and nothing was published in the result. */
     if (!managed_ok(xrt_place_copy_replace((XrtPlace){.frame=frame,.slot=1,.nulls=XRT_PLACE_NULLABLE},
         binding,NULL))) return;
-    XrtStringAppendOwned update = {.source_slot=1,.result_slot=2,.suffix=(const XrtStringBacking *)suffix};
-    CHECK(xrt_native_string_append_owned(frame,&update,1) == XRT_MANAGED_OOM);
+    XrtManagedSlotLocation input, result;
+    if (!managed_ok(xrt_managed_slot_location(frame,1,&input))) return;
+    if (!managed_ok(xrt_managed_slot_location(frame,2,&result))) return;
+    XrtExec *exec = xrt_exec_current();
+    XrtManagedHeader *made = xrt_native_string_append_owned(exec,input.owner,(const XrtStringBacking *)suffix,1);
+    CHECK(!made && exec->status == XRT_STATUS_FATAL);
+    xrt_managed_home_finish_move(result.owner,input.owner,made);
     XrtManagedHeader *retired = NULL, *unpublished = NULL;
     if (!managed_ok(xrt_managed_slot_borrow(frame,1,&retired))) return;
     if (!managed_ok(xrt_managed_slot_borrow(frame,2,&unpublished))) return;
@@ -3199,13 +3210,18 @@ static void string_binding_root(void *context) {
 }
 static void managed_string_bindings(void) {
     XrtLocationOwner *map = locations("string-binding.xr");
-    {
+    for (unsigned reject = 0; reject < 2; ++reject) {
         XrtValueRoot owner = {0}; XrtBillingOwner *billing = NULL; XrtExecutionFailure failure = {0};
         CHECK(xrt_native_values_prepare(&owner, &billing) == XRT_MANAGED_OK && xrt_billing_owner_retain(billing));
-        StringBindingCall call = {.owner=&owner,.billing=billing};
+        StringBindingCall call = {.owner=&owner,.billing=billing,.reject=reject != 0};
         XrtExecutionStatus status = xrt_run_embedded_owned(map, &failure, string_binding_root, &call, &owner);
         CHECK(xrt_value_root_empty(&owner) && !xrt_value_root_active());
-        CHECK(status == XRT_EXECUTION_COMPLETED && call.completed == 1 && call.preparation_allocations);
+        CHECK(call.completed == 1 && call.preparation_allocations);
+        if (reject) {
+            CHECK(status == XRT_EXECUTION_FAILURE && failure.kind == XRT_FAILURE_VALUE &&
+                failure.detail.value.status == XR_XIR_VALUE_OOM);
+            xrt_execution_failure_drop(&failure);
+        } else CHECK(status == XRT_EXECUTION_COMPLETED);
         CHECK(xrt_billing_owner_stats(billing).blocks == 1); xrt_billing_owner_drop(billing);
     }
 #if defined(XR_NATIVE_VALUE_ALLOCATIONS)

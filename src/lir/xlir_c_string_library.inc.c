@@ -285,17 +285,15 @@ static void c_string_library(LirC *c, const XrLirInstructionView *v, uint32_t so
         return;
     }
     if (!c_string_append_events(c, v)) return;
-    /* Frame setup precedes the suffix borrow. The runtime consumes the left
-     * owner and publishes the complete result under one registered guard. */
     c_values_ensure(c, source);
-    c_state_begin(c, c_failure_status(c));
-    c_format(c, "    { XrtManagedStatus status = xrt_native_string_append_owned(xrl_frame, &(const XrtStringAppendOwned){.source_slot=%zu,\n",
-        left->first_owner);
-    c_format(c, "        .result_slot=%zu, .suffix=(const XrtStringBacking *)", result->first_owner);
+    c_runtime_open(c);
+    c_text(c, "      XrtManagedHeader **xrl_left = ");
+    c_frame_owner(c, left->first_owner);
+    c_text(c, ";\n      XrtManagedHeader *xrl_made = xrt_native_string_append_owned(xrl_x, xrl_left, (const XrtStringBacking *)");
     c_value(c, v->operands[1]);
-    c_format(c, "}, UINT32_C(%" PRIu32 "));\n", source);
-    c_binding_require(c,source);
-    c_text(c,"    }\n");
-    c_state_end(c);
+    c_format(c, ", UINT32_C(%" PRIu32 "));\n      xrt_managed_home_finish_move(", source);
+    c_frame_owner(c, result->first_owner);
+    c_text(c, ", xrl_left, xrl_made);\n");
+    c_runtime_close(c);
 }
 

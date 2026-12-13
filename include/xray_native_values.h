@@ -384,12 +384,12 @@ XRAY_API XrtManagedHeader *xrt_native_string_slice_create(XrtExec *, const XrtMa
  * exact admitted Tuple bytes and their backing owners are live until return. */
 XRAY_API XrtManagedHeader *xrt_native_tuple_display_create(const XrtValueImage *, uint32_t type,
     const void *bytes, uint32_t source_id);
-/* Consume the admitted MOVE input into the result with no extra retain. All
- * rejecting work precedes publication; callbacks observe complete owner fields
- * and cannot retire the participating Frame while this transaction is active.
- * On failure the consumed input is retired and no result is published. */
-XRAY_API XrtManagedStatus xrt_native_string_append_owned(XrtManagedFrame *,
-    const XrtStringAppendOwned *, uint32_t source_id);
+/* An append takes the source owner if it can reuse it, and otherwise
+ * returns a new owner or leaves a failure pending. The caller finishes the
+ * MOVE with xrt_managed_home_finish_move on both edges. The borrowed suffix
+ * may alias the source or the previous destination. */
+XRAY_API XrtManagedHeader *xrt_native_string_append_owned(XrtExec *, XrtManagedHeader **source,
+    const XrtStringBacking *suffix, uint32_t source_id);
 /* Cold preparation only: initialize this execution's existing backing setup
  * before taking any checked String binding or suffix projection. This grants
  * no access permission and creates no Cell or managed Frame. */

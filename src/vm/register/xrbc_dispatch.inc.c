@@ -760,14 +760,14 @@ XR_RBC_CASE(TASK_AWAIT) {
         activation->awaited_kind = value.kind;
         if (owned) {
             XR_RBC_REG(XR_RBC_B()) = 0;
-            if (xrt_native_task_await_complete_capture(xrt_native_task_local_owner_take(stack->task_owners, slot),
+            if (xrt_native_task_await_complete_capture(xrt_native_task_local_owner_take(&stack->task_owners, slot),
                     value, XR_RBC_SOURCE())) return rbc_failure_pending;
         }
         XR_RBC_NEXT();
     }
     if (owned) {
         XR_RBC_REG(XR_RBC_B()) = 0;
-        if (xrt_native_task_await_complete_owned(xrt_native_task_local_owner_take(stack->task_owners, slot),
+        if (xrt_native_task_await_complete_owned(xrt_native_task_local_owner_take(&stack->task_owners, slot),
                 value, XR_RBC_SOURCE())) return rbc_failure_pending;
         if (XR_RBC_C() == XR_RBC_AWAIT_OWNED_I64)
             memcpy(&XR_RBC_REG(XR_RBC_A()), &value.value, sizeof(value.value));

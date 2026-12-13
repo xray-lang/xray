@@ -84,6 +84,7 @@ static bool rbc_scope_poll_error(XrRbcStack *stack, XrtTaskResult body, uint32_t
     if (!group->join) {
         XrtScopeExit exit = body.kind == XRT_TASK_CANCELLED ? XRT_SCOPE_PARENT_CANCEL : XRT_SCOPE_NORMAL;
         group->join = xrt_native_scope_leave(group->handle, exit, body, source);
+        if (!group->join) return false;
     }
     if (!stack->scheduler) stack->scheduler = xrt_execution_tasks();
     bool ready = false;

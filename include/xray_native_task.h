@@ -24,6 +24,7 @@ enum { XRT_TASK_LOCAL_OWNER_MAX = UINT8_MAX + 1u, XRT_TASK_LOCAL_OWNER_INLINE = 
 typedef struct XrtTaskLocalOwners {
     XrtTaskHandle *slots;
     uint32_t count;
+    bool temporary;
 } XrtTaskLocalOwners;
 struct XrtManagedFrame;
 XRAY_API int64_t xrt_native_panic_info_code(const XrtManagedHeader *, uint32_t source_id);
@@ -401,14 +402,14 @@ XRAY_API bool xrt_native_thread_done(XrtTaskHandle, uint32_t source_id);
 XRAY_API XrtManagedStatus xrt_native_task_probe(XrtTaskHandle, bool cancellable,
     bool *ready, XrtTaskResult *output, uint32_t source_id);
 XRAY_API void xrt_native_task_await_fail(XrtTaskHandle, XrtTaskResult, uint32_t source_id);
-/* Reserve the activation's temporary owner storage before a spawn. Publish
- * it to an equal vacant continuation only after saving ordinary values. */
-XRAY_API XrtManagedStatus xrt_native_task_local_owners_reserve(uint32_t count);
-XRAY_API XrtTaskLocalOwners xrt_native_task_local_owners_transit(void);
-XRAY_API void xrt_native_task_local_owners_publish(XrtTaskLocalOwners vacant);
+/* A first turn owns its own temporary storage. Move all occupied slots to
+ * the continuation on suspension, or retire them on a failed return. */
+XRAY_API XrtManagedStatus xrt_native_task_local_owners_reserve(XrtTaskLocalOwners *,
+    XrtTaskHandle inline_slots[XRT_TASK_LOCAL_OWNER_INLINE], uint32_t count);
+XRAY_API void xrt_native_task_local_owners_move(XrtTaskLocalOwners *temporary, XrtTaskLocalOwners vacant);
 XRAY_API void xrt_native_task_local_owner_store(XrtTaskLocalOwners, uint32_t slot, XrtTaskHandle);
-XRAY_API XrtTaskHandle xrt_native_task_local_owner_take(XrtTaskLocalOwners, uint32_t slot);
-XRAY_API void xrt_native_task_local_owners_drop(XrtTaskLocalOwners);
+XRAY_API XrtTaskHandle xrt_native_task_local_owner_take(XrtTaskLocalOwners *, uint32_t slot);
+XRAY_API void xrt_native_task_local_owners_drop(XrtTaskLocalOwners *);
 XRAY_API uint8_t xrt_native_task_await_complete_owned(XrtTaskHandle, XrtTaskResult, uint32_t source_id);
 XRAY_API uint8_t xrt_native_task_await_complete_capture(XrtTaskHandle, XrtTaskResult, uint32_t source_id);
 /* Fail with an awaited failure through a borrowed handle, which stays with its owner. */

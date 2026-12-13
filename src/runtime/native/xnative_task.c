@@ -776,8 +776,67 @@ XR_FUNC void xrt_sched_local_owners_drop(XrtScheduler *s, XrtTaskLocalOwners own
             "local Task owner retirement releases each occupied slot once");
     }
 }
-XRAY_API void xrt_native_task_local_owners_drop(XrtTaskLocalOwners owners) {
-    xrt_sched_local_owners_drop(xrt_execution_tasks(), owners);
+static bool local_task_owners_empty(XrtTaskLocalOwners owners) {
+    for (uint32_t slot = 0; slot < owners.count; ++slot)
+        if (owners.slots[slot]) return false;
+    return true;
+}
+
+static void local_task_owners_reset(XrtTaskLocalOwners *owners) {
+    if (!owners->temporary) return;
+    if (owners->count > XRT_TASK_LOCAL_OWNER_INLINE) xrt_native_task_frame_free(owners->slots);
+    else memset(owners->slots, 0, (size_t)owners->count * sizeof(*owners->slots));
+    *owners = (XrtTaskLocalOwners){0};
+}
+
+XRAY_API XrtManagedStatus xrt_native_task_local_owners_reserve(XrtTaskLocalOwners *owners,
+    XrtTaskHandle inline_slots[XRT_TASK_LOCAL_OWNER_INLINE], uint32_t count) {
+    XR_CHECK(xrt_execution_tasks() && owners && inline_slots && count && count <= XRT_TASK_LOCAL_OWNER_MAX &&
+        (!owners->slots || (owners->temporary && owners->count == count &&
+            (count > XRT_TASK_LOCAL_OWNER_INLINE || owners->slots == inline_slots))),
+        "an activation reserves its own temporary Task owners");
+    if (owners->slots) return XRT_MANAGED_OK;
+    XrtTaskHandle *slots = inline_slots;
+    if (count > XRT_TASK_LOCAL_OWNER_INLINE) {
+        void *storage = NULL;
+        XrtManagedStatus status = xrt_native_task_frame_allocate_checked((size_t)count * sizeof(*slots), &storage);
+        if (status != XRT_MANAGED_OK) return status;
+        slots = storage;
+    } else memset(slots, 0, (size_t)count * sizeof(*slots));
+    *owners = (XrtTaskLocalOwners){slots, count, true};
+    return XRT_MANAGED_OK;
+}
+
+XRAY_API void xrt_native_task_local_owners_move(XrtTaskLocalOwners *owners, XrtTaskLocalOwners vacant) {
+    XR_CHECK(owners && owners->temporary && owners->slots && !local_task_owners_empty(*owners) &&
+        !vacant.temporary && vacant.slots && vacant.slots != owners->slots && vacant.count == owners->count &&
+        local_task_owners_empty(vacant), "the continuation receives every live Task owner once");
+    memcpy(vacant.slots, owners->slots, (size_t)vacant.count * sizeof(*vacant.slots));
+    local_task_owners_reset(owners);
+}
+
+static bool local_task_owners_access(XrtTaskLocalOwners owners, uint32_t slot) {
+    return owners.slots && slot < owners.count && owners.count <= XRT_TASK_LOCAL_OWNER_MAX;
+}
+
+XRAY_API void xrt_native_task_local_owner_store(XrtTaskLocalOwners owners, uint32_t slot, XrtTaskHandle task) {
+    XR_CHECK(local_task_owners_access(owners, slot) && task && !owners.slots[slot],
+        "a Task owner fills its vacant slot once");
+    owners.slots[slot] = task;
+}
+
+XRAY_API XrtTaskHandle xrt_native_task_local_owner_take(XrtTaskLocalOwners *owners, uint32_t slot) {
+    XR_CHECK(owners && local_task_owners_access(*owners, slot) && owners->slots[slot],
+        "an activation takes its live Task owner once");
+    XrtTaskHandle task = owners->slots[slot];
+    owners->slots[slot] = NULL;
+    if (owners->temporary && local_task_owners_empty(*owners)) local_task_owners_reset(owners);
+    return task;
+}
+
+XRAY_API void xrt_native_task_local_owners_drop(XrtTaskLocalOwners *owners) {
+    xrt_sched_local_owners_drop(xrt_execution_tasks(), *owners);
+    local_task_owners_reset(owners);
 }
 /* Releasing only retires ownership; a failure it leaves unobserved is taken
  * by xrt_sched_unobserved_fail at the caller's next failure edge. */
@@ -2124,7 +2183,7 @@ XR_FUNC void xrt_sched_dispose(XrtScheduler *s) {
     *s=(XrtScheduler){0};
 }
 static void check_status(XrtManagedStatus status,uint32_t source) {
-    if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
+    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, source);
 }
 /* A spawn's failures report its source without the scheduler's marks. */
 static uint32_t site_source(uint32_t site) {
@@ -2241,7 +2300,6 @@ XRAY_API void xrt_native_task_release(XrtTaskHandle id,uint32_t source) {
     XrtManagedStatus status = xrt_sched_release(s,id);
     if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(exec,status,source);
     else if (!s->disposing) (void)xrt_sched_unobserved_fail(exec,s);
-    xrt_exec_bridge(exec);
 }
 XRAY_API void xrt_native_task_unwind_release(XrtTaskHandle id,uint32_t source) {
     check_status(xrt_sched_unwind_release(xrt_execution_tasks(),id),source);

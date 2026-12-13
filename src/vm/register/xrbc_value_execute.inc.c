@@ -1407,8 +1407,13 @@ static XrtManagedStatus rbc_value_string_append(RbcValueActivation *activation,
     if (status!=XRT_MANAGED_OK) return status;
     const XrLirValueHome *from=rbc_value_home(activation->code,access.source),
         *to=rbc_value_home(activation->code,access.result);
-    XrtStringAppendOwned update={.source_slot=from->first_owner,.result_slot=to->first_owner,.suffix=suffix};
-    return xrt_native_string_append_owned(activation->frame,&update,source);
+    XrtManagedHeader **left=xrt_managed_frame_local_owner(&activation->frame_locations,from->first_owner),
+        **result=xrt_managed_frame_local_owner(&activation->frame_locations,to->first_owner);
+    if (!left || !result || left == result || !*left) return XRT_MANAGED_ARGUMENT;
+    XrtExec *exec=xrt_exec_current();
+    XrtManagedHeader *made=xrt_native_string_append_owned(exec,left,suffix,source);
+    xrt_managed_home_finish_move(result,left,made);
+    return XRT_MANAGED_OK;
 }
 static XrtManagedStatus rbc_value_function_state(const XrRbcModule *,XrRbcStack *,RbcValueActivation *,XrRbcValueAccess);
 static XrtManagedStatus rbc_value_state(const XrRbcModule *module,XrRbcStack *stack,RbcValueActivation *activation,
@@ -3851,6 +3856,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         break;
     case XR_RBC_VALUE_STRING_APPEND_OWNED:
         status=rbc_value_string_append(activation,access,source);
+        if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
         break;
     case XR_RBC_VALUE_SLICE:
         status=rbc_value_slice_step(module,stack,activation,access,source);

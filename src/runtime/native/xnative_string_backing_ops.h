@@ -65,13 +65,11 @@ XR_FUNC XrtStringSplitResult xrt_string_backing_split_create(const XrtBackingTyp
  * OK with appended=false and no changes; the caller may then concat_create.
  * Capacity is immutable. Self-append is supported under the same authority. */
 XR_FUNC XrtManagedStatus xrt_string_backing_try_append_exclusive(XrtStringBacking *, const XrtStringBacking *, bool *appended);
-/* The caller supplies an admitted MOVE and live RHS borrow. Geometry and both
- * real slots are checked before an allocation-free edit. A unique source with
- * a distinct suffix may resize in place. COW builds a geometrically grown
- * replacement in this call's own pending allocation; any rejection preserves
- * source and result. */
-XR_FUNC XrtManagedStatus xrt_string_backing_append_owned(XrtManagedFrame *,
-    const XrtBackingTypes *, const XrtStringAppendOwned *);
+/* The caller supplies an admitted MOVE and a live suffix borrow. In-place
+ * edits and resizes move the source to the output. A replacement or failure
+ * leaves the original source for the caller to retire after publication. */
+XR_FUNC XrtManagedStatus xrt_string_backing_append_owned(const XrtBackingTypes *,
+    XrtManagedHeader **source, const XrtStringBacking *suffix, XrtManagedHeader **empty);
 /* The admitted binding remains live and is never consumed. No source retain
  * forces COW; a different suffix is pinned before replacement allocation, and
  * the binding's real owner protects self-append. Publication and retirement

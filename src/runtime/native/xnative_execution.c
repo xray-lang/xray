@@ -92,85 +92,7 @@ typedef struct XrtExecutionBinding {
 } XrtExecutionBinding;
 
 static XR_THREAD_LOCAL XrtExecutionBinding *current_execution;
-/* Temporary local owners belong to the execution on the current thread
- * until the generated continuation is ready to publish. */
-static XR_THREAD_LOCAL struct {
-    const XrtExecutionBinding *binding;
-    XrtTaskLocalOwners owners;
-    XrtTaskHandle inline_slots[XRT_TASK_LOCAL_OWNER_INLINE];
-} task_transit;
 XR_DATADEF XR_THREAD_LOCAL XrtScheduler *xrt_bound_tasks;
-
-static bool local_task_owners_empty(XrtTaskLocalOwners owners) {
-    for (uint32_t slot = 0; slot < owners.count; ++slot)
-        if (owners.slots[slot]) return false;
-    return true;
-}
-
-static void local_task_transit_reset(void) {
-    XrtTaskHandle *slots = task_transit.owners.slots;
-    task_transit.owners = (XrtTaskLocalOwners){0};
-    task_transit.binding = NULL;
-    if (slots == task_transit.inline_slots)
-        memset(task_transit.inline_slots, 0, sizeof(task_transit.inline_slots));
-    else xrt_native_task_frame_free(slots);
-}
-
-XRAY_API XrtManagedStatus xrt_native_task_local_owners_reserve(uint32_t count) {
-    XR_CHECK(current_execution && current_execution->tasks &&
-        count && count <= XRT_TASK_LOCAL_OWNER_MAX &&
-        (!task_transit.binding || (task_transit.binding == current_execution && task_transit.owners.count == count)),
-        "an execution activation protects its own temporary Task owners");
-    if (!task_transit.binding) {
-        XrtTaskHandle *slots = task_transit.inline_slots;
-        if (count > sizeof(task_transit.inline_slots) / sizeof(*slots)) {
-            void *storage = NULL;
-            XrtManagedStatus status = xrt_native_task_frame_allocate_checked((size_t)count * sizeof(*slots), &storage);
-            if (status != XRT_MANAGED_OK) return status;
-            slots = storage;
-        }
-        task_transit.owners = (XrtTaskLocalOwners){slots, count};
-        task_transit.binding = current_execution;
-    }
-    return XRT_MANAGED_OK;
-}
-
-XRAY_API XrtTaskLocalOwners xrt_native_task_local_owners_transit(void) {
-    XR_CHECK(task_transit.binding && task_transit.binding == current_execution,
-        "a tracked spawn or await uses its activation's reserved owner storage");
-    return task_transit.owners;
-}
-
-XRAY_API void xrt_native_task_local_owners_publish(XrtTaskLocalOwners vacant) {
-    XR_CHECK(vacant.slots && vacant.slots != task_transit.owners.slots &&
-        vacant.count == task_transit.owners.count && local_task_owners_empty(vacant) &&
-        task_transit.binding && task_transit.binding == current_execution &&
-        !local_task_owners_empty(task_transit.owners),
-        "the continuation receives all temporary Task owners from its activation");
-    memcpy(vacant.slots, task_transit.owners.slots, (size_t)vacant.count * sizeof(*vacant.slots));
-    local_task_transit_reset();
-}
-
-static bool local_task_owners_access(XrtTaskLocalOwners owners, uint32_t slot) {
-    return owners.slots && slot < owners.count && owners.count <= XRT_TASK_LOCAL_OWNER_MAX &&
-        (owners.slots != task_transit.owners.slots ||
-            (task_transit.binding == current_execution && owners.count == task_transit.owners.count));
-}
-
-XRAY_API void xrt_native_task_local_owner_store(XrtTaskLocalOwners owners, uint32_t slot, XrtTaskHandle task) {
-    XR_CHECK(local_task_owners_access(owners, slot) && task && !owners.slots[slot],
-        "a Task owner fills its vacant slot once");
-    owners.slots[slot] = task;
-}
-
-XRAY_API XrtTaskHandle xrt_native_task_local_owner_take(XrtTaskLocalOwners owners, uint32_t slot) {
-    XR_CHECK(local_task_owners_access(owners, slot) && owners.slots[slot],
-        "an activation takes its live Task owner once");
-    XrtTaskHandle task = owners.slots[slot];
-    owners.slots[slot] = NULL;
-    if (owners.slots == task_transit.owners.slots && local_task_owners_empty(owners)) local_task_transit_reset();
-    return task;
-}
 
 XRAY_API void xrt_standalone_guard_result(XrtManagedHeader **empty) {
     const XrtExecutionBinding *binding = current_execution;
@@ -223,10 +145,6 @@ static uint32_t landing_depth(const XrtScheduler *tasks) {
 static void landing_restore(XrtScheduler *tasks, uint32_t depth) {
     if (!tasks) return;
     xrt_sched_lock_unwind(tasks, depth);
-    if (task_transit.binding && task_transit.binding == current_execution) {
-        xrt_sched_local_owners_drop(tasks, task_transit.owners);
-        local_task_transit_reset();
-    }
 }
 
 /* The landing's receiver now owns the failure record. Cleanup that still runs
