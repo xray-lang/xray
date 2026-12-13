@@ -62,6 +62,7 @@ typedef struct HirBodyBinding {
     XirLexicalBindingRole lexical_role;
     bool materialized,is_declaration;
     uint32_t declared_function;
+    uint32_t next_at_node;
     XrHirBodyBinding capture_source;
 } HirBodyBinding;
 typedef struct HirBodyScope {XrHirBodyScope parent;XrHirBodyOrigin origin;uint32_t nominal_owner;} HirBodyScope;
@@ -138,6 +139,8 @@ struct XrHirBody {
     uint32_t count,capacity;
     HirBodyBinding *bindings;
     uint32_t binding_count,binding_capacity;
+    /* Two slots per binding for declaration lookup, then one bucket per
+     * binding for the chains of uses at a module-local syntax node. */
     uint32_t *binding_map;
     HirBodyVector scopes,places,signatures;
     uint32_t *scope_index,scope_index_capacity;
