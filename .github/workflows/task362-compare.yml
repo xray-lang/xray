@@ -53,9 +53,6 @@ jobs:
       VSLANG: '1033'
       CC: ${{ matrix.cc }}
       MACHINE: ${{ matrix.machine }}
-      GIT_CONFIG_COUNT: '1'
-      GIT_CONFIG_KEY_0: core.autocrlf
-      GIT_CONFIG_VALUE_0: 'false'
     steps:
       - uses: actions/setup-python@v5
         with:
@@ -67,7 +64,7 @@ jobs:
           BASELINE: ${{ inputs.baseline }}
           SUITE: ${{ inputs.suite }}
         run: |
-          import os, re
+          import os, pathlib, re
           base, suite = os.environ["BASELINE"], os.environ["SUITE"]
           if os.environ["GITHUB_EVENT_NAME"] == "push":
               base = os.environ["GITHUB_REF_NAME"].removeprefix("probe/task362-p6/")
@@ -80,6 +77,17 @@ jobs:
               raise SystemExit("Baseline and candidate must be different commits")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as result:
               print(f"baseline={base}\nsuite={suite}", file=result)
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              print("GIT_CONFIG_KEY_0=core.autocrlf\nGIT_CONFIG_VALUE_0=false", file=env)
+              count = 1
+              if os.name == "nt":
+                  # Older baselines generate this tracked header with native newlines.
+                  # The candidate's own LF attribute takes precedence over this default.
+                  attributes = pathlib.Path(os.environ["RUNNER_TEMP"]).resolve() / "task362-attributes"
+                  attributes.write_bytes(b"include/xray_version.h text eol=crlf\n")
+                  print(f"GIT_CONFIG_KEY_1=core.attributesFile\nGIT_CONFIG_VALUE_1={attributes}", file=env)
+                  count = 2
+              print(f"GIT_CONFIG_COUNT={count}", file=env)
       - uses: actions/checkout@v4
         with:
           ref: ${{ steps.refs.outputs.baseline }}
@@ -107,16 +115,29 @@ jobs:
           if platform.machine().lower() != os.environ["MACHINE"]:
               raise SystemExit(f"Unexpected Task362 runner architecture {platform.machine()}")
           workspace = pathlib.Path.cwd()
+          def verify_checkout(source, phase, expected):
+              header = source / "include/xray_version.h"
+              changes = subprocess.check_output(["git", "status", "--porcelain=v1"], text=True, cwd=source)
+              if changes:
+                  raise SystemExit(f"Dirty checkout at {source} {phase}:\n{changes}")
+              if header.read_bytes().replace(b"\r\n", b"\n") != expected:
+                  raise SystemExit(f"Version header differs from HEAD {phase}: {header}")
+
           for name, commit in (("baseline", os.environ["BASELINE"]), ("candidate", os.environ["GITHUB_SHA"])):
               source = workspace / name
               build = workspace / ("build-" + name)
               head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True, cwd=source).strip()
               if head != commit:
                   raise SystemExit(f"Checkout mismatch for {name}")
+              expected = subprocess.check_output(["git", "show", "HEAD:include/xray_version.h"],
+                                                 cwd=source).replace(b"\r\n", b"\n")
+              verify_checkout(source, "before configure", expected)
               subprocess.run(["cmake", "--preset", "default", "-G", "Ninja", "-B", str(build)],
                              check=True, cwd=source)
+              verify_checkout(source, "after configure", expected)
               subprocess.run(["cmake", "--build", str(build), "--parallel", "4", "--target", "xray"],
                              check=True, cwd=source)
+              verify_checkout(source, "after build", expected)
       - name: Compare on this runner
         shell: python
         env:
