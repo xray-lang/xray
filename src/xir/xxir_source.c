@@ -357,7 +357,7 @@ typedef struct SourceTypeScope {
 } SourceTypeScope;
 typedef struct SourceRootFlow SourceRootFlow;
 typedef struct SourceRootQuery {
-    struct SourceRootQuery *next;
+    struct SourceRootQuery *next, *pending;
     uint32_t function, value, record;
     bool expression, cell;
 } SourceRootQuery;
@@ -652,12 +652,34 @@ static bool source_query_declare(SourceContext *ctx, SourceName *symbol,
     return true;
 }
 static bool source_root_type(SourceContext *ctx, XrXirType type);
+/* Keep refinement order independent of nested body completion and speculative
+ * body snapshots. Allocate the index on the first callable observation.
+ * No pointer to an index slot survives growth of the declaration inventory. */
 static bool source_root_query_record(SourceContext *ctx, uint32_t value, uint32_t record,
     bool expression, bool cell) {
     if (value == UINT32_MAX) return true;
+    if (ctx->function >= ctx->function_count || ctx->function_count > ctx->function_capacity)
+        return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"source query function is invalid");
+    if (ctx->function >= ctx->pending_root_capacity) {
+        if (!source_request_poll(ctx,NULL)) return false;
+        SourceRootQuery **heads = source_alloc(ctx,ctx->function_capacity,sizeof(*heads));
+        if (!heads) return false;
+        if (ctx->pending_root_queries) {
+            if (!source_copy_bytes(ctx,NULL,heads,ctx->pending_root_queries,
+                    (size_t)ctx->pending_root_capacity*sizeof(*heads))) {
+                source_release_private(heads);
+                return false;
+            }
+            source_release_private(ctx->pending_root_queries);
+        }
+        ctx->pending_root_queries = heads;
+        ctx->pending_root_capacity = ctx->function_capacity;
+    }
     SourceRootQuery *binding = source_alloc(ctx,1,sizeof(*binding));
     if (!binding) return false;
-    *binding = (SourceRootQuery){ctx->root_queries,ctx->function,value,record,expression,cell};
+    *binding = (SourceRootQuery){ctx->root_queries,ctx->pending_root_queries[ctx->function],
+        ctx->function,value,record,expression,cell};
+    ctx->pending_root_queries[ctx->function] = binding;
     ctx->root_queries = binding; return true;
 }
 static void source_query_binding_type(SourceContext *ctx, SourceName *symbol) {

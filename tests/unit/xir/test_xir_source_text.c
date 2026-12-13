@@ -364,10 +364,8 @@ static void private_literal_types(const XrXirSourceRequest *request) {
 }
 #include "xir_dependency_snapshot_cases.h"
 #include "xir_debug_snapshot_cases.h"
-static void constructor_cancellation(const XrXirSourceRequest *request) {
-    static const char source[] =
-        "class Parcel { id:i64; init(id:i64) { this.id=id; this.id+=1 } }\n"
-        "fn make(n:i64) -> i64 { return Parcel(n).id }\n";
+static void text_cancellation(const XrXirSourceRequest *request, const char *source, size_t length,
+    const char *label) {
     size_t polls = 0;
     for (size_t trigger = 0; trigger <= polls; ++trigger) {
         TextCancel state = {0, trigger};
@@ -375,7 +373,7 @@ static void constructor_cancellation(const XrXirSourceRequest *request) {
         XrCompileRequestOptions options = {.cancel_poll=text_cancel_poll,.cancel_context=&state};
         CHECK(xr_compile_request_control_init(&options, &control) == XR_COMPILE_RESOURCE_OK);
         XrXirSourceResult result = {0};
-        XrXirStatus status = text_check_control(request, NULL, source, sizeof(source)-1, text_limits(), &result, &control);
+        XrXirStatus status = text_check_control(request, NULL, source, length, text_limits(), &result, &control);
         if (!trigger) {
             CHECK(status == XR_XIR_OK && result.checked && result.snapshot && state.polls);
             polls = state.polls;
@@ -383,7 +381,40 @@ static void constructor_cancellation(const XrXirSourceRequest *request) {
         xr_xir_compile_source_result_free(&result);
         text_physical_zero();
     }
-    printf("Constructor cancellation prefixes=%zu physical=0/0\n", polls);
+    printf("%s cancellation prefixes=%zu physical=0/0\n", label, polls);
+}
+static void constructor_cancellation(const XrXirSourceRequest *request) {
+    static const char source[] =
+        "class Parcel { id:i64; init(id:i64) { this.id=id; this.id+=1 } }\n"
+        "fn make(n:i64) -> i64 { return Parcel(n).id }\n";
+    text_cancellation(request,source,sizeof(source)-1,"Constructor");
+}
+static void callable_query_facts(const XrXirSourceResult *result,const char *path) {
+    const XrXirSourceView *view=xr_xir_compile_source_snapshot_view(result->snapshot);
+    CHECK(path && view && view->complete && view->types);
+    const char *names[]={"before","nested","inside","after"};
+    XrXirType types[4]={0};
+    for (uint32_t i=0;i<view->declaration_count;++i) {
+        const XrXirSourceDeclaration *decl=&view->declarations[i];
+        for (unsigned j=0;j<4;++j) {
+            if (!decl->name || strcmp(decl->name,names[j])) continue;
+            CHECK(!types[j] && decl->kind==XR_XIR_SOURCE_BINDING && decl->type.known);
+            types[j]=decl->type.type;
+            const XrXirTypeNode *node=xr_xir_type_node(view->types,types[j]);
+            CHECK(node && node->kind==XR_XIR_TYPE_CALLABLE);
+            CHECK((node->flags&XR_XIR_CALLABLE_ROOT_MASK)==XR_XIR_CALLABLE_ROOT_NONE);
+            CHECK(node->parameter_count==(j==1 || j==2 ? 1u : 0u));
+            CHECK(node->result==(j==2 ? XR_XIR_BOOL : XR_XIR_I64));
+        }
+    }
+    CHECK(types[0] && types[0]==types[3] && types[1] && types[2]);
+    unsigned occurrences[3]={0};
+    for (uint32_t i=0;i<view->expression_count;++i) {
+        XrXirSourceType type=view->expressions[i].type;
+        for (unsigned j=0;j<3;++j)
+            if (type.known && type.type==types[j]) ++occurrences[j];
+    }
+    CHECK(occurrences[0]==4 && occurrences[1]==2 && occurrences[2]==2);
 }
 static void text_facts(const XrXirSourceResult *result, const char *path) {
     const XrXirSourceView *view = xr_xir_compile_source_snapshot_view(result->snapshot);
@@ -1192,6 +1223,13 @@ int main(int argc,char **argv) {
     xr_xir_compile_source_result_free(&result); text_physical_zero();
     /* The physical entry no longer exists: supplied bytes still have the same identity. */
     if (argc==1) {
+        /* The inner body seals between the outer body's first and last queries. */
+        static const char nested[] =
+            "fn seed()->i64{return 3}\nfn flip(b:bool)->bool{return !b}\n"
+            "fn apply()->i64{\n const before=seed\n const nested=fn(n:i64)->i64{\n"
+            "  var inside=flip\n  if(inside(false)){return n+2}\n  return 0\n }\n"
+            " const after=seed\n return nested(before())+after()\n}\nprint(apply())\n";
+        text_allocations(&request,nested,sizeof(nested)-1,callable_query_facts);
         static const char fixed[] =
             "fn change(a:[i64;17])->[i64;17]{var b=a;b[16]=-42;return b}\n"
             "fn folded()->i64{const a:[i64;17]=[1;17];const b=change(a);return a[16]+b[16]+len(b)}\n"
@@ -1242,6 +1280,8 @@ int main(int argc,char **argv) {
         dependency_snapshot_cases(&memory_request);
         debug_snapshot_cases(&memory_request);
         constructor_cancellation(&memory_request);
+        static const char callable[]="fn keep(cb:fn()->i64){}\n";
+        text_cancellation(&memory_request,callable,sizeof(callable)-1,"Callable query");
         text_view_leaf_flags();
         text_view_scan(&memory_request);
         text_pointer_graph_budget(&memory_request);

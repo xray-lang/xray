@@ -44,9 +44,18 @@ static bool source_region_seal(SourceContext *ctx,const uint32_t *map,uint32_t v
             source_fail(ctx,body->node,XR_XIR_BAD_STRUCTURE,message);return false;
         }
     }
-    for (SourceRootQuery *query = ctx->root_queries; query; query = query->next) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        if (query->function == ctx->function && !source_region_id(map,value_count,query->value,&query->value)) return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"source region identity is invalid");
+    /* Remap only this body's pending observations, in their original order.
+     * Refinement still walks the independent global chain. */
+    if (ctx->function < ctx->pending_root_capacity) {
+        SourceRootQuery **head = &ctx->pending_root_queries[ctx->function];
+        while (*head) {
+            SourceRootQuery *query = *head;
+            if (!source_request_poll(ctx,NULL)) return false;
+            if (query->function != ctx->function || !source_region_id(map,value_count,query->value,&query->value))
+                return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"source region identity is invalid");
+            *head = query->pending;
+            query->pending = NULL;
+        }
     }
     source_retire_array(ctx,body->operands);
     body->operands=NULL;body->operand_count=body->operand_capacity=0;

@@ -780,7 +780,20 @@ static bool source_semantic_prepare(SourceContext *ctx) {
 
 static bool source_typed_body_finish(SourceContext *ctx) {
     XrXirStatus status=xr_hir_body_finish(ctx->typed_body,ctx->request);
-    return status==XR_XIR_OK || source_fail(ctx,NULL,status,"typed body has an unconsumed or unprojected use");
+    if (status!=XR_XIR_OK) return source_fail(ctx,NULL,status,"typed body has an unconsumed or unprojected use");
+    /* View normalization can replace the global query list. No temporary
+     * reference to a region-local identity may cross that handoff. */
+    if (ctx->pending_root_queries) {
+        for (uint32_t f=0;f<ctx->pending_root_capacity;++f) {
+            if (!(f%64) && !source_request_poll(ctx,NULL)) return false;
+            if (ctx->pending_root_queries[f])
+                return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"unsealed source query function");
+        }
+        source_release_private(ctx->pending_root_queries);
+        ctx->pending_root_queries=NULL;
+        ctx->pending_root_capacity=0;
+    }
+    return true;
 }
 
 /* Ordinary and closure IDs are settled. Implicit derived constructors
