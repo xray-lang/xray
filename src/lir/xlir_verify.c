@@ -2959,6 +2959,16 @@ static bool lir_invoke_edges(const XrLirModule *m,uint32_t function,const XrLirF
             uint32_t from = predecessor;
             if (!lir_invoke_through_dispatch(f, g, landing, &from, &source)) return false;
             landing = from;
+            /* A try! await receives E directly, or through the status dispatch
+             * in a recovered function. Only the business-error arm may assert:
+             * the other arm has no E on cancellation or worker panic. */
+            if (source->op == XR_LIR_TASK_AWAIT) {
+                if (term->op != XR_LIR_PANIC_ERROR || !xr_lir_await_error(source) ||
+                    source->edges[1].target != landing + 1 || (landing != b) != f->recovered) return false;
+                uint32_t normal = source->edges[0].target - 1;
+                if (g->offsets[normal + 1] - g->offsets[normal] != 1) return false;
+                continue;
+            }
         }
         if (!xr_lir_typed_invoke(source->op) || source->edges[1].target != landing + 1) return false;
     }

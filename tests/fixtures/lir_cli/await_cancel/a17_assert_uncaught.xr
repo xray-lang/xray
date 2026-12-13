@@ -1,0 +1,6 @@
+enum Failure { Bad }
+fn crash() throws(Failure) -> i64 {
+    throw Failure.Bad
+}
+var task = go crash()
+print(try! await task)

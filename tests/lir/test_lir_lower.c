@@ -809,6 +809,41 @@ static void invoke_dispatches(const char *text, unsigned dispatched, unsigned di
     CHECK(seen_dispatched == dispatched && seen_direct == direct && owners >= minimum_owners);
     xr_lir_lowered_free(&output);
 }
+static void await_assertion_dispatch(void) {
+    SourceFixture fixture = source_fixture(
+        "enum Failure { Bad }\n"
+        "fn crash() throws(Failure) -> i64 { throw Failure.Bad }\n"
+        "var task = go crash()\n"
+        "try { print(try! await task) } catch panic { print(446) }\n");
+    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false, false};
+    XrLirLowered out = {0};
+    OK(xr_lir_lower_program_checked(&request, &out, NULL));
+    source_fixture_free(&fixture);
+    unsigned found = 0;
+    for (uint32_t i = 0; i < out.module->function_count; ++i) {
+        XrLirFunctionData *f = &out.module->functions[i];
+        for (uint32_t b = 0; b < f->block_count; ++b) {
+            XrLirBlockData *block = &f->blocks[b];
+            XrLirInstructionView *term = &block->instructions[block->instruction_count - 1].view;
+            if (term->op != XR_LIR_TASK_AWAIT) continue;
+            CHECK(f->recovered && xr_lir_await_error(term) && xr_lir_invoke_dispatch(f, term->edges[1].target));
+            XrLirBlockData *dispatch = &f->blocks[term->edges[1].target - 1];
+            XrLirBlockData *handler = &f->blocks[xr_lir_invoke_handler(f, term->edges[1].target) - 1];
+            XrLirInstructionView *panic = &handler->instructions[handler->instruction_count - 1].view;
+            CHECK(panic->op == XR_LIR_PANIC_ERROR && panic->operands[0] == handler->parameters[0]);
+            /* A pre-dispatch E dominates the handler but must not replace its formal. */
+            const uint32_t *saved = panic->operands;
+            panic->operands = dispatch->parameters;
+            CHECK(xr_lir_verify(out.module, NULL) == XR_LIR_VERIFY_ERROR);
+            panic->operands = saved;
+            ++found;
+        }
+    }
+    CHECK(found == 1);
+    OK(xr_lir_verify(out.module, NULL));
+    xr_lir_lowered_free(&out);
+}
+
 static void invoke_failure_dispatch(void) {
     /* The callee divides, so a panic reaches both callers; wrap releases
      * the String it holds across the call before leaving. */
@@ -2338,6 +2373,7 @@ int main(int argc, char **argv) {
     fixed_division(argv[1]);
     call_failure_edges();
     invoke_failure_dispatch();
+    await_assertion_dispatch();
     unsupported();
     class_parent_views(argv[1]);
     unsupported_terminators(argv[1]);

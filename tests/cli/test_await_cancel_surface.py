@@ -64,6 +64,8 @@ CASES = {
     "a17_independent_panic": behavior_case("a17_independent_panic"),
     "a17_optional_cancellation": behavior_case("a17_optional_cancellation"),
     "a17_assert_cancellation": behavior_case("a17_assert_cancellation"),
+    "a17_assert_business": behavior_case("a17_assert_business"),
+    "a17_assert_uncaught": behavior_case("a17_assert_uncaught"),
     "a21_cancel_cleanup_fatal": behavior_case("a21_cancel_cleanup_fatal"),
     "timeout_parenthesized_read": behavior_case("timeout_parenthesized_read"),
 }
