@@ -8,3 +8,6 @@ else()
 endif()
 add_test(NAME os_file_owned COMMAND test_os_file_owned)
 set_tests_properties(os_file_owned PROPERTIES RUN_SERIAL TRUE TIMEOUT 30 LABELS "unit;ownership;os;filesystem")
+add_test(NAME os_file_standard COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_LIST_DIR}/test_file_standard.py"
+    $<TARGET_FILE:test_os_file_owned>)
+set_tests_properties(os_file_standard PROPERTIES TIMEOUT 30 LABELS "unit;ownership;os;filesystem")

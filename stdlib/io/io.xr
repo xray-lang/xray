@@ -81,8 +81,8 @@ export final class File {
         return __fileWriteStr(this._storage, data, offset)
     }
 
-    // Only the standard streams carry C-runtime buffering; on any other handle
-    // this reports success without a syscall.
+    // Standard output and error also flush pending host stdio. An open
+    // unbuffered file has no pending bytes. A closed wrapper returns false.
     flush() -> bool {
         return __fileFlush(this._storage)
     }
@@ -268,9 +268,9 @@ fn _publishBytes(path: Path, data: Array<u8>, append: bool) -> bool {
     return file!.close() && ok
 }
 
-// The standard streams keep the C runtime's buffering, so a write here stays
-// ordered against print(), and the flush that publishes it is the caller's last
-// step rather than the host's.
+// Transfer bytes directly like print(), including on Windows. Flush the
+// borrowed stream once after the complete string has been accepted.
+// Dropping this wrapper leaves the process stream open for other users.
 fn _writeStdStream(file: File, data: string) -> bool {
     return _drainStr(file, data) && file.flush()
 }

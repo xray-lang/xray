@@ -1,0 +1,3 @@
+var s = "λ"
+var wrong:i64=955
+assertEqual(s.runes().nth(0).toUInt32(), wrong)

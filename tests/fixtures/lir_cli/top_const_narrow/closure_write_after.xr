@@ -1,0 +1,9 @@
+fn read(first: i64 | string, second: i64 | string) -> i64 {
+    var x = second
+    if (first is i64) { print(first) }
+    if (x is string) { return len(x) }
+    const write = fn() { x = 41 }
+    write()
+    return 0
+}
+print(read(1, "ok"))

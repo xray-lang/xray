@@ -197,7 +197,7 @@ static XrXirStatus class_method_site(const XrXirModule *module, uint32_t caller,
     const XrXirFunctionIdentity *target=&scope->functions[slot],*from=&scope->functions[caller];
     if(from->module>=scope->module_count || target->module>=scope->module_count ||
         (!xr_xir_module_same_scope(scope,from->module,target->module) && !target->exported) ||
-        !xr_xir_module_imports(scope,from->module,target->module))return XR_XIR_BAD_TYPE;
+        !xr_xir_imports_callee(scope,from->module,target))return XR_XIR_BAD_TYPE;
     *site = (ClassMethodSite){slot,receiver,anchor.parameters[0]};
     return XR_XIR_OK;
 }
@@ -380,7 +380,7 @@ static XrXirStatus class_declaration_parent(const XrXirModule *module,uint32_t d
     uint32_t from=class_declaration_module(module,d),to=class_declaration_module(module,parent-1);
     if(from==UINT32_MAX || to==UINT32_MAX)return XR_XIR_BAD_STRUCTURE;
     uint32_t exported=table->declarations?table->declarations[parent-1].exported:table->identities[parent-1].exported;
-    return xr_xir_module_imports(module->declarations,from,to) &&
+    return xr_xir_imports_type(module->declarations,from,to,XR_XIR_BIND_NOMINAL,parent-1) &&
         (exported || xr_xir_module_same_scope(module->declarations,from,to))?XR_XIR_OK:XR_XIR_BAD_TYPE;
 }
 static XrXirStatus class_declaration_parent_method(const XirClassMethodRead *input, uint32_t entry,

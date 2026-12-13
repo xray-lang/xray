@@ -1,0 +1,26 @@
+interface Score { score() -> i64 }
+class A implements Score {
+    value: i64
+    init(n: i64) { this.value = n }
+    score() -> i64 { return this.value + 10 }
+}
+class B implements Score {
+    value: i64
+    init(n: i64) { this.value = n }
+    score() -> i64 { return this.value + 20 }
+}
+fn make(n: i64) -> B { print(n); return B(n) }
+
+fn run() {
+    var a = A(9)
+    var values = [B(2), A(1)]
+    const old = values
+    values.push(a)
+    values[0] = a
+    values[1] = make(8)
+    values.push(make(6))
+    a.value = 5
+    for (v in old) { print(v.score()) }
+    for (v in values) { print(v.score()) }
+}
+run()

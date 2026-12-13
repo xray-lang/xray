@@ -10,6 +10,21 @@
  *   Layout storage is committed only after all input arrays are copied.
  *   Reference shapes belong to SSA values inside the same module owner.
  */
+/* Reading a State slot must copy the selected arm into a new value home.
+ * Each populated field here owns exactly one ordinary class reference. */
+XR_FUNC bool xr_lir_state_owned_sum(const XrLirModule *m, XrLirType type) {
+    if (xr_lir_recursive_array_sum_type(m, type)) return true;
+    const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
+    if (!row || row->shape.kind != XR_LIR_TYPE_SUM || row->record.flags || row->record.name ||
+        !row->layout.managed || !row->variant_count || !row->fields) return false;
+    XrLirSumVariant last = row->variants[row->variant_count - 1];
+    for (uint32_t i = 0; i < last.field_begin + last.field_count; ++i) {
+        XrLirType field = row->fields[i].type;
+        if (!xr_lir_class_payload(m, field, NULL) || xr_lir_class_storage(m, field)) return false;
+    }
+    return true;
+}
+
 XR_FUNC bool xr_lir_internal_state_byte_sender_array(const XrLirModule *m, XrLirType element, bool mutable) {
     XrLirRecordIdentity identity;
     const XrLirRecordField *fields = NULL;
@@ -62,15 +77,19 @@ XR_FUNC bool xr_lir_internal_state_payload(const XrLirModule *m, XrLirType type,
             *size = sizeof(void *); *alignment = _Alignof(void *); return true;
         }
         if (xr_lir_type_view(m, type, &view) != XR_LIR_OK) return false;
-        bool recursive_sum = xr_lir_recursive_array_sum_type(m, type);
+        bool owned_sum = xr_lir_state_owned_sum(m, type);
         if (view.kind == XR_LIR_TYPE_SUM) {
             const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
-            if (!recursive_sum && row->record.flags != LIR_SUM_PAYLOADLESS_ENUM &&
+            /* Scalar arms use the same inline tag and fields as enum
+             * elements. No owner may be copied by the plain slot read. */
+            bool scalar_sum = !row->record.flags && !row->layout.managed &&
+                xr_lir_class_enum_payload(m, type);
+            if (!owned_sum && !scalar_sum && row->record.flags != LIR_SUM_PAYLOADLESS_ENUM &&
                 row->record.flags != LIR_SUM_JSON_SCALAR)
                 return false;
         } else if (view.kind != XR_LIR_TYPE_FIXED_ARRAY && view.kind != XR_LIR_TYPE_NULLABLE) return false;
         if (xr_lir_type_layout(m, type, &layout) != XR_LIR_OK ||
-            (layout.managed && !recursive_sum && !xr_lir_json_scalar_type(m, type)) ||
+            (layout.managed && !owned_sum && !xr_lir_json_scalar_type(m, type)) ||
             layout.size > UINT32_MAX) return false;
         *size = (uint32_t)layout.size;
         *alignment = layout.alignment;
@@ -110,9 +129,7 @@ static bool lir_state_layout_shape(const XrLirModule *m, const XrLirStateLayout 
         const XrLirStateSlot *slot = &layout->slots[s];
         uint32_t size, alignment;
         if (slot->module >= layout->module_count ||
-            (slot->payload == XR_LIR_ARRAY ? (slot->array_element == XR_LIR_I1 ||
-                slot->array_element == XR_LIR_RUNE ||
-                !xr_lir_internal_array_element(m, slot->array_element)) :
+            (slot->payload == XR_LIR_ARRAY ? !xr_lir_internal_array_element(m, slot->array_element) :
                 slot->array_element != XR_LIR_TYPE_INVALID) ||
             (xr_lir_internal_local_channel_type(m, slot->array_element) &&
                 !xr_lir_internal_state_byte_sender_array(m, slot->array_element, slot->mutable)) ||
@@ -171,9 +188,7 @@ XR_FUNC XrLirStatus xr_lir_set_state_reference(XrLirModule *m, XrLirValue value,
     XrLirFunctionData *f = lir_function(m, (XrLirFunction){value.module, value.function});
     uint32_t size, alignment;
     if (!f || !value.id || value.id > f->value_count || !shape ||
-        (shape->payload == XR_LIR_ARRAY ? (shape->array_element == XR_LIR_I1 ||
-            shape->array_element == XR_LIR_RUNE ||
-            !xr_lir_internal_array_element(m, shape->array_element)) :
+        (shape->payload == XR_LIR_ARRAY ? !xr_lir_internal_array_element(m, shape->array_element) :
             shape->array_element != XR_LIR_TYPE_INVALID) ||
         (xr_lir_internal_local_channel_type(m, shape->array_element) &&
             !xr_lir_internal_state_byte_sender_array(m, shape->array_element, shape->mutable)) ||

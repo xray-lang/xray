@@ -1,0 +1,37 @@
+import { ClusterInfo, ClusterNodeInfo } from cluster
+import { Endpoint } from net
+
+fn node(label: string, peer: Endpoint?) -> ClusterNodeInfo {
+    return ClusterNodeInfo{
+        name: label, endpoint: peer, framesSent: 11, framesReceived: 12,
+        bytesSent: 13, bytesReceived: 14, sendErrors: 15, slowConsumerEvents: 16,
+        rttMs: 17, outQueueBytes: 18, outQueueFrames: 19, slow: true, phi: 2.5,
+        missedHeartbeats: 20,
+    }
+}
+
+fn snapshot(rows: Array<ClusterNodeInfo>) -> ClusterInfo {
+    return ClusterInfo{
+        self: "self", port: 91, nodes: rows, listeners: 1, deadNodes: 0,
+        heartbeatIntervalMs: 50, heartbeatTimeoutMs: 90, maxMissedHeartbeats: 5,
+        tlsEnabled: false,
+    }
+}
+
+fn exercise() {
+    var rows: Array<ClusterNodeInfo> = []
+    rows.push(node("old", Endpoint("localhost", 4200)))
+    rows.push(node("none", null))
+    const saved = snapshot(rows)
+    rows.push(node("new", null))
+    print(len(rows))
+    print(len(saved.nodes))
+    print(saved.nodes[0].name)
+    print(saved.nodes[0].endpoint!.host)
+    print(saved.nodes[0].endpoint!.port)
+    print(saved.nodes[0].phi)
+    print(saved.nodes[1].endpoint == null)
+    print(saved.nodes[1].missedHeartbeats)
+}
+
+exercise()

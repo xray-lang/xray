@@ -21,6 +21,7 @@
 #include "lir/xlir_string.h"
 #include "lir/xlir_map.h"
 #include "lir/xlir_callable.h"
+#include "lir/xlir_pod.h"
 #include "base/xchecks.h"
 #include "shared/xr_atomic_order.h"
 #include "base/xmalloc.h"
@@ -104,10 +105,32 @@ static XrRbcStatus rbc_fail_bounds(uint32_t source) {
     (void)xrt_fail_bounds(xrt_exec_current(), source);
     return rbc_failure_pending;
 }
+XR_STATIC_ASSERT(sizeof(float) == 4 && FLT_MANT_DIG == 24 && FLT_MIN_EXP == -125 && FLT_MAX_EXP == 128,
+    "The register interpreter requires binary32 float");
+XR_STATIC_ASSERT(FLT_EVAL_METHOD == 0, "The register interpreter requires binary32 evaluation");
+static float xr_rbc_f32(uint64_t raw) {
+    uint32_t bits = (uint32_t)raw;
+    float value;
+    memcpy(&value, &bits, sizeof(value));
+    return value;
+}
+static uint64_t xr_rbc_f32_bits(float value) {
+    uint32_t bits;
+    memcpy(&bits, &value, sizeof(bits));
+    return (bits & UINT32_C(0x7fffffff)) > UINT32_C(0x7f800000) ? UINT32_C(0x7fc00000) : bits;
+}
 static double xr_rbc_float(uint64_t bits) {
     double value;
     memcpy(&value, &bits, sizeof(value));
     return value;
+}
+static uint64_t xr_rbc_narrow_f32(uint64_t raw) {
+    uint64_t magnitude = raw & UINT64_C(0x7fffffffffffffff);
+    if (magnitude <= XR_LIR_F32_MAX_F64_BITS)
+        return xr_rbc_f32_bits((float)xr_rbc_float(raw));
+    if (magnitude > UINT64_C(0x7ff0000000000000)) return UINT32_C(0x7fc00000);
+    uint32_t sign = (uint32_t)(raw >> 32) & UINT32_C(0x80000000);
+    return sign | (magnitude < XR_LIR_F32_OVERFLOW_F64_BITS ? UINT32_C(0x7f7fffff) : UINT32_C(0x7f800000));
 }
 static uint64_t xr_rbc_float_bits(double value) {
     uint64_t bits;
@@ -653,7 +676,12 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         if (a >= registers || remaining <= 2 || xr_rbc_word_op(function->code[pc + 1]) != XR_RBC_JMP)
             return false;
         break;
-    case XR_RBC_MOV: case XR_RBC_NEG: case XR_RBC_FNEG: case XR_RBC_ITOF: case XR_RBC_FTOI: case XR_RBC_RUNE_FROM_I64:
+    case XR_RBC_MOV: case XR_RBC_NEG: case XR_RBC_FNEG: case XR_RBC_F32_TO_F64:
+    case XR_RBC_F32_NEG:
+    case XR_RBC_I64_TO_F32: case XR_RBC_U64_TO_F32: case XR_RBC_U64_TO_F64:
+    case XR_RBC_F64_TO_F32:
+    case XR_RBC_ITOF: case XR_RBC_FTOI: case XR_RBC_RUNE_FROM_I64:
+    case XR_RBC_RUNE_IS_LETTER:
     case XR_RBC_RUNE_IS_WHITESPACE:
     case XR_RBC_CELL_READ: case XR_RBC_CELL_WRITE:
     case XR_RBC_LT: case XR_RBC_LE: case XR_RBC_EQ:
@@ -664,6 +692,8 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         break;
     case XR_RBC_ADD: case XR_RBC_SUB: case XR_RBC_MUL:
     case XR_RBC_FADD: case XR_RBC_FSUB: case XR_RBC_FMUL: case XR_RBC_FDIV:
+    case XR_RBC_F32_ADD: case XR_RBC_F32_SUB: case XR_RBC_F32_MUL: case XR_RBC_F32_DIV:
+    case XR_RBC_F32_EQ: case XR_RBC_F32_NE: case XR_RBC_F32_LT: case XR_RBC_F32_LE:
     case XR_RBC_FEQ: case XR_RBC_FNE: case XR_RBC_FLT: case XR_RBC_FLE: case XR_RBC_FGT: case XR_RBC_FGE:
     case XR_RBC_DIV: case XR_RBC_REM: case XR_RBC_AND: case XR_RBC_OR:
     case XR_RBC_XOR: case XR_RBC_SHL: case XR_RBC_SHR: case XR_RBC_USHR:

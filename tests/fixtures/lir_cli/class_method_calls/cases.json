@@ -1,4 +1,37 @@
 {
+  "receiver_class_ref": {
+    "source_error": ":4:5: error: class methods cannot declare a ref receiver (remove 'ref' to mutate the object's fields)"
+  },
+  "receiver_class_move": {
+    "source_error": ":4:5: error: class methods cannot declare a move receiver (remove 'move' to use the object by reference)"
+  },
+  "receiver_class_ordinary": {
+    "exit": 0,
+    "stdout": "42\n",
+    "stderr": ""
+  },
+  "shadow_enum_field": {
+    "exit": 0,
+    "stdout": "0 42 -1\n",
+    "stderr": ""
+  },
+  "shadow_enum_missing": {
+    "source_error": ":6:19: error: unknown struct field"
+  },
+  "shadow_generic_static": {
+    "source_error": ":9:28: error: static method value requires type-qualified access"
+  },
+  "shadow_static_owner": {
+    "exit": 0,
+    "stdout": "7 42 -1 42\n",
+    "stderr": ""
+  },
+  "shadow_static_nonmethod": {
+    "source_error": ":5:20: error: integer member has no admitted value-operation contract"
+  },
+  "instance_through_type": {
+    "source_error": ":4:15: error: type-qualified access requires a static method"
+  },
   "catch_payload_scope": {
     "exit": 0,
     "stdout": "42\nmiss-1\nother-2\n42\n42\nmiss-1\nother-2\n42\ntrue\n",
@@ -242,5 +275,99 @@
   },
   "implicit_base_super_bad_arity": {
     "source_error": ":4:0: error: too many call arguments"
+  },
+  "interface_array": {
+    "exit": 0,
+    "stdout": "add\nmul\nadd\nadd-4.0 = 5.0\nmul-3.0 = 15.0\nadd-7.0 = 8.0\n14.0\n4.0\n",
+    "stderr": ""
+  },
+  "interface_array_read": {
+    "exit": 0,
+    "stdout": "receiver\nfirst\nsecond\nxy:B24\nfirst\nsecond\nsecond\nxy:B24:A7\nsource:A9\nsource:B40\n",
+    "stderr": ""
+  },
+  "interface_effect_unused": {
+    "exit": 0,
+    "stdout": "11\n",
+    "stderr": ""
+  },
+  "interface_effect_used": {
+    "source_error": ":11:14: error: declared no_suspend function may suspend or call an unqualified callable. Reason run -> read -> sleep (suspending operation)"
+  },
+  "interface_read_arity": {
+    "source_error": ":5:17: error: interface method requires its declared arguments"
+  },
+  "interface_read_type": {
+    "source_error": ":5:22: error: expression cannot satisfy its declared type"
+  },
+  "interface_read_label": {
+    "source_error": ":5:17: error: interface dispatch requires positional arguments"
+  },
+  "interface_read_ref": {
+    "source_error": ":6:17: error: interface method requires ordinary read arguments"
+  },
+  "interface_read_move": {
+    "source_error": ":6:17: error: interface method requires ordinary read arguments"
+  },
+  "interface_member_edit": {
+    "exit": 0,
+    "stdout": "8\n6\n22\n11\n15\n28\n15\n26\n",
+    "stderr": ""
+  },
+  "interface_member_outside": {
+    "source_error": ":6:13: error: interface value requires a class already present in the inferred array"
+  },
+  "interface_member_move": {
+    "source_error": ":8:17: error: move destination has no owned transfer recipe"
+  },
+  "interface_member_enum": {
+    "source_error": ":8:12: error: expression cannot satisfy its declared type"
+  },
+  "interface_array_private_tag": {
+    "source_error": ":5:17: error: interface value requires a declared method call"
+  },
+  "interface_array_private_member": {
+    "source_error": ":5:17: error: interface does not declare this method"
+  },
+  "interface_array_ambiguous": {
+    "source_error": ":5:20: error: E0326: Array literal elements have different types: A and B"
+  },
+  "interface_array_virtual_receiver": {
+    "source_error": ":6:14: error: interface array requires a non-exported interface without parents and non-exported classes without subclasses"
+  },
+  "interface_array_exported": {
+    "source_error": ":5:17: error: interface array requires a non-exported interface without parents and non-exported classes without subclasses"
+  },
+  "interface_array_exported_concrete": {
+    "exit": 0,
+    "stdout": "1\n",
+    "stderr": ""
+  },
+  "interface_array_private_display": {
+    "source_error": ":5:1: error: value has no admitted builtin display"
+  },
+  "interface_array_private_match": {
+    "source_error": ":5:0: error: interface value does not expose a variant"
+  },
+  "interface_array_conflicting_set": {
+    "source_error": ":6:14: error: interface arrays require the same closed witness set"
+  },
+  "interface_array_references": {
+    "exit": 0,
+    "stdout": "6\n6\n2\n6\n2\n6\n9\n2\n2\n9\n",
+    "stderr": ""
+  },
+  "enum_array_set": {
+    "exit": 0,
+    "stdout": "empty\nv-41\nv-41\n41\nempty\n42\n",
+    "stderr": ""
+  },
+  "class_array_local_channel": {
+    "lowering_error": ":8:9: LIR construction is unsupported"
+  },
+  "class_array_replace": {
+    "exit": 0,
+    "stdout": "3\n90\n90\n3\n",
+    "stderr": ""
   }
 }

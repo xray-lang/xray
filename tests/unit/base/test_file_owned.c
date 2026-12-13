@@ -678,7 +678,11 @@ static void file_fullpath(void) {
     CHECK(!output && !file_live && !file_bytes);
 #endif
 }
-int main(void) {
+#include "file_standard_test.inc.c"
+
+int main(int argc, char **argv) {
+    if (argc == 2) return file_standard_test(argv[1]);
+    CHECK(argc == 1);
     file_kernel_execute();
     file_fullpath();
     CHECK(!file_live && !file_bytes);

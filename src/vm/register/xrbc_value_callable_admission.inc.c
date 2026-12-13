@@ -71,6 +71,48 @@ static bool rbc_value_scope(const XrRbcModule *module,const XrRbcValueCode *code
     return code->scope_values && code->scope_count==rbc_function_scopes(module,function).count &&
         physical && physical<=code->scope_count && code->scope_values[physical-1]==original;
 }
+static bool rbc_value_callable_pod(const XrRbcModule *module, const XrRbcValueCode *code,
+    const XrRbcFunction *function, uint32_t value, XrRbcCallableValue expected) {
+    const XrLirValueHome *home = rbc_value_home(code, value);
+    return home && !home->landing && !home->borrow_source && code->locations && function->aggregate_values &&
+        (!home->parameter || (home->parameter <= code->parameter_count && code->parameters &&
+            code->parameters[home->parameter - 1] == value)) &&
+        !rbc_value_binding(code, value) && expected.kind == XR_RBC_CALLABLE_AGGREGATE &&
+        rbc_callable_image_operand(module, home->type, expected) &&
+        rbc_value_pod(module, code, function, value, expected.type + 1);
+}
+
+static bool rbc_callable_pod_formals(const XrRbcModule *module, const XrRbcValueCode *code,
+    const XrRbcFunction *function, XrRbcCallableType type) {
+    if (function->capture_count || function->state_capture || function->spill_parameter_count ||
+        function->generator_element || function->cleanup_only || !function->aggregate_parameters ||
+        function->parameter_count > type.parameter_count ||
+        function->aggregate_parameter_count != type.parameter_count - function->parameter_count ||
+        function->aggregate_parameter_count > function->aggregate_value_count ||
+        !code || !code->homes || !code->parameters || code->parameter_count != type.parameter_count ||
+        (type.result.kind == XR_RBC_CALLABLE_SCALAR &&
+            (function->unit_result != (type.result.type == XR_POD_UNIT) ||
+             function->bool_result != (type.result.type == XR_POD_BOOL) ||
+             !rbc_callable_image_value(module, code->homes->result_type, type.result)))) return false;
+    uint32_t aggregates = 0;
+    for (uint32_t p = 0; p < type.parameter_count; ++p) {
+        uint32_t value = code->parameters[p];
+        XrRbcCallableValue expected = type.parameters[p].value;
+        uint32_t slot = rbc_callable_parameter_slot(expected, p, &aggregates);
+        if (expected.kind == XR_RBC_CALLABLE_SCALAR) {
+            if (slot >= function->parameter_count || !rbc_value_scalar(code, function, value, XR_RBC_BITS) ||
+                rbc_value_binding(code, value) || code->locations[value].kind != XR_RBC_VALUE_REGISTER ||
+                code->locations[value].index != slot) return false;
+            continue;
+        }
+        if (slot >= function->aggregate_parameter_count ||
+            !rbc_value_callable_pod(module, code, function, value, expected) ||
+            rbc_value_home(code, value)->parameter != p + 1 ||
+            code->locations[value].index != function->aggregate_parameters[slot]) return false;
+    }
+    return aggregates == function->aggregate_parameter_count;
+}
+
 static bool rbc_value_callable_argument(const XrRbcModule *module,const XrRbcValueCode *code,
     const XrRbcFunction *function,uint32_t value,XrRbcCallableValue expected) {
     if (expected.kind == XR_RBC_CALLABLE_I64_REF) {
@@ -146,7 +188,7 @@ static bool rbc_value_function_access_valid(const XrRbcModule *module,const XrRb
         const XrRbcValueCode *receiver=xr_rbc_module_value_code(module,access.index);
         if (!receiver || !callee->callable || callee->callable>module->callable_type_count ||
             receiver->error_type!=module->callable_types[callee->callable-1].error_type ||
-            receiver->parameter_count!=callee->parameter_count) return false;
+            receiver->parameter_count != callee->parameter_count + callee->aggregate_parameter_count) return false;
         if (home->borrow_source || event->callable_transport!=home->transport || access.count!=callee->capture_count+callee->state_capture ||
             !rbc_callable_accepts(module,rbc_value_signature(module,code,access.result),callee->callable)) return false;
         for (uint32_t p=0;p<access.count;++p) {
@@ -164,7 +206,7 @@ static bool rbc_value_function_access_valid(const XrRbcModule *module,const XrRb
                 if (home->transport != XR_LIR_CALLABLE_TRANSPORT_OWNED ||
                     !rbc_owned_capture_slot(xr_rbc_module_value_image(module), home->environment_type, p, capture.type) ||
                     !rbc_value_callable_argument(module, code, function, value, capture)) return false;
-            } else if ((capture.kind==XR_RBC_CALLABLE_FUNCTION &&
+            } else if (((capture.kind==XR_RBC_CALLABLE_FUNCTION || capture.kind==XR_RBC_CALLABLE_REFERENCE) &&
                     home->transport!=XR_LIR_CALLABLE_TRANSPORT_OWNED) ||
                 !rbc_value_callable_argument(module,code,function,value,capture)) return false;
         }
@@ -188,9 +230,19 @@ static bool rbc_value_function_access_valid(const XrRbcModule *module,const XrRb
             (access.count && !code->arguments) || access.window>=function->register_count) return false;
         const XrRbcCallableType *signature=&module->callable_types[access.index-1];
         if (signature->error_type || access.count!=signature->parameter_count) return false;
-        for (uint32_t p=0;p<access.count;++p)
-            if (!rbc_value_callable_argument(module,code,function,code->arguments[access.first+p],signature->parameters[p].value)) return false;
+        for (uint32_t p = 0; p < access.count; ++p) {
+            XrRbcCallableValue expected = signature->parameters[p].value;
+            uint32_t value = code->arguments[access.first + p];
+            if (expected.kind == XR_RBC_CALLABLE_AGGREGATE ?
+                !rbc_value_callable_pod(module, code, function, value, expected) :
+                !rbc_value_callable_argument(module, code, function, value, expected)) return false;
+        }
         XrRbcCallableValue result=signature->result;
+        if (result.kind == XR_RBC_CALLABLE_AGGREGATE) {
+            const XrLirValueHome *home = rbc_value_home(code, access.result);
+            return home && !home->parameter &&
+                rbc_value_callable_pod(module, code, function, access.result, result);
+        }
         if (result.kind==XR_RBC_CALLABLE_FUNCTION)
             return rbc_callable_accepts(module,rbc_value_signature(module,code,access.result),result.type+1);
         return result.kind==XR_RBC_CALLABLE_SCALAR ? result.type==XR_POD_UNIT ? !access.result :

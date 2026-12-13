@@ -1,0 +1,5 @@
+const flags: Array<bool> = [true]
+fn change(values: ref Array<bool>) {
+    values.push(false)
+}
+change(ref flags)

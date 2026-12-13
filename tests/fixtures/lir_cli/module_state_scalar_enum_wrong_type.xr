@@ -1,0 +1,4 @@
+enum A { Empty, Count { value: i64 } }
+enum B { Empty, Count { value: i64 } }
+var current = A.Empty
+current = B.Count { value: 1 }

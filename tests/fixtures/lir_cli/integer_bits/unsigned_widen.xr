@@ -1,0 +1,20 @@
+fn from8(n: u8) -> u64 { return n }
+fn from16(n: u16) -> u64 { return n }
+fn from32(n: u32) -> u64 { return n }
+fn to16(n: u8) -> u16 { return n }
+fn to32(n: u16) -> u32 { return n as u32 }
+fn across(n: u8) -> u32 { return n }
+fn optional(n: u16?) -> u64 { return n! }
+const high: u16 = 65535
+fn readHigh() -> u64 { return high }
+fn verifyBits(x: u16, y: u16, n: i64) {
+    assert(x > y && x != y && !(x <= y))
+    print(from16(x << n), from16(x >> n), from16(~x))
+    print(from16(x & y), from16(x | y), from16(x ^ y))
+}
+print(from8(255), from16(65535), from32(4294967295))
+print(from32(to32(to16(255))), from32(across(128)))
+print(from32(to32(32768)), optional(65535))
+print(readHigh())
+verifyBits(32769, 3, 1)
+verifyBits(32769, 3, 16)

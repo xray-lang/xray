@@ -202,7 +202,10 @@ static XrCompileResources *resources_new(void) {
 static XrRbcProgram *program_new(XrLirModule *m, uint32_t ordinal) {
     XrLirFunction entry; XrRbcProgram *program = NULL;
     OK(xr_lir_function_at(m, ordinal, &entry));
-    CHECK(xr_rbc_compile(m, entry, &program, NULL) == XR_RBC_COMPILE_OK && program);
+    XrRbcCompileDiagnostic diagnostic = {0};
+    XrRbcCompileStatus status = xr_rbc_compile(m, entry, &program, &diagnostic);
+    if (status != XR_RBC_COMPILE_OK) fprintf(stderr, "function %u: %s\n", ordinal, diagnostic.message);
+    CHECK(status == XR_RBC_COMPILE_OK && program);
     return program;
 }
 static void check_vm(XrRbcProgram *program, const uint64_t *args, size_t count, uint64_t expected) {
@@ -246,11 +249,8 @@ static void f64_owned_programs(void) {
 }
 static void reject_float_operations(void) {
     const struct { XrLirOp op; XrLirType input, result; uint32_t arity; } cases[] = {
-        {XR_LIR_FADD, XR_LIR_F32, XR_LIR_F32, 2}, {XR_LIR_FSUB, XR_LIR_F32, XR_LIR_F32, 2},
-        {XR_LIR_FMUL, XR_LIR_F32, XR_LIR_F32, 2}, {XR_LIR_FDIV, XR_LIR_F32, XR_LIR_F32, 2},
-        {XR_LIR_FNEG, XR_LIR_F32, XR_LIR_F32, 1}, {XR_LIR_FCMP, XR_LIR_F32, XR_LIR_I1, 2},
-        {XR_LIR_ITOF, XR_LIR_I8, XR_LIR_F64, 1}, {XR_LIR_ITOF, XR_LIR_I64, XR_LIR_F32, 1},
-        {XR_LIR_FCAST, XR_LIR_F64, XR_LIR_F64, 1}
+        {XR_LIR_FCAST, XR_LIR_F64, XR_LIR_F64, 1},
+        {XR_LIR_FCAST, XR_LIR_F32, XR_LIR_F32, 1}
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
         XrLirModule *m = NULL; OK(xr_lir_module_create(NULL, &m));
@@ -264,7 +264,7 @@ static void reject_float_operations(void) {
         OK(xr_lir_emit_value(m, b, &initial, &a)); XrLirValue args[] = {a, a};
         XrLirInstruction v = {.op = cases[i].op, .type = cases[i].result,
             .operands = args, .operand_count = cases[i].arity,
-            .predicate = cases[i].op == XR_LIR_FCMP ? XR_LIR_EQ : XR_LIR_PREDICATE_NONE,
+            .predicate = XR_LIR_PREDICATE_NONE,
             .source = {"unsupported.xr", 14, 3, 7, 3, 9}};
         OK(xr_lir_emit_value(m, b, &v, &value));
         if (root_type == XR_LIR_UNIT) {
@@ -279,18 +279,174 @@ static void reject_float_operations(void) {
         xr_lir_module_destroy(m); xr_compile_resources_release(r);
     }
 }
+static XrLirModule *make_float_cast(bool narrow) {
+    XrLirModule *m = NULL; OK(xr_lir_module_create(NULL, &m));
+    XrLirType source = narrow ? XR_LIR_F64 : XR_LIR_F32;
+    XrLirType target = narrow ? XR_LIR_F32 : XR_LIR_F64;
+    XrLirFunction root = function(m, "root", NULL, 0, target);
+    XrLirFunction helper = function(m, narrow ? "narrow" : "widen", &source, 1, target);
+    XrLirBlock b = block(m, helper, NULL, 0); OK(xr_lir_set_entry(m, helper, b));
+    XrLirValue input, result; OK(xr_lir_function_parameter(m, helper, 0, &input));
+    XrLirInstruction cast = {.op=XR_LIR_FCAST, .type=target, .operands=&input, .operand_count=1};
+    OK(xr_lir_emit_value(m, b, &cast, &result)); ret(m, b, result);
+    b = block(m, root, NULL, 0); OK(xr_lir_set_entry(m, root, b));
+    input = constant(m, b, source, narrow ? UINT64_C(0x8000000000000000) : UINT32_C(0x80000000));
+    XrLirInstruction call = {.op=XR_LIR_CALL, .type=target, .callee=helper, .operands=&input, .operand_count=1};
+    OK(xr_lir_emit_value(m, b, &call, &result)); ret(m, b, result);
+    OK(xr_lir_module_finish(m, NULL)); return m;
+}
+static void check_widening(XrRbcProgram *program) {
+    static const uint64_t vectors[][2] = {
+#define XR_WIDEN(input, expected) {UINT64_C(0x##input),UINT64_C(0x##expected)},
+#include "../vm/f32_widen_vectors.def"
+#undef XR_WIDEN
+    };
+    for (size_t i = 0; i < sizeof(vectors) / sizeof(*vectors); ++i)
+        check_vm(program, &vectors[i][0], 1, vectors[i][1]);
+    const uint64_t invalid[] = {UINT64_C(0x100000000), UINT64_C(0x7f800001),
+        UINT64_C(0xffc00000), UINT64_C(0x7fc00001)};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i) {
+        XrRbcExecution *execution = NULL;
+        CHECK(xr_rbc_program_prepare(program, &invalid[i], 1, &execution) == XR_RBC_INVALID && !execution);
+    }
+}
+static void check_narrowing(XrRbcProgram *program) {
+    static const struct { unsigned from, to; uint64_t input, expected; } vectors[] = {
+#define XIR_F2F(source, target, input, output) {source, target, input, output},
+#define XIR_F2I(source, width, sign, input, status, output)
+#define XIR_I2F(width, sign, target, input, output)
+#include "../unit/xir/xir_float_vectors.def"
+#undef XIR_F2F
+#undef XIR_F2I
+#undef XIR_I2F
+    };
+    size_t count = 0;
+    for (size_t i = 0; i < sizeof(vectors) / sizeof(*vectors); ++i) {
+        if (vectors[i].from != 64 || vectors[i].to != 32) continue;
+        check_vm(program, &vectors[i].input, 1, vectors[i].expected);
+        ++count;
+    }
+    CHECK(count == 102);
+}
 static void emit_c(XrLirModule *m, const char *path) {
     XrLirFunction root; OK(xr_lir_function_at(m, 0, &root)); XrCompileResources *resources = resources_new();
     XrLirCRequest request = {.module = m, .entry = root, .resources = resources, .translation_unit = path, .control = NULL};
     XrLirFunctionView view; OK(xr_lir_function_view(m, root, &view));
-    XrRbcProgram *helper = view.result == XR_LIR_F64 ? program_new(m, 1) : NULL;
+    XrRbcProgram *helper = view.result == XR_LIR_F64 || view.result == XR_LIR_F32 ? program_new(m, 1) : NULL;
+    bool widen = false;
+    if (helper) {
+        XrLirFunction f; XrLirFunctionView signature;
+        OK(xr_lir_function_at(m, 1, &f)); OK(xr_lir_function_view(m, f, &signature));
+        CHECK(signature.parameter_count == 1);
+        widen = signature.parameter_types[0] == XR_LIR_F32;
+    }
     XrLirCOutput out = {0}; CHECK(xr_lir_emit_c(&request, &out, NULL) == XR_LIR_C_OK);
     CHECK(out.entry_result == view.result);
     xr_lir_module_destroy(m); xr_compile_resources_release(resources);
-    if (helper) { dynamic_vm(helper); xr_rbc_program_destroy(helper); }
+    if (helper) {
+        if (view.result == XR_LIR_F32) check_narrowing(helper);
+        else if (widen) check_widening(helper);
+        else dynamic_vm(helper);
+        xr_rbc_program_destroy(helper);
+    }
     FILE *file = fopen(path, "wb"); CHECK(file && out.bytes && out.length);
     CHECK(fwrite(out.bytes, 1, out.length, file) == out.length && fclose(file) == 0);
     xr_lir_c_output_free(&out);
+}
+static void f32_arithmetic(bool after, const char *path) {
+    static const struct { XrLirOp op; const char *name; } operations[] = {
+        {XR_LIR_FNEG, "neg"}, {XR_LIR_FADD, "add"}, {XR_LIR_FSUB, "sub"},
+        {XR_LIR_FMUL, "mul"}, {XR_LIR_FDIV, "div"}
+    };
+    static const struct { XrLirOp op; uint64_t args[2], expected; } vectors[] = {
+#define XR_F32(op, a, b, result) {XR_LIR_F##op, {UINT64_C(0x##a), UINT64_C(0x##b)}, UINT64_C(0x##result)},
+#include "../vm/f32_arithmetic_vectors.def"
+#undef XR_F32
+    };
+    XrLirModule *m = NULL; OK(xr_lir_module_create(NULL, &m));
+    XrLirFunction root = function(m, "root", NULL, 0, XR_LIR_UNIT);
+    XrLirBlock entry = block(m, root, NULL, 0); OK(xr_lir_set_entry(m, root, entry));
+    XrLirType types[] = {XR_LIR_F32, XR_LIR_F32};
+    XrLirValue args[] = {constant(m, entry, XR_LIR_F32, UINT32_C(0x3f800000)),
+        constant(m, entry, XR_LIR_F32, UINT32_C(0xbf800000))};
+    enum { count = sizeof(operations) / sizeof(*operations) };
+    for (uint32_t i = 0; i < count; ++i) {
+        uint32_t arity = operations[i].op == XR_LIR_FNEG ? 1u : 2u;
+        XrLirFunction f = function(m, operations[i].name, types, arity, XR_LIR_F32);
+        XrLirBlock b = block(m, f, NULL, 0); OK(xr_lir_set_entry(m, f, b));
+        XrLirValue parameters[2], result;
+        for (uint32_t p = 0; p < arity; ++p) OK(xr_lir_function_parameter(m, f, p, &parameters[p]));
+        XrLirInstruction op = {.op=operations[i].op, .type=XR_LIR_F32, .operands=parameters, .operand_count=arity};
+        OK(xr_lir_emit_value(m, b, &op, &result)); ret(m, b, result);
+        XrLirInstruction call = {.op=XR_LIR_CALL, .type=XR_LIR_F32, .callee=f, .operands=args, .operand_count=arity};
+        OK(xr_lir_emit_value(m, entry, &call, &result)); args[0] = result;
+    }
+    XrLirInstruction done = {.op=XR_LIR_RET, .type=XR_LIR_UNIT};
+    OK(xr_lir_set_terminator(m, entry, &done));
+    OK(xr_lir_module_finish(m, NULL));
+    if (after) m = sccp_and_retire(m);
+    XrRbcProgram *helpers[count];
+    for (uint32_t i = 0; i < count; ++i) helpers[i] = program_new(m, i + 1);
+    if (path) emit_c(m, path);
+    else xr_lir_module_destroy(m);
+    for (size_t n = 0; n < sizeof(vectors) / sizeof(*vectors); ++n) {
+        uint32_t i = 0;
+        while (i < count && operations[i].op != vectors[n].op) ++i;
+        CHECK(i < count);
+        check_vm(helpers[i], vectors[n].args, vectors[n].op == XR_LIR_FNEG ? 1 : 2, vectors[n].expected);
+    }
+    for (uint32_t i = 0; i < count; ++i) xr_rbc_program_destroy(helpers[i]);
+}
+static void integer_float_conversions(bool after, const char *path) {
+    static const struct { XrLirType from, to; uint64_t input, expected; } vectors[] = {
+#define XIR_F2F(source, target, input, output)
+#define XIR_F2I(source, width, sign, input, status, output)
+#define XIR_I2F(width, sign, target, input, output) \
+        {sign ? XR_LIR_I##width : XR_LIR_U##width, XR_LIR_F##target, input, output},
+#include "../unit/xir/xir_float_vectors.def"
+#undef XIR_F2F
+#undef XIR_F2I
+#undef XIR_I2F
+    };
+    XrLirModule *m = NULL; OK(xr_lir_module_create(NULL, &m));
+    XrLirFunction root = function(m, "root", NULL, 0, XR_LIR_UNIT);
+    XrLirBlock entry = block(m, root, NULL, 0); OK(xr_lir_set_entry(m, root, entry));
+    for (XrLirType from = XR_LIR_I8; from <= XR_LIR_U64; ++from) {
+        /* Raw U32 host parameters are outside the register entry ABI.
+         * Construct the tested U32 inside its helper from a U64 argument. */
+        XrLirType parameter = from == XR_LIR_U32 ? XR_LIR_U64 : from;
+        XrLirValue zero = constant(m, entry, parameter, 0);
+        for (XrLirType to = XR_LIR_F32; to <= XR_LIR_F64; ++to) {
+            char name[32];
+            snprintf(name, sizeof(name), "%s_to_%s", xr_lir_type_name(from), xr_lir_type_name(to));
+            XrLirFunction f = function(m, name, &parameter, 1, to);
+            XrLirBlock b = block(m, f, NULL, 0); OK(xr_lir_set_entry(m, f, b));
+            XrLirValue arg, result;
+            OK(xr_lir_function_parameter(m, f, 0, &arg));
+            if (from != parameter) {
+                XrLirInstruction narrow = {.op=XR_LIR_INTCAST, .type=from, .operands=&arg, .operand_count=1};
+                OK(xr_lir_emit_value(m, b, &narrow, &result)); arg = result;
+            }
+            XrLirInstruction op = {.op=XR_LIR_ITOF, .type=to, .operands=&arg, .operand_count=1};
+            OK(xr_lir_emit_value(m, b, &op, &result)); ret(m, b, result);
+            XrLirInstruction call = {.op=XR_LIR_CALL, .type=to, .callee=f, .operands=&zero, .operand_count=1};
+            OK(xr_lir_emit_value(m, entry, &call, &result));
+        }
+    }
+    XrLirInstruction done = {.op=XR_LIR_RET, .type=XR_LIR_UNIT};
+    OK(xr_lir_set_terminator(m, entry, &done));
+    OK(xr_lir_module_finish(m, NULL));
+    if (after) m = sccp_and_retire(m);
+    XrRbcProgram *helpers[16];
+    for (uint32_t i = 0; i < 16; ++i) helpers[i] = program_new(m, i + 1);
+    if (path) emit_c(m, path);
+    else xr_lir_module_destroy(m);
+    for (size_t n = 0; n < sizeof(vectors) / sizeof(*vectors); ++n) {
+        size_t index = (vectors[n].from - XR_LIR_I8) * 2u + (vectors[n].to - XR_LIR_F32);
+        CHECK(index < 16);
+        check_vm(helpers[index], &vectors[n].input, 1, vectors[n].expected);
+    }
+    for (uint32_t i = 0; i < 16; ++i) xr_rbc_program_destroy(helpers[i]);
 }
 static XrLirFunction negation_function(XrLirModule *m) {
     XrLirType type = XR_LIR_F64;
@@ -509,9 +665,7 @@ static void record_field_frontier(void) {
     }
 }
 static void test_frontier(void) {
-    /* F32 now has a native C carrier (`float`) so a tagged sum or a Nullable may
-     * transport it exactly; width-dependent f32 operations stay refused by
-     * lowering, not by C emission. */
+    /* A tagged sum or a Nullable uses the native float carrier. */
     {
         XrLirModule *m = transport(XR_LIR_F32, 0); XrLirFunction root; OK(xr_lir_function_at(m, 0, &root));
         XrCompileResources *resources = resources_new(); XrLirCOutput out = {0}; XrLirCDiagnostic diagnostic = {0};
@@ -530,7 +684,7 @@ static void test_frontier(void) {
             XrRbcProgram *program = NULL;
             XrRbcCompileStatus status = xr_rbc_compile(m, root, &program, NULL);
             bool transported = vm_types[i] == XR_LIR_F64 || vm_types[i] == XR_LIR_U64 ||
-                vm_types[i] == XR_LIR_I8 || vm_types[i] == XR_LIR_F32;
+                vm_types[i] == XR_LIR_I8 || vm_types[i] == XR_LIR_U16 || vm_types[i] == XR_LIR_F32;
             if (transported) {
                 CHECK(status == XR_RBC_COMPILE_OK && program);
                 xr_lir_module_destroy(m);
@@ -562,6 +716,8 @@ int main(int argc, char **argv) {
         map_vector_products(false,false,NULL); map_vector_products(false,true,NULL);
         map_vector_products(true,false,NULL); map_vector_products(true,true,NULL);
         f64_owned_programs(); reject_float_operations(); native_negation();
+        f32_arithmetic(false, NULL); f32_arithmetic(true, NULL);
+        integer_float_conversions(false, NULL); integer_float_conversions(true, NULL);
         for (size_t i = 0; i < 4; ++i) {
             for (unsigned output = 0; output <= (types[i] == XR_LIR_PTR ? 1u : 0u); ++output) {
                 XrLirModule *m = make_carrier(types[i], output != 0, 0); observe(m, types[i], false);
@@ -571,6 +727,20 @@ int main(int argc, char **argv) {
         puts("Typed carriers, parallel edges and explicit backend frontiers passed"); return 0;
     }
     CHECK(argc == 4); XrLirType type = XR_LIR_TYPE_INVALID;
+    if (!strcmp(argv[1], "int-to-float")) {
+        CHECK(!strcmp(argv[2], "before") || !strcmp(argv[2], "after"));
+        integer_float_conversions(!strcmp(argv[2], "after"), argv[3]); return 0;
+    }
+    if (!strcmp(argv[1], "f32-arithmetic")) {
+        CHECK(!strcmp(argv[2], "before") || !strcmp(argv[2], "after"));
+        f32_arithmetic(!strcmp(argv[2], "after"), argv[3]); return 0;
+    }
+    if (!strcmp(argv[1], "f32-widen") || !strcmp(argv[1], "f64-narrow")) {
+        CHECK(!strcmp(argv[2], "before") || !strcmp(argv[2], "after"));
+        XrLirModule *m = make_float_cast(!strcmp(argv[1], "f64-narrow"));
+        if (!strcmp(argv[2], "after")) m = sccp_and_retire(m);
+        emit_c(m, argv[3]); return 0;
+    }
     if (!strcmp(argv[1],"map-bool-vectors") || !strcmp(argv[1],"map-f64-vectors")) {
         CHECK(!strcmp(argv[2],"before") || !strcmp(argv[2],"after"));
         map_vector_products(!strcmp(argv[1],"map-f64-vectors"),!strcmp(argv[2],"after"),argv[3]); return 0;

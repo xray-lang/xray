@@ -1,0 +1,56 @@
+var calls = 0
+fn produce() -> JSON.Value {
+    calls += 1
+    return 128
+}
+
+fn integers(value: JSON.Value) {
+    print(value is i8, value is u8, value is i16, value is u16,
+          value is i32, value is u32, value is i64, value is u64)
+}
+fn families(value: JSON.Value) {
+    print(value is f32, value is f64, value is i32, value is u64)
+}
+fn small(value: JSON.Value) -> bool {
+    return value is i8
+}
+fn single(value: JSON.Value) -> bool {
+    return value is f32
+}
+
+fn main() {
+    print(produce() is u8, calls)
+    print(comptime small(127), comptime small(128), comptime small("7"))
+    print(comptime single(1.5), comptime single(0.1), comptime single(1))
+    integers(-1)
+    integers(0)
+    integers(127)
+    integers(128)
+    integers(255)
+    integers(256)
+    integers(-32768)
+    integers(65536)
+    integers(-2147483648)
+    integers(2147483648)
+    integers(4294967295)
+    integers(4294967296)
+    integers(9223372036854775807)
+    integers(-9223372036854775808)
+    families(1)
+    families(1.0)
+    families(-0.0)
+    families(1.5)
+    families(0.1)
+    families(1.0e300)
+    families(1.0e-300)
+    families(1.401298464324817e-45)
+    families(7.006492321624085e-46)
+    families(1.0 / 0.0)
+    families("kept")
+    families(true)
+    families(null)
+    var entries: Array<JSON.Value> = [7]
+    families(JSON.value(entries))
+    families(entries[0])
+}
+main()

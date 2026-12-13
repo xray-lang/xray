@@ -1,0 +1,12 @@
+fn from8(n: i8) -> i64 { return n }
+fn from16(n: i16) -> i64 { return n }
+fn from32(n: i32) -> i64 { return n }
+fn to16(n: i8) -> i16 { return n }
+fn to32(n: i16) -> i32 { return n as i32 }
+fn across(n: i8) -> i32 { return n }
+fn optional(n: i16?) -> i64 { return n! }
+print(from8(-128), from8(127))
+print(from16(-32768), from16(32767))
+print(from32(-2147483648), from32(2147483647))
+print(from32(to32(to16(-99))), from32(across(70)))
+print(optional(-32768))

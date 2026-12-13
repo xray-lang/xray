@@ -1,0 +1,5 @@
+fn through(x: i64 | string | f64) -> i64 {
+    if (x is i64) { return x }
+    return len(x)
+}
+print(through("ok"))

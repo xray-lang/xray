@@ -1,0 +1,10 @@
+fn choose(x: i64 | string, y: i64 | string) -> i64 {
+    if (!((x) is i64) || !((y) is string)) { return -1 }
+    return x + len(y)
+}
+fn count(x: i64 | string, y: i64 | string) -> i64 {
+    if ((x is string) && (y is i64)) { return len(x) + y }
+    return -2
+}
+print(choose(40, "xy"), choose("z", "xy"), choose(40, 3))
+print(count("ab", 40), count(3, 40), count("ab", "z"))

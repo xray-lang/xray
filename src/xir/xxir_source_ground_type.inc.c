@@ -6,12 +6,33 @@
  *
  * xxir_source_ground_type.inc.c - Declaration type facts without evaluating values
  */
+static bool source_ground_depth(SourceContext *ctx,AstNode *node,uint32_t depth) {
+    return depth<128 || source_fail(ctx,node,XR_XIR_BUDGET,"ground type collection depth exhausted");
+}
+/* A named receiver and a bare read use the same resolved binding. Only an
+ * import can name an exported slot; local and module facts use the binding
+ * visible at this exact read, including any shadowing. */
+static bool source_ground_binding(SourceContext *ctx,AstNode *node,SourceName *binding,
+    SourceExpectedType *output,uint32_t *read_claims) {
+    if (ctx->diagnostic.status!=XR_XIR_OK) return false;
+    if (!binding) return true;
+    if (node->type==AST_VARIABLE && binding->kind==SOURCE_IMPORT)
+        return source_exported_const_ground(ctx,binding,binding->imported,output);
+    if (binding->kind==SOURCE_UNIT_LOCAL || binding->kind==SOURCE_UNIT_SLOT) {
+        *output=(SourceExpectedType){true,XR_XIR_UNIT,false,false};
+    } else if (binding->kind==SOURCE_LOCAL || binding->kind==SOURCE_SLOT) {
+        SourceNarrowing fact=source_symbol_fact(ctx,binding);
+        *output=(SourceExpectedType){true,source_refined_type(ctx,binding,fact),false,false};
+        if (read_claims) *read_claims=fact.prefix;
+    }
+    return true;
+}
 static bool source_ground_read_type(SourceContext *ctx, AstNode *node, uint32_t depth,
     SourceExpectedType *output, uint32_t *read_claims) {
     *output=(SourceExpectedType){false,XR_XIR_UNIT, false, false};
     if (read_claims) *read_claims = 0;
     if (!node || !((ctx)->diagnostic.status == XR_XIR_OK)) return node==NULL;
-    if (depth>=128) return source_fail(ctx,node,XR_XIR_BUDGET,"ground type collection depth exhausted");
+    if (!source_ground_depth(ctx,node,depth)) return false;
     if (node->type==AST_GROUPING)
         return source_ground_read_type(ctx, node->as.grouping, depth+1, output, read_claims);
     if (node->type==AST_FORCE_UNWRAP) {
@@ -78,21 +99,9 @@ static bool source_ground_read_type(SourceContext *ctx, AstNode *node, uint32_t 
         }
         return true;
     }
-    if (node->type==AST_VARIABLE || node->type==AST_MEMBER_ACCESS) {
-        if (!source_exported_const_ground(ctx,node,output)) return false;
-        if (output->present) return true;
-    }
     if (node->type==AST_VARIABLE || node->type==AST_THIS_EXPR) {
         SourceName *binding=visible_name(ctx,node->type==AST_VARIABLE ? node->as.variable.name : "this");
-        if (binding && (binding->kind==SOURCE_UNIT_LOCAL || binding->kind==SOURCE_UNIT_SLOT)) {
-            *output=(SourceExpectedType){true,XR_XIR_UNIT,false,false};return true;
-        }
-        if (binding && (binding->kind==SOURCE_LOCAL || binding->kind==SOURCE_SLOT)) {
-            *output=(SourceExpectedType){true,source_symbol_type(ctx,binding), false, false};
-            if (read_claims && source_fact_subject(ctx, binding))
-                *read_claims = source_fact_depth(ctx, binding);
-        }
-        return true;
+        return source_ground_binding(ctx,node,binding,output,read_claims);
     }
     if (node->type==AST_INDEX_GET) {
         SourceExpectedType receiver;
@@ -129,6 +138,12 @@ static bool source_ground_read_type(SourceContext *ctx, AstNode *node, uint32_t 
         return true;
     }
     if (!member || member->type!=AST_MEMBER_ACCESS) return true;
+    if (call && source_string_static_receiver(ctx,member) &&
+        source_text_same(ctx,node,member->as.member_access.name,"fromRune")) {
+        if (!source_string_from_rune_signature(ctx,node,NULL)) return false;
+        *output=(SourceExpectedType){true,XR_XIR_STRING,false,false};
+        return true;
+    }
     /* A Thread's element is its body's result, known once the body lowers. */
     if (call && source_thread_spawn_callee(ctx, member)) return true;
     if (call) {
@@ -150,41 +165,62 @@ static bool source_ground_read_type(SourceContext *ctx, AstNode *node, uint32_t 
         if (!source_pointer_namespace_type(ctx,member->as.member_access.object,&output->type)) return false;
         output->present=true;return true;
     }
-    if (call && member->as.member_access.object && member->as.member_access.object->type==AST_VARIABLE) {
-        SourceName *space=visible_name(ctx,member->as.member_access.object->as.variable.name);
-        if (space && space->kind==SOURCE_MODULE) {
-            if (source_mem_module(ctx,space->module) &&
+    AstNode *object=member->as.member_access.object;
+    bool named=object && object->type==AST_VARIABLE;
+    SourceName *binding=named ? visible_name(ctx,object->as.variable.name) : NULL;
+    if (ctx->diagnostic.status!=XR_XIR_OK) return false;
+    if (binding && binding->kind==SOURCE_MODULE) {
+        if (call) {
+            if (source_mem_module(ctx,binding->module) &&
                 source_text_same(ctx,node,member->as.member_access.name,"withSliceMut")) {
                 *output=(SourceExpectedType){true,XR_XIR_UNIT,false,false};return true;
             }
-            SourceName *target=imported_declaration(ctx,space,member->as.member_access.name);
+            SourceName *target=imported_declaration(ctx,binding,member->as.member_access.name);
             if (!target) return false;
             if (target->kind==SOURCE_FUNCTION && target->index<ctx->function_count &&
                 !ctx->generics[target->index].parameter_count)
                 *output=(SourceExpectedType){true,ctx->functions[target->index].result,false,false};
             return true;
         }
+        if (!source_exported_const_ground(ctx,binding,member->as.member_access.name,output)) return false;
+        if (output->present) return true;
     }
-    if (call && source_array_static_receiver(ctx, member->as.member_access.object)) {
+    if (call && source_array_static_receiver(ctx, object)) {
         const XrNativeMemberDeclaration *native = source_array_member(ctx, member, member->as.member_access.name);
         if (!native || native->operation != XR_NATIVE_OPERATION_ARRAY_WITH_CAPACITY || !native->is_static)
             return source_fail(ctx, member, XR_XIR_BAD_TYPE, "Array static member has no admitted result contract");
-        if (!source_array_static_type(ctx, member->as.member_access.object, &output->type)) return false;
+        if (!source_array_static_type(ctx, object, &output->type)) return false;
         output->present = true; return true;
     }
     if (call) {
         SourceStaticMethod selected = {0};
-        if (!source_static_select(ctx, member, true, &selected)) return false;
+        if (!source_static_select(ctx, member, binding, true, &selected)) return false;
         if (selected.method) {
             *output = (SourceExpectedType){.present = true, .type = ctx->functions[selected.method->index].result};
             return true;
         }
     }
-    SourceExpectedType receiver;
-    if (!source_ground_type(ctx,member->as.member_access.object,depth+1,&receiver)) return false;
+    SourceExpectedType receiver={0};
+    if (named) {
+        if (!source_ground_depth(ctx,object,depth+1) ||
+            !source_ground_binding(ctx,object,binding,&receiver,NULL)) return false;
+    } else if (!source_ground_type(ctx,object,depth+1,&receiver)) return false;
+    /* A literal can supply the receiver of a cursor without evaluating it.
+     * The recursive ground read already bounded the grouping depth. */
+    if (call && !receiver.present) {
+        AstNode *base=member->as.member_access.object;
+        while (base && base->type==AST_GROUPING) base=base->as.grouping;
+        if (base && base->type==AST_LITERAL_STRING && source_text_same(ctx,node,member->as.member_access.name,"runes"))
+            receiver=(SourceExpectedType){true,XR_XIR_STRING,false,false};
+    }
     if (call && receiver.present && receiver.type==XR_XIR_STRING) {
         const XrNativeTypeDeclaration *native=xr_native_declaration_by_id(XR_NATIVE_DECLARATION_STRING);
         const XrNativeMemberDeclaration *method=source_native_member(ctx,native,member->as.member_access.name);
+        if (method && method->operation==XR_NATIVE_OPERATION_STRING_RUNES) {
+            if (!source_string_runes_signature(ctx,node,receiver.type,method,&output->type)) return false;
+            output->present=true;
+            return true;
+        }
         if (source_string_bytes_contract(ctx,node,receiver.type,method)) {
             if (!source_string_bytes_type(ctx,&output->type)) return false;
             output->present=true;

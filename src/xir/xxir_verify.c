@@ -313,7 +313,7 @@ static XrXirStatus instruction_direct_call_shape(const XrXirFunction *function,
                 d->functions[caller_id].nominal_owner != d->functions[op->immediate].nominal_owner) ||
             (uint32_t) op->immediate == d->modules[callee_module].initializer)
             return XR_XIR_BAD_STRUCTURE;
-        bool imported = xr_xir_module_imports(d, caller_module, callee_module);
+        bool imported = xr_xir_imports_callee(d,caller_module,&d->functions[op->immediate]);
         bool private_call = !xr_xir_module_same_scope(d,caller_module,callee_module) &&
             !d->functions[op->immediate].exported && !materializer;
         if (!imported || private_call) {
@@ -1496,7 +1496,7 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
         if (op->type != XR_XIR_I64 && op->type != XR_XIR_U32) return XR_XIR_BAD_TYPE;
         expected = XR_XIR_RUNE;
     }
-    if (op->op == XR_XIR_RUNE_IS_WHITESPACE) expected = XR_XIR_RUNE;
+    if (op->op == XR_XIR_RUNE_IS_WHITESPACE || op->op == XR_XIR_RUNE_IS_LETTER) expected = XR_XIR_RUNE;
     if (op->op==XR_XIR_STRING_COPY_BYTES || op->op==XR_XIR_STRING_REPLACE || op->op==XR_XIR_STRING_RUNES) expected=XR_XIR_STRING;
     if (op->op == XR_XIR_INTEGER_TO_RUNE) expected = XR_XIR_I64;
     if (op->op == XR_XIR_TO_STRING) {

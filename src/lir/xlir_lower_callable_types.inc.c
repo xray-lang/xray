@@ -48,7 +48,7 @@ static bool lower_receive_callable(Lower *c, XrXirType type, const XrXirTypeNode
         bool class_ref = source.mode == XR_PARAM_REF && !c_abi &&
             xr_xir_type_is_class(c->source->types, xr_xir_cell_element(c->source->types, source.type));
         bool integer_ref = source.mode == XR_PARAM_REF && !source.escaping && !c_abi && !throws &&
-            node->parameter_count == 1 && node->result == XR_XIR_I64 &&
+            node->parameter_count == 1 && (node->result == XR_XIR_I64 || node->result == XR_XIR_BOOL) &&
             xr_xir_cell_element(c->source->types, source.type) == XR_XIR_I64;
         if ((source.mode == XR_PARAM_REF && !class_ref && !integer_ref) || (parameter && parameter->kind == XR_XIR_TYPE_CALLABLE)) {
             good = lower_unsupported(c, "nested or reference callable parameter transport");

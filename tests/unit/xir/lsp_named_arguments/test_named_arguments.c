@@ -1,5 +1,6 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License. */
 #include "app/lsp/xlsp_source_workspace.h"
+#include "app/lsp/xlsp_source_open.h"
 #include "api/xsource_compile.h"
 #include "xir/xxir_compile_memory.h"
 #include "xir/xxir_source_query_internal.h"
@@ -30,6 +31,7 @@ static void signature(XlspSourceWorkspace *workspace,const char *uri,const char 
     CHECK(out&&xjson_get_int_or(out,"activeParameter",-1)==expected);
     XrJsonValue *items=xjson_get_array(out,"signatures");CHECK(xjson_array_len(items)==1);
     const char *actual=xjson_get_string(xjson_array_get(items,0),"label");CHECK(actual);
+    if(label && strcmp(actual,label))fprintf(stderr,"signature expected %s, got %s\n",label,actual);
     if(label)CHECK(strcmp(actual,label)==0);
     xjson_free(out);
 }
@@ -74,6 +76,9 @@ static void native(XlspSourceWorkspace *workspace,const char *uri,const char *te
     signature(workspace,uri,text,"start:0",1,NULL);
     signature(workspace,uri,text,"end:3",1,NULL);
     signature(workspace,uri,text,"start:1",0,NULL);
+    signature(workspace,uri,text,"value:'A'",0,"fn string.fromRune(value: rune) -> string");
+    signature(workspace,uri,text,"n:4",0,"fn u8.rotateLeft(n: i64) -> u8");
+    signature(workspace,uri,text,"n:17",0,"fn i32.rotateLeft(n: i64) -> i32");
     XrJsonValue *out=hints(workspace,uri,text);CHECK(xjson_array_len(out)==0);xjson_free(out);
 }
 static void run_case(const char *uri,const char *source,
@@ -165,7 +170,9 @@ static size_t display_owner(size_t failure_site,bool malformed) {
     xr_compile_resources_release(resources);
     CHECK(!runtime_live&&!runtime_bytes);return attempts;
 }
+#include "workspace_paths.h"
 int main(int argc,char **argv) {
+    if(argc==7&&!strcmp(argv[1],"--paths"))return workspace_paths(argv[2],argv[3],argv[4],argv[5],argv[6]);
     CHECK(argc==2);
     size_t sites=display_owner(0,false);CHECK(sites);
     for(size_t site=1;site<=sites;++site)(void)display_owner(site,false);
@@ -183,7 +190,9 @@ int main(int argc,char **argv) {
         "fn tweak(value:ref i64,delta:i64){value+=delta}\nvar x=1\ntweak(delta:2,value:ref x)\n",reference);
     run_case(argv[1],
         "var data:Array<i64>=[1,2]\nvar filled=data.fill(value:9,end:2,start:0)\n"
-        "var sliced=\"abcd\".slice(end:3,start:1)\n",native);
+        "var sliced=\"abcd\".slice(end:3,start:1)\n"
+        "var letter=string.fromRune(value:'A')\n"
+        "var x:u8=1\nvar y:i32=2\nvar b=x.rotateLeft(n:4)\nvar c=y.rotateLeft(n:17)\n",native);
     run_case(argv[1],
         "fn outer()->i64{\nvar base=7\nfn add(a:i64,b:i64=2)->i64{return base+a+b}\n"
         "return add(b:4,a:3)\n}\nvar result=outer()\n",captured);

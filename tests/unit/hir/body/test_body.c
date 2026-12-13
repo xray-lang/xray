@@ -94,11 +94,19 @@ static void typed_owners(void) {
 #include "test_body_native_names.inc.c"
 #include "test_body_collection_projection.inc.c"
 #include "test_body_declared_closures.inc.c"
-int main(void) {
+#include "test_body_reexports.inc.c"
+int main(int argc,char **argv) {
+    if (argc==2 && !strcmp(argv[1],"--reexport-allocations")) {
+        reexport_allocation_failures();
+        return 0;
+    }
+    CHECK(argc==1);
+    (void)named_reexport_owner(SIZE_MAX);
     declared_closure_receivers();
     call_binding_receivers();
     collection_receivers();
     collection_control_receivers();
+    interface_array_receivers();
     set_construct_receivers();
     array_named_receivers();
     native_named_source_receivers();

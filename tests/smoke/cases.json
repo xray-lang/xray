@@ -141,13 +141,9 @@
       "id": "demos/03-oop/structs_and_interfaces.xr",
       "path": "demos/03-oop/structs_and_interfaces.xr",
       "mode": "run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/empty.txt",
-      "gap": {
-        "feature": "F18",
-        "first_diagnostic": "demos/03-oop/structs_and_interfaces.xr:52:28: error: Array class elements require one complete common ancestor"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/structs_and_interfaces.txt"
     },
     {
       "id": "demos/04-functional/functional.xr",
@@ -210,7 +206,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "demos/06-networking/http_server.xr:23:5: class without a proven acyclic allocation layout is not supported by LIR lowering yet"
+        "first_diagnostic": "demos/06-networking/http_server.xr:41:11: checked class Invoke contract is not supported by LIR lowering yet"
       }
     },
     {
@@ -845,13 +841,9 @@
       "id": "native:demos/03-oop/structs_and_interfaces.xr",
       "path": "demos/03-oop/structs_and_interfaces.xr",
       "mode": "build-run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/empty.txt",
-      "gap": {
-        "feature": "F18",
-        "first_diagnostic": "demos/03-oop/structs_and_interfaces.xr:52:28: error: Array class elements require one complete common ancestor"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/structs_and_interfaces.txt"
     },
     {
       "id": "native:demos/06-networking/http_server.xr",
@@ -862,7 +854,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "demos/06-networking/http_server.xr:23:5: class without a proven acyclic allocation layout is not supported by LIR lowering yet"
+        "first_diagnostic": "demos/06-networking/http_server.xr:41:11: checked class Invoke contract is not supported by LIR lowering yet"
       }
     },
     {

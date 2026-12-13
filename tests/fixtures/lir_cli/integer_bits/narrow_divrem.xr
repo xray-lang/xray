@@ -1,0 +1,16 @@
+fn tiny(x: i8, y: i8) { print(x / y, x % y) }
+fn half(x: i16, y: i16) { print(x / y, x % y) }
+fn word(x: i32, y: i32) { print(x / y, x % y) }
+fn bytePair(x: u8, y: u8) { print(x / y, x % y) }
+fn halfPair(x: u16, y: u16) { print(x / y, x % y) }
+fn wordPair(x: u32, y: u32) { print(x / y, x % y) }
+tiny(-128, -1)
+half(-32768, -1)
+word(-2147483648, -1)
+tiny(-85, 2)
+half(85, -2)
+word(-85, -2)
+bytePair(255, 128)
+halfPair(65535, 256)
+wordPair(4294967295, 2)
+wordPair(4294967295, 2147483648)

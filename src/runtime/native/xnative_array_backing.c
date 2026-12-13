@@ -675,7 +675,7 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_aggregate_append(XrtPlace b
     XrtValuePlanSpec shape;
     const XrtRuntimeTypeSpec *layout = array_inline_type(ops, &shape);
     bool enumeration = shape.kind == XRT_VALUE_SUM && !shape.json_scalar &&
-        (xrt_value_spec_payloadless_sum(&shape) || xrt_value_plan_array_sum(&shape) ||
+        (xrt_value_spec_payloadless_sum(&shape) || xrt_value_plan_array_sum(&shape, true) ||
             xrt_value_plan_is_recursive_array_sum(element));
     XrtValueKind nullable = xrt_value_plan_nullable_array_payload(&shape);
     XRT_PROVEN(row && layout->code.context == element && (xrt_value_kind_has_fields(shape.kind) ||
@@ -688,13 +688,16 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_aggregate_append(XrtPlace b
     return inline_array_edit(binding, ops, (InlineArrayEdit){.layout=layout, .row=row, .aggregate=true});
 }
 
-/* Replacing one row keeps the status contract of an edit: a row of another
- * plan or a non-record element is rejected before the binding is touched. */
-XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_record_set(XrtPlace binding,
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_aggregate_set(XrtPlace binding,
     XrtManagedOps *ops, const XrtValuePlan *element, int64_t index, const void *row) {
     XrtValuePlanSpec shape;
     const XrtRuntimeTypeSpec *layout = array_inline_type(ops, &shape);
-    if (!row || layout->code.context != element || shape.kind != XRT_VALUE_RECORD) return XRT_MANAGED_ARGUMENT;
+    if (!row || layout->code.context != element || (uintptr_t)row % shape.alignment) return XRT_MANAGED_ARGUMENT;
+    /* The producer retained an admitted immutable element plan. Validate only
+     * the selected arm here, independent of the number of other variants. */
+    if (shape.kind != XRT_VALUE_RECORD && (shape.kind != XRT_VALUE_SUM || !shape.field_count ||
+        shape.json_scalar || xrt_value_plan_is_recursive_array_sum(element) ||
+        !xrt_array_backing_sum_row_valid(&shape, row))) return XRT_MANAGED_ARGUMENT;
     return inline_array_edit(binding, ops,
         (InlineArrayEdit){.layout=layout,.row=row,.index=index,.setting=true,.aggregate=true});
 }
@@ -703,7 +706,11 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_nested_set(XrtPlace binding
     XrtManagedOps *ops, int64_t index, XrtManagedHeader *item) {
     XrtValuePlanSpec shape;
     const XrtRuntimeTypeSpec *layout = array_inline_type(ops, &shape);
-    if (!array_inline_collection_row(&shape) || !array_inline_collection_row_valid(&shape, &item))
+    if (shape.kind == XRT_VALUE_CLASS) {
+        const XrtValuePlan *expected = layout->code.context;
+        if (shape.class_storage || xrt_value_plan_has_local_channel(expected) ||
+            !xrt_class_backing_assignable(item, expected)) return XRT_MANAGED_ARGUMENT;
+    } else if (!array_inline_collection_row(&shape) || !array_inline_collection_row_valid(&shape, &item))
         return XRT_MANAGED_ARGUMENT;
     return inline_array_edit(binding, ops, (InlineArrayEdit){.layout=layout,
         .row=&item, .row_owner=item, .setting=true, .nested=true, .index=index});

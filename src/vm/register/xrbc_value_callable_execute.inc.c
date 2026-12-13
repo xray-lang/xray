@@ -144,17 +144,18 @@ static XrtManagedStatus rbc_value_function_captures(const XrRbcModule *module,Xr
             offset+=sizeof(cell);
         } else if (capture.kind==XR_RBC_CALLABLE_REFERENCE) {
             const XrLirValueHome *home=rbc_value_home(child->code,value);
-            if (!environment || capture.type!=XR_RBC_MAP_STRING_I64 || kind!=XRT_VALUE_MAP_STRING_I64 ||
-                !rbc_value_map(module,child->code,value,false) || home->parameter!=p+1 ||
+            bool text = capture.type == XR_RBC_STRING;
+            if (!environment || !home || home->parameter!=p+1 ||
+                (text ? kind != XRT_VALUE_STRING || !rbc_value_string_borrow_operand(module,child->code,value) :
+                    capture.type!=XR_RBC_MAP_STRING_I64 || kind!=XRT_VALUE_MAP_STRING_I64 ||
+                    !rbc_value_map(module,child->code,value,false)) ||
                 home->offset!=SIZE_MAX || home->first_owner!=SIZE_MAX) return XRT_MANAGED_ARGUMENT;
-            const XrtManagedHeader *map=NULL; memcpy(&map,bytes,sizeof(map));
-            if (!map) return XRT_MANAGED_ARGUMENT;
-            /* The invocation's real Fn keeper retains this immutable Env across
-             * callee allocation and return. Its Map field is a borrowed formal,
-             * not a register owner or a new mutable binding. */
+            const XrtManagedHeader *owner=NULL; memcpy(&owner,bytes,sizeof(owner));
+            if (!owner) return XRT_MANAGED_ARGUMENT;
+            /* The caller keeps the environment alive through return. */
             child->borrowed_parameters[p]=bytes;
-            child->parameter_storage[p].map=(RbcMapParameter){.address=bytes};
-            offset+=sizeof(map);
+            if (!text) child->parameter_storage[p].map=(RbcMapParameter){.address=bytes};
+            offset+=sizeof(owner);
         } else {
             XrRbcRegister *output=rbc_value_register(stack,child,value);
             uint64_t bits=0;

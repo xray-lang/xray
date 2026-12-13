@@ -1,0 +1,1 @@
+fn bad(v: u16) -> u8 { return v.rotateRight(2) }

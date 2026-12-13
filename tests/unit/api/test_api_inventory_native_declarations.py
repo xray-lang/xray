@@ -72,7 +72,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
         members = [entry for entry in entries if entry["kind"] != "type"]
         self.assertEqual(len(members), 12)
         admitted = [entry for entry in members if entry["xir_admitted"]]
-        self.assertEqual(len(admitted), 9)
+        self.assertEqual(len(admitted), 10)
         member = next(m for m in admitted if m["operation"] == "F64_TRY_PARSE")
         self.assertEqual((member["name"], member["kind"], member["operation"],
                           member["allocation"], member["ownership"]),
@@ -82,6 +82,10 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
         self.assertEqual((sqrt["name"], sqrt["kind"], sqrt["allocation"], sqrt["ownership"]),
                          ("sqrt", "method", "no_heap", "owned"))
         self.assertEqual(sqrt["failures"], [])
+        power = next(m for m in admitted if m["operation"] == "FLOAT_POW")
+        self.assertEqual((power["name"], power["kind"], power["allocation"], power["ownership"]),
+                         ("pow", "method", "no_heap", "owned"))
+        self.assertEqual(power["failures"], [])
 
 
     def test_admitted_operations_have_exact_admission_contracts(self) -> None:
@@ -189,10 +193,10 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
             self.assertEqual(entry["operation"], member.operation)
             self.assertEqual(entry["xir_admitted"], member.name in {
                 "contains", "startsWith", "endsWith", "indexOf", "lastIndexOf", "toString", "repeat",
-                "copyBytes", "replace", "replaceAll", "fromUtf8", "slice", "split", "runes"})
+                "copyBytes", "replace", "replaceAll", "fromUtf8", "fromRune", "slice", "split", "runes"})
             if entry["xir_admitted"]:
                 self.assertEqual(entry["allocation"], "may_heap" if member.name in {
-                    "repeat", "copyBytes", "replace", "replaceAll", "fromUtf8", "slice", "split", "runes"} else "no_heap")
+                    "repeat", "copyBytes", "replace", "replaceAll", "fromUtf8", "fromRune", "slice", "split", "runes"} else "no_heap")
                 failures = {"indexOf": ["bounds", "limit"], "lastIndexOf": ["limit"],
                             "toString": ["retain"], "repeat": ["allocation", "retain", "limit"],
                             "copyBytes": ["allocation", "retain", "limit"],
@@ -201,11 +205,15 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
                             "split": ["allocation", "retain", "limit"],
                             "runes": ["allocation", "retain", "limit"],
                             "fromUtf8": ["utf8", "allocation", "retain", "limit"],
+                            "fromRune": ["allocation", "retain", "limit"],
                             "slice": ["bounds", "allocation", "retain", "limit"]}
                 self.assertEqual(entry["failures"], failures.get(member.name, []))
                 self.assertEqual(entry["ownership"], "owned")
         self.assertEqual(actual["fromUtf8"]["operation"], "STRING_FROM_UTF8")
         self.assertEqual(actual["fromUtf8"]["signature"], "(bytes: Slice<u8>) throws(Utf8Error): string")
+        self.assertEqual((actual["fromRune"]["native_member_id"], actual["fromRune"]["operation"],
+                          actual["fromRune"]["signature"], members[2].static),
+                         (3, "STRING_FROM_RUNE", "(value: rune): string", True))
         self.assertEqual(actual["slice"]["operation"], "STRING_SLICE")
         self.assertEqual((actual["split"]["native_member_id"], actual["split"]["operation"],
                           members[10].signature, members[10].error),
@@ -216,7 +224,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
                           actual["runes"]["signature"]),
                          (19, "STRING_RUNES", "(): Iterator<rune>"))
         unadmitted = {entry["name"] for entry in actual.values() if not entry["xir_admitted"]}
-        self.assertEqual({"fromUtf8Lossy", "fromRune", "join", "sliceBytes", "bytes"}, unadmitted)
+        self.assertEqual({"fromUtf8Lossy", "join", "sliceBytes", "bytes"}, unadmitted)
         self.assertEqual((actual["bytes"]["native_member_id"], actual["bytes"]["signature"],
                           actual["bytes"]["operation"], actual["bytes"]["allocation"],
                           actual["bytes"]["ownership"]),
@@ -247,6 +255,13 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
                        self.source.replace("ARRAY_PUSH", "UNKNOWN_OP")):
             with self.subTest(source=source[:80]), self.assertRaises(ValueError):
                 inventory.collect_native_declaration(ROOT, self.path, source, "stdlib", "array")
+
+    def test_rune_letter_predicate(self) -> None:
+        row, = [row for row in inventory.collect_native_types(ROOT) if
+                row["namespace"] == "rune" and row["name"] == "isLetter"]
+        self.assertEqual((row["native_type_id"], row["native_member_id"], row["signature"],
+                          row["operation"], row["xir_admitted"]),
+                         (15, 3, "(): bool", "RUNE_IS_LETTER", True))
 
     def test_combined_container_and_scalar_owners(self) -> None:
         entries = inventory.collect_native_types(ROOT)

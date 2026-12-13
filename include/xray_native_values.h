@@ -196,6 +196,8 @@ XRAY_API void xrt_native_class_array_field_push_string(const XrtNativeClassField
     const XrtStringBacking *item, uint32_t source_id);
 XRAY_API void xrt_native_class_array_field_push_row(const XrtNativeClassField *,
     const void *item_row, uint32_t source_id);
+XRAY_API void xrt_native_class_array_field_set_record(const XrtNativeClassField *,
+    int64_t index, const void *item_row, uint32_t source_id);
 XRAY_API void xrt_native_class_array_field_set_i64(const XrtNativeClassField *,
     int64_t index, int64_t item, uint32_t source_id);
 XRAY_API void xrt_native_class_array_field_set_f64(const XrtNativeClassField *,
@@ -243,6 +245,11 @@ XRAY_API XrtManagedHeader *xrt_native_host_file_open_read(uint32_t callable, con
     uint32_t source_id);
 XRAY_API XrtManagedHeader *xrt_native_host_file_read(uint32_t callable, const XrtNativeFileRead *,
     uint32_t source_id);
+/* Standard streams return a new wrapper or record a fault and return NULL. */
+XRAY_API XrtManagedHeader *xrt_native_host_file_standard(uint32_t callable, const XrtValueImage *, uint32_t type,
+    int64_t stream, uint32_t source_id);
+XRAY_API bool xrt_native_host_file_flush(uint32_t callable, const XrtValueImage *, uint32_t type,
+    const XrtManagedHeader *, uint32_t source_id);
 XRAY_API bool xrt_native_host_file_close(uint32_t callable, const XrtValueImage *, uint32_t type,
     const XrtManagedHeader *, uint32_t source_id);
 typedef struct XrtNativeFileWrite {

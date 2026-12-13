@@ -8,6 +8,8 @@
  */
 #include "lir_source_fixture.h"
 #include "lir/xlir_lower.h"
+#include "lir/xlir_owner_elide.h"
+#include "lir/xlir_array_hold.h"
 #include "lir/xlir_verify.h"
 #include "base/xchecks.h"
 
@@ -62,7 +64,12 @@ static void *injected_resize(void *pointer, size_t bytes) {
 #define xr_realloc(pointer, bytes) injected_resize(pointer, bytes)
 #undef xr_free
 #define xr_free(pointer) injected_release(pointer)
+static size_t elisions, holds;
+#define xr_lir_owner_elide(input, output) (++elisions, xr_lir_owner_elide(input, output))
+#define xr_lir_array_hold(input, output) (++holds, xr_lir_array_hold(input, output))
 #include "lir/xlir_lower.c"
+#undef xr_lir_owner_elide
+#undef xr_lir_array_hold
 
 static XrLirStatus run(const SourceFixture *fixture) {
     size_t prior_live=lower_live, prior_bytes=lower_bytes;
@@ -71,7 +78,7 @@ static XrLirStatus run(const SourceFixture *fixture) {
     XrLirLowerFailure failure = {0};
     XrLirStatus status = xr_lir_lower_program_checked(&request, &output, &failure);
     if (status == XR_LIR_OK) {
-        CHECK(output.module && output.entry.id);
+        CHECK(output.module && output.entry.id && output.entry.module == output.module);
         OK(xr_lir_verify(output.module, NULL));
         observed_callable_scopes = 0;
         observed_callback_loans = 0;
@@ -95,6 +102,14 @@ static XrLirStatus run(const SourceFixture *fixture) {
     CHECK(!output.module && !failure.owned_path);
     CHECK(lower_live==prior_live && lower_bytes==prior_bytes);
     return status;
+}
+
+static void check_projections(const char *source, size_t expected) {
+    SourceFixture fixture = source_fixture(source);
+    elisions = holds = 0;
+    OK(run(&fixture));
+    CHECK(elisions == expected && holds == expected);
+    source_fixture_free(&fixture);
 }
 
 static void supported_length(void) {
@@ -446,7 +461,15 @@ static void record_lower_failures(void) {
     printf("Record/Nullable Lower: %zu allocation failures preserve empty output\n", total);
 }
 int main(void) {
+    check_projections("fn inc(n:i64)->i64{return n+1}\nprint(inc(41))\n", 0);
+    check_projections("fn id(s:string)->string{return s}\nprint(id(\"ok\"))\n", 1);
+    check_projections("fn at(a:Array<i64>)->i64{return a[0]}\nprint(at([42]))\n", 1);
+    check_projections("fn id(m:Map<string,i64>)->Map<string,i64>{return m}\n"
+                      "var m:Map<string,i64>={}\nprint(len(id(m)))\n", 1);
     record_lower_failures();
+    all_workspace_failures("struct Bag{words:Array<string>;label:string}\n"
+        "fn add(flag:bool){var b=Bag{words:[\"a\"],label:\"keep\"}\n"
+        "if(flag){b.words.push(b.words[0])}}\nadd(true)\n");
     map_lower_failures();
     composition_lower_failures();
     tuple_lower_failures();

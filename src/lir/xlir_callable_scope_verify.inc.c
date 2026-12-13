@@ -40,7 +40,7 @@ static uint32_t lir_scope_frame_floor(const XrLirModule *m, const XrLirFunctionD
             return floor;
         }
         if (definition->op == XR_LIR_CALL || definition->op == XR_LIR_CALL_INDIRECT ||
-            definition->op == XR_LIR_STATE_READ) return 0;
+            definition->op == XR_LIR_STATE_READ || definition->op == XR_LIR_SUM_GET) return 0;
         if (definition->op == XR_LIR_FUNCTION_WEAKEN) {
             value = definition->operands[0];
             continue;

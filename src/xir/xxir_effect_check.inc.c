@@ -891,9 +891,9 @@ typedef enum EffectCheckCallOutput {
     EFFECT_CHECK_OUTPUT_CONTENTS
 } EffectCheckCallOutput;
 
-/* Every application of this formal has precisely one argument, the canonical
- * immediate protected loan. An escape, forwarding use or unknown callee keeps
- * the ordinary closed callable bound. The input has already passed SSA checks. */
+/* A failed lock attempt can return None without calling the formal. Scan
+ * every branch: each application must take the immediate protected loan and
+ * no other operand may use the formal. SSA has already been checked. */
 static bool effect_check_protected_formal(EffectCheckBuild *build, uint32_t target) {
     EffectCheckFunction *row = &build->roots->function[target];
     if (row->protected_slot_formal != EFFECT_CHECK_SHAPE_UNKNOWN) return row->protected_slot_formal == EFFECT_CHECK_SHAPE_VERIFIED;
@@ -905,6 +905,9 @@ static bool effect_check_protected_formal(EffectCheckBuild *build, uint32_t targ
         if (!effect_check_poll(build)) return false;
         const XrXirInstruction *op = &f->instructions[i];
         switch (op->op) {
+        case XR_XIR_CONST_BOOL: case XR_XIR_ENUM_NEW: case XR_XIR_ATOMIC_COMPARE_EXCHANGE:
+        case XR_XIR_TUPLE_FIELD: case XR_XIR_EQUAL: case XR_XIR_BRANCH: case XR_XIR_JUMP:
+        case XR_XIR_NULLABLE_NONE: case XR_XIR_NULLABLE_SOME:
         case XR_XIR_CALL: case XR_XIR_CLEANUP_REGISTER: case XR_XIR_CLASS_GET:
         case XR_XIR_PROTECTED_SLOT_REF: case XR_XIR_RETURN: break;
         case XR_XIR_CALL_INDIRECT:
@@ -931,8 +934,8 @@ static bool effect_check_protected_formal(EffectCheckBuild *build, uint32_t targ
     if (observed) row->protected_slot_formal = EFFECT_CHECK_SHAPE_VERIFIED;
     return observed;
 }
-/* Only this closed leaf has a single possible memory origin. A call, global,
- * captured value, or user-visible effect must keep its full callable bound. */
+/* A scalar leaf has one possible memory origin. Check every branch, including
+ * paths that do not write. Joins carry scalars, never a Cell alias. */
 static bool effect_check_scalar_ref_body(EffectCheckBuild *build, uint32_t target) {
     EffectCheckFunction *row = &build->roots->function[target];
     if (row->scalar_ref_body != EFFECT_CHECK_SHAPE_UNKNOWN) return row->scalar_ref_body == EFFECT_CHECK_SHAPE_VERIFIED;
@@ -947,11 +950,27 @@ static bool effect_check_scalar_ref_body(EffectCheckBuild *build, uint32_t targe
     for (uint32_t i = 0; i < f->instruction_count; ++i) {
         if (!effect_check_poll(build)) return false;
         const XrXirInstruction *op = &f->instructions[i];
+        if (op->type != XR_XIR_I64 && op->type != XR_XIR_BOOL && op->type != XR_XIR_UNIT) return false;
         switch (op->op) {
         case XR_XIR_CELL_READ: case XR_XIR_CELL_WRITE:
             if (op->args[0] != 0) return false;
             break;
-        case XR_XIR_CONST_INT: case XR_XIR_ADD_INT: case XR_XIR_SUB_INT:
+        case XR_XIR_BRANCH: case XR_XIR_JUMP:
+            /* Leave backedges outside the synchronous leaf proof. */
+            if (op->targets[0] >= f->block_count || f->blocks[op->targets[0]].first <= i ||
+                (op->op == XR_XIR_BRANCH &&
+                 (op->targets[1] >= f->block_count || f->blocks[op->targets[1]].first <= i))) return false;
+            break;
+        case XR_XIR_EQUAL: {
+            XrXirType type = xr_xir_operand_type(f, op->args[0]);
+            if (type != XR_XIR_I64 && type != XR_XIR_BOOL) return false;
+            break;
+        }
+        case XR_XIR_PHI: case XR_XIR_CONST_BOOL: case XR_XIR_CONST_INT:
+        case XR_XIR_EQ_INT: case XR_XIR_NE_INT: case XR_XIR_LT_INT:
+        case XR_XIR_LE_INT: case XR_XIR_GT_INT: case XR_XIR_GE_INT:
+        case XR_XIR_AND_INT: case XR_XIR_OR_INT: case XR_XIR_XOR_INT:
+        case XR_XIR_SHL_INT: case XR_XIR_SHR_INT: case XR_XIR_ADD_INT: case XR_XIR_SUB_INT:
         case XR_XIR_MUL_INT: case XR_XIR_DIV_INT: case XR_XIR_REM_INT:
         case XR_XIR_RETURN: break;
         default: return false;
@@ -962,8 +981,12 @@ static bool effect_check_scalar_ref_body(EffectCheckBuild *build, uint32_t targe
 }
 static uint32_t effect_check_protected_application(EffectCheckBuild *build, const XrXirFunction *caller,
     const XrXirInstruction *op, uint32_t target) {
-    if (build->module->linkage_kind != XR_XIR_PROGRAM || op->op != XR_XIR_CALL || op->args[1] != 2 ||
-        op->type != XR_XIR_I64) return 0;
+    if (build->module->linkage_kind != XR_XIR_PROGRAM || op->op != XR_XIR_CALL || op->args[1] != 2) return 0;
+    XrXirType result = op->type;
+    if (result != XR_XIR_I64 && result != XR_XIR_BOOL) {
+        if (xr_xir_nullable_element(build->module->types, result) != XR_XIR_I64) return 0;
+        result = XR_XIR_I64;
+    }
     uint32_t value = caller->operands[op->args[0] + 1];
     if (value < caller->parameter_count || value - caller->parameter_count >= caller->instruction_count) return 0;
     const XrXirInstruction *definition = &caller->instructions[value - caller->parameter_count];
@@ -980,9 +1003,9 @@ static uint32_t effect_check_protected_application(EffectCheckBuild *build, cons
     const XrXirTypeNode *signature = xr_xir_callable_signature(build->module->types, definition->type);
     if (!signature || signature->parameter_count != 1 || !signature->parameters ||
         (signature->flags & (XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_ROOT_PINNED)) ||
-        signature->result != XR_XIR_I64 || signature->element != XR_XIR_NEVER ||
+        signature->result != result || signature->element != XR_XIR_NEVER ||
         signature->parameters[0].mode != XR_PARAM_REF || signature->parameters[0].escaping ||
-        body->parameter_count != 1 || body->result != XR_XIR_I64 || body->parameters[0] != signature->parameters[0].type ||
+        body->parameter_count != 1 || body->result != result || body->parameters[0] != signature->parameters[0].type ||
         xr_xir_cell_element(build->module->types, body->parameters[0]) != XR_XIR_I64 ||
         !effect_check_scalar_ref_body(build, (uint32_t)definition->immediate) ||
         !effect_check_protected_formal(build, target)) return 0;

@@ -981,15 +981,90 @@ static void test_integer_identity_cast(XrLirType source, XrLirType target) {
     xr_rbc_program_destroy(program);
 }
 
-static void test_u64_arithmetic_and_edges(void) {
+static XrRbcProgram *integer_cast_program(XrLirType from, XrLirType to) {
+    XrLirModule *m = NULL;
+    OK(xr_lir_module_create(NULL, &m));
+    XrLirFunction f = test_function(m, "cast", &from, 1, to);
+    XrLirBlock b = test_block(m, f, NULL, 0);
+    OK(xr_lir_set_entry(m, f, b));
+    XrLirValue input = parameter(m, f, 0), result;
+    XrLirInstruction cast = {.op=XR_LIR_INTCAST,.type=to,.operands=&input,.operand_count=1};
+    OK(xr_lir_emit_value(m, b, &cast, &result));
+    test_return(m, b, result);
+    OK(xr_lir_module_finish(m, NULL));
+    XrRbcProgram *program = compile(m, f);
+    xr_lir_module_destroy(m);
+    return program;
+}
+
+static void test_signed_integer_widen(void) {
+    const XrLirType types[] = {XR_LIR_I8, XR_LIR_I16, XR_LIR_I32, XR_LIR_I64};
+    for (unsigned s = 0; s < 3; ++s) for (unsigned t = s + 1; t < 4; ++t) {
+        XrRbcProgram *program = integer_cast_program(types[s], types[t]);
+        /* The source sign bit determines the result even with noncanonical high bits. */
+        uint64_t sign = UINT64_C(1) << ((8u << s) - 1u);
+        const uint64_t raw[] = {0, sign - 1, sign, 2 * sign - 1, UINT64_MAX - 2 * sign + 1};
+        const uint64_t expected[] = {0, sign - 1, UINT64_MAX - sign + 1, UINT64_MAX, 0};
+        for (size_t n = 0; n < sizeof(raw) / sizeof(raw[0]); ++n)
+            CHECK(run(program, &raw[n], 1) == expected[n]);
+        xr_rbc_program_destroy(program);
+    }
+}
+
+static void test_u16_integer_widen(void) {
+    const XrLirType sources[] = {XR_LIR_U8, XR_LIR_U16, XR_LIR_U16};
+    const XrLirType targets[] = {XR_LIR_U16, XR_LIR_U32, XR_LIR_U64};
+    for (unsigned i = 0; i < 3; ++i) {
+        XrRbcProgram *program = integer_cast_program(sources[i], targets[i]);
+        uint64_t max = sources[i] == XR_LIR_U8 ? UINT8_MAX : UINT16_MAX;
+        const uint64_t cases[] = {0, max / 2, max / 2 + 1, max};
+        for (size_t n = 0; n < sizeof(cases) / sizeof(cases[0]); ++n)
+            CHECK(run(program, &cases[n], 1) == cases[n]);
+        uint64_t overflow = max + 1, unchanged = 77;
+        CHECK(execute(program, &overflow, 1, &unchanged) == XR_RBC_INVALID && unchanged == 77);
+        xr_rbc_program_destroy(program);
+    }
+}
+
+static void test_integer_cast_edges(void) {
+    const struct {
+        XrLirType from, to;
+        uint64_t input, expected;
+    } cases[] = {
+        {XR_LIR_I8, XR_LIR_U16, 0x80, 0xff80},
+        {XR_LIR_I8, XR_LIR_U32, 0xff, UINT32_MAX},
+        {XR_LIR_I8, XR_LIR_U64, 0xff, UINT64_MAX},
+        {XR_LIR_I16, XR_LIR_U32, 0x8000, 0xffff8000},
+        {XR_LIR_I16, XR_LIR_U16, 0xfffe, 65534},
+        {XR_LIR_I16, XR_LIR_I8, 0x0180, UINT64_MAX - 127},
+        {XR_LIR_I32, XR_LIR_U64, UINT32_MAX, UINT64_MAX},
+        {XR_LIR_I64, XR_LIR_I8, 0x01ff, UINT64_MAX},
+        {XR_LIR_I64, XR_LIR_U16, UINT64_MAX, 65535},
+        {XR_LIR_U8, XR_LIR_I16, 255, 255},
+        {XR_LIR_U16, XR_LIR_I64, 65535, 65535},
+        {XR_LIR_U16, XR_LIR_U8, 0xabc0, 0xc0},
+        {XR_LIR_U16, XR_LIR_I16, 0x8000, UINT64_MAX - 32767},
+        {XR_LIR_U64, XR_LIR_U16, UINT64_MAX - 1, 65534},
+        {XR_LIR_U64, XR_LIR_I32, UINT64_MAX, UINT64_MAX}
+    };
+    for (size_t n = 0; n < sizeof(cases) / sizeof(cases[0]); ++n) {
+        XrRbcProgram *program = integer_cast_program(cases[n].from, cases[n].to);
+        CHECK(run(program, &cases[n].input, 1) == cases[n].expected);
+        xr_rbc_program_destroy(program);
+    }
+}
+
+static void test_unsigned_arithmetic_and_edges(XrLirType type) {
+    uint64_t mask = type == XR_LIR_U16 ? UINT16_MAX : UINT64_MAX;
     const XrLirOp operations[] = {XR_LIR_ADD, XR_LIR_SUB, XR_LIR_MUL, XR_LIR_NEG};
     const uint64_t inputs[][2] = {{0, 1}, {UINT64_MAX, 1}, {0, UINT64_MAX},
         {UINT64_C(0x8000000000000000), 2}, {UINT64_MAX, UINT64_MAX},
         {UINT64_C(0xa5a55a5adeadbeef), UINT64_C(0x0102030405060708)}};
     for (size_t op = 0; op < sizeof(operations) / sizeof(*operations); ++op) {
+        if (type == XR_LIR_U16 && operations[op] == XR_LIR_NEG) continue;
         XrLirModule *m = NULL;
         OK(xr_lir_module_create(NULL, &m));
-        XrLirType types[] = {XR_LIR_U64, XR_LIR_U64, XR_LIR_I1}, type = XR_LIR_U64;
+        XrLirType types[] = {type, type, XR_LIR_I1};
         XrLirFunction f = test_function(m, "unsigned_edges", types, 3, type);
         XrLirBlock entry = test_block(m, f, NULL, 0), join = test_block(m, f, &type, 1);
         OK(xr_lir_set_entry(m, f, entry));
@@ -1004,7 +1079,7 @@ static void test_u64_arithmetic_and_edges(void) {
         XrRbcProgram *program = compile(m, f);
         xr_lir_module_destroy(m);
         for (size_t n = 0; n < sizeof(inputs) / sizeof(*inputs); ++n) {
-            uint64_t left = inputs[n][0], right = inputs[n][1], expected = 0;
+            uint64_t left = inputs[n][0] & mask, right = inputs[n][1] & mask, expected = 0;
             switch (operations[op]) {
             case XR_LIR_ADD: expected = left + right; break;
             case XR_LIR_SUB: expected = left - right; break;
@@ -1015,7 +1090,7 @@ static void test_u64_arithmetic_and_edges(void) {
             uint64_t arguments[] = {left, right, 0};
             CHECK(run(program, arguments, 3) == left);
             arguments[2] = 1;
-            CHECK(run(program, arguments, 3) == expected);
+            CHECK(run(program, arguments, 3) == (expected & mask));
         }
         xr_rbc_program_destroy(program);
     }
@@ -1612,10 +1687,10 @@ static void test_unused_and_invalid(void) {
     XrLirRegistry registry = {&intrinsic, 1};
     XrLirModule *m = NULL;
     OK(xr_lir_module_create(&registry, &m));
-    XrLirFunction unused = test_function(m, "unused_narrow", NULL, 0, XR_LIR_U16);
+    XrLirFunction unused = test_function(m, "unused_pointer", NULL, 0, XR_LIR_PTR);
     XrLirBlock float_body = test_block(m, unused, NULL, 0);
     OK(xr_lir_set_entry(m, unused, float_body));
-    test_return(m, float_body, test_constant(m, float_body, XR_LIR_U16, 0));
+    test_return(m, float_body, test_constant(m, float_body, XR_LIR_PTR, 0));
     XrLirFunction root = test_function(m, "root", NULL, 0, XR_LIR_I64);
     XrLirBlock body = test_block(m, root, NULL, 0);
     OK(xr_lir_set_entry(m, root, body));
@@ -1741,6 +1816,42 @@ static void test_i64_to_f64_admission(void) {
     xr_rbc_program_destroy(program);
 }
 
+static void test_f32_comparisons(void) {
+    static const struct { uint64_t bits; int rank; } values[] = {
+        {0xff800000, 0}, {0xff7fffff, 1}, {0xbf800000, 2}, {0x80800000, 3},
+        {0x80000001, 4}, {0x80000000, 5}, {0, 5}, {1, 6}, {0x007fffff, 7},
+        {0x00800000, 8}, {0x3f800000, 9}, {0x7f7fffff, 10}, {0x7f800000, 11}, {0x7fc00000, -1}
+    };
+    const XrLirPredicate predicates[] = {XR_LIR_EQ, XR_LIR_NE, XR_LIR_LT, XR_LIR_LE, XR_LIR_GT, XR_LIR_GE};
+    for (size_t p = 0; p < sizeof(predicates) / sizeof(*predicates); ++p) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirType types[] = {XR_LIR_F32, XR_LIR_F32};
+        XrLirFunction f = test_function(m, "compare", types, 2, XR_LIR_I1);
+        XrLirBlock body = test_block(m, f, NULL, 0);
+        OK(xr_lir_set_entry(m, f, body));
+        XrLirValue args[] = {parameter(m, f, 0), parameter(m, f, 1)}, result;
+        XrLirInstruction cmp = {.op = XR_LIR_FCMP, .type = XR_LIR_I1, .predicate = predicates[p],
+            .operands = args, .operand_count = 2};
+        OK(xr_lir_emit_value(m, body, &cmp, &result));
+        test_return(m, body, result);
+        OK(xr_lir_module_finish(m, NULL));
+        XrRbcProgram *program = compile(m, f);
+        xr_lir_module_destroy(m);
+        for (size_t a = 0; a < sizeof(values) / sizeof(*values); ++a) {
+            for (size_t b = 0; b < sizeof(values) / sizeof(*values); ++b) {
+                int x = values[a].rank, y = values[b].rank;
+                bool ordered = x >= 0 && y >= 0;
+                bool expected[] = {ordered && x == y, !ordered || x != y, ordered && x < y,
+                    ordered && x <= y, ordered && x > y, ordered && x >= y};
+                uint64_t pair[] = {values[a].bits, values[b].bits};
+                CHECK(run(program, pair, 2) == (uint64_t)expected[p]);
+            }
+        }
+        xr_rbc_program_destroy(program);
+    }
+}
+
 static void test_f64_constant_comparison(void) {
     const uint64_t constants[] = {0, UINT64_C(0x8000000000000000),
         UINT64_C(0x4010000000000000), UINT64_C(0x7ff0000000000000),
@@ -1859,15 +1970,8 @@ static void test_f64_constants_and_refusals(void) {
         xr_rbc_program_destroy(program);
     }
     const struct { XrLirOp op; XrLirType input, output; uint32_t arity; } cases[] = {
-        {XR_LIR_FADD, XR_LIR_F32, XR_LIR_F32, 2},
-        {XR_LIR_FSUB, XR_LIR_F32, XR_LIR_F32, 2},
-        {XR_LIR_FMUL, XR_LIR_F32, XR_LIR_F32, 2},
-        {XR_LIR_FDIV, XR_LIR_F32, XR_LIR_F32, 2},
-        {XR_LIR_FNEG, XR_LIR_F32, XR_LIR_F32, 1},
-        {XR_LIR_FCMP, XR_LIR_F32, XR_LIR_I1, 2},
         {XR_LIR_FCAST, XR_LIR_F64, XR_LIR_F64, 1},
-        {XR_LIR_INTCAST, XR_LIR_I8, XR_LIR_I64, 1},
-        {XR_LIR_INTCAST, XR_LIR_I64, XR_LIR_I8, 1},
+        {XR_LIR_FCAST, XR_LIR_F32, XR_LIR_F32, 1},
         {XR_LIR_DIV, XR_LIR_U64, XR_LIR_U64, 2},
         {XR_LIR_REM, XR_LIR_U64, XR_LIR_U64, 2}
     };
@@ -1880,8 +1984,7 @@ static void test_f64_constants_and_refusals(void) {
         XrLirValue a = parameter(m, f, 0), arguments[] = {a, a}, result;
         XrLirInstruction i = {.op = cases[n].op, .type = cases[n].output,
             .operands = arguments, .operand_count = cases[n].arity,
-            .predicate = cases[n].op == XR_LIR_FCMP ? XR_LIR_EQ :
-                cases[n].op == XR_LIR_ICMP ? XR_LIR_LT : XR_LIR_PREDICATE_NONE,
+            .predicate = XR_LIR_PREDICATE_NONE,
             .source = {"refused.xr", 10, 3, 5, 3, 9}};
         OK(xr_lir_emit_value(m, b, &i, &result));
         test_return(m, b, result);
@@ -1896,11 +1999,11 @@ static void test_f64_constants_and_refusals(void) {
     // Unsupported value admission still owns the available defining location.
     XrLirModule *m = NULL;
     OK(xr_lir_module_create(NULL, &m));
-    XrLirFunction f = test_function(m, "narrow_value", NULL, 0, XR_LIR_I64);
+    XrLirFunction f = test_function(m, "pointer_value", NULL, 0, XR_LIR_I64);
     XrLirBlock b = test_block(m, f, NULL, 0);
     OK(xr_lir_set_entry(m, f, b));
     XrLirValue unused;
-    XrLirInstruction i = {.op = XR_LIR_CONST, .type = XR_LIR_U16, .bits = 0,
+    XrLirInstruction i = {.op = XR_LIR_CONST, .type = XR_LIR_PTR, .bits = 0,
         .source = {"unsupported-value.xr", 20, 7, 11, 7, 14}};
     OK(xr_lir_emit_value(m, b, &i, &unused));
     test_return(m, b, test_constant(m, b, XR_LIR_I64, 0));
@@ -1919,7 +2022,7 @@ static void test_f64_constants_and_refusals(void) {
 static void test_function_refusal_location(void) {
     XrLirModule *m = NULL;
     OK(xr_lir_module_create(NULL, &m));
-    XrLirType parameter = XR_LIR_U16;
+    XrLirType parameter = XR_LIR_PTR;
     XrLirFunction f = test_function(m, "refused_root", &parameter, 1, XR_LIR_I64);
     XrLirBlock b = test_block(m, f, NULL, 0);
     OK(xr_lir_set_entry(m, f, b));
@@ -2824,6 +2927,7 @@ int main(int argc, char **argv) {
     CHECK(argc==1);
     test_nullable_outcome_owner();
     test_state_reference_transport();
+    test_f32_comparisons();
     test_f64_constant_comparison();
     test_f64_constant_spills_and_phi();
     test_many_spilled_conditions();
@@ -2861,7 +2965,11 @@ int main(int argc, char **argv) {
     test_integer_identity_cast(XR_LIR_I64, XR_LIR_I64);
     test_integer_identity_cast(XR_LIR_U64, XR_LIR_I64);
     test_integer_identity_cast(XR_LIR_I64, XR_LIR_U64);
-    test_u64_arithmetic_and_edges();
+    test_signed_integer_widen();
+    test_u16_integer_widen();
+    test_integer_cast_edges();
+    test_unsigned_arithmetic_and_edges(XR_LIR_U64);
+    test_unsigned_arithmetic_and_edges(XR_LIR_U16);
     test_u64_ordered_comparisons();
     test_recursive_and_loop();
     test_immediate_selection();

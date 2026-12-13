@@ -1,0 +1,20 @@
+final class Gate implements Sendable {
+    private const readers: Atomic<i64>
+    private const value: i64
+    init(readers: Atomic<i64>, value: i64) {
+        this.readers = readers
+        this.value = value
+    }
+    read<U>(body: fn(i64) -> U) -> U {
+        this.readers.fetchAdd(1, Ordering.AcquireRelease)
+        defer { this.readers.fetchSub(1, Ordering.AcquireRelease) }
+        return body(this.value)
+    }
+}
+const active = Atomic<i64>(0)
+const gate = Gate(active, 41)
+fn pause(v: i64) -> bool {
+    Task.yieldNow()
+    return v == 41
+}
+print(gate.read(pause))

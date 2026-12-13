@@ -1,0 +1,13 @@
+final class Service {
+    static value<T>(input: T) -> T { return input }
+}
+final class Item {
+    init() {}
+    static value<T>(input: T) -> T { return input }
+}
+fn call(Service: Item) -> i64 {
+    const method = Service.value<i64>
+    return method(42)
+}
+const method = Service.value<i64>
+print(method(7), call(Item()))

@@ -1,0 +1,2 @@
+fn root(x: i64) -> f64 { return x.sqrt(2) }
+print(root(4))

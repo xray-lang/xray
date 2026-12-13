@@ -1,0 +1,25 @@
+fn byte(x: u8) { print(x.popcount(), x.leadingZeros(), x.trailingZeros()) }
+fn tiny(x: i8) { print(x.popcount(), x.leadingZeros(), x.trailingZeros()) }
+fn small(x: i16) { print(x.popcount(), x.leadingZeros(), x.trailingZeros()) }
+fn half(x: u16) { print(x.popcount(), x.leadingZeros(), x.trailingZeros()) }
+fn signed(x: i32) { print(x.popcount(), x.leadingZeros(), x.trailingZeros()) }
+fn unsigned(x: u32) { print(x.popcount(), x.leadingZeros(), x.trailingZeros()) }
+fn wide(x: u64) { print(x.popcount(), x.leadingZeros(), x.trailingZeros()) }
+
+const folded = comptime (-1 as i16).popcount()
+const leading = comptime (0 as u32).leadingZeros()
+const trailing = comptime (0 as u8).trailingZeros()
+print(folded, leading, trailing)
+byte(0)
+byte(128)
+tiny(-1)
+tiny(-128)
+small(-16)
+half(0)
+half(32769)
+signed(-2147483648)
+unsigned(1)
+unsigned(2147483648)
+wide(0)
+wide(18446744073709551615)
+wide(9223372036854775808)

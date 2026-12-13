@@ -1,0 +1,4 @@
+fn invalid(value: i64) -> bool {
+    return value == null
+}
+print(invalid(7))

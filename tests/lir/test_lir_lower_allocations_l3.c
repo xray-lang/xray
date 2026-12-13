@@ -100,7 +100,11 @@ int main(void) {
     OK(run(&fixture));
     source_fixture_free(&fixture);
 
-    fixture = source_fixture("const[a,b]=[true,false]\nprint(a)\n");
+    total += check_allocation_failures("const[a,b]=[true,false]\nprint(a)\n");
+
+    /* Keep ARRAY_NEW as the failure site. At module scope narrow destructuring
+     * would instead fail during slot admission, before the array is lowered. */
+    fixture = source_fixture("fn run(){const[a,b]=[1 as i16,2 as i16]\nprint(a)}\nrun()\n");
     attempts = 0;
     CHECK(run(&fixture) == XR_LIR_UNSUPPORTED);
     size_t rejected_attempts = attempts;
@@ -108,6 +112,10 @@ int main(void) {
     fail_at = rejected_attempts - 1;
     attempts = 0;
     CHECK(run(&fixture) == XR_LIR_OUT_OF_MEMORY);
+    fail_at = SIZE_MAX;
+    attempts = 0;
+    CHECK(run(&fixture) == XR_LIR_UNSUPPORTED);
+    CHECK(attempts == rejected_attempts);
     source_fixture_free(&fixture);
     printf("all %zu lowering workspace allocations and failed diagnostic ownership passed\n",
            total);

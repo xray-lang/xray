@@ -25,6 +25,7 @@ class i64 {
     min(other: i64) -> i64
     // @native-operation INTEGER_SQRT allocation=no_heap failures=none ownership=owned
     sqrt() -> f64
+    // @native-operation INTEGER_POW allocation=no_heap failures=none ownership=owned
     pow(exp: f64) -> f64
     // @native-operation INTEGER_CHECKED_ADD allocation=may_heap failures=allocation,retain,limit ownership=owned
     checkedAdd(other: i64) -> i64?

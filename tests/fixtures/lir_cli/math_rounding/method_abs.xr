@@ -1,0 +1,17 @@
+fn magnitude(x: f64) -> f64 { return x.abs() }
+fn withView(bytes: Slice<u8>, value: f64) -> f64 {
+    return bytes[0] == 9 ? value.abs() : 0.0
+}
+fn once() -> f64 {
+    print("once")
+    return -7.0
+}
+const atCompileTime = comptime magnitude(-0.0)
+const unordered = comptime magnitude(0.0 / 0.0)
+const bytes: Array<u8> = [9]
+print(once().abs())
+print(magnitude(0.0), magnitude(-0.0), 1.0 / atCompileTime)
+print(magnitude(-5e-324), magnitude(5e-324))
+print(magnitude(-1.0 / 0.0), magnitude(1.0 / 0.0))
+print(magnitude(0.0 / 0.0), magnitude(-(0.0 / 0.0)), unordered)
+print(withView(bytes[:], -3.25))

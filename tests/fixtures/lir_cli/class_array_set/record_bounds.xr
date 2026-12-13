@@ -1,0 +1,8 @@
+struct Row { title: string }
+class Holder {
+    items: Array<Row> = [Row{title: "before"}]
+}
+const holder = Holder()
+print(holder.items[0].title)
+holder.items[1] = Row{title: "after"}
+print("after failed assignment")

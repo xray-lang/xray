@@ -54,9 +54,21 @@ static inline const XrNativeIntrinsicDeclaration *xr_xir_intrinsic(int64_t id) {
             call->member->parameters[0].optional || !call->member->parameters[1].optional ||
             call->member->parameters[0].variadic || call->member->parameters[1].variadic) return NULL;
         break;
-    case XR_NATIVE_INTRINSIC_IMPLEMENTATION_FLOAT_SQRT:
+    case XR_NATIVE_INTRINSIC_IMPLEMENTATION_FLOAT_POW:
         if (call->owner->id != XR_NATIVE_DECLARATION_FLOAT ||
-            call->member->operation != XR_NATIVE_OPERATION_FLOAT_SQRT ||
+            call->member->operation != XR_NATIVE_OPERATION_FLOAT_POW ||
+            call->member->result != XR_NATIVE_TERM_F64 || call->member->parameter_count != 1 ||
+            !call->member->parameters || call->member->parameters[0].type != XR_NATIVE_TERM_F64 ||
+            call->member->parameters[0].optional || call->member->parameters[0].variadic ||
+            call->member->parameters[0].escaping ||
+            call->member->allocation != XR_NATIVE_ALLOCATION_NO_HEAP ||
+            strcmp(call->member->failures, "none")) return NULL;
+        break;
+    case XR_NATIVE_INTRINSIC_IMPLEMENTATION_FLOAT_SQRT:
+    case XR_NATIVE_INTRINSIC_IMPLEMENTATION_FLOAT_ABS:
+        if (call->owner->id != XR_NATIVE_DECLARATION_FLOAT ||
+            call->member->operation != (call->implementation == XR_NATIVE_INTRINSIC_IMPLEMENTATION_FLOAT_ABS
+                ? XR_NATIVE_OPERATION_FLOAT_ABS : XR_NATIVE_OPERATION_FLOAT_SQRT) ||
             call->member->result != XR_NATIVE_TERM_F64 || call->member->parameter_count ||
             call->member->allocation != XR_NATIVE_ALLOCATION_NO_HEAP ||
             strcmp(call->member->failures, "none")) return NULL;
@@ -64,6 +76,16 @@ static inline const XrNativeIntrinsicDeclaration *xr_xir_intrinsic(int64_t id) {
     default: return NULL;
     }
     return call;
+}
+/* CTFE and both executable backends use the same math operation. */
+static inline uint32_t xr_xir_intrinsic_math_id(const XrNativeIntrinsicDeclaration *call) {
+    if (!call) return 0;
+    switch (call->implementation) {
+    case XR_NATIVE_INTRINSIC_IMPLEMENTATION_FLOAT_SQRT: return XR_NATIVE_CALLABLE_MATH_SQRT;
+    case XR_NATIVE_INTRINSIC_IMPLEMENTATION_FLOAT_POW: return XR_NATIVE_CALLABLE_MATH_POW;
+    case XR_NATIVE_INTRINSIC_IMPLEMENTATION_FLOAT_ABS: return XR_NATIVE_CALLABLE_MATH_ABS;
+    default: return 0;
+    }
 }
 static inline bool xr_xir_intrinsic_parameter(const XrNativeIntrinsicDeclaration *call,
     uint32_t ordinal, XrXirType *type) {

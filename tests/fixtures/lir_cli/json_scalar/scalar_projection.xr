@@ -1,0 +1,25 @@
+var calls = 0
+fn produce(text: string) -> JSON.Value {
+    calls += 1
+    return text
+}
+
+fn flag(value: JSON.Value) -> bool? { return value as bool? }
+fn text(value: JSON.Value) -> string? { return value as string? }
+fn read(value: JSON.Value) -> string {
+    return (value as string?)!
+}
+fn test() {
+    print(flag(false)!, flag(true)!, flag(0) == null, flag("true") == null)
+    print(text("")! == "", text(123) == null, text(null) == null, flag(null) == null)
+    const retained = (produce("A\0雪") as string?)!
+    print(retained == "A\0雪", calls)
+    print((produce("false") as bool?) == null, calls)
+    var input: JSON.Value = "original"
+    const captured = (input as string?)!
+    input = false
+    print(captured, (input as bool?)!, (input as string?) == null)
+    print((comptime read("A\0雪")) == retained, (comptime read("")) == "")
+    print(comptime flag(false)!, comptime flag(true)!)
+}
+test()

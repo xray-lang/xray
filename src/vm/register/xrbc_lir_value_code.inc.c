@@ -506,7 +506,7 @@ static bool rbc_lir_array_local_metadata(RbcLirCompiler *c,XrRbcValueAccess *acc
             xrt_value_image_nested_array_element(image, type->element - 1) ||
             (type->element < binding->type &&
                 (xrt_value_kind_is_scalar_map(image->types[type->element - 1].kind) ||
-                image->types[type->element - 1].kind == XRT_VALUE_RECORD)));
+                xrt_value_image_array_row_set(image, type->element - 1))));
     if (!push && !set) return true;
     while (c->array_local_cursor<c->homes->event_count) {
         size_t n=c->array_local_cursor++;
@@ -1169,6 +1169,10 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         break;
     case XR_LIR_HOST_PATH_BOOL:
         access.operation = XR_RBC_VALUE_HOST_PATH_BOOL;
+        access.index = (uint32_t)i->bits;
+        break;
+    case XR_LIR_HOST_FILE_STANDARD: case XR_LIR_HOST_FILE_FLUSH:
+        access.operation = i->op == XR_LIR_HOST_FILE_STANDARD ? XR_RBC_VALUE_HOST_FILE_STANDARD : XR_RBC_VALUE_HOST_FILE_FLUSH;
         access.index = (uint32_t)i->bits;
         break;
     case XR_LIR_HOST_FILE_OPEN_WRITE: case XR_LIR_HOST_FILE_CLOSE:

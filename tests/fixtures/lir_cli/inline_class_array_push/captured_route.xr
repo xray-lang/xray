@@ -1,0 +1,13 @@
+enum Action { Handle { callback: sendable fn(i64) -> i64 } }
+struct Entry { action: Action }
+class Routes {
+    private entries: Array<Entry>
+    init() { this.entries = [] }
+    append(entry: Entry) { this.entries.push(entry) }
+}
+fn example(n: i64) {
+    const routes = Routes()
+    const action = Action.Handle { callback: fn(x: i64) -> i64 { return x + n } }
+    routes.append(Entry{action: action})
+}
+example(2)

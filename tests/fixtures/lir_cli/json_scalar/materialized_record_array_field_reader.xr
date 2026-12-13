@@ -1,0 +1,35 @@
+var defaults = 0
+
+fn nextRank() -> i64 {
+    defaults += 1
+    return defaults
+}
+
+export struct Item {
+    title: string
+    rank: i64 = nextRank()
+}
+
+fn defaultItems() -> Array<Item> {
+    defaults += 10
+    return [Item{title: "default", rank: 42}]
+}
+
+export struct Batch {
+    items: Array<Item>
+    extra: Array<Item>?
+    backup: Array<Item> = defaultItems()
+    tail: i64
+}
+
+export fn defaultsRun() -> i64 { return defaults }
+export fn readBatch(value: JSON.Value) -> Batch? { return JSON.decode<Batch>(value) }
+export fn findBatch(value: JSON.Value, path: JSON.Path) -> Batch? { return JSON.get<Batch>(value, path) }
+
+export fn readObject(value: JSON.Object, policy: JSON.UnknownFields = JSON.UnknownFields.Reject) -> Batch? {
+    return JSON.decodeObject<Batch>(unknown: policy, value: value)
+}
+
+export fn requireBatch(value: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> Batch {
+    return JSON.require<Batch>(value, path)
+}

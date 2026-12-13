@@ -1,0 +1,59 @@
+struct Stack {
+    items: Array<i64>
+    tag: string
+}
+
+struct Group {
+    stack: Stack
+    count: i64
+}
+
+struct Buffers {
+    words: Array<string>
+    flags: Array<bool>
+    bytes: Array<u8>
+    samples: Array<f64>
+}
+
+var current = Stack{items: [1], tag: "old"}
+var calls = 0
+
+fn rebind() -> i64 {
+    calls += 1
+    current = Stack{items: [42], tag: "new"}
+    return 9
+}
+
+fn nested(limit: i64) {
+    var group = Group{stack: Stack{items: [10], tag: "ke" + "ep"}, count: 7}
+    const saved = group
+    var i = 0
+    while (i < limit) {
+        group.stack.items.push(i)
+        i += 1
+    }
+    print(len(saved.stack.items), len(group.stack.items), group.stack.items[limit])
+    print(group.count, group.stack.tag)
+}
+
+fn exercise(stop: bool) {
+    var data = Buffers{words: ["tes" + "t"], flags: [false], bytes: [0], samples: [1.5]}
+    if (stop) {
+        data.words.push("last")
+        return
+    }
+    const saved = data
+    data.words.push(data.words[0])
+    data.flags.push(true)
+    data.bytes.push(255)
+    data.samples.push(2.5)
+    print(data.words[1], data.flags[1], data.bytes[1], data.samples[1])
+    print(len(saved.words), len(saved.flags), len(saved.bytes), len(saved.samples))
+}
+
+nested(0)
+nested(3)
+exercise(true)
+exercise(false)
+current.items.push(rebind())
+print(len(current.items), current.items[0], current.items[1], current.tag, calls)

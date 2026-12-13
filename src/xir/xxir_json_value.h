@@ -10,4 +10,7 @@ XR_FUNC XrXirValueStatus xr_xir_json_value_new(const XrXirValue *member,
     XrXirValueAdmission *admission, XrXirValue *output);
 XR_FUNC XrXirValueStatus xr_xir_json_value_arm(const XrXirValue *value,
     const XrXirTypeArena *arena, XrXirJsonArm *arm);
+/* Copy the exact scalar arm into an empty slot, retaining a string owner. */
+XR_FUNC XrXirValueStatus xr_xir_json_value_scalar(const XrXirValue *value,
+    const XrXirTypeArena *arena, XrXirType family, XrXirValue *output);
 #endif // XXIR_JSON_VALUE_H

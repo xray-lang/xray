@@ -1,4 +1,27 @@
 {
+  "bool_display": {
+    "exit": 0,
+    "stdout": "[true, false]\n[true, false]\n[true, false]\n[false, false, true]\n[]\nflags=[false, false, true]\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_array_display(": 4
+    }
+  },
+  "rune_array_refs": {
+    "exit": 0,
+    "stdout": "1114111 😀 false true\n1 😀 1 true\n2 雪 λ 1 false\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_array_update_place(p0, XRT_BACKING_ARRAY_RUNE": 2,
+      "xrt_native_array_update_place(p1, XRT_BACKING_ARRAY_BOOL": 2
+    }
+  },
+  "rune_ref_alias": {
+    "source_error": ":7:26: error: ref arguments of one call must not alias"
+  },
+  "rune_ref_wrong_element": {
+    "source_error": ":6:5: error: expression cannot satisfy its declared type"
+  },
   "peer_queue_writeback": {
     "exit": 0,
     "stdout": "[17, 128, 255]\n[0, 128, 255]\n[0, 99, 255]\ntrue\ntrue\n[0, 128, 255]\n0\n",
@@ -31,7 +54,26 @@
     "source_error": ":2:34: error: expression cannot satisfy its declared type"
   },
   "rune_array_push": {
-    "lowering_error": ":3:5: Array<rune> operation is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "2\n",
+    "stderr": "",
+    "c_count": {
+      "XRT_ARRAY_UPDATE_PUSH": 1
+    }
+  },
+  "rune_array_mutate": {
+    "exit": 0,
+    "stdout": "2 0 雪\n3 😀 雪 😀\n4 雪 雪 57344 1114111 1\n",
+    "stderr": "",
+    "c_count": {
+      "XRT_ARRAY_UPDATE_PUSH": 4,
+      "XRT_ARRAY_UPDATE_SET": 3
+    }
+  },
+  "rune_array_set_bounds": {
+    "exit": 1,
+    "stdout": "1\n",
+    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:4:5-4:5\n"
   },
   "wrong_depth": {
     "source_error": ":4:15: error: expression cannot satisfy its declared type"

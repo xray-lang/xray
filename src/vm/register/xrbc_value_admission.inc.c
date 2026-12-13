@@ -1001,7 +1001,7 @@ static bool rbc_invoke_result_home(const XrRbcModule *module,const XrRbcFunction
         const uint32_t type=rbc_result_value_type(callee);
         return rbc_value_exact_home(module,code,result,type,true) &&
             (xrt_value_image_json_scalar(&image->types[type-1]) ||
-             (image->types[type-1].dynamic_owners && xrt_value_image_array_sum_shape(image,type-1)));
+             (image->types[type-1].dynamic_owners && xrt_value_image_sum_fields(image,type-1,false)));
     }
     if (!aggregate && kind==XRT_VALUE_NULLABLE) {
         const XrLirValueHome *home=rbc_value_home(code,result);
@@ -1689,7 +1689,8 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
                 signature->parameters[0].value.kind != XR_RBC_CALLABLE_SCALAR ||
                 signature->parameters[0].value.type != XR_POD_I64 ||
                 signature->parameters[0].mode != XR_PARAM_READ || signature->parameters[0].escaping ||
-                signature->result.kind != XR_RBC_CALLABLE_SCALAR || signature->result.type != XR_POD_I64 ||
+                signature->result.kind != XR_RBC_CALLABLE_SCALAR ||
+                (signature->result.type != XR_POD_I64 && signature->result.type != XR_POD_BOOL) ||
                 !rbc_value_function_access_valid(module, code, function, invocation)) return false;
         }
         return !(signature->flags & ~XR_LIR_CALLABLE_NO_SUSPEND) && !signature->error_type &&
@@ -2594,8 +2595,14 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     case XR_RBC_VALUE_HOST_DIRECTORY_FAIL:
         return !a.index && !a.result && rbc_value_scalar(code,function,a.source,XR_RBC_BITS) &&
             rbc_value_scalar(code,function,a.other,XR_RBC_BITS);
+    case XR_RBC_VALUE_HOST_FILE_STANDARD:
+        return !a.other && xr_native_host_shape(a.index) == XR_NATIVE_HOST_FILE_STANDARD &&
+            rbc_value_inline(module, code, a.result, true) && rbc_value_file_storage(module, code, a.result, false) &&
+            rbc_value_scalar(code, function, a.source, XR_RBC_BITS);
+    case XR_RBC_VALUE_HOST_FILE_FLUSH:
     case XR_RBC_VALUE_HOST_FILE_CLOSE:
-        return !a.other && xr_native_host_shape(a.index) == XR_NATIVE_HOST_FILE_CLOSE &&
+        return !a.other && xr_native_host_shape(a.index) ==
+            (a.operation == XR_RBC_VALUE_HOST_FILE_FLUSH ? XR_NATIVE_HOST_FILE_FLUSH : XR_NATIVE_HOST_FILE_CLOSE) &&
             rbc_value_file_storage(module,code,a.source,false) && rbc_value_scalar(code,function,a.result,XR_RBC_BITS);
     case XR_RBC_VALUE_HOST_FILE_WRITE: {
         if (a.count != 1 || a.window || a.first >= code->argument_count || !code->arguments ||
@@ -2680,8 +2687,10 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             } else if (binding && !rbc_value_binding_state_cap(callee,callee->parameters[p])) {
                 const XrLirHomeBinding *actual=rbc_value_binding(code,source);
                 if (!actual || binding->kind!=XR_LIR_HOME_BINDING_PARAMETER || binding->parameter!=p+1 ||
-                    rbc_value_kind(module,callee,callee->parameters[p])==XRT_VALUE_ARRAY_BOOL ||
                     binding->type!=actual->type || !rbc_value_binding_valid(module,code,function,source)) return false;
+                XrtValueKind formal_kind = rbc_value_kind(module,callee,callee->parameters[p]);
+                if ((formal_kind == XRT_VALUE_ARRAY_BOOL || formal_kind == XRT_VALUE_ARRAY_RUNE) &&
+                    (invoke || !rbc_value_binding_valid(module,callee,target,callee->parameters[p]))) return false;
                 if (rbc_value_kind(module, callee, callee->parameters[p]) == XRT_VALUE_CLASS &&
                     (invoke || (target->scoped_class_ref && actual->kind != XR_LIR_HOME_BINDING_LOCAL))) return false;
                 if (invoke && rbc_value_kind(module, callee, callee->parameters[p]) == XRT_VALUE_STRING) {
@@ -2821,7 +2830,8 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             image->types[type - 1].kind == XRT_VALUE_CLASS &&
             image->types[type - 1].class_storage == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE &&
             !(signature->flags & ~XR_LIR_CALLABLE_NO_SUSPEND) && !signature->error_type &&
-            signature->result.kind == XR_RBC_CALLABLE_SCALAR && signature->result.type == XR_POD_I64 &&
+            signature->result.kind == XR_RBC_CALLABLE_SCALAR &&
+            (signature->result.type == XR_POD_I64 || signature->result.type == XR_POD_BOOL) &&
             signature->parameter_count == 1 && signature->parameters && !signature->parameters[0].escaping &&
             signature->parameters[0].mode == XR_PARAM_REF && signature->parameters[0].value.kind == XR_RBC_CALLABLE_I64_REF &&
             signature->parameters[0].value.type == XR_POD_I64;

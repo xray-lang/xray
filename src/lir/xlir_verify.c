@@ -284,13 +284,8 @@ static bool lir_constant_valid(XrLirType type, uint64_t bits) {
         unsigned width = 8u << ordinal;
         return width == 64 || (bits >> width) == 0;
     }
-    if (type == XR_LIR_F32) {
-        if (bits >> 32)
-            return false;
-        bool nan =
-            (bits & UINT64_C(0x7f800000)) == UINT64_C(0x7f800000) && (bits & UINT64_C(0x007fffff));
-        return !nan || bits == UINT64_C(0x7fc00000);
-    }
+    if (type == XR_LIR_F32)
+        return lir_f32_bits_valid(bits);
     if (type == XR_LIR_F64) {
         bool nan = (bits & UINT64_C(0x7ff0000000000000)) == UINT64_C(0x7ff0000000000000) &&
                    (bits & UINT64_C(0x000fffffffffffff));
@@ -314,10 +309,11 @@ static bool lir_signature_matches(const XrLirModule *m, const XrLirFunctionData 
     return true;
 }
 
-static bool lir_protected_i64_callback(const XrLirModule *m, XrLirType type) {
+static bool lir_protected_i64_callback(const XrLirModule *m, XrLirType type, XrLirType result) {
     XrLirCallableType signature;
     return xr_lir_callable_type_view(m, type, &signature) == XR_LIR_OK &&
-        !(signature.flags & ~XR_LIR_CALLABLE_NO_SUSPEND) && !signature.throws && signature.result == XR_LIR_I64 &&
+        !(signature.flags & ~XR_LIR_CALLABLE_NO_SUSPEND) && !signature.throws &&
+        (result == XR_LIR_I64 || result == XR_LIR_I1) && signature.result == result &&
         signature.parameter_count == 1 && signature.parameters[0].mode == XR_PARAM_REF &&
         signature.parameters[0].type == XR_LIR_I64_REF && !signature.parameters[0].escaping;
 }
@@ -752,8 +748,8 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_VALUE_DROP:
             return v->type == XR_LIR_UNIT && (xr_lir_failure_snapshot(a) || xr_lir_iterator_handle(a) || xr_lir_atomic_handle(a) || xr_lir_channel_endpoint(a) || xr_lir_boxed_type(m, a) || xr_lir_cell_value_type(m,a,NULL));
         case XR_LIR_PROTECTED_I64_CALL:
-            return !v->callee && !v->bits && !v->edge_count && v->type == XR_LIR_I64 &&
-                v->source.path && v->source.line && v->source.column && lir_protected_i64_callback(m, a) &&
+            return !v->callee && !v->bits && !v->edge_count &&
+                v->source.path && v->source.line && v->source.column && lir_protected_i64_callback(m, a, v->type) &&
                 xr_lir_class_storage(m, b) == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;
         case XR_LIR_PROTECTED_SLOT_NEW: case XR_LIR_PROTECTED_SLOT_READ: {
             bool create = v->op == XR_LIR_PROTECTED_SLOT_NEW;
@@ -824,7 +820,8 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             if (v->op == XR_LIR_CLASS_ARRAY_REPEAT_BYTES)
                 return element == XR_LIR_U8 && b == XR_LIR_I64 && f->values[v->operands[2]-1].type == XR_LIR_I64;
             if (v->op == XR_LIR_CLASS_ARRAY_SET)
-                return xr_lir_class_array_set_element_supported(element) && b == XR_LIR_I64 &&
+                return (xr_lir_class_array_set_element_supported(element) || xr_lir_class_record_array_element(m, element)) &&
+                    b == XR_LIR_I64 &&
                     f->values[v->operands[2] - 1].type == element;
             if (shift) {
                 XrLirTypeView result;
@@ -889,6 +886,10 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             for (uint32_t n = 0; n < variant->field_count; ++n) {
                 const XrLirValueData *input = &f->values[v->operands[n] - 1];
                 XrLirRecordField field = fields[variant->field_begin + n];
+                XrLirCallableType signature;
+                if (field.type >= XR_LIR_TYPE_COUNT && xr_lir_callable_type_view(m, field.type, &signature) == XR_LIR_OK &&
+                    (variant->field_count != 1 || !xr_lir_internal_callable_persistent(m, f, v->operands[n])))
+                    return false;
                 if (field.type == XR_LIR_JSON_CONTAINER) {
                     if (!xr_lir_json_scalar_type(m, v->type)) return false;
                     if (v->bits == XR_XIR_JSON_ARRAY_ARM) {
@@ -1046,6 +1047,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return v->type == XR_LIR_STRING && a == XR_LIR_RUNE;
         case XR_LIR_RUNE_FROM_I64:
             return v->type == XR_LIR_RUNE && a == XR_LIR_I64;
+        case XR_LIR_RUNE_IS_LETTER:
         case XR_LIR_RUNE_IS_WHITESPACE:
             return v->type == XR_LIR_I1 && a == XR_LIR_RUNE;
         case XR_LIR_RUNE_ORDINAL:
@@ -1304,9 +1306,14 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                     a == f->result);
         case XR_LIR_HOST_DIRECTORY_FAIL:
             return v->type == XR_LIR_UNIT && a == XR_LIR_U64 && b == XR_LIR_U64;
+        case XR_LIR_HOST_FILE_STANDARD:
+            return a == XR_LIR_I64 && xr_lir_class_storage(m, v->type) == XR_NATIVE_DECLARATION_FILE_STORAGE &&
+                v->bits <= UINT32_MAX && xr_native_host_shape((uint32_t)v->bits) == XR_NATIVE_HOST_FILE_STANDARD;
+        case XR_LIR_HOST_FILE_FLUSH:
         case XR_LIR_HOST_FILE_CLOSE:
             return v->type == XR_LIR_I1 && xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_FILE_STORAGE &&
-                v->bits <= UINT32_MAX && xr_native_host_shape((uint32_t)v->bits) == XR_NATIVE_HOST_FILE_CLOSE;
+                v->bits <= UINT32_MAX && xr_native_host_shape((uint32_t)v->bits) ==
+                    (v->op == XR_LIR_HOST_FILE_FLUSH ? XR_NATIVE_HOST_FILE_FLUSH : XR_NATIVE_HOST_FILE_CLOSE);
         case XR_LIR_HOST_FILE_WRITE: {
             if (v->type != XR_LIR_I64 || xr_lir_class_storage(m, a) != XR_NATIVE_DECLARATION_FILE_STORAGE ||
                 v->operand_count != 3 || f->values[v->operands[2] - 1].type != XR_LIR_I64 || v->bits > UINT32_MAX)
@@ -1697,6 +1704,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_SUM_NEW && v->op != XR_LIR_SUM_GET && v->op != XR_LIR_SUM_TAKE &&
         v->op != XR_LIR_HOST_PATH_BOOL &&
         v->op != XR_LIR_HOST_FILE_OPEN_WRITE && v->op != XR_LIR_HOST_FILE_CLOSE && v->op != XR_LIR_HOST_FILE_WRITE &&
+        v->op != XR_LIR_HOST_FILE_STANDARD && v->op != XR_LIR_HOST_FILE_FLUSH &&
         v->op != XR_LIR_HOST_PATH_CLASS && v->op != XR_LIR_HOST_FILE_READ && v->op != XR_LIR_HOST_OPTIONAL_STRING_QUERY &&
         v->op != XR_LIR_HOST_TEXT_RESULT && v->op != XR_LIR_HOST_STRING_QUERY &&
         v->op != XR_LIR_HOST_IDENTITY_QUERY && v->op != XR_LIR_HOST_PROCESS_TRY_WAIT && v->op != XR_LIR_HOST_LOAD_AVERAGE &&
@@ -1936,8 +1944,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if (!v->source.path || !v->source.line || !v->source.column || f->cleanup_owner || f->consumed_parameter_count ||
             f->parameter_count != 2 || !v->callee || v->callee > m->function_count || v->edge_count ||
             f->parameters[0] != v->operands[1] || f->parameters[1] != v->operands[0] ||
-            !xr_lir_class_protected_slot_field(m, f->parameter_types[0], v->bits) || v->type != XR_LIR_I64 ||
-            !lir_protected_i64_callback(m, f->parameter_types[1])) goto invalid;
+            !xr_lir_class_protected_slot_field(m, f->parameter_types[0], v->bits) ||
+            !lir_protected_i64_callback(m, f->parameter_types[1], v->type)) goto invalid;
         return XR_LIR_OK;
     }
     if (xr_lir_guarded_call(v->op)) {
@@ -1952,7 +1960,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             goto invalid;
         if (v->op == XR_LIR_GUARDED_UNIT_CALL) {
             if (v->result || v->type != XR_LIR_UNIT || signature.parameter_count) goto invalid;
-        } else if (v->type != XR_LIR_I64 || signature.parameter_count != 1 ||
+        } else if ((v->type != XR_LIR_I64 && v->type != XR_LIR_I1) || signature.parameter_count != 1 ||
             signature.parameters[0].type != XR_LIR_I64 || signature.parameters[0].mode != XR_PARAM_READ ||
             signature.parameters[0].escaping || f->values[v->operands[2] - 1].type != XR_LIR_I64) goto invalid;
         return XR_LIR_OK;

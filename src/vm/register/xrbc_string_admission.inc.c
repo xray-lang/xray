@@ -301,11 +301,15 @@ static bool rbc_strings_call(RbcStringAdmission *s, XrRbcOperands v) {
     if (!rbc_scope_pipe_call(s,callee,receiving)) return false;
     for (uint32_t p=0;receiving && receiving->parameters && p<receiving->parameter_count;++p)
         if (rbc_value_i64_ref(s->module,receiving,receiving->parameters[p])) return false;
+    bool split = rbc_callable_split_formals(s->module, callee);
+    uint32_t cursor = 0;
     for (uint32_t p = 0; p < callee->parameter_count; ++p) {
+        uint32_t formal = split ? rbc_next_register_formal(receiving, &cursor) : p;
+        if (formal == UINT32_MAX) return false;
         XrRbcRegisterKind kind = rbc_register_kind(callee, p);
         if (kind == XR_RBC_FUNCTION) {
             if (!rbc_function_state(s->state[v.a + 1 + p]) ||
-                (rbc_callable_parameter_owned(s->module, callee, p) && s->state[v.a + 1 + p] != RBC_FUNCTION_OWNED) ||
+                (rbc_callable_parameter_owned(s->module, callee, formal) && s->state[v.a + 1 + p] != RBC_FUNCTION_OWNED) ||
                 !rbc_callable_accepts(s->module, callee->register_callables[p], s->origin[v.a + 1 + p])) return false;
             continue;
         }
@@ -616,12 +620,15 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
             if (s->state[v.b] != RBC_BITS || !rbc_bits_destination(s, v.a) || !rbc_bits_destination(s, v.a + 1u))
                 return false;
             s->state[v.a] = s->state[v.a + 1u] = RBC_BITS; break;
-        case XR_RBC_NEG: case XR_RBC_FNEG:
+        case XR_RBC_NEG: case XR_RBC_FNEG: case XR_RBC_F32_NEG:
         case XR_RBC_ADDI: case XR_RBC_SUBI: case XR_RBC_MULI: case XR_RBC_REMI:
         case XR_RBC_FLEK: case XR_RBC_ZEXT: case XR_RBC_SEXT:
             if (s->state[v.b] != RBC_BITS || !rbc_bits_destination(s, v.a)) return false;
             s->state[v.a] = RBC_BITS; break;
-        case XR_RBC_ITOF: case XR_RBC_FTOI: case XR_RBC_RUNE_FROM_I64:
+        case XR_RBC_F32_TO_F64: case XR_RBC_ITOF: case XR_RBC_FTOI: case XR_RBC_RUNE_FROM_I64:
+        case XR_RBC_I64_TO_F32: case XR_RBC_U64_TO_F32: case XR_RBC_U64_TO_F64:
+        case XR_RBC_F64_TO_F32:
+        case XR_RBC_RUNE_IS_LETTER:
         case XR_RBC_RUNE_IS_WHITESPACE:
             if (rbc_register_kind(s->function, v.a) != XR_RBC_BITS ||
                 rbc_register_kind(s->function, v.b) != XR_RBC_BITS ||
@@ -629,6 +636,8 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
             s->state[v.a] = RBC_BITS; break;
         case XR_RBC_ADD: case XR_RBC_SUB: case XR_RBC_MUL: case XR_RBC_DIV: case XR_RBC_REM:
         case XR_RBC_FADD: case XR_RBC_FSUB: case XR_RBC_FMUL: case XR_RBC_FDIV:
+        case XR_RBC_F32_ADD: case XR_RBC_F32_SUB: case XR_RBC_F32_MUL: case XR_RBC_F32_DIV:
+        case XR_RBC_F32_EQ: case XR_RBC_F32_NE: case XR_RBC_F32_LT: case XR_RBC_F32_LE:
         case XR_RBC_FEQ: case XR_RBC_FNE: case XR_RBC_FLT: case XR_RBC_FLE: case XR_RBC_FGT: case XR_RBC_FGE:
         case XR_RBC_AND: case XR_RBC_OR: case XR_RBC_XOR: case XR_RBC_SHL: case XR_RBC_SHR: case XR_RBC_USHR:
             if (s->state[v.b] != RBC_BITS || s->state[v.c] != RBC_BITS || !rbc_bits_destination(s, v.a)) return false;
@@ -997,12 +1006,17 @@ static XrRbcStatus rbc_string_graph_build(RbcStringGraph *g) {
             functions[value] = (RbcFunctionFlow){.storage=2, .worker_function=transferable};
         }
     }
+    bool split = rbc_callable_split_formals(g->work.module, f);
+    uint32_t cursor = 0;
     for (uint32_t r = 0; r < f->register_count; ++r) {
         XrRbcRegisterKind kind = rbc_register_kind(f,r);
+        uint32_t formal = r < f->parameter_count && split ?
+            rbc_next_register_formal(typed, &cursor) : r;
+        if (formal == UINT32_MAX) return XR_RBC_INVALID;
         g->work.state[r] = kind == XR_RBC_BITS &&
             (!g->parameters_only || r<f->parameter_count) ? RBC_BITS : RBC_EMPTY;
         if (r < f->parameter_count && kind == XR_RBC_FUNCTION) {
-            g->work.state[r] = rbc_callable_parameter_owned(g->work.module, f, r) ? RBC_FUNCTION_OWNED : RBC_FUNCTION;
+            g->work.state[r] = rbc_callable_parameter_owned(g->work.module, f, formal) ? RBC_FUNCTION_OWNED : RBC_FUNCTION;
             g->work.origin[r] = f->register_callables[r];
         }
         if (r < f->parameter_count && kind == XR_RBC_I64_BINDING) {
@@ -1165,8 +1179,10 @@ static XrRbcStatus xr_rbc_strings_valid(const XrRbcModule *module, const XrRbcFu
             xr_rbc_array_ref_family(f->register_kinds[r]) < XR_RBC_ARRAY_FAMILY_COUNT;
     for (size_t pc = 0; pc < f->code_count; ++pc) {
         uint32_t word = f->code[pc], op = xr_rbc_word_op(word);
-        numeric_conversion |= op == XR_RBC_ITOF || op == XR_RBC_FTOI ||
-            op == XR_RBC_RUNE_FROM_I64 || op == XR_RBC_RUNE_IS_WHITESPACE;
+        numeric_conversion |= op == XR_RBC_ITOF || op == XR_RBC_FTOI || op == XR_RBC_F32_TO_F64 ||
+            op == XR_RBC_I64_TO_F32 || op == XR_RBC_U64_TO_F32 || op == XR_RBC_U64_TO_F64 ||
+            op == XR_RBC_F64_TO_F32 || op == XR_RBC_RUNE_FROM_I64 || op == XR_RBC_RUNE_IS_WHITESPACE ||
+            op == XR_RBC_RUNE_IS_LETTER;
         scalar_cells|=op==XR_RBC_CELL_NEW || op==XR_RBC_CELL_READ || op==XR_RBC_CELL_WRITE;
         spill_arguments |= op == XR_RBC_SPILL_ARG;
         package_call |= op == XR_RBC_PACKAGE_CALL_I64;

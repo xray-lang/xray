@@ -79,7 +79,7 @@
     "source_error": ":2:0: error: strict UTF-8 conversion requires Slice<u8>"
   },
   "unwrapped_stored_view": {
-    "source_error": ":2:0: error: projected view root has not completed Source admission"
+    "source_error": ":2:35: error: projected view root has not completed Source admission"
   },
   "unwrapped_null": {
     "exit": 1,

@@ -1,0 +1,15 @@
+import { version } from "./support/version"
+import "./support/version" as data
+
+final class Counter {
+    version: i64
+    init(n: i64) { this.version = n }
+}
+
+fn imported() -> i64 { return data.version + version }
+fn local(data: Counter?, version: i64) -> i64 {
+    if (data == null) { return -1 }
+    return data.version + version
+}
+
+print(imported(), local(Counter(40), 2), local(null, 1))

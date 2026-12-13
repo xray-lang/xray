@@ -1,0 +1,8 @@
+fn clear(value: ref i64?) -> i64 { value = null; return 1 }
+fn run() {
+    var n: i64? = 41
+    if (n != null) {
+        print(clear(ref n) + n)
+    }
+}
+run()

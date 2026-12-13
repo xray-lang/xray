@@ -1,0 +1,6 @@
+enum Both { Pair { f: sendable fn(i64) -> i64, g: sendable fn(i64) -> i64 } }
+fn bad(cb: escaping sendable fn(i64) -> i64) -> Both {
+    return Both.Pair { f: cb, g: cb }
+}
+fn run() { const value = bad(fn(x: i64) -> i64 { return x }) }
+run()

@@ -152,34 +152,42 @@ static CompileAllocation *compile_index_balance(CompileAllocation *node) {
     }
     return node;
 }
-static CompileAllocation *compile_index_insert(CompileAllocation *root,CompileAllocation *node) {
-    if(!root)return node;
+/* Update the link even when a rotation preserves height. Only a height
+ * change can affect the balance of the next ancestor. */
+static bool compile_index_rebalance(CompileAllocation **link,unsigned previous) {
+    *link=compile_index_balance(*link);
+    return (*link)->info.height!=previous;
+}
+static bool compile_index_insert(CompileAllocation **link,CompileAllocation *node) {
+    CompileAllocation *root=*link;
+    if(!root){*link=node;return true;}
     uintptr_t address=(uintptr_t)(node+1),begin=(uintptr_t)(root+1);
     XR_CHECK(address!=begin,"Live allocation starts are distinct");
-    if(address<begin)root->info.left=compile_index_insert(root->info.left,node);
-    else root->info.right=compile_index_insert(root->info.right,node);
-    return compile_index_balance(root);
+    CompileAllocation **child=address<begin?&root->info.left:&root->info.right;
+    return compile_index_insert(child,node) && compile_index_rebalance(link,root->info.height);
 }
-static CompileAllocation *compile_index_detach_min(CompileAllocation *root,CompileAllocation **minimum) {
-    if(!root->info.left){*minimum=root;return root->info.right;}
-    root->info.left=compile_index_detach_min(root->info.left,minimum);
-    return compile_index_balance(root);
+static bool compile_index_detach_min(CompileAllocation **link,CompileAllocation **minimum) {
+    CompileAllocation *root=*link;
+    if(!root->info.left){*minimum=root;*link=root->info.right;return true;}
+    return compile_index_detach_min(&root->info.left,minimum) &&
+        compile_index_rebalance(link,root->info.height);
 }
-static CompileAllocation *compile_index_remove(CompileAllocation *root,CompileAllocation *node) {
+static bool compile_index_remove(CompileAllocation **link,CompileAllocation *node) {
+    CompileAllocation *root=*link;
     XR_CHECK(root,"A released live block belongs to its owner's index");
     if(root==node) {
-        if(!root->info.left)return root->info.right;
-        if(!root->info.right)return root->info.left;
+        if(!root->info.left){*link=root->info.right;return true;}
+        if(!root->info.right){*link=root->info.left;return true;}
         CompileAllocation *successor=NULL;
-        CompileAllocation *right=compile_index_detach_min(root->info.right,&successor);
+        compile_index_detach_min(&root->info.right,&successor);
         /* Reconnect the actual successor allocation. Payloads, byte counts and
          * owners never move between headers when a two-child node is erased. */
-        successor->info.left=root->info.left;successor->info.right=right;
-        return compile_index_balance(successor);
+        successor->info.left=root->info.left;successor->info.right=root->info.right;
+        *link=successor;
+        return compile_index_rebalance(link,root->info.height);
     }
-    if((uintptr_t)(node+1)<(uintptr_t)(root+1))root->info.left=compile_index_remove(root->info.left,node);
-    else root->info.right=compile_index_remove(root->info.right,node);
-    return compile_index_balance(root);
+    CompileAllocation **child=(uintptr_t)(node+1)<(uintptr_t)(root+1)?&root->info.left:&root->info.right;
+    return compile_index_remove(child,node) && compile_index_rebalance(link,root->info.height);
 }
 /* Only trusted live headers are traversed. Proposed addresses are numeric
  * keys, never pointer probes. Disjoint payloads need only a predecessor search. */
@@ -260,7 +268,7 @@ static XrCompileResourceStatus compile_allocate_locked(XrCompileResources *resou
     allocation->info.bytes = bytes;
     allocation->info.left = allocation->info.right = NULL;
     allocation->info.height = 1;
-    resources->allocations = compile_index_insert(resources->allocations,allocation);
+    compile_index_insert(&resources->allocations,allocation);
     ++resources->references;
     if (resources->limits.profile_allocations) {
         resources->stats.allocation_count = compile_saturated_add(resources->stats.allocation_count, 1);
@@ -301,7 +309,7 @@ XR_FUNC XrCompileResourceStatus xr_compile_resources_calloc(
 static bool compile_free_locked(XrCompileResources *resources, CompileAllocation *allocation) {
     size_t charged = sizeof(*allocation) + allocation->info.bytes;
     XR_CHECK(resources->stats.held_bytes >= charged, "Held compiler bytes cover the released block");
-    resources->allocations = compile_index_remove(resources->allocations,allocation);
+    compile_index_remove(&resources->allocations,allocation);
     xr_free(allocation);
     resources->stats.held_bytes -= charged;
     return compile_release_locked(resources);

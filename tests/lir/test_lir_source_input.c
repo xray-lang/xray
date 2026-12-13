@@ -640,6 +640,47 @@ static void class_cycle_facts(void) {
     xr_xir_compile_source_result_free(&source);
 }
 
+static void callback_cycle_facts(const char *stdlib_path) {
+    XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, false};
+    XrCompileResources *resources = NULL;
+    CHECK(xr_compile_resources_new(&limits, &resources) == XR_COMPILE_RESOURCE_OK);
+    XrOsIoPolicy policy = xr_compile_io_policy(resources);
+    const struct { const char *path, *name; XrXirClassCycleKind expected; } cases[] = {
+        {"../tests/lir/programs/class-callback-empty.xr", "Registry", XR_XIR_CLASS_CYCLE_ACYCLIC},
+        {"../tests/lir/programs/class-callback-captured.xr", "Registry", XR_XIR_CLASS_CYCLE_UNKNOWN},
+        {"../tests/fixtures/lir_cli/inline_class_array_push/scalar_route_snapshot.xr", "Routes",
+            XR_XIR_CLASS_CYCLE_ACYCLIC},
+        {"../tests/fixtures/lir_cli/inline_class_array_push/captured_class_route.xr", "Routes",
+            XR_XIR_CLASS_CYCLE_UNKNOWN}
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
+        char *path = NULL;
+        CHECK(xr_path_join_owned(&policy, stdlib_path, cases[i].path, &path) == XR_OS_IO_OK);
+        char *text = xr_file_read_all(path, "rb", NULL);
+        CHECK(text);
+        XrXirSourceResult source = compile_text(text);
+        xr_free(text);
+        xr_compile_resources_free(path);
+        XrXirArtifact *closed = NULL;
+        XIR_OK(xr_xir_compile_specialize(source.checked, &closed, NULL, NULL));
+        xr_xir_compile_source_result_free(&source);
+        XrXirClassCycles *cycles = NULL;
+        XIR_OK(xr_xir_class_cycles_build(closed, &cycles, NULL));
+        XrXirType type = cycle_test_type(closed, cases[i].name, XR_XIR_UNIT, XR_XIR_UNIT, false);
+        XrXirClassCycleKind kind;
+        XIR_OK(xr_xir_class_cycles_query(cycles, closed, type, &kind));
+        CHECK(kind == cases[i].expected);
+        if (kind == XR_XIR_CLASS_CYCLE_ACYCLIC && !strcmp(cases[i].name, "Registry")) {
+            type = cycle_test_type(closed, "WithoutProducer", XR_XIR_UNIT, XR_XIR_UNIT, false);
+            XIR_OK(xr_xir_class_cycles_query(cycles, closed, type, &kind));
+            CHECK(kind == XR_XIR_CLASS_CYCLE_UNKNOWN);
+        }
+        xr_xir_class_cycles_free(cycles);
+        xr_xir_compile_artifact_free(closed);
+    }
+    xr_compile_resources_release(resources);
+}
+
 static void file_stat_cycle_facts(const char *stdlib_path) {
     static const char path_source[] =
         "export class Path{raw:string\ninit(raw:string){this.raw=raw}}\n";
@@ -822,18 +863,37 @@ static void module_interface_fingerprints(const char *stdlib_path) {
         CHECK(xir_source_module_interface(&request, &edit, 1, unsupported_id, &preserved, NULL) == XR_XIR_UNSUPPORTED);
         CHECK(!memcmp(original.bytes, preserved.bytes, sizeof(original.bytes)));
     }
-    const char *reexports[] = {"export { combine as add } from \"./leaf\"\n",
-        "export * from \"./leaf\"\n"};
+    const struct {
+        const char *text;
+        XrXirStatus status;
+        const char *message;
+    } reexports[] = {
+        {"export { combine as add } from \"./leaf\"\n", XR_XIR_BAD_STRUCTURE,
+            "re-export requires an exported nominal type"},
+        {"export * from \"./leaf\"\n", XR_XIR_UNSUPPORTED,
+            "only named re-exports in a source program are admitted"},
+    };
     for (size_t i = 0; i < sizeof(reexports) / sizeof(*reexports); ++i) {
-        const char *text = reexports[i];
+        const char *text = reexports[i].text;
         const XrModuleOverlayInput edit = {authority, "unsupported.xr", unsupported, text, strlen(text)};
         XrXirSourceDiagnostic diagnostic = {0};
-        /* Source currently rejects re-export syntax before interface projection. */
         CHECK(xir_source_module_interface(&request, &edit, 1, unsupported_id, &preserved, &diagnostic) ==
-            XR_XIR_BAD_STRUCTURE);
-        CHECK(diagnostic.line == 1 && strstr(diagnostic.message, "this statement syntax"));
+            reexports[i].status);
+        CHECK(diagnostic.status == reexports[i].status && diagnostic.line == 1 &&
+            !strcmp(diagnostic.message, reexports[i].message));
         CHECK(!memcmp(original.bytes, preserved.bytes, sizeof(original.bytes)));
     }
+    /* A valid type re-export passes Source but cannot publish a scalar digest. */
+    const char owner[] = "export struct Box { value:i64 }\n";
+    const char facade[] = "export { Box as Public } from \"./leaf\"\n";
+    const XrModuleOverlayInput edits[] = {
+        {authority, "leaf.xr", leaf, owner, sizeof(owner) - 1},
+        {authority, "unsupported.xr", unsupported, facade, sizeof(facade) - 1},
+    };
+    XIR_OK(xr_xir_compile_source_check_overlay(&request, edits, 2, &accepted, NULL, NULL));
+    xr_xir_compile_source_result_free(&accepted);
+    CHECK(xir_source_module_interface(&request, edits, 2, unsupported_id, &preserved, NULL) == XR_XIR_UNSUPPORTED);
+    CHECK(!memcmp(original.bytes, preserved.bytes, sizeof(original.bytes)));
     xr_compile_session_free(session);
     xr_compile_resources_free(missing_id);
     xr_compile_resources_free(unsupported_id);
@@ -860,6 +920,7 @@ int main(int argc, char **argv) {
     lowered_origin_rejected();
     evaluation_origin_rejected();
     class_cycle_facts();
+    callback_cycle_facts(argv[1]);
     file_stat_cycle_facts(argv[1]);
     module_interface_fingerprints(argv[1]);
     return 0;

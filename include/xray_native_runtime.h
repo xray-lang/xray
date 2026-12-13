@@ -323,6 +323,7 @@ XRAY_API XrtStatus xrt_fail_arithmetic(XrtExec *exec, uint32_t code, uint32_t so
 XRAY_API XrtStatus xrt_native_rune_from_i64(XrtExec *exec, int64_t value, uint32_t source_id, uint64_t *out);
 XRAY_API XrtStatus xrt_native_rune_validate(XrtExec *exec, uint64_t value, uint32_t source_id);
 XRAY_API XrtStatus xrt_native_rune_is_whitespace(XrtExec *exec, uint64_t value, uint32_t source_id, bool *out);
+XRAY_API XrtStatus xrt_native_rune_is_letter(XrtExec *exec, uint64_t value, uint32_t source_id, bool *out);
 XRT_NORETURN XRAY_API void xrt_typed_panic(uint32_t code, uint32_t source_id);
 XRAY_API void xrt_range_check(int64_t start, int64_t end, int64_t length, uint32_t source_id);
 /* False when the range is out of bounds; the failure stays pending. */

@@ -1,0 +1,29 @@
+fn take(v: i64?) -> i64 { return v ?? -1 }
+fn identity(v: i64?) -> i64? { return v }
+fn read(cb: fn(i64?) -> i64, v: i64?) -> i64 { return cb(v) }
+fn forward(cb: fn(i64?) -> i64?, v: i64?) -> i64? { return cb(v) }
+fn combine(a: i64?, b: i64?) -> i64 { return (a ?? -1) * 10 + (b ?? -1) }
+fn pair(cb: fn(i64?, i64?) -> i64, v: i64?) {
+    print(cb(v, null), cb(null, v), cb(v, v))
+}
+fn choose(n: i64?, keep: bool?) -> i64? {
+    if (keep ?? false) { return n }
+    return null
+}
+fn filter(cb: fn(i64?, bool?) -> i64?) {
+    print(cb(11, true) ?? -1, cb(11, false) ?? -1, cb(11, null) ?? -1)
+}
+fn repeat(cb: fn(i64?) -> i64?) {
+    var i: i64 = 0
+    while (i < 6) {
+        const v: i64? = (i & 1) == 0 ? i : null
+        print(cb(cb(v)) ?? -9)
+        i += 1
+    }
+}
+
+print(read(take, 42), read(take, null), read(take, 0))
+print(forward(identity, -42) ?? -1, forward(identity, null) ?? -1)
+pair(combine, 2)
+filter(choose)
+repeat(identity)

@@ -65,6 +65,9 @@ static bool source_null_test(SourceContext *ctx, AstNode *node, SourceValue *val
     if (!source_null_discard(ctx,null_on_left?plan->left:plan->right)) return false;
     SourceValue operand;
     if (!source_plan_complete(ctx, subject, &operand)) return false;
+    /* JSON.Value? still compares its outer presence, even when its payload is JSON null. */
+    if (operand.type == XR_XIR_JSON_VALUE)
+        return source_json_compare_arm(ctx, operand, XR_XIR_JSON_NULL_ARM, node->type == AST_BINARY_EQ, value);
     return source_nullable_value(ctx,node,(XrHirNullableInput){.role=node->type==AST_BINARY_EQ?
         XR_HIR_NULLABLE_EQUAL_NULL:XR_HIR_NULLABLE_UNEQUAL_NULL,.source=operand.type},operand.id,value);
 }

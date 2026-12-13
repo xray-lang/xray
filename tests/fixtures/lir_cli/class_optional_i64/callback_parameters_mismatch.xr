@@ -1,0 +1,3 @@
+fn read(cb: fn(i64?) -> i64) -> i64 { return cb(null) }
+fn wrong(v: f64?) -> i64 { return 1 }
+print(read(wrong))

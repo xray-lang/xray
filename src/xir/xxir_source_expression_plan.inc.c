@@ -94,13 +94,15 @@ static bool source_plan_collect_header(SourceContext *ctx,AstNode *node,SourceEx
         if (!plan->binding && node->type == AST_VARIABLE)
             plan->binding = source_builtin_value(ctx, node, node->as.variable.name);
         if (source_name_ready(plan->binding)) {
-            plan->type_ready=true;plan->ground_type=source_symbol_type(ctx,plan->binding);
+            SourceNarrowing fact={0,XR_XIR_UNIT};
             if (source_fact_subject(ctx,plan->binding)) {
                 plan->read_binding=plan->binding;plan->read_declared=plan->binding->type;
-                plan->read_prefix=source_fact_depth(ctx,plan->binding);plan->read_claims=plan->read_prefix;
-                plan->read_member=source_fact_member(ctx,plan->binding);
                 plan->read_epoch=source_epoch(ctx,ctx->epochs,plan->binding);
+                fact=source_current_fact(ctx,plan->binding,&plan->read_epoch);
+                plan->read_prefix=plan->read_claims=fact.prefix;
+                plan->read_member=fact.member;
             }
+            plan->type_ready=true;plan->ground_type=source_refined_type(ctx,plan->binding,fact);
         }
     } else if (node->type==AST_LITERAL_TRUE || node->type==AST_LITERAL_FALSE || node->type==AST_LITERAL_STRING || node->type==AST_LITERAL_RUNE) {
         plan->type_ready=true;plan->ground_type=node->type==AST_LITERAL_STRING ? XR_XIR_STRING : node->type==AST_LITERAL_RUNE ? XR_XIR_RUNE : XR_XIR_BOOL;
@@ -349,16 +351,12 @@ static bool source_plan_complete(SourceContext *ctx, SourceExpressionPlan *plan,
     if (plan->read_binding && (node->type==AST_VARIABLE || node->type==AST_THIS_EXPR)) {
         uint64_t epoch=source_epoch(ctx,ctx->epochs,plan->read_binding);
         if (ctx->diagnostic.status!=XR_XIR_OK) return false;
-        if (plan->read_epoch!=epoch && plan->read_prefix) {
-            uint32_t actual=source_fact_depth(ctx,plan->read_binding);
+        if (plan->read_epoch!=epoch && (plan->read_prefix || plan->read_member)) {
+            SourceNarrowing actual=source_current_fact(ctx,plan->read_binding,&epoch);
             if (ctx->diagnostic.status!=XR_XIR_OK) return false;
-            if (actual<plan->read_prefix)
+            if (actual.prefix<plan->read_prefix)
                 return source_fail(ctx,node,XR_XIR_BAD_TYPE,"nullable read facts invalidated by an earlier write");
-        }
-        if (plan->read_epoch!=epoch && plan->read_member) {
-            XrXirType actual=source_fact_member(ctx,plan->read_binding);
-            if (ctx->diagnostic.status!=XR_XIR_OK) return false;
-            if (actual!=plan->read_member)
+            if (plan->read_member && actual.member!=plan->read_member)
                 return source_fail(ctx,node,XR_XIR_BAD_TYPE,"union read facts invalidated by an earlier write");
         }
         plan->read_epoch=epoch;

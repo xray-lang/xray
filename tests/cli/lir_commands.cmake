@@ -484,8 +484,8 @@ add_test(NAME test_lir_cli_struct_align
 set_tests_properties(test_lir_cli_struct_align PROPERTIES
     TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership")
 
-# Windows and Darwin can create temporary directories and files.
-if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Darwin" OR
+   (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND XR_XIR_POSIX_SDK_ARCHITECTURE))
     add_test(NAME test_lir_cli_host_temp_directory
         COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
             --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
@@ -534,7 +534,7 @@ add_test(NAME test_cli_method_import_visibility
 set_tests_properties(test_cli_method_import_visibility PROPERTIES
     TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;ownership")
 
-foreach(profile IN ITEMS class_enum_field enum_equality tuple_subscript const_initializers)
+foreach(profile IN ITEMS class_enum_field enum_equality enum_fallback tuple_subscript const_initializers)
     add_test(NAME test_lir_cli_${profile}
         COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
             --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}

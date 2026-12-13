@@ -42,7 +42,11 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
     if (kind == XRT_VALUE_MAP_STRING_JSON_SCALAR && !state_cap && binding->kind != XR_LIR_HOME_BINDING_LOCAL)
         return false;
     if ((kind == XRT_VALUE_ARRAY_BOOL || kind == XRT_VALUE_ARRAY_RUNE) &&
-        binding->kind != XR_LIR_HOME_BINDING_LOCAL) return false;
+        binding->kind != XR_LIR_HOME_BINDING_LOCAL &&
+        (!xr_rbc_module_code_owner(module) || rbc_value_code(module, function) != code ||
+         (binding->kind != XR_LIR_HOME_BINDING_PARAMETER && binding->kind != XR_LIR_HOME_BINDING_CELL_BORROW &&
+          !(binding->kind == XR_LIR_HOME_BINDING_STATE_BORROW && !state_cap))))
+        return false;
     if (kind == XRT_VALUE_CLASS && (binding->kind != XR_LIR_HOME_BINDING_LOCAL &&
         binding->kind != XR_LIR_HOME_BINDING_STATE_BORROW &&
         binding->kind != XR_LIR_HOME_BINDING_PARAMETER)) return false;
@@ -357,10 +361,13 @@ static bool rbc_value_inline_edit_valid(const XrRbcModule *module, const XrRbcVa
     bool json = xrt_value_image_json_scalar_shape(image, element - 1);
     bool scalar_map = xrt_value_kind_is_scalar_map(kind);
     bool nested = xrt_value_image_nested_array_element(image, element - 1);
-    if ((setting && ((!json && !nested && !scalar_map && kind != XRT_VALUE_RECORD) || !rbc_value_scalar(code, function, args[1], XR_RBC_BITS))) ||
+    if ((setting && ((!json && !nested && !scalar_map && !xrt_value_image_array_row_set(image, element - 1)) ||
+        !rbc_value_scalar(code, function, args[1], XR_RBC_BITS))) ||
         (!setting && !json && kind != XRT_VALUE_CLASS && !aggregate && !scalar_map)) return false;
     if (aggregate && xrt_value_image_type_owner_free(row))
         return rbc_value_inline_operand(module, code, function, args[item_arg], element, false);
+    /* A subclass reference already has the array's static element type here.
+     * Its concrete class is checked against the bound plan at replacement. */
     const XrLirValueHome *item = rbc_value_home(code, args[item_arg]);
     if (scalar_map ? (!item || item->type != element || !rbc_value_map(module, code, args[item_arg], false)) :
         !rbc_value_exact_home(module, code, args[item_arg], element, false)) return false;
@@ -388,12 +395,12 @@ static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcVa
     uint32_t array = create ? a.result : a.count ? args[0] : 0;
     XrtValueKind kind=rbc_value_kind(module,code,array);
     if (!xrt_value_kind_is_array(kind)) return false;
-    /* The sealed LIR receipt gives the plain register lanes their exact Rune
-     * or I64 types. Raw container instructions have no such receipt. */
-    if (kind == XRT_VALUE_ARRAY_RUNE && (!xr_rbc_module_code_owner(module) ||
-        rbc_value_code(module, function) != code || !xr_lir_rune_array_operation((XrLirArrayOperation)a.index))) return false;
-    if (kind == XRT_VALUE_ARRAY_BOOL && (!xr_rbc_module_code_owner(module) || a.index > XR_LIR_ARRAY_OP_PUSH))
-        return false;
+    /* The sealed LIR receipt gives plain register lanes their exact Rune,
+     * Bool or I64 types. Raw container instructions have no such receipt. */
+    if ((kind == XRT_VALUE_ARRAY_RUNE || kind == XRT_VALUE_ARRAY_BOOL) &&
+        (!xr_rbc_module_code_owner(module) || rbc_value_code(module, function) != code ||
+         !xr_lir_compact_array_operation(kind == XRT_VALUE_ARRAY_BOOL ? XR_LIR_I1 : XR_LIR_RUNE,
+             (XrLirArrayOperation)a.index))) return false;
     if (rbc_value_module_array(module, code, function, array)) {
         if (create || a.other || a.window != UINT32_MAX || !rbc_value_scalar(code,function,a.result,XR_RBC_BITS))
             return false;

@@ -1,10 +1,72 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Exact type failures and constant keys retain their original item ordinals. */
 #include "hir/xhir_collection.h"
+#include "xir/xxir_implementation.h"
+static void array_interface_candidates(const XrXirCompileContext *compile) {
+    XrXirNominalIdentity classes[3]={{.kind=XR_XIR_NOMINAL_CLASS},{.kind=XR_XIR_NOMINAL_CLASS},
+        {.kind=XR_XIR_NOMINAL_CLASS}};
+    XrXirNominalTable nominals={.identities=classes,.count=3};
+    XrXirTypeNode nodes[3]={0};
+    XrHirCollectionEntry entries[4]={0};
+    for(uint32_t n=0;n<3;++n) {
+        nodes[n]=(XrXirTypeNode){.kind=XR_XIR_TYPE_NOMINAL,.nominal={.declaration=n}};
+        entries[n].value=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+n);
+    }
+    entries[3]=entries[1];
+    XrXirInterfaceDeclaration declarations[2]={0};
+    XrXirInterfaceTable interfaces={.declarations=declarations,.count=2};
+    XrXirTypes types={.nodes=nodes,.count=3,.nominals=&nominals,.interfaces=&interfaces};
+    XrXirImplementation records[]={
+        {.nominal_declaration=1,.interface={.declaration=1}},
+        {.nominal_declaration=0,.interface={.declaration=0}},
+        {.nominal_declaration=0,.interface={.declaration=1}},
+        {.nominal_declaration=1,.interface={.declaration=0}},
+        {.nominal_declaration=2,.interface={.declaration=1}}};
+    struct XrXirImplementationTable witnesses={.records=records,.count=5};
+    XrHirCollectionInput input={.kind=XR_HIR_COLLECTION_ARRAY,.entries=entries,.count=2};
+    XrHirArrayInterface shared={.declaration=99};
+    CHECK(xr_hir_array_shared_interface(compile,&types,&witnesses,&input,NULL,&shared)==XR_XIR_OK && !shared.declaration && !shared.implementations);
+    input.count=4;
+    witnesses.count=4;
+    CHECK(xr_hir_array_shared_interface(compile,&types,&witnesses,&input,NULL,&shared)==XR_XIR_OK && !shared.declaration && !shared.implementations);
+    witnesses.count=5;
+    size_t bytes=physical_bytes,live=physical_live,first=physical_attempts;
+    Cancel cancellation={0,SIZE_MAX};
+    XrCompileRequestOptions options={.cancel_poll=cancel,.cancel_context=&cancellation};
+    XrCompileRequestControl control={0};
+    CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
+    CHECK(xr_hir_array_shared_interface(compile,&types,&witnesses,&input,&control,&shared)==XR_XIR_OK && shared.declaration==2);
+    CHECK(shared.count==3 && shared.implementations[0]==0 && shared.implementations[1]==2 && shared.implementations[2]==4);
+    CHECK(shared.ordinals[0]==1 && shared.ordinals[1]==0 && shared.ordinals[2]==2 && shared.ordinals[3]==0);
+    xr_hir_array_interface_free(&shared);
+    size_t sites=physical_attempts-first,polls=cancellation.polls;
+    CHECK(sites && polls && physical_live==live && physical_bytes==bytes);
+    shared.declaration=99;
+    for(size_t point=0;point<sites;++point) {
+        physical_fail=physical_attempts+point;
+        CHECK(xr_hir_array_shared_interface(compile,&types,&witnesses,&input,NULL,&shared)==XR_XIR_OUT_OF_MEMORY);
+        physical_fail=SIZE_MAX;
+        CHECK(shared.declaration==99 && !shared.implementations && physical_live==live && physical_bytes==bytes);
+    }
+    for(size_t point=1;point<=polls;++point) {
+        cancellation=(Cancel){0,point};control=(XrCompileRequestControl){0};
+        CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
+        CHECK(xr_hir_array_shared_interface(compile,&types,&witnesses,&input,&control,&shared)==XR_XIR_CANCELLED);
+        CHECK(shared.declaration==99 && !shared.implementations && physical_live==live && physical_bytes==bytes);
+    }
+    declarations[1].exported=1;
+    CHECK(xr_hir_array_shared_interface(compile,&types,&witnesses,&input,NULL,&shared)==XR_XIR_UNSUPPORTED);
+    CHECK(shared.declaration==99 && !shared.implementations && physical_live==live && physical_bytes==bytes);
+    declarations[1].exported=0;
+    records[4].interface.declaration=2;
+    CHECK(xr_hir_array_shared_interface(compile,&types,&witnesses,&input,NULL,&shared)==XR_XIR_BAD_STRUCTURE);
+    CHECK(shared.declaration==99 && !shared.implementations && physical_live==live && physical_bytes==bytes);
+}
 static void collection_receivers(void) {
     XrCompileResourceLimits limits={XR_COMPILE_MEMORY_ORDINARY,0,false};XrCompileResources *resources=NULL;
     CHECK(xr_compile_resources_new(&limits,&resources)==XR_COMPILE_RESOURCE_OK);
     XrXirCompileContext compile={.resources=resources,.limits=xr_xir_compile_default_limits()};
+    array_interface_candidates(&compile);
     XrXirNominalVariant variants[]={{{"A",1},0,0},{{"B",1},0,0}};
     XrXirNominalIdentity identity={.module={"m",1},.name={"Choice",6},.kind=XR_XIR_NOMINAL_ENUM,.variants=variants,.variant_count=2};
     XrXirNominalTable table={.identities=&identity,.count=1};

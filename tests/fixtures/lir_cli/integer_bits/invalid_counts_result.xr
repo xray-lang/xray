@@ -1,0 +1,1 @@
+fn bad(v: i16) -> i16 { return v.popcount() }

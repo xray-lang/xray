@@ -1,0 +1,22 @@
+import {Batch, defaultsRun, read, readBatch} from "./generic-forward"
+
+fn verify() {
+    const saved = read<Batch>("{\"before\":true,\"items\":[{\"title\":\"江\"},{\"title\":\"河\",\"rank\":9007199254740993,\"skip\":1},{\"title\":\"川\"}],\"extra\":[{\"title\":\"海\"},{\"title\":\"湖\"}],\"tail\":6,\"after\":null}", JSON.UnknownFields.Ignore)
+    print(saved.rest.keys()[0], saved.rest.keys()[1])
+    // Check row order within each array without imposing order between siblings.
+    const first = saved.value.items[0].rank
+    const other = saved.value.extra![0].rank
+    assert(first != other && first + other == 4)
+    print(saved.value.items[0].title, saved.value.items[2].rank == first + 1)
+    print(saved.value.items[1].title, saved.value.items[1].rank)
+    print(saved.value.extra![0].title, saved.value.extra![1].rank == other + 1)
+    print(defaultsRun())
+    const empty = readBatch("{\"items\":[],\"extra\":null,\"tail\":7}")
+    print(len(empty.value.items), empty.value.extra == null, len(empty.rest))
+    const omitted = readBatch("{\"tail\":9,\"trace\":1}")
+    print(omitted.value.items[0].title, omitted.value.extra == null)
+    print(omitted.rest.keys()[0], defaultsRun())
+    print(saved.value.items[0].rank == first, saved.value.tail)
+}
+
+verify()

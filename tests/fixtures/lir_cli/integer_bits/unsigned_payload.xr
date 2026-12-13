@@ -1,0 +1,23 @@
+enum Reading {
+    Empty,
+    Value { sample: u16 },
+}
+
+fn make(x: u16) -> Reading { return Reading.Value { sample: x } }
+fn read(value: Reading) -> u16 {
+    return match (value) {
+        Reading.Empty => 0,
+        Reading.Value { sample } => sample,
+    }
+}
+fn width(value: u16 | u32) -> i64 {
+    return match (value) {
+        is u16 => 16,
+        is u32 => 32,
+    }
+}
+fn show(x: u16, y: u32) {
+    print(read(Reading.Empty), read(make(x)), width(x), width(y))
+}
+show(65535, 65535)
+show(32768, 32768)

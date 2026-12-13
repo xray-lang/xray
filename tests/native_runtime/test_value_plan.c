@@ -10,6 +10,7 @@
  *   Source descriptions retire independently; retained metadata, payload owners
  *   and code providers each finish only after their actual last reference.
  */
+#include "../native_runtime/proven_rejection.h"
 #include "runtime/native/xnative_value_plan.h"
 #include "slot_support.h"
 #include "runtime/native/xnative_value_image.h"
@@ -852,6 +853,44 @@ static void record_with_task_array(void) {
     fixture_done(&fixture);
 }
 
+static void record_with_callback_enum(void) {
+    Fixture f; fixture_init(&f, SIZE_MAX, false);
+    XrtValuePlan *integer = scalar(&f, XRT_VALUE_I64, 8, 8);
+    size_t owner = offsetof(XrtFunction, owner);
+    for (unsigned mode = 0; mode < 3; ++mode) {
+        bool mixed = mode == 2;
+        XrtValuePlan *callback = new_plan(&f, (XrtValuePlanSpec){
+            .kind=XRT_VALUE_FUNCTION, .size=sizeof(XrtFunction), .alignment=alignof(XrtFunction),
+            .owned_offsets=&owner, .owned_count=1,
+            .signature={.result=integer, .flags=mode ? XRT_VALUE_SENDABLE : 0}});
+        XrtValueSlotSpec members[] = {{.type=callback,.offset=8},{.type=integer,.offset=8+sizeof(XrtFunction)}};
+        XrtValueSumVariantSpec variants[] = {{0,0},{0,mixed ? 2u : 1u}};
+        size_t size = 8 + sizeof(XrtFunction) + (mixed ? 8 : 0);
+        XrtValuePlan *choice = sum_plan(&f, 1, 8, size, members, mixed ? 2 : 1, variants, 2, true);
+        CHECK(choice);
+        XrtValueSlotSpec field = {.type=choice,.name="action",.name_length=6};
+        XrtValuePlanSpec row = {.kind=XRT_VALUE_RECORD,.size=size,.alignment=8,
+            .fields=&field,.field_count=1,.dynamic_owners=true};
+        XrtValuePlan *record = NULL;
+        XrtBillingStats before = xrt_billing_owner_stats(f.billing);
+        if (mode == 1) {
+            OK(xrt_value_plan_new(f.billing, &row, &record));
+            alignas(8) unsigned char bytes[8+sizeof(XrtFunction)] = {2};
+            REJECT_PROVEN("a visited payload is a valid value",
+                owners_seen(record, bytes, XRT_MANAGED_ARGUMENT));
+            xrt_value_plan_drop(record);
+        } else {
+            REJECT_PROVEN("a value plan spec describes one valid layout",
+                xrt_value_plan_new(f.billing, &row, &record));
+            CHECK(!record);
+        }
+        same_bill(&f, before);
+        xrt_value_plan_drop(choice);
+        xrt_value_plan_drop(callback);
+    }
+    xrt_value_plan_drop(integer);
+    fixture_retire(&f);
+}
 static void record_with_string_array_enum(void) {
     Fixture f; fixture_init(&f, SIZE_MAX, true);
     XrtValuePlan *array = reference(&f, XRT_VALUE_ARRAY_STRING), *text = reference(&f, XRT_VALUE_STRING);
@@ -1351,13 +1390,13 @@ static void record_array_replacement_preserves_owners(void) {
     XrtManagedHeader *original = NULL, *read = NULL, *temporary = NULL;
     OK(xrt_managed_slot_borrow(f.frame, 0, &original));
     XrtValuePlan *other_plan=record_plan(&f);
-    STATUS(xrt_array_backing_inline_record_set(binding, ops, other_plan, 0, &next), XRT_MANAGED_ARGUMENT);
+    STATUS(xrt_array_backing_inline_aggregate_set(binding, ops, other_plan, 0, &next), XRT_MANAGED_ARGUMENT);
     xrt_value_plan_drop(other_plan);
     XrtBillingStats baseline = xrt_billing_owner_stats(f.billing);
-    STATUS(xrt_array_backing_inline_record_set(binding, ops, plan, -1, &next), XRT_MANAGED_BOUNDS);
-    STATUS(xrt_array_backing_inline_record_set(binding, ops, plan, 1, &next), XRT_MANAGED_BOUNDS);
+    STATUS(xrt_array_backing_inline_aggregate_set(binding, ops, plan, -1, &next), XRT_MANAGED_BOUNDS);
+    STATUS(xrt_array_backing_inline_aggregate_set(binding, ops, plan, 1, &next), XRT_MANAGED_BOUNDS);
     atomic_store(&next.right->references, INT32_MAX);
-    STATUS(xrt_array_backing_inline_record_set(binding, ops, plan, 0, &next), XRT_MANAGED_REFCOUNT);
+    STATUS(xrt_array_backing_inline_aggregate_set(binding, ops, plan, 0, &next), XRT_MANAGED_REFCOUNT);
     CHECK(xr_signed_rc_read(&next.left->references)==1);
     atomic_store(&next.right->references, 1);
     OK(xrt_managed_slot_borrow(f.frame, 1, &temporary));
@@ -1365,19 +1404,19 @@ static void record_array_replacement_preserves_owners(void) {
     same_bill(&f,baseline);
 
     xrt_billing_owner_fail_after(f.billing,0);
-    OK(xrt_array_backing_inline_record_set(binding, ops, plan, 0, &next));
+    OK(xrt_array_backing_inline_aggregate_set(binding, ops, plan, 0, &next));
     xrt_billing_owner_fail_after(f.billing,SIZE_MAX);
     OK(xrt_managed_slot_borrow(f.frame, 0, &read));
     CHECK(read==original && ((const XrtArrayBacking *)read)->length==1);
     CHECK(xr_signed_rc_read(&prior.left->references)==1 && xr_signed_rc_read(&next.left->references)==2);
     CHECK(xrt_managed_retain(original));
     xrt_billing_owner_fail_after(f.billing,0);
-    STATUS(xrt_array_backing_inline_record_set(binding, ops, plan, 0, &prior), XRT_MANAGED_OOM);
+    STATUS(xrt_array_backing_inline_aggregate_set(binding, ops, plan, 0, &prior), XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(f.billing,SIZE_MAX);
     read=NULL;
     OK(xrt_managed_slot_borrow(f.frame, 0, &read));
     CHECK(read==original);
-    OK(xrt_array_backing_inline_record_set(binding, ops, plan, 0, &prior));
+    OK(xrt_array_backing_inline_aggregate_set(binding, ops, plan, 0, &prior));
     read=NULL;
     OK(xrt_managed_slot_borrow(f.frame, 0, &read));
     CHECK(read!=original);
@@ -1513,7 +1552,15 @@ static void string_map_constructor_tuple(void) {
     fixture_done(&fixture);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
+    if (argc == 2 && rejection_probe(argv[1])) {
+        record_with_callback_enum();
+        return 1;
+    }
+#endif
+    (void)argv;
+    CHECK(argc == 1);
     raw_image_retirement(); raw_image_failures();
     empty_record_storage(); explicit_record_alignment();
     inline_frame_replacement();
@@ -1523,6 +1570,7 @@ int main(void) {
     dynamic_sum_admission(); dynamic_sum_values(); optional_dynamic_sum(); nested_dynamic_sums(); dynamic_sum_image();
     record_with_task_array();
     record_with_string_array_enum();
+    record_with_callback_enum();
     tls_context_image();
     json_scalar_image(); path_segment_array_image(); nested_array_aggregate_fields();
     record_array_replacement_preserves_owners();

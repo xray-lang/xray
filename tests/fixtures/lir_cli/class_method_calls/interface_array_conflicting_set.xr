@@ -1,0 +1,8 @@
+interface Measure { read() -> i64 }
+class A implements Measure { init() {} read() -> i64 { return 1 } }
+class B implements Measure { init() {} read() -> i64 { return 2 } }
+class C implements Measure { init() {} read() -> i64 { return 3 } }
+var first = [B(), A()]
+var second = [A(), C()]
+print(first[0].read())
+print(second[1].read())

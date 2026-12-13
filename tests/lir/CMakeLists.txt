@@ -394,6 +394,10 @@ foreach(catalog_group IN ITEMS root record_map_calls ordinary_bool_map ordinary_
         # Cold typed readers and derived classes build large MSVC translation units.
         set_tests_properties(test_lir_catalog_${catalog_group} PROPERTIES PROCESSORS 2)
     endif()
+    if(MSVC AND catalog_group STREQUAL "json_indexed_nested_array_field")
+        # The sequential native builds for scalar and record rows take about 103s.
+        set_tests_properties(test_lir_catalog_${catalog_group} PROPERTIES COST 103)
+    endif()
     set_tests_properties(test_lir_catalog_${catalog_group} PROPERTIES
         LABELS "unit;lir;vm;native;module" TIMEOUT ${catalog_timeout})
 endforeach()
@@ -444,6 +448,12 @@ add_test(NAME test_lir_cli_net_task_transfer
         --output ${PROJECT_BINARY_DIR}/lir-cli-net-task-transfer)
 set_tests_properties(test_lir_cli_net_task_transfer PROPERTIES TIMEOUT 480 PROCESSORS 2
     LABELS "cli;lir;native;concurrency;ownership;net")
+add_test(NAME test_lir_cli_http2_duplex COMMAND ${XRAY_PYTHON}
+    "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_http2_duplex.py" $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
+set_tests_properties(test_lir_cli_http2_duplex PROPERTIES TIMEOUT 100 LABELS "lir;vm;native;net")
+add_test(NAME test_lir_cli_ws_frames COMMAND ${XRAY_PYTHON}
+    "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_ws_frames.py" $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
+set_tests_properties(test_lir_cli_ws_frames PROPERTIES TIMEOUT 100 LABELS "lir;vm;native;net")
 if(TARGET xray_native_tls_sdk)
     set(tls_identity_driver $<TARGET_FILE:test_os_tls_client>)
     add_test(NAME test_lir_cli_http2_request COMMAND ${XRAY_PYTHON}
@@ -465,6 +475,34 @@ set_tests_properties(test_lir_cli_net_tls_checked PROPERTIES LABELS "unit;lir;vm
 add_test(NAME test_lir_cli_sync_slot COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_sync_slot.py"
     $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
 set_tests_properties(test_lir_cli_sync_slot PROPERTIES LABELS "lir;vm;native;ownership;concurrency" TIMEOUT 60)
+add_test(NAME test_lir_cli_type_reexports COMMAND ${XRAY_PYTHON}
+    "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_type_reexports.py" $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
+set_tests_properties(test_lir_cli_type_reexports PROPERTIES LABELS "lir;hir;vm;native;module" TIMEOUT 90)
+set(stdlib_products "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_stdlib_products.py")
+add_test(NAME test_lir_cli_record_array_products COMMAND ${XRAY_PYTHON} "${stdlib_products}"
+    $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}" record_arrays)
+set_tests_properties(test_lir_cli_record_array_products PROPERTIES LABELS "lir;vm;native;stdlib;ownership" TIMEOUT 90)
+add_test(NAME test_lir_cli_sync_products COMMAND ${XRAY_PYTHON} "${stdlib_products}"
+    $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}" sync)
+set_tests_properties(test_lir_cli_sync_products PROPERTIES LABELS "lir;vm;native;concurrency" TIMEOUT 90)
+add_test(NAME test_lir_cli_parallel_batches COMMAND ${XRAY_PYTHON} "${stdlib_products}"
+    $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}" parallel)
+set_tests_properties(test_lir_cli_parallel_batches PROPERTIES LABELS "lir;vm;native;concurrency" TIMEOUT 90)
+add_test(NAME test_lir_cli_sys_products COMMAND ${XRAY_PYTHON} "${stdlib_products}"
+    $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}" sys)
+set_tests_properties(test_lir_cli_sys_products PROPERTIES LABELS "lir;vm;native;stdlib;concurrency" TIMEOUT 90)
+add_test(NAME test_lir_cli_stdlib_products COMMAND ${XRAY_PYTHON} "${stdlib_products}"
+    $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}" portable)
+set_tests_properties(test_lir_cli_stdlib_products PROPERTIES LABELS "lir;vm;native;stdlib" TIMEOUT 180)
+add_test(NAME test_lir_cli_standard_streams COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_standard_streams.py"
+    $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
+set_tests_properties(test_lir_cli_standard_streams PROPERTIES LABELS "lir;vm;native;stdlib;host" TIMEOUT 120)
+if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Darwin" OR
+   (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND XR_XIR_POSIX_SDK_ARCHITECTURE))
+    add_test(NAME test_lir_cli_io_path_products COMMAND ${XRAY_PYTHON} "${stdlib_products}"
+        $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}" temp)
+    set_tests_properties(test_lir_cli_io_path_products PROPERTIES LABELS "lir;vm;native;stdlib;host" TIMEOUT 90)
+endif()
 add_test(NAME lir_class_union_is COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_class_union_is.py"
     --vm-driver $<TARGET_FILE:lir_vm_run> --source-driver $<TARGET_FILE:lir_c_run>
     --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"
@@ -558,6 +596,17 @@ add_test(NAME lir_recursive_enum_class_leaf COMMAND ${XRAY_PYTHON} "${CMAKE_CURR
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
     --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/recursive-enum-class-leaf" ${lir_c_native_options})
 set_tests_properties(lir_recursive_enum_class_leaf PROPERTIES LABELS "unit;lir;vm;native;ownership" TIMEOUT 120)
+add_test(NAME lir_enum_class_array COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_sum_types.py"
+    --vm-driver $<TARGET_FILE:lir_vm_run> --source-driver $<TARGET_FILE:lir_c_run>
+    --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"
+    --include "${PROJECT_SOURCE_DIR}/include" --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
+    --program tests/lir/programs/enum-class-array.xr
+    --expect "17,module,2,local-changed,23,4,local-changed,23,empty,local-last,17,module,empty"
+    --c-contains "xrt_native_array_inline_aggregate_append,xrt_module_copy"
+    --command-timeout 30
+    --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
+    --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/enum-class-array" ${lir_c_native_options})
+set_tests_properties(lir_enum_class_array PROPERTIES LABELS "unit;lir;vm;native;ownership" TIMEOUT 120)
 add_test(NAME lir_recursive_enum_class_array COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_sum_types.py"
     --vm-driver $<TARGET_FILE:lir_vm_run> --source-driver $<TARGET_FILE:lir_c_run>
     --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"
@@ -625,11 +674,19 @@ add_test(NAME lir_sum_layout COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
     --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/sum-layout" ${lir_c_native_options})
 set_tests_properties(lir_sum_layout PROPERTIES LABELS "unit;lir;native" TIMEOUT 180)
+add_test(NAME lir_sum_u16 COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_sum_types.py"
+    --vm-driver $<TARGET_FILE:lir_vm_run> --source-driver $<TARGET_FILE:lir_c_run>
+    --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"
+    --include "${PROJECT_SOURCE_DIR}/include" --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
+    --program tests/lir/programs/sum-carrier-gate.xr --expect "0"
+    --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
+    --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/sum-u16" ${lir_c_native_options})
+set_tests_properties(lir_sum_u16 PROPERTIES LABELS "unit;lir;native" TIMEOUT 180)
 add_test(NAME lir_sum_carrier_gate COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_sum_types.py"
     --vm-driver $<TARGET_FILE:lir_vm_run> --source-driver $<TARGET_FILE:lir_c_run>
     --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"
     --include "${PROJECT_SOURCE_DIR}/include" --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
-    --program tests/lir/programs/sum-carrier-gate.xr
+    --program tests/lir/programs/sum-no-carrier.xr
     --refuse "enum payload field type is not supported by LIR lowering yet"
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
     --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/sum-carrier-gate" ${lir_c_native_options})

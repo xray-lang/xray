@@ -1305,12 +1305,16 @@ static XrtManagedStatus rbc_value_replace(const XrRbcModule *module, XrRbcStack 
         return rbc_value_inline_replace(module,stack,destination,input.address);
     if (home->value_home)
         return rbc_value_dynamic_replace(module, stack, destination, output.address, input.address, copy);
+    /* Captured headers are borrowed directly from the environment. They have
+     * no frame slot to copy from, so retain through the destination home. */
     if (copy && from->parameter &&
         from->parameter<=source.activation->code->parameter_count &&
         source.activation->borrowed_parameters[from->parameter-1] &&
         xr_rbc_module_code_owner(module) &&
-        rbc_value_map(module,source.activation->code,source.value,false) &&
-        rbc_value_map(module,destination.activation->code,destination.value,true))
+        ((rbc_value_map(module,source.activation->code,source.value,false) &&
+          rbc_value_map(module,destination.activation->code,destination.value,true)) ||
+         (rbc_value_string(module,source.activation->code,source.value,false) &&
+          rbc_value_string(module,destination.activation->code,destination.value,true))))
         return rbc_value_inline_replace(module,stack,destination,input.address);
     if (copy) {
         if (home->owner_count!=1) return XRT_MANAGED_ARGUMENT;
@@ -2730,7 +2734,8 @@ static XrtManagedStatus rbc_value_host_file(const XrRbcModule *module, XrRbcStac
     RbcValueActivation *activation, XrRbcValueAccess access, uint32_t source) {
     bool path_class = access.operation == XR_RBC_VALUE_HOST_PATH_CLASS;
     bool open = path_class || access.operation == XR_RBC_VALUE_HOST_FILE_OPEN_WRITE;
-    const XrLirValueHome *home = rbc_value_home(activation->code, open ? access.result : access.source);
+    bool standard = access.operation == XR_RBC_VALUE_HOST_FILE_STANDARD;
+    const XrLirValueHome *home = rbc_value_home(activation->code, open || standard ? access.result : access.source);
     const XrtValueImageType *type = &activation->image->types[home->type - 1];
     uint32_t class_type = open ? type->nullable_element : home->type;
     XrtBoundClass binding = {0};
@@ -2738,6 +2743,13 @@ static XrtManagedStatus rbc_value_host_file(const XrRbcModule *module, XrRbcStac
     if (status == XRT_MANAGED_OK) status = stack->layout ? xrt_module_layout_class(stack->layout, class_type, &binding) :
         xrt_value_image_class(rbc_value_plan_owner(stack)->plans, class_type, &binding);
     if (status != XRT_MANAGED_OK) return status;
+    if (standard) {
+        XrRbcRegister *input = rbc_value_register(stack, activation, access.source);
+        if (!input) return XRT_MANAGED_ARGUMENT;
+        XrtManagedHeader *made = NULL;
+        status = xrt_host_file_standard(binding, xr_rbc_signed(input->bits), &made);
+        return rbc_value_store_owner(activation, home->first_owner, status, made);
+    }
     if (open) {
         const XrtStringBacking *path = NULL;
         status = rbc_value_string_borrow(activation, access.source, &path);
@@ -2775,6 +2787,13 @@ static XrtManagedStatus rbc_value_host_file(const XrRbcModule *module, XrRbcStac
         if (!output) return XRT_MANAGED_ARGUMENT;
         if (access.operation == XR_RBC_VALUE_HOST_FILE_WRITE)
             return rbc_value_host_file_write(stack, activation, access, binding, file, output, source);
+        if (access.operation == XR_RBC_VALUE_HOST_FILE_FLUSH) {
+            bool flushed;
+            XrOsIoStatus io = xrt_host_file_flush(binding, file, &flushed, source);
+            if (io != XR_OS_IO_OK) return rbc_host_file_failure(io, source);
+            output->bits = flushed;
+            return XRT_MANAGED_OK;
+        }
         bool closed;
         status = xrt_host_file_close(binding, file, &closed);
         if (status == XRT_MANAGED_OK) output->bits = closed;
@@ -3933,6 +3952,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         break;
     }
     case XR_RBC_VALUE_HOST_FILE_OPEN_WRITE:
+    case XR_RBC_VALUE_HOST_FILE_STANDARD:
+    case XR_RBC_VALUE_HOST_FILE_FLUSH:
     case XR_RBC_VALUE_HOST_FILE_CLOSE:
     case XR_RBC_VALUE_HOST_FILE_WRITE:
     case XR_RBC_VALUE_HOST_PATH_CLASS:

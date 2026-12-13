@@ -1,4 +1,38 @@
 {
+  "callback_after_nullable": {
+    "exit": 0,
+    "stdout": "0 -1\n42 -99\n-42 -1\n",
+    "stderr": ""
+  },
+  "callback_mixed": {
+    "exit": 0,
+    "stdout": "53 33\n11 -8\n0 255\n-2.5 1.25\n",
+    "stderr": ""
+  },
+  "callback_mixed_mismatch": {
+    "source_error": ":3:13: error: callback argument requires exact shape and an admitted advertised bound"
+  },
+  "callback_parameters": {
+    "exit": 0,
+    "stdout": "42 -1 0\n-42 -1\n19 -8 22\n11 -1 -1\n0\n-9\n2\n-9\n4\n-9\n",
+    "stderr": ""
+  },
+  "callback_parameters_mismatch": {
+    "source_error": ":3:12: error: callback argument requires exact shape and an admitted advertised bound"
+  },
+  "callback_scalars": {
+    "exit": 0,
+    "stdout": "true true true true\n-42 255 true\n4294967295 18446744073709551615\n1.25 2.125 a\n",
+    "stderr": ""
+  },
+  "callback_result": {
+    "exit": 0,
+    "stdout": "42 -1 -42\n0 -1\n42\n0\n-9\n2\n-9\n4\n-9\n",
+    "stderr": ""
+  },
+  "callback_result_mismatch": {
+    "source_error": ":3:12: error: callback argument requires exact shape and an admitted advertised bound"
+  },
   "roundtrip": {
     "exit": 0,
     "stdout": "7\n0\n1\n-29\n",

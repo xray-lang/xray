@@ -1,0 +1,9 @@
+fn both(a: ref Array<rune>, b: ref Array<rune>) {
+    a.push('K')
+    b[0] = 'L'
+}
+fn bad() {
+    var values: Array<rune> = ['a']
+    both(ref values, ref values)
+}
+bad()

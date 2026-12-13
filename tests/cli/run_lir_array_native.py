@@ -38,7 +38,7 @@ def main() -> None:
              "callable_local_class_ref", "class_local_ref", "class_local_ref_yield", "class_local_ref_yield_helper", "class_local_ref_cancel",
              "panic_class_local_ref_yield", "class_state_ref", "class_state_ref_caller_yield", "panic_class_state_ref_bounds",
              "values", "strings", "imports", "conditional", "class_constructor_array_field", "class_recursive_snapshot", "class_recursive_sum", "array_class_elements", "bool_values",
-             "array_record_owners", "array_recursive_sum_elements", "array_sum_elements", "array_sum_push",
+             "record_array_push", "reject_bool", "module_compact_arrays", "reject_bool_ref_replace", "array_record_owners", "array_recursive_sum_elements", "array_sum_elements", "array_sum_push",
              "array_enum_matrix",
              "byte_copy_before_write", "byte_bulk_append", "byte_repeat_from", "byte_repeat_field", "panic_byte_repeat_field_range",
              "class_byte_array_field", "record_byte_array_field", "class_readonly_scalar_array_field", "class_mutable_f64_array_field", "class_owned_class_field", "class_scalar_field", "class_i64_ref_call", "panic_class_i64_ref_call", "large", "large_string",
@@ -71,6 +71,12 @@ def main() -> None:
              "map_key_mutation", "map_borrowed_literal_key",
              "set_values", "yaml_typed_values", "yaml_stringify_values", "yaml_parse_values", "xml_report_roundtrip")
     rejected_sources = {
+        "reject_record_push_read": b"value mutation requires a mutable named root",
+        "reject_record_push_const": b"field access is not permitted",
+        "reject_record_push_type": b"expression cannot satisfy its declared type",
+        "reject_module_bool_write": b"value mutation requires a mutable named root",
+        "reject_module_bool_ref": b"ref argument requires a mutable stored binding",
+        "reject_module_rune_as_u32": b"expression cannot satisfy its declared type",
         "reject_repeat_mutable": b"fixed array length must be a constant integer",
         "reject_repeat_zero": b"fixed array length must be a constant integer",
         "reject_repeat_limit": b"fixed array length must be a constant integer",
@@ -150,8 +156,6 @@ def main() -> None:
         "reject_array_move_suspending_call": b"Array move without one local Cell initializer or consuming Array call",
         "reject_array_move_observed_source": b"Array move requires a local Cell without observed identity",
         "reject_array_move_observed_target": b"Array move requires a local Cell without observed identity",
-        "reject_bool": b"module slot payload type is not supported",
-        "reject_bool_ref_replace": b"ref Array<bool> parameter is not supported by LIR lowering yet",
         "reject_function_reassign": b"owned mutable function binding extent",
         "reject_function_alias": b"FUNCTION_REF captured physical binding transport",
         "reject_function_ref": b"COPY is not supported",
@@ -252,6 +256,12 @@ def main() -> None:
         if name in ("class_state_ref", "class_state_ref_caller_yield", "panic_class_state_ref_bounds"):
             assert re.search(r"\bXrtPlace p\d+\b", generated_text), name
             assert ".external=&xrl_array_binding" in generated_text, name
+        if name == "module_compact_arrays":
+            assert ".external=&xrl_array_binding" in generated_text
+            for kind in ("BOOL", "RUNE"):
+                for operation in ("SET", "PUSH"):
+                    assert re.search(r"xrt_native_array_update_place\(\w+, XRT_BACKING_ARRAY_" + kind +
+                                     r", [^\n]*XRT_ARRAY_UPDATE_" + operation, generated_text), (kind, operation)
         if name in ("byte_repeat_field", "panic_byte_repeat_field_range"):
             assert "xrt_native_class_array_field_repeat_bytes(" in generated_text
         if name == "byte_repeat_field":

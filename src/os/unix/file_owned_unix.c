@@ -8,9 +8,8 @@
  */
 #include "../os_file_owned.h"
 #include "../file_metadata_path.inc.h"
-#if !defined(XR_OS_MACOS)
 #include "xpipe_guard.inc.h"
-#endif
+#include <stdio.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <poll.h>
@@ -63,9 +62,9 @@ static bool owned_file_stream(int descriptor) {
 
 /* A stream transfer waits for a peer unless the descriptor is ready now. A
  * device poll cannot judge (POLLNVAL) counts as not ready. */
-static XrOsBlockingWait owned_file_transfer_wait(const OwnedFileState *file, short ready) {
-    if (!file->stream) return XR_OS_WAIT_STORAGE;
-    struct pollfd probe = {.fd=file->descriptor, .events=ready};
+static XrOsBlockingWait owned_file_transfer_wait(int descriptor, bool stream, short ready) {
+    if (!stream) return XR_OS_WAIT_STORAGE;
+    struct pollfd probe = {.fd=descriptor, .events=ready};
     int count;
     do { count = poll(&probe, 1, 0); } while (count < 0 && errno == EINTR);
     return count == 1 && !(probe.revents & POLLNVAL) ? XR_OS_WAIT_STORAGE : XR_OS_WAIT_PEER;
@@ -153,7 +152,7 @@ XR_FUNC XrOsIoStatus xr_os_io_file_read_observed(XrOsFileOwner *owner, uint8_t *
     size_t requested = capacity < limit ? capacity : limit;
     int descriptor = file->descriptor;
     owner->busy = true;
-    if (observer) observer->begin(observer->context, owned_file_transfer_wait(file, POLLIN));
+    if (observer) observer->begin(observer->context, owned_file_transfer_wait(descriptor, file->stream, POLLIN));
     ssize_t count;
     int error;
     do {
@@ -205,7 +204,7 @@ XR_FUNC XrOsIoStatus xr_os_io_file_write_observed(XrOsFileOwner *owner, const ui
         owner->busy = false;
         return owned_file_transfer_error(error);
     }
-    if (observer) observer->begin(observer->context, owned_file_transfer_wait(file, POLLOUT));
+    if (observer) observer->begin(observer->context, owned_file_transfer_wait(descriptor, file->stream, POLLOUT));
     ssize_t count;
     do {
         count = write(descriptor, bytes, requested);
@@ -227,6 +226,52 @@ XR_FUNC XrOsIoStatus xr_os_io_file_write_sync(XrOsFileOwner *owner, const uint8_
     size_t length, size_t *written) {
     return xr_os_io_file_write_observed(owner, bytes, length, written, NULL);
 }
+
+/* Borrowed output descriptors cannot have their signal policy changed.
+ * Match native output's per-call containment and standalone SIGPIPE policy. */
+static XrOsIoStatus standard_stream_transfer(int stream, uint8_t *input, const uint8_t *output,
+    size_t length, size_t *actual, const XrOsBlockingObserver *observer) {
+    const int descriptor = stream == 0 ? STDIN_FILENO : stream == 1 ? STDOUT_FILENO : STDERR_FILENO;
+    const size_t limit = owned_file_transfer_limit();
+    size_t requested = length < limit ? length : limit;
+    XrOsPipeGuard guard;
+    int error = output ? xr_os_pipe_guard_begin(&guard) : 0;
+    if (error) return owned_file_transfer_error(error);
+    if (observer) observer->begin(observer->context, owned_file_transfer_wait(descriptor,
+        owned_file_stream(descriptor), output ? POLLOUT : POLLIN));
+    ssize_t count;
+    do {
+        count = output ? write(descriptor, output, requested) : read(descriptor, input, requested);
+        error = count < 0 ? errno : 0;
+    } while (error == EINTR);
+    if (observer) observer->end(observer->context);
+    if (output) {
+        int retired = xr_os_pipe_guard_end(&guard, error == EPIPE);
+        if (!count) error = retired;
+    }
+    if (error) return owned_file_transfer_error(error);
+    *actual = (size_t)count;
+    return XR_OS_IO_OK;
+}
+
+static XrOsIoStatus standard_stream_flush(int stream, const XrOsBlockingObserver *observer) {
+    XrOsPipeGuard guard;
+    int error = xr_os_pipe_guard_begin(&guard);
+    if (error) return owned_file_transfer_error(error);
+    if (observer) {
+        int descriptor = stream == 1 ? STDOUT_FILENO : STDERR_FILENO;
+        observer->begin(observer->context, owned_file_transfer_wait(descriptor, owned_file_stream(descriptor), POLLOUT));
+    }
+    errno = 0;
+    int result = fflush(stream == 1 ? stdout : stderr);
+    error = result ? errno : 0;
+    if (observer) observer->end(observer->context);
+    int retired = xr_os_pipe_guard_end(&guard, error == EPIPE);
+    if (result) return owned_file_transfer_error(error);
+    return retired ? owned_file_transfer_error(retired) : XR_OS_IO_OK;
+}
+
+#include "../file_standard.inc.c"
 
 XR_FUNC XrOsIoStatus xr_os_io_file_close_sync(XrOsFileOwner *owner, bool *closed) {
     if (!owner || owner->busy || !closed) return XR_OS_IO_BAD_ARGUMENT;

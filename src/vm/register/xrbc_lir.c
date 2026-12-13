@@ -305,13 +305,16 @@ static bool rbc_lir_jump(RbcLirCompiler *c, uint32_t target) {
 }
 
 static bool rbc_lir_unsigned_scalar(XrLirType type) {
-    return type == XR_LIR_U8 || type == XR_LIR_U32 || type == XR_LIR_U64;
+    return type >= XR_LIR_U8 && type <= XR_LIR_U64;
 }
 static bool rbc_lir_scalar(XrLirType type) {
     // Slot transport carries the exact scalar bits. Operation admission remains separate.
     return type == XR_LIR_I64 || rbc_lir_unsigned_scalar(type) || type == XR_LIR_I1 ||
         type == XR_LIR_F64 || type == XR_LIR_I8 || type == XR_LIR_I16 || type == XR_LIR_I32 ||
         type == XR_LIR_F32 || type == XR_LIR_RUNE;
+}
+static bool rbc_lir_captured_scalar(XrLirType type) {
+    return type != XR_LIR_U16 && type != XR_LIR_U32 && rbc_lir_scalar(type);
 }
 
 static bool rbc_lir_callable_type(const XrLirModule *module, XrLirType type) {
@@ -371,11 +374,9 @@ static bool rbc_lir_unsigned_operation(const XrLirModule *input, XrLirFunction f
     case XR_LIR_NEG:
         return i->type == XR_LIR_U64 || i->type == XR_LIR_U8;
     case XR_LIR_BIT_AND: case XR_LIR_BIT_OR: case XR_LIR_BIT_XOR:
-    case XR_LIR_SHL: case XR_LIR_SHR: return true;
+    case XR_LIR_SHL: case XR_LIR_SHR: case XR_LIR_INTCAST: case XR_LIR_ITOF: return true;
     case XR_LIR_ICMP: return rbc_lir_unsigned_scalar(source) ||
         i->predicate == XR_LIR_EQ || i->predicate == XR_LIR_NE;
-    case XR_LIR_INTCAST: return (i->type == XR_LIR_I64 || rbc_lir_unsigned_scalar(i->type)) &&
-        (source == XR_LIR_I64 || rbc_lir_unsigned_scalar(source));
     default: return false;
     }
 }
@@ -640,9 +641,9 @@ static bool rbc_lir_admit(const XrLirModule *input, XrLirFunction f,
     XrLirClosureTarget closure = {0};
     if (xr_lir_closure_target_view(input, f, &closure) == XR_LIR_OK)
         for (uint32_t p = 0; p < closure.capture_count; ++p)
-            if ((!rbc_lir_scalar(v->parameter_types[p]) || v->parameter_types[p] == XR_LIR_U32) &&
+            if (!rbc_lir_captured_scalar(v->parameter_types[p]) &&
                 v->parameter_types[p] != XR_LIR_I64_CELL && v->parameter_types[p] != XR_LIR_ATOMIC_I64 &&
-                v->parameter_types[p] != XR_LIR_MAP_STRING_I64 &&
+                v->parameter_types[p] != XR_LIR_MAP_STRING_I64 && v->parameter_types[p] != XR_LIR_STRING &&
                 !xr_lir_json_scalar_type(input, v->parameter_types[p]) &&
                 !rbc_lir_captured_cell(input, v->parameter_types[p]) && !rbc_lir_callable_type(input, v->parameter_types[p])) {
                 rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED,
@@ -694,7 +695,7 @@ static bool rbc_lir_admit(const XrLirModule *input, XrLirFunction f,
                 (!xr_lir_channel_endpoint(shape.payload) && !xr_lir_atomic_handle(shape.payload) && shape.payload != XR_LIR_STRING && shape.payload != XR_LIR_ARRAY &&
                  shape.payload != XR_LIR_MAP_STRING_I64 && shape.payload != XR_LIR_MAP_STRING_STRING &&
                  shape.payload != XR_LIR_SET_I64 &&
-                 (!rbc_lir_scalar(shape.payload) || shape.payload == XR_LIR_U32) && shape.payload != XR_LIR_UNIT &&
+                 !rbc_lir_scalar(shape.payload) && shape.payload != XR_LIR_UNIT &&
                  !rbc_lir_aggregate_type(input,shape.payload) && !rbc_lir_inline_type(input,shape.payload) &&
                  !rbc_lir_callable_type(input,shape.payload))) {
                 rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED, "module reference has no bytecode element implementation", (XrLirSource){0});
@@ -727,6 +728,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         i->op == XR_LIR_UNCAUGHT_ERROR || i->op == XR_LIR_REPLACED_ERROR_ENTER ||
         (i->op == XR_LIR_FAIL_DOUBLE && i->bits) || i->op == XR_LIR_PANIC_INFO_REPLACED_ERROR ||
         i->op == XR_LIR_HOST_FILE_OPEN_WRITE || i->op == XR_LIR_HOST_FILE_CLOSE || i->op == XR_LIR_HOST_FILE_WRITE ||
+        i->op == XR_LIR_HOST_FILE_STANDARD || i->op == XR_LIR_HOST_FILE_FLUSH ||
         i->op == XR_LIR_HOST_PATH_CLASS || i->op == XR_LIR_HOST_FILE_READ || i->op == XR_LIR_HOST_OPTIONAL_STRING_QUERY ||
         i->op == XR_LIR_HOST_PROCESS_EXIT || i->op == XR_LIR_HOST_PROCESS_SIGNAL ||
         i->op == XR_LIR_HOST_EXEC_SHELL_SPAWN || i->op == XR_LIR_HOST_PROCESS_SPAWN ||
@@ -836,10 +838,11 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
             !xr_lir_callable_accepts(input, i->type, target.callable)) return false;
         if (i->bits==XR_LIR_CLOSURE_OWNED && target.state_capture) return false;
         for (uint32_t p = 0; p < target.capture_count; ++p)
-            if ((!rbc_lir_scalar(callee.parameter_types[p]) || callee.parameter_types[p] == XR_LIR_U32) &&
+            if (!rbc_lir_captured_scalar(callee.parameter_types[p]) &&
                 !rbc_lir_captured_cell(input,callee.parameter_types[p]) &&
                 !rbc_lir_callable_type(input,callee.parameter_types[p]) &&
                 !(i->bits == XR_LIR_CLOSURE_OWNED && (callee.parameter_types[p] == XR_LIR_MAP_STRING_I64 ||
+                    callee.parameter_types[p] == XR_LIR_STRING ||
                     callee.parameter_types[p] == XR_LIR_ATOMIC_I64 || xr_lir_json_scalar_type(input, callee.parameter_types[p]))) &&
                 (i->bits != XR_LIR_CLOSURE_FRAME || callee.parameter_types[p] != XR_LIR_I64_CELL)) return false;
         return true;
@@ -875,11 +878,12 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     case XR_LIR_SUM_NEW: case XR_LIR_SUM_TAG: case XR_LIR_SUM_GET: case XR_LIR_SUM_TAKE: case XR_LIR_SUM_WIDEN:
     case XR_LIR_FIXED_ARRAY_NEW: case XR_LIR_FIXED_ARRAY_GET:
     case XR_LIR_FIXED_ARRAY_UPDATE:
+    case XR_LIR_RUNE_IS_LETTER:
     case XR_LIR_RUNE_FROM_I64: case XR_LIR_RUNE_ORDINAL: case XR_LIR_RUNE_IS_WHITESPACE:
     case XR_LIR_CONST: case XR_LIR_ADD: case XR_LIR_SUB: case XR_LIR_MUL:
     case XR_LIR_BIT_AND: case XR_LIR_BIT_OR: case XR_LIR_BIT_XOR:
     case XR_LIR_SHL: case XR_LIR_SHR:
-    case XR_LIR_NEG: case XR_LIR_DIV: case XR_LIR_REM: case XR_LIR_ICMP:
+    case XR_LIR_NEG: case XR_LIR_DIV: case XR_LIR_REM: case XR_LIR_ICMP: case XR_LIR_INTCAST:
     case XR_LIR_CALL: case XR_LIR_BR: case XR_LIR_CONDBR: case XR_LIR_RET:
     case XR_LIR_ARITHMETIC_PANIC:
     case XR_LIR_FAIL_STATUS: case XR_LIR_FAIL_BR: case XR_LIR_FAIL_RETURN: case XR_LIR_FAIL_DOUBLE:
@@ -896,34 +900,29 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     case XR_LIR_I64_TRY_PARSE: case XR_LIR_F64_TRY_PARSE: case XR_LIR_BOOL_TRY_PARSE:
     case XR_LIR_ASSERT_CONDITION: case XR_LIR_HOST_PATH_BOOL:
         return true;
-    case XR_LIR_INTCAST: {
+    case XR_LIR_FNEG: case XR_LIR_FCAST: {
         XrLirType source = XR_LIR_TYPE_INVALID;
-        return (i->type == XR_LIR_I64 || rbc_lir_unsigned_scalar(i->type)) && i->operand_count == 1 &&
-            xr_lir_value_type(input, (XrLirValue){input, function.id, i->operands[0]},
-                &source) == XR_LIR_OK && (source == XR_LIR_I64 || rbc_lir_unsigned_scalar(source));
-    }
-    case XR_LIR_FNEG: {
-        XrLirType source = XR_LIR_TYPE_INVALID;
-        return i->type == XR_LIR_F64 && i->operand_count == 1 &&
-            xr_lir_value_type(input, (XrLirValue){input, function.id, i->operands[0]},
-                &source) == XR_LIR_OK && source == XR_LIR_F64;
+        if (i->operand_count != 1 || xr_lir_value_type(input,
+            (XrLirValue){input, function.id, i->operands[0]}, &source) != XR_LIR_OK) return false;
+        return (i->type == XR_LIR_F64 || i->type == XR_LIR_F32) &&
+            (source == XR_LIR_F64 || source == XR_LIR_F32) &&
+            (i->op == XR_LIR_FNEG ? source == i->type : source != i->type);
     }
     case XR_LIR_ITOF: case XR_LIR_FTOI: {
         XrLirType source = XR_LIR_TYPE_INVALID;
-        bool to_float = i->op == XR_LIR_ITOF;
-        XrLirType result_type = to_float ? XR_LIR_F64 : XR_LIR_I64;
-        XrLirType operand_type = to_float ? XR_LIR_I64 : XR_LIR_F64;
-        return i->type == result_type && i->operand_count == 1 &&
-            xr_lir_value_type(input, (XrLirValue){input, function.id, i->operands[0]},
-                &source) == XR_LIR_OK && source == operand_type;
+        if (i->operand_count != 1 || xr_lir_value_type(input,
+            (XrLirValue){input, function.id, i->operands[0]}, &source) != XR_LIR_OK) return false;
+        if (i->op == XR_LIR_FTOI) return i->type == XR_LIR_I64 && source == XR_LIR_F64;
+        return (i->type == XR_LIR_F32 || i->type == XR_LIR_F64) &&
+            source >= XR_LIR_I8 && source <= XR_LIR_U64;
     }
     case XR_LIR_FADD: case XR_LIR_FSUB: case XR_LIR_FMUL: case XR_LIR_FDIV: case XR_LIR_FCMP: {
         XrLirType left=XR_LIR_TYPE_INVALID,right=XR_LIR_TYPE_INVALID;
-        XrLirType result_type = i->op == XR_LIR_FCMP ? XR_LIR_I1 : XR_LIR_F64;
-        return i->operand_count==2 && i->type==result_type &&
+        return i->operand_count==2 &&
             xr_lir_value_type(input,(XrLirValue){input,function.id,i->operands[0]},&left)==XR_LIR_OK &&
             xr_lir_value_type(input,(XrLirValue){input,function.id,i->operands[1]},&right)==XR_LIR_OK &&
-            left==XR_LIR_F64 && right==XR_LIR_F64;
+            (left==XR_LIR_F32 || left==XR_LIR_F64) && left==right &&
+            i->type==(i->op==XR_LIR_FCMP ? XR_LIR_I1 : left);
     }
     default: return false;
     }
@@ -2066,17 +2065,46 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         return rbc_lir_emit(c, XR_RBC_MOV, result, c->slots[i->operands[0]], 0, 0);
     case XR_LIR_SHL: case XR_LIR_SHR:
         return rbc_lir_shift(c, i, result);
-    case XR_LIR_INTCAST:
-        return rbc_lir_normalize(c, i->type, result, c->slots[i->operands[0]]);
+    case XR_LIR_INTCAST: {
+        /* Widen a signed source from its own sign bit before taking the
+         * low bits of a wider unsigned destination. A full slot needs no mask. */
+        XrLirType source = rbc_lir_value_type(c, i->operands[0]);
+        uint32_t input = c->slots[i->operands[0]];
+        unsigned width = rbc_lir_lane_width(i->type);
+        if (source >= XR_LIR_I8 && source <= XR_LIR_I32 &&
+            (!width || width > rbc_lir_lane_width(source))) {
+            if (!rbc_lir_normalize(c, source, result, input)) return false;
+            if (!width || i->type <= XR_LIR_I64) return true;
+            input = result;
+        }
+        return rbc_lir_normalize(c, i->type, result, input);
+    }
+    case XR_LIR_RUNE_IS_LETTER:
+        return rbc_lir_emit(c, XR_RBC_RUNE_IS_LETTER, result, c->slots[i->operands[0]], 0, 0);
     case XR_LIR_RUNE_IS_WHITESPACE:
         return rbc_lir_emit(c, XR_RBC_RUNE_IS_WHITESPACE, result, c->slots[i->operands[0]], 0, 0);
     case XR_LIR_RUNE_FROM_I64:
         return rbc_lir_emit(c, XR_RBC_RUNE_FROM_I64, result, c->slots[i->operands[0]], 0, 0);
     case XR_LIR_RUNE_ORDINAL:
         return rbc_lir_emit(c, XR_RBC_MOV, result, c->slots[i->operands[0]], 0, 0);
-    case XR_LIR_ITOF: case XR_LIR_FTOI:
-        return rbc_lir_emit(c, i->op == XR_LIR_ITOF ? XR_RBC_ITOF : XR_RBC_FTOI,
+    case XR_LIR_FCAST:
+        return rbc_lir_emit(c, i->type == XR_LIR_F32 ? XR_RBC_F64_TO_F32 : XR_RBC_F32_TO_F64,
             result, c->slots[i->operands[0]], 0, 0);
+    case XR_LIR_ITOF: {
+        XrLirType source = rbc_lir_value_type(c, i->operands[0]);
+        uint32_t input = c->slots[i->operands[0]];
+        if (rbc_lir_lane_width(source)) {
+            if (!rbc_lir_normalize(c, source, result, input)) return false;
+            input = result;
+        }
+        /* Only U64 can exceed the positive range of a signed register. */
+        XrRbcOp op = i->type == XR_LIR_F32 ?
+            (source == XR_LIR_U64 ? XR_RBC_U64_TO_F32 : XR_RBC_I64_TO_F32) :
+            (source == XR_LIR_U64 ? XR_RBC_U64_TO_F64 : XR_RBC_ITOF);
+        return rbc_lir_emit(c, op, result, input, 0, 0);
+    }
+    case XR_LIR_FTOI:
+        return rbc_lir_emit(c, XR_RBC_FTOI, result, c->slots[i->operands[0]], 0, 0);
     case XR_LIR_CELL_NEW:
         c->cell_kinds[c->cell_count] = XR_RBC_BITS;
         return rbc_lir_emit(c, XR_RBC_MOV, result, c->slots[i->operands[0]], 0, 0) &&
@@ -2091,6 +2119,20 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
             return rbc_lir_emit(c, XR_RBC_FLEK, result, c->slots[i->operands[0]],
                 c->immediates[i->operands[1]].constant, 0);
         XrRbcOp op;
+        if (rbc_lir_value_type(c, i->operands[0]) == XR_LIR_F32) {
+            /* Reverse the already evaluated values for > and >=. Negating <=
+             * or < instead would make unordered comparisons true. */
+            bool reverse = i->predicate == XR_LIR_GT || i->predicate == XR_LIR_GE;
+            switch (i->predicate) {
+                case XR_LIR_EQ: op = XR_RBC_F32_EQ; break;
+                case XR_LIR_NE: op = XR_RBC_F32_NE; break;
+                case XR_LIR_LT: case XR_LIR_GT: op = XR_RBC_F32_LT; break;
+                case XR_LIR_LE: case XR_LIR_GE: op = XR_RBC_F32_LE; break;
+                default: return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"invalid floating predicate");
+            }
+            return rbc_lir_emit(c, op, result, c->slots[i->operands[reverse ? 1 : 0]],
+                c->slots[i->operands[reverse ? 0 : 1]], 0);
+        }
         switch (i->predicate) {
             case XR_LIR_EQ: op=XR_RBC_FEQ;break;
             case XR_LIR_NE: op=XR_RBC_FNE;break;
@@ -2243,11 +2285,11 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         case XR_LIR_DIV: op = XR_RBC_DIV; break;
         case XR_LIR_REM: op = XR_RBC_REM; break;
         case XR_LIR_NEG: op = XR_RBC_NEG; break;
-        case XR_LIR_FNEG: op = XR_RBC_FNEG; break;
-        case XR_LIR_FADD: op = XR_RBC_FADD; break;
-        case XR_LIR_FSUB: op = XR_RBC_FSUB; break;
-        case XR_LIR_FMUL: op = XR_RBC_FMUL; break;
-        case XR_LIR_FDIV: op = XR_RBC_FDIV; break;
+        case XR_LIR_FNEG: op = i->type == XR_LIR_F32 ? XR_RBC_F32_NEG : XR_RBC_FNEG; break;
+        case XR_LIR_FADD: op = i->type == XR_LIR_F32 ? XR_RBC_F32_ADD : XR_RBC_FADD; break;
+        case XR_LIR_FSUB: op = i->type == XR_LIR_F32 ? XR_RBC_F32_SUB : XR_RBC_FSUB; break;
+        case XR_LIR_FMUL: op = i->type == XR_LIR_F32 ? XR_RBC_F32_MUL : XR_RBC_FMUL; break;
+        case XR_LIR_FDIV: op = i->type == XR_LIR_F32 ? XR_RBC_F32_DIV : XR_RBC_FDIV; break;
         default: return rbc_lir_fail(c, XR_RBC_COMPILE_UNSUPPORTED, "unsupported operation");
         }
         bool wraps = i->op == XR_LIR_ADD || i->op == XR_LIR_SUB || i->op == XR_LIR_MUL ||
@@ -2634,6 +2676,8 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
                 rbc_lir_callable_type(c->input, c->view.parameter_types[p]) ?
                 (XrRbcCallableValue){XR_RBC_CALLABLE_FUNCTION,
                     c->literals->program->physical_callables[c->view.parameter_types[p] - XR_LIR_TYPE_COUNT]} :
+                c->view.parameter_types[p] == XR_LIR_STRING ?
+                (XrRbcCallableValue){XR_RBC_CALLABLE_REFERENCE, XR_RBC_STRING} :
                 c->view.parameter_types[p] == XR_LIR_MAP_STRING_I64 ?
                 (XrRbcCallableValue){XR_RBC_CALLABLE_REFERENCE, XR_RBC_MAP_STRING_I64} :
                 c->view.parameter_types[p] == XR_LIR_ATOMIC_I64 || xr_lir_json_scalar_type(c->input, c->view.parameter_types[p]) ?
@@ -3799,6 +3843,8 @@ XR_FUNC XrRbcStatus xr_rbc_program_prepare(const XrRbcProgram *p, const uint64_t
         XrLirType type = p->parameters[i];
         uint64_t bits = arguments[i];
         if ((type == XR_LIR_I1 && bits > 1) || (type == XR_LIR_U8 && bits > UINT8_MAX) ||
+            (type == XR_LIR_U16 && bits > UINT16_MAX) ||
+            (type == XR_LIR_F32 && !lir_f32_bits_valid(bits)) ||
             (type == XR_LIR_RUNE && !xr_text_rune_is_scalar(bits)))
             return XR_RBC_INVALID;
     }

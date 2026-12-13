@@ -123,7 +123,7 @@ XR_FUNC XrXirStatus xir_nominal_result_access(const XrXirCompileContext *compile
 
         /* A public signature can carry the governed UTF-8 error even when the
          * caller has no direct reference to its prelude owner. */
-        if (!xr_xir_module_imports(scope, caller->module, declaring_module) &&
+        if (!xr_xir_imports_type(scope,caller->module,declaring_module,XR_XIR_BIND_NOMINAL,declaration) &&
             !(access == XR_XIR_NOMINAL_TYPE && (xr_xir_nominal_native_utf8_error(&identity) ||
                 json_prelude_enum_type(&identity) ||
                 xir_path_prelude_type(scope, table, declaration)))) {

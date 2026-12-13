@@ -1,0 +1,12 @@
+class Destination {
+    notifications: Sender<Array<u8>>
+    init(sender: Sender<Array<u8>>) { this.notifications = sender }
+}
+
+fn exercise() {
+    const (first, inbox) = Channel<Array<u8>>(1)
+    var values = [Destination(first)]
+    values[0] = Destination(first)
+    first.close()
+}
+exercise()

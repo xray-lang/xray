@@ -160,7 +160,11 @@ static bool lower_record_edit_instruction(LowerFunction *f, uint32_t block, uint
     const XrXirInstruction *root = lower_record_path(c, source, place, path, &depth);
     if (!root) return true;
     XrLirType element = pushing ? lower_array_element(c, place->type) : XR_LIR_TYPE_INVALID;
-    if (pushing && !xr_lir_array_collection_backing(c->module, element)) return true;
+    if (pushing) {
+        bool direct = xr_lir_internal_array_family(element) != UINT32_MAX &&
+            xr_lir_record_array_field_supported(c->module, element, true);
+        if (!direct && !xr_lir_array_collection_backing(c->module, element)) return true;
+    }
     *handled = true;
     XrLirValue reference = {0}, records[LOWER_RECORD_PATH_LIMIT + 2];
     if (!lower_record_edit_read(f, block, root, &reference, &records[depth - 1])) return false;

@@ -26,7 +26,6 @@ static bool source_unwrap_value(SourceContext *ctx, AstNode *node, SourceValue n
  * data-union member the value under those layers is known to hold. */
 typedef struct SourceFact { struct SourceFact *next; SourceName *binding; uint32_t prefix; uint64_t epoch; XrXirType member; } SourceFact;
 typedef struct SourceFactEvidence { SourceName *binding; uint32_t prefix; uint64_t epoch; XrXirType member; } SourceFactEvidence;
-typedef struct SourceFactSet { SourceFactEvidence *entries; uint32_t count, capacity; } SourceFactSet;
 static void source_read_forward(SourceExpressionPlan *target,const SourceExpressionPlan *source) {
     target->read_binding=source->read_binding;target->read_declared=source->read_declared;
     target->read_prefix=source->read_prefix;target->read_claims=source->read_claims;
@@ -55,7 +54,7 @@ typedef struct SourceWriteScan {
     SourceContext *ctx;
     const char *name;
     uint32_t depth;
-    bool closure_only, inside_closure, found;
+    bool closure_only, inside_closure, found, may_write;
     bool local_storage; /* Conservative whole-region scan, including every dead branch. */
     AstNode *hidden_body;
 } SourceWriteScan;
@@ -96,6 +95,7 @@ static bool source_write_scan(AstNode *node, void *pointer) {
     case AST_ASSIGNMENT: written = node->as.assignment.name; break;
     case AST_DESTRUCTURE_ASSIGN: {
         bool writes=false;
+        if (counted) scan->may_write=true;
         if (counted && !source_tuple_assignment_writes(scan,node,&writes)) return false;
         if (writes) {scan->found=true;return true;}
         break;
@@ -107,6 +107,7 @@ static bool source_write_scan(AstNode *node, void *pointer) {
         CallExprNode *call = &node->as.call_expr;
         for (int a = 0; counted && a < call->arg_count; ++a) {
             if (!call->arg_accesses || call->arg_accesses[a]!=XR_CALL_ARG_REF) continue;
+            scan->may_write=true;
             AstNode *root=source_ref_root_syntax(scan->ctx,call->arguments[a]);
             if (scan->ctx->diagnostic.status!=XR_XIR_OK) return false;
             if (scan->local_storage && (!root || root->type!=AST_VARIABLE)) {scan->found=true;return true;}
@@ -119,6 +120,7 @@ static bool source_write_scan(AstNode *node, void *pointer) {
         const NewExprNode *call=&node->as.new_expr;
         for (int a=0;counted && !call->is_type_namespace && a<call->arg_count;++a) {
             if (!call->arg_accesses || call->arg_accesses[a]!=XR_CALL_ARG_REF) continue;
+            scan->may_write=true;
             AstNode *root=source_ref_root_syntax(scan->ctx,call->arguments[a]);
             if (scan->ctx->diagnostic.status!=XR_XIR_OK) return false;
             if (scan->local_storage && (!root || root->type!=AST_VARIABLE)) {scan->found=true;return true;}
@@ -129,7 +131,10 @@ static bool source_write_scan(AstNode *node, void *pointer) {
     }
     default: break;
     }
-    if (counted && written && source_text_same(scan->ctx, node, written, scan->name)) { scan->found = true; return true; }
+    if (counted && written) {
+        scan->may_write=true;
+        if (source_text_same(scan->ctx,node,written,scan->name)) {scan->found=true;return true;}
+    }
     bool inside = scan->inside_closure;AstNode *hidden=scan->hidden_body;
     if(scan->local_storage && (node->type==AST_FUNCTION_EXPR || node->type==AST_FUNCTION_DECL)) {
         const FunctionDeclNode *function=node->type==AST_FUNCTION_EXPR?&node->as.function_expr:&node->as.function_decl;
@@ -148,13 +153,6 @@ static bool source_write_scan(AstNode *node, void *pointer) {
     bool ok = xr_ast_for_each_child(node, source_write_scan, scan);
     --scan->depth; scan->inside_closure = inside;scan->hidden_body=hidden;
     return ok || source_fail(scan->ctx, node, XR_XIR_BAD_STRUCTURE, "unknown syntax in write scan");
-}
-static bool source_region_writes(SourceContext *ctx, AstNode *region, const char *name, bool closure_only, bool *writes) {
-    SourceWriteScan scan = {.ctx=ctx,.name=name,.closure_only=closure_only};
-    *writes = false;
-    if (!region) return true;
-    if (!source_write_scan(region, &scan)) return false;
-    *writes = scan.found; return true;
 }
 /* This is a physical storage choice for an actual mutable local, not a
  * language or callee promise. Possible writes/ref/captures conservatively
@@ -202,9 +200,17 @@ static bool source_narrowable(SourceContext *ctx, SourceName *symbol, bool *narr
     if (owner && owner->type == AST_FUNCTION_DECL) body = owner->as.function_decl.body;
     else if (owner && owner->type == AST_FUNCTION_EXPR) body = owner->as.function_expr.body;
     else if (owner && owner->type == AST_METHOD_DECL) body = owner->as.method_decl.body;
-    bool writes = false;
-    if (body && !source_region_writes(ctx, body, symbol->name, true, &writes)) return false;
-    *narrowable = !writes; return true;
+    /* Only a complete, name-independent absence proof belongs to the body.
+     * Even an unrelated ref argument needs fresh projection depth checks.
+     * A positive hit short-circuits and cannot establish anything for another
+     * binding. Loop writes, local storage and per-read epochs remain separate. */
+    if (!body || ctx->bodies[ctx->function].no_closure_writes==body) {
+        *narrowable=true;return true;
+    }
+    SourceWriteScan scan={.ctx=ctx,.name=symbol->name,.closure_only=true};
+    if (!source_write_scan(body,&scan) || ctx->diagnostic.status!=XR_XIR_OK) return false;
+    if (!scan.found && !scan.may_write) ctx->bodies[ctx->function].no_closure_writes=body;
+    *narrowable=!scan.found;return true;
 }
 struct SourceEpoch { SourceEpoch *next;SourceName *binding;uint64_t identity; };
 struct SourceConditionFlow { SourceFact *facts[2];SourceEpoch *epochs[2]; };
@@ -232,13 +238,22 @@ static bool source_epochs_join(SourceContext *ctx,SourceEpoch *first,SourceEpoch
         }
     return true;
 }
-/* A prefix belongs to this lexical binding, not to a type or an SSA opcode. */
-static uint32_t source_fact_depth(SourceContext *ctx,const SourceName *binding) {
+/* Both refinements belong to the newest fact for this lexical binding.
+ * A stale fact shadows older ones. Only use an epoch from this same read. */
+typedef struct SourceNarrowing { uint32_t prefix; XrXirType member; } SourceNarrowing;
+static SourceNarrowing source_current_fact(SourceContext *ctx,const SourceName *binding,
+    const uint64_t *read_epoch) {
     for (const SourceFact *fact=ctx->facts;fact;fact=fact->next) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return 0;
-        if (fact->binding==binding) return fact->epoch==source_epoch(ctx,ctx->epochs,binding)?fact->prefix:0;
+        if (ctx->diagnostic.status!=XR_XIR_OK) break;
+        if (fact->binding!=binding) continue;
+        uint64_t epoch=read_epoch?*read_epoch:source_epoch(ctx,ctx->epochs,binding);
+        if (fact->epoch==epoch) return (SourceNarrowing){fact->prefix,fact->member};
+        break;
     }
-    return 0;
+    return (SourceNarrowing){0,XR_XIR_UNIT};
+}
+static uint32_t source_fact_depth(SourceContext *ctx,const SourceName *binding) {
+    return source_current_fact(ctx,binding,NULL).prefix;
 }
 static bool source_fact_push(SourceContext *ctx,SourceName *binding,uint32_t prefix) {
     SourceFact *fact=source_alloc(ctx,1,sizeof(*fact));
@@ -247,14 +262,6 @@ static bool source_fact_push(SourceContext *ctx,SourceName *binding,uint32_t pre
     uint64_t epoch=source_epoch(ctx,ctx->epochs,binding);
     if (ctx->diagnostic.status!=XR_XIR_OK) return false;
     *fact=(SourceFact){ctx->facts,binding,prefix,epoch,XR_XIR_UNIT};ctx->facts=fact;return true;
-}
-/* The data-union member the binding is known to hold on this path, or Unit. */
-static XrXirType source_fact_member(SourceContext *ctx,const SourceName *binding) {
-    for (const SourceFact *fact=ctx->facts;fact;fact=fact->next) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return XR_XIR_UNIT;
-        if (fact->binding==binding) return fact->epoch==source_epoch(ctx,ctx->epochs,binding)?fact->member:XR_XIR_UNIT;
-    }
-    return XR_XIR_UNIT;
 }
 /* A member fact refines the binding's current value, so it keeps the epoch. Unit
  * as the member records the same prefix with no member known. */
@@ -265,48 +272,33 @@ static bool source_fact_push_member(SourceContext *ctx,SourceName *binding,uint3
     if (ctx->diagnostic.status!=XR_XIR_OK) return false;
     *fact=(SourceFact){ctx->facts,binding,prefix,epoch,member};ctx->facts=fact;return true;
 }
-static XrXirType source_symbol_type(SourceContext *ctx,const SourceName *symbol) {
+static XrXirType source_refined_type(SourceContext *ctx,const SourceName *symbol,SourceNarrowing fact) {
     XrXirType type=symbol?symbol->type:XR_XIR_UNIT;
-    uint32_t prefix=source_fact_subject(ctx,symbol)?source_fact_depth(ctx,symbol):0;
-    for (uint32_t layer=0;layer<prefix;++layer) {
+    for (uint32_t layer=0;layer<fact.prefix;++layer) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return XR_XIR_UNIT;
         if (!xr_xir_type_is_nullable(&ctx->types,type)) {
             source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"nullable fact exceeds its declared prefix");return XR_XIR_UNIT;
         }
         type=xr_xir_nullable_element(&ctx->types,type);
     }
-    XrXirType member=source_fact_subject(ctx,symbol)?source_fact_member(ctx,symbol):XR_XIR_UNIT;
-    if (member) {
-        if (!xr_xir_data_union_contains(&ctx->types,type,member)) {
+    if (fact.member) {
+        if (!xr_xir_data_union_contains(&ctx->types,type,fact.member)) {
             source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"union fact names no member of its binding");return XR_XIR_UNIT;
         }
-        type=member;
+        type=fact.member;
     }
     return type;
 }
-static bool source_fact_evidence_add(SourceContext *ctx,SourceFactSet *set,AstNode *syntax,
-    SourceFactEvidence evidence) {
-    for (uint32_t i=0;i<set->count;++i) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        if (set->entries[i].binding!=evidence.binding) continue;
-        if (evidence.prefix>set->entries[i].prefix) set->entries[i].prefix=evidence.prefix;
-        if (evidence.member) set->entries[i].member=evidence.member;
-        return true;
-    }
-    if (set->count==set->capacity) {
-        uint32_t capacity=set->capacity?set->capacity*2:4;
-        if (capacity<set->capacity) return source_fail(ctx,syntax,XR_XIR_BUDGET,"narrowing fact set exhausted");
-        SourceFactEvidence *entries=source_alloc(ctx,capacity,sizeof(*entries));
-        if (!entries || !source_copy_bytes(ctx,NULL,entries,set->entries,set->count*sizeof(*entries))) return false;
-        set->entries=entries;set->capacity=capacity;
-    }
-    set->entries[set->count++]=evidence;return true;
+static SourceNarrowing source_symbol_fact(SourceContext *ctx,const SourceName *symbol) {
+    return source_fact_subject(ctx,symbol)?source_current_fact(ctx,symbol,NULL):(SourceNarrowing){0,XR_XIR_UNIT};
 }
-/* N-6 over a data union: `x is T` proves member T on its true edge. On its false
- * edge it proves the one member left when exactly one remains; a residue of
- * several members keeps the declared union. */
-static bool source_member_fact_collect(SourceContext *ctx,SourceFactSet *set,const SourceExpressionPlan *read,
-    XrXirType target,bool direction) {
+static XrXirType source_symbol_type(SourceContext *ctx,const SourceName *symbol) {
+    return source_refined_type(ctx,symbol,source_symbol_fact(ctx,symbol));
+}
+/* N-6 over a data union: the two edges observe the same read. Only a
+ * two-member union has a unique remaining member on the false edge. */
+static bool source_member_fact_collect(SourceContext *ctx,const SourceExpressionPlan *read,
+    XrXirType target,SourceFactEvidence *matched,SourceFactEvidence *remaining) {
     if (!read || !read->read_binding || read->syntax->type!=AST_VARIABLE) return true;
     SourceName *binding=read->read_binding;bool narrowable;
     if (!source_narrowable(ctx,binding,&narrowable)) return false;
@@ -315,84 +307,58 @@ static bool source_member_fact_collect(SourceContext *ctx,SourceFactSet *set,con
     const XrXirTypeNode *shape=xr_xir_type_node(&ctx->types,read->ground_type);
     if (!shape || shape->kind!=XR_XIR_TYPE_DATA_UNION || !shape->parameters ||
         !xr_xir_data_union_contains(&ctx->types,read->ground_type,target)) return true;
-    XrXirType member=target;
-    if (!direction) {
-        if (shape->parameter_count!=2) return true;
-        member=shape->parameters[0].type==target?shape->parameters[1].type:shape->parameters[0].type;
+    *matched=(SourceFactEvidence){binding,read->read_prefix,read->read_epoch,target};
+    if (remaining && shape->parameter_count==2) {
+        *remaining=*matched;
+        remaining->member=shape->parameters[0].type==target?shape->parameters[1].type:shape->parameters[0].type;
     }
-    return source_fact_evidence_add(ctx,set,read->syntax,
-        (SourceFactEvidence){binding,read->read_prefix,read->read_epoch,member});
+    return true;
 }
-static bool source_fact_collect(SourceContext *ctx,SourceFactSet *set,const SourceExpressionPlan *read) {
+static bool source_fact_collect(SourceContext *ctx,SourceFactEvidence *present,const SourceExpressionPlan *read) {
     if (!read || !read->read_binding) return true;
     SourceName *binding=read->read_binding;bool narrowable;
     if (!source_narrowable(ctx,binding,&narrowable)) return false;
     if (!narrowable || read->read_epoch!=source_epoch(ctx,ctx->epochs,binding) || read->read_declared!=binding->type || !read->type_ready ||
         !xr_xir_type_is_nullable(&ctx->types,read->ground_type)) return true;
     if (read->read_prefix==UINT32_MAX) return source_fail(ctx,read->syntax,XR_XIR_BUDGET,"nullable prefix exhausted");
-    return source_fact_evidence_add(ctx,set,read->syntax,
-        (SourceFactEvidence){binding,read->read_prefix+1,read->read_epoch,XR_XIR_UNIT});
-}
-/* Conditions reuse their collected reads, including the facts used for a
- * short-circuit right operand. No AST re-inference or value evaluation occurs. */
-static bool source_condition_facts(SourceContext *ctx,const SourceExpressionPlan *condition,
-    bool direction,SourceFactSet *set,uint32_t depth) {
-    if (!condition || !((ctx)->diagnostic.status == XR_XIR_OK)) return condition==NULL;
-    if (depth>=128) return source_fail(ctx,condition->syntax,XR_XIR_BUDGET,"condition fact depth exhausted");
-    switch(condition->syntax->type) {
-    case AST_GROUPING:return source_condition_facts(ctx,condition->left,direction,set,depth+1);
-    case AST_UNARY_NOT:return source_condition_facts(ctx,condition->left,!direction,set,depth+1);
-    case AST_BINARY_AND:
-        return !direction || (source_condition_facts(ctx,condition->left,true,set,depth+1) &&
-            source_condition_facts(ctx,condition->right,true,set,depth+1));
-    case AST_BINARY_OR:
-        return direction || (source_condition_facts(ctx,condition->left,false,set,depth+1) &&
-            source_condition_facts(ctx,condition->right,false,set,depth+1));
-    case AST_BINARY_EQ:case AST_BINARY_NE: {
-        const SourceExpressionPlan *left=condition->left,*right=condition->right;
-        bool a=left && source_null_syntax(ctx,left->syntax),b=right && source_null_syntax(ctx,right->syntax);
-        if (ctx->diagnostic.status!=XR_XIR_OK) return false;
-        if (a==b || direction!=(condition->syntax->type==AST_BINARY_NE)) return true;
-        const SourceExpressionPlan *read=a?right:left;
-        while (read && read->syntax->type==AST_GROUPING) {
-            if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-            if (++depth>=128) return source_fail(ctx,read->syntax,XR_XIR_BUDGET,"condition grouping depth exhausted");
-            read=read->left;
-        }
-        if (!read || read->syntax->type!=AST_VARIABLE) return true;
-        return source_fact_collect(ctx,set,read);
-    }
-    case AST_IS_EXPR: {
-        const SourceExpressionPlan *read=condition->left;
-        while (read && read->syntax->type==AST_GROUPING) {
-            if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-            if (++depth>=128) return source_fail(ctx,read->syntax,XR_XIR_BUDGET,"condition grouping depth exhausted");
-            read=read->left;
-        }
-        if (!read || read->syntax->type!=AST_VARIABLE ||
-            (read->type_ready && read->ground_type==XR_XIR_JSON_VALUE)) return true;
-        XrXirType target=XR_XIR_UNIT;
-        if (!source_type(ctx,condition->syntax->as.is_expr.type,&target)) return false;
-        return source_member_fact_collect(ctx,set,read,target,direction);
-    }
-    default:return true;
-    }
-}
-static bool source_facts_apply(SourceContext *ctx,const SourceFactSet *set) {
-    for (uint32_t i=0;i<set->count;++i) {
-        if (set->entries[i].epoch!=source_epoch(ctx,ctx->epochs,set->entries[i].binding)) continue;
-        uint32_t prefix=source_fact_depth(ctx,set->entries[i].binding);
-        if (ctx->diagnostic.status!=XR_XIR_OK) return false;
-        if (set->entries[i].member) {
-            XrXirType member=source_fact_member(ctx,set->entries[i].binding);
-            if (ctx->diagnostic.status!=XR_XIR_OK) return false;
-            if (member!=set->entries[i].member && !source_fact_push_member(ctx,set->entries[i].binding,
-                prefix>set->entries[i].prefix?prefix:set->entries[i].prefix,set->entries[i].member)) return false;
-            continue;
-        }
-        if (prefix<set->entries[i].prefix && !source_fact_push(ctx,set->entries[i].binding,set->entries[i].prefix)) return false;
-    }
+    *present=(SourceFactEvidence){binding,read->read_prefix+1,read->read_epoch,XR_XIR_UNIT};
     return true;
+}
+/* Planning and completion already combine logical children in evaluation
+ * order and forward grouped conditions. Only a leaf contributes fresh
+ * evidence here, at most one binding per edge. No read is shared between
+ * planning and completion, which may observe different writes. */
+static bool source_condition_facts(SourceContext *ctx,const SourceExpressionPlan *condition,
+    SourceFactEvidence edges[2]) {
+    AstNodeType kind=condition->syntax->type;
+    const SourceExpressionPlan *read=condition->left;
+    if (kind==AST_BINARY_EQ || kind==AST_BINARY_NE) {
+        const SourceExpressionPlan *right=condition->right;
+        bool a=read && source_null_syntax(ctx,read->syntax),b=right && source_null_syntax(ctx,right->syntax);
+        if (ctx->diagnostic.status!=XR_XIR_OK) return false;
+        if (a==b) return true;
+        if (a) read=right;
+    } else if (kind!=AST_IS_EXPR) return true;
+    for (uint32_t depth=1;read && read->syntax->type==AST_GROUPING;++depth) {
+        if (ctx->diagnostic.status!=XR_XIR_OK) return false;
+        if (depth>=128) return source_fail(ctx,read->syntax,XR_XIR_BUDGET,"condition grouping depth exhausted");
+        read=read->left;
+    }
+    if (!read || read->syntax->type!=AST_VARIABLE) return true;
+    if (kind!=AST_IS_EXPR) return source_fact_collect(ctx,&edges[kind==AST_BINARY_NE],read);
+    if (read->type_ready && read->ground_type==XR_XIR_JSON_VALUE) return true;
+    XrXirType target=XR_XIR_UNIT;
+    if (!source_type(ctx,condition->syntax->as.is_expr.type,&target)) return false;
+    return source_member_fact_collect(ctx,read,target,&edges[1],&edges[0]);
+}
+static bool source_fact_apply(SourceContext *ctx,const SourceFactEvidence *edge) {
+    if (!edge->binding || edge->epoch!=source_epoch(ctx,ctx->epochs,edge->binding)) return true;
+    SourceNarrowing fact=source_current_fact(ctx,edge->binding,&edge->epoch);
+    if (ctx->diagnostic.status!=XR_XIR_OK) return false;
+    if (edge->member)
+        return fact.member==edge->member || source_fact_push_member(ctx,edge->binding,
+            fact.prefix>edge->prefix?fact.prefix:edge->prefix,edge->member);
+    return fact.prefix>=edge->prefix || source_fact_push(ctx,edge->binding,edge->prefix);
 }
 /* A condition's outcome retains the last valid read on that exact path.
  * The ordinary continuation joins those paths separately. */
@@ -400,9 +366,11 @@ static bool source_condition_capture(SourceContext *ctx,SourceExpressionPlan *pl
     SourceConditionFlow *flow=source_alloc(ctx,1,sizeof(*flow));
     if (!flow) return false;
     SourceFact *facts=ctx->facts;SourceEpoch *epochs=ctx->epochs;
+    SourceFactEvidence edges[2]={0};
+    if (!source_condition_facts(ctx,plan,edges)) return false;
     for (unsigned direction=0;direction<2;++direction) {
-        SourceFactSet evidence={0};ctx->facts=facts;ctx->epochs=epochs;
-        if (!source_condition_facts(ctx,plan,direction!=0,&evidence,0) || !source_facts_apply(ctx,&evidence)) return false;
+        ctx->facts=facts;ctx->epochs=epochs;
+        if (!source_fact_apply(ctx,&edges[direction])) return false;
         flow->facts[direction]=ctx->facts;flow->epochs[direction]=ctx->epochs;
     }
     ctx->facts=facts;ctx->epochs=epochs;plan->condition_flow=flow;return true;
@@ -426,13 +394,14 @@ static bool source_facts_join(SourceContext *ctx,SourceFact *first,SourceEpoch *
         for (const SourceFact *kept=result;kept && !seen;kept=kept->next) seen=kept->binding==fact->binding;
         if (seen) continue;
         ctx->facts=first;ctx->epochs=first_epochs;
-        uint32_t a=source_fact_depth(ctx,fact->binding);XrXirType am=source_fact_member(ctx,fact->binding);
+        SourceNarrowing a=source_current_fact(ctx,fact->binding,NULL);
         ctx->facts=second;ctx->epochs=second_epochs;
-        uint32_t b=source_fact_depth(ctx,fact->binding);XrXirType bm=source_fact_member(ctx,fact->binding);
+        SourceNarrowing b=source_current_fact(ctx,fact->binding,NULL);
         ctx->facts=result;ctx->epochs=joined_epochs;
         if (ctx->diagnostic.status!=XR_XIR_OK) {ctx->facts=saved;return false;}
         /* A member survives only when both paths prove the same member under the same layers. */
-        uint32_t prefix=a<b?a:b;XrXirType member=a==b && am==bm?am:XR_XIR_UNIT;
+        uint32_t prefix=a.prefix<b.prefix?a.prefix:b.prefix;
+        XrXirType member=a.prefix==b.prefix && a.member==b.member?a.member:XR_XIR_UNIT;
         if (!prefix && !member) continue;
         if (!(member ? source_fact_push_member(ctx,fact->binding,prefix,member) :
             source_fact_push(ctx,fact->binding,prefix))) {ctx->facts=saved;return false;}
@@ -444,10 +413,11 @@ static bool source_facts_kill(SourceContext *ctx,AstNode *region) {
     for (SourceFact *fact=ctx->facts;fact;fact=fact->next) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         if (!fact->prefix && !fact->member) continue;
-        if (!source_fact_depth(ctx,fact->binding) && !source_fact_member(ctx,fact->binding)) continue;
-        bool writes;
-        if (!source_region_writes(ctx,region,fact->binding->name,false,&writes)) return false;
-        if (writes && !source_fact_push(ctx,fact->binding,0)) return false;
+        SourceNarrowing current=source_current_fact(ctx,fact->binding,NULL);
+        if (!current.prefix && !current.member) continue;
+        SourceWriteScan scan={.ctx=ctx,.name=fact->binding->name};
+        if (!source_write_scan(region,&scan)) return false;
+        if (scan.found && !source_fact_push(ctx,fact->binding,0)) return false;
     }
     return ctx->diagnostic.status==XR_XIR_OK;
 }
@@ -477,6 +447,13 @@ static bool source_planned_effects(SourceContext *ctx,const SourceExpressionPlan
     if (!plan || !((ctx)->diagnostic.status == XR_XIR_OK)) return plan==NULL;
     if (depth>=128) return source_fail(ctx,plan->syntax,XR_XIR_BUDGET,"assignment planning depth exhausted");
     switch (plan->syntax->type) {
+    /* These expression leaves cannot write any binding. A ref argument is
+     * accounted for by its enclosing call, never by the variable read. */
+    case AST_VARIABLE:case AST_THIS_EXPR:
+    case AST_LITERAL_INT:case AST_LITERAL_FLOAT:case AST_LITERAL_BIGINT:case AST_LITERAL_STRING:
+    case AST_LITERAL_RUNE:case AST_LITERAL_REGEX:case AST_LITERAL_NULL:case AST_LITERAL_TRUE:
+    case AST_LITERAL_FALSE:case AST_FIXED_BYTES_LITERAL:
+        return true;
     case AST_ASSIGNMENT:
         if (!source_planned_effects(ctx,plan->left,depth+1)) return false;
         if (plan->binding) {

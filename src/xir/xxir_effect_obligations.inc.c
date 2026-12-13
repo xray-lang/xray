@@ -12,7 +12,6 @@
 #include "xxir_constraints.h"
 #include "xxir_class_method_internal.h"
 #include "xxir_implementation.h"
-#include "xxir_callable_root_obligations.inc.c"
 #include "xxir_parallel_obligations.inc.c"
 /* The Source entry follows its synchronous access callback. Raw and external
  * collectors complete the same access admission using their fresh owner. */
@@ -244,7 +243,7 @@ static XrXirStatus declaration_effects_verify(XirEffectInput input,
     if (status == XR_XIR_OK) status = xir_effects_module_borrows_verify_input(remaining, input, facts, diagnostic);
     if (status == XR_XIR_OK && access)
         status=xir_compile_view_cell_access_verified_input(remaining,input,facts,diagnostic);
-    if (status == XR_XIR_OK) status = declaration_callable_root_verify(input, facts, remaining, diagnostic);
+    if (status == XR_XIR_OK) status = xir_effects_verify_callable_roots_input(input, facts, remaining, diagnostic);
     for (uint32_t f = 0; status == XR_XIR_OK && f < module->function_count; ++f) {
         const XrXirFunction *function = &module->functions[f];
         for (uint32_t i = 0; status == XR_XIR_OK && i < function->instruction_count; ++i) {

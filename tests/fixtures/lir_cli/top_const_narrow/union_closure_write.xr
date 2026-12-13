@@ -1,0 +1,10 @@
+fn changed(initial: i64 | string) -> i64 {
+    var x = initial
+    const write = fn() { x = 41 }
+    if (x is string) {
+        write()
+        return len(x)
+    }
+    return 0
+}
+print(changed("xy"))

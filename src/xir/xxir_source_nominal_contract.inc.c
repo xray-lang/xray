@@ -70,7 +70,8 @@ static bool source_hir_nominal_emit(SourceContext *ctx,AstNode *node,const XrHir
     return true;
 }
 typedef struct SourceNominalEmission {XrXirType type;uint32_t variant;const SourceValue *values;uint32_t count;} SourceNominalEmission;
-static bool source_hir_nominal_construct(SourceContext *ctx,AstNode *node,const SourceNominalEmission *emission,SourceValue *value) {
+static bool source_hir_nominal_construct_at(SourceContext *ctx,AstNode *node,XrHirBodyOrigin origin,
+    const SourceNominalEmission *emission,SourceValue *value) {
     XrXirType type=emission->type;const SourceValue *values=emission->values;uint32_t count=emission->count;
     const XrXirTypeNode *native=xr_xir_type_node(&ctx->types,type);
     if(native && native->kind==XR_XIR_TYPE_NOMINAL &&
@@ -84,9 +85,12 @@ static bool source_hir_nominal_construct(SourceContext *ctx,AstNode *node,const 
     XrHirNominalValue *fields=count?source_recipe_storage(ctx,count,sizeof(*fields)):NULL;if(count&&!fields)return false;
     for(uint32_t f=0;f<count;++f){if(!source_request_poll(ctx,node))return false;fields[f]=(XrHirNominalValue){.type=values[f].type,.value=values[f].id};}
     XrHirNominalPool pool=source_hir_nominal_pool(ctx);XrHirNominalAction action;const char *reason=NULL;
-    XrHirNominalUseInput input={.pool=&pool,.shape=shape,.scope=scope,.origin=source_hir_origin(ctx,node,0),.type=type,.values=fields,.count=count,.variant=emission->variant};
+    XrHirNominalUseInput input={.pool=&pool,.shape=shape,.scope=scope,.origin=origin,.type=type,.values=fields,.count=count,.variant=emission->variant};
     XrXirStatus status=xr_hir_body_nominal_construct(ctx->typed_body,&input,ctx->request,&action,&reason);
     return source_hir_nominal_status(ctx,node,status,reason)&&source_hir_nominal_emit(ctx,node,&action,value);
+}
+static bool source_hir_nominal_construct(SourceContext *ctx,AstNode *node,const SourceNominalEmission *emission,SourceValue *value) {
+    return source_hir_nominal_construct_at(ctx,node,source_hir_origin(ctx,node,0),emission,value);
 }
 static bool source_hir_nominal_get_use(SourceContext *ctx,AstNode *node,SourceValue receiver,uint32_t field,
     uint32_t variant,SourceValue *value,XrHirBodyUse *use) {

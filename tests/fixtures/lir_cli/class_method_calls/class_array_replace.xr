@@ -1,0 +1,25 @@
+class Reading {
+    amount: i64
+    init(n: i64) { this.amount = n }
+    value() -> i64 { return this.amount }
+}
+
+class Scaled extends Reading {
+    init(n: i64) { super(n) }
+    override value() -> i64 { return this.amount * 10 }
+}
+
+fn exercise() {
+    var first = Reading(3)
+    var second = Scaled(4)
+    var values = [first, second]
+    const before = values
+    values[0] = values[1]
+    second.amount = 9
+    values[1] = first
+    values[1] = values[1]
+    for (v in before) { print(v.value()) }
+    for (v in values) { print(v.value()) }
+}
+
+exercise()

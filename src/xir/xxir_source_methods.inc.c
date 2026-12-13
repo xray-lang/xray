@@ -31,9 +31,14 @@ typedef struct SourceStaticMethod {
     SourceName *method;
     SourceSubstitution substitution;
 } SourceStaticMethod;
-static bool source_static_select(SourceContext *ctx, AstNode *node, bool ground_only, SourceStaticMethod *selected) {
+static bool source_static_select(SourceContext *ctx, AstNode *node, SourceName *receiver,
+    bool ground_only, SourceStaticMethod *selected) {
     MemberAccessNode *member = &node->as.member_access;
     AstNode *path = member->object; SourceTypeArguments arguments = {0};
+    /* A resolved value binding shadows a nominal of the same spelling.
+     * Imports, type paths and unbound prelude names still need full selection. */
+    if (path->type==AST_VARIABLE && source_name_ready(receiver))
+        return ctx->diagnostic.status==XR_XIR_OK;
     SourceName *owner = NULL, *binding = NULL;
     if (!source_nominal_path(ctx, path, &arguments, &binding, &owner)) return false;
     if (!owner || owner->kind != SOURCE_NOMINAL) return true;
@@ -126,12 +131,13 @@ static bool source_class_method_reference(SourceContext *ctx,AstNode *node,Sourc
             .args={receiver.id},.immediate=method->index},value);
 }
 /* A nominal declaration owns its methods. Reaching one from another module
- * requires that module's ordinary import, and a type its module does not
+ * requires a direct import or the exact named type binding. A type its module does not
  * export is reachable only inside that module's scope. Report the miss where
  * the source names the method; otherwise it surfaces later as a
  * constructed-module failure without a source position. */
 static bool source_nominal_declaration_imported(SourceContext *ctx, AstNode *node,
-    const XrXirNominalDeclaration *declaration, const char *missing_import, const char *not_exported) {
+    uint32_t ordinal, const char *missing_import, const char *not_exported) {
+    const XrXirNominalDeclaration *declaration=&ctx->nominals.declarations[ordinal];
     uint32_t declaring = UINT32_MAX;
     for (uint32_t m = 0; m < ctx->module_count; ++m)
         if (ctx->modules[m].name_length == declaration->module.length &&
@@ -145,7 +151,7 @@ static bool source_nominal_declaration_imported(SourceContext *ctx, AstNode *nod
     (void)source_module_view(ctx, &declarations);
     if (!declaration->exported && !xr_xir_module_same_scope(&declarations, caller, declaring))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, not_exported);
-    if (!xr_xir_module_imports(&declarations, caller, declaring))
+    if (!xr_xir_imports_type(&declarations,caller,declaring,XR_XIR_BIND_NOMINAL,ordinal))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, missing_import);
     return true;
 }
@@ -158,13 +164,13 @@ static bool source_method_receiver_imported(SourceContext *ctx, AstNode *node, X
     if (!receiver || receiver->kind != XR_XIR_TYPE_NOMINAL || !ctx->nominals.declarations ||
         receiver->nominal.declaration >= ctx->nominals.count) return true;
     if (!source_nominal_declaration_imported(ctx, node,
-            &ctx->nominals.declarations[receiver->nominal.declaration],
+            receiver->nominal.declaration,
             "method requires importing the module that declares its receiver type",
             "method receiver type is not exported from its declaring module")) return false;
     if (!method || !method->nominal_owner || method->nominal_owner > ctx->nominals.count ||
         method->nominal_owner - 1 == receiver->nominal.declaration) return true;
     return source_nominal_declaration_imported(ctx, node,
-        &ctx->nominals.declarations[method->nominal_owner - 1],
+        method->nominal_owner - 1,
         "method requires importing the module that declares it",
         "method owner type is not exported from its declaring module");
 }
@@ -234,20 +240,25 @@ static bool source_ref_method_call(SourceContext *ctx, AstNode *node, AstNode *o
     if (!source_reference_place(ctx,object,&receiver)) return false;
     return source_method_call(ctx,node,receiver,object,method,result_context,value) && source_fact_push(ctx,symbol,0);
 }
-static bool source_member_value(SourceContext *ctx, AstNode *node, SourceTypeArguments *type_arguments,
-    SourceExpectedType expected, SourceValue *value) {
-    SourceEnumSelection enumeration = {0};
-    if (!source_enum_select(ctx, node, &enumeration)) return false;
-    if (enumeration.owner) {
-        if (type_arguments->count) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "enum variant has no method type parameters");
-        return source_enum_construct(ctx, node, &enumeration, NULL, value);
-    }
-    SourceStaticMethod selected = {0};
-    if (!source_static_select(ctx, node, false, &selected)) return false;
-    if (selected.method) {
-        if (!source_method_instantiation(ctx, node, selected.method->index, selected.substitution, type_arguments)) return false;
-        selected.substitution = type_arguments->substitution;
-        return source_static_value(ctx, node, &selected, expected, value);
+static bool source_member_value(SourceContext *ctx, AstNode *node, SourceName *base,
+    SourceTypeArguments *type_arguments, SourceExpectedType expected, SourceValue *value) {
+    if (ctx->diagnostic.status != XR_XIR_OK) return false;
+    /* The module check already resolved a direct name in this scope. A
+     * value binding cannot also name an enum variant or a static method. */
+    if (!source_name_ready(base)) {
+        SourceEnumSelection enumeration = {0};
+        if (!source_enum_select(ctx, node, &enumeration)) return false;
+        if (enumeration.owner) {
+            if (type_arguments->count) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "enum variant has no method type parameters");
+            return source_enum_construct(ctx, node, &enumeration, NULL, value);
+        }
+        SourceStaticMethod selected = {0};
+        if (!source_static_select(ctx, node, NULL, false, &selected)) return false;
+        if (selected.method) {
+            if (!source_method_instantiation(ctx, node, selected.method->index, selected.substitution, type_arguments)) return false;
+            selected.substitution = type_arguments->substitution;
+            return source_static_value(ctx, node, &selected, expected, value);
+        }
     }
     if (source_constructor_receiver(ctx, node->as.member_access.object)) {
         const XrXirNominalDeclaration *decl = &ctx->nominals.declarations[ctx->identities[ctx->function].nominal_owner - 1];
@@ -262,6 +273,8 @@ static bool source_member_value(SourceContext *ctx, AstNode *node, SourceTypeArg
     }
     SourceValue receiver;
     if (!expression(ctx, node->as.member_access.object, &receiver)) return false;
+    if(source_interface_value(ctx,receiver.type))
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"interface value requires a declared method call");
     if (xr_xir_type_is_channel(&ctx->types,receiver.type)) {
         if (type_arguments->count) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Channel property has no type arguments");
         return source_channel_member(ctx,node,receiver,false,value);
@@ -382,6 +395,12 @@ static bool source_nominal_methods(SourceContext *ctx, uint32_t *next) {
                 if (!source_constructor_declare(ctx, owner, node, next)) return false;
                 continue;
             }
+            if (owner->node->type == AST_CLASS_DECL && !method->is_static &&
+                (method->receiver_mode == XR_PARAM_REF || method->receiver_mode == XR_PARAM_MOVE))
+                return source_fail_position(ctx, node, method->receiver_mode_span.line, method->receiver_mode_span.column,
+                    XR_XIR_BAD_TYPE, method->receiver_mode == XR_PARAM_REF ?
+                    "class methods cannot declare a ref receiver (remove 'ref' to mutate the object's fields)" :
+                    "class methods cannot declare a move receiver (remove 'move' to use the object by reference)");
             bool by_reference = method->receiver_mode == XR_PARAM_REF && !method->is_static &&
                 owner->node->type != AST_CLASS_DECL;
             if ((method->is_private && method->is_protected) ||

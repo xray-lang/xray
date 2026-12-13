@@ -100,7 +100,8 @@ static bool lir_callable_signature_valid(const XrLirModule *m, const XrLirCallab
         if (class_ref && (c_abi || type->throws || type->result != XR_LIR_UNIT || type->parameter_count != 1))
             return false;
         bool integer_ref = parameter.type == XR_LIR_I64_REF;
-        if (integer_ref && (c_abi || type->throws || type->result != XR_LIR_I64 || type->parameter_count != 1))
+        if (integer_ref && (c_abi || type->throws || type->parameter_count != 1 ||
+            (type->result != XR_LIR_I64 && type->result != XR_LIR_I1)))
             return false;
         bool reference = integer_ref || class_ref || parameter.type == XR_LIR_I64_CELL || parameter.type == XR_LIR_STRING_CELL ||
             parameter.type == XR_LIR_ARRAY_CELL || parameter.type == XR_LIR_ARRAY_REF ||

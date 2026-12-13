@@ -336,6 +336,24 @@ static void checked_declarations(CheckedCursor *c, XrXirDeclarations *d, uint32_
             if(c->reading)names[p]=name;
         }
     }
+    for (uint32_t f=0;f<XR_XIR_BIND_FAMILIES && c->status==XR_XIR_OK;++f) {
+        XrXirTypeBindings *table=&d->type_bindings[f];
+        uint32_t count=checked_count(c,table->count,&c->structural.instructions,32);
+        XrXirTypeBinding *links=checked_array(c,table->rows,count,sizeof(*links),32);
+        if (c->reading) *table=(XrXirTypeBindings){links,links?count:0};
+        for (uint32_t i=0;links && i<count && c->status==XR_XIR_OK;++i) {
+            XrXirTypeBinding row=links[i];
+            row.module=checked_u32(c,row.module);
+            row.from=checked_u32(c,row.from);
+            row.owner=checked_u32(c,row.owner);
+            row.declaration=checked_u32(c,row.declaration);
+            row.role=checked_u32(c,row.role);
+            row.name=checked_u32(c,row.name);
+            row.selector=checked_u32(c,row.selector);
+            row.upstream=checked_u32(c,row.upstream);
+            if (c->reading) links[i]=row;
+        }
+    }
     uint32_t witness_count=checked_count(c,d->hashable_witness_count,&c->structural.instructions,12);
     XrXirHashableWitness *witnesses=checked_array(c,d->hashable_witnesses,witness_count,sizeof(*witnesses),12);
     if(c->reading){d->hashable_witnesses=witnesses;d->hashable_witness_count=witnesses?witness_count:0;}

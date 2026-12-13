@@ -1,0 +1,5 @@
+interface Measure { read() -> i64 }
+class A implements Measure { init() {} read() -> i64 { return 1 } }
+class B implements Measure { init() {} read() -> i64 { return 2 } }
+var values = [A(), B()]
+print(values[0].ordinal)

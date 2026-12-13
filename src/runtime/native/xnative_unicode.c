@@ -5,13 +5,14 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xnative_unicode.c - Read-only runtime adapters for Regex Unicode queries
+ * xnative_unicode.c - Read-only runtime adapters for rune and Regex Unicode queries
  */
 #include "xnative_backing_types.h"
 #include "xnative_status.h"
 #include "xray_native_runtime.h"
 #include "xray_native_values.h"
 #include "shared/xr_unicode_property.h"
+#include "shared/xr_unicode_letter.h"
 #include "shared/xr_text_kernel.h"
 
 XRAY_API XrtStatus xrt_native_rune_validate(XrtExec *exec, uint64_t value, uint32_t source_id) {
@@ -22,6 +23,13 @@ XRAY_API XrtStatus xrt_native_rune_is_whitespace(XrtExec *exec, uint64_t value, 
     XrtStatus status = xrt_native_rune_validate(exec, value, source_id);
     if (status != XRT_STATUS_OK) return status;
     *out = xr_unicode_is_whitespace((uint32_t)value);
+    return XRT_STATUS_OK;
+}
+
+XRAY_API XrtStatus xrt_native_rune_is_letter(XrtExec *exec, uint64_t value, uint32_t source_id, bool *out) {
+    XrtStatus status = xrt_native_rune_validate(exec, value, source_id);
+    if (status != XRT_STATUS_OK) return status;
+    *out = xr_unicode_rune_is_letter((uint32_t)value);
     return XRT_STATUS_OK;
 }
 

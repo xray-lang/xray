@@ -10,6 +10,7 @@
  *   Tests exercise real byte extents and real child references without an XIR
  *   value, guest registry or a linked product-family implementation.
  */
+#include "../native_runtime/proven_rejection.h"
 #include "runtime/native/xnative_array_ops.h"
 #include "slot_support.h"
 #include "os/os_random.h"
@@ -247,9 +248,42 @@ static void rune_arrays(void) {
     CHECK(!borrow(&fixture, 2));
     same_bill(fixture.billing, baseline);
     OK(SLOT_INTO(fixture.frame, 2, xrt_array_backing_copy_create(&fixture.types, kind, original, 8, &slot_out)));
-    const XrtArrayBacking *copy = (const XrtArrayBacking *)borrow(&fixture, 2);
+    XrtArrayBacking *copy = (XrtArrayBacking *)borrow(&fixture, 2);
     CHECK(copy != original && copy->length == 4 && copy->capacity == 8);
     CHECK(!memcmp(copy->elements, compact, sizeof(compact)));
+    const uint64_t invalid[] = {UINT64_C(0xd800), UINT64_C(0x110000), UINT64_C(0x100000041)};
+    baseline = xrt_billing_owner_stats(fixture.billing);
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i) {
+        XrtArrayUpdate edit = {XRT_ARRAY_UPDATE_SET, 0, {.kind=kind, .value.rune=invalid[i]}};
+        REJECT_PROVEN("callers reject a negative length; the fill is one admitted item",
+            xrt_array_backing_repeat_create(&fixture.types, &edit.item, 1, &slot_out));
+        for (unsigned attempt = 0; attempt < 2; ++attempt) {
+            bool applied = true;
+            REJECT_PROVEN("an element update carries one admitted item",
+                xrt_array_backing_try_update(copy, &edit, &applied));
+            REJECT_PROVEN("an element update carries one admitted item",
+                xrt_array_backing_update_create(&fixture.types, copy, &edit, &slot_out));
+            edit.operation = XRT_ARRAY_UPDATE_PUSH;
+        }
+    }
+    /* A valid scalar at an invalid index is a runtime failure in every build. */
+    for (int64_t index = -1; index <= 4; index += 5) {
+        bool applied = true;
+        XrtArrayUpdate edit = {XRT_ARRAY_UPDATE_SET, index, {.kind=kind, .value.rune=0x10ffff}};
+        CHECK(xrt_array_backing_try_update(copy, &edit, &applied) == XRT_MANAGED_BOUNDS);
+        CHECK(SLOT_INTO(fixture.frame, 3, xrt_array_backing_update_create(&fixture.types, copy, &edit, &slot_out)) ==
+            XRT_MANAGED_BOUNDS);
+        CHECK(!applied && !borrow(&fixture, 3) && copy->length == 4);
+        CHECK(!memcmp(copy->elements, compact, sizeof(compact)));
+        same_bill(fixture.billing, baseline);
+    }
+    XrtArrayUpdate append = {XRT_ARRAY_UPDATE_PUSH, 0, {.kind=kind, .value.rune=0x1f600}};
+    xrt_billing_owner_fail_after(fixture.billing, 0);
+    CHECK(SLOT_INTO(fixture.frame, 3, xrt_array_backing_update_create(&fixture.types, original, &append, &slot_out)) ==
+        XRT_MANAGED_OOM);
+    xrt_billing_owner_fail_after(fixture.billing, SIZE_MAX);
+    CHECK(!borrow(&fixture, 3) && original->length == 4 && !memcmp(original->elements, compact, sizeof(compact)));
+    same_bill(fixture.billing, baseline);
     fixture_done(&fixture);
 }
 static void string_arrays(void) {
@@ -1904,7 +1938,15 @@ static void i64_array_shift_cancel_transaction(void) {
     xrt_locations_release(locations);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
+    if (argc == 2 && rejection_probe(argv[1])) {
+        rune_arrays();
+        return 1;
+    }
+#endif
+    (void)argv;
+    CHECK(argc == 1);
     record_map_order_and_replacement();
     record_map_box_snapshots_before_allocator();
     record_map_literal_holds_foreign_inputs();

@@ -1,0 +1,28 @@
+fn left(v: u8, n: i64) -> u8 { return v.rotateLeft(n) }
+fn right(v: i8, n: i64) -> i8 { return v.rotateRight(n: n) }
+fn reverse(v: i16) -> i16 { return v.byteswap() }
+fn rotate(v: u16, n: i64) -> u16 { return v.rotateLeft(n).rotateRight(n) }
+fn swap(v: i32) -> i32 { return v.byteswap() }
+fn reverseWord(v: u32) -> u32 { return v.byteswap() }
+fn wide(v: u64, n: i64) -> u64 { return v.rotateLeft(n) }
+fn signed(v: i64, n: i64) -> i64 { return v.rotateRight(n) }
+
+var calls = 0
+fn nextByte() -> u8 {
+    calls += 1
+    return 129
+}
+fn nextShift() -> i64 {
+    calls += 1
+    return calls - 1
+}
+const folded = comptime left(129, -7)
+const flipped = comptime reverse(-32767)
+print(folded, flipped)
+print(nextByte().byteswap().rotateLeft(nextShift()), calls)
+print(left(129, 8), left(129, 9), left(1, -1), right(-128, 1), right(1, -7))
+print(reverse(255), rotate(65535, -9223372036854775808))
+print(swap(128), reverseWord(16909060))
+print(wide(1, -1), wide(1, 64), signed(1, 1), signed(1, 0))
+var value: u32 = 1
+print(value.byteswap(), value.rotateLeft(1), value.rotateRight(1))

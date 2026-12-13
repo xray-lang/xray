@@ -747,6 +747,17 @@ static void inline_class_append(void) {
     XrtArrayBacking *old = (XrtArrayBacking *)slot_owner(frame, ARRAY);
     XrtPlace binding = {.frame=frame, .slot=ARRAY, .nulls=XRT_PLACE_NONNULL};
     CHECK(old->length == 2);
+    CHECK(xrt_array_backing_inline_nested_set(binding, array_ops, 0, slot_owner(frame, OTHER)) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_array_backing_inline_nested_set(binding, array_ops, -1, first) == XRT_MANAGED_BOUNDS);
+    CHECK(xrt_array_backing_inline_nested_set(binding, array_ops, 2, second) == XRT_MANAGED_BOUNDS);
+    CHECK(slot_owner(frame, ARRAY) == (XrtManagedHeader *)old && old->length == 2);
+    check_inline_class_row(old, base.plan, 0, first);
+    OK(xrt_array_backing_inline_nested_set(binding, array_ops, 0, subclass));
+    check_inline_class_row(old, base.plan, 0, subclass);
+    OK(xrt_array_backing_inline_nested_set(binding, array_ops, 0, first));
+    OK(xrt_array_backing_inline_nested_set(binding, array_ops, 0, first));
+    check_inline_class_row(old, base.plan, 0, first);
+    CHECK(xr_signed_rc_read(&first->references) == 2 && xr_signed_rc_read(&subclass->references) == 1);
 
     OK(xrt_array_backing_inline_class_append(binding, array_ops, base.plan, subclass));
     CHECK(slot_owner(frame, ARRAY) == &old->managed && old->length == 3 && old->capacity == 4);
@@ -761,6 +772,7 @@ static void inline_class_append(void) {
     int32_t first_count = xr_signed_rc_read(&first->references);
     int32_t second_count = xr_signed_rc_read(&second->references);
     atomic_store_explicit(&second->references, INT32_MAX, memory_order_relaxed);
+    CHECK(xrt_array_backing_inline_nested_set(binding, array_ops, 0, first) == XRT_MANAGED_REFCOUNT);
     CHECK(xrt_array_backing_inline_class_append(binding, array_ops, base.plan, first)
         == XRT_MANAGED_REFCOUNT);
     atomic_store_explicit(&second->references, second_count, memory_order_relaxed);
@@ -774,6 +786,7 @@ static void inline_class_append(void) {
     void *filler = NULL;
     CHECK(before.bytes < limit);
     OK(xrt_managed_metadata_allocate(billing, limit - before.bytes, &filler));
+    CHECK(xrt_array_backing_inline_nested_set(binding, array_ops, 1, subclass) == XRT_MANAGED_LIMIT);
     CHECK(xrt_array_backing_inline_class_append(binding, array_ops, base.plan, second)
         == XRT_MANAGED_LIMIT);
     CHECK(xrt_billing_owner_stats(billing).bytes == limit);
@@ -788,6 +801,9 @@ static void inline_class_append(void) {
     XrtArrayBacking *grown = (XrtArrayBacking *)slot_owner(frame, ARRAY);
     CHECK(grown->length == 5 && grown->capacity == 8 && old->length == 3);
     check_inline_class_row(grown, base.plan, 4, first);
+    OK(xrt_array_backing_inline_nested_set(binding, array_ops, 1, subclass));
+    check_inline_class_row(grown, base.plan, 1, subclass);
+    check_inline_class_row(old, base.plan, 1, second);
     class_reference_field_append(billing, root, (XrtBoundInlineArray){base.plan, array_ops},
         first, second, subclass);
 
@@ -799,18 +815,20 @@ static void inline_class_append(void) {
     xrt_billing_owner_drop(billing);
 }
 
-static void class_string_matrix_append(void) {
-    enum { STRING_ROW = 1, MATRIX, PAYLOAD, CLASS };
+static void class_string_matrix_edits(bool wrap_record) {
+    enum { STRING_ROW = 1, RECORD_ROW, MATRIX, PAYLOAD, CLASS };
     const size_t owned = 0;
     const XrtValueImageType shapes[] = {
         {.kind=XRT_VALUE_ARRAY_STRING,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1},
-        {.kind=XRT_VALUE_ARRAY_INLINE,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,
-            .element=STRING_ROW},
         {.kind=XRT_VALUE_RECORD,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,.field_count=1},
+        {.kind=XRT_VALUE_ARRAY_INLINE,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,
+            .element=wrap_record ? RECORD_ROW : STRING_ROW},
+        {.kind=XRT_VALUE_RECORD,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,.first_field=1,.field_count=1},
         {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,.element=PAYLOAD},
     };
-    const XrtValueImageSlot field = {.type=MATRIX,.flags=XRT_VALUE_FIELD_MUTABLE,.name_length=4};
-    const XrtValueImage matrix = {.types=shapes,.type_count=CLASS,.slots=&field,.slot_count=1,
+    const XrtValueImageSlot fields[] = {{.type=STRING_ROW,.name_length=4},
+        {.type=MATRIX,.flags=XRT_VALUE_FIELD_MUTABLE,.name_length=4}};
+    const XrtValueImage matrix = {.types=shapes,.type_count=CLASS,.slots=fields,.slot_count=2,
         .owned_offsets=&owned,.owned_count=1,.names="rows",.name_bytes=4};
 
     enum { FIRST, SECOND, INPUT, INSTANCE, OLD, CURRENT, TEMPORARY, COUNT };
@@ -845,6 +863,8 @@ static void class_string_matrix_append(void) {
     const XrtBillingStats before = xrt_billing_owner_stats(billing);
     xrt_billing_owner_fail_after(billing, 0);
     CHECK(xrt_class_array_field_push_row(&access, array, &second) == XRT_MANAGED_OOM);
+    CHECK(xrt_class_array_field_set_record(&access, array, 0, &second) ==
+        (wrap_record ? XRT_MANAGED_OOM : XRT_MANAGED_ARGUMENT));
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
     CHECK(xrt_billing_owner_stats(billing).bytes == before.bytes &&
         xrt_billing_owner_stats(billing).blocks == before.blocks && !slot_owner(frame, TEMPORARY));
@@ -859,6 +879,17 @@ static void class_string_matrix_append(void) {
     CHECK(current != old && current->length == 2 && old->length == 1 && !slot_owner(frame, TEMPORARY));
     check_inline_class_row(current, array.element, 0, first);
     check_inline_class_row(current, array.element, 1, second);
+    if (wrap_record) {
+        CHECK(xrt_class_array_field_set_record(&access, array, -1, &second) == XRT_MANAGED_BOUNDS);
+        CHECK(xrt_class_array_field_set_record(&access, array, 2, &second) == XRT_MANAGED_BOUNDS);
+        OK(xrt_class_array_field_set_record(&access, array, 0, &second));
+        OK(SLOT_INTO(frame, INPUT, xrt_class_array_field_copy(&access, &slot_out)));
+        const XrtArrayBacking *updated = (const XrtArrayBacking *)slot_owner(frame, INPUT);
+        CHECK(updated != current && updated->length == 2 && !slot_owner(frame, TEMPORARY));
+        check_inline_class_row(updated, array.element, 0, second);
+        check_inline_class_row(updated, array.element, 1, second);
+        check_inline_class_row(current, array.element, 0, first);
+    }
     OK(xrt_managed_root_destroy(&root));
     xrt_backing_types_drop(&backings);
     xrt_value_image_drop(&plans);
@@ -1338,7 +1369,8 @@ static void buffer_storage_ownership(void) {
 int main(void) {
     protected_slot_field();
     buffer_storage_ownership();
-    class_string_matrix_append();
+    class_string_matrix_edits(false);
+    class_string_matrix_edits(true);
     inline_class_append();
     file_stat_payload_facts();
     string_field_transactions();

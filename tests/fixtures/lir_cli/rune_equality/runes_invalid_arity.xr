@@ -1,0 +1,2 @@
+var s = "λ"
+assertEqual(s.runes(1).nth(0).toUInt32(), 955)

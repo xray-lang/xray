@@ -1,0 +1,19 @@
+var calls = 0
+fn nextRune() -> rune {
+    calls += 1
+    return '\u{10FFFF}'
+}
+
+fn check(s: string) {
+    assertEqual(s.runes().nth(1).toUInt32(), 955)
+    assertEqual(65, s.runes().next().toUInt32())
+}
+
+const ascii = string.fromRune(rune(0x7F))
+assertEqual(ascii.runes().nth(0).toUInt32(), 127)
+var inherited: string? = "é"
+assertEqual(inherited!.runes().nth(0).toUInt32(), 233)
+assertEqual(("🙂").runes().nth(0).toUInt32(), 128578)
+assertEqual(string.fromRune(nextRune()).runes().nth(0).toUInt32(), 1114111)
+check("Aλ")
+print(calls)

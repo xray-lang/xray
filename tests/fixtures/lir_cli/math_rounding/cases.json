@@ -22,6 +22,16 @@
   "private": {
     "source_error": ":1:1: error: import requires an exported declaration"
   },
+  "method_abs": {
+    "exit": 0,
+    "stdout": "once\n7.0\n0.0 0.0 inf\n5e-324 5e-324\ninf inf\nnan nan nan\n3.25\n",
+    "stderr": ""
+  },
+  "method_abs_shared": {
+    "exit": 0,
+    "stdout": "2 11.0 11.0 17.0\n2 0.0 0.0 17.0\n",
+    "stderr": ""
+  },
   "abs": {
     "exit": 0,
     "stdout": "0.0\n0.0\n5e-324\n5e-324\ninf\ninf\nnan\nnan\n42.0\n42.0\ninf\n8.0\n17.0\n",
@@ -41,6 +51,28 @@
     "exit": 0,
     "stdout": "5.0\n9.0\n-0.0\nnan\ninf\n",
     "stderr": ""
+  },
+  "integer_sqrt": {
+    "exit": 0,
+    "stdout": "once\n9.0\nnan nan nan\n0.0 1.0 1.4142135623730951 1.7320508075688772\n94906265.62425154 94906265.62425156 94906265.62425156\n3037000499.97605 3037000499.97605\n",
+    "stderr": ""
+  },
+  "integer_sqrt_argument": {
+    "source_error": ":1:35: error: integer operation requires its exact ordinary declaration"
+  },
+  "power": {
+    "exit": 0,
+    "stdout": "base\nexponent\n-8.0\n0.125 0.125 4.0\nnan nan nan\n9.223372036854776e+18 9.223372036854776e+18\n-0.0 -inf inf\n9.0 12.25\nfloating\nexponent\n0.125\n1.0 inf 0.0\n1.0 1.0 nan nan\n",
+    "stderr": ""
+  },
+  "power_integer_exponent": {
+    "source_error": ":1:37: error: expression cannot satisfy its declared type"
+  },
+  "power_missing_exponent": {
+    "source_error": ":1:11: error: integer operation requires its exact ordinary declaration"
+  },
+  "power_f32": {
+    "source_error": ":1:27: error: floating operation requires the declared f64 receiver"
   },
   "private_sqrt": {
     "source_error": ":1:1: error: import requires an exported declaration"

@@ -1,0 +1,35 @@
+enum Action {
+    Handle { callback: sendable fn(i64) -> string },
+    Empty
+}
+struct Entry { action: Action }
+class Routes {
+    private entries: Array<Entry>
+    init() { this.entries = [] }
+    append(entry: Entry) { this.entries.push(entry) }
+    snapshot() -> Array<Entry> { return this.entries }
+}
+
+fn register(routes: Routes, extra: i64, n: i64) {
+    const action = Action.Handle { callback: fn(x: i64) -> string { return string(x + n + extra) } }
+    routes.append(Entry{action: action})
+}
+fn load(delta: i64) -> Array<Entry> {
+    const routes = Routes()
+    register(routes, delta + 1, 2)
+    const previous = routes.snapshot()
+    register(routes, delta + 2, 4)
+    return previous
+}
+fn value(item: Entry) -> string {
+    return match (item.action) {
+        Action.Handle { callback } => callback(40),
+        Action.Empty => "empty",
+    }
+}
+fn demo() {
+    const entries = load(5)
+    print(value(entries[0]))
+    print(value(entries[0]))
+}
+demo()

@@ -25,15 +25,6 @@ XR_FUNC XrXirStatus xir_effects_source_terminal_input(const XrXirCompileContext 
     return status;
 }
 
-XR_FUNC XrXirStatus xir_effects_reference_root_input(const XrXirCompileContext *context, const struct XrXirEffects *effects, XirEffectInput input, uint32_t function, uint32_t instruction, uint32_t *output) {
-    if(!output)return XR_XIR_BAD_STRUCTURE;
-    uint32_t candidate=0;
-    XrXirStatus status=effect_input_facts_match(context,input,effects?effects->input_facts:NULL);
-    if(status==XR_XIR_OK) status=effect_checked_reference_current(context, effects, input.module, function, instruction, &candidate);
-    if(status==XR_XIR_OK) status=effect_input_facts_match(context,input,effects->input_facts);
-    if(status==XR_XIR_OK)*output=candidate;
-    return status;
-}
 
 XR_FUNC XrXirStatus xir_effects_raw_source_terminal_input(const XrXirCompileContext *context,
     XirEffectInput input,const XrXirEffects *effects) {

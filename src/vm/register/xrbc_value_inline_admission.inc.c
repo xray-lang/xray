@@ -35,6 +35,30 @@ static bool rbc_writable_class_scalar(const XrtValueImage *image, const XrtValue
             type->nullable_element<=image->type_count &&
             image->types[type->nullable_element-1].kind==XRT_VALUE_I64);
 }
+static bool rbc_record_callback_enum(const XrtValueImage *image, uint32_t type) {
+    const XrtValueImageType *row = &image->types[type - 1];
+    if (row->kind != XRT_VALUE_SUM || !row->dynamic_owners || row->owned_count ||
+        !image->variants || row->first_variant > image->variant_count ||
+        row->variant_count > image->variant_count - row->first_variant ||
+        !image->slots || row->first_field > image->slot_count ||
+        row->field_count > image->slot_count - row->first_field) return false;
+    bool callback = false;
+    uint32_t next = 0;
+    for (uint32_t i = 0; i < row->variant_count; ++i) {
+        const XrtValueImageVariant *arm = &image->variants[row->first_variant + i];
+        if (arm->first_field != next || arm->field_count > row->field_count - next) return false;
+        for (uint32_t n = 0; n < arm->field_count; ++n) {
+            uint32_t child = image->slots[row->first_field + next++].type;
+            if (!child || child >= type) return false;
+            const XrtValueImageType *field = &image->types[child - 1];
+            if (field->kind != XRT_VALUE_FUNCTION) continue;
+            if (arm->field_count != 1 || (field->flags & (XRT_VALUE_SENDABLE | XRT_VALUE_C_ABI)) !=
+                XRT_VALUE_SENDABLE) return false;
+            callback = true;
+        }
+    }
+    return callback && next == row->field_count;
+}
 static bool rbc_class_record_array(const XrtValueImage *image, const XrtValueImageType *member) {
     if (member->kind != XRT_VALUE_ARRAY_INLINE || !member->element || member->element > image->type_count) return false;
     const XrtValueImageType *row = &image->types[member->element - 1];
@@ -42,7 +66,8 @@ static bool rbc_class_record_array(const XrtValueImage *image, const XrtValueIma
         row->field_count > image->slot_count - row->first_field || (row->field_count && !image->slots)) return false;
     for (uint32_t i = 0; i < row->field_count; ++i) {
         uint32_t type = image->slots[row->first_field + i].type;
-        if (!type || type >= member->element || !xrt_value_array_sum_field(image->types[type - 1].kind)) return false;
+        if (!type || type >= member->element ||
+            (!xrt_value_array_sum_field(image->types[type - 1].kind) && !rbc_record_callback_enum(image, type))) return false;
     }
     return true;
 }
@@ -188,7 +213,7 @@ static bool rbc_field_ref_leaf(const XrRbcFunction *body, const XrRbcValueCode *
             op == XR_RBC_FAIL_STATUS || op == XR_RBC_FAIL_RETURN)) continue;
         if ((op >= XR_RBC_MOV && op <= XR_RBC_JMP) || op == XR_RBC_RET ||
             op == XR_RBC_SPILL || op == XR_RBC_RELOAD || (op >= XR_RBC_FNEG && op <= XR_RBC_LEU) ||
-            op == XR_RBC_ARITHMETIC_PANIC) continue;
+            (op >= XR_RBC_F32_TO_F64 && op <= XR_RBC_F64_TO_F32) || op == XR_RBC_ARITHMETIC_PANIC) continue;
         if ((op != XR_RBC_VALUE_ACCESS && op != XR_RBC_OWNER_RETURN && op != XR_RBC_OWNER_EDGE) || (word >> 16) >= code->access_count || !code->accesses) return false;
         XrRbcValueOperation access = code->accesses[word >> 16].operation;
         if (access == XR_RBC_VALUE_BINDING_READ || access == XR_RBC_VALUE_BINDING_WRITE) {
@@ -286,6 +311,27 @@ static bool rbc_value_class_release_valid(const XrRbcModule *module, const XrRbc
         image->types[field - 1].kind == (counted ? XRT_VALUE_ATOMIC_I64 : XRT_VALUE_ATOMIC_BOOL);
 }
 
+/* Weakening a function changes its signature but keeps the same environment.
+ * Follow only sealed callable aliases to the formal that grants escape. */
+static bool rbc_sum_function_input(const XrRbcModule *module,const XrRbcValueCode *code,
+    const XrRbcFunction *function,uint32_t value,uint32_t field) {
+    if (!xr_rbc_module_code_owner(module)) return false;
+    const XrLirValueHome *home=rbc_value_home(code,value);
+    if (!home || home->type!=field) return false;
+    for (uint32_t remaining=code->value_count;remaining;--remaining) {
+        if (!home || !rbc_value_function(module,code,value,false)) return false;
+        if (home->transport==XR_LIR_CALLABLE_TRANSPORT_OWNED) return true;
+        if (home->transport!=XR_LIR_CALLABLE_TRANSPORT_BORROW) return false;
+        if (home->parameter)
+            return home->parameter<=code->parameter_count && code->parameters &&
+                code->parameters[home->parameter-1]==value &&
+                rbc_callable_parameter_owned(module,function,home->parameter-1);
+        value=home->borrow_source;
+        home=rbc_value_home(code,value);
+    }
+    return false;
+}
+
 static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcValueCode *code,
     const XrRbcFunction *function,XrRbcValueAccess a) {
     bool class_new=a.operation==XR_RBC_VALUE_CLASS_NEW, class_field=a.operation==XR_RBC_VALUE_CLASS_FIELD;
@@ -321,6 +367,11 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
                 uint32_t field = image->slots[at].type;
                 uint32_t operand = code->arguments[a.first+p];
                 if (!field || field > image->type_count) return false;
+                if (image->types[field-1].kind == XRT_VALUE_FUNCTION) {
+                    return a.count == 1 && type->dynamic_owners &&
+                        (image->types[field-1].flags & (XRT_VALUE_SENDABLE | XRT_VALUE_C_ABI)) == XRT_VALUE_SENDABLE &&
+                        rbc_sum_function_input(module,code,function,operand,field);
+                }
                 if (image->types[field-1].kind == XRT_VALUE_JSON_CONTAINER) {
                     const XrLirValueHome *input = rbc_value_home(code, operand);
                     if (!xrt_value_image_json_scalar_shape(image, home->type-1) ||
@@ -343,6 +394,9 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
             type->field_count>image->slot_count-type->first_field) return false;
         uint32_t field=image->slots[type->first_field+a.index].type;
         const XrLirValueHome *got=rbc_value_home(code,a.result);
+        if (field && field <= image->type_count && image->types[field-1].kind == XRT_VALUE_FUNCTION)
+            return !sum_take && xr_rbc_module_code_owner(module) && got && got->type == field &&
+                got->transport == XR_LIR_CALLABLE_TRANSPORT_OWNED && rbc_value_function(module, code, a.result, true);
         if (field && field <= image->type_count && image->types[field-1].kind == XRT_VALUE_JSON_CONTAINER) {
             if (sum_take || !xrt_value_image_json_scalar_shape(image, home->type-1) ||
                 !got || !got->type || got->type > image->type_count) return false;
@@ -388,7 +442,8 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
             rbc_value_inline_operand(module,code,function,a.other,field->type,false);
         if (string_write) return !a.window && rbc_writable_class_string(image,member) &&
             rbc_class_string_operand(module,code,a.other,field->type,member->kind,false);
-        bool inline_array = class_push && rbc_class_inline_array(image, member);
+        bool inline_array = (class_push && rbc_class_inline_array(image, member)) ||
+            (class_set && member->element < field->type && rbc_class_record_array(image, member));
         bool replace_class_array = class_write && member->kind == XRT_VALUE_ARRAY_INLINE &&
             member->element && member->element < field->type &&
             (xrt_value_image_ordinary_class(image, member->element) || rbc_class_record_array(image, member));
@@ -403,11 +458,12 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
                 rbc_value_scalar(code,function,count,XR_RBC_BITS);
         }
         if (class_set) {
-            if ((member->kind != XRT_VALUE_ARRAY_I64 && member->kind != XRT_VALUE_ARRAY_F64 &&
+            if ((!inline_array && member->kind != XRT_VALUE_ARRAY_I64 && member->kind != XRT_VALUE_ARRAY_F64 &&
                 member->kind != XRT_VALUE_ARRAY_STRING) ||
                 a.count != 1 || !code->arguments ||
                 a.first >= code->argument_count ||
                 !rbc_value_scalar(code, function, code->arguments[a.first], XR_RBC_BITS)) return false;
+            if (inline_array) return rbc_value_inline_operand(module, code, function, a.other, member->element, false);
             return member->kind == XRT_VALUE_ARRAY_STRING ? rbc_value_string_borrow_operand(module, code, a.other) :
                 rbc_value_scalar(code, function, a.other, XR_RBC_BITS);
         }

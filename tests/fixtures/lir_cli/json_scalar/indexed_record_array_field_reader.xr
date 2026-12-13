@@ -1,0 +1,28 @@
+var defaults = 0
+
+fn nextRank() -> i64 {
+    defaults += 1
+    return defaults
+}
+
+export struct Row { title: string; rank: i64 = nextRank() }
+
+fn fallback() -> Array<Row> {
+    defaults += 10
+    return [Row{title:"fallback", rank:77}]
+}
+
+export struct Batch {
+    items: Array<Row> = fallback()
+    extra: Array<Row>?
+    tail: i64
+}
+
+export fn defaultsRun() -> i64 { return defaults }
+export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields) -> JSON.WithRest<T> {
+    return JSON.parseWithRest<T>(nestedUnknownFields: policy, text: text)
+}
+
+export fn readBatch(text: string) -> JSON.WithRest<Batch> {
+    return JSON.parseWithRest<Batch>(text)
+}

@@ -1297,6 +1297,7 @@ module io {
   fn __fileFlush {
     signature: "(file: __FileStorage): bool"
     doc: "Flush any C-runtime buffering behind a standard stream handle"
+    host_leaf: "blocking-file-flush"
     vm: ""
     argc: 1
     arg_spec: "v"
@@ -1365,6 +1366,7 @@ module io {
   fn __fileStandard {
     signature: "(stream: i64): __FileStorage"
     doc: "Borrow one standard stream through file storage"
+    host_leaf: "file-standard"
     vm: ""
     argc: 1
     arg_spec: "i"

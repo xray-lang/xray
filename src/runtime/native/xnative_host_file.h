@@ -30,6 +30,9 @@ typedef struct XrtHostFileWriteInput {
 } XrtHostFileWriteInput;
 
 XR_FUNC XrtManagedStatus xrt_host_file_bind(XrtBillingOwner *, XrtManagedLease identity, XrtManagedOps **);
+/* The wrapper owns no process stream and never registers a finalizer. */
+XR_FUNC XrtManagedStatus xrt_host_file_standard(XrtBoundClass, int64_t stream, XrtManagedHeader **empty);
+XR_FUNC XrOsIoStatus xrt_host_file_flush(XrtBoundClass, const XrtManagedHeader *, bool *, uint32_t source_id);
 /* An open stores the new File in *empty only when the host opened it; a
  * refusal leaves *empty NULL with both statuses OK. */
 XR_FUNC XrtHostFileOpen xrt_host_file_open_read(XrtBoundClass, const XrOsIoPolicy *,

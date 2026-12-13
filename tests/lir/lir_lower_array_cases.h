@@ -208,7 +208,28 @@ static void array_sources(void) {
     CHECK(snprintf(large + used, sizeof(large) - used, "]\nprint(xs[299])\n") > 0);
     XrLirLowered output = lower_text(large);
     xr_lir_lowered_free(&output);
-    rejected("const xs:Array<bool>=[true]\nprint(len(xs))\n", false, "module slot payload");
+    XrLirLowered flags = lower_text("const xs:Array<bool>=[true]\nprint(len(xs))\n");
+    XrLirStateLayout slots = {0};
+    OK(xr_lir_state_layout_view(flags.module, &slots));
+    CHECK(slots.slot_count == 1 && slots.slots[0].payload == XR_LIR_ARRAY &&
+        slots.slots[0].array_element == XR_LIR_I1 && !slots.slots[0].mutable);
+    xr_lir_lowered_free(&flags);
+    XrLirLowered letters = lower_text("var letters:Array<rune>=['a']\n"
+        "fn append(){letters.push('b')}\nappend()\nprint(len(letters))\n");
+    XrLirModule *rebuilt = NULL;
+    OK(xr_lir_rebuild(letters.module, &rebuilt));
+    xr_lir_lowered_free(&letters);
+    OK(xr_lir_verify(rebuilt, NULL));
+    OK(xr_lir_state_layout_view(rebuilt, &slots));
+    CHECK(slots.slot_count == 1 && slots.slots[0].payload == XR_LIR_ARRAY &&
+        slots.slots[0].array_element == XR_LIR_RUNE && slots.slots[0].mutable);
+    xr_lir_module_destroy(rebuilt);
+    source_fixture_rejected("const flags:Array<bool>=[true]\n"
+        "fn write(flags:ref Array<bool>){flags[0]=false}\nwrite(ref flags)\n",
+        "ref argument requires a mutable stored binding");
+    source_fixture_rejected("var letters:Array<rune>=['A']\n"
+        "fn write(values:ref Array<u32>){values[0]=65}\nwrite(ref letters)\n",
+        "expression cannot satisfy its declared type");
     XrLirLowered nested = lower_text("const xs:Array<Array<i64>>=[[1]]\nprint(xs[0][0])\n");
     xr_lir_lowered_free(&nested);
 }

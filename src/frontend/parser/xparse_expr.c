@@ -1929,8 +1929,18 @@ AstNode *xr_parse_nullish_coalesce(Parser *parser, AstNode *left) {
 AstNode *xr_parse_force_unwrap(Parser *parser, AstNode *operand) {
     if (!xr_parser_healthy(parser)) return NULL;
     XR_DCHECK(parser != NULL, "parse_force_unwrap: NULL parser");
-    int line = parser->previous.line;
-    return xr_ast_unary(parser->compiler_session, AST_FORCE_UNWRAP, operand, line);
+    const Token *bang = &parser->previous;
+    if (bang->column <= 0 || bang->length <= 0 || bang->length > INT_MAX - bang->column) {
+        xr_compile_state_fail(parser->state, XR_COMPILE_RESOURCE_OVERFLOW);
+        return NULL;
+    }
+    AstNode *node = xr_ast_unary(parser->compiler_session, AST_FORCE_UNWRAP, operand, bang->line);
+    if (!xr_parser_healthy(parser)) return NULL;
+    /* Each postfix operator owns its token range, including repeated unwraps. */
+    node->column = bang->column;
+    node->end_line = bang->line;
+    node->end_column = bang->column + bang->length;
+    return node;
 }
 
 // Parse as cast: expr as Type / expr as Type?

@@ -1,0 +1,6 @@
+struct Row { items: Array<i64> }
+fn add() {
+    var row = Row{items: [1]}
+    row.items.push(false)
+}
+add()

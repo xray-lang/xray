@@ -1,0 +1,19 @@
+fn show(a: f32, b: f32) {
+    print(a == b, a != b, a < b, a <= b, a > b, a >= b)
+}
+fn branch(a: f32) -> i64 {
+    if (a <= -1.0) { return 1 }
+    if (a >= 0.0) { return 2 }
+    return 3
+}
+fn probe(z: f32, one: f32) {
+    var nan = z / z
+    show(z, -z)
+    show(one, nan)
+    show(nan, nan)
+    show(nan, one)
+    show(1e-45, z)
+    show(-one / z, one / z)
+    print(branch(-one), branch(z), branch(nan))
+}
+probe(0.0, 1.0)

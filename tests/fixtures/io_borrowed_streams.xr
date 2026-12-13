@@ -1,0 +1,20 @@
+import io
+
+var input = io.File.stdin()
+var output = io.File.stdout()
+var alias = output
+print(input.writeString("wrong", 0))
+print(output.read(1) == null)
+print(input.close())
+print(input.read(1) == null)
+print(alias.close())
+print(output.flush())
+print(output.writeString("closed", 0))
+print(output.close())
+var bytes = io.readStdinBytes()!
+var fresh = io.File.stdout()
+print(fresh.write(bytes, 1))
+print(fresh.flush())
+print(fresh.close())
+print(io.writeStdout("again"))
+print(io.writeStderr("error\n"))
