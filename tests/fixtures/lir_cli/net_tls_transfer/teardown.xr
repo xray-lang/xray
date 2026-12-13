@@ -38,7 +38,7 @@ fn check() throws(net.NetError) {
         net.close(alias)
     }
     const result = pending.awaitResult()
-    if (cancel) { print(result.ordinal == 3) }
+    if (cancel) { print(result.ordinal == 2) }
     else {
         match (result) {
             TaskResult.Success { value } => {

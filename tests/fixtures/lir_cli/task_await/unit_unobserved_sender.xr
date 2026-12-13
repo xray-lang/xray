@@ -5,12 +5,6 @@ fn worker(tx: Sender<i64>) {
 fn example() {
     const (tx, rx) = Channel<i64>(0)
     go worker(tx)
-    print(match (rx.recv()) { Recv.Closed => 3, _ => -1 })
+    assert(match (rx.recv()) { Recv.Closed => true, _ => false })
 }
-// The task starts inside a recovery boundary; outside one its panic would
-// end the program at once.
-try {
-    example()
-} catch panic {
-    print("unreachable")
-}
+example()

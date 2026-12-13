@@ -5,7 +5,6 @@ fn show(value: TaskResult<string,Never>?) {
     if (value == null) { print("pending"); return }
     match (value!) {
         TaskResult.Success { value: text } => print(text),
-        TaskResult.Panic { info: _ } => print("panic"),
         TaskResult.Error { error: _ } => print("error"),
         TaskResult.Cancelled => print("cancelled"),
     }

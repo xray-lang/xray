@@ -6,8 +6,6 @@ fn idle(gate: Receiver<i64>) {
 fn failed() throws(Exit) { throw Exit.Stopped }
 fn panicked(value: i64) { print(1 / value) }
 
-fn show(info: PanicInfo) { print(info.code); print(info.message) }
-
 fn run() {
     const (hold, gate) = Channel<i64>(1)
     var complete = go idle(gate)
@@ -23,11 +21,6 @@ fn run() {
     var bad = go failed()
     match (bad.awaitResult()) {
         TaskResult.Error { error } => print("error"),
-        _ => assert(false),
-    }
-    var crash = go panicked(0)
-    match (crash.awaitResult()) {
-        TaskResult.Panic { info } => show(info),
         _ => assert(false),
     }
 }
@@ -51,10 +44,5 @@ fn cancelBoth() {
     hold.close()
 }
 
-// The tasks start inside a recovery boundary, so a panic reaches its observer.
-try {
-    run()
-} catch panic {
-    print("unreachable")
-}
+run()
 cancelBoth()

@@ -14,7 +14,6 @@ fn main() {
     readyRx.recv()
     task.cancel()
     try { Task.timeout(task, 10000) } catch(e: Timeout) { print("caught-timeout") }
-    catch panic(p) { print("caught-panic") }
     print("unreachable")
 }
 main()

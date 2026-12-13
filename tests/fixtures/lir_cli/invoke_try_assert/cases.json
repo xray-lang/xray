@@ -60,17 +60,17 @@
   "assert_throws_normal": {
     "exit": 1,
     "stdout": "body\n",
-    "stderr": "[Uncaught Panic] E0445: missing error\n    at memory-module-v1:id=23:xray-core-assertions-v1:7:11\n"
+    "stderr": "[Uncaught Panic] E0445: missing error\n    at {raw_source}:8:5\n"
   },
   "assert_throws_never_string": {
     "exit": 1,
     "stdout": "",
-    "stderr": "[Uncaught Panic] E0445: missing error\n    at memory-module-v1:id=23:xray-core-assertions-v1:7:11\n"
+    "stderr": "[Uncaught Panic] E0445: missing error\n    at {raw_source}:4:1\n"
   },
   "assert_throws_record_normal": {
     "exit": 1,
     "stdout": "body\n",
-    "stderr": "[Uncaught Panic] E0445: missing error\n    at memory-module-v1:id=23:xray-core-assertions-v1:7:11\n"
+    "stderr": "[Uncaught Panic] E0445: missing error\n    at {raw_source}:10:5\n"
   },
   "assert_throws_explicit": {
     "source_error": ":2:1: error: callback result variables require inferred callable evidence"
@@ -97,13 +97,13 @@
     "source_error": ":2:1: error: E0336: try expression has no business-error source; remove the marker and preserve the expression"
   },
   "a05_mixed_without_error": {
-    "source_error": ":1:1: error: E0336: try body has no business-error source; for a panic-only intent keep only the panic boundary and review ordinary handler logic before removal"
+    "source_error": ":1:1: error: E0336: try body has no business-error source; remove or revise the ordinary catch boundary, preserving its handler logic"
   },
   "a06_inner_try_send": {
-    "source_error": ":2:7: error: E0336: try expression has no business-error source; remove the marker and preserve the expression"
+    "source_error": ":2:1: error: E0336: try expression has no business-error source; remove the marker and preserve the expression"
   },
   "a06_inner_try_await": {
-    "source_error": ":3:13: error: E0336: try expression has no business-error source; remove the marker and preserve the expression"
+    "source_error": ":3:7: error: E0336: try expression has no business-error source; remove the marker and preserve the expression"
   },
   "nested_never_string_argument": {
     "exit": 0,
@@ -194,7 +194,7 @@
     "source_error": ":4:10: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `prelude.Timeout`)"
   },
   "g11_a07_panic_only_undeclared": {
-    "source_error": ":3:18: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `Failure`)"
+    "source_error": ":3:12: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `Failure`)"
   },
   "g11_a09_handler_only": {
     "source_error": ":2:24: error: E0336: try body has no business-error source; remove or revise the ordinary catch boundary, preserving its handler logic"

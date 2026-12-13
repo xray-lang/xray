@@ -8,14 +8,9 @@ fn worker(n: i64) -> string {
 }
 fn check() {
     const good = go worker(3)
-    const bad = go worker(0)
     const first = await good
     print(first)
+    const bad = go worker(0)
     print(await bad)
 }
-// The tasks start inside a recovery boundary, so a panic reaches its observer.
-try {
-    check()
-} catch panic (p) {
-    print(p.message)
-}
+check()

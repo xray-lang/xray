@@ -1,0 +1,28 @@
+import time
+
+enum Problem { Denied }
+
+fn decide(n: i64) throws(Problem) -> bool {
+    time.sleep(1)
+    if (n == 2) { throw Problem.Denied }
+    if (n == 3) { assert(false, "worker panic") }
+    return n == 1
+}
+
+fn report(outcome: TaskResult<bool, Problem>) {
+    match (outcome) {
+        TaskResult.Success { value } => print(value),
+        TaskResult.Error { error: _ } => print("error"),
+        TaskResult.Cancelled => print("cancelled"),
+    }
+}
+
+fn waitFor(gate: Receiver<i64>) -> bool {
+    gate.recv()
+    return true
+}
+
+fn matches(value: i64) -> bool { return value == 42 }
+
+var child = go decide(3)
+report(child.awaitResult())

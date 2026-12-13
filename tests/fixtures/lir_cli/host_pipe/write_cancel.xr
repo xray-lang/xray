@@ -24,7 +24,7 @@ fn run() {
     assert(len(first) > 0 && first[0] == 128)
     assert(!pipe.closeWrite(), "the pending write must still own its endpoint")
     child.cancel()
-    assert(child.awaitResult().ordinal == 3)
+    assert(child.awaitResult().ordinal == 2)
     assert(pipe.closeWrite(), "the worker must release its endpoint before task completion")
     assert(pipe.closeRead())
     print("pipe write cancelled and retired")

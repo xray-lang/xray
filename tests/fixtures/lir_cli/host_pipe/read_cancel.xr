@@ -16,7 +16,7 @@ fn run() {
     time.sleep(25)
     assert(!pipe.closeRead(), "the pending read must still own its endpoint")
     child.cancel()
-    assert(child.awaitResult().ordinal == 3)
+    assert(child.awaitResult().ordinal == 2)
     assert(pipe.closeRead(), "the worker must release its endpoint before task completion")
     assert(pipe.closeWrite())
     print("pipe read cancelled and retired")

@@ -5,7 +5,5 @@ fn action(panicNow: bool) throws(Failure) {
 }
 try { action(false) }
 catch (e: Failure) { print("business") }
-catch panic { print("unexpected") }
 try { action(true) }
 catch (e: Failure) { print("unexpected") }
-catch panic { print("panic") }

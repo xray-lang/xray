@@ -8,6 +8,5 @@ fn main() {
     var task = go crash()
     try { const value = try! await task; print("unreachable") }
     catch (e: Failure) { print("caught-error") }
-    catch panic (p) { print(p.code) }
 }
 main()

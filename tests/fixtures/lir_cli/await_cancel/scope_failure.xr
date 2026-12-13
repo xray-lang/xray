@@ -27,7 +27,6 @@ fn main() {
             gateTx.send(1)
             try { print(receive(task)); fail() }
             catch(e) { print("caught-inner-error") }
-            catch panic(p) { print("caught-inner-panic") }
             print("unreachable")
         }
     } catch (e: Failure) { print("scope-error") }

@@ -1,8 +1,18 @@
 {
   "recovered_assert": {
     "exit": 0,
-    "stdout": "446 128\n192\nA\n65\ncleanup\nvalue! 446 66\n65 value!\nA\ncleanup\n65 value\n",
+    "stdout": "A\n65\nA\ncleanup\n65 value\n",
     "stderr": ""
+  },
+  "recovered_assert_borrow": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Utf8Error.InvalidUtf8\n"
+  },
+  "recovered_assert_retire": {
+    "exit": 1,
+    "stdout": "A\n65\n",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Utf8Error.InvalidUtf8\n"
   },
   "recovered_decode": {
     "exit": 0,

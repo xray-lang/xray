@@ -12,8 +12,6 @@ fn decode() {
     report(values[2:3])
 }
 
-try {
+{
     decode()
-} catch panic (p) {
-    print("unexpected", p.code)
 }

@@ -9,7 +9,6 @@ fn show(n: i64) {
     match (opt!) {
         TaskResult.Success { value } => print(value),
         TaskResult.Error { error: _ } => print("error"),
-        TaskResult.Panic { info: _ } => print("panic"),
         TaskResult.Cancelled => print("cancelled"),
     }
 }

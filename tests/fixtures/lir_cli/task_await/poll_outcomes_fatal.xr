@@ -1,0 +1,19 @@
+import time
+fn worker(gate: Receiver<i64>) -> i64 {
+    return match (gate.recv()) { Recv.Value { value: n } => n + 1, _ => -1 }
+}
+fn stuck() -> i64 {
+    time.sleep(86400000)
+    return 0
+}
+fn show(item: TaskResult<i64,Never>?) {
+    if (item == null) { print("pending"); return }
+    match (item!) {
+        TaskResult.Success { value } => print(value),
+        TaskResult.Error {error: _} => print("error"),
+        TaskResult.Cancelled => print("cancelled"),
+    }
+}
+fn fail(n:i64) -> i64 { return 1 / n }
+var bad = go fail(0)
+show(bad.awaitResult())

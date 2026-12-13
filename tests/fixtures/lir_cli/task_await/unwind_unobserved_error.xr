@@ -16,10 +16,4 @@ fn example() {
     print(42 / zero())
 }
 
-// The tasks start inside a recovery boundary, so the root panic unwinds and
-// reports their unobserved errors.
-try {
-    example()
-} catch panic (p) {
-    print(p.message)
-}
+example()

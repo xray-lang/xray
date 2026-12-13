@@ -110,9 +110,11 @@
   },
   "yield_cancel_queued": {
     "exit": 0,
-    "stdout": "cleanup\n3\nroot\n",
+    "stdout": "cleanup\n2\nroot\n",
     "stderr": "",
-    "set_env": {"XRAY_WORKERS": "1"}
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    }
   },
   "yield_scoped": {
     "exit": 0,

@@ -4,5 +4,8 @@ fn panicAction() throws(ParcelError) {
     print("body")
     assert(false, "action panic")
 }
-assertThrows(panicAction, "missing error")
+try {
+    panicAction()
+    assert(false, "missing error")
+} catch (e: ParcelError) { print("caught") }
 print("after")

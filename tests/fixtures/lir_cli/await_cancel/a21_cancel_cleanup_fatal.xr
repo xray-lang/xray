@@ -13,11 +13,9 @@ fn main() {
     var task = go waiting(readyTx)
     readyRx.recv()
     task.cancel()
-    try {
+    {
         const value = await task
         print("unreachable")
-    } catch panic (p) {
-        print("caught-panic")
     }
 }
 main()

@@ -5,4 +5,3 @@ catch (reason: Failure) {
         Failure.Refused { code } => print(code),
     }
 }
-catch panic { print("unexpected") }

@@ -32,12 +32,10 @@ print(read(2))
 print(read(3))
 
 fn observeFailures() {
-    var panicked = go read(4)
-    print(panicked.awaitResult().ordinal)
     var pending = go read(5)
     while (!entered.load()) { time.sleep(1) }
     pending.cancel()
     print(pending.awaitResult().ordinal)
 }
 
-try { observeFailures() } catch panic (p) { print("unexpected", p.code, p.message) }
+observeFailures()

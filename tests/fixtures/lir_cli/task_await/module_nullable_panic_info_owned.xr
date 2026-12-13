@@ -1,0 +1,22 @@
+var stored: string? = null
+
+fn report(n: i64) -> string { return "failed-${n}-界" }
+fn replace(n: i64) {
+    var child = go report(n)
+    stored = await child
+}
+fn show(info: string?) {
+    if (info == null) { print("none"); return }
+    print(info!)
+}
+fn example() {
+    show(stored)
+    replace(3)
+    const first = stored
+    replace(8)
+    show(stored)
+    stored = null
+    show(first)
+    show(stored)
+}
+example()
