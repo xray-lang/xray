@@ -169,31 +169,22 @@ static XrXirStatus body_bytes(void *to,const void *from,size_t bytes,XrCompileRe
     }
     return body_poll(control);
 }
-static XrXirStatus body_grow(XrHirBody *body,XrCompileRequestControl *control) {
-    if(body->count<body->capacity)return XR_XIR_OK;
-    if(body->count==UINT32_MAX)return XR_XIR_OVERFLOW;
-    uint32_t capacity=body->capacity?body->capacity>UINT32_MAX/2?UINT32_MAX:body->capacity*2:16;
-    if(sizeof(HirBodyUse)>SIZE_MAX/capacity)return XR_XIR_OVERFLOW;
-    HirBodyUse *uses=NULL;
-    XrXirStatus status=xir_compile_resource_status(xr_compile_resources_alloc(body->resources,
-        (size_t)capacity*sizeof(*uses),(void **)&uses));
-    if(status!=XR_XIR_OK)return status;
-    status=body_bytes(uses,NULL,(size_t)capacity*sizeof(*uses),control);
-    if(status==XR_XIR_OK)status=body_bytes(uses,body->uses,(size_t)body->count*sizeof(*uses),control);
-    if(status!=XR_XIR_OK){xr_compile_resources_free(uses);return status;}
-    xr_compile_resources_free(body->uses);body->uses=uses;body->capacity=capacity;return XR_XIR_OK;
-}
 static XrXirStatus body_vector_stage(XrHirBody *body,HirBodyVector original,size_t element,
     XrCompileRequestControl *control,HirBodyVector *staged) {
-    *staged=original;if(original.count<original.capacity)return body_poll(control);
+    *staged=original;
+    if(!element||original.count>original.capacity||(original.capacity&&!original.items))return XR_XIR_BAD_STRUCTURE;
+    if(original.count<original.capacity)return body_poll(control);
     if(original.count==UINT32_MAX)return XR_XIR_OVERFLOW;
     uint32_t capacity=original.capacity?original.capacity>UINT32_MAX/2?UINT32_MAX:original.capacity*2:16;
     if(capacity>SIZE_MAX/element)return XR_XIR_OVERFLOW;
     void *items=NULL;
     XrXirStatus status=xir_compile_resource_status(xr_compile_resources_alloc(body->resources,(size_t)capacity*element,&items));
     if(status!=XR_XIR_OK)return status;
-    status=body_bytes(items,NULL,(size_t)capacity*element,control);
-    if(status==XR_XIR_OK)status=body_bytes(items,original.items,(size_t)original.count*element,control);
+    /* Copy every byte of the live records, including padding. Only the fresh
+     * tail needs zeroing. Both writes finish before the old vector retires. */
+    size_t prefix=(size_t)original.count*element;
+    status=body_bytes(items,original.items,prefix,control);
+    if(status==XR_XIR_OK)status=body_bytes((unsigned char *)items+prefix,NULL,(size_t)capacity*element-prefix,control);
     if(status!=XR_XIR_OK){xr_compile_resources_free(items);return status;}
     *staged=(HirBodyVector){items,original.count,capacity};return XR_XIR_OK;
 }
@@ -206,6 +197,13 @@ static XrXirStatus body_vector_reserve(XrHirBody *body,HirBodyVector *vector,siz
     HirBodyVector staged={0};XrXirStatus status=body_vector_stage(body,*vector,element,control,&staged);
     if (status == XR_XIR_OK)
         body_vector_commit(vector, staged);
+    return status;
+}
+static XrXirStatus body_grow(XrHirBody *body,XrCompileRequestControl *control) {
+    if(body->count<body->capacity)return XR_XIR_OK;
+    HirBodyVector uses={body->uses,body->count,body->capacity};
+    XrXirStatus status=body_vector_reserve(body,&uses,sizeof(*body->uses),control);
+    if(status==XR_XIR_OK){body->uses=uses.items;body->capacity=uses.capacity;}
     return status;
 }
 static XrXirStatus body_place_reserve(XrHirBody *body,XrCompileRequestControl *control) {

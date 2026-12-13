@@ -60,17 +60,30 @@ static void typed_owners(void) {
     XrHirBodyAction action={0};CHECK(xr_hir_body_consume(other,first,&action)==XR_XIR_BAD_STRUCTURE);
     input.target=XR_XIR_STRING;CHECK(xr_hir_body_check(body,&types,&input,NULL,&out,NULL)==XR_XIR_BAD_TYPE);
     input.target=XR_XIR_I64;
-    while(xr_hir_body_use_count(body)<16)(void)checked(body,&types,input);
+    XrHirBodyUse last=second;
+    while(xr_hir_body_use_count(body)<16)last=checked(body,&types,input);
     CHECK(xr_compile_resources_stats(resources,&before)==XR_COMPILE_RESOURCE_OK);size_t live=physical_live,bytes=physical_bytes;
     physical_fail=physical_attempts;CHECK(xr_hir_body_check(body,&types,&input,NULL,&out,NULL)==XR_XIR_OUT_OF_MEMORY);physical_fail=SIZE_MAX;
     CHECK(xr_hir_body_use_count(body)==16&&physical_live==live&&physical_bytes==bytes);
     CHECK(xr_compile_resources_stats(resources,&after)==XR_COMPILE_RESOURCE_OK&&after.held_bytes==before.held_bytes);
-    Cancel cancellation={0,4};XrCompileRequestOptions options={.cancel_poll=cancel,.cancel_context=&cancellation};XrCompileRequestControl control={0};
-    CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
-    CHECK(xr_hir_body_check(body,&types,&input,&control,&out,NULL)==XR_XIR_CANCELLED);
-    CHECK(xr_hir_body_use_count(body)==16&&physical_live==live&&physical_bytes==bytes);
-    CHECK(xr_compile_resources_stats(resources,&after)==XR_COMPILE_RESOURCE_OK&&after.held_bytes==before.held_bytes);
-    (void)checked(body,&types,input);CHECK(xr_hir_body_use_count(body)==17);
+    CHECK(out.owner==sentinel.owner&&out.index==sentinel.index);
+    for(size_t stop=1;;++stop) {
+        Cancel cancellation={0,stop};
+        XrCompileRequestOptions options={.cancel_poll=cancel,.cancel_context=&cancellation};XrCompileRequestControl control={0};
+        CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
+        XrXirStatus status=xr_hir_body_check(body,&types,&input,&control,&out,NULL);
+        if(status==XR_XIR_OK) {
+            CHECK(cancellation.polls+1==stop&&stop>4&&out.owner==body&&out.index==16);
+            CHECK(xr_hir_body_consume(body,out,&action)==XR_XIR_OK&&xr_hir_body_use_count(body)==17);
+            printf("HIR typed growth: %zu cancellation points\n",cancellation.polls);
+            break;
+        }
+        CHECK(status==XR_XIR_CANCELLED&&cancellation.polls==stop);
+        CHECK(out.owner==sentinel.owner&&out.index==sentinel.index);
+        CHECK(xr_hir_body_use_count(body)==16&&physical_live==live&&physical_bytes==bytes);
+        CHECK(xr_compile_resources_stats(resources,&after)==XR_COMPILE_RESOURCE_OK&&after.held_bytes==before.held_bytes);
+        CHECK(xr_hir_body_consume(body,first,&action)==XR_XIR_OK&&xr_hir_body_consume(body,last,&action)==XR_XIR_OK);
+    }
     XrHirBodyProjection edge={.function=0,.block=2,.value=17,.has_value=true,.type=XR_XIR_I64};
     CHECK(xr_hir_body_project(body,first,&edge,NULL,NULL)==XR_XIR_OK);
     CHECK(xr_hir_body_project(body,second,&edge,NULL,NULL)==XR_XIR_OK&&xr_hir_body_project(body,first,&edge,NULL,NULL)==XR_XIR_BAD_STRUCTURE);
