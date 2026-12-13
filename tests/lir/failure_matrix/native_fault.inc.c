@@ -20,7 +20,9 @@ static XrtStatus matrix_force_error(XrtExec *exec, uint32_t source) {
         XR_ERROR_METADATA_VERSION,0,0,0, XR_ERROR_METADATA_IMAGE_IDS,0,0,0, XR_ERROR_METADATA_ENUM,0,0,0,
         1,0,0,0, 1,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,0,0, 0,0,0,0,
         6,0,0,0,'m','a','t','r','i','x', 7,0,0,0,'F','a','i','l','u','r','e',
-        3,0,0,0,'B','a','d', 0,0,0,0
+        3,0,0,0,'B','a','d', 0,0,0,0,
+        /* The fieldless error is sendable. This word follows all variants. */
+        1,0,0,0
     };
     const uint8_t value = 0;
     return xrt_fail_try_assert(exec, &image, metadata, sizeof(metadata), &value, sizeof(value), source);
