@@ -39,6 +39,7 @@ def main() -> None:
              "callable_local_class_ref", "class_local_ref", "class_local_ref_yield", "class_local_ref_yield_helper", "class_local_ref_cancel",
              "panic_class_local_ref_yield", "class_state_ref", "class_state_ref_caller_yield", "panic_class_state_ref_bounds",
              "values", "strings", "imports", "conditional", "class_constructor_array_field", "class_recursive_snapshot", "class_recursive_sum", "array_class_elements", "bool_values",
+             "class_recursive_read",
              "record_array_push", "record_array_last_read", "record_array_siblings", "reject_bool", "module_compact_arrays", "reject_bool_ref_replace", "array_record_owners", "array_recursive_sum_elements", "array_sum_elements", "array_sum_push",
              "array_enum_matrix", "array_enum_join",
              "byte_copy_before_write", "byte_bulk_append", "byte_repeat_from", "byte_repeat_field", "panic_byte_repeat_field_range",
@@ -76,6 +77,7 @@ def main() -> None:
              "map_key_mutation", "map_borrowed_literal_key",
              "set_values", "yaml_typed_values", "yaml_stringify_values", "yaml_parse_values", "xml_report_roundtrip")
     rejected_sources = {
+        "reject_class_recursive_constructor": b"expression cannot satisfy its declared type",
         "reject_record_push_read": b"value mutation requires a mutable named root",
         "reject_record_push_const": b"field access is not permitted",
         "reject_record_push_type": b"expression cannot satisfy its declared type",
@@ -191,6 +193,9 @@ def main() -> None:
         "reject_class_i64_ref_call_nested": b"class field reference requires a synchronous integer leaf",
         "reject_class_unit_ref_call_nested": b"class field reference requires a synchronous integer leaf",
         "reject_mutual_array_sum": b"recursive enum payload requires an indirect value plan",
+        "reject_class_plain_payload": b"class enum field requires a payloadless nominal enum",
+        "reject_class_recursive_store": b"CLASS_SET is not supported",
+        "reject_class_recursive_ref": b"FIELD_PLACE is not supported",
         "reject_class_mutable_bool_array_field": b"record field has no canonical physical carrier",
         "reject_array_move_return": b"Array move without one local Cell initializer",
         "reject_array_move_discard": b"Array move without one local Cell initializer",

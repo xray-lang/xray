@@ -1021,7 +1021,58 @@ static void opaque_storage_layout(uint32_t native_id, const char *owner, const c
     }
 }
 
+/* A mutable declaration alone must not grant a write operation on a
+ * recursively owned arm. The physical slot authorizes construction and reads. */
+static void recursive_class_field_permissions(void) {
+    XrLirModule *module = NULL;
+    LIR(xr_lir_module_create(NULL, &module));
+    const XrLirRecordIdentity node_key = {.module="test",.module_length=4,.name="Node",.name_length=4};
+    const XrLirRecordIdentity tree_key = {.module="test",.module_length=4,.name="Tree",.name_length=4};
+    XrLirRecordField edge = {.name="nodes",.name_length=5,.type=XR_LIR_ARRAY};
+    const XrLirSumVariant arms[] = {{.name="Leaf",.name_length=4},
+        {.name="Group",.name_length=5,.field_count=1}};
+    XrLirType node, tree, payload;
+    LIR(xr_lir_internal_recursive_array_sum(module, &node_key, &edge, 1, arms, 2, &node));
+    const XrLirRecordField field = {.name="root",.name_length=4,.type=node,.flags=XR_LIR_RECORD_MUTABLE};
+    LIR(xr_lir_internal_named_class_type(module, &tree_key, &field, 1, 0, &tree));
+    LIR(xr_lir_array_catalog_install(module));
+    LIR(xr_lir_module_finish(module, NULL));
+    CHECK(xr_lir_class_payload(module, tree, &payload));
+    const XrLirRecordField *fields = NULL;
+    uint32_t count = 0;
+    LIR(xr_lir_aggregate_fields(module, payload, &fields, &count));
+    CHECK(count == 1 && fields[0].type == node && fields[0].flags == XR_LIR_RECORD_MUTABLE);
+
+    Owner owner; owner_new(&owner, SIZE_MAX);
+    XrLirValueLayouts *layouts = NULL;
+    const XrLirValueLayoutKey key = {tree, 0, 0};
+    const XrtBillingStats before = xrt_billing_owner_stats(owner.billing);
+    LAYOUT(xr_lir_value_layouts_create(module, &key, 1, owner.billing, &layouts));
+    const size_t allocations = xrt_billing_owner_stats(owner.billing).allocations - before.allocations;
+    XrtValuePlanSpec spec = view(get(layouts, payload));
+    CHECK(spec.field_count == 1 && !spec.fields[0].flags && spec.fields[0].type == get(layouts, node));
+    CHECK(xrt_value_plan_is_recursive_array_sum(spec.fields[0].type));
+    XrtValueSlotSpec forged = spec.fields[0];
+    forged.flags = XRT_VALUE_FIELD_MUTABLE;
+    spec.fields = &forged;
+    XrtValuePlan *invalid = NULL;
+    CHECK(xrt_value_plan_new(owner.billing, &spec, &invalid) == XRT_MANAGED_ARGUMENT && !invalid);
+    xr_lir_value_layouts_destroy(layouts);
+    layouts = NULL;
+    for (size_t allowed = 0; allowed < allocations; ++allowed) {
+        xrt_billing_owner_fail_after(owner.billing, allowed);
+        CHECK(xr_lir_value_layouts_create(module, &key, 1, owner.billing, &layouts) == XR_LIR_VALUE_LAYOUT_OOM && !layouts);
+        const XrtBillingStats after = xrt_billing_owner_stats(owner.billing);
+        CHECK(after.bytes == before.bytes && after.blocks == before.blocks);
+    }
+    xrt_billing_owner_fail_after(owner.billing, SIZE_MAX);
+    xr_lir_module_destroy(module);
+    owner_drop(&owner);
+    CHECK(atomic_load(&owner.audit.final) == 1);
+}
+
 int main(void) {
+    recursive_class_field_permissions();
     opaque_storage_layout(XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE,
         "stdlib-module-v1:module=3:net:path=10:net/net.xr", "__TlsContextStorage");
     opaque_storage_layout(XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE,
