@@ -90,14 +90,14 @@ static bool wire_identity(const uint8_t *bytes, const XrXirFunctionIdentity *ide
     const uint32_t expected[] = {identity->module, identity->exported, identity->nominal_owner,
         identity->member_access, identity->cleanup_owner, identity->promises, identity->method_kind,
         identity->test_role, identity->test_timeout_milliseconds, identity->native_callable,
-        identity->capture_owner, identity->capture_count};
+        identity->capture_owner, identity->capture_count, identity->test_panic_code};
     for (size_t n = 0; n < sizeof(expected) / sizeof(*expected); ++n)
         if (read_u32(bytes + 4 * n) != expected[n]) return false;
     return true;
 }
 
 static size_t identity_table(const XrXirCheckedPacket *packet, const XrXirModule *module) {
-    const size_t row = 48;
+    const size_t row = 52;
     CHECK(packet->length >= 64 && module->function_count <= (packet->length - 64) / row);
     size_t found = 0;
     for (size_t n = 64; n <= packet->length - row * module->function_count; ++n) {
@@ -110,6 +110,97 @@ static size_t identity_table(const XrXirCheckedPacket *packet, const XrXirModule
     }
     CHECK(found);
     return found;
+}
+
+static void reject_short_identities(const XrXirCompileContext *receiving, XrXirCheckedPacket *packet,
+    size_t table, uint32_t functions) {
+    /* A forged current header and digest cannot authorize rows lacking the diagnostic field. */
+    CHECK(functions && table <= packet->length && functions <= (packet->length - table) / 52);
+    uint8_t *rows = packet->bytes + table;
+    for (size_t i = 0; i < functions; ++i) memmove(rows + 48 * i, rows + 52 * i, 48);
+    size_t end = (size_t)functions * 52;
+    memmove(rows + (size_t)functions * 48, rows + end, packet->length - table - end);
+    packet->length -= (size_t)functions * 4;
+    CHECK(packet->length >= 64 && packet->length <= UINT32_MAX);
+    write_u32(packet->bytes + 24, (uint32_t)packet->length - 64);
+    update_packet_digest(packet->bytes, packet->length);
+    XrXirArtifact *rejected = NULL;
+    XrXirStatus status = xr_xir_compile_checked_read(receiving, packet->bytes, packet->length, &rejected, NULL);
+    CHECK(status == XR_XIR_BAD_STRUCTURE && !rejected);
+}
+
+static void cold_test_options(const char *root, const XrModuleIdentityAuthority *authority) {
+    static const char source[] =
+        "@test(panics: \"E0430\")\nfn bounds() { defer { print(9) } }\n"
+        "@test(timeout: 17)\nfn timed() {}\n"
+        "@test(skip)\nfn skipped() {}\n"
+        "@before_each\nfn setup() {}\n";
+    XrXirCompileContext producer = context_new(), receiving = context_new();
+    XrXirSourceResult result = {0};
+    XrXirSourceDiagnostic diagnostic = {0};
+    const XrXirTarget unsupported = {0};
+    CHECK(!xr_xir_target_supports_test_process(&unsupported));
+    CHECK(check_text(&producer, root, authority, "conflict.xr",
+        "@test(timeout: 17)\n@test(panics: \"E0430\")\nfn conflict() {}\n",
+        XR_XIR_PROGRAM, NULL, &result, &diagnostic) == XR_XIR_BAD_STRUCTURE);
+    CHECK(!result.checked && !result.snapshot && !strcmp(diagnostic.message, "conflicting test attributes"));
+    diagnostic = (XrXirSourceDiagnostic){0};
+    XrXirStatus status = check_text(&producer, root, authority, "roles.xr", source, XR_XIR_PROGRAM,
+        NULL, &result, &diagnostic);
+    if (status != XR_XIR_OK) fprintf(stderr, "test metadata %u: %s\n", (unsigned)status, diagnostic.message);
+    CHECK(status == XR_XIR_OK);
+    const XrXirModule *module = xr_xir_compile_artifact_module(result.checked);
+    uint32_t bounds = UINT32_MAX, timed = UINT32_MAX, skip = UINT32_MAX, hook = UINT32_MAX, cleanups = 0;
+    for (uint32_t f = 0; f < module->function_count; ++f) {
+        const XrXirFunctionIdentity *id = &module->declarations->functions[f];
+        if (id->test_panic_code) {
+            CHECK(bounds == UINT32_MAX && id->test_role == XR_XIR_TEST_ROLE_TEST &&
+                id->test_panic_code == 430 && !id->test_timeout_milliseconds);
+            bounds = f;
+        } else if (id->test_timeout_milliseconds) {
+            CHECK(timed == UINT32_MAX && id->test_role == XR_XIR_TEST_ROLE_TEST && id->test_timeout_milliseconds == 17);
+            timed = f;
+        } else if (id->test_role == XR_XIR_TEST_ROLE_SKIP) skip = f;
+        else if (id->test_role == XR_XIR_TEST_ROLE_BEFORE_EACH) hook = f;
+        else CHECK(!id->test_role);
+        if (id->cleanup_owner) {
+            CHECK(!id->test_role && !id->test_panic_code && !id->test_timeout_milliseconds);
+            ++cleanups;
+        }
+    }
+    CHECK(bounds != UINT32_MAX && timed != UINT32_MAX && skip != UINT32_MAX && hook != UINT32_MAX && cleanups);
+    XrXirCheckedPacket packet = {0};
+    CHECK(xr_xir_compile_checked_write(result.checked, &packet, NULL) == XR_XIR_OK);
+    size_t codes = identity_table(&packet, module) + 48;
+    xr_xir_compile_source_result_free(&result);
+    xr_compile_resources_release(producer.resources);
+    XrXirArtifact *checked = NULL;
+    const size_t offsets[] = {codes + 52u * bounds, codes + 52u * timed, codes + 52u * skip, codes + 52u * hook};
+    XrCompileResourceStats before = {0}, after = {0};
+    CHECK(xr_compile_resources_stats(receiving.resources, &before) == XR_COMPILE_RESOURCE_OK);
+    for (size_t i = 0; i < sizeof(offsets) / sizeof(offsets[0]); ++i) {
+        uint8_t *field = packet.bytes + offsets[i];
+        uint32_t saved = read_u32(field);
+        write_u32(field, i ? 430 : 10000);
+        update_packet_digest(packet.bytes, packet.length);
+        CHECK(xr_xir_compile_checked_read(&receiving, packet.bytes, packet.length, &checked, NULL)
+            == XR_XIR_BAD_STRUCTURE && !checked);
+        CHECK(xr_compile_resources_stats(receiving.resources, &after) == XR_COMPILE_RESOURCE_OK);
+        CHECK(before.held_bytes == after.held_bytes);
+        write_u32(field, saved);
+    }
+    update_packet_digest(packet.bytes, packet.length);
+    CHECK(xr_xir_compile_checked_read(&receiving, packet.bytes, packet.length, &checked, NULL) == XR_XIR_OK);
+    reject_short_identities(&receiving, &packet, codes - 48, xr_xir_compile_artifact_module(checked)->function_count);
+    memset(packet.bytes, 0xa5, packet.length);
+    xr_xir_compile_checked_packet_free(&packet);
+    module = xr_xir_compile_artifact_module(checked);
+    CHECK(module->declarations->functions[bounds].test_panic_code == 430 &&
+        module->declarations->functions[timed].test_timeout_milliseconds == 17);
+    xr_xir_compile_artifact_free(checked);
+    CHECK(xr_compile_resources_stats(receiving.resources, &after) == XR_COMPILE_RESOURCE_OK);
+    CHECK(before.held_bytes == after.held_bytes);
+    xr_compile_resources_release(receiving.resources);
 }
 
 static XrXirStatus library_open(const XrXirCompileContext *receiving,
@@ -163,15 +254,15 @@ static void forged_implementation(const char *root, const XrModuleIdentityAuthor
     XrXirArtifact *checked = NULL;
     CHECK(xr_xir_compile_checked_read(receiving, packet.bytes, packet.length, &checked, NULL) == XR_XIR_OK && checked);
     xr_xir_compile_artifact_free(checked);
-    CHECK(read_u32(packet.bytes + promises + 48u * base) == 0 &&
-        read_u32(packet.bytes + promises + 48u * child) == XR_XIR_FUNCTION_OVERRIDE);
-    write_u32(packet.bytes + promises + 48u * base, XR_XIR_FUNCTION_DECLARED_NO_SUSPEND);
+    CHECK(read_u32(packet.bytes + promises + 52u * base) == 0 &&
+        read_u32(packet.bytes + promises + 52u * child) == XR_XIR_FUNCTION_OVERRIDE);
+    write_u32(packet.bytes + promises + 52u * base, XR_XIR_FUNCTION_DECLARED_NO_SUSPEND);
     update_packet_digest(packet.bytes, packet.length);
     expect_refused(receiving, &packet, authority, path, XR_XIR_BAD_STRUCTURE,
         XR_XIR_DIAGNOSTIC_NONE, UINT32_MAX);
-    write_u32(packet.bytes + promises + 48u * base,
+    write_u32(packet.bytes + promises + 52u * base,
         XR_XIR_FUNCTION_DECLARED_NO_SUSPEND | XR_XIR_FUNCTION_NO_SUSPEND);
-    write_u32(packet.bytes + promises + 48u * child,
+    write_u32(packet.bytes + promises + 52u * child,
         XR_XIR_FUNCTION_OVERRIDE | XR_XIR_FUNCTION_NO_SUSPEND);
     update_packet_digest(packet.bytes, packet.length);
     expect_refused(receiving, &packet, authority, path, XR_XIR_BAD_TYPE,
@@ -253,6 +344,8 @@ int main(int argc, char **argv) {
         "nosuspend fn use(receiver:Base)->i64{return receiver.pulse()}\n"
         "print(use(Child(41)))\n";
     XrModuleIdentityAuthority script = {XR_MODULE_IDENTITY_SCRIPT, NULL, root};
+    cold_test_options(root, &script);
+    puts("Expected panic and timeout metadata survive producer retirement and reject forged roles PASS");
     cold_catalog(root, &script, "provider.xr", script_consumer);
     puts("SCRIPT Checked and cold Catalog promise controls PASS");
     static const char stdlib_consumer[] =

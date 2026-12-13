@@ -386,6 +386,9 @@ static XrXirStatus declarations_verify(const XrXirCompileContext *compile_contex
             d->functions[i].test_role > XR_XIR_TEST_ROLE_AFTER_EACH ||
             (d->functions[i].test_role != XR_XIR_TEST_ROLE_TEST && d->functions[i].test_timeout_milliseconds) ||
             d->functions[i].test_timeout_milliseconds > INT_MAX ||
+            (d->functions[i].test_panic_code &&
+             (d->functions[i].test_role != XR_XIR_TEST_ROLE_TEST ||
+              d->functions[i].test_timeout_milliseconds || d->functions[i].test_panic_code > 9999)) ||
             (d->functions[i].test_role && (d->functions[i].nominal_owner || d->functions[i].cleanup_owner)) ||
             (!!d->functions[i].nominal_owner != (d->functions[i].method_kind != XR_XIR_NON_MEMBER)) ||
             (d->functions[i].promises & ~(XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_GENERATOR |

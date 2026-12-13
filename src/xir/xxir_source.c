@@ -3567,7 +3567,8 @@ static bool source_test_role(SourceContext *ctx, AstNode *node, XrXirFunctionIde
         if (!attribute || identity->test_role)
             return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "conflicting test attributes");
         switch (attribute->kind) {
-        case ATTR_TEST: case ATTR_TEST_TIMEOUT: identity->test_role = XR_XIR_TEST_ROLE_TEST; break;
+        case ATTR_TEST: case ATTR_TEST_TIMEOUT: case ATTR_TEST_PANICS:
+            identity->test_role = XR_XIR_TEST_ROLE_TEST; break;
         case ATTR_TEST_SKIP: identity->test_role = XR_XIR_TEST_ROLE_SKIP; break;
         case ATTR_BEFORE_ALL: identity->test_role = XR_XIR_TEST_ROLE_BEFORE_ALL; break;
         case ATTR_AFTER_ALL: identity->test_role = XR_XIR_TEST_ROLE_AFTER_ALL; break;
@@ -3578,6 +3579,12 @@ static bool source_test_role(SourceContext *ctx, AstNode *node, XrXirFunctionIde
         if (attribute->timeout < 0 || (attribute->kind != ATTR_TEST_TIMEOUT && attribute->timeout))
             return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "invalid test timeout");
         identity->test_timeout_milliseconds = (uint32_t)attribute->timeout;
+        if ((attribute->kind == ATTR_TEST_PANICS) != (attribute->panic_code != 0) ||
+            attribute->panic_code > 9999)
+            return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "invalid expected panic code");
+        if (attribute->panic_code && !xr_xir_target_supports_test_process(&ctx->target))
+            return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "expected panic tests require child processes");
+        identity->test_panic_code = attribute->panic_code;
     }
     if (identity->test_role && (decl->param_count || decl->type_param_count))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "test functions and hooks require no parameters or type parameters");

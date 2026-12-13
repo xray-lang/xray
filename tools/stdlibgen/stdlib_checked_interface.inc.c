@@ -64,7 +64,7 @@ static bool interface_initializer(CheckedMathInterface *view) {
     const XrXirFunction *initializer = &view->checked->functions[root->initializer];
     if (initializer->parameter_count || initializer->result != XR_XIR_UNIT ||
         (initializer->error_type != XR_XIR_NEVER && initializer->error_type != XR_XIR_ERROR) || initializer->operand_count ||
-        initializer->block_count != 1 || initializer->blocks[0].first || initializer->blocks[0].panic ||
+        initializer->block_count != 1 || initializer->blocks[0].first ||
         initializer->blocks[0].frontier || initializer->blocks[0].count != initializer->instruction_count) return false;
 
     for (uint32_t i = 0; i < initializer->instruction_count; ++i) {

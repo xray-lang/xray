@@ -238,6 +238,7 @@ typedef enum {
     ATTR_TEST,          // @test
     ATTR_TEST_SKIP,     // @test(skip)
     ATTR_TEST_TIMEOUT,  // @test(timeout: N)
+    ATTR_TEST_PANICS,   // @test(panics: "E0430")
     ATTR_BEFORE_EACH,   // @before_each
     ATTR_AFTER_EACH,    // @after_each
     ATTR_BEFORE_ALL,    // @before_all

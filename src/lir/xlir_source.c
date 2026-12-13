@@ -124,9 +124,11 @@ static XrLirTestPlan *source_test_plan(const XrXirArtifact *checked, XrCompileRe
         name[length] = 0;
         const XrXirFunctionIdentity *identity = &declarations->functions[f];
         plan->roles[row] = (XrLirTestBinding){.role = (XrXirTestRole)identity->test_role, .function = f,
-            .name = name, .name_length = length, .timeout_milliseconds = identity->test_timeout_milliseconds};
+            .name = name, .name_length = length, .timeout_milliseconds = identity->test_timeout_milliseconds,
+            .panic_code = identity->test_panic_code};
         if (plan->catalog) plan->catalog[row] = (XrLirTestCatalogEntry){.closed_function = UINT32_MAX,
-            .timeout_milliseconds = plan->roles[row].timeout_milliseconds};
+            .timeout_milliseconds = plan->roles[row].timeout_milliseconds,
+            .panic_code = plan->roles[row].panic_code};
         ++row;
         name += length + 1;
     }
@@ -149,6 +151,7 @@ static XrXirStatus source_receive_test_plan(void *context, const XrXirSpecializa
         if (identity->module != closed->declarations->root_module ||
             (XrXirTestRole)identity->test_role != role->role ||
             identity->test_timeout_milliseconds != role->timeout_milliseconds ||
+            identity->test_panic_code != role->panic_code ||
             function->name_length != role->name_length ||
             memcmp(function->name, role->name, role->name_length)) return XR_XIR_BAD_STRUCTURE;
         XrXirEffect suspend;

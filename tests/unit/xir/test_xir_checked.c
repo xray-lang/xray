@@ -166,7 +166,7 @@ static size_t packet_slots(const XrXirCheckedPacket *packet) {
         at=packet_span(packet,at+4,packet32(packet,at),4);
         at=packet_span(packet,at,3,4);
     }
-    return packet_span(packet,at,functions,48);
+    return packet_span(packet,at,functions,52);
 }
 static size_t packet_find_fields(const XrXirCheckedPacket *packet,const uint32_t *fields,size_t count) {
     uint8_t expected[256];CHECK(count && count<=sizeof(expected)/4);
@@ -195,7 +195,7 @@ static void declaration_attacks(XrXirCheckedPacket *packet) {
     size_t identities = at, slot_data = packet_slots(packet);
     size_t literal_data = slot_data + (size_t) slots * 12;
     const size_t offsets[] = {declarations, declarations + 12, declarations + 16,
-        dependencies + 4, initializer, identities + 4 * 48 + 4, slot_data, literal_data + 4, identities + 4 * 48 + 8};
+        dependencies + 4, initializer, identities + 4 * 52 + 4, slot_data, literal_data + 4, identities + 4 * 52 + 8};
     const uint32_t values[] = {UINT32_MAX, 1, 0, 1, 3, 0, 1, UINT32_MAX, 1};
     for (unsigned i = 0; i < sizeof(offsets) / sizeof(offsets[0]); ++i) {
         CHECK(offsets[i] + 4 <= packet->length);
@@ -578,7 +578,7 @@ static void nonescape_bound_prefix(void) {
     }
     CHECK(found);xr_xir_compile_artifact_free(closed);closed=NULL;
     xr_xir_compile_artifact_free(checked);checked=NULL;
-    uint8_t identity[48]={0};put32(identity+40,1);put32(identity+44,1);
+    uint8_t identity[52]={0};put32(identity+40,1);put32(identity+44,1);
     size_t at=0;unsigned matches=0;
     for(size_t p=64;p+sizeof(identity)<=packet.length;++p)
         if(!memcmp(packet.bytes+p,identity,sizeof(identity))){at=p;++matches;}

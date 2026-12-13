@@ -999,6 +999,34 @@ TEST(parser_method_deprecated_attribute) {
     teardown();
 }
 
+TEST(parser_expected_panic_code) {
+    setup();
+    AstNode *fn = parse_first("@test(panics: \"E0430\")\nfn bounds() {}\n");
+    ASSERT_EQ_INT(fn->type, AST_FUNCTION_DECL);
+    ASSERT_EQ_INT(fn->as.function_decl.attr_count, 1);
+    const XrAttribute *attribute = fn->as.function_decl.attributes[0];
+    ASSERT_EQ_INT(attribute->kind, ATTR_TEST_PANICS);
+    ASSERT_EQ_INT(attribute->panic_code, 430);
+    ASSERT_EQ_INT(attribute->timeout, 0);
+    static const char *const invalid[] = {
+        "@test(panics: 430)\nfn bad() {}",
+        "@test(panics \"E0430\")\nfn bad() {}",
+        "@test(panics: \"E430\")\nfn bad() {}",
+        "@test(panics: \"E04300\")\nfn bad() {}",
+        "@test(panics: \"e0430\")\nfn bad() {}",
+        "@test(panics: \"E043x\")\nfn bad() {}",
+        "@test(panics: \"E0000\")\nfn bad() {}",
+        "@test(panics: \"E0430\\0\")\nfn bad() {}",
+        "@test(panics: \"E0430\", timeout: 20)\nfn bad() {}",
+        "@test(panics: \"E0430\")\n@test(panics: \"E0420\")\nfn bad() {}"
+    };
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
+        setup();
+        ASSERT_NULL(parse_program(X_session, invalid[i]));
+    }
+    teardown();
+}
+
 TEST(parser_inline_control_attributes_and_conflict) {
     setup();
     AstNode *program = parse_ok("@inline\n"
@@ -1933,6 +1961,7 @@ int main(void) {
     RUN_TEST(parser_class_decl);
     RUN_TEST(parser_direct_visibility_owns_declaration);
     RUN_TEST(parser_method_deprecated_attribute);
+    RUN_TEST(parser_expected_panic_code);
     RUN_TEST(parser_inline_control_attributes_and_conflict);
     RUN_TEST(parser_rejects_posthoc_local_export);
     RUN_TEST(parser_reexport_preserves_module_identity_kind);

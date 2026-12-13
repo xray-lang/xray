@@ -29,7 +29,7 @@ XR_FUNC XrLirStatus xr_lir_test_plan_role_at(const XrLirTestPlan *plan, uint32_t
     if (!plan || ordinal >= plan->role_count || !output) return XR_LIR_INVALID_ARGUMENT;
     const XrLirTestBinding *role = &plan->roles[ordinal];
     XrLirTestPlanRole view = {.role = role->role, .name = role->name, .name_length = role->name_length,
-        .timeout_milliseconds = role->timeout_milliseconds, .synchronous = role->synchronous};
+        .timeout_milliseconds = role->timeout_milliseconds, .panic_code = role->panic_code, .synchronous = role->synchronous};
     if (role->function != UINT32_MAX && role->role != XR_XIR_TEST_ROLE_SKIP) {
         XrLirStatus status = xr_lir_function_at(plan->lowered.module, role->function, &view.function);
         if (status != XR_LIR_OK) return status;

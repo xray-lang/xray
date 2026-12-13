@@ -71,6 +71,8 @@ typedef struct XrXirFunctionIdentity {
     /* Lexical environments are declaration-owned physical parameter prefixes.
      * Partial application of ordinary parameters never changes these fields. */
     uint32_t capture_owner, capture_count;
+    /* Expected fatal diagnostic number for a child-process test. Zero means absent. */
+    uint32_t test_panic_code;
 } XrXirFunctionIdentity;
 
 #define XR_XIR_FUNCTION_NO_SUSPEND 1u

@@ -45,6 +45,7 @@ typedef struct XrLirTestBinding {
     const char *name;
     size_t name_length;
     uint32_t timeout_milliseconds;
+    uint32_t panic_code;
     bool synchronous, automatic_deadline;
 } XrLirTestBinding;
 
