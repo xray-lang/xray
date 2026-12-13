@@ -89,14 +89,14 @@ static XrXirStatus view_normalize_visit(void *user,const XrXirCompileContext *co
         }
         if (at<block->first+block->count) {
             XrXirOp op=f->instructions[at].op;
-            if (op==XR_XIR_PANIC_CATCH || op==XR_XIR_ERROR_NARROW || op==XR_XIR_INVOKE_RESULT ||
+            if (op==XR_XIR_ERROR_NARROW || op==XR_XIR_INVOKE_RESULT ||
                 op==XR_XIR_INVOKE_ERROR || op==XR_XIR_INVOKE_DISCARD) ++at;
         }
         n->marker=at;return XR_XIR_OK;
     }
     uint32_t i=event->instruction;const XrXirInstruction *op=f->instructions+i;
     if (i==n->marker) status=view_normalize_group(context,n,event,plan->before+i,true,UINT32_MAX);
-    bool selector=op->op==XR_XIR_PANIC_CATCH || op->op==XR_XIR_ERROR_NARROW || op->op==XR_XIR_INVOKE_RESULT ||
+    bool selector=op->op==XR_XIR_ERROR_NARROW || op->op==XR_XIR_INVOKE_RESULT ||
         op->op==XR_XIR_INVOKE_ERROR || op->op==XR_XIR_INVOKE_DISCARD;
     if (status==XR_XIR_OK && !view_normalize_terminals[op->op] && op->op!=XR_XIR_PHI && !selector)
         status=view_normalize_group(context,n,event,plan->after+i,false,f->parameter_count+i);

@@ -309,7 +309,7 @@ static bool source_library_instruction(SourceContext *ctx, const SourceLibraryMa
             return source_fail(ctx,NULL,XR_XIR_BAD_STAGE,"program output requires a history owner");
         break;
     case XR_XIR_ASSERT_CONDITION: case XR_XIR_INVOKE_INDIRECT: case XR_XIR_INVOKE_JSON_PARSE:
-    case XR_XIR_INVOKE_DISCARD: case XR_XIR_PANIC_CATCH:
+    case XR_XIR_INVOKE_DISCARD:
         /* Values and invoke coordinates stay within the copied body. Literal
          * messages relocate through CONST_STRING; common checking owns effects. */
         break;

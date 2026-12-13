@@ -83,7 +83,7 @@ static XrLirLowered lower_checked_text(const char *text) {
     SourceFixture fixture = source_fixture(text);
     XrLirLowered output = {0};
     XrLirLowerFailure failure = {0};
-    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false, false};
+    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
     if (strchr(text, '?')) {
         const XrXirModule *source = xr_xir_compile_artifact_module(fixture.closed);
         unsigned phis = 0;
@@ -205,7 +205,7 @@ static void rejected(const char *text, bool overflow, const char *message) {
     SourceFixture fixture = source_fixture(text);
     XrLirLowered output = {0};
     XrLirLowerFailure failure = {0};
-    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, overflow, false, false};
+    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, overflow, false};
     XrLirStatus status = xr_lir_lower_program_checked(&request, &output, &failure);
     source_fixture_free(&fixture);
     if (status != XR_LIR_UNSUPPORTED || !strstr(failure.diagnostic.message, message))
@@ -220,36 +220,21 @@ static void rejected(const char *text, bool overflow, const char *message) {
     xr_lir_lower_failure_free(&failure);
     CHECK(!failure.owned_path && !failure.diagnostic.source.path);
 }
-/* Follow only the assertion's success path through checked reads and
- * field construction. No failure successor may publish the group. */
-static uint32_t group_after_assert(const XrLirLowered *out, XrLirFunction function,
-    uint32_t blocks, XrLirBlock block, uint32_t at) {
-    for (uint32_t step = 0; step < blocks; ++step) {
-        XrLirBlockView body;
-        OK(xr_lir_block_view(out->module, block, &body));
-        XrLirInstructionView op = {0};
-        for (; at < body.instruction_count; ++at) {
-            OK(xr_lir_instruction_view(out->module, block, at, &op));
-            CHECK(op.op != XR_LIR_ASSERT_CONDITION);
-            if (op.op == XR_LIR_STATE_GROUP_INITIALIZE) return block.id;
-        }
-        CHECK(op.op == XR_LIR_FAIL_BR && op.edge_count == 2);
-        XrLirBlock failure;
-        XrLirBlockView failed;
-        OK(xr_lir_block_at(out->module, function, op.edges[1].target - 1, &failure));
-        OK(xr_lir_block_view(out->module, failure, &failed));
-        XrLirInstructionView end;
-        OK(xr_lir_instruction_view(out->module, failure, failed.instruction_count - 1, &end));
-        CHECK(end.op == XR_LIR_FAIL_RETURN);
-        OK(xr_lir_block_at(out->module, function, op.edges[0].target - 1, &block));
-        at = 0;
+/* Synchronous reads and tuple construction stay in the assertion block.
+ * Match the exact publication instruction, including two groups in one block. */
+static uint32_t group_after_assert(const XrLirLowered *out, XrLirBlock block, uint32_t at, uint32_t count) {
+    for (; at < count; ++at) {
+        XrLirInstructionView op;
+        OK(xr_lir_instruction_view(out->module, block, at, &op));
+        CHECK(op.op != XR_LIR_ASSERT_CONDITION && op.op != XR_LIR_FAIL_STATUS);
+        if (op.op == XR_LIR_STATE_GROUP_INITIALIZE) return at;
     }
-    return 0;
+    return UINT32_MAX;
 }
 static void module_i64_groups(void) {
     XrLirLowered output = lower_text("var[a,_,b]=[1,2,3]\nconst[c]=[4]\nprint(a+b+c)\n");
     unsigned groups = 0, assertions = 0;
-    uint32_t checked[2] = {0}, published[2] = {0};
+    uint32_t checked[2] = {0}, published[2] = {0}, blocks[2] = {0};
     for (uint32_t n = 0; n < xr_lir_function_count(output.module); ++n) {
         XrLirFunction function;
         XrLirFunctionView view;
@@ -265,11 +250,13 @@ static void module_i64_groups(void) {
                 OK(xr_lir_instruction_view(output.module, block, i, &instruction));
                 if (instruction.op == XR_LIR_ASSERT_CONDITION) {
                     CHECK(assertions < 2);
-                    checked[assertions++] = group_after_assert(&output, function, view.block_count, block, i + 1);
+                    blocks[assertions] = block.id;
+                    checked[assertions++] = group_after_assert(&output, block, i + 1, body.instruction_count);
                 }
                 if (instruction.op != XR_LIR_STATE_GROUP_INITIALIZE) continue;
                 CHECK(groups < 2 && i);
-                published[groups] = block.id;
+                CHECK(groups < assertions && blocks[groups] == block.id);
+                published[groups] = i;
                 XrLirInstructionView tuple;
                 OK(xr_lir_instruction_view(output.module, block, i - 1, &tuple));
                 CHECK(tuple.op == XR_LIR_RECORD_NEW && tuple.result == instruction.operands[1]);
@@ -279,7 +266,7 @@ static void module_i64_groups(void) {
             }
         }
     }
-    CHECK(groups == 2 && assertions == 2 && checked[0] != checked[1]);
+    CHECK(groups == 2 && assertions == 2 && blocks[0] == blocks[1] && checked[0] < checked[1]);
     CHECK(checked[0] == published[0] && checked[1] == published[1]);
     xr_lir_lowered_free(&output);
     output = lower_text("var[a,b]=[1,2]\nconst[c]=[3]\nprint(17)\n");
@@ -314,7 +301,7 @@ static void floating_conversion_source(void) {
     }
     CHECK(source_conversions == 1 && expected.line == 1 && expected.column > 0);
     XrLirLowered output = {0};
-    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false, false};
+    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
     OK(xr_lir_lower_program_checked(&request, &output, NULL));
     source_fixture_free(&fixture);
     OK(xr_lir_verify(output.module, NULL));
@@ -403,7 +390,7 @@ static void unsupported_terminators(const char *programs) {
     *terminator = (XrXirInstruction){.op = XR_XIR_CONST_INT, .type = XR_XIR_I64, .immediate = 42};
     XrLirLowered output = {0};
     XrLirLowerFailure failure = {0};
-    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false, false};
+    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
     XrLirStatus status = xr_lir_lower_program_checked(&request, &output, &failure);
     *terminator = saved;
     CHECK(status == XR_LIR_UNSUPPORTED && failure.diagnostic.status == status);
@@ -519,7 +506,7 @@ static void inherited_class_layout_sources(void) {
         }
     }
     CHECK(creates == 2 && derived == 1);
-    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false, false};
+    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
     XrLirLowered output = {0};
     OK(xr_lir_lower_program_checked(&request, &output, NULL));
     source_fixture_free(&fixture);
@@ -640,6 +627,25 @@ static void fixed_division_source(const char *text, bool slot_frontier) {
     xr_lir_lowered_free(&output);
 }
 /* Temporaries may still be alive at the division, so only a minimum is fixed. */
+/* Each fixture keeps the concatenated string alive across the operation.
+ * A fatal operation has no successor for cleanup. The normal continuation
+ * still prints and releases exactly that value once. */
+static unsigned synchronous_owners(XrLirModule *module, XrLirBlock block, uint32_t at, uint32_t count) {
+    uint32_t value = 0;
+    unsigned prints = 0, drops = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        XrLirInstructionView v;
+        OK(xr_lir_instruction_view(module, block, i, &v));
+        CHECK(v.op != XR_LIR_FAIL_STATUS && v.op != XR_LIR_FAIL_BR && v.op != XR_LIR_FAIL_RETURN);
+        if (i < at && v.op == XR_LIR_STRING_CONCAT) value = v.result;
+        if (!value || !v.operand_count || v.operands[0] != value) continue;
+        if (v.op == XR_LIR_PRINT) { CHECK(i > at && !drops); ++prints; }
+        if (v.op == XR_LIR_STRING_DROP) { CHECK(i > at && prints == 1); ++drops; }
+    }
+    if (value) CHECK(prints == 1 && drops == 1);
+    return drops;
+}
+
 static void dynamic_division_owners(const char *text, unsigned minimum_owners) {
     XrLirLowered output = lower_text(text);
     unsigned operations = 0, owners = 0;
@@ -657,21 +663,8 @@ static void dynamic_division_owners(const char *text, unsigned minimum_owners) {
                 if (v.op == XR_LIR_DIV || v.op == XR_LIR_REM) {
                     CHECK(v.type == XR_LIR_I64 && v.source.path && v.source.line && v.source.column);
                     ++operations;
-                    /* A division that can fail ends its block with a failure edge. */
-                    XrLirInstructionView status, branch, leave;
-                    CHECK(i + 3 == bv.instruction_count);
-                    OK(xr_lir_instruction_view(output.module, block, i + 1, &status));
-                    OK(xr_lir_instruction_view(output.module, block, i + 2, &branch));
-                    CHECK(status.op == XR_LIR_FAIL_STATUS && branch.op == XR_LIR_FAIL_BR &&
-                        branch.operands[0] == status.result);
-                    XrLirBlock landing = {output.module, function.id, branch.edges[1].target};
-                    XrLirBlockView lv;
-                    OK(xr_lir_block_view(output.module, landing, &lv));
-                    OK(xr_lir_instruction_view(output.module, landing, lv.instruction_count - 1, &leave));
-                    CHECK(leave.op == XR_LIR_FAIL_RETURN && leave.operands[0] == lv.parameters[0]);
-                    /* Each owner alive at the division is released once on the landing. */
-                    CHECK(lv.instruction_count == lv.parameter_count);
-                    owners += lv.parameter_count - 1;
+                    CHECK(!view.may_cancel && !v.edge_count && i + 1 < bv.instruction_count);
+                    owners += synchronous_owners(output.module, block, i, bv.instruction_count);
                 }
             }
         }
@@ -702,13 +695,9 @@ static void fixed_division(const char *fixtures) {
     dynamic_division_source("fn f(n:i64)->i64{return n/(3 as i64)}\nprint(f(8))\n");
     dynamic_division_source("fn f(n:i64,flag:bool)->i64{return n%(flag?3:7)}\nprint(f(8,true))\n");
 }
-/* A direct call to a definition that may fail ends its block with a failure
- * edge whose landing releases the owners alive across the call. An edge after
- * a callee that cannot fail is removed once the module is finished, so the
- * call and its continuation share one block again. */
-static void call_edges(const char *text, unsigned edged, unsigned plain, unsigned minimum_owners) {
+static void call_edges(const char *text, unsigned expected, unsigned expected_owners) {
     XrLirLowered output = lower_text(text);
-    unsigned seen_edged = 0, seen_plain = 0, owners = 0;
+    unsigned calls = 0, owners = 0;
     for (uint32_t f = 0; f < xr_lir_function_count(output.module); ++f) {
         XrLirFunction function; XrLirFunctionView view;
         OK(xr_lir_function_at(output.module, f, &function));
@@ -720,54 +709,35 @@ static void call_edges(const char *text, unsigned edged, unsigned plain, unsigne
             OK(xr_lir_block_at(output.module, function, b, &block));
             OK(xr_lir_block_view(output.module, block, &bv));
             for (uint32_t i = 0; i + 1 < bv.instruction_count; ++i) {
-                XrLirInstructionView v, callee_status;
+                XrLirInstructionView v;
                 OK(xr_lir_instruction_view(output.module, block, i, &v));
                 if (v.op != XR_LIR_CALL || !v.callee) continue;
                 XrLirFunctionView callee;
                 OK(xr_lir_function_view(output.module, (XrLirFunction){output.module, v.callee}, &callee));
                 if (callee.kind != XR_LIR_FUNCTION_DEFINITION) continue;
-                OK(xr_lir_instruction_view(output.module, block, i + 1, &callee_status));
-                if (!callee.may_fail) {
-                    CHECK(callee_status.op != XR_LIR_FAIL_STATUS);
-                    ++seen_plain;
-                    continue;
-                }
-                XrLirInstructionView branch, leave;
-                CHECK(i + 3 == bv.instruction_count && callee_status.op == XR_LIR_FAIL_STATUS);
-                OK(xr_lir_instruction_view(output.module, block, i + 2, &branch));
-                CHECK(branch.op == XR_LIR_FAIL_BR && branch.operands[0] == callee_status.result);
-                XrLirBlock landing = {output.module, function.id, branch.edges[1].target};
-                XrLirBlockView lv;
-                OK(xr_lir_block_view(output.module, landing, &lv));
-                OK(xr_lir_instruction_view(output.module, landing, lv.instruction_count - 1, &leave));
-                CHECK(leave.op == XR_LIR_FAIL_RETURN && leave.operands[0] == lv.parameters[0]);
-                CHECK(lv.instruction_count == lv.parameter_count);
-                owners += lv.parameter_count - 1;
-                ++seen_edged;
+                CHECK(!view.may_cancel && !callee.may_cancel && !v.edge_count);
+                owners += synchronous_owners(output.module, block, i, bv.instruction_count);
+                ++calls;
             }
         }
     }
-    if (seen_edged != edged || seen_plain != plain || owners < minimum_owners)
-        fprintf(stderr, "call edges: edged=%u plain=%u owners=%u\n", seen_edged, seen_plain, owners);
-    CHECK(seen_edged == edged && seen_plain == plain && owners >= minimum_owners);
+    CHECK(calls == expected && owners == expected_owners);
     xr_lir_lowered_free(&output);
 }
 static void call_failure_edges(void) {
     call_edges("fn q(n:i64,d:i64)->i64{return n/d}\n"
         "fn f(n:i64,d:i64)->i64{\nconst s=\"q\"+n.toString()\nconst r=q(n,d)\nprint(s)\nreturn r\n}\n"
-        "print(f(8,2))\n", 2, 0, 1);
+        "print(f(8,2))\n", 2, 1);
     call_edges("fn add(a:i64,b:i64)->i64{return a+b}\n"
         "fn f(n:i64)->i64{\nconst s=\"x\"+n.toString()\nconst r=add(n,1)\nprint(s)\nreturn r\n}\n"
-        "print(f(8))\n", 1, 1, 0);
-    call_edges("fn fib(n:i64)->i64{\nif (n<2) {return n}\nreturn fib(n-1)+fib(n-2)\n}\nprint(fib(10))\n", 0, 3, 0);
+        "print(f(8))\n", 2, 1);
+    call_edges("fn fib(n:i64)->i64{\nif (n<2) {return n}\nreturn fib(n-1)+fib(n-2)\n}\nprint(fib(10))\n", 3, 0);
 }
-/* Counts INVOKE error edges that enter a dispatch block reading the status
- * first, and those entering their handler directly. A dispatch block hands
- * the handler exactly its formals on a business error; its landing releases
- * every other owner and leaves with the status. */
-static void invoke_dispatches(const char *text, unsigned dispatched, unsigned direct, unsigned minimum_owners) {
+/* The error edge carries the business error plus any live strings. A
+ * synchronous invoke has no cancellation status to dispatch. */
+static void invoke_dispatches(const char *text, unsigned expected, unsigned expected_owners) {
     XrLirLowered output = lower_text(text);
-    unsigned seen_dispatched = 0, seen_direct = 0, owners = 0;
+    unsigned invokes = 0, owners = 0;
     for (uint32_t f = 0; f < xr_lir_function_count(output.module); ++f) {
         XrLirFunction function; XrLirFunctionView view;
         OK(xr_lir_function_at(output.module, f, &function));
@@ -780,33 +750,31 @@ static void invoke_dispatches(const char *text, unsigned dispatched, unsigned di
             OK(xr_lir_block_view(output.module, block, &bv));
             OK(xr_lir_instruction_view(output.module, block, bv.instruction_count - 1, &term));
             if (term.op != XR_LIR_INVOKE) continue;
+            CHECK(!view.may_cancel && term.edge_count == 2);
+            XrLirFunctionView callee;
+            OK(xr_lir_function_view(output.module, (XrLirFunction){output.module, term.callee}, &callee));
+            CHECK(callee.may_error && !callee.may_cancel && callee.error);
             XrLirBlock target = {output.module, function.id, term.edges[1].target};
             XrLirBlockView tv;
-            XrLirInstructionView read, branch, leave;
+            XrLirInstructionView first;
             OK(xr_lir_block_view(output.module, target, &tv));
-            OK(xr_lir_instruction_view(output.module, target, 0, &read));
-            if (read.op != XR_LIR_FAIL_STATUS) {
-                ++seen_direct;
-                continue;
+            OK(xr_lir_instruction_view(output.module, target, 0, &first));
+            CHECK(first.op != XR_LIR_FAIL_STATUS && tv.parameter_count == term.edges[1].argument_count + 1);
+            XrLirType type;
+            OK(xr_lir_value_type(output.module, (XrLirValue){output.module, function.id, tv.parameters[0]}, &type));
+            CHECK(type == callee.error &&
+                term.edges[0].argument_count == term.edges[1].argument_count);
+            for (uint32_t a = 0; a < term.edges[1].argument_count; ++a) {
+                OK(xr_lir_value_type(output.module,
+                    (XrLirValue){output.module, function.id, tv.parameters[a + 1]}, &type));
+                CHECK(type == XR_LIR_STRING &&
+                    term.edges[1].arguments[a] == term.edges[0].arguments[a]);
+                ++owners;
             }
-            CHECK(tv.instruction_count == 2);
-            OK(xr_lir_instruction_view(output.module, target, 1, &branch));
-            CHECK(branch.op == XR_LIR_FAIL_BR && branch.operands[0] == read.result);
-            CHECK(branch.edges[0].argument_count == tv.parameter_count);
-            for (uint32_t a = 0; a < tv.parameter_count; ++a) CHECK(branch.edges[0].arguments[a] == tv.parameters[a]);
-            XrLirBlock landing = {output.module, function.id, branch.edges[1].target};
-            XrLirBlockView lv;
-            OK(xr_lir_block_view(output.module, landing, &lv));
-            OK(xr_lir_instruction_view(output.module, landing, lv.instruction_count - 1, &leave));
-            CHECK(leave.op == XR_LIR_FAIL_RETURN && leave.operands[0] == lv.parameters[0]);
-            CHECK(lv.instruction_count == lv.parameter_count);
-            owners += lv.parameter_count - 1;
-            ++seen_dispatched;
+            ++invokes;
         }
     }
-    if (seen_dispatched != dispatched || seen_direct != direct || owners < minimum_owners)
-        fprintf(stderr, "invoke dispatches: dispatched=%u direct=%u owners=%u\n", seen_dispatched, seen_direct, owners);
-    CHECK(seen_dispatched == dispatched && seen_direct == direct && owners >= minimum_owners);
+    CHECK(invokes == expected && owners == expected_owners);
     xr_lir_lowered_free(&output);
 }
 static void await_assertion_dispatch(void) {
@@ -814,8 +782,8 @@ static void await_assertion_dispatch(void) {
         "enum Failure { Bad }\n"
         "fn crash() throws(Failure) -> i64 { throw Failure.Bad }\n"
         "var task = go crash()\n"
-        "try { print(try! await task) } catch panic { print(446) }\n");
-    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false, false};
+        "print(try! await task)\n");
+    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
     XrLirLowered out = {0};
     OK(xr_lir_lower_program_checked(&request, &out, NULL));
     source_fixture_free(&fixture);
@@ -826,8 +794,20 @@ static void await_assertion_dispatch(void) {
             XrLirBlockData *block = &f->blocks[b];
             XrLirInstructionView *term = &block->instructions[block->instruction_count - 1].view;
             if (term->op != XR_LIR_TASK_AWAIT) continue;
-            CHECK(f->recovered && xr_lir_await_error(term) && xr_lir_invoke_dispatch(f, term->edges[1].target));
+            CHECK(f->may_cancel && xr_lir_await_error(term) && xr_lir_invoke_dispatch(f, term->edges[1].target));
             XrLirBlockData *dispatch = &f->blocks[term->edges[1].target - 1];
+            CHECK(dispatch->instruction_count == 2 && dispatch->parameter_count == 1);
+            XrLirInstructionView *read = &dispatch->instructions[0].view;
+            XrLirInstructionView *branch = &dispatch->instructions[1].view;
+            CHECK(read->op == XR_LIR_FAIL_STATUS && branch->op == XR_LIR_FAIL_BR &&
+                branch->operands[0] == read->result && branch->edges[0].argument_count == 1 &&
+                branch->edges[0].arguments[0] == dispatch->parameters[0]);
+            XrLirBlockData *landing = &f->blocks[branch->edges[1].target - 1];
+            CHECK(landing->instruction_count == 2 && landing->parameter_count == 1);
+            CHECK(landing->instructions[0].view.op == XR_LIR_TASK_UNWIND_RELEASE &&
+                landing->instructions[0].view.operands[0] == term->operands[0] &&
+                landing->instructions[1].view.op == XR_LIR_FAIL_RETURN &&
+                landing->instructions[1].view.operands[0] == landing->parameters[0]);
             XrLirBlockData *handler = &f->blocks[xr_lir_invoke_handler(f, term->edges[1].target) - 1];
             XrLirInstructionView *panic = &handler->instructions[handler->instruction_count - 1].view;
             CHECK(panic->op == XR_LIR_PANIC_ERROR && panic->operands[0] == handler->parameters[0]);
@@ -845,20 +825,18 @@ static void await_assertion_dispatch(void) {
 }
 
 static void invoke_failure_dispatch(void) {
-    /* The callee divides, so a panic reaches both callers; wrap releases
-     * the String it holds across the call before leaving. */
+    /* Both wrap and safe hold a string across the business error. */
     invoke_dispatches("enum Bad { Negative }\n"
         "fn check(n:i64,d:i64) throws(Bad) -> i64 {\nif (n<0) {throw Bad.Negative}\nreturn n/d\n}\n"
         "fn wrap(n:i64,d:i64) throws(Bad) -> i64 {\nconst s=\"x\"+n.toString()\nconst v=check(n,d)\nprint(s)\nreturn v\n}\n"
         "fn safe(n:i64,d:i64) -> i64 {\nconst t=\"t\"+d.toString()\n"
         "try {\nconst r=wrap(n,d)\nprint(t)\nreturn r\n} catch (e) {\nprint(t)\nreturn -1\n}\n}\n"
-        "print(safe(6,2))\n", 2, 0, 1);
-    /* A callee that only throws its business error needs no dispatch; its
-     * caller allocates, so the outer call keeps one. */
+        "print(safe(6,2))\n", 2, 2);
+    /* Only wrap holds a string. */
     invoke_dispatches("enum Bad { Negative }\n"
         "fn check(n:i64) throws(Bad) -> i64 {\nif (n<0) {throw Bad.Negative}\nreturn n\n}\n"
         "fn wrap(n:i64) throws(Bad) -> i64 {\nconst s=\"x\"+n.toString()\nconst v=check(n)\nprint(s)\nreturn v\n}\n"
-        "fn safe(n:i64) -> i64 {\ntry {\nreturn wrap(n)\n} catch (e) {\nreturn 0\n}\n}\nprint(safe(3))\n", 1, 1, 0);
+        "fn safe(n:i64) -> i64 {\ntry {\nreturn wrap(n)\n} catch (e) {\nreturn 0\n}\n}\nprint(safe(3))\n", 2, 1);
 }
 static void floating_negation_source(void) {
     const char *text = "fn negative(x:f64)->f64{\nprint(13)\nreturn -x\n}\nnegative(1.25)\nprint(2)\n";
@@ -891,7 +869,7 @@ static void floating_negation_source(void) {
         }
     }
     CHECK(source_ops == 1 && path);
-    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false, false};
+    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
     XrLirLowered output = {0}; XrLirLowerFailure failure = {0};
     XrLirStatus status = xr_lir_lower_program_checked(&request, &output, &failure);
     source_fixture_free(&fixture);
@@ -972,7 +950,7 @@ static void inlining_keeps_startup_shape(void) {
         "    print(code)\n"
         "}\n");
     XrLirLowered output = {0};
-    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false, false};
+    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
     OK(xr_lir_lower_program_checked(&request, &output, NULL));
     XrLirModule *inlined = NULL;
     OK(xr_lir_inline_managed(output.module, &inlined));
@@ -1020,7 +998,7 @@ static void inlining_keeps_scalar_ref_callees(void) {
         "}\n"
         "print(local() + shared + sum)\n");
     XrLirLowered output = {0};
-    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false, false};
+    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
     OK(xr_lir_lower_program_checked(&request, &output, NULL));
     XrLirModule *inlined = NULL;
     OK(xr_lir_inline_managed(output.module, &inlined));
@@ -1072,7 +1050,7 @@ static void argument_validation(void) {
     XrLirLowered output = {0};
     CHECK(xr_lir_lower_program_checked(NULL, &output, NULL) == XR_LIR_INVALID_ARGUMENT);
     SourceFixture fixture = source_fixture("print(1)\n");
-    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false, false};
+    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
     CHECK(xr_lir_lower_program_checked(&request, NULL, NULL) == XR_LIR_INVALID_ARGUMENT);
     OK(xr_lir_lower_program_checked(&request, &output, NULL));
     XrLirModule *module = output.module;
@@ -1088,7 +1066,7 @@ static void argument_validation(void) {
     CHECK(xr_compile_resources_new(&limits, &resources) == XR_COMPILE_RESOURCE_OK);
     XrCompileResourceStats before, after;
     CHECK(xr_compile_resources_stats(resources, &before) == XR_COMPILE_RESOURCE_OK);
-    XrLirSourceRequest input = {resources, "unopened.xr", NULL, false, NULL, NULL, XR_XIR_HOST_TARGET, false, false};
+    XrLirSourceRequest input = {resources, "unopened.xr", NULL, false, NULL, NULL, XR_XIR_HOST_TARGET, false};
     XrLirSourceFailure source_failure = {0};
     output.entry.id = 1;
     CHECK(xr_lir_compile_source(&input, &output, &source_failure) == XR_LIR_SOURCE_BAD_ARGUMENT);
@@ -1131,7 +1109,7 @@ static void literal_sources(void) {
         }
     }
     CHECK(loads == 2 && inits == 1);
-    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false, false};
+    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
     XrLirLowered output = {0};
     OK(xr_lir_lower_program_checked(&request, &output, NULL));
     CHECK(original->declarations->slot_count == 1);
@@ -1198,7 +1176,7 @@ static void module_cells_source(const char *directory) {
         d->slots[0].mutable && xr_xir_type_is_cell(source->types,d->slots[0].type) &&
         xr_xir_cell_element(source->types,d->slots[0].type) == XR_XIR_I64);
     CHECK(d->functions[d->modules[0].initializer].module == 0);
-    XrLirLowerRequest request = {fixture.closed,fixture.source.snapshot,false, false, false};
+    XrLirLowerRequest request = {fixture.closed,fixture.source.snapshot,false, false};
     XrLirLowered out = {0};
     OK(xr_lir_lower_program_checked(&request,&out,NULL));
     source_fixture_free(&fixture);
@@ -1281,7 +1259,7 @@ static void module_cells_source(const char *directory) {
     CHECK(environments == 1);
     xr_lir_lowered_free(&out);
     fixture = source_fixture("var s=\"owned\"\nprint(7)\n");
-    request = (XrLirLowerRequest){fixture.closed,fixture.source.snapshot,false, false, false};
+    request = (XrLirLowerRequest){fixture.closed,fixture.source.snapshot,false, false};
     OK(xr_lir_lower_program_checked(&request,&out,NULL));
     source_fixture_free(&fixture);
     OK(xr_lir_verify(out.module,NULL));
@@ -1305,7 +1283,7 @@ static void module_call_closure(const char *text) {
     }
     counts[init] = 1;
     hidden[init] = true;
-    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false, false};
+    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
     XrLirLowered out = {0};
     OK(xr_lir_lower_program_checked(&request, &out, NULL));
     source_fixture_free(&fixture);
@@ -1383,7 +1361,7 @@ static void module_call_closures(void) {
 static void frame_cells_source(const char *directory) {
     char *text=read_file(directory,"../../diff/cases/semantics/string_owning_parameter","xr");
     SourceFixture fixture=source_fixture(text);xr_free(text);
-    XrLirLowerRequest request={fixture.closed,fixture.source.snapshot,false, false, false};
+    XrLirLowerRequest request={fixture.closed,fixture.source.snapshot,false, false};
     XrLirLowered out={0};OK(xr_lir_lower_program_checked(&request,&out,NULL));
     source_fixture_free(&fixture);OK(xr_lir_verify(out.module,NULL));
     XrLirStateLayout layout;
@@ -1426,7 +1404,7 @@ static void frame_cells_source(const char *directory) {
         "print(recurse(80))\nprint(text)\n"
     };
     for(size_t i=0;i<sizeof(programs)/sizeof(programs[0]);++i) {
-        fixture=source_fixture(programs[i]);request=(XrLirLowerRequest){fixture.closed,fixture.source.snapshot,false, false, false};
+        fixture=source_fixture(programs[i]);request=(XrLirLowerRequest){fixture.closed,fixture.source.snapshot,false, false};
         OK(xr_lir_lower_program_checked(&request,&out,NULL));source_fixture_free(&fixture);
         OK(xr_lir_verify(out.module,NULL));xr_lir_lowered_free(&out);
     }
@@ -1450,7 +1428,7 @@ static void local_boundaries(void) {
             if (source->functions[f].name_length == 8 &&
                 !memcmp(source->functions[f].name, "selected", 8)) selected = f;
         CHECK(selected != UINT32_MAX);
-        XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false, false};
+        XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
         XrLirLowered output = {0};
         XrLirLowerFailure failure = {0};
         OK(xr_lir_lower_program_checked(&request, &output, NULL));
@@ -1475,7 +1453,7 @@ static void imported_time(const char *programs) {
     SourceFixture fixture = source_fixture_stdlib("import time\nprint(1)\n", stdlib);
     const XrXirModule *source = xr_xir_compile_artifact_module(fixture.closed);
     CHECK(source->declarations->module_count == 2 && source->declarations->slot_count == 3);
-    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false, false};
+    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
     XrLirLowered output = {0};
     OK(xr_lir_lower_program_checked(&request, &output, NULL));
     source_fixture_free(&fixture);
@@ -1506,7 +1484,7 @@ static void clock_sources(const char *programs) {
     SourceFixture fixture=source_fixture_stdlib("import time\nprint(time.nanos())\n"
         "print(time.monotonic())\nprint(time.now())\nprint(time.clock())\n", stdlib);
     XrLirLowered output={0};
-    XrLirLowerRequest request={fixture.closed, fixture.source.snapshot, false, false, false};
+    XrLirLowerRequest request={fixture.closed, fixture.source.snapshot, false, false};
     OK(xr_lir_lower_program_checked(&request, &output, NULL)); source_fixture_free(&fixture);
     unsigned clocks=0;
     for (uint32_t i=0; i<xr_lir_function_count(output.module); ++i) {
@@ -1524,7 +1502,7 @@ static void clock_sources(const char *programs) {
 }
 static void offset_sources(void) {
     SourceFixture fixture=source_fixture("import time\nprint(time.localOffsetAt(1700000000))\nprint(time.localOffset())\n");
-    XrLirLowered output={0};XrLirLowerRequest request={fixture.closed,fixture.source.snapshot,false, false, false};
+    XrLirLowered output={0};XrLirLowerRequest request={fixture.closed,fixture.source.snapshot,false, false};
     OK(xr_lir_lower_program_checked(&request,&output,NULL));source_fixture_free(&fixture);
     unsigned offsets=0;
     for(uint32_t i=0;i<xr_lir_function_count(output.module);++i) {
@@ -1757,7 +1735,7 @@ static bool class_method_lir_name(const XrLirFunctionView *view, const char *suf
 static void class_method_local_control(void) {
     SourceFixture f = source_fixture("class Probe{n:i64;init(n:i64){this.n=n} method()->i64{return this.n}}\n"
         "fn read(v:Probe)->i64{return v.method()}\nprint(read(Probe(42)))\n");
-    XrLirLowerRequest request = {f.closed, f.source.snapshot, false, false, false};
+    XrLirLowerRequest request = {f.closed, f.source.snapshot, false, false};
     XrLirLowered output = {0};
     XrLirLowerFailure failure = {0};
     const XrXirModule *module = xr_xir_compile_artifact_module(f.closed);
@@ -1800,7 +1778,7 @@ static void class_method_evaluation_control(void) {
     const XrXirModule *module = xr_xir_compile_artifact_module(evaluation);
     CHECK(module->stage==XR_XIR_CHECKED && module->linkage_kind==XR_XIR_PROGRAM);
     CHECK(module->provenance->kind==XR_XIR_EVIDENCE_EVALUATION && class_method_site_count(module)>0);
-    XrLirLowerRequest request = {evaluation,f.source.snapshot,false, false, false};
+    XrLirLowerRequest request = {evaluation,f.source.snapshot,false, false};
     XrLirLowered output = {0};
     XrLirLowerFailure failure = {0};
     XrLirStatus status = xr_lir_lower_program_checked(&request,&output,&failure);
@@ -1818,7 +1796,7 @@ static void class_method_state_control(void) {
         "class Counter{raw:i64;init(raw:i64){this.raw=raw} total()->i64{return this.raw+offset}}\n"
         "fn project(value:Counter)->i64{return value.total()}\n"
         "print(project(Counter(40)))\noffset=3\nprint(project(Counter(40)))\n");
-    XrLirLowerRequest request = {f.closed,f.source.snapshot,false, false, false};
+    XrLirLowerRequest request = {f.closed,f.source.snapshot,false, false};
     XrLirLowered output = {0};
     OK(xr_lir_lower_program_checked(&request,&output,NULL));
     unsigned calls = 0;
@@ -1861,7 +1839,7 @@ static void class_method_state_control(void) {
 #include "lir_fixed_lower_cases.h"
 #include "lir_view_lower_cases.h"
 
-static void checked_empty_array_contract(void) {
+static void direct_empty_array_contract(void) {
     SourceFixture fixture = source_fixture(
         "fn construct(first: i64, second: i64) {\n"
         "    defer { print(first) }\n"
@@ -1870,131 +1848,82 @@ static void checked_empty_array_contract(void) {
         "    print(second)\n"
         "}\n"
         "construct(7, 13)\n");
-    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false, false};
-    XrLirLowered lowered = {0};
-    OK(xr_lir_lower_program_checked(&request, &lowered, NULL));
-    /* The host must be able to continue after the failure. The allocation
-     * delivers the new owner only on success. The other edge carries the
-     * status and runs the registered action with its original capture. */
-    unsigned found = 0;
-    XrLirModule *host = lowered.module;
-    for (uint32_t id = 1; id <= host->function_count; ++id) {
-        XrLirFunctionData *body = &host->functions[id - 1];
-        if (body->parameter_count != 2) continue;
-        for (uint32_t b = 0; b < body->block_count; ++b) {
-            XrLirBlockData *block = &body->blocks[b];
-            const uint32_t count = block->instruction_count;
-            if (count < 3) continue;
-            XrLirInstructionView *ctor = &block->instructions[count - 3].view;
-            if (ctor->op != XR_LIR_CALL_INTRINSIC || ctor->operand_count) continue;
-            XrLirInstructionView *status = &block->instructions[count - 2].view;
-            XrLirInstructionView *branch = &block->instructions[count - 1].view;
-            CHECK(body->recovered && status->op == XR_LIR_FAIL_STATUS && branch->op == XR_LIR_FAIL_BR);
-            CHECK(ctor->source.line == 3 && branch->operands[0] == status->result &&
-                branch->edges[0].argument_count == 1 && branch->edges[0].arguments[0] == ctor->result &&
-                !branch->edges[1].argument_count);
-            XrLirBlockData *pad = &body->blocks[branch->edges[1].target - 1];
-            CHECK(pad->parameter_count == 1 && pad->instruction_count == 4 &&
-                pad->instructions[0].view.op == XR_LIR_UNWIND_BEGIN &&
-                pad->instructions[2].view.op == XR_LIR_UNWIND_END &&
-                pad->instructions[3].view.op == XR_LIR_FAIL_RETURN &&
-                pad->instructions[3].view.operands[0] == pad->parameters[0]);
-            XrLirInstructionView *invoke = &pad->instructions[1].view;
-            CHECK(invoke->op == XR_LIR_CALL && invoke->operand_count == 1 &&
-                invoke->operands[0] == body->parameters[0] && host->functions[invoke->callee - 1].cleanup_owner == id);
-            const uint32_t *saved = invoke->operands;
-            invoke->operands = &body->parameters[1];
-            CHECK(xr_lir_verify(host, NULL) == XR_LIR_VERIFY_ERROR);
-            invoke->operands = saved;
-            uint32_t wrong = 0;
-            OK(xr_lir_array_operation(host, XR_LIR_I64, XR_LIR_ARRAY_OP_NEW, &wrong));
-            uint32_t family = ctor->intrinsic;
-            CHECK(wrong != family);
-            ctor->intrinsic = wrong;
-            CHECK(xr_lir_verify(host, NULL) == XR_LIR_VERIFY_ERROR);
-            ctor->intrinsic = family;
-            ++found;
+    for (unsigned optimize = 0; optimize < 2; ++optimize) {
+        XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, optimize != 0};
+        XrLirLowered lowered = {0};
+        OK(xr_lir_lower_program_checked(&request, &lowered, NULL));
+        XrLirModule *module = lowered.module;
+        uint32_t family = 0, wrong = 0;
+        OK(xr_lir_array_operation(module, XR_LIR_STRING, XR_LIR_ARRAY_OP_NEW, &family));
+        OK(xr_lir_array_operation(module, XR_LIR_I64, XR_LIR_ARRAY_OP_NEW, &wrong));
+        CHECK(wrong != family);
+
+        /* Allocation is direct. Only the normal continuation can use and
+         * release its result or invoke the registered cleanup. */
+        unsigned found = 0;
+        for (uint32_t id = 1; id <= module->function_count; ++id) {
+            XrLirFunctionData *body = &module->functions[id - 1];
+            if (body->parameter_count != 2) continue;
+            CHECK(!body->may_cancel);
+            for (uint32_t b = 0; b < body->block_count; ++b) {
+                XrLirBlockData *block = &body->blocks[b];
+                XrLirInstructionView *ctor = NULL, *cleanup = NULL, *drop = NULL;
+                unsigned uses = 0;
+                for (uint32_t i = 0; i < block->instruction_count; ++i) {
+                    XrLirInstructionView *op = &block->instructions[i].view;
+                    CHECK(op->op != XR_LIR_FAIL_STATUS && op->op != XR_LIR_FAIL_BR &&
+                        op->op != XR_LIR_FAIL_RETURN && op->op != XR_LIR_MANAGED_FAILURE);
+                    if (op->op == XR_LIR_CALL_INTRINSIC && !op->operand_count) {
+                        CHECK(!ctor && op->intrinsic == family && !op->edge_count && op->type == XR_LIR_ARRAY);
+                        CHECK(op->source.line == 3 && op->source.path && op->source.column && op->result);
+                        ctor = op;
+                    } else if (op->op == XR_LIR_CALL_INTRINSIC && ctor) {
+                        CHECK(!drop && op->operand_count == 1 && op->operands[0] == ctor->result);
+                        ++uses;
+                    } else if (op->op == XR_LIR_CALL && module->functions[op->callee - 1].cleanup_owner == id) {
+                        CHECK(ctor && !cleanup && op->operand_count == 1 && op->operands[0] == body->parameters[0]);
+                        cleanup = op;
+                    } else if (op->op == XR_LIR_ARRAY_DROP) {
+                        CHECK(ctor && !drop && op->operand_count == 1 && op->operands[0] == ctor->result);
+                        drop = op;
+                    }
+                }
+                if (!ctor) continue;
+                CHECK(uses == 1 && drop && cleanup);
+                ++found;
+
+                const uint32_t *saved = cleanup->operands;
+                cleanup->operands = &body->parameters[1];
+                CHECK(xr_lir_verify(module, NULL) == XR_LIR_VERIFY_ERROR);
+                cleanup->operands = saved;
+                ctor->intrinsic = wrong;
+                CHECK(xr_lir_verify(module, NULL) == XR_LIR_VERIFY_ERROR);
+                ctor->intrinsic = family;
+                saved = drop->operands;
+                drop->operands = body->parameters;
+                CHECK(xr_lir_verify(module, NULL) == XR_LIR_VERIFY_ERROR);
+                drop->operands = saved;
+                ctor->edge_count = 1;
+                CHECK(xr_lir_verify(module, NULL) == XR_LIR_VERIFY_ERROR);
+                ctor->edge_count = 0;
+            }
         }
+        CHECK(found == 1);
+        OK(xr_lir_verify(module, NULL));
+        XrLirModule *copy = NULL;
+        OK(xr_lir_rebuild(module, &copy));
+        OK(xr_lir_verify(copy, NULL));
+        xr_lir_module_destroy(copy);
+        xr_lir_lowered_free(&lowered);
     }
-    CHECK(found == 1);
-    OK(xr_lir_verify(host, NULL));
-    XrLirModule *host_copy = NULL;
-    OK(xr_lir_rebuild(host, &host_copy));
-    OK(xr_lir_verify(host_copy, NULL));
-    xr_lir_module_destroy(host_copy);
-    xr_lir_lowered_free(&lowered);
-    /* Retain the process-root shape and all of its mutation checks. */
-    request.process_root = true;
-    OK(xr_lir_lower_program_checked(&request, &lowered, NULL));
     source_fixture_free(&fixture);
-
-    XrLirModule *module = lowered.module;
-    XrLirInstructionView *site = NULL;
-    XrLirFunctionData *activation = NULL;
-    for (uint32_t f = 0; f < module->function_count; ++f) {
-        XrLirFunctionData *function = &module->functions[f];
-        for (uint32_t b = 0; b < function->block_count; ++b) {
-            XrLirBlockData *block = &function->blocks[b];
-            XrLirInstructionView *last = &block->instructions[block->instruction_count - 1].view;
-            if (last->op != XR_LIR_CHECKED_EMPTY_ARRAY) continue;
-            CHECK(!site);
-            site = last;
-            activation = function;
-        }
-    }
-    CHECK(site && activation && activation->parameter_count == 2);
-    XrLirBlockData *failure = &activation->blocks[site->edges[1].target - 1];
-    CHECK(failure->instruction_count == 1);
-    XrLirInstructionView *terminate = &failure->instructions[0].view;
-    CHECK(terminate->op == XR_LIR_MANAGED_FAILURE && terminate->operand_count == 1 &&
-        terminate->operands[0] == failure->parameters[0]);
-
-    uint64_t family = site->bits;
-    uint32_t incompatible = 0;
-    OK(xr_lir_array_operation(module, XR_LIR_I64, XR_LIR_ARRAY_OP_NEW, &incompatible));
-    CHECK(incompatible != family);
-    site->bits = incompatible;
-    XrLirDiagnostic diagnostic = {0};
-    CHECK(xr_lir_verify(module, &diagnostic) == XR_LIR_VERIFY_ERROR &&
-        strstr(diagnostic.message, "edge"));
-    site->bits = family;
-
-    /* Neither the actual capture nor a different parameter may be
-     * printed on the physical failure edge. */
-    XrLirInstructionData *saved = failure->instructions;
-    uint32_t capacity = failure->instruction_capacity;
-    XrLirInstructionData injected[2] = {{.view={.op=XR_LIR_PRINT, .type=XR_LIR_UNIT,
-        .operand_count=1, .source=terminate->source}}, saved[0]};
-    failure->instructions = injected;
-    failure->instruction_count = failure->instruction_capacity = 2;
-    for (uint32_t p = 0; p < 2; ++p) {
-        injected[0].view.operands = &activation->parameters[p];
-        CHECK(xr_lir_verify(module, &diagnostic) == XR_LIR_VERIFY_ERROR);
-    }
-    failure->instructions = saved;
-    failure->instruction_count = 1;
-    failure->instruction_capacity = capacity;
-
-    XrLirSource original = terminate->source;
-    ++terminate->source.line;
-    ++terminate->source.end_line;
-    CHECK(xr_lir_verify(module, &diagnostic) == XR_LIR_VERIFY_ERROR);
-    terminate->source = original;
-
-    OK(xr_lir_verify(module, NULL));
-    XrLirModule *copy = NULL;
-    OK(xr_lir_rebuild(module, &copy));
-    OK(xr_lir_verify(copy, NULL));
-    xr_lir_module_destroy(copy);
-    xr_lir_lowered_free(&lowered);
 }
-
 
 static XrLirTestPlan *compile_test_plan(const char *path, bool optimize) {
     XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, false};
     XrCompileResources *resources = NULL;
     CHECK(xr_compile_resources_new(&limits, &resources) == XR_COMPILE_RESOURCE_OK);
-    XrLirSourceRequest request = {resources, path, NULL, optimize, NULL, NULL, XR_XIR_HOST_TARGET, false, false};
+    XrLirSourceRequest request = {resources, path, NULL, optimize, NULL, NULL, XR_XIR_HOST_TARGET, false};
     XrLirTestPlan *plan = NULL;
     XrLirSourceFailure failure = {0};
     XrLirSourceStatus status = xr_lir_compile_test_plan(&request, &plan, &failure);
@@ -2065,7 +1994,16 @@ static void test_role_inventory(const char *fixtures) {
         CHECK(role.function.module == initializer.module);
         OK(xr_lir_test_plan_check_role(optimized, i, role.function));
         OK(xr_lir_function_view(initializer.module, role.function, &body));
-        CHECK(class_method_lir_name(&body, expected[i].name) && body.result == XR_LIR_UNIT && !body.error);
+        CHECK(body.result == XR_LIR_UNIT && !body.error);
+        const XrLirFunctionData *wrapper = &initializer.module->functions[role.function.id - 1];
+        CHECK(wrapper->test_error_boundary);
+        const XrLirBlockData *entry = &wrapper->blocks[wrapper->entry - 1];
+        const XrLirInstructionView *invoke = &entry->instructions[entry->instruction_count - 1].view;
+        CHECK(invoke->op == XR_LIR_INVOKE && invoke->edge_count == 2);
+        XrLirFunctionView action;
+        OK(xr_lir_function_view(initializer.module, (XrLirFunction){initializer.module, invoke->callee}, &action));
+        CHECK(class_method_lir_name(&action, expected[i].name) && action.result == XR_LIR_UNIT &&
+            action.error && action.may_error && action.parameter_count == body.parameter_count);
         if (i == 1)
             CHECK(body.parameter_count == 1 && body.parameter_types[0] == XR_LIR_STATE);
     }
@@ -2111,9 +2049,9 @@ static void cleanup_task_observation(void) {
     XrLirLowered output = lower_text("fn child(n:i64)->i64{return n}\n"
         "fn work(){defer {var a=go child(1); var b=go child(2);"
         "print(a.awaitResult().ordinal); print(b.awaitResult().ordinal)}}\n"
-        "try {work()} catch panic(p) {print(p.code)}\n");
-    XrLirInstructionView *polls[2] = {0};
-    unsigned count = 0;
+        "work()\n");
+    XrLirInstructionView *polls[2] = {0}, *waits[2] = {0};
+    unsigned count = 0, wait_count = 0;
     for (uint32_t i = 0; i < output.module->function_count; ++i) {
         XrLirFunctionData *f = &output.module->functions[i];
         if (!f->cleanup_owner) continue;
@@ -2122,17 +2060,26 @@ static void cleanup_task_observation(void) {
             for (uint32_t n = 0; n < block->instruction_count; ++n) {
                 XrLirInstructionView *v = &block->instructions[n].view;
                 if (v->op == XR_LIR_TASK_POLL) { CHECK(count < 2); polls[count++] = v; }
+                if (v->op == XR_LIR_TASK_WAIT_RESULT) { CHECK(wait_count < 2); waits[wait_count++] = v; }
             }
         }
     }
-    CHECK(count == 2 && polls[0]->operands[0] != polls[1]->operands[0]);
-    /* The wait does not prove the other task has completed. */
-    const uint32_t *saved = polls[0]->operands;
-    polls[0]->operands = polls[1]->operands;
-    XrLirDiagnostic issue;
-    CHECK(xr_lir_verify(output.module, &issue) == XR_LIR_VERIFY_ERROR && strstr(issue.message, "cleanup frontier"));
-    polls[0]->operands = saved;
-    OK(xr_lir_verify(output.module, NULL));
+    CHECK(count == 2 && wait_count == 2 && polls[0]->operands[0] != polls[1]->operands[0]);
+    /* Both handles are live and have the same type. Only the handle whose
+     * wait just completed is guaranteed to have a result. */
+    for (unsigned i = 0; i < 2; ++i) {
+        CHECK(polls[i]->operands[0] == waits[i]->operands[0]);
+        XrLirInstructionView *sites[] = {polls[i], waits[i]};
+        for (unsigned n = 0; n < 2; ++n) {
+            const uint32_t *saved = sites[n]->operands;
+            sites[n]->operands = polls[1 - i]->operands;
+            XrLirDiagnostic issue = {0};
+            CHECK(xr_lir_verify(output.module, &issue) == XR_LIR_VERIFY_ERROR &&
+                strstr(issue.message, "cleanup frontier"));
+            sites[n]->operands = saved;
+            OK(xr_lir_verify(output.module, NULL));
+        }
+    }
     xr_lir_lowered_free(&output);
 }
 
@@ -2224,7 +2171,7 @@ static void cold_task_scope(void) {
             if (f->instructions[block->first].op != XR_XIR_SCOPE_BEGIN) continue;
             ++scopes;
             XrLirScopePlan plan = {0};
-            CHECK(!xr_lir_scope_plan(module, f, b, NULL, NULL, false, &plan));
+            CHECK(!xr_lir_scope_plan(module, f, b, NULL, NULL, &plan));
             CHECK(plan.member_count == 2 && plan.frontier == block->frontier);
             const XrXirInstruction *join = &f->instructions[f->blocks[plan.join_block].first];
             CHECK(join->op == XR_XIR_SCOPE_JOIN && join->args[0] == plan.group);
@@ -2247,7 +2194,7 @@ static void cold_task_scope(void) {
         }
     }
     CHECK(scopes == 1);
-    XrLirLowerRequest request = {closed, fixture.source.snapshot, false, false, false};
+    XrLirLowerRequest request = {closed, fixture.source.snapshot, false, false};
     XrLirLowerFailure failure = {0};
     XrLirLowered output = {0};
     OK(xr_lir_lower_program_checked(&request, &output, &failure));
@@ -2347,8 +2294,6 @@ int main(int argc, char **argv) {
     guarded_callback_admission(argv[1], "../../fixtures/lir_cli/guarded_unit_call/read_claim");
     guarded_callback_admission(argv[1], "../../fixtures/lir_cli/guarded_unit_call/scalar_read_callback");
     guarded_callback_admission(argv[1], "../../fixtures/lir_cli/guarded_unit_call/resource_failure");
-    /* The fixture's own copy runs its tasks inside a recovery boundary, which
-     * lowering does not admit yet; this structural check needs only the shape. */
     guarded_callback_admission(argv[1], "guarded-wait-release");
     class_field_ref_admission(argv[1]);
     class_layout_sources();
@@ -2362,7 +2307,7 @@ int main(int argc, char **argv) {
     view_cold_checked_sources(argv[1]);
     fixed_sources();
     array_sources();
-    checked_empty_array_contract();
+    direct_empty_array_contract();
     offset_sources();
     imported_time(argv[1]);
     clock_sources(argv[1]);

@@ -167,7 +167,7 @@ static bool nominal_field_type(const XrXirTypes *types, XrXirType type, uint32_t
     if (type==XR_XIR_UNIT) return unit_payload;
     if (type==XR_XIR_BUFFER_STORAGE) return nominal_kind==XR_XIR_NOMINAL_CLASS;
     if (type == XR_XIR_BOOL || type == XR_XIR_RUNE || xr_xir_type_is_number(type) || type == XR_XIR_STRING ||
-        type == XR_XIR_JSON_VALUE || type == XR_XIR_ERROR || type == XR_XIR_PANIC_INFO) return true;
+        type == XR_XIR_JSON_VALUE || type == XR_XIR_ERROR) return true;
     uint32_t id = (uint32_t) type;
     if (id >= XR_XIR_TYPE_PARAMETER_BASE && id < XR_XIR_TYPE_PARAMETER_LIMIT)
         return id - XR_XIR_TYPE_PARAMETER_BASE < parameters;

@@ -43,21 +43,8 @@ typedef struct XrLirFunctionSpec {
     uint32_t task_name_offset, task_name_length;
     bool package_main_only, package_pinned, package_blocks;
     XrLirType generator; /* Element type of a generator body, or zero. */
-    /* The function never leaves through a failure. A declaration without a
-     * body states its summary; the verifier rejects a definition whose body
-     * contradicts it. */
-    bool cannot_fail;
-    /* The function runs only outside every recovery boundary. A panic in it
-     * ends the program where it happens, so it has no failure edges and
-     * leaves no panic status for its caller. */
-    bool fast;
-    /* A panic handler of this module can be active while the function runs,
-     * so every failure point takes a failure edge that reaches it. */
-    bool recovered;
-    /* The recovered function is entered only outside every recovery
-     * boundary: where none of its own handlers is active it may call code
-     * that runs outside every boundary. */
-    bool rooted;
+    /* Closed suspension fact. Business errors are declared by the error type. */
+    bool may_cancel, cancel_conditional;
     /* Exact business error of each borrowed Task formal, or zero. */
     const XrLirType *task_parameter_errors;
 } XrLirFunctionSpec;

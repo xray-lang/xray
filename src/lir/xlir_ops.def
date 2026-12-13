@@ -256,9 +256,6 @@ XR_LIR_OP(SCOPE_JOIN_CHECK, "scope_join_check", 1)
 XR_LIR_OP(SCOPE_FINISH_OK, "scope_finish_ok", 1)
 XR_LIR_OP(SCOPE_RAISE_DRAINED, "scope_raise_drained", 1)
 XR_LIR_OP(TASK_WAIT_RESULT, "task_wait_result", 1)
-XR_LIR_OP(PANIC_INFO_CODE, "panic_info_code", 1)
-XR_LIR_OP(PANIC_INFO_MESSAGE, "panic_info_message", 1)
-XR_LIR_OP(PANIC_INFO_REPLACED_ERROR, "panic_info_replaced_error", 1)
 XR_LIR_OP(TASK_ERROR_EXACT, "task_error_exact", 1)
 XR_LIR_OP(ERROR_IS, "error_is", 1)
 XR_LIR_OP(ERROR_NARROW, "error_narrow", 1)
@@ -429,16 +426,9 @@ XR_LIR_OP(FAIL_DOUBLE, "fail_double", 2)
  * Enter borrows the error; bits names its error metadata literal. */
 XR_LIR_OP(REPLACED_ERROR_ENTER, "replaced_error_enter", 1)
 XR_LIR_OP(REPLACED_ERROR_LEAVE, "replaced_error_leave", 0)
-/* Sets the recovery count of the running code to the count at its
- * function's entry plus bits: the panic handlers around this point. */
-XR_LIR_OP(RECOVERY_SET, "recovery_set", 0)
-/* A failure landing runs the cleanup calls between begin and end only when
- * its status is not fatal, with the failure set aside meanwhile. */
+/* Park the status while running the cleanup calls of its landing. */
 XR_LIR_OP(UNWIND_BEGIN, "unwind_begin", 0)
 XR_LIR_OP(UNWIND_END, "unwind_end", 0)
-/* A panic handler's first operation takes the pending panic: its PanicInfo,
- * or nothing when the type is unit. */
-XR_LIR_OP(PANIC_TAKE, "panic_take", 0)
 /* The Int result of the task whose discard guard this block's entry passed:
  * the guard proved it completed without failure, so the read cannot fail. */
 XR_LIR_OP(TASK_GUARDED_I64, "task_guarded_i64", 1)

@@ -409,7 +409,8 @@ static XrXirStatus effect_checked_control_project(const XrXirCompileContext *mem
         if (node == UINT32_MAX) node = summary->source_nodes[f] = function->root;
         uint8_t mask = effect_checked_suspend_mask(roots, node);
         summary->facts[f] = (XrXirFunctionEffects){mask & 2 ? XR_XIR_EFFECT_MAY :
-            mask & 1 ? XR_XIR_EFFECT_UNKNOWN : XR_XIR_EFFECT_NONE, (XrXirEffect)function->throws};
+            mask & 1 ? XR_XIR_EFFECT_UNKNOWN : XR_XIR_EFFECT_NONE, (XrXirEffect)function->throws,
+            mask && !(effect_check_suspend_bits(roots, node)[0] & 3u)};
         if (roots->node[node].task_creation) summary->task_creation[f] = XR_XIR_EFFECT_MAY;
         if (!mask) continue;
         uint32_t bit = mask & 2 ? 1 : 0;

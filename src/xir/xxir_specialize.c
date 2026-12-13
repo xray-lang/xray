@@ -1067,7 +1067,7 @@ XR_FUNC XrXirStatus xr_xir_compile_specialization_origin(const XrXirArtifact *ar
     return XR_XIR_OK;
 }
 XR_FUNC XrXirStatus xr_xir_compile_specialization_suspend(const XrXirArtifact *artifact,
-    uint32_t function, XrXirEffect *output) {
+    uint32_t function, XrXirEffect *output, bool *conditional) {
     if (!output) return XR_XIR_BAD_STRUCTURE;
     uint32_t origin;
     XrXirStatus status = xr_xir_compile_specialization_origin(artifact, function, &origin);
@@ -1077,7 +1077,10 @@ XR_FUNC XrXirStatus xr_xir_compile_specialization_suspend(const XrXirArtifact *a
         provenance->source : artifact;
     if (!source->checked_effects) return XR_XIR_BAD_STAGE;
     XrXirEffectFacts facts = xr_xir_effects_read(source->checked_effects, origin);
-    if (facts.status == XR_XIR_OK) *output = facts.control.suspend;
+    if (facts.status == XR_XIR_OK) {
+        *output = facts.control.suspend;
+        if (conditional) *conditional = facts.control.suspend_conditional;
+    }
     return facts.status;
 }
 #include "xxir_comptime_pending.inc.c"

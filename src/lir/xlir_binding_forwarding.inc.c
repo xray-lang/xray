@@ -8,7 +8,7 @@
  */
 typedef struct LirBindingForwardUse {
     uint32_t block, last;
-    bool local, blocked, escaped;
+    bool local, blocked;
 } LirBindingForwardUse;
 
 static bool lir_forward_cell(const XrLirFunctionData *f, uint32_t value, XrLirType type) {
@@ -42,36 +42,6 @@ static void lir_forward_use(LirBindingForwardUse *use, uint32_t block, uint32_t 
     else if (use->block!=block) use->blocked=true;
     if (instruction>use->last) use->last=instruction;
 }
-/* A private Array Cell read followed by a status branch can hand its
- * owner to the result if both successors immediately retire that Cell.
- * Unlike adjacent forwarding, this is a real checked move. Neither drop
- * is removed: success clears an empty slot and failure retires the source. */
-static bool lir_forward_array_take(const XrLirFunctionData *f, XrLirOwnershipFact *fact) {
-    if (fact->kind!=XR_LIR_OWNERSHIP_BINDING_READ || fact->type!=XR_LIR_ARRAY_CELL) return false;
-    const XrLirBlockData *block=&f->blocks[fact->block-1];
-    if (block->instruction_count-fact->instruction!=2) return false;
-    const XrLirInstructionView *read=&block->instructions[fact->instruction-1].view;
-    const XrLirInstructionView *term=&block->instructions[fact->instruction+1].view;
-    if (read->op!=XR_LIR_CELL_READ || read->type!=XR_LIR_ARRAY || read->result!=fact->target_value ||
-        read->operand_count!=1 || read->operands[0]!=fact->value ||
-        block->instructions[fact->instruction].view.op!=XR_LIR_FAIL_STATUS ||
-        term->op!=XR_LIR_FAIL_BR || term->edge_count!=2) return false;
-    for (uint32_t e=0;e<2;++e) {
-        const XrLirBlockData *next=&f->blocks[term->edges[e].target-1];
-        const XrLirInstructionView *drop=&next->instructions[0].view;
-        if (drop->op!=XR_LIR_ARRAY_CELL_DROP || drop->operand_count!=1 || drop->operands[0]!=fact->value)
-            return false;
-    }
-    const XrLirEdgeView *normal=&term->edges[0];
-    for (uint32_t a=0;a<normal->argument_count;++a)
-        if (normal->arguments[a]==read->result) {
-            fact->transfer_mode=XR_LIR_OWNERSHIP_TRANSFER_MOVE;
-            fact->edge=1; fact->argument=a; fact->target_block=normal->target;
-            return true;
-        }
-    return false;
-}
-
 /* Verified logical ownership already checks releases and reachability. One
  * linear operand inventory only limits physical candidates to unaliased local
  * Cell roles; it is not another liveness or semantic-effect solver. */
@@ -94,13 +64,13 @@ static XrLirStatus lir_plan_binding_forwarding(XrLirOwnershipPlan *plan,
                 LirBindingForwardUse *use=&uses[value];
                 lir_forward_use(use,b+1,i+1);
                 if (use->local && !lir_forward_role(m,op,a,f->values[value-1].type))
-                    use->blocked=use->escaped=true;
+                    use->blocked=true;
             }
             for (uint32_t e=0;e<op->edge_count;++e)
                 for (uint32_t a=0;a<op->edges[e].argument_count;++a) {
                     LirBindingForwardUse *use=&uses[op->edges[e].arguments[a]];
                     lir_forward_use(use,b+1,i+1);
-                    if (use->local) use->escaped=true;
+                    if (use->local) use->blocked=true;
                 }
         }
     }
@@ -110,9 +80,7 @@ static XrLirStatus lir_plan_binding_forwarding(XrLirOwnershipPlan *plan,
         if ((fact->kind!=XR_LIR_OWNERSHIP_BINDING_NEW && fact->kind!=XR_LIR_OWNERSHIP_BINDING_READ) ||
             !fact->value || !fact->target_value || !fact->block || !fact->instruction) continue;
         const LirBindingForwardUse *binding=&uses[fact->value];
-        if (!binding->local || binding->escaped) continue;
-        if (lir_forward_array_take(f,fact)) continue;
-        if (binding->blocked || binding->block!=fact->block) continue;
+        if (!binding->local || binding->blocked || binding->block!=fact->block) continue;
         bool map=fact->type==XR_LIR_MAP_STRING_I64_CELL;
         if (!xr_lir_identity_free_cell(fact->type,fact->array_element)) continue;
         const XrLirValueData *cell=&f->values[fact->value-1],*value=&f->values[fact->target_value-1];

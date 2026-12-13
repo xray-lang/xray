@@ -291,8 +291,7 @@ static XrLirStatus inline_declarations(Inliner *c) {
             .package_main_only = v->package_main_only,
             .package_pinned = v->package_pinned,
             .package_blocks = v->package_blocks,
-            .generator = v->generator, .cannot_fail = v->cannot_fail, .fast = v->fast,
-            .recovered = v->recovered, .rooted = v->rooted,
+            .generator = v->generator, .may_cancel = v->may_cancel, .cancel_conditional = v->cancel_conditional,
             .callable_parameters=v->callable_parameters, .callable_parameter_count=v->callable_parameter_count,
             .consumed_parameters=v->consumed_parameters, .consumed_parameter_count=v->consumed_parameter_count,
             .initializer_module=v->initializer_module,
@@ -400,11 +399,6 @@ static XrLirStatus inline_plan(InlineBody *b) {
             if (v.op != XR_LIR_CALL || !looped) continue;
             const InlineFunction *callee = &b->owner->info[v.callee];
             if (!callee->eligible || inline_caller_blocked(b->owner, &b->owner->info[b->source])) continue;
-            /* Code outside every recovery boundary and code a handler can be
-             * active in differ in their failure points: neither absorbs the
-             * other's body. */
-            const XrLirFunctionView *caller = &b->owner->info[b->source].view;
-            if (callee->view.fast != caller->fast || callee->view.recovered != caller->recovered) continue;
             /* Without threads nothing would release owners the edge carries. */
             if (!b->owner->managed && n + 2 < view.instruction_count &&
                 inline_view(b->owner, b->source, block + 1, n + 1).op == XR_LIR_FAIL_STATUS) {
@@ -787,7 +781,7 @@ static void inline_prune(InlineBody *b) {
             XrLirInstructionView point = inline_view(b->owner, b->source, block, index);
             if (point.op == XR_LIR_CALL && point.callee) {
                 bool expanded = b->sites && b->sites[b->blocks[block].first + index];
-                b->blocks[block].pruned = expanded || !input->functions[point.callee - 1].may_fail;
+                b->blocks[block].pruned = expanded || !input->functions[point.callee - 1].may_cancel;
                 b->blocks[block].normal_only = expanded ? !b->owner->info[point.callee].failure_edges :
                     b->blocks[block].pruned;
             }

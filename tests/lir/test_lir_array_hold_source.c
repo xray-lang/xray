@@ -30,10 +30,9 @@ static bool text_write(void *context, const char *bytes, size_t length) {
 
 /* The LIR of a whole program. Lowering holds local Arrays itself, and the
  * hold transformation verifies its output before lowering publishes it. */
-static Text held_root(const char *text, bool process_root) {
+static Text held_program(const char *text) {
     SourceFixture source = source_fixture(text);
-    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false, false};
-    request.process_root = process_root;
+    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false};
     XrLirLowered lowered = {0};
     XrLirLowerFailure failure = {0};
     XrLirStatus status = xr_lir_lower_program_checked(&request, &lowered, &failure);
@@ -46,7 +45,6 @@ static Text held_root(const char *text, bool process_root) {
     source_fixture_free(&source);
     return printed;
 }
-static Text held_program(const char *text) { return held_root(text, false); }
 /* The body of one printed function. */
 static char *function_text(const Text *printed, const char *name) {
     const char *start = strstr(printed->bytes, name);
@@ -167,6 +165,23 @@ static void late_release_round_trip(void) {
     free(update); free(printed.bytes);
 }
 
+/* A snapshot read after the mutation needs the original backing. */
+static void snapshot_after_write(void) {
+    Text printed = held_program(
+        "fn snapshot(n: i64) -> i64 {\n"
+        "    var values: Array<i64> = [3, 5, 7]\n"
+        "    const old = values\n"
+        "    values[0] = values[1] + n\n"
+        "    return old[0] + values[0]\n"
+        "}\nprint(snapshot(1))\n");
+    char *body = function_text(&printed, "func @f1_snapshot");
+    const char *retain = strstr(body, "array_retain ");
+    const char *write = strstr(body, "array_held_set ");
+    CHECK(retain && write && retain < write && occurrences(write, "array_held_get ") == 2);
+    free(body);
+    free(printed.bytes);
+}
+
 /* String elements are released one by one on cleanup and are not held. */
 static void string_elements_unheld(void) {
     Text printed = held_program(
@@ -184,7 +199,7 @@ static void string_elements_unheld(void) {
  * expands small calls, and whether the lowered module verified. */
 static uint32_t calls_after_inlining(const char *text, const char *name) {
     SourceFixture source = source_fixture(text);
-    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, true, false};
+    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, true};
     XrLirLowered lowered = {0};
     XrLirLowerFailure failure = {0};
     XrLirStatus status = xr_lir_lower_program_checked(&request, &lowered, &failure);
@@ -254,7 +269,7 @@ static void inlined_managed_calls(void) {
 /* The one-based landing formal of the named consuming body, zero for none. */
 static uint32_t landing_of(const char *text, const char *name) {
     SourceFixture source = source_fixture(text);
-    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false, false};
+    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false};
     XrLirLowered lowered = {0};
     XrLirLowerFailure failure = {0};
     CHECK(xr_lir_lower_program_checked(&request, &lowered, &failure) == XR_LIR_OK);
@@ -349,8 +364,8 @@ static void landing_formals(void) {
  * Array ones: the twin adopts each formal by its own type, the adopts lead
  * its entry block, and a caller that no longer needs its argument hands the
  * one reference over, while one that still reads it passes a copy. */
-static void consumed_string_map_formals(bool process_root) {
-    Text printed = held_root(
+static void consumed_string_map_formals(void) {
+    Text printed = held_program(
         "fn tag(s: string, n: i64) -> string {\n    var t = s\n    t += \"x\"\n    return t\n}\n"
         "fn put(m: Map<string, i64>, n: i64) -> Map<string, i64> {\n    var t = m\n    t.set(\"k\", n)\n"
         "    return t\n}\n"
@@ -358,17 +373,11 @@ static void consumed_string_map_formals(bool process_root) {
         "    b.push(len(t))\n    return len(b)\n}\n"
         "fn main() {\n    var s = \"a\"\n    s = tag(s, 1)\n    const kept = tag(s, 2)\n    print(s)\n"
         "    print(kept)\n    var m = {\"k\": 0}\n    m = put(m, 3)\n    print(m[\"k\"])\n"
-        "    var a: Array<i64> = [1]\n    print(both(s, a))\n}\nmain()\n", process_root);
+        "    var a: Array<i64> = [1]\n    print(both(s, a))\n}\nmain()\n");
     char *tag = function_text(&printed, "@\"f1_tag$consume\"(%0: string consumed, %1: i64) -> string");
     CHECK(strstr(tag, "^b0:\n    %2 = adopt string %0\n    %3 = string_hold string %2\n"));
-    if (process_root) {
-        CHECK(strstr(tag, "string_held_append unit %3, %4\n    string_drop unit %4\n"
-            "    %5 = string_unhold string %3\n    ret %5") && !strstr(tag, "fail_status") &&
-            !strstr(tag, "string_retain"));
-    } else CHECK(strstr(tag, "string_held_append unit %3, %4\n    %5 = fail_status u8 ") &&
-        strstr(tag, "fail_br %5, ^b1(%4, %3), ^b2(%4, %3)") &&
-        strstr(tag, "string_unhold string %7\n    ret %8") &&
-        strstr(tag, "string_held_drop unit %11\n    string_drop unit %10\n    fail_return unit %9") &&
+    CHECK(strstr(tag, "string_held_append unit %3, %4\n    string_drop unit %4\n"
+        "    %5 = string_unhold string %3\n    ret %5") && !strstr(tag, "fail_status") &&
         !strstr(tag, "string_retain"));
     char *put = function_text(&printed, "@\"f2_put$consume\"(%0: map_string_i64 consumed, %1: i64)");
     CHECK(strstr(put, "^b0:\n    %2 = adopt map_string_i64 %0\n"));
@@ -413,8 +422,8 @@ static char *record_edit_path(const char *grow) {
     return NULL;
 }
 
-static void record_push_order(bool process_root, const char *text, bool early) {
-    Text printed = held_root(text, process_root);
+static void record_push_order(const char *text, bool early) {
+    Text printed = held_program(text);
     char *grow = function_text(&printed, "func @f1_grow");
     const char *push = strstr(grow, "array_held_push");
     CHECK(push && !strstr(push + 1, "array_held_push"));
@@ -430,29 +439,29 @@ static void record_push_order(bool process_root, const char *text, bool early) {
     free(printed.bytes);
 }
 
-static void record_push_cases(bool process_root) {
-    record_push_order(process_root, "struct Bag { items: Array<i64> }\n"
+static void record_push_cases(void) {
+    record_push_order("struct Bag { items: Array<i64> }\n"
         "fn grow(n:i64) { var b = Bag{items: []}\nvar i = 0\n"
         "while (i < n) { b.items.push(i); i += 1 }\nprint(len(b.items)) }\ngrow(10)\n", true);
-    record_push_order(process_root, "struct Bag { items: Array<i64>\n    tag: string }\n"
+    record_push_order("struct Bag { items: Array<i64>\n    tag: string }\n"
         "fn grow(n:i64) { var b = Bag{items: [], tag: \"kept\"}\nvar i = 0\n"
         "while (i < n) { b.items.push(i); i += 1 }\nprint(len(b.items), b.tag) }\ngrow(10)\n", false);
-    record_push_order(process_root, "struct Bag { items: Array<i64> }\n"
+    record_push_order("struct Bag { items: Array<i64> }\n"
         "fn grow(n:i64) { var b = Bag{items: []}\nvar i = 0\n"
         "while (i < n) { b.items.push(i); print(i); i += 1 }\nprint(len(b.items)) }\ngrow(10)\n", false);
-    record_push_order(process_root, "struct Bag { id:i64; items:Array<i64>; hot:bool; rate:f64 }\n"
+    record_push_order("struct Bag { id:i64; items:Array<i64>; hot:bool; rate:f64 }\n"
         "fn grow(n:i64) { var b = Bag{id: 9, items: [], hot: true, rate: 2.5}\nvar i = 0\n"
         "while (i < n) { b.items.push(i); i += 1 }\nprint(b.rate, len(b.items), b.hot, b.id) }\ngrow(10)\n", true);
-    record_push_order(process_root, "struct Bag { items:Array<i64>; mark:rune }\n"
+    record_push_order("struct Bag { items:Array<i64>; mark:rune }\n"
         "fn grow(n:i64) { var b = Bag{items: [], mark: 'X'}\nvar i = 0\n"
         "while (i < n) { b.items.push(i); i += 1 }\nprint(len(b.items), b.mark) }\ngrow(10)\n", false);
-    record_push_order(process_root, "struct Bag { items:Array<i64>; other:Array<i64> }\n"
+    record_push_order("struct Bag { items:Array<i64>; other:Array<i64> }\n"
         "fn grow(n:i64) { var b = Bag{items: [], other: [7]}\nvar i = 0\n"
         "while (i < n) { b.items.push(i); i += 1 }\nprint(len(b.items), b.other[0]) }\ngrow(10)\n", false);
     /* A registered cleanup keeps the complete unprojected Cell round trip. */
-    Text printed = held_root("struct Bag { items: Array<i64> }\n"
+    Text printed = held_program("struct Bag { items: Array<i64> }\n"
         "fn grow(n:i64) { var b = Bag{items: []}\nvar i = 0\n"
-        "while (i < n) { b.items.push(i); i += 1 }\nprint(len(b.items))\ndefer { print(n) } }\ngrow(10)\n", process_root);
+        "while (i < n) { b.items.push(i); i += 1 }\nprint(len(b.items))\ndefer { print(n) } }\ngrow(10)\n");
     char *grow = function_text(&printed, "func @f1_grow");
     char *field = record_edit_path(grow);
     CHECK(field && !strstr(grow, "array_held_push"));
@@ -465,10 +474,8 @@ static void record_push_cases(bool process_root) {
 }
 
 int main(void) {
-    record_push_cases(true);
-    record_push_cases(false);
-    consumed_string_map_formals(true);
-    consumed_string_map_formals(false);
+    record_push_cases();
+    consumed_string_map_formals();
     landing_formals();
     inlined_managed_calls();
     whole_function_chain();
@@ -476,6 +483,7 @@ int main(void) {
     invoke_landing_iterator_unheld();
     string_elements_unheld();
     late_release_round_trip();
+    snapshot_after_write();
     puts("lowered local Arrays: String and Map formals consumed, whole-function chains held, call aliases unheld and held again, String elements "
         "unheld, late-released round trips held");
     return 0;

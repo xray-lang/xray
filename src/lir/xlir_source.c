@@ -156,7 +156,7 @@ static XrXirStatus source_receive_test_plan(void *context, const XrXirSpecializa
             memcmp(function->name, role->name, role->name_length)) return XR_XIR_BAD_STRUCTURE;
         XrXirEffect suspend;
         role->synchronous = role->role != XR_XIR_TEST_ROLE_SKIP &&
-            xr_xir_compile_specialization_suspend(map->closed, role->function, &suspend) == XR_XIR_OK &&
+            xr_xir_compile_specialization_suspend(map->closed, role->function, &suspend, NULL) == XR_XIR_OK &&
             suspend == XR_XIR_EFFECT_NONE;
         if (plan->catalog) plan->catalog[i].closed_function = role->function;
     }
@@ -283,7 +283,7 @@ static void source_suspend_report(const XrXirArtifact *closed, XrLirSuspendRepor
     XrLirSuspendReport report = {.collected = true};
     for (uint32_t i = 0; i < module->function_count; ++i) {
         XrXirEffect suspend;
-        if (xr_xir_compile_specialization_suspend(closed, i, &suspend) != XR_XIR_OK)
+        if (xr_xir_compile_specialization_suspend(closed, i, &suspend, NULL) != XR_XIR_OK)
             ++report.unavailable;
         else if (suspend == XR_XIR_EFFECT_NONE)
             ++report.synchronous;
@@ -384,7 +384,7 @@ static XrLirSourceStatus source_compile(const XrLirSourceRequest *request, const
     if (report) source_suspend_report(closed, report);
 
     status = XR_LIR_SOURCE_LOWER_FAILED;
-    XrLirLowerRequest lower_request = {closed, source.snapshot, false, request->inline_calls, request->process_root};
+    XrLirLowerRequest lower_request = {closed, source.snapshot, false, request->inline_calls};
     XrLirStatus lower_status;
     if (active)
         lower_status = source_lower_selected(&lower_request, plan, active, active_count, &lowered, &failure->lower);

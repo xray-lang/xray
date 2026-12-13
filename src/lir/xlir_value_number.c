@@ -144,7 +144,7 @@ static XrLirStatus number_allocate(Number *c) {
     uint64_t values = (uint64_t)c->view.value_count + 1;
     c->first = number_storage((uint64_t)c->view.block_count + 2, sizeof(*c->first));
     if (!c->first) return XR_LIR_OUT_OF_MEMORY;
-    if (c->view.recovered) {
+    if (c->view.may_cancel) {
         c->entries = number_storage((uint64_t)c->view.block_count + 1, sizeof(*c->entries));
         if (!c->entries) return XR_LIR_OUT_OF_MEMORY;
         c->entries[c->view.entry] = 1;

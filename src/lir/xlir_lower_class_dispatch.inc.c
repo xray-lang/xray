@@ -7,8 +7,7 @@ static bool lower_class_dispatch_return(Lower *c, XrLirBlock block, XrLirValue *
     if (actual != expected) {
         XrLirInstruction adopt = {.op=XR_LIR_CLASS_ADOPT,.type=expected,.operands=&receiver,
             .operand_count=1,.source=source};
-        if (!lower_build(c, xr_lir_emit_value(c->module, block, &adopt, &arguments[0])) ||
-            !lower_synthetic_status_projected(c, dispatch, &block, expected, &arguments[0], source, NULL, 0)) return false;
+        if (!lower_build(c, xr_lir_emit_value(c->module, block, &adopt, &arguments[0]))) return false;
     }
     XrLirInstruction call = {.op=XR_LIR_CALL,.type=result,.callee=callee,.operands=arguments,
         .operand_count=count + lower_hidden_state(c,target),.source=source};
@@ -16,8 +15,9 @@ static bool lower_class_dispatch_return(Lower *c, XrLirBlock block, XrLirValue *
         lower_build(c, xr_lir_emit_value(c->module, block, &call, &returned));
     /* Dispatch borrows its formals. Only a successfully adopted receiver
      * needs retiring on both outcomes of the selected method. */
-    if (good) good = lower_synthetic_status_projected(c, dispatch, &block, result, &returned, source,
-        arguments, actual != expected);
+    if (good && c->module->functions[callee.id - 1].may_cancel)
+        good = lower_synthetic_status_projected(c, dispatch, &block, result, &returned, source,
+            arguments, actual != expected);
     if (good && actual != expected) {
         XrLirInstruction drop = {.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,.operands=&arguments[0],
             .operand_count=1,.source=source};
@@ -58,7 +58,9 @@ static bool lower_class_dispatch(LowerFunction *f, const LowerClassCall *method,
         char name[64];
         int length = snprintf(name, sizeof(name), "class_dispatch_%u_%u", c->function, c->instruction);
         XrLirFunctionSpec spec = {.name=name,.name_length=(size_t)length,.parameters=types,
-            .parameter_count=count,.result=result,.kind=XR_LIR_FUNCTION_DEFINITION};
+            .parameter_count=count,.result=result,.kind=XR_LIR_FUNCTION_DEFINITION,.may_cancel=base->may_cancel};
+        for (uint32_t i = 0; i < method->override_count; ++i)
+            spec.may_cancel |= lower_fail_suspends(c, method->overrides[i]);
         *selected = (XrLirFunction){0};
         good = lower_build(c, xr_lir_declare_function(c->module, &spec, selected)) &&
             (result != XR_LIR_ARRAY || lower_build(c, xr_lir_set_array_result(c->module, *selected, &array_result))) &&

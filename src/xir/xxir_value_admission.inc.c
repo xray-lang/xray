@@ -32,11 +32,6 @@ static size_t admission_frame_count(const ValueAdmissionFrame *frame) {
 }
 static const XrXirTypeArena *admission_frame_arena(const ValueAdmissionFrame *frame) {
     if (frame->boxed.inline_storage) return frame->packed.arena;
-    if (frame->boxed.object->type==XR_XIR_PANIC_INFO) {
-        const XrXirPanicPayload *panic=&((const XirPanicInfo *)frame->boxed.object)->panic;
-        return xr_xir_value_arena(!unit_value(&panic->error)?&panic->error:
-            !unit_value(&panic->replaced_error)?&panic->replaced_error:&panic->message);
-    }
     return frame->boxed.object->arena;
 }
 
@@ -83,7 +78,7 @@ static XrXirValueStatus type_needs_admission(const XrXirTypes *types, XrXirType 
         if (!admission_is_compile(admission) && (!admission->work)) return XR_XIR_VALUE_LIMIT;
         if (!admission_is_compile(admission)) --admission->work;
         const XrXirTypeNode *node = xr_xir_type_node(types, type);
-        if (!node) { *needed = type == XR_XIR_ERROR || type==XR_XIR_PANIC_INFO ||
+        if (!node) { *needed = type == XR_XIR_ERROR ||
             type==XR_XIR_BUFFER_STORAGE || type==XR_XIR_JSON_VALUE; return XR_XIR_VALUE_OK; }
         if (node->kind == XR_XIR_TYPE_CALLABLE || node->kind == XR_XIR_TYPE_NOMINAL ||
             node->kind == XR_XIR_TYPE_NULLABLE || node->kind == XR_XIR_TYPE_TUPLE ||
@@ -108,12 +103,7 @@ static void admission_child(ValueAdmissionFrame *frame, const XrXirTypeArena *ar
     *tuple_field=!frame->boxed.inline_storage && frame->boxed.object->kind==XR_XIR_TYPE_TUPLE;
     *inlined = frame->boxed.inline_storage || frame->boxed.object->kind == XR_XIR_TYPE_ARRAY ||
         frame->boxed.object->kind==XIR_OBJECT_CLASS;
-    if (!frame->boxed.inline_storage && frame->boxed.object->type==XR_XIR_PANIC_INFO) {
-        const XrXirPanicPayload *panic=&((const XirPanicInfo *)frame->boxed.object)->panic;
-        const XrXirValue *edges[]={&panic->message,&panic->error,&panic->replaced_error};
-        size_t at=0;
-        for (size_t i=0;i<3;++i) if (!unit_value(edges[i]) && at++==index) { *value=*edges[i];break; }
-    } else if (!frame->boxed.inline_storage && frame->boxed.object->kind==XIR_OBJECT_CLASS) {
+    if (!frame->boxed.inline_storage && frame->boxed.object->kind==XIR_OBJECT_CLASS) {
         const XrXirTypeNode *node=xr_xir_type_node(xr_xir_compile_type_arena_types(arena),frame->boxed.object->type);
         const XrXirStorageLayout *layout=class_body_layout(frame->boxed.object);
         const unsigned char *body=(const unsigned char *)((const XirClassObject *)frame->boxed.object+1);
@@ -228,11 +218,7 @@ static XrXirValueStatus value_admit_summary(const XrXirValue *value, XrXirType t
                     object->kind == XIR_OBJECT_FUNCTION))
                     *domain_sensitive = true;
                 size_t count = 0;
-                if (object->type==XR_XIR_PANIC_INFO) {
-                    const XrXirPanicPayload *panic=&((const XirPanicInfo *)object)->panic;
-                    count=(size_t)!unit_value(&panic->message)+(size_t)!unit_value(&panic->error)+
-                        (size_t)!unit_value(&panic->replaced_error);
-                } else if (object->kind == XIR_OBJECT_CLASS) {
+                if (object->kind == XIR_OBJECT_CLASS) {
                     const XrXirStorageLayout *body=class_body_layout(object);
                     if (object->domain != admission->domain || !body) {
                         status=XR_XIR_VALUE_BAD_ARGUMENT;break;

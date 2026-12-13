@@ -378,7 +378,7 @@ static void emit(const char *name, const char *path) {
     xr_compile_resources_release(r);
     /* The generated text is consumed only after both producers are gone. */
     CHECK(strstr(output.bytes, "xray_lir_entry(void)") && !strstr(output.bytes, "({"));
-    const char *bounds = strstr(output.bytes, "xrt_fail_bounds(");
+    const char *bounds = strstr(output.bytes, "xrt_fatal_bounds(");
     CHECK(!strstr(output.bytes, ".bytes[xrl_index]") || bounds);
     if (bounds) {
         const char *branch = strstr(output.bytes, "if ((uint64_t)xrl_index >= UINT64_C(");

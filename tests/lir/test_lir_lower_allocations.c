@@ -73,7 +73,7 @@ static size_t elisions, holds;
 
 static XrLirStatus run(const SourceFixture *fixture) {
     size_t prior_live=lower_live, prior_bytes=lower_bytes;
-    XrLirLowerRequest request = {fixture->closed, fixture->source.snapshot, false, false, false};
+    XrLirLowerRequest request = {fixture->closed, fixture->source.snapshot, false, false};
     XrLirLowered output = {0};
     XrLirLowerFailure failure = {0};
     XrLirStatus status = xr_lir_lower_program_checked(&request, &output, &failure);
@@ -161,7 +161,7 @@ static void all_workspace_failures(const char *source) {
 static void diagnostic_copy_failure(void) {
     SourceFixture fixture = source_fixture(
         "fn answer()->i64{const values=Set<f64>()\nreturn len(values)}\nprint(answer())\n");
-    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false, false};
+    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
     XrLirLowered output = {0};
     XrLirLowerFailure failure = {0};
     attempts = 0;

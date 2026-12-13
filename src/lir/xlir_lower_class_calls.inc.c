@@ -121,7 +121,7 @@ static bool lower_class_payloadless_read(const Lower *c, uint32_t target, uint32
     return xr_xir_compile_type_description(context, c->source->types, type, &description) == XR_XIR_OK &&
         description.instance && !description.instance->argument_count && description.variant_count &&
         !description.field_count &&
-        xr_xir_compile_specialization_suspend(c->request->closed, target, &suspend) == XR_XIR_OK &&
+        xr_xir_compile_specialization_suspend(c->request->closed, target, &suspend, NULL) == XR_XIR_OK &&
         suspend == XR_XIR_EFFECT_NONE;
 }
 

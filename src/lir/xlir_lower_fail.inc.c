@@ -74,7 +74,6 @@ static bool lower_fail_admitted_padded(const LowerFunction *f, uint32_t b, bool 
      * action leaves through the status landing with its failure intact. */
     return b < f->source->block_count && !function->strict_utf8 && !function->test_error_boundary;
 }
-static bool lower_fail_point_blocks(LowerFunction *);
 
 /* Collects the live owners of the current block, or reports that one of its
  * values cannot cross a failure edge. */
@@ -405,7 +404,7 @@ static bool lower_fail_invoke_dispatch(LowerFunction *, uint32_t, XrLirInstructi
 static bool lower_fail_await(LowerFunction *f, uint32_t b, XrLirInstruction *await, XrLirEdge *edge, bool *landed) {
     Lower *c = f->owner;
     *landed = false;
-    if (!lower_can_cancel(f) || !lower_fail_point_blocks(f) || !lower_fail_admitted_padded(f, b, true)) return true;
+    if (!lower_can_cancel(f) || !lower_fail_admitted_padded(f, b, true)) return true;
     if (await->edge_count == 2) return lower_fail_invoke_dispatch(f, b, await);
     LowerGuardOwners owners = {0};
     bool admitted = false;
@@ -450,21 +449,17 @@ static bool lower_fail_await(LowerFunction *f, uint32_t b, XrLirInstruction *awa
 
 static bool lower_fail_suspends(const Lower *c, uint32_t function) {
     XrXirEffect suspend = XR_XIR_EFFECT_UNKNOWN;
-    return xr_xir_compile_specialization_suspend(c->request->closed, function, &suspend) != XR_XIR_OK ||
+    return xr_xir_compile_specialization_suspend(c->request->closed, function, &suspend, NULL) != XR_XIR_OK ||
         suspend != XR_XIR_EFFECT_NONE;
-}
-static bool lower_fail_point_blocks(LowerFunction *f) {
-    return lower_can_cancel(f);
 }
 
 static bool lower_fail_indirect(LowerFunction *f, uint32_t b, const XrLirInstruction *call) {
     const XrLirModule *m = f->owner->module;
-    if (call->op != XR_LIR_CALL_INDIRECT || !call->operand_count || !lower_can_cancel(f) ||
-        !lower_fail_point_blocks(f)) return false;
+    if (call->op != XR_LIR_CALL_INDIRECT || !call->operand_count || !lower_can_cancel(f)) return false;
     const XrLirFunctionData *function = &m->functions[f->function.id - 1];
     XrLirCallableType signature;
     if (xr_lir_callable_type_view(m, function->values[call->operands[0].id - 1].type, &signature) != XR_LIR_OK ||
-        signature.throws || (signature.flags & XR_LIR_CALLABLE_NO_FAIL)) return false;
+        signature.throws || (signature.flags & XR_LIR_CALLABLE_NO_SUSPEND)) return false;
     const XrLirBlockData *block = &function->blocks[f->blocks[b].id - 1];
     return !block->terminated && block->instruction_count &&
         block->instructions[block->instruction_count - 1].view.op == XR_LIR_CALL_INDIRECT;
@@ -472,7 +467,7 @@ static bool lower_fail_indirect(LowerFunction *f, uint32_t b, const XrLirInstruc
 static bool lower_fail_call(LowerFunction *f, uint32_t b, const XrLirInstruction *call, uint32_t target) {
     const XrLirModule *m = f->owner->module;
     if (lower_fail_indirect(f, b, call)) return true;
-    if (!lower_fail_point_blocks(f)) return false;
+    if (!lower_can_cancel(f)) return false;
     if (call->op != XR_LIR_CALL || !call->callee.id || call->callee.id > m->function_count) return false;
     const XrLirFunctionData *callee = &m->functions[call->callee.id - 1];
     const Lower *c = f->owner;
@@ -508,11 +503,13 @@ static bool lower_encoder_landing(LowerFunction *f, XrLirBlock failure, const Xr
  * not zero, is that operation's result: it continues on the normal edge only. */
 static bool lower_fail_edge_forward(LowerFunction *f, uint32_t b, uint32_t undefined,
     XrLirValue *operands, uint32_t count) {
-    if (!lower_fail_admitted_padded(f, b, true)) return true;
+    if (!lower_fail_admitted_padded(f, b, true))
+        return lower_unsupported(f->owner, "invalid owner state at a cancellation point");
     LowerGuardOwners owners = {0};
     bool admitted = false;
     bool good = lower_fail_owners(f, f->blocks[b], undefined, &owners, &admitted);
-    if (good && admitted) {
+    if (good && !admitted) good = lower_unsupported(f->owner, "cancellation cannot retire a live owner");
+    if (good) {
         good = lower_fail_split(f, b, undefined, &owners);
         /* One source operation can expand to multiple failure points. Its
          * saved operands must follow owners onto the normal edge too. */
@@ -533,7 +530,7 @@ static bool lower_fail_edge(LowerFunction *f, uint32_t b, uint32_t undefined) {
  * (OUTER 0) or a business error's propagation (OUTER 1) becomes the body's
  * failure. AFTER is the first registration still to unwind. */
 static bool lower_fail_cleanup(LowerFunction *f, uint32_t b, uint32_t after, uint32_t outer) {
-    if (!lower_can_cancel(f) || !lower_fail_point_blocks(f) || !lower_fail_admitted_padded(f, b, true)) return true;
+    if (!lower_can_cancel(f) || !lower_fail_admitted_padded(f, b, true)) return true;
     for (uint32_t frontier = after, step = 0; frontier; ++step) {
         uint32_t parent = 0;
         if (step > f->source->instruction_count ||
@@ -557,11 +554,8 @@ static bool lower_fail_runtime_forward(LowerFunction *f, uint32_t b, XrLirValue 
     const XrLirBlockData *block = &function->blocks[f->blocks[b].id - 1];
     if (block->terminated || !block->instruction_count) return true;
     const XrLirInstructionView *last = &block->instructions[block->instruction_count - 1].view;
-    if (!xr_lir_internal_status_instruction(f->owner->module, function, last) || !lower_fail_point_blocks(f)) return true;
-    if (!(xr_lir_channel_blocking_status(last->op) || last->op == XR_LIR_CHANNEL_SEND_TIMEOUT ||
-            last->op == XR_LIR_CHANNEL_RECV_TIMEOUT || last->op == XR_LIR_CHANNEL_SELECT ||
-            last->op == XR_LIR_TASK_YIELD || last->op == XR_LIR_HOST_DIRECTORY_CLEANUP_POLL))
-        return true;
+    if (!xr_lir_cancel_point(last->op)) return true;
+    if (!lower_can_cancel(f)) return lower_unsupported(f->owner, "cancellation point without suspension metadata");
     /* A scoped channel operation transfers its failure to the join. */
     uint32_t frontier = f->source->blocks[b].frontier;
     if (xr_lir_scope_channel_point(last) && frontier && frontier < f->source->instruction_count &&

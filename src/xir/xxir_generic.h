@@ -24,7 +24,7 @@ XR_FUNC XrXirStatus xr_xir_compile_specialization_origin(const XrXirArtifact *ar
  * function, including a generic instance. UNKNOWN stays distinct from NONE.
  * The result describes the function, not every site in its body. */
 XR_FUNC XrXirStatus xr_xir_compile_specialization_suspend(const XrXirArtifact *artifact,
-    uint32_t function, XrXirEffect *output);
+    uint32_t function, XrXirEffect *output, bool *conditional);
 XR_FUNC XrXirStatus xr_xir_compile_generics_structure_verify(const XrXirCompileContext *compile_context, const XrXirModule *module);
 XR_FUNC XrXirStatus xr_xir_compile_result_binders_verify(const XrXirCompileContext *compile_context, const XrXirModule *module);
 XR_FUNC XrXirStatus xr_xir_compile_result_argument(const XrXirCompileContext *compile_context, const XrXirModule *module, uint32_t caller, XrXirType type);

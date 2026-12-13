@@ -231,6 +231,17 @@ static void elide_block(Elide *c, uint32_t id) {
         // live needs its own reference; both leaving there need two.
         if (earlier >= last) continue;
         if (elide_view(c, block, earlier - 1).op != release) {
+            /* A read of a snapshot can finish before the original is held
+             * for writing, even when the snapshot drop is scheduled later.
+             * The hold must see the sole owner in that case. */
+            if (earlier == source_end && copy_end < last &&
+                elide_view(c, block, source_end - 1).op == XR_LIR_ARRAY_HOLD &&
+                elide_view(c, block, copy_end - 1).op == release &&
+                elide_unread(c, block, source_end - 1, copy_end - 1, copy)) {
+                omit[n] = omit[copy_end - 1] = 1;
+                c->root[copy] = source;
+                continue;
+            }
             // The copy is consumed first. Share only when the source is never
             // read again before its own plain drop, which then disappears.
             if (earlier != copy_end || source_end >= last ||
@@ -351,7 +362,7 @@ static bool elide_read_argument(Elide *c, const XrLirFunctionData *f, const Elid
 
 static XrLirStatus elide_flow(Elide *c) {
     const XrLirFunctionData *f = &c->input->functions[c->function.id - 1];
-    if (!f->recovered || f->has_cleanups || f->cleanup_owner || f->block_count < 2) return XR_LIR_OK;
+    if (!f->may_cancel || f->has_cleanups || f->cleanup_owner || f->block_count < 2) return XR_LIR_OK;
     bool changed = false;
     for (uint32_t b = 0; b < f->block_count; ++b) {
         const XrLirBlockData *block = &f->blocks[b];

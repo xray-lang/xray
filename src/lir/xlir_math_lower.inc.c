@@ -65,7 +65,7 @@ static bool lower_math_declare_external(Lower *c, XrLirExternKind kind) {
         .parameter_count=shape.parameter_count, .result=shape.result_type,
         /* libm returns an IEEE value. The entropy provider aborts on
          * failure (os_random.h) and cannot deliver a guest panic. */
-        .kind=XR_LIR_FUNCTION_EXTERNAL, .extern_kind=kind, .cannot_fail=true};
+        .kind=XR_LIR_FUNCTION_EXTERNAL, .extern_kind=kind};
     return lower_build(c, xr_lir_declare_function(c->module, &spec, target));
 }
 

@@ -74,7 +74,7 @@ enum XrLirBuiltinType {
     XR_LIR_SENDER_STRING, XR_LIR_RECEIVER_STRING,
     XR_LIR_ATOMIC_I64, XR_LIR_ATOMIC_BOOL,
     XR_LIR_TASK_STRING, XR_LIR_ATOMIC_F64,
-    XR_LIR_PANIC_INFO, XR_LIR_ERASED_ERROR, XR_LIR_TASK_ARRAY_I64,
+    XR_LIR_ERASED_ERROR, XR_LIR_TASK_ARRAY_I64,
     /* Owned handle to a lazy Iterator<i64, Never> whose producer is a generator. */
     XR_LIR_ITERATOR_I64,
     XR_LIR_JSON_CONTAINER, /* Physical JSON arm, never an SSA value type. */
@@ -111,7 +111,7 @@ static inline bool xr_lir_iterator_handle(XrLirType type) {
 }
 
 static inline bool xr_lir_failure_snapshot(XrLirType type) {
-    return type == XR_LIR_PANIC_INFO || type == XR_LIR_ERASED_ERROR;
+    return type == XR_LIR_ERASED_ERROR;
 }
 
 /* A task handle's type is its result lane. A worker's business error is not
@@ -405,22 +405,11 @@ typedef struct XrLirFunctionView {
      * only through its Iterator: GENERATOR_NEW binds its arguments and each
      * pull resumes it until its next GENERATOR_YIELD or its return. */
     XrLirType generator;
-    /* The declared summary, and the verified fact of a finished module: the
-     * function can leave through a panic, a business error or a physical
-     * failure. */
-    bool cannot_fail, may_fail;
-    /* The function runs only outside every recovery boundary. */
-    bool fast;
-    /* A panic handler of this module can be active while the function runs:
-     * every failure point takes a failure edge. */
-    bool recovered;
-    /* A recovered function entered only outside every recovery boundary:
-     * where none of its own handlers is active it may call code that runs
-     * outside every boundary. */
-    bool rooted;
+    /* Read from the declared error type and the Closed suspension fact. */
+    bool may_error, may_cancel, cancel_conditional;
 } XrLirFunctionView;
 /* The Xray name of a function: its symbol without the identity prefix that
- * lowering adds and without the suffix of a consuming or fast twin. A name the
+ * lowering adds and without the suffix of a consuming specialization. A name the
  * compiler made starts with '$'; the slice then leaves the '$' out and
  * internal is set, for the caller to mark it as such. */
 static inline void xr_lir_function_display_name(const XrLirFunctionView *f, const char **name, size_t *length,
@@ -433,11 +422,8 @@ static inline void xr_lir_function_display_name(const XrLirFunctionView *f, cons
         at = at > 1 && at < size && text[at] == '_' ? at + 1 : 0;
     }
     static const char consume[] = "$consume";
-    static const char fast[] = "$fast";
     size_t suffix = sizeof(consume) - 1;
     if (size - at > suffix && !memcmp(text + size - suffix, consume, suffix)) size -= suffix;
-    suffix = sizeof(fast) - 1;
-    if (size - at > suffix && !memcmp(text + size - suffix, fast, suffix)) size -= suffix;
     *internal = at < size && text[at] == '$';
     if (*internal) ++at;
     *name = text ? text + at : NULL;

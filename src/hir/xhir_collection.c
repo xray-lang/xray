@@ -200,7 +200,7 @@ static XrXirStatus collection_error(XrHirCollectionError *out,XrHirCollectionErr
 }
 static bool collection_storable(const XrXirTypes *types,XrXirType type) {
     if(type==XR_XIR_JSON_VALUE || type==XR_XIR_BOOL || type==XR_XIR_STRING || type==XR_XIR_RUNE || type==XR_XIR_ERROR ||
-        type==XR_XIR_PANIC_INFO || xr_xir_type_is_number(type))return true;
+        xr_xir_type_is_number(type))return true;
     if((uint32_t)type>=XR_XIR_TYPE_PARAMETER_BASE && (uint32_t)type<XR_XIR_TYPE_PARAMETER_LIMIT)return true;
     return xr_xir_type_node(types,type) && !xr_xir_type_is_cell(types,type);
 }

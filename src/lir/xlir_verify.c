@@ -59,6 +59,14 @@ XR_FUNC XrLirType xr_lir_internal_task_error_projection(const XrLirModule *m, co
     return XR_LIR_TYPE_INVALID;
 }
 
+static bool lir_test_failure(const XrLirModule *m, XrLirType type) {
+    XrLirRecordIdentity id;
+    return xr_lir_error_sum_identity(m, type, &id) && id.exported && !id.argument_count &&
+        id.module_length == sizeof(XIR_PRELUDE_CANONICAL) - 1 &&
+        !memcmp(id.module, XIR_PRELUDE_CANONICAL, id.module_length) &&
+        id.name_length == sizeof("TestFailure") - 1 && !memcmp(id.name, "TestFailure", id.name_length);
+}
+
 XR_FUNC bool xr_lir_prelude_timeout(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *row=xr_lir_internal_constructed_data(m,type);
     if (!row || row->shape.kind!=XR_LIR_TYPE_SUM || row->variant_count!=1 ||
@@ -713,13 +721,6 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_CHANNEL_CLOSE: return xr_lir_channel_endpoint(a) && v->type == XR_LIR_UNIT;
         case XR_LIR_CHANNEL_CAPACITY: return xr_lir_channel_endpoint(a) && v->type == XR_LIR_I64;
         case XR_LIR_CHANNEL_IS_CLOSED: return xr_lir_channel_endpoint(a) && v->type == XR_LIR_I1;
-        case XR_LIR_PANIC_INFO_CODE: return a == XR_LIR_PANIC_INFO && v->type == XR_LIR_I64;
-        case XR_LIR_PANIC_INFO_MESSAGE: return a == XR_LIR_PANIC_INFO && v->type == XR_LIR_STRING;
-        case XR_LIR_PANIC_INFO_REPLACED_ERROR: {
-            XrLirTypeView optional;
-            return a == XR_LIR_PANIC_INFO && xr_lir_type_view(m, v->type, &optional) == XR_LIR_OK &&
-                optional.kind == XR_LIR_TYPE_NULLABLE && optional.element == XR_LIR_ERASED_ERROR;
-        }
         case XR_LIR_ERROR_IS: case XR_LIR_ERROR_NARROW: {
             XrLirType target = (XrLirType)(v->bits >> 32);
             XrLirRecordIdentity identity = {0};
@@ -1711,7 +1712,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_PANIC_ERROR && v->op != XR_LIR_UNCAUGHT_ERROR &&
         v->op != XR_LIR_ERROR_IS && v->op != XR_LIR_ERROR_NARROW &&
         v->op != XR_LIR_REPLACED_ERROR_ENTER && v->op != XR_LIR_FAIL_DOUBLE &&
-        v->op != XR_LIR_RECOVERY_SET && v->op != XR_LIR_ARITHMETIC_PANIC &&
+        v->op != XR_LIR_ARITHMETIC_PANIC &&
         v->op != XR_LIR_SUM_NEW && v->op != XR_LIR_SUM_GET && v->op != XR_LIR_SUM_TAKE &&
         v->op != XR_LIR_HOST_PATH_BOOL &&
         v->op != XR_LIR_HOST_FILE_OPEN_WRITE && v->op != XR_LIR_HOST_FILE_CLOSE && v->op != XR_LIR_HOST_FILE_WRITE &&
@@ -1762,15 +1763,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
          !xr_lir_guarded_call(v->op) && v->op != XR_LIR_GUARDED_CLASS_SLOT_READ && v->op != XR_LIR_GUARDED_CLASS_SLOT_WRITE && v->op != XR_LIR_CLASS_I64_REF_CALL && !xr_lir_checked_sync_call(v->op) && v->callee) ||
         (v->op != XR_LIR_CALL_INTRINSIC && v->intrinsic))
         goto invalid;
-    if (v->op == XR_LIR_RECOVERY_SET || v->op == XR_LIR_UNWIND_BEGIN || v->op == XR_LIR_UNWIND_END ||
-        v->op == XR_LIR_PANIC_TAKE) {
-        if (v->edge_count || v->operand_count) goto invalid;
-        if (v->op == XR_LIR_PANIC_TAKE) {
-            if (v->bits || (v->type != XR_LIR_UNIT && v->type != XR_LIR_PANIC_INFO)) goto invalid;
-            return XR_LIR_OK;
-        }
-        if (v->type != XR_LIR_UNIT ||
-            (v->op == XR_LIR_RECOVERY_SET ? v->bits > UINT16_MAX : v->bits != 0)) goto invalid;
+    if (v->op == XR_LIR_UNWIND_BEGIN || v->op == XR_LIR_UNWIND_END) {
+        if (v->edge_count || v->operand_count || v->type != XR_LIR_UNIT || v->bits) goto invalid;
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_FAIL_STATUS || v->op == XR_LIR_FAIL_DOUBLE ||
@@ -1779,7 +1773,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         XrLirType expected = value ? XR_LIR_U8 : XR_LIR_UNIT;
         if (v->op == XR_LIR_FAIL_DOUBLE && v->bits) {
             XrLirType error = f->values[v->operands[0] - 1].type;
-            if (!f->recovered || v->type != expected || v->edge_count || v->bits > UINT32_MAX ||
+            if (!f->may_cancel || v->type != expected || v->edge_count || v->bits > UINT32_MAX ||
                 f->values[v->operands[1] - 1].type != XR_LIR_U8 ||
                 !xr_lir_error_literal_matches(m, error, (uint32_t)v->bits)) goto invalid;
             return XR_LIR_OK;
@@ -2267,9 +2261,12 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             goto invalid;
         const XrLirFunctionData *callee = &m->functions[v->callee - 1];
         if ((callee->error != 0) != (v->op == XR_LIR_INVOKE) || v->callee==m->startup_entry ||
-            callee->test_error_boundary || callee->test_deadline_guarded || callee->generator ||
+            callee->test_error_boundary || (callee->test_deadline_guarded &&
+                (!f->test_error_boundary || v->op != XR_LIR_INVOKE)) || callee->generator ||
             (callee->cleanup_owner && callee->cleanup_owner != function) ||
-            (v->op==XR_LIR_INVOKE && (!!callee->initializer_module!=(function==m->startup_entry)))) goto invalid;
+            (v->op==XR_LIR_INVOKE && (!!callee->initializer_module!=(function==m->startup_entry)) &&
+                !(function==m->startup_entry && callee->result==XR_LIR_UNIT && lir_test_failure(m,callee->error))))
+            goto invalid;
         for (uint32_t p = 0; p < callee->callable_parameter_count; ++p) {
             XrLirFunctionCallableParameter parameter = callee->callable_parameters[p];
             if ((parameter.contract.escaping || parameter.parameter < callee->closure.capture_count) &&
@@ -2468,7 +2465,7 @@ static XrLirStatus lir_definitions(const XrLirModule *m, uint32_t index, uint8_t
                                              index + 1, b + 1, i + 1, &v->source);
             if ((xr_lir_task_timeout(v->op) || v->op == XR_LIR_TASK_YIELD) &&
                 (f->cleanup_owner || (block->cleanup && block->cleanup->frontier &&
-                    !(f->recovered && block->instruction_count - i == 3 &&
+                    !(f->may_cancel && block->instruction_count - i == 3 &&
                       block->instructions[i + 1].view.op == XR_LIR_FAIL_STATUS &&
                       block->instructions[i + 2].view.op == XR_LIR_FAIL_BR))))
                 return xr_lir_internal_error(d, "yield or Task.timeout requires an ordinary activation and a failure edge under active cleanup",
@@ -2664,6 +2661,13 @@ static bool lir_graph_order(const XrLirFunctionData *f, LirGraph *g) {
 
 static bool lir_startup_publication(const XrLirModule *m,const XrLirFunctionData *f,
     uint32_t block,const XrLirInstructionView *call) {
+    if (!m->functions[call->callee-1].initializer_module) {
+        /* A selected test runs after all initializer publication and may
+         * return TestFailure only to the startup's uncaught-error exit. */
+        uint32_t success = call->edges[0].target - 1;
+        return f->result == XR_LIR_UNIT && f->blocks[success].instruction_count == 1 &&
+            lir_terminator(f, success)->op == XR_LIR_RET;
+    }
     if (!m->state_layout_set) return true;
     const XrLirBlockData *from=&f->blocks[block],*normal=&f->blocks[call->edges[0].target-1];
     uint32_t owner=m->functions[call->callee-1].initializer_module-1;
@@ -2770,7 +2774,7 @@ static bool lir_catch_receives_error(const XrLirBlockData *failed,
 static const XrLirInstructionView * lir_invoke_cleanup_catch(const XrLirModule *m, const XrLirFunctionData *f,
     const LirGraph *g, uint32_t owner, uint32_t target, uint32_t frontier) {
     const XrLirBlockData *failed = &f->blocks[target];
-    if (!frontier || !f->recovered || !failed->cleanup || failed->cleanup->frontier != frontier ||
+    if (!frontier || !f->may_cancel || !failed->cleanup || failed->cleanup->frontier != frontier ||
         failed->parameter_count != 1) return NULL;
     for (uint32_t step = 0; step < f->block_count; ++step) {
         const XrLirBlockData *block = &f->blocks[target];
@@ -2967,7 +2971,7 @@ static bool lir_invoke_edges(const XrLirModule *m,uint32_t function,const XrLirF
              * the other arm has no E on cancellation or worker panic. */
             if (source->op == XR_LIR_TASK_AWAIT) {
                 if (term->op != XR_LIR_PANIC_ERROR || !xr_lir_await_error(source) ||
-                    source->edges[1].target != landing + 1 || (landing != b) != f->recovered) return false;
+                    source->edges[1].target != landing + 1 || (landing != b) != f->may_cancel) return false;
                 uint32_t normal = source->edges[0].target - 1;
                 if (g->offsets[normal + 1] - g->offsets[normal] != 1) return false;
                 continue;
@@ -3441,7 +3445,8 @@ static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f)
         f->cleanup_owner || f->has_cleanups || f->closure.callable))
         return false;
     if (f->test_deadline_guarded && (startup || m->state_entry == function || f->initializer_module ||
-        f->kind != XR_LIR_FUNCTION_DEFINITION || f->error || f->result != XR_LIR_UNIT || f->parameter_count ||
+        f->kind != XR_LIR_FUNCTION_DEFINITION || !lir_test_failure(m, f->error) ||
+        f->result != XR_LIR_UNIT || f->parameter_count ||
         f->cleanup_owner || f->generator || f->closure.callable || f->test_error_boundary)) return false;
     if (f->cleanup_owner) {
         if (f->cleanup_owner >= function || f->kind != XR_LIR_FUNCTION_DEFINITION ||
@@ -3984,11 +3989,16 @@ static XrLirStatus lir_startup_inventory(const XrLirModule *m,XrLirDiagnostic *d
         ++remaining;
     }
     const XrLirFunctionData *startup=&m->functions[m->startup_entry-1];
-    good=good && remaining!=0;
+    bool selected_test = false, typed_initializer = remaining != 0;
     for (uint32_t b=0;good && b<startup->block_count;++b) {
         const XrLirInstructionView *term=lir_terminator(startup,b);
         if (term->op!=XR_LIR_INVOKE) continue;
         uint32_t owner=m->functions[term->callee-1].initializer_module;
+        if (!owner) {
+            if (selected_test || !lir_test_failure(m, m->functions[term->callee-1].error)) good = false;
+            selected_test = true;
+            continue;
+        }
         LirStartupRole *role=owner ? &roles[owner-1] : NULL;
         if (!role || role->initializer!=term->callee || role->call_block) good=false;
         else {
@@ -3997,7 +4007,7 @@ static XrLirStatus lir_startup_inventory(const XrLirModule *m,XrLirDiagnostic *d
             --remaining;
         }
     }
-    XrLirStatus status=good && !remaining ? lir_startup_boundaries(m,roles,d) :
+    XrLirStatus status=good && !remaining && (typed_initializer || selected_test) ? lir_startup_boundaries(m,roles,d) :
         xr_lir_internal_error(d,"startup requires one invoke per typed initializer",m->startup_entry,0,0,NULL);
     xr_free(roles);
     return status;
@@ -4294,8 +4304,8 @@ static bool lir_field_i64_leaf_op(const XrLirFunctionData *body, const XrLirInst
         return v->operands[0] == body->parameters[0];
     /* A synchronous leaf can return the status of an access or arithmetic
      * point without transferring the exclusive reference to its landing. */
-    if (body->recovered && v->op == XR_LIR_FAIL_STATUS) return v->type == XR_LIR_U8;
-    if (body->recovered && (v->op == XR_LIR_FAIL_BR || v->op == XR_LIR_FAIL_RETURN))
+    if (body->may_cancel && v->op == XR_LIR_FAIL_STATUS) return v->type == XR_LIR_U8;
+    if (body->may_cancel && (v->op == XR_LIR_FAIL_BR || v->op == XR_LIR_FAIL_RETURN))
         return v->type == XR_LIR_UNIT;
     switch (v->op) {
     case XR_LIR_CONST: case XR_LIR_ADD: case XR_LIR_SUB: case XR_LIR_MUL: case XR_LIR_NEG:
@@ -4405,7 +4415,7 @@ static XrLirStatus lir_verify(const XrLirModule *m, XrLirDiagnostic *d,XrLirCall
 
 XR_FUNC XrLirStatus xr_lir_verify(const XrLirModule *m, XrLirDiagnostic *d) {
     XrLirStatus status = lir_verify(m, d, NULL, NULL);
-    return status == XR_LIR_OK ? lir_fail_facts(m, NULL, d) : status;
+    return status == XR_LIR_OK ? lir_fail_facts(m, d) : status;
 }
 /* The producer retires its own metadata allocation, including when a builder
  * is compiled with an independent allocation provider for failure injection. */
@@ -4421,12 +4431,8 @@ XR_FUNC XrLirStatus xr_lir_internal_finish_verify(XrLirModule *m, XrLirDiagnosti
     if (m->function_count && !multiplicity)
         return lir_status_error(d,XR_LIR_OUT_OF_MEMORY,"cannot own block construction multiplicity");
     XrLirStatus status = lir_verify(m, d, &pending, multiplicity);
-    uint8_t *fails = status == XR_LIR_OK && m->function_count ? xr_calloc(m->function_count, sizeof(*fails)) : NULL;
-    if (status == XR_LIR_OK && m->function_count && !fails)
-        status = lir_status_error(d, XR_LIR_OUT_OF_MEMORY, "cannot own the failure facts");
-    if (status == XR_LIR_OK) status = lir_fail_facts(m, fails, d);
+    if (status == XR_LIR_OK) status = lir_fail_facts(m, d);
     if (status == XR_LIR_OK) {
-        for (uint32_t f = 0; f < m->function_count; ++f) m->functions[f].may_fail = fails[f] != 0;
         m->callable_facts = pending;
         for (uint32_t f=0;f<m->function_count;++f) {
             XR_CHECK(!m->functions[f].block_multiplicity,"finished block facts publish once into their actual function");
@@ -4439,6 +4445,5 @@ XR_FUNC XrLirStatus xr_lir_internal_finish_verify(XrLirModule *m, XrLirDiagnosti
     else xr_lir_callable_facts_destroy(pending);
     for (uint32_t f=0;f<m->function_count;++f) xr_free(multiplicity[f].may_repeat);
     xr_free(multiplicity);
-    xr_free(fails);
     return status;
 }

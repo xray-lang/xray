@@ -74,7 +74,7 @@ static XrLirStatus prune_scan(Prune *c, const XrLirModule *input, XrLirFunction 
         }
         XrLirFunctionView callee;
         if (!target || xr_lir_function_view(input, (XrLirFunction){input, target}, &callee) != XR_LIR_OK ||
-            callee.kind != XR_LIR_FUNCTION_DEFINITION || callee.may_fail) continue;
+            callee.kind != XR_LIR_FUNCTION_DEFINITION || callee.may_cancel) continue;
         uint32_t next = term.edges[0].target, landing = term.edges[1].target;
         if (next == landing || next == b || entries[next] != 1 || entries[landing] != 1) continue;
         c->fuse[b] = c->drop[next] = c->drop[landing] = 1;

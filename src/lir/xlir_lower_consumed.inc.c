@@ -89,7 +89,7 @@ static bool lower_consumed_inventory(Lower *c) {
         /* All consuming entries receive a transferred owner through the ordinary
          * call ABI. Scheduler step arguments are borrowed through the first park. */
         XrXirEffect suspend = XR_XIR_EFFECT_UNKNOWN;
-        if (xr_xir_compile_specialization_suspend(c->request->closed, f, &suspend) != XR_XIR_OK ||
+        if (xr_xir_compile_specialization_suspend(c->request->closed, f, &suspend, NULL) != XR_XIR_OK ||
             suspend != XR_XIR_EFFECT_NONE) continue;
         if (body->consume_parameter_count) {
             /* Keep the existing entry ABI for targets with any unsupported

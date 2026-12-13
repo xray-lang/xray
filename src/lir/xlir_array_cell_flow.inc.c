@@ -224,7 +224,7 @@ static XrLirStatus lir_array_cell_block(LirArrayCellFlow *flow, uint32_t functio
  * straight-line continuation of the activation entry. */
 static bool lir_class_cell_entry(const XrLirFunctionData *f, const LirGraph *g, uint32_t block) {
     while (block != g->entry) {
-        if (!f->recovered || g->offsets[block + 1] - g->offsets[block] != 1) return false;
+        if (!f->may_cancel || g->offsets[block + 1] - g->offsets[block] != 1) return false;
         uint32_t pred = g->predecessors[g->offsets[block]];
         if (g->rank[pred] >= g->rank[block]) return false;
         const XrLirInstructionView *branch = lir_terminator(f, pred);

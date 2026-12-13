@@ -65,21 +65,6 @@ static bool lower_iterator_cleanup_helper(const Lower *c, uint32_t function) {
     return true;
 }
 
-/* Every registration between this frontier and the function's root only
- * closes an Iterator whose producer has no cleanup of its own. */
-static bool lower_iterator_frontier(const Lower *c, const XrXirFunction *f, uint32_t frontier) {
-    if (!frontier) return false;
-    while (frontier) {
-        uint32_t parent = 0;
-        if (xr_xir_cleanup_frontier(f, frontier, &parent) != XR_XIR_OK) return false;
-        const XrXirInstruction *registration = &f->instructions[frontier - 1];
-        if (registration->op != XR_XIR_CLEANUP_REGISTER || registration->immediate < 0 ||
-            !lower_iterator_cleanup_helper(c, (uint32_t)registration->immediate)) return false;
-        frontier = parent;
-    }
-    return true;
-}
-
 /* The Iterator a for-in registration captures moves into that registration:
  * every block under it borrows the handle, and leaving the region closes and
  * then releases it. */
@@ -127,7 +112,7 @@ static const char *lower_generator_waits(Lower *c, const XrXirFunction *body) {
         case XR_XIR_CALL: case XR_XIR_INVOKE: case XR_XIR_CALL_DEFAULT: case XR_XIR_INVOKE_DEFAULT: {
             XrXirEffect suspend = XR_XIR_EFFECT_UNKNOWN;
             if (op->immediate < 0 || (uint64_t)op->immediate >= c->source->function_count ||
-                xr_xir_compile_specialization_suspend(c->request->closed, (uint32_t)op->immediate, &suspend) != XR_XIR_OK ||
+                xr_xir_compile_specialization_suspend(c->request->closed, (uint32_t)op->immediate, &suspend, NULL) != XR_XIR_OK ||
                 suspend != XR_XIR_EFFECT_NONE)
                 return "generator body that calls a function that may suspend";
             break;

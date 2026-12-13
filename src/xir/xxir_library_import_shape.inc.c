@@ -60,7 +60,7 @@ static bool library_catalog_local_instruction(const XrXirModule *module,
     const XrXirFunction *function, const XrXirInstruction *op) {
     switch (op->op) {
     case XR_XIR_ASSERT_CONDITION:case XR_XIR_INVOKE_INDIRECT:
-    case XR_XIR_INVOKE_DISCARD:case XR_XIR_PANIC_CATCH:
+    case XR_XIR_INVOKE_DISCARD:
     case XR_XIR_PTR_NULL:case XR_XIR_PTR_READONLY:case XR_XIR_PTR_OFFSET:
     case XR_XIR_PTR_LOAD:case XR_XIR_PTR_STORE:case XR_XIR_PTR_COPY:case XR_XIR_PTR_EQ:
     case XR_XIR_CHANNEL_TRY_SEND: case XR_XIR_CHANNEL_TRY_RECV:

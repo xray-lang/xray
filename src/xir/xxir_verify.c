@@ -50,7 +50,7 @@
 #include <limits.h>
 
 typedef enum ResultRule {
-    RULE_UNIT, RULE_BOOL, RULE_I64, RULE_INTEGER, RULE_NUMBER, RULE_FLOAT, RULE_SCALAR, RULE_VALUE, RULE_OWNED, RULE_STRING, RULE_RUNE, RULE_CALL, RULE_ATOMIC, RULE_ARRAY, RULE_NOMINAL, RULE_ROOT, RULE_PANIC, RULE_ERROR_BOUND
+    RULE_UNIT, RULE_BOOL, RULE_I64, RULE_INTEGER, RULE_NUMBER, RULE_FLOAT, RULE_SCALAR, RULE_VALUE, RULE_OWNED, RULE_STRING, RULE_RUNE, RULE_CALL, RULE_ATOMIC, RULE_ARRAY, RULE_NOMINAL, RULE_ROOT, RULE_ERROR_BOUND
 } ResultRule;
 typedef struct OpRule {
     uint8_t stages;
@@ -420,9 +420,6 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
         uint32_t maximum = required + (op->op != XR_XIR_ATOMIC_TO_STRING);
         if (op->args[1] < required || op->args[1] > maximum) return XR_XIR_BAD_STRUCTURE;
     }
-    if (op->op==XR_XIR_PANIC_REPLACED_ERROR &&
-        (!xr_xir_type_is_nullable(module->types,op->type) || xr_xir_nullable_element(module->types,op->type)!=XR_XIR_ERROR))
-        return XR_XIR_BAD_TYPE;
     if (op->op == XR_XIR_JSON_DECODE_SCALAR && op->args[1] != 1) return XR_XIR_BAD_STRUCTURE;
     if ((xr_xir_op_json_materialized_decode(op->op) || op->op == XR_XIR_JSON_PARSE_WITH_REST) &&
         (op->args[1] != 2 || op->immediate || op->targets[0] ||
@@ -525,7 +522,6 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
         (rule->result == RULE_OWNED && (!xr_xir_type_is_owned(module->types, op->type) || !xr_xir_type_in_context(module, caller_id, op->type))) ||
         (rule->result == RULE_STRING && op->type != XR_XIR_STRING) ||
         (rule->result == RULE_RUNE && op->type != XR_XIR_RUNE) ||
-        (rule->result == RULE_PANIC && op->type != XR_XIR_UNIT && op->type != XR_XIR_PANIC_INFO) ||
         (rule->result == RULE_ATOMIC && !xr_xir_type_is_atomic(module->types, op->type)) ||
         (rule->result == RULE_ARRAY && (!xr_xir_type_is_array(module->types, op->type) ||
             !xr_xir_type_in_context(module, caller_id, op->type))) ||
@@ -1518,7 +1514,6 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
         op->op == XR_XIR_STRING_INDEX_OF ||
         op->op == XR_XIR_STRING_LAST_INDEX_OF) expected = XR_XIR_STRING;
 
-    if (op->op == XR_XIR_PANIC_CODE || op->op == XR_XIR_PANIC_MESSAGE || op->op==XR_XIR_PANIC_REPLACED_ERROR) expected = XR_XIR_PANIC_INFO;
     *output=expected;return XR_XIR_OK;
 }
 
