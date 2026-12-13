@@ -35,6 +35,7 @@ XR_FUNC XrXirStatus xr_xir_compile_source_snapshot_debug_copy(XrXirSourceSnapsho
     const XrXirSourceDebugView *, const XrXirModule *);
 /* Internal pre-publication attachment only. Failure preserves existing facts;
  * it never authorizes execution or mutates the checked construction owner. */
+struct XrModuleGraph;
 XR_FUNC XrXirStatus xr_xir_compile_source_snapshot_dependencies_copy(
-    XrXirSourceSnapshot *snapshot, const XrXirSourceDependencies *dependencies);
+    XrXirSourceSnapshot *snapshot, const struct XrModuleGraph *graph);
 #endif // XXIR_SOURCE_QUERY_INTERNAL_H

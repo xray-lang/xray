@@ -4701,7 +4701,9 @@ static bool source_query_modules(SourceContext *ctx) {
     }
     return true;
 }
-#include "xxir_source_dependencies.inc.c"
+static XrXirStatus source_dependencies_publish(SourceContext *ctx, XrXirSourceSnapshot *snapshot) {
+    return xr_xir_compile_source_snapshot_dependencies_copy(snapshot, ctx->graph);
+}
 #include "xxir_source_calls_publish.inc.c"
 #include "xxir_source_type_facts_publish.inc.c"
 #include "xxir_source_native_query.inc.c"
