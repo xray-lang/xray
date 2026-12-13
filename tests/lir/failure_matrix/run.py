@@ -265,10 +265,22 @@ def group(args, spec):
                XRAY_WORKERS="2", **args.policy)
     for name in ("XR_MATRIX_EMBED", "XR_MATRIX_CALLBACK", "XR_MATRIX_NATIVE", "XR_MATRIX", "XR_DOUBLE"):
         env.pop(name, None)
-    build = execute(directory, "build", [args.cli, "build", source, "-o", executable], env)
-    if not build.ok:
-        executable = None
+
+    def compile_guest(key, output, **selectors):
+        command = [args.cli, "build", source, "-o", output]
+        return output if execute(directory, key, command, dict(env, **selectors)).ok else None
+
     faults = FAMILIES[family]
+    # A callback always starts inside the host. Other sites need a separate
+    # recovered image for the embedded refund probe only.
+    if site == "host_callback":
+        embedded = executable = compile_guest("build", executable, XR_MATRIX_CALLBACK="1")
+    else:
+        embedded = None
+        if family in ("physical", "cancel"):
+            embedded = compile_guest("build-embedded", directory / "build-embedded" / executable.name,
+                                     XR_MATRIX_EMBED="1")
+        executable = compile_guest("build", executable)
     result = {}
     control = compare(args.cli, executable, source, env, Cell(faults[0], site, owner), "control")
     for fault in faults:
@@ -277,7 +289,8 @@ def group(args, spec):
         if fault in PHYSICAL or fault == "cancel":
             modes.append("embedded")
         modes.append("companion" if fault in PHYSICAL else "double")
-        probes = [control] + [compare(args.cli, executable, source, env, cell, mode) for mode in modes]
+        probes = [control] + [compare(args.cli, embedded if mode == "embedded" else executable,
+                                      source, env, cell, mode) for mode in modes]
         ok = not any(probe["issues"] for probe in probes)
         balances = [v for p in probes for v in p["billing"].values()]
         stamps = [v for p in probes for v in p["checks"].values()]

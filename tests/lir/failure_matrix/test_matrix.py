@@ -6,6 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 import programs
 import run
@@ -24,8 +25,16 @@ class MatrixTests(unittest.TestCase):
                     for family, faults in programs.FAMILIES.items():
                         code = programs.program(site, owner, family)
                         path.write_bytes(code.encode())
-                        self.assertIn(programs.RESOURCE[owner].create, code)
-                        self.assertIn(programs.RESOURCE[owner].read, code)
+                        self.assertIn(programs.resource_for(site, owner).create, code)
+                        self.assertIn(programs.resource_for(site, owner).read, code)
+                        if site == "host_callback":
+                            self.assertNotIn("await ", code)
+                            if owner == "task":
+                                self.assertIn("handle.poll()", code)
+                                self.assertIn("inspect(resource)", code)
+                            if owner == "channel":
+                                self.assertIn("tx.trySend(", code)
+                                self.assertIn("resource.tryRecv()", code)
                         self.assertEqual(site == "native_vm", "parallel.map(" in code)
                         self.assertEqual(site == "task", "Task.yieldNow()" in code)
                         self.assertEqual(programs.native_source(site, family), "os.uptime()" in code)
@@ -49,6 +58,28 @@ class MatrixTests(unittest.TestCase):
                             self.assertNotIn(b"outer", double[1])
         self.assertCountEqual(selected, programs.cells())
         self.assertEqual(len({cell.key for cell in selected}), 441)
+
+    def test_compile_and_execute_the_same_boundary(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            args = SimpleNamespace(work=root, root=root, cli=root / "xray", policy={})
+            for site in programs.SITES:
+                with self.subTest(site=site), patch.object(run, "execute") as build, patch.object(run, "compare") as probe:
+                    build.return_value.ok = True
+                    probe.return_value = dict(issues=[], billing={}, checks={})
+                    run.group(args, (site, "task", "physical"))
+                    images = {}
+                    for call in build.call_args_list:
+                        _, _, command, env = call.args
+                        output = command[-1]
+                        self.assertNotIn(output, images)
+                        images[output] = ("XR_MATRIX_CALLBACK" in env, "XR_MATRIX_EMBED" in env)
+                    self.assertEqual(len(images), 1 if site == "host_callback" else 2)
+                    self.assertEqual(probe.call_count, 10)
+                    for call in probe.call_args_list:
+                        _, image, _, _, _, mode = call.args
+                        self.assertEqual(images[image], (site == "host_callback",
+                                                         site != "host_callback" and mode == "embedded"))
 
     def test_missing_evidence_is_never_green(self):
         first, second, third, *_ = programs.cells()

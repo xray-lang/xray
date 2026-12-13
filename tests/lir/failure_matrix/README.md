@@ -49,10 +49,12 @@ exploratory run and cannot establish sanitizer evidence.
 
 * body, defer, deep and task exercise ordinary code, a lexical cleanup, three
   calling frames and a task resumed after Task.yieldNow().
-* host_callback passes the guest entry through xrt_main_reentrant_call and
-  xrt_main_callback_run. The guest handler catches recoverable panic. The
-  cancellation and embedded fatal probes check that the enclosing foreign
-  call also returns the original status.
+* host_callback invokes the guest through xrt_main_reentrant_call and
+  xrt_main_callback_run. A synchronous callback cannot drive a second root.
+  It observes a live Task with poll, uses trySend and tryRecv on a buffered
+  Channel, and receives cancellation from the OS provider described below.
+  The guest handler catches recoverable panic. The cancellation and embedded
+  fatal probes check that the enclosing foreign call returns the same status.
 * vm_native calls os.uptime. The VM dispatches XR_RBC_NATIVE_OS_UPTIME and
   generated C calls xrt_os_uptime. Only in the test object the OS provider
   below this native standard-library function injects runtime failures. The
@@ -63,7 +65,15 @@ exploratory run and cannot establish sanitizer evidence.
   batch scheduler calls rbc_parallel_map_lane in the VM. The caller owns the
   value across that call, so the callback can remain nonsuspending even in
   Task and Channel rows. Its cancellation probe uses the native OS failure
-  inside the callback. Other task cancellation probes cancel and await a job.
+  inside the callback. The body, defer, deep and task probes cancel and
+  await a job.
+
+The matrix CLI passes process_root=false to the normal source compiler for
+callbacks and embedded probes on both backends. It checks that the resulting
+module has recovered code and no fast or process-only bodies. Ordinary
+process-owned probes retain the CLI default. When a standalone process and
+an embedded execution need the same source, the driver builds two distinct
+native images. Each build record includes its boundary selectors.
 
 ## Evidence and ownership
 

@@ -28,11 +28,11 @@ file(GENERATE OUTPUT "${probe_include}/xray_native_link_paths.h" CONTENT "${prob
 set(matrix_cli ${XRAY_CLI_SOURCES})
 list(REMOVE_ITEM matrix_cli "${XRAY_CLI_ROOT}/xcmd_run.c")
 add_executable(xray_task362 EXCLUDE_FROM_ALL ${matrix_cli}
-    "${CMAKE_CURRENT_LIST_DIR}/embedded_vm.c"
+    "${CMAKE_CURRENT_LIST_DIR}/compile.c" "${CMAKE_CURRENT_LIST_DIR}/embedded_vm.c"
     "${XRAY_CLI_ROOT}/xcli_lir_native.c" $<TARGET_OBJECTS:task362_observer>)
 # These sources are compiled in this directory instead of being taken
 # from the ordinary CLI and archive. Keep the archive's strict diagnostics.
-set_source_files_properties("${CMAKE_CURRENT_LIST_DIR}/embedded_vm.c"
+set_source_files_properties("${CMAKE_CURRENT_LIST_DIR}/compile.c" "${CMAKE_CURRENT_LIST_DIR}/embedded_vm.c"
     "${XRAY_CLI_ROOT}/xcli_lir_native.c" PROPERTIES
     COMPILE_OPTIONS "$<TARGET_PROPERTY:xray_cli_lir,COMPILE_OPTIONS>")
 target_include_directories(xray_task362 BEFORE PRIVATE "${probe_include}" ${XRAY_CLI_INCLUDES})

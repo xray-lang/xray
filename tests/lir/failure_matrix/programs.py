@@ -79,11 +79,29 @@ FAMILIES = {"panic": FAULTS[:4], "force": ("force",), "cancel": ("cancel",), "ph
 
 
 def native_source(site, family):
-    return site == "vm_native" or (site == "native_vm" and family == "cancel")
+    return site == "vm_native" or (site in ("native_vm", "host_callback") and family == "cancel")
+
+
+def resource_for(site, owner):
+    if site == "host_callback" and owner == "task":
+        # A main callback cannot drive the scheduler recursively. Observe
+        # the Task without waiting. Either it is pending or its only legal
+        # outcome is Success.
+        return Owner(RESOURCE[owner].helpers + """fn inspect(job: Task<i64, Never>) -> i64 {
+    var handle = job
+    const observation = handle.poll()
+    if (observation != null) { assert(observation!.ordinal == 0) }
+    return 3
+}
+""", RESOURCE[owner].create, "inspect(resource)")
+    if site == "host_callback" and owner == "channel":
+        return Owner("", "const (tx, resource) = Channel<i64>(1)\n    assert(tx.trySend(n + 3) == SendResult.Sent)",
+                     "match (resource.tryRecv()) { Recv.Value { value: v } => v, _ => -1 }")
+    return RESOURCE[owner]
 
 
 def program(site: str, owner: str, family: str) -> str:
-    resource = RESOURCE[owner]
+    resource = resource_for(site, owner)
     imports = "import os\n"
     head = SUPPORT + resource.helpers
     fault = {"panic": FAULT, "physical": INJECT, "force": FORCE, "cancel": (

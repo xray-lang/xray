@@ -208,7 +208,10 @@ XR_FUNC XrtExecutionStatus xrt_run_process_owned(const XrtLocationOwner *locatio
     XrtTempFailure *receiver) {
     MatrixGuest guest = {root, context};
     matrix_bind_callback(&guest, &root, &context);
-    return matrix_process(locations, failure, root, context, strings, receiver);
+    if (root != matrix_reentrant) return matrix_process(locations, failure, root, context, strings, receiver);
+    const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close, .temp=receiver,
+                                      .owns_process=true, .host_boundary=true};
+    return run_embedded_owned(locations, failure, root, context, strings, hooks);
 }
 
 XR_FUNC XrtExecutionStatus xrt_run_embedded_owned_controlled(const XrtLocationOwner *locations,
