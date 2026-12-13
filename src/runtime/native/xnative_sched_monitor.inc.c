@@ -32,7 +32,9 @@ static bool sched_retake_call(XrtSchedCore *m, XrtRunner *runner, uint32_t *call
 XR_FUNC void xrt_blocking_enter(void *context) {
     XrtBlockingCall *call = context;
     XrtScheduler *s = xrt_execution_tasks();
-    if (!s || s->disposing) return;
+    /* A synchronous program without a core has no processor to lend.
+     * Leave the token empty, as for a call outside an execution. */
+    if (!s || s->disposing || !s->core) return;
     XR_CHECK(call && !call->core, "the host observer supplies a fresh call token");
     XrtSchedCore *m = s->core;
     XrtRunner *self = sched_runner(s);

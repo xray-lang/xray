@@ -126,7 +126,9 @@ static void bind_execution(XrtExecutionBinding *binding) {
 /* A landing restores the scheduler hold its activation had; the failure may
  * have left from inside a scheduler operation. */
 static uint32_t execution_lock_depth(const XrtScheduler *tasks) {
-    return tasks ? xrt_sched_lock_depth(tasks) : 0;
+    /* A synchronous root owns values and a cancellation mask even when
+     * it needs no scheduler core. Its guarded calls hold no core lock. */
+    return tasks && tasks->core ? xrt_sched_lock_depth(tasks) : 0;
 }
 
 static void execution_restore(XrtScheduler *tasks, uint32_t depth) {

@@ -30,6 +30,7 @@
 #include "runtime/native/xnative_values.h"
 #include "runtime/native/xnative_string_backing_ops.h"
 #include "runtime/native/xnative_task.h"
+#include "runtime/native/xnative_blocking.h"
 #include "base/xmalloc.h"
 #include "os/os_proc.h"
 #include "os/os_thread.h"
@@ -3378,6 +3379,35 @@ static void state_string_root(void *context, XrtModuleState *state) {
         xr_signed_rc_read(&escaped->references) == 1);
     xrt_managed_drop(escaped); ++*completed;
 }
+static void synchronous_call(void *data) {
+    XrtBlockingCall call = {.operation="synchronous host call", .source_id=1};
+    xrt_blocking_enter(&call);
+    CHECK(!call.core && !call.runner);
+    xrt_blocking_leave(&call);
+    if (!data) (void)xrt_fail_typed(xrt_exec_current(), 420, 1);
+    else ++*(unsigned *)data;
+}
+
+static void synchronous_root(void *data) {
+    XrtScheduler *tasks = xrt_execution_tasks();
+    CHECK(tasks && !tasks->core);
+    XrtExecutionFailure failure = {0};
+    CHECK(!xrt_execution_task_guard(synchronous_call, NULL, &failure));
+    CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 420 &&
+        failure.detail.panic.source_id == 1);
+    xrt_execution_failure_drop(&failure);
+    CHECK(xrt_execution_task_guard(synchronous_call, data, &failure));
+    CHECK(xrt_execution_tasks() == tasks && !tasks->core && !failure.kind);
+}
+
+static void synchronous_guards(void) {
+    XrtSourceLocation location = {"sync.xr",7,1,1,0,0};
+    XrtSourceMap map = {&location,1,NULL,0};
+    unsigned completed = 0;
+    xrt_run_standalone(&map, synchronous_root, &completed, XRT_EXECUTION_HOST_BOUNDARY, NULL);
+    CHECK(completed == 1 && !xrt_value_root_active());
+}
+
 static void standalone_state_string(void) {
     size_t owned = 0;
     XrtValueImageType type = {.kind=XRT_VALUE_STRING,.size=8,.alignment=8,.owned_count=1};
@@ -4626,6 +4656,7 @@ int main(int argc, char **argv) {
     managed_cells();
     snapshot_failures();
     managed_string_bindings();
+    synchronous_guards();
     standalone_state_string();
     state_literals_across_native_roots();
     Context *outer = xr_calloc(1, sizeof(*outer));
