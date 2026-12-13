@@ -10,6 +10,7 @@
 #include "base/xcompile_resources.h"
 #include "module/xmodule_graph.h"
 #include "toolchain/xcompiler_session.h"
+#include "../test_win_compat.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -37,6 +38,15 @@ static void graph_free(void *out) {
 #include "base/xcompile_resources.c"
 #pragma pop_macro("xr_free")
 #pragma pop_macro("xr_malloc")
+#include "base/xfileio.h"
+static size_t probes,rollback_retries;
+static XrOsIoStatus observe_probe(const XrOsIoPolicy *policy,const char *path,bool allow_links) {
+    ++probes;
+    return xr_file_probe_owned(policy,path,allow_links);
+}
+#define xr_file_probe_owned observe_probe
+#include "module/xmodule_resolver.c"
+#undef xr_file_probe_owned
 #include "module/xmodule_graph.c"
 static const XrModuleIdentityAuthority script={XR_MODULE_IDENTITY_MEMORY,"logical-root",NULL};
 static const XrModuleIdentityAuthority prelude={XR_MODULE_IDENTITY_STDLIB,"prelude",NULL};
@@ -103,6 +113,165 @@ static XrModuleStatus probe(XrCompileResourceLimits caps,unsigned mode,XrCompile
     if(resources) {XrCompileResourceStats end={0};XrCompileResourceStatus es=xr_compile_resources_stats(resources,&end);if(es!=XR_COMPILE_RESOURCE_OK || end.held_bytes!=baseline.held_bytes)fprintf(stderr,"cleanup status=%d module=%d mode=%u fail=%zu attempts=%zu live=%llu blocks=%zu\n",(int)es,(int)status,mode,fail_at,attempts,(unsigned long long)end.held_bytes,live);CHECK(es==XR_COMPILE_RESOURCE_OK && end.held_bytes==baseline.held_bytes);}
     xr_compile_resources_release(resources);CHECK(!live && !live_bytes);return status;
 }
+static void fixture_path(char *out,const char *base,const char *name) {
+    int length=snprintf(out,XR_TEST_PATH_MAX,"%s/%s",base,name);
+    CHECK(length>0 && length<XR_TEST_PATH_MAX);
+}
+static XrModuleStatus sibling_lookup(const char *root, const char *first, const char *second,
+    XrCompileResourceLimits caps, XrCompileResourceStats *stats) {
+    XrCompileResources *resources=NULL;
+    XrModuleResolver *resolver=NULL;
+    XrModuleIdentityAuthority authority={XR_MODULE_IDENTITY_SCRIPT,NULL,root};
+    probes=0;
+    XrModuleStatus status=xr_module_status_from_resource(xr_compile_resources_new(&caps,&resources));
+    if(status==XR_MODULE_OK)
+        status=xr_compile_module_resolver_new(resources,&(XrModuleResolverConfig){0},&resolver);
+    XrModuleId a={0},b={0};
+    if(status==XR_MODULE_OK)
+        status=xr_compile_module_resolver_resolve(resolver,"./value",first,&authority,&a,NULL);
+    if(status==XR_MODULE_OK)
+        status=xr_compile_module_resolver_resolve(resolver,"./value",second,&authority,&b,NULL);
+    if(status==XR_MODULE_OK) {
+        CHECK(probes==1 && xr_hashmap_count(resolver->cache)==2 && xr_hashmap_count(resolver->siblings)==1);
+        CHECK(!strcmp(a.logical_path,"value.xr") && !strcmp(a.canonical,b.canonical));
+        CHECK(a.canonical!=b.canonical && a.logical_path!=b.logical_path && a.source_path!=b.source_path);
+        CHECK(a.authority.physical_root!=b.authority.physical_root);
+    } else CHECK(!b.canonical && !b.source_path && !b.logical_path && !b.authority.physical_root);
+    /* Force a primary rehash, then a simultaneous rehash of both tables.
+     * No failed insertion may leave a borrowed key pointing at a rejected id. */
+    for(unsigned i=0;i<23 && status==XR_MODULE_OK;++i) {
+        char importer[XR_TEST_PATH_MAX],site[32];
+        CHECK(snprintf(site,sizeof(site),"site%u.xr",i)>0);
+        fixture_path(importer,root,site);
+        const char *levels="./././././././././././././value";
+        const char *spelling=i<11 ? "./value" : levels+2*(22-i);
+        XrModuleId id={0};
+        status=xr_compile_module_resolver_resolve(resolver,spelling,importer,&authority,&id,NULL);
+        if(status==XR_MODULE_OK) CHECK(!strcmp(a.canonical,id.canonical));
+        else {
+            CHECK(!id.canonical && !id.source_path && xr_hashmap_count(resolver->cache)==i+2);
+            if(i>=11 && resolver->siblings) {
+                void *borrowed=NULL;
+                CHECK(xr_hashmap_owned_get(resolver->siblings,spelling,&borrowed)==XR_OS_IO_OK && !borrowed);
+            }
+            if(i==22 && !resolver->siblings && status==XR_MODULE_OUT_OF_MEMORY) {
+                CHECK(!resolver->directory && !id.logical_path);
+                CHECK(xr_compile_module_resolver_resolve(resolver,spelling,importer,&authority,&id,NULL)==XR_MODULE_OK);
+                CHECK(!strcmp(a.canonical,id.canonical) && xr_hashmap_count(resolver->cache)==25);
+                CHECK(xr_hashmap_count(resolver->siblings)==1);
+                ++rollback_retries;
+            }
+        }
+        xr_compile_module_id_cleanup(&id);
+    }
+    if(status==XR_MODULE_OK) {
+        CHECK(probes==13 && xr_hashmap_count(resolver->cache)==25 && xr_hashmap_count(resolver->siblings)==13);
+        if(stats) CHECK(xr_compile_resources_stats(resources,stats)==XR_COMPILE_RESOURCE_OK);
+    }
+    xr_compile_module_resolver_free(resolver);
+    xr_compile_module_id_cleanup(&a);
+    if(status==XR_MODULE_OK) CHECK(!strcmp(b.logical_path,"value.xr") && !strcmp(b.authority.physical_root,root));
+    xr_compile_module_id_cleanup(&b);
+    xr_compile_resources_release(resources);
+    CHECK(!live && !live_bytes);
+    return status;
+}
+static void directory_scope(void) {
+    char directory[XR_TEST_PATH_MAX]="module-siblings-XXXXXX",root[XR_TEST_PATH_MAX];
+    CHECK(xr_test_mkdtemp(directory) && xr_test_realpath_buf(directory,root,sizeof(root)));
+    char first[XR_TEST_PATH_MAX],second[XR_TEST_PATH_MAX],nested[XR_TEST_PATH_MAX],folder[XR_TEST_PATH_MAX];
+    char value[XR_TEST_PATH_MAX],child[XR_TEST_PATH_MAX];
+    fixture_path(first,root,"main.xr");fixture_path(second,root,"sibling.xr");
+    fixture_path(folder,root,"inner");CHECK(xr_test_mkdir(folder)==0);
+    fixture_path(nested,folder,"main.xr");
+    fixture_path(value,root,"value.xr");fixture_path(child,folder,"value.xr");
+    FILE *file=fopen(value,"wb");CHECK(file && fclose(file)==0);
+    file=fopen(child,"wb");CHECK(file && fclose(file)==0);
+    XrCompileResourceStats stats={0};attempts=0;
+    CHECK(sibling_lookup(root,first,second,limits(),&stats)==XR_MODULE_OK);
+    size_t sites=attempts;CHECK(sites && sites<1000);
+    for(size_t i=0;i<sites;++i) {
+        attempts=0;fail_at=i;
+        CHECK(sibling_lookup(root,first,second,limits(),NULL)==XR_MODULE_OUT_OF_MEMORY && attempts>i);
+        fail_at=SIZE_MAX;
+    }
+    CHECK(rollback_retries==1);
+    XrCompileResourceLimits exact={XR_COMPILE_MEMORY_FINITE,stats.peak_bytes,true};
+    CHECK(sibling_lookup(root,first,second,exact,NULL)==XR_MODULE_OK);
+    ++exact.memory_limit;CHECK(sibling_lookup(root,first,second,exact,NULL)==XR_MODULE_OK);
+    exact.memory_limit-=2;CHECK(sibling_lookup(root,first,second,exact,NULL)==XR_MODULE_MEMORY_LIMIT);
+    printf("sibling resolution: OOM=%zu held peak=%llu exact/plus/minus physical=0\n",
+        sites,(unsigned long long)stats.peak_bytes);
+
+    XrCompileResources *resources=NULL;XrModuleResolver *resolver=NULL;
+    XrCompileResourceLimits caps=limits();
+    CHECK(xr_compile_resources_new(&caps,&resources)==XR_COMPILE_RESOURCE_OK);
+    CHECK(xr_compile_module_resolver_new(resources,&(XrModuleResolverConfig){0},&resolver)==XR_MODULE_OK);
+    XrModuleIdentityAuthority authority={XR_MODULE_IDENTITY_SCRIPT,NULL,root};
+    XrModuleIdentityAuthority project={XR_MODULE_IDENTITY_PROJECT,"app",root};
+    XrModuleIdentityAuthority foreign={XR_MODULE_IDENTITY_SCRIPT,NULL,folder};
+    XrModuleId a={0},b={0},unchanged={.source_path=second};
+    CHECK(xr_compile_module_resolver_resolve(resolver,"./value",first,&authority,&a,NULL)==XR_MODULE_OK);
+    CHECK(xr_compile_module_resolver_resolve(resolver,"./value",nested,&foreign,&unchanged,NULL)==XR_MODULE_INVALID);
+    CHECK(unchanged.source_path==second && xr_hashmap_count(resolver->cache)==1);
+    CHECK(xr_compile_module_resolver_resolve(resolver,"./value",nested,&authority,&b,NULL)==XR_MODULE_OK);
+    CHECK(strcmp(a.canonical,b.canonical) && !strcmp(b.logical_path,"inner/value.xr"));
+    xr_compile_module_id_cleanup(&b);
+    CHECK(xr_compile_module_resolver_resolve(resolver,"../value",nested,&authority,&b,NULL)==XR_MODULE_OK);
+    CHECK(!strcmp(a.canonical,b.canonical) && xr_hashmap_count(resolver->cache)==3);
+    xr_compile_module_id_cleanup(&b);
+    CHECK(xr_compile_module_resolver_resolve(resolver,"./value",first,&project,&b,NULL)==XR_MODULE_OK);
+    CHECK(strcmp(a.canonical,b.canonical) && !strcmp(b.authority.namespace_id,"app"));
+    xr_compile_module_id_cleanup(&b);
+    size_t lower_probes=probes;
+    XrModuleStatus upper=xr_compile_module_resolver_resolve(resolver,"./VALUE",second,&project,&b,NULL);
+    CHECK(probes>lower_probes);
+    CHECK((upper==XR_MODULE_OK && xr_hashmap_count(resolver->cache)==5) ||
+        (upper==XR_MODULE_NOT_FOUND && xr_hashmap_count(resolver->cache)==4));
+    xr_compile_module_id_cleanup(&b);
+    char sibling[XR_TEST_PATH_MAX];
+    fixture_path(sibling,folder,"other.xr");
+    CHECK(xr_compile_module_resolver_resolve(resolver,"./value",sibling,&foreign,&b,NULL)==XR_MODULE_OK);
+    CHECK(!strcmp(b.logical_path,"value.xr") && !strcmp(b.authority.physical_root,folder));
+    CHECK(strcmp(a.source_path,b.source_path));
+    xr_compile_module_id_cleanup(&b);
+    /* Same physical probe but a different importer root and project namespace. */
+    CHECK(xr_compile_module_resolver_resolve(resolver,"./value",sibling,&authority,&b,NULL)==XR_MODULE_OK);
+    CHECK(!strcmp(b.logical_path,"inner/value.xr") && !strcmp(b.authority.physical_root,root));
+    xr_compile_module_id_cleanup(&b);
+    CHECK(xr_compile_module_resolver_resolve(resolver,"./value",sibling,&project,&b,NULL)==XR_MODULE_OK);
+    CHECK(!strcmp(b.logical_path,"inner/value.xr") && !strcmp(b.authority.namespace_id,"app"));
+    xr_compile_module_id_cleanup(&b);
+    project.namespace_id="other";
+    CHECK(xr_compile_module_resolver_resolve(resolver,"./value",sibling,&project,&b,NULL)==XR_MODULE_OK);
+    CHECK(!strcmp(b.authority.namespace_id,"other"));
+    xr_compile_module_id_cleanup(&b);
+    size_t before=probes;
+    CHECK(xr_compile_module_resolver_resolve(resolver,"./value",sibling,&foreign,&b,NULL)==XR_MODULE_OK);
+    CHECK(!strcmp(b.logical_path,"value.xr") && !strcmp(b.authority.physical_root,folder));
+    xr_compile_module_id_cleanup(&b);
+    CHECK(xr_compile_module_resolver_resolve(resolver,"./value",first,&authority,&b,NULL)==XR_MODULE_OK);
+    CHECK(probes==before && !strcmp(b.source_path,a.source_path));
+    xr_compile_module_id_cleanup(&b);
+    fixture_path(sibling,folder,"../invalid.xr");
+    CHECK(xr_compile_module_resolver_resolve(resolver,"./value",sibling,&authority,&unchanged,NULL)==XR_MODULE_INVALID);
+    CHECK(unchanged.source_path==second);
+#ifndef XR_OS_WINDOWS
+    /* A lexical collapse of link/.. would select the wrong file on POSIX. */
+    char link_path[XR_TEST_PATH_MAX],deeper[XR_TEST_PATH_MAX];
+    fixture_path(link_path,root,"link");fixture_path(deeper,folder,"deeper");
+    CHECK(xr_test_mkdir(deeper)==0 && symlink("inner/deeper",link_path)==0);
+    CHECK(xr_compile_module_resolver_resolve(resolver,"./link/../value",first,&authority,&b,NULL)==XR_MODULE_OK);
+    CHECK(!strcmp(b.logical_path,"inner/value.xr"));
+    xr_compile_module_id_cleanup(&b);
+    CHECK(xr_test_unlink(link_path)==0 && xr_test_rmdir(deeper)==0);
+#endif
+    xr_compile_module_id_cleanup(&a);
+    xr_compile_module_resolver_free(resolver);xr_compile_resources_release(resources);
+    CHECK(!live && !live_bytes);
+    CHECK(xr_test_unlink(value)==0 && xr_test_unlink(child)==0);
+    CHECK(xr_test_rmdir(folder)==0 && xr_test_rmdir(directory)==0);
+}
 static size_t deep_graph(size_t failure) {
     enum { count = 32768 };
     XrCompileResources *resources = NULL;
@@ -157,6 +326,7 @@ static size_t deep_graph(size_t failure) {
     return sites;
 }
 int main(void) {
+    directory_scope();
     XrCompileResourceStats stats={0};attempts=0;
     CHECK(probe(limits(),0,&stats)==XR_MODULE_OK);
     size_t sites=attempts;CHECK(sites && sites<20000);
