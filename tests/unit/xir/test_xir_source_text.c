@@ -791,6 +791,42 @@ static void class_array_view_facts(const XrXirSourceResult *result,const char *p
     }
     CHECK(arrays==1);
 }
+static void text_lexical_rewind(const XrXirSourceRequest *request) {
+    /* A discarded step must not split the later statements or add an
+     * extra temporary. The final print spans an allocation boundary. */
+    static const char source[] =
+        "fn seed()->i64{return 7}\nfn invoke(cb:fn()->i64,n:i64)->i64{\n const saved=cb\n"
+        " for(var i=0;i<n;saved()){break}\n print(saved())\n print(saved())\n"
+        " print(saved())\n print(saved())\n return saved()+n\n}\nprint(invoke(seed,3))\n";
+    XrXirSourceResult result={0};
+    CHECK(text_check(request,"root.xr",source,sizeof(source)-1,text_limits(),&result)==XR_XIR_OK);
+    const XrXirModule *module=xr_xir_compile_artifact_module(result.checked);
+    CHECK(module&&result.snapshot);
+    uint32_t found=0;
+    for(uint32_t f=0;f<module->function_count;++f) {
+        const XrXirFunction *fn=&module->functions[f];
+        if(fn->name_length!=6||memcmp(fn->name,"invoke",6))continue;
+        XirLexicalFunction row={0};
+        CHECK(xr_xir_compile_lexical_function(result.checked,f,&row)==XR_XIR_OK);
+        uint32_t live=0,started=0,ended=0,returned=0,breaks=0;
+        for(uint32_t i=0;i<row.event_count;++i) {
+            const XirLexicalEvent *event=&row.events[i];
+            if(event->kind==XIR_LEXICAL_TEMP_BEGIN) {
+                CHECK(!live&&event->statement);
+                live=event->statement;++started;
+            } else if(event->kind==XIR_LEXICAL_TEMP_END||event->kind==XIR_LEXICAL_RETURN) {
+                CHECK(live&&event->statement==live);
+                live=0;
+                if(event->kind==XIR_LEXICAL_RETURN)++returned;
+                else ++ended;
+            } else if(event->kind==XIR_LEXICAL_BREAK)++breaks;
+        }
+        CHECK(!live&&started==8&&ended==7&&returned==1&&breaks==1);
+        ++found;
+    }
+    CHECK(found==1);
+    xr_xir_compile_source_result_free(&result);text_physical_zero();
+}
 static void selective_lexical_facts(const XrXirSourceResult *result,const char *path) {
     const XrXirModule *module=xr_xir_compile_artifact_module(result->checked);
     CHECK(path && module && result->snapshot);
@@ -1370,6 +1406,7 @@ int main(int argc,char **argv) {
         text_allocations(&request,joined,sizeof(joined)-1,enum_join_facts);
         text_allocations(&request,iterated,sizeof(iterated)-1,string_iteration_facts);
         text_allocations(&request,mixed,sizeof(mixed)-1,selective_lexical_facts);
+        text_lexical_rewind(&request);
         text_allocations(&request,fixed,sizeof(fixed)-1,fixed_facts);
         text_allocations(&request,field,sizeof(field)-1,fixed_field_facts);
         text_allocations(&request,capacities,sizeof(capacities)-1,array_capacity_context_facts);

@@ -9,8 +9,18 @@
 static bool source_lexical_event(SourceContext *ctx, XirLexicalEvent event) {
     SourceFunction *body = &ctx->bodies[ctx->function];
     if (ctx->diagnostic.status != XR_XIR_OK || body->region_sealed) return false;
-    SourceLexicalEvent *record = source_alloc(ctx, 1, sizeof(*record));
-    if (!record) return false;
+    /* Event coordinates are relocated at region seal and read again during
+     * lexical preparation. Keep each fixed block with the Source context. */
+    SourceLexicalEvent *record;
+    if (body->lexical_spare) {
+        record = body->lexical_events + 1;
+        --body->lexical_spare;
+    } else {
+        uint32_t count = body->lexical_events ? 16u : 8u;
+        record = source_alloc(ctx, count, sizeof(*record));
+        if (!record) return false;
+        body->lexical_spare = (uint8_t)(count - 1);
+    }
     if (event.kind != XIR_LEXICAL_TEMP_BEGIN && event.kind != XIR_LEXICAL_TEMP_END) {
         event.statement = body->lexical_temporary ? body->lexical_temporary->statement : 0;
         event.parent_statement = body->lexical_temporary && body->lexical_temporary->parent ?

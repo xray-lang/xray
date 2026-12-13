@@ -269,6 +269,8 @@ typedef struct SourceFunction {
     XirLexicalFunction lexical;
     SourceLexicalInstruction *lexical_instructions;
     bool lexical_unresolved, lexical_required;
+    /* Unused slots following lexical_events. A body snapshot restores both. */
+    uint8_t lexical_spare;
     AstNode *node, *type_owner;
     const AstNode *no_closure_writes; /* Exact body proved free of closure writes by N-11.4. */
     bool checked_library;
