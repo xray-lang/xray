@@ -21,7 +21,7 @@ fn test_select_wakes_on_channel_close() {
     const (doneTx, doneRx) = Channel<i64>(1)
 
     go wait_select_close(rx, readyTx, doneTx)
-    assertEqual(recv_int(readyRx), 1)
+    expectEqual(recv_int(readyRx), 1)
 
     for (var i = 0; i < 16; i++) {
         Coro.yield()
@@ -37,8 +37,8 @@ fn test_select_wakes_on_channel_close() {
         Recv.Value { value: v } => v,
         _ => -1,
     }
-    assertEqual(ok, true)
-    assertEqual(value, 1)
+    expectEqual(ok, true)
+    expectEqual(value, 1)
     readyTx.close()
     doneTx.close()
 }

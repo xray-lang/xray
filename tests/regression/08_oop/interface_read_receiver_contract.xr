@@ -42,10 +42,10 @@ fn genericRead<T: ReadCounter>(counter: T) -> i64 {
 fn test_read_receiver_contract() {
     var refCounter = RefCounter(11)
     var valueCounter = ValueCounter{value: 22}
-    assert(directClass(refCounter) == 11)
-    assert(directStruct(valueCounter) == 22)
-    assert(erased(refCounter) == 11)
-    assert(erased(valueCounter) == 22)
-    assert(genericRead<RefCounter>(refCounter) == 11)
-    assert(genericRead<ValueCounter>(valueCounter) == 22)
+    expect(directClass(refCounter) == 11)
+    expect(directStruct(valueCounter) == 22)
+    expect(erased(refCounter) == 11)
+    expect(erased(valueCounter) == 22)
+    expect(genericRead<RefCounter>(refCounter) == 11)
+    expect(genericRead<ValueCounter>(valueCounter) == 22)
 }

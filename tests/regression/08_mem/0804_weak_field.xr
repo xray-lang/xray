@@ -44,10 +44,10 @@ fn test_weak_read_promotes_and_sees_live_target() {
 
     // W1 + W2：读到强引用，用点先 narrow
     var got = c.parent
-    assert(got != null)
-    assert(got.tag == 1)
+    expect(got != null)
+    expect(got!.tag == 1)
     // 目标仍然活着：读取没有把它变成借用
-    assert(p.tag == 1)
+    expect(p.tag == 1)
 }
 
 // 目标由被调函数创建、随该函数一起死掉。写成普通函数而不是捕获 h 的闭包，
@@ -65,7 +65,7 @@ fn test_weak_reads_null_after_the_target_is_released() {
     attach_transient_parent(ref h)
     // W5：目标走了，槽读到 null
     var after = h.parent
-    assert(after == null)
+    expect(after == null)
 }
 
 // 断环的实测效果：双向链接离开作用域后必须被纯 RC 完全回收。
@@ -91,7 +91,7 @@ fn test_weak_breaks_the_cycle_so_rc_reclaims_it() {
     }
     var residue = runtime.liveObjects() - before
     // 不加 weak 时这里是 20000：双向链接谁也放不掉谁。
-    assert(residue < 1000)
+    expect(residue < 1000)
 }
 
 // 同一目标的多个 weak 字段共享一个 handle，且各自独立读到清空
@@ -105,9 +105,9 @@ fn test_multiple_weak_refs_to_one_target() {
 
     var ga = a.parent
     var gb = b.parent
-    assert(ga != null)
-    assert(gb != null)
-    assert(ga.tag == 99)
-    assert(gb.tag == 99)
-    assert(p.tag == 99)
+    expect(ga != null)
+    expect(gb != null)
+    expect(ga!.tag == 99)
+    expect(gb!.tag == 99)
+    expect(p.tag == 99)
 }

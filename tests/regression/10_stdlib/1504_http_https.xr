@@ -12,17 +12,17 @@ fn getDefaultPort(url: string) -> i64 {
 
 @test
 fn test_protocol_detection() {
-    assert(isHttps("https://example.com"))
-    assert(!isHttps("http://example.com"))
-    assert(isHttp("http://example.com"))
-    assert(!isHttp("https://example.com"))
+    expect(isHttps("https://example.com"))
+    expect(!isHttps("http://example.com"))
+    expect(isHttp("http://example.com"))
+    expect(!isHttp("https://example.com"))
 }
 
 @test
 fn test_default_ports() {
-    assertEqual(getDefaultPort("https://example.com"), 443)
-    assertEqual(getDefaultPort("http://example.com"), 80)
-    assertEqual(getDefaultPort("ftp://example.com"), -1)
+    expectEqual(getDefaultPort("https://example.com"), 443)
+    expectEqual(getDefaultPort("http://example.com"), 80)
+    expectEqual(getDefaultPort("ftp://example.com"), -1)
 }
 
 print("All https tests passed")

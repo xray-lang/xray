@@ -28,9 +28,9 @@ var tgt = Target(7)
 h.t = tgt
 var got = h.t
 var live = tgt.tag
-assert(got != null)
-assert(got.tag == live)
-assert(live == 7)
+expect(got != null)
+expect(got!.tag == live)
+expect(live == 7)
 
 // 顶层调用的普通函数同属主执行流：分配上下文是 per-execution 的，不是
 // per-frame 的，所以这里的 weak 也必须成立。
@@ -44,14 +44,14 @@ fn in_called_function() -> i64 {
     if (g.tag != l) { return -2 }
     return l
 }
-assert(in_called_function() == 11)
+expect(in_called_function() == 11)
 
 // 顶层的容器字面量同样是执行局部的，不该是永生的。这里只验证它们可用；
 // 回收由 RSS 探针守。
 var arr: Array<i64> = [1, 2, 3]
 var m = Map<i64, i64>()
 m.set(1, 2)
-assert(len(arr) == 3)
-assert(m.get(1) == 2)
+expect(len(arr) == 3)
+expect(m.get(1) == 2)
 
 print("ok")

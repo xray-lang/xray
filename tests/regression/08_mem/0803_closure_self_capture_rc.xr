@@ -16,7 +16,7 @@
 // A.6 本应在编译期硬拒。此处能编译通过，说明 `if (false)` 这层包装让它绕开
 // 了检测 —— 值得在 A.6 的覆盖面里单独跟进。
 
-fn churn_self_capture(count: i64) {
+fn churn_self_capture(count: i64) throws(TestFailure) {
     var i = 0
     while (i < count) {
         var f = fn() -> i64 {
@@ -26,7 +26,7 @@ fn churn_self_capture(count: i64) {
             return 1
         }
         // 环里的闭包必须仍然可用：提前释放会在这里崩掉
-        assert(f() == 1)
+        expect(f() == 1)
         i += 1
     }
 }
@@ -35,5 +35,5 @@ fn churn_self_capture(count: i64) {
 fn test_self_capture_closure_is_not_freed_early() {
     churn_self_capture(10000)
     // 跑完即为通过：没有崩溃、没有提前释放。
-    assert(true)
+    expect(true)
 }

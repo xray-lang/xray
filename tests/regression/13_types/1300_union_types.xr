@@ -41,45 +41,45 @@ class Cat {
 @test
 fn test_union_types() {
     var x: i64 | string = 42
-    assertEqual(typeName(x), "i64")
+    expectEqual(typeName(x), "i64")
     x = "hello"
-    assertEqual(typeName(x), "string")
+    expectEqual(typeName(x), "string")
 
     // Test 2: union in function parameter
-    assertEqual(to_string_value(42), "int")
-    assertEqual(to_string_value("hello"), "str")
+    expectEqual(to_string_value(42), "int")
+    expectEqual(to_string_value("hello"), "str")
 
     // Test 3: union return type
     var a = parse_value("42")
-    assertEqual(typeName(a), "i64")
+    expectEqual(typeName(a), "i64")
     var b = parse_value("hello")
-    assertEqual(typeName(b), "string")
+    expectEqual(typeName(b), "string")
 
     // Test 4: union with null normalizes to nullable (int | null -> int?)
     var n: i64 | null = 42
-    assertEqual(typeName(n), "i64")
+    expectEqual(typeName(n), "i64")
 
     // Test 5: numeric alternatives remain distinct; the runtime value is float.
     var f: i64 | f64 = 3.14
-    assertEqual(typeName(f), "f64")
+    expectEqual(typeName(f), "f64")
 
     // Test 6: three-member union
-    assertEqual(classify(42), "number")
-    assertEqual(classify("hi"), "text")
-    assertEqual(classify(true), "flag")
+    expectEqual(classify(42), "number")
+    expectEqual(classify("hi"), "text")
+    expectEqual(classify(true), "flag")
 
     // Test 7: union assignability - int is assignable to int | string
     var u: i64 | string = 100
-    assertEqual(typeName(u), "i64")
+    expectEqual(typeName(u), "i64")
     u = "world"
-    assertEqual(typeName(u), "string")
+    expectEqual(typeName(u), "string")
 
     // Test 8: type alias with union
     type Result = i64 | string
     var r: Result = 42
-    assertEqual(typeName(r), "i64")
+    expectEqual(typeName(r), "i64")
     r = "ok"
-    assertEqual(typeName(r), "string")
+    expectEqual(typeName(r), "string")
 
     // Test 9: JSON type alias as union member (non-union alias allowed)
     struct User {
@@ -88,32 +88,32 @@ fn test_union_types() {
     }
     type Response = User | bool
     var resp: Response = true
-    assertEqual(typeName(resp), "bool")
+    expectEqual(typeName(resp), "bool")
 
     // Test 10: nullable union member (int? | string)
     var m: i64? | string = null
-    assertEqual(typeName(m), "null")
+    expectEqual(typeName(m), "null")
     m = 42
-    assertEqual(typeName(m), "i64")
+    expectEqual(typeName(m), "i64")
     m = "hi"
-    assertEqual(typeName(m), "string")
+    expectEqual(typeName(m), "string")
 
     // Test 11: class instance union
 
     var pet: Dog | Cat = Dog("Buddy")
-    assertEqual(pet.speak(), "woof")
+    expectEqual(pet.speak(), "woof")
     pet = Cat("Whiskers")
-    assertEqual(pet.speak(), "meow")
+    expectEqual(pet.speak(), "meow")
 
     // Test 12: class instance with is check
     var pet2: Dog | Cat = Dog("Rex")
-    assertEqual(pet2 is Dog, true)
-    assertEqual(pet2 is Cat, false)
+    expectEqual(pet2 is Dog, true)
+    expectEqual(pet2 is Cat, false)
 
     // Test 13: container with union element type
     var arr: Array<i64 | string> = [1, "hello", 2, "world"]
-    assertEqual(len(arr), 4)
-    assertEqual(typeName(arr[0]), "i64")
-    assertEqual(typeName(arr[1]), "string")
+    expectEqual(len(arr), 4)
+    expectEqual(typeName(arr[0]), "i64")
+    expectEqual(typeName(arr[1]), "string")
 }
 

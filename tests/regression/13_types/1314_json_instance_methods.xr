@@ -4,15 +4,15 @@
 fn test_as_object_map_surface() {
     var value = JSON.parseValue("{\"x\":1,\"y\":2}")
     var obj = JSON.asObject(value)
-    assert(obj != null)
-    assertEqual(len(obj!.keys()), 2)
-    assert(obj!.containsKey("x"))
+    expect(obj != null)
+    expectEqual(len(obj!.keys()), 2)
+    expect(obj!.containsKey("x"))
     obj!.set("z", 3)
-    assertEqual(JSON.require<i64>(value, ["z"]), 3)
+    expectEqual(JSON.require<i64>(value, ["z"]), 3)
 }
 
 @test
 fn test_as_object_rejects_non_object() {
     var scalar: JSON.Value = 1
-    assertEqual(JSON.asObject(scalar), null)
+    expectEqual(JSON.asObject(scalar), null)
 }

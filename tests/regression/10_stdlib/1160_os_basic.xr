@@ -9,25 +9,25 @@ import path
 @test
 fn test_platform() {
     var p = os.platform()
-    assert(p == "darwin" || p == "linux" || p == "windows")
+    expect(p == "darwin" || p == "linux" || p == "windows")
 }
 
 @test
 fn test_arch() {
     var a = os.arch()
-    assert(a == "arm64" || a == "x64" || a == "x86")
+    expect(a == "arm64" || a == "x64" || a == "x86")
 }
 
 @test
 fn test_sep() {
     var s = os.sep()
-    assert(s == "/" || s == "\\")
+    expect(s == "/" || s == "\\")
 }
 
 @test
 fn test_eol() {
     var e = os.eol()
-    assert(e == "\n" || e == "\r\n")
+    expect(e == "\n" || e == "\r\n")
 }
 
 // ===== Environment Variables =====
@@ -35,35 +35,35 @@ fn test_eol() {
 @test
 fn test_getenv_path() {
     var path = os.getenv("PATH")
-    assert(path != null)
-    assert(len(path!) > 0)
+    expect(path != null)
+    expect(len(path!) > 0)
 }
 
 @test
 fn test_getenv_nonexistent() {
     var val = os.getenv("XRAY_TEST_NONEXISTENT_VAR_12345")
-    assertEqual(val, null)
+    expectEqual(val, null)
 }
 
 @test
 fn test_setenv_getenv() {
     os.setenv("XRAY_TEST_VAR", "hello_xray")
     var val = os.getenv("XRAY_TEST_VAR")
-    assertEqual(val, "hello_xray")
+    expectEqual(val, "hello_xray")
 
     // cleanup
     os.unsetenv("XRAY_TEST_VAR")
     var val2 = os.getenv("XRAY_TEST_VAR")
-    assertEqual(val2, null)
+    expectEqual(val2, null)
 }
 
 @test
 fn test_setenv_overwrite() {
     os.setenv("XRAY_TEST_OW", "first")
-    assertEqual(os.getenv("XRAY_TEST_OW"), "first")
+    expectEqual(os.getenv("XRAY_TEST_OW"), "first")
 
     os.setenv("XRAY_TEST_OW", "second")
-    assertEqual(os.getenv("XRAY_TEST_OW"), "second")
+    expectEqual(os.getenv("XRAY_TEST_OW"), "second")
 
     os.unsetenv("XRAY_TEST_OW")
 }
@@ -77,10 +77,10 @@ fn test_environ() {
     if (path == null) {
         path = env.get("Path")
     }
-    assert(path != null)
+    expect(path != null)
     var empty = env.get("XRAY_TEST_ENV_EMPTY")
-    assert(empty != null)
-    assertEqual(empty!, "")
+    expect(empty != null)
+    expectEqual(empty!, "")
     os.unsetenv("XRAY_TEST_ENV_EMPTY")
 }
 
@@ -89,25 +89,25 @@ fn test_environ() {
 @test
 fn test_getpid() {
     var pid = os.getpid()
-    assert(pid > 0)
+    expect(pid > 0)
 }
 
 @test
 fn test_getcwd() {
     var cwd = os.getcwd()
-    assert(len(cwd) > 0)
+    expect(len(cwd) > 0)
 }
 
 @test
 fn test_hostname() {
     var h = os.hostname()
-    assert(len(h) > 0)
+    expect(len(h) > 0)
 }
 
 @test
 fn test_tmpdir() {
     var tmp = os.tmpdir()
-    assert(len(tmp) > 0)
+    expect(len(tmp) > 0)
 }
 
 @test
@@ -120,7 +120,7 @@ fn test_tmpdir_skips_empty_env_candidate() {
     os.setenv("TMP", "/tmp/xray_tmpdir_fallback")
     os.setenv("TEMP", "/tmp/xray_tmpdir_wrong")
 
-    assertEqual(os.tmpdir(), "/tmp/xray_tmpdir_fallback")
+    expectEqual(os.tmpdir(), "/tmp/xray_tmpdir_fallback")
 
     if (oldTmpdir != null) {
         os.setenv("TMPDIR", oldTmpdir ?? "")
@@ -149,9 +149,9 @@ fn test_chdir() {
     io.chdir(path.from(tmp))
     var newCwd = os.getcwd()
     // Should have changed (may differ due to symlink resolution)
-    assert(len(newCwd) > 0)
+    expect(len(newCwd) > 0)
 
     // Restore
     io.chdir(path.from(original))
-    assertEqual(os.getcwd(), original)
+    expectEqual(os.getcwd(), original)
 }

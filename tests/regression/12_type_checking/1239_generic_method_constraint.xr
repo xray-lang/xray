@@ -68,13 +68,13 @@ class Counter {
 fn test_hashable_bound_on_instance_method() {
     var c = Counter()
     var m: Map<string, i64> = {"a": 1, "b": 2}
-    assertEqual(c.sumValues<string>(m), 3)
+    expectEqual(c.sumValues<string>(m), 3)
 }
 
 @test
 fn test_hashable_bound_on_static_method() {
     var m: Map<string, i64> = {"a": 1, "b": 2, "c": 3}
-    assertEqual(Counter.countKeys<string>(m), 3)
+    expectEqual(Counter.countKeys<string>(m), 3)
 }
 
 // ===== Interface bound on a method's own type param =====
@@ -89,19 +89,19 @@ class Caller {
 @test
 fn test_interface_bound_explicit_type_arg() {
     var c = Caller()
-    assertEqual(c.callIt<En>(En()), "hello")
-    assertEqual(c.callIt<Fr>(Fr()), "bonjour")
+    expectEqual(c.callIt<En>(En()), "hello")
+    expectEqual(c.callIt<Fr>(Fr()), "bonjour")
 }
 
 @test
 fn test_interface_bound_inferred_type_arg() {
     var c = Caller()
-    assertEqual(c.callIt(En()), "hello")
+    expectEqual(c.callIt(En()), "hello")
 }
 
 @test
 fn test_interface_bound_static_method() {
-    assertEqual(Caller.callStatic<Fr>(Fr()), "bonjour")
+    expectEqual(Caller.callStatic<Fr>(Fr()), "bonjour")
 }
 
 // ===== Class upper bound on a method's own type param =====
@@ -114,8 +114,8 @@ class Kennel {
 @test
 fn test_class_upper_bound_accepts_subclass() {
     var k = Kennel()
-    assertEqual(k.nameOf<Dog>(Dog("Rex")), "Rex")
-    assertEqual(k.nameOf<Animal>(Animal("Generic")), "Generic")
+    expectEqual(k.nameOf<Dog>(Dog("Rex")), "Rex")
+    expectEqual(k.nameOf<Animal>(Animal("Generic")), "Generic")
 }
 
 // ===== Multi-constraint intersection on a method =====
@@ -131,15 +131,15 @@ class Passer {
 @test
 fn test_method_intersection_constraint() {
     var p = Passer()
-    assertEqual(p.passThrough<i64>(11), 11)
-    assertEqual(p.passThrough<string>("xy"), "xy")
+    expectEqual(p.passThrough<i64>(11), 11)
+    expectEqual(p.passThrough<string>("xy"), "xy")
 }
 
 @test
 fn test_method_mixed_constrained_and_unconstrained() {
     var p = Passer()
-    assertEqual(p.pick<i64, string>(1, "one"), "one")
-    assertEqual(p.pick<string, i64>("key", 42), 42)
+    expectEqual(p.pick<i64, string>(1, "one"), "one")
+    expectEqual(p.pick<string, i64>("key", 42), 42)
 }
 
 // ===== Method constraint inside a generic class =====
@@ -160,9 +160,9 @@ class Box<T> {
 @test
 fn test_method_constraint_in_generic_class() {
     var box: Box<i64> = Box<i64>(10)
-    assertEqual(box.get(), 10)
+    expectEqual(box.get(), 10)
     var m: Map<string, i64> = {"x": 5, "y": 6}
-    assertEqual(box.tag<string>("x", m), 11)
+    expectEqual(box.tag<string>("x", m), 11)
 }
 
 print("All generic method constraint tests passed!")

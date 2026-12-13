@@ -4,82 +4,82 @@
 @test
 fn test_int_literal() {
     var x = 42
-    assertEqual(typeName(x), "i64")
+    expectEqual(typeName(x), "i64")
 }
 
 @test
 fn test_float_literal() {
     var x = 3.14
-    assertEqual(typeName(x), "f64")
+    expectEqual(typeName(x), "f64")
 }
 
 @test
 fn test_string_literal() {
     var x = "hello"
-    assertEqual(typeName(x), "string")
+    expectEqual(typeName(x), "string")
 }
 
 @test
 fn test_bool_literal() {
     var x = true
     var y = false
-    assertEqual(typeName(x), "bool")
-    assertEqual(typeName(y), "bool")
+    expectEqual(typeName(x), "bool")
+    expectEqual(typeName(y), "bool")
 }
 
 @test
 fn test_null_literal() {
     var x = null
-    assertEqual(typeName(x), "null")
+    expectEqual(typeName(x), "null")
 }
 
 // ===== Array Inference =====
 @test
 fn test_array_int() {
     var arr = [1, 2, 3]
-    assertEqual(typeName(arr), "Array")
-    assertEqual(len(arr), 3)
+    expectEqual(typeName(arr), "Array")
+    expectEqual(len(arr), 3)
 }
 
 @test
 fn test_array_string() {
     var arr = ["a", "b", "c"]
-    assertEqual(typeName(arr), "Array")
+    expectEqual(typeName(arr), "Array")
 }
 
 @test
 fn test_array_empty() {
     var arr: Array<i64> = []
-    assertEqual(typeName(arr), "Array")
+    expectEqual(typeName(arr), "Array")
 }
 
 @test
 fn test_array_nested() {
     var arr = [[1, 2], [3, 4]]
-    assertEqual(typeName(arr), "Array")
-    assertEqual(arr[0][0], 1)
+    expectEqual(typeName(arr), "Array")
+    expectEqual(arr[0][0], 1)
 }
 
 // ===== Map Inference =====
 @test
 fn test_map_basic() {
     var m = {"a": 1, "b": 2}
-    assertEqual(typeName(m), "Map")
-    assertEqual(m.get("a"), 1)
+    expectEqual(typeName(m), "Map")
+    expectEqual(m.get("a"), 1)
 }
 
 @test
 fn test_map_empty() {
     var m: Map<string, i64> = {}
-    assertEqual(typeName(m), "Map")
+    expectEqual(typeName(m), "Map")
 }
 
 // ===== Set Inference =====
 @test
 fn test_set_basic() {
     var s = Set([1, 2, 3])
-    assertEqual(typeName(s), "Set")
-    assertEqual(len(s), 3)
+    expectEqual(typeName(s), "Set")
+    expectEqual(len(s), 3)
 }
 
 // ===== Binary Expression Inference =====
@@ -91,8 +91,8 @@ fn test_arithmetic_int() {
     var diff = a - b
     var prod = a * b
     var quot = a / b
-    assertEqual(typeName(sum), "i64")
-    assertEqual(sum, 13)
+    expectEqual(typeName(sum), "i64")
+    expectEqual(sum, 13)
 }
 
 @test
@@ -100,7 +100,7 @@ fn test_arithmetic_float() {
     var a = 10.0
     var b = 3.0
     var result = a / b
-    assertEqual(typeName(result), "f64")
+    expectEqual(typeName(result), "f64")
 }
 
 @test
@@ -109,7 +109,7 @@ fn test_arithmetic_mixed() {
     var b = 3.0
     var result = (a as f64) + b
     // Mixed numeric variables require an explicit direction choice.
-    assertEqual(typeName(result), "f64")
+    expectEqual(typeName(result), "f64")
 }
 
 @test
@@ -117,8 +117,8 @@ fn test_string_concat() {
     var a = "hello"
     var b = " world"
     var result = a + b
-    assertEqual(typeName(result), "string")
-    assertEqual(result, "hello world")
+    expectEqual(typeName(result), "string")
+    expectEqual(result, "hello world")
 }
 
 @test
@@ -126,8 +126,8 @@ fn test_comparison() {
     var a = 10
     var b = 20
     var result = a < b
-    assertEqual(typeName(result), "bool")
-    assertEqual(result, true)
+    expectEqual(typeName(result), "bool")
+    expectEqual(result, true)
 }
 
 @test
@@ -136,16 +136,16 @@ fn test_logical() {
     var b = false
     var and_result = a && b
     var or_result = a || b
-    assertEqual(typeName(and_result), "bool")
-    assertEqual(typeName(or_result), "bool")
+    expectEqual(typeName(and_result), "bool")
+    expectEqual(typeName(or_result), "bool")
 }
 
 // ===== Ternary Expression Inference =====
 @test
 fn test_ternary_same_type() {
     var x = true ? 1 : 2
-    assertEqual(typeName(x), "i64")
-    assertEqual(x, 1)
+    expectEqual(typeName(x), "i64")
+    expectEqual(x, 1)
 }
 
 @test
@@ -154,15 +154,15 @@ fn test_ternary_different_types() {
     // When types differ, result is the common type or any
     var x = cond ? 1 : "hello"
     // Either int, string, or any depending on implementation
-    assert(x == 1)
+    expect(x == 1)
 }
 
 // ===== Variable Reassignment =====
 @test
 fn test_reassignment() {
     var x = 10
-    assertEqual(typeName(x), "i64")
+    expectEqual(typeName(x), "i64")
     x = 20
-    assertEqual(typeName(x), "i64")
-    assertEqual(x, 20)
+    expectEqual(typeName(x), "i64")
+    expectEqual(x, 20)
 }

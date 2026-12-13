@@ -29,16 +29,16 @@ fn test_struct_multi_interface() {
     var a = Score{value: 95, label: "Math"}
     var b = Score{value: 88, label: "English"}
 
-    assert(a.toString() == "Math: 95")
-    assert(b.toString() == "English: 88")
-    assert(a.measure() == 95)
-    assert(b.measure() == 88)
+    expect(a.toString() == "Math: 95")
+    expect(b.toString() == "English: 88")
+    expect(a.measure() == 95)
+    expect(b.measure() == 88)
 
     // === Value semantics preserved ===
     var c = a
     c.value = 50
-    assert(a.value == 95)
-    assert(a.measure() == 95)
-    assert(c.measure() == 50)
+    expect(a.value == 95)
+    expect(a.measure() == 95)
+    expect(c.measure() == 50)
 }
 

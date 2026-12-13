@@ -22,89 +22,89 @@ enum Color { Red, Green, Blue }
 
 @test
 fn test_tostring() {
-    assertEqual(42.toString(), "42")
-    assertEqual(3.14.toString(), "3.14")
-    assertEqual(true.toString(), "true")
-    assertEqual(false.toString(), "false")
+    expectEqual(42.toString(), "42")
+    expectEqual(3.14.toString(), "3.14")
+    expectEqual(true.toString(), "true")
+    expectEqual(false.toString(), "false")
     // `null.toString()` is a member access on an always-null value, which
     // spec §2.13 N-12 rejects. `string(null)` is the supported spelling and is
     // asserted below.
-    assertEqual("hello".toString(), "hello")
+    expectEqual("hello".toString(), "hello")
 
     // === 2. string() conversion function ===
-    assertEqual(string(42), "42")
-    assertEqual(string(3.14), "3.14")
-    assertEqual(string(true), "true")
-    assertEqual(string(null), "null")
-    assertEqual(string([1, 2, 3]), "[1, 2, 3]")
+    expectEqual(string(42), "42")
+    expectEqual(string(3.14), "3.14")
+    expectEqual(string(true), "true")
+    expectEqual(string(null), "null")
+    expectEqual(string([1, 2, 3]), "[1, 2, 3]")
 
     // === 3. String + explicit conversion (B+ rule: no implicit conversion) ===
-    assertEqual("count: " + string(42), "count: 42")
-    assertEqual("pi: " + string(3.14), "pi: 3.14")
-    assertEqual("flag: " + string(true), "flag: true")
-    assertEqual("val: " + string(null), "val: null")
-    assertEqual(string(42) + " items", "42 items")
+    expectEqual("count: " + string(42), "count: 42")
+    expectEqual("pi: " + string(3.14), "pi: 3.14")
+    expectEqual("flag: " + string(true), "flag: true")
+    expectEqual("val: " + string(null), "val: null")
+    expectEqual(string(42) + " items", "42 items")
 
     // === 4. Array toString ===
     var arr = [1, 2, 3]
-    assertEqual(string(arr), "[1, 2, 3]")
-    assertEqual("arr: " + string(arr), "arr: [1, 2, 3]")
+    expectEqual(string(arr), "[1, 2, 3]")
+    expectEqual("arr: " + string(arr), "arr: [1, 2, 3]")
     var nested = [[1, 2], [3, 4]]
-    assertEqual(string(nested), "[[1, 2], [3, 4]]")
+    expectEqual(string(nested), "[[1, 2], [3, 4]]")
 
     // === 5. Map toString ===
     var m = {"a": 1}
     var ms = string(m)
-    assert(ms.indexOf("\"a\": 1") >= 0)
+    expect(ms.indexOf("\"a\": 1") >= 0)
 
     // === 6. Set toString ===
     var st = Set([1, 2, 3])
     var ss = string(st)
-    assert(ss.indexOf("Set([") == 0)
+    expect(ss.indexOf("Set([") == 0)
 
     // === 7. Named struct toString ===
     var obj = Person{ name: "Alice", age: 30 }
     var js = string(obj)
-    assert(js.indexOf("name") >= 0)
-    assert(js.indexOf("Alice") >= 0)
+    expect(js.indexOf("name") >= 0)
+    expect(js.indexOf("Alice") >= 0)
 
     // === 8. Array<byte> toString (Array<byte> is Array<byte>) ===
     var buf = Array<u8>(3, 0)
-    assertEqual(string(buf), "[0, 0, 0]")
+    expectEqual(string(buf), "[0, 0, 0]")
     var binary = Array<u8>(4, 0)
     binary[0] = 65
     binary[1] = 66
     binary[3] = 255
-    assertEqual(binary.toString(), "[65, 66, 0, 255]")
-    assertEqual(string(binary), "[65, 66, 0, 255]")
+    expectEqual(binary.toString(), "[65, 66, 0, 255]")
+    expectEqual(string(binary), "[65, 66, 0, 255]")
 
     // === 9. Channel toString ===
     const ch = Channel(5)
     var cs = string(ch)
-    assert(cs.indexOf("Channel") == 0)
+    expect(cs.indexOf("Channel") == 0)
 
     // === 10. Function toString ===
     // A function value renders without its source name (commit 781de7ef8):
     // the name is debug detail, not part of the value.
     var fs = string(myFunc)
-    assertEqual(fs, "<fn>")
+    expectEqual(fs, "<fn>")
 
     // === 11. Class and Instance toString ===
-    assert(string(Dog).indexOf("class") == 0)
+    expect(string(Dog).indexOf("class") == 0)
     var dog = Dog("Rex")
-    assert(string(dog).indexOf("Dog") >= 0)
+    expect(string(dog).indexOf("Dog") >= 0)
 
     // === 12. Custom toString on Instance ===
     var p = Point(3, 4)
-    assertEqual(p.toString(), "(3, 4)")
+    expectEqual(p.toString(), "(3, 4)")
 
     // === 13. Enum toString ===
-    assertEqual(Color.Red.toString(), "Color.Red")
-    assertEqual("color: " + string(Color.Green), "color: Color.Green")
+    expectEqual(Color.Red.toString(), "Color.Red")
+    expectEqual("color: " + string(Color.Green), "color: Color.Green")
 
     // === 14. Template string auto conversion ===
     var x = 42
     var arr2 = [1, 2]
-    assertEqual("x=${x}", "x=42")
-    assertEqual("arr=${arr2}", "arr=[1, 2]")
+    expectEqual("x=${x}", "x=42")
+    expectEqual("arr=${arr2}", "arr=[1, 2]")
 }

@@ -19,7 +19,7 @@ fn test_string_stays_a_string_across_many_calls() {
     for (var k = 0; k < 40; k++) {
         total = total + byte_length(s)
     }
-    assertEqual(total, 2560)
+    expectEqual(total, 2560)
 }
 
 @test
@@ -27,7 +27,7 @@ fn test_channel_is_still_recognized_as_a_channel() {
     // The predicate must keep answering yes for an actual channel.
     var ch = Channel<i64>(4)
     ch.send(7)
-    assertEqual(ch.isClosed, false)
+    expectEqual(ch.isClosed, false)
     ch.close()
-    assertEqual(ch.isClosed, true)
+    expectEqual(ch.isClosed, true)
 }

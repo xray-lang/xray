@@ -8,7 +8,7 @@
 fn test_post_increment() {
     var x = 5
     x++
-    assertEqual(x, 6)
+    expectEqual(x, 6)
 }
 
 @test
@@ -17,7 +17,7 @@ fn test_multiple_increment() {
     x++
     x++
     x++
-    assertEqual(x, 3)
+    expectEqual(x, 3)
 }
 
 // ===== 自减 -- =====
@@ -26,7 +26,7 @@ fn test_multiple_increment() {
 fn test_post_decrement() {
     var x = 5
     x--
-    assertEqual(x, 4)
+    expectEqual(x, 4)
 }
 
 @test
@@ -35,7 +35,7 @@ fn test_multiple_decrement() {
     x--
     x--
     x--
-    assertEqual(x, 7)
+    expectEqual(x, 7)
 }
 
 // ===== 混合使用 =====
@@ -46,7 +46,7 @@ fn test_inc_dec_mixed() {
     x++
     x++
     x--
-    assertEqual(x, 6)
+    expectEqual(x, 6)
 }
 
 // ===== 在循环中使用 =====
@@ -59,7 +59,7 @@ fn test_inc_in_loop() {
         count++
         i++
     }
-    assertEqual(count, 5)
+    expectEqual(count, 5)
 }
 
 // ===== 浮点数自增自减 =====
@@ -68,37 +68,37 @@ fn test_inc_in_loop() {
 fn test_float_increment() {
     var x = 1.5
     x++
-    assertEqual(x, 2.5)
+    expectEqual(x, 2.5)
 }
 
 @test
 fn test_float_decrement() {
     var x = 3.5
     x--
-    assertEqual(x, 2.5)
+    expectEqual(x, 2.5)
 }
 
 // ===== 按位取反 ~ =====
 
 @test
 fn test_bitwise_not() {
-    assertEqual(~0, -1)
-    assertEqual(~1, -2)
-    assertEqual(~(-1), 0)
+    expectEqual(~0, -1)
+    expectEqual(~1, -2)
+    expectEqual(~(-1), 0)
 }
 
 @test
 fn test_bitwise_not_patterns() {
     // ~x = -(x+1)
-    assertEqual(~5, -6)
-    assertEqual(~10, -11)
-    assertEqual(~100, -101)
+    expectEqual(~5, -6)
+    expectEqual(~10, -11)
+    expectEqual(~100, -101)
 }
 
 @test
 fn test_double_bitwise_not() {
     var x = 42
-    assertEqual(~~x, x)
+    expectEqual(~~x, x)
 }
 
 // ===== 按位取反在表达式中 =====
@@ -107,6 +107,6 @@ fn test_double_bitwise_not() {
 fn test_bnot_in_expression() {
     var x = 5
     var y = ~x + 10
-    assertEqual(y, 4)  // -6 + 10 = 4
+    expectEqual(y, 4)  // -6 + 10 = 4
 }
 

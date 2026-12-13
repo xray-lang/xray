@@ -13,36 +13,36 @@ fn scratch(name: string) -> Path {
 @test
 fn test_creates_a_missing_file_empty() {
     var target = scratch("touch_new")
-    assertEqual(io.exists(target), false)
-    assert(io.touch(target))
-    assert(io.isFile(target))
-    assertEqual(io.fileSize(target), 0)
+    expectEqual(io.exists(target), false)
+    expect(io.touch(target))
+    expect(io.isFile(target))
+    expectEqual(io.fileSize(target), 0)
     io.remove(target)
 }
 
 @test
 fn test_does_not_truncate_an_existing_file() {
     var target = scratch("touch_existing")
-    assert(io.writeFile(target, "hello"))
-    assert(io.touch(target))
-    assertEqual(io.fileSize(target), 5)
-    assertEqual(io.readFile(target) ?? "", "hello")
+    expect(io.writeFile(target, "hello"))
+    expect(io.touch(target))
+    expectEqual(io.fileSize(target), 5)
+    expectEqual(io.readFile(target) ?? "", "hello")
     io.remove(target)
 }
 
 @test
 fn test_succeeds_on_a_directory() {
     var dir = scratch("touch_dir")
-    assert(io.mkdirp(dir))
+    expect(io.mkdirp(dir))
     // The timestamp update accepts a directory; creation would not.
-    assert(io.touch(dir))
-    assert(io.isDir(dir))
+    expect(io.touch(dir))
+    expect(io.isDir(dir))
     io.removeAll(dir)
 }
 
 @test
 fn test_fails_when_the_parent_is_missing() {
     var orphan = path.join(scratch("touch_absent_parent"), path.from("child"))
-    assertEqual(io.touch(orphan), false)
-    assertEqual(io.exists(orphan), false)
+    expectEqual(io.touch(orphan), false)
+    expectEqual(io.exists(orphan), false)
 }

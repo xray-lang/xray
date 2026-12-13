@@ -13,23 +13,23 @@ fn test_countdown_latch_wait_reset_and_close() {
         latch.done()
     }()
 
-    assert(latch.wait())
-    assertEqual(counter.load(), 3)
-    assertEqual(latch.remaining(), 0)
-    assert(latch.tryWait())
+    expect(latch.wait())
+    expectEqual(counter.load(), 3)
+    expectEqual(latch.remaining(), 0)
+    expect(latch.tryWait())
 
-    assert(latch.reset(1))
-    assertEqual(latch.remaining(), 1)
+    expect(latch.reset(1))
+    expectEqual(latch.remaining(), 1)
 
     go fn() {
         counter.add(4)
         latch.done()
     }()
 
-    assert(latch.wait())
-    assertEqual(counter.load(), 7)
+    expect(latch.wait())
+    expectEqual(counter.load(), 7)
 
     latch.close()
-    assert(latch.isClosed())
-    assert(!(latch.wait()))
+    expect(latch.isClosed())
+    expect(!(latch.wait()))
 }

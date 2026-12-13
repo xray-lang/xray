@@ -26,32 +26,32 @@ fn test_struct_operators() {
 
     // === operator + ===
     var c = a + b
-    assert(c.x == 4.0)
-    assert(c.y == 6.0)
+    expect(c.x == 4.0)
+    expect(c.y == 6.0)
 
     // === operator - ===
     var d = b - a
-    assert(d.x == 2.0)
-    assert(d.y == 2.0)
+    expect(d.x == 2.0)
+    expect(d.y == 2.0)
 
     // === operator == ===
     var e = Vec2{x: 1.0, y: 2.0}
-    assert(a == e)
-    assert(!(a == b))
+    expect(a == e)
+    expect(!(a == b))
 
     // === Chained operators ===
     var f = a + b + a
-    assert(f.x == 5.0)
-    assert(f.y == 8.0)
+    expect(f.x == 5.0)
+    expect(f.y == 8.0)
 
     // === Value semantics preserved after operator ===
     a.x = 99.0
-    assert(c.x == 4.0)
-    assert(d.x == 2.0)
+    expect(c.x == 4.0)
+    expect(d.x == 2.0)
 
     // === Operator on copies ===
     var g = a
     var h = g + Vec2{x: 1.0, y: 0.0}
-    assert(h.x == 100.0)
-    assert(g.x == 99.0)
+    expect(h.x == 100.0)
+    expect(g.x == 99.0)
 }

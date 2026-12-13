@@ -15,14 +15,14 @@ fn rebox(v: i64) -> Box<i64> {
 }
 
 @test fn annotation_names_a_foreign_instantiation() {
-    assertEqual(get(Box<i64>(3)), 3)
-    assertEqual(get(rebox(4)), 4)
-    assertEqual(get(boxOf(5)), 5)
-    assertEqual(boxOf(8).get(), 8)
+    expectEqual(get(Box<i64>(3)), 3)
+    expectEqual(get(rebox(4)), 4)
+    expectEqual(get(boxOf(5)), 5)
+    expectEqual(boxOf(8).get(), 8)
 }
 
 @test fn generic_method_of_a_foreign_instantiation() {
     var b: Box<i64> = boxOf(6)
-    assertEqual(b.lock<i64>(fn(v: i64) -> i64 { return v * 2 }), 12)
-    assertEqual(b.lock<string>(fn(v: i64) -> string { return "v${v}" }), "v6")
+    expectEqual(b.lock<i64>(fn(v: i64) -> i64 { return v * 2 }), 12)
+    expectEqual(b.lock<string>(fn(v: i64) -> string { return "v${v}" }), "v6")
 }

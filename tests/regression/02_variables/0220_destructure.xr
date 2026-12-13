@@ -22,22 +22,22 @@ struct OuterFields {
 @test
 fn test_array_basic() {
     var [a, b, c] = [1, 2, 3]
-    assertEqual(a, 1)
-    assertEqual(b, 2)
-    assertEqual(c, 3)
+    expectEqual(a, 1)
+    expectEqual(b, 2)
+    expectEqual(c, 3)
 }
 
 @test
 fn test_array_partial() {
     var [first, second] = [1, 2, 3, 4, 5]
-    assertEqual(first, 1)
-    assertEqual(second, 2)
+    expectEqual(first, 1)
+    expectEqual(second, 2)
 }
 
 @test
 fn test_array_single() {
     var [x] = [42]
-    assertEqual(x, 42)
+    expectEqual(x, 42)
 }
 
 // ===== Skip elements =====
@@ -45,15 +45,15 @@ fn test_array_single() {
 @test
 fn test_skip_elements() {
     var [first, , third] = [10, 20, 30]
-    assertEqual(first, 10)
-    assertEqual(third, 30)
+    expectEqual(first, 10)
+    expectEqual(third, 30)
 }
 
 @test
 fn test_skip_multiple() {
     var [a, , , d] = [1, 2, 3, 4]
-    assertEqual(a, 1)
-    assertEqual(d, 4)
+    expectEqual(a, 1)
+    expectEqual(d, 4)
 }
 
 // ===== Flat array: nested values are kept as-is =====
@@ -62,14 +62,14 @@ fn test_skip_multiple() {
 fn test_flat_nested_value() {
     var values: Array<i64 | Array<i64>> = [10, [11, 12], 13]
     var [a, b, c] = values
-    assert(a is i64)
-    assertEqual(a as i64, 10)
-    assert(b is Array<i64>)
+    expect(a is i64)
+    expectEqual(a as i64, 10)
+    expect(b is Array<i64>)
     var nested = b as Array<i64>
-    assertEqual(nested[0], 11)
-    assertEqual(nested[1], 12)
-    assert(c is i64)
-    assertEqual(c as i64, 13)
+    expectEqual(nested[0], 11)
+    expectEqual(nested[1], 12)
+    expect(c is i64)
+    expectEqual(c as i64, 13)
 }
 
 // ===== Named struct field projection =====
@@ -79,8 +79,8 @@ fn test_struct_fields() {
     var person = Person{name: "Alice", age: 30}
     var name = person.name
     var age = person.age
-    assertEqual(name, "Alice")
-    assertEqual(age, 30)
+    expectEqual(name, "Alice")
+    expectEqual(age, 30)
 }
 
 @test
@@ -89,10 +89,10 @@ fn test_struct_nested_fields() {
     var d = fields.d
     var e = fields.e
     var f = fields.f
-    assertEqual(d, 100)
-    assertEqual(e, 200)
-    assertEqual(f.f1, 300)
-    assertEqual(f.f2, 400)
+    expectEqual(d, 100)
+    expectEqual(e, 200)
+    expectEqual(f.f1, 300)
+    expectEqual(f.f2, 400)
 }
 
 @test
@@ -100,10 +100,10 @@ fn test_struct_field_rename() {
     var user = Person{name: "Alice", age: 30}
     var localName = user.name
     var age = user.age
-    assertEqual(localName, "Alice")
-    assertEqual(age, 30)
+    expectEqual(localName, "Alice")
+    expectEqual(age, 30)
 
     var otherName = ""
     otherName = user.name
-    assertEqual(otherName, "Alice")
+    expectEqual(otherName, "Alice")
 }

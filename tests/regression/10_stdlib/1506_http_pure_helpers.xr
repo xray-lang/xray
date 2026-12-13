@@ -10,24 +10,24 @@ struct BodyWithExtraFields {
 
 @test
 fn test_http_method_tokens() {
-    assertEqual((try! http.HttpMethod("propfind")).token, "PROPFIND")
-    assertEqual(http.HttpMethod.fromToken("M-SEARCH")!.token, "M-SEARCH")
-    assertEqual(http.HttpMethod.get().token, "GET")
-    assertEqual(http.HttpMethod.head().token, "HEAD")
-    assertEqual(http.HttpMethod.post().token, "POST")
-    assertEqual(http.HttpMethod.put().token, "PUT")
-    assertEqual(http.HttpMethod.patch().token, "PATCH")
-    assertEqual(http.HttpMethod.delete().token, "DELETE")
-    assertEqual(http.HttpMethod.options().token, "OPTIONS")
-    assert(http.HttpMethod.fromToken("A/B") == null)
-    assert(http.HttpMethod.fromToken("É") == null)
+    expectEqual((try! http.HttpMethod("propfind")).token, "PROPFIND")
+    expectEqual(http.HttpMethod.fromToken("M-SEARCH")!.token, "M-SEARCH")
+    expectEqual(http.HttpMethod.get().token, "GET")
+    expectEqual(http.HttpMethod.head().token, "HEAD")
+    expectEqual(http.HttpMethod.post().token, "POST")
+    expectEqual(http.HttpMethod.put().token, "PUT")
+    expectEqual(http.HttpMethod.patch().token, "PATCH")
+    expectEqual(http.HttpMethod.delete().token, "DELETE")
+    expectEqual(http.HttpMethod.options().token, "OPTIONS")
+    expect(http.HttpMethod.fromToken("A/B") == null)
+    expect(http.HttpMethod.fromToken("É") == null)
     try {
         const method = http.HttpMethod("bad method")
-        assert(false)
+        expect(false)
     } catch (e: HttpError) {
         match (e) {
-            HttpError.InvalidMethod { method } => { assertEqual(method, "bad method") },
-            _ => { assert(false) },
+            HttpError.InvalidMethod { method } => { expectEqual(method, "bad method") },
+            _ => { expect(false) },
         }
     }
 }
@@ -40,10 +40,10 @@ fn test_json_with_rest_body_bytes() {
     const response = http.HttpResponse(http.HttpVersion.Http1, 200, "OK", Headers(), data)
     const req = try! request.jsonWithRest<BodyWithExtraFields>()
     const res = try! response.jsonWithRest<BodyWithExtraFields>()
-    assertEqual(req.value.id, 7)
-    assertEqual(res.value.id, 7)
-    assertEqual(try! JSON.stringify(req.rest), "{\"extra\":true}")
-    assertEqual(try! JSON.stringify(res.rest), "{\"extra\":true}")
+    expectEqual(req.value.id, 7)
+    expectEqual(res.value.id, 7)
+    expectEqual(try! JSON.stringify(req.rest), "{\"extra\":true}")
+    expectEqual(try! JSON.stringify(res.rest), "{\"extra\":true}")
 
     const invalid: Array<u8> = [255]
     request.body = invalid
@@ -53,7 +53,7 @@ fn test_json_with_rest_body_bytes() {
     catch (e: JSON.ParseError) { if (e == JSON.ParseError.InvalidSyntax) { rejected += 1 } }
     try { response.jsonWithRest<BodyWithExtraFields>() }
     catch (e: JSON.ParseError) { if (e == JSON.ParseError.InvalidSyntax) { rejected += 1 } }
-    assertEqual(rejected, 2)
+    expectEqual(rejected, 2)
 }
 
 @test
@@ -77,19 +77,19 @@ fn test_headers_set_validates_before_mutation() {
             _ => false,
         }
     }
-    assert(rejectedName && rejectedValue)
+    expect(rejectedName && rejectedValue)
     const values = headers.getAll("X-Test")
-    assertEqual(len(values), 2)
-    assertEqual(values[0], "first")
-    assertEqual(values[1], "second")
-    assert(!headers.contains("Bad Name"))
+    expectEqual(len(values), 2)
+    expectEqual(values[0], "first")
+    expectEqual(values[1], "second")
+    expect(!headers.contains("Bad Name"))
 }
 
 @test
 fn test_malformed_wire_headers_return_null() {
-    assert(http.parseRequestHead("GET / HTTP/1.1\r\nBad Name: v\r\n\r\n") == null)
-    assert(http.parseResponseHead("HTTP/1.1 200 OK\r\nX-Test: bad\rvalue\r\n\r\n") == null)
-    assert(http.parseChunkedBody("0\r\nBad Name: v\r\n\r\n") == null)
+    expect(http.parseRequestHead("GET / HTTP/1.1\r\nBad Name: v\r\n\r\n") == null)
+    expect(http.parseResponseHead("HTTP/1.1 200 OK\r\nX-Test: bad\rvalue\r\n\r\n") == null)
+    expect(http.parseChunkedBody("0\r\nBad Name: v\r\n\r\n") == null)
 }
 
 @test
@@ -98,8 +98,8 @@ fn test_text_body_utf8() {
     const request = http.HttpRequest(http.HttpMethod.get(), "/", QueryParams(), Headers(),
         data, len(data), Map<string, string>())
     const response = http.HttpResponse(http.HttpVersion.Http1, 200, "OK", Headers(), data)
-    assertEqual(try! request.text(), "雪")
-    assertEqual(try! response.text(), "雪")
+    expectEqual(try! request.text(), "雪")
+    expectEqual(try! response.text(), "雪")
 
     const invalid: Array<u8> = [255]
     request.body = invalid
@@ -109,7 +109,7 @@ fn test_text_body_utf8() {
     catch (e: Utf8Error) { if (e == Utf8Error.InvalidUtf8) { rejected += 1 } }
     try { response.text() }
     catch (e: Utf8Error) { if (e == Utf8Error.InvalidUtf8) { rejected += 1 } }
-    assertEqual(rejected, 2)
+    expectEqual(rejected, 2)
 }
 
 @test
@@ -117,14 +117,14 @@ fn test_http_length_bounds() {
     const request = "POST / HTTP/1.1\r\nContent-Length: "
     const end = "\r\n\r\n"
     const largest = http.parseRequestHead(request + "9223372036854775807" + end)
-    assert(largest != null)
-    assertEqual(largest!.contentLength, 9223372036854775807)
-    assert(http.parseRequestHead(request + "9223372036854775808" + end) == null)
-    assert(http.parseRequestHead(request + "+1" + end) == null)
-    assert(http.parseRequestText(request + "9223372036854775807" + end, 0) == null)
-    assert(http.parseRequestText(request + "0001" + end + "x", 1) != null)
-    assert(http.parseChunkedBody("7fffffffffffffff\r\n", 0) == null)
-    assert(http.parseChunkedBody("1\r\nx\r\n0\r\n\r\n", 1) != null)
+    expect(largest != null)
+    expectEqual(largest!.contentLength, 9223372036854775807)
+    expect(http.parseRequestHead(request + "9223372036854775808" + end) == null)
+    expect(http.parseRequestHead(request + "+1" + end) == null)
+    expect(http.parseRequestText(request + "9223372036854775807" + end, 0) == null)
+    expect(http.parseRequestText(request + "0001" + end + "x", 1) != null)
+    expect(http.parseChunkedBody("7fffffffffffffff\r\n", 0) == null)
+    expect(http.parseChunkedBody("1\r\nx\r\n0\r\n\r\n", 1) != null)
 }
 
 fn withHeader(name: string, value: string) -> Headers {
@@ -135,65 +135,65 @@ fn withHeader(name: string, value: string) -> Headers {
 
 @test
 fn test_url_encode_namespace() {
-    assertEqual(http.urlEncode("a b+张"), "a%20b%2B%E5%BC%A0")
+    expectEqual(http.urlEncode("a b+张"), "a%20b%2B%E5%BC%A0")
 }
 
 @test
 fn test_url_decode_named_import() {
-    assertEqual(urlDecode("a+b%2Bc%ZZ%"), "a b+c%ZZ%")
+    expectEqual(urlDecode("a+b%2Bc%ZZ%"), "a b+c%ZZ%")
 }
 
 @test
 fn test_response_text() {
     var resp = responseText(200, "hello")!
-    assert(resp.contains("HTTP/1.1 200 OK\r\n"))
-    assert(resp.contains("Content-Type: text/plain; charset=utf-8\r\n"))
-    assert(resp.contains("Content-Length: 5\r\n"))
-    assert(resp.endsWith("\r\n\r\nhello"))
+    expect(resp.contains("HTTP/1.1 200 OK\r\n"))
+    expect(resp.contains("Content-Type: text/plain; charset=utf-8\r\n"))
+    expect(resp.contains("Content-Length: 5\r\n"))
+    expect(resp.endsWith("\r\n\r\nhello"))
 }
 
 @test
 fn test_response_json() {
     var resp = responseText(404, JSON.stringify({"error": "no"}), "application/json; charset=utf-8")!
-    assert(resp.contains("HTTP/1.1 404 Not Found\r\n"))
-    assert(resp.contains("Content-Type: application/json; charset=utf-8\r\n"))
-    assert(resp.contains("Content-Length: 14\r\n"))
-    assert(resp.endsWith("{\"error\":\"no\"}"))
+    expect(resp.contains("HTTP/1.1 404 Not Found\r\n"))
+    expect(resp.contains("Content-Type: application/json; charset=utf-8\r\n"))
+    expect(resp.contains("Content-Length: 14\r\n"))
+    expect(resp.endsWith("{\"error\":\"no\"}"))
 
     var large = responseText(413, "too large")!
-    assert(large.contains("HTTP/1.1 413 Payload Too Large\r\n"))
+    expect(large.contains("HTTP/1.1 413 Payload Too Large\r\n"))
 }
 
 @test
 fn test_response_unicode_byte_length() {
     var resp = responseText(200, "é")!
-    assert(resp.contains("Content-Length: 2\r\n"))
-    assert(resp.endsWith("\r\n\r\né"))
+    expect(resp.contains("Content-Length: 2\r\n"))
+    expect(resp.endsWith("\r\n\r\né"))
 }
 
 @test
 fn test_response_empty_body() {
     var resp = responseText(204)!
-    assert(resp.contains("HTTP/1.1 204 No Content\r\n"))
-    assert(resp.contains("Content-Length: 0\r\n"))
-    assert(resp.endsWith("\r\n\r\n"))
+    expect(resp.contains("HTTP/1.1 204 No Content\r\n"))
+    expect(resp.contains("Content-Length: 0\r\n"))
+    expect(resp.endsWith("\r\n\r\n"))
 }
 
 @test
 fn test_response_text_custom_headers() {
     var resp = responseText(201, "created", "text/custom", withHeader("X-Trace", "abc"), false)!
-    assert(resp.contains("HTTP/1.1 201 Created\r\n"))
-    assert(resp.contains("Content-Type: text/custom\r\n"))
-    assert(resp.contains("X-Trace: abc\r\n"))
-    assert(resp.contains("Connection: close\r\n"))
-    assert(resp.endsWith("\r\n\r\ncreated"))
+    expect(resp.contains("HTTP/1.1 201 Created\r\n"))
+    expect(resp.contains("Content-Type: text/custom\r\n"))
+    expect(resp.contains("X-Trace: abc\r\n"))
+    expect(resp.contains("Connection: close\r\n"))
+    expect(resp.endsWith("\r\n\r\ncreated"))
 }
 
 @test
 fn test_response_text_rejects_framing_headers() {
-    assert(responseText(200, "bad", "text/plain", withHeader("Content-Length", "999")) == null)
-    assert(responseText(200, "bad", "text/plain", withHeader("Transfer-Encoding", "chunked")) == null)
-    assert(responseText(200, "bad", "text/plain", withHeader("Trailer", "X-T")) == null)
+    expect(responseText(200, "bad", "text/plain", withHeader("Content-Length", "999")) == null)
+    expect(responseText(200, "bad", "text/plain", withHeader("Transfer-Encoding", "chunked")) == null)
+    expect(responseText(200, "bad", "text/plain", withHeader("Trailer", "X-T")) == null)
 }
 
 @test
@@ -205,8 +205,8 @@ fn test_response_text_rejects_injection() {
     } catch (e: HttpError) {
         rejected = true
     }
-    assert(rejected)
-    assert(http.responseText(200, "bad", "text\r\nbad") == null)
+    expect(rejected)
+    expect(http.responseText(200, "bad", "text\r\nbad") == null)
 }
 
 print("All http pure helper tests passed")

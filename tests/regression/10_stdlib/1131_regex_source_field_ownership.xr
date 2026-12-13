@@ -10,10 +10,10 @@ fn makeRegexAcrossFrame(seed: i64) throws(regex.RegexError) -> Regex {
     return (regex.compile(pattern))
 }
 
-fn makeMatchAcrossFrame(pattern: Regex, seed: i64) -> RegexMatch {
+fn makeMatchAcrossFrame(pattern: Regex, seed: i64) throws(TestFailure) -> RegexMatch {
     var text = "prefix target" + string(seed) + string(seed) + " suffix"
     var found = regex.find(pattern, text)
-    assert(found != null)
+    expect(found != null)
     return found!
 }
 
@@ -23,7 +23,7 @@ fn makeMatchesAcrossFrame(pattern: Regex, seed: i64) -> Array<RegexMatch> {
     return regex.findAll(pattern, text)
 }
 
-fn churnReleasedStorage(seed: i64) {
+fn churnReleasedStorage(seed: i64) throws(TestFailure) {
     for (var round = 0; round < 80; round++) {
         var strings: Array<string> = []
         var arrays: Array<Array<string>> = []
@@ -32,50 +32,50 @@ fn churnReleasedStorage(seed: i64) {
             strings.push(value)
             arrays.push([value, value + "_tail"])
         }
-        assertEqual(len(strings), 40)
-        assertEqual(len(arrays), 40)
+        expectEqual(len(strings), 40)
+        expectEqual(len(arrays), 40)
     }
 }
 
-fn constructReadAndDropResults(round: i64) throws(regex.RegexError) {
+fn constructReadAndDropResults(round: i64) throws(regex.RegexError | TestFailure) {
     var pattern = (makeRegexAcrossFrame(7))
     var matches = makeMatchesAcrossFrame(pattern, 7)
-    assertEqual(len(matches), 3)
-    assertEqual(matches[0].text, "alpha7")
-    assertEqual(matches[1].groups[2], "77")
-    assertEqual(matches[2].text, "gamma777")
+    expectEqual(len(matches), 3)
+    expectEqual(matches[0].text, "alpha7")
+    expectEqual(matches[1].groups[2], "77")
+    expectEqual(matches[2].text, "gamma777")
 
     var missing = "missing_" + string(round)
-    assertEqual(regex.find(pattern, missing), null)
+    expectEqual(regex.find(pattern, missing), null)
 }
 
 @test
 fn test_regex_source_fields_own_borrowed_values() throws(regex.RegexError) {
     var pattern = (makeRegexAcrossFrame(7))
     churnReleasedStorage(11)
-    assertEqual(pattern.pattern, "([a-z]+)(7+)")
-    assertEqual(regex.test(pattern, "target777"), true)
+    expectEqual(pattern.pattern, "([a-z]+)(7+)")
+    expectEqual(regex.test(pattern, "target777"), true)
 
     var found = makeMatchAcrossFrame(pattern, 7)
     churnReleasedStorage(23)
-    assertEqual(found.text, "target77")
-    assertEqual(len(found.groups), 3)
-    assertEqual(found.groups[0], "target77")
-    assertEqual(found.groups[1], "target")
-    assertEqual(found.groups[2], "77")
+    expectEqual(found.text, "target77")
+    expectEqual(len(found.groups), 3)
+    expectEqual(found.groups[0], "target77")
+    expectEqual(found.groups[1], "target")
+    expectEqual(found.groups[2], "77")
 
     var matches = makeMatchesAcrossFrame(pattern, 7)
     churnReleasedStorage(29)
-    assertEqual(len(matches), 3)
-    assertEqual(matches[0].text, "alpha7")
-    assertEqual(matches[0].groups[1], "alpha")
-    assertEqual(matches[1].text, "beta77")
-    assertEqual(matches[1].groups[2], "77")
-    assertEqual(matches[2].text, "gamma777")
-    assertEqual(matches[2].groups[1], "gamma")
+    expectEqual(len(matches), 3)
+    expectEqual(matches[0].text, "alpha7")
+    expectEqual(matches[0].groups[1], "alpha")
+    expectEqual(matches[1].text, "beta77")
+    expectEqual(matches[1].groups[2], "77")
+    expectEqual(matches[2].text, "gamma777")
+    expectEqual(matches[2].groups[1], "gamma")
 
     var noMatchText = "no_digits_" + string(41)
-    assertEqual(regex.find(pattern, noMatchText), null)
+    expectEqual(regex.find(pattern, noMatchText), null)
 
     for (var round = 0; round < 200; round++) {
         (constructReadAndDropResults(round))

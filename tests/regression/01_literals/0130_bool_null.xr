@@ -8,86 +8,86 @@ struct NamedValue {
 
 @test
 fn test_bool_true() {
-    assertEqual(true, true)
+    expectEqual(true, true)
     var b = true
-    assertEqual(b, true)
+    expectEqual(b, true)
 }
 
 @test
 fn test_bool_false() {
-    assertEqual(false, false)
+    expectEqual(false, false)
     var b = false
-    assertEqual(b, false)
+    expectEqual(b, false)
 }
 
 @test
 fn test_bool_equality() {
-    assertEqual(true == true, true)
-    assertEqual(false == false, true)
-    assertEqual(true == false, false)
-    assertEqual(true != false, true)
+    expectEqual(true == true, true)
+    expectEqual(false == false, true)
+    expectEqual(true == false, false)
+    expectEqual(true != false, true)
 }
 
 // ===== 布尔运算 =====
 @test
 fn test_bool_and() {
-    assertEqual(true && true, true)
-    assertEqual(true && false, false)
-    assertEqual(false && true, false)
-    assertEqual(false && false, false)
+    expectEqual(true && true, true)
+    expectEqual(true && false, false)
+    expectEqual(false && true, false)
+    expectEqual(false && false, false)
 }
 
 @test
 fn test_bool_or() {
-    assertEqual(true || true, true)
-    assertEqual(true || false, true)
-    assertEqual(false || true, true)
-    assertEqual(false || false, false)
+    expectEqual(true || true, true)
+    expectEqual(true || false, true)
+    expectEqual(false || true, true)
+    expectEqual(false || false, false)
 }
 
 @test
 fn test_bool_not() {
-    assertEqual(!true, false)
-    assertEqual(!false, true)
-    assertEqual(!!true, true)
+    expectEqual(!true, false)
+    expectEqual(!false, true)
+    expectEqual(!!true, true)
 }
 
 // ===== null 基础 =====
 @test
 fn test_null_basic() {
     var x = null
-    assertEqual(x, null)
-    assertEqual(x == null, true)
+    expectEqual(x, null)
+    expectEqual(x == null, true)
 }
 
 @test
 fn test_null_comparison() {
     var x = null
     var y = null
-    assertEqual(x == y, true)
-    assertEqual(x != null, false)
+    expectEqual(x == y, true)
+    expectEqual(x != null, false)
 }
 
 @test
 fn test_null_vs_value() {
     var x = null
     var y: i64? = 0
-    assertEqual(x == y, false)
-    assertEqual(x != y, true)
+    expectEqual(x == y, false)
+    expectEqual(x != y, true)
 }
 
 // ===== 显式条件 =====
 @test
 fn test_explicit_bool_condition() {
     if (true) {
-        assert(true)
+        expect(true)
     } else {
-        assert(false)
+        expect(false)
     }
     if (false) {
-        assert(false)
+        expect(false)
     } else {
-        assert(true)
+        expect(true)
     }
 }
 
@@ -95,21 +95,21 @@ fn test_explicit_bool_condition() {
 fn test_nullable_presence_condition() {
     var s: string? = null
     if (s != null) {
-        assert(false)
+        expect(false)
     } else {
-        assert(true)
+        expect(true)
     }
     var empty: string? = ""
     if (empty != null) {
-        assert(true)
+        expect(true)
     } else {
-        assert(false)
+        expect(false)
     }
     var zero: i64? = 0
     if (zero != null) {
-        assert(true)
+        expect(true)
     } else {
-        assert(false)
+        expect(false)
     }
 }
 
@@ -117,18 +117,18 @@ fn test_nullable_presence_condition() {
 @test
 fn test_nullish_coalesce() {
     var x = null
-    assertEqual(x ?? "default", "default")
+    expectEqual(x ?? "default", "default")
     var y = "value"
-    assertEqual(y ?? "default", "value")
+    expectEqual(y ?? "default", "value")
     var z = 0
-    assertEqual(z ?? 100, 0)
+    expectEqual(z ?? 100, 0)
 }
 
 // ===== 可选链 =====
 @test
 fn test_optional_chain() {
     var obj = null
-    assertEqual(obj?.property, null)
+    expectEqual(obj?.property, null)
     var data = NamedValue{ name: "test" }
-    assertEqual(data?.name, "test")
+    expectEqual(data?.name, "test")
 }

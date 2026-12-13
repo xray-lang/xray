@@ -1,4 +1,4 @@
-// Regression: a linked scope must wake a sibling blocked in select { after N }
+// Regression: a scope must wake a sibling blocked in select { after N }
 // when cascade-cancelling it, so the scope completes instead of hanging until
 // the (large) timeout elapses. Previously the cooperative cancel only set
 // CANCEL_REQUESTED + reduction poke, which never reaches a parked select
@@ -6,12 +6,13 @@
 
 enum CancelE { Boom }
 
-fn boom() -> i64 {
+fn boom() throws(CancelE) -> i64 {
     throw CancelE.Boom
 }
 
 fn blocked_in_select_after() -> i64 {
-    const ch = Channel<i64>(1)
+    const (tx, ch) = Channel<i64>(1)
+    defer { tx.close() }
     select {
         msg from ch => { return 1 }
         after 1000000 => { return 2 }
@@ -21,19 +22,19 @@ fn blocked_in_select_after() -> i64 {
 
 @test
 fn test_scope_cancel_wakes_blocked_select_after() {
-    // boom() fails and the linked scope must cancel the sibling that is parked
+    // boom() fails and the scope must cancel the sibling that is parked
     // in select-after. If the sibling is not woken, this hangs until the 1000s
     // timeout (i.e. the regression).
     var caught = false
     try {
-        linked scope {
+        scope {
             go blocked_in_select_after()
             go boom()
         }
     } catch (e) {
         caught = true
     }
-    assert(caught)
+    expect(caught)
 
     // Run a few rounds so the cancel/wake path is exercised repeatedly.
     var rounds = 0
@@ -41,7 +42,7 @@ fn test_scope_cancel_wakes_blocked_select_after() {
     while (i < 20) {
         var c = false
         try {
-            linked scope {
+            scope {
                 go blocked_in_select_after()
                 go boom()
             }
@@ -53,7 +54,7 @@ fn test_scope_cancel_wakes_blocked_select_after() {
         }
         i = i + 1
     }
-    assertEqual(rounds, 20)
+    expectEqual(rounds, 20)
     print("scope-cancel-select-after ok")
 }
 

@@ -10,7 +10,7 @@ fn test_implicit_language_core() {
     var mapping: Map<string, i64> = {"x": values[0]}
     var ordering = Ordering.SeqCst
 
-    assertEqual(len(values), 3)
-    assertEqual(mapping["x"], 1)
-    assertEqual(ordering.ordinal, 4)
+    expectEqual(len(values), 3)
+    expectEqual(mapping["x"], 1)
+    expectEqual(ordering.ordinal, 4)
 }

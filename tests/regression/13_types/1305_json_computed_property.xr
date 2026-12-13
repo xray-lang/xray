@@ -5,7 +5,7 @@ fn test_computed_key_set() {
     var key = "name"
     var obj: JSON.Object = JSON.parseObject("{}")
     obj.set(key, "Alice")
-    assertEqual(JSON.require<string>(obj, ["name"]), "Alice")
+    expectEqual(JSON.require<string>(obj, ["name"]), "Alice")
 }
 
 @test
@@ -14,6 +14,6 @@ fn test_expression_keys() {
     var prefix = "user_"
     obj.set(prefix + "id", 123)
     for (i in 0..3) { obj.set("field_" + string(i), i * 10) }
-    assertEqual(JSON.require<i64>(obj, ["user_id"]), 123)
-    assertEqual(JSON.require<i64>(obj, ["field_2"]), 20)
+    expectEqual(JSON.require<i64>(obj, ["user_id"]), 123)
+    expectEqual(JSON.require<i64>(obj, ["field_2"]), 20)
 }

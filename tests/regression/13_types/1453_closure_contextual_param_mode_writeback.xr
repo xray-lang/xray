@@ -10,8 +10,8 @@ fn test_contextual_read_closure_reads_value() {
         return x + 100
     }
     var v = 5
-    assertEqual(reader(v), 105)
-    assertEqual(v, 5)
+    expectEqual(reader(v), 105)
+    expectEqual(v, 5)
 }
 
 @test
@@ -21,8 +21,8 @@ fn test_contextual_ref_closure_writes_back() {
         return x
     }
     var v = 1
-    assertEqual(bump(ref v), 2)
-    assertEqual(v, 2)
+    expectEqual(bump(ref v), 2)
+    expectEqual(v, 2)
 }
 
 @test
@@ -31,5 +31,5 @@ fn test_contextual_move_closure_consumes_owner() {
         return len(x)
     }
     var values = [1, 2, 3]
-    assertEqual(take(move values), 3)
+    expectEqual(take(move values), 3)
 }

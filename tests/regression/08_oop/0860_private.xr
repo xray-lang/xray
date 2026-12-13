@@ -28,22 +28,22 @@ class Account {
 @test
 fn test_private_field_access() {
     var acc = Account(100)
-    assertEqual(acc.getBalance(), 100)
+    expectEqual(acc.getBalance(), 100)
 }
 
 @test
 fn test_private_field_modify() {
     var acc = Account(100)
     acc.deposit(50)
-    assertEqual(acc.getBalance(), 150)
+    expectEqual(acc.getBalance(), 150)
 }
 
 @test
 fn test_private_field_withdraw() {
     var acc = Account(100)
     var success = acc.withdraw(30)
-    assertEqual(success, true)
-    assertEqual(acc.getBalance(), 70)
+    expectEqual(success, true)
+    expectEqual(acc.getBalance(), 70)
 }
 
 // ===== 多私有字段 =====
@@ -69,9 +69,9 @@ class User {
 @test
 fn test_multiple_private_fields() {
     var user = User("Alice", "alice@test.com", "secret123")
-    assertEqual(user.name, "Alice")
-    assertEqual(user.checkPassword("secret123"), true)
-    assertEqual(user.checkPassword("wrong"), false)
+    expectEqual(user.name, "Alice")
+    expectEqual(user.checkPassword("secret123"), true)
+    expectEqual(user.checkPassword("wrong"), false)
 }
 
 // ===== 私有字段与继承 =====
@@ -106,7 +106,7 @@ class SavingsAccount extends BankAccount {
 @test
 fn test_private_with_inheritance() {
     var savings = SavingsAccount(1000, 0.1)
-    assertEqual(savings.getBalance(), 1000)
+    expectEqual(savings.getBalance(), 1000)
     savings.applyInterest()
-    assertEqual(savings.getBalance(), 1100)
+    expectEqual(savings.getBalance(), 1100)
 }

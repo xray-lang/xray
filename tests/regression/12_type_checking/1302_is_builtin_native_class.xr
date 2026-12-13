@@ -28,48 +28,48 @@ fn describeBig(x: BigInt | i64) -> string {
 
 @test
 fn test_native_class_negative_members() {
-    assertEqual(isConn(1), false)
-    assertEqual(isListener(2), false)
-    assertEqual(isBig(3), false)
-    assertEqual(isSb(4), false)
-    assertEqual(describeConn(5), "int")
-    assertEqual(describeBig(6), "int")
+    expectEqual(isConn(1), false)
+    expectEqual(isListener(2), false)
+    expectEqual(isBig(3), false)
+    expectEqual(isSb(4), false)
+    expectEqual(describeConn(5), "int")
+    expectEqual(describeBig(6), "int")
 }
 
 @test
 fn test_bigint_and_stringbuilder_positive() {
-    assertEqual(isBig(123n), true)
-    assertEqual(describeBig(45n), "big")
+    expectEqual(isBig(123n), true)
+    expectEqual(describeBig(45n), "big")
     var sb = StringBuilder()
-    assertEqual(isSb(sb), true)
+    expectEqual(isSb(sb), true)
 }
 
 @test
 fn test_safe_cast_rejects_wrong_member() {
     var x: NetConn | i64 = 42
     var c = x as NetConn?
-    assertEqual(c == null, true)
+    expectEqual(c == null, true)
     var y: BigInt | i64 = 7
     var b = y as BigInt?
-    assertEqual(b == null, true)
+    expectEqual(b == null, true)
 }
 
 @test
 fn test_fixed_width_targets() {
     var small: i64 = 42
     var wide: i64 = 70000
-    assertEqual(small is i16, true)
-    assertEqual(wide is i16, false)
-    assertEqual(small is i32, true)
-    assertEqual(small is u64, true)
+    expectEqual(small is i16, true)
+    expectEqual(wide is i16, false)
+    expectEqual(small is i32, true)
+    expectEqual(small is u64, true)
     // Erasure keeps only the 64-bit payload, so every integer pattern is a
     // u64 value; signedness only gates the sub-64 widths.
-    assertEqual((-1) is u64, true)
-    assertEqual((-1) is u16, false)
+    expectEqual((-1) is u64, true)
+    expectEqual((-1) is u16, false)
     var fits = wide as i16?
-    assertEqual(fits == null, true)
+    expectEqual(fits == null, true)
     var kept = small as i16?
-    assertEqual(kept == null, false)
+    expectEqual(kept == null, false)
 }
 
 // Loopback pair: `net.dial` yields until the listener side accepts, so the
@@ -84,14 +84,14 @@ fn test_net_handles_positive() {
     var maybeLst = net.listen(0, 8)
     if (maybeLst == null) { return }
     var lst = maybeLst!
-    assertEqual(isListener(lst), true)
+    expectEqual(isListener(lst), true)
     var port = net.port(lst)
     go acceptOne(lst)
     var c = net.dial("127.0.0.1", port)!
-    assertEqual(isConn(c), true)
-    assertEqual(describeConn(c), "conn")
+    expectEqual(isConn(c), true)
+    expectEqual(describeConn(c), "conn")
     var back = c as NetConn?
-    assertEqual(back == null, false)
+    expectEqual(back == null, false)
     net.close(c)
     net.close(lst)
 }

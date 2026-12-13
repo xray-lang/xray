@@ -7,8 +7,8 @@ fn test_for_in_local_slice_borrow_ends_before_owner_grow() {
         var view: Slice<u8> = bytes[:]
         var before = len(view)
         bytes.push(2)
-        assertEqual(len(bytes), before + 1)
+        expectEqual(len(bytes), before + 1)
     }
 
-    assertEqual(len(bytes), 6)
+    expectEqual(len(bytes), 6)
 }

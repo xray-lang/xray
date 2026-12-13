@@ -4,13 +4,13 @@
 @test
 fn test_inclusive_range_properties() {
     var r = 1..=3
-    assertEqual(len(r), 3)
-    assertEqual(r.contains(1), true)
-    assertEqual(r.contains(3), true)
-    assertEqual(r.contains(4), false)
-    assertEqual(r[0], 1)
-    assertEqual(r[2], 3)
-    assertEqual(r.toArray(), [1, 2, 3])
+    expectEqual(len(r), 3)
+    expectEqual(r.contains(1), true)
+    expectEqual(r.contains(3), true)
+    expectEqual(r.contains(4), false)
+    expectEqual(r[0], 1)
+    expectEqual(r[2], 3)
+    expectEqual(r.toArray(), [1, 2, 3])
 }
 
 @test
@@ -19,13 +19,13 @@ fn test_inclusive_for_in() {
     for (i in 1..=3) {
         sum = sum + i
     }
-    assertEqual(sum, 6)
+    expectEqual(sum, 6)
 
     var half_sum = 0
     for (i in 1..3) {
         half_sum = half_sum + i
     }
-    assertEqual(half_sum, 3)
+    expectEqual(half_sum, 3)
 }
 
 @test
@@ -38,15 +38,15 @@ fn test_inclusive_for_in_max_boundary() {
         last = i
         continue
     }
-    assertEqual(count, 1)
-    assertEqual(last, max)
+    expectEqual(count, 1)
+    expectEqual(last, max)
 }
 
 @test
 fn test_inclusive_length_saturates_without_overflow() {
     var min = -9223372036854775807 - 1
     var max = 9223372036854775807
-    assertEqual((min..=max).count(), max)
+    expectEqual((min..=max).count(), max)
 }
 
 @test
@@ -59,8 +59,8 @@ fn test_inclusive_match_range() {
         }
     }
 
-    assertEqual(bucket(1), "low")
-    assertEqual(bucket(3), "low")
-    assertEqual(bucket(5), "mid")
-    assertEqual(bucket(6), "other")
+    expectEqual(bucket(1), "low")
+    expectEqual(bucket(3), "low")
+    expectEqual(bucket(5), "mid")
+    expectEqual(bucket(6), "other")
 }

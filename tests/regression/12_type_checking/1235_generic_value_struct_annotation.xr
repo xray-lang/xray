@@ -31,34 +31,34 @@ fn make() -> Box<i64> {
 fn test_var_annotation() {
     // Explicit annotation must accept the inferred monomorphized literal.
     var p: Box<i64> = Box<i64>{value: 41}
-    assertEqual(p.value, 41)
+    expectEqual(p.value, 41)
 
     var q: Pair<i64, string> = Pair<i64, string>{first: 7, second: "hi"}
-    assertEqual(q.first, 7)
-    assertEqual(q.second, "hi")
+    expectEqual(q.first, 7)
+    expectEqual(q.second, "hi")
 }
 
 @test
 fn test_param_annotation() {
     var p = Box<i64>{value: 99}
-    assertEqual(take(p), 99)
-    assertEqual(take(Box<i64>{value: 5}), 5)
+    expectEqual(take(p), 99)
+    expectEqual(take(Box<i64>{value: 5}), 5)
 }
 
 @test
 fn test_return_annotation() {
     var p = make()
-    assertEqual(p.value, 41)
+    expectEqual(p.value, 41)
 }
 
 @test
 fn test_struct_field_annotation() {
     var h: Holder = Holder{b: Box<i64>{value: 41}}
-    assertEqual(h.b.value, 41)
+    expectEqual(h.b.value, 41)
 
     // Value semantics: copying the outer struct deep-copies the nested value.
     var h2 = h
     h2.b.value = 100
-    assertEqual(h.b.value, 41)
-    assertEqual(h2.b.value, 100)
+    expectEqual(h.b.value, 41)
+    expectEqual(h2.b.value, 100)
 }

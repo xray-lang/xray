@@ -33,15 +33,15 @@ fn test_construction_result_stored_into_field() {
         var h = Holder()
         h.n = Node(i)
         var got = h.n
-        assert(got != null)
-        assertEqual(got.v, i)
+        expect(got != null)
+        expectEqual(got!.v, i)
     }
-    assert(runtime.liveObjects() - before < 100)
+    expect(runtime.liveObjects() - before < 100)
 }
 
 // ④ 在错误边上死亡：构造成功但随即被 throw 跳过正常出口，
 //    释放必须发生在展开路径上，且只发生一次
-fn boom(v: i64) {
+fn boom(v: i64) throws(UnwindErr) {
     var n = Node(v)
     if (n.v >= 0) {
         throw UnwindErr.Boom
@@ -54,10 +54,10 @@ fn test_construction_result_dies_on_error_edge() {
     for (var i = 0; i < 20000; i++) {
         try {
             boom(i)
-            assert(false)
-        } catch (e) {
+            expect(false)
+        } catch (e: UnwindErr) {
             // 展开路径必须释放 n，且不得重复释放（ASan 会抓）
         }
     }
-    assert(runtime.liveObjects() - before < 100)
+    expect(runtime.liveObjects() - before < 100)
 }

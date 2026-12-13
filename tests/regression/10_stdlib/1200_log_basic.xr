@@ -7,9 +7,9 @@ import { LogFormat, LogLevel } from log
 
 @test
 fn test_log_level_ordering() {
-    assertEqual(log.isEnabled(LogLevel.Fatal), true)
-    assertEqual(LogLevel.Debug == LogLevel.Debug, true)
-    assertEqual(LogLevel.Debug == LogLevel.Info, false)
+    expectEqual(log.isEnabled(LogLevel.Fatal), true)
+    expectEqual(LogLevel.Debug == LogLevel.Debug, true)
+    expectEqual(LogLevel.Debug == LogLevel.Info, false)
 }
 
 // ===== isEnabled =====
@@ -17,18 +17,18 @@ fn test_log_level_ordering() {
 @test
 fn test_is_enabled_default() {
     // Default level is Info
-    assertEqual(log.isEnabled(LogLevel.Info), true)
-    assertEqual(log.isEnabled(LogLevel.Error), true)
-    assertEqual(log.isEnabled(LogLevel.Debug), false)
+    expectEqual(log.isEnabled(LogLevel.Info), true)
+    expectEqual(log.isEnabled(LogLevel.Error), true)
+    expectEqual(log.isEnabled(LogLevel.Debug), false)
 }
 
 @test
 fn test_set_level() {
     log.setLevel(LogLevel.Debug)
-    assertEqual(log.isEnabled(LogLevel.Debug), true)
+    expectEqual(log.isEnabled(LogLevel.Debug), true)
     // Restore default
     log.setLevel(LogLevel.Info)
-    assertEqual(log.isEnabled(LogLevel.Debug), false)
+    expectEqual(log.isEnabled(LogLevel.Debug), false)
 }
 
 // ===== Log output (should not crash) =====

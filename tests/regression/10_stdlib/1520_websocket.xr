@@ -4,12 +4,12 @@ import ws
 
 @test
 fn test_ws_apis_exist() {
-    assert(typeName(ws.connect) == "function")
-    assert(typeName(ws.sendText) == "function")
-    assert(typeName(ws.sendBytes) == "function")
-    assert(typeName(ws.recv) == "function")
-    assert(typeName(ws.close) == "function")
-    assert(typeName(ws.ping) == "function")
+    expect(typeName(ws.connect) == "function")
+    expect(typeName(ws.sendText) == "function")
+    expect(typeName(ws.sendBytes) == "function")
+    expect(typeName(ws.recv) == "function")
+    expect(typeName(ws.close) == "function")
+    expect(typeName(ws.ping) == "function")
 }
 
 @test
@@ -17,18 +17,18 @@ fn test_ws_url_format() {
     fn isWsUrl(url: string) -> bool {
         return url.indexOf("ws://") == 0 || url.indexOf("wss://") == 0
     }
-    assert(isWsUrl("ws://example.com/socket"))
-    assert(isWsUrl("wss://example.com/socket"))
-    assert(!isWsUrl("http://example.com"))
-    assert(!isWsUrl("https://example.com"))
+    expect(isWsUrl("ws://example.com/socket"))
+    expect(isWsUrl("wss://example.com/socket"))
+    expect(!isWsUrl("http://example.com"))
+    expect(!isWsUrl("https://example.com"))
 }
 
 @test
 fn test_ws_message_types() {
     var text = "Hello WebSocket"
     var binary = Array<u8>(10)
-    assertEqual(typeName(text), "string")
-    assertEqual(typeName(binary), "Array")
+    expectEqual(typeName(text), "string")
+    expectEqual(typeName(binary), "Array")
 }
 
 print("All websocket tests passed")

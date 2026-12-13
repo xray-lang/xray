@@ -6,45 +6,45 @@
 
 @test
 fn test_typeof_typeid_constants() {
-    assertEqual(typeOf(42), Type.i64)
-    assertEqual(typeOf(3.14), Type.f64)
-    assertEqual(typeOf("hello"), Type.string)
-    assertEqual(typeOf(true), Type.bool)
-    assertEqual(typeOf(null), Type.null)
-    assertEqual(typeOf([1, 2, 3]), Type.Array)
-    assertEqual(typeOf({"a": 1}), Type.Map)
-    assertEqual(typeOf(Set([1, 2, 3])), Type.Set)
+    expectEqual(typeOf(42), Type.i64)
+    expectEqual(typeOf(3.14), Type.f64)
+    expectEqual(typeOf("hello"), Type.string)
+    expectEqual(typeOf(true), Type.bool)
+    expectEqual(typeOf(null), Type.null)
+    expectEqual(typeOf([1, 2, 3]), Type.Array)
+    expectEqual(typeOf({"a": 1}), Type.Map)
+    expectEqual(typeOf(Set([1, 2, 3])), Type.Set)
 }
 
 @test
 fn test_typeof_int() {
-    assertEqual(typeName(42), "i64")
-    assertEqual(typeName(0), "i64")
-    assertEqual(typeName(-100), "i64")
+    expectEqual(typeName(42), "i64")
+    expectEqual(typeName(0), "i64")
+    expectEqual(typeName(-100), "i64")
 }
 
 @test
 fn test_typeof_float() {
-    assertEqual(typeName(3.14), "f64")
-    assertEqual(typeName(0.0), "f64")
+    expectEqual(typeName(3.14), "f64")
+    expectEqual(typeName(0.0), "f64")
 }
 
 @test
 fn test_typeof_string() {
-    assertEqual(typeName("hello"), "string")
-    assertEqual(typeName(""), "string")
+    expectEqual(typeName("hello"), "string")
+    expectEqual(typeName(""), "string")
 }
 
 @test
 fn test_typeof_bool() {
-    assertEqual(typeName(true), "bool")
-    assertEqual(typeName(false), "bool")
+    expectEqual(typeName(true), "bool")
+    expectEqual(typeName(false), "bool")
 }
 
 @test
 fn test_typeof_null() {
     var n: i64? = null
-    assertEqual(typeName(n), "null")
+    expectEqual(typeName(n), "null")
 }
 
 // ===== 容器类型 =====
@@ -52,19 +52,19 @@ fn test_typeof_null() {
 @test
 fn test_typeof_array() {
     var a = [1, 2, 3]
-    assertEqual(typeName(a), "Array")
+    expectEqual(typeName(a), "Array")
 }
 
 @test
 fn test_typeof_map() {
     var m = {"a": 1}
-    assertEqual(typeName(m), "Map")
+    expectEqual(typeName(m), "Map")
 }
 
 @test
 fn test_typeof_set() {
     var s = Set([1, 2, 3])
-    assertEqual(typeName(s), "Set")
+    expectEqual(typeName(s), "Set")
 }
 
 // ===== 实例 =====
@@ -82,7 +82,7 @@ class Point {
 fn test_typeof_instance() {
     var p = Point(3, 4)
     // For class instances typeName() returns the class name.
-    assertEqual(typeName(p), "Point")
+    expectEqual(typeName(p), "Point")
 }
 
 // ===== 寄存器使用 =====
@@ -92,28 +92,28 @@ fn test_typeof_does_not_corrupt_argument() {
     // typeName() reads R[B]; verify the source register is intact afterwards.
     var v = 42
     var n = typeName(v)
-    assertEqual(n, "i64")
-    assertEqual(v, 42)
+    expectEqual(n, "i64")
+    expectEqual(v, 42)
 }
 
 @test
 fn test_typeof_in_expression() {
     var s = "hello"
     var result = typeName(s) + ":" + s
-    assertEqual(result, "string:hello")
+    expectEqual(result, "string:hello")
 }
 
 @test
 fn test_type_name_static_type_argument() {
-    assertEqual(typeName<i64>(), "i64")
-    assertEqual(typeName<f64>(), "f64")
-    assertEqual(typeName<u8>(), "u8")
-    assertEqual(typeName<i8>(), "i8")
-    assertEqual(typeName<u64>(), "u64")
-    assertEqual(typeName<f32>(), "f32")
-    assertEqual(typeName<string>(), "string")
-    assertEqual(typeName<Array<i64>>(), "Array<i64>")
-    assertEqual(Type.i64, Type.i64)
-    assertEqual(Type.f64, Type.f64)
-    assertEqual(Type.u8, Type.u8)
+    expectEqual(typeName<i64>(), "i64")
+    expectEqual(typeName<f64>(), "f64")
+    expectEqual(typeName<u8>(), "u8")
+    expectEqual(typeName<i8>(), "i8")
+    expectEqual(typeName<u64>(), "u64")
+    expectEqual(typeName<f32>(), "f32")
+    expectEqual(typeName<string>(), "string")
+    expectEqual(typeName<Array<i64>>(), "Array<i64>")
+    expectEqual(Type.i64, Type.i64)
+    expectEqual(Type.f64, Type.f64)
+    expectEqual(Type.u8, Type.u8)
 }

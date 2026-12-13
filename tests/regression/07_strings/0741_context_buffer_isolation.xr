@@ -38,7 +38,7 @@ fn test_concurrent_concat_isolation() {
     // 验证每个结果都是独立且正确的
     for (var i = 0; i < n; i++) {
         var expected = "worker_" + string(i) + "_part1_part2_end"
-        assertEqual(results[i], expected)
+        expectEqual(results[i], expected)
     }
 }
 
@@ -69,10 +69,10 @@ fn test_long_string_isolation() {
         // 验证长度正确
         var id_str = string(i)
         var expected_len = 40 + 3 + len(id_str) + 1 + 40  // base + "_id" + id + "_" + base
-        assertEqual(len(results[i]), expected_len)
+        expectEqual(len(results[i]), expected_len)
         
         // 验证包含正确的 id
-        assertEqual(results[i].contains("_id" + string(i) + "_"), true)
+        expectEqual(results[i].contains("_id" + string(i) + "_"), true)
     }
 }
 
@@ -104,10 +104,10 @@ fn test_interleaved_concat_isolation() {
     // 验证每个协程的每次迭代结果
     for (var i = 0; i < n; i++) {
         var results = all_results[i]
-        assertEqual(len(results), 10)
+        expectEqual(len(results), 10)
         for (var j = 0; j < 10; j++) {
             var expected = "task" + string(i) + "_iter" + string(j)
-            assertEqual(results[j], expected)
+            expectEqual(results[j], expected)
         }
     }
 }
@@ -144,13 +144,13 @@ fn test_buffer_content_no_leak() {
         var result = results[i]
         
         // 应该包含自己的标记
-        assertEqual(result.contains(my_marker), true)
+        expectEqual(result.contains(my_marker), true)
         
         // 不应该包含其他协程的标记
         for (var j = 0; j < n; j++) {
             if (j != i) {
                 var other_marker = markers[j]
-                assertEqual(result.contains(other_marker), false)
+                expectEqual(result.contains(other_marker), false)
             }
         }
     }
@@ -178,12 +178,12 @@ fn test_main_thread_coro_isolation() {
     var coro_result = await t
     
     // 验证两者独立
-    assertEqual(main_result, "main_thread_result_extended")
-    assertEqual(coro_result, "coro_thread_result")
+    expectEqual(main_result, "main_thread_result_extended")
+    expectEqual(coro_result, "coro_thread_result")
     
     // 确保没有交叉污染
-    assertEqual(main_result.contains("coro"), false)
-    assertEqual(coro_result.contains("main"), false)
+    expectEqual(main_result.contains("coro"), false)
+    expectEqual(coro_result.contains("main"), false)
 }
 
 // ===== 测试6: 高并发压力测试 =====
@@ -216,13 +216,13 @@ fn test_high_concurrency_isolation() {
         // 验证包含所有预期的片段
         for (var j = 0; j < 20; j++) {
             var expected_part = "s" + string(i) + "i" + string(j) + "_"
-            assertEqual(result.contains(expected_part), true)
+            expectEqual(result.contains(expected_part), true)
         }
         
         // 验证不包含其他协程的片段（抽样检查）
         if (i > 0) {
             var other_part = "s" + string(i - 1) + "i0_"
-            assertEqual(result.contains(other_part), false)
+            expectEqual(result.contains(other_part), false)
         }
     }
 }
@@ -256,10 +256,10 @@ fn test_mixed_length_isolation() {
     // 验证每个结果
     for (var i = 0; i < n; i++) {
         if (i % 2 == 0) {
-            assertEqual(results[i], "short_" + string(i))
+            expectEqual(results[i], "short_" + string(i))
         } else {
-            assertEqual(results[i].contains("_long_" + string(i) + "_"), true)
-            assertEqual(len(results[i]) > 100, true)
+            expectEqual(results[i].contains("_long_" + string(i) + "_"), true)
+            expectEqual(len(results[i]) > 100, true)
         }
     }
 }
@@ -296,14 +296,14 @@ fn test_property_random_isolation() {
         var result = results[i]
         
         // 应该以正确的 seed 开头和结尾
-        assertEqual(result.startsWith("[seed" + string(i) + "]_"), true)
-        assertEqual(result.endsWith("[end" + string(i) + "]"), true)
+        expectEqual(result.startsWith("[seed" + string(i) + "]_"), true)
+        expectEqual(result.endsWith("[end" + string(i) + "]"), true)
         
         // 不应该包含其他 seed 的标记
         for (var j = 0; j < n; j++) {
             if (j != i) {
-                assertEqual(result.contains("[seed" + string(j) + "]"), false)
-                assertEqual(result.contains("[end" + string(j) + "]"), false)
+                expectEqual(result.contains("[seed" + string(j) + "]"), false)
+                expectEqual(result.contains("[end" + string(j) + "]"), false)
             }
         }
     }

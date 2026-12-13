@@ -20,16 +20,16 @@ fn test_fixed_layout_struct_return_set_and_eq() {
     var p = make_point()
     p.x = p.x + 2
     var q = CPoint{x: 12, y: 20}
-    assertEqual(p.x, 12)
-    assertEqual(p.y, 20)
-    assert(p == q)
+    expectEqual(p.x, 12)
+    expectEqual(p.y, 20)
+    expect(p == q)
 }
 
 @test
 fn test_fixed_layout_nested_struct_field_access() {
     var b = CBox{p: CPoint{x: 1, y: 2}, tag: 3}
     b.p.x = b.p.x + (b.tag as i32)
-    assertEqual(b.p.x, 4)
-    assertEqual(b.p.y, 2)
-    assertEqual(b.tag, 3)
+    expectEqual(b.p.x, 4)
+    expectEqual(b.p.y, 2)
+    expectEqual(b.tag, 3)
 }

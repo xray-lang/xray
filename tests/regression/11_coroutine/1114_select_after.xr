@@ -13,8 +13,8 @@ fn test_select_after() {
         after 30 => { print("timeout") }
     }
     var elapsed = time.monotonic() - start
-    assert(elapsed >= 20)
-    assert(elapsed < 500)
+    expect(elapsed >= 20)
+    expect(elapsed < 500)
     
     // 当有数据时，不执行 after
     ch.trySend(42)

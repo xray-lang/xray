@@ -66,8 +66,8 @@ struct ExtendedServer {
 fn test_strict_type_alias() {
 
     var p: Point = Point{ x: 10, y: 20 }
-    assertEqual(p.x, 10)
-    assertEqual(p.y, 20)
+    expectEqual(p.x, 10)
+    expectEqual(p.y, 20)
 }
 
 @test
@@ -76,8 +76,8 @@ fn test_strict_type_modify_existing() {
     var p: Point2 = Point2{ x: 1, y: 2 }
     p.x = 100      // 修改已有字段，允许
     p.y = 200
-    assertEqual(p.x, 100)
-    assertEqual(p.y, 200)
+    expectEqual(p.x, 100)
+    expectEqual(p.y, 200)
 }
 
 // ===== spread 构造显式目标 struct =====
@@ -87,10 +87,10 @@ fn test_spread_adds_static_fields() {
 
     var cfg: Config = Config{ port: 8080, host: "localhost" }
     var extended = ExtendedConfig{ ...cfg, timeout: 30, debug: true }
-    assertEqual(extended.port, 8080)
-    assertEqual(extended.host, "localhost")
-    assertEqual(extended.timeout, 30)
-    assertEqual(extended.debug, true)
+    expectEqual(extended.port, 8080)
+    expectEqual(extended.host, "localhost")
+    expectEqual(extended.timeout, 30)
+    expectEqual(extended.debug, true)
 }
 
 @test
@@ -103,10 +103,10 @@ fn test_spread_adds_nested_static_field() {
         status: "running",
         metrics: Metrics{ cpu: 0.5, mem: 0.8 }
     }
-    assertEqual(extended.id, 1)
-    assertEqual(extended.name, "main")
-    assertEqual(extended.status, "running")
-    assertEqual(extended.metrics.cpu, 0.5)
+    expectEqual(extended.id, 1)
+    expectEqual(extended.name, "main")
+    expectEqual(extended.status, "running")
+    expectEqual(extended.metrics.cpu, 0.5)
 }
 
 // ===== 带 const 的只读字段 =====
@@ -116,8 +116,8 @@ fn test_readonly_field() {
 
     var u: User1 = User1{ id: 1, name: "Alice" }
     u.name = "Bob"       // 可修改普通字段
-    assertEqual(u.id, 1)
-    assertEqual(u.name, "Bob")
+    expectEqual(u.id, 1)
+    expectEqual(u.name, "Bob")
 }
 
 // ===== 可选字段 =====
@@ -126,10 +126,10 @@ fn test_readonly_field() {
 fn test_optional_field() {
 
     var p1: Profile1 = Profile1{ name: "Alice" }
-    assertEqual(p1.name, "Alice")
+    expectEqual(p1.name, "Alice")
     
     var p2: Profile1 = Profile1{ name: "Bob", email: "bob@test.com" }
-    assertEqual(p2.email, "bob@test.com")
+    expectEqual(p2.email, "bob@test.com")
 }
 
 // ===== 嵌套类型别名 =====
@@ -143,8 +143,8 @@ fn test_nested_type_alias() {
         name: "Charlie",
         addr: Address{ city: "Beijing", zip: "100000" }
     }
-    assertEqual(p.name, "Charlie")
-    assertEqual(p.addr.city, "Beijing")
+    expectEqual(p.name, "Charlie")
+    expectEqual(p.addr.city, "Beijing")
 }
 
 print("json_type_alias: all tests passed")

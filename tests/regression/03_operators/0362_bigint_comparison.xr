@@ -5,32 +5,32 @@
 fn test_bigint_equality() {
     var a = 1000000000000n
     var c = 1000000000000n
-    assertEqual(a == c, true)
-    assertEqual(a != c, false)
+    expectEqual(a == c, true)
+    expectEqual(a != c, false)
 }
 
 @test
 fn test_bigint_inequality() {
     var a = 1000000000000n
     var b = 2000000000000n
-    assertEqual(a != b, true)
-    assertEqual(a == b, false)
+    expectEqual(a != b, true)
+    expectEqual(a == b, false)
 }
 
 @test
 fn test_bigint_less_than() {
     var a = 1000000000000n
     var b = 2000000000000n
-    assertEqual(a < b, true)
-    assertEqual(b < a, false)
+    expectEqual(a < b, true)
+    expectEqual(b < a, false)
 }
 
 @test
 fn test_bigint_greater_than() {
     var a = 1000000000000n
     var b = 2000000000000n
-    assertEqual(b > a, true)
-    assertEqual(a > b, false)
+    expectEqual(b > a, true)
+    expectEqual(a > b, false)
 }
 
 @test
@@ -38,9 +38,9 @@ fn test_bigint_less_equal() {
     var a = 100n
     var b = 100n
     var c = 200n
-    assertEqual(a <= b, true)
-    assertEqual(a <= c, true)
-    assertEqual(c <= a, false)
+    expectEqual(a <= b, true)
+    expectEqual(a <= c, true)
+    expectEqual(c <= a, false)
 }
 
 @test
@@ -48,24 +48,24 @@ fn test_bigint_greater_equal() {
     var a = 100n
     var b = 100n
     var c = 50n
-    assertEqual(a >= b, true)
-    assertEqual(a >= c, true)
-    assertEqual(c >= a, false)
+    expectEqual(a >= b, true)
+    expectEqual(a >= c, true)
+    expectEqual(c >= a, false)
 }
 
 @test
 fn test_mixed_bigint_int_comparison() {
     var big = 100n
     var small = 50
-    assertEqual(big > small, true)
-    assertEqual(small < big, true)
-    assertEqual(big == 100, true)
-    assertEqual(100 == big, true)
-    assertEqual(big != 99, true)
+    expectEqual(big > small, true)
+    expectEqual(small < big, true)
+    expectEqual(big == 100, true)
+    expectEqual(100 == big, true)
+    expectEqual(big != 99, true)
 }
 
 @test
 fn test_bigint_type_annotation() {
     var x: BigInt = 123n
-    assertEqual(x.toString(), "123")
+    expectEqual(x.toString(), "123")
 }

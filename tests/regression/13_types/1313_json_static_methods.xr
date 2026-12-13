@@ -6,31 +6,31 @@ struct User {
 }
 
 @test
-fn test_parse_and_stringify() {
+fn test_parse_and_stringify() throws(JSON.ParseError | JSON.PathError | JSON.EncodeError) {
     var value = JSON.parseValue("{\"name\":\"Ada\",\"age\":37}")
-    assertEqual(JSON.require<string>(value, ["name"]), "Ada")
-    assertEqual(JSON.stringify(value), "{\"name\":\"Ada\",\"age\":37}")
+    expectEqual(JSON.require<string>(value, ["name"]), "Ada")
+    expectEqual(JSON.stringify(value), "{\"name\":\"Ada\",\"age\":37}")
 }
 
 @test
-fn test_typed_parse_and_value() {
+fn test_typed_parse_and_value() throws(JSON.ParseError | JSON.PathError) {
     var user = JSON.parse<User>("{\"name\":\"Bob\",\"age\":42}")
-    assertEqual(user.name, "Bob")
+    expectEqual(user.name, "Bob")
     var encoded = JSON.value(user)
-    assertEqual(typeName(encoded), "Map")
-    assertEqual(JSON.require<i64>(encoded, ["age"]), 42)
+    expectEqual(typeName(encoded), "Map")
+    expectEqual(JSON.require<i64>(encoded, ["age"]), 42)
 }
 
 @test
 fn test_is_valid_and_parse_failure() {
-    assert(JSON.isValid("42"))
-    assert(JSON.isValid("[1,2]"))
-    assert(!JSON.isValid("not json"))
+    expect(JSON.isValid("42"))
+    expect(JSON.isValid("[1,2]"))
+    expect(!JSON.isValid("not json"))
     var caught = false
     try {
         JSON.parseValue("{broken")
-    } catch panic (e) {
-        caught = true
+    } catch (e: JSON.ParseError) {
+        caught = e == JSON.ParseError.InvalidSyntax
     }
-    assert(caught)
+    expect(caught)
 }

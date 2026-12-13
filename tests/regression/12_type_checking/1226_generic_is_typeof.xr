@@ -24,56 +24,56 @@ class Wrapper<T> {
 fn test_generic_instanceof() {
     // T1: instanceof with generic — generic_origin check
     var b = Box<i64>(42)
-    assert(b is Box)
+    expect(b is Box)
 
     var bs = Box<string>("hello")
-    assert(bs is Box)
+    expect(bs is Box)
 
     // Non-Box should fail
     var w = Wrapper<i64>(1)
-    assert(!(w is Box))
-    assert(w is Wrapper)
+    expect(!(w is Box))
+    expect(w is Wrapper)
 }
 
 @test
 fn test_generic_runtime_behavior() {
     // T2: Generic class values preserve origin and payload behavior.
     var b = Box<i64>(42)
-    assert(b is Box)
-    assertEqual(b.value, 42)
+    expect(b is Box)
+    expectEqual(b.value, 42)
 
     var bs = Box<string>("hello")
-    assert(bs is Box)
-    assertEqual(bs.value, "hello")
+    expect(bs is Box)
+    expectEqual(bs.value, "hello")
 
     // T7: Multiple type parameters
     var p = Pair<i64, string>{first: 1, second: "x"}
-    assert(p is Pair)
-    assertEqual(p.first, 1)
-    assertEqual(p.second, "x")
+    expect(p is Pair)
+    expectEqual(p.first, 1)
+    expectEqual(p.second, "x")
 
     // T8: Non-generic instance
     var plain = Box(99)
-    assert(plain is Box)
-    assertEqual(plain.value, 99)
+    expect(plain is Box)
+    expectEqual(plain.value, 99)
 }
 
 @test
 fn test_struct_generic_is_typeof() {
     // T9: Struct generic `is` + value behavior
     var p1 = Pair<i64, string>{first: 1, second: "x"}
-    assert(p1 is Pair)
-    assertEqual(p1.first, 1)
-    assertEqual(p1.second, "x")
+    expect(p1 is Pair)
+    expectEqual(p1.first, 1)
+    expectEqual(p1.second, "x")
 
     var p2 = Pair<f64, bool>{first: 3.14, second: true}
-    assert(p2 is Pair)
-    assertEqual(p2.first, 3.14)
-    assertEqual(p2.second, true)
+    expect(p2 is Pair)
+    expectEqual(p2.first, 3.14)
+    expectEqual(p2.second, true)
 
     // Non-struct should not match
     var b = Box<i64>(1)
-    assert(!(b is Pair))
+    expect(!(b is Pair))
 }
 
 @test
@@ -84,15 +84,15 @@ fn test_rep_sharing_correctness() {
     var ws = Wrapper<string>("hello")
     var wi = Wrapper<i64>(42)
 
-    assertEqual(ws.value, "hello")
-    assertEqual(wi.value, 42)
+    expectEqual(ws.value, "hello")
+    expectEqual(wi.value, 42)
 
     // Both should be Wrapper via generic_origin
-    assert(ws is Wrapper)
-    assert(wi is Wrapper)
+    expect(ws is Wrapper)
+    expect(wi is Wrapper)
 
     // Different instantiations must not be confused
     var b = Box<i64>(1)
-    assert(!(b is Wrapper))
-    assert(!(ws is Box))
+    expect(!(b is Wrapper))
+    expect(!(ws is Box))
 }

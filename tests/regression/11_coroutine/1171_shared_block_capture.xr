@@ -6,6 +6,6 @@ fn test_shared_block_capture() {
         return payload.load()
     }()
 
-    assertEqual(await t, 4)
-    assertEqual(payload.load(), 4)
+    expectEqual(await t, 4)
+    expectEqual(payload.load(), 4)
 }

@@ -1,9 +1,20 @@
 // Test TaskResult failure/success status
 // Author: xingleixu@gmail.com
 
-fn bad() -> i64 {
-    var x = 1 / 0
-    return x
+enum TaskError { Failed }
+
+fn bad() throws(TaskError) -> i64 {
+    throw TaskError.Failed
+}
+
+fn divide(zero: i64) -> i64 {
+    return 1 / zero
+}
+
+@test(panics: "E0420")
+fn test_task_panic_ends_process() {
+    var task = go divide(0)
+    task.awaitResult()
 }
 
 fn good() -> i64 {
@@ -15,19 +26,25 @@ fn test_main() {
     // Error task
     var t1 = go bad()
     var r1 = t1.awaitResult()
-    print("t1.done:", t1.done)
-    print("t1.failed:", match (r1) {
-        TaskResult.Failed { error: _ } => true,
+    print("t1.done:", t1.poll() != null)
+    var failed = match (r1) {
+        TaskResult.Error { error } => error == TaskError.Failed,
         _ => false,
-    })
+    }
+    print("t1.failed:", failed)
+    expect(t1.poll() != null)
+    expect(failed)
 
     // Good task
     var t2 = go good()
     var r = t2.awaitResult()
-    print("t2.done:", t2.done)
-    print("t2.result:", match (r) {
+    print("t2.done:", t2.poll() != null)
+    var result = match (r) {
         TaskResult.Success { value: v } => v,
         _ => -1,
-    })
+    }
+    print("t2.result:", result)
+    expect(t2.poll() != null)
+    expectEqual(result, 42)
 }
 

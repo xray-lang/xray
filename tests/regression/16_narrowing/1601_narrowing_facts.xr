@@ -8,9 +8,9 @@
 fn test_n4_null_inequality() {
     var a: string? = "abc"
     if (a != null) {
-        assertEqual(len(a), 3)
+        expectEqual(len(a), 3)
     } else {
-        assert(false)
+        expect(false)
     }
 }
 
@@ -18,9 +18,9 @@ fn test_n4_null_inequality() {
 fn test_n4_null_equality_else() {
     var a: string? = "abcd"
     if (a == null) {
-        assert(false)
+        expect(false)
     } else {
-        assertEqual(len(a), 4)
+        expectEqual(len(a), 4)
     }
 }
 
@@ -28,7 +28,7 @@ fn test_n4_null_equality_else() {
 fn test_n4_null_literal_on_left() {
     var a: string? = "xy"
     if (null != a) {
-        assertEqual(len(a), 2)
+        expectEqual(len(a), 2)
     }
 }
 
@@ -36,7 +36,7 @@ fn test_n4_null_literal_on_left() {
 fn test_n4_explicit_presence() {
     var a: string? = "hello"
     if (a != null) {
-        assertEqual(len(a), 5)
+        expectEqual(len(a), 5)
     }
 }
 
@@ -44,7 +44,7 @@ fn test_n4_explicit_presence() {
 fn test_n4_negation_of_group() {
     var a: string? = "hey"
     if (!(a == null)) {
-        assertEqual(len(a), 3)
+        expectEqual(len(a), 3)
     }
 }
 
@@ -52,7 +52,7 @@ fn test_n4_negation_of_group() {
 fn test_n4_double_negation() {
     var a: string? = "hey"
     if (!!(a != null)) {
-        assertEqual(len(a), 3)
+        expectEqual(len(a), 3)
     }
 }
 
@@ -60,7 +60,7 @@ fn test_n4_double_negation() {
 fn test_n4_grouping_is_transparent() {
     var a: string? = "abcd"
     if ((a != null)) {
-        assertEqual(len(a), 4)
+        expectEqual(len(a), 4)
     }
 }
 
@@ -68,9 +68,9 @@ fn test_n4_grouping_is_transparent() {
 fn test_n4_typeof_equality() {
     var v: i64 | string = 7
     if (typeOf(v) == Type.i64) {
-        assertEqual(v + 1, 8)
+        expectEqual(v + 1, 8)
     } else {
-        assert(false)
+        expect(false)
     }
 }
 
@@ -79,20 +79,20 @@ fn test_n4_typeof_equality() {
 @test
 fn test_n5_and_inherits_left_fact() {
     var a: string? = "abc"
-    assertEqual(a != null && len(a) == 3, true)
+    expectEqual(a != null && len(a) == 3, true)
 }
 
 @test
 fn test_n5_or_inherits_negated_left_fact() {
     var a: string? = null
-    assertEqual(a == null || len(a) == 3, true)
+    expectEqual(a == null || len(a) == 3, true)
 }
 
 @test
 fn test_n5_and_chain_of_three() {
     var a: string? = "abc"
     var b: string? = "de"
-    assertEqual(a != null && b != null && len(a) + len(b) == 5, true)
+    expectEqual(a != null && b != null && len(a) + len(b) == 5, true)
 }
 
 // ===== N-6: `is` narrows both directions =====
@@ -101,9 +101,9 @@ fn test_n5_and_chain_of_three() {
 fn test_n6_is_primitive_true_branch() {
     var v: i64 | string = "hello"
     if (v is string) {
-        assertEqual(len(v), 5)
+        expectEqual(len(v), 5)
     } else {
-        assert(false)
+        expect(false)
     }
 }
 
@@ -111,9 +111,9 @@ fn test_n6_is_primitive_true_branch() {
 fn test_n6_is_primitive_false_branch() {
     var v: i64 | string = "hello"
     if (v is i64) {
-        assert(false)
+        expect(false)
     } else {
-        assertEqual(len(v), 5)
+        expectEqual(len(v), 5)
     }
 }
 
@@ -121,9 +121,9 @@ fn test_n6_is_primitive_false_branch() {
 fn test_n6_is_negated() {
     var v: i64 | string = "abcd"
     if (!(v is i64)) {
-        assertEqual(len(v), 4)
+        expectEqual(len(v), 4)
     } else {
-        assert(false)
+        expect(false)
     }
 }
 
@@ -131,9 +131,9 @@ fn test_n6_is_negated() {
 fn test_n6_is_nullable_receiver() {
     var a: string? = "abc"
     if (a is string) {
-        assertEqual(len(a), 3)
+        expectEqual(len(a), 3)
     } else {
-        assert(false)
+        expect(false)
     }
 }
 
@@ -141,9 +141,9 @@ fn test_n6_is_nullable_receiver() {
 fn test_n6_is_null_is_a_null_check() {
     var a: string? = "abc"
     if (a is null) {
-        assert(false)
+        expect(false)
     } else {
-        assertEqual(len(a), 3)
+        expectEqual(len(a), 3)
     }
 }
 
@@ -169,8 +169,8 @@ fn n6_describe(a: N6Animal) -> string {
 
 @test
 fn test_n6_is_downcasts_to_subclass() {
-    assertEqual(n6_describe(N6Dog("rex", "husky")), "husky")
-    assertEqual(n6_describe(N6Animal("cat")), "cat")
+    expectEqual(n6_describe(N6Dog("rex", "husky")), "husky")
+    expectEqual(n6_describe(N6Animal("cat")), "cat")
 }
 
 // ===== N-11.1: every function body owns its flow graph =====
@@ -194,8 +194,8 @@ class N11Holder {
 
 @test
 fn test_n11_1_narrowing_works_inside_methods() {
-    assertEqual(N11Holder("abcd").show(), 4)
-    assertEqual(N11Holder(null).show(), 0)
+    expectEqual(N11Holder("abcd").show(), 4)
+    expectEqual(N11Holder(null).show(), 0)
 }
 
 // ===== N-7: where facts apply =====
@@ -203,9 +203,9 @@ fn test_n11_1_narrowing_works_inside_methods() {
 @test
 fn test_n7_ternary_arms() {
     var a: string? = "abcde"
-    assertEqual(a != null ? len(a) : 0, 5)
+    expectEqual(a != null ? len(a) : 0, 5)
     var b: string? = null
-    assertEqual(b != null ? len(b) : -1, -1)
+    expectEqual(b != null ? len(b) : -1, -1)
 }
 
 @test
@@ -216,7 +216,7 @@ fn test_n7_while_condition() {
         seen = seen + len(cur)
         cur = null
     }
-    assertEqual(seen, 3)
+    expectEqual(seen, 3)
 }
 
 @test
@@ -226,28 +226,28 @@ fn test_n7_for_condition() {
     for (var i = 0; i < 3 && a != null; i++) {
         total = total + len(a)
     }
-    assertEqual(total, 6)
+    expectEqual(total, 6)
 }
 
 @test
 fn test_n7_assert_builtin_injects_fact() {
     var a: string? = "abcd"
     assert(a != null)
-    assertEqual(len(a), 4)
+    expectEqual(len(a), 4)
 }
 
 @test
 fn test_n7_assert_injects_fact() {
     var a: string? = "ab"
     assert(a != null)
-    assertEqual(len(a), 2)
+    expectEqual(len(a), 2)
 }
 
 @test
 fn test_n7_assert_negated_condition_injects_fact() {
     var a: string? = "abc"
     assert(!(a == null))
-    assertEqual(len(a), 3)
+    expectEqual(len(a), 3)
 }
 
 // ===== N-8: early exit =====
@@ -259,8 +259,8 @@ fn n8_len_or_zero(s: string?) -> i64 {
 
 @test
 fn test_n8_early_return() {
-    assertEqual(n8_len_or_zero("abc"), 3)
-    assertEqual(n8_len_or_zero(null), 0)
+    expectEqual(n8_len_or_zero("abc"), 3)
+    expectEqual(n8_len_or_zero(null), 0)
 }
 
 fn n8_first_len(items: Array<string?>) -> i64 {
@@ -274,7 +274,7 @@ fn n8_first_len(items: Array<string?>) -> i64 {
 
 @test
 fn test_n8_continue_narrows_rest_of_body() {
-    assertEqual(n8_first_len(["ab", null, "cde"]), 5)
+    expectEqual(n8_first_len(["ab", null, "cde"]), 5)
 }
 
 // ===== N-11: invalidation =====
@@ -283,9 +283,9 @@ fn test_n8_continue_narrows_rest_of_body() {
 fn test_n11_reassignment_renarrows() {
     var a: string? = "abc"
     if (a != null) {
-        assertEqual(len(a), 3)
+        expectEqual(len(a), 3)
         a = "de"
-        assertEqual(len(a), 2)
+        expectEqual(len(a), 2)
     }
 }
 
@@ -294,13 +294,13 @@ fn test_n11_call_does_not_invalidate() {
     var a: string? = "abc"
     if (a != null) {
         noop()
-        assertEqual(len(a), 3)
+        expectEqual(len(a), 3)
     }
 }
 
-fn noop() {
+fn noop() throws(TestFailure) {
     var unused = 1
-    assertEqual(unused, 1)
+    expectEqual(unused, 1)
 }
 
 // ===== N-12: null-unsafe uses and their exceptions =====
@@ -310,19 +310,19 @@ fn test_n12_string_concatenation_accepts_null() {
     // §2.5 defines a null operand of string concatenation as "null", so the
     // N-12 arithmetic rule does not apply to it.
     var missing: string? = null
-    assertEqual("value: " + missing, "value: null")
+    expectEqual("value: " + missing, "value: null")
     // A null operand keeps rendering as "null" further along a chain, but only
     // where the operand is a string?. Mixed-operand concatenation was rejected
     // outright, so bool and a bare null literal no longer join a string here.
     var absent: string? = null
-    assertEqual("a" + string(1) + absent, "a1null")
+    expectEqual("a" + string(1) + absent, "a1null")
 }
 
 @test
 fn test_n12_equality_with_null_is_allowed() {
     var a: string? = null
-    assertEqual(a == null, true)
-    assertEqual(a != null, false)
+    expectEqual(a == null, true)
+    expectEqual(a != null, false)
 }
 
 // ===== N-13: unwrapping =====
@@ -331,11 +331,11 @@ fn test_n12_equality_with_null_is_allowed() {
 fn test_n13_force_unwrap() {
     var a: string? = "abc"
     var s: string = a!
-    assertEqual(len(s), 3)
+    expectEqual(len(s), 3)
 }
 
 @test
 fn test_n13_coalesce() {
     var a: string? = null
-    assertEqual(a ?? "fallback", "fallback")
+    expectEqual(a ?? "fallback", "fallback")
 }

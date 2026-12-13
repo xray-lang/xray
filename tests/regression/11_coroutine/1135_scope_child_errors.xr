@@ -1,16 +1,16 @@
-// A plain `scope` is a wait barrier: child failures do not cancel siblings,
-// and callers observe outcomes through explicit task handles.
+// Isolated children finish before errors are reported as a group.
+// An explicit handle still exposes its individual error or cancellation.
 
 import time
 
 enum SvErr { Msg { message: string } }
 
-fn ok_report(ch: Channel<i64>, value: i64) -> i64 {
+fn ok_report(ch: Sender<i64>, value: i64) -> i64 {
     ch.send(value)
     return value
 }
 
-fn fail_report(ch: Channel<i64>, value: i64) -> i64 {
+fn fail_report(ch: Sender<i64>, value: i64) throws(SvErr) -> i64 {
     ch.send(value)
     throw SvErr.Msg { message: "error_" + string(value) }
     return 0
@@ -21,7 +21,7 @@ fn slow() -> i64 {
     return 7
 }
 
-fn recv_sum(ch: Channel<i64>, count: i64) -> i64 {
+fn recv_sum(ch: Receiver<i64>, count: i64) -> i64 {
     var sum = 0
     for (var i = 0; i < count; i++) {
         match (ch.recv()) {
@@ -32,39 +32,52 @@ fn recv_sum(ch: Channel<i64>, count: i64) -> i64 {
     return sum
 }
 
-fn test_scope_waits_for_success_and_failure() {
-    const ch = Channel<i64>(3)
-    scope {
-        go ok_report(ch, 1)
-        go fail_report(ch, 10)
-        go ok_report(ch, 100)
-    }
-    assertEqual(recv_sum(ch, 3), 111)
-    ch.close()
-}
-
-fn test_explicit_task_handle_observes_failure() {
-    const ch = Channel<i64>(1)
-    scope {
-        var task = go fail_report(ch, 5)
-        var result = task.awaitResult()
-        match (result) {
-            TaskResult.Failed { error: _ } => {},
-            _ => { assert(false, "failed task should be observed through TaskResult") },
+fn test_scope_waits_for_success_and_failure() throws(TestFailure) {
+    const (tx, rx) = Channel<i64>(3)
+    var reported = false
+    try {
+        scope(isolated) {
+            go ok_report(tx, 1)
+            go fail_report(tx, 10)
+            go ok_report(tx, 100)
         }
+    } catch (errors) {
+        reported = true
     }
-    assertEqual(recv_sum(ch, 1), 5)
-    ch.close()
+    tx.close()
+    expect(reported)
+    expectEqual(recv_sum(rx, 3), 111)
 }
 
-fn test_cancelled_child_is_local_to_scope() {
+fn test_explicit_task_handle_observes_failure() throws(TestFailure) {
+    const (tx, rx) = Channel<i64>(1)
+    var observed = false
+    var reported = false
+    try {
+        scope(isolated) {
+            var task = go fail_report(tx, 5)
+            observed = match (task.awaitResult()) {
+                TaskResult.Error { error: _ } => true,
+                _ => false,
+            }
+        }
+    } catch (errors) {
+        reported = true
+    }
+    tx.close()
+    expect(observed)
+    expect(reported)
+    expectEqual(recv_sum(rx, 1), 5)
+}
+
+fn test_cancelled_child_is_local_to_scope() throws(TestFailure) {
     scope {
         var task = go slow()
         task.cancel()
         var result = task.awaitResult()
         match (result) {
             TaskResult.Cancelled => {},
-            _ => { assert(false, "cancelled task should report TaskResult.Cancelled") },
+            _ => { expect(false, "cancelled task should report TaskResult.Cancelled") },
         }
     }
 }

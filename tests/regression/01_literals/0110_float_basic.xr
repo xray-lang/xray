@@ -4,59 +4,59 @@
 // ===== 正常路径 =====
 @test
 fn test_simple_floats() {
-    assertEqual(1, 1)
-    assertEqual(3.14, 3.14)
-    assertEqual(2.5, 2.5)
+    expectEqual(1, 1)
+    expectEqual(3.14, 3.14)
+    expectEqual(2.5, 2.5)
 }
 
 @test
 fn test_zero_float() {
-    assertEqual(0, 0)
+    expectEqual(0, 0)
     var x = 0
-    assertEqual(x, 0)
+    expectEqual(x, 0)
 }
 
 @test
 fn test_negative_floats() {
-    assertEqual(-1.5, -1.5)
-    assertEqual(-3.14, -3.14)
-    assertEqual(-0.001, -0.001)
+    expectEqual(-1.5, -1.5)
+    expectEqual(-3.14, -3.14)
+    expectEqual(-0.001, -0.001)
 }
 
 // ===== 科学计数法 =====
 @test
 fn test_scientific_notation() {
-    assertEqual(1000, 1000)
-    assertEqual(150, 150)
-    assertEqual(0.25, 0.25)
-    assertEqual(1e+06, 1e+06)
+    expectEqual(1000, 1000)
+    expectEqual(150, 150)
+    expectEqual(0.25, 0.25)
+    expectEqual(1e+06, 1e+06)
 }
 
 @test
 fn test_scientific_negative_exponent() {
-    assertEqual(0.001, 0.001)
-    assertEqual(0.05, 0.05)
+    expectEqual(0.001, 0.001)
+    expectEqual(0.05, 0.05)
 }
 
 // ===== 下划线分隔符 =====
 @test
 fn test_float_underscore() {
-    assertEqual(1000.5, 1000.5)
-    assertEqual(3.14159, 3.14159)
+    expectEqual(1000.5, 1000.5)
+    expectEqual(3.14159, 3.14159)
 }
 
 // ===== 边界条件 =====
 @test
 fn test_small_decimals() {
-    assertEqual(0.1 > 0, true)
-    assertEqual(0.01 > 0, true)
-    assertEqual(0.001 > 0, true)
+    expectEqual(0.1 > 0, true)
+    expectEqual(0.01 > 0, true)
+    expectEqual(0.001 > 0, true)
 }
 
 @test
 fn test_leading_zero() {
-    assertEqual(0.5, 0.5)
-    assertEqual(0.123, 0.123)
+    expectEqual(0.5, 0.5)
+    expectEqual(0.123, 0.123)
 }
 
 // ===== 精度测试 =====
@@ -64,6 +64,6 @@ fn test_leading_zero() {
 fn test_float_comparison() {
     // IEEE 754 精度问题：0.1 + 0.2 != 0.3
     var sum = 0.1 + 0.2
-    assertEqual(sum > 0.29, true)
-    assertEqual(sum < 0.31, true)
+    expectEqual(sum > 0.29, true)
+    expectEqual(sum < 0.31, true)
 }

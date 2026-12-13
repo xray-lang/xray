@@ -9,42 +9,42 @@ fn isServerError(status: i64) -> bool { return status >= 500 && status < 600 }
 
 @test
 fn test_2xx_success() {
-    assert(isSuccess(200))
-    assert(isSuccess(201))
-    assert(isSuccess(204))
-    assert(!isSuccess(199))
-    assert(!isSuccess(300))
+    expect(isSuccess(200))
+    expect(isSuccess(201))
+    expect(isSuccess(204))
+    expect(!isSuccess(199))
+    expect(!isSuccess(300))
 }
 
 @test
 fn test_3xx_redirect() {
-    assert(isRedirect(301))
-    assert(isRedirect(302))
-    assert(isRedirect(304))
-    assert(isRedirect(307))
-    assert(!isRedirect(299))
-    assert(!isRedirect(400))
+    expect(isRedirect(301))
+    expect(isRedirect(302))
+    expect(isRedirect(304))
+    expect(isRedirect(307))
+    expect(!isRedirect(299))
+    expect(!isRedirect(400))
 }
 
 @test
 fn test_4xx_client_error() {
-    assert(isClientError(400))
-    assert(isClientError(401))
-    assert(isClientError(403))
-    assert(isClientError(404))
-    assert(isClientError(429))
-    assert(!isClientError(399))
-    assert(!isClientError(500))
+    expect(isClientError(400))
+    expect(isClientError(401))
+    expect(isClientError(403))
+    expect(isClientError(404))
+    expect(isClientError(429))
+    expect(!isClientError(399))
+    expect(!isClientError(500))
 }
 
 @test
 fn test_5xx_server_error() {
-    assert(isServerError(500))
-    assert(isServerError(502))
-    assert(isServerError(503))
-    assert(isServerError(504))
-    assert(!isServerError(499))
-    assert(!isServerError(600))
+    expect(isServerError(500))
+    expect(isServerError(502))
+    expect(isServerError(503))
+    expect(isServerError(504))
+    expect(!isServerError(499))
+    expect(!isServerError(600))
 }
 
 print("All http status code tests passed")

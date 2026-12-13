@@ -43,9 +43,9 @@ fn test_triple_chain_map() {
         return x * x
     })
     // [9, 25, 49, 81, 121]
-    assertEqual(len(result), 5)
-    assertEqual(result[0], 9)
-    assertEqual(result[4], 121)
+    expectEqual(len(result), 5)
+    expectEqual(result[0], 9)
+    expectEqual(result[4], 121)
 }
 
 @test
@@ -61,9 +61,9 @@ fn test_quad_chain_mixed() {
         return x / 6
     })
     // [2, 3, 4, 5]
-    assertEqual(len(result), 4)
-    assertEqual(result[0], 2)
-    assertEqual(result[3], 5)
+    expectEqual(len(result), 4)
+    expectEqual(result[0], 2)
+    expectEqual(result[3], 5)
 }
 
 @test
@@ -81,7 +81,7 @@ fn test_five_level_chain() {
         return a + b
     }, 0)
     // 12
-    assertEqual(result, 12)
+    expectEqual(result, 12)
 }
 
 // ===== Nested Array Operations =====
@@ -93,10 +93,10 @@ fn test_map_over_nested_array() {
             return x * 2
         })
     })
-    assertEqual(len(doubled), 3)
-    assertEqual(doubled[0][0], 2)
-    assertEqual(doubled[0][1], 4)
-    assertEqual(doubled[2][1], 12)
+    expectEqual(len(doubled), 3)
+    expectEqual(doubled[0][0], 2)
+    expectEqual(doubled[0][1], 4)
+    expectEqual(doubled[2][1], 12)
 }
 
 @test
@@ -110,10 +110,10 @@ fn test_filter_then_map_nested() {
         })
     })
     // [[4,6], [8]]
-    assertEqual(len(result), 2)
-    assertEqual(len(result[0]), 2)
-    assertEqual(result[0][0], 4)
-    assertEqual(result[1][0], 8)
+    expectEqual(len(result), 2)
+    expectEqual(len(result[0]), 2)
+    expectEqual(result[0][0], 4)
+    expectEqual(result[1][0], 8)
 }
 
 @test
@@ -126,9 +126,9 @@ fn test_triple_nested_map() {
             })
         })
     })
-    assertEqual(result[0][0][0], 10)
-    assertEqual(result[0][1][1], 40)
-    assertEqual(result[1][1][1], 80)
+    expectEqual(result[0][0][0], 10)
+    expectEqual(result[0][1][1], 40)
+    expectEqual(result[1][1][1], 80)
 }
 
 @test
@@ -139,14 +139,14 @@ fn test_nested_reduce() {
             return a + b
         }, 0)
     })
-    assertEqual(len(rowSums), 3)
-    assertEqual(rowSums[0], 6)
-    assertEqual(rowSums[1], 15)
-    assertEqual(rowSums[2], 24)
+    expectEqual(len(rowSums), 3)
+    expectEqual(rowSums[0], 6)
+    expectEqual(rowSums[1], 15)
+    expectEqual(rowSums[2], 24)
     var total = rowSums.reduce(fn(a, b) {
         return a + b
     }, 0)
-    assertEqual(total, 45)
+    expectEqual(total, 45)
 }
 
 @test
@@ -156,9 +156,9 @@ fn test_flatten_with_reduce() {
     var flat = nested.reduce(fn(acc, arr) {
         return acc.concat(arr)
     }, seed)
-    assertEqual(len(flat), 6)
-    assertEqual(flat[0], 1)
-    assertEqual(flat[5], 6)
+    expectEqual(len(flat), 6)
+    expectEqual(flat[0], 1)
+    expectEqual(flat[5], 6)
 }
 
 // ===== Complex Type Transformations =====
@@ -171,9 +171,9 @@ fn test_map_to_objects_then_filter() {
     var filtered = objects.filter(fn(obj) {
         return obj.doubled > 4
     })
-    assertEqual(len(filtered), 3)
-    assertEqual(filtered[0].value, 3)
-    assertEqual(filtered[0].doubled, 6)
+    expectEqual(len(filtered), 3)
+    expectEqual(filtered[0].value, 3)
+    expectEqual(filtered[0].doubled, 6)
 }
 
 @test
@@ -187,9 +187,9 @@ fn test_chain_with_type_change() {
         return len.toString()
     })
     // ["5", "6", "6"]
-    assertEqual(len(result), 3)
-    assertEqual(result[0], "5")
-    assertEqual(result[1], "6")
+    expectEqual(len(result), 3)
+    expectEqual(result[0], "5")
+    expectEqual(result[1], "6")
 }
 
 @test
@@ -201,9 +201,9 @@ fn test_reduce_to_map() {
         next.set(pair[0], pair[1])
         return next
     }, seed)
-    assertEqual(obj.get("a"), 1)
-    assertEqual(obj.get("b"), 2)
-    assertEqual(obj.get("c"), 3)
+    expectEqual(obj.get("a"), 1)
+    expectEqual(obj.get("b"), 2)
+    expectEqual(obj.get("c"), 3)
 }
 
 // ===== Higher-Order Functions with Closures =====
@@ -214,8 +214,8 @@ fn test_map_with_closure_capture() {
     var result = arr.map(fn(x) {
         return x * multiplier
     })
-    assertEqual(result[0], 10)
-    assertEqual(result[4], 50)
+    expectEqual(result[0], 10)
+    expectEqual(result[4], 50)
 }
 
 @test
@@ -228,8 +228,8 @@ fn test_nested_closure_capture() {
             return base + offset + x
         })
     })
-    assertEqual(result[0][0], 111)
-    assertEqual(result[1][1], 114)
+    expectEqual(result[0][0], 111)
+    expectEqual(result[1][1], 114)
 }
 
 @test
@@ -240,8 +240,8 @@ fn test_filter_with_external_predicate() {
         return x > threshold
     }
     var result = arr.filter(isAboveThreshold)
-    assertEqual(len(result), 2)
-    assertEqual(result[0], 7)
+    expectEqual(len(result), 2)
+    expectEqual(result[0], 7)
 }
 
 // ===== Combining Multiple Array Operations =====
@@ -258,9 +258,9 @@ fn test_parallel_operations_then_combine() {
     for (var i = 0; i < len(arr); i++) {
         combined.push(doubled[i] + tripled[i])
     }
-    assertEqual(combined[0], 5)
+    expectEqual(combined[0], 5)
     // 2 + 3
-    assertEqual(combined[4], 25)
+    expectEqual(combined[4], 25)
 }
 
 @test
@@ -271,7 +271,7 @@ fn test_zip_with_reduce() {
     var dotProduct = indices.reduce(fn(sum, i) {
         return sum + a[i] * b[i]
     }, 0)
-    assertEqual(dotProduct, 32)
+    expectEqual(dotProduct, 32)
 }
 
 // ===== every/some with Complex Predicates =====
@@ -283,13 +283,13 @@ fn test_every_with_nested_check() {
             return x > 0
         })
     })
-    assertEqual(allPositive, true)
+    expectEqual(allPositive, true)
     var allEven = matrix.every(fn(row) {
         return row.every(fn(x) {
             return x % 2 == 0
         })
     })
-    assertEqual(allEven, false)
+    expectEqual(allEven, false)
 }
 
 @test
@@ -300,7 +300,7 @@ fn test_some_with_nested_check() {
             return x % 2 == 0
         })
     })
-    assertEqual(hasEvenRow, true)
+    expectEqual(hasEvenRow, true)
 }
 
 @test
@@ -311,7 +311,7 @@ fn test_find_with_complex_predicate() {
             return s >= 90
         })
     })
-    assertEqual(highAchiever!.name, "Carol")
+    expectEqual(highAchiever!.name, "Carol")
 }
 
 // ===== Function Composition with Higher-Order Functions =====
@@ -337,9 +337,9 @@ fn test_compose_transformations() {
     // double: [2, 4, 6]
     // addOne: [3, 5, 7]
     // square: [9, 25, 49]
-    assertEqual(result[0], 9)
-    assertEqual(result[1], 25)
-    assertEqual(result[2], 49)
+    expectEqual(result[0], 9)
+    expectEqual(result[1], 25)
+    expectEqual(result[2], 49)
 }
 
 @test
@@ -362,9 +362,9 @@ fn test_pipeline_of_operations() {
     for (op in operations) {
         result = op(result)
     }
-    assertEqual(len(result), 2)
-    assertEqual(result[0], 30)
-    assertEqual(result[1], 40)
+    expectEqual(len(result), 2)
+    expectEqual(result[0], 30)
+    expectEqual(result[1], 40)
 }
 
 // ===== Edge Cases with Empty and Single Element =====
@@ -378,7 +378,7 @@ fn test_chain_with_empty_intermediate() {
     }).reduce(fn(a, b) {
         return a + b
     }, 0)
-    assertEqual(result, 0)
+    expectEqual(result, 0)
 }
 
 @test
@@ -391,8 +391,8 @@ fn test_chain_with_single_element() {
     }).map(fn(x) {
         return x.toString()
     })
-    assertEqual(len(result), 1)
-    assertEqual(result[0], "84")
+    expectEqual(len(result), 1)
+    expectEqual(result[0], "84")
 }
 
 // ===== forEach with Side Effects =====
@@ -405,7 +405,7 @@ fn test_nested_foreach() {
             sum += x
         })
     })
-    assertEqual(sum, 21)
+    expectEqual(sum, 21)
 }
 
 @test
@@ -417,9 +417,9 @@ fn test_foreach_with_index_simulation() {
         indexed.push(IndexedValue{ index: idx, value: item })
         idx++
     })
-    assertEqual(indexed[0].index, 0)
-    assertEqual(indexed[0].value, "a")
-    assertEqual(indexed[2].index, 2)
+    expectEqual(indexed[0].index, 0)
+    expectEqual(indexed[0].value, "a")
+    expectEqual(indexed[2].index, 2)
 }
 
 // ===== Complex Data Transformations =====
@@ -432,9 +432,9 @@ fn test_group_by_simulation() {
     var vegetables = items.filter(fn(item) {
         return item.category == "vegetable"
     })
-    assertEqual(len(fruits), 2)
-    assertEqual(len(vegetables), 2)
-    assertEqual(fruits[0].name, "apple")
+    expectEqual(len(fruits), 2)
+    expectEqual(len(vegetables), 2)
+    expectEqual(fruits[0].name, "apple")
 }
 
 @test
@@ -448,9 +448,9 @@ fn test_unique_via_reduce() {
         seen.add(x)
         return true
     })
-    assertEqual(len(unique), 4)
-    assertEqual(unique[0], 1)
-    assertEqual(unique[3], 4)
+    expectEqual(len(unique), 4)
+    expectEqual(unique[0], 1)
+    expectEqual(unique[3], 4)
 }
 
 @test
@@ -462,9 +462,9 @@ fn test_count_by_reduce() {
         next.set(word, (next.get(word) ?? 0) + 1)
         return next
     }, seed)
-    assertEqual(counts.get("apple"), 3)
-    assertEqual(counts.get("banana"), 2)
-    assertEqual(counts.get("cherry"), 1)
+    expectEqual(counts.get("apple"), 3)
+    expectEqual(counts.get("banana"), 2)
+    expectEqual(counts.get("cherry"), 1)
 }
 
 // ===== Return Type Inference Through Chains =====
@@ -478,8 +478,8 @@ fn test_mixed_return_types() {
         return len(s)
     })
     // [1, 2, 3]
-    assertEqual(lengths[0], 1)
-    assertEqual(lengths[2], 3)
+    expectEqual(lengths[0], 1)
+    expectEqual(lengths[2], 3)
 }
 
 @test
@@ -491,8 +491,8 @@ fn test_boolean_chain() {
         return b
     })
     // [true, true]
-    assertEqual(len(bools), 2)
-    assertEqual(bools[0], true)
+    expectEqual(len(bools), 2)
+    expectEqual(bools[0], true)
 }
 
 // ===== Deeply Nested with Multiple Types =====
@@ -510,9 +510,9 @@ fn test_complex_data_pipeline() {
     }).map(fn(user) {
         return user.name
     })
-    assertEqual(len(highSpenders), 2)
-    assertEqual(highSpenders[0], "Alice")
-    assertEqual(highSpenders[1], "Carol")
+    expectEqual(len(highSpenders), 2)
+    expectEqual(highSpenders[0], "Alice")
+    expectEqual(highSpenders[1], "Carol")
 }
 
 @test
@@ -524,11 +524,11 @@ fn test_matrix_operations() {
             return sum + row[col]
         }, 0)
     })
-    assertEqual(colSums[0], 12)
+    expectEqual(colSums[0], 12)
     // 1+4+7
-    assertEqual(colSums[1], 15)
+    expectEqual(colSums[1], 15)
     // 2+5+8
-    assertEqual(colSums[2], 18)
+    expectEqual(colSums[2], 18)
 }
 
 @test
@@ -540,5 +540,5 @@ fn test_findIndex_chain() {
             return a + b
         }, 0) > 10
     })
-    assertEqual(idx, 2)
+    expectEqual(idx, 2)
 }

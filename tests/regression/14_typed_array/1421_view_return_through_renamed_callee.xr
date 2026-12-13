@@ -20,7 +20,7 @@ fn test_view_return_provenance_survives_named_callee() {
     var owner = [1, 2, 3, 4]
     var view: Slice<i64> = owner[1:3]
     var out: Slice<i64> = viewOf(view)
-    assertEqual(out[0], 2)
-    assertEqual(out[1], 3)
-    assertEqual(len(out), 2)
+    expectEqual(out[0], 2)
+    expectEqual(out[1], 3)
+    expectEqual(len(out), 2)
 }

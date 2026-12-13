@@ -26,23 +26,23 @@ fn test_struct_value_semantics() {
     var a = Point{x: 1.0, y: 2.0}
     var b = a
     b.x = 99.0
-    assert(a.x == 1.0)
-    assert(a.y == 2.0)
-    assert(b.x == 99.0)
-    assert(b.y == 2.0)
+    expect(a.x == 1.0)
+    expect(a.y == 2.0)
+    expect(b.x == 99.0)
+    expect(b.y == 2.0)
 
     // === Reassignment also copies ===
     var c = Point{x: 10.0, y: 20.0}
     var d = Point{x: 0.0, y: 0.0}
     d = c
     d.x = 999.0
-    assert(c.x == 10.0)
-    assert(d.x == 999.0)
+    expect(c.x == 10.0)
+    expect(d.x == 999.0)
 
     // === Struct literal assignment (fresh object, no extra copy) ===
     var e = Point{x: 5.0, y: 6.0}
-    assert(e.x == 5.0)
-    assert(e.y == 6.0)
+    expect(e.x == 5.0)
+    expect(e.y == 6.0)
 
     // === Multiple copies are independent ===
     var src = Point{x: 42.0, y: 0.0}
@@ -52,34 +52,34 @@ fn test_struct_value_semantics() {
     c1.x = 1.0
     c2.x = 2.0
     c3.x = 3.0
-    assert(src.x == 42.0)
-    assert(c1.x == 1.0)
-    assert(c2.x == 2.0)
-    assert(c3.x == 3.0)
+    expect(src.x == 42.0)
+    expect(c1.x == 1.0)
+    expect(c2.x == 2.0)
+    expect(c3.x == 3.0)
 
     // === Copy preserves all fields ===
 
     var red = Color{r: 255, g: 0, b: 0}
     var copy = red
     copy.g = 128
-    assert(red.r == 255)
-    assert(red.g == 0)
-    assert(red.b == 0)
-    assert(copy.r == 255)
-    assert(copy.g == 128)
-    assert(copy.b == 0)
+    expect(red.r == 255)
+    expect(red.g == 0)
+    expect(red.b == 0)
+    expect(copy.r == 255)
+    expect(copy.g == 128)
+    expect(copy.b == 0)
 
     // === Struct with method - copy preserves methods ===
 
     var v1 = Vec2{x: 3.0, y: 4.0}
     var v2 = v1
     v2.x = 0.0
-    assert(v1.mag_sq() == 25.0)
-    assert(v2.mag_sq() == 16.0)
+    expect(v1.mag_sq() == 25.0)
+    expect(v2.mag_sq() == 16.0)
 
     // === Typename preserved after copy ===
-    assert(typeName(a) == "Point")
-    assert(typeName(b) == "Point")
-    assert(typeName(v1) == "Vec2")
-    assert(typeName(v2) == "Vec2")
+    expect(typeName(a) == "Point")
+    expect(typeName(b) == "Point")
+    expect(typeName(v1) == "Vec2")
+    expect(typeName(v2) == "Vec2")
 }

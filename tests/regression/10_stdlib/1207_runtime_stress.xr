@@ -54,7 +54,7 @@ fn test_string_pool_survival() {
 
     // All original strings must survive
     for (var i = 0; i < 500; i++) {
-        assertEqual(strings[i], "interned_str_" + string(i))
+        expectEqual(strings[i], "interned_str_" + string(i))
     }
 }
 
@@ -77,8 +77,8 @@ fn test_nested_string_key_survival() {
 
 
     for (var i = 0; i < 200; i++) {
-        assertEqual(data[i].val, i * 3)
-        assertEqual(data[i].name, "field_" + string(i))
+        expectEqual(data[i].val, i * 3)
+        expectEqual(data[i].name, "field_" + string(i))
     }
 }
 
@@ -103,7 +103,7 @@ fn test_closure_upvalue_gc() {
 
 
     for (var i = 0; i < 100; i++) {
-        assertEqual(closures[i](), "captured_" + string(i) + "_" + string(i * 2))
+        expectEqual(closures[i](), "captured_" + string(i) + "_" + string(i * 2))
     }
 }
 
@@ -129,8 +129,8 @@ fn test_rapid_alloc_collect() {
         var batch = survivors[si]
         var expected_cycle = 15 + si
         for (var i = 0; i < 50; i++) {
-            assertEqual(batch[i].c, expected_cycle)
-            assertEqual(batch[i].i, i)
+            expectEqual(batch[i].c, expected_cycle)
+            expectEqual(batch[i].i, i)
         }
     }
 }
@@ -159,10 +159,10 @@ fn test_mixed_container_gc() {
 
     // Verify all containers intact
     for (var i = 0; i < 100; i++) {
-        assert(arr[i][0] == i)
-        assert(arr[i][1] == "a" + string(i))
-        assertEqual(map["k" + string(i)].nested, i)
-        assert(data[i].arr[0] == i)
+        expect(arr[i][0] == i)
+        expect(arr[i][1] == "a" + string(i))
+        expectEqual(map["k" + string(i)].nested, i)
+        expect(data[i].arr[0] == i)
     }
 }
 
@@ -193,9 +193,9 @@ fn test_generational_cross_reference() {
 
     // Verify all children survived
     for (var i = 0; i < 50; i++) {
-        assertEqual(len(long_lived[i].children), 10)
-        assertEqual(long_lived[i].children[0], "round_0")
-        assertEqual(long_lived[i].children[9], "round_9")
+        expectEqual(len(long_lived[i].children), 10)
+        expectEqual(long_lived[i].children[0], "round_0")
+        expectEqual(long_lived[i].children[9], "round_9")
     }
 }
 
@@ -217,7 +217,7 @@ fn test_string_concat_churn() {
 
     var expected = "0123456789"
     for (var i = 0; i < 100; i++) {
-        assertEqual(results[i], expected)
+        expectEqual(results[i], expected)
     }
 }
 
@@ -255,11 +255,11 @@ fn test_instance_field_gc() {
 
     // Verify
     for (var i = 0; i < 100; i++) {
-        assertEqual(nodes[i].value, i)
-        assertEqual(nodes[i].label, "node_" + string(i))
+        expectEqual(nodes[i].value, i)
+        expectEqual(nodes[i].label, "node_" + string(i))
     }
-    assertEqual(len(nodes[0].children), 1)
-    assertEqual(nodes[0].children[0].value, 1)
+    expectEqual(len(nodes[0].children), 1)
+    expectEqual(nodes[0].children[0].value, 1)
 }
 
 print("All memory stress tests passed")

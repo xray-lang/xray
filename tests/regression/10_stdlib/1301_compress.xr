@@ -17,7 +17,7 @@ fn textOf(data: Array<u8>) -> string {
 fn test_crc32() {
     var data = "Hello"
     var crc = compress.crc32(data.bytes())
-    assert(crc != 0)
+    expect(crc != 0)
 }
 
 @test
@@ -25,7 +25,7 @@ fn test_crc32_deterministic() {
     var data = "Hello"
     var crc1 = compress.crc32(data.bytes())
     var crc2 = compress.crc32(data.bytes())
-    assertEqual(crc1, crc2)
+    expectEqual(crc1, crc2)
 }
 
 // ===== Adler32 =====
@@ -34,7 +34,7 @@ fn test_crc32_deterministic() {
 fn test_adler32() {
     var data = "Hello"
     var adler = compress.adler32(data.bytes())
-    assert(adler != 0)
+    expect(adler != 0)
 }
 
 // ===== Gzip =====
@@ -44,15 +44,15 @@ fn test_gzip_roundtrip() throws(CompressionError) {
     var data = "Hello, World! This is a test string for compression."
     var compressed = compress.gzip(data.bytes())
     var decompressed = compress.gunzip(compressed[:])
-    assertEqual(textOf(decompressed), data)
+    expectEqual(textOf(decompressed), data)
 }
 
 @test
 fn test_is_gzip() {
     var data = "test data"
     var compressed = compress.gzip(data.bytes())
-    assertEqual(compress.isGzip(compressed[:]), true)
-    assertEqual(compress.isGzip(data.bytes()), false)
+    expectEqual(compress.isGzip(compressed[:]), true)
+    expectEqual(compress.isGzip(data.bytes()), false)
 }
 
 // ===== Deflate/Inflate =====
@@ -62,7 +62,7 @@ fn test_deflate_inflate() throws(CompressionError) {
     var data = "Hello, World! This is a test string for compression."
     var deflated = compress.deflate(data.bytes())
     var inflated = compress.inflate(deflated[:])
-    assertEqual(textOf(inflated), data)
+    expectEqual(textOf(inflated), data)
 }
 
 // ===== Zlib =====
@@ -71,9 +71,9 @@ fn test_deflate_inflate() throws(CompressionError) {
 fn test_zlib_roundtrip() throws(CompressionError) {
     var data = "Hello, World! This is a test string for compression."
     var compressed = compress.zlibCompress(data.bytes())
-    assertEqual(compress.isZlib(compressed[:]), true)
+    expectEqual(compress.isZlib(compressed[:]), true)
     var decompressed = compress.zlibDecompress(compressed[:])
-    assertEqual(textOf(decompressed), data)
+    expectEqual(textOf(decompressed), data)
 }
 
 // ===== CRC32 known values =====
@@ -83,14 +83,14 @@ fn test_crc32_known_value() {
     // CRC32("123456789") = 0xCBF43926
     var kat = "123456789"
     var crc = compress.crc32(kat.bytes())
-    assertEqual(crc, 3421780262)  // 0xCBF43926 as unsigned
+    expectEqual(crc, 3421780262)  // 0xCBF43926 as unsigned
 }
 
 @test
 fn test_crc32_empty() {
     var empty = ""
     var crc = compress.crc32(empty.bytes())
-    assertEqual(crc, 0)
+    expectEqual(crc, 0)
 }
 
 // ===== Adler32 known values =====
@@ -100,14 +100,14 @@ fn test_adler32_known_value() {
     // Adler32("Wikipedia") = 0x11E60398
     var kat = "Wikipedia"
     var adler = compress.adler32(kat.bytes())
-    assertEqual(adler, 300286872)  // 0x11E60398
+    expectEqual(adler, 300286872)  // 0x11E60398
 }
 
 @test
 fn test_adler32_empty() {
     var empty = ""
     var adler = compress.adler32(empty.bytes())
-    assertEqual(adler, 1)  // Initial value
+    expectEqual(adler, 1)  // Initial value
 }
 
 // ===== Empty data roundtrip =====
@@ -117,7 +117,7 @@ fn test_gzip_empty() throws(CompressionError) {
     var data = ""
     var compressed = compress.gzip(data.bytes())
     var decompressed = compress.gunzip(compressed[:])
-    assertEqual(textOf(decompressed), data)
+    expectEqual(textOf(decompressed), data)
 }
 
 @test
@@ -125,7 +125,7 @@ fn test_deflate_empty() throws(CompressionError) {
     var data = ""
     var deflated = compress.deflate(data.bytes())
     var inflated = compress.inflate(deflated[:])
-    assertEqual(textOf(inflated), data)
+    expectEqual(textOf(inflated), data)
 }
 
 @test
@@ -133,7 +133,7 @@ fn test_zlib_empty() throws(CompressionError) {
     var data = ""
     var compressed = compress.zlibCompress(data.bytes())
     var decompressed = compress.zlibDecompress(compressed[:])
-    assertEqual(textOf(decompressed), data)
+    expectEqual(textOf(decompressed), data)
 }
 
 // ===== Large data roundtrip =====
@@ -147,7 +147,7 @@ fn test_gzip_large_data() throws(CompressionError) {
     }
     var compressed = compress.gzip(big.bytes())
     var decompressed = compress.gunzip(compressed[:])
-    assertEqual(textOf(decompressed), big)
+    expectEqual(textOf(decompressed), big)
 }
 
 @test
@@ -158,7 +158,7 @@ fn test_deflate_large_data() throws(CompressionError) {
     }
     var deflated = compress.deflate(big.bytes())
     var inflated = compress.inflate(deflated[:])
-    assertEqual(textOf(inflated), big)
+    expectEqual(textOf(inflated), big)
 }
 
 // ===== Compression levels =====
@@ -168,7 +168,7 @@ fn test_gzip_level_zero() throws(CompressionError) {
     var data = "Hello, World! This is a test string for compression."
     var level0 = compress.gzip(data.bytes(), 0)
     var restored = compress.gunzip(level0[:])
-    assertEqual(textOf(restored), data)
+    expectEqual(textOf(restored), data)
 }
 
 @test
@@ -177,7 +177,7 @@ fn test_gzip_all_levels() throws(CompressionError) {
     for (var level = 0; level < 10; level++) {
         var compressed = compress.gzip(data.bytes(), level)
         var decompressed = compress.gunzip(compressed[:])
-        assertEqual(textOf(decompressed), data)
+        expectEqual(textOf(decompressed), data)
     }
 }
 
@@ -187,7 +187,7 @@ fn test_deflate_all_levels() throws(CompressionError) {
     for (var level = 0; level < 10; level++) {
         var deflated = compress.deflate(data.bytes(), level)
         var inflated = compress.inflate(deflated[:])
-        assertEqual(textOf(inflated), data)
+        expectEqual(textOf(inflated), data)
     }
 }
 
@@ -196,9 +196,9 @@ fn test_zlib_all_levels() throws(CompressionError) {
     var data = "Zlib compress this text with different levels for testing."
     for (var level = 0; level < 10; level++) {
         var compressed = compress.zlibCompress(data.bytes(), level)
-        assertEqual(compress.isZlib(compressed[:]), true)
+        expectEqual(compress.isZlib(compressed[:]), true)
         var decompressed = compress.zlibDecompress(compressed[:])
-        assertEqual(textOf(decompressed), data)
+        expectEqual(textOf(decompressed), data)
     }
 }
 
@@ -208,9 +208,9 @@ fn test_zlib_all_levels() throws(CompressionError) {
 fn test_levels_outside_the_range_are_clamped() throws(CompressionError) {
     var data = "Levels outside the range are clamped, not rejected."
     var high = compress.gzip(data.bytes(), 42)
-    assertEqual(textOf(compress.gunzip(high[:])), data)
+    expectEqual(textOf(compress.gunzip(high[:])), data)
     var low = compress.deflate(data.bytes(), -7)
-    assertEqual(textOf(compress.inflate(low[:])), data)
+    expectEqual(textOf(compress.inflate(low[:])), data)
 }
 
 // ===== Detection on invalid data =====
@@ -220,9 +220,9 @@ fn test_is_gzip_invalid() {
     var empty = ""
     var short = "x"
     var text = "hello world"
-    assertEqual(compress.isGzip(empty.bytes()), false)
-    assertEqual(compress.isGzip(short.bytes()), false)
-    assertEqual(compress.isGzip(text.bytes()), false)
+    expectEqual(compress.isGzip(empty.bytes()), false)
+    expectEqual(compress.isGzip(short.bytes()), false)
+    expectEqual(compress.isGzip(text.bytes()), false)
 }
 
 @test
@@ -230,9 +230,9 @@ fn test_is_zlib_invalid() {
     var empty = ""
     var short = "x"
     var text = "hello world"
-    assertEqual(compress.isZlib(empty.bytes()), false)
-    assertEqual(compress.isZlib(short.bytes()), false)
-    assertEqual(compress.isZlib(text.bytes()), false)
+    expectEqual(compress.isZlib(empty.bytes()), false)
+    expectEqual(compress.isZlib(short.bytes()), false)
+    expectEqual(compress.isZlib(text.bytes()), false)
 }
 
 // ===== Malformed input is refused, not mis-decoded =====
@@ -246,7 +246,7 @@ fn test_decompression_refuses_malformed_input() {
     } catch (e: CompressionError) {
         refused = true
     }
-    assertEqual(refused, true)
+    expectEqual(refused, true)
 
     var notZlib = "not a zlib stream"
     var zlibRefused = false
@@ -255,7 +255,7 @@ fn test_decompression_refuses_malformed_input() {
     } catch (e: CompressionError) {
         zlibRefused = true
     }
-    assertEqual(zlibRefused, true)
+    expectEqual(zlibRefused, true)
 }
 
 // A truncated payload must be reported, not decoded into something shorter.
@@ -263,14 +263,14 @@ fn test_decompression_refuses_malformed_input() {
 fn test_truncated_payload_is_refused() {
     var data = "Truncated payloads must be reported rather than half-decoded."
     var gz = compress.gzip(data.bytes())
-    assert(len(gz) > 1)
+    expect(len(gz) > 1)
     var refused = false
     try {
         compress.gunzip(gz[0:1])
     } catch (e: CompressionError) {
         refused = true
     }
-    assertEqual(refused, true)
+    expectEqual(refused, true)
 }
 
 // ===== Binary data with repeated patterns =====
@@ -283,7 +283,7 @@ fn test_gzip_repeated_pattern() throws(CompressionError) {
     }
     var compressed = compress.gzip(data.bytes())
     // Repeated data should compress well
-    assert(len(compressed) < len(data.bytes()))
+    expect(len(compressed) < len(data.bytes()))
     var decompressed = compress.gunzip(compressed[:])
-    assertEqual(textOf(decompressed), data)
+    expectEqual(textOf(decompressed), data)
 }

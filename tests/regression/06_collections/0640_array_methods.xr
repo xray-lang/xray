@@ -6,36 +6,36 @@
 fn test_slice_basic() {
     var arr = [1, 2, 3, 4, 5]
     var s: Slice<i64> = arr[1:4]
-    assertEqual(len(s), 3)
-    assertEqual(s[0], 2)
-    assertEqual(s[2], 4)
+    expectEqual(len(s), 3)
+    expectEqual(s[0], 2)
+    expectEqual(s[2], 4)
 }
 
 @test
 fn test_slice_from_start() {
     var arr = [1, 2, 3, 4, 5]
     var s: Slice<i64> = arr[:2]
-    assertEqual(len(s), 2)
-    assertEqual(s[0], 1)
+    expectEqual(len(s), 2)
+    expectEqual(s[0], 1)
 }
 
 @test
 fn test_slice_to_end() {
     var arr = [1, 2, 3, 4, 5]
     var s: Slice<i64> = arr[3:]
-    assertEqual(len(s), 2)
-    assertEqual(s[1], 5)
+    expectEqual(len(s), 2)
+    expectEqual(s[1], 5)
 }
 
 @test
 fn test_slice_negative_bounds() {
     var arr = [1, 2, 3, 4, 5]
     var s: Slice<i64> = arr[-4:-1]
-    assertEqual(len(s), 3)
-    assertEqual(s[0], 2)
-    assertEqual(s[2], 4)
+    expectEqual(len(s), 3)
+    expectEqual(s[0], 2)
+    expectEqual(s[2], 4)
     var empty: Slice<i64> = arr[4:2]
-    assertEqual(len(empty), 0)
+    expectEqual(len(empty), 0)
 }
 
 @test
@@ -43,9 +43,9 @@ fn test_slice_is_view() {
     var arr = [10, 20, 30, 40]
     var s: Slice<i64> = arr[1:3]
     arr[1] = 21
-    assertEqual(s[0], 21)
+    expectEqual(s[0], 21)
     s[1] = 31
-    assertEqual(arr[2], 31)
+    expectEqual(arr[2], 31)
 }
 
 @test
@@ -53,9 +53,9 @@ fn test_slice_copy_is_independent() {
     var arr = [10, 20, 30, 40]
     var s = copy(arr[1:3])
     arr[1] = 21
-    assertEqual(s[0], 20)
+    expectEqual(s[0], 20)
     s[1] = 31
-    assertEqual(arr[2], 30)
+    expectEqual(arr[2], 30)
 }
 
 // ===== concat =====
@@ -64,9 +64,9 @@ fn test_concat_arrays() {
     var a = [1, 2]
     var b = [3, 4]
     var c = a.concat(b)
-    assertEqual(len(c), 4)
-    assertEqual(c[0], 1)
-    assertEqual(c[3], 4)
+    expectEqual(len(c), 4)
+    expectEqual(c[0], 1)
+    expectEqual(c[3], 4)
 }
 
 @test
@@ -76,11 +76,11 @@ fn test_concat_variadic_arrays() {
     var c = [4, 5]
     var copy = a.concat()
     var merged = a.concat(b, c)
-    assertEqual(len(copy), 2)
-    assertEqual(copy[1], 2)
-    assertEqual(len(merged), 5)
-    assertEqual(merged[2], 3)
-    assertEqual(merged[4], 5)
+    expectEqual(len(copy), 2)
+    expectEqual(copy[1], 2)
+    expectEqual(len(merged), 5)
+    expectEqual(merged[2], 3)
+    expectEqual(merged[4], 5)
 }
 
 // ===== find =====
@@ -90,7 +90,7 @@ fn test_find_element() {
     var found = arr.find(fn(x) {
         return x > 25
     })
-    assertEqual(found, 30)
+    expectEqual(found, 30)
 }
 
 @test
@@ -99,7 +99,7 @@ fn test_find_not_found() {
     var found = arr.find(fn(x) {
         return x > 100
     })
-    assertEqual(found, null)
+    expectEqual(found, null)
 }
 
 // ===== findIndex =====
@@ -109,7 +109,7 @@ fn test_find_index() {
     var idx = arr.findIndex(fn(x) {
         return x == "c"
     })
-    assertEqual(idx, 2)
+    expectEqual(idx, 2)
 }
 
 @test
@@ -118,16 +118,16 @@ fn test_find_index_not_found() {
     var idx = arr.findIndex(fn(x) {
         return x > 100
     })
-    assertEqual(idx, -1)
+    expectEqual(idx, -1)
 }
 
 @test
 fn test_index_of_and_contains() {
     var arr = [10, 20, 30]
-    assertEqual(arr.indexOf(20), 1)
-    assertEqual(arr.indexOf(99), -1)
-    assertEqual(arr.contains(30), true)
-    assertEqual(arr.contains(99), false)
+    expectEqual(arr.indexOf(20), 1)
+    expectEqual(arr.indexOf(99), -1)
+    expectEqual(arr.contains(30), true)
+    expectEqual(arr.contains(99), false)
 }
 
 // ===== every =====
@@ -137,7 +137,7 @@ fn test_every_true() {
     var result = arr.every(fn(x) {
         return x % 2 == 0
     })
-    assertEqual(result, true)
+    expectEqual(result, true)
 }
 
 @test
@@ -146,7 +146,7 @@ fn test_every_false() {
     var result = arr.every(fn(x) {
         return x % 2 == 0
     })
-    assertEqual(result, false)
+    expectEqual(result, false)
 }
 
 // ===== some =====
@@ -156,7 +156,7 @@ fn test_some_true() {
     var result = arr.some(fn(x) {
         return x % 2 == 0
     })
-    assertEqual(result, true)
+    expectEqual(result, true)
 }
 
 @test
@@ -165,7 +165,7 @@ fn test_some_false() {
     var result = arr.some(fn(x) {
         return x % 2 == 0
     })
-    assertEqual(result, false)
+    expectEqual(result, false)
 }
 
 // ===== fill =====
@@ -173,33 +173,33 @@ fn test_some_false() {
 fn test_fill() {
     var arr = [1, 2, 3, 4, 5]
     arr.fill(0)
-    assertEqual(arr[0], 0)
-    assertEqual(arr[4], 0)
+    expectEqual(arr[0], 0)
+    expectEqual(arr[4], 0)
 }
 
 @test
 fn test_fill_range_and_negative_bounds() {
     var arr = [1, 2, 3, 4, 5, 6]
     arr.fill(9, 2, 5)
-    assertEqual(arr[0], 1)
-    assertEqual(arr[2], 9)
-    assertEqual(arr[4], 9)
-    assertEqual(arr[5], 6)
+    expectEqual(arr[0], 1)
+    expectEqual(arr[2], 9)
+    expectEqual(arr[4], 9)
+    expectEqual(arr[5], 6)
 
     arr.fill(7, -3, -1)
-    assertEqual(arr[2], 9)
-    assertEqual(arr[3], 7)
-    assertEqual(arr[4], 7)
-    assertEqual(arr[5], 6)
+    expectEqual(arr[2], 9)
+    expectEqual(arr[3], 7)
+    expectEqual(arr[4], 7)
+    expectEqual(arr[5], 6)
 
     arr.fill(8, 5, 2)
-    assertEqual(arr[2], 9)
-    assertEqual(arr[5], 6)
+    expectEqual(arr[2], 9)
+    expectEqual(arr[5], 6)
 
     arr.fill(4, 4)
-    assertEqual(arr[3], 7)
-    assertEqual(arr[4], 4)
-    assertEqual(arr[5], 4)
+    expectEqual(arr[3], 7)
+    expectEqual(arr[4], 4)
+    expectEqual(arr[5], 4)
 }
 
 // ===== sort =====
@@ -207,15 +207,15 @@ fn test_fill_range_and_negative_bounds() {
 fn test_sort_numbers() {
     var arr = [3, 1, 4, 1, 5, 9, 2, 6]
     arr.sort()
-    assertEqual(arr[0], 1)
-    assertEqual(arr[1], 1)
-    assertEqual(arr[7], 9)
+    expectEqual(arr[0], 1)
+    expectEqual(arr[1], 1)
+    expectEqual(arr[7], 9)
 }
 
 @test
 fn test_sort_strings() {
     var arr = ["banana", "apple", "cherry"]
     arr.sort()
-    assertEqual(arr[0], "apple")
-    assertEqual(arr[2], "cherry")
+    expectEqual(arr[0], "apple")
+    expectEqual(arr[2], "cherry")
 }

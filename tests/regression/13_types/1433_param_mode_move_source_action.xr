@@ -5,11 +5,11 @@ fn take(data: move Array<i64>) -> i64 {
 @test
 fn test_move_formal_accepts_consumed_fresh_and_copied_owners() {
     var xs = Array<i64>(2, 1)
-    assertEqual(take(move xs), 2)
+    expectEqual(take(move xs), 2)
 
     var ys = Array<i64>(3, 1)
-    assertEqual(take(copy(ys)), 3)
-    assertEqual(len(ys), 3)
+    expectEqual(take(copy(ys)), 3)
+    expectEqual(len(ys), 3)
 
-    assertEqual(take(Array<i64>(4, 1)), 4)
+    expectEqual(take(Array<i64>(4, 1)), 4)
 }

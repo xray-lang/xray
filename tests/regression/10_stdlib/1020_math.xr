@@ -12,74 +12,74 @@ import math
 
 @test
 fn test_abs_positive() {
-    assertEqual(math.abs(5), 5.0)
-    assertEqual(math.abs(100), 100.0)
+    expectEqual(math.abs(5), 5.0)
+    expectEqual(math.abs(100), 100.0)
 }
 
 @test
 fn test_abs_negative() {
-    assertEqual(math.abs(-5), 5.0)
-    assertEqual(math.abs(-100), 100.0)
+    expectEqual(math.abs(-5), 5.0)
+    expectEqual(math.abs(-100), 100.0)
 }
 
 @test
 fn test_abs_zero() {
-    assertEqual(math.abs(0), 0.0)
+    expectEqual(math.abs(0), 0.0)
 }
 
 // ===== 最大最小值 =====
 
 @test
 fn test_max() {
-    assertEqual(math.max(3, 7), 7.0)
-    assertEqual(math.max(-5, -2), -2.0)
-    assertEqual(math.max(10, 10), 10.0)
+    expectEqual(math.max(3, 7), 7.0)
+    expectEqual(math.max(-5, -2), -2.0)
+    expectEqual(math.max(10, 10), 10.0)
 }
 
 @test
 fn test_min() {
-    assertEqual(math.min(3, 7), 3.0)
-    assertEqual(math.min(-5, -2), -5.0)
-    assertEqual(math.min(10, 10), 10.0)
+    expectEqual(math.min(3, 7), 3.0)
+    expectEqual(math.min(-5, -2), -5.0)
+    expectEqual(math.min(10, 10), 10.0)
 }
 
 // ===== 取整函数 =====
 
 @test
 fn test_floor() {
-    assertEqual(math.floor(3.7), 3)
-    assertEqual(math.floor(3.2), 3)
-    assertEqual(math.floor(-3.2), -4)
+    expectEqual(math.floor(3.7), 3)
+    expectEqual(math.floor(3.2), 3)
+    expectEqual(math.floor(-3.2), -4)
 }
 
 @test
 fn test_ceil() {
-    assertEqual(math.ceil(3.2), 4)
-    assertEqual(math.ceil(3.7), 4)
-    assertEqual(math.ceil(-3.7), -3)
+    expectEqual(math.ceil(3.2), 4)
+    expectEqual(math.ceil(3.7), 4)
+    expectEqual(math.ceil(-3.7), -3)
 }
 
 @test
 fn test_round() {
-    assertEqual(math.round(3.4), 3)
-    assertEqual(math.round(3.5), 4)
-    assertEqual(math.round(3.6), 4)
+    expectEqual(math.round(3.4), 3)
+    expectEqual(math.round(3.5), 4)
+    expectEqual(math.round(3.6), 4)
 }
 
 // ===== 幂运算 =====
 
 @test
 fn test_pow() {
-    assertEqual(math.pow(2, 3), 8.0)
-    assertEqual(math.pow(3, 2), 9.0)
-    assertEqual(math.pow(10, 0), 1.0)
+    expectEqual(math.pow(2, 3), 8.0)
+    expectEqual(math.pow(3, 2), 9.0)
+    expectEqual(math.pow(10, 0), 1.0)
 }
 
 @test
 fn test_sqrt() {
-    assertEqual(math.sqrt(4), 2.0)
-    assertEqual(math.sqrt(9), 3.0)
-    assertEqual(math.sqrt(1), 1.0)
+    expectEqual(math.sqrt(4), 2.0)
+    expectEqual(math.sqrt(9), 3.0)
+    expectEqual(math.sqrt(1), 1.0)
 }
 
 // ===== 常量 =====
@@ -87,15 +87,15 @@ fn test_sqrt() {
 @test
 fn test_pi() {
     var pi = math.PI
-    assertEqual(pi > 3.14, true)
-    assertEqual(pi < 3.15, true)
+    expectEqual(pi > 3.14, true)
+    expectEqual(pi < 3.15, true)
 }
 
 @test
 fn test_e() {
     var e = math.E
-    assertEqual(e > 2.71, true)
-    assertEqual(e < 2.72, true)
+    expectEqual(e > 2.71, true)
+    expectEqual(e < 2.72, true)
 }
 
 // ===== 三角函数 =====
@@ -103,15 +103,15 @@ fn test_e() {
 @test
 fn test_sin_zero() {
     var s = math.sin(0)
-    assertEqual(s > -0.01, true)
-    assertEqual(s < 0.01, true)
+    expectEqual(s > -0.01, true)
+    expectEqual(s < 0.01, true)
 }
 
 @test
 fn test_cos_zero() {
     var c = math.cos(0)
-    assertEqual(c > 0.99, true)
-    assertEqual(c < 1.01, true)
+    expectEqual(c > 0.99, true)
+    expectEqual(c < 1.01, true)
 }
 
 // ===== 随机数 =====
@@ -119,7 +119,7 @@ fn test_cos_zero() {
 @test
 fn test_random_range() {
     var r = math.random()
-    assertEqual(r >= 0, true)
-    assertEqual(r < 1, true)
+    expectEqual(r >= 0, true)
+    expectEqual(r < 1, true)
 }
 

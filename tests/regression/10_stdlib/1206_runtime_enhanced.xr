@@ -45,11 +45,11 @@ import runtime
 fn test_mem_info_keys() {
     var info = runtime.info()
     // Live memory + object stats
-    assert(info.liveBytes >= 0)
-    assert(info.liveKB >= 0.0)
-    assert(info.liveObjects >= 0)
-    assert(info.finalizerCount >= 0)
-    assert(runtime.finalizerCount() >= 0)
+    expect(info.liveBytes >= 0)
+    expect(info.liveKB >= 0.0)
+    expect(info.liveObjects >= 0)
+    expect(info.finalizerCount >= 0)
+    expect(runtime.finalizerCount() >= 0)
 }
 
 
@@ -66,10 +66,10 @@ fn test_mem_live_bytes_decreases_after_collect() {
     }
     make_garbage()
     var after_alloc = runtime.liveBytes()
-    assert(after_alloc >= baseline)
+    expect(after_alloc >= baseline)
     var after_collect = runtime.liveBytes()
     // Memory should not grow after collecting the garbage
-    assert(after_collect <= after_alloc)
+    expect(after_collect <= after_alloc)
 }
 
 // @test runtime.liveObjects tracks allocations
@@ -87,8 +87,8 @@ fn test_mem_live_objects_tracks_alloc() {
     // back as `before`. The touch below extends arr's lifetime across the
     // measurement so the just-allocated objects are still counted.
     var after = runtime.liveObjects()
-    assert(len(arr) == 10)
-    assert(after > before)
+    expect(len(arr) == 10)
+    expect(after > before)
 }
 
 print("All enhanced mem tests passed")

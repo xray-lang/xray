@@ -46,6 +46,6 @@ fn test_preempt_test() {
     for (var i = 0; i < len(ids); i++) {
         print("协程 " + string(ids[i]) + " 完成")
     }
-    assert(received == WORKER_COUNT, "scheduling test failed: only " + string(received) + " coroutines completed")
+    expect(received == WORKER_COUNT, "scheduling test failed: only " + string(received) + " coroutines completed")
     print("调度测试通过：" + string(received) + "/" + string(WORKER_COUNT) + " 协程完成")
 }

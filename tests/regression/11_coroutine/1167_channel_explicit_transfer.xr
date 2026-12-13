@@ -26,11 +26,11 @@ fn test_channel_send_copy_preserves_source() {
     var got = recv_array(ch)
     got.push(99)
 
-    assertEqual(len(xs), 3)
-    assertEqual(len(got), 3)
-    assertEqual(got[0], 1)
-    assertEqual(got[1], 2)
-    assertEqual(got[2], 99)
+    expectEqual(len(xs), 3)
+    expectEqual(len(got), 3)
+    expectEqual(got[0], 1)
+    expectEqual(got[1], 2)
+    expectEqual(got[2], 99)
     ch.close()
 }
 
@@ -38,14 +38,14 @@ fn test_channel_send_copy_preserves_source() {
 fn test_channel_try_send_copy_preserves_source() {
     const ch: Channel<Array<i64>> = Channel(1)
     var xs = [4, 5]
-    assert(sent(ch.trySend(copy(xs))))
+    expect(sent(ch.trySend(copy(xs))))
     xs.push(6)
 
     var got = recv_array(ch)
-    assertEqual(len(xs), 3)
-    assertEqual(len(got), 2)
-    assertEqual(got[0], 4)
-    assertEqual(got[1], 5)
+    expectEqual(len(xs), 3)
+    expectEqual(len(got), 2)
+    expectEqual(got[0], 4)
+    expectEqual(got[1], 5)
     ch.close()
 }
 
@@ -53,14 +53,14 @@ fn test_channel_try_send_copy_preserves_source() {
 fn test_channel_send_timeout_copy_preserves_source() {
     const ch: Channel<Array<i64>> = Channel(1)
     var xs = [7, 8]
-    assert(sent(ch.sendTimeout(copy(xs), 0)))
+    expect(sent(ch.sendTimeout(copy(xs), 0)))
     xs.push(9)
 
     var got = recv_array(ch)
-    assertEqual(len(xs), 3)
-    assertEqual(len(got), 2)
-    assertEqual(got[0], 7)
-    assertEqual(got[1], 8)
+    expectEqual(len(xs), 3)
+    expectEqual(len(got), 2)
+    expectEqual(got[0], 7)
+    expectEqual(got[1], 8)
     ch.close()
 }
 
@@ -73,9 +73,9 @@ fn test_channel_send_move_transfers_source() {
     ch.send(move xs)
 
     var got = recv_array(ch)
-    assertEqual(len(got), 2)
-    assertEqual(got[0], 10)
-    assertEqual(got[1], 11)
+    expectEqual(len(got), 2)
+    expectEqual(got[0], 10)
+    expectEqual(got[1], 11)
     ch.close()
 }
 
@@ -88,8 +88,8 @@ fn test_channel_send_helper_move_transfers_owned_param() {
     forward_array(ch, move xs)
 
     var got = recv_array(ch)
-    assertEqual(len(got), 2)
-    assertEqual(got[0], 12)
-    assertEqual(got[1], 13)
+    expectEqual(len(got), 2)
+    expectEqual(got[0], 12)
+    expectEqual(got[1], 13)
     ch.close()
 }

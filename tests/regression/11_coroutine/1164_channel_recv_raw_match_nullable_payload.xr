@@ -12,20 +12,20 @@ fn test_recv_match_keeps_payload_status() {
         Recv.Value { value: v } => v,
         _ => -1,
     }
-    assertEqual(zero, 0)
+    expectEqual(zero, 0)
 
     var nil = match (ch.recv()) {
         Recv.Value { value: v } => v,
         _ => 7,
     }
-    assertEqual(nil, null)
+    expectEqual(nil, null)
 
     ch.close()
     var closed = match (ch.recv()) {
         Recv.Value { value: _ } => false,
         _ => true,
     }
-    assertEqual(closed, true)
+    expectEqual(closed, true)
 }
 
 @test
@@ -37,7 +37,7 @@ fn test_select_keeps_null_payload_ready() {
     select {
         msg from ch => { saw_null = (msg == null) }
     }
-    assertEqual(saw_null, true)
+    expectEqual(saw_null, true)
     ch.close()
 }
 

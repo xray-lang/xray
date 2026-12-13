@@ -22,31 +22,31 @@ struct UserData {
 @test
 fn test_typeof_int() {
     var x = 42
-    assertEqual(typeName(x), "i64")
+    expectEqual(typeName(x), "i64")
 }
 
 @test
 fn test_typeof_float() {
     var x = 3.14
-    assertEqual(typeName(x), "f64")
+    expectEqual(typeName(x), "f64")
 }
 
 @test
 fn test_typeof_string() {
     var x = "hello"
-    assertEqual(typeName(x), "string")
+    expectEqual(typeName(x), "string")
 }
 
 @test
 fn test_typeof_bool() {
-    assertEqual(typeName(true), "bool")
-    assertEqual(typeName(false), "bool")
+    expectEqual(typeName(true), "bool")
+    expectEqual(typeName(false), "bool")
 }
 
 @test
 fn test_typeof_null() {
     var x = null
-    assertEqual(typeName(x), "null")
+    expectEqual(typeName(x), "null")
 }
 
 // ===== Container Types =====
@@ -54,19 +54,19 @@ fn test_typeof_null() {
 @test
 fn test_typeof_array() {
     var arr = [1, 2, 3]
-    assertEqual(typeName(arr), "Array")
+    expectEqual(typeName(arr), "Array")
 }
 
 @test
 fn test_typeof_map() {
     var m = {"a": 1}
-    assertEqual(typeName(m), "Map")
+    expectEqual(typeName(m), "Map")
 }
 
 @test
 fn test_typeof_set() {
     var s = Set([1, 2, 3])
-    assertEqual(typeName(s), "Set")
+    expectEqual(typeName(s), "Set")
 }
 
 // ===== Function Types =====
@@ -74,20 +74,20 @@ fn test_typeof_set() {
 @test
 fn test_typeof_function() {
     fn add(a: i64, b: i64) -> i64 { return a + b }
-    assertEqual(typeName(add), "function")
+    expectEqual(typeName(add), "function")
 }
 
 @test
 fn test_typeof_arrow() {
     var f = (x: i64) => x * 2
-    assertEqual(typeName(f), "function")
+    expectEqual(typeName(f), "function")
 }
 
 @test
 fn test_typeof_closure() {
     var x = 10
     var f = () => x
-    assertEqual(typeName(f), "function")
+    expectEqual(typeName(f), "function")
 }
 
 // ===== Class Types =====
@@ -110,13 +110,13 @@ class Student extends Person {
 @test
 fn test_typeof_class_instance() {
     var p = Person("Alice")
-    assertEqual(typeName(p), "Person")
+    expectEqual(typeName(p), "Person")
 }
 
 @test
 fn test_typeof_subclass_instance() {
     var s = Student("Bob", 10)
-    assertEqual(typeName(s), "Student")
+    expectEqual(typeName(s), "Student")
 }
 
 // ===== Type Checking in Conditionals =====
@@ -133,9 +133,9 @@ fn test_typeof_conditional() {
         }
     }
 
-    assertEqual(describe(42), "an integer")
-    assertEqual(describe("hello"), "a string")
-    assertEqual(describe([1,2,3]), "something else")
+    expectEqual(describe(42), "an integer")
+    expectEqual(describe("hello"), "a string")
+    expectEqual(describe([1,2,3]), "something else")
 }
 
 @test
@@ -151,11 +151,11 @@ fn test_typeof_switch() {
         }
     }
 
-    assertEqual(typeLabel(42), "integer")
-    assertEqual(typeLabel(3.14), "decimal")
-    assertEqual(typeLabel("hi"), "text")
-    assertEqual(typeLabel(true), "boolean")
-    assertEqual(typeLabel([1,2]), "list")
+    expectEqual(typeLabel(42), "integer")
+    expectEqual(typeLabel(3.14), "decimal")
+    expectEqual(typeLabel("hi"), "text")
+    expectEqual(typeLabel(true), "boolean")
+    expectEqual(typeLabel([1,2]), "list")
 }
 
 // ===== Dynamic Type Operations =====
@@ -163,19 +163,19 @@ fn test_typeof_switch() {
 @test
 fn test_typeof_after_assignment() {
     var x = 42
-    assertEqual(typeName(x), "i64")
+    expectEqual(typeName(x), "i64")
 
     // Variable can't change type in xray, but we can test with any
     var y: i64 = 42
-    assertEqual(typeName(y), "i64")
+    expectEqual(typeName(y), "i64")
 }
 
 @test
 fn test_typeof_expression_result() {
-    assertEqual(typeName(1 + 2), "i64")
-    assertEqual(typeName(1.0 + 2.0), "f64")
-    assertEqual(typeName("a" + "b"), "string")
-    assertEqual(typeName(1 < 2), "bool")
+    expectEqual(typeName(1 + 2), "i64")
+    expectEqual(typeName(1.0 + 2.0), "f64")
+    expectEqual(typeName("a" + "b"), "string")
+    expectEqual(typeName(1 < 2), "bool")
 }
 
 // ===== Special Cases =====
@@ -183,31 +183,31 @@ fn test_typeof_expression_result() {
 @test
 fn test_typeof_empty_array() {
     var arr: Array<i64> = []
-    assertEqual(typeName(arr), "Array")
+    expectEqual(typeName(arr), "Array")
 }
 
 @test
 fn test_typeof_empty_map() {
     var m: Map<string, i64> = {}
-    assertEqual(typeName(m), "Map")
+    expectEqual(typeName(m), "Map")
 }
 
 @test
 fn test_typeof_empty_set() {
     var s: Set<i64> = Set()
-    assertEqual(typeName(s), "Set")
+    expectEqual(typeName(s), "Set")
 }
 
 @test
 fn test_typeof_bytes() {
     var b = Array<u8>(10)
-    assertEqual(typeName(b), "Array")
+    expectEqual(typeName(b), "Array")
 }
 
 @test
 fn test_typeof_regex() {
     var r = regex.compile("\\d+")
-    assertEqual(typeName(r), "Regex")
+    expectEqual(typeName(r), "Regex")
 }
 
 // ===== Structural Object Type =====
@@ -215,7 +215,7 @@ fn test_typeof_regex() {
 @test
 fn test_typeof_json_object() {
     var obj = Person{ name: "Alice", age: 30 }
-    assertEqual(typeName(obj), "Person")
+    expectEqual(typeName(obj), "Person")
 }
 
 @test
@@ -226,8 +226,8 @@ fn test_typeof_nested_json() {
             scores: [90, 85, 95]
         }
     }
-    assertEqual(typeName(obj), "UserData")
-    assertEqual(typeName(obj.user.scores), "Array")
+    expectEqual(typeName(obj), "UserData")
+    expectEqual(typeName(obj.user.scores), "Array")
 }
 
 // ===== Tuple Types =====
@@ -236,22 +236,22 @@ fn test_typeof_nested_json() {
 fn test_typeof_tuple2() {
     fn pair() -> (i64, string) { return (42, "hello") }
     var t = pair()
-    assertEqual(typeName(t), "Tuple2")
+    expectEqual(typeName(t), "Tuple2")
 }
 
 @test
 fn test_typeof_tuple3() {
     fn triple() -> (i64, f64, string) { return (1, 2.0, "x") }
     var t = triple()
-    assertEqual(typeName(t), "Tuple3")
+    expectEqual(typeName(t), "Tuple3")
 }
 
 @test
 fn test_is_tuple() {
     fn pair() -> (i64, string) { return (10, "hi") }
     var t = pair()
-    assert(t is (i64, string))
-    assert(t is (f64, bool))  // arity-only check: same arity matches
+    expect(t is (i64, string))
+    expect(t is (f64, bool))  // arity-only check: same arity matches
 }
 
 // ===== Enum Types =====
@@ -261,5 +261,5 @@ enum Color { Red, Green, Blue }
 @test
 fn test_typeof_enum() {
     var c = Color.Red
-    assertEqual(typeName(c), "Color")
+    expectEqual(typeName(c), "Color")
 }

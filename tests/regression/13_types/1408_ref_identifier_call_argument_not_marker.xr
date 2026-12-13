@@ -8,5 +8,5 @@ fn ref_identifier_expression(ref: i64) -> i64 {
 
 @test
 fn test_ref_identifier_call_argument_not_marker() {
-    assert(ref_identifier_expression(41) == 42)
+    expect(ref_identifier_expression(41) == 42)
 }

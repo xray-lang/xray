@@ -35,56 +35,56 @@ fn makeBranch() -> Branch {
 @test
 fn test_chain_reaches_value() {
     var b: Branch? = makeBranch()
-    assertEqual(b?.leaf.value, 21)
+    expectEqual(b?.leaf.value, 21)
 }
 
 @test
 fn test_chain_short_circuits_on_null_prefix() {
     var b: Branch? = null
-    assertEqual(b?.leaf.value, null)
+    expectEqual(b?.leaf.value, null)
 }
 
 @test
 fn test_chain_method_call_reaches_value() {
     var b: Branch? = makeBranch()
-    assertEqual(b?.leaf.doubled(), 42)
+    expectEqual(b?.leaf.doubled(), 42)
 }
 
 @test
 fn test_chain_method_call_short_circuits() {
     var b: Branch? = null
-    assertEqual(b?.leaf.doubled(), null)
+    expectEqual(b?.leaf.doubled(), null)
 }
 
 @test
 fn test_chain_last_link_may_be_nullable() {
     var b: Branch? = makeBranch()
-    assertEqual(b?.leaf.tag, "tagged")
+    expectEqual(b?.leaf.tag, "tagged")
 }
 
 @test
 fn test_explicit_link_for_nullable_member() {
     var b: Branch? = makeBranch()
-    assertEqual(b?.maybeLeaf?.value, null)
+    expectEqual(b?.maybeLeaf?.value, null)
 }
 
 @test
 fn test_optional_index_chain() {
     var rows: Array<Array<i64>>? = [[1, 2], [3, 4]]
-    assertEqual(rows?[1][0], 3)
+    expectEqual(rows?[1][0], 3)
     var missing: Array<Array<i64>>? = null
-    assertEqual(missing?[1][0], null)
+    expectEqual(missing?[1][0], null)
 }
 
 @test
 fn test_grouping_ends_the_chain() {
     var b: Branch? = makeBranch()
     var inner = (b?.leaf)
-    assertEqual(inner != null ? inner.value : 0, 21)
+    expectEqual(inner != null ? inner.value : 0, 21)
 }
 
 @test
 fn test_chain_result_feeds_coalesce() {
     var b: Branch? = null
-    assertEqual(b?.leaf.value ?? -1, -1)
+    expectEqual(b?.leaf.value ?? -1, -1)
 }

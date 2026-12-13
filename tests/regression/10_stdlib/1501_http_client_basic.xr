@@ -4,15 +4,15 @@ import http
 
 @test
 fn test_http_client_apis_exist() {
-    assert(typeName(http.request) == "function")
+    expect(typeName(http.request) == "function")
 }
 
 @test
 fn test_http_server_apis_exist() {
     var server = http.Server()
-    assert(server.route("GET", "/health", { "ok": true }))
-    assert(typeName(http.urlEncode) == "function")
-    assert(typeName(http.urlDecode) == "function")
+    expect(server.route("GET", "/health", { "ok": true }))
+    expect(typeName(http.urlEncode) == "function")
+    expect(typeName(http.urlDecode) == "function")
 }
 
 print("All http client basic tests passed")

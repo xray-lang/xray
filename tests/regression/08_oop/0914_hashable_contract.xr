@@ -37,19 +37,19 @@ fn test_class_hashable_map_set_key() {
     var token = Token(7)
     var values: Map<Token, i64> = {}
     values.set(token, 99)
-    assert(values.containsKey(token))
-    assertEqual(values.get(token), 99)
+    expect(values.containsKey(token))
+    expectEqual(values.get(token), 99)
 
     var seen: Set<Token> = Set()
     seen.add(token)
-    assert(seen.contains(token))
+    expect(seen.contains(token))
 }
 
 @test
 fn test_user_hashable_generic_constraint() {
     var token = Token(3)
-    assertEqual(passHashable(token).value, 3)
+    expectEqual(passHashable(token).value, 3)
 
     var cell = Cell{value: 5}
-    assertEqual(passHashable(cell).value, 5)
+    expectEqual(passHashable(cell).value, 5)
 }

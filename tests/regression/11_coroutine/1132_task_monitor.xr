@@ -5,35 +5,36 @@ enum MonitorErr { Msg { message: string } }
 fn compute() -> i64 {
     return 42
 }
-fn failing() -> i64 {
+fn failing() throws(MonitorErr) -> i64 {
     throw MonitorErr.Msg { message: "monitor test error" }
     return 0
 }
-fn test_monitor_success() {
+fn test_monitor_success() throws(TestFailure) {
     var t = go compute()
     var r = t.awaitResult()
     match (r) {
-        TaskResult.Success { value } => assert(value == 42, "TaskResult.Success should carry result"),
-        _ => assert(false, "successful task should return TaskResult.Success"),
+        TaskResult.Success { value } => expect(value == 42, "TaskResult.Success should carry result"),
+        _ => expect(false, "successful task should return TaskResult.Success"),
     }
-    assert(t.done, "task should be done after awaitResult")
+    expect(t.poll() != null, "task should be done after awaitResult")
 }
-fn test_monitor_fail() {
+fn test_monitor_fail() throws(TestFailure) {
     var t = go failing()
     var r = t.awaitResult()
     match (r) {
-        TaskResult.Failed { error: _ } => assert(true, "failed task should return TaskResult.Failed"),
-        _ => assert(false, "failed task should not report success"),
+        TaskResult.Error { error: _ } => expect(true, "failed task should return TaskResult.Error"),
+        _ => expect(false, "failed task should not report success"),
     }
-    assert(t.done, "failed task should be done")
+    expect(t.poll() != null, "failed task should be done")
 }
-fn test_monitor_already_done() {
+fn test_monitor_already_done() throws(TestFailure) {
     var t = go compute()
     var r = await t
     var observed = t.poll()
-    match (observed) {
-        TaskResult.Success { value } => assert(value == 42, "poll should observe completed result"),
-        _ => assert(false, "poll on completed task should return Success"),
+    expect(observed != null)
+    match (observed!) {
+        TaskResult.Success { value } => expect(value == 42, "poll should observe completed result"),
+        _ => expect(false, "poll on completed task should return Success"),
     }
 }
 

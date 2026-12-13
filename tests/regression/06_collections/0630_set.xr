@@ -5,25 +5,25 @@
 @test
 fn test_set_literal() {
     var s = Set([1, 2, 3])
-    assertEqual(len(s), 3)
+    expectEqual(len(s), 3)
 }
 
 @test
 fn test_empty_set() {
     var s: Set<i64> = Set()
-    assertEqual(len(s), 0)
+    expectEqual(len(s), 0)
 }
 
 @test
 fn test_single_element() {
     var s = Set([42])
-    assertEqual(len(s), 1)
+    expectEqual(len(s), 1)
 }
 
 @test
 fn test_set_dedup() {
     var s = Set([1, 2, 2, 3, 3, 3])
-    assertEqual(len(s), 3)
+    expectEqual(len(s), 3)
 }
 
 // ===== 添加 =====
@@ -33,7 +33,7 @@ fn test_add_new() {
     s.add(1)
     s.add(2)
     s.add(3)
-    assertEqual(len(s), 3)
+    expectEqual(len(s), 3)
 }
 
 @test
@@ -41,21 +41,21 @@ fn test_add_duplicate() {
     var s = Set([1, 2])
     s.add(2)
     // 重复
-    assertEqual(len(s), 2)
+    expectEqual(len(s), 2)
 }
 
 // ===== 检查 =====
 @test
 fn test_has() {
     var s = Set([1, 2, 3])
-    assertEqual(s.contains(2), true)
-    assertEqual(s.contains(5), false)
+    expectEqual(s.contains(2), true)
+    expectEqual(s.contains(5), false)
 }
 
 @test
 fn test_has_empty() {
     var s: Set<i64> = Set()
-    assertEqual(s.contains(1), false)
+    expectEqual(s.contains(1), false)
 }
 
 // ===== 删除 =====
@@ -63,10 +63,10 @@ fn test_has_empty() {
 fn test_delete() {
     var s = Set([1, 2, 3])
     s.delete(2)
-    assertEqual(len(s), 2)
-    assertEqual(s.contains(2), false)
-    assertEqual(s.contains(1), true)
-    assertEqual(s.contains(3), true)
+    expectEqual(len(s), 2)
+    expectEqual(s.contains(2), false)
+    expectEqual(s.contains(1), true)
+    expectEqual(s.contains(3), true)
 }
 
 @test
@@ -74,7 +74,7 @@ fn test_delete_missing() {
     var s = Set([1, 2])
     s.delete(5)
     // 不存在
-    assertEqual(len(s), 2)
+    expectEqual(len(s), 2)
 }
 
 // ===== 遍历 =====
@@ -85,7 +85,7 @@ fn test_iterate() {
     for (x in s) {
         sum += x
     }
-    assertEqual(sum, 6)
+    expectEqual(sum, 6)
 }
 
 @test
@@ -95,7 +95,7 @@ fn test_iterate_empty() {
     for (x in s) {
         count++
     }
-    assertEqual(count, 0)
+    expectEqual(count, 0)
 }
 
 // ===== 清空 =====
@@ -103,16 +103,16 @@ fn test_iterate_empty() {
 fn test_clear() {
     var s = Set([1, 2, 3])
     s.clear()
-    assertEqual(len(s), 0)
+    expectEqual(len(s), 0)
 }
 
 // ===== 字符串元素 =====
 @test
 fn test_string_elements() {
     var s = Set(["apple", "banana", "cherry"])
-    assertEqual(len(s), 3)
-    assertEqual(s.contains("apple"), true)
-    assertEqual(s.contains("grape"), false)
+    expectEqual(len(s), 3)
+    expectEqual(s.contains("apple"), true)
+    expectEqual(s.contains("grape"), false)
 }
 
 // ===== 转换为数组 =====
@@ -120,7 +120,7 @@ fn test_string_elements() {
 fn test_to_array() {
     var s = Set([1, 2, 3])
     var arr = s.toArray()
-    assertEqual(len(arr), 3)
+    expectEqual(len(arr), 3)
 }
 
 // ===== 边界条件 =====
@@ -130,8 +130,8 @@ fn test_many_elements() {
     for (var i = 0; i < 100; i++) {
         s.add(i)
     }
-    assertEqual(len(s), 100)
-    assertEqual(s.contains(50), true)
+    expectEqual(len(s), 100)
+    expectEqual(s.contains(50), true)
 }
 
 @test
@@ -141,8 +141,8 @@ fn test_add_and_delete() {
     s.add(2)
     s.delete(1)
     s.add(3)
-    assertEqual(len(s), 2)
-    assertEqual(s.contains(1), false)
-    assertEqual(s.contains(2), true)
-    assertEqual(s.contains(3), true)
+    expectEqual(len(s), 2)
+    expectEqual(s.contains(1), false)
+    expectEqual(s.contains(2), true)
+    expectEqual(s.contains(3), true)
 }

@@ -44,15 +44,15 @@ fn test_invoke_grows_combined_slab() {
     // Linearity: differences should be equal due to the additive seed.
     var d12 = r2 - r1
     var d23 = r3 - r2
-    assertEqual(d12, d23)
-    assert(r1 > 0)
-    assert(r2 > r1)
+    expectEqual(d12, d23)
+    expect(r1 > 0)
+    expect(r2 > r1)
 }
 
 @test
 fn test_invoke_main_coro() {
     var r = worker(0)
-    assert(r > 0)
+    expect(r > 0)
 }
 
 @test
@@ -62,7 +62,7 @@ fn test_repeated_go_reuses_slab() {
     while (i < 32) {
         var t = go worker(i)
         var r = await t
-        assert(r > 0)
+        expect(r > 0)
         i = i + 1
     }
 }

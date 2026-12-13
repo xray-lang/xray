@@ -17,9 +17,9 @@ class RefChild extends RefBox {
 fn test_ref_constructor_call_authorization() {
     var x = 1
     var box = RefBox(ref x)
-    assert(box.value >= 0)
+    expect(box.value >= 0)
 
     var y = 10
     var child = RefChild(ref y)
-    assert(child.value >= 0)
+    expect(child.value >= 0)
 }

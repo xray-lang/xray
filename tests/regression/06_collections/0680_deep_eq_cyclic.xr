@@ -14,11 +14,11 @@ fn deep_eq_many_shared_arrays() {
         a.push([i, i + 1, i + 2])
         b.push([i, i + 1, i + 2])
     }
-    assert(a == b, "200-deep parallel arrays must compare equal")
+    expect(a == b, "200-deep parallel arrays must compare equal")
 
     // Mutate one cell deep in the structure -- equality must flip.
     a[150][1] = -1
-    assert(a != b, "single inner mutation must break equality")
+    expect(a != b, "single inner mutation must break equality")
 }
 
 @test
@@ -31,11 +31,11 @@ fn deep_eq_nested_maps() {
         m1.set(key, [k, k * 2])
         m2.set(key, [k, k * 2])
     }
-    assert(m1 == m2, "100-entry parallel maps must compare equal")
+    expect(m1 == m2, "100-entry parallel maps must compare equal")
 
     var inner = m2.get("k50")
     inner[0] = 999
-    assert(m1 != m2, "value mutation must break map equality")
+    expect(m1 != m2, "value mutation must break map equality")
 }
 
 @test
@@ -44,11 +44,11 @@ fn deep_eq_self_referential_json() {
     var b: JSON.Object = JSON.parseObject("{}")
     a.set("self", JSON.value(a))
     b.set("self", JSON.value(b))
-    assert(a == b, "isomorphic JSON.Object self cycles must compare equal")
+    expect(a == b, "isomorphic JSON.Object self cycles must compare equal")
 
     a["value"] = 1
     b["value"] = 2
-    assert(a != b, "cycle guard must still compare ordinary fields")
+    expect(a != b, "cycle guard must still compare ordinary fields")
 }
 
 @test
@@ -61,5 +61,5 @@ fn deep_eq_mutually_referential_json() {
     a2.set("next", JSON.value(a1))
     b1.set("next", JSON.value(b2))
     b2.set("next", JSON.value(b1))
-    assert(a1 == b1, "isomorphic mutual JSON.Object cycles must compare equal")
+    expect(a1 == b1, "isomorphic mutual JSON.Object cycles must compare equal")
 }

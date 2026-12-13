@@ -46,9 +46,9 @@ fn test_work_queue_generic_class() {
     q.push(20, 1)
     q.push(30, 2)
 
-    assertEqual(q.tryPop(0), 10)
-    assertEqual(q.tryPop(1), 20)
-    assertEqual(q.tryPop(2), 30)
-    assertEqual(q.tryPop(3), null)
+    expectEqual(q.tryPop(0), 10)
+    expectEqual(q.tryPop(1), 20)
+    expectEqual(q.tryPop(2), 30)
+    expectEqual(q.tryPop(3), null)
     q.close()
 }

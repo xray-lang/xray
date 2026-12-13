@@ -10,18 +10,18 @@ import text
 fn test_array_filter_map() {
     var arr = [1, 2, 3, 4, 5, 6]
     var result = arr.filter((x) => x % 2 == 0).map((x) => x * 2)
-    assertEqual(len(result), 3)
-    assertEqual(result[0], 4)
-    assertEqual(result[1], 8)
-    assertEqual(result[2], 12)
+    expectEqual(len(result), 3)
+    expectEqual(result[0], 4)
+    expectEqual(result[1], 8)
+    expectEqual(result[2], 12)
 }
 
 @test
 fn test_array_map_filter() {
     var arr = [1, 2, 3, 4, 5]
     var result = arr.map((x) => x * 2).filter((x) => x > 5)
-    assertEqual(len(result), 3)
-    assertEqual(result[0], 6)
+    expectEqual(len(result), 3)
+    expectEqual(result[0], 6)
 }
 
 // ===== 字符串方法链 =====
@@ -30,15 +30,15 @@ fn test_array_map_filter() {
 fn test_string_chain() {
     var s = "  Hello World  "
     var result = text.lower(text.trim(s))
-    assertEqual(result, "hello world")
+    expectEqual(result, "hello world")
 }
 
 @test
 fn test_string_split_join() {
     var s = "a,b,c"
     var parts = s.split(",")
-    assertEqual(len(parts), 3)
-    assertEqual(parts[0], "a")
+    expectEqual(len(parts), 3)
+    expectEqual(parts[0], "a")
 }
 
 // ===== 类方法链 =====
@@ -64,7 +64,7 @@ class Builder {
 fn test_builder_chain() {
     var b = Builder()
     var result = b.add("Hello").add(" ").add("World").build()
-    assertEqual(result, "Hello World")
+    expectEqual(result, "Hello World")
 }
 
 @test
@@ -73,7 +73,7 @@ fn test_multiple_chain() {
     b.add("a")
     b.add("b")
     b.add("c")
-    assertEqual(b.build(), "abc")
+    expectEqual(b.build(), "abc")
 }
 
 // ===== 复杂链式调用 =====
@@ -85,6 +85,6 @@ fn test_array_complex_chain() {
     numbers.filter((x) => x % 2 == 0).forEach((x) => {
         sum += x
     })
-    assertEqual(sum, 30)  // 2+4+6+8+10
+    expectEqual(sum, 30)  // 2+4+6+8+10
 }
 

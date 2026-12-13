@@ -68,13 +68,13 @@ fn utf16DecodeOptions(order: Endian, consumeBom: bool = true) -> Utf16DecodeOpti
 
 @test
 fn test_base64_full_rfc4648_vectors() {
-    assertEqual(encodeText(""), "")
-    assertEqual(encodeText("f"), "Zg==")
-    assertEqual(encodeText("fo"), "Zm8=")
-    assertEqual(encodeText("foo"), "Zm9v")
-    assertEqual(encodeText("foob"), "Zm9vYg==")
-    assertEqual(encodeText("fooba"), "Zm9vYmE=")
-    assertEqual(encodeText("foobar"), "Zm9vYmFy")
+    expectEqual(encodeText(""), "")
+    expectEqual(encodeText("f"), "Zg==")
+    expectEqual(encodeText("fo"), "Zm8=")
+    expectEqual(encodeText("foo"), "Zm9v")
+    expectEqual(encodeText("foob"), "Zm9vYg==")
+    expectEqual(encodeText("fooba"), "Zm9vYmE=")
+    expectEqual(encodeText("foobar"), "Zm9vYmFy")
 }
 
 @test
@@ -91,7 +91,7 @@ fn test_base64_independent_all_byte_aggregate() {
         }
     }
     // Python base64.b64encode reference over byte values 0...255.
-    assertEqual(aggregate, 544432900)
+    expectEqual(aggregate, 544432900)
 }
 
 @test
@@ -99,11 +99,11 @@ fn test_base64_deterministic_roundtrip_fuzz() throws(Base64Error) {
     for (var length = 0; length <= 128; length++) {
         var input = fuzzBytes(length, 97 + length)
         var standard = base64.decode(base64.encode(input[:]))
-        assert(sameBytes(input, standard))
+        expect(sameBytes(input, standard))
 
         var encodedUrl = base64.encode(input[:], urlEncodeOptions())
         var decodedUrl = base64.decode(encodedUrl, urlDecodeOptions())
-        assert(sameBytes(input, decodedUrl))
+        expect(sameBytes(input, decodedUrl))
     }
 }
 
@@ -111,8 +111,8 @@ fn test_base64_deterministic_roundtrip_fuzz() throws(Base64Error) {
 fn test_hex_full_byte_kat() throws(HexError) {
     var allBytes = Array<u8>(256)
     for (var i = 0; i < 256; i++) { allBytes[i] = i as u8 }
-    assertEqual(encoding.hexEncode(allBytes[:]), ALL_BYTES_HEX)
-    assert(sameBytes(encoding.hexDecode(ALL_BYTES_HEX), allBytes))
+    expectEqual(encoding.hexEncode(allBytes[:]), ALL_BYTES_HEX)
+    expect(sameBytes(encoding.hexDecode(ALL_BYTES_HEX), allBytes))
 }
 
 @test
@@ -120,7 +120,7 @@ fn test_hex_deterministic_roundtrip_fuzz() throws(HexError) {
     for (var length = 0; length <= 128; length++) {
         var input = fuzzBytes(length, 193 + length)
         var decoded = encoding.hexDecode(encoding.hexEncode(input[:]))
-        assert(sameBytes(input, decoded))
+        expect(sameBytes(input, decoded))
     }
 }
 
@@ -129,7 +129,7 @@ fn test_utf8_exhaustive_single_and_two_byte_space() {
     var one = Array<u8>(1)
     for (var value = 0; value < 256; value++) {
         one[0] = value as u8
-        assertEqual(encoding.utf8Valid(one[:]), value < 128)
+        expectEqual(encoding.utf8Valid(one[:]), value < 128)
     }
 
     var pair = Array<u8>(2)
@@ -137,7 +137,7 @@ fn test_utf8_exhaustive_single_and_two_byte_space() {
         pair[0] = lead as u8
         for (var trail = 0x80; trail <= 0xBF; trail++) {
             pair[1] = trail as u8
-            assert(encoding.utf8Valid(pair[:]))
+            expect(encoding.utf8Valid(pair[:]))
         }
     }
 }
@@ -148,47 +148,47 @@ fn test_utf8_scalar_boundaries() {
     minimumThree[0] = 0xE0
     minimumThree[1] = 0xA0
     minimumThree[2] = 0x80
-    assert(encoding.utf8Valid(minimumThree[:]))
+    expect(encoding.utf8Valid(minimumThree[:]))
     minimumThree[1] = 0x9F
-    assertEqual(encoding.utf8Valid(minimumThree[:]), false)
+    expectEqual(encoding.utf8Valid(minimumThree[:]), false)
 
     var surrogate = Array<u8>(3)
     surrogate[0] = 0xED
     surrogate[1] = 0xA0
     surrogate[2] = 0x80
-    assertEqual(encoding.utf8Valid(surrogate[:]), false)
+    expectEqual(encoding.utf8Valid(surrogate[:]), false)
 
     var maximum = Array<u8>(4)
     maximum[0] = 0xF4
     maximum[1] = 0x8F
     maximum[2] = 0xBF
     maximum[3] = 0xBF
-    assert(encoding.utf8Valid(maximum[:]))
+    expect(encoding.utf8Valid(maximum[:]))
     maximum[1] = 0x90
-    assertEqual(encoding.utf8Valid(maximum[:]), false)
+    expectEqual(encoding.utf8Valid(maximum[:]), false)
 }
 
 @test
 fn test_utf16_supplementary_kat_and_roundtrip() throws(Utf16Error) {
     var text = "A😀𝄞"
     var le = encoding.utf16Encode(text)
-    assertEqual(len(le), 10)
-    assertEqual(le[0], 0x41)
-    assertEqual(le[1], 0x00)
-    assertEqual(le[2], 0x3D)
-    assertEqual(le[3], 0xD8)
-    assertEqual(le[4], 0x00)
-    assertEqual(le[5], 0xDE)
-    assertEqual(le[6], 0x34)
-    assertEqual(le[7], 0xD8)
-    assertEqual(le[8], 0x1E)
-    assertEqual(le[9], 0xDD)
-    assertEqual(encoding.utf16Decode(le[:]), text)
+    expectEqual(len(le), 10)
+    expectEqual(le[0], 0x41)
+    expectEqual(le[1], 0x00)
+    expectEqual(le[2], 0x3D)
+    expectEqual(le[3], 0xD8)
+    expectEqual(le[4], 0x00)
+    expectEqual(le[5], 0xDE)
+    expectEqual(le[6], 0x34)
+    expectEqual(le[7], 0xD8)
+    expectEqual(le[8], 0x1E)
+    expectEqual(le[9], 0xDD)
+    expectEqual(encoding.utf16Decode(le[:]), text)
 
     var be = encoding.utf16Encode(text, utf16EncodeOptions(Endian.BE))
-    assertEqual(be[0], 0x00)
-    assertEqual(be[1], 0x41)
-    assertEqual(be[2], 0xD8)
-    assertEqual(be[3], 0x3D)
-    assertEqual(encoding.utf16Decode(be[:], utf16DecodeOptions(Endian.BE)), text)
+    expectEqual(be[0], 0x00)
+    expectEqual(be[1], 0x41)
+    expectEqual(be[2], 0xD8)
+    expectEqual(be[3], 0x3D)
+    expectEqual(encoding.utf16Decode(be[:], utf16DecodeOptions(Endian.BE)), text)
 }

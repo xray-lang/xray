@@ -28,8 +28,8 @@ class Dog extends Animal {
 @test
 fn test_basic_inheritance() {
     var dog = Dog("Buddy")
-    assertEqual(dog.name, "Buddy")
-    assertEqual(dog.speak(), "Buddy barks")
+    expectEqual(dog.name, "Buddy")
+    expectEqual(dog.speak(), "Buddy barks")
 }
 
 // ===== 方法重写 =====
@@ -46,7 +46,7 @@ class Cat extends Animal {
 @test
 fn test_method_override() {
     var cat = Cat("Whiskers")
-    assertEqual(cat.speak(), "Whiskers meows")
+    expectEqual(cat.speak(), "Whiskers meows")
 }
 
 // ===== 继承链 =====
@@ -84,9 +84,9 @@ class Car extends Vehicle {
 fn test_multi_field_inheritance() {
     var car = Car("Toyota", "Camry")
 
-    assertEqual(car.brand, "Toyota")
-    assertEqual(car.model, "Camry")
-    assertEqual(car.info(), "Toyota Camry")
+    expectEqual(car.brand, "Toyota")
+    expectEqual(car.model, "Camry")
+    expectEqual(car.info(), "Toyota Camry")
 }
 
 // ===== 多态 =====
@@ -96,8 +96,8 @@ fn test_polymorphism() {
     var animal = Animal("Generic")
     var dog = Dog("Rex")
 
-    assertEqual(animal.speak(), "Generic makes a sound")
-    assertEqual(dog.speak(), "Rex barks")
+    expectEqual(animal.speak(), "Generic makes a sound")
+    expectEqual(dog.speak(), "Rex barks")
 }
 
 // ===== 继承字段访问 =====
@@ -128,10 +128,10 @@ class Derived extends Base {
 @test
 fn test_inherited_field_access() {
     var d = Derived(10, 5)
-    assertEqual(d.value, 10)
-    assertEqual(d.extra, 5)
-    assertEqual(d.getValue(), 10)
-    assertEqual(d.getSum(), 15)
+    expectEqual(d.value, 10)
+    expectEqual(d.extra, 5)
+    expectEqual(d.getValue(), 10)
+    expectEqual(d.getSum(), 15)
 }
 
 // ===== super() 多参数 =====
@@ -165,17 +165,17 @@ class Student extends Person {
 @test
 fn test_base_multi_params() {
     var s = Student("Alice", 18, 12)
-    assertEqual(s.name, "Alice")
-    assertEqual(s.age, 18)
-    assertEqual(s.grade, 12)
+    expectEqual(s.name, "Alice")
+    expectEqual(s.age, 18)
+    expectEqual(s.grade, 12)
 }
 
 @test
 fn test_method_override_with_parent_fields() {
     var s = Student("Bob", 17, 11)
     var info = s.info()
-    assertEqual(info.contains("Bob"), true)
-    assertEqual(info.contains("grade"), true)
+    expectEqual(info.contains("Bob"), true)
+    expectEqual(info.contains("grade"), true)
 }
 
 // ===== super.method() 调用父类方法 =====
@@ -195,7 +195,7 @@ class Bird extends Animal {
 @test
 fn test_super_method_call() {
     var bird = Bird("Tweety")
-    assertEqual(bird.speak(), "Bird: Tweety chirps")
-    assertEqual(bird.parentSpeak(), "Tweety makes a sound")
+    expectEqual(bird.speak(), "Bird: Tweety chirps")
+    expectEqual(bird.parentSpeak(), "Tweety makes a sound")
 }
 

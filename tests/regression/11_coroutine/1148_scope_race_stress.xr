@@ -1,6 +1,6 @@
 // Cross-worker stress for structured-concurrency scope paths.
 //
-// A plain `scope` is a wait barrier: a failing child must not disturb its
+// An isolated scope waits for all its children: a failing child must not disturb its
 // siblings, and no child may be lost. The test observes completion through an
 // explicit channel.
 
@@ -10,7 +10,7 @@ const ITERATIONS = 50
 const FAILING_PER_SCOPE = 200
 const SUCCEEDING_PER_SCOPE = 50
 
-fn make_failing(id: i64) -> i64 {
+fn make_failing(id: i64) throws(RaceErr) -> i64 {
     var x = 0
     for (var k = 0; k < 50; k++) {
         x = x + k
@@ -19,7 +19,7 @@ fn make_failing(id: i64) -> i64 {
     return x
 }
 
-fn make_failing_report(ch: Channel<i64>, id: i64) -> i64 {
+fn make_failing_report(ch: Sender<i64>, id: i64) throws(RaceErr) -> i64 {
     var x = 0
     for (var k = 0; k < 50; k++) {
         x = x + k
@@ -29,7 +29,7 @@ fn make_failing_report(ch: Channel<i64>, id: i64) -> i64 {
     return x
 }
 
-fn make_ok_report(ch: Channel<i64>, id: i64) -> i64 {
+fn make_ok_report(ch: Sender<i64>, id: i64) -> i64 {
     var x = 0
     for (var k = 0; k < 50; k++) {
         x = x + k
@@ -38,7 +38,7 @@ fn make_ok_report(ch: Channel<i64>, id: i64) -> i64 {
     return x + id
 }
 
-fn drain_counts(ch: Channel<i64>, expected: i64) -> Array<i64> {
+fn drain_counts(ch: Receiver<i64>, expected: i64) -> Array<i64> {
     var counts: Array<i64> = [0, 0]
     for (var i = 0; i < expected; i++) {
         match (ch.recv()) {
@@ -58,35 +58,41 @@ fn drain_counts(ch: Channel<i64>, expected: i64) -> Array<i64> {
 @test
 fn test_scope_loses_no_children() {
     for (var iter = 0; iter < ITERATIONS; iter++) {
-        const ch = Channel<i64>(FAILING_PER_SCOPE + SUCCEEDING_PER_SCOPE)
-        scope {
-            for (var i = 0; i < FAILING_PER_SCOPE; i++) {
-                go make_failing_report(ch, i)
+        const (ch, rx) = Channel<i64>(FAILING_PER_SCOPE + SUCCEEDING_PER_SCOPE)
+        var reported = false
+        try {
+            scope(isolated) {
+                for (var i = 0; i < FAILING_PER_SCOPE; i++) {
+                    go make_failing_report(ch, i)
+                }
+                for (var i = 0; i < SUCCEEDING_PER_SCOPE; i++) {
+                    go make_ok_report(ch, i)
+                }
             }
-            for (var i = 0; i < SUCCEEDING_PER_SCOPE; i++) {
-                go make_ok_report(ch, i)
-            }
+        } catch (errors) {
+            reported = true
         }
-        var counts = drain_counts(ch, FAILING_PER_SCOPE + SUCCEEDING_PER_SCOPE)
-        assertEqual(counts[0], FAILING_PER_SCOPE)
-        assertEqual(counts[1], SUCCEEDING_PER_SCOPE)
+        expect(reported)
         ch.close()
+        var counts = drain_counts(rx, FAILING_PER_SCOPE + SUCCEEDING_PER_SCOPE)
+        expectEqual(counts[0], FAILING_PER_SCOPE)
+        expectEqual(counts[1], SUCCEEDING_PER_SCOPE)
     }
 }
 
 @test
 fn test_scope_all_success() {
     for (var iter = 0; iter < 5; iter++) {
-        const ch = Channel<i64>(FAILING_PER_SCOPE)
+        const (ch, rx) = Channel<i64>(FAILING_PER_SCOPE)
         scope {
             for (var i = 0; i < FAILING_PER_SCOPE; i++) {
                 go make_ok_report(ch, i)
             }
         }
-        var counts = drain_counts(ch, FAILING_PER_SCOPE)
-        assertEqual(counts[0], 0)
-        assertEqual(counts[1], FAILING_PER_SCOPE)
         ch.close()
+        var counts = drain_counts(rx, FAILING_PER_SCOPE)
+        expectEqual(counts[0], 0)
+        expectEqual(counts[1], FAILING_PER_SCOPE)
     }
 }
 
@@ -96,7 +102,7 @@ fn test_linked_first_error_deterministic() {
         var caught = false
         var msg = ""
         try {
-            linked scope {
+            scope {
                 for (var i = 0; i < FAILING_PER_SCOPE; i++) {
                     go make_failing(i)
                 }
@@ -105,7 +111,7 @@ fn test_linked_first_error_deterministic() {
             caught = true
             msg = string(e)
         }
-        assert(caught, "linked scope must propagate child error")
-        assert(msg.contains("err_"), "first_error must be a child error")
+        expect(caught, "scope must propagate child error")
+        expect(msg.contains("err_"), "first_error must be a child error")
     }
 }

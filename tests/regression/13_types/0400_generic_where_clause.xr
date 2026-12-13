@@ -36,13 +36,13 @@ enum Wrap<T> where T: Comparable {
 
 @test
 fn test_where_on_function() {
-    assertEqual(maxOf<i64>(3, 9), 9)
-    assertEqual(maxOf<string>("a", "b"), "b")
+    expectEqual(maxOf<i64>(3, 9), 9)
+    expectEqual(maxOf<string>("a", "b"), "b")
 }
 
 @test
 fn test_inline_and_where_intersect() {
-    assertEqual(bothForms<i64>(4, 2), 4)
+    expectEqual(bothForms<i64>(4, 2), 4)
 }
 
 @test
@@ -50,18 +50,18 @@ fn test_where_on_class() {
     var r = Registry<string, i64>()
     r.put("a", 1)
     r.put("b", 2)
-    assertEqual(r.count(), 2)
+    expectEqual(r.count(), 2)
 }
 
 @test
 fn test_where_on_struct() {
     var h = Holder<i64>{ v: 5 }
-    assertEqual(h.v, 5)
+    expectEqual(h.v, 5)
 }
 
 @test
 fn test_where_multiple_params() {
     var r = Registry<i64, string>()
     r.put(1, "x")
-    assertEqual(r.count(), 1)
+    expectEqual(r.count(), 1)
 }

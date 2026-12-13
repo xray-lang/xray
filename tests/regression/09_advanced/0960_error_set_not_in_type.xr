@@ -1,38 +1,33 @@
-// 126-P3 / 216: the concrete error_set is analyzer metadata, not part of
-// function type identity. Task 216 adds only a typed throw-effect bit and the
-// build-time no-throw contract; it does not put enum/variant sets back into the
-// type. Functions with the same signature but different inferred error sets
-// therefore still unify in a may-throw `(int) -> int` array.
+// Functions that throw different variants of the same declared error enum
+// have the same callable type.
 
 enum E { A, B }
 
-fn fa(x: i64) -> i64 {
+fn fa(x: i64) throws(E) -> i64 {
     if (x < 0) {
         throw E.A
     }
     return x + 1
 }
 
-fn fb(x: i64) -> i64 {
+fn fb(x: i64) throws(E) -> i64 {
     if (x < 0) {
         throw E.B
     }
     return x + 2
 }
 
-fn call_first(fns: Array<fn(i64) -> i64>, x: i64) -> i64 {
+fn call_first(fns: Array<fn(i64) throws(E) -> i64>, x: i64) throws(E) -> i64 {
     return fns[0](x)
 }
 
 @test
-fn test_error_set_not_in_function_type() {
-    // [fa, fb] only type-checks as Array<fn(int) -> int> if fa and fb share the
-    // same function type despite throwing different enum errors.
-    var fns: Array<fn(i64) -> i64> = [fa, fb]
-    assertEqual(len(fns), 2)
-    assertEqual(fns[0](10), 11)
-    assertEqual(fns[1](10), 12)
-    assertEqual(call_first(fns, 5), 6)
+fn test_error_set_not_in_function_type() throws(E) {
+    var fns: Array<fn(i64) throws(E) -> i64> = [fa, fb]
+    expectEqual(len(fns), 2)
+    expectEqual(fns[0](10), 11)
+    expectEqual(fns[1](10), 12)
+    expectEqual(call_first(fns, 5), 6)
 }
 
 test_error_set_not_in_function_type()

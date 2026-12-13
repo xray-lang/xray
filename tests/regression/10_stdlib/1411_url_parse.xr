@@ -12,64 +12,64 @@ import { UrlError } from url
 @test
 fn test_parse_full_url() {
     var r = try! url.parse("https://example.com:8080/path/to/page?foo=bar#section")
-    assertEqual(r.protocol, "https:")
-    assertEqual(r.hostname, "example.com")
-    assertEqual(r.port, "8080")
-    assertEqual(r.pathname, "/path/to/page")
-    assertEqual(r.search, "?foo=bar")
-    assertEqual(r.hash, "#section")
-    assertEqual(r.host, "example.com:8080")
-    assertEqual(r.origin, "https://example.com:8080")
+    expectEqual(r.protocol, "https:")
+    expectEqual(r.hostname, "example.com")
+    expectEqual(r.port, "8080")
+    expectEqual(r.pathname, "/path/to/page")
+    expectEqual(r.search, "?foo=bar")
+    expectEqual(r.hash, "#section")
+    expectEqual(r.host, "example.com:8080")
+    expectEqual(r.origin, "https://example.com:8080")
 }
 
 @test
 fn test_parse_http_url() {
     var r = try! url.parse("http://www.example.org/index.html")
-    assertEqual(r.protocol, "http:")
-    assertEqual(r.hostname, "www.example.org")
-    assertEqual(r.pathname, "/index.html")
-    assertEqual(r.port, "")
+    expectEqual(r.protocol, "http:")
+    expectEqual(r.hostname, "www.example.org")
+    expectEqual(r.pathname, "/index.html")
+    expectEqual(r.port, "")
 }
 
 @test
 fn test_parse_with_query() {
     var r = try! url.parse("https://api.example.com/search?q=hello&limit=10")
-    assertEqual(r.hostname, "api.example.com")
-    assertEqual(r.search, "?q=hello&limit=10")
+    expectEqual(r.hostname, "api.example.com")
+    expectEqual(r.search, "?q=hello&limit=10")
 }
 
 @test
 fn test_parse_localhost() {
     var r = try! url.parse("https://localhost")
-    assertEqual(r.hostname, "localhost")
-    assertEqual(r.pathname, "/")
+    expectEqual(r.hostname, "localhost")
+    expectEqual(r.pathname, "/")
 }
 
 @test
 fn test_parse_ip_with_port() {
     var r = try! url.parse("http://127.0.0.1:3000/api/v1/users")
-    assertEqual(r.hostname, "127.0.0.1")
-    assertEqual(r.port, "3000")
-    assertEqual(r.pathname, "/api/v1/users")
+    expectEqual(r.hostname, "127.0.0.1")
+    expectEqual(r.port, "3000")
+    expectEqual(r.pathname, "/api/v1/users")
 }
 
 @test
 fn test_parse_no_path() {
     var r = try! url.parse("https://example.com")
-    assertEqual(r.hostname, "example.com")
-    assertEqual(r.pathname, "/")
+    expectEqual(r.hostname, "example.com")
+    expectEqual(r.pathname, "/")
 }
 
 @test
 fn test_parse_hash_only() {
     var r = try! url.parse("https://example.com#top")
-    assertEqual(r.hash, "#top")
+    expectEqual(r.hash, "#top")
 }
 
 @test
 fn test_parse_query_only() {
     var r = try! url.parse("https://example.com?key=value")
-    assertEqual(r.search, "?key=value")
+    expectEqual(r.search, "?key=value")
 }
 
 // ============================================================
@@ -79,19 +79,19 @@ fn test_parse_query_only() {
 @test
 fn test_parse_userinfo() {
     var r = try! url.parse("http://user:pass@example.com:8080/path")
-    assertEqual(r.username, "user")
-    assertEqual(r.password, "pass")
-    assertEqual(r.hostname, "example.com")
-    assertEqual(r.port, "8080")
-    assertEqual(r.pathname, "/path")
+    expectEqual(r.username, "user")
+    expectEqual(r.password, "pass")
+    expectEqual(r.hostname, "example.com")
+    expectEqual(r.port, "8080")
+    expectEqual(r.pathname, "/path")
 }
 
 @test
 fn test_parse_username_only() {
     var r = try! url.parse("http://admin@example.com/")
-    assertEqual(r.username, "admin")
-    assertEqual(r.password, "")
-    assertEqual(r.hostname, "example.com")
+    expectEqual(r.username, "admin")
+    expectEqual(r.password, "")
+    expectEqual(r.hostname, "example.com")
 }
 
 // ============================================================
@@ -101,16 +101,16 @@ fn test_parse_username_only() {
 @test
 fn test_parse_ipv6() {
     var r = try! url.parse("http://[::1]:8080/path")
-    assertEqual(r.hostname, "[::1]")
-    assertEqual(r.port, "8080")
-    assertEqual(r.pathname, "/path")
+    expectEqual(r.hostname, "[::1]")
+    expectEqual(r.port, "8080")
+    expectEqual(r.pathname, "/path")
 }
 
 @test
 fn test_parse_ipv6_no_port() {
     var r = try! url.parse("http://[2001:db8::1]/")
-    assertEqual(r.hostname, "[2001:db8::1]")
-    assertEqual(r.port, "")
+    expectEqual(r.hostname, "[2001:db8::1]")
+    expectEqual(r.port, "")
 }
 
 // ============================================================
@@ -122,7 +122,7 @@ fn test_format_roundtrip() {
     var orig = "https://example.com:8080/path?q=1#top"
     var r = try! url.parse(orig)
     var rebuilt = url.format(r)
-    assertEqual(rebuilt, orig)
+    expectEqual(rebuilt, orig)
 }
 
 @test
@@ -130,7 +130,7 @@ fn test_format_with_userinfo() {
     var orig = "http://user:pass@example.com/path"
     var r = try! url.parse(orig)
     var rebuilt = url.format(r)
-    assertEqual(rebuilt, orig)
+    expectEqual(rebuilt, orig)
 }
 
 // ============================================================
@@ -140,59 +140,59 @@ fn test_format_with_userinfo() {
 @test
 fn test_parse_query() {
     var q = try! url.parseQuery("foo=bar&baz=qux")
-    assertEqual(q.get("foo")!, "bar")
-    assertEqual(q.get("baz")!, "qux")
+    expectEqual(q.get("foo")!, "bar")
+    expectEqual(q.get("baz")!, "qux")
 }
 
 @test
 fn test_parse_query_with_leading_question() {
     var q = try! url.parseQuery("?name=hello&count=10")
-    assertEqual(q.get("name")!, "hello")
-    assertEqual(q.get("count")!, "10")
+    expectEqual(q.get("name")!, "hello")
+    expectEqual(q.get("count")!, "10")
 }
 
 @test
 fn test_parse_query_encoded() {
     var q = try! url.parseQuery("msg=hello+world&key=a%26b")
-    assertEqual(q.get("msg")!, "hello world")
-    assertEqual(q.get("key")!, "a&b")
+    expectEqual(q.get("msg")!, "hello world")
+    expectEqual(q.get("key")!, "a&b")
 }
 
 @test
 fn test_parse_query_empty_flag_and_empty_pairs() {
     var q = try! url.parseQuery("?empty=&flag&msg=hello+world&&=skip")
-    assertEqual(q.get("empty")!, "")
-    assertEqual(q.get("flag")!, "")
-    assertEqual(q.get("msg")!, "hello world")
-    assertEqual(q.get("")!, "skip")
+    expectEqual(q.get("empty")!, "")
+    expectEqual(q.get("flag")!, "")
+    expectEqual(q.get("msg")!, "hello world")
+    expectEqual(q.get("")!, "skip")
 }
 
 @test
 fn test_query_encode() {
     var q = try! url.parseQuery("a=1&b=2")
-    assertEqual(q.encode(), "a=1&b=2")
+    expectEqual(q.encode(), "a=1&b=2")
 }
 
 @test
 fn test_query_encode_form_values() {
     var q = try! url.parseQuery("msg=hello+world&key=a%26b&flag")
-    assertEqual(q.encode(), "msg=hello+world&key=a%26b&flag=")
+    expectEqual(q.encode(), "msg=hello+world&key=a%26b&flag=")
 }
 
 @test
 fn test_query_preserves_duplicates_and_set_position() {
     var q = try! url.parseQuery("a=1&b=2&a=3")
-    assertEqual(q.getAll("a"), ["1", "3"])
+    expectEqual(q.getAll("a"), ["1", "3"])
     var before = q.entries()
-    assertEqual(len(before), 3)
-    assertEqual(before[0][0] + "=" + before[0][1], "a=1")
-    assertEqual(before[1][0] + "=" + before[1][1], "b=2")
-    assertEqual(before[2][0] + "=" + before[2][1], "a=3")
+    expectEqual(len(before), 3)
+    expectEqual(before[0][0] + "=" + before[0][1], "a=1")
+    expectEqual(before[1][0] + "=" + before[1][1], "b=2")
+    expectEqual(before[2][0] + "=" + before[2][1], "a=3")
     q.set("a", "9")
     var after = q.entries()
-    assertEqual(len(after), 2)
-    assertEqual(after[0][0] + "=" + after[0][1], "a=9")
-    assertEqual(after[1][0] + "=" + after[1][1], "b=2")
+    expectEqual(len(after), 2)
+    expectEqual(after[0][0] + "=" + after[0][1], "a=9")
+    expectEqual(after[1][0] + "=" + after[1][1], "b=2")
 }
 
 @test
@@ -208,7 +208,7 @@ fn test_query_invalid_percent_is_typed_error() {
             UrlError.InvalidPort { byteOffset: at } => -2000 - at,
         }
     }
-    assertEqual(offset, 9)
+    expectEqual(offset, 9)
 }
 
 // Where parse refused the text: the byte offset of a bad IP literal, or 1000
@@ -229,14 +229,14 @@ fn parseErrorOffset(text: string) -> i64 {
 
 @test
 fn test_parse_invalid_authority_is_typed_error() {
-    assertEqual(parseErrorOffset("https://example.com:99999/p"), 1020)
-    assertEqual(parseErrorOffset("http://a:b:c/"), 1011)
-    assertEqual(parseErrorOffset("http://[::1/x"), 7)
-    assertEqual(parseErrorOffset("http://[::1]x/"), 12)
+    expectEqual(parseErrorOffset("https://example.com:99999/p"), 1020)
+    expectEqual(parseErrorOffset("http://a:b:c/"), 1011)
+    expectEqual(parseErrorOffset("http://[::1/x"), 7)
+    expectEqual(parseErrorOffset("http://[::1]x/"), 12)
     // Offsets count bytes: the two host characters take three bytes each.
-    assertEqual(parseErrorOffset("http://\u{4F8B}\u{5B50}.com:99999/"), 1018)
+    expectEqual(parseErrorOffset("http://\u{4F8B}\u{5B50}.com:99999/"), 1018)
     // An empty port is no port.
-    assertEqual(parseErrorOffset("http://h:/"), -1)
+    expectEqual(parseErrorOffset("http://h:/"), -1)
 }
 
 // ============================================================
@@ -245,20 +245,20 @@ fn test_parse_invalid_authority_is_typed_error() {
 
 @test
 fn test_encode_form_space() {
-    assertEqual(url.encodeForm("hello world"), "hello+world")
+    expectEqual(url.encodeForm("hello world"), "hello+world")
 }
 
 @test
 fn test_decode_form_plus() {
-    assertEqual(url.decodeForm("hello+world"), "hello world")
+    expectEqual(url.decodeForm("hello+world"), "hello world")
 }
 
 @test
 fn test_encode_decode_consistency() {
     // RFC 3986: encode uses %20 for space, decode does NOT treat + as space
-    assertEqual(url.encode("a b"), "a%20b")
-    assertEqual(url.decode("a+b"), "a+b")  // + stays as +
-    assertEqual(url.decode("a%20b"), "a b")
+    expectEqual(url.encode("a b"), "a%20b")
+    expectEqual(url.decode("a+b"), "a+b")  // + stays as +
+    expectEqual(url.decode("a%20b"), "a b")
 }
 
 // ============================================================
@@ -268,43 +268,43 @@ fn test_encode_decode_consistency() {
 @test
 fn test_resolve_absolute_path() {
     var result = try! url.resolve("https://example.com/a/b/c", "/new/path")
-    assertEqual(result, "https://example.com/new/path")
+    expectEqual(result, "https://example.com/new/path")
 }
 
 @test
 fn test_resolve_relative_path() {
     var result = try! url.resolve("https://example.com/a/b/c", "d.html")
-    assertEqual(result, "https://example.com/a/b/d.html")
+    expectEqual(result, "https://example.com/a/b/d.html")
 }
 
 @test
 fn test_resolve_absolute_url() {
     var result = try! url.resolve("https://example.com/a", "http://other.com/b")
-    assertEqual(result, "http://other.com/b")
+    expectEqual(result, "http://other.com/b")
 }
 
 @test
 fn test_resolve_query_only_replaces_base_query() {
     var result = try! url.resolve("https://example.com/a/b/c?old=1#top", "?new=2")
-    assertEqual(result, "https://example.com/a/b/c?new=2")
+    expectEqual(result, "https://example.com/a/b/c?new=2")
 }
 
 @test
 fn test_resolve_fragment_only_preserves_base_query() {
     var result = try! url.resolve("https://example.com/a/b/c?old=1", "#frag")
-    assertEqual(result, "https://example.com/a/b/c?old=1#frag")
+    expectEqual(result, "https://example.com/a/b/c?old=1#frag")
 }
 
 @test
 fn test_resolve_network_path_keeps_base_scheme() {
     var result = try! url.resolve("https://example.com/a/b/c", "//cdn.example.com/lib.js")
-    assertEqual(result, "https://cdn.example.com/lib.js")
+    expectEqual(result, "https://cdn.example.com/lib.js")
 }
 
 @test
 fn test_resolve_dot_segments() {
     var result = try! url.resolve("https://example.com/a/b/c", "../d/./e")
-    assertEqual(result, "https://example.com/a/d/e")
+    expectEqual(result, "https://example.com/a/d/e")
 }
 
 // ============================================================
@@ -314,23 +314,23 @@ fn test_resolve_dot_segments() {
 @test
 fn test_join_paths() {
     var result = url.join("/api", "v1", "users")
-    assertEqual(result, "/api/v1/users")
+    expectEqual(result, "/api/v1/users")
 }
 
 @test
 fn test_join_trailing_slash() {
     var result = url.join("/api/", "/v1/", "/users")
-    assertEqual(result, "/api/v1/users")
+    expectEqual(result, "/api/v1/users")
 }
 
 @test
 fn test_join_skips_empty_segments() {
     var result = url.join("", "/api/", "", "v1", "/users")
-    assertEqual(result, "/api/v1/users")
+    expectEqual(result, "/api/v1/users")
 }
 
 @test
 fn test_join_single() {
     var result = url.join("/path")
-    assertEqual(result, "/path")
+    expectEqual(result, "/path")
 }

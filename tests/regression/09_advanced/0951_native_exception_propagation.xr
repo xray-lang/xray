@@ -1,5 +1,5 @@
 // 0951_native_exception_propagation.xr
-// Regression: C primitive methods must propagate exceptions to try/catch.
+// JSON operations report declared errors to the surrounding try block.
 
 struct MixedRecord {
     a: i64
@@ -11,10 +11,10 @@ fn test_json_parse_value_catches_malformed_input() {
     var caught = false
     try {
         JSON.parseValue("{broken")
-    } catch panic (e) {
-        caught = true
+    } catch (e: JSON.ParseError) {
+        caught = e == JSON.ParseError.InvalidSyntax
     }
-    assertEqual(caught, true)
+    expectEqual(caught, true)
 }
 
 @test
@@ -23,18 +23,18 @@ fn test_json_parse_object_catches_non_object_root() {
     var msg = ""
     try {
         JSON.parseObject("[1, 2, 3]")
-    } catch panic (e) {
-        caught = true
+    } catch (e: JSON.ParseError) {
+        caught = e == JSON.ParseError.TypeMismatch
         msg = string(e)
     }
-    assertEqual(caught, true)
-    assertEqual(len(msg) > 0, true)
+    expectEqual(caught, true)
+    expectEqual(len(msg) > 0, true)
 }
 
 @test
-fn test_json_stringify_succeeds() {
+fn test_json_stringify_succeeds() throws(JSON.EncodeError) {
     var result = JSON.stringify(MixedRecord{a: 1, b: "hello"})
-    assertEqual(len(result) > 0, true)
+    expectEqual(len(result) > 0, true)
 }
 
 @test
@@ -43,12 +43,12 @@ fn test_exception_after_catch_continues() {
     var step2 = false
     try {
         JSON.parseValue("")
-    } catch panic (e) {
-        step1 = true
+    } catch (e: JSON.ParseError) {
+        step1 = e == JSON.ParseError.InvalidSyntax
     }
     step2 = true
-    assertEqual(step1, true)
-    assertEqual(step2, true)
+    expectEqual(step1, true)
+    expectEqual(step2, true)
 }
 
 @test
@@ -57,9 +57,10 @@ fn test_multiple_catch_blocks() {
     for (i in 0..3) {
         try {
             JSON.parseValue("invalid")
-        } catch panic (e) {
+        } catch (e: JSON.ParseError) {
+            expectEqual(e, JSON.ParseError.InvalidSyntax)
             count = count + 1
         }
     }
-    assertEqual(count, 3)
+    expectEqual(count, 3)
 }
