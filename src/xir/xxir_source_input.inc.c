@@ -26,7 +26,8 @@ typedef struct SourceComptimeInstancesOperation {
 } SourceComptimeInstancesOperation;
 typedef struct SourceModuleInterfaceCapture {
     const char *canonical;
-    XrFingerprint digest;
+    XirModuleInputs inputs;
+    bool dependencies;
     XrXirStatus status;
 } SourceModuleInterfaceCapture;
 typedef struct SourceInput {
@@ -260,7 +261,7 @@ done:
     if (input.module_interface && ctx.diagnostic.status == XR_XIR_OK) {
         SourceModuleInterfaceCapture *capture = input.module_interface;
         capture->status = xir_module_interface_project(ctx.graph, result.checked,
-            capture->canonical, &capture->digest);
+            capture->canonical, capture->dependencies, &capture->inputs);
     }
     const XrModuleSourceDiagnostic *parse=ctx.graph?&ctx.graph->source_diagnostic:NULL;
     if (failure && (semantic_started||(parse&&parse->present)) && ctx.diagnostic.status != XR_XIR_OK &&
@@ -367,11 +368,12 @@ XrXirStatus xr_xir_compile_source_check_overlay(const XrXirSourceRequest *reques
     return source_check_input(request, input, output, diagnostic, failure);
 }
 
-XR_FUNC XrXirStatus xir_source_module_interface(const XrXirSourceRequest *request,
-    const XrModuleOverlayInput *overlays, size_t count, const char *canonical, XrFingerprint *output,
-    XrXirSourceDiagnostic *diagnostic) {
+static XrXirStatus source_module_fingerprints(const XrXirSourceRequest *request,
+    const XrModuleOverlayInput *overlays, size_t count, const char *canonical, bool dependencies,
+    XirModuleInputs *output, XrXirSourceDiagnostic *diagnostic) {
     if (!canonical || !*canonical || !output) return XR_XIR_BAD_STRUCTURE;
-    SourceModuleInterfaceCapture capture = {.canonical = canonical, .status = XR_XIR_BAD_STRUCTURE};
+    SourceModuleInterfaceCapture capture = {.canonical = canonical, .dependencies = dependencies,
+        .status = XR_XIR_BAD_STRUCTURE};
     XrXirSourceResult source = {0};
     SourceInput input = {.overlays = overlays, .overlay_count = count, .module_interface = &capture};
     XrXirStatus status = source_check_input(request, input, &source, diagnostic, NULL);
@@ -380,7 +382,21 @@ XR_FUNC XrXirStatus xir_source_module_interface(const XrXirSourceRequest *reques
         status = capture.status;
         if (diagnostic) diagnostic->status = status;
     }
-    if (status == XR_XIR_OK) *output = capture.digest;
+    if (status == XR_XIR_OK) *output = capture.inputs;
+    return status;
+}
+XR_FUNC XrXirStatus xir_source_module_inputs(const XrXirSourceRequest *request,
+    const XrModuleOverlayInput *overlays, size_t count, const char *canonical, XirModuleInputs *output,
+    XrXirSourceDiagnostic *diagnostic) {
+    return source_module_fingerprints(request, overlays, count, canonical, true, output, diagnostic);
+}
+XR_FUNC XrXirStatus xir_source_module_interface(const XrXirSourceRequest *request,
+    const XrModuleOverlayInput *overlays, size_t count, const char *canonical, XrFingerprint *output,
+    XrXirSourceDiagnostic *diagnostic) {
+    if (!output) return XR_XIR_BAD_STRUCTURE;
+    XirModuleInputs inputs;
+    XrXirStatus status = source_module_fingerprints(request, overlays, count, canonical, false, &inputs, diagnostic);
+    if (status == XR_XIR_OK) *output = inputs.surface;
     return status;
 }
 XR_FUNC XrXirStatus xr_xir_compile_source_check_corpus(const XrXirSourceCorpusRequest *request,
