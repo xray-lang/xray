@@ -1360,6 +1360,10 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.count = 1;
         if (!rbc_lir_value_arguments(c, i->operands + 2, access.count, &access.first)) return false;
         break;
+    case XR_LIR_ARRAY_EQUAL:
+        access.operation = XR_RBC_VALUE_ARRAY_EQUAL;
+        access.index = i->predicate == XR_LIR_NE;
+        break;
     case XR_LIR_STRING_EQUAL:
         access.operation = i->predicate == XR_LIR_NE ? XR_RBC_VALUE_STRING_NOT_EQUAL :
                                                        XR_RBC_VALUE_STRING_EQUAL;

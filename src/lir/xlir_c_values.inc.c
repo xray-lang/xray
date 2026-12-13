@@ -593,7 +593,7 @@ static bool c_local_owner_slots(LirC *c) {
             case XR_LIR_STRING_DROP: case XR_LIR_STRING_HELD_DROP: case XR_LIR_STRING_HELD_APPEND:
             case XR_LIR_STRING_LITERAL:
             case XR_LIR_STRING_I64: case XR_LIR_STRING_F64: case XR_LIR_STRING_RUNE: case XR_LIR_STRING_CONCAT:
-            case XR_LIR_STRING_RETAIN: case XR_LIR_STRING_EQUAL: case XR_LIR_STRING_REPLACE: case XR_LIR_STRING_SLICE:
+            case XR_LIR_ARRAY_EQUAL: case XR_LIR_STRING_RETAIN: case XR_LIR_STRING_EQUAL: case XR_LIR_STRING_REPLACE: case XR_LIR_STRING_SLICE:
             case XR_LIR_MAP_LITERAL_NEW: case XR_LIR_MAP_RETAIN: case XR_LIR_MAP_DROP:
             case XR_LIR_SET_NEW: case XR_LIR_SET_RETAIN: case XR_LIR_SET_DROP: case XR_LIR_SET_LEN:
             case XR_LIR_SET_CONTAINS: case XR_LIR_SET_DISPLAY: case XR_LIR_PRINT:
@@ -1519,6 +1519,19 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
             v->result, v->op == XR_LIR_I64_TRY_PARSE ? "i64" : v->op == XR_LIR_BOOL_TRY_PARSE ? "bool" : "f64");
         c_value(c, v->operands[0]);
         c_format(c, ", &v%" PRIu32 ".payload);\n", v->result);
+        return true;
+    }
+    if (v->op == XR_LIR_ARRAY_EQUAL) {
+        const XrLirValueHome *home = &c->homes->values[v->operands[0]];
+        c_format(c, "    { bool equal = false; XrtManagedStatus status = xrt_native_array_equal("
+            "&xrl_value_image, UINT32_C(%" PRIu32 "), ", home->type);
+        c_value(c, v->operands[0]);
+        c_text(c, ", ");
+        c_value(c, v->operands[1]);
+        c_format(c, ", &equal, UINT32_C(%" PRIu32 "));\n", source);
+        c_format(c, "      if (status != XRT_MANAGED_OK) xrt_fatal_managed(%s, status, UINT32_C(%" PRIu32 "));\n",
+            c_exec(c), source);
+        c_format(c, "      v%" PRIu32 " = %sequal; }\n", v->result, v->predicate == XR_LIR_NE ? "!" : "");
         return true;
     }
     if (v->op == XR_LIR_STRING_EQUAL) {

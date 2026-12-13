@@ -1381,6 +1381,19 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                                        (v->predicate == XR_LIR_EQ || v->predicate == XR_LIR_NE)));
         case XR_LIR_FCMP:
             return v->type == XR_LIR_I1 && lir_float(a) && a == b;
+        case XR_LIR_ARRAY_EQUAL: {
+            XrLirType element = f->values[v->operands[0] - 1].array_element;
+            if (v->type != XR_LIR_I1 || a != XR_LIR_ARRAY || b != XR_LIR_ARRAY ||
+                element != f->values[v->operands[1] - 1].array_element) return false;
+            for (uint32_t i = 0; i < m->type_count; ++i) {
+                XrLirType inner = xr_lir_array_inner_element(m, element);
+                if (!inner) break;
+                element = inner;
+            }
+            return element == XR_LIR_I1 || element == XR_LIR_I64 || element == XR_LIR_U8 ||
+                element == XR_LIR_U32 || element == XR_LIR_U64 || element == XR_LIR_RUNE ||
+                element == XR_LIR_F64 || element == XR_LIR_STRING || xr_lir_nullable_array_row(m, element);
+        }
         case XR_LIR_STRING_EQUAL:
             /* One owned string backing on each side. A synchronous borrow is not
              * admissible here: the reference pass refuses it and neither backend
@@ -1687,7 +1700,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         }
     }
     bool comparison = v->op == XR_LIR_ICMP || v->op == XR_LIR_FCMP || v->op == XR_LIR_STRING_ORDER;
-    bool equality = v->op == XR_LIR_STRING_EQUAL;
+    bool equality = v->op == XR_LIR_STRING_EQUAL || v->op == XR_LIR_ARRAY_EQUAL;
     if (comparison ? v->predicate < XR_LIR_EQ || v->predicate > XR_LIR_GE
                    : equality ? v->predicate != XR_LIR_EQ && v->predicate != XR_LIR_NE
                               : v->predicate != XR_LIR_PREDICATE_NONE)

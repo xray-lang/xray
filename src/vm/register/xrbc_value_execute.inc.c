@@ -5163,6 +5163,19 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         else output->bits = xrt_native_unicode_has_property(xr_rbc_signed(codepoint->bits), xr_rbc_signed(property->bits));
         break;
     }
+    case XR_RBC_VALUE_ARRAY_EQUAL: {
+        const XrtManagedHeader *left = NULL, *right = NULL;
+        const XrLirValueHome *home = rbc_value_home(activation->code, access.source);
+        XrRbcRegister *out = rbc_value_register(stack, activation, access.result);
+        if (!out || !home) return XR_RBC_INVALID;
+        bool equal = false;
+        status = rbc_value_array_borrow(stack, activation, access.source, &left);
+        if (status == XRT_MANAGED_OK) status = rbc_value_array_borrow(stack, activation, access.other, &right);
+        if (status == XRT_MANAGED_OK)
+            status = xrt_native_array_equal(activation->image, home->type, left, right, &equal, source);
+        if (status == XRT_MANAGED_OK) out->bits = access.index ? !equal : equal;
+        break;
+    }
     case XR_RBC_VALUE_STRING_EQUAL:
     case XR_RBC_VALUE_STRING_NOT_EQUAL: {
         const XrtStringBacking *left=NULL,*right=NULL;

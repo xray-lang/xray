@@ -3663,6 +3663,34 @@ static void checked_directory_name_append(XrtManagedRoot *root, XrtBillingOwner 
     if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
 }
 
+static void checked_array_equal_scratch(XrtBillingOwner *billing) {
+    static const size_t offsets[] = {0};
+    static const XrtValueImageType types[] = {
+        {.kind=XRT_VALUE_ARRAY_I64,.size=8,.alignment=8,.owned_count=1},
+        {.kind=XRT_VALUE_ARRAY_INLINE,.size=8,.alignment=8,.owned_count=1,.element=1},
+        {.kind=XRT_VALUE_ARRAY_INLINE,.size=8,.alignment=8,.owned_count=1,.element=2},
+        {.kind=XRT_VALUE_ARRAY_INLINE,.size=8,.alignment=8,.owned_count=1,.element=3},
+        {.kind=XRT_VALUE_ARRAY_INLINE,.size=8,.alignment=8,.owned_count=1,.element=4},
+        {.kind=XRT_VALUE_ARRAY_INLINE,.size=8,.alignment=8,.owned_count=1,.element=5},
+        {.kind=XRT_VALUE_ARRAY_INLINE,.size=8,.alignment=8,.owned_count=1,.element=6},
+        {.kind=XRT_VALUE_ARRAY_INLINE,.size=8,.alignment=8,.owned_count=1,.element=7},
+        {.kind=XRT_VALUE_ARRAY_INLINE,.size=8,.alignment=8,.owned_count=1,.element=8}
+    };
+    static const XrtValueImage image = {.types=types,.type_count=9,.owned_offsets=offsets,.owned_count=1};
+    XrtManagedHeader *owner = NULL;
+    if (!managed_ok(xrt_native_array_inline_empty_checked(&image, 9, &owner))) return;
+    XrtBillingStats before = xrt_billing_owner_stats(billing);
+    bool equal = false;
+    xrt_billing_owner_fail_after(billing, 0);
+    CHECK(xrt_native_array_equal(&image, 9, owner, owner, &equal, 1) == XRT_MANAGED_OOM && !equal);
+    xrt_billing_owner_fail_after(billing, SIZE_MAX);
+    CHECK(xrt_native_array_equal(&image, 9, owner, owner, &equal, 1) == XRT_MANAGED_OK && equal);
+    CHECK(xrt_native_array_equal(&image, 0, owner, owner, &equal, 1) == XRT_MANAGED_ARGUMENT && equal);
+    XrtBillingStats after = xrt_billing_owner_stats(billing);
+    CHECK(before.blocks == after.blocks && before.bytes == after.bytes);
+    xrt_managed_drop(owner);
+}
+
 static void checked_empty_array_root(void *context) {
     XrtBillingOwner *billing = context;
     XrtManagedRoot *root = NULL;
@@ -3710,7 +3738,10 @@ static void checked_empty_array_root(void *context) {
     CHECK(owner);
     const XrtArrayBacking *array = (const XrtArrayBacking *)owner;
     CHECK(!array->length && !array->capacity);
+    bool equal = true;
+    CHECK(xrt_native_array_equal(&image, 3, owner, owner, &equal, 1) == XRT_MANAGED_ARGUMENT && equal);
     xrt_managed_drop(owner);
+    checked_array_equal_scratch(billing);
     checked_directory_name_append(root, billing, backings);
 }
 

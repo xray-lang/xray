@@ -2859,6 +2859,7 @@ XRAY_API XrtManagedHeader *xrt_native_parallel_plan_map_scalar(XrtBackingArrayKi
 }
 
 #include "xnative_scalar_reduce.inc.c"
+#include "xnative_array_equal.inc.c"
 
 XRAY_API void xrt_native_parallel_plan_map_into_scalar(const XrtPlace *binding,
     XrtBackingArrayKind kind, const XrtNativeClassField *lifecycle, uint32_t lanes_field,

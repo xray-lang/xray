@@ -5439,6 +5439,9 @@ static XrLirOp lower_operation(const LowerFunction *f, const XrXirInstruction *o
             return XR_LIR_FCAST;
         }
         default:
+            if (op->op == XR_XIR_EQUAL &&
+                xr_xir_type_is_array(f->owner->source->types, xr_xir_operand_type(f->source, op->args[0])))
+                return XR_LIR_ARRAY_EQUAL;
             if (lower_predicate(op))
                 return lower_comparison_operation(xr_xir_operand_type(f->source, op->args[0]));
             return XR_LIR_OP_INVALID;

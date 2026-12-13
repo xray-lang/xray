@@ -1444,7 +1444,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         a.operation!=XR_RBC_VALUE_CALL && a.operation!=XR_RBC_VALUE_TASK_OWNER_SPAWN &&
         a.operation!=XR_RBC_VALUE_EDGE && a.operation!=XR_RBC_VALUE_ARRAY && a.operation!=XR_RBC_VALUE_MAP &&
         a.operation!=XR_RBC_VALUE_DISPLAY && a.operation!=XR_RBC_VALUE_RECORD_FIELD && a.operation!=XR_RBC_VALUE_CLASS_FIELD &&
-        a.operation!=XR_RBC_VALUE_CLASS_IS &&
+        a.operation!=XR_RBC_VALUE_CLASS_IS && a.operation!=XR_RBC_VALUE_ARRAY_EQUAL &&
         a.operation!=XR_RBC_VALUE_SUM_NEW && a.operation!=XR_RBC_VALUE_SUM_GET && a.operation!=XR_RBC_VALUE_SUM_TAKE &&
         a.operation!=XR_RBC_VALUE_SUM_WIDEN && a.operation!=XR_RBC_VALUE_RETURN &&
         !(a.operation>=XR_RBC_VALUE_BINDING_NEW && a.operation<=XR_RBC_VALUE_BINDING_DROP) &&
@@ -1839,6 +1839,14 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     case XR_RBC_VALUE_ASSERT_CONDITION:
         return !a.result && !a.index && rbc_value_scalar(code,function,a.source,XR_RBC_BITS) &&
             rbc_value_string_borrow_operand(module,code,a.other);
+    case XR_RBC_VALUE_ARRAY_EQUAL: {
+        if (a.index > 1 || !rbc_value_array(module,code,a.source,false) ||
+            !rbc_value_array(module,code,a.other,false) ||
+            !rbc_value_scalar(code,function,a.result,XR_RBC_BITS)) return false;
+        uint32_t type = rbc_value_home(code, a.source)->type;
+        return type == rbc_value_home(code, a.other)->type &&
+            xrt_array_equal_depth(xr_rbc_module_value_image(module), type) != 0;
+    }
     case XR_RBC_VALUE_STRING_EQUAL: case XR_RBC_VALUE_STRING_NOT_EQUAL:
         return !a.index && rbc_value_string(module,code,a.source,false) &&
             rbc_value_string(module,code,a.other,false) &&

@@ -251,6 +251,19 @@ static inline bool xrt_value_image_nullable_array_element(const XrtValueImage *i
         xrt_value_kind_is_nullable_array_payload(image->types[row->nullable_element - 1].kind);
 }
 
+/* Only finite Array chains ending in scalar or nullable scalar rows admit
+ * element equality. Decreasing image indices rule out recursive sum layouts. */
+static inline uint32_t xrt_array_equal_depth(const XrtValueImage *image, uint32_t type) {
+    if (!image || !image->types || !type || type > image->type_count) return 0;
+    for (uint32_t depth = 1; ; ++depth) {
+        const XrtValueImageType *array = &image->types[type - 1];
+        if (xrt_value_kind_is_scalar_array(array->kind)) return depth;
+        if (array->kind != XRT_VALUE_ARRAY_INLINE || !array->element || array->element >= type) return 0;
+        type = array->element;
+        if (xrt_value_image_nullable_array_element(image, type - 1)) return depth;
+    }
+}
+
 static inline bool xrt_value_image_nested_array_element(const XrtValueImage *image, uint32_t index) {
     if (!image || !image->types || index >= image->type_count) return false;
     for (;;) {

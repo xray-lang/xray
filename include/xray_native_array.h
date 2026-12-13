@@ -182,6 +182,9 @@ XRAY_API XrtManagedHeader *xrt_native_array_reserve(const XrtManagedHeader *, Xr
     int64_t capacity, uint32_t source_id);
 XRAY_API XrtManagedHeader *xrt_native_array_append_bytes(const XrtManagedHeader *prefix, const XrtManagedHeader *suffix, uint32_t source_id);
 XRAY_API XrtManagedHeader *xrt_native_array_repeat_bytes(const XrtManagedHeader *, int64_t distance, int64_t count, uint32_t source_id);
+/* Both Arrays remain borrowed until return. Errors leave the result unchanged. */
+XRAY_API XrtManagedStatus xrt_native_array_equal(const XrtValueImage *, uint32_t type,
+    const XrtManagedHeader *, const XrtManagedHeader *, bool *equal, uint32_t source_id);
 /* Borrow two admitted Array<u8> values and compare their logical byte spans.
  * Failure leaves the output unchanged. No allocation or binding change. */
 XRAY_API XrtManagedStatus xrt_native_array_timing_equal(const XrtManagedHeader *,
