@@ -1931,7 +1931,7 @@ static const XrtManagedFrameSpec file_read_abi_frame = {
         .payload_alignment=_Alignof(XrtHostNullableOwner), .owned_offsets=file_read_abi_offsets};
 
 typedef enum HostFileReadAbiFault {
-    READ_ABI_STANDARD_ID, READ_ABI_STANDARD_INDEX, READ_ABI_FLUSH_ID, READ_ABI_READ_OOM,
+    READ_ABI_STANDARD_INDEX, READ_ABI_READ_OOM,
 } HostFileReadAbiFault;
 
 typedef struct HostFileReadAbiCall {
@@ -1946,17 +1946,9 @@ static void host_file_read_abi_fault(void *context) {
     CHECK(test_root());
     XrtValueRoot *execution = xrt_value_root_current(1);
     xrt_native_values_use_state(execution, call->state, &file_read_abi_image);
-    if (call->fault == READ_ABI_STANDARD_ID || call->fault == READ_ABI_STANDARD_INDEX) {
-        bool wrong = call->fault == READ_ABI_STANDARD_ID;
-        CHECK(!xrt_native_host_file_standard(wrong ? XR_NATIVE_CALLABLE_IO_FILE_OPEN :
-            XR_NATIVE_CALLABLE_IO_FILE_STANDARD, &file_read_abi_image, READ_ABI_FILE, wrong ? 0 : 3, 1));
-        CHECK(xrt_exec_current()->status != XRT_STATUS_OK);
-        call->returned = true;
-        return;
-    }
-    if (call->fault == READ_ABI_FLUSH_ID) {
-        CHECK(!xrt_native_host_file_flush(XR_NATIVE_CALLABLE_IO_FILE_CLOSE, &file_read_abi_image,
-            READ_ABI_FILE, call->reader, 1));
+    if (call->fault == READ_ABI_STANDARD_INDEX) {
+        CHECK(!xrt_native_host_file_standard(XR_NATIVE_CALLABLE_IO_FILE_STANDARD,
+            &file_read_abi_image, READ_ABI_FILE, 3, 1));
         CHECK(xrt_exec_current()->status != XRT_STATUS_OK);
         call->returned = true;
         return;
@@ -2005,7 +1997,7 @@ static void host_file_read_native_abi(void *context) {
     CHECK(file_payload && reader);
 
     XrtLocationOwner *location = locations("file-read-abi-fault.xr");
-    for (int fault = READ_ABI_STANDARD_ID; fault <= READ_ABI_READ_OOM; ++fault) {
+    for (int fault = READ_ABI_STANDARD_INDEX; fault <= READ_ABI_READ_OOM; ++fault) {
         HostFileReadAbiCall rejected = {state, reader, (HostFileReadAbiFault)fault, false};
         XrtExecutionFailure failure = {0};
         XrtValueRoot inner = {0};
@@ -2065,7 +2057,6 @@ static void managed_standard_files(XrtManagedRoot *root, XrtBillingOwner *billin
     CHECK(SLOT_INTO(frame, STREAM, xrt_host_file_standard(binding, -1, &slot_out)) == XRT_MANAGED_ARGUMENT);
     CHECK(SLOT_INTO(frame, STREAM, xrt_host_file_standard(binding, 3, &slot_out)) == XRT_MANAGED_ARGUMENT);
     CHECK(SLOT_INTO(frame, STREAM, xrt_host_file_standard(binding, INT64_MAX, &slot_out)) == XRT_MANAGED_ARGUMENT);
-    CHECK(SLOT_INTO(frame, STREAM, xrt_host_file_standard((XrtBoundClass){0}, 1, &slot_out)) == XRT_MANAGED_ARGUMENT);
     CHECK(SLOT_INTO(frame, STREAM, xrt_host_file_standard(binding, 1, &slot_out)) == XRT_MANAGED_OOM);
     XrtHostFileRead failed = file_read_into(frame, RESULT, binding, input, backings, 1);
     CHECK(failed.managed == XRT_MANAGED_OOM && failed.host == XR_OS_IO_OK && !failed.present);
@@ -4461,6 +4452,25 @@ int main(int argc, char **argv) {
 #if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
     if (argc == 2 && rejection_probe(argv[1])) {
         native_unit_guard_resource_failure();
+        XrtManagedHeader *made = NULL;
+        REJECT_PROVEN("a standard stream has an empty File destination",
+            xrt_host_file_standard((XrtBoundClass){0}, 1, &made));
+        REJECT_PROVEN("the compiler pairs a standard stream with its callable",
+            xrt_native_host_file_standard(XR_NATIVE_CALLABLE_IO_FILE_OPEN, &file_read_abi_image, READ_ABI_FILE, 0, 1));
+        XrtBillingOwner *billing = NULL;
+        XrtValueImagePlans *plans = NULL;
+        XrtBoundClass binding = {0};
+        CHECK(xrt_billing_owner_new(NULL, SIZE_MAX, &billing) == XRT_MANAGED_OK);
+        CHECK(xrt_value_image_bind(billing, &file_read_abi_image, (XrtManagedLease){0}, &plans) == XRT_MANAGED_OK);
+        CHECK(xrt_value_image_class(plans, READ_ABI_FILE, &binding) == XRT_MANAGED_OK);
+        CHECK(xrt_host_file_standard(binding, 0, &made) == XRT_MANAGED_OK);
+        REJECT_PROVEN("the compiler pairs a flush with its callable",
+            xrt_native_host_file_flush(XR_NATIVE_CALLABLE_IO_FILE_CLOSE, &file_read_abi_image, READ_ABI_FILE, made, 1));
+        REJECT_PROVEN("a standard stream has an empty File destination",
+            xrt_host_file_standard(binding, 1, &made));
+        xrt_managed_drop(made);
+        xrt_value_image_drop(&plans);
+        xrt_billing_owner_drop(billing);
         return 1;
     }
 #endif

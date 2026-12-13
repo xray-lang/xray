@@ -73,15 +73,15 @@ static XrOsBlockingObserver host_file_observer(XrtBlockingCall *call) {
 }
 
 XR_FUNC XrtManagedStatus xrt_host_file_standard(XrtBoundClass binding, int64_t stream, XrtManagedHeader **empty) {
-    if (!empty || *empty || stream < 0 || stream > 2 || !host_file_storage(binding)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(empty && !*empty && host_file_storage(binding), "a standard stream has an empty File destination");
+    /* The stream number is a scalar input, not a property of the binding. */
+    if (stream < 0 || stream > 2) return XRT_MANAGED_ARGUMENT;
     XrtManagedPending pending = {0};
     XrtManagedStatus status = xrt_managed_prepare(binding.ops, sizeof(XrtHostFile), &pending);
     if (status != XRT_MANAGED_OK) return status;
-    if (!xrt_class_backing_matches(pending.value, binding.plan)) status = XRT_MANAGED_ARGUMENT;
-    else {
-        ((XrtHostFile *)pending.value)->standard = (uint8_t)(stream + 1);
-        status = xrt_managed_commit(&pending, empty);
-    }
+    XRT_PROVEN(xrt_class_backing_matches(pending.value, binding.plan), "the File binding prepares a File");
+    ((XrtHostFile *)pending.value)->standard = (uint8_t)(stream + 1);
+    status = xrt_managed_commit(&pending, empty);
     xrt_managed_abort(&pending);
     return status;
 }

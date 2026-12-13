@@ -2095,11 +2095,8 @@ XRAY_API XrtStatus xrt_fail_managed_with_directory(XrtExec *exec, XrtManagedStat
 
 XRAY_API XrtManagedHeader *xrt_native_host_file_standard(uint32_t callable,
     const XrtValueImage *image, uint32_t type, int64_t stream, uint32_t source) {
+    XRT_PROVEN(xr_native_host_shape(callable) == XR_NATIVE_HOST_FILE_STANDARD, "the compiler pairs a standard stream with its callable");
     XrtExec *exec = xrt_exec_current();
-    if (xr_native_host_shape(callable) != XR_NATIVE_HOST_FILE_STANDARD) {
-        (void)xrt_fail_managed(exec, XRT_MANAGED_ARGUMENT, source);
-        return NULL;
-    }
     XrtBoundClass binding = native_class(exec, image, type, source);
     if (exec->status != XRT_STATUS_OK) return NULL;
     XrtManagedHeader *made = NULL;
@@ -2110,11 +2107,8 @@ XRAY_API XrtManagedHeader *xrt_native_host_file_standard(uint32_t callable,
 
 XRAY_API bool xrt_native_host_file_flush(uint32_t callable, const XrtValueImage *image, uint32_t type,
     const XrtManagedHeader *owner, uint32_t source) {
+    XRT_PROVEN(xr_native_host_shape(callable) == XR_NATIVE_HOST_FILE_FLUSH, "the compiler pairs a flush with its callable");
     XrtExec *exec = xrt_exec_current();
-    if (xr_native_host_shape(callable) != XR_NATIVE_HOST_FILE_FLUSH) {
-        (void)xrt_fail_managed(exec, XRT_MANAGED_ARGUMENT, source);
-        return false;
-    }
     XrtBoundClass binding = native_class(exec, image, type, source);
     if (exec->status != XRT_STATUS_OK) return false;
     bool flushed = false;
