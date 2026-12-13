@@ -39,7 +39,7 @@ def main() -> None:
              "callable_local_class_ref", "class_local_ref", "class_local_ref_yield", "class_local_ref_yield_helper", "class_local_ref_cancel",
              "panic_class_local_ref_yield", "class_state_ref", "class_state_ref_caller_yield", "panic_class_state_ref_bounds",
              "values", "strings", "imports", "conditional", "class_constructor_array_field", "class_recursive_snapshot", "class_recursive_sum", "array_class_elements", "bool_values",
-             "class_recursive_read",
+             "class_recursive_read", "enum_dynamic_read_aggregate",
              "record_array_push", "record_array_last_read", "record_array_siblings", "reject_bool", "module_compact_arrays", "reject_bool_ref_replace", "array_record_owners", "array_recursive_sum_elements", "array_sum_elements", "array_sum_push",
              "array_enum_matrix", "array_enum_join",
              "byte_copy_before_write", "byte_bulk_append", "byte_repeat_from", "byte_repeat_field", "panic_byte_repeat_field_range",
@@ -241,6 +241,9 @@ def main() -> None:
         if name == "class_field_copy_ref_local":
             source = root / "tests/diff/cases/semantics/oop/class_field_copy_ref_local.xr"
             oracle = source.with_suffix(".xr.expected")
+        elif name == "enum_dynamic_read_aggregate":
+            source = root / "tests/diff/cases/semantics/oop" / (name + ".xr")
+            oracle = fixtures / (name + ".out")
         elif name in ("struct_fixed_array_fields", "array_push", "byte_array_append_safe"):
             source = root / "tests/aot/basic" / (name + ".xr")
             oracle = fixtures / (name + ".out")

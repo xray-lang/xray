@@ -13,7 +13,7 @@ typedef struct SourceMatchPlan {
     SourceMatchArm *arms;
     SourceExpressionPlan **guards, **values;
     uint32_t count;
-    bool exhaustive;
+    bool exhaustive, flat;
 } SourceMatchPlan;
 /* An arm whose only pattern is `is T` narrows a scrutinee binding to member T for
  * its guard and body. The fact is pushed before the arm and neutralized after it
@@ -46,9 +46,6 @@ static bool source_match_arm_unnarrow(SourceContext *ctx,const SourceFact *pushe
 /* Pattern declarations own lexical identity before any runtime payload exists. */
 static bool source_match_prepare(SourceContext *ctx, SourceExpressionPlan *plan) {
     if (plan->match || !plan->left->type_ready) return true;
-    /* Planned arm declarations are reused by selected execution paths. Their
-     * lexical activation correspondence remains unavailable to this producer. */
-    ctx->bodies[ctx->function].lexical_unresolved=true;
     AstNode *node=plan->syntax;MatchExprNode *match=&node->as.match_expr;
     if (match->arm_count<=0 || (uint32_t)match->arm_count>UINT32_MAX/2)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"match requires arms and a scrutinee");
@@ -63,6 +60,7 @@ static bool source_match_prepare(SourceContext *ctx, SourceExpressionPlan *plan)
     SourceMatchPlan *prepared=source_recipe_storage(ctx,1,sizeof(*prepared));
     if (!prepared) return false;
     prepared->count=(uint32_t)match->arm_count;
+    prepared->flat=xr_xir_type_is_enum(&ctx->types,type);
     if (!source_match_normalize_arms(ctx,node,type,&prepared->arms,&prepared->exhaustive)) return false;
     prepared->guards=source_recipe_storage(ctx,prepared->count,sizeof(*prepared->guards));
     prepared->values=source_recipe_storage(ctx,prepared->count,sizeof(*prepared->values));
@@ -73,12 +71,17 @@ static bool source_match_prepare(SourceContext *ctx, SourceExpressionPlan *plan)
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         ctx->locals=saved;ctx->scope=saved;ctx->bodies[ctx->function].typed_scope=prepared->arms[i].typed_scope;
         for (SourceName *symbol=prepared->arms[i].bindings;symbol;symbol=symbol->next) {
-            if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
+            if (prepared->flat && source_root_type(ctx,symbol->type)) prepared->flat=false;
+            if (ctx->diagnostic.status!=XR_XIR_OK) return false;
             SourceName *bound=source_recipe_storage(ctx,1,sizeof(*bound));
             if (!bound) return false;
             *bound=*symbol;bound->next=ctx->locals;ctx->locals=bound;
         }
         MatchArmNode *arm=&match->arms[i]->as.match_arm;
+        /* More general arms may reject their input after binding a payload.
+         * They need separate exit edges before we can publish lexical facts. */
+        if (arm->guard || arm->body->type==AST_BLOCK || !source_pattern_flat_variant(&prepared->arms[i]))
+            prepared->flat=false;
         const SourceFact *narrowed=NULL;
         if (!source_match_arm_narrow(ctx,plan->left,&prepared->arms[i],&narrowed)) return false;
         if (arm->guard && !(prepared->guards[i]=source_plan_collect(ctx,arm->guard,(SourceExpectedType){false,XR_XIR_UNIT, false, false}))) return false;
@@ -92,7 +95,9 @@ static bool source_match_prepare(SourceContext *ctx, SourceExpressionPlan *plan)
         } else ready=false;
         if (!source_match_arm_unnarrow(ctx,narrowed)) return false;
     }
-    ctx->locals=saved;ctx->scope=scope;source_hir_scope_leave(ctx,typed_scope);plan->match=prepared;
+    if (!prepared->flat) ctx->bodies[ctx->function].lexical_unresolved=true;
+    ctx->locals=saved;ctx->scope=scope;
+    ctx->bodies[ctx->function].typed_scope=typed_scope;plan->match=prepared;
     if (ready) {plan->type_ready=true;plan->ground_type=result;}
     return true;
 }
@@ -244,8 +249,15 @@ static bool source_match(SourceContext *ctx, AstNode *node, SourceExpectedType e
     uint32_t continuing=0;
     for (uint32_t i=0;i<count;++i) {
         MatchArmNode *arm=&match->arms[i]->as.match_arm; SourceMatchFailure *failures=NULL;
-        ctx->locals=saved; ctx->scope=saved;body->typed_scope=patterns[i].typed_scope;
-        if (!source_match_alternatives(ctx,&patterns[i],receiver,i+1<count || !exhaustive,&failures)) return false;
+        ctx->locals=saved; ctx->scope=saved;
+        bool test=i+1<count || !exhaustive;
+        if (prepared->flat) {
+            if (test && !source_match_variant_test(ctx,patterns[i].patterns->selection.variant,receiver,&failures))
+                return false;
+            test=false;
+            if (!source_hir_scope_activate(ctx,patterns[i].typed_scope,typed_scope)) return false;
+        } else body->typed_scope=patterns[i].typed_scope;
+        if (!source_match_alternatives(ctx,&patterns[i],receiver,test,&failures)) return false;
         const SourceFact *narrowed=NULL;
         if (!source_match_arm_narrow(ctx,plan->left,&patterns[i],&narrowed)) return false;
         if (arm->guard) {
@@ -260,6 +272,8 @@ static bool source_match(SourceContext *ctx, AstNode *node, SourceExpectedType e
             if (!source_task_result_hint(ctx,prepared->values[i],plan->task_element_context,0) ||
                 !source_plan_complete(ctx,prepared->values[i],&output)) return false;
         } else if (!source_match_body(ctx,arm->body,expected,plan->task_element_context,&output)) return false;
+        if (prepared->flat) source_hir_scope_leave(ctx,typed_scope);
+        else body->typed_scope=typed_scope;
         if (!ctx->returned) {
             if (!continuing) result=output.type;
             else if (result!=output.type) return source_fail(ctx,arm->body,XR_XIR_BAD_TYPE,"match arms need the same admitted type");
@@ -272,7 +286,7 @@ static bool source_match(SourceContext *ctx, AstNode *node, SourceExpectedType e
         for (SourceMatchFailure *f=failures;f;f=f->next) body->recipes[f->instruction].instruction.targets[f->target]=next;
         if (i+1<count && !begin_block(ctx)) return false;
     }
-    ctx->locals=saved; ctx->scope=scope;source_hir_scope_leave(ctx,typed_scope);
+    ctx->locals=saved; ctx->scope=scope;
     if (!exhaustive && (!begin_block(ctx) ||
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_MATCH_FAIL,XR_XIR_UNIT,{0},{0},0, {0}},NULL))) return false;
     if (!continuing) {
@@ -283,5 +297,9 @@ static bool source_match(SourceContext *ctx, AstNode *node, SourceExpectedType e
     if (!begin_block(ctx)) return false;
     for (uint32_t i=0;i<continuing;++i) body->recipes[jumps[i]].instruction.targets[0]=join;
     if (result==XR_XIR_UNIT) { *value=(SourceValue){.id=0,.type=XR_XIR_UNIT,.place={0}}; return true; }
+    /* The ordinary PHI does not transfer a callable owner across an arm
+     * exit. Keep the same restriction for wrapped and nested callable roots. */
+    if (prepared->flat && source_root_type(ctx,result)) body->lexical_unresolved=true;
+    if (ctx->diagnostic.status!=XR_XIR_OK) return false;
     return source_recipe_group(ctx,(XrXirInstruction){XR_XIR_PHI,result,{0},{0},0, {0}},inputs,continuing*2,value);
 }
