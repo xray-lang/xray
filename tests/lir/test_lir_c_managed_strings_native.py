@@ -279,11 +279,20 @@ def main():
         assert re.search(r'static const XrtModuleLayoutSpec xrl_state_spec\s*=\s*\{\s*&xrl_value_image,', emitted)
         assert 'XrtModuleTypeSpec' not in emitted
         if name == 'managed-state-consumed':
-            # The caller has already taken each consumed argument from its
-            # slot, so a frame that cannot be entered releases both formals.
-            # Adoption itself stores into an empty home and cannot fail.
-            assert re.search(r'if \(!xrl_root \|\| status != XRT_MANAGED_OK\) \{ xrt_managed_drop\(p0\); '
-                             r'xrt_managed_drop\(p1\);', emitted)
+            # Both consumed formals remain live until the receiver takes
+            # them. Either failed setup must jump past both adoptions.
+            receiver, = re.findall(
+                r'^static int64_t xrl_f\d+(?:_s)?\([^\n]*XrtManagedHeader \* p0, XrtManagedHeader \* p1, '
+                r'XrtModuleState \* p2\) \{\n(.*?)^}', emitted, re.MULTILINE | re.DOTALL)
+            prefix, pending = receiver.split('xrl_pending: ;')
+            setup = prefix[:prefix.index('xrt_managed_home_take(&p0)')]
+            assert re.search(r'if \(!xrl_root \|\| status != XRT_MANAGED_OK\) \{\s+goto xrl_pending;\s+}', setup)
+            assert re.search(r'if \(xrt_native_string_binding_prepare\([^\n]+\) \{\s+goto xrl_pending;\s+}', setup)
+            assert re.findall(r'xrt_managed_home_take\(&p(\d+)\);', prefix) == ['0', '1']
+            assert 'xrt_managed_drop(p' not in prefix and 'xrt_managed_home_clear(&p' not in prefix
+            assert re.search(r'^\s+if \(p0\) xrt_managed_home_clear\(&p0\);\s+'
+                             r'if \(p1\) xrt_managed_home_clear\(&p1\);\s+'
+                             r'if \(xrl_frame && xrt_managed_frame_leave\(xrl_root, xrl_frame\)', pending)
             assert 'xrt_managed_drop(owner); xrt_managed_drop(p1);' not in emitted
         if scalar:
             assert 'xrt_native_managed_root(' not in emitted and 'xrt_managed_frame_enter' not in emitted
