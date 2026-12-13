@@ -578,6 +578,46 @@ static void fixed_facts(const XrXirSourceResult *result, const char *path) {
     }
     CHECK(folded==1);
 }
+static void array_capacity_context_facts(const XrXirSourceResult *result,const char *path) {
+    const XrXirModule *module=xr_xir_compile_artifact_module(result->checked);
+    const XrXirSourceView *view=xr_xir_compile_source_snapshot_view(result->snapshot);
+    const XrXirSourceSyntaxView *syntax=xr_xir_compile_source_snapshot_syntax(result->snapshot);
+    CHECK(path && module && view && view->complete && syntax && syntax->reference_count==view->reference_count);
+    uint32_t owner=0,member=0,calls=0,receivers=0,operations=0;
+    for (uint32_t i=0;i<view->declaration_count;++i) {
+        const XrXirSourceDeclaration *d=&view->declarations[i];
+        if (d->kind!=XR_XIR_SOURCE_MEMBER || strcmp(d->name,"withCapacity")) continue;
+        CHECK(!member && d->native_identity && d->parent && d->parent<=view->declaration_count);
+        CHECK(d->generic_parent==d->parent && d->generic_parent_count==1);
+        CHECK(d->parameter_count==1 && d->parameters[0].known && d->parameters[0].type==XR_XIR_I64);
+        member=d->id;
+        owner=d->parent;
+    }
+    CHECK(member && view->declarations[owner-1].native_identity && !strcmp(view->declarations[owner-1].name,"Array"));
+    for (uint32_t i=0;i<view->reference_count;++i) {
+        const XrXirSourceReference *r=&view->references[i];
+        const XrXirSourceRange *token=&syntax->references[i];
+        if (r->target==member) {
+            CHECK(r->access==XR_XIR_SOURCE_CALL && token->line==(int)calls+2);
+            CHECK(token->end_column-token->column==12);
+            ++calls;
+        }
+        if (r->target==owner && token->line==3) {
+            CHECK(r->access==XR_XIR_SOURCE_TYPE_USE && token->column==8 && token->end_column==13);
+            ++receivers;
+        }
+    }
+    for (uint32_t f=0;f<module->function_count;++f) {
+        const XrXirFunction *body=&module->functions[f];
+        for (uint32_t i=0;i<body->instruction_count;++i) {
+            const XrXirInstruction *op=&body->instructions[i];
+            if (op->op!=XR_XIR_ARRAY_WITH_CAPACITY) continue;
+            CHECK(op->type==body->result && xr_xir_array_element(module->types,op->type)==XR_XIR_U8);
+            ++operations;
+        }
+    }
+    CHECK(calls==2 && receivers==1 && operations==2);
+}
 static void fixed_field_receivers(const XrXirSourceRequest *request) {
     /* A ref struct receiver has a writable place. Neither a read receiver nor
      * an incomplete constructor may acquire one by grouping the field. */
@@ -1281,6 +1321,10 @@ int main(int argc,char **argv) {
         static const char field[] =
             "struct Row { items:[u8;2] }\n"
             "fn edit(i:i64){var row=Row{items:[1,2]};row.items[i]=7}\n";
+        static const char capacities[] =
+            "fn make()->Array<u8>{\n"
+            "var first=Array<u8>.withCapacity(2)\n"
+            "return Array.withCapacity(3)\n}\n";
         static const char mixed[] =
             "fn scalar(x:i64)->i64{var n=x;if(x>0){n=n+1};return n}\n"
             "fn keep(cb:fn(i64)->i64){var saved=cb}\n";
@@ -1305,6 +1349,7 @@ int main(int argc,char **argv) {
         text_allocations(&request,mixed,sizeof(mixed)-1,selective_lexical_facts);
         text_allocations(&request,fixed,sizeof(fixed)-1,fixed_facts);
         text_allocations(&request,field,sizeof(field)-1,fixed_field_facts);
+        text_allocations(&request,capacities,sizeof(capacities)-1,array_capacity_context_facts);
         fixed_field_receivers(&request);
         text_allocations(&request,handles,sizeof(handles)-1,class_array_view_facts);
         text_allocations(&request,captured,sizeof(captured)-1,map_capture_facts);

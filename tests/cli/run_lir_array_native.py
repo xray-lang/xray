@@ -43,7 +43,7 @@ def main() -> None:
              "byte_copy_before_write", "byte_bulk_append", "byte_repeat_from", "byte_repeat_field", "panic_byte_repeat_field_range",
              "class_byte_array_field", "record_byte_array_field", "class_readonly_scalar_array_field", "class_mutable_f64_array_field", "class_owned_class_field", "class_scalar_field", "class_i64_ref_call", "panic_class_i64_ref_call", "large", "large_string",
              "class_field_copy_ref_local", "class_unit_ref_call", "panic_class_unit_ref_call",
-             "array_capacity_reserve", "panic_array_reserve_negative", "panic_array_with_capacity_negative", "array_borrowed_formal_binding", "buffered_writer_bytes",
+             "array_push", "byte_array_append_safe", "array_capacity_reserve", "panic_array_reserve_negative", "panic_array_with_capacity_negative", "array_borrowed_formal_binding", "buffered_writer_bytes",
              "string_copy_bytes", "buffered_writer_string", "nullable_class", "nullable_class_aggregate", "panic_nullable_class",
              "nullable_array", "nullable_array_index_context", "nullable_inline_array", "nullable_inline_array_signature", "panic_nullable_array", "cfn_scalar_home_control",
              "local_loop", "loop_temporary", "nested_lifetimes", "loop_lifetimes", "loop_carry",
@@ -228,8 +228,8 @@ def main() -> None:
         if name == "class_field_copy_ref_local":
             source = root / "tests/diff/cases/semantics/oop/class_field_copy_ref_local.xr"
             oracle = source.with_suffix(".xr.expected")
-        elif name == "struct_fixed_array_fields":
-            source = root / "tests/aot/basic/struct_fixed_array_fields.xr"
+        elif name in ("struct_fixed_array_fields", "array_push", "byte_array_append_safe"):
+            source = root / "tests/aot/basic" / (name + ".xr")
             oracle = fixtures / (name + ".out")
         else:
             source = fixtures / (name + ".xr")

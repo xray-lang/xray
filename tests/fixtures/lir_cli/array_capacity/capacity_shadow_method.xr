@@ -1,0 +1,10 @@
+struct Factory {
+    value: i64
+    withCapacity(amount: i64) -> Array<i64> { return [this.value + amount] }
+}
+
+fn make() -> Array<i64> {
+    var Array = Factory{value: 40}
+    return Array.withCapacity(2)
+}
+print(make())

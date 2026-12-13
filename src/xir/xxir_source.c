@@ -2304,8 +2304,9 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
         XrXirType decimal = source_decimal_static_receiver(ctx, member);
         if (decimal != XR_XIR_UNIT)
             return source_decimal_static_call(ctx, node, decimal, value);
-        if (source_array_static_receiver(ctx, member->object))
-            return source_array_static_call(ctx, node, value);
+        if (source_array_static_receiver(ctx, member->object) ||
+            source_array_contextual_receiver(ctx, member->object, result_context))
+            return source_array_static_call(ctx, node, result_context.type, value);
         SourceName *base = member->object->type == AST_VARIABLE ?
             visible_name(ctx, member->object->as.variable.name) : NULL;
         if (!base && member->object->type == AST_VARIABLE && source_text_same(ctx, NULL, member->object->as.variable.name, "Coro") &&
