@@ -4,6 +4,7 @@
     "test_lir_core",
     "test_lir_carriers",
     "test_lir_source_input",
+    "ref_overlap_cli",
     "stdlib_embedded_generator_self_test",
     "test_stdlib_source_owner",
     "test_lir_lower",
