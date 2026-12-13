@@ -2072,7 +2072,7 @@ XRAY_API void xrt_native_host_directory_cleanup_poll(uint32_t source) {
         .status=directory_diagnostic(status),.source_id=source,.directory_primary=status});
 }
 
-static XrtStatus directory_failure(XrtExec *exec, XrtNativeDirectoryStatus primary,
+XRAY_API XrtStatus xrt_fail_directory(XrtExec *exec, XrtNativeDirectoryStatus primary,
     XrtNativeDirectoryStatus secondary) {
     uint32_t source = (uint32_t)primary, close_source = (uint32_t)secondary;
     XR_CHECK(source && (!secondary || (close_source && directory_status_kind(secondary) == NATIVE_DIRECTORY_CLOSE &&
@@ -2084,15 +2084,10 @@ static XrtStatus directory_failure(XrtExec *exec, XrtNativeDirectoryStatus prima
         .directory_close_source_id=close_source,.directory_primary=primary,.directory_secondary=secondary});
 }
 
-XRAY_API void xrt_native_host_directory_cleanup_fail(XrtNativeDirectoryStatus primary,
-    XrtNativeDirectoryStatus secondary) {
-    (void)directory_failure(xrt_exec_current(), primary, secondary);
-}
-
 XRAY_API XrtStatus xrt_fail_managed_with_directory(XrtExec *exec, XrtManagedStatus status,
     uint32_t source, XrtNativeDirectoryStatus close) {
     if (!close) return xrt_fail_managed(exec, status, source);
-    return directory_failure(exec,
+    return xrt_fail_directory(exec,
         directory_status(source, NATIVE_DIRECTORY_ALLOCATION, XR_OS_IO_OK, status), close);
 }
 

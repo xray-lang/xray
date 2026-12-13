@@ -307,7 +307,7 @@ XRAY_API XrtNativeDirectoryStatus xrt_native_host_directory_cleanup_close_checke
 XRAY_API XrtNativeDirectoryStatus xrt_native_host_directory_cleanup_poll_checked(uint32_t source_id);
 /* Close is secondary only when next was already failing. The caller has
  * retired any unreturned name before publishing a close or poll failure. */
-XRAY_API void xrt_native_host_directory_cleanup_fail(XrtNativeDirectoryStatus primary,
+XRAY_API XrtStatus xrt_fail_directory(XrtExec *, XrtNativeDirectoryStatus primary,
     XrtNativeDirectoryStatus secondary);
 XRAY_API XrtStatus xrt_fail_managed_with_directory(XrtExec *, XrtManagedStatus, uint32_t source_id,
     XrtNativeDirectoryStatus close);

@@ -35,8 +35,7 @@ static void c_class_ref_instruction(LirC *c, const XrLirInstructionView *v, uint
             c_error(c, XR_LIR_C_INVALID_LIR, "Class Cell release lost its owning frame");
             return;
         }
-        c_format(c, "    { XrtManagedStatus status = xrt_managed_slot_drop(xrl_frame, %zu);\n", home->first_owner);
-        c_array_require(c, source); c_text(c, "    }\n");
+        c_frame_owner_clear(c, "    ", home->first_owner);
         return;
     }
     bool read = v->op == XR_LIR_CELL_READ;
@@ -389,12 +388,12 @@ static void c_checked_directory(LirC *c, const XrLirInstructionView *v, uint32_t
             c_text(c, "NULL");
             c_values_replace_end(c, source);
         }
-        c_text(c, "            xrt_native_host_directory_cleanup_fail(xrl_directory_status, 0);\n");
+        c_format(c, "            (void)xrt_fail_directory(%s, xrl_directory_status, 0);\n", c_exec(c));
         c_leave_pending(c, "            ");
         c_text(c, "        }\n    }\n");
         return;
     case XR_LIR_HOST_DIRECTORY_FAIL:
-        c_text(c, "    xrt_native_host_directory_cleanup_fail(");
+        c_format(c, "    (void)xrt_fail_directory(%s, ", c_exec(c));
         c_value(c, v->operands[0]);
         c_text(c, ", ");
         c_value(c, v->operands[1]);

@@ -33,6 +33,7 @@ XR_FUNC XrtManagedStatus xrt_managed_slot_take(XrtManagedFrame *, size_t,
     XrtManagedHeader **empty_owned);
 XR_FUNC XrtManagedStatus xrt_managed_slot_borrow(XrtManagedFrame *, size_t,
     XrtManagedHeader **borrowed);
+XR_FUNC XrtManagedStatus xrt_managed_slot_drop(XrtManagedFrame *, size_t);
 
 /* Internal location resolution for a bounded ownership transaction. The caller
  * borrows an active frame, acquires the returned domain before inspecting

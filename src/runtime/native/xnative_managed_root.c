@@ -532,7 +532,7 @@ XR_FUNCDEF XrtManagedStatus xrt_managed_slot_take(XrtManagedFrame *frame, size_t
     *frame_owner(frame, slot) = NULL;
     return XRT_MANAGED_OK;
 }
-XRAY_API XrtManagedStatus xrt_managed_slot_drop(XrtManagedFrame *frame, size_t index) {
+XR_FUNCDEF XrtManagedStatus xrt_managed_slot_drop(XrtManagedFrame *frame, size_t index) {
     XRT_PROVEN(SLOT_ACTIVE(frame, index), "a dropped slot belongs to an active frame");
     XrtManagedSlot *slot = &xrt_managed_frame_slots(frame)[index];
     XrtManagedHeader *owned = *frame_owner(frame, slot);

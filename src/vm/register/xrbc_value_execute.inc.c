@@ -2678,14 +2678,14 @@ static XrtManagedStatus rbc_value_checked_directory(const XrRbcModule *module, X
                 rbc_value_inline_replace(module,stack,(RbcValueOrigin){activation,access.source},NULL);
             if (retired != XRT_MANAGED_OK) return retired;
         }
-        xrt_native_host_directory_cleanup_fail(fault,0);
+        (void)xrt_fail_directory(xrt_exec_current(), fault,0);
         return XRT_MANAGED_OK;
     }
     case XR_RBC_VALUE_HOST_DIRECTORY_FAIL: {
         const XrRbcRegister *primary = rbc_value_register(stack,activation,access.source);
         const XrRbcRegister *secondary = rbc_value_register(stack,activation,access.other);
         if (!primary || !secondary) return XRT_MANAGED_ARGUMENT;
-        xrt_native_host_directory_cleanup_fail(primary->bits,secondary->bits);
+        (void)xrt_fail_directory(xrt_exec_current(), primary->bits,secondary->bits);
         return XRT_MANAGED_OK;
     }
     default: return XRT_MANAGED_ARGUMENT;
