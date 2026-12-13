@@ -72,6 +72,10 @@ def send_packets(first, second):
     handshake, client = first.recvfrom(16)
     assert handshake == b"\x09"
     assert first.sendto(bytes([0, 128, 255, 2, 5]), client) == 5
+    # Datagram order across the two senders is unspecified. Wait until
+    # the receiver has checked the first payload and acknowledged its peer.
+    accepted, peer = second.recvfrom(16)
+    assert accepted == b"\x0a" and peer == client, (accepted, peer, client)
     assert second.sendto(b"", client) == 0
 
 
