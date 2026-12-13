@@ -240,15 +240,15 @@ tests/diff/cases/semantics/ownership/shared_freeze_go.xr  # error: name is not a
 tests/diff/cases/semantics/ownership/stack_closure_cell_capture.xr  # FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
 tests/diff/cases/semantics/range_inclusive.xr  # error: value has no admitted builtin display
 tests/diff/cases/semantics/slice/array_expression_view.xr  # error: indexed view assignment requires an admitted MutSlice
-tests/diff/cases/semantics/slice/array_negative_both.xr  # error: value has no admitted builtin display
-tests/diff/cases/semantics/slice/array_negative_end.xr  # error: value has no admitted builtin display
-tests/diff/cases/semantics/slice/array_negative_start.xr  # error: value has no admitted builtin display
+tests/diff/cases/semantics/slice/array_negative_both.xr  # copy(...) calls an undeclared function (copy is a prefix expression)
+tests/diff/cases/semantics/slice/array_negative_end.xr  # copy(...) calls an undeclared function (copy is a prefix expression)
+tests/diff/cases/semantics/slice/array_negative_start.xr  # copy(...) calls an undeclared function (copy is a prefix expression)
 tests/diff/cases/semantics/slice/ref_range_place.xr  # error: source declaration type structure is invalid
 tests/diff/cases/semantics/slice/slice_arg_to_tagged_factory.xr  # error: Array literal cannot satisfy a non-Array context
 tests/diff/cases/semantics/slice/slice_borrow_return_contracts.xr  # error: interface method contract is not admitted
 tests/diff/cases/semantics/slice/slice_reinterpret_value_struct.xr  # error: indirect call has no generic declaration parameters
 tests/diff/cases/semantics/slice/slice_single_source_return.xr  # error: projected view root has not completed Source admission
-tests/diff/cases/semantics/slice/slice_value_to_string.xr  # error: value has no admitted builtin display
+tests/diff/cases/semantics/slice/slice_value_to_string.xr  # Slice<string> has no admitted builtin display
 tests/diff/cases/semantics/slice/string_byte_slice_view.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/slice/string_from_utf8_slice.xr  # error: E0330: throwing call requires try or a try body
 tests/diff/cases/semantics/stdlib/buffer_asbytes_write_rejected_shared_core.xr  # error: indexed view assignment requires an admitted MutSlice

@@ -1465,6 +1465,7 @@ static bool source_range_length(SourceContext *ctx,AstNode *node,SourceValue rec
 static bool source_range_index(SourceContext *ctx,AstNode *node,SourceValue receiver,AstNode *index,SourceValue *value);
 static bool source_mem_length(SourceContext *ctx,AstNode *node,SourceValue receiver,SourceValue *value);
 static bool source_scalar_text(SourceContext *, AstNode *, SourceValue, XrHirCastRole, SourceValue *);
+static bool source_copy_result_type(SourceContext *, XrXirType, XrXirType *);
 static bool source_interface_array(SourceContext *,AstNode *,const XrHirArrayInterface *,SourceValue *,XrHirCollectionEntry *);
 static bool source_interface_call(SourceContext *,AstNode *,SourceValue,const XrHirInterfaceView *,SourceValue *);
 #include "xxir_source_array.inc.c"
@@ -2680,6 +2681,13 @@ static bool source_scalar_text(SourceContext *ctx,AstNode *node,SourceValue inpu
     }
     if (input.type!=XR_XIR_UNIT && input.type!=XR_XIR_STRING && input.type!=XR_XIR_BOOL && input.type!=XR_XIR_RUNE &&
         !xr_xir_type_is_number(input.type)) {
+        /* Display reads an evaluated shared view. Only the owned snapshot
+         * reaches the formatter. Its loan still ends at the original last use. */
+        XrXirType owned;
+        if (!source_copy_result_type(ctx,input.type,&owned)) return false;
+        if (owned!=input.type &&
+            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_VIEW_COPY,owned,{input.id},{0},0,{0}},&input))
+            return false;
         XrXirStatus status=xir_display_type(&ctx->compile,&ctx->types,input.type,ctx->request);
         if (status!=XR_XIR_OK) {
             /* A context key is an identity, not its value; name the read the author meant. */

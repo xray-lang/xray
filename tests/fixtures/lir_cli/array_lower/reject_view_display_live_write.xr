@@ -1,0 +1,8 @@
+fn display() {
+    var numbers = [1, 2, 3]
+    const part: Slice<i64> = numbers[:2]
+    print(part)
+    numbers[0] = 9
+    print(part)
+}
+display()
