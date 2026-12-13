@@ -29,7 +29,7 @@ static XR_THREAD_LOCAL bool overflow_armed;
 
 static FILE *open_record(const char *path) {
     FILE *file = NULL;
-#ifdef _WIN32
+#if defined(XR_OS_WINDOWS)
     if (fopen_s(&file, path, "wb")) return NULL;
 #else
     file = fopen(path, "wb");
