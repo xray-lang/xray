@@ -56,6 +56,7 @@ def main() -> None:
              "panic_bounds", "panic_get_i64_negative", "panic_get_u8_length", "panic_get_u64_huge", "panic_get_inline_length",
              "panic_unpublished", "panic_len_unpublished_inline", "fixed_values", "fixed_flow", "fixed_length_effects", "fixed_repeat_count",
              "fixed_i64_original", "fixed_signed", "fixed_comptime", "fixed_export",
+             "struct_fixed_array_fields", "fixed_field_order", "panic_fixed_field_bounds",
              "fixed_large", "fixed_unused", "panic_fixed_bounds", "panic_fixed_negative", "panic_fixed_unpublished_length",
              "nullable_scalar", "i64_try_parse", "nullable_nested", "nullable_fixed", "nullable_unit", "nullable_lazy",
              "nullable_inferred_conditional",
@@ -105,6 +106,11 @@ def main() -> None:
         "reject_fixed_comptime_read": b"comptime index out of bounds",
         "reject_fixed_comptime_write": b"comptime index out of bounds",
         "reject_fixed_export": b"expression cannot satisfy its declared type",
+        "reject_fixed_field_read": b"value mutation requires a mutable named root",
+        "reject_fixed_field_const": b"field access is not permitted",
+        "reject_fixed_field_type": b"expression cannot satisfy its declared type",
+        "reject_fixed_field_temporary": b"value mutation requires a mutable named root",
+        "reject_fixed_field_alias": b"E0382: ref of module binding `shared` conflicts with access by `change` via `change`",
         "reject_class_constructor_array_uninitialized": b"read requires storage initialized on every incoming path",
         "reject_class_constructor_array_const": b"field access is not permitted",
         "reject_array_class_elements_type": b"expression cannot satisfy its declared type",
@@ -222,6 +228,9 @@ def main() -> None:
         if name == "class_field_copy_ref_local":
             source = root / "tests/diff/cases/semantics/oop/class_field_copy_ref_local.xr"
             oracle = source.with_suffix(".xr.expected")
+        elif name == "struct_fixed_array_fields":
+            source = root / "tests/aot/basic/struct_fixed_array_fields.xr"
+            oracle = fixtures / (name + ".out")
         else:
             source = fixtures / (name + ".xr")
             oracle = source.with_suffix(".out")
@@ -231,6 +240,8 @@ def main() -> None:
             panic_location += b":7:13-7:13"
         if name == "panic_array_local_move_bounds":
             panic_location += b":5:5-5:5"
+        if name == "panic_fixed_field_bounds":
+            panic_location += b":4:5-4:5"
         if name == "panic_array_move_parameter_bounds":
             panic_location += b":2:5-2:5"
         if name == "panic_class_state_ref_bounds":

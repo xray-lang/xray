@@ -578,6 +578,49 @@ static void fixed_facts(const XrXirSourceResult *result, const char *path) {
     }
     CHECK(folded==1);
 }
+static void fixed_field_receivers(const XrXirSourceRequest *request) {
+    /* A ref struct receiver has a writable place. Neither a read receiver nor
+     * an incomplete constructor may acquire one by grouping the field. */
+    static const char *const cases[]={
+        "struct Row { items:[u8;2]\nref edit(){((this.items))[0]=7} }\n",
+        "struct Row { items:[u8;2]\nedit(){((this.items))[0]=7} }\n",
+        "struct Row { items:[u8;2]\ninit(){this.items=[1,2];(this.items)[0]=7} }\n"
+    };
+    for (size_t i=0;i<sizeof(cases)/sizeof(*cases);++i) {
+        XrXirSourceResult result={0};
+        CHECK(text_check(request,"root.xr",cases[i],strlen(cases[i]),text_limits(),&result)==
+            (i==0 ? XR_XIR_OK : XR_XIR_BAD_TYPE));
+        if (!i) CHECK(result.checked && result.snapshot);
+        else CHECK(!result.checked && !result.snapshot);
+        xr_xir_compile_source_result_free(&result);text_physical_zero();
+    }
+}
+static void fixed_field_facts(const XrXirSourceResult *result,const char *path) {
+    const XrXirModule *module=xr_xir_compile_artifact_module(result->checked);
+    CHECK(path && module && result->snapshot);
+    unsigned publications=0;
+    for (uint32_t f=0;f<module->function_count;++f) {
+        const XrXirFunction *body=&module->functions[f];
+        if (body->name_length!=4 || memcmp(body->name,"edit",4)) continue;
+        uint32_t place=UINT32_MAX,read=UINT32_MAX,updated=UINT32_MAX;
+        for (uint32_t i=0;i<body->instruction_count;++i) {
+            const XrXirInstruction *op=&body->instructions[i];
+            if (op->op==XR_XIR_PLACE_READ) {
+                CHECK(read==UINT32_MAX);
+                place=op->args[0];
+                read=body->parameter_count+i;
+            } else if (op->op==XR_XIR_FIXED_ARRAY_UPDATE) {
+                CHECK(read!=UINT32_MAX && updated==UINT32_MAX && op->args[1]==3);
+                CHECK(op->args[0]<body->operand_count && body->operands[op->args[0]]==read);
+                updated=body->parameter_count+i;
+            } else if (op->op==XR_XIR_PLACE_WRITE) {
+                CHECK(updated!=UINT32_MAX && op->args[0]==place && op->args[1]==updated);
+                ++publications;
+            }
+        }
+    }
+    CHECK(publications==1);
+}
 static void rune_sort_facts(const XrXirSourceResult *result,const char *path) {
     const XrXirModule *module=xr_xir_compile_artifact_module(result->checked);
     CHECK(path && module && result->snapshot);
@@ -1235,6 +1278,9 @@ int main(int argc,char **argv) {
             "fn folded()->i64{const a:[i64;17]=[1;17];const b=change(a);return a[16]+b[16]+len(b)}\n"
             "print(comptime folded())\n"
             "const saved=comptime change([1;17])\nprint(saved[16])\n";
+        static const char field[] =
+            "struct Row { items:[u8;2] }\n"
+            "fn edit(i:i64){var row=Row{items:[1,2]};row.items[i]=7}\n";
         static const char mixed[] =
             "fn scalar(x:i64)->i64{var n=x;if(x>0){n=n+1};return n}\n"
             "fn keep(cb:fn(i64)->i64){var saved=cb}\n";
@@ -1258,6 +1304,8 @@ int main(int argc,char **argv) {
         text_allocations(&request,iterated,sizeof(iterated)-1,string_iteration_facts);
         text_allocations(&request,mixed,sizeof(mixed)-1,selective_lexical_facts);
         text_allocations(&request,fixed,sizeof(fixed)-1,fixed_facts);
+        text_allocations(&request,field,sizeof(field)-1,fixed_field_facts);
+        fixed_field_receivers(&request);
         text_allocations(&request,handles,sizeof(handles)-1,class_array_view_facts);
         text_allocations(&request,captured,sizeof(captured)-1,map_capture_facts);
         fixed_receiving(&request);
