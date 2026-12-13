@@ -7409,6 +7409,10 @@ TCP waiting operations use the coroutine-friendly netpoll path. `setReadDeadline
 
 TLS clients use the single `dial(host, port, DialOptions(timeoutMs, true, alpnProtocols))` entry point. `TlsClientContext` supplies custom trust, client identity, and STARTTLS policy. `TlsServerContext` accepts an ALPN list in server-preference order, while `negotiatedProtocol(conn)` returns the selected protocol or `null`. ALPN configures negotiation only; HTTP/2, WebSocket, and other protocol modules own acceptance of the selected value. TLS read/write/copy share the same deadline, diagnostic error, and typed-handle lifecycle semantics as plain TCP.
 
+The WebSocket handshake ends at the first `CRLFCRLF`. The 16 KiB header limit includes this delimiter. Both `ws.connect` and `ws.serve` preserve any bytes read beyond it for `WsConn.recv`. These bytes may contain part of a frame, a complete frame or several frames. Masking, frame format and message size checks still apply.
+
+If you handle the upgrade yourself, pass any frame bytes already read as the final `WsConn` argument, `initialBytes`. It takes an `Array<u8>` and defaults to an empty array. The connection processes those bytes in order before reading more from the transport as needed. Changes to the caller's array after construction do not affect the connection's read buffer.
+
 ### 15.3 Data Formats
 
 | Module | Topic |

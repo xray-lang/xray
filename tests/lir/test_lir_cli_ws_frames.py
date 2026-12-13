@@ -13,7 +13,7 @@ from test_lir_cli_net_tcp_read import confirm_binary
 from test_lir_cli_net_tls_transfer import listen, receive
 
 
-def upgrade(sock, *, size=None):
+def upgrade(sock, *, size=None, first=b""):
     head = bytearray()
     while b"\r\n\r\n" not in head:
         part = sock.recv(4096)
@@ -30,7 +30,7 @@ def upgrade(sock, *, size=None):
         response += b"\r\nX-Pad: "
         response += b"x" * (size - len(response) - 4)
         assert len(response) + 4 == size
-    sock.sendall(response + b"\r\n\r\n")
+    sock.sendall(response + b"\r\n\r\n" + first)
 
 
 def control(sock, opcode, masked):
@@ -64,6 +64,34 @@ def serve(peer, outcomes):
         with peer.accept()[0] as sock:
             sock.settimeout(8)
             upgrade(sock, size=16385)
+        # The ping proves that the handshake is complete before the peer
+        # sends a missing suffix or a later frame.
+        for first, later, size in (
+            (b"\x82\x02\x00\xff", b"", None),
+            (b"\x81\x02a", b"b", None),
+            (b"\x81\x02cd\x81\x02ef", b"\x81\x02gh", 16383),
+        ):
+            with peer.accept()[0] as sock:
+                sock.settimeout(8)
+                upgrade(sock, size=size, first=first)
+                assert control(sock, 9, True) == b""
+                if later:
+                    sock.sendall(later)
+                assert control(sock, 8, True)[:2] == b"\x03\xe8"
+                outcomes.append(1000)
+        with peer.accept()[0] as sock:
+            sock.settimeout(8)
+            assert control(sock, 9, False) == b""
+            # Finish the masked "ok", then send a separate masked "hi".
+            sock.sendall(b"\x09\x81\x82abcd\x09\x0b")
+            assert control(sock, 8, False)[:2] == b"\x03\xe8"
+            outcomes.append(1000)
+        for expected in (1002, 1009):
+            with peer.accept()[0] as sock:
+                sock.settimeout(8)
+                assert control(sock, 9, False) == b""
+                assert control(sock, 8, False)[:2] == expected.to_bytes(2, "big")
+                outcomes.append(expected)
         for client, wire, expected in cases:
             with peer.accept()[0] as sock:
                 sock.settimeout(8)
@@ -99,8 +127,10 @@ def main():
             server.start()
             result = run_product(command, workspace, env)
             server.join(12)
-            assert outcomes == [1000, 1000, 1002, 1009, 1009, 1002, 1000, 1002], outcomes
-            expected = (b"ok\nprotocol error\nmessage too large\nmessage too large\n"
+            assert outcomes == [1000] * 5 + [1002, 1009, 1000, 1002, 1009, 1009, 1002, 1000, 1002], outcomes
+            expected = (b"0 255\nab\ncd\nef\ngh\nok\nhi\n"
+                        b"protocol error\nmessage too large\n"
+                        b"ok\nprotocol error\nmessage too large\nmessage too large\n"
                         b"protocol error\nok\nprotocol error\n")
             assert result.stdout == expected and not result.stderr, result
 

@@ -26,6 +26,42 @@ fn serverFrames() {
     exchange(WsConn(socket, true, "", null, 2))
 }
 
+fn coalesced(count: i64) {
+    const url = "ws://127.0.0.1:" + peerPort.toString() + "/proof"
+    const conn = ws.connect(url, WsConnectOptions(5000, 0, 0, 2))
+    assert(conn.isOpen())
+    assert(conn.ping())
+    for (i in 0..count) {
+        const message = conn.recv(5000)!
+        assert(message.error == null)
+        if (message.binary) {
+            const bytes = message.data!
+            print(bytes[0], bytes[1])
+        } else {
+            print(message.text()!)
+        }
+    }
+    conn.close()
+}
+
+fn bufferedServer() {
+    const socket = try! net.dial("127.0.0.1", peerPort)
+    // Masked "ok" with the last byte still in transit.
+    var prefix: Array<u8> = [129, 130, 97, 98, 99, 100, 14]
+    const conn = WsConn(socket, true, "", null, 2, prefix)
+    prefix[0] = 0
+    assert(conn.ping())
+    print(conn.recv(5000)!.text()!)
+    print(conn.recv(5000)!.text()!)
+    assert(len(prefix) == 7 && prefix[0] == 0)
+    conn.close()
+}
+
+fn invalidPrefix(prefix: Array<u8>) {
+    const socket = try! net.dial("127.0.0.1", peerPort)
+    exchange(WsConn(socket, true, "", null, 2, prefix))
+}
+
 fn upgradeLimit() {
     const url = "ws://127.0.0.1:" + peerPort.toString() + "/proof"
     const ok = ws.connect(url, WsConnectOptions(5000, 0, 0, 2))
@@ -37,6 +73,12 @@ fn upgradeLimit() {
 }
 
 upgradeLimit()
+coalesced(1)
+coalesced(1)
+coalesced(3)
+bufferedServer()
+invalidPrefix([129, 2, 111, 107])  // Unmasked client frame.
+invalidPrefix([129, 131])         // Masked length already exceeds the limit.
 for (i in 0..5) { client() }
 serverFrames()
 serverFrames()
