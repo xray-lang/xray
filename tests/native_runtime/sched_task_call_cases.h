@@ -19,6 +19,7 @@ static XrtTaskStep save_call(XrtTaskStep step, XrtTaskResume resume,
     int64_t ordinal, unsigned *resumes, unsigned *released) {
     void *saved = NULL;
     step = xrt_native_task_spill_caller(step, sizeof(CallerFrame), resume, drop_caller, &saved, 1);
+    CHECK(saved && !step.failed && step.wait_for);
     CallerFrame *frame = saved;
     frame->resumes = resumes;
     frame->released = released;
@@ -67,8 +68,10 @@ typedef struct SpillFailure {
 static void exhaust_spill(void *context) {
     SpillFailure *failed = context;
     void *saved = NULL;
-    (void)xrt_native_task_spill_caller(failed->step, SIZE_MAX, return_through_caller, drop_caller, &saved, 1);
-    CHECK(0);
+    XrtTaskStep step = xrt_native_task_spill_caller(failed->step, SIZE_MAX, return_through_caller,
+        drop_caller, &saved, 1);
+    CHECK(step.failed && !step.wait_for && !step.frame && !saved);
+    CHECK(xrt_exec_current()->status != XRT_STATUS_OK);
 }
 static XrtTaskStep handle_cancelled(void *memory, XrtTaskResult input) {
     CallerFrame *frame = memory;
@@ -177,6 +180,7 @@ static void reserve_before_first_call(void *context) {
     CHECK(!xrt_execution_task_guard(reserved_call, &probe, &failure));
     CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OVERFLOW &&
         failure.detail.value.source_id == 1);
+    CHECK(probe.step.failed && !probe.step.wait_for && !probe.step.frame);
     CHECK(!probe.starts && !probe.saved && !xrt_sched_frames_held(s));
     xrt_execution_failure_drop(&failure);
 
@@ -186,6 +190,7 @@ static void reserve_before_first_call(void *context) {
     xrt_billing_owner_fail_after(s->billing, SIZE_MAX);
     CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM &&
         failure.detail.value.source_id == 1);
+    CHECK(probe.step.failed && !probe.step.wait_for && !probe.step.frame);
     CHECK(!probe.starts && !probe.saved && !xrt_sched_frames_held(s));
     xrt_execution_failure_drop(&failure);
 
@@ -258,11 +263,11 @@ static void stage_pending_call(void *context) {
     XrtTaskStep step = xrt_native_task_start_caller(staged_timer_start, probe, sizeof(CallerFrame),
         return_through_caller, drop_caller, &saved, 1);
     CHECK(saved && step.wait_for);
-    xrt_native_task_stage_step(&step);
     CallerFrame *frame = saved;
     frame->resumes = &probe->resumes;
     frame->released = &probe->releases;
     if (probe->panic) {
+        step.drop_frame(step.frame);
         (void)xrt_fail_typed(xrt_exec_current(), 422, 1);
         return;
     }
@@ -272,10 +277,10 @@ static void stage_pending_call(void *context) {
         void *storage = NULL;
         XrtManagedStatus status = xrt_native_task_frame_allocate_checked(sizeof(CallerFrame), &storage);
         CHECK(status == XRT_MANAGED_OOM && !storage);
+        step.drop_frame(step.frame);
         CHECK(xrt_fail_managed(xrt_exec_current(), status, 1) == XRT_STATUS_FATAL);
         return;
     }
-    xrt_native_task_publish_step(&step);
     probe->ready = step;
 }
 

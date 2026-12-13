@@ -76,7 +76,8 @@ static void map_literal_root(void *context) {
         CHECK(!removed && current != result && xrt_map_lookup_i64(current, update.key, &value) && value == 9);
         xrt_managed_drop(result);
     }
-    if (!managed_ok(xrt_managed_frame_leave(root, frame))) return; call->completed = true;
+    if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
+    call->completed = true;
 }
 static size_t map_literal_expected(const MapLiteralCall *call, char *bytes) {
     if (call->mode != 3) {

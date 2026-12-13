@@ -100,7 +100,8 @@ static void environment_root(void *context) {
     call->escaped[0].entry=first.entry; call->escaped[0].environment=first.environment;
     if (!managed_ok(xrt_managed_slot_take(frame,1,&call->escaped[1].owner))) return;
     call->escaped[1].entry=empty.entry; call->escaped[1].environment=empty.environment;
-    if (!managed_ok(xrt_managed_frame_leave(root,frame))) return; ++call->after;
+    if (!managed_ok(xrt_managed_frame_leave(root,frame))) return;
+    ++call->after;
 }
 static void environment_escaped_drop(EnvironmentCall *call, unsigned *retired) {
     environment_code_drop(call->code);
@@ -141,7 +142,8 @@ static void managed_environments(void) {
             XrtModuleLayoutSpec spec={.values=&code->image,.modules=&module,.module_count=1,.payload_alignment=1};
             if (!managed_ok(xrt_billing_owner_new(NULL,SIZE_MAX,&state_billing))) return;
             if (!managed_ok(xrt_module_layout_new(state_billing,&spec,environment_code_lease(code),&layout))) return;
-            if (!managed_ok(xrt_module_state_new(layout,state_billing,&state))) return; xrt_module_layout_drop(&layout);
+            if (!managed_ok(xrt_module_state_new(layout,state_billing,&state))) return;
+            xrt_module_layout_drop(&layout);
         }
         XrtValueRoot owner={0}; XrtExecutionFailure failure={0};
         EnvironmentCall call={.owner=&owner,.code=code,.state=state};
@@ -166,7 +168,8 @@ static void managed_environments(void) {
     for (; allowance<128; ++allowance) {
         retired=0; code=environment_code_new(&retired);
         owner=(XrtValueRoot){0}; XrtBillingOwner *billing=NULL;
-        if (!managed_ok(xrt_native_values_prepare(&owner,&billing))) return; CHECK(xrt_billing_owner_retain(billing));
+        if (!managed_ok(xrt_native_values_prepare(&owner,&billing))) return;
+        CHECK(xrt_billing_owner_retain(billing));
         xrt_billing_owner_fail_after(billing,allowance);
         EnvironmentCall call={.owner=&owner,.code=code};
         XrtExecutionStatus status=xrt_run_embedded_owned(map,&failure,environment_root,&call,&owner);
@@ -254,7 +257,8 @@ static void cell_factory_root(void *context) {
     CHECK(!((const XrtMapBacking *)snapshot)->length && xrt_native_cell_i64_read(integer,1) == 42);
     if (!managed_ok(xrt_managed_slot_take(frame,0,&call->escaped[0]))) return;
     if (!managed_ok(xrt_managed_slot_take(frame,3,&call->escaped[1]))) return;
-    if (!managed_ok(xrt_managed_frame_leave(root,frame))) return; ++call->after;
+    if (!managed_ok(xrt_managed_frame_leave(root,frame))) return;
+    ++call->after;
     return;
 failed:
     CHECK(xrt_exec_current()->status != XRT_STATUS_OK);
@@ -282,7 +286,8 @@ static void cell_receiver_root(void *context) {
     slot_keep(frame,2,made);
     XrtManagedHeader *current = NULL; if (!managed_ok(xrt_managed_slot_borrow(frame,2,&current))) return;
     CHECK(!((const XrtMapBacking *)current)->length);
-    if (!managed_ok(xrt_managed_frame_leave(root,frame))) return; ++call->after;
+    if (!managed_ok(xrt_managed_frame_leave(root,frame))) return;
+    ++call->after;
     return;
 failed:
     CHECK(xrt_exec_current()->status != XRT_STATUS_OK);
@@ -309,7 +314,8 @@ static void managed_cells(void) {
             XrtModuleLayoutSpec spec = {.values=&code->image,.modules=&module,.module_count=1,.payload_alignment=1};
             if (!managed_ok(xrt_billing_owner_new(NULL,SIZE_MAX,&billing))) return;
             if (!managed_ok(xrt_module_layout_new(billing,&spec,environment_code_lease(code),&layout))) return;
-            if (!managed_ok(xrt_module_state_new(layout,billing,&state))) return; xrt_module_layout_drop(&layout);
+            if (!managed_ok(xrt_module_state_new(layout,billing,&state))) return;
+            xrt_module_layout_drop(&layout);
         }
         XrtValueRoot owner = {0}; XrtExecutionFailure failure = {0};
         CellCall call = {.owner=&owner,.code=code,.state=state};
@@ -334,7 +340,8 @@ static void managed_cells(void) {
     }
     for (;allowance<128;++allowance) {
         retired=0; code=cell_code_new(&retired); owner=(XrtValueRoot){0}; XrtBillingOwner *billing=NULL;
-        if (!managed_ok(xrt_native_values_prepare(&owner,&billing))) return; CHECK(xrt_billing_owner_retain(billing));
+        if (!managed_ok(xrt_native_values_prepare(&owner,&billing))) return;
+        CHECK(xrt_billing_owner_retain(billing));
         xrt_billing_owner_fail_after(billing,allowance); CellCall call={.owner=&owner,.code=code};
         XrtExecutionStatus status=xrt_run_embedded_owned(map,&failure,cell_factory_root,&call,&owner);
         CHECK(xrt_value_root_empty(&owner)); environment_code_drop(code); CHECK(retired == 1);

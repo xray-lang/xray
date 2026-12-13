@@ -59,9 +59,6 @@ typedef struct XrtChannelI64Result {
 /* An owned byte array is present only on Recv.Value. The wait token uses
  * the same spill and drop contract as the other blocking channel forms. */
 typedef struct XrtChannelArrayU8Result { uint32_t tag; XrtManagedHeader *value; } XrtChannelArrayU8Result;
-XRAY_API XrtChannelArrayU8Result xrt_native_channel_array_u8_recv_begin(XrtScheduler *, XrtManagedHeader *,
-    XrtChannelI64Wait *empty, uint32_t source);
-XRAY_API XrtChannelArrayU8Result xrt_native_channel_array_u8_finish(XrtChannelI64Wait *, uint32_t source);
 /* Each blocking begin and finish raises a failure; its _status form leaves
  * the failure in the execution's status for a caller with a failure edge. */
 XRAY_API XrtChannelArrayU8Result xrt_native_channel_array_u8_recv_begin_status(XrtScheduler *, XrtManagedHeader *,
@@ -71,8 +68,6 @@ XRAY_API XrtChannelArrayU8Result xrt_native_channel_array_u8_finish_status(XrtCh
 /* A successful string receive transfers one managed owner to the caller.
  * Pending string waits use the same registration and cancellation token. */
 typedef struct XrtChannelStringResult { uint32_t tag; XrtManagedHeader *value; } XrtChannelStringResult;
-XRAY_API XrtChannelStringResult xrt_native_channel_string_send_begin(XrtScheduler *, XrtManagedHeader *,
-    XrtManagedHeader *, XrtChannelI64Wait *empty, uint32_t source);
 /* A lexical cleanup landing retains the scalar reason before running guest cleanups. */
 typedef enum XrtChannelSendFailureKind {
     XRT_SEND_OK, XRT_SEND_CLOSED, XRT_SEND_CANCELLED, XRT_CHANNEL_GUARD_RANGE, XRT_CHANNEL_GUARD_CLOCK
@@ -103,9 +98,6 @@ XRAY_API bool xrt_native_channel_string_recv_timeout_guard(XrtManagedHeader *rec
 XRAY_API bool xrt_native_channel_string_recv_timeout_guard_resume(XrtChannelI64Wait *wait, XrtTaskResult dependency,
     XrtChannelStringResult *answer, XrtChannelSendFailure *failure, uint32_t source);
 XRAY_API void xrt_native_channel_send_fail(XrtChannelSendFailure failure);
-XRAY_API XrtChannelStringResult xrt_native_channel_string_recv_begin(XrtScheduler *, XrtManagedHeader *,
-    XrtChannelI64Wait *empty, uint32_t source);
-XRAY_API XrtChannelStringResult xrt_native_channel_string_finish(XrtChannelI64Wait *, uint32_t source);
 XRAY_API XrtChannelStringResult xrt_native_channel_string_send_begin_status(XrtScheduler *, XrtManagedHeader *,
     XrtManagedHeader *, XrtChannelI64Wait *empty, uint32_t source);
 XRAY_API XrtChannelStringResult xrt_native_channel_string_recv_begin_status(XrtScheduler *, XrtManagedHeader *,
@@ -125,11 +117,6 @@ XRAY_API XrtChannelStringResult xrt_native_channel_string_timed_finish_status(Xr
  * one registration and records the step's cancellation mask. Move the token to
  * the task frame and await its borrowed ready ID before taking the result.
  * Drop it on unwind. The result has tag 0 (Sent/Value) or 3 (Recv.Closed). */
-XRAY_API XrtChannelI64Result xrt_native_channel_i64_send_begin(XrtScheduler *, XrtManagedHeader *,
-    int64_t value, XrtChannelI64Wait *empty, uint32_t source_id);
-XRAY_API XrtChannelI64Result xrt_native_channel_i64_recv_begin(XrtScheduler *, XrtManagedHeader *,
-    XrtChannelI64Wait *empty, uint32_t source_id);
-XRAY_API XrtChannelI64Result xrt_native_channel_i64_finish(XrtChannelI64Wait *, uint32_t source_id);
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_send_begin_status(XrtScheduler *, XrtManagedHeader *,
     int64_t value, XrtChannelI64Wait *empty, uint32_t source_id);
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_recv_begin_status(XrtScheduler *, XrtManagedHeader *,
@@ -138,11 +125,8 @@ XRAY_API XrtChannelI64Result xrt_native_channel_i64_finish_status(XrtChannelI64W
 /* Resume a step parked on the token: check the dependency as the step's
  * result check would, link the parked managed frame (when *parked holds one)
  * into root, the Root it was parked from, storing its homes in the empty
- * homes, then take the result as finish does. */
-XRAY_API XrtChannelI64Result xrt_native_channel_i64_resume(XrtChannelI64Wait *, XrtTaskResult dependency,
-    XrtManagedRoot *root, XrtManagedFrame **parked, XrtManagedFrameLocations *homes, uint32_t source_id);
-/* The same, leaving a failure in the execution's status; a failed dependency
- * also drops the wait, and the frame is linked as before. */
+ * homes, then take the result as finish does. A failed dependency also drops
+ * the wait and leaves the failure pending after the frame is linked. */
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_resume_status(XrtChannelI64Wait *, XrtTaskResult dependency,
     XrtManagedRoot *root, XrtManagedFrame **parked, XrtManagedFrameLocations *homes, uint32_t source_id);
 /* A lexical scope owns an abrupt channel outcome until all its members
@@ -210,17 +194,12 @@ typedef struct XrtChannelI64Select {
     XrtTaskHandle ready;
     uint32_t count;
 } XrtChannelI64Select;
-XRAY_API XrtChannelI64SelectResult xrt_native_channel_i64_select_begin(const XrtChannelI64SelectArm *,
-    uint32_t count, XrtChannelI64Fallback, int64_t milliseconds, XrtChannelI64Select *empty, uint32_t source_id);
 /* Large sites fill a billed table without putting it on the C stack.
- * begin_owned consumes a table from arms_new, including on a guest unwind.
- * Use arms_drop if evaluation of an input fails before begin_owned. */
+ * begin_owned_status consumes the table even on a failed selection.
+ * Use arms_drop if evaluation fails before that transfer. */
 XRAY_API XrtChannelI64SelectArm *xrt_native_channel_i64_select_arms_new(uint32_t count, uint32_t source_id);
 XRAY_API void xrt_native_channel_i64_select_arms_drop(XrtChannelI64SelectArm *, uint32_t count);
-XRAY_API XrtChannelI64SelectResult xrt_native_channel_i64_select_begin_owned(XrtChannelI64SelectArm *,
-    uint32_t count, XrtChannelI64Fallback, int64_t milliseconds, XrtChannelI64Select *empty, uint32_t source_id);
-/* The status forms of begin and begin_owned leave a failure pending in the
- * execution's status, as resume does, instead of raising it. */
+/* Begin, resume and spill leave failures pending on the execution. */
 XRAY_API XrtChannelI64SelectResult xrt_native_channel_i64_select_begin_status(const XrtChannelI64SelectArm *,
     uint32_t count, XrtChannelI64Fallback, int64_t milliseconds, XrtChannelI64Select *empty, uint32_t source_id);
 XRAY_API XrtChannelI64SelectResult xrt_native_channel_i64_select_begin_owned_status(XrtChannelI64SelectArm *,

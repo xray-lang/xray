@@ -46,7 +46,7 @@ static XrtTaskStep receive_ready(void *owned, XrtTaskResult dependency) {
         if (!x->cancel) OK(xrt_channel_select_take(frame->selection, x->element, &value));
     } else {
         /* A receive on a closed channel reports its end, tag 3. */
-        XrtChannelI64Result result = xrt_native_channel_i64_finish(&frame->wait, 1);
+        XrtChannelI64Result result = xrt_native_channel_i64_finish_status(&frame->wait, 1);
         CHECK(result.tag == (x->cancel ? 3u : 0u) && !frame->wait.operation);
         value = result.value;
     }
@@ -76,7 +76,7 @@ static XrtTaskStep worker(void *context, uint32_t id, const int64_t *args, uint3
             OK(xrt_channel_select_park(scheduler, frame->selection, NULL, &frame->watch));
             ready = XRT_TASK_PARKED;
         } else {
-            XrtChannelI64Result result = xrt_native_channel_i64_recv_begin(scheduler, x->pair.receiver, &frame->wait, 1);
+            XrtChannelI64Result result = xrt_native_channel_i64_recv_begin_status(scheduler, x->pair.receiver, &frame->wait, 1);
             CHECK(!result.tag && frame->wait.ready == XRT_TASK_PARKED);
             ready = frame->wait.ready;
         }
@@ -98,7 +98,7 @@ static XrtTaskStep worker(void *context, uint32_t id, const int64_t *args, uint3
     } else {
         /* The parked receiver takes the value at once. */
         XrtChannelI64Wait sent = {0};
-        XrtChannelI64Result result = xrt_native_channel_i64_send_begin(scheduler, x->pair.sender, 173, &sent, 1);
+        XrtChannelI64Result result = xrt_native_channel_i64_send_begin_status(scheduler, x->pair.sender, 173, &sent, 1);
         CHECK(!result.tag && !sent.operation && !sent.ready);
     }
     CHECK(x->stage == 1); /* the receiver's wakeup only queues its continuation */

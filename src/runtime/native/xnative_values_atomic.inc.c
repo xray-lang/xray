@@ -111,18 +111,11 @@ static XrtManagedHeader *native_atomic_new(XrtExec *exec, AtomicInitial initial,
     return cell;
 }
 
-static XrtManagedHeader *native_atomic_new_entry(AtomicInitial initial, uint32_t source) {
-    XrtExec *exec = xrt_exec_current();
-    XrtManagedHeader *cell = native_atomic_new(exec, initial, source);
-    xrt_exec_bridge(exec);
-    return cell;
-}
-
 XRAY_API XrtManagedHeader *xrt_native_atomic_i64_new(int64_t value, uint32_t source) {
-    return native_atomic_new_entry((AtomicInitial){XRT_VALUE_ATOMIC_I64,(uint64_t)value},source);
+    return native_atomic_new(xrt_exec_current(), (AtomicInitial){XRT_VALUE_ATOMIC_I64,(uint64_t)value},source);
 }
 XRAY_API XrtManagedHeader *xrt_native_atomic_f64_new(uint64_t bits, uint32_t source) {
-    return native_atomic_new_entry((AtomicInitial){XRT_VALUE_ATOMIC_F64,bits},source);
+    return native_atomic_new(xrt_exec_current(), (AtomicInitial){XRT_VALUE_ATOMIC_F64,bits},source);
 }
 XRAY_API uint64_t xrt_native_atomic_f64_load(XrtManagedHeader *owner, uint32_t order, uint32_t source) {
     (void)source;
@@ -154,11 +147,11 @@ XRAY_API bool xrt_native_atomic_f64_attempt(XrtManagedHeader *owner, uint64_t *o
     uint64_t desired = xr_ieee_add_parts(&format,left,right,subtract);
     if (atomic_compare_exchange_strong_explicit(&((NativeAtomicCell *)owner)->bits,observed,desired,
         xr_atomic_success_order(order),xr_atomic_failure_order(order))) return true;
-    xrt_native_task_checkpoint(source);
+    (void)xrt_native_task_checkpoint_status(source);
     return false;
 }
 XRAY_API XrtManagedHeader *xrt_native_atomic_bool_new(bool value, uint32_t source) {
-    return native_atomic_new_entry((AtomicInitial){XRT_VALUE_ATOMIC_BOOL,value},source);
+    return native_atomic_new(xrt_exec_current(), (AtomicInitial){XRT_VALUE_ATOMIC_BOOL,value},source);
 }
 XRAY_API int64_t xrt_native_atomic_i64_load(XrtManagedHeader *owner, uint32_t order, uint32_t source) {
     (void)source;

@@ -941,6 +941,7 @@ XR_RBC_CASE(SLEEP_GUARD) {
             return XR_RBC_OK;
         }
     }
+    if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
     if (failed) {
         size_t slot = frame->spill_base + (function->spill_count - XR_RBC_SLEEP_FAILURE_SLOTS);
         memcpy(&stack->spills[slot], &failure, sizeof(failure));

@@ -606,7 +606,7 @@ static void release_frame(void *owned) {
 }
 static XrtTaskStep resumed(void *frame,XrtTaskResult dep) {
     CHECK(((Frame *)frame)->child);
-    xrt_native_task_check_result(dep,1);
+    if (xrt_native_task_result_status(dep,1)) return (XrtTaskStep){.failed=true};
     return (XrtTaskStep){.result={.value=dep.value+1}};
 }
 static XrtTaskStep chain(const int64_t *args,uint32_t count) {

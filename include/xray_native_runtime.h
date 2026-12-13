@@ -92,9 +92,6 @@ XRAY_API void xrt_exec_check_outside(void);
  * owning String remains live for this synchronous borrow. */
 XRAY_API int64_t xrt_native_unicode_property_id(const XrtStringBacking *name, uint32_t source_id);
 XRAY_API bool xrt_native_unicode_has_property(int64_t codepoint, int64_t property);
-/* Arguments have already been evaluated, including the message on success.
- * Failure retains its own exact String before execution-owned values drain. */
-XRAY_API void xrt_assert_condition(uint8_t condition, const XrtStringBacking *message, uint32_t source_id);
 
 /* The bridge has exactly the verified package scalar ABI. */
 XRAY_API int64_t xrt_package_call_i64(int64_t (*bridge)(int64_t), int64_t value, uint32_t source_id);
@@ -268,11 +265,6 @@ XRAY_API int64_t xrt_runtime_live_objects(uint32_t source_id);
 /* Read process-wide live backing bytes owned by shared synchronization objects. */
 XRAY_API int64_t xrt_runtime_shared_bytes(uint32_t source_id);
 
-#ifdef __cplusplus
-#define XRT_NORETURN [[noreturn]]
-#else
-#define XRT_NORETURN _Noreturn
-#endif
 
 /* Open both endpoints together. The active root owns their OS handles.
  * A false result leaves the two distinct token fields untouched. */
@@ -316,19 +308,22 @@ XRAY_API XrtStatus xrt_native_exec_pipe_cleanup_finish(void);
 // bindings, codes or ids violate host preconditions and abort. Embedded roots
 // capture facts for the host; standalone roots render once and exit with 1,
 // even if the diagnostic sink fails. No guest cleanup or exit callback runs.
+#ifdef __cplusplus
+#define XRT_NORETURN [[noreturn]]
+#else
+#define XRT_NORETURN _Noreturn
+#endif
 /* Transitional: leaves generated code whose caller cannot yet test the
  * status. The context already holds the failure; its landing pad takes it. */
 XRT_NORETURN XRAY_API void xrt_exec_leave(XrtExec *exec);
+#undef XRT_NORETURN
 XRAY_API XrtStatus xrt_fail_arithmetic(XrtExec *exec, uint32_t code, uint32_t source_id);
 XRAY_API XrtStatus xrt_native_rune_from_i64(XrtExec *exec, int64_t value, uint32_t source_id, uint64_t *out);
 XRAY_API XrtStatus xrt_native_rune_validate(XrtExec *exec, uint64_t value, uint32_t source_id);
 XRAY_API XrtStatus xrt_native_rune_is_whitespace(XrtExec *exec, uint64_t value, uint32_t source_id, bool *out);
 XRAY_API XrtStatus xrt_native_rune_is_letter(XrtExec *exec, uint64_t value, uint32_t source_id, bool *out);
-XRT_NORETURN XRAY_API void xrt_typed_panic(uint32_t code, uint32_t source_id);
-XRAY_API void xrt_range_check(int64_t start, int64_t end, int64_t length, uint32_t source_id);
 /* False when the range is out of bounds; the failure stays pending. */
 XRAY_API bool xrt_range_valid(int64_t start, int64_t end, int64_t length, uint32_t source_id);
-XRT_NORETURN XRAY_API void xrt_null_unwrap(uint32_t source_id);
 /* C exit flushes streams and invokes atexit callbacks without unwinding
  * the guest stack. An embedded execution returns a fatal refusal instead. */
 XRAY_API XrtStatus xrt_fail_process_exit(XrtExec *, int64_t code);
@@ -337,12 +332,6 @@ XRAY_API XrtStatus xrt_fail_process_exit(XrtExec *, int64_t code);
  * formatter. Own the active fields and the checked source location before
  * the root exits. */
 struct XrtValueImage;
-XRT_NORETURN XRAY_API void xrt_try_assert_panic(const struct XrtValueImage *image, const uint8_t *metadata,
-    size_t metadata_size, const void *error, size_t error_size, uint32_t source_id);
-/* Capture a business error delivered at the verified startup boundary. */
-XRT_NORETURN XRAY_API void xrt_uncaught_error(const struct XrtValueImage *image, const uint8_t *metadata,
-    size_t metadata_size, const void *error, size_t error_size);
-#undef XRT_NORETURN
 /* A business error's propagation runs cleanup code between enter and
  * leave. A panic there, outside every recovery boundary, replaces it and
  * its report names it. */
@@ -373,6 +362,8 @@ XRAY_API XrtStatus xrt_fail_try_assert(XrtExec *exec, const struct XrtValueImage
 XRAY_API XrtStatus xrt_fail_uncaught_error(XrtExec *exec, const struct XrtValueImage *image,
     const uint8_t *metadata, size_t metadata_size, const void *error, size_t error_size);
 /* OK when the condition holds; otherwise the assertion panic's status. */
+/* Arguments have already been evaluated, including the message on success.
+ * Failure retains its own exact String before execution-owned values drain. */
 XRAY_API XrtStatus xrt_assert_check(XrtExec *exec, uint8_t condition, const XrtStringBacking *message,
     uint32_t source_id);
 

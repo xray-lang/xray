@@ -105,8 +105,9 @@ XRAY_API void *xrt_native_sleep_guard_spill(size_t frame_size, XrtSleepWait *, X
 /* Retain every changed parameter before detaching the active homes. On failure
  * the caller still owns its original activation and can run lexical cleanups. */
 struct XrtManagedRoot;
+struct XrtTaskFrameCaptures;
 XRAY_API bool xrt_native_sleep_guard_park(XrtSleepWait *, XrtSleepFailure *, struct XrtManagedRoot *,
-    struct XrtManagedFrame *active, struct XrtManagedFrame **parked, const XrtManagedFrameCapture *, size_t, uint32_t source);
+    struct XrtManagedFrame *active, struct XrtManagedFrame **parked, const struct XrtTaskFrameCaptures *, uint32_t source);
 /* The fail entries below record their failure on the running execution and
  * return; the caller leaves with it. */
 XRAY_API void xrt_native_sleep_fail(XrtSleepFailure failure);
@@ -372,10 +373,6 @@ XRAY_API XrtTaskStep xrt_native_task_spill_caller(XrtTaskStep callee, size_t fra
  * both unused reservations without running the uninitialised frame's drop. */
 XRAY_API XrtTaskStep xrt_native_task_start_caller(XrtTaskStep (*start)(void *), void *context,
     size_t frame_size, XrtTaskResume resume, XrtTaskFrameDrop drop, void **empty, uint32_t source_id);
-/* Keep an unpublished continuation owned by the current failure landing
- * while saving its captures. Finish immediately before returning the step. */
-XRAY_API void xrt_native_task_stage_step(const XrtTaskStep *);
-XRAY_API void xrt_native_task_publish_step(const XrtTaskStep *);
 /* Run a verified Unit callback under the registered immutable Atomic release.
  * A pending step carries that exact owner across turns. Abrupt exit runs the
  * release after dropping the child. Ready success leaves the lexical cleanup
@@ -384,7 +381,7 @@ struct XrtNativeClassField;
 XRAY_API XrtTaskStep xrt_native_guarded_unit_step(XrtTaskStep (*start)(void *), void *context,
     const struct XrtNativeClassField *release, uint32_t nested, uint32_t source_id);
 /* Protect the same release while reserving the caller and attach only the
- * guarded child to the chain. Caller captures still use staged publication. */
+ * guarded child to the chain. Failure to capture drops the whole chain. */
 XRAY_API XrtTaskStep xrt_native_guarded_unit_start_caller(XrtTaskStep (*start)(void *), void *context,
     size_t frame_size, XrtTaskResume resume, XrtTaskFrameDrop drop, void **empty,
     const struct XrtNativeClassField *release, uint32_t nested, uint32_t source_id);
@@ -421,15 +418,12 @@ XRAY_API bool xrt_native_task_cancel_masked(void);
 XRAY_API bool xrt_native_task_mask_cleanup(void);
 XRAY_API void xrt_native_task_restore_cleanup_mask(bool previous);
 XRAY_API XrtTaskStep xrt_native_task_end_cleanup_call(XrtTaskStep, bool previous_mask);
-XRAY_API void xrt_native_task_checkpoint(uint32_t source_id);
 /* Guarded explicit cancellation first latches the issuer, runs lexical
  * cleanups under the mask, then fails with the original uncaught cancellation. */
 XRAY_API bool xrt_native_task_begin_cancel_unwind(uint32_t source_id);
 XRAY_API void xrt_native_task_cancel_fail(uint32_t source_id);
 XRAY_API bool xrt_native_task_take_cancel(uint32_t source_id, XrtTaskResult *out);
-XRAY_API void xrt_native_task_check_result(XrtTaskResult, uint32_t source_id);
-/* The status forms of the two above for a landed await: a failure, panic
- * or cancellation becomes the execution's failure and its status returns;
+/* A failure, panic or cancellation becomes the execution's failure;
  * a value or a business error returns zero. */
 XRAY_API uint8_t xrt_native_task_checkpoint_status(uint32_t source_id);
 XRAY_API uint8_t xrt_native_task_result_status(XrtTaskResult, uint32_t source_id);

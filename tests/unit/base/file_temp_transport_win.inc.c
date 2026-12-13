@@ -74,7 +74,7 @@ static int temp_transport_effect(TempTransportProbe *probe) {
     XrtExec *exec = xrt_exec_current();
     XrtHostTempResult admitted = xrt_execution_temp_result(exec, name, true, NULL, temp_transport_current, probe,
         false, 1, &made);
-    xrt_exec_bridge(exec);
+    if (exec->status != XRT_STATUS_OK) return 1;
     ++probe->returned;
     if (made) slot_keep(frame, RESULT, made);
     const XrtManagedHeader *after = NULL;
