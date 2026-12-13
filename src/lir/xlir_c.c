@@ -641,8 +641,7 @@ static bool c_string_point(LirC *c, const XrLirInstructionView *v) {
         v->op == XR_LIR_STRING_ORDER ||
         v->op == XR_LIR_STRING_LAST_INDEX_OF || v->op == XR_LIR_UNICODE_PROPERTY_ID ||
         v->op == XR_LIR_ASSERT_CONDITION ||
-        v->op == XR_LIR_HOST_PATH_BOOL || v->op == XR_LIR_HOST_STRING_QUERY || v->op == XR_LIR_NET_UDP_PEER_HOST ||
-        v->op == XR_LIR_STRING_DROP) return true;
+        v->op == XR_LIR_HOST_PATH_BOOL || v->op == XR_LIR_HOST_STRING_QUERY || v->op == XR_LIR_NET_UDP_PEER_HOST) return true;
     return (v->op == XR_LIR_CELL_NEW && v->type == XR_LIR_STRING_CELL) ||
         (v->op == XR_LIR_CELL_READ && v->type == XR_LIR_STRING) ||
         (v->op == XR_LIR_CELL_WRITE && c_value_type(c, v->operands[0]) == XR_LIR_STRING_CELL);
@@ -1494,6 +1493,79 @@ enum { C_LADDER_MIN_TAIL = 48 };
 static bool c_landing_release(XrLirOp op) {
     return op == XR_LIR_STRING_DROP || op == XR_LIR_SET_DROP || op == XR_LIR_MAP_DROP || op == XR_LIR_VALUE_DROP;
 }
+/* A typed error can reach RETURN_ERROR via a block that only retires
+ * owners and forwards its parameter. Fuse the single-use return into the
+ * landing. Stage a scalar by value, or borrow the surviving payload home
+ * until the last release. Neither case publishes to the caller early.
+ *
+ * Two scratch rows hold use counts and the plan. A positive value identifies
+ * the error operand, UINT32_MAX the return now emitted by its predecessor. */
+static uint32_t *c_error_landings(LirC *c, uint32_t *uses, bool declare) {
+    const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
+    if (!f->error || c_task_step(c, c->function.id) || (c->seen[c->function.id - 1] & LIR_C_TIMEOUT_ROOT_STEP))
+        return NULL;
+    uint32_t *plan = uses + f->block_count;
+    memset(uses, 0, (size_t)f->block_count * sizeof(*uses));
+    memset(plan, 0, (size_t)f->block_count * sizeof(*plan));
+    uses[f->entry - 1] = 1;
+    for (uint32_t b = 0; b < f->block_count && c_request_poll(c); ++b) {
+        const XrLirBlockData *body = &f->blocks[b];
+        const XrLirInstructionView *end = &body->instructions[body->instruction_count - 1].view;
+        for (uint32_t e = 0; e < end->edge_count; ++e) {
+            uint32_t *count = &uses[end->edges[e].target - 1];
+            if (*count < 2) ++*count;
+        }
+    }
+    bool scalar = false, payload = false;
+    for (uint32_t b = 0; b < f->block_count && c_request_poll(c); ++b) {
+        const XrLirBlockData *body = &f->blocks[b];
+        if (body->instruction_count < 2) continue;
+        uint32_t last = body->instruction_count - 1;
+        const XrLirInstructionView *end = &body->instructions[last].view;
+        if (end->op != XR_LIR_BR || end->edges[0].argument_count != 1) continue;
+        uint32_t target = end->edges[0].target - 1;
+        const XrLirBlockData *exit = &f->blocks[target];
+        if (uses[target] != 1 || exit->instruction_count != 1 || exit->parameter_count != 1 ||
+            exit->instructions[0].view.op != XR_LIR_RETURN_ERROR ||
+            exit->instructions[0].view.operands[0] != exit->parameters[0]) continue;
+        uint32_t i = 0;
+        while (i < last && c_landing_release(body->instructions[i].view.op)) ++i;
+        if (i != last) continue;
+        uint32_t value = end->edges[0].arguments[0];
+        const XrLirValueHome *home = c->homes ? &c->homes->values[value] : NULL;
+        if (home && home->value_home) payload = true;
+        else if (home && home->owner_count) continue;
+        else scalar = true;
+        plan[b] = value;
+        plan[target] = UINT32_MAX;
+    }
+    if (!declare || c->status != XR_LIR_C_OK) return plan;
+    if (scalar) c_format(c, "    %s xrl_raised;\n", c_type(c, f->error));
+    if (payload) c_text(c, "    unsigned char *xrl_raised_home;\n");
+    return plan;
+}
+
+static void c_stage_error(LirC *c, uint32_t value) {
+    const XrLirValueHome *home = c->homes ? &c->homes->values[value] : NULL;
+    if (home && home->value_home) {
+        c_format(c, "    xrl_raised_home = (unsigned char *)xrl_payload + %zu;\n", home->offset);
+    } else {
+        c_text(c, "    xrl_raised = ");
+        c_value(c, value);
+        c_text(c, ";\n");
+    }
+}
+
+static void c_return_staged_error(LirC *c, uint32_t value) {
+    const XrLirValueHome *home = c->homes ? &c->homes->values[value] : NULL;
+    if (home && home->value_home) {
+        c_format(c, "    memcpy(xrl_error, xrl_raised_home, %zu);\n"
+            "    memset(xrl_raised_home, 0, %zu);\n", home->size, home->size);
+    } else c_text(c, "    *xrl_error = xrl_raised;\n");
+    c_values_leave(c, 0);
+    c_text(c, "    return UINT8_C(1);\n");
+}
+
 /* Whether block B, emitted with one mark per instruction, is a landing whose
  * text may share its tail: releases and then FAIL_RETURN. */
 static bool c_ladder_block(LirC *c, XrLirBlock block, const XrLirBlockView *view) {
@@ -4182,6 +4254,13 @@ static void c_emit(LirC *c, XrLirType root_result) {
         c_format(c, "    goto bb%" PRIu32 ";\n", c->view.entry);
         uint32_t *layout = c_block_layout(c);
         if (!layout) return;
+        /* The DFS stack and next-edge cursors are dead. The first row
+         * becomes frame_at_exit once the plan has been computed. */
+        const uint32_t *errors = c_error_landings(c, layout + c->view.block_count, true);
+        if (c->status != XR_LIR_C_OK) {
+            xr_compile_resources_free(layout);
+            return;
+        }
         void *offsets = NULL;
         if (!c_resource(c, xr_compile_resources_calloc(c->request->resources, (size_t)c->view.block_count + 1,
                 sizeof(size_t), &offsets))) {
@@ -4197,7 +4276,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
             XrLirBlockView view;
             xr_lir_block_at(c->request->module, c->function, b, &block);
             xr_lir_block_view(c->request->module, block, &view);
-            if (c_ladder_block(c, block, &view)) {
+            if ((errors && errors[b] && errors[b] != UINT32_MAX) || c_ladder_block(c, block, &view)) {
                 if (view.instruction_count >= UINT32_MAX - mark_count) {
                     xr_compile_resources_free(layout); xr_compile_resources_free(offsets);
                     c_error(c, XR_LIR_C_OVERFLOW, "too many release ladder marks");
@@ -4236,18 +4315,30 @@ static void c_emit(LirC *c, XrLirType root_result) {
             uint32_t pred = predecessor[b];
             c->frame_ready = pred && pred <= b && frame_at_exit[pred - 1];
             c->array_frame_block = 0;
+            uint32_t error = errors ? errors[b] : 0;
+            landing_mark[b] = UINT32_MAX;
+            if (error == UINT32_MAX) {
+                /* Its only instruction still owns its source-map entry. */
+                XrLirInstructionView end;
+                xr_lir_instruction_view(c->request->module, block, 0, &end);
+                if (c_string_point(c, &end) && c_located(&end.source)) ++c->location_cursor;
+                frame_at_exit[b] = 0;
+                continue;
+            }
             c_format(c, "bb%" PRIu32 ": ;\n", block.id);
-            bool ladder = c_ladder_block(c, block, &view);
+            if (error) c_stage_error(c, error);
+            bool ladder = error || c_ladder_block(c, block, &view);
             c->release_ladder = ladder;
             c->string_clear_until = 0;
-            landing_mark[b] = ladder ? marked : UINT32_MAX;
+            if (ladder) landing_mark[b] = marked;
             for (uint32_t i = 0; i < view.instruction_count && c->status == XR_LIR_C_OK; ++i) {
                 XrLirInstructionView v;
                 xr_lir_instruction_view(c->request->module, block, i, &v);
                 c->instruction = i + 1;
                 c->source = v.source;
                 if (ladder) marks[marked++] = c->length;
-                c_instruction(c, &v);
+                if (error && i + 1 == view.instruction_count) c_return_staged_error(c, error);
+                else c_instruction(c, &v);
                 if (c->unwind_transfer) {
                     c_format(c, "xrl_unwind_next%u_%u: ;\n", c->block, c->instruction);
                     c->unwind_transfer = false;

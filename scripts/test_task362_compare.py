@@ -53,14 +53,17 @@ class EvidenceTests(unittest.TestCase):
         self.assertTrue(issues("fib", [0.01] * 11))
         self.assertFalse(issues("fib", [-0.1, 0.1] * 5 + [0.01]))
         self.assertTrue(issues("fibd", [1] * 11))
-        self.assertFalse(issues("fibd", [0.99] * 11))
+        self.assertTrue(issues("fibd", [0.01] * 11))
+        self.assertFalse(issues("fibd", [-0.1, 0.1] * 5 + [0.01]))
+        self.assertTrue(issues("throws", [1] * 11))
+        self.assertFalse(issues("throws", [0.99] * 11))
         self.assertFalse(issues("touch", [2] * 11))
 
     def test_grid_regression(self):
         # Recovered String scopes before and after the December §9 stop.
         for counts, stopped in [([10, 17, 34, 80, 220, 692, 1024, 1420, 1880], True),
                                 ([10, 17, 32, 60, 116, 228, 284, 340, 396], False)]:
-            rows = [dict(depth=d, points=p, recovered=True, candidate={"clears": c})
+            rows = [dict(depth=d, points=p, throwing=True, candidate={"clears": c})
                     for d, c in zip(workloads.DEPTHS, counts) for p in workloads.POINTS]
             stop = []
             compare.audit_grid(rows, stop)
@@ -74,11 +77,11 @@ class EvidenceTests(unittest.TestCase):
             rows = []
             for d in workloads.DEPTHS:
                 for p in workloads.POINTS:
-                    for recovered in (True, False):
+                    for throwing in (True, False):
                         count = 100000 + 500*d + 40*p*d
-                        if recovered:
+                        if throwing:
                             count += 4000 + 180*d + (d*d if quadratic else 0)
-                        rows.append(dict(depth=d, points=p, recovered=recovered,
+                        rows.append(dict(depth=d, points=p, throwing=throwing,
                                          candidate=dict(normalizedC=count, text=count//2)))
             issues = []
             detail = compare.growth(rows, issues)
@@ -104,10 +107,10 @@ class EvidenceTests(unittest.TestCase):
             ([224, 256, 464, 1104, 3520, 12736, 19536, 27760, 37664], True),
             ([224, 256, 432, 832, 1648, 3296, 4120, 4944, 5768], False),
         ]:
-            rows = [dict(depth=d, points=p, recovered=recovered,
-                         candidate=dict(text=100000 + (extra if recovered else 0)))
+            rows = [dict(depth=d, points=p, throwing=throwing,
+                         candidate=dict(text=100000 + (extra if throwing else 0)))
                     for d, extra in zip(workloads.DEPTHS, counts)
-                    for p in workloads.POINTS for recovered in (False, True)]
+                    for p in workloads.POINTS for throwing in (False, True)]
             review = []
             series = compare.growth(rows, review)["text"]
             self.assertTrue(series["risingSlopes"])
@@ -125,6 +128,8 @@ class EvidenceTests(unittest.TestCase):
             self.assertEqual(keys, {p.relative_to(root).as_posix() for d in ["demos", "bench"]
                                     for p in (root / d).rglob("*.xr")})
             self.assertTrue(all(p.is_file() for _, _, p in rows))
+        self.assertEqual(workloads.throwing_fib(36).output, workloads.fib(36, False).output)
+        self.assertEqual(workloads.throwing_fib(36).units, workloads.fib(36, False).units)
         self.assertEqual(workloads.fib(36, False).units, 48315633)
         self.assertEqual(workloads.fib(36, True).output, b"843474801\n")
         for d in workloads.DEPTHS:

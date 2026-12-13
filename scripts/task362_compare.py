@@ -148,12 +148,12 @@ def audit_grid(rows: list[dict], reasons: list[str]):
     # slope over consecutive doublings indicates replicated cleanup suffixes.
     by_depth = {}
     for d in workload.DEPTHS:
-        scans = [row for row in rows if row["recovered"] and row["depth"] == d]
+        scans = [row for row in rows if row["throwing"] and row["depth"] == d]
         counts = [row["candidate"]["clears"] for row in scans]
         if len(set(counts)) != 1:
             reasons.append(f"Repeated owner cleanup at d={d}: {counts}")
         if not any(counts):
-            raise ValueError("No observable String cleanup in the recovered grid")
+            raise ValueError("No observable String cleanup in the throwing grid")
         by_depth[d] = counts[0]
     series = layer_costs(by_depth)
     if series["risingSlopes"]:
@@ -176,13 +176,13 @@ def layer_costs(increments: dict[int, int]) -> dict:
 
 
 def growth(rows: list[dict], review: list[str]):
-    """Compare the extra bytes of recovery at fixed owner depth and site count.
+    """Compare the extra bytes of declared error propagation at fixed owner depth and site count.
 
     Raw executable sizes include a constant runtime. Subtract the ordinary
-    entry with exactly the same worker, then take first differences. Subtract
-    p=1 at each depth to isolate each additional protected division.
+    entry with a matching nonthrowing worker, then take first differences. Subtract
+    p=1 at each depth to isolate each additional throwing call.
     """
-    data = {(r["depth"], r["points"], r["recovered"]): r["candidate"] for r in rows}
+    data = {(r["depth"], r["points"], r["throwing"]): r["candidate"] for r in rows}
     metrics = {}
     for field in ("normalizedC", "text"):
         if any(field not in row for row in data.values()):
@@ -235,10 +235,10 @@ def sizes(products: list[Product], args, report: dict):
         report["stop"].append(f"Corpus .text exceeds 110% of baseline ({before} to {after})")
     for depth in workload.DEPTHS:
         for points in (workload.POINTS if depth <= 8 else (1,)):
-            for recovered in (False, True):
-                tag = f"grid-{depth}-{points}-{int(recovered)}"
-                source = workload.write(inputs / (tag + ".xr"), workload.grid(depth, points, recovered))
-                row = dict(depth=depth, points=points, recovered=recovered, source=str(source),
+            for throwing in (False, True):
+                tag = f"grid-{depth}-{points}-{int(throwing)}"
+                source = workload.write(inputs / (tag + ".xr"), workload.grid(depth, points, throwing))
+                row = dict(depth=depth, points=points, throwing=throwing, source=str(source),
                            sha256=bench.digest(source))
                 report["grid"].append(row)
                 for product in products:
@@ -246,17 +246,11 @@ def sizes(products: list[Product], args, report: dict):
                     if "failure" in data:
                         report["failures"].append(f"{product.side} {tag}: {data['failure']}")
                     if "rejected" in data:
-                        if recovered and product.side == "baseline" and expected_frontier(data):
-                            continue
                         raise RuntimeError(f"Grid rejected at {product.side} {tag}")
                     if data["divisions"] != depth * points:
                         raise RuntimeError(f"Grid lost a division at {product.side} {tag}")
     report["cleanup"] = audit_grid(report["grid"], report["stop"])
     report["growth"] = growth(report["grid"], report["review"])
-
-
-def expected_frontier(data):
-    return "panic or cleanup frontier is not supported" in data["rejected"]
 
 
 def pad_object(product: Product, offset: int) -> Path:
@@ -350,10 +344,10 @@ def compare_case(name: str, samples: list, sides: list, stop: list):
         positive = sum(change > 0 for change in changes)
         prob = sum(comb(nonzero, k) for k in range(positive, nonzero + 1)) / (2**nonzero)
         result.update(pairedRoundDeltaNs=changes, slowerSignTestP=prob)
-        if name == "fib" and delta > 0 and prob < 0.05:
-            stop.append(f"fib slower beyond noise, one-sided paired sign p={prob:.5g}")
-        if name == "fibd" and delta >= 1:
-            stop.append(f"fibd slower by {delta:.4g} ns, review §3.6 compensation")
+        if name in ("fib", "fibd") and delta > 0 and prob < 0.05:
+            stop.append(f"{name} slower beyond noise, one-sided paired sign p={prob:.5g}")
+        if name == "throws" and delta >= 1:
+            stop.append(f"throws slower by {delta:.4g} ns, review §3.6 compensation")
     return result
 
 
@@ -376,8 +370,6 @@ def costs(products: list[Product], args, report: dict):
                 generated, data = p.generate(tag, path)
                 builds.append(data)
                 if generated is None:
-                    if name == "panic-recovered" and p.side == "baseline" and expected_frontier(data):
-                        continue
                     raise RuntimeError(f"{p.side} rejected {name}-{i}")
                 data["layouts"] = build_layouts(p, pads[p.side], tag, generated)
             if all("layouts" in b for b in builds):
@@ -434,14 +426,14 @@ def publish(args, report):
         for side, values in sizes["totals"].items():
             lines.append(f"|{side}|{values['cBytes']}|{values['normalizedC']}|{values['labels']}|{values['text']}|")
         lines += ["", f"Combined instruction section growth {sizes['textGrowth']:+.3%}", "",
-                  "## Synthetic grid", "", "|Depth|Points per level|Recovered|Baseline .text|Candidate .text|"
+                  "## Synthetic grid", "", "|Depth|Points per level|Throwing|Baseline .text|Candidate .text|"
                   "Candidate C|Owner clears|Shared rungs|", "|---:|---:|---|---:|---:|---:|---:|---:|"]
         for r in report["grid"]:
             b, c = r.get("baseline", {}), r.get("candidate", {})
-            lines.append(f"|{r['depth']}|{r['points']}|{r['recovered']}|{b.get('text','—')}|"
+            lines.append(f"|{r['depth']}|{r['points']}|{r['throwing']}|{b.get('text','—')}|"
                          f"{c.get('text','—')}|{c.get('cBytes','—')}|{c.get('clears','—')}|{c.get('rungs','—')}|")
-        lines += ["", "At one division per layer, bytes subtract the ordinary entry from the recovered "
-                  "entry. Clears count the recovered entry directly. Doubling compares the total at d with "
+        lines += ["", "At one division per layer, bytes subtract the ordinary entry from the throwing "
+                  "entry. Clears count the throwing entry directly. Doubling compares the total at d with "
                   "the total at d/2. Each slope uses the previous sampled depth.", "",
                   "|Metric|Depth|Total|Per layer|Doubling ratio|Slope|", "|---|---:|---:|---:|---:|---:|"]
         series = dict(report.get("growth", {}))
@@ -453,7 +445,7 @@ def publish(args, report):
                 slope = values["slopes"].get(d)
                 stats = ["—" if v is None else f"{v:.5f}" for v in (values["perLayer"][d], ratio, slope)]
                 lines.append(f"|{metric}|{d}|{amount}|" + "|".join(stats) + "|")
-        lines += ["", "The additional protected divisions cost the following bytes each, "
+        lines += ["", "The additional throwing calls cost the following bytes each, "
                   "relative to one division per layer.", "",
                   "|Depth|Points per layer|Normalized C|.text|", "|---:|---:|---:|---:|"]
         growth_rows = report.get("growth", {})
@@ -471,7 +463,7 @@ def publish(args, report):
         lines += ["", "## Cost", "", f"The plan uses {ROUNDS} alternating rounds, placements {OFFSETS}, XRAY_WORKERS=1.",
                   "Median of per-placement medians. Each sample subtracts two whole-program times and divides "
                   "by the extra work. Ping is ns per round trip. Panic-process includes startup and diagnostics. "
-                  "Panic-recovered uses assertPanics. A dash means no measurement.",
+                  "Throws measures successful calls with a declared error. A dash means no measurement.",
                   "", "|Case|Baseline ns|Candidate ns|Change ns|", "|---|---:|---:|---:|"]
         for name, case in report["cases"].items():
             values = [case.get("medianNs", {}).get(side) for side in SIDES] + [case.get("deltaNs")]
@@ -480,8 +472,8 @@ def publish(args, report):
             for side, builds in case.get("builds", {}).items():
                 if builds and "rejected" in builds[0]:
                     lines += ["", f"{name} {side} rejected by {builds[0]['rejected'].splitlines()[0]}"]
-        lines += ["", "Fib noise test uses a one-sided paired sign test on the eleven per-round "
-                  "median differences across layouts at 5%. A fibd increase of at least 1 ns "
+        lines += ["", "Fib and fibd noise test uses a one-sided paired sign test on the eleven per-round "
+                  "median differences across layouts at 5%. An increase for throws of at least 1 ns "
                   "requires review of §3.6 before proceeding."]
     (args.work / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 

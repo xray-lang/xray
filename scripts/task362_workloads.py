@@ -54,19 +54,21 @@ DEPTHS = DOUBLINGS + (40, 48, 56)
 POINTS = (1, 4, 16)
 
 
-def grid(depth: int, points: int, recovered: bool) -> str:
+def grid(depth: int, points: int, throwing: bool) -> str:
     """Keep one more dynamic String live across each deeper set of divisions."""
-    lines = ["fn grid(n:i64)->i64 {", "var acc = 0"]
+    effect = " throws(Failure)" if throwing else ""
+    lines = ["enum Failure { Zero }", f"fn divisor(n:i64){effect} -> i64 {{"]
+    if throwing:
+        lines.append("if (n == 0) { throw Failure.Zero }")
+    lines += ["return n", "}", f"fn grid(n:i64){effect} -> i64 {{", "var acc = 0"]
     for level in range(depth):
         lines += [f"if(n > {level}) {{", f'const owner{level} = "layer{level}=$' + '{n}"']
         for point in range(points):
-            lines.append(f"acc += 1000 / (n - {level * points + point + 1})")
+            lines.append(f"acc += 1000 / divisor(n - {level * points + point + 1})")
     for level in reversed(range(depth)):
         lines += [f"acc += len(owner{level})", "}"]
     lines += ["return acc", "}"]
-    # The assertion fails only after a successful traversal. All divisions
-    # in the worker lower under an active recovery boundary.
-    lines.append("assertPanics(() => { assert(grid(257) < 0) })" if recovered else "print(grid(257))")
+    lines.append("print(try! grid(257))" if throwing else "print(grid(257))")
     return "\n".join(lines) + "\n"
 
 
@@ -119,18 +121,16 @@ def ping(root: Path, n: int) -> Scale:
     return Scale(template.replace(marker, f"print(pingPong({n}))"), n, f"{n*(n+1)//2}\n".encode())
 
 
-def recovered(n: int) -> Scale:
-    return Scale(f"""fn boom() {{ assert(false) }}
-fn run(n:i64)->i64 {{
-    var i = 0
-    while(i < n) {{
-        assertPanics(() => boom())
-        i += 1
-    }}
-    return i
+def throwing_fib(n: int) -> Scale:
+    plain = fib(n, False)
+    return Scale(f"""enum Failure {{ Negative }}
+fn fib(n:i64) throws(Failure) -> i64 {{
+    if (n < 0) {{ throw Failure.Negative }}
+    if (n < 2) {{ return n }}
+    return fib(n - 1) + fib(n - 2)
 }}
-print(run({n}))
-""", n, f"{n}\n".encode())
+print(try! fib({n}))
+""", plain.units, plain.output)
 
 
 def costs(root: Path) -> dict[str, tuple[Scale, ...]]:
@@ -141,5 +141,5 @@ def costs(root: Path) -> dict[str, tuple[Scale, ...]]:
         "ping": (ping(root, 100_000), ping(root, 1_000_000)),
         "panic-process": (Scale("fn bad(n:i64)->i64 { return 100/n }\nprint(bad(0))\n",
                                 1, b"", b"[Uncaught Panic] E0420: division by zero\n", 1),),
-        "panic-recovered": (recovered(10_000), recovered(100_000)),
+        "throws": (throwing_fib(30), throwing_fib(36)),
     }

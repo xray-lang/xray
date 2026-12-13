@@ -662,15 +662,29 @@ static void c_values_helpers(LirC *c) {
         if (!(c->seen[c->function.id - 1] & LIR_C_OWNER_RETURN) && !c_task_step(c, c->function.id) &&
             (c_values_owned_type(c, c->view.result) || c_slice_type(c, c->view.result))) c_value_returns(c, c->homes);
         if (!c->homes->owned_frame_needed) continue;
+        /* A fused error return consumes the source home directly. There
+         * is no transfer into a block parameter on that edge. */
+        void *scratch = NULL;
+        const uint32_t *errors = NULL;
+        if (c->view.error && c->homes->edge_count) {
+            if (!c_resource(c, xr_compile_resources_calloc(c->request->resources,
+                    c->view.block_count, 2 * sizeof(uint32_t), &scratch))) {
+                xr_compile_resources_free(scratch);
+                break;
+            }
+            errors = c_error_landings(c, scratch, false);
+        }
         LirCEdgeEvents events = {0}; c_edge_events_prepare(c, c->homes, &events);
         for (size_t e = 0; e < c->homes->edge_count && c_request_poll(c); ++e) {
             const XrLirHomeEdge *edge = &c->homes->edges[e];
+            if (errors && errors[edge->block - 1]) continue;
             if (c_value_edge_owners(c, c->homes, &events, edge) || c_value_edge_dynamic_count(c->homes, edge)) {
                 c_value_edge(c, c->homes, &events, edge);
                 c_values_scalar_publication(c, edge);
             }
         }
         xr_compile_resources_free(events.index);
+        xr_compile_resources_free(scratch);
     }
     c->homes = NULL;
 }
