@@ -3652,7 +3652,8 @@ static const XrtManagedFrameSpec bound_pipe_read_frame = {.slot_count=2,
 
 static void await_pipe_transfer(XrtPipeWait *wait) {
     XrtTaskResult wake = {0};
-    if (!managed_ok(xrt_sched_await(xrt_execution_tasks(), wait->ready, &wake))) return;
+    CHECK(xrt_sched_await(xrt_execution_tasks(), wait->ready, &wake) == XRT_MANAGED_OK);
+    CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
     xrt_native_pipe_resume(wait, wake);
     while (wait->ready) {
         xr_thread_yield();
@@ -3785,8 +3786,12 @@ static void managed_bound_pipe_read(void) {
     xrt_locations_release(owner);
 }
 
-static void bound_pipe_write_snapshot_failure(void *context) {
-    (void)context;
+typedef struct PipeWriteFailure {
+    bool first_drive, observed;
+} PipeWriteFailure;
+
+static void bound_pipe_write_failure(void *context) {
+    PipeWriteFailure *probe = context;
     XrtValueRoot *value_root = xrt_value_root_current(1);
     XrtManagedRoot *root = test_root();
     if (!root) return;
@@ -3800,26 +3805,52 @@ static void bound_pipe_write_snapshot_failure(void *context) {
     if (!managed_ok(SLOT_INTO(frame, 0, xrt_array_backing_u8_create(types, bytes, sizeof(bytes), sizeof(bytes), &slot_out)))) return;
     int64_t reader, writer;
     CHECK(xrt_native_pipe_open(&reader, &writer, 1));
+    XrtScheduler *tasks = xrt_execution_tasks();
+    if (!probe->first_drive) {
+        /* Charge the scheduler's shared plans before injecting the worker
+         * snapshot failure. A separate cold drive exercises their failure. */
+        CHECK(xrt_sched_drain(tasks) == XRT_MANAGED_OK && xrt_exec_current()->status == XRT_STATUS_OK);
+    }
     /* The transfer record and the raw operation allocate before the worker
      * can acquire its independent snapshot. Fail that snapshot allocation. */
-    xrt_billing_owner_fail_after(billing, 2);
+    if (!probe->first_drive) xrt_billing_owner_fail_after(billing, 2);
     XrtPipeWait wait = {0};
     if (!managed_ok(xrt_native_pipe_write_begin(&wait, writer, host_file_borrow(frame, 0), 1))) return;
-    CHECK(wait.ready && wait.request);
+    CHECK(wait.ready == XRT_TASK_PARKED && wait.request);
+    if (probe->first_drive) {
+        CHECK(tasks->requested_workers > 1 && !tasks->values_shared);
+        xrt_billing_owner_fail_after(billing, 0);
+        XrtTaskResult wake = {0};
+        XrtManagedStatus status = xrt_sched_await(tasks, wait.ready, &wake);
+        CHECK(status == XRT_MANAGED_OOM && !tasks->values_shared && xrt_exec_current()->status == XRT_STATUS_OK);
+        CHECK(!managed_ok(status));
+        CHECK(xrt_exec_current()->status != XRT_STATUS_OK && wait.ready == XRT_TASK_PARKED && wait.request);
+        /* A failed drive has no completion to publish. The frame drops
+         * the caller's reference and shutdown retires the external wait. */
+        xrt_native_pipe_drop(&wait);
+        CHECK(!wait.request && !wait.ready);
+        probe->observed = true;
+        return;
+    }
     await_pipe_transfer(&wait);
     CHECK(xrt_native_pipe_write_finish(&wait, 1) == -1);
     CHECK(xrt_exec_current()->status != XRT_STATUS_OK && !wait.request && !wait.ready);
+    probe->observed = true;
 }
 
-static void managed_bound_pipe_write(void) {
+static void managed_bound_pipe_write(bool first_drive) {
     XrtLocationOwner *owner = locations("pipe-write-owner.xr");
     XrtValueRoot root = {0};
     XrtExecutionFailure failure = {0};
-    CHECK(xrt_run_embedded_owned(owner, &failure, bound_pipe_write_snapshot_failure, NULL, &root) ==
-        XRT_EXECUTION_FAILURE);
-    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM &&
+    XrtBillingOwner *billing = NULL;
+    CHECK(xrt_native_values_prepare(&root, &billing) == XRT_MANAGED_OK && xrt_billing_owner_retain(billing));
+    PipeWriteFailure probe = {.first_drive=first_drive};
+    CHECK(xrt_run_embedded_owned(owner, &failure, bound_pipe_write_failure, &probe, &root) == XRT_EXECUTION_FAILURE);
+    CHECK(probe.observed && failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM &&
         failure.detail.value.source_id == 1 && xrt_value_root_empty(&root));
     xrt_execution_failure_drop(&failure);
+    CHECK(xrt_billing_owner_stats(billing).blocks == 1);
+    xrt_billing_owner_drop(billing);
     xrt_locations_release(owner);
 }
 
@@ -4414,6 +4445,11 @@ static void failure_classes(void) {
 #endif
 
 int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "--pipe-workers")) {
+        managed_bound_pipe_write(true);
+        managed_bound_pipe_write(false);
+        return 0;
+    }
 #if !defined(XR_OS_WINDOWS)
     if (argc == 2 && !strcmp(argv[1], "--owned-stdio-child")) return pipe_stdio_child();
 #else
@@ -4462,7 +4498,7 @@ int main(int argc, char **argv) {
     managed_host_pipe_task_cancellation(false);
     managed_host_pipe_task_cancellation(true);
     managed_bound_pipe_read();
-    managed_bound_pipe_write();
+    managed_bound_pipe_write(false);
     managed_bound_pipe_stdio(argv[0]);
     managed_nullable_bytes_result();
     managed_message_owner();

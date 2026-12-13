@@ -634,3 +634,7 @@ endif()
 # its first task. Without this the count would follow the host's CPUs.
 get_property(native_runtime_tests DIRECTORY PROPERTY TESTS)
 set_property(TEST ${native_runtime_tests} APPEND PROPERTY ENVIRONMENT "XRAY_WORKERS=1")
+
+add_test(NAME native_execution_pipe_workers COMMAND test_native_execution --pipe-workers)
+set_tests_properties(native_execution_pipe_workers PROPERTIES LABELS "unit;native-runtime;ownership;concurrency"
+    TIMEOUT 30 ENVIRONMENT "XRAY_WORKERS=4")
