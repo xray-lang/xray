@@ -1,0 +1,34 @@
+var calls = 0
+fn next() -> JSON.Value {
+    calls += 1
+    return 128
+}
+
+fn byte(value: JSON.Value) -> u8? { return value as u8? }
+fn single(value: JSON.Value) -> f32? { return value as f32? }
+fn misses(value: JSON.Value) -> bool { return (value as u8?) == null }
+fn signed(value: JSON.Value) {
+    print((value as i8?)!, (value as i16?)!, (value as i32?)!, (value as i64?)!)
+    print((value as u8?) == null, (value as u16?) == null,
+          (value as u32?) == null, (value as u64?) == null)
+}
+fn unsigned(value: JSON.Value) {
+    print((value as u8?)!, (value as u16?)!, (value as u32?)!, (value as u64?)!)
+    print((value as i8?) == null, (value as f32?) == null, (value as f64?) == null)
+}
+fn main() {
+    signed(-128)
+    unsigned(255)
+    print((next() as i8?) == null, calls)
+    print((next() as u8?)!, calls)
+    print(byte(255)!, byte(256) == null, byte("255") == null)
+    print(single(1.5)!, single(0.1) == null, single(1) == null)
+    print((JSON.value(0.1) as f64?)!, (JSON.value(-7) as i32?)!)
+    var values: Array<JSON.Value> = [2147483648, 4294967296, null, false, -0.0]
+    print((values[0] as i32?) == null, (values[0] as u32?)!, (values[1] as u32?) == null)
+    print((values[2] as i64?) == null, (values[3] as i8?) == null)
+    print(1.0 / ((values[4] as f32?)! as f64) < 0.0)
+    print(comptime byte(255)!, comptime single(1.5)!)
+    print(comptime misses(-1), comptime misses("7"), comptime misses(0))
+}
+main()

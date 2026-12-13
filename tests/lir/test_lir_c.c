@@ -347,8 +347,7 @@ static void nullable_float_scalar_transport(void) {
     XrLirCRequest request = {module, root, r, "nullable_float", NULL};
     XrLirCOutput output = {0};
     XrLirCDiagnostic diagnostic = {0};
-    /* f32 has a native `float` carrier, so a Nullable may transport it exactly;
-     * f32 arithmetic remains refused by lowering, not by C emission. */
+    /* A Nullable transports an f32 exactly through its native float carrier. */
     CHECK(xr_lir_emit_c(&request, &output, &diagnostic) == XR_LIR_C_OK &&
         output.bytes && output.length);
     (void)diagnostic;

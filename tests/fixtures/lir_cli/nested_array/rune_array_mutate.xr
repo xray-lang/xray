@@ -1,0 +1,22 @@
+var calls = 0
+fn supply() -> rune {
+    calls += 1
+    return '\u{10FFFF}'
+}
+
+fn edit() {
+    var values: Array<rune> = []
+    values.push('\u{0}')
+    values.push('雪')
+    const before = copy values
+    values[0] = '😀'
+    values.push(values[0])
+    const middle = copy values
+    values.push(supply())
+    values[2] = '\u{E000}'
+    values[0] = values[1]
+    print(len(before), before[0].toUInt32(), before[1])
+    print(len(middle), middle[0], middle[1], middle[2])
+    print(len(values), values[0], values[1], values[2].toUInt32(), values[3].toUInt32(), calls)
+}
+edit()

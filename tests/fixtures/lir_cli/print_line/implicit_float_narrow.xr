@@ -1,0 +1,2 @@
+fn narrow(n: f64) -> f32 { return n }
+print(narrow(1.0))

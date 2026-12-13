@@ -100,6 +100,19 @@ XR_FUNC XrOsIoStatus xr_os_io_file_write_sync(XrOsFileOwner *owner, const uint8_
     size_t length, size_t *written);
 XR_FUNC XrOsIoStatus xr_os_io_file_write_observed(XrOsFileOwner *owner, const uint8_t *bytes,
     size_t length, size_t *written, const XrOsBlockingObserver *observer);
+/* Standard stream numbers borrow process stdin (0), stdout (1), stderr (2).
+ * One synchronous raw transfer preserves bytes, including CRLF and NUL, and
+ * follows the observed count/error rules above. Zero lengths need no access.
+ * A wrapper never closes, redirects, reconfigures or owns a process stream.
+ * As for native print, hosts keep standard descriptors (Win32 standard
+ * handles on Windows) aligned with the CRT, drain prior buffered output and
+ * avoid competing buffered input. Flush drains CRT output, never stdin. */
+XR_FUNC XrOsIoStatus xr_os_io_stream_read_observed(int stream, uint8_t *bytes,
+    size_t capacity, size_t *received, const XrOsBlockingObserver *observer);
+XR_FUNC XrOsIoStatus xr_os_io_stream_write_observed(int stream, const uint8_t *bytes,
+    size_t length, size_t *written, const XrOsBlockingObserver *observer);
+XR_FUNC XrOsIoStatus xr_os_io_stream_flush_observed(int stream, const XrOsBlockingObserver *observer);
+
 /* Retires a synchronous owner when the OS consumes its handle. Windows close
  * failures retain a live handle for another close-only attempt. Unix close
  * errors can consume the descriptor and must never replay close. */

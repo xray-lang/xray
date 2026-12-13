@@ -206,7 +206,7 @@ static XrXirStatus class_stage_use(const XrXirModule *module,uint32_t caller,uin
     if(class_stage_parent(table,child.owner)!=target.owner+1)return XR_XIR_BAD_TYPE;
     const XrXirDeclarations *d=module->declarations;
     uint32_t from=identity->module,to=d->functions[target.constructor].module;
-    if(!xr_xir_module_imports(d,from,to) || (!xr_xir_module_same_scope(d,from,to) &&
+    if(!xr_xir_imports_type(d,from,to,XR_XIR_BIND_NOMINAL,target.owner) || (!xr_xir_module_same_scope(d,from,to) &&
         !d->functions[target.constructor].exported))return XR_XIR_BAD_TYPE;
     return class_stage_parent_body(module,child,target,control);
 }

@@ -908,6 +908,9 @@ def run_json_lexical_record_map(args, work):
     run_json_class_forwarder_case(args, work / "record-map",
                                  fixtures / "record-map-provider.xr", consumer,
                                  consumer.with_suffix(".out").read_bytes())
+    run_public_json_document(args, work / "row-constructors", "public_record_map_row_constructors")
+    run_json_public_panic(args, work / "late-row-ctor", "indexed_record_map_row_late_reject",
+                          b"[Uncaught Panic] E0446: try! failed: ParseError.TypeMismatch")
 
 
 def run_json_generic_lexical_record_map(args, work):
@@ -1449,10 +1452,22 @@ def run_json_lexical_nested_array_field(args, work):
     run_json_class_forwarder_case(args, work / "nested-array-field",
                                  fixtures / "lexical_nested_array_field_reader.xr", consumer,
                                  consumer.with_suffix(".out").read_bytes())
+    records = fixtures / "public_lexical_record_array_field.xr"
+    run_json_class_forwarder_case(args, work / "record-array-field",
+                                 fixtures / "lexical_record_array_field_reader.xr", records,
+                                 records.with_suffix(".out").read_bytes())
+    run_public_json_document(args, work / "record-array-constructors", "public_lexical_row_constructors")
 
 
 def run_json_indexed_nested_array_field(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
+    records = fixtures / "public_indexed_record_array_field.xr"
+    run_json_class_forwarder_case(args, work / "record-array-field",
+                                 fixtures / "indexed_record_array_field_reader.xr", records,
+                                 records.with_suffix(".out").read_bytes(), reader="rest-forwarder")
+    run_public_json_document(args, work / "record-array-constructors", "public_indexed_row_constructors")
+    run_json_public_panic(args, work / "late-record-array", "indexed_record_array_late_reject",
+                          b"[Uncaught Panic] E0446: try! failed: ParseError.TypeMismatch")
     consumer = fixtures / "public_indexed_nested_array_field.xr"
     run_json_class_forwarder_case(args, work / "nested-array-field",
                                  fixtures / "indexed_nested_array_field_reader.xr", consumer,
@@ -1654,6 +1669,12 @@ def run_json_materialized_record_array_controls(args, work):
     run_public_json_document(args, work / "public-json-materialized-record-array", fixture)
     run_cold_generic_json(args, work / "cold-json-materialized-record-array", fixture,
                           "materialized_record_array_reader", path=True)
+    field = "public_materialized_record_array_field"
+    run_public_json_document(args, work / "public-json-materialized-record-array-field", field)
+    run_cold_generic_json(args, work / "cold-json-materialized-record-array-field", field,
+                          "materialized_record_array_field_reader", path=True)
+    run_public_json_document(args, work / "public-json-materialized-row-constructors",
+                             "public_materialized_row_constructors")
 
 
 def run_json_materialized_nested_array_controls(args, work):
@@ -2275,6 +2296,7 @@ def run_json_warm_encode_controls(args, work):
 
 def run_json_warm_aggregate_encode_controls(args, work):
     run_public_json_document(args, work / "public-json-record-encode", "public_record_stringify")
+    run_public_json_document(args, work / "public-json-unwrapped-record-encode", "public_unwrapped_record_encode")
     run_public_json_document(args, work / "public-json-nullable-record-encode", "public_nullable_record_encode")
     run_public_json_document(args, work / "public-json-nullable-parse-merge", "public_nullable_parse_merge")
     run_public_json_document(args, work / "public-json-merge", "public_merge_rest")

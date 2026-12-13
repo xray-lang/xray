@@ -286,6 +286,59 @@ static void array_corruptions(void) {
     }
 }
 
+static void compact_array_catalog(void) {
+    XrLirModule *m = NULL;
+    OK(xr_lir_module_create(NULL, &m));
+    m->needs_rune_array = true;
+    m->needs_bool_array = true;
+    OK(xr_lir_array_catalog_install(m));
+    OK(xr_lir_module_finish(m, NULL));
+    uint32_t display = 0;
+    OK(xr_lir_array_operation(m, XR_LIR_I1, XR_LIR_ARRAY_OP_DISPLAY, &display));
+    uint32_t row = 0;
+    while (row < m->intrinsic_count && m->intrinsics[row].id != display) ++row;
+    CHECK(row < m->intrinsic_count && m->array_intrinsics[row].parameter_count == 1);
+    XrLirType *element = (XrLirType *)m->array_intrinsics[row].parameter_elements;
+    CHECK(element[0] == XR_LIR_I1);
+    element[0] = XR_LIR_RUNE;
+    CHECK(xr_lir_verify(m, NULL) == XR_LIR_VERIFY_ERROR);
+    element[0] = XR_LIR_I1;
+    OK(xr_lir_verify(m, NULL));
+    for (uint32_t op = XR_LIR_ARRAY_OP_SET; op <= XR_LIR_ARRAY_OP_PUSH; ++op) {
+        uint32_t cell = 0, ref = 0;
+        OK(xr_lir_array_mutator(m, XR_LIR_RUNE, XR_LIR_ARRAY_CELL, (XrLirArrayOperation)op, &cell));
+        OK(xr_lir_array_mutator(m, XR_LIR_RUNE, XR_LIR_ARRAY_REF, (XrLirArrayOperation)op, &ref));
+        CHECK(cell && ref && cell != ref);
+        uint32_t i = 0;
+        while (i < m->intrinsic_count && m->intrinsics[i].id != cell) ++i;
+        CHECK(i < m->intrinsic_count);
+        XrLirType *parameters = (XrLirType *)m->intrinsics[i].parameters;
+        uint32_t item = op == XR_LIR_ARRAY_OP_SET ? 2u : 1u;
+        CHECK(m->intrinsics[i].parameter_count == item + 1 && parameters[item] == XR_LIR_RUNE);
+        parameters[item] = XR_LIR_U32;
+        CHECK(xr_lir_verify(m, NULL) == XR_LIR_VERIFY_ERROR);
+        parameters[item] = XR_LIR_RUNE;
+        parameters[0] = XR_LIR_ARRAY_REF;
+        CHECK(xr_lir_verify(m, NULL) == XR_LIR_VERIFY_ERROR);
+        parameters[0] = XR_LIR_ARRAY_CELL;
+        OK(xr_lir_verify(m, NULL));
+        i = 0;
+        while (i < m->intrinsic_count && m->intrinsics[i].id != ref) ++i;
+        CHECK(i < m->intrinsic_count);
+        parameters = (XrLirType *)m->intrinsics[i].parameters;
+        CHECK(m->intrinsics[i].parameter_count == item + 1 && parameters[0] == XR_LIR_ARRAY_REF &&
+            parameters[item] == XR_LIR_RUNE);
+        parameters[item] = XR_LIR_I1;
+        CHECK(xr_lir_verify(m, NULL) == XR_LIR_VERIFY_ERROR);
+        parameters[item] = XR_LIR_RUNE;
+        parameters[0] = XR_LIR_ARRAY_CELL;
+        CHECK(xr_lir_verify(m, NULL) == XR_LIR_VERIFY_ERROR);
+        parameters[0] = XR_LIR_ARRAY_REF;
+        OK(xr_lir_verify(m, NULL));
+    }
+    xr_lir_module_destroy(m);
+}
+
 static void array_catalog(void) {
     XrLirType scalar = XR_LIR_I64;
     XrLirIntrinsic extra = {1, &scalar, 1, scalar, true, 0};
@@ -1253,6 +1306,7 @@ int main(int argc, char **argv) {
     fixed_bytecode_state();
     fixed_bytecode_calls();
     array_catalog();
+    compact_array_catalog();
     array_forwarding_bytecode_cases();
     array_reference_owners();
     array_unsigned_frontier();

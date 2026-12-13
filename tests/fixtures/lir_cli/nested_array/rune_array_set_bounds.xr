@@ -1,0 +1,6 @@
+fn pastEnd(i: i64) {
+    var values: Array<rune> = ['雪']
+    print(len(values))
+    values[i] = '😀'
+}
+pastEnd(1)

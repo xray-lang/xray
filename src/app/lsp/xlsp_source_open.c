@@ -36,38 +36,23 @@ const XlspSourceWorkspaceFailure *xlsp_source_open_failure(const XlspSourceOpen 
 XlspSourceBuffer *xlsp_source_open_take_buffer(XlspSourceOpen *o){if(!o)return NULL;XlspSourceBuffer *p=o->buffer;o->buffer=NULL;return p;}
 XlspSyntaxSnapshot *xlsp_source_open_take_syntax(XlspSourceOpen *o){if(!o)return NULL;XlspSyntaxSnapshot *p=o->syntax;o->syntax=NULL;return p;}
 XlspSourceWorkspace *xlsp_source_open_take_workspace(XlspSourceOpen *o){if(!o)return NULL;XlspSourceWorkspace *p=o->workspace;o->workspace=NULL;return p;}
-static XrXirStatus open_path_equal(const char *a,const char *b,bool *equal) {
-    *equal=false;
-    for(size_t i=0;;++i) {
-        char first=a[i],second=b[i];
-#if defined(XR_OS_WINDOWS)
-        if(first=='\\')first='/';if(second=='\\')second='/';
-#endif
-        if(first!=second)return XR_XIR_OK;
-        if(!first){*equal=true;return XR_XIR_OK;}
-    }
-}
 static XrXirStatus open_capture_diagnostic(XlspSourceOpen *o,const XlspSourceDocument *documents,size_t count,size_t entry) {
     if(!o->failure.present||!o->failure.source.path)return XR_XIR_OK;
-    for(size_t i=0;i<count;++i) {
-        bool equal=false;char *path=NULL;
-        XrXirStatus status=xlsp_source_uri_path(o->resources,documents[i].uri,documents[i].uri_length,&path);
-        if(status==XR_XIR_OK)status=open_path_equal(path,o->failure.source.path,&equal);
-        xr_compile_resources_free(path);
-        if(status!=XR_XIR_OK)return status;
-        if(!equal)continue;
+    if(o->failure.document_id) {
+        if(o->failure.document_id>count)return XR_XIR_BAD_STRUCTURE;
+        size_t i=o->failure.document_id-1;
         const XlspSourceDocument *input=&documents[i];
         if(input->version<INT32_MIN||input->version>INT32_MAX||input->uri_length==SIZE_MAX)return XR_XIR_BAD_STRUCTURE;
         o->diagnostic_version=(int)input->version;
         if(i!=entry) {
             o->diagnostic_uri_length=input->uri_length;
-            status=xlsp_source_buffer_new(o->resources,input->text,input->length,o->diagnostic_version,&o->diagnostic_buffer);
+            XrXirStatus status=xlsp_source_buffer_new(o->resources,input->text,input->length,o->diagnostic_version,&o->diagnostic_buffer);
             if(status!=XR_XIR_OK)return status;
             status=xir_compile_resource_status(xr_compile_resources_alloc(o->resources,input->uri_length+1,(void **)&o->diagnostic_uri));
             if(status!=XR_XIR_OK)return status;
             memcpy(o->diagnostic_uri,input->uri,input->uri_length);o->diagnostic_uri[input->uri_length]=0;
         }
-        o->diagnostic_resolved=true;o->diagnostic_known_version=true;break;
+        o->diagnostic_resolved=true;o->diagnostic_known_version=true;
     }
     if(!o->diagnostic_resolved&&o->failure.source.origin==XR_XIR_SOURCE_DIAGNOSTIC_PARSE&&
         o->failure.source.has_utf16_position) {

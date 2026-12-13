@@ -103,7 +103,7 @@ XR_FUNC XrtManagedStatus xrt_array_backing_inline_aggregate_append(XrtPlace,
     XrtManagedOps *, const XrtValuePlan *element, const void *row);
 /* Replace one checked index with a record row or a nested collection owner
  * through the same binding transaction. */
-XR_FUNC XrtManagedStatus xrt_array_backing_inline_record_set(XrtPlace,
+XR_FUNC XrtManagedStatus xrt_array_backing_inline_aggregate_set(XrtPlace,
     XrtManagedOps *, const XrtValuePlan *element, int64_t index, const void *row);
 XR_FUNC XrtManagedStatus xrt_array_backing_inline_nested_set(XrtPlace,
     XrtManagedOps *, int64_t index, XrtManagedHeader *item);

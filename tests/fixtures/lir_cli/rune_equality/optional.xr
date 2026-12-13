@@ -1,0 +1,9 @@
+fn compare(left: rune?, right: rune?) {
+    print(left == right, left != right)
+}
+compare(null, null)
+compare(null, '\u{0}')
+compare('\u{0}', null)
+compare('😀', '\u{1F600}')
+compare('界', 'é')
+compare('\u{10FFFF}', rune(1114111))

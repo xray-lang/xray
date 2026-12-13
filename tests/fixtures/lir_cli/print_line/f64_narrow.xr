@@ -1,0 +1,10 @@
+fn narrow(x: f64) -> f32 { return x as f32 }
+fn probe(z: f64) {
+    print(narrow(z), narrow(-z), narrow(z / z))
+    print(narrow(1.0 / z), narrow(-1.0 / z))
+}
+probe(0.0)
+print(narrow(1.000000059604644775390625), narrow(1.000000178813934326171875))
+print(narrow(1e-45), narrow(-1e-100))
+print(narrow(3.4028235e38), narrow(-3.4028235e38))
+print(narrow(1e308), narrow(-1e308))

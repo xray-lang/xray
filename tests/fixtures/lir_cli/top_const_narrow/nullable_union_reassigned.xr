@@ -1,0 +1,11 @@
+fn readAfterWrite(initial: (i64 | string)?, other: i64 | string, replace: bool) -> i64 {
+    var value = initial
+    if (value == null) { return -1 }
+    if (value is string) {
+        if (replace) { value = other }
+        return len(value)
+    }
+    return 0
+}
+const start: i64 | string = "ok"
+print(readAfterWrite(start, 41, true))

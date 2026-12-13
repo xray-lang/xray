@@ -33,6 +33,6 @@
   "a17_independent_panic": {"exit": 0, "stdout": "702\n702\n", "stderr": ""},
   "a17_optional_cancellation": {"exit": 1, "stdout": "child-cleanup\nroot-cleanup\n", "stderr": "[Uncaught Cancellation] at {source}:14:5-14:5\n"},
   "a17_assert_cancellation": {"exit": 1, "stdout": "child-cleanup\nroot-cleanup\n", "stderr": "[Uncaught Cancellation]\n"},
-  "a21_cancel_cleanup_fatal": {"exit": 70, "stdout": "child-cleanup\n", "stderr": "[Fatal Cleanup] E0445: cleanup-cancel\n[Prior Cancellation]\n"},
+  "a21_cancel_cleanup_fatal": {"exit": 70, "stdout": "child-cleanup\n", "stderr": "[Fatal Cleanup] E0445: cleanup-cancel\n    at {raw_source}:5:9\n[Prior Cancellation]\n"},
   "timeout_parenthesized_read": {"exit": 0, "stdout": "42\n", "stderr": ""}
 }

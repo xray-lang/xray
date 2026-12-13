@@ -217,6 +217,7 @@ def main():
         executable=native('pure-unbound',[generated,pure_main]);run('pure-native',[executable])
     programs = args.source_root/'tests/lir/programs'
     expected = {'i64-to-f64':b'42.0\n-42.0\n1\n1\n','f64-to-i64':b'-42\n42\n0\n-9223372036854775808\n',
+        'f32-to-i64':b'-42\n42\n0\n0\n-9223372036854775808\n9223371487098961920\n',
         'f64-i64-roundtrip':b'42.0\n-42\n-123\n0\n','f64-i64-side-effect':b'9\n-42\n6\n',
         'f64-i64-spill':b'36855\n'}
     main_c = work/'main.c'
@@ -240,7 +241,7 @@ def main():
             executable=native(label,[generated,main_c])
             run('native-'+label,[executable],stdout=oracle*2,stderr=b'EXIT_CALLBACK')
     # Module initialization must preserve the trap of an unused conversion.
-    for name in ('f64-i64-range','f64-i64-unused-range','f64-i64-module-slot-unsupported'):
+    for name in ('f64-i64-range','f64-i64-unused-range','f64-i64-module-slot-unsupported','f32-i64-range'):
         source=programs/(name+'.xr');inputs[str(source)]=source.read_bytes()
         for mode in MODES:
             for order in ('program-first','outcome-first'):

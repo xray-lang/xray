@@ -1,5 +1,6 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License. */
 #include "xlsp_source_workspace_internal.h"
+#include "xlsp_source_snapshot_internal.h"
 #include "xlsp_source_signature.h"
 #include "xlsp_source_inlay.h"
 #include "../../api/xsource_paths.h"
@@ -21,9 +22,9 @@ void xlsp_source_workspace_free(XlspSourceWorkspace *w) {
 }
 XrXirStatus xlsp_source_workspace_build(const XrXirCompileContext *context,
     const XlspSourceDocument *documents,size_t count,XlspSourceWorkspace **output,unsigned *stage,XlspSourceWorkspaceFailure *failure,XrCompileRequestControl *control) {
-    if((control&&!control->initialized)||!context||!context->resources||!documents||!count||!output||*output||(failure&&(failure->present||!xr_xir_compile_source_failure_empty(&failure->source)))||
-        count>SIZE_MAX/sizeof(XrModuleIdentityAuthority))return XR_XIR_BAD_STRUCTURE;
-    XlspSourceWorkspace *w=NULL;XrModuleIdentityAuthority *identities=NULL;char *path=NULL;
+    if((control&&!control->initialized)||!context||!context->resources||!documents||!count||!output||*output||(failure&&(failure->present||failure->document_id||!xr_xir_compile_source_failure_empty(&failure->source)))||
+        count>SIZE_MAX/sizeof(XlspSourceAdmittedDocument))return XR_XIR_BAD_STRUCTURE;
+    XlspSourceWorkspace *w=NULL;XlspSourceAdmittedDocument *entries=NULL;char *path=NULL;
     XrXirStatus status=XR_XIR_OK;
     if(stage)*stage=1;
     if(control){status=xir_compile_resource_status(xr_compile_request_control_poll(control));if(status!=XR_XIR_OK)return status;}
@@ -34,7 +35,7 @@ XrXirStatus xlsp_source_workspace_build(const XrXirCompileContext *context,
     if(status!=XR_XIR_OK)goto done;
     status=xir_compile_resource_status(xr_compile_resources_calloc(context->resources,count,sizeof(*w->snapshots),(void **)&w->snapshots));
     if(status!=XR_XIR_OK)goto done;
-    status=xir_compile_resource_status(xr_compile_resources_calloc(context->resources,count,sizeof(*identities),(void **)&identities));
+    status=xir_compile_resource_status(xr_compile_resources_calloc(context->resources,count,sizeof(*entries),(void **)&entries));
     if(status!=XR_XIR_OK)goto done;
     if(stage)*stage=2;
     if(control){status=xir_compile_resource_status(xr_compile_request_control_poll(control));if(status!=XR_XIR_OK)goto done;}
@@ -72,7 +73,8 @@ XrXirStatus xlsp_source_workspace_build(const XrXirCompileContext *context,
                 admitted==XR_MANIFEST_IO?XR_XIR_IO:XR_XIR_BAD_STRUCTURE;
             goto done;
         }
-        identities[i]=*xr_source_authority_entry(w->authorities[i]);
+        entries[i]=(XlspSourceAdmittedDocument){&documents[i],xr_source_authority_overlay(w->authorities[i])};
+        if(!entries[i].binding){status=XR_XIR_BAD_STRUCTURE;goto done;}
     }
     if(stage)*stage=5;
     if(control){status=xir_compile_resource_status(xr_compile_request_control_poll(control));if(status!=XR_XIR_OK)goto done;}
@@ -82,17 +84,25 @@ XrXirStatus xlsp_source_workspace_build(const XrXirCompileContext *context,
     if(stage)*stage=6;
     for(size_t i=0;i<count;++i) {
         status=xir_compile_resource_status(xr_compile_session_poll(w->session));if(status!=XR_XIR_OK)goto done;
-        XrXirSourceRequest request={w->session,xr_source_authority_source_path(w->authorities[i]),
-            &identities[i],&w->context,w->stdlib.path,xr_source_authority_lockfile(w->authorities[i]),
+        const XrModuleOverlayInput *binding=entries[i].binding;
+        XrXirSourceRequest request={w->session,binding->source_path,
+            &binding->authority,&w->context,w->stdlib.path,xr_source_authority_lockfile(w->authorities[i]),
             XR_XIR_PROGRAM,NULL, xr_xir_target_host()};
         XrXirSourceDiagnostic diagnostic={0};XrXirSourceFailure source_failure={0};
-        status=xlsp_source_snapshot_build_authorities(&request,documents,identities,count,i,&w->snapshots[i],&diagnostic,&source_failure);
+        status=xlsp_source_snapshot_build_admitted(&request,entries,count,i,&w->snapshots[i],&diagnostic,&source_failure);
         if(status!=XR_XIR_OK) {
             if(failure&&diagnostic.status==status&&diagnostic.message[0]&&
                 status!=XR_XIR_BUDGET&&status!=XR_XIR_OUT_OF_MEMORY&&status!=XR_XIR_IO&&
                 status!=XR_XIR_MEMORY_LIMIT&&status!=XR_XIR_OVERFLOW&&status!=XR_XIR_CANCELLED&&
                 status!=XR_XIR_DEADLINE&&status!=XR_XIR_CLOCK_FAILURE) {
-                *failure=(XlspSourceWorkspaceFailure){true,diagnostic,source_failure};source_failure=(XrXirSourceFailure){0};
+                *failure=(XlspSourceWorkspaceFailure){true,diagnostic,source_failure,0};
+                for(size_t j=0;j<count;++j) {
+                    if(xlsp_source_path_equal(entries[j].binding->source_path,source_failure.path)) {
+                        failure->document_id=j+1;
+                        break;
+                    }
+                }
+                source_failure=(XrXirSourceFailure){0};
             }
             xr_xir_compile_source_failure_free(&source_failure);goto done;
         }
@@ -101,7 +111,7 @@ XrXirStatus xlsp_source_workspace_build(const XrXirCompileContext *context,
     status=xir_compile_resource_status(xr_compile_session_poll(w->session));if(status!=XR_XIR_OK)goto done;
     *output=w;w=NULL;if(stage)*stage=0;
 done:
-    xr_compile_resources_free(path);xr_compile_resources_free(identities);
+    xr_compile_resources_free(path);xr_compile_resources_free(entries);
     xlsp_source_workspace_free(w);return status;
 }
 XrXirStatus xlsp_source_workspace_navigation(XlspSourceWorkspace *w,const char *uri,size_t length,

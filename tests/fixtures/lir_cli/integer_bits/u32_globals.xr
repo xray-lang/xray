@@ -1,0 +1,12 @@
+const highest: u32 = 4294967295
+var current: u32 = 2147483648
+fn readHigh() -> u64 { return highest }
+fn readCurrent() -> u64 { return current }
+fn assign(value: u32) { current = value }
+print(readHigh(), readCurrent())
+assign(highest)
+print(readCurrent())
+assign(current + 1)
+print(readCurrent())
+assign('🙂'.toUInt32())
+print(readCurrent())

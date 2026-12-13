@@ -1,0 +1,3 @@
+struct Row { items: Array<i64> }
+fn add(row: Row) { row.items.push(42) }
+add(Row{items: [1]})

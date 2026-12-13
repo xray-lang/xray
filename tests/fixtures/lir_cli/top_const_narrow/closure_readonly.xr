@@ -1,0 +1,9 @@
+fn value(z: i64, x: i64 | string, y: i64 | string) -> i64 {
+    const size = fn() -> i64 { return z }
+    if (x is i64) {
+        if (y is i64) { return x + y + size() }
+        return x + len(y)
+    }
+    return len(x)
+}
+print(value(1, 20, 21), value(1, 40, "xy"), value(1, "ok", 0))

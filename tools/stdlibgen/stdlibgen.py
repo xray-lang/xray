@@ -1381,6 +1381,8 @@ def parse_def_metadata(
                 "blocking-file-stat": {"__stat": "(path: Path): __FileStat?"},
                 "blocking-file-open-write": {"__fileOpenWrite": "(path: Path, append: bool): __FileStorage?"},
                 "blocking-file-close": {"__fileClose": "(file: __FileStorage): bool"},
+                "blocking-file-flush": {"__fileFlush": "(file: __FileStorage): bool"},
+                "file-standard": {"__fileStandard": "(stream: i64): __FileStorage"},
                 "blocking-file-read": {"__fileRead": "(file: __FileStorage, maxBytes: i64): Array<u8>?"},
                 "blocking-file-write-bytes": {"__fileWrite": "(file: __FileStorage, data: Array<u8>, offset: i64): i64"},
                 "blocking-file-write-string": {"__fileWriteStr": "(file: __FileStorage, data: string, offset: i64): i64"},

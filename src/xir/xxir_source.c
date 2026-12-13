@@ -261,6 +261,7 @@ typedef struct SourceFunction {
     SourceLexicalInstruction *lexical_instructions;
     bool lexical_unresolved;
     AstNode *node, *type_owner;
+    const AstNode *no_closure_writes; /* Exact body proved free of closure writes by N-11.4. */
     bool checked_library;
     const XrXirFunctionEffectContract *library_effect;
     XrGenericParam **type_parameters;
@@ -380,7 +381,8 @@ static XrXirModule source_module_view(SourceContext *ctx, XrXirDeclarations *dec
         ctx->linkage_kind == XR_XIR_LIBRARY ? UINT32_MAX : (uint32_t)ctx->graph->entry_index,
         ctx->linkage_kind == XR_XIR_LIBRARY ? UINT32_MAX : ctx->entry_function,
         ctx->implementations.count ? &ctx->implementations : NULL,ctx->map_literals,ctx->map_literal_count,
-        ctx->parameter_names,ctx->parameter_name_count,ctx->hashable_witnesses,ctx->hashable_witness_count};
+        ctx->parameter_names,ctx->parameter_name_count,ctx->hashable_witnesses,ctx->hashable_witness_count,
+        {ctx->type_bindings[XR_XIR_BIND_NOMINAL],ctx->type_bindings[XR_XIR_BIND_INTERFACE]}};
     return (XrXirModule){XR_XIR_BUILT,ctx->functions,ctx->function_count,declarations,
         ctx->has_generics ? ctx->generics : NULL,
         ctx->types.count || ctx->types.nominals || ctx->types.interfaces ? &ctx->types : NULL,ctx->effect_evidence,ctx->linkage_kind,
@@ -1203,7 +1205,7 @@ static SourceName *visible_name(SourceContext *ctx, const char *name) {
 }
 static bool source_exported_const_syntax(SourceContext *ctx,AstNode *node);
 static bool source_exported_const(SourceContext *ctx,const SourceName *name);
-static bool source_exported_const_ground(SourceContext *ctx,AstNode *node,SourceExpectedType *output);
+static bool source_exported_const_ground(SourceContext *ctx,SourceName *binding,const char *name,SourceExpectedType *output);
 static bool source_imported_value(SourceContext *ctx,AstNode *node,SourceName *binding,
     SourceName *target,SourceExpectedType expected,SourceValue *value);
 /* Import visibility is a declaration fact shared by source and owned libraries. */
@@ -1229,6 +1231,8 @@ static bool source_declaration_exported(SourceContext *ctx, const SourceName *na
 }
 static SourceName *imported_declaration(SourceContext *ctx, SourceName *symbol, const char *name) {
     SourceName *target = find_name(ctx, ctx->names[symbol->module], name);
+    if (!target && ctx->reexports)
+        target=xr_hir_items_reexport(ctx->items,symbol->module,name,NULL);
     if (!source_declaration_exported(ctx, target)) {
         source_fail(ctx, symbol->node, XR_XIR_BAD_STRUCTURE, "import requires an exported declaration"); return NULL;
     }
@@ -1416,6 +1420,8 @@ static bool source_range_length(SourceContext *ctx,AstNode *node,SourceValue rec
 static bool source_range_index(SourceContext *ctx,AstNode *node,SourceValue receiver,AstNode *index,SourceValue *value);
 static bool source_mem_length(SourceContext *ctx,AstNode *node,SourceValue receiver,SourceValue *value);
 static bool source_scalar_text(SourceContext *, AstNode *, SourceValue, XrHirCastRole, SourceValue *);
+static bool source_interface_array(SourceContext *,AstNode *,const XrHirArrayInterface *,SourceValue *,XrHirCollectionEntry *);
+static bool source_interface_call(SourceContext *,AstNode *,SourceValue,const XrHirInterfaceView *,SourceValue *);
 #include "xxir_source_array.inc.c"
 #include "xxir_source_pointer.inc.c"
 static bool source_hash_for_each(SourceContext *ctx, AstNode *node, const SourceValue *evaluated,
@@ -1426,6 +1432,8 @@ static bool source_hash_for_each(SourceContext *ctx, AstNode *node, const Source
 #include "xxir_source_index.inc.c"
 static bool source_string_owned_call(SourceContext *ctx,AstNode *node,SourceValue receiver,
     const XrNativeMemberDeclaration *member,SourceValue *value);
+static bool source_string_runes_signature(SourceContext *ctx,AstNode *node,
+    XrXirType receiver,const XrNativeMemberDeclaration *member,XrXirType *type);
 static bool source_string_runes_call(SourceContext *ctx,AstNode *node,SourceValue receiver,
     const XrNativeMemberDeclaration *member,SourceValue *value);
 #include "xxir_source_string.inc.c"
@@ -2241,10 +2249,14 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
             return source_json_projection_call(ctx, node, XR_XIR_JSON_OBJECT_ARM, value);
         if (ctx->diagnostic.status != XR_XIR_OK) return false;
         if (source_pointer_namespace(ctx,member->object)) return source_pointer_null_call(ctx,node,value);
-        if (source_from_utf8_receiver(ctx,callee))
-            return source_from_utf8_call(ctx,node,value);
-        if (source_from_utf8_lossy_receiver(ctx,callee))
-            return source_from_utf8_lossy_call(ctx,node,value);
+        if (source_string_static_receiver(ctx,callee)) {
+            if (source_text_same(ctx,callee,member->name,"fromUtf8"))
+                return source_from_utf8_call(ctx,node,value);
+            if (source_text_same(ctx,callee,member->name,"fromUtf8Lossy"))
+                return source_from_utf8_lossy_call(ctx,node,value);
+            if (source_text_same(ctx,callee,member->name,"fromRune"))
+                return source_string_from_rune_call(ctx,node,value);
+        }
         if (source_task_aggregate_receiver(ctx,callee))
             return source_task_aggregate_call(ctx,node,value);
         XrXirType decimal = source_decimal_static_receiver(ctx, member);
@@ -2261,7 +2273,7 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
             return source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_SUSPEND, XR_XIR_UNIT, {0}, {0}, 0, {0}}, value);
         }
         if (source_thread_spawn_callee(ctx, callee)) return source_thread_spawn(ctx, node, result_context, value);
-        if (!source_static_select(ctx, callee, false, &selected)) return false;
+        if (!source_static_select(ctx, callee, base, false, &selected)) return false;
         if (selected.method) {
             binding = target = selected.method;
         } else if (base && base->kind == SOURCE_MODULE) {
@@ -2304,6 +2316,8 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
                 }
             }
             if (!expression(ctx, member->object, &receiver)) return false;
+            const XrHirInterfaceView *view=source_interface_value(ctx,receiver.type);
+            if(view)return source_interface_call(ctx,node,receiver,view,value);
             const XrXirTypeNode *slot = xr_xir_type_node(&ctx->types, receiver.type);
             if (slot && slot->kind == XR_XIR_TYPE_NOMINAL &&
                 ctx->nominals.declarations[slot->nominal.declaration].native.native_id ==
@@ -2556,11 +2570,18 @@ static bool source_cast_target(SourceContext *ctx,AstNode *node,XrHirCastTargetI
     const char *reason=NULL;XrXirStatus status=xr_hir_cast_target_check(&ctx->types,&input,ctx->request,target,&reason);
     return status==XR_XIR_OK || source_fail(ctx,node,status,reason);
 }
+static bool source_json_number_check(SourceContext *, SourceValue, XrXirType, XrXirType, SourceValue *);
 static bool source_cast_emit(SourceContext *ctx,AstNode *node,const XrHirCastTarget *target,SourceValue input,SourceValue *value) {
     XrHirCast typed;const char *reason=NULL;
     XrXirStatus status=xr_hir_cast_check(&ctx->types,target,input.type,ctx->request,&typed,&reason);
     if(status!=XR_XIR_OK)return source_fail(ctx,node,status,reason);
     if(typed.kind==XR_HIR_CAST_IDENTITY){*value=input;return true;}
+    if (typed.kind==XR_HIR_CAST_JSON_SCALAR_OPTION) {
+        XrXirType member=xr_xir_nullable_element(&ctx->types,typed.target);
+        XrXirJsonArm arm=xr_xir_json_inject_arm(&ctx->types,member);
+        if (arm!=XR_XIR_JSON_ARM_COUNT) return source_json_project_optional(ctx,input,arm,member,value);
+        return source_json_number_check(ctx,input,member,typed.target,value);
+    }
     return source_recipe_record(ctx,xr_hir_cast_instruction(&typed,input.id),value);
 }
 static bool source_scalar_text(SourceContext *ctx,AstNode *node,SourceValue input,XrHirCastRole role,SourceValue *value) {
@@ -2631,7 +2652,16 @@ static bool source_string_conversion(SourceContext *ctx, AstNode *node, SourceVa
 static bool source_explicit_cast(SourceContext *ctx,AstNode *node,SourceValue *value) {
     AsExprNode *cast = &node->as.as_expr;
     XrXirType type=XR_XIR_UNIT;SourceValue input;XrHirCastTarget target;
-    if(!cast->is_safe && !source_type(ctx,cast->type,&type))return false;
+    /* A safe scalar target needs a known dynamic source. Keep target
+     * qualification ahead of evaluating its operand or reporting a read. */
+    SourceExpressionPlan *operand = NULL;
+    if (cast->is_safe) {
+        if (!source_request_poll(ctx,cast->expr)) return false;
+        operand=source_plan_collect(ctx,cast->expr,(SourceExpectedType){0});
+        if (!operand) return false;
+        if (operand->type_ready && operand->ground_type==XR_XIR_JSON_VALUE &&
+            !source_type(ctx,cast->type,&type)) return false;
+    } else if (!source_type(ctx,cast->type,&type)) return false;
     if(!source_cast_target(ctx,node,(XrHirCastTargetInput){.role=XR_HIR_CAST_EXPLICIT,.target=type,.safe=cast->is_safe},&target))return false;
     SourceExpectedType context={0};
     if(target.kind==XR_HIR_CAST_NUMBER) {
@@ -2640,7 +2670,8 @@ static bool source_explicit_cast(SourceContext *ctx,AstNode *node,SourceValue *v
         XrHirCastLiteralContext hint=xr_hir_cast_literal_context(&target,literal.present,literal.negative,literal.magnitude);
         context=(SourceExpectedType){hint.present,hint.type,false,false};
     }
-    return source_plan_expression(ctx,cast->expr,context,&input) && source_cast_emit(ctx,node,&target,input,value);
+    return (operand ? source_plan_complete(ctx,operand,&input) : source_plan_expression(ctx,cast->expr,context,&input)) &&
+        source_cast_emit(ctx,node,&target,input,value);
 }
 #include "xxir_source_binary_plan.inc.c"
 static bool source_arithmetic(SourceContext *ctx, AstNode *node, SourceExpectedType expected, SourceValue *value) {
@@ -2797,6 +2828,7 @@ static bool source_conditional(SourceContext *ctx, AstNode *node, SourceExpected
     return source_recipe_group(ctx, (XrXirInstruction) {XR_XIR_PHI, yes.type, {0}, {0}, 0, {0}}, inputs, 4, value);
 }
 #include "xxir_source_match.inc.c"
+#include "xxir_source_interface_value.inc.c"
 static bool source_function_value(SourceContext *ctx, AstNode *node, SourceName *binding, SourceName *symbol, SourceExpectedType expected, SourceValue *value) {
     if (symbol && symbol->kind == SOURCE_IMPORT) symbol = imported_declaration(ctx, symbol, symbol->imported);
     if (!symbol || symbol->kind != SOURCE_FUNCTION)
@@ -2859,7 +2891,7 @@ static bool source_explicit_reference(SourceContext *ctx, AstNode *node, SourceE
         }
         else {
             SourceTypeArguments arguments = {node->as.function_ref.type_args, (uint32_t)node->as.function_ref.type_arg_count, {0}};
-            return source_member_value(ctx, callee, &arguments, expected, value);
+            return source_member_value(ctx, callee, base, &arguments, expected, value);
         }
     }
     return source_function_value(ctx,node,binding,symbol,expected,value);
@@ -2875,6 +2907,58 @@ static bool source_block_functions(SourceContext *ctx,AstNode *block);
 #include "xxir_source_view.inc.c"
 #include "xxir_source_copy.inc.c"
 #include "xxir_source_unsafe.inc.c"
+/* A JSON number retains its family but not its width. Only read the active
+ * payload, then check exactness with a same-family round trip. A negative
+ * i64 would also round-trip through u64 modulo 2^64, so test its sign. */
+static bool source_json_number_check(SourceContext *ctx, SourceValue input, XrXirType target,
+    XrXirType optional, SourceValue *value) {
+    XrXirType family = target == XR_XIR_F32 ? XR_XIR_F64 : XR_XIR_I64;
+    XrXirJsonArm arm = xr_xir_json_inject_arm(&ctx->types, family);
+    SourceGuard guard;
+    SourceValue matches, payload, exact, narrowed = {0};
+    if (!source_json_test_arm(ctx, input, arm, &matches)) return false;
+    SourceValue absent = matches;
+    if (optional && !source_recipe_record(ctx,
+        (XrXirInstruction){.op=XR_XIR_NULLABLE_NONE,.type=optional}, &absent)) return false;
+    SourceFunction *body = &ctx->bodies[ctx->function];
+    uint32_t other = body->current_block.identity;
+    if (!source_guard_open(ctx, matches, false, &guard) ||
+        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ENUM_GET,.type=family,
+            .args={input.id},.immediate=arm}, &payload)) return false;
+    if (target == XR_XIR_U64) {
+        SourceValue zero;
+        if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64}, &zero) ||
+            !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_GE_INT,.type=XR_XIR_BOOL,
+                .args={payload.id,zero.id}}, &exact)) return false;
+    } else {
+        SourceValue restored;
+        XrXirOp equal = family == XR_XIR_F64 ? XR_XIR_EQ_FLOAT : XR_XIR_EQ_INT;
+        if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONVERT_NUMBER,.type=target,
+                .args={payload.id}}, &narrowed) ||
+            !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONVERT_NUMBER,.type=family,
+                .args={narrowed.id}}, &restored) ||
+            !source_recipe_record(ctx, (XrXirInstruction){.op=equal,.type=XR_XIR_BOOL,
+                .args={payload.id,restored.id}}, &exact)) return false;
+    }
+    uint32_t found = body->current_block.identity;
+    if (!optional)
+        return source_guard_close(ctx, &guard) && source_json_decode_phi(ctx, other, matches, found, exact, value);
+
+    /* Both mismatches use the same None. Reuse the round trip's candidate
+     * for Some, and only convert i64 to u64 after checking the sign. */
+    SourceGuard fits;
+    SourceValue present;
+    if (!source_guard_open(ctx, exact, false, &fits)) return false;
+    if (target == XR_XIR_U64 && !source_recipe_record(ctx, (XrXirInstruction){
+            .op=XR_XIR_CONVERT_NUMBER,.type=target,.args={payload.id}}, &narrowed)) return false;
+    if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_SOME,.type=optional,
+            .args={narrowed.id}}, &present)) return false;
+    uint32_t success = body->current_block.identity;
+    if (!source_guard_close(ctx, &fits)) return false;
+    body->recipes[guard.branch].instruction.targets[1] = body->current_block.identity;
+    SourceValue inputs[] = {{.id=other}, absent, {.id=found}, absent, {.id=success}, present};
+    return source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_PHI,.type=optional}, inputs, 6, value);
+}
 /* `is T` over a closed data union is a variant test of the synthesized enum:
  * one tag comparison for a scalar/string member set, one nominal identity read
  * when every member is a Class handle (no stored tag there). The target must be
@@ -2892,6 +2976,8 @@ static bool source_is_expression(SourceContext *ctx, AstNode *node, SourceValue 
     if (!source_plan_complete(ctx,plan->left,&input)) return false;
     if (input.type==XR_XIR_JSON_VALUE) {
         XrXirJsonArm arm=null_target ? XR_XIR_JSON_NULL_ARM : xr_xir_json_inject_arm(&ctx->types,target);
+        if (arm==XR_XIR_JSON_ARM_COUNT && xr_xir_type_is_number(target))
+            return source_json_number_check(ctx,input,target,XR_XIR_UNIT,value);
         if (arm==XR_XIR_JSON_ARM_COUNT)
             return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"this JSON.Value type test is not implemented");
         return source_json_test_arm(ctx,input,arm,value);
@@ -3027,7 +3113,7 @@ static bool expression_structural_body(SourceContext *ctx, AstNode *node, Source
         MemberAccessNode *member = &node->as.member_access;
         SourceName *base = member->object->type == AST_VARIABLE ? visible_name(ctx, member->object->as.variable.name) : NULL;
         SourceTypeArguments arguments = {0};
-        if (!base || base->kind != SOURCE_MODULE) return source_member_value(ctx, node, &arguments, context, value);
+        if (!base || base->kind != SOURCE_MODULE) return source_member_value(ctx, node, base, &arguments, context, value);
         if(!source_query_module_qualifier(ctx,node,base))return false;
         return source_imported_value(ctx, node, base, imported_declaration(ctx, base, member->name), context, value);
     }
@@ -3802,7 +3888,7 @@ static bool collect_declarations(SourceContext *ctx) {
             if (node->type == AST_IMPORT_STMT && !declare_import(ctx, node)) return false;
         }
     }
-    if (!source_library_metadata(ctx) || !source_history_bindings(ctx,true)) return false;
+    if (!source_library_metadata(ctx) || !source_history_bindings(ctx,true) || !source_bind_reexports(ctx)) return false;
     if (!source_io_types(ctx) || !source_internal_storage_declare(ctx) || !source_nominal_constraints(ctx) || !source_interface_constraints(ctx) ||
         !source_interface_signatures(ctx) || !source_struct_fields(ctx) || !source_enum_fields(ctx) ||
         !source_class_field_capabilities(ctx)) return false;

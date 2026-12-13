@@ -607,6 +607,20 @@ target_link_libraries(test_native_sched_timers PRIVATE xray_native_runtime)
 add_test(NAME native_sched_timers COMMAND test_native_sched_timers)
 set_tests_properties(native_sched_timers PROPERTIES LABELS "unit;native-runtime;scheduler;timer" TIMEOUT 30)
 
+# These forged inputs violate compiler proofs. Run each in its own process
+# and require its precise invariant diagnostic, including under sanitizers.
+if(XR_XIR_PARANOID)
+    function(xray_proven_rejections target count)
+        add_test(NAME ${target}_proof_rejections COMMAND ${XRAY_PYTHON}
+            "${CMAKE_CURRENT_SOURCE_DIR}/check_proven_rejections.py" "$<TARGET_FILE:${target}>" ${count})
+        set_tests_properties(${target}_proof_rejections PROPERTIES LABELS "unit;native-runtime;ownership" TIMEOUT 60)
+    endfunction()
+    xray_proven_rejections(test_native_backing 15)
+    xray_proven_rejections(test_native_value_plan 3)
+    xray_proven_rejections(test_native_module_state 14)
+    xray_proven_rejections(test_lir_value_image 7)
+endif()
+
 # Each case states its processor count: one unless it asks for more before
 # its first task. Without this the count would follow the host's CPUs.
 get_property(native_runtime_tests DIRECTORY PROPERTY TESTS)

@@ -1,0 +1,34 @@
+import {parseBatch, defaultsRun} from "./generic-forward"
+
+fn reject(text: string, expected: JSON.ParseError) {
+    try {
+        const bad = parseBatch(text)
+        print(bad.tail)
+        assert(false)
+    } catch (error: JSON.ParseError) {
+        assertEqual(error, expected)
+    }
+}
+
+fn verify() {
+    reject("{\"items\":[{\"title\":\"a\"},{\"title\":true}],\"tail\":1}", JSON.ParseError.TypeMismatch)
+    reject("{\"items\":[{\"title\":\"a\"}],\"tail\":false}", JSON.ParseError.TypeMismatch)
+    reject("{\"items\":{},\"tail\":1}", JSON.ParseError.TypeMismatch)
+    reject("{\"items\":[{\"title\":\"a\",\"rank\":9223372036854775808}],\"tail\":1}", JSON.ParseError.OutOfRange)
+    reject("{\"items\":[{\"title\":\"a\",\"rank\":1e2}],\"tail\":1}", JSON.ParseError.TypeMismatch)
+    reject("{\"items\":[{\"title\":\"a\",\"title\":\"b\"}],\"tail\":1}", JSON.ParseError.DuplicateField)
+    reject("{\"items\":[{\"title\":\"a\",\"ignored\":true}],\"tail\":1}", JSON.ParseError.UnknownField)
+    print(defaultsRun())
+    const saved = try! parseBatch("{\"items\":[{\"title\":\"杉\"},{\"title\":\"松\",\"rank\":9007199254740993},{\"title\":\"梅\"}],\"tail\":7}")
+    print(saved.items[0].title, saved.items[0].rank)
+    print(saved.items[1].title, saved.items[1].rank)
+    print(saved.items[2].rank, saved.spare![0].title, saved.tail)
+    print(defaultsRun())
+    const empty = try! parseBatch("{\"items\":[],\"spare\":null,\"tail\":3}")
+    print(len(empty.items), empty.spare == null)
+    const allowed = try! parseBatch("{\"items\":[{\"title\":\"a\",\"ignored\":true}],\"spare\":[],\"tail\":1}", JSON.UnknownFields.Ignore)
+    print(allowed.items[0].rank, len(allowed.spare!))
+    print(saved.items[0].rank, defaultsRun())
+}
+
+verify()

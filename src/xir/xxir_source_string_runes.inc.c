@@ -11,12 +11,12 @@
  *   cursor over its immutable backing.
  */
 static bool source_string_runes_signature(SourceContext *ctx,AstNode *node,
-    SourceValue receiver,const XrNativeMemberDeclaration *member,XrXirType *type) {
+    XrXirType receiver,const XrNativeMemberDeclaration *member,XrXirType *type) {
     const XrNativeTypeDeclaration *native=xr_native_declaration_by_id(XR_NATIVE_DECLARATION_STRING);
     if(!node || node->type!=AST_CALL_EXPR)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Rune producer requires its actual call");
     const CallExprNode *call=&node->as.call_expr;
-    if(!native || !member || receiver.type!=XR_XIR_STRING || member!=xr_native_declaration_member(native,"runes") ||
+    if(!native || !member || receiver!=XR_XIR_STRING || member!=xr_native_declaration_member(native,"runes") ||
         !member->is_public || !member->is_method || member->is_static ||
         member->receiver!=XR_NATIVE_RECEIVER_READ || member->parameter_count ||
         member->operation!=XR_NATIVE_OPERATION_STRING_RUNES || member->result!=XR_NATIVE_TERM_ITERATOR_RUNE ||
@@ -29,7 +29,7 @@ static bool source_string_runes_signature(SourceContext *ctx,AstNode *node,
 static bool source_string_runes_call(SourceContext *ctx,AstNode *node,SourceValue receiver,
     const XrNativeMemberDeclaration *member,SourceValue *output) {
     XrXirType result;
-    return source_string_runes_signature(ctx,node,receiver,member,&result) &&
+    return source_string_runes_signature(ctx,node,receiver.type,member,&result) &&
         source_recipe_record(ctx,(XrXirInstruction){XR_XIR_STRING_RUNES,result,{receiver.id},{0},0,{0}},output) &&
         source_string_value_reference(ctx,node->as.call_expr.callee,member,result);
 }

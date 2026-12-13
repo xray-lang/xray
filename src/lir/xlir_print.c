@@ -225,6 +225,7 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
         lir_print_text(p, " ");
         if (v->op == XR_LIR_HOST_PATH_BOOL || v->op == XR_LIR_HOST_FILE_OPEN_WRITE ||
             v->op == XR_LIR_HOST_FILE_CLOSE || v->op == XR_LIR_HOST_FILE_WRITE ||
+            v->op == XR_LIR_HOST_FILE_STANDARD || v->op == XR_LIR_HOST_FILE_FLUSH ||
             v->op == XR_LIR_HOST_PATH_CLASS || v->op == XR_LIR_HOST_FILE_READ || v->op == XR_LIR_HOST_OPTIONAL_STRING_QUERY ||
             v->op == XR_LIR_HOST_TEXT_RESULT || v->op == XR_LIR_HOST_STRING_QUERY ||
             v->op == XR_LIR_HOST_IDENTITY_QUERY || v->op == XR_LIR_HOST_PROCESS_TRY_WAIT || v->op == XR_LIR_HOST_LOAD_AVERAGE ||

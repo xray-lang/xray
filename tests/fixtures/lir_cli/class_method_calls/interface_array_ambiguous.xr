@@ -1,0 +1,5 @@
+interface First { read() -> i64 }
+interface Second { read() -> i64 }
+class A implements First, Second { init() {} read() -> i64 { return 1 } }
+class B implements Second, First { init() {} read() -> i64 { return 2 } }
+var values = [A(), B()]

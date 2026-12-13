@@ -581,6 +581,8 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     }
     case XR_RBC_VALUE_HOST_OPTIONAL_STRING_QUERY:
         return !access.source || rbc_value_flow_read(state, code, access.source, &incoming);
+    case XR_RBC_VALUE_HOST_FILE_STANDARD:
+        return rbc_value_flow_bits(state, code, access.source);
     case XR_RBC_VALUE_HOST_PATH_CLASS:
     case XR_RBC_VALUE_NET_RESOLVE: case XR_RBC_VALUE_HOST_TEXT_RESULT:
         return rbc_value_flow_read(state, code, access.source, &incoming);
@@ -813,6 +815,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             rbc_value_flow_bits(state, code, access.other) &&
             (access.operation != XR_RBC_VALUE_NET_CONN_SET_DEADLINE || rbc_value_flow_bits(state, code, access.window)) &&
             rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
+    case XR_RBC_VALUE_HOST_FILE_FLUSH:
     case XR_RBC_VALUE_HOST_PATH_BOOL: case XR_RBC_VALUE_HOST_FILE_CLOSE:
     case XR_RBC_VALUE_NET_UDP_PEER_PORT:
     case XR_RBC_VALUE_NET_SOCKET_FD: case XR_RBC_VALUE_NET_SOCKET_ERRNO:
@@ -946,12 +949,17 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             if (!rbc_value_flow_read(state,code,code->arguments[access.first+p],&incoming)) return false;
         return rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_SUM_NEW:
-        for (uint32_t p=0;p<access.count;++p)
-            if (!rbc_value_flow_read(state,code,code->arguments[access.first+p],&incoming)) return false;
+        for (uint32_t p=0;p<access.count;++p) {
+            uint32_t value=code->arguments[access.first+p];
+            if (!rbc_value_flow_read(state,code,value,&incoming) ||
+                (rbc_value_function(state->module,code,value,false) && incoming.scope==3)) return false;
+        }
         return rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_SUM_TAG: case XR_RBC_VALUE_SUM_GET: case XR_RBC_VALUE_SUM_TAKE: case XR_RBC_VALUE_SUM_WIDEN:
         return rbc_value_flow_read(state,code,access.source,&incoming) &&
-            rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});
+            rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS},
+                .scope=access.operation==XR_RBC_VALUE_SUM_GET &&
+                    rbc_value_function(state->module,code,access.result,false) ? 1u : 0u});
     case XR_RBC_VALUE_BOOL_TRY_PARSE:
     case XR_RBC_VALUE_I64_TRY_PARSE:
     case XR_RBC_VALUE_F64_TRY_PARSE:

@@ -1305,12 +1305,16 @@ static XrtManagedStatus rbc_value_replace(const XrRbcModule *module, XrRbcStack 
         return rbc_value_inline_replace(module,stack,destination,input.address);
     if (home->value_home)
         return rbc_value_dynamic_replace(module, stack, destination, output.address, input.address, copy);
+    /* Captured headers are borrowed directly from the environment. They have
+     * no frame slot to copy from, so retain through the destination home. */
     if (copy && from->parameter &&
         from->parameter<=source.activation->code->parameter_count &&
         source.activation->borrowed_parameters[from->parameter-1] &&
         xr_rbc_module_code_owner(module) &&
-        rbc_value_map(module,source.activation->code,source.value,false) &&
-        rbc_value_map(module,destination.activation->code,destination.value,true))
+        ((rbc_value_map(module,source.activation->code,source.value,false) &&
+          rbc_value_map(module,destination.activation->code,destination.value,true)) ||
+         (rbc_value_string(module,source.activation->code,source.value,false) &&
+          rbc_value_string(module,destination.activation->code,destination.value,true))))
         return rbc_value_inline_replace(module,stack,destination,input.address);
     if (copy) {
         if (home->owner_count!=1) return XRT_MANAGED_ARGUMENT;
@@ -1403,8 +1407,13 @@ static XrtManagedStatus rbc_value_string_append(RbcValueActivation *activation,
     if (status!=XRT_MANAGED_OK) return status;
     const XrLirValueHome *from=rbc_value_home(activation->code,access.source),
         *to=rbc_value_home(activation->code,access.result);
-    XrtStringAppendOwned update={.source_slot=from->first_owner,.result_slot=to->first_owner,.suffix=suffix};
-    return xrt_native_string_append_owned(activation->frame,&update,source);
+    XrtManagedHeader **left=xrt_managed_frame_local_owner(&activation->frame_locations,from->first_owner),
+        **result=xrt_managed_frame_local_owner(&activation->frame_locations,to->first_owner);
+    if (!left || !result || left == result || !*left) return XRT_MANAGED_ARGUMENT;
+    XrtExec *exec=xrt_exec_current();
+    XrtManagedHeader *made=xrt_native_string_append_owned(exec,left,suffix,source);
+    xrt_managed_home_finish_move(result,left,made);
+    return XRT_MANAGED_OK;
 }
 static XrtManagedStatus rbc_value_function_state(const XrRbcModule *,XrRbcStack *,RbcValueActivation *,XrRbcValueAccess);
 static XrtManagedStatus rbc_value_state(const XrRbcModule *module,XrRbcStack *stack,RbcValueActivation *activation,
@@ -2737,7 +2746,8 @@ static XrtManagedStatus rbc_value_host_file(const XrRbcModule *module, XrRbcStac
     RbcValueActivation *activation, XrRbcValueAccess access, uint32_t source) {
     bool path_class = access.operation == XR_RBC_VALUE_HOST_PATH_CLASS;
     bool open = path_class || access.operation == XR_RBC_VALUE_HOST_FILE_OPEN_WRITE;
-    const XrLirValueHome *home = rbc_value_home(activation->code, open ? access.result : access.source);
+    bool standard = access.operation == XR_RBC_VALUE_HOST_FILE_STANDARD;
+    const XrLirValueHome *home = rbc_value_home(activation->code, open || standard ? access.result : access.source);
     const XrtValueImageType *type = &activation->image->types[home->type - 1];
     uint32_t class_type = open ? type->nullable_element : home->type;
     XrtBoundClass binding = {0};
@@ -2745,6 +2755,13 @@ static XrtManagedStatus rbc_value_host_file(const XrRbcModule *module, XrRbcStac
     if (status == XRT_MANAGED_OK) status = stack->layout ? xrt_module_layout_class(stack->layout, class_type, &binding) :
         xrt_value_image_class(rbc_value_plan_owner(stack)->plans, class_type, &binding);
     if (status != XRT_MANAGED_OK) return status;
+    if (standard) {
+        XrRbcRegister *input = rbc_value_register(stack, activation, access.source);
+        if (!input) return XRT_MANAGED_ARGUMENT;
+        XrtManagedHeader *made = NULL;
+        status = xrt_host_file_standard(binding, xr_rbc_signed(input->bits), &made);
+        return rbc_value_store_owner(activation, home->first_owner, status, made);
+    }
     if (open) {
         const XrtStringBacking *path = NULL;
         status = rbc_value_string_borrow(activation, access.source, &path);
@@ -2782,6 +2799,13 @@ static XrtManagedStatus rbc_value_host_file(const XrRbcModule *module, XrRbcStac
         if (!output) return XRT_MANAGED_ARGUMENT;
         if (access.operation == XR_RBC_VALUE_HOST_FILE_WRITE)
             return rbc_value_host_file_write(stack, activation, access, binding, file, output, source);
+        if (access.operation == XR_RBC_VALUE_HOST_FILE_FLUSH) {
+            bool flushed;
+            XrOsIoStatus io = xrt_host_file_flush(binding, file, &flushed, source);
+            if (io != XR_OS_IO_OK) return rbc_host_file_failure(io, source);
+            output->bits = flushed;
+            return XRT_MANAGED_OK;
+        }
         bool closed;
         status = xrt_host_file_close(binding, file, &closed);
         if (status == XRT_MANAGED_OK) output->bits = closed;
@@ -3421,9 +3445,14 @@ static XrRbcStatus rbc_scope_capture_step(const XrRbcModule *module, XrRbcStack 
         XrtManagedStatus prepared = rbc_value_image_plan(module,stack,type->nullable_element,&plan);
         (void)xrt_native_scope_status(group,prepared,source);
     }
-    const XrtNativeFileResult output = {activation->frame, home->first_owner, home->temporary_first_owner, home->offset};
-    const bool published = xrt_native_scope_finish_capture_plan(group,access.index,result,plan,&output,
-        home->temporary_offset + type->nullable_payload,source);
+    XrtManagedHeader **previous = xrt_managed_frame_local_owner(&activation->frame_locations, home->first_owner);
+    if (!previous) (void)xrt_native_scope_status(group, XRT_MANAGED_ARGUMENT, source);
+    XrtManagedHeader *owner = NULL;
+    bool published = xrt_native_scope_finish_capture_plan(group, access.index, result, plan, previous ? *previous : NULL,
+        &owner, source);
+    if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
+    if (published) published = xrt_native_scope_status(group,
+        rbc_value_store_nullable(activation, home, XRT_MANAGED_OK, owner), source);
     stack->slots[frame->base + access.window].bits = !published;
     frame->pc = pc;
     return XR_RBC_OK;
@@ -3653,24 +3682,13 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         const uint32_t element = activation->image->types[home->type - 1].nullable_element;
         const XrtValuePlan *plan = NULL;
         XrtManagedStatus status = rbc_value_image_plan(module, stack, element, &plan);
-        const XrtHostNullableSlots slots = {activation->frame, home->first_owner, home->temporary_first_owner,
-            home->offset, home->temporary_offset + offsetof(XrtHostNullableOwner, owner)};
-        XrtHostNullablePlaces places;
-        if (status == XRT_MANAGED_OK)
-            status = xrt_host_nullable_prepare(&slots, xrt_managed_frame_root(activation->frame), &places);
+        XrtManagedHeader **previous = xrt_managed_frame_local_owner(&activation->frame_locations, home->first_owner);
         XrtManagedHeader *owner = activation->awaited_owner;
-        if (status == XRT_MANAGED_OK && (!xrt_capture_result_class_plan(plan) ||
+        if (status == XRT_MANAGED_OK && (!previous || !xrt_capture_result_class_plan(plan) ||
             (owner && !xrt_class_backing_matches(owner, plan)) ||
-            (places.current && !xrt_class_backing_matches(places.current, plan)))) status = XRT_MANAGED_ARGUMENT;
-        bool staged = false;
-        if (status == XRT_MANAGED_OK && owner) {
-            status = xrt_managed_slot_replace(activation->frame, home->temporary_first_owner, &activation->awaited_owner);
-            staged = status == XRT_MANAGED_OK;
-        }
-        if (status == XRT_MANAGED_OK) status = xrt_host_nullable_publish(&places, staged);
-        if (staged && status != XRT_MANAGED_OK)
-            XR_CHECK(xrt_managed_slot_drop(activation->frame, home->temporary_first_owner) == XRT_MANAGED_OK,
-                "failed capture publication retires its staged owner");
+            (*previous && !xrt_class_backing_matches(*previous, plan)))) status = XRT_MANAGED_ARGUMENT;
+        activation->awaited_owner = NULL;
+        status = rbc_value_store_nullable(activation, home, status, owner);
         if (status != XRT_MANAGED_OK) return rbc_fail_managed(status, source);
         activation->awaited_kind = XRT_TASK_VALUE;
         stack->frames[stack->depth - 1].pc = pc;
@@ -3856,6 +3874,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         break;
     case XR_RBC_VALUE_STRING_APPEND_OWNED:
         status=rbc_value_string_append(activation,access,source);
+        if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
         break;
     case XR_RBC_VALUE_SLICE:
         status=rbc_value_slice_step(module,stack,activation,access,source);
@@ -3974,6 +3993,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         break;
     }
     case XR_RBC_VALUE_HOST_FILE_OPEN_WRITE:
+    case XR_RBC_VALUE_HOST_FILE_STANDARD:
+    case XR_RBC_VALUE_HOST_FILE_FLUSH:
     case XR_RBC_VALUE_HOST_FILE_CLOSE:
     case XR_RBC_VALUE_HOST_FILE_WRITE:
     case XR_RBC_VALUE_HOST_PATH_CLASS:

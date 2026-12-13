@@ -1,0 +1,30 @@
+fn integral(base: i64, exponent: f64) -> f64 { return base.pow(exponent) }
+fn floating(base: f64, exponent: f64) -> f64 { return base.pow(exp: exponent) }
+fn base() -> i64 {
+    print("base")
+    return -2
+}
+fn exponent() -> f64 {
+    print("exponent")
+    return 3.0
+}
+fn floatingBase() -> f64 {
+    print("floating")
+    return 0.5
+}
+fn special(zero: f64) {
+    const nan = zero / zero
+    print(floating(zero, 0.0), floating(zero, -3.0), floating(-zero, 2.0))
+    print(floating(nan, 0.0), floating(1.0, nan), floating(2.0, nan), floating(nan, 3.0))
+}
+const small = comptime integral(2, -3.0)
+const invalid = comptime floating(-2.0, 0.5)
+const rounded = comptime integral(9223372036854775807, 1.0)
+print(base().pow(exponent()))
+print(small, integral(2, -3.0), floating(16.0, 0.5))
+print(invalid, floating(-2.0, 0.5), integral(-2, 0.5))
+print(rounded, integral(9223372036854775807, 1.0))
+print(floating(-0.0, 3.0), floating(-0.0, -3.0), floating(2.0, 1024.0))
+print((3).pow(exp: 2), (3.5).pow(2))
+print(floatingBase().pow(exp: exponent()))
+special(0.0)

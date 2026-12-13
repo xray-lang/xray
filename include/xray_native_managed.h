@@ -183,6 +183,16 @@ static inline XrtManagedHeader *xrt_managed_home_take(XrtManagedHeader **home) {
     *home = NULL;
     return owned;
 }
+/* Finish a consuming operation with distinct homes. A reused source was
+ * already transferred to 'made'. On both edges clear the source before
+ * retirement, and on success publish the new owner before either old one
+ * retires. A rejected result leaves the destination unchanged. */
+static inline void xrt_managed_home_finish_move(XrtManagedHeader **destination,
+    XrtManagedHeader **source, XrtManagedHeader *made) {
+    XrtManagedHeader *retired = xrt_managed_home_take(source);
+    xrt_managed_home_store(destination, made);
+    xrt_managed_drop(retired);
+}
 /* Retires the owner of a home and leaves the home empty. */
 static inline void xrt_managed_home_clear(XrtManagedHeader **home) {
     xrt_managed_drop(xrt_managed_home_take(home));

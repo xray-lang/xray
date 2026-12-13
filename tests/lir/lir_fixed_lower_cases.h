@@ -41,7 +41,13 @@ static void fixed_length_observation(const XrLirModule *m) {
 }
 
 static void fixed_slot_diagnostic(void) {
-    SourceFixture fixture = source_fixture("var first=1\nvar later:Array<bool>=[true]\n");
+    XrLirLowered flags = lower_text("var first=1\nvar later:Array<bool>=[true]\n");
+    XrLirStateLayout slots = {0};
+    OK(xr_lir_state_layout_view(flags.module, &slots));
+    CHECK(slots.slot_count == 2 && slots.slots[1].payload == XR_LIR_ARRAY &&
+        slots.slots[1].array_element == XR_LIR_I1 && slots.slots[1].mutable);
+    xr_lir_lowered_free(&flags);
+    SourceFixture fixture = source_fixture("var first=1\nvar later:Array<i16>=[1]\n");
     XrLirLowered output = {0};
     XrLirLowerFailure failure = {0};
     XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false, false};

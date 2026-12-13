@@ -60,9 +60,10 @@ class NativeDeclarations(unittest.TestCase):
         header, members = schema.parse_source(source, self.prelude)
         self.assertEqual(header[:3], (12, 'i64', ()))
         executable = [m for m in members if m.operation != 'NONE']
-        self.assertEqual(len(executable), 26)
+        self.assertEqual(len(executable), 27)
         self.assertEqual(next(m for m in members if m.name == 'tryParse').operation, 'I64_TRY_PARSE')
         self.assertEqual(next(m for m in members if m.name == 'sqrt').operation, 'INTEGER_SQRT')
+        self.assertEqual(next(m for m in members if m.name == 'pow').operation, 'INTEGER_POW')
         self.assertEqual(next(m for m in members if m.name == 'toBigInt').operation, 'NONE')
         for changed in [source.replace('wrappingAdd(other: i64)', 'wrappingAdd(other: f64)'),
                         source.replace('abs() -> i64', 'abs() -> f64'),
@@ -78,6 +79,8 @@ class NativeDeclarations(unittest.TestCase):
                         source.replace('sqrt() -> f64', 'sqrt(n: i64) -> f64'),
                         source.replace('sqrt() -> f64', 'ref sqrt() -> f64'),
                         source.replace('INTEGER_SQRT allocation=no_heap', 'INTEGER_SQRT allocation=may_heap'),
+                        source.replace('pow(exp: f64)', 'pow(exp: i64)'),
+                        source.replace('INTEGER_POW allocation=no_heap', 'INTEGER_POW allocation=may_heap'),
                         source.replace('// @native-type id=12', '// @native-type id=13')]:
             with self.assertRaises(ValueError):
                 schema.parse_source(changed, self.prelude)
@@ -148,7 +151,8 @@ class NativeDeclarations(unittest.TestCase):
         header, members = schema.parse_source(source, self.prelude)
         self.assertEqual(header[:3], (13, 'f64', ()))
         admitted = [m for m in members if m.operation != 'NONE']
-        self.assertEqual(len(admitted), 9)
+        self.assertEqual(len(admitted), 10)
+        self.assertEqual(next(m for m in admitted if m.name == 'pow').operation, 'FLOAT_POW')
         member = next(m for m in admitted if m.operation == 'F64_TRY_PARSE')
         self.assertEqual((member.name, member.operation, member.static, member.lowered,
                           member.allocation, member.failures, member.ownership),
@@ -264,12 +268,12 @@ class NativeDeclarations(unittest.TestCase):
         for member in members:
             self.assertTrue(rows[member.line - 1][member.column - 1:].startswith(member.name))
         admitted = [m for m in members if m.operation != 'NONE']
-        self.assertEqual({m.name for m in admitted}, {'contains', 'startsWith', 'endsWith', 'indexOf', 'lastIndexOf', 'toString', 'repeat', 'copyBytes', 'replace', 'replaceAll', 'slice', 'fromUtf8', 'split', 'runes'})
+        self.assertEqual({m.name for m in admitted}, {'contains', 'startsWith', 'endsWith', 'indexOf', 'lastIndexOf', 'toString', 'repeat', 'copyBytes', 'replace', 'replaceAll', 'slice', 'fromUtf8', 'fromRune', 'split', 'runes'})
         for member in admitted:
-            self.assertEqual(schema.simple_term(member.result, ''), 'I64' if member.name in {'indexOf', 'lastIndexOf'} else 'ARRAY_U8' if member.name=='copyBytes' else 'ARRAY_STRING' if member.name=='split' else 'ITERATOR_RUNE' if member.name=='runes' else 'STRING' if member.name in {'toString','repeat','replace','replaceAll','slice','fromUtf8'} else 'BOOL')
-            self.assertEqual(member.allocation, 'may_heap' if member.name in {'repeat','copyBytes','replace','replaceAll','slice','fromUtf8','split','runes'} else 'no_heap')
-            self.assertEqual(member.failures, {'indexOf':'bounds,limit','lastIndexOf':'limit','toString':'retain','repeat':'allocation,retain,limit','copyBytes':'allocation,retain,limit','replace':'allocation,retain,limit','replaceAll':'allocation,retain,limit','slice':'bounds,allocation,retain,limit','fromUtf8':'utf8,allocation,retain,limit','split':'allocation,retain,limit','runes':'allocation,retain,limit'}.get(member.name,'none'))
-            self.assertEqual(member.static, member.name == 'fromUtf8')
+            self.assertEqual(schema.simple_term(member.result, ''), 'I64' if member.name in {'indexOf', 'lastIndexOf'} else 'ARRAY_U8' if member.name=='copyBytes' else 'ARRAY_STRING' if member.name=='split' else 'ITERATOR_RUNE' if member.name=='runes' else 'STRING' if member.name in {'toString','repeat','replace','replaceAll','slice','fromUtf8','fromRune'} else 'BOOL')
+            self.assertEqual(member.allocation, 'may_heap' if member.name in {'repeat','copyBytes','replace','replaceAll','slice','fromUtf8','fromRune','split','runes'} else 'no_heap')
+            self.assertEqual(member.failures, {'indexOf':'bounds,limit','lastIndexOf':'limit','toString':'retain','repeat':'allocation,retain,limit','copyBytes':'allocation,retain,limit','replace':'allocation,retain,limit','replaceAll':'allocation,retain,limit','slice':'bounds,allocation,retain,limit','fromRune':'allocation,retain,limit','fromUtf8':'utf8,allocation,retain,limit','split':'allocation,retain,limit','runes':'allocation,retain,limit'}.get(member.name,'none'))
+            self.assertEqual(member.static, member.name in {'fromUtf8', 'fromRune'})
             self.assertEqual(member.error, {'fromUtf8':'Utf8Error','split':'StringPatternError'}.get(member.name,'Never'))
         self.assertNotIn('xr_native_def_string[]', embed.render(ROOT / 'stdlib/types'))
         for before, after in [('struct string', 'class string'), ('id=2', 'id=1'),
@@ -293,6 +297,10 @@ class NativeDeclarations(unittest.TestCase):
                               ('STRING_SLICE allocation=may_heap failures=bounds,allocation,retain,limit',
                                'STRING_SLICE allocation=may_heap failures=allocation,retain,limit'),
                               ('static fromUtf8', 'fromUtf8'),
+                              ('static fromRune', 'fromRune'),
+                              ('fromRune(value: rune)', 'fromRune(value: u32)'),
+                              ('fromRune(value: rune)', 'fromRune(value?: rune)'),
+                              ('STRING_FROM_RUNE allocation=may_heap', 'STRING_FROM_RUNE allocation=no_heap'),
                               ('fromUtf8(bytes: Slice<u8>)', 'fromUtf8(bytes: Slice<i64>)'),
                               ('throws(Utf8Error)', 'throws(StringPatternError)'),
                               ('runes() -> Iterator<rune>', 'runes() -> Iterator<i64>'),
@@ -474,7 +482,7 @@ class StringBuilder {
                     self.assertNotEqual(target.stat().st_mtime_ns, expected[relative][1], relative)
 
     def test_scalar_complete_contracts_and_fail_closed_mutations(self):
-        for stem, identity, total, admitted in [('f64',13,12,9),('bool',14,2,2),('rune',15,6,3)]:
+        for stem, identity, total, admitted in [('f64',13,12,10),('bool',14,2,2),('rune',15,6,4)]:
             source = (ROOT / 'stdlib/types' / (stem+'.xr')).read_text(encoding='utf-8')
             header, members = schema.parse_source(source, self.prelude)
             self.assertEqual((identity,stem,()),header[:3])
@@ -485,6 +493,8 @@ class StringBuilder {
             ('f64','abs() -> f64','abs() -> i64'),
             ('f64','sqrt() -> f64','sqrt() -> i64'),
             ('f64','FLOAT_SQRT allocation=no_heap','FLOAT_SQRT allocation=may_heap'),
+            ('f64','pow(exp: f64)','pow(exp: i64)'),
+            ('f64','FLOAT_POW allocation=no_heap','FLOAT_POW allocation=may_heap'),
             ('f64','FLOAT_TO_I64 allocation=no_heap failures=numeric_range','FLOAT_TO_I64 allocation=no_heap failures=none'),
             ('f64','FLOAT_FLOOR allocation=no_heap','FLOAT_FLOOR allocation=may_heap'),
             ('f64','FLOAT_IS_NAN','UNKNOWN_OPERATION'),
@@ -492,6 +502,8 @@ class StringBuilder {
             ('rune','toUInt32() -> u32','toUInt32() -> i64'),
             ('rune','toString() -> string','ref toString() -> string'),
             ('rune','isWhitespace() -> bool','isWhitespace() -> i64'),
+            ('rune','isLetter() -> bool','isLetter() -> i64'),
+            ('rune','RUNE_IS_LETTER allocation=no_heap','RUNE_IS_LETTER allocation=may_heap'),
             ('rune','RUNE_IS_WHITESPACE allocation=no_heap','RUNE_IS_WHITESPACE allocation=may_heap'),
         ]
         for stem, before, after in bad:

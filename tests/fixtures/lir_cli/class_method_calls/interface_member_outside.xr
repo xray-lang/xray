@@ -1,0 +1,6 @@
+interface Score { score() -> i64 }
+class A implements Score { init() {} score() -> i64 { return 1 } }
+class B implements Score { init() {} score() -> i64 { return 2 } }
+class C implements Score { init() {} score() -> i64 { return 3 } }
+var values = [A(), B()]
+values.push(C())

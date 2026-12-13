@@ -111,8 +111,22 @@ static void scope_owned_body_failure(XrtScheduler *s) {
     CHECK(xrt_managed_slot_take(frame,0,&body.detail.message.message) == XRT_MANAGED_OK);
     CHECK(xrt_managed_frame_leave(root,frame) == XRT_MANAGED_OK);
     XrtTaskScope *scope = xrt_native_scope_open(1);
-    XrtTaskHandle join = xrt_native_scope_leave(scope,XRT_SCOPE_NORMAL,
-        (XrtTaskResult){.kind=XRT_TASK_PANIC,.value=434,.source_id=1,.failure=&body},1);
+    XrtTaskResult panic = {.kind=XRT_TASK_PANIC,.value=434,.source_id=1,.failure=&body};
+    /* A failed copy leaves the scope open and the payload with the caller.
+     * Check the lock before any execution landing can unwind it. */
+    XrtManagedHeader *payload = body.detail.message.message;
+    uint32_t depth = xrt_sched_lock_depth(s);
+    int32_t refs = atomic_exchange(&payload->references, INT32_MAX);
+    CHECK(!xrt_native_scope_leave(scope, XRT_SCOPE_NORMAL, panic, 1));
+    CHECK(atomic_exchange(&payload->references, refs) == INT32_MAX);
+    CHECK(xrt_sched_lock_depth(s) == depth && xrt_exec_current()->status == XRT_STATUS_FATAL);
+    XrtExecutionFailure refused = {0};
+    xrt_exec_take(xrt_exec_current(), &refused);
+    CHECK(refused.kind == XRT_FAILURE_VALUE && refused.detail.value.status == XR_XIR_VALUE_REFCOUNT_LIMIT &&
+        refused.detail.value.source_id == 1);
+    xrt_execution_failure_drop(&refused);
+    XrtTaskHandle join = xrt_native_scope_leave(scope, XRT_SCOPE_NORMAL, panic, 1);
+    CHECK(join && xrt_exec_current()->status == XRT_STATUS_OK);
     xrt_execution_failure_drop(&body);
     xrt_native_task_retain(join,1);
     xrt_native_scope_drop(scope);
@@ -164,8 +178,8 @@ static void scope_submit_oom(XrtScheduler *scheduler, bool has_member) {
 
 static void scope_open_probe(void *context) {
     (void)context;
-    (void)xrt_native_scope_open_reserved(sizeof(int64_t),1);
-    CHECK(0);
+    CHECK(!xrt_native_scope_open_reserved(sizeof(int64_t),1));
+    CHECK(xrt_exec_current()->status == XRT_STATUS_FATAL);
 }
 
 static void scope_open_oom(XrtScheduler *scheduler) {
@@ -174,7 +188,8 @@ static void scope_open_oom(XrtScheduler *scheduler) {
         xrt_billing_owner_fail_after(scheduler->billing,allowed);
         XrtExecutionFailure failure = {0};
         CHECK(!xrt_execution_task_guard(scope_open_probe,NULL,&failure));
-        CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
+        CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM &&
+            failure.detail.value.source_id == 1);
         xrt_execution_failure_drop(&failure);
         CHECK(!xrt_sched_live(scheduler) && !xrt_sched_frames_held(scheduler) && !scheduler->scopes);
     }

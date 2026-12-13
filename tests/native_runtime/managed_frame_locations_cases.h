@@ -134,7 +134,7 @@ static void suspend_frame_locations(void) {
     OK(xrt_managed_frame_suspend(first,view.frame,&owned));
     CHECK(owned==view.frame);
     OK(xrt_managed_root_drain(first));
-    OK(xrt_managed_frame_resume(second,&owned,&resumed));
+    xrt_managed_frame_resume(second,&owned,&resumed);
     CHECK(!owned && resumed.frame==view.frame && resumed.payload==view.payload &&
         resumed.slots==view.slots && *(uint64_t *)resumed.payload==42);
     OK(xrt_managed_slot_borrow(resumed.frame,0,&borrow));
@@ -167,7 +167,7 @@ static void park_frame_locations(void) {
     xrt_billing_owner_fail_after(fixture.billing,0);
     OK(xrt_managed_frame_park(root,view.frame,&owned));
     CHECK(owned==view.frame);
-    OK(xrt_managed_frame_resume(root,&owned,&resumed));
+    xrt_managed_frame_resume(root,&owned,&resumed);
     CHECK(!owned && resumed.frame==view.frame && resumed.payload==view.payload &&
         *(uint64_t *)resumed.payload==43);
     OK(xrt_managed_slot_borrow(resumed.frame,0,&borrow));

@@ -152,6 +152,7 @@
     "exit": 0,
     "set_env": {"XRAY_WORKERS": "2"},
     "stdout": "cleanup step-0! 1\ncaught 420\ncleanup step-2! 3\n21\n",
+    "c_count": {"xrt_managed_frame_resume(": 3, "resume_status = xrt_managed_frame_resume(": 0},
     "stderr": ""
   },
   "aggregate_recovery": {

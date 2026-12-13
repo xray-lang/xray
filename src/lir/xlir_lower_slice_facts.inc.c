@@ -127,6 +127,9 @@ static bool lower_slice_effects_receive(Lower *c, XirModuleEffectExportView sour
             rows[row.function] = row;
         }
     }
+    if (good && c->math_abs.id && !rows[c->math_abs.id].function)
+        rows[c->math_abs.id] = (XrLirSliceFunctionFact){.function=c->math_abs.id,.parameter_count=1,
+            .result_parameter=UINT32_MAX,.available=true};
     for (uint32_t i = 0; good && c->nullable_equal && i < c->source->types->count; ++i) {
         const uint32_t target = c->nullable_equal[i].id;
         if (target) {

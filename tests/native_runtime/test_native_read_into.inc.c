@@ -98,7 +98,8 @@ static int64_t receive_into_probe(XrtManagedRoot *root, XrtManagedFrame **frame,
     if (armed) CHECK(probe.parked);
     CHECK(xrt_net_read_into_publish(&into, place, 1, &probe.result) == XRT_MANAGED_ARGUMENT);
     XrtManagedFrameLocations resumed = {0};
-    CHECK(xrt_managed_frame_resume(root, &detached, &resumed) == XRT_MANAGED_OK && !detached);
+    xrt_managed_frame_resume(root, &detached, &resumed);
+    CHECK(!detached);
     place.frame = *frame = resumed.frame;
     xrt_billing_owner_fail_after(scheduler->billing, 0);
     CHECK(xrt_net_read_into_publish(&into, place, 1, &probe.result) == XRT_MANAGED_OK);

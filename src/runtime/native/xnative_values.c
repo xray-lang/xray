@@ -1028,7 +1028,7 @@ XRAY_API void xrt_native_array_inline_aggregate_append(XrtPlace place,
         binding.ops, binding.element, row);
     if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, source);
 }
-XRAY_API void xrt_native_array_inline_record_set(XrtPlace place,
+XRAY_API void xrt_native_array_inline_aggregate_set(XrtPlace place,
     const XrtValueImage *image, uint32_t type, int64_t index, const void *row, uint32_t source) {
     XrtManagedRoot *root = xrt_native_values_existing_root(xrt_value_root_current(source));
     XRT_PROVEN(root && xrt_managed_frame_root(place.frame) == root, "a place belongs to the active root");
@@ -1036,7 +1036,7 @@ XRAY_API void xrt_native_array_inline_record_set(XrtPlace place,
     XrtExec *exec = xrt_exec_current();
     XrtBoundInlineArray binding = native_inline_array(exec, image, type, source);
     if (exec->status != XRT_STATUS_OK) return;
-    XrtManagedStatus status = xrt_array_backing_inline_record_set(place, binding.ops, binding.element, index, row);
+    XrtManagedStatus status = xrt_array_backing_inline_aggregate_set(place, binding.ops, binding.element, index, row);
     if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, source);
 }
 XRAY_API void xrt_native_array_inline_nested_set(XrtPlace place,
@@ -2106,6 +2106,36 @@ XRAY_API XrtStatus xrt_fail_managed_with_directory(XrtExec *exec, XrtManagedStat
         directory_status(source, NATIVE_DIRECTORY_ALLOCATION, XR_OS_IO_OK, status), close);
 }
 
+XRAY_API XrtManagedHeader *xrt_native_host_file_standard(uint32_t callable,
+    const XrtValueImage *image, uint32_t type, int64_t stream, uint32_t source) {
+    XrtExec *exec = xrt_exec_current();
+    if (xr_native_host_shape(callable) != XR_NATIVE_HOST_FILE_STANDARD) {
+        (void)xrt_fail_managed(exec, XRT_MANAGED_ARGUMENT, source);
+        return NULL;
+    }
+    XrtBoundClass binding = native_class(exec, image, type, source);
+    if (exec->status != XRT_STATUS_OK) return NULL;
+    XrtManagedHeader *made = NULL;
+    XrtManagedStatus status = xrt_host_file_standard(binding, stream, &made);
+    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(exec, status, source);
+    return made;
+}
+
+XRAY_API bool xrt_native_host_file_flush(uint32_t callable, const XrtValueImage *image, uint32_t type,
+    const XrtManagedHeader *owner, uint32_t source) {
+    XrtExec *exec = xrt_exec_current();
+    if (xr_native_host_shape(callable) != XR_NATIVE_HOST_FILE_FLUSH) {
+        (void)xrt_fail_managed(exec, XRT_MANAGED_ARGUMENT, source);
+        return false;
+    }
+    XrtBoundClass binding = native_class(exec, image, type, source);
+    if (exec->status != XRT_STATUS_OK) return false;
+    bool flushed = false;
+    XrOsIoStatus status = xrt_host_file_flush(binding, owner, &flushed, source);
+    if (status != XR_OS_IO_OK) (void)xrt_fail_status(exec, xrt_host_io_failure(status), source);
+    return flushed;
+}
+
 XRAY_API bool xrt_native_host_file_close(uint32_t callable, const XrtValueImage *image, uint32_t type,
     const XrtManagedHeader *owner, uint32_t source) {
     XRT_PROVEN(xr_native_host_shape(callable) == XR_NATIVE_HOST_FILE_CLOSE, "the compiler pairs a close with its callable");
@@ -3123,7 +3153,7 @@ XRAY_API void xrt_native_class_array_field_push_string(const XrtNativeClassField
         status = xrt_class_array_field_push_string(&access, types, item);
     if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, source);
 }
-XRAY_API void xrt_native_class_array_field_push_row(const XrtNativeClassField *field,
+static void native_class_array_edit_row(const XrtNativeClassField *field, const int64_t *index,
     const void *item_row, uint32_t source) {
     XrtClassFieldAccess access = {0};
     XrtManagedStatus status = native_class_field_access(field, &access);
@@ -3140,8 +3170,20 @@ XRAY_API void xrt_native_class_array_field_push_row(const XrtNativeClassField *f
     XrtExec *exec = xrt_exec_current();
     XrtBoundInlineArray binding = native_inline_array(exec, image, type, source);
     if (exec->status != XRT_STATUS_OK) return;
-    if (status == XRT_MANAGED_OK) status = xrt_class_array_field_push_row(&access, binding, item_row);
+    if (status == XRT_MANAGED_OK) status = index ?
+        xrt_class_array_field_set_record(&access, binding, *index, item_row) :
+        xrt_class_array_field_push_row(&access, binding, item_row);
     if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, source);
+}
+
+XRAY_API void xrt_native_class_array_field_push_row(const XrtNativeClassField *field,
+    const void *item_row, uint32_t source) {
+    native_class_array_edit_row(field, NULL, item_row, source);
+}
+
+XRAY_API void xrt_native_class_array_field_set_record(const XrtNativeClassField *field,
+    int64_t index, const void *item_row, uint32_t source) {
+    native_class_array_edit_row(field, &index, item_row, source);
 }
 
 XRAY_API void xrt_native_class_array_field_set_i64(const XrtNativeClassField *field,
@@ -3599,18 +3641,14 @@ XRAY_API bool xrt_native_string_test(XrtExec *exec, const XrtStringBacking *text
     if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(exec, status, source_id);
     return output;
 }
-XRAY_API XrtManagedStatus xrt_native_string_append_owned(XrtManagedFrame *frame,
-    const XrtStringAppendOwned *input, uint32_t source_id) {
+XRAY_API XrtManagedHeader *xrt_native_string_append_owned(XrtExec *exec, XrtManagedHeader **source,
+    const XrtStringBacking *suffix, uint32_t source_id) {
     const XrtBackingTypes *types = NULL;
+    XrtManagedHeader *made = NULL;
     XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source_id), &types);
-    if (status == XRT_MANAGED_OK) status = xrt_string_backing_append_owned(frame, types, input);
-    /* The kernel preserves its source on refusal. The LIR transfer, however,
-     * consumed it on both edges and only forwards a result on success. */
-    if (status != XRT_MANAGED_OK) {
-        XrtManagedStatus dropped = xrt_managed_slot_drop(frame, input->source_slot);
-        XR_CHECK(dropped == XRT_MANAGED_OK, "a failed append released its private source slot");
-    }
-    return status;
+    if (status == XRT_MANAGED_OK) status = xrt_string_backing_append_owned(types, source, suffix, &made);
+    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(exec, status, source_id);
+    return made;
 }
 XRAY_API bool xrt_native_string_binding_prepare(uint32_t source_id) {
     const XrtBackingTypes *types = NULL;

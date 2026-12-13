@@ -165,6 +165,8 @@ def simple_term(term, binder):
         return 'NULLABLE_F64'
     if term == ('name', 'u32', ()):
         return 'U32'
+    if term == ('name', 'rune', ()):
+        return 'RUNE'
     if term == ('name', 'Array', (('name', 'u8', ()),)):
         return 'ARRAY_U8'
     if term == ('name', 'Array', (('name', 'string', ()),)):
@@ -388,11 +390,13 @@ def parse_source(source, prelude):
                 'FLOAT_CEIL': ('ceil', '() -> i64', 'no_heap', 'numeric_range'),
                 'FLOAT_ROUND': ('round', '() -> i64', 'no_heap', 'numeric_range'),
                 'FLOAT_SQRT': ('sqrt', '() -> f64', 'no_heap', 'none'),
+                'FLOAT_POW': ('pow', '(exp: f64) -> f64', 'no_heap', 'none'),
                 'FLOAT_IS_NAN': ('isNaN', '() -> bool', 'no_heap', 'none')},
             14: {'BOOL_TO_STRING': ('toString', '() -> string', 'may_heap', 'allocation,retain,limit'),
                  'BOOL_TRY_PARSE': ('tryParse', '(text: string) -> bool?', 'may_heap', 'allocation,retain,limit')},
             15: {'RUNE_TO_U32': ('toUInt32', '() -> u32', 'no_heap', 'none'),
                 'RUNE_TO_STRING': ('toString', '() -> string', 'may_heap', 'allocation,retain,limit'),
+                'RUNE_IS_LETTER': ('isLetter', '() -> bool', 'no_heap', 'none'),
                 'RUNE_IS_WHITESPACE': ('isWhitespace', '() -> bool', 'no_heap', 'none')},
         }[header[0]]
         used = set()
@@ -420,6 +424,7 @@ def parse_source(source, prelude):
                      'INTEGER_TO_HEX': ('toHex', '() -> string'),
                      'INTEGER_TO_F64': ('toF64', '() -> f64'),
                      'INTEGER_SQRT': ('sqrt', '() -> f64'),
+                     'INTEGER_POW': ('pow', '(exp: f64) -> f64'),
                      'INTEGER_MIN': ('min', '(other: i64) -> i64'),
                      'INTEGER_MAX': ('max', '(other: i64) -> i64'),
                      'INTEGER_POPCOUNT': ('popcount', '() -> i64'),
@@ -483,6 +488,7 @@ def parse_source(source, prelude):
             'STRING_STARTS_WITH': ('startsWith', 'READ', ('STRING',), 'BOOL', 'no_heap', 'none', 'owned'),
             'STRING_ENDS_WITH': ('endsWith', 'READ', ('STRING',), 'BOOL', 'no_heap', 'none', 'owned'),
             'STRING_FROM_UTF8': ('fromUtf8', 'READ', ('SLICE_U8',), 'STRING', 'may_heap', 'utf8,allocation,retain,limit', 'owned'),
+            'STRING_FROM_RUNE': ('fromRune', 'READ', ('RUNE',), 'STRING', 'may_heap', 'allocation,retain,limit', 'owned'),
             'STRING_SLICE': ('slice', 'READ', ('I64', 'I64'), 'STRING', 'may_heap', 'bounds,allocation,retain,limit', 'owned'),
             'STRING_TO_STRING': ('toString', 'READ', (), 'STRING', 'no_heap', 'retain', 'owned'),
             'STRING_REPEAT': ('repeat', 'READ', ('I64',), 'STRING', 'may_heap', 'allocation,retain,limit', 'owned'),
@@ -494,7 +500,7 @@ def parse_source(source, prelude):
         }.get(member.operation)
         optional = tuple(p[3] for p in member.parameters)
         expected_optional = (False, True) if member.operation in ('STRING_INDEX_OF', 'STRING_SLICE') else (False,) * len(member.parameters)
-        expected_static = member.operation in ('ARRAY_WITH_CAPACITY', 'STRING_FROM_UTF8')
+        expected_static = member.operation in ('ARRAY_WITH_CAPACITY', 'STRING_FROM_UTF8', 'STRING_FROM_RUNE')
         if member.error != ('Utf8Error' if member.operation == 'STRING_FROM_UTF8' else
                             'StringPatternError' if member.operation == 'STRING_SPLIT' else 'Never'):
             raise ValueError('native operation error type disagrees with its declaration')
@@ -503,7 +509,8 @@ def parse_source(source, prelude):
             raise ValueError('operation declaration disagrees with its semantic contract: ' + member.operation)
     required = {'ARRAY_GET', 'ARRAY_SET', 'ARRAY_PUSH', 'ARRAY_CAPACITY', 'ARRAY_WITH_CAPACITY', 'ARRAY_RESERVE', 'ARRAY_BYTE_APPEND', 'ARRAY_BYTE_REPEAT'} | set(recipes) if header[0] == 1 else {
         'STRING_CONTAINS', 'STRING_STARTS_WITH', 'STRING_ENDS_WITH', 'STRING_INDEX_OF', 'STRING_LAST_INDEX_OF',
-        'STRING_TO_STRING', 'STRING_REPEAT', 'STRING_COPY_BYTES', 'STRING_REPLACE', 'STRING_REPLACE_ALL', 'STRING_SLICE', 'STRING_FROM_UTF8', 'STRING_RUNES', 'STRING_SPLIT'}
+        'STRING_TO_STRING', 'STRING_REPEAT', 'STRING_COPY_BYTES', 'STRING_REPLACE', 'STRING_REPLACE_ALL', 'STRING_SLICE',
+        'STRING_FROM_UTF8', 'STRING_FROM_RUNE', 'STRING_RUNES', 'STRING_SPLIT'}
     if used != required:
         raise ValueError('incorrect admitted native operation set')
     return header, members
@@ -1129,6 +1136,8 @@ INTRINSICS = (
     (3, 'string', 'STRING_ENDS_WITH', 'READ', True, 'xr_xir_string_ends_with'),
     (4, 'string', 'STRING_SLICE', 'READ', True, 'xr_xir_string_slice'),
     (5, 'f64', 'FLOAT_SQRT', 'READ', True, 'xrt_f64_sqrt'),
+    (6, 'f64', 'FLOAT_POW', 'READ', True, 'xrt_f64_pow'),
+    (7, 'f64', 'FLOAT_ABS', 'READ', True, 'fabs'),
 )
 
 
@@ -2055,6 +2064,8 @@ def render_host_leaves(declarations, stat_fields):
         '__stat': ('blocking-file-stat', 'XR_NATIVE_BLOCKING_FILE_STAT(XR_NATIVE_CALLABLE_IO_STAT)'),
         '__fileOpenWrite': ('blocking-file-open-write', 'XR_NATIVE_BLOCKING_FILE_OPEN_WRITE(XR_NATIVE_CALLABLE_IO_FILE_OPEN_WRITE)'),
         '__fileClose': ('blocking-file-close', 'XR_NATIVE_BLOCKING_FILE_CLOSE(XR_NATIVE_CALLABLE_IO_FILE_CLOSE)'),
+        '__fileFlush': ('blocking-file-flush', 'XR_NATIVE_BLOCKING_FILE_FLUSH(XR_NATIVE_CALLABLE_IO_FILE_FLUSH)'),
+        '__fileStandard': ('file-standard', 'XR_NATIVE_FILE_STANDARD(XR_NATIVE_CALLABLE_IO_FILE_STANDARD)'),
         '__fileRead': ('blocking-file-read', 'XR_NATIVE_BLOCKING_FILE_READ(XR_NATIVE_CALLABLE_IO_FILE_READ)'),
         '__fileWrite': ('blocking-file-write-bytes', 'XR_NATIVE_BLOCKING_FILE_WRITE(XR_NATIVE_CALLABLE_IO_FILE_WRITE, BYTES)'),
         '__fileWriteStr': ('blocking-file-write-string', 'XR_NATIVE_BLOCKING_FILE_WRITE(XR_NATIVE_CALLABLE_IO_FILE_WRITE_STR, STRING)'),

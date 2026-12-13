@@ -9,6 +9,8 @@
 #include "xhir_collection.h"
 #include "../xir/xxir_types.h"
 #include "../xir/xxir_nominal.h"
+#include "../xir/xxir_implementation.h"
+#include "../xir/xxir_declarations.h"
 #include "../xir/xxir_key.h"
 #include "../xir/xxir_constant_key.h"
 #include "../xir/xxir_compile_memory.h"
@@ -17,6 +19,180 @@
 #include <string.h>
 static XrXirStatus collection_poll(XrCompileRequestControl *control) {
     return control?xir_compile_resource_status(xr_compile_request_control_poll(control)):XR_XIR_OK;
+}
+XR_FUNC void xr_hir_array_interface_free(XrHirArrayInterface *result) {
+    if(!result)return;
+    xr_compile_resources_free(result->implementations);
+    *result=(XrHirArrayInterface){0};
+}
+/* Verified implementations are unique per nominal and interface application.
+ * Count declarations, not occurrences: repeated values cannot compensate for
+ * a missing witness, and a third class may disambiguate the first pair. */
+XR_FUNC XrXirStatus xr_hir_array_shared_interface(const XrXirCompileContext *compile,const XrXirTypes *types,
+    const struct XrXirImplementationTable *implementations,const XrHirCollectionInput *input,
+    XrCompileRequestControl *control,XrHirArrayInterface *output) {
+    if(!xir_compile_context_valid(compile) || !types || (types->count && !types->nodes) ||
+        !input || input->kind!=XR_HIR_COLLECTION_ARRAY || input->has_expected ||
+        input->count<2 || !input->entries || !implementations || !output)return XR_XIR_BAD_STRUCTURE;
+    if(input->count>65536 || input->count>compile->limits.parameters)return XR_XIR_BUDGET;
+    XrXirStatus status=collection_poll(control);
+    if(status!=XR_XIR_OK)return status;
+    XrHirArrayInterface result={0};
+    if(!implementations->count){*output=result;return XR_XIR_OK;}
+    if(!implementations->records || !types->nominals || !types->nominals->count ||
+        !types->interfaces || !types->interfaces->count || !types->interfaces->declarations)
+        return XR_XIR_BAD_STRUCTURE;
+    uint32_t distinct=0,shared=0;
+    uint32_t *seen=xir_compile_calloc(compile,types->nominals->count,sizeof(*seen),&status);
+    uint32_t *counts=xir_compile_calloc(compile,types->interfaces->count,sizeof(*counts),&status);
+    if(!seen || !counts)goto done;
+    for(uint32_t i=0;i<input->count;++i) {
+        status=collection_poll(control);
+        if(status!=XR_XIR_OK)goto done;
+        XrXirType type=input->entries[i].value;
+        if(input->entries[i].spread || !xr_xir_type_is_class(types,type))goto done;
+        const XrXirTypeNode *node=xr_xir_type_node(types,type);
+        if(node->nominal.argument_count)goto done;
+        uint32_t owner=node->nominal.declaration;
+        if(!seen[owner]){seen[owner]=UINT32_MAX;++distinct;}
+    }
+    if(distinct<2)goto done;
+    for(uint32_t i=0;i<implementations->count;++i) {
+        status=collection_poll(control);
+        if(status!=XR_XIR_OK)goto done;
+        const XrXirImplementation *record=&implementations->records[i];
+        uint32_t id=record->interface.declaration;
+        if(record->nominal_declaration>=types->nominals->count || id>=types->interfaces->count) {
+            status=XR_XIR_BAD_STRUCTURE;
+            goto done;
+        }
+        if(!seen[record->nominal_declaration] || record->interface.argument_count ||
+            types->interfaces->declarations[id].parameter_count)continue;
+        if(++counts[id]==distinct) {
+            if(shared)goto done;
+            shared=id+1;
+        }
+    }
+    if(!shared)goto done;
+    /* A direct witness needs an exact dynamic receiver. A class admitting
+     * descendants needs an additional virtual dispatch proof. */
+    /* Local conversions alone cannot prove a closed set for a public interface. */
+    const XrXirInterfaceDeclaration *requirement=&types->interfaces->declarations[shared-1];
+    if(requirement->exported || requirement->parent_count){status=XR_XIR_UNSUPPORTED;goto done;}
+    for(uint32_t d=0;d<types->nominals->count;++d) {
+        status=collection_poll(control);
+        if(status!=XR_XIR_OK)goto done;
+        const XrXirNominalTable *table=types->nominals;
+        uint32_t parent=table->declarations?table->declarations[d].parent:table->identities[d].parent;
+        bool exported=table->declarations?table->declarations[d].exported:table->identities[d].exported;
+        if(parent>table->count){status=XR_XIR_BAD_STRUCTURE;goto done;}
+        if((parent && seen[parent-1]) || (seen[d] && exported)){status=XR_XIR_UNSUPPORTED;goto done;}
+    }
+    result.declaration=shared;
+    result.implementations=xir_compile_calloc(compile,distinct+input->count,sizeof(uint32_t),&status);
+    if(!result.implementations)goto done;
+    result.ordinals=result.implementations+distinct;
+    for(uint32_t i=0;i<implementations->count;++i) {
+        status=collection_poll(control);
+        if(status!=XR_XIR_OK)goto done;
+        const XrXirImplementation *record=&implementations->records[i];
+        uint32_t owner=record->nominal_declaration;
+        if(record->interface.declaration!=shared-1 || !seen[owner])continue;
+        if(result.count>=distinct || seen[owner]!=UINT32_MAX || record->interface.argument_count) {
+            status=XR_XIR_BAD_STRUCTURE;
+            goto done;
+        }
+        result.implementations[result.count]=i;
+        seen[owner]=++result.count;
+    }
+    if(result.count!=distinct){status=XR_XIR_BAD_STRUCTURE;goto done;}
+    for(uint32_t i=0;i<input->count;++i) {
+        status=collection_poll(control);
+        if(status!=XR_XIR_OK)goto done;
+        result.ordinals[i]=seen[xr_xir_type_node(types,input->entries[i].value)->nominal.declaration]-1;
+    }
+done:
+    xr_compile_resources_free(counts);
+    xr_compile_resources_free(seen);
+    if(status==XR_XIR_OK)status=collection_poll(control);
+    if(status==XR_XIR_OK)*output=result;
+    else xr_hir_array_interface_free(&result);
+    return status;
+}
+/* Select a requirement at the interface declaration. Implementations can
+ * only provide the already verified member, never an extra concrete method. */
+XR_FUNC XrXirStatus xr_hir_interface_call(const XrXirTypes *types,uint32_t requirement,XrXirLiteral name,
+    XrCompileRequestControl *control,XrHirInterfaceCall *output) {
+    if(!types || !types->interfaces || !types->interfaces->declarations ||
+        requirement>=types->interfaces->count || !name.bytes || !name.length || !output)return XR_XIR_BAD_STRUCTURE;
+    const XrXirInterfaceDeclaration *declaration=&types->interfaces->declarations[requirement];
+    if(declaration->parameter_count || declaration->parent_count)return XR_XIR_UNSUPPORTED;
+    if(declaration->method_count && !declaration->methods)return XR_XIR_BAD_STRUCTURE;
+    for(uint32_t m=0;m<declaration->method_count;++m) {
+        XrXirStatus status=collection_poll(control);
+        if(status!=XR_XIR_OK)return status;
+        const XrXirInterfaceMethod *method=&declaration->methods[m];
+        if(method->name.length!=name.length)continue;
+        int order=0;
+        status=xir_receive_compare(control,method->name.bytes,name.bytes,name.length,&order);
+        if(status!=XR_XIR_OK)return status;
+        if(order)continue;
+        const XrXirTypeNode *signature=xr_xir_callable_signature(types,method->signature);
+        if(!signature)return XR_XIR_BAD_STRUCTURE;
+        if(method->own_parameter_count || method->receiver || (signature->flags&XR_XIR_CALLABLE_REST) ||
+            (signature->element!=XR_XIR_UNIT && signature->element!=XR_XIR_NEVER))return XR_XIR_UNSUPPORTED;
+        if(signature->parameter_count && !signature->parameters)return XR_XIR_BAD_STRUCTURE;
+        for(uint32_t p=0;p<signature->parameter_count;++p) {
+            if((status=collection_poll(control))!=XR_XIR_OK)return status;
+            XrXirCallableParameter formal=signature->parameters[p];
+            if(formal.mode!=XR_PARAM_READ || formal.escaping || xr_xir_callable_signature(types,formal.type))
+                return XR_XIR_UNSUPPORTED;
+        }
+        *output=(XrHirInterfaceCall){requirement,m,signature->result};
+        return XR_XIR_OK;
+    }
+    return XR_XIR_BAD_TYPE;
+}
+XR_FUNC XrXirStatus xr_hir_interface_target(const XrXirModule *module,const XrHirInterfaceCall *call,
+    uint32_t implementation,XrXirType actual,XrCompileRequestControl *control,uint32_t *output) {
+    if(!module || !module->declarations || !module->types || !module->functions || !call || !output)
+        return XR_XIR_BAD_STRUCTURE;
+    const XrXirImplementationTable *table=module->declarations->implementations;
+    if(!table || !table->records || implementation>=table->count)return XR_XIR_BAD_STRUCTURE;
+    const XrXirInterfaceTable *interfaces=module->types->interfaces;
+    if(!interfaces || !interfaces->declarations || call->requirement>=interfaces->count)return XR_XIR_BAD_STRUCTURE;
+    const XrXirInterfaceDeclaration *owner=&interfaces->declarations[call->requirement];
+    if(!owner->methods || call->member>=owner->method_count)return XR_XIR_BAD_STRUCTURE;
+    const XrXirTypeNode *signature=xr_xir_callable_signature(module->types,owner->methods[call->member].signature);
+    if(!signature || signature->result!=call->result || signature->parameter_count==UINT32_MAX ||
+        (signature->parameter_count && !signature->parameters))return XR_XIR_BAD_STRUCTURE;
+    const XrXirImplementation *record=&table->records[implementation];
+    const XrXirTypeNode *receiver=xr_xir_type_node(module->types,actual);
+    if(!receiver || !xr_xir_type_is_class(module->types,actual) ||
+        receiver->nominal.declaration!=record->nominal_declaration || record->interface.argument_count ||
+        record->interface.declaration!=call->requirement || !record->bindings)return XR_XIR_BAD_STRUCTURE;
+    for(uint32_t b=0;b<record->binding_count;++b) {
+        XrXirStatus status=collection_poll(control);
+        if(status!=XR_XIR_OK)return status;
+        const XrXirImplementationBinding *binding=&record->bindings[b];
+        if(binding->requirement.declaration!=call->requirement || binding->requirement.argument_count ||
+            binding->member!=call->member)continue;
+        if(binding->function>=module->function_count)return XR_XIR_BAD_STRUCTURE;
+        const XrXirFunction *function=&module->functions[binding->function];
+        if(function->parameter_count!=signature->parameter_count+1 || !function->parameters ||
+            function->parameters[0]!=actual || function->result!=call->result ||
+            function->consume_parameter_count)return XR_XIR_BAD_STRUCTURE;
+        for(uint32_t p=0;p<signature->parameter_count;++p) {
+            if((status=collection_poll(control))!=XR_XIR_OK)return status;
+            XrXirCallableParameter formal=signature->parameters[p];
+            if(formal.mode!=XR_PARAM_READ || formal.type!=function->parameters[p+1] ||
+                xr_xir_function_parameter_escaping(function,p+1) || xr_xir_type_is_cell(module->types,formal.type))
+                return XR_XIR_BAD_STRUCTURE;
+        }
+        *output=binding->function;
+        return XR_XIR_OK;
+    }
+    return XR_XIR_BAD_STRUCTURE;
 }
 static XrXirStatus collection_error(XrHirCollectionError *out,XrHirCollectionErrorKind kind,
     XrXirType expected,XrXirType actual,uint32_t first,uint32_t second) {

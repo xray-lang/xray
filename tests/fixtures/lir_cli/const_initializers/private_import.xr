@@ -1,0 +1,2 @@
+import "./support/path" as data
+print(data.version + 1)

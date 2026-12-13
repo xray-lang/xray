@@ -5,6 +5,7 @@ class rune {
     toUInt32() -> u32
     // @native-operation RUNE_TO_STRING allocation=may_heap failures=allocation,retain,limit ownership=owned
     toString() -> string
+    // @native-operation RUNE_IS_LETTER allocation=no_heap failures=none ownership=owned
     isLetter() -> bool
     isNumber() -> bool
     isAlphanumeric() -> bool

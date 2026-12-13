@@ -63,6 +63,7 @@ static bool c_record_point(const XrLirInstructionView *v) {
         v->op == XR_LIR_GUARDED_CLASS_SLOT_READ || v->op == XR_LIR_CLASS_FIELD ||
         v->op == XR_LIR_CLASS_ADOPT ||
         v->op == XR_LIR_HOST_FILE_OPEN_WRITE || v->op == XR_LIR_HOST_FILE_CLOSE || v->op == XR_LIR_HOST_FILE_WRITE ||
+        v->op == XR_LIR_HOST_FILE_STANDARD || v->op == XR_LIR_HOST_FILE_FLUSH ||
         v->op == XR_LIR_HOST_PATH_CLASS || v->op == XR_LIR_HOST_FILE_READ || v->op == XR_LIR_HOST_OPTIONAL_STRING_QUERY ||
         v->op == XR_LIR_HOST_TEXT_RESULT || v->op == XR_LIR_HOST_LOAD_AVERAGE || v->op == XR_LIR_HOST_DIRECTORY ||
         v->op == XR_LIR_HOST_PROCESS_SIGNAL || v->op == XR_LIR_HOST_EXEC_SHELL_SPAWN ||
@@ -105,6 +106,8 @@ static void c_host_file_read_instruction(LirC *c, const XrLirInstructionView *v,
     c_status_leave(c, "    ");
     c_nullable_home_close(c, v->result);
 }
+static void c_checked_owner_open(LirC *);
+static void c_checked_owner_close(LirC *, size_t);
 static void c_host_file_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     c->leave_edge = c_failure_status(c);
     if (v->op == XR_LIR_HOST_PATH_CLASS || v->op == XR_LIR_HOST_FILE_READ) {
@@ -125,10 +128,11 @@ static void c_host_file_instruction(LirC *c, const XrLirInstructionView *v, uint
         c_status_leave(c, "    ");
         return;
     }
-    if (v->op == XR_LIR_HOST_FILE_CLOSE) {
+    if (v->op == XR_LIR_HOST_FILE_CLOSE || v->op == XR_LIR_HOST_FILE_FLUSH) {
         uint32_t type = c->homes->values[v->operands[0]].type;
-        c_format(c, "    v%" PRIu32 " = xrt_native_host_file_close(UINT32_C(%" PRIu64
-            "), &xrl_value_image, UINT32_C(%" PRIu32 "), ", v->result, v->bits, type);
+        c_format(c, "    v%" PRIu32 " = xrt_native_host_file_%s(UINT32_C(%" PRIu64
+            "), &xrl_value_image, UINT32_C(%" PRIu32 "), ", v->result,
+            v->op == XR_LIR_HOST_FILE_CLOSE ? "close" : "flush", v->bits, type);
         c_value(c, v->operands[0]);
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
         c_status_leave(c, "    ");
@@ -136,6 +140,15 @@ static void c_host_file_instruction(LirC *c, const XrLirInstructionView *v, uint
     }
     c_values_ensure(c, source);
     const XrLirValueHome *home = &c->homes->values[v->result];
+    if (v->op == XR_LIR_HOST_FILE_STANDARD) {
+        c_checked_owner_open(c);
+        c_format(c, "xrt_native_host_file_standard(UINT32_C(%" PRIu64
+            "), &xrl_value_image, UINT32_C(%" PRIu32 "), ", v->bits, home->type);
+        c_value(c, v->operands[0]);
+        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        c_checked_owner_close(c, home->first_owner);
+        return;
+    }
     const XrtValueImage *image = xr_lir_value_image_view(c->value_image);
     const XrtValueImageType *nullable = &image->types[home->type - 1];
     c_nullable_home_open(c);
@@ -171,12 +184,12 @@ static void c_class_array_field(LirC *c, const XrLirInstructionView *v, uint32_t
     uint32_t item = repeat || set ? 2u : 1u;
     XrLirType item_type = edit ? c_value_type(c, v->operands[item]) : XR_LIR_TYPE_INVALID;
     bool string_item = item_type == XR_LIR_STRING;
-    bool value_row = push && (xr_lir_recursive_array_sum_type(c->request->module, item_type) ||
-        xr_lir_class_record_array_element(c->request->module, item_type));
+    bool value_row = (push && xr_lir_recursive_array_sum_type(c->request->module, item_type)) ||
+        ((push || set) && xr_lir_class_record_array_element(c->request->module, item_type));
     bool row_item = push && (value_row || item_type == XR_LIR_ARRAY || xr_lir_class_payload(c->request->module, item_type, NULL));
     if (push) operation = string_item ? "push_string" : row_item ? "push_row" : "push";
     if (repeat) operation = "repeat_bytes";
-    if (set) operation = string_item ? "set_string" : "set_i64";
+    if (set) operation = value_row ? "set_record" : string_item ? "set_string" : "set_i64";
     if (item_type == XR_LIR_F64 && (push || set)) operation = set ? "set_f64" : "push_f64";
     if (read) c_checked_owner_open(c);
     else if (checked) c_text(c, "        xrl_checked_status = ");
@@ -609,6 +622,7 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         return;
     }
     if (v->op == XR_LIR_HOST_FILE_OPEN_WRITE || v->op == XR_LIR_HOST_FILE_CLOSE || v->op == XR_LIR_HOST_FILE_WRITE ||
+        v->op == XR_LIR_HOST_FILE_STANDARD || v->op == XR_LIR_HOST_FILE_FLUSH ||
         v->op == XR_LIR_HOST_PATH_CLASS || v->op == XR_LIR_HOST_FILE_READ) {
         c_host_file_instruction(c, v, source);
         return;

@@ -159,7 +159,7 @@ XRAY_API void xrt_native_array_inline_aggregate_append(XrtPlace,
 XRAY_API void xrt_native_array_json_append(XrtPlace,
     const XrtValueImage *, uint32_t type, const void *row, uint32_t source_id);
 /* Replace one checked index through the same local binding transaction. */
-XRAY_API void xrt_native_array_inline_record_set(XrtPlace,
+XRAY_API void xrt_native_array_inline_aggregate_set(XrtPlace,
     const XrtValueImage *, uint32_t type, int64_t index, const void *row, uint32_t source_id);
 XRAY_API void xrt_native_array_inline_nested_set(XrtPlace,
     const XrtValueImage *, uint32_t type, int64_t index, XrtManagedHeader *item, uint32_t source_id);

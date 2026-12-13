@@ -1,0 +1,14 @@
+enum Status { Ready, Empty }
+final class Reading {
+    Ready: i64
+    init(n: i64) { this.Ready = n }
+}
+fn pick(Status: Reading?) -> i64 {
+    if (Status == null) { return -1 }
+    return Status.Ready
+}
+final class Service {
+    static value<T>(input: T) -> T { return input }
+}
+const method = Service.value<i64>
+print(Status.Ready.ordinal, method(pick(Reading(42))), pick(null))

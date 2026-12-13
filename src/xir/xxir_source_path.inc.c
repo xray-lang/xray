@@ -78,7 +78,8 @@ static bool source_value_place_mode(SourceContext *ctx, AstNode *node, SourceVal
         plan->count > count || ctx->bodies[ctx->function].region_sealed))
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"reference selector plan has no active owner");
     /* An unrebindable class binding still lets its fields change: the identity roots the path. */
-    XrXirType root_type = root ? source_symbol_type(ctx,root) : XR_XIR_UNIT;
+    SourceNarrowing fact=source_symbol_fact(ctx,root);
+    XrXirType root_type=source_refined_type(ctx,root,fact);
     bool narrowed = root && root_type != root->type;
     XrHirBodyBinding binding={0};
     if(root&&!source_hir_binding_receive(ctx,root,&binding))return false;
@@ -96,17 +97,15 @@ static bool source_value_place_mode(SourceContext *ctx, AstNode *node, SourceVal
         if (!source_binding_read(ctx, &saved, &handle)) return false;
         /* A binding narrowed to hold a value roots the path at that value. */
         if (narrowed) {
-            uint32_t prefix=source_fact_depth(ctx,root);
-            for (uint32_t layer=0;layer<prefix;++layer)
+            for (uint32_t layer=0;layer<fact.prefix;++layer)
                 if (!((ctx)->diagnostic.status == XR_XIR_OK) || !source_unwrap_value(ctx,node,handle,&handle)) return false;
-            XrXirType member=source_fact_member(ctx,root);
-            if (member && !source_union_member_value(ctx,handle,member,&handle)) return false;
+            if (fact.member && !source_union_member_value(ctx,handle,fact.member,&handle)) return false;
         }
         if (!source_recipe_record(ctx,(XrXirInstruction){root_action.operation,root_action.type,{handle.id,0},{0},0,{0}},place)) return false;
     } else {
         /* A value root is addressed through its storage cell, which holds the
          * whole union; a member-narrowed value root has no such place. */
-        if (narrowed && source_fact_member(ctx,root))
+        if (narrowed && fact.member)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a place rooted at a narrowed union member is not admitted yet");
         SourceValue cell = {0};
         if (!source_binding_cell(ctx, &saved, &cell) ||

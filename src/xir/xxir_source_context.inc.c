@@ -9,6 +9,11 @@
  * KEY CONCEPT:
  *   Actual receiving maps outlive the temporary checker before storage admission.
  */
+typedef struct SourceReexport {
+    struct SourceReexport *next;
+    AstNode *node;
+    uint32_t *items;
+} SourceReexport;
 typedef struct SourceFunctionValue {
     struct SourceFunctionValue *next;
     SourceName *function, *value;
@@ -126,6 +131,8 @@ typedef struct SourceContext {
     uint32_t **nominal_members, **nominal_variants;
     SourceName **nominal_sources, **nominal_methods;
     uint32_t type_capacity, nominal_capacity;
+    XrHirInterfaceView *interface_values;
+    uint32_t interface_value_first;
     XrXirSlot *slots;
     XrXirSlotFact *slot_facts;
     bool *slot_fact_present;
@@ -139,6 +146,9 @@ typedef struct SourceContext {
     SourceImportedParameterNames **imported_parameter_names;
     uint32_t imported_parameter_owner_count;
     SourceName **names, *locals, *scope;
+    SourceReexport **reexports;
+    XrXirTypeBindings type_bindings[XR_XIR_BIND_FAMILIES];
+    uint32_t type_binding_capacity[XR_XIR_BIND_FAMILIES];
     AstNode *recursive_initializer;
     AstNode *binding_site;
     uint32_t constant_initializer_owner; /* Function ordinal + 1, during a constant-form initializer. */
@@ -204,6 +214,14 @@ typedef struct SourceContext {
     SourceChannelDeclaration channel_constructor, sender, receiver;
     uint32_t iterator_module, iterator_declaration, iterator_members[3];
     uint32_t query_module_capacity, array_module, array_declaration, array_members[XR_NATIVE_OPERATION_COUNT], length_declaration;
-    uint32_t string_module, string_declaration, string_members[5];
+    uint32_t string_module, string_declaration, string_members[5], string_static_members[3];
     SourceDecimalQuery i64_parse, f64_parse, bool_parse;
 } SourceContext;
+static const XrHirInterfaceView *source_interface_value(const SourceContext *ctx,XrXirType type) {
+    if(!ctx->interface_values)return NULL;
+    const XrXirTypeNode *node=xr_xir_type_node(&ctx->types,type);
+    if(!node || node->kind!=XR_XIR_TYPE_NOMINAL || node->nominal.declaration<ctx->interface_value_first ||
+        node->nominal.declaration>=ctx->nominals.count)return NULL;
+    const XrHirInterfaceView *view=&ctx->interface_values[node->nominal.declaration-ctx->interface_value_first];
+    return view->type==type?view:NULL;
+}

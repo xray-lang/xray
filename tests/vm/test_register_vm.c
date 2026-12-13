@@ -580,8 +580,37 @@ static void test_f64_negation(void) {
 
 }
 
+static void test_f32_widening(void) {
+    static const uint64_t vectors[][2] = {
+#define XR_WIDEN(input, expected) {UINT64_C(0x##input),UINT64_C(0x##expected)},
+#include "f32_widen_vectors.def"
+#undef XR_WIDEN
+    };
+    uint32_t code[4];
+    emit(code,0,XR_RBC_F32_TO_F64,0,0,0);
+    immediate(code,1,XR_RBC_SPILL,0,0);
+    immediate(code,2,XR_RBC_RELOAD,1,0);
+    emit(code,3,XR_RBC_RET,1,0,0);
+    XrRbcFunction f = {.code=code,.code_count=4,.register_count=2,.parameter_count=1,.spill_count=1};
+    for (size_t i=0;i<sizeof(vectors)/sizeof(*vectors);++i)
+        CHECK(run_function(f,&vectors[i][0],1)==vectors[i][1]);
+    XrRbcRegisterKind kinds[] = {XR_RBC_BITS,XR_RBC_BITS};
+    f.code_count=2; f.spill_count=0; f.register_kinds=kinds; f.register_kind_count=2;
+    XrRbcModule module = {.functions=&f,.function_count=1};
+    emit(code,0,XR_RBC_F32_TO_F64,1,0,0); emit(code,1,XR_RBC_RET,1,0,0);
+    uint64_t argument = 0;
+    for (unsigned position=0;position<2;++position) {
+        kinds[position]=XR_RBC_STRING;
+        reject_prepare(&module,0,&argument,1);
+        kinds[position]=XR_RBC_BITS;
+    }
+    code[0] |= 1u << 24;
+    reject_prepare(&module,0,&argument,1);
+}
+
 static void test_f64_family(void) {
     const XrRbcOp arithmetic[]={XR_RBC_FADD,XR_RBC_FSUB,XR_RBC_FMUL,XR_RBC_FDIV};
+    const XrRbcOp arithmetic32[]={XR_RBC_F32_ADD,XR_RBC_F32_SUB,XR_RBC_F32_MUL,XR_RBC_F32_DIV};
     const XrRbcOp comparisons[]={XR_RBC_FEQ,XR_RBC_FNE,XR_RBC_FLT,XR_RBC_FLE,XR_RBC_FGT,XR_RBC_FGE};
     const int modes[]={FE_TONEAREST,FE_DOWNWARD,FE_UPWARD,FE_TOWARDZERO};
     fenv_t original;CHECK(fegetenv(&original)==0);
@@ -622,20 +651,23 @@ static void test_f64_family(void) {
 #else
 #define RUNTIME_FLOAT_ENV() (fegetround()==FE_TONEAREST)
 #endif
-    unsigned raw_rows=0;
+    unsigned raw_rows=0,raw_rows32=0;
     for(unsigned i=0;i<sizeof(float_arithmetic_witnesses)/sizeof(*float_arithmetic_witnesses);++i) {
-        if(float_arithmetic_witnesses[i].width!=64)continue;
+        bool single=float_arithmetic_witnesses[i].width==32;
+        const XrRbcOp *ops=single?arithmetic32:arithmetic;
         uint64_t args[]={float_arithmetic_witnesses[i].left,float_arithmetic_witnesses[i].right};
         for(unsigned destination=0;destination<3;++destination) {
-            uint32_t code[2];emit(code,0,arithmetic[float_arithmetic_witnesses[i].operation],destination,0,1);
+            uint32_t code[2];emit(code,0,ops[float_arithmetic_witnesses[i].operation],destination,0,1);
             emit(code,1,XR_RBC_RET,destination,0,0);
             XrRbcFunction f={.code=code,.code_count=2,.register_count=3,.parameter_count=2};
-            CHECK(float_runtime_equal(run_function(f,args,2),float_arithmetic_witnesses[i].expected));
+            uint64_t actual=run_function(f,args,2);
+            CHECK(single?actual==float_arithmetic_witnesses[i].expected:
+                float_runtime_equal(actual,float_arithmetic_witnesses[i].expected));
             CHECK(RUNTIME_FLOAT_ENV());
         }
-        ++raw_rows;
+        if(single)++raw_rows32;else ++raw_rows;
     }
-    CHECK(raw_rows==3216);
+    CHECK(raw_rows==3216 && raw_rows32==3216);
     for(unsigned a=0;a<26;++a)for(unsigned b=0;b<26;++b)for(unsigned p=0;p<6;++p) {
         uint64_t args[]={float_order_witnesses[a].bits,float_order_witnesses[b].bits};
         for(unsigned destination=0;destination<3;++destination) {
@@ -669,6 +701,8 @@ static void test_f64_family(void) {
 
 static void test_float_kinds_and_spills(void) {
     const XrRbcOp ops[]={XR_RBC_FADD,XR_RBC_FSUB,XR_RBC_FMUL,XR_RBC_FDIV,
+        XR_RBC_F32_ADD,XR_RBC_F32_SUB,XR_RBC_F32_MUL,XR_RBC_F32_DIV,
+        XR_RBC_F32_EQ,XR_RBC_F32_NE,XR_RBC_F32_LT,XR_RBC_F32_LE,
         XR_RBC_FEQ,XR_RBC_FNE,XR_RBC_FLT,XR_RBC_FLE,XR_RBC_FGT,XR_RBC_FGE};
     uint32_t code[4],root=XR_RBC_RET0;emit(code,1,XR_RBC_RET,2,0,0);
     XrRbcRegisterKind kinds[]={XR_RBC_BITS,XR_RBC_BITS,XR_RBC_BITS};
@@ -676,7 +710,7 @@ static void test_float_kinds_and_spills(void) {
         {.code=code,.code_count=2,.register_count=3,.parameter_count=2,
          .register_kinds=kinds,.register_kind_count=3}};
     XrRbcModule module={.functions=functions,.function_count=2};
-    for(unsigned op=0;op<10;++op) {
+    for(unsigned op=0;op<sizeof(ops)/sizeof(*ops);++op) {
         emit(code,0,ops[op],2,0,1);
         for(unsigned position=0;position<3;++position) {
             for(unsigned kind=XR_RBC_STRING;kind<=XR_RBC_STRING_CELL;++kind) {
@@ -1703,6 +1737,35 @@ static void test_spill_late_predecessor(void) {
 }
 
 
+static void test_borrowed_class_array_channel_admission(void) {
+    const size_t offset = 0;
+    const XrtValueImageSlot field = {.type=1,.name_length=4};
+    const size_t size = sizeof(XrtManagedHeader *), align = _Alignof(XrtManagedHeader *);
+    XrtValueImageType types[] = {
+        {.kind=XRT_VALUE_SENDER_I64,.size=size,.alignment=align,.owned_count=1},
+        {.kind=XRT_VALUE_RECORD,.size=size,.alignment=align,.owned_count=1,.field_count=1},
+        {.kind=XRT_VALUE_CLASS,.size=size,.alignment=align,.owned_count=1,.element=2},
+        {.kind=XRT_VALUE_ARRAY_INLINE,.size=size,.alignment=align,.owned_count=1,.element=3},
+    };
+    XrtValueImage image = {.types=types,.type_count=4,.slots=&field,.slot_count=1,
+        .names="send",.name_bytes=4,.owned_offsets=&offset,.owned_count=1};
+    const struct XrRbcValueCode *codes[] = {NULL};
+    uint32_t code[1];
+    emit(code, 0, XR_RBC_RET0, 0, 0, 0);
+    const XrRbcFunction function = {.code=code,.code_count=1,.register_count=1};
+    const XrRbcModule module = {.functions=&function,.function_count=1,
+        .borrowed_value_codes=codes,.borrowed_value_code_count=1,.borrowed_value_image=&image};
+    XrtLocationOwner *locations = NULL;
+    CHECK(xrt_locations_create(NULL, 0, &locations) == XRT_LOCATION_OK);
+    CHECK(xr_rbc_module_admit(&module, locations) == XR_RBC_OK);
+    // A local endpoint is valid in a record, but must never escape through a class.
+    types[0].kind = XRT_VALUE_SENDER_ARRAY_U8;
+    CHECK(xr_rbc_module_admit(&module, locations) == XR_RBC_INVALID);
+    image.type_count = 2;
+    CHECK(xr_rbc_module_admit(&module, locations) == XR_RBC_OK);
+    xrt_locations_release(locations);
+}
+
 static void test_module_capabilities(void) {
     XrtValueImageType type = {.kind=XRT_VALUE_I64, .size=8, .alignment=8};
     XrtValueImage values = {.types=&type, .type_count=1};
@@ -1793,6 +1856,7 @@ int main(int argc, char **argv) {
     test_raw_aggregate_types();
     test_raw_nullable_boundaries();
     test_raw_fixed_aggregate_execution();
+    test_borrowed_class_array_channel_admission();
     test_module_capabilities();
     test_float_constant_comparison();
     test_immediates();
@@ -1805,6 +1869,7 @@ int main(int argc, char **argv) {
     test_f64_family();
     test_float_kinds_and_spills();
     test_f64_negation();
+    test_f32_widening();
     test_spill_branches();
     test_spills();
     if (argc == 2 && strcmp(argv[1], "--print") == 0) {

@@ -50,6 +50,23 @@ def json_file(path, data):
 
 
 class ProductGateTests(unittest.TestCase):
+    def test_temporary_creation_host_gates(self):
+        content = (QUEUE.parent / "current_gate_tests.json").read_text(encoding="utf-8")
+        required = {"test_lir_cli_host_temp_directory", "test_lir_cli_host_temp_file", "test_lir_cli_io_path_products"}
+        for system, machine, execution64, supported in (
+                ("linux", "x86_64", True, True), ("linux", "amd64", True, True),
+                ("linux", "arm64", True, True), ("linux", "aarch64", True, True),
+                ("linux", "x86_64", False, False), ("linux", "i686", False, False),
+                ("linux", "riscv64", True, False), ("freebsd", "x86_64", True, False),
+                ("windows", "amd64", True, True), ("macos", "arm64", True, True),
+                ("windows", "x86", False, True), ("macos", "x86_64", False, True)):
+            with self.subTest(system=system, machine=machine, execution64=execution64):
+                names = gate_tests(content, system, machine, execution64)
+                self.assertEqual(required.intersection(names), required if supported else set())
+                shards = [gate_shard(names, i, merge_slice.SAN_SHARDS) for i in range(1, merge_slice.SAN_SHARDS + 1)]
+                for name in required:
+                    self.assertEqual(sum(shard.count(name) for shard in shards), int(supported))
+
     def test_posix_gate_keeps_archived_inventories_readable(self):
         archived = {"common": ["everywhere"], "execution64": [], "native": [],
                     "temporary_directory_hosts": [], "windows": ["windows_only"]}

@@ -11,38 +11,6 @@
  *   Lossy decoding never fails, so it is an ordinary call that returns one owned
  *   string. Replacement of invalid sequences belongs to the leaf, not here.
  */
-static bool source_from_utf8_lossy_receiver(SourceContext *ctx,AstNode *callee) {
-    MemberAccessNode *member=&callee->as.member_access;
-    return member->object && member->object->type==AST_VARIABLE &&
-        source_text_same(ctx,callee,member->object->as.variable.name,"string") &&
-        !source_native_type_shadowed(ctx,"string") && source_text_same(ctx,callee,member->name,"fromUtf8Lossy");
-}
-static bool source_from_utf8_lossy_reference(SourceContext *ctx,AstNode *node,
-    const XrNativeMemberDeclaration *member,XrXirType slice) {
-    if (!source_string_declaration(ctx)) return false;
-    uint32_t declaration=0;
-    for (uint32_t i=0;i<ctx->query.declaration_count;++i) {
-        const XrXirSourceDeclaration *row=&ctx->query.declarations[i];
-        if (row->kind==XR_XIR_SOURCE_MEMBER && row->parent==ctx->string_declaration &&
-            row->native_identity==member->id) {declaration=row->id;break;}
-    }
-    if (!declaration) {
-        SourceName symbol={0};symbol.name=source_owned_text(ctx,member->name);
-        const char *signature=source_owned_text(ctx,member->signature);
-        XrXirSourceType *parameter=source_alloc(ctx,1,sizeof(*parameter));
-        if (!symbol.name || !signature || !parameter) return false;
-        *parameter=(XrXirSourceType){slice,0,true};
-        XrXirSourceRange range={ctx->string_module,(int)member->line,(int)member->column,
-            (int)member->line,(int)(member->column+source_text_size(ctx,member->name))};
-        if (!source_query_declare(ctx,&symbol,XR_XIR_SOURCE_MEMBER,ctx->string_declaration,range)) return false;
-        declaration=symbol.declaration;
-        XrXirSourceDeclaration *row=(XrXirSourceDeclaration *)&ctx->query.declarations[declaration-1];
-        row->native_identity=member->id;row->signature=signature;row->exported=true;
-        row->type=(XrXirSourceType){XR_XIR_STRING,0,true};row->parameters=parameter;row->parameter_count=1;
-    }
-    return source_query_target_token_reference(ctx,node->as.member_access.object,ctx->string_declaration,XR_XIR_SOURCE_READ) &&
-        source_query_target_token_reference(ctx,node,declaration,XR_XIR_SOURCE_CALL);
-}
 static bool source_from_utf8_lossy_call(SourceContext *ctx,AstNode *node,SourceValue *output) {
     CallExprNode *call=&node->as.call_expr;
     const XrNativeCallableDeclaration *native=xr_native_callable_by_id(XR_NATIVE_CALLABLE_STRING_FROM_UTF8_LOSSY);
@@ -71,5 +39,5 @@ static bool source_from_utf8_lossy_call(SourceContext *ctx,AstNode *node,SourceV
         ctx->bodies[target].module=ctx->module;
     }
     return source_recipe_group(ctx,(XrXirInstruction){XR_XIR_CALL,XR_XIR_STRING,{0},{0},target,{0}},&argument,1,output) &&
-        source_from_utf8_lossy_reference(ctx,call->callee,native->member,slice);
+        source_string_static_unary_reference(ctx,call->callee,native->member,slice);
 }

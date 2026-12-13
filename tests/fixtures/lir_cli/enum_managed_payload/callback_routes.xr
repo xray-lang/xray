@@ -1,0 +1,48 @@
+struct Reply { text: string }
+enum Action {
+    Handle { callback: sendable fn(i64) -> i64 },
+    Static { reply: Reply }
+}
+struct Entry {
+    name: string
+    action: Action
+}
+
+fn make() -> Entry {
+    return Entry{name: "handler", action: Action.Handle { callback: fn(x: i64) -> i64 { return x + 2 } }}
+}
+
+fn read(entry: Entry) -> i64 {
+    print(entry.name)
+    return match (entry.action) {
+        Action.Handle { callback } => callback(40),
+        Action.Static { reply } => len(reply.text),
+    }
+}
+
+class Routes {
+    private entries: Array<Entry>
+    init() { this.entries = [] }
+    append(entry: Entry) { this.entries.push(entry) }
+    replace(i: i64, entry: Entry) { this.entries[i] = entry }
+    get(i: i64) -> Entry { return this.entries[i] }
+    snapshot() -> Array<Entry> { return this.entries }
+}
+
+fn run() {
+    const routes = Routes()
+    routes.append(make())
+    const previous = routes.snapshot()
+    routes.append(Entry{name: "static", action: Action.Static {reply: Reply{text: "abcd"}}})
+    print(read(routes.get(1)))
+    print(read(previous[0]))
+    print(read(routes.get(0)))
+    const snapshot = routes.snapshot()
+    routes.replace(0, routes.get(1))
+    print(read(routes.get(0)))
+    print(read(snapshot[0]))
+    routes.replace(1, routes.get(1))
+    routes.replace(1, previous[0])
+    print(read(routes.get(1)))
+}
+run()

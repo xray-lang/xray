@@ -13,18 +13,6 @@ static uint32_t source_scalar_identity(XrXirType type) {
         type==XR_XIR_BOOL ? XR_NATIVE_DECLARATION_BOOLEAN :
         type==XR_XIR_RUNE ? XR_NATIVE_DECLARATION_RUNE : 0;
 }
-static bool source_float_abs(SourceContext *ctx,SourceValue receiver,SourceValue *value) {
-    SourceValue canonical,zero,negative,negated,selected,is_zero;
-    /* A same-width numeric conversion canonicalizes NaNs. Explicitly choosing
-     * positive zero avoids treating -0 as a negative comparison operand. */
-    return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONVERT_NUMBER,XR_XIR_F64,{receiver.id,0},{0},0,{0}},&canonical) &&
-        source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_FLOAT,XR_XIR_F64,{0},{0},0,{0}},&zero) &&
-        source_recipe_record(ctx,(XrXirInstruction){XR_XIR_LT_FLOAT,XR_XIR_BOOL,{canonical.id,zero.id},{0},0,{0}},&negative) &&
-        source_recipe_record(ctx,(XrXirInstruction){XR_XIR_NEG_FLOAT,XR_XIR_F64,{canonical.id,0},{0},0,{0}},&negated) &&
-        source_integer_pick(ctx,negative,negated,canonical,&selected) &&
-        source_recipe_record(ctx,(XrXirInstruction){XR_XIR_EQ_FLOAT,XR_XIR_BOOL,{canonical.id,zero.id},{0},0,{0}},&is_zero) &&
-        source_integer_pick(ctx,is_zero,zero,selected,value);
-}
 static bool source_float_rounding(SourceContext *ctx,SourceValue receiver,
     XrNativeOperation operation,SourceValue *value) {
     SourceValue integral,back,fraction,one,zero,high,low,condition;
@@ -58,37 +46,37 @@ static bool source_scalar_call(SourceContext *ctx,AstNode *node,SourceValue rece
     if (!native || !source_native_admit(ctx,native)) return false;
     CallExprNode *call=&node->as.call_expr;
     const XrNativeMemberDeclaration *member=source_native_member(ctx,native,call->callee->as.member_access.name);
+    bool power=member && member->operation==XR_NATIVE_OPERATION_FLOAT_POW;
     if (!member || !member->is_public || !member->is_method || member->is_static ||
         member->receiver!=XR_NATIVE_RECEIVER_READ || member->operation==XR_NATIVE_OPERATION_NONE ||
-        member->parameter_count || call->type_arg_count || call->default_arg_count)
+        member->parameter_count!=(power ? 1u : 0u) || call->type_arg_count || call->default_arg_count)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"scalar method requires its exact admitted ordinary declaration");
     bool text=member->operation==XR_NATIVE_OPERATION_FLOAT_TO_STRING ||
         member->operation==XR_NATIVE_OPERATION_BOOL_TO_STRING || member->operation==XR_NATIVE_OPERATION_RUNE_TO_STRING;
     if (!text && xr_xir_float_bits(receiver.type) && receiver.type!=XR_XIR_F64)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"floating operation requires the declared f64 receiver");
     if (!source_primitive_member_reference(ctx,call->callee,native,member)) return false;
-    uint32_t supplied;
-    if (!source_native_read_arguments(ctx,node,&(SourceNativeReadInput){.parameters=NULL,.minimum=0,.maximum=0,
-        .values=NULL,.supplied=&supplied,.diagnostic="scalar method requires its exact admitted ordinary declaration",.native_owner=native->id})) return false;
+    uint32_t supplied, arity=member->parameter_count;
+    XrXirType parameter=XR_XIR_F64;
+    SourceValue argument={0};
+    if (!source_native_read_arguments(ctx,node,&(SourceNativeReadInput){.parameters=&parameter,.minimum=arity,.maximum=arity,
+        .values=&argument,.supplied=&supplied,.diagnostic="scalar method requires its exact admitted ordinary declaration",.native_owner=native->id})) return false;
     if (text) return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_TO_STRING,XR_XIR_STRING,{receiver.id,0},{0},0,{0}},value);
     switch (member->operation) {
-    case XR_NATIVE_OPERATION_RUNE_IS_WHITESPACE:
-        if (receiver.type!=XR_XIR_RUNE || native->id!=XR_NATIVE_DECLARATION_RUNE || member->id!=6 ||
+    case XR_NATIVE_OPERATION_RUNE_IS_LETTER:
+    case XR_NATIVE_OPERATION_RUNE_IS_WHITESPACE: {
+        bool letter=member->operation==XR_NATIVE_OPERATION_RUNE_IS_LETTER;
+        if (receiver.type!=XR_XIR_RUNE || native->id!=XR_NATIVE_DECLARATION_RUNE || member->id!=(letter ? 3u : 6u) ||
             member->result!=XR_NATIVE_TERM_BOOL || member->allocation!=XR_NATIVE_ALLOCATION_NO_HEAP ||
             member->ownership!=XR_NATIVE_RESULT_OWNERSHIP_OWNED || strcmp(member->failures,"none"))
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Rune predicate requires its exact ordinary declaration");
-        return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_RUNE_IS_WHITESPACE,XR_XIR_BOOL,
+        return source_recipe_record(ctx,(XrXirInstruction){letter ? XR_XIR_RUNE_IS_LETTER : XR_XIR_RUNE_IS_WHITESPACE,XR_XIR_BOOL,
             {receiver.id,0},{0},0,{0}},value);
+    }
     case XR_NATIVE_OPERATION_RUNE_TO_U32:
         return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_RUNE_TO_INTEGER,XR_XIR_U32,{receiver.id,0},{0},0,{0}},value);
-    case XR_NATIVE_OPERATION_FLOAT_ABS: return source_float_abs(ctx,receiver,value);
-    case XR_NATIVE_OPERATION_FLOAT_SQRT: {
-        const XrNativeIntrinsicDeclaration *intrinsic = xr_native_intrinsic_for_member(native, member);
-        if (!intrinsic || xr_xir_intrinsic(intrinsic->id) != intrinsic)
-            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "f64.sqrt requires its exact intrinsic declaration");
-        return source_recipe_group(ctx, (XrXirInstruction){XR_XIR_CALL_INTRINSIC, XR_XIR_F64,
-            {0}, {0}, intrinsic->id, {0}}, &receiver, 1, value);
-    }
+    case XR_NATIVE_OPERATION_FLOAT_ABS: case XR_NATIVE_OPERATION_FLOAT_SQRT: case XR_NATIVE_OPERATION_FLOAT_POW:
+        return source_f64_math(ctx, node, native, member, member->operation, receiver, power ? &argument : NULL, value);
     case XR_NATIVE_OPERATION_FLOAT_TO_I64:
         return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONVERT_NUMBER,XR_XIR_I64,{receiver.id,0},{0},0,{0}},value);
     case XR_NATIVE_OPERATION_FLOAT_IS_NAN:

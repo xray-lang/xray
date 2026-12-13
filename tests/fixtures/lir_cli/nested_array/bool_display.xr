@@ -1,0 +1,20 @@
+fn display(values: Array<bool>) -> string {
+    return values.toString()
+}
+
+fn exercise() {
+    var flags: Array<bool> = [true, false]
+    const before = copy flags
+    const saved = display(flags)
+    flags[0] = false
+    flags.push(true)
+    print(saved)
+    print(before)
+    print(flags)
+    print(display([]))
+    print("flags=${flags}")
+}
+
+const folded = "${comptime [true, false]}"
+print(folded)
+exercise()

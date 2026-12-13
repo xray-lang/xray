@@ -61,6 +61,38 @@ static bool source_native_read_arguments(SourceContext *ctx,AstNode *node,const 
     *supplied=(uint32_t)syntax.arg_count;
     return true;
 }
+static bool source_native_read_signature(SourceContext *ctx,AstNode *node,XrXirType owner,
+    const XrNativeMemberDeclaration *member,const XrXirType *types,uint32_t count,XrXirType result,
+    const SourceCallDisplayBinding *display) {
+    if(!ctx->call_observations)return true;
+    if(!ctx->calls.count||member->parameter_count!=count)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"native READ call display has no actual declaration");
+    uint32_t selected=ctx->calls.count-1;
+    const XrXirSourceCall *call=&ctx->calls.items[selected];
+    if(call->reference>=ctx->query.reference_count)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"native READ call display reference is missing");
+    uint32_t target=ctx->query.references[call->reference].target;
+    if(!target||target>ctx->query.declaration_count||ctx->query.declarations[target-1].native_identity!=member->id)
+        return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"native READ call display identity diverged");
+    XrXirSourceType *parameters=count?source_alloc(ctx,count,sizeof(*parameters)):NULL;
+    uint32_t *flags=count?source_alloc(ctx,count,sizeof(*flags)):NULL;
+    const char **names=count?source_alloc(ctx,count,sizeof(*names)):NULL;
+    uint32_t *modes=count?source_alloc(ctx,count,sizeof(*modes)):NULL;
+    if(count&&(!parameters||!flags||!names||!modes))return false;
+    for(uint32_t p=0;p<count;++p) {
+        if(!source_request_poll(ctx,node))return false;
+        parameters[p]=source_query_type(ctx,types[p]);
+        flags[p]=(member->parameters[p].optional?XR_XIR_SOURCE_CALL_OPTIONAL:0)|
+            (member->parameters[p].variadic?XR_XIR_SOURCE_CALL_VARIADIC:0);
+        names[p]=source_owned_text(ctx,member->parameters[p].name);if(!names[p])return false;
+        modes[p]=XR_PARAM_READ;
+    }
+    XrXirSourceDeclaration *declaration=(XrXirSourceDeclaration *)&ctx->query.declarations[target-1];
+    declaration->parameter_names=names;declaration->parameter_modes=modes;
+    XrXirSourceCall *observed=(XrXirSourceCall *)&ctx->calls.items[selected];
+    observed->signature=(XrXirSourceCallSignature){.parameters=parameters,.parameter_count=count,
+        .result=source_query_type(ctx,result),.known=true,.owner_type=source_query_type(ctx,owner),.parameter_flags=flags};
+    observed->argument_formals=display->argument_formals;observed->argument_count=display->argument_count;
+    observed->argument_binding_known=display->argument_binding_known;return true;
+}
 typedef struct SourceNativeVariadicReadInput {
     XrXirType parameter;
     uint32_t native_owner;

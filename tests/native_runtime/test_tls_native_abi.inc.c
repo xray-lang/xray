@@ -98,7 +98,8 @@ static void verify_tls_reservation(XrtManagedRoot *root, XrtManagedFrame *frame,
     XrtManagedFrame *parked = NULL;
     CHECK(xrt_native_task_park_captures(root, frame, &parked, &captures) == XRT_MANAGED_OK && parked == frame);
     XrtManagedFrameLocations resumed = {0};
-    CHECK(xrt_managed_frame_resume(root, &parked, &resumed) == XRT_MANAGED_OK && !parked && resumed.frame == frame);
+    xrt_managed_frame_resume(root, &parked, &resumed);
+    CHECK(!parked && resumed.frame == frame);
     for (size_t i = 0; i < captures.managed_count; ++i) {
         xrt_managed_drop(inputs[i].next);
         CHECK(atomic_load_explicit(&inputs[i].next->references, memory_order_relaxed) == before[i]);

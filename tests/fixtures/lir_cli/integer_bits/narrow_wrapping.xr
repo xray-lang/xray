@@ -1,0 +1,11 @@
+fn tiny(a: i8, b: i8) { print(a + b, a - b, a * b) }
+fn small(a: i16, b: i16) { print(a + b, a - b, a * b) }
+fn word(a: i32, b: i32) { print(a + b, a - b, a * b) }
+fn half(a: u16, b: u16) { print(a + b, a - b, a * b) }
+fn mixed(a: i8, b: i16) -> i64 { return a + b }
+tiny(127, 2)
+small(-32768, 1)
+word(2147483647, 2)
+half(65535, 65535)
+half(60000, 60000)
+print(mixed(127, 32767), mixed(-128, -32768))

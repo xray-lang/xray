@@ -1,0 +1,2 @@
+fn convert(x: i64) -> f32 { return x }
+print(convert(1))

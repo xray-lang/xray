@@ -1,0 +1,45 @@
+enum Action {
+    Handle { callback: sendable fn(i64) -> i64 },
+    Constant { value: i64 }
+}
+
+fn apply(a: Action, x: i64) -> i64 {
+    return match (a) {
+        Action.Handle { callback } => callback(x),
+        Action.Constant { value } => value,
+    }
+}
+
+fn store(handler: escaping sendable fn(i64) -> i64) -> Action {
+    return Action.Handle { callback: handler }
+}
+
+fn weaker(handler: escaping nosuspend sendable fn(i64) -> i64) -> Action {
+    const alias = handler
+    return Action.Handle { callback: alias }
+}
+
+fn direct() -> Action {
+    return Action.Handle { callback: fn(x: i64) -> i64 { return x * 2 } }
+}
+
+fn repack(a: Action) -> Action {
+    return match (a) {
+        Action.Handle { callback } => Action.Handle { callback: callback },
+        Action.Constant { value } => Action.Constant { value: value },
+    }
+}
+
+fn example(n: i64) {
+    const initial = store(fn(x: i64) -> i64 { return x + n })
+    const copyOfInitial = repack(initial)
+    print(apply(initial, 41))
+    print(apply(Action.Constant { value: 9 }, 1))
+    print(apply(copyOfInitial, 6))
+    print(apply(weaker(fn(x: i64) -> i64 { return x - n }), 10))
+    print(apply(direct(), 27))
+    for (var i = 0; i < 3; i++) {
+        print(apply(repack(copyOfInitial), i))
+    }
+}
+example(1)

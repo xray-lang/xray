@@ -357,15 +357,16 @@ typedef struct SourceCallArgumentCompletion {
     XrXirInferenceState *state;
 } SourceCallArgumentCompletion;
 
-static bool source_call_open_callback_context(SourceContext *ctx,AstNode *literal,
+static bool source_call_open_callback_context(SourceContext *ctx,AstNode *argument,
     XrXirInferenceState *state,XrXirType formal,SourceExpectedType *output) {
-    while (literal && literal->type==AST_GROUPING) literal=literal->as.grouping;
-    if (!literal || literal->type!=AST_FUNCTION_EXPR) return true;
+    while (argument && argument->type==AST_GROUPING) argument=argument->as.grouping;
+    if (!argument || (argument->type!=AST_FUNCTION_EXPR && argument->type!=AST_VARIABLE &&
+        argument->type!=AST_FUNCTION_REF)) return true;
     const XrXirTypeNode *callable=xr_xir_callable_signature(&ctx->types,formal);
     if (!callable || (callable->flags & (XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_REST))) return true;
 
-    /* Keep the declared inputs and error bound. The closure body supplies its
-     * own result before the completed callable is observed by inference. */
+    /* Keep the declared inputs and error bound. A closure or named function
+     * supplies its own result without losing its argument identity. */
     XrXirTypeNode header=*callable;
     header.result=XR_XIR_UNIT;
     XrXirType header_type;
@@ -373,7 +374,7 @@ static bool source_call_open_callback_context(SourceContext *ctx,AstNode *litera
     XrXirInferenceKnown known={0};
     XrXirStatus status=xr_xir_compile_inference_expected_known(state,&ctx->types,header_type,&known);
     if (status!=XR_XIR_OK)
-        return source_fail(ctx,literal,status,"callback inference context is invalid");
+        return source_fail(ctx,argument,status,"callback inference context is invalid");
     if (!known.known) return true;
     SourceSubstitution partial={known.arguments,known.argument_count};
     if (!source_substitute(ctx,&partial,header_type,0,&header_type)) return false;

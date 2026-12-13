@@ -1,0 +1,26 @@
+final class Offset implements Sendable {
+    const amount: i64
+    init(amount: i64) { this.amount = amount }
+}
+
+enum Action {
+    Handle { callback: sendable fn(i64) -> i64 },
+    Constant { value: i64 }
+}
+
+class Registry {
+    private entries: Array<Action>
+    init() { this.entries = [] }
+    add(callback: escaping sendable fn(i64) -> i64) {
+        this.entries.push(Action.Handle { callback: callback })
+    }
+}
+
+fn register(registry: Registry, amount: i64) {
+    const offset = Offset(amount)
+    registry.add(fn(value: i64) -> i64 { return value + offset.amount })
+}
+
+var registry = Registry()
+registry.add(fn(value: i64) -> i64 { return value + 1 })
+register(registry, 41)

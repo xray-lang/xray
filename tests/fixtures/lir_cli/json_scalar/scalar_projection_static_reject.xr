@@ -1,0 +1,1 @@
+fn read(value: string) -> string? { return value as string? }

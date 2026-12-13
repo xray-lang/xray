@@ -115,7 +115,9 @@ XRAY_API XrtManagedStatus xrt_managed_frame_park(XrtManagedRoot *, XrtManagedFra
 typedef struct XrtManagedFrameCapture { XrtManagedHeader *previous, *next; } XrtManagedFrameCapture;
 XRAY_API XrtManagedStatus xrt_managed_frame_park_captures(XrtManagedRoot *, XrtManagedFrame *,
     XrtManagedFrame **empty, const XrtManagedFrameCapture *, size_t);
-XRAY_API XrtManagedStatus xrt_managed_frame_resume(XrtManagedRoot *, XrtManagedFrame **owned,
+/* Attaching a detached frame only relinks its existing storage. All live
+ * homes are available before any dependency failure reaches cleanup. */
+XRAY_API void xrt_managed_frame_resume(XrtManagedRoot *, XrtManagedFrame **owned,
     XrtManagedFrameLocations *empty);
 XRAY_API XrtManagedStatus xrt_managed_frame_discard(XrtManagedFrame **owned);
 /* The borrowed slab lives exactly as long as the active frame. Scalar bytes may

@@ -1,0 +1,11 @@
+fn show(a: i8, b: i16, c: i32, d: u16, e: u32) {
+    print(a, b, c, d, e)
+    print("a=${a},b=${b},c=${c},d=${d},e=${e}")
+    print(a.toString(), d.toString())
+    var text = "values "
+    text += "${a}"
+    text += " "
+    text += "${d}"
+    print(text)
+}
+show(-128, -32768, -2147483648, 65535, 4294967295)

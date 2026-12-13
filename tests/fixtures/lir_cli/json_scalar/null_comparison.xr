@@ -1,0 +1,41 @@
+var calls = 0
+
+fn observe(value: JSON.Value) -> JSON.Value {
+    calls += 1
+    return value
+}
+
+fn probe(value: JSON.Value) -> bool {
+    return value == null
+}
+
+fn inspect(value: JSON.Value) {
+    print(probe(value), value != (null), (null) == value, null != value)
+}
+
+fn checkLayer(value: JSON.Value?) {
+    if (value == null) {
+        print("missing")
+    } else {
+        print("present", value! == null)
+    }
+}
+
+fn verify() {
+    const present: JSON.Value = null
+    inspect(present)
+    inspect(false)
+    inspect(0)
+    inspect("")
+    inspect(try! JSON.parseValue("[null]"))
+    inspect(try! JSON.parseValue("{}"))
+    checkLayer(null)
+    checkLayer(present)
+    checkLayer(JSON.value(1))
+    const left = null != observe(present)
+    const right = observe(1) != null
+    print(left, right, calls)
+    print(comptime probe(null), comptime probe(false))
+}
+
+verify()

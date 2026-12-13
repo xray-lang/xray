@@ -1,0 +1,15 @@
+fn take(value: i64?) -> i64 { return value ?? -1 }
+fn negate(value: i64?) -> i64 { return -(value ?? 99) }
+fn read(value: i64?, cb: fn(i64?) -> i64) -> i64 { return cb(value) }
+
+fn inspect(a: i64?, left: fn(i64?) -> i64, b: i64?, keep: bool, right: fn(i64?) -> i64) {
+    if (keep) {
+        print(read(a, left), read(b, right))
+    } else {
+        print(read(a, right), read(b, left))
+    }
+}
+
+print(read(0, take), read(null, take))
+inspect(42, take, null, true, negate)
+inspect(42, take, null, false, negate)

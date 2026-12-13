@@ -123,6 +123,10 @@ def main():
     cases['computed'] = (b'fn q(n:i64,d:i64)->i64{return n/(d+2)}\nfn r(n:i64,flag:bool)->i64{return n%(flag?3:7)}\nprint(q(8,1))\nprint(r(8,true))\nprint(r(8,false))\n', b'2\n2\n1\n', 0)
     cases['direct-zero'] = (b'fn q(n:i64)->i64{return n/0}\nprint(1)\nprint(q(8))\nprint(99)\n', b'1\n', 420)
     cases['module-zero'] = (b'const divisor=0\nfn r(n:i64)->i64{return n%divisor}\nprint(1)\nprint(r(8))\nprint(99)\n', b'1\n', 421)
+    # Check both source locations after widening, including a discarded result.
+    narrow = Path(args.source_root) / 'tests/fixtures/lir_cli/integer_bits'
+    for name, code in [('narrow_divzero', 420), ('narrow_remzero', 421)]:
+        cases[name] = ((narrow / (name + '.xr')).read_bytes(), b'before\n', code)
     rows = []
     for name, (program, expected, panic) in cases.items():
         source = root / (name + '.xr')

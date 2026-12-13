@@ -1,0 +1,2 @@
+fn convert(n: i64) -> i8 { return n }
+print(convert(12))

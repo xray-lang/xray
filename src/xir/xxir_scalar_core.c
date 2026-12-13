@@ -129,9 +129,10 @@ static XrXirRunStatus core_integer_step(XirScalarCoreRun *run, uint32_t *cursor)
         }
         break;
     }
-    case XR_XIR_RUNE_IS_WHITESPACE: {
-        XrXirRunStatus status=xr_xir_rune_is_whitespace(
-            xr_xir_scalar_load(run->frame,run->layout->offsets[op->args[0]]),&value);
+    case XR_XIR_RUNE_IS_LETTER: case XR_XIR_RUNE_IS_WHITESPACE: {
+        int64_t payload=xr_xir_scalar_load(run->frame,run->layout->offsets[op->args[0]]);
+        XrXirRunStatus status=op->op==XR_XIR_RUNE_IS_LETTER ?
+            xr_xir_rune_is_letter(payload,&value) : xr_xir_rune_is_whitespace(payload,&value);
         if (status!=XR_XIR_RUN_OK) return status;
         break;
     }
@@ -166,7 +167,7 @@ XR_FUNC XrXirRunStatus xir_scalar_core_step(XirScalarCoreRun *run,uint32_t *curs
     if (arithmetic_operation(op->op)>=0 || (op->op==XR_XIR_EQ_INT || op->op==XR_XIR_NE_INT || op->op==XR_XIR_LT_INT ||
         op->op==XR_XIR_LE_INT || op->op==XR_XIR_GT_INT || op->op==XR_XIR_GE_INT) ||
         op->op==XR_XIR_CONVERT_NUMBER || op->op==XR_XIR_RUNE_TO_INTEGER || op->op==XR_XIR_INTEGER_TO_RUNE ||
-        op->op==XR_XIR_RUNE_IS_WHITESPACE)
+        op->op==XR_XIR_RUNE_IS_LETTER || op->op==XR_XIR_RUNE_IS_WHITESPACE)
         return core_integer_step(run,cursor);
     if (op->op==XR_XIR_JUMP || op->op==XR_XIR_BRANCH) {
         uint32_t edge=op->op==XR_XIR_BRANCH && !xr_xir_scalar_load(run->frame,run->layout->offsets[op->args[0]]) ? 1u:0u;

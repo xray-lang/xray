@@ -28,10 +28,15 @@
     "stdout": "1.25\n",
     "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:7:1-7:1\n"
   },
+  "record_bounds": {
+    "exit": 1,
+    "stdout": "before\n",
+    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:7:1-7:1\n"
+  },
   "readonly": {
     "source_error": ":6:8: error: field access is not permitted"
   },
   "unadmitted_byte": {
-    "lowering_error": ":6:1: indexed assignment requires a writable Class Array<i64>, Array<f64> or Array<string> field is not supported by LIR lowering yet"
+    "lowering_error": ":6:1: indexed assignment requires a writable Class array of i64, f64, string or supported records is not supported by LIR lowering yet"
   }
 }

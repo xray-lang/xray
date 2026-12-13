@@ -1,0 +1,34 @@
+enum Status { OK, Missing, Error }
+enum Result { Empty, Text { value: string } }
+
+fn label(s: Status) -> string {
+    return match (s) {
+        Status.OK, Status.Missing => "known",
+        Status.Error => "error",
+        _ => "unknown",
+    }
+}
+
+fn body(r: Result) -> string {
+    return match (r) {
+        Result.Empty => "empty",
+        Result.Text { value } => value,
+        _ => "unknown",
+    }
+}
+
+fn guarded(s: Status) -> string {
+    return match (s) {
+        Status.OK => "ok",
+        Status.Missing => "missing",
+        Status.Error if (false) => "hidden",
+        _ => "fallback",
+    }
+}
+
+print(label(Status.OK))
+print(label(Status.Missing))
+print(label(Status.Error))
+print(body(Result.Empty))
+print(body(Result.Text { value: "hello" }))
+print(guarded(Status.Error))

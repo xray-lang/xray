@@ -1,0 +1,46 @@
+var calls = 0
+
+@derive(JSON)
+class Animal {
+    age: i64
+    init(age: i64) {
+        calls = calls * 10 + age
+        this.age = age
+    }
+}
+
+struct Entry { pet: Animal }
+struct Batch { items: Map<string, Entry>; tail: i64 }
+
+fn parse(text: string) throws(JSON.ParseError) -> Batch {
+    return JSON.parse<Batch>(text)
+}
+
+fn reject(text: string) {
+    try {
+        const result = parse(text)
+        print(result.tail)
+        assert(false)
+    } catch (error: JSON.ParseError) {
+        assertEqual(error, JSON.ParseError.TypeMismatch)
+    }
+}
+
+fn verify() {
+    const badRow = "{\"items\":{\"z\":{\"pet\":{\"age\":3}},\"a\":{\"pet\":{\"age\":false}}},\"tail\":1}"
+    const badTail = "{\"items\":{\"x\":{\"pet\":{\"age\":4}}},\"tail\":false}"
+    reject(badRow)
+    reject(badTail)
+    assert(JSON.decode<Batch>(try! JSON.parseValue(badTail)) == null)
+    print(calls)
+    const saved = try! parse("{\"items\":{\"z\":{\"pet\":{\"age\":5}},\"a\":{\"pet\":{\"age\":6}}},\"tail\":7}")
+    print(saved.items["z"].pet.age, saved.items["a"].pet.age, calls)
+    const parts = JSON.parseWithRest<Batch>("{\"items\":{\"b\":{\"pet\":{\"age\":7}}},\"rest\":false,\"tail\":1}")
+    print(parts.value.items["b"].pet.age, parts.rest.keys()[0], calls)
+    const doc = try! JSON.parseValue("{\"items\":{\"x\":{\"pet\":{\"age\":8}}},\"tail\":1}")
+    const decoded = JSON.decode<Batch>(doc)!
+    reject(badTail)
+    print(decoded.items["x"].pet.age, saved.items["z"].pet.age, calls)
+}
+
+verify()

@@ -1,0 +1,25 @@
+fn choose(a: i64?, keep: bool, b: i64?, n: i64) -> i64 {
+    if (keep) { return (a ?? 0) + n }
+    return (b ?? 1) + n
+}
+
+fn call(cb: fn(i64?, bool, i64?, i64) -> i64, x: i64?) {
+    print(cb(x, true, null, 11), cb(null, false, x, -9))
+}
+
+fn byte(v: u8?, fallback: u8) -> u8 { return v ?? fallback }
+fn bytesOf(cb: fn(u8?, u8) -> u8) { print(cb(0, 255), cb(null, 255)) }
+
+fn selectValue(keep: bool, x: f64?, fallback: f64) -> f64? {
+    if (keep) { return x }
+    return fallback
+}
+
+fn selectWith(cb: fn(bool, f64?, f64) -> f64?) {
+    print(cb(true, -2.5, 1.25) ?? -1.0, cb(false, null, 1.25) ?? -1.0)
+}
+
+call(choose, 42)
+call(choose, null)
+bytesOf(byte)
+selectWith(selectValue)

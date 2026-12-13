@@ -20,6 +20,11 @@
     "stdout": "true\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\nfalse\ntrue\nfalse\ntrue\ntrue\nfalse\nfalse\ntrue\nfalse\ntrue\n2\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\nfalse\n",
     "stderr": ""
   },
+  "optional_f32_equality": {
+    "exit": 0,
+    "stdout": "true false\nfalse true\nfalse true\ntrue false\nfalse true\ntrue false\nfalse true\nfalse true\n2 true\n",
+    "stderr": ""
+  },
   "reject_optional_scalar_equality": {
     "source_error": ":2:17: error: equality requires the same declared operand type"
   }

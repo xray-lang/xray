@@ -124,8 +124,10 @@ typedef struct LirC {
     uint8_t *owner_local;
     XrLirSource source;
     uint32_t location_count, location_cursor;
-    bool runtime, runtime_header, f64, state, arrays, views, displays, tuple_displays, json_displays, maps, sets, i64_refs;
-    bool string_values, inline_values, callables, cells, binding_forwarding;
+    bool runtime, runtime_header, f64, f32, f32_arithmetic, f32_narrow;
+    bool sum_projection;
+    bool state, arrays, views, displays, tuple_displays, json_displays, maps, sets, i64_refs;
+    bool string_values, inline_values, callables, guarded_predicate, cells, binding_forwarding;
     bool recovery_sets; /* the module has a panic handler */
     /* The failure status a drive or a step call jumped to on a failure,
      * whose FAIL_BR places the label; 0 when none is pending. */
@@ -197,6 +199,8 @@ static void c_values_json_host_result(LirC *);
 static void c_root_unpin(LirC *);
 static bool c_values_edge(LirC *, const XrLirEdgeView *, uint32_t, uint32_t, uint32_t);
 static void c_values_ensure(LirC *, uint32_t);
+static void c_runtime_open(LirC *c);
+static void c_runtime_close(LirC *c);
 static void c_frame_owner(LirC *, size_t);
 static void c_frame_owner_clear(LirC *, const char *, size_t);
 static void c_frame_home_store(LirC *, size_t);
@@ -573,6 +577,7 @@ static bool c_scalar(LirC *c, XrLirType type) {
     if (!c_type(c, type))
         c_error(c, XR_LIR_C_UNSUPPORTED, "C backend requires integer, bool, unit, f64 transport or data pointer types");
     c->f64 |= type == XR_LIR_F64;
+    c->f32 |= type == XR_LIR_F32;
     c->string_values |= type == XR_LIR_STRING || type == XR_LIR_STRING_CELL || type == XR_LIR_STRING_REF;
     c->state |= type == XR_LIR_STATE || type == XR_LIR_STATE_REF;
     c->arrays |= type == XR_LIR_ARRAY || type == XR_LIR_ARRAY_CELL || type == XR_LIR_ARRAY_REF;
@@ -683,7 +688,7 @@ static void c_integer(LirC *c, const XrLirInstructionView *v);
 #include "xlir_c_set.inc.c"
 #include "xlir_c_record.inc.c"
 static bool c_sum_point(const XrLirInstructionView *);
-static bool c_sum_rune_point(LirC *, const XrLirInstructionView *);
+static bool c_sum_location_point(LirC *, const XrLirInstructionView *);
 static void c_sum_instruction(LirC *, const XrLirInstructionView *, uint32_t);
 static bool c_owner_locals(LirC *);
 static bool c_strict_utf8_function(const LirC *c, uint32_t id) {
@@ -756,6 +761,7 @@ static void c_prepare_divisors(LirC *c) {
 static bool c_arithmetic_point(const LirC *c, const XrLirInstructionView *v) {
     return v->op == XR_LIR_ARITHMETIC_PANIC || v->op == XR_LIR_FTOI ||
         v->op == XR_LIR_RUNE_FROM_I64 || v->op == XR_LIR_RUNE_IS_WHITESPACE ||
+        v->op == XR_LIR_RUNE_IS_LETTER ||
         ((v->op == XR_LIR_DIV || v->op == XR_LIR_REM) &&
         c->fixed_divisors && !c->fixed_divisors[v->operands[1]]);
 }
@@ -806,18 +812,17 @@ static void c_nullable_destination(LirC *c, uint32_t value, uint32_t site) {
         home->temporary_offset + optional->nullable_payload, site);
 }
 
-static void c_task_nullable_destination(LirC *c, uint32_t value, bool borrowed, bool class_result, uint32_t site) {
-    c_text(c, borrowed ? ", true" : ", false");
-    if (class_result) c_format(c, ", &xrl_value_image, %u", c->homes->values[value].type);
-    c_nullable_destination(c, value, site);
-}
-
-/* Closes a receive opened with c_nullable_home_open; the producer returns the
- * byte Array or NULL for None. */
-static void c_task_nullable_bytes_destination(LirC *c, uint32_t value, bool borrowed, uint32_t site) {
-    c_format(c, borrowed ? ", true, %u);\n" : ", false, %u);\n", site);
-    c_status_leave(c, "      ");
-    c_nullable_home_close(c, value);
+/* A result is installed only after the receive (and any consuming await)
+ * has succeeded. Class results also validate the previous backing. */
+static void c_task_nullable_receive(LirC *c, uint32_t value, const char *receive, const char *result,
+    bool borrowed, bool class_result, uint32_t site) {
+    c_nullable_home_open(c);
+    c_format(c, "%s(%s, %s", receive, result, borrowed ? "true" : "false");
+    if (class_result) {
+        c_format(c, ", &xrl_value_image, %u, *", c->homes->values[value].type);
+        c_frame_owner(c, c->homes->values[value].first_owner);
+    }
+    c_format(c, ", %u);\n", site);
 }
 #include "../xir/xxir_prelude_identity.h"
 static bool c_test_deadline_guard(const LirC *c, const XrLirInstructionView *v) {
@@ -827,8 +832,6 @@ static bool c_test_deadline_guard(const LirC *c, const XrLirInstructionView *v) 
     return !body->test_deadline_guarded || xr_lir_test_deadline_guard(v->op, v->bits);
 }
 
-static void c_runtime_open(LirC *c);
-static void c_runtime_close(LirC *c);
 #include "xlir_c_tasks.inc.c"
 static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     if (xr_lir_test_deadline_guard(v->op, v->bits) && !c_test_deadline_guard(c, v)) {
@@ -903,7 +906,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         }
         (void)c_callable_admit(c,v); return;
     }
-    if (c_callable_type(c,v->type,NULL) && v->op != XR_LIR_CALL && v->op != XR_LIR_STATE_READ) {
+    if (c_callable_type(c,v->type,NULL) && v->op != XR_LIR_CALL && v->op != XR_LIR_STATE_READ &&
+        v->op != XR_LIR_SUM_GET) {
         c_error(c,XR_LIR_C_UNSUPPORTED,"callable result requires owned environment transport"); return;
     }
     uint32_t string_role = xr_lir_string_role(c->request->module, v);
@@ -944,7 +948,10 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         return;
     }
     if (c_sum_point(v)) {
-        if (c_sum_rune_point(c, v)) {
+        /* A tag check can call the managed failure helper even for a
+         * scalar-only union whose projection needs no source location. */
+        c->sum_projection |= v->op == XR_LIR_SUM_GET || v->op == XR_LIR_SUM_TAKE;
+        if (c_sum_location_point(c, v)) {
             c->runtime = true;
             if (c_located(&v->source)) {
                 if (c->location_count == UINT32_MAX)
@@ -1073,6 +1080,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             break;
         case XR_LIR_RUNE_ORDINAL:
             break;
+        case XR_LIR_RUNE_IS_LETTER:
         case XR_LIR_RUNE_IS_WHITESPACE:
         case XR_LIR_RUNE_FROM_I64:
             c->runtime = true;
@@ -1110,34 +1118,38 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             }
             break;
         case XR_LIR_FNEG:
-            if (v->type != XR_LIR_F64)
-                c_error(c, XR_LIR_C_UNSUPPORTED, "floating negation requires f64");
+            if (v->type == XR_LIR_F32)
+                c->f32_arithmetic = true;
+            else if (v->type != XR_LIR_F64)
+                c_error(c, XR_LIR_C_UNSUPPORTED, "floating negation requires f32 or f64");
             break;
-        case XR_LIR_ITOF: case XR_LIR_FTOI: {
-            bool to_float = v->op == XR_LIR_ITOF;
-            XrLirType result_type = to_float ? XR_LIR_F64 : XR_LIR_I64;
-            XrLirType operand_type = to_float ? XR_LIR_I64 : XR_LIR_F64;
-            if (v->type != result_type || c_value_type(c, v->operands[0]) != operand_type) {
+        case XR_LIR_FCAST:
+            if (v->type == c_value_type(c, v->operands[0]))
+                c_error(c, XR_LIR_C_UNSUPPORTED, "operation has no admitted portable C implementation");
+            else if (v->type == XR_LIR_F32)
+                c->f32_narrow = true;
+            break;
+        case XR_LIR_ITOF:
+            /* Every verified integer fits the exponent range of either target. */
+            break;
+        case XR_LIR_FTOI:
+            if (v->type != XR_LIR_I64 || c_value_type(c, v->operands[0]) != XR_LIR_F64) {
                 c_error(c, XR_LIR_C_UNSUPPORTED, "numeric conversion requires signed64 and binary64");
                 break;
             }
-            if (!to_float) {
-                c->runtime_header = true;
-                c->runtime = true;
-                if (c_located(&v->source)) {
-                    if (c->location_count == UINT32_MAX)
-                        c_error(c, XR_LIR_C_OVERFLOW, "source location count exceeds 32 bits");
-                    else ++c->location_count;
-                }
+            c->runtime_header = true;
+            c->runtime = true;
+            if (c_located(&v->source)) {
+                if (c->location_count == UINT32_MAX)
+                    c_error(c, XR_LIR_C_OVERFLOW, "source location count exceeds 32 bits");
+                else ++c->location_count;
             }
             break;
-        }
         case XR_LIR_FADD: case XR_LIR_FSUB: case XR_LIR_FMUL: case XR_LIR_FDIV:
         case XR_LIR_FCMP:
-            if (c_value_type(c,v->operands[0]) != XR_LIR_F64 ||
-                c_value_type(c,v->operands[1]) != XR_LIR_F64)
-                c_error(c,XR_LIR_C_UNSUPPORTED,"floating operation requires f64 operands");
-            else if (!c->export_symbol)
+            if (v->type == XR_LIR_F32)
+                c->f32_arithmetic = true;
+            if (!c->export_symbol)
                 c->runtime = true;
             break;
         case XR_LIR_HOST_ONCE_GATE:
@@ -1599,7 +1611,7 @@ static void c_locations(LirC *c) {
                 xr_lir_instruction_view(c->request->module, block, i, &v);
                 if ((!xr_lir_atomic_op(v.op) && v.op != XR_LIR_HOST_ONCE_GATE && (v.op < XR_LIR_CHANNEL_NEW || v.op > XR_LIR_CHANNEL_CLOSE) && !xr_lir_channel_stream(v.op) && !xr_lir_checked_managed(v.op) && !c_task_points(v.op) && !xr_lir_generator_op(v.op) && !c_task_call_site(c, &v) && !c_runtime_call(c, &v) && !c_string_point(c, &v) && !c_cell_point(c,&v) && !c_callable_point(c,&v) && !c_state_point(&v) && !c_array_point(c, &v) && !c_map_point(c, &v) && !c_set_point(c,&v) && !c_record_point(&v) && !c_view_point(c, &v) &&
                      !c_nullable_managed_point(c, &v) && !c_class_ref_point(c, &v) &&
-                     !c_arithmetic_point(c, &v) && !c_sum_rune_point(c, &v) && !xr_lir_buffer_pointer_op(v.op) &&
+                     !c_arithmetic_point(c, &v) && !c_sum_location_point(c, &v) && !xr_lir_buffer_pointer_op(v.op) &&
                      v.op != XR_LIR_FIXED_ARRAY_GET && v.op != XR_LIR_FIXED_ARRAY_UPDATE && v.op != XR_LIR_NULLABLE_UNWRAP &&
                      v.op != XR_LIR_PANIC_ERROR && !xr_lir_parallel_op(v.op)) || !c_located(&v.source))
                     continue;
@@ -2085,9 +2097,9 @@ static void c_shift(LirC *c, const XrLirInstructionView *v) {
 }
 
 static void c_fneg(LirC *c, const XrLirInstructionView *v) {
-    c_format(c, "    v%" PRIu32 " = -", v->result);
+    c_format(c, "    v%" PRIu32 " = %s-", v->result, v->type == XR_LIR_F32 ? "xrl_canonical_f32(" : "");
     c_value(c, v->operands[0]);
-    c_text(c, ";\n");
+    c_text(c, v->type == XR_LIR_F32 ? ");\n" : ";\n");
 }
 static void c_float_operation(LirC *c, const XrLirInstructionView *v) {
     const char *symbol = NULL;
@@ -2105,15 +2117,21 @@ static void c_float_operation(LirC *c, const XrLirInstructionView *v) {
         symbol = v->op == XR_LIR_FADD ? " + " : v->op == XR_LIR_FSUB ? " - " :
             v->op == XR_LIR_FMUL ? " * " : " / ";
     }
-    c_format(c, "    v%" PRIu32 " = ", v->result);
+    c_format(c, "    v%" PRIu32 " = %s", v->result, v->type == XR_LIR_F32 ? "xrl_canonical_f32(" : "");
     c_value(c, v->operands[0]);
     c_text(c, symbol);
     c_value(c, v->operands[1]);
-    c_text(c, ";\n");
+    c_text(c, v->type == XR_LIR_F32 ? ");\n" : ";\n");
 }
 static void c_float_conversion(LirC *c, const XrLirInstructionView *v) {
-    if (v->op == XR_LIR_ITOF) {
-        c_format(c, "    v%" PRIu32 " = (double)", v->result);
+    if (v->op == XR_LIR_FCAST && v->type == XR_LIR_F32) {
+        c_format(c, "    v%" PRIu32 " = xrl_narrow_f32(", v->result);
+        c_value(c, v->operands[0]);
+        c_text(c, ");\n");
+    } else if (v->op == XR_LIR_ITOF || v->op == XR_LIR_FCAST) {
+        /* Cast directly to the requested precision. A binary64 intermediate
+         * would lose sticky bits for large integers next to an f32 midpoint. */
+        c_format(c, "    v%" PRIu32 " = (%s)", v->result, v->type == XR_LIR_F32 ? "float" : "double");
         c_value(c, v->operands[0]);
         c_text(c, ";\n");
     } else {
@@ -3071,10 +3089,10 @@ static void c_task_invoke(LirC *c, const XrLirInstructionView *v) {
         c_format(c, ", %u);\n", site);
         if (dispatch) c_format(c, "    if (%s->status == XRT_STATUS_OK) {\n", c_exec(c));
         else c_status_leave(c, "    ");
-        c_frame_home_replace(c, c->homes->values[normal.parameters[0]].first_owner);
-        c_text(c, "xrl_made);\n    ");
         c_value(c, normal.parameters[0]);
         c_text(c, ".tag = xrl_made != NULL;\n");
+        c_frame_home_replace(c, c->homes->values[normal.parameters[0]].first_owner);
+        c_text(c, "xrl_made);\n");
     } else {
         c_task_error_edge(c, &v->edges[1], result, site);
         if (produced) {
@@ -3638,14 +3656,10 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
                 /* The drive's result is read once no failure is pending. */
                 c_format(c, "), %" PRIu32 ");\n", site);
                 c_root_driven(c, "      ");
-                if (nullable_bytes) {
-                    c_nullable_home_open(c);
-                    c_text(c, "xrt_native_task_receive_nullable_bytes(xrl_driven");
-                    c_task_nullable_bytes_destination(c, v->result, false, site);
-                } else if (receive) {
-                    c_format(c, "    %s(xrl_driven", receive);
-                    c_task_nullable_destination(c, v->result, false, capture || exec_result, site);
+                if (receive) {
+                    c_task_nullable_receive(c, v->result, receive, "xrl_driven", false, capture || exec_result, site);
                     c_status_leave(c, "      ");
+                    c_nullable_home_close(c, v->result);
                 } else if (owner_kind) {
                     c_frame_home_store(c, c->homes->values[v->result].first_owner);
                     c_format(c, "xrt_native_task_take_managed(xrl_driven, %s, %u));\n", owner_kind, site);
@@ -3677,14 +3691,10 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
                 owner_kind ? owner_kind : "XRT_TASK_VALUE");
             c_result_check(c, "    ", guard, "dependency", site);
         }
-        if (nullable_bytes) {
-            c_nullable_home_open(c);
-            c_text(c, "xrt_native_task_receive_nullable_bytes(dependency");
-            c_task_nullable_bytes_destination(c, v->result, false, site);
-        } else if (receive) {
-            c_format(c, "    %s(dependency", receive);
-            c_task_nullable_destination(c, v->result, false, capture || exec_result, site);
-            c_status_leave(c, "    ");
+        if (receive) {
+            c_task_nullable_receive(c, v->result, receive, "dependency", false, capture || exec_result, site);
+            c_status_leave(c, "      ");
+            c_nullable_home_close(c, v->result);
         } else if (owner_kind) {
             c_frame_home_store(c, c->homes->values[v->result].first_owner);
             c_format(c, "xrt_native_task_take_managed(dependency, %s, %u));\n", owner_kind, site);
@@ -3695,14 +3705,10 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         if (owner_kind) {
             c->array_frame_block = 0;
             c_values_ensure(c, site);
-            if (nullable_bytes) {
-                c_nullable_home_open(c);
-                c_text(c, "xrt_native_task_receive_nullable_bytes(dependency");
-                c_task_nullable_bytes_destination(c, v->result, true, site);
-            } else if (receive) {
-                c_format(c, "    %s(dependency", receive);
-                c_task_nullable_destination(c, v->result, true, capture || exec_result, site);
-                c_status_leave(c, "    ");
+            if (receive) {
+                c_task_nullable_receive(c, v->result, receive, "dependency", true, capture || exec_result, site);
+                c_status_leave(c, "      ");
+                c_nullable_home_close(c, v->result);
             } else {
                 c_task_copy_result(c, v->result, owner_kind, site);
             }
@@ -3854,7 +3860,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         return;
     }
     if (c_sum_point(v)) {
-        uint32_t source = c_sum_rune_point(c, v) && c_located(&v->source) ? ++c->location_cursor : 0;
+        uint32_t source = c_sum_location_point(c, v) && c_located(&v->source) ? ++c->location_cursor : 0;
         c_sum_instruction(c, v, source);
         return;
     }
@@ -3953,7 +3959,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_FNEG:
             c_fneg(c, v);
             break;
-        case XR_LIR_ITOF: case XR_LIR_FTOI:
+        case XR_LIR_ITOF: case XR_LIR_FTOI: case XR_LIR_FCAST:
             c_float_conversion(c, v);
             break;
         case XR_LIR_RUNE_ORDINAL:
@@ -3962,12 +3968,15 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             c_value(c, v->operands[0]);
             c_text(c, ";\n");
             break;
-        case XR_LIR_RUNE_FROM_I64: case XR_LIR_RUNE_IS_WHITESPACE: {
+        case XR_LIR_RUNE_IS_LETTER:
+        case XR_LIR_RUNE_IS_WHITESPACE:
+        case XR_LIR_RUNE_FROM_I64: {
             uint32_t location = c_located(&v->source) ? ++c->location_cursor : 0;
             uint32_t status = c_failure_status(c);
             if (status) c_format(c, "    v%" PRIu32 " = ", status);
             else c_text(c, "    if (");
-            c_format(c, "%s(%s, ", v->op == XR_LIR_RUNE_FROM_I64 ?
+            c_format(c, "%s(%s, ", v->op == XR_LIR_RUNE_IS_LETTER ? "xrt_native_rune_is_letter" :
+                v->op == XR_LIR_RUNE_FROM_I64 ?
                 "xrt_native_rune_from_i64" : "xrt_native_rune_is_whitespace", c_exec(c));
             c_value(c, v->operands[0]);
             c_format(c, ", UINT32_C(%" PRIu32 "), &", location);
@@ -4300,7 +4309,7 @@ static void c_hosted_entry(LirC *c, XrLirType result) {
  * The selected binary64 closure must fail before unsupported C can execute. */
 static void c_preamble(LirC *c) {
     if (c->runtime) c_text(c, "#include <stdlib.h>\n");
-    if (c->f64) {
+    if (c->f64 || c->f32) {
         c_text(c, "#if defined(_M_FP_FAST) || defined(__FAST_MATH__) || "
             "(defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)\n"
             "#error F64_TRANSPORT_REQUIRES_NONFAST_FLOATING_POINT_MODE\n#endif\n"
@@ -4313,6 +4322,36 @@ static void c_preamble(LirC *c) {
             "\"binary64 object size\");\n"
             "_Static_assert(FLT_RADIX == 2 && DBL_MANT_DIG == 53 && DBL_MIN_EXP == -1021 "
             "&& DBL_MAX_EXP == 1024, \"binary64 precision\");\n\n");
+        if (c->f32)
+            c_text(c, "_Static_assert(sizeof(float) == 4 && FLT_MANT_DIG == 24 && FLT_MIN_EXP == -125 "
+                "&& FLT_MAX_EXP == 128, \"binary32 precision\");\n"
+                "_Static_assert(FLT_EVAL_METHOD == 0, \"binary32 evaluation\");\n\n");
+        if (c->f32_narrow) {
+            c_text(c, "static float xrl_narrow_f32(double value) {\n"
+                "    uint64_t raw;\n"
+                "    memcpy(&raw, &value, sizeof(raw));\n"
+                "    uint64_t magnitude = raw & UINT64_C(0x7fffffffffffffff);\n");
+            c_format(c, "    if (magnitude <= UINT64_C(0x%" PRIx64 ")) return (float)value;\n",
+                XR_LIR_F32_MAX_F64_BITS);
+            c_text(c, "    uint32_t sign = (uint32_t)(raw >> 32) & UINT32_C(0x80000000);\n"
+                "    uint32_t bits = magnitude > UINT64_C(0x7ff0000000000000) ? UINT32_C(0x7fc00000) :\n");
+            c_format(c, "        sign | (magnitude < UINT64_C(0x%" PRIx64 ") ? UINT32_C(0x7f7fffff) : UINT32_C(0x7f800000));\n",
+                XR_LIR_F32_OVERFLOW_F64_BITS);
+            c_text(c, "    float result;\n"
+                "    memcpy(&result, &bits, sizeof(result));\n"
+                "    return result;\n"
+                "}\n\n");
+        }
+        if (c->f32_arithmetic)
+            c_text(c, "static float xrl_canonical_f32(float value) {\n"
+                "    uint32_t bits;\n"
+                "    memcpy(&bits, &value, sizeof(bits));\n"
+                "    if ((bits & UINT32_C(0x7fffffff)) > UINT32_C(0x7f800000)) {\n"
+                "        bits = UINT32_C(0x7fc00000);\n"
+                "        memcpy(&value, &bits, sizeof(value));\n"
+                "    }\n"
+                "    return value;\n"
+                "}\n\n");
     } else {
         c_text(c, "#include <stdint.h>\n#include <stddef.h>\n#include <string.h>\n#include <stdio.h>\n\n");
     }
@@ -4389,7 +4428,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
         c_text(c, "#include \"xray_native_runtime.h\"\n\n");
     if (c->string_values || c->arrays || c->maps || c->sets || c->inline_values || c->views || c->cells || c->host_directory)
         c_text(c, "#include <string.h>\n#include \"xray_native_values.h\"\n#include \"xray_native_place.h\"\n\n");
-    else if (c->atomics || c->tasks || c->guarded_await || c->task_timeouts || c->iterators)
+    else if (c->atomics || c->tasks || c->guarded_await || c->task_timeouts || c->iterators || c->sum_projection)
         c_text(c, "#include \"xray_native_values.h\"\n");
     else if (c->value_types) c_text(c, "typedef struct XrtManagedHeader XrtManagedHeader;\n");
     if (c->value_types) c_text(c, "#include \"xray_native_value_image.h\"\n\n");

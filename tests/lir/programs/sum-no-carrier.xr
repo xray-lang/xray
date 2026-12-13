@@ -1,0 +1,15 @@
+// Reject a payload with no exact Array element storage at type admission,
+// even when the only constructed variant has an empty payload.
+enum Payload {
+    Empty,
+    Buffer { values: Array<u16> },
+}
+
+fn tag(n: Payload) -> i64 {
+    return match (n) {
+        Payload.Empty => 0,
+        Payload.Buffer { values } => 1,
+    }
+}
+
+print(tag(Payload.Empty))

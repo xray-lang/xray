@@ -82,6 +82,48 @@ static void text_facts(const XrXirSourceResult *result, const char *path) {
     }
     CHECK(references == 1);
 }
+static void text_static_string_conversions(XrXirSourceRequest request) {
+    static const char text[] =
+        "var bytes: Array<u8> = [65]\n"
+        "print(string.fromRune(value: 'A'))\n"
+        "print(string.fromUtf8(bytes[:]))\n"
+        "print(string.fromUtf8Lossy(bytes[:]))\n"
+        "print(string.fromRune('B'))\n"
+        "print(string.fromUtf8Lossy(bytes[:]))\n"
+        "print(string.fromUtf8(bytes[:]))\n";
+    static const char *const names[] = {"fromUtf8", "fromUtf8Lossy", "fromRune"};
+    static const uint32_t order[] = {3, 1, 2, 3, 2, 1};
+    uint32_t owner = 0, ids[3] = {0}, seen = 0;
+    request.stdlib_path = XR_SOURCE_TEXT_STDLIB;
+    XrXirSourceResult result = {0};
+    CHECK(text_check(&request, NULL, text, sizeof(text) - 1, text_limits(), &result) == XR_XIR_OK);
+    const XrXirSourceView *view = xr_xir_compile_source_snapshot_view(result.snapshot);
+    CHECK(view && view->complete);
+    for (uint32_t i = 0; i < view->declaration_count; ++i) {
+        const XrXirSourceDeclaration *d = &view->declarations[i];
+        if (d->kind != XR_XIR_SOURCE_MEMBER) continue;
+        for (unsigned n = 0; n < 3; ++n) {
+            if (strcmp(d->name, names[n])) continue;
+            CHECK(!ids[n] && d->native_identity == n + 1 && d->parent && d->parent <= view->declaration_count);
+            CHECK(!owner || owner == d->parent);
+            owner = d->parent;
+            ids[n] = d->id;
+            CHECK(d->type.known && d->type.type == XR_XIR_STRING);
+            CHECK(d->parameter_count == 1 && d->parameters[0].known);
+            CHECK((d->parameters[0].type == XR_XIR_RUNE) == (n == 2));
+        }
+    }
+    CHECK(owner && !strcmp(view->declarations[owner - 1].name, "string") && ids[0] && ids[1] && ids[2]);
+    for (uint32_t i = 0; i < view->reference_count; ++i) {
+        const XrXirSourceReference *r = &view->references[i];
+        if (r->access != XR_XIR_SOURCE_CALL || (r->target != ids[0] && r->target != ids[1] && r->target != ids[2])) continue;
+        CHECK(seen < 6 && r->target == ids[order[seen] - 1] && r->range.line == (int)seen + 2);
+        ++seen;
+    }
+    CHECK(seen == 6);
+    xr_xir_compile_source_result_free(&result);
+    text_physical_zero();
+}
 static void text_rejections(const XrXirSourceRequest *request) {
     const char embedded[] = {'x', '\0', 'x'};
     for (unsigned mode = 0; mode < 8; ++mode) {
@@ -425,6 +467,7 @@ int main(int argc,char **argv) {
     CHECK(text_check(&memory_request, "root.xr", entry_text, sizeof(entry_text)-1, text_limits(), &result) == XR_XIR_BAD_STRUCTURE);
     CHECK(!result.checked && !result.snapshot); text_physical_zero();
     if (argc == 1) {
+        text_static_string_conversions(memory_request);
         class_method_index_program(&memory_request,false);
         class_method_index_program(&memory_request,true);
         class_method_index_evaluation(&memory_request);

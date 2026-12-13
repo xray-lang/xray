@@ -1,0 +1,23 @@
+fn defaultRank() -> i64 {
+    print("default evaluated")
+    return 1
+}
+
+@derive(JSON)
+class Animal {
+    age: i64
+    init(age: i64) {
+        print("constructor evaluated")
+        this.age = age
+    }
+}
+
+struct Row { pet: Animal; rank: i64 = defaultRank() }
+struct Batch { items: Array<Row>; tail: i64 }
+
+fn verify() {
+    const result = JSON.parseWithRest<Batch>("{\"items\":[{\"pet\":{\"age\":5}}],\"tail\":false}")
+    print(result.value.tail)
+}
+
+verify()

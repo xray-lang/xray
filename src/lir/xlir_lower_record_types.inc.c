@@ -25,15 +25,22 @@ static bool lower_record_description(Lower *c, XrXirType type, XrXirTypeDescript
     return description->nominal_kind == XR_XIR_NOMINAL_STRUCT && !native &&
         !(flags & ~(XR_XIR_NOMINAL_MODULE_LITERAL | XR_XIR_NOMINAL_ALIGN_MASK));
 }
-/* Inspect Checked fields before materializing the enum. Its Array fields
- * must name scalar backing families that cannot reach this enum again. */
-static bool lower_inline_array_enum(const Lower *c, XrXirType type, bool require_backedge) {
+typedef enum LowerEnumUse {
+    LOWER_ENUM_ARRAY_ROW,
+    LOWER_ENUM_OPTIONAL_FIELD,
+    LOWER_ENUM_RECURSIVE_GROUP
+} LowerEnumUse;
+
+/* A direct class field has a finite handle layout. An Array of class
+ * references inside an arm still requires a grouped recursive plan. */
+static bool lower_inline_array_enum(const Lower *c, XrXirType type, LowerEnumUse use) {
     const XrXirCompileContext *context = xr_xir_compile_artifact_context(c->request->closed);
     XrXirTypeDescription description = {0};
     if (xr_xir_compile_type_description(context, c->source->types, type, &description) != XR_XIR_OK ||
         description.nominal_kind != XR_XIR_NOMINAL_ENUM || !description.variant_count) return false;
-    if (!description.field_count) return !require_backedge && description.instance && !description.instance->argument_count;
-    bool backedge = false, class_leaf = false;
+    if (!description.field_count)
+        return use != LOWER_ENUM_RECURSIVE_GROUP && description.instance && !description.instance->argument_count;
+    bool backedge = false, needs_group = use == LOWER_ENUM_RECURSIVE_GROUP;
     for (uint32_t n = 0; n < description.field_count; ++n) {
         XrXirFieldDescription field = {0};
         if (xr_xir_compile_description_field(context, &description, n, &field) != XR_XIR_OK || !field.resolved ||
@@ -49,7 +56,7 @@ static bool lower_inline_array_enum(const Lower *c, XrXirType type, bool require
             const XrXirNominalNativeRecord *native = xr_xir_nominal_native_record(c->source->types, leaf);
             if (!native || native->native_id) return false;
             /* Receiving the class still requires its Checked acyclicity proof. */
-            class_leaf = true;
+            if (use != LOWER_ENUM_ARRAY_ROW || array_element != XR_XIR_UNIT) needs_group = true;
             continue;
         }
         if (physical == XR_LIR_ARRAY) {
@@ -58,7 +65,7 @@ static bool lower_inline_array_enum(const Lower *c, XrXirType type, bool require
         }
         if (physical != XR_LIR_STRING && lir_pod_scalar(physical) >= XR_POD_SCALAR_COUNT) return false;
     }
-    return backedge || (!require_backedge && !class_leaf);
+    return backedge || !needs_group;
 }
 
 static XrXirType lower_inline_array_source_element(Lower *c, XrXirType type) {
@@ -74,7 +81,7 @@ static XrXirType lower_inline_array_source_element(Lower *c, XrXirType type) {
     if (row && (row->kind == XR_XIR_TYPE_TUPLE ||
         (row->kind == XR_XIR_TYPE_NOMINAL && (xr_xir_type_is_class(c->source->types, array->element) ||
             lower_record_description(c, array->element, &description) ||
-            lower_inline_array_enum(c, array->element, false))))) return array->element;
+            lower_inline_array_enum(c, array->element, LOWER_ENUM_ARRAY_ROW))))) return array->element;
     return 0;
 }
 static bool lower_class_parent_type(Lower *c, uint32_t declaration, XrXirType *parent) {
@@ -150,7 +157,8 @@ static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescrip
                 xr_lir_record_scalar_optional(c->module, field) || xr_lir_json_scalar_type(c->module, field) ||
                 owned_class || xr_lir_internal_fixed_array_type(c->module, field) ||
                 (xr_xir_type_is_enum(c->source->types, member.type) &&
-                    (xr_lir_record_rune_enum(c->module, field) || xr_lir_invoke_string_array_enum(c->module, field))) ||
+                    (xr_lir_record_rune_enum(c->module, field) || xr_lir_invoke_string_array_enum(c->module, field) ||
+                        xr_lir_record_callback_enum(c->module, field))) ||
                 (field == XR_LIR_ARRAY && xr_lir_record_array_field_supported(c->module, element,
                     (member.flags & XR_XIR_FIELD_MUTABLE) != 0)))) ||
             (class_type && ((!(member.flags & XR_XIR_FIELD_MUTABLE) && xr_lir_recursive_array_sum_type(c->module, field)) ||
@@ -253,7 +261,8 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
             enumeration ? description.field_count : callable ? node->parameter_count + 1u : tuple ? node->parameter_count : 1u;
         if (frame->next < count) {
             XrXirType dependency = map_row != XR_XIR_UNIT ? map_row : node->element;
-            bool class_field = class_type && frame->next < description.field_count;
+            bool record_field = record && frame->next < description.field_count;
+            bool class_field = class_type && record_field;
             bool mutable_field = false;
             if (record || enumeration) {
                 if (frame->next < description.field_count) {
@@ -273,13 +282,14 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
                 if (array_element) dependency = array_element;
             }
             ++frame->next;
-            if (class_field || tuple || enumeration) {
+            if (record_field || tuple || enumeration) {
                 XrXirType element = lower_inline_array_source_element(c, dependency);
-                bool class_element = element && xr_xir_type_is_class(c->source->types, element);
+                bool class_element = (class_field || tuple || enumeration) && element &&
+                    xr_xir_type_is_class(c->source->types, element);
                 bool recursive_element = (class_field || tuple) && element && !class_element &&
-                    lower_inline_array_enum(c, element, true);
+                    lower_inline_array_enum(c, element, LOWER_ENUM_RECURSIVE_GROUP);
                 XrXirTypeDescription value_row = {0};
-                bool record_element = (class_field || tuple) && element && lower_record_description(c, element, &value_row);
+                bool record_element = (record_field || tuple) && element && lower_record_description(c, element, &value_row);
                 if (class_element || recursive_element || record_element) {
                     XrLirType physical = lower_constructed_type(c, element);
                     if (physical) {
@@ -348,12 +358,12 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
             /* Class fields have a narrower storage contract than local and module values. */
             if (class_field && child->kind == XR_XIR_TYPE_NULLABLE &&
                 xr_xir_type_is_enum(c->source->types, child->element) &&
-                !lower_inline_array_enum(c, child->element, false)) {
+                !lower_inline_array_enum(c, child->element, LOWER_ENUM_OPTIONAL_FIELD)) {
                 good = lower_unsupported(c, "Nullable payload has no inline POD layout");
                 break;
             }
             if (class_field && xr_xir_type_is_enum(c->source->types, dependency) &&
-                (mutable_field || !lower_inline_array_enum(c, dependency, true))) {
+                (mutable_field || !lower_inline_array_enum(c, dependency, LOWER_ENUM_RECURSIVE_GROUP))) {
                 XrXirTypeDescription marker = {0};
                 if (xr_xir_compile_type_description(xr_xir_compile_artifact_context(c->request->closed),
                     c->source->types, dependency, &marker) != XR_XIR_OK ||
@@ -392,7 +402,7 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
              * That carrier does not describe all present Optional payloads. */
             XrLirType element = xr_xir_data_union_all_classes(c->source->types, node->element) ?
                 XR_LIR_TYPE_INVALID : node->element == XR_XIR_ERROR ? XR_LIR_ERASED_ERROR :
-                lower_pod_element(c, node->element);
+                lower_type(c, node->element);
             XrLirType array_element = element == XR_LIR_ARRAY ? lower_array_element(c, node->element) : XR_LIR_TYPE_INVALID;
             XrLirType *output = &c->constructed_types[(uint32_t)frame->type - XR_XIR_CONSTRUCTED_TYPE_BASE];
             if (inline_element || array_element == XR_LIR_I1 || array_element == XR_LIR_U8 || array_element == XR_LIR_I64 ||

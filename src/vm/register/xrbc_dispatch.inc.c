@@ -270,6 +270,67 @@ XR_RBC_CASE(FGE) {
     XR_RBC_REG(XR_RBC_A()) = xr_rbc_float(XR_RBC_REG(XR_RBC_B())) >= xr_rbc_float(XR_RBC_REG(XR_RBC_C()));
     XR_RBC_FLOAT_COMPARE_TAIL();
 }
+XR_RBC_CASE(F32_TO_F64) {
+    XR_RBC_REG(XR_RBC_A()) = xr_rbc_float_bits((double)xr_rbc_f32(XR_RBC_REG(XR_RBC_B())));
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(F32_NEG) {
+    XR_RBC_REG(XR_RBC_A()) = xr_rbc_f32_bits(-xr_rbc_f32(XR_RBC_REG(XR_RBC_B())));
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(F32_ADD) {
+    float left = xr_rbc_f32(XR_RBC_REG(XR_RBC_B())), right = xr_rbc_f32(XR_RBC_REG(XR_RBC_C()));
+    XR_RBC_REG(XR_RBC_A()) = xr_rbc_f32_bits(left + right);
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(F32_SUB) {
+    float left = xr_rbc_f32(XR_RBC_REG(XR_RBC_B())), right = xr_rbc_f32(XR_RBC_REG(XR_RBC_C()));
+    XR_RBC_REG(XR_RBC_A()) = xr_rbc_f32_bits(left - right);
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(F32_MUL) {
+    float left = xr_rbc_f32(XR_RBC_REG(XR_RBC_B())), right = xr_rbc_f32(XR_RBC_REG(XR_RBC_C()));
+    XR_RBC_REG(XR_RBC_A()) = xr_rbc_f32_bits(left * right);
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(F32_DIV) {
+    float left = xr_rbc_f32(XR_RBC_REG(XR_RBC_B())), right = xr_rbc_f32(XR_RBC_REG(XR_RBC_C()));
+    XR_RBC_REG(XR_RBC_A()) = xr_rbc_f32_bits(left / right);
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(F32_EQ) {
+    XR_RBC_REG(XR_RBC_A()) = xr_rbc_f32(XR_RBC_REG(XR_RBC_B())) == xr_rbc_f32(XR_RBC_REG(XR_RBC_C()));
+    XR_RBC_FLOAT_COMPARE_TAIL();
+}
+XR_RBC_CASE(F32_NE) {
+    XR_RBC_REG(XR_RBC_A()) = xr_rbc_f32(XR_RBC_REG(XR_RBC_B())) != xr_rbc_f32(XR_RBC_REG(XR_RBC_C()));
+    XR_RBC_FLOAT_COMPARE_TAIL();
+}
+XR_RBC_CASE(F32_LT) {
+    XR_RBC_REG(XR_RBC_A()) = xr_rbc_f32(XR_RBC_REG(XR_RBC_B())) < xr_rbc_f32(XR_RBC_REG(XR_RBC_C()));
+    XR_RBC_FLOAT_COMPARE_TAIL();
+}
+XR_RBC_CASE(F32_LE) {
+    XR_RBC_REG(XR_RBC_A()) = xr_rbc_f32(XR_RBC_REG(XR_RBC_B())) <= xr_rbc_f32(XR_RBC_REG(XR_RBC_C()));
+    XR_RBC_FLOAT_COMPARE_TAIL();
+}
+XR_RBC_CASE(F64_TO_F32) {
+    XR_RBC_REG(XR_RBC_A()) = xr_rbc_narrow_f32(XR_RBC_REG(XR_RBC_B()));
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(I64_TO_F32) {
+    int64_t source = xr_rbc_signed(XR_RBC_REG(XR_RBC_B()));
+    XR_RBC_REG(XR_RBC_A()) = xr_rbc_f32_bits((float)source);
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(U64_TO_F32) {
+    XR_RBC_REG(XR_RBC_A()) = xr_rbc_f32_bits((float)XR_RBC_REG(XR_RBC_B()));
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(U64_TO_F64) {
+    XR_RBC_REG(XR_RBC_A()) = xr_rbc_float_bits((double)XR_RBC_REG(XR_RBC_B()));
+    XR_RBC_NEXT();
+}
 XR_RBC_CASE(ITOF) {
     int64_t source = xr_rbc_signed(XR_RBC_REG(XR_RBC_B()));
     XR_RBC_REG(XR_RBC_A()) = xrt_i64_to_f64(source);
@@ -281,6 +342,14 @@ XR_RBC_CASE(RUNE_FROM_I64) {
     XrtStatus status = xrt_native_rune_from_i64(xrt_exec_current(), value, XR_RBC_SOURCE(), &scalar);
     if (XR_UNLIKELY(status != XRT_STATUS_OK)) return rbc_failure_pending;
     XR_RBC_REG(XR_RBC_A()) = scalar;
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(RUNE_IS_LETTER) {
+    bool letter;
+    XrtStatus status = xrt_native_rune_is_letter(xrt_exec_current(),
+        XR_RBC_REG(XR_RBC_B()), XR_RBC_SOURCE(), &letter);
+    if (XR_UNLIKELY(status != XRT_STATUS_OK)) return rbc_failure_pending;
+    XR_RBC_REG(XR_RBC_A()) = letter;
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(RUNE_IS_WHITESPACE) {
@@ -691,14 +760,14 @@ XR_RBC_CASE(TASK_AWAIT) {
         activation->awaited_kind = value.kind;
         if (owned) {
             XR_RBC_REG(XR_RBC_B()) = 0;
-            if (xrt_native_task_await_complete_capture(xrt_native_task_local_owner_take(stack->task_owners, slot),
+            if (xrt_native_task_await_complete_capture(xrt_native_task_local_owner_take(&stack->task_owners, slot),
                     value, XR_RBC_SOURCE())) return rbc_failure_pending;
         }
         XR_RBC_NEXT();
     }
     if (owned) {
         XR_RBC_REG(XR_RBC_B()) = 0;
-        if (xrt_native_task_await_complete_owned(xrt_native_task_local_owner_take(stack->task_owners, slot),
+        if (xrt_native_task_await_complete_owned(xrt_native_task_local_owner_take(&stack->task_owners, slot),
                 value, XR_RBC_SOURCE())) return rbc_failure_pending;
         if (XR_RBC_C() == XR_RBC_AWAIT_OWNED_I64)
             memcpy(&XR_RBC_REG(XR_RBC_A()), &value.value, sizeof(value.value));

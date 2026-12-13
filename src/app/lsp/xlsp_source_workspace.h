@@ -9,6 +9,7 @@ typedef struct XlspSourceWorkspaceFailure {
     bool present;
     XrXirSourceDiagnostic diagnostic;
     XrXirSourceFailure source; /* Owns the exact Source path and scalar display facts. */
+    size_t document_id; /* One-based original input, zero for non-overlay diagnostics. */
 } XlspSourceWorkspaceFailure;
 XR_FUNC void xlsp_source_workspace_failure_free(XlspSourceWorkspaceFailure *);
 /* One synchronous transaction and one ledger for real stdlib selection,

@@ -39,7 +39,7 @@ XR_FUNC bool xr_lir_inline_array_aggregate_element(const XrLirModule *m, XrLirTy
     return (data->shape.kind == XR_LIR_TYPE_RECORD && !data->class_payload_only) ||
         data->shape.kind == XR_LIR_TYPE_TUPLE;
 }
-static bool lir_inline_sum_element(const XrLirTypeData *data) {
+static bool lir_inline_sum_element(const XrLirTypeData *data, const XrLirModule *array_module) {
     if (!data || data->shape.kind != XR_LIR_TYPE_SUM) return false;
     if (data->record.flags == LIR_SUM_PAYLOADLESS_ENUM || data->record.flags == LIR_SUM_RECURSIVE_ARRAY) return true;
     if (!data->fields || !data->variant_count) return false;
@@ -48,6 +48,8 @@ static bool lir_inline_sum_element(const XrLirTypeData *data) {
         XrLirRecordField field = data->fields[f];
         if (field.type == XR_LIR_ARRAY && xr_lir_internal_array_family(field.array_element) != UINT32_MAX &&
             !xr_lir_task_handle(field.array_element)) continue;
+        if (array_module && xr_lir_class_payload(array_module, field.type, NULL) &&
+            !xr_lir_class_storage(array_module, field.type)) continue;
         if (field.type != XR_LIR_STRING && lir_pod_scalar(field.type) >= XR_POD_SCALAR_COUNT) return false;
     }
     return true;
@@ -55,7 +57,7 @@ static bool lir_inline_sum_element(const XrLirTypeData *data) {
 
 XR_FUNC bool xr_lir_class_enum_payload(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
-    return row && !xr_lir_json_scalar_type(m, type) && lir_inline_sum_element(row);
+    return row && !xr_lir_json_scalar_type(m, type) && lir_inline_sum_element(row, NULL);
 }
 
 XR_FUNC bool xr_lir_class_record_array_element(const XrLirModule *m, XrLirType type) {
@@ -69,6 +71,7 @@ XR_FUNC bool xr_lir_class_record_array_element(const XrLirModule *m, XrLirType t
         XrLirRecordField field = fields[i];
         if (field.type == XR_LIR_ARRAY && xr_lir_internal_array_family(field.array_element) < XR_LIR_ARRAY_VALUE_FAMILIES)
             continue;
+        if (xr_lir_record_callback_enum(m, field.type)) continue;
         if (field.type != XR_LIR_STRING && lir_pod_scalar(field.type) >= XR_POD_SCALAR_COUNT) return false;
     }
     return true;
@@ -78,28 +81,34 @@ XR_FUNC bool xr_lir_class_record_array_element(const XrLirModule *m, XrLirType t
  * plans already admitted for ordinary inline Array rows. */
 XR_FUNC bool xr_lir_invoke_owned_sum_type(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
-    return row && row->layout.managed && !xr_lir_json_scalar_type(m, type) && lir_inline_sum_element(row);
+    return row && row->layout.managed && !xr_lir_json_scalar_type(m, type) && lir_inline_sum_element(row, NULL);
 }
 
-static bool lir_inline_array_single_owner_append(const XrLirModule *m, XrLirType element) {
+static bool lir_inline_array_single_owner(const XrLirModule *m, XrLirType element) {
     return xr_lir_inline_array_ordinal(m, element) && (xr_lir_json_scalar_type(m, element) ||
         (xr_lir_class_payload(m, element, NULL) && !xr_lir_class_storage(m, element)));
 }
 XR_FUNC bool xr_lir_inline_array_row_append(const XrLirModule *m, XrLirType element) {
     const XrLirTypeData *row = xr_lir_internal_constructed_data(m, element);
     return xr_lir_inline_array_aggregate_element(m, element) || (xr_lir_inline_array_ordinal(m, element) &&
-        (xr_lir_array_collection_element(m, element) || lir_inline_sum_element(row) || xr_lir_nullable_array_row(m, element)));
+        (xr_lir_array_collection_element(m, element) || lir_inline_sum_element(row, m) || xr_lir_nullable_array_row(m, element)));
 }
 XR_FUNC bool xr_lir_inline_array_push_element(const XrLirModule *m, XrLirType element) {
-    return lir_inline_array_single_owner_append(m, element) || xr_lir_inline_array_row_append(m, element);
+    return lir_inline_array_single_owner(m, element) || xr_lir_inline_array_row_append(m, element);
+}
+XR_FUNC bool xr_lir_inline_array_row_set(const XrLirModule *m, XrLirType element) {
+    if (!xr_lir_inline_array_ordinal(m, element)) return false;
+    const XrLirTypeData *row = &m->types[element - XR_LIR_TYPE_COUNT];
+    if (row->shape.kind == XR_LIR_TYPE_RECORD) return !row->class_payload_only;
+    return !row->record.flags && lir_inline_sum_element(row, m);
 }
 XR_FUNC bool xr_lir_inline_array_mutation_element(const XrLirModule *m, XrLirType element,
     XrLirArrayOperation operation) {
     if (operation == XR_LIR_ARRAY_OP_PUSH) return xr_lir_inline_array_push_element(m, element);
     return operation == XR_LIR_ARRAY_OP_SET && xr_lir_inline_array_ordinal(m, element) &&
-        (xr_lir_json_scalar_type(m, element) || xr_lir_array_collection_backing(m, element) ||
-            (xr_lir_inline_array_aggregate_element(m, element) &&
-                m->types[element-XR_LIR_TYPE_COUNT].shape.kind == XR_LIR_TYPE_RECORD));
+        ((lir_inline_array_single_owner(m, element) && !xr_lir_internal_local_channel_type(m, element)) ||
+            xr_lir_array_collection_backing(m, element) ||
+            xr_lir_inline_array_row_set(m, element));
 }
 /* JSON.Path uses an ordinary string | i64 with exactly two payload arms. */
 static bool lir_json_path_segment(const XrLirTypeData *data) {
@@ -114,7 +123,7 @@ static bool lir_inline_array_element_supported(const XrLirModule *m, XrLirType t
     return (kind == XR_LIR_TYPE_RECORD && !data->class_payload_only) || kind == XR_LIR_TYPE_TUPLE ||
         (kind == XR_LIR_TYPE_CLASS && !xr_lir_class_storage(m, type)) ||
         kind == XR_LIR_TYPE_ARRAY_ELEMENT || xr_lir_json_scalar_type(m, type) || lir_json_path_segment(data) ||
-        lir_inline_sum_element(data) || xr_lir_nullable_array_row(m, type);
+        lir_inline_sum_element(data, m) || xr_lir_nullable_array_row(m, type);
 }
 XR_FUNC bool xr_lir_internal_array_element(const XrLirModule *m, XrLirType type) {
     return xr_lir_internal_array_family(type) != UINT32_MAX ||
@@ -204,10 +213,9 @@ XR_FUNC bool xr_lir_internal_array_intrinsic_valid(const XrLirModule *m, const X
     XrLirType element = xr_lir_array_intrinsic_element(shape);
     XrLirType inner = xr_lir_array_inner_element(m, element);
     XrLirType item = xr_lir_array_item_type(m, element);
-    if (element == XR_LIR_I1 && (shape->operation < XR_LIR_ARRAY_OP_NEW ||
-        shape->operation > XR_LIR_ARRAY_OP_PUSH || (entry->parameter_count && entry->parameters[0] == XR_LIR_ARRAY_REF)))
+    if ((element == XR_LIR_I1 || element == XR_LIR_RUNE) &&
+        !xr_lir_compact_array_operation(element, shape->operation))
         return false;
-    if (element == XR_LIR_RUNE && !xr_lir_rune_array_operation(shape->operation)) return false;
     if (xr_lir_task_handle(element) && shape->operation != XR_LIR_ARRAY_OP_NEW &&
         shape->operation != XR_LIR_ARRAY_OP_GET && shape->operation != XR_LIR_ARRAY_OP_TASK_FIRST &&
         shape->operation != XR_LIR_ARRAY_OP_TASK_ALL_I64 && shape->operation != XR_LIR_ARRAY_OP_LEN &&
@@ -365,7 +373,7 @@ typedef struct LirArrayCatalogRow {
 
 static uint32_t lir_inline_array_operation_count(const XrLirModule *m, XrLirType element) {
     if (!xr_lir_inline_array_ordinal(m, element)) return 0;
-    return XR_LIR_ARRAY_OP_GET + (uint32_t)lir_inline_array_single_owner_append(m, element) +
+    return XR_LIR_ARRAY_OP_GET + (uint32_t)lir_inline_array_single_owner(m, element) +
         (uint32_t)xr_lir_inline_array_mutation_element(m, element, XR_LIR_ARRAY_OP_SET);
 }
 
@@ -435,23 +443,36 @@ static XrLirStatus lir_array_catalog(XrLirModule *m, const XrLirRegistry *extra)
         XR_LIR_ARRAY_OP_NEW, XR_LIR_ARRAY_OP_LEN, XR_LIR_ARRAY_OP_GET, XR_LIR_ARRAY_OP_PUSH, XR_LIR_ARRAY_OP_TASK_FIRST
     };
     const XrLirArrayOperation local_operations[] = {
-        XR_LIR_ARRAY_OP_NEW, XR_LIR_ARRAY_OP_LEN, XR_LIR_ARRAY_OP_GET, XR_LIR_ARRAY_OP_PUSH, XR_LIR_ARRAY_OP_SET
+        /* Inline arrays use a shape-dependent prefix through SET. */
+        XR_LIR_ARRAY_OP_NEW, XR_LIR_ARRAY_OP_LEN, XR_LIR_ARRAY_OP_GET, XR_LIR_ARRAY_OP_PUSH, XR_LIR_ARRAY_OP_SET,
+        XR_LIR_ARRAY_OP_REPEAT, XR_LIR_ARRAY_OP_CAPACITY, XR_LIR_ARRAY_OP_RESERVE, XR_LIR_ARRAY_OP_WITH_CAPACITY
     };
-    const XrLirArrayOperation u32_operations[] = {
+    const XrLirArrayOperation display_operations[] = {
         XR_LIR_ARRAY_OP_NEW, XR_LIR_ARRAY_OP_LEN, XR_LIR_ARRAY_OP_GET, XR_LIR_ARRAY_OP_SET,
         XR_LIR_ARRAY_OP_PUSH, XR_LIR_ARRAY_OP_REPEAT, XR_LIR_ARRAY_OP_DISPLAY, XR_LIR_ARRAY_OP_CAPACITY,
         XR_LIR_ARRAY_OP_RESERVE, XR_LIR_ARRAY_OP_WITH_CAPACITY
     };
-    enum { u32_value_rows = sizeof(u32_operations) / sizeof(*u32_operations), u32_ref_rows = 2 };
-    const uint32_t bool_rows = m->needs_bool_array ? sizeof(local_operations) / sizeof(local_operations[0]) : 0;
-    const uint32_t rune_rows = m->needs_rune_array ? XR_LIR_ARRAY_OP_GET : 0;
-    const uint32_t u32_rows = m->needs_u32_array ? u32_value_rows + u32_ref_rows : 0;
+    /* Each requested family has two additional exact reference mutators. */
+    enum { ref_rows = 2 };
+    const uint32_t compact_rows = sizeof(local_operations) / sizeof(local_operations[0]);
+    const uint32_t display_rows = sizeof(display_operations) / sizeof(*display_operations);
+    const struct {
+        XrLirType element;
+        const XrLirArrayOperation *operations;
+        uint32_t count;
+    } scalar[] = {
+        {XR_LIR_I1, display_operations, m->needs_bool_array ? display_rows : 0},
+        {XR_LIR_RUNE, local_operations, m->needs_rune_array ? compact_rows : 0},
+        {XR_LIR_U32, display_operations, m->needs_u32_array ? display_rows : 0}
+    };
     const uint32_t owned_count = sizeof(owned_operations) / sizeof(owned_operations[0]);
     uint32_t task_rows = 0;
     for (uint32_t f = 0; f < XR_LIR_ARRAY_TASK_FAMILIES; ++f)
         if (m->task_array_families[f]) task_rows += owned_count +
             (lir_array_elements[XR_LIR_ARRAY_VALUE_FAMILIES + f] == XR_LIR_TASK_I64);
-    uint64_t inline_rows = task_rows + bool_rows + rune_rows + u32_rows;
+    uint64_t inline_rows = task_rows;
+    for (uint32_t family = 0; family < sizeof(scalar) / sizeof(*scalar); ++family)
+        if (scalar[family].count) inline_rows += scalar[family].count + ref_rows;
     for (uint32_t t = 0; t < m->type_count; ++t) {
         XrLirType element = XR_LIR_TYPE_COUNT + t;
         inline_rows += lir_inline_array_operation_count(m, element) + xr_lir_inline_array_row_append(m, element);
@@ -519,7 +540,7 @@ static XrLirStatus lir_array_catalog(XrLirModule *m, const XrLirRegistry *extra)
             while (used[next]) ++next;
             used[next] = 1;
             XrLirArrayOperation operation = local_operations[op];
-            if (operation == XR_LIR_ARRAY_OP_PUSH && !lir_inline_array_single_owner_append(m, element))
+            if (operation == XR_LIR_ARRAY_OP_PUSH && !lir_inline_array_single_owner(m, element))
                 operation = XR_LIR_ARRAY_OP_SET;
             lir_array_catalog_signature(m, &parts[row], &entries[count + row], next, element, operation, false);
         }
@@ -535,23 +556,17 @@ static XrLirStatus lir_array_catalog(XrLirModule *m, const XrLirRegistry *extra)
                 op == owned_count ? XR_LIR_ARRAY_OP_TASK_ALL_I64 : owned_operations[op], false);
         }
     }
-    for (uint32_t op = 0; op < bool_rows; ++op, ++row) {
-        while (used[next]) ++next;
-        used[next] = 1;
-        lir_array_catalog_signature(m, &parts[row], &entries[count + row], next, XR_LIR_I1, local_operations[op], false);
-    }
-    for (uint32_t op = 0; op < rune_rows; ++op, ++row) {
-        while (used[next]) ++next;
-        used[next] = 1;
-        lir_array_catalog_signature(m, &parts[row], &entries[count + row], next, XR_LIR_RUNE, local_operations[op], false);
-    }
-    for (uint32_t op = 0; op < u32_rows; ++op, ++row) {
-        while (used[next]) ++next;
-        used[next] = 1;
-        bool reference = op >= u32_value_rows;
-        XrLirArrayOperation operation = reference ?
-            (XrLirArrayOperation)(XR_LIR_ARRAY_OP_SET + op - u32_value_rows) : u32_operations[op];
-        lir_array_catalog_signature(m, &parts[row], &entries[count + row], next, XR_LIR_U32, operation, reference);
+    for (uint32_t family = 0; family < sizeof(scalar) / sizeof(*scalar); ++family) {
+        uint32_t values = scalar[family].count;
+        if (!values) continue;
+        for (uint32_t op = 0; op < values + ref_rows; ++op, ++row) {
+            while (used[next]) ++next;
+            used[next] = 1;
+            bool reference = op >= values;
+            XrLirArrayOperation operation = reference ?
+                (XrLirArrayOperation)(XR_LIR_ARRAY_OP_SET + op - values) : scalar[family].operations[op];
+            lir_array_catalog_signature(m, &parts[row], &entries[count + row], next, scalar[family].element, operation, reference);
+        }
     }
     for (uint32_t t = 0; t < m->type_count; ++t) {
         XrLirType element = XR_LIR_TYPE_COUNT + t;

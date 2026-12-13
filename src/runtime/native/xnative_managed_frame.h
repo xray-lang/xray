@@ -56,7 +56,7 @@ static inline XrtManagedFrameLocations xrt_managed_frame_locations(XrtManagedFra
 }
 /* Relinks a detached frame as the top of root and fills homes, which the
  * caller passes empty, with its locations. */
-static XR_AINLINE XrtManagedStatus xrt_managed_frame_attach(XrtManagedRoot *root, XrtManagedFrame **owned,
+static XR_AINLINE void xrt_managed_frame_attach(XrtManagedRoot *root, XrtManagedFrame **owned,
     XrtManagedFrameLocations *homes) {
     XrtManagedFrame *frame = owned ? *owned : NULL;
     XRT_PROVEN(frame && !frame->root && homes && root, "a detached frame attaches to one Root");
@@ -65,6 +65,5 @@ static XR_AINLINE XrtManagedStatus xrt_managed_frame_attach(XrtManagedRoot *root
     root->top = frame;
     *owned = NULL;
     *homes = xrt_managed_frame_locations(frame);
-    return XRT_MANAGED_OK;
 }
 #endif

@@ -115,7 +115,7 @@ static bool source_json_parse_rest_value(SourceContext *ctx, AstNode *node, XrXi
     decoder.nested_arrays = decoder.array_entries_reader != UINT32_MAX;
     bool record_maps = false;
     if (source_json_declaration(ctx, ctx->json_rest_module, "jsonParseRestRecordMapEntries") &&
-        !source_json_has_nested_record_map_field(ctx, node, record, &record_maps)) return false;
+        !source_json_has_record_collection(ctx, node, record, false, &record_maps)) return false;
     if (record_maps) {
         XrXirType pair, entries;
         const XrXirCallableParameter fields[] = {{.type=XR_XIR_STRING}, {.type=XR_XIR_I64}};
@@ -134,7 +134,8 @@ static bool source_json_parse_rest_value(SourceContext *ctx, AstNode *node, XrXi
     decoder.unknown = arguments[1];
     SourceJsonPendingRecord *pending = NULL;
     const SourceJsonRecordInput input = {.type=record,.token=root,.depth=128,.rest=&fields[1],
-        .deferred=&pending,.record_map_fields=record_maps};
+        .deferred=&pending,.record_collection_fields=record_maps ||
+            (decoder.nested_arrays && xr_xir_type_is_struct(&ctx->types, record))};
     return source_json_parse_record_value(ctx, node, &decoder, &input, &fields[0]) &&
         (!pending || source_json_finish_record(ctx, node, pending, &fields[0])) &&
         source_hir_nominal_construct(ctx, node, &(SourceNominalEmission){result,0,fields,2}, value);

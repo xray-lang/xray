@@ -196,6 +196,8 @@ XRAY_API void xrt_native_class_array_field_push_string(const XrtNativeClassField
     const XrtStringBacking *item, uint32_t source_id);
 XRAY_API void xrt_native_class_array_field_push_row(const XrtNativeClassField *,
     const void *item_row, uint32_t source_id);
+XRAY_API void xrt_native_class_array_field_set_record(const XrtNativeClassField *,
+    int64_t index, const void *item_row, uint32_t source_id);
 XRAY_API void xrt_native_class_array_field_set_i64(const XrtNativeClassField *,
     int64_t index, int64_t item, uint32_t source_id);
 XRAY_API void xrt_native_class_array_field_set_f64(const XrtNativeClassField *,
@@ -243,6 +245,11 @@ XRAY_API XrtManagedHeader *xrt_native_host_file_open_read(uint32_t callable, con
     uint32_t source_id);
 XRAY_API XrtManagedHeader *xrt_native_host_file_read(uint32_t callable, const XrtNativeFileRead *,
     uint32_t source_id);
+/* Standard streams return a new wrapper or record a fault and return NULL. */
+XRAY_API XrtManagedHeader *xrt_native_host_file_standard(uint32_t callable, const XrtValueImage *, uint32_t type,
+    int64_t stream, uint32_t source_id);
+XRAY_API bool xrt_native_host_file_flush(uint32_t callable, const XrtValueImage *, uint32_t type,
+    const XrtManagedHeader *, uint32_t source_id);
 XRAY_API bool xrt_native_host_file_close(uint32_t callable, const XrtValueImage *, uint32_t type,
     const XrtManagedHeader *, uint32_t source_id);
 typedef struct XrtNativeFileWrite {
@@ -377,12 +384,12 @@ XRAY_API XrtManagedHeader *xrt_native_string_slice_create(XrtExec *, const XrtMa
  * exact admitted Tuple bytes and their backing owners are live until return. */
 XRAY_API XrtManagedHeader *xrt_native_tuple_display_create(const XrtValueImage *, uint32_t type,
     const void *bytes, uint32_t source_id);
-/* Consume the admitted MOVE input into the result with no extra retain. All
- * rejecting work precedes publication; callbacks observe complete owner fields
- * and cannot retire the participating Frame while this transaction is active.
- * On failure the consumed input is retired and no result is published. */
-XRAY_API XrtManagedStatus xrt_native_string_append_owned(XrtManagedFrame *,
-    const XrtStringAppendOwned *, uint32_t source_id);
+/* An append takes the source owner if it can reuse it, and otherwise
+ * returns a new owner or leaves a failure pending. The caller finishes the
+ * MOVE with xrt_managed_home_finish_move on both edges. The borrowed suffix
+ * may alias the source or the previous destination. */
+XRAY_API XrtManagedHeader *xrt_native_string_append_owned(XrtExec *, XrtManagedHeader **source,
+    const XrtStringBacking *suffix, uint32_t source_id);
 /* Cold preparation only: initialize this execution's existing backing setup
  * before taking any checked String binding or suffix projection. This grants
  * no access permission and creates no Cell or managed Frame. */

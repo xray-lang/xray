@@ -1,0 +1,7 @@
+fn read(x: i64?, y: i64?) -> i64 {
+    if (x == null) { return -1 }
+    const nested = fn(x: i64?) -> i64 { return x + 1 }
+    if (y != null) { return nested(y) }
+    return -1
+}
+print(read(1, 41))

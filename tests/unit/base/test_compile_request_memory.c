@@ -221,6 +221,44 @@ static unsigned index_shape(XrCompileResources *owner,CompileAllocation *node,ui
     CHECK(left<=right+1&&right<=left+1&&node->info.height==1+(left>right?left:right));
     return node->info.height;
 }
+/* Exercise every insertion order of six address-ordered headers. Erasing
+ * successive roots forces successor replacement even when the resulting
+ * subtree height is unchanged. Check the propagation signal separately
+ * from the new root, which can change on a height-preserving rotation. */
+static void index_height_changes(void) {
+    enum { count=6 };
+    for(unsigned order=0;order<720;++order) {
+        struct { CompileAllocation header; unsigned char payload; } blocks_by_address[count]={0};
+        LiveRange live[count]={{0}};
+        XrCompileResources owner={0};
+        unsigned available[count]={0,1,2,3,4,5},digits=order,height=0;
+        for(unsigned step=0;step<2*count;++step) {
+            bool changed;
+            if(step<count) {
+                unsigned remaining=count-step,rank=digits%remaining,slot=available[rank];
+                digits/=remaining;
+                available[rank]=available[remaining-1];
+                CompileAllocation *node=&blocks_by_address[slot].header;
+                node->info.resources=&owner;node->info.height=1;node->info.bytes=1;
+                live[slot]=(LiveRange){node+1,1,0};
+                changed=compile_index_insert(&owner.allocations,node);
+            } else {
+                CompileAllocation *root=owner.allocations;
+                CHECK(root);
+                unsigned slot=0;
+                while(slot<count && live[slot].memory!=(void *)(root+1))++slot;
+                CHECK(slot<count);
+                live[slot].memory=NULL;
+                changed=compile_index_remove(&owner.allocations,root);
+            }
+            size_t seen=0;
+            unsigned next=index_shape(&owner,owner.allocations,0,UINTPTR_MAX,live,count,&seen);
+            CHECK(seen==(step<count?step+1:2*count-step-1));
+            CHECK(changed==(next!=height));
+            height=next;
+        }
+    }
+}
 static void range_set_check(XrCompileResources *owner,const LiveRange *live,size_t count) {
     size_t expected=0,seen=0;
     for(size_t i=0;i<count;++i)if(live[i].memory) {
@@ -384,6 +422,6 @@ static void request_isolation(void) {
 }
 int main(void) {
     memory_policy(); extent_and_transfer(); allocation_failure_and_profile(); request_isolation();
-    indexed_ranges();indexed_concurrency();
+    index_height_changes();indexed_ranges();indexed_concurrency();
     puts("request memory ownership and isolation: PASS"); return 0;
 }

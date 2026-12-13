@@ -23,7 +23,8 @@ typedef struct XrHirConversionOrigin {
 typedef enum XrHirConversionKind {
     XR_HIR_CONVERSION_IDENTITY,XR_HIR_CONVERSION_COPY,XR_HIR_CONVERSION_NULLABLE,
     XR_HIR_CONVERSION_CALLABLE,XR_HIR_CONVERSION_ERROR,XR_HIR_CONVERSION_NUMBER,
-    XR_HIR_CONVERSION_POINTER,XR_HIR_CONVERSION_DATA_UNION,XR_HIR_CONVERSION_JSON
+    XR_HIR_CONVERSION_POINTER,XR_HIR_CONVERSION_DATA_UNION,XR_HIR_CONVERSION_JSON,
+    XR_HIR_CONVERSION_INTERFACE
 } XrHirConversionKind;
 typedef enum XrHirConversionRoot {
     XR_HIR_CONVERSION_ROOT_NONE,XR_HIR_CONVERSION_ROOT_FIXED,
@@ -35,15 +36,25 @@ typedef struct XrHirConversion {
     XrHirConversionKind kind;
     XrHirConversionRoot root;
     bool copy_nullable_element;
-    /* Exact active member after any numeric widening, before union injection. */
-    XrXirType selected_member;
+    union {
+        /* Exact active member after any numeric widening, before union injection. */
+        XrXirType selected_member;
+        uint32_t interface_variant;
+    };
 } XrHirConversion;
+typedef struct XrHirInterfaceView {
+    XrXirType type;
+    uint32_t requirement,count;
+    uint32_t *implementations;
+} XrHirInterfaceView;
 typedef struct XrHirConversionInput {
     XrHirConversionOrigin origin;
     XrXirType actual,expected;
     bool has_expected,infer_result,inferred,argument_bound;
     /* Only an authenticated prelude JSON.value call may select a container. */
     bool explicit_json_value;
+    /* Borrowed only during checking. Never infer this authority from an enum shape. */
+    const XrHirInterfaceView *interface_view;
 } XrHirConversionInput;
 /* Interning uses the caller's existing pool and allocation owner. The callback
  * may grow its node table; no pointer into that table survives the call. */
@@ -67,6 +78,7 @@ XR_FUNC XrXirStatus xr_hir_json_null_check(XrHirConversionOrigin,bool,XrXirType,
 XR_FUNC XrXirStatus xr_hir_conversion_contains_callable(const XrXirTypes *,XrXirType,
     XrCompileRequestControl *,bool *,const char **reason);
 /* A trusted typed conversion is consumed mechanically, after any recorded
- * nullable-element COPY. Identity conversions have no instruction. */
+ * nullable-element COPY. Identity has no instruction. Interface conversions
+ * go through the nominal constructor with the selected variant. */
 XR_FUNC XrXirInstruction xr_hir_conversion_instruction(const XrHirConversion *,uint32_t);
 #endif // XHIR_CONVERSION_H

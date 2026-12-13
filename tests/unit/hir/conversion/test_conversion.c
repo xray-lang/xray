@@ -10,6 +10,8 @@
 #include "xir/xxir_types.h"
 #include "xir/xxir_construction.h"
 #include "xir/xxir_generic.h"
+#include "xir/xxir_implementation.h"
+#include "xir/xxir_nominal.h"
 #include "frontend/parser/xparse.h"
 #include "toolchain/xcompiler_session.h"
 #include <stdio.h>
@@ -122,6 +124,53 @@ static void controls(void) {
     context.control=NULL;CHECK(xr_hir_conversion_check(&context,&input,&node,&reason)==XR_XIR_OK);
     xr_compile_resources_release(owner.resources);
 }
+static void closed_interface(void) {
+    XrXirCompileContext owner=context_new();
+    const XrXirType a=XR_XIR_CONSTRUCTED_TYPE_BASE,b=(XrXirType)(a+1),view_type=(XrXirType)(a+2);
+    const XrXirType members[]={b,a};
+    const XrXirNominalField fields[]={{.type=b},{.type=a}};
+    const XrXirNominalVariant variants[]={{.field_count=1},{.field_begin=1,.field_count=1}};
+    const XrXirNominalDeclaration declarations[]={
+        {.kind=XR_XIR_NOMINAL_CLASS},{.kind=XR_XIR_NOMINAL_CLASS},
+        {.kind=XR_XIR_NOMINAL_ENUM,.fields=fields,.field_count=2,.variants=variants,.variant_count=2}};
+    const XrXirNominalTable nominals={.declarations=declarations,.count=3};
+    const XrXirTypeNode nodes[]={
+        {.kind=XR_XIR_TYPE_NOMINAL,.nominal={.declaration=0}},
+        {.kind=XR_XIR_TYPE_NOMINAL,.nominal={.declaration=1}},
+        {.kind=XR_XIR_TYPE_NOMINAL,.nominal={.declaration=2,.fields=members,.field_count=2}}};
+    XrXirInterfaceDeclaration requirement={0};
+    const XrXirInterfaceTable interfaces={.declarations=&requirement,.count=1};
+    XrXirTypes types={.nodes=nodes,.count=3,.nominals=&nominals,.interfaces=&interfaces};
+    const XrXirImplementation implementations[]={{.nominal_declaration=1},{.nominal_declaration=0}};
+    const XrXirImplementationTable table={.records=implementations,.count=2};
+    const XrXirDeclarations symbols={.implementations=&table};
+    const XrXirModule module={.types=&types,.declarations=&symbols};
+    const XrXirProofContext proof={.module=&module};
+    XrHirConversionContext context={.compile=&owner,.types=&types,.proof=&proof};
+    XrHirConversionInput input={.actual=a,.expected=view_type,.has_expected=true};
+    XrHirConversion output={0};
+    CHECK(xr_hir_conversion_check(&context,&input,&output,NULL)==XR_XIR_BAD_TYPE);
+    uint32_t ordinals[]={0,1};
+    XrHirInterfaceView view={.type=view_type,.implementations=ordinals,.count=2};
+    input.interface_view=&view;
+    CHECK(xr_hir_conversion_check(&context,&input,&output,NULL)==XR_XIR_OK);
+    CHECK(output.kind==XR_HIR_CONVERSION_INTERFACE && output.interface_variant==1 && output.source==a);
+    XrHirConversion saved=output;
+    ordinals[1]=0;
+    CHECK(xr_hir_conversion_check(&context,&input,&output,NULL)==XR_XIR_BAD_STRUCTURE);
+    ordinals[1]=1;
+    requirement.exported=1;
+    CHECK(xr_hir_conversion_check(&context,&input,&output,NULL)==XR_XIR_BAD_STRUCTURE);
+    requirement.exported=0;
+    Cancel cancellation={0,3};
+    XrCompileRequestOptions options={.cancel_poll=cancel,.cancel_context=&cancellation};
+    XrCompileRequestControl control={0};
+    CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
+    context.control=&control;
+    CHECK(xr_hir_conversion_check(&context,&input,&output,NULL)==XR_XIR_CANCELLED);
+    CHECK(!memcmp(&output,&saved,sizeof(saved)));
+    xr_compile_resources_release(owner.resources);
+}
 static XrHirConversion retired_conversion(void) {
     XrXirCompileContext owner=context_new();uint64_t before=held(owner.resources);
     XrCompilerSession *session=NULL;CHECK(xr_compile_session_new(owner.resources,&session)==XR_COMPILE_RESOURCE_OK);
@@ -138,6 +187,6 @@ static XrHirConversion retired_conversion(void) {
     return conversion;
 }
 int main(void) {
-    relations();open_result();controls();(void)retired_conversion();
+    relations();open_result();controls();closed_interface();(void)retired_conversion();
     puts("Typed conversion HIR: complete contextual rules, preserved authority, controls and retired syntax to HIR PASS");return 0;
 }

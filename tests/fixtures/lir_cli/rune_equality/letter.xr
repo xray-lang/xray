@@ -1,0 +1,19 @@
+fn letter(value: rune) -> bool {
+    return value.isLetter()
+}
+
+var calls = 0
+fn nextRune() -> rune {
+    calls += 1
+    return 'λ'
+}
+
+const folded = comptime ('\u{323B0}'.isLetter())
+const punctuation = comptime letter('\u{060C}')
+print(folded, punctuation)
+print(nextRune().isLetter(), calls)
+print(letter('A'), letter('z'), letter('0'), letter(' '), letter('\n'))
+print(letter('É'), letter('δ'), letter('\u{01C5}'), letter('\u{02B0}'), letter('雪'))
+print(letter('\u{0301}'), letter('\u{0378}'), letter('\u{037E}'), letter('\u{060C}'))
+print(letter('\u{323B0}'), letter('\u{33000}'), letter('\u{33479}'), letter('\u{3347A}'))
+print(letter('\u{2160}'), letter('\u{D7FF}'), letter('\u{E000}'), letter('😀'), letter('\u{10FFFF}'))

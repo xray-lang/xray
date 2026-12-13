@@ -1,0 +1,31 @@
+const alphabet: Array<rune> = ['\u{1F600}', '\u{96EA}']
+const initial: Array<bool> = [true, false]
+var flags = copy initial
+var letters = copy alphabet
+
+fn change() {
+    flags[1] = true
+    letters[0] = '\u{10FFFF}'
+    flags.push(false)
+    letters.push('\u{0}')
+}
+
+fn replace(values: ref Array<rune>, mask: ref Array<bool>) {
+    values.push(values[1])
+    mask[0] = false
+    print(len(values), values[3].toUInt32(), mask[0])
+    values = ['A']
+    mask = [true]
+}
+
+fn exercise() {
+    change()
+    const previous = copy letters
+    const saved = copy flags
+    replace(ref letters, ref flags)
+    print(len(alphabet), alphabet[0].toUInt32(), initial[1])
+    print(len(previous), previous[0].toUInt32(), previous[2].toUInt32())
+    print(len(saved), saved[0], saved[1], saved[2])
+    print(len(letters), letters[0].toUInt32(), len(flags), flags[0])
+}
+exercise()

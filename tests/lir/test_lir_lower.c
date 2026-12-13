@@ -1630,6 +1630,12 @@ static void guarded_callback_admission(const char *programs, const char *fixture
     guard->callee = caller;
     CHECK(xr_lir_verify(lowered.module, NULL) == XR_LIR_VERIFY_ERROR);
     guard->callee = original;
+    if (guard->op == XR_LIR_GUARDED_I64_CALL) {
+        XrLirType result = guard->type;
+        guard->type = result == XR_LIR_I1 ? XR_LIR_I64 : XR_LIR_I1;
+        CHECK(xr_lir_verify(lowered.module, NULL) == XR_LIR_VERIFY_ERROR);
+        guard->type = result;
+    }
     OK(xr_lir_verify(lowered.module, NULL));
 
     XrRbcProgram *program = NULL;
@@ -2291,6 +2297,7 @@ int main(int argc, char **argv) {
     callable_source();
     throwing_callable_source();
     assertion_declaration_and_scope_sources(argv[1]);
+    guarded_callback_admission(argv[1], "../../fixtures/lir_cli/guarded_unit_call/bool_read_callback");
     guarded_callback_admission(argv[1], "../../fixtures/lir_cli/guarded_unit_call/read_claim");
     guarded_callback_admission(argv[1], "../../fixtures/lir_cli/guarded_unit_call/scalar_read_callback");
     guarded_callback_admission(argv[1], "../../fixtures/lir_cli/guarded_unit_call/resource_failure");

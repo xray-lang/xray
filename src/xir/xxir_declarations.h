@@ -122,6 +122,24 @@ typedef struct XrXirHashableWitness {
     uint32_t equals_function, hash_function;
 } XrXirHashableWitness;
 
+/* The binding and selector are exact literal ordinals. A nonzero upstream
+ * points one past an earlier export row in the same type family. Imports
+ * grant access only to the named declaration, never to its entire owner. */
+typedef enum XrXirBindingRole {
+    XR_XIR_TYPE_FORWARD, XR_XIR_TYPE_SELECT, XR_XIR_TYPE_QUALIFY
+} XrXirBindingRole;
+typedef enum XrXirBindingFamily {
+    XR_XIR_BIND_NOMINAL, XR_XIR_BIND_INTERFACE, XR_XIR_BIND_FAMILIES
+} XrXirBindingFamily;
+typedef struct XrXirTypeBinding {
+    uint32_t module, from, owner, declaration;
+    uint32_t role, name, selector, upstream;
+} XrXirTypeBinding;
+typedef struct XrXirTypeBindings {
+    const XrXirTypeBinding *rows;
+    uint32_t count;
+} XrXirTypeBindings;
+
 typedef struct XrXirDeclarations {
     const XrXirSourceModule *modules;
     uint32_t module_count;
@@ -138,7 +156,11 @@ typedef struct XrXirDeclarations {
     uint32_t parameter_name_count;
     const XrXirHashableWitness *hashable_witnesses;
     uint32_t hashable_witness_count;
+    XrXirTypeBindings type_bindings[XR_XIR_BIND_FAMILIES];
 } XrXirDeclarations;
+
+XR_FUNC bool xr_xir_imports_type(const XrXirDeclarations *scope,uint32_t caller,
+    uint32_t owner,XrXirBindingFamily family,uint32_t declaration);
 
 /* The receiving validator proves strict ordering before any lookup. */
 static inline const XrXirParameterNames *xr_xir_parameter_names_find(

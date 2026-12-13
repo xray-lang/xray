@@ -1,0 +1,33 @@
+var counter: i64 = 3
+var ready: bool = false
+
+fn write(value: i64) -> i64 {
+    counter = value
+    ready = true
+    return 5
+}
+
+fn increment(value: ref i64) {
+    value += 1
+}
+
+fn loop() {
+    var i = 0
+    while (i < 3) {
+        increment(ref counter)
+        i += 1
+    }
+}
+
+print(counter)
+print(ready)
+const before = counter
+const result = write(40)
+print(counter)
+print(ready)
+print(before)
+increment(ref counter)
+print(counter)
+print(result)
+loop()
+print(counter)

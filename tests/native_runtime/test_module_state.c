@@ -6,6 +6,7 @@
  *
  * test_module_state.c - Real fixed values, snapshots and atomic State publication
  */
+#include "../native_runtime/proven_rejection.h"
 #include "runtime/native/xnative_module_state.h"
 #include "slot_support.h"
 #include "runtime/native/xnative_channel.h"
@@ -494,6 +495,91 @@ static void array_state_guards(void) {
         xrt_backing_types_drop(&setup); xrt_billing_owner_drop(billing);
         CHECK(!audit.leases && !audit.bytes && !audit.blocks);
     }
+}
+static void compact_array_state(bool rune, bool mutable) {
+    Audit audit = {0};
+    XrtBillingOwner *billing = billing_new(&audit,SIZE_MAX);
+    XrtBackingTypes setup = {0};
+    OK(xrt_backing_types_init(billing,&setup));
+    XrtManagedRoot *root = NULL;
+    XrtManagedFrame *frame = NULL;
+    OK(xrt_managed_root_new(billing,&root));
+    OK(xrt_managed_frame_enter(root,3,&frame));
+    XrtBackingArrayKind kind = rune ? XRT_BACKING_ARRAY_RUNE : XRT_BACKING_ARRAY_BOOL;
+    if (rune) {
+        OK(SLOT_INTO(frame, 0, xrt_array_backing_rune_create(&setup,(uint64_t[]){0x1f600},1,1, &slot_out)));
+        OK(SLOT_INTO(frame, 1, xrt_array_backing_u32_create(&setup,(uint32_t[]){0x1f600},1,1, &slot_out)));
+    } else {
+        OK(SLOT_INTO(frame, 0, xrt_array_backing_bool_create(&setup,(uint8_t[]){1},1,1, &slot_out)));
+        OK(SLOT_INTO(frame, 1, xrt_array_backing_u8_create(&setup,(uint8_t[]){1},1,1, &slot_out)));
+    }
+    const size_t leaf = 0;
+    const XrtValueImageType type = {.kind=rune ? XRT_VALUE_ARRAY_RUNE : XRT_VALUE_ARRAY_BOOL,
+        .size=sizeof(void *),.alignment=alignof(void *),.owned_count=1};
+    const XrtValueImage raw = {.types=&type,.type_count=1,.owned_offsets=&leaf,.owned_count=1};
+    const XrtModuleSpec module = {0};
+    const XrtModuleSlotSpec slot = {0,1,mutable ? XRT_MODULE_SLOT_MUTABLE : 0,0,type.size,type.alignment};
+    const XrtModuleLayoutSpec spec = {&raw,&module,1,NULL,0,&slot,1,type.size,type.alignment};
+    XrtModuleLayout *layout = NULL;
+    XrtModuleState *state = NULL;
+    OK(xrt_module_layout_new(billing,&spec,(XrtManagedLease){0},&layout));
+    OK(xrt_module_state_new(layout,billing,&state));
+    OK(xrt_module_begin(state,0));
+    XrtManagedHeader *original = borrow(frame,0), *wrong = borrow(frame,1);
+    if (mutable) {
+        XrtModuleRef *initial = NULL;
+        REJECT_PROVEN("compiled code stores admitted values", xrt_module_construct(state,0,&wrong,&initial));
+        OK(xrt_module_construct(state,0,&original,&initial));
+        OK(xrt_module_publish(initial));
+    } else {
+        REJECT_PROVEN("compiled code stores admitted values", xrt_module_initialize(state,0,&wrong));
+        OK(xrt_module_initialize(state,0,&original));
+    }
+    OK(xrt_module_ready(state,0));
+    XrtModuleRef *reference = NULL;
+    OK(xrt_module_reference(state,0,&reference));
+    REJECT_PROVEN(mutable ? "compiled code stores admitted values" :
+        "compiled code replaces a ready mutable member outside any State operation", xrt_module_replace(reference,&wrong));
+    XrtExternalOwner external;
+    OK(xrt_module_external_owner(reference,0,&external));
+    XrtPlace binding = {.external=&external,.nulls=XRT_PLACE_NONNULL};
+    XrtArrayUpdate update = {.operation=XRT_ARRAY_UPDATE_SET,.item={.kind=kind}};
+    if (rune) update.item.value.rune = 0xd800;
+    else update.item.value.u8 = 2;
+    REJECT_PROVEN(mutable ? "an element update carries one admitted item" :
+        "an unguarded external field is frozen: only reads reach it",
+        xrt_array_update_place(binding,kind,&setup,&update));
+    if (rune) update.item.value.rune = 0x10ffff;
+    else update.item.value.u8 = 0;
+    const XrtManagedHeader *current = NULL;
+    if (!mutable) {
+        REJECT_PROVEN("an unguarded external field is frozen: only reads reach it",
+            xrt_array_update_place(binding,kind,&setup,&update));
+        OK(xrt_place_borrow(binding,&current));
+        CHECK(current == original && empty_slot(frame,2));
+    } else {
+        xrt_billing_owner_fail_after(billing,0);
+        CHECK(xrt_array_update_place(binding,kind,&setup,&update) == XRT_MANAGED_OOM);
+        OK(xrt_place_borrow(binding,&current));
+        CHECK(current == original && empty_slot(frame,2));
+        xrt_billing_owner_fail_after(billing,SIZE_MAX);
+        OK(xrt_array_update_place(binding,kind,&setup,&update));
+        OK(xrt_place_borrow(binding,&current));
+        CHECK(current != original && empty_slot(frame,2));
+        uint64_t changed = 0;
+        OK(xrt_array_backing_read_bits((const XrtArrayBacking *)current,kind,0,&changed));
+        CHECK(changed == (rune ? 0x10ffffu : 0u));
+    }
+    uint64_t retained = 0;
+    OK(xrt_array_backing_read_bits((const XrtArrayBacking *)original,kind,0,&retained));
+    CHECK(retained == (rune ? 0x1f600u : 1u));
+    OK(xrt_managed_slot_drop(frame,0));
+    xrt_module_state_drop(&state);
+    xrt_module_layout_drop(&layout);
+    OK(xrt_managed_root_destroy(&root));
+    xrt_backing_types_drop(&setup);
+    xrt_billing_owner_drop(billing);
+    CHECK(!audit.leases && !audit.blocks && !audit.bytes);
 }
 static void inline_array_state(void) {
     Audit audit = {0};
@@ -1239,9 +1325,20 @@ static void recursive_sum_state_identity(void) {
     xrt_billing_owner_drop(billing);
     CHECK(!audit.leases && !audit.bytes && !audit.blocks);
 }
-int main(void) {
+int main(int argc, char **argv) {
+#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
+    if (argc == 2 && rejection_probe(argv[1])) {
+        compact_array_state(false,false); compact_array_state(true,false);
+        compact_array_state(false,true); compact_array_state(true,true);
+        return 1;
+    }
+#endif
+    (void)argv;
+    CHECK(argc == 1);
     recursive_sum_state_identity(); tagged_string_state(); payloadless_sum_state(); mixed_scalar_group(); optional_scalar_group();
     atomic_channel_pair(); atomic_i64_group_span(); atomic_record(); family_borrows(); array_state_guards();
+    compact_array_state(false,false); compact_array_state(true,false);
+    compact_array_state(false,true); compact_array_state(true,true);
     inline_array_state(); local_byte_sender_array_state();
     allocation_failures(); scalar_admission();
     metadata_and_rejection(); deep_nullable(); nullable_class_state();

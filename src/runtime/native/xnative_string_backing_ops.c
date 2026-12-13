@@ -271,27 +271,25 @@ XR_FUNCDEF XrtManagedStatus xrt_string_backing_try_append_exclusive(XrtStringBac
     *appended = true;
     return XRT_MANAGED_OK;
 }
-typedef struct StringAppendTransaction {
+typedef struct StringAppend {
     const XrtStringBacking *suffix;
     XrtStringBacking *source;
     bool appended;
-} StringAppendTransaction;
-static XrtManagedStatus string_append_apply(XrtManagedHeader *source, void *context) {
-    StringAppendTransaction *transaction = context;
-    transaction->source = (XrtStringBacking *)source;
-    XRT_PROVEN(transaction->source->length < transaction->source->capacity &&
-        transaction->source->runes <= transaction->source->length &&
-        transaction->suffix->length < transaction->suffix->capacity &&
-        transaction->suffix->runes <= transaction->suffix->length, "published Strings keep their terminator and counts");
-    return xrt_string_backing_try_append_exclusive(transaction->source,
-        transaction->suffix, &transaction->appended);
+} StringAppend;
+static XrtManagedStatus string_append_apply(XrtManagedHeader *source, StringAppend *append) {
+    append->source = (XrtStringBacking *)source;
+    XRT_PROVEN(append->source->length < append->source->capacity &&
+        append->source->runes <= append->source->length &&
+        append->suffix->length < append->suffix->capacity &&
+        append->suffix->runes <= append->suffix->length, "published Strings keep their terminator and counts");
+    return xrt_string_backing_try_append_exclusive(append->source, append->suffix, &append->appended);
 }
 /* A unique source with a distinct suffix of a local binding grows in place;
  * resized says the binding already holds the grown String, which then needs
  * no publication. Otherwise made receives the committed replacement. */
-static XrtManagedStatus string_append_grow(XrtPlaceUpdate *binding, const XrtBackingTypes *types,
-    const StringAppendTransaction *transaction, bool *resized_out, XrtManagedHeader **made) {
-    const XrtStringBacking *left = transaction->source, *right = transaction->suffix;
+static XrtManagedStatus string_append_grow(XrtManagedHeader **growable, const XrtBackingTypes *types,
+    const StringAppend *append, bool *resized_out, XrtManagedHeader **made) {
+    const XrtStringBacking *left = append->source, *right = append->suffix;
     if (right->length > SIZE_MAX - left->length || right->runes > SIZE_MAX - left->runes)
         return XRT_MANAGED_OVERFLOW;
     size_t prefix = left->length, length = prefix + right->length, runes = left->runes + right->runes;
@@ -309,8 +307,8 @@ static XrtManagedStatus string_append_grow(XrtPlaceUpdate *binding, const XrtBac
     XrtManagedStatus status = XRT_MANAGED_OK;
     /* A self suffix still borrows the old address. Only a distinct suffix
      * survives a successful resize of the source. */
-    if (left != right && required > left->capacity)
-        status = xrt_place_update_grow_scalar_tail(binding, types->string, bytes, &storage);
+    if (growable && left != right && required > left->capacity)
+        status = xrt_managed_grow_unique_scalar_tail(growable, types->string, bytes, &storage);
     if (status != XRT_MANAGED_OK) return status;
     bool resized = storage != NULL;
     *resized_out = resized;
@@ -336,25 +334,20 @@ static XrtManagedStatus string_append_grow(XrtPlaceUpdate *binding, const XrtBac
     if (status != XRT_MANAGED_OK) xrt_managed_abort(&pending);
     return status;
 }
-XR_FUNCDEF XrtManagedStatus xrt_string_backing_append_owned(XrtManagedFrame *frame,
-    const XrtBackingTypes *types, const XrtStringAppendOwned *input) {
-    XRT_PROVEN(frame && types && types->string && input && input->suffix, "an owned append has a frame, types and suffix");
-    XrtPlaceUpdate place = {0};
-    XrtManagedStatus status = xrt_place_update_begin(
-        (XrtPlace){.frame=frame, .slot=input->source_slot, .nulls=XRT_PLACE_NONNULL}, &place);
+XR_FUNCDEF XrtManagedStatus xrt_string_backing_append_owned(const XrtBackingTypes *types,
+    XrtManagedHeader **source, const XrtStringBacking *suffix, XrtManagedHeader **empty) {
+    XRT_PROVEN(types && types->string && source && *source && suffix && empty && !*empty,
+        "an owned append has one source owner, a live suffix and an empty result");
+    StringAppend append = {.suffix=suffix};
+    XrtManagedStatus status = string_append_apply(*source, &append);
     if (status != XRT_MANAGED_OK) return status;
-    status = xrt_place_update_result(&place,
-        (XrtPlace){.frame=frame, .slot=input->result_slot, .nulls=XRT_PLACE_NULLABLE});
-    StringAppendTransaction transaction = {.suffix=input->suffix};
-    if (status == XRT_MANAGED_OK) status = string_append_apply(xrt_place_update_owner(&place), &transaction);
-    XrtManagedHeader *made = NULL;
-    if (status == XRT_MANAGED_OK && !transaction.appended) {
+    if (!append.appended) {
         bool resized = false;
-        status = string_append_grow(&place, types, &transaction, &resized, &made);
+        status = string_append_grow(source, types, &append, &resized, empty);
+        if (status != XRT_MANAGED_OK || !resized) return status;
     }
-    if (status == XRT_MANAGED_OK) xrt_place_update_consume(&place, made);
-    xrt_place_update_end(&place);
-    return status;
+    *empty = xrt_managed_home_take(source);
+    return XRT_MANAGED_OK;
 }
 XR_FUNCDEF XrtManagedStatus xrt_string_backing_append_place(XrtPlace binding,
     const XrtBackingTypes *types, const XrtStringBacking *suffix) {
@@ -362,21 +355,22 @@ XR_FUNCDEF XrtManagedStatus xrt_string_backing_append_place(XrtPlace binding,
     XrtPlaceUpdate place = {0};
     XrtManagedStatus status = xrt_place_update_begin(binding, &place);
     if (status != XRT_MANAGED_OK) return status;
-    StringAppendTransaction transaction = {.suffix=suffix};
-    status = string_append_apply(xrt_place_update_owner(&place), &transaction);
+    StringAppend append = {.suffix=suffix};
+    status = string_append_apply(xrt_place_update_owner(&place), &append);
     XrtManagedHeader *suffix_pin = NULL;
-    if (status == XRT_MANAGED_OK && !transaction.appended) {
+    if (status == XRT_MANAGED_OK && !append.appended) {
         /* The allocation-free attempt made no change on a miss. Only growth
          * can invoke a provider; keep its distinct suffix alive first without
          * making the actual left binding look shared. Self borrows use the
          * source reference already held by this guarded binding. */
-        if (suffix != transaction.source) {
+        if (suffix != append.source) {
             suffix_pin = (XrtManagedHeader *)&suffix->managed;
             if (!xrt_managed_retain(suffix_pin)) { suffix_pin = NULL; status = XRT_MANAGED_REFCOUNT; }
         }
         bool resized = false;
         XrtManagedHeader *made = NULL;
-        if (status == XRT_MANAGED_OK) status = string_append_grow(&place, types, &transaction, &resized, &made);
+        if (status == XRT_MANAGED_OK)
+            status = string_append_grow(place.local ? place.domain.owner : NULL, types, &append, &resized, &made);
         if (status == XRT_MANAGED_OK && !resized) xrt_place_update_publish(&place, made);
     }
     xrt_managed_drop(suffix_pin);

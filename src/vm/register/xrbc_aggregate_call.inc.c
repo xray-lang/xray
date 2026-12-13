@@ -22,10 +22,12 @@ static bool xr_rbc_callable_arguments_valid(const XrRbcModule *module, const XrR
             !xr_rbc_callable_scalar_valid(capture, arguments[p].bits)) return false;
     }
     XrRbcCallableType type = module->callable_types[callee->callable - 1];
+    uint32_t aggregates = 0;
     for (uint32_t p = 0; p < type.parameter_count; ++p) {
         const XrRbcCallableValue parameter = type.parameters[p].value;
+        uint32_t slot = rbc_callable_parameter_slot(parameter, callee->capture_count + p, &aggregates);
         if (parameter.kind == XR_RBC_CALLABLE_SCALAR &&
-            !xr_rbc_callable_scalar_valid(parameter, arguments[callee->capture_count + p].bits)) return false;
+            !xr_rbc_callable_scalar_valid(parameter, arguments[slot].bits)) return false;
     }
     return true;
 }

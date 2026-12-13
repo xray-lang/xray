@@ -29,9 +29,15 @@ typedef enum XrLirArrayOperation {
     XR_LIR_ARRAY_OP_REPLACE_BATCH /* Ownership event for PARALLEL_MAP_INTO. */
 } XrLirArrayOperation;
 
-static inline bool xr_lir_rune_array_operation(XrLirArrayOperation operation) {
+/* Compact Bool and Rune elements keep their exact type through scalar accesses. */
+static inline bool xr_lir_compact_array_operation(XrLirType element, XrLirArrayOperation operation) {
+    if (element != XR_LIR_I1 && element != XR_LIR_RUNE) return false;
+    if (operation == XR_LIR_ARRAY_OP_DISPLAY) return element == XR_LIR_I1;
     return operation == XR_LIR_ARRAY_OP_NEW || operation == XR_LIR_ARRAY_OP_LEN ||
-        operation == XR_LIR_ARRAY_OP_GET;
+        operation == XR_LIR_ARRAY_OP_GET || operation == XR_LIR_ARRAY_OP_SET ||
+        operation == XR_LIR_ARRAY_OP_PUSH || operation == XR_LIR_ARRAY_OP_REPEAT ||
+        operation == XR_LIR_ARRAY_OP_CAPACITY || operation == XR_LIR_ARRAY_OP_RESERVE ||
+        operation == XR_LIR_ARRAY_OP_WITH_CAPACITY;
 }
 
 static inline bool xr_lir_class_array_set_element_supported(XrLirType element) {
@@ -71,6 +77,7 @@ XR_FUNC uint32_t xr_lir_inline_array_ordinal(const XrLirModule *, XrLirType elem
 XR_FUNC bool xr_lir_inline_array_push_element(const XrLirModule *, XrLirType element);
 XR_FUNC bool xr_lir_inline_array_aggregate_element(const XrLirModule *, XrLirType element);
 XR_FUNC bool xr_lir_inline_array_row_append(const XrLirModule *, XrLirType element);
+XR_FUNC bool xr_lir_inline_array_row_set(const XrLirModule *, XrLirType element);
 XR_FUNC bool xr_lir_inline_array_mutation_element(const XrLirModule *, XrLirType, XrLirArrayOperation);
 XR_FUNC XrLirStatus xr_lir_array_operation(const XrLirModule *, XrLirType element,
     XrLirArrayOperation, uint32_t *id);

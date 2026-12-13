@@ -959,12 +959,11 @@ static XR_NOINLINE XrtChannelI64Result channel_i64_resume_parked(XrtChannelI64Wa
     XrtManagedFrame **parked, XrtManagedFrameLocations *homes, uint32_t source) {
     XrtExec *exec = xrt_exec_current();
     XrtChannelI64Result result = {0};
-    XrtManagedStatus status = *parked ? xrt_managed_frame_attach(root, parked, homes) : XRT_MANAGED_OK;
+    if (*parked) xrt_managed_frame_attach(root, parked, homes);
     XrtChannelWait *w = wait->operation;
     /* A receive that read the end of a stream fails with its pump's failure;
      * the finish reads that record through a reference of its own. */
-    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(exec, status, source);
-    else if (!w || !w->held || w->state != WAIT_DONE || !wait->ready || w->result == XRT_CHANNEL_CLOSED)
+    if (!w || !w->held || w->state != WAIT_DONE || !wait->ready || w->result == XRT_CHANNEL_CLOSED)
         result = xrt_channel_i64_finish_wait(exec, wait, false, source);
     else {
         ChannelHeld *h = (ChannelHeld *)w;
@@ -990,9 +989,8 @@ static XR_NOINLINE XrtChannelI64Result channel_i64_resume_failed_status(XrtChann
     uint32_t source) {
     XrtExec *exec = xrt_exec_current();
     xrt_native_channel_i64_wait_drop(wait);
-    XrtManagedStatus attached = *parked ? xrt_managed_frame_attach(root, parked, homes) : XRT_MANAGED_OK;
-    if (attached != XRT_MANAGED_OK) (void)xrt_fail_managed(exec, attached, source);
-    else (void)xrt_task_result_fail(exec, dependency, source);
+    if (*parked) xrt_managed_frame_attach(root, parked, homes);
+    (void)xrt_task_result_fail(exec, dependency, source);
     return (XrtChannelI64Result){0};
 }
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_resume_status(XrtChannelI64Wait *wait, XrtTaskResult dependency,
