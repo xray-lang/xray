@@ -360,16 +360,18 @@ static void c_callable_types(LirC *c) {
         XrLirCallableType signature;
         XR_CHECK(c_callable_type(c, callable, &signature), "the string mapper retains its exact callable");
         uint32_t type = c_callable_result_type(c, signature);
-        c_format(c, "static void xrl_string_map_lane_%" PRIu32 "(const XrtFunction *body, XrtManagedFrame *frame, "
-            "XrtManagedHeader **slots, int64_t start, uint64_t begin, uint64_t end, unsigned char *output, uint32_t source) {\n",
+        c_format(c, "static void xrl_string_map_lane_%" PRIu32 "(const XrtFunction *body, XrtInlineValueHome home, "
+            "int64_t start, uint64_t begin, uint64_t end, unsigned char *output, uint32_t source) {\n",
             callable);
         c_format(c, "    void (*map)(uintptr_t, XrlLandingValue_%" PRIu32 ", int64_t) = ((const XrlFnEntry *)body->entry)->s%" PRIu32 ";\n"
-            "    XrlLandingValue_%" PRIu32 " landing = {frame, 0, (void *)slots};\n"
+            "    XrlLandingValue_%" PRIu32 " landing = {home.frame, home.first_owner, home.value};\n"
+            "    XrtExec *exec = xrt_exec_current();\n"
             "    (void)source;\n",
             type, callable, type);
         c_text(c, "    for (uint64_t index = begin; index < end; ++index) {\n"
             "        map(body->environment, landing, start + (int64_t)index);\n"
-            "        XrtManagedHeader *value = xrt_managed_home_take(slots);\n"
+            "        if (exec->status != XRT_STATUS_OK) return;\n"
+            "        XrtManagedHeader *value = xrt_managed_home_take((XrtManagedHeader **)home.value);\n"
             "        memcpy(output + (size_t)index * sizeof(value), &value, sizeof(value));\n"
             "    }\n}\n");
     }

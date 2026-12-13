@@ -896,19 +896,21 @@ static void native_map_string_lane(void *context, uint32_t lane, int64_t start,
     uint64_t begin, uint64_t end, unsigned char *output) {
     (void)lane;
     const XrtNativeStringMap *map = context;
-    static const size_t offsets[] = {0, sizeof(XrtManagedHeader *)};
-    static const XrtManagedFrameSpec spec = {.slot_count=2, .payload_size=2 * sizeof(XrtManagedHeader *),
+    /* A String callback can grow its landing in place through a real
+     * frame binding. Only the current result needs that stable address. */
+    static const size_t offsets[] = {0};
+    static const XrtManagedFrameSpec spec = {.slot_count=1, .payload_size=sizeof(XrtManagedHeader *),
         .payload_alignment=_Alignof(XrtManagedHeader *), .owned_offsets=offsets};
     XrtManagedRoot *root = xrt_native_managed_root(map->source);
     if (!root) return;
     XrtManagedFrame *landing = NULL;
-    void *slots = NULL;
-    XrtManagedStatus status = xrt_managed_frame_enter_payload(root, &spec, &landing, &slots);
+    void *payload = NULL;
+    XrtManagedStatus status = xrt_managed_frame_enter_payload(root, &spec, &landing, &payload);
     if (status != XRT_MANAGED_OK) {
         (void)xrt_fail_managed(xrt_exec_current(), status, map->source);
         return;
     }
-    map->lane(&map->body, landing, slots, start, begin, end, output, map->source);
+    map->lane(&map->body, (XrtInlineValueHome){landing, payload, 0}, start, begin, end, output, map->source);
     status = xrt_managed_frame_leave(root, landing);
     if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, map->source);
 }

@@ -50,9 +50,10 @@ typedef union XrtNativeScalarMapper {
 XRAY_API XrtManagedHeader *xrt_native_parallel_map_scalar(
     XrtBackingArrayKind, int64_t start, int64_t count, int64_t workers, XrtNativeScalarMapper,
     uintptr_t environment, uint32_t source_id);
-/* Each generated adapter owns its lane's writes and uses a real two-slot
- * String landing. The active worker frame owns any untransferred result. */
-typedef void (*XrtNativeStringMapLane)(const XrtFunction *, XrtManagedFrame *, XrtManagedHeader **,
+/* Each lane borrows one stable String landing for its callback. It moves
+ * completed owners into its disjoint output range. The worker retires an
+ * unfinished owner when the callback reports failure. */
+typedef void (*XrtNativeStringMapLane)(const XrtFunction *, XrtInlineValueHome,
     int64_t start, uint64_t begin, uint64_t end, unsigned char *output, uint32_t source_id);
 XRAY_API XrtManagedHeader *xrt_native_parallel_map_string(int64_t start,
     int64_t count, int64_t workers, XrtFunction, XrtNativeStringMapLane, uint32_t source_id);

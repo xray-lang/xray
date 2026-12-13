@@ -206,13 +206,28 @@ typedef struct StringMapProbe {
     bool fail;
 } StringMapProbe;
 
-static void string_map_lane(const XrtFunction *body, XrtManagedFrame *frame, XrtManagedHeader **slots,
+static void string_map_lane(const XrtFunction *body, XrtInlineValueHome home,
     int64_t start, uint64_t begin, uint64_t end, unsigned char *output, uint32_t source) {
     StringMapProbe *probe = (StringMapProbe *)body->environment;
+    XrtManagedFrame *frame = home.frame;
+    XrtManagedRoot *root = xrt_native_managed_root(source);
+    CHECK(root && xrt_managed_frame_root(frame) == root && home.first_owner == 0);
+    size_t bytes = 0;
+    void *payload = NULL;
+    CHECK(xrt_managed_frame_payload(frame, &payload, &bytes) == XRT_MANAGED_OK);
+    XrtManagedHeader **slots = home.value;
+    CHECK(payload == slots && bytes == sizeof(*slots));
     for (uint64_t index = begin; index < end; ++index) {
-        CHECK(!slots[0] && !slots[1]);
+        CHECK(!slots[0]);
         char label = (char)('A' + (start + (int64_t)index) % 26);
         slot_keep(frame, 0, xrt_native_string_create(&label, sizeof(label), source));
+        if (index == begin) {
+            XrtManagedHeader *held = slots[0];
+            XrtManagedFrame *nested = NULL;
+            CHECK(held && xrt_managed_frame_enter(root, 1, &nested) == XRT_MANAGED_OK);
+            CHECK(xrt_managed_root_has_active_frame(root, frame) && slots[0] == held);
+            CHECK(xrt_managed_frame_leave(root, nested) == XRT_MANAGED_OK && slots[0] == held);
+        }
         if (probe->fail) {
             CHECK(xrt_managed_retain(slots[0]));
             probe->observed[index] = slots[0];
