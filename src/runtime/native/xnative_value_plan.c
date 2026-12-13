@@ -107,7 +107,7 @@ static XrtManagedStatus plan_extent(const XrtValuePlanSpec *spec, size_t *bytes,
     return XRT_MANAGED_OK;
 }
 static bool pointer_kind(XrtValueKind kind) {
-    return kind == XRT_VALUE_JSON_CONTAINER || xrt_value_kind_is_atomic(kind) || kind == XRT_VALUE_PANIC_INFO || kind == XRT_VALUE_ERASED_ERROR ||
+    return kind == XRT_VALUE_JSON_CONTAINER || xrt_value_kind_is_atomic(kind) || kind == XRT_VALUE_ERASED_ERROR ||
         xrt_value_kind_is_iterator(kind) || kind == XRT_VALUE_STRING || xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_is_array(kind) || kind == XRT_VALUE_MAP_STRING_I64 ||
         kind == XRT_VALUE_MAP_STRING_STRING || kind == XRT_VALUE_MAP_STRING_JSON_SCALAR ||
         kind == XRT_VALUE_MAP_STRING_RECORD || kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64 ||
@@ -532,7 +532,7 @@ static bool nullable_valid(const XrtValuePlanSpec *spec) {
     size_t scalar_size, scalar_alignment;
     if (!scalar_layout(kind, &scalar_size, &scalar_alignment) && kind != XRT_VALUE_STRING && !xrt_value_kind_has_fields(kind) &&
         kind != XRT_VALUE_CLASS && kind != XRT_VALUE_NULLABLE && kind != XRT_VALUE_FIXED_INT && kind != XRT_VALUE_SUM &&
-        kind != XRT_VALUE_PANIC_INFO && kind != XRT_VALUE_ERASED_ERROR && !nullable_map_kind(kind) &&
+        kind != XRT_VALUE_ERASED_ERROR && !nullable_map_kind(kind) &&
         !nullable_array_kind(kind) && !xrt_value_kind_is_channel_endpoint(kind)) return false;
     size_t end = spec->nullable.payload_offset + element->view.size;
     if (end > SIZE_MAX - (spec->alignment - 1) ||

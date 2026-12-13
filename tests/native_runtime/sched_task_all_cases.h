@@ -13,8 +13,7 @@ static int32_t held_references(const XrtManagedHeader *value) {
  * private promise keeps every original handle and every producer runnable.
  * A registration shares the snapshot with the runners that may finish it, so
  * the array can leave the local band; it keeps the same references. */
-static void task_all_allocation_failure(void *unused) {
-    (void)unused;
+static void task_all_allocation_failure(void *deny_result) {
     XrtScheduler *s=xrt_execution_tasks();
     XrtManagedRoot *root=xrt_native_managed_root(1);
     XrtManagedFrame *frame=NULL;
@@ -41,17 +40,20 @@ static void task_all_allocation_failure(void *unused) {
     xrt_native_task_release(abandoned,1);
     CHECK(!watched(s) && held_references(owner)==refs);
     CHECK(xrt_native_task_all_i64_checked(owner,1,&output)==XRT_MANAGED_OK);
-    xrt_billing_owner_fail_after(s->billing,0);
+    if (deny_result) xrt_billing_owner_fail_after(s->billing,0);
     XrtTaskResult result={0};
     CHECK(xrt_sched_await(s,output,&result)==XRT_MANAGED_OK);
-    xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
-    CHECK(result.kind==XRT_TASK_PANIC && result.failure && result.failure->kind==XRT_FAILURE_VALUE);
-    CHECK(result.failure->detail.value.status==XR_XIR_VALUE_OOM);
-    CHECK(result.failure->detail.value.source_id==1 && !watched(s) && s->fault==XRT_MANAGED_OK);
+    CHECK(!deny_result && result.kind==XRT_TASK_ARRAY_I64 && !watched(s) && s->fault==XRT_MANAGED_OK);
     CHECK(xrt_sched_await(s,input,&result)==XRT_MANAGED_OK && result.kind==XRT_TASK_VALUE && result.value==41);
     xrt_native_task_release(input,1);
     xrt_native_task_release(output,1);
     CHECK(xrt_managed_frame_leave(root,frame)==XRT_MANAGED_OK && !xrt_sched_live(s));
+}
+
+static XrtTaskResult later_error(const int64_t *args, uint32_t count) {
+    (void)args;
+    CHECK(!count);
+    return (XrtTaskResult){.kind=XRT_TASK_ERROR, .value=789, .source_id=1};
 }
 
 static void task_all_ready_failures(void *unused) {
@@ -61,9 +63,9 @@ static void task_all_ready_failures(void *unused) {
     CHECK(xrt_sched_promise(s,&gate)==XRT_MANAGED_OK);
     CHECK(xrt_sched_spawn(s,wait_on_gate,&gate,0,NULL,0,&slow)==XRT_MANAGED_OK);
     XrtTaskHandle first=xrt_native_task_spawn_status(error,NULL,0,1,NULL,0);
-    XrtTaskHandle second=xrt_native_task_spawn_status(fail,NULL,0,1,NULL,0);
+    XrtTaskHandle second=xrt_native_task_spawn_status(later_error,NULL,0,1,NULL,0);
     XrtTaskResult result={0};
-    CHECK(xrt_sched_await(s,second,&result)==XRT_MANAGED_OK && result.kind==XRT_TASK_PANIC);
+    CHECK(xrt_sched_await(s,second,&result)==XRT_MANAGED_OK && result.kind==XRT_TASK_ERROR && result.value==789);
     XrtManagedRoot *root=xrt_native_managed_root(1);
     XrtManagedFrame *frame=NULL;
     CHECK(xrt_managed_frame_enter(root,1,&frame)==XRT_MANAGED_OK);

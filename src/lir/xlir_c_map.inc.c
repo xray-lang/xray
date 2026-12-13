@@ -99,25 +99,8 @@ static bool c_map_point(LirC *c, const XrLirInstructionView *v) {
             xr_lir_record_map_element(c->request->module, v->type))) ||
         (v->op == XR_LIR_CELL_WRITE && xr_lir_map_local_cell(c->request->module, c_value_type(c, v->operands[0])));
 }
-/* An operation that reports on the execution must not publish a
- * Nullable tag, read a rejected row, or populate the loop cache on failure. */
-static void c_collection_pending(LirC *c) {
-    if (c->state_status) {
-        c->state_jumped = true;
-        c_format(c, "    if ((v%" PRIu32 " = (uint8_t)%s->status) != 0) goto xrl_state_failed%" PRIu32 ";\n",
-            c->state_status, c_exec(c), c->state_status);
-    } else c_status_leave(c, "    ");
-}
-/* A missing key is E0431 only if the lookup itself succeeded. */
 static void c_map_missing(LirC *c, uint32_t source) {
-    c_format(c, " { if (%s->status == XRT_STATUS_OK) (void)xrt_fail_typed(%s, 431, UINT32_C(%" PRIu32 "));\n",
-        c_exec(c), c_exec(c), source);
-    if (c->state_status) {
-        c->state_jumped = true;
-        c_format(c, "      v%" PRIu32 " = (uint8_t)%s->status; goto xrl_state_failed%" PRIu32 ";\n",
-            c->state_status, c_exec(c), c->state_status);
-    } else c_leave_pending(c, "      ");
-    c_text(c, "    }\n");
+    c_format(c, " xrt_fatal_typed(%s, 431, UINT32_C(%" PRIu32 "));\n", c_exec(c), source);
 }
 static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, uint32_t source) {
     if (role == XR_LIR_MAP_OP_NEW && xr_lir_json_map_element(c->request->module,v->type)) {
@@ -225,7 +208,6 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
         c_value(c, v->operands[0]);
         c_text(c, ", (const XrtStringBacking *)"); c_value(c, v->operands[1]);
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
-        c_collection_pending(c);
         c_nullable_home_close(c, v->result);
         return;
     }
@@ -246,7 +228,6 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
             c->homes->values[v->operands[0]].type);
         c_value(c, v->operands[0]); c_text(c, ", (const XrtStringBacking *)");
         c_value(c, v->operands[1]); c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
-        c_collection_pending(c);
         if (result->owner_count) {
             c_values_replace_begin(c, v->result, source); c_text(c, "row"); c_values_replace_end(c, source);
         } else {
@@ -519,7 +500,7 @@ static void c_collection_retain(LirC *c, const XrLirInstructionView *v, uint32_t
     c_frame_home_store(c, c->homes->values[v->result].first_owner);
     c_text(c, "owner); }\n");
 }
-static void c_map_operation(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+static void c_map_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (c->status != XR_LIR_C_OK) return;
     if (c_map_landing_round_trip(c, v)) return;
     if (v->op == XR_LIR_MAP_LITERAL_NEW) {
@@ -593,7 +574,6 @@ static void c_map_operation(LirC *c, const XrLirInstructionView *v, uint32_t sou
         const XrLirHomeBinding *binding = &c->homes->bindings[v->operands[0]];
         c_text(c,"    xrt_native_cell_map_write("); c_value(c,binding->source); c_text(c,", ");
         c_value(c,v->operands[1]); c_format(c,", UINT32_C(%" PRIu32 "));\n",source);
-        c_collection_pending(c);
         return;
     }
     bool forwarded_drop=(v->op==XR_LIR_MAP_DROP || v->op==XR_LIR_MAP_CELL_DROP) && c_binding_forward_drop(c,v);
@@ -623,13 +603,4 @@ static void c_map_operation(LirC *c, const XrLirInstructionView *v, uint32_t sou
         if (forwarded_copy) c_text(c,"    }\n");
     }
     if (forwarded_drop) c_text(c,"    }\n");
-}
-
-static void c_map_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
-    c_state_begin(c, c_failure_status(c));
-    c_map_operation(c, v, source);
-    if (v->op == XR_LIR_MAP_LITERAL_NEW || (v->op == XR_LIR_CALL_INTRINSIC &&
-            c_map_role(c, v) != XR_LIR_MAP_OP_LEN))
-        c_collection_pending(c);
-    c_state_end(c);
 }

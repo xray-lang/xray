@@ -74,7 +74,7 @@ static int64_t native_reduce_combine_##tag(void *context, int64_t left, int64_t 
 XRAY_API scalar xrt_native_parallel_reduce_##tag(int64_t start, int64_t count, int64_t workers, \
     scalar initial, scalar (*body)(uintptr_t, int64_t), uintptr_t body_environment, \
     scalar (*combine)(uintptr_t, scalar, scalar), uintptr_t combine_environment, uint32_t source) { \
-    if (!native_parallel_range_check(body && combine, start, count, source)) return 0; \
+    native_parallel_range_check(body && combine, start, count, source); \
     XrtNativeReduce_##tag native = {start, {.range=body}, combine, body_environment, combine_environment}; \
     const XrtBatchWordReduce request = {.count=(uint64_t)count, .grain=128, .requested=workers, \
         .initial=native_reduce_pack_##tag(initial), .lane=native_reduce_lane_##tag, \
@@ -86,8 +86,8 @@ XRAY_API scalar xrt_native_parallel_plan_reduce_##tag(const XrtNativeClassField 
     scalar (*body)(uintptr_t, int64_t, int64_t), uintptr_t body_environment, \
     scalar (*combine)(uintptr_t, scalar, scalar), uintptr_t combine_environment, uint32_t source) { \
     XrtClassFieldAccess field = {0}; \
-    if (!native_parallel_range_check(body && combine, start, count, source) || \
-        !native_plan_field(lifecycle, &field, source)) return 0; \
+    native_parallel_range_check(body && combine, start, count, source); \
+    native_plan_field(lifecycle, &field, source); \
     XrtNativeReduce_##tag native = {start, {.plan=body}, combine, body_environment, combine_environment}; \
     const XrtPlanWordReduce request = { \
         .dispatch={.instance=field.instance, .plan=field.plan, .lifecycle_field=lifecycle->field, \

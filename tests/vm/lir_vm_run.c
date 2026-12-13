@@ -35,7 +35,7 @@ static void compile_file(const char *path, bool optimize, const char *stdlib,
         fprintf(stderr, "lir_vm_run: cannot prepare source input: %s\n", path);
         return;
     }
-    XrLirSourceRequest request = {resources, path, stdlib, optimize, NULL, NULL, XR_XIR_HOST_TARGET, false, false};
+    XrLirSourceRequest request = {resources, path, stdlib, optimize, NULL, NULL, XR_XIR_HOST_TARGET, false};
     XrLirSourceStatus status;
     if (test_plan || session_name)
         status = xr_lir_compile_test_plan(&request, &plan, &failure);
@@ -94,20 +94,12 @@ static bool report_test_failure(const XrRbcOutcome *outcome) {
             fputs("cannot render uncaught typed error\n", stderr);
         return true;
     }
-    uint32_t code, source;
-    const char *message;
-    size_t length;
-    const XrtLocationOwner *locations;
-    if (!xr_rbc_outcome_message_panic(outcome, &code, &message, &length, &source, &locations))
-        return false;
-    if (!xrt_message_panic_report(code, message, length, xrt_locations_get(locations, source)))
-        fputs("cannot render uncaught message panic\n", stderr);
-    return true;
+    return false;
 }
 
 static bool run_deferred_close(XrRbcTestSession *session, SessionCloseControl *close, XrRbcOutcome **first) {
     const XrtTestRetirementHook hook = {session_close_retire, close};
-    if (xr_rbc_test_session_run_with_retirement_hook(session, 0, &hook, first) != XR_RBC_MESSAGE_PANIC ||
+    if (xr_rbc_test_session_run_with_retirement_hook(session, 0, &hook, first) != XR_RBC_UNCAUGHT_ERROR ||
         close->attempts != 1 || !close->metadata || close->metadata->handle != 17) return false;
     XrRbcOutcome *outcome = NULL;
     XrXirValueStatus error;
@@ -167,7 +159,7 @@ static int run_test_session(XrRbcTestSession *session, uint32_t action_count, bo
     if (defer_close) {
         session_close_control = &close;
         valid = valid && action_count == 2 && run_deferred_close(session, &close, &first);
-        first_status = XR_RBC_MESSAGE_PANIC;
+        first_status = XR_RBC_UNCAUGHT_ERROR;
     }
     for (uint32_t i = 0; valid && !defer_close && i < action_count; ++i) {
         XrRbcOutcome *outcome = NULL;

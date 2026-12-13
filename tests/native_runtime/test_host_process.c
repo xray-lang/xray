@@ -24,7 +24,7 @@
 #include <string.h>
 #include <wchar.h>
 #include <windows.h>
-
+#include "../vm/vm_death.h"
 #define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "process %d: %s\n", __LINE__, #expr); exit(1); } } while (0)
 #define PROCESS_TEXT(value) {(value), sizeof(value) - 1}
 
@@ -207,13 +207,7 @@ static int64_t spawn_argv_frame(const ProcessProbe *probe, int64_t stdin_token, 
         mismatch = input;
         if (i) mismatch.environment_keys = NULL;
         else mismatch.environment_values = NULL;
-        CHECK(xrt_native_process_spawn(&mismatch, 1) == 0);
-        XrtExecutionFailure failure = {0};
-        CHECK(xrt_exec_current()->status != XRT_STATUS_OK);
-        xrt_exec_take(xrt_exec_current(), &failure);
-        CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_BAD_ARGUMENT &&
-            failure.detail.value.source_id == 1);
-        xrt_execution_failure_drop(&failure);
+        VM_FATAL(xrt_native_process_spawn(&mismatch, 1), VM_VALUE_FAILURE(1, "process.xr:1:1-1:1"));
     }
     mismatch = input;
     mismatch.environment_values = input.arguments;
@@ -392,7 +386,8 @@ static void run_case(const char *name, XrtSynchronousRoot run, ProcessProbe *pro
 int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "--owned-child")) return child_argv_stdio(argc, argv);
     if (argc > 1 && !strcmp(argv[1], "--owned-hold")) { child_hold(); return 99; }
-    CHECK(argc == 1);
+    bool death = vm_death_child(argc, argv);
+    CHECK(death || argc == 1);
     wchar_t wide_executable[4096];
     char executable[4096];
     DWORD wide_length = GetModuleFileNameW(NULL, wide_executable, sizeof(wide_executable) / sizeof(*wide_executable));
@@ -406,6 +401,7 @@ int main(int argc, char **argv) {
     locations = owned;
     ProcessProbe probe = {.executable={executable,(size_t)length}};
     run_case("argv and stdio", argv_stdio, &probe, NULL);
+    if (death) return 2;
     run_case("system shell", system_shell, &probe, NULL);
     run_case("allocation failures", allocation_failures, &probe, NULL);
     run_case("scheduler cancellation", task_cancellation, &probe, NULL);

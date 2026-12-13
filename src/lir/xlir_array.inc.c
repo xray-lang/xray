@@ -120,6 +120,10 @@ static bool lir_json_path_segment(const XrLirTypeData *data) {
 static bool lir_inline_array_element_supported(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *data = &m->types[type - XR_LIR_TYPE_COUNT];
     XrLirTypeKind kind = data->shape.kind;
+    /* The sealed TaskResult<null,Never> has no success payload and no
+     * constructible error. Its erased error slot is never active. */
+    if (xr_lir_internal_task_result(m, type))
+        return data->record.arguments[0].type == XR_LIR_UNIT && data->record.arguments[1].type == XR_LIR_UNIT;
     return (kind == XR_LIR_TYPE_RECORD && !data->class_payload_only) || kind == XR_LIR_TYPE_TUPLE ||
         (kind == XR_LIR_TYPE_CLASS && !xr_lir_class_storage(m, type)) ||
         kind == XR_LIR_TYPE_ARRAY_ELEMENT || xr_lir_json_scalar_type(m, type) || lir_json_path_segment(data) ||

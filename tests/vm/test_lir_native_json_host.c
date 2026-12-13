@@ -8,12 +8,12 @@
  */
 #include "runtime/native/xnative_json_host.h"
 #include "runtime/native/xnative_values.h"
-#include "shared/xr_value_format_core.h"
+#include "vm_death.h"
 #include <stdio.h>
 #include <string.h>
 
 #define CHECK(condition) do { \
-    if (!(condition)) { fprintf(stderr, "%d: %s\n", __LINE__, #condition); return 1; } \
+    if (!(condition)) { fprintf(stderr, "%d: %s\n", __LINE__, #condition); exit(2); } \
 } while (0)
 
 extern XrtExecutionStatus xray_lir_take_json(XrtValueRoot *, XrtExecutionFailure *, XrtNativeJsonHostValue **);
@@ -23,20 +23,15 @@ extern XrtExecutionStatus xray_lir_take_other_json(XrtValueRoot *, XrtExecutionF
 extern XrtExecutionStatus xray_lir_receive_other_json(XrtValueRoot *, XrtExecutionFailure *,
     const XrtNativeJsonHostValue *, int64_t *);
 
-typedef struct Message {
-    char bytes[96];
-    size_t length;
-} Message;
-
-static int capture_message(void *context, const void *bytes, size_t length) {
-    Message *message = context;
-    if (length > sizeof(message->bytes) - message->length) return 0;
-    memcpy(message->bytes + message->length, bytes, length);
-    message->length += length;
-    return 1;
+static void rejected_json(void) {
+    XrtValueRoot rejected = {0};
+    XrtExecutionFailure failure = {0};
+    XrtNativeJsonHostValue *value = NULL;
+    VM_FATAL(xray_lir_take_other_json(&rejected, &failure, &value),
+        "[Uncaught Panic] E0446: try! failed: ParseError.InvalidSyntax\n");
 }
 
-int main(void) {
+static void json_transfer(void) {
     XrtValueRoot producer = {0};
     XrtExecutionFailure failure = {0};
     XrtNativeJsonHostValue *value = NULL;
@@ -55,20 +50,16 @@ int main(void) {
     CHECK(xray_lir_receive_other_json(&consumer, &failure, value, &number) == XRT_EXECUTION_INVALID);
     CHECK(number == -1 && !failure.kind && xrt_value_root_empty(&consumer));
     XrtValueRoot limited = {.byte_limit=1};
-    CHECK(xray_lir_receive_json(&limited, &failure, value, &number) == XRT_EXECUTION_FAILURE);
-    CHECK(number == -1 && xrt_value_root_empty(&limited) && failure.kind == XRT_FAILURE_VALUE &&
-        failure.detail.value.status == XR_XIR_VALUE_MEMORY_LIMIT);
-    xrt_execution_failure_drop(&failure);
-
+    VM_FATAL(xray_lir_receive_json(&limited, &failure, value, &number), VM_VALUE_FAILURE(8, "unknown source"));
+    CHECK(number == -1 && !failure.kind && xrt_value_root_empty(&limited));
     XrtValueRoot exhausted = {0};
     XrtBillingOwner *exhausted_billing = NULL;
     CHECK(xrt_native_values_prepare(&exhausted, &exhausted_billing) == XRT_MANAGED_OK &&
         xrt_billing_owner_retain(exhausted_billing));
     xrt_billing_owner_fail_after(exhausted_billing, 0);
-    CHECK(xray_lir_receive_json(&exhausted, &failure, value, &number) == XRT_EXECUTION_FAILURE);
-    CHECK(number == -1 && xrt_value_root_empty(&exhausted) && failure.kind == XRT_FAILURE_VALUE &&
-        failure.detail.value.status == XR_XIR_VALUE_OOM);
-    xrt_execution_failure_drop(&failure);
+    VM_FATAL(xray_lir_receive_json(&exhausted, &failure, value, &number), VM_VALUE_FAILURE(3, "unknown source"));
+    CHECK(number == -1 && !failure.kind);
+    CHECK(xrt_value_root_drain(&exhausted) == XR_OS_IO_OK && xrt_value_root_empty(&exhausted));
     XrtBillingStats exhausted_retired = xrt_billing_owner_stats(exhausted_billing);
     CHECK(exhausted_retired.bytes == baseline.bytes && exhausted_retired.blocks == baseline.blocks);
     xrt_billing_owner_drop(exhausted_billing);
@@ -88,16 +79,15 @@ int main(void) {
     CHECK(retired.bytes == baseline.bytes && retired.blocks == baseline.blocks);
     xrt_billing_owner_drop(billing);
 
-    XrtValueRoot rejected = {0};
-    CHECK(xray_lir_take_other_json(&rejected, &failure, &value) == XRT_EXECUTION_FAILURE);
-    CHECK(!value && xrt_value_root_empty(&rejected) && failure.kind == XRT_FAILURE_TRY_ASSERT);
-    const XrtSourceLocation *where = xrt_try_assert_location(failure.detail.assertion);
-    CHECK(where && where->line == 7 && where->column == 12);
-    Message message = {0};
-    const XrValueFormatSink sink = {&message, capture_message};
-    const char expected[] = "[Uncaught Panic] E0446: try! failed: ParseError.InvalidSyntax\n";
-    CHECK(xrt_try_assert_format(failure.detail.assertion, &sink) && message.length == sizeof(expected) - 1 &&
-        memcmp(message.bytes, expected, message.length) == 0);
-    xrt_execution_failure_drop(&failure);
+}
+
+int main(int argc, char **argv) {
+    if (vm_death_child(argc, argv)) {
+        VM_REPLAY(rejected_json());
+        VM_REPLAY(json_transfer());
+        return 2;
+    }
+    json_transfer();
+    rejected_json();
     return 0;
 }

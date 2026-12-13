@@ -113,7 +113,7 @@ XR_FUNC int64_t xrt_net_read_into_finish(XrtNetReadInto *into, XrtPlace place,
     if (status == XRT_MANAGED_OK) status = xrt_net_read_into_publish(into, place, result);
     xrt_net_read_result_drop(result);
     xrt_net_read_into_drop(into);
-    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, source);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
     else (void)xrt_native_task_result_status(cancellation, source);
     return count;
 }

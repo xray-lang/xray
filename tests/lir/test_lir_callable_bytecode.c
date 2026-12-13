@@ -6,6 +6,7 @@
  *
  * test_lir_callable_bytecode.c - Real environments and borrowed stack captures
  */
+#include "../vm/vm_death.h"
 #include "base/xmalloc.h"
 #include "lir/xlir_builder.h"
 #include "lir/xlir_internal.h"
@@ -792,11 +793,8 @@ static void map_capture_retain_failure(const XrtFunction *function) {
     int32_t references=atomic_load(&map->references); atomic_store(&map->references,-INT32_MAX);
     XrRbcExecution *execution=NULL;
     CHECK(xr_rbc_owned_function_prepare(function,NULL,0,&execution)==XR_RBC_OK);
-    XrRbcOutcome *outcome=xr_rbc_execution_run(execution);
-    CHECK(xr_rbc_outcome_status(outcome)==XR_RBC_VALUE_FAILURE);
-    XrXirValueStatus failure; uint32_t source; const XrtLocationOwner *locations;
-    CHECK(xr_rbc_outcome_value_failure(outcome,&failure,&source,&locations) && failure==XR_XIR_VALUE_REFCOUNT_LIMIT);
-    xr_rbc_execution_free(&execution); xr_rbc_outcome_free(&outcome);
+    VM_FATAL(xr_rbc_execution_run(execution), VM_VALUE_FAILURE(5, "unknown source"));
+    xr_rbc_execution_free(&execution);
     CHECK(atomic_load(&map->references)==-INT32_MAX); atomic_store(&map->references,references);
 }
 static void owned_string_capture(void) {
@@ -1010,24 +1008,23 @@ static void slice_state_reads(void) {
         CHECK(read_role); xr_lir_module_destroy(c.module);
         XrRbcExecution *execution=NULL; CHECK(xr_rbc_program_prepare(program,NULL,0,&execution)==XR_RBC_OK);
         const XrtLocationOwner *expected_locations=xr_rbc_program_locations(program);
-        xr_rbc_program_destroy(program); XrRbcOutcome *outcome=xr_rbc_execution_run(execution);
+        CHECK(expected_locations && xrt_locations_retain((XrtLocationOwner *)expected_locations));
+        xr_rbc_program_destroy(program);
+        if (phase==SLICE_STATE_UNINITIALIZED) {
+            VM_FATAL(xr_rbc_execution_run(execution), VM_UNINITIALIZED);
+            xr_rbc_execution_free(&execution);
+            xrt_locations_release((XrtLocationOwner *)expected_locations);
+            continue;
+        }
+        xrt_locations_release((XrtLocationOwner *)expected_locations);
+        XrRbcOutcome *outcome=xr_rbc_execution_run(execution);
         xr_rbc_execution_free(&execution);
-        if (phase!=SLICE_STATE_UNINITIALIZED) {
+        {
             uint64_t bits=0; bool received=xr_rbc_outcome_bits(outcome,&bits);
             bool valid=xr_rbc_outcome_status(outcome)==XR_RBC_OK && received && bits==25;
             if (!valid) fprintf(stderr,"Slice State family=%u mutable=%u phase=%u: status=%u bitsReceived=%u bits=%llu\n",
                 (unsigned)elements[family],mutable,phase,(unsigned)xr_rbc_outcome_status(outcome),
                 (unsigned)received,(unsigned long long)bits);
-            CHECK(valid);
-        } else {
-            /* Slicing a State member before its initializer ran is the same
-             * typed panic as reading it. */
-            XrtArithmeticPanic panic={0}; const XrtLocationOwner *locations=NULL;
-            bool received=xr_rbc_outcome_arithmetic_panic(outcome,&panic,&locations);
-            bool valid=received && panic.code==XR_ERR_MOD_UNINITIALIZED && locations==expected_locations;
-            if (!valid) fprintf(stderr,"Slice State family=%u mutable=%u phase=%u: status=%u panicReceived=%u code=%u\n",
-                (unsigned)elements[family],mutable,phase,(unsigned)xr_rbc_outcome_status(outcome),
-                (unsigned)received,(unsigned)panic.code);
             CHECK(valid);
         }
         xr_rbc_outcome_free(&outcome);
@@ -1412,7 +1409,12 @@ static void task_local_lookup_owns_its_result(void) {
     execute(program, 49);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    if (vm_death_child(argc, argv)) {
+        if (!strcmp(vm_death_name, "map_capture_retain_failure")) { owned_map_captures(); return 2; }
+        VM_REPLAY(slice_state_reads());
+        return 2;
+    }
     task_local_lookup_owns_its_result();
     pure_captures();
     class_owners_outlive_programs();

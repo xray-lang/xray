@@ -26,24 +26,6 @@
 #include <io.h>
 #endif
 
-static int run_panic_write(void *context, const void *bytes, size_t length) {
-    (void)context;
-    return !xrt_io_write(2, bytes, length).failed;
-}
-
-static void run_try_trace(const XrRbcOutcome *outcome) {
-    size_t count=xr_rbc_outcome_try_trace_count(outcome);
-    if (!count) return;
-    fputs("Stack trace:\n",stderr);
-    for (size_t i=0;i<count;++i) {
-        const XrtSourceLocation *site=xr_rbc_outcome_try_trace_at(outcome,i);
-        if (!site) continue;
-        fputs("    at ",stderr);
-        (void)fwrite(site->path,1,site->path_length,stderr);
-        fprintf(stderr,":%u:%u\n",site->line,site->column);
-    }
-}
-
 static int run_report(XrRbcOutcome *outcome, XrRbcStatus status) {
     if (status == XR_RBC_OK) return XR_CLI_EXIT_OK;
     if (status == XR_RBC_CLEANUP_DOUBLE_FAILURE) {
@@ -52,40 +34,18 @@ static int run_report(XrRbcOutcome *outcome, XrRbcStatus status) {
         xrt_execution_cleanup_failure_report(locations, failure);
         return 70;
     }
-    XrtArithmeticPanic panic;
     XrtTempFailure temp = {0};
     const XrtLocationOwner *locations;
-    uint32_t message_code=0,message_source=0;const char *message=NULL;size_t message_length=0;
     const XrtErrorSnapshot *error=xr_rbc_outcome_uncaught_error(outcome);
-    const XrtTryAssertFailure *assertion=xr_rbc_outcome_try_assert(outcome);
     const XrtDeadlockReport *deadlock=xr_rbc_outcome_deadlock(outcome);
     if (error) {
         if (!xrt_uncaught_error_report(error)) fputs("XR_RUN_6005: cannot render uncaught error\n",stderr);
     } else if (deadlock) {
         if (!xrt_deadlock_report(deadlock)) fputs("XR_RUN_6005: cannot render deadlock\n",stderr);
-    } else if (assertion) {
-        if (!xrt_try_assert_report(assertion)) fputs("cannot render uncaught try assertion\n",stderr);
-        else run_try_trace(outcome);
-    } else if(xr_rbc_outcome_message_panic(outcome,&message_code,&message,&message_length,&message_source,&locations)) {
-        if(!xrt_message_panic_report(message_code,message,message_length,xrt_locations_get(locations,message_source)))
-            fputs("cannot render uncaught message panic\n",stderr);
-    } else if (xr_rbc_outcome_arithmetic_panic(outcome, &panic, &locations)) {
-        XrValueFormatSink sink = {NULL, run_panic_write};
-        if (!xrt_typed_panic_format(&panic, &sink))
-            fputs("cannot render uncaught arithmetic panic\n", stderr);
     } else {
-        XrtHostClockFailure clock;
         XrXirValueStatus value_status;
         uint32_t source_id;
-        if (xr_rbc_outcome_null_unwrap(outcome, &source_id, &locations)) {
-            xrt_null_unwrap_report(xrt_locations_get(locations, source_id));
-        } else if (xr_rbc_outcome_host_clock_failure(outcome, &clock, &locations)) {
-            const XrtSourceLocation *source = xrt_locations_get(locations, clock.source_id);
-            fprintf(stderr, "host clock %u failed at ", clock.kind);
-            if (source) (void)fwrite(source->path, 1, source->path_length, stderr);
-            else fputs("unknown source", stderr);
-            fprintf(stderr, ":%u:%u\n", source ? source->line : 0, source ? source->column : 0);
-        } else if (xr_rbc_outcome_value_failure(outcome, &value_status, &source_id, &locations)) {
+        if (xr_rbc_outcome_value_failure(outcome, &value_status, &source_id, &locations)) {
             uint32_t close_id = xr_rbc_outcome_directory_close_source(outcome);
             xrt_value_failure_report_with_directory_close(value_status,
                 xrt_locations_get(locations, source_id), xrt_locations_get(locations, close_id));
@@ -174,7 +134,7 @@ XR_FUNC int cmd_run(const XrCliInvocation *inv) {
         XrRbcExecution *execution = NULL;
         XrRbcStatus status = xr_rbc_program_prepare(program, NULL, 0, &execution);
         const char *backtrace=getenv("XRAY_BACKTRACE");
-        if (status==XR_RBC_OK && backtrace && !strcmp(backtrace,"1")) xr_rbc_execution_enable_try_trace(execution);
+        if (status==XR_RBC_OK && backtrace && !strcmp(backtrace,"1")) xr_rbc_execution_enable_fatal_trace(execution);
         XrRbcOutcome *outcome = status == XR_RBC_OK ?
             xr_rbc_execution_run_process_owned(execution, receives_temp) : NULL;
         if (status == XR_RBC_OK) status = xr_rbc_outcome_status(outcome);

@@ -159,11 +159,9 @@ static void c_sum_take(LirC *c, const XrLirInstructionView *v, size_t variant) {
 }
 /* Validate full-width lanes before publishing the tag or moving any owner. */
 static void c_sum_rune(LirC *c, uint32_t value, uint32_t source) {
-    c_format(c, "    if (xrt_native_rune_validate(%s, ", c_exec(c));
+    c_format(c, "    xrt_native_rune_validate(%s, ", c_exec(c));
     c_value(c, value);
-    c_format(c, ", UINT32_C(%" PRIu32 ")) != XRT_STATUS_OK) {\n", source);
-    c_leave_pending(c, "        ");
-    c_text(c, "    }\n");
+    c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
 }
 
 static void c_sum_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
@@ -231,9 +229,6 @@ static void c_sum_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
         c_error(c, XR_LIR_C_INVALID_LIR, "tagged sum construction lost its payload fields");
         return;
     }
-    /* Failed validation jumps directly to the failure transfer. Every
-     * path that reaches a successful use now constructs the payload. */
-    c->leave_edge = c_failure_status(c);
     for (uint32_t f = 0; f < v->operand_count && c_request_poll(c); ++f)
         if (c_value_type(c, v->operands[f]) == XR_LIR_RUNE)
             c_sum_rune(c, v->operands[f], source);

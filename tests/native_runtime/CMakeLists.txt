@@ -613,6 +613,17 @@ target_link_libraries(test_native_sched_timers PRIVATE xray_native_runtime)
 add_test(NAME native_sched_timers COMMAND test_native_sched_timers)
 set_tests_properties(native_sched_timers PROPERTIES LABELS "unit;native-runtime;scheduler;timer" TIMEOUT 30)
 
+if(WIN32)
+    # The Unix runtime already carries the process and pipe providers.
+    add_library(native_test_process STATIC "${PROJECT_SOURCE_DIR}/src/os/win/proc_win.c"
+        "${PROJECT_SOURCE_DIR}/src/os/win/pipe_win.c")
+    target_include_directories(native_test_process PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    foreach(target test_native_clock test_native_host_directory test_native_execution test_native_execution_allocations
+            test_native_sched_tasks test_native_channel_endpoints test_native_managed_root test_native_parallel_plan
+            test_native_host_pipe_wait test_native_host_process test_native_sched_timers test_native_f64_i64_conversion)
+        target_link_libraries(${target} PRIVATE native_test_process)
+    endforeach()
+endif()
 # These forged inputs violate compiler proofs. Run each in its own process
 # and require its precise invariant diagnostic, including under sanitizers.
 if(XR_XIR_PARANOID)

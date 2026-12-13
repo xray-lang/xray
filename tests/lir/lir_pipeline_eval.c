@@ -61,10 +61,6 @@ typedef struct Eval {
     uint64_t rbc_frame_owner_slots, rbc_frame_payload_bytes;
     uint64_t rbc_string_owned_homes, rbc_string_owner_slots;
     uint64_t source_retire, lir_retire, execution_retire, program_retire, observations, comparisons_ticks;
-    XrtSourceLocation failure_location;
-    XrtOutputFailure failure;
-    XrtArithmeticPanic panic;
-    bool output_failure, arithmetic_failure;
 } Eval;
 
 static void managed_home_add(uint64_t *total, uint64_t count) {
@@ -390,7 +386,7 @@ static XrLirLowered source_lower(Eval *e, const char *path, XrCompileResources *
     CHECK(xr_xir_compile_specialize(source.checked, &closed, NULL, NULL) == XR_XIR_OK);
     stage(e, "specialize", start);
     XrLirLowered lowered = {0}; XrLirLowerFailure lower_failure = {0};
-    XrLirLowerRequest lower = {closed, source.snapshot, false, false, false};
+    XrLirLowerRequest lower = {closed, source.snapshot, false, false};
     start = clock_ticks();
     XrLirStatus ls = xr_lir_lower_program_checked(&lower, &lowered, &lower_failure);
     if (ls != XR_LIR_OK) fprintf(stderr, "lower: %s\n", lower_failure.diagnostic.message);
@@ -442,8 +438,7 @@ static void shape_json(FILE *f, const Shape *s) {
         s->tuples, s->records, s->slices);
 }
 static void receipt(const char *path, const Eval *e, const Sample *samples, uint32_t warmups,
-                    uint32_t runs, size_t c_bytes) {
-    bool failed = e->output_failure || e->arithmetic_failure;
+                    uint32_t runs, size_t c_bytes, const XrRbcProgram *prepared, const char *source) {
     FILE *f = fopen(path, "wb"); CHECK(f);
     fprintf(f, "{\"clock_frequency\":%" PRIu64 ",\"comparisons\":%u,\"c_bytes\":%zu,"
         "\"root_result_type\":\"i64\",\"warmups\":%u,\"runs\":%u,\"stages\":[",
@@ -463,29 +458,32 @@ static void receipt(const char *path, const Eval *e, const Sample *samples, uint
         "\"rbc_string_owned_homes\":%" PRIu64 ",\"rbc_string_owner_slots\":%" PRIu64 ",\"samples\":[",
         e->rbc_registers,e->rbc_spills,e->rbc_reference_spills,e->rbc_frame_owner_slots,e->rbc_frame_payload_bytes,
         e->rbc_string_owned_homes,e->rbc_string_owner_slots);
-    for (uint64_t i = 0; i < (uint64_t)warmups + runs; ++i) {
+    for (uint64_t i = 0; !prepared && i < (uint64_t)warmups + runs; ++i) {
         fprintf(f, "%s{\"warmup\":%s,\"prepare_ticks\":%" PRIu64 ",\"run_ticks\":%" PRIu64
-            ",\"completed_entry\":%s,\"bits\":", i ? "," : "", i < warmups ? "true" : "false",
-            samples[i].prepare, samples[i].run, failed ? "false" : "true");
-        if (failed) fputs("null}", f);
-        else fprintf(f, "%" PRIu64 "}", samples[i].bits);
+            ",\"completed_entry\":true,\"bits\":%" PRIu64 "}", i ? "," : "", i < warmups ? "true" : "false",
+            samples[i].prepare, samples[i].run, samples[i].bits);
     }
     fprintf(f, "],\"retirement_ticks\":{\"source_inputs\":%" PRIu64 ",\"lir_modules\":%" PRIu64
         ",\"executions_outcomes\":%" PRIu64 ",\"program\":%" PRIu64 "},"
         "\"observation_ticks\":%" PRIu64 ",\"comparison_ticks\":%" PRIu64,
         e->source_retire, e->lir_retire, e->execution_retire, e->program_retire,
         e->observations, e->comparisons_ticks);
-    fprintf(f, ",\"status\":\"%s\",\"host_continued\":%s,\"failure_location\":[%u,%u,%u,%u],"
-        "\"owner_path_matches_original\":%s,\"failure_facts\":{\"domain\":%u,\"code\":%u,"
-        "\"operation\":%u,\"source_id\":%u,\"broken_pipe\":%s},"
-        "\"arithmetic_facts\":{\"code\":%u,\"source_id\":%u},\"formal_performance\":false}\n",
-        e->arithmetic_failure ? "XR_RBC_TYPED_PANIC" :
-            e->output_failure ? "XR_RBC_OUTPUT_FAILURE" : "XR_RBC_OK",
-        failed ? "true" : "false", e->failure_location.line, e->failure_location.column,
-        e->failure_location.end_line, e->failure_location.end_column, failed ? "true" : "false",
-        (unsigned)e->failure.io.domain, (unsigned)e->failure.io.code, (unsigned)e->failure.operation,
-        e->failure.source_id, e->failure.io.broken_pipe ? "true" : "false",
-        e->panic.code, e->panic.source_id);
+    if (prepared) {
+        const XrtLocationOwner *owner = xr_rbc_program_locations(prepared);
+        size_t count = 0;
+        fputs(",\"status\":\"prepared\",\"source_hex\":\"", f);
+        for (const unsigned char *p = (const unsigned char *)source; *p; ++p) fprintf(f, "%02x", (unsigned)*p);
+        fputs("\",\"sites\":[", f);
+        for (uint32_t id = 1; id <= xrt_locations_count(owner); ++id) {
+            const XrtSourceLocation *site = xrt_locations_get(owner, id);
+            if (site->path_length != strlen(source) || memcmp(site->path, source, site->path_length)) continue;
+            fprintf(f, "%s[%u,%u,%u,%u,%u]", count++ ? "," : "", id, site->line, site->column,
+                site->end_line, site->end_column);
+        }
+        CHECK(count);
+        fprintf(f, "],\"prepare_ticks\":%" PRIu64, samples->prepare);
+    } else fputs(",\"status\":\"XR_RBC_OK\"", f);
+    fputs(",\"formal_performance\":false}\n", f);
     CHECK(!ferror(f) && fclose(f) == 0);
 }
 static void program_free(Eval *e, XrRbcProgram **program) {
@@ -494,50 +492,42 @@ static void program_free(Eval *e, XrRbcProgram **program) {
     xr_rbc_program_destroy(*program); *program = NULL;
     e->program_retire += elapsed(start);
 }
-static void run_vm(Eval *e, XrRbcProgram **program, Sample *sample, const char *expected,
-                   unsigned failure_order) {
+static void run_vm(Eval *e, XrRbcProgram *program, Sample *sample) {
     XrRbcExecution *execution = NULL;
     uint64_t start = clock_ticks();
-    CHECK(xr_rbc_program_prepare(*program, NULL, 0, &execution) == XR_RBC_OK && execution);
+    CHECK(xr_rbc_program_prepare(program, NULL, 0, &execution) == XR_RBC_OK && execution);
     sample->prepare = elapsed(start);
     start = clock_ticks();
     XrRbcOutcome *outcome = xr_rbc_execution_run(execution); CHECK(outcome);
     sample->run = elapsed(start);
     CHECK(!xr_rbc_execution_run(execution));
     start = clock_ticks(); xr_rbc_execution_free(&execution); e->execution_retire += elapsed(start);
-    if (failure_order == 1 || failure_order == 3) program_free(e, program);
-    if (!failure_order) {
-        CHECK(xr_rbc_outcome_status(outcome) == XR_RBC_OK);
-        CHECK(xr_rbc_outcome_bits(outcome, &sample->bits) && sample->bits == 0);
-    } else {
-        bool arithmetic = failure_order >= 3;
-        CHECK(xr_rbc_outcome_status(outcome) ==
-            (arithmetic ? XR_RBC_TYPED_PANIC : XR_RBC_OUTPUT_FAILURE));
-        uint64_t missing_bits = UINT64_MAX;
-        CHECK(!xr_rbc_outcome_bits(outcome, &missing_bits) && missing_bits == UINT64_MAX);
-        XrtOutputFailure facts = {0}; const XrtLocationOwner *owner = NULL;
-        uint32_t source_id = 0;
-        if (arithmetic) {
-            CHECK(xr_rbc_outcome_arithmetic_panic(outcome, &e->panic, &owner));
-            CHECK(e->panic.code == 422 && e->panic.source_id);
-            source_id = e->panic.source_id;
-            e->arithmetic_failure = true;
-        } else {
-            CHECK(xr_rbc_outcome_output_failure(outcome, &facts, &owner));
-            CHECK(facts.io.failed && facts.io.code && facts.io.domain != XRT_IO_NONE &&
-                facts.operation == XRT_OUTPUT_WRITE && !facts.io.broken_pipe);
-            source_id = facts.source_id;
-            e->failure = facts;
-            e->output_failure = true;
-        }
-        const XrtSourceLocation *location = xrt_locations_get(owner, source_id);
-        CHECK(location && location->path_length == strlen(expected));
-        CHECK(!memcmp(location->path, expected, location->path_length));
-        e->failure_location = *location;
-        e->failure_location.path = NULL; e->failure_location.path_length = 0;
-    }
+    CHECK(xr_rbc_outcome_status(outcome) == XR_RBC_OK);
+    CHECK(xr_rbc_outcome_bits(outcome, &sample->bits) && sample->bits == 0);
     start = clock_ticks(); xr_rbc_outcome_free(&outcome); e->execution_retire += elapsed(start);
-    if (failure_order == 2 || failure_order == 4) program_free(e, program);
+}
+
+/* A conversion panic ends the process. Save only the admitted instruction
+ * and its source before execution. The parent checks the actual report. */
+static void conversion_site(XrRbcProgram *program, const char *expected, const char *path) {
+    const XrRbcModule *module = xr_rbc_program_view(program);
+    for (size_t i = 0; i < module->function_count; ++i) {
+        const XrRbcFunction *body = &module->functions[i];
+        for (size_t pc = 0; pc < body->source_id_count; ++pc) {
+            uint32_t op = xr_rbc_word_op(body->code[pc]);
+            if (op != XR_RBC_FTOI && !(op == XR_RBC_ARITHMETIC_PANIC && body->code[pc] >> 16 == 422)) continue;
+            uint32_t id = body->source_ids[pc];
+            const XrtSourceLocation *site = xrt_locations_get(xr_rbc_program_locations(program), id);
+            CHECK(site && site->path_length == strlen(expected) && !memcmp(site->path, expected, site->path_length));
+            FILE *file = fopen(path, "wb");
+            CHECK(file);
+            fprintf(file, "{\"source_id\":%u,\"failure_location\":[%u,%u,%u,%u]}\n",
+                id, site->line, site->column, site->end_line, site->end_column);
+            CHECK(!ferror(file) && fclose(file) == 0);
+            return;
+        }
+    }
+    CHECK(false);
 }
 
 int main(int argc, char **argv) {
@@ -620,11 +610,21 @@ int main(int argc, char **argv) {
     stage(&e, "rbc_compile", start);
     start = clock_ticks(); xr_lir_lowered_free(&lowered); e.lir_retire += elapsed(start);
     write_bytes(argv[3], output.bytes, output.length);
-    for (uint64_t i = 0; i < count; ++i) run_vm(&e, &program, &samples[i], expected_path, failure_order);
+    if (failure_order) {
+        XrRbcExecution *execution = NULL;
+        start = clock_ticks();
+        CHECK(xr_rbc_program_prepare(program, NULL, 0, &execution) == XR_RBC_OK && execution);
+        samples->prepare = elapsed(start);
+        if (failure_order >= 3) conversion_site(program, expected_path, argv[4]);
+        else receipt(argv[4], &e, samples, warmups, runs, output.length, program, expected_path);
+        if (failure_order == 1 || failure_order == 3) program_free(&e, &program);
+        (void)xr_rbc_execution_run(execution);
+        return 2;
+    }
+    for (uint64_t i = 0; i < count; ++i) run_vm(&e, program, &samples[i]);
     program_free(&e, &program);
-    receipt(argv[4], &e, samples, warmups, runs, output.length);
+    receipt(argv[4], &e, samples, warmups, runs, output.length, NULL, NULL);
     xr_lir_c_output_free(&output); xr_compile_resources_release(resources);
     xr_free(expected_path); xr_free(samples);
-    if (failure_order) fputs("HOST_ALIVE\n", stderr);
     return 0;
 }

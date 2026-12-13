@@ -1,9 +1,9 @@
-"""Task362 failure matrix. Each emitted program selects a single experiment by environment."""
+"""Task373 fatal exits and Task362 returning failures. Each emitted program selects a single experiment by environment."""
 from dataclasses import dataclass
 from itertools import product
 
 
-FAULTS = ("division", "bounds", "unwrap", "assert", "force", "allocation", "refcount", "cancel", "host_output")
+FAULTS = ("division", "bounds", "unwrap", "assert", "force", "allocation", "refcount", "cancel", "host_output", "error")
 SITES = ("body", "defer", "deep", "task", "host_callback", "vm_native", "native_vm")
 OWNERS = ("string", "array", "map", "class", "union", "task", "channel")
 
@@ -73,9 +73,8 @@ FORCE = "if (kind == 5) { print(try! refusing(n)) }"
 PHYSICAL = ("allocation", "refcount", "host_output")
 INJECT = """if (kind == 6) { print("matrix:allocate"); const big = Array<i64>(2000, n); print(big[1]) }
     if (kind == 7) { const text = "owner-${n}"; print("matrix:retain"); const values = [text, text]; print(values[0]) }
-    if (kind == 9) { print("matrix:write") }
-    if (kind == 1) { print(100 / n) }"""
-FAMILIES = {"panic": FAULTS[:4], "force": ("force",), "cancel": ("cancel",), "physical": PHYSICAL}
+    if (kind == 9) { print("matrix:write") }"""
+FAMILIES = {"panic": FAULTS[:4], "force": ("force",), "cancel": ("cancel",), "physical": PHYSICAL, "error": ("error",)}
 
 
 def native_source(site, family):
@@ -104,11 +103,16 @@ def program(site: str, owner: str, family: str) -> str:
     resource = resource_for(site, owner)
     imports = "import os\n"
     head = SUPPORT + resource.helpers
-    fault = {"panic": FAULT, "physical": INJECT, "force": FORCE, "cancel": (
+    fault = {"error": "", "panic": FAULT, "physical": INJECT, "force": FORCE, "cancel": (
         "var job = go blocked(kind)\n"
         "    if (kind == 8) { job.cancel() }\n"
         "    print(await job)")}[family]
-    if native_source(site, family):
+    if family == "error":
+        return error_program(site, resource)
+    if family == "cancel" and native_source(site, family):
+        imports += "import time\n"
+        fault = "if (kind == 8) { time.sleep(1) }"
+    elif native_source(site, family):
         head += "nosuspend fn query(kind: i64) { if (os.uptime() < 0.0) { print(kind) } }\n"
         fault = "query(kind)"
     elif family == "cancel":
@@ -149,6 +153,31 @@ fn first(n: i64, kind: i64) {
         entry = "const t = go exercise(0, kind, twice)\n        await t"
     elif site == "native_vm":
         imports += "import parallel\n"
+        if family == "cancel":
+            # Only the caller may suspend. The native callback selects the
+            # cancellation site by returning its lane result to that caller.
+            return f"""{imports}{head}nosuspend fn exercise(n: i64) -> i64 {{
+    const kind = len(os.getenv("XR_MATRIX")!)
+    return n + kind
+}}
+fn visit() -> i64 {{
+    const result = try! parallel.map(0..1, exercise, parallel.Options(2))
+    return result[0]
+}}
+fn call(n: i64) {{
+    {arg}
+    {resource.create}
+    defer {{ print("outer") }}
+    defer {{ print("inner"); if (twice == 2) {{ print(42 / n) }} }}
+    const outcome = visit()
+    if (outcome == 8) {{ time.sleep(1) }}
+    print("mapped", outcome)
+    print("alive", {resource.read})
+}}
+print("entered")
+call(0)
+print("done")
+"""
         signature = "nosuspend fn exercise(n: i64) -> i64"
         setup = arg + "\n    "
         arg = ""
@@ -178,10 +207,80 @@ fn call(n: i64) {{
 }}
 {wrapper}fn run() {{
     {arg}
-    try {{
-        {entry}
-        print("done")
-    }} catch panic (p) {{ print("caught", p.code) }}
+    print("entered")
+    {entry}
+    print("done")
 }}
 run()
 """.replace("\n    \n", "\n")
+
+
+def error_program(site, resource):
+    """Propagate an actual declared error through each available call boundary."""
+    imports = "import os\n"
+    head = SUPPORT + resource.helpers
+    args = 'const kind = len(os.getenv("XR_MATRIX")!)\n    const twice = len(os.getenv("XR_DOUBLE")!)'
+    fault = "if (kind == 10) { throw Failure.Bad }"
+    if site == "vm_native":
+        # os.uptime has a scalar ABI. Translate the injected host sentinel at
+        # the typed wrapper, without manufacturing an error in the OS ABI.
+        fault = "if (os.uptime() < 0.0) { throw Failure.Bad }"
+    head += """nosuspend fn attempt(n: i64, kind: i64, twice: i64) throws(Failure) {
+    defer { print("retire"); if (twice == 2) { print(42 / n) } }
+    """ + fault + """
+}
+"""
+    action = "attempt(n, kind, twice)"
+    if site == "deep":
+        for label in ("third", "second", "first"):
+            head += f"""fn {label}(n: i64, kind: i64, twice: i64) throws(Failure) {{
+    defer {{ print("{label}") }}
+    {action}
+}}
+"""
+            action = f"{label}(n, kind, twice)"
+    catch = 'catch (e: Failure) { assert(e == Failure.Bad); print("caught") }'
+    if site == "native_vm":
+        # The lane signature is nosuspend and nonthrowing. Catch the real
+        # throws call in the lane while its suspended caller owns the value.
+        imports += "import parallel\n"
+        return f"""{imports}{head}nosuspend fn lane(n: i64) -> i64 {{
+    {args}
+    defer {{ print("outer") }}
+    defer {{ print("inner") }}
+    try {{ {action} }} {catch}
+    return -1
+}}
+fn call(n: i64) {{
+    {resource.create}
+    const result = try! parallel.map(0..1, lane, parallel.Options(2))
+    print("mapped", result[0])
+    print("alive", {resource.read})
+}}
+print("entered")
+call(0)
+print("done")
+"""
+    entry = "exercise(0, kind, twice)"
+    if site == "task":
+        action = "Task.yieldNow()\n    " + action
+        entry = "const t = go exercise(0, kind, twice)\n        await t"
+    if site == "defer":
+        action = f"if (n == 0) {{ defer {{ try {{ {action} }} {catch} }} }}"
+    return f"""{imports}{head}fn exercise(n: i64, kind: i64, twice: i64) throws(Failure) {{
+    {resource.create}
+    defer {{ print("outer") }}
+    defer {{ print("inner") }}
+    {action}
+    print("alive", {resource.read})
+}}
+fn run() {{
+    {args}
+    print("entered")
+    try {{
+        {entry}
+    }} {catch}
+    print("done")
+}}
+run()
+"""

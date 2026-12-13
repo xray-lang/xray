@@ -176,7 +176,7 @@ def check_sequence_defer(rec: Recorder, xray: Path, work: Path,
                               ' defer { print("cleanup") }\n ' + operation +
                               '\n}\nmain()\n', encoding="utf-8")
             success = index == 1
-            stdout = "cleanup" if store or not success else ("20\ncleanup" if kind == "i64" else "two\ncleanup")
+            stdout = "" if not success else "cleanup" if store else ("20\ncleanup" if kind == "i64" else "two\ncleanup")
             report = "" if success else (
                 f"[Uncaught Panic] E0430: array index out of range: {index} (length 3)")
             check_run(rec, xray, "vm " + label, ["run", source],
@@ -210,7 +210,7 @@ def check_borrowed_sequence_defer(rec: Recorder, xray: Path, work: Path,
                         f' print(xs[{index}])\n' + '}\nmain()\n')
             source.write_text(text, encoding="utf-8")
             success = index == 1
-            stdout = "20\ncleanup" if success else "cleanup"
+            stdout = "20\ncleanup" if success else ""
             report = "" if success else (
                 "[Uncaught Panic] E0430: array index out of range: 3 (length 3)")
             check_run(rec, xray, "vm " + label, ["run", source],
@@ -236,8 +236,8 @@ def check_assert_messages(rec: Recorder, xray: Path, work: Path,
             'fn message() -> string { print("message"); return ' + json.dumps(message, ensure_ascii=False) + '}\n'
             'fn checked() { defer { print("cleanup") }; assert(' + str(success).lower() + ', message()) }\n'
             'print("before")\nchecked()\nprint("after")\n', encoding="utf-8")
-        expected_out = b"before\nmessage\ncleanup\n" + (b"after\n" if success else b"")
-        expected_err = b"" if success else ("[Uncaught Panic] E0001: " + message + "\n").encode("utf-8")
+        expected_out = b"before\nmessage\n" + (b"cleanup\nafter\n" if success else b"")
+        expected_err = b"" if success else (f"[Uncaught Panic] E0445: {message}\n    at {source}:2:44\n").encode("utf-8")
         native = work / platform.exe_name(f"assert_message_{index}")
         commands = [("vm", [xray, "run", source])]
         build = proc.run([xray, "build", source, "-o", native], timeout=timeout)

@@ -510,13 +510,9 @@ static bool sched_reclaim_proc(XrtScheduler *s, XrtRunner *self) {
     return self->proc != NULL;
 }
 
-/* Under the lock. A recalled root continuation still has to reach its
- * next wait, so the tasks halt for an unobserved panic only once it has
- * handed the root's execution back. */
 static void sched_halt_update(XrtScheduler *s) {
     XrtSchedCore *m = s->core;
-    bool halt = m->failed || s->alive_halt ||
-        (s->unobserved && !atomic_load_explicit(&s->root_recall, memory_order_relaxed));
+    bool halt = m->failed || s->alive_halt;
     atomic_store_explicit(&m->halt, halt, memory_order_release);
     if (!halt && sched_work_visible(s)) sched_wakep(s);
     /* A pinned runner waits out a halt with its task still ready. */
@@ -531,7 +527,6 @@ static bool sched_halted(const XrtScheduler *s) {
 
 static void main_host_offer(XrtScheduler *);
 
-/* Wakes the entry for its own wakeup or an unobserved panic. */
 XR_FUNC void xrt_sched_wake_root(XrtScheduler *s) {
     XrtSchedCore *m = s->core;
     XR_DCHECK(xrt_core_lock_held(m), "the root is woken under the scheduler lock");
@@ -1377,7 +1372,6 @@ static XrtStatus sched_fail_worker(XrtExec *exec, XrtScheduler *s) {
 
 static bool drive_done(const XrtScheduler *s, const XrtTask *until, bool root);
 static bool root_reclaim(XrtScheduler *s, XrtTask *t);
-static bool bound_here(const XrtScheduler *s);
 
 typedef enum SchedQuiescence {
     SCHED_ACTIVE, SCHED_TIMED, SCHED_STILL
@@ -1422,7 +1416,7 @@ static bool sched_entry_sleep(XrtScheduler *s, XrtRunner *self) {
     atomic_thread_fence(memory_order_seq_cst);
     /* A thread that wants a processor back woke no runner if it came
      * before this listing; it holds the lock to want one. */
-    bool ready = listed && (sched_proc_wanted(m) || (sched_claimable(s) && !s->unobserved &&
+    bool ready = listed && (sched_proc_wanted(m) || (sched_claimable(s) &&
         (sched_work_visible(s) || !queue_empty(&self->proc->queue))));
     SchedQuiescence state = ready ? SCHED_ACTIVE : sched_quiescence(s, self);
     bool still = state == SCHED_STILL;
@@ -1536,18 +1530,10 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root, 
         }
         if (s->fault != XRT_MANAGED_OK || m->failed || (!yielding && drive_done(s, until, root))) break;
         if (main_before_root && s->main_claimed - main_at_yield >= main_before_root) break;
-        /* A recalled root continuation holds the root's execution until it
-         * hands it back: the entry takes it at once if it is parked, and
-         * otherwise drives on while a runner brings it to its next wait. */
-        bool recall = until && until->root_continuation &&
-            atomic_load_explicit(&s->root_recall, memory_order_seq_cst);
-        if (recall && root_reclaim(s, until)) continue;
-        bool held = s->unobserved && !recall;
-        if (held && bound_here(s)) break;
         bool runner = m->proc_count == 1 && !s->main_thread;
         /* Solo with one processor, the entry runs its own queue directly
          * while no timer or shared work asks for the full search. */
-        if (runner && m->hold.solo && self->proc && !s->main_first && !held &&
+        if (runner && m->hold.solo && self->proc && !s->main_first &&
             !xrt_sched_timer_pending(s) &&
             !atomic_load_explicit(&m->shared, memory_order_relaxed) &&
             sched_claimable(s)) {
@@ -1564,7 +1550,7 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root, 
             (void)sched_give_proc(s, self);
             continue;
         }
-        if (s->main_first && !held) {
+        if (s->main_first) {
             /* After a main-domain task, ordinary work that no runner can
              * reach gets the processor once before the next one. */
             if (lend && self->proc && sched_ordinary_waiting(s, self) && sched_lend_proc(s, self)) {
@@ -1587,12 +1573,12 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root, 
         }
         lend = false;
         if (!runner) {
-            if (self->proc && !sched_lend_proc(s, self) && !held && sched_entry_run(s, self, &step_failed)) {
+            if (self->proc && !sched_lend_proc(s, self) && sched_entry_run(s, self, &step_failed)) {
                 if (step_failed) return XRT_MANAGED_OK;
                 if (yielding) break;
                 continue;
             }
-        } else if (!held) {
+        } else {
             if (!self->proc && sched_claimable(s) && sched_work_visible(s) &&
                 atomic_load_explicit(&m->free_count, memory_order_relaxed) >
                     atomic_load_explicit(&m->wanted, memory_order_relaxed))

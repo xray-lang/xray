@@ -13,14 +13,11 @@
 extern "C" {
 #endif
 
-/* Both endpoint outputs are true-empty. Success fills both; a failure leaves
- * both empty, and the unchecked form records it on the execution. */
-XRAY_API XrtManagedStatus xrt_native_channel_new_checked(int64_t capacity, XrtValueKind element, uint32_t source,
-    XrtManagedHeader **sender, XrtManagedHeader **receiver);
+/* Both endpoint outputs are empty on entry. A failed construction terminates
+ * before either endpoint can be published. */
 XRAY_API void xrt_native_channel_new(int64_t capacity, XrtValueKind element, XrtManagedHeader **sender,
     XrtManagedHeader **receiver, uint32_t source);
-/* Nonblocking operations leave failures on the execution. Only success
- * publishes a result tag or transfers the receive payload to the caller. */
+/* Successful nonblocking receives transfer the payload to the caller. */
 XRAY_API uint32_t xrt_native_channel_string_try_send(XrtManagedHeader *, XrtManagedHeader *value, uint32_t source);
 XRAY_API uint32_t xrt_native_channel_string_try_recv(XrtManagedHeader *, XrtManagedHeader **value, uint32_t source);
 XRAY_API uint32_t xrt_native_channel_array_u8_try_send(XrtManagedHeader *, XrtManagedHeader *value, uint32_t source);
@@ -68,9 +65,9 @@ XRAY_API XrtChannelArrayU8Result xrt_native_channel_array_u8_finish_status(XrtCh
 /* A successful string receive transfers one managed owner to the caller.
  * Pending string waits use the same registration and cancellation token. */
 typedef struct XrtChannelStringResult { uint32_t tag; XrtManagedHeader *value; } XrtChannelStringResult;
-/* A lexical cleanup landing retains the scalar reason before running guest cleanups. */
+/* Only cancellation can reach a channel cleanup landing. */
 typedef enum XrtChannelSendFailureKind {
-    XRT_SEND_OK, XRT_SEND_CLOSED, XRT_SEND_CANCELLED, XRT_CHANNEL_GUARD_RANGE, XRT_CHANNEL_GUARD_CLOCK
+    XRT_SEND_OK, XRT_SEND_CANCELLED
 } XrtChannelSendFailureKind;
 typedef struct XrtChannelSendFailure {
     XrtChannelSendFailureKind kind;

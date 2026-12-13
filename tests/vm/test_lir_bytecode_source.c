@@ -6,6 +6,7 @@
  *
  * test_lir_bytecode_source.c - Actual Source lowering consumed by bytecode
  */
+#include "vm_death.h"
 #include "../lir/lir_source_fixture.h"
 #include "lir/xlir_lower.h"
 #include "lir/xlir_builder.h"
@@ -74,7 +75,7 @@ static uint32_t source_callee(const XrXirModule *module) {
 
 static XrLirLowered lower_with(const char *text, bool local, bool inline_calls) {
     SourceFixture source = source_fixture(text);
-    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, inline_calls, false};
+    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, inline_calls};
     XrLirLowered result = {0};
     XrLirLowerFailure failure = {0};
     XrLirStatus status = local
@@ -140,7 +141,7 @@ static XrtFunction take_json_reader(const char *stdlib) {
         "    }\n"
         "}\n"
         "makeDocumentReader()\n", stdlib);
-    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false, false};
+    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false};
     XrLirLowered lowered = {0};
     XrLirLowerFailure failure = {0};
     XrLirStatus status = xr_lir_lower_program_checked(&request, &lowered, &failure);
@@ -230,7 +231,7 @@ static XrRbcProgram *json_value_program(const char *stdlib, uint32_t receivers[2
         "    return initial\n"
         "}\n"
         "produceTaken(false)\n", stdlib);
-    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false, false};
+    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false};
     XrLirLowered lowered = {0};
     XrLirLowerFailure failure = {0};
     XrLirStatus status = xr_lir_lower_program_checked(&request, &lowered, &failure);
@@ -298,10 +299,9 @@ static void json_taken_lifetime(const char *stdlib) {
     XrRbcOwnedJson *again = NULL;
     CHECK(!xr_rbc_outcome_take_json(outcome, &again) && !again && !xr_rbc_outcome_bits(outcome, &raw));
     CHECK(xr_rbc_outcome_free(&outcome) && !outcome);
-    outcome = xr_rbc_execution_run(panicking);
+    VM_FATAL_ARG(xr_rbc_execution_run(panicking),
+        "[Uncaught Panic] E0446: try! failed: ParseError.InvalidSyntax\n", stdlib);
     CHECK(xr_rbc_execution_free(&panicking) == XR_OS_IO_OK && !panicking);
-    CHECK(xr_rbc_outcome_status(outcome) == XR_RBC_TRY_ASSERT && xr_rbc_outcome_try_assert(outcome));
-    CHECK(!xr_rbc_outcome_take_json(outcome, &again) && !again && xr_rbc_outcome_free(&outcome));
     XrtBillingOwner *billing = NULL;
     XrtHostLoop loop = {.post=json_host_idle, .quit=json_host_idle, .ctx=NULL};
     outcome = xr_rbc_execution_run_hosted(rollback, &loop, json_host_deny_final_allocation, &billing, false);
@@ -363,7 +363,7 @@ static void emit_native_json_results(const char *stdlib, const char *success, co
         "}\n"
         "consumeValue(produceValue())\n"
         "produceFailure()\n", stdlib);
-    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false, false};
+    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false};
     XrLirLowered lowered = {0};
     XrLirLowerFailure failure = {0};
     XrLirStatus status = xr_lir_lower_program_checked(&request, &lowered, &failure);
@@ -436,7 +436,7 @@ static void worker_first_class_plan_billing(void) {
     XrtBillingStats observed={0};
     const XrtTestRetirementHook hook={observe_root_plan_billing,&observed};
     XrRbcOutcome *outcome=xr_rbc_execution_run_test_action(
-        execution,&hook,xr_os_io_file_metadata_close,NULL,(XrtTestActionBudget){0});
+        execution,&hook,xr_os_io_file_metadata_close,NULL,(XrtTestActionOptions){0});
     CHECK(outcome && xr_rbc_outcome_status(outcome)==XR_RBC_OK);
     /* The scheduler already destroyed every child before this observation. */
     CHECK(expected.bytes && expected.blocks && observed.bytes>=expected.bytes && observed.blocks>=expected.blocks);
@@ -476,9 +476,9 @@ static void local_map_edit(void) {
     xr_rbc_program_destroy(program);
 }
 
-/* A failure landing ends its view. Wrong register, result or owner
+/* The chain ends its one shared view without a panic landing. Wrong register, result or owner
  * descriptions must be refused before the first instruction executes. */
-static void held_failure_description(void) {
+static void held_drop_description(void) {
     XrRbcProgram *program = callable(
         "fn access(index: i64) -> i64 {\n"
         "    var values: Array<i64> = []\n"
@@ -489,23 +489,29 @@ static void held_failure_description(void) {
     const XrRbcValueCode *code = xr_rbc_module_value_code(module, 0);
     CHECK(code);
     uint64_t argument = 0;
-    uint32_t discards = 0;
+    uint32_t unholds = 0;
     for (size_t n = 0; n < code->access_count; ++n) {
         XrRbcValueAccess *access = (XrRbcValueAccess *)(void *)&code->accesses[n];
-        if (access->operation != XR_RBC_VALUE_ARRAY_HELD_DROP) continue;
-        ++discards;
+        CHECK(access->operation != XR_RBC_VALUE_ARRAY_HELD_DROP);
+        if (access->operation != XR_RBC_VALUE_ARRAY_UNHOLD) continue;
+        ++unholds;
         XrRbcValueAccess saved = *access;
-        for (uint32_t change = 0; change < 3; ++change) {
+        for (uint32_t change = 0; change < 6; ++change) {
             XrRbcExecution *execution = NULL;
-            if (!change) access->window = module->functions[0].register_count;
-            if (change == 1) access->result = access->source;
-            if (change == 2) access->source = 0;
+            if (change >= 3) {
+                access->operation = XR_RBC_VALUE_ARRAY_HELD_DROP;
+                access->result = 0;
+            }
+            if (change % 3 == 0) access->window = module->functions[0].register_count;
+            if (change % 3 == 1) access->result = change < 3 ? 0 : access->source;
+            if (change % 3 == 2) access->source = 0;
             CHECK(xr_rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program),
                 &execution) == XR_RBC_INVALID && !execution);
             *access = saved;
         }
     }
-    CHECK(discards == 2 && run(program, 0) == 7);
+    CHECK(unholds == 1 && run(program, 0) == 7);
+    VM_FATAL(run(program, 1), VM_VALUE_FAILURE(6, "memory-module-v1:id=12:lir-lowering:4:5-4:5"));
     xr_rbc_program_destroy(program);
 }
 
@@ -546,8 +552,8 @@ static void local_owner_array_words(void) {
     }
     CHECK(gets == 2 && lengths == 1 && reads == 1 && held_gets == 1 && held_pushes == 1);
     uint64_t argument = 3;
-    /* The updated String Array comes from a checked move, not another
-     * retained read. A changed receiver or success edge cannot authorize it. */
+    /* The updated String Array moves directly into the adjacent release.
+     * A different receiver, release or forged success edge cannot authorize it. */
     const XrRbcValueCode *code = xr_rbc_module_value_code(module, 0);
     CHECK(code && code->homes && code->homes->events);
     size_t takes = 0;
@@ -556,20 +562,23 @@ static void local_owner_array_words(void) {
         if (access->operation != XR_RBC_VALUE_BINDING_READ || !access->index) continue;
         CHECK(access->index <= code->homes->event_count);
         XrLirHomeEvent *event = (XrLirHomeEvent *)(void *)&code->homes->events[access->index - 1];
-        if (event->transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_MOVE) continue;
+        if (event->forwarding_mode != XR_LIR_OWNERSHIP_TRANSFER_MOVE) continue;
         ++takes;
-        CHECK(event->source == access->source && event->target == access->result && event->edge == 1 &&
-            event->target_block && !event->forwarding_mode && !event->forwarding_drop);
+        CHECK(event->source == access->source && event->target == access->result &&
+            event->forwarding_drop == event->instruction + 1 && !event->edge &&
+            !event->target_block && event->transfer_mode == XR_LIR_OWNERSHIP_TRANSFER_NONE);
         XrRbcValueAccess saved = *access;
         XrLirHomeEvent original = *event;
-        for (uint32_t change = 0; change < 6; ++change) {
+        for (uint32_t change = 0; change < 8; ++change) {
             XrRbcExecution *invalid = NULL;
             if (!change) access->source = access->result;
             if (change == 1) event->edge = 2;
             if (change == 2) ++event->argument;
             if (change == 3) ++event->target_block;
             if (change == 4) event->transfer_mode = XR_LIR_OWNERSHIP_TRANSFER_COPY;
-            if (change == 5) event->forwarding_mode = XR_LIR_OWNERSHIP_TRANSFER_MOVE;
+            if (change == 5) event->forwarding_mode = XR_LIR_OWNERSHIP_TRANSFER_COPY;
+            if (change == 6) ++event->forwarding_drop;
+            if (change == 7) event->transfer_mode = XR_LIR_OWNERSHIP_TRANSFER_MOVE;
             CHECK(xr_rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program),
                 &invalid) == XR_RBC_INVALID && !invalid);
             *event = original;
@@ -807,21 +816,20 @@ static void held_view_register_pressure(void) {
     memcpy(next, footer, sizeof(footer));
     XrRbcProgram *program = callable(source);
     const XrRbcModule *module = xr_rbc_program_view(program);
-    size_t held_sets = 0, spilled_status = 0;
+    size_t held_sets = 0, spills = 0;
     for (size_t f = 0; f < module->function_count; ++f) {
         const XrRbcFunction *fn = &module->functions[f];
         for (size_t pc = 0; pc < fn->code_count; ++pc) {
             uint32_t word = fn->code[pc];
             if (xr_rbc_word_op(word) == XR_RBC_ARRAY_HELD_SET) ++held_sets;
-            if (xr_rbc_word_op(word) != XR_RBC_FAIL_STATUS || pc + 1 >= fn->code_count) continue;
-            uint32_t next_word = fn->code[pc + 1];
-            if (xr_rbc_word_op(next_word) != XR_RBC_SPILL) continue;
-            CHECK((next_word & 0xff00u) == (word & 0xff00u) && (next_word >> 16) < fn->spill_count);
-            ++spilled_status;
+            CHECK(xr_rbc_word_op(word) != XR_RBC_FAIL_STATUS);
+            if (xr_rbc_word_op(word) != XR_RBC_SPILL) continue;
+            CHECK((word >> 16) < fn->spill_count);
+            ++spills;
         }
     }
     CHECK(held_sets >= 2 * scope_count);
-    CHECK(spilled_status > 0);
+    CHECK(spills > 0);
     CHECK(run(program, 7) == 6768 && run(program, UINT64_MAX) == 0);
     xr_rbc_program_destroy(program);
 }
@@ -1417,7 +1425,8 @@ static void numbered_values(void) {
     uint64_t argument = 1, bits = 0;
     CHECK(execute(program, &argument, 1, &bits) == XR_RBC_OK && bits == 1);
     argument = 5;
-    CHECK(execute(program, &argument, 1, &bits) != XR_RBC_OK);
+    VM_FATAL(execute(program, &argument, 1, &bits),
+        VM_VALUE_FAILURE(6, "memory-module-v1:id=12:lir-lowering:5:15-5:29"));
     xr_rbc_program_destroy(program);
 
     /* A successful first read proves nothing about a different index.
@@ -1436,9 +1445,11 @@ static void numbered_values(void) {
     argument = 1;
     CHECK(execute(program, &argument, 1, &bits) == XR_RBC_OK && bits == 7);
     argument = 2;
-    CHECK(execute(program, &argument, 1, &bits) != XR_RBC_OK);
+    VM_FATAL(execute(program, &argument, 1, &bits),
+        VM_VALUE_FAILURE(6, "memory-module-v1:id=12:lir-lowering:6:9-6:9"));
     argument = 3;
-    CHECK(execute(program, &argument, 1, &bits) != XR_RBC_OK);
+    VM_FATAL(execute(program, &argument, 1, &bits),
+        VM_VALUE_FAILURE(6, "memory-module-v1:id=12:lir-lowering:6:9-6:9"));
     argument = 0;
     CHECK(execute(program, &argument, 1, &bits) == XR_RBC_OK && bits == 4);
     xr_rbc_program_destroy(program);
@@ -2193,6 +2204,13 @@ static void constant_string_branch(const char *directory) {
 #include "f64_text_source_cases.h"
 #include "isolated_scalar_task_cases.h"
 int main(int argc, char **argv) {
+    if (vm_death_child(argc, argv)) {
+        VM_REPLAY(numbered_values());
+        VM_REPLAY(held_drop_description());
+        if (!strcmp(vm_death_name, "scalar_lease_rollback")) { scalar_execution_lifetime(); return 2; }
+        VM_REPLAY(json_taken_lifetime(vm_death_argument));
+        return 2;
+    }
     if (argc == 5 && !strcmp(argv[1], "--native-json-result")) {
         emit_native_json_results(argv[2], argv[3], argv[4]);
         return 0;
@@ -2228,7 +2246,7 @@ int main(int argc, char **argv) {
     i64_equality();
     metadata_lifetime();
     local_map_edit();
-    held_failure_description();
+    held_drop_description();
     local_owner_array_words();
     local_string_words();
     owner_calls();

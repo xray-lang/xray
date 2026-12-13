@@ -235,3 +235,14 @@ add_test(NAME f64_i64_native COMMAND ${XRAY_PYTHON} -X utf8
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
     --work ${CMAKE_CURRENT_BINARY_DIR}/f64-i64-native ${skeleton_native_options})
 set_tests_properties(f64_i64_native PROPERTIES LABELS "unit;vm;lir;native;float" TIMEOUT 180)
+
+# Unix register tests already link the native process and pipe providers.
+if(WIN32)
+    add_library(vm_test_process STATIC src/os/win/proc_win.c src/os/win/pipe_win.c)
+    target_include_directories(vm_test_process PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    foreach(target test_register_vm test_register_vm_alloc test_lir_bytecode_alloc test_rbc_code_owner test_rbc_value_code test_lir_bytecode
+            test_lir_bytecode_source test_lir_array test_lir_carriers test_lir_callable_bytecode test_lir_assertion
+            test_lir_native_json_result test_lir_core)
+        target_link_libraries(${target} PRIVATE vm_test_process)
+    endforeach()
+endif()

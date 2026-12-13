@@ -49,6 +49,8 @@ XR_FUNC XrLirType xr_lir_internal_task_error_projection(const XrLirModule *m, co
             !definition->operands) return XR_LIR_TYPE_INVALID;
         value = definition->operands[0];
         if (definition->op == XR_LIR_VALUE_RETAIN) continue;
+        if (definition->op == XR_LIR_ERROR_SNAPSHOT && value && value <= f->value_count)
+            return f->values[value - 1].type;
         if (definition->op != XR_LIR_SUM_GET || !value || value > f->value_count) return XR_LIR_TYPE_INVALID;
         XrLirType sum = f->values[value - 1].type;
         XrLirType error = xr_lir_internal_task_result_error(m, sum);
@@ -491,13 +493,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 xr_lir_aggregate_fields(m,v->type,&fields,&count) == XR_LIR_OK && count == 2 &&
                 fields[0].type == XR_LIR_I64 && fields[1].type == XR_LIR_I1;
         }
-        case XR_LIR_CHECKED_CHANNEL_NEW: case XR_LIR_CHANNEL_NEW: return a == XR_LIR_I64 && xr_lir_channel_pair(m, v->type);
-        case XR_LIR_CHECKED_CHANNEL_FIELD: {
-            const XrLirRecordField *fields = NULL;
-            uint32_t count = 0;
-            return xr_lir_channel_pair(m, a) && xr_lir_aggregate_fields(m, a, &fields, &count) == XR_LIR_OK &&
-                v->bits < count && fields[v->bits].type == v->type;
-        }
+        case XR_LIR_CHANNEL_NEW: return a == XR_LIR_I64 && xr_lir_channel_pair(m, v->type);
         case XR_LIR_CHECKED_TASK_AGGREGATE: {
             XrLirType item = v->type;
             if (v->bits == XR_LIR_ARRAY_OP_TASK_ALL_I64 && v->type == XR_LIR_TASK_ARRAY_I64)
@@ -729,10 +725,18 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 xr_lir_error_sum_identity(m, target, &identity) &&
                 xr_lir_error_literal_matches(m, target, (uint32_t)v->bits);
         }
-        /* A TaskResult Error field holds a typed worker's fieldless error. */
+        /* Match the snapshot layout against the nominal error of the observed task. */
+        case XR_LIR_ERROR_SNAPSHOT: {
+            XrLirRecordIdentity identity = {0};
+            return v->type == XR_LIR_ERASED_ERROR && v->bits <= UINT32_MAX &&
+                xr_lir_error_sum_identity(m, a, &identity) && !identity.flags &&
+                xr_lir_error_literal_matches(m, a, (uint32_t)v->bits);
+        }
         case XR_LIR_TASK_ERROR_EXACT:
             return a == XR_LIR_ERASED_ERROR &&
-                xr_lir_internal_task_error_projection(m, f, v->operands[0]) == v->type;
+                xr_lir_internal_task_error_projection(m, f, v->operands[0]) == v->type &&
+                (xr_lir_fieldless_error(m, v->type, NULL) ? !v->bits :
+                    v->bits <= UINT32_MAX && xr_lir_error_literal_matches(m, v->type, (uint32_t)v->bits));
         case XR_LIR_VALUE_RETAIN:
             return v->type == a && (xr_lir_failure_snapshot(a) || xr_lir_iterator_handle(a) || xr_lir_atomic_handle(a) || xr_lir_channel_endpoint(a) || xr_lir_boxed_type(m, a) || xr_lir_cell_value_type(m,a,NULL));
         case XR_LIR_TASK_LOCAL_LOOKUP: return a==v->type && xr_lir_class_payload(m,a,NULL);
@@ -890,8 +894,12 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             const XrLirSumVariant *variant = &variants[v->bits];
             if (v->operand_count != variant->field_count) return false;
             XrLirType task_error = xr_lir_internal_task_result_error(m, v->type);
-            if (task_error && v->bits == XR_XIR_TASK_RESULT_ERROR &&
-                xr_lir_internal_task_error_projection(m, f, v->operands[0]) != task_error) return false;
+            if (xr_lir_internal_task_result(m, v->type) && v->bits == XR_XIR_TASK_RESULT_ERROR) {
+                XrLirType member = xr_lir_internal_task_error_projection(m, f, v->operands[0]);
+                uint32_t ordinal;
+                if (!member || !task_error || (member != task_error &&
+                    !xr_lir_sum_widen_variant(m, member, task_error, 0, &ordinal))) return false;
+            }
             for (uint32_t n = 0; n < variant->field_count; ++n) {
                 const XrLirValueData *input = &f->values[v->operands[n] - 1];
                 XrLirRecordField field = fields[variant->field_begin + n];
@@ -1706,11 +1714,12 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_GO && v->op != XR_LIR_SCOPED_GO && v->op != XR_LIR_SCOPE_BEGIN &&
         v->op != XR_LIR_SCOPE_WATCH_RESULT && v->op != XR_LIR_SCOPE_AWAIT_RESULT &&
         v->op != XR_LIR_FUNCTION_REF && v->op != XR_LIR_FUNCTION_BIND &&
-        v->op != XR_LIR_CHECKED_CHANNEL_FIELD && v->op != XR_LIR_CHECKED_TASK_AGGREGATE &&
+        v->op != XR_LIR_CHECKED_TASK_AGGREGATE &&
         v->op != XR_LIR_RECORD_FIELD && v->op != XR_LIR_CLASS_FIELD &&
         v->op != XR_LIR_CLASS_IS &&
         v->op != XR_LIR_PANIC_ERROR && v->op != XR_LIR_UNCAUGHT_ERROR &&
-        v->op != XR_LIR_ERROR_IS && v->op != XR_LIR_ERROR_NARROW &&
+        v->op != XR_LIR_ERROR_IS && v->op != XR_LIR_ERROR_NARROW && v->op != XR_LIR_TASK_ERROR_EXACT &&
+        v->op != XR_LIR_ERROR_SNAPSHOT &&
         v->op != XR_LIR_REPLACED_ERROR_ENTER && v->op != XR_LIR_FAIL_DOUBLE &&
         v->op != XR_LIR_ARITHMETIC_PANIC &&
         v->op != XR_LIR_SUM_NEW && v->op != XR_LIR_SUM_GET && v->op != XR_LIR_SUM_TAKE &&
@@ -2110,12 +2119,19 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         const XrLirSumVariant *variants = NULL;
         uint32_t field_count = 0, variant_count = 0;
         bool unit = task == XR_LIR_TASK_UNIT;
+        XrLirType payload = xr_lir_task_payload(task);
+        if (task == XR_LIR_TASK_AGGREGATE) {
+            const XrLirInstructionView *spawn = xr_lir_internal_value_definition(f, v->operands[0]);
+            if (!spawn || spawn->op != XR_LIR_GO || !spawn->callee || spawn->callee > m->function_count)
+                goto invalid;
+            payload = m->functions[spawn->callee - 1].result;
+        }
         if (!xr_lir_task_handle(task) || v->bits != xr_lir_internal_task_error(m, f, v->operands[0]) ||
             xr_lir_type_view(m, v->type, &option) != XR_LIR_OK || option.kind != XR_LIR_TYPE_NULLABLE ||
             xr_lir_internal_task_result_error(m, option.element) != v->bits ||
             !xr_lir_sum_variants(m, option.element, &fields, &field_count, &variants, &variant_count) ||
             field_count != (unit ? 1u : 2u) || variant_count != XR_XIR_TASK_RESULT_COUNT ||
-            (!unit && fields[0].type != xr_lir_task_payload(task)) ||
+            (!unit && fields[0].type != payload) ||
             (task == XR_LIR_TASK_ARRAY_I64 && fields[0].array_element != XR_LIR_I64) ||
             fields[unit ? 0 : 1].type != XR_LIR_ERASED_ERROR) goto invalid;
         for (uint32_t i = 0, first = 0; i < variant_count; ++i) {
@@ -2186,6 +2202,9 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             (prefix || (v->bits & ~(uint64_t)XR_LIR_GO_THREAD) != XR_LIR_GO_PINNED)) goto invalid;
         const XrLirFunctionData *worker = &m->functions[v->callee - 1];
         const bool capture = v->type == XR_LIR_TASK_CAPTURE;
+        const bool aggregate = v->type == XR_LIR_TASK_AGGREGATE;
+        if (aggregate && (!xr_lir_internal_task_result(m, worker->result) || worker->error ||
+            v->op != XR_LIR_GO || v->bits != XR_LIR_GO_SYNC)) goto invalid;
         if (capture && (!xr_lir_capture_result_type(m, worker->result) || worker->error ||
             (v->bits & (XR_LIR_GO_THREAD | XR_LIR_GO_BACKGROUND)) || !(v->bits & XR_LIR_GO_MAY_SUSPEND)))
             goto invalid;
@@ -2193,13 +2212,11 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             (prefix || (v->bits & (XR_LIR_GO_THREAD | XR_LIR_GO_MAIN | XR_LIR_GO_BACKGROUND | XR_LIR_GO_PINNED))))) goto invalid;
         uint32_t arguments = xr_lir_worker_arguments(worker->parameter_count, worker->parameter_types);
         bool mixed_parameters = xr_lir_task_mixed_parameters(m, arguments, worker->parameter_types);
-        /* A worker's business error reaches its observer, or its group's
-         * join, as the variant ordinal, so only a fieldless error enum
-         * crosses the task. */
-        if (worker->error && !xr_lir_fieldless_error(m,worker->error,NULL)) goto invalid;
+        if (worker->error && !xr_lir_fieldless_error(m,worker->error,NULL) &&
+            (!worker->task_error_literal || v->op == XR_LIR_SCOPED_GO)) goto invalid;
         if (worker->kind == XR_LIR_FUNCTION_EXTERNAL || worker->initializer_module || worker->cleanup_owner ||
             worker->test_error_boundary || worker->test_deadline_guarded ||
-            (!capture && worker->result != xr_lir_task_payload(v->type)) ||
+            (!capture && !aggregate && worker->result != xr_lir_task_payload(v->type)) ||
             (v->type == XR_LIR_TASK_ARRAY_I64 && worker->array_result != XR_LIR_I64) ||
             arguments != v->operand_count - prefix || v->callee == m->startup_entry) goto invalid;
         for (uint32_t a = 0; a < arguments; ++a) {

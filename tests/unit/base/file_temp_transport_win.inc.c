@@ -149,7 +149,7 @@ static int temp_transport_keep(const char *root, const XrtLocationOwner *locatio
 
 static void temp_transport_ordinary_failure(void *context) {
     temp_transport_visit(context);
-    (void)xrt_fail_status(xrt_exec_current(), XR_XIR_VALUE_BOUNDS, 1);
+    xrt_fatal_status(xrt_exec_current(), XR_XIR_VALUE_BOUNDS, 1);
 }
 
 static int temp_transport_embedded(const char *root) {

@@ -2281,8 +2281,38 @@ static void throwing_callable_source(void) {
     xr_lir_lowered_free(&output);
 }
 
+static void synchronous_cancel_checkpoint(void) {
+    XrLirLowered output = lower_checked_text(
+        "nosuspend fn checkpoint() { Task.checkCancelled() }\n"
+        "nosuspend fn caller() { checkpoint() }\n"
+        "caller()\n");
+    unsigned polls = 0, calls = 0;
+    for (uint32_t f = 0; f < output.module->function_count; ++f) {
+        const XrLirFunctionData *body = &output.module->functions[f];
+        for (uint32_t b = 0; b < body->block_count; ++b) {
+            const XrLirBlockData *block = &body->blocks[b];
+            for (uint32_t i = 0; i < block->instruction_count; ++i) {
+                const XrLirInstructionView *op = &block->instructions[i].view;
+                if (op->op == XR_LIR_TASK_CHECK_CANCELLED) ++polls;
+                else if (op->op == XR_LIR_CALL && op->source.line == 2) ++calls;
+                else continue;
+                CHECK(body->sync_cancel && body->may_cancel && !body->may_suspend && !body->may_error);
+                CHECK(i + 3 == block->instruction_count);
+                const XrLirInstructionView *read = &block->instructions[i + 1].view;
+                const XrLirInstructionView *branch = &block->instructions[i + 2].view;
+                CHECK(read->op == XR_LIR_FAIL_STATUS && branch->op == XR_LIR_FAIL_BR &&
+                    branch->operand_count == 1 && branch->operands[0] == read->result &&
+                    branch->edge_count == 2 && branch->edges[0].target != branch->edges[1].target);
+            }
+        }
+    }
+    CHECK(polls == 1 && calls == 1);
+    xr_lir_lowered_free(&output);
+}
+
 int main(int argc, char **argv) {
     CHECK(argc == 3);
+    synchronous_cancel_checkpoint();
     cold_task_scope();
     task_scope_guarded_operations();
     cleanup_task_observation();

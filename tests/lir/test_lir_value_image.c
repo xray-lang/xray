@@ -220,6 +220,52 @@ static void deep_single_inventory(void) {
     CHECK(xrt_billing_owner_stats(billing).blocks == 1); xrt_billing_owner_drop(billing);
     puts("raw value image: 513 rows use exactly 513 enumeration reads and earlier-only dependencies");
 }
+static void unit_task_result_array_requires_exact_arms(void) {
+    typedef struct Row { uint8_t tag; XrtManagedHeader *error; } Row;
+    const size_t offsets[] = {0, 0};
+    XrtValueImageType types[] = {
+        {.kind=XRT_VALUE_ERASED_ERROR, .size=sizeof(void *), .alignment=_Alignof(void *), .owned_count=1},
+        {.kind=XRT_VALUE_SUM, .size=sizeof(Row), .alignment=_Alignof(Row), .dynamic_owners=1,
+            .field_count=1, .sum_tag_size=1, .sum_payload=offsetof(Row, error), .variant_count=3},
+        {.kind=XRT_VALUE_ARRAY_INLINE, .size=sizeof(void *), .alignment=_Alignof(void *),
+            .first_owned=1, .owned_count=1, .element=2}
+    };
+    XrtValueImageSlot field = {.type=1, .offset=offsetof(Row, error)};
+    XrtValueImageVariant variants[] = {{0,0}, {0,1}, {1,0}};
+    XrtValueImage image = {.types=types, .type_count=3, .slots=&field, .slot_count=1,
+        .variants=variants, .variant_count=3, .owned_offsets=offsets, .owned_count=2};
+    CHECK(xrt_value_image_inline_array_element(&image, 1));
+    CHECK(!xrt_value_image_array_row_set(&image, 1));
+    CHECK(!xrt_value_image_sum_fields(&image, 1, false));
+    Owner owner;
+    owner_new(&owner, SIZE_MAX);
+    XrtValueImagePlans *bound = NULL;
+    MANAGED(xrt_value_image_bind(owner.billing, &image, (XrtManagedLease){0}, &bound));
+    const XrtValuePlan *plan = NULL;
+    MANAGED(xrt_value_image_get(bound, 2, &plan));
+    XrtValuePlanSpec spec;
+    MANAGED(xrt_value_plan_view(plan, &spec));
+    CHECK(xrt_value_plan_inline_array_element(&spec));
+    CHECK(!xrt_value_plan_array_sum(&spec, false) && !xrt_value_plan_array_sum(&spec, true));
+    const XrtValueSumVariantSpec misplaced[] = {{0,1}, {1,0}, {1,0}};
+    spec.sum.variants = misplaced;
+    CHECK(!xrt_value_plan_inline_array_element(&spec));
+    xrt_value_image_drop(&bound);
+    owner_drop(&owner);
+    CHECK(owner.audit.final == 1);
+    --image.variant_count;
+    CHECK(!xrt_value_image_inline_array_element(&image, 1));
+    ++image.variant_count;
+    ++field.offset;
+    CHECK(!xrt_value_image_inline_array_element(&image, 1));
+    --field.offset;
+    field.type = 2;
+    CHECK(!xrt_value_image_inline_array_element(&image, 1));
+    field.type = 1;
+    variants[0] = (XrtValueImageVariant){0,1};
+    variants[1] = (XrtValueImageVariant){1,0};
+    CHECK(!xrt_value_image_inline_array_element(&image, 1));
+}
 static void rejects_forged_display_closure(void) {
     XrtValueImageType types[] = {
         {.kind = XRT_VALUE_RECORD, .size = 1, .alignment = 1},
@@ -2737,6 +2783,7 @@ int main(int argc, char **argv) {
     (void)argv;
     CHECK(argc == 1);
     string_map_image_carries_independent_owner();
+    unit_task_result_array_requires_exact_arms();
     class_arrays_keep_their_exact_backing();
     class_array_update_failure_preserves_the_field(false);
     class_array_update_failure_preserves_the_field(true);

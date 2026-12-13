@@ -16,6 +16,7 @@
 #include "shared/xr_param_mode.h"
 #include "xray_native_value_image.h"
 #include "shared/xr_json_arms.h"
+#include "xir/xxir_task_result.h"
 
 typedef struct XrtValuePlan XrtValuePlan;
 typedef struct XrtValueSlotSpec {
@@ -307,11 +308,34 @@ static inline bool xrt_value_plan_array_sum(const XrtValuePlanSpec *spec, bool a
     return spec->dynamic_owners == dynamic;
 }
 
+/* One unit success, one erased error owner, and cancellation. Keep this
+ * physical row out of the general enum field and mutable Array policies. */
+static inline bool xrt_value_unit_result_layout(size_t size, size_t alignment, size_t tag, size_t tag_size,
+    size_t payload, const XrtValueSumVariantSpec *variants) {
+    size_t align = _Alignof(XrtManagedHeader *);
+    if (tag || tag_size != 1 || payload != align || alignment != align ||
+        size != xrt_value_sum_size(align + sizeof(XrtManagedHeader *), align)) return false;
+    for (size_t n = 0; n < XR_XIR_TASK_RESULT_COUNT; ++n)
+        if (variants[n].field_begin != (size_t)(n > XR_XIR_TASK_RESULT_ERROR) ||
+            variants[n].field_count != (size_t)(n == XR_XIR_TASK_RESULT_ERROR)) return false;
+    return true;
+}
+static inline bool xrt_value_plan_unit_result(const XrtValuePlanSpec *row) {
+    if (row->kind != XRT_VALUE_SUM || row->json_scalar || row->owned_count || !row->dynamic_owners ||
+        row->field_count != 1 || !row->fields || row->sum.variant_count != XR_XIR_TASK_RESULT_COUNT ||
+        !row->sum.variants || !xrt_value_unit_result_layout(row->size, row->alignment, row->sum.tag_offset,
+            row->sum.tag_size, row->sum.payload_offset, row->sum.variants)) return false;
+    XrtValuePlanSpec child;
+    const XrtValueSlotSpec *slot = row->fields;
+    return !slot->flags && !slot->name_length && slot->offset == row->sum.payload_offset &&
+        xrt_value_plan_view(slot->type, &child) == XRT_MANAGED_OK && child.kind == XRT_VALUE_ERASED_ERROR;
+}
+
 /* The admitted sums have an exact active-arm owner plan. */
 static inline bool xrt_value_plan_inline_array_element(const XrtValuePlanSpec *shape) {
     return xrt_value_inline_array_element_supported(shape->kind, shape->class_storage) ||
         (shape->kind == XRT_VALUE_SUM && (shape->json_scalar || xrt_value_plan_path_segment(shape))) ||
-        xrt_value_spec_payloadless_sum(shape) || xrt_value_plan_array_sum(shape, true) ||
+        xrt_value_spec_payloadless_sum(shape) || xrt_value_plan_array_sum(shape, true) || xrt_value_plan_unit_result(shape) ||
         xrt_value_plan_nested_array_element(shape) || xrt_value_plan_nullable_array_payload(shape) != XRT_VALUE_KIND_COUNT;
 }
 static inline bool xrt_value_plan_json_capture(const XrtValuePlanSpec *shape) {

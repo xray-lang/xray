@@ -164,15 +164,13 @@ static void c_view_cleanup(LirC *c, const XrLirInstructionView *v, uint32_t sour
     c_text(c, "    if (xrl_frame) {\n    XrtManagedStatus status = xrt_array_slice_clear(");
     c_view_home_parts(c, workspace); c_text(c, ");\n"); c_array_require(c, source); c_text(c, "    }\n");
 }
-/* A failed window operation has no result. Skip result publication and
- * take only the failure transfer, including for a rejected binding read. */
+/* Reject a failed view operation before publishing any result. */
 static void c_view_require(LirC *c, uint32_t source) {
-    c_text(c, "    if (status != XRT_MANAGED_OK) {\n        (void)xrt_fail_managed(");
+    c_text(c, "    if (status != XRT_MANAGED_OK) {\n        xrt_fatal_managed(");
     c_text(c, c_exec(c));
     c_text(c, ", status, ");
     c_owned_source(c, source);
     c_text(c, ");\n");
-    c_leave_pending(c, "        ");
     c_text(c, "    }\n");
 }
 static void c_view_bind(LirC *c, const XrLirInstructionView *v,

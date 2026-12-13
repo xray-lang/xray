@@ -1,23 +1,8 @@
-/*
- * The command line owns its process and a failed write normally stops it
- * before an outcome exists. For the separate refund check use the real
- * embedded VM API, consume its owned failure and then free the execution.
- * Keep the ordinary CLI for every process-owned comparison.
- */
+/* Exercise the embedded guest boundary independently of the ordinary CLI.
+ * A fatal report must terminate either process before an outcome exists. */
 #define cmd_run matrix_process_run
 #include "app/cli/xcmd_run.c"
 #undef cmd_run
-
-static int embedded_report(XrRbcOutcome *outcome, XrRbcStatus status) {
-    if (status != XR_RBC_OUTPUT_FAILURE) return run_report(outcome, status);
-    XrtOutputFailure output;
-    const XrtLocationOwner *locations = NULL;
-    if (!xr_rbc_outcome_output_failure(outcome, &output, &locations)) return XR_CLI_EXIT_INTERNAL;
-    XrtSourceMap map = {.locations=xrt_locations_get(locations, 1),
-                        .count=xrt_locations_count(locations)};
-    XrValueFormatSink sink = {NULL, run_panic_write};
-    return xrt_output_failure_format(&map, output, &sink) ? 74 : XR_CLI_EXIT_INTERNAL;
-}
 
 XR_FUNC int cmd_run(const XrCliInvocation *inv) {
     if (!getenv("XR_MATRIX_EMBED")) return matrix_process_run(inv);
@@ -49,7 +34,7 @@ XR_FUNC int cmd_run(const XrCliInvocation *inv) {
     if (outcome) status = xr_rbc_outcome_status(outcome);
     XrOsIoStatus retired = xr_rbc_execution_free(&execution);
     xr_rbc_program_destroy(program);
-    result = outcome ? embedded_report(outcome, status) : XR_CLI_EXIT_INTERNAL;
+    result = outcome ? run_report(outcome, status) : XR_CLI_EXIT_INTERNAL;
     xr_rbc_outcome_free(&outcome);
     return retired == XR_OS_IO_OK ? result : XR_CLI_EXIT_INTERNAL;
 }

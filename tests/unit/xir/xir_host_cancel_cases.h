@@ -4,10 +4,12 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xir_host_cancel_cases.h - Host polling through Checked control summaries
+ * xir_host_cancel_cases.h - Synchronous cancellation through Checked control summaries
  */
 static void host_cancel_facts(const XrXirArtifact *artifact) {
     static const struct { const char *name; bool polls; } cases[] = {
+        {"pollTask",true}, {"callPollTask",true}, {"cleanupPollTask",true},
+        {"indirectPollTask",true}, {"dormantPollTask",false},
         {"pollHost",true}, {"pure",false}, {"invoke",true}, {"ignore",false},
         {"dormant",false}, {"indirect",true}, {"knownPure",false}, {"knownHost",true},
         {"overwritePure",false}, {"overwriteHost",true}, {"referenceOnly",false},
@@ -23,13 +25,14 @@ static void host_cancel_facts(const XrXirArtifact *artifact) {
     for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
         uint32_t index = root_find(module, cases[i].name);
         CHECK(xr_xir_compile_specialization_control(artifact, index, &facts) == XR_XIR_OK);
-        if (facts.host_cancel != cases[i].polls) fprintf(stderr, "host cancellation mismatch for %s\n", cases[i].name);
-        CHECK(facts.host_cancel == cases[i].polls && facts.suspend == XR_XIR_EFFECT_NONE &&
+        if (facts.sync_cancel != cases[i].polls)
+            fprintf(stderr, "synchronous cancellation mismatch for %s\n", cases[i].name);
+        CHECK(facts.sync_cancel == cases[i].polls && facts.suspend == XR_XIR_EFFECT_NONE &&
             !facts.suspend_conditional && facts.throws == XR_XIR_EFFECT_NONE);
     }
     facts = (XrXirFunctionEffects){XR_XIR_EFFECT_UNKNOWN, XR_XIR_EFFECT_MAY, true, true};
     CHECK(xr_xir_compile_specialization_control(artifact, module->function_count, &facts) == XR_XIR_BAD_VALUE);
-    CHECK(facts.host_cancel && facts.suspend_conditional && facts.suspend == XR_XIR_EFFECT_UNKNOWN &&
+    CHECK(facts.sync_cancel && facts.suspend_conditional && facts.suspend == XR_XIR_EFFECT_UNKNOWN &&
         facts.throws == XR_XIR_EFFECT_MAY);
 }
 
@@ -94,7 +97,7 @@ static void host_cancel_cases(void) {
         if (origin != generic) continue;
         XrXirFunctionEffects facts = {0};
         CHECK(xr_xir_compile_specialization_control(closed, i, &facts) == XR_XIR_OK);
-        CHECK(facts.host_cancel && facts.suspend == XR_XIR_EFFECT_NONE && !facts.suspend_conditional);
+        CHECK(facts.sync_cancel && facts.suspend == XR_XIR_EFFECT_NONE && !facts.suspend_conditional);
         found = true;
     }
     CHECK(found);

@@ -37,9 +37,8 @@ static FILE *open_record(const char *path) {
     return file;
 }
 
-/* A process-ending fault uses _Exit. Run the refund probe separately in
- * an embedded execution so the root, outcome, and program have retired
- * before sampling counters and checking unreachable allocations. */
+/* Only returning executions can retire their owners before this sample.
+ * The parent verifies that fatal exits bypass this callback. */
 static void report_balance(void) {
 #if defined(XR_OS_LINUX) && defined(XR_BUILD_ASAN)
     int leaks = __lsan_do_recoverable_leak_check();
@@ -146,9 +145,7 @@ static XrtIoResult observe_write(unsigned stream, const char *bytes, size_t leng
 #undef xrt_io_write
 
 /* The callback route submits the actual guest root to the runtime's foreign
- * call trampoline. The host probe uses a second, embedded execution for
- * physical failure accounting because standalone fatal exits use _Exit. */
-#define xrt_panic_take matrix_panic_take
+ * call trampoline. The embedded probe also terminates at a fatal exit. */
 #define xrt_run_standalone_state matrix_standalone_state
 #define xrt_run_standalone matrix_standalone
 #define xrt_run_process_owned matrix_process
@@ -160,25 +157,6 @@ XR_FUNC XrtExecutionStatus matrix_embedded(const XrtLocationOwner *, XrtExecutio
 #undef xrt_run_process_owned
 #undef xrt_run_standalone
 #undef xrt_run_standalone_state
-#undef xrt_panic_take
-
-/* Isolate allocation of the first bound PanicInfo and the subsequent
- * creation of its receiving frame. No product allocator is replaced. */
-XRAY_API XrtManagedHeader *xrt_panic_take(XrtExec *exec, uint32_t source) {
-    const char *stage = getenv("XR_MATRIX_TAKE");
-    if (!stage) return matrix_panic_take(exec, source);
-    XrtBillingOwner *owner = NULL;
-    XR_CHECK(xrt_native_values_prepare(xrt_execution_tasks()->values, &owner) == XRT_MANAGED_OK,
-        "the handler has a live billing domain");
-    if (!strcmp(stage, "snapshot")) xrt_billing_owner_fail_after(owner, 0);
-    XrtManagedHeader *info = matrix_panic_take(exec, source);
-    if (!strcmp(stage, "frame")) {
-        XR_CHECK(info, "the pending snapshot must exist before a frame fault");
-        xrt_billing_owner_fail_after(owner, 0);
-    }
-    record_fault(stage);
-    return info;
-}
 
 typedef struct MatrixGuest {
     XrtSynchronousRoot root;
@@ -218,7 +196,11 @@ static void matrix_bind_callback(MatrixGuest *guest, XrtSynchronousRoot *root, v
 static void matrix_report_status(const XrtExecutionFailure *failure) {
     FILE *file = open_record("matrix.status");
     if (file) {
-        fprintf(file, "%u\n", (unsigned)xrt_failure_status(failure));
+        XrtStatus status = failure->kind == XRT_FAILURE_UNCAUGHT_ERROR ? XRT_STATUS_ERROR : XRT_STATUS_CANCEL;
+        XR_CHECK(failure->kind == XRT_FAILURE_UNCAUGHT_ERROR || failure->kind == XRT_FAILURE_TEST_TIMEOUT ||
+            (failure->kind == XRT_FAILURE_VALUE && failure->detail.value.status == XR_XIR_VALUE_CANCELLED),
+            "only a declared error or cancellation may return through the embedded boundary");
+        fprintf(file, "%u\n", (unsigned)status);
         (void)fclose(file);
     }
 }
@@ -230,7 +212,7 @@ XR_FUNC XrtExecutionStatus xrt_run_process_owned(const XrtLocationOwner *locatio
     matrix_bind_callback(&guest, &root, &context);
     if (root != matrix_reentrant) return matrix_process(locations, failure, root, context, strings, receiver);
     const XrtExecutionHooks hooks = {.runtime=xrt_task_runtime(), .close_metadata=xr_os_io_file_metadata_close, .temp=receiver,
-                                      .owns_process=true, .host_boundary=true};
+                                      .owns_process=true};
     return run_embedded_owned(locations, failure, root, context, strings, hooks);
 }
 
@@ -251,7 +233,7 @@ static void matrix_host_run(const XrtSourceMap *map, XrtSynchronousRoot root, vo
     matrix_bind_callback(&guest, &root, &context);
     XrtExecutionFailure failure = {0};
     const XrtExecutionHooks hooks = {.runtime=xrt_task_runtime(), .close_metadata=xr_os_io_file_metadata_close,
-                                    .owns_process=!embedded, .host_boundary=true};
+                                    .owns_process=!embedded};
     XrtExecutionStatus status = run_bound(map, &failure, root, context, values, hooks);
     if (state) xrt_module_state_drop(state);
     if (status == XRT_EXECUTION_COMPLETED) return;
@@ -259,11 +241,9 @@ static void matrix_host_run(const XrtSourceMap *map, XrtSynchronousRoot root, vo
     if (!embedded) native_failure_exit(map, &failure);
     matrix_report_status(&failure);
     XrValueFormatSink sink = {NULL, panic_write};
-    bool output = failure.kind == XRT_FAILURE_OUTPUT;
-    if (output) (void)xrt_output_failure_format(map, failure.detail.output, &sink);
-    else panic_format(map, &failure, &sink);
+    panic_format(map, &failure, &sink);
     xrt_execution_failure_drop(&failure);
-    exit(output ? 74 : 1);
+    exit(1);
 }
 
 XRAY_API void xrt_run_standalone(const XrtSourceMap *map, XrtSynchronousRoot root, void *context,
@@ -303,6 +283,32 @@ XRAY_API void xrt_run_standalone_state(const XrtSourceMap *map, XrtSynchronousSt
     xrt_native_values_use_state(&values, state, spec->values);
     XrtStateInvocation invocation = {root, context, state};
     matrix_host_run(map, state_root_invoke, &invocation, &values, &state, embed);
+}
+
+/* A native suspension checkpoint is the cancellation boundary. Install
+ * the same cancelled wait used for a timer shutdown before any park. */
+static bool matrix_wait_cancelled(uint32_t source) {
+    const char *selection = getenv("XR_MATRIX_NATIVE");
+    if (!selection || strcmp(selection, "cancel")) return false;
+    FILE *file = open_record("matrix.stdlib");
+    if (file) {
+        fputs("cancel\n", file);
+        (void)fclose(file);
+    }
+    return xrt_sched_fail_wait_cancelled(xrt_exec_current(), xrt_execution_tasks(), source);
+}
+static uint8_t matrix_checkpoint(uint32_t source) {
+    if (matrix_wait_cancelled(source)) return XRT_STATUS_CANCEL;
+    return xrt_native_task_checkpoint_status(source);
+}
+#define xrt_native_sleep_park_begin matrix_park_begin
+#define xrt_native_task_checkpoint_status matrix_checkpoint
+#include "runtime/native/xnative_sleep.c"
+#undef xrt_native_task_checkpoint_status
+#undef xrt_native_sleep_park_begin
+
+XRAY_API bool xrt_native_sleep_park_begin(int64_t ms, XrtSleepWait *wait, uint32_t source) {
+    return matrix_wait_cancelled(source) || matrix_park_begin(ms, wait, source);
 }
 
 #include "native_fault.inc.c"

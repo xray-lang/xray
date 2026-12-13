@@ -202,7 +202,7 @@ XR_FUNC XrtManagedHeader *xrt_net_read_finish(XrtNetReadResult *result, XrtManag
         status = xrt_net_read_take(&result->array, (size_t)result->count, &made);
     xrt_net_read_result_drop(result);
     if (status != XRT_MANAGED_OK)
-        (void)xrt_fail_managed(xrt_exec_current(), status, source);
+        xrt_fatal_managed(xrt_exec_current(), status, source);
     else if (cancellation.kind == XRT_TASK_CANCELLED)
         (void)xrt_native_task_result_status(cancellation, source);
     return made;

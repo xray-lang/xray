@@ -178,7 +178,7 @@ static void lower_merge_control(const Lower *c, uint32_t function, XrLirFunction
     XrXirFunctionEffects effects = {0};
     spec->may_suspend |= xr_xir_compile_specialization_control(c->request->closed, function, &effects) != XR_XIR_OK ||
         effects.suspend != XR_XIR_EFFECT_NONE;
-    spec->host_cancel |= effects.host_cancel;
+    spec->sync_cancel |= effects.sync_cancel;
 }
 static bool lower_may_cancel(const Lower *, uint32_t);
 typedef struct LowerArrayCells {
@@ -306,6 +306,8 @@ static XrLirType lower_constructed_type(const Lower *c, XrXirType type) {
         ? c->constructed_types[id - XR_XIR_CONSTRUCTED_TYPE_BASE] : XR_LIR_TYPE_INVALID;
 }
 static bool lower_is_fieldless_nominal_enum(const Lower *, XrXirType);
+static bool lower_receive_error_union(Lower *, XrXirType, const XrXirTypeNode *);
+static bool lower_is_reportable_error_enum(const Lower *, XrXirType);
 
 static bool lower_os_capture_class(const Lower *c, XrXirType type) {
     static const char owner[] = "stdlib-module-v1:module=2:os:path=8:os/os.xr";
@@ -323,29 +325,31 @@ static bool lower_task_capture_result(const Lower *c, XrXirType type) {
     return lower_os_capture_class(c, xr_xir_nullable_element(c->source->types, type));
 }
 
-/* A handle's physical type is its result lane. An observer rebuilds a
- * worker's business error from its variant ordinal, so only a fieldless
- * error enum crosses a task. */
+/* A handle's physical type is its success lane. Payloads on the error
+ * lane travel in an owned snapshot of the declared nominal error. */
 static XrLirType lower_task_type(const Lower *c, XrXirType type) {
     const XrXirTypeNode *task = xr_xir_type_node(c->source->types, type);
     if (task && task->kind == XR_XIR_TYPE_TASK &&
-        (task->result == XR_XIR_NEVER || lower_is_fieldless_nominal_enum(c,task->result))) {
+        (task->result == XR_XIR_NEVER || lower_is_reportable_error_enum(c,task->result))) {
         if (task->element == XR_XIR_BOOL) return XR_LIR_TASK_BOOL;
         if (task->element == XR_XIR_I64) return XR_LIR_TASK_I64;
         if (task->element == XR_XIR_UNIT) return XR_LIR_TASK_UNIT;
         if (task->element == XR_XIR_STRING) return XR_LIR_TASK_STRING;
+        XrXirTaskResultType nested = {0};
+        if (task->result == XR_XIR_NEVER && xr_xir_task_result_type_info(c->source->types, task->element, &nested))
+            return XR_LIR_TASK_AGGREGATE;
         if (task->result == XR_XIR_NEVER && lower_task_capture_result(c, task->element)) return XR_LIR_TASK_CAPTURE;
         if (xr_xir_type_is_array(c->source->types, task->element) &&
             xr_xir_array_element(c->source->types, task->element) == XR_XIR_I64) return XR_LIR_TASK_ARRAY_I64;
     }
     return XR_LIR_TYPE_INVALID;
 }
-/* The fieldless business error a read of TaskResult.Error rebuilds, or zero. */
+/* The declared business error a read of TaskResult.Error rebuilds, or zero. */
 static XrXirType lower_task_result_error(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
     XrXirTaskResultType outcome = {0};
     if (op->op != XR_XIR_ENUM_GET || op->immediate != XR_XIR_TASK_RESULT_ERROR || op->args[1] ||
         !xr_xir_task_result_type_info(c->source->types, xr_xir_operand_type(f, op->args[0]), &outcome) ||
-        !lower_is_fieldless_nominal_enum(c, outcome.error)) return XR_XIR_UNIT;
+        !lower_is_reportable_error_enum(c, outcome.error)) return XR_XIR_UNIT;
     return outcome.error;
 }
 static XrXirType lower_task_error(const Lower *c, XrXirType type) {
@@ -360,7 +364,7 @@ static XrLirType lower_array_element(const Lower *c, XrXirType type) {
     if (task) {
         /* A stored handle loses the go that names its worker's error. */
         const XrXirTypeNode *node = xr_xir_type_node(c->source->types, element);
-        return task == XR_LIR_TASK_ARRAY_I64 || task == XR_LIR_TASK_CAPTURE || task == XR_LIR_TASK_BOOL || node->result != XR_XIR_NEVER ?
+        return task == XR_LIR_TASK_AGGREGATE || task == XR_LIR_TASK_ARRAY_I64 || task == XR_LIR_TASK_CAPTURE || task == XR_LIR_TASK_BOOL || node->result != XR_XIR_NEVER ?
             XR_LIR_TYPE_INVALID : task;
     }
     XrLirType inline_element = element == XR_XIR_JSON_VALUE ? c->json_scalar : lower_constructed_type(c, element);
@@ -886,10 +890,22 @@ static bool lower_receive_enum_sum(Lower *c, XrXirType type) {
                 .name_length=(error || recursive_array) ? member.name.length : 0};
         }
     }
-    if (good && observation && lower_is_fieldless_nominal_enum(c, task_result.error)) {
-        good = lower_receive_type(c, task_result.error) && lower_build(c,
-            xr_lir_internal_task_result_type(c->module, lower_type(c, task_result.error), fields,
-                physical_fields, variants, &c->constructed_types[index]));
+    if (good && observation) {
+        /* Success and cancellation do not need a materialized error. The
+         * erased lane remains an owner even when E is a recursive graph. */
+        XrLirType bound = XR_LIR_UNIT;
+        if (task_result.error != XR_XIR_NEVER) {
+            const XrXirTypeNode *shape = xr_xir_type_node(c->source->types, task_result.error);
+            if (shape && shape->kind == XR_XIR_TYPE_UNION) {
+                good = lower_receive_error_union(c, task_result.error, shape);
+                bound = lower_type(c, task_result.error);
+            } else if (lower_is_reportable_error_enum(c, task_result.error)) {
+                good = lower_receive_type(c, task_result.error);
+                bound = lower_type(c, task_result.error);
+            } else bound = XR_LIR_ERASED_ERROR;
+        }
+        if (good) good = lower_build(c, xr_lir_internal_task_result_type(c->module, bound, fields,
+            physical_fields, variants, &c->constructed_types[index]));
     } else if (good && named) {
         XrLirRecordIdentity identity={.module=description.module.bytes,.module_length=description.module.length,
             .name=description.name.bytes,.name_length=description.name.length,
@@ -2696,16 +2712,6 @@ static bool lower_cleanup_channel_send(const Lower *c, const XrXirFunction *f, u
     return sender == XR_LIR_SENDER_STRING || sender == XR_LIR_SENDER_I64;
 }
 
-static bool lower_cleanup_channel_field(const Lower *c, const XrXirFunction *f,
-    const XrXirInstruction *op) {
-    if (op->op != XR_XIR_TUPLE_FIELD || op->immediate < 0 || op->immediate >= 2) return false;
-    const XrXirTypes *types = c->source->types;
-    const XrXirTypeNode *pair = xr_xir_tuple_signature(types, xr_xir_operand_type(f, op->args[0]));
-    return pair && pair->parameter_count == 2 && pair->parameters[op->immediate].type == op->type &&
-        xr_lir_channel_element_for_pair(lower_type(c, pair->parameters[0].type),
-            lower_type(c, pair->parameters[1].type)) != XR_LIR_TYPE_INVALID;
-}
-
 static bool lower_cleanup_receive_candidate(const Lower *c, const XrXirFunction *f,
     uint32_t frontier, const XrXirInstruction *op) {
     if (op->op != XR_XIR_CHANNEL_RECV || !lower_lexical_defer_frontier(f, frontier)) return false;
@@ -3666,7 +3672,8 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     if (byte_lengths && (byte_lengths[c->instruction].omit || byte_lengths[c->instruction].consumer)) return true;
     if (op->op==XR_XIR_ERROR_ERASE) {
         XrXirType exact=lower_catch_type(c,f,f->parameter_count+c->instruction);
-        return exact ? lower_receive_type(c,exact) : lower_unsupported(c,xr_xir_op_name(op->op));
+        if (!exact) exact = xr_xir_operand_type(f, op->args[0]);
+        return lower_receive_type(c,exact);
     }
     if (op->op == XR_XIR_ERROR_IS || op->op == XR_XIR_ERROR_NARROW) {
         XrXirType exact = lower_catch_type(c,f,op->args[0]);
@@ -3978,7 +3985,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     if (op->op == XR_XIR_ENUM_GET && op->type == XR_XIR_ERROR) {
         XrXirType error = lower_task_result_error(c, f, op);
         return (error && lower_receive_type(c, xr_xir_operand_type(f, op->args[0])) && lower_receive_type(c, error)) ||
-            lower_unsupported(c, "TaskResult error read other than a fieldless error enum");
+            lower_unsupported(c, "TaskResult error read requires a nominal worker error");
     }
     if (op->op == XR_XIR_CELL_NEW) {
         if (!xr_xir_type_is_cell(c->source->types, op->type))
@@ -4669,7 +4676,7 @@ static bool lower_declare_function(Lower *c, uint32_t index, const uint32_t *con
     spec.may_suspend = xr_xir_compile_specialization_control(c->request->closed, index, &declared) != XR_XIR_OK ||
         declared.suspend != XR_XIR_EFFECT_NONE;
     spec.suspend_conditional = declared.suspend_conditional;
-    spec.host_cancel = declared.host_cancel;
+    spec.sync_cancel = declared.sync_cancel;
     if (c->worker_modes && c->worker_modes[index]) {
         spec.task_name_offset = (uint32_t)prefix;
         spec.task_name_length = f->name_length;
@@ -4677,6 +4684,11 @@ static bool lower_declare_function(Lower *c, uint32_t index, const uint32_t *con
     if (identity->cleanup_owner) spec.cleanup_owner = c->functions[identity->cleanup_owner - 1].id;
     if (lower_function_error(c,index)) {
         spec.error = lower_function_error_type(c, index);
+        if (spec.task_name_length && !xr_lir_fieldless_error(c->module, spec.error, NULL)) {
+            XrLirLiteral metadata = {0};
+            if (!lower_build(c, xr_lir_error_literal(c->module, spec.error, &metadata))) return false;
+            spec.task_error_literal = metadata.id;
+        }
         if (c->initializer_owner[index]!=UINT32_MAX) spec.initializer_module=c->initializer_owner[index]+1;
     }
     if (lower_core_assertion(c, index)) {
@@ -4753,7 +4765,7 @@ static bool lower_declare(Lower *c, uint32_t index) {
         XrLirHostExternal host = xr_lir_host_external(kind);
         const XrLirFunctionSpec spec = {.name=host.name, .name_length=strlen(host.name), .result=host.result,
             .kind=XR_LIR_FUNCTION_EXTERNAL, .extern_kind=kind,
-            .host_cancel=xr_native_host_may_cancel(c->source->declarations->functions[index].native_callable)};
+            .sync_cancel=xr_native_host_may_cancel(c->source->declarations->functions[index].native_callable)};
         return lower_build(c, xr_lir_declare_function(c->module, &spec, &c->functions[index]));
     }
     return lower_declare_function(c, index, NULL, 0, &c->functions[index]);
@@ -5887,9 +5899,23 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         XrLirValue *arguments = count ? lower_alloc(c, count, sizeof(*arguments)) : NULL;
         if (count && !arguments) return false;
         bool good = true;
-        for (uint32_t n = 0; n < count && good; ++n)
+        for (uint32_t n = 0; n < count && good; ++n) {
             good = lower_value(f, f->source->operands[op->args[0] + n], &arguments[n]) &&
                 lower_sum_operand(f, b, arguments, n);
+            if (good && op->immediate == XR_XIR_TASK_RESULT_ERROR &&
+                xr_lir_internal_task_result(c->module, sum) && lower_value_type(f, arguments[n]) != XR_LIR_ERASED_ERROR) {
+                XrLirLiteral metadata = {0};
+                XrLirValue member = arguments[n];
+                if (!lower_build(c, xr_lir_error_literal(c->module, lower_value_type(f, member), &metadata))) {
+                    good = false;
+                    break;
+                }
+                XrLirInstruction pack = {.op=XR_LIR_ERROR_SNAPSHOT,.type=XR_LIR_ERASED_ERROR,
+                    .bits=metadata.id,.operands=&member,.operand_count=1,.source=lower_source(c)};
+                arguments[n] = (XrLirValue){0};
+                good = lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &pack, &arguments[n]));
+            }
+        }
         XrLirInstruction construct = {.op=XR_LIR_SUM_NEW, .type=sum,
             .bits=(uint64_t)op->immediate, .operands=arguments, .operand_count=count,
             .source=lower_source(c)};
@@ -5907,7 +5933,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
     }
     if (op->op == XR_XIR_ENUM_GET && op->type == XR_XIR_ERROR) {
         /* The Error field holds the worker's business error erased; the read
-         * rebuilds the exact fieldless error its Task type names. */
+         * rebuilds the exact error its Task type names. */
         XrXirType error = lower_task_result_error(c, f->source, op);
         XrLirType sum = lower_type(c, xr_xir_operand_type(f->source, op->args[0]));
         const XrLirRecordField *fields = NULL; uint32_t field_count = 0;
@@ -5922,8 +5948,12 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
             .operands=&input, .operand_count=1, .source=lower_source(c)};
         XrLirInstruction exact = {.op=XR_LIR_TASK_ERROR_EXACT, .type=lower_type(c, error),
             .operands=&erased, .operand_count=1, .source=lower_call_point(c)};
-        /* Like a PanicInfo read, the field is read through an owner of its own,
-         * which the block releases. */
+        if (!xr_lir_fieldless_error(c->module, exact.type, NULL)) {
+            XrLirLiteral metadata = {0};
+            if (!lower_build(c, xr_lir_error_literal(c->module, exact.type, &metadata))) return false;
+            exact.bits = metadata.id;
+        }
+        /* Hold the erased snapshot until the result owns its payload. */
         return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &get, &borrowed)) &&
             lower_managed_copy(f, b, borrowed, &erased) &&
             lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &exact, &f->values[result]));
@@ -7134,22 +7164,7 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
                 continue;
             }
         }
-        if (!lower_can_cancel(f) && lower_lexical_defer_frontier(f->source, block->frontier) &&
-            (op->op == XR_XIR_CHANNEL_NEW || lower_cleanup_channel_field(c, f->source, op))) {
-            LowerGuardOwners owners = {0};
-            bool ok = lower_guard_owners(f, f->blocks[b], &owners) &&
-                lower_checked_channel(f, b, result, op, &owners);
-            xr_free(owners.types);
-            xr_free(owners.values);
-            xr_free(owners.forward);
-            if (!ok) return false;
-            if (f->array_values && f->array_values[result] != UINT32_MAX)
-                f->current[f->array_values[result]] = f->values[result];
-            if (f->lexical.count && !lower_lexical_events(f, b, f->lexical.after[i])) return false;
-            continue;
-        }
-        /* A recovered function lands a channel failure on its failure edge;
-         * the guarded forms serve fast code under a defer. */
+        /* Channel waits may carry cancellation through a lexical cleanup. */
         bool guarded_channel = !lower_can_cancel(f);
         if (guarded_channel && lower_cleanup_receive_candidate(c, f->source, block->frontier, op)) {
             if (!lower_scope_reference_uses(c, f->source, &f->scope_reference_uses)) return false;
@@ -9683,8 +9698,13 @@ static bool lower_error_types(Lower *c) {
         /* A dynamic catch can test a type that no callee declares. Record
          * it before any other use interns the same enum as a structural sum. */
         bool dynamic = false;
-        for (uint32_t n = 0; !dynamic && n < body->instruction_count; ++n)
-            dynamic = body->instructions[n].op == XR_XIR_NULLABLE_UNWRAP && body->instructions[n].type == XR_XIR_ERROR;
+        for (uint32_t n = 0; n < body->instruction_count; ++n) {
+            const XrXirInstruction *op = &body->instructions[n];
+            dynamic |= op->op == XR_XIR_NULLABLE_UNWRAP && op->type == XR_XIR_ERROR;
+            XrXirTaskResultType outcome = {0};
+            if (op->op == XR_XIR_ENUM_NEW && xr_xir_task_result_type_info(c->source->types, op->type, &outcome) &&
+                !lower_record_error_bound(c, outcome.error)) return false;
+        }
         if (!dynamic) continue;
         for (uint32_t n = 0; n < body->instruction_count; ++n) {
             const XrXirInstruction *test = &body->instructions[n];

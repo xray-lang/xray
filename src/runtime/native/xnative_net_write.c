@@ -93,7 +93,7 @@ XRAY_API int64_t xrt_native_net_tcp_write_finish(XrtNativeTcpWriteWait *wait, ui
     XrtManagedStatus status = result.cancellation.kind == XRT_TASK_CANCELLED ? XRT_MANAGED_OK :
         xrt_tcp_write_finish(&wait->operation, &result);
     xrt_native_net_tcp_write_drop(wait);
-    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, source);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
     else (void)xrt_native_task_result_status(result.cancellation, source);
     return result.written || result.code == XR_NETERR_NONE ? (int64_t)result.written : -1;
 }
@@ -163,7 +163,7 @@ XRAY_API int64_t xrt_native_net_udp_send_finish(XrtNativeUdpSendWait *wait, uint
     XrtManagedStatus status = result.cancellation.kind == XRT_TASK_CANCELLED ? XRT_MANAGED_OK :
         xrt_datagram_finish(&wait->operation, &result);
     xrt_native_net_udp_send_drop(wait);
-    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, source);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
     else (void)xrt_native_task_result_status(result.cancellation, source);
     return result.count;
 }

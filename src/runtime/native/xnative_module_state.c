@@ -218,9 +218,9 @@ XR_UNUSED static XrtManagedHeader *module_owner_at(const uint8_t *value) {
     memcpy(&owner, value, sizeof(owner));
     return owner;
 }
-XR_UNUSED static bool module_failure_valid(const uint8_t *value, XrtValueKind kind) {
+XR_UNUSED static bool module_error_valid(const uint8_t *value) {
     const XrtTaskResult *result = xrt_task_failure_snapshot_borrow(module_owner_at(value));
-    return result && result->kind == (kind == XRT_VALUE_PANIC_INFO ? XRT_TASK_PANIC : XRT_TASK_ERROR);
+    return result && result->kind == XRT_TASK_ERROR;
 }
 XR_UNUSED static bool module_rune_valid(const uint8_t *value) {
     int64_t rune; memcpy(&rune, value, sizeof(rune));
@@ -230,8 +230,7 @@ XR_UNUSED static bool module_rune_valid(const uint8_t *value) {
  * code, so their representation is proved; the walk still clears the bytes of
  * an absent Nullable so equal values store equal bytes. */
 XR_UNUSED static bool module_leaf_valid(const XrtValuePlanSpec *spec, const XrtValuePlan *plan, const uint8_t *value) {
-    if (spec->kind == XRT_VALUE_PANIC_INFO || spec->kind == XRT_VALUE_ERASED_ERROR)
-        return module_failure_valid(value, spec->kind);
+    if (spec->kind == XRT_VALUE_ERASED_ERROR) return module_error_valid(value);
     if (spec->kind == XRT_VALUE_BOOL) return *value <= 1;
     if (spec->kind == XRT_VALUE_RUNE) return module_rune_valid(value);
     if (spec->kind == XRT_VALUE_STRING) return xrt_backing_string_matches(module_owner_at(value));
@@ -800,6 +799,6 @@ XRAY_API XrtModuleStatus xrt_module_access(const XrtModuleState *state, uint32_t
     XRT_PROVEN(state && state->layout && slot < state->layout->view.slot_count, "an access names a State slot");
     return xrt_module_reference_access(&state->published[slot], out);
 }
-XRAY_API uint8_t xrt_module_status(XrtModuleStatus status, uint32_t source_id) {
-    return status == XRT_MANAGED_OK ? 0 : (uint8_t)xrt_fail_managed(xrt_exec_current(), status, source_id);
+XRAY_API void xrt_module_status(XrtModuleStatus status, uint32_t source_id) {
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source_id);
 }

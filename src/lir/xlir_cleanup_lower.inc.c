@@ -1155,17 +1155,6 @@ static bool lower_checked_managed(LowerFunction *f, uint32_t block, uint32_t res
     return true;
 }
 
-static bool lower_checked_channel(LowerFunction *f, uint32_t block, uint32_t result,
-    const XrXirInstruction *op, LowerGuardOwners *owners) {
-    XrLirValue input;
-    if (!lower_value(f, op->args[0], &input)) return false;
-    bool field = op->op == XR_XIR_TUPLE_FIELD;
-    XrLirInstruction check = {.op=field ? XR_LIR_CHECKED_CHANNEL_FIELD : XR_LIR_CHECKED_CHANNEL_NEW,
-        .type=lower_type(f->owner, op->type),.bits=field ? (uint64_t)op->immediate : 0,
-        .operands=&input,.operand_count=1,.source=lower_source(f->owner)};
-    return lower_checked_managed(f, block, result, check, owners);
-}
-
 static bool lower_persistent_task(const LowerFunction *, uint32_t);
 
 /* The predecessor proof identifies the incoming Task owner prefix.

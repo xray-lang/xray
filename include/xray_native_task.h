@@ -27,16 +27,17 @@ typedef struct XrtTaskLocalOwners {
     bool temporary;
 } XrtTaskLocalOwners;
 struct XrtManagedFrame;
-XRAY_API int64_t xrt_native_panic_info_code(const XrtManagedHeader *, uint32_t source_id);
-XRAY_API XrtManagedHeader *xrt_native_panic_info_message(const XrtManagedHeader *, uint32_t source_id);
+struct XrtValueImage;
+/* Borrow the compiled error value and return one independently owned Error.
+ * Constructing a TaskResult.Error does not signal an error on the execution. */
+XRAY_API XrtManagedHeader *xrt_native_error_snapshot(const struct XrtValueImage *image,
+    const uint8_t *metadata, size_t metadata_size, const void *error, size_t error_size, uint32_t source);
 /* Borrow an exact nominal payload only while its erased Error remains live. */
 XRAY_API const void *xrt_native_error_payload(const XrtManagedHeader *, const uint8_t *metadata,
     size_t metadata_size, size_t required_size, uint32_t source);
-XRAY_API XrtManagedHeader *xrt_native_panic_info_replaced_error(const XrtManagedHeader *, uint32_t source_id);
 /* The variant ordinal of the business error a TaskResult Error field holds,
  * below the error's variant count. */
 XRAY_API uint32_t xrt_native_task_error_ordinal(const XrtManagedHeader *, uint32_t variants, uint32_t source_id);
-struct XrtValueImage;
 /* A failure to copy the result stays pending in the execution. */
 XRAY_API void xrt_native_task_poll_into_status(XrtTaskHandle, const struct XrtValueImage *,
     uint32_t optional_type, void *destination, uint32_t source_id);
@@ -62,20 +63,25 @@ XRAY_API void xrt_native_sleep_drop(XrtSleepWait *);
 XRAY_API void *xrt_native_sleep_spill(size_t frame_size, XrtSleepWait *, uint32_t source_id);
 
 typedef enum XrtTaskResultKind {
-    XRT_TASK_VALUE, XRT_TASK_ERROR, XRT_TASK_PANIC, XRT_TASK_CANCELLED, XRT_TASK_STRING, XRT_TASK_ARRAY_I64,
+    XRT_TASK_VALUE, XRT_TASK_ERROR, XRT_TASK_CANCELLED, XRT_TASK_STRING, XRT_TASK_ARRAY_I64,
     /* Internal resumable call results and the private OS capture task. */
     XRT_TASK_ARRAY_STRING, XRT_TASK_NET_SOCKET,
     /* A null managed field is None. Some owns the Array or Class. */
     XRT_TASK_NULLABLE_ARRAY_U8,
     XRT_TASK_NULLABLE_CAPTURE,
-    XRT_TASK_NULLABLE_EXEC_RESULT
+    XRT_TASK_NULLABLE_EXEC_RESULT,
+    /* A worker returned a complete owned TaskResult as its success value. */
+    XRT_TASK_AGGREGATE
 } XrtTaskResultKind;
 static inline bool xrt_task_managed_kind(XrtTaskResultKind kind) {
     return kind == XRT_TASK_STRING || kind == XRT_TASK_ARRAY_I64 ||
         kind == XRT_TASK_ARRAY_STRING || kind == XRT_TASK_NET_SOCKET ||
         kind == XRT_TASK_NULLABLE_ARRAY_U8 || kind == XRT_TASK_NULLABLE_CAPTURE ||
-        kind == XRT_TASK_NULLABLE_EXEC_RESULT;
+        kind == XRT_TASK_NULLABLE_EXEC_RESULT || kind == XRT_TASK_AGGREGATE;
 }
+/* Move an inline result into the worker's immutable success snapshot. */
+XRAY_API XrtManagedHeader *xrt_native_task_aggregate_take(const struct XrtValueImage *, uint32_t type,
+    void *value, uint32_t source_id);
 struct XrtExecutionFailure;
 typedef struct XrtTaskResult {
     XrtTaskResultKind kind;
@@ -89,31 +95,22 @@ typedef struct XrtTaskResult {
     /* When present, borrowed for the lifetime of the observed task handle. */
     const struct XrtExecutionFailure *failure;
 } XrtTaskResult;
-/* Sleep failures carry the original scalar value, clock or panic details. */
+/* Preserve cancellation across lexical cleanup of a sleep or yield. */
 typedef struct XrtSleepFailure {
-    uint32_t kind, source, code, clock, close_source;
+    bool cancelled;
+    uint32_t source;
     XrtTaskHandle scope;
-    uint64_t primary, secondary;
 } XrtSleepFailure;
 struct XrtNativeClassField;
 /* A false turn parks on sleep.ready or leaves a verified failure pending
  * for the caller's lexical cleanup. The receiver is borrowed during a turn. */
 XRAY_API bool xrt_native_process_wait_checked(const struct XrtNativeClassField *, XrtSleepWait *,
     XrtTaskResult, int64_t *result, uint32_t source);
-XRAY_API void xrt_native_process_wait_capture_sleep_failure(XrtSleepFailure, uint32_t source);
 XRAY_API bool xrt_native_sleep_guard_begin(int64_t, XrtSleepWait *, XrtSleepFailure *, bool masked, uint32_t source);
 XRAY_API bool xrt_native_sleep_guard_park_begin(int64_t, XrtSleepWait *, XrtSleepFailure *, bool masked, uint32_t source);
 XRAY_API bool xrt_native_yield_guard_begin(XrtSleepWait *, XrtSleepFailure *, bool masked, uint32_t source);
 XRAY_API bool xrt_native_sleep_guard_resume(XrtSleepWait *, XrtTaskResult, XrtSleepFailure *, uint32_t source);
-XRAY_API void *xrt_native_sleep_guard_spill(size_t frame_size, XrtSleepWait *, XrtSleepFailure *, uint32_t source);
-/* Retain every changed parameter before detaching the active homes. On failure
- * the caller still owns its original activation and can run lexical cleanups. */
-struct XrtManagedRoot;
-struct XrtTaskFrameCaptures;
-XRAY_API bool xrt_native_sleep_guard_park(XrtSleepWait *, XrtSleepFailure *, struct XrtManagedRoot *,
-    struct XrtManagedFrame *active, struct XrtManagedFrame **parked, const struct XrtTaskFrameCaptures *, uint32_t source);
-/* The fail entries below record their failure on the running execution and
- * return; the caller leaves with it. */
+/* Restore the saved cancellation on the active execution. */
 XRAY_API void xrt_native_sleep_fail(XrtSleepFailure failure);
 
 /* Encode an unsigned return in the scalar step payload without narrowing an
@@ -159,7 +156,7 @@ struct XrtTaskStep {
     uint32_t wait_source;
 };
 /* A generated caller frame begins with this header. Its resume callback
- * receives the callee's result, including cancellation and panic. The frame
+ * receives the callee's result, including cancellation. The frame
  * destructor releases captured owners and frees the frame. */
 typedef struct XrtTaskCaller {
     struct XrtTaskCaller *next;
@@ -393,7 +390,7 @@ XRAY_API XrtTaskStep xrt_native_guarded_i64_start_caller(XrtTaskStep (*start)(vo
  * a Thread returns; the caller's processor serves other tasks meanwhile. It
  * records the body's failure in the current status, or returns a separate
  * owner for a managed result. The handle keeps its original owner across
- * repeated joins. done reports completion without observing a panic. */
+ * repeated joins. done reports completion without observing an error. */
 XRAY_API XrtTaskResult xrt_native_thread_join(XrtTaskHandle, uint32_t source_id);
 XRAY_API bool xrt_native_thread_done(XrtTaskHandle, uint32_t source_id);
 /* Read ready only on success and output only if ready. The outcome
@@ -424,7 +421,7 @@ XRAY_API XrtTaskStep xrt_native_task_end_cleanup_call(XrtTaskStep, bool previous
 XRAY_API bool xrt_native_task_begin_cancel_unwind(uint32_t source_id);
 XRAY_API void xrt_native_task_cancel_fail(uint32_t source_id);
 XRAY_API bool xrt_native_task_take_cancel(uint32_t source_id, XrtTaskResult *out);
-/* A failure, panic or cancellation becomes the execution's failure;
+/* An error or cancellation becomes the execution's failure;
  * a value or a business error returns zero. */
 XRAY_API uint8_t xrt_native_task_checkpoint_status(uint32_t source_id);
 XRAY_API uint8_t xrt_native_task_result_status(XrtTaskResult, uint32_t source_id);

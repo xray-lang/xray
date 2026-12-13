@@ -21,7 +21,7 @@ typedef struct MainCallbackProbe {
     FakeWidget widget;
     XrtManagedRoot *root;
     XrtManagedFrame *driver;
-    XrtManagedHeader *driver_value, *panic_message;
+    XrtManagedHeader *driver_value;
     unsigned invoked, c_returns;
     bool outer_returned, nested_returned, reentrant_returned, host_entered, worker_left, hosted;
 } MainCallbackProbe;
@@ -62,20 +62,23 @@ static void main_widget_handler(void *context) {
         slot_keep(owned, 1, xrt_native_string_create("callback panic",14,1));
         XrtManagedHeader *message = NULL;
         CHECK(xrt_managed_slot_take(owned,1,&message) == XRT_MANAGED_OK);
-        probe->panic_message = message;
-        (void)xrt_fail_message_take(xrt_exec_current(), &message,445,1);
+        CHECK(message && xr_signed_rc_read(&message->references) == 1);
+        CHECK(probe->invoked == 3 && probe->c_returns == 1 && !probe->nested_returned && !probe->outer_returned);
+        if (vm_death_name) xrt_fatal_message_take(xrt_exec_current(), &message,445,1);
+        xrt_managed_drop(message);
+        CHECK(xrt_fail_cancel(xrt_exec_current(), 1) == XRT_STATUS_CANCEL);
         return;
     }
     if (call->event->value == 7) {
         XrtStatus status = xrt_main_reentrant_call(fake_widget_emit_nested,probe);
         if (probe->hosted) {
-            CHECK(status == XRT_STATUS_PANIC);
+            CHECK(status == XRT_STATUS_CANCEL);
             return;
         }
         CHECK(status == XRT_STATUS_OK);
         probe->reentrant_returned = true;
         CHECK(probe->nested_returned);
-        (void)xrt_fail_typed(xrt_exec_current(), 422,1);
+        CHECK(xrt_fail_cancel(xrt_exec_current(), 0) == XRT_STATUS_CANCEL);
         return;
     }
     call->result = call->event->value + 1;
@@ -96,10 +99,8 @@ static void main_callback_probe_begin(MainCallbackProbe *probe) {
 }
 
 static void main_callback_probe_finish(MainCallbackProbe *probe, XrtExecutionFailure *failure) {
-    CHECK(probe->outer_returned && failure->kind == XRT_FAILURE_MESSAGE_PANIC);
-    CHECK(failure->detail.message.code == 445 && failure->detail.message.source_id == 1);
-    CHECK(failure->detail.message.message == probe->panic_message &&
-        xr_signed_rc_read(&probe->panic_message->references) == 1);
+    CHECK(probe->outer_returned && failure->kind == XRT_FAILURE_VALUE);
+    CHECK(failure->detail.value.status == XR_XIR_VALUE_CANCELLED && failure->detail.value.source_id == 1);
     xrt_execution_failure_drop(failure);
     CHECK(xrt_managed_frame_boundary(probe->root) == probe->driver);
     XrtManagedHeader *restored = NULL;
@@ -117,7 +118,7 @@ static void fake_widget_run_nested(void *context) {
 }
 
 static void fake_widget_run_reentrant(void *context) {
-    CHECK(xrt_main_reentrant_call(fake_widget_run_nested,context) == XRT_STATUS_PANIC);
+    CHECK(xrt_main_reentrant_call(fake_widget_run_nested,context) == XRT_STATUS_CANCEL);
 }
 
 static void main_callback_reentrant(void *unused) {
@@ -177,7 +178,7 @@ static void fake_widget_loop(MainCallbackProbe *probe) {
 
 static void main_callback_uninstall(void *unused) {
     (void)unused;
-    CHECK(xrt_main_uninstall() == XRT_STATUS_PANIC);
+    CHECK(xrt_main_uninstall() == XRT_STATUS_CANCEL);
 }
 
 static void main_callback_hosted(void *unused) {
@@ -222,6 +223,13 @@ static void main_callback_hosted_guest(void *unused) {
     main_host_probe_destroy(&loop);
 }
 
+static void main_callback_deaths(const XrtLocationOwner *locations) {
+    XrtExecutionFailure failure = {0};
+    const char *expected = "[Uncaught Panic] E0445: callback panic\n    at task.xr:4:2\n";
+    VM_FATAL(xrt_run_embedded(locations, &failure, main_callback_reentrant, NULL), expected);
+    VM_FATAL(xrt_run_embedded(locations, &failure, main_callback_hosted_guest, NULL), expected);
+    VM_FATAL(xrt_run_embedded(locations, &failure, main_callback_hosted, NULL), expected);
+}
 static void *main_callback_wrong_thread(void *context) {
     (void)fake_widget_emit(context,5);
     CHECK(false);

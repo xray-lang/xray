@@ -563,7 +563,7 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
         case XR_RBC_TEST_RAISE_DEADLINE: return rbc_string_exit(s);
         case XR_RBC_TASK_CHECK_CANCELLED: case XR_RBC_TASK_MASK_CLEANUP: case XR_RBC_TASK_RESTORE_CLEANUP:
         case XR_RBC_REPLACED_ERROR_LEAVE: break;
-        case XR_RBC_RECOVERY_BASE: case XR_RBC_RECOVERY_SET: case XR_RBC_UNWIND_END: case XR_RBC_PANIC_DISCARD:
+        case XR_RBC_UNWIND_END:
             break;
         case XR_RBC_FAIL_STATUS:
             if (!rbc_bits_destination(s,v.a)) return false;
@@ -1113,7 +1113,7 @@ static bool rbc_string_block(RbcStringGraph *g, uint32_t index) {
              * registers as they are before it, except that a failed join has
              * already dropped its group. */
             uint32_t next = pc + 2 < f->code_count ? f->code[pc + 2] : 0;
-            if (v.op == XR_RBC_RECOVERY_MARK && pc + 2 < f->code_count && xr_rbc_word_op(next) == XR_RBC_SCOPE_JOIN) {
+            if (v.op == XR_RBC_CANCEL_MARK && pc + 2 < f->code_count && xr_rbc_word_op(next) == XR_RBC_SCOPE_JOIN) {
                 uint32_t group = (next >> 8) & 255;
                 if (g->work.state[group] != RBC_GROUP_OWNED) return false;
                 g->work.state[group] = RBC_EMPTY;

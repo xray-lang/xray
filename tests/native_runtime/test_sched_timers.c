@@ -7,7 +7,9 @@
 #include "runtime/native/xnative_execution.h"
 #include <stdio.h>
 #include <stdlib.h>
-
+#include "../vm/vm_death.h"
+#define SLEEP_OOM VM_VALUE_FAILURE(3,"sleep.xr:1:1")
+#define SLEEP_CLOCK "xray: host clock monotonic read failed at sleep.xr:1:1\n"
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); exit(1); } } while (0)
 #define OK(c) CHECK((c) == XRT_MANAGED_OK)
 #define MS UINT64_C(1000000)
@@ -188,7 +190,7 @@ static XrtTaskStep late_cancel_worker(void *context,uint32_t worker,const int64_
     /* The winning timer leaves a later request for the next unmasked check. */
     CHECK(!xrt_native_sleep_guard_begin(0,&token,&saved,true,0));
     CHECK(xrt_native_sleep_guard_begin(0,&token,&saved,false,0));
-    CHECK(saved.kind==XRT_FAILURE_VALUE && saved.code==XR_XIR_VALUE_CANCELLED && saved.source==1);
+    CHECK(saved.cancelled && saved.source == 1);
     return (XrtTaskStep){.result={.value=42}};
 }
 
@@ -203,10 +205,8 @@ static void guarded_sleep_outcomes(Clock *clock,XrtScheduler *scheduler) {
     XrtTaskResult result={0};
     XrtExecutionFailure failure={0};
     CHECK(!xrt_native_sleep_guard_begin(0,&token,&saved,false,0) && !token.ready);
-    CHECK(xrt_native_sleep_guard_begin(-1,&token,&saved,false,1) && !token.ready);
-    CHECK(!xrt_execution_task_guard(raise_guarded_sleep,&saved,&failure));
-    CHECK(failure.kind==XRT_FAILURE_VALUE && failure.detail.value.source_id==1);
-    xrt_execution_failure_drop(&failure);
+    VM_FATAL(xrt_native_sleep_guard_begin(-1,&token,&saved,false,1),
+        VM_VALUE_FAILURE(6,"sleep.xr:1:1"));
 
     CHECK(!xrt_native_sleep_guard_begin(8,&token,&saved,false,0) && token.ready);
     CHECK(xrt_native_sleep_guard_resume(&token,(XrtTaskResult){.kind=XRT_TASK_CANCELLED,.source_id=1,.cancel_scope=issuer},&saved,0));
@@ -218,21 +218,16 @@ static void guarded_sleep_outcomes(Clock *clock,XrtScheduler *scheduler) {
 
     CHECK(!xrt_native_sleep_guard_begin(8,&token,&saved,true,1) && token.ready);
     xrt_billing_owner_fail_after(scheduler->billing,0);
-    CHECK(!xrt_native_sleep_guard_spill(64,&token,&saved,1));
+    VM_FATAL(xrt_native_sleep_spill(64,&token,1), SLEEP_OOM);
+    xrt_native_sleep_drop(&token);
     xrt_billing_owner_fail_after(scheduler->billing,SIZE_MAX);
     CHECK(!token.ready && !xrt_sched_timer_pending(scheduler));
-    CHECK(!xrt_execution_task_guard(raise_guarded_sleep,&saved,&failure));
-    CHECK(failure.kind==XRT_FAILURE_VALUE && failure.detail.value.status==XR_XIR_VALUE_OOM);
-    xrt_execution_failure_drop(&failure);
 
     CHECK(!xrt_native_sleep_guard_begin(8,&token,&saved,false,1) && token.ready);
     clock->stopped=true;
     OK(xrt_sched_await(scheduler,token.ready,&result));
-    CHECK(xrt_native_sleep_guard_resume(&token,result,&saved,1));
-    CHECK(!xrt_execution_task_guard(raise_guarded_sleep,&saved,&failure));
-    CHECK(failure.kind==XRT_FAILURE_HOST_CLOCK && failure.detail.clock.source_id==1 &&
-        failure.detail.clock.kind==3 && failure.detail.clock.reason==XRT_CLOCK_READ_FAILED);
-    xrt_execution_failure_drop(&failure);
+    VM_FATAL(xrt_native_sleep_guard_resume(&token,result,&saved,1), SLEEP_CLOCK);
+    xrt_native_sleep_drop(&token);
     clock->stopped=false;
     CHECK(!token.ready && !xrt_sched_live(scheduler) && !xrt_sched_timer_pending(scheduler));
     SleepWinnerProbe probe={.clock=clock};
@@ -271,14 +266,13 @@ static void parked_sleep_outcomes(Clock *clock, XrtScheduler *scheduler) {
 
     CHECK(!xrt_native_sleep_guard_park_begin(8, &token, &saved, true, 1));
     xrt_billing_owner_fail_after(scheduler->billing, 0);
-    CHECK(!xrt_native_sleep_guard_spill(64, &token, &saved, 1));
+    VM_FATAL(xrt_native_sleep_spill(64,&token,1), SLEEP_OOM);
+    xrt_native_sleep_drop(&token);
     xrt_billing_owner_fail_after(scheduler->billing, SIZE_MAX);
     CHECK(!token.ready && !xrt_sched_timer_pending(scheduler));
-    CHECK(saved.kind == XRT_FAILURE_VALUE && saved.source == 1 && saved.code == XR_XIR_VALUE_OOM);
 
     clock->now = 0;
-    CHECK(xrt_native_sleep_guard_park_begin(8, &token, &saved, false, 1));
-    CHECK(!token.ready && saved.kind == XRT_FAILURE_HOST_CLOCK && saved.source == 1);
+    VM_FATAL(xrt_native_sleep_guard_park_begin(8, &token, &saved, false, 1), SLEEP_CLOCK);
     clock->now = start + 2 * MS;
     xrt_native_sleep_park_begin(2, &token, 1);
     OK(xrt_sched_await(scheduler, token.ready, &result));
@@ -306,34 +300,40 @@ static void sleep_contract(void *context) {
 
     XrtBillingStats before = xrt_billing_owner_stats(scheduler->billing);
     size_t cached = xrt_sched_meta_held(scheduler);
-    bool succeeded = false;
-    for (size_t n = 0; n < 8 && !succeeded; ++n) {
-        XrtExecutionFailure failure = {0};
-        xrt_billing_owner_fail_after(scheduler->billing, n);
-        succeeded = xrt_execution_task_guard(start_sleep, &token, &failure);
-        xrt_billing_owner_fail_after(scheduler->billing, SIZE_MAX);
-        if (succeeded) {
-            xrt_billing_owner_fail_after(scheduler->billing, 0);
-            CHECK(!xrt_execution_task_guard(spill_sleep, &token, &failure));
-            xrt_billing_owner_fail_after(scheduler->billing, SIZE_MAX);
+    /* A finite budget forces exact billing even with a hot metadata cache. */
+    XrtExecutionFailure failure = {0};
+    if (vm_death_name) {
+        for (unsigned n = 0; n < 8; ++n) {
+            if (vm_death_enter(__func__, 0, n + 1, "-", SLEEP_OOM)) {
+                xrt_billing_owner_fail_after(scheduler->billing, n);
+                (void)xrt_execution_task_guard(start_sleep, &token, &failure);
+                exit(2);
+            }
         }
-        CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
-        xrt_execution_failure_drop(&failure);
-        XrtBillingStats after = xrt_billing_owner_stats(scheduler->billing);
-        CHECK(!xrt_sched_live(scheduler) && !token.ready && !xrt_sched_timer_pending(scheduler));
-        CHECK(after.bytes - xrt_sched_meta_held(scheduler) == before.bytes - cached &&
-            after.blocks == before.blocks);
     }
-    CHECK(succeeded);
+    xrt_billing_owner_fail_after(scheduler->billing, 7);
+    CHECK(xrt_execution_task_guard(start_sleep, &token, &failure));
+    size_t sites = 7 - xrt_billing_owner_stats(scheduler->billing).fail_after;
+    CHECK(sites && sites < 8);
+    if (!vm_death_name) {
+        for (unsigned n = 0; n < sites; ++n)
+            (void)vm_death_enter(__func__, 0, n + 1, "-", SLEEP_OOM);
+    }
+    xrt_billing_owner_fail_after(scheduler->billing, 0);
+    VM_FATAL(xrt_execution_task_guard(spill_sleep, &token, &failure), SLEEP_OOM);
+    xrt_native_sleep_drop(&token);
+    xrt_billing_owner_fail_after(scheduler->billing, SIZE_MAX);
+    XrtBillingStats after = xrt_billing_owner_stats(scheduler->billing);
+    CHECK(!xrt_sched_live(scheduler) && !token.ready && !xrt_sched_timer_pending(scheduler));
+    CHECK(after.bytes - xrt_sched_meta_held(scheduler) == before.bytes - cached &&
+        after.blocks == before.blocks);
     guarded_sleep_outcomes(clock,scheduler);
     parked_sleep_outcomes(clock,scheduler);
     start_sleep(&token);
     clock->stopped = true;
     OK(xrt_sched_await(scheduler, token.ready, &result));
-    XrtExecutionFailure failure = {0};
-    CHECK(!xrt_execution_task_guard(finish_sleep, &token, &failure));
-    CHECK(!token.ready && failure.kind == XRT_FAILURE_HOST_CLOCK && failure.detail.clock.source_id == 1);
-    xrt_execution_failure_drop(&failure);
+    VM_FATAL(xrt_execution_task_guard(finish_sleep, &token, &failure), SLEEP_CLOCK);
+    xrt_native_sleep_drop(&token);
     clock->stopped = false;
     start_sleep(&token);
     xrt_sched_timer_dispose(scheduler);
@@ -341,9 +341,7 @@ static void sleep_contract(void *context) {
     CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED);
     xrt_execution_failure_drop(&failure);
     clock->now = 0;
-    CHECK(!xrt_execution_task_guard(start_sleep, &token, &failure));
-    CHECK(!token.ready && !xrt_sched_live(scheduler) && failure.kind == XRT_FAILURE_HOST_CLOCK);
-    xrt_execution_failure_drop(&failure);
+    VM_FATAL(xrt_execution_task_guard(start_sleep, &token, &failure), SLEEP_CLOCK);
 }
 static void sleep_contract_test(void) {
     XrtSourceLocation source = {.path="sleep.xr", .path_length=8, .line=1, .column=1};
@@ -411,6 +409,11 @@ static void timeout_start_drop(void *context) {
     xrt_native_task_unwind_release(frame->input,1);
     *frame->dropped = true;
     xrt_native_task_frame_free(frame);
+    if (vm_death_name) {
+        CHECK(!xrt_sched_frames_held(xrt_execution_tasks()));
+        fputs("retired ", stderr);
+        fflush(stderr);
+    }
 }
 
 static void timeout_start_fails(void *context) {
@@ -495,11 +498,11 @@ static void timeout_contract(void *context) {
     *frame = (TimeoutStartFrame){.input=task,.dropped=&fresh_dropped};
     XrtExecutionFailure failed_start = {0};
     xrt_billing_owner_fail_after(s->billing,0);
-    CHECK(!xrt_execution_task_guard(timeout_start_fails,frame,&failed_start));
+    VM_FATAL(xrt_execution_task_guard(timeout_start_fails,frame,&failed_start),
+        "retired " VM_VALUE_FAILURE(3,"timeout.xr:1:1"));
+    timeout_start_drop(frame);
     xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
-    CHECK(fresh_dropped && !xrt_sched_frames_held(s) && failed_start.kind == XRT_FAILURE_VALUE &&
-        failed_start.detail.value.status == XR_XIR_VALUE_OOM && failed_start.detail.value.source_id == 1);
-    xrt_execution_failure_drop(&failed_start);
+    CHECK(fresh_dropped && !xrt_sched_frames_held(s));
     OK(xrt_sched_await(s,task,&result));
     CHECK(result.kind == XRT_TASK_VALUE && result.value == 42);
     OK(xrt_sched_release(s,task));
@@ -534,7 +537,12 @@ static void task_timeout_contract_test(void) {
     xrt_locations_release(locations);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    if (vm_death_child(argc, argv)) {
+        if (!strcmp(vm_death_name,"timeout_contract")) task_timeout_contract_test();
+        else sleep_contract_test();
+        return 2;
+    }
     task_timeout_contract_test();
     sleep_contract_test();
     XrtBillingOwner *billing = NULL;

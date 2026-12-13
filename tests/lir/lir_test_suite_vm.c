@@ -82,23 +82,17 @@ static bool run_tests(XrRbcTestSession *session, const SuiteCatalog *catalog, Su
         }
         XrRbcOutcome *outcome = NULL;
         XrRbcTestActionStage stage;
-        XrRbcStatus status = xr_rbc_test_session_run_detailed(session, row->action, &outcome, &stage);
+        XrRbcStatus status = xr_rbc_test_session_run_detailed(session, row->action, NULL, &outcome, &stage);
         if (stage != XR_RBC_TEST_ACTION_INVOKE || status == XR_RBC_INVALID || !outcome) {
             fprintf(stderr, "VM test action could not start (stage %u, status %u)\n",
                 (unsigned)stage, (unsigned)status);
             xr_rbc_outcome_free(&outcome);
             return false;
         }
-        if (status != XR_RBC_OK) {
-            uint32_t code, source;
-            const char *message;
-            const XrtLocationOwner *locations;
-            size_t length;
-            if (status == XR_RBC_TEST_TIMEOUT)
-                (void)xrt_test_timeout_report(xr_rbc_outcome_test_timeout_location(outcome));
-            else if (xr_rbc_outcome_message_panic(outcome, &code, &message, &length, &source, &locations))
-                (void)xrt_message_panic_report(code, message, length, xrt_locations_get(locations, source));
-        }
+        if (status == XR_RBC_TEST_TIMEOUT)
+            (void)xrt_test_timeout_report(xr_rbc_outcome_test_timeout_location(outcome));
+        else if (status == XR_RBC_UNCAUGHT_ERROR)
+            (void)xrt_uncaught_error_report(xr_rbc_outcome_uncaught_error(outcome));
         suite_record(results, row, status == XR_RBC_OK);
         if (!xr_rbc_outcome_free(&outcome)) return false;
     }
@@ -132,7 +126,7 @@ int main(int argc, char **argv) {
     path[root_length] = '/';
     memcpy(path + root_length + 1, source, source_length + 1);
     XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_SCRIPT, NULL, argv[1]};
-    XrLirSourceRequest request = {resources, path, argv[2], false, &authority, NULL, XR_XIR_HOST_TARGET, false, false};
+    XrLirSourceRequest request = {resources, path, argv[2], false, &authority, NULL, XR_XIR_HOST_TARGET, false};
     if (xr_lir_compile_test_catalog(&request, &plan, &failure) != XR_LIR_SOURCE_OK) {
         const char *message = failure.stage == XR_LIR_SOURCE_LOWER_FAILED ?
             failure.lower.diagnostic.message : failure.source.message;

@@ -80,7 +80,7 @@ static bool slice_observe_retain(XrtManagedHeader *header) {
     bool retained=xrt_managed_retain(header); atomic_store(&header->references,references);
     CHECK(!retained); slice_fault.pending_edge=true; return retained;
 }
-static XrtStatus slice_observe_failure(XrtExec *exec,XrtManagedStatus status,uint32_t source) {
+static XR_NORET void slice_observe_failure(XrtExec *exec,XrtManagedStatus status,uint32_t source) {
     if (slice_running_execution && slice_fault.pending_return) {
         CHECK(status==XRT_MANAGED_REFCOUNT &&
             memcmp(slice_fault.landing.value,&slice_fault.old_landing,sizeof(slice_fault.old_landing))==0 &&
@@ -104,7 +104,8 @@ static XrtStatus slice_observe_failure(XrtExec *exec,XrtManagedStatus status,uin
             after.bytes==slice_fault.before_edge.bytes &&
             atomic_load(&slice_fault.backing->references)==slice_fault.references); slice_fault.checked=true;
     }
-    return xrt_fail_managed(exec,status,source);
+    if (slice_running_execution && (slice_fault.fail_return || slice_fault.fail_retain)) CHECK(slice_fault.checked);
+    xrt_fatal_managed(exec,status,source);
 }
 static void slice_alloc_outcome(XrRbcOutcome *outcome,bool success,XrXirValueStatus expected) {
     CHECK(outcome); XrRbcStatus status=xr_rbc_outcome_status(outcome);
@@ -114,30 +115,31 @@ static void slice_alloc_outcome(XrRbcOutcome *outcome,bool success,XrXirValueSta
         CHECK(xr_rbc_outcome_value_failure(outcome,&failure,&source,&locations) && failure==expected);
     } else CHECK(expected==XR_XIR_VALUE_OOM && status==XR_RBC_OUT_OF_MEMORY);
 }
-static void slice_billing_faults(XrRbcProgram *program,uint32_t fanout,size_t baseline) {
-    XrtBillingOwner *control=NULL; CHECK(xrt_billing_owner_new(NULL,SIZE_MAX,&control)==XRT_MANAGED_OK);
-    XrtBillingStats empty=xrt_billing_owner_stats(control); CHECK(empty.blocks==1);
-    size_t failures=0;
-    for (size_t allowance=0;;++allowance) {
-        XrRbcExecution *execution=NULL; CHECK(xr_rbc_program_prepare(program,NULL,0,&execution)==XR_RBC_OK);
-        XrtBillingOwner *billing=NULL;
-        CHECK(xrt_native_values_prepare(&execution->values,&billing)==XRT_MANAGED_OK && xrt_billing_owner_retain(billing));
-        xrt_billing_owner_fail_after(billing,allowance);
-        slice_fault=(SliceFaultObservation){.fanout=fanout}; slice_running_execution=execution;
-        XrRbcOutcome *outcome=xr_rbc_execution_run(execution); slice_running_execution=NULL;
-        bool success=xr_rbc_outcome_status(outcome)==XR_RBC_OK;
-        slice_alloc_outcome(outcome,success,XR_XIR_VALUE_OOM);
-        CHECK(!execution->stack.values && !execution->state && xrt_value_root_empty(&execution->values));
-        xrt_billing_owner_fail_after(billing,SIZE_MAX);
-        xr_rbc_execution_free(&execution); xr_rbc_outcome_free(&outcome);
-        XrtBillingStats retired=xrt_billing_owner_stats(billing);
-        CHECK(retired.blocks==empty.blocks && retired.bytes==empty.bytes);
-        xrt_billing_owner_drop(billing); CHECK(live_allocations==baseline);
-        if (success) break;
-        ++failures; CHECK(allowance<SIZE_MAX);
-    }
-    CHECK(failures); xrt_billing_owner_drop(control);
-    printf("Slice actual native billing failures %zu refund to the live owner baseline, then owner retired\n",failures);
+static void slice_retain_probe(XrLirType element, size_t fail_return, size_t fail_retain, bool retire) {
+    XrLirFunction root={0}; SliceBoundaryFixture c=slice_boundary_root_fixture(element,&root);
+    uint32_t fanout=c.fanout.id; OK(xr_lir_module_finish(c.module,NULL));
+    XrRbcProgram *program=NULL; CHECK(xr_rbc_compile(c.module,root,&program,NULL)==XR_RBC_COMPILE_OK);
+    xr_lir_module_destroy(c.module);
+    slice_fault=(SliceFaultObservation){.fanout=fanout,.fail_return=fail_return,.fail_retain=fail_retain};
+    if (!fail_return && !fail_retain) allocation_probe(program, NULL, 0);
+    XrRbcExecution *execution=NULL;
+    CHECK(xr_rbc_program_prepare(program,NULL,0,&execution)==XR_RBC_OK);
+    XrtBillingOwner *billing=NULL;
+    CHECK(xrt_native_values_prepare(&execution->values,&billing)==XRT_MANAGED_OK && xrt_billing_owner_retain(billing));
+    if (retire) xr_rbc_program_destroy(program);
+    slice_running_execution=execution;
+    (void)xr_rbc_execution_run(execution);
+    exit(2);
+}
+static void slice_retain_report(size_t family, size_t fail_return, size_t fail_retain, bool retire) {
+    char site[64], argument[8];
+    snprintf(site, sizeof(site), "%zu-%zu-%u", fail_return, fail_retain, (unsigned)retire);
+    snprintf(argument, sizeof(argument), "%zu", family);
+    VmDeathReport report;
+    vm_death_capture("retain", site, argument, &report);
+    const char *expected = VM_VALUE_FAILURE(5, "unknown source");
+    CHECK(report.status == 1 && !report.written && report.length == strlen(expected) &&
+        !memcmp(report.error, expected, report.length));
 }
 static void slice_boundary_allocation_failures(void) {
     const XrLirType elements[]={XR_LIR_I64,XR_LIR_U8};
@@ -169,7 +171,7 @@ static void slice_boundary_allocation_failures(void) {
             xr_rbc_execution_free(&execution); xr_rbc_outcome_free(&outcome);
             CHECK(attempts>=point && live_allocations==baseline);
         }
-        slice_billing_faults(program,fanout,baseline);
+        (void)allocation_sweep("slice", (uint32_t)family, program, SIZE_MAX, 0, NULL);
         /* Landing replacement and selected-edge staging allocate nothing.
          * Inject their reachable retain limit, not an imaginary malloc OOM. */
         for (size_t point=1;point<=returns+retains;++point) {
@@ -178,12 +180,8 @@ static void slice_boundary_allocation_failures(void) {
             CHECK(xrt_native_values_prepare(&execution->values,&billing)==XRT_MANAGED_OK && xrt_billing_owner_retain(billing) &&
                 xrt_billing_owner_new(NULL,SIZE_MAX,&control)==XRT_MANAGED_OK);
             XrtBillingStats empty=xrt_billing_owner_stats(control);
-            slice_fault=(SliceFaultObservation){.fanout=fanout,
-                .fail_return=point<=returns ? point : 0,.fail_retain=point>returns ? point-returns : 0};
-            slice_running_execution=execution; outcome=xr_rbc_execution_run(execution); slice_running_execution=NULL;
-            slice_alloc_outcome(outcome,false,XR_XIR_VALUE_REFCOUNT_LIMIT); CHECK(slice_fault.checked);
-            CHECK(!execution->stack.values && !execution->state && xrt_value_root_empty(&execution->values));
-            xr_rbc_execution_free(&execution); xr_rbc_outcome_free(&outcome);
+            slice_retain_report(family, point <= returns ? point : 0, point > returns ? point - returns : 0, false);
+            xr_rbc_execution_free(&execution);
             XrtBillingStats retired=xrt_billing_owner_stats(billing);
             CHECK(retired.blocks==empty.blocks && retired.bytes==empty.bytes);
             xrt_billing_owner_drop(billing); xrt_billing_owner_drop(control); CHECK(live_allocations==baseline);
@@ -198,11 +196,8 @@ static void slice_boundary_allocation_failures(void) {
         slice_fault=(SliceFaultObservation){.fanout=fanout}; slice_running_execution=execution;
         outcome=xr_rbc_execution_run(execution); slice_running_execution=NULL;
         xr_rbc_execution_free(&execution); slice_alloc_outcome(outcome,true,XR_XIR_VALUE_OOM); xr_rbc_outcome_free(&outcome);
-        slice_fault=(SliceFaultObservation){.fanout=fanout,.fail_retain=2}; slice_running_execution=retired_failure;
-        outcome=xr_rbc_execution_run(retired_failure); slice_running_execution=NULL;
-        slice_alloc_outcome(outcome,false,XR_XIR_VALUE_REFCOUNT_LIMIT); CHECK(slice_fault.checked);
-        CHECK(!retired_failure->stack.values && !retired_failure->state && xrt_value_root_empty(&retired_failure->values));
-        xr_rbc_execution_free(&retired_failure); xr_rbc_outcome_free(&outcome);
+        slice_retain_report(family, 0, 2, true);
+        xr_rbc_execution_free(&retired_failure);
         XrtBillingStats retired=xrt_billing_owner_stats(billing);
         CHECK(retired.blocks==empty.blocks && retired.bytes==empty.bytes);
         xrt_billing_owner_drop(billing); xrt_billing_owner_drop(control);

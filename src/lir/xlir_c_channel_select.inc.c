@@ -18,7 +18,6 @@ static void c_channel_select_instruction(LirC *c, const XrLirInstructionView *v,
         c_format(c, "    { XrtChannelI64SelectArm arms[%" PRIu32 "];\n", arms);
     c_text(c, "      XrtChannelI64Select pending; XrtChannelI64SelectResult answer;\n"
         "      pending = (XrtChannelI64Select){0};\n");
-    c->leave_edge = c_failure_status(c);
     if (heap_arms) {
         c_format(c, "      arms = xrt_native_channel_i64_select_arms_new(%" PRIu32 ", %" PRIu32 ");\n", arms, site);
         c_status_leave(c, "      ");

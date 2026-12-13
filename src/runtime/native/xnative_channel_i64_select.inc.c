@@ -50,8 +50,7 @@ static XrtChannelI64SelectResult channel_i64_select_poll(XrtExec *exec, XrtChann
     }
     xrt_native_channel_i64_select_drop(token);
     if (status != XRT_MANAGED_OK) {
-        (void)xrt_fail_managed(exec, status, source);
-        return (XrtChannelI64SelectResult){0};
+        xrt_fatal_managed(exec, status, source);
     }
     if (failed) {
         (void)xrt_channel_stream_deliver(exec, &failure, copied, source);
@@ -68,14 +67,13 @@ static XrtChannelI64SelectResult channel_i64_select_poll(XrtExec *exec, XrtChann
          * runs, and before the closes this poll found; it is then the only
          * way the wait can end, so it wins over the deadlock. */
         if (xrt_sched_checkpoint(exec, xrt_execution_tasks(), source) == XRT_STATUS_OK)
-            (void)xrt_fail_typed(exec, XR_ERR_CORO_DEADLOCK, source);
+            xrt_fatal_typed(exec, XR_ERR_CORO_DEADLOCK, source);
         return (XrtChannelI64SelectResult){0};
     case XRT_CHANNEL_STOPPED:
         (void)xrt_sched_fail_wait_cancelled(exec, xrt_execution_tasks(), source);
         return (XrtChannelI64SelectResult){0};
     case XRT_CHANNEL_CLOCK_FAILED:
-        (void)xrt_fail_timer_clock(exec, source);
-        return (XrtChannelI64SelectResult){0};
+        xrt_fatal_timer_clock(exec, source);
     default:
         XRT_PROVEN(false, "a select poll ends selected, by default, timed out, impossible, stopped or clock failed");
         XR_UNREACHABLE();
@@ -112,7 +110,7 @@ XRAY_API XrtChannelI64SelectArm *xrt_native_channel_i64_select_arms_new(uint32_t
     void *arms = NULL;
     if (status == XRT_MANAGED_OK)
         status = xrt_managed_metadata_allocate(scheduler->billing, count * sizeof(XrtChannelI64SelectArm), &arms);
-    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, source);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
     return arms;
 }
 XRAY_API void xrt_native_channel_i64_select_arms_drop(XrtChannelI64SelectArm *arms, uint32_t count) {
@@ -164,8 +162,7 @@ static XrtChannelI64SelectResult channel_i64_select_begin(XrtExec *exec, const X
     }
     if (status != XRT_MANAGED_OK) {
         xrt_native_channel_i64_select_drop(empty);
-        (void)xrt_fail_managed(exec, status, source);
-        return (XrtChannelI64SelectResult){0};
+        xrt_fatal_managed(exec, status, source);
     }
     empty->count = count;
     return channel_i64_select_poll(exec, empty, fallback == XRT_SELECT_I64_AFTER ? ms : 0, source);
@@ -186,7 +183,7 @@ XRAY_API void *xrt_native_channel_i64_select_spill(size_t size, XrtChannelI64Sel
     XrtManagedStatus status = xrt_sched_frame_allocate(xrt_execution_tasks(), size, &frame);
     if (status != XRT_MANAGED_OK) {
         xrt_native_channel_i64_select_drop(token);
-        (void)xrt_fail_managed(xrt_exec_current(), status, source);
+        xrt_fatal_managed(xrt_exec_current(), status, source);
     }
     return frame;
 }

@@ -12,8 +12,6 @@ typedef struct XrtBatch {
     void *context;
     uint64_t count;
     uint32_t lanes, claimed, remaining;
-    /* The joiner's recovery count, which every lane runs with. */
-    uint32_t recovery;
     XrtExecutionFailure failure;
 } XrtBatch;
 
@@ -68,16 +66,13 @@ static void batch_run(XrtSchedCore *m, XrtBatchWork work) {
     XrtExecutionFailure failure = {0};
     if (!work.cancelled) {
         XrtExec *exec = xrt_exec_boundary();
-        const uint32_t outer = exec->recovery;
         struct XrtReplacedError *const outer_replaced = exec->replaced;
         struct XrtUnwind *const outer_unwinding = exec->unwinding;
-        exec->recovery = work.batch->recovery;
         exec->replaced = NULL;
         exec->unwinding = NULL;
         batch_guard(batch_run_lane, &work, &failure);
         xrt_replaced_errors_drop(exec, NULL);
         xrt_unwinds_drop(exec, NULL);
-        exec->recovery = outer;
         exec->replaced = outer_replaced;
         exec->unwinding = outer_unwinding;
     }
@@ -112,7 +107,6 @@ static XrtManagedStatus sched_batch(XrtScheduler *s, XrtBatch *batch, uint64_t g
     XRT_PROVEN(s && xrt_execution_tasks() == s && grain && requested >= 0 && batch->callback &&
         failure && !failure->kind, "a batch runs on its own execution with a lane body and an empty failure");
     if (!batch->count) return XRT_MANAGED_OK;
-    batch->recovery = xrt_exec_boundary()->recovery;
     XrtSchedCore *m = s->core;
     xrt_core_lock(m);
     XrtManagedStatus status = prepare(s);

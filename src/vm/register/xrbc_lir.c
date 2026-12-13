@@ -13,6 +13,7 @@
 #include "shared/xr_integer_conversion_core.h"
 #include "shared/xr_text_kernel.h"
 #include "xrbc_lir.h"
+#include "xir/xxir_task_result.h"
 #include "xrbc_internal.h"
 #include "runtime/native/xnative_execution.h"
 #include "os/os_file_metadata.h"
@@ -163,19 +164,19 @@ typedef struct {
     size_t value_region_access_capacity;
     size_t binding_event_cursor, binding_forwarding_cursor, array_local_cursor;
     bool typed_values, invoke_edges, deadline_root;
-    /* In a recovered function: the JMP word of the RECOVERY_MARK that waits
+    /* The JMP word of the CANCEL_MARK that waits
      * for its failure point's FAIL_STATUS, and of the UNWIND_BEGIN that waits
      * for its UNWIND_END; SIZE_MAX when none waits. */
-    size_t recovery_mark, unwind_skip;
+    size_t cancel_mark, unwind_skip;
     /* The marked point is a cleanup call, whose landing restores the
      * cancellation mask the call raised. */
-    bool recovery_masked;
-    /* Per block: the JMP word of the RECOVERY_MARK a call or await left for the
+    bool cancel_masked;
+    /* Per block: the JMP word of the CANCEL_MARK a call or await left for the
      * dispatch block its error edge enters, which reads the status first;
      * SIZE_MAX when none waits. */
     size_t *dispatch_marks;
-    /* In a recovered function: per task group value, where its join starts,
-     * or SIZE_MAX; and the RECOVERY_MARK words of the operations in its body that
+    /* Per task group value, where its join starts,
+     * or SIZE_MAX; and the CANCEL_MARK words of the operations in its body that
      * land there, with the group in place of a block. */
     uint32_t *failure_arguments;
     size_t failure_capacity;
@@ -183,9 +184,6 @@ typedef struct {
     RbcLirPatch *scope_failures;
     size_t scope_failure_count, scope_failure_capacity;
     uint32_t *slots, *spill_home, *edge_spill;
-    /* Values that exist only on a failure edge, which the interpreter never
-     * takes: a failure status and everything in a failure landing. */
-    uint8_t *failure_only;
     uint32_t *aggregate_home, *aggregate_scratch;
     uint32_t *scope_home;
     uint32_t *aggregate_parameters, *aggregate_arguments;
@@ -386,35 +384,6 @@ static bool rbc_lir_unsigned_operation(const XrLirModule *input, XrLirFunction f
 #include "xrbc_lir_set.inc.c"
 #include "xrbc_lir_map_literals.inc.c"
 #include "xrbc_lir_aggregate.inc.c"
-/* The handler that a dispatch block continues into, or 0. A dispatch block
- * only reads the status an INVOKE's error edge delivers; a failure never
- * returns as a status in the VM, so that edge enters the handler directly
- * and the block, which forwards its formals unchanged, is not emitted. The
- * call's error receiver builds the error in the handler's formal; the other
- * formals must be registers, because the value homes plan a homed or
- * aggregate formal's transfer on the edges as written. */
-static uint32_t rbc_lir_dispatch_handler(const RbcLirCompiler *c, uint32_t target) {
-    if (c->view.recovered) return 0;
-    XrLirBlock block = {c->input, c->function.id, target};
-    XrLirBlockView view;
-    xr_lir_block_view(c->input, block, &view);
-    if (view.instruction_count != 2) return 0;
-    for (uint32_t p = 1; p < view.parameter_count; ++p) {
-        XrLirType type = XR_LIR_TYPE_INVALID;
-        xr_lir_value_type(c->input, (XrLirValue){c->input, c->function.id, view.parameters[p]}, &type);
-        if ((c->homes && c->homes->values[view.parameters[p]].type) || rbc_lir_aggregate_type(c->input, type))
-            return 0;
-    }
-    XrLirInstructionView read, branch;
-    xr_lir_instruction_view(c->input, block, 0, &read);
-    xr_lir_instruction_view(c->input, block, 1, &branch);
-    return read.op == XR_LIR_FAIL_STATUS && branch.op == XR_LIR_FAIL_BR ? branch.edges[0].target : 0;
-}
-static XrLirEdgeView rbc_lir_error_edge(const RbcLirCompiler *c, XrLirEdgeView edge) {
-    uint32_t handler = rbc_lir_dispatch_handler(c, edge.target);
-    if (handler) edge.target = handler;
-    return edge;
-}
 #include "xrbc_lir_callable_scope.inc.c"
 
 /* PRINT kinds by LIR operand type; registers keep a U8 zero-extended. */
@@ -726,8 +695,8 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         i->op == XR_LIR_SUM_WIDEN ||
         xr_lir_typed_invoke(i->op) || i->op == XR_LIR_RETURN_ERROR || i->op == XR_LIR_PANIC_ERROR ||
         i->op == XR_LIR_UNCAUGHT_ERROR || i->op == XR_LIR_REPLACED_ERROR_ENTER ||
-        (i->op == XR_LIR_FAIL_DOUBLE && i->bits) || i->op == XR_LIR_PANIC_INFO_REPLACED_ERROR ||
-        i->op == XR_LIR_ERROR_IS || i->op == XR_LIR_ERROR_NARROW ||
+        (i->op == XR_LIR_FAIL_DOUBLE && i->bits) ||
+        i->op == XR_LIR_ERROR_SNAPSHOT || i->op == XR_LIR_ERROR_IS || i->op == XR_LIR_ERROR_NARROW ||
         i->op == XR_LIR_HOST_FILE_OPEN_WRITE || i->op == XR_LIR_HOST_FILE_CLOSE || i->op == XR_LIR_HOST_FILE_WRITE ||
         i->op == XR_LIR_HOST_FILE_STANDARD || i->op == XR_LIR_HOST_FILE_FLUSH ||
         i->op == XR_LIR_HOST_PATH_CLASS || i->op == XR_LIR_HOST_FILE_READ || i->op == XR_LIR_HOST_OPTIONAL_STRING_QUERY ||
@@ -773,7 +742,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         i->op == XR_LIR_SCOPE_SUBMIT_FAILED || i->op == XR_LIR_SCOPE_DRAIN_SUBMIT || i->op == XR_LIR_SCOPE_OPEN_STATUS ||
         i->op == XR_LIR_SCOPE_WATCH_UNIT || i->op == XR_LIR_SCOPE_AWAIT_UNIT || i->op == XR_LIR_SCOPE_WATCH_RESULT ||
         i->op == XR_LIR_TASK_YIELD || i->op == XR_LIR_SLEEP_GUARD || i->op == XR_LIR_SLEEP_RAISE ||
-        i->op == XR_LIR_SLEEP || i->op == XR_LIR_GO || i->op == XR_LIR_PANIC_INFO_CODE || i->op == XR_LIR_PANIC_INFO_MESSAGE || i->op == XR_LIR_TASK_ERROR_EXACT ||
+        i->op == XR_LIR_SLEEP || i->op == XR_LIR_GO || i->op == XR_LIR_TASK_ERROR_EXACT ||
         i->op == XR_LIR_TASK_LOCAL_LOOKUP || i->op == XR_LIR_TASK_LOCAL_PUSH || i->op == XR_LIR_TASK_LOCAL_POP ||
         i->op == XR_LIR_CONTEXT_CAPTURE || i->op == XR_LIR_CONTEXT_SPREAD ||
         i->op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || i->op == XR_LIR_TASK_GUARDED_I64 || i->op == XR_LIR_TASK_AWAIT_RAISE ||
@@ -890,7 +859,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     case XR_LIR_CALL: case XR_LIR_BR: case XR_LIR_CONDBR: case XR_LIR_RET:
     case XR_LIR_ARITHMETIC_PANIC:
     case XR_LIR_FAIL_STATUS: case XR_LIR_FAIL_BR: case XR_LIR_FAIL_RETURN: case XR_LIR_FAIL_DOUBLE:
-    case XR_LIR_RECOVERY_SET: case XR_LIR_UNWIND_BEGIN: case XR_LIR_UNWIND_END: case XR_LIR_PANIC_TAKE:
+    case XR_LIR_UNWIND_BEGIN: case XR_LIR_UNWIND_END:
     case XR_LIR_INVOKE: case XR_LIR_INVOKE_INDIRECT: case XR_LIR_RETURN_ERROR: case XR_LIR_PANIC_ERROR: case XR_LIR_UNCAUGHT_ERROR:
     case XR_LIR_REPLACED_ERROR_ENTER: case XR_LIR_REPLACED_ERROR_LEAVE:
     case XR_LIR_CELL_NEW: case XR_LIR_CELL_READ: case XR_LIR_CELL_WRITE:
@@ -1138,6 +1107,7 @@ static XrRbcRegisterKind rbc_lir_register_kind(RbcLirCompiler *c, uint32_t value
     if (type == XR_LIR_TASK_STRING) return XR_RBC_TASK_STRING;
     if (type == XR_LIR_TASK_ARRAY_I64) return XR_RBC_TASK_ARRAY_I64;
     if (type == XR_LIR_TASK_CAPTURE) return XR_RBC_TASK_CAPTURE;
+    if (type == XR_LIR_TASK_AGGREGATE) return XR_RBC_TASK_AGGREGATE;
     if (type == XR_LIR_TASK_GROUP) return XR_RBC_TASK_GROUP;
     if (type == XR_LIR_I64_CELL) return XR_RBC_I64_BINDING;
     if (rbc_lir_callable_type(c->input, type)) return XR_RBC_FUNCTION;
@@ -1222,7 +1192,7 @@ static bool rbc_lir_owned_spawn(RbcLirCompiler *c, const XrLirInstructionView *i
     /* A worker that may throw reports its error through its typed code. Only
      * the access row carries the mark that starts a Thread. */
     if (i->type == XR_LIR_TASK_STRING || i->type == XR_LIR_TASK_ARRAY_I64 || i->type == XR_LIR_TASK_CAPTURE ||
-        (i->bits & XR_LIR_GO_THREAD) ||
+        i->type == XR_LIR_TASK_AGGREGATE || (i->bits & XR_LIR_GO_THREAD) ||
         c->input->functions[i->callee - 1].error) return true;
     for (uint32_t p = i->op == XR_LIR_SCOPED_GO; p < i->operand_count; ++p) {
         XrLirType type = rbc_lir_value_type(c, i->operands[p]);
@@ -1407,7 +1377,7 @@ static bool rbc_lir_layout(RbcLirCompiler *c) {
                 bool scratch = false;
                 uint32_t offset = xr_lir_edge_parameter_offset(&i,e);
                 XrLirEdgeView edge = i.edges[e];
-                if (i.op == XR_LIR_FAIL_BR && e && c->view.recovered) {
+                if (i.op == XR_LIR_FAIL_BR && e) {
                     if (!rbc_lir_failure_edge(c, &i, &edge)) return false;
                     offset = 0;
                 }
@@ -1442,7 +1412,7 @@ static bool rbc_lir_kinds(RbcLirCompiler *c) {
         XrLirType type = XR_LIR_TYPE_INVALID;
         xr_lir_value_type(c->input, (XrLirValue){c->input, c->function.id, v}, &type);
         if (rbc_lir_aggregate_type(c->input, type) ||
-            type == XR_LIR_FUNCTION_SCOPE || c->failure_only[v]) continue;
+            type == XR_LIR_FUNCTION_SCOPE) continue;
         if (rbc_lir_common_value(c, v) && c->slots[v] == UINT32_MAX) continue;
         XrRbcRegisterKind kind = rbc_lir_register_kind(c, v, type);
         uint32_t slot = c->slots[v];
@@ -1577,35 +1547,6 @@ static bool rbc_lir_edge(RbcLirCompiler *c, XrLirEdgeView edge, uint32_t ordinal
         rbc_lir_jump(c, edge.target);
 }
 
-/* A block that leaves with a failure status is entered only by a failure
- * edge, which this interpreter never takes. */
-static void rbc_lir_failure_values(RbcLirCompiler *c) {
-    /* A recovered function takes its failure edges. */
-    if (c->view.recovered) return;
-    for (uint32_t b = 0; b < c->view.block_count; ++b) {
-        XrLirBlock block;
-        XrLirBlockView view;
-        xr_lir_block_at(c->input, c->function, b, &block);
-        xr_lir_block_view(c->input, block, &view);
-        if (!view.instruction_count) continue;
-        XrLirInstructionView last;
-        xr_lir_instruction_view(c->input, block, view.instruction_count - 1, &last);
-        bool landing = last.op == XR_LIR_FAIL_RETURN || rbc_lir_dispatch_handler(c, block.id);
-        for (uint32_t p = 0; landing && p < view.parameter_count; ++p) c->failure_only[view.parameters[p]] = 1;
-        for (uint32_t n = 0; n < view.instruction_count; ++n) {
-            XrLirInstructionView i;
-            xr_lir_instruction_view(c->input, block, n, &i);
-            if (i.result && (landing || i.op == XR_LIR_FAIL_STATUS)) c->failure_only[i.result] = 1;
-        }
-    }
-}
-static bool rbc_lir_failure_landing(const RbcLirCompiler *c, XrLirBlock block, const XrLirBlockView *view) {
-    if (c->view.recovered) return false;
-    XrLirInstructionView last;
-    xr_lir_instruction_view(c->input, block, view->instruction_count - 1, &last);
-    return last.op == XR_LIR_FAIL_RETURN || rbc_lir_dispatch_handler(c, block.id);
-}
-
 static bool rbc_lir_conditional(RbcLirCompiler *c, const XrLirInstructionView *i) {
     // A two-operand internal conditional carries its sole-use integer predicate.
     bool comparison = i->operand_count == 2;
@@ -1626,7 +1567,7 @@ static bool rbc_lir_conditional(RbcLirCompiler *c, const XrLirInstructionView *i
     return true;
 }
 
-/* A recovered failure edge as its copies see it: the status its block
+/* A cancellation edge passes the status its block
  * receives first, then the edge's own arguments. */
 static bool rbc_lir_failure_edge(RbcLirCompiler *c, const XrLirInstructionView *i,
     XrLirEdgeView *edge) {
@@ -1672,17 +1613,17 @@ static bool rbc_lir_landing_status(RbcLirCompiler *c, uint32_t value) {
  * forwards the edge's arguments and reads the status into the target's
  * first parameter. */
 static bool rbc_lir_await_mark(RbcLirCompiler *c, const XrLirInstructionView *i) {
-    if (!xr_lir_failure_landed(i) && !(c->view.recovered && xr_lir_await_error(i))) return true;
-    if (!c->view.recovered || c->recovery_mark != SIZE_MAX)
+    if (!xr_lir_failure_landed(i) && !(c->view.may_cancel && xr_lir_await_error(i))) return true;
+    if (!c->view.may_cancel || c->cancel_mark != SIZE_MAX)
         return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "landed await outside one marked failure point");
-    c->recovery_mark = c->code_count + 1;
-    return rbc_lir_emit(c, XR_RBC_RECOVERY_MARK, 0, 0, 0, 0) && rbc_lir_emit(c, XR_RBC_JMP, 0, 0, 0, 0);
+    c->cancel_mark = c->code_count + 1;
+    return rbc_lir_emit(c, XR_RBC_CANCEL_MARK, 0, 0, 0, 0) && rbc_lir_emit(c, XR_RBC_JMP, 0, 0, 0, 0);
 }
 static bool rbc_lir_await_landing(RbcLirCompiler *c, const XrLirInstructionView *i) {
-    bool dispatch = c->view.recovered && xr_lir_await_error(i);
+    bool dispatch = c->view.may_cancel && xr_lir_await_error(i);
     if (!xr_lir_failure_landed(i) && !dispatch) return true;
-    size_t mark = c->recovery_mark;
-    c->recovery_mark = SIZE_MAX;
+    size_t mark = c->cancel_mark;
+    c->cancel_mark = SIZE_MAX;
     XrLirEdgeView failure = i->edges[i->edge_count - 1];
     if (dispatch) return rbc_lir_dispatch_landing(c, mark, failure);
     XrLirBlockView target;
@@ -1744,20 +1685,18 @@ static bool rbc_lir_task_await(RbcLirCompiler *c, const XrLirInstructionView *i)
     return rbc_lir_memo_enter(c, edge.target) && rbc_lir_jump(c, edge.target);
 }
 
-/* A failure point that completes takes the ordinary edge: a failure never
- * returns as a status here. Its landing, which RECOVERY_MARK names and which
- * only a failure reaches, reads the pending status and takes the failure
- * edge. */
+/* The ordinary path skips the status read. A cancellation enters its
+ * landing through the paired jump, then transfers the pending status. */
 static bool rbc_lir_failure_branch(RbcLirCompiler *c, const XrLirInstructionView *i) {
     XrLirEdgeView failure;
-    size_t mark = c->recovery_mark;
-    c->recovery_mark = SIZE_MAX;
+    size_t mark = c->cancel_mark;
+    c->cancel_mark = SIZE_MAX;
     if (mark == SIZE_MAX)
         return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "failure edge has no marked failure point");
     if (!rbc_lir_failure_edge(c, i, &failure) || !rbc_lir_edge(c, i->edges[0], 1)) return false;
     size_t landing = c->code_count;
-    bool masked = c->recovery_masked;
-    c->recovery_masked = false;
+    bool masked = c->cancel_masked;
+    c->cancel_masked = false;
     if ((masked && !rbc_lir_emit(c, XR_RBC_TASK_RESTORE_CLEANUP, 0, 0, 0, 0)) ||
         !rbc_lir_landing_status(c, i->operands[0])) return false;
     /* A result landing already owns the consumed argument. Retire it on
@@ -1916,7 +1855,7 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         return rbc_lir_emit(c, XR_RBC_SCOPE_PROPAGATE_PENDING, 0, 0, 0, 0);
     case XR_LIR_SCOPE_JOIN:
         /* Block order need not place a channel operation before its join. */
-        if (c->view.recovered) {
+        if (c->view.may_cancel) {
             if (!c->scope_joins) {
                 size_t count = (size_t)c->view.value_count + 1;
                 if (!count || count > SIZE_MAX / sizeof(*c->scope_joins))
@@ -2159,35 +2098,25 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
     case XR_LIR_ICMP: return rbc_lir_comparison(c, i);
     case XR_LIR_BR: return rbc_lir_edge(c, i->edges[0],1);
     case XR_LIR_CONDBR: return rbc_lir_conditional(c, i);
-    /* Outside a recovered function a failure in this interpreter raises where
-     * it happens, so the status a failure edge reads is always clear and its
-     * landing never runs. A recovered failure point's status is read at its
-     * landing, which the failure edge emits. */
+    /* The failure branch emits the status read at the cancellation landing. */
     case XR_LIR_FAIL_STATUS:
         /* A dispatch block takes the mark its INVOKE left. */
-        if (c->view.recovered && c->recovery_mark == SIZE_MAX &&
+        if (c->dispatch_marks && c->cancel_mark == SIZE_MAX &&
             c->dispatch_marks[c->diagnostic->block] != SIZE_MAX) {
-            c->recovery_mark = c->dispatch_marks[c->diagnostic->block];
+            c->cancel_mark = c->dispatch_marks[c->diagnostic->block];
             c->dispatch_marks[c->diagnostic->block] = SIZE_MAX;
         }
-        if (c->view.recovered && c->recovery_mark == SIZE_MAX)
+        if (c->cancel_mark == SIZE_MAX)
             return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "failure status has no marked failure point");
         return true;
     case XR_LIR_FAIL_BR:
-        if (!c->view.recovered) return rbc_lir_edge(c, i->edges[0], 1);
         return rbc_lir_failure_branch(c, i);
     case XR_LIR_FAIL_RETURN:
-        if (!c->view.recovered)
-            return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "failure landing is reachable in the interpreter");
         return rbc_lir_emit(c, XR_RBC_FAIL_RETURN, 0, 0, 0, 0);
     /* The verified exit was normal or a business error's propagation, which
      * the cleanup body's failure replaces. */
     case XR_LIR_FAIL_DOUBLE:
-        if (!c->view.recovered)
-            return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "failure landing is reachable in the interpreter");
         return rbc_lir_emit(c, XR_RBC_MOV, c->slots[i->result], c->slots[i->operands[1]], 0, 0);
-    case XR_LIR_RECOVERY_SET:
-        return rbc_lir_emit(c, XR_RBC_RECOVERY_SET, 0, 0, 0, i->bits);
     case XR_LIR_UNWIND_BEGIN:
         if (c->unwind_skip != SIZE_MAX)
             return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "failure landing nests its unwind");
@@ -2203,9 +2132,6 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
             return rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "failure landing exceeds jump encoding");
         return true;
     }
-    case XR_LIR_PANIC_TAKE:
-        if (i->result) return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "caught PanicInfo has no typed home");
-        return rbc_lir_emit(c, XR_RBC_PANIC_DISCARD, 0, 0, 0, 0);
     case XR_LIR_ARITHMETIC_PANIC:
         if (!c->current_source_id || !xr_rbc_arithmetic_panic_code(i->bits))
             return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "arithmetic panic lacks a verified fault and source");
@@ -2345,11 +2271,6 @@ static bool rbc_lir_cleanup_call(const RbcLirCompiler *c, const XrLirInstruction
 }
 static bool rbc_lir_spilled_instruction(RbcLirCompiler *c,const XrLirInstructionView *i) {
     bool handled = false;
-    /* A recovered frame resumes at the assertion's status landing. Other
-     * frames return the pending failure directly to the execution root. */
-    if (i->op == XR_LIR_PANIC_ERROR && i->edge_count && c->view.recovered)
-        return rbc_lir_await_mark(c, i) && rbc_lir_value_instruction(c, i, &handled) &&
-            rbc_lir_await_landing(c, i);
     if (!rbc_lir_value_instruction(c,i,&handled)) return false;
     if (handled) return true;
     if (rbc_lir_callable_scope_point(i)) return rbc_lir_callable_scope_emit(c, i);
@@ -2451,7 +2372,7 @@ static bool rbc_lir_thread_jumps(RbcLirCompiler *c) {
         if (xr_rbc_word_op(c->code[pc]) != XR_RBC_JMP)
             continue;
         /* These displacements name landing entries, not dispatch hops. */
-        if (pc && (xr_rbc_word_op(c->code[pc - 1]) == XR_RBC_RECOVERY_MARK ||
+        if (pc && (xr_rbc_word_op(c->code[pc - 1]) == XR_RBC_CANCEL_MARK ||
             xr_rbc_word_op(c->code[pc - 1]) == XR_RBC_UNWIND_BEGIN)) continue;
         uint32_t word;
         // A chain may span more than one encodable displacement. Keep the
@@ -2632,21 +2553,6 @@ static bool rbc_lir_memo_close(RbcLirCompiler *c) {
     c->code[at] = word | (uint32_t)span << 24;
     return rbc_lir_emit(c, XR_RBC_MAP_MEMO_KEEP, flag, result, 0, 0);
 }
-/* Keep the literal check and Map read adjacent under one recovery mark.
- * The literal is borrowed and both exits forward it solely for release. */
-static bool rbc_lir_mark_literal_read(RbcLirCompiler *c, XrLirBlock block, uint32_t n,
-    const XrLirBlockView *bv, const XrLirInstructionView *i) {
-    if (i->op != XR_LIR_STRING_LITERAL || !c->homes || !c->homes->values[i->result].literal_borrow ||
-        bv->instruction_count - n != 4) return false;
-    XrLirInstructionView read, status;
-    XrLirIntrinsic intrinsic;
-    return xr_lir_instruction_view(c->input, block, n + 1, &read) == XR_LIR_OK &&
-        read.op == XR_LIR_CALL_INTRINSIC && read.operand_count == 2 && read.operands[1] == i->result &&
-        xr_lir_intrinsic_view(c->input, read.intrinsic, &intrinsic) == XR_LIR_OK &&
-        xr_lir_map_intrinsic_valid(c->input, &intrinsic) && xr_lir_map_reads_key(intrinsic.operation) &&
-        xr_lir_instruction_view(c->input, block, n + 2, &status) == XR_LIR_OK && status.op == XR_LIR_FAIL_STATUS;
-}
-
 static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
     if(!rbc_lir_output_values(c->input,c->function,&c->view,&c->output,c->diagnostic)) {
         c->status=c->diagnostic->status;return false;
@@ -2656,11 +2562,9 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
         return rbc_lir_fail(c,XR_RBC_COMPILE_LIMIT,"SSA home table exceeds address space");
     c->slots=xr_malloc(values*sizeof(*c->slots));
     c->spill_home=xr_malloc(values*sizeof(*c->spill_home));
-    c->failure_only=xr_calloc(values,sizeof(*c->failure_only));
-    if(!c->slots || !c->spill_home || !c->failure_only)
+    if(!c->slots || !c->spill_home)
         return rbc_lir_fail(c,XR_RBC_COMPILE_OUT_OF_MEMORY,"cannot allocate SSA home tables");
     for(uint32_t v=0;v<=c->view.value_count;++v)c->spill_home[v]=UINT32_MAX;
-    rbc_lir_failure_values(c);
     c->scalar_parameter_count = c->view.parameter_count;
     c->typed_values = rbc_lir_value_needed(c);
     XrLirClosureTarget target = {0};
@@ -2700,7 +2604,7 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
     c->blocks = xr_malloc(count * sizeof(*c->blocks));
     if (!c->blocks)
         return rbc_lir_fail(c, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot allocate block offsets");
-    if (c->view.recovered) {
+    if (c->view.may_cancel) {
         c->dispatch_marks = xr_malloc(count * sizeof(*c->dispatch_marks));
         if (!c->dispatch_marks)
             return rbc_lir_fail(c, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot allocate dispatch marks");
@@ -2708,8 +2612,7 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
     }
     XrLirBlock first;
     xr_lir_block_at(c->input, c->function, 0, &first);
-    c->recovery_mark = c->unwind_skip = SIZE_MAX;
-    if (c->view.recovered && !rbc_lir_emit(c, XR_RBC_RECOVERY_BASE, 0, 0, 0, 0)) return false;
+    c->cancel_mark = c->unwind_skip = SIZE_MAX;
     if (first.id != c->view.entry && !rbc_lir_jump(c, c->view.entry)) return false;
     for (uint32_t b = 0; b < c->view.block_count; ++b) {
         XrLirBlock block;
@@ -2717,16 +2620,6 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
         xr_lir_block_at(c->input, c->function, b, &block);
         xr_lir_block_view(c->input, block, &bv);
         c->blocks[block.id] = c->code_count;
-        if (rbc_lir_failure_landing(c, block, &bv)) {
-            /* The location table still numbers the landing's instructions. */
-            for (uint32_t n = 0; n < bv.instruction_count; ++n) {
-                XrLirInstructionView i;
-                xr_lir_instruction_view(c->input, block, n, &i);
-                if (i.source.path_length) ++c->source_id;
-            }
-            continue;
-        }
-        bool marked_read = false;
         for (uint32_t n = 0; n < bv.instruction_count; ++n) {
             XrLirInstructionView i;
             xr_lir_instruction_view(c->input, block, n, &i);
@@ -2748,33 +2641,31 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
             c->diagnostic->instruction = n + 1;
             rbc_lir_error(c->diagnostic, XR_RBC_COMPILE_OK, "", i.source);
             bool close = false, cleanup = rbc_lir_cleanup_call(c, &i);
-            if (c->view.recovered && n + 1 < bv.instruction_count) {
+            if (c->view.may_cancel && n + 1 < bv.instruction_count) {
                 XrLirInstructionView status;
                 xr_lir_instruction_view(c->input, block, n + 1, &status);
-                if (marked_read) marked_read = false;
-                else if (status.op == XR_LIR_FAIL_STATUS ||
-                    (marked_read = rbc_lir_mark_literal_read(c, block, n, &bv, &i))) {
-                    if (c->recovery_mark != SIZE_MAX)
+                if (status.op == XR_LIR_FAIL_STATUS) {
+                    if (c->cancel_mark != SIZE_MAX)
                         return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "failure point lost its status check");
-                    c->recovery_mark = c->code_count + 1;
-                    c->recovery_masked = cleanup;
-                    if (!rbc_lir_emit(c, XR_RBC_RECOVERY_MARK, 0, 0, 0, 0) || !rbc_lir_emit(c, XR_RBC_JMP, 0, 0, 0, 0))
+                    c->cancel_mark = c->code_count + 1;
+                    c->cancel_masked = cleanup;
+                    if (!rbc_lir_emit(c, XR_RBC_CANCEL_MARK, 0, 0, 0, 0) || !rbc_lir_emit(c, XR_RBC_JMP, 0, 0, 0, 0))
                         return false;
                 }
             }
             /* An endpoint read or send in a task scope lands at the join,
              * which takes the pending failure as the body's. */
-            uint32_t group = c->view.recovered && xr_lir_scope_channel_point(&i) ?
+            uint32_t group = c->view.may_cancel && xr_lir_scope_channel_point(&i) ?
                 xr_lir_internal_block_group(c->input, c->function.id, block.id - 1) : 0;
             if (group) {
-                if (c->recovery_mark != SIZE_MAX)
+                if (c->cancel_mark != SIZE_MAX)
                     return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "task scope operation inside a marked failure point");
                 void *storage = c->scope_failures;
                 if (!rbc_lir_grow(c, &storage, &c->scope_failure_capacity,
                         c->scope_failure_count + 1, sizeof(*c->scope_failures))) return false;
                 c->scope_failures = storage;
                 c->scope_failures[c->scope_failure_count++] = (RbcLirPatch){c->code_count + 1, group};
-                if (!rbc_lir_emit(c, XR_RBC_RECOVERY_MARK, 0, 0, 0, 0) || !rbc_lir_emit(c, XR_RBC_JMP, 0, 0, 0, 0))
+                if (!rbc_lir_emit(c, XR_RBC_CANCEL_MARK, 0, 0, 0, 0) || !rbc_lir_emit(c, XR_RBC_JMP, 0, 0, 0, 0))
                     return false;
             }
             if (!rbc_lir_memo_open(c, block, n, &bv, &i, &close) ||
@@ -2804,7 +2695,7 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
         if (!xr_rbc_jump(&c->code[failure.pc], failure.pc, c->scope_joins[failure.block], c->code_count))
             return rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "failure point exceeds jump encoding");
     }
-    /* Recovery marks and unwind guards are paired branches. Their
+    /* Cancellation marks and unwind guards are paired branches. Their
      * displacement and source move with them during compaction. */
     if ((!c->invoke_edges && (!rbc_lir_thread_jumps(c) || !rbc_lir_compact_jumps(c))) ||
         !rbc_lir_cells_compact(c) || !rbc_lir_assign_replicas(c)) return false;
@@ -2863,7 +2754,7 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
         .environments=c->environments, .environment_count=(uint32_t)c->environment_count,
         .environment_size=c->environment_size,
         .cleanup_only=c->view.cleanup_owner!=0, .unit_result=c->view.result==XR_LIR_UNIT, .bool_result=c->view.result==XR_LIR_I1,
-        .recovered=c->view.recovered,
+        .may_cancel=c->view.may_cancel,
         .generator_element=c->view.generator == XR_LIR_RUNE ? XRT_VALUE_RUNE :
             c->view.generator == XR_LIR_I64 ? XRT_VALUE_I64 : XRT_VALUE_UNIT,
         .aggregate_result_type=rbc_lir_aggregate_type(c->input, c->view.result) ?
@@ -2939,7 +2830,8 @@ static void rbc_code_retire(XrRbcCodeOwner *owner) {
     xr_free(image);
 }
 static bool rbc_lir_seal(XrRbcProgram *program, bool startup, const XrLirFunction *actions,
-    const uint32_t *action_entries, uint32_t action_count, XrLirTestDeadlines deadlines) {
+    const uint32_t *action_entries, uint32_t action_count, XrLirTestDeadlines deadlines,
+    const uint32_t *mapping) {
     XrRbcCodeImage *image = xr_calloc(1, sizeof(*image));
     if (!image) return false;
     bool has_error_roots = startup;
@@ -2968,7 +2860,7 @@ static bool rbc_lir_seal(XrRbcProgram *program, bool startup, const XrLirFunctio
             return false;
         }
         for (uint32_t i = 0; i < deadlines.count; ++i) {
-            uint32_t entry = action_entries[deadlines.items[i].action - 1];
+            uint32_t entry = mapping[deadlines.items[i].function - 1] - 1;
             XR_DCHECK(entry < count, "the deadline belongs to a resolved test action");
             image->deadline_roots[entry] = true;
         }
@@ -3257,7 +3149,7 @@ static XrRbcCompileStatus rbc_lir_build(const XrLirModule *input, const uint32_t
         xr_free(c.scope_failures);
         xr_free(c.patches);
         rbc_lir_output_free(&c.output);
-        xr_free(c.slots);xr_free(c.spill_home);xr_free(c.edge_spill);xr_free(c.failure_only);
+        xr_free(c.slots);xr_free(c.spill_home);xr_free(c.edge_spill);
         xr_free(c.aggregate_home);
         xr_free(c.scope_home);
         xr_free(c.aggregate_scratch);
@@ -3499,7 +3391,6 @@ static XrRbcCompileStatus rbc_compile_module(const XrLirModule *input, XrLirFunc
     for (uint32_t f = 0; f < count; ++f) {
         XrLirFunction function = {input,ids[f]}; XrLirFunctionView view;
         xr_lir_function_view(input,function,&view);
-        p->module.recovers |= view.recovered;
         boxed |= view.result == XR_LIR_VIEW_FRAME || view.result == XR_LIR_VIEW_CELL || view.result == XR_LIR_SLICE_I64;
         for (uint32_t parameter = 0; parameter < view.parameter_count; ++parameter)
             boxed |= view.parameter_types[parameter] == XR_LIR_VIEW_FRAME || view.parameter_types[parameter] == XR_LIR_VIEW_CELL ||
@@ -3580,7 +3471,7 @@ static XrRbcCompileStatus rbc_compile_module(const XrLirModule *input, XrLirFunc
     if (status == XR_RBC_COMPILE_OK)
         status = rbc_lir_build(input, ids, mapping, p, preparation.layouts, selection.deadlines, d);
     if (status == XR_RBC_COMPILE_OK) {
-        if (!rbc_lir_seal(p, startup.id == entry.id, actions, action_entries, action_count, selection.deadlines)) {
+        if (!rbc_lir_seal(p, startup.id == entry.id, actions, action_entries, action_count, selection.deadlines, mapping)) {
             status = rbc_lir_error(d, XR_RBC_COMPILE_OUT_OF_MEMORY,
                 "cannot own the immutable code image", (XrLirSource){0});
             goto done;
@@ -3762,6 +3653,7 @@ typedef struct RbcTestAction {
     const XrtTestRetirementHook *hook;
     const XrtHostExecutionControl *control;
     XrRbcTestActionStage stage;
+    const XrLirTestPlanRole *role;
 } RbcTestAction;
 
 static XrtExecutionStatus rbc_test_step(void *context, XrtModuleLayout *layout, XrtModuleState *state, bool initialize) {
@@ -3779,7 +3671,11 @@ static XrtExecutionStatus rbc_test_step(void *context, XrtModuleLayout *layout, 
         program->locations, layout, state, xrt_test_session_monitoring_billing(session->owner), &session->pending);
     if (action->status != XR_RBC_OK) return XRT_EXECUTION_FAILURE;
     if (!initialize) action->stage = XR_RBC_TEST_ACTION_INVOKE;
-    XrtTestActionBudget budget = {0};
+    XrtTestActionOptions budget = {0};
+    if (!initialize && action->role) {
+        budget.name = action->role->name;
+        budget.name_length = action->role->name_length;
+    }
     if (!initialize && session->deadline_milliseconds)
         budget.milliseconds = session->deadline_milliseconds[action->action];
     XrRbcOutcome *outcome = xr_rbc_execution_run_test_action(session->pending,
@@ -3798,33 +3694,33 @@ static XrtExecutionStatus rbc_test_step(void *context, XrtModuleLayout *layout, 
 
 static XrRbcStatus rbc_test_session_run(XrRbcTestSession *session, uint32_t action,
     const XrtTestRetirementHook *hook, const XrtHostExecutionControl *control,
-    XrRbcOutcome **output, XrRbcTestActionStage *stage) {
+    const XrLirTestPlanRole *role, XrRbcOutcome **output, XrRbcTestActionStage *stage) {
     if (stage) *stage = XR_RBC_TEST_ACTION_REJECTED;
     if (!session || action >= session->count || !output || *output ||
         (control && !control->current)) return XR_RBC_INVALID;
-    RbcTestAction request = {session, XR_RBC_INVALID, action, output, hook, control, XR_RBC_TEST_ACTION_REJECTED};
+    RbcTestAction request = {session, XR_RBC_INVALID, action, output, hook, control, XR_RBC_TEST_ACTION_REJECTED, role};
     xrt_test_session_run(session->owner, rbc_test_step, &request);
     if (stage) *stage = request.stage;
     return request.status;
 }
 
 XR_FUNC XrRbcStatus xr_rbc_test_session_run(XrRbcTestSession *session, uint32_t action, XrRbcOutcome **output) {
-    return rbc_test_session_run(session, action, NULL, NULL, output, NULL);
+    return rbc_test_session_run(session, action, NULL, NULL, NULL, output, NULL);
 }
 
 XR_FUNC XrRbcStatus xr_rbc_test_session_run_with_retirement_hook(XrRbcTestSession *session, uint32_t action,
     const XrtTestRetirementHook *hook, XrRbcOutcome **output) {
-    return rbc_test_session_run(session, action, hook, NULL, output, NULL);
+    return rbc_test_session_run(session, action, hook, NULL, NULL, output, NULL);
 }
 
 XR_FUNC XrRbcStatus xr_rbc_test_session_run_detailed(XrRbcTestSession *session, uint32_t action,
-    XrRbcOutcome **output, XrRbcTestActionStage *stage) {
-    return xr_rbc_test_session_run_controlled(session, action, NULL, output, stage);
+    const XrLirTestPlanRole *role, XrRbcOutcome **output, XrRbcTestActionStage *stage) {
+    return rbc_test_session_run(session, action, NULL, NULL, role, output, stage);
 }
 
 XR_FUNC XrRbcStatus xr_rbc_test_session_run_controlled(XrRbcTestSession *session, uint32_t action,
     const XrtHostExecutionControl *control, XrRbcOutcome **output, XrRbcTestActionStage *stage) {
-    return rbc_test_session_run(session, action, NULL, control, output, stage);
+    return rbc_test_session_run(session, action, NULL, control, NULL, output, stage);
 }
 
 XR_FUNC XrOsIoStatus xr_rbc_test_session_free(XrRbcTestSession **owner) {

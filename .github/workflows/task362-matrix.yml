@@ -33,7 +33,7 @@ jobs:
           cmake --build "$RUNNER_TEMP/matrix-build" --target xray_task362 --parallel 3
           ctest --test-dir "$RUNNER_TEMP/matrix-build" --no-tests=error --output-on-failure \
             -R '^test_lir_failure_matrix_driver$'
-      - name: Compare all 441 coordinates and verify refunds
+      - name: Compare all 490 coordinates and verify refunds
         run: |
           python -B -X utf8 tests/lir/failure_matrix/run.py \
             --build "$RUNNER_TEMP/matrix-build" --work "$RUNNER_TEMP/matrix-results" --jobs 2
@@ -48,7 +48,7 @@ jobs:
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as output:
               print("### Failure matrix", os.environ["GITHUB_SHA"], file=output)
               print(data["states"], file=output)
-          if data["total"] != 441 or data["states"] != {"PASS": 441}:
+          if data["total"] != 490 or data["states"] != {"PASS": 490}:
               raise SystemExit("Missing or failed matrix coordinates")
       - uses: actions/upload-artifact@v4
         if: always()

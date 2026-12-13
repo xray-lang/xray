@@ -149,8 +149,8 @@ XRAY_API XrtModuleStatus xrt_module_reference_access(const XrtModuleRef *, XrtMo
  * allocates nothing and is valid after root String draining, normal return,
  * failure or cancellation. */
 XRAY_API void xrt_module_state_clear(XrtModuleState *);
-/* Zero on success. Otherwise record the pending failure on the execution. */
-XRAY_API uint8_t xrt_module_status(XrtModuleStatus, uint32_t source_id);
+/* A rejected State access ends the process at the original source. */
+XRAY_API void xrt_module_status(XrtModuleStatus, uint32_t source_id);
 
 typedef void (*XrtSynchronousStateRoot)(void *context, XrtModuleState *state);
 /* This entry owns setup and teardown around the synchronous callback.

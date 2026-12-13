@@ -23,9 +23,9 @@
     "stderr": "[Uncaught Panic] E0445: awaited-panic\n    at {raw_source}:4:5\n"
   },
   "defer_unit_await_waiter_cancelled": {"exit": 1, "stdout": "waiter-armed\nwaiter-cleanup\n", "stderr": "[Uncaught Cancellation] at {source}:15:5-15:5\n", "set_env": {"XRAY_WORKERS": "1"}},
-  "guarded_sleep_nested_cleanup_task": {"lowering_error": ":8:5: awaited cleanup task may replace the saved timer failure"},
-  "guarded_sleep_unobserved_cleanup_task": {"lowering_error": ":7:5: awaited cleanup task may replace the saved timer failure"},
-  "guarded_sleep_await_failing_cleanup": {"lowering_error": ":6:5: awaited cleanup task may replace the saved timer failure"},
+  "guarded_sleep_nested_cleanup_task": {"exit": 1, "stdout": "42\n", "stderr": "[Uncaught Panic] E0420: division by zero\n", "set_env": {"XRAY_WORKERS": "1"}},
+  "guarded_sleep_unobserved_cleanup_task": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n", "set_env": {"XRAY_WORKERS": "1"}},
+  "guarded_sleep_await_failing_cleanup": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n", "set_env": {"XRAY_WORKERS": "1"}},
   "guarded_sleep_await_cleanup": {
     "exit": 1,
     "stdout": "cleanup\nchild\n42\nrestored\n2\n",

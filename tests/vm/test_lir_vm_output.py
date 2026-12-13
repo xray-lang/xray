@@ -1,6 +1,7 @@
-"""Verify real VM output and host survival with the production runtime."""
+"""Verify real VM output and fatal diagnostics with the production runtime."""
 import argparse
 import datetime
+import errno
 import os
 from pathlib import Path
 import subprocess
@@ -45,12 +46,37 @@ def main():
         (args.logs / (label + '.stdout')).write_bytes(output)
         (args.logs / (label + '.stderr')).write_bytes(result.stderr)
         (args.logs / (label + '.exit')).write_text(str(result.returncode))
+        if mode.startswith('nested') and int(order) in (1, 3, 4):
+            expected = (b'[Uncaught Panic] E0420: division by zero\n' if int(order) in (1, 4)
+                        else b'[Uncaught Panic] E0421: modulo by zero\n')
+            assert (result.returncode, output, result.stderr) == (1, b'', expected), (
+                label, result.returncode, output, result.stderr)
+            return
         if mode.startswith('panic-'):
             message = b'modulo' if mode == 'panic-rem' else b'division'
             code = b'421' if mode == 'panic-rem' else b'420'
             expected = b'' if mode == 'panic-bad-sink' else (
                 b'[Uncaught Panic] E0' + code + b': ' + message + b' by zero\n')
             assert result.returncode == 1 and not output and result.stderr == expected, (
+                label, result.returncode, output, result.stderr)
+            return
+        if mode not in ('offset-source', 'source', 'literal-repeat', 'string-repeat', 'clock-source'):
+            path = b'p' * 392 + b'\xc3\xa9\\x0a"\\x5c.xr'
+            location = path + b':7:9-8:11'
+            if mode.endswith('point'):
+                location = path + b':7:9-7:9'
+            elif mode.endswith('unknown'):
+                location = b'unknown source'
+            elif mode.endswith('-failure'):
+                location = b'memory-module-v1:id=12:lir-lowering:2:1-2:1'
+            elif mode.startswith('nested') and order == '0':
+                location = b'outer.xr:33:2'
+            buffered = mode.endswith('flush')
+            operation = b'flush' if buffered else b'write'
+            system = (b'win32=5' if buffered else b'win32=6') if os.name == 'nt' else (
+                b'errno=%d' % errno.EBADF)
+            expected = b'' if pipe else b'xray: output %s failed at %s [%s]\n' % (operation, location, system)
+            assert (result.returncode, output, result.stderr) == (74, b'', expected), (
                 label, result.returncode, output, result.stderr)
             return
         assert result.returncode == 0, (label, result.returncode, output, result.stderr)
@@ -61,9 +87,6 @@ def main():
             expected = (b'1\n1\n' if mode == 'clock-source' else b'A\x00\xc3\xa9\n7\n\n'*2 if mode == 'string-repeat' else
                         b'7\n99\n7\n99\n' if mode == 'literal-repeat' else b'10\n21\n')
             assert output == expected and result.stderr == b'', (output, result.stderr)
-        else:
-            marker = b'HOST_ALIVE\r\n' if os.name == 'nt' else b'HOST_ALIVE\n'
-            assert not output and result.stderr == marker, (label, output, result.stderr)
 
     run('source')
     run('clock-source')
@@ -77,12 +100,13 @@ def main():
                  'string-point', 'string-unknown', 'string-source-failure'):
         for order in ('program-first', 'outcome-first'):
             run(mode, order, pipe=mode in ('string-pipe', 'string-pipe-flush'))
-    run('nested')
-    run('nested-string')
+    for mode in ('nested', 'nested-string'):
+        for kind in range(6):
+            run(mode, str(kind))
     for mode in ('panic-div', 'panic-rem', 'panic-bad-sink'):
         for order in ('program-first', 'outcome-first'):
             run(mode, order)
-    print('VM output, owned failure lifetime and host continuation passed')
+    print('VM output, nested execution and fatal diagnostics passed')
 
 
 if __name__ == '__main__':

@@ -46,7 +46,7 @@ _Static_assert(XRT_TASK_LOCAL_OWNER_MAX == UINT8_MAX + 1u,
 typedef struct LirCConstructedType {
     XrLirTypeView shape;
     XrLirTypeLayout layout;
-    bool step_callable, string_map_callable, status_callable, step_error_checked, step_payload_error, step_tuple_checked, step_owned_tuple;
+    bool step_callable, string_map_callable, step_error_checked, step_payload_error, step_tuple_checked, step_owned_tuple;
     uint32_t pod_index;
     char name[32];
 } LirCConstructedType;
@@ -58,7 +58,7 @@ enum { LIR_C_FUNCTION_VISITED = 1u, LIR_C_FUNCTION_STRING_BINDING = 2u, LIR_C_TA
     LIR_C_TIMEOUT_ROOT_STEP = 32768u, LIR_C_TASK_SPLIT = 65536u,
     LIR_C_DIRECT_RESULT_TARGET = 131072u, LIR_C_DIRECT_RESULT_PENDING = 262144u,
     LIR_C_PIPE_CALL_TARGET = 524288u, LIR_C_EAGER_RESULT_FRAME = 1048576u,
-    LIR_C_SCALAR_REF_SCANNED = 2097152u, LIR_C_SCALAR_REF_LEAF = 4194304u, LIR_C_PENDING = 8388608u,
+    LIR_C_SCALAR_REF_SCANNED = 2097152u, LIR_C_SCALAR_REF_LEAF = 4194304u,
     LIR_C_LOCAL_OWNER_SLOTS = 16777216u, LIR_C_LANDING_REQUIRED = 33554432u,
     LIR_C_OWNER_RETURN = 67108864u, LIR_C_UNIT_FIELD_TARGET = 134217728u };
 
@@ -101,7 +101,7 @@ typedef struct LirC {
     bool error_metadata;
     uint32_t *literal_locals; /* literal ordinal - 1 -> function whose local for it is declared */
     LirCConstructedType *constructed_types;
-    bool step_callables, compact_steps, task_splits, direct_step_results, status_callables, step_staged_results;
+    bool step_callables, compact_steps, task_splits, direct_step_results, step_staged_results;
     bool unit_step_callers, guarded_i64_step_callers;
     uint32_t constructed_count, pod_count;
     XrLirFunction function;
@@ -133,17 +133,14 @@ typedef struct LirC {
     bool sum_projection;
     bool state, arrays, views, displays, tuple_displays, json_displays, maps, sets, i64_refs;
     bool string_values, inline_values, callables, guarded_predicate, cells, binding_forwarding;
-    bool recovery_sets; /* the module has a panic handler */
     /* The failure status a drive or a step call jumped to on a failure,
      * whose FAIL_BR places the label; 0 when none is pending. */
     uint32_t driven_failure;
     /* The failure status of the step call being emitted, whose leaves take
      * its failure edge; 0 elsewhere. */
     uint32_t leave_edge;
-    /* The current State operation's status and whether its failure branch
-     * must emit a target for a jump past the result load. */
-    uint32_t state_status;
-    bool state_jumped, held_jumped, pending_return;
+    bool unwind_open, unwind_transfer;
+    bool pending_return;
     bool host_path_pair, host_text_result, host_directory, json_host_result;
     XrLirStateLayout state_layout;
     XrtBillingOwner *value_billing;
@@ -168,7 +165,7 @@ typedef struct LirC {
     /* Only a complete, unconditional Array NEW establishes this block fact. */
     uint32_t array_frame_block;
     bool frame_ready; /* all paths to this point have an active frame */
-    size_t binding_forward_cursor, array_take_cursor;
+    size_t binding_forward_cursor;
     const XrLirHomeEvent *binding_forward_pending;
     /* One-based operand of the call being emitted that its callee runs in
      * this call's result landing, zero otherwise. */
@@ -194,14 +191,12 @@ static bool c_values_instruction(LirC *, const XrLirInstructionView *, uint32_t)
 static void c_values_helpers(LirC *);
 static void c_values_landing_types(LirC *);
 static bool c_values_signature(LirC *, bool);
-static bool c_values_status(LirC *, uint32_t);
-static void c_values_status_entry(LirC *);
 static void c_values_root(LirC *);
 static void c_values_json_host_result(LirC *);
 static void c_root_unpin(LirC *);
 static bool c_values_edge(LirC *, const XrLirEdgeView *, uint32_t, uint32_t, uint32_t);
 static void c_values_ensure(LirC *, uint32_t);
-static void c_values_ensure_receiving(LirC *, uint32_t, bool);
+static bool c_call_may_cancel(LirC *, const XrLirInstructionView *);
 static void c_runtime_open(LirC *c);
 static void c_runtime_close(LirC *c);
 static void c_frame_owner(LirC *, size_t);
@@ -344,31 +339,10 @@ static uint64_t c_mask(XrLirType type) {
     unsigned width = c_width(type);
     return width == 64 ? UINT64_MAX : (UINT64_C(1) << width) - 1;
 }
-/* Whether the failure edge ending BLOCK can be taken: a division may fault,
- * a call only when its callee may fail. */
-static bool c_failure_live(const LirC *c, const XrLirBlockData *block) {
-    if (block->instruction_count < 3) return true;
-    const XrLirInstructionView *point = &block->instructions[block->instruction_count - 3].view;
-    if (point->op != XR_LIR_CALL || !point->callee) return true;
-    return c->request->module->functions[point->callee - 1].may_fail;
-}
 /* Whether BLOCK, the handler of an INVOKE's error edge, opens by reading the
  * status that edge delivers. */
 static bool c_status_handler(const LirC *c, uint32_t block) {
-    const XrLirBlockData *data = &c->request->module->functions[c->function.id - 1].blocks[block - 1];
-    return data->instruction_count && data->instructions[0].view.op == XR_LIR_FAIL_STATUS;
-}
-/* Whether a live failure edge reaches the failure landing LANDING. */
-static bool c_landing_live(const LirC *c, uint32_t landing) {
-    const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
-    for (uint32_t b = 0; b < f->block_count; ++b) {
-        const XrLirBlockData *block = &f->blocks[b];
-        if (!block->instruction_count) continue;
-        const XrLirInstructionView *term = &block->instructions[block->instruction_count - 1].view;
-        if (term->op == XR_LIR_FAIL_BR && term->edges[1].target == landing && c_failure_live(c, block)) return true;
-        if (term->op == XR_LIR_PANIC_ERROR && term->edge_count && term->edges[0].target == landing) return true;
-    }
-    return false;
+    return xr_lir_invoke_dispatch(&c->request->module->functions[c->function.id - 1], block);
 }
 static void c_function_name(LirC *c, uint32_t id) {
     if (id == c->request->entry.id && c->export_symbol)
@@ -536,11 +510,10 @@ static void c_status_leave(LirC *c, const char *indent) {
 }
 /* Complete a failed managed operation before any success publication. */
 static void c_managed_leave(LirC *c, const char *status, uint32_t source) {
-    c_format(c, " { (void)xrt_fail_managed(%s, %s, ", c_exec(c), status);
+    c_format(c, " { xrt_fatal_managed(%s, %s, ", c_exec(c), status);
     if (source) c_format(c, "UINT32_C(%" PRIu32 ")", source);
     else c_text(c, "0");
     c_text(c, ");\n");
-    c_leave_pending(c, "        ");
     c_text(c, "    }\n");
 }
 /* Leaves with a cancellation that is due at this checkpoint. */
@@ -551,7 +524,6 @@ static void c_checkpoint(LirC *c, const char *indent, uint32_t site) {
     c_leave_pending(c, inner);
     c_format(c, "%s}\n", indent);
 }
-static bool c_recovery_function(const LirC *c);
 static bool c_task_boundary(const LirC *c, const XrLirInstructionView *v);
 /* The value type table is defined with the value helpers below. */
 static const XrtValuePlanSpec *c_value_type_spec(const LirC *c, uint32_t type);
@@ -878,8 +850,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         uint32_t registering = m->functions[role - 1].cleanup_registration;
         /* The join owns every body failure until the member drain ends.
          * Only its verified landing can run the enclosing cleanups. */
-        bool guarded = v->op == XR_LIR_SCOPE_BEGIN ? v->bits == XR_LIR_SCOPE_CHECKED || f->recovered :
-            f->recovered && (xr_lir_await_landed(v) || xr_lir_await_error(v));
+        bool guarded = v->op == XR_LIR_SCOPE_BEGIN ? v->bits == XR_LIR_SCOPE_CHECKED || f->may_cancel :
+            (xr_lir_await_landed(v) || xr_lir_await_error(v));
         if ((f->blocks[registering - 1].cleanup->frontier && !guarded) || f->cleanup_owner) {
             c_error(c, XR_LIR_C_UNSUPPORTED, "native task scope with outer cleanup obligations");
             return;
@@ -1052,24 +1024,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_BR: case XR_LIR_CONDBR: case XR_LIR_RET:
         case XR_LIR_RETURN_ERROR:
             break;
-        case XR_LIR_FAIL_STATUS: {
-            /* Only a point that writes its status can precede the edge. */
-            const XrLirBlockData *block = &c->request->module->functions[c->function.id - 1].blocks[c->block - 1];
-            const XrLirInstructionView *prior = c->instruction > 1 ? &block->instructions[c->instruction - 2].view : NULL;
-            XrLirOp point = prior ? prior->op : XR_LIR_INVOKE;
-            if (point != XR_LIR_DIV && point != XR_LIR_REM && point != XR_LIR_CALL && point != XR_LIR_INVOKE &&
-                point != XR_LIR_CALL_INDIRECT && !xr_lir_internal_status_instruction(c->request->module,
-                    &c->request->module->functions[c->function.id - 1], prior))
-                c_error(c, XR_LIR_C_UNSUPPORTED, "failure edge after an operation without a C status");
-            if (c_failure_live(c, block)) c->runtime = true;
-            break;
-        }
-        case XR_LIR_FAIL_BR:
-            if (c_failure_live(c, &c->request->module->functions[c->function.id - 1].blocks[c->block - 1]))
-                c->runtime = true;
-            break;
-        case XR_LIR_FAIL_RETURN:
-            if (c_landing_live(c, c->block)) c->runtime = true;
+        case XR_LIR_FAIL_STATUS: case XR_LIR_FAIL_BR: case XR_LIR_FAIL_RETURN:
+            c->runtime = true;
             break;
         case XR_LIR_FAIL_DOUBLE:
             if (v->bits) {
@@ -1078,21 +1034,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 c->used_literals[v->bits - 1] |= C_LITERAL_ERROR_METADATA;
             }
             break;
-        case XR_LIR_RECOVERY_SET:
-            c->runtime=true;
-            c->recovery_sets=true;
-            break;
         case XR_LIR_REPLACED_ERROR_LEAVE: case XR_LIR_UNWIND_BEGIN: case XR_LIR_UNWIND_END:
             c->runtime=true;
-            break;
-        case XR_LIR_PANIC_TAKE:
-            /* Only a bound panic materializes a snapshot. */
-            if (v->result && c_located(&v->source)) {
-                if (c->location_count == UINT32_MAX) c_error(c, XR_LIR_C_OVERFLOW, "panic source map overflow");
-                else ++c->location_count;
-            }
-            c->runtime=true;
-            c->inline_values=true;
             break;
         case XR_LIR_PANIC_ERROR: case XR_LIR_UNCAUGHT_ERROR: case XR_LIR_REPLACED_ERROR_ENTER:
             c->runtime=true;
@@ -1226,7 +1169,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 else ++c->location_count;
             }
             break;
-        case XR_LIR_CHECKED_CHANNEL_NEW: case XR_LIR_CHECKED_CHANNEL_FIELD: case XR_LIR_CHANNEL_NEW: case XR_LIR_CHANNEL_TRY_SEND: case XR_LIR_CHANNEL_TRY_RECV:
+        case XR_LIR_CHANNEL_NEW: case XR_LIR_CHANNEL_TRY_SEND: case XR_LIR_CHANNEL_TRY_RECV:
         case XR_LIR_CHANNEL_CAPACITY: case XR_LIR_CHANNEL_IS_CLOSED: case XR_LIR_CHANNEL_CLOSE:
         case XR_LIR_CHANNEL_PRODUCE: case XR_LIR_CHANNEL_MERGE:
             c->runtime = c->channels = true;
@@ -1285,14 +1228,14 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_SCOPE_WATCH_UNIT: case XR_LIR_SCOPE_AWAIT_UNIT:
         case XR_LIR_SCOPE_WATCH_RESULT: case XR_LIR_SCOPE_AWAIT_RESULT:
         case XR_LIR_TASK_AWAIT_DISCARD_GUARD: case XR_LIR_TASK_GUARDED_I64: case XR_LIR_TASK_AWAIT_RAISE: case XR_LIR_TASK_TIMEOUT_UNIT: case XR_LIR_TASK_TIMEOUT_I64: case XR_LIR_TASK_TIMEOUT_ERROR:
-        case XR_LIR_PANIC_INFO_CODE: case XR_LIR_PANIC_INFO_MESSAGE: case XR_LIR_PANIC_INFO_REPLACED_ERROR:
         case XR_LIR_ERROR_IS: case XR_LIR_ERROR_NARROW:
-        case XR_LIR_TASK_ERROR_EXACT:
+        case XR_LIR_ERROR_SNAPSHOT: case XR_LIR_TASK_ERROR_EXACT:
         case XR_LIR_TASK_LOCAL_LOOKUP: case XR_LIR_TASK_LOCAL_PUSH: case XR_LIR_TASK_LOCAL_POP:
         case XR_LIR_CONTEXT_CAPTURE: case XR_LIR_CONTEXT_SPREAD:
         case XR_LIR_TASK_WAIT_RESULT: case XR_LIR_TASK_POLL: case XR_LIR_GO: case XR_LIR_TASK_AWAIT: case XR_LIR_TASK_TRACK: case XR_LIR_TASK_CANCEL: case XR_LIR_TASK_CHECK_CANCELLED: case XR_LIR_TASK_BEGIN_CANCEL_UNWIND: case XR_LIR_TASK_RAISE_CANCEL: case XR_LIR_TASK_RELEASE: case XR_LIR_TASK_UNWIND_RELEASE: case XR_LIR_TASK_IS_MAIN:
         case XR_LIR_THREAD_JOIN: case XR_LIR_THREAD_DONE:
-            if (v->op == XR_LIR_ERROR_IS || v->op == XR_LIR_ERROR_NARROW) {
+            if (v->op == XR_LIR_ERROR_IS || v->op == XR_LIR_ERROR_NARROW ||
+                v->op == XR_LIR_ERROR_SNAPSHOT || (v->op == XR_LIR_TASK_ERROR_EXACT && v->bits)) {
                 c->error_metadata = true;
                 c->used_literals[(uint32_t)v->bits - 1] |= C_LITERAL_ERROR_METADATA;
             }
@@ -1340,7 +1283,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             }
             if (v->op == XR_LIR_SLEEP_GUARD) c->seen[c->function.id - 1] |= LIR_C_GUARDED_SLEEP;
             if (v->op == XR_LIR_CHECKED_PROCESS_WAIT)
-                c->seen[c->function.id - 1] |= LIR_C_GUARDED_SLEEP | LIR_C_TASK_BODY;
+                c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
             if (v->op == XR_LIR_TASK_AWAIT_DISCARD_GUARD) {
                 c->seen[c->function.id - 1] |= LIR_C_GUARDED_AWAIT;
                 c->guarded_await = true;
@@ -1415,47 +1358,17 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             break;
     }
 }
-/* A physical failure can also arise in a backend Frame, even when no
- * guest operation can panic. Close these additional sites over direct
- * calls so a pure scalar call tree still needs no runtime reads. */
-static bool c_pending_call(const LirC *c, uint32_t id) {
-    return c->runtime && (c->seen[id - 1] & LIR_C_PENDING) != 0;
-}
-static void c_pending_calls(LirC *c) {
-    if (!c->runtime) return;
-    const XrLirModule *m = c->request->module;
-    for (uint32_t n = 0; n < c->closure_count; ++n) {
-        uint32_t id = c->closure[n];
-        const XrLirFunctionData *f = &m->functions[id - 1];
-        const XrLirValueHomes *homes = c->value_homes ? c->value_homes[id - 1] : NULL;
-        if (f->may_fail || (homes && (homes->owned_frame_needed || homes->landing_parameter)) ||
-            xr_lir_external_query_status(f->extern_kind) ||
-            f->extern_kind == XR_LIR_EXTERN_ASSERT_CONDITION)
-            c->seen[id - 1] |= LIR_C_PENDING;
+/* A generic callee may suspend in other uses while this caller supplies
+ * synchronous arguments. Only their common cancellation path needs a check. */
+static bool c_call_may_cancel(LirC *c, const XrLirInstructionView *v) {
+    if (!c->view.may_cancel) return false;
+    if (v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT) {
+        XrLirCallableType signature;
+        XR_CHECK(c_callable_type(c, c_value_type(c, v->operands[0]), &signature),
+            "an indirect call retains its verified callable type");
+        return c->view.sync_cancel || !(signature.flags & XR_LIR_CALLABLE_NO_SUSPEND);
     }
-    bool changed;
-    do {
-        changed = false;
-        for (uint32_t n = c->closure_count; n && c_request_poll(c); --n) {
-            uint32_t id = c->closure[n - 1];
-            if (c_pending_call(c, id)) continue;
-            const XrLirFunctionData *f = &m->functions[id - 1];
-            for (uint32_t b = 0; b < f->block_count && !c_pending_call(c, id); ++b)
-                for (uint32_t i = 0; i < f->blocks[b].instruction_count; ++i) {
-                    const XrLirInstructionView *v = &f->blocks[b].instructions[i].view;
-                    /* A fast body has no recovery landings. A host can
-                     * still run it with a physical resource limit. */
-                    if (v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT ||
-                        v->op == XR_LIR_STRING_LITERAL || v->op == XR_LIR_PRINT ||
-                        xr_lir_internal_status_instruction(m, f, v) ||
-                        ((v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE) && c_pending_call(c, v->callee))) {
-                        c->seen[id - 1] |= LIR_C_PENDING;
-                        changed = true;
-                        break;
-                    }
-                }
-        }
-    } while (changed && c->status == XR_LIR_C_OK);
+    return c->request->module->functions[v->callee - 1].may_cancel;
 }
 static void c_admit(LirC *c) {
     uint32_t count = xr_lir_function_count(c->request->module);
@@ -1492,6 +1405,10 @@ static void c_admit(LirC *c) {
         }
         if (!c_request_poll(c))
             return;
+        if (c->view.task_error_literal) {
+            c->error_metadata = true;
+            c->used_literals[c->view.task_error_literal - 1] |= C_LITERAL_ERROR_METADATA;
+        }
         c_view_admit_signature(c);
         c_array_admit_shapes(c);
         if (!lir_definition_cell_captures(c->request->module,c->function,&c->view)) {
@@ -1641,7 +1558,7 @@ static void c_locations(LirC *c) {
                      !c_nullable_managed_point(c, &v) && !c_class_ref_point(c, &v) &&
                      !c_arithmetic_point(c, &v) && !c_sum_location_point(c, &v) && !xr_lir_buffer_pointer_op(v.op) &&
                      v.op != XR_LIR_FIXED_ARRAY_GET && v.op != XR_LIR_FIXED_ARRAY_UPDATE && v.op != XR_LIR_NULLABLE_UNWRAP &&
-                     v.op != XR_LIR_PANIC_ERROR && !(v.op == XR_LIR_PANIC_TAKE && v.result) && !xr_lir_parallel_op(v.op)) || !c_located(&v.source))
+                     v.op != XR_LIR_PANIC_ERROR && !xr_lir_parallel_op(v.op)) || !c_located(&v.source))
                     continue;
                 ++id;
                 c_text(c, "    { ");
@@ -1713,70 +1630,6 @@ static void c_compact_signature(LirC *c, bool definition) {
         "    return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE,.value=value}};\n}\n");
 }
 
-/* A definition that may fail and has the plain direct-call signature takes
- * the execution context and leaves a failure in its status. Its other entry,
- * under the usual name and signature, fetches the context once. Its caller
- * observes the same status before consuming the result. */
-static bool c_status_signature(LirC *c, uint32_t id) {
-    const XrLirFunctionData *f = &c->request->module->functions[id - 1];
-    if (!c->runtime || f->kind != XR_LIR_FUNCTION_DEFINITION || !f->may_fail || c_compact_task(c, id) ||
-        c_task_step(c, id))
-        return false;
-    XrLirFunctionView view;
-    xr_lir_function_view(c->request->module, (XrLirFunction){c->request->module, id}, &view);
-    return !view.error && !c_values_owned_type(c, view.result) && !c_slice_type(c, view.result);
-}
-/* A definition with a business error whose success value fits the return
- * register takes the same context: its body returns the value and leaves an
- * error as status 1 with the error in the caller's slot. Its usual entry
- * keeps the status-byte signature that function values, tasks and callers
- * without the context use. */
-static bool c_error_twin(LirC *c, uint32_t id) {
-    const XrLirFunctionData *f = &c->request->module->functions[id - 1];
-    if (!c->runtime || f->kind != XR_LIR_FUNCTION_DEFINITION || c_compact_task(c, id) || c_task_step(c, id) ||
-        c_strict_utf8_function(c, id))
-        return false;
-    XrLirFunctionView view;
-    xr_lir_function_view(c->request->module, (XrLirFunction){c->request->module, id}, &view);
-    return view.error && !c_status_result_point(c, view.result) && !c_slice_type(c, view.result);
-}
-/* Whether the body takes the execution context as its first parameter. */
-static bool c_value_paranoid(void);
-static bool c_recovery_function(const LirC *c) {
-    const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
-    for (uint32_t b = 0; b < f->block_count; ++b)
-        for (uint32_t i = 0; i < f->blocks[b].instruction_count; ++i)
-            if (f->blocks[b].instructions[i].view.op == XR_LIR_RECOVERY_SET) return true;
-    return false;
-}
-static const char *c_exec(LirC *c);
-/* A definition that returns an owned value into its caller's landing and
- * may fail where a panic handler can be active takes the context too: its
- * body leaves a failure there and returns, 1 with a business error. Its
- * usual entry preserves that status for its caller. */
-static bool c_values_status(LirC *c, uint32_t id) {
-    const XrLirFunctionData *f = &c->request->module->functions[id - 1];
-    if (!c->runtime || f->kind != XR_LIR_FUNCTION_DEFINITION || !f->may_fail || !f->recovered ||
-        c_compact_task(c, id) || c_task_step(c, id)) return false;
-    return c_values_owned_type(c, f->result) || c_slice_type(c, f->result);
-}
-static bool c_exec_form(LirC *c, uint32_t id) {
-    return c_status_signature(c, id) || c_error_twin(c, id) || c_values_status(c, id);
-}
-/* A call from an activation without the context, such as a task step, to a
- * status signature: with a failure edge it reads the running context. */
-static bool c_step_status_call(LirC *c, const XrLirInstructionView *v) {
-    return v->op == XR_LIR_CALL && !c_exec_form(c, c->function.id) && c_status_signature(c, v->callee) &&
-        !c_task_call_site(c, v);
-}
-/* Leaves with the business error already in the caller's slot. */
-static void c_error_return(LirC *c) {
-    if (!c_error_twin(c, c->function.id)) { c_text(c, "    return UINT8_C(1);\n"); return; }
-    c_text(c, "    xrl_exec->status = XRT_STATUS_ERROR;\n");
-    if (c->view.result == XR_LIR_UNIT) c_text(c, "    return;\n");
-    else c_format(c, "    { %s xrl_zero; memset(&xrl_zero, 0, sizeof(xrl_zero)); return xrl_zero; }\n",
-        c_type(c, c->view.result));
-}
 static void c_parameters(LirC *c) {
     for (uint32_t p = 0; p < c->view.parameter_count && c->status == XR_LIR_C_OK; ++p) {
         if (p)
@@ -1850,14 +1703,6 @@ static void c_signature(LirC *c, bool definition) {
     }
     if (c_values_signature(c, definition)) return;
     XR_DCHECK(c_type(c, c->view.result) != NULL, "function result passed scalar admission");
-    if (c_exec_form(c, c->function.id)) {
-        c_format(c, "static %s xrl_f%" PRIu32 "_s(XrtExec *xrl_exec%s", c_type(c, c->view.result), c->function.id,
-            c->view.parameter_count ? ", " : "");
-        c_parameters(c);
-        if (c->view.error) c_format(c, ", %s *xrl_error", c_type(c, c->view.error));
-        c_text(c, definition ? ") {\n" : ");\n");
-        if (definition) return;
-    }
     if (c->runtime || c->function.id != c->request->entry.id)
         c_text(c, "static ");
     c_format(c, "%s ", c->view.error ? "uint8_t" : c_type(c, c->view.result));
@@ -1874,47 +1719,6 @@ static void c_signature(LirC *c, bool definition) {
     }
     c_text(c, definition ? ") {\n" : ");\n");
 }
-/* The usual entry of a function with a business error and the context: the
- * status-byte signature, leaving panic and fatal statuses pending. */
-static void c_error_entry(LirC *c) {
-    bool unit = c->view.result == XR_LIR_UNIT;
-    c_text(c, "static uint8_t ");
-    c_function_name(c, c->function.id);
-    c_text(c, "(");
-    c_parameters(c);
-    if (c->view.parameter_count) c_text(c, ", ");
-    if (!unit) c_format(c, "%s *xrl_success, ", c_type(c, c->view.result));
-    c_format(c, "%s *xrl_error) {\n    XrtExec *xrl_exec = xrt_exec_boundary();\n    ", c_type(c, c->view.error));
-    if (!unit) c_format(c, "%s xrl_result = ", c_type(c, c->view.result));
-    c_format(c, "xrl_f%" PRIu32 "_s(xrl_exec", c->function.id);
-    for (uint32_t p = 0; p < c->view.parameter_count; ++p)
-        c_format(c, ", %s%" PRIu32, c_indirect_parameter(c, c->view.parameter_types[p]) ? "arg" : "p", p);
-    c_text(c, ", xrl_error);\n"
-        "    if (xrl_exec->status == XRT_STATUS_ERROR) { xrl_exec->status = XRT_STATUS_OK; return UINT8_C(1); }\n"
-        "    if (xrl_exec->status != XRT_STATUS_OK) return UINT8_C(1);\n");
-    if (!unit) c_text(c, "    *xrl_success = xrl_result;\n");
-    c_text(c, "    return UINT8_C(0);\n}\n\n");
-}
-/* The usual entry of a function with a status signature. */
-static void c_status_entry(LirC *c) {
-    if (c->view.error) { c_error_entry(c); return; }
-    if (c->runtime || c->function.id != c->request->entry.id)
-        c_text(c, "static ");
-    bool unit = c->view.result == XR_LIR_UNIT;
-    c_format(c, "%s ", c_type(c, c->view.result));
-    c_function_name(c, c->function.id);
-    c_text(c, "(");
-    if (!c->view.parameter_count) c_text(c, "void");
-    c_parameters(c);
-    c_text(c, ") {\n    XrtExec *xrl_exec = xrt_exec_boundary();\n    ");
-    if (!unit) c_format(c, "%s xrl_result = ", c_type(c, c->view.result));
-    c_format(c, "xrl_f%" PRIu32 "_s(xrl_exec", c->function.id);
-    for (uint32_t p = 0; p < c->view.parameter_count; ++p)
-        c_format(c, ", %s%" PRIu32, c_indirect_parameter(c, c->view.parameter_types[p]) ? "arg" : "p", p);
-    c_text(c, ");\n");
-    if (!unit) c_text(c, "    return xrl_result;\n");
-    c_text(c, "}\n\n");
-}
 /* Only the status is live on this return. A byte-returning INVOKE must
  * select its failure edge without publishing a success value. */
 static void c_pending_return(LirC *c) {
@@ -1922,7 +1726,7 @@ static void c_pending_return(LirC *c) {
         c_text(c, "    out->step = (XrtTaskStep){.failed=true}; out->slow = true; return 0;\n");
     else if (c_task_step(c, c->function.id))
         c_text(c, "    return (XrtTaskStep){.failed=true};\n");
-    else if (c->view.error && !c_error_twin(c, c->function.id)) c_text(c, "    return UINT8_C(1);\n");
+    else if (c->view.error) c_text(c, "    return XRT_STATUS_CANCEL;\n");
     else if (c->seen[c->function.id - 1] & LIR_C_OWNER_RETURN) c_text(c, "    return NULL;\n");
     else if (c->view.result == XR_LIR_UNIT || c_values_owned_type(c, c->view.result) ||
         c_slice_type(c, c->view.result)) c_text(c, "    return;\n");
@@ -2049,18 +1853,8 @@ static void c_declarations(LirC *c) {
     c_format(c, "    (void)&v%" PRIu32 ";\n", c->scratch);
     for (uint32_t p = 0; p < c->view.parameter_count && c->status == XR_LIR_C_OK; ++p)
         if (!c_landing_formal(c, p)) c_format(c, "    (void)p%" PRIu32 ";\n", p);
-    if (c_exec_form(c, c->function.id)) c_text(c, "    (void)xrl_exec;\n");
-    /* Panic handlers move the recovery count relative to the count at entry. */
-    /* A task step resumed inside a try body reads the count of that body and
-     * takes the count at entry back from it. */
-    if (c_recovery_function(c))
-        c_format(c, "    %suint32_t xrl_recovery = %s->recovery;\n", c->task_live ? "" : "const ", c_exec(c));
-    /* A revalidating compiler makes code that runs only outside every
-     * recovery boundary check that it does, in programs with a handler. */
-    if (c_value_paranoid() && c->recovery_sets && c->view.fast) c_text(c, "    xrt_exec_check_outside();\n");
     if (c->view.error && !c_task_step(c,c->function.id)) {
-        if (c->view.result!=XR_LIR_UNIT && !c_values_owned_type(c,c->view.result) &&
-            !c_error_twin(c, c->function.id))
+        if (c->view.result!=XR_LIR_UNIT && !c_values_owned_type(c,c->view.result))
             c_text(c,"    (void)xrl_success;\n");
         c_text(c,"    (void)xrl_error;\n");
     }
@@ -2169,26 +1963,16 @@ static void c_float_conversion(LirC *c, const XrLirInstructionView *v) {
         c_text(c, ";\n");
     } else {
         uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
-        uint32_t status = c_failure_status(c);
         c_text(c, "    { uint64_t xrl_bits;\n        memcpy(&xrl_bits, &");
         c_value(c, v->operands[0]); c_text(c, ", sizeof(xrl_bits));\n        ");
-        if (status) c_format(c, "v%" PRIu32 " = ", status);
-        else c_text(c, "if (");
-        c_format(c, "xrt_f64_to_i64(%s, xrl_bits, UINT32_C(%" PRIu32 "), &", c_exec(c), source);
         c_value(c, v->result);
-        if (status) c_text(c, ");\n");
-        else {
-            c_text(c, ") != XRT_STATUS_OK) {\n");
-            c_leave_pending(c, "            ");
-            c_text(c, "        }\n");
-        }
+        c_format(c, " = xrt_f64_to_i64(%s, xrl_bits, UINT32_C(%" PRIu32 "));\n", c_exec(c), source);
         c_text(c, "    }\n");
     }
 }
 static void c_task_copy_result(LirC *c, uint32_t target, const char *kind, uint32_t site) {
     c_format(c, "    { XrtManagedHeader *xrl_result = xrt_native_task_copy_managed(dependency, %s, %u);\n",
         kind, site);
-    c_status_leave(c, "      ");
     c_frame_home_store(c, c->homes->values[target].first_owner);
     c_text(c, "xrl_result); }\n");
 }
@@ -2288,12 +2072,11 @@ static void c_conditional(LirC *c, const XrLirInstructionView *v) {
     c_text(c, arithmetic ? "    } }\n" : "    }\n");
 }
 
-/* The execution context: the parameter of a status signature, else fetched. */
 static const char *c_exec(LirC *c) {
-    return c_exec_form(c, c->function.id) ? "xrl_exec" : "xrt_exec_current()";
+    (void)c;
+    return "xrt_exec_current()";
 }
-/* The status value of the failure edge after the current instruction, or 0.
- * The failure point writes it; FAIL_STATUS itself emits nothing. */
+/* The status value of the cancellation edge after this instruction, or 0. */
 static uint32_t c_failure_status(const LirC *c) {
     const XrLirBlockData *block = &c->request->module->functions[c->function.id - 1].blocks[c->block - 1];
     if (c->instruction >= block->instruction_count) return 0;
@@ -2310,20 +2093,6 @@ static void c_failure_branch(LirC *c, const XrLirInstructionView *v) {
     c_text(c, " == 0) {\n");
     c_edge(c, &v->edges[0], 1, 0, 0);
     c_text(c, "    } else {\n");
-    /* An absent optional or an uninitialized State slot has no payload.
-     * Jump straight to the failure transfer so no C path can reach a
-     * success use without defining it. */
-    const XrLirBlockData *block = &module->functions[c->function.id - 1].blocks[c->block - 1];
-    if (c->instruction >= 3 && block->instructions[c->instruction - 3].view.op == XR_LIR_NULLABLE_UNWRAP)
-        c_format(c, "xrl_unwrap_failed%" PRIu32 ": ;\n", v->operands[0]);
-    if (c->held_jumped) {
-        c_format(c, "xrl_held_failed%" PRIu32 ": ;\n", v->operands[0]);
-        c->held_jumped = false;
-    }
-    if (c->state_jumped) {
-        c_format(c, "xrl_state_failed%" PRIu32 ": ;\n", v->operands[0]);
-        c->state_jumped = false;
-    }
     /* A failed drive or step skips result construction. Its jump must
      * reach only the failure transfer, even when C cannot see the binding
      * that the runtime updated before the jump. */
@@ -2342,9 +2111,6 @@ static void c_failure_branch(LirC *c, const XrLirInstructionView *v) {
 
 static void c_division(LirC *c, const XrLirInstructionView *v) {
     bool guarded = c_arithmetic_point(c, v);
-    uint32_t status = c_failure_status(c);
-    /* A divisor proven nonzero here never fails. */
-    if (!guarded && status) c_format(c, "    v%" PRIu32 " = 0;\n", status);
     if (guarded) {
         uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
         /* One volatile read keeps host constant propagation from diagnosing
@@ -2353,19 +2119,9 @@ static void c_division(LirC *c, const XrLirInstructionView *v) {
         c_text(c, "    { volatile int64_t xrl_guard = ");
         c_value(c, v->operands[1]);
         c_text(c, ";\n    int64_t xrl_divisor = xrl_guard;\n");
-        if (status)
-            /* The failure edge after the division reads the recorded status;
-             * the context is fetched only on the failing path. */
-            c_format(c, "    v%" PRIu32 " = 0;\n    if (xrl_divisor == INT64_C(0)) { v%" PRIu32
-                " = (uint8_t)xrt_fail_arithmetic(%s, UINT32_C(%u), UINT32_C(%" PRIu32 ")); "
-                "xrl_divisor = INT64_C(1); }\n", status, status, c_exec(c), v->op == XR_LIR_DIV ? 420u : 421u, source);
-        else {
-            c_format(c, "    if (xrl_divisor == INT64_C(0)) { "
-                "(void)xrt_fail_arithmetic(%s, UINT32_C(%u), UINT32_C(%" PRIu32 "));\n",
-                c_exec(c), v->op == XR_LIR_DIV ? 420u : 421u, source);
-            c_leave_pending(c, "        ");
-            c_text(c, "    }\n");
-        }
+        c_format(c, "    if (xrl_divisor == INT64_C(0)) "
+            "xrt_fatal_arithmetic(%s, UINT32_C(%u), UINT32_C(%" PRIu32 "));\n",
+            c_exec(c), v->op == XR_LIR_DIV ? 420u : 421u, source);
     }
     /* Select the wrapping pair before C can evaluate signed overflow. */
     c_format(c, "    v%" PRIu32 " = ", v->result);
@@ -2411,7 +2167,7 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
         c_text(c,"    { volatile int64_t xrl_status = xrt_native_task_drive_step("); c_fresh_step_call(c,v->callee);
         if (v->operand_count) { c_text(c,", "); c_value(c,v->operands[0]); }
         c_format(c,"), %u).value;\n",source);
-        if (c->view.recovered && c_status_handler(c, v->edges[1].target))
+        if (c_status_handler(c, v->edges[1].target))
             c_text(c, "        if (xrt_exec_current()->status != XRT_STATUS_OK) xrl_status = 1;\n");
         else c_root_driven(c,"        ");
         c_text(c,"        if (xrl_status == 0) {\n");
@@ -2421,37 +2177,7 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
         c_text(c,"    }\n");
         return;
     }
-    /* A caller holding the context calls the body that returns its value and
-     * reads the status: an error takes the error edge and is cleared there.
-     * A panic or a fatal failure takes the same edge when its handler opens
-     * with a status read, and otherwise still leaves through the context. */
-    bool dispatch = c->view.recovered && c_status_handler(c, v->edges[1].target);
-    if (!indirect && c_error_twin(c, v->callee) && (c_exec_form(c, c->function.id) || dispatch) &&
-        !c_task_call_site(c, v)) {
-        const char *exec = c_exec(c);
-        if (!error_home)
-            c_format(c,"    v%" PRIu32 " = (%s){0};\n",failure.parameters[0],c_type(c,callee.error));
-        c_text(c, "    ");
-        if (callee.result != XR_LIR_UNIT) c_format(c, "v%" PRIu32 " = ", normal.parameters[0]);
-        c_format(c, "xrl_f%" PRIu32 "_s(%s", v->callee, exec);
-        for (uint32_t a = 0; a < v->operand_count; ++a) {
-            c_text(c, ", ");
-            c_call_argument(c, callee.parameter_types[a], v->operands[a]);
-        }
-        c_text(c, ", &");
-        c_value(c, failure.parameters[0]);
-        c_format(c, ");\n    if (%s->status == XRT_STATUS_OK) {\n", exec);
-        c_edge(c, &v->edges[0], 1, source, xr_lir_edge_parameter_offset(v, 0));
-        if (c_status_handler(c, v->edges[1].target))
-            c_format(c, "    }\n    if (%s->status == XRT_STATUS_ERROR) %s->status = XRT_STATUS_OK;\n", exec, exec);
-        else {
-            c_text(c, "    }\n    if (xrl_exec->status != XRT_STATUS_ERROR) {\n");
-            c_leave_pending(c, "        ");
-            c_text(c, "    }\n    xrl_exec->status = XRT_STATUS_OK;\n");
-        }
-        c_edge(c, &v->edges[1], 2, source, xr_lir_edge_parameter_offset(v, 1));
-        return;
-    }
+    bool dispatch = c_status_handler(c, v->edges[1].target);
     /* The callee writes one output. Initialize the private receivers because
      * C compilers cannot correlate the volatile status with those writes. */
     if (callee.result != XR_LIR_UNIT && !owned)
@@ -2466,15 +2192,8 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
         if (owned) c_callable_landing(c, normal.parameters[0]);
         c_text(c, ", ");
     } else {
-        /* A landing callee with the context leaves its failure there for the
-         * handler that reads the status. */
-        if (owned && c_values_status(c, v->callee) && (c_exec_form(c, c->function.id) || dispatch) &&
-            c_status_handler(c, v->edges[1].target))
-            c_format(c, "xrl_f%" PRIu32 "_s(%s, ", v->callee, c_exec(c));
-        else {
-            c_function_name(c,v->callee);
-            c_text(c,"(");
-        }
+        c_function_name(c, v->callee);
+        c_text(c, "(");
         if (owned) {
             c_values_call_landing(c,v->callee,normal.parameters[0]);
             c_text(c,", ");
@@ -2490,7 +2209,14 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
     c_value(c,failure.parameters[0]);
     if (!indirect && c_strict_utf8_function(c, v->callee)) c_format(c, ", UINT32_C(%" PRIu32 ")", source);
     c_text(c, ");\n");
-    if (c->runtime && !dispatch) c_status_leave(c, "        ");
+    /* A host request or deadline can cancel a synchronous test. Its boundary must
+     * retire its frame without reading the unwritten business error. */
+    if (c->runtime && !dispatch && (c_call_may_cancel(c, v) ||
+            c->request->module->functions[c->function.id - 1].test_error_boundary)) {
+        c_text(c, "        if (xrl_status == XRT_STATUS_CANCEL) {\n");
+        c_leave_pending(c, "            ");
+        c_text(c, "        }\n");
+    }
     if (!v->edges[0].argument_count) {
         c_format(c, "        if (xrl_status == UINT8_C(0)) goto bb%" PRIu32 ";\n"
             "        goto bb%" PRIu32 ";\n    }\n",
@@ -2511,44 +2237,6 @@ static const char *c_channel_element(XrLirType type) {
     case XR_LIR_ARRAY: return "XRT_VALUE_ARRAY_U8";
     default: return NULL;
     }
-}
-
-static void c_checked_channel(LirC *c, const XrLirInstructionView *v) {
-    uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
-    const XrLirModule *module = c->request->module;
-    XrLirBlockView normal, failure;
-    xr_lir_block_view(module, (XrLirBlock){module,c->function.id,v->edges[0].target}, &normal);
-    xr_lir_block_view(module, (XrLirBlock){module,c->function.id,v->edges[1].target}, &failure);
-    const XrLirValueHome *home = c->homes ? &c->homes->values[normal.parameters[0]] : NULL;
-    bool field = v->op == XR_LIR_CHECKED_CHANNEL_FIELD;
-    if (!home || home->owner_count != (field ? 1u : 2u) || home->first_owner == SIZE_MAX) {
-        c_error(c, XR_LIR_C_INVALID_LIR, "checked Channel operation requires its endpoint homes");
-        return;
-    }
-    c_checked_managed_frame(c);
-    if (field) {
-        c_text(c, "        xrl_checked_status = xrt_inline_value_replace(");
-        c_values_replace_arguments(c, normal.parameters[0]);
-        c_text(c, "&");
-        c_value(c, v->operands[0]);
-        c_format(c, ".f%" PRIu64 ");\n", v->bits);
-    } else {
-        const char *element = c_channel_element(xr_lir_channel_pair_element(module, v->type));
-        if (!element) { c_error(c, XR_LIR_C_INVALID_LIR, "missing Channel payload for checked construction"); return; }
-        c_text(c, "      { XrtManagedHeader *xrl_sender = NULL, *xrl_receiver = NULL;\n"
-            "        xrl_checked_status = xrt_native_channel_new_checked(");
-        c_value(c, v->operands[0]);
-        c_format(c, ", %s, UINT32_C(%" PRIu32 "), &xrl_sender, &xrl_receiver);\n", element, source);
-        c_frame_home_store(c, home->first_owner);
-        c_text(c, "xrl_sender);\n");
-        c_frame_home_store(c, home->first_owner + 1);
-        c_text(c, "xrl_receiver); }\n");
-    }
-    c_text(c, "      if (xrl_checked_status == XRT_MANAGED_OK) {\n");
-    c_edge(c, &v->edges[0], 1, source, 1);
-    c_format(c, "      } else { v%u = (uint64_t)xrl_checked_status;\n", failure.parameters[0]);
-    c_edge(c, &v->edges[1], 2, source, 1);
-    c_text(c, "      }\n    }\n");
 }
 
 /* A Class Array mutator builds its replacement in its own pending backing,
@@ -2661,8 +2349,9 @@ static void c_checked_capture_new(LirC *c, const XrLirInstructionView *v) {
     c_frame_home_store(c, home->first_owner);
     c_text(c, "xrl_made);\n");
     c_edge(c, &v->edges[0], 1, source, 1);
-    c_format(c, "        }\n      } else xrt_native_pipe_managed_pending(xrl_checked_status, UINT32_C(%u));\n"
-        "      v%u = UINT64_C(1);\n", source, failure.parameters[0]);
+    c_text(c, "        }\n      } else");
+    c_managed_leave(c, "xrl_checked_status", source);
+    c_format(c, "      v%u = UINT64_C(1);\n", failure.parameters[0]);
     c_status_leave(c, "      ");
     c_edge(c, &v->edges[1], 2, source, 1);
     c_text(c, "    }\n");
@@ -2671,9 +2360,8 @@ static void c_checked_capture_new(LirC *c, const XrLirInstructionView *v) {
 static void c_checked_capture_byte(LirC *c, const XrLirInstructionView *v) {
     uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
     const XrLirModule *module = c->request->module;
-    XrLirBlockView normal, failure;
+    XrLirBlockView normal;
     xr_lir_block_view(module, (XrLirBlock){module, c->function.id, v->edges[0].target}, &normal);
-    xr_lir_block_view(module, (XrLirBlock){module, c->function.id, v->edges[1].target}, &failure);
     c_text(c, "    { XrtManagedStatus lookup = xrt_native_capture_byte_get(");
     c_value(c, v->operands[0]);
     c_text(c, ", ");
@@ -2682,18 +2370,16 @@ static void c_checked_capture_byte(LirC *c, const XrLirInstructionView *v) {
     c_value(c, normal.parameters[0]);
     c_text(c, ");\n      if (lookup == XRT_MANAGED_OK) {\n");
     c_edge(c, &v->edges[0], 1, source, 1);
-    c_format(c, "      } else { xrt_native_pipe_managed_pending(lookup, UINT32_C(%u));\n"
-        "        v%u = UINT64_C(1);\n", source, failure.parameters[0]);
-    c_edge(c, &v->edges[1], 2, source, 1);
-    c_text(c, "      }\n    }\n");
+    c_text(c, "      } else");
+    c_managed_leave(c, "lookup", source);
+    c_text(c, "    }\n");
 }
 
 static void c_checked_capture_empty(LirC *c, const XrLirInstructionView *v) {
     uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
     const XrLirModule *module = c->request->module;
-    XrLirBlockView normal, failure;
+    XrLirBlockView normal;
     xr_lir_block_view(module, (XrLirBlock){module, c->function.id, v->edges[0].target}, &normal);
-    xr_lir_block_view(module, (XrLirBlock){module, c->function.id, v->edges[1].target}, &failure);
     const XrLirValueHome *home = &c->homes->values[normal.parameters[0]];
     if (!c->homes->owned_frame_needed || home->owner_count != 1 || home->first_owner >= c->homes->frame.slot_count) {
         c_error(c, XR_LIR_C_INVALID_LIR, "capture buffer requires its verified byte Array receiving home");
@@ -2705,17 +2391,13 @@ static void c_checked_capture_empty(LirC *c, const XrLirInstructionView *v) {
     c_frame_home_store(c, home->first_owner);
     c_text(c, "xrl_made); }\n      if (xrl_checked_status == XRT_MANAGED_OK) {\n");
     c_edge(c, &v->edges[0], 1, source, 1);
-    c_format(c, "      } else xrt_native_pipe_managed_pending(xrl_checked_status, UINT32_C(%u));\n"
-        "      v%u = UINT64_C(1);\n", source, failure.parameters[0]);
-    c_edge(c, &v->edges[1], 2, source, 1);
+    c_text(c, "      } else");
+    c_managed_leave(c, "xrl_checked_status", source);
     c_text(c, "    }\n");
 }
 
 static void c_checked_capture_push(LirC *c, const XrLirInstructionView *v) {
     uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
-    const XrLirModule *module = c->request->module;
-    XrLirBlockView failure;
-    xr_lir_block_view(module, (XrLirBlock){module, c->function.id, v->edges[1].target}, &failure);
     const XrLirHomeBinding *binding = &c->homes->bindings[v->operands[0]];
     if (binding->kind != XR_LIR_HOME_BINDING_LOCAL) {
         c_error(c, XR_LIR_C_INVALID_LIR, "capture append lost its exact local binding");
@@ -2727,10 +2409,9 @@ static void c_checked_capture_push(LirC *c, const XrLirInstructionView *v) {
     c_array_item(c, XR_LIR_U8, v->operands[1]);
     c_text(c, "});\n      if (mutation == XRT_MANAGED_OK) {\n");
     c_edge(c, &v->edges[0], 1, source, 0);
-    c_format(c, "      } else { xrt_native_pipe_managed_pending(mutation, UINT32_C(%u));\n"
-        "        v%u = UINT64_C(1);\n", source, failure.parameters[0]);
-    c_edge(c, &v->edges[1], 2, source, 1);
-    c_text(c, "      }\n    }\n");
+    c_text(c, "      } else");
+    c_managed_leave(c, "mutation", source);
+    c_text(c, "    }\n");
 }
 
 static void c_checked_class_array_edit(LirC *c, const XrLirInstructionView *v) {
@@ -2819,9 +2500,6 @@ static void c_channel_instruction(LirC *c, const XrLirInstructionView *v) {
         c_text(c, "xrl_sender);\n");
         c_frame_home_store(c, home->first_owner + 1);
         c_text(c, "xrl_receiver); }\n");
-        uint32_t status = c_failure_status(c);
-        if (status) c_format(c, "    v%" PRIu32 " = xrt_exec_current()->status;\n", status);
-        else c_status_leave(c, "    ");
         return;
     } else if (v->op == XR_LIR_CHANNEL_TRY_RECV || v->op == XR_LIR_CHANNEL_TRY_SEND) {
         bool send = v->op == XR_LIR_CHANNEL_TRY_SEND;
@@ -2848,9 +2526,6 @@ static void c_channel_instruction(LirC *c, const XrLirInstructionView *v) {
         c_text(c, ".payload.variant0.f0");
     }
     c_format(c, ", %" PRIu32 ");\n", source);
-    uint32_t status = c_failure_status(c);
-    if (status) c_format(c, "    v%" PRIu32 " = xrt_exec_current()->status;\n", status);
-    else c_status_leave(c, "    ");
 }
 
 /* The runtime starts the stream's pumps and stores its receiver in the
@@ -2863,7 +2538,7 @@ static void c_channel_stream(LirC *c, const XrLirInstructionView *v) {
         return;
     }
     c_values_ensure(c, source);
-    c_runtime_open(c);
+    c_text(c, "    {\n");
     if (v->op == XR_LIR_CHANNEL_PRODUCE) {
         c_text(c, "      XrtManagedHeader *xrl_receiver = xrt_native_channel_produce_i64(");
         c_value(c, v->operands[0]);
@@ -2879,10 +2554,9 @@ static void c_channel_stream(LirC *c, const XrLirInstructionView *v) {
         c_format(c, "};\n      XrtManagedHeader *xrl_receiver = xrt_native_channel_merge_i64(xrl_sources, UINT32_C(%" PRIu32
             "), UINT32_C(%" PRIu32 "));\n", v->operand_count, source);
     }
-    c_text(c, "      if (xrl_x->status == XRT_STATUS_OK) ");
     c_frame_home_store(c, home->first_owner);
     c_text(c, "xrl_receiver);\n");
-    c_runtime_close(c);
+    c_text(c, "    }\n");
 }
 
 static void c_atomic_f64_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
@@ -2897,8 +2571,6 @@ static void c_atomic_f64_instruction(LirC *c, const XrLirInstructionView *v, uin
     }
     if (create) {
         c_format(c,"XrtManagedHeader *cell = xrt_native_atomic_f64_new(input, %u);\n",source);
-        c->leave_edge = c_failure_status(c);
-        c_status_leave(c, "      ");
         c_frame_home_store(c,c->homes->values[v->result].first_owner);
         c_text(c, "cell); }\n");
         return;
@@ -2919,8 +2591,6 @@ static void c_atomic_f64_instruction(LirC *c, const XrLirInstructionView *v, uin
         c_value(c,v->operands[0]);
         c_format(c,", &observed, input, %s, %u, %u)) {\n",v->op == XR_LIR_ATOMIC_FETCH_SUB ? "true" : "false",
             (uint32_t)v->bits,source);
-        c->leave_edge = c_failure_status(c);
-        c_status_leave(c, "      ");
         c_text(c, "    } ");
         if (v->result) c_format(c,"memcpy(&v%u, &observed, sizeof(observed)); ",v->result);
         c_text(c,"}\n");
@@ -2979,8 +2649,6 @@ static void c_atomic_instruction(LirC *c, const XrLirInstructionView *v) {
     if (v->op != XR_LIR_ATOMIC_NEW) c_format(c, ", %u", (uint32_t)v->bits);
     c_format(c, ", %u);\n", source);
     if (v->op == XR_LIR_ATOMIC_NEW) {
-        c->leave_edge = c_failure_status(c);
-        c_status_leave(c, "      ");
         c_frame_home_store(c, c->homes->values[v->result].first_owner);
         c_text(c, "cell); }\n");
     }
@@ -3091,7 +2759,7 @@ static void c_unit_step_call(LirC *c, const XrLirInstructionView *v, uint32_t si
  * an ordinary step call does. The finished result either rebuilds the
  * fieldless error for the error edge or publishes the value on the success edge. */
 static void c_task_invoke(LirC *c, const XrLirInstructionView *v) {
-    bool dispatch = c->view.recovered && c_status_handler(c, v->edges[1].target);
+    bool dispatch = c_status_handler(c, v->edges[1].target);
     uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
     XrLirBlockView normal;
     xr_lir_block_view(c->request->module, (XrLirBlock){c->request->module, c->function.id, v->edges[0].target}, &normal);
@@ -3226,6 +2894,15 @@ static void c_direct_step_result_receive(LirC *c, uint32_t value, const char *sl
         c_format(c,"        if (!%s.landing) {\n",slot);
         c_format(c, "          if (!%s.staged || %s.staged_drop != xrl_drop_%u)", slot, slot, home->type);
         c_managed_leave(c, "XRT_MANAGED_ARGUMENT", source);
+        if (home->value_home) {
+            /* The continuation owns the staged bytes. Move them only after
+             * the caller resumes and can retire its previous value. */
+            c_value_drop_home(c, home->type, "xrl_payload", home->offset);
+            c_format(c, "          memcpy((unsigned char *)xrl_payload + %zu, %s.staged, %zu);\n"
+                "          memset(%s.staged, 0, %zu); %s.staged_drop = NULL;\n        }\n",
+                home->offset, slot, home->size, slot, home->size, slot);
+            return;
+        }
         c_text(c, "          XrtManagedStatus status = xrt_inline_value_replace(");
         c_values_replace_arguments(c, value);
         c_format(c,"%s.staged);\n          %s.staged_drop(%s.staged); %s.staged_drop = NULL;\n",slot,slot,slot,slot);
@@ -3331,7 +3008,7 @@ static void c_direct_error_edge(LirC *c, const XrLirInstructionView *v, const ch
     uint32_t value = failed.parameters[0];
     XrLirType type = c_value_type(c, value);
     const XrLirTypeData *data = &c->request->module->types[type - XR_LIR_TYPE_COUNT];
-    bool dispatch = c->view.recovered && c_status_handler(c, v->edges[1].target);
+    bool dispatch = c_status_handler(c, v->edges[1].target);
     c_text(c, "    if (");
     if (dispatch) c_format(c, "%s->status != XRT_STATUS_OK || ", c_exec(c));
     c_format(c, "(%s.kind == XRT_TASK_ERROR && !%s.failure)) {\n", result, result);
@@ -3359,7 +3036,7 @@ static void c_direct_error_edge(LirC *c, const XrLirInstructionView *v, const ch
 static void c_direct_step_result_call_instruction(LirC *c, const XrLirInstructionView *v, uint32_t site) {
     const XrLirModule *module = c->request->module;
     bool invoke = v->op == XR_LIR_INVOKE;
-    bool dispatch = invoke && c->view.recovered && c_status_handler(c, v->edges[1].target);
+    bool dispatch = invoke && c_status_handler(c, v->edges[1].target);
     bool payload_error = invoke && c_direct_payload_error_step(c, v->callee);
     uint32_t produced = invoke ? xr_lir_edge_parameter_offset(v, 0) : 0;
     uint32_t value = v->result;
@@ -3385,7 +3062,11 @@ static void c_direct_step_result_call_instruction(LirC *c, const XrLirInstructio
     bool indirect = v->op == XR_LIR_CALL_INDIRECT;
     bool staged = !indirect && c_step_staged_value(c, module->functions[v->callee - 1].result);
     bool managed = indirect || staged || c_direct_class_result(module, module->functions[v->callee - 1].result);
-    if (managed && value) {
+    if (staged && value && c->homes->values[value].value_home) {
+        c_values_ensure(c, site);
+        c_format(c, "    { %s xrl_staged = {0}; XrlDirectStepResult xrl_immediate = {.staged=&xrl_staged}; ",
+            c_type(c, c_value_type(c, value)));
+    } else if (managed && value) {
         const XrLirValueHome *home = &c->homes->values[value];
         if ((staged ? !home->owner_count : home->owner_count != 1) || home->parameter || home->offset == SIZE_MAX) {
             c_error(c, XR_LIR_C_UNSUPPORTED, "direct managed step result needs writable owners");
@@ -3456,28 +3137,26 @@ static void c_direct_step_result_call_instruction(LirC *c, const XrLirInstructio
 }
 
 static void c_instruction(LirC *c, const XrLirInstructionView *v) {
-    c->leave_edge = 0;
+    c->leave_edge = xr_lir_cancel_point(v->op, v->bits) ? c_failure_status(c) : 0;
     if (!c_request_poll(c))
         return;
     if (v->op == XR_LIR_HOST_ONCE_GATE) {
         uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
         c_values_ensure(c, site);
-        c_runtime_open(c);
+        c_text(c, "    {\n");
         c_format(c, "    XrtManagedHeader *gate = xrt_native_once_gate_new(%u);\n    if (gate) ", site);
         c_frame_home_store(c, c->homes->values[v->result].first_owner);
         c_text(c, "gate);\n");
-        c_runtime_close(c);
+        c_text(c, "    }\n");
         return;
     }
     if (v->op == XR_LIR_PARALLEL_PLAN_LIMIT) {
         uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
-        c_runtime_open(c);
         c_text(c, "    ");
         c_value(c, v->result);
         c_text(c, " = xrt_native_parallel_workers(");
         c_value(c, v->operands[0]);
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
-        c_runtime_close(c);
         return;
     }
     if (xr_lir_parallel_op(v->op)) {
@@ -3508,7 +3187,6 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             }
         }
         /* A batch retires every lane before returning its pending status. */
-        c_runtime_open(c);
         if (map) {
             c_values_ensure(c, source);
             c_frame_home_store(c, c->homes->values[v->result].first_owner);
@@ -3556,11 +3234,10 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             c_text(c, ".environment, ");
         }
         c_format(c, "UINT32_C(%" PRIu32 ")%s);\n", source, map ? ")" : "");
-        c_runtime_close(c);
+        c_status_leave(c, "    ");
         return;
     }
     if (xr_lir_atomic_op(v->op)) { c_atomic_instruction(c, v); return; }
-    if (xr_lir_checked_channel(v->op)) { c_checked_channel(c, v); return; }
     if (v->op == XR_LIR_CHECKED_TASK_AGGREGATE) { c_checked_task_aggregate(c, v); return; }
     if (v->op == XR_LIR_CHECKED_DIRECT_CALL) { c_checked_direct_call(c, v); return; }
     if (xr_lir_checked_sync_call(v->op)) { c_checked_pipe_call(c, v); return; }
@@ -3620,32 +3297,21 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
                 "stored suspending callable with a nullable byte Array result");
             return;
         }
-        /* A String callback has either an owned synchronous status entry
+        /* A String callback has either an owned synchronous entry
          * or a task entry with a checked child result. */
         bool string_indirect = indirect && v->type == XR_LIR_STRING;
-        uint32_t scalar_status = indirect && !string_indirect ? c_failure_status(c) : 0;
         bool compact = c_compact_task(c, c->function.id);
         bool compact_child = !indirect && compact && v->callee == c->function.id;
         const char *scalar_done = indirect ? "xrl_indirect_done" : "xrl_compact_done";
         if (string_indirect) {
             c_text(c, "    if (((const XrlFnEntry *)"); c_value(c,v->operands[0]);
-            c_format(c, ".entry)->%c%" PRIu32 ") {\n        ", c_failure_status(c) ? 'r' : 's',
+            c_format(c, ".entry)->s%" PRIu32 ") {\n        ",
                 c_value_type(c,v->operands[0]));
             c_callable_invocation(c, v, site, false);
             c_format(c, ");\n        goto xrl_string_done%" PRIu32 ";\n    }\n", v->result);
         }
         if ((indirect && !string_indirect) || compact_child) {
             if (c->task_live) ++c->task_pc;
-            /* A weaker signature may carry a synchronous body. Its ready
-             * thunk has no failure channel, so use the status entry before
-             * consulting the step entry of a genuinely suspending body. */
-            if (scalar_status) {
-                c_text(c, "    if (((const XrlFnEntry *)"); c_value(c, v->operands[0]);
-                c_format(c, ".entry)->r%u) {\n        ", c_value_type(c, v->operands[0]));
-                if (v->result) { c_value(c, v->result); c_text(c, " = "); }
-                c_callable_invocation(c, v, site, false);
-                c_format(c, ");\n        goto xrl_callback_done%u;\n    }\n", scalar_status);
-            }
             /* A stored callable reports a pending step beside its value. */
             const char *slow = indirect ? "XRL_STEP_SLOW(got, cold)" : "cold.slow";
             c_text(c, indirect ? "    { XrlColdStep cold; XRL_STEP_ARM(cold);\n      XrlStepValue got = " :
@@ -3672,7 +3338,6 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
                     else c_text(c, "      (void)value;\n");
                 }
                 c_text(c, "    }\n");
-                if (scalar_status) c_format(c, "xrl_callback_done%u: ;\n", scalar_status);
                 return;
             }
             c_format(c, indirect ? "      if (XRL_STEP_EXPECT(!%s, 1)) { " : "      if (!%s) { ", slow);
@@ -3768,7 +3433,6 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         if (v->result && !owner_kind) c_format(c, "    v%" PRIu32 " = dependency.value;\n", v->result);
         if (string_indirect) c_format(c, "xrl_string_done%" PRIu32 ": ;\n", v->result);
         else if (indirect || compact_child) c_format(c, "%s%" PRIu32 ": ;\n", scalar_done, c->task_pc);
-        if (scalar_status) c_format(c, "xrl_callback_done%u: ;\n", scalar_status);
         return;
     }
     /* A step that may fail and returns an owned value reports through its
@@ -3903,11 +3567,6 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (c_record_point(v)) {
         uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
         c_record_instruction(c, v, source);
-        if (xr_lir_internal_class_edit_status(v->op)) {
-            uint32_t status = c_failure_status(c);
-            if (status) c_format(c, "    v%u = %s->status;\n", status, c_exec(c));
-            else c_status_leave(c, "    ");
-        }
         return;
     }
     if (c_sum_point(v)) {
@@ -3921,19 +3580,12 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     if (c_view_point(c, v)) {
         uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
-        c->leave_edge = c_failure_status(c);
-        c_state_begin(c, c->leave_edge);
         c_view_instruction(c, v, source);
-        c_state_end(c);
         return;
     }
     if (c_array_point(c, v) || v->op == XR_LIR_ARRAY_DROP || v->op == XR_LIR_ARRAY_CELL_DROP) {
         uint32_t source = c_array_point(c, v) && c_located(&v->source) ? ++c->location_cursor : 0;
-        bool binding = v->op == XR_LIR_ARRAY_REF_READ || v->op == XR_LIR_ARRAY_REF_WRITE ||
-            v->op == XR_LIR_CELL_NEW || v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE;
-        if (binding) c_state_begin(c, c_failure_status(c));
         c_array_instruction(c, v, source);
-        if (binding) c_state_end(c);
         return;
     }
     if (c_map_point(c, v) || v->op == XR_LIR_MAP_DROP || v->op == XR_LIR_MAP_CELL_DROP) {
@@ -3962,15 +3614,12 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         return;
     }
     if (xr_lir_range_point(c->request->module, v)) {
-        c->leave_edge = c_failure_status(c);
-        c_text(c, "    if (!xrt_range_valid(");
+        c_text(c, "    (void)xrt_range_valid(");
         for (uint32_t p = 0; p < 3; ++p) {
             if (p) c_text(c, ", ");
             c_value(c, v->operands[p]);
         }
-        c_format(c, ", UINT32_C(%" PRIu32 "))) {\n", value_source);
-        c_leave_pending(c, "        ");
-        c_text(c, "    }\n");
+        c_format(c, ", UINT32_C(%" PRIu32 "));\n", value_source);
         return;
     }
     if (xr_lir_string_role(c->request->module, v)) {
@@ -4025,31 +3674,21 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_RUNE_IS_WHITESPACE:
         case XR_LIR_RUNE_FROM_I64: {
             uint32_t location = c_located(&v->source) ? ++c->location_cursor : 0;
-            uint32_t status = c_failure_status(c);
-            if (status) c_format(c, "    v%" PRIu32 " = ", status);
-            else c_text(c, "    if (");
-            c_format(c, "%s(%s, ", v->op == XR_LIR_RUNE_IS_LETTER ? "xrt_native_rune_is_letter" :
+            c_text(c, "    ");
+            c_value(c, v->result);
+            c_format(c, " = %s(%s, ", v->op == XR_LIR_RUNE_IS_LETTER ? "xrt_native_rune_is_letter" :
                 v->op == XR_LIR_RUNE_IS_NUMBER ? "xrt_native_rune_is_number" :
                 v->op == XR_LIR_RUNE_IS_ALPHANUMERIC ? "xrt_native_rune_is_alphanumeric" :
                 v->op == XR_LIR_RUNE_FROM_I64 ?
                 "xrt_native_rune_from_i64" : "xrt_native_rune_is_whitespace", c_exec(c));
             c_value(c, v->operands[0]);
-            c_format(c, ", UINT32_C(%" PRIu32 "), &", location);
-            c_value(c, v->result);
-            if (status) c_text(c, ");\n");
-            else {
-                c_text(c, ") != XRT_STATUS_OK) {\n");
-                c_leave_pending(c, "        ");
-                c_text(c, "    }\n");
-            }
+            c_format(c, ", UINT32_C(%" PRIu32 "));\n", location);
             break;
         }
         case XR_LIR_HOST_PROCESS_EXIT:
-            c->leave_edge = c_failure_status(c);
-            c_text(c, "    (void)xrt_fail_process_exit(xrt_exec_current(), ");
+            c_text(c, "    xrt_fatal_process_exit(xrt_exec_current(), ");
             c_value(c, v->operands[0]);
             c_text(c, ");\n");
-            c_status_leave(c, "    ");
             break;
         case XR_LIR_UNICODE_HAS_PROPERTY:
             c_format(c, "    v%" PRIu32 " = xrt_native_unicode_has_property(", v->result);
@@ -4083,11 +3722,6 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             const bool runtime = callee.kind == XR_LIR_FUNCTION_EXTERNAL && !math_lerp;
             const bool package = callee.kind == XR_LIR_FUNCTION_EXTERNAL &&
                 callee.extern_kind == XR_LIR_EXTERN_PACKAGE_C_I64;
-            /* Only a caller holding the context calls the status signature;
-             * a task step takes the context where a failure edge follows. */
-            const bool step_status = c_step_status_call(c, v) && c_failure_status(c);
-            const bool status_call = (c_status_signature(c, v->callee) && c_exec_form(c, c->function.id) &&
-                !c_task_call_site(c, v)) || step_status;
             if (package) c_text(c, callee.package_blocks ? "xrt_package_call_blocking_i64" : "xrt_package_call_i64");
             else if (math_lerp) c_text(c, "xray_stdlib_math_lerp");
             else if (runtime) {
@@ -4097,10 +3731,8 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
                     return;
                 }
                 c_text(c, name);
-            } else if (status_call) c_format(c, "xrl_f%" PRIu32 "_s(%s%s", v->callee,
-                step_status ? "xrt_exec_current()" : "xrl_exec", v->operand_count ? ", " : "");
-            else c_function_name(c, v->callee);
-            if (!status_call) c_text(c, "(");
+            } else c_function_name(c, v->callee);
+            c_text(c, "(");
             if (runtime && callee.extern_kind == XR_LIR_EXTERN_ASSERT_CONDITION) c_format(c, "%s, ", c_exec(c));
             if (package) c_format(c, "xrp_call_%" PRIu32 ", ", v->callee);
             for (uint32_t a = 0; a < v->operand_count && c->status == XR_LIR_C_OK; ++a) {
@@ -4117,9 +3749,11 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             c_text(c, ");\n");
             c_consumed_arguments_end(c, &callee);
             if (masked) c_text(c, "    xrt_native_task_restore_cleanup_mask(xrl_parent_mask); }\n");
-            if (callee.kind == XR_LIR_FUNCTION_DEFINITION && c_root_driver(c, c->function.id) &&
-                c_root_driver(c, v->callee)) c_root_driven(c, "    ");
-            else if (!c_failure_status(c) && c_pending_call(c, v->callee)) c_status_leave(c, "    ");
+            if (c_call_may_cancel(c, v)) {
+                if (callee.kind == XR_LIR_FUNCTION_DEFINITION && c_root_driver(c, c->function.id) &&
+                    c_root_driver(c, v->callee)) c_root_driven(c, "    ");
+                else if (!c_failure_status(c)) c_status_leave(c, "    ");
+            }
             break;
         }
         case XR_LIR_BR:
@@ -4129,66 +3763,25 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             c_invoke(c,v,value_source);
             break;
         case XR_LIR_ARITHMETIC_PANIC:
-            c_format(c, "    (void)xrt_fail_typed(%s, UINT32_C(%" PRIu64 "), UINT32_C(%" PRIu32 "));\n",
+            c_format(c, "    xrt_fatal_typed(%s, UINT32_C(%" PRIu64 "), UINT32_C(%" PRIu32 "));\n",
                 c_exec(c), v->bits, ++c->location_cursor);
-            c_leave_pending(c, "    ");
             break;
         case XR_LIR_REPLACED_ERROR_LEAVE:
             c_text(c,"    xrt_replaced_error_leave();\n");
             break;
-        case XR_LIR_RECOVERY_SET:
-            c_format(c, "    %s->recovery = xrl_recovery + UINT32_C(%" PRIu64 ");\n", c_exec(c), v->bits);
-            break;
-        /* The cleanup calls of a landing run only for a status that is not
-         * fatal: the pair brackets them. */
+        /* While cancellation unwinds, a fault in a cleanup is a double fault. */
         case XR_LIR_UNWIND_BEGIN:
+            c->unwind_open = true;
             c_format(c, "    if (xrt_unwind_begin(%s)) {\n", c_exec(c));
             break;
         case XR_LIR_UNWIND_END:
+            c->unwind_open = false;
             c_format(c, "    xrt_unwind_end(%s);\n    }\n", c_exec(c));
             break;
-        /* The taken PanicInfo is an owner, received in its frame home. The
-         * panic is taken first: entering the frame needs a context with no
-         * pending failure. */
-        case XR_LIR_PANIC_TAKE: {
-            uint32_t site = v->result && c_located(&v->source) ? ++c->location_cursor : 0;
-            if (!v->result) {
-                c_format(c, "    xrt_panic_discard(%s);\n", c_exec(c));
-            } else if (c->homes && c->homes->values[v->result].owner_count) {
-                c_format(c, "    { XrtManagedHeader *xrl_taken = xrt_panic_take(%s, UINT32_C(%" PRIu32 "));\n", c_exec(c), site);
-                c_text(c, "    if (!xrl_taken) {\n");
-                c_leave_pending(c, "        ");
-                c_text(c, "    }\n");
-                c_values_ensure_receiving(c, site, true);
-                c_frame_home_store(c, c->homes->values[v->result].first_owner);
-                c_text(c, "xrl_taken); }\n");
-            } else {
-                c_format(c, "    v%" PRIu32 " = xrt_panic_take(%s, UINT32_C(%" PRIu32 "));\n", v->result, c_exec(c), site);
-                c_format(c, "    if (!v%" PRIu32 ") {\n", v->result);
-                c_leave_pending(c, "        ");
-                c_text(c, "    }\n");
-            }
-            break;
-        }
         case XR_LIR_PANIC_ERROR: case XR_LIR_UNCAUGHT_ERROR: case XR_LIR_REPLACED_ERROR_ENTER: {
-            /* A landed assertion records its panic and hands the status to
-             * its landing's first parameter. */
-            if (v->op == XR_LIR_PANIC_ERROR && v->edge_count) {
-                XrLirBlockView landing;
-                const XrLirModule *module = c->request->module;
-                xr_lir_block_view(module, (XrLirBlock){module, c->function.id, v->edges[0].target}, &landing);
-                c_format(c, "    v%" PRIu32 " = (uint8_t)xrt_fail_try_assert(%s, &xrl_value_image, xrl_error_metadata%"
-                    PRIu64 ", sizeof(xrl_error_metadata%" PRIu64 "), &", landing.parameters[0], c_exec(c), v->bits, v->bits);
-                c_value(c, v->operands[0]);
-                c_text(c, ", sizeof(");
-                c_value(c, v->operands[0]);
-                c_format(c, "), UINT32_C(%" PRIu32 "));\n", ++c->location_cursor);
-                c_edge(c, &v->edges[0], 1, 0, 1);
-                break;
-            }
             if (v->op == XR_LIR_REPLACED_ERROR_ENTER) c_text(c, "    xrt_replaced_error_enter(");
-            else c_format(c, "    (void)%s(%s, ", v->op == XR_LIR_PANIC_ERROR ?
-                "xrt_fail_try_assert" : "xrt_fail_uncaught_error", c_exec(c));
+            else c_format(c, "    %s(%s, ", v->op == XR_LIR_PANIC_ERROR ?
+                "xrt_fatal_try_assert" : "(void)xrt_fail_uncaught_error", c_exec(c));
             c_format(c,"&xrl_value_image, xrl_error_metadata%" PRIu64 ", sizeof(xrl_error_metadata%" PRIu64
                 "), &",v->bits,v->bits);
             c_value(c,v->operands[0]);
@@ -4198,21 +3791,20 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             if (v->op==XR_LIR_PANIC_ERROR)
                 c_format(c,", UINT32_C(%" PRIu32 ")",++c->location_cursor);
             c_text(c,");\n");
-            if (v->op == XR_LIR_REPLACED_ERROR_ENTER) c_status_leave(c, "    ");
-            else c_leave_pending(c, "    ");
+            if (v->op == XR_LIR_UNCAUGHT_ERROR) c_pending_return(c);
             break;
         }
         case XR_LIR_RETURN_ERROR:
             c_text(c,"    *xrl_error = ");
             c_value(c,v->operands[0]);
             c_text(c, ";\n");
-            c_error_return(c);
+            c_text(c, "    return UINT8_C(1);\n");
             break;
         case XR_LIR_CONDBR:
             c_conditional(c, v);
             break;
         case XR_LIR_RET:
-            if (c->view.error && !c_error_twin(c, c->function.id)) {
+            if (c->view.error) {
                 if (v->operand_count) {
                     c_text(c,"    *xrl_success = ");
                     c_value(c,v->operands[0]);
@@ -4228,42 +3820,11 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             }
             c_text(c, ";\n");
             break;
-        case XR_LIR_FAIL_STATUS: {
-            /* A division or runtime operation writes its own status; a call
-             * reads the context, which only a callee with the status
-             * signature can have set. */
-            const XrLirBlockData *block = &c->request->module->functions[c->function.id - 1].blocks[c->block - 1];
-            /* A drive may leave a pending status even on fallthrough.
-             * Explicit failure jumps go straight to the other edge. */
-            if (c->driven_failure && c->driven_failure == v->result) {
-                c_format(c, "    v%" PRIu32 " = xrt_exec_current()->status;\n", v->result);
-                break;
-            }
-            /* A business error reaches the handler with a clear status.
-             * A task step reads its pending status through its binding. */
-            if (c->instruction == 1) {
-                if (c->view.recovered || c_exec_form(c, c->function.id))
-                    c_format(c, "    v%" PRIu32 " = %s->status;\n", v->result, c_exec(c));
-                else c_format(c, "    v%" PRIu32 " = 0;\n", v->result);
-                break;
-            }
-            const XrLirInstructionView *point = &block->instructions[c->instruction - 2].view;
-            /* A function value's status entry leaves its failure there. */
-            if (point->op == XR_LIR_CALL_INDIRECT) {
-                c_format(c, "    v%" PRIu32 " = %s->status;\n", v->result,
-                    c_exec_form(c, c->function.id) ? "xrl_exec" : "xrt_exec_current()");
-                break;
-            }
-            if (point->op != XR_LIR_CALL) break;
-            if ((c_status_signature(c, point->callee) || c_values_status(c, point->callee)) &&
-                c_exec_form(c, c->function.id) && !c_task_call_site(c, point))
-                c_format(c, "    v%" PRIu32 " = xrl_exec->status;\n", v->result);
-            else if (c_pending_call(c, point->callee))
-                c_format(c, "    v%" PRIu32 " = xrt_exec_current()->status;\n", v->result);
-            else
-                c_format(c, "    v%" PRIu32 " = 0;\n", v->result);
+        case XR_LIR_FAIL_STATUS:
+            /* An Invoke's declared error lives in its output slot. A nonzero
+             * execution status on this edge denotes cancellation. */
+            c_format(c, "    v%" PRIu32 " = xrt_exec_current()->status;\n", v->result);
             break;
-        }
         case XR_LIR_FAIL_BR:
             c_failure_branch(c, v);
             break;
@@ -4282,7 +3843,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             break;
         case XR_LIR_FAIL_RETURN:
             /* A first step can fail before it parks. Return that failure to
-             * the calling step so its recovery edge runs, just as on resume. */
+             * the calling step so its cancellation edge runs, just as on resume. */
             if (c_task_step(c, c->function.id) || c_compact_task(c, c->function.id))
                 c_leave_pending(c, "    ");
             else {
@@ -4363,9 +3924,7 @@ static void c_hosted_entry(LirC *c, XrLirType result) {
     const char *runner = c->state ?
         (c->host_text_result ? "xrt_run_standalone_state_receiving_temp" : "xrt_run_standalone_state") :
         (c->host_text_result ? "xrt_run_standalone_receiving_temp" : "xrt_run_standalone");
-    /* The host's loop outlives the run, so the run starts inside a recovery
-     * boundary and a panic comes back to the host. */
-    c_format(c, "    %s(&xrt_standalone_source_map, xrl_hosted_invoke, &host%s, %s | XRT_EXECUTION_HOST_BOUNDARY, xrt_task_runtime());\n",
+    c_format(c, "    %s(&xrt_standalone_source_map, xrl_hosted_invoke, &host%s, %s, xrt_task_runtime());\n",
         runner, c->state ? ", &xrl_state_spec" : "", c_execution_flags(c));
     if (has_result) c_text(c, "    return host.result;\n");
     c_text(c, "}\n");
@@ -4520,7 +4079,6 @@ static void c_emit(LirC *c, XrLirType root_result) {
         c_text(c, "extern XrtManagedHeader *xrt_native_json_scalar_display_create("
             "const XrtValueImage *, uint32_t, const void *, uint32_t);\n\n");
     c_constructed_types(c);
-    c_pending_calls(c);
     c_values_landing_types(c);
     if (c->step_callables || c->compact_steps) c_step_value_types(c);
     c_task_split_mark(c);
@@ -4690,6 +4248,10 @@ static void c_emit(LirC *c, XrLirType root_result) {
                 c->source = v.source;
                 if (ladder) marks[marked++] = c->length;
                 c_instruction(c, &v);
+                if (c->unwind_transfer) {
+                    c_format(c, "xrl_unwind_next%u_%u: ;\n", c->block, c->instruction);
+                    c->unwind_transfer = false;
+                }
             }
             if (ladder) marks[marked++] = c->length;
             frame_at_exit[b] = c->frame_ready;
@@ -4715,9 +4277,6 @@ static void c_emit(LirC *c, XrLirType root_result) {
             c_pending_return(c);
         }
         c_text(c, "}\n\n");
-        if (c_values_status(c, c->function.id) && !(c->seen[c->function.id - 1] & LIR_C_OWNER_RETURN))
-            c_values_status_entry(c);
-        else if (c_exec_form(c, c->function.id)) c_status_entry(c);
         xr_compile_resources_free(c->task_live); c->task_live = NULL;
         xr_compile_resources_free(c->task_spills); c->task_spills = NULL;
         xr_lir_loop_reads_free(&c->loop_reads);

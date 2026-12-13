@@ -30,7 +30,7 @@ static XrtManagedStatus xr_rbc_state_caches(XrtModuleLayout *layout, XrtModuleSt
 static XR_AINLINE XrtModuleAccess *rbc_published_slot(XrtModuleAccess *accesses,
     XrtModuleState *state, uint32_t slot, uint32_t source) {
     XrtModuleAccess *access = &accesses[(size_t)slot * 2 + 1];
-    if (!access->reference && xrt_module_status(xrt_module_access(state, slot, access), source)) return NULL;
+    if (!access->reference) xrt_module_status(xrt_module_access(state, slot, access), source);
     return access;
 }
 
@@ -110,7 +110,7 @@ static XR_AINLINE XrRbcStatus xr_rbc_state_access(const XrRbcFunction *function,
                 uint32_t read_source = function->source_ids ? function->source_ids[*pc] : 0;
                 ++*pc;
                 if (!xrt_module_reference_ready(published->reference))
-                    return rbc_fail_typed(XR_ERR_MOD_UNINITIALIZED, read_source);
+                    xrt_fatal_typed(xrt_exec_current(), XR_ERR_MOD_UNINITIALIZED, read_source);
                 return xr_rbc_state_read(published,registers,next);
             }
         }
@@ -118,7 +118,7 @@ static XR_AINLINE XrRbcStatus xr_rbc_state_access(const XrRbcFunction *function,
     }
     XrtModuleAccess *access = registers[op == XR_RBC_STATE_READ ? b : a].state_ref;
     if ((uint32_t)access->kind != c) return XR_RBC_INVALID;
-    if (!xrt_module_reference_ready(access->reference)) return rbc_fail_typed(XR_ERR_MOD_UNINITIALIZED, source);
+    if (!xrt_module_reference_ready(access->reference)) xrt_fatal_typed(xrt_exec_current(), XR_ERR_MOD_UNINITIALIZED, source);
     if (op == XR_RBC_STATE_READ) return xr_rbc_state_read(access,registers,word);
     if (!access->is_mutable) return XR_RBC_INVALID;
     if (c == XRT_VALUE_STRING) {
@@ -127,7 +127,7 @@ static XR_AINLINE XrRbcStatus xr_rbc_state_access(const XrRbcFunction *function,
         XrtManagedHeader *borrow;
         memcpy(&borrow,&registers[b].bits,sizeof(borrow));
         { XrtModuleStatus xrl_required = xrt_module_replace(access->reference,&borrow);
-        if (xrl_required != XRT_MANAGED_OK) return rbc_fail_managed(xrl_required, source); }
+        if (xrl_required != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), xrl_required, source); }
     } else if (!rbc_state_scalar_store(access->kind,registers[b].bits,access->payload)) return XR_RBC_INVALID;
     return XR_RBC_OK;
 }
@@ -166,6 +166,6 @@ static XR_NOINLINE XrRbcStatus xr_rbc_state_step(const XrRbcFunction *function,
         }
     }
     { XrtModuleStatus xrl_required = status;
-    if (xrl_required != XRT_MANAGED_OK) return rbc_fail_managed(xrl_required, source); }
+    if (xrl_required != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), xrl_required, source); }
     return XR_RBC_OK;
 }

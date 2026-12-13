@@ -58,18 +58,6 @@ static void c_value_copy_open(LirC *c, uint32_t type) {
     c_format(c, "    { XrtManagedStatus xrl_copy_status = xrl_copy_%" PRIu32 "(", type);
 }
 static void c_value_copy_close(LirC *c, uint32_t source) {
-    /* A copy that is itself a failure point leaves its failure in the status. */
-    const XrLirBlockData *block = &c->request->module->functions[c->function.id - 1].blocks[c->block - 1];
-    const XrLirInstructionView *copy = c->instruction ? &block->instructions[c->instruction - 1].view : NULL;
-    uint32_t status = copy && (copy->op == XR_LIR_VALUE_RETAIN || copy->op == XR_LIR_CLASS_ADOPT ||
-        copy->op == XR_LIR_FUNCTION_BIND || copy->op == XR_LIR_TASK_LOCAL_LOOKUP) ?
-        c_failure_status(c) : 0;
-    if (status) {
-        c_format(c, ");\n      v%" PRIu32 " = 0;\n      if (xrl_copy_status != XRT_MANAGED_OK)", status);
-        c_format(c, " v%" PRIu32 " = (uint8_t)xrt_fail_managed(%s, ", status, c_exec(c));
-        c_format(c, "xrl_copy_status, UINT32_C(%" PRIu32 ")); }\n", source);
-        return;
-    }
     c_text(c, ");\n      if (xrl_copy_status != XRT_MANAGED_OK)");
     c_managed_leave(c, "xrl_copy_status", source);
     c_text(c, "    }\n");
@@ -268,29 +256,25 @@ static void c_frame_entry_helpers(LirC *c) {
         c_text(c, "XRL_FRAME_OUTLINE XrtManagedRoot *xrl_enter_payload(const XrtManagedFrameSpec *spec, "
             "XrtManagedFrame **frame, void **payload, uint32_t source) {\n"
             "    XrtManagedRoot *root = xrt_native_managed_root(source);\n"
-            "    if (!root) return NULL;\n"
             "    XrtManagedStatus status = xrt_managed_frame_enter_payload(root, spec, frame, payload);\n"
             "    if (status != XRT_MANAGED_OK) {\n"
-            "        (void)xrt_fail_managed(xrt_exec_current(), status, source);\n"
-            "        return NULL;\n"
+            "        xrt_fatal_managed(xrt_exec_current(), status, source);\n"
             "    }\n"
             "    return root;\n}\n");
     /* Keep the conditional itself out of large host control-flow graphs when
      * no caller-local adoption or binding preparation is needed. */
     if (c->frame_require_payload_helper)
-        c_text(c, "XRL_FRAME_OUTLINE bool xrl_require_payload(XrtManagedRoot **root, const XrtManagedFrameSpec *spec, "
+        c_text(c, "XRL_FRAME_OUTLINE void xrl_require_payload(XrtManagedRoot **root, const XrtManagedFrameSpec *spec, "
             "XrtManagedFrame **frame, void **payload, uint32_t source) {\n"
             "    if (!*frame) *root = xrl_enter_payload(spec, frame, payload, source);\n"
-            "    return *frame != NULL;\n}\n");
+            "}\n");
     if (c->frame_locations_helper)
         c_text(c, "XRL_FRAME_OUTLINE XrtManagedRoot *xrl_enter_locations(const XrtManagedFrameSpec *spec, "
             "XrtManagedFrameLocations *locations, uint32_t source) {\n"
             "    XrtManagedRoot *root = xrt_native_managed_root(source);\n"
-            "    if (!root) return NULL;\n"
             "    XrtManagedStatus status = xrt_managed_frame_enter_locations(root, spec, locations);\n"
             "    if (status != XRT_MANAGED_OK) {\n"
-            "        (void)xrt_fail_managed(xrt_exec_current(), status, source);\n"
-            "        return NULL;\n"
+            "        xrt_fatal_managed(xrt_exec_current(), status, source);\n"
             "    }\n"
             "    return root;\n}\n");
     c_text(c, "#undef XRL_FRAME_OUTLINE\n");

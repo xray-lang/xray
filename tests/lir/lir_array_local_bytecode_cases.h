@@ -95,37 +95,11 @@ static ArrayForwardFixture array_local_fixture(bool snapshot,bool call) {
     CHECK(status==XR_LIR_OK); return c;
 }
 #if defined(XR_ARRAY_LOCAL_ALLOC_CASES)
-static size_t array_native_allocation_failures(XrRbcProgram *program, uint64_t expected) {
-    XrtBillingOwner *control=NULL; CHECK(xrt_billing_owner_new(NULL,SIZE_MAX,&control)==XRT_MANAGED_OK);
-    /* The retained billing owner stays charged after every payload refunds. */
-    XrtBillingStats base=xrt_billing_owner_stats(control);
-    size_t retained=live_allocations,failures=0;
-    for (size_t allowance=0;;++allowance) {
-        XrRbcExecution *execution=NULL; CHECK(xr_rbc_program_prepare(program,NULL,0,&execution)==XR_RBC_OK);
-        XrtBillingOwner *billing=NULL;
-        CHECK(xrt_native_values_prepare(&execution->values,&billing)==XRT_MANAGED_OK && xrt_billing_owner_retain(billing));
-        xrt_billing_owner_fail_after(billing,allowance);
-        XrRbcOutcome *outcome=xr_rbc_execution_run(execution); CHECK(outcome);
-        CHECK(!execution->stack.values && !execution->state && xrt_value_root_empty(&execution->values));
-        XrRbcStatus status=xr_rbc_outcome_status(outcome); uint64_t bits=0;
-        if (status==XR_RBC_OK) CHECK(xr_rbc_outcome_bits(outcome,&bits) && bits==expected);
-        else { XrXirValueStatus failure; uint32_t source; const XrtLocationOwner *locations;
-            CHECK(status==XR_RBC_VALUE_FAILURE && xr_rbc_outcome_value_failure(outcome,&failure,&source,&locations) &&
-                failure==XR_XIR_VALUE_OOM); ++failures; }
-        xrt_billing_owner_fail_after(billing,SIZE_MAX); xr_rbc_execution_free(&execution); xr_rbc_outcome_free(&outcome);
-        XrtBillingStats after=xrt_billing_owner_stats(billing); CHECK(after.blocks==base.blocks && after.bytes==base.bytes);
-        xrt_billing_owner_drop(billing); CHECK(live_allocations==retained);
-        if (status==XR_RBC_OK) break;
-        CHECK(allowance<SIZE_MAX);
-    }
-    CHECK(failures); xrt_billing_owner_drop(control);
-    return failures;
-}
 XrRbcProgram *rbc_record_push_fixture(unsigned pushes, bool siblings);
 static size_t record_push_failures(unsigned pushes, bool siblings) {
     XrRbcProgram *program = rbc_record_push_fixture(pushes, siblings);
     uint64_t expected = 2 * pushes + (siblings ? 1 : 8);
-    size_t failures = array_native_allocation_failures(program, expected);
+    size_t failures = allocation_sweep("record", 2u * pushes + (unsigned)siblings, program, SIZE_MAX, 0, NULL);
     array_forwarding_run_retired(program, NULL, 0, expected);
     CHECK(!live_allocations);
     return failures;
@@ -137,14 +111,14 @@ static void array_local_allocation_cases(void) {
     ArrayForwardFixture c=array_local_fixture(true,true);
     callable_allocation_failures(c.module,c.function,42,"local Array snapshot and guest call");
     XrRbcProgram *program=array_forwarding_compile(array_local_fixture(true,true));
-    array_native_allocation_failures(program,42); array_forwarding_run_retired(program,NULL,0,42); CHECK(!live_allocations);
+    (void)allocation_sweep("local", 0, program, SIZE_MAX, 0, NULL); array_forwarding_run_retired(program,NULL,0,42); CHECK(!live_allocations);
     /* The first push detaches from the saved record. Later pushes grow an
-     * unshared backing. Every injected failure must refund the whole bill. */
+     * unshared backing. The first successful budget must refund the whole bill. */
     for (unsigned siblings = 0; siblings < 2; ++siblings) {
         size_t small = record_push_failures(32, siblings != 0), large = record_push_failures(128, siblings != 0);
         /* Quadrupling the push count needs two additional capacity doublings. */
         CHECK(large == small + 2);
-        printf("record Array push (%u siblings): %zu/%zu billed allocation failures refunded\n", siblings, small, large);
+        printf("record Array push (%u siblings): %zu/%zu billed failures before success\n", siblings, small, large);
     }
 }
 #endif

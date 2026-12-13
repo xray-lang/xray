@@ -37,6 +37,9 @@ typedef struct XrtOutputFailure {
 typedef struct XrtArithmeticPanic {
     uint32_t code, source_id;
     const char *static_message; /* Process-lifetime text, or the default for code. */
+    int64_t index;
+    uint64_t length;
+    bool has_bounds;
 } XrtArithmeticPanic;
 
 typedef enum XrtHostClockReason {
@@ -78,11 +81,21 @@ typedef struct XrtErrorClassPlans {
     XrtManagedStatus (*read)(const void *, uint32_t, const struct XrtValuePlan **);
     XrtManagedStatus (*sum)(const void *, uint32_t, const struct XrtValuePlan **);
 } XrtErrorClassPlans;
-/* A nonzero source reports a try assertion. The class plan reader is
- * borrowed synchronously from the executing product. */
+/* Both paths borrow the executing product's class plans synchronously. */
 XR_FUNC XrtStatus xrt_fail_typed_error(XrtExec *, const struct XrtValueImage *,
     const uint8_t *metadata, size_t metadata_size, const void *error, size_t error_size,
+    const XrtErrorClassPlans *);
+XR_FUNC XR_NORET void xrt_fatal_typed_try_assert(XrtExec *, const struct XrtValueImage *,
+    const uint8_t *metadata, size_t metadata_size, const void *error, size_t error_size,
     uint32_t source, const XrtErrorClassPlans *);
+/* Borrow the VM plans while copying the selected enum into an owned Error. */
+XR_FUNC XrtManagedHeader *xrt_error_snapshot(const struct XrtValueImage *image,
+    const uint8_t *metadata, size_t metadata_size, const void *error, size_t error_size,
+    uint32_t source, const XrtErrorClassPlans *plans);
+/* The incoming bytes, class-plan reader and metadata may retire on return. */
+XR_FUNC XrtStatus xrt_fail_worker_error(XrtExec *, const struct XrtValueImage *,
+    const uint8_t *metadata, size_t metadata_size, const void *error, size_t error_size,
+    const XrtErrorClassPlans *);
 XR_FUNC void xrt_execution_replaced_error_enter(const struct XrtValueImage *,
     const uint8_t *metadata, size_t metadata_size, const void *error, size_t error_size, const XrtErrorClassPlans *);
 XR_FUNC XrtStatus xrt_fail_replace_typed_error(XrtExec *, const struct XrtValueImage *,
@@ -160,9 +173,6 @@ typedef struct XrtExecutionFailure {
     /* A double fault keeps the original kind with detail above. It takes the
      * cleanup cause inline, even when both failures are out of memory. */
     XrtExecutionFailureKind original_kind;
-    /* The last handle retired without observing the panic. Keep the
-     * diagnostic, but no guest handler owns this execution failure. */
-    bool unobserved;
     struct {
         uint32_t temp_source;
         XrtExecutionFailureKind kind;
@@ -170,18 +180,16 @@ typedef struct XrtExecutionFailure {
         XrtErrorSnapshot *replaced;
     } cleanup;
 } XrtExecutionFailure;
-/* The language status a failure record carries: panics are catchable,
- * cancellation unwinds, and physical, host and boundary failures are fatal. */
-XR_FUNC XrtStatus xrt_failure_status(const XrtExecutionFailure *);
-/* Move a failure into the context's record and set its status. The context
- * holds no pending failure. Cold, allocates nothing and never jumps. A panic
- * in a context outside every recovery boundary does not return: it is
- * reported where it happens and the process ends. */
+/* Only a declared error or cancellation can occupy the pending status slot. */
 XR_FUNC XrtStatus xrt_fail_publish(XrtExec *, XrtExecutionFailure owned);
-XR_FUNC XrtStatus xrt_fail_unobserved(XrtExec *);
-XR_FUNC XrtStatus xrt_fail_value(XrtExec *, XrtValueFailure);
-static inline XrtStatus xrt_fail_status(XrtExec *exec, XrXirValueStatus status, uint32_t source_id) {
-    return xrt_fail_value(exec, (XrtValueFailure){.status=status,.source_id=source_id});
+XR_FUNC XR_NORET void xrt_fatal_value(XrtExec *, XrtValueFailure);
+static XR_NORET inline void xrt_fatal_status(XrtExec *exec, XrXirValueStatus status, uint32_t source_id) {
+    xrt_fatal_value(exec, (XrtValueFailure){.status=status,.source_id=source_id});
+}
+/* A cancellation may also carry a scope or a directory cleanup witness. */
+XR_FUNC XrtStatus xrt_fail_cancel_value(XrtExec *, XrtValueFailure);
+static inline XrtStatus xrt_fail_cancel(XrtExec *exec, uint32_t source_id) {
+    return xrt_fail_cancel_value(exec, (XrtValueFailure){.status=XR_XIR_VALUE_CANCELLED,.source_id=source_id});
 }
 /* A message failure owns one fixed String and a typed error owns its
  * snapshot independently of execution retirement. Clear the owner before
@@ -190,6 +198,7 @@ XR_FUNC void xrt_execution_failure_drop(XrtExecutionFailure *);
 XR_FUNC bool xrt_execution_failure_copy(const XrtExecutionFailure *, XrtExecutionFailure *empty);
 XR_FUNC bool xrt_execution_failure_sendable(const XrtExecutionFailure *);
 XR_FUNC XrtManagedStatus xrt_execution_failure_publish(const XrtExecutionFailure *, XrtBillingOwner *, bool parallel);
+XR_FUNC XrtManagedStatus xrt_error_owners(const XrtExecutionFailure *, XrtManagedOwnerVisitor, void *);
 XR_FUNC XrtManagedStatus xrt_execution_failure_thaw(XrtExecutionFailure *);
 /* Move the context's pending failure into empty and clear its status, for a
  * receiver that replaces or handles it. */
@@ -199,14 +208,8 @@ XR_FUNC XrtStatus xrt_fail_rethrow_take(XrtExec *, XrtExecutionFailure *owned);
 /* A completed batch transfers any worker failure to the submitting
  * execution. Only a successful batch can publish its result. */
 XR_FUNC bool xrt_execution_batch_end(XrtManagedStatus status, XrtExecutionFailure *failure, uint32_t source);
-XR_FUNC XrtStatus xrt_fail_cleanup_take(XrtExecutionFailure *original, XrtExecutionFailure *cleanup);
-XR_FUNC XrtStatus xrt_execution_pipe_cleanup_failure(XrXirValueStatus, uint32_t source_id);
+XR_FUNC XR_NORET void xrt_fatal_cleanup_take(XrtExecutionFailure *original, XrtExecutionFailure *cleanup);
 XR_FUNC bool xrt_execution_take_pipe_failure(XrtExecutionFailure *);
-static inline bool xrt_execution_failure_is_fatal(const XrtExecutionFailure *failure) {
-    return failure->kind == XRT_FAILURE_CLEANUP_DOUBLE || failure->kind == XRT_FAILURE_TEMP;
-}
-/* Task-local failure receiver. It shares the current execution's values and source
- * map; its recovery target expires when this synchronous step returns. */
 /* The root of the current run names a caller-owned value it may write
  * into. Once every task has finished, the runner replaces each immortal
  * object of this execution reachable from it with an ordinary copy. */
@@ -218,7 +221,6 @@ XR_FUNC bool xrt_execution_task_guard(XrtSynchronousRoot, void *context, XrtExec
 /* Runs code whose failures an interpreter lands itself. A failure returns
  * false with the current execution still holding it and every other part of
  * its state, recovery count and unwinds included, as the code left it. */
-XR_FUNC bool xrt_execution_recover(XrtSynchronousRoot, void *context);
 /* Borrow the caller's current frame chain across one guarded synchronous call.
  * A failed call retires only its child frames. The value root and caller
  * frames stay owned by the caller until the boundary has been finished. */
@@ -247,11 +249,12 @@ XR_FUNC void xrt_execution_loop(XrtSynchronousRoot body, XrtExecutionCaught caug
     XrtExecutionFailure *failure);
 XR_FUNC bool xrt_temp_failure_take(XrtTempFailure *received, XrtTempFailure *empty);
 /* Report a typed panic with optional process-lifetime text, without allocation. */
-XR_FUNC XrtStatus xrt_fail_static(XrtExec *, uint32_t code, const char *message, uint32_t source_id);
+XR_FUNC XR_NORET void xrt_fatal_index(XrtExec *, uint32_t source_id, int64_t index, uint64_t length);
+XR_FUNC XR_NORET void xrt_fatal_static(XrtExec *, uint32_t code, const char *message, uint32_t source_id);
 /* Consume an independently owned fixed String, publish it to preowned failure
  * storage, then return the failure status. Duplicate-key code 434 and
  * assertion code 445 are admitted. Transfer allocates and looks up no owner. */
-XR_FUNC XrtStatus xrt_fail_message_take(XrtExec *, XrtManagedHeader **owned, uint32_t code, uint32_t source_id);
+XR_FUNC XR_NORET void xrt_fatal_message_take(XrtExec *, XrtManagedHeader **owned, uint32_t code, uint32_t source_id);
 
 typedef enum XrtExecutionStatus {
     XRT_EXECUTION_COMPLETED,
@@ -332,14 +335,16 @@ typedef struct XrtTestRetirementHook {
     XrtSynchronousRoot retiring;
     void *context;
 } XrtTestRetirementHook;
-typedef struct XrtTestActionBudget {
+typedef struct XrtTestActionOptions {
     uint32_t milliseconds, source_id;
-} XrtTestActionBudget;
+    const char *name;
+    size_t name_length;
+} XrtTestActionOptions;
 /* A nonzero budget applies to the action between entry and ordinary return.
  * This private entry has no deadline wakeup for a suspended continuation. */
 XR_FUNC XrtExecutionStatus xrt_run_embedded_test_action(const XrtLocationOwner *, XrtExecutionFailure *,
     XrtSynchronousRoot, void *context, XrtValueRoot *, XrtMetadataCloser,
-    const XrtTestRetirementHook *, const XrtHostExecutionControl *, XrtTestActionBudget);
+    const XrtTestRetirementHook *, const XrtHostExecutionControl *, XrtTestActionOptions);
 XR_FUNC XrtExecutionStatus xrt_test_session_run_native_with_retirement_hook(XrtTestSession *, uint32_t,
     const XrtTestRetirementHook *, XrtExecutionFailure *);
 /* The initialized receiver is separate from ordinary failure storage. It must
@@ -361,10 +366,10 @@ XR_FUNC XrtStatus xrt_execution_link_result(XrtExec *, const XrtManagedHeader *p
     uint32_t source_id, XrtManagedHeader **empty);
 XR_FUNC XrtStatus xrt_execution_temp_path(XrtExec *, const XrtManagedHeader *root, bool directory,
     const XrtBoundClass *path, bool task_masked, uint32_t source_id, XrtManagedHeader **empty);
-XR_FUNC XrtStatus xrt_fail_temp_take(XrtExec *, XrtTempFailure *owned);
+XR_FUNC XR_NORET void xrt_fatal_temp_take(XrtExec *, XrtTempFailure *owned);
 
 // I/O helpers have already restored their OS state before this transfer.
-XR_FUNC XrtStatus xrt_fail_output(XrtExec *, XrtIoResult failure, XrtOutputOperation operation, uint32_t source_id);
+XR_FUNC XR_NORET void xrt_fatal_output(XrtExec *, XrtIoResult failure, XrtOutputOperation operation, uint32_t source_id);
 /* A parallel host may serialize stdout records on this thread. The context
  * must remain live until the binding is cleared. The guard is always released
  * before publishing a write failure into the execution boundary. */
@@ -395,10 +400,11 @@ XR_FUNC bool xrt_execution_loan_run(const XrtExecutionLoan *, struct XrtManagedR
  * only the execution's billing owner and source locations. */
 XR_FUNC bool xrt_execution_atomic_step(XrtValueRoot *, XrtBillingOwner *, const XrtSourceMap *,
     XrtSynchronousRoot, void *context, XrtExecutionFailure *failure);
+XR_FUNC XR_NORET void xrt_physical_exit(const XrtSourceMap *, XrtExecutionFailure failure);
 XR_FUNC XR_NORET void xrt_output_exit(const XrtSourceMap *map, XrtIoResult failure,
     XrtOutputOperation operation, uint32_t source_id);
 /* The monotonic clock a timer needs could not be read. */
-XR_FUNC XrtStatus xrt_fail_timer_clock(XrtExec *, uint32_t source_id);
+XR_FUNC XR_NORET void xrt_fatal_timer_clock(XrtExec *, uint32_t source_id);
 XR_FUNC void xrt_execution_cleanup_failure_report(const XrtLocationOwner *, const XrtExecutionFailure *);
 XR_FUNC XR_NORET void xrt_clock_exit(const XrtSourceMap *map, XrtHostClockFailure failure);
 XR_FUNC void xrt_value_failure_report(XrXirValueStatus, const XrtSourceLocation *);
@@ -461,7 +467,7 @@ XR_FUNC bool xrt_uncaught_error_report(const XrtErrorSnapshot *);
 XR_FUNC const XrtSourceLocation *xrt_execution_location(uint32_t source_id);
 /* Ends the current execution with the report, which the failure owns. A
  * deadlock is fatal: no panic handler takes it. */
-XR_FUNC XrtStatus xrt_fail_deadlock_take(XrtExec *, XrtDeadlockReport **owned);
+XR_FUNC XR_NORET void xrt_fatal_deadlock_take(XrtExec *, XrtDeadlockReport **owned);
 XR_FUNC bool xrt_deadlock_format(const XrtDeadlockReport *, const struct XrValueFormatSink *);
 XR_FUNC bool xrt_deadlock_report(const XrtDeadlockReport *);
 XR_FUNC bool xrt_alive_format(const XrtAliveReport *, const struct XrValueFormatSink *);

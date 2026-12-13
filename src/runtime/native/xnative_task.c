@@ -283,10 +283,6 @@ static XrtManagedStatus submit_record(XrtScheduler *s, TaskStart start, const in
     TaskEntryKind kind=start.worker ? TASK_ENTRY_WORKER : start.owned ? TASK_ENTRY_OWNED :
         start.native ? TASK_ENTRY_NATIVE : start.leaf ? TASK_ENTRY_LEAF : TASK_ENTRY_NONE;
     bool event = kind==TASK_ENTRY_NONE;
-    /* A task made inside a recovery boundary starts inside one of its own.
-     * A host thread outside every execution is such a boundary. */
-    const XrtExec *creator=xrt_exec_current();
-    t->recovery=!creator || creator->recovery ? 1u : 0u;
     t->scheduler=s;
     t->id=atomic_fetch_add_explicit(&s->last_id,1u,memory_order_relaxed)+1u;
     atomic_store_explicit(&t->owners,1u,memory_order_relaxed);
@@ -471,71 +467,40 @@ static void report_task_source(const XrtScheduler *s, uint32_t source, const cha
 static void sched_halt_update(XrtScheduler *);
 static bool sched_halted(const XrtScheduler *);
 static void drain_foreign_task_owners(XrtScheduler *);
-/* An unobserved panic belongs to the root execution. Hold its original
- * failure until a safe scheduler boundary, outside any worker landing pad. */
+/* Only completed business errors can be observed after the task exits. */
 static void report_unobserved(XrtScheduler *s,XrtTask *t) {
     if (t->state!=TASK_DONE || t->observed) return;
     XrtTaskResult r=t->step.result;
-    if (r.kind!=XRT_TASK_PANIC && r.kind!=XRT_TASK_ERROR) return;
+    if (r.kind!=XRT_TASK_ERROR) return;
     t->observed=true;
     char message[144];
-    const char *kind=r.kind==XRT_TASK_PANIC ? "Panic" : "Error";
     int length;
     if (t->name_length) {
-        length=snprintf(message,sizeof(message),"[Unobserved %s] task #%" PRIu32 " (",kind,t->id);
+        length=snprintf(message,sizeof(message),"[Unobserved Error] task #%" PRIu32 " (",t->id);
         if (length>0 && (size_t)length<sizeof(message)) (void)xrt_io_write(2,message,(size_t)length);
         xrt_diagnostic_write_escaped(t->name,t->name_length);
         length=snprintf(message,sizeof(message),"), result %" PRId64,r.value);
-    } else length=snprintf(message,sizeof(message),"[Unobserved %s] task #%" PRIu32
-        ", worker %" PRIu32 ", result %" PRId64,kind,t->id,t->worker_id,r.value);
+    } else length=snprintf(message,sizeof(message),"[Unobserved Error] task #%" PRIu32
+        ", worker %" PRIu32 ", result %" PRId64,t->id,t->worker_id,r.value);
     if (length>0 && (size_t)length<sizeof(message)) (void)xrt_io_write(2,message,(size_t)length);
     report_task_source(s,t->source_id," at ");
-    if (t->name_length && r.kind == XRT_TASK_PANIC) report_task_source(s,r.source_id,"\n    panic at ");
     (void)xrt_io_write(2,"\n",1);
-    if (r.kind==XRT_TASK_PANIC && !s->unobserved) {
-        /* The root takes the failure over; this may revive a task whose last
-         * reference is being dropped, which xrt_sched_unpin rechecks. */
-        atomic_fetch_add_explicit(&t->refs,1u,memory_order_relaxed);
-        s->unobserved=t;
-        /* A root continuation holds the root's execution: it comes back to
-         * the entry thread first, and the tasks halt once it has. */
-        if (atomic_load_explicit(&s->root_task,memory_order_relaxed))
-            atomic_store_explicit(&s->root_recall,true,memory_order_seq_cst);
-        sched_halt_update(s);
-        xrt_sched_wake_root(s);
-    }
 }
-XR_FUNCDEF XrtStatus xrt_sched_unobserved_fail(XrtExec *exec, XrtScheduler *s) {
-    /* The halt flag follows the unobserved failure. A failure this thread
-     * recorded is visible to it; one recorded elsewhere is taken at a
-     * later boundary. */
-    if (!s) return XRT_STATUS_OK;
-    bool queued = atomic_load_explicit(&s->foreign_owner_releases, memory_order_acquire) && xrt_execution_root_driver(s);
-    if ((!queued && !sched_halted(s)) || xrt_task_dispatch_driving(s) || xrt_execution_tasks() != s)
-        return XRT_STATUS_OK;
-    if (queued) drain_foreign_task_owners(s);
-    if (!sched_halted(s)) return XRT_STATUS_OK;
-    xrt_sched_lock(s);
-    XrtTask *failure=s->unobserved;
-    s->unobserved=NULL;
-    if (failure) sched_halt_update(s);
-    xrt_sched_unlock(s);
-    if (!failure) return XRT_STATUS_OK;
-    /* report_unobserved held the task until the root could copy its
-     * failure. Physical failures and double faults retain their status. */
-    XrtStatus status=xrt_task_result_fail(exec,failure->step.result,failure->source_id);
-    xrt_sched_unpin(s,failure);
-    return status == XRT_STATUS_PANIC ? xrt_fail_unobserved(exec) : status;
+
+XR_FUNCDEF void xrt_sched_drain_releases(XrtScheduler *s) {
+    if (s && atomic_load_explicit(&s->foreign_owner_releases, memory_order_acquire) &&
+        xrt_execution_root_driver(s) && !xrt_task_dispatch_driving(s) && xrt_execution_tasks() == s)
+        drain_foreign_task_owners(s);
 }
 static void report_live(XrtScheduler *s, XrtTask *t, void *context) {
     (void)context;
     report_unobserved(s,t);
 }
-XR_FUNCDEF XrtStatus xrt_sched_report_shutdown(XrtExec *exec, XrtScheduler *s) {
+XR_FUNCDEF void xrt_sched_report_shutdown(XrtScheduler *s) {
     xrt_sched_lock(s);
     live_each(s,report_live,NULL);
     xrt_sched_unlock(s);
-    return xrt_sched_unobserved_fail(exec,s);
+    xrt_sched_drain_releases(s);
 }
 
 /* Deadlock reports are taken under the scheduler lock while the execution
@@ -613,9 +578,10 @@ XR_FUNC XrtStatus xrt_sched_require_finished(XrtExec *exec, XrtScheduler *s) {
     live_each(s, deadlock_any, &waiting);
     if (waiting) deadlock_take(s, NULL, false, true);
     xrt_sched_unlock(s);
-    return waiting ? xrt_sched_fail_deadlock(exec, s, 0) : XRT_STATUS_OK;
+    if (waiting) xrt_sched_fatal_deadlock(exec, s, 0);
+    return XRT_STATUS_OK;
 }
-XR_FUNC XrtStatus xrt_sched_fail_deadlock(XrtExec *exec, XrtScheduler *s, uint32_t source) {
+XR_FUNC XR_NORET void xrt_sched_fatal_deadlock(XrtExec *exec, XrtScheduler *s, uint32_t source) {
     XrtDeadlockReport *report = NULL;
     if (s && s->core) {
         xrt_sched_lock(s);
@@ -623,11 +589,11 @@ XR_FUNC XrtStatus xrt_sched_fail_deadlock(XrtExec *exec, XrtScheduler *s, uint32
         s->deadlock = NULL;
         xrt_sched_unlock(s);
     }
-    if (!report) return xrt_fail_managed(exec, XRT_MANAGED_OOM, source);
+    if (!report) xrt_fatal_managed(exec, XRT_MANAGED_OOM, source);
     /* A wait outside any task step learns its place only from its caller. */
     if (report->listed && report->tasks[0].top_level && !report->tasks[0].at)
         report->tasks[0].at = xrt_execution_location(source);
-    return xrt_fail_deadlock_take(exec, &report);
+    xrt_fatal_deadlock_take(exec, &report);
 }
 /* Adds one to a count that the caller's own reference keeps above zero. */
 static XrtManagedStatus count_retain(_Atomic(uint32_t) *count) {
@@ -650,21 +616,17 @@ static bool count_release(_Atomic(uint32_t) *count, XrtManagedStatus *status) {
 XR_FUNC XrtManagedStatus xrt_sched_pin(XrtTask *t) {
     return count_retain(&t->refs);
 }
-/* The last reference retires the task, on whichever thread drops it. A
- * failure nobody observed is reported first under the scheduler lock, where
- * the root may take the task over, so that path decides again there. */
+/* The thread retiring the task reports its unobserved error under the lock. */
 XR_FUNC void xrt_sched_unpin(XrtScheduler *s,XrtTask *t) {
     XrtManagedStatus status;
     bool last=count_release(&t->refs,&status);
     XR_CHECK(status==XRT_MANAGED_OK, "a task reference is dropped once");
     if (!last) return;
     XrtTaskResultKind kind=t->entered ? t->step.result.kind : XRT_TASK_VALUE;
-    if (kind==XRT_TASK_PANIC || kind==XRT_TASK_ERROR) {
+    if (kind==XRT_TASK_ERROR) {
         xrt_sched_lock(s);
         report_unobserved(s,t);
-        bool kept=atomic_load_explicit(&t->refs,memory_order_relaxed)!=0;
         xrt_sched_unlock(s);
-        if (kept) return;
     }
     record_clear(s,t);
     record_put(s,t);
@@ -838,8 +800,6 @@ XRAY_API void xrt_native_task_local_owners_drop(XrtTaskLocalOwners *owners) {
     xrt_sched_local_owners_drop(xrt_execution_tasks(), *owners);
     local_task_owners_reset(owners);
 }
-/* Releasing only retires ownership; a failure it leaves unobserved is taken
- * by xrt_sched_unobserved_fail at the caller's next failure edge. */
 XR_FUNC XrtManagedStatus xrt_sched_release(XrtScheduler *s, XrtTaskHandle id) {
     return release_owner(s,id);
 }
@@ -1194,10 +1154,69 @@ XR_FUNC void xrt_sched_close_wait(XrtScheduler *s,XrtTaskHandle id) {
         (void)xrt_sched_resolve(s,id,(XrtTaskResult){.kind=XRT_TASK_CANCELLED});
     xrt_sched_unlock(s);
 }
+/* The result owns its value plan and walks the active variant when shared
+ * across schedulers' worker threads or retired. The image key is compared
+ * only while the task is live. Dropping the box needs no worker frame. */
+typedef struct XrtTaskAggregate {
+    XrtManagedHeader header;
+    const XrtValueImage *image;
+    uint32_t type;
+} XrtTaskAggregate;
+
+static bool task_plan_retain(void *plan) { return xrt_value_plan_retain(plan); }
+static void task_plan_drop(void *plan) { xrt_value_plan_drop(plan); }
+static void task_aggregate_drop(XrtManagedHeader *owner, void *plan) {
+    xrt_value_drop(plan, (XrtTaskAggregate *)owner + 1);
+}
+static XrtManagedStatus task_aggregate_owners(XrtManagedHeader *owner, void *plan,
+    XrtManagedOwnerVisitor visit, void *context) {
+    return xrt_value_owners_traverse(plan, (XrtTaskAggregate *)owner + 1, visit, context);
+}
+static const XrtValuePlan *task_aggregate_plan(const XrtManagedHeader *owner) {
+    const XrtRuntimeTypeSpec *spec = owner ?
+        xrt_managed_producer_spec(owner, task_plan_retain, task_plan_drop) : NULL;
+    return spec && spec->drop_payload == task_aggregate_drop ? spec->code.context : NULL;
+}
+XR_FUNC XrtManagedStatus xrt_task_aggregate_create(const XrtValueImage *image, uint32_t type,
+    const XrtValuePlan *plan, void *value, bool take, XrtManagedHeader **empty) {
+    XrtValuePlanSpec shape;
+    if (!value || !empty || *empty || !xrt_task_aggregate_shape(image, type, NULL) ||
+        xrt_value_plan_view(plan, &shape) != XRT_MANAGED_OK || shape.kind != XRT_VALUE_SUM ||
+        !shape.dynamic_owners || shape.size != image->types[type - 1].size ||
+        shape.alignment != image->types[type - 1].alignment || shape.alignment > _Alignof(XrtTaskAggregate))
+        return XRT_MANAGED_ARGUMENT;
+    if (shape.size > SIZE_MAX - sizeof(XrtTaskAggregate)) return XRT_MANAGED_OVERFLOW;
+    XrtBillingOwner *billing = NULL;
+    XrtManagedStatus status = xrt_native_values_prepare(xrt_value_root_active(), &billing);
+    XrtRuntimeTypeSpec physical = {.fixed_size=sizeof(XrtTaskAggregate) + shape.size,
+        .alignment=_Alignof(XrtTaskAggregate), .capacity_offset=SIZE_MAX, .drop_payload=task_aggregate_drop,
+        .code={(void *)plan, task_plan_retain, task_plan_drop}};
+    XrtRuntimeTypePlan *layout = NULL;
+    XrtManagedOps *ops = NULL;
+    if (status == XRT_MANAGED_OK)
+        status = xrt_runtime_type_plan_new_dynamic(billing, &physical, task_aggregate_owners, &layout);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_ops_bind(billing, layout, &ops);
+    xrt_runtime_type_plan_drop(layout);
+    XrtManagedPending pending = {0};
+    if (status == XRT_MANAGED_OK) status = xrt_managed_prepare(ops, physical.fixed_size, &pending);
+    xrt_managed_ops_drop(ops);
+    if (status == XRT_MANAGED_OK) {
+        XrtTaskAggregate *box = (XrtTaskAggregate *)pending.value;
+        box->image = image;
+        box->type = type;
+        status = take ? xrt_value_move_empty(plan, value, box + 1) : xrt_value_copy_empty(plan, value, box + 1);
+    }
+    if (status == XRT_MANAGED_OK) status = xrt_managed_commit(&pending, empty);
+    xrt_managed_abort(&pending);
+    return status;
+}
+
 XR_UNUSED static bool task_result_shape(const XrtTaskResult *result) {
-    if ((unsigned)result->kind > XRT_TASK_NULLABLE_EXEC_RESULT) return false;
+    if ((unsigned)result->kind > XRT_TASK_AGGREGATE) return false;
     if (!xrt_task_managed_kind(result->kind)) return true;
     if (result->failure) return false;
+    if (result->kind == XRT_TASK_AGGREGATE)
+        return task_aggregate_plan(result->managed) != NULL;
     if (result->kind == XRT_TASK_NULLABLE_ARRAY_U8)
         return !result->managed || xrt_backing_array_matches(result->managed, XRT_BACKING_ARRAY_U8);
     if (result->kind == XRT_TASK_NULLABLE_CAPTURE)
@@ -1207,25 +1226,9 @@ XR_UNUSED static bool task_result_shape(const XrtTaskResult *result) {
     return result->managed != NULL;
 }
 
-/* The failure of a task whose record has no memory left to keep its own:
- * immutable and shared, it owns nothing and is never dropped. */
-static const XrtExecutionFailure task_memory_failure={.kind=XRT_FAILURE_VALUE,
-    .detail.value={.status=XR_XIR_VALUE_OOM}};
-/* What a failed outcome becomes when the record cannot keep its failure: a
- * cancellation stays one, from the same scope, without its failure, and any
- * other failure is out of memory at the same source. */
-static XrtTaskResult failure_unkept(XrtTaskResult kept) {
-    if (kept.kind==XRT_TASK_CANCELLED)
-        return (XrtTaskResult){.kind=XRT_TASK_CANCELLED,.source_id=kept.source_id,.cancel_scope=kept.cancel_scope};
-    return (XrtTaskResult){.kind=XRT_TASK_PANIC,.source_id=kept.source_id,.failure=&task_memory_failure};
-}
-/* The allocation-free OOM record is shared and therefore has no location.
- * Restore the task's own source in the destination of every owning copy,
- * before it can escape into another task, promise, snapshot or the caller. */
-static bool task_failure_copy(const XrtTaskResult *result, XrtExecutionFailure *empty) {
-    if (!xrt_execution_failure_copy(result->failure,empty)) return false;
-    if (result->failure == &task_memory_failure) empty->detail.value.source_id = result->source_id;
-    return true;
+static XR_NORET void task_managed_fatal(const XrtScheduler *s, XrtManagedStatus status, uint32_t source) {
+    xrt_physical_exit(s->sources, (XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,
+        .detail.value={.status=xrt_managed_value_status(status), .source_id=source}});
 }
 
 static XrtManagedStatus promise_copy_result(XrtScheduler *s, XrtTask *t, XrtTaskResult *result) {
@@ -1234,22 +1237,12 @@ static XrtManagedStatus promise_copy_result(XrtScheduler *s, XrtTask *t, XrtTask
     if (result->failure) {
         XrtTaskCold *cold=task_cold_existing(t);
         XR_CHECK(cold, "a promise keeps its cold block from its creation");
-        if (!task_failure_copy(result,&cold->failure)) return XRT_MANAGED_REFCOUNT;
+        if (!xrt_execution_failure_copy(result->failure,&cold->failure)) return XRT_MANAGED_REFCOUNT;
         result->failure = &cold->failure;
     }
     if (xrt_task_managed_kind(result->kind) && result->managed &&
         !xrt_managed_retain(result->managed)) return XRT_MANAGED_REFCOUNT;
     return XRT_MANAGED_OK;
-}
-/* Under the lock: a promise whose outcome could not be made fails with the
- * status instead. */
-static XrtTaskResult promise_failure(XrtScheduler *s, XrtTask *promise, XrtManagedStatus status, uint32_t source) {
-    (void)s;
-    XrtTaskCold *cold=task_cold_existing(promise);
-    XR_CHECK(cold, "a promise keeps its cold block from its creation");
-    cold->failure=(XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,
-        .detail.value={.status=xrt_managed_value_status(status),.source_id=source}};
-    return xrt_task_failure_result(&cold->failure);
 }
 static XrtManagedStatus task_result_publish(const XrtScheduler *s, const XrtTaskResult *result) {
     if (result->failure)
@@ -1290,28 +1283,32 @@ static void task_failure_snapshot_drop(XrtManagedHeader *owner, void *context) {
     (void)context;
     xrt_execution_failure_drop(&((XrtTaskFailureSnapshot *)owner)->failure);
 }
-/* Messages and displaced error fields can be immortal execution literals. */
-static XrtManagedStatus task_failure_snapshot_thaw(XrtManagedHeader *owner, void *context) {
-    (void)context;
-    return xrt_execution_failure_thaw(&((XrtTaskFailureSnapshot *)owner)->failure);
+/* Publication and thaw walk the same selected owners. A fieldless
+ * scheduler result can carry its ordinal directly without an error object. */
+static XrtManagedStatus task_failure_snapshot_owners(XrtManagedHeader *owner, void *unused,
+    XrtManagedOwnerVisitor visit, void *context) {
+    (void)unused;
+    const XrtTaskResult *result = &((XrtTaskFailureSnapshot *)owner)->result;
+    return result->failure ? xrt_error_owners(result->failure, visit, context) : XRT_MANAGED_OK;
 }
 static const XrtRuntimeTypeSpec task_failure_snapshot_type = {
     .fixed_size=sizeof(XrtTaskFailureSnapshot), .alignment=_Alignof(XrtTaskFailureSnapshot),
-    .capacity_offset=SIZE_MAX, .drop_payload=task_failure_snapshot_drop, .thaw_payload=task_failure_snapshot_thaw
+    .capacity_offset=SIZE_MAX, .drop_payload=task_failure_snapshot_drop
 };
 XR_FUNC const XrtTaskResult *xrt_task_failure_snapshot_borrow(const XrtManagedHeader *owner) {
     return xrt_managed_layout_matches_static(owner, &task_failure_snapshot_type) ?
         &((const XrtTaskFailureSnapshot *)owner)->result : NULL;
 }
 XR_FUNC XrtManagedStatus xrt_failure_snapshot(XrtValueRoot *root, XrtTaskResult result, XrtManagedHeader **empty) {
-    XRT_PROVEN(empty && !*empty && (result.kind == XRT_TASK_ERROR || result.kind == XRT_TASK_PANIC),
-        "a failure snapshot copies an error or panic into an empty output");
+    XRT_PROVEN(empty && !*empty && result.kind == XRT_TASK_ERROR,
+        "a failure snapshot copies a business error into an empty output");
     XrtManagedPending pending = {0};
-    XrtManagedStatus status = xrt_native_failure_prepare(root, &task_failure_snapshot_type, &pending);
+    XrtManagedStatus status = xrt_native_failure_prepare(root, &task_failure_snapshot_type,
+        task_failure_snapshot_owners, &pending);
     if (status != XRT_MANAGED_OK) return status;
     XrtTaskFailureSnapshot *snapshot = (XrtTaskFailureSnapshot *)pending.value;
     if (result.failure) {
-        if (!task_failure_copy(&result, &snapshot->failure)) {
+        if (!xrt_execution_failure_copy(result.failure, &snapshot->failure)) {
             xrt_managed_abort(&pending);
             return XRT_MANAGED_REFCOUNT;
         }
@@ -1324,15 +1321,12 @@ XR_FUNC XrtManagedStatus xrt_failure_snapshot(XrtValueRoot *root, XrtTaskResult 
 }
 /* Receive the governed Success, Error and Cancelled arms. Validate the
  * physical row before publishing a tag or writing a pointer into its payload. */
-XR_FUNC bool xrt_task_observation_shape(const XrtValueImage *image, uint32_t optional, XrtValueKind *success_kind) {
-    if (!image || !image->types || !optional || optional > image->type_count) return false;
-    const XrtValueImageType *outer = &image->types[optional - 1];
-    if (outer->kind != XRT_VALUE_NULLABLE || !outer->dynamic_owners || !outer->nullable_element ||
-        outer->nullable_element >= optional || outer->nullable_tag >= outer->size || outer->nullable_payload > outer->size)
-        return false;
-    const XrtValueImageType *sum = &image->types[outer->nullable_element - 1];
+static bool task_result_row(const XrtValueImage *image, uint32_t type, XrtValueKind *success_kind,
+    uint32_t *nested) {
+    if (!image || !image->types || !type || type > image->type_count) return false;
+    const XrtValueImageType *sum = &image->types[type - 1];
     bool unit = sum->field_count == 1;
-    if (sum->kind != XRT_VALUE_SUM || !sum->dynamic_owners || sum->size > outer->size - outer->nullable_payload ||
+    if (sum->kind != XRT_VALUE_SUM || !sum->dynamic_owners ||
         sum->sum_tag_size != 1 || sum->sum_tag >= sum->size || sum->variant_count != XR_XIR_TASK_RESULT_COUNT ||
         (!unit && sum->field_count != 2) ||
         !image->slots || !image->variants || sum->first_variant > image->variant_count ||
@@ -1345,8 +1339,14 @@ XR_FUNC bool xrt_task_observation_shape(const XrtValueImage *image, uint32_t opt
         if (variant->first_field != first || variant->field_count != count) return false;
         if (!count) continue;
         const XrtValueImageSlot *field = &image->slots[sum->first_field + first++];
-        if (!field->type || field->type >= outer->nullable_element || field->offset > sum->size) return false;
+        if (!field->type || field->type >= type || field->offset > sum->size) return false;
         const XrtValueImageType *leaf = &image->types[field->type - 1];
+        if (i == 0 && leaf->kind == XRT_VALUE_SUM) {
+            if (leaf->size > sum->size - field->offset) return false;
+            success = leaf->kind;
+            *nested = field->type;
+            continue;
+        }
         size_t width = sizeof(void *);
         if (leaf->kind == XRT_VALUE_BOOL) width = 1;
         if (leaf->kind == XRT_VALUE_I64) width = sizeof(int64_t);
@@ -1359,6 +1359,24 @@ XR_FUNC bool xrt_task_observation_shape(const XrtValueImage *image, uint32_t opt
     }
     if (success_kind) *success_kind = success;
     return true;
+}
+XR_FUNC bool xrt_task_aggregate_shape(const XrtValueImage *image, uint32_t type, XrtValueKind *success_kind) {
+    /* Every nested result refers to an earlier image row. */
+    for (unsigned depth = 0; depth < XRT_VALUE_OWNER_DEPTH_LIMIT; ++depth) {
+        uint32_t nested = 0;
+        if (!task_result_row(image, type, depth ? NULL : success_kind, &nested)) return false;
+        if (!nested) return true;
+        type = nested;
+    }
+    return false;
+}
+XR_FUNC bool xrt_task_observation_shape(const XrtValueImage *image, uint32_t optional, XrtValueKind *success_kind) {
+    if (!image || !image->types || !optional || optional > image->type_count) return false;
+    const XrtValueImageType *outer = &image->types[optional - 1];
+    return outer->kind == XRT_VALUE_NULLABLE && outer->dynamic_owners && outer->nullable_element &&
+        outer->nullable_element < optional && outer->nullable_tag < outer->size && outer->nullable_payload <= outer->size &&
+        image->types[outer->nullable_element - 1].size <= outer->size - outer->nullable_payload &&
+        xrt_task_aggregate_shape(image, outer->nullable_element, success_kind);
 }
 XR_FUNC XrtManagedStatus xrt_sched_poll_into(XrtScheduler *s, XrtTaskHandle id, const XrtValueImage *image,
     uint32_t optional, const XrtValuePlan *plan, void *destination) {
@@ -1383,6 +1401,21 @@ XR_FUNC XrtManagedStatus xrt_sched_poll_into(XrtScheduler *s, XrtTaskHandle id, 
                 (success_kind == XRT_VALUE_UNIT && result.value == 0),
                 "a task result matches its observed success type");
             break;
+        case XRT_TASK_AGGREGATE: {
+            const XrtTaskAggregate *box = (const XrtTaskAggregate *)result.managed;
+            const XrtValuePlan *nested = task_aggregate_plan(result.managed);
+            if (success_kind != XRT_VALUE_SUM || !nested || box->image != image || box->type != slots[0].type)
+                return XRT_MANAGED_ARGUMENT;
+            /* Each observation owns its copy even after the handle is released. */
+            xrt_value_drop(plan, destination);
+            unsigned char *row = destination, *payload = row + outer->nullable_payload;
+            status = xrt_value_copy_empty(nested, box + 1, payload + slots[0].offset);
+            if (status == XRT_MANAGED_OK) {
+                payload[sum->sum_tag] = XR_XIR_TASK_RESULT_SUCCESS;
+                row[outer->nullable_tag] = 1;
+            }
+            return status;
+        }
         case XRT_TASK_ARRAY_STRING: case XRT_TASK_NET_SOCKET:
         case XRT_TASK_NULLABLE_ARRAY_U8: case XRT_TASK_NULLABLE_CAPTURE: case XRT_TASK_NULLABLE_EXEC_RESULT:
             XRT_PROVEN(false, "a polled task result has an observable success type"); XR_UNREACHABLE();
@@ -1416,19 +1449,14 @@ XR_FUNC XrtManagedStatus xrt_sched_poll_into(XrtScheduler *s, XrtTaskHandle id, 
     return XRT_MANAGED_OK;
 }
 XR_FUNC XrtTaskResult xrt_task_failure_result(const XrtExecutionFailure *failure) {
-    bool cancelled = failure->kind == XRT_FAILURE_VALUE && failure->detail.value.status == XR_XIR_VALUE_CANCELLED;
-    XrtTaskResult result = {.kind=cancelled ? XRT_TASK_CANCELLED : XRT_TASK_PANIC, .failure=failure};
-    if (failure->kind == XRT_FAILURE_TYPED_PANIC || failure->kind == XRT_FAILURE_NULL_UNWRAP) {
-        result.value = failure->detail.panic.code;
-        result.source_id = failure->detail.panic.source_id;
-    } else if (failure->kind == XRT_FAILURE_MESSAGE_PANIC) {
-        result.value = failure->detail.message.code;
-        result.source_id = failure->detail.message.source_id;
-    } else if (failure->kind == XRT_FAILURE_VALUE) {
-        result.source_id = failure->detail.value.source_id;
-        result.cancel_scope = failure->detail.value.cancel_scope;
-    }
-    return result;
+    if (failure->kind == XRT_FAILURE_UNCAUGHT_ERROR)
+        return (XrtTaskResult){.kind=XRT_TASK_ERROR, .failure=failure};
+    if (failure->kind == XRT_FAILURE_TEST_TIMEOUT)
+        return (XrtTaskResult){.kind=XRT_TASK_CANCELLED, .failure=failure};
+    XR_CHECK(failure->kind == XRT_FAILURE_VALUE && failure->detail.value.status == XR_XIR_VALUE_CANCELLED,
+        "only errors and cancellation can cross a task boundary");
+    return (XrtTaskResult){.kind=XRT_TASK_CANCELLED, .failure=failure,
+        .source_id=failure->detail.value.source_id, .cancel_scope=failure->detail.value.cancel_scope};
 }
 
 /* A task's last step finishes it without the scheduler lock, unless a
@@ -1456,11 +1484,6 @@ static XR_NOINLINE void step_fault(XrtScheduler *s,XrtManagedStatus status) {
     s->fault=status;
     xrt_sched_unlock(s);
 }
-/* A recalled root continuation does not wait again: it hands the wait it
- * reached back to the entry thread, frame and all, and ends. */
-static XR_NOINLINE bool root_recalled(const XrtScheduler *s) {
-    return atomic_load_explicit(&s->root_recall,memory_order_seq_cst);
-}
 static void root_return_locked(XrtScheduler *s,const XrtTaskStep *wait) {
     s->root_return=*wait;
     s->root_returned=true;
@@ -1475,24 +1498,11 @@ static XrtTask *root_return_step(XrtScheduler *s,XrtTask *t) {
     t->step=(XrtTaskStep){.result.kind=XRT_TASK_VALUE};
     return dependency;
 }
-/* On a runner, for a recalled continuation whose wait completed: nothing is
- * registered any more, so it hands the wait back instead of resuming it. */
-static void root_hand_back(XrtScheduler *s,XrtTask *t) {
-    xrt_park_settle(t);
-    xrt_sched_lock(s);
-    XrtTask *dependency=root_return_step(s,t);
-    xrt_sched_unlock(s);
-    if (dependency) xrt_sched_unpin(s,dependency);
-    finish_step(s,t);
-}
 XR_UNUSED static bool yield_step_valid(const XrtTaskStep *step) {
     return step->resume && (!!step->frame == !!step->drop_frame) && !step->completion_only;
 }
-/* Under the lock, for the entry thread while the root continuation is
- * recalled. A continuation parked at a wait is taken back as a cancellation
- * takes a parked task: its registration is revoked first. When the event
- * that completed the wait is still on its way, its wakeup readies the
- * continuation instead, which then hands the wait back itself. */
+/* The entry thread revokes a parked root's registration under the lock
+ * before reporting deadlock. A racing wakeup makes it retry the drive. */
 static bool root_reclaim(XrtScheduler *s,XrtTask *t) {
     uint64_t word=atomic_load_explicit(&t->park,memory_order_seq_cst);
     unsigned phase;
@@ -1533,17 +1543,6 @@ static void step_end(XrtScheduler *s,XrtTask *t,const XrtTaskStep *next) {
     void *previous_frame=entering ? NULL : t->step.frame;
     XrtTaskFrameDrop previous_drop=entering ? NULL : t->step.drop_frame;
     if (previous_drop && previous_frame==next->frame && previous_drop==next->drop_frame) previous_drop=NULL;
-    /* A recalled root continuation hands a task wait back before it joins
-     * the waiter list. A private wakeup is armed already: the step commits
-     * it, and the entry thread revokes it. */
-    const XrtTaskStep returned={.result.kind=XRT_TASK_VALUE};
-    bool root=t->root_continuation;
-    if (XR_UNLIKELY(root) && next->wait_for && next->wait_for!=XRT_TASK_PARKED && root_recalled(s)) {
-        xrt_sched_lock(s);
-        root_return_locked(s,next);
-        xrt_sched_unlock(s);
-        next=&returned;
-    }
     bool parks=next->wait_for==XRT_TASK_PARKED, yielding=next->wait_for==XRT_TASK_YIELD, ready=false;
     XrtManagedStatus fault=XRT_MANAGED_OK;
     t->dependency=NULL;
@@ -1581,13 +1580,6 @@ static void step_end(XrtScheduler *s,XrtTask *t,const XrtTaskStep *next) {
     else if (ready) sched_ready(s,t);
     else if (next->wait_for) {
         fault=park_commit(s,t);
-        /* A recall that came while the step ran found the continuation
-         * running: the entry thread that waits for it can take it now. */
-        if (XR_UNLIKELY(root) && fault==XRT_MANAGED_OK && root_recalled(s)) {
-            xrt_sched_lock(s);
-            sched_finished(s,t);
-            xrt_sched_unlock(s);
-        }
     }
     else if (atomic_load_explicit(&s->fault,memory_order_relaxed)==XRT_MANAGED_OK) {
         fault=task_result_publish(s,&t->step.result);
@@ -1618,17 +1610,13 @@ static XR_AINLINE XrtManagedRoot **dispatch_bind_frames(XrtTaskDispatch *dispatc
     *dispatch->frame_slot = frames;
     return previous;
 }
-/* A failed step's result keeps its failure in the record's cold block: a
- * continuation can propagate the dependency's borrowed failure. Without
- * memory for it the task fails with out of memory instead. */
+/* A continuation borrowing its dependency's failure takes its own copy. */
 static XR_NOINLINE void step_keep_failure(XrtScheduler *s, XrtTask *t, XrtTaskResult *result) {
-    if (result->failure==&task_memory_failure) return;
     XrtTaskCold *cold=NULL;
-    if (task_cold(s,t,&cold)!=XRT_MANAGED_OK) {
-        *result=failure_unkept(*result);
-        return;
-    }
-    if (!task_failure_copy(result,&cold->failure)) step_fault(s,XRT_MANAGED_REFCOUNT);
+    XrtManagedStatus status=task_cold(s,t,&cold);
+    if (status!=XRT_MANAGED_OK) task_managed_fatal(s,status,result->source_id);
+    if (!xrt_execution_failure_copy(result->failure,&cold->failure))
+        task_managed_fatal(s,XRT_MANAGED_REFCOUNT,result->source_id);
     result->failure=&cold->failure;
 }
 /* The caller does not hold the scheduler lock: the step runs and ends
@@ -1638,23 +1626,14 @@ static XR_NOINLINE void step_keep_failure(XrtScheduler *s, XrtTask *t, XrtTaskRe
  * and true; its driver returns at once to the driving loop, whose landing
  * ends the task. */
 static bool run_one(XrtScheduler *s, XrtTask *t) {
-    if (XR_UNLIKELY(t->root_continuation) && root_recalled(s)) {
-        root_hand_back(s, t);
-        return false;
-    }
     XrtTaskDispatch *dispatch = xrt_task_dispatch_for(s);
     XR_CHECK(dispatch && !dispatch->task, "a dispatch enters one ordinary task at a time");
     dispatch->task = t;
     t->budget = XRT_TASK_BUDGET;
-    /* The step runs in the dispatch's context, which takes the task's
-     * recovery count for the step and gives it back when the step ends. A
-     * failed step ends the task, and the context is rebound before it runs
-     * code again. */
+    /* A step borrows the dispatch context until it returns or transfers a failure. */
     XrtExec *exec = xrt_exec_boundary();
-    const uint32_t outer = exec->recovery;
     struct XrtReplacedError *const outer_replaced = exec->replaced;
     struct XrtUnwind *const outer_unwinding = exec->unwinding;
-    exec->recovery = t->recovery;
     exec->replaced = NULL;
     exec->unwinding = NULL;
     if (XR_UNLIKELY(t->cleanup_parked)) task_cleanup_unpark(t, exec);
@@ -1669,13 +1648,11 @@ static bool run_one(XrtScheduler *s, XrtTask *t) {
     XR_CHECK(!xrt_sched_lock_depth(s), "a step starts outside every scheduler operation");
     XrtTaskStep next=invoke(t);
     if (XR_UNLIKELY(exec->status != XRT_STATUS_OK)) return true;
-    t->recovery = exec->recovery;
     if (XR_UNLIKELY(exec->replaced || exec->unwinding)) {
         if (next.wait_for) task_cleanup_park(t, exec);
         else xrt_replaced_errors_drop(exec, NULL);
     }
     XR_CHECK(!exec->unwinding, "a task step finishes or parks every active unwind");
-    exec->recovery = outer;
     exec->replaced = outer_replaced;
     exec->unwinding = outer_unwinding;
     if (t->own_frame_root) XR_CHECK(dispatch_bind_frames(dispatch, dispatch->idle_frames) == &t->frame_root,
@@ -1704,26 +1681,10 @@ static bool task_caught(XrtScheduler *s,XrtExecutionFailure *failure) {
             "failed task steps restore the native frame binding");
     }
     dispatch->task = NULL;
-    /* A failed host rollback has a single receiver on the execution binding;
-     * it must leave this execution with that receiver intact. */
-    if (!t || xrt_execution_failure_is_fatal(failure)) return false;
+    if (!t) return false;
     XrtTaskCold *cold=NULL;
-    if (task_cold(s,t,&cold)!=XRT_MANAGED_OK) {
-        XrtTaskResult unkept=failure_unkept(xrt_task_failure_result(failure));
-        xrt_execution_failure_drop(failure);
-        *failure=(XrtExecutionFailure){0};
-        step_end(s,t,&(XrtTaskStep){.result=unkept});
-        return true;
-    }
-    /* Reject at the producer's panic site before handing the failure to a
-     * different task. The driver may be waiting at a different source point. */
-    if (failure->replaced && !xrt_execution_failure_sendable(failure)) {
-        uint32_t source = xrt_task_failure_result(failure).source_id;
-        xrt_execution_failure_drop(failure);
-        *failure = (XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,
-            .detail.value={.status=XR_XIR_VALUE_NOT_SENDABLE, .source_id=source}};
-        return false;
-    }
+    XrtManagedStatus status=task_cold(s,t,&cold);
+    if (status!=XRT_MANAGED_OK) task_managed_fatal(s,status,t->source_id);
     cold->failure=*failure;
     *failure=(XrtExecutionFailure){0};
     step_end(s,t,&(XrtTaskStep){.result=xrt_task_failure_result(&cold->failure)});
@@ -1782,10 +1743,6 @@ static bool drive_done(const XrtScheduler *s,const XrtTask *until,bool root) {
     if (until) return until->state==TASK_DONE;
     return atomic_load_explicit(&s->awaiting_foreground,memory_order_relaxed) && foreground_done(s);
 }
-/* Kept out of the driving loop, whose common turn has no unobserved panic. */
-static XR_NOINLINE bool bound_here(const XrtScheduler *s) {
-    return xrt_execution_tasks()==s;
-}
 static XrtManagedStatus drive_tasks(XrtScheduler *s,XrtTask *until,bool root) {
     return sched_drive(s,until,root,false);
 }
@@ -1830,8 +1787,8 @@ static XrtManagedStatus drive(XrtScheduler *s,XrtTask *until,bool root) {
     xrt_task_dispatch = &dispatch;
     xrt_execution_loop(drive_body,drive_caught,&d,&d.failure);
     xrt_task_dispatch = d.previous_dispatch;
-    if (drive_pending() || xrt_sched_unobserved_fail(xrt_exec_current(), s) != XRT_STATUS_OK)
-        return XRT_MANAGED_OK;
+    if (drive_pending()) return XRT_MANAGED_OK;
+    xrt_sched_drain_releases(s);
     if (d.status!=XRT_MANAGED_OK) return d.status;
     xrt_sched_lock(s);
     XrtManagedStatus status = s->fault;
@@ -1852,7 +1809,7 @@ XR_FUNC XrtManagedStatus xrt_sched_await(XrtScheduler *s,XrtTaskHandle id,XrtTas
     XRT_PROVEN(t && t->owners && out, "an await names a held task");
     XrtManagedStatus status = XRT_MANAGED_OK;
     /* A finished task needs no drive. */
-    if (status==XRT_MANAGED_OK && t->state==TASK_DONE && !s->unobserved && s->fault==XRT_MANAGED_OK &&
+    if (status==XRT_MANAGED_OK && t->state==TASK_DONE && s->fault==XRT_MANAGED_OK &&
         !xrt_task_dispatch_driving(s)) {
         t->observed=true;
         *out=t->step.result;
@@ -2184,7 +2141,7 @@ XR_FUNC void xrt_sched_dispose(XrtScheduler *s) {
     *s=(XrtScheduler){0};
 }
 static void check_status(XrtManagedStatus status,uint32_t source) {
-    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, source);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
 }
 /* A spawn's failures report its source without the scheduler's marks. */
 static uint32_t site_source(uint32_t site) {
@@ -2194,8 +2151,7 @@ static uint32_t site_source(uint32_t site) {
  * returns no handle; its caller tests the status. */
 static XrtTaskHandle spawn_status(XrtManagedStatus status, XrtTaskHandle id, uint32_t site) {
     if (status == XRT_MANAGED_OK) return id;
-    (void)xrt_fail_managed(xrt_exec_current(), status, site_source(site));
-    return 0;
+    xrt_fatal_managed(xrt_exec_current(), status, site_source(site));
 }
 static XrtTaskHandle native_spawn(TaskStart start,const int64_t *args,uint32_t count,uint32_t site,TaskRoute route) {
     XrtTaskHandle id=0;
@@ -2251,7 +2207,7 @@ XRAY_API XrtManagedHeader *xrt_native_task_local_lookup(XrtManagedHeader *key) {
 }
 XRAY_API void xrt_native_task_local_push(XrtManagedHeader *key,XrtManagedHeader *box,uint32_t source) {
     XrtManagedStatus status = xrt_sched_binding_push(xrt_execution_tasks(), key, box);
-    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, source);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
 }
 XRAY_API void xrt_native_task_local_pop(uint32_t source) {
     check_status(xrt_sched_binding_pop(xrt_execution_tasks()),source);
@@ -2263,7 +2219,7 @@ XRAY_API void xrt_native_context_spread(XrtManagedHeader *context,uint32_t sourc
     int64_t chain=0;
     XrtManagedStatus status = xrt_class_context_chain(context,&chain) ?
         xrt_sched_binding_spread(xrt_execution_tasks(),chain) : XRT_MANAGED_ARGUMENT;
-    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, source);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
 }
 XRAY_API XrtManagedStatus xrt_native_task_park_captures(XrtManagedRoot *root, XrtManagedFrame *active,
     XrtManagedFrame **parked, const XrtTaskFrameCaptures *captures) {
@@ -2299,8 +2255,8 @@ XRAY_API void xrt_native_task_release(XrtTaskHandle id,uint32_t source) {
     XrtExec *exec = xrt_exec_current();
     XrtScheduler *s = xrt_execution_tasks();
     XrtManagedStatus status = xrt_sched_release(s,id);
-    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(exec,status,source);
-    else if (!s->disposing) (void)xrt_sched_unobserved_fail(exec,s);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec,status,source);
+    if (!s->disposing) xrt_sched_drain_releases(s);
 }
 XRAY_API void xrt_native_task_unwind_release(XrtTaskHandle id,uint32_t source) {
     check_status(xrt_sched_unwind_release(xrt_execution_tasks(),id),source);
@@ -2314,12 +2270,11 @@ XR_FUNCDEF XrtStatus xrt_task_result_fail(XrtExec *exec, XrtTaskResult result, u
     }
     if (result.failure) {
         XrtExecutionFailure owned={0};
-        if (!task_failure_copy(&result,&owned)) return xrt_fail_managed(exec,XRT_MANAGED_REFCOUNT,source);
+        if (!xrt_execution_failure_copy(result.failure,&owned)) xrt_fatal_managed(exec,XRT_MANAGED_REFCOUNT,source);
         return xrt_fail_publish(exec,owned);
     }
-    if (result.kind==XRT_TASK_PANIC) return xrt_fail_typed(exec,(uint32_t)result.value,result.source_id);
     if (result.kind==XRT_TASK_CANCELLED)
-        return xrt_fail_value(exec,(XrtValueFailure){.status=XR_XIR_VALUE_CANCELLED,
+        return xrt_fail_cancel_value(exec,(XrtValueFailure){.status=XR_XIR_VALUE_CANCELLED,
             .source_id=result.source_id ? result.source_id : source,.cancel_scope=result.cancel_scope});
     return XRT_STATUS_OK;
 }
@@ -2362,8 +2317,7 @@ static XrtManagedHeader *task_receive_nullable(XrtTaskResult result, bool borrow
     }
     if (status == XRT_MANAGED_OK) return owner;
     xrt_managed_drop(owner);
-    (void)xrt_fail_managed(xrt_exec_current(), status, source);
-    return NULL;
+    xrt_fatal_managed(xrt_exec_current(), status, source);
 }
 /* A managed result has the awaited kind and its exact backing. A nullable
  * result arrives only through its receiving entry. */
@@ -2384,8 +2338,7 @@ XRAY_API XrtManagedHeader *xrt_native_task_copy_managed(XrtTaskResult result, Xr
     uint32_t source) {
     XRT_PROVEN(task_managed_result_matches(result, expected), "a managed task result has the awaited kind");
     if (xrt_managed_retain(result.managed)) return result.managed;
-    (void)xrt_fail_managed(xrt_exec_current(), XRT_MANAGED_REFCOUNT, source);
-    return NULL;
+    xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_REFCOUNT, source);
 }
 XRAY_API XrtManagedHeader *xrt_native_task_receive_nullable_capture(XrtTaskResult result, bool borrowed,
     const XrtValueImage *image, uint32_t type, const XrtManagedHeader *previous, uint32_t source) {
@@ -2409,8 +2362,7 @@ XRAY_API XrtManagedHeader *xrt_native_task_receive_nullable_bytes(XrtTaskResult 
     }
     XRT_PROVEN(task_result_shape(&result), "a nullable byte result holds a byte Array or None");
     if (!result.managed || !borrowed || xrt_managed_retain(result.managed)) return result.managed;
-    (void)xrt_fail_managed(exec, XRT_MANAGED_REFCOUNT, source);
-    return NULL;
+    xrt_fatal_managed(exec, XRT_MANAGED_REFCOUNT, source);
 }
 XRAY_API XrtTaskResult xrt_native_thread_join(XrtTaskHandle id, uint32_t source) {
     XrtScheduler *scheduler = xrt_execution_tasks();
@@ -2420,23 +2372,20 @@ XRAY_API XrtTaskResult xrt_native_thread_join(XrtTaskHandle id, uint32_t source)
     if (status == XRT_MANAGED_OK) status = xrt_sched_poll(scheduler, id, &ready, &result);
     XRT_PROVEN(status != XRT_MANAGED_OK || ready, "a joined thread has published its result");
     if (status != XRT_MANAGED_OK) {
-        (void)xrt_fail_managed(xrt_exec_current(), status, source);
-        return (XrtTaskResult){0};
+        xrt_fatal_managed(xrt_exec_current(), status, source);
     }
     if (xrt_native_task_result_status(result, source)) return (XrtTaskResult){0};
     /* The handle's owner is borrowed by poll. Keep it for another join,
      * publishing a distinct owner to the receiver only on success. */
     if (xrt_task_managed_kind(result.kind) && !xrt_managed_retain(result.managed)) {
-        (void)xrt_fail_managed(xrt_exec_current(), XRT_MANAGED_REFCOUNT, source);
-        return (XrtTaskResult){0};
+        xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_REFCOUNT, source);
     }
     return result;
 }
 XRAY_API bool xrt_native_thread_done(XrtTaskHandle id, uint32_t source) {
     XrtTask *t = thread_of(xrt_execution_tasks(), id);
     if (!t) {
-        (void)xrt_fail_managed(xrt_exec_current(), XRT_MANAGED_ARGUMENT, source);
-        return false;
+        xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_ARGUMENT, source);
     }
     return atomic_load_explicit(&t->state, memory_order_acquire) == TASK_DONE;
 }
@@ -2461,7 +2410,7 @@ static XrtStatus task_await_fail(XrtExec *exec, XrtTaskHandle id, XrtTaskResult 
     XrtExecutionFailure acquired = {0};
     xrt_exec_take(exec, &acquired);
     xrt_execution_failure_drop(&acquired);
-    return xrt_fail_managed(exec, status, source);
+    xrt_fatal_managed(exec, status, source);
 }
 
 XRAY_API void xrt_native_task_await_fail(XrtTaskHandle id, XrtTaskResult result, uint32_t source) {
@@ -2474,10 +2423,10 @@ XRAY_API void xrt_native_task_await_fail_borrowed(XrtTaskResult result, uint32_t
 }
 static uint8_t task_await_complete_owned(XrtTaskHandle id, XrtTaskResult result, XrtTaskResultKind expected,
     uint32_t source) {
-    if (result.failure || result.kind == XRT_TASK_CANCELLED || result.kind == XRT_TASK_PANIC)
+    if (result.failure || result.kind == XRT_TASK_CANCELLED)
         return (uint8_t)task_await_fail(xrt_exec_current(), id, result, source);
     XrtManagedStatus status = release_owner(xrt_execution_tasks(), id);
-    if (status != XRT_MANAGED_OK) return (uint8_t)xrt_fail_managed(xrt_exec_current(), status, source);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
     XRT_PROVEN(result.kind == expected, "an owned await completes with the awaited result kind");
     (void)expected;
     return XRT_STATUS_OK;
@@ -2511,8 +2460,7 @@ XRAY_API XrtTaskHandle xrt_native_task_timeout_start(XrtTaskHandle input, int64_
         }
     }
     if (status != XRT_MANAGED_OK) {
-        (void)xrt_fail_managed(xrt_exec_current(), status, source);
-        return 0;
+        xrt_fatal_managed(xrt_exec_current(), status, source);
     }
     return observation;
 }
@@ -2534,8 +2482,7 @@ static unsigned timeout_result(XrtExec *exec, XrtTaskHandle observation, XrtTask
     XRT_PROVEN(settled, "a timeout finishes once its observation settled");
     XrtManagedStatus released = release_owner(s,observation);
     if (released != XRT_MANAGED_OK) {
-        (void)xrt_fail_managed(exec,released,source);
-        return XRT_TASK_TIMEOUT_VALUE;
+        xrt_fatal_managed(exec,released,source);
     }
     if (value) *value = expired ? 0 : result.value;
     return expired ? XRT_TASK_TIMEOUT_EXPIRED :
@@ -2575,8 +2522,7 @@ XRAY_API XrtTaskResult xrt_native_task_await(XrtTaskHandle id,uint32_t source) {
     XrtExec *exec=xrt_exec_current();
     if (exec->status!=XRT_STATUS_OK) return (XrtTaskResult){0};
     if (status!=XRT_MANAGED_OK) {
-        (void)xrt_fail_managed(exec,status,source);
-        return (XrtTaskResult){0};
+        xrt_fatal_managed(exec,status,source);
     }
     if (xrt_task_result_fail(exec,result,source)!=XRT_STATUS_OK) return (XrtTaskResult){0};
     return result;
@@ -2606,17 +2552,10 @@ typedef struct RootLoop {
      * alone. */
     bool native_frames;
 } RootLoop;
-/* Under the lock, once the root continuation no longer holds the root's
- * execution: an unobserved panic that recalled it halts the tasks now. */
 static void root_settle(XrtScheduler *s) {
     atomic_store_explicit(&s->root_task,NULL,memory_order_relaxed);
-    if (!atomic_load_explicit(&s->root_recall,memory_order_relaxed)) return;
-    atomic_store_explicit(&s->root_recall,false,memory_order_seq_cst);
-    sched_halt_update(s);
 }
-/* Replace the root step, dropping its frame if next does not keep it, and
- * return the dependency it held. Destructors may release task handles; any
- * unobserved panic waits until ownership has been retired. */
+/* Replace the root frame and release its previous dependency. */
 static void root_advance(RootLoop *r,const XrtTaskStep *next) {
     XrtScheduler *s=r->scheduler;
     void *previous_frame=r->step.frame;
@@ -2647,8 +2586,10 @@ static void root_abandon(RootLoop *r) {
     xrt_unwinds_drop(r->exec, NULL);
 }
 static void root_fail(RootLoop *r,XrtManagedStatus status) {
+    /* A driver fault ends the execution. Keep the root's in-flight
+     * failure available to the fatal reporter after retiring its wait. */
     r->status=status;
-    root_abandon(r);
+    root_advance(r,&(XrtTaskStep){0});
 }
 /* A root that may roam hands the rest of its step to a root continuation
  * at its first wait: an ordinary task in the main domain, which its wakeups
@@ -2678,16 +2619,13 @@ static void root_adopt(RootLoop *r) {
     if (prepare(s)!=XRT_MANAGED_OK || (r->native_frames && xrt_native_managed_root_checked(&chain)!=XRT_MANAGED_OK) ||
         record_take(s,&t)!=XRT_MANAGED_OK) return;
     xrt_sched_lock(s);
-    /* An unobserved panic or a scheduler fault halts the tasks: the root
-     * stays to raise it. */
-    if (s->unobserved || s->fault != XRT_MANAGED_OK) {
+    if (s->fault != XRT_MANAGED_OK) {
         record_put(s,t);
         xrt_sched_unlock(s);
         return;
     }
     /* The root keeps number 0: task numbers in diagnostics count spawns. */
     record_reset(t);
-    t->recovery=r->exec->recovery;
     t->scheduler=s;
     atomic_store_explicit(&t->owners,1u,memory_order_relaxed);
     atomic_store_explicit(&t->refs,2u,memory_order_relaxed);
@@ -2778,9 +2716,9 @@ static void root_await_adopted(RootLoop *r) {
     root_idle_release(r);
     xrt_sched_lock(s);
     bool done=t->state==TASK_DONE;
-    /* A recalled continuation ends by handing back the wait it reached: the
-     * root takes the wait over, with the bindings, and raises the unobserved
-     * panic there, as it would have on the entry thread. */
+    /* Reclaim the root wait and its bindings before reporting deadlock. */
+    if (status == XRT_MANAGED_DEADLOCK && t->cleanup_parked)
+        task_cleanup_unpark(t, r->exec);
     bool returned=done && s->root_returned;
     XrtTaskStep back=s->root_return;
     if (returned) {
@@ -2789,12 +2727,9 @@ static void root_await_adopted(RootLoop *r) {
         s->root_bindings=t->bindings;
         if (XR_UNLIKELY(t->cleanup_parked) && status == XRT_MANAGED_OK) task_cleanup_unpark(t, r->exec);
         s->root_cancel_mask=t->native_cancel_mask;
-        r->exec->recovery=t->recovery;
         t->bindings=NULL;
     }
     if (done) root_settle(s);
-    /* The continuation's own failure goes first, as the root's would: an
-     * unobserved panic that its unwinding reported waits behind it. */
     bool failing=status==XRT_MANAGED_OK && done && !returned && t->step.result.failure;
     xrt_sched_unlock(s);
     if (returned) {
@@ -2802,7 +2737,7 @@ static void root_await_adopted(RootLoop *r) {
         if (status!=XRT_MANAGED_OK) root_fail(r,status);
         return;
     }
-    if (!failing && xrt_sched_unobserved_fail(xrt_exec_current(), s) != XRT_STATUS_OK) return;
+    if (!failing) xrt_sched_drain_releases(s);
     XrtTaskResult result={0};
     xrt_sched_lock(s);
     XRT_PROVEN(status!=XRT_MANAGED_OK || t->state==TASK_DONE, "an adopted continuation is driven to completion");
@@ -2811,7 +2746,6 @@ static void root_await_adopted(RootLoop *r) {
         t->step.result=(XrtTaskResult){.kind=XRT_TASK_VALUE};
         s->root_bindings=t->bindings;
         s->root_cancel_mask=t->native_cancel_mask;
-        r->exec->recovery=t->recovery;
         t->bindings=NULL;
     }
     xrt_sched_unlock(s);
@@ -2819,7 +2753,7 @@ static void root_await_adopted(RootLoop *r) {
     if (result.failure) {
         /* The continuation's failure ends the root; own it before the
          * continuation is released. */
-        if (task_failure_copy(&result,&r->propagated)) r->propagate=true;
+        if (xrt_execution_failure_copy(result.failure,&r->propagated)) r->propagate=true;
         else r->status=XRT_MANAGED_REFCOUNT;
         result.failure=NULL;
     }
@@ -2859,7 +2793,7 @@ static void root_body(void *context) {
         if (root_step_failed()) return;
         s->root_wait_source=0;
         r->dispatch.driving=false;
-        if (xrt_sched_unobserved_fail(xrt_exec_current(), s) != XRT_STATUS_OK) return;
+        xrt_sched_drain_releases(s);
         xrt_sched_lock(s);
         XRT_PROVEN(status!=XRT_MANAGED_OK || yielding || drive_done(s,dependency,!dependency),
             "the root's drive returns once its wait ended or a fault stopped it");
@@ -2876,23 +2810,21 @@ static void root_body(void *context) {
          * holds, which an adopted continuation may have changed, and gives
          * back the count it leaves with. */
         XrtExec *exec=xrt_exec_current();
-        exec->recovery=r->exec->recovery;
         xrt_cleanup_move(exec,r->exec);
         XrtTaskStep next=step.resume(step.frame,ready);
         if (root_step_failed()) return;
         xrt_cleanup_move(r->exec,exec);
-        r->exec->recovery=exec->recovery;
         if (next.result.failure) {
             /* The continuation propagates the dependency's borrowed failure;
              * own it before the dependency is released. */
-            if (task_failure_copy(&next.result,&r->propagated)) r->propagate=true;
+            if (xrt_execution_failure_copy(next.result.failure,&r->propagated)) r->propagate=true;
             else r->status=XRT_MANAGED_REFCOUNT;
             next.result.failure=NULL;
             root_advance(r,&next);
             return;
         }
         root_advance(r,&next);
-        if (xrt_sched_unobserved_fail(xrt_exec_current(), s) != XRT_STATUS_OK) return;
+        xrt_sched_drain_releases(s);
     }
 }
 static bool root_caught(void *context,XrtExecutionFailure *failure) {
@@ -2929,8 +2861,7 @@ XR_FUNC XrtTaskResult xrt_sched_drive_root(XrtTaskStep step,uint32_t source,bool
     if (XR_UNLIKELY(exec->status!=XRT_STATUS_OK || r.status!=XRT_MANAGED_OK)) {
         if (r.propagate) xrt_execution_failure_drop(&r.propagated);
         if (exec->status!=XRT_STATUS_OK) return (XrtTaskResult){0};
-        (void)xrt_fail_managed(exec,r.status,source);
-        return (XrtTaskResult){0};
+        xrt_fatal_managed(exec,r.status,source);
     }
     if (r.propagate) {
         (void)xrt_fail_rethrow_take(exec,&r.propagated);

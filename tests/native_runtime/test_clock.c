@@ -4,13 +4,14 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * test_clock.c - Actual clock leaf failures and surviving synchronous hosts
+ * test_clock.c - Fatal clock failures in native and bytecode roots
  *
  * KEY CONCEPT:
  *   Only physical OS readings are replaced. The production runtime boundary,
- *   Source lowering and VM execution capture and retire the actual failures.
+ *   Source lowering and VM execution report the actual failures.
  */
 #include "../lir/lir_source_fixture.h"
+#include "../vm/vm_death.h"
 #include "lir/xlir_lower.h"
 #include "lir/xlir_c.h"
 #include "lir/xlir_inline.h"
@@ -36,7 +37,9 @@ XR_FUNC uint64_t observed_realtime(void) { return readings[0]; }
 XR_FUNC uint64_t observed_cpu(void) { return readings[1]; }
 XR_FUNC uint64_t observed_monotonic(void) { return readings[2]; }
 static int64_t last_seconds;
+static bool expect_range;
 XR_FUNC bool observed_offset(int64_t seconds, int64_t *minutes) {
+    if (expect_range) CHECK(seconds == INT64_MAX);
     last_seconds = seconds;
     return xr_time_utc_offset_at(seconds, minutes);
 }
@@ -54,7 +57,6 @@ static void invoke(void *opaque) {
     case 4: result = xrt_clock_utc_offset_at(call->seconds, call->source); break;
     default: result = xrt_clock_monotonic_nanos(call->source); break;
     }
-    if (xrt_exec_current()->status != XRT_STATUS_OK) return;
     call->result = result;
     call->after = true;
 }
@@ -73,10 +75,12 @@ static void embedded(void) {
             uint64_t saved = readings[kind-1];
             readings[kind-1] = attack ? UINT64_MAX : 0;
             call.after = false;
-            CHECK(xrt_run_embedded(owner, &failure, invoke, &call) == XRT_EXECUTION_FAILURE);
-            CHECK(!call.after && failure.kind == XRT_FAILURE_HOST_CLOCK);
-            CHECK(failure.detail.clock.kind == kind && failure.detail.clock.source_id == 1);
-            CHECK(failure.detail.clock.reason == (attack ? XRT_CLOCK_OUT_OF_RANGE : XRT_CLOCK_READ_FAILED));
+            const char *clock = kind == 1 ? "realtime" : kind == 2 ? "process-cpu" : "monotonic";
+            char expected[128];
+            int length = snprintf(expected, sizeof(expected), "xray: host clock %s %s at clock.xr:7:9-7:12\n",
+                clock, attack ? "out of range" : "read failed");
+            CHECK(length > 0 && (size_t)length < sizeof(expected));
+            VM_FATAL(xrt_run_embedded(owner, &failure, invoke, &call), expected);
             readings[kind-1] = saved;
             CHECK(xrt_run_embedded(owner, &failure, invoke, &call) == XRT_EXECUTION_COMPLETED);
             CHECK(call.after);
@@ -100,10 +104,10 @@ static void embedded_offset(void) {
     CHECK(!xr_time_utc_offset_at(INT64_MAX, &untouched) && untouched == 91);
     ClockCall call = {.kind=4, .source=1, .result=91, .seconds=INT64_MAX};
     XrtExecutionFailure failure = {0};
-    CHECK(xrt_run_embedded(owner, &failure, invoke, &call) == XRT_EXECUTION_FAILURE);
-    CHECK(!call.after && call.result == 91 && last_seconds == INT64_MAX);
-    CHECK(failure.kind == XRT_FAILURE_HOST_CLOCK && failure.detail.clock.kind == 4 &&
-        failure.detail.clock.source_id == 1 && failure.detail.clock.reason == XRT_CLOCK_OUT_OF_RANGE);
+    expect_range = true;
+    VM_FATAL(xrt_run_embedded(owner, &failure, invoke, &call),
+        "xray: host clock utc-offset out of range at clock.xr:7:9-7:12\n");
+    expect_range = false;
     call.seconds = 1700000000;
     CHECK(xrt_run_embedded(owner, &failure, invoke, &call) == XRT_EXECUTION_COMPLETED && call.after);
     xrt_locations_release(owner);
@@ -114,25 +118,28 @@ static void nested_root(void *opaque) {
     XrtExecutionFailure failure = {0};
     ClockCall call = {.kind=3, .source=1};
     readings[2] = 0;
-    CHECK(xrt_run_embedded(inner, &failure, invoke, &call) == XRT_EXECUTION_FAILURE);
-    xrt_locations_release(inner);
-    readings[2] = 2000000;
-    CHECK(xrt_clock_monotonic_nanos(2) == 2000000);
     CHECK(xrt_locations_count(outer) == 2);
+    (void)xrt_run_embedded(inner, &failure, invoke, &call);
+    exit(2);
 }
-static bool source_time_path(const XrtSourceLocation *point) {
-    static const char suffix[] = "time/time.xr";
-    return point && point->path_length >= sizeof(suffix)-1 &&
-        !memcmp(point->path + point->path_length-(sizeof(suffix)-1),suffix,sizeof(suffix)-1);
+static void nested(void) {
+    XrtLocationOwner *owner = NULL;
+    XrtExecutionFailure failure = {0};
+    CHECK(xrt_locations_create(points, 2, &owner) == XRT_LOCATION_OK);
+    VM_FATAL(xrt_run_embedded(owner, &failure, nested_root, owner),
+        "xray: host clock monotonic read failed at clock.xr:7:9-7:12\n");
+    ClockCall call = {.kind=3, .source=2};
+    CHECK(xrt_run_embedded(owner, &failure, invoke, &call) == XRT_EXECUTION_COMPLETED);
+    CHECK(call.after && call.result == 2000000);
+    xrt_locations_release(owner);
 }
-static void source_failure(bool offset, bool handler, bool process_root) {
-    SourceFixture source = source_fixture(handler ? (offset ?
-        "import time\ntry { print(time.localOffsetAt(9223372036854775807)) } catch panic { print(99) }\n" :
-        "import time\ntry { print(time.nanos()) } catch panic { print(99) }\n") : (offset ?
+#define OFFSET_FAILURE "xray: host clock utc-offset out of range at <embedded stdlib>/time/time.xr:45:5-45:5\n"
+static void source_failure(bool offset) {
+    SourceFixture source = source_fixture(offset ?
         "import time\nprint(time.localOffsetAt(9223372036854775807))\nprint(99)\n" :
-        "import time\nprint(time.nanos())\nprint(99)\n"));
+        "import time\nprint(time.nanos())\nprint(99)\n");
     XrLirLowered lir = {0};
-    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false, process_root};
+    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false};
     OK(xr_lir_lower_program_checked(&request, &lir, NULL));
     XrRbcProgram *program = NULL;
     XrRbcCompileDiagnostic diagnostic = {0};
@@ -141,28 +148,19 @@ static void source_failure(bool offset, bool handler, bool process_root) {
     XrRbcExecution *execution = NULL;
     CHECK(xr_rbc_program_prepare(program, NULL, 0, &execution) == XR_RBC_OK);
     if (!offset) readings[2] = 0;
-    XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
-    xr_rbc_execution_free(&execution); xr_rbc_program_destroy(program);
-    XrtHostClockFailure facts = {0}; const XrtLocationOwner *owner = NULL;
-    CHECK(xr_rbc_outcome_status(outcome) == XR_RBC_HOST_CLOCK_FAILURE);
-    CHECK(xr_rbc_outcome_host_clock_failure(outcome, &facts, &owner));
-    const XrtSourceLocation *point = xrt_locations_get(owner, facts.source_id);
-    CHECK(facts.kind == (offset ? 4u : 3u) &&
-        facts.reason == (offset ? XRT_CLOCK_OUT_OF_RANGE : XRT_CLOCK_READ_FAILED) && point &&
-        point->line == (offset ? 45u : 40u) && point->column == 5 && source_time_path(point));
-    if (offset) CHECK(last_seconds == INT64_MAX);
-    CHECK(xrt_locations_retain((XrtLocationOwner *)owner));
-    uint64_t bits = UINT64_MAX;
-    CHECK(!xr_rbc_outcome_bits(outcome, &bits) && bits == UINT64_MAX);
-    xr_rbc_outcome_free(&outcome);
-    CHECK(xrt_locations_get(owner, facts.source_id) == point);
-    xrt_locations_release((XrtLocationOwner *)owner);
+    expect_range = offset;
+    VM_FATAL_ARG(xr_rbc_execution_run(execution), offset ? OFFSET_FAILURE :
+        "xray: host clock monotonic read failed at <embedded stdlib>/time/time.xr:40:5-40:5\n",
+        offset ? "offset" : "nanos");
+    expect_range = false;
+    xr_rbc_execution_free(&execution);
+    xr_rbc_program_destroy(program);
     readings[2] = 2000000;
 }
 static void emit_offset_range(const char *path, unsigned mode) {
     SourceFixture source=source_fixture("import time\nfn invalid(){\n"
         "time.localOffsetAt(9223372036854775807)\nprint(99)\n}\ninvalid()\n");
-    XrLirLowered lir={0};XrLirLowerRequest request={source.closed,source.source.snapshot,false, false, false};
+    XrLirLowered lir={0};XrLirLowerRequest request={source.closed,source.source.snapshot,false, false};
     OK(xr_lir_lower_program_checked(&request,&lir,NULL));source_fixture_free(&source);
     unsigned passes=mode==0?0:mode==3?4:1;
     for(unsigned p=0;p<passes;++p) {
@@ -178,14 +176,13 @@ static void emit_offset_range(const char *path, unsigned mode) {
     XrRbcProgram *program=NULL;CHECK(xr_rbc_compile(lir.module,lir.entry,&program,NULL)==XR_RBC_COMPILE_OK);
     xr_lir_lowered_free(&lir);xr_compile_resources_release(resources);
     XrRbcExecution *execution=NULL;CHECK(xr_rbc_program_prepare(program,NULL,0,&execution)==XR_RBC_OK);
-    XrRbcOutcome *outcome=xr_rbc_execution_run(execution);
-    xr_rbc_execution_free(&execution);xr_rbc_program_destroy(program);
-    XrtHostClockFailure facts={0};const XrtLocationOwner *locations=NULL;
-    CHECK(xr_rbc_outcome_host_clock_failure(outcome,&facts,&locations) && facts.kind==4 &&
-        facts.reason==XRT_CLOCK_OUT_OF_RANGE && last_seconds==INT64_MAX);
-    const XrtSourceLocation *point=xrt_locations_get(locations,facts.source_id);
-    CHECK(point && point->line==45 && point->column==5 && source_time_path(point));
-    xr_rbc_outcome_free(&outcome);
+    char argument[2] = {(char)('0' + mode), 0};
+    expect_range = true;
+    VM_FATAL_ARG(xr_rbc_execution_run(execution), OFFSET_FAILURE, argument);
+    expect_range = false;
+    xr_rbc_execution_free(&execution);
+    xr_rbc_program_destroy(program);
+    CHECK(path);
     FILE *file=NULL;
 #if defined(XR_OS_WINDOWS)
     CHECK(!fopen_s(&file,path,"wb"));
@@ -199,13 +196,21 @@ int main(int argc, char **argv) {
 #if defined(XR_OS_WINDOWS)
     (void)_set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
 #endif
+    if (vm_death_child(argc, argv)) {
+        VM_REPLAY(embedded());
+        VM_REPLAY(embedded_offset());
+        VM_REPLAY(nested());
+        VM_REPLAY(source_failure(!strcmp(vm_death_argument, "offset")));
+        VM_REPLAY(emit_offset_range(NULL, (unsigned)(vm_death_argument[0]-'0')));
+        return 2;
+    }
     if (argc==4 && !strcmp(argv[1],"emit-offset") && strlen(argv[3])==1 && argv[3][0]>='0' && argv[3][0]<='3') {
         emit_offset_range(argv[2],(unsigned)(argv[3][0]-'0'));return 0;
     }
     if (argc > 1 && !strcmp(argv[1], "offset")) {
-        embedded_offset(); source_failure(true, false, false); source_failure(true, true, true);
-        source_failure(true, true, false);
-        puts("UTC offset exact timestamps, range termination, retired location and host retry passed");
+        embedded_offset();
+        source_failure(true);
+        puts("UTC offset exact timestamps and fatal out-of-range diagnostics passed");
         return 0;
     }
     if (argc > 1) {
@@ -222,16 +227,8 @@ int main(int argc, char **argv) {
         fputs("AFTER_CALL\n", stderr); return 77;
     }
     embedded();
-    XrtLocationOwner *owner = NULL; XrtExecutionFailure failure = {0};
-    CHECK(xrt_locations_create(points, 2, &owner) == XRT_LOCATION_OK);
-    CHECK(xrt_run_embedded(owner, &failure, nested_root, owner) == XRT_EXECUTION_COMPLETED);
-    source_failure(false, false, false);
-    source_failure(false, true, true);
-    source_failure(false, true, false);
-    ClockCall call = {.kind=3, .source=2};
-    CHECK(xrt_run_embedded(owner, &failure, invoke, &call) == XRT_EXECUTION_COMPLETED);
-    CHECK(call.after && call.result == 2000000);
-    xrt_locations_release(owner);
-    puts("clock scopes, Source retirement, failure owners and host retry passed");
+    nested();
+    source_failure(false);
+    puts("Embedded, nested and bytecode clock diagnostics passed");
     return 0;
 }

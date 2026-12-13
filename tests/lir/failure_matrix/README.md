@@ -1,6 +1,9 @@
-# Task362 failure matrix
+# Task373 fatal exits and Task362 returning failures
 
-The matrix has 441 rows. Each program has a control that reads its live owner
+The matrix has 490 rows across seven locations and seven live owner kinds.
+Declared errors and cancellation occupy 98 rows. The remaining 392 cover
+division, bounds, null unwrap, assertion, forced throws, allocation,
+reference-count saturation and output failure. Each program has a control that reads its live owner
 after the failure site. Fault selection happens at run time. Each invocation
 uses a fresh process and working directory. The VM and generated executable
 see the same absolute source file and the same input. The driver requires
@@ -52,28 +55,24 @@ exploratory run and cannot establish sanitizer evidence.
 * host_callback invokes the guest through xrt_main_reentrant_call and
   xrt_main_callback_run. A synchronous callback cannot drive a second root.
   It observes a live Task with poll, uses trySend and tryRecv on a buffered
-  Channel, and receives cancellation from the OS provider described below.
-  The guest handler catches recoverable panic. The cancellation and embedded
-  fatal probes check that the enclosing foreign call returns the same status.
+  Channel, and receives cancellation at the native sleep boundary. Normal
+  and caught error probes return status 0. Cancellation returns status 2.
+  A fatal probe must leave the callback without a return receipt.
 * vm_native calls os.uptime. The VM dispatches XR_RBC_NATIVE_OS_UPTIME and
-  generated C calls xrt_os_uptime. Only in the test object the OS provider
-  below this native standard-library function injects runtime failures. The
-  real dispatch and generated callers read the pending status. Cancellation
-  uses the OS cancellation result. The A14 scalar math export has a distinct,
-  infallible double-returning ABI and is outside this probe.
+  generated C calls xrt_os_uptime. A test provider below that function
+  injects fatal failures. For the error probe it returns a scalar sentinel
+  which the throwing wrapper translates to Failure.Bad. The scalar provider
+  cannot report cancellation, so the cancellation probe calls time.sleep.
 * native_vm calls parallel.map with a single nosuspend lane. The native
   batch scheduler calls rbc_parallel_map_lane in the VM. The caller owns the
-  value across that call, so the callback can remain nonsuspending even in
-  Task and Channel rows. Its cancellation probe uses the native OS failure
-  inside the callback. The body, defer, deep and task probes cancel and
-  await a job.
+  value across that call. The lane catches a declared error locally. Its
+  result selects cancellation at the first legal sleep in the caller.
+* The test sleep provider records a cancelled scheduler wait before parking.
+  The body, defer, deep and task probes cancel and await a real job.
 
-The matrix CLI passes process_root=false to the normal source compiler for
-callbacks and embedded probes on both backends. It checks that the resulting
-module has recovered code and no fast or process-only bodies. Ordinary
-process-owned probes retain the CLI default. When a standalone process and
-an embedded execution need the same source, the driver builds two distinct
-native images. Each build record includes its boundary selectors.
+All probes compile through the normal CLI source path. Embedded and callback
+harnesses still exercise their own entry points. A fatal panic ends the
+process in every case, so the parent observes the exit and diagnostic.
 
 ## Evidence and ownership
 
@@ -88,13 +87,15 @@ A receipt records owners created, owners retired and both residual counts.
 An owner that never reaches final release fails the first comparison even
 when the other owners each retired with no residual allocation.
 
-The control and the returning failure must both show matched nonzero owner
-counts and zero outstanding allocations on both backends. An ordinary
-standalone fatal exit can call _Exit. The additional embedded probe therefore
-checks status 4 or cancellation status 3 and the post-teardown ledger. Status
-4 must skip guest cleanup. Each physical row checks the double-fault rule
-with a recoverable companion at that same site and owner. Exit 70 terminates
-immediately by design and no post-exit refund receipt is claimed for it.
+Every control and every returning embedded experiment must show matched
+nonzero owner counts and zero outstanding allocations on both backends.
+An embedded cancellation also records status 2 before host teardown. A
+cleanup panic during cancellation ends immediately with exit 70 and a
+prior cancellation diagnostic. During a declared error the panic replaces
+the error and reports Failure.Bad. Fatal probes run with and without a
+faulty defer armed. Both must produce the same exit and streams with the
+earlier stdout marker intact and no cleanup, callback return or teardown
+receipt. The parent checks exit 1 for panic and 74 for output failure.
 
 Archive configuration.json, matrix.json, matrix.md and the per-program
 directories. The report links to each fault's JSON record. Every invocation

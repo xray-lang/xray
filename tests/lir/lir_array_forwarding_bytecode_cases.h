@@ -228,22 +228,7 @@ static void array_forwarding_bytecode_cases(void) {
 }
 #if defined(XR_ARRAY_FORWARDING_ALLOC_CASES)
 static void array_forwarding_native_failures(XrRbcProgram *program) {
-    XrtBillingOwner *control=NULL; CHECK(xrt_billing_owner_new(NULL,SIZE_MAX,&control)==XRT_MANAGED_OK);
-    XrtBillingStats base=xrt_billing_owner_stats(control); size_t failures=0, retained=live_allocations;
-    for (size_t allowance=0;;++allowance) {
-        XrRbcExecution *execution=NULL; CHECK(xr_rbc_program_prepare(program,NULL,0,&execution)==XR_RBC_OK);
-        XrtBillingOwner *billing=NULL; CHECK(xrt_native_values_prepare(&execution->values,&billing)==XRT_MANAGED_OK && xrt_billing_owner_retain(billing));
-        xrt_billing_owner_fail_after(billing,allowance); XrRbcOutcome *outcome=xr_rbc_execution_run(execution);
-        CHECK(outcome && !execution->stack.values && !execution->state && xrt_value_root_empty(&execution->values));
-        XrRbcStatus status=xr_rbc_outcome_status(outcome); uint64_t bits=0;
-        if (status==XR_RBC_OK) CHECK(xr_rbc_outcome_bits(outcome,&bits) && bits==1);
-        else { XrXirValueStatus failure; uint32_t source; const XrtLocationOwner *locations;
-            CHECK(status==XR_RBC_VALUE_FAILURE && xr_rbc_outcome_value_failure(outcome,&failure,&source,&locations) && failure==XR_XIR_VALUE_OOM); ++failures; }
-        xrt_billing_owner_fail_after(billing,SIZE_MAX); xr_rbc_execution_free(&execution); xr_rbc_outcome_free(&outcome);
-        XrtBillingStats after=xrt_billing_owner_stats(billing); CHECK(after.blocks==base.blocks && after.bytes==base.bytes);
-        xrt_billing_owner_drop(billing); CHECK(live_allocations==retained); if (status==XR_RBC_OK) break; CHECK(allowance<SIZE_MAX);
-    }
-    CHECK(failures); xrt_billing_owner_drop(control);
+    (void)allocation_sweep("forward", 0, program, SIZE_MAX, 0, NULL);
 }
 #endif
 #if defined(XR_ARRAY_FORWARDING_ALLOC_CASES)

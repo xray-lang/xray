@@ -6,6 +6,7 @@
  *
  * test_lir_carriers.c - Typed call and parallel edge fixtures for real C
  */
+#include "../vm/vm_death.h"
 #include "lir/xlir_builder.h"
 #include "lir/xlir_c.h"
 #include "lir/xlir_sccp.h"
@@ -707,6 +708,10 @@ static void test_frontier(void) {
 #include "lir_record_identity_cases.h"
 #include "lir_map_literal_cases.h"
 int main(int argc, char **argv) {
+    if (vm_death_child(argc, argv)) {
+        VM_REPLAY(map_literal_products((unsigned)(vm_death_argument[0]-'0'), vm_death_argument[1]=='1', NULL));
+        return 2;
+    }
     const XrLirType types[] = {XR_LIR_I8, XR_LIR_U16, XR_LIR_U64, XR_LIR_PTR};
     if (argc == 1) {
         test_frontier(); record_metadata(); record_identity_cases(); boxed_entry_frontier(); record_field_frontier();

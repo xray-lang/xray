@@ -14,7 +14,7 @@ import run
 
 class MatrixTests(unittest.TestCase):
     def test_dimensions_and_oracles(self):
-        self.assertEqual(len(programs.FAULTS), 9)
+        self.assertEqual(len(programs.FAULTS), 10)
         self.assertEqual(len(programs.SITES), 7)
         self.assertEqual(len(programs.OWNERS), 7)
         selected = []
@@ -37,7 +37,13 @@ class MatrixTests(unittest.TestCase):
                                 self.assertIn("resource.tryRecv()", code)
                         self.assertEqual(site == "native_vm", "parallel.map(" in code)
                         self.assertEqual(site == "task", "Task.yieldNow()" in code)
-                        self.assertEqual(programs.native_source(site, family), "os.uptime()" in code)
+                        if family == "cancel":
+                            self.assertEqual(programs.native_source(site, family), "time.sleep(1)" in code)
+                            self.assertEqual(not programs.native_source(site, family), "job.cancel()" in code)
+                        else:
+                            self.assertEqual(programs.native_source(site, family), "os.uptime()" in code)
+                        self.assertNotIn("catch panic", code)
+                        self.assertEqual(family == "error", 'print("caught")' in code)
                         for fault in faults:
                             cell = programs.Cell(fault, site, owner)
                             selected.append(cell)
@@ -45,19 +51,30 @@ class MatrixTests(unittest.TestCase):
                             self.assertEqual(successful[0], 0)
                             self.assertIn(b"alive 3\n", successful[1])
                             primary = run.oracle(cell, "primary", path)
-                            if fault in programs.PHYSICAL:
-                                self.assertNotIn(b"inner", primary[1])
-                                self.assertNotIn(b"outer", primary[1])
-                                self.assertEqual(primary, run.oracle(cell, "embedded", path))
-                            else:
+                            self.assertEqual(primary, run.oracle(cell, "embedded", path))
+                            self.assertTrue(primary[1].startswith(b"entered\n"))
+                            double = run.oracle(cell, "double", path)
+                            if fault in run.RETURNING:
                                 self.assertIn(b"inner\nouter\n", primary[1])
-                            double = run.oracle(cell, "companion" if fault in programs.PHYSICAL else "double", path)
-                            self.assertEqual(double[0], 70)
-                            self.assertTrue(double[1].endswith(b"inner\n"))
+                                if fault == "error":
+                                    self.assertEqual(primary[0], 0)
+                                    self.assertIn(b"caught\n", primary[1])
+                                    self.assertEqual(double[0], 1)
+                                    self.assertTrue(double[1].endswith(b"retire\n"))
+                                    self.assertTrue(double[2].endswith(b"[Replaced Error] Failure.Bad\n"))
+                                else:
+                                    self.assertEqual(primary[0], 1)
+                                    self.assertEqual(double[0], 70)
+                                    self.assertTrue(double[1].endswith(b"inner\n"))
+                                    self.assertTrue(double[2].endswith(b"[Prior Cancellation]\n"))
+                            else:
+                                self.assertEqual(primary[0], 74 if fault == "host_output" else 1)
+                                self.assertNotIn(b"inner", primary[1])
+                                self.assertEqual(double, primary)
                             self.assertNotIn(b"caught", double[1])
                             self.assertNotIn(b"outer", double[1])
         self.assertCountEqual(selected, programs.cells())
-        self.assertEqual(len({cell.key for cell in selected}), 441)
+        self.assertEqual(len({cell.key for cell in selected}), 490)
 
     def test_compile_and_execute_the_same_boundary(self):
         with TemporaryDirectory() as directory:
@@ -81,6 +98,34 @@ class MatrixTests(unittest.TestCase):
                         self.assertEqual(images[image], (site == "host_callback",
                                                          site != "host_callback" and mode == "embedded"))
 
+    def test_host_fatal_must_suppress_return_and_teardown(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "callback.xr"
+            source.write_bytes(programs.program("host_callback", "string", "panic").encode())
+            cell = programs.Cell("division", "host_callback", "string")
+            status, stdout, stderr = run.oracle(cell, "embedded", source)
+
+            def child(where, key, command, selectors):
+                self.assertEqual(selectors["XR_MATRIX_EMBED"], "1")
+                self.assertEqual(selectors["XR_MATRIX_CALLBACK"], "1")
+                path = where / key
+                path.mkdir()
+                (path / "matrix.callback").write_text("entered", encoding="ascii")
+                # Even an empty teardown stamp is evidence that atexit ran.
+                (path / "matrix.checks").touch()
+                (path / "matrix.return").write_text("2", encoding="ascii")
+                (path / "matrix.status").write_text("2", encoding="ascii")
+                return SimpleNamespace(returncode=status, stdout=stdout, stderr=stderr, timed_out=False)
+
+            with patch.object(run, "execute", side_effect=child):
+                probe = run.compare("cli", "guest", source, {"XRAY_STDLIB_PATH": str(run.ROOT / "stdlib")},
+                                    cell, "embedded")
+            self.assertCountEqual(probe["issues"], [backend + violation for backend in ("vm", "native")
+                                                    for violation in (" callback returned unexpected status",
+                                                                      " embedded status mismatch",
+                                                                      " fatal execution returned to host teardown")])
+
     def test_missing_evidence_is_never_green(self):
         first, second, third, *_ = programs.cells()
         products = {
@@ -91,7 +136,7 @@ class MatrixTests(unittest.TestCase):
         with TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()):
             args = SimpleNamespace(work=Path(directory), evidence=dict(enabled=[]))
             rows = run.report(args, products)
-            self.assertEqual(len(rows), 441)
+            self.assertEqual(len(rows), 490)
             self.assertNotIn("PASS", {r["state"] for r in rows})
             args.evidence["enabled"] = run.CHECKS
             rows = run.report(args, products)
@@ -100,7 +145,7 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(rows[2]["state"], "INCOMPLETE")
             self.assertEqual(rows[3]["products"], "UNRUN")
             report = json.loads((args.work / "matrix.json").read_text(encoding="ascii"))
-            self.assertEqual(report["products"]["UNRUN"], 438)
+            self.assertEqual(report["products"]["UNRUN"], 487)
             self.assertEqual(report["states"]["PASS"], 1)
 
     def test_build_evidence_requires_matching_guest(self):
@@ -135,6 +180,8 @@ class MatrixTests(unittest.TestCase):
         clean = ["ASan", "UBSan", "paranoid", "LSan=0"]
         self.assertCountEqual(run.observed_checks([clean] * 4), run.CHECKS)
         self.assertFalse(run.observed_checks([clean] * 3))
+        self.assertCountEqual(run.observed_checks([clean] * 2, returning=False), run.CHECKS)
+        self.assertFalse(run.observed_checks([clean], returning=False))
         self.assertNotIn("LSan", run.observed_checks([clean] * 3 + [["ASan", "UBSan", "paranoid", "LSan=1"]]))
 
 

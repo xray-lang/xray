@@ -7,8 +7,8 @@
  * xray_native_values.h - Fixed values under the active execution boundary
  *
  * KEY CONCEPT:
- *   Generated code borrows the execution's stable root. Nonlocal failure never
- *   depends on owners in an abandoned C activation.
+ *   Generated code borrows the execution's stable root. Managed operations
+ *   report physical faults only after releasing exclusive guards.
  */
 #ifndef XRAY_NATIVE_VALUES_H
 #define XRAY_NATIVE_VALUES_H
@@ -54,7 +54,6 @@ XRAY_API uint8_t xrt_native_buffer_storage_resize(const XrtValueImage *, uint32_
  * The borrowed root lives until that execution exits. Initialization is lazy;
  * scalar and POD-only code does not call this function or allocate a root.
  * The execution owns all frames before entering fallible generated code. */
-/* NULL when the Root cannot be prepared; the failure stays pending. */
 XRAY_API XrtManagedRoot *xrt_native_managed_root(uint32_t source_id);
 /* The caller lends one live local class slot until its synchronous or parked
  * child activation finishes. Its registered frame owns the slot throughout.
@@ -66,17 +65,15 @@ XRAY_API XrtManagedStatus xrt_native_local_class_ref_place(const XrtScopedFrameS
 XRAY_API XrtManagedStatus xrt_native_managed_root_checked(XrtManagedRoot **empty);
 /* Call only after the failing kernel operation has returned and released its
  * exclusive guard. Status must be a non-OK managed status, never a diagnostic
- * enum cast. Recovery aborts pending allocations before committed owners.
- * Allocator, lease and payload-cleanup callbacks must return normally instead. */
-/* Records a managed kernel failure in the context and returns its status:
- * cancellation, a panic, or a fatal physical failure. */
-XRAY_API XrtStatus xrt_fail_managed(XrtExec *exec, XrtManagedStatus, uint32_t source_id);
+ * enum cast. Allocator, lease and payload-cleanup callbacks must return
+ * normally instead. This operation terminates the process. */
+XRT_API_NORET void xrt_fatal_managed(XrtExec *exec, XrtManagedStatus, uint32_t source_id);
 /* Private synchronous call result: zero is success. A preparation failure
  * has source zero and is attributed to the caller's actual call site. */
 static inline uint64_t xrt_native_managed_call_status(XrtManagedStatus status, uint32_t source) {
     return status == XRT_MANAGED_OK ? 0 : ((uint64_t)source << 32) | (uint32_t)status;
 }
-XRAY_API XrtStatus xrt_fail_managed_call(XrtExec *, uint64_t, uint32_t call_site);
+XRT_API_NORET void xrt_fatal_managed_call(XrtExec *, uint64_t, uint32_t call_site);
 /* Generated callers supply an exact type id from their own receiving image.
  * The constructor row is complete and borrowed until the call returns. A
  * field read is a synchronous borrow under the caller's live class owner. */
@@ -91,7 +88,6 @@ XRAY_API XrtManagedHeader *xrt_native_class_create(const XrtValueImage *, uint32
     uint32_t source_id);
 XRAY_API XrtManagedHeader *xrt_native_capture_class_create_checked(const XrtValueImage *,
     uint32_t type, const void *row, uint32_t source);
-XRAY_API void xrt_native_pipe_managed_pending(XrtManagedStatus, uint32_t source);
 XRAY_API const void *xrt_native_class_field(const XrtManagedHeader *, const XrtValueImage *,
     uint32_t type, uint32_t field, uint32_t source_id);
 /* Uses the already-bound image and live receiver. A nonzero nested field
@@ -200,8 +196,8 @@ XRAY_API void xrt_native_class_array_field_push_f64(const XrtNativeClassField *,
 XRAY_API void xrt_native_class_array_field_set_string(const XrtNativeClassField *,
     int64_t index, const XrtStringBacking *item, uint32_t source_id);
 /* Executes a numbered synchronous path operation. The String is borrowed for
- * this call only. A host refusal returns false with OK status. A failure
- * records its status after releasing temporary state and returns false. */
+ * this call only. A host refusal returns false with OK status. Cancellation
+ * returns false after releasing temporary state and records its source. */
 XRAY_API bool xrt_native_host_path_bool(uint32_t callable, const XrtStringBacking *, uint32_t source_id);
 typedef struct XrtNativeFileOpen {
     const XrtValueImage *image;
@@ -254,8 +250,7 @@ typedef struct XrtNativeHostStringLookup {
 } XrtNativeHostStringLookup;
 /* Environment lookup borrows a name. Account queries have no name operand.
  * A query returns an owned String, including an empty value, or NULL for
- * None. A host fault leaves a pending failure and returns NULL. Check the
- * status before replacing the caller's Nullable home. */
+ * None. Check for cancellation before replacing the caller's Nullable home. */
 XRAY_API XrtManagedHeader *xrt_native_host_optional_string_query(uint32_t callable,
     const XrtNativeHostStringLookup *, uint32_t source_id);
 /* Borrow whole Strings synchronously. An unset supplies no value backing.
@@ -305,15 +300,17 @@ XRAY_API XrtNativeDirectoryStatus xrt_native_host_directory_next_checked(const X
     uint32_t source_id, XrtManagedHeader **empty);
 XRAY_API XrtNativeDirectoryStatus xrt_native_host_directory_cleanup_close_checked(int64_t token, uint32_t source_id);
 XRAY_API XrtNativeDirectoryStatus xrt_native_host_directory_cleanup_poll_checked(uint32_t source_id);
-/* Close is secondary only when next was already failing. The caller has
- * retired any unreturned name before publishing a close or poll failure. */
+/* A close failure can accompany a failed read. Only cancellation reaches
+ * xrt_fail_directory, with the same source ids as the checked operations. */
+XRAY_API bool xrt_directory_cancelled(XrtNativeDirectoryStatus primary);
+XRT_API_NORET void xrt_fatal_directory(XrtExec *, XrtNativeDirectoryStatus primary,
+    XrtNativeDirectoryStatus secondary);
 XRAY_API XrtStatus xrt_fail_directory(XrtExec *, XrtNativeDirectoryStatus primary,
     XrtNativeDirectoryStatus secondary);
-XRAY_API XrtStatus xrt_fail_managed_with_directory(XrtExec *, XrtManagedStatus, uint32_t source_id,
+XRT_API_NORET void xrt_fatal_managed_with_directory(XrtExec *, XrtManagedStatus, uint32_t source_id,
     XrtNativeDirectoryStatus close);
-/* String producers return one new complete owner that the caller stores. A
- * failure records the original status and source id on the execution and
- * returns NULL. Inputs are borrowed until return only. */
+/* String producers return one new complete owner for the caller to store.
+ * Inputs are borrowed until return only. */
 XRAY_API XrtManagedHeader *xrt_native_string_create(const char *bytes, size_t length, uint32_t source_id);
 /* One program's or module's String literals. The set's address names it in
  * an execution; count bounds the one-based literal ordinals. */
@@ -322,15 +319,12 @@ typedef struct XrtLiteralSet { uint32_t count; } XrtLiteralSet;
  * bytes the first time the execution uses that literal and released when it
  * drains; strings are immutable and carry no identity, so every use may
  * share it. Borrowing returns that String, valid until the execution drains.
- * Keeping returns one more reference to it for the caller to store. Failure
- * records the original status and source id on the execution. */
+ * Keeping returns one more reference to it for the caller to store. */
 XRAY_API XrtManagedHeader *xrt_native_literal_borrow(const XrtLiteralSet *set, uint32_t ordinal,
     const char *bytes, size_t length, uint32_t source_id);
 XRAY_API XrtManagedHeader *xrt_native_literal_keep(const XrtLiteralSet *set, uint32_t ordinal,
     const char *bytes, size_t length, uint32_t source_id);
 XRAY_API XrtManagedHeader *xrt_native_host_string_create(uint32_t callable, uint32_t source);
-/* The String entries below take the execution context and leave a failure
- * in its status, returning NULL or zero; the caller tests the status. */
 /* Format the admitted scalar with the shared integer text kernel. */
 XRAY_API XrtManagedHeader *xrt_native_string_i64_create(XrtExec *, int64_t value, uint32_t source_id);
 /* Format the exact binary64 payload with the shared integer-only decimal
@@ -371,16 +365,15 @@ XRAY_API XrtManagedHeader *xrt_native_string_slice_create(XrtExec *, const XrtMa
 XRAY_API XrtManagedHeader *xrt_native_tuple_display_create(const XrtValueImage *, uint32_t type,
     const void *bytes, uint32_t source_id);
 /* An append takes the source owner if it can reuse it, and otherwise
- * returns a new owner or leaves a failure pending. The caller finishes the
- * MOVE with xrt_managed_home_finish_move on both edges. The borrowed suffix
+ * returns a new owner. The caller finishes the MOVE with
+ * xrt_managed_home_finish_move. The borrowed suffix
  * may alias the source or the previous destination. */
 XRAY_API XrtManagedHeader *xrt_native_string_append_owned(XrtExec *, XrtManagedHeader **source,
     const XrtStringBacking *suffix, uint32_t source_id);
 /* Cold preparation only: initialize this execution's existing backing setup
  * before taking any checked String binding or suffix projection. This grants
  * no access permission and creates no Cell or managed Frame. */
-/* True when preparing failed and left its failure pending. */
-XRAY_API bool xrt_native_string_binding_prepare(uint32_t source_id);
+XRAY_API void xrt_native_string_binding_prepare(uint32_t source_id);
 /* Requires the preceding cold preparation. This receiver never performs lazy
  * setup; the actual binding is not consumed. Failure releases the guard
  * before returning the status and preserves the original binding. */
@@ -404,7 +397,7 @@ typedef struct XrtNativeEnvironmentInput {
  * synchronous call, including callbacks. Captures are complete admitted values
  * borrowed until return. Success returns a full Function whose owner is the
  * one new Env reference; the caller stores that owner in its home, and copying
- * the result does not retain. A failure records its status on the execution.
+ * the result does not retain.
  * Frame environments do not call this factory. Cold setup is execution-owned,
  * while every produced Env independently keeps its Plan and code alive. */
 XRAY_API XrtFunction xrt_native_environment_create(const XrtNativeEnvironmentInput *, uint32_t source_id);
@@ -420,7 +413,7 @@ typedef struct XrtNativeCellInput {
  * caller keeps Code or State and every input owner alive throughout this call,
  * including callbacks. An empty Code lease requires permanent immutable image
  * storage. State reuses its bound plan. Returns the new Cell owner for the
- * caller to store, or NULL after recording a failure on the execution. */
+ * caller to store. */
 XRAY_API XrtManagedHeader *xrt_native_cell_create(const XrtNativeCellInput *, uint32_t source_id);
 /* These operations consume already admitted exact Cell kinds and borrowing or
  * exclusive-write facts. The caller holds a real Cell/Env owner through the

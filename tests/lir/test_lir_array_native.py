@@ -198,6 +198,15 @@ def slice_observer(args, generated, client, binary, command, work, run):
     assert [row['mode'] for row in cases] == list(range(7)), cases
     assert all(row['bytes'] == row['controlBytes'] and row['blocks'] == row['controlBlocks']
                for row in cases), cases
+    executable = work / (generated.stem + '-ownership-observer' + ('.exe' if os.name == 'nt' else ''))
+    record['fatalCases'] = []
+    for mode in range(1, 7):
+        result = run([executable, mode], work, 1)
+        assert result.stdout.splitlines() == [f'checked {mode}'.encode()], (mode, result.stdout, result.stderr)
+        status = 3 if mode <= 4 else 5
+        diagnostic = f'XR_RUN_6002: value operation rejected (status {status}) at unknown source\n'.encode()
+        assert result.stderr == diagnostic, (mode, result.stderr, diagnostic)
+        record['fatalCases'].append({'mode': mode, 'exit': result.returncode, 'diagnostic': diagnostic.decode()})
     return record
 
 
@@ -219,6 +228,19 @@ def forward_observer(args, generated, client, binary, command, work, run):
     assert [(row['pair'], row['mode']) for row in cases] == [(pair, mode) for pair in range(2) for mode in range(8)]
     assert all(row['attempts'] == 1 and row['fast'] == (row['mode'] in (0, 1)) and
                row['bytes'] == row['controlBytes'] and row['blocks'] == row['controlBlocks'] for row in cases), cases
+    fatal_modes = (3, 4, 6)
+    assert all(row['completed'] == (row['mode'] not in fatal_modes) for row in cases), cases
+    executable = work / (generated.stem + '-array-forward-observer' + ('.exe' if os.name == 'nt' else ''))
+    record['fatalCases'] = []
+    for pair in range(2):
+        for mode in fatal_modes:
+            result = run([executable, pair, mode], work, 1)
+            expected = result.stdout.replace(b'\r\n', b'\n')
+            actual = result.stderr.replace(b'\r\n', b'\n')
+            assert expected.startswith(b'XR_RUN_6002: value operation rejected (status 5) at '), expected
+            assert actual == expected and actual.endswith(b'\n'), (pair, mode, expected, actual)
+            record['fatalCases'].append({'pair': pair, 'mode': mode, 'exit': result.returncode,
+                                         'diagnostic': actual.decode('utf-8').rstrip()})
     return record
 
 

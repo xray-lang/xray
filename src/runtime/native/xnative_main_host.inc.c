@@ -33,7 +33,7 @@ static XR_THREAD_LOCAL bool main_host_callback;
 
 static bool main_host_ready(const XrtScheduler *s) {
     const XrtSchedCore *m = s->core;
-    return m->host->failure.pending || s->main_first || s->unobserved || m->failed ||
+    return m->host->failure.pending || s->main_first || m->failed ||
         atomic_load_explicit(&s->foreign_owner_releases, memory_order_relaxed) || s->fault != XRT_MANAGED_OK;
 }
 
@@ -84,7 +84,7 @@ XRAY_API XrtStatus xrt_main_install(const XrtHostLoop *loop) {
     void *memory = NULL;
     XrtManagedStatus status = prepare(s);
     if (status == XRT_MANAGED_OK) status = xrt_managed_metadata_allocate(s->billing, sizeof(XrtMainHost), &memory);
-    if (status != XRT_MANAGED_OK) return xrt_fail_managed(xrt_exec_current(), status, 0);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, 0);
     XrtMainHost *host = memory;
     *host = (XrtMainHost){.loop=*loop};
     xr_cond_init(&host->change);
@@ -104,8 +104,9 @@ static XrtStatus main_host_status(XrtScheduler *s) {
     bool failed = m->failed && m->failure.kind;
     xrt_core_unlock(m);
     if (failed) return sched_fail_worker(exec, s);
-    if (s->fault != XRT_MANAGED_OK) return xrt_fail_managed(exec, s->fault, 0);
-    return xrt_sched_unobserved_fail(exec, s);
+    if (s->fault != XRT_MANAGED_OK) xrt_fatal_managed(exec, s->fault, 0);
+    xrt_sched_drain_releases(s);
+    return XRT_STATUS_OK;
 }
 
 static void main_host_dispatch(void *context) {
@@ -126,7 +127,7 @@ typedef struct XrtMainDrain {
 static bool main_host_more(const XrtMainDrain *drain) {
     XrtScheduler *s = drain->scheduler;
     xrt_core_lock(s->core);
-    bool more = s->main_first && s->fault == XRT_MANAGED_OK && !s->unobserved && !drain->host->failure.pending;
+    bool more = s->main_first && s->fault == XRT_MANAGED_OK && !drain->host->failure.pending;
     xrt_core_unlock(s->core);
     return more;
 }

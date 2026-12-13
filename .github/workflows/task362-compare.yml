@@ -138,6 +138,16 @@ jobs:
               subprocess.run(["cmake", "--build", str(build), "--parallel", "4", "--target", "xray"],
                              check=True, cwd=source)
               verify_checkout(source, "after build", expected)
+      - name: Verify the candidate CLI and runtime archives
+        run: >-
+          ctest --test-dir build-candidate --no-tests=error --output-on-failure
+          -R "^native_runtime_failure_symbols$"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: task373-symbols-${{ matrix.os }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: build-candidate/tests/native_runtime/results-failure-symbols/
+          if-no-files-found: error
       - name: Compare on this runner
         shell: python
         env:

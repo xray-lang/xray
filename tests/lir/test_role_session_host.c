@@ -69,7 +69,7 @@ int main(int argc, char **argv) {
         session_close_control = &close;
         const XrtTestRetirementHook hook = {session_close_retire, &close};
         CHECK(xrt_test_session_run_native_with_retirement_hook(session, 0, &hook, &first) == XRT_EXECUTION_FAILURE);
-        CHECK(first.kind == XRT_FAILURE_MESSAGE_PANIC && close.attempts == 1 && close.metadata->handle == 17);
+        CHECK(first.kind == XRT_FAILURE_UNCAUGHT_ERROR && close.attempts == 1 && close.metadata->handle == 17);
         XrtExecutionFailure blocked = {0};
         CHECK(xrt_test_session_run_native(session, 1, &blocked) == XRT_EXECUTION_FAILURE);
         CHECK(blocked.kind == XRT_FAILURE_VALUE && blocked.detail.value.status == XR_XIR_VALUE_IO &&
@@ -95,14 +95,8 @@ int main(int argc, char **argv) {
     }
     CHECK(xrt_test_session_free(&session) == XR_OS_IO_OK && !session);
     if (failed) {
-        if (first.kind == XRT_FAILURE_UNCAUGHT_ERROR) {
-            CHECK(xrt_uncaught_error_report(first.detail.error));
-        } else {
-            CHECK(first.kind == XRT_FAILURE_MESSAGE_PANIC);
-            const XrtStringBacking *message = (const XrtStringBacking *)first.detail.message.message;
-            CHECK(message && xrt_message_panic_report(first.detail.message.code, message->bytes,
-                message->length, xrt_locations_get(locations, first.detail.message.source_id)));
-        }
+        CHECK(first.kind == XRT_FAILURE_UNCAUGHT_ERROR);
+        CHECK(xrt_uncaught_error_report(first.detail.error));
         xrt_execution_failure_drop(&first);
     }
     xrt_locations_release(locations);

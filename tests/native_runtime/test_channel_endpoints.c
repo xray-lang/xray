@@ -441,7 +441,7 @@ static void checked_channel_constructor(XrtValueKind element) {
     OK(xrt_native_managed_root_checked(&root));
     OK(xrt_managed_frame_enter(root, 2, &frame));
     XrtManagedHeader *ends[2] = {0};
-    OK(xrt_native_channel_new_checked(2, element, 1, &ends[0], &ends[1]));
+    OK(xrt_native_values_channel_new(&values, element, 2, 1, &ends[0], &ends[1]));
     CHECK(ends[0] && ends[1]);
     if (element == XRT_VALUE_ARRAY_U8) {
         CHECK(xrt_channel_endpoint_matches(ends[0], XRT_VALUE_SENDER_ARRAY_U8));
@@ -459,7 +459,7 @@ static void checked_channel_constructor(XrtValueKind element) {
     for (size_t fail = 0; fail < allocations; ++fail) {
         XrtManagedHeader *failed[2] = {0};
         xrt_billing_owner_fail_after(billing, fail);
-        CHECK(xrt_native_channel_new_checked(3, element, 1, &failed[0], &failed[1]) == XRT_MANAGED_OOM);
+        CHECK(xrt_native_values_channel_new(&values, element, 3, 1, &failed[0], &failed[1]) == XRT_MANAGED_OOM);
         xrt_billing_owner_fail_after(billing, SIZE_MAX);
         CHECK(!failed[0] && !failed[1]);
         XrtBillingStats after = xrt_billing_owner_stats(billing);
@@ -467,8 +467,8 @@ static void checked_channel_constructor(XrtValueKind element) {
         CHECK(xrt_runtime_shared_sync_bytes() == shared);
     }
     XrtManagedHeader *held = NULL, *other = NULL;
-    CHECK(xrt_native_channel_new_checked(-1, element, 1, &held, &other) == XRT_MANAGED_BOUNDS && !held && !other);
-    OK(xrt_native_channel_new_checked(3, element, 1, &held, &other));
+    CHECK(xrt_native_values_channel_new(&values, element, -1, 1, &held, &other) == XRT_MANAGED_BOUNDS && !held && !other);
+    OK(xrt_native_values_channel_new(&values, element, 3, 1, &held, &other));
     CHECK(held && xrt_native_channel_capacity(held, 0) == 3);
     xrt_managed_drop(held); xrt_managed_drop(other);
     OK(xrt_managed_frame_leave(root, frame));
@@ -476,13 +476,13 @@ static void checked_channel_constructor(XrtValueKind element) {
     (void)xrt_value_root_bind(previous);
 }
 
-void channel_i64_suspend_cases(const XrtChannelTypes *, XrtValuePlan *);
-void channel_timeout_cases(const XrtChannelTypes *, XrtValuePlan *);
+void channel_i64_suspend_cases(const XrtChannelTypes *, XrtValuePlan *, int, char **);
+void channel_timeout_cases(const XrtChannelTypes *, XrtValuePlan *, int, char **);
 void channel_scheduler_cases(const XrtChannelTypes *, XrtValuePlan *);
 void channel_wait_cases(const XrtChannelTypes *, XrtValuePlan *);
 void channel_byte_suspend_cases(void);
 
-int main(void) {
+int main(int argc, char **argv) {
     checked_channel_constructor(XRT_VALUE_I64);
     checked_channel_constructor(XRT_VALUE_STRING);
     checked_channel_constructor(XRT_VALUE_ARRAY_U8);
@@ -496,8 +496,8 @@ int main(void) {
     OK(xrt_value_plan_new(f.billing, &unit, &f.unit));
     XrtBillingStats before = xrt_billing_owner_stats(f.billing);
     channel_byte_suspend_cases(); check_usage(&f, before);
-    channel_i64_suspend_cases(&f.types, f.i64); check_usage(&f, before);
-    channel_timeout_cases(&f.types, f.i64); check_usage(&f, before);
+    channel_i64_suspend_cases(&f.types, f.i64, argc, argv); check_usage(&f, before);
+    channel_timeout_cases(&f.types, f.i64, argc, argv); check_usage(&f, before);
     channel_scheduler_cases(&f.types, f.i64); check_usage(&f, before);
     channel_wait_cases(&f.types, f.i64); check_usage(&f, before);
     uint64_t shared = xrt_runtime_shared_sync_bytes();

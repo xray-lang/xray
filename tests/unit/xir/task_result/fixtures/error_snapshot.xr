@@ -1,0 +1,45 @@
+enum Problem { Bad { text: string } }
+
+fn fail() throws(Problem) -> i64 {
+    throw Problem.Bad { text: "worker é\0界" }
+}
+
+fn observe() -> TaskResult<i64,Problem> {
+    var task = go fail()
+    return task.awaitResult()
+}
+
+fn rethrow(result: TaskResult<i64,Problem>) throws(Problem) -> i64 {
+    return match (result) { TaskResult.Error { error } => { throw error }, _ => 0, }
+}
+
+fn report(result: TaskResult<i64,Problem>) {
+    try { print(rethrow(result)) }
+    catch (e: Problem) { print(match (e) { Problem.Bad { text } => text, }) }
+}
+
+fn nestedError() -> TaskResult<i64,Problem> {
+    return TaskResult<i64,Problem>.Error { error: Problem.Bad { text: "nested é\0界" } }
+}
+
+fn nested() -> TaskResult<i64,Problem> {
+    var task = go nestedError()
+    const result = task.awaitResult()
+    return match (result) {
+        TaskResult.Success { value } => value,
+        _ => TaskResult<i64,Problem>.Cancelled,
+    }
+}
+
+fn main() {
+    const worker = observe()
+    report(worker)
+    report(worker)
+    const local = TaskResult<i64,Problem>.Error { error: Problem.Bad { text: "local é\0界" } }
+    report(local)
+    report(local)
+    const copied = nested()
+    report(copied)
+    report(copied)
+}
+main()

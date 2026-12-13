@@ -1,0 +1,22 @@
+fn textResult() -> TaskResult<string,Never> {
+    return TaskResult<string,Never>.Success { value: "nested é\0界" }
+}
+
+fn text(result: TaskResult<string,Never>) -> string {
+    return match (result) { TaskResult.Success { value } => value, _ => "inner failure", }
+}
+
+fn extract(result: TaskResult<TaskResult<string,Never>,Never>) -> string {
+    return match (result) { TaskResult.Success { value } => text(value), _ => "outer failure", }
+}
+
+fn observe() -> TaskResult<TaskResult<string,Never>,Never> {
+    var task = go textResult()
+    const first = task.awaitResult()
+    const second = task.awaitResult()
+    print(extract(first))
+    print(extract(task.poll()!))
+    return second
+}
+
+print(extract(observe()))

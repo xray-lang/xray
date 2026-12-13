@@ -134,26 +134,13 @@ static const XrLirHomeEvent *c_string_binding_event(LirC *c, XrLirOwnershipFactK
  * function with no owning frame. Both need the same String family setup. */
 static void c_string_binding_prepare(LirC *c, uint32_t source) {
     if (c->homes->owned_frame_needed) c_values_ensure(c, source);
-    else {
-        c_format(c, "    if (xrt_native_string_binding_prepare(UINT32_C(%" PRIu32 "))) {\n", source);
-        c_leave_pending(c, "        ");
-        c_text(c, "    }\n");
-    }
+    else c_format(c, "    xrt_native_string_binding_prepare(UINT32_C(%" PRIu32 "));\n", source);
 }
 /* Local and reference bindings share these transfers with State, but do
  * not require a module layout or its header. */
 static void c_binding_require(LirC *c, uint32_t source) {
-    if (!c->state_status) {
-        c_format(c, "    if (status != XRT_MANAGED_OK) { (void)xrt_fail_managed(%s, status, UINT32_C(%" PRIu32 "));\n",
-            c_exec(c), source);
-        c_leave_pending(c, "        ");
-        c_text(c, "    }\n");
-        return;
-    }
-    c->state_jumped = true;
-    c_format(c, "    if (status != XRT_MANAGED_OK) { v%" PRIu32 " = (uint8_t)xrt_fail_managed(%s, status, "
-        "UINT32_C(%" PRIu32 ")); goto xrl_state_failed%" PRIu32 "; }\n",
-        c->state_status, c_exec(c), source, c->state_status);
+    c_text(c, "    if (status != XRT_MANAGED_OK)");
+    c_managed_leave(c, "status", source);
 }
 static void c_string_binding_cache(LirC *c, uint32_t value, uint32_t source) {
     const XrLirHomeBinding *binding = c_string_binding_home(c,value);
@@ -234,9 +221,7 @@ static void c_string_binding_instruction(LirC *c, const XrLirInstructionView *v,
     if (!append) {
         /* String State accesses use binding homes but keep the State
          * instruction's status and readiness check on both transfers. */
-        c_state_begin(c, c_failure_status(c));
         c_string_binding_copy(c,binding_value,target,read,source);
-        c_state_end(c);
         return;
     }
     const XrLirValueHome *right = c_string_home(c,target,true);
@@ -244,14 +229,12 @@ static void c_string_binding_instruction(LirC *c, const XrLirInstructionView *v,
         c_error(c,XR_LIR_C_INVALID_LIR,"String append lost its nonconsuming binding and suffix"); return;
     }
     c_string_binding_prepare(c,source);
-    c_state_begin(c, c_failure_status(c));
     c_string_binding_cache(c,binding_value,source);
     c_text(c,"    { XrtManagedStatus status = xrt_native_string_append_place("); c_string_binding_place(c,binding_value);
     c_text(c,", (const XrtStringBacking *)"); c_value(c,target);
     c_format(c,", UINT32_C(%" PRIu32 "));\n",source);
     c_binding_require(c,source);
     c_text(c,"    }\n");
-    c_state_end(c);
 }
 static void c_string_library(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (xr_lir_string_role(c->request->module, v) != XR_LIR_STRING_OP_APPEND_OWNED ||

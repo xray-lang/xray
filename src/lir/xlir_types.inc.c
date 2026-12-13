@@ -572,8 +572,11 @@ static bool lir_sum_names_valid(const XrLirModule *m, XrLirTypeView shape, const
         XrLirRecordArgument error = identity->arguments[1];
         bool unit = success.type == XR_LIR_UNIT;
         uint32_t first = !unit;
+        XrLirRecordIdentity declared = {0};
         return !error.array_element && error.type < XR_LIR_TYPE_COUNT + earlier &&
-            xr_lir_fieldless_error(m, error.type, NULL) && variants[XR_XIR_TASK_RESULT_SUCCESS].field_count == first &&
+            (error.type == XR_LIR_UNIT || error.type == XR_LIR_ERASED_ERROR || xr_lir_error_union(m, error.type) ||
+                (xr_lir_error_sum_identity(m, error.type, &declared) && !declared.flags && !declared.argument_count)) &&
+            variants[XR_XIR_TASK_RESULT_SUCCESS].field_count == first &&
             (unit ? !success.array_element : fields[0].type == success.type && fields[0].array_element == success.array_element) &&
             variants[XR_XIR_TASK_RESULT_ERROR].field_count == 1 && fields[first].type == XR_LIR_ERASED_ERROR &&
             variants[XR_XIR_TASK_RESULT_CANCELLED].field_count == 0;
@@ -927,10 +930,15 @@ XR_FUNC XrLirStatus xr_lir_internal_task_result_type(XrLirModule *m, XrLirType e
     return lir_sum_type(m, &identity, fields, field_count, variants, XR_XIR_TASK_RESULT_COUNT, output);
 }
 
-XR_FUNC XrLirType xr_lir_internal_task_result_error(const XrLirModule *m, XrLirType type) {
+XR_FUNC bool xr_lir_internal_task_result(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
     return row && row->shape.kind == XR_LIR_TYPE_SUM && row->record.flags == LIR_SUM_TASK_RESULT &&
-        row->record.argument_count == 2 && row->record.arguments ? row->record.arguments[1].type : XR_LIR_TYPE_INVALID;
+        row->record.argument_count == 2 && row->record.arguments;
+}
+XR_FUNC XrLirType xr_lir_internal_task_result_error(const XrLirModule *m, XrLirType type) {
+    if (!xr_lir_internal_task_result(m, type)) return XR_LIR_TYPE_INVALID;
+    XrLirType error = xr_lir_internal_constructed_data(m, type)->record.arguments[1].type;
+    return error == XR_LIR_UNIT ? XR_LIR_TYPE_INVALID : error;
 }
 XR_FUNC XrLirStatus xr_lir_error_sum_type(XrLirModule *m, const XrLirRecordIdentity *identity,
     const XrLirRecordField *fields, uint32_t field_count, const XrLirSumVariant *variants,

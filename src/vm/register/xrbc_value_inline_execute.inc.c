@@ -282,8 +282,7 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
             if (activation->image->types[slot.type - 1].kind == XRT_VALUE_RUNE) {
                 XrRbcRegister *input = rbc_value_register(stack, activation, value);
                 if (!input) return XRT_MANAGED_ARGUMENT;
-                if (xrt_native_rune_validate(xrt_exec_current(), input->bits, source) != XRT_STATUS_OK)
-                    return XRT_MANAGED_ARGUMENT;
+                xrt_native_rune_validate(xrt_exec_current(), input->bits, source);
             }
             XrtManagedStatus status=rbc_value_inline_pack(module,stack,activation,
                 value,slot.type,snapshot+slot.offset);
@@ -509,8 +508,7 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
         stack->slots[frame->base + access.window].bits = !tag;
         if (!tag) return XRT_MANAGED_OK;
     } else if (!tag) {
-        (void)xrt_fail_null_unwrap(xrt_exec_current(), source);
-        return XRT_MANAGED_OK;
+        xrt_fatal_null_unwrap(xrt_exec_current(), source);
     }
     return rbc_value_inline_extract(module,stack,activation,access.result,type->nullable_element,input.address+type->nullable_payload);
 }

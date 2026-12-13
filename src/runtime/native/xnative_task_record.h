@@ -158,9 +158,6 @@ struct XrtTask {
      * reference retires it, so the record is destroyed exactly once. */
     _Atomic(uint32_t) owners, refs;
     uint32_t cancel_source, source_id, worker_id;
-    /* The recovery count of the task's code between its steps: see XrtExec.
-     * Every start sets it. */
-    uint32_t recovery;
     uint16_t name_length, argument_count;
     _Atomic(bool) started;
     /* TASK_LIFE_* bits: see task_watch. */
@@ -298,7 +295,7 @@ static inline bool xrt_sched_cancel_due(const XrtScheduler *s) {
 static inline XrtStatus xrt_sched_fail_wait_cancelled(XrtExec *exec, const XrtScheduler *s, uint32_t source) {
     const XrtTask *t = s ? xrt_task_current(s) : NULL;
     bool requested = t && atomic_load_explicit(&t->cancel_requested, memory_order_acquire) && t->cancel_source;
-    return xrt_fail_value(exec, (XrtValueFailure){.status=XR_XIR_VALUE_CANCELLED,
+    return xrt_fail_cancel_value(exec, (XrtValueFailure){.status=XR_XIR_VALUE_CANCELLED,
         .source_id=requested ? t->cancel_source : source, .cancel_scope=requested ? t->cancel_scope : 0});
 }
 

@@ -175,17 +175,6 @@ static void c_held_runtime(LirC *c, uint32_t held, XrLirType element, const char
     c_held_owner(c, held);
     c_format(c, ", %s, &(XrtArrayUpdate){%s, ", c_array_kind(element), operation);
 }
-/* A failed access transfers the held owner without publishing a result,
- * reloading the view, or marking its backing unique. */
-static void c_held_failure(LirC *c, const char *failure, uint32_t source, uint32_t status) {
-    if (!status) {
-        c_managed_leave(c, failure, source);
-        return;
-    }
-    c_format(c, " { v%" PRIu32 " = (uint8_t)xrt_fail_managed(%s, %s, UINT32_C(%" PRIu32
-        ")); goto xrl_held_failed%" PRIu32 "; }\n", status, c_exec(c), failure, source, status);
-    c->held_jumped = true;
-}
 /* A write that cannot complete in place goes through the runtime update,
  * which leaves the owner unshared. */
 static void c_held_update(LirC *c, const XrLirInstructionView *v, XrLirType element, uint32_t source) {
@@ -195,7 +184,7 @@ static void c_held_update(LirC *c, const XrLirInstructionView *v, XrLirType elem
     if (set) c_value(c, v->operands[1]); else c_text(c, "0");
     c_text(c, ", "); c_array_item(c, element, v->operands[v->operand_count - 1]);
     c_format(c, "}, UINT32_C(%" PRIu32 "));\n    if (xrl_held_status != XRT_MANAGED_OK)", source);
-    c_held_failure(c, "xrl_held_status", source, c_array_status(c));
+    c_managed_leave(c, "xrl_held_status", source);
     c_text(c, "    }\n");
     c_held_load(c, held);
 }
@@ -288,7 +277,7 @@ static void c_held_entry_check(LirC *c, uint32_t header, uint32_t entry) {
     c_held_runtime(c, held, element, "XRT_ARRAY_UPDATE_UNSHARE");
     /* held_qualifies excludes every side exit, including failure edges. */
     c_format(c, "0, {%s, {0}}}, UINT32_C(0));\n    if (xrl_held_status != XRT_MANAGED_OK)", c_array_kind(element));
-    c_held_failure(c, "xrl_held_status", 0, 0);
+    c_managed_leave(c, "xrl_held_status", 0);
     c_text(c, "    }\n");
     c_text(c, "    { XrtArrayBacking *array = (XrtArrayBacking *)"); c_value(c, held);
     c_format(c, ";\n      xrl_he%" PRIu32 " = array->elements; xrl_hc%" PRIu32 " = array->capacity; }\n", s, s);
@@ -406,8 +395,6 @@ static void c_held_text_instruction(LirC *c, const XrLirInstructionView *v, uint
         c_format(c, "    v%" PRIu32 " = (int64_t)(xrl_hn%" PRIu32 " - xrl_hr%" PRIu32 ");\n", v->result, hs, hs);
         return;
     case XR_LIR_STRING_HELD_APPEND: {
-        uint32_t status = c_failure_status(c);
-        if (status) c_format(c, "    v%" PRIu32 " = 0;\n", status);
         const XrLirFunctionData *function = &c->request->module->functions[c->function.id - 1];
         const XrLirInstructionView *literal = xr_lir_internal_value_definition(function, v->operands[1]);
         if (literal && literal->op != XR_LIR_STRING_LITERAL) literal = NULL;
@@ -470,11 +457,7 @@ static void c_held_text_instruction(LirC *c, const XrLirInstructionView *v, uint
             "(const XrtStringBacking *)");
         c_value(c, v->operands[1]);
         c_format(c, ", UINT32_C(%" PRIu32 ")));\n", source);
-        if (status) {
-            c_format(c, "      if (xrl_x->status != XRT_STATUS_OK) { v%" PRIu32
-                " = xrl_x->status; goto xrl_held_failed%" PRIu32 "; }\n    }\n", status, status);
-            c->held_jumped = true;
-        } else c_runtime_close(c);
+        c_runtime_close(c);
         c_held_text_load(c, held);
         c_cold_return(c, label, start);
         /* An empty literal leaves nothing to write back on either path. */
@@ -494,8 +477,6 @@ static void c_held_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
     const char *bounds = xr_lir_held_fact(&c->held_facts, c->block, c->instruction - 1, XR_LIR_HELD_IN_BOUNDS) ? NULL :
         "    if ((uint64_t)";
     bool unshared = xr_lir_held_fact(&c->held_facts, c->block, c->instruction - 1, XR_LIR_HELD_UNSHARED);
-    uint32_t status = c_array_status(c);
-    if (status) c_format(c, "    v%" PRIu32 " = 0;\n", status);
     switch (v->op) {
     case XR_LIR_ARRAY_HELD_DROP:
         /* Only scalar element chains are holdable. Publishing the final
@@ -524,7 +505,7 @@ static void c_held_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
         if (bounds) {
             c_text(c, bounds); c_value(c, v->operands[1]);
             c_format(c, " >= xrl_hn%" PRIu32 ")", hs);
-            c_held_failure(c, "XRT_MANAGED_BOUNDS", source, status);
+            c_managed_leave(c, "XRT_MANAGED_BOUNDS", source);
         }
         if (element == XR_LIR_U8) {
             c_format(c, "    v%" PRIu32 " = xrl_he%" PRIu32 "[(size_t)", v->result, hs);
@@ -539,7 +520,7 @@ static void c_held_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
         if (bounds) {
             c_text(c, bounds); c_value(c, v->operands[1]);
             c_format(c, " >= xrl_hn%" PRIu32 ")", hs);
-            c_held_failure(c, "XRT_MANAGED_BOUNDS", source, status);
+            c_managed_leave(c, "XRT_MANAGED_BOUNDS", source);
         }
         uint32_t label = unshared ? 0 : c_cold_label(c);
         if (!unshared) c_format(c, "    if (!xrl_hu%" PRIu32 ") goto xrl_cold%" PRIu32 ";\n", hs, label);

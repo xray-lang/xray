@@ -10,7 +10,7 @@
 #include "xray_native_channel.h"
 #include <stdio.h>
 #include <stdlib.h>
-
+#include "../vm/vm_death.h"
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "channel timeout %d: %s\n", __LINE__, #c); exit(1); } } while (0)
 #define OK(c) CHECK((c) == XRT_MANAGED_OK)
 #define MS UINT64_C(1000000)
@@ -282,10 +282,6 @@ static void check_stats(XrtBillingOwner *billing, XrtBillingStats before) {
     CHECK(before.bytes == after.bytes && before.blocks == after.blocks);
 }
 
-static void raise_channel_failure(void *context) {
-    xrt_native_channel_send_fail(*(const XrtChannelSendFailure *)context);
-}
-
 static void guarded_string_clock_failure(Fixture *f) {
     size_t owned = 0;
     XrtValuePlanSpec spec = {.kind=XRT_VALUE_STRING,.size=sizeof(XrtManagedHeader *),
@@ -297,27 +293,19 @@ static void guarded_string_clock_failure(Fixture *f) {
     xrt_value_plan_drop(element);
     uint64_t good = f->now + 10 * MS;
     for (unsigned rewind = 0; rewind < 2; ++rewind) {
+        if (!vm_death_enter(__func__, __LINE__, rewind + 1, "-",
+            "xray: host clock monotonic read failed at timer.xr:1:1\n")) continue;
         XrtChannelI64Wait wait = {0};
         XrtChannelStringResult answer;
         XrtChannelSendFailure failure;
         f->now = rewind ? good : 0;
         bool failed = xrt_native_channel_string_recv_timeout_guard(pair.receiver, 9, &wait, &answer, &failure, 1);
-        if (rewind) {
-            CHECK(!failed && wait.ready);
-            f->now -= MS;
-        }
-        if (wait.ready) {
-            XrtTaskResult ready = {0};
-            OK(xrt_sched_await(f->scheduler, wait.ready, &ready));
-            failed = xrt_native_channel_string_recv_timeout_guard_resume(&wait, ready, &answer, &failure, 1);
-        }
-        CHECK(failed && !answer.value && !wait.ready && !wait.operation);
-        CHECK(!xrt_sched_timer_pending(f->scheduler));
-        XrtExecutionFailure reported = {0};
-        CHECK(!xrt_execution_task_guard(raise_channel_failure, &failure, &reported));
-        CHECK(reported.kind == XRT_FAILURE_HOST_CLOCK && reported.detail.clock.source_id == 1 &&
-            reported.detail.clock.kind == 3 && reported.detail.clock.reason == XRT_CLOCK_READ_FAILED);
-        xrt_execution_failure_drop(&reported);
+        CHECK(!failed && wait.ready);
+        if (rewind) f->now -= MS;
+        XrtTaskResult ready = {0};
+        OK(xrt_sched_await(f->scheduler, wait.ready, &ready));
+        (void)xrt_native_channel_string_recv_timeout_guard_resume(&wait, ready, &answer, &failure, 1);
+        CHECK(false);
     }
     f->now = good;
     xrt_managed_drop(pair.sender);
@@ -399,13 +387,15 @@ static void real_wait(void *context) {
     OK(xrt_sched_release(f->scheduler, task));
     pair_drop(f);
 }
-void channel_timeout_cases(const XrtChannelTypes *types, XrtValuePlan *element) {
+void channel_timeout_cases(const XrtChannelTypes *types, XrtValuePlan *element, int argc, char **argv) {
+    if (vm_death_child(argc,argv) && strcmp(vm_death_name,"guarded_string_clock_failure")) return;
     Fixture fixture = {.types=types, .element=element};
     XrtSourceLocation location = {.path="timer.xr", .path_length=8, .line=1, .column=1};
     XrtLocationOwner *locations = NULL;
     CHECK(xrt_locations_create(&location, 1, &locations) == XRT_LOCATION_OK);
     XrtExecutionFailure failure = {0};
     CHECK(xrt_run_embedded(locations, &failure, virtual_cases, &fixture) == XRT_EXECUTION_COMPLETED);
+    CHECK(!vm_death_name);
     CHECK(xrt_run_embedded(locations, &failure, real_wait, &fixture) == XRT_EXECUTION_COMPLETED);
     xrt_locations_release(locations);
 }

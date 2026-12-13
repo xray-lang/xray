@@ -8,7 +8,6 @@
  */
 
 static bool lower_is_plain_error_enum(const Lower *, XrXirType);
-static bool lower_is_reportable_error_enum(const Lower *, XrXirType);
 static bool lower_is_scalar_error_enum(const Lower *, XrXirType);
 
 /* An admitted error union's member keeps its canonical ordinal as its
@@ -41,6 +40,8 @@ static XrXirType lower_error_operand(const Lower *c, const XrXirFunction *f, uin
     XrXirType type = xr_xir_operand_type(f, value);
     if (type != XR_XIR_ERROR) return type;
     XrXirType caught = lower_catch_type(c, f, value);
+    if (!caught && value >= f->parameter_count && value - f->parameter_count < f->instruction_count)
+        caught = lower_task_result_error(c, f, &f->instructions[value - f->parameter_count]);
     return caught ? caught : type;
 }
 
@@ -130,7 +131,7 @@ static XrXirType lower_catch_input(const Lower *c,const XrXirFunction *f,uint32_
         return XR_XIR_ERROR;
     if (producer->op==XR_XIR_PHI && index<f->blocks[block].first)
         return lower_catch_type(c,f,input[1]);
-    /* A TaskResult.Error projection already recovers its declared fieldless E. */
+    /* A TaskResult.Error projection already recovers its declared E. */
     return lower_task_result_error(c,f,producer);
 }
 

@@ -89,21 +89,29 @@ fn tryAgain() -> i64 { return slotProbe.tryWrite(increase) ?? -1 }
 fn failGuarded(v: ref i64) -> i64 { v += 4; return 1 / (v - v) }
 fn failWhileLocked() -> i64 { return slotProbe.write(failGuarded) }
 fn readAfterFailure() -> i64 { return failed.snapshot<i64>() }
+fn changeThenReturn(v: ref i64) -> i64 { v += 4; return v }
+fn commitWriter() -> i64 { return failed.withWrite<i64>(changeThenReturn) }
+fn commitWhileLocked() -> i64 { return slotProbe.write(changeThenReturn) }
 export fn writeSlotProbe() -> i64 {
     print(successfulWrite())
-    var worker = go failWriter()
-    match (worker.awaitResult()) {
-        TaskResult.Panic { info } => print(info.code),
-        _ => print("unexpected"),
-    }
+    var worker = go commitWriter()
+    print(await worker)
     print(slotProbe.get())
-    var locked = go failWhileLocked()
-    match (locked.awaitResult()) {
-        TaskResult.Panic { info } => print(info.code),
-        _ => print("unexpected"),
-    }
+    var locked = go commitWhileLocked()
+    print(await locked)
     print(tryAgain())
     return readAfterFailure()
+}
+export fn failedResultProbe() -> i64 {
+    print(successfulWrite())
+    var worker = go failWriter()
+    return worker.awaitResult().ordinal
+}
+export fn lockedResultProbe() -> i64 {
+    print(successfulWrite())
+    print(slotProbe.get())
+    var locked = go failWhileLocked()
+    return locked.awaitResult().ordinal
 }
 export fn ordinaryWriteProbe() -> i64 {
     print(successfulWrite())
@@ -111,7 +119,7 @@ export fn ordinaryWriteProbe() -> i64 {
     print(tryAgain())
     return readAfterFailure()
 }
-// Also exercise both writes without a recovery boundary.
+// Observe the same faults through ordinary await.
 export fn failedWriteProbe() -> i64 { var worker = go failWriter(); return await worker }
 export fn lockedWriteProbe() -> i64 { var locked = go failWhileLocked(); return await locked }
 export fn runSlotProbe() -> i64 {
@@ -149,12 +157,12 @@ def main():
         built = proc.run([native], cwd=work, env=env, timeout=30)
         assert built.ok and vm.stdout == built.stdout == b"42\n", (vm.stdout, built.stdout, built.stderr)
 
-        source.write_text("import { writeSlotProbe } from sync\ntry { print(writeSlotProbe()) } catch panic (p) { print(\"unexpected\", p.code) }\n", encoding="utf-8")
+        source.write_text("import { writeSlotProbe } from sync\nprint(writeSlotProbe())\n", encoding="utf-8")
         run("check", source)
         vm = run("run", source)
         run("build", "--native", source, "-o", native)
         built = proc.run([native], cwd=work, env=env, timeout=30)
-        assert built.ok and vm.stdout == built.stdout == b"48\n420\n43\n420\n54\n47\n", (vm.stdout, built.stdout, built.stderr)
+        assert built.ok and vm.stdout == built.stdout == b"48\n47\n43\n47\n54\n47\n", (vm.stdout, built.stdout, built.stderr)
 
         source.write_text("import { ordinaryWriteProbe } from sync\nprint(ordinaryWriteProbe())\n", encoding="utf-8")
         run("check", source)
@@ -164,13 +172,14 @@ def main():
         assert built.ok and vm.stdout == built.stdout == b"48\n43\n50\n43\n", (vm.stdout, built.stdout, built.stderr)
 
         fatal = b"[Uncaught Panic] E0420: division by zero\n"
-        for probe in ("failedWriteProbe", "lockedWriteProbe"):
+        for probe, prefix in (("failedWriteProbe", b""), ("lockedWriteProbe", b""),
+                              ("failedResultProbe", b"48\n"), ("lockedResultProbe", b"48\n43\n")):
             source.write_text(f"import {{ {probe} }} from sync\nprint({probe}())\n", encoding="utf-8")
             run("check", source)
             vm = proc.run([xray, "run", source], cwd=work, env=env, timeout=30)
             run("build", "--native", source, "-o", native)
             built = proc.run([native], cwd=work, env=env, timeout=30)
-            assert (vm.ok, vm.stdout, vm.stderr) == (built.ok, built.stdout, built.stderr) == (False, b"", fatal), \
+            assert (vm.returncode, vm.stdout, vm.stderr) == (built.returncode, built.stdout, built.stderr) == (1, prefix, fatal), \
                 (probe, vm.stdout, vm.stderr, built.stdout, built.stderr)
 
         source.write_text("import { readOwners } from sync\nreadOwners()\n", encoding="utf-8")

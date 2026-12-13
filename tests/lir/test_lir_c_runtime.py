@@ -14,6 +14,7 @@ from test_lir_carriers_native import _f64_profile, _f64_reject
 from test_lir_fixed_c_native import fixed_c_cases
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.diagnostics import fixture_stderr
 from xraytest.toolchain import archive_link_arguments, native_c11_options, native_runtime_link_inputs
 
 MODULE_CALL_CLOSURES = {
@@ -193,7 +194,7 @@ def main():
         elif name.startswith('state-ref-'):
             assert 'xrt_run_standalone_state(' in text and 'xrt_module_' in text
         else:
-            assert re.search(r'if \(xrt_print_line\(xrl_print_pieces, UINT32_C\([0-9]+\), UINT32_C\([0-9]+\)\)\) \{', text)
+            assert re.search(r'(?m)^\s*xrt_print_line\(xrl_print_pieces, UINT32_C\([0-9]+\), UINT32_C\([0-9]+\)\);$', text)
         if name.startswith('literal-terminator') or name == 'literal-utf8-nul':
             assert 'xrt_print_line(' in text
             assert 'static const unsigned char xrl_literal' in text
@@ -203,13 +204,11 @@ def main():
             functions = re.findall(r'static int64_t (xrl_f[0-9]+)\(int64_t p0\) \{(.*?)\n\}', text, re.S)
             assert any(body.count(symbol + '(') == 2 and 'xrt_' not in body for symbol, body in functions)
         if name == 'typed-root-call':
-            # A root that may fail is first defined as its status form; a call
-            # without a failure edge still leaves on a set status.
-            body = re.search(r'static int64_t xrl_f1(_s)?\((?:void|XrtExec \*xrl_exec)\) \{(.*?)\n\}', text, re.S)
+            body = re.search(r'static int64_t xrl_f1\(void\) \{(.*?)\n\}', text, re.S)
             assert body
-            code = body.group(2)
-            assert "xrt_exec_leave" not in text
-            assert code.count('xrl_f1' + (body.group(1) or '') + '(') == 1
+            code = body.group(1)
+            assert "xrt_exec_leave" not in text and 'xrl_f1_s(' not in text
+            assert code.count('xrl_f1(') == 1
             assert 'xray_lir_entry' not in code and 'xrt_' not in code
         result_type, expected_result = typed_results.get(name, ('int64_t', 'INT64_C(0)'))
         invoke = ('    entry();\n' if result_type == 'void'
@@ -229,15 +228,11 @@ def main():
             '    if (argc > 1) fputs("AFTER_ENTRY", stderr);\n'
             f'    return {check};\n}}\n', encoding='ascii')
         if name in ('f64-source', 'f64-fneg-source'):
-            # A worker that may fail is defined first in its status form,
-            # then as the entry that calls it.
-            workers = re.findall(r'static double (xrl_f[0-9]+)(?:_s\(XrtExec \*xrl_exec, |\()double p0\) \{(.*?)\n\}',
-                                 text, re.S)
-            workers = [w for i, w in enumerate(workers) if all(w[0] != v[0] for v in workers[:i])]
+            workers = re.findall(r'static double (xrl_f[0-9]+)\(double p0\) \{(.*?)\n\}', text, re.S)
             assert len(workers) == 1, workers
             worker, body = workers[0]
-            # A worker that may fail is called through its status form.
-            assert re.search(r'\b' + worker + r'(?:_s\(xrl_exec, |\()(?:p|v)[0-9]+\)', text)
+            assert worker + '_s(' not in text
+            assert re.search(r'\b' + worker + r'\((?:p|v)[0-9]+\)', text)
             if name == 'f64-source':
                 assert 'return p0;' in body
             else:
@@ -288,9 +283,14 @@ def main():
                                for x in command]
             observe_command.insert(1, internal)
             run(observe_command, cwd=root)
-            observed_result = run([observed], cwd=root)
-            assert observed_result.stdout == b'7\n' * 3 and not observed_result.stderr, observed_result
-            identity['consumedObserver'] = ['frame-oom', 'partial-adoption-oom', 'adopted-bounds']
+            for mode, (status, span) in enumerate(((3, '8:9-8:17'), (3, '8:9-8:17'), (6, '9:5-9:5'))):
+                failure = subprocess.run([observed, str(mode)], cwd=root, capture_output=True, timeout=30)
+                diagnostic = f'VXR_RUN_6002: value operation rejected (status {status}) at {{source}}:{span}\n'
+                assert (failure.returncode, failure.stdout, failure.stderr) == (
+                    1, b'7\n', fixture_stderr(diagnostic, source)), (mode, failure)
+            observed_result = run([observed, '3'], cwd=root)
+            assert observed_result.stdout == expected and not observed_result.stderr, observed_result
+            identity['consumedObserver'] = ['frame-oom', 'partial-adoption-oom', 'adopted-bounds', 'normal-retirement']
         if name == 'literal-slot' or name.startswith('module-') or name.startswith('literal-terminator'):
             # Reuse the same compiled image and actual complete entry twice.
             repeat_name = 'literal' if name == 'literal-slot' else name

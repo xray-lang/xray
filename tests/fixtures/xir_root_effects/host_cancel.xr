@@ -1,6 +1,16 @@
 import io
 import path
 
+nosuspend fn pollTask() { Task.checkCancelled() }
+nosuspend fn callPollTask() { pollTask() }
+nosuspend fn cleanupPollTask() { defer { Task.checkCancelled() } }
+nosuspend fn indirectPollTask() {
+    const cb = pollTask
+    cb()
+}
+nosuspend fn dormantPollTask() {
+    const cb = pollTask
+}
 nosuspend fn pollHost() -> bool {
     return io.readDir(path.Path(".")) != null
 }

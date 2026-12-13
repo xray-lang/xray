@@ -226,7 +226,7 @@ static void write_interface_functions(FILE *file, const CheckedMathInterface *vi
         fprintf(file, ", %u, {%u, 0}, %u, %u, {%u, %u, %u, %u}, {%u, %u, %u}},\n", function->parameter_count,
             (unsigned)function->result, (unsigned)function->error_type, identity->promises,
             (unsigned)facts.control.suspend, (unsigned)facts.control.throws, facts.control.suspend_conditional ? 1u : 0u,
-            facts.control.host_cancel ? 1u : 0u, facts.root.requires_root ? 1u : 0u, facts.root.unresolved ? 1u : 0u,
+            facts.control.sync_cancel ? 1u : 0u, facts.root.requires_root ? 1u : 0u, facts.root.unresolved ? 1u : 0u,
             facts.root.requires_pinned ? 1u : 0u);
     }
     fputs("};\n", file);

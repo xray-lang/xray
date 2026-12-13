@@ -14,7 +14,10 @@ def run_pair(args, work, source, mode, expected_location, *, stdout=b"91\n41\n")
     work.mkdir()
     generated = work / "deadline.c"
     vm = invoke(work, "vm", [args.driver, source, args.source_root / "stdlib", generated, mode])
-    if expected_location is None:
+    if mode == "expectation":
+        assert vm[:2] == (0, b"41\n") and generated.is_file(), (vm, work)
+        assert vm[2].splitlines() == [b'[Uncaught Error] TestFailure.Failed("within budget", 5, 5)'], (vm, work)
+    elif expected_location is None:
         assert vm == (0, b"", b""), (vm, work)
         text = generated.read_bytes()
         probe = re.search(rb"xrt_test_action_deadline_begin_unwind\((\d+)\)", text)
@@ -82,6 +85,21 @@ fn subsequent() { print(41) }
 ''')
     run_pair(args, work / "acyclic", acyclic, "acyclic", b":5:5-5:5", stdout=b"90\n91\n41\n")
     run_pair(args, work / "frozen", args.source_root / "demos/07-advanced/testing.xr", "frozen", None)
+    expectation = work / "expectation.xr"
+    expectation.write_bytes(b'''@test(timeout: 5000)
+fn fails_before_timeout() {
+    var sum = 0
+    for (i in 0..10) { sum = sum + i }
+    expectEqual(sum, 46, "within budget")
+}
+@test
+fn subsequent() { print(41) }
+''')
+    run_pair(args, work / "expectation", expectation, "expectation", None)
+    reject(args, work / "declared", "declared", b'''enum Other { Bad }
+@test(timeout: 50)
+fn additional_error() throws(Other) { throw Other.Bad }
+''')
     reject(args, work / "cross-frame", "cross-frame", b'''fn step(n: i64) -> i64 { return n + 1 }
 @test(timeout: 50)
 fn expires() {

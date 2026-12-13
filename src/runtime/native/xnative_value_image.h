@@ -438,12 +438,36 @@ static inline bool xrt_value_image_class_optional_enum(const XrtValueImage *imag
         type->size - type->nullable_payload == child->size;
 }
 
+static inline bool xrt_value_image_unit_result(const XrtValueImage *image, uint32_t index) {
+    const XrtValueImageType *row = &image->types[index];
+    if (row->kind != XRT_VALUE_SUM || row->flags || row->owned_count || row->dynamic_owners != 1 ||
+        row->field_count != 1 || !image->slots || row->first_field >= image->slot_count ||
+        row->variant_count != XR_XIR_TASK_RESULT_COUNT || !image->variants ||
+        row->first_variant > image->variant_count || image->variant_count - row->first_variant < row->variant_count)
+        return false;
+    const XrtValueImageSlot *slot = &image->slots[row->first_field];
+    if (slot->flags || slot->name_length || slot->offset != row->sum_payload || !slot->type || slot->type > index)
+        return false;
+    const XrtValueImageType *child = &image->types[slot->type - 1];
+    if (child->kind != XRT_VALUE_ERASED_ERROR || child->size != sizeof(XrtManagedHeader *) ||
+        child->alignment != _Alignof(XrtManagedHeader *) || child->owned_count != 1 || child->dynamic_owners)
+        return false;
+    XrtValueSumVariantSpec variants[XR_XIR_TASK_RESULT_COUNT];
+    for (unsigned n = 0; n < XR_XIR_TASK_RESULT_COUNT; ++n) {
+        XrtValueImageVariant v = image->variants[row->first_variant + n];
+        variants[n] = (XrtValueSumVariantSpec){v.first_field, v.field_count};
+    }
+    return xrt_value_unit_result_layout(row->size, row->alignment, row->sum_tag, row->sum_tag_size,
+        row->sum_payload, variants);
+}
+
 static inline bool xrt_value_image_inline_array_element(const XrtValueImage *image, uint32_t index) {
     if (!image || !image->types || index >= image->type_count) return false;
     const XrtValueImageType *row = &image->types[index];
     return xrt_value_inline_array_element_supported(row->kind, row->class_storage) ||
         xrt_value_image_json_scalar_shape(image, index) || xrt_value_image_path_segment(image, index) ||
         xrt_value_image_payloadless_sum(row) || xrt_value_image_array_sum_shape(image, index) ||
+        xrt_value_image_unit_result(image, index) ||
         xrt_value_image_nested_array_element(image, index) || xrt_value_image_nullable_array_element(image, index);
 }
 

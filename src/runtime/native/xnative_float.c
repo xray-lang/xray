@@ -57,14 +57,13 @@ XRAY_API int32_t xrt_f64_compare(uint64_t left, uint64_t right) {
 XRAY_API uint64_t xrt_i64_to_f64(int64_t value) {
     return native_float_bits((double)value);
 }
-XRAY_API XrtStatus xrt_f64_to_i64(XrtExec *exec, uint64_t bits, uint32_t source_id, int64_t *out) {
+XRAY_API int64_t xrt_f64_to_i64(XrtExec *exec, uint64_t bits, uint32_t source_id) {
     double value = native_float_value(bits);
     /* The exact endpoints and conjunction reject NaN and both infinities
      * before an out-of-range C conversion could become undefined. */
     if (!(value >= -9223372036854775808.0 && value < 9223372036854775808.0))
-        return xrt_fail_typed(exec, 422, source_id);
-    *out = (int64_t)value;
-    return XRT_STATUS_OK;
+        xrt_fatal_typed(exec, 422, source_id);
+    return (int64_t)value;
 }
 
 #define XR_MATH_HOST_BODY_1(name) \

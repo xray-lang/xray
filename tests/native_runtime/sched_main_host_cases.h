@@ -292,30 +292,47 @@ static void main_host_timer(void *unused) {
     main_host_probe_destroy(&probe);
 }
 
-static void main_host_panic(void *context) {
+static void main_host_cancel(void *unused) {
+    (void)unused;
+    CHECK(xrt_fail_cancel(xrt_exec_current(), 1) == XRT_STATUS_CANCEL);
+}
+
+static void main_host_failure(void *context) {
     MainHostProbe *probe = context;
     xrt_standalone_guard_result(&probe->result);
     probe->result = complete_string(NULL,0).string;
     CHECK(xrt_managed_retain(probe->result));
     probe->witness = probe->result;
-    XrtTaskHandle task = xrt_native_task_spawn_main_status(fail,NULL,0,1,NULL,0);
-    xrt_native_task_release(task,1);
+    if (vm_death_name) {
+        XrtTaskHandle task = xrt_native_task_spawn_main_status(fail,NULL,0,1,NULL,0);
+        xrt_native_task_release(task,1);
+    }
     main_host_probe_install(probe);
+    CHECK(!probe->quits && !probe->host_returned && xr_signed_rc_read(&probe->witness->references) == 2);
+    if (vm_death_name) {
+        (void)xrt_main_drain(UINT64_MAX);
+        CHECK(false);
+    }
+    CHECK(!xrt_main_callback_run("cancel",main_host_cancel,NULL));
     CHECK(!xrt_main_drain(UINT64_MAX) && probe->quits == 1);
     CHECK(!xrt_main_drain(UINT64_MAX) && probe->quits == 1);
     probe->host_returned = true;
     CHECK(xr_signed_rc_read(&probe->witness->references) == 2);
-    CHECK(xrt_main_uninstall() == XRT_STATUS_FATAL);
+    CHECK(xrt_main_uninstall() == XRT_STATUS_CANCEL);
 }
 
-static void main_host_failure_waits(const XrtLocationOwner *locations) {
+static void main_host_deaths(const XrtLocationOwner *locations) {
     MainHostProbe probe = {0};
     main_host_probe_init(&probe);
     XrtExecutionFailure failure = {0};
-    CHECK(xrt_run_embedded(locations,&failure,main_host_panic,&probe) == XRT_EXECUTION_FAILURE);
-    CHECK(probe.host_returned && probe.quits == 1 && failure.kind == XRT_FAILURE_TYPED_PANIC);
-    CHECK(failure.unobserved && xrt_failure_status(&failure) == XRT_STATUS_FATAL);
-    CHECK(failure.detail.panic.code == 420 && failure.detail.panic.source_id == 1);
+    VM_FATAL(xrt_run_embedded(locations, &failure, main_host_failure, &probe), VM_DIV_ZERO);
+    if (vm_death_name) {
+        main_host_probe_destroy(&probe);
+        return;
+    }
+    CHECK(xrt_run_embedded(locations,&failure,main_host_failure,&probe) == XRT_EXECUTION_FAILURE);
+    CHECK(probe.host_returned && probe.quits == 1 && failure.kind == XRT_FAILURE_VALUE);
+    CHECK(failure.detail.value.status == XR_XIR_VALUE_CANCELLED && failure.detail.value.source_id == 1);
     CHECK(!probe.result && xr_signed_rc_read(&probe.witness->references) == 1);
     xrt_managed_drop(probe.witness);
     xrt_execution_failure_drop(&failure);

@@ -531,7 +531,7 @@ XR_FUNC XrtChannelI64Result xrt_channel_i64_outcome(XrtExec *exec, bool sending,
         if (!sending) return (XrtChannelI64Result){.value=value};
         break;
     case XRT_CHANNEL_CLOSED:
-        if (sending) (void)xrt_fail_typed(exec, XR_ERR_CORO_CHANNEL_CLOSED, source);
+        if (sending) xrt_fatal_typed(exec, XR_ERR_CORO_CHANNEL_CLOSED, source);
         return (XrtChannelI64Result){.tag=sending ? 0u : 3u};
     case XRT_CHANNEL_NO_RECEIVERS:
     case XRT_CHANNEL_CANCELLED:
@@ -576,8 +576,7 @@ static XR_NOINLINE XrtChannelI64Result channel_i64_begin_rest(XrtExec *exec, Xrt
         if (status == XRT_MANAGED_OK && !parked && channel_i64_blocked(status, outcome)) status = held_make(s, t);
         if (status != XRT_MANAGED_OK) {
             if (!t) xrt_sched_unlock(s);
-            (void)xrt_fail_managed(exec, status, source);
-            return (XrtChannelI64Result){0};
+            xrt_fatal_managed(exec, status, source);
         }
         if (parked) {
             *empty = (XrtChannelI64Wait){.operation=parked, .ready=XRT_TASK_PARKED, .masked=xrt_sched_cancel_masked(s)};
@@ -738,8 +737,7 @@ static XR_NOINLINE XrtChannelStringResult channel_string_rest(XrtExec *exec, Xrt
         }
         if (status != XRT_MANAGED_OK) {
             if (!t) xrt_sched_unlock(s);
-            (void)xrt_fail_managed(exec, status, source);
-            return (XrtChannelStringResult){0};
+            xrt_fatal_managed(exec, status, source);
         }
         if (parked) {
             *empty = (XrtChannelI64Wait){.operation=parked, .ready=XRT_TASK_PARKED, .masked=xrt_sched_cancel_masked(s)};
@@ -765,14 +763,12 @@ XR_FUNC XrtChannelStringResult xrt_channel_string_begin(XrtExec *exec, XrtSchedu
         s->values && !s->disposing, "a String channel operation names an endpoint of its direction");
     XrtManagedStatus fault = atomic_load_explicit(&s->fault, memory_order_relaxed);
     if (fault != XRT_MANAGED_OK) {
-        (void)xrt_fail_managed(exec, fault, source);
-        return (XrtChannelStringResult){0};
+        xrt_fatal_managed(exec, fault, source);
     }
     int64_t word = 0;
     if (sending) {
         if (!xr_signed_rc_retain_published_leaf(&value->references)) {
-            (void)xrt_fail_managed(exec, XRT_MANAGED_REFCOUNT, source);
-            return (XrtChannelStringResult){0};
+            xrt_fatal_managed(exec, XRT_MANAGED_REFCOUNT, source);
         }
         memcpy(&word, &value, sizeof(value));
     }
@@ -807,8 +803,7 @@ static XrtChannelI64Result channel_i64_timed_outcome(XrtExec *exec, bool sending
     if (outcome == XRT_CHANNEL_TIMED_OUT) return (XrtChannelI64Result){.tag=2};
     if (outcome == XRT_CHANNEL_CLOSED || outcome == XRT_CHANNEL_NO_RECEIVERS) return (XrtChannelI64Result){.tag=3};
     if (outcome == XRT_CHANNEL_BAD_CLOCK) {
-        (void)xrt_fail_timer_clock(exec, source);
-        return (XrtChannelI64Result){0};
+        xrt_fatal_timer_clock(exec, source);
     }
     return xrt_channel_i64_outcome(exec, sending, outcome, value, source);
 }
@@ -917,8 +912,7 @@ XR_FUNC XrtChannelI64Result xrt_channel_i64_timed_begin(XrtExec *exec, XrtSchedu
     XrtChannelResult outcome = XRT_CHANNEL_TIMED_OUT;
     XrtManagedStatus status = channel_word_timed(s, end, sending, &value, ms, empty, &outcome);
     if (status != XRT_MANAGED_OK) {
-        (void)xrt_fail_managed(exec, status, source);
-        return (XrtChannelI64Result){0};
+        xrt_fatal_managed(exec, status, source);
     }
     if (empty->operation) return (XrtChannelI64Result){0};
     if (!sending && outcome == XRT_CHANNEL_CLOSED && channel_stream_end(exec, end->queue, source) != XRT_STATUS_OK)
@@ -935,8 +929,7 @@ XR_FUNC XrtChannelStringResult xrt_channel_string_timed_begin(XrtExec *exec, Xrt
     int64_t word = 0;
     if (sending) {
         if (!xr_signed_rc_retain_published_leaf(&value->references)) {
-            (void)xrt_fail_managed(exec, XRT_MANAGED_REFCOUNT, source);
-            return (XrtChannelStringResult){0};
+            xrt_fatal_managed(exec, XRT_MANAGED_REFCOUNT, source);
         }
         memcpy(&word, &value, sizeof(value));
     }
@@ -944,8 +937,7 @@ XR_FUNC XrtChannelStringResult xrt_channel_string_timed_begin(XrtExec *exec, Xrt
     XrtManagedStatus status = channel_word_timed(s, end, sending, &word, ms, empty, &outcome);
     if (sending) channel_string_word_drop(&word);
     if (status != XRT_MANAGED_OK) {
-        (void)xrt_fail_managed(exec, status, source);
-        return (XrtChannelStringResult){0};
+        xrt_fatal_managed(exec, status, source);
     }
     if (empty->operation) return (XrtChannelStringResult){0};
     XrtChannelStringResult answer = {0};

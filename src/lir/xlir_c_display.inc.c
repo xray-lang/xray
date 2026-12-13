@@ -48,8 +48,5 @@ static void c_display_create(LirC *c, const XrLirInstructionView *v, uint32_t so
     c_format(c, ", UINT32_C(%" PRIu32 ")));\n", source);
 }
 static void c_display_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
-    c_state_begin(c, c_failure_status(c));
     c_display_create(c, v, source);
-    c_collection_pending(c);
-    c_state_end(c);
 }

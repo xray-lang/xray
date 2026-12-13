@@ -121,8 +121,7 @@ static bool host_path_bool(XrtExec *exec, uint32_t callable, const XrtStringBack
     if (owned_handle) owner = &local;
 #endif
     if (prepared != XRT_MANAGED_OK) {
-        (void)xrt_fail_managed(exec, prepared, source_id);
-        return false;
+        xrt_fatal_managed(exec, prepared, source_id);
     }
     HostPathControl cancellation = {.host=xrt_execution_host_control(), .source=source_id};
     const XrtHostExecutionControl control = {host_path_execution_current, &cancellation};
@@ -186,10 +185,11 @@ static bool host_path_bool(XrtExec *exec, uint32_t callable, const XrtStringBack
         (void)xrt_native_task_result_status(cancellation.task, source_id);
         return false;
     }
-    if (status != XR_OS_IO_OK) {
-        (void)xrt_fail_status(exec, xrt_host_io_failure(status), source_id);
+    if (status == XR_OS_IO_CANCELLED) {
+        (void)xrt_fail_cancel(exec, source_id);
         return false;
     }
+    if (status != XR_OS_IO_OK) xrt_fatal_status(exec, xrt_host_io_failure(status), source_id);
     return result;
 }
 
@@ -201,8 +201,7 @@ XRAY_API bool xrt_native_host_path_pair_bool(uint32_t callable, const XrtStringB
     const XrtStringBacking *destination, uint32_t source_id) {
     if (!xrt_backing_string_matches((const XrtManagedHeader *)text) ||
         !xrt_backing_string_matches((const XrtManagedHeader *)destination)) {
-        (void)xrt_fail_status(xrt_exec_current(), XR_XIR_VALUE_BAD_ARGUMENT, source_id);
-        return false;
+        xrt_fatal_status(xrt_exec_current(), XR_XIR_VALUE_BAD_ARGUMENT, source_id);
     }
     return host_path_bool(xrt_exec_current(), callable, text, destination, source_id);
 }
@@ -231,8 +230,7 @@ static bool host_mutation_bound(const XrtManagedHeader *path, const XrtValuePlan
     XrtManagedHeader *text = NULL;
     XrtManagedStatus managed = xrt_class_string_field_copy(&raw, NULL, &text);
     if (managed != XRT_MANAGED_OK) {
-        (void)xrt_fail_managed(xrt_exec_current(), managed, source);
-        return false;
+        xrt_fatal_managed(xrt_exec_current(), managed, source);
     }
     XR_CHECK(xrt_backing_string_matches(text),
         "the verified Path projection has an owned String while crossing the host boundary");
@@ -240,8 +238,7 @@ static bool host_mutation_bound(const XrtManagedHeader *path, const XrtValuePlan
     managed = xrt_native_values_prepare(xrt_value_root_current(source), &billing);
     if (managed != XRT_MANAGED_OK) {
         xrt_managed_drop(text);
-        (void)xrt_fail_managed(xrt_exec_current(), managed, source);
-        return false;
+        xrt_fatal_managed(xrt_exec_current(), managed, source);
     }
 
     HostPathControl cancellation = {.host=xrt_execution_host_control(), .source=source};
@@ -254,10 +251,11 @@ static bool host_mutation_bound(const XrtManagedHeader *path, const XrtValuePlan
         (void)xrt_native_task_result_status(cancellation.task, source);
         return false;
     }
-    if (status != XR_OS_IO_OK) {
-        (void)xrt_fail_status(xrt_exec_current(), xrt_host_io_failure(status), source);
+    if (status == XR_OS_IO_CANCELLED) {
+        (void)xrt_fail_cancel(xrt_exec_current(), source);
         return false;
     }
+    if (status != XR_OS_IO_OK) xrt_fatal_status(xrt_exec_current(), xrt_host_io_failure(status), source);
     return changed;
 }
 

@@ -32,8 +32,7 @@ static XrtTaskStep atomic_roundtrip_step(void *context) {
     }
     if (role) xrt_native_atomic_i64_store(phase,2,XR_ORDER_RELEASE,1);
     if (!role && args[2].as.scalar) {
-        CHECK(xrt_fail_managed(xrt_exec_current(), XRT_MANAGED_OOM, 1) == XRT_STATUS_FATAL);
-        return (XrtTaskStep){.failed=true};
+        xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_OOM, 1);
     }
     CHECK(xrt_managed_frame_leave(root,frame) == XRT_MANAGED_OK);
     return (XrtTaskStep){.result.value=role ? 2 : 40};
@@ -59,9 +58,7 @@ static void ordinary_atomic_roundtrip(void *context) {
     CHECK(xr_signed_rc_read(&phase->references) == -(references+2));
     XrtTaskResult result = {0};
     CHECK(xrt_sched_await(s,waiter,&result) == XRT_MANAGED_OK);
-    if (fail) CHECK(result.kind==XRT_TASK_PANIC && result.failure && result.failure->kind==XRT_FAILURE_VALUE &&
-        result.failure->detail.value.status==XR_XIR_VALUE_OOM && result.failure->detail.value.source_id==1);
-    else CHECK(result.kind == XRT_TASK_VALUE && result.value == 40);
+    CHECK(!fail && result.kind == XRT_TASK_VALUE && result.value == 40);
     CHECK(xrt_native_task_await(publisher,1).value == 2);
     CHECK(atomic_worker_threads[0] != atomic_worker_threads[1] &&
         atomic_worker_threads[0] != xr_thread_current_id() && atomic_worker_threads[1] != xr_thread_current_id());

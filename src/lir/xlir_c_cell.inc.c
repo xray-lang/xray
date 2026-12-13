@@ -119,9 +119,7 @@ static void c_cell_alias(LirC *c, const XrLirInstructionView *v, uint32_t source
 }
 static void c_cell_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (v->op == XR_LIR_FUNCTION_BIND || v->op == XR_LIR_FUNCTION_SCOPE_LEAVE || v->op == XR_LIR_VALUE_RETAIN) {
-        c_state_begin(c, c_failure_status(c));
         c_cell_alias(c,v,source);
-        c_state_end(c);
         if (v->op == XR_LIR_FUNCTION_SCOPE_LEAVE) { c_callable_scope_release(c); c_cell_scope_release(c); }
         return;
     }
@@ -137,7 +135,6 @@ static void c_cell_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
     const XrLirValueHome *cell = c_cell_home(c,event->source);
     if (!cell) return;
     XrtValueKind payload = c->value_types->rows[cell->cell_payload_type - 1].spec.kind;
-    if (v->op != XR_LIR_MAP_BORROW) c_state_begin(c, c_failure_status(c));
     if (v->op == XR_LIR_CELL_NEW) {
         c_values_ensure(c,source);
         c_text(c,"    { XrtNativeCellInput input = {.image=&xrl_value_image, .state=");
@@ -168,8 +165,4 @@ static void c_cell_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
         c_format(c,", UINT32_C(%" PRIu32 "));\n",source);
         c_format(c,"    v%" PRIu32 " = (XrtPlace){.external=&xrl_array_binding%" PRIu32 ",.nulls=XRT_PLACE_NONNULL};\n",v->result,v->result);
     } else c_error(c,XR_LIR_C_INVALID_LIR,"Cell operation disagrees with its admitted payload");
-    if (v->op != XR_LIR_MAP_BORROW) {
-        c_collection_pending(c);
-        c_state_end(c);
-    }
 }

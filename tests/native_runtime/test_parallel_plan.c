@@ -17,6 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "slot_support.h"
+#include "../vm/vm_death.h"
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); exit(1); } } while (0)
 
@@ -57,7 +58,7 @@ typedef struct PlanProbe {
     XrtNativeClassField lifecycle;
     atomic_uint arrived, visits;
     uint64_t submitter, worker;
-    bool fail, close;
+    bool fail, close, fatal;
 } PlanProbe;
 
 static void plan_forbidden(uintptr_t environment, int64_t state, int64_t index) {
@@ -96,7 +97,10 @@ static void plan_index(uintptr_t environment, int64_t state, int64_t index) {
         xrt_native_class_scalar_field_write(&probe->lifecycle, &closing, sizeof(closing), 1);
         CHECK(xrt_native_parallel_plan_i64(&probe->lifecycle, 1, 3, 0, 0, 0, plan_forbidden, 0, 1) == 1);
     }
-    if (probe->fail) (void)xrt_fail_typed(xrt_exec_current(), 421, 1);
+    if (probe->fail) {
+        if (probe->fatal) xrt_fatal_typed(xrt_exec_current(), 421, 1);
+        CHECK(xrt_fail_cancel(xrt_exec_current(), 1) == XRT_STATUS_CANCEL);
+    }
 }
 
 static void exercise_plan(void *context) {
@@ -162,7 +166,9 @@ static int64_t plan_reduce_add(uintptr_t environment, int64_t left, int64_t righ
     const int64_t partials[] = {59776, 151168};
     CHECK(probe->merged < 2 && right == partials[probe->merged++]);
     if (probe->fail_merge) {
-        (void)xrt_fail_typed(xrt_exec_current(), 422, 1);
+        CHECK(probe->merged == 1);
+        if (probe->plan->fatal) xrt_fatal_typed(xrt_exec_current(), 422, 1);
+        CHECK(xrt_fail_cancel(xrt_exec_current(), 1) == XRT_STATUS_CANCEL);
         return 0;
     }
     return left + right;
@@ -188,13 +194,18 @@ static void check_plan_reduce(PlanProbe *plan) {
         atomic_store(&plan->visits, 0);
         plan->fail = run == 1;
         XrtExecutionFailure failure = {0};
+        if (plan->fail || probe.fail_merge) {
+            plan->fatal = true;
+            VM_FATAL(exercise_plan_reduce(&probe), plan->fail ? VM_REM_ZERO : VM_OUT_OF_RANGE);
+            plan->fatal = false;
+        }
         exercise_plan_reduce(&probe);
-        CHECK(xrt_exec_current()->status == (plan->fail || probe.fail_merge ? XRT_STATUS_PANIC : XRT_STATUS_OK));
+        CHECK(xrt_exec_current()->status == (plan->fail || probe.fail_merge ? XRT_STATUS_CANCEL : XRT_STATUS_OK));
         CHECK(atomic_load(&plan->arrived) == 2 && plan_lifecycle(plan) == 0);
         if (plan->fail || probe.fail_merge) {
             xrt_exec_take(xrt_exec_current(), &failure);
-            CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 420 + run &&
-                failure.detail.panic.source_id == 1);
+            CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED &&
+                failure.detail.value.source_id == 1);
             CHECK(probe.merged == run - 1);
             xrt_execution_failure_drop(&failure);
         } else {
@@ -213,7 +224,8 @@ static int64_t plan_map_into_item(uintptr_t environment, int64_t state, int64_t 
     const PlanMapIntoProbe *probe = (const PlanMapIntoProbe *)environment;
     plan_visit(probe->plan, state, index);
     if (probe->plan->fail && index == 5) {
-        (void)xrt_fail_typed(xrt_exec_current(), 421, 1);
+        if (probe->plan->fatal) xrt_fatal_typed(xrt_exec_current(), 421, 1);
+        CHECK(xrt_fail_cancel(xrt_exec_current(), 1) == XRT_STATUS_CANCEL);
         return 0;
     }
     return state + index + probe->bias;
@@ -240,11 +252,14 @@ static void check_plan_map_contents(const XrtArrayBacking *array, int64_t bias) 
 static void check_plan_map_into_failure(PlanMapIntoProbe *probe) {
     probe->plan->fail = true;
     XrtExecutionFailure failure = {0};
+    probe->plan->fatal = true;
+    VM_FATAL(exercise_plan_map_into(probe), VM_REM_ZERO);
+    probe->plan->fatal = false;
     exercise_plan_map_into(probe);
-    CHECK(xrt_exec_current()->status == XRT_STATUS_PANIC);
+    CHECK(xrt_exec_current()->status == XRT_STATUS_CANCEL);
     xrt_exec_take(xrt_exec_current(), &failure);
-    CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 421 &&
-        failure.detail.panic.source_id == 1);
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED &&
+        failure.detail.value.source_id == 1);
     CHECK(atomic_load(&probe->plan->arrived) == 2 && plan_lifecycle(probe->plan) == 0);
     XrtManagedHeader *scratch = NULL;
     CHECK(xrt_managed_slot_borrow(probe->frame, 5, &scratch) == XRT_MANAGED_OK && !scratch);
@@ -290,8 +305,8 @@ static void check_plan_map_into(PlanProbe *plan, XrtManagedFrame *frame,
 
 static void parallel_plan(void *context) {
     (void)context;
-    /* The lane failures below are caught, as inside a recovery boundary. */
-    xrt_exec_current()->recovery = 1;
+    /* Each failing lane runs twice. A fatal probe cannot return. The
+     * cancellation run checks retirement, rollback and reuse. */
     XrtScheduler *scheduler = xrt_execution_tasks();
     scheduler->requested_workers = 2;
     scheduler->cpu_limit = NULL;
@@ -327,11 +342,14 @@ static void parallel_plan(void *context) {
     PlanMapProbe mapped = {&probe, frame};
     probe.fail = true;
     XrtExecutionFailure map_failure = {0};
+    probe.fatal = true;
+    VM_FATAL(exercise_plan_map(&mapped), VM_REM_ZERO);
+    probe.fatal = false;
     exercise_plan_map(&mapped);
-    CHECK(xrt_exec_current()->status == XRT_STATUS_PANIC);
+    CHECK(xrt_exec_current()->status == XRT_STATUS_CANCEL);
     xrt_exec_take(xrt_exec_current(), &map_failure);
-    CHECK(map_failure.kind == XRT_FAILURE_TYPED_PANIC && map_failure.detail.panic.code == 421 &&
-        map_failure.detail.panic.source_id == 1);
+    CHECK(map_failure.kind == XRT_FAILURE_VALUE && map_failure.detail.value.status == XR_XIR_VALUE_CANCELLED &&
+        map_failure.detail.value.source_id == 1);
     xrt_execution_failure_drop(&map_failure);
     XrtManagedHeader *unpublished = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 4, &unpublished) == XRT_MANAGED_OK && !unpublished);
@@ -352,13 +370,18 @@ static void parallel_plan(void *context) {
         probe.close = run == 3;
         const XrtBillingStats before = xrt_billing_owner_stats(billing);
         XrtExecutionFailure failure = {0};
+        if (probe.fail) {
+            probe.fatal = true;
+            VM_FATAL(exercise_plan(&probe), VM_REM_ZERO);
+            probe.fatal = false;
+        }
         exercise_plan(&probe);
-        CHECK(xrt_exec_current()->status == (probe.fail ? XRT_STATUS_PANIC : XRT_STATUS_OK));
+        CHECK(xrt_exec_current()->status == (probe.fail ? XRT_STATUS_CANCEL : XRT_STATUS_OK));
         CHECK(atomic_load(&probe.arrived) == 2 && probe.worker != probe.submitter);
         if (probe.fail) {
             xrt_exec_take(xrt_exec_current(), &failure);
-            CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 421 &&
-                failure.detail.panic.source_id == 1);
+            CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED &&
+                failure.detail.value.source_id == 1);
             xrt_execution_failure_drop(&failure);
         } else {
             CHECK(!failure.kind && atomic_load(&probe.visits) == 512);
@@ -374,9 +397,10 @@ static void parallel_plan(void *context) {
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    bool child = vm_death_child(argc, argv);
     const XrtSourceLocation location = {.path="plan.xr", .path_length=7, .line=4, .column=2};
     const XrtSourceMap map = {.locations=&location, .count=1};
     xrt_run_standalone(&map, parallel_plan, NULL, 0, xrt_task_runtime());
-    return 0;
+    return child ? 2 : 0;
 }

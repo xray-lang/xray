@@ -1,4 +1,4 @@
-"""Task362 §6.2. Generate all coordinates, compare guest products, retain raw evidence.
+"""Task373 §4 and Task362 §6.2. Generate all coordinates, compare guest products, retain raw evidence.
 
 Usage: python -B tests/lir/failure_matrix/run.py --build BUILD --work NEW
 A partial experiment cannot return a successful matrix verdict.
@@ -22,7 +22,7 @@ from xraytest import proc
 from xraytest.diagnostics import fixture_stderr
 
 
-CODES = {"division": 420, "bounds": 430, "unwrap": 413, "assert": 445, "force": 446}
+RETURNING = ("error", "cancel")
 
 
 def native_location(source):
@@ -32,13 +32,11 @@ def native_location(source):
     return f"{number}:{line.index('__uptime()') + 1}"
 
 
-def prior(fault, source, builtin):
-    if fault == "cancel":
-        return "[Prior Cancellation]\n"
+def panic_message(fault, source, builtin):
     if fault == "division":
-        return "[Prior Panic] E0420: division by zero\n"
+        return "[Uncaught Panic] E0420: division by zero\n"
     if fault == "force":
-        return "[Prior Panic] E0446: try! failed: Failure.Bad\n"
+        return "[Uncaught Panic] E0446: try! failed: Failure.Bad\n"
     if builtin:
         loc = native_location(source)
     else:
@@ -48,26 +46,43 @@ def prior(fault, source, builtin):
         token = "assert(" if fault == "assert" else "print("
         loc = f"{number}:{line.index(token) + 1}"
     if fault == "assert":
-        return ("[Prior Panic] E0445: matrix assertion\n"
+        return ("[Uncaught Panic] E0445: matrix assertion\n"
                 f"    at {{raw_source}}:{loc}\n")
     what = {"bounds": "XR_RUN_6002: value operation rejected (status 6)",
-            "unwrap": "[Prior Panic] E0413: null value unwrapped"}[fault]
+            "unwrap": "[Uncaught Panic] E0413: null value unwrapped"}[fault]
     return f"{what} at {{source}}:{loc}-{loc}\n"
 
 
 def oracle(cell, variant, source, root=ROOT):
+    if variant not in ("control", "primary", "embedded", "double"):
+        raise ValueError(variant)
     builtin = native_source(cell.site, cell.fault)
-    if builtin:
+    if builtin and cell.fault != "cancel":
         source = root / "stdlib/os/os.xr"
     depth = b"third\nsecond\nfirst\n" if cell.site == "deep" else b""
+    entered = b"entered\n"
+    cleanup = b"inner\nouter\n"
     if variant == "control":
-        check = (b"inner\nouter\nmapped -1\nalive 3\n" if cell.site == "native_vm"
-                 else b"alive 3\ninner\nouter\n")
-        return 0, (b"10\n" if cell.fault == "cancel" and not builtin else b"") + depth + check + b"done\n", b""
-    if variant == "companion":
-        # A fatal status cannot run a second guest fault. Confirm that the
-        # same owner/cleanup site would double-fault for a recoverable cause.
-        return oracle(Cell("division", cell.site, cell.owner), "double", source, root)
+        check = (cleanup + b"mapped -1\nalive 3\n" if cell.site == "native_vm"
+                 else b"alive 3\n" + cleanup)
+        prefix = b"retire\n" if cell.fault == "error" else b""
+        if cell.fault == "cancel":
+            if not builtin:
+                prefix = b"11\n"
+            elif cell.site == "native_vm":
+                check = b"mapped 11\nalive 3\n" + cleanup
+        return 0, entered + prefix + depth + check + b"done\n", b""
+    if cell.fault == "error":
+        if variant == "double":
+            return (1, entered + b"retire\n",
+                    b"[Uncaught Panic] E0420: division by zero\n[Replaced Error] Failure.Bad\n")
+        if cell.site == "defer":
+            result = b"caught\nalive 3\n" + cleanup
+        elif cell.site == "native_vm":
+            result = b"caught\n" + cleanup + b"mapped -1\nalive 3\n"
+        else:
+            result = depth + cleanup + b"caught\n"
+        return 0, entered + b"retire\n" + result + b"done\n", b""
     if cell.fault in PHYSICAL:
         if builtin:
             loc = native_location(source)
@@ -79,7 +94,7 @@ def oracle(cell, variant, source, root=ROOT):
             loc = f"{number}:{line.index('print(') + 1}"
         if cell.fault == "host_output":
             why = f"xray: output write failed at {{source}}:{loc}-{loc} [errno=5]\n"
-            return 74, b"", fixture_stderr(why, source)
+            return 74, entered, fixture_stderr(why, source)
         target, status, marker = (("big", 3, "allocate") if cell.fault == "allocation"
                                   else ("values", 5, "retain"))
         if not builtin:
@@ -88,22 +103,21 @@ def oracle(cell, variant, source, root=ROOT):
             span = f"{number}:{first}-{number}:{last}"
         why = (f"XR_RUN_6002: value operation rejected (status {status}) at "
                f"{{source}}:{span}\n")
-        return 1, f"matrix:{marker}\n".encode(), fixture_stderr(why, source)
-    if variant == "double":
-        detail = "[Fatal Cleanup] E0420: division by zero\n" + prior(cell.fault, source, builtin)
-        return 70, depth + b"inner\n", fixture_stderr(detail, source)
-    if variant not in ("primary", "embedded"):
-        raise ValueError(variant)
+        return 1, entered + f"matrix:{marker}\n".encode(), fixture_stderr(why, source)
     if cell.fault == "cancel":
+        if variant == "double":
+            return (70, entered + depth + b"inner\n",
+                    b"[Fatal Cleanup] E0420: division by zero\n[Prior Cancellation]\n")
         if builtin:
-            loc = native_location(source)
-        else:
-            lines = source.read_text(encoding="utf-8").splitlines()
-            (number, line), = [(i, line) for i, line in enumerate(lines, 1) if "job.cancel()" in line]
-            loc = f"{number}:{line.index('job.cancel()') + 1}"
+            source = root / "stdlib/time/time.xr"
+        lines = source.read_text(encoding="utf-8").splitlines()
+        token = "__sleep(bounded)" if builtin else "job.cancel()"
+        (number, line), = [(i, line) for i, line in enumerate(lines, 1) if token in line]
+        loc = f"{number}:{line.index(token) + 1}"
         message = f"[Uncaught Cancellation] at {{source}}:{loc}-{loc}\n"
-        return 1, depth + b"inner\nouter\n", fixture_stderr(message, source)
-    return 0, depth + f"inner\nouter\ncaught {CODES[cell.fault]}\n".encode(), b""
+        return 1, entered + depth + cleanup, fixture_stderr(message, source)
+    # Arming a faulty defer cannot supersede a fatal operation.
+    return 1, entered, fixture_stderr(panic_message(cell.fault, source, builtin), source)
 
 
 def save(path, data):
@@ -164,9 +178,9 @@ def refunded(balance):
     return created > 0 and created == retired and blocks == size == 0
 
 
-def observed_checks(stamps):
-    """Both endpoints must report the control and a refunded failure run."""
-    if len(stamps) != 4:
+def observed_checks(stamps, returning=True):
+    """Every returning endpoint must supply instrumentation evidence."""
+    if len(stamps) != (4 if returning else 2):
         return []
     return [k for k in CHECKS if all(("LSan=0" if k == "LSan" else k) in stamp for stamp in stamps)]
 
@@ -189,14 +203,15 @@ def signature(result):
 
 def compare(cli, executable, source, env, cell, variant):
     key = "control" if variant == "control" else f"{cell.fault}-{variant}"
-    index = {"control": 10, "companion": 1}.get(variant, FAULTS.index(cell.fault) + 1)
-    run_env = dict(env, XR_MATRIX="x" * index, XR_DOUBLE="xx" if variant in ("double", "companion") else "x")
+    index = 11 if variant == "control" else FAULTS.index(cell.fault) + 1
+    run_env = dict(env, XR_MATRIX="x" * index, XR_DOUBLE="xx" if variant == "double" else "x")
     if cell.site == "host_callback":
         run_env["XR_MATRIX_CALLBACK"] = "1"
     if variant == "embedded":
         run_env["XR_MATRIX_EMBED"] = "1"
     if native_source(cell.site, cell.fault):
-        run_env["XR_MATRIX_NATIVE"] = {10: "control", 1: "division"}.get(index, cell.fault)
+        if variant != "control" or cell.fault != "cancel":
+            run_env["XR_MATRIX_NATIVE"] = "control" if variant == "control" else cell.fault
     expected = oracle(cell, variant, source, Path(env["XRAY_STDLIB_PATH"]).parent)
     save(source.parent / (key + ".expected.json"), dict(exit=expected[0], stdout=expected[1].decode(),
                                                          stderr=expected[2].decode()))
@@ -216,26 +231,21 @@ def compare(cli, executable, source, env, cell, variant):
             return trace.read_text(encoding="ascii").strip() if trace.exists() else ""
         if (sidecar("callback") == "entered") != (cell.site == "host_callback"):
             issues.append(label + " callback reachability mismatch")
-        injected = cell.fault in PHYSICAL and variant in ("primary", "embedded")
+        injected = cell.fault in PHYSICAL and variant != "control"
         if sidecar("fault") != (cell.fault if injected else ""):
             issues.append(label + " fault hook mismatch")
         if sidecar("stdlib") != run_env.get("XR_MATRIX_NATIVE", ""):
             issues.append(label + " native standard-library reachability mismatch")
-        status = "3" if cell.fault == "cancel" else "4"
-        if cell.site == "host_callback":
-            returned = ""
-            if variant == "control" or (variant == "primary" and not injected):
-                returned = "3" if variant == "primary" and cell.fault == "cancel" else "0"
-            if variant == "embedded":
-                returned = status
-            if sidecar("return") != returned:
-                issues.append(label + " callback returned unexpected status")
-        if sidecar("status") != (status if variant == "embedded" else ""):
+        returns = variant == "control" or (cell.fault in RETURNING and variant != "double")
+        status = "2" if cell.fault == "cancel" and variant != "control" else "0"
+        if sidecar("return") != (status if cell.site == "host_callback" and returns else ""):
+            issues.append(label + " callback returned unexpected status")
+        if sidecar("status") != ("2" if variant == "embedded" and cell.fault == "cancel" else ""):
             issues.append(label + " embedded status mismatch")
-        # A standalone process halts at fatal or double fault via _Exit.
-        # A separate embedded probe returns a status and permits retirement.
-        if variant in ("control", "embedded") or (
-                variant == "primary" and not injected and cell.fault != "cancel"):
+        # A terminating execution cannot run the observer's atexit callback.
+        if not returns and any((path / name).exists() for name in ("matrix.balance", "matrix.checks")):
+            issues.append(label + " fatal execution returned to host teardown")
+        if variant == "control" or (variant == "embedded" and returns):
             balance = sidecar("balance")
             accounting[label] = balance
             if balance and not refunded(balance):
@@ -263,7 +273,7 @@ def group(args, spec):
     source.write_bytes(program(site, owner, family).encode())
     env = dict(os.environ, NO_COLOR="1", XRAY_STDLIB_PATH=str(args.root / "stdlib"),
                XRAY_WORKERS="2", **args.policy)
-    for name in ("XR_MATRIX_EMBED", "XR_MATRIX_TAKE", "XR_MATRIX_CALLBACK", "XR_MATRIX_NATIVE", "XR_MATRIX", "XR_DOUBLE"):
+    for name in ("XR_MATRIX_EMBED", "XR_MATRIX_CALLBACK", "XR_MATRIX_NATIVE", "XR_MATRIX", "XR_DOUBLE"):
         env.pop(name, None)
 
     def compile_guest(key, output, **selectors):
@@ -271,31 +281,26 @@ def group(args, spec):
         return output if execute(directory, key, command, dict(env, **selectors)).ok else None
 
     faults = FAMILIES[family]
-    # A callback always starts inside the host. Other sites need a separate
-    # recovered image for the embedded refund probe only.
+    # Retain distinct process and embedded builds for every family.
     if site == "host_callback":
         embedded = executable = compile_guest("build", executable, XR_MATRIX_CALLBACK="1")
     else:
-        embedded = None
-        if family in ("physical", "cancel"):
-            embedded = compile_guest("build-embedded", directory / "build-embedded" / executable.name,
-                                     XR_MATRIX_EMBED="1")
+        embedded = compile_guest("build-embedded", directory / "build-embedded" / executable.name,
+                                 XR_MATRIX_EMBED="1")
         executable = compile_guest("build", executable)
     result = {}
     control = compare(args.cli, executable, source, env, Cell(faults[0], site, owner), "control")
     for fault in faults:
         cell = Cell(fault, site, owner)
-        modes = ["primary"]
-        if fault in PHYSICAL or fault == "cancel":
-            modes.append("embedded")
-        modes.append("companion" if fault in PHYSICAL else "double")
+        modes = ("primary", "embedded", "double")
         probes = [control] + [compare(args.cli, embedded if mode == "embedded" else executable,
                                       source, env, cell, mode) for mode in modes]
         ok = not any(probe["issues"] for probe in probes)
         balances = [v for p in probes for v in p["billing"].values()]
         stamps = [v for p in probes for v in p["checks"].values()]
-        row = dict(directory=tag, sourceHash=digest(source), probes=probes, checks=observed_checks(stamps),
-                   billingObserved=len(balances) == 4 and all(map(refunded, balances)),
+        returning = fault in RETURNING
+        row = dict(directory=tag, sourceHash=digest(source), probes=probes, checks=observed_checks(stamps, returning),
+                   billingObserved=len(balances) == (4 if returning else 2) and all(map(refunded, balances)),
                    products="MATCH" if ok else "FAILED")
         save(directory / (fault + ".json"), row)
         result[cell.key] = row
@@ -317,17 +322,16 @@ def report(args, products):
         row["state"] = ("FAILED" if row["products"] == "FAILED" else
                         "INCOMPLETE" if row["missing"] else "PASS")
         records.append(row)
-    if len(records) != 441 or len(set(r["key"] for r in records)) != 441:
-        raise ValueError("Task362 requires every fault, location and owner")
+    if len(records) != 490 or len(set(r["key"] for r in records)) != 490:
+        raise ValueError("Task373 requires every fault, location and owner")
     states = Counter(r["products"] for r in records)
     results = Counter(r["state"] for r in records)
     save(args.work / "matrix.json", dict(rows=records, products=states, states=results, total=len(records)))
-    lines = ["# Task362 failure matrix", "", "The product column compares exit status and both raw streams "
+    lines = ["# Task373 fatal exits and returning failures", "", "The product column compares exit status and both raw streams "
              "against independent oracles for the control, fault and double fault. A match alone cannot "
              "establish refund or sanitizer coverage.", "",
-             "Physical failures skip guest cleanup. Their companion uses a recoverable cause at "
-             "the same site. Billing and leak evidence comes from the control and the returning "
-             "failure run, using an embedded execution for fatal or cancellation exits.", "",
+             "Every row checks the control ledger. Embedded error and cancellation runs also "
+             "require a matching ledger. Fatal exits skip guest cleanup and host teardown.", "",
              "|Fault|Site|Owner|Products|State|Outstanding evidence|",
              "|---|---|---|---|---|---|"]
     for r in records:
@@ -340,47 +344,6 @@ def report(args, products):
     (args.work / "matrix.md").write_text("\n".join(lines)+"\n", encoding="utf-8")
     print(dict(states), dict(results), "of", len(records), flush=True)
     return records
-
-
-def panic_take_probes(args):
-    """Exercise the two allocation sites between leaving try and entering catch."""
-    directory = args.work / "panic-take"
-    directory.mkdir()
-    source = directory / "catch.xr"
-    source.write_bytes(b"""fn receive(divisor: i64) {
-    defer { print("outer") }
-    try { print(42 / divisor) }
-    catch panic (p) { print("handled", p.code) }
-}
-receive(0)
-""")
-    guest = directory / ("guest.exe" if os.name == "nt" else "guest")
-    env = dict(os.environ, NO_COLOR="1", XRAY_STDLIB_PATH=str(args.root / "stdlib"), **args.policy)
-    for name in ("XR_MATRIX_TAKE", "XR_MATRIX_CALLBACK", "XR_MATRIX_NATIVE", "XR_MATRIX", "XR_DOUBLE"):
-        env.pop(name, None)
-    env["XR_MATRIX_EMBED"] = "1"
-    if not execute(directory, "build", [args.cli, "build", source, "-o", guest], env).ok:
-        raise RuntimeError("Cannot compile PanicInfo allocation probes")
-    failure = fixture_stderr("XR_RUN_6002: value operation rejected (status 3) at {source}:1:4-1:11\n", source)
-    observations = []
-    for stage in ("control", "snapshot", "frame"):
-        fault = stage != "control"
-        expected = (1, b"", failure) if fault else (0, b"handled 420\nouter\n", b"")
-        for engine, cmd in (("vm", [args.cli, "run", source]), ("native", [guest])):
-            key = stage + "." + engine
-            result = execute(directory, key, cmd, dict(env, XR_MATRIX_TAKE=stage) if fault else env)
-            records = {p.suffix: p.read_text(encoding="ascii").strip()
-                       for p in (directory / key).glob("matrix.*")}
-            checks = records.get(".checks", "").splitlines()
-            passed = (not result.timed_out and signature(result) == expected and
-                      records.get(".fault", "") == (stage if fault else "") and
-                      records.get(".status", "") == ("4" if fault else "") and
-                      refunded(records.get(".balance", "")) and
-                      all(("LSan=0" if c == "LSan" else c) in checks for c in args.evidence["enabled"]))
-            observations.append(dict(key=key, passed=passed, records=records))
-    save(directory / "results.json", observations)
-    if not all(row["passed"] for row in observations):
-        raise RuntimeError("PanicInfo allocation or refund mismatch")
 
 
 def main():
@@ -428,7 +391,6 @@ def main():
                 products.update(result)
     finally:
         records = report(args, products)
-    panic_take_probes(args)
     return int(any(r["state"] != "PASS" for r in records))
 
 

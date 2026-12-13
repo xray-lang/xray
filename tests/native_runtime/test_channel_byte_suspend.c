@@ -40,8 +40,9 @@ static void check_value(const ByteReceiveProbe *probe, XrtManagedHeader *owned) 
 
 static void make_endpoints(XrtManagedFrame *frame, int64_t capacity, ByteReceiveProbe *empty) {
     (void)frame;
-    OK(xrt_native_channel_new_checked(capacity, XRT_VALUE_ARRAY_U8, 1, &empty->endpoints.sender,
-        &empty->endpoints.receiver));
+    xrt_native_channel_new(capacity, XRT_VALUE_ARRAY_U8, &empty->endpoints.sender,
+        &empty->endpoints.receiver, 1);
+    CHECK(empty->endpoints.sender && empty->endpoints.receiver);
 }
 
 static void retire_endpoints(ByteReceiveProbe *probe) {

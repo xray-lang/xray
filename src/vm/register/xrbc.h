@@ -181,14 +181,11 @@
     X(TEST_RAISE_DEADLINE, NONE) \
     X(RUNE_IS_WHITESPACE, AB) \
     X(REPLACED_ERROR_LEAVE, NONE) \
-    X(RECOVERY_BASE, NONE) \
-    X(RECOVERY_SET, ABX) \
-    X(RECOVERY_MARK, NONE) \
+    X(CANCEL_MARK, NONE) \
     X(FAIL_STATUS, A) \
     X(FAIL_RETURN, NONE) \
     X(UNWIND_BEGIN, NONE) \
     X(UNWIND_END, NONE) \
-    X(PANIC_DISCARD, NONE) \
     X(TASK_GUARDED_I64, AB) \
     X(CONTEXT_CAPTURE, A) \
     X(SCOPE_WATCH_UNIT, AB) \
@@ -345,10 +342,10 @@ static inline bool xr_rbc_op_is_comparison(uint32_t op) {
         (op >= XR_RBC_LTI && op <= XR_RBC_EQI);
 }
 
-/* RECOVERY_MARK and UNWIND_BEGIN own the JMP that follows them as a
+/* CANCEL_MARK and UNWIND_BEGIN own the JMP that follows them as a
  * comparison does: either continues after that JMP or at its target. */
 static inline bool xr_rbc_op_is_branch(uint32_t op) {
-    return xr_rbc_op_is_comparison(op) || op == XR_RBC_RECOVERY_MARK || op == XR_RBC_UNWIND_BEGIN;
+    return xr_rbc_op_is_comparison(op) || op == XR_RBC_CANCEL_MARK || op == XR_RBC_UNWIND_BEGIN;
 }
 
 /* The immediate comparisons read one register and one encoded bound; the
@@ -387,13 +384,13 @@ typedef enum XrRbcRegisterKind {
     XR_RBC_TASK_I64, XR_RBC_TASK_UNIT, XR_RBC_TASK_GROUP, XR_RBC_TASK_STRING, XR_RBC_TASK_ARRAY_I64,
     XR_RBC_ARRAY_BOOL, XR_RBC_ARRAY_BOOL_CELL, XR_RBC_ARRAY_BOOL_REF,
     XR_RBC_ARRAY_U32, XR_RBC_ARRAY_U32_CELL, XR_RBC_ARRAY_U32_REF,
-    XR_RBC_TASK_CAPTURE, XR_RBC_TASK_BOOL,
+    XR_RBC_TASK_CAPTURE, XR_RBC_TASK_BOOL, XR_RBC_TASK_AGGREGATE,
     XR_RBC_REGISTER_KIND_COUNT
 } XrRbcRegisterKind;
 
 static inline bool xr_rbc_task_kind(XrRbcRegisterKind kind) {
     return kind == XR_RBC_TASK_BOOL || kind == XR_RBC_TASK_I64 || kind == XR_RBC_TASK_UNIT || kind == XR_RBC_TASK_STRING ||
-        kind == XR_RBC_TASK_ARRAY_I64 || kind == XR_RBC_TASK_CAPTURE;
+        kind == XR_RBC_TASK_ARRAY_I64 || kind == XR_RBC_TASK_CAPTURE || kind == XR_RBC_TASK_AGGREGATE;
 }
 /* A worker's business error is not part of the register kind: the typed flow
  * records it as the owned handle's origin. */
@@ -541,9 +538,8 @@ typedef struct {
     uint32_t environment_count, environment_size;
     /* Unit workers complete without defining a result register in their waiter. */
     bool unit_result;
-    /* A panic handler can be active while it runs: every failure point
-     * continues at its landing, and a failed return resumes its caller. */
-    bool recovered;
+    /* A suspended call or task can deliver cancellation to this frame. */
+    bool may_cancel;
     bool bool_result;
     /* A generator body runs only as an Iterator's producer, on a stack of
      * its own, and parks that stack at each yield. Nothing calls it. */
@@ -694,21 +690,13 @@ typedef struct {
      * thread, so once its root first waits another worker may continue it.
      * False keeps the root on the entry thread. */
     bool root_roams;
-    /* Some function is recovered; each dispatch then lands failures. */
-    bool recovers;
 } XrRbcModule;
 
 typedef enum {
     XR_RBC_OK,
     XR_RBC_INVALID,
     XR_RBC_OUT_OF_MEMORY,
-    XR_RBC_TYPED_PANIC,
-    XR_RBC_NULL_UNWRAP,
-    XR_RBC_OUTPUT_FAILURE,
-    XR_RBC_HOST_CLOCK_FAILURE,
     XR_RBC_VALUE_FAILURE,
-    XR_RBC_MESSAGE_PANIC,
-    XR_RBC_TRY_ASSERT,
     XR_RBC_UNCAUGHT_ERROR,
     XR_RBC_TEMP_FAILURE,
     XR_RBC_DEADLOCK,
@@ -752,14 +740,10 @@ typedef struct XrRbcOutcome XrRbcOutcome;
 // each executes the following JMP only when the comparison is true.
 // FLEK writes A with the F64 comparison B <= constants[C]. Its eight-bit C
 // field is a constant index, including 255, rather than a register operand.
-// A function a panic handler can be active in keeps the execution's recovery
-// count: RECOVERY_BASE records it on entry and RECOVERY_SET makes it that
-// entry count plus Bx. RECOVERY_MARK names the FAIL_STATUS a failure of the
-// next operation continues at, through the target of its JMP; it falls
-// through past that JMP. FAIL_STATUS writes A with the pending status, and
-// FAIL_RETURN leaves the frame with the failure still pending. UNWIND_BEGIN
-// sets the failure aside and skips its JMP, or takes it when the failure is
-// fatal; UNWIND_END restores the failure. PANIC_DISCARD drops a caught panic.
+// CANCEL_MARK names the landing of the next cancellable operation through
+// its paired JMP. Execution normally skips the JMP. FAIL_STATUS writes the
+// pending status to A. FAIL_RETURN leaves the frame with that status pending.
+// UNWIND_BEGIN sets the status aside while cleanup runs. UNWIND_END restores it.
 // PRINT reserves A as zero and writes one line of scalar registers. Bx selects
 // its shape in the constant pool: the operand count N (at least one), then N
 // descriptors, each a register in the low byte and its XrRbcPrintKind in the
@@ -798,7 +782,7 @@ XR_FUNC XrRbcOutcome *xr_rbc_execution_run_hosted(XrRbcExecution *, const XrtHos
 /* A receiving caller accepts responsibility for a temporary-path owner and
  * must take it before discarding a failure outcome. */
 XR_FUNC XrRbcOutcome *xr_rbc_execution_run_receiving_temp(XrRbcExecution *);
-XR_FUNC void xr_rbc_execution_enable_try_trace(XrRbcExecution *);
+XR_FUNC void xr_rbc_execution_enable_fatal_trace(XrRbcExecution *);
 /* Success consumes *execution. A failed native close preserves the retired
  * execution for another free attempt and cannot restart the guest. */
 XR_FUNC XrOsIoStatus xr_rbc_execution_free(XrRbcExecution **execution);
@@ -830,28 +814,15 @@ XR_FUNC bool xr_rbc_outcome_take_function(XrRbcOutcome *, XrtFunction *empty);
 XR_FUNC bool xr_rbc_outcome_value_failure(const XrRbcOutcome *outcome,
     XrXirValueStatus *status, uint32_t *source_id, const XrtLocationOwner **borrowed_locations);
 XR_FUNC uint32_t xr_rbc_outcome_directory_close_source(const XrRbcOutcome *outcome);
-XR_FUNC bool xr_rbc_outcome_output_failure(const XrRbcOutcome *outcome,
-    XrtOutputFailure *facts, const XrtLocationOwner **borrowed_locations);
-XR_FUNC bool xr_rbc_outcome_arithmetic_panic(const XrRbcOutcome *outcome,
-    XrtArithmeticPanic *facts, const XrtLocationOwner **borrowed_locations);
-XR_FUNC bool xr_rbc_outcome_message_panic(const XrRbcOutcome *, uint32_t *code,
-    const char **bytes, size_t *length, uint32_t *source, const XrtLocationOwner **);
-XR_FUNC bool xr_rbc_outcome_null_unwrap(const XrRbcOutcome *outcome,
-    uint32_t *source_id, const XrtLocationOwner **borrowed_locations);
-XR_FUNC bool xr_rbc_outcome_host_clock_failure(const XrRbcOutcome *outcome,
-    XrtHostClockFailure *facts, const XrtLocationOwner **borrowed_locations);
 XR_FUNC bool xr_rbc_outcome_take_temp(XrRbcOutcome *, XrtTempFailure *empty);
 /* Borrow the original source through the live outcome, even after take. */
 XR_FUNC const XrtSourceLocation *xr_rbc_outcome_temp_location(const XrRbcOutcome *);
 /* An unclaimed temporary-path owner leaves the entire outcome intact. */
 XR_FUNC bool xr_rbc_outcome_free(XrRbcOutcome **outcome);
 /* The failure owns its error payload and source through outcome destruction. */
-XR_FUNC const XrtTryAssertFailure *xr_rbc_outcome_try_assert(const XrRbcOutcome *);
 XR_FUNC const XrtErrorSnapshot *xr_rbc_outcome_uncaught_error(const XrRbcOutcome *);
 XR_FUNC const XrtDeadlockReport *xr_rbc_outcome_deadlock(const XrRbcOutcome *);
 XR_FUNC const XrtSourceLocation *xr_rbc_outcome_test_timeout_location(const XrRbcOutcome *);
-XR_FUNC size_t xr_rbc_outcome_try_trace_count(const XrRbcOutcome *);
-XR_FUNC const XrtSourceLocation *xr_rbc_outcome_try_trace_at(const XrRbcOutcome *,size_t);
 XR_FUNC const char *xr_rbc_dispatch_name(void);
 
 #endif  // XRBC_H

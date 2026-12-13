@@ -34,7 +34,7 @@ XR_FUNC XrtManagedStatus xrt_sched_plan_limit(XrtScheduler *scheduler, int64_t r
 XRAY_API int64_t xrt_native_parallel_workers(int64_t requested, uint32_t source) {
     int64_t result = 0;
     XrtManagedStatus status = xrt_sched_plan_limit(xrt_execution_tasks(), requested, &result);
-    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, source);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
     return result;
 }
 

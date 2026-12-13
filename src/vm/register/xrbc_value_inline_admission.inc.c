@@ -209,8 +209,6 @@ static bool rbc_field_ref_leaf(const XrRbcFunction *body, const XrRbcValueCode *
     for (size_t pc = 0; pc < body->code_count; ++pc) {
         uint32_t word = body->code[pc];
         XrRbcOp op = xr_rbc_word_op(word);
-        if (body->recovered && (op == XR_RBC_RECOVERY_BASE || op == XR_RBC_RECOVERY_MARK ||
-            op == XR_RBC_FAIL_STATUS || op == XR_RBC_FAIL_RETURN)) continue;
         if ((op >= XR_RBC_MOV && op <= XR_RBC_JMP) || op == XR_RBC_RET ||
             op == XR_RBC_SPILL || op == XR_RBC_RELOAD || (op >= XR_RBC_FNEG && op <= XR_RBC_LEU) ||
             (op >= XR_RBC_F32_TO_F64 && op <= XR_RBC_F64_TO_F32) || op == XR_RBC_ARITHMETIC_PANIC) continue;
@@ -219,8 +217,7 @@ static bool rbc_field_ref_leaf(const XrRbcFunction *body, const XrRbcValueCode *
         if (access == XR_RBC_VALUE_BINDING_READ || access == XR_RBC_VALUE_BINDING_WRITE) {
             if (!code->parameter_count || !code->parameters || code->accesses[word >> 16].source != code->parameters[0])
                 return false;
-        } else if (access != XR_RBC_VALUE_RETURN && access != XR_RBC_VALUE_EDGE &&
-            !(body->recovered && access == XR_RBC_VALUE_FAIL_RETURN)) return false;
+        } else if (access != XR_RBC_VALUE_RETURN && access != XR_RBC_VALUE_EDGE) return false;
     }
     return true;
 }

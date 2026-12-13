@@ -46,25 +46,23 @@ static XrXirStatus source_check(const XrXirCompileContext *context,
     return status;
 }
 
-typedef int (*CatalogOutcomeObserver)(const XrRbcOutcome *, const void *);
+typedef bool (*CatalogSiteCheck)(const XrRbcProgram *, const void *);
 
-static int run_vm(const XrLirLowered *lowered, CatalogOutcomeObserver observe, const void *expected) {
+static int run_vm(const XrLirLowered *lowered, CatalogSiteCheck check_site, const void *expected) {
     XrRbcProgram *program = NULL;
     XrRbcCompileDiagnostic diagnostic = {0};
     XrRbcCompileStatus compile = xr_rbc_compile(lowered->module, lowered->entry, &program, &diagnostic);
     if (compile != XR_RBC_COMPILE_OK) fprintf(stderr, "register compile: %s\n", diagnostic.message);
     CHECK(compile == XR_RBC_COMPILE_OK);
+    bool fatal = check_site && check_site(program, expected);
     XrRbcExecution *execution = NULL;
     CHECK(xr_rbc_program_prepare(program, NULL, 0, &execution) == XR_RBC_OK);
     xr_rbc_program_destroy(program);
     XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
-    CHECK(outcome);
-    int result = 0;
-    if (observe) result = observe(outcome, expected);
-    else CHECK(xr_rbc_outcome_status(outcome) == XR_RBC_OK);
+    CHECK(!fatal && outcome && xr_rbc_outcome_status(outcome) == XR_RBC_OK);
     xr_rbc_outcome_free(&outcome);
     CHECK(xr_rbc_execution_free(&execution) == XR_OS_IO_OK);
-    return result;
+    return 0;
 }
 
 static void emit_native(const XrLirLowered *lowered, XrCompileResources *resources,
@@ -83,13 +81,13 @@ static void emit_native(const XrLirLowered *lowered, XrCompileResources *resourc
 
 static int execute_source_observed(XrXirSourceResult *source, XrCompileResources *resources,
     const char *entry, const char *output, bool vm, bool native,
-    CatalogOutcomeObserver observe, const void *expected) {
+    CatalogSiteCheck check_site, const void *expected) {
     XrXirArtifact *closed = NULL;
     XrXirDiagnostic diagnostic = {0};
     XrXirStatus specialized = xr_xir_compile_specialize(source->checked, &closed, &diagnostic, NULL);
     if (specialized != XR_XIR_OK) fprintf(stderr, "specialize: %u\n", (unsigned)specialized);
     CHECK(specialized == XR_XIR_OK);
-    XrLirLowerRequest request = {closed, source->snapshot, false, true, false};
+    XrLirLowerRequest request = {closed, source->snapshot, false, true};
     XrLirLowered lowered = {0};
     XrLirLowerFailure failure = {0};
     XrLirStatus lowered_status = xr_lir_lower_program_checked(&request, &lowered, &failure);
@@ -99,7 +97,7 @@ static int execute_source_observed(XrXirSourceResult *source, XrCompileResources
     xr_xir_compile_artifact_free(closed);
     xr_xir_compile_source_result_free(source);
     if (native) emit_native(&lowered, resources, entry, output);
-    int result = vm ? run_vm(&lowered, observe, expected) : 0;
+    int result = vm ? run_vm(&lowered, check_site, expected) : 0;
     xr_lir_lowered_free(&lowered);
     return result;
 }

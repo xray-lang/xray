@@ -6,6 +6,7 @@
  *
  * test_rbc_value_code.c - Typed receiving descriptions and their actual code lease
  */
+#include "vm_death.h"
 #include "lir/xlir_builder.h"
 #include "lir/xlir_string.h"
 #include "vm/register/xrbc_lir.h"
@@ -516,7 +517,11 @@ static void inline_code_retirement(void) {
 #include "lir_slice_bytecode_cases.h"
 #include "lir_string_append_cases.h"
 #include "rbc_map_literal_cases.h"
-int main(void) {
+int main(int argc, char **argv) {
+    if (vm_death_child(argc, argv)) {
+        VM_REPLAY(receiving_map_message_lifetime());
+        return 2;
+    }
     receiving_map_provenance(); receiving_map_message_lifetime();
     XrLirFunction root = {0}; XrLirModule *module = string_call(&root);
     XrRbcProgram *program = compile(module,root); check_receiving(program);

@@ -69,10 +69,6 @@ static void c_callable_owned_constructor(LirC *c, const XrLirInstructionView *v,
     if (v->operand_count) c_format(c,"&xrl_env_%" PRIu32,v->result); else c_text(c,"NULL");
     c_format(c,", .type=UINT32_C(%" PRIu32 ")};\n",home->environment_type);
     c_format(c,"      XrtFunction incoming = xrt_native_environment_create(&input, UINT32_C(%" PRIu32 "));\n",source);
-    c_text(c, "      if (!incoming.owner) {\n");
-    c->leave_edge = c_failure_status(c);
-    c_leave_pending(c, "          ");
-    c_text(c, "      }\n");
     /* The whole new value is in place before the replaced Env retires. */
     c_text(c,"      XrtManagedHeader *xrl_old = "); c_value(c,v->result); c_text(c,".owner;\n      ");
     c_value(c,v->result); c_text(c," = incoming;\n      xrt_managed_drop(xrl_old);\n    }\n");

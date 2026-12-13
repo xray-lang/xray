@@ -41,10 +41,12 @@ typedef struct XrLirFunctionSpec {
     uint32_t cleanup_owner; /* One-based function ID of the sole registering body. */
     /* Span of the source worker name within the owned symbol. */
     uint32_t task_name_offset, task_name_length;
+    uint32_t task_error_literal; /* Nonzero for a worker with an owned error payload. */
     bool package_main_only, package_pinned, package_blocks;
     XrLirType generator; /* Element type of a generator body, or zero. */
-    /* Closed suspension fact. Business errors are declared by the error type. */
-    bool may_suspend, host_cancel, suspend_conditional;
+    /* Closed records suspension separately from host revocation and explicit
+     * Task.checkCancelled() polls. Business errors follow the declared type. */
+    bool may_suspend, sync_cancel, suspend_conditional;
     /* Exact business error of each borrowed Task formal, or zero. */
     const XrLirType *task_parameter_errors;
 } XrLirFunctionSpec;

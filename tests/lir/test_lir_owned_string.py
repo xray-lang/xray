@@ -13,6 +13,7 @@ import tempfile
 from threading import Lock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from test_lir_pipeline_eval import check_output_failure
 from xraytest.toolchain import archive_link_arguments, native_c11_options, native_runtime_link_inputs
 
 
@@ -552,23 +553,24 @@ def main():
                 assert 'xrl_require_payload' not in text
                 assert text.index('if (p0 >') < text.index('xrt_native_literal_keep(')
                 assert text.count('xrt_native_literal_keep(') == 101
-                assert text.count('XrtManagedHeader *xrl_owner[338] = {0};') == 1
+                assert text.count('XrtManagedHeader *xrl_owner[269] = {0};') == 1
                 # Preserve the LIR order, including the gap at slot 199.
                 assert re.search(r'for \(size_t i = 0; i < 198; \+\+i\) xrt_managed_home_clear\(&xrl_owner\[1 \+ i\]\);\s+'
-                                 r'for \(size_t i = 0; i < 137; \+\+i\) xrt_managed_home_clear\(&xrl_owner\[200 \+ i\]\);\s+'
+                                 r'for \(size_t i = 0; i < 68; \+\+i\) xrt_managed_home_clear\(&xrl_owner\[200 \+ i\]\);\s+'
                                  r'xrt_managed_home_clear\(&xrl_owner\[0\]\);\s+'
                                  r'xrt_managed_home_clear\(&xrl_owner\[199\]\);\s+'
-                                 r'xrt_managed_home_clear\(&xrl_owner\[337\]\);', text)
+                                 r'xrt_managed_home_clear\(&xrl_owner\[268\]\);', text)
             if name == 'frame-growth' and mode == 'raw':
-                workers = re.findall(r'^static int64_t xrl_f\d+_s\([^\n]*\) \{\n(.*?)^}', text,
+                workers = re.findall(r'^static int64_t xrl_f\d+\(int64_t p0, XrtModuleState \* p1\) \{\n(.*?)^}', text,
                                      re.MULTILINE | re.DOTALL)
                 private, = [body for body in workers if re.search(r'xrl_literal\d+, 5,', body)]
                 assert not any(token in private for token in ('xrl_frame', 'xrl_payload', 'xrl_root'))
                 store = private.index('xrt_managed_home_store(&xrl_owner0, xrl_kept);')
-                call = re.search(r'= xrl_f\d+_s\(xrl_exec, p0, p1\);', private)
+                call = re.search(r'= xrl_f\d+\(p0, p1\);', private)
                 assert call and store < call.start() < private.index('(const XrtStringBacking *)xrl_owner0')
-                assert private.count('xrt_managed_home_clear(&xrl_owner0);') == 3
-                assert 'if (xrl_owner0) xrt_managed_home_clear(&xrl_owner0);' in private
+                assert private.count('xrt_managed_home_clear(&xrl_owner0);') == 1
+                assert private.index('(const XrtStringBacking *)xrl_owner0') < private.index('xrt_managed_home_clear(&xrl_owner0);')
+                assert 'xrl_pending' not in private
                 bound, = [body for body in workers if 'xrt_native_literal_keep(' in body and
                           'XrtPlace v' in body and re.search(r'xrl_literal\d+, 3,', body)]
                 assert bound.index('xrt_managed_frame_enter_payload(') < bound.index('xrt_native_literal_keep(')
@@ -578,7 +580,7 @@ def main():
                         'literal-cache', 'append-owner-snapshot', 'literal-chunks'):
                 if name == 'loop-parameter':
                     assert text.count('xrt_native_literal_keep(') == 1
-                    assert re.search(r'xrl_f\d+_s\(xrl_exec, xrl_owner0\);', text)
+                    assert re.search(r'xrl_f\d+\(xrl_owner0\);\s+xrt_managed_home_clear\(&xrl_owner0\);', text)
                 else:
                     assert 'xrt_native_string_' in text
                 assert 'XrtManagedHeader *xrl_owner' in text
@@ -590,8 +592,8 @@ def main():
                         pending = body.split('xrl_pending: ;')[1]
                         if name == 'length-spill-branches' and 'XrtManagedHeader *xrl_owner[' in body:
                             assert not locals_
-                            assert 'XrtManagedHeader *xrl_owner[338] = {0};' in body
-                            assert pending.count('for (size_t i = 0; i < 338; ++i) if (xrl_owner[i]) '
+                            assert 'XrtManagedHeader *xrl_owner[269] = {0};' in body
+                            assert pending.count('for (size_t i = 0; i < 269; ++i) if (xrl_owner[i]) '
                                                  'xrt_managed_home_clear(&xrl_owner[i]);') == 1
                         else:
                             assert re.findall(r'if \((xrl_owner\d+)\) xrt_managed_home_clear\(&\1\);', pending) == locals_
@@ -689,14 +691,10 @@ def main():
                     with sink.open('rb') as stream:
                         result = run('length-output-failure-' + order, [args.driver, source, mode,
                             folder / (order + '.c'), failure, '0', '1', order], folder, stdout=stream)
-                    marker = b'HOST_ALIVE\r\n' if os.name == 'nt' else b'HOST_ALIVE\n'
-                    assert (result.returncode, result.stdout, result.stderr) == (0, None, marker), folder
                     assert sink.read_bytes() == b''
-                    facts = json.loads(failure.read_text())
-                    assert facts['status'] == 'XR_RBC_OUTPUT_FAILURE' and facts['host_continued']
-                    assert facts['owner_path_matches_original'] and not facts['failure_facts']['broken_pipe']
+                    check_output_failure(result, json.loads(failure.read_text()), source)
                     records.append({'case': name, 'mode': mode, 'order': order,
-                                    'result': 'OUTPUT_FAILURE_CLEANUP_PASS'})
+                                    'result': 'OUTPUT_FAILURE_EXIT_74'})
         assert source.read_bytes() == before
     folder = root / 'owned-result'
     folder.mkdir()

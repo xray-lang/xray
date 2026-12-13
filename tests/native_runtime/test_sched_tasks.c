@@ -6,6 +6,7 @@
 #include "os/os_thread.h"
 #include "slot_support.h"
 #include "proven_rejection.h"
+#include "../vm/vm_death.h"
 #include "os/os_time.h"
 #include "base/xconstants.h"
 #include "runtime/native/xnative_execution.h"
@@ -54,6 +55,14 @@ typedef struct BatchProbe {
     bool fail;
 } BatchProbe;
 
+/* Exercise cancellation rollback on the returning path and the identical
+ * failure sites in child processes for fatal diagnostics. */
+static unsigned fatal_lane_code;
+static void batch_failure(uint32_t code, uint32_t source) {
+    if (fatal_lane_code == code) xrt_fatal_typed(xrt_exec_current(), code, source);
+    CHECK(xrt_fail_cancel(xrt_exec_current(), source) == XRT_STATUS_CANCEL);
+}
+
 static void batch_nested(void *context, uint32_t lane, uint64_t begin, uint64_t end) {
     BatchProbe *probe = context;
     CHECK(lane < 2 && begin < end && end <= 4);
@@ -76,7 +85,7 @@ static void batch_lanes(void *context, uint32_t lane, uint64_t begin, uint64_t e
         XrtManagedFrame *frame = NULL;
         CHECK(xrt_managed_frame_enter(xrt_native_managed_root(1), 1, &frame) == XRT_MANAGED_OK);
         slot_keep(frame, 0, xrt_native_string_create("failed lane", 11, 1));
-        (void)xrt_fail_typed(xrt_exec_current(), 420, 1);
+        batch_failure(420, 1);
         return;
     }
     XrtExecutionFailure failure = {0};
@@ -103,7 +112,7 @@ static void parallel_batch(void *context) {
         }
         CHECK(atomic_load(&probe.nested) == (fail ? 4u : 16u));
         if (fail) {
-            CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 420);
+            CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED);
             xrt_execution_failure_drop(&failure);
         } else CHECK(!failure.kind);
         CHECK(xrt_sched_batch(s, 0, 1, 2, batch_nested, &probe, &failure) == XRT_MANAGED_OK);
@@ -129,7 +138,7 @@ static int64_t map_range_index(uintptr_t environment, int64_t index) {
             xr_thread_yield();
         }
         if (index == 0 && probe->fail) {
-            (void)xrt_fail_typed(xrt_exec_current(), 421, 1);
+            batch_failure(421, 1);
             return 0;
         }
     }
@@ -150,7 +159,6 @@ static void invalid_map_lane(void *context, uint32_t lane, int64_t start,
 
 static void parallel_map(void *context) {
     (void)context;
-    xrt_exec_current()->recovery = 1;
     XrtScheduler *scheduler = xrt_execution_tasks();
     scheduler->requested_workers = 2;
     scheduler->cpu_limit = NULL;
@@ -164,10 +172,10 @@ static void parallel_map(void *context) {
     MapProbe probe = {.frame = frame, .fail = true};
     XrtExecutionFailure failure = {0};
     exercise_map(&probe);
-    CHECK(xrt_exec_current()->status == XRT_STATUS_PANIC);
+    CHECK(xrt_exec_current()->status == XRT_STATUS_CANCEL);
     xrt_exec_take(xrt_exec_current(), &failure);
-    CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 421 &&
-        failure.detail.panic.source_id == 1);
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED &&
+        failure.detail.value.source_id == 1);
     xrt_execution_failure_drop(&failure);
     XrtManagedHeader *owner = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 0, &owner) == XRT_MANAGED_OK && !owner);
@@ -233,7 +241,7 @@ static void string_map_lane(const XrtFunction *body, XrtInlineValueHome home,
             CHECK(xrt_managed_retain(slots[0]));
             probe->observed[index] = slots[0];
             if (index == 1) {
-                (void)xrt_fail_typed(xrt_exec_current(), 421, source);
+                batch_failure(421, source);
                 return;
             }
         }
@@ -259,8 +267,6 @@ static void exercise_string_map(void *context) {
 
 static void parallel_map_string(void *context) {
     (void)context;
-    /* The lane failures below are caught, as inside a recovery boundary. */
-    xrt_exec_current()->recovery = 1;
     XrtScheduler *scheduler = xrt_execution_tasks();
     scheduler->requested_workers = 2;
     scheduler->cpu_limit = NULL;
@@ -285,10 +291,10 @@ static void parallel_map_string(void *context) {
     probe.fail = true;
     XrtExecutionFailure failure = {0};
     exercise_string_map(&probe);
-    CHECK(xrt_exec_current()->status == XRT_STATUS_PANIC);
+    CHECK(xrt_exec_current()->status == XRT_STATUS_CANCEL);
     xrt_exec_take(xrt_exec_current(), &failure);
-    CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 421 &&
-        failure.detail.panic.source_id == 1);
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED &&
+        failure.detail.value.source_id == 1);
     xrt_execution_failure_drop(&failure);
     owner = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 0, &owner) == XRT_MANAGED_OK && !owner);
@@ -332,7 +338,7 @@ static int64_t reduction_lane(void *context, uint32_t lane, uint64_t begin, uint
         XrtManagedFrame *frame = NULL;
         CHECK(xrt_managed_frame_enter(xrt_native_managed_root(1), 1, &frame) == XRT_MANAGED_OK);
         slot_keep(frame, 0, xrt_native_string_create("lane panic", 10, 1));
-        (void)xrt_fail_typed(xrt_exec_current(), 421, 1);
+        batch_failure(421, 1);
         return 0;
     }
     return (int64_t)begin + 1;
@@ -347,7 +353,7 @@ static int64_t reduction_combine(void *context, int64_t left, int64_t right) {
         XrtManagedFrame *frame = NULL;
         CHECK(xrt_managed_frame_enter(xrt_native_managed_root(1), 1, &frame) == XRT_MANAGED_OK);
         slot_keep(frame, 0, xrt_native_string_create("merge panic", 11, 1));
-        (void)xrt_fail_typed(xrt_exec_current(), 422, 1);
+        batch_failure(422, 1);
         return 0;
     }
     return left + right;
@@ -366,8 +372,6 @@ static int64_t reduction_add(uintptr_t context, int64_t left, int64_t right) {
 
 static void parallel_reduce(void *context) {
     (void)context;
-    /* The lane failures below are caught, as inside a recovery boundary. */
-    xrt_exec_current()->recovery = 1;
     XrtScheduler *scheduler = xrt_execution_tasks();
     scheduler->requested_workers = 4;
     scheduler->cpu_limit = NULL;
@@ -387,7 +391,7 @@ static void parallel_reduce(void *context) {
             CHECK(atomic_load(&probe.lanes) == 4 && probe.merge_count == 4);
             CHECK(probe.merged[0] == 1 && probe.merged[1] == 6 && probe.merged[2] == 10 && probe.merged[3] == 14);
         } else {
-            CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 420 + attempt);
+            CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED);
             CHECK(result == -1 && probe.merge_count == attempt - 1);
             xrt_execution_failure_drop(&failure);
         }
@@ -422,7 +426,7 @@ static void parallel_reduce_overflow(void *context) {
     atomic_uint combines = 0;
     CHECK(xrt_native_parallel_reduce_i64(INT64_MAX, 2, 4, 0, reduction_item, (uintptr_t)&bias,
         reduction_add, (uintptr_t)&combines, 1) == 0);
-    CHECK(xrt_exec_current()->status == XRT_STATUS_FATAL && !atomic_load(&combines));
+    CHECK(false);
 }
 
 typedef struct MapIntoProbe {
@@ -452,7 +456,7 @@ static void map_into_lane(void *context, uint32_t lane, int64_t start,
         const int64_t value = start + (int64_t)i;
         memcpy(output + (size_t)i * sizeof(value), &value, sizeof(value));
         if (!lane && probe->fail) {
-            (void)xrt_fail_typed(xrt_exec_current(), 421, 1);
+            batch_failure(421, 1);
             return;
         }
     }
@@ -494,7 +498,7 @@ static void test_map_into_unique(XrtManagedFrame *frame, const XrtBackingTypes *
     request.start = 500;
     request.count = 2;
     CHECK(xrt_parallel_map_into_scalar(binding, types, XRT_BACKING_ARRAY_I64, &request, &failure) == XRT_MANAGED_OK);
-    CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 421);
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED);
     xrt_execution_failure_drop(&failure);
     CHECK(map_into_slot(frame, 0) == original && !map_into_slot(frame, 1));
     CHECK(original->length == 1024 && map_into_at(original, 0) == 40 && map_into_at(original, 1023) == 1063);
@@ -503,7 +507,7 @@ static void test_map_into_unique(XrtManagedFrame *frame, const XrtBackingTypes *
     /* There is space for the result but not for a full tail stage. A failed
      * overlapping write must not overwrite any still-live scalar. */
     CHECK(xrt_parallel_map_into_scalar(binding, types, XRT_BACKING_ARRAY_I64, &request, &failure) == XRT_MANAGED_OK);
-    CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 421);
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED);
     xrt_execution_failure_drop(&failure);
     CHECK(map_into_slot(frame, 0) == original && !map_into_slot(frame, 1));
     CHECK(original->length == 1024 && map_into_at(original, 0) == 40 && map_into_at(original, 1023) == 1063);
@@ -554,7 +558,7 @@ static void output_failure_lane(void *context, uint32_t lane, int64_t start,
     (void)context;
     CHECK(!lane && !start && !begin && end == 1 && output);
     XrtIoResult failure = {.failed=true, .domain=XRT_IO_ERRNO, .code=5};
-    CHECK(xrt_fail_output(xrt_exec_current(), failure, XRT_OUTPUT_WRITE, 1) == XRT_STATUS_FATAL);
+    xrt_fatal_output(xrt_exec_current(), failure, XRT_OUTPUT_WRITE, 1);
 }
 
 static void parallel_map_output(void *context) {
@@ -567,24 +571,15 @@ static void parallel_map_output(void *context) {
     CHECK(xrt_native_values_share(values) == XRT_MANAGED_OK);
     CHECK(xrt_native_values_backings(values, &types) == XRT_MANAGED_OK);
     XrtExecutionFailure failure = {0};
-    /* A lane which fails before producing its first value cannot publish
-     * an uninitialized Array. The output error must reach the joiner. */
+    /* A failed producer must never publish an uninitialized array. */
     XrtManagedHeader *unpublished = NULL;
     CHECK(xrt_parallel_map_scalar(&unpublished,types,XRT_BACKING_ARRAY_I64,0,1,1,
         output_failure_lane,NULL,&failure) == XRT_MANAGED_OK);
-    CHECK(!unpublished && failure.kind == XRT_FAILURE_OUTPUT);
-    CHECK(!xrt_execution_batch_end(XRT_MANAGED_OK,&failure,1));
-    CHECK(!failure.kind && xrt_exec_current()->status == XRT_STATUS_FATAL);
-    xrt_exec_take(xrt_exec_current(), &failure);
-    CHECK(failure.kind == XRT_FAILURE_OUTPUT && failure.detail.output.source_id == 1 &&
-        failure.detail.output.io.code == 5);
-    xrt_execution_failure_drop(&failure);
+    CHECK(false);
 }
 
 static void parallel_map_into(void *context) {
     (void)context;
-    /* The lane failures below are caught, as inside a recovery boundary. */
-    xrt_exec_current()->recovery = 1;
     XrtScheduler *scheduler = xrt_execution_tasks();
     scheduler->requested_workers = 2;
     scheduler->cpu_limit = NULL;
@@ -640,8 +635,7 @@ static XrtTaskResult error(const int64_t *args,uint32_t count) {
 static XrtTaskResult fail(const int64_t *args,uint32_t count) {
     CHECK(!count);
     (void)args;
-    (void)xrt_fail_typed(xrt_exec_current(), 420,1);
-    return (XrtTaskResult){0};
+    xrt_fatal_typed(xrt_exec_current(), 420, 1);
 }
 typedef struct Frame {
     XrtTaskHandle child;
@@ -715,35 +709,25 @@ static void basic(void *context) {
     xrt_native_task_release(detached,1);
     CHECK(xrt_sched_live(s)==1 && runs==2);
 }
-/* Complete the task while the handle still owns it. This makes the last
- * release, inside another recovery boundary, the reporting point regardless
- * of how eagerly a worker runs. The releasing frame cannot catch this panic. */
-static void release_finished_unobserved(void *context) {
+/* Even an unobserved worker terminates at the panic site. */
+static void unobserved_task(void *context) {
     (void)context;
     XrtScheduler *s = xrt_execution_tasks();
-    XrtExec *exec = xrt_exec_current();
-    ++exec->recovery;
-    XrtTaskHandle task = xrt_native_task_spawn_status(fail, NULL, 0, 1, NULL, 0);
-    CHECK(task && xrt_sched_drain(s) == XRT_MANAGED_OK && exec->status == XRT_STATUS_OK);
-    xrt_native_task_release(task, 1);
-    CHECK(exec->status == XRT_STATUS_FATAL);
-    --exec->recovery;
+    CHECK(xrt_native_task_spawn_status(fail, NULL, 0, 1, NULL, 0));
+    (void)xrt_sched_drain(s);
+    CHECK(false);
 }
-static void failed_drive_preserves_result(void *context) {
+static void detached_during_wait(void *context) {
     (void)context;
     XrtScheduler *s=xrt_execution_tasks();
     s->requested_workers=1;
-    XrtExec *exec=xrt_exec_current();
-    ++exec->recovery;
     XrtTaskHandle detached=xrt_native_task_spawn_status(fail,NULL,0,1,NULL,0);
-    --exec->recovery;
     CHECK(detached && xrt_sched_release(s,detached)==XRT_MANAGED_OK);
     XrtTaskHandle pending=NULL;
     CHECK(xrt_sched_promise(s,&pending)==XRT_MANAGED_OK);
     XrtTaskResult result={.value=73};
     CHECK(xrt_sched_await(s,pending,&result)==XRT_MANAGED_OK);
-    CHECK(exec->status==XRT_STATUS_FATAL && result.value==73);
-    CHECK(xrt_sched_release(s,pending)==XRT_MANAGED_OK && !xrt_sched_live(s));
+    CHECK(false);
 }
 static void panic_task(void *context) {
     (void)context;
@@ -751,10 +735,7 @@ static void panic_task(void *context) {
     XrtTaskHandle id=xrt_native_task_spawn_status(fail,NULL,0,1,NULL,0);
     XrtTaskResult result={0};
     CHECK(xrt_sched_await(s,id,&result)==XRT_MANAGED_OK);
-    CHECK(result.kind==XRT_TASK_PANIC && result.value==420 && result.source_id==1);
-    CHECK(result.failure && result.failure->kind==XRT_FAILURE_TYPED_PANIC);
-    CHECK(xrt_native_task_await(id,1).value==0);
-    CHECK(xrt_exec_current()->status==XRT_STATUS_PANIC);
+    CHECK(false);
 }
 typedef struct SharedWait {
     XrtTaskHandle child;
@@ -1012,17 +993,16 @@ static void string_observations(void *context) {
 
 static XrtTaskResult fail_with_message(const int64_t *args, uint32_t count) {
     XrtTaskResult text = complete_string(args, count);
-    (void)xrt_fail_message_take(xrt_exec_current(), &text.string, 445, 1);
-    return (XrtTaskResult){0};
+    xrt_fatal_message_take(xrt_exec_current(), &text.string, 445, 1);
 }
 static void observe_failure(void *context) {
     XrtManagedHeader **saved = context;
     XrtScheduler *scheduler = xrt_execution_tasks();
-    XrtTaskHandle task = xrt_native_task_spawn_status(fail_with_message, NULL, 0, 1,NULL,0);
+    XrtTaskHandle task = xrt_native_task_spawn_status(saved ? error : fail_with_message, NULL, 0, 1,NULL,0);
     XrtTaskResult outcome = {0};
     bool ready = true;
     CHECK(xrt_sched_poll(scheduler, task, &ready, &outcome) == XRT_MANAGED_OK && !ready);
-    CHECK(xrt_sched_await(scheduler, task, &outcome) == XRT_MANAGED_OK && outcome.kind == XRT_TASK_PANIC);
+    CHECK(xrt_sched_await(scheduler, task, &outcome) == XRT_MANAGED_OK && outcome.kind == XRT_TASK_ERROR && saved);
     CHECK(xrt_failure_snapshot(scheduler->values, outcome, &saved[0]) == XRT_MANAGED_OK);
     CHECK(xrt_sched_poll(scheduler, task, &ready, &outcome) == XRT_MANAGED_OK && ready);
     CHECK(xrt_failure_snapshot(scheduler->values, outcome, &saved[1]) == XRT_MANAGED_OK);
@@ -1031,25 +1011,16 @@ static void observe_failure(void *context) {
 static void inspect_failure_after_shutdown(XrtManagedHeader **saved) {
     const XrtTaskResult *first = xrt_task_failure_snapshot_borrow(saved[0]);
     const XrtTaskResult *second = xrt_task_failure_snapshot_borrow(saved[1]);
-    CHECK(first && second && first->failure != second->failure && first->value == 445 && second->source_id == 1);
-    CHECK(first->failure->kind == XRT_FAILURE_MESSAGE_PANIC && second->failure->kind == XRT_FAILURE_MESSAGE_PANIC);
-    XrtManagedHeader *message = first->failure->detail.message.message;
-    CHECK(message == second->failure->detail.message.message && !xrt_task_failure_snapshot_borrow(message));
-    CHECK(xr_signed_rc_read(&message->references) == 2);
+    CHECK(first && second && first != second && first->kind == XRT_TASK_ERROR && second->kind == XRT_TASK_ERROR);
+    CHECK(first->value == 456 && first->source_id == 1);
     xrt_managed_drop(saved[0]);
-    CHECK(xr_signed_rc_read(&message->references) == 1);
+    CHECK(second->value == 456 && second->source_id == 1);
     xrt_managed_drop(saved[1]);
 }
 static void detached_failure(void *context) {
     const char *mode=context;
     if (strcmp(mode,"array")==0) { task_array_unobserved(); return; }
-    /* Only a task made inside a recovery boundary reports an unobserved
-     * panic; one made outside ends the program where it panics. */
-    XrtExec *exec=xrt_exec_current();
-    bool boundary=strcmp(mode,"boundary")==0;
-    exec->recovery+=boundary;
     XrtTaskHandle id=xrt_native_task_spawn_status(strcmp(mode,"warn")==0 ? error : fail,NULL,0,1,NULL,0);
-    exec->recovery-=boundary;
     if (strcmp(mode,"retained")!=0) xrt_native_task_release(id,1);
 }
 
@@ -1065,10 +1036,7 @@ static void drop_argument(void *context) {
 static XrtTaskStep start_argument(void *context) {
     OwnedArgument *argument=context;
     CHECK(!argument->released && argument->started++==0);
-    if (argument->panic) {
-        (void)xrt_fail_typed(xrt_exec_current(), 420,1);
-        return (XrtTaskStep){.failed=true};
-    }
+    if (argument->panic) xrt_fatal_typed(xrt_exec_current(), 420, 1);
     return (XrtTaskStep){.result={.value=27}};
 }
 /* Each status entry must return the handle written by its own submission. */
@@ -1094,15 +1062,10 @@ static void spawn_status_handles(void *context) {
 static void submit_argument(void *context) {
     OwnedArgument *argument=context;
     XrtTaskHandle task=xrt_native_task_spawn_owned_status(start_argument,argument,drop_argument,1,NULL,0);
-    if (!task) {
-        CHECK(xrt_exec_current()->status == XRT_STATUS_FATAL);
-        return;
-    }
-    CHECK(!argument->started && !argument->released);
+    CHECK(task && !argument->started && !argument->released);
     XrtTaskResult result={0};
     CHECK(xrt_sched_await(xrt_execution_tasks(),task,&result)==XRT_MANAGED_OK);
-    CHECK(result.kind==(argument->panic ? XRT_TASK_PANIC : XRT_TASK_VALUE));
-    CHECK(result.value==(argument->panic ? 420 : 27));
+    CHECK(result.kind==XRT_TASK_VALUE && result.value==27);
     CHECK(argument->started==1 && argument->released==1);
     xrt_native_task_release(task,1);
 }
@@ -1125,7 +1088,6 @@ typedef struct RootDeadlockProbe {
     XrtTaskPark park;
     bool revoked, dropped;
     bool cleanup;
-    XrtManagedHeader *retained;
 } RootDeadlockProbe;
 
 static bool deadlocked_root_revoke(void *context) {
@@ -1134,6 +1096,8 @@ static bool deadlocked_root_revoke(void *context) {
     CHECK(s->root_adopted && !probe->revoked && !probe->dropped);
     probe->revoked = true;
     xrt_sched_unpark(s, probe->park);
+    fputs("revoked", stdout);
+    CHECK(fflush(stdout) == 0);
     return true;
 }
 
@@ -1156,20 +1120,15 @@ static void deadlocked_root(void *context) {
     XrtScheduler *s = xrt_execution_tasks();
     if (probe->cleanup) {
         XrtExec *exec = xrt_exec_current();
-        exec->recovery = 1;
-        XrtManagedHeader *text = complete_string(NULL, 0).string;
-        CHECK(xrt_managed_retain(text));
-        probe->retained = text;
-        CHECK(xrt_fail_message_take(exec, &text, 445, 1) == XRT_STATUS_PANIC && !text);
+        CHECK(xrt_fail_cancel(exec, 1) == XRT_STATUS_CANCEL);
         CHECK(xrt_unwind_begin(exec) && exec->unwinding);
     }
     CHECK(xrt_sched_park(s, deadlocked_root_revoke, probe, &probe->park) == XRT_MANAGED_OK);
     xrt_native_task_root_unpin();
     XrtTaskStep step = {.wait_for=XRT_TASK_PARKED,.resume=deadlocked_root_resume,.frame=probe,
         .drop_frame=deadlocked_root_drop,.wait_source=1};
-    /* The deadlock returns to the root with its failure pending. */
     (void)xrt_native_task_drive_step(step, 1);
-    CHECK(xrt_exec_current()->status != XRT_STATUS_OK);
+    CHECK(false);
 }
 
 static void deny_alloc(void *context) {
@@ -1737,7 +1696,7 @@ static XrtTaskStep worker_frame_failure(void *context, uint32_t role, const int6
     CHECK(xrt_managed_frame_enter(root,1,&frame) == XRT_MANAGED_OK);
     slot_keep(frame, 0, xrt_native_string_create("failed task",11,1));
     probe->entered = true;
-    (void)xrt_fail_typed(xrt_exec_current(), 420,1);
+    CHECK(xrt_fail_cancel(xrt_exec_current(), 1) == XRT_STATUS_CANCEL);
     return (XrtTaskStep){.failed=true};
 }
 
@@ -1754,13 +1713,10 @@ static void ordinary_frame_root_failure(void *context) {
     XrtTaskHandle task = 0;
     CHECK(xrt_sched_spawn(s,worker_frame_failure,&probe,0,NULL,0,&task) == XRT_MANAGED_OK);
     XrtTaskResult result = {0};
-    CHECK(xrt_sched_await(s,task,&result) == XRT_MANAGED_OK && result.kind == XRT_TASK_PANIC && result.failure);
+    CHECK(xrt_sched_await(s,task,&result) == XRT_MANAGED_OK && result.kind == XRT_TASK_CANCELLED &&
+        result.source_id == 1);
     CHECK(xrt_native_managed_root(1) == probe.entry && xrt_managed_frame_boundary(probe.entry) == frame);
-    CHECK(probe.entered != probe.deny);
-    if (probe.deny) {
-        CHECK(result.failure->kind == XRT_FAILURE_VALUE && result.failure->detail.value.status == XR_XIR_VALUE_OOM);
-        xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
-    } else CHECK(result.failure->kind == XRT_FAILURE_TYPED_PANIC && result.value == 420);
+    CHECK(probe.entered && !probe.deny);
     XrtManagedHeader *after = NULL;
     CHECK(xrt_managed_slot_borrow(frame,0,&after) == XRT_MANAGED_OK && before == after);
     xrt_native_task_release(task,1);
@@ -1996,12 +1952,13 @@ static void fail_with_task_mask(void *context) {
     CHECK(dispatch);
     dispatch->task = &probe->task;
     xrt_native_task_mask_cleanup();
-    (void)xrt_fail_typed(xrt_exec_current(), 420, 1);
+    CHECK(xrt_fail_cancel(xrt_exec_current(), 1) == XRT_STATUS_CANCEL);
 }
 
 static bool catch_task_mask(void *context, XrtExecutionFailure *failure) {
     MaskLanding *probe = context;
-    CHECK(failure->kind == XRT_FAILURE_TYPED_PANIC && xrt_native_task_cancel_masked());
+    CHECK(failure->kind == XRT_FAILURE_VALUE && failure->detail.value.status == XR_XIR_VALUE_CANCELLED &&
+        xrt_native_task_cancel_masked());
     xrt_task_dispatch_for(xrt_execution_tasks())->task = NULL;
     probe->caught = true;
     xrt_execution_failure_drop(failure);
@@ -2029,7 +1986,6 @@ static void fail_while_saving_owned_await(void *context) {
     void *storage = NULL;
     XrtManagedStatus status = xrt_native_task_frame_allocate_checked(sizeof(Frame), &storage);
     CHECK(status == XRT_MANAGED_OOM && !storage);
-    CHECK(xrt_fail_managed(xrt_exec_current(), status, 1) == XRT_STATUS_FATAL);
     xrt_native_task_local_owners_drop(&owners);
     CHECK(!owners.slots && !owners.count);
 }
@@ -2051,8 +2007,7 @@ static XrtTaskResult fail_without_storage(const int64_t *args, uint32_t count) {
     (void)args;
     CHECK(!count);
     xrt_billing_owner_fail_after(xrt_execution_tasks()->billing, 0);
-    CHECK(xrt_fail_managed(xrt_exec_current(), XRT_MANAGED_OOM, 1) == XRT_STATUS_FATAL);
-    return (XrtTaskResult){0};
+    xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_OOM, 1);
 }
 
 static void failure_without_storage(void *context) {
@@ -2063,48 +2018,31 @@ static void failure_without_storage(void *context) {
     CHECK(task);
     XrtTaskResult result = {0};
     CHECK(xrt_sched_await(s,task,&result) == XRT_MANAGED_OK);
-    xrt_billing_owner_fail_after(s->billing, SIZE_MAX);
-    CHECK(result.kind == XRT_TASK_PANIC && result.failure && result.source_id == 1);
-    /* The failure may outlive this task via either a fresh copy or an
-     * observation snapshot. Neither may borrow mutable shared storage. */
-    XrtManagedHeader *snapshot = NULL;
-    CHECK(xrt_failure_snapshot(s->values,result,&snapshot) == XRT_MANAGED_OK);
-    CHECK(xrt_task_result_fail(xrt_exec_current(),result,0) == XRT_STATUS_FATAL);
-    XrtExecutionFailure failure = {0};
-    xrt_exec_take(xrt_exec_current(), &failure);
-    xrt_native_task_release(task,1);
-    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM &&
-        failure.detail.value.source_id == 1);
-    const XrtTaskResult *saved = xrt_task_failure_snapshot_borrow(snapshot);
-    CHECK(saved && saved->source_id == 1 && saved->failure && saved->failure->kind == XRT_FAILURE_VALUE &&
-        saved->failure->detail.value.status == XR_XIR_VALUE_OOM && saved->failure->detail.value.source_id == 1);
-    xrt_managed_drop(snapshot);
-    xrt_execution_failure_drop(&failure);
-    CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
+    CHECK(false);
 }
 
 static void owned_await_retirement(void *context) {
     (void)context;
     XrtScheduler *s = xrt_execution_tasks();
     s->requested_workers = 1;
-    XrtExecutionFailure failure = {0};
     XrtTaskHandle task = NULL;
     CHECK(xrt_sched_promise(s,&task) == XRT_MANAGED_OK);
     xrt_billing_owner_fail_after(s->billing,0);
-    CHECK(!xrt_execution_task_guard(fail_while_saving_owned_await,&task,&failure));
+    fail_while_saving_owned_await(&task);
     xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
-    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
-    xrt_execution_failure_drop(&failure);
     CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
 
-    task = xrt_native_task_spawn_status(fail,NULL,0,1,NULL,0);
+    task = NULL;
+    CHECK(xrt_sched_promise(s,&task) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_resolve(s,task,(XrtTaskResult){.kind=XRT_TASK_CANCELLED,.source_id=1}) == XRT_MANAGED_OK);
     XrtTaskResult result = {0};
-    CHECK(xrt_sched_await(s,task,&result) == XRT_MANAGED_OK && result.failure);
+    CHECK(xrt_sched_await(s,task,&result) == XRT_MANAGED_OK && result.kind == XRT_TASK_CANCELLED);
     complete_owned_await(&task);
-    CHECK(xrt_exec_current()->status == XRT_STATUS_PANIC);
+    CHECK(xrt_exec_current()->status == XRT_STATUS_CANCEL);
+    XrtExecutionFailure failure = {0};
     xrt_exec_take(xrt_exec_current(), &failure);
-    CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 420 &&
-        failure.detail.panic.source_id == 1);
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED &&
+        failure.detail.value.source_id == 1);
     xrt_execution_failure_drop(&failure);
     CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
 
@@ -2121,8 +2059,9 @@ static void fail_while_spawning_second_owner(void *context) {
     XrtTaskLocalOwners owners = {0};
     CHECK(xrt_native_task_local_owners_reserve(&owners, local, 2) == XRT_MANAGED_OK);
     xrt_native_task_local_owner_store(owners,0,*(XrtTaskHandle *)context);
-    CHECK(!xrt_native_task_spawn_status(fail,NULL,0,1,NULL,0));
-    CHECK(xrt_exec_current()->status == XRT_STATUS_FATAL);
+    XrtTaskHandle second = NULL;
+    CHECK(xrt_sched_spawn(xrt_execution_tasks(),worker_frame_failure,NULL,0,NULL,0,&second) == XRT_MANAGED_OOM &&
+        !second);
     xrt_native_task_local_owners_drop(&owners);
     CHECK(!owners.slots && !owners.count);
 }
@@ -2138,7 +2077,6 @@ static void fail_while_saving_local_owners(void *context) {
     void *storage = NULL;
     XrtManagedStatus status = xrt_native_task_frame_allocate_checked(sizeof(Frame), &storage);
     CHECK(status == XRT_MANAGED_OOM && !storage);
-    CHECK(xrt_fail_managed(xrt_exec_current(), status, 1) == XRT_STATUS_FATAL);
     xrt_native_task_local_owners_drop(&owners);
     CHECK(!owners.slots && !owners.count);
 }
@@ -2149,7 +2087,6 @@ static void fail_while_reserving_task_owners(void *context) {
     XrtTaskLocalOwners owners = {0};
     XrtManagedStatus status = xrt_native_task_local_owners_reserve(&owners, local, 4);
     CHECK(status == XRT_MANAGED_OOM && !owners.slots && !owners.count);
-    CHECK(xrt_fail_managed(xrt_exec_current(), status, 1) == XRT_STATUS_FATAL);
 }
 
 static XrtTaskStep released_ordinary_worker(void *context, uint32_t id, const int64_t *args, uint32_t count) {
@@ -2165,21 +2102,16 @@ static void overlapping_local_owner_retirement(void *context) {
     (void)context;
     XrtScheduler *s = xrt_execution_tasks();
     s->requested_workers = 1;
-    XrtExecutionFailure failure = {0};
     XrtTaskHandle first = NULL;
     CHECK(xrt_sched_promise(s,&first) == XRT_MANAGED_OK);
     xrt_billing_owner_fail_after(s->billing,0);
-    CHECK(!xrt_execution_task_guard(fail_while_spawning_second_owner,&first,&failure));
+    fail_while_spawning_second_owner(&first);
     xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
-    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
-    xrt_execution_failure_drop(&failure);
     CHECK(!xrt_sched_live(s));
 
     xrt_billing_owner_fail_after(s->billing,0);
-    CHECK(!xrt_execution_task_guard(fail_while_reserving_task_owners,NULL,&failure));
+    fail_while_reserving_task_owners(NULL);
     xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
-    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
-    xrt_execution_failure_drop(&failure);
     CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
 
     for (uint32_t count = 2; count <= 4; count += 2) {
@@ -2187,10 +2119,8 @@ static void overlapping_local_owner_retirement(void *context) {
         for (uint32_t slot = 0; slot < count; ++slot)
             CHECK(xrt_sched_promise(s,&tasks[slot]) == XRT_MANAGED_OK);
         XrtTaskLocalOwners occupied = {tasks,count,false};
-        CHECK(!xrt_execution_task_guard(fail_while_saving_local_owners,&occupied,&failure));
+        fail_while_saving_local_owners(&occupied);
         xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
-        CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
-        xrt_execution_failure_drop(&failure);
         CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
     }
 
@@ -2240,7 +2170,77 @@ static void default_workers(void) {
 
 void test_sched_resolver(const XrtSourceLocation *);
 
+static void scheduler_deaths(const XrtLocationOwner *locations) {
+    task_array_deaths(locations);
+    scope_deaths(locations);
+    main_callback_deaths(locations);
+    main_host_deaths(locations);
+    XrtExecutionFailure failure = {0};
+    XrtValueRoot limited = {.byte_limit=1};
+    OwnedArgument panic = {.panic=true}, denied = {0};
+    bool fail_atomic = true;
+    VM_FATAL(xrt_run_embedded(locations,&failure,failure_without_storage,NULL), VM_VALUE_FAILURE(3,"task.xr:4:2"));
+    VM_FATAL(xrt_run_embedded(locations,&failure,ordinary_frame_root_failure,&fail_atomic), VM_VALUE_FAILURE(3,"task.xr:4:2"));
+    RootDeadlockProbe deadlock = {0};
+    XrtValueRoot root = {0};
+    const char *report = "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n"
+        "  top-level code: waits at task.xr:4:2\n";
+    if (vm_death_enter_report(__func__,__LINE__,1,"-",report,strlen(report),1,"revoked")) {
+        (void)xrt_run_embedded_owned(locations,&failure,deadlocked_root,&deadlock,&root);
+        CHECK(false);
+    }
+    deadlock.cleanup = true;
+    const char *nested = "xray: double fault in cleanup\nOriginal failure:\n"
+        "[Uncaught Cancellation] at task.xr:4:2\nCleanup failure:\n"
+        "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n"
+        "  top-level code: waits at task.xr:4:2\n";
+    if (vm_death_enter_report(__func__,__LINE__,1,"-",nested,strlen(nested),70,"revoked")) {
+        (void)xrt_run_embedded_owned(locations,&failure,deadlocked_root,&deadlock,&root);
+        CHECK(false);
+    }
+    VM_FATAL(xrt_run_embedded(locations,&failure,ordinary_atomic_roundtrip,&fail_atomic), VM_VALUE_FAILURE(3,"task.xr:4:2"));
+    fatal_lane_code = 420;
+    VM_FATAL(xrt_run_embedded(locations,&failure,parallel_batch,NULL), VM_DIV_ZERO);
+    fatal_lane_code = 421;
+    VM_FATAL(xrt_run_embedded(locations,&failure,parallel_map,NULL), VM_REM_ZERO);
+    VM_FATAL(xrt_run_embedded(locations,&failure,parallel_map_string,NULL), VM_REM_ZERO);
+    VM_FATAL(xrt_run_embedded(locations,&failure,parallel_map_into,NULL), VM_REM_ZERO);
+    VM_FATAL(xrt_run_embedded(locations,&failure,parallel_reduce,NULL), VM_REM_ZERO);
+    fatal_lane_code = 422;
+    VM_FATAL(xrt_run_embedded(locations,&failure,parallel_reduce,NULL), VM_OUT_OF_RANGE);
+    fatal_lane_code = 0;
+    VM_FATAL(xrt_run_embedded(locations,&failure,parallel_reduce_overflow,NULL), VM_VALUE_FAILURE(9,"task.xr:4:2"));
+    static const char output_error[] = "xray: output write failed at task.xr:4:2 [errno=5]\n";
+    if (vm_death_enter_report(__func__, __LINE__, 1, "-", output_error, sizeof(output_error)-1, 74, "")) {
+        (void)xrt_run_embedded(locations,&failure,parallel_map_output,NULL);
+        exit(2);
+    }
+    unsigned overflow = 0, refuse = 1, panic_start = 2;
+    VM_FATAL(xrt_run_embedded(locations,&failure,direct_calls,&failure), VM_DIV_ZERO);
+    VM_FATAL(xrt_run_embedded(locations,&failure,exhaust_spill,NULL), VM_VALUE_FAILURE(9,"task.xr:4:2"));
+    VM_FATAL(xrt_run_embedded(locations,&failure,exhaust_spill,&failure), VM_VALUE_FAILURE(9,"task.xr:4:2"));
+    VM_FATAL(xrt_run_embedded(locations,&failure,reserve_before_first_call,&overflow), VM_VALUE_FAILURE(9,"task.xr:4:2"));
+    VM_FATAL(xrt_run_embedded(locations,&failure,reserve_before_first_call,&refuse), VM_VALUE_FAILURE(3,"task.xr:4:2"));
+    VM_FATAL(xrt_run_embedded(locations,&failure,reserve_before_first_call,&panic_start), VM_REM_ZERO);
+    VM_FATAL(xrt_run_embedded(locations,&failure,rollback_unpublished_call,&overflow), VM_OUT_OF_RANGE);
+    VM_FATAL(xrt_run_embedded(locations,&failure,rollback_unpublished_call,&refuse), VM_VALUE_FAILURE(3,"task.xr:4:2"));
+    VM_FATAL(xrt_run_embedded(locations,&failure,unobserved_task,NULL), VM_DIV_ZERO);
+    VM_FATAL(xrt_run_embedded(locations,&failure,detached_during_wait,NULL), VM_DIV_ZERO);
+    VM_FATAL(xrt_run_embedded(locations,&failure,panic_task,NULL), VM_DIV_ZERO);
+    VM_FATAL(xrt_run_embedded(locations,&failure,observe_failure,NULL),
+        "[Uncaught Panic] E0445: done\n    at task.xr:4:2\n");
+    VM_FATAL(xrt_run_embedded_owned(locations,&failure,deny_alloc,NULL,&limited),
+        VM_VALUE_FAILURE(8,"task.xr:4:2"));
+    VM_FATAL(xrt_run_embedded(locations,&failure,submit_argument,&panic), VM_DIV_ZERO);
+    VM_FATAL(xrt_run_embedded_owned(locations,&failure,submit_argument,&denied,&limited),
+        VM_VALUE_FAILURE(8,"task.xr:4:2"));
+    VM_FATAL(xrt_run_embedded(locations,&failure,first_copy_failure,NULL), VM_VALUE_FAILURE(5,"task.xr:4:2"));
+    VM_FATAL(xrt_run_embedded(locations,&failure,first_copy_failure,&failure), VM_VALUE_FAILURE(5,"task.xr:4:2"));
+    VM_FATAL(xrt_run_embedded(locations,&failure,task_all_allocation_failure,&failure), VM_VALUE_FAILURE(3,"task.xr:4:2"));
+}
+
 int main(int argc,char **argv) {
+    bool child = vm_death_child(argc, argv);
 #if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
     if (argc == 2 && rejection_probe(argv[1])) {
         XrtScheduler queue = {0};
@@ -2301,20 +2301,16 @@ int main(int argc,char **argv) {
         return 0;
     }
     CHECK(xrt_locations_create(&loc,1,&locations)==XRT_LOCATION_OK);
+    scheduler_deaths(locations);
+    if (child) return 2;
     XrtExecutionFailure failure={0};
     CHECK(xrt_run_embedded(locations,&failure,basic,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,parallel_batch,NULL)==XRT_EXECUTION_COMPLETED);
-    CHECK(xrt_run_embedded(locations,&failure,parallel_reduce_overflow,NULL)==XRT_EXECUTION_FAILURE);
-    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OVERFLOW &&
-        failure.detail.value.source_id == 1);
-    xrt_execution_failure_drop(&failure);
     XrtValueRoot map_owner = {0};
     CHECK(xrt_run_embedded_owned(locations,&failure,parallel_map,NULL,&map_owner)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_value_root_empty(&map_owner));
     CHECK(xrt_run_embedded(locations,&failure,root_mask_landing,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,owned_await_retirement,NULL)==XRT_EXECUTION_COMPLETED);
-    CHECK(xrt_run_embedded(locations,&failure,parallel_map_output,NULL)==XRT_EXECUTION_COMPLETED);
-    CHECK(xrt_run_embedded(locations,&failure,failure_without_storage,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,overlapping_local_owner_retirement,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,ordinary_worker_resume,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,idle_monitor_parks,NULL)==XRT_EXECUTION_COMPLETED);
@@ -2327,14 +2323,10 @@ int main(int argc,char **argv) {
     CHECK(xrt_run_embedded(locations,&failure,timer_steal,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,cancel_report,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,ordinary_frame_root_failure,NULL)==XRT_EXECUTION_COMPLETED);
-    bool deny_frame_root = true;
-    CHECK(xrt_run_embedded(locations,&failure,ordinary_frame_root_failure,&deny_frame_root)==XRT_EXECUTION_COMPLETED);
     XrtValueRoot parallel_values = {0};
     CHECK(xrt_run_embedded_owned(locations,&failure,parallel_frame_roots,NULL,&parallel_values)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_value_root_empty(&parallel_values));
     CHECK(xrt_run_embedded(locations,&failure,ordinary_atomic_roundtrip,NULL)==XRT_EXECUTION_COMPLETED);
-    bool fail_atomic_roundtrip = true;
-    CHECK(xrt_run_embedded(locations,&failure,ordinary_atomic_roundtrip,&fail_atomic_roundtrip)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,ordinary_atomic_cancelled_unclaimed,NULL)==XRT_EXECUTION_COMPLETED);
     OrdinaryAllocationProbe await_ordinary = {.await=true};
     CHECK(xrt_run_embedded(locations,&failure,ordinary_worker_allocation_failure,&await_ordinary)==
@@ -2349,7 +2341,6 @@ int main(int argc,char **argv) {
     CHECK(xrt_run_embedded(locations,&failure,main_host_install_from_root_step,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,main_host_uninstall_waits,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,main_host_timer,NULL)==XRT_EXECUTION_COMPLETED);
-    main_host_failure_waits(locations);
     CHECK(xrt_run_embedded(locations,&failure,main_callback_reentrant,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,main_callback_hosted_guest,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,main_callback_hosted,NULL)==XRT_EXECUTION_COMPLETED);
@@ -2378,7 +2369,6 @@ int main(int argc,char **argv) {
     CHECK(xrt_run_embedded(locations, &failure, array_result_promise, &failure) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations, &failure, all_result_publication, NULL) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,string_task_array_owners,NULL) == XRT_EXECUTION_COMPLETED);
-    CHECK(xrt_run_embedded(locations,&failure,first_copy_failure,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,first_cancel_waiter,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,first_cancel_waiter,&failure)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,task_all_ready_failures,NULL)==XRT_EXECUTION_COMPLETED);
@@ -2408,22 +2398,6 @@ int main(int argc,char **argv) {
     CHECK(xrt_run_embedded(locations,&failure,reserve_before_first_call,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,rollback_unpublished_call,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,yield_idle_root,NULL)==XRT_EXECUTION_COMPLETED);
-    RootDeadlockProbe deadlock = {0};
-    XrtValueRoot deadlock_root = {0};
-    CHECK(xrt_run_embedded_owned(locations,&failure,deadlocked_root,&deadlock,&deadlock_root)==XRT_EXECUTION_FAILURE);
-    CHECK(failure.kind == XRT_FAILURE_DEADLOCK && deadlock.revoked && deadlock.dropped);
-    CHECK(xrt_value_root_empty(&deadlock_root));
-    xrt_execution_failure_drop(&failure);
-    /* The adopted root never resumes. Its record gives up the parked
-     * panic's String owner even when disposal interrupts the cleanup. */
-    RootDeadlockProbe abandoned = {.cleanup=true};
-    XrtValueRoot abandoned_root = {0};
-    CHECK(xrt_run_embedded_owned(locations,&failure,deadlocked_root,&abandoned,&abandoned_root)==XRT_EXECUTION_FAILURE);
-    CHECK(failure.kind == XRT_FAILURE_DEADLOCK && abandoned.revoked && abandoned.dropped);
-    CHECK(abandoned.retained && atomic_load_explicit(&abandoned.retained->references, memory_order_relaxed) == 1);
-    xrt_managed_drop(abandoned.retained);
-    CHECK(xrt_value_root_empty(&abandoned_root));
-    xrt_execution_failure_drop(&failure);
     CHECK(xrt_run_embedded(locations,&failure,yield_queued_root,NULL)==XRT_EXECUTION_COMPLETED);
     XrtValueRoot yielding_root = {0};
     CHECK(xrt_run_embedded_owned(locations,&failure,yield_queued_root,&failure,&yielding_root)==XRT_EXECUTION_COMPLETED);
@@ -2434,37 +2408,15 @@ int main(int argc,char **argv) {
     CHECK(xrt_run_embedded(locations,&failure,dependency_cancel_races,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,fanout,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,promise_fanout,NULL)==XRT_EXECUTION_COMPLETED);
-    CHECK(xrt_run_embedded(locations,&failure,release_finished_unobserved,NULL)==XRT_EXECUTION_FAILURE);
-    CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 420 && failure.detail.panic.source_id == 1);
-    CHECK(xrt_failure_status(&failure) == XRT_STATUS_FATAL);
-    xrt_execution_failure_drop(&failure);
-    CHECK(xrt_run_embedded(locations,&failure,failed_drive_preserves_result,NULL)==XRT_EXECUTION_FAILURE);
-    CHECK(failure.unobserved && xrt_failure_status(&failure) == XRT_STATUS_FATAL);
-    CHECK(failure.kind==XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code==420 && failure.detail.panic.source_id==1);
-    xrt_execution_failure_drop(&failure);
-    CHECK(xrt_run_embedded(locations,&failure,panic_task,NULL)==XRT_EXECUTION_FAILURE);
-    CHECK(!failure.unobserved && xrt_failure_status(&failure) == XRT_STATUS_PANIC);
-    CHECK(failure.kind==XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code==420 && failure.detail.panic.source_id==1);
-    xrt_execution_failure_drop(&failure);
     CHECK(xrt_run_embedded(locations,&failure,cancel_task,NULL)==XRT_EXECUTION_FAILURE);
     CHECK(failure.kind==XRT_FAILURE_VALUE && failure.detail.value.status==XR_XIR_VALUE_CANCELLED &&
         failure.detail.value.source_id==1);
     xrt_execution_failure_drop(&failure);
-    XrtValueRoot limited={.byte_limit=1};
-    CHECK(xrt_run_embedded_owned(locations,&failure,deny_alloc,NULL,&limited)==XRT_EXECUTION_FAILURE);
-    CHECK(failure.kind==XRT_FAILURE_VALUE && failure.detail.value.status==XR_XIR_VALUE_MEMORY_LIMIT);
-    CHECK(failure.detail.value.source_id==1 && xrt_value_root_empty(&limited));
-    xrt_execution_failure_drop(&failure);
-    OwnedArgument success={0}, panic={.panic=true}, queued={0}, denied={0};
+    OwnedArgument success={0}, queued={0};
     CHECK(xrt_run_embedded(locations,&failure,spawn_status_handles,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,submit_argument,&success)==XRT_EXECUTION_COMPLETED);
-    CHECK(xrt_run_embedded(locations,&failure,submit_argument,&panic)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,discard_queue,&queued)==XRT_EXECUTION_COMPLETED);
     CHECK(!queued.started && queued.released==1);
-    CHECK(xrt_run_embedded_owned(locations,&failure,submit_argument,&denied,&limited)==XRT_EXECUTION_FAILURE);
-    CHECK(!denied.started && denied.released==1);
-    CHECK(failure.kind==XRT_FAILURE_VALUE && failure.detail.value.status==XR_XIR_VALUE_MEMORY_LIMIT);
-    xrt_execution_failure_drop(&failure);
     xrt_locations_release(locations);
     return 0;
 }

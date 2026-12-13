@@ -6,6 +6,7 @@
  *
  * test_lir_bytecode.c - Hand-built SSA execution, ownership and capacity tests.
  */
+#include "vm_death.h"
 #include "../lir/lir_test_programs.h"
 #include "vm/register/xrbc_code_owner.h"
 #include "../lir/lir_text_call_fixture.h"
@@ -153,16 +154,9 @@ static void test_directory_frame_after_entry_jump(void) {
 
     XrRbcExecution *execution = NULL;
     CHECK(xr_rbc_program_prepare(program, NULL, 0, &execution) == XR_RBC_OK);
-    XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
-    XrXirValueStatus fault = XR_XIR_VALUE_OK;
-    uint32_t source = 0;
-    const XrtLocationOwner *locations = NULL;
-    CHECK(xr_rbc_outcome_value_failure(outcome, &fault, &source, &locations));
-    const XrtSourceLocation *location = xrt_locations_get(locations, source);
-    CHECK(fault == XR_XIR_VALUE_BAD_ARGUMENT && location &&
-        location->line == read.line && location->column == read.column);
+    VM_FATAL(xr_rbc_execution_run(execution), VM_VALUE_FAILURE(1, "count.xr:12:7-12:7")
+        "note: directory cleanup rejected its token at count.xr:9:5-9:5\n");
     CHECK(xr_rbc_execution_free(&execution) == XR_OS_IO_OK);
-    xr_rbc_outcome_free(&outcome);
     xr_rbc_program_destroy(program);
 }
 
@@ -237,7 +231,7 @@ static void native_error_root(void *context) {
     const uint8_t *metadata = (const uint8_t *)error->metadata->bytes;
     if (error->uncaught)
         (void)xrt_fail_uncaught_error(xrt_exec_current(), error->image, metadata, error->metadata->length, &error->value, sizeof(error->value));
-    else (void)xrt_fail_try_assert(xrt_exec_current(), error->image, metadata, error->metadata->length, &error->value, sizeof(error->value), 1);
+    else xrt_fatal_try_assert(xrt_exec_current(), error->image, metadata, error->metadata->length, &error->value, sizeof(error->value), 1);
 }
 
 static void native_error_reenter(void *context) { ++*(unsigned *)context; }
@@ -255,28 +249,33 @@ static void test_native_error_snapshot(const XrtValueImage *image, const XrRbcLi
         NativeError error={.image=image,.metadata=metadata,.value={1u,23},.uncaught=uncaught};
         if (mode==1) xrt_billing_owner_fail_after(billing,0);
         XrtExecutionFailure failure={0};
+        if (mode == 1 || !uncaught) {
+            const char *expected = mode == 2 ? VM_PROBE_BAD : uncaught ?
+                VM_VALUE_FAILURE(3, "unknown source") : VM_VALUE_FAILURE(3, "native-try.xr:15:12-15:23");
+            VM_FATAL(xrt_run_embedded_owned(map,&failure,native_error_root,&error,&root), expected);
+            unsigned entered = 0;
+            CHECK(xrt_run_embedded_owned(map,&failure,native_error_reenter,&entered,&root)==XRT_EXECUTION_COMPLETED);
+            CHECK(entered==1 && xrt_value_root_empty(&root) && !xrt_value_root_active());
+            CHECK(xrt_billing_owner_stats(billing).blocks == 1);
+            baseline = xrt_billing_owner_stats(billing).bytes;
+            xrt_locations_release(map);
+            xrt_billing_owner_drop(billing);
+            continue;
+        }
         CHECK(xrt_run_embedded_owned(map,&failure,native_error_root,&error,&root)==XRT_EXECUTION_FAILURE);
         CHECK(xrt_value_root_empty(&root) && !xrt_value_root_active());
         unsigned again=0;
         XrtExecutionFailure unused={0};
         CHECK(xrt_run_embedded(map,&unused,native_error_reenter,&again)==XRT_EXECUTION_COMPLETED && again==1);
         xrt_locations_release(map);
-        if (mode==1) {
-            CHECK(failure.kind==XRT_FAILURE_VALUE && failure.detail.value.source_id==(uncaught ? 0u : 1u) &&
-                failure.detail.value.status==XR_XIR_VALUE_OOM);
-            CHECK(xrt_billing_owner_stats(billing).blocks==1);
-            baseline=xrt_billing_owner_stats(billing).bytes;
-        } else {
-            XrtExecutionFailureKind kind=uncaught ? XRT_FAILURE_UNCAUGHT_ERROR : XRT_FAILURE_TRY_ASSERT;
-            CHECK(failure.kind==kind && xrt_billing_owner_stats(billing).blocks==2);
-            const XrtErrorSnapshot *snapshot=uncaught ? failure.detail.error : failure.detail.assertion;
+        {
+            CHECK(uncaught && failure.kind==XRT_FAILURE_UNCAUGHT_ERROR && xrt_billing_owner_stats(billing).blocks==2);
+            const XrtErrorSnapshot *snapshot=failure.detail.error;
             const XrtSourceLocation *where=xrt_try_assert_location(snapshot);
             XrtTryAssertValue value={0};
             uint32_t scalar=0;
             uint64_t bits=0;
-            if (uncaught) CHECK(!where);
-            else CHECK(where && where->line==15 && where->column==12 && where->path_length==13 &&
-                !memcmp(where->path,"native-try.xr",13));
+            CHECK(!where);
             CHECK(xrt_try_assert_value(snapshot,&value) && value.variant==1 && value.field_count==1 &&
                 value.metadata_size==metadata->length && !memcmp(value.metadata,metadata->bytes,metadata->length));
             CHECK(xrt_try_assert_field(snapshot,0,&scalar,&bits) && scalar==XR_POD_I64 && bits==23);
@@ -517,26 +516,16 @@ static void test_owned_try_assert(void) {
     argument=1;
     XrRbcExecution *execution=NULL;
     CHECK(xr_rbc_program_prepare(program,&argument,1,&execution)==XR_RBC_OK);
-    xr_rbc_execution_enable_try_trace(execution);
-    XrRbcOutcome *outcome=xr_rbc_execution_run(execution);
-    xr_rbc_execution_free(&execution);
+    xr_rbc_execution_enable_fatal_trace(execution);
+    char report[2048] = VM_PROBE_BAD "Stack trace:\n    at ownership.xr:15:12\n";
+    for (unsigned line = 19; line <= 50; ++line) {
+        size_t used = strlen(report);
+        int count = snprintf(report + used, sizeof(report) - used, "    at ownership.xr:%u:12\n", line);
+        CHECK(count > 0 && (size_t)count < sizeof(report) - used);
+    }
     xr_rbc_program_destroy(program);
-    CHECK(xr_rbc_outcome_status(outcome)==XR_RBC_TRY_ASSERT);
-    const XrtTryAssertFailure *failure=xr_rbc_outcome_try_assert(outcome);
-    const XrtSourceLocation *where=xrt_try_assert_location(failure);
-    CHECK(where && where->line==15 && where->column==12 && where->path_length==12 &&
-        !memcmp(where->path,path,12));
-    CHECK(xr_rbc_outcome_try_trace_count(outcome)==33);
-    CHECK(xr_rbc_outcome_try_trace_at(outcome,1)->line==19);
-    CHECK(xr_rbc_outcome_try_trace_at(outcome,32)->line==50);
-    XrtTryAssertValue owned={0};
-    CHECK(xrt_try_assert_value(failure,&owned) && owned.variant==1 && owned.field_count==1 &&
-        probe_metadata(owned.metadata,owned.metadata_size,type));
-    uint32_t scalar=0; uint64_t bits=0;
-    CHECK(xrt_try_assert_field(failure,0,&scalar,&bits) && scalar==XR_POD_I64 && bits==23);
-    CHECK(!xrt_try_assert_field(failure,1,&scalar,&bits) && bits==23);
-    xr_rbc_outcome_free(&outcome);
-    CHECK(!outcome);
+    VM_FATAL(xr_rbc_execution_run(execution), report);
+    xr_rbc_execution_free(&execution);
 }
 
 static void test_nullable_invoke_type_identity(const XrRbcProgram *program) {
@@ -621,7 +610,7 @@ static void test_nullable_invoke_result(void) {
     uint64_t argument=0,bits=0;
     CHECK(run(program,&argument,1)==17);
     argument=1;
-    CHECK(execute(program,&argument,1,&bits)==XR_RBC_TRY_ASSERT);
+    VM_FATAL(execute(program,&argument,1,&bits), VM_PROBE_BAD);
     xr_rbc_program_destroy(program);
 }
 
@@ -727,7 +716,8 @@ static void test_exact_aggregate_invoke_result(bool recursive, bool wrong_plan) 
     uint64_t argument=0,bits=0;
     CHECK(run(program,&argument,1)==42 && !xrt_value_root_active());
     argument=1;
-    CHECK(execute(program,&argument,1,&bits)==XR_RBC_TRY_ASSERT && !xrt_value_root_active());
+    VM_FATAL_ARG(execute(program,&argument,1,&bits), VM_PROBE_BAD, recursive ? "recursive" : "record");
+    CHECK(!xrt_value_root_active());
     xr_rbc_program_destroy(program);
 }
 
@@ -836,7 +826,8 @@ static void test_owned_array_invoke(bool wrong_element) {
     uint64_t argument=0,bits=0;
     CHECK(run(program,&argument,1)==1 && !xrt_value_root_active());
     argument=1;
-    CHECK(execute(program,&argument,1,&bits)==XR_RBC_TRY_ASSERT && !xrt_value_root_active());
+    VM_FATAL(execute(program,&argument,1,&bits), VM_PROBE_BAD);
+    CHECK(!xrt_value_root_active());
     argument=0;
     CHECK(run(program,&argument,1)==1 && !xrt_value_root_active());
     xr_rbc_program_destroy(program);
@@ -892,20 +883,11 @@ static void test_owned_string_invoke_drop(void) {
     argument=1;
     XrRbcExecution *execution=NULL;
     CHECK(xr_rbc_program_prepare(program,&argument,1,&execution)==XR_RBC_OK);
-    XrRbcOutcome *outcome=xr_rbc_execution_run(execution);
+    VM_FATAL(xr_rbc_execution_run(execution), VM_PROBE_BAD);
     xr_rbc_execution_free(&execution);
-    CHECK(xr_rbc_outcome_status(outcome)==XR_RBC_TRY_ASSERT && !xrt_value_root_active());
     argument=0;
     CHECK(run(program,&argument,1)==2 && !xrt_value_root_active());
     xr_rbc_program_destroy(program);
-    const XrtErrorSnapshot *failure=xr_rbc_outcome_try_assert(outcome);
-    XrtTryAssertValue error_value={0};
-    CHECK(xrt_try_assert_value(failure,&error_value) && error_value.variant==1 && error_value.field_count==1 &&
-        probe_metadata(error_value.metadata,error_value.metadata_size,error_type));
-    uint32_t scalar=0;
-    uint64_t bits=0;
-    CHECK(xrt_try_assert_field(failure,0,&scalar,&bits) && scalar==XR_POD_I64 && bits==23);
-    xr_rbc_outcome_free(&outcome);
 }
 
 static void test_owned_startup_error(void) {
@@ -944,11 +926,10 @@ static void test_owned_startup_error(void) {
     XrRbcExecution *execution=NULL;
     CHECK(xr_rbc_program_prepare(program,NULL,0,&execution)==XR_RBC_OK);
     xr_rbc_program_destroy(program);
-    xr_rbc_execution_enable_try_trace(execution);
+    xr_rbc_execution_enable_fatal_trace(execution);
     XrRbcOutcome *outcome=xr_rbc_execution_run(execution);
     xr_rbc_execution_free(&execution);
     CHECK(xr_rbc_outcome_status(outcome)==XR_RBC_UNCAUGHT_ERROR);
-    CHECK(!xr_rbc_outcome_try_assert(outcome) && !xr_rbc_outcome_try_trace_count(outcome));
     const XrtErrorSnapshot *failure=xr_rbc_outcome_uncaught_error(outcome);
     CHECK(failure && !xrt_try_assert_location(failure));
     XrtTryAssertValue owned={0};
@@ -1277,7 +1258,7 @@ static void test_immediate_selection(void) {
             if (cases[n].op == XR_LIR_REM) {
                 uint64_t bits = UINT64_MAX;
                 if (!rhs) {
-                    CHECK(execute(program, &inputs[a], 1, &bits) == XR_RBC_TYPED_PANIC);
+                    VM_FATAL(execute(program, &inputs[a], 1, &bits), VM_REM_ZERO);
                     continue;
                 }
                 int64_t left, right;
@@ -1484,7 +1465,7 @@ static void test_arithmetic(void) {
             CHECK(run(program, values, 2) == (uint64_t) (operations[n] == XR_LIR_DIV ? -2 : -1));
             values[1] = 0;
             uint64_t sentinel = 123;
-            CHECK(execute(program, values, 2, &sentinel) == XR_RBC_TYPED_PANIC);
+            VM_FATAL(execute(program, values, 2, &sentinel), operations[n] == XR_LIR_DIV ? VM_DIV_ZERO : VM_REM_ZERO);
             CHECK(sentinel == 123);
         }
         xr_rbc_program_destroy(program);
@@ -2176,45 +2157,22 @@ static void test_owned_arithmetic_panics(void) {
                         panic_program(op ? XR_LIR_REM : XR_LIR_DIV, unknown != 0, path, located);
                     memset(path, 'x', 400);
                     xr_free(path);
-                    XrRbcOutcome *outcomes[2];
+                    XrRbcExecution *executions[2] = {NULL, NULL};
+                    XrtLocationOwner *retained = xr_rbc_program_locations(program);
+                    CHECK(xrt_locations_retain(retained));
                     for (unsigned h = 0; h < 2; ++h) {
                         uint64_t argument = h ? 0 : 1;
-                        XrRbcExecution *execution = NULL;
-                        CHECK(xr_rbc_program_prepare(program, &argument, 1, &execution) ==
-                              XR_RBC_OK);
-                        outcomes[h] = xr_rbc_execution_run(execution);
-                        CHECK(outcomes[h] && !xr_rbc_execution_run(execution));
-                        xr_rbc_execution_free(&execution);
+                        CHECK(xr_rbc_program_prepare(program, &argument, 1, &executions[h]) == XR_RBC_OK);
                     }
-                    if (program_first)
-                        xr_rbc_program_destroy(program);
+                    if (program_first) xr_rbc_program_destroy(program);
                     for (unsigned h = 0; h < 2; ++h) {
-                        XrRbcOutcome *outcome = outcomes[h];
-                        CHECK(xr_rbc_outcome_status(outcome) == XR_RBC_TYPED_PANIC);
-                        uint64_t bits = 919;
-                        CHECK(!xr_rbc_outcome_bits(outcome, &bits) && bits == 919);
-                        XrtArithmeticPanic facts = {.code=77, .source_id=88};
-                        const XrtLocationOwner *borrowed = NULL;
-                        CHECK(!xr_rbc_outcome_arithmetic_panic(outcome, NULL, &borrowed) &&
-                              !borrowed);
-                        CHECK(!xr_rbc_outcome_arithmetic_panic(outcome, &facts, NULL));
-                        CHECK(facts.code == 77 && facts.source_id == 88);
-                        CHECK(xr_rbc_outcome_arithmetic_panic(outcome, &facts, &borrowed));
-                        CHECK(facts.code == (op ? 421u : 420u));
                         bool known = !unknown || !h;
-                        CHECK(facts.source_id == (known ? prefix + (h ? 4u : 2u) : 0u));
-                        XrtOutputFailure output = {.source_id = 99};
-                        unsigned char before[sizeof(output)];
-                        memcpy(before, &output, sizeof(output));
-                        const XrtLocationOwner *same = borrowed;
-                        CHECK(!xr_rbc_outcome_output_failure(outcome, &output, &borrowed));
-                        CHECK(!memcmp(before, &output, sizeof(output)) && borrowed == same);
-                        XrtLocationOwner *retained = (XrtLocationOwner *) borrowed;
-                        CHECK(xrt_locations_retain(retained));
-                        xr_rbc_outcome_free(&outcome);
+                        uint32_t source_id = known ? prefix + (h ? 4u : 2u) : 0u;
+                        VM_FATAL(xr_rbc_execution_run(executions[h]), op ? VM_REM_ZERO : VM_DIV_ZERO);
+                        xr_rbc_execution_free(&executions[h]);
                         CHECK(xrt_locations_count(retained) == prefix + (unknown ? 3u : 4u));
                         const XrtSourceLocation *location =
-                            xrt_locations_get(retained, facts.source_id);
+                            xrt_locations_get(retained, source_id);
                         if (known) {
                             CHECK(location && location->path_length == 400);
                             CHECK(!memcmp(location->path, expected, 400));
@@ -2223,8 +2181,8 @@ static void test_owned_arithmetic_panics(void) {
                                   location->end_column == 9);
                         } else
                             CHECK(!location);
-                        xrt_locations_release(retained);
                     }
+                    xrt_locations_release(retained);
                     if (!program_first)
                         xr_rbc_program_destroy(program);
                 }
@@ -2479,9 +2437,9 @@ static void test_mixed_task_boolean(void) {
                 uint32_t *instruction = (uint32_t *)&function->code[at];
                 *instruction = (original & 65535u) | (2u << 16);
                 uint64_t bits = 0;
-                XrRbcStatus refused = execute(program, NULL, 0, &bits);
+                VM_FATAL(execute(program, NULL, 0, &bits), VM_VALUE_FAILURE(1, "unknown source"));
                 *instruction = original;
-                CHECK(refused == XR_RBC_VALUE_FAILURE && execute(program, NULL, 0, &bits) == XR_RBC_OK && bits == 1);
+                CHECK(execute(program, NULL, 0, &bits) == XR_RBC_OK && bits == 1);
                 checked = true;
                 break;
             }
@@ -2963,6 +2921,20 @@ static void test_backward_owned_dag(void) {
 #include "lir_nullable_owner_cases.h"
 
 int main(int argc, char **argv) {
+    if (vm_death_child(argc, argv)) {
+        if (!strcmp(vm_death_name, "test_native_error_snapshot")) { test_owned_try_assert(); return 2; }
+        VM_REPLAY(test_mixed_task_boolean());
+        VM_REPLAY(test_directory_frame_after_entry_jump());
+        VM_REPLAY(test_owned_try_assert());
+        VM_REPLAY(test_nullable_invoke_result());
+        VM_REPLAY(test_exact_aggregate_invoke_result(!strcmp(vm_death_argument, "recursive"), false));
+        VM_REPLAY(test_owned_array_invoke(false));
+        VM_REPLAY(test_owned_string_invoke_drop());
+        VM_REPLAY(test_immediate_selection());
+        VM_REPLAY(test_arithmetic());
+        VM_REPLAY(test_owned_arithmetic_panics());
+        return 2;
+    }
     if (argc==2 && !strcmp(argv[1],"--recursive-invoke")) {
         test_exact_aggregate_invoke_result(true,false);
         test_exact_aggregate_invoke_result(true,true);

@@ -185,8 +185,6 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     XrRbcValueAccess access=code->accesses[index];
     RbcValueEdgeState incoming={0};
     switch (access.operation) {
-    case XR_RBC_VALUE_PANIC_TAKE:
-        return rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});
     /* The landing released every owner; the frame keeps no register owner. */
     case XR_RBC_VALUE_FAIL_RETURN:
         if (rbc_scope_current(state)) return false;
@@ -197,8 +195,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
                 state->state[r]==RBC_VIEW_SLICE || state->state[r]==RBC_VIEW_RETURNED) return false;
         return true;
     case XR_RBC_VALUE_ERROR_IS: case XR_RBC_VALUE_ERROR_NARROW:
-    case XR_RBC_VALUE_PANIC_INFO_REPLACED_ERROR:
-    case XR_RBC_VALUE_PANIC_INFO_CODE: case XR_RBC_VALUE_PANIC_INFO_MESSAGE: case XR_RBC_VALUE_TASK_ERROR_EXACT:
+    case XR_RBC_VALUE_ERROR_SNAPSHOT: case XR_RBC_VALUE_TASK_ERROR_EXACT:
         if (!rbc_value_flow_read(state,code,access.source,&incoming)) return false;
         return rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_TASK_TIMEOUT_I64: case XR_RBC_VALUE_TASK_TIMEOUT_ERROR: {
@@ -224,9 +221,17 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         state->origin[access.window] = 0;
         return rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
     }
-    case XR_RBC_VALUE_TASK_POLL:
-        if (!rbc_task_error_matches(state, code->locations[access.source].index, access.index)) return false;
+    case XR_RBC_VALUE_TASK_POLL: {
+        uint32_t slot = code->locations[access.source].index;
+        if (rbc_register_kind(state->function, slot) == XR_RBC_TASK_AGGREGATE) {
+            const XrtValueImage *image = xr_rbc_module_value_image(state->module);
+            const XrtValueImageType *option = &image->types[rbc_value_home(code, access.result)->type - 1];
+            const XrtValueImageType *result = &image->types[option->nullable_element - 1];
+            if (state->state[slot] != RBC_TASK_OWNED ||
+                state->origin[slot] != image->slots[result->first_field].type) return false;
+        } else if (!rbc_task_error_matches(state, slot, access.index)) return false;
         return rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
+    }
     case XR_RBC_VALUE_PARALLEL_PLAN_LIMIT:
         return rbc_value_flow_bits(state, code, access.source) &&
             rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
@@ -324,7 +329,9 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             } else if (!rbc_value_flow_bits(state, code, args[p])) return false;
         }
         state->state[slot]=RBC_TASK_OWNED;
-        state->origin[slot]=worker ? worker->error_type : 0;
+        /* An aggregate spawn is non-throwing. Track its exact success row instead. */
+        state->origin[slot] = rbc_register_kind(state->function, slot) == XR_RBC_TASK_AGGREGATE ?
+            rbc_result_value_type(worker) : worker ? worker->error_type : 0;
         return true;
     }
     case XR_RBC_VALUE_ARRAY_HELD_DROP:
@@ -723,13 +730,9 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         return true;
     case XR_RBC_VALUE_HOST_DIRECTORY_NEXT_CHECKED:
     case XR_RBC_VALUE_CHECKED_PIPE_OPEN:
-    case XR_RBC_VALUE_CHECKED_CHANNEL_FIELD:
-    case XR_RBC_VALUE_CHECKED_CHANNEL_NEW:
     case XR_RBC_VALUE_CHECKED_EMPTY_ARRAY:
     case XR_RBC_VALUE_CHECKED_CAPTURE_EMPTY:
-        if ((access.operation == XR_RBC_VALUE_CHECKED_CHANNEL_FIELD ?
-                !rbc_value_flow_read(state,code,access.source,&incoming) :
-                (access.source && !rbc_value_flow_bits(state,code,access.source))) ||
+        if ((access.source && !rbc_value_flow_bits(state,code,access.source)) ||
             access.window >= state->function->register_count ||
             !rbc_bits_destination(state,access.window)) return false;
         state->state[access.window] = RBC_BITS;

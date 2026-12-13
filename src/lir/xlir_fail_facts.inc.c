@@ -19,7 +19,7 @@ static bool lir_cancel_point(const XrLirModule *m, const XrLirFunctionData *f,
         XrLirCallableType signature;
         return op->operand_count &&
             xr_lir_callable_type_view(m, f->values[op->operands[0] - 1].type, &signature) == XR_LIR_OK &&
-            !signature.throws && (f->host_cancel || !(signature.flags & XR_LIR_CALLABLE_NO_SUSPEND));
+            !signature.throws && (f->sync_cancel || !(signature.flags & XR_LIR_CALLABLE_NO_SUSPEND));
     }
     return xr_lir_cancel_point(op->op, op->bits);
 }
@@ -29,6 +29,10 @@ static XrLirStatus lir_fail_facts(const XrLirModule *m, XrLirDiagnostic *d) {
         const XrLirFunctionData *f = &m->functions[id - 1];
         if (f->suspend_conditional && (!f->may_suspend || !f->parameter_count))
             return lir_status_error(d, XR_LIR_VERIFY_ERROR, "conditional suspension requires a parameter");
+        if (f->task_error_literal && (!f->task_name_length || !f->error ||
+            xr_lir_fieldless_error(m, f->error, NULL) ||
+            !xr_lir_error_literal_matches(m, f->error, f->task_error_literal)))
+            return lir_status_error(d, XR_LIR_VERIFY_ERROR, "task error metadata disagrees with its worker");
         if (f->may_error != (f->error != 0))
             return lir_status_error(d, XR_LIR_VERIFY_ERROR, "error fact disagrees with the declared error type");
         if (f->kind != XR_LIR_FUNCTION_DEFINITION) continue;

@@ -99,10 +99,6 @@ XRAY_API XrtManagedHeader *xrt_native_iterator_producer_new(bool rune,
         "an iterator producer names its callbacks and state");
     XrtExec *exec = xrt_exec_current();
     struct XrtNativeValues *values = native_values(exec, source);
-    if (!values) {
-        iterator_finish(&pending);
-        return NULL;
-    }
     XrtManagedStatus status = native_iterator_ops(values);
     XrtManagedSlotConstruction init = {.initialize = iterator_initialize, .finish = iterator_finish,
         .context = &pending};
@@ -110,7 +106,7 @@ XRAY_API XrtManagedHeader *xrt_native_iterator_producer_new(bool rune,
     if (status == XRT_MANAGED_OK)
         status = xrt_managed_construct(values->iterator_ops, sizeof(NativeIterator), &init, &made);
     else iterator_finish(&pending);
-    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(exec, status, source);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
     return made;
 }
 
@@ -121,14 +117,13 @@ XRAY_API XrtManagedHeader *xrt_native_iterator_rune_new(const XrtStringBacking *
     XRT_PROVEN(xrt_backing_string_matches((const XrtManagedHeader *)text), "a rune iterator walks a String");
     XrtExec *exec = xrt_exec_current();
     struct XrtNativeValues *values = native_values(exec, source);
-    if (!values) return NULL;
     XrtManagedStatus status = native_iterator_ops(values);
     NativeIterator pending = {.input.runes = {.text = text}, .kind = ITERATOR_STRING_RUNES};
     const XrtManagedSlotConstruction init = {.initialize=iterator_initialize,.finish=iterator_finish,.context=&pending};
     XrtManagedHeader *made = NULL;
     if (status == XRT_MANAGED_OK)
         status = xrt_managed_construct(values->iterator_ops, sizeof(NativeIterator), &init, &made);
-    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(exec, status, source);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
     return made;
 }
 
@@ -143,8 +138,7 @@ static bool native_iterator_resume(NativeIterator *iterator, int64_t *element, u
         bool has = iterator->input.generator.producer->resume(iterator->input.generator.state, element);
         if (has && iterator->kind == ITERATOR_RUNE_PRODUCER &&
             (*element < 0 || *element > UINT32_MAX || !xr_text_rune_is_scalar((uint32_t)*element))) {
-            (void)xrt_fail_static(xrt_exec_current(), 422, NULL, source);
-            return false;
+            xrt_fatal_static(xrt_exec_current(), 422, NULL, source);
         }
         return has;
     }
@@ -152,17 +146,14 @@ static bool native_iterator_resume(NativeIterator *iterator, int64_t *element, u
     bool has = false;
     XrtManagedStatus status = xrt_string_backing_rune_next(iterator->input.runes.text,
         &iterator->input.runes.byte_cursor, &rune, &has);
-    if (status != XRT_MANAGED_OK) {
-        (void)xrt_fail_managed(xrt_exec_current(), status, source);
-        return false;
-    }
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
     *element = rune;
     return has;
 }
 
 static bool native_iterator_has_next(NativeIterator *iterator, uint32_t source) {
     if (iterator->phase != ITERATOR_READY) return iterator->phase == ITERATOR_CACHED;
-    /* A panic in the producer leaves it finished; the state goes at release. */
+    /* A cancelled producer releases its state when the iterator is dropped. */
     iterator->phase = ITERATOR_DONE;
     int64_t element = 0;
     if (native_iterator_resume(iterator, &element, source)) {
@@ -178,7 +169,7 @@ static bool native_iterator_has_next(NativeIterator *iterator, uint32_t source) 
 static int64_t native_iterator_next(NativeIterator *iterator, uint32_t source) {
     if (!native_iterator_has_next(iterator, source)) {
         XrtExec *exec = xrt_exec_current();
-        if (exec->status == XRT_STATUS_OK) (void)xrt_fail_static(exec, XR_ERR_ITERATOR_EXHAUSTED, NULL, source);
+        if (exec->status == XRT_STATUS_OK) xrt_fatal_static(exec, XR_ERR_ITERATOR_EXHAUSTED, NULL, source);
         return 0;
     }
     iterator->phase = ITERATOR_READY;
@@ -187,16 +178,15 @@ static int64_t native_iterator_next(NativeIterator *iterator, uint32_t source) {
 
 static int64_t native_iterator_nth(XrtManagedHeader *owner, bool rune, int64_t index, uint32_t source) {
     if (index < 0) {
-        (void)xrt_fail_static(xrt_exec_current(), XR_ERR_INDEX_OUT_OF_BOUNDS,
+        xrt_fatal_static(xrt_exec_current(), XR_ERR_INDEX_OUT_OF_BOUNDS,
             XR_ERROR_CORE_ITERATOR_NTH_NEGATIVE_MSG, source);
-        return 0;
     }
     NativeIterator *iterator = native_iterator(owner, rune, source);
     for (;;) {
         if (!native_iterator_has_next(iterator, source)) {
             XrtExec *exec = xrt_exec_current();
             if (exec->status == XRT_STATUS_OK)
-                (void)xrt_fail_static(exec, XR_ERR_ITERATOR_EXHAUSTED, XR_ERROR_CORE_ITERATOR_EXHAUSTED_NTH_MSG, source);
+                xrt_fatal_static(exec, XR_ERR_ITERATOR_EXHAUSTED, XR_ERROR_CORE_ITERATOR_EXHAUSTED_NTH_MSG, source);
             return 0;
         }
         iterator->phase = ITERATOR_READY;
@@ -244,15 +234,11 @@ typedef union GeneratorFrame {
 XRAY_API void *xrt_native_generator_frame_allocate(size_t size, uint32_t source) {
     XrtExec *exec = xrt_exec_current();
     struct XrtNativeValues *values = native_values(exec, source);
-    if (!values) return NULL;
     XrtManagedStatus status = !size || size > SIZE_MAX - sizeof(GeneratorFrame) ? XRT_MANAGED_OVERFLOW : XRT_MANAGED_OK;
     void *block = NULL;
     if (status == XRT_MANAGED_OK)
         status = xrt_managed_metadata_allocate(values->billing, sizeof(GeneratorFrame) + size, &block);
-    if (status != XRT_MANAGED_OK) {
-        (void)xrt_fail_managed(exec, status, source);
-        return NULL;
-    }
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
     GeneratorFrame *frame = block;
     frame->info.billing = values->billing;
     frame->info.bytes = sizeof(GeneratorFrame) + size;
@@ -342,8 +328,7 @@ XRAY_API XrtManagedHeader *xrt_native_generator_arguments_new(bool rune,
     for (uint32_t a = 0; a < count; ++a) {
         if (arguments[a].kind == XRT_TASK_ARGUMENT_STRING && !xrt_managed_retain(arguments[a].as.managed)) {
             native_step_release(producer);
-            (void)xrt_fail_managed(xrt_exec_current(), XRT_MANAGED_REFCOUNT, source);
-            return NULL;
+            xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_REFCOUNT, source);
         }
         producer->arguments.typed[producer->retained++] = arguments[a];
     }

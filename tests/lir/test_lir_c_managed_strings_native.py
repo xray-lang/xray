@@ -1,4 +1,4 @@
-"""Execute the ordinary C emitter's real owned String workers and recovery."""
+"""Execute the ordinary C emitter's real owned String workers and process-fatal boundaries."""
 from pathlib import Path
 import argparse
 import json
@@ -23,20 +23,26 @@ def run(argv, work, success=True):
     return result
 
 
-RECOVERY = r'''
+STRING_PROBE = r'''
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_values.h"
 #include "xray_native_values.h"
 #include <stdlib.h>
 #include <stdio.h>
 static size_t constructions;
+static void constructed(void) {
+    if (++constructions == 1) {
+        fputs("constructed\n", stderr);
+        if (fflush(stderr)) abort();
+    }
+}
 static XrtManagedHeader *watched_create(const char *bytes, size_t length, uint32_t source) {
-    XrtManagedHeader *made = xrt_native_string_create(bytes, length, source); ++constructions;
+    XrtManagedHeader *made = xrt_native_string_create(bytes, length, source); constructed();
     return made;
 }
 static XrtManagedHeader *watched_concat(XrtExec *exec, const XrtManagedHeader *left,
     const XrtManagedHeader *right, uint32_t source) {
-    XrtManagedHeader *made = xrt_native_string_concat_create(exec, left, right, source); ++constructions;
+    XrtManagedHeader *made = xrt_native_string_concat_create(exec, left, right, source); constructed();
     return made;
 }
 #define xrt_native_string_create watched_create
@@ -51,41 +57,24 @@ static void execute(void *context) {
     XrtExecutionFrameBoundary before = xrt_execution_frame_boundary(xrt_value_root_active());
     run->result = INT64_C(7919);
     xrl_invoke(&run->result);
-    /* Every callee has explicitly retired its own Frame, even on failure.
-     * No host unwind or execution drain should be needed to reach here. */
+    /* Successful callees retire their own frames before the execution drains. */
     CHECK(xrt_execution_frame_boundary(xrt_value_root_active()).frame == before.frame);
     ++run->returned;
-    if (xrt_exec_current()->status != XRT_STATUS_OK) {
-        CHECK(run->result == INT64_C(7919));
-        return;
-    }
+    CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
     ++run->after;
 }
-int main(void) {
+int main(int argc, char **argv) {
     XrtLocationOwner *locations = NULL;
     CHECK(xrt_locations_create(xrt_standalone_source_map.locations,
         xrt_standalone_source_map.count, &locations) == XRT_LOCATION_OK);
     XrtValueRoot owner = {0}; XrtExecutionFailure failure = {0}; Run call = {0};
-    unsigned failures = 0, late_failures = 0, successes = 0;
     (void)&watched_create; (void)&watched_concat;
-    for (uint64_t limit = 1; limit <= UINT64_C(65536); limit *= 2) {
-        owner.byte_limit = limit; call.returned = call.after = 0; constructions = 0;
-        XrtExecutionStatus status = xrt_run_embedded_owned(locations, &failure, execute, &call, &owner);
-        CHECK(call.returned == 1 && xrt_value_root_empty(&owner) && owner.byte_limit == limit);
-        if (status == XRT_EXECUTION_FAILURE) {
-            CHECK(!call.after);
-            if (failure.kind == XRT_FAILURE_VALUE) {
-                CHECK(failure.detail.value.status == XR_XIR_VALUE_MEMORY_LIMIT);
-                ++failures; late_failures += constructions != 0;
-            } else CHECK(PANIC && failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 420);
-        } else CHECK(!PANIC && status == XRT_EXECUTION_COMPLETED && call.after == 1 && ++successes);
-    }
-    CHECK(failures && (PANIC || (late_failures && successes)));
-    owner.byte_limit = 0; call.returned = call.after = 0;
-    CHECK(xrt_run_embedded_owned(locations, &failure, execute, &call, &owner) ==
-        (PANIC ? XRT_EXECUTION_FAILURE : XRT_EXECUTION_COMPLETED));
-    CHECK(call.returned == 1 && xrt_value_root_empty(&owner) && call.after == (PANIC ? 0u : 1u));
-    if (PANIC) CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 420);
+    CHECK(argc == 2);
+    uint64_t limit = strtoull(argv[1], NULL, 10);
+    owner.byte_limit = limit;
+    CHECK(xrt_run_embedded_owned(locations, &failure, execute, &call, &owner) == XRT_EXECUTION_COMPLETED);
+    CHECK(call.returned == 1 && call.after == 1 && !failure.kind);
+    CHECK(xrt_value_root_empty(&owner) && owner.byte_limit == limit);
     xrt_locations_release(locations); return 0;
 }
 '''
@@ -98,7 +87,9 @@ HELD_FAILURE = r'''
 #include "xray_native_values.h"
 #include <stdlib.h>
 #include <string.h>
+#include "runtime/native/xnative_string_backing_ops.h"
 static unsigned step, reject, cleaned;
+static bool fatal_probe;
 static int32_t refs;
 static XrtManagedHeader *watch;
 static XrtManagedHeader *observe_append(XrtExec *exec, XrtManagedHeader **owner,
@@ -112,14 +103,22 @@ static XrtManagedHeader *observe_append(XrtExec *exec, XrtManagedHeader **owner,
     size_t length = before->length;
     if ((step == 1 && (refs != 2 || length != 7)) ||
         (step == 2 && (refs != 1 || length + 1 != before->capacity))) abort();
+    const XrtBackingTypes *types = NULL;
+    if (xrt_native_values_backings(xrt_value_root_active(), &types) != XRT_MANAGED_OK) abort();
+    XrtBillingStats charged = xrt_billing_owner_stats(billing);
     xrt_billing_owner_fail_after(billing, 0);
-    XrtManagedHeader *made = xrt_native_string_append_owned(exec, owner, suffix, source);
-    xrt_billing_owner_fail_after(billing, SIZE_MAX);
-    if (made || exec->status != XRT_STATUS_FATAL || *owner != watch || atomic_load(&watch->references) != refs ||
+    XrtManagedHeader *made = NULL;
+    if (xrt_string_backing_append_owned(types, owner, suffix, &made) != XRT_MANAGED_OOM) abort();
+    if (made || exec->status != XRT_STATUS_OK || *owner != watch || atomic_load(&watch->references) != refs ||
+        xrt_billing_owner_stats(billing).blocks != charged.blocks || xrt_billing_owner_stats(billing).bytes != charged.bytes ||
         before->length != length || before->runes != length || before->bytes[length] ||
         memcmp(before->bytes, "seed200", 7) || !xrt_managed_retain(watch)) abort();
     for (size_t i = 7; i < length; ++i) if (before->bytes[i] != '!') abort();
-    return NULL;
+    /* Fatal children take the original path with its exact reference count.
+     * For a separate successful retry retain a witness across frame retirement. */
+    if (fatal_probe) xrt_managed_drop(watch);
+    xrt_billing_owner_fail_after(billing, fatal_probe ? 0 : SIZE_MAX);
+    return xrt_native_string_append_owned(exec, owner, suffix, source);
 }
 #define xrt_native_string_append_owned observe_append
 #include "GENERATED"
@@ -129,23 +128,26 @@ static void execute(void *context) {
     xrl_invoke(result);
     /* Both the held owner and its saved snapshot have retired before
      * the execution drain. Only our witness remains. */
-    if (*result != 7919 || !watch || step != reject || atomic_load(&watch->references) != 1) abort();
+    if (fatal_probe || *result == 7919 || !watch || step < reject || atomic_load(&watch->references) != 1) abort();
     xrt_managed_drop(watch);
     watch = NULL;
     ++cleaned;
 }
-int main(void) {
+int main(int argc, char **argv) {
     XrtLocationOwner *locations = NULL;
     if (xrt_locations_create(xrt_standalone_source_map.locations, xrt_standalone_source_map.count,
             &locations) != XRT_LOCATION_OK) abort();
-    for (reject = 1; reject <= 2; ++reject) {
+    if (argc != 2 && argc != 3) abort();
+    fatal_probe = argc == 3;
+    reject = (unsigned)strtoul(argv[1], NULL, 10);
+    if (reject != 1 && reject != 2) abort();
+    {
         XrtValueRoot owner = {0};
         XrtExecutionFailure failure = {0};
         int64_t result = 7919;
         step = 0;
-        if (xrt_run_embedded_owned(locations, &failure, execute, &result, &owner) != XRT_EXECUTION_FAILURE ||
-            !xrt_value_root_empty(&owner) || failure.kind != XRT_FAILURE_VALUE ||
-            failure.detail.value.status != XR_XIR_VALUE_OOM || cleaned != reject) abort();
+        if (xrt_run_embedded_owned(locations, &failure, execute, &result, &owner) != XRT_EXECUTION_COMPLETED ||
+            !xrt_value_root_empty(&owner) || failure.kind || cleaned != 1 || fatal_probe) abort();
         xrt_execution_failure_drop(&failure);
     }
     xrt_locations_release(locations);
@@ -169,7 +171,7 @@ int main(void) {
 }
 '''
 
-STATE_RECOVERY = r'''
+STATE_PROBE = r'''
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_values.h"
 #include <stdio.h>
@@ -177,7 +179,7 @@ STATE_RECOVERY = r'''
 #include "GENERATED"
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); abort(); } } while (0)
 typedef struct StateRun { XrtModuleState *state; int64_t result; unsigned returned, after; } StateRun;
-static volatile unsigned scalar_mode = SCALAR_MODE, panic_mode = PANIC_MODE;
+static volatile unsigned scalar_mode = SCALAR_MODE;
 static void execute(void *context) {
     StateRun *call = context;
     XrtExecutionFrameBoundary before = xrt_execution_frame_boundary(xrt_value_root_active());
@@ -185,19 +187,19 @@ static void execute(void *context) {
     xrl_invoke(&call->result, call->state);
     CHECK(xrt_execution_frame_boundary(xrt_value_root_active()).frame == before.frame);
     ++call->returned;
-    if (xrt_exec_current()->status != XRT_STATUS_OK) {
-        CHECK(call->result == INT64_C(7919));
-        return;
-    }
+    CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
     if (scalar_mode) CHECK(xrt_native_values_prepared(xrt_value_root_active()));
     ++call->after;
 }
-int main(void) {
+int main(int argc, char **argv) {
     XrtLocationOwner *locations = NULL;
     CHECK(xrt_locations_create(xrt_standalone_source_map.locations,
         xrt_standalone_source_map.count, &locations) == XRT_LOCATION_OK);
-    unsigned limits = 0, ooms = 0, successes = 0, panics = 0;
-    for (unsigned mode = 0; mode < 2; ++mode) for (unsigned point = 0; point < (mode ? 40u : 17u); ++point) {
+    CHECK(argc == 3);
+    unsigned mode = (unsigned)strtoul(argv[1], NULL, 10), point = (unsigned)strtoul(argv[2], NULL, 10);
+    CHECK(mode <= 1 && point < (mode ? 40u : 17u));
+    bool setup_limit = false;
+    {
         XrtValueRoot owner = {0}; XrtExecutionFailure failure = {0}; StateRun call = {0};
         XrtModuleLayout *layout = NULL; XrtBillingOwner *billing = NULL;
         owner.byte_limit = mode ? 0 : UINT64_C(1) << point;
@@ -212,19 +214,10 @@ int main(void) {
             if (mode) xrt_billing_owner_fail_after(billing, point);
             XrtExecutionStatus result = xrt_run_embedded_owned(locations, &failure, execute, &call, &owner);
             CHECK(call.returned == 1 && xrt_value_root_empty(&owner));
-            if (result == XRT_EXECUTION_FAILURE) {
-                CHECK(!call.after);
-                if (failure.kind == XRT_FAILURE_VALUE) {
-                    CHECK(failure.detail.value.status == (mode ? XR_XIR_VALUE_OOM : XR_XIR_VALUE_MEMORY_LIMIT));
-                    if (mode) ++ooms; else ++limits;
-                } else {
-                    CHECK(panic_mode && failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 420);
-                    ++panics;
-                }
-            } else CHECK(!panic_mode && result == XRT_EXECUTION_COMPLETED && call.after == 1 && ++successes);
-            if (scalar_mode && mode) CHECK(result == XRT_EXECUTION_COMPLETED && call.after == 1);
+            CHECK(result == XRT_EXECUTION_COMPLETED && !failure.kind && call.after == 1);
         } else {
-            CHECK(!mode && status == XRT_MANAGED_LIMIT); ++limits;
+            CHECK(!mode && status == XRT_MANAGED_LIMIT);
+            setup_limit = true;
         }
         xrt_module_state_drop(&call.state); xrt_module_layout_drop(&layout);
         xrt_value_root_drain(&owner); CHECK(xrt_value_root_empty(&owner));
@@ -233,7 +226,7 @@ int main(void) {
             xrt_billing_owner_drop(billing);
         }
     }
-    CHECK(limits && (scalar_mode || ooms) && (panic_mode ? panics : successes));
+    if (setup_limit) fputs("setup-limit", stderr);
     xrt_locations_release(locations); return 0;
 }
 '''
@@ -285,7 +278,7 @@ def main():
         if args.ubsan:
             gnu_flags.append('-fno-sanitize=function')
 
-    def compile_run(name, text, private=False):
+    def compile_run(name, text, private=False, observer=False):
         source = root / (name + '.c'); source.write_text(text, encoding='ascii')
         product = root / (name + ('.exe' if os.name == 'nt' else ''))
         if args.kind == 'msvc':
@@ -301,7 +294,16 @@ def main():
                 command += ['-I' + str(args.include.parent / 'src')]
             command += [source, *archive_link_arguments(args.library, driver=args.kind), '-pthread', '-o', product]
         run(command, root)
-        return run([product], root)
+        return product if observer else run([product], root)
+
+    division = b'[Uncaught Panic] E0420: division by zero\n'
+
+    def check_fault(diagnostic, status, name):
+        prefix = f'XR_RUN_6002: value operation rejected (status {status}) at '.encode()
+        assert diagnostic.startswith(prefix), (status, diagnostic, name)
+        position = diagnostic[len(prefix):]
+        assert position == b'unknown source\n' or re.fullmatch(
+            rb'[^\r\n]*' + re.escape(name.encode()) + rb'\.xr:\d+:\d+-\d+:\d+\n', position), (name, position)
 
     expected = 'value!\né\0big\nsmall\n\né\0big\né\0é\0\n3\n0\n16384\n'.encode()
     for name, panic in [('managed-string-values', False), ('managed-string-panic', True)]:
@@ -328,11 +330,25 @@ def main():
             normal = compile_run('normal', '#include ' + json.dumps(generated.as_posix()) +
                                  '\nint main(void) { return xray_lir_entry() != 0; }\n')
             assert (normal.stdout, normal.stderr) == (expected, b'')
-        recovery = re.sub(r'\bPANIC\b', 'is_panic', RECOVERY.replace('GENERATED', generated.name))
-        recovery = recovery.replace('int main(void) {',
-            'int main(void) {\n    volatile unsigned is_panic = ' + str(int(panic)) + ';')
-        recovered = compile_run(name + '-recovery', recovery, private=True)
-        assert not recovered.stderr
+        product = compile_run(name + '-probe', STRING_PROBE.replace('GENERATED', generated.name),
+                              private=True, observer=True)
+        failures = late_failures = successes = 0
+        for limit in [1 << n for n in range(17)] + [0]:
+            run_case = run([product, limit], root, success=False)
+            diagnostic = run_case.stderr.replace(b'\r\n', b'\n')
+            constructed = diagnostic.startswith(b'constructed\n')
+            diagnostic = diagnostic.removeprefix(b'constructed\n')
+            output = b'17\n' if panic else expected
+            if diagnostic.startswith(b'XR_RUN_6002:'):
+                assert limit and run_case.returncode == 1 and output.startswith(run_case.stdout)
+                check_fault(diagnostic, 8, name)
+                failures += 1
+                late_failures += constructed
+            else:
+                assert run_case.stdout == output
+                assert (run_case.returncode, diagnostic) == ((1, division) if panic else (0, b''))
+                successes += 1
+        assert failures and successes and (panic or late_failures)
     held = root / 'held-append.xr'
     held.write_text('fn build(count:i64)->i64{\nvar text="seed${count}"\nconst saved=text\nvar i=0\n'
                     'while(i<count){text+="!"\ni+=1}\nreturn len(text)+len(saved)\n}\nprint(build(200))\n',
@@ -345,8 +361,13 @@ def main():
     normal = compile_run('held-normal', '#include "' + generated.name +
                          '"\nint main(void) { return xray_lir_entry() != 0; }\n')
     assert (normal.stdout, normal.stderr) == (b'214\n', b'')
-    failed = compile_run('held-failure', HELD_FAILURE.replace('GENERATED', generated.name), private=True)
-    assert not failed.stdout and not failed.stderr
+    product = compile_run('held-failure', HELD_FAILURE.replace('GENERATED', generated.name), private=True, observer=True)
+    for step in (1, 2):
+        retry = run([product, step], root)
+        assert retry.stdout == b'214\n' and not retry.stderr
+        failed = run([product, step, 'fatal'], root, success=False)
+        assert failed.returncode == 1 and not failed.stdout
+        check_fault(failed.stderr, 3, 'held-append')
     generated = root / 'escaped-generated.c'
     run([args.faults.resolve(), '--managed-string', generated], root)
     assert not compile_run('escaped', ESCAPED.replace('GENERATED', generated.name)).stdout
@@ -364,20 +385,18 @@ def main():
         assert re.search(r'static const XrtModuleLayoutSpec xrl_state_spec\s*=\s*\{\s*&xrl_value_image,', emitted)
         assert 'XrtModuleTypeSpec' not in emitted
         if name == 'managed-state-consumed':
-            # Both consumed formals remain live until the receiver takes
-            # them. Either failed setup must jump past both adoptions.
+            # Neither consumed parameter is adopted before frame and
+            # String setup succeed. Both setup failures are terminal.
             receiver, = re.findall(
                 r'^static int64_t xrl_f\d+(?:_s)?\([^\n]*XrtManagedHeader \* p0, XrtManagedHeader \* p1, '
                 r'XrtModuleState \* p2\) \{\n(.*?)^}', emitted, re.MULTILINE | re.DOTALL)
-            prefix, pending = receiver.split('xrl_pending: ;')
-            setup = prefix[:prefix.index('xrt_managed_home_take(&p0)')]
-            assert re.search(r'if \(!xrl_root \|\| status != XRT_MANAGED_OK\) \{\s+goto xrl_pending;\s+}', setup)
-            assert re.search(r'if \(xrt_native_string_binding_prepare\([^\n]+\) \{\s+goto xrl_pending;\s+}', setup)
-            assert re.findall(r'xrt_managed_home_take\(&p(\d+)\);', prefix) == ['0', '1']
-            assert 'xrt_managed_drop(p' not in prefix and 'xrt_managed_home_clear(&p' not in prefix
-            assert re.search(r'^\s+if \(p0\) xrt_managed_home_clear\(&p0\);\s+'
-                             r'if \(p1\) xrt_managed_home_clear\(&p1\);\s+'
-                             r'if \(xrl_frame && xrt_managed_frame_leave\(xrl_root, xrl_frame\)', pending)
+            setup = receiver[:receiver.index('xrt_managed_home_take(&p0)')]
+            assert re.search(r'xrt_managed_frame_enter_payload\([^\n]+\);\s+'
+                             r'if \(status != XRT_MANAGED_OK\) xrt_fatal_managed\([^\n]+\);\s+'
+                             r'xrt_native_string_binding_prepare\([^\n]+\);', setup)
+            assert re.findall(r'xrt_managed_home_take\(&p(\d+)\);', receiver) == ['0', '1']
+            assert 'xrl_pending' not in receiver and 'xrt_managed_drop(p' not in receiver
+            assert 'xrt_managed_home_clear(&p' not in receiver and 'xrt_managed_frame_leave(' in receiver
             assert 'xrt_managed_drop(owner); xrt_managed_drop(p1);' not in emitted
         if scalar:
             assert 'xrt_native_managed_root(' not in emitted and 'xrt_managed_frame_enter' not in emitted
@@ -388,9 +407,27 @@ def main():
             normal = compile_run(name, '#include ' + json.dumps(generated.as_posix()) +
                                  '\nint main(void) { return xray_lir_entry() != 0; }\n')
             assert (normal.stdout, normal.stderr) == (expected_state, b'')
-        observer = STATE_RECOVERY.replace('GENERATED', generated.name).replace(
-            'SCALAR_MODE', str(int(scalar))).replace('PANIC_MODE', str(int(panic)))
-        assert not compile_run(name + '-recovery', observer, private=True).stderr
+        observer = STATE_PROBE.replace('GENERATED', generated.name).replace('SCALAR_MODE', str(int(scalar)))
+        product = compile_run(name + '-probe', observer, private=True, observer=True)
+        limits = ooms = successes = panics = 0
+        for mode in (0, 1):
+            for point in range(40 if mode else 17):
+                result = run([product, mode, point], root, success=False)
+                output = b'4\n' if panic else expected_state
+                if result.stderr == b'setup-limit':
+                    assert not mode and not result.returncode and not result.stdout
+                    limits += 1
+                elif result.stderr.startswith(b'XR_RUN_6002:'):
+                    assert result.returncode == 1 and output.startswith(result.stdout) and not (mode and scalar)
+                    check_fault(result.stderr, 3 if mode else 8, name)
+                    ooms += mode
+                    limits += not mode
+                else:
+                    assert result.stdout == output, (name, mode, point, result)
+                    assert (result.returncode, result.stderr) == ((1, division) if panic else (0, b''))
+                    panics += panic
+                    successes += not panic
+        assert limits and (scalar or ooms) and (panics if panic else successes)
     generated = root / 'mixed-state-generated.c'
     run([args.faults.resolve(), '--managed-state', generated], root)
     assert not compile_run('mixed-state', '#include ' + json.dumps(generated.as_posix()) +
@@ -427,7 +464,7 @@ def main():
         normal = compile_run(name, '#include ' + json.dumps(generated.as_posix()) +
                              '\nint main(void) { (void)xray_lir_entry(); return 0; }\n')
         assert (normal.stdout, normal.stderr) == (expected, b'')
-    print('ordinary C String workers: real sources, borrowed calls, reused landing, selected edges, quota/panic drain and retired producers PASS', flush=True)
+    print('ordinary C String workers: real sources, borrowed calls, reused landing, selected edges, quota and panic exits, rollback and retired producers PASS', flush=True)
 
 
 if __name__ == '__main__':

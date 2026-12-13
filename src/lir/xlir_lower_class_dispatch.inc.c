@@ -59,7 +59,7 @@ static bool lower_class_dispatch(LowerFunction *f, const LowerClassCall *method,
         int length = snprintf(name, sizeof(name), "class_dispatch_%u_%u", c->function, c->instruction);
         XrLirFunctionSpec spec = {.name=name,.name_length=(size_t)length,.parameters=types,
             .parameter_count=count,.result=result,.kind=XR_LIR_FUNCTION_DEFINITION,.may_suspend=base->may_suspend,
-            .host_cancel=base->host_cancel};
+            .sync_cancel=base->sync_cancel};
         for (uint32_t i = 0; i < method->override_count; ++i)
             lower_merge_control(c, method->overrides[i], &spec);
         *selected = (XrLirFunction){0};

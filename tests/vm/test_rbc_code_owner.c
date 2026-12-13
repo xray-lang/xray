@@ -10,6 +10,7 @@
  *   Real compiled programs run after their shells are freed. Allocation failure
  *   sweeps include both unsealed compilation and published image preparations.
  */
+#include "vm_alloc_report.h"
 #include "../lir/lir_test_programs.h"
 #include "../lir/lir_text_call_fixture.h"
 #include "lir/xlir_callable.h"
@@ -484,11 +485,8 @@ static void borrowed_cell_edge_rollback(void) {
     atomic_store(&cell->references,INT32_MAX-2);
     uint64_t argument=2;
     CHECK(xr_rbc_owned_function_prepare(function,&argument,1,&execution)==XR_RBC_OK);
-    XrRbcOutcome *failed=xr_rbc_execution_run(execution);
-    CHECK(failed && xr_rbc_outcome_status(failed)==XR_RBC_VALUE_FAILURE);
-    XrXirValueStatus failure; uint32_t source; const XrtLocationOwner *locations;
-    CHECK(xr_rbc_outcome_value_failure(failed,&failure,&source,&locations) && failure==XR_XIR_VALUE_REFCOUNT_LIMIT);
-    xr_rbc_execution_free(&execution); xr_rbc_outcome_free(&failed);
+    VM_FATAL(xr_rbc_execution_run(execution), VM_VALUE_FAILURE(5, "unknown source"));
+    xr_rbc_execution_free(&execution);
     CHECK(atomic_load(&cell->references)==INT32_MAX-2);
     atomic_store(&cell->references,saved);
     CHECK(xr_rbc_owned_function_prepare(function,&argument,1,&execution)==XR_RBC_OK);
@@ -499,6 +497,49 @@ static void borrowed_cell_edge_rollback(void) {
     CHECK(xr_rbc_outcome_status(outcome)==XR_RBC_OK && xr_rbc_outcome_bits(outcome,&result) && result==42);
     xr_rbc_outcome_free(&outcome); CHECK(!tracked_live);
 }
+/* VM bookkeeping can reject before the guest runs. A guest allocation
+ * failure instead terminates the child with the precise OOM diagnostic. */
+static void owned_run_probe(unsigned kind, size_t point) {
+    XrRbcProgram *program = compile_fixture(kind);
+    size_t baseline = tracked_live;
+    XrRbcExecution *execution = NULL;
+    CHECK(xr_rbc_program_prepare(program, NULL, 0, &execution) == XR_RBC_OK);
+    attempts = 0;
+    fail_at = point;
+    XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
+    CHECK(attempts >= point && outcome);
+    if (xr_rbc_outcome_status(outcome) == XR_RBC_VALUE_FAILURE) {
+        XrXirValueStatus fault;
+        uint32_t source = 0;
+        const XrtLocationOwner *owner = NULL;
+        CHECK(xr_rbc_outcome_value_failure(outcome, &fault, &source, &owner) && fault == XR_XIR_VALUE_OOM);
+    } else CHECK(xr_rbc_outcome_status(outcome) == XR_RBC_OUT_OF_MEMORY);
+    fail_at = SIZE_MAX;
+    xr_rbc_execution_free(&execution);
+    xr_rbc_outcome_free(&outcome);
+    CHECK(tracked_live == baseline);
+    xr_rbc_program_destroy(program);
+    CHECK(!tracked_live);
+}
+
+static void owned_run_sweep(unsigned kind, size_t calls, const XrRbcProgram *program) {
+    char argument[32];
+    snprintf(argument, sizeof(argument), "%u", kind);
+    for (size_t point = 1; point <= calls; ++point) {
+        char site[32];
+        snprintf(site, sizeof(site), "%zu", point);
+        VmDeathReport report;
+        vm_death_capture("oom", site, argument, &report);
+        uint32_t source = 0;
+        if ((report.written || report.status || report.length) &&
+            !allocation_report(&report, xr_rbc_program_locations(program), XR_XIR_VALUE_OOM, &source)) {
+            fprintf(stderr, "fixture %u, allocation %zu, exit %d\n", kind, point, report.status);
+            fwrite(report.error, 1, report.length, stderr);
+            exit(2);
+        }
+    }
+}
+
 static void owned_run_failures(void) {
     XrRbcProgram *program=compile_fixture(4);
     size_t baseline=tracked_live;
@@ -510,25 +551,12 @@ static void owned_run_failures(void) {
     CHECK(xr_rbc_outcome_status(outcome)==XR_RBC_OK);
     xr_rbc_execution_free(&execution); xr_rbc_outcome_free(&outcome);
     CHECK(tracked_live==baseline);
-    for (size_t point=1;point<=calls;++point) {
-        CHECK(xr_rbc_program_prepare(program,NULL,0,&execution)==XR_RBC_OK);
-        attempts=0; fail_at=point;
-        outcome=xr_rbc_execution_run(execution);
-        CHECK(outcome);
-        XrRbcStatus status=xr_rbc_outcome_status(outcome);
-        if (status==XR_RBC_VALUE_FAILURE) {
-            XrXirValueStatus failure; uint32_t source; const XrtLocationOwner *locations;
-            CHECK(xr_rbc_outcome_value_failure(outcome,&failure,&source,&locations) && failure==XR_XIR_VALUE_OOM);
-        } else CHECK(status==XR_RBC_OUT_OF_MEMORY);
-        fail_at=SIZE_MAX;
-        xr_rbc_execution_free(&execution); xr_rbc_outcome_free(&outcome);
-        CHECK(tracked_live==baseline);
-    }
+    owned_run_sweep(4, calls, program);
     CHECK(xr_rbc_program_prepare(program,NULL,0,&execution)==XR_RBC_OK);
     check_result(&execution,4);
     xr_rbc_program_destroy(program);
     CHECK(!tracked_live);
-    printf("Owned Fn run: %zu allocation failures retire staging and restore the code baseline\n",calls);
+    printf("Owned Fn run: %zu allocation failures checked\n",calls);
 }
 static void scalar_callable_directory(void) {
     CHECK(!tracked_live);
@@ -673,22 +701,9 @@ static void failure_sweep(unsigned kind) {
         CHECK(tracked_live == baseline);
     }
     fail_at = SIZE_MAX;
-    for (size_t point = 1; point <= run_calls; ++point) {
-        CHECK(xr_rbc_program_prepare(program, NULL, 0, &execution) == XR_RBC_OK);
-        attempts = 0; fail_at = point;
-        XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
-        CHECK(outcome);
-        XrRbcStatus status = xr_rbc_outcome_status(outcome);
-        if (status == XR_RBC_VALUE_FAILURE) {
-            XrXirValueStatus value_status; uint32_t source; const XrtLocationOwner *locations;
-            CHECK(xr_rbc_outcome_value_failure(outcome, &value_status, &source, &locations) && value_status == XR_XIR_VALUE_OOM);
-        } else CHECK(status == XR_RBC_OUT_OF_MEMORY);
-        fail_at = SIZE_MAX;
-        xr_rbc_execution_free(&execution); xr_rbc_outcome_free(&outcome);
-        CHECK(tracked_live == baseline);
-    }
+    owned_run_sweep(kind, run_calls, program);
     xr_rbc_program_destroy(program); CHECK(!tracked_live);
-    printf("Code owner fixture %u: compile/prepare/run OOM sites %zu/%zu/%zu refunded\n", kind, compile_calls, prepare_calls, run_calls);
+    printf("Code owner fixture %u: compile/prepare/run OOM sites %zu/%zu/%zu checked\n", kind, compile_calls, prepare_calls, run_calls);
 }
 #include "rbc_header_edge_cases.h"
 /* Two nominals deliberately share a physical payload. Validate each owned
@@ -783,7 +798,15 @@ static void class_callback_home_identity(void) {
     xr_rbc_program_destroy(program);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    if (vm_death_child(argc, argv)) {
+        if (!strcmp(vm_death_name, "oom")) {
+            owned_run_probe((unsigned)strtoul(vm_death_argument, NULL, 10), (size_t)strtoull(vm_death_site, NULL, 10));
+            return 0;
+        }
+        VM_REPLAY(borrowed_cell_edge_rollback());
+        return 2;
+    }
     class_callback_home_identity();
     for (unsigned kind = 0; kind < 4; ++kind) { prepared_after_program(kind); failure_sweep(kind); }
     code_lease_is_leaf(); raw_borrow_and_refusal();

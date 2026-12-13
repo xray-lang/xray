@@ -162,9 +162,10 @@ int main(int argc, char **argv) {
     CHECK(!xrt_execution_host_control() && !xrt_value_root_active());
     CHECK(request.billing && xrt_billing_owner_stats(request.billing).blocks == 1);
     xrt_billing_owner_drop(request.billing);
-    const XrXirValueStatus expected = mode == HOST_STAT_CANCEL_STAGED ? XR_XIR_VALUE_CANCELLED :
-        (mode == HOST_STAT_FAIL_ALLOCATION ? XR_XIR_VALUE_OOM : XR_XIR_VALUE_OK);
-    CHECK(status == expected);
+    /* Allocation failure must have terminated inside the guest. Only
+     * host revocation returns an unsuccessful execution to this driver. */
+    CHECK(mode != HOST_STAT_FAIL_ALLOCATION);
+    CHECK(status == (mode == HOST_STAT_CANCEL_STAGED ? XR_XIR_VALUE_CANCELLED : XR_XIR_VALUE_OK));
     CHECK(request.phase >= HOST_STAT_SCRATCH_RELEASED);
     CHECK(mode == HOST_STAT_RUN || request.phase == HOST_STAT_STAGED);
     return status == XR_XIR_VALUE_OK ? 0 : 1;

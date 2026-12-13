@@ -49,35 +49,16 @@ static void c_state_layout(LirC *c) {
         (uint64_t)layout->payload_size, (uint64_t)layout->payload_alignment);
 }
 
-/* A State operation with a failure edge writes its status and jumps past
- * the rest of the operation on a failure; elsewhere a failure leaves. */
 static void c_state_require(LirC *c) {
-    if (c->state_status) c_format(c, "    if ((v%" PRIu32 " = xrt_module_status(", c->state_status);
-    else c_text(c, "    if (xrt_module_status(");
+    c_text(c, "    xrt_module_status(");
 }
 static void c_state_require_end(LirC *c, uint32_t source) {
-    if (!c->state_status) {
-        c_format(c, ", UINT32_C(%" PRIu32 "))) {\n", source);
-        c_leave_pending(c, "        ");
-        c_text(c, "    }\n");
-        return;
-    }
-    c->state_jumped = true;
-    c_format(c, ", UINT32_C(%" PRIu32 ")))) goto xrl_state_failed%" PRIu32 ";\n", source, c->state_status);
+    c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
 }
 /* Reports a State member read before its initializer ran. */
 static void c_state_uninitialized(LirC *c, uint32_t source) {
-    if (!c->state_status) {
-        c_format(c, "        { (void)xrt_fail_typed(xrt_exec_current(), UINT32_C(%u), UINT32_C(%" PRIu32 "));\n",
-            (unsigned)XR_ERR_MOD_UNINITIALIZED, source);
-        c_leave_pending(c, "          ");
-        c_text(c, "        }\n");
-        return;
-    }
-    c->state_jumped = true;
-    c_format(c, "        { v%" PRIu32 " = (uint8_t)xrt_fail_typed(xrt_exec_current(), UINT32_C(%u), UINT32_C(%"
-        PRIu32 ")); goto xrl_state_failed%" PRIu32 "; }\n", c->state_status, (unsigned)XR_ERR_MOD_UNINITIALIZED,
-        source, c->state_status);
+    c_format(c, "        xrt_fatal_typed(xrt_exec_current(), UINT32_C(%u), UINT32_C(%" PRIu32 "));\n",
+        (unsigned)XR_ERR_MOD_UNINITIALIZED, source);
 }
 
 static void c_state_check_value(LirC *, uint32_t, uint32_t);
@@ -196,25 +177,8 @@ static void c_state_access(LirC *c, const XrLirInstructionView *v, uint32_t sour
     }
 }
 
-static void c_state_operation(LirC *c, const XrLirInstructionView *v, uint32_t source, uint32_t group);
-static void c_state_begin(LirC *c, uint32_t status) {
-    XR_CHECK(!c->state_jumped, "a previous State jump reached its failure transfer");
-    c->state_status = status;
-    if (status) c_format(c, "    v%" PRIu32 " = 0;\n", status);
-}
-static void c_state_end(LirC *c) {
-    c->state_status = 0;
-}
-/* A State operation with a failure edge (see xr_lir_internal_status_point)
- * writes its status: zero, or the failure it records before it jumps past
- * the rest of the operation. A scope's member reports to its group. */
 static void c_state_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     uint32_t group = c_current_group(c);
-    c_state_begin(c, group || !xr_lir_internal_status_point(v->op) ? 0 : c_failure_status(c));
-    c_state_operation(c, v, source, group);
-    c_state_end(c);
-}
-static void c_state_operation(LirC *c, const XrLirInstructionView *v, uint32_t source, uint32_t group) {
     if (group && v->op == XR_LIR_STATE_REFERENCE) {
         c_format(c,"    if (!xrt_native_scope_status(v%u, xrt_module_access(",group);
         c_value(c,v->operands[0]);

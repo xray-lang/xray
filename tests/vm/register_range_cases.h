@@ -15,15 +15,12 @@ static void test_raw_range_checks(void) {
     for (unsigned n = 0; n < sizeof(arguments) / sizeof(*arguments); ++n) {
         XrRbcExecution *execution = NULL;
         CHECK(xr_rbc_module_prepare(&module, 0, arguments[n], 3, locations, &execution) == XR_RBC_OK);
-        XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
-        CHECK(outcome);
-        if (n < 4) CHECK(xr_rbc_outcome_status(outcome) == XR_RBC_OK);
-        else {
-            XrXirValueStatus status = XR_XIR_VALUE_OK;
-            uint32_t source = 0;
-            const XrtLocationOwner *owned = NULL;
-            CHECK(xr_rbc_outcome_value_failure(outcome, &status, &source, &owned));
-            CHECK(status == XR_XIR_VALUE_BOUNDS && source == 1 && xrt_locations_get(owned, source)->line == 27);
+        XrRbcOutcome *outcome = NULL;
+        if (n < 4) {
+            outcome = xr_rbc_execution_run(execution);
+            CHECK(outcome && xr_rbc_outcome_status(outcome) == XR_RBC_OK);
+        } else {
+            VM_FATAL(xr_rbc_execution_run(execution), VM_VALUE_FAILURE(6, "range.xr:27:3-27:15"));
         }
         xr_rbc_execution_free(&execution); xr_rbc_outcome_free(&outcome);
     }

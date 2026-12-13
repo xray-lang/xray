@@ -56,7 +56,7 @@ XRAY_API XrtManagedHeader *xrt_native_tls_server_context(const XrtNativeTlsServe
     XRT_PROVEN(call, "a TLS server context names its call");
     XrtManagedStatus status = xrt_native_tls_context_result_binding(call->image, call->result_type, &binding);
     if (status == XRT_MANAGED_OK) status = xrt_net_tls_server_context(call, binding, &made);
-    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, source);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
     return made;
 }
 
@@ -227,7 +227,7 @@ XRAY_API XrtManagedHeader *xrt_native_net_tls_negotiated_protocol(const XrtValue
     XrtManagedHeader *made = NULL;
     XrtManagedStatus status = xrt_native_net_conn_plan(image, type, connection, &plan);
     if (status == XRT_MANAGED_OK) status = xrt_net_tls_protocol(connection, plan, &made);
-    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, source);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
     return made;
 }
 

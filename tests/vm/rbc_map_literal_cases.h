@@ -81,15 +81,9 @@ static void receiving_map_message_lifetime(void) {
     XrRbcExecution *execution=NULL;
     CHECK(xr_rbc_program_prepare(program,NULL,0,&execution)==XR_RBC_OK);
     xr_rbc_program_destroy(program);
-    XrRbcOutcome *outcome=xr_rbc_execution_run(execution);
-    CHECK(outcome && xr_rbc_outcome_status(outcome)==XR_RBC_MESSAGE_PANIC);
+    VM_FATAL(xr_rbc_execution_run(execution),
+        "[Uncaught Panic] E0434: duplicate key \"x\" in Map literal (entries at owned-map.xr:3:12 and owned-map.xr:5:16)\n");
     xr_rbc_execution_free(&execution);
-    uint32_t code=0,source=UINT32_MAX; const char *bytes=NULL; size_t length=0;
-    const XrtLocationOwner *locations=NULL;
-    static const char expected[]="duplicate key \"x\" in Map literal (entries at owned-map.xr:3:12 and owned-map.xr:5:16)";
-    CHECK(xr_rbc_outcome_message_panic(outcome,&code,&bytes,&length,&source,&locations));
-    CHECK(code==434 && source==0 && length==sizeof(expected)-1 && !memcmp(bytes,expected,length));
-    CHECK(!xr_rbc_outcome_message_panic(outcome,NULL,&bytes,&length,&source,&locations));
-    xr_rbc_outcome_free(&outcome); xr_rbc_outcome_free(&outcome); CHECK(!compiler_live_allocations);
+    CHECK(!compiler_live_allocations);
 }
 #endif // RBC_MAP_LITERAL_CASES_H

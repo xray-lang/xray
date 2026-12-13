@@ -7,6 +7,8 @@
  * Moves between ordinary locals do not enter these counters.
  */
 #include "xray_native_task.h"
+#include "xray_native_string_value.h"
+#include <string.h>
 #include "xray_native_values.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,6 +18,11 @@ static size_t frame_size;
 static XrtManagedHeader *spilled;
 static unsigned allocations, frees, spills, restores, drops;
 static bool wrong_owner;
+#ifdef XR_TASK_EXPECT_UNWIND
+static bool cancel_pending;
+static XrtTaskHandle pending_task;
+static unsigned unwinds;
+#endif
 
 static XrtManagedStatus probe_allocate(size_t size, void **empty) {
     XrtManagedStatus status = xrt_native_task_frame_allocate_checked(size, empty);
@@ -30,6 +37,12 @@ static void probe_free(void *frame) {
     ++frees;
     frame_size = 0;
     xrt_native_task_frame_free(frame);
+#ifdef XR_TASK_EXPECT_UNWIND
+    if (!cancel_pending || wrong_owner || allocations != 1 || frees != 1 ||
+        spills != 1 || restores != 1 || drops != 1 || unwinds != 1) _Exit(93);
+    fputs("cancelled owner released\n", stderr);
+    fflush(stderr);
+#endif
 }
 static bool in_frame(XrtManagedHeader **owner) {
     uintptr_t address = (uintptr_t)owner;
@@ -56,6 +69,51 @@ static void probe_drop(XrtManagedHeader *owner) {
     xrt_managed_drop(owner);
 }
 
+#ifdef XR_TASK_EXPECT_UNWIND
+/* The suspended continuation must contain exactly the String transferred
+ * out of the ordinary Frame. Do not assume a generated field name. */
+static void check_parked(void) {
+    if (wrong_owner || allocations != 1 || frees || spills != 1 || restores || drops ||
+        !spilled || !pending_task || !frame_base) _Exit(93);
+    const XrtStringBacking *text = (const XrtStringBacking *)spilled;
+    static const char expected[] = "must release";
+    if (text->length != sizeof(expected) - 1 || memcmp(text->bytes, expected, sizeof(expected) - 1)) _Exit(93);
+    unsigned found = 0;
+    for (size_t offset = 0; offset + sizeof(spilled) <= frame_size; offset += _Alignof(XrtManagedHeader *))
+        if (!memcmp((const unsigned char *)frame_base + offset, &spilled, sizeof(spilled))) ++found;
+    if (found != 1) _Exit(93);
+}
+
+static XrtTaskResult probe_drive(XrtTaskStep step, uint32_t source) {
+    if (pending_task || (uintptr_t)step.frame != frame_base) _Exit(93);
+    pending_task = step.wait_for;
+    check_parked();
+    if (cancel_pending) xrt_native_task_cancel(pending_task, source);
+    return xrt_native_task_drive_step(step, source);
+}
+
+static void probe_arithmetic(XrtExec *exec, uint32_t code, uint32_t source) {
+    if (cancel_pending || code != 420 || !source) _Exit(93);
+    check_parked();
+    fputs("fatal owner parked\n", stderr);
+    fflush(stderr);
+    xrt_fatal_arithmetic(exec, code, source);
+}
+
+static void probe_clear(XrtManagedHeader **home) {
+    if (spilled && *home == spilled) ++drops;
+    xrt_managed_home_clear(home);
+}
+static void probe_unwind(XrtTaskHandle task, uint32_t source) {
+    if (!cancel_pending || task != pending_task || !source) _Exit(93);
+    ++unwinds;
+    xrt_native_task_unwind_release(task, source);
+}
+#define xrt_native_task_drive_step probe_drive
+#define xrt_fatal_arithmetic probe_arithmetic
+#define xrt_managed_home_clear probe_clear
+#define xrt_native_task_unwind_release probe_unwind
+#endif
 #define xrt_native_task_frame_allocate_checked probe_allocate
 #define xrt_native_task_frame_free probe_free
 #define xrt_managed_home_take probe_home_take
@@ -64,19 +122,26 @@ static void probe_drop(XrtManagedHeader *owner) {
 #include "task_program.inc"
 #undef main
 
+#ifndef XR_TASK_EXPECT_UNWIND
 static void check_counters(void) {
-#ifdef XR_TASK_EXPECT_UNWIND
-    bool good = spills == 1 && restores == 0 && drops == 1;
-#else
     bool good = spills == 2 && restores == 2 && drops == 0;
-#endif
     if (good && allocations == 1 && frees == 1 && !wrong_owner) return;
     fprintf(stderr, "frames=%u frees=%u spills=%u restores=%u drops=%u wrong_owner=%d\n",
         allocations, frees, spills, restores, drops, wrong_owner);
     _Exit(93);
 }
+#endif
 
 int main(int argc, char **argv) {
-    if (atexit(check_counters)) return 92;
+#ifdef XR_TASK_EXPECT_UNWIND
+    if (argc == 2 && !strcmp(argv[1], "--cancel")) {
+        cancel_pending = true;
+        argv[--argc] = NULL;
+    }
     return task_program_main(argc, argv);
+#else
+    int result = task_program_main(argc, argv);
+    check_counters();
+    return result;
+#endif
 }

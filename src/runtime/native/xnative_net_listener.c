@@ -249,7 +249,7 @@ XR_FUNC XrtManagedStatus xrt_listener_open(XrtBoundClass binding, XrtListenerOpt
         if (cancellation.kind == XRT_TASK_CANCELLED)
             (void)xrt_native_task_result_status(cancellation, source);
         else
-            (void)xrt_fail_status(xrt_exec_current(), XR_XIR_VALUE_CANCELLED, source);
+            (void)xrt_fail_cancel(xrt_exec_current(), source);
     }
     return status;
 }

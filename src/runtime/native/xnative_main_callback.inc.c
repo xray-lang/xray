@@ -106,7 +106,7 @@ XRAY_API bool xrt_main_callback_run(const char *name, XrtSynchronousRoot body, v
         main_callback_abort(name, " has no reentrant main-domain caller\n");
     bool completed = false;
     if (!pending->pending && (!host || (!host->failure.pending && !s->core->failed &&
-        !s->unobserved && s->fault == XRT_MANAGED_OK)))
+        s->fault == XRT_MANAGED_OK)))
         completed = main_callback_body(s, pending, body, context);
     if (acquired) main_callback_release(s);
     return completed;

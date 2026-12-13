@@ -7,7 +7,9 @@
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_task_record.h"
-#include "shared/xerror_codes.h"
+#include "../vm/vm_death.h"
+#define CHANNEL_CLOSED "[Uncaught Panic] E0702: cannot send on a closed channel\n"
+#define WAIT_OOM VM_VALUE_FAILURE(3,"wait.xr:1:1")
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -106,16 +108,11 @@ static void allocate_frame(void *context) {
     Attempt *a = context;
     (void)xrt_native_channel_i64_spill(sizeof(Frame), &a->wait, 1);
 }
-static void expect_failure(XrtSynchronousRoot run, Attempt *a, bool panic, XrXirValueStatus status) {
+static void expect_cancel(XrtSynchronousRoot run, Attempt *a) {
     XrtExecutionFailure failure = {0};
     CHECK(!xrt_execution_task_guard(run, a, &failure));
-    if (panic) {
-        CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == XR_ERR_CORO_CHANNEL_CLOSED);
-        CHECK(failure.detail.panic.source_id == 1);
-    } else {
-        CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == status);
-        CHECK(failure.detail.value.source_id == 1);
-    }
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED &&
+        failure.detail.value.source_id == 1);
     CHECK(!a->wait.ready && !a->wait.operation);
     xrt_execution_failure_drop(&failure);
 }
@@ -138,7 +135,7 @@ static void terminal_cases(Fixture *f) {
     OK(xrt_channel_close(f->pair.sender));
     r = xrt_native_channel_i64_finish_status(&a.wait, 1); CHECK(r.tag == 3 && !r.value);
     r = xrt_native_channel_i64_recv_begin_status(tasks, f->pair.receiver, &a.wait, 1); CHECK(r.tag == 3 && !a.wait.ready);
-    expect_failure(start_send, &a, true, XR_XIR_VALUE_OK);
+    VM_FATAL(start_send(&a), CHANNEL_CLOSED);
     drop_pair(f);
     new_pair(f, 0);
     start_send(&a);
@@ -150,18 +147,20 @@ static void terminal_cases(Fixture *f) {
     drop_pair(f);
     new_pair(f, 0); start_send(&a); CHECK(a.wait.ready);
     OK(xrt_channel_close(f->pair.sender));
-    expect_failure(finish_wait, &a, true, XR_XIR_VALUE_OK);
+    VM_FATAL(finish_wait(&a), CHANNEL_CLOSED);
+    xrt_native_channel_i64_wait_drop(&a.wait);
+    CHECK(!a.wait.operation && !a.wait.ready);
     drop_pair(f);
     new_pair(f, 0); start_send(&a); CHECK(a.wait.ready);
     xrt_managed_drop(f->pair.receiver); f->pair.receiver = NULL;
-    expect_failure(finish_wait, &a, false, XR_XIR_VALUE_CANCELLED);
-    expect_failure(start_send, &a, false, XR_XIR_VALUE_CANCELLED);
+    expect_cancel(finish_wait, &a);
+    expect_cancel(start_send, &a);
     drop_pair(f);
     new_pair(f, 0);
     (void)xrt_native_channel_i64_recv_begin_status(tasks, f->pair.receiver, &a.wait, 1);
     CHECK(a.wait.ready && xrt_channel_wait_cancel(a.wait.operation));
     CHECK(!xrt_channel_wait_cancel(a.wait.operation));
-    expect_failure(finish_wait, &a, false, XR_XIR_VALUE_CANCELLED);
+    expect_cancel(finish_wait, &a);
     CHECK(xrt_native_channel_i64_try_send(f->pair.sender, 9, 1) == 1);
     drop_pair(f);
 }
@@ -183,10 +182,8 @@ static void dropped_and_rollback(Fixture *f) {
     XrtBillingStats before = xrt_billing_owner_stats(owner);
     XrtExecutionFailure failure = {0};
     xrt_billing_owner_fail_after(owner, 0);
-    CHECK(!xrt_execution_task_guard(start_send, &a, &failure));
+    VM_FATAL(xrt_execution_task_guard(start_send, &a, &failure), WAIT_OOM);
     xrt_billing_owner_fail_after(owner, SIZE_MAX);
-    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
-    xrt_execution_failure_drop(&failure);
     CHECK(!a.wait.ready && !a.wait.operation && !s->root_held);
     check_usage(owner, before);
     int64_t number = 0;
@@ -217,12 +214,39 @@ static void dropped_and_rollback(Fixture *f) {
     before = xrt_billing_owner_stats(owner);
     start_send(&a); CHECK(a.wait.ready);
     xrt_billing_owner_fail_after(owner, 0);
-    expect_failure(allocate_frame, &a, false, XR_XIR_VALUE_OOM);
+    VM_FATAL(xrt_execution_task_guard(allocate_frame, &a, &failure), WAIT_OOM);
+    xrt_native_channel_i64_wait_drop(&a.wait);
+    CHECK(!a.wait.ready && !a.wait.operation);
     xrt_billing_owner_fail_after(owner, SIZE_MAX);
     check_usage(owner, before);
     CHECK(xrt_native_channel_i64_try_recv(f->pair.receiver, &number, 1) == 1);
     drop_pair(f);
 }
+
+/* The successful operation counts the allocations actually needed in
+ * this fixture. Replay every smaller budget from the same initial state. */
+#define CHECK_ALLOCATION_SITES(owner, limit, operation) do { \
+    size_t attempts_ = (limit); \
+    if (!vm_death_name) { \
+        xrt_billing_owner_fail_after(owner, (limit) - 1); \
+        (void)(operation); \
+        attempts_ = (limit) - 1 - xrt_billing_owner_stats(owner).fail_after; \
+        xrt_billing_owner_fail_after(owner, SIZE_MAX); \
+        CHECK(attempts_ && attempts_ < (limit)); \
+    } \
+    for (unsigned n_ = 0; n_ < attempts_; ++n_) { \
+        if (vm_death_enter(__func__, __LINE__, n_ + 1, "-", WAIT_OOM)) { \
+            xrt_billing_owner_fail_after(owner, n_); \
+            (void)(operation); \
+            exit(2); \
+        } \
+    } \
+    if (vm_death_name) { \
+        xrt_billing_owner_fail_after(owner, (limit) - 1); \
+        (void)(operation); \
+        xrt_billing_owner_fail_after(owner, SIZE_MAX); \
+    } \
+} while (0)
 typedef struct SelectAttempt {
     XrtChannelI64Select token;
     XrtChannelI64SelectArm arms[9];
@@ -265,32 +289,21 @@ static void facade_select_cases(Fixture *f) {
     for (uint32_t i = 1; i < a.count; ++i) a.arms[i] = a.arms[0];
     XrtBillingOwner *owner = f->scheduler->billing;
     XrtBillingStats before = xrt_billing_owner_stats(owner);
-    bool succeeded = false;
-    for (size_t n = 0; n < 128 && !succeeded; ++n) {
-        XrtExecutionFailure failure = {0};
-        xrt_billing_owner_fail_after(owner, n);
-        succeeded = xrt_execution_task_guard(start_select, &a, &failure);
-        xrt_billing_owner_fail_after(owner, SIZE_MAX);
-        if (succeeded) {
-            CHECK(a.token.ready && a.token.deadline);
-            xrt_billing_owner_fail_after(owner, 0);
-            CHECK(!xrt_execution_task_guard(spill_select, &a, &failure));
-            xrt_billing_owner_fail_after(owner, SIZE_MAX);
-        }
-        CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
-        xrt_execution_failure_drop(&failure);
-        CHECK(!a.token.selection && !a.token.ready && !xrt_sched_timer_pending(f->scheduler));
-        CHECK(xrt_native_channel_i64_try_send(f->pair.sender, 1, 1) == 1);
-        check_usage(owner, before);
-    }
-    CHECK(succeeded);
+    XrtExecutionFailure failure = {0};
+    CHECK_ALLOCATION_SITES(owner, 128, start_select(&a));
+    CHECK(a.token.ready && a.token.deadline);
+    xrt_billing_owner_fail_after(owner, 0);
+    VM_FATAL(xrt_execution_task_guard(spill_select, &a, &failure), WAIT_OOM);
+    xrt_native_channel_i64_select_drop(&a.token);
+    xrt_billing_owner_fail_after(owner, SIZE_MAX);
+    CHECK(!a.token.selection && !a.token.ready && !xrt_sched_timer_pending(f->scheduler));
+    CHECK(xrt_native_channel_i64_try_send(f->pair.sender, 1, 1) == 1);
+    check_usage(owner, before);
     OK(xrt_channel_close(f->pair.sender));
     a.count = 1;
     a.fallback = XRT_SELECT_I64_WAIT;
-    XrtExecutionFailure failure = {0};
-    CHECK(!xrt_execution_task_guard(start_select, &a, &failure));
-    CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == XR_ERR_CORO_DEADLOCK);
-    xrt_execution_failure_drop(&failure);
+    VM_FATAL(xrt_execution_task_guard(start_select, &a, &failure),
+        "[Uncaught Panic] E0701: no select arm can become ready\n");
     a.arms[0].kind = XRT_SELECT_I64_CLOSED;
     r = xrt_native_channel_i64_select_begin_status(a.arms, 1, a.fallback, 0, &a.token, 1);
     CHECK(!r.arm && !r.received && !a.token.selection);
@@ -310,19 +323,8 @@ static void worker_argument_cases(Fixture *f) {
     XrtBillingOwner *owner = f->scheduler->billing;
     XrtBillingStats before = xrt_billing_owner_stats(owner);
     PairSpawn attempt = {.borrowed={.endpoint=f->pair.sender, .scalar=INT64_MIN}};
-    for (size_t n = 0; n < 8 && !attempt.child; ++n) {
-        XrtExecutionFailure failure = {0};
-        xrt_billing_owner_fail_after(owner, n);
-        attempt.child = xrt_native_task_spawn_endpoint_i64_status(send_pair_value, &attempt.borrowed, 1);
-        xrt_billing_owner_fail_after(owner, SIZE_MAX);
-        if (!attempt.child) {
-            CHECK(xrt_exec_current()->status == XRT_STATUS_FATAL);
-            xrt_exec_take(xrt_exec_current(), &failure);
-            CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
-            xrt_execution_failure_drop(&failure);
-            check_usage(owner, before);
-        }
-    }
+    CHECK_ALLOCATION_SITES(owner, 8,
+        attempt.child = xrt_native_task_spawn_endpoint_i64_status(send_pair_value, &attempt.borrowed, 1));
     CHECK(attempt.child);
     attempt.borrowed = (XrtTaskEndpointI64Args){0};
     xrt_managed_drop(f->pair.sender);
@@ -361,21 +363,10 @@ static void mixed_worker_arguments(Fixture *f) {
         {.kind=XRT_TASK_ARGUMENT_I64,.as.scalar=INT64_MAX}}};
     XrtBillingOwner *billing = f->scheduler->billing;
     XrtBillingStats before = xrt_billing_owner_stats(billing);
-    XrtExecutionFailure failure = {0};
-    for (size_t n = 0; n < 8 && !attempt.child; ++n) {
-        xrt_billing_owner_fail_after(billing,n);
-        attempt.child = xrt_native_task_spawn_arguments_status(run_mixed,attempt.arguments,5,1,NULL,0);
-        xrt_billing_owner_fail_after(billing,SIZE_MAX);
-        if (!attempt.child) {
-            CHECK(xrt_exec_current()->status == XRT_STATUS_FATAL);
-            xrt_exec_take(xrt_exec_current(), &failure);
-            CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
-            xrt_execution_failure_drop(&failure);
-            CHECK(xr_signed_rc_read(&f->pair.sender->references) == 1);
-            CHECK(xr_signed_rc_read(&f->pair.receiver->references) == 1);
-            check_usage(billing,before);
-        }
-    }
+    CHECK(xr_signed_rc_read(&f->pair.sender->references) == 1);
+    CHECK(xr_signed_rc_read(&f->pair.receiver->references) == 1);
+    CHECK_ALLOCATION_SITES(billing, 8,
+        attempt.child = xrt_native_task_spawn_arguments_status(run_mixed,attempt.arguments,5,1,NULL,0));
     CHECK(attempt.child && xr_signed_rc_read(&f->pair.sender->references) == 3);
     CHECK(xr_signed_rc_read(&f->pair.receiver->references) == 2);
     for (unsigned i = 0; i < 5; ++i) attempt.arguments[i] = (XrtTaskArgument){0};
@@ -393,12 +384,14 @@ static void execution_cases(void *context) {
     rendezvous(f, false); rendezvous(f, true);
     terminal_cases(f); dropped_and_rollback(f); facade_select_cases(f); worker_argument_cases(f); mixed_worker_arguments(f);
 }
-void channel_i64_suspend_cases(const XrtChannelTypes *types, XrtValuePlan *element) {
+void channel_i64_suspend_cases(const XrtChannelTypes *types, XrtValuePlan *element, int argc, char **argv) {
+    if (vm_death_child(argc,argv) && !strcmp(vm_death_name,"guarded_string_clock_failure")) return;
     Fixture fixture = {.types=types, .element=element};
     XrtSourceLocation loc = {.path="wait.xr", .path_length=7, .line=1, .column=1};
     XrtLocationOwner *locations = NULL;
     CHECK(xrt_locations_create(&loc, 1, &locations) == XRT_LOCATION_OK);
     XrtExecutionFailure failure = {0};
     CHECK(xrt_run_embedded(locations, &failure, execution_cases, &fixture) == XRT_EXECUTION_COMPLETED);
+    CHECK(!vm_death_name);
     xrt_locations_release(locations);
 }

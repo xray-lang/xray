@@ -172,15 +172,12 @@ static size_t print_short_line(char *line, const XrtPrintPiece *pieces, uint32_t
     return length;
 }
 
-XRAY_API bool xrt_print_line(const XrtPrintPiece *pieces, uint32_t count, uint32_t source_location_id) {
+XRAY_API void xrt_print_line(const XrtPrintPiece *pieces, uint32_t count, uint32_t source_location_id) {
     XR_CHECK(pieces || !count, "a printed line names its pieces");
     for (uint32_t i = 0; i < count; ++i)
         XR_CHECK(pieces[i].bytes || !pieces[i].length, "a nonempty print piece has bytes");
     XrtStdoutBinding binding = stdout_binding;
-    if (binding.guard) {
-        binding.guard(binding.context, true);
-        if (xrt_exec_boundary()->status != XRT_STATUS_OK) return true;
-    }
+    if (binding.guard) binding.guard(binding.context, true);
     xr_mutex_lock(&print_lock);
     /* Flush preceding CRT output before bypassing newline translation. */
     XrtIoResult result = xrt_io_flush_stdout();
@@ -206,14 +203,8 @@ XRAY_API bool xrt_print_line(const XrtPrintPiece *pieces, uint32_t count, uint32
         }
     }
     xr_mutex_unlock(&print_lock);
-    if (binding.guard) {
-        binding.guard(binding.context, false);
-        if (xrt_exec_boundary()->status != XRT_STATUS_OK) return true;
-    }
-    /* An output failure is fatal; outside a process the program owns it
-     * ends the execution. */
-    if (result.failed) (void)xrt_fail_output(xrt_exec_current(), result, operation, source_location_id);
-    return result.failed;
+    if (binding.guard) binding.guard(binding.context, false);
+    if (result.failed) xrt_fatal_output(xrt_exec_current(), result, operation, source_location_id);
 }
 
 XRAY_API size_t xrt_print_text_i64(char *out, int64_t value) {

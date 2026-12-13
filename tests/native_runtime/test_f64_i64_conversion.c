@@ -11,6 +11,7 @@
 #include "lir/xlir_verify.h"
 #include "runtime/native/xnative_execution.h"
 #include "vm/register/xrbc_lir.h"
+#include "../vm/vm_death.h"
 #include <fenv.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -87,42 +88,51 @@ static XrRbcProgram *conversion_program(XrLirOp op, bool unused) {
     OK(xr_lir_module_finish(module,NULL)); OK(xr_lir_verify(module,NULL));
     XrRbcProgram *program=NULL; XrRbcCompileDiagnostic diagnostic={0};
     CHECK(xr_rbc_compile(module,function,&program,&diagnostic)==XR_RBC_COMPILE_OK && program);
-    xr_lir_module_destroy(module); return program;
+    xr_lir_module_destroy(module);
+    if (!to_float) {
+        const XrtSourceLocation *location=xrt_locations_get(xr_rbc_program_locations(program),1);
+        CHECK(location && location->line==7 && location->column==9 && location->path_length==10);
+        CHECK(!memcmp(location->path,"convert.xr",10));
+    }
+    return program;
 }
 static void rbc_result(XrRbcProgram *program,uint64_t input,uint64_t expected,bool range) {
     XrRbcExecution *execution=NULL;
     CHECK(xr_rbc_program_prepare(program,&input,1,&execution)==XR_RBC_OK && execution);
+    if (range) {
+        VM_FATAL(xr_rbc_execution_run(execution), VM_OUT_OF_RANGE);
+        xr_rbc_execution_free(&execution); CHECK(!execution);
+        return;
+    }
     XrRbcOutcome *outcome=xr_rbc_execution_run(execution); CHECK(outcome);
     xr_rbc_execution_free(&execution); CHECK(!execution);
     uint64_t bits=UINT64_C(0x123456789abcdef0);
-    if (range) {
-        CHECK(xr_rbc_outcome_status(outcome)==XR_RBC_TYPED_PANIC);
-        XrtArithmeticPanic facts={0}; const XrtLocationOwner *locations=NULL;
-        CHECK(xr_rbc_outcome_arithmetic_panic(outcome,&facts,&locations));
-        CHECK(facts.code==422 && facts.source_id==1 && locations);
-        const XrtSourceLocation *location=xrt_locations_get(locations,1);
-        CHECK(location && location->line==7 && location->column==9 && location->path_length==10);
-        CHECK(!memcmp(location->path,"convert.xr",10));
-        CHECK(!xr_rbc_outcome_bits(outcome,&bits) && bits==UINT64_C(0x123456789abcdef0));
-    } else CHECK(xr_rbc_outcome_status(outcome)==XR_RBC_OK && xr_rbc_outcome_bits(outcome,&bits) && bits==expected);
+    CHECK(xr_rbc_outcome_status(outcome)==XR_RBC_OK && xr_rbc_outcome_bits(outcome,&bits) && bits==expected);
     xr_rbc_outcome_free(&outcome); CHECK(!outcome);
 }
 typedef struct NativeInteger { uint64_t input; int64_t output; bool after; } NativeInteger;
+static void native_range_fatal(void *data, const XrtExecutionFailure *failure) {
+    const NativeInteger *context=data;
+    CHECK(failure && failure->kind==XRT_FAILURE_TYPED_PANIC);
+    CHECK(failure->detail.panic.code==422 && failure->detail.panic.source_id==1);
+    CHECK(!context->after && context->output==INT64_C(123456789));
+}
 static void native_integer(void *data) {
+    xrt_execution_observe_fatal(native_range_fatal, data);
     NativeInteger *context=data;
-    if (xrt_f64_to_i64(xrt_exec_current(), context->input, 1, &context->output) != XRT_STATUS_OK) return;
+    context->output = xrt_f64_to_i64(xrt_exec_current(), context->input, 1);
     context->after=true;
 }
 static void native_result(XrtLocationOwner *locations,uint64_t input,uint64_t expected,bool range) {
     NativeInteger context={input,INT64_C(123456789),false};
     XrtExecutionFailure failure; memset(&failure,0xa5,sizeof(failure));
     unsigned char original[sizeof(failure)]; memcpy(original,&failure,sizeof(failure));
-    XrtExecutionStatus status=xrt_run_embedded(locations,&failure,native_integer,&context);
     if (range) {
-        CHECK(status==XRT_EXECUTION_FAILURE && failure.kind==XRT_FAILURE_TYPED_PANIC);
-        CHECK(failure.detail.panic.code==422 && failure.detail.panic.source_id==1);
-        CHECK(!context.after && context.output==INT64_C(123456789));
-    } else CHECK(status==XRT_EXECUTION_COMPLETED && context.after &&
+        VM_FATAL(xrt_run_embedded(locations,&failure,native_integer,&context), VM_OUT_OF_RANGE);
+        return;
+    }
+    XrtExecutionStatus status=xrt_run_embedded(locations,&failure,native_integer,&context);
+    CHECK(status==XRT_EXECUTION_COMPLETED && context.after &&
         (uint64_t)context.output==expected && !memcmp(&failure,original,sizeof(failure)));
 }
 static void environment_cases(XrtLocationOwner *locations) {
@@ -291,23 +301,21 @@ static void retired_failure(void) {
     XrRbcProgram *program=conversion_program(XR_LIR_FTOI,false);
     uint64_t input=UINT64_C(0xfff0000000000001); XrRbcExecution *execution=NULL;
     CHECK(xr_rbc_program_prepare(program,&input,1,&execution)==XR_RBC_OK && execution);
-    XrRbcOutcome *outcome=xr_rbc_execution_run(execution);
-    xr_rbc_execution_free(&execution); xr_rbc_program_destroy(program);
-    CHECK(outcome && xr_rbc_outcome_status(outcome)==XR_RBC_TYPED_PANIC);
-    XrtArithmeticPanic facts={0}; const XrtLocationOwner *locations=NULL;
-    CHECK(xr_rbc_outcome_arithmetic_panic(outcome,&facts,&locations) && facts.code==422 && facts.source_id==1);
-    const XrtSourceLocation *location=xrt_locations_get(locations,1);
-    CHECK(location && location->line==7 && location->column==9 && !memcmp(location->path,"convert.xr",10));
-    xr_rbc_outcome_free(&outcome); CHECK(!outcome);
+    xr_rbc_program_destroy(program);
+    VM_FATAL(xr_rbc_execution_run(execution), VM_OUT_OF_RANGE);
+    xr_rbc_execution_free(&execution); CHECK(!execution);
 }
 int main(int argc,char **argv) {
     if(argc==3 && !strcmp(argv[1],"--pure-c")) {pure_integer_c(argv[2]);return 0;}
-    CHECK(argc==1);
+    bool child=vm_death_child(argc,argv);
+    CHECK(child || argc==1);
     XrtSourceLocation location={"convert.xr",10,7,9,7,19}; XrtLocationOwner *locations=NULL;
     CHECK(xrt_locations_create(&location,1,&locations)==XRT_LOCATION_OK);
-    invalid_types(); raw_admission(locations); raw_initialization(locations);
+    invalid_types();
+    if (!child) { raw_admission(locations); raw_initialization(locations); }
     environment_cases(locations); retired_failure();
     xrt_locations_release(locations);
+    if (child) return 2;
     puts("49 signed64 conversions,11 original truncations and26 independent boundaries preserve native/RBC environments");
     return 0;
 }

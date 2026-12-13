@@ -22,7 +22,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
+#include "../vm/vm_death.h"
+#define FIXED_FAILURE(status) VM_VALUE_FAILURE(status, "fixed-values.xr:7:4-7:5")
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); abort(); } } while (0)
 #define OK(c) CHECK((c) == XRT_MANAGED_OK)
 #define BAD(c) CHECK((c) == XRT_MANAGED_ARGUMENT)
@@ -675,25 +676,22 @@ typedef struct ExecutionValues {
     XrtLocationOwner *locations;
     XrtValueRoot *owner;
     XrtManagedRoot *outer_root;
-    bool fail, nested;
+    bool fail, nested, fatal;
     size_t after;
 } ExecutionValues;
 
-static bool fixed_ok(XrtManagedStatus status) {
-    if (status == XRT_MANAGED_OK) return true;
-    (void)xrt_fail_managed(xrt_exec_current(), status, 1);
-    return false;
+static void require_managed(XrtManagedStatus status) {
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, 1);
 }
 
 static void fixed_execution_root(void *context) {
     ExecutionValues *call = context;
     XrtManagedRoot *root = xrt_native_managed_root(1);
-    /* A Root that cannot be prepared returns with its failure pending. */
-    if (!root) return;
+    CHECK(root);
     CHECK(root == xrt_native_managed_root(1) && call->owner->managed);
     CHECK(root != call->outer_root);
     XrtManagedFrame *parent = NULL, *child = NULL;
-    if (!fixed_ok(xrt_managed_frame_enter(root, 3, &parent))) return;
+    require_managed(xrt_managed_frame_enter(root, 3, &parent));
     XrtManagedHeader *value = make_value(call->fixture, 70);
     OK(xrt_managed_slot_adopt(parent, 0, &value)); CHECK(!value);
     XrtManagedHeader *original = xrt_native_string_create("fixed\0text", 10, 1);
@@ -722,14 +720,17 @@ static void fixed_execution_root(void *context) {
         CHECK(xrt_native_managed_root(1) == root);
     }
     if (call->fail) {
-        if (!fixed_ok(xrt_managed_frame_enter(root, 1, &child))) return;
+        require_managed(xrt_managed_frame_enter(root, 1, &child));
         XrtManagedHeader *child_value = make_value(call->fixture, 71), *parent_owner = NULL;
         OK(xrt_managed_slot_borrow(parent, 0, &parent_owner));
         CHECK(xrt_managed_retain(parent_owner)); ((Payload *)child_value)->child = parent_owner;
         OK(xrt_managed_slot_adopt(child, 0, &child_value));
         static const unsigned char invalid[] = {0xff};
-        XrtManagedHeader *rejected = xrt_native_string_create((const char *)invalid, sizeof(invalid), 1);
-        CHECK(!rejected && exec->status == XRT_STATUS_PANIC);
+        if (call->fatal) {
+            (void)xrt_native_string_create((const char *)invalid, sizeof(invalid), 1);
+            CHECK(false);
+        }
+        CHECK(xrt_fail_cancel(exec, 1) == XRT_STATUS_CANCEL);
         XrtManagedHeader *previous = NULL;
         OK(xrt_managed_slot_borrow(parent, 1, &previous));
         CHECK(previous == header);
@@ -740,7 +741,7 @@ static void fixed_execution_root(void *context) {
 
 static void explicit_managed_failure(void *context) {
     XrtManagedStatus *status = context;
-    (void)xrt_fail_managed(xrt_exec_current(), *status, 1);
+    xrt_fatal_managed(xrt_exec_current(), *status, 1);
 }
 
 static void fixed_scalar_root(void *context) {
@@ -781,8 +782,9 @@ static void fixed_cold_setup(void) {
     CHECK(xrt_billing_owner_retain(billing));
     xrt_billing_owner_close(billing);
     Fixture fixture; fixture_init(&fixture); call.fixture = &fixture; call.after = 0;
-    CHECK(xrt_run_embedded_owned(locations, &failure, fixed_execution_root, &call, &owner) == XRT_EXECUTION_FAILURE);
-    CHECK(!call.after && xrt_value_root_empty(&owner) && failure.detail.value.status == XR_XIR_VALUE_BAD_ARGUMENT);
+    VM_FATAL(xrt_run_embedded_owned(locations, &failure, fixed_execution_root, &call, &owner),
+        VM_VALUE_FAILURE(1,"cold-state.xr:1:1"));
+    CHECK(!call.after && xrt_value_root_drain(&owner) == XR_OS_IO_OK && xrt_value_root_empty(&owner));
     CHECK(xrt_billing_owner_stats(billing).blocks == 1);
     xrt_billing_owner_drop(billing); fixture_finish(&fixture);
     billing = NULL;
@@ -854,10 +856,12 @@ static void fixed_execution_boundary(void) {
     CHECK(call.after == 1 && xrt_value_root_empty(&owner));
     CHECK(fixture.audit.count == 1 && fixture.audit.events[0] == 70);
     same_storage(baseline, xrt_billing_owner_stats(fixture.billing));
-    call.after = 0; call.fail = true;
+    call.after = 0; call.fail = true; call.fatal = true;
+    VM_FATAL(xrt_run_embedded_owned(locations, &failure, fixed_execution_root, &call, &owner), FIXED_FAILURE(2));
+    call.fatal = false;
     CHECK(xrt_run_embedded_owned(locations, &failure, fixed_execution_root, &call, &owner) == XRT_EXECUTION_FAILURE);
     CHECK(!call.after && xrt_value_root_empty(&owner));
-    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_BAD_UTF8);
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED);
     CHECK(failure.detail.value.source_id == 1 && fixture.audit.count == 3);
     CHECK(fixture.audit.events[1] == 71 && fixture.audit.events[2] == 70);
     same_storage(baseline, xrt_billing_owner_stats(fixture.billing));
@@ -867,24 +871,35 @@ static void fixed_execution_boundary(void) {
     CHECK(fixture.audit.count == 5);
     same_storage(baseline, xrt_billing_owner_stats(fixture.billing));
     XrtManagedStatus status = XRT_MANAGED_OOM;
-    CHECK(xrt_run_embedded_owned(locations, &failure, explicit_managed_failure, &status, &owner) == XRT_EXECUTION_FAILURE);
-    CHECK(failure.detail.value.status == XR_XIR_VALUE_OOM && failure.detail.value.source_id == 1);
+    VM_FATAL(xrt_run_embedded_owned(locations, &failure, explicit_managed_failure, &status, &owner),
+        FIXED_FAILURE(3));
     CHECK(xrt_value_root_empty(&owner));
     owner.byte_limit = 1;
     call.after = 0;
-    CHECK(xrt_run_embedded_owned(locations, &failure, fixed_execution_root, &call, &owner) == XRT_EXECUTION_FAILURE);
-    CHECK(!call.after && xrt_value_root_empty(&owner) && owner.byte_limit == 1);
-    CHECK(failure.detail.value.status == XR_XIR_VALUE_MEMORY_LIMIT);
+    VM_FATAL(xrt_run_embedded_owned(locations, &failure, fixed_execution_root, &call, &owner), FIXED_FAILURE(8));
     call.nested = false;
     for (uint64_t limit = 64; limit <= 4096; limit *= 2) {
+        char budget[32];
+        snprintf(budget,sizeof(budget),"%u",(unsigned)limit);
+        if (!vm_death_name) {
+            VmDeathReport report;
+            vm_death_capture(__func__, "budget", budget, &report);
+            CHECK(!report.written);
+            if (report.status == 1) {
+                CHECK(report.length == sizeof(FIXED_FAILURE(8))-1 &&
+                    !memcmp(report.error,FIXED_FAILURE(8),report.length));
+            } else CHECK(!report.status && !report.length);
+            continue;
+        }
+        if (strcmp(vm_death_site, "budget") || strcmp(vm_death_argument,budget)) continue;
         owner.byte_limit = limit; call.after = 0;
         XrtExecutionStatus result = xrt_run_embedded_owned(locations, &failure, fixed_execution_root, &call, &owner);
         CHECK(xrt_value_root_empty(&owner) && owner.byte_limit == limit);
-        if (result == XRT_EXECUTION_FAILURE) {
-            CHECK(!call.after && failure.kind == XRT_FAILURE_VALUE);
-            CHECK(failure.detail.value.status == XR_XIR_VALUE_MEMORY_LIMIT);
-        } else CHECK(result == XRT_EXECUTION_COMPLETED && call.after == 1);
+        CHECK(result == XRT_EXECUTION_COMPLETED && call.after == 1);
         same_storage(baseline, xrt_billing_owner_stats(fixture.billing));
+        xrt_locations_release(locations);
+        fixture_finish(&fixture);
+        exit(0);
     }
     owner.byte_limit = 1; call.after = 0;
     CHECK(xrt_run_embedded_owned(locations, &failure, fixed_scalar_root, &call, &owner) == XRT_EXECUTION_COMPLETED);
@@ -1057,7 +1072,12 @@ static void stopped_frame_chains(void) {
     fixture_finish(&fixture);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    if (vm_death_child(argc,argv)) {
+        VM_REPLAY(fixed_execution_boundary());
+        VM_REPLAY(fixed_cold_setup());
+        return 2;
+    }
     aliases_and_return();
     independent_taken_owner();
     replacement_and_extent();

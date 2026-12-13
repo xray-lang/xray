@@ -112,10 +112,10 @@ XRAY_API int64_t xrt_native_net_stream_write_finish(XrtNativeStreamWriteWait *wa
             xrt_tls_write_task_finish(&request->task, &result) : XRT_MANAGED_ARGUMENT;
     }
     xrt_native_net_stream_write_drop(wait);
-    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, source);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
     else if (!xrt_native_task_result_status(result.cancellation, source)) {
         status = tls_io_status(result.outcome);
-        if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(xrt_exec_current(), status, source);
+        if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
     }
     return result.count || result.outcome == XR_OS_TLS_WRITTEN ? (int64_t)result.count : -1;
 }

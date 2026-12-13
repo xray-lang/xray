@@ -38,8 +38,8 @@
   },
   "second_cancel_during_unwind": {
     "exit": 1,
-    "stdout": "1\n2\n3\n4\n",
-    "stderr": "[Uncaught Cancellation] at {source}:44:5-44:5\n"
+    "stdout": "1\n2\n3\n4\n6\n",
+    "stderr": "[Uncaught Cancellation] at {source}:45:5-45:5\n"
   },
   "cancelled_dependency_in_normal_cleanup": {
     "exit": 1,

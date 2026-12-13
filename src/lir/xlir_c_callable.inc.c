@@ -240,27 +240,6 @@ static void c_callable_error_parameters(LirC *c, XrLirCallableType signature, bo
     c_format(c, ", %s *%s", c_type(c, signature.error_type), names ? "error" : "");
 }
 #include "xlir_c_callable_values.inc.c"
-static bool c_status_signature(LirC *c, uint32_t id);
-/* Marks the callable types a function value is called through with a
- * failure edge after the call: their values carry a status entry, which
- * takes the execution context and leaves a failure in its status. */
-static void c_status_callable_types(LirC *c) {
-    const XrLirModule *m = c->request->module;
-    for (uint32_t id = 1; id <= m->function_count && c_request_poll(c); ++id) {
-        const XrLirFunctionData *f = &m->functions[id - 1];
-        if (f->kind != XR_LIR_FUNCTION_DEFINITION || !f->recovered) continue;
-        for (uint32_t b = 0; b < f->block_count; ++b)
-            for (uint32_t i = 0; i + 1 < f->blocks[b].instruction_count; ++i) {
-                const XrLirInstructionView *v = &f->blocks[b].instructions[i].view;
-                if (v->op != XR_LIR_CALL_INDIRECT || f->blocks[b].instructions[i + 1].view.op != XR_LIR_FAIL_STATUS)
-                    continue;
-                XrLirType type = f->values[v->operands[0] - 1].type;
-                if (type < XR_LIR_TYPE_COUNT || type - XR_LIR_TYPE_COUNT >= c->constructed_count) continue;
-                c->constructed_types[type - XR_LIR_TYPE_COUNT].status_callable = true;
-                c->status_callables = true;
-            }
-    }
-}
 /* This entry returns a managed task result on completion as well as a full
  * continuation on suspension. Its sole string argument is borrowed on entry. */
 static bool c_string_step_signature(XrLirCallableType signature) {
@@ -281,7 +260,6 @@ static const char *c_callable_entry_result(LirC *c, XrLirCallableType signature,
 }
 static void c_callable_types(LirC *c) {
     if (!c->callables) return;
-    c_status_callable_types(c);
     /* Preserve the ordinary predicate ABI. The existing guard invokes its
      * signed-word entry synchronously and never keeps the adapter context. */
     if (c->guarded_predicate) {
@@ -334,24 +312,6 @@ static void c_callable_types(LirC *c) {
                 string_result ? ");\n" : ", XrlColdStep *);\n");
         }
         if (steps) c_text(c, "};\n");
-        bool statuses = false;
-        for (uint32_t t = 0; t < c->constructed_count; ++t) {
-            if (!c->constructed_types[t].status_callable) continue;
-            XrLirCallableType signature;
-            c_callable_type(c, XR_LIR_TYPE_COUNT + t, &signature);
-            bool owned = c_values_owned_type(c, signature.result);
-            if (signature.throws) {
-                c_error(c, XR_LIR_C_UNSUPPORTED, "function value status entry with a business error");
-                return;
-            }
-            if (!statuses) c_text(c, "union {\n");
-            statuses = true;
-            c_format(c, "    %s (*r%" PRIu32 ")(XrtExec *, uintptr_t", owned ? "void" : c_type(c, signature.result),
-                XR_LIR_TYPE_COUNT + t);
-            if (owned) c_format(c, ", XrlLandingValue_%" PRIu32, c_callable_result_type(c, signature));
-            c_callable_parameters(c, signature, false); c_text(c, ");\n");
-        }
-        if (statuses) c_text(c, "};\n");
         c_text(c, "} XrlFnEntry;\n");
     }
     for (uint32_t t = 0; t < c->constructed_count && c_request_poll(c); ++t) {
@@ -365,12 +325,10 @@ static void c_callable_types(LirC *c) {
             callable);
         c_format(c, "    void (*map)(uintptr_t, XrlLandingValue_%" PRIu32 ", int64_t) = ((const XrlFnEntry *)body->entry)->s%" PRIu32 ";\n"
             "    XrlLandingValue_%" PRIu32 " landing = {home.frame, home.first_owner, home.value};\n"
-            "    XrtExec *exec = xrt_exec_current();\n"
             "    (void)source;\n",
             type, callable, type);
         c_text(c, "    for (uint64_t index = begin; index < end; ++index) {\n"
             "        map(body->environment, landing, start + (int64_t)index);\n"
-            "        if (exec->status != XRT_STATUS_OK) return;\n"
             "        XrtManagedHeader *value = xrt_managed_home_take((XrtManagedHeader **)home.value);\n"
             "        memcpy(output + (size_t)index * sizeof(value), &value, sizeof(value));\n"
             "    }\n}\n");
@@ -589,8 +547,7 @@ static void c_callable_class_ready_thunk(LirC *c, uint32_t function, XrLirCallab
         "        const XrtInlineValueHome *home = out->landing->home;\n");
     c_format(c, "        landing = (XrlLandingValue_%u){home->frame, home->first_owner, home->value};\n", result_type);
     c_text(c, "    } else {\n"
-        "        if (!out->discard) { (void)xrt_fail_managed(xrt_exec_current(), XRT_MANAGED_ARGUMENT, 0);\n"
-        "            return (XrtTaskStep){.failed=true}; }\n"
+        "        if (!out->discard) xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_ARGUMENT, 0);\n"
         "        static const size_t owned[] = {");
     for (size_t i = 0; i < spec->owned_count && c_request_poll(c); ++i) {
         if (i) c_text(c, ", ");
@@ -600,14 +557,11 @@ static void c_callable_class_ready_thunk(LirC *c, uint32_t function, XrLirCallab
         ".payload_alignment=%zu, .owned_offsets=owned};\n", spec->owned_count, spec->size, spec->alignment);
     c_text(c, "        void *payload = NULL;\n"
         "        root = xrt_native_managed_root(0);\n"
-        "        if (!root) return (XrtTaskStep){.failed=true};\n"
         "        XrtManagedStatus status = xrt_managed_frame_enter_payload(root, &spec, &discard, &payload);\n"
-        "        if (status != XRT_MANAGED_OK) { (void)xrt_fail_managed(xrt_exec_current(), status, 0);\n"
-        "            return (XrtTaskStep){.failed=true}; }\n");
+        "        if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, 0);\n");
     c_format(c, "        landing = (XrlLandingValue_%u){discard, 0, payload};\n"
         "    }\n    xrl_thunk_%u(context, landing, a0);\n", result_type, function);
     c_text(c, "    if (discard && xrt_managed_frame_leave(root, discard) != XRT_MANAGED_OK) abort();\n"
-        "    if (xrt_exec_current()->status != XRT_STATUS_OK) return (XrtTaskStep){.failed=true};\n"
         "    out->ready = true;\n    return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE}};\n}\n");
 }
 
@@ -701,58 +655,9 @@ static void c_callable_entries(LirC *c) {
             if (signature.result == XR_LIR_UNIT) c_text(c, "    return XRL_STEP_READY(0);\n");
             c_text(c, "}\n");
         }
-        /* The status entry calls the body's status signature; a body
-         * without one cannot fail and is called through its thunk. */
-        XrLirType status_type = 0;
-        for (uint32_t t = 0; c->status_callables && t < c->constructed_count; ++t)
-            if (c->constructed_types[t].status_callable &&
-                xr_lir_callable_accepts(c->request->module, XR_LIR_TYPE_COUNT + t, closure.callable)) {
-                status_type = XR_LIR_TYPE_COUNT + t;
-                break;
-            }
-        if (status_type) {
-            const XrLirFunctionData *body = &c->request->module->functions[function.id - 1];
-            bool status = owned ? c_values_status(c, function.id) : c_status_signature(c, function.id);
-            if (!status && (body->kind != XR_LIR_FUNCTION_DEFINITION || body->may_fail)) {
-                c_error(c, XR_LIR_C_UNSUPPORTED, "function value status entry for a body without a status signature");
-                return;
-            }
-            c_format(c, "static %s xrl_status_thunk_%" PRIu32 "(XrtExec *exec, uintptr_t context",
-                owned ? "void" : c_type(c, signature.result), function.id);
-            if (owned) c_format(c, ", XrlLandingValue_%" PRIu32 " landing", c_callable_result_type(c, signature));
-            c_callable_parameters(c, signature, true);
-            c_text(c, ") {\n    (void)context; (void)exec;\n");
-            if (!status) {
-                c_format(c, "    %sxrl_thunk_%" PRIu32 "(context", void_result ? "" : "return ",
-                    function.id);
-                if (owned) c_text(c, ", landing");
-                for (uint32_t p = 0; p < signature.parameter_count; ++p) c_format(c, ", a%" PRIu32, p);
-                if (xr_lir_callable_invocation_source(&signature)) c_text(c, ", invocation_source");
-                c_text(c, ");\n}\n");
-            } else {
-                if (xr_lir_callable_invocation_source(&signature)) c_text(c, "    (void)invocation_source;\n");
-                if (closure.capture_count)
-                    c_format(c, "    const XrlFnEnv_%" PRIu32 " *env = (const void *)context;\n", function.id);
-                c_format(c, "    %sxrl_f%" PRIu32 "_s(exec", void_result ? "" : "return ",
-                    function.id);
-                if (owned) c_text(c, ", landing");
-                for (uint32_t p = 0; p < target.parameter_count; ++p) {
-                    c_text(c, ", ");
-                    if (p < closure.capture_count) {
-                        if (c_indirect_parameter(c, target.parameter_types[p])) c_text(c, "&");
-                        c_format(c, "env->c%" PRIu32, p);
-                    } else if (closure.state_capture && p + 1 == target.parameter_count) {
-                        if (closure.capture_count) c_format(c, "env->c%" PRIu32, closure.capture_count);
-                        else c_text(c, "(XrtModuleState *)context");
-                    } else c_format(c, "a%" PRIu32, p - closure.capture_count);
-                }
-                c_text(c, ");\n}\n");
-            }
-        }
         c_format(c,"static const XrlFnEntry xrl_entry_%" PRIu32 " = {.s%" PRIu32 "=xrl_thunk_%" PRIu32,
             function.id,closure.callable,function.id);
         if (step_type) c_format(c,", .k%" PRIu32 "=xrl_step_thunk_%" PRIu32, step_type, function.id);
-        if (status_type) c_format(c,", .r%" PRIu32 "=xrl_status_thunk_%" PRIu32, status_type, function.id);
         c_text(c,"};\n");
     }
 }
@@ -769,13 +674,9 @@ static void c_callable_declarations(LirC *c) {
         }
     }
 }
-static bool c_exec_form(LirC *c, uint32_t id);
 static void c_callable_entry(LirC *c, uint32_t value, bool step) {
-    /* A call with a failure edge takes the value's status entry. */
-    bool status = !step && c_failure_status(c);
     c_text(c,"((const XrlFnEntry *)"); c_value(c,value);
-    c_format(c,".entry)->%c%" PRIu32 "(",step ? 'k' : status ? 'r' : 's',c_value_type(c,value));
-    if (status) c_format(c, "%s, ", c_exec_form(c, c->function.id) ? "xrl_exec" : "xrt_exec_current()");
+    c_format(c,".entry)->%c%" PRIu32 "(",step ? 'k' : 's',c_value_type(c,value));
     c_value(c,value); c_text(c,".environment");
 }
 static void c_callable_landing(LirC *c, uint32_t destination) {
@@ -825,17 +726,13 @@ static void c_guarded_unit_release(LirC *c, const XrLirInstructionView *v, uint3
     if (v->result) c_text(c, cleanup.op == XR_LIR_CLEANUP_CLASS_READ_RELEASE ? ", true" : ", false");
 }
 
-static void c_state_begin(LirC *, uint32_t);
 static void c_state_uninitialized(LirC *, uint32_t);
-static void c_state_end(LirC *);
 static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (c_i64_ref_point(c,v)) {
         uint32_t reference = v->operands[0];
-        c_state_begin(c, c_failure_status(c));
         c_text(c,"    { XrlI64Ref ref = "); c_value(c,reference); c_text(c,";\n");
         c_text(c,"    if (ref.module && !xrt_module_reference_ready(ref.module))\n");
         c_state_uninitialized(c, source);
-        c_state_end(c);
         if (v->op == XR_LIR_CELL_READ) c_format(c,"    v%" PRIu32 " = *ref.address;\n",v->result);
         else {
             c_text(c,"    *ref.address = "); c_value(c,v->operands[1]); c_text(c,";\n");
@@ -913,7 +810,7 @@ static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint3
         c_text(c,"    "); if (v->result && !owned) { c_value(c,v->result); c_text(c," = "); }
         c_callable_invocation(c,v,source,false);
         c_text(c,");\n");
-        if (c->runtime && !c_failure_status(c)) c_status_leave(c, "    ");
+        if (c->runtime && !c_failure_status(c) && c_call_may_cancel(c, v)) c_status_leave(c, "    ");
     } else if (v->op == XR_LIR_FUNCTION_SCOPE_ENTER)
         c_format(c,"    v%" PRIu32 " = UINT32_C(%" PRIu32 ");\n",v->result,v->result);
     else if (v->op == XR_LIR_FUNCTION_WEAKEN || v->op == XR_LIR_FUNCTION_BIND ||
@@ -921,10 +818,6 @@ static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint3
         const XrLirHomeEvent *event = c_callable_event(c,v->result);
         if (!event) return;
         uint32_t value = v->operands[v->operand_count-1];
-        if (v->op == XR_LIR_FUNCTION_BIND && event->transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_COPY) {
-            uint32_t status = c_failure_status(c);
-            if (status) c_format(c, "    v%" PRIu32 " = 0;\n", status);
-        }
         if (event->transfer_mode == XR_LIR_OWNERSHIP_TRANSFER_COPY) {
             c_values_replace_begin(c,v->result,source); c_text(c,"&"); c_value(c,value); c_values_replace_end(c,source);
         } else if (event->transfer_mode == XR_LIR_OWNERSHIP_TRANSFER_MOVE) {

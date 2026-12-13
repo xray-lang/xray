@@ -209,7 +209,7 @@ static XrtManagedStatus rbc_value_string_binding_append(const XrRbcModule *modul
     return xrt_native_string_append_place(place,suffix,source);
 }
 static XrtManagedStatus rbc_value_inline_edit(const XrRbcModule *module, XrRbcStack *stack,
-    RbcValueActivation *activation, XrRbcValueAccess access, const uint32_t *args) {
+    RbcValueActivation *activation, XrRbcValueAccess access, const uint32_t *args, uint32_t source) {
     const XrLirHomeBinding *receiver = rbc_value_binding(activation->code, args[0]);
     uint32_t element = activation->image->types[receiver->type - 1].element;
     const XrtValueImageType *row = &activation->image->types[element - 1];
@@ -246,14 +246,17 @@ static XrtManagedStatus rbc_value_inline_edit(const XrRbcModule *module, XrRbcSt
         if (status == XRT_MANAGED_OK)
             status = xrt_array_backing_json_edit_pinned(binding, array.ops, &input, setting, index);
         xrt_array_json_inputs_drop(&input);
+        if (setting && status == XRT_MANAGED_BOUNDS) xrt_fatal_place_index(&binding, source, index);
         return status;
     }
     if (status != XRT_MANAGED_OK) return status;
     if (setting && (row->kind == XRT_VALUE_RECORD || row->kind == XRT_VALUE_SUM)) {
         if (row->size > activation->snapshot_capacity) return XRT_MANAGED_ARGUMENT;
         status = rbc_value_inline_pack(module, stack, activation, args[2], element, activation->snapshots);
-        return status == XRT_MANAGED_OK ? xrt_array_backing_inline_aggregate_set(binding,
-            array.ops, array.element, index, activation->snapshots) : status;
+        if (status != XRT_MANAGED_OK) return status;
+        status = xrt_array_backing_inline_aggregate_set(binding, array.ops, array.element, index, activation->snapshots);
+        if (status == XRT_MANAGED_BOUNDS) xrt_fatal_place_index(&binding, source, index);
+        return status;
     }
     if (!setting && (xrt_value_kind_has_fields(row->kind) || xrt_value_kind_is_scalar_map(row->kind) ||
         xrt_value_image_nested_array_element(activation->image, element - 1) ||
@@ -277,13 +280,16 @@ static XrtManagedStatus rbc_value_inline_edit(const XrRbcModule *module, XrRbcSt
     }
     if (status != XRT_MANAGED_OK) return status;
 
-    if (setting)
-        return xrt_array_backing_inline_nested_set(binding, array.ops, index, (XrtManagedHeader *)item);
+    if (setting) {
+        status = xrt_array_backing_inline_nested_set(binding, array.ops, index, (XrtManagedHeader *)item);
+        if (status == XRT_MANAGED_BOUNDS) xrt_fatal_place_index(&binding, source, index);
+        return status;
+    }
     return xrt_array_backing_inline_class_append(binding, array.ops, array.element, (XrtManagedHeader *)item);
 }
 
 static XrtManagedStatus rbc_value_array_inline(const XrRbcModule *module,XrRbcStack *stack,
-    RbcValueActivation *activation,XrRbcValueAccess access,const uint32_t *args) {
+    RbcValueActivation *activation,XrRbcValueAccess access,const uint32_t *args, uint32_t source) {
     bool create=access.index==XR_LIR_ARRAY_OP_NEW;
     const XrLirValueHome *home=rbc_value_home(activation->code,create ? access.result : args[0]);
     uint32_t element=activation->image->types[home->type-1].element;
@@ -326,6 +332,8 @@ static XrtManagedStatus rbc_value_array_inline(const XrRbcModule *module,XrRbcSt
     int64_t at; memcpy(&at,&index->bits,sizeof(at));
     const void *row=NULL;
     status=xrt_array_backing_inline_at((const XrtArrayBacking *)owner,binding.element,at,&row);
+    if (status == XRT_MANAGED_BOUNDS)
+        xrt_fatal_index(xrt_exec_current(), source, at, ((const XrtArrayBacking *)owner)->length);
     return status==XRT_MANAGED_OK ? rbc_value_inline_extract(module,stack,activation,access.result,element,row) : status;
 }
 /* Set, push and random fill through the binding's place: every element kind
@@ -350,7 +358,11 @@ static XrtManagedStatus rbc_value_array_binding_update(const XrRbcModule *module
         if (!index) return XRT_MANAGED_ARGUMENT;
         memcpy(&update.index,&index->bits,8);
     }
-    return status==XRT_MANAGED_OK ? xrt_array_update_place(binding,kind,types,&update) : status;
+    if (status != XRT_MANAGED_OK) return status;
+    status=xrt_array_update_place(binding,kind,types,&update);
+    if (status == XRT_MANAGED_BOUNDS && update.operation == XRT_ARRAY_UPDATE_SET)
+        xrt_fatal_place_index(&binding, source, update.index);
+    return status;
 }
 /* Hold and unhold transfer one owner between SSA homes; along a stationary
  * chain both name one slot and nothing moves. Neither copies: a held write
@@ -402,6 +414,7 @@ static XrtManagedStatus rbc_value_array_held(const XrRbcModule *module,XrRbcStac
         if (status!=XRT_MANAGED_OK) return status;
         status=xrt_array_held_update_owner(receiver.domain.owner,kind,types,&update);
         xrt_place_update_end(&receiver);
+        if (set && status == XRT_MANAGED_BOUNDS) xrt_fatal_place_index(&place, source, update.index);
         if (status!=XRT_MANAGED_OK) return status;
     }
     const XrtManagedHeader *header=NULL;
@@ -534,8 +547,8 @@ static XrtManagedStatus rbc_value_array_step(const XrRbcModule *module,XrRbcStac
     if (xrt_value_kind_is_task_array(value_kind)) return rbc_task_array_step(module,stack,activation,access,args,value_kind,source);
     if (value_kind == XRT_VALUE_ARRAY_INLINE) {
         if (access.index == XR_LIR_ARRAY_OP_PUSH || access.index == XR_LIR_ARRAY_OP_SET)
-            return rbc_value_inline_edit(module, stack, activation, access, args);
-        return rbc_value_array_inline(module, stack, activation, access, args);
+            return rbc_value_inline_edit(module, stack, activation, access, args, source);
+        return rbc_value_array_inline(module, stack, activation, access, args, source);
     }
     XrtBackingArrayKind kind=xrt_backing_array_kind_from_value(value_kind);
     if ((unsigned)kind>=XRT_BACKING_ARRAY_COUNT) return XRT_MANAGED_ARGUMENT;
@@ -637,6 +650,7 @@ static XrtManagedStatus rbc_value_array_step(const XrRbcModule *module,XrRbcStac
         return rbc_value_store_owner(activation, result->first_owner, status, made);
     }
     status=xrt_array_backing_get(array,kind,at,&item);
+    if (status == XRT_MANAGED_BOUNDS) xrt_fatal_index(xrt_exec_current(), source, at, array->length);
     if (status!=XRT_MANAGED_OK) return status;
     if (kind==XRT_BACKING_ARRAY_STRING) {
         XrtManagedHeader *copy=&item.value.string->managed;

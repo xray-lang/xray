@@ -113,17 +113,16 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_ATOMIC_FETCH_ADD, XR_RBC_VALUE_ATOMIC_FETCH_SUB, XR_RBC_VALUE_ATOMIC_SWAP,
     XR_RBC_VALUE_ATOMIC_TOGGLE, XR_RBC_VALUE_ATOMIC_COMPARE_EXCHANGE,
     XR_RBC_VALUE_TASK_STRING_RESULT, XR_RBC_VALUE_TASK_POLL,
-    XR_RBC_VALUE_PANIC_INFO_CODE, XR_RBC_VALUE_PANIC_INFO_MESSAGE, XR_RBC_VALUE_TASK_ARRAY_RESULT,
+    XR_RBC_VALUE_TASK_ARRAY_RESULT,
     XR_RBC_VALUE_CHANNEL_SEND_GUARD,
     XR_RBC_VALUE_TASK_LOCAL_LOOKUP, XR_RBC_VALUE_TASK_LOCAL_PUSH, XR_RBC_VALUE_TASK_LOCAL_POP,
-    XR_RBC_VALUE_CHECKED_CHANNEL_NEW, XR_RBC_VALUE_CHECKED_CHANNEL_FIELD,
     XR_RBC_VALUE_CHANNEL_RECV_DISCARD_GUARD, XR_RBC_VALUE_CHECKED_TASK_AGGREGATE, XR_RBC_VALUE_TASK_TIMEOUT_I64, XR_RBC_VALUE_TASK_TIMEOUT_ERROR,
     /* A completed task's business error: result receives the error, window
      * a nonzero status when there is one. */
     XR_RBC_VALUE_TASK_ERROR,
-    /* The exact fieldless error a TaskResult Error field holds erased. */
+    /* The exact error a TaskResult Error field holds erased. */
     XR_RBC_VALUE_TASK_ERROR_EXACT,
-    XR_RBC_VALUE_ERROR_IS, XR_RBC_VALUE_ERROR_NARROW,
+    XR_RBC_VALUE_ERROR_SNAPSHOT, XR_RBC_VALUE_ERROR_IS, XR_RBC_VALUE_ERROR_NARROW,
     XR_RBC_VALUE_SCOPE_ERROR,
     /* GENERATOR_NEW constructs result's Iterator over the generator body in
      * index, called with the scalar arguments first/count. GENERATOR_YIELD
@@ -195,9 +194,6 @@ typedef enum XrRbcValueOperation {
     /* Snapshot source only at the failed cleanup's landing, returning
      * the status of the pending failure in result. */
     XR_RBC_VALUE_FAIL_REPLACE,
-    XR_RBC_VALUE_PANIC_INFO_REPLACED_ERROR,
-    /* result's PanicInfo home receives the pending panic a handler catches. */
-    XR_RBC_VALUE_PANIC_TAKE,
     /* The activation leaves with its failure still pending; the landing
      * released its owners. */
     XR_RBC_VALUE_FAIL_RETURN,
@@ -298,12 +294,8 @@ typedef struct XrRbcValueAccess {
 XR_STATIC_ASSERT(sizeof(XrRbcValueAccess)==32,"ordinary typed access rows occupy thirty-two bytes");
 enum { XR_RBC_SPAWN_MAIN = 1, XR_RBC_SPAWN_BACKGROUND = 2, XR_RBC_SPAWN_PINNED = 4, XR_RBC_SPAWN_THREAD = 8 };
 
-static inline bool rbc_value_checked_channel(XrRbcValueOperation operation) {
-    return operation == XR_RBC_VALUE_CHECKED_CHANNEL_NEW || operation == XR_RBC_VALUE_CHECKED_CHANNEL_FIELD;
-}
-
 static inline bool rbc_value_checked_managed(XrRbcValueOperation operation) {
-    return operation == XR_RBC_VALUE_CHECKED_EMPTY_ARRAY || rbc_value_checked_channel(operation) ||
+    return operation == XR_RBC_VALUE_CHECKED_EMPTY_ARRAY ||
         operation == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE || operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_PUSH ||
         operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64 || operation == XR_RBC_VALUE_CHECKED_DIRECT_CALL ||
         operation == XR_RBC_VALUE_CHECKED_NULLABLE_I64_UNWRAP || operation == XR_RBC_VALUE_CHECKED_PIPE_OPEN ||
@@ -379,6 +371,8 @@ typedef struct XrRbcValueCode {
      * for the first 64 formals, which every register call window covers. */
     uint64_t scalar_formals;
     uint32_t error_type; /* Exact one-based value image row for a business error. */
+    uint32_t task_error_literal; /* One-based resolved metadata for a worker with an error payload. */
+    uint32_t task_error_key; /* Nominal error type named by that literal. */
     uint32_t directory_frame_source; /* Eager owned frame source before any guest cleanup registration. */
     bool error_unit, strict_utf8;
     /* Common String bindings need cold setup before any checked operand borrow.

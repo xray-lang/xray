@@ -16,7 +16,7 @@ typedef struct RbcCtfeRun {
     size_t memory_bytes;
     XrRbcRegister result;
     XrRbcCtfeStatus status;
-    uint32_t source_id;
+    uint32_t source_id, panic_code;
 } RbcCtfeRun;
 
 static bool rbc_ctfe_fail(RbcCtfeRun *run, XrRbcCtfeStatus status, uint32_t source_id) {
@@ -147,6 +147,14 @@ static bool rbc_ctfe_admit(RbcCtfeRun *run, const XrRbcCtfeRequest *request) {
     return true;
 }
 
+/* Compiler evaluation reports arithmetic diagnostics directly and never
+ * enters the program's fatal failure path. */
+static XrRbcStatus rbc_ctfe_arithmetic(RbcCtfeRun *run, uint32_t code, uint32_t source) {
+    run->panic_code = code;
+    rbc_ctfe_fail(run, XR_RBC_CTFE_PANIC, source);
+    return XR_RBC_INVALID;
+}
+
 static XrRbcStatus xr_rbc_execute_ctfe(RbcCtfeRun *run) {
     const XrRbcModule *module = &run->module;
     XrRbcStack *stack = &run->stack;
@@ -163,15 +171,7 @@ static XrRbcStatus xr_rbc_execute_ctfe(RbcCtfeRun *run) {
 #undef XR_RBC_CTFE_METERED
 }
 
-static void rbc_ctfe_root(void *context) {
-    RbcCtfeRun *run = context;
-    /* A panic stays pending on the evaluation's execution, which reports it. */
-    XrRbcStatus status = xr_rbc_execute_ctfe(run);
-    if (status != XR_RBC_OK && status != rbc_failure_pending && run->status == XR_RBC_CTFE_OK)
-        run->status = XR_RBC_CTFE_INVALID;
-}
-
-static void rbc_ctfe_execute(RbcCtfeRun *run, const XrRbcCtfeRequest *request, uint32_t *panic_code) {
+static void rbc_ctfe_execute(RbcCtfeRun *run, const XrRbcCtfeRequest *request) {
     const XrRbcFunction *entry = &request->functions[request->entry];
     uint32_t source_id = entry->source_ids ? entry->source_ids[0] : 0;
     if (!rbc_ctfe_charge(run, source_id) || !rbc_ctfe_reserve(run, entry->register_count, 1, source_id)) return;
@@ -181,17 +181,10 @@ static void rbc_ctfe_execute(RbcCtfeRun *run, const XrRbcCtfeRequest *request, u
     rbc_ctfe_clear(stack->slots, entry);
     for (size_t index = 0; index < request->argument_count; ++index)
         stack->slots[index].bits = request->arguments[index];
-    XrtExecutionFailure failure = {0};
-    XrtExecutionStatus status = xrt_run_embedded(request->locations, &failure, rbc_ctfe_root, run);
-    if (status == XRT_EXECUTION_FAILURE && failure.kind == XRT_FAILURE_TYPED_PANIC) {
-        *panic_code = failure.detail.panic.code;
-        rbc_ctfe_fail(run, XR_RBC_CTFE_PANIC, failure.detail.panic.source_id);
-    } else if (status != XRT_EXECUTION_COMPLETED) {
-        rbc_ctfe_fail(run, XR_RBC_CTFE_INVALID, 0);
-    } else if (run->status == XR_RBC_CTFE_OK) {
-        rbc_ctfe_current(run, source_id);
-    }
-    xrt_execution_failure_drop(&failure);
+    XrRbcStatus status = xr_rbc_execute_ctfe(run);
+    if (run->status != XR_RBC_CTFE_OK) return;
+    if (status != XR_RBC_OK) rbc_ctfe_fail(run, XR_RBC_CTFE_INVALID, 0);
+    else rbc_ctfe_current(run, source_id);
 }
 
 XR_FUNC XrRbcCtfeStatus xr_rbc_ctfe_evaluate(const XrRbcCtfeRequest *request, XrRbcCtfeOutcome *output) {
@@ -203,9 +196,8 @@ XR_FUNC XrRbcCtfeStatus xr_rbc_ctfe_evaluate(const XrRbcCtfeRequest *request, Xr
     if (!xrt_locations_retain(request->locations)) return XR_RBC_CTFE_OUT_OF_MEMORY;
     RbcCtfeRun run = {.module = {.functions = request->functions, .function_count = request->function_count},
         .memory_bytes = request->memory_bytes, .fuel = request->fuel, .control = request->control};
-    uint32_t panic_code = 0;
     if (rbc_ctfe_current(&run, 0) && rbc_ctfe_admit(&run, request))
-        rbc_ctfe_execute(&run, request, &panic_code);
+        rbc_ctfe_execute(&run, request);
     xr_rbc_stack_free(&run.stack);
     if (run.status == XR_RBC_CTFE_OK) output->bits = run.result.bits;
     if (run.source_id) {
@@ -214,7 +206,7 @@ XR_FUNC XrRbcCtfeStatus xr_rbc_ctfe_evaluate(const XrRbcCtfeRequest *request, Xr
     } else {
         xrt_locations_release(request->locations);
     }
-    output->panic_code = panic_code;
+    output->panic_code = run.panic_code;
     return run.status;
 }
 

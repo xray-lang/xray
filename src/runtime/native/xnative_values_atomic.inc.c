@@ -101,13 +101,12 @@ static XrtManagedStatus native_atomic_cell_ops(struct XrtNativeValues *values) {
 
 static XrtManagedHeader *native_atomic_new(XrtExec *exec, AtomicInitial initial, uint32_t source) {
     struct XrtNativeValues *values = native_values(exec, source);
-    if (!values) return NULL;
     XrtManagedStatus status = native_atomic_cell_ops(values);
     XrtManagedSlotConstruction init = {.initialize=atomic_cell_initialize, .finish=atomic_cell_finish, .context=&initial};
     XrtManagedHeader *cell = NULL;
     if (status == XRT_MANAGED_OK)
         status = xrt_managed_construct(values->atomic_cell_ops, sizeof(NativeAtomicCell), &init, &cell);
-    if (status != XRT_MANAGED_OK) (void)xrt_fail_managed(exec, status, source);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
     return cell;
 }
 
@@ -280,10 +279,7 @@ XRAY_API XrtManagedHeader *xrt_native_once_gate_new(uint32_t source) {
     }
     xrt_managed_ops_drop(ops);
     xrt_runtime_type_plan_drop(plan);
-    if (status != XRT_MANAGED_OK) {
-        (void)xrt_fail_managed(xrt_exec_current(), status, source);
-        return NULL;
-    }
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
     return made;
 }
 
@@ -320,10 +316,7 @@ XRAY_API bool xrt_native_once_gate_acquire(XrtManagedHeader *owner, XrtOnceGateW
         "a Once acquisition runs inside an execution on its gate into an empty wait");
     XrtBillingOwner *billing = scheduler->billing;
     XrtManagedStatus status = billing ? XRT_MANAGED_OK : xrt_native_values_prepare(scheduler->values, &billing);
-    if (status != XRT_MANAGED_OK) {
-        (void)xrt_fail_managed(xrt_exec_current(), status, source);
-        return true;
-    }
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
     XRT_PROVEN(owner->ops->billing == billing, "a Once gate is acquired inside the execution that made it");
     if (xrt_native_task_checkpoint_status(source)) return true;
     NativeOnceGate *gate = (NativeOnceGate *)owner;
@@ -337,18 +330,14 @@ XRAY_API bool xrt_native_once_gate_acquire(XrtManagedHeader *owner, XrtOnceGateW
         return true;
     }
     XR_CHECK(outcome == XRT_CHANNEL_EMPTY, "a private Once gate cannot close during acquisition");
-    if (!xrt_managed_retain(owner)) {
-        (void)xrt_fail_managed(xrt_exec_current(), XRT_MANAGED_REFCOUNT, source);
-        return true;
-    }
+    if (!xrt_managed_retain(owner)) xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_REFCOUNT, source);
     empty->gate = owner;
     status = scheduler->core ? XRT_MANAGED_OK : xrt_sched_init(scheduler);
     if (status == XRT_MANAGED_OK)
         status = xrt_channel_once_recv_begin(scheduler, gate->ends.receiver, &empty->channel, &token, &outcome);
     if (status != XRT_MANAGED_OK) {
         xrt_native_once_gate_drop(empty);
-        (void)xrt_fail_managed(xrt_exec_current(), status, source);
-        return true;
+        xrt_fatal_managed(xrt_exec_current(), status, source);
     }
     if (empty->channel.ready) return false;
     XR_CHECK(outcome == XRT_CHANNEL_VALUE, "the private channel only yields its token");

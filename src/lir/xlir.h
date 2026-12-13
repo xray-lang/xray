@@ -86,6 +86,7 @@ enum XrLirBuiltinType {
     XR_LIR_SENDER_ARRAY_U8, XR_LIR_RECEIVER_ARRAY_U8,
     XR_LIR_TASK_CAPTURE, /* Private Task over the nominal OS capture result. */
     XR_LIR_TASK_BOOL,
+    XR_LIR_TASK_AGGREGATE,
     XR_LIR_TYPE_COUNT
 };
 
@@ -120,7 +121,7 @@ static inline bool xr_lir_failure_snapshot(XrLirType type) {
  * error is always read from the spawning instruction. */
 static inline bool xr_lir_task_handle(XrLirType type) {
     return type == XR_LIR_TASK_BOOL || type == XR_LIR_TASK_I64 || type == XR_LIR_TASK_UNIT || type == XR_LIR_TASK_STRING ||
-        type == XR_LIR_TASK_ARRAY_I64 || type == XR_LIR_TASK_CAPTURE;
+        type == XR_LIR_TASK_ARRAY_I64 || type == XR_LIR_TASK_CAPTURE || type == XR_LIR_TASK_AGGREGATE;
 }
 static inline XrLirType xr_lir_task_payload(XrLirType task) {
     switch (task) {
@@ -398,6 +399,7 @@ typedef struct XrLirFunctionView {
     uint32_t consumed_parameter_count;
     /* Span of the source worker name within the owned symbol. */
     uint32_t task_name_offset, task_name_length;
+    uint32_t task_error_literal; /* Nonzero for a worker with an owned error payload. */
     /* A package C function bound to the root thread, to its caller's
      * pinned thread, or that may block its thread. */
     bool package_main_only, package_pinned, package_blocks;
@@ -405,8 +407,9 @@ typedef struct XrLirFunctionView {
      * only through its Iterator: GENERATOR_NEW binds its arguments and each
      * pull resumes it until its next GENERATOR_YIELD or its return. */
     XrLirType generator;
-    /* Read from the declared error type and the Closed suspension fact. */
-    bool may_error, may_cancel, may_suspend, host_cancel, suspend_conditional;
+    /* Business errors follow the declaration. Host revocation and explicit
+     * Task.checkCancelled() polls set sync_cancel independently of suspension. */
+    bool may_error, may_cancel, may_suspend, sync_cancel, suspend_conditional;
 } XrLirFunctionView;
 /* The Xray name of a function: its symbol without the identity prefix that
  * lowering adds and without the suffix of a consuming specialization. A name the
@@ -462,9 +465,6 @@ static inline bool xr_lir_task_timeout(XrLirOp op) {
     return op == XR_LIR_TASK_TIMEOUT_UNIT || op == XR_LIR_TASK_TIMEOUT_I64 || op == XR_LIR_TASK_TIMEOUT_ERROR;
 }
 
-static inline bool xr_lir_checked_channel(XrLirOp op) {
-    return op == XR_LIR_CHECKED_CHANNEL_NEW || op == XR_LIR_CHECKED_CHANNEL_FIELD;
-}
 /* MANAGED_FAILURE interpretations, derived from its checked predecessor. */
 enum {
     XR_LIR_MANAGED_STATUS = 0, XR_LIR_MANAGED_SHIFT = 1, XR_LIR_MANAGED_DIRECT = 2,
@@ -497,7 +497,7 @@ static inline uint32_t xr_lir_managed_failure_mode(XrLirOp op) {
 }
 
 static inline bool xr_lir_checked_managed(XrLirOp op) {
-    return xr_lir_checked_channel(op) || op == XR_LIR_CHECKED_TASK_AGGREGATE || op == XR_LIR_CHECKED_PIPE_OPEN ||
+    return op == XR_LIR_CHECKED_TASK_AGGREGATE || op == XR_LIR_CHECKED_PIPE_OPEN ||
         xr_lir_pending_cleanup_failure(op) || op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 ||
         op == XR_LIR_CHECKED_DIRECT_CALL || op == XR_LIR_CHECKED_NULLABLE_I64_UNWRAP ||
         op == XR_LIR_CHECKED_STRING_RECV || op == XR_LIR_SCOPE_AWAIT_RESULT;

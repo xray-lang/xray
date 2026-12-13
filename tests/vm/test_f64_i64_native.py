@@ -17,7 +17,6 @@ from xraytest.toolchain import archive_link_arguments, native_c11_options
 
 MODES = ('raw', 'sccp', 'inline', 'sccp-inline-inline-sccp')
 PANIC = b'[Uncaught Panic] E0422: numeric conversion is out of range\n'
-HOST_ALIVE = b'HOST_ALIVE\r\n' if os.name == 'nt' else b'HOST_ALIVE\n'
 
 
 def vectors(source):
@@ -47,7 +46,7 @@ def adapter(cpp=False, generated=False):
         text += '#include <type_traits>\n#define ABI(f,t) static_assert(std::is_same<decltype(&f),t>::value,"conversion ABI")\n'
     else:
         text += '#define ABI(f,t) _Static_assert(_Generic(&f,t:1,default:0),"conversion ABI")\n'
-    text += 'typedef uint64_t (*IntegerBits)(int64_t);\ntypedef XrtStatus (*FractionBits)(XrtExec *,uint64_t,uint32_t,int64_t *);\n'
+    text += 'typedef uint64_t (*IntegerBits)(int64_t);\ntypedef int64_t (*FractionBits)(XrtExec *,uint64_t,uint32_t);\n'
     text += 'ABI(xrt_i64_to_f64,IntegerBits);ABI(xrt_f64_to_i64,FractionBits);\n'
     if generated:
         text += ('typedef double (*IntegerSource)(int64_t);\ntypedef int64_t (*FractionSource)(double);\n'
@@ -84,12 +83,12 @@ static uint64_t to_float(int64_t input){
              ' return xrt_i64_to_f64(input);\n}\n')
     text += 'static int64_t to_integer(uint64_t input){\n'
     text += (' double value;memcpy(&value,&input,8);return fraction_get()(value);\n}\n' if generated else
-             ' int64_t result; XrtExec *exec=xrt_exec_current();\n if(xrt_f64_to_i64(exec,input,1,&result)!=XRT_STATUS_OK)return 0;\n return result;\n}\n')
+             ' return xrt_f64_to_i64(xrt_exec_current(),input,1);\n}\n')
     text += r'''
 static void on_exit(void){fputs("EXIT_CALLBACK",stderr);}
 static void failed(void *data){
  uint64_t *bits=(uint64_t *)data;const XrtPrintPiece before={"before",6};xrt_print_line(&before,1,0);
- (void)to_integer(*bits);if(xrt_exec_current()->status!=XRT_STATUS_OK)return;
+ (void)to_integer(*bits);
  fputs("AFTER_CONVERSION",stderr);
 }
 int main(int argc,char **argv){
@@ -247,13 +246,12 @@ def main():
             for order in ('program-first','outcome-first'):
                 label=name+'-'+mode+'-'+order;generated=work/(label+'.c');receipt=work/(label+'.json')
                 run('source-'+label,[args.driver,source,mode,generated,receipt,'0','1','arithmetic-'+order],
-                    stdout=b'before\n',stderr=HOST_ALIVE)
-                facts=json.loads(receipt.read_text());assert facts['status']=='XR_RBC_TYPED_PANIC'
-                assert facts['arithmetic_facts']['code']==422 and facts['owner_path_matches_original']
+                    exit=1,stdout=b'before\n',stderr=PANIC)
+                facts=json.loads(receipt.read_text());assert facts['source_id'] > 0
                 # Source assigns this conversion the enclosing return's point.
                 column=inputs[str(source)].splitlines()[0].index(b'return')+1
                 assert facts['failure_location']==[1,column,1,column]
-                assert facts['samples'][0]['bits'] is None
+                assert 'samples' not in facts
                 if order=='program-first':
                     executable=native(label,[generated,main_c])
                     run('native-'+label,[executable],exit=1,stdout=b'before\n',stderr=PANIC)

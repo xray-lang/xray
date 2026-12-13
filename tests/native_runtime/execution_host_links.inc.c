@@ -132,8 +132,12 @@ static void managed_realpath_projection(void) {
         XrtTempFailure receiver = {0};
         XrtExecutionFailure failure = {0};
         realpath_probe = &cases[i];
-        /* Only an embedded root returns a failure to its caller. Keep the
-         * process root for successful and absent results. */
+        if (cases[i].failure == XR_XIR_VALUE_IO || cases[i].failure == XR_XIR_VALUE_OOM) {
+            VM_FATAL(xrt_run_embedded_receiving_temp(owner, &failure, realpath_publish, &cases[i], &values, &receiver),
+                cases[i].failure == XR_XIR_VALUE_IO ? VALUE_AT(10,"realpath.xr") : VALUE_AT(3,"realpath.xr"));
+            realpath_probe = NULL;
+            continue;
+        }
         XrtExecutionStatus status = cases[i].failure == XR_XIR_VALUE_OK
             ? xrt_run_process_owned(owner, &failure, realpath_publish, &cases[i], &values, &receiver)
             : xrt_run_embedded_receiving_temp(owner, &failure, realpath_publish, &cases[i], &values, &receiver);

@@ -112,18 +112,18 @@ XRAY_API bool xrt_native_host_environment_edit(uint32_t callable, const XrtManag
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus managed = xrt_native_values_prepare(execution, &billing);
     if (managed != XRT_MANAGED_OK) {
-        (void)xrt_fail_managed(xrt_exec_current(), managed, source);
-        return false;
+        xrt_fatal_managed(xrt_exec_current(), managed, source);
     }
 
     const XrOsIoPolicy policy = xrt_host_io_policy(billing);
     bool applied = false;
     const XrOsIoStatus host = xr_os_io_environment_set(&policy, key->bytes, text ? text->bytes : NULL,
         host_environment_current, &applied);
-    if (host != XR_OS_IO_OK) {
-        (void)xrt_fail_status(xrt_exec_current(), xrt_host_io_failure(host), source);
+    if (host == XR_OS_IO_CANCELLED) {
+        (void)xrt_fail_cancel(xrt_exec_current(), source);
         return false;
     }
+    if (host != XR_OS_IO_OK) xrt_fatal_status(xrt_exec_current(), xrt_host_io_failure(host), source);
     return applied;
 }
 
@@ -260,9 +260,11 @@ XRAY_API XrtManagedHeader *xrt_native_host_environment_snapshot(uint32_t source)
     if (cancellation.task.kind == XRT_TASK_CANCELLED)
         (void)xrt_native_task_result_status(cancellation.task, source);
     else if (result.managed != XRT_MANAGED_OK)
-        (void)xrt_fail_managed(xrt_exec_current(), result.managed, source);
-    else if (result.host != XR_OS_IO_OK || result.close != XR_OS_IO_OK)
-        (void)xrt_fail_status(xrt_exec_current(),
-            xrt_host_io_failure(result.host != XR_OS_IO_OK ? result.host : result.close), source);
+        xrt_fatal_managed(xrt_exec_current(), result.managed, source);
+    else if (result.host != XR_OS_IO_OK || result.close != XR_OS_IO_OK) {
+        XrOsIoStatus status = result.host != XR_OS_IO_OK ? result.host : result.close;
+        if (status == XR_OS_IO_CANCELLED) (void)xrt_fail_cancel(xrt_exec_current(), source);
+        else xrt_fatal_status(xrt_exec_current(), xrt_host_io_failure(status), source);
+    }
     return made;
 }

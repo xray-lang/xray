@@ -16,9 +16,23 @@ def verify(text):
         raise AssertionError("the caller must handle an immediate failed child step")
     sending = body.index("xrt_native_channel_i64_send_begin_status(")
     receiving = body.index("xrt_native_channel_i64_recv_begin_status(")
-    printing = re.findall(r"if \(xrt_print_line\([^\n]+\) \{\s*([^}]+)\}", body[sending:receiving])
-    if not printing or any(branch.strip() != "goto xrl_pending;" for branch in printing):
-        raise AssertionError("a failed write with live channel owners must reach the shared exit")
+    printed = body[sending:receiving]
+    direct = re.findall(r"^\s*xrt_print_line\(xrl_print_pieces, UINT32_C\(\d+\), UINT32_C\(\d+\)\);$", printed, re.M)
+    if len(direct) != 5 or printed.count("xrt_print_line(") != len(direct):
+        raise AssertionError("printing with live channel owners must not publish a pending failure")
+    # Send and receive are actual cancellation points. Both failed child
+    # paths must relinquish their live owners before the common frame exit.
+    for start, operation in ((sending, body[sending:receiving]), (receiving, body[receiving:])):
+        edge = re.search(r"(v\d+) = xrt_exec_current\(\)->status;\s+if \(\1 == 0\).*?\} else \{.*?goto (bb\d+);",
+                         operation, re.S)
+        if not edge:
+            raise AssertionError("a channel operation must select its cancellation edge")
+        landing = body.split(edge.group(2) + ": ;", 1)[1]
+        block = re.split(r"^(?:bb\d+|xrl_pending):", landing, 1, flags=re.M)[0]
+        if not re.search(r"xrl_drop_\d+\(.*?goto xrl_pending;", block, re.S):
+            raise AssertionError("a cancelled operation must release the channel before the shared exit")
+        if start == receiving and not re.search(r"xrt_unwind_begin\(.*?xrt_unwind_end\(", block, re.S):
+            raise AssertionError("the receive cancellation must run deferred cleanup")
     failed = "return (XrtTaskStep){.failed=true};"
     if body.count(failed) != 1 or body.count("xrl_pending: ;") != 1:
         raise AssertionError("the managed child needs a single failed return")

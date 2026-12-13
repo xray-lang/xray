@@ -40,17 +40,10 @@ static void scalar_lease_rollback(XrRbcProgram *program) {
      * reference count to make the first worker's new code lease fail. */
     XrRbcCodeOwner *code=xr_rbc_program_view(program)->code_lease.owner;
     uint32_t original=atomic_exchange(&code->references,UINT32_MAX);
-    XrRbcOutcome *outcome=xr_rbc_execution_run(execution);
+    VM_FATAL(xr_rbc_execution_run(execution), VM_VALUE_FAILURE(5, "memory-module-v1:id=12:lir-lowering:3:9-3:16"));
     uint32_t remaining=atomic_load(&code->references);
     CHECK(UINT32_MAX-remaining < original);
     atomic_store(&code->references,original-(UINT32_MAX-remaining));
-    XrXirValueStatus status=XR_XIR_VALUE_OK;
-    uint32_t source=0;
-    const XrtLocationOwner *locations=NULL;
-    CHECK(outcome && xr_rbc_outcome_value_failure(outcome,&status,&source,&locations));
-    const XrtSourceLocation *where=xrt_locations_get(locations,source);
-    CHECK(status==XR_XIR_VALUE_REFCOUNT_LIMIT && where && where->line==3);
-    xr_rbc_outcome_free(&outcome);
     CHECK(xr_rbc_execution_free(&execution)==XR_OS_IO_OK);
 }
 static void scalar_execution_lifetime(void) {

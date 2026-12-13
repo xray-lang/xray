@@ -96,10 +96,7 @@ static void c_set_binding(LirC *c,const XrLirInstructionView *v,uint32_t source)
 }
 
 static void c_set_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
-    c_state_begin(c, c_failure_status(c));
     if (v->op >= XR_LIR_SET_NEW && v->op <= XR_LIR_SET_CLEAR) {
         c_set_operation(c, v, source);
-        if (v->op != XR_LIR_SET_LEN) c_collection_pending(c);
     } else c_set_binding(c, v, source);
-    c_state_end(c);
 }

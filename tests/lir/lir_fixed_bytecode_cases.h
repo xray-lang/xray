@@ -38,22 +38,16 @@ static void fixed_bytecode_case(uint32_t count, bool dynamic, bool ignored, uint
         arguments[0] = 37;
     }
     CHECK(xr_rbc_program_prepare(program, arguments, 2, &execution) == XR_RBC_OK);
-    XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
-    xr_rbc_execution_free(&execution); xr_rbc_program_destroy(program);
     if (index >= count) {
-        XrXirValueStatus failure = XR_XIR_VALUE_OK;
-        uint32_t source = 0;
-        const XrtLocationOwner *locations = NULL;
-        CHECK(xr_rbc_outcome_value_failure(outcome, &failure, &source, &locations) && failure == XR_XIR_VALUE_BOUNDS);
-        const XrtSourceLocation *point = xrt_locations_get(locations, source);
-        CHECK(point && point->line == 37 && point->column == 4 && point->path_length == 17 &&
-            !memcmp(point->path, "fixed-bytecode.xr", 17));
+        VM_FATAL(xr_rbc_execution_run(execution), VM_VALUE_FAILURE(6, "fixed-bytecode.xr:37:4-37:12"));
     } else {
+        XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
         uint64_t value = 0;
         CHECK(xr_rbc_outcome_bits(outcome, &value));
         CHECK(value == (ignored ? count : dynamic ? (37u + index) & 255u : 37u));
+        xr_rbc_outcome_free(&outcome);
     }
-    xr_rbc_outcome_free(&outcome);
+    xr_rbc_execution_free(&execution); xr_rbc_program_destroy(program);
 }
 
 static void fixed_bytecode_execution(void) {
@@ -167,19 +161,25 @@ static void fixed_bytecode_state(void) {
             xr_lir_module_destroy(module);
             XrRbcExecution *execution = NULL;
             CHECK(xr_rbc_program_prepare(program, NULL, 0, &execution) == XR_RBC_OK);
+            if (mode == 2) {
+                const XrtLocationOwner *locations = xr_rbc_program_locations(program);
+                const XrRbcFunction *function = &xr_rbc_program_view(program)->functions[0];
+                bool found = false;
+                for (size_t pc = 0; pc < function->code_count; ++pc) {
+                    const XrtSourceLocation *point = xrt_locations_get(locations, function->source_ids[pc]);
+                    if (point && point->line == 45 && point->column == 6 && point->path_length == 14 &&
+                        !memcmp(point->path, "fixed-state.xr", 14)) found = true;
+                }
+                CHECK(found);
+                xr_rbc_program_destroy(program);
+                VM_FATAL(xr_rbc_execution_run(execution), VM_UNINITIALIZED);
+                xr_rbc_execution_free(&execution);
+                continue;
+            }
             XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
             xr_rbc_execution_free(&execution); xr_rbc_program_destroy(program);
             uint64_t bits = 0;
-            if (mode != 2) CHECK(xr_rbc_outcome_bits(outcome, &bits) && bits == (mode == 1 ? 74 : 128));
-            else {
-                XrtArithmeticPanic panic = {0};
-                const XrtLocationOwner *locations = NULL;
-                CHECK(xr_rbc_outcome_arithmetic_panic(outcome, &panic, &locations) &&
-                    panic.code == XR_ERR_MOD_UNINITIALIZED);
-                const XrtSourceLocation *point = xrt_locations_get(locations, panic.source_id);
-                CHECK(point && point->line == 45 && point->column == 6 && point->path_length == 14 &&
-                    !memcmp(point->path, "fixed-state.xr", 14));
-            }
+            CHECK(xr_rbc_outcome_bits(outcome, &bits) && bits == (mode == 1 ? 74 : 128));
             xr_rbc_outcome_free(&outcome);
         }
 }

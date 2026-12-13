@@ -150,7 +150,7 @@ static int temp_managed_operation(TempManagedWitness *witness) {
 static void temp_managed_execution(void *context) {
     TempManagedWitness *witness = context;
     witness->checked = temp_managed_operation(witness) != 0;
-    if (witness->checked && witness->retry) (void)xrt_fail_status(xrt_exec_current(), XR_XIR_VALUE_IO, 1);
+    if (witness->checked && witness->retry) xrt_fatal_status(xrt_exec_current(), XR_XIR_VALUE_IO, 1);
 }
 
 static int temp_managed_run(TempManagedWitness *witness) {

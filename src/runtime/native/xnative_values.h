@@ -33,7 +33,8 @@ XR_FUNC void xrt_literal_registry_dispose(XrtLiteralRegistry *);
  * *empty unchanged. The caller drains this root if later setup fails. */
 XR_FUNC XrtManagedStatus xrt_native_values_prepare(XrtValueRoot *, XrtBillingOwner **empty);
 /* All failure snapshots use one immutable type per execution. */
-XR_FUNC XrtManagedStatus xrt_native_failure_prepare(XrtValueRoot *, const XrtRuntimeTypeSpec *, XrtManagedPending *);
+XR_FUNC XrtManagedStatus xrt_native_failure_prepare(XrtValueRoot *, const XrtRuntimeTypeSpec *,
+    XrtManagedPayloadOwners, XrtManagedPending *);
 /* A non-allocating check for services shared with other task roots. */
 XR_FUNC bool xrt_native_values_has_billing(const XrtValueRoot *, const XrtBillingOwner *);
 /* Open a fresh budget attached to an existing live value domain. */
@@ -48,6 +49,9 @@ XR_FUNC XrtManagedStatus xrt_native_values_prepare_shared_billing(XrtValueRoot *
 XR_FUNC bool xrt_native_values_live_counters(const XrtValueRoot *, XrtManagedLiveValues *);
 /* Borrow the same pair of descriptors for native and bytecode operations in this root. */
 XR_FUNC XrtManagedStatus xrt_native_values_channel_i64(XrtValueRoot *, const XrtChannelTypes **, XrtValuePlan **);
+/* Prepare both endpoints atomically. Only the runtime entry reports physical failure. */
+XR_FUNC XrtManagedStatus xrt_native_values_channel_new(XrtValueRoot *, XrtValueKind, int64_t capacity,
+    uint32_t source, XrtManagedHeader **sender, XrtManagedHeader **receiver);
 /* The execution has already created any frame presented for publication. */
 XR_FUNC XrtManagedRoot *xrt_native_values_existing_root(const XrtValueRoot *);
 /* Borrow the one cold setup owned by this execution context. All values keep
@@ -100,6 +104,7 @@ typedef struct XrtParallelMapRequest {
     void *context;
 } XrtParallelMapRequest;
 struct XrtPlace;
+XR_FUNC XR_NORET void xrt_fatal_place_index(const struct XrtPlace *, uint32_t source, int64_t index);
 /* The caller reserves output and its scratch before dispatch. Each lane
  * writes only its interval of unpublished scalar storage. On a failure,
  * both the old initialized prefix and the binding remain unchanged. */

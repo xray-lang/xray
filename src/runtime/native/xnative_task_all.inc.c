@@ -71,8 +71,7 @@ static void all_publish(XrtScheduler *s, XrtTask *promise, XrtTask *failure,
     if (status==XRT_MANAGED_OK) {
         promise->step.result=result;
     } else {
-        xrt_managed_drop(values);
-        promise->step.result=promise_failure(s,promise,status,source);
+        task_managed_fatal(s, status, source);
     }
     finish(s,promise);
 }

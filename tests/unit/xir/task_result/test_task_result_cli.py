@@ -144,11 +144,26 @@ def main():
             if args.case in (None, name):
                 execute(name, (FIXTURES / (name + '.xr')).read_bytes(), result)
         if args.case in (None, 'full'):
+            execute('unit-array', b"""fn returnedResult() -> TaskResult<null,Never> {
+    return TaskResult<null,Never>.Success { value: () }
+}
+fn rows() -> Array<TaskResult<null,Never>> {
+    return [returnedResult(), TaskResult<null,Never>.Cancelled]
+}
+const values = rows()
+print(len(values))
+print(values[0].ordinal)
+print(values[1].ordinal)
+""", (0, b'2\n0\n2\n', b''))
             execute('full', source, (0, expected, b''))
             verify((0, expected, b''), binary, 'run', write('full-crlf', crlf))
         if args.case in (None, 'recursive'):
             for name, prefix in NESTED.items():
                 execute(name, (prefix + ANSWER).encode(), (0, b'42\n', b''))
+            execute('nested_text', (FIXTURES / 'nested_text.xr').read_bytes(),
+                    (0, ('nested é\0界\n' * 3).encode(), b''))
+            execute('error_snapshot', (FIXTURES / 'error_snapshot.xr').read_bytes(),
+                    (0, ('worker é\0界\n' * 2 + 'local é\0界\n' * 2 + 'nested é\0界\n' * 2).encode(), b''))
 
 
 if __name__ == '__main__':

@@ -6,6 +6,7 @@
  *
  * test_lir_array.c - Closed Array shapes survive receiving-owner transforms
  */
+#include "../vm/vm_death.h"
 #include "lir/xlir_internal.h"
 #include "vm/register/xrbc_code_owner.h"
 #include "shared/xerror_codes.h"
@@ -785,7 +786,7 @@ static void cs_binding_setup_scope(const char *text) {
         if (prepare && prepare<end) {
             const char *enter=strstr(cursor,"xrt_managed_frame_enter_payload(xrl_root, &xrl_frame_");
             if (!enter || enter>=end) enter=strstr(cursor,"xrt_managed_frame_enter_locations(xrl_root, &xrl_frame_");
-            const char *failure=strstr(cursor,"if (!xrl_root || status != XRT_MANAGED_OK) {");
+            const char *failure=strstr(cursor,"if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, ");
             CHECK(enter && failure && enter<failure && failure<prepare);
             ++guarded;
         }
@@ -889,9 +890,9 @@ static void scalar_edge_structure(const char *text,XrLirModule *module,XrLirFunc
         snprintf(marker,sizeof(marker),"XrtManagedStatus edge_status = xrl_edge_%" PRIu32 "_%" PRIu32 "_%" PRIu32
             "(xrl_frame, xrl_payload, %s",function.id,blocks[e],edges[e],mixed?"&scalar_publication":"NULL");
         const char *call=strstr(cursor,marker); CHECK(call);
-        const char *failure=strstr(call,"if (edge_status != XRT_MANAGED_OK) { (void)xrt_fail_managed(");
-        CHECK(failure && (strstr(failure, "xrl_exec, edge_status, 0);\n        goto xrl_pending;\n    }\n") ||
-            strstr(failure, "xrt_exec_current(), edge_status, 0);\n        goto xrl_pending;\n    }\n")));
+        const char *failure=strstr(call,"if (edge_status != XRT_MANAGED_OK) { xrt_fatal_managed(");
+        CHECK(failure && (strstr(failure, "xrl_exec, edge_status, 0);\n    }\n") ||
+            strstr(failure, "xrt_exec_current(), edge_status, 0);\n    }\n")));
         CHECK(failure);
         snprintf(marker,sizeof(marker),"    goto bb%" PRIu32 ";\n",targets[e]);
         const char *jump=strstr(failure,marker); CHECK(jump);
@@ -1156,7 +1157,7 @@ static void array_c_output(const char *name, const char *path) {
             const char *end = strstr(copy,"\n    }\n");
             const char *guard = strstr(copy, "if (status != XRT_MANAGED_OK)");
             CHECK(end && guard && guard < end);
-            const char *failure = strstr(guard, "xrt_fail_managed(");
+            const char *failure = strstr(guard, "xrt_fatal_managed(");
             CHECK(failure && failure < end);
         }
     }
@@ -1215,20 +1216,24 @@ static void array_vm_fixture(const char *name,int64_t expected) {
     }
     XrRbcExecution *execution=NULL;
     CHECK(xr_rbc_program_prepare(program,NULL,0,&execution)==XR_RBC_OK);
+    bool negative = !strncmp(name,"repeat-negative",15);
+    if (negative || !strncmp(name,"state-uninitialized",19)) {
+        unsigned line = negative ? 3u : !strcmp(name,"state-uninitialized-read") ? 37u : 41u;
+        const XrtLocationOwner *locations = xr_rbc_program_locations(program);
+        bool found = false;
+        for (uint32_t id = 1; id <= xrt_locations_count(locations); ++id) {
+            const XrtSourceLocation *point = xrt_locations_get(locations, id);
+            if (point->line == line && (!negative || point->column == 1)) found = true;
+        }
+        CHECK(found);
+        xr_rbc_program_destroy(program);
+        VM_FATAL_ARG(xr_rbc_execution_run(execution), negative ? VM_OUT_OF_RANGE : VM_UNINITIALIZED, name);
+        xr_rbc_execution_free(&execution);
+        return;
+    }
     XrRbcOutcome *outcome=xr_rbc_execution_run(execution);
     xr_rbc_execution_free(&execution);xr_rbc_program_destroy(program);
-    if(!strncmp(name,"repeat-negative",15)) {
-        XrtArithmeticPanic panic={0};const XrtLocationOwner *locations=NULL;
-        CHECK(xr_rbc_outcome_arithmetic_panic(outcome,&panic,&locations));
-        const XrtSourceLocation *point=xrt_locations_get(locations,panic.source_id);
-        CHECK(panic.code==422 && point && point->line==3 && point->column==1);
-    } else if(!strncmp(name,"state-uninitialized",19)) {
-        XrtArithmeticPanic panic={0};const XrtLocationOwner *locations=NULL;
-        CHECK(xr_rbc_outcome_arithmetic_panic(outcome,&panic,&locations));
-        const XrtSourceLocation *point=xrt_locations_get(locations,panic.source_id);
-        CHECK(panic.code==XR_ERR_MOD_UNINITIALIZED && point &&
-            point->line==(!strcmp(name,"state-uninitialized-read")?37u:41u));
-    } else if(!strncmp(name,"return-",7)) {
+    if(!strncmp(name,"return-",7)) {
         ArrayVmResult result={.string=strstr(name,"string")!=NULL,
             .element=strstr(name,"u64")?XR_LIR_U64:strstr(name,"u8")?XR_LIR_U8:XR_LIR_I64};
         CHECK(xr_rbc_outcome_take_array(outcome,&result.array));
@@ -1288,6 +1293,12 @@ static void frame_scalar_cell_admission(void) {
 }
 
 int main(int argc, char **argv) {
+    if (vm_death_child(argc, argv)) {
+        if (!strcmp(vm_death_name, "fixed_bytecode_case")) { fixed_bytecode_execution(); return 2; }
+        VM_REPLAY(fixed_bytecode_state());
+        VM_REPLAY(array_vm_fixture(vm_death_argument, 0));
+        return 2;
+    }
     inline_array_external_result();
     inline_array_callable_reachability();
     if (argc == 3) { array_c_output(argv[1], argv[2]); return 0; }

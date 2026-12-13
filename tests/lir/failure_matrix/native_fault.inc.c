@@ -1,13 +1,11 @@
-/* Fault injection below the native standard-library call. Keep the same
- * xrt_os_uptime definition and VM/C call sites. In particular this does not
- * change the program's register dispatch, status check or landing edge.
- * Use a real system read on the success path. */
+/* Inject at the OS provider while keeping the real xrt_os_uptime dispatch
+ * and generated call sites. The control performs a real system read. */
 #include "os/os_system.h"
 #include "runtime/native/xnative_host_io.h"
 #include "xray_native_values.h"
 #include "xray_native_value_image.h"
 
-static XrtStatus matrix_force_error(XrtExec *exec, uint32_t source) {
+static void matrix_force_error(XrtExec *exec, uint32_t source) {
     /* enum Failure { Bad }, a single fieldless variant with no tag byte. */
     static const XrtValueImageType type = {
         .kind=XRT_VALUE_SUM, .size=1, .alignment=1, .variant_count=1
@@ -25,12 +23,12 @@ static XrtStatus matrix_force_error(XrtExec *exec, uint32_t source) {
         1,0,0,0
     };
     const uint8_t value = 0;
-    return xrt_fail_try_assert(exec, &image, metadata, sizeof(metadata), &value, sizeof(value), source);
+    xrt_fatal_try_assert(exec, &image, metadata, sizeof(metadata), &value, sizeof(value), source);
 }
 
 static void matrix_print_marker(const char *text, uint32_t source) {
     XrtPrintPiece piece = {text, strlen(text)};
-    (void)xrt_print_line(&piece, 1, source);
+    xrt_print_line(&piece, 1, source);
 }
 
 static XrOsIoStatus matrix_uptime(double *output, uint32_t source) {
@@ -44,13 +42,16 @@ static XrOsIoStatus matrix_uptime(double *output, uint32_t source) {
     *output = 0.0;
     XrtExec *exec = xrt_exec_current();
     if (!strcmp(select_fault, "control")) return xr_os_io_uptime(output);
-    if (!strcmp(select_fault, "cancel")) return XR_OS_IO_CANCELLED;
+    if (!strcmp(select_fault, "error")) {
+        *output = -1.0;
+        return XR_OS_IO_OK;
+    }
     if (!strcmp(select_fault, "division")) {
-        (void)xrt_fail_arithmetic(exec, 420, source);
+        xrt_fatal_arithmetic(exec, 420, source);
     } else if (!strcmp(select_fault, "bounds")) {
-        (void)xrt_fail_bounds(exec, source);
+        xrt_fatal_bounds(exec, source);
     } else if (!strcmp(select_fault, "unwrap")) {
-        (void)xrt_fail_null_unwrap(exec, source);
+        xrt_fatal_null_unwrap(exec, source);
     } else if (!strcmp(select_fault, "assert")) {
         const char *text = "matrix assertion";
         XrtManagedHeader *message = xrt_native_string_create(text, strlen(text), source);
@@ -58,7 +59,7 @@ static XrOsIoStatus matrix_uptime(double *output, uint32_t source) {
         (void)xrt_assert_check(exec, 0, (const XrtStringBacking *)message, source);
         xrt_managed_drop(message);
     } else if (!strcmp(select_fault, "force")) {
-        (void)matrix_force_error(exec, source);
+        matrix_force_error(exec, source);
     } else if (!strcmp(select_fault, "allocation")) {
         matrix_print_marker("matrix:allocate", source);
         XrtManagedHeader *unexpected = xrt_native_string_create("x", 1, source);
@@ -69,14 +70,14 @@ static XrOsIoStatus matrix_uptime(double *output, uint32_t source) {
         matrix_print_marker("matrix:retain", source);
         XR_CHECK(!xrt_managed_retain(owner), "the armed retain must fail");
         xrt_managed_drop(owner);
-        (void)xrt_fail_managed(exec, XRT_MANAGED_REFCOUNT, source);
+        xrt_fatal_managed(exec, XRT_MANAGED_REFCOUNT, source);
     } else if (!strcmp(select_fault, "host_output")) {
         matrix_print_marker("matrix:write", source);
     } else {
         XR_CHECK(false, "unknown matrix native fault");
     }
-    XR_CHECK(exec->status != XRT_STATUS_OK, "a native failure is visible to the consuming adapter");
-    return XR_OS_IO_OK;
+    XR_CHECK(false, "a fatal native fault must terminate its host process");
+    XR_UNREACHABLE();
 }
 
 #define xr_os_io_uptime(output) matrix_uptime((output), source)

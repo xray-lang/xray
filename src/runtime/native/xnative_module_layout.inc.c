@@ -85,7 +85,7 @@ static XrtManagedStatus module_layout_types(XrtModuleLayout *layout, const XrtVa
             type->spec.kind == XRT_VALUE_MAP_STRING_STRING || type->spec.kind == XRT_VALUE_MAP_STRING_JSON_SCALAR ||
             type->spec.kind == XRT_VALUE_SET_I64 || xrt_value_kind_is_array(type->spec.kind) ||
             xrt_value_kind_is_atomic(type->spec.kind) || xrt_value_kind_is_channel_endpoint(type->spec.kind) || type->spec.kind == XRT_VALUE_CLASS ||
-            type->spec.kind == XRT_VALUE_SUM || type->spec.kind == XRT_VALUE_PANIC_INFO || type->spec.kind == XRT_VALUE_ERASED_ERROR;
+            type->spec.kind == XRT_VALUE_SUM || type->spec.kind == XRT_VALUE_ERASED_ERROR;
         const XrtValueImageType *raw = &image->types[i];
         if (xrt_value_image_record_has_atomic_field(image, raw)) type->supported = false;
         if (xrt_value_kind_has_fields(type->spec.kind) ||

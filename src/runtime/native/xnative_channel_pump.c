@@ -149,8 +149,6 @@ static XrtTaskStep pump_run(ChannelPump *pump, XrtTaskResult dependency) {
     PumpTurn turn = {.pump=pump, .dependency=dependency};
     XrtExecutionFailure failure = {0};
     if (xrt_execution_task_guard(pump_turn, &turn, &failure)) return turn.step;
-    if (xrt_task_failure_result(&failure).kind == XRT_TASK_PANIC && pump->sender)
-        xrt_channel_stream_fail(pump->sender, pump->index, &failure);
     pump_leave(pump);
     (void)xrt_fail_rethrow_take(xrt_exec_current(), &failure);
     return (XrtTaskStep){.failed=true};
@@ -235,8 +233,7 @@ static XrtManagedHeader *stream_open(int64_t capacity,
     xrt_managed_drop(pair.sender);
     if (status != XRT_MANAGED_OK) {
         xrt_managed_drop(pair.receiver);
-        (void)xrt_fail_managed(xrt_exec_current(), status, source);
-        return NULL;
+        xrt_fatal_managed(xrt_exec_current(), status, source);
     }
     return pair.receiver;
 }

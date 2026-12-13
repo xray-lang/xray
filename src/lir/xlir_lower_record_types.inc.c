@@ -73,6 +73,9 @@ static XrXirType lower_inline_array_source_element(Lower *c, XrXirType type) {
     if (!array || array->kind != XR_XIR_TYPE_ARRAY) return 0;
     if (array->element == XR_XIR_JSON_VALUE || xir_json_nullable_scalar_array_element(c->source->types, type))
         return array->element;
+    XrXirTaskResultType outcome = {0};
+    if (xr_xir_task_result_type_info(c->source->types, array->element, &outcome))
+        return outcome.element == XR_XIR_UNIT && outcome.error == XR_XIR_NEVER ? array->element : 0;
     const XrXirTypeNode *row = xr_xir_type_node(c->source->types, array->element);
     if (row && row->kind == XR_XIR_TYPE_DATA_UNION && row->parameter_count == 2 &&
         xr_xir_data_union_contains(c->source->types, array->element, XR_XIR_STRING) &&

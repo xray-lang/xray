@@ -67,7 +67,7 @@ static void aggregate_publish_selected(XrtScheduler *s, XrtTask *promise, XrtTas
     if (status == XRT_MANAGED_OK) {
         winner->observed = true;
         race_cancel_rest(s,array,winner,source);
-    } else result = promise_failure(s,promise,status,source);
+    } else task_managed_fatal(s, status, source);
     promise->step.result = result;
     finish(s,promise);
 }

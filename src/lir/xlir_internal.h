@@ -119,7 +119,7 @@ typedef struct XrLirFunctionData {
     XrLirFunctionKind kind;
     XrLirExternKind extern_kind;
     bool defined, package_main_only, package_pinned, package_blocks;
-    bool may_error, may_cancel, may_suspend, host_cancel, suspend_conditional;
+    bool may_error, may_cancel, may_suspend, sync_cancel, suspend_conditional;
     XrLirType generator;
     uint32_t entry;
     XrLirBlockData *blocks;
@@ -132,6 +132,7 @@ typedef struct XrLirFunctionData {
     uint32_t block_multiplicity_count;
     /* Span of the source worker name within the owned symbol. */
     uint32_t task_name_offset, task_name_length;
+    uint32_t task_error_literal; /* Nonzero for a worker with an owned error payload. */
 } XrLirFunctionData;
 typedef struct XrLirLiteralData {
     uint8_t *bytes;
@@ -266,6 +267,7 @@ XR_FUNC bool xr_lir_internal_slice_type(const XrLirModule *, XrLirType);
 XR_FUNC bool xr_lir_fieldless_error(const XrLirModule *, XrLirType, uint32_t *variants);
 XR_FUNC XrLirStatus xr_lir_internal_task_result_type(XrLirModule *, XrLirType error,
     const XrLirRecordField *, uint32_t field_count, const XrLirSumVariant *, XrLirType *);
+XR_FUNC bool xr_lir_internal_task_result(const XrLirModule *, XrLirType);
 XR_FUNC XrLirType xr_lir_internal_task_result_error(const XrLirModule *, XrLirType);
 XR_FUNC XrLirType xr_lir_internal_task_error_projection(const XrLirModule *, const XrLirFunctionData *, uint32_t);
 XR_FUNC bool xr_lir_prelude_timeout(const XrLirModule *, XrLirType);
@@ -834,7 +836,7 @@ static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType
     if (type == XR_LIR_STRING || type == XR_LIR_ARRAY || type == XR_LIR_ATOMIC_I64 ||
         xr_lir_json_scalar_type(m, type) || xr_lir_map_value_type(m, type) ||
         (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type)) ||
-        xr_lir_invoke_string_array_enum(m, type) ||
+        xr_lir_invoke_string_array_enum(m, type) || xr_lir_internal_task_result(m, type) ||
         (xr_lir_boxed_type(m, type) &&
             (xr_lir_invoke_scalar_union(m, type) || xr_lir_invoke_collection_union(m, type) ||
                 xr_lir_invoke_record_union(m, type)))) return true;

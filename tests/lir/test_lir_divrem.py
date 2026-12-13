@@ -56,33 +56,34 @@ def adapter(generated, result, panic, location):
     if panic:
         line, column, end_line, end_column, path = location
         text += 'static void on_exit(void){fputs("EXIT_CALLBACK",stderr);}\n'
-        if stateful:
-            text += ('typedef struct EmbeddedState{int64_t value;XrtModuleState *state;} EmbeddedState;\n'
-                'static void embedded_state(void *data){EmbeddedState *call=data;'
-                'xrl_invoke(&call->value,call->state);}\n')
-        text += 'int main(int argc,char **argv){(void)argv;\n'
-        text += 'if(argc>1){XrtLocationOwner *owner=NULL;XrtExecutionFailure failure={0};\n'
-        text += 'if(xrt_locations_create(xrt_standalone_source_map.locations,xrt_standalone_source_map.count,&owner)!=XRT_LOCATION_OK)return 2;\n'
-        if stateful:
-            text += ('EmbeddedState call={0};XrtModuleLayout *layout=NULL;XrtBillingOwner *billing=NULL;\n'
-                'XrtModuleStatus prepared=xrt_billing_owner_new(NULL,SIZE_MAX,&billing);\n'
-                'if(!prepared)prepared=xrt_module_layout_new(billing,&xrl_state_spec,(XrtManagedLease){0},&layout);\n'
-                'if(!prepared)prepared=xrt_module_state_new(layout,billing,&call.state);\n'
-                'xrt_module_layout_drop(&layout);xrt_billing_owner_drop(billing);if(prepared)return 2;\n'
-                'XrtExecutionStatus outcome=xrt_run_embedded(owner,&failure,embedded_state,&call);\n'
-                'xrt_module_state_drop(&call.state);if(outcome!=XRT_EXECUTION_FAILURE)return 3;\n')
-        else:
-            text += 'int64_t value=0;if(xrt_run_embedded(owner,&failure,xrl_invoke,&value)!=XRT_EXECUTION_FAILURE)return 3;\n'
-        text += 'if(failure.kind!=XRT_FAILURE_TYPED_PANIC||failure.detail.panic.code!=' + str(panic) + ')return 4;\n'
-        text += 'const XrtSourceLocation *point=xrt_locations_get(owner,failure.detail.panic.source_id);\n'
+        text += ('static XrtLocationOwner *owner;\n'
+                 'static void observe(void *context,const XrtExecutionFailure *failure){\n'
+                 'if(!context || *(int64_t *)context!=7919 || !failure || failure->kind!=XRT_FAILURE_TYPED_PANIC || '
+                 'failure->detail.panic.code!=' + str(panic) + ')abort();\n'
+                 'const XrtSourceLocation *point=xrt_locations_get(owner,failure->detail.panic.source_id);\n')
         if path is None:
-            text += 'if(point||failure.detail.panic.source_id!=0)return 5;\n'
+            text += 'if(point||failure->detail.panic.source_id!=0)abort();\n'
         else:
             escaped = json.dumps(path)
-            text += 'if(!point||point->line!=' + str(line) + '||point->column!=' + str(column) + '||point->end_line!=' + str(end_line) + '||point->end_column!=' + str(end_column) + ')return 6;\n'
-            text += 'if(point->path_length!=sizeof(' + escaped + ')-1||memcmp(point->path,' + escaped + ',point->path_length))return 7;\n'
-        text += 'xrt_locations_release(owner);return 0;}\n'
-        text += ('if(atexit(on_exit)){return 8;}\n'
+            text += (f'if(!point||point->line!={line}||point->column!={column}||'
+                     f'point->end_line!={end_line}||point->end_column!={end_column})abort();\n'
+                     f'if(point->path_length!=sizeof({escaped})-1||memcmp(point->path,{escaped},point->path_length))abort();\n')
+        text += ('fputs("POINT_VERIFIED",stdout);if(fflush(stdout)!=0)abort();}\n'
+                 'typedef struct Call{int64_t value;XrtModuleState *state;} Call;\n'
+                 'static void embedded(void *data){Call *call=data;\n'
+                 'xrt_execution_observe_fatal(observe,&call->value);\n')
+        text += 'xrl_invoke(&call->value,call->state);}\n' if stateful else 'xrl_invoke(&call->value);}\n'
+        text += ('int main(int argc,char **argv){(void)argv;\n'
+                 'if(atexit(on_exit)){return 8;}\n'
+                 'if(argc>1){XrtExecutionFailure failure={0};Call call={.value=7919};\n'
+                 'if(xrt_locations_create(xrt_standalone_source_map.locations,xrt_standalone_source_map.count,&owner)!=XRT_LOCATION_OK)return 2;\n')
+        if stateful:
+            text += ('XrtModuleLayout *layout=NULL;XrtBillingOwner *billing=NULL;\n'
+                     'XrtModuleStatus prepared=xrt_billing_owner_new(NULL,SIZE_MAX,&billing);\n'
+                     'if(!prepared)prepared=xrt_module_layout_new(billing,&xrl_state_spec,(XrtManagedLease){0},&layout);\n'
+                     'if(!prepared)prepared=xrt_module_state_new(layout,billing,&call.state);\n'
+                     'xrt_module_layout_drop(&layout);xrt_billing_owner_drop(billing);if(prepared)return 2;\n')
+        text += ('(void)xrt_run_embedded(owner,&failure,embedded,&call);return 3;}\n'
                  '(void)xray_lir_entry();\n'
                  'fputs("AFTER_ENTRY",stderr);\n'
                  'return 9;}\n')
@@ -150,19 +151,18 @@ def main():
             invoke(root, label + '-compile', compile_command(args, client, executable))
             invoke(root, label + '-native', [executable], int(bool(panic)), expected, diagnostic)
             if panic:
-                # A process root terminates at panic and may omit recovery edges.
-                # Compile the same source for a host that outlives the call
-                # before invoking its guest body with xrt_run_embedded.
+                # Hosted code must terminate at the same arithmetic fault.
+                # Verify its retained source span inside the fatal observer.
                 hosted = root / (label + '-hosted.c')
                 invoke(root, label + '-hosted-emit', [args.driver, source, hosted, '--hosted', *options],
                        output=b'', diagnostic=b'')
                 hosted_text = hosted.read_text(encoding='ascii')
-                assert 'XRT_EXECUTION_HOST_BOUNDARY' in hosted_text and '({' not in hosted_text
+                assert 'xray_lir_entry_hosted(' in hosted_text and '({' not in hosted_text
                 hosted_client = root / (label + '-hosted-client.c')
                 hosted_client.write_text(adapter(hosted, 0, panic, point), encoding='ascii')
                 hosted_exe = root / (label + '-hosted.exe')
                 invoke(root, label + '-hosted-compile', compile_command(args, hosted_client, hosted_exe))
-                invoke(root, label + '-embedded', [hosted_exe, 'embedded'], output=expected, diagnostic=b'')
+                invoke(root, label + '-embedded', [hosted_exe, 'embedded'], 1, expected + b'POINT_VERIFIED', diagnostic)
             rows.append({'case': label, 'sourceSHA256': hashlib.sha256(program).hexdigest(), 'panic': panic,
                          'rbc': 'PASS'})
         assert source.read_bytes() == program
@@ -186,7 +186,7 @@ def main():
             diagnostic = (f'[Uncaught Panic] E0{panic}: ' + ('division' if opcode == 0 else 'modulo') + ' by zero\n').encode() if panic else b''
             invoke(root, label + '-native', [executable], int(bool(panic)), b'', diagnostic)
             if panic:
-                invoke(root, label + '-embedded', [executable, 'embedded'], output=b'', diagnostic=b'')
+                invoke(root, label + '-embedded', [executable, 'embedded'], 1, b'POINT_VERIFIED', diagnostic)
             rows.append({'case': label, 'panic': panic})
     result = {'state': 'PASS', 'rows': rows, 'nativeImages': len(rows) + sum(bool(r.get('sourceSHA256') and r['panic']) for r in rows),
               'smallOptimizedRbcPrograms': len(small_programs),

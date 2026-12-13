@@ -14,7 +14,6 @@ static bool c_nullable_managed_point(LirC *c, const XrLirInstructionView *v) {
 }
 static void c_nullable_instruction(LirC *c, const XrLirInstructionView *v) {
     if (v->op == XR_LIR_HOST_IDENTITY_QUERY) {
-        c->leave_edge = c_failure_status(c);
         uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
         c_format(c, "    v%" PRIu32 ".tag = xrt_os_identity(UINT32_C(%" PRIu64 "), UINT32_C(%" PRIu32
             "), &v%" PRIu32 ".payload);\n", v->result, v->bits, source, v->result);
@@ -22,7 +21,6 @@ static void c_nullable_instruction(LirC *c, const XrLirInstructionView *v) {
         return;
     }
     if (v->op == XR_LIR_HOST_PROCESS_TRY_WAIT) {
-        c->leave_edge = c_failure_status(c);
         uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
         c_format(c, "    v%" PRIu32 " = (%s){0};\n", v->result, c_type(c, v->type));
         c_format(c, "    v%" PRIu32 ".tag = xrt_native_process_try_wait(", v->result);
@@ -78,21 +76,10 @@ static void c_nullable_instruction(LirC *c, const XrLirInstructionView *v) {
         return;
     }
     uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
-    /* With a failure edge an absent value records its failure and skips
-     * the payload, which exists only on the normal edge. */
-    uint32_t status = c_failure_status(c);
-    if (status) c_format(c, "    v%" PRIu32 " = 0;\n", status);
     c_text(c, "    { uint8_t xrl_tag = ");
     c_value(c, v->operands[0]);
-    if (status)
-        c_format(c, ".tag;\n    if (!xrl_tag) { v%" PRIu32 " = (uint8_t)xrt_fail_null_unwrap(xrt_exec_current(), UINT32_C(%"
-            PRIu32 ")); goto xrl_unwrap_failed%" PRIu32 "; }\n", status, source, status);
-    else {
-        c_format(c, ".tag;\n    if (!xrl_tag) { volatile uint8_t xrl_rejected = xrl_tag;\n"
-            "        if (!xrl_rejected) { (void)xrt_fail_null_unwrap(%s, UINT32_C(%" PRIu32 "));\n", c_exec(c), source);
-        c_leave_pending(c, "            ");
-        c_text(c, "        }\n    }\n");
-    }
+    c_format(c, ".tag;\n    if (!xrl_tag) { volatile uint8_t xrl_rejected = xrl_tag;\n"
+        "        if (!xrl_rejected) xrt_fatal_null_unwrap(%s, UINT32_C(%" PRIu32 "));\n    }\n", c_exec(c), source);
     if (v->type != XR_LIR_UNIT) {
         const XrLirValueHome *home = c->homes ? &c->homes->values[v->result] : NULL;
         if (home && home->value_home) {

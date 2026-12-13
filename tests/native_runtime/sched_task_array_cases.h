@@ -21,13 +21,9 @@ static void check_task_array_read_rejected(const XrtManagedHeader *array, int64_
     XrtTaskHandle task = 0;
     XrtManagedStatus status = xrt_native_task_array_get_checked(array, index, &task);
     CHECK(status == XRT_MANAGED_BOUNDS && !task);
-    XrtExec *exec = xrt_exec_current();
-    CHECK(exec->status == XRT_STATUS_OK && xrt_fail_managed(exec, status, 1) == XRT_STATUS_PANIC);
-    XrtExecutionFailure failure={0};
-    xrt_exec_take(exec, &failure);
-    CHECK(failure.kind==XRT_FAILURE_VALUE && failure.detail.value.source_id==1 &&
-        failure.detail.value.status == XR_XIR_VALUE_BOUNDS);
-    xrt_execution_failure_drop(&failure);
+    CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
+    if (vm_death_name && index == (vm_death_argument[0] == 'l' ? -1 : 4))
+        xrt_fatal_managed(xrt_exec_current(), status, 1);
 }
 static void task_array_owners(void *context) {
     XrtManagedHeader **survivor=context;
@@ -106,6 +102,15 @@ static void task_array_owners(void *context) {
     CHECK(xrt_task_array_matches(unit,XRT_VALUE_ARRAY_TASK_UNIT) && !xrt_task_array_matches(unit,XRT_VALUE_ARRAY_TASK_I64));
     CHECK(xrt_managed_frame_leave(root,frame)==XRT_MANAGED_OK);
 }
+static void task_array_deaths(const XrtLocationOwner *locations) {
+    XrtExecutionFailure failure = {0};
+    XrtManagedHeader *survivor = NULL;
+    VM_FATAL_ARG(xrt_run_embedded(locations, &failure, task_array_owners, &survivor),
+        VM_VALUE_FAILURE(6,"task.xr:4:2"), "lower");
+    VM_FATAL_ARG(xrt_run_embedded(locations, &failure, task_array_owners, &survivor),
+        VM_VALUE_FAILURE(6,"task.xr:4:2"), "upper");
+}
+
 typedef struct TaskArrayPublication {
     const XrtLocationOwner *locations;
     XrtManagedHeader *array;
@@ -313,14 +318,15 @@ static void task_array_open_retiring_lease(void *context) {
         task_array_retiring_record, 1, NULL, 0);
     CHECK(xrt_sched_handles_lease(s, &test->release.lease) == XRT_MANAGED_OK);
     CHECK(xr_thread_create(&test->thread, task_array_release_retiring_lease, test));
-    (void)xrt_fail_typed(xrt_exec_current(), 420, 1);
+    CHECK(xrt_fail_cancel(xrt_exec_current(), 1) == XRT_STATUS_CANCEL);
 }
 
 static void task_array_lease_release_during_retirement(const XrtLocationOwner *locations) {
     TaskLeaseDuringRetirement test = {0};
     XrtExecutionFailure failure = {0};
     CHECK(xrt_run_embedded(locations, &failure, task_array_open_retiring_lease, &test) == XRT_EXECUTION_FAILURE);
-    CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 420);
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED &&
+        failure.detail.value.source_id == 1);
     CHECK(xr_thread_join(test.thread, NULL) == 0 && atomic_load_explicit(&test.released, memory_order_acquire));
     xrt_execution_failure_drop(&failure);
 }
@@ -354,5 +360,4 @@ static void task_array_unobserved(void) {
     XrtExecutionFailure failure={0};
     CHECK(xrt_execution_task_guard(task_array_drop_slot,frame,&failure));
     CHECK(xrt_managed_frame_leave(root,frame)==XRT_MANAGED_OK);
-    /* The regular execution boundary still reports the unobserved panic. */
 }

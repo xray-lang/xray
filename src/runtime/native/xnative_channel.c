@@ -238,7 +238,7 @@ static bool channel_stream_failure(ChannelQueue *q, XrtExecutionFailure *empty, 
     return true;
 }
 XR_FUNC XrtStatus xrt_channel_stream_deliver(XrtExec *exec, XrtExecutionFailure *owned, bool copied, uint32_t source) {
-    if (!copied) return xrt_fail_managed(exec, XRT_MANAGED_REFCOUNT, source);
+    if (!copied) xrt_fatal_managed(exec, XRT_MANAGED_REFCOUNT, source);
     return xrt_fail_rethrow_take(exec, owned);
 }
 static XrtStatus channel_stream_end(XrtExec *exec, ChannelQueue *q, uint32_t source) {

@@ -450,7 +450,7 @@ static bool lower_fail_await(LowerFunction *f, uint32_t b, XrLirInstruction *awa
 static bool lower_may_cancel(const Lower *c, uint32_t function) {
     XrXirFunctionEffects control = {0};
     return xr_xir_compile_specialization_control(c->request->closed, function, &control) != XR_XIR_OK ||
-        control.suspend != XR_XIR_EFFECT_NONE || control.host_cancel;
+        control.suspend != XR_XIR_EFFECT_NONE || control.sync_cancel;
 }
 
 static bool lower_fail_indirect(LowerFunction *f, uint32_t b, const XrLirInstruction *call) {
@@ -459,7 +459,7 @@ static bool lower_fail_indirect(LowerFunction *f, uint32_t b, const XrLirInstruc
     const XrLirFunctionData *function = &m->functions[f->function.id - 1];
     XrLirCallableType signature;
     if (xr_lir_callable_type_view(m, function->values[call->operands[0].id - 1].type, &signature) != XR_LIR_OK ||
-        signature.throws || (!function->host_cancel && (signature.flags & XR_LIR_CALLABLE_NO_SUSPEND))) return false;
+        signature.throws || (!function->sync_cancel && (signature.flags & XR_LIR_CALLABLE_NO_SUSPEND))) return false;
     const XrLirBlockData *block = &function->blocks[f->blocks[b].id - 1];
     return !block->terminated && block->instruction_count &&
         block->instructions[block->instruction_count - 1].view.op == XR_LIR_CALL_INDIRECT;
@@ -472,7 +472,7 @@ static bool lower_fail_call(LowerFunction *f, uint32_t b, const XrLirInstruction
     const XrLirFunctionData *callee = &m->functions[call->callee.id - 1];
     const Lower *c = f->owner;
     if (target >= c->source->function_count || !lower_may_cancel(c, target) ||
-        (callee->kind != XR_LIR_FUNCTION_DEFINITION && !callee->host_cancel) ||
+        (callee->kind != XR_LIR_FUNCTION_DEFINITION && !callee->sync_cancel) ||
         callee->error || callee->cleanup_owner || callee->generator)
         return false;
     const XrLirFunctionData *function = &m->functions[f->function.id - 1];
