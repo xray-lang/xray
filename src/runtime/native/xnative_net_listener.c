@@ -104,7 +104,7 @@ XR_FUNC XrtManagedStatus xrt_listener_close(XrtManagedHeader *owner, const XrtVa
 }
 
 XR_FUNC XrtManagedStatus xrt_listener_fd(const XrtManagedHeader *header, const XrtValuePlan *plan, int64_t *descriptor) {
-    if (!descriptor || !xrt_listener_matches(header, plan)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(descriptor && xrt_listener_matches(header, plan), "a listener reports its descriptor through its own plan");
     XrtListener *owner = (XrtListener *)header;
     xr_mutex_lock(&owner->lock);
     *descriptor = owner->closed ? -1 : (int64_t)owner->source.descriptor;
@@ -120,7 +120,7 @@ XR_FUNC XrtManagedStatus xrt_listener_port(const XrtManagedHeader *owner, const 
 
 XR_FUNC XrtManagedStatus xrt_listener_last_result(const XrtManagedHeader *header, const XrtValuePlan *plan,
     XrOsAcceptResult *output) {
-    if (!output || !xrt_listener_matches(header, plan)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(output && xrt_listener_matches(header, plan), "a listener reports its last result through its own plan");
     XrtListener *owner = (XrtListener *)header;
     xr_mutex_lock(&owner->lock);
     *output = owner->last_result;
@@ -140,13 +140,15 @@ static XrNetErrorKind accept_result_code(XrOsAcceptResult result) {
         if (result.error == XR_ECONNREFUSED) return XR_NETERR_REFUSED;
         if (result.error == XR_EBADF || result.error == XR_ENOTCONN) return XR_NETERR_CLOSED;
         return XR_NETERR_IO;
-    default: return XR_NETERR_IO;
+    default:
+        XRT_PROVEN(false, "only an unused or completed accept is visible to the listener");
+        XR_UNREACHABLE();
     }
 }
 
 XR_FUNC XrtManagedStatus xrt_listener_last_code(const XrtManagedHeader *header, const XrtValuePlan *plan,
     int64_t *output) {
-    if (!output) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(output, "a listener reports its error code to a result");
     XrOsAcceptResult result;
     XrtManagedStatus status = xrt_listener_last_result(header, plan, &result);
     if (status == XRT_MANAGED_OK) *output = accept_result_code(result);
@@ -155,7 +157,7 @@ XR_FUNC XrtManagedStatus xrt_listener_last_code(const XrtManagedHeader *header, 
 
 XR_FUNC XrtManagedStatus xrt_listener_last_errno(const XrtManagedHeader *header, const XrtValuePlan *plan,
     int64_t *output) {
-    if (!output) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(output, "a listener reports its OS error to a result");
     XrOsAcceptResult result;
     XrtManagedStatus status = xrt_listener_last_result(header, plan, &result);
     if (status == XRT_MANAGED_OK) *output = result.error;

@@ -233,7 +233,8 @@ XR_FUNC bool xrt_net_poller_matches(const XrtNetPoller *poller, XrtScheduler *sc
 
 XR_FUNC XrtManagedStatus xrt_net_poller_for_execution(XrtScheduler *scheduler, XrtBillingOwner *billing,
     XrtNetPoller **empty) {
-    if (!empty || *empty || !scheduler || scheduler != xrt_execution_tasks() || !scheduler->core ||
+    XRT_PROVEN(empty && !*empty, "a poller lookup writes an empty output");
+    if (!scheduler || scheduler != xrt_execution_tasks() || !scheduler->core ||
         !xrt_native_values_has_billing(xrt_value_root_active(), billing))
         return XRT_MANAGED_ARGUMENT;
     xrt_sched_lock(scheduler);
@@ -264,8 +265,10 @@ XR_FUNC XrtManagedStatus xrt_net_poller_for_execution(XrtScheduler *scheduler, X
 
 XR_FUNC XrtManagedStatus xrt_net_ready_arm(XrtNetPoller *poller, XrtNetReadyOwner owner,
     xr_socket_t descriptor, bool write, uint64_t deadline, XrtNetReadiness **empty) {
-    if (!xrt_net_poller_matches(poller, xrt_execution_tasks(), owner.billing) || !owner.context ||
-            !owner.retain || !owner.drop || descriptor == XR_INVALID_SOCKET || !deadline || !empty || *empty)
+    XRT_PROVEN(empty && !*empty && owner.context && owner.retain && owner.drop,
+        "a readiness wait starts empty with a descriptor lease");
+    if (!xrt_net_poller_matches(poller, xrt_execution_tasks(), owner.billing) ||
+            descriptor == XR_INVALID_SOCKET || !deadline)
         return XRT_MANAGED_ARGUMENT;
     void *memory = NULL;
     XrtManagedStatus status = xrt_managed_metadata_allocate(owner.billing, sizeof(XrtNetReadiness), &memory);

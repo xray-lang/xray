@@ -11,11 +11,15 @@
 #include "runtime/native/xnative_connect.h"
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_managed.h"
+#include "runtime/native/xnative_net_listener.h"
+#include "runtime/native/xnative_net_read.h"
+#include "runtime/native/xnative_net_ready.h"
 #include "runtime/native/xnative_task_record.h"
 #include "runtime/native/xnative_values.h"
 #include "shared/xnative_declaration.h"
 #include "xray_native_values.h"
 #include "slot_support.h"
+#include "proven_rejection.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -400,6 +404,26 @@ XR_FUNC int test_native_exec_fd_child(const char *, const char *);
 #endif
 
 int main(int argc, char **argv) {
+#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
+    if (argc == 2 && argv[1][0] != '-' && rejection_probe(argv[1])) {
+        XrtNativeTcpReadWait read = {.ready=XRT_TASK_PARKED};
+        XrtNativeTcpWriteWait write = {.ready=XRT_TASK_PARKED};
+        XrtNativeUdpReceiveWait receive = {.ready=XRT_TASK_PARKED};
+        XrtNativeUdpSendWait send_wait = {.ready=XRT_TASK_PARKED};
+        XrtNetReadResult result = {0};
+        XrtNetReadInto into = {.prepared=true};
+        XrtPlace place = {0};
+        REJECT_PROVEN("a TCP read delivers to an empty result after wake", xrt_net_tcp_read_collect(&read, &result));
+        REJECT_PROVEN("a TCP write finishes a woken wait", xrt_native_net_tcp_write_finish(&write, 1));
+        REJECT_PROVEN("a datagram receive finishes a woken wait",
+            xrt_native_net_udp_receive_into_finish(&receive, &into, place, 1));
+        REJECT_PROVEN("a datagram send finishes a woken wait", xrt_native_net_udp_send_finish(&send_wait, 1));
+        REJECT_PROVEN("a readInto reservation starts empty", xrt_net_read_into_prepare(&into, place, 8));
+        REJECT_PROVEN("a listener reports its OS error to a result", xrt_listener_last_errno(NULL, NULL, NULL));
+        REJECT_PROVEN("a poller lookup writes an empty output", xrt_net_poller_for_execution(NULL, NULL, NULL));
+        return 1;
+    }
+#endif
 #ifdef XR_OS_POSIX
     if (argc == 4 && !strcmp(argv[1], "--check-accepted-fd")) return test_native_exec_fd_child(argv[2], argv[3]);
 #endif

@@ -13,12 +13,13 @@ static bool net_read_into_local(XrtPlace place) {
 }
 
 XRAY_API XrtManagedStatus xrt_net_read_into_prepare(XrtNetReadInto *into, XrtPlace place, int64_t maximum) {
-    if (!into || into->prepared || into->original || into->pending || !net_read_into_local(place))
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(into && !into->prepared && !into->original && !into->pending,
+        "a readInto reservation starts empty");
+    if (!net_read_into_local(place)) return XRT_MANAGED_ARGUMENT;
     const XrtManagedHeader *original = NULL;
     XrtManagedStatus status = xrt_place_borrow(place, &original);
     if (status != XRT_MANAGED_OK) return status;
-    if (!xrt_backing_array_matches(original, XRT_BACKING_ARRAY_U8)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_backing_array_matches(original, XRT_BACKING_ARRAY_U8), "readInto borrows a byte array");
     const XrtArrayBacking *array = (const XrtArrayBacking *)original;
     if (maximum <= 0 || !array->capacity) {
         *into = (XrtNetReadInto){.prepared=true};
@@ -71,8 +72,8 @@ static XrtManagedStatus net_read_into_edit(XrtManagedHeader *owner, void *contex
 
 XR_FUNC XrtManagedStatus xrt_net_read_into_publish(XrtNetReadInto *into, XrtPlace place,
     XrtNetReadResult *result) {
-    if (!into || !into->prepared || !result || !net_read_into_local(place))
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(into && into->prepared && result, "readInto publishes only a prepared result");
+    if (!net_read_into_local(place)) return XRT_MANAGED_ARGUMENT;
     if (result->count < 0 || result->cancellation.kind == XRT_TASK_CANCELLED) return XRT_MANAGED_OK;
     if (into->pending || !into->original || result->array == into->original || result->count > into->maximum ||
         !xrt_backing_array_matches(result->array, XRT_BACKING_ARRAY_U8) ||

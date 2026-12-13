@@ -31,8 +31,9 @@ XR_FUNC XrtManagedStatus xrt_net_read_storage(XrtValueRoot *values, XrtBillingOw
     XrtManagedHeader **provided, XrtManagedHeader **empty) {
     if (!provided) return xrt_net_read_reserve(values, maximum, empty);
     XrtManagedHeader *owner = *provided;
-    if (!empty || *empty || !xrt_backing_array_matches(owner, XRT_BACKING_ARRAY_U8) ||
-        owner->ops->billing != billing) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(empty && !*empty && xrt_backing_array_matches(owner, XRT_BACKING_ARRAY_U8),
+        "a reserved receive moves a byte array to an empty output");
+    if (owner->ops->billing != billing) return XRT_MANAGED_ARGUMENT;
     const XrtArrayBacking *bytes = (const XrtArrayBacking *)owner;
     if (bytes->capacity < maximum || bytes->length) return XRT_MANAGED_ARGUMENT;
     if (!xr_signed_rc_unique(&owner->references)) return XRT_MANAGED_REFCOUNT;
@@ -72,8 +73,9 @@ static XrtTaskHandle tcp_read_step(XrtNativeTcpReadRequest *request, XrtTaskResu
 
 XR_FUNC XrtManagedStatus xrt_net_tcp_read_begin_reserved(XrtNativeTcpReadWait *wait,
     const XrtNativeTcpReadCall *call, const XrtValuePlan *plan, XrtManagedHeader **provided, uint32_t source) {
-    if (!wait || wait->request || wait->ready || wait->rejected_limit || !call || !call->connection ||
-        call->deadline_ms < 0 || !xrt_class_backing_matches(call->connection, plan)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(wait && !wait->request && !wait->ready && !wait->rejected_limit && call &&
+        xrt_class_backing_matches(call->connection, plan), "a TCP read starts with an empty wait and a verified connection");
+    if (call->deadline_ms < 0) return XRT_MANAGED_ARGUMENT;
     XrtValueRoot *values = xrt_value_root_active();
     XrtScheduler *scheduler = xrt_execution_tasks();
     XRT_PROVEN(values && !values->implicit && scheduler, "a TCP read runs inside a bound execution");
@@ -132,7 +134,7 @@ XRAY_API XrtManagedStatus xrt_native_net_tcp_read_begin(XrtNativeTcpReadWait *wa
 
 XRAY_API XrtManagedStatus xrt_native_net_tcp_read_into_begin(XrtNativeTcpReadWait *wait, XrtNetReadInto *into,
     const XrtNativeTcpReadCall *call, uint32_t source) {
-    if (!call || !into || !into->prepared) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(call && into && into->prepared, "a TCP readInto starts with a prepared destination");
     const XrtValuePlan *plan = NULL;
     XrtNativeTcpReadCall input = *call;
     input.maximum = into->maximum;
@@ -161,14 +163,15 @@ XRAY_API void xrt_native_net_tcp_read_drop(XrtNativeTcpReadWait *wait) {
 }
 
 XR_FUNC XrtManagedStatus xrt_net_tcp_read_collect(XrtNativeTcpReadWait *wait, XrtNetReadResult *result) {
-    if (!wait || wait->ready || !result || result->array) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(wait && !wait->ready && result && !result->array, "a TCP read delivers to an empty result after wake");
     if (wait->rejected_limit && !wait->request) {
         *wait = (XrtNativeTcpReadWait){0};
         *result = (XrtNetReadResult){.count=-1};
         return XRT_MANAGED_OK;
     }
     XrtNativeTcpReadRequest *request = wait->request;
-    if (!request || request->scheduler != xrt_execution_tasks()) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(request, "a TCP read that accepted its limit has a request");
+    if (request->scheduler != xrt_execution_tasks()) return XRT_MANAGED_ARGUMENT;
     XrtTcpReadResult actual = {.cancellation=request->cancellation};
     XrtManagedStatus status = XRT_MANAGED_OK;
     int64_t count = -1;
@@ -212,12 +215,13 @@ static XrtTaskHandle udp_receive_step(XrtNativeUdpReceiveWait *wait, XrtTaskResu
 
 XR_FUNC XrtManagedStatus xrt_net_udp_receive_into_begin(XrtNativeUdpReceiveWait *wait, XrtNetReadInto *into,
     const XrtNativeTcpReadCall *call, const XrtValuePlan *plan, uint32_t source) {
-    if (!wait || wait->operation || wait->scratch || wait->ready || wait->rejected ||
-        wait->cancellation.kind == XRT_TASK_CANCELLED || !into || !into->prepared || !call ||
-        call->deadline_ms < 0 || !xrt_class_backing_matches(call->connection, plan)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(wait && !wait->operation && !wait->scratch && !wait->ready && !wait->rejected &&
+        wait->cancellation.kind != XRT_TASK_CANCELLED && into && into->prepared && call &&
+        xrt_class_backing_matches(call->connection, plan), "a datagram receive starts empty with a prepared destination");
+    if (call->deadline_ms < 0) return XRT_MANAGED_ARGUMENT;
     XrtValueRoot *values = xrt_value_root_active();
     XrtScheduler *scheduler = xrt_execution_tasks();
-    if (!values || values->implicit || !scheduler) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(values && !values->implicit && scheduler, "a datagram receive runs inside a bound execution");
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = xrt_native_values_prepare(values, &billing);
     if (status != XRT_MANAGED_OK) return status;
@@ -249,7 +253,7 @@ XR_FUNC XrtManagedStatus xrt_net_udp_receive_into_begin(XrtNativeUdpReceiveWait 
 
 XRAY_API XrtManagedStatus xrt_native_net_udp_receive_into_begin(XrtNativeUdpReceiveWait *wait, XrtNetReadInto *into,
     const XrtNativeTcpReadCall *call, uint32_t source) {
-    if (!call) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(call, "a datagram receive names its call");
     const XrtValuePlan *plan = NULL;
     XrtManagedStatus status = xrt_native_net_conn_plan(call->image, call->connection_type, call->connection, &plan);
     return status == XRT_MANAGED_OK ? xrt_net_udp_receive_into_begin(wait, into, call, plan, source) : status;
@@ -269,12 +273,7 @@ XRAY_API void xrt_native_net_udp_receive_drop(XrtNativeUdpReceiveWait *wait) {
 
 XRAY_API int64_t xrt_native_net_udp_receive_into_finish(XrtNativeUdpReceiveWait *wait, XrtNetReadInto *into,
     XrtPlace place, uint32_t source) {
-    if (!wait || wait->ready) {
-        xrt_native_net_udp_receive_drop(wait);
-        xrt_net_read_into_drop(into);
-        (void)xrt_fail_managed(xrt_exec_current(), XRT_MANAGED_ARGUMENT, source);
-        return -1;
-    }
+    XRT_PROVEN(wait && !wait->ready, "a datagram receive finishes a woken wait");
     XrtDatagramResult packet = {.count=-1,.cancellation=wait->cancellation};
     XrtManagedStatus status = XRT_MANAGED_OK;
     if (!wait->rejected && packet.cancellation.kind != XRT_TASK_CANCELLED)
