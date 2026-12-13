@@ -615,7 +615,7 @@ static void *source_scratch(SourceContext *ctx, size_t count, size_t size, bool 
     if (status != XR_XIR_OK) source_fail(ctx, NULL, status, "source temporary allocation failed");
     return memory;
 }
-static void *source_query_append(SourceContext *ctx, const void *array, uint32_t *count,
+static void *source_array_append(SourceContext *ctx, const void *array, uint32_t *count,
     uint32_t *capacity, size_t size) {
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return NULL;
     if (*count == *capacity) {
@@ -624,11 +624,28 @@ static void *source_query_append(SourceContext *ctx, const void *array, uint32_t
         void *grown = source_alloc(ctx, next, size);
         if (!grown) return NULL;
         if (!source_copy_bytes(ctx, NULL, grown, array, (size_t) *count * size)) return NULL;
-        source_retire_array(ctx,array);
         array = grown; *capacity = next;
     }
     ++*count;
     return (void *) array;
+}
+static void *source_query_append(SourceContext *ctx, const void *array, uint32_t *count,
+    uint32_t *capacity, size_t size) {
+    void *grown = source_array_append(ctx, array, count, capacity, size);
+    if (grown && grown != array) source_retire_array(ctx,array);
+    return grown;
+}
+/* Only expression rows have no outstanding element borrows. Both producers
+ * fill the new slot immediately, root refinement saves numeric indices, and
+ * snapshots copy the final table after construction. */
+static XrXirSourceExpression *source_query_expression_slot(SourceContext *ctx) {
+    const XrXirSourceExpression *old = ctx->query.expressions;
+    XrXirSourceExpression *records = source_array_append(ctx, old, &ctx->query.expression_count,
+        &ctx->expression_capacity, sizeof(*records));
+    if (!records) return NULL;
+    ctx->query.expressions = records;
+    if (old && old != records) source_release_private((void *)old);
+    return &records[ctx->query.expression_count - 1];
 }
 static XrXirSourceRange source_query_range(SourceContext *ctx, AstNode *node, const char *name) {
     XrXirSourceRange range = {ctx->module, 0, 0, 0, 0};
@@ -723,11 +740,8 @@ static bool source_query_module_qualifier(SourceContext *ctx,AstNode *node,Sourc
         source_query_reference(ctx,qualifier,binding,binding,XR_XIR_SOURCE_READ);
 }
 static bool source_query_expression(SourceContext *ctx, AstNode *node, XrXirType type) {
-    XrXirSourceExpression *records = source_query_append(ctx, ctx->query.expressions,
-        &ctx->query.expression_count, &ctx->expression_capacity, sizeof(*records));
-    if (!records) return false;
-    ctx->query.expressions = records;
-    XrXirSourceExpression *record = &records[ctx->query.expression_count - 1];
+    XrXirSourceExpression *record = source_query_expression_slot(ctx);
+    if (!record) return false;
     *record = (XrXirSourceExpression) {node->node_id, source_query_range(ctx, node, NULL), source_query_type(ctx, type)};
     return true;
 }

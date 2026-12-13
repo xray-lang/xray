@@ -426,12 +426,52 @@ static void callable_query_facts(const XrXirSourceResult *result,const char *pat
     }
     CHECK(types[0] && types[0]==types[3] && types[1] && types[2]);
     unsigned occurrences[3]={0};
+    bool early=false,late=false;
     for (uint32_t i=0;i<view->expression_count;++i) {
-        XrXirSourceType type=view->expressions[i].type;
+        const XrXirSourceExpression *expr=&view->expressions[i];
+        XrXirSourceType type=expr->type;
+        /* The outer body seals after the first table growth. Its saved
+         * indices must refine both the original seed and the later read. */
+        if (type.known && type.type==types[0]) {
+            if (i<16 && expr->range.line==4 && expr->range.column==15) early=true;
+            if (i>=16 && expr->range.line==11 && expr->range.column==16) late=true;
+        }
         for (unsigned j=0;j<3;++j)
             if (type.known && type.type==types[j]) ++occurrences[j];
     }
+    CHECK(early && late);
     CHECK(occurrences[0]==4 && occurrences[1]==2 && occurrences[2]==2);
+}
+static void core_expression_snapshot(const XrXirSourceRequest *request) {
+    /* The intrinsic defaults straddle the first growth. The outer function
+     * queries a callable on each side of the nested core producer. */
+    char source[] = "fn seed()->i64{return 3}\nfn probe()->i64{\n const before=seed\n"
+        " const pad=1+2+3+4+5+6\n assert(pad==21)\n return before()+pad\n}\nprint(probe())\n";
+    XrXirSourceResult result={0};
+    CHECK(text_check(request,NULL,source,sizeof(source)-1,text_limits(),&result)==XR_XIR_OK);
+    memset(source,'?',sizeof(source));
+    xr_xir_compile_artifact_free(result.checked);result.checked=NULL;
+    const XrXirSourceView *view=xr_xir_compile_source_snapshot_view(result.snapshot);
+    CHECK(view && view->complete && view->module_count==2 && view->expression_count>16);
+    bool early=false,late=false;
+    unsigned defaults=0;
+    for (uint32_t i=0;i<view->expression_count;++i) {
+        const XrXirSourceExpression *expr=&view->expressions[i];
+        if (expr->range.module==1) {
+            CHECK(expr->type.known && expr->type.type==XR_XIR_STRING);
+            if (i==15 || i==16) ++defaults;
+            continue;
+        }
+        const XrXirTypeNode *type=xr_xir_type_node(view->types,expr->type.type);
+        if (!type || type->kind!=XR_XIR_TYPE_CALLABLE) continue;
+        CHECK(expr->range.module==0 && expr->type.known && type->result==XR_XIR_I64);
+        CHECK((type->flags&XR_XIR_CALLABLE_ROOT_MASK)==XR_XIR_CALLABLE_ROOT_NONE);
+        if (i<16 && expr->range.line==3) early=true;
+        if (i>=16 && expr->range.line==6) late=true;
+    }
+    CHECK(defaults==2 && early && late);
+    xr_xir_compile_source_result_free(&result);
+    text_physical_zero();
 }
 static void text_facts(const XrXirSourceResult *result, const char *path) {
     const XrXirSourceView *view = xr_xir_compile_source_snapshot_view(result->snapshot);
@@ -1623,6 +1663,7 @@ int main(int argc,char **argv) {
     if (argc == 1) {
         private_literal_types(&memory_request);
         library_admission_cases(&request);
+        core_expression_snapshot(&memory_request);
         dependency_snapshot_cases(&memory_request);
         debug_snapshot_cases(&memory_request);
         constructor_cancellation(&memory_request);

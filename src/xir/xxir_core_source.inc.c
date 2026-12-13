@@ -207,13 +207,11 @@ static bool source_core_query(SourceContext *ctx, const SourceContext *core, uin
         if (!source_copy_bytes(ctx,NULL,syntax,&fact,sizeof(fact))) return false;
     }
     for (uint32_t e=0;e<core->query.expression_count;++e) {
-        XrXirSourceExpression *records=source_query_append(ctx,ctx->query.expressions,
-            &ctx->query.expression_count,&ctx->expression_capacity,sizeof(*records));
-        if (!records) return false;
-        ctx->query.expressions=records;
-        records[ctx->query.expression_count-1]=core->query.expressions[e];
-        records[ctx->query.expression_count-1].range.module=module;
-        records[ctx->query.expression_count-1].type=source_core_query_type(records[ctx->query.expression_count-1].type,first,actions);
+        XrXirSourceExpression *record = source_query_expression_slot(ctx);
+        if (!record) return false;
+        *record = core->query.expressions[e];
+        record->range.module = module;
+        record->type = source_core_query_type(record->type,first,actions);
     }
     if (!source_core_query_references(ctx,core,module,first)) return false;
     owners[0]=core->bodies[1].declaration+first; owners[1]=core->bodies[2].declaration+first; owners[2]=core->bodies[3].declaration+first;
