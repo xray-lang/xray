@@ -33,15 +33,15 @@ fn verify(root: JSON.Object) {
 
     const required: Map<string, i64> = try! JSON.require(raw, ["data"])
     try { JSON.require<Map<string, i64>>(root, ["wrong"]) } catch (error: JSON.PathError) {
-        assertEqual(error, JSON.PathError.TypeMismatch)
+        assert(error == JSON.PathError.TypeMismatch)
         print("wrong tail")
     }
     try { JSON.require<Map<string, i64>>(root, ["nil"]) } catch (error: JSON.PathError) {
-        assertEqual(error, JSON.PathError.TypeMismatch)
+        assert(error == JSON.PathError.TypeMismatch)
         print("null")
     }
     try { JSON.require<Map<string, i64>>(root, ["missing"]) } catch (error: JSON.PathError) {
-        assertEqual(error, JSON.PathError.NotFound)
+        assert(error == JSON.PathError.NotFound)
         print("missing")
     }
     print(required[""])

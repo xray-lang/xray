@@ -5,9 +5,9 @@ struct Peer { label: string; rate: f64 }
 
 fn compare(value: string | Map<string, Report>) {
     const direct = try! JSON.stringify(value)
-    assertEqual(direct, try! JSON.stringify(JSON.value(value)))
-    assertEqual(direct, try! forward(value))
-    assertEqual(direct, try! write(box(value)))
+    assert(direct == try! JSON.stringify(JSON.value(value)))
+    assert(direct == try! forward(value))
+    assert(direct == try! write(box(value)))
     if (value is string) { print(value) }
     else { print(value["雪"].label) }
     print(direct)
@@ -26,7 +26,7 @@ fn afterFailure(value: Map<string, Report> | string, invalid: string | Map<strin
 }
 
 fn peer(value: string | Map<string, Peer>) {
-    assertEqual(try! forward(value), try! JSON.stringify(value))
+    assert(try! forward(value) == try! JSON.stringify(value))
     print(try! write(box(value)))
 }
 

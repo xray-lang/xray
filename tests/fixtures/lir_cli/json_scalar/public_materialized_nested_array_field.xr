@@ -35,7 +35,7 @@ fn verify(root: JSON.Object) {
         const rejected = requirePacket(document, ["badLeaf"])
         print(len(rejected.matrix))
     } catch (error: JSON.PathError) {
-        assertEqual(error, JSON.PathError.TypeMismatch)
+        assert(error == JSON.PathError.TypeMismatch)
         print("bad leaf")
     }
     print(decoded.matrix[0][1])

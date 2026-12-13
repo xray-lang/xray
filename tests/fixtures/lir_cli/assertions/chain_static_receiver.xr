@@ -19,5 +19,5 @@ struct Wide {
     }
 }
 
-assertEqual(Input.create(20).add(Input.create(22)).total(), 42)
+assert(Input.create(20).add(Input.create(22)).total() == 42)
 print("checked")

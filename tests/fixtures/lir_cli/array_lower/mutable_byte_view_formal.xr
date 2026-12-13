@@ -24,7 +24,7 @@ fn verify() {
             putThenStop(view)
             assert(false)
         } catch (reason: Stop) {
-            assertEqual(reason, Stop.AfterWrite)
+            assert(reason == Stop.AfterWrite)
         }
         print(view[1])
         put(view, 0, 43)

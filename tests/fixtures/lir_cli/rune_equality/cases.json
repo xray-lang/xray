@@ -5,13 +5,13 @@
     "stderr": ""
   },
   "runes_invalid_arity": {
-    "source_error": ":2:15: error: Rune producer requires its exact String receiver declaration"
+    "source_error": ":2:10: error: Rune producer requires its exact String receiver declaration"
   },
   "runes_out_of_range": {
     "source_error": ":2:0: error: integer literal is outside its contextual type"
   },
   "runes_mismatched_type": {
-    "source_error": ":3:42: error: expression cannot satisfy its declared type"
+    "source_error": ":3:36: error: equality requires the same declared operand type"
   },
   "from_rune": {
     "exit": 0,

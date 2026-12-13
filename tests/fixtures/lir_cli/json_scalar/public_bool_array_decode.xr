@@ -17,11 +17,11 @@ fn verifyOptional(root: JSON.Object) {
     print(len(empty!))
 
     try { JSON.require<Array<bool>?>(root, ["nested", "coercion"]) } catch (error: JSON.PathError) {
-        assertEqual(error, JSON.PathError.TypeMismatch)
+        assert(error == JSON.PathError.TypeMismatch)
         print("optional Bool mismatch")
     }
     try { JSON.require<Array<bool>?>(root, ["nested", "missing"]) } catch (error: JSON.PathError) {
-        assertEqual(error, JSON.PathError.NotFound)
+        assert(error == JSON.PathError.NotFound)
         print("optional Bool missing")
     }
     var edited = flags!
@@ -49,11 +49,11 @@ fn verify(root: JSON.Object) {
 
     const required: Array<bool> = try! JSON.require(raw, ["nested", "flags"])
     try { JSON.require<Array<bool>>(root, ["nested", "coercion"]) } catch (error: JSON.PathError) {
-        assertEqual(error, JSON.PathError.TypeMismatch)
+        assert(error == JSON.PathError.TypeMismatch)
         print("mismatch")
     }
     try { JSON.require<Array<bool>>(root, ["nested", "missing"]) } catch (error: JSON.PathError) {
-        assertEqual(error, JSON.PathError.NotFound)
+        assert(error == JSON.PathError.NotFound)
         print("missing")
     }
     var edited = retained

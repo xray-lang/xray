@@ -6,7 +6,7 @@ fn reject(input: JSON.Value, path: JSON.Path, expected: JSON.PathError) {
         print(len(value))
         assert(false)
     } catch (error: JSON.PathError) {
-        assertEqual(error, expected)
+        assert(error == expected)
         print(error)
     }
 }
@@ -16,11 +16,11 @@ fn verify() {
     assert(fromObject(failLate) == null)
     assert(fromValue(JSON.value(failLate)) == null)
     assert(at(JSON.value(failLate), []) == null)
-    assertEqual(defaultsRun(), 0)
+    assert(defaultsRun() == 0)
 
     const unknown = try! JSON.parseObject("{\"x\":{\"title\":\"雪\",\"metadata\":3}}")
     assert(fromObject(unknown) == null)
-    assertEqual(defaultsRun(), 0)
+    assert(defaultsRun() == 0)
     const accepted = fromObject(unknown, JSON.UnknownFields.Ignore)!
     print(accepted["x"].count)
     print(accepted["x"].note!)
@@ -41,7 +41,7 @@ fn verify() {
     assert(at(path, ["missing"]) == null)
     assert(at(path, ["wrong"]) == null)
     assert(fromValue(JSON.value(false)) == null)
-    assertEqual(len(at(path, ["empty"])!), 0)
+    assert(len(at(path, ["empty"])!) == 0)
     const goodValue = JSON.get<JSON.Value>(path, ["good"])!
     print(fromValue(goodValue)!["x"].count)
     print(at(path, ["good"])!["x"].title)

@@ -9,7 +9,7 @@ fn reject(text: string, want: JSON.ParseError) {
         print(len(unexpected))
         assert(false)
     } catch (error: JSON.ParseError) {
-        assertEqual(error, want)
+        assert(error == want)
         print(error)
     }
 }

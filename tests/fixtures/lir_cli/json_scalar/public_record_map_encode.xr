@@ -26,7 +26,7 @@ fn verify() {
         const invalid = JSON.stringify(bad)
         print(invalid)
     } catch (error: JSON.EncodeError) {
-        assertEqual(error, JSON.EncodeError.NonFiniteNumber)
+        assert(error == JSON.EncodeError.NonFiniteNumber)
         print(bad["bad"].label)
     }
     print(bad["ok"].label)

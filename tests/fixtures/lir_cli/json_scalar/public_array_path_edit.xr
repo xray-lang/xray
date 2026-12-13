@@ -37,7 +37,7 @@ fn verifyLocal() {
     const snapshot = local
     try! JSON.set(local[selector()], ["first"], "local" + "雪")
     try { JSON.set(local[0], ["first", "missing"], 1) } catch (error: JSON.PathError) {
-        assertEqual(error, JSON.PathError.NotFound)
+        assert(error == JSON.PathError.NotFound)
     }
     print(JSON.value(local))
     print(try! JSON.remove(local[selector()], ["first"]))

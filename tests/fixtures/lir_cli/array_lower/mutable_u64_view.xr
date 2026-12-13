@@ -19,7 +19,7 @@ fn verify() {
             store(view, 18446744073709551615)
             assert(false)
         } catch (reason: Stop) {
-            assertEqual(reason, Stop.AfterWrite)
+            assert(reason == Stop.AfterWrite)
         }
         print(len(view))
         print(view[0] == 18446744073709551615)

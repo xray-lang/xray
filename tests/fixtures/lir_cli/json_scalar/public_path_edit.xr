@@ -2,30 +2,30 @@ fn reportRejected(root: JSON.Value) {
     var current = root
     var failures = 0
     try { JSON.set(current, [], 0) } catch (error: JSON.PathError) {
-        assertEqual(error, JSON.PathError.NotFound)
+        assert(error == JSON.PathError.NotFound)
         failures += 1
     }
     try { JSON.set(current, ["lost", "x", 0], 7, true) } catch (error: JSON.PathError) {
-        assertEqual(error, JSON.PathError.NotFound)
+        assert(error == JSON.PathError.NotFound)
         failures += 1
     }
     try { JSON.set(current, ["items", 5], 7) } catch (error: JSON.PathError) {
-        assertEqual(error, JSON.PathError.NotFound)
+        assert(error == JSON.PathError.NotFound)
         failures += 1
     }
     try { JSON.set(current, ["name", "field"], 7, true) } catch (error: JSON.PathError) {
-        assertEqual(error, JSON.PathError.NotFound)
+        assert(error == JSON.PathError.NotFound)
         failures += 1
     }
     try { JSON.remove(current, ["absent", "child"]) } catch (error: JSON.PathError) {
-        assertEqual(error, JSON.PathError.NotFound)
+        assert(error == JSON.PathError.NotFound)
         failures += 1
     }
     try { JSON.remove(current, ["items", "wrong key"]) } catch (error: JSON.PathError) {
-        assertEqual(error, JSON.PathError.NotFound)
+        assert(error == JSON.PathError.NotFound)
         failures += 1
     }
-    assertEqual(failures, 6)
+    assert(failures == 6)
     print(failures)
     print(current)
 }
@@ -97,7 +97,7 @@ fn verifyIndexRoot() {
     print(JSON.value(beforeIndexEdit))
     print(JSON.value(indexedRoot))
     try { JSON.remove(indexedRoot[editSelector()], ["missing", "child"]) } catch (error: JSON.PathError) {
-        assertEqual(error, JSON.PathError.NotFound)
+        assert(error == JSON.PathError.NotFound)
         print("missing parent")
     }
     print(try! JSON.remove(indexedRoot[editSelector()], ["missing"]))

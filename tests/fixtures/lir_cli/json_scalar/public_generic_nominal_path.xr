@@ -21,7 +21,7 @@ fn expectPathError(root: JSON.Value, path: JSON.Path, expected: JSON.PathError, 
     try {
         const unexpected = requireValue<Message, bool>(root, path, false)
     } catch (error: JSON.PathError) {
-        assertEqual(error, expected)
+        assert(error == expected)
         print(text)
         caught = true
     }

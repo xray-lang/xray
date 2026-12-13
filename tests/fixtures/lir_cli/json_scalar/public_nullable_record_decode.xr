@@ -25,7 +25,7 @@ fn expectPathError(root: JSON.Value, path: JSON.Path, wanted: JSON.PathError) {
     try {
         JSON.require<Profile>(root, path)
     } catch (error: JSON.PathError) {
-        assertEqual(error, wanted)
+        assert(error == wanted)
         print(error)
         caught = true
     }

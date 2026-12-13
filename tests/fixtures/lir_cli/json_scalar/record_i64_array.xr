@@ -10,7 +10,7 @@ fn make(n: i64) -> Bucket {
     var input: Array<i64> = [n, n + 1]
     const bucket = Bucket{label: "owned-" + "雪", values: input}
     input.push(77)
-    assertEqual(len(input), 3)
+    assert(len(input) == 3)
     return bucket
 }
 

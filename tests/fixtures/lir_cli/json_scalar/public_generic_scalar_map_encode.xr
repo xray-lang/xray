@@ -35,8 +35,8 @@ fn run() {
     const wordsPair = (words, 73)
     const countText = try! JSON.stringify(countPair)
     const wordsText = try! JSON.stringify(wordsPair)
-    assertEqual(try! forward(countPair), countText)
-    assertEqual(try! write(box(wordsPair)), wordsText)
+    assert(try! forward(countPair) == countText)
+    assert(try! write(box(wordsPair)) == wordsText)
     print(countText)
     print(wordsText)
 
@@ -69,11 +69,11 @@ fn encodeNumbers() {
     const numbers: Map<string, f64> = {"零": -0.0, "rank": 1.0, "mean": 1.25}
     const encoded = try! JSON.stringify(numbers)
     print(encoded)
-    assertEqual(try! forward(numbers), encoded)
+    assert(try! forward(numbers) == encoded)
     const object = JSON.asObject(box(numbers))!
-    assertEqual(try! JSON.stringify(object), encoded)
+    assert(try! JSON.stringify(object) == encoded)
     assert(JSON.isFloat(object["rank"]))
-    assertEqual(numbers.keys()[0], "零")
+    assert(numbers.keys()[0] == "零")
     const infinity = f64.tryParse("1e400")!
     expectNonFinite(infinity)
     expectNonFinite(-infinity)
@@ -85,10 +85,10 @@ fn encodeNumbers() {
     rates.set("zero", 9.0)
     const tupleJSON = try! JSON.stringify(packet)
     print(tupleJSON)
-    assertEqual(try! forward(packet), tupleJSON)
-    assertEqual(try! write(box(packet)), tupleJSON)
+    assert(try! forward(packet) == tupleJSON)
+    assert(try! write(box(packet)) == tupleJSON)
     assert(packet[0]["zero"] == 0.0 && 1.0 / packet[0]["zero"] < 0.0)
-    assertEqual(rates["zero"], 9.0)
+    assert(rates["zero"] == 9.0)
 }
 
 fn expectNonFinite(value: f64) {
@@ -97,11 +97,11 @@ fn expectNonFinite(value: f64) {
     try {
         forward(invalid)
     } catch (error: JSON.EncodeError) {
-        assertEqual(error, JSON.EncodeError.NonFiniteNumber)
+        assert(error == JSON.EncodeError.NonFiniteNumber)
         caught = true
     }
     assert(caught)
-    assertEqual(invalid["first"], 2.5)
+    assert(invalid["first"] == 2.5)
 }
 
 run()

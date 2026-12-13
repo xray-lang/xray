@@ -5,7 +5,7 @@ fn expectIntegerError(text: string, expected: JSON.ParseError) {
         const rows = parseIntegerRows(text)
         assert(len(rows) < 0)
     } catch (error: JSON.ParseError) {
-        assertEqual(error, expected)
+        assert(error == expected)
     }
 }
 
@@ -14,7 +14,7 @@ fn expectFloatRange(text: string) {
         const rows = JSON.parse<Array<Map<string, f64>>>(text)
         assert(len(rows) < 0)
     } catch (error: JSON.ParseError) {
-        assertEqual(error, JSON.ParseError.OutOfRange)
+        assert(error == JSON.ParseError.OutOfRange)
     }
 }
 
@@ -46,7 +46,7 @@ try {
     const rows = parseRows<Array<Map<string, string>>?>("[{\"v\":\"雪\"},{\"v\":null}]")
     assert(rows != null && len(rows!) < 0)
 } catch (error: JSON.ParseError) {
-    assertEqual(error, JSON.ParseError.TypeMismatch)
+    assert(error == JSON.ParseError.TypeMismatch)
 }
 assert((try! parseRows<Array<Map<string, string>>?>("[{\"v\":\"山\"}]"))![0]["v"] == "山")
 print("typed errors")

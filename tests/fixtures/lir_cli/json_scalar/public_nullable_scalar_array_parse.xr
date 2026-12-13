@@ -7,7 +7,7 @@ fn rejected<T: JSON.Decodable>(text: string, wanted: JSON.ParseError) {
         const unexpected = read<T>(text)
         assert(false)
     } catch (error: JSON.ParseError) {
-        assertEqual(error, wanted)
+        assert(error == wanted)
         print(error)
     }
 }

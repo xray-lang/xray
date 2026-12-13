@@ -68,15 +68,15 @@ fn verifyRequire(root: JSON.Object) {
     const val = try! JSON.require<Map<string, string>>(JSON.value(root), ["words"])
     print(val.get("雪")!)
     try { JSON.require<Map<string, string>>(root, ["bad"]) } catch (error: JSON.PathError) {
-        assertEqual(error, JSON.PathError.TypeMismatch)
+        assert(error == JSON.PathError.TypeMismatch)
         print("wrong arm")
     }
     try { JSON.require<Map<string, string>>(root, ["nil"]) } catch (error: JSON.PathError) {
-        assertEqual(error, JSON.PathError.TypeMismatch)
+        assert(error == JSON.PathError.TypeMismatch)
         print("null")
     }
     try { JSON.require<Map<string, string>>(root, ["missing"]) } catch (error: JSON.PathError) {
-        assertEqual(error, JSON.PathError.NotFound)
+        assert(error == JSON.PathError.NotFound)
         print("missing")
     }
     print(val.get("a")!)

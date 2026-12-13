@@ -28,7 +28,7 @@ fn verify() {
     show(JSON.decodeObject<Response>(nestedExtra))
     const ignored: Response? = JSON.decodeObject(unknown: JSON.UnknownFields.Ignore, value: nestedExtra)
     show(ignored)
-    assertEqual(ignored!.id, 9)
+    assert(ignored!.id == 9)
 
     const topExtra = try! JSON.parseValue("{\"title\":\"猫\",\"metadata\":{},\"detail\":{\"value\":false},\"id\":9,\"score\":1.5,\"other\":0}")
     show(JSON.decode<Response>(topExtra, JSON.UnknownFields.Reject))

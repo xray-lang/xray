@@ -6,8 +6,8 @@ struct Counter { count: i64 }
 
 fn compare(value: string | Report) {
     const direct = try! JSON.stringify(value)
-    assertEqual(direct, try! forward(value))
-    assertEqual(direct, try! write(box(value)))
+    assert(direct == try! forward(value))
+    assert(direct == try! write(box(value)))
     if (value is string) { print(value) }
     else { print(value.label) }
     print(direct)
@@ -27,7 +27,7 @@ fn reportAfterFailure(valid: Report | string) {
 }
 
 fn peer(value: string | Peer) {
-    assertEqual(try! forward(value), try! JSON.stringify(value))
+    assert(try! forward(value) == try! JSON.stringify(value))
     print(try! write(box(value)))
 }
 
@@ -37,20 +37,20 @@ fn counter(value: string | Counter) {
 
 fn numbered(value: i64 | Report) {
     const direct = try! JSON.stringify(value)
-    assertEqual(direct, try! forward(value))
-    assertEqual(direct, try! write(box(value)))
+    assert(direct == try! forward(value))
+    assert(direct == try! write(box(value)))
     print(direct)
 }
 
 fn mixed(value: bool | Report | Array<i64>) {
     const direct = try! JSON.stringify(value)
-    assertEqual(direct, try! forward(value))
-    assertEqual(direct, try! write(box(value)))
+    assert(direct == try! forward(value))
+    assert(direct == try! write(box(value)))
     print(direct)
 }
 
 fn plain(value: i64 | Counter) {
-    assertEqual(try! forward(value), try! JSON.stringify(value))
+    assert(try! forward(value) == try! JSON.stringify(value))
     print(try! write(box(value)))
 }
 

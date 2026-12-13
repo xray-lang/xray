@@ -40,7 +40,7 @@ fn failed() {
     var caught = false
     try { JSON.require<Box>(root, ["box"]) }
     catch (error: JSON.PathError) {
-        assertEqual(error, JSON.PathError.TypeMismatch)
+        assert(error == JSON.PathError.TypeMismatch)
         caught = true
     }
     assert(caught)

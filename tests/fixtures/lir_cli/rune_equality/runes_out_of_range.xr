@@ -1,2 +1,2 @@
 var s = "λ"
-assertEqual(s.runes().nth(0).toUInt32(), -1)
+assert(s.runes().nth(0).toUInt32() == -1)

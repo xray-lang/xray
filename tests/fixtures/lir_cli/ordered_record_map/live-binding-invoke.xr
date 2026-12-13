@@ -16,7 +16,7 @@ fn verify() {
         const invalid = checked(edited, true)
         print(len(invalid))
     } catch (error: Fault) {
-        assertEqual(error, Fault.Rejected)
+        assert(error == Fault.Rejected)
         print(edited["key"].label)
     }
     print(original["key"].value)

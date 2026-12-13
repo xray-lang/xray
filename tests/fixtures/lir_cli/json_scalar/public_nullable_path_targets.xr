@@ -19,11 +19,11 @@ fn verify(root: JSON.Object) {
     print(JSON.isNull(dynamic!!))
 
     try { JSON.require<i64?>(root, ["text"]) } catch (error: JSON.PathError) {
-        assertEqual(error, JSON.PathError.TypeMismatch)
+        assert(error == JSON.PathError.TypeMismatch)
         print("mismatch")
     }
     try { JSON.require<i64?>(root, ["absent"]) } catch (error: JSON.PathError) {
-        assertEqual(error, JSON.PathError.NotFound)
+        assert(error == JSON.PathError.NotFound)
         print("missing")
     }
 }

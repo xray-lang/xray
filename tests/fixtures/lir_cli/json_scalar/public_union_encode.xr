@@ -15,7 +15,7 @@ class Version {
 fn scalar(value: i64 | string | bool) {
     const encoded = JSON.value(value)
     const direct = try! JSON.stringify(value)
-    assertEqual(direct, try! JSON.stringify(encoded))
+    assert(direct == try! JSON.stringify(encoded))
     print(direct)
 }
 

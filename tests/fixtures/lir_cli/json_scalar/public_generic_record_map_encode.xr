@@ -14,14 +14,14 @@ fn verify() {
     print(base["雪"].zeta.value)
     const tuple = (changed, 719)
     const tupleText = try! forward(tuple)
-    assertEqual(try! JSON.stringify(tuple), tupleText)
+    assert(try! JSON.stringify(tuple) == tupleText)
     print(tupleText)
     const invalid: Map<string, Reading> = {"x": Reading{label: "∞", rate: f64.tryParse("-1e400")!}}
     try {
         const discarded = forward(invalid)
         print(discarded)
     } catch (error: JSON.EncodeError) {
-        assertEqual(error, JSON.EncodeError.NonFiniteNumber)
+        assert(error == JSON.EncodeError.NonFiniteNumber)
         print(invalid["x"].label)
     }
 }

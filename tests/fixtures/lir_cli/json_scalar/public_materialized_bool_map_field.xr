@@ -1,7 +1,7 @@
 import {anchor, defaultCount, read, readObject, requireAt} from "./generic-forward"
 
 fn verify() {
-    assertEqual(anchor(), 1)
+    assert(anchor() == 1)
     const incorrect = try! JSON.parseValue("{\"flags\":{\"alerts\":true,\"quiet\":1},\"revision\":5}")
     const lateFailure = try! JSON.parseValue("{\"flags\":{\"alerts\":true},\"revision\":false}")
     const incorrectOptional = try! JSON.parseValue("{\"flags\":{},\"overrides\":{\"quiet\":\"false\"},\"revision\":5}")

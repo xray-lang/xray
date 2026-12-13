@@ -5,15 +5,15 @@ fn nextRune() -> rune {
 }
 
 fn check(s: string) {
-    assertEqual(s.runes().nth(1).toUInt32(), 955)
-    assertEqual(65, s.runes().next().toUInt32())
+    assert(s.runes().nth(1).toUInt32() == 955)
+    assert(65 == s.runes().next().toUInt32())
 }
 
 const ascii = string.fromRune(rune(0x7F))
-assertEqual(ascii.runes().nth(0).toUInt32(), 127)
+assert(ascii.runes().nth(0).toUInt32() == 127)
 var inherited: string? = "é"
-assertEqual(inherited!.runes().nth(0).toUInt32(), 233)
-assertEqual(("🙂").runes().nth(0).toUInt32(), 128578)
-assertEqual(string.fromRune(nextRune()).runes().nth(0).toUInt32(), 1114111)
+assert(inherited!.runes().nth(0).toUInt32() == 233)
+assert(("🙂").runes().nth(0).toUInt32() == 128578)
+assert(string.fromRune(nextRune()).runes().nth(0).toUInt32() == 1114111)
 check("Aλ")
 print(calls)
