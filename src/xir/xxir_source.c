@@ -162,27 +162,28 @@ typedef struct SourceExpressionPlan {
     SourceExpectedType expected;
     SourceExpectedType task_element_context;
     SourceExpectedType collection_expected;
-    bool collection_element;
     SourceBlockReference entry, exit;
     SourceTermState state;
-    bool type_ready, conversion_ready, statement_match;
+    bool type_ready, conversion_ready, statement_match, collection_element;
     XrXirType ground_type;
     XrHirConversion conversion;
+    /* One checked read owns the automatic-layer claims. They are never a
+     * property of a runtime value and never cross calls, conversions or phi. */
+    XrXirType read_declared, read_member;
+    uint32_t read_prefix, read_claims, present_prefix;
+    SourceName *read_binding;
+    uint64_t read_epoch;
     SourceInteger integer;
     SourceDecimal decimal;
     XrHirLiteral numeric;
     SourceValue value;
-    /* One checked read owns the automatic-layer claims. They are never a
-     * property of a runtime value and never cross calls, conversions or phi. */
-    SourceName *read_binding;
-    XrXirType read_declared, read_member;
-    uint32_t read_prefix, read_claims, present_prefix;
-    uint64_t read_epoch;
     SourceConditionFlow *condition_flow,*planning_flow;
 } SourceExpressionPlan;
 typedef struct SourceExpressionStorage {
     struct SourceExpressionStorage *next;
     uint32_t count;
+    bool binary_started;
+    XrHirBinary *binary_spare;
     SourceExpressionPlan expressions[32];
 } SourceExpressionStorage;
 typedef struct SourceRootValue { uint8_t kind; XrXirType declared; uint32_t peer; } SourceRootValue;
@@ -247,6 +248,9 @@ _Static_assert(_Alignof(SourceMemory)>=_Alignof(SourceRecipeStorage) &&
     _Alignof(SourceRecipeStorage)>=_Alignof(SourceHirProjection) &&
     sizeof(SourceRecipeStorage)%_Alignof(SourceHirProjection)==0,
     "recipe storage must align typed projection records");
+_Static_assert(_Alignof(SourceRecipeStorage)>=_Alignof(SourceExpressionStorage) &&
+    _Alignof(SourceRecipeStorage)>=_Alignof(XrHirBinary),
+    "recipe storage must align expression blocks and binary records");
 typedef struct SourceLexicalEvent {
     struct SourceLexicalEvent *next;
     XirLexicalEvent event;
