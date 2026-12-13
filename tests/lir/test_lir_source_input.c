@@ -773,8 +773,14 @@ static bool input_cancel_poll(const void *opaque) {
     return ++state->polls == state->stop;
 }
 
-static void module_input_cancellation(XrXirSourceRequest request, const char *canonical,
-    XirModuleInputs expected, XirModuleInputs sentinel) {
+static XrXirStatus one_module_input(const XrXirSourceRequest *request,
+    const XrModuleOverlayInput *overlays, size_t count, const char *canonical, XirModuleInputs *output,
+    XrXirSourceDiagnostic *diagnostic) {
+    return xir_source_module_inputs(request, overlays, count, &canonical, 1, output, diagnostic);
+}
+
+static void module_input_cancellation(XrXirSourceRequest request, const char *const *names,
+    const XirModuleInputs *expected) {
     XrCompileResources *resources = request.context->resources;
     XrCompileResourceStats before, after;
     CHECK(xr_compile_resources_stats(resources, &before) == XR_COMPILE_RESOURCE_OK);
@@ -787,14 +793,16 @@ static void module_input_cancellation(XrXirSourceRequest request, const char *ca
         request.session = NULL;
         CHECK(xr_compile_session_new(resources, &request.session) == XR_COMPILE_RESOURCE_OK);
         CHECK(xr_compile_session_bind_request(request.session, &control) == XR_COMPILE_RESOURCE_OK);
-        XirModuleInputs output = sentinel;
-        XrXirStatus status = xir_source_module_inputs(&request, NULL, 0, canonical, &output, NULL);
+        XirModuleInputs output[3], sentinel[3];
+        memset(sentinel, 0xa5, sizeof(sentinel));
+        memcpy(output, sentinel, sizeof(output));
+        XrXirStatus status = xir_source_module_inputs(&request, NULL, 0, names, 3, output, NULL);
         if (state.stop) {
             CHECK(status == XR_XIR_CANCELLED && state.polls == state.stop);
-            CHECK(!memcmp(&sentinel, &output, sizeof(output)));
+            CHECK(!memcmp(sentinel, output, sizeof(output)));
         } else {
             XIR_OK(status);
-            CHECK(!memcmp(&expected, &output, sizeof(output)));
+            CHECK(!memcmp(expected, output, sizeof(output)));
             CHECK(state.polls > 1);
             last = state.polls;
         }
@@ -831,7 +839,7 @@ static void module_scalar_inputs(const XrXirSourceRequest *request, XrModuleOver
             leaf.length = (size_t)n;
             XirModuleInputs changed;
             XrXirSourceDiagnostic diagnostic = {0};
-            XrXirStatus status = xir_source_module_inputs(request, &leaf, 1, adapter_id, &changed, &diagnostic);
+            XrXirStatus status = one_module_input(request, &leaf, 1, adapter_id, &changed, &diagnostic);
             if (status != XR_XIR_OK)
                 fprintf(stderr, "scalar interface %u/%s: %u: %s\n", family, type, status, diagnostic.message);
             XIR_OK(status);
@@ -866,18 +874,36 @@ static void module_interface_fingerprints(const char *stdlib_path) {
     CHECK(xr_compile_module_identity_from_logical(context.resources, &authority, "missing.xr", &missing_id) == XR_MODULE_OK);
 
     XrFingerprint original = {0}, adapter = {0};
+    CHECK(xir_source_module_interface(&request, NULL, 0, NULL, &original, NULL) == XR_XIR_BAD_STRUCTURE);
+    CHECK(xir_source_module_interface(&request, NULL, 0, "", &original, NULL) == XR_XIR_BAD_STRUCTURE);
     XIR_OK(xir_source_module_interface(&request, NULL, 0, leaf_id, &original, NULL));
     XIR_OK(xir_source_module_interface(&request, NULL, 0, adapter_id, &adapter, NULL));
     CHECK(memcmp(original.bytes, adapter.bytes, sizeof(original.bytes)) != 0);
     char *main_id = NULL;
     CHECK(xr_compile_module_identity_from_logical(context.resources, &authority, "main.xr", &main_id) == XR_MODULE_OK);
     XirModuleInputs leaf_inputs, adapter_inputs, main_inputs;
-    XIR_OK(xir_source_module_inputs(&request, NULL, 0, leaf_id, &leaf_inputs, NULL));
-    XIR_OK(xir_source_module_inputs(&request, NULL, 0, adapter_id, &adapter_inputs, NULL));
-    XIR_OK(xir_source_module_inputs(&request, NULL, 0, main_id, &main_inputs, NULL));
+    XIR_OK(one_module_input(&request, NULL, 0, leaf_id, &leaf_inputs, NULL));
+    XIR_OK(one_module_input(&request, NULL, 0, adapter_id, &adapter_inputs, NULL));
+    XIR_OK(one_module_input(&request, NULL, 0, main_id, &main_inputs, NULL));
     CHECK(!memcmp(&leaf_inputs.surface, &original, sizeof(original)));
     CHECK(!memcmp(&adapter_inputs.surface, &adapter, sizeof(adapter)));
-    module_input_cancellation(request, adapter_id, adapter_inputs, leaf_inputs);
+    const char *order[] = {main_id, leaf_id, adapter_id};
+    XirModuleInputs group[3] = {0};
+    const XirModuleInputs expected[] = {main_inputs, leaf_inputs, adapter_inputs};
+    XIR_OK(xir_source_module_inputs(&request, NULL, 0, order, 3, group, NULL));
+    CHECK(!memcmp(group, expected, sizeof(group)));
+    XirModuleInputs sentinel[3];
+    memset(sentinel, 0xa5, sizeof(sentinel));
+    memcpy(group, sentinel, sizeof(group));
+    CHECK(xir_source_module_inputs(&request, NULL, 0, order, 0, group, NULL) == XR_XIR_BAD_STRUCTURE);
+    order[2] = leaf_id;
+    CHECK(xir_source_module_inputs(&request, NULL, 0, order, 3, group, NULL) == XR_XIR_BAD_STRUCTURE);
+    CHECK(!memcmp(group, sentinel, sizeof(group)));
+    order[2] = missing_id;
+    CHECK(xir_source_module_inputs(&request, NULL, 0, order, 3, group, NULL) == XR_XIR_UNRESOLVED);
+    CHECK(!memcmp(group, sentinel, sizeof(group)));
+    order[2] = adapter_id;
+    module_input_cancellation(request, order, expected);
     module_scalar_inputs(&request, (XrModuleOverlayInput){authority, "leaf.xr", leaf, NULL, 0},
         adapter_id, adapter_inputs);
     /* Introducing another direct edge changes graph ordinals, not the
@@ -889,16 +915,20 @@ static void module_interface_fingerprints(const char *stdlib_path) {
         {authority, "leaf.xr", leaf, NULL, 0}
     };
     XirModuleInputs same, both;
-    XIR_OK(xir_source_module_inputs(&request, fork, 1, adapter_id, &same, NULL));
+    XIR_OK(one_module_input(&request, fork, 1, adapter_id, &same, NULL));
     CHECK(!memcmp(&same, &adapter_inputs, sizeof(same)));
-    XIR_OK(xir_source_module_inputs(&request, fork, 1, main_id, &both, NULL));
+    XIR_OK(one_module_input(&request, fork, 1, main_id, &both, NULL));
     CHECK(memcmp(&both.input, &main_inputs.input, sizeof(both.input)));
+    const char *reverse[] = {adapter_id, leaf_id, main_id};
+    const XirModuleInputs shared[] = {adapter_inputs, leaf_inputs, both};
+    XIR_OK(xir_source_module_inputs(&request, fork, 1, reverse, 3, group, NULL));
+    CHECK(!memcmp(group, shared, sizeof(group)));
     request.entry_path = leaf;
     XrFingerprint direct = {0};
     XIR_OK(xir_source_module_interface(&request, NULL, 0, leaf_id, &direct, NULL));
     CHECK(!memcmp(original.bytes, direct.bytes, sizeof(original.bytes)));
     XirModuleInputs changed;
-    XIR_OK(xir_source_module_inputs(&request, NULL, 0, leaf_id, &changed, NULL));
+    XIR_OK(one_module_input(&request, NULL, 0, leaf_id, &changed, NULL));
     CHECK(!memcmp(&leaf_inputs, &changed, sizeof(changed)));
     request.entry_path = entry;
 
@@ -934,21 +964,21 @@ static void module_interface_fingerprints(const char *stdlib_path) {
                 diagnostic.line, diagnostic.column, diagnostic.message);
         XIR_OK(status);
         CHECK((memcmp(original.bytes, digest.bytes, sizeof(original.bytes)) == 0) == revisions[i].same);
-        XIR_OK(xir_source_module_inputs(&request, &edit, 1, leaf_id, &changed, NULL));
+        XIR_OK(one_module_input(&request, &edit, 1, leaf_id, &changed, NULL));
         CHECK(!memcmp(&digest, &changed.surface, sizeof(digest)));
         CHECK(memcmp(&leaf_inputs.input, &changed.input, sizeof(digest)));
-        XIR_OK(xir_source_module_inputs(&request, &edit, 1, adapter_id, &changed, NULL));
+        XIR_OK(one_module_input(&request, &edit, 1, adapter_id, &changed, NULL));
         CHECK((memcmp(&adapter_inputs.input, &changed.input, sizeof(digest)) == 0) == revisions[i].same);
         /* A grandchild's body or signature cannot invalidate the entry
          * unless the intermediary's checked interface actually changes. */
         bool same_adapter = !memcmp(&adapter_inputs.surface, &changed.surface, sizeof(digest));
         if (i == BODY_EDIT || i == LABEL_ORDER || i == RESULT_TYPE) CHECK(same_adapter);
         if (i == SLOT_READ || i == OTHER_SLOT_READ) CHECK(!same_adapter);
-        XIR_OK(xir_source_module_inputs(&request, &edit, 1, main_id, &changed, NULL));
+        XIR_OK(one_module_input(&request, &edit, 1, main_id, &changed, NULL));
         CHECK((memcmp(&main_inputs.input, &changed.input, sizeof(digest)) == 0) == same_adapter);
         if (i == BODY_EDIT || i == LABEL_ORDER) {
             fork[1] = edit;
-            XIR_OK(xir_source_module_inputs(&request, fork, 2, main_id, &changed, NULL));
+            XIR_OK(one_module_input(&request, fork, 2, main_id, &changed, NULL));
             CHECK((memcmp(&both.input, &changed.input, sizeof(digest)) == 0) == (i == BODY_EDIT));
         }
         if (i == BODY_EDIT) {
@@ -961,7 +991,7 @@ static void module_interface_fingerprints(const char *stdlib_path) {
 
     XrFingerprint preserved = original;
     changed = main_inputs;
-    CHECK(xir_source_module_inputs(&request, NULL, 0, missing_id, &changed, NULL) == XR_XIR_UNRESOLVED);
+    CHECK(one_module_input(&request, NULL, 0, missing_id, &changed, NULL) == XR_XIR_UNRESOLVED);
     CHECK(!memcmp(&main_inputs, &changed, sizeof(changed)));
     /* The requested scalar surface remains available when an import exposes
      * more than is representable. Never publish an incomplete input hash. */
@@ -970,17 +1000,20 @@ static void module_interface_fingerprints(const char *stdlib_path) {
     XrModuleOverlayInput incomplete = {authority, "leaf.xr", leaf, unrelated_export, sizeof(unrelated_export) - 1};
     XIR_OK(xir_source_module_interface(&request, &incomplete, 1, adapter_id, &direct, NULL));
     CHECK(!memcmp(&adapter, &direct, sizeof(adapter)));
-    CHECK(xir_source_module_inputs(&request, &incomplete, 1, adapter_id, &changed, NULL) == XR_XIR_UNSUPPORTED);
+    CHECK(one_module_input(&request, &incomplete, 1, adapter_id, &changed, NULL) == XR_XIR_UNSUPPORTED);
     CHECK(!memcmp(&main_inputs, &changed, sizeof(changed)));
-    XIR_OK(xir_source_module_inputs(&request, &incomplete, 1, main_id, &changed, NULL));
+    XIR_OK(one_module_input(&request, &incomplete, 1, main_id, &changed, NULL));
     CHECK(!memcmp(&main_inputs, &changed, sizeof(changed)));
     const char second_import[] = "import {apply} from \"./adapter\"\n"
         "import {combine} from \"./leaf\"\nprint(apply(combine(20,20)))\n";
     const XrModuleOverlayInput rejected_pair[] = {
         {authority, "main.xr", entry, second_import, sizeof(second_import) - 1}, incomplete
     };
+    memcpy(group, sentinel, sizeof(group));
+    CHECK(xir_source_module_inputs(&request, rejected_pair, 2, order, 3, group, NULL) == XR_XIR_UNSUPPORTED);
+    CHECK(!memcmp(group, sentinel, sizeof(group)));
     changed = leaf_inputs;
-    CHECK(xir_source_module_inputs(&request, rejected_pair, 2, main_id, &changed, NULL) == XR_XIR_UNSUPPORTED);
+    CHECK(one_module_input(&request, rejected_pair, 2, main_id, &changed, NULL) == XR_XIR_UNSUPPORTED);
     CHECK(!memcmp(&leaf_inputs, &changed, sizeof(changed)));
     CHECK(xir_source_module_interface(&request, NULL, 0, missing_id, &preserved, NULL) == XR_XIR_UNRESOLVED);
     CHECK(!memcmp(original.bytes, preserved.bytes, sizeof(original.bytes)));

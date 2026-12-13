@@ -20,7 +20,8 @@ XR_FUNC XrXirStatus xir_source_module_interface(const XrXirSourceRequest *,
     const XrModuleOverlayInput *, size_t, const char *canonical, XrFingerprint *output,
     XrXirSourceDiagnostic *);
 
-/* Evidence for a script module from one checked graph. The input covers the
+/* Evidence for distinct script modules in caller order, from one check.
+ * Publish all results together or preserve output. Each input covers the
  * exact source and resolved direct interfaces. It is not an executable cache
  * key: it grants no reuse, linkage or authority over the dependency graph. */
 typedef struct XirModuleInputs {
@@ -28,11 +29,12 @@ typedef struct XirModuleInputs {
     XrFingerprint input;
 } XirModuleInputs;
 XR_FUNC XrXirStatus xir_source_module_inputs(const XrXirSourceRequest *,
-    const XrModuleOverlayInput *, size_t, const char *canonical, XirModuleInputs *output,
+    const XrModuleOverlayInput *, size_t, const char *const *canonical, size_t module_count,
+    XirModuleInputs *output,
     XrXirSourceDiagnostic *);
 
 /* Source calls this before retiring the graph from the same check. */
 XR_FUNC XrXirStatus xir_module_interface_project(const struct XrModuleGraph *, const XrXirArtifact *,
-    const char *canonical, bool dependencies, XirModuleInputs *output);
+    const char *const *canonical, size_t module_count, bool dependencies, XirModuleInputs *scratch);
 
 #endif // XXIR_MODULE_INTERFACE_H

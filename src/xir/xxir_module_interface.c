@@ -181,12 +181,14 @@ static XrXirStatus interface_function(ModuleInterface *interface, uint32_t index
     return status;
 }
 
-/* Index only the selected module and its direct dependencies. Each row owns
+/* Index only requested modules and their direct dependencies. Each row owns
  * a disjoint span of the export digests. All rows share the same checked
  * effect export and the same single walk over function identities. */
 typedef struct InterfaceRow {
     uint32_t begin, count, written;
     bool selected;
+    uint32_t request, last_importer; /* one-based, zero means unseen */
+    XrFingerprint surface;
 } InterfaceRow;
 
 static XrXirStatus interface_inventory(ModuleInterface *context, const XrModuleSpec *spec,
@@ -240,23 +242,80 @@ static XrXirStatus interface_surface(ModuleInterface *context, const InterfaceRo
     return XR_XIR_OK;
 }
 
+static XrXirStatus interface_select(ModuleInterface *context, const XrModuleGraph *graph,
+    const char *const *names, size_t count, InterfaceRow *rows, uint32_t *total) {
+    for (size_t i = 0; i < count; ++i) {
+        XrXirStatus status = interface_step(context);
+        if (status != XR_XIR_OK) return status;
+        if (!names[i] || !*names[i]) return XR_XIR_BAD_STRUCTURE;
+        int ordinal = -1;
+        if (xr_compile_module_graph_find(graph, names[i], &ordinal) != XR_MODULE_OK) return XR_XIR_BAD_STRUCTURE;
+        if (ordinal < 0) return XR_XIR_UNRESOLVED;
+        if (ordinal >= graph->spec_count || rows[ordinal].request) return XR_XIR_BAD_STRUCTURE;
+        InterfaceRow *row = &rows[ordinal];
+        row->request = (uint32_t)i + 1;
+        const XrModuleSpec *spec = &graph->specs[ordinal];
+        if (!row->selected) {
+            status = interface_inventory(context, spec, (uint32_t)ordinal, row, total);
+            if (status != XR_XIR_OK) return status;
+        }
+        if (spec->dep_count < 0 || spec->dep_count >= graph->spec_count ||
+            (spec->dep_count && !spec->dep_indices)) return XR_XIR_BAD_STRUCTURE;
+        for (int d = 0; d < spec->dep_count; ++d) {
+            status = interface_step(context);
+            if (status != XR_XIR_OK) return status;
+            int dep = spec->dep_indices[d];
+            if (dep < 0 || dep >= graph->spec_count || dep == ordinal ||
+                rows[dep].last_importer == row->request) return XR_XIR_BAD_STRUCTURE;
+            rows[dep].last_importer = row->request;
+            if (!rows[dep].selected) {
+                status = interface_inventory(context, &graph->specs[dep], (uint32_t)dep, &rows[dep], total);
+                if (status != XR_XIR_OK) return status;
+            }
+        }
+    }
+    return XR_XIR_OK;
+}
+
+static XrXirStatus interface_inputs(ModuleInterface *context, const XrModuleGraph *graph,
+    const InterfaceRow *rows, XirModuleInputs *scratch) {
+    static const uint8_t domain[] = "xray-source-scalar-input-v1";
+    for (int i = 0; i < graph->spec_count; ++i) {
+        XrXirStatus status = interface_step(context);
+        if (status != XR_XIR_OK) return status;
+        if (!rows[i].request) continue;
+        const XrModuleSpec *spec = &graph->specs[i];
+        XirModuleInputs *result = &scratch[rows[i].request - 1];
+        result->surface = rows[i].surface;
+        XrSHA256Context hash;
+        xr_sha256_init(&hash);
+        xr_sha256_update(&hash, domain, sizeof(domain));
+        interface_identity(&hash, &context->declarations->modules[i], xr_xir_compile_artifact_target(context->checked));
+        xr_sha256_update(&hash, spec->source_content_fingerprint.bytes, sizeof(spec->source_content_fingerprint.bytes));
+        interface_integer(&hash, (uint32_t)spec->dep_count);
+        /* Preserve first-import order even when the caller requests the
+         * same modules in another order or several importers share a leaf. */
+        for (int d = 0; d < spec->dep_count; ++d) {
+            status = interface_step(context);
+            if (status != XR_XIR_OK) return status;
+            const XrFingerprint *surface = &rows[spec->dep_indices[d]].surface;
+            xr_sha256_update(&hash, surface->bytes, sizeof(surface->bytes));
+        }
+        xr_sha256_final(&hash, result->input.bytes);
+    }
+    return XR_XIR_OK;
+}
+
 XR_FUNC XrXirStatus xir_module_interface_project(const XrModuleGraph *graph,
-    const XrXirArtifact *checked, const char *canonical, bool dependencies, XirModuleInputs *output) {
-    if (!graph || !checked || !canonical || !output || !checked->checked_effects ||
-        checked->module.stage != XR_XIR_CHECKED || checked->context.resources != graph->resources)
+    const XrXirArtifact *checked, const char *const *canonical, size_t module_count,
+    bool dependencies, XirModuleInputs *scratch) {
+    if (!graph || !checked || !canonical || !scratch || !checked->checked_effects ||
+        checked->module.stage != XR_XIR_CHECKED || checked->context.resources != graph->resources ||
+        !checked->module.declarations || graph->spec_count <= 0 || !module_count ||
+        module_count > (size_t)graph->spec_count || (!dependencies && module_count != 1))
         return XR_XIR_BAD_STRUCTURE;
-    int ordinal = -1;
-    XrModuleStatus found = xr_compile_module_graph_find(graph, canonical, &ordinal);
-    if (found != XR_MODULE_OK) return XR_XIR_BAD_STRUCTURE;
-    if (ordinal < 0) return XR_XIR_UNRESOLVED;
-    if (ordinal >= graph->spec_count) return XR_XIR_BAD_STRUCTURE;
-    const XrModuleSpec *spec = &graph->specs[ordinal];
     const XrXirDeclarations *declarations = checked->module.declarations;
-    if (!declarations || (uint32_t)ordinal >= declarations->module_count) return XR_XIR_BAD_STRUCTURE;
-    const XrXirTarget *target = xr_xir_compile_artifact_target(checked);
-    if (!xr_xir_target_is_host(target)) return XR_XIR_BAD_LAYOUT;
-    int count = dependencies ? spec->dep_count : 0;
-    if (count < 0 || count >= graph->spec_count || (count && !spec->dep_indices)) return XR_XIR_BAD_STRUCTURE;
+    if (!xr_xir_target_is_host(xr_xir_compile_artifact_target(checked))) return XR_XIR_BAD_LAYOUT;
     XrCompileRequestControl *control = xr_compile_session_request(graph->compiler_session);
     XrXirStatus status = xir_receive_poll(control);
     if (status != XR_XIR_OK) return status;
@@ -264,18 +323,19 @@ XR_FUNC XrXirStatus xir_module_interface_project(const XrModuleGraph *graph,
         .slots = xr_xir_compile_construction_slots(checked->construction)};
     if (!context.slots || context.slots->count != declarations->slot_count) return XR_XIR_BAD_STRUCTURE;
     InterfaceRow single = {0};
-    InterfaceRow *rows = count ? xir_compile_calloc(&checked->context, (size_t)graph->spec_count,
-        sizeof(*rows), &status) : NULL;
-    if (count && !rows) return status;
-    InterfaceRow *root = rows ? &rows[ordinal] : &single;
+    InterfaceRow *rows = NULL;
+    int ordinal = -1;
     uint32_t total = 0;
-    status = interface_inventory(&context, spec, (uint32_t)ordinal, root, &total);
-    for (int d = 0; status == XR_XIR_OK && d < count; ++d) {
-        status = interface_step(&context);
-        if (status != XR_XIR_OK) break;
-        int dep = spec->dep_indices[d];
-        if (dep < 0 || dep >= graph->spec_count) { status = XR_XIR_BAD_STRUCTURE; break; }
-        status = interface_inventory(&context, &graph->specs[dep], (uint32_t)dep, &rows[dep], &total);
+    if (dependencies) {
+        rows = xir_compile_calloc(&checked->context, (size_t)graph->spec_count, sizeof(*rows), &status);
+        if (!rows) return status;
+        status = interface_select(&context, graph, canonical, module_count, rows, &total);
+    } else {
+        if (!*canonical || !**canonical ||
+            xr_compile_module_graph_find(graph, *canonical, &ordinal) != XR_MODULE_OK) return XR_XIR_BAD_STRUCTURE;
+        if (ordinal < 0) return XR_XIR_UNRESOLVED;
+        if (ordinal >= graph->spec_count) return XR_XIR_BAD_STRUCTURE;
+        status = interface_inventory(&context, &graph->specs[ordinal], (uint32_t)ordinal, &single, &total);
     }
 
     XirModuleEffectExport *effects = NULL;
@@ -290,39 +350,25 @@ XR_FUNC XrXirStatus xir_module_interface_project(const XrModuleGraph *graph,
         const XrXirFunctionIdentity *identity = &declarations->functions[f];
         if (!identity->exported) continue;
         uint32_t owner = identity->module;
-        InterfaceRow *row = owner == (uint32_t)ordinal ? root :
-            rows && owner < (uint32_t)graph->spec_count ? &rows[owner] : NULL;
+        InterfaceRow *row = rows && owner < (uint32_t)graph->spec_count ? &rows[owner] :
+            ordinal >= 0 && owner == (uint32_t)ordinal ? &single : NULL;
         if (!row || !row->selected) continue;
         if (row->written == row->count) { status = XR_XIR_BAD_STRUCTURE; break; }
         status = interface_function(&context, f, &entries[row->begin + row->written++]);
     }
-    XirModuleInputs result = {0};
-    if (status == XR_XIR_OK) status = interface_surface(&context, root, (uint32_t)ordinal, entries, &result.surface);
-    if (status == XR_XIR_OK && dependencies) {
-        /* Graph edges are unique in first-import order. A dependency digest
-         * already contains its canonical identity, target and initializer. */
-        static const uint8_t domain[] = "xray-source-scalar-input-v1";
-        XrSHA256Context hash;
-        xr_sha256_init(&hash);
-        xr_sha256_update(&hash, domain, sizeof(domain));
-        interface_identity(&hash, &declarations->modules[ordinal], target);
-        xr_sha256_update(&hash, spec->source_content_fingerprint.bytes, sizeof(spec->source_content_fingerprint.bytes));
-        interface_integer(&hash, (uint32_t)count);
-        for (int d = 0; d < count; ++d) {
+    if (status == XR_XIR_OK && !rows)
+        status = interface_surface(&context, &single, (uint32_t)ordinal, entries, &scratch->surface);
+    if (rows) {
+        for (int i = 0; status == XR_XIR_OK && i < graph->spec_count; ++i) {
             status = interface_step(&context);
-            if (status != XR_XIR_OK) break;
-            uint32_t dep = (uint32_t)spec->dep_indices[d];
-            XrFingerprint surface;
-            status = interface_surface(&context, &rows[dep], dep, entries, &surface);
-            if (status != XR_XIR_OK) break;
-            xr_sha256_update(&hash, surface.bytes, sizeof(surface.bytes));
+            if (status == XR_XIR_OK && rows[i].selected)
+                status = interface_surface(&context, &rows[i], (uint32_t)i, entries, &rows[i].surface);
         }
-        if (status == XR_XIR_OK) xr_sha256_final(&hash, result.input.bytes);
+        if (status == XR_XIR_OK) status = interface_inputs(&context, graph, rows, scratch);
     }
     xr_compile_resources_free(entries);
     xir_effects_module_export_free(effects);
     xr_compile_resources_free(rows);
     if (status == XR_XIR_OK) status = xir_receive_poll(control);
-    if (status == XR_XIR_OK) *output = result;
     return status;
 }
