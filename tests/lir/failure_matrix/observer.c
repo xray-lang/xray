@@ -13,7 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#if defined(XR_OS_LINUX) && defined(XR_BUILD_ASAN)
+#if (defined(XR_OS_LINUX) || defined(XR_OS_MACOS)) && defined(XR_BUILD_ASAN)
 #include <sanitizer/lsan_interface.h>
 #endif
 
@@ -40,7 +40,7 @@ static FILE *open_record(const char *path) {
 /* Only returning executions can retire their owners before this sample.
  * The parent verifies that fatal exits bypass this callback. */
 static void report_balance(void) {
-#if defined(XR_OS_LINUX) && defined(XR_BUILD_ASAN)
+#if (defined(XR_OS_LINUX) || defined(XR_OS_MACOS)) && defined(XR_BUILD_ASAN)
     int leaks = __lsan_do_recoverable_leak_check();
 #endif
     FILE *file = open_record("matrix.checks");
@@ -54,7 +54,7 @@ static void report_balance(void) {
 #if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
         fputs("paranoid\n", file);
 #endif
-#if defined(XR_OS_LINUX) && defined(XR_BUILD_ASAN)
+#if (defined(XR_OS_LINUX) || defined(XR_OS_MACOS)) && defined(XR_BUILD_ASAN)
         fprintf(file, "LSan=%d\n", leaks);
 #endif
         (void)fclose(file);
@@ -207,11 +207,11 @@ static void matrix_report_status(const XrtExecutionFailure *failure) {
 
 XR_FUNC XrtExecutionStatus xrt_run_process_owned(const XrtLocationOwner *locations,
     XrtExecutionFailure *failure, XrtSynchronousRoot root, void *context, XrtValueRoot *strings,
-    XrtTempFailure *receiver) {
+    bool host_text) {
     MatrixGuest guest = {root, context};
     matrix_bind_callback(&guest, &root, &context);
-    if (root != matrix_reentrant) return matrix_process(locations, failure, root, context, strings, receiver);
-    const XrtExecutionHooks hooks = {.runtime=xrt_task_runtime(), .close_metadata=xr_os_io_file_metadata_close, .temp=receiver,
+    if (root != matrix_reentrant) return matrix_process(locations, failure, root, context, strings, host_text);
+    const XrtExecutionHooks hooks = {.runtime=xrt_task_runtime(), .close_metadata=xr_os_io_file_metadata_close, .host_text=host_text,
                                       .owns_process=true};
     return run_embedded_owned(locations, failure, root, context, strings, hooks);
 }
@@ -228,12 +228,12 @@ XR_FUNC XrtExecutionStatus xrt_run_embedded_owned_controlled(const XrtLocationOw
 
 
 static void matrix_host_run(const XrtSourceMap *map, XrtSynchronousRoot root, void *context,
-    XrtValueRoot *values, XrtModuleState **state, bool embedded) {
+    XrtValueRoot *values, XrtModuleState **state, uint32_t flags, bool embedded) {
     MatrixGuest guest = {root, context};
     matrix_bind_callback(&guest, &root, &context);
     XrtExecutionFailure failure = {0};
     const XrtExecutionHooks hooks = {.runtime=xrt_task_runtime(), .close_metadata=xr_os_io_file_metadata_close,
-                                    .owns_process=!embedded};
+                                    .host_text=(flags & XRT_EXECUTION_HOST_TEXT) != 0, .owns_process=!embedded};
     XrtExecutionStatus status = run_bound(map, &failure, root, context, values, hooks);
     if (state) xrt_module_state_drop(state);
     if (status == XRT_EXECUTION_COMPLETED) return;
@@ -255,7 +255,7 @@ XRAY_API void xrt_run_standalone(const XrtSourceMap *map, XrtSynchronousRoot roo
     }
     XR_CHECK(root && source_map_valid(map), "a host root uses a valid source map");
     XrtValueRoot values = {.track_live_values=execution_tracks_live_values(flags)};
-    matrix_host_run(map, root, context, &values, NULL, embed);
+    matrix_host_run(map, root, context, &values, NULL, flags, embed);
 }
 
 XRAY_API void xrt_run_standalone_state(const XrtSourceMap *map, XrtSynchronousStateRoot root,
@@ -282,7 +282,7 @@ XRAY_API void xrt_run_standalone_state(const XrtSourceMap *map, XrtSynchronousSt
     }
     xrt_native_values_use_state(&values, state, spec->values);
     XrtStateInvocation invocation = {root, context, state};
-    matrix_host_run(map, state_root_invoke, &invocation, &values, &state, embed);
+    matrix_host_run(map, state_root_invoke, &invocation, &values, &state, flags, embed);
 }
 
 /* A native suspension checkpoint is the cancellation boundary. Install

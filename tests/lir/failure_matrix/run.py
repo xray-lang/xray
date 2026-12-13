@@ -35,6 +35,8 @@ def native_location(source):
 def panic_message(fault, source, builtin):
     if fault == "division":
         return "[Uncaught Panic] E0420: division by zero\n"
+    if fault == "bounds":
+        return "[Uncaught Panic] E0430: array index out of range: 2 (length 2)\n"
     if fault == "force":
         return "[Uncaught Panic] E0446: try! failed: Failure.Bad\n"
     if builtin:
@@ -48,9 +50,9 @@ def panic_message(fault, source, builtin):
     if fault == "assert":
         return ("[Uncaught Panic] E0445: matrix assertion\n"
                 f"    at {{raw_source}}:{loc}\n")
-    what = {"bounds": "XR_RUN_6002: value operation rejected (status 6)",
-            "unwrap": "[Uncaught Panic] E0413: null value unwrapped"}[fault]
-    return f"{what} at {{source}}:{loc}-{loc}\n"
+    if fault == "unwrap":
+        return f"[Uncaught Panic] E0413: null value unwrapped at {{source}}:{loc}-{loc}\n"
+    raise ValueError(fault)
 
 
 def oracle(cell, variant, source, root=ROOT):
@@ -162,7 +164,7 @@ def build_evidence(build, cli, root):
             raise ValueError("native guest instrumentation differs from CLI")
         if active:
             checks.append(name)
-    if "ASan" in checks and sys.platform == "linux":
+    if "ASan" in checks and sys.platform in ("linux", "darwin"):
         checks.append("LSan")
     if enabled("XR_XIR_PARANOID"):
         checks.append("paranoid")
@@ -346,7 +348,18 @@ def report(args, products):
     return records
 
 
-def main():
+def sanitizer_policy(enabled):
+    options = {}
+    if "ASan" in enabled:
+        options["ASAN_OPTIONS"] = "abort_on_error=1"
+    if "UBSan" in enabled:
+        options["UBSAN_OPTIONS"] = POLICY["UBSAN_OPTIONS"]
+    if "LSan" in enabled:
+        options.update(POLICY)
+    return options
+
+
+def collect(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--build", type=Path, help="Build tree containing the xray_task362 target")
@@ -357,7 +370,8 @@ def main():
     parser.add_argument("--site", choices=SITES)
     parser.add_argument("--family", choices=FAMILIES)
     parser.add_argument("--owner", choices=OWNERS)
-    args = parser.parse_args()
+    argv = sys.argv[1:] if argv is None else argv
+    args = parser.parse_args(argv)
     if args.jobs < 1:
         parser.error("--jobs must be positive")
     if args.build:
@@ -370,12 +384,12 @@ def main():
     args.root, args.cli, args.work = args.root.resolve(), args.cli.resolve(strict=True), args.work.resolve()
     args.work.mkdir(parents=True)
     args.evidence = build_evidence(args.build, args.cli, args.root)
-    args.policy = POLICY if "LSan" in args.evidence["enabled"] else {}
+    args.policy = sanitizer_policy(args.evidence["enabled"])
     identity = execute(args.work, "identity", [args.cli, "--version", "--json"], dict(os.environ, **args.policy))
     if not identity.ok:
         raise RuntimeError("CLI identity failed")
     save(args.work / "configuration.json", dict(cli=json.loads(identity.stdout), hash=digest(args.cli),
-                                                 root=str(args.root), command=sys.argv, workers=2,
+                                                 root=str(args.root), command=[str(Path(__file__).resolve()), *argv], workers=2,
                                                  build=args.evidence, environment=args.policy))
     plans = [(site, owner, family) for site in SITES if args.site in (None, site)
              for owner in OWNERS if args.owner in (None, owner)
@@ -391,8 +405,8 @@ def main():
                 products.update(result)
     finally:
         records = report(args, products)
-    return int(any(r["state"] != "PASS" for r in records))
+    return records
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(int(any(r["state"] != "PASS" for r in collect())))

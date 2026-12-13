@@ -36,11 +36,22 @@ python3 -B -X utf8 tests/lir/failure_matrix/run.py --build "$RUNNER_TEMP/matrix-
     --work "$RUNNER_TEMP/matrix-results" --jobs 2
 ~~~
 
-The driver verifies the CMake cache and test CLI's native-link header. On
-Linux ASan builds it enforces leak checking and fail-fast sanitizer settings
-on every child. The observer records the sanitizer and paranoid build flags
-and performs a recoverable leak check on process exit. The fast CTest
+The driver verifies the CMake cache and test CLI's native-link header.
+Instrumented children use fail-fast ASan and UBSan settings. On Linux and
+macOS, ASan builds also enable leak detection. The observer records the
+sanitizer and paranoid build flags and performs a recoverable leak check on
+returning process exit where LSan is enabled. The fast CTest
 test_lir_failure_matrix_driver checks driver invariants only.
+
+The task362-matrix.yml workflow builds the checked-out commit in Debug
+and runs check_ci.py on four hosts. Linux x86-64, Linux arm64 and macOS
+arm64 each require 490 PASS rows with ASan, LSan, UBSan, paranoid and
+refund evidence. The additional Windows x86-64 clang-cl job requires 490
+product matches with refunds, ASan, UBSan and paranoid. Each Windows row
+remains INCOMPLETE with exactly LSan missing. Running run.py directly on
+Windows therefore returns a nonzero status. The workflow archives the
+raw matrix, observer receipts, CMake cache and guest link header in
+failure-matrix-<runner>-<commit> for each host.
 
 Use a fresh --work directory on every run. Optional --site, --owner, --family
 and --retry PREVIOUS/matrix.json narrow the experiment. The retry flag reruns

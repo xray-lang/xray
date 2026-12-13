@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+import check_ci
 import programs
 import run
 
@@ -69,6 +70,9 @@ class MatrixTests(unittest.TestCase):
                                     self.assertTrue(double[2].endswith(b"[Prior Cancellation]\n"))
                             else:
                                 self.assertEqual(primary[0], 74 if fault == "host_output" else 1)
+                                if fault == "bounds":
+                                    self.assertEqual(primary[2],
+                                                     b"[Uncaught Panic] E0430: array index out of range: 2 (length 2)\n")
                                 self.assertNotIn(b"inner", primary[1])
                                 self.assertEqual(double, primary)
                             self.assertNotIn(b"caught", double[1])
@@ -166,12 +170,46 @@ class MatrixTests(unittest.TestCase):
             header.write_text(names, encoding="utf-8")
             evidence = run.build_evidence(build, cli, build)
             self.assertTrue({"ASan", "UBSan", "paranoid"}.issubset(evidence["enabled"]))
+            for host in ("linux", "darwin", "win32"):
+                with patch.object(run.sys, "platform", host):
+                    evidence = run.build_evidence(build, cli, build)
+                    self.assertEqual("LSan" in evidence["enabled"], host != "win32")
             with self.assertRaises(ValueError):
                 run.build_evidence(build, build / "xray", build)
             header.write_text(names.replace("XRT_NATIVE_UBSAN 1", "XRT_NATIVE_UBSAN 0"), encoding="utf-8")
             with self.assertRaises(ValueError):
                 run.build_evidence(build, cli, build)
             self.assertFalse(run.build_evidence(None, cli, build)["enabled"])
+
+    def test_host_verdict_requires_every_witness(self):
+        rows = [dict(key=c.key, products="MATCH", state="PASS", checks=list(run.CHECKS),
+                     billingObserved=True, missing=[]) for c in programs.cells()]
+        for host in ("linux", "darwin"):
+            check_ci.verify(rows, host)
+        with self.assertRaises(ValueError):
+            check_ci.verify(rows, "win32")
+        for row in rows:
+            row["state"] = "INCOMPLETE"
+            row["missing"] = ["LSan"]
+            row["checks"].remove("LSan")
+        check_ci.verify(rows, "win32")
+        for host in ("linux", "darwin"):
+            with self.assertRaises(ValueError):
+                check_ci.verify(rows, host)
+        for invalid in (rows[:-1], rows[1:] + [rows[1]]):
+            with self.assertRaises(ValueError):
+                check_ci.verify(invalid, "win32")
+        for change in (dict(products="FAILED"), dict(billingObserved=False), dict(checks=["ASan"]),
+                       dict(missing=["LSan", "UBSan"]), dict(state="FAILED")):
+            with self.assertRaises(ValueError):
+                check_ci.verify([*rows[:-1], {**rows[-1], **change}], "win32")
+
+    def test_sanitizer_environment(self):
+        self.assertEqual(run.sanitizer_policy([]), {})
+        self.assertEqual(run.sanitizer_policy(run.CHECKS), run.POLICY)
+        options = run.sanitizer_policy(["ASan", "UBSan", "paranoid"])
+        self.assertEqual(options, dict(ASAN_OPTIONS="abort_on_error=1",
+                                       UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1"))
 
     def test_refund_and_sanitizer_witnesses(self):
         self.assertTrue(run.refunded("3 3 0 0"))

@@ -49,7 +49,7 @@ static XrOsIoStatus matrix_uptime(double *output, uint32_t source) {
     if (!strcmp(select_fault, "division")) {
         xrt_fatal_arithmetic(exec, 420, source);
     } else if (!strcmp(select_fault, "bounds")) {
-        xrt_fatal_bounds(exec, source);
+        xrt_fatal_index(exec, source, 2, 2);
     } else if (!strcmp(select_fault, "unwrap")) {
         xrt_fatal_null_unwrap(exec, source);
     } else if (!strcmp(select_fault, "assert")) {
