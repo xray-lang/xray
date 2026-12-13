@@ -35,6 +35,7 @@ typedef struct ViewRootMethodEdges {
     uint32_t function,*count;
     bool fill;
     uint32_t targets;
+    XirClassMethodSite site;
     XirClassMethodTarget first;
 } ViewRootMethodEdges;
 static XrXirStatus view_root_method_edge(ViewRootMethodEdges *q,uint32_t target,
@@ -83,18 +84,29 @@ static XrXirStatus view_root_method_edges(ViewRootMethodEdges *query,uint32_t in
     const XrXirInstruction *binding=&body->instructions[producer];
     if(binding->op!=XR_XIR_CLASS_METHOD_REF)return XR_XIR_OK;
     query->call=producer==instruction?NULL:op;
-    /* The immutable producer can recur through several aliases. Only reuse a
-     * complete singleton from this function and pass. Each call contributes
-     * its own arguments, checks and edges, including the bound receiver. */
+    /* Aliases of the same producer have already passed the binding checks
+     * within this function. Each call still supplies its own arguments. */
     if(query->binding==binding && query->targets==1) {
         XrXirStatus status=xir_receive_poll(control);
         if(status==XR_XIR_OK)status=view_root_method_apply(query,&query->first);
         *handled=status==XR_XIR_OK;
         return status;
     }
-    query->binding=binding;query->targets=0;
-    XrXirStatus status=xir_compile_class_method_site_candidates(c->module,f,producer,
-        view_root_method_candidate,query,control);
+    XirClassMethodSite site={0};
+    XrXirStatus status=xir_compile_class_method_binding(c->module,f,producer,&site,control);
+    if(status!=XR_XIR_OK)return status;
+    query->binding=binding;
+    /* A different producer must prove its own signature and visibility.
+     * Only the completed singleton enumeration depends solely on slot and
+     * static receiver within this immutable graph pass. */
+    if(query->targets==1 && query->site.slot==site.slot && query->site.receiver==site.receiver) {
+        status=xir_receive_poll(control);
+        if(status==XR_XIR_OK)status=view_root_method_apply(query,&query->first);
+    } else {
+        query->site=site;query->targets=0;
+        status=xir_compile_class_method_candidates(c->module,site.receiver,site.slot,
+            view_root_method_candidate,query,control);
+    }
     if(status!=XR_XIR_OK)query->targets=0;
     *handled=status==XR_XIR_OK;
     return status;

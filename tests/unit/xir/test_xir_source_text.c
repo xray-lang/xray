@@ -842,7 +842,7 @@ static void class_method_index_program(const XrXirSourceRequest *request, uint32
 
 typedef struct MethodRootRows {
     const XrXirModule *module;
-    uint32_t functions[3],cells[3][3],counts[3],used;
+    uint32_t functions[3],cells[3][4],counts[3],used;
 } MethodRootRows;
 static XrXirStatus method_root_row(void *owner,const XrXirCompileContext *context,
     const XrXirViewRootEvent *event) {
@@ -855,7 +855,7 @@ static XrXirStatus method_root_row(void *owner,const XrXirCompileContext *contex
     CHECK(caller->name_length==6 && !memcmp(caller->name,"sample",6));
     uint32_t i=0;
     while(i<rows->used && rows->functions[i]!=event->function)++i;
-    CHECK(i<3 && rows->counts[i]<3);
+    CHECK(i<3 && rows->counts[i]<4);
     if(i==rows->used)rows->functions[rows->used++]=event->function;
     rows->cells[i][rows->counts[i]++]=event->root_value;
     return XR_XIR_OK;
@@ -877,13 +877,15 @@ static void method_root_replay(const XrXirSourceRequest *request) {
         "    return saved(a)+saved(z)+b.first(a)\n"
         "}\n"
         "fn inherited(c:Child,a:Slice<i64>)->i64 {return c.second(a)}\n"
+        "fn again(c:Child,a:Slice<i64>)->i64 {return c.second(a)}\n"
         "fn sample() {\n"
         "    var x=[1,2]\n"
         "    var y=[3,4]\n"
         "    var a:Slice<i64>=x[:]\n"
         "    var z:Slice<i64>=y[:]\n"
         "    var extra=[5,6];var w:Slice<i64>=extra[:]\n"
-        "    print(both(Base(10),a,z),both(Child(20),a,z),inherited(Child(30),w))\n"
+        "    var other=[7,8];var t:Slice<i64>=other[:]\n"
+        "    print(both(Base(10),a,z),both(Child(20),a,z),inherited(Child(30),w),again(Child(40),t))\n"
         "}\n"
         "sample()\n";
     XrXirSourceResult result={0};
@@ -908,13 +910,44 @@ static void method_root_replay(const XrXirSourceRequest *request) {
             ++singles;
         } else {
             CHECK(method->name_length==6 && !memcmp(method->name,"second",6));
-            /* Each saved call and the inherited call have distinct owners. */
-            CHECK(rows.counts[i]==3 && rows.cells[i][0]!=rows.cells[i][1] &&
-                rows.cells[i][0]!=rows.cells[i][2] && rows.cells[i][1]!=rows.cells[i][2]);
+            /* Saved calls and separate callers of the same inherited method
+             * all contribute their own actual owner, even on a cache hit. */
+            CHECK(rows.counts[i]==4);
+            for(uint32_t j=0;j<rows.counts[i];++j)
+                for(uint32_t k=0;k<j;++k)CHECK(rows.cells[i][j]!=rows.cells[i][k]);
             ++inherited;
         }
     }
     CHECK(singles==2 && inherited==1);
+    /* Corrupt only the second caller's binding. A complete enumeration from
+     * its predecessor cannot authorize this malformed producer. */
+    XrXirFunction functions[32];
+    XrXirInstruction instructions[32];
+    CHECK(module->function_count<=32);
+    memcpy(functions,module->functions,module->function_count*sizeof(*functions));
+    XrXirModule bad=*module;bad.functions=functions;
+    uint32_t checked=0;
+    for(uint32_t f=0;f<module->function_count;++f) {
+        XrXirFunction *body=functions+f;
+        if(body->name_length!=5 || memcmp(body->name,"again",5))continue;
+        CHECK(body->instruction_count<=32);
+        memcpy(instructions,body->instructions,body->instruction_count*sizeof(*instructions));
+        body->instructions=instructions;
+        for(uint32_t i=0;i<body->instruction_count;++i) {
+            if(instructions[i].op!=XR_XIR_CLASS_METHOD_REF)continue;
+            XirClassMethodSite site={0};
+            CHECK(xir_compile_class_method_binding(&bad,f,i,&site,NULL)==XR_XIR_OK);
+            instructions[i].type=XR_XIR_BOOL;
+            CHECK(xir_compile_class_method_binding(&bad,f,i,&site,NULL)==XR_XIR_BAD_TYPE);
+            CHECK(!site.slot && !site.receiver && !site.anchor_receiver);
+            XirEffectInput invalid=input;invalid.module=&bad;
+            XrXirDiagnostic diagnostic={0};
+            CHECK(xir_compile_view_roots_verified(&context,invalid,NULL,NULL,&diagnostic)==XR_XIR_BAD_TYPE);
+            CHECK(diagnostic.function==f && diagnostic.instruction==i);
+            ++checked;
+        }
+    }
+    CHECK(checked==1 && source_fixture_compile_live==live && source_fixture_compile_bytes==bytes);
     for(size_t n=0;n<attempts;++n) {
         MethodRootRows prefix={.module=module};
         source_fixture_compile_injected=false;
@@ -938,6 +971,10 @@ static void method_root_replay(const XrXirSourceRequest *request) {
         CHECK(status==(trigger?XR_XIR_CANCELLED:XR_XIR_OK));
         if(trigger && diagnostic.function<module->function_count) {
             const XrXirFunction *caller=&module->functions[diagnostic.function];
+            if(caller->name_length==5 && !memcmp(caller->name,"again",5) &&
+                diagnostic.instruction<caller->instruction_count &&
+                caller->instructions[diagnostic.instruction].op==XR_XIR_CLASS_METHOD_REF)
+                cancelled_calls|=4u;
             if(caller->name_length==4 && !memcmp(caller->name,"both",4) &&
                 diagnostic.instruction<caller->instruction_count &&
                 caller->instructions[diagnostic.instruction].op==XR_XIR_CALL_INDIRECT) {
@@ -953,7 +990,7 @@ static void method_root_replay(const XrXirSourceRequest *request) {
             CHECK(polls && prefix.used==rows.used);
         }
     }
-    CHECK(cancelled_calls==3);
+    CHECK(cancelled_calls==7);
     printf("Method root replay allocations=%zu polls=%zu\n",attempts,polls);
     xr_compile_resources_release(context.resources);
     xr_xir_compile_source_result_free(&result);

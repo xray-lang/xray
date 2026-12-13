@@ -90,9 +90,10 @@ static bool view_root_tracked(const ViewRootCheck *c,XrXirType type) {
 #include "xxir_view_root_method.inc.c"
 static XrXirStatus view_root_edges(ViewRootCheck *c,bool fill,XrCompileRequestControl *control) {
     uint32_t count=0;
+    ViewRootMethodEdges method_edges={.check=c,.count=&count,.fill=fill};
     for (uint32_t f=0;f<c->module->function_count;++f) {
         const XrXirFunction *body=&c->module->functions[f];
-        ViewRootMethodEdges method_edges={.check=c,.function=f,.count=&count,.fill=fill};
+        method_edges.function=f;method_edges.binding=NULL;
         for (uint32_t i=0;i<body->instruction_count;++i) {
 
             const XrXirInstruction *op=&body->instructions[i];uint32_t target,prefix;
