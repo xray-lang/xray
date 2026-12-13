@@ -126,8 +126,12 @@ static bool source_task_scope(SourceContext *ctx,AstNode *node) {
         }
     }
     if(ok&&!ctx->returned) {
+        /* Joining can itself deliver a child error. Keep the group visible
+         * until its error edge has crossed the group's cleanup frontier. */
+        ctx->task_scope=&group;
         ok=source_scope_join(ctx,node,&group,false)&&
             source_recipe_append(ctx,(XrXirInstruction){XR_XIR_CLEANUP_LEAVE,XR_XIR_UNIT,{0},{body->block_count},frontier,{0}},NULL);
+        ctx->task_scope=group.parent;
         body->frontier=frontier;if(ok)ok=begin_block(ctx);
     } else body->frontier=frontier;
     return ok;
