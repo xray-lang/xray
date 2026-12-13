@@ -197,6 +197,7 @@ XR_FUNC void xr_lir_module_destroy(XrLirModule *m) {
         xr_free((void *)m->map_literals[n].path);xr_free((void *)m->map_literals[n].items);
     }
     xr_free(m->map_literals);
+    xr_free(m->function_names);
     xr_free(m->functions);
     xr_free(m->intrinsics);
     for (uint32_t i = 0; i < m->type_count; ++i) {
@@ -552,6 +553,58 @@ static bool lir_signature_copy(XrLirModule *m, const XrLirFunctionSpec *spec,
     return true;
 }
 
+/* Only construction needs the name index. A nonzero slot is a function ID,
+ * so growing the function vector never invalidates a probe. The table grows
+ * at half occupancy and has no deletions. */
+static size_t lir_function_name_slot(const XrLirModule *m, const uint32_t *ids, size_t capacity,
+                                     const char *name, size_t length) {
+    size_t slot = xr_hash_bytes(name, length) & (capacity - 1);
+    while (ids[slot]) {
+        const XrLirFunctionData *f = &m->functions[ids[slot] - 1];
+        if (f->name_length == length && !memcmp(f->name, name, length)) break;
+        slot = (slot + 1) & (capacity - 1);
+    }
+    return slot;
+}
+
+typedef struct LirNameInsertion {
+    size_t slot, capacity;
+    uint32_t *replacement;
+} LirNameInsertion;
+
+static XrLirStatus lir_function_name_prepare(XrLirModule *m, const XrLirFunctionSpec *spec,
+                                             LirNameInsertion *pending) {
+    if (!m->function_names) {
+        for (uint32_t i = 0; i < m->function_count; ++i)
+            if (m->functions[i].name_length == spec->name_length &&
+                !memcmp(m->functions[i].name, spec->name, spec->name_length))
+                return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
+        if (m->function_count < 16) return XR_LIR_OK;
+    } else {
+        pending->slot = lir_function_name_slot(m, m->function_names, m->function_name_capacity,
+            spec->name, spec->name_length);
+        if (m->function_names[pending->slot]) return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
+        if (m->function_count < m->function_name_capacity / 2) return XR_LIR_OK;
+    }
+    /* Construction stops at the first failure and never deletes a name.
+     * Growth therefore occurs at exactly 16, then at half of each new
+     * power-of-two capacity, preserving the mask used for probing. */
+    uint64_t next = (uint64_t)m->function_count * 4;
+    if (next > SIZE_MAX / sizeof(*m->function_names)) return lir_fail(m, XR_LIR_UNSUPPORTED);
+    size_t capacity = (size_t)next;
+    uint32_t *ids = lir_allocate(m, capacity, sizeof(*ids));
+    if (!ids) return m->failure;
+    memset(ids, 0, capacity * sizeof(*ids));
+    for (uint32_t i = 0; i < m->function_count; ++i) {
+        const XrLirFunctionData *f = &m->functions[i];
+        ids[lir_function_name_slot(m, ids, capacity, f->name, f->name_length)] = i + 1;
+    }
+    pending->replacement = ids;
+    pending->capacity = capacity;
+    pending->slot = lir_function_name_slot(m, ids, capacity, spec->name, spec->name_length);
+    return XR_LIR_OK;
+}
+
 XR_FUNC XrLirStatus xr_lir_declare_function(XrLirModule *m, const XrLirFunctionSpec *spec,
                                             XrLirFunction *output) {
     if (output)
@@ -561,23 +614,27 @@ XR_FUNC XrLirStatus xr_lir_declare_function(XrLirModule *m, const XrLirFunctionS
         return status;
     if (!output || !lir_function_spec_valid(m, spec))
         return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
-    for (uint32_t i = 0; i < m->function_count; ++i)
-        if (m->functions[i].name_length == spec->name_length &&
-            !memcmp(m->functions[i].name, spec->name, spec->name_length))
-            return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
+    LirNameInsertion pending = {0};
+    status = lir_function_name_prepare(m, spec, &pending);
+    if (status != XR_LIR_OK) return status;
     XrLirFunctionData function = {0};
-    if (!lir_signature_copy(m, spec, &function)) {
+    void *grown = NULL;
+    if (lir_signature_copy(m, spec, &function))
+        grown = lir_reserve(m, m->functions, m->function_count, &m->function_capacity,
+                            sizeof(*m->functions));
+    if (!grown) {
+        xr_free(pending.replacement);
         lir_function_free(&function);
         return m->failure;
     }
-    void *grown = lir_reserve(m, m->functions, m->function_count, &m->function_capacity,
-                              sizeof(*m->functions));
-    if (!grown) {
-        lir_function_free(&function);
-        return m->failure;
+    if (pending.replacement) {
+        xr_free(m->function_names);
+        m->function_names = pending.replacement;
+        m->function_name_capacity = pending.capacity;
     }
     m->functions = grown;
     m->functions[m->function_count++] = function;
+    if (m->function_names) m->function_names[pending.slot] = m->function_count;
     *output = (XrLirFunction) {m, m->function_count};
     return XR_LIR_OK;
 }
@@ -1005,6 +1062,9 @@ XR_FUNC XrLirStatus xr_lir_module_finish(XrLirModule *m, XrLirDiagnostic *diagno
             *result = m->failure_diagnostic;
         return status;
     }
+    xr_free(m->function_names);
+    m->function_names = NULL;
+    m->function_name_capacity = 0;
     for (uint32_t f = 0; f < m->function_count; ++f) {
         XrLirFunctionData *function = &m->functions[f];
         if (function->kind == XR_LIR_FUNCTION_EXTERNAL)

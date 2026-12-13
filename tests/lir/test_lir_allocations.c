@@ -307,7 +307,105 @@ static void map_catalog_failures(void) {
     printf("Map typed catalog %zu receiving allocation failures drained\n", sites);
 }
 
+/* Pass borrowed, unterminated slices. The first and seventeenth names have
+ * the same byte hash, and the next name has the first as a strict prefix. */
+static XrLirStatus declare_number(XrLirModule *module, uint32_t n, XrLirFunction *function) {
+    char name[16];
+    int length = snprintf(name, sizeof(name), "item%u", n);
+    REQUIRE(length > 0 && (size_t)length < sizeof(name));
+    if (n == 0 || n == 16 || n == 17) {
+        length = n == 17 ? 11 : 10;
+        memcpy(name, n == 16 ? "fn_04e7el7" : "fn_1o5ppveX", (size_t)length);
+    }
+    memset(name + length, '#', sizeof(name) - (size_t)length);
+    XrLirFunctionSpec spec = {.name=name, .name_length=(size_t)length, .result=XR_LIR_UNIT};
+    XrLirStatus status = xr_lir_declare_function(module, &spec, function);
+    memset(name, '!', sizeof(name));
+    return status;
+}
+
+static XrLirModule *declaration_prefix(uint32_t count) {
+    XrLirModule *module = NULL;
+    fail_at = SIZE_MAX;
+    REQUIRE(xr_lir_module_create(NULL, &module) == XR_LIR_OK);
+    for (uint32_t i = 0; i < count; ++i) {
+        XrLirFunction function = {0};
+        REQUIRE(declare_number(module, i, &function) == XR_LIR_OK);
+        REQUIRE(function.module == module && function.id == i + 1);
+    }
+    return module;
+}
+
+static void declaration_growth(uint32_t count) {
+    /* Fail every allocation at the small-table transition and during rehash.
+     * The builder keeps its first error. Only a fresh owner can retry. */
+    for (size_t point = 0; ; ++point) {
+        XrLirModule *module = declaration_prefix(count);
+        XrLirFunction function = {module, 1};
+        size_t live = live_allocations, bytes = live_bytes;
+        size_t capacity = module->function_name_capacity;
+        allocation_index = 0;
+        fail_at = point;
+        XrLirStatus status = declare_number(module, count, &function);
+        fail_at = SIZE_MAX;
+        if (status == XR_LIR_OK) {
+            REQUIRE(point == allocation_index && point >= 3 && function.id == count + 1);
+            REQUIRE(module->function_names && module->function_name_capacity >= 2 * (size_t)function.id);
+        } else {
+            REQUIRE(status == XR_LIR_OUT_OF_MEMORY && !function.module && !function.id);
+            REQUIRE(module->function_count == count);
+            REQUIRE(live == live_allocations && bytes == live_bytes);
+            REQUIRE(module->function_name_capacity == capacity);
+            for (size_t i = 0; i < module->function_name_capacity; ++i)
+                REQUIRE(module->function_names[i] <= count);
+            REQUIRE(declare_number(module, count, &function) == XR_LIR_OUT_OF_MEMORY);
+            REQUIRE(xr_lir_module_finish(module, NULL) == XR_LIR_OUT_OF_MEMORY);
+        }
+        xr_lir_module_destroy(module);
+        REQUIRE(!live_allocations && !live_bytes);
+        if (status == XR_LIR_OK) break;
+    }
+}
+
+static void declaration_names(void) {
+    REQUIRE(xr_hash_bytes("fn_1o5ppve", 10) == xr_hash_bytes("fn_04e7el7", 10));
+    declaration_growth(16);
+    declaration_growth(32);
+    for (uint32_t count = 16; count <= 128; count *= 2) {
+        XrLirModule *module = declaration_prefix(count);
+        XrLirFunction function = {module, 1};
+        const char *duplicate = count == 16 ? "fn_1o5ppve!" : "fn_04e7el7!";
+        XrLirType parameter = XR_LIR_I64;
+        XrLirFunctionSpec spec = {.name=duplicate, .name_length=10, .result=XR_LIR_I64,
+            .parameters=&parameter, .parameter_count=1};
+        fail_at = allocation_index;
+        REQUIRE(xr_lir_declare_function(module, &spec, &function) == XR_LIR_INVALID_ARGUMENT);
+        REQUIRE(!function.module && !function.id && allocation_index == fail_at);
+        REQUIRE(xr_lir_module_finish(module, NULL) == XR_LIR_INVALID_ARGUMENT);
+        xr_lir_module_destroy(module);
+        REQUIRE(!live_allocations && !live_bytes);
+    }
+    XrLirModule *module = declaration_prefix(129);
+    for (uint32_t id = 1; id <= 129; ++id) {
+        XrLirFunction function = {module, id};
+        XrLirBlock entry = {0};
+        XrLirInstruction ret = {.op=XR_LIR_RET, .type=XR_LIR_UNIT};
+        REQUIRE(xr_lir_define_function(module, function) == XR_LIR_OK);
+        REQUIRE(xr_lir_add_block(module, function, NULL, 0, &entry) == XR_LIR_OK);
+        REQUIRE(xr_lir_set_entry(module, function, entry) == XR_LIR_OK);
+        REQUIRE(xr_lir_set_terminator(module, entry, &ret) == XR_LIR_OK);
+    }
+    REQUIRE(xr_lir_module_finish(module, NULL) == XR_LIR_OK);
+    REQUIRE(!module->function_names && !module->function_name_capacity);
+    REQUIRE(!strcmp(module->functions[0].name, "fn_1o5ppve"));
+    REQUIRE(!strcmp(module->functions[16].name, "fn_04e7el7"));
+    REQUIRE(!strcmp(module->functions[17].name, "fn_1o5ppveX"));
+    xr_lir_module_destroy(module);
+    REQUIRE(!live_allocations && !live_bytes);
+}
+
 int main(void) {
+    declaration_names();
     map_catalog_failures();
     callable_parameter_failures(false);
     callable_parameter_failures(true);

@@ -156,6 +156,8 @@ struct XrLirModule {
     uint32_t map_literal_count,map_literal_capacity;
     XrLirFunctionData *functions;
     uint32_t function_count, function_capacity;
+    uint32_t *function_names;
+    size_t function_name_capacity;
     XrLirIntrinsic *intrinsics;
     uint32_t intrinsic_count;
     XrLirArrayIntrinsic *array_intrinsics;
