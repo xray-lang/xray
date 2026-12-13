@@ -24,6 +24,7 @@ def main() -> None:
     parser.add_argument("--case", action="append", default=[], help="run only this fixture (repeatable)")
     args = parser.parse_args()
     cases = ("callable_values", "callable_contracts", "callable_frames", "callable_owned", "callable_compose", "callable_compose_weaken",
+             "capture_forms", "callable_string_binding",
              "callable_inline_array_parameter", "callable_inline_array_result", "inline_tuple_callable_roundtrip",
              "inline_aggregate_callable_roundtrip",
              "factory_bindings", "factory_loop", "factory_transfer_temporaries",
@@ -178,6 +179,10 @@ def main() -> None:
     }
 
     lower_refusals = {
+        "reject_string_callback_rebind": b"String closure binding has an observable use",
+        "reject_string_callback_pass": b"String closure binding has an observable use",
+        "reject_string_capture_write": b"String closure capture requires read-only access",
+        "reject_string_capture_forward": b"String closure capture requires read-only access",
         "reject_scalar_ref_indirect_suspend": b"scalar reference callback requires a synchronous integer leaf",
         "reject_scalar_ref_indirect_capture": b"function reference with a scalar ref parameter",
         "reject_class_i64_ref_call_nested": b"class field reference requires a synchronous integer leaf",
@@ -231,6 +236,9 @@ def main() -> None:
         elif name in ("struct_fixed_array_fields", "array_push", "byte_array_append_safe"):
             source = root / "tests/aot/basic" / (name + ".xr")
             oracle = fixtures / (name + ".out")
+        elif name == "capture_forms":
+            source = root / "tests/diff/cases/semantics/closure/capture_forms.xr"
+            oracle = source.with_suffix(".xr.expected")
         else:
             source = fixtures / (name + ".xr")
             oracle = source.with_suffix(".out")
@@ -280,6 +288,10 @@ def main() -> None:
             return
         generated_text = generated.read_text(encoding="utf-8")
         assert "({" not in generated_text
+        if name == "callable_string_binding":
+            target, = re.findall(r"static void (xrl_f\d+)\(XrlLanding_\d+ xrl_result, XrtPlace p0\);", generated_text)
+            assert generated_text.count("    " + target + "((XrlLanding_") == 3
+            assert "XrlEnv" not in generated_text and "xrt_native_environment" not in generated_text
         if name in ("class_field_copy_ref_local", "class_unit_ref_call", "class_i64_ref_call"):
             targets = re.findall(r"static int64_t xrl_field_unit(\d+)\(XrlI64Ref field\)", generated_text)
             expected_targets, expected_calls = {"class_field_copy_ref_local": (1, 1),

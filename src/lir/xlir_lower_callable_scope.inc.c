@@ -213,6 +213,7 @@ static bool lower_lexical_unwind(LowerFunction *f, XrLirBlock failure) {
 static bool lower_lexical_bind(LowerFunction *f, uint32_t b, const XirLexicalEvent *event) {
     LowerLexical *lexical = &f->lexical;
     const XirLexicalBinding *binding = &lexical->source.bindings[event->binding];
+    if (lower_text_binding(f->owner, f->source, binding->value)) return true;
     bool cell = f->owner->owned_bindings && f->owner->owned_bindings[f->owner->function] &&
         binding->value < f->value_count && f->owner->owned_bindings[f->owner->function][binding->value];
     bool local = f->promoted_arrays && binding->value < f->value_count &&

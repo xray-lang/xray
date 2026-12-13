@@ -1,0 +1,9 @@
+fn exercise(seed: string) {
+    var value = seed
+    const change = fn() -> string {
+        value += "!"
+        return value
+    }
+    print(change())
+}
+exercise("a")
