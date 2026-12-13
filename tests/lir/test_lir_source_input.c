@@ -851,6 +851,54 @@ static void module_scalar_inputs(const XrXirSourceRequest *request, XrModuleOver
     }
 }
 
+static void module_array_inputs(const XrXirSourceRequest *request, XrModuleOverlayInput leaf,
+    const char *leaf_id, const char *adapter_id) {
+    /* A private type can shift the constructed type index. Only the exported
+     * shape and element should affect a direct importer. */
+    const char *probes[] = {
+        "export fn probe(arg:Array<i64>)->bool{return true}",
+        ("fn extra(arg:Array<u8>)->bool{return false}\n"
+         "export fn probe(arg:Array<i64>)->bool{return false}"),
+        "export fn probe(arg:i64)->bool{return true}",
+        "export fn probe(arg:Array<u8>)->bool{return true}",
+        "export fn probe(arg:Array<u32>)->bool{return true}",
+        "export fn probe(arg:Array<u64>)->bool{return true}",
+        "export fn probe(arg:Array<i8>)->bool{return true}",
+        "export fn probe(arg:Array<i16>)->bool{return true}",
+        "export fn probe(arg:Array<i32>)->bool{return true}",
+        "export fn probe(arg:Array<u16>)->bool{return true}",
+        "export fn probe(arg:Array<f32>)->bool{return true}",
+        "export fn probe(arg:Array<f64>)->bool{return true}",
+        "export fn probe(arg:Array<rune>)->bool{return true}",
+        "export fn probe(arg:Array<bool>)->bool{return true}",
+        "export fn probe(arg:bool)->Array<i64>{return [1]}",
+        "export fn probe(arg:bool)->Array<u8>{return [1]}",
+    };
+    enum { COUNT = sizeof(probes) / sizeof(*probes) };
+    const char *names[] = {leaf_id, adapter_id};
+    XirModuleInputs seen[COUNT][2];
+    for (size_t i = 0; i < COUNT; ++i) {
+        char source[512];
+        int n = snprintf(source, sizeof(source),
+            "export fn combine(left:i64,right:i64)->i64{return left+right}\n%s\n", probes[i]);
+        CHECK(n > 0 && (size_t)n < sizeof(source));
+        leaf.text = source;
+        leaf.length = (size_t)n;
+        XrXirSourceDiagnostic diagnostic = {0};
+        XrXirStatus status = xir_source_module_inputs(request, &leaf, 1, names, 2, seen[i], &diagnostic);
+        if (status != XR_XIR_OK)
+            fprintf(stderr, "array interface %zu: %u: %s\n", i, status, diagnostic.message);
+        XIR_OK(status);
+        for (size_t j = 0; j < i; ++j) {
+            bool same = i == 1 && j == 0;
+            CHECK(memcmp(&seen[i][0].input, &seen[j][0].input, sizeof(XrFingerprint)));
+            CHECK((!memcmp(&seen[i][0].surface, &seen[j][0].surface, sizeof(XrFingerprint))) == same);
+            CHECK((!memcmp(&seen[i][1].input, &seen[j][1].input, sizeof(XrFingerprint))) == same);
+            CHECK(!memcmp(&seen[i][1].surface, &seen[j][1].surface, sizeof(XrFingerprint)));
+        }
+    }
+}
+
 static void module_interface_fingerprints(const char *stdlib_path) {
     XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, false};
     XrXirCompileContext context = {.limits = xr_xir_compile_default_limits()};
@@ -906,6 +954,8 @@ static void module_interface_fingerprints(const char *stdlib_path) {
     module_input_cancellation(request, order, expected);
     module_scalar_inputs(&request, (XrModuleOverlayInput){authority, "leaf.xr", leaf, NULL, 0},
         adapter_id, adapter_inputs);
+    module_array_inputs(&request, (XrModuleOverlayInput){authority, "leaf.xr", leaf, NULL, 0},
+        leaf_id, adapter_id);
     /* Introducing another direct edge changes graph ordinals, not the
      * selected adapter. Its newly adjacent dependency is measured separately. */
     const char diamond[] = "import {identity} from \"./leaf\"\nimport {apply} from \"./adapter\"\n"
@@ -1031,6 +1081,12 @@ static void module_interface_fingerprints(const char *stdlib_path) {
     CHECK(!memcmp(original.bytes, preserved.bytes, sizeof(original.bytes)));
 
     const char *unsupported_exports[] = {"export fn value() -> string { return \"text\" }\n",
+        "export fn value(input:Array<Array<i64>>)->bool{return true}\n",
+        "export fn value(input:Array<string>)->bool{return true}\n",
+        "export fn value(input:ref Array<i64>)->bool{return true}\n",
+        "export fn value(input:move Array<i64>)->bool{return true}\n",
+        "export fn value()->Array<string>{return [\"x\"]}\n",
+        "var data:Array<i64>=[1]\nexport fn value(input:Array<i64>)->i64{return data[0]}\n",
         "export const value: i64 = 42\n", "export fn value(input: i64=42) -> i64 { return input }\n"};
     for (size_t i = 0; i < sizeof(unsupported_exports) / sizeof(*unsupported_exports); ++i) {
         const char *text = unsupported_exports[i];
