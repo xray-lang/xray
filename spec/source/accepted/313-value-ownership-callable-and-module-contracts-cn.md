@@ -2,7 +2,7 @@
 
 > 2026-11-16 从任务文档迁入统一规范源。此处维护已接受的目标定义；原任务只维护实施、依赖、理由与验收记录。
 > 迁入不表示实现完成。下面保留的示例是目标验收材料，不能据此声称当前编译器、VM 或 AOT 已支持。历史修订和已明确被取代的规则保持历史身份；不能将旧版本重新激活。
-> 实施任务：[313-value-ownership-callable-and-module-contracts-cn](../../../../xray-docs/tasks/313-value-ownership-callable-and-module-contracts-cn.md)。
+> 实施任务：[313-value-ownership-callable-and-module-contracts-cn](../../../../xray-docs/tasks/archive/313-value-ownership-callable-and-module-contracts-cn.md)。
 
 ## 2. 必须落实的语义
 
@@ -65,7 +65,7 @@
 
 ### 2.5 callable、receiver 与效应 ABI
 
-1. 函数类型记录有序参数类型/模式、返回类型、Sendable 承诺、借用返回映射和显式借用调用合同；2026-10-07 [322](../../../../xray-docs/tasks/322-inferred-root-execution-effects-and-library-state-cn.md)追加独立的 `requires_root` 效果上界和有限符号依赖，实施尚未完成。捕获Sendable不能替代调用权限；效果不可在赋值、返回或容器中被清空。
+1. 函数类型记录有序参数类型/模式、返回类型、Sendable 承诺、借用返回映射和显式借用调用合同；2026-10-07 [322](../../../../xray-docs/tasks/archive/322-inferred-root-execution-effects-and-library-state-cn.md)追加独立的 `requires_root` 效果上界和有限符号依赖，实施尚未完成。捕获Sendable不能替代调用权限；效果不可在赋值、返回或容器中被清空。
 2. 参数模式必须一致；ref T 不变，普通值参数逆变、返回值协变只在不破坏所有权/借用合同的条件下适用。
 3. `fn(ref Animal)` 不能替代 `fn(ref Dog)`；move 不能替代只读，noescape 承诺不能被更弱实现覆盖。
 4. 值类型方法的 ref/move 模式由声明决定，直接 dot-call 遵循同一规则；接口 ref 方法的 class 实现可写普通方法。
@@ -87,7 +87,7 @@
 
 ### 2.6 模块状态
 
-2026-10-07目标由[322](../../../../xray-docs/tasks/322-inferred-root-execution-effects-and-library-state-cn.md)修订；当前实现仍拒绝库var，须先通过322 P1–P3对应保护退出门，再在P4原子开放并验证运行正例，随后P5完成整体验收。下列不是已经运行通过的能力。
+2026-10-07目标由[322](../../../../xray-docs/tasks/archive/322-inferred-root-execution-effects-and-library-state-cn.md)修订；当前实现仍拒绝库var，须先通过322 P1–P3对应保护退出门，再在P4原子开放并验证运行正例，随后P5完成整体验收。下列不是已经运行通过的能力。
 
 1. 允许库模块私有顶层 var，仍禁止 export var 和库非 Sendable const；共享可变状态仍可使用 const 加合格同步类型。
 2. 库和入口的模块 var、入口非 Sendable const，均归所在实例主执行流。编译器推导 `requires_root`，沿调用及函数值传播；worker入口要求无根依赖的完整证明，未知时保守拒绝。Sendable和普通var捕获规则独立保留。
@@ -110,7 +110,7 @@
 10. 语义实例身份仍为“泛型声明身份＋有序类型实参”；实现内容、效应特化、目标/profile 与 ABI 属于代码变体和缓存身份，不能让不同回调效应误命中同一代码缓存。
 11. 约束见证解析不消除语言已有动态分派。具体且稳定的目标可直接调用；接口值、可覆写方法、运行时回调、热更入口仍遵循各自动态调用合同。首版不增加运行时泛型字典传递或类型擦除 fallback。
 12. 普通泛型定义错误与调用约束错误分别定位到定义和调用；实例化预算、目标能力、布局和 CTFE 仍可能失败，须报告用户实例化入口及必要依赖链，不能承诺“实例化阶段永无错误”。
-13. 显式 derive／反射若生成依赖具体字段的新代码，该代码重新经过 Built→Checked；诊断指向派生入口和字段路径。320 不得把未检查 AST 放入 Checked 模板，普通泛型也不得借反射恢复隐式 duck typing。描述查询和成员存在性分支不补足普通泛型缺失的约束，不授予字段读写/调用/构造权限；按 [320 §3.3](../../../../xray-docs/tasks/320-comptime-reflection-and-library-derivation-cn.md#33-已决反射边界2026-09-26) 检查显式授权与生成实现，编码授权不自动包含解码构造权。
+13. 显式 derive／反射若生成依赖具体字段的新代码，该代码重新经过 Built→Checked；诊断指向派生入口和字段路径。320 不得把未检查 AST 放入 Checked 模板，普通泛型也不得借反射恢复隐式 duck typing。描述查询和成员存在性分支不补足普通泛型缺失的约束，不授予字段读写/调用/构造权限；按 [320 §3.3](../../../../xray-docs/tasks/archive/320-comptime-reflection-and-library-derivation-cn.md#33-已决反射边界2026-09-26) 检查显式授权与生成实现，编码授权不自动包含解码构造权。
 
 ### 2.8 泛型效应与待冻结的声明面
 

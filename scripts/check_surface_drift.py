@@ -6,7 +6,7 @@ freedom rots verification assets: old test cases, docs, and stdlib snippets
 keep using forms that have since been deleted. This scanner maintains a regex
 list of REMOVED surface forms and flags any live occurrence, turning "old code
 rots" from passive discovery into an active zero (see §4.2 of
-xray-docs/tasks/220-semantic-contract-freeze-and-verification-asset-governance-cn.md).
+xray-docs/tasks/archive/220-semantic-contract-freeze-and-verification-asset-governance-cn.md).
 
 By default this is an inventory tool: it prints classified hits and exits 0
 (mirroring scripts/check_error_effect_convergence.py). Pass ``--fail-on-hit``

@@ -3887,7 +3887,7 @@ if(BUILD_TESTS)
 
     # ========================================================================
     # Task 220 — Verification asset governance gates (appended registrations)
-    # Design: xray-docs/tasks/220-semantic-contract-freeze-and-verification-
+    # Design: xray-docs/tasks/archive/220-semantic-contract-freeze-and-verification-
     # asset-governance-cn.md. This section only registers tests; it adds no
     # build targets.
     # ========================================================================

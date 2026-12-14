@@ -2,7 +2,7 @@
 
 > 2026-11-16 从任务文档迁入统一规范源。此处维护已接受的目标定义；原任务只维护实施、依赖、理由与验收记录。
 > 迁入不表示实现完成。下面保留的示例是目标验收材料，不能据此声称当前编译器、VM 或 AOT 已支持。历史修订和已明确被取代的规则保持历史身份；不能将旧版本重新激活。
-> 实施任务：[322-inferred-root-execution-effects-and-library-state-cn](../../../../xray-docs/tasks/322-inferred-root-execution-effects-and-library-state-cn.md)。
+> 实施任务：[322-inferred-root-execution-effects-and-library-state-cn](../../../../xray-docs/tasks/archive/322-inferred-root-execution-effects-and-library-state-cn.md)。
 
 ## 2. 名称、状态与用户表面
 
