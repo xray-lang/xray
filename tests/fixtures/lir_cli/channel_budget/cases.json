@@ -1,0 +1,110 @@
+{
+  "recv_open_w1": {
+    "source": "recv_open.xr",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "exit": 0,
+    "stdout_utf8": "127\n8192\n",
+    "stderr_utf8": ""
+  },
+  "recv_open_w2": {
+    "source": "recv_open.xr",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "exit": 0,
+    "stdout_utf8": "127\n8192\n",
+    "stderr_utf8": ""
+  },
+  "recv_open_w4": {
+    "source": "recv_open.xr",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    },
+    "exit": 0,
+    "stdout_utf8": "127\n8192\n",
+    "stderr_utf8": ""
+  },
+  "recv_closed_w1": {
+    "source": "recv_closed.xr",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "exit": 0,
+    "stdout_utf8": "127\n8192\n",
+    "stderr_utf8": ""
+  },
+  "recv_closed_w2": {
+    "source": "recv_closed.xr",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "exit": 0,
+    "stdout_utf8": "127\n8192\n",
+    "stderr_utf8": ""
+  },
+  "recv_closed_w4": {
+    "source": "recv_closed.xr",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    },
+    "exit": 0,
+    "stdout_utf8": "127\n8192\n",
+    "stderr_utf8": ""
+  },
+  "recv_string_closed_w1": {
+    "source": "recv_string_closed.xr",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "exit": 0,
+    "stdout_utf8": "127\n4096\n",
+    "stderr_utf8": ""
+  },
+  "recv_string_closed_w2": {
+    "source": "recv_string_closed.xr",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "exit": 0,
+    "stdout_utf8": "127\n4096\n",
+    "stderr_utf8": ""
+  },
+  "recv_string_closed_w4": {
+    "source": "recv_string_closed.xr",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    },
+    "exit": 0,
+    "stdout_utf8": "127\n4096\n",
+    "stderr_utf8": ""
+  },
+  "recv_after_close_w1": {
+    "source": "recv_after_close.xr",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "exit": 0,
+    "stdout_utf8": "127\n4096\n",
+    "stderr_utf8": ""
+  },
+  "recv_after_close_w2": {
+    "source": "recv_after_close.xr",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "exit": 0,
+    "stdout_utf8": "127\n4096\n",
+    "stderr_utf8": ""
+  },
+  "recv_after_close_w4": {
+    "source": "recv_after_close.xr",
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    },
+    "exit": 0,
+    "stdout_utf8": "127\n4096\n",
+    "stderr_utf8": ""
+  }
+}

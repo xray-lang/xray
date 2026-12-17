@@ -319,7 +319,7 @@ static XR_AINLINE XrtChannelWait *channel_i64_park_link(XrtScheduler *s, Channel
  * received word is the waiter's until the task takes it. Returns false,
  * with the outcome left to the caller, when the task cannot park now. */
 static XR_NOINLINE bool channel_budget_yield(XrtScheduler *s, XrtTask *t, ChannelEndpoint *end, bool sending,
-    int64_t word, XrtChannelI64Wait *empty) {
+    int64_t word, XrtChannelResult outcome, XrtChannelI64Wait *empty) {
     t->budget = XRT_TASK_BUDGET;
     if (s->disposing || (!t->held && held_make(s, t) != XRT_MANAGED_OK)) return false;
     ChannelHeld *h = t->held;
@@ -331,10 +331,10 @@ static XR_NOINLINE bool channel_budget_yield(XrtScheduler *s, XrtTask *t, Channe
     }
     h->wait.endpoint = end;
     h->wait.state = WAIT_DONE;
-    h->wait.result = (uint8_t)(sending ? XRT_CHANNEL_SENT : XRT_CHANNEL_VALUE);
-    h->wait.owns_value = !sending;
+    h->wait.result = (uint8_t)outcome;
+    h->wait.owns_value = !sending && outcome == XRT_CHANNEL_VALUE;
     h->park = park;
-    h->scalar = sending ? 0 : word;
+    h->scalar = h->wait.owns_value ? word : 0;
     h->wait.sending = sending;
     t->yielded = true;
     xrt_sched_unpark(s, park);
@@ -574,6 +574,10 @@ static XR_NOINLINE XrtChannelI64Result channel_i64_begin_rest(XrtScheduler *s, C
         }
         if (!channel_i64_blocked(status, outcome)) {
             if (!t) xrt_sched_unlock(s);
+            /* An operation that completed here spends budget as the fast
+             * path does; its finish reports the outcome and a stream end. */
+            if (t && !--t->budget && channel_budget_yield(s, t, end, sending, value, outcome, empty))
+                return (XrtChannelI64Result){0};
             if (!sending && outcome == XRT_CHANNEL_CLOSED) channel_stream_end(q, source);
             return xrt_channel_i64_outcome(sending, outcome, value, source);
         }
@@ -631,7 +635,8 @@ static XR_AINLINE ChannelI64Begun channel_i64_begin_inline(XrtScheduler *s, XrtM
     if (XR_LIKELY(step == CHANNEL_WORD_DONE)) {
         channel_unlock(q);
         if (peer) channel_i64_deliver_held((ChannelHeld *)peer);
-        if (XR_UNLIKELY(t && !--t->budget) && channel_budget_yield(s, t, end, sending, value, empty))
+        if (XR_UNLIKELY(t && !--t->budget) && channel_budget_yield(s, t, end, sending, value,
+                sending ? XRT_CHANNEL_SENT : XRT_CHANNEL_VALUE, empty))
             return (ChannelI64Begun){.step=CHANNEL_I64_BEGUN};
         return (ChannelI64Begun){.step=CHANNEL_I64_BEGUN, .value=sending ? 0 : value};
     }
@@ -754,6 +759,8 @@ static XR_NOINLINE XrtChannelStringResult channel_string_rest(XrtScheduler *s, C
         }
         if (!blocked) {
             if (!t) xrt_sched_unlock(s);
+            if (t && !--t->budget && channel_budget_yield(s, t, end, sending, word, outcome, empty))
+                return (XrtChannelStringResult){0};
             return channel_string_word_result(sending, outcome, word, source);
         }
         status = held_make(s, t);
@@ -791,7 +798,8 @@ XR_FUNC XrtChannelStringResult xrt_channel_string_begin(XrtScheduler *s, XrtMana
     if (XR_LIKELY(step == CHANNEL_WORD_DONE)) {
         channel_unlock(q);
         if (peer) channel_i64_deliver_held((ChannelHeld *)peer);
-        if (XR_UNLIKELY(t && !--t->budget) && channel_budget_yield(s, t, end, sending, word, empty))
+        if (XR_UNLIKELY(t && !--t->budget) && channel_budget_yield(s, t, end, sending, word,
+                sending ? XRT_CHANNEL_SENT : XRT_CHANNEL_VALUE, empty))
             return (XrtChannelStringResult){0};
         return channel_string_word_result(sending, sending ? XRT_CHANNEL_SENT : XRT_CHANNEL_VALUE, word, source);
     }

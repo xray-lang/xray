@@ -1,0 +1,21 @@
+// Receiving from a closed, drained channel completes at once with no value.
+// Those operations spend budget too, so the observer runs after 127 of them.
+var count = 0
+fn observe() -> i64 { return count }
+fn consume(rx: Receiver<i64>, n: i64) {
+    const probe = go(main) observe()
+    for (var i = 0; i < n; i++) {
+        rx.recvOr(-1)
+        count++
+    }
+    print(await probe)
+    print(count)
+}
+fn run(n: i64) {
+    const (tx, rx) = Channel<i64>(1)
+    tx.close()
+    const task = go(main) consume(rx, n)
+    await task
+}
+const j = go(main) run(4096)
+await j

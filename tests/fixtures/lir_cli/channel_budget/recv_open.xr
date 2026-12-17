@@ -1,0 +1,23 @@
+// A main-domain task receives 8192 buffered values after starting a ready
+// main-domain observer, while the sender stays open. Every 128 operations
+// that complete at once yield, so the observer runs after 127 values.
+var count = 0
+fn observe() -> i64 { return count }
+fn consume(rx: Receiver<i64>, n: i64) {
+    const probe = go(main) observe()
+    for (var i = 0; i < n; i++) {
+        rx.recv()
+        count++
+    }
+    print(await probe)
+    print(count)
+}
+fn run(n: i64) {
+    const (tx, rx) = Channel<i64>(n)
+    for (var i = 0; i < n; i++) { tx.send(i) }
+    const task = go(main) consume(rx, n)
+    await task
+    tx.close()
+}
+const j = go(main) run(8192)
+await j

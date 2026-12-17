@@ -1,0 +1,22 @@
+// A string channel, sender closed before the loop: the observer runs after
+// 127 values as for i64.
+var count = 0
+fn observe() -> i64 { return count }
+fn consume(rx: Receiver<string>, n: i64) {
+    const probe = go(main) observe()
+    for (var i = 0; i < n; i++) {
+        rx.recv()
+        count++
+    }
+    print(await probe)
+    print(count)
+}
+fn run(n: i64) {
+    const (tx, rx) = Channel<string>(n)
+    for (var i = 0; i < n; i++) { tx.send("v") }
+    tx.close()
+    const task = go(main) consume(rx, n)
+    await task
+}
+const j = go(main) run(4096)
+await j

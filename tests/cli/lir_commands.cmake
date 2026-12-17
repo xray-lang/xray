@@ -832,6 +832,17 @@ add_test(NAME test_lir_cli_parallel_blocks
 set_tests_properties(test_lir_cli_parallel_blocks PROPERTIES TIMEOUT 180 COST 30 PROCESSORS 2
     LABELS "cli;lir;native;concurrency;parallel")
 
+# A channel operation that completes at once spends the task's budget on
+# every path: an open or closed sender, i64 or string values, and a closed
+# channel with nothing left. A ready main-domain observer runs after 127.
+add_test(NAME test_lir_cli_channel_budget
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/channel_budget --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-channel-budget)
+set_tests_properties(test_lir_cli_channel_budget PROPERTIES TIMEOUT 180 COST 30 PROCESSORS 2
+    LABELS "cli;lir;native;coroutine;concurrency")
+
 # Workers and scope members that throw a declared business error: await,
 # awaitResult, the first member error of a scope, and unobserved reporting.
 add_test(NAME test_lir_cli_task_errors
