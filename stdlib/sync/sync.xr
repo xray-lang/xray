@@ -433,16 +433,33 @@ export final class Once implements Sendable {
 }
 
 // Barrier — N parties rendezvous; every party blocks until all have arrived.
+// Barrier — a reusable rendezvous of a fixed number of parties. Each round
+// has a generation: the last party to arrive resets the arrival count, then
+// advances the generation, which releases the parties of that round. A party
+// reads the generation before it counts itself, and a round cannot complete
+// before every one of its parties has counted, so it waits for the right
+// round. Returns true when the round completes.
 export class Barrier implements Sendable {
-    private const _latch: CountdownLatch
+    private const _parties: i64
+    private const _arrived: Atomic<i64>
+    private const _generation: Atomic<i64>
 
     init(parties: i64) {
-        this._latch = CountdownLatch(parties)
+        this._parties = parties > 0 ? parties : 1
+        this._arrived = Atomic<i64>(0)
+        this._generation = Atomic<i64>(0)
     }
 
     wait() -> bool {
-        this._latch.done()
-        return this._latch.wait()
+        const generation = this._generation.load(Ordering.Acquire)
+        const arrived = this._arrived.fetchAdd(1, Ordering.AcquireRelease) + 1
+        if (arrived == this._parties) {
+            this._arrived.store(0, Ordering.Release)
+            this._generation.fetchAdd(1, Ordering.AcquireRelease)
+            return true
+        }
+        while (this._generation.load(Ordering.Acquire) == generation) { time.sleep(1) }
+        return true
     }
 }
 

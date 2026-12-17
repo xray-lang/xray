@@ -1,0 +1,27 @@
+import { Barrier } from sync
+
+// Four parties meet for many rounds; whichever arrives last completes the
+// round. After every round each party has seen all four arrivals of it.
+const b = Barrier(4)
+const arrivals = Atomic(0)
+
+fn party(rounds: i64) -> i64 {
+    var early: i64 = 0
+    for (round in 0..rounds) {
+        arrivals.fetchAdd(1, Ordering.AcquireRelease)
+        b.wait()
+        if (arrivals.load(Ordering.Acquire) < 4 * (round + 1)) { early += 1 }
+        b.wait()
+    }
+    return early
+}
+
+fn run() {
+    const p1 = go party(30)
+    const p2 = go party(30)
+    const p3 = go party(30)
+    const mine = party(30)
+    print(mine + await p1 + await p2 + await p3)
+    print(arrivals.load(Ordering.Acquire))
+}
+run()

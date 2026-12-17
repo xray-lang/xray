@@ -1,0 +1,29 @@
+import { Barrier } from sync
+import time
+
+// Two parties meet at one Barrier for many rounds. Each counts itself in
+// before it waits, so once a round completes both have counted for it. The
+// slow party sleeps before every arrival; a barrier that opened early would
+// let the fast party see a count from an earlier round.
+const b = Barrier(2)
+const arrivals = Atomic(0)
+
+fn party(rounds: i64, pause: i64) -> i64 {
+    var early: i64 = 0
+    for (round in 0..rounds) {
+        if (pause > 0) { time.sleep(pause) }
+        arrivals.fetchAdd(1, Ordering.AcquireRelease)
+        b.wait()
+        if (arrivals.load(Ordering.Acquire) < 2 * (round + 1)) { early += 1 }
+        b.wait()
+    }
+    return early
+}
+
+fn run() {
+    const slow = go party(20, 1)
+    const fast = party(20, 0)
+    print(fast + await slow)
+    print(arrivals.load(Ordering.Acquire))
+}
+run()
