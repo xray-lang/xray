@@ -63,7 +63,7 @@ static XrXirStatus resolution_execute(const XirComptimeResolveRequest *request,c
             if (failure->root_local) failure->site=site;
         }
         if (status!=XR_XIR_OK && failed==0 && diagnostic)
-            *diagnostic=(XrXirDiagnostic){status,site.caller,UINT32_MAX,site.instruction,XR_XIR_DIAGNOSTIC_NONE};
+            *diagnostic=(XrXirDiagnostic){status,site.caller,UINT32_MAX,site.instruction,XR_XIR_DIAGNOSTIC_NONE,0};
     }
     if (status==XR_XIR_OK) {
         XirLiteralRequest receiving={&checked->context,batch,1,request->control};

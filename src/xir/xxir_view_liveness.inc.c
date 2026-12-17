@@ -308,7 +308,7 @@ static XrXirStatus view_liveness_run(const XrXirCompileContext *context,
     XirViewLoanTransport *transport=NULL;
     if (loans) status=xir_view_loan_transport_new(context,module,loans,flags,request->control,&transport);
     bool pending=false;
-    XrXirDiagnostic pending_location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE};
+    XrXirDiagnostic pending_location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
     for (uint32_t f=0;f<module->function_count && status==XR_XIR_OK;++f) {
 
         if (module->declarations && module->declarations->functions[f].native_callable) {
@@ -316,7 +316,7 @@ static XrXirStatus view_liveness_run(const XrXirCompileContext *context,
         }
         ViewLive a={.context=context,.module=module,.function=&module->functions[f],.types=flags,.effects=effects,
             .visitor=request->visitor,.user=request->user,.loans=loans,.loan_transport=transport,.control=request->control,
-            .location={XR_XIR_OK,f,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE}};
+            .location={XR_XIR_OK,f,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0}};
         status=view_live_allocate(&a);
         if (status==XR_XIR_OK && a.count) status=view_live_graph(&a);
         if (status==XR_XIR_OK && a.count) status=view_live_solve(&a);
@@ -364,7 +364,7 @@ XR_FUNC XrXirStatus xir_compile_view_liveness_function_verified(const XrXirCompi
     status=xir_compile_view_static_flags_new(&remaining,module->types,&flags);
     if (status!=XR_XIR_OK || !flags) return status;
     ViewLive a={.context=&remaining,.module=module,.function=module->functions+function,.types=flags,.visitor=visitor,.user=user,.control=control,
-        .location={XR_XIR_OK,function,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE}};
+        .location={XR_XIR_OK,function,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0}};
     status=view_live_allocate(&a);
     if (status==XR_XIR_OK && a.count) status=view_live_graph(&a);
     if (status==XR_XIR_OK && a.count) status=view_live_solve(&a);

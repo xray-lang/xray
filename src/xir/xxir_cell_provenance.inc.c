@@ -99,7 +99,7 @@ static bool cell_proof_error(CellProofBuild *build, uint32_t function,
     uint32_t instruction, XrXirStatus status) {
     if (build->status != XR_XIR_OK) return false;
     build->status = status;
-    build->location = (XrXirDiagnostic){status,function,UINT32_MAX,instruction,XR_XIR_DIAGNOSTIC_NONE};
+    build->location = (XrXirDiagnostic){status,function,UINT32_MAX,instruction,XR_XIR_DIAGNOSTIC_NONE,0};
     return false;
 }
 #include "xxir_cell_proof_body_read.inc.c"
@@ -1112,7 +1112,7 @@ static XrXirStatus cell_proof_derive(const XrXirCompileContext *context,
     const XrXirCellProofBodyRead *body, XrXirCellProvenance **output, XrXirDiagnostic *diagnostic) {
     if (!cell_proof_body_valid(context,body) || !output || *output) return XR_XIR_BAD_STRUCTURE;
     CellProofBuild build = {0}; build.context = context; build.body = body;
-    build.location = (XrXirDiagnostic){XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE};
+    build.location = (XrXirDiagnostic){XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
     if (cell_proof_inventory(&build)) cell_proof_complete(&build);
     cell_proof_workspace_free(&build);
     build.location.status = build.status;
@@ -1144,7 +1144,7 @@ XR_FUNC XrXirStatus xir_cell_proof_builder_begin(const XrXirCompileContext *cont
     if (!builder) return status;
 
     builder->body=*body;builder->build.context=context;builder->build.body=&builder->body;
-    builder->build.location=(XrXirDiagnostic){XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE};
+    builder->build.location=(XrXirDiagnostic){XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
     if (!cell_proof_inventory_begin(&builder->build)) {
         status=builder->build.status;xir_cell_proof_builder_free(builder);return status;
     }

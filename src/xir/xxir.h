@@ -316,7 +316,9 @@ typedef enum XrXirDiagnosticReason {
     XR_XIR_DIAGNOSTIC_PARALLEL_CALLBACK,
     XR_XIR_DIAGNOSTIC_PARALLEL_EFFECT,
     XR_XIR_DIAGNOSTIC_PARALLEL_CAPTURE,
-    XR_XIR_DIAGNOSTIC_PARALLEL_COMBINE, XR_XIR_DIAGNOSTIC_CALLABLE_CAPTURE
+    XR_XIR_DIAGNOSTIC_PARALLEL_COMBINE, XR_XIR_DIAGNOSTIC_CALLABLE_CAPTURE,
+    XR_XIR_DIAGNOSTIC_USE_AFTER_MOVE, XR_XIR_DIAGNOSTIC_MOVE_TWICE, XR_XIR_DIAGNOSTIC_MOVE_DEFER_CAPTURE,
+    XR_XIR_DIAGNOSTIC_MOVE_CAPTURED
 } XrXirDiagnosticReason;
 
 typedef struct XrXirDiagnostic {
@@ -325,6 +327,9 @@ typedef struct XrXirDiagnostic {
     uint32_t block;
     uint32_t instruction;
     XrXirDiagnosticReason reason;
+    /* A second instruction of the same function the reason names, such as
+     * the move a later use follows, plus one; zero when there is none. */
+    uint32_t related;
 } XrXirDiagnostic;
 
 typedef struct XrXirArtifact XrXirArtifact;

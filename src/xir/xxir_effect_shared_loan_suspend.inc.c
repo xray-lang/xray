@@ -93,7 +93,7 @@ static XrXirStatus effect_shared_loan_check(EffectSharedLoan *check, uint32_t fu
     }
     if (status != XR_XIR_OK && check->diagnostic)
         *check->diagnostic = (XrXirDiagnostic){status,function,block,point,
-            status == XR_XIR_BAD_TYPE ? XR_XIR_DIAGNOSTIC_SHARED_LOAN_SUSPEND : XR_XIR_DIAGNOSTIC_NONE};
+            status == XR_XIR_BAD_TYPE ? XR_XIR_DIAGNOSTIC_SHARED_LOAN_SUSPEND : XR_XIR_DIAGNOSTIC_NONE,0};
     return status;
 }
 

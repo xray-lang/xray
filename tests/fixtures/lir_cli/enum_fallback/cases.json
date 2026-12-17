@@ -38,6 +38,6 @@
     "source_error": ":7:11: error: GO target requires the current instance root execution"
   },
   "consumed": {
-    "source_error": ":2:4: error: constructed XIR failed checking at function 1 block 5 instruction 18 (status 4)"
+    "source_error": ":5:5: error: E0396: 'n' used after move, on at least one path (moved at line 4)"
   }
 }

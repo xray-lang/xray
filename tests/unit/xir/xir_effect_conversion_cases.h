@@ -96,7 +96,7 @@ static XrXirStatus conversion_owner_case(void) {
     XrXirModule module = {.stage=XR_XIR_BUILT,.types=&types,.functions=functions,.function_count=2};
     XrXirDiagnostic diagnostic = {0};
     ConversionPreparation preparation = {.lifetime={.failure=
-        {XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE}},.copy=&caller[1]};
+        {XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0}},.copy=&caller[1]};
     XrXirRootRefiner refiner = {.context=&preparation,.update=conversion_refine,.observe=conversion_observe,
         .points=conversion_points,.prepare=conversion_prepare};
     XrXirConstruction *construction = NULL;

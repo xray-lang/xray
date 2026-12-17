@@ -32,7 +32,7 @@ static bool source_view_prepare(SourceContext *ctx) {
     if (!ctx->semantic_prepare || !ctx->construction)
         return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"view lifetime preparation requires a private semantic owner");
     XrXirDeclarations declarations;XrXirModule module=source_module_view(ctx,&declarations);
-    XrXirDiagnostic diagnostic={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE};
+    XrXirDiagnostic diagnostic={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
     XrXirStatus status=XR_XIR_OK;
 #if XR_XIR_PARANOID
     /* The semantic prefix admitted this body before its checked callable

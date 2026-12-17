@@ -204,7 +204,7 @@ XR_FUNC XrXirStatus xir_compile_view_module_boundary_input(const XrXirCompileCon
         if(begin){status=xir_native_callable_verify(module,f);if(status!=XR_XIR_OK)break;}
         if (!view_boundary_supported(module->types,flags,body->result)&&!begin) {
             status=XR_XIR_BAD_TYPE;
-            if (diagnostic) *diagnostic=(XrXirDiagnostic){status,f,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_VIEW_BOUNDARY};
+            if (diagnostic) *diagnostic=(XrXirDiagnostic){status,f,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_VIEW_BOUNDARY,0};
             break;
         }
         for (uint32_t p=0;p<body->parameter_count && status==XR_XIR_OK;++p) {
@@ -217,7 +217,7 @@ XR_FUNC XrXirStatus xir_compile_view_module_boundary_input(const XrXirCompileCon
                 !mutable_window_parameter &&
                 !(callback&&p+1u==body->parameter_count)) {
                 status=XR_XIR_BAD_TYPE;
-                if(diagnostic)*diagnostic=(XrXirDiagnostic){status,f,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_VIEW_BOUNDARY};
+                if(diagnostic)*diagnostic=(XrXirDiagnostic){status,f,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_VIEW_BOUNDARY,0};
             }
         }
         for (uint32_t i=0;i<body->instruction_count && status==XR_XIR_OK;++i) {
@@ -236,7 +236,7 @@ XR_FUNC XrXirStatus xir_compile_view_module_boundary_input(const XrXirCompileCon
                     xr_xir_array_window_element(temporary->element);
                 if (!local) {
                     status=XR_XIR_BAD_TYPE;
-                    if (diagnostic) *diagnostic=(XrXirDiagnostic){status,f,UINT32_MAX,i,XR_XIR_DIAGNOSTIC_VIEW_BOUNDARY};
+                    if (diagnostic) *diagnostic=(XrXirDiagnostic){status,f,UINT32_MAX,i,XR_XIR_DIAGNOSTIC_VIEW_BOUNDARY,0};
                 }
             }
         }

@@ -48,7 +48,7 @@ XR_FUNC XrXirStatus xir_effects_verify_callable_roots_input(XirEffectInput input
                     XrXirType capture = xr_xir_operand_type(function, argument);
                     XrXirStatus status = xr_xir_compile_type_markers_prove(remaining, &proof, capture, XR_XIR_CONSTRAINT_SENDABLE);
                     if (status != XR_XIR_OK) {
-                        *diagnostic = (XrXirDiagnostic){status, f, UINT32_MAX, i, XR_XIR_DIAGNOSTIC_CALLABLE_CAPTURE};
+                        *diagnostic = (XrXirDiagnostic){status, f, UINT32_MAX, i, XR_XIR_DIAGNOSTIC_CALLABLE_CAPTURE, 0};
                         return status;
                     }
                 }
@@ -60,7 +60,7 @@ XR_FUNC XrXirStatus xir_effects_verify_callable_roots_input(XirEffectInput input
             if (status!=XR_XIR_OK) return status;
             if (!xr_xir_callable_root_accepts(!!(mask&XR_XIR_CALLABLE_ROOT_REQUIRED),
                 !!(mask&XR_XIR_CALLABLE_ROOT_UNRESOLVED),!!(mask&XR_XIR_CALLABLE_ROOT_PINNED),signature->flags)) {
-                *diagnostic = (XrXirDiagnostic){XR_XIR_BAD_TYPE, f, UINT32_MAX, i, XR_XIR_DIAGNOSTIC_CALLABLE_ROOT_BOUND};
+                *diagnostic = (XrXirDiagnostic){XR_XIR_BAD_TYPE, f, UINT32_MAX, i, XR_XIR_DIAGNOSTIC_CALLABLE_ROOT_BOUND, 0};
                 return XR_XIR_BAD_TYPE;
             }
         }
@@ -86,7 +86,7 @@ XR_FUNC XrXirStatus xir_effects_verify_callable_roots_input(XirEffectInput input
             if (!xr_xir_callable_root_accepts(actual->requires_root, actual->unresolved, actual->requires_pinned,
                     signature->flags)) {
                 *diagnostic = (XrXirDiagnostic){XR_XIR_BAD_TYPE, binding->function, UINT32_MAX, UINT32_MAX,
-                    XR_XIR_DIAGNOSTIC_NONE};
+                    XR_XIR_DIAGNOSTIC_NONE,0};
                 return XR_XIR_BAD_TYPE;
             }
         }

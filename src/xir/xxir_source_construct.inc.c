@@ -641,9 +641,55 @@ static void source_effect_explain(void *context, const XrXirModule *module,
 }
 
 #include "xxir_source_escape.inc.c"
+/* The source name of the variable a CELL_TAKE moves, from the lexical
+ * bindings visible at that instruction; NULL when none names its Cell. */
+static const char *source_moved_name(SourceContext *ctx, uint32_t function, uint32_t instruction) {
+    const SourceFunction *body = &ctx->bodies[function];
+    const XrXirInstruction *op = &ctx->functions[function].instructions[instruction];
+    if (op->op != XR_XIR_CELL_TAKE || !body->debug_points) return NULL;
+    uint32_t binding = body->debug_points[instruction].environment;
+    for (uint32_t depth = 0; binding && binding <= body->debug_binding_count && depth < body->debug_binding_count; ++depth) {
+        const XrXirSourceDebugBinding *entry = &body->debug_bindings[binding - 1];
+        if (entry->value == op->args[0] && entry->declaration && entry->declaration <= ctx->query.declaration_count)
+            return ctx->query.declarations[entry->declaration - 1].name;
+        binding = entry->parent;
+    }
+    return NULL;
+}
+
+/* A move-flow cause. The diagnostic names the variable when the moving
+ * instruction is known, and the line of the instruction the reason relates. */
+static const char *source_move_cause(SourceContext *ctx, XrXirDiagnostic location, char *buffer, size_t size) {
+    uint32_t move = location.instruction, other = location.related;
+    if (location.function >= ctx->function_count) return NULL;
+    uint32_t count = ctx->functions[location.function].instruction_count;
+    const SourceFunction *body = &ctx->bodies[location.function];
+    if (location.reason == XR_XIR_DIAGNOSTIC_USE_AFTER_MOVE) { move = other ? other - 1 : UINT32_MAX; other = location.related; }
+    const char *name = move < count ? source_moved_name(ctx, location.function, move) : NULL;
+    int line = other && other <= count && body->debug_points ? body->debug_points[other - 1].range.line : 0;
+    char subject[96] = "this variable";
+    if (name && source_format(ctx, subject, sizeof(subject), "'%s'", name) != XR_DIAG_OK) return NULL;
+    XrDiagStatus status =
+        location.reason == XR_XIR_DIAGNOSTIC_USE_AFTER_MOVE ?
+            (line > 0 ? source_format(ctx, buffer, size,
+                "E0396: %s used after move, on at least one path (moved at line %d)", name ? subject : "value", line) :
+             source_format(ctx, buffer, size, "E0396: %s used after move, on at least one path", name ? subject : "value")) :
+        location.reason == XR_XIR_DIAGNOSTIC_MOVE_DEFER_CAPTURE ?
+            (line > 0 ? source_format(ctx, buffer, size,
+                "E0382: cannot move %s: a cleanup in this block reads it (defer at line %d)", subject, line) :
+             source_format(ctx, buffer, size, "E0382: cannot move %s: a cleanup in this block reads it", subject)) :
+        (line > 0 ? source_format(ctx, buffer, size,
+            "E0382: cannot move %s: a live closure capture still uses it at line %d", subject, line) :
+         source_format(ctx, buffer, size, "E0382: cannot move %s: a live closure capture still uses it", subject));
+    return status == XR_DIAG_OK ? buffer : NULL;
+}
+
 static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, XrXirStatus status) {
     if (source_type_check_failure(ctx, location, status)) return;
-    char message[128] = {0};
+    char message[128] = {0}, related[192] = {0};
+    const char *moved = location.reason == XR_XIR_DIAGNOSTIC_USE_AFTER_MOVE ||
+        location.reason == XR_XIR_DIAGNOSTIC_MOVE_DEFER_CAPTURE || location.reason == XR_XIR_DIAGNOSTIC_MOVE_CAPTURED ?
+        source_move_cause(ctx, location, related, sizeof(related)) : NULL;
     /* A whole-missing set of coordinates told a reader nothing, so name it
      * plainly and keep the status, which still identifies the check family. */
     bool located = location.function != UINT32_MAX || location.instruction != UINT32_MAX ||
@@ -691,6 +737,17 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
         "E0387: an error can escape the defer body" :
         location.reason == XR_XIR_DIAGNOSTIC_CLEANUP_SUSPEND ?
         "E0392: defer may suspend or create a task" :
+        location.reason == XR_XIR_DIAGNOSTIC_USE_AFTER_MOVE && moved ? moved :
+        location.reason == XR_XIR_DIAGNOSTIC_USE_AFTER_MOVE ?
+        "E0396: value used after move, on at least one path" :
+        location.reason == XR_XIR_DIAGNOSTIC_MOVE_TWICE ?
+        "E0396: one call moves the same value twice" :
+        location.reason == XR_XIR_DIAGNOSTIC_MOVE_DEFER_CAPTURE && moved ? moved :
+        location.reason == XR_XIR_DIAGNOSTIC_MOVE_DEFER_CAPTURE ?
+        "E0382: cannot move this variable: a cleanup in this block reads it" :
+        location.reason == XR_XIR_DIAGNOSTIC_MOVE_CAPTURED && moved ? moved :
+        location.reason == XR_XIR_DIAGNOSTIC_MOVE_CAPTURED ?
+        "E0382: cannot move this variable: a live closure capture still uses it" :
         location.reason == XR_XIR_DIAGNOSTIC_UNINITIALIZED_READ ?
         "read requires storage initialized on every incoming path" :
         location.reason == XR_XIR_DIAGNOSTIC_READONLY_WRITE ?
@@ -733,7 +790,9 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
         location.reason == XR_XIR_DIAGNOSTIC_CALLABLE_ROOT_BOUND ||
         location.reason == XR_XIR_DIAGNOSTIC_SHARED_LOAN_SUSPEND ||
         location.reason == XR_XIR_DIAGNOSTIC_NO_SUSPEND_DISPATCH;
-    bool view_location=location.reason==XR_XIR_DIAGNOSTIC_VIEW_UNAVAILABLE;
+    bool view_location=location.reason==XR_XIR_DIAGNOSTIC_VIEW_UNAVAILABLE ||
+        location.reason==XR_XIR_DIAGNOSTIC_USE_AFTER_MOVE || location.reason==XR_XIR_DIAGNOSTIC_MOVE_TWICE ||
+        location.reason==XR_XIR_DIAGNOSTIC_MOVE_DEFER_CAPTURE || location.reason==XR_XIR_DIAGNOSTIC_MOVE_CAPTURED;
     if ((task_transfer || callable_location || view_location) &&
         location.function<ctx->function_count &&
         location.instruction<ctx->functions[location.function].instruction_count &&
@@ -761,7 +820,7 @@ static XrXirRootRefiner source_semantic_refiner(SourceContext *ctx) {
 static bool source_semantic_prepare(SourceContext *ctx) {
     XrXirDeclarations declarations;
     XrXirModule module=source_module_view(ctx,&declarations);
-    XrXirDiagnostic location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE};
+    XrXirDiagnostic location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
     XirEffectInput input={&module,ctx->construction,ctx->request};
     XrXirStatus status=xir_compile_structure_verify_input(&ctx->compile,input,&location);
     for (uint32_t f=0;status==XR_XIR_OK && f<ctx->function_count;++f)
@@ -770,7 +829,7 @@ static bool source_semantic_prepare(SourceContext *ctx) {
                 ctx->bodies[f].initialization_regions,&location);
     if (status==XR_XIR_OK) {
         XrXirRootRefiner refiner=source_semantic_refiner(ctx);
-        location=(XrXirDiagnostic){XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE};
+        location=(XrXirDiagnostic){XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
         status=xir_effects_prepare_verified_input(&ctx->compile,input,&refiner,&ctx->semantic_prepare,&location);
     }
     if (status==XR_XIR_OK) return true;

@@ -1084,7 +1084,7 @@ static XrXirStatus checked_digest(const uint8_t *bytes,size_t size,uint8_t diges
     return status;
 }
 static XrXirStatus checked_error(XrXirStatus status, XrXirDiagnostic *diagnostic) {
-    if (diagnostic) *diagnostic = (XrXirDiagnostic) {status, UINT32_MAX, UINT32_MAX, UINT32_MAX, XR_XIR_DIAGNOSTIC_NONE};
+    if (diagnostic) *diagnostic = (XrXirDiagnostic) {status, UINT32_MAX, UINT32_MAX, UINT32_MAX, XR_XIR_DIAGNOSTIC_NONE, 0};
     return status;
 }
 static XrXirStatus checked_encode_mode(const XrXirArtifact *artifact,XrXirCheckedPacket *output,

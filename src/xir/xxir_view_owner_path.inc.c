@@ -101,7 +101,7 @@ XR_FUNC XrXirStatus xir_compile_view_owner_path_possible(const XrXirCompileConte
     if (sizeof(ViewMayOwner)>limited.limits.frame_bytes || module->types->count>limited.limits.frame_bytes-sizeof(ViewMayOwner))
         return XR_XIR_BUDGET;
     ViewOwnerPath p={.may={.affine={.context=&limited,.module=module,.function=function,
-        .location={XR_XIR_OK,request->function,UINT32_MAX,request->instruction,XR_XIR_DIAGNOSTIC_NONE}}},.request=request};
+        .location={XR_XIR_OK,request->function,UINT32_MAX,request->instruction,XR_XIR_DIAGNOSTIC_NONE,0}}},.request=request};
     XrXirStatus status=XR_XIR_OK;uint8_t *flags=NULL;bool result=false;
     if (points) p.points=xir_compile_calloc(context,1,(size_t)points,&status);
     if (status == XR_XIR_OK)

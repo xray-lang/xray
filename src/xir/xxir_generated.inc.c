@@ -130,7 +130,7 @@ XR_FUNC XrXirStatus xr_xir_compile_generated_receive(const XrXirCompileContext *
 }
 XR_FUNC XrXirStatus xr_xir_compile_generated_check(const XrXirGeneratedBuilt *owner,
     XrXirArtifact **output,XrXirGeneratedDiagnostic *diagnostic) {
-    XrXirDiagnostic cause={XR_XIR_BAD_STRUCTURE,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE};
+    XrXirDiagnostic cause={XR_XIR_BAD_STRUCTURE,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
     if (!owner || !owner->storage || !output || *output) {
         if (diagnostic) *diagnostic=(XrXirGeneratedDiagnostic){cause,NULL};
         return XR_XIR_BAD_STRUCTURE;

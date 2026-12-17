@@ -301,7 +301,7 @@ static XrXirStatus effect_check_failure_site(EffectCheckBuild *build,uint32_t fu
                 if (instruction>=body->blocks[b].first &&
                     instruction-body->blocks[b].first<body->blocks[b].count) {block=b;break;}
         }
-        *build->diagnostic=(XrXirDiagnostic){status,function,block,instruction,XR_XIR_DIAGNOSTIC_NONE};
+        *build->diagnostic=(XrXirDiagnostic){status,function,block,instruction,XR_XIR_DIAGNOSTIC_NONE,0};
     }
     return status;
 }

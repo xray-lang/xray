@@ -50,7 +50,7 @@ XR_FUNC XrXirStatus xir_effects_infer_lifetimes_input(const XrXirCompileContext 
     XirEffectInput input, XrXirEffects **output, XrXirDiagnostic *diagnostic) {
     if (!output || *output) return XR_XIR_BAD_STRUCTURE;
     EffectLifetimePreparation prepare = {.failure =
-        {XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE}};
+        {XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0}};
     XrXirStatus status = xr_hir_escape_builder_new(context, input.module, NULL, input.control, &prepare.builder);
     if (status == XR_XIR_OK) {
         XrXirRootRefiner refiner = {.context = &prepare, .observe = effect_lifetime_observe,

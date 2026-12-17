@@ -333,7 +333,7 @@ static XrXirStatus affine_module(const XrXirCompileContext *context,
             status=xir_native_callable_verify(module,f);continue;
         }
         AffineCheck a={.context=&remaining,.module=module,.function=&module->functions[f],.types=types,.loans=transport,.control=control,
-            .location={XR_XIR_OK,f,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE}};
+            .location={XR_XIR_OK,f,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0}};
         status=affine_function(&a,pending?NULL:diagnostic);
         pending|=a.pending_loans;
         if (diagnostic && status!=XR_XIR_OK) {*diagnostic=a.location;diagnostic->status=status;}

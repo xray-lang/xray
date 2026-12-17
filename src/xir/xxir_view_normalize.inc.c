@@ -278,7 +278,7 @@ static XrXirStatus view_normalize_verified(const XrXirCompileContext *context,
     for (uint32_t f=0;status==XR_XIR_OK && f<module->function_count;++f) {
         bool preserved=false;status=view_normalize_preserved(&builder,f,&preserved);
         if (status==XR_XIR_OK && !preserved) status=view_normalize_body(context,module,f,builder.plans+f,n);
-        if (diagnostic && status!=XR_XIR_OK) *diagnostic=(XrXirDiagnostic){status,f,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE};
+        if (diagnostic && status!=XR_XIR_OK) *diagnostic=(XrXirDiagnostic){status,f,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
     }
     if (status==XR_XIR_OK) {
         n->plans=builder.plans;builder.plans=NULL;n->resources=context->resources;

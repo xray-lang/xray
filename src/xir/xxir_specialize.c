@@ -871,14 +871,14 @@ static XrXirStatus spec_run(const XrXirArtifact *checked,XrXirArtifact **output,
     if (!checked || (layout_declaration ? output != NULL : (!output || *output)) ||
         (receiver && (!receiver->receive || pending || evaluation))) {
         if (diagnostic) *diagnostic = (XrXirDiagnostic){XR_XIR_BAD_STRUCTURE,
-            UINT32_MAX, UINT32_MAX, UINT32_MAX, XR_XIR_DIAGNOSTIC_NONE};
+            UINT32_MAX, UINT32_MAX, UINT32_MAX, XR_XIR_DIAGNOSTIC_NONE, 0};
         return XR_XIR_BAD_STRUCTURE;
     }
     XrXirCompileContext compile_state = checked->context;
     XrXirCompileContext *budget = &compile_state;
     SpecContext c = {0};
     XrXirArtifact *built = NULL;
-    c.diagnostic = (XrXirDiagnostic) {XR_XIR_OK, UINT32_MAX, UINT32_MAX, UINT32_MAX, XR_XIR_DIAGNOSTIC_NONE};
+    c.diagnostic = (XrXirDiagnostic) {XR_XIR_OK, UINT32_MAX, UINT32_MAX, UINT32_MAX, XR_XIR_DIAGNOSTIC_NONE, 0};
     c.source = xr_xir_compile_artifact_module(checked);c.source_artifact=checked;c.cleanup_owner=UINT32_MAX;c.lexical_context=UINT32_MAX;
     c.remaining = *budget;
     c.pending=pending;c.evaluation=evaluation;c.control=control;

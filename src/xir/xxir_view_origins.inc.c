@@ -293,7 +293,7 @@ static XrXirStatus view_origins_verify(const XrXirCompileContext *context,
             const XrXirInstruction *op=&body->instructions[last];
             if (op->op!=XR_XIR_RETURN) continue;
             status=view_origin_query(&query,op->args[0]);
-            if (status!=XR_XIR_OK && diagnostic) *diagnostic=(XrXirDiagnostic){status,f,b,last,XR_XIR_DIAGNOSTIC_NONE};
+            if (status!=XR_XIR_OK && diagnostic) *diagnostic=(XrXirDiagnostic){status,f,b,last,XR_XIR_DIAGNOSTIC_NONE,0};
         }
     }
     xr_compile_resources_free(storage);return status;

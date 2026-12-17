@@ -225,7 +225,7 @@ static XrXirArtifact *clone_module_receiving(const XrXirCompileContext *compile_
 
 static XrXirStatus transition_error(XrXirStatus status, XrXirDiagnostic *diagnostic) {
     if (diagnostic)
-        *diagnostic = (XrXirDiagnostic) {status, UINT32_MAX, UINT32_MAX, UINT32_MAX, XR_XIR_DIAGNOSTIC_NONE};
+        *diagnostic = (XrXirDiagnostic) {status, UINT32_MAX, UINT32_MAX, UINT32_MAX, XR_XIR_DIAGNOSTIC_NONE, 0};
     return status;
 }
 

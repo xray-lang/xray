@@ -793,7 +793,7 @@ static bool restriction_publish(HirRestrictionSolver *solver, XrHirEscapeFacts *
     if (solver->pending_count) {
         HirEscapeObservation pending = solver->pending[0].observation;
         facts->view.pending = (XrXirDiagnostic){XR_XIR_UNRESOLVED, pending.function,
-            UINT32_MAX, pending.instruction, solver->pending[0].reason};
+            UINT32_MAX, pending.instruction, solver->pending[0].reason, 0};
     }
     uint32_t cursor = 0;
     for (uint32_t n = 0; n < total && escape_poll(owner); ++n) {

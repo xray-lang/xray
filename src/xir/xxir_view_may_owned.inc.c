@@ -143,7 +143,7 @@ XR_FUNC XrXirStatus xir_compile_view_may_owned_verified(const XrXirCompileContex
     for (uint32_t f=0;f<module->function_count;++f) {
 
         ViewMayOwner m={.affine={.context=context,.module=module,.function=module->functions+f,.types=flags,
-            .location={XR_XIR_OK,f,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE}},.visitor=visitor,.user=user};
+            .location={XR_XIR_OK,f,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0}},.visitor=visitor,.user=user};
         status=view_may_function(&m,module->types->count);
         if (status!=XR_XIR_OK && diagnostic) {*diagnostic=m.affine.location;diagnostic->status=status;}
         xr_compile_resources_free(m.extra);affine_free(&m.affine);if (status!=XR_XIR_OK) break;
@@ -176,7 +176,7 @@ XR_FUNC XrXirStatus xir_compile_view_may_owned_function_scoped(const XrXirCompil
     XrXirCompileContext limited=*context;limited.limits.frame_bytes-=reserved+fixed;
     if (sizeof(ViewMayOwner)>limited.limits.frame_bytes) return XR_XIR_BUDGET;
     ViewMayOwner m={.affine={.context=&limited,.module=module,.function=module->functions+function,.types=flags,
-        .location={XR_XIR_OK,function,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE}}};
+        .location={XR_XIR_OK,function,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0}}};
     ViewMayScoped scope={&m,visitor,user};m.visitor=visitor?view_may_scoped_visit:NULL;m.user=&scope;
     if (module->declarations && module->declarations->functions[function].native_callable)
         status=xir_native_callable_verify(module,function);

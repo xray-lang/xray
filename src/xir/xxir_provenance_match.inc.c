@@ -894,7 +894,7 @@ static XrXirStatus provenance_functions_match_owned(const XrXirCompileContext *c
     if (!xir_compile_context_valid(compile_context)) return XR_XIR_BAD_STRUCTURE;
     XrXirCompileContext compile_state = *compile_context;
     XrXirCompileContext *remaining = &compile_state;
-    XrXirDiagnostic location = {XR_XIR_OK, UINT32_MAX, UINT32_MAX, UINT32_MAX, XR_XIR_DIAGNOSTIC_NONE};
+    XrXirDiagnostic location = {XR_XIR_OK, UINT32_MAX, UINT32_MAX, UINT32_MAX, XR_XIR_DIAGNOSTIC_NONE, 0};
     XrXirStatus status = XR_XIR_OK;
     const XrXirOrigin *origins = instance ? instance->origins : NULL;
     if (!instance || !xir_effect_kind_is_closed(instance->kind) ||
@@ -945,7 +945,7 @@ XR_FUNC XrXirStatus xr_xir_compile_provenance_verify(const XrXirCompileContext *
     if (!xir_compile_context_valid(context) || !instance ||
         !xir_effect_kind_is_closed(instance->kind) || !instance->source) {
         if (diagnostic) *diagnostic=(XrXirDiagnostic){XR_XIR_BAD_STRUCTURE,
-            UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE};
+            UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
         return XR_XIR_BAD_STRUCTURE;
     }
     const XrXirArtifact *source=instance->source;

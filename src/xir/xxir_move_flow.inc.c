@@ -111,8 +111,17 @@ static XrXirStatus move_source(const XrXirFunction *function,uint32_t value,bool
     XrXirStatus status=xr_xir_compile_view_type_flags(&context->remaining,context->module->types,type,&flags);
     return status!=XR_XIR_OK?status:flags?XR_XIR_BAD_TYPE:XR_XIR_OK;
 }
+/* A closure that captured the moved variable still runs after the move: the
+ * diagnostic names the move, and the use as the related instruction. */
+static XrXirStatus move_captured(const InitializationGraph *graph,uint32_t move,
+    const InitializationNode *use,VerifyContext *context) {
+    context->location.reason=XR_XIR_DIAGNOSTIC_MOVE_CAPTURED;
+    context->location.instruction=move;context->location.block=graph->nodes[move].block;
+    context->location.related=use->instruction+1;
+    return XR_XIR_BAD_VALUE;
+}
 static XrXirStatus move_availability(InitializationGraph *graph,uint32_t value,bool cell,
-    uint8_t *aliases,VerifyContext *context) {
+    uint8_t *aliases,uint32_t move,VerifyContext *context) {
     const XrXirFunction *function=graph->views[0].function;
     uint8_t entry=value<function->parameter_count;
     for(uint32_t n=0;n<graph->node_count;++n)graph->nodes[n].state=1;
@@ -142,14 +151,20 @@ static XrXirStatus move_availability(InitializationGraph *graph,uint32_t value,b
         bool executing=op->op==XR_XIR_CALL||op->op==XR_XIR_INVOKE||op->op==XR_XIR_CALL_INDIRECT||
             op->op==XR_XIR_INVOKE_INDIRECT||xr_xir_op_is_spawn(op->op)||op->op==XR_XIR_GENERATOR_NEW;
         bool available=(node->state&1u)!=0,captured_unavailable=!available||(node->state&6u)!=0;
+        context->location.reason=XR_XIR_DIAGNOSTIC_USE_AFTER_MOVE;
+        context->location.related=move+1;
         if(cell&&captured_unavailable&&(op->op==XR_XIR_CALL_INDIRECT||op->op==XR_XIR_INVOKE_INDIRECT)&&
-            aliases[(uint32_t)op->immediate])return XR_XIR_BAD_VALUE;
+            aliases[(uint32_t)op->immediate])return move_captured(graph,move,node,context);
         if(cell&&op->op==XR_XIR_CELL_TAKE&&(aliases[op->args[0]]&1)) {
             uint32_t frontier=function->blocks[node->block].frontier;
             while(frontier) {
                 const XrXirInstruction *cleanup=&function->instructions[frontier-1];
                 for(uint32_t p=0;p<cleanup->args[1];++p)
-                    if(aliases[function->operands[cleanup->args[0]+p]])return XR_XIR_BAD_VALUE;
+                    if(aliases[function->operands[cleanup->args[0]+p]]) {
+                        context->location.reason=XR_XIR_DIAGNOSTIC_MOVE_DEFER_CAPTURE;
+                        context->location.related=frontier;
+                        return XR_XIR_BAD_VALUE;
+                    }
                 frontier=function->blocks[graph->nodes[frontier-1].block].frontier;
             }
         }
@@ -164,15 +179,22 @@ static XrXirStatus move_availability(InitializationGraph *graph,uint32_t value,b
             }
             uint32_t id=xr_xir_op_uses_operand_table(op->op)?function->operands[op->args[0]+a]:op->args[a];
             if(write&&!a)continue;
-            if(cell?(((aliases[id]&1)&&!available)||
-                (executing&&(aliases[id]&2)&&captured_unavailable)):(!available&&id==value))return XR_XIR_BAD_VALUE;
+            if(cell&&executing&&(aliases[id]&2)&&captured_unavailable&&!((aliases[id]&1)&&!available))
+                return move_captured(graph,move,node,context);
+            if(cell?((aliases[id]&1)&&!available):(!available&&id==value))return XR_XIR_BAD_VALUE;
             if(move_consumes(context->module,function,op,a))
                 for(uint32_t b=0;b<a;++b) {
                     uint32_t other=xr_xir_op_uses_operand_table(op->op)?function->operands[op->args[0]+b]:op->args[b];
-                    if(move_consumes(context->module,function,op,b)&&id==other)return XR_XIR_BAD_VALUE;
+                    if(move_consumes(context->module,function,op,b)&&id==other) {
+                        context->location.reason=XR_XIR_DIAGNOSTIC_MOVE_TWICE;
+                        context->location.related=0;
+                        return XR_XIR_BAD_VALUE;
+                    }
                 }
         }
     }
+    context->location.reason=XR_XIR_DIAGNOSTIC_NONE;
+    context->location.related=0;
     return XR_XIR_OK;
 }
 static XrXirStatus move_check(const XrXirFunction *function,VerifyContext *context) {
@@ -193,7 +215,7 @@ static XrXirStatus move_check(const XrXirFunction *function,VerifyContext *conte
             }
             if(status==XR_XIR_OK) {
                 memset(aliases,0,values);if(cell)move_aliases(context->module,function,value,aliases);
-                status=move_availability(&graph,value,cell,aliases,context);
+                status=move_availability(&graph,value,cell,aliases,i,context);
             }
         }
     }

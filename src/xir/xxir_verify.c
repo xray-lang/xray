@@ -1851,7 +1851,7 @@ static XrXirStatus structure_verify_ordinary(VerifyContext *context,
     }
     if (status == XR_XIR_OK) {
         for (uint32_t f = 0; f < module->function_count; ++f) {
-            context->location = (XrXirDiagnostic) {XR_XIR_OK, f, UINT32_MAX, UINT32_MAX, XR_XIR_DIAGNOSTIC_NONE};
+            context->location = (XrXirDiagnostic) {XR_XIR_OK, f, UINT32_MAX, UINT32_MAX, XR_XIR_DIAGNOSTIC_NONE, 0};
 
             if (module->declarations && module->declarations->functions[f].test_role &&
                 (module->functions[f].parameter_count || module->functions[f].result != XR_XIR_UNIT ||
@@ -1875,7 +1875,7 @@ XR_FUNC XrXirStatus xir_compile_view_prepare_ordinary(const XrXirCompileContext 
     XirEffectInput input,XrXirDiagnostic *diagnostic) {
     if (!xir_compile_context_valid(compile_context)) return XR_XIR_BAD_STRUCTURE;
     VerifyContext context={*compile_context,
-        {XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE},input.module,
+        {XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0},input.module,
         {compile_context->resources,NULL},{compile_context->resources,NULL,0},NULL,0,false,input.construction,input.control,{0},
         {.control=input.control,.remaining=compile_context->limits.instructions}};
     XrXirStatus status=xir_receive_poll(input.control);
@@ -1922,18 +1922,18 @@ static XrXirStatus structure_verify_scope(const XrXirCompileContext *compile_con
     if (!xir_compile_context_valid(compile_context)) return XR_XIR_BAD_STRUCTURE;
     XrXirStatus poll=xir_receive_poll(control);
     if(poll!=XR_XIR_OK) {
-        if(diagnostic)*diagnostic=(XrXirDiagnostic){poll,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE};
+        if(diagnostic)*diagnostic=(XrXirDiagnostic){poll,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
         return poll;
     }
     XrXirCompileContext compile_state = *compile_context;
     XrXirCompileContext *remaining = &compile_state;
     if (!remaining) {
         if (diagnostic)
-            *diagnostic = (XrXirDiagnostic) {XR_XIR_BAD_STRUCTURE, UINT32_MAX, UINT32_MAX, UINT32_MAX, XR_XIR_DIAGNOSTIC_NONE};
+            *diagnostic = (XrXirDiagnostic) {XR_XIR_BAD_STRUCTURE, UINT32_MAX, UINT32_MAX, UINT32_MAX, XR_XIR_DIAGNOSTIC_NONE, 0};
         return XR_XIR_BAD_STRUCTURE;
     }
     VerifyContext context = {*remaining,
-                             {XR_XIR_OK, UINT32_MAX, UINT32_MAX, UINT32_MAX, XR_XIR_DIAGNOSTIC_NONE}, module, {remaining->resources,NULL}, {remaining->resources,NULL,0}, NULL, 0, false,construction,control,{0}, {.control=control,.remaining=remaining->limits.instructions}};
+                             {XR_XIR_OK, UINT32_MAX, UINT32_MAX, UINT32_MAX, XR_XIR_DIAGNOSTIC_NONE, 0}, module, {remaining->resources,NULL}, {remaining->resources,NULL,0}, NULL, 0, false,construction,control,{0}, {.control=control,.remaining=remaining->limits.instructions}};
     XrXirStatus status=structure_verify_ordinary(&context,construction,physical_scope);
     xr_compile_resources_free(context.graph_storage);
     context.graph_storage = NULL; context.graph_capacity = 0;
@@ -1978,7 +1978,7 @@ XR_FUNC XrXirStatus xir_compile_verify_source_effects_input(const XrXirCompileCo
     const XrXirModule *source=input.module;
     if (!xir_compile_context_valid(context) || !effects || !source || !source->provenance ||
         source->provenance->kind!=XR_XIR_EVIDENCE_TEMPLATE) return XR_XIR_BAD_STRUCTURE;
-    XrXirDiagnostic location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE};
+    XrXirDiagnostic location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
     XrXirStatus status=structure_verify_source(context,input,NULL,&location);
     if (status==XR_XIR_OK) status=xir_effects_source_body_match_input(context,input,effects);
     if (status==XR_XIR_OK) {
@@ -2000,7 +2000,7 @@ XR_FUNC XrXirStatus xir_compile_verify_raw_source_effects_input(const XrXirCompi
     XirEffectInput input,const XrXirEffects *effects,XrXirDiagnostic *diagnostic) {
     const XrXirModule *source=input.module;
     if(!xir_compile_context_valid(context) || !source || source->provenance || !effects) return XR_XIR_BAD_STRUCTURE;
-    XrXirDiagnostic location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE};
+    XrXirDiagnostic location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
     XrXirStatus status=structure_verify_source(context,input,NULL,&location);
     if(status==XR_XIR_OK) status=xir_effects_source_body_match_input(context,input,effects);
     if(status==XR_XIR_OK) {
@@ -2029,7 +2029,7 @@ static XrXirStatus verify_provenance_effects_scope(const XrXirCompileContext *co
     if (!source_effects) return verify_effects_body(context,input,NULL,physical_scope,diagnostic);
     if (!xir_compile_context_valid(context) || !module || !module->provenance ||
         !xir_effect_kind_is_closed(module->provenance->kind)) return XR_XIR_BAD_STRUCTURE;
-    XrXirDiagnostic location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE};
+    XrXirDiagnostic location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
     XrXirStatus status=structure_verify_scope(context,input,source_effects,physical_scope,&location);
     if (status==XR_XIR_OK) {
         XrXirCompileContext remaining=*context;
@@ -2063,7 +2063,7 @@ static XrXirStatus verify_effects_body(const XrXirCompileContext *context,
     XirEffectInput input,const XrXirEffects *effects,const uint8_t *physical_scope,
     XrXirDiagnostic *diagnostic) {
     if (!xir_compile_context_valid(context)) return XR_XIR_BAD_STRUCTURE;
-    XrXirDiagnostic location = {XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE};
+    XrXirDiagnostic location = {XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
     XrXirStatus status = structure_verify_scope(context,input,NULL,physical_scope,&location);
     XrXirEffects *current=NULL;
     if (status == XR_XIR_OK) status=xir_effects_infer_lifetimes_input(context,input,&current,&location);
@@ -2090,7 +2090,7 @@ XR_FUNC XrXirStatus xir_compile_verify_effects_input(const XrXirCompileContext *
 XR_FUNC XrXirStatus xir_compile_check_effect_declarations(const XrXirCompileContext *context,
     XirEffectInput input,const XrXirEffects *effects,XrXirDiagnostic *diagnostic) {
     if(!xir_compile_context_valid(context)||!input.module||!effects)return XR_XIR_BAD_STRUCTURE;
-    XrXirDiagnostic location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE};
+    XrXirDiagnostic location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
     XrXirCompileContext remaining=*context;
     XrXirStatus status=declaration_effects_verify(input,&remaining,&location,effects,NULL,EFFECT_DECLARATION_SOURCE);
     location.status=status;
@@ -2104,7 +2104,7 @@ static XrXirStatus verify_collected_effects(const XrXirCompileContext *context,
     XirEffectInput input,
     const XrXirEffects *source_effects,XrXirEffects **output, XrXirDiagnostic *diagnostic) {
     if (!xir_compile_context_valid(context) || !output || *output) return XR_XIR_BAD_STRUCTURE;
-    XrXirDiagnostic location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE};
+    XrXirDiagnostic location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
     XrXirEffects *owned=NULL;
     XrXirStatus status=structure_verify_source(context,input,source_effects,&location);
     if(status==XR_XIR_OK)status=xir_effects_infer_lifetimes_input(context,input,&owned,&location);
@@ -2156,7 +2156,7 @@ static XrXirStatus verify_optional_effects(const XrXirCompileContext *context,
     XirEffectInput input,
     const XrXirEffects *source_effects,XrXirEffects **output,XrXirDiagnostic *diagnostic) {
     if(!xir_compile_context_valid(context) || !output || *output || !input.module) return XR_XIR_BAD_STRUCTURE;
-    XrXirDiagnostic location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE};
+    XrXirDiagnostic location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
     XrXirEffects *owned=NULL;
     XrXirStatus status=structure_verify_source(context,input,source_effects,&location);
     if(status==XR_XIR_OK)status=xir_effects_infer_lifetimes_input(context,input,&owned,&location);
@@ -2194,7 +2194,7 @@ XR_FUNC XrXirStatus xir_compile_verify_receiving_replay(const XrXirCompileContex
     if(!xir_compile_context_valid(context) || !module || module->stage!=XR_XIR_CHECKED ||
         !module->provenance || !xir_effect_kind_is_closed(module->provenance->kind) || !effects)
         return XR_XIR_BAD_STRUCTURE;
-    XrXirDiagnostic location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE};
+    XrXirDiagnostic location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
     XrXirStatus status=structure_verify_source(context,input,source_effects,&location);
     if(status==XR_XIR_OK) status=xir_effects_source_body_match_input(context,input,effects);
     if(status==XR_XIR_OK) {
@@ -2212,7 +2212,7 @@ XR_FUNC XrXirStatus xir_compile_verify_built_replay(const XrXirCompileContext *c
     const XrXirModule *module=input.module;
     if(!xir_compile_context_valid(context) || !module || module->stage!=XR_XIR_CHECKED ||
         module->provenance || !effects) return XR_XIR_BAD_STRUCTURE;
-    XrXirDiagnostic location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE};
+    XrXirDiagnostic location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
     XrXirStatus status=structure_verify_source(context,input,NULL,&location);
     if(status==XR_XIR_OK) status=xir_effects_built_copy_match_input(context,input,effects);
     if(status==XR_XIR_OK) {

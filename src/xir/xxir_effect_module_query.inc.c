@@ -437,12 +437,12 @@ static XrXirStatus effect_module_borrows_verify(const XrXirCompileContext *conte
             if (status != XR_XIR_OK) return status;
             if (conflict.field != EFFECT_MODULE_FIELD_NONE) {
                 *diagnostic = (XrXirDiagnostic){XR_XIR_BAD_TYPE, f, UINT32_MAX, i,
-                    XR_XIR_DIAGNOSTIC_FIELD_BORROW};
+                    XR_XIR_DIAGNOSTIC_FIELD_BORROW,0};
                 return XR_XIR_BAD_TYPE;
             }
             if (conflict.slot == UINT32_MAX && !conflict.unknown_owner) continue;
             *diagnostic = (XrXirDiagnostic){XR_XIR_BAD_TYPE, f, UINT32_MAX, i,
-                conflict.unknown ? XR_XIR_DIAGNOSTIC_MODULE_BORROW_UNKNOWN : XR_XIR_DIAGNOSTIC_MODULE_BORROW_ACCESS};
+                conflict.unknown ? XR_XIR_DIAGNOSTIC_MODULE_BORROW_UNKNOWN : XR_XIR_DIAGNOSTIC_MODULE_BORROW_ACCESS,0};
             return XR_XIR_BAD_TYPE;
         }
     }

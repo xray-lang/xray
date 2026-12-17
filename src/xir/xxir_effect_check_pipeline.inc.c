@@ -613,7 +613,7 @@ XR_FUNC XrXirStatus xir_effects_prepare_verified_input(const XrXirCompileContext
         return XR_XIR_BAD_STRUCTURE;
     XrXirStatus status = effect_input_shape(memory, input);
     if (status != XR_XIR_OK) return status;
-    XrXirDiagnostic location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE};
+    XrXirDiagnostic location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
     XrXirEffects *effects = xir_compile_calloc(memory, 1, sizeof(*effects), &status);
     if (!effects) return status;
     atomic_init(&effects->references, 1);
@@ -708,7 +708,7 @@ static XrXirStatus effect_checked_task_transfers(const XrXirCompileContext *memo
         if (status!=XR_XIR_OK) {
             if (diagnostic) *diagnostic=(XrXirDiagnostic){status,caller,
                 roots->node[call.output].block,call.instruction,
-                status==XR_XIR_BAD_TYPE ? XR_XIR_DIAGNOSTIC_TASK_SENDABLE : XR_XIR_DIAGNOSTIC_NONE};
+                status==XR_XIR_BAD_TYPE ? XR_XIR_DIAGNOSTIC_TASK_SENDABLE : XR_XIR_DIAGNOSTIC_NONE,0};
             return status;
         }
     }
@@ -742,7 +742,7 @@ XR_FUNC XrXirStatus xir_effects_finish_prepared_input(const XrXirCompileContext 
         status = xir_compile_view_affine_loans_verified(memory,input.module,effects,input.control,diagnostic);
         if (status == XR_XIR_UNRESOLVED) {
             XrXirDiagnostic location=diagnostic ? *diagnostic :
-                (XrXirDiagnostic){XR_XIR_UNRESOLVED,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE};
+                (XrXirDiagnostic){XR_XIR_UNRESOLVED,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
             location.status=XR_XIR_UNRESOLVED;
             status=xir_effects_defer_lifetime(memory,effects,&location);
         }
@@ -753,7 +753,7 @@ XR_FUNC XrXirStatus xir_effects_finish_prepared_input(const XrXirCompileContext 
         if (status==XR_XIR_OK) effects->checked_roots->liveness_checked=true;
         if (status==XR_XIR_UNRESOLVED) {
             XrXirDiagnostic location=diagnostic ? *diagnostic :
-                (XrXirDiagnostic){XR_XIR_UNRESOLVED,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE};
+                (XrXirDiagnostic){XR_XIR_UNRESOLVED,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
             location.status=XR_XIR_UNRESOLVED;
             status=xir_effects_defer_lifetime(memory,effects,&location);
         }
@@ -788,7 +788,7 @@ XR_FUNC XrXirStatus xir_effects_finish_prepared_input(const XrXirCompileContext 
         effects->checked_roots->restrictions.view.pending.status!=XR_XIR_OK)
         status=xir_compile_view_cell_access_verified_input(memory,input,effects,diagnostic);
     if (status == XR_XIR_OK && refiner && refiner->admit) {
-        XrXirDiagnostic location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE};
+        XrXirDiagnostic location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
         status=refiner->admit(refiner->context,input.module,effects,&location);
         if (status!=XR_XIR_OK && diagnostic) *diagnostic=location;
     }
@@ -815,7 +815,7 @@ XR_FUNC XrXirStatus xir_effects_finish_prepared_input(const XrXirCompileContext 
         if (status==XR_XIR_OK) effects->local_errors_checked=true;
     }
     if (status == XR_XIR_OK && effects->checked_roots->restrictions.view.pending.status != XR_XIR_OK) {
-        XrXirDiagnostic location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE};
+        XrXirDiagnostic location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
         status=xir_compile_check_effect_declarations(memory,input,effects,&location);
         if (status==XR_XIR_BAD_TYPE && refiner && refiner->explain)
             refiner->explain(refiner->context,input.module,effects,&location);

@@ -59,7 +59,7 @@ static void local_error_free(LocalErrorCfg *cfg) {
 }
 static XrXirStatus local_error_failure(LocalErrorCfg *cfg,XrXirStatus status) {
     if (cfg->diagnostic) *cfg->diagnostic=(XrXirDiagnostic){status,cfg->function,
-        cfg->block,cfg->instruction,XR_XIR_DIAGNOSTIC_NONE};
+        cfg->block,cfg->instruction,XR_XIR_DIAGNOSTIC_NONE,0};
     return status;
 }
 static XrXirType local_error_payload(const XrXirTypes *types,XrXirType type) {

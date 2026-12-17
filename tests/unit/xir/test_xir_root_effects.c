@@ -41,7 +41,7 @@ static void preparation_failure_locations(void) {
     EffectMark baseline=effect_mark();
     for (uint32_t instruction=0;instruction<3;++instruction) {
         EffectCheckedRoots *roots=NULL;
-        XrXirDiagnostic diagnostic={XR_XIR_OK,71,72,73,XR_XIR_DIAGNOSTIC_NONE};
+        XrXirDiagnostic diagnostic={XR_XIR_OK,71,72,73,XR_XIR_DIAGNOSTIC_NONE,0};
         XrXirRootRefiner refiner={.context=&instruction,.observe=preparation_observer_failure};
         CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL}, NULL, &refiner, &roots, false, &diagnostic)==XR_XIR_BAD_VALUE);
         CHECK(!roots && diagnostic.status==XR_XIR_BAD_VALUE && diagnostic.function==0 &&
@@ -49,7 +49,7 @@ static void preparation_failure_locations(void) {
         effect_mark_check(baseline);
     }
     uint32_t no_failure=UINT32_MAX;EffectCheckedRoots *roots=NULL;
-    XrXirDiagnostic diagnostic={XR_XIR_OK,71,72,73,XR_XIR_DIAGNOSTIC_NONE};
+    XrXirDiagnostic diagnostic={XR_XIR_OK,71,72,73,XR_XIR_DIAGNOSTIC_NONE,0};
     XrXirRootRefiner refiner={.context=&no_failure,.observe=preparation_observer_failure};
     CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL}, NULL, &refiner, &roots, false, &diagnostic)==XR_XIR_OK);
     CHECK(roots && diagnostic.status==XR_XIR_OK && diagnostic.function==71 && diagnostic.block==72 && diagnostic.instruction==73);
@@ -1020,7 +1020,7 @@ static void restriction_owner_relocation(void) {
     XirRestrictionPoint point = {0, 1, 1, 3, 3};
     XirRestrictionView view = {.functions=&row, .function_count=1, .formulas=formulas,
         .formula_count=4, .inputs=inputs, .input_count=1, .points=&point, .point_count=1};
-    view.pending=(XrXirDiagnostic){XR_XIR_UNRESOLVED,0,UINT32_MAX,1,XR_XIR_DIAGNOSTIC_NONE};
+    view.pending=(XrXirDiagnostic){XR_XIR_UNRESOLVED,0,UINT32_MAX,1,XR_XIR_DIAGNOSTIC_NONE,0};
     EffectMark baseline = effect_mark();
     EffectCheckedRoots *roots = NULL;
     CHECK(effect_checked_roots_build(&effect_context, (XirEffectInput){&module, NULL, NULL}, NULL, NULL, &roots, false, NULL) == XR_XIR_OK);
@@ -1170,7 +1170,7 @@ static XrXirStatus stored_lifetime_case(bool opaque_result,bool relocate) {
     XirEffectInput input={&module,construction,NULL};
     if (status==XR_XIR_OK) status=xir_compile_structure_verify_input(&effect_context,input,&diagnostic);
     EffectLifetimePreparation lifetime={.failure=
-        {XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE}};
+        {XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0}};
     if (status==XR_XIR_OK) status=xr_hir_escape_builder_new(&effect_context,&module,NULL,NULL,&lifetime.builder);
     XrXirRootRefiner refiner={.context=&lifetime,.observe=effect_lifetime_observe,
         .points=effect_lifetime_points,.prepare=effect_lifetime_finish};

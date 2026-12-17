@@ -51,7 +51,7 @@ static inline XrXirStatus xir_fixture_module_construction(const XrXirCompileCont
     xr_compile_resources_free(rows);xr_xir_compile_construction_free(nominal);return status;
 }
 static inline void xir_fixture_preparation_diagnostic(XrXirStatus status,XrXirDiagnostic *diagnostic) {
-    if(diagnostic)*diagnostic=(XrXirDiagnostic){status,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE};
+    if(diagnostic)*diagnostic=(XrXirDiagnostic){status,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
 }
 static inline XrXirStatus xir_fixture_check(const XrXirCompileContext *context,
     const XrXirModule *module, XrXirArtifact **output, XrXirDiagnostic *diagnostic) {

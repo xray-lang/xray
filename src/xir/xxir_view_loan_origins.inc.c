@@ -151,7 +151,7 @@ static XrXirStatus view_loan_step(ViewLoanQuery *q,ViewOriginPair site,ViewOrigi
 }
 static XrXirStatus view_loan_resolve(XirViewRootResolver *resolver,const XirViewRootRequest *request,
     XrXirViewLoanOriginVisitor visitor,void *user) {
-    ViewRootCheck *c=&resolver->check;c->location=(XrXirDiagnostic){XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE};
+    ViewRootCheck *c=&resolver->check;c->location=(XrXirDiagnostic){XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
     XrXirStatus status=view_root_request(c,request);if (status!=XR_XIR_OK) return status;
     if (c->reserved>c->context->limits.frame_bytes || sizeof(ViewLoanQuery)>c->context->limits.frame_bytes-c->reserved)
         return XR_XIR_BUDGET;

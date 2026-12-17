@@ -78,7 +78,7 @@ static XrXirStatus view_root_resolver_create(const XrXirCompileContext *context,
         view_root_resolver_drop(&prepared);return XR_XIR_BUDGET;
     }
     if (prepared.check.reserved>context->limits.frame_bytes-sizeof(prepared)) {
-        if (diagnostic) *diagnostic=(XrXirDiagnostic){XR_XIR_BUDGET,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE};
+        if (diagnostic) *diagnostic=(XrXirDiagnostic){XR_XIR_BUDGET,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
         view_root_resolver_drop(&prepared);return XR_XIR_BUDGET;
     }
     XirViewRootResolver *r=xir_compile_calloc(context,1,sizeof(*r),&status);
@@ -90,7 +90,7 @@ static XrXirStatus view_root_resolver_create(const XrXirCompileContext *context,
         r->check=(ViewRootCheck){.context=context,.module=module,.construction=construction};
     }
     r->check.reserved+=sizeof(*r);r->check.symbolic_parameters=true;
-    r->check.location=(XrXirDiagnostic){XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE};
+    r->check.location=(XrXirDiagnostic){XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
     if (!r->flags) {
         status=view_flags_build_mode(context,module->types,&r->flags,true);r->check.flags=r->flags;
         if (status==XR_XIR_OK) status=view_root_graph(&r->check,input.control);
@@ -120,7 +120,7 @@ static XrXirStatus view_root_request(ViewRootCheck *c,const XirViewRootRequest *
     const XrXirFunction *body=c->module->functions+request->function;
     if (request->value>=(uint64_t)body->parameter_count+body->instruction_count ||
         (request->instruction!=UINT32_MAX && request->instruction>=body->instruction_count)) return XR_XIR_BAD_STRUCTURE;
-    c->location=(XrXirDiagnostic){XR_XIR_OK,request->function,UINT32_MAX,request->instruction,XR_XIR_DIAGNOSTIC_NONE};
+    c->location=(XrXirDiagnostic){XR_XIR_OK,request->function,UINT32_MAX,request->instruction,XR_XIR_DIAGNOSTIC_NONE,0};
     for (uint32_t b=0;b<body->block_count;++b) {
 
         if (request->instruction>=body->blocks[b].first &&
@@ -147,7 +147,7 @@ static XrXirStatus view_root_request(ViewRootCheck *c,const XirViewRootRequest *
 static XrXirStatus view_root_resolve(XirViewRootResolver *r,const XirViewRootRequest *request,
     XrXirViewRootVisitor visitor,void *user,XrCompileRequestControl *control) {
     ViewRootCheck *c=&r->check;
-    c->location=(XrXirDiagnostic){XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE};
+    c->location=(XrXirDiagnostic){XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
     XrXirStatus status=view_root_request(c,request);if (status!=XR_XIR_OK) return status;
     ViewRootForward forward={visitor,user,0};c->visitor=view_root_forward;c->user=&forward;
     ViewRootQuery q={.check=c,.control=control};uint32_t selection=0;
@@ -165,7 +165,7 @@ XR_FUNC XrXirStatus xir_compile_view_root_resolver_query(XirViewRootResolver *r,
         return XR_XIR_BAD_STRUCTURE;
     if (r->busy)
         return XR_XIR_BAD_STAGE;
-    r->check.location=(XrXirDiagnostic){XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE};
+    r->check.location=(XrXirDiagnostic){XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
     r->busy=true;XrXirStatus status=xir_receive_poll(control);
     if (status==XR_XIR_OK) status=view_root_resolve(r,request,visitor,user,control);
     r->busy=false;

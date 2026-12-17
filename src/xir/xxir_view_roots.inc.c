@@ -245,7 +245,7 @@ static XrXirStatus view_root_walk(ViewRootCheck *c,bool captures,XrCompileReques
         const XrXirFunction *body=&c->module->functions[f];
         for (uint32_t b=0;b<body->block_count;++b) for (uint32_t i=body->blocks[b].first;i<body->blocks[b].first+body->blocks[b].count;++i) {
 
-            const XrXirInstruction *op=&body->instructions[i];c->location=(XrXirDiagnostic){XR_XIR_OK,f,b,i,XR_XIR_DIAGNOSTIC_NONE};
+            const XrXirInstruction *op=&body->instructions[i];c->location=(XrXirDiagnostic){XR_XIR_OK,f,b,i,XR_XIR_DIAGNOSTIC_NONE,0};
             if (captures) {
                 if (op->op!=XR_XIR_FUNCTION_REF) continue;
                 for (uint32_t p=0;p<op->args[1];++p) {
@@ -298,7 +298,7 @@ static XrXirStatus view_roots_check(const XrXirCompileContext *context,XirEffect
         flags=owned;
     }
     ViewRootCheck c={.context=context,.module=module,.construction=construction,.flags=flags,.visitor=visitor,.user=user,
-        .location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE}};
+        .location={XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0}};
     status=view_root_graph(&c,input.control);
     if (status==XR_XIR_OK) status=view_root_walk(&c,true,input.control);
     if (status==XR_XIR_OK) status=view_root_walk(&c,false,input.control);
