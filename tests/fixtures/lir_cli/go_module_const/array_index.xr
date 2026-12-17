@@ -1,0 +1,5 @@
+// A worker indexes a top-level const array of a Sendable element type.
+const table: Array<i64> = [3, 4, 5]
+fn work(i: i64) -> i64 { return table[i] }
+const j = go work(1)
+print(await j)

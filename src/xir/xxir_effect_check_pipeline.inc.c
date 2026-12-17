@@ -62,7 +62,7 @@ static XrXirStatus effect_checked_project(const XrXirCompileContext *memory, XrX
         uint32_t node = roots->function[f].root;
         uint8_t mask = roots->node[node].closed;
         records->root[f] = effect_root_facts(mask);
-        records->go_safe[f] = mask || roots->node[node].worker_blocked ? XR_XIR_BAD_TYPE : XR_XIR_OK;
+        records->go_safe[f] = mask ? XR_XIR_BAD_TYPE : XR_XIR_OK;
         records->root_witnesses[f] = records->unresolved_witnesses[f] = records->pinned_witnesses[f] =
             (XrXirRootEffectWitness){0};
         XrXirRootFormula *formula = &records->contracts[f].formula;
@@ -160,7 +160,7 @@ static XrXirStatus effect_checked_reference_current(const XrXirCompileContext *c
 }
 
 /* A pinned spawn admits a target that needs a pinned thread; no spawn admits
- * one that needs the root execution, lacks proof or places module state. */
+ * one that needs the root execution or lacks proof. */
 XR_FUNC XrXirStatus xir_effects_spawn_read(const XrXirCompileContext *context,
     const XrXirEffects *effects, uint32_t function, uint32_t instruction, bool pinned, XrXirRootEffects *output) {
     if (!output || !effects || !effects->checked_roots || function >= effects->count ||
@@ -172,7 +172,7 @@ XR_FUNC XrXirStatus xir_effects_spawn_read(const XrXirCompileContext *context,
     if (!node->spawn) return XR_XIR_BAD_STRUCTURE;
     *output = effect_root_facts(node->closed);
     uint8_t refused = pinned ? (uint8_t)(EFFECT_ROOT_REQUIRED | EFFECT_ROOT_UNRESOLVED) : (uint8_t)EFFECT_ROOT_MASK;
-    return (node->closed & refused) || node->worker_blocked ? XR_XIR_BAD_TYPE : XR_XIR_OK;
+    return node->closed & refused ? XR_XIR_BAD_TYPE : XR_XIR_OK;
 }
 
 XR_FUNC XrXirStatus xir_effects_scalar_witness(const XrXirCompileContext *context,

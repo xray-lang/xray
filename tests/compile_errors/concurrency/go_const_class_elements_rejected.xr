@@ -1,0 +1,9 @@
+// Class elements are not Sendable, so a worker may not read them.
+final class C {
+    n: i64
+    init() { this.n = 0 }
+}
+const arr: Array<C> = [C()]
+fn work(i: i64) -> i64 { return arr[i].n }
+const a = go work(0)
+print(await a)

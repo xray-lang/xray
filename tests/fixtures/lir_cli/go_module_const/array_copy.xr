@@ -1,0 +1,8 @@
+// A control: the worker reads the same const through a local first.
+const table: Array<i64> = [3, 4, 5]
+fn work(i: i64) -> i64 {
+    const local = table
+    return local[i]
+}
+const j = go work(2)
+print(await j)

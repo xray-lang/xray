@@ -1,0 +1,11 @@
+// Several workers index one const array at once.
+const table: Array<i64> = [10, 20, 30, 40]
+fn work(i: i64) -> i64 { return table[i] + table[3 - i] }
+fn run() -> i64 {
+    const a = go work(0)
+    const b = go work(1)
+    const c = go work(2)
+    const d = go work(3)
+    return await a + await b + await c + await d
+}
+print(run())
