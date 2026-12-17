@@ -1,0 +1,31 @@
+import time
+
+// A main-domain task keeps yielding until a main-domain sleeper wakes. The
+// sleeper's due timer runs before the next main-domain task, so the loop
+// stops long before its limit instead of finishing it first.
+fn busy(woke: Atomic<i64>, limit: i64) -> i64 {
+    var turns: i64 = 0
+    while (woke.load(Ordering.Relaxed) == 0 && turns < limit) {
+        const t = time.nanos()
+        while (time.nanos() - t < 50000) {}
+        Task.yieldNow()
+        turns += 1
+    }
+    return turns
+}
+
+fn sleeper(woke: Atomic<i64>) {
+    time.sleep(1)
+    woke.store(1, Ordering.Relaxed)
+}
+
+fn run() {
+    const woke = Atomic(0)
+    const b = go(main) busy(woke, 20000)
+    const s = go(main) sleeper(woke)
+    await s
+    print(await b < 20000)
+}
+
+const j = go(main) run()
+await j

@@ -1,0 +1,56 @@
+{
+  "main_task_yields_w1": {
+    "source": "main_task_yields.xr",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "exit": 0,
+    "stdout_utf8": "true\n",
+    "stderr_utf8": ""
+  },
+  "main_task_yields_w2": {
+    "source": "main_task_yields.xr",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "exit": 0,
+    "stdout_utf8": "true\n",
+    "stderr_utf8": ""
+  },
+  "main_task_yields_w8": {
+    "source": "main_task_yields.xr",
+    "set_env": {
+      "XRAY_WORKERS": "8"
+    },
+    "exit": 0,
+    "stdout_utf8": "true\n",
+    "stderr_utf8": ""
+  },
+  "root_yields_w1": {
+    "source": "root_yields.xr",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "exit": 0,
+    "stdout_utf8": "true\n",
+    "stderr_utf8": ""
+  },
+  "root_yields_w2": {
+    "source": "root_yields.xr",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "exit": 0,
+    "stdout_utf8": "true\n",
+    "stderr_utf8": ""
+  },
+  "root_yields_w8": {
+    "source": "root_yields.xr",
+    "set_env": {
+      "XRAY_WORKERS": "8"
+    },
+    "exit": 0,
+    "stdout_utf8": "true\n",
+    "stderr_utf8": ""
+  }
+}

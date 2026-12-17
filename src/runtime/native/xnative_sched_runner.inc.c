@@ -1558,6 +1558,9 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root, 
             }
             lend = false;
             if (!self->proc && !sched_reclaim_proc(s, self)) break;
+            /* Due timers go first: a task one wakes queues behind the ready
+             * main-domain tasks instead of waiting for the queue to drain. */
+            if (sched_claimable(s)) (void)xrt_sched_timer_run(s);
             XrtTask *t = claim_main_ready(s);
             xrt_core_unlock(m);
             runner_task_set(self, t);
@@ -1586,7 +1589,12 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root, 
                 continue;
             }
         }
-        if (yielding) break;
+        /* A yielding root returns to its code only after the due timers
+         * have woken their tasks, which run at its next yield. */
+        if (yielding) {
+            if (sched_claimable(s)) (void)xrt_sched_timer_run(s);
+            break;
+        }
         if (sched_claimable(s) && xrt_sched_timer_run(s)) continue;
         if (sched_entry_sleep(s, self)) {
             if (atomic_load_explicit(&s->foreign_owner_releases, memory_order_relaxed)) continue;

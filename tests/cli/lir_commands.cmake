@@ -790,6 +790,17 @@ add_test(NAME test_lir_cli_ref_callable_capture
         --output ${PROJECT_BINARY_DIR}/lir-cli-ref-callable-capture)
 set_tests_properties(test_lir_cli_ref_callable_capture PROPERTIES TIMEOUT 180 LABELS "cli;lir;native")
 
+# Main-domain timers run before the next main-domain task and at every root
+# yield, so a sleeper is not held behind a main-domain task that keeps
+# yielding. Each program runs on one, two and eight workers.
+add_test(NAME test_lir_cli_main_timer_turn
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/main_timer_turn --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-main-timer-turn)
+set_tests_properties(test_lir_cli_main_timer_turn PROPERTIES TIMEOUT 180 COST 60 PROCESSORS 2
+    LABELS "cli;lir;native;coroutine;concurrency")
+
 # Workers and scope members that throw a declared business error: await,
 # awaitResult, the first member error of a scope, and unobserved reporting.
 add_test(NAME test_lir_cli_task_errors

@@ -1,0 +1,21 @@
+import time
+
+// A control: the root keeps yielding while no other main-domain task is
+// ready. A yield runs the due timers, so the sleeper wakes within a few
+// turns of its deadline.
+fn sleeper(woke: Atomic<i64>) {
+    time.sleep(1)
+    woke.store(1, Ordering.Relaxed)
+}
+
+const woke = Atomic(0)
+const s = go(main) sleeper(woke)
+var turns: i64 = 0
+while (woke.load(Ordering.Relaxed) == 0 && turns < 20000) {
+    const t = time.nanos()
+    while (time.nanos() - t < 50000) {}
+    Task.yieldNow()
+    turns += 1
+}
+await s
+print(turns < 20000)

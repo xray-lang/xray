@@ -110,6 +110,8 @@ static void main_host_dispatch(void *context) {
     XrtScheduler *s = context;
     XrtSchedCore *m = s->core;
     xrt_core_lock(m);
+    /* Due timers first, as on the entry's own drive. */
+    if (s->main_first && sched_claimable(s)) (void)xrt_sched_timer_run(s);
     XrtTask *t = s->main_first ? claim_main_ready(s) : NULL;
     xrt_core_unlock(m);
     if (t) run_one(s, t);
