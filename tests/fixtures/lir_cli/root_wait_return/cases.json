@@ -1,0 +1,245 @@
+{
+  "after_await_receive_w1": {
+    "source": "after_await_receive.xr",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "exit": 1,
+    "stdout_utf8": "1\n",
+    "stderr_utf8": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:5:5-5:5 to receive from the channel made at {source}:3:5-3:37\n"
+  },
+  "after_await_receive_w2": {
+    "source": "after_await_receive.xr",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "exit": 1,
+    "stdout_utf8": "1\n",
+    "stderr_utf8": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:5:5-5:5 to receive from the channel made at {source}:3:5-3:37\n"
+  },
+  "after_await_receive_w8": {
+    "source": "after_await_receive.xr",
+    "set_env": {
+      "XRAY_WORKERS": "8"
+    },
+    "exit": 1,
+    "stdout_utf8": "1\n",
+    "stderr_utf8": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:5:5-5:5 to receive from the channel made at {source}:3:5-3:37\n"
+  },
+  "after_receive_receive_w1": {
+    "source": "after_receive_receive.xr",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "exit": 1,
+    "stdout_utf8": "7\n",
+    "stderr_utf8": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:6:5-6:5 to receive from the channel made at {source}:3:5-3:37\n"
+  },
+  "after_receive_receive_w2": {
+    "source": "after_receive_receive.xr",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "exit": 1,
+    "stdout_utf8": "7\n",
+    "stderr_utf8": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:6:5-6:5 to receive from the channel made at {source}:3:5-3:37\n"
+  },
+  "after_receive_receive_w8": {
+    "source": "after_receive_receive.xr",
+    "set_env": {
+      "XRAY_WORKERS": "8"
+    },
+    "exit": 1,
+    "stdout_utf8": "7\n",
+    "stderr_utf8": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:6:5-6:5 to receive from the channel made at {source}:3:5-3:37\n"
+  },
+  "after_sleep_receive_w1": {
+    "source": "after_sleep_receive.xr",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "exit": 1,
+    "stdout_utf8": "",
+    "stderr_utf8": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:5:5-5:5 to receive from the channel made at {source}:3:5-3:37\n"
+  },
+  "after_sleep_receive_w2": {
+    "source": "after_sleep_receive.xr",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "exit": 1,
+    "stdout_utf8": "",
+    "stderr_utf8": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:5:5-5:5 to receive from the channel made at {source}:3:5-3:37\n"
+  },
+  "after_sleep_receive_w8": {
+    "source": "after_sleep_receive.xr",
+    "set_env": {
+      "XRAY_WORKERS": "8"
+    },
+    "exit": 1,
+    "stdout_utf8": "",
+    "stderr_utf8": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:5:5-5:5 to receive from the channel made at {source}:3:5-3:37\n"
+  },
+  "after_sleep_select_w1": {
+    "source": "after_sleep_select.xr",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "exit": 1,
+    "stdout_utf8": "",
+    "stderr_utf8": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:5:5-5:5 in a select\n"
+  },
+  "after_sleep_select_w2": {
+    "source": "after_sleep_select.xr",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "exit": 1,
+    "stdout_utf8": "",
+    "stderr_utf8": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:5:5-5:5 in a select\n"
+  },
+  "after_sleep_select_w8": {
+    "source": "after_sleep_select.xr",
+    "set_env": {
+      "XRAY_WORKERS": "8"
+    },
+    "exit": 1,
+    "stdout_utf8": "",
+    "stderr_utf8": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:5:5-5:5 in a select\n"
+  },
+  "after_sleep_send_w1": {
+    "source": "after_sleep_send.xr",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "exit": 1,
+    "stdout_utf8": "",
+    "stderr_utf8": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:5:5-5:5 to send on the channel made at {source}:3:5-3:37\n"
+  },
+  "after_sleep_send_w2": {
+    "source": "after_sleep_send.xr",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "exit": 1,
+    "stdout_utf8": "",
+    "stderr_utf8": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:5:5-5:5 to send on the channel made at {source}:3:5-3:37\n"
+  },
+  "after_sleep_send_w8": {
+    "source": "after_sleep_send.xr",
+    "set_env": {
+      "XRAY_WORKERS": "8"
+    },
+    "exit": 1,
+    "stdout_utf8": "",
+    "stderr_utf8": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:5:5-5:5 to send on the channel made at {source}:3:5-3:37\n"
+  },
+  "after_sleep_string_drain_w1": {
+    "source": "after_sleep_string_drain.xr",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "exit": 1,
+    "stdout_utf8": "",
+    "stderr_utf8": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:5:5-5:31 to receive from the channel made at {source}:3:5-3:40\n"
+  },
+  "after_sleep_string_drain_w2": {
+    "source": "after_sleep_string_drain.xr",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "exit": 1,
+    "stdout_utf8": "",
+    "stderr_utf8": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:5:5-5:31 to receive from the channel made at {source}:3:5-3:40\n"
+  },
+  "after_sleep_string_drain_w8": {
+    "source": "after_sleep_string_drain.xr",
+    "set_env": {
+      "XRAY_WORKERS": "8"
+    },
+    "exit": 1,
+    "stdout_utf8": "",
+    "stderr_utf8": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:5:5-5:31 to receive from the channel made at {source}:3:5-3:40\n"
+  },
+  "after_yield_receive_w1": {
+    "source": "after_yield_receive.xr",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "exit": 1,
+    "stdout_utf8": "",
+    "stderr_utf8": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:4:5-4:5 to receive from the channel made at {source}:2:5-2:37\n"
+  },
+  "after_yield_receive_w2": {
+    "source": "after_yield_receive.xr",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "exit": 1,
+    "stdout_utf8": "",
+    "stderr_utf8": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:4:5-4:5 to receive from the channel made at {source}:2:5-2:37\n"
+  },
+  "after_yield_receive_w8": {
+    "source": "after_yield_receive.xr",
+    "set_env": {
+      "XRAY_WORKERS": "8"
+    },
+    "exit": 1,
+    "stdout_utf8": "",
+    "stderr_utf8": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:4:5-4:5 to receive from the channel made at {source}:2:5-2:37\n"
+  },
+  "child_panic_receive_w1": {
+    "source": "child_panic_receive.xr",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "exit": 1,
+    "stdout_utf8": "",
+    "stderr_utf8": "[Unobserved Panic] task #2 (bad), result 420 at {source}:6:16\n    panic at {source}:4:5\n[Uncaught Panic] E0420: division by zero\n"
+  },
+  "child_panic_receive_w2": {
+    "source": "child_panic_receive.xr",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "exit": 1,
+    "stdout_utf8": "",
+    "stderr_utf8": "[Unobserved Panic] task #2 (bad), result 420 at {source}:6:16\n    panic at {source}:4:5\n[Uncaught Panic] E0420: division by zero\n"
+  },
+  "child_panic_receive_w8": {
+    "source": "child_panic_receive.xr",
+    "set_env": {
+      "XRAY_WORKERS": "8"
+    },
+    "exit": 1,
+    "stdout_utf8": "",
+    "stderr_utf8": "[Unobserved Panic] task #2 (bad), result 420 at {source}:6:16\n    panic at {source}:4:5\n[Uncaught Panic] E0420: division by zero\n"
+  },
+  "first_wait_receive_w1": {
+    "source": "first_wait_receive.xr",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "exit": 1,
+    "stdout_utf8": "",
+    "stderr_utf8": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:3:5-3:5 to receive from the channel made at {source}:2:5-2:37\n"
+  },
+  "first_wait_receive_w2": {
+    "source": "first_wait_receive.xr",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "exit": 1,
+    "stdout_utf8": "",
+    "stderr_utf8": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:3:5-3:5 to receive from the channel made at {source}:2:5-2:37\n"
+  },
+  "first_wait_receive_w8": {
+    "source": "first_wait_receive.xr",
+    "set_env": {
+      "XRAY_WORKERS": "8"
+    },
+    "exit": 1,
+    "stdout_utf8": "",
+    "stderr_utf8": "[Fatal] E0701: deadlock: every task is waiting and nothing can wake any of them\n  top-level code: waits at {source}:3:5-3:5 to receive from the channel made at {source}:2:5-2:37\n"
+  }
+}

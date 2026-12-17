@@ -1,0 +1,8 @@
+fn one() -> i64 { return 1 }
+fn example() {
+    const (tx, rx) = Channel<i64>(0)
+    print(await go one())
+    print(rx.recvOr(-1))
+    tx.close()
+}
+example()

@@ -1381,10 +1381,17 @@ static void root_return_locked(XrtScheduler *s,const XrtTaskStep *wait) {
 }
 /* Under the lock, for a continuation between steps: its wait goes back and
  * it is left to end with no result. Returns the dependency the wait pinned,
- * which the root's own wait retains instead. */
+ * which the root's own wait retains instead. The frame of a channel wait
+ * points at the continuation's held waiter, so the waiter goes back with
+ * it; the continuation keeps the root's idle one, freed when it ends. */
 static XrtTask *root_return_step(XrtScheduler *s,XrtTask *t) {
     XrtTask *dependency=t->dependency;
     t->dependency=NULL;
+    if (t->held) {
+        void *idle=s->root_held;
+        s->root_held=t->held;
+        t->held=idle;
+    }
     root_return_locked(s,&t->step);
     t->step=(XrtTaskStep){.result.kind=XRT_TASK_VALUE};
     return dependency;

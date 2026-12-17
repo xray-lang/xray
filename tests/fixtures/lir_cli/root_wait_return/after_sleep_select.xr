@@ -1,0 +1,11 @@
+import time
+fn example() {
+    const (tx, rx) = Channel<i64>(0)
+    time.sleep(5)
+    select {
+        v from rx => { print(v) }
+        closed rx => { print("closed") }
+    }
+    tx.close()
+}
+example()

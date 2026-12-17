@@ -1,0 +1,19 @@
+import time
+fn bad(n: i64) {
+    time.sleep(60)
+    print(1 / n)
+}
+fn spawner() { go bad(0) }
+fn later(tx: Sender<i64>) {
+    time.sleep(600)
+    tx.send(5)
+}
+fn example() {
+    const (tx, rx) = Channel<i64>(0)
+    await go spawner()
+    go later(tx)
+    time.sleep(5)
+    print(rx.recvOr(-1))
+    tx.close()
+}
+example()

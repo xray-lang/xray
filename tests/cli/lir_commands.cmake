@@ -767,6 +767,18 @@ if(ENABLE_ASAN AND ENABLE_UBSAN)
     set_tests_properties(test_lir_cli_task_await PROPERTIES RUN_SERIAL TRUE)
 endif()
 
+# The root continuation hands a channel wait back to the entry thread when a
+# deadlock report or an unobserved panic recalls it after the root's first
+# suspension. Each program runs on one, two and eight workers; the first-wait
+# and select programs are controls that never used the continuation's waiter.
+add_test(NAME test_lir_cli_root_wait_return
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/root_wait_return --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-root-wait-return)
+set_tests_properties(test_lir_cli_root_wait_return PROPERTIES TIMEOUT 180 COST 60 PROCESSORS 2
+    LABELS "cli;lir;native;coroutine;concurrency")
+
 # Workers and scope members that throw a declared business error: await,
 # awaitResult, the first member error of a scope, and unobserved reporting.
 add_test(NAME test_lir_cli_task_errors

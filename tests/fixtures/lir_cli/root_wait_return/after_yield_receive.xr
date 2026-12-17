@@ -1,0 +1,7 @@
+fn example() {
+    const (tx, rx) = Channel<i64>(0)
+    Task.yieldNow()
+    print(rx.recvOr(-1))
+    tx.close()
+}
+example()

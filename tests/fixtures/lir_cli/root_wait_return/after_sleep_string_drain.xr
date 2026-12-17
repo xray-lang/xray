@@ -1,0 +1,8 @@
+import time
+fn example() {
+    const (tx, rx) = Channel<string>(0)
+    time.sleep(5)
+    for (v in rx) { print(v) }
+    tx.close()
+}
+example()

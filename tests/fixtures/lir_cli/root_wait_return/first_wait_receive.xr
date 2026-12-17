@@ -1,0 +1,6 @@
+fn example() {
+    const (tx, rx) = Channel<i64>(0)
+    print(rx.recvOr(-1))
+    tx.close()
+}
+example()

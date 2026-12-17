@@ -1,0 +1,9 @@
+fn give(tx: Sender<i64>) { tx.send(7) }
+fn example() {
+    const (tx, rx) = Channel<i64>(0)
+    go give(tx)
+    print(rx.recvOr(-1))
+    print(rx.recvOr(-1))
+    tx.close()
+}
+example()
