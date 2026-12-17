@@ -1,0 +1,10 @@
+fn bump(n: ref i64) { n += 1 }
+fn run() {
+    var count = 0
+    const add = fn(v: i64) { count += v }
+    add(2)
+    bump(ref count)
+    add(3)
+    print(count)
+}
+run()

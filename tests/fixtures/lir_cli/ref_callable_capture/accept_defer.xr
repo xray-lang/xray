@@ -1,0 +1,8 @@
+fn bump(n: ref i64) { n += 1 }
+fn run() {
+    var count = 0
+    defer { print(count) }
+    bump(ref count)
+    bump(ref count)
+}
+run()

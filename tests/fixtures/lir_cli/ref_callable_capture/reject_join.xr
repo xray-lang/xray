@@ -1,0 +1,16 @@
+fn edit(n:ref i64, cb:fn()) {
+    n+=1
+    cb()
+    print(n)
+}
+fn choose(flag:bool) {
+    var x=1
+    var y=9
+    const f=fn(){x=100}
+    const g=fn(){x=200}
+    const h=flag ? f : f
+    edit(ref x,h)
+    print(x)
+}
+choose(true)
+choose(false)

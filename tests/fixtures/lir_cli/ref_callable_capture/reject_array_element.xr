@@ -1,0 +1,13 @@
+fn bump(v: ref i64, all: Array<nosuspend fn()>) {
+  v += 1
+  all[0]()
+  v += 1
+}
+fn run() {
+  var count: i64 = 0
+  var all: Array<nosuspend fn()> = []
+  all.push(fn() { count = 50 })
+  bump(ref count, all)
+  print(count)
+}
+run()

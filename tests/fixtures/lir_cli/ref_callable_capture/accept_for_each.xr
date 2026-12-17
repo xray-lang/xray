@@ -1,0 +1,9 @@
+fn bump(n: ref i64) { n += 1 }
+fn run() {
+    var count = 0
+    const arr = [1, 2, 3]
+    arr.forEach(fn(v: i64) { count += v })
+    bump(ref count)
+    print(count)
+}
+run()

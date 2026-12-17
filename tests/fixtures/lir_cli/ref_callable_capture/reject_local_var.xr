@@ -1,0 +1,8 @@
+fn edit(n: ref i64, cb: fn()) { n += 1; cb(); print(n) }
+fn run() {
+    var x = 1
+    var h: fn() = fn() { x = 100 }
+    edit(ref x, h)
+    print(x)
+}
+run()

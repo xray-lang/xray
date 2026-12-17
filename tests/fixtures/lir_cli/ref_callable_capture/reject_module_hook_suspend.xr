@@ -1,0 +1,6 @@
+fn noop(){}
+var hook:fn()=noop
+fn delay(n:ref i64){Task.yieldNow();n+=1}
+
+fn run(){var x=1;hook=fn(){x=100};delay(ref x);print(x);hook();print(x)}
+run()

@@ -1,0 +1,22 @@
+final class Win {
+  cb: (escaping fn())?
+  init() { this.cb = null }
+  onChange(f: escaping fn()) { this.cb = f }
+  update() {
+    const f = this.cb
+    if (f != null) { f() }
+  }
+}
+fn bump(v: ref i64, w: Win) {
+  v += 1
+  w.update()
+  v += 1
+}
+fn run() {
+  const w = Win()
+  var count: i64 = 0
+  w.onChange(fn() { count = 50 })
+  bump(ref count, w)
+  print(count)
+}
+run()

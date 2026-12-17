@@ -1,0 +1,9 @@
+fn twice(cb: fn()) { cb(); cb() }
+fn bump(n: ref i64) { n += 1 }
+fn run() {
+    var count = 0
+    twice(fn() { count += 10 })
+    bump(ref count)
+    print(count)
+}
+run()

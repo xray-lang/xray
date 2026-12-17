@@ -56,7 +56,8 @@ static bool source_error_edge(SourceContext *ctx, SourceValue value) {
 }
 static bool source_call_recipe_append(SourceContext *ctx,XrXirInstruction op,SourceValue *result) {
     if (!source_recipe_append(ctx,op,result)) return false;
-    if ((op.op!=XR_XIR_CALL && op.op!=XR_XIR_INVOKE) || !ctx->active_expression) return true;
+    if ((op.op!=XR_XIR_CALL && op.op!=XR_XIR_INVOKE && op.op!=XR_XIR_CALL_INDIRECT &&
+         op.op!=XR_XIR_INVOKE_INDIRECT) || !ctx->active_expression) return true;
     SourceFunction *body=&ctx->bodies[ctx->function];
     XrXirSourceDebugPoint *debug=&body->recipes[body->count-1].debug;
     const AstNode *call=ctx->active_expression->syntax;
@@ -72,7 +73,7 @@ static bool source_call_recipe_append(SourceContext *ctx,XrXirInstruction op,Sou
 
 static bool source_recipe_record(SourceContext *ctx, XrXirInstruction op, SourceValue *result) {
     bool propagates,has_error_channel;
-    if (!source_local_call(ctx,&op,&propagates,&has_error_channel) || !source_call_borrows(ctx,&op)) return false;
+    if (!source_local_call(ctx,&op,&propagates,&has_error_channel)) return false;
     SourceFunction *body = &ctx->bodies[ctx->function];
     if(op.op==XR_XIR_RETURN) {
         XrHirBodyOrigin origin=source_hir_origin(ctx,NULL,0);

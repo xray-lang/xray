@@ -1,0 +1,10 @@
+fn keep(cb: escaping fn()) -> fn() { return cb }
+fn delay(n: ref i64) { Task.yieldNow()
+    n += 1 }
+fn run() { var x = 1
+    const f = keep(fn() { x = 100 })
+    delay(ref x)
+    print(x)
+    f()
+    print(x) }
+run()

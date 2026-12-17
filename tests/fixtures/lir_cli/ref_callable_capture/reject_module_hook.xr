@@ -1,0 +1,5 @@
+fn noop(){}
+var hook:fn()=noop
+fn edit(n:ref i64){n+=1;hook();print(n)}
+fn run(){var x=1;hook=fn(){x=100};edit(ref x);print(x)}
+run()

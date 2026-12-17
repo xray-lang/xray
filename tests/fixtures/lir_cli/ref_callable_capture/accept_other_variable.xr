@@ -1,0 +1,11 @@
+fn noop() {}
+var hook: fn() = noop
+fn bump(n: ref i64) { n += 1; hook() }
+fn run() {
+    var x = 1
+    var y = 0
+    hook = fn() { y += 1 }
+    bump(ref x)
+    print(x)
+}
+run()

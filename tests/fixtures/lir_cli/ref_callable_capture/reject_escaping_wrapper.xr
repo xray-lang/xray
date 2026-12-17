@@ -1,0 +1,5 @@
+fn edit(n:ref i64, cb:fn()){n+=1;cb();print(n)}
+fn keep(cb:escaping fn())->fn(){return cb}
+
+fn run(){var x=1;const f=keep(fn(){x=100});edit(ref x,f);print(x)}
+run()

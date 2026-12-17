@@ -779,6 +779,17 @@ add_test(NAME test_lir_cli_root_wait_return
 set_tests_properties(test_lir_cli_root_wait_return PROPERTIES TIMEOUT 180 COST 60 PROCESSORS 2
     LABELS "cli;lir;native;coroutine;concurrency")
 
+# A ref argument and a callable that captures the lent variable. Source
+# checking refuses the call when the callable is stored, joined or escapes,
+# so it may run during the call; contained and directly called closures,
+# defer and forEach are accepted and run the same on both backends.
+add_test(NAME test_lir_cli_ref_callable_capture
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/ref_callable_capture --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-ref-callable-capture)
+set_tests_properties(test_lir_cli_ref_callable_capture PROPERTIES TIMEOUT 180 LABELS "cli;lir;native")
+
 # Workers and scope members that throw a declared business error: await,
 # awaitResult, the first member error of a scope, and unobserved reporting.
 add_test(NAME test_lir_cli_task_errors
