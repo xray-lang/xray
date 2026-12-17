@@ -4,28 +4,35 @@
  * Licensed under the MIT License
  *
  * The caller lends its context through one stack batch. The scheduler
- * claims each contiguous lane once and retires them all before return.
+ * claims each lane once; a lane then claims logical blocks one at a time
+ * until none is left, and every lane retires before return.
  */
+/* One block of a batch: the block's number and its item range. */
+typedef void (*XrtBatchBlock)(void *context, uint32_t lane, uint32_t block, uint64_t begin, uint64_t end);
+
 typedef struct XrtBatch {
     struct XrtBatch *next;
-    XrtBatchLane callback;
+    XrtBatchBlock callback;
     void *context;
     uint64_t count;
-    uint32_t lanes, claimed, remaining;
+    uint32_t blocks, lanes, claimed, remaining;
+    /* The next unstarted block, and whether a lane has failed: lanes read
+     * both without the core lock between blocks. */
+    _Atomic(uint32_t) next_block;
+    _Atomic(bool) failed;
     XrtExecutionFailure failure;
 } XrtBatch;
 
 typedef struct XrtBatchWork {
     XrtBatch *batch;
     uint32_t lane;
-    bool cancelled;
 } XrtBatchWork;
 
-/* Batch links, claims, completion and failure ownership share the core lock. */
+/* Batch links, lane claims, completion and failure ownership share the core lock. */
 static XrtBatchWork batch_claim(XrtSchedCore *m) {
     XrtBatch *batch = m->batch_first;
     if (!batch) return (XrtBatchWork){0};
-    XrtBatchWork work = {batch, batch->claimed++, batch->failure.kind != 0};
+    XrtBatchWork work = {batch, batch->claimed++};
     if (batch->claimed == batch->lanes) {
         m->batch_first = batch->next;
         if (!m->batch_first) {
@@ -36,15 +43,19 @@ static XrtBatchWork batch_claim(XrtSchedCore *m) {
     return work;
 }
 
+/* A lane runs blocks in the order it claims them and stops at the first
+ * failure of any lane: the batch result is not delivered after one. */
 static void batch_run_lane(void *context) {
     XrtBatchWork *work = context;
     XrtBatch *batch = work->batch;
-    uint64_t width = batch->count / batch->lanes;
-    uint32_t extra = (uint32_t)(batch->count % batch->lanes);
-    uint32_t lane = work->lane;
-    uint64_t begin = lane * width + (lane < extra ? lane : extra);
-    uint64_t end = begin + width + (lane < extra);
-    batch->callback(batch->context, lane, begin, end);
+    const uint64_t width = batch->count / batch->blocks;
+    const uint32_t extra = (uint32_t)(batch->count % batch->blocks);
+    while (!atomic_load_explicit(&batch->failed, memory_order_acquire)) {
+        const uint32_t block = atomic_fetch_add_explicit(&batch->next_block, 1, memory_order_relaxed);
+        if (block >= batch->blocks) break;
+        const uint64_t begin = block * width + (block < extra ? block : extra);
+        batch->callback(batch->context, work->lane, block, begin, begin + width + (block < extra));
+    }
 }
 
 /* A callback's failure unwinds the frames opened by that callback. */
@@ -64,7 +75,8 @@ static void batch_guard(XrtSynchronousRoot callback, void *context, XrtExecution
 /* Transfer the first failure once every thread has retired its borrow. */
 static void batch_run(XrtSchedCore *m, XrtBatchWork work) {
     XrtExecutionFailure failure = {0};
-    if (!work.cancelled) batch_guard(batch_run_lane, &work, &failure);
+    batch_guard(batch_run_lane, &work, &failure);
+    if (failure.kind) atomic_store_explicit(&work.batch->failed, true, memory_order_release);
     xrt_core_lock(m);
     if (failure.kind && !work.batch->failure.kind) {
         work.batch->failure = failure;
@@ -91,11 +103,14 @@ static XR_AINLINE bool sched_batch_work(XrtScheduler *s, XrtRunner *self) {
     return true;
 }
 
-static XrtManagedStatus sched_batch(XrtScheduler *s, XrtBatch *batch, uint64_t grain,
+static XrtManagedStatus sched_batch(XrtScheduler *s, XrtBatch *batch,
     int64_t requested, XrtExecutionFailure *failure) {
-    if (!s || xrt_execution_tasks() != s || !grain || requested < 0 || !batch->callback ||
+    if (!s || xrt_execution_tasks() != s || requested < 0 || !batch->callback ||
         !failure || failure->kind) return XRT_MANAGED_ARGUMENT;
     if (!batch->count) return XRT_MANAGED_OK;
+    batch->blocks = batch->count < XRT_BATCH_BLOCKS ? (uint32_t)batch->count : XRT_BATCH_BLOCKS;
+    atomic_init(&batch->next_block, 0);
+    atomic_init(&batch->failed, false);
     XrtSchedCore *m = s->core;
     xrt_core_lock(m);
     XrtManagedStatus status = prepare(s);
@@ -104,9 +119,8 @@ static XrtManagedStatus sched_batch(XrtScheduler *s, XrtBatch *batch, uint64_t g
         return status;
     }
     uint32_t lanes = m->proc_quota;
-    uint64_t groups = (batch->count - 1) / grain + 1;
     if (requested && (uint64_t)requested < lanes) lanes = (uint32_t)requested;
-    if (groups < lanes) lanes = (uint32_t)groups;
+    if (batch->blocks < lanes) lanes = batch->blocks;
     batch->lanes = lanes;
     batch->claimed = 1;
     batch->remaining = lanes;
@@ -138,31 +152,45 @@ static XrtManagedStatus sched_batch(XrtScheduler *s, XrtBatch *batch, uint64_t g
     return XRT_MANAGED_OK;
 }
 
-XR_FUNC XrtManagedStatus xrt_sched_batch(XrtScheduler *s, uint64_t count, uint64_t grain,
+typedef struct XrtBatchCallback {
+    XrtBatchLane lane;
+    void *context;
+} XrtBatchCallback;
+
+static void batch_lane_block(void *context, uint32_t lane, uint32_t block, uint64_t begin, uint64_t end) {
+    (void)block;
+    const XrtBatchCallback *callback = context;
+    callback->lane(callback->context, lane, begin, end);
+}
+
+XR_FUNC XrtManagedStatus xrt_sched_batch(XrtScheduler *s, uint64_t count,
     int64_t requested, XrtBatchLane callback, void *context, XrtExecutionFailure *failure) {
-    XrtBatch batch = {.callback=callback, .context=context, .count=count};
-    return sched_batch(s, &batch, grain, requested, failure);
+    if (!callback) return XRT_MANAGED_ARGUMENT;
+    XrtBatchCallback lane = {callback, context};
+    XrtBatch batch = {.callback=batch_lane_block, .context=&lane, .count=count};
+    return sched_batch(s, &batch, requested, failure);
 }
 
 typedef struct XrtBatchWordPartials {
     const XrtBatchWordReduce *request;
     uint32_t count;
     int64_t result;
-    int64_t values[XR_MAX_WORKERS];
+    int64_t values[XRT_BATCH_BLOCKS];
 } XrtBatchWordPartials;
 
-static void batch_reduce_lane(void *context, uint32_t lane, uint64_t begin, uint64_t end) {
+static void batch_reduce_block(void *context, uint32_t lane, uint32_t block, uint64_t begin, uint64_t end) {
     XrtBatchWordPartials *partials = context;
-    XR_DCHECK(lane < XR_MAX_WORKERS && begin < end, "each reduction lane owns one nonempty span");
-    partials->values[lane] = partials->request->lane(partials->request->context, lane, begin, end);
+    XR_DCHECK(block < XRT_BATCH_BLOCKS && begin < end, "each reduction block is one nonempty span");
+    partials->values[block] = partials->request->lane(partials->request->context, lane, begin, end);
 }
 
+/* initial enters once, then each block partial in block order. */
 static void batch_reduce_merge(void *context) {
     XrtBatchWordPartials *partials = context;
     const XrtBatchWordReduce *request = partials->request;
     int64_t result = request->initial;
-    for (uint32_t lane = 0; lane < partials->count; ++lane)
-        result = request->combine(request->context, result, partials->values[lane]);
+    for (uint32_t block = 0; block < partials->count; ++block)
+        result = request->combine(request->context, result, partials->values[block]);
     partials->result = result;
 }
 
@@ -171,15 +199,15 @@ XR_FUNC XrtManagedStatus xrt_sched_reduce_word(XrtScheduler *scheduler, const Xr
     if (!request || !result || !request->lane || !request->combine) return XRT_MANAGED_ARGUMENT;
     XrtBatchWordPartials partials;
     partials.request = request;
-    XrtBatch batch = {.callback=batch_reduce_lane, .context=&partials, .count=request->count};
-    XrtManagedStatus status = sched_batch(scheduler, &batch, request->grain, request->requested, failure);
+    XrtBatch batch = {.callback=batch_reduce_block, .context=&partials, .count=request->count};
+    XrtManagedStatus status = sched_batch(scheduler, &batch, request->requested, failure);
     if (status != XRT_MANAGED_OK || failure->kind) return status;
-    if (!batch.lanes) {
+    if (!batch.blocks) {
         *result = request->initial;
         return XRT_MANAGED_OK;
     }
     /* Joining publishes all partials before the caller visits them. */
-    partials.count = batch.lanes;
+    partials.count = batch.blocks;
     batch_guard(batch_reduce_merge, &partials, failure);
     if (!failure->kind) *result = partials.result;
     return XRT_MANAGED_OK;
@@ -204,7 +232,7 @@ XRAY_API void xrt_native_parallel_range(int64_t start, int64_t count, int64_t wo
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     XrtParallelRange range = {start, body, environment};
     XrtExecutionFailure failure = {0};
-    XrtManagedStatus status = xrt_sched_batch(xrt_execution_tasks(), (uint64_t)count, 128, workers,
+    XrtManagedStatus status = xrt_sched_batch(xrt_execution_tasks(), (uint64_t)count, workers,
         parallel_range_lane, &range, &failure);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     if (failure.kind) xrt_execution_rethrow_take(&failure);

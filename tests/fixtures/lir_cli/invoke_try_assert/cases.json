@@ -367,7 +367,7 @@
   },
   "parallel_plan_lanes": {
     "exit": 0,
-    "stdout": "2\n2\n2\n0\n2048\nnegative workers\n0\n10240\nclosed\n",
+    "stdout": "2\n2\n2\n42\n0\n2048\nnegative workers\n0\n10240\nclosed\n",
     "stderr": "",
     "set_env": {
       "XRAY_WORKERS": "2"
@@ -389,7 +389,7 @@
   },
   "parallel_plan_reduce": {
     "exit": 0,
-    "stdout": "534545\n2\n11\n-37\nnegative workers\n47\nclosed\n",
+    "stdout": "523793\n2\n21\n1023\n-37\nnegative workers\n47\nclosed\n",
     "stderr": "",
     "set_env": {
       "XRAY_WORKERS": "2"
@@ -413,7 +413,7 @@
   },
   "parallel_plan_maps": {
     "exit": 0,
-    "stdout": "2\n1024\n9488\n9999\n11000\n11511\n0\n2\n2048\n1024\n9488\n9999\n11000\n11511\ntrue\n2\n82\n0\ntrue\n2048\nclosed\n",
+    "stdout": "2\n21\n1024\n9488\n9999\n10000\n10511\n0\n2\n21\n2048\n1024\n9488\n9999\n10000\n10511\ntrue\n2\n82\n0\ntrue\n2048\nclosed\n",
     "stderr": "",
     "set_env": {
       "XRAY_WORKERS": "2"
@@ -453,7 +453,7 @@
   },
   "parallel_plan_map_scalars": {
     "exit": 0,
-    "stdout": "129\n0\n2\n9223372036854776832\n9223372036854777984\n9223372036854778111\n-63.625\n-0.125\n0.625\n64.125\ntrue\ntrue\ntrue\ntrue\ntrue\n0\n2\n",
+    "stdout": "129\n0\n1\n9223372036854776832\n9223372036854776960\n9223372036854777087\n-63.625\n-0.125\n0.375\n63.875\ntrue\ntrue\ntrue\ntrue\ntrue\n0\n2\n3\n",
     "stderr": "",
     "set_env": {
       "XRAY_WORKERS": "2"
@@ -475,7 +475,7 @@
   },
   "parallel_plan_reduce_scalars": {
     "exit": 0,
-    "stdout": "129\n239\n9223372036854906752\n9223372036854775808\n62.25\n-19.25\n2\n-63.625\nclosed\n",
+    "stdout": "129\n239\n9223372036854873984\n9223372036854775808\n30.25\n-19.25\n2\n3\n-63.625\nclosed\n",
     "stderr": "",
     "set_env": {
       "XRAY_WORKERS": "2"

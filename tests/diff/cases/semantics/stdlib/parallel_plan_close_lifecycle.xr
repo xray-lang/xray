@@ -2,7 +2,7 @@ import { Options, ParallelError, Plan } from parallel
 
 var plan = Plan<i64>(Options(2), (lane) => lane + 1)
 
-print(plan.reduce(0..3, 0, (state, i) => state + i, (a, b) => a + b))
+print(plan.reduce(0..3, 0, (state, i) => (state >= 1 && state <= 2 ? i : -100), (a, b) => a + b))
 
 plan.close()
 

@@ -1,0 +1,25 @@
+import parallel
+import time
+
+// Sixteen items are sixteen blocks, so more than one worker takes part even
+// in a batch this small. Each item waits, for at most two seconds, until it
+// sees another item running at the same time.
+const active = Atomic(0)
+const overlapped = Atomic(0)
+
+fn work(i: i64) -> i64 {
+    active.fetchAdd(1, Ordering.AcquireRelease)
+    const start = time.nanos()
+    while (active.load(Ordering.Acquire) < 2 && overlapped.load(Ordering.Acquire) == 0 &&
+        time.nanos() - start < 2000000000) {}
+    if (active.load(Ordering.Acquire) >= 2) { overlapped.store(1, Ordering.Release) }
+    active.fetchSub(1, Ordering.AcquireRelease)
+    return i
+}
+
+fn main() {
+    const total = try! parallel.reduce(0..16, 0, (i) => work(i), (a, b) => a + b)
+    print(total)
+    print(overlapped.load(Ordering.Acquire) == 1)
+}
+main()

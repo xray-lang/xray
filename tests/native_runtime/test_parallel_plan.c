@@ -55,7 +55,8 @@ static const XrtValueImage plan_test_image = {
 typedef struct PlanProbe {
     XrtNativeClassField lifecycle;
     atomic_uint arrived, visits;
-    uint64_t submitter, worker;
+    uint64_t submitter;
+    _Atomic(uint64_t) worker;
     bool fail, close;
 } PlanProbe;
 
@@ -64,18 +65,24 @@ static void plan_forbidden(uintptr_t environment, int64_t state, int64_t index) 
     CHECK(false);
 }
 
+/* 512 items are 256 two-item blocks claimed by two lanes. The submitter is
+ * lane 0 with state 101 and starts at the first block; the worker lane has
+ * state 202 on one other thread. Each lane's first block waits for the other,
+ * so both run before any lane takes a second block. */
 static void plan_visit(PlanProbe *probe, int64_t state, int64_t index) {
     CHECK(index >= 5 && index < 517);
-    CHECK(state == (index < 261 ? 101 : 202));
+    CHECK(state == 101 || state == 202);
     atomic_fetch_add_explicit(&probe->visits, 1, memory_order_relaxed);
-    if (index == 5 || index == 261) {
-        const uint64_t thread = xr_thread_current_id();
-        if (index == 261) {
-            CHECK(thread != probe->submitter);
-            probe->worker = thread;
-        } else {
-            CHECK(thread == probe->submitter);
-        }
+    const uint64_t thread = xr_thread_current_id();
+    bool first = index == 5;
+    if (state == 101) {
+        CHECK(thread == probe->submitter);
+    } else {
+        uint64_t worker = 0;
+        first = atomic_compare_exchange_strong(&probe->worker, &worker, thread);
+        CHECK(thread != probe->submitter && (first || worker == thread));
+    }
+    if (first) {
         atomic_fetch_add_explicit(&probe->arrived, 1, memory_order_release);
         const uint64_t start = xr_time_monotonic_ns();
         while (atomic_load_explicit(&probe->arrived, memory_order_acquire) < 2) {
@@ -104,9 +111,11 @@ static void exercise_plan(void *context) {
         plan_index, (uintptr_t)probe, 1) == 0);
 }
 
+/* Lane state is private scratch: results depend on the index alone, since
+ * the lane that runs a block is not part of the program's meaning. */
 static int64_t plan_map_index(uintptr_t environment, int64_t state, int64_t index) {
     plan_index(environment, state, index);
-    return state + index;
+    return index;
 }
 
 typedef struct PlanMapProbe {
@@ -161,7 +170,7 @@ static const int64_t reduce_initial = INT64_C(4294967296);
 
 static int64_t plan_reduce_item(uintptr_t environment, int64_t state, int64_t index) {
     plan_index(environment, state, index);
-    return state + index;
+    return index;
 }
 
 static int64_t plan_reduce_add(uintptr_t environment, int64_t left, int64_t right) {
@@ -169,8 +178,9 @@ static int64_t plan_reduce_add(uintptr_t environment, int64_t left, int64_t righ
     if (left < reduce_initial) return left + right;
     CHECK(xr_thread_current_id() == probe->plan->submitter);
     CHECK(xrt_native_parallel_plan_i64(&probe->plan->lifecycle, 1, 3, 0, 0, 0, plan_forbidden, 0, 1) == 2);
-    const int64_t partials[] = {59776, 151168};
-    CHECK(probe->merged < 2 && right == partials[probe->merged++]);
+    /* Block b holds items 5 + 2b and 6 + 2b; partials merge in block order. */
+    CHECK(probe->merged < 256 && right == 11 + 4 * (int64_t)probe->merged);
+    ++probe->merged;
     if (probe->fail_merge) xrt_arithmetic_panic(422, 1);
     return left + right;
 }
@@ -178,7 +188,7 @@ static int64_t plan_reduce_add(uintptr_t environment, int64_t left, int64_t righ
 static void exercise_plan_reduce(void *context) {
     PlanReduceProbe *probe = context;
     CHECK(xrt_native_parallel_plan_reduce_i64(&probe->plan->lifecycle, 1, 3, 5, 512, 0, reduce_initial,
-        plan_reduce_item, (uintptr_t)probe->plan, plan_reduce_add, (uintptr_t)probe, 1) == reduce_initial + 210944);
+        plan_reduce_item, (uintptr_t)probe->plan, plan_reduce_add, (uintptr_t)probe, 1) == reduce_initial + 133376);
 }
 
 static void check_plan_reduce(PlanProbe *plan) {
@@ -189,6 +199,7 @@ static void check_plan_reduce(PlanProbe *plan) {
     for (unsigned run = 0; run < 4; ++run) {
         PlanReduceProbe probe = {.plan=plan, .fail_merge=run == 2};
         atomic_store(&plan->arrived, 0);
+        atomic_store(&plan->worker, 0);
         atomic_store(&plan->visits, 0);
         plan->fail = run == 1;
         XrtExecutionFailure failure = {0};
@@ -199,7 +210,7 @@ static void check_plan_reduce(PlanProbe *plan) {
             CHECK(probe.merged == run - 1);
             xrt_execution_failure_drop(&failure);
         } else {
-            CHECK(!failure.kind && atomic_load(&plan->visits) == 512 && probe.merged == 2);
+            CHECK(!failure.kind && atomic_load(&plan->visits) == 512 && probe.merged == 256);
         }
     }
 }
@@ -214,12 +225,13 @@ static int64_t plan_map_into_item(uintptr_t environment, int64_t state, int64_t 
     const PlanMapIntoProbe *probe = (const PlanMapIntoProbe *)environment;
     plan_visit(probe->plan, state, index);
     if (probe->plan->fail && index == 5) xrt_arithmetic_panic(421, 1);
-    return state + index + probe->bias;
+    return index + probe->bias;
 }
 
 static void exercise_plan_map_into(void *context) {
     PlanMapIntoProbe *probe = context;
     atomic_store(&probe->plan->arrived, 0);
+    atomic_store(&probe->plan->worker, 0);
     const XrtPlace binding = {.frame=probe->frame, .slot=1, .nulls=XRT_PLACE_NONNULL};
     xrt_native_parallel_plan_map_into_scalar(&binding, probe->frame, 5, XRT_BACKING_ARRAY_I64,
         &probe->plan->lifecycle, 1, 3, 5, probe->count, 0,
@@ -231,7 +243,7 @@ static void check_plan_map_contents(const XrtArrayBacking *array, int64_t bias) 
     for (size_t position = 0; position < array->length; ++position) {
         int64_t item;
         memcpy(&item, array->elements + position * sizeof(item), sizeof(item));
-        CHECK(item == (position < 256 ? 101 : 202) + 5 + (int64_t)position + bias);
+        CHECK(item == 5 + (int64_t)position + bias);
     }
 }
 
@@ -341,6 +353,7 @@ static void parallel_plan(void *context) {
 
     probe.fail = false;
     atomic_store(&probe.arrived, 0);
+    atomic_store(&probe.worker, 0);
     exercise_plan_map(&mapped);
     const XrtArrayBacking *array = (const XrtArrayBacking *)plan_test_owner(frame, 4);
     check_plan_map_contents(array, 0);
@@ -349,13 +362,14 @@ static void parallel_plan(void *context) {
 
     for (unsigned run = 0; run < 4; ++run) {
         atomic_store(&probe.arrived, 0);
+        atomic_store(&probe.worker, 0);
         atomic_store(&probe.visits, 0);
         probe.fail = run == 1 || run == 3;
         probe.close = run == 3;
         const XrtBillingStats before = xrt_billing_owner_stats(billing);
         XrtExecutionFailure failure = {0};
         CHECK(xrt_execution_task_guard(exercise_plan, &probe, &failure) == !probe.fail);
-        CHECK(atomic_load(&probe.arrived) == 2 && probe.worker != probe.submitter);
+        CHECK(atomic_load(&probe.arrived) == 2 && atomic_load(&probe.worker) != probe.submitter);
         if (probe.fail) {
             CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 421);
             xrt_execution_failure_drop(&failure);

@@ -1,18 +1,32 @@
 import parallel
 import { ParallelError } from parallel
 
+// A free lane claims the next block, so a callback may see either lane's
+// state. Results check the state without carrying it, and the two callbacks
+// that wait for each other must hold different states.
 const entered = Atomic<i64>(0)
+const pairStates = Atomic<i64>(0)
 
 nosuspend fn initialize(lane: i64) -> i64 {
     return lane + 10
 }
 
+nosuspend fn checked(state: i64, value: i64) -> i64 {
+    if (state == 10 || state == 11) { return value }
+    return value + 1000000
+}
+
 nosuspend fn mapState(state: i64, index: i64) -> i64 {
     if (index == 0 || index == 512) {
+        pairStates.add(state, Ordering.Relaxed)
         entered.add(1, Ordering.Relaxed)
         while (entered.load(Ordering.Relaxed) < 2) {}
     }
-    return state + index
+    return checked(state, index)
+}
+
+nosuspend fn indexAt(state: i64, index: i64) -> i64 {
+    return checked(state, index)
 }
 
 nosuspend fn countState(state: i64, index: i64) -> i64 {
@@ -32,7 +46,8 @@ fn exercise() {
     const plan = try! parallel.Plan<i64>(options, initialize)
     print(try! plan.reduce(0..1024, 17, mapState, sum))
     print(entered.load(Ordering.Relaxed))
-    print(try! plan.reduce(0..1024, 0, countState, last))
+    print(pairStates.load(Ordering.Relaxed))
+    print(try! plan.reduce(0..1024, 0, indexAt, last))
     print(try! plan.reduce(7..7, -37, countState, sum))
 
     options.workers = -1

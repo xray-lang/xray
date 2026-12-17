@@ -820,6 +820,18 @@ add_test(NAME test_lir_cli_sync_barrier_rounds
 set_tests_properties(test_lir_cli_sync_barrier_rounds PROPERTIES TIMEOUT 180 COST 30 PROCESSORS 2
     LABELS "cli;lir;native;concurrency;stdlib")
 
+# parallel batches split into logical blocks that depend on the item count
+# alone, and reduce merges block results in block order: a non-associative
+# reduce matches a serial model of the rule on every worker count, and a
+# sixteen-item batch runs on more than one worker.
+add_test(NAME test_lir_cli_parallel_blocks
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/parallel_blocks --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-parallel-blocks)
+set_tests_properties(test_lir_cli_parallel_blocks PROPERTIES TIMEOUT 180 COST 30 PROCESSORS 2
+    LABELS "cli;lir;native;concurrency;parallel")
+
 # Workers and scope members that throw a declared business error: await,
 # awaitResult, the first member error of a scope, and unobserved reporting.
 add_test(NAME test_lir_cli_task_errors

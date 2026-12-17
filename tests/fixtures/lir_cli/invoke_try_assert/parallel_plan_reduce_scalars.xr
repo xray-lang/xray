@@ -1,14 +1,23 @@
 import parallel
 import { ParallelError } from parallel
 
+// A free lane claims the next block, so a callback may see either lane's
+// state. Results check the state without carrying it, and the two callbacks
+// that wait for each other must hold different states.
 const arrived = Atomic<i64>(0)
+const pairStates = Atomic<i64>(0)
 
 nosuspend fn initialize(lane: i64) -> i64 {
     return lane + 1
 }
 
+nosuspend fn laneTerm(state: i64) -> i64 {
+    if (state == 1 || state == 2) { return 1 }
+    return 1000
+}
+
 nosuspend fn byteAt(state: i64, index: i64) -> u8 {
-    return ((index + state) & 255) as u8
+    return ((index + laneTerm(state)) & 255) as u8
 }
 
 nosuspend fn firstByte(left: u8, right: u8) -> u8 {
@@ -17,7 +26,7 @@ nosuspend fn firstByte(left: u8, right: u8) -> u8 {
 }
 
 nosuspend fn wordAt(state: i64, index: i64) -> u64 {
-    return (index + 128 + state * 256) as u64
+    return (index + 128 + laneTerm(state) * 256) as u64
 }
 
 nosuspend fn addWords(left: u64, right: u64) -> u64 {
@@ -26,10 +35,11 @@ nosuspend fn addWords(left: u64, right: u64) -> u64 {
 
 nosuspend fn fractionAt(state: i64, index: i64) -> f64 {
     if (index == -128 || index == 0) {
+        pairStates.add(state, Ordering.Relaxed)
         arrived.add(1, Ordering.Relaxed)
         while (arrived.load(Ordering.Relaxed) < 2) {}
     }
-    return (index as f64) * 0.5 + (state as f64) * 0.25 + 0.125
+    return (index as f64) * 0.5 + (laneTerm(state) as f64) * 0.25 + 0.125
 }
 
 nosuspend fn addFractions(left: f64, right: f64) -> f64 {
@@ -53,6 +63,7 @@ fn exercise() {
     print(try! plan.reduce(-128..128, -1.75, fractionAt, addFractions))
     print(try! plan.reduce(0..0, -19.25, fractionAt, addFractions))
     print(arrived.load(Ordering.Relaxed))
+    print(pairStates.load(Ordering.Relaxed))
     arrived.store(0, Ordering.Relaxed)
     print(try! plan.reduce(-128..128, 0.0, fractionAt, firstFraction))
     plan.close()

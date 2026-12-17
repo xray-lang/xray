@@ -1,26 +1,36 @@
 import parallel
 
+// A free lane claims the next block, so a callback may see either lane's
+// state. Results check the state without carrying it, and the two callbacks
+// that wait for each other must hold different states.
 const arrived = Atomic<i64>(0)
+const pairStates = Atomic<i64>(0)
 const high: u64 = 9223372036854775808
 
 nosuspend fn initialize(lane: i64) -> i64 {
     return lane + 1
 }
 
+nosuspend fn laneTerm(state: i64) -> i64 {
+    if (state == 1 || state == 2) { return 1 }
+    return 1000
+}
+
 nosuspend fn byteAt(state: i64, index: i64) -> u8 {
-    return ((state + index) & 255) as u8
+    return ((laneTerm(state) + index) & 255) as u8
 }
 
 nosuspend fn wordAt(state: i64, index: i64) -> u64 {
-    return high + ((index + 128 + state * 1024) as u64)
+    return high + ((index + 128 + laneTerm(state) * 1024) as u64)
 }
 
 nosuspend fn fractionAt(state: i64, index: i64) -> f64 {
     if (index == -128 || index == 0) {
+        pairStates.add(state, Ordering.Relaxed)
         arrived.add(1, Ordering.Relaxed)
         while (arrived.load(Ordering.Relaxed) < 2) {}
     }
-    return (index as f64) * 0.5 + (state as f64) * 0.25 + 0.125
+    return (index as f64) * 0.5 + (laneTerm(state) as f64) * 0.25 + 0.125
 }
 
 fn exercise() {
@@ -44,7 +54,7 @@ fn exercise() {
     var byteOutput: Array<u8> = [11, 12]
     const byteSnapshot = byteOutput
     try! plan.mapInto(-128..128, ref byteOutput, byteAt)
-    print(len(byteOutput) == 256 && byteOutput[127] == 0 && byteOutput[128] == 2)
+    print(len(byteOutput) == 256 && byteOutput[127] == 0 && byteOutput[128] == 1)
     print(len(byteSnapshot) == 2 && byteSnapshot[1] == 12)
 
     var wordOutput: Array<u64> = [9]
@@ -54,12 +64,14 @@ fn exercise() {
     var floatOutput = Array<f64>.withCapacity(512)
     floatOutput.push(4.5)
     arrived.store(0, Ordering.Relaxed)
+    pairStates.store(0, Ordering.Relaxed)
     try! plan.mapInto(-128..128, ref floatOutput, fractionAt)
     print(len(floatOutput) == 256 && floatOutput[0] == fractions[0] && floatOutput[255] == fractions[255])
     try! plan.mapInto(0..0, ref floatOutput, fractionAt)
     print(len(floatOutput) == 0 && floatOutput.capacity >= 512)
     print(len(try! plan.map(0..0, fractionAt)))
     print(arrived.load(Ordering.Relaxed))
+    print(pairStates.load(Ordering.Relaxed))
     plan.close()
 }
 

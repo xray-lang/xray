@@ -1,0 +1,13 @@
+import parallel
+
+// 512 items form 256 two-item blocks. 1e16 sits in block 0 and -1e16 with
+// 1.0 in block 64, where the 1.0 is absorbed, so the block-order result is
+// 0.0 on every worker count.
+fn at(i: i64) -> f64 {
+    if (i == 0) { return 10000000000000000.0 }
+    if (i == 128) { return -10000000000000000.0 }
+    if (i == 129) { return 1.0 }
+    return 0.0
+}
+fn main() { print(try! parallel.reduce(0..512, 0.0, (i) => at(i), (a, b) => a + b)) }
+main()

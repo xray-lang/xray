@@ -27,7 +27,7 @@ var plan = try! Plan<i64>(Options(3), (lane) => {
     return 100 + lane
 })
 print(initSum.load(Ordering.Relaxed))
-var planSum = try! plan.reduce(0..4, 0, (state, i) => state + i, (a, b) => a + b)
+var planSum = try! plan.reduce(0..4, 0, (state, i) => (state >= 100 && state <= 102 ? i : -1000), (a, b) => a + b)
 print(planSum)
 
 var planValues = try! plan.map(0..3, (state, i) => state + i)

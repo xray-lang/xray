@@ -2264,7 +2264,7 @@ static XrtManagedStatus rbc_parallel_range(const XrRbcModule *module, XrRbcStack
                 kind, start, count, workers, rbc_parallel_map_lane, &range, &failure);
         }
     } else {
-        status = xrt_sched_batch(scheduler, (uint64_t)count, 128, workers, rbc_parallel_lane, &range, &failure);
+        status = xrt_sched_batch(scheduler, (uint64_t)count, workers, rbc_parallel_lane, &range, &failure);
     }
     rbc_parallel_release(&range);
     if (failure.kind) xrt_execution_rethrow_take(&failure);
@@ -2550,7 +2550,7 @@ static XrtManagedStatus rbc_parallel_reduce(const XrRbcModule *module, XrRbcStac
     XrtExecutionFailure failure = {0};
     if (status == XRT_MANAGED_OK) {
         const XrtBatchWordReduce request = {
-            .count=(uint64_t)count, .grain=128, .requested=workers, .initial=accumulator,
+            .count=(uint64_t)count, .requested=workers, .initial=accumulator,
             .lane=rbc_parallel_reduce_lane, .combine=rbc_parallel_combine, .context=&reduce
         };
         status = xrt_sched_reduce_word(scheduler, &request, &accumulator, &failure);

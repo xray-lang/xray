@@ -83,7 +83,7 @@ XRAY_API scalar xrt_native_parallel_reduce_##tag(int64_t start, int64_t count, i
     scalar (*combine)(uintptr_t, scalar, scalar), uintptr_t combine_environment, uint32_t source) { \
     native_reduce_check(body && combine, start, count, source); \
     XrtNativeReduce_##tag native = {start, {.range=body}, combine, body_environment, combine_environment}; \
-    const XrtBatchWordReduce request = {.count=(uint64_t)count, .grain=128, .requested=workers, \
+    const XrtBatchWordReduce request = {.count=(uint64_t)count, .requested=workers, \
         .initial=native_reduce_pack_##tag(initial), .lane=native_reduce_lane_##tag, \
         .combine=native_reduce_combine_##tag, .context=&native}; \
     return native_reduce_unpack_##tag(native_reduce_words(&request, source)); \

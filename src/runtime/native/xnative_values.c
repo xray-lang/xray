@@ -584,7 +584,7 @@ static XrtManagedStatus parallel_map_run(const void *context, unsigned char *out
     XrtExecutionFailure *failure) {
     const XrtParallelMapRequest *request = context;
     XrtParallelMapRun map = {request->start, request->callback, request->context, output};
-    return xrt_sched_batch(xrt_execution_tasks(), (uint64_t)request->count, 128, request->workers,
+    return xrt_sched_batch(xrt_execution_tasks(), (uint64_t)request->count, request->workers,
         parallel_map_lane, &map, failure);
 }
 

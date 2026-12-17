@@ -1,26 +1,37 @@
 import parallel
 import { ParallelError } from parallel
 
+// A free lane claims the next block, so a callback may see either lane's
+// state. Results check the state without carrying it, and the two callbacks
+// that wait for each other must hold different states.
 const entered = Atomic<i64>(0)
+const pairStates = Atomic<i64>(0)
 const visited = Atomic<i64>(0)
 
 nosuspend fn initialize(lane: i64) -> i64 {
     return lane + 10
 }
 
+nosuspend fn checked(state: i64, value: i64) -> i64 {
+    if (state == 10 || state == 11) { return value }
+    return value + 1000000
+}
+
 nosuspend fn mapState(state: i64, index: i64) -> i64 {
     if (index == -512 || index == 0) {
+        pairStates.add(state, Ordering.Relaxed)
         entered.add(1, Ordering.Relaxed)
         while (entered.load(Ordering.Relaxed) < 2) {}
     }
     visited.add(1, Ordering.Relaxed)
-    return state * 1000 + index
+    return checked(state, 10000 + index)
 }
 
 fn exercise() {
     const plan = try! parallel.Plan<i64>(parallel.Options(2), initialize)
     const mapped = try! plan.map(-512..512, mapState)
     print(entered.load(Ordering.Relaxed))
+    print(pairStates.load(Ordering.Relaxed))
     print(len(mapped))
     print(mapped[0])
     print(mapped[511])
@@ -34,8 +45,10 @@ fn exercise() {
     const snapshot = output
 
     entered.store(0, Ordering.Relaxed)
+    pairStates.store(0, Ordering.Relaxed)
     try! plan.mapInto(-512..512, ref output, mapState)
     print(entered.load(Ordering.Relaxed))
+    print(pairStates.load(Ordering.Relaxed))
     print(visited.load(Ordering.Relaxed))
     print(len(output))
     print(output[0])

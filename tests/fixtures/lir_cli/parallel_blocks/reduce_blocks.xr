@@ -1,0 +1,46 @@
+import parallel
+
+// The combine is not associative, so the result shows the grouping. The
+// logical blocks depend on the item count alone: min(N, 256) contiguous
+// blocks, the first N % blocks one item longer. Each block folds from its
+// first item, then the block results fold from the initial value in block
+// order. A serial model of that rule must give the same value on any
+// number of workers.
+fn mix(a: i64, b: i64) -> i64 { return (a * 31 + b) % 1000000007 }
+
+fn item(i: i64) -> i64 { return (i * 7919) % 104729 + 1 }
+
+fn model(n: i64, initial: i64) -> i64 {
+    var blocks = n
+    if (blocks > 256) { blocks = 256 }
+    const q = n / blocks
+    const r = n % blocks
+    var result = initial
+    var start: i64 = 0
+    for (b in 0..blocks) {
+        var size = q
+        if (b < r) { size = q + 1 }
+        var partial = item(start)
+        for (i in start + 1..start + size) { partial = mix(partial, item(i)) }
+        result = mix(result, partial)
+        start += size
+    }
+    return result
+}
+
+fn check(n: i64) -> bool {
+    const got = try! parallel.reduce(0..n, 5, (i) => item(i), (a, b) => mix(a, b))
+    return got == model(n, 5)
+}
+
+fn run() {
+    var ok = true
+    for (n in [1, 2, 16, 128, 129, 255, 256, 257, 512, 1000]) {
+        if (!check(n)) {
+            print(n)
+            ok = false
+        }
+    }
+    print(ok)
+}
+run()

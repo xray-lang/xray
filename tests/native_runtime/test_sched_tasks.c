@@ -45,39 +45,46 @@ static bool sched_settles(const XrtScheduler *s) {
 }
 static unsigned runs, drops;
 
+/* 17 items make 17 one-item blocks. A lane's first block waits until every
+ * lane has started one, which proves the lanes run on distinct threads at
+ * once; later blocks go to whichever lane claims them. */
 typedef struct BatchProbe {
-    atomic_uint arrived, nested;
-    uint64_t threads[4], begin[4], end[4];
+    atomic_uint arrived, nested, calls;
+    atomic_uint seen[17];
+    _Atomic(uint64_t) threads[4];
     uint32_t lanes;
     bool fail;
 } BatchProbe;
 
 static void batch_nested(void *context, uint32_t lane, uint64_t begin, uint64_t end) {
     BatchProbe *probe = context;
-    CHECK(lane < 2 && begin < end && end <= 4);
+    CHECK(lane < 2 && end == begin + 1 && end <= 4);
     atomic_fetch_add_explicit(&probe->nested, (unsigned)(end - begin), memory_order_relaxed);
 }
 
 static void batch_lanes(void *context, uint32_t lane, uint64_t begin, uint64_t end) {
     BatchProbe *probe = context;
-    CHECK(lane < probe->lanes);
-    probe->threads[lane] = xr_thread_current_id();
-    probe->begin[lane] = begin;
-    probe->end[lane] = end;
-    atomic_fetch_add_explicit(&probe->arrived, 1, memory_order_release);
-    const uint64_t start = xr_time_monotonic_ns();
-    while (atomic_load_explicit(&probe->arrived, memory_order_acquire) != probe->lanes) {
-        CHECK(xr_time_monotonic_ns() - start < UINT64_C(5000000000));
-        xr_thread_yield();
-    }
-    if (lane == 1 && probe->fail) {
-        XrtManagedFrame *frame = NULL;
-        CHECK(xrt_managed_frame_enter(xrt_native_managed_root(1), 1, &frame) == XRT_MANAGED_OK);
-        xrt_native_string_create(frame, 0, "failed lane", 11, 1);
-        xrt_arithmetic_panic(420, 1);
-    }
+    CHECK(lane < probe->lanes && end == begin + 1 && end <= 17);
+    CHECK(atomic_fetch_add_explicit(&probe->seen[begin], 1, memory_order_relaxed) == 0);
+    atomic_fetch_add_explicit(&probe->calls, 1, memory_order_relaxed);
+    uint64_t thread = 0;
+    const uint64_t current = xr_thread_current_id();
+    if (atomic_compare_exchange_strong(&probe->threads[lane], &thread, current)) {
+        atomic_fetch_add_explicit(&probe->arrived, 1, memory_order_release);
+        const uint64_t start = xr_time_monotonic_ns();
+        while (atomic_load_explicit(&probe->arrived, memory_order_acquire) != probe->lanes) {
+            CHECK(xr_time_monotonic_ns() - start < UINT64_C(5000000000));
+            xr_thread_yield();
+        }
+        if (lane == 1 && probe->fail) {
+            XrtManagedFrame *frame = NULL;
+            CHECK(xrt_managed_frame_enter(xrt_native_managed_root(1), 1, &frame) == XRT_MANAGED_OK);
+            xrt_native_string_create(frame, 0, "failed lane", 11, 1);
+            xrt_arithmetic_panic(420, 1);
+        }
+    } else CHECK(thread == current);
     XrtExecutionFailure failure = {0};
-    CHECK(xrt_sched_batch(xrt_execution_tasks(), 4, 1, 2, batch_nested, probe, &failure) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_batch(xrt_execution_tasks(), 4, 2, batch_nested, probe, &failure) == XRT_MANAGED_OK);
     CHECK(!failure.kind);
 }
 
@@ -91,22 +98,25 @@ static void parallel_batch(void *context) {
     for (unsigned fail = 0; fail < 2; ++fail) {
         BatchProbe probe = {.lanes=fail ? 2u : 4u,.fail=fail != 0};
         XrtExecutionFailure failure = {0};
-        CHECK(xrt_sched_batch(s, 17, 4, fail ? 2 : 0, batch_lanes, &probe, &failure) == XRT_MANAGED_OK);
-        CHECK(probe.threads[0] == caller && probe.begin[0] == 0 && probe.end[probe.lanes - 1] == 17);
-        CHECK(probe.end[0] == (fail ? 9u : 5u));
-        for (uint32_t lane = 1; lane < probe.lanes; ++lane) {
-            CHECK(probe.begin[lane] == probe.end[lane - 1]);
-            for (uint32_t earlier = 0; earlier < lane; ++earlier) CHECK(probe.threads[lane] != probe.threads[earlier]);
-        }
-        CHECK(atomic_load(&probe.nested) == (fail ? 4u : 16u));
+        CHECK(xrt_sched_batch(s, 17, fail ? 2 : 0, batch_lanes, &probe, &failure) == XRT_MANAGED_OK);
+        CHECK(atomic_load(&probe.threads[0]) == caller && atomic_load(&probe.arrived) == probe.lanes);
+        for (uint32_t lane = 1; lane < probe.lanes; ++lane)
+            for (uint32_t earlier = 0; earlier < lane; ++earlier)
+                CHECK(atomic_load(&probe.threads[lane]) != atomic_load(&probe.threads[earlier]));
+        const unsigned calls = atomic_load(&probe.calls);
         if (fail) {
             CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 420);
             xrt_execution_failure_drop(&failure);
-        } else CHECK(!failure.kind);
-        CHECK(xrt_sched_batch(s, 0, 1, 2, batch_nested, &probe, &failure) == XRT_MANAGED_OK);
-        CHECK(xrt_sched_batch(s, 4, 1, -1, batch_nested, &probe, &failure) == XRT_MANAGED_ARGUMENT);
-        CHECK(xrt_sched_batch(s, 4, 1, 1, batch_nested, &probe, &failure) == XRT_MANAGED_OK);
-        CHECK(!failure.kind && atomic_load(&probe.nested) == (fail ? 8u : 20u));
+            CHECK(calls >= probe.lanes && atomic_load(&probe.nested) == 4 * (calls - 1));
+        } else {
+            CHECK(!failure.kind && calls == 17 && atomic_load(&probe.nested) == 68);
+            for (uint32_t block = 0; block < 17; ++block) CHECK(atomic_load(&probe.seen[block]) == 1);
+        }
+        const unsigned nested = atomic_load(&probe.nested);
+        CHECK(xrt_sched_batch(s, 0, 2, batch_nested, &probe, &failure) == XRT_MANAGED_OK);
+        CHECK(xrt_sched_batch(s, 4, -1, batch_nested, &probe, &failure) == XRT_MANAGED_ARGUMENT);
+        CHECK(xrt_sched_batch(s, 4, 1, batch_nested, &probe, &failure) == XRT_MANAGED_OK);
+        CHECK(!failure.kind && atomic_load(&probe.nested) == nested + 4);
         CHECK(!xrt_sched_live(s) && !xrt_sched_suspensions(s) && !xrt_sched_frames_held(s));
     }
 }
@@ -211,15 +221,17 @@ static void string_map_lane(const XrtFunction *body, XrtManagedFrame *frame, Xrt
         if (probe->fail) {
             CHECK(xrt_managed_retain(slots[0]));
             probe->observed[index] = slots[0];
-            if (index == 1) xrt_arithmetic_panic(421, source);
+            if (index == 128) xrt_arithmetic_panic(421, source);
         }
         XrtManagedHeader *value = NULL;
         CHECK(xrt_managed_slot_take(frame, 0, &value) == XRT_MANAGED_OK);
         memcpy(output + (size_t)index * sizeof(value), &value, sizeof(value));
+        /* 256 items are 256 one-item blocks: the first block of each lane
+         * waits for the other, so both lanes have output before item 128. */
         if (index == begin) {
             atomic_fetch_add_explicit(&probe->arrived, 1, memory_order_release);
             uint64_t entered = xr_time_monotonic_ns();
-            while (atomic_load_explicit(&probe->arrived, memory_order_acquire) != 2) {
+            while (atomic_load_explicit(&probe->arrived, memory_order_acquire) < 2) {
                 CHECK(xr_time_monotonic_ns() - entered < UINT64_C(5000000000));
                 xr_thread_yield();
             }
@@ -279,18 +291,19 @@ static void parallel_map_string(void *context) {
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
 }
 
+/* 17 items reduce as 17 one-item blocks whose partials merge in block
+ * order, whichever lane computed them. */
 typedef struct ReductionProbe {
     atomic_uint lanes;
     uint64_t caller;
-    int64_t merged[4];
+    int64_t merged[17];
     uint32_t merge_count;
     bool rendezvous, fail_lane, fail_merge;
 } ReductionProbe;
 
 static int64_t reduction_lane(void *context, uint32_t lane, uint64_t begin, uint64_t end) {
     ReductionProbe *probe = context;
-    const uint64_t boundaries[] = {0, 5, 9, 13, 17};
-    CHECK(lane < 4 && begin == boundaries[lane] && end == boundaries[lane + 1]);
+    CHECK(lane < 4 && end == begin + 1 && end <= 17);
     atomic_fetch_add_explicit(&probe->lanes, 1, memory_order_release);
     if (probe->rendezvous) {
         const uint64_t start = xr_time_monotonic_ns();
@@ -311,7 +324,7 @@ static int64_t reduction_lane(void *context, uint32_t lane, uint64_t begin, uint
 static int64_t reduction_combine(void *context, int64_t left, int64_t right) {
     ReductionProbe *probe = context;
     CHECK(xr_thread_current_id() == probe->caller);
-    CHECK(probe->merge_count < 4);
+    CHECK(probe->merge_count < 17);
     probe->merged[probe->merge_count++] = right;
     if (probe->fail_merge) {
         XrtManagedFrame *frame = NULL;
@@ -344,15 +357,15 @@ static void parallel_reduce(void *context) {
     for (unsigned attempt = 0; attempt < 3; ++attempt) {
         ReductionProbe probe = {.caller=caller, .rendezvous=attempt==0,
             .fail_lane=attempt==1, .fail_merge=attempt==2};
-        const XrtBatchWordReduce request = {.count=17, .grain=4, .requested=0, .initial=103,
+        const XrtBatchWordReduce request = {.count=17, .requested=0, .initial=103,
             .lane=reduction_lane, .combine=reduction_combine, .context=&probe};
         XrtExecutionFailure failure = {0};
         int64_t result = -1;
         CHECK(xrt_sched_reduce_word(scheduler, &request, &result, &failure) == XRT_MANAGED_OK);
         if (!attempt) {
-            CHECK(!failure.kind && result == 134);
-            CHECK(atomic_load(&probe.lanes) == 4 && probe.merge_count == 4);
-            CHECK(probe.merged[0] == 1 && probe.merged[1] == 6 && probe.merged[2] == 10 && probe.merged[3] == 14);
+            CHECK(!failure.kind && result == 103 + 17 * 18 / 2);
+            CHECK(atomic_load(&probe.lanes) == 17 && probe.merge_count == 17);
+            for (uint32_t block = 0; block < 17; ++block) CHECK(probe.merged[block] == (int64_t)block + 1);
         } else {
             CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 420 + attempt);
             CHECK(result == -1 && probe.merge_count == attempt - 1);
@@ -362,7 +375,7 @@ static void parallel_reduce(void *context) {
     }
 
     ReductionProbe untouched = {.caller=caller};
-    XrtBatchWordReduce empty = {.grain=4, .requested=4, .initial=103,
+    XrtBatchWordReduce empty = {.requested=4, .initial=103,
         .lane=reduction_lane, .combine=reduction_combine, .context=&untouched};
     XrtExecutionFailure failure = {0};
     int64_t result = -1;
@@ -388,6 +401,7 @@ static void parallel_reduce(void *context) {
 
 typedef struct MapIntoProbe {
     atomic_uint arrived;
+    atomic_bool retained;
     const XrtArrayBacking *array;
     const unsigned char *expected_output;
     size_t original_length;
@@ -399,7 +413,8 @@ static void map_into_lane(void *context, uint32_t lane, int64_t start,
     MapIntoProbe *probe = context;
     CHECK(probe->array && probe->array->length == probe->original_length);
     if (probe->expected_output) CHECK(output == probe->expected_output);
-    if (probe->retain_alias && !lane)
+    bool retained = false;
+    if (probe->retain_alias && atomic_compare_exchange_strong(&probe->retained, &retained, true))
         CHECK(xrt_managed_retain((XrtManagedHeader *)&probe->array->managed));
     atomic_fetch_add_explicit(&probe->arrived, 1, memory_order_release);
     if (probe->rendezvous) {
@@ -442,7 +457,7 @@ static void test_map_into_unique(XrtManagedFrame *frame, const XrtBackingTypes *
     CHECK(xrt_parallel_map_into_scalar(binding, frame, 1, types, XRT_BACKING_ARRAY_I64, &request, &failure) == XRT_MANAGED_OK);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
     CHECK(!failure.kind && xrt_billing_owner_stats(billing).allocations == allocated);
-    CHECK(atomic_load(&probe->arrived) == 2 && map_into_slot(frame, 0) == original);
+    CHECK(atomic_load(&probe->arrived) == 256 && map_into_slot(frame, 0) == original);
     CHECK(original->length == 1024 && original->capacity == 1026 && !map_into_slot(frame, 1));
     for (size_t i = 0; i < original->length; ++i) CHECK(map_into_at(original, i) == 40 + (int64_t)i);
     probe->expected_output = NULL;
@@ -521,7 +536,7 @@ static void parallel_map_into(void *context) {
     CHECK(xrt_native_values_backings(values, &types) == XRT_MANAGED_OK);
     BatchProbe warm = {.lanes=2};
     XrtExecutionFailure warm_failure = {0};
-    CHECK(xrt_sched_batch(scheduler, 17, 4, 2, batch_lanes, &warm, &warm_failure) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_batch(scheduler, 17, 2, batch_lanes, &warm, &warm_failure) == XRT_MANAGED_OK);
     CHECK(!warm_failure.kind && atomic_load(&warm.arrived) == 2);
 
     XrtManagedRoot *root = xrt_native_managed_root(1);

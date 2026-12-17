@@ -334,25 +334,35 @@ static inline XrtScheduler *xrt_execution_tasks(void) {
     return xrt_bound_tasks;
 }
 XR_FUNC XrtTaskResult xrt_task_failure_result(const struct XrtExecutionFailure *);
+/* A batch splits count items into XRT_BATCH_BLOCKS contiguous logical
+ * blocks, or count blocks when fewer; the first count % blocks blocks hold
+ * one item more. The blocks depend on count alone, never on the workers,
+ * load or completion order. */
+#define XRT_BATCH_BLOCKS 256u
+/* One call covers one block, [begin, end). lane names the executor running
+ * it: the caller is lane 0, and no two threads run one lane at once, so a
+ * lane may own private state; it says nothing about which blocks it gets. */
 typedef void (*XrtBatchLane)(void *context, uint32_t lane, uint64_t begin, uint64_t end);
 /* The caller owns context until every dispatched lane retires. A callback
  * may enter a nested batch and neither suspends nor retains the context.
- * The scheduler bounds the lane count by its quota and ceil(count/grain).
- * A zero request selects the available quota. A lane failure is transferred
- * into the empty failure slot after joining, independently of status. */
-XR_FUNC XrtManagedStatus xrt_sched_batch(XrtScheduler *, uint64_t count, uint64_t grain,
+ * The scheduler bounds the lane count by its quota and the block count, and
+ * idle lanes claim the next unstarted block. A zero request selects the
+ * available quota. A failure stops further claims; it is transferred into
+ * the empty failure slot after joining, independently of status. */
+XR_FUNC XrtManagedStatus xrt_sched_batch(XrtScheduler *, uint64_t count,
     int64_t requested, XrtBatchLane, void *context, struct XrtExecutionFailure *failure);
 /* The scheduler transports partial object representations without doing
  * arithmetic. The backend adapters supply the admitted scalar semantics. */
 typedef struct XrtBatchWordReduce {
-    uint64_t count, grain;
+    uint64_t count;
     int64_t requested, initial;
     int64_t (*lane)(void *context, uint32_t lane, uint64_t begin, uint64_t end);
     int64_t (*combine)(void *context, int64_t left, int64_t right);
     void *context;
 } XrtBatchWordReduce;
-/* Each nonempty lane returns its own partial. The caller combines them in
- * lane order, starting with initial, and publishes result after both succeed. */
+/* Each block returns its own partial, folded left to right inside it. The
+ * caller combines them in block order, starting with initial, and publishes
+ * result after both succeed, so the result never depends on the workers. */
 XR_FUNC XrtManagedStatus xrt_sched_reduce_word(XrtScheduler *, const XrtBatchWordReduce *,
     int64_t *result, struct XrtExecutionFailure *failure);
 typedef void (*XrtPlanI64Lane)(void *context, uint32_t lane, int64_t state, uint64_t begin, uint64_t end);

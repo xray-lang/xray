@@ -131,7 +131,7 @@ static void plan_batch_lane(void *context, uint32_t lane, uint64_t begin, uint64
 static XrtManagedStatus plan_for_each(XrtScheduler *scheduler, XrtPlanI64Run *run, int64_t workers,
     void *context, XrtExecutionFailure *failure) {
     (void)context;
-    return xrt_sched_batch(scheduler, (uint64_t)run->request->count, 128, workers,
+    return xrt_sched_batch(scheduler, (uint64_t)run->request->count, workers,
         plan_batch_lane, run, failure);
 }
 
@@ -162,7 +162,7 @@ static XrtManagedStatus plan_reduce(XrtScheduler *scheduler, XrtPlanI64Run *plan
     void *context, XrtExecutionFailure *failure) {
     XrtPlanReduceRun *run = context;
     run->plan = plan;
-    const XrtBatchWordReduce batch = {.count=(uint64_t)plan->request->count, .grain=128,
+    const XrtBatchWordReduce batch = {.count=(uint64_t)plan->request->count,
         .requested=workers, .initial=run->request->initial, .lane=plan_reduce_lane,
         .combine=plan_reduce_combine, .context=run};
     return xrt_sched_reduce_word(scheduler, &batch, &run->result, failure);
