@@ -163,6 +163,8 @@ struct XrLirModule {
     XrLirFunctionData *functions;
     uint32_t function_count, function_capacity;
     XrLirDeclarationIndex function_names;
+    /* Small tables use these slots without retaining a pointer into this module. */
+    uint32_t inline_function_names[32];
     XrLirIntrinsic *intrinsics;
     uint32_t intrinsic_count;
     XrLirArrayIntrinsic *array_intrinsics;
@@ -797,6 +799,7 @@ XR_FUNC XrLirStatus xr_lir_internal_ownership_collect(const XrLirOwnershipReques
 XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *, uint32_t function,
                                                       const XrLirInstructionView *,
                                                       XrLirDiagnostic *);
+XR_FUNC bool xr_lir_internal_name_bytes_equal(const char *, const char *, size_t);
 XR_FUNC XrLirStatus xr_lir_internal_error(XrLirDiagnostic *, const char *message, uint32_t function,
                                           uint32_t block, uint32_t instruction,
                                           const XrLirSource *);

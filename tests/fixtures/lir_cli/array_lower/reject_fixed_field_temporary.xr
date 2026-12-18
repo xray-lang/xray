@@ -1,0 +1,3 @@
+struct Row { items: [u8; 2] }
+fn make() -> Row { return Row{items: [1, 2]} }
+make().items[0] = 7

@@ -54,11 +54,9 @@ static bool source_interface_reference(SourceContext *ctx, const XrTypeRef *ref,
             existing->range.end_column == range.end_column && existing->declaration == binding &&
             existing->target == target && existing->access == XR_XIR_SOURCE_TYPE_USE) return true;
     }
-    XrXirSourceReference *records = source_query_append(ctx, ctx->query.references,
-        &ctx->query.reference_count, &ctx->reference_capacity, sizeof(*records));
-    if (!records) return false;
-    ctx->query.references = records;
-    records[ctx->query.reference_count - 1] = (XrXirSourceReference) {range, binding, target, XR_XIR_SOURCE_TYPE_USE};
+    XrXirSourceReference *record = source_query_reference_slot(ctx);
+    if (!record) return false;
+    *record = (XrXirSourceReference) {range, binding, target, XR_XIR_SOURCE_TYPE_USE};
     return source_query_syntax_reference(ctx, range);
 }
 static bool source_interface_application(SourceContext *ctx, AstNode *node,

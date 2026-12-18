@@ -1,0 +1,5 @@
+fn make() -> Array<u8> {
+    const Array = 42
+    return Array.withCapacity(4)
+}
+print(len(make()))

@@ -1,0 +1,7 @@
+fn copyWindow() {
+    var values = Array<u64>([0, 1, 2])
+    var part: MutSlice<u64> = values[:]
+    const saved = copy part[:2]
+    print(saved)
+}
+copyWindow()

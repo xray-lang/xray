@@ -367,7 +367,9 @@ static void callable_lower_failures(void) {
         "fn make(seed:i64)->fn(i64)->i64{var callback=fn(n:i64)->i64{if(n==0){return seed}\n"
         "return callback(n-1)+1}\nreturn callback}\nconst answer=make(40)\nprint(answer(2))\n",
         "fn unit(){}\nfn make()->fn()->i64{const marker=unit()\n"
-        "var callback=fn()->i64{return 42}\nreturn callback}\nconst answer=make()\nprint(answer())\n"};
+        "var callback=fn()->i64{return 42}\nreturn callback}\nconst answer=make()\nprint(answer())\n",
+        "fn render(seed:string){var label=seed+\"a\"\nvar read=()=>label+\"!\"\n"
+        "const again=read\nprint(read())\nlabel=seed+\"b\"\nprint(again())}\nrender(\"x\")\n"};
     for (size_t program = 0; program < sizeof(programs) / sizeof(programs[0]); ++program) {
         SourceFixture fixture = source_fixture(programs[program]);
         attempts = 0; fail_at = SIZE_MAX; OK(run(&fixture));
@@ -381,6 +383,21 @@ static void callable_lower_failures(void) {
         fail_at = SIZE_MAX; OK(run(&fixture)); source_fixture_free(&fixture);
         printf("Callable Lower: %zu allocation failures preserve empty output\n", total);
     }
+}
+
+static void string_capture_plan_failures(void) {
+    /* Two immutable bindings share one use plan without owning a closure scope. */
+    all_workspace_failures("fn exercise(seed:string){var value=seed\nvar other=seed+\"2\"\n"
+        "const read=()=>value+\"!\"\nconst next=()=>other+\"?\"\n"
+        "print(read())\nvalue+=\"3\"\nprint(next())\nother+=\"4\"\nprint(read())\nprint(next())}\nexercise(\"a\")\n");
+    CHECK(observed_callable_scopes == 0);
+
+    /* A proven first capture does not establish read-only access for the next one. */
+    SourceFixture mixed = source_fixture("fn exercise(seed:string){var value=seed\n"
+        "const read=()=>value+\"!\"\nprint(read())\n"
+        "const update=fn()->string{value+=\".\"\nreturn value}\nprint(update())}\nexercise(\"a\")\n");
+    CHECK(run(&mixed) == XR_LIR_UNSUPPORTED);
+    source_fixture_free(&mixed);
 }
 
 static void range_lower_failures(void) {
@@ -475,6 +492,7 @@ int main(void) {
     tuple_lower_failures();
     range_lower_failures();
     callable_lower_failures();
+    string_capture_plan_failures();
     nullable_lower_failures();
     unused_fixed_type_allocations();
     fixed_byte_failures();

@@ -1,0 +1,8 @@
+enum Node { Leaf, Branch { children: Array<Node> } }
+class Tree {
+    root: Node
+    init(node: Node) { this.root = node }
+}
+
+const tree = Tree(Node.Leaf)
+tree.root = Node.Branch { children: [Node.Leaf] }

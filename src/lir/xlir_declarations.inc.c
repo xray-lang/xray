@@ -37,14 +37,16 @@ static uint32_t lir_declaration_slot(const XrLirModule *m, const XrLirDeclaratio
     while (index->slots[slot]) {
         LirDeclarationKey found = lir_declaration_key(m, index->slots[slot], key.record != NULL);
         if (key.record ? lir_record_declaration_equal(found.record, key.record) :
-                found.length == key.length && lir_name_bytes_equal(found.name, key.name, key.length))
+                found.length == key.length && xr_lir_internal_name_bytes_equal(found.name, key.name, key.length))
             break;
         slot = (slot + 1) & mask;
     }
     return slot;
 }
 
-/* Reserve only for a new declaration. Repeated lookups do not allocate. */
+/* Prepare a private copy of the index descriptor. The caller owns a new
+ * slot array until the declaration can be published. Repeated lookups
+ * leave the existing table untouched and do not allocate. */
 static bool lir_declaration_prepare(XrLirModule *m, XrLirDeclarationIndex *index,
                                     LirDeclarationKey key, uint32_t *slot) {
     if (index->capacity) {
@@ -67,11 +69,15 @@ static bool lir_declaration_prepare(XrLirModule *m, XrLirDeclarationIndex *index
         while (slots[to]) to = (to + 1) & mask;
         slots[to] = ordinal;
     }
-    xr_free(index->slots);
     index->slots = slots;
     index->capacity = (uint32_t)next;
     *slot = lir_declaration_slot(m, index, key);
     return true;
+}
+
+static void lir_declaration_install(XrLirDeclarationIndex *index, XrLirDeclarationIndex prepared) {
+    if (index->slots != prepared.slots) xr_free(index->slots);
+    *index = prepared;
 }
 
 static void lir_declaration_publish(XrLirDeclarationIndex *index, uint32_t slot, uint32_t ordinal) {

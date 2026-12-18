@@ -162,27 +162,28 @@ typedef struct SourceExpressionPlan {
     SourceExpectedType expected;
     SourceExpectedType task_element_context;
     SourceExpectedType collection_expected;
-    bool collection_element;
     SourceBlockReference entry, exit;
     SourceTermState state;
-    bool type_ready, conversion_ready, statement_match;
+    bool type_ready, conversion_ready, statement_match, collection_element;
     XrXirType ground_type;
     XrHirConversion conversion;
+    /* One checked read owns the automatic-layer claims. They are never a
+     * property of a runtime value and never cross calls, conversions or phi. */
+    XrXirType read_declared, read_member;
+    uint32_t read_prefix, read_claims, present_prefix;
+    SourceName *read_binding;
+    uint64_t read_epoch;
     SourceInteger integer;
     SourceDecimal decimal;
     XrHirLiteral numeric;
     SourceValue value;
-    /* One checked read owns the automatic-layer claims. They are never a
-     * property of a runtime value and never cross calls, conversions or phi. */
-    SourceName *read_binding;
-    XrXirType read_declared, read_member;
-    uint32_t read_prefix, read_claims, present_prefix;
-    uint64_t read_epoch;
     SourceConditionFlow *condition_flow,*planning_flow;
 } SourceExpressionPlan;
 typedef struct SourceExpressionStorage {
     struct SourceExpressionStorage *next;
     uint32_t count;
+    bool binary_started;
+    XrHirBinary *binary_spare;
     SourceExpressionPlan expressions[32];
 } SourceExpressionStorage;
 typedef struct SourceRootValue { uint8_t kind; XrXirType declared; uint32_t peer; } SourceRootValue;
@@ -239,7 +240,17 @@ typedef struct SourceHirProjection {
     uint32_t value,recipe,block,formal,argument;
     XrXirType type;
     bool instruction,has_value,defaulted;
+    /* Free slots following this record in its fixed recipe allocation.
+     * Restoring a saved list head also restores its allocation cursor. */
+    uint8_t spare;
 } SourceHirProjection;
+_Static_assert(_Alignof(SourceMemory)>=_Alignof(SourceRecipeStorage) &&
+    _Alignof(SourceRecipeStorage)>=_Alignof(SourceHirProjection) &&
+    sizeof(SourceRecipeStorage)%_Alignof(SourceHirProjection)==0,
+    "recipe storage must align typed projection records");
+_Static_assert(_Alignof(SourceRecipeStorage)>=_Alignof(SourceExpressionStorage) &&
+    _Alignof(SourceRecipeStorage)>=_Alignof(XrHirBinary),
+    "recipe storage must align expression blocks and binary records");
 typedef struct SourceLexicalEvent {
     struct SourceLexicalEvent *next;
     XirLexicalEvent event;
@@ -247,8 +258,9 @@ typedef struct SourceLexicalEvent {
 } SourceLexicalEvent;
 
 typedef struct SourceLexicalTemporary {
-    struct SourceLexicalTemporary *parent;
-    uint32_t statement;
+    /* Each enclosing emitter saves its own pair across nested expression
+     * emission. Recipes and events only observe the current pair. */
+    uint32_t statement, parent_statement;
 } SourceLexicalTemporary;
 typedef struct SourceFunction {
     XrXirLiteral *call_parameter_names;
@@ -258,10 +270,12 @@ typedef struct SourceFunction {
     XrHirBodyScope typed_scope;
     SourceHirProjection *typed_projections;
     SourceLexicalEvent *lexical_events;
-    SourceLexicalTemporary *lexical_temporary;
+    SourceLexicalTemporary lexical_temporary;
     XirLexicalFunction lexical;
     SourceLexicalInstruction *lexical_instructions;
     bool lexical_unresolved, lexical_required;
+    /* Unused slots following lexical_events. A body snapshot restores both. */
+    uint8_t lexical_spare;
     AstNode *node, *type_owner;
     const AstNode *no_closure_writes; /* Exact body proved free of closure writes by N-11.4. */
     bool checked_library;
@@ -357,7 +371,7 @@ typedef struct SourceTypeScope {
 } SourceTypeScope;
 typedef struct SourceRootFlow SourceRootFlow;
 typedef struct SourceRootQuery {
-    struct SourceRootQuery *next;
+    struct SourceRootQuery *next, *pending;
     uint32_t function, value, record;
     bool expression, cell;
 } SourceRootQuery;
@@ -601,7 +615,7 @@ static void *source_scratch(SourceContext *ctx, size_t count, size_t size, bool 
     if (status != XR_XIR_OK) source_fail(ctx, NULL, status, "source temporary allocation failed");
     return memory;
 }
-static void *source_query_append(SourceContext *ctx, const void *array, uint32_t *count,
+static void *source_array_append(SourceContext *ctx, const void *array, uint32_t *count,
     uint32_t *capacity, size_t size) {
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return NULL;
     if (*count == *capacity) {
@@ -610,11 +624,46 @@ static void *source_query_append(SourceContext *ctx, const void *array, uint32_t
         void *grown = source_alloc(ctx, next, size);
         if (!grown) return NULL;
         if (!source_copy_bytes(ctx, NULL, grown, array, (size_t) *count * size)) return NULL;
-        source_retire_array(ctx,array);
         array = grown; *capacity = next;
     }
     ++*count;
     return (void *) array;
+}
+static void *source_query_append(SourceContext *ctx, const void *array, uint32_t *count,
+    uint32_t *capacity, size_t size) {
+    void *grown = source_array_append(ctx, array, count, capacity, size);
+    if (grown && grown != array) source_retire_array(ctx,array);
+    return grown;
+}
+/* Expression refinement and call observations retain indices. No producer
+ * borrows an expression, reference or selection across another append to
+ * that table. Snapshots copy the final rows after construction. */
+static XrXirSourceExpression *source_query_expression_slot(SourceContext *ctx) {
+    const XrXirSourceExpression *old = ctx->query.expressions;
+    XrXirSourceExpression *records = source_array_append(ctx, old, &ctx->query.expression_count,
+        &ctx->expression_capacity, sizeof(*records));
+    if (!records) return NULL;
+    ctx->query.expressions = records;
+    if (old && old != records) source_release_private((void *)old);
+    return &records[ctx->query.expression_count - 1];
+}
+static XrXirSourceReference *source_query_reference_slot(SourceContext *ctx) {
+    const XrXirSourceReference *old = ctx->query.references;
+    XrXirSourceReference *records = source_array_append(ctx, old, &ctx->query.reference_count,
+        &ctx->reference_capacity, sizeof(*records));
+    if (!records) return NULL;
+    ctx->query.references = records;
+    if (old && old != records) source_release_private((void *)old);
+    return &records[ctx->query.reference_count - 1];
+}
+static XrXirSourceRange *source_query_selection_slot(SourceContext *ctx) {
+    const XrXirSourceRange *old = ctx->syntax.references;
+    XrXirSourceRange *records = source_array_append(ctx, old, &ctx->syntax.reference_count,
+        &ctx->syntax_reference_capacity, sizeof(*records));
+    if (!records) return NULL;
+    ctx->syntax.references = records;
+    if (old && old != records) source_release_private((void *)old);
+    return &records[ctx->syntax.reference_count - 1];
 }
 static XrXirSourceRange source_query_range(SourceContext *ctx, AstNode *node, const char *name) {
     XrXirSourceRange range = {ctx->module, 0, 0, 0, 0};
@@ -652,12 +701,34 @@ static bool source_query_declare(SourceContext *ctx, SourceName *symbol,
     return true;
 }
 static bool source_root_type(SourceContext *ctx, XrXirType type);
+/* Keep refinement order independent of nested body completion and speculative
+ * body snapshots. Allocate the index on the first callable observation.
+ * No pointer to an index slot survives growth of the declaration inventory. */
 static bool source_root_query_record(SourceContext *ctx, uint32_t value, uint32_t record,
     bool expression, bool cell) {
     if (value == UINT32_MAX) return true;
+    if (ctx->function >= ctx->function_count || ctx->function_count > ctx->function_capacity)
+        return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"source query function is invalid");
+    if (ctx->function >= ctx->pending_root_capacity) {
+        if (!source_request_poll(ctx,NULL)) return false;
+        SourceRootQuery **heads = source_alloc(ctx,ctx->function_capacity,sizeof(*heads));
+        if (!heads) return false;
+        if (ctx->pending_root_queries) {
+            if (!source_copy_bytes(ctx,NULL,heads,ctx->pending_root_queries,
+                    (size_t)ctx->pending_root_capacity*sizeof(*heads))) {
+                source_release_private(heads);
+                return false;
+            }
+            source_release_private(ctx->pending_root_queries);
+        }
+        ctx->pending_root_queries = heads;
+        ctx->pending_root_capacity = ctx->function_capacity;
+    }
     SourceRootQuery *binding = source_alloc(ctx,1,sizeof(*binding));
     if (!binding) return false;
-    *binding = (SourceRootQuery){ctx->root_queries,ctx->function,value,record,expression,cell};
+    *binding = (SourceRootQuery){ctx->root_queries,ctx->pending_root_queries[ctx->function],
+        ctx->function,value,record,expression,cell};
+    ctx->pending_root_queries[ctx->function] = binding;
     ctx->root_queries = binding; return true;
 }
 static void source_query_binding_type(SourceContext *ctx, SourceName *symbol) {
@@ -669,12 +740,11 @@ static void source_query_binding_type(SourceContext *ctx, SourceName *symbol) {
 static bool source_query_reference(SourceContext *ctx, AstNode *node, SourceName *binding,
     SourceName *target, XrXirSourceAccess access) {
     if (!binding || !target || !binding->declaration || !target->declaration) return true;
-    XrXirSourceReference *records = source_query_append(ctx, ctx->query.references,
-        &ctx->query.reference_count, &ctx->reference_capacity, sizeof(*records));
-    if (!records) return false;
-    ctx->query.references = records;
-    XrXirSourceReference *record = &records[ctx->query.reference_count - 1];
+    /* Name scanning may poll the request. Resolve the reserved row afterwards. */
+    if (!source_query_reference_slot(ctx)) return false;
+    uint32_t reference=ctx->query.reference_count-1;
     XrXirSourceRange selection=source_query_token_range(ctx,node);
+    XrXirSourceReference *record=(XrXirSourceReference *)&ctx->query.references[reference];
     /* Variable leaves carry a start token but need no parser-owned end span. */
     *record = (XrXirSourceReference) {node && node->type==AST_VARIABLE ? selection : source_query_range(ctx,node,NULL),
         binding->declaration,target->declaration,access};
@@ -687,11 +757,8 @@ static bool source_query_module_qualifier(SourceContext *ctx,AstNode *node,Sourc
         source_query_reference(ctx,qualifier,binding,binding,XR_XIR_SOURCE_READ);
 }
 static bool source_query_expression(SourceContext *ctx, AstNode *node, XrXirType type) {
-    XrXirSourceExpression *records = source_query_append(ctx, ctx->query.expressions,
-        &ctx->query.expression_count, &ctx->expression_capacity, sizeof(*records));
-    if (!records) return false;
-    ctx->query.expressions = records;
-    XrXirSourceExpression *record = &records[ctx->query.expression_count - 1];
+    XrXirSourceExpression *record = source_query_expression_slot(ctx);
+    if (!record) return false;
     *record = (XrXirSourceExpression) {node->node_id, source_query_range(ctx, node, NULL), source_query_type(ctx, type)};
     return true;
 }
@@ -1092,9 +1159,7 @@ static bool source_recipe_append(SourceContext *ctx, XrXirInstruction op, Source
         ctx->debug_function == ctx->function ? ctx->debug_point
                                              : (XrXirSourceDebugPoint) {.flags = 0},
         lexical_scope.index,
-        body->lexical_temporary ? body->lexical_temporary->statement : 0,
-        body->lexical_temporary && body->lexical_temporary->parent ?
-            body->lexical_temporary->parent->statement : 0};
+        body->lexical_temporary.statement, body->lexical_temporary.parent_statement};
     body->recipes[body->count].debug.environment=environment;
     if (ctx->debug_function==ctx->function && ctx->debug_entry && (op.op!=XR_XIR_JUMP || ctx->debug_jump_entry)) {
         body->recipes[body->count].debug.flags=XR_XIR_SOURCE_DEBUG_ENTRY;
@@ -1431,6 +1496,7 @@ static bool source_range_length(SourceContext *ctx,AstNode *node,SourceValue rec
 static bool source_range_index(SourceContext *ctx,AstNode *node,SourceValue receiver,AstNode *index,SourceValue *value);
 static bool source_mem_length(SourceContext *ctx,AstNode *node,SourceValue receiver,SourceValue *value);
 static bool source_scalar_text(SourceContext *, AstNode *, SourceValue, XrHirCastRole, SourceValue *);
+static bool source_copy_result_type(SourceContext *, XrXirType, XrXirType *);
 static bool source_interface_array(SourceContext *,AstNode *,const XrHirArrayInterface *,SourceValue *,XrHirCollectionEntry *);
 static bool source_interface_call(SourceContext *,AstNode *,SourceValue,const XrHirInterfaceView *,SourceValue *);
 #include "xxir_source_array.inc.c"
@@ -2282,8 +2348,9 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
         XrXirType decimal = source_decimal_static_receiver(ctx, member);
         if (decimal != XR_XIR_UNIT)
             return source_decimal_static_call(ctx, node, decimal, value);
-        if (source_array_static_receiver(ctx, member->object))
-            return source_array_static_call(ctx, node, value);
+        if (source_array_static_receiver(ctx, member->object) ||
+            source_array_contextual_receiver(ctx, member->object, result_context))
+            return source_array_static_call(ctx, node, result_context.type, value);
         SourceName *base = member->object->type == AST_VARIABLE ?
             visible_name(ctx, member->object->as.variable.name) : NULL;
         if (!base && member->object->type == AST_VARIABLE && source_text_same(ctx, NULL, member->object->as.variable.name, "Coro") &&
@@ -2645,6 +2712,13 @@ static bool source_scalar_text(SourceContext *ctx,AstNode *node,SourceValue inpu
     }
     if (input.type!=XR_XIR_UNIT && input.type!=XR_XIR_STRING && input.type!=XR_XIR_BOOL && input.type!=XR_XIR_RUNE &&
         !xr_xir_type_is_number(input.type)) {
+        /* Display reads an evaluated shared view. Only the owned snapshot
+         * reaches the formatter. Its loan still ends at the original last use. */
+        XrXirType owned;
+        if (!source_copy_result_type(ctx,input.type,&owned)) return false;
+        if (owned!=input.type &&
+            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_VIEW_COPY,owned,{input.id},{0},0,{0}},&input))
+            return false;
         XrXirStatus status=xir_display_type(&ctx->compile,&ctx->types,input.type,ctx->request);
         if (status!=XR_XIR_OK) {
             /* A context key is an identity, not its value; name the read the author meant. */
@@ -3331,11 +3405,13 @@ static bool scoped_statement(SourceContext *ctx, AstNode *node) {
 static bool source_if(SourceContext *ctx, AstNode *node) {
     SourceValue condition;
     SourceExpressionPlan *condition_plan=source_plan_collect(ctx,node->as.if_stmt.condition,(SourceExpectedType){0});
-    if (!condition_plan || !source_lexical_temporary(ctx,node->as.if_stmt.condition,true) ||
+    if (!condition_plan) return false;
+    SourceLexicalTemporary enclosing=ctx->bodies[ctx->function].lexical_temporary;
+    if (!source_lexical_temporary(ctx,node->as.if_stmt.condition,enclosing,true) ||
         !source_plan_complete(ctx,condition_plan,&condition)) return false;
     XrHirBoolean typed;
     if (!source_boolean_check(ctx,node,XR_HIR_BOOLEAN_IF,&condition,&typed) ||
-        !source_lexical_temporary(ctx,node->as.if_stmt.condition,false)) return false;
+        !source_lexical_temporary(ctx,node->as.if_stmt.condition,enclosing,false)) return false;
     SourceFunction *body = &ctx->bodies[ctx->function];
     if (!body->block_count && !begin_block(ctx)) return false;
     uint32_t branch = body->count, yes = body->block_count;
@@ -3391,11 +3467,12 @@ static bool source_increment(SourceContext *ctx, AstNode *node) {
 static bool source_step(SourceContext *ctx, AstNode *node) {
     if (!node) return true;
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-    if (!source_lexical_temporary(ctx,node,true)) return false;
+    SourceLexicalTemporary enclosing=ctx->bodies[ctx->function].lexical_temporary;
+    if (!source_lexical_temporary(ctx,node,enclosing,true)) return false;
     SourceValue ignored;
     bool ok=node->type == AST_INC || node->type == AST_DEC ?
         source_increment(ctx,node) : expression(ctx,node,&ignored);
-    return ok && source_lexical_temporary(ctx,node,false);
+    return ok && source_lexical_temporary(ctx,node,enclosing,false);
 }
 static bool check_dead_step(SourceContext *ctx, AstNode *node) {
     if (!node) return true;
@@ -3465,15 +3542,18 @@ static bool source_loop(SourceContext *ctx, AstNode *node, AstNode *condition_no
     uint32_t condition_block = body->block_count;
     if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_JUMP, XR_XIR_UNIT, {0}, {condition_block, 0}, 0, {0}}, NULL) || !begin_block(ctx)) return false;
     SourceValue condition;SourceExpressionPlan *condition_plan=NULL;
+    SourceLexicalTemporary enclosing={0};
     if (condition_node) {
         condition_plan=source_plan_collect(ctx,condition_node,(SourceExpectedType){0});
-        if (!condition_plan || !source_lexical_temporary(ctx,condition_node,true) ||
+        if (!condition_plan) return false;
+        enclosing=body->lexical_temporary;
+        if (!source_lexical_temporary(ctx,condition_node,enclosing,true) ||
             !source_plan_complete(ctx,condition_plan,&condition)) return false;
     }
     else if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CONST_BOOL, XR_XIR_BOOL, {0}, {0}, 1, {0}}, &condition)) return false;
     XrHirBoolean typed;
     if (!source_boolean_check(ctx,node,XR_HIR_BOOLEAN_LOOP,&condition,&typed)) return false;
-    if (condition_node && !source_lexical_temporary(ctx,condition_node,false)) return false;
+    if (condition_node && !source_lexical_temporary(ctx,condition_node,enclosing,false)) return false;
     uint32_t branch = body->count, entry = body->block_count;
     if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_BRANCH, XR_XIR_UNIT, {condition.id, 0}, {entry, 0}, 0, {0}}, NULL) || !begin_block(ctx) ||
         (condition_plan && !source_condition_enter(ctx,condition_plan,true))) return false;

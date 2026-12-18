@@ -88,7 +88,92 @@ static void storage_workspace_invalid_headers(void) {
     }
 }
 
+static void storage_origin_prior(const EffectCheckOrigins *origins, EffectMark retained) {
+    effect_mark_check(retained);
+    CHECK(origins->nodes == 6 && origins->count == 3 && origins->offsets[1] == 3);
+    CHECK(origins->heads[0] == UINT32_MAX && origins->heads[1] == UINT32_MAX && origins->heads[2] == 1);
+    CHECK(origins->heads[3] == 2 && origins->heads[4] == UINT32_MAX && origins->heads[5] == UINT32_MAX);
+    CHECK(origins->edges[1].value == 1 && origins->edges[1].next == 0);
+    CHECK(origins->edges[0].value == 0 && origins->edges[0].next == UINT32_MAX);
+    CHECK(origins->edges[2].function == 1 && origins->edges[2].value == 1);
+}
+
+static void storage_origin_rebuild(void) {
+    EffectMark baseline = effect_mark();
+    EffectCheckFunction functions[2] = {0};
+    EffectCheckedRoots roots = {.resources=effect_context.resources,.templates=2,.functions=2,.function=functions};
+    EffectCheckOrigins *origins = &roots.storage_origins;
+    XirStorageFlowFunction rows[2] = {0};
+    XirStorageFlowView view = {.functions=rows,.function_count=2};
+    for (unsigned pass = 0; pass < 2; ++pass) {
+        CHECK(execution_origins_receive(&effect_context,&roots,&view) == XR_XIR_OK);
+        CHECK(!origins->nodes && !origins->count && !origins->heads && !origins->edges);
+    }
+    rows[0].physical_values = rows[1].physical_values = functions[0].values = functions[1].values = 2;
+    rows[0].value_count = rows[1].value_count = 3;
+    for (unsigned pass = 0; pass < 2; ++pass) {
+        CHECK(execution_origins_receive(&effect_context,&roots,&view) == XR_XIR_OK);
+        CHECK(origins->nodes == 6 && !origins->count && !origins->edges);
+        for (unsigned i = 0; i < 6; ++i) CHECK(origins->heads[i] == UINT32_MAX);
+    }
+    XrXirValueFlow edges[] = {{0,2},{1,2},{1,0}};
+    rows[0].flows = edges; rows[0].flow_count = 2;
+    rows[1].flows = edges+2; rows[1].flow_count = 1;
+    CHECK(execution_origins_receive(&effect_context,&roots,&view) == XR_XIR_OK);
+    EffectMark retained = effect_mark();
+    storage_origin_prior(origins,retained);
+    CHECK(execution_origins_receive(NULL,&roots,&view) == XR_XIR_BAD_STRUCTURE);
+    XrXirCompileContext foreign = effect_owner_new(effect_caps());
+    uint64_t held = effect_stats(&foreign).held_bytes;
+    CHECK(execution_origins_receive(&foreign,&roots,&view) == XR_XIR_BAD_STRUCTURE);
+    effect_owner_free(&foreign,held);
+    EffectCheckOrigins saved = *origins;
+    origins->heads = NULL;
+    CHECK(execution_origins_receive(&effect_context,&roots,&view) == XR_XIR_BAD_STRUCTURE);
+    *origins = saved; origins->edges = NULL;
+    CHECK(execution_origins_receive(&effect_context,&roots,&view) == XR_XIR_BAD_STRUCTURE);
+    *origins = saved;
+    storage_origin_prior(origins,retained);
+    /* Keep both input addresses and totals, but move the function boundary
+     * and replace the edges. A late failure cannot expose the new prefix. */
+    rows[0].value_count = 2; rows[1].value_count = 4;
+    edges[0].target = 1; edges[1].target = 0; edges[2].target = 3;
+    XirStorageUnknown unknown = {.function=2,.application=UINT32_MAX,.bank=XIR_STORAGE_FOOTPRINT};
+    for (unsigned variant = 0; variant < 5; ++variant) {
+        rows[1].physical_values = variant == 0 ? 1 : 2;
+        rows[1].flows = variant == 1 ? NULL : edges+2;
+        edges[2].source = variant == 2 ? 4 : 1;
+        edges[2].target = variant == 3 ? 4 : 3;
+        view.unknowns = &unknown; view.unknown_count = variant == 4;
+        CHECK(execution_origins_receive(&effect_context,&roots,&view) == XR_XIR_BAD_STRUCTURE);
+        storage_origin_prior(origins,retained);
+    }
+    /* A footprint unknown adds no local edge, but needs separate validation
+     * and therefore a private destination up to the last failure point. */
+    unknown.function = 1;
+    for (size_t site = 0; site < 3; ++site) {
+        view.unknown_count = site != 0;
+        attempts = 0; fail_at = site; injected = false;
+        CHECK(execution_origins_receive(&effect_context,&roots,&view) == XR_XIR_OUT_OF_MEMORY && injected);
+        fail_at = SIZE_MAX;
+        storage_origin_prior(origins,retained);
+    }
+    view.unknown_count = 0; attempts = 0;
+    CHECK(execution_origins_receive(&effect_context,&roots,&view) == XR_XIR_OK && attempts == 1);
+    CHECK(origins->offsets[1] == 2 && origins->heads[0] == 1 && origins->heads[1] == 0 && origins->heads[5] == 2);
+    CHECK(origins->edges[1].next == UINT32_MAX && origins->heads[2] == UINT32_MAX && origins->heads[3] == UINT32_MAX);
+    edges[0].source = 1; edges[0].target = 0; edges[1].source = 0; attempts = 0;
+    CHECK(execution_origins_receive(&effect_context,&roots,&view) == XR_XIR_OK && attempts == 1);
+    CHECK(origins->heads[1] == UINT32_MAX && origins->edges[1].next == 0 && origins->edges[0].value == 1);
+    view.unknown_count = 1; attempts = 0;
+    CHECK(execution_origins_receive(&effect_context,&roots,&view) == XR_XIR_OK && attempts == 3);
+    execution_origins_clear(origins);
+    effect_mark_check(baseline);
+    puts("local origins: empty rows, replacement, failed refresh and nonlocal fallback PASS");
+}
+
 static void storage_workspace_ownership(void) {
+    storage_origin_rebuild();
     storage_workspace_constructor(true);
     storage_workspace_constructor(false);
     storage_workspace_invalid_headers();

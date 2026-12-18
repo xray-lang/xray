@@ -253,6 +253,7 @@ static void c_values_function(LirC *c) {
     c->map_stage_event_cursor = c->map_stage_workspace_cursor = 0;
     c->set_stage_event_cursor = c->set_stage_workspace_cursor = c->set_event_cursor = 0;
     c->view_call_cursor = c->view_event_cursor = c->landing_call_cursor = 0;
+    c->inline_frame_checks = 0;
     c->array_frame_block = 0;
     c->binding_forward_cursor = 0;
     c->binding_forward_pending = NULL;
@@ -315,14 +316,26 @@ static bool c_values_unadopted(LirC *c, uint32_t from, bool drop) {
     }
     return waiting;
 }
+/* A long straight-line function can have many more lazy entry checks than
+ * blocks. Count eligible sites once per function. Saturating at the inline
+ * limit avoids a second walk. The additional outlining rule only applies
+ * to blocks already proved to execute at most once per activation. */
+static bool c_outline_frame_check(LirC *c) {
+    if (c->view.block_count >= 256) return true;
+    if (c->inline_frame_checks < 64) {
+        ++c->inline_frame_checks;
+        return false;
+    }
+    XrLirBlock block={c->request->module,c->function.id,c->block};
+    bool may_repeat=true;
+    return xr_lir_block_may_repeat(c->request->module,block,&may_repeat)==XR_LIR_OK && !may_repeat;
+}
 static void c_values_ensure(LirC *c, uint32_t source) {
     XR_CHECK(c->homes && c->homes->owned_frame_needed, "owned production has a stable receiving frame");
     if (c->array_frame_block && c->array_frame_block == c->block) return;
     bool waiting = c->instruction && c_values_unadopted(c, c->instruction - 1, false);
     bool string_binding = (c->seen[c->function.id - 1] & LIR_C_FUNCTION_STRING_BINDING) != 0;
-    /* Keep the ready check inline for ordinary loops. Large generated
-     * decoders can otherwise add thousands of cold branches to one C body. */
-    if (c->view.block_count >= 256 && !waiting && !c->binding_forwarding && !string_binding) {
+    if (!waiting && !c->binding_forwarding && !string_binding && c_outline_frame_check(c)) {
         c->frame_require_payload_helper = true;
         c_format(c, "    xrl_require_payload(&xrl_root, &xrl_frame_%" PRIu32 ", &xrl_frame, &xrl_payload, ", c->function.id);
         c_owned_source(c, source);

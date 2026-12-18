@@ -12,7 +12,8 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests/lib"))
 sys.path.insert(0, str(ROOT / "tests/smoke"))
-from xraytest import host_blocking
+from xraytest import diagnostics, host_blocking
+import acceptance_refusals as refusals
 import run_smoke
 import check_regression_corpus as gate
 import gen_conversion_inventory as conversions
@@ -61,7 +62,7 @@ def _bytes(root: Path, name: str) -> bytes:
 
 def checkout(root: Path) -> Path:
     """Reject mixed imports when several checkouts share one Python process."""
-    modules = (run_smoke, reg, gate, stdlib, conversions, host_blocking, sys.modules["suite_catalog"],
+    modules = (run_smoke, reg, gate, stdlib, conversions, diagnostics, host_blocking, refusals, sys.modules["suite_catalog"],
                sys.modules["xray_progress"], sys.modules["xray_crypto_suite"], sys.modules["trace_oracle"])
     # The same measurement tools may run against a separate baseline checkout.
     # Mixing helper revisions inside a process would make the two runs incomparable.
@@ -113,9 +114,28 @@ def _smoke(root: Path) -> tuple[dict, dict, dict, dict]:
     return sources, pairs, fixed, oracles
 
 
+# Successful array fixtures use their existing sibling output verbatim.
+# A bounds panic instead identifies the exact statement in this checkout.
+_ARRAY_RUNTIME = {
+    "callable_string_binding": (0, ""),
+    "class_recursive_read": (0, ""),
+    "fixed_field_order": (0, ""),
+    "view_copy_wide": (0, ""),
+    "view_display": (0, ""),
+    "panic_fixed_field_bounds": (1, "XR_RUN_6002: value operation rejected (status 6) at {source}:4:5-4:5\n"),
+}
+
+
 def _fixtures(root: Path) -> dict[str, dict]:
-    """Attach exact, location-independent runtime expectations where applicable."""
+    """Attach exact runtime expectations for the checkout being measured."""
     result = {}
+    for name, (code, template) in _ARRAY_RUNTIME.items():
+        key = f"tests/fixtures/lir_cli/array_lower/{name}.xr"
+        source = root / key
+        if not source.exists():  # A baseline may predate the fixture.
+            continue
+        stdout = b"" if code else _bytes(root, source.with_suffix(".out").relative_to(root).as_posix())
+        result[key] = {"oracle": _oracle(code, stdout, diagnostics.fixture_stderr(template, source))}
     for catalog in sorted((root / "tests/fixtures/lir_cli").rglob("cases.json")):
         for name, spec in json.loads(_bytes(root, catalog.relative_to(root).as_posix())).items():
             if isinstance(spec, dict) and "source" in spec:
@@ -268,6 +288,14 @@ def _inventory(root: Path, *, external: bool) -> dict:
         programs.extend(_program_rows(root, paths, name, group, pairs=pairs.get(name, ()),
                                       fixed=fixed.get(name, ()), extras=extras))
 
+    if not external:
+        # A new fixture has no path in the earlier checkout. Exercise its exact
+        # bytes with that checkout's compiler and library, apart from its totals.
+        for name in sorted(refusals.RULES.keys() - paths):
+            if root == ROOT or (root / name).exists():
+                raise ValueError(f"{name}: missing or untracked refusal fixture")
+            programs.extend(_program_rows(ROOT, {name}, name, "source", extras={"probe_root": str(ROOT)}))
+        refusals.require_inventory(programs)
     inventory = dict(head=head, programs=programs, support=support)
     if external:
         entries = sorted(p.relative_to(root).as_posix() for p in conversions.port_entries(root))

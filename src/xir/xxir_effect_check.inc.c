@@ -612,7 +612,10 @@ static XrXirStatus effect_check_allocate(EffectCheckBuild *build) {
     }
     roots->nodes = (uint32_t)nodes;
     roots->node_capacity = roots->terminal_capacity = roots->nodes;
-    roots->node = xir_compile_calloc(build->memory, roots->nodes, sizeof(*roots->node), &build->status);
+    /* Every node receives a complete value before collection. On failure the
+     * owner frees the slab without visiting a partially initialized row. */
+    if (nodes > SIZE_MAX / sizeof(*roots->node)) return XR_XIR_OVERFLOW;
+    roots->node = xir_compile_alloc(build->memory, (size_t)nodes * sizeof(*roots->node), &build->status);
     roots->terminals = xir_compile_calloc(build->memory, roots->nodes,
         EFFECT_ROOT_FACTS * sizeof(*roots->terminals), &build->status);
     if (!roots->node || !roots->terminals) return build->status;
@@ -625,8 +628,11 @@ static XrXirStatus effect_check_allocate(EffectCheckBuild *build) {
         const EffectCheckFunction *function = &roots->function[f];
         if (function->module >= roots->modules) return XR_XIR_BAD_STRUCTURE;
         ++roots->module_offsets[function->module];
-        for (uint32_t n = function->first; n <= function->last; ++n)
-            roots->node[n] = effect_check_empty_node(f);
+        const EffectCheckNode empty = effect_check_empty_node(f);
+        for (uint32_t n = function->first; n <= function->last; ++n) {
+            if (!effect_check_poll(build)) return build->status;
+            roots->node[n] = empty;
+        }
     }
     uint32_t total = 0;
     for (uint32_t m = 0; m < roots->modules; ++m) {

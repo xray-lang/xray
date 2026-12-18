@@ -23,9 +23,25 @@ static SourceName *find_name(SourceContext *ctx, SourceName *names, const char *
     }
     return NULL;
 }
+/* Declaration and local identities stay live until Source teardown. Restoring
+ * a scope only changes visibility, never the address or contents of a name. */
+static SourceName *source_name_allocate(SourceContext *ctx) {
+    if (ctx->diagnostic.status != XR_XIR_OK) return NULL;
+    if (ctx->name_used == ctx->name_capacity) {
+        /* Limit unused slots for small scripts. Earlier blocks remain on the
+         * context's allocation list while HIR and query builders borrow them. */
+        uint8_t count = ctx->name_capacity < 16 ? (uint8_t)(ctx->name_capacity + 1) : 16;
+        SourceName *block = source_alloc(ctx, count, sizeof(*block));
+        if (!block) return NULL;
+        ctx->name_block = block;
+        ctx->name_capacity = count;
+        ctx->name_used = 0;
+    }
+    return &ctx->name_block[ctx->name_used++];
+}
 static SourceName *source_name_bind(SourceContext *ctx,SourceName **head,const char *name,
     AstNode *node,uint32_t item) {
-    SourceName *symbol=source_alloc(ctx,1,sizeof(*symbol));
+    SourceName *symbol=source_name_allocate(ctx);
     if(!symbol)return NULL;
     if(item&&!xr_hir_items_bind(ctx->items,item-1,symbol)) {
         source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"declaration was bound twice");return NULL;

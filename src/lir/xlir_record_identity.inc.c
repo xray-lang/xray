@@ -107,7 +107,7 @@ static bool lir_record_declaration_equal(const XrLirRecordIdentity *a, const XrL
 
 /* Names of equal length. An unnamed field or variant has a NULL name, and
  * memcmp requires non-null arguments even for a zero length. */
-static bool lir_name_bytes_equal(const char *a, const char *b, size_t length) {
+XR_FUNC bool xr_lir_internal_name_bytes_equal(const char *a, const char *b, size_t length) {
     return !length || !memcmp(a, b, length);
 }
 
@@ -135,7 +135,7 @@ static bool lir_record_schema_equal(const XrLirRecordField *a, const XrLirRecord
     for (uint32_t f = 0; f < count; ++f)
         if (a[f].name_length != b[f].name_length || a[f].flags != b[f].flags ||
             (actual && (a[f].type != b[f].type || a[f].array_element != b[f].array_element)) ||
-            !lir_name_bytes_equal(a[f].name, b[f].name, a[f].name_length)) return false;
+            !xr_lir_internal_name_bytes_equal(a[f].name, b[f].name, a[f].name_length)) return false;
     return true;
 }
 

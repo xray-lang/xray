@@ -6,6 +6,18 @@ static bool body_binding_key_equal(XrHirBindingKey a,XrHirBindingKey b) {
 static uint32_t body_binding_hash(XrHirBindingKey key) {
     uint32_t fields[]={key.module,key.declaration,key.node,key.parent_declaration,key.function,key.storage};return xr_hash_bytes(fields,sizeof(fields));
 }
+/* Closure and generator receivers may share a syntax node. Keep every
+ * binding, including instances, and check receiver identity at projection.
+ * Both heads and links are one-based indices, never borrows of movable rows. */
+static uint32_t body_binding_node_bucket(uint32_t capacity,uint32_t module,uint32_t node) {
+    uint32_t fields[]={module,node};
+    return 2*capacity+(xr_hash_bytes(fields,sizeof(fields))&(capacity-1));
+}
+static void body_binding_link_node(uint32_t *map,uint32_t capacity,HirBodyBinding *row,uint32_t index) {
+    uint32_t bucket=body_binding_node_bucket(capacity,row->declaration.key.module,row->declaration.key.node);
+    row->next_at_node=map[bucket];
+    map[bucket]=index+1;
+}
 XR_FUNC XrXirStatus xr_hir_body_binding_find(const XrHirBody *body,XrHirBindingKey key,
     XrCompileRequestControl *control,XrHirBodyBinding *out,bool *found) {
     if(!body||body->ended||!out||!found)return XR_XIR_BAD_STRUCTURE;
@@ -32,7 +44,8 @@ static XrXirStatus body_binding_reserve(XrHirBody *body,XrHirBindingKey key,
         XrXirStatus status=body_poll(control);if(status==XR_XIR_OK)*position=slot;return status;
     }
     if(body->binding_capacity>=UINT32_MAX/4)return XR_XIR_OVERFLOW;
-    uint32_t capacity=body->binding_capacity?body->binding_capacity*2:16,map_count=capacity*2;
+    uint32_t capacity=body->binding_capacity?body->binding_capacity*2:16,map_count=capacity*3;
+    uint32_t mask=capacity*2-1;
     if(sizeof(HirBodyBinding)>SIZE_MAX/capacity||sizeof(uint32_t)>SIZE_MAX/map_count)return XR_XIR_OVERFLOW;
     HirBodyBinding *rows=NULL;uint32_t *map=NULL;
     XrXirStatus status=xir_compile_resource_status(xr_compile_resources_alloc(body->resources,
@@ -48,14 +61,15 @@ static XrXirStatus body_binding_reserve(XrHirBody *body,XrHirBindingKey key,
             status = body_poll(control);
         if (status != XR_XIR_OK)
             break;
+        body_binding_link_node(map,capacity,&rows[i],i);
         if(!rows[i].is_declaration)continue;
-        uint32_t slot=body_binding_hash(rows[i].declaration.key)&(map_count-1);
-        while(map[slot]){status=body_poll(control);if(status!=XR_XIR_OK)break;slot=(slot+1)&(map_count-1);}
+        uint32_t slot=body_binding_hash(rows[i].declaration.key)&mask;
+        while(map[slot]){status=body_poll(control);if(status!=XR_XIR_OK)break;slot=(slot+1)&mask;}
         if(status==XR_XIR_OK)map[slot]=i+1;
     }
-    uint32_t position_value=body_binding_hash(key)&(map_count-1);
+    uint32_t position_value=body_binding_hash(key)&mask;
     while(status==XR_XIR_OK&&map[position_value]) {
-        status=body_poll(control);position_value=(position_value+1)&(map_count-1);
+        status=body_poll(control);position_value=(position_value+1)&mask;
     }
     if(status==XR_XIR_OK)status=body_poll(control);
     if(status!=XR_XIR_OK){xr_compile_resources_free(rows);xr_compile_resources_free(map);return status;}
@@ -130,6 +144,7 @@ XR_FUNC XrXirStatus xr_hir_body_binding_declare(XrHirBody *body,const XrHirBindi
         XrXirSlot canonical=(*body->declarations.slots)[input->location];
         row.materialized=canonical.type==input->physical&&canonical.module==input->origin.module&&!!canonical.mutable==input->rebindable;
     }row.declaration.name=name;row.declaration.types=NULL;
+    body_binding_link_node(body->binding_map,body->binding_capacity,&row,body->binding_count);
     body->bindings[body->binding_count]=row;
     body->binding_map[slot]=body->binding_count+1;*out=(XrHirBodyBinding){body,body->binding_count++};return XR_XIR_OK;
 }
@@ -150,6 +165,7 @@ XR_FUNC XrXirStatus xr_hir_body_binding_instance(XrHirBody *body,XrHirBodyBindin
     if(status!=XR_XIR_OK)return status;
     row.is_declaration=false;row.materialized=false;row.declaration.scope=scope;
     row.lexical_value=UINT32_MAX;row.lexical_role=XIR_LEXICAL_LOCAL;
+    body_binding_link_node(body->binding_map,body->binding_capacity,&row,body->binding_count);
     body->bindings[body->binding_count]=row;*output=(XrHirBodyBinding){body,body->binding_count++};return XR_XIR_OK;
 }
 static XrXirStatus body_binding_failure(const char **reason,const char *message) {

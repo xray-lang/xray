@@ -1,0 +1,26 @@
+import runtime
+
+enum E { A { name: string }, B { name: string } }
+enum Action { Run { cb: sendable fn() -> string } }
+
+fn selected(e: E) -> Action {
+    return match (e) {
+        E.A { name } => Action.Run { cb: fn() -> string { return "left" + name } },
+        E.B { name } => Action.Run { cb: fn() -> string { return "right" + name } },
+    }
+}
+
+fn call(action: Action) -> string {
+    return match (action) { Action.Run { cb } => cb() }
+}
+
+fn trial(n: i64) {
+    const first = selected(E.A { name: "-" + string(n) })
+    const second = selected(E.B { name: "-" + string(n + 1) })
+    print(call(first), call(second))
+}
+
+trial(7)
+const warm = runtime.liveBytes()
+trial(7)
+print(runtime.liveBytes() == warm)

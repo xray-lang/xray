@@ -720,12 +720,14 @@ static XrLirStatus inline_definition(Inliner *c, uint32_t id) {
     return status;
 }
 
-/* Whether any original call site may expand; size limits are checked later. */
+/* Managed expansion requires a natural loop in the caller. The verifier
+ * rejects every edge into the entry, so a one-block caller cannot loop.
+ * Leave multi-block callers to inline_plan, including its size limits. */
 static bool inline_candidates(const Inliner *c) {
     for (uint32_t f = 1; f <= c->count; ++f) {
         const InlineFunction *caller = &c->info[f];
         if (caller->view.kind != XR_LIR_FUNCTION_DEFINITION || caller->cleanup_related || !caller->count ||
-            inline_caller_blocked(c, caller)) continue;
+            caller->view.block_count == 1 || inline_caller_blocked(c, caller)) continue;
         for (size_t e = caller->first; e < caller->first + caller->count; ++e)
             if (c->info[c->edges[e]].eligible) return true;
     }

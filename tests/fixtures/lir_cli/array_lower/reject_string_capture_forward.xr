@@ -1,0 +1,12 @@
+fn change(value: ref string) {
+    value = "b"
+}
+fn exercise(seed: string) {
+    var value = seed
+    const update = fn() -> string {
+        change(ref value)
+        return value
+    }
+    print(update())
+}
+exercise("a")

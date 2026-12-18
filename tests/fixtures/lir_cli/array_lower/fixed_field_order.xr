@@ -1,0 +1,38 @@
+struct Row {
+    items: [i64; 2]
+    sibling: i64
+}
+var row = Row{items: [1, 2], sibling: 3}
+const saved = row
+var calls = 0
+
+fn selectIndex() -> i64 {
+    calls = calls * 10 + 1
+    row = Row{items: [10, 20], sibling: 30}
+    return 1
+}
+
+fn setSibling() -> i64 {
+    calls = calls * 10 + 2
+    row.sibling = row.sibling + 1
+    return -7
+}
+
+fn replaceRow() -> i64 {
+    calls = calls * 10 + 3
+    row = Row{items: [40, 50], sibling: 60}
+    return -8
+}
+
+row.items[selectIndex()] = setSibling()
+print(row.items[0])
+print(row.items[1])
+print(row.sibling)
+row.items[selectIndex()] = replaceRow()
+print(row.items[0])
+print(row.items[1])
+print(row.sibling)
+print(calls)
+print(saved.items[0])
+print(saved.items[1])
+print(saved.sibling)

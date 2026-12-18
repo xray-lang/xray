@@ -1,0 +1,117 @@
+{
+  "tests/fixtures/lir_cli/array_capacity/capacity_argument.xr": {
+    "current": ":1:44: error: expression cannot satisfy its declared type",
+    "prior": ":1:25: error: name is not an initialized value",
+    "sha256": "248a87cc0c0cf22819f8a3848402c4272d31b7fa5e07a8fa2c5537d0c2b9c230"
+  },
+  "tests/fixtures/lir_cli/array_capacity/capacity_collection_hint.xr": {
+    "current": ":1:18: error: name is not an initialized value",
+    "prior": ":1:18: error: name is not an initialized value",
+    "sha256": "2e85204c449ec6e36c50ed52b24c021472103d7034954db5011f37f714f16c05"
+  },
+  "tests/fixtures/lir_cli/array_capacity/capacity_method_type.xr": {
+    "current": ":1:31: error: Array static member requires its declared ordinary arguments",
+    "prior": ":1:25: error: name is not an initialized value",
+    "sha256": "2d1af590e3640c030068a9bb59a4303715fcec4a3c2085b5eb6b03b9104f775f"
+  },
+  "tests/fixtures/lir_cli/array_capacity/capacity_mismatch.xr": {
+    "current": ":1:36: error: expression cannot satisfy its declared type",
+    "prior": ":1:36: error: expression cannot satisfy its declared type",
+    "sha256": "19928236b2a01b70235998c907ea3193ea1e512f40b0d54ac1dfe892302d7aab"
+  },
+  "tests/fixtures/lir_cli/array_capacity/capacity_no_owner.xr": {
+    "current": ":1:14: error: name is not an initialized value",
+    "prior": ":1:14: error: name is not an initialized value",
+    "sha256": "2515369a1695342011ab194a2b0f1ce3ad70ea3bca3518920f92f1d26d2efde4"
+  },
+  "tests/fixtures/lir_cli/array_capacity/capacity_shadow.xr": {
+    "current": ":3:18: error: integer member has no admitted value-operation contract",
+    "prior": ":3:18: error: integer member has no admitted value-operation contract",
+    "sha256": "4d6cfd5800db01282c86e5d34b8bd245740bc83955c38063507247f140a91916"
+  },
+  "tests/fixtures/lir_cli/array_capacity/capacity_wrong_owner.xr": {
+    "current": ":1:19: error: name is not an initialized value",
+    "prior": ":1:19: error: name is not an initialized value",
+    "sha256": "066a57f7b124267d420634d57383017f10ff12b93d43ca83827bd072ad6355e1"
+  },
+  "tests/fixtures/lir_cli/array_lower/reject_class_plain_payload.xr": {
+    "current": ":7:7: class enum field requires a payloadless nominal enum is not supported by LIR lowering yet",
+    "prior": ":7:7: class enum field requires a payloadless nominal enum is not supported by LIR lowering yet",
+    "sha256": "f73ff256f24546a707f54731f699c38ccee472a30039a56196d14196873756e3"
+  },
+  "tests/fixtures/lir_cli/array_lower/reject_class_recursive_constructor.xr": {
+    "current": ":5:37: error: expression cannot satisfy its declared type",
+    "prior": ":5:37: error: expression cannot satisfy its declared type",
+    "sha256": "99366b873fc16d17dc3c1c03cc61c0b56c790aea4226d85309c349e51965ff28"
+  },
+  "tests/fixtures/lir_cli/array_lower/reject_class_recursive_ref.xr": {
+    "current": ":9:1: FIELD_PLACE is not supported by LIR lowering yet",
+    "prior": ":8:7: class enum field requires a payloadless nominal enum is not supported by LIR lowering yet",
+    "sha256": "068bbb60f4eb78181c362a99b4a21834a47510b6d113c07cef6820a2ee27cf87"
+  },
+  "tests/fixtures/lir_cli/array_lower/reject_class_recursive_store.xr": {
+    "current": ":8:1: CLASS_SET is not supported by LIR lowering yet",
+    "prior": ":7:7: class enum field requires a payloadless nominal enum is not supported by LIR lowering yet",
+    "sha256": "6394d5028ab194c55ba1cf3c4994b4a8c3272b933cdd3a5c0d52c55809a889c3"
+  },
+  "tests/fixtures/lir_cli/array_lower/reject_fixed_field_alias.xr": {
+    "current": ":7:1: error: E0382: ref of module binding `shared` conflicts with access by `change` via `change`",
+    "prior": ":4:0: error: fixed array index assignment requires a mutable stored binding",
+    "sha256": "62a7038cadc8c814ded5fcb26756bf6de970a97663b40176e9cab8a00ef1a516"
+  },
+  "tests/fixtures/lir_cli/array_lower/reject_fixed_field_const.xr": {
+    "current": ":3:5: error: field access is not permitted",
+    "prior": ":3:0: error: fixed array index assignment requires a mutable stored binding",
+    "sha256": "9dbe33ff368c6195c195de5024a13d6e210277c404f4728af7c6580bdff0b728"
+  },
+  "tests/fixtures/lir_cli/array_lower/reject_fixed_field_read.xr": {
+    "current": ":2:23: error: value mutation requires a mutable named root",
+    "prior": ":2:0: error: fixed array index assignment requires a mutable stored binding",
+    "sha256": "927892433523b376feb9a89634b80055824fe6b54241de8ec49ea34a837e040e"
+  },
+  "tests/fixtures/lir_cli/array_lower/reject_fixed_field_temporary.xr": {
+    "current": ":3:8: error: value mutation requires a mutable named root",
+    "prior": ":3:8: error: value mutation requires a mutable named root",
+    "sha256": "34445d3cbccdd6e43889a780d94b9904d5672fc0dab3f2ef7df95c36433347a0"
+  },
+  "tests/fixtures/lir_cli/array_lower/reject_fixed_field_type.xr": {
+    "current": ":4:16: error: expression cannot satisfy its declared type",
+    "prior": ":4:0: error: fixed array index assignment requires a mutable stored binding",
+    "sha256": "d550d7d9da29971be81e065416ae79279a1bbe84a04603cd2dcebdf85b6eb7be"
+  },
+  "tests/fixtures/lir_cli/array_lower/reject_string_callback_pass.xr": {
+    "current": ":5:11: String closure binding has an observable use is not supported by LIR lowering yet",
+    "prior": ":5:11: FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet",
+    "sha256": "58b173a620a2a05aac6c4c5ec53cb83a2094795069c333d64d8d2c1048b440d2"
+  },
+  "tests/fixtures/lir_cli/array_lower/reject_string_callback_rebind.xr": {
+    "current": ":2:9: String closure binding has an observable use is not supported by LIR lowering yet",
+    "prior": ":2:9: FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet",
+    "sha256": "308a21eb3744f3e51a5bacde091f9a066542b4119ad21369d002b521d344e5cb"
+  },
+  "tests/fixtures/lir_cli/array_lower/reject_string_capture_forward.xr": {
+    "current": ":6:11: String closure capture requires read-only access is not supported by LIR lowering yet",
+    "prior": ":6:11: FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet",
+    "sha256": "e18e413064f10ec3269fe714cec309750e8470db94869f7b4e40daf414dbf39e"
+  },
+  "tests/fixtures/lir_cli/array_lower/reject_string_capture_write.xr": {
+    "current": ":3:11: String closure capture requires read-only access is not supported by LIR lowering yet",
+    "prior": ":3:11: FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet",
+    "sha256": "ea9c47bfc4ab5f61eb7096b26f37a5e249965d63cccaa4f570ea095b970422be"
+  },
+  "tests/fixtures/lir_cli/array_lower/reject_view_copy_exclusive_range.xr": {
+    "current": ":4:19: error: copy range cannot yet reborrow an exclusive view",
+    "prior": ":4:19: error: copy range requires an admitted i64 or u8 element",
+    "sha256": "2ea76fa405884ffd054abc4dd26327de2ec419b1310e61b4d7b6ad6d93a6226f"
+  },
+  "tests/fixtures/lir_cli/array_lower/reject_view_display_live_write.xr": {
+    "current": ":1:4: error: constructed XIR failed checking during view lifetime normalization at function 1 block 8 instruction 49 (ARRAY_SET)",
+    "prior": ":4:5: error: value has no admitted builtin display",
+    "sha256": "7ef0f29663d6aa8ddf38a7c981a1e66ea54d956a642d0453a3a2365252352001"
+  },
+  "tests/fixtures/lir_cli/class_method_calls/match_callback_return.xr": {
+    "current": ":3:4: owned function lexical extent is unresolved is not supported by LIR lowering yet",
+    "prior": ":3:4: owned function lexical extent is unresolved is not supported by LIR lowering yet",
+    "sha256": "fd582829c30e2be7eebbe069e4335c5608c789b582327229d5d7aeb613d5ec4f"
+  }
+}

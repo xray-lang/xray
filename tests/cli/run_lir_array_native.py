@@ -27,6 +27,7 @@ def main() -> None:
     parser.add_argument("--case", action="append", default=[], help="run only this fixture (repeatable)")
     args = parser.parse_args()
     cases = ("callable_values", "callable_contracts", "callable_frames", "callable_owned", "callable_compose", "callable_compose_weaken",
+             "capture_forms", "callable_string_binding",
              "callable_inline_array_parameter", "callable_inline_array_result", "inline_tuple_callable_roundtrip",
              "inline_aggregate_callable_roundtrip",
              "factory_bindings", "factory_loop", "factory_transfer_temporaries",
@@ -41,12 +42,13 @@ def main() -> None:
              "callable_local_class_ref", "class_local_ref", "class_local_ref_yield", "class_local_ref_yield_helper", "class_local_ref_cancel",
              "panic_class_local_ref_yield", "class_state_ref", "class_state_ref_caller_yield", "panic_class_state_ref_bounds",
              "values", "strings", "imports", "conditional", "class_constructor_array_field", "class_recursive_snapshot", "class_recursive_sum", "array_class_elements", "bool_values",
+             "class_recursive_read", "enum_dynamic_read_aggregate",
              "record_array_push", "record_array_last_read", "record_array_siblings", "reject_bool", "module_compact_arrays", "reject_bool_ref_replace", "array_record_owners", "array_recursive_sum_elements", "array_sum_elements", "array_sum_push",
              "array_enum_matrix", "array_enum_join",
              "byte_copy_before_write", "byte_bulk_append", "byte_repeat_from", "byte_repeat_field", "panic_byte_repeat_field_range",
              "class_byte_array_field", "record_byte_array_field", "class_readonly_scalar_array_field", "class_mutable_f64_array_field", "class_owned_class_field", "class_scalar_field", "class_i64_ref_call", "panic_class_i64_ref_call", "large", "large_string",
              "class_field_copy_ref_local", "class_unit_ref_call", "panic_class_unit_ref_call",
-             "array_capacity_reserve", "panic_array_reserve_negative", "panic_array_with_capacity_negative", "array_borrowed_formal_binding", "buffered_writer_bytes",
+             "array_push", "byte_array_append_safe", "array_capacity_reserve", "panic_array_reserve_negative", "panic_array_with_capacity_negative", "array_borrowed_formal_binding", "buffered_writer_bytes",
              "string_copy_bytes", "buffered_writer_string", "nullable_class", "nullable_class_aggregate", "panic_nullable_class",
              "nullable_array", "nullable_array_index_context", "nullable_inline_array", "nullable_inline_array_signature", "panic_nullable_array", "cfn_scalar_home_control",
              "local_loop", "loop_temporary", "nested_lifetimes", "loop_lifetimes", "loop_carry",
@@ -59,12 +61,14 @@ def main() -> None:
              "panic_bounds", "panic_get_i64_negative", "panic_get_u8_length", "panic_get_u64_huge", "panic_get_inline_length",
              "panic_unpublished", "panic_len_unpublished_inline", "fixed_values", "fixed_flow", "fixed_length_effects", "fixed_repeat_count",
              "fixed_i64_original", "fixed_signed", "fixed_comptime", "fixed_export",
+             "struct_fixed_array_fields", "fixed_field_order", "panic_fixed_field_bounds",
              "fixed_large", "fixed_unused", "panic_fixed_bounds", "panic_fixed_negative", "panic_fixed_unpublished_length",
              "nullable_scalar", "i64_try_parse", "nullable_nested", "nullable_fixed", "nullable_unit", "nullable_lazy",
              "nullable_inferred_conditional",
              "nullable_default", "nullable_imports", "panic_nullable_unwrap", "panic_nullable_inner", "panic_nullable_unit",
              "display_nullable", "display_nullable_values", "display_nullable_array", "display_values", "display_strings", "display_imports", "display_loop", "display_tuples", "panic_display_unpublished",
-             "view_local", "mutable_i64_view", "mutable_byte_view", "mutable_byte_view_formal", "mutable_u32_view", "mutable_u64_view",
+             "view_local", "view_display", "view_copy_wide",
+             "mutable_i64_view", "mutable_byte_view", "mutable_byte_view_formal", "mutable_u32_view", "mutable_u64_view",
              "panic_mutable_byte_view_bounds",
              "view_late_callable", "view_scalar_callable_write", "view_scalar_branch_cells", "view_state_callback_read", "view_callback_relay", "view_callback_scalar_context", "view_call", "view_return", "view_loop", "view_copy", "view_module_alias",
              "view_module_const", "view_module_nullable_class", "view_conditional_cleanup", "view_phi", "view_phi_mixed", "view_copy_argument",
@@ -76,6 +80,7 @@ def main() -> None:
              "map_key_mutation", "map_borrowed_literal_key",
              "set_values", "yaml_typed_values", "yaml_stringify_values", "yaml_parse_values", "xml_report_roundtrip")
     rejected_sources = {
+        "reject_class_recursive_constructor": b"expression cannot satisfy its declared type",
         "reject_record_push_read": b"value mutation requires a mutable named root",
         "reject_record_push_const": b"field access is not permitted",
         "reject_record_push_type": b"expression cannot satisfy its declared type",
@@ -108,6 +113,11 @@ def main() -> None:
         "reject_fixed_comptime_read": b"comptime index out of bounds",
         "reject_fixed_comptime_write": b"comptime index out of bounds",
         "reject_fixed_export": b"expression cannot satisfy its declared type",
+        "reject_fixed_field_read": b"value mutation requires a mutable named root",
+        "reject_fixed_field_const": b"field access is not permitted",
+        "reject_fixed_field_type": b"expression cannot satisfy its declared type",
+        "reject_fixed_field_temporary": b"value mutation requires a mutable named root",
+        "reject_fixed_field_alias": b"E0382: ref of module binding `shared` conflicts with access by `change` via `change`",
         "reject_class_constructor_array_uninitialized": b"read requires storage initialized on every incoming path",
         "reject_class_constructor_array_const": b"field access is not permitted",
         "reject_array_class_elements_type": b"expression cannot satisfy its declared type",
@@ -138,6 +148,8 @@ def main() -> None:
         "reject_scalar_ref_callback_write": b"E0382: ref of module binding `shared` conflicts with",
         "reject_local_scalar_ref_callback_write": b"ref argument conflicts with a callable capture of the same mutable root",
         "reject_view_live_write": b"during view lifetime normalization",
+        "reject_view_display_live_write": b"during view lifetime normalization",
+        "reject_view_copy_exclusive_range": b"copy range cannot yet reborrow an exclusive view",
         "reject_byte_slice_live_write": b"during view lifetime normalization",
         "reject_byte_bulk_append_type": b"byte bulk methods require an exact writable Array<u8>",
         "reject_readonly_byte_view_write": b"indexed view assignment requires an admitted MutSlice",
@@ -175,11 +187,18 @@ def main() -> None:
     }
 
     lower_refusals = {
+        "reject_string_callback_rebind": b"String closure binding has an observable use",
+        "reject_string_callback_pass": b"String closure binding has an observable use",
+        "reject_string_capture_write": b"String closure capture requires read-only access",
+        "reject_string_capture_forward": b"String closure capture requires read-only access",
         "reject_scalar_ref_indirect_suspend": b"scalar reference callback requires a synchronous integer leaf",
         "reject_scalar_ref_indirect_capture": b"function reference with a scalar ref parameter",
         "reject_class_i64_ref_call_nested": b"class field reference requires a synchronous integer leaf",
         "reject_class_unit_ref_call_nested": b"class field reference requires a synchronous integer leaf",
         "reject_mutual_array_sum": b"recursive enum payload requires an indirect value plan",
+        "reject_class_plain_payload": b"class enum field requires a payloadless nominal enum",
+        "reject_class_recursive_store": b"CLASS_SET is not supported",
+        "reject_class_recursive_ref": b"FIELD_PLACE is not supported",
         "reject_class_mutable_bool_array_field": b"record field has no canonical physical carrier",
         "reject_array_move_return": b"Array move without one local Cell initializer",
         "reject_array_move_discard": b"Array move without one local Cell initializer",
@@ -225,6 +244,15 @@ def main() -> None:
         if name == "class_field_copy_ref_local":
             source = root / "tests/diff/cases/semantics/oop/class_field_copy_ref_local.xr"
             oracle = source.with_suffix(".xr.expected")
+        elif name == "enum_dynamic_read_aggregate":
+            source = root / "tests/diff/cases/semantics/oop" / (name + ".xr")
+            oracle = fixtures / (name + ".out")
+        elif name in ("struct_fixed_array_fields", "array_push", "byte_array_append_safe"):
+            source = root / "tests/aot/basic" / (name + ".xr")
+            oracle = fixtures / (name + ".out")
+        elif name == "capture_forms":
+            source = root / "tests/diff/cases/semantics/closure/capture_forms.xr"
+            oracle = source.with_suffix(".xr.expected")
         else:
             source = fixtures / (name + ".xr")
             oracle = source.with_suffix(".out")
@@ -234,6 +262,8 @@ def main() -> None:
             panic_location += b":7:13-7:13"
         if name == "panic_array_local_move_bounds":
             panic_location += b":5:5-5:5"
+        if name == "panic_fixed_field_bounds":
+            panic_location += b":4:5-4:5"
         if name == "panic_array_move_parameter_bounds":
             panic_location += b":2:5-2:5"
         if name == "panic_class_state_ref_bounds":
@@ -272,6 +302,10 @@ def main() -> None:
             return
         generated_text = generated.read_text(encoding="utf-8")
         assert "({" not in generated_text
+        if name == "callable_string_binding":
+            target, = re.findall(r"static void (xrl_f\d+)\(XrlLanding_\d+ xrl_result, XrtPlace p0\);", generated_text)
+            assert generated_text.count("    " + target + "((XrlLanding_") == 3
+            assert "XrlEnv" not in generated_text and "xrt_native_environment" not in generated_text
         if name in ("class_field_copy_ref_local", "class_unit_ref_call", "class_i64_ref_call"):
             targets = re.findall(r"static int64_t xrl_field_unit(\d+)\(XrlI64Ref field\)", generated_text)
             expected_targets, expected_calls = {"class_field_copy_ref_local": (1, 1),

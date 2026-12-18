@@ -76,15 +76,35 @@ static bool source_array_static_receiver(SourceContext *ctx, AstNode *node) {
         node->as.new_expr.class_name && source_text_same(ctx, NULL, node->as.new_expr.class_name, "Array") &&
         !source_native_type_shadowed(ctx, "Array");
 }
-static bool source_array_static_type(SourceContext *ctx, AstNode *node, XrXirType *type) {
-    NewExprNode *space = &node->as.new_expr;
-    if (space->module_name || space->arg_count || space->type_arg_count != 1 || !space->type_args)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array static namespace requires one element type");
+static bool source_array_contextual_receiver(SourceContext *ctx, AstNode *node, SourceExpectedType expected) {
+    if (!expected.present || expected.infer_result || !node || node->type != AST_VARIABLE ||
+        !xr_xir_type_is_array(&ctx->types, expected.type) || !source_text_same(ctx,node,node->as.variable.name,"Array"))
+        return false;
+    /* A binding inferred from its initializer has a fixed type at reassignment.
+     * Inferred hints from other collection elements cannot select the owner. */
+    if (expected.inferred) {
+        const SourceExpressionPlan *site = ctx->active_expression;
+        while (site && site->parent && site->parent->syntax->type == AST_GROUPING) site = site->parent;
+        const SourceExpressionPlan *assignment = site ? site->parent : NULL;
+        if (!assignment || assignment->syntax->type != AST_ASSIGNMENT || assignment->left != site ||
+            !assignment->binding || assignment->binding->type != expected.type) return false;
+    }
+    return !source_native_type_shadowed(ctx, "Array");
+}
+static bool source_array_static_type(SourceContext *ctx, AstNode *node, XrXirType context, XrXirType *type) {
     XrXirType element = XR_XIR_UNIT;
-    return source_type(ctx, space->type_args[0], &element) && source_array_element_type(ctx, element, type) &&
+    if (node->type == AST_VARIABLE) {
+        element = xr_xir_array_element(&ctx->types, context);
+    } else {
+        NewExprNode *space = &node->as.new_expr;
+        if (space->module_name || space->arg_count || space->type_arg_count != 1 || !space->type_args)
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array static namespace requires one element type");
+        if (!source_type(ctx, space->type_args[0], &element)) return false;
+    }
+    return source_array_element_type(ctx, element, type) &&
         source_native_array_declaration(ctx) && source_query_target_token_reference(ctx,node, ctx->array_declaration, XR_XIR_SOURCE_TYPE_USE);
 }
-static bool source_array_static_call(SourceContext *ctx, AstNode *node, SourceValue *value) {
+static bool source_array_static_call(SourceContext *ctx, AstNode *node, XrXirType context, SourceValue *value) {
     CallExprNode *call = &node->as.call_expr;
     MemberAccessNode *access = &call->callee->as.member_access;
     const XrNativeMemberDeclaration *member = source_array_member(ctx, call->callee, access->name);
@@ -93,7 +113,7 @@ static bool source_array_static_call(SourceContext *ctx, AstNode *node, SourceVa
         member->parameter_count!=1 || member->parameters[0].type!=XR_NATIVE_TERM_I64)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array static member requires its declared ordinary arguments");
     XrXirType type = XR_XIR_UNIT,parameter=XR_XIR_I64; SourceValue capacity;uint32_t supplied;
-    if (!source_array_static_type(ctx, access->object, &type) ||
+    if (!source_array_static_type(ctx, access->object, context, &type) ||
         !source_native_read_arguments(ctx,node,&(SourceNativeReadInput){.parameters=&parameter,.minimum=1,.maximum=1,
         .values=&capacity,.supplied=&supplied,.diagnostic="Array static member requires its declared ordinary arguments",.native_owner=XR_NATIVE_DECLARATION_ARRAY})) return false;
     if (capacity.type != XR_XIR_I64)

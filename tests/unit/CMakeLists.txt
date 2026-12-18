@@ -1166,7 +1166,7 @@ set_tests_properties(test_native_declaration_schema PROPERTIES LABELS "stdlib;me
 add_test(NAME test_regression_corpus_ratchet
     COMMAND ${XRAY_PYTHON} ${CMAKE_SOURCE_DIR}/tests/unit/frontend/test_regression_corpus_ratchet.py)
 set_tests_properties(test_regression_corpus_ratchet PROPERTIES LABELS "unit;frontend;regression" TIMEOUT 30)
-foreach(component IN ITEMS inputs runner smoke corpus variation semantics host host_blocking parallel timing)
+  foreach(component IN ITEMS inputs runner smoke corpus variation semantics host host_blocking parallel timing refusals)
     add_test(NAME test_acceptance_${component}
         COMMAND ${XRAY_PYTHON} -B -X utf8
                 "${CMAKE_SOURCE_DIR}/tests/unit/frontend/test_acceptance_${component}.py")

@@ -223,10 +223,17 @@ static XrXirStatus source_facts_prepare(XrXirArtifact *artifact,XrXirDiagnostic 
 
 XR_FUNC XrXirStatus xir_source_facts_prepare_decoded(XrXirArtifact *artifact,
     XrXirDiagnostic *diagnostic, XrCompileRequestControl *control) {
-    XrXirStatus status=source_facts_prepare(artifact,diagnostic,control);
-    if(status==XR_XIR_OK&&artifact->module.provenance&&
-        artifact->module.provenance->kind==XR_XIR_EVIDENCE_TEMPLATE&&!artifact->source_facts)
-        status=source_facts_build(artifact,diagnostic,control);
+    if (!artifact || !xir_compile_context_valid(&artifact->context) ||
+        artifact->source_facts || artifact->checked_effects) return XR_XIR_BAD_STRUCTURE;
+    if (XR_XIR_PARANOID || !artifact->module.provenance ||
+        artifact->module.provenance->kind!=XR_XIR_EVIDENCE_TEMPLATE)
+        return source_facts_prepare(artifact,diagnostic,control);
+    /* The decoder owns this unpublished template. Its fresh facts collector
+     * ran full inference on the same body and construction. Keep separate
+     * lifetime references for consumers and the Source facts lease. */
+    XrXirStatus status=source_facts_build(artifact,diagnostic,control);
+    if (status==XR_XIR_OK) status=xir_effects_retain(&artifact->context,
+        artifact->source_facts->effects,&artifact->checked_effects,control);
     return status;
 }
 

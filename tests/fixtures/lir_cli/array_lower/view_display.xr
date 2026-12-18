@@ -1,0 +1,31 @@
+fn describe(values: Slice<i64>) -> string {
+    return string(values)
+}
+
+fn display() {
+    var numbers = [-10, 22, -33, 44]
+    const middle: Slice<i64> = numbers[-3:-1]
+    const saved = describe(middle)
+    print(middle, len(middle), middle[0])
+    print("middle=${middle}")
+    const prefix: Slice<i64> = numbers[-999:-2]
+    const reversed: Slice<i64> = numbers[3:1]
+    const past: Slice<i64> = numbers[999:]
+    print(prefix, reversed, past)
+    numbers[1] = 99
+    print(saved, numbers[1])
+
+    var bytes: Array<u8> = [0, 255, 7]
+    const pair: Slice<u8> = bytes[:2]
+    print(pair, string(pair), pair[1])
+
+    const text = "A\0Ω"
+    const raw: Slice<u8> = text.bytes()
+    print(raw, raw[1], len(raw))
+
+    var many = [99, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
+                18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 99]
+    const window: Slice<i64> = many[1:-1]
+    print(window)
+}
+display()

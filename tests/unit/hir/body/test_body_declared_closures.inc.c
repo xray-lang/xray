@@ -71,6 +71,53 @@ static void declared_capture_projection_receivers(void) {
         .immediate=1,.value=2,.source_value=2,.has_instruction=true,.has_value=true,
         .source_arguments=captures,.source_argument_count=2};
     CHECK(xr_hir_body_project(body,use,&projection,NULL,NULL)==XR_XIR_BAD_STRUCTURE);
+    /* Five rows are live. Fill the first table with instances of a
+     * different node, then interrupt both allocations and every poll
+     * during growth. A lost capture would accept the swapped operands. */
+    XrHirBodyBinding instance={0};
+    for(uint32_t i=5;i<16;++i) {
+        CHECK(xr_hir_body_binding_instance(body,sources[0],outer,NULL,&instance)==XR_XIR_OK);
+        CHECK(instance.index==i);
+    }
+    size_t live=physical_live,bytes=physical_bytes;
+    for(size_t i=0;i<2;++i) {
+        physical_fail=physical_attempts+i;
+        CHECK(xr_hir_body_binding_instance(body,sources[0],outer,NULL,&instance)==XR_XIR_OUT_OF_MEMORY);
+        physical_fail=SIZE_MAX;
+        CHECK(instance.index==15&&physical_live==live&&physical_bytes==bytes);
+        CHECK(xr_hir_body_project(body,use,&projection,NULL,NULL)==XR_XIR_BAD_STRUCTURE);
+    }
+    for(size_t stop=1;;++stop) {
+        Cancel cancellation={0,stop};
+        XrCompileRequestOptions options={.cancel_poll=cancel,.cancel_context=&cancellation};
+        XrCompileRequestControl control={0};
+        CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
+        XrXirStatus status=xr_hir_body_binding_instance(body,sources[0],outer,&control,&instance);
+        if(status==XR_XIR_OK) {
+            CHECK(instance.index==16&&cancellation.polls+1==stop&&stop>4);
+            break;
+        }
+        CHECK(status==XR_XIR_CANCELLED&&cancellation.polls==stop);
+        CHECK(instance.index==15&&physical_live==live&&physical_bytes==bytes);
+        CHECK(xr_hir_body_project(body,use,&projection,NULL,NULL)==XR_XIR_BAD_STRUCTURE);
+    }
+    /* Non-capture instances of the same node also occupy this chain.
+     * Interrupt traversal after its first group and retry the projection. */
+    for(uint32_t i=17;i<100;++i) {
+        CHECK(xr_hir_body_binding_instance(body,binding,outer,NULL,&instance)==XR_XIR_OK);
+        CHECK(instance.index==i);
+    }
+    Cancel interrupt={0,2};
+    XrCompileRequestOptions interrupted={.cancel_poll=cancel,.cancel_context=&interrupt};
+    XrCompileRequestControl request={0};
+    CHECK(xr_compile_request_control_init(&interrupted,&request)==XR_COMPILE_RESOURCE_OK);
+    CHECK(xr_hir_body_project(body,use,&projection,&request,NULL)==XR_XIR_CANCELLED);
+    CHECK(interrupt.polls==2);
+    /* Reject one wrong operand at a time after both original rows moved. */
+    captures[0]=0;
+    CHECK(xr_hir_body_project(body,use,&projection,NULL,NULL)==XR_XIR_BAD_STRUCTURE);
+    captures[0]=1;captures[1]=1;
+    CHECK(xr_hir_body_project(body,use,&projection,NULL,NULL)==XR_XIR_BAD_STRUCTURE);
     captures[0]=0;captures[1]=1;
     CHECK(xr_hir_body_project(body,use,&projection,NULL,NULL)==XR_XIR_OK);
     CHECK(xr_hir_body_finish(body,NULL)==XR_XIR_OK);

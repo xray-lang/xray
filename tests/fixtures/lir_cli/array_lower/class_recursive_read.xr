@@ -1,0 +1,30 @@
+enum Node {
+    Leaf { label: string },
+    Group { children: Array<Node> }
+}
+
+class Tree {
+    root: Node
+    init(node: Node) { this.root = node }
+}
+
+fn snapshot(value: i64) -> Node {
+    const leaf = Node.Leaf { label: "held ${value}" }
+    var children = [leaf]
+    const tree = Tree(Node.Group { children: children })
+    children.push(leaf)
+    return tree.root
+}
+
+fn run() {
+    const node = snapshot(42)
+    match (node) {
+        Node.Group { children } => {
+            print(len(children))
+            print(match (children[0]) { Node.Leaf { label } => label, _ => "missing" })
+        },
+        _ => { print("missing") },
+    }
+}
+
+run()

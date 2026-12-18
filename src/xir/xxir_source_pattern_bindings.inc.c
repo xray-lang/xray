@@ -15,6 +15,18 @@ typedef struct SourceMatchArm {
     SourceName *bindings;
     XrHirBodyScope typed_scope;
 } SourceMatchArm;
+/* Only the enum tag can reject this pattern. Payload bindings become live
+ * together on the accepted edge, never while sibling patterns are tested. */
+static bool source_pattern_flat_variant(const SourceMatchArm *arm) {
+    if (arm->count != 1) return false;
+    const SourceMatchPattern *variant = arm->patterns;
+    if (!variant->selection.owner || variant->node->type != AST_PATTERN_ADT) return false;
+    for (uint32_t i = 0; i < variant->count; ++i) {
+        const SourceMatchPattern *field = variant->fields[i];
+        if (field && !field->binding && !field->any) return false;
+    }
+    return true;
+}
 static bool source_pattern_bindings(SourceContext *ctx, SourceMatchPattern *pattern,
     SourceMatchArm *arm, uint32_t alternative, uint32_t depth) {
     if (!pattern) return true;
@@ -87,8 +99,9 @@ static bool source_match_normalize_arms(SourceContext *ctx, AstNode *node, XrXir
          * Keep its body in the checked control flow, including moves and effects. */
         if (complete && !(explicit_variants && i+1==count && !arm->guard && root->type==AST_PATTERN_WILDCARD))
             return source_fail(ctx,root,XR_XIR_BAD_STRUCTURE,"unreachable match arm is not admitted");
-        XrHirBodyScope previous_scope={0};if(!source_hir_scope_enter(ctx,match->arms[i],&previous_scope))return false;
-        arms[i].typed_scope=ctx->bodies[ctx->function].typed_scope;
+        XrHirBodyScope previous_scope={0};
+        if (!source_hir_scope_declare(ctx,match->arms[i],&previous_scope,&arms[i].typed_scope)) return false;
+        ctx->bodies[ctx->function].typed_scope=arms[i].typed_scope;
         for (uint32_t j=0;j<arms[i].count;++j) {
             AstNode *pattern=root->type==AST_PATTERN_MULTI?root->as.pattern_multi.patterns[j]:root;
             if (!source_match_pattern(ctx,pattern,type,&arms[i].patterns[j],0) ||
@@ -104,7 +117,7 @@ static bool source_match_normalize_arms(SourceContext *ctx, AstNode *node, XrXir
             }
         }
         if (!arm->guard && !source_pattern_coverage(ctx,(SourcePatternMatrix){&type,rows,1,row_count},0,&complete)) return false;
-        source_hir_scope_leave(ctx,previous_scope);
+        ctx->bodies[ctx->function].typed_scope=previous_scope;
     }
     if (!complete && xr_xir_type_is_enum(&ctx->types,type))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"enum match is not exhaustive");

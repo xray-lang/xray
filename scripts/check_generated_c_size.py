@@ -21,6 +21,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
+import acceptance_refusals as refusals
 from stdlib_symbol_inventory import c_definition_names
 
 STRING = rb'"(?:\\.|[^"\\])*"'
@@ -120,6 +121,22 @@ def inspect_c(raw: bytes, roots: tuple[Path, ...] = ()) -> dict:
             "sha256": sha256(raw).hexdigest(), "functions": functions}
 
 
+def reviewed(source: dict) -> bool:
+    return source["group"] != "ports" and source["id"] in refusals.RULES
+
+
+def source_root(source: dict, checkout: Path | None) -> Path | None:
+    """A baseline can borrow a reviewed input, never the compiler or its library."""
+    if "probe_root" not in source:
+        return checkout
+    key, raw = source["id"], source["probe_root"]
+    require(reviewed(source) and source["group"] == "source" and source["path"] == key
+            and not source.get("aliases") and isinstance(raw, str) and Path(raw).is_absolute()
+            and str(Path(raw)) == raw and ".." not in Path(raw).parts,
+            f"{key}: invalid C generation probe")
+    return Path(raw)
+
+
 def units(core: dict) -> list[dict]:
     """Count a source once when multiple invocations differ only in runtime data."""
     result, seen = {}, set()
@@ -130,6 +147,7 @@ def units(core: dict) -> list[dict]:
         unit = row["path"] or key
         source = result.setdefault(unit, {**row, "aliases": []})
         require(source["group"] == row["group"] and source["sha256"] == row["sha256"]
+                and source.get("probe_root") == row.get("probe_root")
                 and source["path"] == row["path"], f"inconsistent invocations of {unit}")
         if key != unit:
             source["aliases"].append(key)
@@ -144,18 +162,23 @@ def compile_one(row: dict, *, root: Path, binary: Path, scratch: Path) -> dict:
     from acceptance_runner import _file, _invoke
 
     key = row["id"]
+    source_base = source_root(row, root)
+    if "probe_root" in row:
+        import acceptance_inputs as inputs
+        require(row["probe_root"] == str(inputs.ROOT) and not (root / key).exists(),
+                f"{key}: invalid C generation probe root")
     with tempfile.TemporaryDirectory(dir=scratch, prefix="xc-") as tmp:
         work = Path(tmp).resolve()
         if row["path"] is None:
             source = work / "source.xr"
             source.write_bytes(row["text"].encode("utf-8"))
         else:
-            source = _file(root, row["path"])
+            source = _file(source_base, row["path"])
         require(sha256(source.read_bytes()).hexdigest() == row["sha256"], f"{key}: changed input")
         output = work / "program.c"
         env = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), XRAY_BACKTRACE="0", NO_COLOR="1")
         command = [binary, "build", "-c", source, "-o", output]
-        result = _invoke("build", command, env, work, b"", 30, source, root, key)
+        result = _invoke("build", command, env, work, b"", 30, source, source_base, key)
         require(sha256(source.read_bytes()).hexdigest() == row["sha256"], f"{key}: source changed during build")
         result.update(id=key, argv=list(map(str, command)))
         if result["status"] == "pass":
@@ -316,6 +339,7 @@ def valid_time(row: dict) -> bool:
 def emission_command(source: dict, row: dict, checkout: Path | None) -> tuple[str, Path]:
     """Verify recorded paths without opening files on the replay host."""
     key = source["id"]
+    source_base = source_root(source, checkout)
     args = row.get("argv")
     require(isinstance(args, list) and len(args) == 6
             and all(isinstance(arg, str) and arg and "\0" not in arg for arg in args)
@@ -330,8 +354,11 @@ def emission_command(source: dict, row: dict, checkout: Path | None) -> tuple[st
         require(args[3] == str(work / "source.xr") and row.get("temporary_source", args[3]) == args[3],
                 f"{key}: different temporary source")
     else:
-        require(checkout and args[3] == str(checkout / source["path"]) and "temporary_source" not in row,
+        require(source_base and args[3] == str(source_base / source["path"]) and "temporary_source" not in row,
                 f"{key}: different source path")
+    if reviewed(source):
+        require(checkout and checkout.is_absolute(), f"{key}: missing C generation checkout")
+        refusals.verify_emission(source, row, checkout, Path(args[0]))
     return args[0], output
 
 
@@ -348,12 +375,19 @@ def verified_summary(directory: Path, compiler: dict, core: dict, programs: list
     for source, row in zip(programs, rows, strict=True):
         binary, _ = emission_command(source, row, checkout)
         require(binary == report["smoke_evidence"]["binary"], f"{source['id']}: different compiler path")
+        if reviewed(source):
+            key = source["id"]
+            peer = peers[key]
+            require(peer.get("probe_root") == source.get("probe_root"), f"{key}: different refusal source roots")
+            attempts = [peer[stage] for stage in refusals.STAGES] + [row]
+            launches = {(record["start_ns"], record["pid"]) for record in attempts}
+            require(len(launches) == len(attempts), f"{key}: reused refusal execution")
     return validate(programs, rows, peers, checkout, core.get("support", ()))
 
 
 def validate(programs: list[dict], rows: list[dict], peers: dict | None = None,
              checkout: Path | None = None, support=()) -> dict:
-    stdlib = []
+    core, stdlib, supplemental = [], [], []
     paths = {p["path"] for p in (*programs, *support) if p["path"]}
     for source, row in zip(programs, rows, strict=True):
         key = source["id"]
@@ -362,8 +396,12 @@ def validate(programs: list[dict], rows: list[dict], peers: dict | None = None,
                 f"{key}: incomplete C generation: {row.get('status')}")
         if source["group"] == "stdlib":
             stdlib.append(row)
+        if "probe_root" in source:
+            supplemental.append(key)
+        else:
+            core.append(row)
         if row["status"] in {"rejected", "failure"}:
-            verify_failure(row, (peers or {}).get(key), checkout, paths)
+            verify_failure(row, (peers or {}).get(key), source_root(source, checkout), paths)
             continue
         require(row["status"] == "pass" and row["exit_code"] == 0,
                 f"{key}: C generation {row['status']}: {row['first_diagnostic']}")
@@ -386,7 +424,9 @@ def validate(programs: list[dict], rows: list[dict], peers: dict | None = None,
             end = offset + size
         require(end <= row["bytes"] and sum(f["bytes"] for f in row["functions"].values())
                 <= row["normalized_bytes"], f"{key}: function outside generated C")
-    result = {"core": totals(rows), "stdlib": totals(stdlib)}
+    result = {"core": totals(core), "stdlib": totals(stdlib)}
+    if supplemental:
+        result["supplemental"] = supplemental
     require(result["stdlib"]["generated"] and result["core"]["generated"] > result["stdlib"]["generated"],
             "expected successful C generation for both standard-library imports and other inputs")
     return result
@@ -485,16 +525,23 @@ def compare(before: tuple, after: tuple) -> tuple[dict, list[str]]:
     old = {src["id"]: (src, row) for src, row in zip(old_inputs, old_rows, strict=True)}
     new = {src["id"]: (src, row) for src, row in zip(new_inputs, new_rows, strict=True)}
     failures, lhs, rhs, added = [], [], [], []
+    reviewed_refusals = {"source": [], "lowering": []}
     functions = Counter()
     for key in sorted(old.keys() | new.keys()):
         if key not in new:
             failures.append(f"{key}: missing input")
             continue
         source, current = new[key]
+        require("probe_root" not in source, f"{key}: unexpected candidate C generation probe")
         if key in old:
             previous, prior = old[key]
             if any(previous[field] != source[field] for field in ("sha256", "group", "path", "aliases")):
                 failures.append(f"{key}: changed input requires review")
+                continue
+            if "probe_root" in previous:
+                refusals.verify_transition(previous, prior, source, current, emission=True)
+                require(current["status"] in {"rejected", "failure"}, f"{key}: expected a C generation refusal")
+                reviewed_refusals["source" if current["status"] == "rejected" else "lowering"].append(key)
                 continue
             if prior["status"] == "pass":
                 if current["status"] != "pass":
@@ -521,7 +568,7 @@ def compare(before: tuple, after: tuple) -> tuple[dict, list[str]]:
 
     return dict(before=previous, after=current, functions=dict(functions), newly_generated=totals(added),
                 stdlib=dict(before=library(lhs), after=library(rhs), newly_generated=library(added)),
-                new_ids=[row["id"] for row in added]), failures
+                reviewed_refusals=reviewed_refusals, new_ids=[row["id"] for row in added]), failures
 
 
 def main(argv=None) -> int:
