@@ -213,6 +213,62 @@ class Evidence(unittest.TestCase):
                     size.verify_failure(row, dict(peer, **{stage: dict(row, stderr_sha256="a" * 64)}),
                                         CHECKOUT, {key})
 
+    def test_unlocated_errors_need_both_the_source_error_and_check_stage(self):
+        row, peer = self.failure()
+        line = "error: module not found"
+        raw = (line + "\n").encode()
+        row.update(first_diagnostic=line, stderr_bytes=len(raw), stderr_sha256=sha256(raw).hexdigest())
+        peer.update(vm=row.copy(), build=row.copy())
+        for status in ("not-found", "source-rejected", "invalid"):
+            message = raw + f"source build failed (stage=4 status={status})\n".encode()
+            peer["check"] = dict(row, stderr_bytes=len(message), stderr_sha256=sha256(message).hexdigest())
+            if status == "invalid":
+                with self.assertRaises(ValueError):
+                    size.verify_failure(row, peer, CHECKOUT, set())
+            else:
+                size.verify_failure(row, peer, CHECKOUT, set())
+        counts = size.totals([row])
+        self.assertEqual((counts["unlocated_errors"], counts["post_check_failures"]), (1, 0))
+        with self.assertRaises(ValueError):
+            size.verify_failure(row, dict(peer, check=row), CHECKOUT, set())
+
+    def test_only_paired_zero_coordinates_and_the_builtin_module_have_no_disk_location(self):
+        row, peer = self.failure()
+        key = row["id"]
+        for origin, loc, valid in ((key, ":0:0", True), (key, ":0:1", False), (key, ":1:0", False),
+                                   (size.CORE_ASSERTIONS, ":4:11", True), ("memory-module-v1:other", ":4:11", False)):
+            suffix = loc + ": panic or cleanup frontier is not supported by LIR lowering yet"
+            raw = ((str(CHECKOUT / origin) if origin == key else origin) + suffix + "\n").encode()
+            row.update(first_diagnostic=origin + suffix, stderr_bytes=len(raw), stderr_sha256=sha256(raw).hexdigest())
+            peer.update(vm=row.copy(), build=row.copy())
+            if valid:
+                size.verify_failure(row, peer, CHECKOUT, {key})
+            else:
+                with self.assertRaises(ValueError):
+                    size.verify_failure(row, peer, CHECKOUT, {key})
+
+    def test_emitter_diagnostic_needs_independent_vm_result_and_matching_native_build(self):
+        row, peer = self.failure()
+        key = row["id"]
+        vm = dict(status="pass", exit_code=0)
+        for message in sorted(size.C_DIAGNOSTICS):
+            suffix = ":0:0: " + message
+            raw = (str(CHECKOUT / key) + suffix + "\n").encode()
+            row.update(first_diagnostic=key + suffix, stderr_bytes=len(raw), stderr_sha256=sha256(raw).hexdigest())
+            peer.update(vm=vm, build=row.copy())
+            size.verify_failure(row, peer, CHECKOUT, {key})
+            self.assertEqual(vm["status"], "pass")
+            for change in (dict(build=dict(row, stderr_sha256="0" * 64)),
+                           dict(vm=dict(vm, status="timeout", exit_code=None)),
+                           dict(vm=dict(vm, status="crash", exit_code=-11))):
+                with self.assertRaises(ValueError):
+                    size.verify_failure(row, dict(peer, **change), CHECKOUT, {key})
+        counts = size.totals([row])
+        self.assertEqual((counts["emission_failures"], counts["post_check_failures"]), (1, 1))
+        unknown, shared = self.failure()
+        with self.assertRaises(ValueError):
+            size.verify_failure(unknown, dict(shared, vm=vm), CHECKOUT, {key})
+
     def test_unknown_diagnostics_and_broken_evidence_are_not_refusals(self):
         row, peer = self.failure()
         inputs = self.programs + [dict(source(row["id"]), path=row["id"])]

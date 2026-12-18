@@ -104,6 +104,14 @@ class Acceptance(unittest.TestCase):
         self.assertEqual(runner.summarize(new)["rejected"], 0)
         self.assertTrue(any("diagnostic" in msg for msg in runner.compare(baseline, new)))
 
+    def test_lowering_diagnostic_starting_with_error_is_not_a_frontend_refusal(self):
+        for stage in ("vm", "build"):
+            prefix = "one.xr:2:4: "
+            note = "error enum field other than a scalar or String is not supported by LIR lowering yet"
+            self.assertEqual(runner._classify(stage, 1, prefix + note), "failure")
+            for message in ("error: invalid expression", "error[E0331]: invalid expression"):
+                self.assertEqual(runner._classify(stage, 1, prefix + message), "rejected")
+
     def test_exception_needs_an_independent_oracle(self):
         panic = b"[Uncaught Panic] E0420: division by zero\n"
         self.results["run"] = self.results["native"] = (1, b"", panic)
