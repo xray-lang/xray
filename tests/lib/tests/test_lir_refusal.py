@@ -51,7 +51,7 @@ class LoweringRefusal(unittest.TestCase):
         self.addCleanup(refusal._calls.cache_clear)
 
     def configure(self, value):
-        self.cache.write_text(self.header + "XR_XIR_PARANOID:BOOL=" + value + "\n")
+        self.cache.write_text(self.header + "XR_XIR_PARANOID:BOOL=" + value + "\n", encoding="utf-8")
 
     def verify(self, *results):
         reports = []
@@ -98,7 +98,7 @@ class LoweringRefusal(unittest.TestCase):
     def test_missing_or_ambiguous_configuration_fails(self):
         for values in ("", "XR_XIR_PARANOID:BOOL=unknown\n",
                        "XR_XIR_PARANOID:BOOL=OFF\nXR_XIR_PARANOID:BOOL=ON\n"):
-            self.cache.write_text(self.header + values)
+            self.cache.write_text(self.header + values, encoding="utf-8")
             with self.assertRaises(ValueError):
                 refusal.paranoid_build(self.binary)
 
