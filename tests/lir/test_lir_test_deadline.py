@@ -7,6 +7,7 @@ import re
 import tempfile
 
 from test_lir_test_role_startup import invoke
+from xraytest.lir_refusal import paranoid_build, require_refusal
 from xraytest.native_suite import compile_command
 from xraytest.toolchain import add_native_sanitizers
 
@@ -52,7 +53,11 @@ def reject(args, work, mode, source_bytes):
     source.write_bytes(source_bytes)
     generated = work / "unexpected.c"
     vm = invoke(work, "refusal", [args.driver, source, args.source_root / "stdlib", generated, mode])
-    assert vm == (0, b"", b"") and not generated.exists(), (vm, work)
+    if mode == "suspending" and paranoid_build(args.driver):
+        require_refusal(args.driver, "test_lir_test_deadline/suspending", source,
+                        b"test deadline outside a synchronous non-throwing action", (vm,), (generated,), text_mode=True)
+    else:
+        assert vm == (0, b"", b"") and not generated.exists(), (vm, work)
 
 
 def main():
