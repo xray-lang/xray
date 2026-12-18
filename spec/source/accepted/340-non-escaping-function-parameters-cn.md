@@ -2,13 +2,13 @@
 
 > 2026-11-16 从任务文档迁入统一规范源。此处维护已接受的目标定义；原任务只维护实施、依赖、理由与验收记录。
 > 迁入不表示实现完成。下面保留的示例是目标验收材料，不能据此声称当前编译器、VM 或 AOT 已支持。历史修订和已明确被取代的规则保持历史身份；不能将旧版本重新激活。
-> 实施任务：[340-non-escaping-function-parameters-cn](../../../../xray-docs/tasks/340-non-escaping-function-parameters-cn.md)。
+> 实施任务：[340-non-escaping-function-parameters-cn](../../../../xray-docs/tasks/done/340-non-escaping-function-parameters-cn.md)。
 
 ## 3. 语义
 
 ### 3.1 规则
 
-1. **默认与标注。** 函数类型的参数默认不逃逸，包括函数类型内部的参数位置。写成 `escaping fn(...)` 的参数可以逃逸。`escaping` 是上下文关键字，只在参数类型前识别，和 `nosuspend` 一样不全局保留（[Task331](../../../../xray-docs/tasks/331-language-surface-convergence-cn.md) G12）；两者可以同时出现。
+1. **默认与标注。** 函数类型的参数默认不逃逸，包括函数类型内部的参数位置。写成 `escaping fn(...)` 的参数可以逃逸。`escaping` 是上下文关键字，只在参数类型前识别，和 `nosuspend` 一样不全局保留（[Task331](../../../../xray-docs/tasks/archive/331-language-surface-convergence-cn.md) G12）；两者可以同时出现。
 2. **不逃逸的值允许做的事：**
    - 调用它；
    - 作为实参传给不逃逸的参数；

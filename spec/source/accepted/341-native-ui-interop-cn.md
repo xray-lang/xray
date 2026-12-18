@@ -48,7 +48,7 @@
 
 `go` 的含义不变：总是启动可以在任何线程上运行的任务，捕获规则照旧。所以 UI 代码的模式很简单：界面逻辑在主线程域里写，耗时的计算 `go` 出去，用 `await` 拿结果或用 Channel 拿进度。后台任务无法直接改界面，编译器会拒绝。
 
-**`main` 与 `pinned`（2026-11-10）。** 主线程以外也有只能在固定线程上调用的库：OpenGL 与 CUDA 的当前上下文、Linux 网络命名空间、COM 单线程套间、JNI、嵌入 Python。[Task335](../../../../xray-docs/tasks/335-coroutine-execution-and-scheduler-cn.md) §6.13 为此引入 `pinned` 修饰与 `go(pinned) f()`：被钉住的任务独占一条 OS 线程，结束后线程销毁。线程要求因此分三级：无 ⊂ `pinned` ⊂ `main`。`main` 就是钉在进程主线程上，根任务与 `go(main)` 任务都满足 `pinned`；`pinned` 任务不属于根执行流，不能调用 `main` 来源，也不能访问模块可变状态。推导与诊断沿用本节的根执行流机制。
+**`main` 与 `pinned`（2026-11-10）。** 主线程以外也有只能在固定线程上调用的库：OpenGL 与 CUDA 的当前上下文、Linux 网络命名空间、COM 单线程套间、JNI、嵌入 Python。[Task335](../../../../xray-docs/tasks/archive/335-coroutine-execution-and-scheduler-cn.md) §6.13 为此引入 `pinned` 修饰与 `go(pinned) f()`：被钉住的任务独占一条 OS 线程，结束后线程销毁。线程要求因此分三级：无 ⊂ `pinned` ⊂ `main`。`main` 就是钉在进程主线程上，根任务与 `go(main)` 任务都满足 `pinned`；`pinned` 任务不属于根执行流，不能调用 `main` 来源，也不能访问模块可变状态。推导与诊断沿用本节的根执行流机制。
 
 ### 4.2 回调
 

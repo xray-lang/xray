@@ -2,7 +2,7 @@
 
 > 2026-11-16 从任务文档迁入统一规范源。此处维护已接受的目标定义；原任务只维护实施、依赖、理由与验收记录。
 > 迁入不表示实现完成。下面保留的示例是目标验收材料，不能据此声称当前编译器、VM 或 AOT 已支持。历史修订和已明确被取代的规则保持历史身份；不能将旧版本重新激活。
-> 实施任务：[329-errors-in-signatures-cn](../../../../xray-docs/tasks/329-errors-in-signatures-cn.md)。
+> 实施任务：[329-errors-in-signatures-cn](../../../../xray-docs/tasks/done/329-errors-in-signatures-cn.md)。
 
 普通 catch-all 继续接收其之前的普通子句未处理的全部业务错误。若按声明签名、类型实参和词法处理规则只有一种具体错误枚举可到达，绑定具有该枚举类型。内层已处理的错误及前序子句完整覆盖的类型从可达范围扣除。部分覆盖、多种剩余类型、开放的 `Error`、未确定的类型参数和无可达错误按第 8 章规则处理。
 
@@ -14,7 +14,7 @@
 | E2 | 无类型 `throws` | `throws` 等价于 `throws(Error)`，即擦除后的"任意错误"。标准库公开 API 必须写带类型的 `throws(E)` |
 | E3 | 保留 `try { } catch` | `try` 后面紧跟 `{` 时是代码块，表示就地处理，普通调用默认传播剩余的业务错误；`try?` 和 `try!` 只修饰表达式。不引入 `do` |
 | E4 | 高阶函数 | 用泛型错误参数 `E: Error` 配合 `Never` 表达"随参数而抛错"，不引入 `rethrows` |
-| E5 | Task | 类型为 `Task<T, E = Never>`；2026-11-02 起 `await t` 的错误类型只有 `E`，被等待任务的取消改为使等待方自身取消展开，见 [Task331 G11](../../../../xray-docs/tasks/331-language-surface-convergence-cn.md#await-cancel-propagation-and-closed-send-2026-11-02)（原决定为 `E \| Cancelled`，已被取代） |
+| E5 | Task | 类型为 `Task<T, E = Never>`；2026-11-02 起 `await t` 的错误类型只有 `E`，被等待任务的取消改为使等待方自身取消展开，见 [Task331 G11](../../../../xray-docs/tasks/archive/331-language-surface-convergence-cn.md#await-cancel-propagation-and-closed-send-2026-11-02)（原决定为 `E \| Cancelled`，已被取代） |
 | E6 | freestanding | 只允许带类型的 `throws(E)`；`@strict(alloc)` 范围内同样不允许无类型 `throws`（擦除后的错误在载荷超过内联缓冲时会分配内存，见 §2 的表示）。`@noalloc` 已由 Task328 A16 取消，改为 profile 级约束加 `@strict(alloc)` |
 | E7 | 导出函数 | 标准库强制写具体错误类型；其它代码使用无类型 `throws` 时只给 lint 提示 |
 
@@ -121,7 +121,7 @@ try {
 - **区域规则**：普通 catch 处理对应主体的业务错误。区域不延伸到块内定义的闭包，闭包体按自己的签名检查。
 - **穷尽与传播**：块内可能抛出的集合减去各 `catch` 分支覆盖的部分，剩下的继续向外传播；所在函数必须用 `throws` 声明这部分，否则编译报错。全部覆盖时，整个 `try` 语句不抛错。
 - **catch 头部**：保留现有写法 `catch (e)`、`catch (e: T)`、变体模式和 `catch panic`。新增一条规则：括号里只写一个以大写字母开头的标识符（如 `catch (NetErr)`）时报编译错误，并提示改为 `catch (e: NetErr)`，消除"误把类型名当成绑定名"的易错点。
-- **2026-11-03 方案 A 已选定**：仅含 panic handler 的块仍许可主体业务调用，但不会消费业务 E；逃逸签名检查照常执行。区域不覆盖自身 handler 或嵌套函数定义。E0336 检查区域有无业务来源，不等价于完整死 handler 分析，详见 [Task336](../../../../xray-docs/tasks/336-error-panic-scheme-a-implementation-cn.md)。
+- **2026-11-03 方案 A 已选定**：仅含 panic handler 的块仍许可主体业务调用，但不会消费业务 E；逃逸签名检查照常执行。区域不覆盖自身 handler 或嵌套函数定义。E0336 检查区域有无业务来源，不等价于完整死 handler 分析，详见 [Task336](../../../../xray-docs/tasks/archive/336-error-panic-scheme-a-implementation-cn.md)。
 
 
 ### 2.5 函数类型、闭包与高阶函数
