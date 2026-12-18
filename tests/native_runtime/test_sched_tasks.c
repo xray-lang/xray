@@ -1717,6 +1717,28 @@ static XrtTaskStep ordinary_allocation_task(void *context, uint32_t role, const 
     return (XrtTaskStep){.result.value=42};
 }
 
+/* Holding the scheduler lock prevents a monitor tick. A peer must already
+ * have a runner when the only worker enters the blocking call. */
+static void blocking_peer_handoff(void *context) {
+    (void)context;
+    XrtScheduler *s = xrt_execution_tasks();
+    s->requested_workers = 1;
+    CHECK(xrt_sched_init(s) == XRT_MANAGED_OK && s->core);
+    OrdinaryAllocationProbe probe = {0};
+    XrtTaskHandle peer = 0;
+    CHECK(xrt_sched_spawn(s,ordinary_allocation_task,&probe,0,NULL,0,&peer) == XRT_MANAGED_OK);
+    XrtBlockingCall call = {.policy=XRT_BLOCKING_PEER,.operation="read",.source_id=1};
+    xrt_sched_lock(s);
+    CHECK(!xrt_sched_threads(s));
+    xrt_blocking_enter(&call);
+    CHECK(call.runner && xrt_sched_threads(s) == 2 && !xrt_sched_monitor_rounds(s));
+    xrt_sched_unlock(s);
+    xrt_blocking_leave(&call);
+    XrtTaskResult result = {0};
+    CHECK(xrt_sched_await(s,peer,&result) == XRT_MANAGED_OK && result.value == 42 && probe.ran);
+    xrt_native_task_release(peer,1);
+}
+
 /* A worker that cannot be created leaves its ready task to the root, which
  * runs it rather than failing the execution. */
 static void ordinary_worker_allocation_failure(void *context) {
@@ -2125,6 +2147,7 @@ int main(int argc,char **argv) {
     CHECK(xrt_run_embedded(locations,&failure,main_callback_hosted_guest,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,main_callback_hosted,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(runs==3);
+    CHECK(xrt_run_embedded(locations, &failure, blocking_peer_handoff, NULL) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations, &failure, nested_blocking_handoff, NULL) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations, &failure, long_call_compensation, NULL) == XRT_EXECUTION_COMPLETED);
     BlockingProbeMode cancelled_blocker = BLOCKING_CANCELLED;
