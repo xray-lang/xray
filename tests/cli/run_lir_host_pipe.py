@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import re
@@ -9,9 +10,53 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from xraytest.lir_refusal import require_refusal
+
+
+def check_timeout(argv, cwd, label, env):
+    """The process started by the fixture owns a second group in our session."""
+    import fcntl
+    from xray_process import run_child
+
+    child = cwd / f"{label}-timeout.py"
+    ready = child.with_suffix(".ready")
+    child.write_text("""import fcntl, os, time
+from pathlib import Path
+assert os.getpgrp() == os.getpid() != os.getsid(0) == os.getppid()
+with Path(__file__).open('rb') as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    ready = Path(__file__).with_suffix('.ready')
+    ready.touch()
+    deadline = time.monotonic() + 20
+    while ready.exists() and time.monotonic() < deadline:
+        time.sleep(0.01)
+""", encoding="utf-8")
+
+    @contextmanager
+    def wait_for_group():
+        yield
+        deadline = time.monotonic() + 15
+        while not ready.exists():
+            if time.monotonic() >= deadline:
+                raise AssertionError(f"{label}: child group did not start")
+            time.sleep(0.01)
+
+    try:
+        run_child(list(map(str, argv)), cwd=cwd, env=dict(env, XRAY_PROCESS_PROBE_SCRIPT=str(child)),
+                  stdin=subprocess.DEVNULL, timeout=0, spawn_guard=wait_for_group)
+    except subprocess.TimeoutExpired:
+        with child.open("rb") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as error:
+                raise AssertionError(f"{label}: child group survived timeout") from error
+    else:
+        raise AssertionError(f"{label}: expected timeout")
+    finally:
+        ready.unlink(missing_ok=True)
 
 
 def main() -> None:
@@ -161,6 +206,9 @@ def main() -> None:
             assert built[0] == 0 and not built[2] and program.is_file(), (vm, built)
             native = run([*wrapper, program], cwd, "native", runtime_env)
             assert vm == native == (0, expected, b""), (name, vm, native)
+            if name == "argv_spawn" and sys.platform == "linux":
+                check_timeout([binary, "run", source], cwd, "vm", runtime_env)
+                check_timeout([program], cwd, "native", runtime_env)
             print(f"{name} matched on both products")
 
         def reject(source, diagnostic):

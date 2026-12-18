@@ -5,6 +5,7 @@ from contextlib import contextmanager
 import os
 from pathlib import Path
 import signal
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -202,6 +203,54 @@ class ProcessGroupCleanupTest(unittest.TestCase):
                 with self.assertRaises(xray_process.RecoveryRequired):
                     xray_process._wait_posix_group(1234, xray_process.time.monotonic())
                 self.assertEqual(kill.call_args_list, [mock.call(1234, 0), mock.call(1234, 0)])
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux session ownership")
+    def test_session_includes_separate_groups_and_excludes_other_sessions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for pid, group, session in [(125, 125, 125), (126, 126, 125), (127, 127, 127)]:
+                entry = Path(directory) / str(pid)
+                entry.mkdir()
+                (entry / "stat").write_bytes(f"{pid} (name (child)) R 1 {group} {session}".encode())
+            scandir = os.scandir
+            with mock.patch.object(os, "scandir", side_effect=lambda _: scandir(directory)), \
+                    mock.patch.object(os, "getsid", side_effect=lambda pid: 127 if pid == 127 else 125):
+                self.assertCountEqual(xray_process._linux_members(125, session=True), [(125, b"R"), (126, b"R")])
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux session ownership")
+    def test_session_rechecks_membership_and_waits_for_nested_children(self):
+        leader = (125, b"Z")
+        snapshots = [[leader, (126, b"S"), (127, b"R")], [leader, (128, b"R")], [leader, (128, b"Z")]]
+        with mock.patch.object(xray_process, "_linux_members", side_effect=snapshots), \
+                mock.patch.object(os, "pidfd_open", side_effect=[13, 14, 15]), \
+                mock.patch.object(os, "getsid", side_effect=[125, 999, 125]), \
+                mock.patch.object(signal, "pidfd_send_signal") as send, \
+                mock.patch.object(os, "close") as close, mock.patch.object(xray_process.time, "sleep"):
+            xray_process._drain_linux_session(125, xray_process.time.monotonic() + 5)
+            self.assertEqual(send.call_args_list, [mock.call(13, signal.SIGKILL), mock.call(15, signal.SIGKILL)])
+            self.assertEqual(close.call_args_list, [mock.call(13), mock.call(14), mock.call(15)])
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux session ownership")
+    def test_unknown_or_stuck_session_cannot_report_clean_exit(self):
+        for snapshot in ([], [(125, b"R")], [(126, b"Z")]):
+            with self.subTest(snapshot=snapshot), mock.patch.object(
+                    xray_process, "_linux_members", return_value=snapshot):
+                with self.assertRaises(xray_process.RecoveryRequired):
+                    xray_process._drain_linux_session(125, xray_process.time.monotonic())
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux session ownership")
+    def test_failed_session_drain_still_reaps_with_a_bounded_wait(self):
+        child = mock.Mock(pid=125, returncode=None)
+        expired = subprocess.TimeoutExpired(["fixture"], 2)
+        for outcome in (-signal.SIGKILL, expired):
+            child.wait.reset_mock()
+            child.wait.side_effect = [expired, outcome]
+            with mock.patch.object(subprocess, "Popen", return_value=child), \
+                    mock.patch.object(xray_process, "_kill_group", return_value=True), \
+                    mock.patch.object(xray_process, "_linux_members", side_effect=PermissionError()):
+                with self.assertRaises(xray_process.RecoveryRequired):
+                    xray_process.run_child(["fixture"], timeout=2)
+            self.assertEqual(child.wait.call_count, 2)
+            self.assertLessEqual(child.wait.call_args.kwargs["timeout"], xray_process.GROUP_EXIT_SECONDS)
 
     def test_real_command_exit_status_is_returned(self):
         self.assertEqual(xray_process.run_child([sys.executable, "-c", "raise SystemExit(3)"]), 3)
