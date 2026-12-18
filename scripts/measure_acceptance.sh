@@ -26,9 +26,10 @@ python3 -B /tools/tests/smoke/run_smoke.py --root /xray --binary /xray/build/xra
   --kind gnu --include /xray/include --library /xray/build/src/runtime/native/libxray_native_runtime.a \
   --timeout 30 --output /results/smoke
 status=0
+# Keep each side's measured compiler alone in its container under the same timeout.
 python3 -B /tools/scripts/acceptance_corpus.py measure \
   --root /xray --xray /xray/build/xray --smoke-report /results/smoke/results.json \
-  --output /results/report --jobs 2 --scratch /tmp || status=$?
+  --output /results/report --jobs 1 --scratch /tmp || status=$?
 # A complete observation can contain pre-existing regression failures.
 # Never treat an abnormal exit or a progress journal as a complete report.
 if (( status > 1 )); then
@@ -48,4 +49,4 @@ PY
 printf '%s\n' "$status" > /results/regression-exit.txt
 
 python3 -B /tools/scripts/check_generated_c_size.py measure \
-  --root /xray --xray /xray/build/xray --jobs 2 --output /results/generated-c
+  --root /xray --xray /xray/build/xray --jobs 1 --output /results/generated-c

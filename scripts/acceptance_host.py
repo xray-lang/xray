@@ -97,8 +97,8 @@ def _readings(evidence: dict) -> list:
     """Retain the complete sequence of successful queries made by the fixture."""
     readings = []
     for tid, call in _completed_calls(evidence["syscalls"]):
-        if tid in (evidence["pid"], evidence["parent_pid"]):
-            raise ValueError("observer in place of target")
+        if tid >= 2**31 or tid in (evidence["pid"], evidence["parent_pid"]):
+            raise ValueError("invalid target thread")
         info = _INFO.fullmatch(call)
         timer = _TIME.fullmatch(call)
         parent = re.fullmatch(r"getppid\(\) += ([1-9][0-9]*)", call)
@@ -112,9 +112,14 @@ def _readings(evidence: dict) -> list:
             readings.append((tid, "getppid", int(parent[1])))
         elif timer:
             # Other runtime clocks normally use the vDSO and may fall back to a syscall.
+            value = int(timer[2]) * 1_000_000_000 + int(timer[3])
             if timer[1] == "CLOCK_PROCESS_CPUTIME_ID":
-                readings.append((tid, "cpu", int(timer[2]) * 1_000_000_000 + int(timer[3])))
-            elif timer[1] not in ("CLOCK_REALTIME", "CLOCK_MONOTONIC"):
+                readings.append((tid, "cpu", value))
+            elif timer[1] in ("CLOCK_REALTIME", "CLOCK_MONOTONIC"):
+                prefix = "wall_" if timer[1] == "CLOCK_REALTIME" else ""
+                if not evidence[prefix + "start_ns"] <= value <= evidence[prefix + "end_ns"]:
+                    raise ValueError("clock reading outside execution")
+            else:
                 raise ValueError("unexpected clock")
         else:
             raise ValueError("unrecognized or failed syscall")

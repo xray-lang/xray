@@ -10,7 +10,9 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests/lib"))
 sys.path.insert(0, str(ROOT / "tests/smoke"))
+from xraytest import host_blocking
 import run_smoke
 import check_regression_corpus as gate
 import gen_conversion_inventory as conversions
@@ -59,7 +61,7 @@ def _bytes(root: Path, name: str) -> bytes:
 
 def checkout(root: Path) -> Path:
     """Reject mixed imports when several checkouts share one Python process."""
-    modules = (run_smoke, reg, gate, stdlib, conversions, sys.modules["suite_catalog"],
+    modules = (run_smoke, reg, gate, stdlib, conversions, host_blocking, sys.modules["suite_catalog"],
                sys.modules["xray_progress"], sys.modules["xray_crypto_suite"], sys.modules["trace_oracle"])
     # The same measurement tools may run against a separate baseline checkout.
     # Mixing helper revisions inside a process would make the two runs incomparable.
@@ -225,6 +227,25 @@ def regression_inputs(root: Path) -> list[dict]:
             for row in _program_rows(root, paths, name, _group(name, selected))]
 
 
+def host_plan(row: dict, platform: str):
+    """Reconstruct the fixture independently of the recorded oracle and process settings."""
+    key = row["id"]
+    plan = None if row["group"] == "ports" else host_blocking.plan_for(key, platform)
+    if plan is None:
+        if "host_fixture" in row:
+            raise ValueError(f"{key}: unexpected host fixture")
+        return None
+    expected = plan.manifest()
+    observed = {name: row.get(name) for name in expected}
+    if (row["group"] != "source" or row["path"] != key or row["args"] != []
+            or row["stdin"] is not None or row["stdin_sha256"] != digest(b"")
+            or row.get("exclusive") is not True or row.get("has_tests") or row.get("test")
+            or row.get("fixed_ids") or row.get("smoke_ids") or row.get("text") is not None
+            or json.dumps(expected, sort_keys=True) != json.dumps(observed, sort_keys=True)):
+        raise ValueError(f"{key}: invalid host fixture")
+    return plan
+
+
 def _inventory(root: Path, *, external: bool) -> dict:
     head, paths = _sources(root)
     sources, pairs, fixed, oracles = ({}, {}, {}, {}) if external else _smoke(root)
@@ -239,6 +260,11 @@ def _inventory(root: Path, *, external: bool) -> dict:
             continue
         group = "ports" if external else sources[name].group if name in sources else _group(name, regression)
         extras = {"oracle": oracles[name]} if name in oracles else fixtures.get(name)
+        plan = None if external else host_blocking.plan_for(name, sys.platform)
+        if plan is not None:
+            if extras:
+                raise ValueError(f"{name}: conflicting fixture settings")
+            extras = plan.manifest()
         programs.extend(_program_rows(root, paths, name, group, pairs=pairs.get(name, ()),
                                       fixed=fixed.get(name, ()), extras=extras))
 
