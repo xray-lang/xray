@@ -46,3 +46,6 @@ if report["compiler"] != compiler or report["regression"]["gate"] != int(sys.arg
     raise SystemExit("measurement does not match the product or its regression exit")
 PY
 printf '%s\n' "$status" > /results/regression-exit.txt
+
+python3 -B /tools/scripts/check_generated_c_size.py measure \
+  --root /xray --xray /xray/build/xray --jobs 2 --output /results/generated-c
