@@ -11,6 +11,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.lir_refusal import paranoid_build, publish_refusal, valid_lowering_refusal
 from xraytest import proc
 from xraytest.artifacts import complete_native_artifacts
 from xraytest.diagnostics import fixture_stderr
@@ -59,6 +60,8 @@ def main() -> None:
             source = fixtures / case.get("source", f"{name}.xr")
             by_source.setdefault(source, []).append((name, case))
 
+    has_refusals = any("lowering_error" in variants[0][1] for variants in by_source.values())
+    paranoid = paranoid_build(binary) if has_refusals else False
     args.output.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="try-assert-", dir=args.output.resolve()))
     environment = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), NO_COLOR="1", XRAY_BACKTRACE="0")
@@ -188,11 +191,18 @@ def main() -> None:
             if checked != (0, b"", b""):
                 failures.append((label, "Source acceptance before lowering refusal", checked))
             for phase, actual in (("VM", vm_results[first_name]), ("C emission", emitted), ("native build", built)):
-                if actual != expected:
-                    failures.append((label, phase + " lowering refusal", actual, expected))
+                if not valid_lowering_refusal(source, lowering_error, actual, paranoid=paranoid):
+                    detail = ("paranoid abort at a lowering site", expected[2]) if paranoid else expected
+                    failures.append((label, phase + " lowering refusal", actual, detail))
+            if vm_results[first_name] != emitted or emitted != built:
+                failures.append((label, "inconsistent lowering refusal", vm_results[first_name], emitted, built))
             artifacts = sorted(path.name for path in products.iterdir())
             if artifacts:
                 failures.append((label, "lowering refusal published artifacts", artifacts))
+            if (paranoid and not artifacts and checked == (0, b"", b"") and vm_results[first_name] == emitted == built
+                    and valid_lowering_refusal(source, lowering_error, built, paranoid=True)):
+                key = "fixture/" + source.relative_to(root).as_posix()
+                publish_refusal(key, source, source, lowering_error, built[2])
             continue
 
         expected_results = {
