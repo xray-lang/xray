@@ -161,17 +161,21 @@ def terminate_posix_group(group: int, *, leader_unreaped: bool = False):
         _wait_posix_group(group, deadline)
 
 
-def run_child(command: list[str], *, timeout: float | None = None, spawn_guard=nullcontext, **kwargs) -> int:
+def run_child(command: list[str], *, timeout: float | None = None, spawn_guard=nullcontext,
+              on_started=None, **kwargs) -> int:
     """Wait for the leader; cleanup completes before propagating a timeout.
 
     The optional context factory guards process creation only. It may raise
-    to deny a launch and must not suppress launch errors.
+    to deny a launch and must not suppress launch errors. The observer gets
+    only the spawned PID. It cannot wait for or reclaim the command leader.
     """
     if os.name != "nt":
         child = None
         try:
             with spawn_guard():
                 child = subprocess.Popen(command, start_new_session=True, **kwargs)
+            if on_started is not None:
+                on_started(child.pid)
             return child.wait(timeout=timeout)
         finally:
             if child is not None:
@@ -184,10 +188,11 @@ def run_child(command: list[str], *, timeout: float | None = None, spawn_guard=n
                             raise RecoveryRequired("Command leader did not exit") from error
                     else:
                         child.wait()
-    return _run_windows(command, timeout=timeout, spawn_guard=spawn_guard, **kwargs)
+    return _run_windows(command, timeout=timeout, spawn_guard=spawn_guard, on_started=on_started, **kwargs)
 
 
-def _run_windows(command: list[str], *, timeout: float | None = None, spawn_guard=nullcontext, **kwargs) -> int:
+def _run_windows(command: list[str], *, timeout: float | None = None, spawn_guard=nullcontext,
+                 on_started=None, **kwargs) -> int:
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     native = ctypes.WinDLL("ntdll")
 
@@ -266,6 +271,8 @@ def _run_windows(command: list[str], *, timeout: float | None = None, spawn_guar
         if not kernel.AssignProcessToJobObject(job, int(child._handle)):
             raise ctypes.WinError(ctypes.get_last_error())
         assigned = True
+        if on_started is not None:
+            on_started(child.pid)
         if native.NtResumeProcess(int(child._handle)) != 0:
             raise RuntimeError("Could not resume the job-owned command")
         return child.wait(timeout=timeout)

@@ -1,0 +1,84 @@
+"""Validate exact benchmark output within the observed command interval."""
+
+from io import BytesIO
+
+
+_FIB = "bench/native/coro/call_abi/product_fib.xr"
+_RARE = "bench/native/coro/call_abi/product_rare.xr"
+_STORED = "bench/native/coro/call_abi/product_stored.xr"
+_ALLOC = "bench/native/coro/scheduler_baseline/product_alloc.xr"
+_COMPUTE = "bench/native/coro/scheduler_baseline/product_compute.xr"
+_SLEEP = "bench/native/coro/scheduler_baseline/product_sleep.xr"
+_RUNES = "tests/unicode/17.0.0/rune_iterator_baseline.xr"
+
+PROGRAMS: dict[str, str] = {
+    _FIB: "9e5b8c2e8effc9c03f7da9041fec58bffb3b5b9fe846ba2f49a889faa2b1fa78",
+    _RARE: "db16f86b9a1f807f8f01e2689cb5ec1dd2d05fbaba176cf532c8b25a797a3eb7",
+    _STORED: "c7c1c3770818a5ecd718264eb7795dea0074a0b3ad971357415e5bd5dde8ce6f",
+    _ALLOC: "047186311edfab35de9209157ef99d03e91c3f1e5aa99a2de03c4906e28bf6b2",
+    _COMPUTE: "d43eb2daf2b7a475e2e4a9d749f443c622b9497949c31fec95dc48b7a876797e",
+    _SLEEP: "4e525cd8a260b2993788d314cb129a66cecc8d47edea4bfd7eed03d316511f90",
+    _RUNES: "38cf48e7640f92eb1de3f72b7d7d37760e817e02dcc300518ea824e3dd3d45c5",
+}
+
+# Prefix, suffix, minimum elapsed ns, and time spent asleep before timing.
+# The cold calls sleep for one millisecond at each zero leaf of fib(6),
+# at one rare input, or at index 1 of the stored callback. The timer rounds
+# deadlines up. The concurrent sleepers assert their own minimum inside T.
+_SINGLE = {
+    _FIB: (b"8\n39088169\n", b"\n", 1, 5_000_000),
+    _RARE: (b"3903355233975312446\n12539039669456795648\n", b"\n", 1, 1_000_000),
+    _STORED: (b"37038\n20002468900000000\n", b"\n", 1, 1_000_000),
+    _COMPUTE: (b"64\n-1094694422309902304\n", b"\n", 1, 0),
+    _SLEEP: (b"100000\n", b"\n", 100_000_000, 0),
+    _RUNES: (b"bytes=12800000 elapsed_ns=", b" checksum=1095000000\n", 0, 0),
+}
+
+
+def _elapsed(field: bytes) -> int:
+    """Return -1 for any spelling outside canonical nonnegative i64."""
+    if not 1 <= len(field) <= 19 or not field.isdigit() or (len(field) > 1 and field.startswith(b"0")):
+        return -1
+    value = int(field)
+    return value if value < 1 << 63 else -1
+
+
+def _allocations(stdout: bytes, window: int) -> bool:
+    stream = BytesIO(stdout)
+    for worker in range(32):
+        # Samples from the same worker cannot overlap. Different workers
+        # can run concurrently and each has the entire command interval.
+        remaining = window
+        for _ in range(4096):
+            line = stream.readline(20)
+            if not line.endswith(b"\n"):
+                return False
+            sample = _elapsed(line[:-1])
+            if not 0 <= sample <= remaining:
+                return False
+            remaining -= sample
+        # The low byte of worker + 32*j repeats every eight allocations.
+        checksum = 512 * (8 * worker + 32 * sum(range(8)))
+        expected = f"{checksum}\n".encode("ascii")
+        if stream.readline(len(expected)) != expected:
+            return False
+    return not stream.read(1)
+
+
+def matches(key: str, stdout: bytes, evidence: dict) -> bool:
+    """Check the complete stream against this invocation's monotonic clock."""
+    if (type(key) is not str or key not in PROGRAMS or type(stdout) is not bytes
+            or type(evidence) is not dict):
+        return False
+    start, end = evidence.get("start_ns"), evidence.get("end_ns")
+    if type(start) is not int or type(end) is not int or not 0 <= start < end < 1 << 63:
+        return False
+    # Wall time may jump. Only the monotonic clock bounds time.nanos().
+    window = end - start
+    if key == _ALLOC:
+        return _allocations(stdout, window)
+    prefix, suffix, minimum, before = _SINGLE[key]
+    size = len(stdout) - len(prefix) - len(suffix)
+    if not 1 <= size <= 19 or not stdout.startswith(prefix) or not stdout.endswith(suffix):
+        return False
+    return minimum <= _elapsed(stdout[len(prefix):-len(suffix)]) <= window - before

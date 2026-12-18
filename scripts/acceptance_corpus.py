@@ -68,7 +68,7 @@ def product(root: Path, binary: Path) -> dict:
     return cli
 
 
-def validate_stage(row: dict, stage: str, checkout: Path, trace=None) -> None:
+def validate_stage(row: dict, stage: str, checkout: Path, trace=None, reviewed_key=None) -> None:
     record = row[stage]
     key = f"{row['id']}: {stage}"
     if stage == "native" and row["build"]["status"] != "pass":
@@ -118,13 +118,13 @@ def validate_stage(row: dict, stage: str, checkout: Path, trace=None) -> None:
     else:
         derived = dict(record, status=runner._classify(stage, rc, first))
         if stage in {"vm", "native"}:
-            runner._apply_oracle(derived, row.get("oracle"), trace)
+            runner._apply_oracle(derived, row.get("oracle"), trace, reviewed_key=reviewed_key, stage=stage)
         require(status == derived["status"], f"{key} inconsistent status or oracle")
     if status == "rejected":
         require(first and record["stderr_bytes"], f"{key} missing refusal diagnostic")
 
 
-def validate_trace_calls(row: dict, root: Path, binary: Path, trace) -> None:
+def validate_trace_calls(row: dict, root: Path, binary: Path, trace, target=None) -> None:
     key = row["id"]
     compiler, source = str(binary), str(root / row["path"])
     build = row["build"]["argv"]
@@ -133,13 +133,20 @@ def validate_trace_calls(row: dict, root: Path, binary: Path, trace) -> None:
             and len(build) == 5 and build[:4] == [compiler, "build", source, "-o"]
             and Path(build[4]).is_absolute() and Path(build[4]).stem == "program",
             f"{key}: wrong trace command")
-    runner.trace_matches(row["vm"], trace)
     if row["build"]["status"] == "pass":
         require(row["native"]["argv"] == [build[4]], f"{key}: wrong native trace product")
-        runner.trace_matches(row["native"], trace)
+    if trace is None:
+        runner.semantics.validate_pair(row, target)
+    for stage in ("vm", "native"):
+        if stage == "native" and row["build"]["status"] != "pass":
+            continue
+        if trace is None:
+            runner.semantics.raw_streams(row[stage])
+        else:
+            runner.trace_matches(row[stage], trace)
 
 
-def validate(scope: dict, rows: list[dict], checkout: Path, binary: Path | None = None) -> dict:
+def validate(scope: dict, rows: list[dict], checkout: Path, binary: Path | None = None, target=None) -> dict:
     """Bind every observation to one program, including its invocation and oracle."""
     programs = scope["programs"]
     require(programs and len(programs) == len(rows)
@@ -159,11 +166,12 @@ def validate(scope: dict, rows: list[dict], checkout: Path, binary: Path | None 
         test = source["test"] or source["group"] in runner.REGRESSION
         require(test == ("test" in row), f"{key}: unexpected test coverage")
         trace = runner.trace_rule(row)
-        if trace is not None:
+        reviewed = runner.semantics.reviewed(row)
+        if trace is not None or reviewed:
             require(binary is not None, f"{key}: missing compiler for trace")
-            validate_trace_calls(row, checkout, binary, trace)
+            validate_trace_calls(row, checkout, binary, trace, target)
         for stage in runner.STAGES + (("test",) if test else ()):
-            validate_stage(row, stage, checkout, trace)
+            validate_stage(row, stage, checkout, trace, key if reviewed else None)
     return runner.summarize(rows)
 
 
@@ -316,6 +324,7 @@ def measure(root: Path, binary: Path, output: Path, jobs: int, ports: Path | Non
     if ports:
         clean_head(ports)
     inventory = inputs.discover(root, ports)
+    runner.semantics.require_inventory(inventory["core"]["programs"])
     validate_product(cli, inventory["core"]["head"])
     output.mkdir(parents=True, exist_ok=False)
     manifest = output / "inputs.json"
@@ -345,7 +354,7 @@ def measure(root: Path, binary: Path, output: Path, jobs: int, ports: Path | Non
 
             rows = runner.run_programs(checkout, programs, binary, jobs=jobs, scratch=scratch,
                                        stdlib=root / "stdlib", on_done=save)
-        summary = validate(scope, rows, checkout, binary)
+        summary = validate(scope, rows, checkout, binary, cli["identity"]["target"])
         require(count == len(rows) and clean_head(checkout) == scope["head"]
                 and product(root, binary) == cli, "incomplete run, changed checkout or binary")
         observations = output / f"{group}.jsonl"
@@ -368,6 +377,7 @@ def load(directory: Path) -> tuple[dict, dict]:
             f"{directory}: invalid manifest")
     inventory = json.loads(manifest.read_bytes())
     core = inventory["core"]
+    runner.semantics.require_inventory(core["programs"])
     validate_product(report["compiler"], core["head"])
     expected = {"core"} if inventory["ports"] is None else {"core", "ports"}
     require(inventory["schema"] == 1 and set(report["scopes"]) == expected,
@@ -381,7 +391,8 @@ def load(directory: Path) -> tuple[dict, dict]:
         with path.open("rb") as stream:
             rows = [json.loads(line) for line in stream]
         root = Path(evidence["root"])
-        require(root.is_absolute() and validate(inventory[group], rows, root, binary) == evidence["summary"],
+        require(root.is_absolute() and validate(inventory[group], rows, root, binary,
+                                               report["compiler"]["identity"]["target"]) == evidence["summary"],
                 f"{group}: summary mismatch")
         if group == "core":
             require(regression_evidence(directory, root, core, rows) == report["regression"],
@@ -453,13 +464,18 @@ def check(baseline: Path, candidate: Path) -> list[str]:
         failures.extend(f"{group}: {error}" for error in runner.compare(before[group], after[group]))
         old, new = runner._index(before[group]), runner._index(after[group])
         differences = runner.schedule_changes(old, new)
-        drops = {k for k in differences if runner._verdict(old[k]) == "equal"
-                 and runner._verdict(new[k]) == "reviewed_trace"}
+        verified = runner.verified_semantics(old, new)
+        drops = {k for k in differences | verified if runner._verdict(old[k]) == "equal"
+                 and runner._verdict(new[k]) in {"reviewed_trace", "semantic_pair"}}
         if differences:
-            print(f"{group} reviewed schedule changes: {sorted(differences)}, lost byte equality: {sorted(drops)}")
+            print(f"{group} reviewed schedule changes: {sorted(differences)}")
+        left = runner.paired_summary(prior["scopes"][group]["summary"], old, verified)
+        right = runner.paired_summary(actual["scopes"][group]["summary"], new, verified)
+        print(f"{group} verified four-way inputs: {sorted(verified)}, lost byte equality: {sorted(drops)}")
+        for metric in ("reviewed_trace", "reviewed_semantic"):
+            print(f"{group} {metric}: {left[metric]} -> {right[metric]}")
         for field in STRENGTH:
-            previous = prior["scopes"][group]["summary"][field]
-            current = actual["scopes"][group]["summary"][field]
+            previous, current = left[field], right[field]
             print(f"{group} {field}: {previous} -> {current}")
             if current < previous and not (field == "equal" and previous - current <= len(drops)):
                 failures.append(f"{group}: {field} fell from {previous} to {current}")
