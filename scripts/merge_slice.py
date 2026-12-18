@@ -19,6 +19,7 @@ from urllib.request import Request, urlopen
 from zipfile import ZipFile
 
 from current_gate_inventory import gate_shard, gate_tests
+from report_lir_refusals import refusal_owners
 import xray_progress
 from xray_slot import Lease, save_json
 from xray_process import RecoveryRequired
@@ -291,11 +292,11 @@ def valid_argv(argv) -> bool:
     return isinstance(argv, list) and bool(argv) and all(isinstance(arg, str) and arg for arg in argv)
 
 
-def verify_current(package: ZipFile, host: str, candidate: str, tests: set[str], logs: Path, log: dict,
-                   profile: str = "Release", prefix: str = "", registered=None) -> None:
-    """Check one gate package; `registered` is the whole inventory a shard must still find registered."""
-    prefix = prefix or (host if profile == "Release" else "san")
-    registered = tests if registered is None else registered
+def verify_current(root: Path, package: ZipFile, host: str, candidate: str, tests: set[str],
+                   logs: Path, log: dict, *, shard: int = 0) -> tuple[set[str], dict[str, str], set[str]]:
+    """Derive the exact test selection from the reviewed source and the signed-off registration."""
+    profile = "Debug" if shard else "Release"
+    prefix = f"san-{shard}of{SAN_SHARDS}" if shard else host
     directory = "current-evidence" if profile == "Release" else "sanitizer-evidence"
 
     def read(member: str, destination: str) -> bytes:
@@ -317,7 +318,9 @@ def verify_current(package: ZipFile, host: str, candidate: str, tests: set[str],
     expected = {"identity", "ctest-list", "current-tests"}
     if len(commands) != len(expected) or {row["name"] for row in commands} != expected:
         raise ValueError(f"{prefix}: incomplete current gate commands")
-    for row in commands:
+    owners = {}
+    # Validate the registration before checking the selection, regardless of receipt order.
+    for row in sorted(commands, key=lambda item: item["name"] == "current-tests"):
         name, argv = row["name"], row["command"]
         if row.get("exit") != 0 or not valid_argv(argv):
             raise ValueError(f"{prefix}: {name} did not complete successfully")
@@ -343,10 +346,21 @@ def verify_current(package: ZipFile, host: str, candidate: str, tests: set[str],
             if name == "identity" and stream == "stdout":
                 verify_identity(content, candidate, host, profile)
             if name == "ctest-list" and stream == "stdout":
-                if not 0 <= row.get("seconds", -1) <= 5 or not registered <= registry_names(content):
+                registered = registry_names(content)
+                if not 0 <= row.get("seconds", -1) <= 5 or not tests <= registered:
                     raise ValueError(f"{prefix}: incomplete or slow CTest registration")
+                if shard:
+                    owners = refusal_owners(json.loads(content), root)
+                    tests = set(gate_shard(tests, shard, SAN_SHARDS, owners=owners.values()))
     if junit_outcomes(read(f"{directory}/current.xml", "current.xml")) != dict.fromkeys(tests, "run"):
         raise ValueError(f"{prefix}: current gates did not execute and pass the exact test list")
+    if shard:
+        reports = json.loads(read(f"{directory}/lowering-refusals.json", "lowering-refusals.json"))
+        expected_keys = {key for key, owner in owners.items() if owner in tests}
+        if (not isinstance(reports, list) or len(reports) != len(expected_keys) or
+                {row["key"] for row in reports} != expected_keys):
+            raise ValueError(f"{prefix}: lowering refusals differ from the selected tests")
+    return registered, owners, tests
 
 
 def release_receipt(paths: dict, host: str, sha: str, expected_host: str, logs: Path, log: dict, side: str):
@@ -578,17 +592,29 @@ def verify_task339(root: Path, candidate: str, review: dict, logs: Path, log: di
                  f"Independently rebuild {kind} CLI", f"Verify {kind} current gates"]
         with verified_ci_package(run, official_job(title), ci["artifacts"][host], "current-" + host,
                                  steps, run_artifacts, logs, log) as package:
-            verify_current(package, host, candidate, current_gate_tests(root, candidate, host), logs, log)
+            verify_current(root, package, host, candidate, current_gate_tests(root, candidate, host), logs, log)
     log["gates"]["L1"] = "PASS"
 
     required = current_gate_tests(root, candidate, "ubuntu-24.04")
-    steps = ["Configure combined sanitizers", "Build current products and kernels", "Verify exact CLI and current gates"]
+    steps = ["Configure combined sanitizers", "Build current products and kernels", "Verify exact CLI and current gates",
+             "Verify lowering failures against the programs in this shard"]
+    inventory = None
+    covered = set()
     for index in range(1, SAN_SHARDS + 1):
         shard = f"{index}of{SAN_SHARDS}"
         with verified_ci_package(run, official_job(san_job(index)), ci["artifacts"]["san-" + str(index)],
                                  "current-sanitizers-" + shard, steps, run_artifacts, logs, log) as package:
-            verify_current(package, "ubuntu-24.04", candidate, set(gate_shard(required, index, SAN_SHARDS)),
-                           logs, log, "Debug", prefix="san-" + shard, registered=required)
+            registered, owners, selected = verify_current(
+                root, package, "ubuntu-24.04", candidate, required, logs, log, shard=index)
+        if inventory is None:
+            inventory = registered, owners
+        elif inventory != (registered, owners):
+            raise ValueError(f"san-{shard}: inconsistent CTest registration or lowering refusal ownership")
+        if covered & selected:
+            raise ValueError(f"san-{shard}: overlapping sanitizer shards")
+        covered.update(selected)
+    if covered != required | set(owners.values()):
+        raise ValueError("Incomplete combined sanitizer coverage")
     log["gates"]["combinedSan"] = "PASS"
 
     paths = log["reviewScope"]["affected_san"]
@@ -600,7 +626,7 @@ def verify_task339(root: Path, candidate: str, review: dict, logs: Path, log: di
         if (not log["reviewScope"]["independent"] or proof.get("approved") is not True or
                 proof.get("reviewer") != review["reviewer"] or proof.get("candidate") != candidate or
                 proof.get("base") != review["reviewedBase"] or proof.get("paths") != paths or
-                not isinstance(proof.get("tests"), list) or sorted(proof["tests"]) != sorted(required) or
+                not isinstance(proof.get("tests"), list) or sorted(proof["tests"]) != sorted(covered) or
                 not isinstance(proof.get("coverage"), str) or not proof["coverage"].strip()):
             raise ValueError("Affected sanitizer coverage must be independently approved for the exact scope and combined suite")
         log["gates"]["affectedSan"] = "PASS"

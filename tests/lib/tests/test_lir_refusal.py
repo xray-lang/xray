@@ -15,6 +15,145 @@ from xraytest import lir_refusal as refusal
 audit = load_module("report_lir_refusals", Path(__file__).resolve().parents[3] / "scripts/report_lir_refusals.py")
 
 
+class RefusalOwners(unittest.TestCase):
+    archived = "/home/runner/work/xray/xray"
+    fixtures = "tests/fixtures/lir_cli"
+    folder = fixtures + "/await_cancel"
+    array = "test_lir_cli_array_native"
+    tls = "test_lir_cli_net_tls_checked"
+    diagnostic = ":4:7: ARRAY_NEW is not supported by LIR lowering yet"
+
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.root = Path(work.name).resolve() / "checkout"
+        self.cases(self.root / self.folder, {
+            "timeout_error_first": {"lowering_error": self.diagnostic},
+            "timeout_unit_active_defer": {"lowering_error": ":6:11: active cleanup is unsupported"},
+            "observe": {"exit": 0, "stdout": "ok\n", "stderr": ""},
+            "native_only": {"native_lowering_error": ":7:11: unsupported C result", "exit": 0,
+                            "stdout": "", "stderr": ""},
+        })
+        entry = self.fixtures + "/array_lower/reject_function_alias.xr"
+        (self.root / entry).parent.mkdir()
+        (self.root / entry).write_text("print(1)\n", encoding="utf-8")
+        extra = {
+            self.array + "/reject_function_alias": {"entry": entry, "origin": "entry",
+                                                    "diagnostic": self.diagnostic},
+            self.tls + "/handshake": {"entry": "{work}/main.xr", "origin": "net/net.xr",
+                                      "diagnostic": ":6:5: TLS handshake provider linkage is unsupported"},
+        }
+        (self.root / self.fixtures / "lowering_refusals.json").write_text(json.dumps(extra), encoding="utf-8")
+        self.array_test = self.command(self.array, "run_lir_array_native.py")
+        self.tls_test = {"name": self.tls, "command": [
+            "/usr/bin/python3", self.archived + "/tests/lir/test_lir_cli_net_tls_checked.py",
+            self.archived + "/build/tests/lir/test_lir_net_tls_checked", self.archived + "/build/xray",
+            self.archived]}
+        self.whole = self.invoke("all_cases")
+        self.first = "fixture/" + self.folder + "/timeout_error_first.xr"
+        self.second = "fixture/" + self.folder + "/timeout_unit_active_defer.xr"
+
+    @staticmethod
+    def cases(folder, rows):
+        folder.mkdir(parents=True)
+        (folder / "cases.json").write_text(json.dumps(rows), encoding="utf-8")
+        for label in rows:
+            (folder / (label + ".xr")).write_text("print(1)\n", encoding="utf-8")
+
+    def command(self, name, script):
+        return {"name": name, "command": [
+            "/usr/bin/python3", "-X", "utf8", self.archived + "/tests/cli/" + script,
+            "--binary", self.archived + "/build/xray", "--root", self.archived,
+            "--output", self.archived + "/build/" + name]}
+
+    def invoke(self, name, *labels, folder=folder):
+        test = self.command(name, "run_lir_invoke_try_assert.py")
+        if folder is not None:
+            test["command"].extend(["--fixtures", folder])
+        for label in labels:
+            test["command"].extend(["--case", label])
+        return test
+
+    def owners(self, *tests):
+        registry = {"kind": "ctestInfo", "version": {"major": 1, "minor": 0}, "tests": list(tests)}
+        return audit.refusal_owners(registry, self.root)
+
+    def test_archived_case_filters_partition_local_fixture_inventory(self):
+        first = self.invoke("first", "observe", "timeout_error_first")
+        second = self.invoke("second", "timeout_unit_active_defer", "native_only")
+        self.assertEqual(self.owners(first, second, self.array_test, self.tls_test), {
+            self.first: "first", self.second: "second",
+            self.array + "/reject_function_alias": self.array, self.tls + "/handshake": self.tls})
+
+    def test_linked_tls_provider_removes_only_tls_refusals(self):
+        self.tls_test["command"].append(self.archived + "/build/tls_identity_driver")
+        self.assertEqual(self.owners(self.whole, self.array_test, self.tls_test), {
+            self.first: "all_cases", self.second: "all_cases", self.array + "/reject_function_alias": self.array})
+
+    def test_uncovered_duplicate_and_unknown_fixture_cases_fail(self):
+        first = self.invoke("first", "timeout_error_first")
+        for problem, tests in (("unregistered", ()), ("missing", (first,)), ("overlap", (first, self.whole)),
+                               ("same name", (first, self.invoke("first", "timeout_unit_active_defer"))),
+                               ("unknown", (self.whole, self.invoke("other", "unknown")))):
+            with self.subTest(problem=problem), self.assertRaises(ValueError):
+                self.owners(self.array_test, self.tls_test, *tests)
+
+    def test_duplicate_keys_cannot_hide_a_refusal_in_either_catalogue(self):
+        for path in (self.root / self.folder / "cases.json", self.root / self.fixtures / "lowering_refusals.json"):
+            with self.subTest(path=path):
+                text = path.read_text(encoding="utf-8")
+                first = next(iter(json.loads(text)))
+                path.write_text("{" + json.dumps(first) + ": {}," + text[1:], encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "Duplicate catalogue entry"):
+                    self.owners(self.whole, self.array_test, self.tls_test)
+                path.write_text(text, encoding="utf-8")
+
+    def test_identical_duplicate_diagnostic_fields_are_rejected(self):
+        path = self.root / self.folder / "cases.json"
+        text = path.read_text(encoding="utf-8")
+        field = '"lowering_error": ' + json.dumps(self.diagnostic)
+        self.assertEqual(text.count(field), 1)
+        path.write_text(text.replace(field, field + ", " + field), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Duplicate catalogue entry lowering_error"):
+            self.owners(self.whole, self.array_test, self.tls_test)
+
+    def test_nested_and_default_fixture_directories_must_have_owners(self):
+        nested = self.fixtures + "/invoke_defer/text"
+        default = self.fixtures + "/invoke_try_assert"
+        for folder in (nested, default):
+            self.cases(self.root / folder, {"call": {"lowering_error": self.diagnostic}})
+        tests = [self.whole, self.array_test, self.tls_test, self.invoke("default", folder=None)]
+        with self.assertRaises(ValueError):
+            self.owners(*tests)
+        owners = self.owners(*tests, self.invoke("nested", folder=nested))
+        self.assertEqual(owners["fixture/" + nested + "/call.xr"], "nested")
+        self.assertEqual(owners["fixture/" + default + "/call.xr"], "default")
+
+    def test_named_supplement_requires_an_owner_that_selects_its_case(self):
+        for tests in ((self.tls_test,), (self.array_test,)):
+            with self.subTest(tests=tests), self.assertRaises(ValueError):
+                self.owners(self.whole, *tests)
+        self.array_test["command"].extend(["--case", "reject_function_reassign"])
+        with self.assertRaises(ValueError):
+            self.owners(self.whole, self.array_test, self.tls_test)
+
+    def test_fixture_paths_cannot_escape_the_checkout(self):
+        outside = self.root.parent / "outside"
+        self.cases(outside, {"ordinary": {"exit": 0, "stdout": "1\n", "stderr": ""}})
+        for folder in ("../outside", str(outside)):
+            with self.subTest(folder=folder), self.assertRaises(ValueError):
+                self.owners(self.whole, self.array_test, self.tls_test, self.invoke("escape", folder=folder))
+
+    def test_refusal_requires_an_entry_in_its_fixture_directory(self):
+        folder = self.root / self.folder
+        (folder.parent / "foreign.xr").write_text("print(1)\n", encoding="utf-8")
+        for label in ("missing", "../foreign"):
+            (folder / "cases.json").write_text(json.dumps({label: {"lowering_error": self.diagnostic}}),
+                                                encoding="utf-8")
+            with self.subTest(label=label), self.assertRaises(ValueError):
+                self.owners(self.whole, self.array_test, self.tls_test)
+
+
 class LoweringRefusal(unittest.TestCase):
     def setUp(self):
         work = tempfile.TemporaryDirectory()

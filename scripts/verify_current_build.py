@@ -16,6 +16,7 @@ import time
 import xml.etree.ElementTree as ET
 
 from current_gate_inventory import gate_shard, gate_tests
+from report_lir_refusals import paranoid_build, refusal_owners
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -81,7 +82,8 @@ def main() -> None:
     required = host_gates()
     for name in required:
         require(names.count(name) == 1, "Missing or duplicate current gate: " + name)
-    required = gate_shard(required, int(shard[1]), int(shard[2]))
+    owners = refusal_owners(registry, ROOT) if paranoid_build(executable) else {}
+    required = gate_shard(required, int(shard[1]), int(shard[2]), owners=owners.values())
 
     pattern = "^(" + "|".join(map(re.escape, required)) + ")$"
     junit = args.evidence / "current.xml"
