@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import run_smoke as smoke
+import report_lir_refusals as audit
 import suite_catalog
 from test_crypto_catalog import CryptoCatalogTests
 from xray_crypto_suite import SOURCE as CRYPTO_SOURCE
@@ -112,6 +113,103 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual(smoke.verify_pairs([self.case,native],rows),[])
         rows[1]["executed"] = False
         self.assertEqual(len(smoke.verify_pairs([self.case,native],rows)),2)
+
+
+class LoweringGapTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.work = Path(tmp.name)
+        self.root = Path(__file__).resolve().parents[2]
+        self.binary = self.work / "xray"
+        self.path = "demos/06-networking/http_server.xr"
+        self.source = self.root / self.path
+        self.spec = smoke.discover(self.root)[self.path]
+        cases = json.loads((self.root / "tests/smoke/cases.json").read_bytes())["cases"]
+        self.cases = [case for case in cases if case["path"] == self.path]
+        self.assertEqual([case["mode"] for case in self.cases], ["check", "build-run"])
+        suffix = self.cases[0]["gap"]["first_diagnostic"].removeprefix(self.path)
+        self.ordinary = (str(self.source) + suffix + "\n").encode()
+        self.configure("ON")
+        self.abort = smoke.lir_refusal.lowering_exit(self.binary)
+
+        def line(file, text):
+            lines = (self.root / "src/lir" / file).read_text(encoding="utf-8").splitlines()
+            index, = [i for i, value in enumerate(lines, 1) if text in value]
+            return index
+
+        site = line("xlir_lower.c", 'lower_unsupported(c, "checked class Invoke contract")')
+        fatal = line("xlir_source.c", 'XR_CHECK(false, "lowering must implement every accepted program")')
+        self.error = (b"compiler defect: Checked program rejected by LIR\nprogram: " +
+                      str(self.source).encode() + b"\n" + self.ordinary +
+                      b"function: main (2), block: 1, instruction: 0\n" +
+                      f"site: xlir_lower.c:{site}\n[FATAL] xlir_source.c:{fatal}: ".encode() +
+                      b"Check failed: lowering must implement every accepted program\n")
+
+    def configure(self, value):
+        (self.work / "CMakeCache.txt").write_text(
+            "CMAKE_PROJECT_NAME:STATIC=Xray\nCMAKE_GENERATOR:INTERNAL=Ninja\n"
+            f"XR_XIR_PARANOID:BOOL={value}\n", encoding="utf-8")
+
+    def execute(self, case, actual, *, product=False):
+        logs = Path(tempfile.mkdtemp(dir=self.work))
+        work = logs / "work"
+        work.mkdir()
+        if product:
+            (work / ("program.exe" if smoke.os.name == "nt" else "program")).touch()
+        with patch.object(smoke.proc, "run", return_value=actual) as run:
+            row = smoke.execute(case, self.spec, self.binary, self.root, work, logs, 30)
+        run.assert_called_once()
+        stage = "build" if case["mode"] == "build-run" else "run"
+        self.assertEqual(run.call_args.args[0][:3], [self.binary, stage, self.source])
+        self.assertTrue(row["executed"])
+        self.assertEqual(row["exit_code"], actual.returncode)
+        self.assertEqual((logs / (stage + ".stderr")).read_bytes(), actual.stderr)
+        self.assertEqual(row["commands"][0]["stderr_sha256"], hashlib.sha256(actual.stderr).hexdigest())
+        return row
+
+    def test_gap_keeps_both_raw_results_and_one_auditable_report(self):
+        for mode, actual in (("ON", result(self.abort, b"", self.error)), ("OFF", result(1, b"", self.ordinary))):
+            with self.subTest(paranoid=mode):
+                self.configure(mode)
+                rows = [self.execute(case, actual) for case in self.cases]
+                self.assertEqual([row["status"] for row in rows], ["gap", "gap"])
+                self.assertFalse(smoke.verify_pairs(self.cases, rows))
+                reports = []
+                self.assertFalse(smoke.report_refusals(self.cases, rows, reports.append))
+                if mode == "OFF":
+                    self.assertFalse(reports)
+                    continue
+                self.assertEqual(len(reports), 1)
+                log = self.work / "LastTest.log"
+                log.write_text(reports[0] + "\n", encoding="utf-8")
+                registry = {"tests": [{"name": "smoke", "command": ["--root", str(self.root)]}]}
+                expected = audit.expected_reports(registry, {"smoke"})
+                audit.validate(list(audit.read_reports(log)), expected)
+
+    def test_refusal_cannot_hide_other_exits_output_or_a_published_executable(self):
+        actual = result(self.abort, b"", self.error)
+        for bad in (result(1, b"", self.ordinary), result(-11, b"", self.error),
+                    result(self.abort, b"", self.error, timed_out=True), result(self.abort, b"x", self.error),
+                    result(self.abort, b"", self.error + b"extra\n"),
+                    result(self.abort, b"", self.error.replace(b"program: ", b"program: other")),
+                    result(self.abort, b"", self.error.replace(b":41:11:", b":41:12:")),
+                    result(self.abort, b"", self.error.replace(b"site: xlir_lower", b"site: xlir_missing")),
+                    result(self.abort, b"", self.error.replace(b"Check failed", b"other"))):
+            self.assertEqual(self.execute(self.cases[0], bad)["status"], "fail")
+        self.assertEqual(self.execute(self.cases[1], actual, product=True)["status"], "fail")
+        self.configure("OFF")
+        self.assertEqual(self.execute(self.cases[0], actual)["status"], "fail")
+        self.assertEqual(self.execute(self.cases[0], result(1, b"", self.ordinary + b"extra\n"))["status"], "fail")
+
+    def test_valid_but_different_sites_or_contexts_cannot_form_a_pair(self):
+        rows = [self.execute(self.cases[0], result(self.abort, b"", self.error)),
+                self.execute(self.cases[1], result(self.abort, b"", self.error.replace(b"main (2)", b"main (3)")))]
+        self.assertFalse(smoke.verify_pairs(self.cases, rows))
+        reports = []
+        self.assertEqual(len(smoke.report_refusals(self.cases, rows, reports.append)), 2)
+        self.assertEqual([row["status"] for row in rows], ["fail", "fail"])
+        self.assertFalse(reports)
 
 
 class CryptoAcceptanceTests(unittest.TestCase):
