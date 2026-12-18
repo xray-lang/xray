@@ -205,6 +205,80 @@ class RunnerCommandTest(unittest.TestCase):
             case_timeout=30,
         )
 
+    def _compare(self, vm=0, native=0, build=0, timeout=(), reject=False):
+        with tempfile.TemporaryDirectory(prefix="xt_diff_outcome.") as tmp:
+            root = Path(tmp)
+            case = root / "case.xr"
+            case.write_bytes(b"// synthetic\n")
+            if reject:
+                case.with_suffix(".xr.backends.json").write_bytes(
+                    b'{"backends": ["vm"], "aot_reject": "diagnostic"}'
+                )
+
+            def fake_run(argv, **kwargs):
+                if "build" in argv:
+                    if not build and "build" not in timeout:
+                        Path(argv[argv.index("-o") + 1]).write_bytes(b"binary")
+                    return rbd.proc.ProcResult(tuple(argv), build, b"", b"diagnostic", "build" in timeout)
+                form = "vm" if "run" in argv else "aot"
+                code = vm if form == "vm" else native
+                return rbd.proc.ProcResult(tuple(argv), code, b"", b"", form in timeout)
+
+            with mock.patch.object(rbd.proc, "run", side_effect=fake_run):
+                return rbd.run_case(self._config(root), 0, case)
+
+    def test_exit_codes_are_program_data(self):
+        for vm, native, expected in ((200, 200, "pass"), (200, 0, "fail"),
+                                     (0, 200, "fail"), (124, 124, "pass")):
+            with self.subTest(vm=vm, native=native):
+                result = self._compare(vm, native)
+                self.assertEqual(result.status, expected)
+                self.assertEqual(result.refusal_build_logs, {})
+
+    def test_timeout_is_never_a_program_exit_or_refusal(self):
+        for timeout in (("vm", "aot"), ("vm",), ("aot",), ("build",)):
+            with self.subTest(timeout=timeout):
+                result = self._compare(124, 124, timeout=timeout)
+                self.assertEqual(result.status, "error")
+                self.assertIn("timed out", result.output)
+                self.assertEqual(result.refusal_build_logs, {})
+
+    def test_completed_build_failure_preserves_evidence(self):
+        result = self._compare(build=1)
+        self.assertEqual(result.status, "refused")
+        self.assertEqual(result.refusal_build_logs, {"aot": b"diagnostic"})
+
+    def test_cache_lock_failure_is_not_a_build_refusal(self):
+        with mock.patch.object(rbd.cache.DirLock, "acquire", return_value=False):
+            self.assertEqual(self._compare().status, "error")
+
+    def test_rejection_contract_requires_completed_processes(self):
+        self.assertEqual(self._compare(build=1, reject=True).status, "pass")
+        for side in ("vm", "build"):
+            with self.subTest(side=side):
+                result = self._compare(build=1, timeout=(side,), reject=True)
+                self.assertEqual(result.status, "error")
+
+    def test_incomplete_measurement_cannot_clear_or_use_a_baseline(self):
+        with tempfile.TemporaryDirectory(prefix="xt_diff_ratchet.") as tmp:
+            root = Path(tmp)
+            case = root / "case.xr"
+            case.write_bytes(b"// synthetic\n")
+            env = {"XRAY_DIFF_JOBS": "1", "XRAY_DIFF_BASELINE": str(root / "known.txt")}
+            timeout = rbd.proc.ProcResult((), 1, b"", b"", True)
+            entry = (rbd.rel_path(case) + "\n").encode()
+            with mock.patch.dict(os.environ, env, clear=True), \
+                    mock.patch.object(rbd, "collect_cases", return_value=[case]), \
+                    mock.patch.object(rbd.proc, "run", return_value=timeout), \
+                    mock.patch.object(rbd, "diff_stable_cache_dir", return_value=root):
+                for baseline in ("known.txt", "known_not_comparable.txt", ""):
+                    with self.subTest(baseline=baseline), contextlib.redirect_stdout(io.StringIO()) as log:
+                        for name in ("known.txt", "known_not_comparable.txt"):
+                            (root / name).write_bytes(entry if name == baseline else b"")
+                        self.assertEqual(rbd.main(["runner", sys.executable]), 1)
+                        self.assertNotIn("delete these entries", log.getvalue())
+                        self.assertIn("ERROR (vm:", log.getvalue())
+
     def test_vm_command_is_the_plain_run(self):
         with tempfile.TemporaryDirectory(prefix="xt_backend_diff_command_vm.") as tmp:
             root = Path(tmp)

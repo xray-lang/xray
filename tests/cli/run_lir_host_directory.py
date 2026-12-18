@@ -9,6 +9,9 @@ import sys
 import tempfile
 import threading
 
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.lir_refusal import require_refusal
 from owned_case_workers import SpawnGate, run_ordered
 
 
@@ -54,6 +57,7 @@ def main() -> None:
         gate = SpawnGate()
         progress = threading.Lock()
         finished = {}
+        reports = []
         published = 0
 
         def run(command, cwd, label):
@@ -119,7 +123,11 @@ def main() -> None:
                 build += ["--cc", args.compiler]
             built = run(build, native_dir, "build")
             if case in rejections:
-                assert vm == built and vm[0] == 1 and not vm[1] and not executable.exists(), (case, vm, built)
+                if case == "private_leaf":
+                    assert vm == built and vm[0] == 1 and not vm[1] and not executable.exists(), (case, vm, built)
+                else:
+                    require_refusal(binary, "test_lir_cli_host_directory/" + case, source, rejections[case],
+                                    (vm, built), (executable,), stdlib=stdlib, report=reports.append)
                 assert rejections[case] in vm[2], (case, vm)
                 if case == "cleanup_cross_frame":
                     assert f"io.xr:{cross_frame}:".encode() in vm[2], (case, vm)
@@ -168,6 +176,8 @@ def main() -> None:
                     published += 1
 
         run_ordered((*successes, *faults, *rejections), execute, 2, gate, RecoveryRequired)
+        for report in sorted(reports):
+            print(report)
 
 
 if __name__ == "__main__":

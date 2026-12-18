@@ -10,6 +10,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.lir_refusal import require_refusal
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -164,7 +167,11 @@ def main() -> None:
             rejected = work / f"{source.stem}.out"
             vm = run([binary, "run", source], work, f"{source.stem}-vm")
             native = run([binary, "build", "--native", source, "-o", rejected], work, f"{source.stem}-build")
-            assert vm == native == (1, b"", f"{source}:{diagnostic}\n".encode()), (source, vm, native)
+            if source.stem in ("pipe_projection_unguarded", "pipe_close_defer_unsupported"):
+                require_refusal(binary, "test_lir_cli_host_pipe/" + source.stem, source, diagnostic.encode(),
+                                (vm, native), (rejected,))
+            else:
+                assert vm == native == (1, b"", f"{source}:{diagnostic}\n".encode()), (source, vm, native)
             assert not rejected.exists(), rejected
 
         for private in ("__pipeOpen", "__pipeRead", "__pipeWrite", "__pipeClose", "__processTryWait", "__processSpawn"):
@@ -181,8 +188,9 @@ def main() -> None:
         vm = run([binary, "run", duplicate], work, "capture-close-duplicate-vm", capture_env)
         native = run([binary, "build", "--native", duplicate, "-o", duplicate_output],
                      work, "capture-close-duplicate-build", capture_env)
-        assert vm == native and vm[0] == 1 and not vm[1] and not duplicate_output.exists(), (vm, native)
-        assert vm[2].endswith(b"operation needs a panic landing with active cleanup is not supported by LIR lowering yet\n"), vm
+        require_refusal(binary, "test_lir_cli_host_pipe/capture-close-duplicate", duplicate,
+                        b"operation needs a panic landing with active cleanup is not supported by LIR lowering yet\n",
+                        (vm, native), (duplicate_output,), stdlib=stdlib)
 
         bounds_source = fixtures / "capture_byte_bounds_defer.xr"
         bounds_program = work / ("capture-byte-bounds.exe" if os.name == "nt" else "capture-byte-bounds")
@@ -220,8 +228,9 @@ def main() -> None:
                 vm = run([binary, "run", projection], work, f"{label}-vm", capture_env)
                 native = run([binary, "build", "--native", projection, "-o", forbidden],
                              work, f"{label}-build", capture_env)
-                assert vm == native and vm[0] == 1 and not vm[1] and not forbidden.exists(), (vm, native)
-                assert vm[2].endswith(b"cleanup frontier, captures or exit order is invalid\n"), vm
+                require_refusal(binary, "test_lir_cli_host_pipe/" + label, projection,
+                                b"cleanup frontier, captures or exit order is invalid\n",
+                                (vm, native), (forbidden,), stdlib=stdlib)
         os_module.write_bytes(os_source)
 
         result_source = fixtures / "capture_result_defer.xr"
@@ -230,8 +239,9 @@ def main() -> None:
         vm = run([binary, "run", result_source], work, "foreign-capture-vm", capture_env)
         native = run([binary, "build", "--native", result_source, "-o", foreign_result],
                      work, "foreign-capture-build", capture_env)
-        assert vm == native and vm[0] == 1 and not vm[1] and not foreign_result.exists(), (vm, native)
-        assert vm[2].endswith(b"operation needs a panic landing with active cleanup is not supported by LIR lowering yet\n"), vm
+        require_refusal(binary, "test_lir_cli_host_pipe/foreign-capture", result_source,
+                        b"operation needs a panic landing with active cleanup is not supported by LIR lowering yet\n",
+                        (vm, native), (foreign_result,), stdlib=stdlib)
         os_module.write_bytes(os_source)
 
         result_source = fixtures / "exec_result.xr"
@@ -248,8 +258,9 @@ def main() -> None:
             vm = run([binary, "run", result_source], work, f"{label}-vm", capture_env)
             native = run([binary, "build", "--native", result_source, "-o", forbidden],
                          work, f"{label}-build", capture_env)
-            assert vm == native and vm[0] == 1 and not vm[1] and not forbidden.exists(), (vm, native)
-            assert vm[2].endswith(diagnostic), vm
+            require_refusal(binary, "test_lir_cli_host_pipe/" + label, result_source,
+                            diagnostic,
+                            (vm, native), (forbidden,), stdlib=stdlib)
         os_module.write_bytes(os_source)
 
         sys_module = stdlib / "sys/sys.xr"
@@ -264,8 +275,9 @@ def main() -> None:
         vm = run([binary, "run", constructor], work, "reversed-endpoints-vm", capture_env)
         native = run([binary, "build", "--native", constructor, "-o", reversed_output],
                      work, "reversed-endpoints-build", capture_env)
-        assert vm == native and vm[0] == 1 and not vm[1] and not reversed_output.exists(), (vm, native)
-        assert vm[2].endswith(b"checked Pipe constructor must preserve the endpoint roles in the new Pipe\n"), vm
+        require_refusal(binary, "test_lir_cli_host_pipe/reversed-endpoints", constructor,
+                        b"checked Pipe constructor must preserve the endpoint roles in the new Pipe\n",
+                        (vm, native), (reversed_output,), stdlib=stdlib)
 
         read_call = b"return __pipeRead(this._readHandle, maxBytes)"
         assert original.count(read_call) == 1
@@ -275,8 +287,9 @@ def main() -> None:
         vm = run([binary, "run", read], work, "unsupported-read-role-vm", capture_env)
         native = run([binary, "build", "--native", read, "-o", read_output],
                      work, "unsupported-read-role-build", capture_env)
-        assert vm == native and vm[0] == 1 and not vm[1] and not read_output.exists(), (vm, native)
-        assert vm[2].endswith(b"operation needs a panic landing with active cleanup is not supported by LIR lowering yet\n"), vm
+        require_refusal(binary, "test_lir_cli_host_pipe/unsupported-read-role", read,
+                        b"operation needs a panic landing with active cleanup is not supported by LIR lowering yet\n",
+                        (vm, native), (read_output,), stdlib=stdlib)
 
 
 if __name__ == "__main__":

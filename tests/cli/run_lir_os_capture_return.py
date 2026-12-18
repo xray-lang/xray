@@ -9,6 +9,9 @@ import sys
 from tempfile import TemporaryDirectory
 
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.lir_refusal import require_refusal
+
 CHILD = """
 import os
 import sys
@@ -121,11 +124,10 @@ export fn verifyDuplicateCapture() {
 }
 """, encoding="utf-8", newline="\n")
         rejected = work / "rejected"
-        for mode, args in (("vm", [xray, "run", duplicate]),
-                           ("native", [xray, "build", "--native", duplicate, "-o", rejected])):
-            status, stdout, stderr = run(f"duplicate-scope-{mode}", args)
-            assert status == 1 and not stdout and b"task scope with non-linear body control flow" in stderr
-            assert not rejected.exists()
+        vm = run("duplicate-scope-vm", [xray, "run", duplicate])
+        native = run("duplicate-scope-native", [xray, "build", "--native", duplicate, "-o", rejected])
+        require_refusal(xray, "test_lir_cli_os_capture_return/duplicate", duplicate,
+                        b"task scope with non-linear body control flow", (vm, native), (rejected,), stdlib=stdlib)
 
         module.write_text(code.replace("_CapturedOutput", "_OtherOutput"), encoding="utf-8", newline="\n")
         direct = work / "direct.xr"
@@ -142,11 +144,10 @@ export fn verifyDuplicateCapture() {
 
         scoped = work / "scoped.xr"
         scoped.write_text("import os\nos.verifyScopedCapture()\n", encoding="utf-8", newline="\n")
-        for mode, args in (("vm", [xray, "run", scoped]),
-                           ("native", [xray, "build", "--native", scoped, "-o", rejected])):
-            status, stdout, stderr = run(f"unrelated-scope-{mode}", args)
-            assert status == 1 and not stdout and b"task scope with an unsupported observed result" in stderr
-            assert not rejected.exists()
+        vm = run("unrelated-scope-vm", [xray, "run", scoped])
+        native = run("unrelated-scope-native", [xray, "build", "--native", scoped, "-o", rejected])
+        require_refusal(xray, "test_lir_cli_os_capture_return/scoped", scoped,
+                        b"task scope with an unsupported observed result", (vm, native), (rejected,), stdlib=stdlib)
 
         foreign = work / "foreign.xr"
         carrier = code[code.index("final class _CapturedOutput"):code.index("// A capture limit")]

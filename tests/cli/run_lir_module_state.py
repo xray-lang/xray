@@ -11,6 +11,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.lir_refusal import lowering_exit, require_refusal
 from xraytest.artifacts import complete_native_artifacts
 
 
@@ -105,8 +106,13 @@ def main() -> None:
     ):
         source = fixtures / (name + ".xr")
         executable = work / (name + (".exe" if os.name == "nt" else ""))
-        vm = run(name + "-vm", [str(binary), "run", str(source)], 1)
-        native = run(name + "-build", [str(binary), "build", "--native", str(source), "-o", str(executable)], 1)
+        lowering = name == "module_state_byte_sender_borrow"
+        status = lowering_exit(binary) if lowering else 1
+        vm = run(name + "-vm", [str(binary), "run", str(source)], status)
+        native = run(name + "-build", [str(binary), "build", "--native", str(source), "-o", str(executable)], status)
+        if lowering:
+            require_refusal(binary, "test_lir_cli_module_state/byte-sender", source, diagnostic,
+                            (vm, native), (executable,))
         assert vm.stdout == native.stdout == b"" and vm.stderr == native.stderr and diagnostic in vm.stderr
         assert not executable.exists()
 

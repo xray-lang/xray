@@ -12,6 +12,7 @@ from test_lir_cli_net_connect import proc, run_product
 from test_lir_cli_net_tcp_read import confirm_binary
 from test_lir_cli_net_tcp_shutdown import shipped_shutdown
 from test_lir_cli_net_tcp_write import shipped_write
+from xraytest.lir_refusal import require_refusal as require_lowering
 from xraytest.tls import alert_reason
 
 
@@ -603,13 +604,15 @@ def main():
         run_product([xray, "check", source], workspace, env)
         if identity is None:
             output = workspace / ("tls.exe" if os.name == "nt" else "tls")
-            for command in ([xray, "run", source], [xray, "build", source, "-o", output]):
-                require_refusal(command, workspace, env, b"TLS handshake provider linkage")
-            assert not output.exists()
+            vm = proc.run([xray, "run", source], cwd=workspace, env=env, timeout=30)
+            built = proc.run([xray, "build", source, "-o", output], cwd=workspace, env=env, timeout=30)
+            require_lowering(xray, "test_lir_cli_net_tls_checked/handshake", source, b"TLS handshake provider linkage",
+                             (vm, built), (output,), stdlib=stdlib)
             source.write_text("import net\nnet.readOwned(net.connect(1))\n", encoding="utf-8", newline="\n")
-            for command in ([xray, "run", source], [xray, "build", source, "-o", output]):
-                require_refusal(command, workspace, env, b"TLS read provider linkage")
-            assert not output.exists()
+            vm = proc.run([xray, "run", source], cwd=workspace, env=env, timeout=30)
+            built = proc.run([xray, "build", source, "-o", output], cwd=workspace, env=env, timeout=30)
+            require_lowering(xray, "test_lir_cli_net_tls_checked/read", source, b"TLS read provider linkage",
+                             (vm, built), (output,), stdlib=stdlib)
             source.write_text(INPUT, encoding="utf-8", newline="\n")
 
         cmd = [xray, "check", source]

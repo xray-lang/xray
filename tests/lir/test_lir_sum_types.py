@@ -6,6 +6,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.lir_refusal import paranoid_build, require_refusal
 from xraytest.toolchain import (add_native_sanitizers, archive_link_arguments,  # noqa: E402
                                 native_c11_options, native_sanitizer_flags)
 
@@ -70,13 +71,23 @@ def run_refusal(args, source, message):
     """Both LIR drivers must refuse one program and publish no C for it."""
     folder = Path(tempfile.mkdtemp(prefix="sum-refused-", dir=args.work)).resolve()
     generated = folder / "refused.c"
+    paranoid = paranoid_build(args.vm_driver, args.source_driver)
+    results = []
     for label, command in (("vm", [args.vm_driver, source]),
                            ("source", [args.source_driver, source, generated])):
         result = subprocess.run(list(map(str, command)), cwd=folder, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, timeout=args.command_timeout)
         (folder / (label + ".stderr")).write_bytes(result.stderr)
-        assert (result.returncode, result.stdout) == (1, b""), (folder, label, result.stderr)
-        assert message in result.stderr, (folder, label, result.stderr)
+        results.append(result)
+        if not paranoid:
+            assert (result.returncode, result.stdout) == (1, b""), (folder, label, result.stderr)
+            assert message in result.stderr, (folder, label, result.stderr)
+    if paranoid:
+        groups = {"sum-no-carrier": "lir_sum_carrier_gate",
+                  "recursive-array-class-backedge": "lir_recursive_array_class_backedge",
+                  "payloaded-enum-tuple-reject": "lir_payloaded_enum_tuple_reject"}
+        key = groups[source.stem] + "/" + source.stem
+        require_refusal(args.vm_driver, key, source, message, results, (generated,), text_mode=True)
     assert not generated.exists(), (folder, "refused program published C")
     print(f"sum types ({Path(args.program).stem}): both drivers refused the payload carrier")
 
