@@ -466,9 +466,38 @@ def compare_smoke(prior: dict, actual: dict) -> list[str]:
     return failures
 
 
+def verify_refusal_origins(revision: str, rows: list[dict]) -> None:
+    """Determine which inputs were borrowed from the tools checkout from the pinned tree."""
+    rules = runner.refusals.RULES
+    reviewed = {r["id"]: r for r in rows if r["id"] in rules}
+    if not reviewed:
+        return
+    require(re.fullmatch("[0-9a-f]{40}", revision) and reviewed.keys() == rules.keys(),
+            "invalid revision or incomplete refusal inventory")
+    files = inputs._git(ROOT, "ls-tree", "-rz", "--full-tree", revision, "--", *sorted(rules))
+    objects = {}
+    for entry in filter(None, files.split("\0")):
+        meta, key = entry.split("\t", 1)
+        mode, kind, oid = meta.split()
+        require(mode in {"100644", "100755"} and kind == "blob" and key in rules,
+                f"{key}: expected an ordinary refusal source")
+        objects[key] = oid
+    for key, row in reviewed.items():
+        data = inputs._bytes(ROOT, key)
+        require(inputs.digest(data) == rules[key]["sha256"], f"{key}: changed reference source")
+        if key in objects:
+            oid = hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
+            require(objects[key] == oid and "probe_root" not in row,
+                    f"{key}: refusal input differs from the measured commit")
+        else:
+            require(row.get("probe_root") == str(ROOT), f"{key}: missing original refusal probe")
+
+
 def check(baseline: Path, candidate: Path) -> list[str]:
     prior, before = load(baseline)
     actual, after = load(candidate)
+    for report, groups in ((prior, before), (actual, after)):
+        verify_refusal_origins(report["compiler"]["identity"].get("commit"), groups["core"])
     for field in ("target", "buildProfile"):
         require(prior["compiler"]["identity"][field] == actual["compiler"]["identity"][field],
                 f"cannot compare different {field} values")

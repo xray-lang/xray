@@ -176,6 +176,8 @@ docker() {
     def test_compare_rejects_swapped_revisions_and_propagates_the_gate(self):
         job = JOBS["compare"]
         self.assertEqual(job["needs"], ["prepare", "measure"])
+        clone, = [step for step in job["steps"] if step.get("uses") == "actions/checkout@v4"]
+        self.assertEqual(clone["with"]["fetch-depth"], "0")
         body, = snippets(job["steps"][-1]["run"])
         observed = []
         fake = SimpleNamespace(main=lambda args: observed.append(args) or 1)

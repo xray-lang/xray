@@ -159,6 +159,7 @@ jobs:
         with:
           path: tools
           ref: ${{ env.CANDIDATE }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:

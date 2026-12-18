@@ -1,5 +1,6 @@
 """Bind both versions of a refusal to independent compiler executions."""
 import base64
+import hashlib
 from collections import Counter
 from copy import deepcopy
 import os
@@ -64,6 +65,29 @@ def pair(key, emission=False):
 
 
 class RefusalTests(unittest.TestCase):
+    def test_pinned_tree_determines_which_programs_are_supplemental(self):
+        revision = "4" * 40
+        old = [capture(key, True)[1] for key in refusals.RULES]
+        current = [capture(key, False)[1] for key in refusals.RULES]
+        entries = []
+        for key in refusals.RULES:
+            raw = (ROOT / key).read_bytes()
+            oid = hashlib.sha1(f"blob {len(raw)}\0".encode() + raw).hexdigest()
+            entries.append(f"100644 blob {oid}\t{key}\0")
+        with patch.object(gate.inputs, "_git", return_value=""):
+            gate.verify_refusal_origins(revision, old)
+            same = next(r for r in old if r["id"] == UNCHANGED)
+            same["probe_root"] = str(OLD)
+            with self.assertRaises(ValueError):
+                gate.verify_refusal_origins(revision, old)
+            del same["probe_root"]
+            with self.assertRaises(ValueError):
+                gate.verify_refusal_origins(revision, old)
+        with patch.object(gate.inputs, "_git", return_value="".join(entries)):
+            gate.verify_refusal_origins(revision, current)
+            with self.assertRaises(ValueError):
+                gate.verify_refusal_origins(revision, old)
+
     def test_capture_uses_the_same_fixture_with_each_compiler_and_its_library(self):
         with tempfile.TemporaryDirectory() as temp:
             work = Path(temp).resolve()
@@ -144,7 +168,9 @@ class RefusalTests(unittest.TestCase):
         def report(old):
             inputs, rows = [good], [result]
             for key in (SOURCE, LOWERING):
-                item, _, generated = capture(key, old)
+                item, observation_row, generated = capture(key, old)
+                generated["peer_launches"] = [[observation_row[s]["start_ns"], observation_row[s]["pid"]]
+                                              for s in refusals.STAGES]
                 inputs.append(dict(item, aliases=[]))
                 rows.append(generated)
             return cli, inputs, rows
@@ -158,6 +184,12 @@ class RefusalTests(unittest.TestCase):
         for side in ("before", "after"):
             self.assertEqual(summary[side]["generated"], 1)
             self.assertEqual(summary[side]["normalized_bytes"], 15)
+        for left, right in ((before, after), (after, before)):
+            for launch in right[2][-1]["peer_launches"]:
+                mutated = deepcopy(left)
+                mutated[2][-1].update(start_ns=launch[0], pid=launch[1])
+                with self.assertRaisesRegex(ValueError, "reused refusal"):
+                    size.compare(mutated, right) if left is before else size.compare(right, mutated)
         after[2][-1]["exit_code"] = 0
         with self.assertRaises(ValueError):
             size.compare(before, after)

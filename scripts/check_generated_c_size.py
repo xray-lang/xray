@@ -372,6 +372,7 @@ def verified_summary(directory: Path, compiler: dict, core: dict, programs: list
             "different acceptance compiler or core inputs")
     peers = {r["id"]: r for r in groups["core"]}
     checkout = Path(report["scopes"]["core"]["root"])
+    peer_launches = {}
     for source, row in zip(programs, rows, strict=True):
         binary, _ = emission_command(source, row, checkout)
         require(binary == report["smoke_evidence"]["binary"], f"{source['id']}: different compiler path")
@@ -382,7 +383,10 @@ def verified_summary(directory: Path, compiler: dict, core: dict, programs: list
             attempts = [peer[stage] for stage in refusals.STAGES] + [row]
             launches = {(record["start_ns"], record["pid"]) for record in attempts}
             require(len(launches) == len(attempts), f"{key}: reused refusal execution")
-    return validate(programs, rows, peers, checkout, core.get("support", ()))
+            peer_launches[key] = [[r["start_ns"], r["pid"]] for r in attempts[:-1]]
+    summary = validate(programs, rows, peers, checkout, core.get("support", ()))
+    summary["refusal_peers"] = peer_launches
+    return summary
 
 
 def validate(programs: list[dict], rows: list[dict], peers: dict | None = None,
@@ -473,6 +477,10 @@ def load(directory: Path) -> tuple[dict, list[dict], list[dict]]:
         rows = [json.loads(line) for line in stream]
     summary = verified_summary(directory, report["compiler"], core, programs, rows)
     require(report["summary"] == summary, "C size summary mismatch")
+    # Only use launch identities reconstructed from the validated command logs.
+    for row in rows:
+        if row["id"] in summary["refusal_peers"]:
+            row["peer_launches"] = summary["refusal_peers"][row["id"]]
     return report["compiler"]["identity"], programs, rows
 
 
@@ -540,6 +548,18 @@ def compare(before: tuple, after: tuple) -> tuple[dict, list[str]]:
                 continue
             if "probe_root" in previous:
                 refusals.verify_transition(previous, prior, source, current, emission=True)
+                # The two emissions must also be distinct from the other revision's
+                # check, VM and native build. Neither per-revision check sees those.
+                launches = set()
+                for record in (prior, current):
+                    peers = record.get("peer_launches")
+                    require(isinstance(peers, list) and len(peers) == len(refusals.STAGES)
+                            and all(isinstance(pair, list) and len(pair) == 2
+                                    and all(type(n) is int and n > 0 for n in pair) for pair in peers),
+                            f"{key}: incomplete refusal launch evidence")
+                    launches.update(map(tuple, peers))
+                    launches.add((record["start_ns"], record["pid"]))
+                require(len(launches) == 2 * (len(refusals.STAGES) + 1), f"{key}: reused refusal execution")
                 require(current["status"] in {"rejected", "failure"}, f"{key}: expected a C generation refusal")
                 reviewed_refusals["source" if current["status"] == "rejected" else "lowering"].append(key)
                 continue
