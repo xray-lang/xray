@@ -165,6 +165,7 @@ typedef struct LirC {
     /* Only a complete, unconditional Array NEW establishes this block fact. */
     uint32_t array_frame_block;
     bool frame_ready; /* all paths to this point have an active frame */
+    uint32_t inline_frame_checks;
     size_t binding_forward_cursor;
     const XrLirHomeEvent *binding_forward_pending;
     /* One-based operand of the call being emitted that its callee runs in

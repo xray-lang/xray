@@ -130,7 +130,8 @@ def validate_manifest(data: dict[str, Any]) -> list[str]:
 
 def find_xray(value: str | None) -> Path:
     candidates = [Path(value)] if value else []
-    candidates.extend((ROOT / "build/xray", ROOT / "build-release/xray"))
+    executable = "xray.exe" if os.name == "nt" else "xray"
+    candidates.extend(ROOT / directory / executable for directory in ("build", "build-release"))
     for candidate in candidates:
         if candidate.is_file() and os.access(candidate, os.X_OK):
             return candidate.resolve()
@@ -234,11 +235,11 @@ def run_sample(command: list[str], fixture: str | None = None) -> tuple[int, byt
 
 def execute(entry: dict[str, Any], xray: Path, quick: bool, work: Path) -> dict[str, Any]:
     source = ROOT / str(entry["source"])
-    binary = work / str(entry["id"]).replace("/", "_")
+    binary = work / (str(entry["id"]).replace("/", "_") + (".exe" if os.name == "nt" else ""))
     backends = list(entry["compare"])
     if "aot" in backends:
         build = subprocess.run(
-            [str(xray), "build", "--native", "-O", "2", "-o", str(binary), str(source)],
+            [str(xray), "build", "--native", "-o", str(binary), str(source)],
             cwd=ROOT,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

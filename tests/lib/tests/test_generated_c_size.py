@@ -1,4 +1,5 @@
 """Exercise generated C accounting without compiling or running a program."""
+import base64
 from copy import deepcopy
 from hashlib import sha256
 import json
@@ -62,6 +63,24 @@ def snapshot(*rows):
     return CLI, [source(row["id"]) for row in rows], list(rows)
 
 
+def refusal_pair(key, *, probe):
+    rule = size.refusals.RULES[key]
+    root = size.ROOT if probe else CHECKOUT
+    program = dict(source(key), path=key, text=None, sha256=rule["sha256"], args=[], stdin=None,
+                   stdin_sha256=sha256(b"").hexdigest(), smoke_ids=[], fixed_ids=[])
+    if probe:
+        program["probe_root"] = str(root)
+    suffix = rule["prior" if probe else "current"]
+    raw = (str(root / key) + suffix + "\n").encode()
+    argv = invocation(key, path=key)
+    argv[3] = str(root / key)
+    row = dict(id=key, status="rejected" if ": error:" in suffix else "failure", exit_code=1,
+               argv=argv, first_diagnostic=key + suffix, pid=17, start_ns=100 if probe else 200,
+               stdout_base64="", stderr_base64=base64.b64encode(raw).decode("ascii"),
+               output_absent=True, seconds=0.25, **streams(b"", raw))
+    return program, row
+
+
 class Parsing(unittest.TestCase):
     def test_declarations_and_quoted_braces(self):
         raw = br'''#define LBRACE {
@@ -119,6 +138,34 @@ struct Result *g(void (*call)(int)) {
 
 
 class Comparison(unittest.TestCase):
+    def test_only_measured_refusal_pairs_are_listed_and_never_count_as_generated(self):
+        def measurement(probe):
+            _, programs, rows = snapshot(generated("same"))
+            for key in sorted(size.refusals.RULES):
+                spec, emitted = refusal_pair(key, probe=probe)
+                programs.append(spec)
+                rows.append(emitted)
+            return CLI, programs, rows
+
+        before, after = measurement(True), measurement(False)
+        report, failures = size.compare(before, after)
+        self.assertFalse(failures)
+        for kind, count in (("source", 15), ("lowering", 8)):
+            keys = sorted(k for k in size.refusals.RULES if size.refusals.kind(k) == kind)
+            self.assertEqual(len(keys), count)
+            self.assertEqual(report["reviewed_refusals"][kind], keys)
+        self.assertEqual(report["before"]["programs"], 1)
+        self.assertEqual(report["after"]["programs"], 1)
+        self.assertEqual(report["newly_generated"]["programs"], 0)
+        self.assertEqual(report["new_ids"], [])
+        for change in ({"start_ns": 100}, {"stderr_base64": ""}, {"output_absent": False}):
+            modified = deepcopy(after)
+            modified[2][1].update(change)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                size.compare(before, modified)
+        with self.assertRaisesRegex(ValueError, "candidate"):
+            size.compare(before, before)
+
     def test_incomplete_observations_are_not_a_comparable_pair(self):
         accepted = generated("same")
         refused, _ = rejection()
@@ -192,6 +239,63 @@ class Evidence(unittest.TestCase):
         self.assertEqual(units[0]["aliases"], ["test.xr#xr-input"])
         with self.assertRaisesRegex(ValueError, "invalid input"):
             size.units({"programs": entries + [first]})
+
+    def test_probe_uses_only_the_reviewed_source_from_the_tools_checkout(self):
+        key = next(iter(size.refusals.RULES))
+        spec, row = refusal_pair(key, probe=True)
+
+        def invoke(stage, command, env, work, data, timeout, path, root, name, jobs):
+            self.assertEqual((stage, root, path, name, jobs), ("build", size.ROOT, size.ROOT / key, key, 2))
+            self.assertEqual(command, [BINARY, "build", "-c", path, "-o", work / "program.c"])
+            self.assertEqual(env["XRAY_STDLIB_PATH"], str(CHECKOUT / "stdlib"))
+            return dict(row)
+
+        runner = SimpleNamespace(_invoke=invoke, _file=lambda root, name: root / name)
+        with tempfile.TemporaryDirectory() as folder, patch.dict(sys.modules, acceptance_runner=runner):
+            options = dict(root=CHECKOUT, binary=BINARY, scratch=Path(folder), jobs=2)
+            actual = size.compile_one(spec, **options)
+            self.assertEqual(actual["argv"][3], str(size.ROOT / key))
+            with self.assertRaises(ValueError):
+                size.compile_one(spec, root=size.ROOT, binary=BINARY, scratch=Path(folder), jobs=2)
+            for change in ({"probe_root": str(CHECKOUT)}, {"id": "other.xr"}, {"group": "ports"}):
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    size.compile_one(dict(spec, **change), **options)
+
+    def test_refusal_archive_requires_the_correct_origin_and_a_fourth_launch(self):
+        report = {"compiler": CLI, "scopes": {"core": {"root": str(CHECKOUT)}},
+                  "smoke_evidence": {"binary": str(BINARY)}}
+        for kind in ("source", "lowering"):
+            key = next(k for k in size.refusals.RULES if size.refusals.kind(k) == kind)
+            spec, row = refusal_pair(key, probe=True)
+            programs = self.programs + [spec]
+            core = {"programs": programs}
+            peer = dict(spec, native={"status": "not_run", "reason": "build failed"})
+            for index, (stage, verb) in enumerate((("check", "check"), ("vm", "run"), ("build", "build")), 1):
+                argv = [str(BINARY), verb, str(size.ROOT / key)]
+                if stage == "build":
+                    argv.extend(["-o", str(CHECKOUT / "xa-1/link-1/program")])
+                peer[stage] = dict(row, argv=argv, start_ns=index)
+            if kind == "lowering":
+                peer["check"].update(status="pass", exit_code=0, stderr_base64="", first_diagnostic="",
+                                     **streams(b"", b""))
+            size.refusals.verify_program(peer, CHECKOUT, BINARY)
+            loaded = SimpleNamespace(load=lambda _: (report, {"core": self.programs + [peer]}))
+            with tempfile.TemporaryDirectory() as temp, patch.dict(sys.modules, acceptance_corpus=loaded):
+                directory = Path(temp) / "generated-c"
+                folder = Path(temp) / "report"
+                folder.mkdir()
+                (folder / "inputs.json").write_text(json.dumps({"core": core}), encoding="utf-8")
+
+                def summary(**change):
+                    return size.verified_summary(directory, CLI, core, programs, self.rows + [dict(row, **change)])
+
+                actual = summary()
+                self.assertEqual(actual["supplemental"], [key])
+                self.assertEqual(actual["core"], size.totals(self.rows))
+                for change in ({"start_ns": 1}, {"start_ns": 2}, {"start_ns": 3},
+                               {"argv": invocation(key, path=key)}, {"output_absent": False}):
+                    with self.subTest(kind=kind, change=change), self.assertRaises(ValueError):
+                        summary(**change)
 
     def test_incomplete_or_invalid_output_fails(self):
         for status in ("timeout", "host_error", "sanitizer", "crash", "failure"):

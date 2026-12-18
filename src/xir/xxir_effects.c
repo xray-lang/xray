@@ -184,6 +184,16 @@ XR_FUNC XrXirEffectFacts xr_xir_effects_read(const XrXirEffects *effects,uint32_
     read.unresolved_witness=final->unresolved_witnesses[function];
     read.pinned_witness=final->pinned_witnesses[function];return read;
 }
+XR_FUNC XrXirEffectFacts xr_xir_checked_effects_read(const XrXirArtifact *artifact, uint32_t function) {
+    if (!artifact) return (XrXirEffectFacts){.status = XR_XIR_BAD_STRUCTURE};
+    const XrXirModule *module = &artifact->module;
+    if (module->stage != XR_XIR_CHECKED || xir_artifact_is_evaluation(artifact))
+        return (XrXirEffectFacts){.status = XR_XIR_BAD_STAGE};
+    if (function >= module->function_count) return (XrXirEffectFacts){.status = XR_XIR_BAD_VALUE};
+    if (!xir_effects_context_matches(&artifact->context, artifact->checked_effects, module->function_count))
+        return (XrXirEffectFacts){.status = XR_XIR_BAD_STRUCTURE};
+    return xr_xir_effects_read(artifact->checked_effects, function);
+}
 /* Source refinement reads only its genuine unpublished constructor. This
  * capability cannot recover provisional values through a public query. */
 XR_FUNC XrXirStatus xir_effects_construction_root(const XrXirCompileContext *context,

@@ -1350,6 +1350,80 @@ static void frame_scalar_cell_admission(void) {
     OK(xr_lir_block_may_repeat(c.module,loop,&repeat));CHECK(repeat);xr_lir_module_destroy(c.module);
 }
 
+/* The 65th retain sits in a straight-line block in the first callee and in
+ * a loop in the second. Both callees get a fresh inline allowance. */
+static void frame_check_sites(void) {
+    CArrayFixture c={0}; OK(xr_lir_module_create(NULL,&c.module));
+    XrLirFunction root={0},callee[2]={0};
+    XrLirFunctionSpec spec={.name="root",.name_length=4,.result=XR_LIR_I64};
+    OK(xr_lir_declare_function(c.module,&spec,&root));
+    const XrLirType string=XR_LIR_STRING;
+    spec.parameters=&string; spec.parameter_count=1;
+    for (uint32_t n=0;n<2;++n) {
+        spec.name=n?"next":"many";
+        OK(xr_lir_declare_function(c.module,&spec,&callee[n]));
+        OK(xr_lir_define_function(c.module,callee[n]));
+        XrLirBlock body={0}; XrLirValue input={0};
+        OK(xr_lir_add_block(c.module,callee[n],NULL,0,&body));
+        OK(xr_lir_set_entry(c.module,callee[n],body));
+        OK(xr_lir_function_parameter(c.module,callee[n],0,&input));
+        for (uint32_t i=0;i<64;++i) {
+            XrLirValue copy=ca_value(&c,body,XR_LIR_STRING_RETAIN,XR_LIR_STRING,&input,1);
+            ca_effect(&c,body,XR_LIR_STRING_DROP,copy);
+        }
+        XrLirBlock last=body;
+        if (n) {
+            OK(xr_lir_add_block(c.module,callee[n],NULL,0,&last));
+            OK(xr_lir_set_terminator(c.module,body,&(XrLirInstruction){.op=XR_LIR_BR,.type=XR_LIR_UNIT,
+                .edge_count=1,.edges={{last,NULL,0}}}));
+        }
+        XrLirValue copy=ca_value(&c,last,XR_LIR_STRING_RETAIN,XR_LIR_STRING,&input,1);
+        ca_effect(&c,last,XR_LIR_STRING_DROP,copy);
+        if (n) {
+            XrLirValue flag={0};
+            OK(xr_lir_add_block(c.module,callee[n],NULL,0,&body));
+            OK(xr_lir_emit_value(c.module,last,&(XrLirInstruction){.op=XR_LIR_CONST,.type=XR_LIR_I1},&flag));
+            OK(xr_lir_set_terminator(c.module,last,&(XrLirInstruction){.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,
+                .operands=&flag,.operand_count=1,.edge_count=2,.edges={{last,NULL,0},{body,NULL,0}}}));
+        }
+        /* A search keeps the callee's owners in a Frame instead of C locals. */
+        XrLirValue search[]={input,input};
+        ca_return(&c,body,ca_value(&c,body,XR_LIR_STRING_LAST_INDEX_OF,XR_LIR_I64,search,2));
+    }
+    OK(xr_lir_define_function(c.module,root));
+    XrLirBlock body={0}; OK(xr_lir_add_block(c.module,root,NULL,0,&body));
+    OK(xr_lir_set_entry(c.module,root,body));
+    XrLirValue text=ca_text(&c,body,"x",1),result[2]={0};
+    for (uint32_t n=0;n<2;++n) {
+        XrLirInstruction call={.op=XR_LIR_CALL,.type=XR_LIR_I64,.callee=callee[n],.operands=&text,.operand_count=1};
+        OK(xr_lir_emit_value(c.module,body,&call,&result[n]));
+    }
+    ca_effect(&c,body,XR_LIR_STRING_DROP,text);
+    ca_return(&c,body,ca_binary(&c,body,XR_LIR_ADD,result[0],result[1]));
+    OK(xr_lir_module_finish(c.module,NULL));
+    XrCompileResourceLimits limits={XR_COMPILE_MEMORY_ORDINARY,0,false};
+    XrCompileResources *resources=NULL;
+    CHECK(xr_compile_resources_new(&limits,&resources)==XR_COMPILE_RESOURCE_OK);
+    XrLirCRequest request={.module=c.module,.entry=root,.resources=resources,.translation_unit="frame-sites.c"};
+    XrLirCOutput output={0};
+    CHECK(xr_lir_emit_c(&request,&output,NULL)==XR_LIR_C_OK);
+    const char *call="xrl_require_payload(&xrl_root, &xrl_frame_";
+    const char *site=strstr(output.bytes,call);
+    CHECK(site && !strstr(site+1,call));
+    CHECK(strstr(site,"2, &xrl_frame, &xrl_payload, UINT32_C(")==site+strlen(call));
+    const char *source=strstr(site,"UINT32_C(");
+    const char *retain=strstr(site,"XRT_MANAGED_REFCOUNT, UINT32_C(");
+    CHECK(source && retain && !strncmp(source,strstr(retain,"UINT32_C("),strcspn(source,")")+1));
+    const char *enters[]={"xrl_enter_payload(&xrl_frame_2,","xrl_enter_payload(&xrl_frame_3,"};
+    for (uint32_t n=0;n<2;++n) {
+        size_t count=0;
+        for (const char *p=output.bytes;(p=strstr(p,enters[n]))!=NULL;++p) ++count;
+        CHECK(count==64+n);
+    }
+    xr_lir_c_output_free(&output); xr_compile_resources_release(resources);
+    xr_lir_module_destroy(c.module);
+}
+
 int main(int argc, char **argv) {
     if (vm_death_child(argc, argv)) {
         if (!strcmp(vm_death_name, "fixed_bytecode_case")) { fixed_bytecode_execution(); return 2; }
@@ -1360,6 +1434,7 @@ int main(int argc, char **argv) {
     inline_array_external_result();
     inline_array_callable_reachability();
     if (argc == 3) { array_c_output(argv[1], argv[2]); return 0; }
+    frame_check_sites();
     for (NullableArrayCase scenario = NULLABLE_ARRAY_WRONG_SOME; scenario <= NULLABLE_ARRAY_WRONG_USE; ++scenario) {
         XrLirFunction root = {0};
         xr_lir_module_destroy(nullable_array_fixture(XR_LIR_U8, scenario, &root));

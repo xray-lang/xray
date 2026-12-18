@@ -100,6 +100,8 @@ typedef struct XrModuleResolver {
     XrCompileResources *resources;
     XrModuleResolverConfig config;
     XrHashMap *cache; /* specifier+importer → XrModuleId (owned) */
+    char *directory; /* Most recent physical base for ordinary disk imports. */
+    XrHashMap *siblings; /* Exact specifier → result, both borrowed from cache. */
     XrModuleOverlay *overlay; /* Owned immutable text selection shared with graph. */
     bool resolution_started;
 } XrModuleResolver;

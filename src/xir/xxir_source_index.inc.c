@@ -75,14 +75,27 @@ static bool source_view_index_set(SourceContext *ctx,AstNode *node,SourceValue *
 static bool source_fixed_index_set(SourceContext *ctx, AstNode *node, AstNode *receiver,
     XrXirType type, SourceValue *value) {
     while (receiver->type == AST_GROUPING) receiver = receiver->as.grouping;
-    SourceName *symbol = receiver->type == AST_VARIABLE ? visible_name(ctx,receiver->as.variable.name) : NULL;
-    if (!symbol) return source_fail(ctx,node,XR_XIR_BAD_TYPE,
-        "fixed array index assignment requires a mutable stored binding");
-    SourceName binding = *symbol;
-    XrHirBindingAction preparation;
-    if (!source_hir_binding_use(ctx,node,&binding,XR_HIR_BINDING_ASSIGN,(SourceValue){0},&preparation) ||
-        !source_hir_binding_emitted(ctx,&preparation,NULL,ctx->bodies[ctx->function].count) ||
-        !source_query_reference(ctx,receiver,&binding,&binding,XR_XIR_SOURCE_READ_WRITE)) return false;
+    bool field = receiver->type == AST_MEMBER_ACCESS;
+    AstNode *root = field ? receiver->as.member_access.object : receiver;
+    SourceName *symbol = root && root->type == AST_VARIABLE ? visible_name(ctx,root->as.variable.name) :
+        field && root && root->type == AST_THIS_EXPR ? visible_name(ctx,"this") : NULL;
+    if (!symbol || (field && (symbol->construction || !xr_xir_type_is_struct(&ctx->types,symbol->type))))
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"fixed array index assignment requires a mutable stored binding");
+    SourceName binding = {0};
+    SourceMemberPlace member = {0};
+    if (field) {
+        /* Prepare only the location. A selector or RHS may replace the complete record. */
+        if (!source_member_place(ctx,receiver,root,receiver->as.member_access.name,3,&member)) return false;
+        if (member.type != type)
+            return source_fail(ctx,receiver,XR_XIR_BAD_TYPE,"fixed array field type does not match its place");
+        if (!source_query_expression(ctx,receiver,member.type)) return false;
+    } else {
+        binding = *symbol;
+        XrHirBindingAction preparation;
+        if (!source_hir_binding_use(ctx,node,&binding,XR_HIR_BINDING_ASSIGN,(SourceValue){0},&preparation) ||
+            !source_hir_binding_emitted(ctx,&preparation,NULL,ctx->bodies[ctx->function].count) ||
+            !source_query_reference(ctx,receiver,&binding,&binding,XR_XIR_SOURCE_READ_WRITE)) return false;
+    }
 
     XrXirType element = xr_xir_fixed_array_element(&ctx->types,type);
     SourceValue args[3] = {{0}}, updated = {0};
@@ -91,9 +104,10 @@ static bool source_fixed_index_set(SourceContext *ctx, AstNode *node, AstNode *r
         return false;
     /* The RHS may rebind the same storage. Update the current value only
      * after both expressions finish, and publish only after bounds checking. */
-    if (!source_binding_read(ctx,&binding,args) ||
+    if (!(field ? source_member_read(ctx,&member,args) : source_binding_read(ctx,&binding,args)) ||
         !source_recipe_group(ctx,(XrXirInstruction){.op=XR_XIR_FIXED_ARRAY_UPDATE,.type=type},args,3,&updated) ||
-        !source_binding_assign(ctx,node,&binding,updated)) return false;
+        !(field ? source_member_store(ctx,&member,updated,"fixed array field assignment type mismatch") :
+            source_binding_assign(ctx,node,&binding,updated))) return false;
     *value = args[2];
     return true;
 }

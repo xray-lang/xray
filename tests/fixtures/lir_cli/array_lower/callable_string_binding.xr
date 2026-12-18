@@ -1,0 +1,28 @@
+fn exercise(seed: string) {
+    var label = seed + "1"
+    var read = () => label + "!"
+    const again = read
+    print(read())
+    label = seed + "2"
+    print(again())
+    print(read())
+    print(label)
+}
+
+fn fromParameter(seed: string) -> string {
+    const render = () => seed + "."
+    return render()
+}
+
+fn fromLocal(seed: string) {
+    const text = seed + "1"
+    const read = () => text
+    print(text)
+    print(read())
+    print(read())
+}
+
+exercise("a")
+exercise("b")
+fromLocal("c")
+print(fromParameter("end"))

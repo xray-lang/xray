@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests/lib"))
 from xraytest import platform, scheduler
 from xray_process import run_child
 import acceptance_inputs as inputs
+import acceptance_refusals as refusals
 import acceptance_semantics as semantics
 import acceptance_usage as usage
 import trace_oracle
@@ -111,10 +112,14 @@ def _invoke(stage: str, command: list, env: dict, work: Path, data: bytes, timeo
         stdin.seek(0)
         rc, status, first = None, "", ""
         argv = list(map(str, command))
+        refusal = key in refusals.RULES
+        children = []
         observation = {} if reviewed and stage in {"vm", "native"} else None
         fixture = host_plan is not None and stage in {"vm", "native"}
         proof = {}
         launch = dict(cwd=cwd, env=env, timeout=timeout, stdin=stdin, stdout=stdout, stderr=stderr)
+        if refusal:
+            launch["on_started"] = children.append
         try:
             if fixture:
                 def execute(environment, started_child, seconds):
@@ -141,6 +146,13 @@ def _invoke(stage: str, command: list, env: dict, work: Path, data: bytes, timeo
         if stage in {"build", "vm"} and rc == 1 and source == work / "source.xr":
             # Preserve the original spelling for a byte-exact diagnostic replay.
             record["temporary_source"] = str(source)
+        if refusal:
+            record.update(argv=argv, pid=children[0] if len(children) == 1 else None, start_ns=started)
+            if stage == "build":
+                record["output_absent"] = not os.path.lexists(argv[-1])
+            for channel, stream in (("stdout", stdout), ("stderr", stderr)):
+                stream.seek(0)
+                record[channel + "_base64"] = base64.b64encode(stream.read()).decode("ascii")
         if trace is not None or reviewed or host_plan is not None:
             record["argv"] = argv
             if stage in {"vm", "native"}:
@@ -232,7 +244,12 @@ def _run(root: Path, row: dict, binary: Path, stdlib: Path, timeout: float, scra
             source = work / "source.xr"
             source.write_bytes(row["text"].encode("utf-8"))
         else:
-            source = _file(root, row["path"])
+            source_root = root
+            if "probe_root" in row:
+                if key not in refusals.RULES or row["probe_root"] != str(inputs.ROOT) or (root / key).exists():
+                    raise ValueError(f"{key}: invalid supplementary source")
+                source_root = inputs.ROOT
+            source = _file(source_root, row["path"])
         data = b"" if row["stdin"] is None else _file(root, row["stdin"]).read_bytes()
         if hashlib.sha256(data).hexdigest() != row["stdin_sha256"]:
             raise ValueError(f"{key}: stdin changed")
@@ -395,12 +412,18 @@ def _verdict(row: dict) -> str:
 def summarize(rows: list[dict]) -> dict:
     """Only verified successful executions and oracle-confirmed exceptions earn parity."""
     _index(rows)
+    supplemental = [r["id"] for r in rows if "probe_root" in r]
+    reviewed = {category: [r["id"] for r in rows if r["group"] != "ports"
+                           and r["id"] in refusals.RULES and refusals.kind(r["id"]) == category]
+                for category in ("source", "lowering")}
+    rows = [r for r in rows if "probe_root" not in r]
     totals = Counter(_verdict(row) for row in rows)
     stages = {stage: Counter(r[stage]["status"] for r in rows if stage in r)
               for stage in (*STAGES, "test")}
     reports = [r["test"]["file"] for r in rows if "file" in r.get("test", {})]
     pending = sum(f["tests"] - len(f["cases"]) + f.get("notRun", 0) for f in reports)
-    return {"programs": len(rows), "check": stages["check"]["pass"],
+    return {"programs": len(rows), "supplemental": supplemental, "reviewed_refusals": reviewed,
+            "check": stages["check"]["pass"],
             "vm": sum(stages["vm"][s] for s in ACCEPTED), "build": stages["build"]["pass"],
             "native": sum(stages["native"][s] for s in ACCEPTED),
             "agreement": totals["equal"] + totals["reviewed_trace"],
@@ -550,6 +573,12 @@ def compare(baseline_rows: list[dict], rows: list[dict]) -> list[str]:
                     errors.append(f"{key}: new test file failed")
             continue
         old = before[key]
+        if "probe_root" in old or "probe_root" in new:
+            try:
+                refusals.verify_transition(old, old, new, new)
+            except ValueError as error:
+                errors.append(str(error))
+            continue
         verdict = _verdict(old)
         if semantics.reviewed(old) and key not in verified:
             errors.append(f"{key}: four independent successful executions required")

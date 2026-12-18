@@ -13,6 +13,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "scripts"))
 import acceptance_inputs as inputs
+import acceptance_runner as runner
 
 
 class SmallCatalog(unittest.TestCase):
@@ -79,6 +80,48 @@ class SmallCatalog(unittest.TestCase):
                          {"oracle": inputs._oracle(1, b"ok\n", b"error\n"), "workers": 2})
         for name in ("other", "location", "rejected"):
             self.assertFalse(result.get(f"{folder}/{name}.xr"))
+
+    def test_sibling_output_is_explicit_and_byte_exact(self):
+        folder = "tests/fixtures/lir_cli/array_lower"
+        key = f"{folder}/view_display.xr"
+        self.put(f"{folder}/other.xr", b"")
+        self.put(f"{folder}/other.out", b"unregistered\n")
+        self.assertEqual(inputs._fixtures(self.root), {})
+        self.put(key, b"")
+        with self.assertRaises(FileNotFoundError):
+            inputs._fixtures(self.root)
+        data = b"a\r\nb\n"
+        self.put(f"{folder}/view_display.out", data)
+        expected = inputs._oracle(0, data, b"")
+        self.assertEqual(inputs._fixtures(self.root), {key: {"oracle": expected}})
+        actual = dict(status="pass", exit_code=0, stdout_sha256=inputs.digest(data.replace(b"\r", b"")),
+                      stderr_sha256=inputs.digest(b""))
+        runner._apply_oracle(actual, expected)
+        self.assertEqual(actual["status"], "wrong_output")
+        conflict = {"view_display": {"exit": 0, "stdout": "changed", "stderr": ""}}
+        self.put(f"{folder}/cases.json", json.dumps(conflict).encode())
+        with self.assertRaisesRegex(ValueError, "conflicting"):
+            inputs._fixtures(self.root)
+
+    def test_bounds_panic_binds_both_streams_exit_and_complete_location(self):
+        key = "tests/fixtures/lir_cli/array_lower/panic_fixed_field_bounds.xr"
+        source = self.put(key, b"")
+        escaped = str(source).replace("\\", "\\x5c")
+        diagnostic = f"XR_RUN_6002: value operation rejected (status 6) at {escaped}:4:5-4:5\n".encode()
+        oracle = inputs._fixtures(self.root)[key]["oracle"]
+        self.assertEqual(oracle, inputs._oracle(1, b"", diagnostic))
+        for code, out, err in (
+            (0, b"", diagnostic), (2, b"", diagnostic), (1, b"extra\n", diagnostic),
+            (1, b"", diagnostic[:-1]), (1, b"", diagnostic + b"extra\n"),
+            (1, b"", diagnostic.replace(b"status 6", b"status 7")),
+            (1, b"", diagnostic.replace(b":4:5-4:5", b":4:6-4:6")),
+            (1, b"", diagnostic.replace(escaped.encode(), source.name.encode())),
+        ):
+            with self.subTest(code=code, stdout=out, stderr=err):
+                actual = dict(status="failure" if code else "pass", exit_code=code,
+                              stdout_sha256=inputs.digest(out), stderr_sha256=inputs.digest(err))
+                runner._apply_oracle(actual, oracle)
+                self.assertEqual(actual["status"], "wrong_output")
 
     def test_variants_require_an_unambiguous_worker_match(self):
         folder = "tests/fixtures/lir_cli/small"
@@ -152,6 +195,14 @@ class CheckoutCatalog(unittest.TestCase):
         text = directory + "io_read_stdin_shared_core.xr"
         self.assertNotEqual(self.by_id[text]["stdin_sha256"], self.by_id[text + "#xr-input"]["stdin_sha256"])
         self.assertEqual(self.by_id[directory + "process_schema_shared_core.xr"]["args"], ["alpha", "beta"])
+
+    def test_array_runtime_preserves_registered_output_bytes(self):
+        directory = "tests/fixtures/lir_cli/array_lower/"
+        for name in ("callable_string_binding", "class_recursive_read", "fixed_field_order",
+                     "view_copy_wide", "view_display"):
+            data = (ROOT / directory / (name + ".out")).read_bytes()
+            self.assertEqual(self.by_id[directory + name + ".xr"]["oracle"], inputs._oracle(0, data, b""))
+        self.assertEqual(self.by_id[directory + "panic_fixed_field_bounds.xr"]["oracle"]["exit"], 1)
 
 
 if __name__ == "__main__":

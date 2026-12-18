@@ -136,6 +136,7 @@ typedef struct Lower {
     bool allow_class_calls;
     XrXirType *class_types;
     XrLirType *closure_types;
+    uint32_t **text_calls;
     uint8_t **owned_bindings;
     LowerByteLength **byte_lengths;
     LowerOptionalErrorBlock **optional_errors;
@@ -3638,6 +3639,7 @@ static bool lower_unit_cell_access(const Lower *c, const XrXirFunction *f, const
     return cell && cell->op == XR_XIR_CELL_NEW && xr_xir_cell_is_unit(c->source->types, cell->type);
 }
 
+#include "xlir_lower_text_call.inc.c"
 static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXirInstruction *op,
     bool *unit_cells_checked) {
     if (lower_buffer_pointer_operation(op->op)) return lower_buffer_pointer_admit(c, f, op);
@@ -4056,8 +4058,14 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
             if (type != XR_LIR_I1 && type != XR_LIR_I64 && type != XR_LIR_U8 &&
                 type != XR_LIR_U64 && type != XR_LIR_F64 && type != XR_LIR_I64_CELL &&
                 type != XR_LIR_MAP_STRING_I64_CELL &&
-                !(owned && (type == XR_LIR_MAP_STRING_I64 || type == XR_LIR_ATOMIC_I64 || type == XR_LIR_STRING)))
-                return lower_unsupported(c, "FUNCTION_REF captured physical binding transport");
+                !(owned && (type == XR_LIR_MAP_STRING_I64 || type == XR_LIR_ATOMIC_I64 || type == XR_LIR_STRING))) {
+                const char *reason = "FUNCTION_REF captured physical binding transport";
+                if (!owned && op->args[1] == 1 && (type == XR_LIR_STRING || type == XR_LIR_STRING_CELL)) {
+                    if (lower_text_direct_capture(c, f, op, &reason)) return lower_mark(c, callee);
+                    if (c->status != XR_LIR_OK) return false;
+                }
+                return lower_unsupported(c, reason);
+            }
         }
         XrLirType type = lower_type(c, op->type);
         if (!c->closure_types) {
@@ -5047,6 +5055,7 @@ static bool lower_cell_inventory(LowerFunction *f) {
             for (uint32_t i = block->first; i < block->first + block->count; ++i) {
                 const XrXirInstruction *op = &source->instructions[i];
                 uint32_t id = source->parameter_count + i;
+                if (lower_text_binding(c, source, id)) continue;
                 if (op->op == XR_XIR_CELL_TAKE || op->op == XR_XIR_CELL_NEW_TAKE) {
                     uint32_t binding = op->op == XR_XIR_CELL_TAKE ? op->args[0] : id;
                     if (!f->promoted_arrays || !f->promoted_arrays[binding] ||
@@ -5151,7 +5160,8 @@ static bool lower_liveness(LowerFunction *f) {
                 if (!lower_state_new(op->op) && !lower_state_read(op->op) &&
                     !lower_state_write(op->op) && op->op != XR_XIR_CELL_STRING_APPEND)
                     continue;
-                if (lower_unit_cell_access(c, source, op)) continue;
+                if (lower_unit_cell_access(c, source, op) ||
+                    lower_text_binding(c, source, source->parameter_count + i)) continue;
                 c->block = b;
                 c->instruction = i;
                 uint32_t cell = 0;
@@ -7053,7 +7063,22 @@ static bool lower_buffer_pointer_instruction(LowerFunction *f, uint32_t block, u
         xr_lir_emit_value(c->module, f->blocks[block], &instruction, &f->values[f->source->parameter_count + index]));
 }
 
+static bool lower_emit_text_call(LowerFunction *f, uint32_t b, uint32_t origin, uint32_t i) {
+    Lower *c = f->owner;
+    const XrXirInstruction *ref = &f->source->instructions[origin - 1];
+    XrLirValue capture;
+    if (!lower_value(f, f->source->operands[ref->args[0]], &capture)) return false;
+    if (lower_value_type(f, capture) == XR_LIR_STRING_CELL && !lower_string_borrow(f, b, &capture)) return false;
+    XrLirInstruction call = {.op=XR_LIR_CALL, .type=XR_LIR_STRING, .callee=c->functions[ref->immediate],
+        .operands=&capture, .operand_count=1, .source=lower_call_point(c)};
+    XrLirValue *result = &f->values[f->source->parameter_count + i];
+    if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &call, result))) return false;
+    /* A synchronous callee can still return a cancellation. */
+    return !lower_fail_call(f, b, &call, (uint32_t)ref->immediate) || lower_fail_edge(f, b, result->id);
+}
+
 static bool lower_body(LowerFunction *f, uint32_t b) {
+    const uint32_t *text_plan = f->owner->text_calls ? f->owner->text_calls[f->owner->function] : NULL;
     Lower *c = f->owner;
     XR_DCHECK(f->reachable[b] && f->blocks[b].id, "only created reachable blocks receive bodies");
     const XrXirBlock *block = &f->source->blocks[b];
@@ -7101,6 +7126,11 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
         c->instruction = i;
         if (f->lexical.count && !lower_lexical_events(f, b, f->lexical.before[i])) return false;
         const XrXirInstruction *op = &f->source->instructions[i];
+        if (text_plan && text_plan[i]) {
+            if (op->op == XR_XIR_CALL_INDIRECT && !lower_emit_text_call(f, b, text_plan[i], i)) return false;
+            if (f->lexical.count && !lower_lexical_events(f, b, f->lexical.after[i])) return false;
+            continue;
+        }
         if (lower_scope_observer_binding(f,block->frontier,i) || op == nil_return || lower_directory_projected_value(directory_tail, f->directory_loop, op)) continue;
         if (op == pipe_close && !lower_can_cancel(f)) {
             XrLirValue ends[2];
@@ -10019,6 +10049,10 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
     }
     xr_free(c.consuming);
     xr_free(c.closure_types);
+    if (c.text_calls) {
+        for (uint32_t f=0; f<source->function_count; ++f) xr_free(c.text_calls[f]);
+        xr_free(c.text_calls);
+    }
     if (c.byte_lengths) {
         for (uint32_t f = 0; f < source->function_count; ++f) xr_free(c.byte_lengths[f]);
         xr_free(c.byte_lengths);

@@ -182,6 +182,8 @@
     "test_lir_cli_lossy_utf8",
     "test_lir_cli_rune_equality",
     "test_xir_source_text",
+    "test_xir_module_overlay",
+    "test_module_graph_logical_source",
     "test_xir_checked",
     "test_xir_checked_allocations",
     "hash_native_declarations",

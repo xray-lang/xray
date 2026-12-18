@@ -1,0 +1,6 @@
+fn exercise(seed: string) {
+    var read = () => seed + "1"
+    read = () => seed + "2"
+    print(read())
+}
+exercise("a")

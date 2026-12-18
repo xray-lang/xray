@@ -467,7 +467,9 @@ static bool lir_record_fields_valid(const XrLirModule *m, const XrLirRecordField
         bool class_field = allow_class_fields && (xr_lir_atomic_handle(field.type) ||
             xr_lir_internal_class_only_field(m, field.type) ||
             xr_lir_writable_class_map(m, field.type) || replaceable || recursive_array ||
-            (!(field.flags & XR_LIR_RECORD_MUTABLE) && xr_lir_recursive_array_sum_type(m, field.type)) ||
+            /* The recursive plan supports construction and reads. Preserve
+             * declared mutability, but require a separate writable operation. */
+            xr_lir_recursive_array_sum_type(m, field.type) ||
             (matrix && (field.flags & XR_LIR_RECORD_MUTABLE)) || guarded_reference);
         if (!lir_record_text_valid(field.name,field.name_length) ||
             (field.flags & ~(XR_LIR_RECORD_PRIVATE|XR_LIR_RECORD_PROTECTED|XR_LIR_RECORD_MUTABLE)) ||
@@ -529,7 +531,7 @@ static bool lir_json_scalar_valid(XrLirTypeView shape, const XrLirRecordIdentity
         XrLirSumVariant actual = variants[v];
         if (actual.field_begin != expected->field_begin || actual.field_count != expected->field_count ||
             actual.name_length != expected->name_length || !actual.name ||
-            !lir_name_bytes_equal(actual.name, expected->name, expected->name_length)) return false;
+            !xr_lir_internal_name_bytes_equal(actual.name, expected->name, expected->name_length)) return false;
         if (!actual.field_count) continue;
         const XrLirRecordField *field = &fields[actual.field_begin];
         if (field->name || !lir_record_schema_equal(field, &lir_json_scalar_fields[actual.field_begin], 1, true))
@@ -623,7 +625,7 @@ static bool lir_named_sum_equal(const XrLirTypeData *found, XrLirTypeView shape,
         !lir_record_schema_equal(found->fields, fields, field_count, true)) return false;
     for (uint32_t v = 0; v < shape.count; ++v)
         if (found->variants[v].name_length != variants[v].name_length ||
-            !lir_name_bytes_equal(found->variants[v].name, variants[v].name, variants[v].name_length)) return false;
+            !xr_lir_internal_name_bytes_equal(found->variants[v].name, variants[v].name, variants[v].name_length)) return false;
     return true;
 }
 
@@ -764,7 +766,9 @@ static XrLirStatus lir_intern_type(XrLirModule *m, XrLirTypeView shape,
             !lir_record_payload_identity_valid(m, record, fields, shape.count, class_payload_only))
             return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
         LirDeclarationKey key = {.record = record};
-        if (!lir_declaration_prepare(m, &m->record_declarations, key, &declaration)) return m->failure;
+        XrLirDeclarationIndex names = m->record_declarations;
+        if (!lir_declaration_prepare(m, &names, key, &declaration)) return m->failure;
+        lir_declaration_install(&m->record_declarations, names);
         uint32_t first = m->record_declarations.slots[declaration];
         if (first && !lir_record_declaration_consistent(&m->types[first - 1], record, fields, shape.count))
             return lir_fail(m, XR_LIR_INVALID_ARGUMENT);

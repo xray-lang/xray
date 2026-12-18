@@ -197,6 +197,8 @@ def validate(scope: dict, rows: list[dict], checkout: Path, binary: Path | None 
         require(test == ("test" in row), f"{key}: unexpected test coverage")
         trace = runner.trace_rule(row)
         reviewed = runner.semantics.reviewed(row)
+        if "probe_root" in row or (key in runner.refusals.RULES and row["group"] != "ports"):
+            runner.refusals.verify_program(row, checkout, binary)
         system = sys.platform if target is None else {
             "linux": "linux", "macos": "darwin", "windows": "win32"
         }.get(target.partition("-")[0])
@@ -412,6 +414,7 @@ def load(directory: Path) -> tuple[dict, dict]:
     inventory = json.loads(manifest.read_bytes())
     core = inventory["core"]
     runner.semantics.require_inventory(core["programs"])
+    runner.refusals.require_inventory(core["programs"])
     validate_product(report["compiler"], core["head"])
     expected = {"core"} if inventory["ports"] is None else {"core", "ports"}
     require(inventory["schema"] == 1 and set(report["scopes"]) == expected,

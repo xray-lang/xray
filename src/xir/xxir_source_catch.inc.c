@@ -46,18 +46,6 @@ static bool source_catch_pattern_type(SourceContext *ctx, AstNode *pattern, XrXi
         return source_fail(ctx, pattern, XR_XIR_BAD_TYPE, "catch pattern must state the enum's type arguments");
     return source_nominal_apply(ctx, owner, arguments.refs, arguments.count, type);
 }
-/* Only the enum tag can reject this arm. Its payload bindings become live
- * together on the accepted edge, never while the sibling handlers are tested. */
-static bool source_catch_flat_variant(const SourceMatchArm *arm) {
-    if (arm->count != 1) return false;
-    const SourceMatchPattern *variant = arm->patterns;
-    if (!variant->selection.owner || variant->node->type != AST_PATTERN_ADT) return false;
-    for (uint32_t i = 0; i < variant->count; ++i) {
-        const SourceMatchPattern *field = variant->fields[i];
-        if (field && !field->binding && !field->any) return false;
-    }
-    return true;
-}
 static bool source_catch_pattern(SourceContext *ctx, AstNode *root, XrXirType *type, SourceMatchArm *arm) {
     uint32_t count = 1;
     AstNode **alternatives = &root;
@@ -84,7 +72,7 @@ static bool source_catch_pattern(SourceContext *ctx, AstNode *root, XrXirType *t
         }
     }
     ctx->bodies[ctx->function].typed_scope = previous;
-    if (!source_catch_flat_variant(arm)) ctx->bodies[ctx->function].lexical_unresolved = true;
+    if (!source_pattern_flat_variant(arm)) ctx->bodies[ctx->function].lexical_unresolved = true;
     return true;
 }
 /* A handler without an error predecessor is checked but never executed: its
@@ -100,7 +88,7 @@ static bool source_catch_body(SourceContext *ctx, XrCatchClause *clause, SourceM
     SourceName *locals = ctx->locals, *scope = ctx->scope;
     XrHirBodyScope typed_scope=ctx->bodies[ctx->function].typed_scope;
     if (arm && arm->typed_scope.owner) {
-        if (error.id != UINT32_MAX && test_pattern && source_catch_flat_variant(arm)) {
+        if (error.id != UINT32_MAX && test_pattern && source_pattern_flat_variant(arm)) {
             if (!source_match_variant_test(ctx,arm->patterns->selection.variant,error,failures)) return false;
             test_pattern = false;
         }

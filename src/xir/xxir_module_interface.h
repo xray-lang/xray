@@ -4,7 +4,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xxir_module_interface.h - Source-owned fingerprints for scalar module interfaces
+ * xxir_module_interface.h - Source-owned fingerprints for checked module interfaces
  */
 #ifndef XXIR_MODULE_INTERFACE_H
 #define XXIR_MODULE_INTERFACE_H
@@ -14,14 +14,27 @@ struct XrModuleGraph;
 
 /* Uses the normal Source operation, including optional editor overlays. The
  * canonical name must select a file parsed by that operation. On success the
- * fingerprint describes its scalar interface on the actual target. Failure
+ * fingerprint covers scalar, String and flat arrays of either on the actual target. Failure
  * preserves output. The fingerprint alone grants no reuse or execution. */
 XR_FUNC XrXirStatus xir_source_module_interface(const XrXirSourceRequest *,
     const XrModuleOverlayInput *, size_t, const char *canonical, XrFingerprint *output,
     XrXirSourceDiagnostic *);
 
+/* Evidence for distinct script modules in caller order, from one check.
+ * Publish all results together or preserve output. Each input covers the
+ * exact source and resolved direct interfaces. It is not an executable cache
+ * key: it grants no reuse, linkage or authority over the dependency graph. */
+typedef struct XirModuleInputs {
+    XrFingerprint surface;
+    XrFingerprint input;
+} XirModuleInputs;
+XR_FUNC XrXirStatus xir_source_module_inputs(const XrXirSourceRequest *,
+    const XrModuleOverlayInput *, size_t, const char *const *canonical, size_t module_count,
+    XirModuleInputs *output,
+    XrXirSourceDiagnostic *);
+
 /* Source calls this before retiring the graph from the same check. */
 XR_FUNC XrXirStatus xir_module_interface_project(const struct XrModuleGraph *, const XrXirArtifact *,
-    const char *canonical, XrFingerprint *output);
+    const char *const *canonical, size_t module_count, bool dependencies, XirModuleInputs *scratch);
 
 #endif // XXIR_MODULE_INTERFACE_H

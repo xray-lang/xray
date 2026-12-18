@@ -28,8 +28,15 @@ static void free_cached_entry(const char *key, void *value, void *unused) {
     (void)unused; xr_compile_resources_free((char *)key);
     xr_compile_module_id_cleanup(value); xr_compile_resources_free(value);
 }
+static void forget_directory(XrModuleResolver *resolver) {
+    xr_hashmap_owned_free(resolver->siblings);
+    xr_compile_resources_free(resolver->directory);
+    resolver->siblings = NULL;
+    resolver->directory = NULL;
+}
 XR_FUNC void xr_compile_module_resolver_free(XrModuleResolver *resolver) {
     if (!resolver) return;
+    forget_directory(resolver);
     xr_hashmap_owned_dispose(resolver->cache,free_cached_entry,NULL);
     xr_compile_module_overlay_free(resolver->overlay);
     xr_compile_resources_free((char *)resolver->config.stdlib_path);
@@ -270,8 +277,17 @@ static bool resolve_stdlib_relative(ModuleWork *work, XrModuleResolver *resolver
     return found;
 }
 
+static bool same_authority(ModuleWork *work, const XrModuleIdentityAuthority *a, const XrModuleIdentityAuthority *b) {
+    return a && b && a->kind == b->kind && module_equal(work,a->namespace_id,b->namespace_id) &&
+        module_equal(work,a->physical_root,b->physical_root);
+}
+/* Only a completed ordinary disk resolution can be reused across importers.
+ * Match the exact directory that would be probed, not a logical parent or
+ * normalized destination. The full importer cache remains authoritative.
+ * Keep only one directory to bound the extra table by a single working set;
+ * switching directories drops acceleration, never a published resolution. */
 static void resolve_relative(ModuleWork *work, XrModuleResolver *resolver, const char *specifier, const char *importer,
-    const XrModuleIdentityAuthority *authority, XrModuleId *out) {
+    const XrModuleIdentityAuthority *authority, XrModuleId *out, char **directory) {
     if (!module_authority(work,authority)) return;
     if (authority->kind == XR_MODULE_IDENTITY_STDLIB) {
         if (!resolve_stdlib_relative(work, resolver, specifier, importer, authority, false, out) && work->status == XR_MODULE_OK)
@@ -283,16 +299,51 @@ static void resolve_relative(ModuleWork *work, XrModuleResolver *resolver, const
     XrOsIoPolicy policy = xr_compile_io_policy(work->resources); char *base = NULL;
     if (importer) module_io(work,xr_path_dirname_owned(&policy,importer,&base));
     else { char cwd[XR_PATH_MAX]; if (module_io(work,xr_os_io_getcwd(&policy,cwd,sizeof(cwd)))) base = module_dup(work,cwd); }
+    if (work->status == XR_MODULE_OK && importer && !resolver->overlay && resolver->siblings &&
+        module_equal(work,resolver->directory,base)) {
+        void *cached = NULL;
+        module_io(work,xr_hashmap_owned_get(resolver->siblings,specifier,&cached));
+        const XrModuleId *found = cached;
+        if (found && same_authority(work,authority,&found->authority)) {
+            copy_module_id(work,found,out);
+            xr_compile_resources_free(base);
+            return;
+        }
+    }
     char *importer_identity = NULL, *importer_logical = NULL;
     if (resolver->overlay && work->status == XR_MODULE_OK) module_status(work,
         xr_compile_module_identity_from_source(work->resources,authority,importer,&importer_identity,&importer_logical));
     if (work->status == XR_MODULE_OK) probe_file_import(work,resolver,base,specifier,authority,importer_logical,&out->source_path);
     xr_compile_resources_free(importer_identity); xr_compile_resources_free(importer_logical);
-    xr_compile_resources_free(base);
+    if (importer && !resolver->overlay && work->status == XR_MODULE_OK) *directory = base;
+    else xr_compile_resources_free(base);
     if (work->status != XR_MODULE_OK) return;
     out->kind = authority->kind == XR_MODULE_IDENTITY_PACKAGE ? XR_MOD_PACKAGE : XR_MOD_FILE;
     module_status(work,xr_compile_module_identity_from_source(work->resources,authority,out->source_path,&out->canonical,&out->logical_path));
     copy_authority(work,authority,&out->authority);
+}
+/* The primary key owns its exact specifier suffix. Install borrowed entries
+ * before the final fallible publication, and drop them if it fails. */
+static bool cache_resolution(ModuleWork *work, XrModuleResolver *resolver, char *key, const char *specifier,
+    char **directory, XrModuleId *copy) {
+    bool remember = *directory != NULL;
+    if (remember) {
+        if (!module_equal(work,resolver->directory,*directory)) {
+            XrOsIoPolicy policy = xr_compile_io_policy(work->resources);
+            XrHashMap *siblings = NULL;
+            if (!module_io(work,xr_hashmap_owned_new(&policy,&siblings))) return false;
+            forget_directory(resolver);
+            resolver->directory = *directory;
+            *directory = NULL;
+            resolver->siblings = siblings;
+        }
+        size_t length = module_length(work,key), suffix = module_length(work,specifier);
+        if (work->status != XR_MODULE_OK || length < suffix) return module_status(work,XR_MODULE_INVALID);
+        if (!module_io(work,xr_hashmap_owned_set(resolver->siblings,key+(length-suffix),copy))) return false;
+    }
+    if (module_io(work,xr_hashmap_owned_set(resolver->cache,key,copy))) return true;
+    if (remember) forget_directory(resolver);
+    return false;
 }
 static void resolve_package_source(ModuleWork *work, const XrModuleIdentityAuthority *authority, const char *path, XrModuleId *out) {
     out->kind = XR_MOD_PACKAGE;
@@ -367,23 +418,24 @@ XR_FUNC XrModuleStatus xr_compile_module_resolver_resolve(XrModuleResolver *reso
         if (key && work.status == XR_MODULE_OK) module_io(&work,xr_hashmap_owned_get(resolver->cache,key,&cached));
         if (cached) {
             const XrModuleId *found = cached;
-            if (relative_specifier(&work,specifier) && (!authority || found->authority.kind != authority->kind ||
-                !module_equal(&work,found->authority.namespace_id,authority->namespace_id) ||
-                !module_equal(&work,found->authority.physical_root,authority->physical_root)))
+            if (relative_specifier(&work,specifier) && !same_authority(&work,authority,&found->authority))
                 module_status(&work,XR_MODULE_INVALID);
             if (work.status == XR_MODULE_OK) copy_module_id(&work,found,&result);
         }
         else if (work.status == XR_MODULE_OK) {
-            if (relative_specifier(&work,specifier)) resolve_relative(&work,resolver,specifier,importer,authority,&result);
+            char *directory = NULL;
+            if (relative_specifier(&work,specifier))
+                resolve_relative(&work,resolver,specifier,importer,authority,&result,&directory);
             else if (module_prefix(&work,specifier,"std/")) resolve_stdlib_submodule(&work,resolver,specifier,&result);
             else if (module_find_char(&work,specifier,'/')) resolve_package(&work,resolver,specifier,&result);
             else if (work.status == XR_MODULE_OK) resolve_stdlib(&work,resolver,specifier,&result);
             if (key && work.status == XR_MODULE_OK) {
                 XrModuleId *copy = module_calloc(&work,1,sizeof(*copy));
                 if (copy && copy_module_id(&work,&result,copy) &&
-                    module_io(&work,xr_hashmap_owned_set(resolver->cache,key,copy))) transferred = true;
+                    cache_resolution(&work,resolver,key,specifier,&directory,copy)) transferred = true;
                 if (!transferred) { xr_compile_module_id_cleanup(copy); xr_compile_resources_free(copy); }
             }
+            xr_compile_resources_free(directory);
         }
     }
     if (!transferred) xr_compile_resources_free(key);

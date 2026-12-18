@@ -570,14 +570,15 @@ export fn parseFrame(
     maxPayloadBytes: i64 = 67108864
 ) -> ParsedFrame? {
     const limit = maxPayloadBytes > 0 ? maxPayloadBytes : len(raw)
-    const span = _frameSpan(raw, expectMasked, enforceMask, allowRsv1, limit)
+    const span = _frameSpan(raw, 0, expectMasked, enforceMask, allowRsv1, limit)
     if (span <= 0) { return null }
-    return _decodeFrame(raw, span)
+    return _decodeFrame(raw, 0, span)
 }
 
 // Called only with a complete, validated frame. Bytes following it belong
 // to the next frame and are not part of this payload.
-fn _decodeFrame(raw: Array<u8>, span: i64) -> ParsedFrame {
+fn _decodeFrame(buffer: Array<u8>, start: i64, span: i64) -> ParsedFrame {
+    const raw: Slice<u8> = buffer[start:]
     const first = raw[0] as i64
     const second = raw[1] as i64
     const masked = (second & 128) != 0
@@ -715,8 +716,9 @@ export final class WsMessage {
 
 // Both the public parser and the stream reader validate the same header.
 // Return zero for an incomplete frame and a negated close code for a fault.
-fn _frameSpan(raw: Array<u8>, expectMasked: bool, enforceMask: bool,
+fn _frameSpan(buffer: Array<u8>, start: i64, expectMasked: bool, enforceMask: bool,
               allowRsv1: bool, maxPayload: i64) -> i64 {
+    const raw: Slice<u8> = buffer[start:]
     const n = len(raw)
     if (n < 2) { return 0 }
     const first = raw[0] as i64
@@ -760,6 +762,7 @@ export final class WsConn {
     private _conn: NetConn?
     private _isServer: bool
     private _rbuf: Array<u8>
+    private _readAt: i64
     private _fragBuf: Array<u8>
     private _fragOpcode: i64  // Zero while idle, otherwise the initial text or binary opcode.
     private _closed: bool
@@ -778,6 +781,7 @@ export final class WsConn {
         this._conn = conn
         this._isServer = isServer
         this._rbuf = initialBytes
+        this._readAt = 0
         this._fragBuf = Array<u8>()
         this._fragOpcode = 0
         this._closed = conn == null
@@ -806,10 +810,22 @@ export final class WsConn {
     }
 
     private _consume(count: i64) {
-        if (count <= 0) { return }
+        // Only a complete frame advances the cursor. Copy a remaining suffix
+        // at most once per equally large consumed prefix, even for a caller's
+        // initial buffer containing many small frames.
+        const next = this._readAt + count
+        const left = len(this._rbuf) - next
+        if (left > 0 && (next < _WS_READ_CHUNK || next < left)) {
+            this._readAt = next
+            return
+        }
         var rest = Array<u8>()
-        for (var i = count; i < len(this._rbuf); i++) { rest.push(this._rbuf[i]) }
+        if (left > 0) {
+            const buffer = this._rbuf
+            rest.appendFrom(buffer[next:])
+        }
         this._rbuf = rest
+        this._readAt = 0
     }
 
     private _writeClose(code: i64, reason: string) {
@@ -839,9 +855,10 @@ export final class WsConn {
         while (true) {
             // RFC 6455 §§5.1, 5.5: enforce both directions of masking.
             // Control frames have their own limit, independent of messages.
-            const control = len(this._rbuf) > 0 && (this._rbuf[0] & 8) != 0
+            const start = this._readAt
+            const control = len(this._rbuf) > start && (this._rbuf[start] & 8) != 0
             const limit = control ? 125 : this._maxMessage
-            const span = _frameSpan(this._rbuf, this._isServer, true, false, limit)
+            const span = _frameSpan(this._rbuf, start, this._isServer, true, false, limit)
             if (span == -_WS_CLOSE_TOO_LARGE) { return this._fail(_WS_CLOSE_TOO_LARGE, "message too large") }
             if (span < 0) { return this._fail(_WS_CLOSE_PROTOCOL_ERROR, "protocol error") }
             if (span == 0) {
@@ -854,7 +871,7 @@ export final class WsConn {
                 continue
             }
 
-            const parsed = _decodeFrame(this._rbuf, span)
+            const parsed = _decodeFrame(this._rbuf, start, span)
             this._consume(parsed.consumedBytes)
             var opcode = parsed.opcode
             var payload = parsed.payload
