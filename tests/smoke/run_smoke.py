@@ -206,6 +206,7 @@ def execute(case: dict, spec: Source, binary: Path, root: Path, work: Path,
     if spec.text is not None:
         source = work / "source.xr"
         source.write_text(spec.text, encoding="utf-8", newline="\n")
+    source_sha256 = hashlib.sha256(source.read_bytes()).hexdigest()
     environment = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), NO_COLOR="1")
     commands = []
 
@@ -232,7 +233,7 @@ def execute(case: dict, spec: Source, binary: Path, root: Path, work: Path,
             program = [executable]
             result = invoke(stage, program)
         elif result.ok:
-            return {"id": case["id"], "group": "native", "status": "fail",
+            return {"id": case["id"], "source_sha256": source_sha256, "group": "native", "status": "fail",
                     "reason": "successful build produced no executable", "commands": commands,
                     "log_directory": str(logs)}
     else:
@@ -252,7 +253,7 @@ def execute(case: dict, spec: Source, binary: Path, root: Path, work: Path,
     label = spec.path
     if gap_stage == "suite" and result.ok:
         group = "native" if case["mode"] == "build-run" else spec.group
-        failure = {"id": case["id"], "group": group, "status": "fail", "executed": True,
+        failure = {"id": case["id"], "source_sha256": source_sha256, "group": group, "status": "fail", "executed": True,
                    "commands": commands, "log_directory": str(logs)}
         original_stdout = rooted_file(root, case["stdout"]).read_bytes()
         if result.stdout != original_stdout or result.stderr:
@@ -269,7 +270,8 @@ def execute(case: dict, spec: Source, binary: Path, root: Path, work: Path,
         except (OSError, ValueError, KeyError, TypeError) as error:
             status, reason = "fail", str(error)
             suite = {"status": "fail", "reason": reason, "executed": False}
-    row = {"id": case["id"], "group": "native" if case["mode"] == "build-run" else spec.group,
+    row = {"id": case["id"], "source_sha256": source_sha256,
+            "group": "native" if case["mode"] == "build-run" else spec.group,
             "status": status, "reason": reason, "executed": True, "exit_code": result.returncode,
             "first_diagnostic": diagnostic, "commands": commands,
             "seconds": round(time.monotonic() - started, 3), "log_directory": str(logs)}
@@ -315,14 +317,25 @@ def main() -> int:
     if not 0 < args.timeout <= 30:
         parser.error("--timeout must be positive and at most 30 seconds")
     manifest = args.manifest or root / "tests/smoke/cases.json"
+    baseline_path = root / "tests/smoke/original-baseline.json"
+    inputs = {"binary_sha256": binary, "manifest_sha256": manifest, "original_baseline_sha256": baseline_path}
+
+    def fingerprints():
+        hashes = {}
+        for name, path in inputs.items():
+            with path.open("rb") as stream:
+                hashes[name] = hashlib.file_digest(stream, "sha256").hexdigest()
+        return hashes
+
     output.mkdir(parents=True, exist_ok=True)
     report = output / "results.json"
     report.write_text(json.dumps({"schema": 1, "gate": "running", "binary": str(binary)}) + "\n",
                       encoding="utf-8")
     try:
+        hashes = fingerprints()
         sources = discover(root)
         cases = load_cases(manifest, root, sources)
-        baseline = json.loads((root / "tests/smoke/original-baseline.json").read_text(encoding="utf-8"))
+        baseline = json.loads(baseline_path.read_bytes())
         version = proc.run([binary, "--version", "--json"], cwd=root, timeout=args.timeout)
         if not version.ok:
             raise ValueError("could not identify the smoke executable")
@@ -364,7 +377,11 @@ def main() -> int:
     counts = {status: sum(row["status"] == status for row in results) for status in ("pass", "gap", "fail")}
     counts["not_run"] = sum(row.get("executed") is False for row in results)
     failed = bool(counts["fail"] or byte_failures)
+    if fingerprints() != hashes:
+        print("smoke: executable or test inputs changed during the run", file=sys.stderr)
+        failed = True
     report.write_text(json.dumps({"schema": 1, "gate": "fail" if failed else "pass", "binary": str(binary),
+        **hashes,
         "identity": identity, "summary": line, "counts": counts, "metrics": metrics,
         "single_worker_byte_failures": byte_failures, "cases": results}, indent=2) + "\n", encoding="utf-8")
     print(line)

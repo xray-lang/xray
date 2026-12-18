@@ -1156,6 +1156,13 @@ set_tests_properties(test_native_declaration_schema PROPERTIES LABELS "stdlib;me
 add_test(NAME test_regression_corpus_ratchet
     COMMAND ${XRAY_PYTHON} ${CMAKE_SOURCE_DIR}/tests/unit/frontend/test_regression_corpus_ratchet.py)
 set_tests_properties(test_regression_corpus_ratchet PROPERTIES LABELS "unit;frontend;regression" TIMEOUT 30)
+foreach(component IN ITEMS inputs runner smoke corpus variation)
+    add_test(NAME test_acceptance_${component}
+        COMMAND ${XRAY_PYTHON} -B -X utf8
+                "${CMAKE_SOURCE_DIR}/tests/unit/frontend/test_acceptance_${component}.py")
+    set_tests_properties(test_acceptance_${component} PROPERTIES
+        LABELS "unit;frontend;regression" TIMEOUT 120)
+endforeach()
 # The shared value ABI remains independent of stdlib implementation choices.
 add_executable(test_hosted_value_abi stdlib/test_hosted_value_abi.c)
 target_include_directories(test_hosted_value_abi PRIVATE ${CMAKE_SOURCE_DIR}/include)
