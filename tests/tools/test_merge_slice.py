@@ -206,18 +206,32 @@ class QueueTests(unittest.TestCase):
         api[endpoint] = run
         jobs, gates, artifacts = [], {}, []
         shards = range(1, merge_slice.SAN_SHARDS + 1)
-        hosts = [*merge_slice.HOST_JOBS.items(), *((f"san-{index}", merge_slice.san_job(index)) for index in shards)]
+        hosts = [*merge_slice.HOST_JOBS.items(),
+                 *((f"san-{index}", merge_slice.san_job(index)) for index in shards),
+                 ("ubsan18", merge_slice.UBSAN_JOB)]
         for artifact_id, (host, name) in enumerate(hosts, 50):
-            san = host.startswith("san-")
-            profile = "Debug" if san else "Release"
             directory = evidence / host
             directory.mkdir(exist_ok=True)
-            index = int(host[4:]) if san else 0
-            artifact_name = f"current-sanitizers-{index}of{merge_slice.SAN_SHARDS}" if san else "current-" + host
             package = directory / "current.zip"
-            base_host = "ubuntu-24.04" if san else host
-            shard = set(gate_shard(FIXTURE_TESTS, index, merge_slice.SAN_SHARDS, owners=REFUSAL_TESTS)) if san else None
-            self.current_gate(package, base_host, sha, profile, shard)
+            artifact_name = "current-" + host
+            if host == "ubsan18":
+                # An unrelated registration may depend on the instrumentation.
+                self.current_gate(package, "ubuntu-24.04", sha, "Debug", FIXTURE_TESTS | REFUSAL_TESTS,
+                                  cache=self.ubsan_cache(), registered=FULL_TESTS | REFUSAL_TESTS | {"ubsan_only"})
+                steps = ["Configure clang 18 with UBSan only", "Build current products and kernels",
+                         "Verify exact CLI and current gates", "Verify lowering failures against all current gates"]
+            elif host.startswith("san-"):
+                index = int(host[4:])
+                artifact_name = f"current-sanitizers-{index}of{merge_slice.SAN_SHARDS}"
+                shard = set(gate_shard(FIXTURE_TESTS, index, merge_slice.SAN_SHARDS, owners=REFUSAL_TESTS))
+                self.current_gate(package, "ubuntu-24.04", sha, "Debug", shard)
+                steps = ["Configure combined sanitizers", "Build current products and kernels",
+                         "Verify exact CLI and current gates", "Verify lowering failures against the programs in this shard"]
+            else:
+                kind = "Windows" if host == "windows-2022" else "Unix"
+                self.current_gate(package, host, sha, "Release")
+                steps = [f"Configure {kind} Ninja Release", f"Build {kind} all without exclusions",
+                         f"Independently rebuild {kind} CLI", f"Verify {kind} current gates"]
             api[f"/artifacts/{artifact_id}"] = {
                 "id": artifact_id, "name": artifact_name + "-" + sha, "expired": False,
                 "created_at": "2026-11-20T01:00:01Z", "size_in_bytes": package.stat().st_size,
@@ -225,11 +239,6 @@ class QueueTests(unittest.TestCase):
                 "workflow_run": {"id": 100, "head_sha": sha, "repository_id": 20, "head_repository_id": 20},
             }
             artifacts.append(api[f"/artifacts/{artifact_id}"])
-            kind = "Windows" if host == "windows-2022" else "Unix"
-            steps = ([f"Configure {kind} Ninja Release", f"Build {kind} all without exclusions",
-                      f"Independently rebuild {kind} CLI", f"Verify {kind} current gates"] if not san else
-                     ["Configure combined sanitizers", "Build current products and kernels", "Verify exact CLI and current gates",
-                      "Verify lowering failures against the programs in this shard"])
             jobs.append({"name": name, "run_id": 100, "run_attempt": 1, "head_sha": sha,
                          "run_url": merge_slice.CI_API + "/runs/100", "status": "completed", "conclusion": "success",
                          "steps": [{"name": step, "status": "completed", "conclusion": "success",
@@ -259,14 +268,23 @@ class QueueTests(unittest.TestCase):
         return "D:/fixture/" + side if host == "windows-2022" else "/fixture/" + side
 
     @staticmethod
-    def cache(source, profile):
+    def cache(source, profile, *, ubsan_only=False):
         common = (f"CMAKE_HOME_DIRECTORY:INTERNAL={source}\nCMAKE_CACHEFILE_DIR:INTERNAL={source}/build\n"
-                  f"CMAKE_GENERATOR:INTERNAL=Ninja\nCMAKE_BUILD_TYPE:STRING={profile}\n"
-                  "CMAKE_C_COMPILER:FILEPATH=/fixture/cc\n")
+                  f"CMAKE_GENERATOR:INTERNAL=Ninja\nCMAKE_BUILD_TYPE:STRING={profile}\n")
+        if ubsan_only:
+            return (common + "CMAKE_C_COMPILER:FILEPATH=/usr/bin/clang-18\n"
+                    "CMAKE_CXX_COMPILER:FILEPATH=/usr/bin/clang++-18\n"
+                    "ENABLE_UBSAN:BOOL=ON\nXR_XIR_PARANOID:BOOL=ON\n"
+                    "ENABLE_ASAN:BOOL=OFF\nENABLE_TSAN:BOOL=OFF\nENABLE_MSAN:BOOL=OFF\n"
+                    "ENABLE_SANITIZERS:BOOL=OFF\nENABLE_FUZZING:BOOL=OFF\n")
+        common += "CMAKE_C_COMPILER:FILEPATH=/fixture/cc\n"
         return common + "".join(f"{name}:BOOL=ON\n" for name in ("ENABLE_ASAN", "ENABLE_UBSAN", "XR_XIR_PARANOID")
                                 if profile == "Debug")
 
-    def current_gate(self, path, host, sha, profile, shard=None, *, registered=None, reports=None):
+    def ubsan_cache(self):
+        return self.cache(self.source_path("ubuntu-24.04", "hosted"), "Debug", ubsan_only=True)
+
+    def current_gate(self, path, host, sha, profile, shard=None, *, registered=None, reports=None, cache=None):
         source = self.source_path(host, "hosted")
         build = source + "/build"
         exe = "xray.exe" if host == "windows-2022" else "xray"
@@ -277,7 +295,7 @@ class QueueTests(unittest.TestCase):
         tests = tests if shard is None else shard
         commands = []
         with ZipFile(path, "w") as zipfile:
-            zipfile.writestr("build/CMakeCache.txt", self.cache(source, profile))
+            zipfile.writestr("build/CMakeCache.txt", self.cache(source, profile) if cache is None else cache)
             for name, argv, payload in (
                 ("identity", [build + "/" + exe, "--version", "--json"], json.dumps(self.identity(host, sha, profile))),
                 ("ctest-list", ["ctest", "--test-dir", build, "--show-only=json-v1"], json.dumps(registry(registered))),
@@ -382,6 +400,7 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(log["oldMain"], self.base)
         self.assertEqual(self.git("rev-parse", "main"), log["candidate"])
         self.assertEqual(log["gates"]["L1"], "PASS")
+        self.assertEqual(log["gates"]["ubsan18"], "PASS")
         self.assertEqual(len(self.logs()), 1)
 
     def test_repository_copy_keeps_template_files_and_refs_independent(self):
@@ -492,6 +511,18 @@ class QueueTests(unittest.TestCase):
         log = self.finish(self.start(branch), 1)
         self.assertIn(merge_slice.san_job(2), log["error"])
         self.assertEqual(log["gates"]["combinedSan"], "NOT_RUN")
+        self.assertEqual(self.git("rev-parse", "main"), self.base)
+
+    def test_combined_shards_cannot_substitute_for_the_ubsan_job(self):
+        branch = self.branch("front/no-ubsan", {"example": "yes"})
+        metadata = branch[1].with_suffix(".api")
+        api = json.loads(metadata.read_text(encoding="utf-8"))
+        jobs = api["/runs/100/attempts/1/jobs?per_page=100"]["jobs"]
+        jobs[:] = [job for job in jobs if job["name"] != merge_slice.UBSAN_JOB]
+        json_file(metadata, api)
+        log = self.finish(self.start(branch), 1)
+        self.assertIn(merge_slice.UBSAN_JOB, log["error"])
+        self.assertNotEqual(log["gates"]["ubsan18"], "PASS")
         self.assertEqual(self.git("rev-parse", "main"), self.base)
 
     def test_metadata_inventory_failure_never_advances_main(self):
@@ -697,6 +728,45 @@ class QueueTests(unittest.TestCase):
                 with ZipFile(path) as package, self.assertRaisesRegex(ValueError, error):
                     merge_slice.verify_current(self.repo, package, "ubuntu-24.04", self.base, FIXTURE_TESTS,
                                                self.root, {}, shard=1)
+
+    def test_ubsan_receipt_requires_clang_18_and_no_other_instrumentation(self):
+        cache = self.ubsan_cache()
+        path = self.root / "ubsan.zip"
+        complete = FIXTURE_TESTS | REFUSAL_TESTS
+        for original, replacement in (
+                ("/usr/bin/clang-18", "/usr/bin/clang-19"),
+                ("/usr/bin/clang++-18", "/usr/bin/clang++"),
+                ("ENABLE_UBSAN:BOOL=ON", "ENABLE_UBSAN:BOOL=OFF"),
+                ("XR_XIR_PARANOID:BOOL=ON", "XR_XIR_PARANOID:BOOL=OFF"),
+                ("ENABLE_ASAN:BOOL=OFF", ""),
+                *((f"{name}:BOOL=OFF", f"{name}:BOOL=ON") for name in (
+                    "ENABLE_ASAN", "ENABLE_TSAN", "ENABLE_MSAN", "ENABLE_SANITIZERS", "ENABLE_FUZZING"))):
+            with self.subTest(original=original, replacement=replacement):
+                self.assertEqual(cache.count(original), 1)
+                self.current_gate(path, "ubuntu-24.04", self.base, "Debug", complete,
+                                  cache=cache.replace(original, replacement))
+                with ZipFile(path) as package, self.assertRaisesRegex(ValueError, "expected standalone clang 18 UBSan"):
+                    merge_slice.verify_current(self.repo, package, "ubuntu-24.04", self.base, FIXTURE_TESTS,
+                                               self.root, {}, shard=None)
+
+    def test_ubsan_receipt_requires_the_full_selection_and_all_refusal_keys(self):
+        complete = FIXTURE_TESTS | REFUSAL_TESTS
+        partial = set(gate_shard(FIXTURE_TESTS, 1, merge_slice.SAN_SHARDS, owners=REFUSAL_TESTS))
+        first = next(iter(REFUSALS))
+        for name, selected, options, error in (
+                ("one shard", partial, {}, "unexpected command"),
+                ("ordinary only", FIXTURE_TESTS, {}, "unexpected command"),
+                ("unregistered owner", complete, {"registered": FULL_TESTS}, "Uncovered"),
+                ("missing key", complete, {"reports": [first]}, "lowering refusals differ"),
+                ("repeated key", complete, {"reports": [first, first]}, "lowering refusals differ"),
+                ("foreign key", complete, {"reports": [first, "other/case"]}, "lowering refusals differ")):
+            with self.subTest(name=name):
+                path = self.root / "ubsan.zip"
+                self.current_gate(path, "ubuntu-24.04", self.base, "Debug", selected,
+                                  cache=self.ubsan_cache(), **options)
+                with ZipFile(path) as package, self.assertRaisesRegex(ValueError, error):
+                    merge_slice.verify_current(self.repo, package, "ubuntu-24.04", self.base, FIXTURE_TESTS,
+                                               self.root, {}, shard=None)
 
     def test_sanitizer_shards_require_the_same_registration(self):
         branch = self.branch("core/shards", {"example": "yes"})
