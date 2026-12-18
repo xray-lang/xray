@@ -180,13 +180,25 @@ jobs:
           import sys
           sys.path.insert(0, "/tools/scripts")
           import acceptance_corpus as corpus
+          import check_generated_c_size as emitted
 
           args = ["check"]
+          sizes = []
           for scope, revision in zip(("baseline", "candidate"), sys.argv[1:], strict=True):
               directory = Path("/evidence") / scope / "report"
               report = json.loads((directory / "report.json").read_bytes())
               if report["compiler"]["identity"]["commit"] != revision:
                   raise SystemExit(f"{scope}: unexpected compiler revision")
+              generated = directory.parent / "generated-c"
+              product = json.loads((generated / "report.json").read_bytes())
+              if product["compiler"] != report["compiler"]:
+                  raise SystemExit(f"{scope}: different compiler in generated C measurement")
               args.extend(["--" + scope, str(directory)])
-          raise SystemExit(corpus.main(args))
+              sizes.append(generated)
+          status = corpus.main(args)
+          summary, failures = emitted.compare(*(emitted.load(folder) for folder in sizes))
+          print(json.dumps(summary, sort_keys=True))
+          for error in failures:
+              print(error, file=sys.stderr)
+          raise SystemExit(status or int(bool(failures)))
           PY
