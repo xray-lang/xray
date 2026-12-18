@@ -5,7 +5,6 @@ from contextlib import redirect_stdout
 from io import StringIO
 import json
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -27,18 +26,24 @@ class RegressionCorpusRatchet(unittest.TestCase):
         self.original = b"# Preserve this historical evidence verbatim.\r\n\r\ncase.xr::stable\r\n"
         self.baseline.write_bytes(self.original)
 
-    def invoke(self, files: list[dict], update: bool) -> tuple[int, str]:
-        def run_report(xray: Path, jobs: int, report: Path, timeout: int):
-            report.write_text(json.dumps({"schema": 1, "files": files}), encoding="utf-8")
-            return subprocess.CompletedProcess([str(xray)], 1, b"", b"")
+    def observations(self, files: list[dict]) -> tuple[dict, list[dict]]:
+        programs = []
+        rows = []
+        for file in files:
+            name = Path(file["path"]).relative_to(self.root).as_posix()
+            program = dict(id=name, path=name, group="regression", sha256="source", args=[], stdin_sha256="empty")
+            programs.append(program)
+            rows.append(dict(program, test={"status": "failure" if "error" in file else "pass", "file": file}))
+        return {"programs": programs}, rows
 
+    def invoke(self, files: list[dict], update: bool) -> tuple[int, str]:
         argv = ["check_regression_corpus.py", "--xray", str(self.root / "xray"),
                 "--baseline", str(self.baseline)]
         if update:
             argv.append("--update")
         output = StringIO()
-        with mock.patch.object(gate, "CORPUS", self.corpus), \
-                mock.patch.object(gate, "run_corpus", side_effect=run_report), redirect_stdout(output):
+        with mock.patch.object(gate, "CORPUS", self.corpus), mock.patch.object(gate, "REPO_ROOT", self.root), \
+                mock.patch.object(gate, "run_corpus", return_value=self.observations(files)), redirect_stdout(output):
             status = gate.main(argv)
         return status, output.getvalue()
 
@@ -88,6 +93,49 @@ class RegressionCorpusRatchet(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn("test(s) pass but are not recorded", output)
         self.assertEqual(self.baseline.read_bytes(), self.original)
+
+    def test_full_results_and_public_report_preserve_zero_test_files(self):
+        entries = [self.entry("case.xr", [{"name": "stable", "status": "passed"}]),
+                   self.entry("none.xr", []), self.entry("broken.xr", [], "source error")]
+        core, rows = self.observations(entries)
+        rows[1]["test"]["status"] = "failure"
+        rows.append({"group": "negative"})
+        report = self.root / "report.json"
+        report.write_text("stale", encoding="utf-8")
+        with mock.patch.object(gate, "CORPUS", self.corpus), mock.patch.object(gate, "REPO_ROOT", self.root), \
+                redirect_stdout(StringIO()), \
+                mock.patch.object(gate, "run_corpus", side_effect=AssertionError("unexpected second test run")):
+            self.assertEqual(gate.check_results(core, rows, baseline=self.baseline, report=report), 0)
+            self.assertEqual(json.loads(report.read_bytes()), {"schema": 1, "files": entries})
+            self.assertEqual(gate.collect(report), ({"case.xr::stable"}, {"broken.xr::<file>": "source error"}, 3))
+
+    def test_incomplete_or_stale_observations_never_update_baseline(self):
+        core, rows = self.observations([self.entry("case.xr", [{"name": "stable", "status": "passed"}]),
+                                       self.entry("none.xr", [])])
+        report = self.root / "report.json"
+        with mock.patch.object(gate, "CORPUS", self.corpus), mock.patch.object(gate, "REPO_ROOT", self.root), \
+                redirect_stdout(StringIO()):
+            self.assertEqual(gate.check_results(core, rows, baseline=self.baseline, report=report), 0)
+            for invalid in (rows[:1], rows * 2, [rows[0], dict(rows[1], sha256="changed")],
+                            [rows[0], dict(rows[1], test={"status": "timeout"})],
+                            [dict(rows[0], test=rows[1]["test"]), dict(rows[1], test=rows[0]["test"])]):
+                with self.subTest(invalid=invalid):
+                    self.assertEqual(gate.check_results(core, invalid, baseline=self.baseline,
+                                                        report=report, update=True), 1)
+                    self.assertEqual(self.baseline.read_bytes(), self.original)
+
+    def test_file_identity_and_coverage_include_import_only_fixtures(self):
+        case = {"name": "stable", "status": "passed"}
+        files = [self.entry("case.xr", [case]), self.entry("modules/helper.xr", [case])]
+        expected = {Path(entry["path"]) for entry in files}
+        with mock.patch.object(gate, "CORPUS", self.corpus):
+            self.assertEqual(gate.collect({"schema": 1, "files": files}, expected),
+                             ({"case.xr::stable"}, {}, 1))
+            for invalid in (files[:-1], files * 2, [self.entry("case.xr", [case, case]), files[1]],
+                            [self.entry("case.xr", [dict(case, status="unknown")]), files[1]],
+                            [dict(files[0], tests=2), files[1]]):
+                with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                    gate.collect({"schema": 1, "files": invalid}, expected)
 
 
 if __name__ == "__main__":

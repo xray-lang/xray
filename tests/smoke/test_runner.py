@@ -1,4 +1,5 @@
 """Regression tests for a smoke gate that must never hide a product failure."""
+import hashlib
 import json
 import tempfile
 import unittest
@@ -50,6 +51,7 @@ class VerdictTests(unittest.TestCase):
                         row = smoke.execute(dict(self.case, mode=mode), source,
                                             Path("xray"), root, work, logs, 30)
                     self.assertEqual(row["log_directory"], str(logs))
+                    self.assertEqual(row["source_sha256"], hashlib.sha256((root / source.path).read_bytes()).hexdigest())
                     self.assertTrue((logs / ("run.stdout" if mode == "run" else "build.stdout")).is_file())
 
     def test_single_worker_byte_check_keeps_the_default_run(self):
@@ -57,6 +59,8 @@ class VerdictTests(unittest.TestCase):
             root = Path(directory)
             (root / "one.txt").write_bytes(b"1\n")
             source = smoke.Source("demos/05-concurrency/channels.xr", "demos", "run")
+            (root / source.path).parent.mkdir(parents=True)
+            (root / source.path).write_bytes(b"print(1)\n")
             with patch.dict(smoke.os.environ, {"XRAY_WORKERS": "8"}):
                 with patch.object(smoke.proc, "run", side_effect=[result(), result(stdout=b"2\n")]) as run:
                     row = smoke.execute(self.case, source, root / "xray", root, root, root, 30)
@@ -210,6 +214,8 @@ class InventoryTests(unittest.TestCase):
 
     def test_historical_check_identity_executes_the_real_run_command(self):
         network = smoke.Source(self.source.path, "demos", "check")
+        (self.root / network.path).parent.mkdir()
+        (self.root / network.path).write_bytes(b"print(1)\n")
         self.case["mode"] = "check"
         self.assertEqual(len(self.load([self.case,self.native],{network.path:network})),2)
         with patch.object(smoke.proc,"run",return_value=result()) as run:
@@ -272,6 +278,7 @@ class NativeExecutionTests(unittest.TestCase):
                 row = smoke.execute(case, spec, root / "xray", root, root, root, 1)
             self.assertEqual(row["status"], "pass")
             self.assertEqual((root / "build.stdout").read_bytes(), b"Generated: program\n")
+            self.assertEqual(row["source_sha256"], hashlib.sha256(spec.text.encode()).hexdigest())
             self.assertEqual((root / "run.stdout").read_bytes(), b"1\n")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
