@@ -675,6 +675,17 @@ static void *accept_task_controller(void *context) {
         CHECK(xr_cond_wait_for_ns(&batch->changed, &batch->lock, UINT64_C(10000000000)));
     xr_mutex_unlock(&batch->lock);
     if (batch->tasks[0].mode == ACCEPT_TASK_CANCEL) {
+        /* Submission precedes the return of the wait step. Cancelling an
+         * armed wait only requests revocation at step end, so an immediate
+         * close could still win. Start with both accept waits committed. */
+        const uint64_t limit = xr_time_monotonic_ms() + 10000;
+        for (size_t i = 0; i < batch->count; ++i) {
+            XrtTaskHandle task = batch->tasks[i].task;
+            while (xrt_park_phase(atomic_load_explicit(&task->park, memory_order_acquire)) != XRT_PARK_PARKED) {
+                CHECK(xr_time_monotonic_ms() < limit);
+                xr_thread_yield();
+            }
+        }
         CHECK(xrt_sched_cancel(batch->scheduler, batch->tasks[0].task, 1) == XRT_MANAGED_OK);
         XrtManagedHeader *alias = batch->published_alias ? batch->published_alias : batch->listener;
         int64_t port = 0;
