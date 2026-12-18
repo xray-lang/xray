@@ -1,0 +1,29 @@
+import parallel
+
+nosuspend fn initialize(lane: i64) -> i64 {
+    return 101 + lane * 101
+}
+
+nosuspend fn item(state: i64, index: i64) -> i64 {
+    if (state == 101 || state == 202) {
+        return index
+    }
+    return -1
+}
+
+fn exercise() {
+    const plan = try! parallel.Plan<i64>(parallel.Options(2), initialize)
+    const first = try! plan.map(5..7, item)
+    var second = [41, 82]
+    const snapshot = second
+    try! plan.mapInto(7..9, ref second, item)
+    print(first[0])
+    print(first[1])
+    print(second[0])
+    print(second[1])
+    print(snapshot[0])
+    print(snapshot[1])
+    plan.close()
+}
+
+exercise()

@@ -56,7 +56,7 @@ typedef struct PlanProbe {
     XrtNativeClassField lifecycle;
     atomic_uint arrived, visits;
     uint64_t submitter;
-    _Atomic(uint64_t) worker;
+    _Atomic(uint64_t) threads[2];
     bool fail, close;
 } PlanProbe;
 
@@ -65,31 +65,31 @@ static void plan_forbidden(uintptr_t environment, int64_t state, int64_t index) 
     CHECK(false);
 }
 
-/* 512 items are 256 two-item blocks claimed by two lanes. The submitter is
- * lane 0 with state 101 and starts at the first block; the worker lane has
- * state 202 on one other thread. Each lane's first block waits for the other,
- * so both run before any lane takes a second block. */
+static void plan_begin(PlanProbe *probe) {
+    atomic_store(&probe->arrived, 0);
+    atomic_store(&probe->visits, 0);
+    atomic_store(&probe->threads[0], 0);
+    atomic_store(&probe->threads[1], 0);
+}
+
+/* Either lane can claim the first block. Rendezvous on each lane's first
+ * visit so both states are in use before either lane can finish a block. */
 static void plan_visit(PlanProbe *probe, int64_t state, int64_t index) {
     CHECK(index >= 5 && index < 517);
     CHECK(state == 101 || state == 202);
     atomic_fetch_add_explicit(&probe->visits, 1, memory_order_relaxed);
     const uint64_t thread = xr_thread_current_id();
-    bool first = index == 5;
-    if (state == 101) {
-        CHECK(thread == probe->submitter);
-    } else {
-        uint64_t worker = 0;
-        first = atomic_compare_exchange_strong(&probe->worker, &worker, thread);
-        CHECK(thread != probe->submitter && (first || worker == thread));
-    }
-    if (first) {
+    const unsigned lane = state == 101 ? 0 : 1;
+    CHECK((lane == 0) == (thread == probe->submitter));
+    uint64_t previous = 0;
+    if (atomic_compare_exchange_strong(&probe->threads[lane], &previous, thread)) {
         atomic_fetch_add_explicit(&probe->arrived, 1, memory_order_release);
         const uint64_t start = xr_time_monotonic_ns();
         while (atomic_load_explicit(&probe->arrived, memory_order_acquire) < 2) {
             CHECK(xr_time_monotonic_ns() - start < UINT64_C(5000000000));
             xr_thread_yield();
         }
-    }
+    } else CHECK(previous == thread);
 }
 
 static void plan_index(uintptr_t environment, int64_t state, int64_t index) {
@@ -107,6 +107,7 @@ static void plan_index(uintptr_t environment, int64_t state, int64_t index) {
 
 static void exercise_plan(void *context) {
     PlanProbe *probe = context;
+    plan_begin(probe);
     CHECK(xrt_native_parallel_plan_i64(&probe->lifecycle, 1, 3, 5, 512, 0,
         plan_index, (uintptr_t)probe, 1) == 0);
 }
@@ -125,6 +126,7 @@ typedef struct PlanMapProbe {
 
 static void exercise_plan_map(void *context) {
     PlanMapProbe *probe = context;
+    plan_begin(probe->plan);
     xrt_native_parallel_plan_map_scalar(probe->frame, 4, XRT_BACKING_ARRAY_I64,
         &probe->plan->lifecycle, 1, 3, 5, 512, 0,
         (XrtNativePlanScalarMapper){.i64=plan_map_index}, (uintptr_t)probe->plan, 1);
@@ -187,6 +189,7 @@ static int64_t plan_reduce_add(uintptr_t environment, int64_t left, int64_t righ
 
 static void exercise_plan_reduce(void *context) {
     PlanReduceProbe *probe = context;
+    plan_begin(probe->plan);
     CHECK(xrt_native_parallel_plan_reduce_i64(&probe->plan->lifecycle, 1, 3, 5, 512, 0, reduce_initial,
         plan_reduce_item, (uintptr_t)probe->plan, plan_reduce_add, (uintptr_t)probe, 1) == reduce_initial + 133376);
 }
@@ -198,9 +201,6 @@ static void check_plan_reduce(PlanProbe *plan) {
     CHECK(!empty.merged && !atomic_load(&plan->visits));
     for (unsigned run = 0; run < 4; ++run) {
         PlanReduceProbe probe = {.plan=plan, .fail_merge=run == 2};
-        atomic_store(&plan->arrived, 0);
-        atomic_store(&plan->worker, 0);
-        atomic_store(&plan->visits, 0);
         plan->fail = run == 1;
         XrtExecutionFailure failure = {0};
         CHECK(xrt_execution_task_guard(exercise_plan_reduce, &probe, &failure) == (!plan->fail && !probe.fail_merge));
@@ -230,8 +230,7 @@ static int64_t plan_map_into_item(uintptr_t environment, int64_t state, int64_t 
 
 static void exercise_plan_map_into(void *context) {
     PlanMapIntoProbe *probe = context;
-    atomic_store(&probe->plan->arrived, 0);
-    atomic_store(&probe->plan->worker, 0);
+    plan_begin(probe->plan);
     const XrtPlace binding = {.frame=probe->frame, .slot=1, .nulls=XRT_PLACE_NONNULL};
     xrt_native_parallel_plan_map_into_scalar(&binding, probe->frame, 5, XRT_BACKING_ARRAY_I64,
         &probe->plan->lifecycle, 1, 3, 5, probe->count, 0,
@@ -345,6 +344,7 @@ static void parallel_plan(void *context) {
     probe.fail = true;
     XrtExecutionFailure map_failure = {0};
     CHECK(!xrt_execution_task_guard(exercise_plan_map, &mapped, &map_failure));
+    CHECK(atomic_load(&probe.arrived) == 2);
     CHECK(map_failure.kind == XRT_FAILURE_TYPED_PANIC && map_failure.detail.panic.code == 421);
     xrt_execution_failure_drop(&map_failure);
     XrtManagedHeader *unpublished = NULL;
@@ -352,24 +352,20 @@ static void parallel_plan(void *context) {
     CHECK(plan_lifecycle(&probe) == 0);
 
     probe.fail = false;
-    atomic_store(&probe.arrived, 0);
-    atomic_store(&probe.worker, 0);
     exercise_plan_map(&mapped);
+    CHECK(atomic_load(&probe.arrived) == 2 && atomic_load(&probe.visits) == 512);
     const XrtArrayBacking *array = (const XrtArrayBacking *)plan_test_owner(frame, 4);
     check_plan_map_contents(array, 0);
     CHECK(xrt_managed_slot_drop(frame, 4) == XRT_MANAGED_OK);
     check_plan_map_into(&probe, frame, types, billing);
 
     for (unsigned run = 0; run < 4; ++run) {
-        atomic_store(&probe.arrived, 0);
-        atomic_store(&probe.worker, 0);
-        atomic_store(&probe.visits, 0);
         probe.fail = run == 1 || run == 3;
         probe.close = run == 3;
         const XrtBillingStats before = xrt_billing_owner_stats(billing);
         XrtExecutionFailure failure = {0};
         CHECK(xrt_execution_task_guard(exercise_plan, &probe, &failure) == !probe.fail);
-        CHECK(atomic_load(&probe.arrived) == 2 && atomic_load(&probe.worker) != probe.submitter);
+        CHECK(atomic_load(&probe.arrived) == 2 && atomic_load(&probe.threads[1]) != probe.submitter);
         if (probe.fail) {
             CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 421);
             xrt_execution_failure_drop(&failure);
