@@ -88,5 +88,23 @@
     "exit": 0,
     "stdout_utf8": "120\ntrue\n",
     "stderr_utf8": ""
+  },
+  "parallel_map_into_first_panic": {
+    "source": "parallel_map_into_first_panic.xr",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "exit": 1,
+    "stdout_utf8": "",
+    "stderr_utf8": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "parallel_plan_short_batches": {
+    "source": "parallel_plan_short_batches.xr",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "exit": 0,
+    "stdout_utf8": "5\n6\n7\n8\n41\n82\n",
+    "stderr_utf8": ""
   }
 }
