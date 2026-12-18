@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests/lib"))
-from xraytest.lir_refusal import additional_refusals, paranoid_build, valid_site
+from xraytest.lir_refusal import CORE_ASSERTIONS, additional_refusals, paranoid_build, valid_site
 
 
 def expected_reports(registry, selected):
@@ -79,7 +79,9 @@ def validate(rows, expected):
         observed.add(key)
         item = expected[key]
         source, origin = Path(row["program"]), Path(row["origin"])
-        if not source.is_absolute() or not origin.is_absolute() or ".." in source.parts or ".." in origin.parts:
+        builtin = item["origin"] == CORE_ASSERTIONS
+        if (not source.is_absolute() or ".." in source.parts or
+                (not builtin and (not origin.is_absolute() or ".." in origin.parts))):
             raise ValueError(f"Noncanonical lowering paths for {key}")
         if item["entry"].startswith("{work}/"):
             local = Path(item["entry"].removeprefix("{work}/")).parts
@@ -89,7 +91,9 @@ def validate(rows, expected):
                 raise ValueError(f"Entry outside the test output directory for {key}")
         elif source != item["root"] / item["entry"]:
             raise ValueError(f"Incorrect input program for {key}")
-        if item["origin"] == "entry":
+        if builtin:
+            correct = row["origin"] == CORE_ASSERTIONS
+        elif item["origin"] == "entry":
             correct = origin == source
         elif item["entry"].startswith("{work}/"):
             correct = origin == source.parent / "stdlib" / item["origin"]

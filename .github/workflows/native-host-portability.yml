@@ -1137,10 +1137,16 @@ jobs:
         id: retirement
         run: ctest --test-dir build --output-on-failure --no-tests=error -R '^(native_sched_tasks|native_execution_scope|test_lir_cli_(host_blocking|time_sleep))$'
       - name: Run the concurrency and native-runtime labels
+        id: runtime_labels
         if: always() && steps.retirement.outcome != 'cancelled'
-        run: >-
-          ctest --test-dir build --output-on-failure --no-tests=error -j 4
-          -L 'concurrency|native-runtime' -E "$XRAY_LABEL_EXCLUDED"
+        run: |
+          mkdir runtime-evidence
+          ctest --test-dir build --show-only=json-v1 > runtime-evidence/ctest-list.stdout
+          ctest --test-dir build --output-on-failure --no-tests=error -j 4 \
+            -L 'concurrency|native-runtime' -E "$XRAY_LABEL_EXCLUDED" --output-junit "$PWD/runtime-evidence/current.xml"
+      - name: Verify each reported runtime lowering failure
+        if: always() && (steps.runtime_labels.outcome == 'success' || steps.runtime_labels.outcome == 'failure')
+        run: python3 -B scripts/report_lir_refusals.py --build build --evidence runtime-evidence
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -1149,6 +1155,7 @@ jobs:
             build/CMakeCache.txt
             build/Testing/Temporary
             build/scheduler-stress/*/report.json
+            runtime-evidence
 
   thread-sanitizer:
     if: github.event_name != 'workflow_dispatch' || !inputs.scalar_performance
@@ -1192,9 +1199,15 @@ jobs:
             grep -oE 'build-tsan/([A-Za-z0-9_.-]+/)*test_[a-z0-9_]+' | sed 's#.*/##' | sort -u)
           cmake --build build-tsan --parallel 4 --target $targets
       - name: Run the concurrency and native-runtime labels
-        run: >-
-          ctest --test-dir build-tsan --output-on-failure --no-tests=error -j 4
-          -L 'concurrency|native-runtime' -E "$XRAY_LABEL_EXCLUDED"
+        id: runtime_labels
+        run: |
+          mkdir runtime-evidence
+          ctest --test-dir build-tsan --show-only=json-v1 > runtime-evidence/ctest-list.stdout
+          ctest --test-dir build-tsan --output-on-failure --no-tests=error -j 4 \
+            -L 'concurrency|native-runtime' -E "$XRAY_LABEL_EXCLUDED" --output-junit "$PWD/runtime-evidence/current.xml"
+      - name: Verify each reported runtime lowering failure
+        if: always() && (steps.runtime_labels.outcome == 'success' || steps.runtime_labels.outcome == 'failure')
+        run: python3 -B scripts/report_lir_refusals.py --build build-tsan --evidence runtime-evidence
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -1204,6 +1217,8 @@ jobs:
             build-tsan/CMakeCache.txt
             build-tsan/compile_commands.json
             build-tsan/Testing/Temporary
+            build-tsan/scheduler-stress/*/report.json
+            runtime-evidence
 
   scheduler-stress:
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.scheduler_stress)

@@ -29,6 +29,11 @@
     "entry": "tests/fixtures/set_i64_physical/unsupported/string.xr",
     "origin": "entry"
   },
+  "smoke/demos/06-networking/http_server.xr": {
+    "diagnostic": ":41:11: checked class Invoke contract is not supported by LIR lowering yet",
+    "entry": "demos/06-networking/http_server.xr",
+    "origin": "entry"
+  },
   "test_declared_closure_named_arguments/2": {
     "diagnostic": ":1:78: FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet",
     "entry": "{work}/program.xr",
@@ -317,6 +322,106 @@
   "test_lir_test_suite_catalog/string-map-indirect": {
     "diagnostic": ":4:22: String Map callable signature is not supported by LIR lowering yet",
     "entry": "{work}/demos/07-advanced/testing.xr",
+    "origin": "entry"
+  },
+  "test_scheduler_stress/await_cancel/a02_error_expressions": {
+    "diagnostic": ":4:1: panic or cleanup frontier is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/await_cancel/a02_error_expressions.xr",
+    "origin": "entry"
+  },
+  "test_scheduler_stress/await_cancel/a03_a07_a08_spec": {
+    "diagnostic": ":6:1: panic or cleanup frontier is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/await_cancel/a03_a07_a08_spec.xr",
+    "origin": "entry"
+  },
+  "test_scheduler_stress/await_cancel/a11_generic_business": {
+    "diagnostic": ":6:1: throwing callable parameter or success carrier is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/await_cancel/a11_generic_business.xr",
+    "origin": "entry"
+  },
+  "test_scheduler_stress/await_cancel/a12_declared_indirect": {
+    "diagnostic": ":3:5: throwing callable parameter or success carrier is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/await_cancel/a12_declared_indirect.xr",
+    "origin": "entry"
+  },
+  "test_scheduler_stress/await_cancel/a15_separate_channels": {
+    "diagnostic": ":6:7: panic or cleanup frontier is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/await_cancel/a15_separate_channels.xr",
+    "origin": "entry"
+  },
+  "test_scheduler_stress/await_cancel/a16_handler_escape": {
+    "diagnostic": ":4:41: panic or cleanup frontier is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/await_cancel/a16_handler_escape.xr",
+    "origin": "entry"
+  },
+  "test_scheduler_stress/await_cancel/a17_assert_cancellation": {
+    "diagnostic": ":9:4: panic or cleanup frontier is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/await_cancel/a17_assert_cancellation.xr",
+    "origin": "entry"
+  },
+  "test_scheduler_stress/await_cancel/a17_independent_panic": {
+    "diagnostic": ":8:13: panic or cleanup frontier is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/await_cancel/a17_independent_panic.xr",
+    "origin": "entry"
+  },
+  "test_scheduler_stress/await_cancel/a17_optional_cancellation": {
+    "diagnostic": ":9:4: panic or cleanup frontier is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/await_cancel/a17_optional_cancellation.xr",
+    "origin": "entry"
+  },
+  "test_scheduler_stress/await_cancel/a21_cancel_cleanup_fatal": {
+    "diagnostic": ":11:4: panic or cleanup frontier is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/await_cancel/a21_cancel_cleanup_fatal.xr",
+    "origin": "entry"
+  },
+  "test_scheduler_stress/await_cancel/await_chain": {
+    "diagnostic": ":17:4: panic or cleanup frontier is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/await_cancel/await_chain.xr",
+    "origin": "entry"
+  },
+  "test_scheduler_stress/await_cancel/closed_results": {
+    "diagnostic": ":4:11: panic or cleanup frontier is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/await_cancel/closed_results.xr",
+    "origin": "memory-module-v1:id=23:xray-core-assertions-v1"
+  },
+  "test_scheduler_stress/await_cancel/scope_failure": {
+    "diagnostic": ":22:9: task scope with nested cleanup registration is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/await_cancel/scope_failure.xr",
+    "origin": "entry"
+  },
+  "test_scheduler_stress/await_cancel/scope_independent": {
+    "diagnostic": ":10:4: panic or cleanup frontier is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/await_cancel/scope_independent.xr",
+    "origin": "entry"
+  },
+  "test_scheduler_stress/await_cancel/timeout_cancel": {
+    "diagnostic": ":10:4: panic or cleanup frontier is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/await_cancel/timeout_cancel.xr",
+    "origin": "entry"
+  },
+  "test_scheduler_stress/invoke_defer/suspending/dynamic_call": {
+    "diagnostic": ":9:5: cleanup capture is not a scalar or live scalar binding is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/invoke_defer/suspending/dynamic_call.xr",
+    "origin": "entry"
+  },
+  "test_scheduler_stress/invoke_defer/suspending/indirect_callable": {
+    "diagnostic": ":4:5: cleanup capture is not a scalar or live scalar binding is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/invoke_defer/suspending/indirect_callable.xr",
+    "origin": "entry"
+  },
+  "test_scheduler_stress/invoke_defer/suspending/suspend": {
+    "diagnostic": ":4:9: operation needs a panic landing with active cleanup is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/invoke_defer/suspending/suspend.xr",
+    "origin": "entry"
+  },
+  "test_scheduler_stress/invoke_defer/suspending/suspend_indirect": {
+    "diagnostic": ":6:5: cleanup capture is not a scalar or live scalar binding is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/invoke_defer/suspending/suspend_indirect.xr",
+    "origin": "entry"
+  },
+  "test_scheduler_stress/invoke_defer/suspending/task_spawn_indirect": {
+    "diagnostic": ":9:13: operation needs a panic landing with active cleanup is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/invoke_defer/suspending/task_spawn_indirect.xr",
     "origin": "entry"
   }
 }
