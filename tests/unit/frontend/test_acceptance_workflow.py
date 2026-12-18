@@ -26,9 +26,14 @@ BASE, HEAD = "a" * 40, "b" * 40
 
 
 def shell(body, *, check=True, **env):
-    return subprocess.run([BASH, "--noprofile", "--norc", "-c", body], cwd=ROOT,
-                          capture_output=True, text=True, check=check, timeout=10,
-                          env=dict(os.environ, **env))
+    result = subprocess.run([BASH, "--noprofile", "--norc", "-c", body], cwd=ROOT,
+                            capture_output=True, timeout=10, env=dict(os.environ, **env))
+    # Decode here so a Windows pipe reader cannot lose the exception in a worker thread.
+    text = subprocess.CompletedProcess(result.args, result.returncode,
+                                       result.stdout.decode("utf-8"), result.stderr.decode("utf-8"))
+    if check:
+        text.check_returncode()
+    return text
 
 
 def snippets(script):
@@ -36,6 +41,12 @@ def snippets(script):
 
 
 class AcceptanceWorkflow(unittest.TestCase):
+    def test_shell_preserves_utf8_and_rejects_invalid_bytes(self):
+        self.assertEqual(shell(r"printf '\303\251'").stdout, "\u00e9")
+        for redirect in ("", " >&2"):
+            with self.subTest(redirect=redirect), self.assertRaises(UnicodeDecodeError):
+                shell(r"printf '\377'" + redirect)
+
     def test_push_scope_and_read_only_credentials(self):
         self.assertEqual(WORKFLOW["on"], {"push": {"branches": ["main", "candidate/**"]}})
         self.assertEqual(WORKFLOW["permissions"], {"contents": "read"})
@@ -71,14 +82,15 @@ git() {
                 env = dict(GITHUB_SHA=HEAD, GITHUB_REF=ref, GITHUB_OUTPUT=output.as_posix(), PARENT=BASE,
                            MAIN=HEAD if main else BASE, PREVIOUS=BASE if main else "0" * 40)
                 shell(fake_git + pair["run"], **env)
-                self.assertEqual(output.read_text().splitlines(), ["baseline=" + BASE, "candidate=" + HEAD])
+                self.assertEqual(output.read_text(encoding="utf-8").splitlines(),
+                                 ["baseline=" + BASE, "candidate=" + HEAD])
                 env["PARENT"] = "c" * 40
                 self.assertNotEqual(shell(fake_git + pair["run"], check=False, **env).returncode, 0)
 
     def test_bash_and_embedded_python_parse(self):
         for body in [SCRIPT] + [s["run"] for job in JOBS.values() for s in job["steps"] if "run" in s]:
             subprocess.run([BASH, "--noprofile", "--norc", "-n"], check=True,
-                           input=body, text=True, timeout=10)
+                           input=body.encode("utf-8"), timeout=10)
             for fragment in snippets(body):
                 compile(fragment, "workflow", "exec")
         self.assertEqual(len(snippets(SCRIPT)), 2)
