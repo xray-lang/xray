@@ -58,7 +58,7 @@ def _classify(stage: str, rc: int, first: str) -> str:
                                               "cannot create native ", "cannot stage generated C",
                                               "cannot read linked ", "clang-cl was not found")):
         return "host_error"
-    if stage in ("vm", "check", "build") and re.search(r":\d+:\d+: error[: \[]", first):
+    if stage in ("vm", "check", "build") and re.search(r":\d+:\d+: error[:\[]", first):
         return "rejected"
     return "failure"
 

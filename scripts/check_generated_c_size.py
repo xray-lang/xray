@@ -169,6 +169,20 @@ def compile_one(row: dict, *, root: Path, binary: Path, scratch: Path) -> dict:
         return result
 
 
+# C emission runs after common lowering. Its own diagnostics do not
+# predict a VM result. In both cases the native build must independently
+# reproduce the entire diagnostic before it can be counted.
+C_DIAGNOSTICS = {
+    "operation has no admitted portable C implementation",
+    "C value has no receiving physical projection",
+    "suspending callable requires scalar captures and parameters",
+    "suspending call has an unsupported result or error payload",
+    "task continuation parameter type",
+    "task continuation with managed or borrowed local storage",
+}
+CORE_ASSERTIONS = "memory-module-v1:id=23:xray-core-assertions-v1"
+
+
 def invalid_project(row: dict):
     """The manifest loader reports XR_MANIFEST_INVALID before source checking."""
     if row["status"] == "failure":
@@ -179,20 +193,36 @@ def invalid_project(row: dict):
 def totals(rows: list[dict]) -> dict:
     generated = [row for row in rows if row["status"] == "pass"]
     invalid = sum(bool(invalid_project(r)) for r in rows)
+    failed = [r["first_diagnostic"] for r in rows if r["status"] == "failure"]
+    unlocated = sum(line.startswith("error: ") for line in failed)
+    emission = sum(line.rpartition(": ")[2] in C_DIAGNOSTICS and not line.startswith("error: ")
+                   for line in failed)
     maximum = max(((fn["bytes"], row["id"], symbol) for row in generated
                    for symbol, fn in row["functions"].items()), default=(0, "", ""))
     return dict(programs=len(rows), generated=len(generated),
                 refused=sum(r["status"] == "rejected" for r in rows),
                 invalid_projects=invalid,
-                post_check_failures=sum(r["status"] == "failure" for r in rows) - invalid,
+                unlocated_errors=unlocated, emission_failures=emission,
+                post_check_failures=len(failed) - invalid - unlocated,
                 bytes=sum(row["bytes"] for row in generated),
                 normalized_bytes=sum(row["normalized_bytes"] for row in generated),
                 functions=sum(len(row["functions"]) for row in generated),
                 largest=dict(zip(("bytes", "program", "symbol"), maximum)))
 
 
+def check_diagnostic(key: str, check: dict, *messages: str) -> None:
+    """The check command appends a stage summary when no source location is available."""
+    require(check["status"] == "failure" and check["exit_code"] == 1
+            and check["stdout_bytes"] == 0 and check["stdout_sha256"] == sha256(b"").hexdigest()
+            and "sanitizer" not in check
+            and any(check["first_diagnostic"] == message.partition("\n")[0]
+                    and check["stderr_bytes"] == len(message.encode())
+                    and check["stderr_sha256"] == sha256(message.encode()).hexdigest()
+                    for message in messages), f"{key}: inconsistent check diagnostic")
+
+
 def verify_failure(row: dict, peer: dict | None, checkout: Path | None, paths: set[str]) -> None:
-    """Keep source rejection distinct from identical failures after check."""
+    """Verify the complete diagnostic against each independent producer."""
     from acceptance_runner import _apply_oracle, _classify
 
     key = row["id"]
@@ -210,33 +240,44 @@ def verify_failure(row: dict, peer: dict | None, checkout: Path | None, paths: s
             f"{key}: unconfirmed compiler failure: {line}")
     check = peer["check"]
     project = invalid_project(row)
+    stages = [("build", peer["build"]), ("emit", row)]
+    shared = True
     if project:
-        # check renders the manifest diagnostic and a separate stage summary.
         name = key
         suffix, message = project.groups()
         detail = f"error: {message}\n" if message else ""
-        raw = (detail + "source build failed (stage=2 status=invalid)\n").encode()
-        require(peer["path"] == key and check["status"] == "failure" and check["exit_code"] == 1
-                and check["first_diagnostic"] == raw.decode().splitlines()[0]
-                and check["stdout_bytes"] == 0 and check["stdout_sha256"] == row["stdout_sha256"]
-                and check["stderr_bytes"] == len(raw) and check["stderr_sha256"] == sha256(raw).hexdigest()
-                and "sanitizer" not in check, f"{key}: inconsistent project diagnostic")
+        require(peer["path"] == key, f"{key}: unexpected project entry")
+        check_diagnostic(key, check, detail + "source build failed (stage=2 status=invalid)\n")
+    elif re.fullmatch(r"error: [^\r\n\x00]+", line):
+        name, suffix = None, line
+        check_diagnostic(key, check, *(f"{line}\nsource build failed (stage=4 status={status})\n"
+                                      for status in ("not-found", "source-rejected")))
     else:
-        match = re.fullmatch(r"([^\r\n\x00]+?)(:[1-9]\d*:[1-9]\d*: [^\r\n\x00]+)", line)
+        match = re.fullmatch(r"([^\r\n\x00]+?)(:(?:[1-9]\d*:[1-9]\d*|0:0): ([^\r\n\x00]+))", line)
         require(check["status"] == "pass" and check["exit_code"] == 0 and match,
-                f"{key}: unconfirmed lowering failure: {line}")
-        name, suffix = match.groups()
+                f"{key}: unconfirmed compiler failure: {line}")
+        name, suffix, message = match.groups()
+        shared = message not in C_DIAGNOSTICS
+        if not shared:
+            vm = peer["vm"]
+            require(vm["status"] in {"pass", "exception", "expected_exception", "failure", "wrong_output"}
+                    and type(vm["exit_code"]) is int and 0 <= vm["exit_code"] < 0xC0000000
+                    and "sanitizer" not in vm, f"{key}: incomplete independent VM observation")
+    if shared:
+        stages.append(("vm", peer["vm"]))
 
     # Reconstruct the entire one-line diagnostic, including the LF, separately
     # for each command. Only a known input's temporary source prefix may differ.
-    for stage, record in (("vm", peer["vm"]), ("build", peer["build"]), ("emit", row)):
+    for stage, record in stages:
         require(type(record["exit_code"]) is int and record["exit_code"] == 1,
                 f"{key}: {stage} did not return a compiler diagnostic")
         actual = _classify("vm" if stage == "vm" else "build", record["exit_code"], line)
         require(record["first_diagnostic"] == line and actual == "failure"
                 and record["stdout_bytes"] == 0 and record["stdout_sha256"] == row["stdout_sha256"]
                 and "sanitizer" not in record, f"{key}: {stage} did not reproduce the compiler failure")
-        if name == key and peer["path"] is None:
+        if name is None or name == CORE_ASSERTIONS:
+            origin = name or ""
+        elif name == key and peer["path"] is None:
             origin = Path(record.get("temporary_source", ""))
             prefix = "xc-" if stage == "emit" else "xa-"
             require(origin.is_absolute() and ".." not in origin.parts and origin.name == "source.xr"
