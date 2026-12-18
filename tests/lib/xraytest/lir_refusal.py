@@ -33,6 +33,7 @@ _LIR = Path(__file__).resolve().parents[3] / "src/lir"
 _ABORT = 0xC0000409 if os.name == "nt" else -signal.SIGABRT
 _ASSERT = b"lowering must implement every accepted program"
 _OUTPUT = threading.Lock()
+CORE_ASSERTIONS = "memory-module-v1:id=23:xray-core-assertions-v1"
 _SITE = re.compile(
     rb"function: [^\r\n\x00]+ \([1-9][0-9]*\), block: [1-9][0-9]*, instruction: [0-9]+\n"
     rb"site: (xlir_[a-z0-9_]+(?:\.inc)?\.c):([1-9][0-9]*)\n"
