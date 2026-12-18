@@ -118,10 +118,21 @@ def lowering_exit(binary):
     return _ABORT if paranoid_build(binary) else 1
 
 
+def read_catalogue(path):
+    def unique(entries):
+        result = {}
+        for key, value in entries:
+            if key in result:
+                raise ValueError(f"Duplicate catalogue entry {key} in {path}")
+            result[key] = value
+        return result
+
+    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
+
+
 @lru_cache(maxsize=1)
 def additional_refusals():
-    path = Path(__file__).resolve().parents[2] / "fixtures/lir_cli/lowering_refusals.json"
-    return json.loads(path.read_text(encoding="utf-8"))
+    return read_catalogue(Path(__file__).resolve().parents[2] / "fixtures/lir_cli/lowering_refusals.json")
 
 
 def publish_refusal(key, source, origin, diagnostic, stderr, report=print):
