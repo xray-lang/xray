@@ -15,6 +15,7 @@ from _support import load_module
 size = load_module("generated_c_size", Path(__file__).resolve().parents[3] / "scripts/check_generated_c_size.py")
 C = b"static int f(void) { return 1; }\n"
 CLI = {"target": "host", "buildProfile": "Release"}
+CHECKOUT = Path(__file__).resolve().parent / "source"
 
 
 def generated(key, raw=C):
@@ -160,6 +161,109 @@ class Evidence(unittest.TestCase):
         self.rows[0]["functions"]["f"]["offset"] += 100
         with self.assertRaisesRegex(ValueError, "outside"):
             size.validate(self.programs, self.rows)
+
+    def failure(self):
+        key = "demo.xr"
+        line = key + ":41:11: checked class Invoke contract is not supported by LIR lowering yet"
+        stderr = (str(CHECKOUT / line[:len(key)]) + line[len(key):] + "\n").encode()
+        row = dict(id=key, status="failure", exit_code=1, first_diagnostic=line,
+                   stdout_bytes=0, stdout_sha256=sha256(b"").hexdigest(),
+                   stderr_bytes=len(stderr), stderr_sha256=sha256(stderr).hexdigest())
+        peer = dict(id=key, path=key, check=dict(status="pass", exit_code=0),
+                    vm=row.copy(), build=row.copy(), native=dict(status="not_run"))
+        return row, peer
+
+    def test_confirmed_lowering_failure_is_not_a_source_refusal(self):
+        row, peer = self.failure()
+        src = dict(source(row["id"]), path=row["id"])
+        inputs = self.programs + [src]
+        cases = self.rows + [row]
+        evidence = {row["id"]: peer}
+        counts = size.validate(inputs, cases, evidence, CHECKOUT)["core"]
+        self.assertEqual((counts["generated"], counts["refused"], counts["post_check_failures"]), (2, 0, 1))
+        refused = dict(row, status="rejected", first_diagnostic="demo.xr:2:4: error[E0331]: unknown name")
+        counts = size.validate(inputs, self.rows + [refused])["core"]
+        self.assertEqual((counts["refused"], counts["post_check_failures"]), (1, 0))
+        self.assertTrue(size.compare(snapshot(*cases), snapshot(*self.rows, refused))[1])
+        self.assertTrue(size.compare(snapshot(*self.rows), snapshot(*cases))[1])
+
+    def test_unknown_diagnostics_and_broken_evidence_are_not_refusals(self):
+        row, peer = self.failure()
+        inputs = self.programs + [dict(source(row["id"]), path=row["id"])]
+        for changes in (dict(exit_code=-11), dict(exit_code=2), dict(exit_code=0xC0000005),
+                        dict(status="host_error"), dict(status="timeout"), dict(status="sanitizer"),
+                        dict(status="rejected"), dict(stdout_bytes=1), dict(stderr_bytes=0), dict(functions={}),
+                        dict(sanitizer="detected"), dict(first_diagnostic="cannot stage generated C"),
+                        dict(first_diagnostic="host compiler discovery failed")):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                size.validate(inputs, self.rows + [dict(row, **changes)], {row["id"]: peer}, CHECKOUT)
+        for changes in (dict(check=dict(status="rejected", exit_code=1)), dict(native=dict(status="pass")),
+                        dict(vm=dict(row, status="crash")), dict(build=dict(row, stderr_sha256="a" * 64)),
+                        dict(vm=dict(row, status="timeout", exit_code=None)),
+                        dict(build=dict(row, status="host_error", exit_code=None))):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                size.validate(inputs, self.rows + [row], {row["id"]: dict(peer, **changes)}, CHECKOUT)
+        with self.assertRaises(ValueError):
+            size.validate(inputs, self.rows + [row])
+
+    def test_lowering_failure_needs_same_sealed_product_and_inventory(self):
+        row, peer = self.failure()
+        programs = self.programs + [dict(source(row["id"]), path=row["id"])]
+        core = {"programs": programs}
+        cases = self.rows + [row]
+        report = {"compiler": CLI, "scopes": {"core": {"root": str(CHECKOUT)}}}
+        fake = SimpleNamespace(load=lambda _: (report, {"core": [peer]}))
+        with tempfile.TemporaryDirectory() as work, patch.dict(sys.modules, acceptance_corpus=fake):
+            directory = Path(work) / "generated-c"
+            folder = Path(work) / "report"
+            folder.mkdir()
+            (folder / "inputs.json").write_text(json.dumps({"core": core}), encoding="utf-8")
+            summary = size.verified_summary(directory, CLI, core, programs, cases)
+            self.assertEqual(summary["core"]["post_check_failures"], 1)
+            for compiler, inventory in (({}, core), (CLI, {})):
+                with self.assertRaisesRegex(ValueError, "different acceptance"):
+                    size.verified_summary(directory, compiler, inventory, programs, cases)
+
+    def test_temporary_diagnostics_keep_their_exact_original_hash_and_vm_verdict(self):
+        row, peer = self.failure()
+        peer["path"] = None
+        peer["oracle"] = dict(exit=0, stdout_sha256=sha256(b"ok").hexdigest(),
+                              stderr_sha256=sha256(b"").hexdigest())
+        peer["vm"]["status"] = "wrong_output"
+        for item, prefix in ((row, "xc-case"), (peer["build"], "xa-other"), (peer["vm"], "xa-other")):
+            original = str(CHECKOUT / prefix / "source.xr")
+            raw = (original + item["first_diagnostic"][len(row["id"]):] + "\n").encode()
+            item.update(temporary_source=original, stderr_bytes=len(raw), stderr_sha256=sha256(raw).hexdigest())
+        self.assertNotEqual(row["stderr_sha256"], peer["build"]["stderr_sha256"])
+        size.verify_failure(row, peer, CHECKOUT, set())
+        self.assertEqual(peer["vm"]["status"], "wrong_output")
+        for changed in (dict(row, temporary_source=""), dict(row, temporary_source=peer["build"]["temporary_source"]),
+                        dict(row, stderr_sha256=peer["build"]["stderr_sha256"])):
+            with self.assertRaises(ValueError):
+                size.verify_failure(changed, peer, CHECKOUT, set())
+        del peer["oracle"]
+        with self.assertRaises(ValueError):
+            size.verify_failure(row, peer, CHECKOUT, set())
+
+    def test_matching_partial_or_extra_stderr_is_not_a_lowering_refusal(self):
+        row, peer = self.failure()
+        complete = (str(CHECKOUT / row["id"]) + row["first_diagnostic"][len(row["id"]):] + "\n").encode()
+        for raw in (complete[:-1], complete + b"unexpected\n", complete.replace(b":41:", b":42:")):
+            for record in (row, peer["build"], peer["vm"]):
+                record.update(stderr_bytes=len(raw), stderr_sha256=sha256(raw).hexdigest())
+            with self.assertRaisesRegex(ValueError, "one complete line"):
+                size.verify_failure(row, peer, CHECKOUT, {row["id"]})
+
+    def test_failed_generation_must_not_leave_an_output(self):
+        row, _ = self.failure()
+        def invoke(stage, command, *args):
+            command[-1].write_bytes(C)
+            return row
+        runner = SimpleNamespace(_invoke=invoke, _file=None)
+        with tempfile.TemporaryDirectory() as folder, patch.dict(sys.modules, acceptance_runner=runner):
+            root = Path(folder)
+            with self.assertRaisesRegex(ValueError, "left a C output"):
+                size.compile_one(source(row["id"]), root=root, binary=root / "xray", scratch=root)
 
     def test_compiler_only_measurement_and_sealed_evidence(self):
         work = tempfile.TemporaryDirectory()

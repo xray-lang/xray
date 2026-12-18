@@ -125,6 +125,9 @@ def _invoke(stage: str, command: list, env: dict, work: Path, data: bytes, timeo
             record[channel + "_bytes"] = stream.seek(0, os.SEEK_END)
             stream.seek(0)
             record[channel + "_sha256"] = hashlib.file_digest(stream, "sha256").hexdigest()
+        if stage in {"build", "vm"} and rc == 1 and source == work / "source.xr":
+            # Preserve the original spelling for a byte-exact diagnostic replay.
+            record["temporary_source"] = str(source)
         if trace is not None:
             record["argv"] = list(map(str, command))
             if stage in {"vm", "native"}:
