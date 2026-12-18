@@ -143,6 +143,7 @@ class Comparison(unittest.TestCase):
             _, programs, rows = snapshot(generated("same"))
             for key in sorted(size.refusals.RULES):
                 spec, emitted = refusal_pair(key, probe=probe)
+                emitted["peer_launches"] = [[emitted["start_ns"] + i, emitted["pid"]] for i in (1, 2, 3)]
                 programs.append(spec)
                 rows.append(emitted)
             return CLI, programs, rows
