@@ -1,0 +1,363 @@
+#!/usr/bin/env python3
+"""Measure generated C over the core acceptance corpus in an isolated checkout.
+
+Only the compiler runs. Keep the raw byte counts and hashes, and remove host
+prefixes only in source-location metadata for comparisons across checkouts.
+"""
+from __future__ import annotations
+
+import argparse
+from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+from stdlib_symbol_inventory import c_definition_names
+
+STRING = rb'"(?:\\.|[^"\\])*"'
+BOUNDARY = re.compile(rb"^[ \t]*#(?:\\\r?\n|[^\n])*|//[^\n]*|/\*.*?\*/|" + STRING
+                      + rb"|'(?:\\.|[^'\\])*'|[{};]", re.MULTILINE | re.DOTALL)
+LOCATION = re.compile(rb'\s*\{\s*(' + STRING + rb'),\s*(\d+),')
+NAME = re.compile(rb'\s*\{\s*\(void \(\*\)\(void\)\)(\w+),\s*((?:' + STRING + rb'\s*)+),\s*(\d+)\s*\},')
+DIGEST = re.compile("[0-9a-f]{64}")
+
+
+def require(ok: bool, message: str) -> None:
+    if not ok:
+        raise ValueError(message)
+
+
+def unquote(literal: bytes) -> bytes:
+    """The emitter quotes backslashes and quotes, and writes other escapes as octal."""
+    return re.sub(rb'\\([0-7]{3}|[\\"])',
+                  lambda m: bytes([int(m[1], 8)]) if len(m[1]) == 3 else m[1], literal[1:-1])
+
+
+def location_delta(body: bytes, roots: tuple[Path, ...]) -> int:
+    # Only the prefix and the width of the accompanying length change. Retain
+    # all separators, paths relative to the checkout, and source coordinates.
+    prefixes = {}
+    for root in roots:
+        for path, sep in ((str(root), os.sep), (root.as_posix(), "/")):
+            prefix = path.encode("utf-8")
+            quoted = sum(2 if c in (34, 92) else 4 if c < 32 or c >= 127 else 1 for c in prefix)
+            prefixes[prefix + sep.encode()] = (len(prefix), quoted)
+    delta = 0
+    for line in body.strip().splitlines():
+        match = LOCATION.match(line)
+        require(match is not None, "unrecognized source location")
+        value = unquote(match[1])
+        require(len(value) == int(match[2]), "wrong source location length")
+        for prefix, (length, quoted) in prefixes.items():
+            if value.startswith(prefix):
+                replacement = len(b"<checkout>")
+                delta += replacement - quoted + len(str(len(value) - length + replacement)) - len(match[2])
+                break
+    return delta
+
+
+def source_names(body: bytes) -> dict[str, str]:
+    names = {}
+    for line in body.strip().splitlines():
+        match = NAME.fullmatch(line.rstrip())
+        require(match is not None, "unrecognized source function name")
+        symbol = match[1].decode("ascii")
+        label = b"".join(unquote(s) for s in re.findall(STRING, match[2]))
+        require(symbol not in names and len(label) == int(match[3]), f"invalid source name for {symbol}")
+        names[symbol] = label.decode("utf-8")
+    return names
+
+
+def inspect_c(raw: bytes, roots: tuple[Path, ...] = ()) -> dict:
+    """Find outermost definitions. Strings, comments, directives and data own no braces."""
+    functions, names = {}, {}
+    start = depth = delta = 0
+    for token in BOUNDARY.finditer(raw):
+        value = token[0]
+        if value == b"{":
+            if depth == 0:
+                opening = token.start()
+                header = raw[start:opening].strip()
+                begin = opening - len(raw[start:opening].lstrip())
+            depth += 1
+        elif value == b"}":
+            depth -= 1
+            require(depth >= 0, "unmatched closing brace")
+            if depth:
+                continue
+            end = token.end()
+            if header == b"static const XrtSourceLocation xrl_locations[] =":
+                delta += location_delta(raw[opening + 1:end - 1], roots)
+            elif header == b"static const XrtFunctionName xrl_functions[] =":
+                require(not names, "duplicate function map")
+                names = source_names(raw[opening + 1:end - 1])
+            elif b"=" not in header and (header.endswith(b")") or not header.startswith(
+                    (b"typedef ", b"struct ", b"union ", b"enum "))):
+                # Reuse the declarator scanner for attributes and callback parameters.
+                declared = c_definition_names(header.decode("latin1") + "{")
+                require(len(declared) == 1, f"unknown top-level declaration: {header[:120]!r}")
+                name = declared[0][0]
+                require(name not in functions, f"duplicate definition: {name}")
+                functions[name] = {"offset": begin, "bytes": end - begin}
+            start = end
+        elif not depth and (value == b";" or value.lstrip().startswith(b"#") or (
+                value.startswith((b"//", b"/*")) and not raw[start:token.start()].strip())):
+            start = token.end()
+    require(depth == 0 and functions and not raw[start:].strip(), "incomplete generated C or no definitions")
+    for symbol, name in names.items():
+        require(symbol in functions, f"missing source function definition: {symbol}")
+        functions[symbol]["source_name"] = name
+    return {"bytes": len(raw), "normalized_bytes": len(raw) + delta,
+            "sha256": sha256(raw).hexdigest(), "functions": functions}
+
+
+def units(core: dict) -> list[dict]:
+    """Count a source once when multiple invocations differ only in runtime data."""
+    result, seen = {}, set()
+    for row in core["programs"]:
+        key = row["id"]
+        require(key and key not in seen and DIGEST.fullmatch(row["sha256"]), f"invalid input: {key}")
+        seen.add(key)
+        unit = row["path"] or key
+        source = result.setdefault(unit, {**row, "aliases": []})
+        require(source["group"] == row["group"] and source["sha256"] == row["sha256"]
+                and source["path"] == row["path"], f"inconsistent invocations of {unit}")
+        if key != unit:
+            source["aliases"].append(key)
+    require(result and any(row["group"] == "stdlib" for row in result.values()),
+            "expected core programs and standard-library imports")
+    for key, row in result.items():
+        require(key == row["id"], f"missing primary input: {key}")
+    return list(result.values())
+
+
+def compile_one(row: dict, *, root: Path, binary: Path, scratch: Path) -> dict:
+    from acceptance_runner import _file, _invoke
+
+    key = row["id"]
+    with tempfile.TemporaryDirectory(dir=scratch, prefix="xc-") as tmp:
+        work = Path(tmp).resolve()
+        if row["path"] is None:
+            source = work / "source.xr"
+            source.write_bytes(row["text"].encode("utf-8"))
+        else:
+            source = _file(root, row["path"])
+        require(sha256(source.read_bytes()).hexdigest() == row["sha256"], f"{key}: changed input")
+        output = work / "program.c"
+        env = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), XRAY_BACKTRACE="0", NO_COLOR="1")
+        result = _invoke("build", [binary, "build", "-c", source, "-o", output],
+                         env, work, b"", 30, source, root, key)
+        require(sha256(source.read_bytes()).hexdigest() == row["sha256"], f"{key}: source changed during build")
+        result["id"] = key
+        if result["status"] == "pass":
+            require(output.is_file() and output.resolve() == output, f"{key}: missing C output")
+            try:
+                result.update(inspect_c(output.read_bytes(), (work, root)))
+            except ValueError as exc:
+                raise ValueError(f"{key}: {exc}") from exc
+        return result
+
+
+def totals(rows: list[dict]) -> dict:
+    generated = [row for row in rows if row["status"] == "pass"]
+    maximum = max(((fn["bytes"], row["id"], symbol) for row in generated
+                   for symbol, fn in row["functions"].items()), default=(0, "", ""))
+    return dict(programs=len(rows), generated=len(generated), refused=len(rows) - len(generated),
+                bytes=sum(row["bytes"] for row in generated),
+                normalized_bytes=sum(row["normalized_bytes"] for row in generated),
+                functions=sum(len(row["functions"]) for row in generated),
+                largest=dict(zip(("bytes", "program", "symbol"), maximum)))
+
+
+def validate(programs: list[dict], rows: list[dict]) -> dict:
+    stdlib = []
+    for source, row in zip(programs, rows, strict=True):
+        key = source["id"]
+        require(row["id"] == key and type(row["exit_code"]) is int and "sanitizer" not in row,
+                f"{key}: incomplete C generation: {row['status']}")
+        if source["group"] == "stdlib":
+            stdlib.append(row)
+        if row["status"] == "rejected":
+            require(0 < row["exit_code"] < 0xC0000000 and row["first_diagnostic"]
+                    and "functions" not in row, f"{key}: invalid refusal")
+            continue
+        require(row["status"] == "pass" and row["exit_code"] == 0,
+                f"{key}: C generation {row['status']}: {row['first_diagnostic']}")
+        require(DIGEST.fullmatch(row["sha256"]) and row["functions"]
+                and type(row["bytes"]) is int and row["bytes"] > 0
+                and type(row["normalized_bytes"]) is int, f"{key}: invalid C measurement")
+        end = 0
+        for symbol, fn in sorted(row["functions"].items(), key=lambda pair: pair[1]["offset"]):
+            size, offset = fn["bytes"], fn["offset"]
+            require(symbol and type(size) is int and size > 0 and type(offset) is int
+                    and offset >= end, f"{key}: invalid function interval: {symbol}")
+            end = offset + size
+        require(end <= row["bytes"] and sum(f["bytes"] for f in row["functions"].values())
+                <= row["normalized_bytes"], f"{key}: function outside generated C")
+    result = {"core": totals(rows), "stdlib": totals(stdlib)}
+    require(result["stdlib"]["generated"] and result["core"]["generated"] > result["stdlib"]["generated"],
+            "expected successful C generation for both standard-library imports and other inputs")
+    return result
+
+
+def measure(root: Path, binary: Path, output: Path, jobs: int) -> dict:
+    from acceptance_corpus import encoded, inputs, product, sha256 as file_hash
+
+    require(1 <= jobs <= 8, "expected 1 to 8 workers")
+    compiler = product(root, binary)
+    core = inputs.discover(root)["core"]
+    programs = units(core)
+    output.mkdir(parents=True, exist_ok=False)
+    manifest, observations = output / "inputs.json", output / "observations.jsonl"
+    manifest.write_bytes(encoded(core))
+    rows = []
+    compile_unit = partial(compile_one, root=root, binary=binary, scratch=output)
+    with observations.open("xb") as stream, ThreadPoolExecutor(max_workers=jobs) as pool:
+        for row in pool.map(compile_unit, programs):
+            stream.write(encoded(row))
+            rows.append(row)
+            if len(rows) % 100 == 0:
+                print(f"generated C: {len(rows)}/{len(programs)}", flush=True)
+    summary = validate(programs, rows)
+    require(product(root, binary) == compiler and inputs.discover(root)["core"] == core,
+            "compiler or input changed while measuring")
+    report = dict(schema=1, compiler=compiler, summary=summary,
+                  inputs_sha256=file_hash(manifest), observations_sha256=file_hash(observations))
+    (output / "report.json").write_bytes(encoded(report))
+    return summary
+
+
+def load(directory: Path) -> tuple[dict, list[dict], list[dict]]:
+    from acceptance_corpus import sha256 as file_hash, validate_product
+
+    report = json.loads((directory / "report.json").read_bytes())
+    manifest, observations = directory / "inputs.json", directory / "observations.jsonl"
+    require(report["schema"] == 1 and report["inputs_sha256"] == file_hash(manifest)
+            and report["observations_sha256"] == file_hash(observations), "invalid measurement digests")
+    core = json.loads(manifest.read_bytes())
+    validate_product(report["compiler"], core["head"])
+    programs = units(core)
+    with observations.open("rb") as stream:
+        rows = [json.loads(line) for line in stream]
+    require(report["summary"] == validate(programs, rows), "C size summary mismatch")
+    return report["compiler"]["identity"], programs, rows
+
+
+def function_groups(row: dict) -> dict:
+    """A source function's numeric emission id can change when other functions move."""
+    groups = defaultdict(dict)
+    for symbol, fn in row["functions"].items():
+        source = fn.get("source_name")
+        role = symbol.rstrip("0123456789") if source is not None else symbol
+        groups[role, source][symbol] = fn["bytes"]
+    return groups
+
+
+def compare_functions(before: dict, after: dict, failures: list[str]) -> Counter:
+    key = before["id"]
+    old, new = function_groups(before), function_groups(after)
+    counts = Counter(matched=0, removed=0, added=0)
+    for group in sorted(old.keys() | new.keys(), key=str):
+        left, right = old.get(group, {}), new.get(group, {})
+        if not left or not right:
+            counts["added"] += len(right)
+            counts["removed"] += len(left)
+            continue
+        # A duplicated display name can be matched only if the symbols agree.
+        if len(left) == len(right) == 1:
+            pairs = [(next(iter(left)), next(iter(right)))]
+        elif left.keys() == right.keys():
+            pairs = [(symbol, symbol) for symbol in sorted(left)]
+        else:
+            failures.append(f"{key}: ambiguous function identity: {group}")
+            continue
+        for prior, current in pairs:
+            counts["matched"] += 1
+            if right[current] >= 2 * left[prior]:
+                failures.append(f"{key}: {prior} -> {current}: {left[prior]} -> {right[current]} C bytes")
+    if not counts["matched"]:
+        failures.append(f"{key}: no matching function definitions")
+    return counts
+
+
+def compare(before: tuple, after: tuple) -> tuple[dict, list[str]]:
+    old_cli, old_inputs, old_rows = before
+    new_cli, new_inputs, new_rows = after
+    for field in ("target", "buildProfile"):
+        require(old_cli[field] == new_cli[field], f"different compiler {field}")
+    old = {src["id"]: (src, row) for src, row in zip(old_inputs, old_rows, strict=True)}
+    new = {src["id"]: (src, row) for src, row in zip(new_inputs, new_rows, strict=True)}
+    failures, lhs, rhs, added = [], [], [], []
+    functions = Counter()
+    for key in sorted(old.keys() | new.keys()):
+        if key not in new:
+            failures.append(f"{key}: missing input")
+            continue
+        source, current = new[key]
+        if key in old:
+            previous, prior = old[key]
+            if any(previous[field] != source[field] for field in ("sha256", "group", "path", "aliases")):
+                failures.append(f"{key}: changed input requires review")
+                continue
+            if prior["status"] == "pass":
+                if current["status"] != "pass":
+                    failures.append(f"{key}: C generation lost: {current['first_diagnostic']}")
+                    continue
+                lhs.append(prior)
+                rhs.append(current)
+                functions.update(compare_functions(prior, current, failures))
+                continue
+        if current["status"] == "pass":
+            added.append(current)
+    previous, current = totals(lhs), totals(rhs)
+    n, m = previous["normalized_bytes"], current["normalized_bytes"]
+    if not n or 10 * m > 11 * n:
+        failures.append(f"comparable generated C total: {n} -> {m} bytes")
+
+    def library(rows):
+        return totals([row for row in rows if new[row["id"]][0]["group"] == "stdlib"])
+
+    return dict(before=previous, after=current, functions=dict(functions), newly_generated=totals(added),
+                stdlib=dict(before=library(lhs), after=library(rhs), newly_generated=library(added)),
+                new_ids=[row["id"] for row in added]), failures
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="action", required=True)
+    run = commands.add_parser("measure", help="generate C for every distinct core program")
+    run.add_argument("--root", type=Path, default=ROOT)
+    run.add_argument("--xray", type=Path, required=True)
+    run.add_argument("--output", type=Path, required=True)
+    run.add_argument("--jobs", type=int, default=4)
+    check = commands.add_parser("check", help="compare a cleanup expansion with its baseline")
+    check.add_argument("--baseline", type=Path, required=True)
+    check.add_argument("--candidate", type=Path, required=True)
+    args = parser.parse_args(argv)
+    try:
+        if args.action == "measure":
+            summary = measure(args.root.resolve(strict=True), args.xray.resolve(strict=True),
+                              args.output.resolve(), args.jobs)
+            failures = []
+        else:
+            summary, failures = compare(load(args.baseline), load(args.candidate))
+        print(json.dumps(summary, sort_keys=True))
+        for error in failures:
+            print(error, file=sys.stderr)
+        return int(bool(failures))
+    except (ValueError, OSError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as error:
+        print(f"invalid generated C measurement: {error}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
