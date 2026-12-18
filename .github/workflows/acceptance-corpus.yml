@@ -46,14 +46,21 @@ jobs:
           docker build -t xray-acceptance - <<'DOCKERFILE'
           FROM ubuntu:24.04
           RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            build-essential clang-18 clang cmake git libssl-dev ninja-build python3 python3-yaml \
+            build-essential clang-18 clang cmake git libssl-dev ninja-build python3 python3-yaml strace \
             && rm -rf /var/lib/apt/lists/*
           ENV PYTHONUTF8=1 PYTHONDONTWRITEBYTECODE=1 GIT_OPTIONAL_LOCKS=0 HOME=/tmp XRAY_WORKERS=2
           DOCKERFILE
           docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges \
             --pids-limit 64 --memory 1g --user "$(id -u):$(id -g)" --read-only \
             --tmpfs /tmp:nosuid,nodev,size=64m,mode=1777 -v "$PWD:/tools:ro" \
-            xray-acceptance python3 -B /tools/tests/unit/frontend/test_acceptance_workflow.py
+            xray-acceptance bash -euc '
+              cd /tools
+              python3 -B tests/unit/frontend/test_acceptance_workflow.py
+              python3 -B tests/unit/frontend/test_acceptance_semantics.py
+              python3 -B tests/unit/frontend/test_acceptance_host.py
+              python3 -B tests/unit/frontend/test_acceptance_parallel.py
+              python3 -B tests/unit/frontend/test_acceptance_timing.py
+              python3 -B tests/tools/test_xray_process.py'
           docker image inspect -f 'id={{.Id}}' xray-acceptance >> "$GITHUB_OUTPUT"
           docker image save xray-acceptance | gzip -1 > "$RUNNER_TEMP/acceptance-image.tar.gz"
       - uses: actions/upload-artifact@v4
