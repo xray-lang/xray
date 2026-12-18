@@ -6,6 +6,7 @@ import json
 import subprocess
 import tempfile
 from test_lir_pipeline_eval import compile_command
+from xraytest.toolchain import add_native_sanitizers
 
 
 ORIGINAL_CASES = {'family': (b'fn quotient(n:i64,d:i64)->i64{return n/d}\nfn remainder(n:i64,d:i64)->i64{return n%d}'
@@ -98,7 +99,7 @@ def main():
     p.add_argument('--library', type=Path, nargs='+', required=True)
     p.add_argument('--kind', choices=['msvc', 'gnu'], required=True)
     p.add_argument('--msvc-runtime', default='MultiThreaded')
-    p.add_argument('--asan', action='store_true')
+    add_native_sanitizers(p)
     args = p.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix='divrem-', dir=args.work))

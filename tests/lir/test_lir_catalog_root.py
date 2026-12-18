@@ -11,6 +11,7 @@ import tempfile
 
 from test_lir_pipeline_eval import compile_command
 from test_lir_test_role_startup import invoke
+from xraytest.toolchain import add_native_sanitizers
 
 
 def require(condition, evidence):
@@ -282,7 +283,7 @@ def run_cold_pair(args, work, mode, root, packet, digest, consumer, expected, *,
 
 def dynamic_compile_command(args, generated, binary):
     command = compile_command(args, generated, binary)
-    if args.asan:
+    if args.asan or args.ubsan:
         # Use the sanitizer Debug optimization level for the full document reader.
         release, debug = ("/O2", "/Od") if args.kind == "msvc" else ("-O2", "-O0")
         command[command.index(release)] = debug
@@ -290,7 +291,7 @@ def dynamic_compile_command(args, generated, binary):
 
 
 def build_public_json_document(args, work, fixture, binary, *, env=None):
-    if args.asan or args.host_c_compile_timeout is not None:
+    if args.asan or args.ubsan or args.host_c_compile_timeout is not None:
         # Keep the Xray command at 30 seconds even when the host C toolchain needs longer.
         source = work / "public-json.c"
         emit = invoke(work, "emit", [args.binary, "build", "--c-only", fixture, "-o", source], env=env)
@@ -2428,7 +2429,7 @@ def main():
     parser.add_argument("--msvc-runtime", default="MultiThreaded")
     parser.add_argument("--source-root", type=Path, required=True)
     parser.add_argument("--work", type=Path, required=True)
-    parser.add_argument("--asan", action="store_true")
+    add_native_sanitizers(parser)
     parser.add_argument("--group", choices=("all", *groups), default="all")
     parser.add_argument("--host-c-compile-timeout", type=int)
     args = parser.parse_args()

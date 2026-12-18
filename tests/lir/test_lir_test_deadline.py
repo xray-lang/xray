@@ -8,6 +8,7 @@ import tempfile
 
 from test_lir_test_role_startup import invoke
 from xraytest.native_suite import compile_command
+from xraytest.toolchain import add_native_sanitizers
 
 
 def run_pair(args, work, source, mode, expected_location, *, stdout=b"91\n41\n"):
@@ -61,7 +62,7 @@ def main():
     parser.add_argument("--library", type=Path, nargs="+", required=True)
     parser.add_argument("--kind", choices=("msvc", "gnu"), required=True)
     parser.add_argument("--msvc-runtime", default="MultiThreaded")
-    parser.add_argument("--asan", action="store_true")
+    add_native_sanitizers(parser)
     parser.add_argument("--tsan", action="store_true")
     args = parser.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
