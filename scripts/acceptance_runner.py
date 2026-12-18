@@ -95,7 +95,7 @@ def trace_matches(record: dict, rule) -> bool:
 
 
 def _invoke(stage: str, command: list, env: dict, work: Path, data: bytes, timeout: float,
-            source: Path, root: Path, key: str, trace=None, reviewed=False) -> dict:
+            source: Path, root: Path, key: str, trace=None, reviewed=False, host_plan=None) -> dict:
     # Recreate the same working directory for each engine, including its temp area.
     cwd = work / "cwd"
     cwd.mkdir()
@@ -110,9 +110,17 @@ def _invoke(stage: str, command: list, env: dict, work: Path, data: bytes, timeo
         rc, status, first = None, "", ""
         argv = list(map(str, command))
         observation = {} if reviewed and stage in {"vm", "native"} else None
+        fixture = host_plan is not None and stage in {"vm", "native"}
+        proof = {}
         launch = dict(cwd=cwd, env=env, timeout=timeout, stdin=stdin, stdout=stdout, stderr=stderr)
         try:
-            if observation is not None:
+            if fixture:
+                def execute(environment, started_child, seconds):
+                    return run_child(argv, **dict(launch, env=environment, timeout=seconds,
+                                                  on_started=started_child))
+
+                rc, proof = inputs.host_blocking.run_fixture(host_plan, cwd, env, timeout, execute)
+            elif observation is not None:
                 rc = semantics.observe(key, stage, argv, temp, observation, run_child, **launch)
             else:
                 rc = run_child(argv, **launch)
@@ -129,10 +137,12 @@ def _invoke(stage: str, command: list, env: dict, work: Path, data: bytes, timeo
         if stage in {"build", "vm"} and rc == 1 and source == work / "source.xr":
             # Preserve the original spelling for a byte-exact diagnostic replay.
             record["temporary_source"] = str(source)
-        if trace is not None or reviewed:
+        if trace is not None or reviewed or host_plan is not None:
             record["argv"] = argv
             if stage in {"vm", "native"}:
-                if observation is not None:
+                if fixture:
+                    record["host_observation"] = dict(proof, stage=stage, cwd=str(cwd), start_ns=started)
+                elif observation is not None:
                     record["observation"] = observation
                 else:
                     record["trace_catalog_sha256"] = trace[0]
@@ -159,7 +169,14 @@ def _observable(record: dict) -> tuple:
     return record["exit_code"], record["stdout_sha256"], record["stderr_sha256"]
 
 
-def _apply_oracle(record: dict, expected: dict | None, trace=None, *, reviewed_key=None, stage=None) -> None:
+def _apply_oracle(record: dict, expected: dict | None, trace=None, *, reviewed_key=None, stage=None,
+                  host_plan=None) -> None:
+    if host_plan is not None and record["status"] != "not_run":
+        streams = semantics.raw_streams(record)
+        if record["status"] == "pass" and not inputs.host_blocking.verify(
+                host_plan, record, streams["stdout"], streams["stderr"]):
+            record["status"] = "wrong_output"
+        return
     if reviewed_key is not None and record["status"] != "not_run":
         if record["status"] == "pass":
             if not semantics.matches(reviewed_key, stage, record):
@@ -223,8 +240,9 @@ def _run(root: Path, row: dict, binary: Path, stdlib: Path, timeout: float, scra
         result["workers"] = workers
         trace = trace_rule(row, root)
         reviewed = semantics.reviewed(row)
+        plan = inputs.host_plan(row, sys.platform)
         run = partial(_invoke, env=env, work=work, timeout=timeout, source=source, root=root,
-                      key=key, trace=trace, reviewed=reviewed)
+                      key=key, trace=trace, reviewed=reviewed, host_plan=plan)
 
         def verify_input() -> None:
             if hashlib.sha256(source.read_bytes()).hexdigest() != row["sha256"]:
@@ -246,7 +264,7 @@ def _run(root: Path, row: dict, binary: Path, stdlib: Path, timeout: float, scra
                 result["native"] = {"status": "not_run", "reason": "build failed"}
             for stage in ("vm", "native"):
                 _apply_oracle(result[stage], row.get("oracle"), trace,
-                              reviewed_key=key if reviewed else None, stage=stage)
+                              reviewed_key=key if reviewed else None, stage=stage, host_plan=plan)
         if row["test"] or row["group"] in REGRESSION:
             report = work / "tests.json"
             command = [binary, "test", source, "--jobs", "1", "--quiet", "--report", report]
@@ -285,10 +303,16 @@ def _schedule(root, programs, xray, stages, jobs, timeout, scratch, stdlib, on_d
     if not xray.is_file() or not library.is_dir():
         raise ValueError("expected the compiler and its standard library")
     rows = _index(programs)
-    tasks = [scheduler.Task(k, partial(_run, root, row, xray, library, timeout, scratch, stages),
-                            scheduler.RUN if row.get("exclusive") else scheduler.LINK)
-             for k, row in rows.items()]
-    completed = scheduler.Scheduler({scheduler.LINK: jobs, scheduler.RUN: 1}).run(tasks, on_done=on_done)
+    # A per-tag semaphore still allows unrelated link jobs to compete with a timed observation.
+    observations, tasks = [], []
+    for key, row in rows.items():
+        measure = partial(_run, root, row, xray, library, timeout, scratch, stages)
+        task = scheduler.Task(key, measure, scheduler.RUN if row.get("exclusive") else scheduler.LINK)
+        batch = observations if semantics.reviewed(row) else tasks
+        batch.append(task)
+    completed = scheduler.run_serial(observations, on_done=on_done)
+    pool = scheduler.Scheduler({scheduler.LINK: jobs, scheduler.RUN: 1})
+    completed.update(pool.run(tasks, on_done=on_done))
     if set(completed) != set(rows):
         raise ValueError("incomplete program results")
     for key, item in completed.items():
@@ -404,6 +428,7 @@ def _input(row: dict) -> dict:
     if row.get("text") is not None and hashlib.sha256(row["text"].encode()).hexdigest() != row["sha256"]:
         raise ValueError(f"{row['id']}: generated source differs from its digest")
     return dict(key, has_tests=tests, workers=row.get("workers", 2), exclusive=row.get("exclusive", False),
+                host_fixture=row.get("host_fixture"),
                 oracle=row.get("oracle"), fixed_ids=row.get("fixed_ids", []), smoke_ids=row.get("smoke_ids", []))
 
 
@@ -483,6 +508,14 @@ def _confirmed_fixture(row: dict) -> bool:
     return all(row[k]["status"] in ACCEPTED and _observable(row[k]) == target for k in ("vm", "native"))
 
 
+def _host_pair(left: dict, right: dict) -> bool:
+    if not (_confirmed_fixture(left) and _confirmed_fixture(right)):
+        return False
+    runs = [row[stage]["host_observation"] for row in (left, right) for stage in ("vm", "native")]
+    return (runs[0]["cwd"] != runs[2]["cwd"]
+            and len({(proof["start_ns"], proof["pid"]) for proof in runs}) == 4)
+
+
 def compare(baseline_rows: list[dict], rows: list[dict]) -> list[str]:
     """An unrelated gain never offsets lost coverage or diagnostic drift."""
     before, current = _index(baseline_rows), _index(rows)
@@ -513,6 +546,8 @@ def compare(baseline_rows: list[dict], rows: list[dict]) -> list[str]:
         verdict = _verdict(old)
         if semantics.reviewed(old) and key not in verified:
             errors.append(f"{key}: four independent successful executions required")
+        if "host_fixture" in old and not _host_pair(old, new):
+            errors.append(f"{key}: expected four successful host fixture executions")
         reviewed = key in schedules or key in verified
         if not reviewed and verdict != "unmatched" and _verdict(new) not in {verdict, "equal"}:
             errors.append(f"{key}: lost backend agreement")

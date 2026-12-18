@@ -53,6 +53,66 @@ def capture(index, key=PID, same=False):
     return row
 
 
+class HostFixtureReplay(unittest.TestCase):
+    key = "tests/fixtures/lir_cli/host_blocking/main_backpressure.xr"
+
+    def setUp(self):
+        self.plan = gate.inputs.host_blocking.plan_for(self.key, "linux")
+        self.source = dict(item(self.key), exclusive=True, **self.plan.manifest())
+
+    def result(self, index):
+        row = capture(index, self.key)
+        row.update(exclusive=True, **self.plan.manifest())
+        for engine in ("vm", "native"):
+            record = row[engine]
+            trace_stage(record, self.plan.stdout)
+            facts = record.pop("observation")
+            record["host_observation"] = dict(
+                stage=engine, cwd=str(Path(facts["tmpdir"]).parent), pid=facts["pid"],
+                start_ns=facts["start_ns"], settings=self.plan.settings(), events=[],
+                pipes={name: "fifo" for name in self.plan.pipes})
+        return row
+
+    def replay(self, row, target="linux-x86_64"):
+        return gate.validate(dict(programs=[self.source], groups={"source": 1}),
+                             [row], gate.ROOT, BINARY, target)
+
+    def test_all_four_launches_need_distinct_evidence(self):
+        left, right = self.result(1), self.result(2)
+        self.replay(left)
+        self.replay(right)
+        self.assertEqual(runner.compare([left], [right]), [])
+        self.assertTrue(runner.compare([left], [deepcopy(left)]))
+        for row in (left, right):
+            record = row["vm"]
+            trace_stage(record, b"1\n2\n3\n")
+            record["status"] = "wrong_output"
+            self.replay(row)
+        self.assertTrue(runner.compare([left], [right]))
+
+    def test_host_handshake_is_bound_to_the_command_and_raw_output(self):
+        for edit in (lambda rec: rec["argv"].append("arg"),
+                     lambda rec: rec["host_observation"].update(stage="vm"),
+                     lambda rec: rec["host_observation"].update(cwd="elsewhere"),
+                     lambda rec: rec["host_observation"].update(pipes={}),
+                     lambda rec: rec["host_observation"].update(settings={}),
+                     lambda rec: trace_stage(rec, b""),
+                     lambda rec: rec.update(first_diagnostic="failure")):
+            row = self.result(1)
+            edit(row["native"])
+            with self.assertRaises(ValueError):
+                self.replay(row)
+
+    def test_manifest_must_match_the_target_even_if_both_copies_are_edited(self):
+        row = self.result(1)
+        with self.assertRaises(ValueError):
+            self.replay(row, "windows-x86_64")
+        for copy in (self.source, row):
+            copy["host_fixture"]["settings"]["XRAY_WORKERS"] = "4"
+        with self.assertRaises(ValueError):
+            self.replay(row)
+
+
 def validate(row):
     return gate.validate(dict(programs=[item(row["id"])], groups={"source": 1}),
                          [row], gate.ROOT, BINARY, TARGET)
@@ -73,6 +133,30 @@ def comparison(left, right):
 
 
 class Semantics(unittest.TestCase):
+    def test_observations_finish_alone_before_other_corpus_jobs(self):
+        reviewed = [dict(item(k), group="negative" if k.startswith("tests/compile_errors/") else "source")
+                    for k in semantics._RULES]
+        rows = [program("ordinary.xr"), *reviewed, program("listener.xr", exclusive=True)]
+        finished = []
+
+        def measure(root, row, binary, library, timeout, scratch, stages):
+            self.assertEqual((timeout, stages), (30, runner.STAGES))
+            return row
+
+        def done(key, row):
+            self.assertEqual(key, row["id"])
+            finished.append(key)
+
+        with patch.object(runner, "_run", side_effect=measure), \
+                patch.object(runner.scheduler, "run_serial", wraps=runner.scheduler.run_serial) as serial:
+            results = runner.run_programs(gate.ROOT, rows, Path(sys.executable), jobs=2, on_done=done)
+        serial.assert_called_once()
+        expected = [row["id"] for row in reviewed]
+        self.assertEqual([task.key for task in serial.call_args.args[0]], expected)
+        self.assertEqual(finished[:len(expected)], expected)
+        self.assertEqual(sorted(finished), sorted(row["id"] for row in rows))
+        self.assertEqual(results, sorted(rows, key=lambda r: r["id"]))
+
     def test_pinned_catalog(self):
         self.assertEqual(len(semantics._RULES), 18)
         programs = []
@@ -109,6 +193,18 @@ class Semantics(unittest.TestCase):
                 new["observation"][field] = old["observation"][field]
             trace_stage(new, semantics.raw_streams(old)["stdout"])
         self.assertTrue(comparison([left], [right])[0])
+
+    def test_relabelled_executions_cannot_gain_independence_by_editing_the_end_time(self):
+        left, right = capture(1), capture(2)
+        for name in ("vm", "native"):
+            old, new = left[name], right[name]
+            for field in ("pid", "start_ns", "end_ns", "wall_start_ns", "wall_end_ns"):
+                new["observation"][field] = old["observation"][field]
+            new["observation"]["wall_end_ns"] -= 1
+            trace_stage(new, semantics.raw_streams(old)["stdout"])
+        validate(left)
+        validate(right)
+        self.assertTrue(any("independent" in message for message in comparison([left], [right])[0]))
 
     def test_accidental_equality_cannot_double_count_or_hide_fixed_regression(self):
         left, right = capture(1, CURRENT, same=True), capture(2, CURRENT)

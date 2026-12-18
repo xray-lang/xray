@@ -58,6 +58,7 @@ jobs:
               python3 -B tests/unit/frontend/test_acceptance_workflow.py
               python3 -B tests/unit/frontend/test_acceptance_semantics.py
               python3 -B tests/unit/frontend/test_acceptance_host.py
+              python3 -B tests/unit/frontend/test_acceptance_host_blocking.py
               python3 -B tests/unit/frontend/test_acceptance_parallel.py
               python3 -B tests/unit/frontend/test_acceptance_timing.py
               python3 -B tests/tools/test_xray_process.py'

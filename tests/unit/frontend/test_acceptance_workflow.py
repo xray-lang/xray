@@ -156,7 +156,8 @@ docker() {
         self.assertEqual(smoke[smoke.index("--library") + 1], "/xray/build/src/runtime/native/libxray_native_runtime.a")
         self.assertEqual(smoke[smoke.index("--timeout") + 1], "30")
         self.assertEqual(corpus[corpus.index("--smoke-report") + 1], smoke[smoke.index("--output") + 1] + "/results.json")
-        self.assertEqual(corpus[corpus.index("--jobs") + 1], "2")
+        for measurement in (corpus, emitted):
+            self.assertEqual(measurement[measurement.index("--jobs") + 1], "1")
         self.assertIn("if (( status > 1 )); then", SCRIPT)
 
     def test_regression_exit_must_match_a_complete_report(self):
