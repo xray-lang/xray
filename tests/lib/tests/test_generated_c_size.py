@@ -16,10 +16,41 @@ size = load_module("generated_c_size", Path(__file__).resolve().parents[3] / "sc
 C = b"static int f(void) { return 1; }\n"
 CLI = {"target": "host", "buildProfile": "Release"}
 CHECKOUT = Path(__file__).resolve().parent / "source"
+BINARY = CHECKOUT / "build" / "xray"
 
 
-def generated(key, raw=C):
-    return dict(id=key, status="pass", first_diagnostic="", exit_code=0, **size.inspect_c(raw))
+def invocation(key, *, path=None, work=None):
+    if work is None:
+        work = CHECKOUT.parent / "generated-c" / ("xc-" + sha256(key.encode()).hexdigest()[:8])
+    source_path = work / "source.xr" if path is None else CHECKOUT / path
+    return [str(BINARY), "build", "-c", str(source_path), "-o", str(work / "program.c")]
+
+
+def streams(stdout, stderr):
+    return dict(stdout_bytes=len(stdout), stdout_sha256=sha256(stdout).hexdigest(),
+                stderr_bytes=len(stderr), stderr_sha256=sha256(stderr).hexdigest())
+
+
+def success(output):
+    return dict(status="pass", first_diagnostic="", exit_code=0, seconds=0.125,
+                **streams(f"Generated: {output}\n".encode(), b""))
+
+
+def generated(key, raw=C, *, path=None, work=None):
+    argv = invocation(key, path=path, work=work)
+    return dict(id=key, argv=argv, **success(argv[-1]), **size.inspect_c(raw))
+
+
+def rejection():
+    key = "demo.xr"
+    suffix = ":2:4: error[E0331]: unknown name"
+    raw = f"{CHECKOUT / key}{suffix}\n    use(missing)\n        ^~~~~~~\n".encode()
+    record = dict(status="rejected", first_diagnostic=key + suffix, exit_code=1, seconds=0.25,
+                  **streams(b"", raw))
+    row = dict(record, id=key, argv=invocation(key, path=key))
+    peer = dict(id=key, path=key, check=record.copy(), build=record.copy(), vm=record.copy(),
+                native=dict(status="not_run", reason="build failed"))
+    return row, peer
 
 
 def source(key, group="source"):
@@ -88,6 +119,18 @@ struct Result *g(void (*call)(int)) {
 
 
 class Comparison(unittest.TestCase):
+    def test_incomplete_observations_are_not_a_comparable_pair(self):
+        accepted = generated("same")
+        refused, _ = rejection()
+        complete = snapshot(accepted, refused)
+        self.assertEqual(size.compare(complete, complete)[1], [])
+        for status in ("timeout", "host_error", "sanitizer", "crash"):
+            partial = snapshot(accepted, dict(refused, status=status, exit_code=None))
+            for before, after in ((partial, partial), (partial, complete), (complete, partial)):
+                with self.subTest(status=status, before=before is partial, after=after is partial):
+                    with self.assertRaises(ValueError):
+                        size.compare(before, after)
+
     def test_total_boundary_and_newly_generated_program(self):
         before = generated("same", C.ljust(100))
         rejected = dict(id="previously-rejected", status="rejected")
@@ -162,13 +205,46 @@ class Evidence(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "outside"):
             size.validate(self.programs, self.rows)
 
+    def test_success_requires_a_timed_complete_command_and_exact_streams(self):
+        work = CHECKOUT.parent / "build with spaces" / "雪" / "xc-12345678"
+        row = generated(self.programs[0]["id"], work=work)
+        output = row["argv"][-1]
+        self.assertEqual(size.validate(self.programs, [row, self.rows[1]])["core"]["generated"], 2)
+        for field in ("argv", "seconds", "first_diagnostic", "stdout_bytes", "stdout_sha256",
+                      "stderr_bytes", "stderr_sha256"):
+            with self.subTest(missing=field), self.assertRaises(ValueError):
+                size.validate(self.programs, [{k: v for k, v in row.items() if k != field}, self.rows[1]])
+        for change in (dict(seconds=-1), dict(seconds=float("inf")), dict(seconds=float("nan")),
+                       dict(first_diagnostic="unexpected"), dict(stderr_bytes=1),
+                       dict(stderr_sha256=sha256(b"warning").hexdigest()), dict(stdout_bytes=-1),
+                       dict(stdout_bytes=row["stdout_bytes"] - 1), dict(stdout_sha256="a" * 64),
+                       streams(f"Generated: {output}\r\n".encode(), b""),
+                       streams(f"Generated: {output}\n".encode(), b"extra\n"),
+                       streams(f"Generated: {work / 'another.c'}\n".encode(), b"")):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                size.validate(self.programs, [dict(row, **change), self.rows[1]])
+
+    def test_success_requires_the_original_temporary_source_and_target(self):
+        key = self.programs[0]["id"]
+        work = CHECKOUT / "xc-measure"
+        for invalid in (Path("xc-relative"), work / ".." / "xc-other", CHECKOUT / "xa-other"):
+            with self.subTest(work=invalid), self.assertRaises(ValueError):
+                size.validate(self.programs, [generated(key, work=invalid), self.rows[1]])
+        for source_path, output in ((work / "wrong.xr", work / "program.c"),
+                                    (CHECKOUT / "xc-other/source.xr", work / "program.c"),
+                                    (work / "source.xr", work / "other.c")):
+            row = generated(key, work=work)
+            row["argv"][3], row["argv"][-1] = str(source_path), str(output)
+            row.update(success(output))
+            with self.subTest(source=source_path, output=output), self.assertRaises(ValueError):
+                size.validate(self.programs, [row, self.rows[1]])
+
     def failure(self):
         key = "demo.xr"
         line = key + ":41:11: checked class Invoke contract is not supported by LIR lowering yet"
         stderr = (str(CHECKOUT / line[:len(key)]) + line[len(key):] + "\n").encode()
-        row = dict(id=key, status="failure", exit_code=1, first_diagnostic=line,
-                   stdout_bytes=0, stdout_sha256=sha256(b"").hexdigest(),
-                   stderr_bytes=len(stderr), stderr_sha256=sha256(stderr).hexdigest())
+        row = dict(id=key, status="failure", exit_code=1, first_diagnostic=line, seconds=0.25,
+                   **streams(b"", stderr))
         peer = dict(id=key, path=key, check=dict(status="pass", exit_code=0),
                     vm=row.copy(), build=row.copy(), native=dict(status="not_run"))
         return row, peer
@@ -181,11 +257,32 @@ class Evidence(unittest.TestCase):
         evidence = {row["id"]: peer}
         counts = size.validate(inputs, cases, evidence, CHECKOUT)["core"]
         self.assertEqual((counts["generated"], counts["refused"], counts["post_check_failures"]), (2, 0, 1))
-        refused = dict(row, status="rejected", first_diagnostic="demo.xr:2:4: error[E0331]: unknown name")
-        counts = size.validate(inputs, self.rows + [refused])["core"]
+        refused, companion = rejection()
+        counts = size.validate(inputs, self.rows + [refused], {row["id"]: companion}, CHECKOUT)["core"]
         self.assertEqual((counts["refused"], counts["post_check_failures"]), (1, 0))
         self.assertTrue(size.compare(snapshot(*cases), snapshot(*self.rows, refused))[1])
         self.assertTrue(size.compare(snapshot(*self.rows), snapshot(*cases))[1])
+
+    def test_multiline_rejection_requires_the_whole_native_build_diagnostic(self):
+        row, peer = rejection()
+        key = row["id"]
+        # Runtime arguments can cause a separate VM command-line diagnostic.
+        message = "xray run: '--' separator not supported by this command"
+        peer["vm"] = dict(status="failure", first_diagnostic=message, exit_code=1, seconds=0.1,
+                          **streams(b"", (message + "\n").encode()))
+        size.verify_failure(row, peer, CHECKOUT, {key})
+        for broken in (None, dict(peer, id="other.xr"), dict(peer, native=dict(status="pass"))):
+            with self.subTest(peer=broken), self.assertRaises(ValueError):
+                size.verify_failure(row, broken, CHECKOUT, {key})
+        for change in (dict(status="failure"), dict(exit_code=2), dict(stdout_bytes=1),
+                       dict(stdout_sha256="b" * 64), dict(stderr_bytes=1), dict(stderr_sha256="a" * 64),
+                       dict(first_diagnostic="demo.xr:2:4: error[E0331]: different")):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                size.verify_failure(row, dict(peer, build=dict(peer["build"], **change)), CHECKOUT, {key})
+        for change in (dict(stderr_bytes=1), dict(stderr_sha256="a" * 64),
+                       dict(first_diagnostic="other.xr:2:4: error[E0331]: unknown name")):
+            with self.subTest(emit=change), self.assertRaises(ValueError):
+                size.verify_failure(dict(row, **change), peer, CHECKOUT, {key})
 
     def test_invalid_project_requires_the_complete_check_and_three_build_diagnostics(self):
         for detail in ("", "E-EXPORT-SCHEMA: duplicate export 'sub'"):
@@ -290,11 +387,13 @@ class Evidence(unittest.TestCase):
 
     def test_lowering_failure_needs_same_sealed_product_and_inventory(self):
         row, peer = self.failure()
+        row["argv"] = invocation(row["id"], path=row["id"])
         programs = self.programs + [dict(source(row["id"]), path=row["id"])]
         core = {"programs": programs}
         cases = self.rows + [row]
-        report = {"compiler": CLI, "scopes": {"core": {"root": str(CHECKOUT)}}}
-        fake = SimpleNamespace(load=lambda _: (report, {"core": [peer]}))
+        report = {"compiler": CLI, "scopes": {"core": {"root": str(CHECKOUT)}},
+                  "smoke_evidence": {"binary": str(BINARY)}}
+        fake = SimpleNamespace(load=lambda _: (report, {"core": self.programs + [peer]}))
         with tempfile.TemporaryDirectory() as work, patch.dict(sys.modules, acceptance_corpus=fake):
             directory = Path(work) / "generated-c"
             folder = Path(work) / "report"
@@ -305,6 +404,48 @@ class Evidence(unittest.TestCase):
             for compiler, inventory in (({}, core), (CLI, {})):
                 with self.assertRaisesRegex(ValueError, "different acceptance"):
                     size.verified_summary(directory, compiler, inventory, programs, cases)
+            for index, value in ((0, str(CHECKOUT / "other")), (3, str(CHECKOUT / "different.xr"))):
+                changed = deepcopy(cases)
+                changed[-1]["argv"][index] = value
+                with self.subTest(index=index), self.assertRaises(ValueError):
+                    size.verified_summary(directory, CLI, core, programs, changed)
+
+    def test_success_only_and_rejected_commands_are_bound_to_the_same_acceptance_run(self):
+        rejected, peer = rejection()
+        key = "src/example.xr"
+        programs = [dict(source(key), path=key), self.programs[1]]
+        rows = [generated(key, path=key), self.rows[1]]
+        report = {"compiler": CLI, "scopes": {"core": {"root": str(CHECKOUT)}},
+                  "smoke_evidence": {"binary": str(BINARY)}}
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work) / "report"
+            folder.mkdir()
+            directory = folder.parent / "generated-c"
+
+            def load(path):
+                self.assertEqual(path, folder)
+                return report, {"core": programs[:2] + ([peer] if len(programs) == 3 else [])}
+
+            with patch.dict(sys.modules, acceptance_corpus=SimpleNamespace(load=load)):
+                for add_refusal in (False, True):
+                    if add_refusal:
+                        programs.append(dict(source(rejected["id"]), path=rejected["id"]))
+                        rows.append(rejected)
+                    core = {"programs": programs}
+                    (folder / "inputs.json").write_text(json.dumps({"core": core}), encoding="utf-8")
+                    summary = size.verified_summary(directory, CLI, core, programs, rows)
+                    self.assertEqual(summary["core"]["generated"], 2)
+                    self.assertEqual(summary["core"]["refused"], int(add_refusal))
+                    for compiler, inventory in (({}, core), (CLI, {})):
+                        with self.assertRaisesRegex(ValueError, "different acceptance"):
+                            size.verified_summary(directory, compiler, inventory, programs, rows)
+                    for i in range(len(rows)):
+                        for index, value in ((0, str(CHECKOUT / "wrong-xray")), (1, "run"), (2, "-v"),
+                                             (3, str(CHECKOUT / "other.xr")), (4, "--append")):
+                            changed = deepcopy(rows)
+                            changed[i]["argv"][index] = value
+                            with self.subTest(row=i, index=index), self.assertRaises(ValueError):
+                                size.verified_summary(directory, CLI, core, programs, changed)
 
     def test_temporary_diagnostics_keep_their_exact_original_hash_and_vm_verdict(self):
         row, peer = self.failure()
@@ -347,23 +488,55 @@ class Evidence(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "left a C output"):
                 size.compile_one(source(row["id"]), root=root, binary=root / "xray", scratch=root)
 
+    def test_failed_generation_preserves_the_exact_compiler_invocation(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            binary = root / "xray"
+            for row, _ in (self.failure(), rejection()):
+                key = row["id"]
+                (root / key).write_bytes(key.encode())
+                observed = []
+
+                def invoke(stage, command, *args):
+                    observed.append(list(map(str, command)))
+                    return {k: v for k, v in row.items() if k != "argv"}
+
+                runner = SimpleNamespace(_invoke=invoke, _file=lambda checkout, name: checkout / name)
+                with patch.dict(sys.modules, acceptance_runner=runner):
+                    result = size.compile_one(dict(source(key), path=key), root=root, binary=binary, scratch=root)
+                self.assertEqual([result["argv"]], observed)
+                self.assertEqual(result["argv"][:-1], [str(binary), "build", "-c", str(root / key), "-o"])
+                self.assertEqual(Path(result["argv"][-1]).name, "program.c")
+                self.assertEqual(result["status"], row["status"])
+
     def test_compiler_only_measurement_and_sealed_evidence(self):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
-        root = Path(work.name)
+        root = Path(work.name).resolve()
         output, binary = root / "evaluation", root / "xray"
         core = dict(head="revision", programs=self.programs)
+        report = root / "report"
+        report.mkdir()
+        (report / "inputs.json").write_text(json.dumps({"core": core}), encoding="utf-8")
+        calls = {}
 
         def invoke(stage, command, env, directory, data, timeout, path, checkout, key):
             self.assertEqual(stage, "build")
             self.assertEqual(command, [binary, "build", "-c", path, "-o", directory / "program.c"])
             self.assertEqual((data, timeout, checkout), (b"", 30, root))
             self.assertEqual(path.read_bytes(), key.encode())
+            calls[key] = list(map(str, command))
             command[-1].write_bytes(C)
-            return dict(id=key, status="pass", first_diagnostic="", exit_code=0)
+            return success(command[-1])
+
+        def load(folder):
+            self.assertEqual(folder, report)
+            return ({"compiler": {"identity": CLI}, "scopes": {"core": {"root": str(root)}},
+                     "smoke_evidence": {"binary": str(binary)}}, {"core": self.programs})
 
         runner = SimpleNamespace(_invoke=invoke, _file=None)
         corpus = SimpleNamespace(
+            load=load,
             product=lambda root, binary: {"identity": CLI},
             validate_product=lambda compiler, head: self.assertEqual(head, "revision"),
             inputs=SimpleNamespace(discover=lambda root: {"core": core}),
@@ -376,6 +549,7 @@ class Evidence(unittest.TestCase):
             self.assertEqual(summary["stdlib"]["generated"], 1)
             self.assertEqual(summary["core"]["bytes"], 2 * len(C))
             evidence = size.load(output)
+            self.assertEqual({row["id"]: row["argv"] for row in evidence[2]}, calls)
             self.assertEqual(size.compare(evidence, evidence)[1], [])
             (output / "observations.jsonl").write_bytes(b"")
             with self.assertRaisesRegex(ValueError, "digest"):
