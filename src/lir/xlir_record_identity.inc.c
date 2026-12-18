@@ -105,6 +105,14 @@ static bool lir_record_declaration_equal(const XrLirRecordIdentity *a, const XrL
         !memcmp(a->module, b->module, a->module_length) && !memcmp(a->name, b->name, a->name_length);
 }
 
+/* Names of equal length. An unnamed field or variant has a NULL name, and
+ * memcmp requires non-null arguments even for a zero length. */
+static bool lir_name_bytes_equal(const char *a, const char *b, size_t length) {
+    return !length || !memcmp(a, b, length);
+}
+
+#include "xlir_declarations.inc.c"
+
 static bool lir_record_identity_equal(const XrLirRecordIdentity *a, const XrLirRecordIdentity *b) {
     if (!lir_record_declaration_equal(a, b) || a->argument_count != b->argument_count) return false;
     for (uint32_t p = 0; p < a->argument_count; ++p)
@@ -114,19 +122,12 @@ static bool lir_record_identity_equal(const XrLirRecordIdentity *a, const XrLirR
 }
 
 static uint32_t lir_record_identity_hash(const XrLirRecordIdentity *identity) {
-    uint32_t hash = xr_hash_bytes(identity->module, identity->module_length);
-    hash = xr_hash_bytes_update(hash, identity->name, identity->name_length);
+    uint32_t hash = lir_declaration_hash((LirDeclarationKey){.record = identity});
     for (uint32_t p = 0; p < identity->argument_count; ++p) {
         uint32_t argument[] = {hash, identity->arguments[p].type, identity->arguments[p].array_element};
         hash = xr_hash_bytes(argument, sizeof(argument));
     }
     return hash;
-}
-
-/* Names of equal length. An unnamed field or variant has a NULL name, and
- * memcmp requires non-null arguments even for a zero length. */
-static bool lir_name_bytes_equal(const char *a, const char *b, uint32_t length) {
-    return !length || !memcmp(a, b, length);
 }
 
 static bool lir_record_schema_equal(const XrLirRecordField *a, const XrLirRecordField *b,
@@ -138,17 +139,44 @@ static bool lir_record_schema_equal(const XrLirRecordField *a, const XrLirRecord
     return true;
 }
 
-static bool lir_record_declaration_consistent(const XrLirModule *m, const XrLirRecordIdentity *identity,
-                                             const XrLirRecordField *fields, uint32_t count) {
-    for (uint32_t t = 0; t < m->type_count; ++t) {
-        XrLirTypeData data = m->types[t];
-        if (data.shape.kind != XR_LIR_TYPE_RECORD || !lir_record_declaration_equal(&data.record, identity)) continue;
-        if (data.record.argument_count != identity->argument_count || data.record.exported != identity->exported ||
-            data.record.native_id != identity->native_id ||
-            data.record.flags != identity->flags || data.shape.count != count ||
-            !lir_record_schema_equal(data.fields, fields, count, false)) return false;
+static bool lir_record_declaration_consistent(const XrLirTypeData *first, const XrLirRecordIdentity *identity,
+                                              const XrLirRecordField *fields, uint32_t count) {
+    return first->record.argument_count == identity->argument_count &&
+        first->record.exported == identity->exported && first->record.native_id == identity->native_id &&
+        first->record.flags == identity->flags && first->shape.count == count &&
+        lir_record_schema_equal(first->fields, fields, count, false);
+}
+
+/* Validate the whole table before probing. Every distinct key must lead back
+ * to its first record. Counting those records also rules out duplicate slots. */
+static bool lir_record_declarations_valid(const XrLirModule *m) {
+    const XrLirDeclarationIndex *index = &m->record_declarations;
+    if ((index->capacity != 0) != (index->slots != NULL) || (index->capacity && !index->count) ||
+        (index->capacity && (index->capacity & (index->capacity - 1))) || index->count > index->capacity / 2 ||
+        index->count > m->type_count || (index->capacity && index->capacity < 16) ||
+        (index->capacity > 16 && index->count <= index->capacity / 4)) return false;
+    uint32_t occupied = 0;
+    for (uint32_t slot = 0; slot < index->capacity; ++slot) {
+        uint32_t ordinal = index->slots[slot];
+        if (!ordinal) continue;
+        if (ordinal > m->type_count || m->types[ordinal - 1].shape.kind != XR_LIR_TYPE_RECORD)
+            return false;
+        ++occupied;
     }
-    return true;
+    if (occupied != index->count) return false;
+    uint32_t declarations = 0;
+    for (uint32_t n = 0; n < m->type_count; ++n) {
+        const XrLirTypeData *type = &m->types[n];
+        if (type->shape.kind != XR_LIR_TYPE_RECORD) continue;
+        if (!occupied) return false;
+        LirDeclarationKey key = {.record = &type->record};
+        uint32_t first = index->slots[lir_declaration_slot(m, index, key)];
+        if (!first || first > n + 1) return false;
+        if (first == n + 1) ++declarations;
+        else if (!lir_record_declaration_consistent(&m->types[first - 1], &type->record,
+                                                   type->fields, type->shape.count)) return false;
+    }
+    return declarations == occupied;
 }
 
 static char *lir_record_text_copy(XrLirModule *m, const char *text, uint32_t length) {

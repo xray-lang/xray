@@ -5,7 +5,149 @@
  *
  * lir_record_identity_cases.h - Nominal identity, schema and receiving boundaries
  */
+#include "base/xhash.h"
+
+static void record_schema_conflicts(void) {
+    for (unsigned conflict = 0; conflict < 6; ++conflict) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirRecordArgument actual = {XR_LIR_I64, 0};
+        XrLirRecordIdentity id = {.module="ab", .module_length=2, .name="Value", .name_length=5,
+            .arguments=&actual, .argument_count=1};
+        XrLirRecordField fields[] = {{"value", 5, XR_LIR_I64, 0, 0}, {"extra", 5, XR_LIR_I64, 0, 0}};
+        XrLirType first, untouched = XR_LIR_I64;
+        OK(xr_lir_record_type(m, &id, fields, 1, &first));
+        actual.type = XR_LIR_STRING;
+        fields[0].type = XR_LIR_STRING;
+        uint32_t count = 1;
+        switch (conflict) {
+            case 0: fields[0].name = "other"; break;
+            case 1: fields[0].flags = XR_LIR_RECORD_PRIVATE; break;
+            case 2: count = 2; break;
+            case 3: id.exported = 1; break;
+            case 4: id.flags = XR_LIR_RECORD_MODULE_LITERAL; break;
+            // Reusing an exact instance also fixes its concrete field types.
+            case 5: actual.type = XR_LIR_I64; break;
+        }
+        CHECK(xr_lir_record_type(m, &id, fields, count, &untouched) == XR_LIR_INVALID_ARGUMENT);
+        CHECK(untouched == XR_LIR_I64 && m->type_count == 1 && m->record_declarations.count == 1);
+        xr_lir_module_destroy(m);
+    }
+}
+
+static void record_index_corruption(XrLirModule *m, XrLirType record, XrLirType later, XrLirType optional) {
+    XrLirDeclarationIndex *index = &m->record_declarations;
+    uint32_t ordinal = record - XR_LIR_TYPE_COUNT + 1;
+    uint32_t slot = 0, empty = 0;
+    while (slot < index->capacity && index->slots[slot] != ordinal) ++slot;
+    while (empty < index->capacity && index->slots[empty]) ++empty;
+    CHECK(slot < index->capacity && empty < index->capacity);
+    uint32_t *slots = index->slots;
+    index->slots = NULL;
+    CHECK(xr_lir_verify(m, NULL) == XR_LIR_VERIFY_ERROR);
+    index->slots = slots;
+    --index->capacity;
+    CHECK(xr_lir_verify(m, NULL) == XR_LIR_VERIFY_ERROR);
+    ++index->capacity;
+    index->slots[slot] = m->type_count + 1;
+    CHECK(xr_lir_verify(m, NULL) == XR_LIR_VERIFY_ERROR);
+    index->slots[slot] = optional - XR_LIR_TYPE_COUNT + 1;
+    CHECK(xr_lir_verify(m, NULL) == XR_LIR_VERIFY_ERROR);
+    // An equivalent specialization cannot replace the first declaration.
+    index->slots[slot] = later - XR_LIR_TYPE_COUNT + 1;
+    CHECK(xr_lir_verify(m, NULL) == XR_LIR_VERIFY_ERROR);
+    index->slots[slot] = 0;
+    --index->count;
+    CHECK(xr_lir_verify(m, NULL) == XR_LIR_VERIFY_ERROR);
+    index->slots[slot] = ordinal;
+    ++index->count;
+    index->slots[empty] = ordinal;
+    ++index->count;
+    CHECK(xr_lir_verify(m, NULL) == XR_LIR_VERIFY_ERROR);
+    index->slots[empty] = 0;
+    CHECK(xr_lir_verify(m, NULL) == XR_LIR_VERIFY_ERROR);
+    --index->count;
+    OK(xr_lir_verify(m, NULL));
+}
+
+static void record_declaration_growth(void) {
+    XrLirModule *m = NULL;
+    OK(xr_lir_module_create(NULL, &m));
+    XrLirType optional, a, b, split, other, again;
+    OK(xr_lir_nullable_type(m, XR_LIR_I64, &optional));
+    XrLirRecordField field = {"value", 5, XR_LIR_I64, 0, 0};
+    XrLirRecordArgument actual = {XR_LIR_I64, 0};
+    XrLirRecordIdentity id = {.module="ab", .module_length=2, .name="Value", .name_length=5,
+        .arguments=&actual, .argument_count=1};
+    OK(xr_lir_record_type(m, &id, &field, 1, &a));
+    actual.type = XR_LIR_STRING;
+    field.type = XR_LIR_STRING;
+    OK(xr_lir_record_type(m, &id, &field, 1, &b));
+    CHECK(a != b && m->record_declarations.count == 1);
+
+    // Both keys hash the bytes "abValue", but the module boundary differs.
+    XrLirRecordIdentity key = {.module="a", .module_length=1, .name="bValue", .name_length=6};
+    CHECK(xr_hash_bytes_update(xr_hash_bytes(id.module, 2), id.name, 5) ==
+          xr_hash_bytes_update(xr_hash_bytes(key.module, 1), key.name, 6));
+    OK(xr_lir_record_type(m, &key, NULL, 0, &split));
+    key = (XrLirRecordIdentity){.module="cd", .module_length=2, .name="Value", .name_length=5};
+    OK(xr_lir_record_type(m, &key, NULL, 0, &other));
+    CHECK(split != other && m->record_declarations.count == 3);
+    uint32_t capacity = m->record_declarations.capacity;
+    char name[16];
+    key.name = name;
+    for (unsigned i = 0; i < 96; ++i) {
+        CHECK(snprintf(name, sizeof(name), "Extra%03u", i) == 8);
+        key.name_length = 8;
+        OK(xr_lir_record_type(m, &key, NULL, 0, &again));
+    }
+    CHECK(m->record_declarations.capacity > capacity && m->record_declarations.count == 99);
+    OK(xr_lir_record_type(m, &id, &field, 1, &again));
+    CHECK(again == b && m->record_declarations.count == 99);
+    OK(xr_lir_module_finish(m, NULL));
+    record_index_corruption(m, a, b, optional);
+    // This is a valid individual record but conflicts with its sibling's schema.
+    m->types[b - XR_LIR_TYPE_COUNT].record.exported = 1;
+    CHECK(xr_lir_verify(m, NULL) == XR_LIR_VERIFY_ERROR);
+    m->types[b - XR_LIR_TYPE_COUNT].record.exported = 0;
+    OK(xr_lir_verify(m, NULL));
+    xr_lir_module_destroy(m);
+}
+
+static void function_name_growth(void) {
+    static const char first[] = "f2dc42c86", second[] = "fcc6c4bab";
+    CHECK(xr_hash_bytes(first, sizeof(first) - 1) == xr_hash_bytes(second, sizeof(second) - 1));
+    XrLirModule *m = NULL;
+    OK(xr_lir_module_create(NULL, &m));
+    char name[16] = "f2dc42c86";
+    XrLirFunctionSpec spec = {.name=name, .name_length=sizeof(first) - 1, .result=XR_LIR_I64};
+    XrLirFunction f;
+    OK(xr_lir_declare_function(m, &spec, &f));
+    CHECK(f.id == 1);
+    memcpy(name, second, sizeof(second));
+    OK(xr_lir_declare_function(m, &spec, &f));
+    CHECK(f.id == 2);
+    uint32_t capacity = m->function_names.capacity, functions = m->function_capacity;
+    for (unsigned i = 0; i < 96; ++i) {
+        CHECK(snprintf(name, sizeof(name), "helper%03u", i) == 9);
+        OK(xr_lir_declare_function(m, &spec, &f));
+        CHECK(f.id == i + 3);
+    }
+    CHECK(m->function_names.capacity > capacity && m->function_capacity > functions);
+    CHECK(m->function_count == 98 && m->function_names.count == 98);
+    CHECK(!memcmp(m->functions[0].name, first, sizeof(first) - 1));
+    CHECK(!memcmp(m->functions[1].name, second, sizeof(second) - 1));
+    spec.name = second;
+    spec.result = XR_LIR_I1;
+    CHECK(xr_lir_declare_function(m, &spec, &f) == XR_LIR_INVALID_ARGUMENT);
+    CHECK(!f.id && !f.module && m->function_count == 98 && m->function_names.count == 98);
+    xr_lir_module_destroy(m);
+}
+
 static void record_identity_cases(void) {
+    record_schema_conflicts();
+    record_declaration_growth();
+    function_name_growth();
     XrLirModule *m = NULL, *copy = NULL;
     OK(xr_lir_module_create(NULL, &m)); OK(xr_lir_module_create(NULL, &copy));
     char module[] = "alpha", name[] = "Value", last[] = "z", first[] = "a";

@@ -1,0 +1,62 @@
+// Distinct column classes share the same field shape.
+class A { code: i64 = 1 }
+class B { code: i64 = 2 }
+class C { code: i64 = 3 }
+class D { code: i64 = 4 }
+class E { code: i64 = 5 }
+class F { code: i64 = 6 }
+class G { code: i64 = 7 }
+class H { code: i64 = 8 }
+class I { code: i64 = 9 }
+class J { code: i64 = 10 }
+class K { code: i64 = 11 }
+class L { code: i64 = 12 }
+class M { code: i64 = 13 }
+class N { code: i64 = 14 }
+class O { code: i64 = 15 }
+class P { code: i64 = 16 }
+class Q { code: i64 = 17 }
+class R { code: i64 = 18 }
+
+class Slot<Row, Column> {
+    tag: Row
+    item: Column
+
+    init(tag: Row, item: Column) {
+        this.tag = tag
+        this.item = item
+    }
+
+    read() -> Column { return this.item }
+}
+
+// Fold in order and read the first slot again after constructing the last.
+fn row<T>(tag: T, weight: i64) -> i64 {
+    const first = Slot<T, A>(tag, A())
+    var sum = first.read().code
+    sum = sum * 2 + Slot<T, B>(tag, B()).read().code
+    sum = sum * 2 + Slot<T, C>(tag, C()).read().code
+    sum = sum * 2 + Slot<T, D>(tag, D()).read().code
+    sum = sum * 2 + Slot<T, E>(tag, E()).read().code
+    sum = sum * 2 + Slot<T, F>(tag, F()).read().code
+    sum = sum * 2 + Slot<T, G>(tag, G()).read().code
+    sum = sum * 2 + Slot<T, H>(tag, H()).read().code
+    sum = sum * 2 + Slot<T, I>(tag, I()).read().code
+    sum = sum * 2 + Slot<T, J>(tag, J()).read().code
+    sum = sum * 2 + Slot<T, K>(tag, K()).read().code
+    sum = sum * 2 + Slot<T, L>(tag, L()).read().code
+    sum = sum * 2 + Slot<T, M>(tag, M()).read().code
+    sum = sum * 2 + Slot<T, N>(tag, N()).read().code
+    sum = sum * 2 + Slot<T, O>(tag, O()).read().code
+    sum = sum * 2 + Slot<T, P>(tag, P()).read().code
+    sum = sum * 2 + Slot<T, Q>(tag, Q()).read().code
+    sum = sum * 2 + Slot<T, R>(tag, R()).read().code
+    return sum + weight * first.read().code
+}
+
+print(row<i64>(42, 10), row<bool>(true, 20), row<R>(R(), 30))
+print(row<R>(R(), 1), row<i64>(-3, 2), row<bool>(false, 3))
+
+const last = Slot<i64, R>(-7, R())
+const first = Slot<bool, A>(false, A())
+print(last.tag, last.read().code, first.tag, first.read().code)

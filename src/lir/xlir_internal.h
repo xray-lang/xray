@@ -146,16 +146,23 @@ typedef struct XrLirTypeData {
 static inline uint32_t xr_lir_inline_array_slot(XrLirArrayOperation operation) {
     return operation == XR_LIR_ARRAY_OP_CAPACITY ? XR_LIR_ARRAY_OP_PUSH : (uint32_t)operation - 1;
 }
+typedef struct XrLirDeclarationIndex {
+    uint32_t *slots;
+    uint32_t count, capacity;
+} XrLirDeclarationIndex;
+
 struct XrLirModule {
     XrLirTypeData *types;
     uint32_t type_count, type_capacity;
     uint32_t *type_index, type_index_capacity;
+    XrLirDeclarationIndex record_declarations;
     XrLirLiteralData *literals;
     uint32_t literal_count, literal_capacity;
     XrLirMapLiteral *map_literals;
     uint32_t map_literal_count,map_literal_capacity;
     XrLirFunctionData *functions;
     uint32_t function_count, function_capacity;
+    XrLirDeclarationIndex function_names;
     XrLirIntrinsic *intrinsics;
     uint32_t intrinsic_count;
     XrLirArrayIntrinsic *array_intrinsics;
