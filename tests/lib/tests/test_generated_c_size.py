@@ -187,6 +187,32 @@ class Evidence(unittest.TestCase):
         self.assertTrue(size.compare(snapshot(*cases), snapshot(*self.rows, refused))[1])
         self.assertTrue(size.compare(snapshot(*self.rows), snapshot(*cases))[1])
 
+    def test_invalid_project_requires_the_complete_check_and_three_build_diagnostics(self):
+        for detail in ("", "E-EXPORT-SCHEMA: duplicate export 'sub'"):
+            row, peer = self.failure()
+            key = row["id"]
+            error = f": source authority failed (2): {detail}"
+            data = (str(CHECKOUT / key) + error + "\n").encode()
+            row.update(first_diagnostic=key + error, stderr_bytes=len(data), stderr_sha256=sha256(data).hexdigest())
+            prefix = f"error: {detail}\n" if detail else ""
+            check = (prefix + "source build failed (stage=2 status=invalid)\n").encode()
+            peer.update(vm=row.copy(), build=row.copy(),
+                        check=dict(row, stderr_bytes=len(check), stderr_sha256=sha256(check).hexdigest(),
+                                   first_diagnostic=check.decode().splitlines()[0]))
+            size.verify_failure(row, peer, CHECKOUT, {key})
+            counts = size.totals([row])
+            self.assertEqual((counts["invalid_projects"], counts["refused"], counts["post_check_failures"]),
+                             (1, 0, 0))
+            for change in (dict(status="pass", exit_code=0), dict(stderr_sha256="a" * 64),
+                           dict(stderr_bytes=len(check) + 1), dict(first_diagnostic="invalid"),
+                           dict(stdout_bytes=2), dict(sanitizer="detected")):
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    size.verify_failure(row, dict(peer, check=dict(peer["check"], **change)), CHECKOUT, {key})
+            for stage in ("vm", "build"):
+                with self.assertRaises(ValueError):
+                    size.verify_failure(row, dict(peer, **{stage: dict(row, stderr_sha256="a" * 64)}),
+                                        CHECKOUT, {key})
+
     def test_unknown_diagnostics_and_broken_evidence_are_not_refusals(self):
         row, peer = self.failure()
         inputs = self.programs + [dict(source(row["id"]), path=row["id"])]

@@ -169,13 +169,22 @@ def compile_one(row: dict, *, root: Path, binary: Path, scratch: Path) -> dict:
         return result
 
 
+def invalid_project(row: dict):
+    """The manifest loader reports XR_MANIFEST_INVALID before source checking."""
+    if row["status"] == "failure":
+        return re.fullmatch(re.escape(row["id"]) + r"(: source authority failed \(2\): ([^\r\n\x00]*))",
+                            row["first_diagnostic"])
+
+
 def totals(rows: list[dict]) -> dict:
     generated = [row for row in rows if row["status"] == "pass"]
+    invalid = sum(bool(invalid_project(r)) for r in rows)
     maximum = max(((fn["bytes"], row["id"], symbol) for row in generated
                    for symbol, fn in row["functions"].items()), default=(0, "", ""))
     return dict(programs=len(rows), generated=len(generated),
                 refused=sum(r["status"] == "rejected" for r in rows),
-                post_check_failures=sum(r["status"] == "failure" for r in rows),
+                invalid_projects=invalid,
+                post_check_failures=sum(r["status"] == "failure" for r in rows) - invalid,
                 bytes=sum(row["bytes"] for row in generated),
                 normalized_bytes=sum(row["normalized_bytes"] for row in generated),
                 functions=sum(len(row["functions"]) for row in generated),
@@ -196,23 +205,37 @@ def verify_failure(row: dict, peer: dict | None, checkout: Path | None, paths: s
             f"{key}: invalid unsuccessful C generation")
     if row["status"] == "rejected":
         return
-    match = re.fullmatch(r"([^\r\n\x00]+?)(:[1-9]\d*:[1-9]\d*: [^\r\n\x00]+)", line)
     require(row["status"] == "failure" and peer is not None and peer["id"] == key
-            and peer["check"]["status"] == "pass" and peer["check"]["exit_code"] == 0
-            and peer["native"]["status"] == "not_run" and checkout and checkout.is_absolute() and match,
+            and peer["native"]["status"] == "not_run" and checkout and checkout.is_absolute(),
             f"{key}: unconfirmed compiler failure: {line}")
+    check = peer["check"]
+    project = invalid_project(row)
+    if project:
+        # check renders the manifest diagnostic and a separate stage summary.
+        name = key
+        suffix, message = project.groups()
+        detail = f"error: {message}\n" if message else ""
+        raw = (detail + "source build failed (stage=2 status=invalid)\n").encode()
+        require(peer["path"] == key and check["status"] == "failure" and check["exit_code"] == 1
+                and check["first_diagnostic"] == raw.decode().splitlines()[0]
+                and check["stdout_bytes"] == 0 and check["stdout_sha256"] == row["stdout_sha256"]
+                and check["stderr_bytes"] == len(raw) and check["stderr_sha256"] == sha256(raw).hexdigest()
+                and "sanitizer" not in check, f"{key}: inconsistent project diagnostic")
+    else:
+        match = re.fullmatch(r"([^\r\n\x00]+?)(:[1-9]\d*:[1-9]\d*: [^\r\n\x00]+)", line)
+        require(check["status"] == "pass" and check["exit_code"] == 0 and match,
+                f"{key}: unconfirmed lowering failure: {line}")
+        name, suffix = match.groups()
 
-    # run, build and build -c share lowering. Reconstruct the *entire* one-line
-    # diagnostic, including the LF, separately for each command. Only a known
-    # input's temporary source prefix may differ between the two scratch areas.
-    name, suffix = match.groups()
+    # Reconstruct the entire one-line diagnostic, including the LF, separately
+    # for each command. Only a known input's temporary source prefix may differ.
     for stage, record in (("vm", peer["vm"]), ("build", peer["build"]), ("emit", row)):
         require(type(record["exit_code"]) is int and record["exit_code"] == 1,
                 f"{key}: {stage} did not return a compiler diagnostic")
         actual = _classify("vm" if stage == "vm" else "build", record["exit_code"], line)
         require(record["first_diagnostic"] == line and actual == "failure"
                 and record["stdout_bytes"] == 0 and record["stdout_sha256"] == row["stdout_sha256"]
-                and "sanitizer" not in record, f"{key}: {stage} did not reproduce the lowering failure")
+                and "sanitizer" not in record, f"{key}: {stage} did not reproduce the compiler failure")
         if name == key and peer["path"] is None:
             origin = Path(record.get("temporary_source", ""))
             prefix = "xc-" if stage == "emit" else "xa-"
