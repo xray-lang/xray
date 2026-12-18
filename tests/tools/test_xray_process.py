@@ -8,6 +8,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -251,6 +252,46 @@ class ProcessGroupCleanupTest(unittest.TestCase):
                     xray_process.run_child(["fixture"], timeout=2)
             self.assertEqual(child.wait.call_count, 2)
             self.assertLessEqual(child.wait.call_args.kwargs["timeout"], xray_process.GROUP_EXIT_SECONDS)
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux session ownership")
+    def test_benchmark_observer_leaves_timed_out_leader_for_session_drain(self):
+        import array_access_benchmark as benchmark
+
+        drain = xray_process._drain_linux_session
+        leaders = []
+
+        def after_observation(pid, deadline):
+            # Force the observer to finish before the first session scan.
+            for thread in threading.enumerate():
+                if thread.name == "benchmark-exit-observer":
+                    thread.join(timeout=2)
+                    self.assertFalse(thread.is_alive())
+            leaders.append(pid)
+            drain(pid, deadline)
+
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(xray_process, "_drain_linux_session", after_observation):
+            row = benchmark.execute([sys.executable, "-c", "import time; time.sleep(60)"],
+                                    Path(directory), "timeout", os.environ.copy(), timeout=0.1)
+        self.assertEqual(leaders, [row["processes"][0]["pid"]])
+        self.assertEqual(row["state"], "TERMINAL_DRAINED", row.get("error"))
+        self.assertTrue(row["timedOut"])
+        self.assertEqual(row["exitAfterCleanup"], -signal.SIGKILL)
+        with self.assertRaises(ChildProcessError):
+            os.waitpid(leaders[0], os.WNOHANG)
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux exit observation")
+    def test_failed_benchmark_observation_preserves_cleanup_and_invalidates_timing(self):
+        import array_access_benchmark as benchmark
+
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(os, "waitid", side_effect=OSError("unavailable")):
+            row = benchmark.execute([sys.executable, "-c", "pass"], Path(directory), "good",
+                                    os.environ.copy(), timeout=5)
+        self.assertEqual(row["state"], "TERMINAL_DRAINED")
+        self.assertEqual(row["exit"], 0)
+        self.assertFalse(row["timingValid"])
+        self.assertFalse(row["ok"])
 
     def test_real_command_exit_status_is_returned(self):
         self.assertEqual(xray_process.run_child([sys.executable, "-c", "raise SystemExit(3)"]), 3)

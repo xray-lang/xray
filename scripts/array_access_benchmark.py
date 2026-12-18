@@ -131,8 +131,18 @@ def execute(argv: list, directory: Path, name: str, env: dict, expected: bytes |
                 # A finite POSIX Popen.wait polls with backoff. Observe the
                 # blocking native wait instead; the existing owner still
                 # enforces the deadline and kills/drains the process tree.
-                code = super().wait()
-                self.observation.update(finished=time.perf_counter(), exit=code)
+                if sys.platform == "linux":
+                    # The session owner must keep the leader waitable until
+                    # it has checked every process group after a timeout.
+                    try:
+                        os.waitid(os.P_PID, self.pid, os.WEXITED | os.WNOWAIT)
+                    except OSError as error:
+                        self.observation["waitObservationError"] = repr(error)
+                        return
+                    self.observation["finished"] = time.perf_counter()
+                else:
+                    code = super().wait()
+                    self.observation.update(finished=time.perf_counter(), exit=code)
             except BaseException as error:
                 self.exit_error = error
             finally:
@@ -163,8 +173,12 @@ def execute(argv: list, directory: Path, name: str, env: dict, expected: bytes |
             self.exit_waiter.join()
             if self.exit_error is not None:
                 raise self.exit_error
+            if "waitObservationError" in self.observation:
+                return super().wait(timeout=remaining())
             if deadline is not None and self.observation["finished"] > deadline:
                 raise subprocess.TimeoutExpired(self.args, timeout)
+            if sys.platform == "linux":
+                self.observation["exit"] = super().wait()
             return self.observation["exit"]
 
     argv = list(map(str, argv))
@@ -190,7 +204,7 @@ def execute(argv: list, directory: Path, name: str, env: dict, expected: bytes |
     row.update(exit=code, timedOut=isinstance(failure, subprocess.TimeoutExpired),
                state="NEEDS_RECOVERY" if isinstance(failure, xray_process.RecoveryRequired) else "TERMINAL_DRAINED",
                streams={key: {"path": str(path), "sha256": digest(path)} for key, path in paths.items()})
-    if captured and "finished" in captured[0]:
+    if captured and "finished" in captured[0] and "exit" in captured[0]:
         row["processWallSeconds"] = captured[0]["finished"] - captured[0]["started"]
         row["exitAfterCleanup"] = captured[0]["exit"]
     if failure:
@@ -200,7 +214,7 @@ def execute(argv: list, directory: Path, name: str, env: dict, expected: bytes |
             row["windowsProcess"] = windows_process_accounting(int(process_handle))
         except (AttributeError, OSError) as error:
             row["windowsProcess"] = {"unavailable": str(error)}
-    row["timingValid"] = (len(captured) == 1 and "finished" in captured[0]
+    row["timingValid"] = (len(captured) == 1 and "exitAfterCleanup" in row
                           and "waitObservationError" not in captured[0])
     row["ok"] = row["timingValid"] and failure is None and code == 0 and (expected is None or
         (paths["stdout"].read_bytes() == expected and not paths["stderr"].read_bytes()))
