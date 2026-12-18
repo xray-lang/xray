@@ -145,6 +145,7 @@ def independent(old: dict, new: dict) -> bool:
     path = PureWindowsPath if first["platform"] == "win32" else PurePosixPath
     if first["platform"] != last["platform"] or path(first["tmpdir"]) == path(last["tmpdir"]):
         return False
-    fields = ("parent_pid", "pid", "start_ns", "end_ns", "wall_start_ns", "wall_end_ns")
-    return len({tuple(row[stage]["observation"][k] for k in fields)
-                for row in (old, new) for stage in ("vm", "native")}) == 4
+    runs = [row[stage]["observation"] for row in (old, new) for stage in ("vm", "native")]
+    # Hosts can reuse process IDs. Finishing times cannot establish a new launch.
+    return (len({(run["pid"], run["wall_start_ns"]) for run in runs}) == 4
+            and len({(run["parent_pid"], run["pid"], run["start_ns"]) for run in runs}) == 4)

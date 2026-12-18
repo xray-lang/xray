@@ -144,6 +144,21 @@ class HostOutputs(unittest.TestCase):
         zero = dict(data, syscalls=CPU.replace("tv_sec=1, tv_nsec=32999999", "tv_sec=0, tv_nsec=500000"))
         self.assertTrue(host.matches(CLOCKS, OUTPUTS[CLOCKS].replace(b"1032", b"0"), zero))
 
+    def test_trace_thread_ids_and_runtime_clock_bounds(self):
+        realtime = OTHER.replace("MONOTONIC", "REALTIME").replace(
+            "tv_sec=8, tv_nsec=166666", "tv_sec=1700000000, tv_nsec=999999")
+        for key in (LOAD, SYSTEM, CLOCKS):
+            data = observation(key)
+            trace = data["syscalls"]
+            self.assertTrue(host.matches(key, OUTPUTS[key], dict(data, syscalls=OTHER + realtime + trace)))
+            for bad in (trace.replace("307   ", "2147483648   "),
+                        OTHER.replace("tv_sec=8", "tv_sec=9") + trace,
+                        OTHER.replace("166666", "166665") + trace,
+                        realtime.replace("999999", "1000001") + trace,
+                        realtime.replace("999999", "999998") + trace):
+                with self.subTest(key=key, trace=bad):
+                    self.assertFalse(host.matches(key, OUTPUTS[key], dict(data, syscalls=bad)))
+
     def test_trace_pairing_is_per_thread_and_requires_success(self):
         load = info().replace("sysinfo(", "sysinfo( <unfinished ...>\n" + OTHER + "307   <... sysinfo resumed>")
         self.assertTrue(host.matches(LOAD, OUTPUTS[LOAD], dict(observation(LOAD), syscalls=load)))

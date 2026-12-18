@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Exercise hosted pipe blocking, and POSIX FIFO capacity and exhaustion."""
 
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
@@ -10,7 +10,9 @@ import subprocess
 import sys
 import tempfile
 import time
-import uuid
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest import host_blocking as host
 
 
 # The guest compiles its program before it can publish a marker; under a
@@ -29,161 +31,22 @@ def wait_marker(child, marker, timeout=WAIT_SECONDS):
         time.sleep(0.002)
 
 
-def fill_pipe(descriptor):
-    total = 0
-    for chunk in (b"Z" * 4096, b"Z"):
-        while True:
-            try:
-                written = os.write(descriptor, chunk)
-                assert written > 0
-                total += written
-            except BlockingIOError:
-                break
-    return total
-
-
-@contextmanager
-def windows_pipe():
-    import ctypes
-    from ctypes import wintypes
-
-    pipe_access_outbound = 0x00000002
-    first_pipe_instance = 0x00080000
-    pipe_nowait = 0x00000001
-    pipe_reject_remote_clients = 0x00000008
-    error_pipe_connected = 535
-    error_pipe_listening = 536
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-
-    create = kernel.CreateNamedPipeW
-    create.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD,
-                       wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p]
-    create.restype = wintypes.HANDLE
-    connect = kernel.ConnectNamedPipe
-    connect.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
-    connect.restype = wintypes.BOOL
-    write = kernel.WriteFile
-    write.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD,
-                      ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
-    write.restype = wintypes.BOOL
-    close = kernel.CloseHandle
-    close.argtypes = [wintypes.HANDLE]
-    close.restype = wintypes.BOOL
-
-    name = rf"\\.\pipe\xray-host-blocking-{uuid.uuid4().hex}"
-    # The server never waits in ConnectNamedPipe or WriteFile. CreateFileW
-    # opens the guest end in blocking mode independently of the server mode.
-    handle = create(name, pipe_access_outbound | first_pipe_instance,
-                    pipe_nowait | pipe_reject_remote_clients, 1, 4096, 0, 0, None)
-    if handle == ctypes.c_void_p(-1).value:
-        raise ctypes.WinError(ctypes.get_last_error())
-
-    def release():
-        if not connect(handle, None):
-            error = ctypes.get_last_error()
-            if error != error_pipe_connected:
-                raise ctypes.WinError(error)
-        payload = ctypes.create_string_buffer(b"A")
-        count = wintypes.DWORD()
-        if not write(handle, payload, 1, ctypes.byref(count), None):
-            raise ctypes.WinError(ctypes.get_last_error())
-        assert count.value == 1, count.value
-
-    try:
-        if not connect(handle, None):
-            error = ctypes.get_last_error()
-            if error != error_pipe_listening:
-                raise ctypes.WinError(error)
-        yield name, release
-    finally:
-        if not close(handle):
-            raise ctypes.WinError(ctypes.get_last_error())
-
-
-def blocking_environment(workers):
-    env = dict(os.environ, XRAY_WORKERS=str(workers), NO_COLOR="1")
-    if workers == 2:
-        env.update(XRAY_BLOCKING_THREADS="1", XRAY_BLOCKING_THREADS_MAX="1")
-    return env
-
-
-def run_windows_read(command, directory, workers):
+def run_case(command, directory, plan):
     directory.mkdir()
-    with windows_pipe() as (pipe_name, release):
-        env = dict(blocking_environment(workers), XRAY_TEST_READ_PIPE=pipe_name)
-        with subprocess.Popen(command, cwd=directory, env=env, stdout=subprocess.PIPE,
+    with host.prepare(plan, directory, os.environ) as fixture:
+        with subprocess.Popen(command, cwd=directory, env=fixture.env, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, text=True) as child:
             try:
-                wait_marker(child, directory / "progress")
-                release()
+                fixture.transfer(lambda name: wait_marker(child, directory / name))
                 stdout, stderr = child.communicate(timeout=WAIT_SECONDS)
-                assert (child.returncode, stdout, stderr) == (0, "65\n1\n", ""), (command, stdout, stderr)
+                assert (child.returncode, stdout, stderr) == (0, plan.stdout.decode("ascii"), ""), (
+                    command, stdout, stderr)
+                fixture.finish()
+                return fixture.proof
             finally:
                 if child.poll() is None:
                     child.kill()
                     child.wait(timeout=5)
-
-
-def run_case(command, directory, operation, workers):
-    directory.mkdir()
-    fifo = directory / "data.fifo"
-    os.mkfifo(fifo)
-    # Keeping both directions open makes open independent of the transfer.
-    env = blocking_environment(workers)
-    with ExitStack() as descriptors:
-        reader = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
-        descriptors.callback(os.close, reader)
-        writer = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
-        descriptors.callback(os.close, writer)
-        original = fill_pipe(writer) if operation == "write" else 0
-        with subprocess.Popen(command, cwd=directory, env=env, stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE, text=True) as child:
-            try:
-                wait_marker(child, directory / "progress")
-                if operation == "read":
-                    assert os.write(writer, b"A") == 1
-                else:
-                    while original:
-                        chunk = os.read(reader, min(original, 4096))
-                        assert chunk == b"Z" * len(chunk) and chunk
-                        original -= len(chunk)
-                expected = "65\n1\n" if operation == "read" else "1\n1\n"
-                stdout, stderr = child.communicate(timeout=WAIT_SECONDS)
-                assert (child.returncode, stdout, stderr) == (0, expected, ""), (command, stdout, stderr)
-                if operation == "write":
-                    assert os.read(reader, 1) == b"A"
-            finally:
-                if child.poll() is None:
-                    child.kill()
-                    child.wait(timeout=5)
-
-
-def run_peer_latency(command, directory):
-    """Returns how long after its spawn the peer of a task blocked in a read
-    from an empty FIFO started on one worker."""
-    directory.mkdir()
-    fifo = directory / "data.fifo"
-    os.mkfifo(fifo)
-    env = dict(os.environ, XRAY_WORKERS="1", NO_COLOR="1")
-    with ExitStack() as descriptors:
-        reader = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
-        descriptors.callback(os.close, reader)
-        writer = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
-        descriptors.callback(os.close, writer)
-        with subprocess.Popen(command, cwd=directory, env=env, stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE, text=True) as child:
-            try:
-                wait_marker(child, directory / "progress")
-                assert os.write(writer, b"A") == 1
-                stdout, stderr = child.communicate(timeout=WAIT_SECONDS)
-                assert (child.returncode, stdout, stderr) == (0, "1\n", ""), (command, stdout, stderr)
-            finally:
-                if child.poll() is None:
-                    child.kill()
-                    child.wait(timeout=5)
-    waited = int((directory / "progress").read_text())
-    assert waited >= 0, (command, waited)
-    return waited
 
 
 # A read from an empty FIFO hands its only processor over at once: the task
@@ -198,7 +61,7 @@ def best_peer_latency(command, directory, limit_ns):
     directory.mkdir()
     samples = []
     for attempt in range(LATENCY_ATTEMPTS):
-        samples.append(run_peer_latency(command, directory / str(attempt)))
+        samples.append(run_case(command, directory / str(attempt), host.case("peer_latency"))["waited_ns"])
         if samples[-1] < limit_ns:
             return samples[-1]
     raise AssertionError((command, samples, limit_ns))
@@ -206,35 +69,33 @@ def best_peer_latency(command, directory, limit_ns):
 
 def run_capacity(command, directory, grow=False, full_stderr=False):
     directory.mkdir()
-    fifo = directory / "data.fifo"
-    marker = directory / "progress"
-    os.mkfifo(fifo)
-    env = dict(os.environ, XRAY_WORKERS="1", XRAY_BLOCKING_THREADS="1",
-               XRAY_BLOCKING_THREADS_MAX="2" if grow else "1", NO_COLOR="1")
-    with ExitStack() as descriptors:
+    plan = host.case("capacity") if grow else host.EXHAUST
+    with host.prepare(plan, directory, os.environ) as fixture, ExitStack() as descriptors:
         stderr_target = subprocess.PIPE
         if full_stderr:
             read_end, stderr_target = os.pipe()
             descriptors.callback(os.close, read_end)
             descriptors.callback(os.close, stderr_target)
             os.set_blocking(stderr_target, False)
-            assert fill_pipe(stderr_target) > 0
+            assert host.fill_pipe(stderr_target) > 0
             os.set_blocking(stderr_target, True)
         deadline = time.monotonic() + 30
-        with subprocess.Popen(command, cwd=directory, env=env, stdout=subprocess.PIPE,
+        with subprocess.Popen(command, cwd=directory, env=fixture.env, stdout=subprocess.PIPE,
                               stderr=stderr_target, text=True) as child:
-            try:
+            def wait(name):
                 # Source preparation is outside the runtime stall window.
-                wait_marker(child, directory / "started", deadline - time.monotonic())
-                if grow:
-                    wait_marker(child, marker, min(5, deadline - time.monotonic()))
-                    writer = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
-                    descriptors.callback(os.close, writer)
+                remaining = deadline - time.monotonic()
+                wait_marker(child, directory / name, remaining if name == "started" else min(5, remaining))
+
+            try:
+                fixture.transfer(wait)
                 stdout, stderr = child.communicate(timeout=min(5, deadline - time.monotonic()))
                 if grow:
-                    assert (child.returncode, stdout, stderr) == (0, "3\n", ""), (command, stdout, stderr)
+                    assert (child.returncode, stdout, stderr) == (0, plan.stdout.decode("ascii"), ""), (
+                        command, stdout, stderr)
                 else:
-                    assert (child.returncode, stdout) == (1, "") and not marker.exists(), (command, stdout, stderr)
+                    assert (child.returncode, stdout) == (1, "") and not (directory / "progress").exists(), (
+                        command, stdout, stderr)
                     if not full_stderr:
                         diagnostic = (
                             r"\[Fatal\] E0704: blocking call thread limit exhausted \(2 blocked, "
@@ -249,16 +110,16 @@ def run_capacity(command, directory, grow=False, full_stderr=False):
 
 def run_main_backpressure(command, directory):
     directory.mkdir()
-    os.mkfifo(directory / "first.fifo")
-    os.mkfifo(directory / "second.fifo")
-    env = dict(os.environ, XRAY_WORKERS="1", XRAY_BLOCKING_THREADS="1",
-               XRAY_BLOCKING_THREADS_MAX="1", NO_COLOR="1")
-    try:
-        result = subprocess.run(command, cwd=directory, env=env, capture_output=True, text=True, timeout=WAIT_SECONDS)
-    except subprocess.TimeoutExpired as failure:
-        raise AssertionError((command, "main task did not release blocked workers", failure.stdout, failure.stderr)) from failure
-    assert (result.returncode, result.stdout, result.stderr) == (0, "1\n2\n3\n3\n", ""), (
-        command, result.returncode, result.stdout, result.stderr)
+    plan = host.case("main_backpressure")
+    with host.prepare(plan, directory, os.environ) as fixture:
+        try:
+            result = subprocess.run(command, cwd=directory, env=fixture.env, capture_output=True,
+                                    text=True, timeout=WAIT_SECONDS)
+        except subprocess.TimeoutExpired as failure:
+            raise AssertionError((command, "main task did not release blocked workers",
+                                  failure.stdout, failure.stderr)) from failure
+        assert (result.returncode, result.stdout, result.stderr) == (0, plan.stdout.decode("ascii"), ""), (
+            command, result.returncode, result.stdout, result.stderr)
 
 
 def main():
@@ -278,8 +139,8 @@ def main():
                                    capture_output=True, text=True, timeout=30)
             assert built.returncode == 0, (built.stdout, built.stderr)
             for workers in (1, 2):
-                run_windows_read([binary, "run", source], work / f"read-vm-{workers}", workers)
-                run_windows_read([product], work / f"read-native-{workers}", workers)
+                run_case([binary, "run", source], work / f"read-vm-{workers}", host.case("windows_read", workers))
+                run_case([product], work / f"read-native-{workers}", host.case("windows_read", workers))
             print("PASS File.read allowed VM and native peer progress before Windows pipe release")
             return
 
@@ -289,8 +150,8 @@ def main():
             built = subprocess.run([binary, "build", source, "-o", product], capture_output=True, text=True, timeout=30)
             assert built.returncode == 0, (built.stdout, built.stderr)
             for workers in (1, 2):
-                run_case([binary, "run", source], work / f"{operation}-vm-{workers}", operation, workers)
-                run_case([product], work / f"{operation}-native-{workers}", operation, workers)
+                run_case([binary, "run", source], work / f"{operation}-vm-{workers}", host.case(operation, workers))
+                run_case([product], work / f"{operation}-native-{workers}", host.case(operation, workers))
             print(f"PASS File.{operation} allowed VM and native peer progress before FIFO release")
 
         source = fixtures / "peer_latency.xr"
