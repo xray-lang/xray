@@ -1,4 +1,9 @@
 {
+  "declaration_growth": {
+    "exit": 0,
+    "stdout": "524278 524288 524298\n524269 524270 524271\n-7 18 false 1\n",
+    "stderr": ""
+  },
   "operands": {
     "exit": 0,
     "stdout": "11\n-9\n1\n102\n1p\nnone\n1\n2\n2\n4\n-5\n0\n24\ncx\n",
