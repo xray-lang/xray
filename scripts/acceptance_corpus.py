@@ -68,7 +68,7 @@ def product(root: Path, binary: Path) -> dict:
     return cli
 
 
-def validate_stage(row: dict, stage: str, checkout: Path, trace=None, reviewed_key=None) -> None:
+def validate_stage(row: dict, stage: str, checkout: Path, trace=None, reviewed_key=None, host_plan=None) -> None:
     record = row[stage]
     key = f"{row['id']}: {stage}"
     if stage == "native" and row["build"]["status"] != "pass":
@@ -118,13 +118,14 @@ def validate_stage(row: dict, stage: str, checkout: Path, trace=None, reviewed_k
     else:
         derived = dict(record, status=runner._classify(stage, rc, first))
         if stage in {"vm", "native"}:
-            runner._apply_oracle(derived, row.get("oracle"), trace, reviewed_key=reviewed_key, stage=stage)
+            runner._apply_oracle(derived, row.get("oracle"), trace, reviewed_key=reviewed_key, stage=stage,
+                                 host_plan=host_plan)
         require(status == derived["status"], f"{key} inconsistent status or oracle")
     if status == "rejected":
         require(first and record["stderr_bytes"], f"{key} missing refusal diagnostic")
 
 
-def validate_trace_calls(row: dict, root: Path, binary: Path, trace, target=None) -> None:
+def validate_trace_calls(row: dict, root: Path, binary: Path, trace, target=None, host_plan=None) -> None:
     key = row["id"]
     compiler, source = str(binary), str(root / row["path"])
     build = row["build"]["argv"]
@@ -135,7 +136,21 @@ def validate_trace_calls(row: dict, root: Path, binary: Path, trace, target=None
             f"{key}: wrong trace command")
     if row["build"]["status"] == "pass":
         require(row["native"]["argv"] == [build[4]], f"{key}: wrong native trace product")
-    if trace is None:
+    if host_plan is not None:
+        work = Path(build[4]).parent.parent
+        require(work.name.startswith("xa-") and Path(build[4]).parent.name.startswith("link-"),
+                f"{key}: wrong host fixture product")
+        for stage in ("vm", "native"):
+            if row[stage]["status"] == "not_run":
+                continue
+            proof = row[stage]["host_observation"]
+            require(proof["stage"] == stage and proof["cwd"] == str(work / "cwd")
+                    and type(proof["start_ns"]) is int and proof["start_ns"] > 0,
+                    f"{key}: wrong host observation")
+        if row["build"]["status"] == "pass":
+            require(row["vm"]["host_observation"]["start_ns"] < row["native"]["host_observation"]["start_ns"],
+                    f"{key}: reused host observation")
+    elif trace is None:
         runner.semantics.validate_pair(row, target)
     for stage in ("vm", "native"):
         if stage == "native" and row["build"]["status"] != "pass":
@@ -167,11 +182,15 @@ def validate(scope: dict, rows: list[dict], checkout: Path, binary: Path | None 
         require(test == ("test" in row), f"{key}: unexpected test coverage")
         trace = runner.trace_rule(row)
         reviewed = runner.semantics.reviewed(row)
-        if trace is not None or reviewed:
+        system = sys.platform if target is None else {
+            "linux": "linux", "macos": "darwin", "windows": "win32"
+        }.get(target.partition("-")[0])
+        plan = inputs.host_plan(row, system)
+        if trace is not None or reviewed or plan is not None:
             require(binary is not None, f"{key}: missing compiler for trace")
-            validate_trace_calls(row, checkout, binary, trace, target)
+            validate_trace_calls(row, checkout, binary, trace, target, plan)
         for stage in runner.STAGES + (("test",) if test else ()):
-            validate_stage(row, stage, checkout, trace, key if reviewed else None)
+            validate_stage(row, stage, checkout, trace, key if reviewed else None, plan)
     return runner.summarize(rows)
 
 
