@@ -13,7 +13,8 @@ from test_lir_carriers_native import _f64_profile, _f64_reject, _f64_options
 from test_lir_owned_string import frame_observer_source
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from xraytest.toolchain import archive_link_arguments, native_c11_options
+from xraytest.toolchain import (add_native_sanitizers, archive_link_arguments, native_c11_options,
+                                native_sanitizer_flags)
 
 
 def vectors(source):
@@ -121,8 +122,11 @@ def main():
     parser.add_argument('--library', type=Path, nargs='+', required=True)
     parser.add_argument('--kind', choices=('msvc', 'gnu'), required=True)
     parser.add_argument('--msvc-runtime', default='MultiThreaded')
-    parser.add_argument('--asan', action='store_true')
+    add_native_sanitizers(parser)
     args = parser.parse_args()
+    sanitizer_flags, sanitizer_libs = native_sanitizer_flags(args)
+    if args.asan:
+        sanitizer_flags.append('/Zi' if args.kind == 'msvc' else '-g')
     args.work.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix='text-', dir=args.work)).resolve()
     records = []
@@ -180,10 +184,9 @@ def main():
                 flags += ['/wd4723']
             flags += ['/clang:-fno-lto'] if 'clang' in args.compiler.name.lower() else ['/GL-']
             if cpp: flags += ['/EHsc']
-            if args.asan: flags += ['/fsanitize=address', '/clang:-fsanitize=undefined', '/Zi']
-            return flags
+            return flags + sanitizer_flags
         return ['-std=c++17' if cpp else '-std=c11', '-Wall', '-Wextra', '-Werror', '-pedantic', '-O2', '-fno-lto', '-ffp-contract=off',
-                '-I' + str(args.include), '-I' + str(work), *(['-fsanitize=address,undefined', '-g'] if args.asan else [])]
+                '-I' + str(args.include), '-I' + str(work), *sanitizer_flags]
 
     def compile_command(compiler, flags, path, obj):
         return [compiler, *flags, '/c', path, '/Fo:' + str(obj)] if args.kind == 'msvc' else [compiler, *flags, '-c', path, '-o', obj]
@@ -222,7 +225,7 @@ def main():
         executable = work / (name + ('.exe' if args.kind == 'msvc' else ''))
         link_flags = [flag for flag in flags if flag != '/EHsc']
         command = [compiler, *link_flags, *objects, *archive_link_arguments(args.library, driver=args.kind)]
-        command += ['/Fe:' + str(executable), '/link', '/INCREMENTAL:NO'] if args.kind == 'msvc' else [
+        command += ['/Fe:' + str(executable), '/link', '/INCREMENTAL:NO', *sanitizer_libs] if args.kind == 'msvc' else [
             ('-Wl,-dead_strip' if sys.platform == 'darwin' else '-Wl,--gc-sections'),
             '-lm', '-pthread', '-o', executable]
         run('link-' + name, command)

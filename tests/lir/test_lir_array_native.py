@@ -12,7 +12,7 @@ import tempfile
 import threading
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from xraytest.toolchain import archive_link_arguments
+from xraytest.toolchain import add_native_sanitizers, archive_link_arguments, native_sanitizer_flags
 from xraytest.artifacts import complete_native_artifacts
 from lir_slice_native_observer import slice_boundary_observer_source
 from lir_header_edge_native_observer import header_edge_observer_source, header_edge_paranoid
@@ -38,7 +38,7 @@ def run_serial(command, cwd, expected_exit=0):
 
 
 def supported_parallel_setup(args):
-    if (os.name != 'nt' or args.kind != 'msvc' or args.asan
+    if (os.name != 'nt' or args.kind != 'msvc' or args.asan or args.ubsan
             or args.compiler.name.lower() != 'cl.exe'
             or any(os.environ.get(name) for name in ('CL', '_CL_', 'LINK', '_LINK_'))):
         return False
@@ -248,6 +248,7 @@ def run_case(args, name, answer, work, run):
     if name == 'large':
         assert ', 300}, UINT32_C(' in text and '(int64_t[]){' in text
     client.write_text(adapter(name, generated), encoding='ascii')
+    sanitizer_flags, sanitizer_libs = native_sanitizer_flags(args)
     if args.kind == 'msvc':
         crt = {'MultiThreaded': '/MT', 'MultiThreadedDebug': '/MTd',
                'MultiThreadedDLL': '/MD', 'MultiThreadedDebugDLL': '/MDd'}[args.msvc_runtime]
@@ -255,17 +256,19 @@ def run_case(args, name, answer, work, run):
                    '/I' + str(args.include), client, *archive_link_arguments(args.library, driver=args.kind), '/Fe:' + str(binary)]
         if args.compiler.name.lower() in ('cl', 'cl.exe'):
             command.insert(1, '/experimental:c11atomics')
-        if args.asan:
-            command += ['/fsanitize=address', '/Zi']
-            if 'clang' in args.compiler.name.lower(): command += ['/clang:-fsanitize=undefined']
-            command += ['/link', '/INCREMENTAL:NO']
+        if sanitizer_flags:
+            command += sanitizer_flags
+            if args.asan:
+                command.append('/Zi')
+            command += ['/link', '/INCREMENTAL:NO', *sanitizer_libs]
     else:
         command = [args.compiler, '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-pedantic',
                    '-I' + str(args.include), client, *archive_link_arguments(args.library, driver=args.kind), '-lm', '-pthread', '-o', binary]
         command += ['-Wl,-dead_strip' if platform.system() == 'Darwin' else '-Wl,--gc-sections']
+        command += sanitizer_flags
         if args.asan:
             debug = '-gline-tables-only' if args.line_tables_only else '-g'
-            command += ['-fsanitize=address,undefined', debug]
+            command.append(debug)
     run(command, work)
     result = run([binary], work, 1 if answer is None else 0)
     if answer is None:
@@ -310,7 +313,7 @@ def main():
     parser.add_argument('--library', type=Path, nargs='+', required=True)
     parser.add_argument('--msvc-runtime', default='MultiThreaded')
     parser.add_argument('--work', type=Path, required=True)
-    parser.add_argument('--asan', action='store_true')
+    add_native_sanitizers(parser)
     parser.add_argument('--line-tables-only', action='store_true')
     parser.add_argument('--jobs', type=int, choices=(1, 2), default=1)
     args = parser.parse_args()

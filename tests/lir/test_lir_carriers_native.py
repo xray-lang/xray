@@ -10,7 +10,8 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from xraytest.toolchain import archive_link_arguments, native_runtime_link_inputs
+from xraytest.toolchain import (add_native_sanitizers, archive_link_arguments,
+                                native_runtime_link_inputs, native_sanitizer_flags)
 from xraytest.artifacts import complete_native_artifacts
 
 
@@ -216,20 +217,18 @@ def _f64_cases(args, root, results):
                         flags = ['/nologo', '/std:c11', '/W4', '/WX', '/O2', '/utf-8', crt]
                         flags += ['/clang:-fno-lto'] if 'clang' in args.compiler.name.lower() else ['/GL-']
                         flags += _f64_options(args.compiler, args.kind)
-                        if args.asan:
-                            flags += ['/fsanitize=address', '/Zi']
-                            if 'clang' in args.compiler.name.lower(): flags += ['/clang:-fsanitize=undefined']
+                        flags += args.sanitizer_flags
                         flags += ['/I' + str(args.include)] if output else []
                         objects = [work / 'gateway.obj', work / 'adapter.obj']
                         commands = [[args.compiler, *flags, '/c', path, '/Fo' + str(obj)]
                                     for path, obj in zip((gateway, host), objects)]
                         link = [args.compiler, *flags, *objects, *(args.library if output else []),
-                                '/Fe:' + str(work / 'run.exe'), '/link', '/INCREMENTAL:NO']
+                                '/Fe:' + str(work / 'run.exe'), '/link', '/INCREMENTAL:NO', *args.sanitizer_libs]
                         executable = work / 'run.exe'
                     else:
                         flags = ['-std=c11', '-Wall', '-Wextra', '-Werror', '-pedantic', '-O2', '-fno-lto']
                         flags += _f64_options(args.compiler, args.kind)
-                        if args.asan: flags += ['-fsanitize=address,undefined', '-g']
+                        flags += args.sanitizer_flags
                         flags += ['-I' + str(args.include)] if output else []
                         objects = [work / 'gateway.o', work / 'adapter.o']
                         commands = [[args.compiler, *flags, '-c', path, '-o', obj]
@@ -367,20 +366,18 @@ def _fneg_commands(args, work, output, fp):
             flags += ['/experimental:c11atomics']
         flags += ['/clang:-fno-lto'] if 'clang' in args.compiler.name.lower() else ['/GL-']
         flags += _f64_options(args.compiler, args.kind)
-        if args.asan:
-            flags += ['/fsanitize=address', '/Zi']
-            if 'clang' in args.compiler.name.lower(): flags += ['/clang:-fsanitize=undefined']
+        flags += args.sanitizer_flags
         if output: flags += ['/I' + str(args.include)]
         objects = [work / 'gateway.obj', work / 'adapter.obj']
         compiles = [[args.compiler, *flags, '/c', source, '/Fo' + str(obj)]
                     for source, obj in zip(sources, objects)]
         executable = work / 'run.exe'
         link = [args.compiler, *flags, *objects, *(args.library if output else []),
-                '/Fe:' + str(executable), '/link', '/INCREMENTAL:NO']
+                '/Fe:' + str(executable), '/link', '/INCREMENTAL:NO', *args.sanitizer_libs]
     else:
         flags = ['-std=c11', '-Wall', '-Wextra', '-Werror', '-pedantic', '-O2', '-fno-lto']
         flags += _f64_options(args.compiler, args.kind)
-        if args.asan: flags += ['-fsanitize=address,undefined', '-g']
+        flags += args.sanitizer_flags
         if output: flags += ['-I' + str(args.include)]
         objects = [work / 'gateway.o', work / 'adapter.o']
         compiles = [[args.compiler, *flags, '-c', source, '-o', obj] for source, obj in zip(sources, objects)]
@@ -709,8 +706,11 @@ def main():
     parser.add_argument('--include', type=Path, required=True)
     parser.add_argument('--library', type=Path, nargs='+', required=True)
     parser.add_argument('--work', type=Path, required=True)
-    parser.add_argument('--asan', action='store_true')
+    add_native_sanitizers(parser)
     args = parser.parse_args()
+    args.sanitizer_flags, args.sanitizer_libs = native_sanitizer_flags(args)
+    if args.asan:
+        args.sanitizer_flags.append('/Zi' if args.kind == 'msvc' else '-g')
     args.runtime_archives, args.runtime_system_libraries = native_runtime_link_inputs(args.library)
     args.work.mkdir(parents=True, exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix='lir-carriers-', dir=args.work))
@@ -772,22 +772,18 @@ def main():
                 if output:
                     flags += ['/I' + str(args.include)]
                 flags += ['/clang:-fno-lto'] if 'clang' in args.compiler.name.lower() else ['/GL-']
-                if args.asan:
-                    flags += ['/fsanitize=address', '/Zi']
-                    if 'clang' in args.compiler.name.lower():
-                        flags += ['/clang:-fsanitize=undefined']
+                flags += args.sanitizer_flags
                 compiles = [[args.compiler, *flags, '/c', source, '/Fo' + str(obj)]
                             for source, obj in zip((gateway, host), objects)]
                 link = [args.compiler, *flags, *objects]
                 if output:
                     link += args.library
-                link += ['/Fe:' + str(executable), '/link', '/INCREMENTAL:NO']
+                link += ['/Fe:' + str(executable), '/link', '/INCREMENTAL:NO', *args.sanitizer_libs]
             else:
                 flags = ['-std=c11', '-Wall', '-Wextra', '-Werror', '-pedantic', '-O2', '-fno-lto']
                 if output:
                     flags += ['-I' + str(args.include)]
-                if args.asan:
-                    flags += ['-fsanitize=address,undefined', '-g']
+                flags += args.sanitizer_flags
                 compiles = [[args.compiler, *flags, '-c', source, '-o', obj]
                             for source, obj in zip((gateway, host), objects)]
                 link = [args.compiler, *flags, *objects]
