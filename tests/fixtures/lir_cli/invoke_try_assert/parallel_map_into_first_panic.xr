@@ -1,0 +1,15 @@
+import parallel
+
+nosuspend fn quotient(index: i64) -> i64 {
+    return 100 / (index - 500)
+}
+
+fn exercise() {
+    var output = Array<i64>.withCapacity(4)
+    output.push(31)
+    output.push(42)
+    try! parallel.mapInto(500..502, ref output, quotient, parallel.Options(2))
+    print("unexpected success")
+}
+
+exercise()

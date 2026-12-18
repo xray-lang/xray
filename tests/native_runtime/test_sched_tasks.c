@@ -411,6 +411,7 @@ typedef struct MapIntoProbe {
 static void map_into_lane(void *context, uint32_t lane, int64_t start,
     uint64_t begin, uint64_t end, unsigned char *output) {
     MapIntoProbe *probe = context;
+    CHECK(lane < 2);
     CHECK(probe->array && probe->array->length == probe->original_length);
     if (probe->expected_output) CHECK(output == probe->expected_output);
     bool retained = false;
@@ -427,7 +428,8 @@ static void map_into_lane(void *context, uint32_t lane, int64_t start,
     for (uint64_t i = begin; i < end; ++i) {
         const int64_t value = start + (int64_t)i;
         memcpy(output + (size_t)i * sizeof(value), &value, sizeof(value));
-        if (!lane && probe->fail) xrt_arithmetic_panic(421, 1);
+        /* One lane can claim both items before the other lane starts. */
+        if (i == 0 && probe->fail) xrt_arithmetic_panic(421, 1);
     }
 }
 
