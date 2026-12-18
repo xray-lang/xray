@@ -70,8 +70,11 @@ static uint32_t source_loan_operands(const SourceLoanCheck *check, uint32_t func
     *stride = op->op == XR_XIR_PHI ? 2u : 1u;
     if (xr_xir_op_uses_operand_table(op->op)) {
         if (op->args[0] > body->operand_count || op->args[1] > body->operand_count - op->args[0]) return UINT32_MAX;
-        *operands = body->operands + op->args[0] + (op->op == XR_XIR_PHI ? 1u : 0u);
-        return op->op == XR_XIR_PHI ? op->args[1] / 2u : op->args[1];
+        uint32_t count = op->op == XR_XIR_PHI ? op->args[1] / 2u : op->args[1];
+        /* A function without operands has no table: an empty use list must
+         * not offset its null pointer. */
+        *operands = count ? body->operands + op->args[0] + (op->op == XR_XIR_PHI ? 1u : 0u) : NULL;
+        return count;
     }
     *operands = op->args;
     uint32_t count = xir_instruction_operand_count(body, op, &check->module);
