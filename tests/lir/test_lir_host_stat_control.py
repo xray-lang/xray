@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 
 from test_lir_pipeline_eval import compile_command
+from xraytest.toolchain import add_native_sanitizers
 
 
 def invoke(work, command, expected=0, *, env=None):
@@ -24,19 +25,13 @@ def compile_native(args, tests, work, source, stdlib):
     if args.kind == 'msvc':
         options = ['/DXR_TEST_NATIVE_STAT', '/D_CRT_SECURE_NO_WARNINGS', '/I' + str(work)]
         if args.ubsan:
-            if not args.asan:
-                options.append('/clang:-fsanitize=undefined')
-            options.append('/clang:-fno-sanitize=function')
-        if args.ubsan_runtime:
-            command.append(args.ubsan_runtime)
+            command.insert(command.index('/link'), '/clang:-fno-sanitize=function')
         if args.lld_no_tail_merge:
             command.append('/OPT:NOLLDTAILMERGE')
     else:
         options = ['-DXR_TEST_NATIVE_STAT', '-I' + str(work)]
         if args.ubsan:
-            if not args.asan:
-                options.append('-fsanitize=undefined')
-            options.append('-fno-sanitize=function')
+            command.append('-fno-sanitize=function')
     command[1:1] = options
     invoke(work, command)
 
@@ -50,9 +45,7 @@ def main():
     parser.add_argument('--kind', required=True, choices=('msvc', 'gnu'))
     parser.add_argument('--library', required=True, nargs='+')
     parser.add_argument('--msvc-runtime', default='MultiThreadedDLL')
-    parser.add_argument('--asan', action='store_true')
-    parser.add_argument('--ubsan', action='store_true')
-    parser.add_argument('--ubsan-runtime', type=Path)
+    add_native_sanitizers(parser)
     parser.add_argument('--lld-no-tail-merge', action='store_true')
     args = parser.parse_args()
 

@@ -2,6 +2,7 @@
 probe that actually executes a candidate rather than trusting PATH.
 """
 
+import argparse
 import os
 import struct
 import sys
@@ -13,7 +14,7 @@ from unittest import mock
 from _support import bootstrap_xraytest
 
 bootstrap_xraytest()
-from xraytest import platform, proc, toolchain  # noqa: E402
+from xraytest import native_suite, platform, proc, toolchain  # noqa: E402
 
 
 def result(*, returncode=0, stdout=b"", stderr=b"", timed_out=False):
@@ -57,6 +58,58 @@ class PlatformTest(unittest.TestCase):
     def test_project_root_holds_this_package(self):
         root = platform.project_root()
         self.assertTrue((root / "tests" / "lib" / "xraytest").is_dir())
+
+
+class NativeSanitizerTest(unittest.TestCase):
+    def arguments(self, compiler, driver, *switches):
+        parser = argparse.ArgumentParser()
+        toolchain.add_native_sanitizers(parser)
+        parser.set_defaults(compiler=Path(compiler), kind=driver, source_root=Path("repo"),
+                            include=Path("include"), library=[Path("runtime.a")],
+                            msvc_runtime="MultiThreadedDebug")
+        return parser.parse_args(switches)
+
+    def test_generated_clients_link_with_the_selected_runtime(self):
+        for switches, expected in (
+            ((), []),
+            (("--ubsan",), ["-fsanitize=undefined"]),
+            (("--asan",), ["-fsanitize=address,undefined"]),
+            (("--asan", "--ubsan"), ["-fsanitize=address,undefined"]),
+        ):
+            with self.subTest(switches=switches):
+                args = self.arguments("clang-18", "gnu", *switches)
+                command = native_suite.compile_command(args, Path("client.c"), Path("client"))
+                for options in (command, toolchain.native_sanitizer_options(args)):
+                    self.assertEqual([x for x in options if str(x).startswith("-fsanitize=")], expected)
+                    self.assertEqual("-g" in options, "--asan" in switches)
+
+    def test_clang_cl_passes_standalone_runtime_only_to_linker(self):
+        lib = "compiler runtime/ubsan.lib"
+        args = self.arguments("clang-cl.exe", "msvc", "--ubsan", "--ubsan-runtime", lib)
+        command = native_suite.compile_command(args, Path("client.c"), Path("client.exe"))
+        for options in (command, toolchain.native_sanitizer_options(args)):
+            self.assertLess(options.index("/clang:-fsanitize=undefined"), options.index("/link"))
+            self.assertGreater(options.index(str(Path(lib))), options.index("/link"))
+            self.assertEqual(options.count(str(Path(lib))), 1)
+            self.assertNotIn("/fsanitize=address", options)
+
+    def test_windows_address_instrumentation(self):
+        for compiler in ("cl.exe", "clang-cl.exe"):
+            args = self.arguments(compiler, "msvc", "--asan")
+            flags = toolchain.native_sanitizer_options(args)
+            self.assertIn("/fsanitize=address", flags)
+            self.assertEqual("/clang:-fsanitize=undefined" in flags, compiler == "clang-cl.exe")
+            self.assertEqual(flags[-2:], ["/link", "/INCREMENTAL:NO"])
+
+    def test_reject_missing_or_inapplicable_runtime(self):
+        for compiler, driver, switches in (
+            ("clang-cl", "msvc", ("--ubsan",)),
+            ("cl", "msvc", ("--ubsan", "--ubsan-runtime", "ubsan.lib")),
+            ("clang-cl", "msvc", ("--asan", "--ubsan", "--ubsan-runtime", "ubsan.lib")),
+            ("clang", "gnu", ("--ubsan-runtime", "ubsan.lib")),
+        ):
+            with self.subTest(compiler=compiler, switches=switches), self.assertRaises(ValueError):
+                toolchain.native_sanitizer_flags(self.arguments(compiler, driver, *switches))
 
 
 class ArchiveLinkArgumentsTest(unittest.TestCase):

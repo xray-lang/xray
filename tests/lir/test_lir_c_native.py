@@ -8,6 +8,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lib'))
+from xraytest.toolchain import add_native_sanitizers, native_sanitizer_flags
+
 
 def run(arguments, *, expected_exit=0, **kwargs):
     print('$ ' + json.dumps([str(value) for value in arguments]), flush=True)
@@ -22,7 +25,7 @@ def run(arguments, *, expected_exit=0, **kwargs):
 
 
 
-def scalar_export(args, root):
+def scalar_export(args, root, sanitizer_flags, link_flags):
     repository = Path(__file__).resolve().parents[2]
     programs = Path(__file__).resolve().parent / 'programs'
     stdlib = repository / 'stdlib'
@@ -47,21 +50,13 @@ def scalar_export(args, root):
         '}\n', encoding='ascii')
     executable = root / ('scalar-export-consumer.exe' if os.name == 'nt' else 'scalar-export-consumer')
     if args.kind == 'msvc':
-        flags = [args.compiler, '/nologo', '/std:c11', '/W4', '/WX', '/O2', '/fp:precise']
-        if args.asan:
-            flags += ['/fsanitize=address', '/Zi']
-            if 'clang' in args.compiler.name.lower():
-                flags += ['/MD', '/clang:-fsanitize=undefined']
+        flags = [args.compiler, '/nologo', '/std:c11', '/W4', '/WX', '/O2', '/fp:precise', *sanitizer_flags]
         obj = root / 'scalar-export.obj'
         run([*flags, '/c', emitted, '/Fo' + str(obj)], cwd=root)
-        link = [*flags, consumer, obj, '/Fe:' + str(executable)]
-        if args.asan:
-            link += ['/link', '/INCREMENTAL:NO']
+        link = [*flags, consumer, obj, '/Fe:' + str(executable), *link_flags]
     else:
         flags = [args.compiler, '-std=c11', '-Wall', '-Wextra', '-Werror', '-pedantic',
-                 '-O2', '-ffp-contract=off']
-        if args.asan:
-            flags += ['-fsanitize=address,undefined', '-g']
+                 '-O2', '-ffp-contract=off', *sanitizer_flags]
         obj = root / 'scalar-export.o'
         run([*flags, '-c', emitted, '-o', obj], cwd=root)
         link = [*flags, consumer, obj, '-o', executable]
@@ -100,8 +95,18 @@ def main():
     parser.add_argument('--compiler', required=True, type=Path)
     parser.add_argument('--kind', required=True, choices=['msvc', 'gnu'])
     parser.add_argument('--work', required=True, type=Path)
-    parser.add_argument('--asan', action='store_true')
+    add_native_sanitizers(parser)
     args = parser.parse_args()
+    sanitizer_flags, sanitizer_libs = native_sanitizer_flags(args)
+    link_flags = ['/link', *sanitizer_libs] if sanitizer_libs else []
+    if args.asan:
+        if args.kind == 'msvc':
+            sanitizer_flags.append('/Zi')
+            if 'clang' in args.compiler.name.lower():
+                sanitizer_flags.append('/MD')
+            link_flags = ['/link', '/INCREMENTAL:NO']
+        else:
+            sanitizer_flags.append('-g')
     include = Path(__file__).resolve().parents[2] / 'include'
     args.work.mkdir(parents=True, exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix='lir-c-', dir=args.work))
@@ -169,16 +174,10 @@ def main():
                        '/I' + str(include), source, adapter, '/Fe:' + str(executable)]
             if args.compiler.name.lower() in ('cl', 'cl.exe'):
                 command.insert(1, '/experimental:c11atomics')
-            if args.asan:
-                command += ['/fsanitize=address', '/Zi']
-                if 'clang' in args.compiler.name.lower():
-                    command += ['/MD', '/clang:-fsanitize=undefined']
-                command += ['/link', '/INCREMENTAL:NO']
         else:
             command = [args.compiler, '-std=c11', '-Wall', '-Wextra', '-Werror', '-pedantic',
                        '-O2', '-I' + str(include), source, adapter, '-o', executable]
-            if args.asan:
-                command += ['-fsanitize=address,undefined', '-g']
+        command += [*sanitizer_flags, *link_flags]
         if name == 'divrem':
             no_lto = '/clang:-fno-lto' if 'clang' in args.compiler.name.lower() else '/GL-'
             command.insert(1, no_lto if args.kind == 'msvc' else '-fno-lto')
@@ -218,7 +217,7 @@ def main():
     assert 'xrt_print_text_i64(xrl_print_text0, (int64_t)' in text
     assert re.search(r'xrt_print_line\(xrl_print_pieces, UINT32_C\(1\), UINT32_C\(1\)\);', text)
     results['ordinary-output-owned-text'] = 'PASS'
-    scalar_export(args, root)
+    scalar_export(args, root, sanitizer_flags, link_flags)
     results['scalar-stdlib-export-object-consumer'] = 'PASS'
     environment = dict(os.environ, XRAY_CGEN_ICE_DIR=str(root))
     child = subprocess.run([str(args.faults), '--ice'], cwd=root, env=environment, capture_output=True)

@@ -1638,6 +1638,18 @@ install(FILES include/xray_native_runtime.h include/xray_native_state.h include/
 
 if(BUILD_TESTS)
     enable_testing()
+    # Generated C clients link the same instrumented archive as the CLI.
+    # Standalone UBSan on Windows also needs its explicit runtime library.
+    set(XRAY_NATIVE_TEST_SANITIZERS)
+    if(ENABLE_ASAN OR ENABLE_SANITIZERS)
+        list(APPEND XRAY_NATIVE_TEST_SANITIZERS --asan)
+    endif()
+    if(ENABLE_UBSAN OR ENABLE_SANITIZERS)
+        list(APPEND XRAY_NATIVE_TEST_SANITIZERS --ubsan)
+        if(DEFINED _XRAY_WINDOWS_UBSAN_RUNTIME AND NOT (ENABLE_ASAN OR ENABLE_SANITIZERS))
+            list(APPEND XRAY_NATIVE_TEST_SANITIZERS --ubsan-runtime "${_XRAY_WINDOWS_UBSAN_RUNTIME}")
+        endif()
+    endif()
     add_subdirectory(tests/lir)
     add_subdirectory(tests/native_runtime)
 

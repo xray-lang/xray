@@ -9,6 +9,7 @@ import tempfile
 
 from test_lir_test_role_startup import invoke
 from xraytest.native_suite import native_suite_command
+from xraytest.toolchain import add_native_sanitizers
 
 
 SOURCE = Path("demos/07-advanced/testing.xr")
@@ -398,7 +399,7 @@ def main():
     parser.add_argument("--library", type=Path, nargs="+", required=True)
     parser.add_argument("--kind", choices=("msvc", "gnu"), required=True)
     parser.add_argument("--msvc-runtime", default="MultiThreaded")
-    parser.add_argument("--asan", action="store_true")
+    add_native_sanitizers(parser)
     parser.add_argument("--migrated-json", action="store_true")
     args = parser.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
