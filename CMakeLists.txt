@@ -3628,6 +3628,38 @@ if(BUILD_TESTS)
         TIMEOUT 60
     )
 
+    # Random programs against an independent statement of their result. The two
+    # forms share the parser, the checker and the lowering, so only a third
+    # party can see a mistake made there. The seed is fixed: a change of verdict
+    # comes from the change under test. Run the script with another seed and a
+    # larger count to search for new defects.
+    add_test(
+        NAME random_program_diff
+        COMMAND ${CMAKE_COMMAND} -E env
+                XRAY_TOOLCHAIN_PROBE_SCALE=4
+                ${XRAY_PYTHON}
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/diff/fuzz_backend_diff.py
+                --xray $<TARGET_FILE:xray>
+                --seed 1 --count 300 --jobs ${XRAY_CTEST_DIFF_JOBS}
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    )
+    add_test(
+        NAME random_program_diff_contract
+        COMMAND ${XRAY_PYTHON}
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/diff/check_fuzz_backend_diff_contract.py
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    )
+    set_tests_properties(random_program_diff PROPERTIES
+        LABELS "diff;cross;backend"
+        PROCESSORS ${XRAY_CTEST_DIFF_PROCESSORS}
+        COST 25
+        TIMEOUT 600
+    )
+    set_tests_properties(random_program_diff_contract PROPERTIES
+        LABELS "diff;cross;backend"
+        TIMEOUT 120
+    )
+
     foreach(_task190_diff
             extern:tests/diff/task190_extern_cases.txt
             layout:tests/diff/task190_layout_cases.txt
