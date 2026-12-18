@@ -1109,6 +1109,52 @@ jobs:
             build/src/xir/libxray_xir_declarations.a
             build/src/base/libxray_compile_resources.a
 
+  ubsan18:
+    if: github.event_name != 'workflow_dispatch' || !inputs.scalar_performance
+    name: Current gates (clang 18 UBSan + paranoid)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Configure clang 18 with UBSan only
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          for compiler in /usr/bin/clang-18 /usr/bin/clang++-18; do
+            "$compiler" --version | tee -a build/compilers.txt
+            [[ $("$compiler" -dumpversion) == 18.* ]]
+          done
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_C_COMPILER=/usr/bin/clang-18 -DCMAKE_CXX_COMPILER=/usr/bin/clang++-18 \
+            -DENABLE_UBSAN=ON -DXR_XIR_PARANOID=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+      - name: Build current products and kernels
+        run: cmake --build build --parallel 4 --target all -- -k 0
+      - name: Verify exact CLI and current gates
+        id: current
+        run: python -B scripts/verify_current_build.py --build build --evidence sanitizer-evidence
+      - name: Verify lowering failures against all current gates
+        if: always() && (steps.current.outcome == 'success' || steps.current.outcome == 'failure')
+        run: python -B scripts/report_lir_refusals.py --build build --evidence sanitizer-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: current-ubsan18-${{ github.sha }}
+          path: |
+            sanitizer-evidence
+            build/compilers.txt
+            build/CMakeCache.txt
+            build/compile_commands.json
+            build/Testing/Temporary
+            build/generated/xray_native_link_paths.h
+            build/scheduler-stress/*/report.json
+          if-no-files-found: error
+
   sanitizer-runtime:
     if: github.event_name != 'workflow_dispatch' || !inputs.scalar_performance
     name: Concurrency and native runtime (ASan + UBSan + paranoid)
