@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests/lib"))
 from xraytest import platform, scheduler
 from xray_process import run_child
 import acceptance_inputs as inputs
+import acceptance_semantics as semantics
 import trace_oracle
 
 
@@ -89,38 +90,38 @@ def trace_matches(record: dict, rule) -> bool:
     digest, allowed = rule
     if record["trace_catalog_sha256"] != digest:
         raise ValueError("different trace catalog")
-    raw = {}
-    for channel in ("stdout", "stderr"):
-        data = base64.b64decode(record[channel + "_base64"], validate=True)
-        if inputs.digest(data) != record[channel + "_sha256"] or len(data) != record[channel + "_bytes"]:
-            raise ValueError(f"stale trace {channel}")
-        raw[channel] = data
+    raw = semantics.raw_streams(record)
     return record["exit_code"] == 0 and not raw["stderr"] and raw["stdout"] in allowed
 
 
 def _invoke(stage: str, command: list, env: dict, work: Path, data: bytes, timeout: float,
-            source: Path, root: Path, key: str, trace=None) -> dict:
+            source: Path, root: Path, key: str, trace=None, reviewed=False) -> dict:
     # Recreate the same working directory for each engine, including its temp area.
     cwd = work / "cwd"
     cwd.mkdir()
     temp = cwd / "tmp"
     temp.mkdir()
     env = dict(env, TMP=str(temp), TEMP=str(temp), TMPDIR=str(temp), PWD=str(cwd))
-    started = time.monotonic()
+    started = time.perf_counter_ns()
     with (tempfile.TemporaryFile(dir=work) as stdin, tempfile.TemporaryFile(dir=work) as stdout,
           tempfile.TemporaryFile(dir=work) as stderr):
         stdin.write(data)
         stdin.seek(0)
         rc, status, first = None, "", ""
+        argv = list(map(str, command))
+        observation = {} if reviewed and stage in {"vm", "native"} else None
+        launch = dict(cwd=cwd, env=env, timeout=timeout, stdin=stdin, stdout=stdout, stderr=stderr)
         try:
-            rc = run_child([str(a) for a in command], cwd=cwd, env=env, timeout=timeout,
-                           stdin=stdin, stdout=stdout, stderr=stderr)
+            if observation is not None:
+                rc = semantics.observe(key, stage, argv, temp, observation, run_child, **launch)
+            else:
+                rc = run_child(argv, **launch)
         except subprocess.TimeoutExpired:
             status = "timeout"
         except OSError as error:
             status, first = "host_error", str(error)
         # The process runner has retired descendants before these files are read.
-        record = {"exit_code": rc, "seconds": time.monotonic() - started}
+        record = {"exit_code": rc, "seconds": (time.perf_counter_ns() - started) / 1_000_000_000}
         for channel, stream in (("stdout", stdout), ("stderr", stderr)):
             record[channel + "_bytes"] = stream.seek(0, os.SEEK_END)
             stream.seek(0)
@@ -128,10 +129,13 @@ def _invoke(stage: str, command: list, env: dict, work: Path, data: bytes, timeo
         if stage in {"build", "vm"} and rc == 1 and source == work / "source.xr":
             # Preserve the original spelling for a byte-exact diagnostic replay.
             record["temporary_source"] = str(source)
-        if trace is not None:
-            record["argv"] = list(map(str, command))
+        if trace is not None or reviewed:
+            record["argv"] = argv
             if stage in {"vm", "native"}:
-                record["trace_catalog_sha256"] = trace[0]
+                if observation is not None:
+                    record["observation"] = observation
+                else:
+                    record["trace_catalog_sha256"] = trace[0]
                 for channel, stream in (("stdout", stdout), ("stderr", stderr)):
                     stream.seek(0)
                     record[channel + "_base64"] = base64.b64encode(stream.read()).decode("ascii")
@@ -155,7 +159,14 @@ def _observable(record: dict) -> tuple:
     return record["exit_code"], record["stdout_sha256"], record["stderr_sha256"]
 
 
-def _apply_oracle(record: dict, expected: dict | None, trace=None) -> None:
+def _apply_oracle(record: dict, expected: dict | None, trace=None, *, reviewed_key=None, stage=None) -> None:
+    if reviewed_key is not None and record["status"] != "not_run":
+        if record["status"] == "pass":
+            if not semantics.matches(reviewed_key, stage, record):
+                record["status"] = "wrong_output"
+        else:
+            semantics.raw_streams(record)
+        return
     if trace is not None and record["status"] != "not_run":
         if not trace_matches(record, trace) and record["status"] == "pass":
             record["status"] = "wrong_output"
@@ -211,7 +222,9 @@ def _run(root: Path, row: dict, binary: Path, stdlib: Path, timeout: float, scra
             env["PATH"] = str(binary.parent) + os.pathsep + env.get("PATH", "")
         result["workers"] = workers
         trace = trace_rule(row, root)
-        run = partial(_invoke, env=env, work=work, timeout=timeout, source=source, root=root, key=key, trace=trace)
+        reviewed = semantics.reviewed(row)
+        run = partial(_invoke, env=env, work=work, timeout=timeout, source=source, root=root,
+                      key=key, trace=trace, reviewed=reviewed)
 
         def verify_input() -> None:
             if hashlib.sha256(source.read_bytes()).hexdigest() != row["sha256"]:
@@ -232,7 +245,8 @@ def _run(root: Path, row: dict, binary: Path, stdlib: Path, timeout: float, scra
             else:
                 result["native"] = {"status": "not_run", "reason": "build failed"}
             for stage in ("vm", "native"):
-                _apply_oracle(result[stage], row.get("oracle"), trace)
+                _apply_oracle(result[stage], row.get("oracle"), trace,
+                              reviewed_key=key if reviewed else None, stage=stage)
         if row["test"] or row["group"] in REGRESSION:
             report = work / "tests.json"
             command = [binary, "test", source, "--jobs", "1", "--quiet", "--report", report]
@@ -310,8 +324,27 @@ def schedule_changes(before: dict, current: dict) -> set[str]:
             and any(_observable(before[key][k]) != _observable(current[key][k]) for k in ("vm", "native"))}
 
 
+def _semantic_pair(row: dict) -> bool:
+    if not semantics.reviewed(row) or not all(row[k]["status"] == "pass" for k in STAGES):
+        return False
+    semantics.validate_pair(row)
+    return all(semantics.matches(row["id"], k, row[k]) for k in ("vm", "native"))
+
+
+def verified_semantics(before: dict, current: dict) -> set[str]:
+    """Credit two distinct, complete observations of the same reviewed input."""
+    return {key for key in before.keys() & current.keys()
+            if _semantic_pair(before[key]) and _semantic_pair(current[key])
+            and _input(before[key]) == _input(current[key])
+            and semantics.independent(before[key], current[key])}
+
+
 def _verdict(row: dict) -> str:
     check, vm, build, native = (row[name] for name in STAGES)
+    if semantics.reviewed(row):
+        if not _semantic_pair(row):
+            return "unmatched"
+        return "equal" if _observable(vm) == _observable(native) else "semantic_pair"
     if check["status"] == vm["status"] == build["status"] == "rejected":
         line = check["first_diagnostic"]
         if line and line == vm["first_diagnostic"] == build["first_diagnostic"]:
@@ -341,10 +374,17 @@ def summarize(rows: list[dict]) -> dict:
             "native": sum(stages["native"][s] for s in ACCEPTED),
             "agreement": totals["equal"] + totals["reviewed_trace"],
             "equal": totals["equal"], "reviewed_trace": totals["reviewed_trace"],
+            "semantic_pairs": totals["semantic_pair"],
             "rejected": totals["rejected"],
             "unnumbered_rejection": totals["unnumbered_rejection"],
             "nonzero": totals["nonzero"], "unmatched": totals["unmatched"], "pending_tests": pending,
             "stages": {key: dict(sorted(counts.items())) for key, counts in stages.items()}}
+
+
+def paired_summary(summary: dict, rows: dict, verified: set[str]) -> dict:
+    """A single run records potential pairs. Only the four-way check can award them."""
+    credited = sum(_verdict(rows[key]) == "semantic_pair" for key in verified)
+    return dict(summary, reviewed_semantic=credited, agreement=summary["agreement"] + credited)
 
 
 def _cases(row: dict) -> dict[str, str]:
@@ -448,6 +488,7 @@ def compare(baseline_rows: list[dict], rows: list[dict]) -> list[str]:
     before, current = _index(baseline_rows), _index(rows)
     errors = []
     schedules = schedule_changes(before, current)
+    verified = verified_semantics(before, current)
     for change in input_changes(baseline_rows, rows):
         key = change["id"]
         if change["change"] == "changed":
@@ -470,7 +511,10 @@ def compare(baseline_rows: list[dict], rows: list[dict]) -> list[str]:
             continue
         old = before[key]
         verdict = _verdict(old)
-        if key not in schedules and verdict != "unmatched" and _verdict(new) not in {verdict, "equal"}:
+        if semantics.reviewed(old) and key not in verified:
+            errors.append(f"{key}: four independent successful executions required")
+        reviewed = key in schedules or key in verified
+        if not reviewed and verdict != "unmatched" and _verdict(new) not in {verdict, "equal"}:
             errors.append(f"{key}: lost backend agreement")
         for stage in (*STAGES, "test"):
             a, b = old.get(stage), new.get(stage)
@@ -485,7 +529,7 @@ def compare(baseline_rows: list[dict], rows: list[dict]) -> list[str]:
                     b["exit_code"], b["first_diagnostic"]):
                 errors.append(f"{key}: {stage} exit or first diagnostic changed")
             if (stage in {"vm", "native"} and a["status"] in ACCEPTED and b["status"] in ACCEPTED
-                    and key not in schedules and _observable(a) != _observable(b)):
+                    and not reviewed and _observable(a) != _observable(b)):
                 errors.append(f"{key}: {stage} accepted output changed")
         previous, observed = _cases(old), _cases(new)
         for name in sorted(previous.keys() | observed.keys()):

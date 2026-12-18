@@ -105,6 +105,9 @@ def read_rows(path):
 class GateTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        # This synthetic checkout contains only the smoke catalogue, regression
+        # cases and two local programs. Its inventory has no dynamic fixtures.
+        cls.enterClassContext(patch.dict(gate.runner.semantics._RULES, {}, clear=True))
         temp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(temp.cleanup)
         cls.work = Path(temp.name).resolve()
