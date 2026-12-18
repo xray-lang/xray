@@ -63,7 +63,7 @@ static bool host_file_storage(XrtBoundClass binding) {
  * instead of after the monitor's period. */
 static void host_file_begin(void *context, XrOsBlockingWait wait) {
     XrtBlockingCall *call = context;
-    call->policy = wait == XR_OS_WAIT_PEER ? XRT_BLOCKING_EAGER : XRT_BLOCKING_MAY;
+    call->policy = wait == XR_OS_WAIT_PEER ? XRT_BLOCKING_PEER : XRT_BLOCKING_MAY;
     xrt_blocking_enter(call);
 }
 
