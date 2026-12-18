@@ -26,6 +26,17 @@ import xray_l1
 from xray_process import RecoveryRequired
 FIXTURE_TESTS = {"actual"} | merge_slice.CURRENT_CORE
 FULL_TESTS = FIXTURE_TESTS | {"meta_ownership_inventory", "historical_failure"}
+REFUSALS = {
+    "set_i64_source_products/f64": {
+        "entry": "tests/fixtures/set_i64_physical/unsupported/f64.xr",
+        "origin": "entry", "diagnostic": ":2:9: SET_NEW is not supported by LIR lowering yet",
+    },
+    "set_i64_source_products/string": {
+        "entry": "tests/fixtures/set_i64_physical/unsupported/string.xr",
+        "origin": "entry", "diagnostic": ":1:5: module slot payload type is not supported by LIR lowering yet",
+    },
+}
+REFUSAL_TESTS = {key.split("/", 1)[0] for key in REFUSALS}
 TASK_FILE = "tasks/339-direct-cutover-to-target-architecture-cn.md"
 
 
@@ -111,6 +122,11 @@ class QueueTests(unittest.TestCase):
                                                           "native": [], "temporary_directory_hosts": [],
                                                           "windows": ["windows_only"]}),
             "scripts/check_meta_ownership.py": "print('ownership inventory passed')\n",
+            "tests/fixtures/lir_cli/lowering_refusals.json": json.dumps(REFUSALS),
+            "tests/fixtures/set_i64_physical/unsupported/f64.xr":
+                "fn main() {\n    var values = Set<f64>()\n    print(len(values))\n}\nmain()\n",
+            "tests/fixtures/set_i64_physical/unsupported/string.xr":
+                'var values = Set(["alpha", "beta"])\nprint(len(values))\n',
             "tests/smoke/cases.json": json.dumps(smoke),
             "tests/smoke/original-baseline.json": "{}",
         }
@@ -200,7 +216,7 @@ class QueueTests(unittest.TestCase):
             artifact_name = f"current-sanitizers-{index}of{merge_slice.SAN_SHARDS}" if san else "current-" + host
             package = directory / "current.zip"
             base_host = "ubuntu-24.04" if san else host
-            shard = set(gate_shard(FIXTURE_TESTS, index, merge_slice.SAN_SHARDS)) if san else None
+            shard = set(gate_shard(FIXTURE_TESTS, index, merge_slice.SAN_SHARDS, owners=REFUSAL_TESTS)) if san else None
             self.current_gate(package, base_host, sha, profile, shard)
             api[f"/artifacts/{artifact_id}"] = {
                 "id": artifact_id, "name": artifact_name + "-" + sha, "expired": False,
@@ -212,7 +228,8 @@ class QueueTests(unittest.TestCase):
             kind = "Windows" if host == "windows-2022" else "Unix"
             steps = ([f"Configure {kind} Ninja Release", f"Build {kind} all without exclusions",
                       f"Independently rebuild {kind} CLI", f"Verify {kind} current gates"] if not san else
-                     ["Configure combined sanitizers", "Build current products and kernels", "Verify exact CLI and current gates"])
+                     ["Configure combined sanitizers", "Build current products and kernels", "Verify exact CLI and current gates",
+                      "Verify lowering failures against the programs in this shard"])
             jobs.append({"name": name, "run_id": 100, "run_attempt": 1, "head_sha": sha,
                          "run_url": merge_slice.CI_API + "/runs/100", "status": "completed", "conclusion": "success",
                          "steps": [{"name": step, "status": "completed", "conclusion": "success",
@@ -249,13 +266,14 @@ class QueueTests(unittest.TestCase):
         return common + "".join(f"{name}:BOOL=ON\n" for name in ("ENABLE_ASAN", "ENABLE_UBSAN", "XR_XIR_PARANOID")
                                 if profile == "Debug")
 
-    def current_gate(self, path, host, sha, profile, shard=None):
+    def current_gate(self, path, host, sha, profile, shard=None, *, registered=None, reports=None):
         source = self.source_path(host, "hosted")
         build = source + "/build"
         exe = "xray.exe" if host == "windows-2022" else "xray"
         folder = "sanitizer-evidence" if profile == "Debug" else "current-evidence"
         tests = FIXTURE_TESTS | ({"windows_only"} if host == "windows-2022" else set())
-        registered = FULL_TESTS | tests
+        if registered is None:
+            registered = FULL_TESTS | tests | REFUSAL_TESTS
         tests = tests if shard is None else shard
         commands = []
         with ZipFile(path, "w") as zipfile:
@@ -273,6 +291,10 @@ class QueueTests(unittest.TestCase):
                                  "stdoutSha256": self.digest(payload.encode()), "stderrSha256": self.digest(b"")})
             zipfile.writestr(f"{folder}/commands.json", json.dumps(commands))
             zipfile.writestr(f"{folder}/current.xml", junit(dict.fromkeys(tests, "run")))
+            if profile == "Debug":
+                if reports is None:
+                    reports = [key for key in REFUSALS if key.split("/", 1)[0] in tests]
+                zipfile.writestr(f"{folder}/lowering-refusals.json", json.dumps([{"key": key} for key in reports]))
 
     def release_evidence(self, directory, side, host, host_identity, sha):
         source = self.source_path(host, side)
@@ -649,7 +671,7 @@ class QueueTests(unittest.TestCase):
         path = Path(artifact["zip"])
         sha = branch[2]
         self.current_gate(path, "ubuntu-24.04", sha, "Debug",
-                          set(gate_shard(FIXTURE_TESTS, 2, merge_slice.SAN_SHARDS)))
+                          set(gate_shard(FIXTURE_TESTS, 2, merge_slice.SAN_SHARDS, owners=REFUSAL_TESTS)))
         metadata = branch[1].with_suffix(".api")
         api = json.loads(metadata.read_text(encoding="utf-8"))
         api[f"/artifacts/{artifact['id']}"].update(size_in_bytes=path.stat().st_size,
@@ -657,6 +679,40 @@ class QueueTests(unittest.TestCase):
         json_file(metadata, api)
         log = self.finish(self.start(branch), 1)
         self.assertIn("san-1of3: current-tests has unexpected command or build", log["error"])
+        self.assertEqual(self.git("rev-parse", "main"), self.base)
+
+    def test_sanitizer_receipts_must_cover_the_candidate_refusals(self):
+        ordinary = set(gate_shard(FIXTURE_TESTS, 1, merge_slice.SAN_SHARDS))
+        complete = ordinary | REFUSAL_TESTS
+        first = next(iter(REFUSALS))
+        for name, selected, options, error in (
+                ("old selection", ordinary, {}, "unexpected command"),
+                ("unregistered owner", complete, {"registered": FULL_TESTS}, "Uncovered"),
+                ("missing report", complete, {"reports": [first]}, "lowering refusals differ"),
+                ("repeated report", complete, {"reports": [first, first]}, "lowering refusals differ"),
+                ("foreign report", complete, {"reports": [first, "other/case"]}, "lowering refusals differ")):
+            with self.subTest(name=name):
+                path = self.root / "san.zip"
+                self.current_gate(path, "ubuntu-24.04", self.base, "Debug", selected, **options)
+                with ZipFile(path) as package, self.assertRaisesRegex(ValueError, error):
+                    merge_slice.verify_current(self.repo, package, "ubuntu-24.04", self.base, FIXTURE_TESTS,
+                                               self.root, {}, shard=1)
+
+    def test_sanitizer_shards_require_the_same_registration(self):
+        branch = self.branch("core/shards", {"example": "yes"})
+        review = json.loads(branch[1].read_text(encoding="utf-8"))
+        artifact = review["ci"]["artifacts"]["san-2"]
+        path = Path(artifact["zip"])
+        selected = set(gate_shard(FIXTURE_TESTS, 2, merge_slice.SAN_SHARDS, owners=REFUSAL_TESTS))
+        self.current_gate(path, "ubuntu-24.04", branch[2], "Debug", selected,
+                          registered=FULL_TESTS | REFUSAL_TESTS | {"extra_registration"})
+        metadata = branch[1].with_suffix(".api")
+        api = json.loads(metadata.read_text(encoding="utf-8"))
+        api[f"/artifacts/{artifact['id']}"].update(size_in_bytes=path.stat().st_size,
+                                                   digest="sha256:" + self.digest(path.read_bytes()))
+        json_file(metadata, api)
+        log = self.finish(self.start(branch), 1)
+        self.assertIn("san-2of3: inconsistent CTest registration", log["error"])
         self.assertEqual(self.git("rev-parse", "main"), self.base)
 
     def test_full_receipt_rejects_spliced_commands_and_unrelated_junit(self):
@@ -694,7 +750,7 @@ class QueueTests(unittest.TestCase):
         json_file(branch[1], review)
         log = self.finish(self.start(branch), 1)
         self.assertIn("exact scope and combined suite", log["error"])
-        proof["tests"] = sorted(FIXTURE_TESTS)
+        proof["tests"] = sorted(FIXTURE_TESTS | REFUSAL_TESTS)
         json_file(scope, proof)
         log = self.finish(self.start(branch), 0)
         self.assertEqual(log["gates"]["affectedSan"], "PASS")
