@@ -114,6 +114,19 @@ class LoweringRefusal(unittest.TestCase):
             with self.subTest(rows=rows), self.assertRaises(ValueError):
                 audit.validate(rows, expected)
 
+    def test_memory_module_is_an_exact_identity_and_never_a_substitute_for_a_path(self):
+        record = json.loads(self.verify((self.abort, b"", self.error))[0].removeprefix("LIR refusal "))
+        item = {"entry": "input.xr", "origin": refusal.CORE_ASSERTIONS,
+                "root": self.root, "diagnostic": self.marker}
+        builtin = dict(record, origin=refusal.CORE_ASSERTIONS)
+        audit.validate([builtin], {self.key: item})
+        for changed in (record, dict(builtin, origin=refusal.CORE_ASSERTIONS + "/"),
+                        dict(builtin, origin="memory-module-v1:id=1:x"), dict(builtin, program="input.xr")):
+            with self.assertRaises(ValueError):
+                audit.validate([changed], {self.key: item})
+        with self.assertRaises(ValueError):
+            audit.validate([builtin], {self.key: dict(item, origin="entry")})
+
     def test_report_uses_only_registered_selected_cases(self):
         group = {"name": "group", "command": ["test.py", "--case", "input"]}
         tls = {"name": "test_lir_cli_net_tls_checked",
