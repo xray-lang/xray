@@ -12,6 +12,9 @@ import sys
 import tempfile
 import time
 
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.lir_refusal import lowering_exit, require_refusal
 from owned_case_workers import SpawnGate, run_ordered
 
 
@@ -444,15 +447,20 @@ def main() -> None:
                 if result != reference:
                     failures.append((name, "VM/native byte comparison", reference, result))
 
+    reports = []
+
     def run_lower_refusal(name, diagnostic, work, run, failures):
         source = fixtures / (name + ".xr")
         run(name + "-check", [binary, "check", source], 0)
-        _, out, err = run(name + "-c", [binary, "build", "-c", source, "-o", work / (name + ".c")], 1)
-        if out or diagnostic not in err:
-            failures.append((name, "unsupported payload", out, err))
-        _, vm_out, vm_err = run(name + "-vm", [binary, "run", source], 1)
-        if vm_out != out or vm_err != err:
-            failures.append((name, "VM/native refusal byte comparison", (out, err), (vm_out, vm_err)))
+        generated = work / (name + ".c")
+        status = lowering_exit(binary)
+        emitted = run(name + "-c", [binary, "build", "-c", source, "-o", generated], status)
+        vm = run(name + "-vm", [binary, "run", source], status)
+        try:
+            require_refusal(binary, "test_lir_cli_array_native/" + name, source, diagnostic,
+                            (emitted, vm), (generated,), report=reports.append)
+        except AssertionError as error:
+            failures.append((name, "VM/native refusal byte comparison", str(error)))
 
     def run_callback_check(name, run, failures):
         status, out, err = run(name + "-check", [binary, "check", fixtures / (name + ".xr")], 0)
@@ -526,6 +534,8 @@ def main() -> None:
         return records, failures
 
     outputs = run_ordered(cases, execute, 2, gate, RecoveryRequired)
+    for report in sorted(reports):
+        print(report)
     records = [record for case_records, _ in outputs for record in case_records]
     failures = [failure for _, case_failures in outputs for failure in case_failures]
     report = attempt / "result.json.tmp"

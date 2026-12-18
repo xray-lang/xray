@@ -14,6 +14,7 @@ import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.lir_refusal import lowering_exit, require_refusal
 from xraytest.artifacts import complete_native_artifacts
 from xraytest.toolchain import install_native_runtime
 
@@ -455,8 +456,15 @@ def main() -> None:
         ):
             name = "json-" + source.stem
             executable = work / (name + (".exe" if os.name == "nt" else ""))
-            vm = run(name + "-vm", [binary, "run", source], 1)
-            refused = run(name + "-build", [binary, "build", "--native", source, "-o", executable], 1)
+            lowering = source.stem in ("invoke_move_array_reject", "json_path_other_union_reject",
+                                        "loop_path_edit_active_cleanup_reject")
+            status = lowering_exit(binary) if lowering else 1
+            vm = run(name + "-vm", [binary, "run", source], status)
+            refused = run(name + "-build", [binary, "build", "--native", source, "-o", executable], status)
+            if lowering:
+                require_refusal(binary, "test_lir_cli_json_scalar/" + source.stem, source, diagnostic,
+                                (vm, refused), (executable,))
+                continue
             assert vm.stdout == refused.stdout == b"", (name, vm.stdout, refused.stdout)
             assert vm.stderr == refused.stderr, (name, vm.stderr, refused.stderr)
             diagnostics = vm.stderr.splitlines()

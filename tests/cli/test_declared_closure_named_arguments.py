@@ -5,7 +5,11 @@ import argparse
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.lir_refusal import lowering_exit, require_refusal
 
 
 def command(args: list[str], status: int = 0) -> subprocess.CompletedProcess:
@@ -51,10 +55,13 @@ def main() -> None:
             if index in (2, 4, 6):
                 # Passing a closure as another closure's environment is outside
                 # the current LIR carrier. The same positional inputs reject.
-                for action in ([binary, "run", str(source)], [binary, "build", str(source), "-o", str(native)]):
-                    result = command(action, 1)
-                    assert result.stderr.decode("utf-8").strip().endswith(
-                        "FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet")
+                rejected = root / f"refused-{index}.exe"
+                status = lowering_exit(binary)
+                vm = command([binary, "run", str(source)], status)
+                built = command([binary, "build", str(source), "-o", str(rejected)], status)
+                require_refusal(binary, f"test_declared_closure_named_arguments/{index}", source,
+                                b"FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet",
+                                (vm, built), (rejected,))
                 continue
             assert command([binary, "run", str(source)]).stdout.replace(b"\r\n", b"\n") == expected
             command([binary, "build", str(source), "-o", str(native)])

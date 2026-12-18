@@ -32,6 +32,10 @@ typedef struct XrLirLowered {
 typedef struct XrLirLowerFailure {
     XrLirDiagnostic diagnostic;
     char *owned_path;
+#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
+    const char *site_file;
+    unsigned site_line;
+#endif
 } XrLirLowerFailure;
 
 typedef struct XrLirTestBinding {

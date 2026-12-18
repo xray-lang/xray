@@ -665,6 +665,27 @@ static bool lower_build(Lower *c, XrLirStatus status) {
     return false;
 }
 
+#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
+/* Preserve the call site of the first error with its owned diagnostic.
+ * A successful query or builder call is never itself a refusal. */
+static Lower *lower_site(Lower *c, const char *file, unsigned line) {
+    if (c->status == XR_LIR_OK && c->failure) {
+        c->failure->site_file = file;
+        c->failure->site_line = line;
+    }
+    return c;
+}
+static bool lower_build_at(Lower *c, XrLirStatus status, const char *file, unsigned line) {
+    if (status != XR_LIR_OK) lower_site(c, file, line);
+    return lower_build(c, status);
+}
+#define LOWER_RECORD(fn, c, ...) fn(lower_site((c), __FILE__, __LINE__), __VA_ARGS__)
+#define lower_error_source(...) LOWER_RECORD(lower_error_source, __VA_ARGS__)
+#define lower_error(...) LOWER_RECORD(lower_error, __VA_ARGS__)
+#define lower_unsupported(...) LOWER_RECORD(lower_unsupported, __VA_ARGS__)
+#define lower_build(...) lower_build_at(__VA_ARGS__, __FILE__, __LINE__)
+#endif
+
 static bool lower_receive_type(Lower *, XrXirType);
 static bool lower_receive_enum_sum(Lower *, XrXirType);
 #include "xlir_lower_callable_types.inc.c"
