@@ -154,10 +154,10 @@ def compile_one(row: dict, *, root: Path, binary: Path, scratch: Path) -> dict:
         require(sha256(source.read_bytes()).hexdigest() == row["sha256"], f"{key}: changed input")
         output = work / "program.c"
         env = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), XRAY_BACKTRACE="0", NO_COLOR="1")
-        result = _invoke("build", [binary, "build", "-c", source, "-o", output],
-                         env, work, b"", 30, source, root, key)
+        command = [binary, "build", "-c", source, "-o", output]
+        result = _invoke("build", command, env, work, b"", 30, source, root, key)
         require(sha256(source.read_bytes()).hexdigest() == row["sha256"], f"{key}: source changed during build")
-        result["id"] = key
+        result.update(id=key, argv=list(map(str, command)))
         if result["status"] == "pass":
             require(output.is_file() and output.resolve() == output, f"{key}: missing C output")
             try:
@@ -227,13 +227,24 @@ def verify_failure(row: dict, peer: dict | None, checkout: Path | None, paths: s
 
     key = row["id"]
     line = row["first_diagnostic"]
-    require(row["exit_code"] == 1 and row.get("stdout_bytes") == 0
+    require(type(row.get("exit_code")) is int and row["exit_code"] == 1
+            and type(row.get("stdout_bytes")) is int and row["stdout_bytes"] == 0
             and row.get("stdout_sha256") == sha256(b"").hexdigest()
-            and row.get("stderr_bytes", 0) > 0 and DIGEST.fullmatch(row.get("stderr_sha256", ""))
+            and type(row.get("stderr_bytes")) is int and row["stderr_bytes"] > 0
+            and isinstance(row.get("stderr_sha256"), str) and DIGEST.fullmatch(row["stderr_sha256"])
             and not {"functions", "bytes", "normalized_bytes", "sha256", "sanitizer"}.intersection(row)
             and _classify("build", 1, line) == row["status"],
             f"{key}: invalid unsuccessful C generation")
     if row["status"] == "rejected":
+        # Source rejections can carry more than one diagnostic. Compare both
+        # streams with the independent native build, including all later lines.
+        build = (peer or {}).get("build", {})
+        require(peer and peer.get("id") == key and peer.get("native", {}).get("status") == "not_run"
+                and "sanitizer" not in build and valid_time(row)
+                and all(type(build.get(field)) is type(row[field]) and build[field] == row[field]
+                        for field in ("status", "exit_code", "first_diagnostic", "stdout_bytes",
+                                      "stdout_sha256", "stderr_bytes", "stderr_sha256")),
+                f"{key}: native build did not reproduce the source rejection")
         return
     require(row["status"] == "failure" and peer is not None and peer["id"] == key
             and peer["native"]["status"] == "not_run" and checkout and checkout.is_absolute(),
@@ -297,19 +308,46 @@ def verify_failure(row: dict, peer: dict | None, checkout: Path | None, paths: s
                 f"{key}: inconsistent {stage} result")
 
 
+def valid_time(row: dict) -> bool:
+    seconds = row.get("seconds")
+    return type(seconds) in (int, float) and 0 <= seconds < float("inf")
+
+
+def emission_command(source: dict, row: dict, checkout: Path | None) -> tuple[str, Path]:
+    """Verify recorded paths without opening files on the replay host."""
+    key = source["id"]
+    args = row.get("argv")
+    require(isinstance(args, list) and len(args) == 6
+            and all(isinstance(arg, str) and arg and "\0" not in arg for arg in args)
+            and args[1:3] == ["build", "-c"] and args[4] == "-o"
+            and all(Path(arg).is_absolute() and ".." not in Path(arg).parts for arg in (args[0], args[3], args[5]))
+            and valid_time(row), f"{key}: invalid C generation command or duration")
+    output = Path(args[5])
+    work = output.parent
+    require(output.name == "program.c" and str(output) == args[5] and work.name.startswith("xc-"),
+            f"{key}: unexpected C output path")
+    if source["path"] is None:
+        require(args[3] == str(work / "source.xr") and row.get("temporary_source", args[3]) == args[3],
+                f"{key}: different temporary source")
+    else:
+        require(checkout and args[3] == str(checkout / source["path"]) and "temporary_source" not in row,
+                f"{key}: different source path")
+    return args[0], output
+
+
 def verified_summary(directory: Path, compiler: dict, core: dict, programs: list[dict], rows: list[dict]) -> dict:
-    peers = {}
-    checkout = None
-    if any(row["status"] == "failure" for row in rows):
-        from acceptance_corpus import load as load_acceptance
-        # The workflow stores both sealed measurements under the same parent.
-        # Recheck the evidence on replay, even without the source checkout.
-        folder = directory.parent / "report"
-        report, groups = load_acceptance(folder)
-        require(report["compiler"] == compiler and json.loads((folder / "inputs.json").read_bytes())["core"] == core,
-                "different acceptance compiler or core inputs")
-        peers = {r["id"]: r for r in groups["core"]}
-        checkout = Path(report["scopes"]["core"]["root"])
+    from acceptance_corpus import load as load_acceptance
+
+    # Both measurements must agree on the checkout and compiler even if all inputs succeed.
+    folder = directory.parent / "report"
+    report, groups = load_acceptance(folder)
+    require(report["compiler"] == compiler and json.loads((folder / "inputs.json").read_bytes())["core"] == core,
+            "different acceptance compiler or core inputs")
+    peers = {r["id"]: r for r in groups["core"]}
+    checkout = Path(report["scopes"]["core"]["root"])
+    for source, row in zip(programs, rows, strict=True):
+        binary, _ = emission_command(source, row, checkout)
+        require(binary == report["smoke_evidence"]["binary"], f"{source['id']}: different compiler path")
     return validate(programs, rows, peers, checkout, core.get("support", ()))
 
 
@@ -319,8 +357,9 @@ def validate(programs: list[dict], rows: list[dict], peers: dict | None = None,
     paths = {p["path"] for p in (*programs, *support) if p["path"]}
     for source, row in zip(programs, rows, strict=True):
         key = source["id"]
-        require(row["id"] == key and type(row["exit_code"]) is int and "sanitizer" not in row,
-                f"{key}: incomplete C generation: {row['status']}")
+        require(row.get("id") == key and type(row.get("exit_code")) is int and "sanitizer" not in row
+                and isinstance(row.get("first_diagnostic"), str),
+                f"{key}: incomplete C generation: {row.get('status')}")
         if source["group"] == "stdlib":
             stdlib.append(row)
         if row["status"] in {"rejected", "failure"}:
@@ -328,6 +367,14 @@ def validate(programs: list[dict], rows: list[dict], peers: dict | None = None,
             continue
         require(row["status"] == "pass" and row["exit_code"] == 0,
                 f"{key}: C generation {row['status']}: {row['first_diagnostic']}")
+        _, output = emission_command(source, row, checkout)
+        message = f"Generated: {output}\n".encode("utf-8")
+        require(row.get("first_diagnostic") == ""
+                and type(row.get("stdout_bytes")) is int and row["stdout_bytes"] == len(message)
+                and row.get("stdout_sha256") == sha256(message).hexdigest()
+                and type(row.get("stderr_bytes")) is int and row["stderr_bytes"] == 0
+                and row.get("stderr_sha256") == sha256(b"").hexdigest(),
+                f"{key}: missing or unexpected successful C generation output")
         require(DIGEST.fullmatch(row["sha256"]) and row["functions"]
                 and type(row["bytes"]) is int and row["bytes"] > 0
                 and type(row["normalized_bytes"]) is int, f"{key}: invalid C measurement")
@@ -431,6 +478,10 @@ def compare(before: tuple, after: tuple) -> tuple[dict, list[str]]:
     new_cli, new_inputs, new_rows = after
     for field in ("target", "buildProfile"):
         require(old_cli[field] == new_cli[field], f"different compiler {field}")
+    for rows in (old_rows, new_rows):
+        for row in rows:
+            require(row["status"] in {"pass", "rejected", "failure"},
+                    f"{row['id']}: incomplete C generation: {row['status']}")
     old = {src["id"]: (src, row) for src, row in zip(old_inputs, old_rows, strict=True)}
     new = {src["id"]: (src, row) for src, row in zip(new_inputs, new_rows, strict=True)}
     failures, lhs, rhs, added = [], [], [], []
