@@ -12,14 +12,13 @@
 struct XrtSchedCore;
 struct XrtRunner;
 
-/* A foreign call keeps its processor until the monitor finds it lasting
- * while something waits for the processor. The monitor may sleep through a
- * call that may block. An eager one, an extern declared to block or a host
- * operation that waits for a peer, has the monitor look within its shortest
- * period once something waits. */
+/* The monitor samples ordinary calls on its own schedule and eager calls
+ * at its shortest interval when work waits. A host operation waiting on a
+ * peer can hand its processor to queued work before it blocks. */
 typedef enum XrtBlockingPolicy {
     XRT_BLOCKING_MAY,
-    XRT_BLOCKING_EAGER
+    XRT_BLOCKING_EAGER,
+    XRT_BLOCKING_PEER
 } XrtBlockingPolicy;
 
 /* Stable storage on the calling thread for one foreign call. */
