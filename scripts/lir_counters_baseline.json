@@ -7,7 +7,6 @@
     "other_unsupported_sites": 49
   },
   "reviewed_comparisons": [
-    "src/lir/xlir.c memcmp(m->functions[i].name,spec->name,spec->name_length)",
     "src/lir/xlir.c memcmp(name,shape.name,length)",
     "src/lir/xlir.c memcmp(name,shape.name,length)",
     "src/lir/xlir.c memcmp(name,symbol,sizeof(symbol)-1) \"xray_stdlib_math_lerp\"",
