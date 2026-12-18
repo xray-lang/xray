@@ -11,6 +11,9 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lir'))
 from test_lir_carriers_native import _f64_profile, _f64_reject, _f64_options
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.toolchain import add_native_sanitizers, native_sanitizer_flags
+
 
 def main():
     parser = argparse.ArgumentParser()
@@ -18,8 +21,11 @@ def main():
         parser.add_argument('--' + name, type=Path, required=True)
     parser.add_argument('--kind', choices=('msvc', 'gnu'), required=True)
     parser.add_argument('--msvc-runtime', default='MultiThreaded')
-    parser.add_argument('--asan', action='store_true')
+    add_native_sanitizers(parser)
     args = parser.parse_args()
+    sanitizer_flags, sanitizer_libs = native_sanitizer_flags(args)
+    if args.asan:
+        sanitizer_flags.append('/Zi' if args.kind == 'msvc' else '-g')
     args.work.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix='fneg-', dir=args.work)).resolve()
     records = []
@@ -121,18 +127,18 @@ int main(void) {
         flags = ['/nologo', '/std:c11', '/W4', '/WX', '/utf-8', crt, '/O2']
         flags += ['/clang:-fno-lto'] if 'clang' in args.compiler.name.lower() else ['/GL-']
         flags += _f64_options(args.compiler, args.kind)
-        if args.asan: flags += ['/fsanitize=address', '/clang:-fsanitize=undefined', '/Zi']
+        flags += sanitizer_flags
         objects = [work / 'gateway.obj', work / 'adapter.obj']
         if not supported(flags,[args.compiler,*flags,'/c',work/'gateway.c','/Fo:'+str(objects[0])],objects[0]):
             return
         for source, obj in zip(('gateway.c', 'adapter.c'), objects):
             run('compile-' + source, [args.compiler, *flags, '/c', work / source, '/Fo:' + str(obj)])
         executable = work / 'native.exe'
-        run('link', [args.compiler, *flags, *objects, '/Fe:' + str(executable), '/link', '/INCREMENTAL:NO'])
+        run('link', [args.compiler, *flags, *objects, '/Fe:' + str(executable), '/link', '/INCREMENTAL:NO', *sanitizer_libs])
     else:
         flags = ['-std=c11', '-Wall', '-Wextra', '-Werror', '-pedantic', '-O2', '-fno-lto']
         flags += _f64_options(args.compiler, args.kind)
-        if args.asan: flags += ['-fsanitize=address,undefined', '-g']
+        flags += sanitizer_flags
         objects = [work / 'gateway.o', work / 'adapter.o']
         if not supported(flags,[args.compiler,*flags,'-c',work/'gateway.c','-o',objects[0]],objects[0]):
             return

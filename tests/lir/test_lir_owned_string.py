@@ -10,11 +10,12 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from xraytest.toolchain import archive_link_arguments, native_c11_options, native_runtime_link_inputs
+from xraytest.toolchain import (add_native_sanitizers, archive_link_arguments, native_c11_options,
+                                native_runtime_link_inputs, native_sanitizer_flags)
 
 
 def msvc_release_entry_includes(args):
-    if (os.name != 'nt' or args.kind != 'msvc' or args.asan or args.no_main_reuse or
+    if (os.name != 'nt' or args.kind != 'msvc' or args.asan or args.ubsan or args.no_main_reuse or
             args.compiler.name.lower() != 'cl.exe' or not args.compiler.is_absolute() or
             not args.include.is_absolute() or os.environ.get('CL') or os.environ.get('_CL_')):
         return None
@@ -335,9 +336,10 @@ def main():
     parser.add_argument('--library', type=Path, nargs='+', required=True)
     parser.add_argument('--kind', choices=('msvc', 'gnu'), required=True)
     parser.add_argument('--msvc-runtime', default='MultiThreaded')
-    parser.add_argument('--asan', action='store_true')
+    add_native_sanitizers(parser)
     parser.add_argument('--no-main-reuse', action='store_true')
     args = parser.parse_args()
+    sanitizer_flags, sanitizer_libs = native_sanitizer_flags(args)
     args.runtime_archives, args.runtime_system_libraries = native_runtime_link_inputs(args.library)
     args.work.mkdir(parents=True, exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix='owned-string-', dir=args.work)).resolve()
@@ -363,14 +365,11 @@ def main():
                    'MultiThreadedDLL': '/MD', 'MultiThreadedDebugDLL': '/MDd'}[args.msvc_runtime]
             flags = ['/nologo', *native_c11_options(args.compiler, driver=args.kind), '/W4', '/WX', '/utf-8', crt,
                      '/' + optimization, '/I' + str(args.include)]
-            if args.asan:
-                flags += ['/fsanitize=address', '/clang:-fsanitize=undefined']
         else:
             flag = {'Od': '-O0', 'O1': '-O1', 'O2': '-O2', 'Ox': '-O3'}[optimization]
             flags = ['-std=c11', '-Wall', '-Wextra', '-Werror', '-pedantic', flag,
                      '-I' + str(args.include)]
-            if args.asan:
-                flags += ['-fsanitize=address,undefined']
+        flags += sanitizer_flags
         objects = []
         for source in (generated, main):
             if source == main and reuse_main and shared_entries is not None:
@@ -389,8 +388,8 @@ def main():
         command += ['/Fe:' + str(executable)] if args.kind == 'msvc' else [
             ('-Wl,-dead_strip' if sys.platform == 'darwin' else '-Wl,--gc-sections'),
             '-pthread', '-o', executable]
-        if args.kind == 'msvc' and args.asan:
-            command += ['/link', '/INCREMENTAL:NO']
+        if args.kind == 'msvc' and sanitizer_flags:
+            command += ['/link', '/INCREMENTAL:NO', *sanitizer_libs]
         linked = run('link-' + optimization, command, folder)
         assert linked.returncode == 0, folder
         ran = run('native-' + optimization, [executable], folder)
@@ -410,14 +409,15 @@ def main():
             flags = ['/nologo',*native_c11_options(args.compiler, driver=args.kind),'/W4','/WX','/utf-8','/O2',crt,
                      '/D_CRT_SECURE_NO_WARNINGS','/D_CRT_NONSTDC_NO_WARNINGS',
                      '/I'+str(args.include),'/I'+str(args.source_root/'src')]
-            if args.asan: flags += ['/fsanitize=address','/clang:-fsanitize=undefined']
+            flags += sanitizer_flags
             command = [args.compiler,*flags,'/c',observer,'/Fo:'+str(obj)]
             link = [args.compiler,'/nologo',crt,obj,*archive_link_arguments(args.library, driver=args.kind),'/Fe:'+str(exe)]
-            if args.asan: link += ['/fsanitize=address','/clang:-fsanitize=undefined','/link','/INCREMENTAL:NO']
+            if sanitizer_flags:
+                link += [*sanitizer_flags, '/link', '/INCREMENTAL:NO', *sanitizer_libs]
         else:
             flags = ['-std=c11','-Wall','-Wextra','-Werror','-pedantic','-O2',
                      '-I'+str(args.include),'-I'+str(args.source_root/'src')]
-            if args.asan: flags += ['-fsanitize=address,undefined']
+            flags += sanitizer_flags
             command = [args.compiler,*flags,'-c',observer,'-o',obj]
             link = [args.compiler,*flags,obj,*archive_link_arguments(args.library, driver=args.kind),
                 ('-Wl,-dead_strip' if sys.platform == 'darwin' else '-Wl,--gc-sections'),

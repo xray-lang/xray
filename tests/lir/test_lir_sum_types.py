@@ -6,7 +6,8 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from xraytest.toolchain import archive_link_arguments, native_c11_options  # noqa: E402
+from xraytest.toolchain import (add_native_sanitizers, archive_link_arguments,  # noqa: E402
+                                native_c11_options, native_sanitizer_flags)
 
 
 def run_case(args, source, expected, tag):
@@ -40,13 +41,11 @@ def run_case(args, source, expected, tag):
                "MultiThreadedDLL": "/MD", "MultiThreadedDebugDLL": "/MDd"}[args.msvc_runtime]
         flags = ["/nologo", *native_c11_options(args.compiler, driver=args.kind), "/W4", "/WX", "/utf-8",
                  crt, "/O2", "/I" + str(args.include)]
-        if args.asan:
-            flags += ["/fsanitize=address"]
     else:
         flags = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-O2",
                  "-I" + str(args.include)]
-        if args.asan:
-            flags += ["-fsanitize=address,undefined"]
+    sanitizer_flags, sanitizer_libs = native_sanitizer_flags(args)
+    flags += sanitizer_flags
     objects = []
     for item in (generated, main_source):
         obj = folder / (item.stem + (".obj" if args.kind == "msvc" else ".o"))
@@ -58,6 +57,8 @@ def run_case(args, source, expected, tag):
     executable = folder / ("sum.exe" if args.kind == "msvc" else "sum")
     command = [args.compiler, *flags, *objects, *archive_link_arguments(args.library, driver=args.kind)]
     command += ["/Fe:" + str(executable)] if args.kind == "msvc" else ["-o", executable]
+    if sanitizer_libs:
+        command += ["/link", *sanitizer_libs]
     linked = run("link", command)
     assert linked.returncode == 0, (folder, linked.stderr)
     native = run("native", [executable])
@@ -92,7 +93,7 @@ def main():
     parser.add_argument("--library", type=Path, nargs="+", required=True)
     parser.add_argument("--kind", choices=("msvc", "gnu"), required=True)
     parser.add_argument("--msvc-runtime", default="MultiThreaded")
-    parser.add_argument("--asan", action="store_true")
+    add_native_sanitizers(parser)
     parser.add_argument("--command-timeout", type=int, default=120,
                         help="seconds allowed for one compiler, link or run step")
     args = parser.parse_args()

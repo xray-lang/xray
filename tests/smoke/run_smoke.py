@@ -16,6 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from xraytest import proc
 from xraytest.native_suite import native_suite_command
+from xraytest.toolchain import add_native_sanitizers
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from xray_progress import SINGLE_WORKER_BYTE_CASES, fixed_metrics
 from suite_catalog import SOURCE as TESTING_SOURCE, SuiteCommands, expected_catalog
@@ -307,7 +308,7 @@ def main() -> int:
     parser.add_argument("--include", type=Path, required=True)
     parser.add_argument("--library", nargs="+", required=True)
     parser.add_argument("--msvc-runtime", default="MultiThreaded")
-    parser.add_argument("--asan", action="store_true")
+    add_native_sanitizers(parser)
     args = parser.parse_args()
     root, binary, output = args.source_root.resolve(), args.binary.resolve(), args.output.resolve()
     args.source_root = root

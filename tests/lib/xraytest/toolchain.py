@@ -163,6 +163,48 @@ class CCompiler:
         return argv
 
 
+def add_native_sanitizers(parser) -> None:
+    """Receive the runtime build's instrumentation from the CTest registration."""
+    parser.add_argument("--asan", action="store_true")
+    parser.add_argument("--ubsan", action="store_true")
+    parser.add_argument("--ubsan-runtime", type=Path)
+
+
+def native_sanitizer_flags(args) -> tuple[list[str], list[str]]:
+    """Return compiler-driver options and any extra inputs for the MSVC linker."""
+    windows = args.kind == CC_DRIVER_MSVC
+    standalone = windows and args.ubsan and not args.asan
+    if standalone != bool(args.ubsan_runtime):
+        raise ValueError("only standalone Windows UBSan requires a separate runtime library")
+    if windows:
+        flags = ["/fsanitize=address"] if args.asan else []
+        clang = "clang" in ntpath.basename(str(args.compiler)).lower()
+        if args.ubsan and not clang:
+            raise ValueError("Windows UBSan requires clang-cl")
+        if clang and (args.ubsan or args.asan):
+            flags.append("/clang:-fsanitize=undefined")
+        return flags, [str(args.ubsan_runtime)] if standalone else []
+    # Address-instrumented clients also check undefined behavior. The driver
+    # must see the sanitizer selection again when linking separate objects.
+    if args.asan:
+        return ["-fsanitize=address,undefined"], []
+    if args.ubsan:
+        return ["-fsanitize=undefined"], []
+    return [], []
+
+
+def native_sanitizer_options(args) -> list[str]:
+    """Finish a one-step compiler command with sanitizer and linker options."""
+    options, runtime = native_sanitizer_flags(args)
+    if args.asan:
+        options.append("/Zi" if args.kind == CC_DRIVER_MSVC else "-g")
+    if args.kind == CC_DRIVER_MSVC and (args.asan or runtime):
+        options.extend(["/link", *runtime])
+        if args.asan:
+            options.append("/INCREMENTAL:NO")
+    return options
+
+
 def archive_link_arguments(archives: Sequence, *, driver: str) -> list[str]:
     """Format validated archives for the selected host linker.
 

@@ -13,7 +13,8 @@ from test_lir_carriers_native import _f64_profile, _f64_reject
 from test_lir_fixed_c_native import fixed_c_cases
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from xraytest.toolchain import archive_link_arguments, native_c11_options, native_runtime_link_inputs
+from xraytest.toolchain import (add_native_sanitizers, archive_link_arguments, native_c11_options,
+                                native_runtime_link_inputs, native_sanitizer_flags)
 
 MODULE_CALL_CLOSURES = {
     'closure-chain': ('fn leaf(n:i64)->i64{return n+1}\n'
@@ -43,7 +44,7 @@ def main():
     parser.add_argument('--library', type=Path, nargs='+', required=True)
     parser.add_argument('--msvc-runtime', default='MultiThreaded')
     parser.add_argument('--work', type=Path, required=True)
-    parser.add_argument('--asan', action='store_true')
+    add_native_sanitizers(parser)
     args = parser.parse_args()
     args.runtime_archives, args.runtime_system_libraries = native_runtime_link_inputs(args.library)
     args.work.mkdir(parents=True, exist_ok=True)
@@ -242,18 +243,19 @@ def main():
             compile_options = ['/nologo', *native_c11_options(args.compiler, driver=args.kind),
                                '/utf-8', '/W4', '/WX', '/O2', crt, '/I' + str(args.include)]
             link_options = [*libraries, '/Fe:' + str(executable)]
-            if args.asan:
-                compile_options += ['/fsanitize=address', '/Zi']
-                if 'clang' in args.compiler.name.lower():
-                    compile_options.append('/clang:-fsanitize=undefined')
-                link_options += ['/link', '/INCREMENTAL:NO']
         else:
             compile_options = ['-std=c11', '-Wall', '-Wextra', '-Werror', '-pedantic', '-O2',
                                '-I' + str(args.include)]
-            if args.asan:
-                compile_options += ['-fsanitize=address,undefined', '-g']
             strip = '-Wl,-dead_strip' if sys.platform == 'darwin' else '-Wl,--gc-sections'
             link_options = [*libraries, strip, '-pthread', '-o', executable]
+        flags, runtime = native_sanitizer_flags(args)
+        compile_options += flags
+        if args.asan:
+            compile_options.append('/Zi' if args.kind == 'msvc' else '-g')
+        if args.kind == 'msvc' and (args.asan or runtime):
+            link_options += ['/link', *runtime]
+            if args.asan:
+                link_options.append('/INCREMENTAL:NO')
         command = [args.compiler, *compile_options, adapter, *link_options]
         if name in ('f64-source', 'f64-fneg-source', 'f64-fadd-source'):
             profile = _f64_profile(args.compiler, args.kind, compile_options, root)
