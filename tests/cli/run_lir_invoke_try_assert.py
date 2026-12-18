@@ -11,7 +11,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from xraytest.lir_refusal import paranoid_build, publish_refusal, valid_lowering_refusal
+from xraytest.lir_refusal import paranoid_build, publish_refusal, read_catalogue, valid_lowering_refusal
 from xraytest import proc
 from xraytest.artifacts import complete_native_artifacts
 from xraytest.diagnostics import fixture_stderr
@@ -31,7 +31,7 @@ def main() -> None:
     args = parser.parse_args()
     root, binary = args.root.resolve(), args.binary.resolve()
     fixtures = root / args.fixtures
-    cases = json.loads((fixtures / "cases.json").read_text(encoding="utf-8"))
+    cases = read_catalogue(fixtures / "cases.json")
     if not cases:
         parser.error("Error call fixtures and cases.json must match exactly")
     variant_sources = any("source" in case for case in cases.values())

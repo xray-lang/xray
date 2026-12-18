@@ -3,62 +3,123 @@ from __future__ import annotations
 
 import argparse
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import sys
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests/lib"))
-from xraytest.lir_refusal import CORE_ASSERTIONS, additional_refusals, paranoid_build, valid_site
+from xraytest.lir_refusal import CORE_ASSERTIONS, additional_refusals, paranoid_build, read_catalogue, valid_site
 
 
-def expected_reports(registry, selected):
-    """Derive only the cases selected by these CTest commands."""
-    unknown = set(selected) - {test["name"] for test in registry["tests"]}
-    if unknown:
-        raise ValueError(f"Unregistered tests in current gate output: {sorted(unknown)}")
-    expected = {}
+_FIXTURES = PurePosixPath("tests/fixtures/lir_cli")
+_TLS = "test_lir_cli_net_tls_checked"
+
+
+def _fixture_rows(root, folder, named=frozenset()):
+    """Read a source-relative catalogue, never the host paths in a receipt."""
+    relative = PurePosixPath(folder)
+    if ("\\" in folder or ":" in folder or ".." in relative.parts
+            or not relative.is_relative_to(_FIXTURES)):
+        raise ValueError(f"Invalid lowering fixture directory: {folder}")
+    manifest = root / relative / "cases.json"
+    if not manifest.is_file() or manifest.resolve() != manifest:
+        raise ValueError(f"Missing or redirected fixture catalogue: {folder}")
+    entries = read_catalogue(manifest)
+    if not named <= entries.keys():
+        raise ValueError(f"Unknown cases in {folder}: {sorted(named - entries.keys())}")
+    for label, row in entries.items():
+        if "lowering_error" not in row:
+            continue
+        if not label or any(part in label for part in ("/", "\\", ":")):
+            raise ValueError(f"Invalid lowering case: {label}")
+        entry = (relative / (label + ".xr")).as_posix()
+        if not (root / entry).is_file() or (root / entry).resolve() != root / entry:
+            raise ValueError(f"Missing or redirected lowering fixture: {entry}")
+        yield label, {"entry": entry, "origin": "entry", "diagnostic": row["lowering_error"]}
+
+
+def _provider(command):
+    positions = [i for i, arg in enumerate(command) if Path(arg).name == _TLS + ".py"]
+    if len(positions) != 1:
+        raise ValueError("Missing or duplicate TLS checker")
+    args = command[positions[0] + 1:]
+    if len(args) not in (3, 4) or not all(args):
+        raise ValueError("Unexpected TLS provider registration")
+    return len(args) == 4
+
+
+def _reports(registry, selected, root, extra):
+    """Match individual keys to the exact case selections in CTest."""
     for test in registry["tests"]:
         name = test["name"]
         if name not in selected:
             continue
         command = test.get("command", [])
-        named = {command[i + 1] for i, arg in enumerate(command) if arg == "--case"}
-        root = ROOT
-        for option in ("--root", "--source-root"):
-            if option in command:
-                root = Path(command[command.index(option) + 1]).resolve()
+        cases = [i + 1 for i, arg in enumerate(command) if arg == "--case"]
+        if cases and cases[-1] >= len(command):
+            raise ValueError(f"Missing case in {name}")
+        named = {command[i] for i in cases}
         if any(Path(arg).name == "run_lir_invoke_try_assert.py" for arg in command):
-            folder = root / (command[command.index("--fixtures") + 1] if "--fixtures" in command
-                             else "tests/fixtures/lir_cli/invoke_try_assert")
-            cases = json.loads((folder / "cases.json").read_text(encoding="utf-8"))
-            for label, row in cases.items():
-                if "lowering_error" in row and (not named or label in named):
-                    source = folder / (label + ".xr")
-                    key = "fixture/" + source.relative_to(root).as_posix()
-                    if key in expected:
-                        raise ValueError(f"Duplicate lowering fixture in the current gates: {key}")
-                    expected[key] = {"entry": source.relative_to(root).as_posix(), "origin": "entry",
-                                     "diagnostic": row["lowering_error"], "root": root}
+            folders = [i + 1 for i, arg in enumerate(command) if arg == "--fixtures"]
+            if len(folders) > 1 or (folders and folders[0] >= len(command)):
+                raise ValueError(f"Invalid fixture selection for {name}")
+            folder = command[folders[0]] if folders else str(_FIXTURES / "invoke_try_assert")
+            for label, row in _fixture_rows(root, folder, named):
+                if not named or label in named:
+                    yield name, "fixture/" + row["entry"], row
             continue
-        if name == "test_lir_cli_net_tls_checked":
-            position, = [i for i, arg in enumerate(command) if Path(arg).name == "test_lir_cli_net_tls_checked.py"]
-            args = command[position + 1:]
-            if len(args) not in (3, 4):
-                raise ValueError("Unexpected TLS provider registration")
-            if len(args) == 4:
-                # With a linked identity provider this command tests successful TLS products.
-                continue
-        for key, row in additional_refusals().items():
-            test_name, label = key.split("/", 1)
-            if test_name != name or (named and label not in named):
-                continue
-            item = {**row, "root": root}
-            for option in ("--output", "--work"):
-                if option in command:
-                    item["output"] = Path(command[command.index(option) + 1]).resolve()
-            expected[key] = item
+        if name == _TLS and _provider(command):
+            continue
+        for key, row in extra.items():
+            owner, label = key.split("/", 1)
+            if owner == name and (not named or label in named):
+                yield name, key, row
+
+
+def refusal_owners(registry, root):
+    """Prove complete coverage independently of the tests chosen for a shard."""
+    root = root.resolve()
+    tests = {test["name"]: test for test in registry["tests"]}
+    if len(tests) != len(registry["tests"]):
+        raise ValueError("Duplicate CTest registration")
+    extra = read_catalogue(root / _FIXTURES / "lowering_refusals.json")
+    required = set(extra)
+    if _TLS in tests and _provider(tests[_TLS].get("command", [])):
+        # A linked identity provider exercises successful TLS products.
+        required = {key for key in required if not key.startswith(_TLS + "/")}
+    for manifest in (root / _FIXTURES).rglob("cases.json"):
+        folder = manifest.parent.relative_to(root).as_posix()
+        for _, row in _fixture_rows(root, folder):
+            required.add("fixture/" + row["entry"])
+    owners = {}
+    for name, key, _ in _reports(registry, tests, root, extra):
+        if key in owners:
+            raise ValueError(f"Duplicate lowering refusal: {key} in {owners[key]} and {name}")
+        owners[key] = name
+    if required != owners.keys():
+        raise ValueError(f"Uncovered or unexpected lowering refusals: {sorted(required ^ owners.keys())}")
+    return owners
+
+
+def expected_reports(registry, selected):
+    """Derive only the cases selected by these CTest commands."""
+    tests = {test["name"]: test for test in registry["tests"]}
+    unknown = set(selected) - tests.keys()
+    if unknown:
+        raise ValueError(f"Unregistered tests in current gate output: {sorted(unknown)}")
+    expected = {}
+    for name, key, row in _reports(registry, selected, ROOT, additional_refusals()):
+        if key in expected:
+            raise ValueError(f"Duplicate lowering fixture in the current gates: {key}")
+        command = tests[name].get("command", [])
+        item = {**row, "root": ROOT}
+        for option in ("--root", "--source-root", "--output", "--work"):
+            if option in command:
+                field = "root" if option in ("--root", "--source-root") else "output"
+                item[field] = Path(command[command.index(option) + 1]).resolve()
+        expected[key] = item
     return expected
 
 
