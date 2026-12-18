@@ -948,6 +948,57 @@ jobs:
     - name: Compile real generated C under MSVC
       run: ctest --test-dir build/tests/unit/shared/bits_wide --output-on-failure
 
+  compiler-counters:
+    name: Compiler counters and differential coverage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare against the preceding main revision
+        env:
+          PREVIOUS: ${{ github.event.before }}
+          TARGET: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ $GITHUB_EVENT_NAME == pull_request ]]; then
+            base="$TARGET"
+          elif [[ $GITHUB_EVENT_NAME == push && $GITHUB_REF == refs/heads/main ]]; then
+            base="$PREVIOUS"
+          else
+            base="$(git rev-parse --verify refs/remotes/origin/main)"
+          fi
+          [[ $base =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$base" HEAD
+          mkdir -p "$RUNNER_TEMP/previous"
+          git archive "$base" src/lir | tar -x -C "$RUNNER_TEMP/previous"
+          git show "$base:tests/diff/known_failures_not_comparable.txt" > "$RUNNER_TEMP/incomparable.txt"
+          python3 -B - "$RUNNER_TEMP" <<'PY'
+          import json
+          from pathlib import Path
+          import sys
+          sys.path.insert(0, "scripts")
+          import check_lir_counters as lir
+          temp = Path(sys.argv[1])
+          prior = lir.baseline(lir.inventory(temp / "previous"))
+          (temp / "ceilings.json").write_text(json.dumps(prior), encoding="utf-8")
+          print("previous", prior["counts"])
+          PY
+          python3 -B scripts/check_lir_counters.py --report counter-evidence/lir.json
+          python3 -B scripts/check_lir_counters.py --baseline "$RUNNER_TEMP/ceilings.json"
+          python3 -B scripts/check_backend_diff_coverage.py --baseline "$RUNNER_TEMP/incomparable.txt"             --report counter-evidence/differential.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compiler-counters-${{ github.sha }}
+          path: counter-evidence/
+          if-no-files-found: error
+
   arch-lint:
     if: github.event_name != 'workflow_dispatch' || !inputs.scalar_performance
     runs-on: ubuntu-latest
@@ -1018,6 +1069,9 @@ jobs:
       - name: Verify exact CLI and current gates
         id: current
         run: python scripts/verify_current_build.py --build build --evidence sanitizer-evidence --shard ${{ matrix.shard }}/3
+      - name: Verify lowering failures against the programs in this shard
+        if: always() && (steps.current.outcome == 'success' || steps.current.outcome == 'failure')
+        run: python -B scripts/report_lir_refusals.py --build build --evidence sanitizer-evidence
       - name: Diagnose the original Array native build after a gate failure
         if: failure() && steps.current.outcome == 'failure'
         run: >-
