@@ -38,6 +38,7 @@ HOST_TARGETS = {
     "ubuntu-24.04-arm": ("linux-arm64", "linux-aarch64"),
 }
 SAN_SHARDS = 3
+UBSAN_JOB = "Current gates (clang 18 UBSan + paranoid)"
 
 
 def san_job(index: int) -> str:
@@ -293,10 +294,11 @@ def valid_argv(argv) -> bool:
 
 
 def verify_current(root: Path, package: ZipFile, host: str, candidate: str, tests: set[str],
-                   logs: Path, log: dict, *, shard: int = 0) -> tuple[set[str], dict[str, str], set[str]]:
+                   logs: Path, log: dict, *, shard: int | None = 0) -> tuple[set[str], dict[str, str], set[str]]:
     """Derive the exact test selection from the reviewed source and the signed-off registration."""
-    profile = "Debug" if shard else "Release"
-    prefix = f"san-{shard}of{SAN_SHARDS}" if shard else host
+    # Release hosts use zero. The standalone UBSan build has no shard.
+    profile = "Release" if shard == 0 else "Debug"
+    prefix = "ubsan18" if shard is None else f"san-{shard}of{SAN_SHARDS}" if shard else host
     directory = "current-evidence" if profile == "Release" else "sanitizer-evidence"
 
     def read(member: str, destination: str) -> bytes:
@@ -309,8 +311,15 @@ def verify_current(root: Path, package: ZipFile, host: str, candidate: str, test
     source = native_path(host, cache["CMAKE_HOME_DIRECTORY"])
     if build != source / "build":
         raise ValueError(f"{prefix}: artifact cache is not the workflow build")
-    if profile == "Debug" and any(cache.get(option) != "ON"
-                                  for option in ("ENABLE_ASAN", "ENABLE_UBSAN", "XR_XIR_PARANOID")):
+    if shard is None:
+        disabled = ("ENABLE_ASAN", "ENABLE_TSAN", "ENABLE_MSAN", "ENABLE_FUZZING", "ENABLE_SANITIZERS")
+        if (host != "ubuntu-24.04" or cache.get("CMAKE_C_COMPILER") != "/usr/bin/clang-18" or
+                cache.get("CMAKE_CXX_COMPILER") != "/usr/bin/clang++-18" or
+                cache.get("ENABLE_UBSAN") != "ON" or cache.get("XR_XIR_PARANOID") != "ON" or
+                any(cache.get(option) != "OFF" for option in disabled)):
+            raise ValueError("ubsan18: expected standalone clang 18 UBSan with paranoid mode")
+    elif shard and any(cache.get(option) != "ON"
+                       for option in ("ENABLE_ASAN", "ENABLE_UBSAN", "XR_XIR_PARANOID")):
         raise ValueError("Sanitizer build lacks ASan, UBSan or paranoid mode")
 
     exe = "xray.exe" if host == "windows-2022" else "xray"
@@ -349,12 +358,13 @@ def verify_current(root: Path, package: ZipFile, host: str, candidate: str, test
                 registered = registry_names(content)
                 if not 0 <= row.get("seconds", -1) <= 5 or not tests <= registered:
                     raise ValueError(f"{prefix}: incomplete or slow CTest registration")
-                if shard:
+                if profile == "Debug":
                     owners = refusal_owners(json.loads(content), root)
-                    tests = set(gate_shard(tests, shard, SAN_SHARDS, owners=owners.values()))
+                    index, count = (1, 1) if shard is None else (shard, SAN_SHARDS)
+                    tests = set(gate_shard(tests, index, count, owners=owners.values()))
     if junit_outcomes(read(f"{directory}/current.xml", "current.xml")) != dict.fromkeys(tests, "run"):
         raise ValueError(f"{prefix}: current gates did not execute and pass the exact test list")
-    if shard:
+    if profile == "Debug":
         reports = json.loads(read(f"{directory}/lowering-refusals.json", "lowering-refusals.json"))
         expected_keys = {key for key, owner in owners.items() if owner in tests}
         if (not isinstance(reports, list) or len(reports) != len(expected_keys) or
@@ -617,6 +627,16 @@ def verify_task339(root: Path, candidate: str, review: dict, logs: Path, log: di
         raise ValueError("Incomplete combined sanitizer coverage")
     log["gates"]["combinedSan"] = "PASS"
 
+    steps = ["Configure clang 18 with UBSan only", "Build current products and kernels",
+             "Verify exact CLI and current gates", "Verify lowering failures against all current gates"]
+    with verified_ci_package(run, official_job(UBSAN_JOB), ci["artifacts"]["ubsan18"], "current-ubsan18",
+                             steps, run_artifacts, logs, log) as package:
+        _, standalone_owners, standalone_tests = verify_current(
+            root, package, "ubuntu-24.04", candidate, required, logs, log, shard=None)
+    if standalone_owners != owners or standalone_tests != covered:
+        raise ValueError("ubsan18: gate selection or lowering refusal ownership differs from combined sanitizers")
+    log["gates"]["ubsan18"] = "PASS"
+
     paths = log["reviewScope"]["affected_san"]
     if paths:
         log["gates"]["affectedSan"] = "FAIL"
@@ -721,7 +741,8 @@ def main() -> int:
         logs.mkdir(parents=True)
         log = {"schema": 1, "sequence": lease.record["sequence"], "branch": args.branch,
                "review": review, "started": started, "processingStarted": time.time(),
-               "state": "RUNNING", "gates": {"L1": "NOT_RUN", "combinedSan": "NOT_RUN", "affectedSan": "NOT_RUN"}}
+               "state": "RUNNING", "gates": {"L1": "NOT_RUN", "combinedSan": "NOT_RUN",
+                                              "ubsan18": "NOT_RUN", "affectedSan": "NOT_RUN"}}
         save_json(logs / "result.json", log)
         try:
             integrate(args, review, log, logs)
