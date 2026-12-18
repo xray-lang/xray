@@ -131,7 +131,10 @@ docker() {
 
     def test_complete_smoke_then_bounded_corpus(self):
         commands = SCRIPT.replace("\\\n", " ").splitlines()
-        smoke, corpus = [shlex.split(s) for s in commands if s.startswith("python3 -B /tools/")]
+        smoke, corpus, emitted = [shlex.split(s) for s in commands if s.startswith("python3 -B /tools/")]
+        self.assertEqual(emitted[2:4], ["/tools/scripts/check_generated_c_size.py", "measure"])
+        self.assertEqual(emitted[emitted.index("--xray") + 1], "/xray/build/xray")
+        self.assertEqual(emitted[emitted.index("--output") + 1], "/results/generated-c")
         self.assertEqual(smoke[2], "/tools/tests/smoke/run_smoke.py")
         self.assertEqual(corpus[2:4], ["/tools/scripts/acceptance_corpus.py", "measure"])
         for cmd, flag in ((smoke, "--binary"), (corpus, "--xray")):
@@ -165,10 +168,12 @@ docker() {
         fake = SimpleNamespace(main=lambda args: observed.append(args) or 1)
         def report(commit):
             return json.dumps(dict(compiler=dict(identity=dict(commit=commit)))).encode()
+        size = SimpleNamespace(load=lambda folder: folder, compare=lambda a, b: ({}, []))
         for pair in ((HEAD, BASE), (BASE, HEAD)):
-            with patch.dict(sys.modules, acceptance_corpus=fake), patch.object(sys, "path", sys.path.copy()), \
-                    patch.object(sys, "argv", ["-", BASE, HEAD]), \
-                    patch.object(Path, "read_bytes", side_effect=list(map(report, pair))), self.assertRaises(SystemExit) as error:
+            receipts = [report(commit) for commit in pair for _ in range(2)]
+            with patch.dict(sys.modules, acceptance_corpus=fake, check_generated_c_size=size), \
+                    patch.object(sys, "path", sys.path.copy()), patch.object(sys, "argv", ["-", BASE, HEAD]), \
+                    patch.object(Path, "read_bytes", side_effect=receipts), self.assertRaises(SystemExit) as error:
                 exec(body, {})
             if pair[0] == HEAD:
                 self.assertFalse(observed)
@@ -177,6 +182,23 @@ docker() {
                 self.assertEqual(error.exception.code, 1)
                 self.assertEqual(observed, [["check", "--baseline", str(Path("/evidence/baseline/report")),
                                              "--candidate", str(Path("/evidence/candidate/report"))]])
+
+
+    def test_generated_c_must_use_the_same_binary_and_pass_its_own_gate(self):
+        body, = snippets(JOBS["compare"]["steps"][-1]["run"])
+        fake = SimpleNamespace(main=lambda args: 0)
+        size = SimpleNamespace(load=lambda folder: folder, compare=lambda a, b: ({}, ["function doubled"]))
+        for swapped in (True, False):
+            receipts = [json.dumps(dict(compiler=dict(identity=dict(commit=commit), sha256=digest))).encode()
+                        for commit in (BASE, HEAD) for digest in ("one", "two" if swapped else "one")]
+            with patch.dict(sys.modules, acceptance_corpus=fake, check_generated_c_size=size), \
+                    patch.object(sys, "path", sys.path.copy()), patch.object(sys, "argv", ["-", BASE, HEAD]), \
+                    patch.object(Path, "read_bytes", side_effect=receipts), self.assertRaises(SystemExit) as error:
+                exec(body, {})
+            if swapped:
+                self.assertIn("different compiler", str(error.exception))
+            else:
+                self.assertEqual(error.exception.code, 1)
 
 
 if __name__ == "__main__":
