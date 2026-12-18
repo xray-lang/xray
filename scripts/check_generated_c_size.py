@@ -164,6 +164,8 @@ def compile_one(row: dict, *, root: Path, binary: Path, scratch: Path) -> dict:
                 result.update(inspect_c(output.read_bytes(), (work, root)))
             except ValueError as exc:
                 raise ValueError(f"{key}: {exc}") from exc
+        else:
+            require(not os.path.lexists(output), f"{key}: failed generation left a C output")
         return result
 
 
@@ -171,24 +173,94 @@ def totals(rows: list[dict]) -> dict:
     generated = [row for row in rows if row["status"] == "pass"]
     maximum = max(((fn["bytes"], row["id"], symbol) for row in generated
                    for symbol, fn in row["functions"].items()), default=(0, "", ""))
-    return dict(programs=len(rows), generated=len(generated), refused=len(rows) - len(generated),
+    return dict(programs=len(rows), generated=len(generated),
+                refused=sum(r["status"] == "rejected" for r in rows),
+                post_check_failures=sum(r["status"] == "failure" for r in rows),
                 bytes=sum(row["bytes"] for row in generated),
                 normalized_bytes=sum(row["normalized_bytes"] for row in generated),
                 functions=sum(len(row["functions"]) for row in generated),
                 largest=dict(zip(("bytes", "program", "symbol"), maximum)))
 
 
-def validate(programs: list[dict], rows: list[dict]) -> dict:
+def verify_failure(row: dict, peer: dict | None, checkout: Path | None, paths: set[str]) -> None:
+    """Keep source rejection distinct from identical failures after check."""
+    from acceptance_runner import _apply_oracle, _classify
+
+    key = row["id"]
+    line = row["first_diagnostic"]
+    require(row["exit_code"] == 1 and row.get("stdout_bytes") == 0
+            and row.get("stdout_sha256") == sha256(b"").hexdigest()
+            and row.get("stderr_bytes", 0) > 0 and DIGEST.fullmatch(row.get("stderr_sha256", ""))
+            and not {"functions", "bytes", "normalized_bytes", "sha256", "sanitizer"}.intersection(row)
+            and _classify("build", 1, line) == row["status"],
+            f"{key}: invalid unsuccessful C generation")
+    if row["status"] == "rejected":
+        return
+    match = re.fullmatch(r"([^\r\n\x00]+?)(:[1-9]\d*:[1-9]\d*: [^\r\n\x00]+)", line)
+    require(row["status"] == "failure" and peer is not None and peer["id"] == key
+            and peer["check"]["status"] == "pass" and peer["check"]["exit_code"] == 0
+            and peer["native"]["status"] == "not_run" and checkout and checkout.is_absolute() and match,
+            f"{key}: unconfirmed compiler failure: {line}")
+
+    # run, build and build -c share lowering. Reconstruct the *entire* one-line
+    # diagnostic, including the LF, separately for each command. Only a known
+    # input's temporary source prefix may differ between the two scratch areas.
+    name, suffix = match.groups()
+    for stage, record in (("vm", peer["vm"]), ("build", peer["build"]), ("emit", row)):
+        require(type(record["exit_code"]) is int and record["exit_code"] == 1,
+                f"{key}: {stage} did not return a compiler diagnostic")
+        actual = _classify("vm" if stage == "vm" else "build", record["exit_code"], line)
+        require(record["first_diagnostic"] == line and actual == "failure"
+                and record["stdout_bytes"] == 0 and record["stdout_sha256"] == row["stdout_sha256"]
+                and "sanitizer" not in record, f"{key}: {stage} did not reproduce the lowering failure")
+        if name == key and peer["path"] is None:
+            origin = Path(record.get("temporary_source", ""))
+            prefix = "xc-" if stage == "emit" else "xa-"
+            require(origin.is_absolute() and ".." not in origin.parts and origin.name == "source.xr"
+                    and origin.parent.name.startswith(prefix), f"{key}: invalid {stage} source")
+        else:
+            require(Path(name).as_posix() in paths, f"{key}: unknown diagnostic origin {name}")
+            origin = checkout / name
+        raw = (str(origin) + suffix + "\n").encode("utf-8")
+        require(record["stderr_bytes"] == len(raw) and record["stderr_sha256"] == sha256(raw).hexdigest(),
+                f"{key}: {stage} diagnostic is not exactly one complete line")
+        # An expected output can make a failed VM compile a wrong_output.
+        # Verify that verdict on a copy. Never alter or credit the VM result.
+        expected = dict(record, status=actual)
+        if stage == "vm":
+            _apply_oracle(expected, peer.get("oracle"))
+        require(expected["status"] in {"failure", "wrong_output"} and expected["status"] == record["status"],
+                f"{key}: inconsistent {stage} result")
+
+
+def verified_summary(directory: Path, compiler: dict, core: dict, programs: list[dict], rows: list[dict]) -> dict:
+    peers = {}
+    checkout = None
+    if any(row["status"] == "failure" for row in rows):
+        from acceptance_corpus import load as load_acceptance
+        # The workflow stores both sealed measurements under the same parent.
+        # Recheck the evidence on replay, even without the source checkout.
+        folder = directory.parent / "report"
+        report, groups = load_acceptance(folder)
+        require(report["compiler"] == compiler and json.loads((folder / "inputs.json").read_bytes())["core"] == core,
+                "different acceptance compiler or core inputs")
+        peers = {r["id"]: r for r in groups["core"]}
+        checkout = Path(report["scopes"]["core"]["root"])
+    return validate(programs, rows, peers, checkout, core.get("support", ()))
+
+
+def validate(programs: list[dict], rows: list[dict], peers: dict | None = None,
+             checkout: Path | None = None, support=()) -> dict:
     stdlib = []
+    paths = {p["path"] for p in (*programs, *support) if p["path"]}
     for source, row in zip(programs, rows, strict=True):
         key = source["id"]
         require(row["id"] == key and type(row["exit_code"]) is int and "sanitizer" not in row,
                 f"{key}: incomplete C generation: {row['status']}")
         if source["group"] == "stdlib":
             stdlib.append(row)
-        if row["status"] == "rejected":
-            require(0 < row["exit_code"] < 0xC0000000 and row["first_diagnostic"]
-                    and "functions" not in row, f"{key}: invalid refusal")
+        if row["status"] in {"rejected", "failure"}:
+            verify_failure(row, (peers or {}).get(key), checkout, paths)
             continue
         require(row["status"] == "pass" and row["exit_code"] == 0,
                 f"{key}: C generation {row['status']}: {row['first_diagnostic']}")
@@ -227,7 +299,7 @@ def measure(root: Path, binary: Path, output: Path, jobs: int) -> dict:
             rows.append(row)
             if len(rows) % 100 == 0:
                 print(f"generated C: {len(rows)}/{len(programs)}", flush=True)
-    summary = validate(programs, rows)
+    summary = verified_summary(output, compiler, core, programs, rows)
     require(product(root, binary) == compiler and inputs.discover(root)["core"] == core,
             "compiler or input changed while measuring")
     report = dict(schema=1, compiler=compiler, summary=summary,
@@ -248,7 +320,8 @@ def load(directory: Path) -> tuple[dict, list[dict], list[dict]]:
     programs = units(core)
     with observations.open("rb") as stream:
         rows = [json.loads(line) for line in stream]
-    require(report["summary"] == validate(programs, rows), "C size summary mismatch")
+    summary = verified_summary(directory, report["compiler"], core, programs, rows)
+    require(report["summary"] == summary, "C size summary mismatch")
     return report["compiler"]["identity"], programs, rows
 
 
@@ -316,6 +389,11 @@ def compare(before: tuple, after: tuple) -> tuple[dict, list[str]]:
                 rhs.append(current)
                 functions.update(compare_functions(prior, current, failures))
                 continue
+            if current["status"] != "pass" and any(prior[k] != current[k] for k in
+                    ("status", "exit_code", "first_diagnostic")):
+                failures.append(f"{key}: C refusal or compiler failure changed")
+        elif current["status"] == "failure":
+            failures.append(f"{key}: new input failed after check")
         if current["status"] == "pass":
             added.append(current)
     previous, current = totals(lhs), totals(rhs)
