@@ -73,8 +73,6 @@ static bool c_record_point(const XrLirInstructionView *v) {
         v->op == XR_LIR_CLASS_REFERENCE_CLEAR || v->op == XR_LIR_CLASS_SCALAR_WRITE || v->op == XR_LIR_CLASS_STRING_WRITE ||
         v->op == XR_LIR_CLASS_ARRAY_SHIFT_I64 || v->op == XR_LIR_CLASS_ARRAY_WRITE || v->op == XR_LIR_CLASS_ARRAY_PUSH ||
         v->op == XR_LIR_CLASS_ARRAY_REPEAT_BYTES || v->op == XR_LIR_CLASS_ARRAY_SET ||
-        v->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || v->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 ||
-        v->op == XR_LIR_CLASS_ARRAY_PUSH_STATUS ||
         v->op == XR_LIR_CLEANUP_CLASS_BOOL_CLEAR || v->op == XR_LIR_CLEANUP_CLASS_READ_RELEASE || v->op == XR_LIR_CLASS_ATOMIC_I64_RMW ||
         v->op == XR_LIR_VALUE_RETAIN || v->op == XR_LIR_VALUE_DROP;
 }
@@ -166,13 +164,12 @@ static void c_checked_owner_close(LirC *c, size_t slot) {
 }
 static void c_class_array_field(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     bool read = v->op == XR_LIR_CLASS_FIELD;
-    bool checked = v->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || v->op == XR_LIR_CLASS_ARRAY_PUSH_STATUS;
-    bool push = v->op == XR_LIR_CLASS_ARRAY_PUSH || checked;
+    bool push = v->op == XR_LIR_CLASS_ARRAY_PUSH;
     bool repeat = v->op == XR_LIR_CLASS_ARRAY_REPEAT_BYTES;
     bool set = v->op == XR_LIR_CLASS_ARRAY_SET;
     bool edit = push || repeat || set;
     const XrLirValueHome *object = &c->homes->values[v->operands[0]];
-    if (read || (edit && !checked && c->homes->owned_frame_needed)) c_values_ensure(c, source);
+    if (read || (edit && c->homes->owned_frame_needed)) c_values_ensure(c, source);
     const char *operation = "replace";
     if (read) operation = "copy";
     uint32_t item = repeat || set ? 2u : 1u;
@@ -186,9 +183,8 @@ static void c_class_array_field(LirC *c, const XrLirInstructionView *v, uint32_t
     if (set) operation = value_row ? "set_record" : string_item ? "set_string" : "set_i64";
     if (item_type == XR_LIR_F64 && (push || set)) operation = set ? "set_f64" : "push_f64";
     if (read) c_checked_owner_open(c);
-    else if (checked) c_text(c, "        xrl_checked_status = ");
     else c_text(c, "    ");
-    c_format(c, "xrt_native_class_array_field_%s(&(XrtNativeClassField){", checked ? "push_checked" : operation);
+    c_format(c, "xrt_native_class_array_field_%s(&(XrtNativeClassField){", operation);
     c_value(c,v->operands[0]);
     c_format(c,", &xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu64 ")}", object->type, v->bits);
     if (repeat || set) {
@@ -201,8 +197,7 @@ static void c_class_array_field(LirC *c, const XrLirInstructionView *v, uint32_t
         c_value(c, v->operands[item]);
         if (row_item && !value_row) c_text(c, "}");
     }
-    if (checked) c_text(c, ");\n");
-    else c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+    c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
     if (read) c_checked_owner_close(c, c->homes->values[v->result].first_owner);
 }
 static void c_class_owner_field(LirC *c, const XrLirInstructionView *v, uint32_t source) {

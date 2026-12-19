@@ -1634,9 +1634,8 @@ static bool lir_cleanup_landed_paths(const XrLirModule *m, const XrLirFunctionDa
             continue;
         }
         if (xr_lir_checked_managed(term->op)) {
-            if (term->op == XR_LIR_CHECKED_CAPTURE_NEW || term->op == XR_LIR_CHECKED_CAPTURE_BYTE ||
-                term->op == XR_LIR_CHECKED_CAPTURE_PUSH || term->op == XR_LIR_CHECKED_CAPTURE_EMPTY) {
-                const bool exec_result = term->op == XR_LIR_CHECKED_CAPTURE_NEW && xr_lir_exec_result_class(m, term->type);
+            if (term->op == XR_LIR_CHECKED_CAPTURE_NEW) {
+                const bool exec_result = xr_lir_exec_result_class(m, term->type);
                 const XrLirCleanupBlock *registration = lir_cleanup_registration(m, owner, from);
                 if (!registration || !lir_cleanup_pipe_closer(&m->functions[from - 1])) return false;
                 if (exec_result) {
@@ -1647,10 +1646,6 @@ static bool lir_cleanup_landed_paths(const XrLirModule *m, const XrLirFunctionDa
                         !lir_cleanup_capture_some(m, f, g, term->edges[0].target - 1, some)) return false;
                 }
                 if (registration->frontier) return false;
-                if (term->op == XR_LIR_CHECKED_CAPTURE_PUSH) {
-                    const XrLirInstructionView *binding = xr_lir_internal_value_definition(f, term->operands[0]);
-                    if (!binding || binding->op != XR_LIR_CELL_NEW) return false;
-                }
             }
             if (term->op == XR_LIR_CHECKED_PROCESS_WAIT && f->may_cancel) {
                 if (!pipe_chain || f->blocks[term->edges[1].target - 1].instructions[0].view.op !=
@@ -1668,8 +1663,7 @@ static bool lir_cleanup_landed_paths(const XrLirModule *m, const XrLirFunctionDa
                 if (!registration || registration->frontier ||
                     !lir_cleanup_channel_closer(&m->functions[from - 1])) return false;
             }
-            if ((term->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || term->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 ||
-                 term->op == XR_LIR_CHECKED_DIRECT_CALL || term->op == XR_LIR_CHECKED_NULLABLE_I64_UNWRAP) &&
+            if (term->op == XR_LIR_CHECKED_NULLABLE_I64_UNWRAP &&
                 !lir_class_release_chain(m, owner, from, false))
                 return false;
             if (!from || remaining != from ||

@@ -1093,6 +1093,14 @@ static void checked_pipe_call_preserves_its_failure(void) {
 
     XrLirInstructionView *raise = &m->functions[caller.id-1].blocks[failed.id-1].instructions[1].view;
     XrLirInstructionView saved = *raise;
+    /* Raw register bytecode also has failure modes with no LIR predecessor. */
+    const uint32_t bytecode_modes[] = {XR_LIR_MANAGED_SHIFT, XR_LIR_MANAGED_DIRECT};
+    CHECK(xr_lir_internal_instruction_check(m, caller.id, &saved, NULL) == XR_LIR_OK);
+    for (size_t n = 0; n < sizeof(bytecode_modes) / sizeof(bytecode_modes[0]); ++n) {
+        XrLirInstructionView rejected = saved;
+        rejected.bits = bytecode_modes[n];
+        CHECK(xr_lir_internal_instruction_check(m, caller.id, &rejected, NULL) == XR_LIR_VERIFY_ERROR);
+    }
     raise->bits = XR_LIR_MANAGED_PIPE_ROOT;
     CHECK(xr_lir_verify(m, NULL) == XR_LIR_VERIFY_ERROR);
     *raise = saved;

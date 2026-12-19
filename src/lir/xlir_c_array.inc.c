@@ -493,20 +493,6 @@ static void c_array_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
             c_format(c, "    xrt_fatal_null_unwrap(%s, UINT32_C(%" PRIu32 "));\n", c_exec(c), source);
             return;
         }
-        if (v->bits == XR_LIR_MANAGED_DIRECT) {
-            c_format(c, "    xrt_fatal_managed_call(%s, ", c_exec(c));
-            c_value(c, v->operands[0]);
-            c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
-            return;
-        }
-        if (v->bits == XR_LIR_MANAGED_SHIFT) {
-            c_text(c, "    if (");
-            c_value(c, v->operands[0]);
-            c_format(c, " == XRT_ARRAY_I64_SHIFT_CANCELLED) {\n        xrt_native_task_cancel_fail(UINT32_C(%" PRIu32 "));\n",
-                source);
-            c_leave_pending(c, "        ");
-            c_text(c, "    }\n");
-        }
         c_format(c, "    %s(%s, (XrtManagedStatus)", v->operand_count == 2 ?
             "xrt_fatal_managed_with_directory" : "xrt_fatal_managed", c_exec(c));
         c_value(c, v->operands[0]);

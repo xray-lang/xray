@@ -1331,9 +1331,6 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_CHECKED_PIPE_CALL:
             c->seen[v->callee - 1] |= LIR_C_PIPE_CALL_TARGET;
             c->seen[c->function.id - 1] |= LIR_C_EAGER_RESULT_FRAME;
-            /* Both direct guards preserve one precisely located call edge. */
-            /* fall through */
-        case XR_LIR_CHECKED_DIRECT_CALL:
             c_visit(c, v->callee);
             c->runtime = true;
             if (c_located(&v->source)) {
@@ -1342,8 +1339,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 else ++c->location_count;
             }
             break;
-        case XR_LIR_CHECKED_CAPTURE_NEW: case XR_LIR_CHECKED_CAPTURE_BYTE:
-        case XR_LIR_CHECKED_CAPTURE_PUSH: case XR_LIR_CHECKED_CAPTURE_EMPTY:
+        case XR_LIR_CHECKED_CAPTURE_NEW:
             c->runtime = c->arrays = true;
             if (c_located(&v->source)) ++c->location_count;
             break;
@@ -2317,21 +2313,6 @@ static const char *c_channel_element(XrLirType type) {
     }
 }
 
-/* A Class Array mutator builds its replacement in its own pending backing,
- * so its checked form needs only a status, never a frame. */
-static void c_checked_status_open(LirC *c) {
-    c_text(c, "    { XrtManagedStatus xrl_checked_status;\n");
-}
-
-static void c_class_array_push_status(LirC *c, const XrLirInstructionView *v) {
-    uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
-    c_checked_status_open(c);
-    c_class_array_field(c, v, source);
-    c_text(c, "        ");
-    c_value(c, v->result);
-    c_format(c, " = xrt_native_managed_call_status(xrl_checked_status, UINT32_C(%" PRIu32 "));\n    }\n", source);
-}
-
 static void c_checked_nullable_i64_unwrap(LirC *c, const XrLirInstructionView *v) {
     uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
     const XrLirModule *module = c->request->module;
@@ -2347,22 +2328,6 @@ static void c_checked_nullable_i64_unwrap(LirC *c, const XrLirInstructionView *v
     c_format(c, "    } else { v%u = 1;\n", failure.parameters[0]);
     c_edge(c, &v->edges[1], 2, source, 1);
     c_text(c, "    }\n");
-}
-
-static void c_checked_direct_call(LirC *c, const XrLirInstructionView *v) {
-    uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
-    const XrLirModule *module = c->request->module;
-    XrLirBlockView failure;
-    xr_lir_block_view(module, (XrLirBlock){module, c->function.id, v->edges[1].target}, &failure);
-    c_text(c, "    { uint64_t xrl_fault = ");
-    c_function_name(c, v->callee);
-    c_text(c, "(");
-    c_value(c, v->operands[0]);
-    c_text(c, ");\n      if (!xrl_fault) {\n");
-    c_edge(c, &v->edges[0], 1, source, 0);
-    c_format(c, "      } else { v%u = xrl_fault;\n", failure.parameters[0]);
-    c_edge(c, &v->edges[1], 2, source, 1);
-    c_text(c, "      }\n    }\n");
 }
 
 static void c_pipe_call_target(LirC *c) {
@@ -2430,95 +2395,6 @@ static void c_checked_capture_new(LirC *c, const XrLirInstructionView *v) {
     c_status_leave(c, "      ");
     c_edge(c, &v->edges[1], 2, source, 1);
     c_text(c, "    }\n");
-}
-
-static void c_checked_capture_byte(LirC *c, const XrLirInstructionView *v) {
-    uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
-    const XrLirModule *module = c->request->module;
-    XrLirBlockView normal;
-    xr_lir_block_view(module, (XrLirBlock){module, c->function.id, v->edges[0].target}, &normal);
-    c_text(c, "    { XrtManagedStatus lookup = xrt_native_capture_byte_get(");
-    c_value(c, v->operands[0]);
-    c_text(c, ", ");
-    c_value(c, v->operands[1]);
-    c_text(c, ", &");
-    c_value(c, normal.parameters[0]);
-    c_text(c, ");\n      if (lookup == XRT_MANAGED_OK) {\n");
-    c_edge(c, &v->edges[0], 1, source, 1);
-    c_text(c, "      } else");
-    c_managed_leave(c, "lookup", source);
-    c_text(c, "    }\n");
-}
-
-static void c_checked_capture_empty(LirC *c, const XrLirInstructionView *v) {
-    uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
-    const XrLirModule *module = c->request->module;
-    XrLirBlockView normal;
-    xr_lir_block_view(module, (XrLirBlock){module, c->function.id, v->edges[0].target}, &normal);
-    const XrLirValueHome *home = &c->homes->values[normal.parameters[0]];
-    if (!c->homes->owned_frame_needed || home->owner_count != 1 || home->first_owner >= c->homes->frame.slot_count) {
-        c_error(c, XR_LIR_C_INVALID_LIR, "capture buffer requires its verified byte Array receiving home");
-        return;
-    }
-    c_checked_managed_frame(c);
-    c_text(c, "      { XrtManagedHeader *xrl_made = NULL;\n"
-        "        xrl_checked_status = xrt_native_array_empty_checked(XRT_BACKING_ARRAY_U8, &xrl_made);\n");
-    c_frame_home_store(c, home->first_owner);
-    c_text(c, "xrl_made); }\n      if (xrl_checked_status == XRT_MANAGED_OK) {\n");
-    c_edge(c, &v->edges[0], 1, source, 1);
-    c_text(c, "      } else");
-    c_managed_leave(c, "xrl_checked_status", source);
-    c_text(c, "    }\n");
-}
-
-static void c_checked_capture_push(LirC *c, const XrLirInstructionView *v) {
-    uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
-    const XrLirHomeBinding *binding = &c->homes->bindings[v->operands[0]];
-    if (binding->kind != XR_LIR_HOME_BINDING_LOCAL) {
-        c_error(c, XR_LIR_C_INVALID_LIR, "capture append lost its exact local binding");
-        return;
-    }
-    c_text(c, "    { XrtManagedStatus mutation = xrt_native_array_update_place_checked(");
-    c_value(c, v->operands[0]);
-    c_text(c, ", XRT_BACKING_ARRAY_U8, &(XrtArrayUpdate){XRT_ARRAY_UPDATE_PUSH, 0, ");
-    c_array_item(c, XR_LIR_U8, v->operands[1]);
-    c_text(c, "});\n      if (mutation == XRT_MANAGED_OK) {\n");
-    c_edge(c, &v->edges[0], 1, source, 0);
-    c_text(c, "      } else");
-    c_managed_leave(c, "mutation", source);
-    c_text(c, "    }\n");
-}
-
-static void c_checked_class_array_edit(LirC *c, const XrLirInstructionView *v) {
-    bool shift = v->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64;
-    uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
-    const XrLirModule *module = c->request->module;
-    XrLirBlockView normal, failure;
-    xr_lir_block_view(module, (XrLirBlock){module, c->function.id, v->edges[0].target}, &normal);
-    xr_lir_block_view(module, (XrLirBlock){module, c->function.id, v->edges[1].target}, &failure);
-    if (shift) c_text(c, "    { XrtArrayI64Shift xrl_shift = {0};\n");
-    c_checked_status_open(c);
-    if (shift) {
-        const XrLirValueHome *object = &c->homes->values[v->operands[0]];
-        c_text(c, "        xrl_checked_status = xrt_native_class_array_field_shift_i64_checked(&(XrtNativeClassField){");
-        c_value(c, v->operands[0]);
-        c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu64
-            ")}, &xrl_shift, UINT32_C(%" PRIu32 "));\n", object->type, v->bits, source);
-        c_text(c, "      if (xrl_checked_status == XRT_MANAGED_OK && !xrl_shift.cancelled) {\n        ");
-        c_value(c, normal.parameters[0]);
-        c_text(c, ".tag = xrl_shift.present;\n        ");
-        c_value(c, normal.parameters[0]);
-        c_text(c, ".payload = xrl_shift.value;\n");
-    } else {
-        c_class_array_field(c, v, source);
-        c_text(c, "      if (xrl_checked_status == XRT_MANAGED_OK) {\n");
-    }
-    c_edge(c, &v->edges[0], 1, source, shift);
-    c_format(c, "      } else { v%u = %s(uint64_t)xrl_checked_status;\n", failure.parameters[0],
-        shift ? "xrl_shift.cancelled ? XRT_ARRAY_I64_SHIFT_CANCELLED : " : "");
-    c_edge(c, &v->edges[1], 2, source, 1);
-    c_text(c, "      }\n    }\n");
-    if (shift) c_text(c, "    }\n");
 }
 
 static void c_checked_task_aggregate(LirC *c, const XrLirInstructionView *v) {
@@ -3326,17 +3202,9 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     if (xr_lir_atomic_op(v->op)) { c_atomic_instruction(c, v); return; }
     if (v->op == XR_LIR_CHECKED_TASK_AGGREGATE) { c_checked_task_aggregate(c, v); return; }
-    if (v->op == XR_LIR_CHECKED_DIRECT_CALL) { c_checked_direct_call(c, v); return; }
     if (xr_lir_checked_sync_call(v->op)) { c_checked_pipe_call(c, v); return; }
     if (v->op == XR_LIR_CHECKED_CAPTURE_NEW) { c_checked_capture_new(c, v); return; }
-    if (v->op == XR_LIR_CHECKED_CAPTURE_BYTE) { c_checked_capture_byte(c, v); return; }
-    if (v->op == XR_LIR_CHECKED_CAPTURE_PUSH) { c_checked_capture_push(c, v); return; }
-    if (v->op == XR_LIR_CHECKED_CAPTURE_EMPTY) { c_checked_capture_empty(c, v); return; }
     if (v->op == XR_LIR_CHECKED_NULLABLE_I64_UNWRAP) { c_checked_nullable_i64_unwrap(c, v); return; }
-    if (v->op == XR_LIR_CLASS_ARRAY_PUSH_STATUS) { c_class_array_push_status(c, v); return; }
-    if (v->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || v->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64) {
-        c_checked_class_array_edit(c, v); return;
-    }
     if (v->op >= XR_LIR_CHANNEL_NEW && v->op <= XR_LIR_CHANNEL_CLOSE) { c_channel_instruction(c, v); return; }
     if (xr_lir_channel_stream(v->op)) { c_channel_stream(c, v); return; }
     if (c_task_points(v->op)) { c_task_instruction(c, v); return; }
