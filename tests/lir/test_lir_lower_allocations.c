@@ -201,6 +201,55 @@ static void module_order_failures(void) {
     source_fixture_free(&fixture);
 }
 
+/* A truncated operand table cannot describe a source feature. Check the
+ * failure before the lowering pass can read an operand or publish a value. */
+static void malformed_checked_inputs(void) {
+    XrXirInstruction range = {.op=XR_XIR_GENERATOR_NEW};
+    XrXirFunction empty = {0};
+    CHECK(xr_xir_operand_table_range_valid(&empty, &range));
+    empty.operand_count = 1;
+    range.args[0] = 1;
+    CHECK(!xr_xir_operand_table_range_valid(&empty, &range));
+    range.args[0] = 0;
+    range.args[1] = 1;
+    CHECK(!xr_xir_operand_table_range_valid(&empty, &range));
+    SourceFixture fixture = source_fixture("print(1)\n");
+    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
+    const XrXirModule *module = xr_xir_compile_artifact_module(fixture.closed);
+    XrXirInstruction inputs[] = {
+        {.op=XR_XIR_CONST_STRING, .type=XR_XIR_STRING, .immediate=-1},
+        {.op=XR_XIR_GENERATOR_NEW, .immediate=-1},
+        {.op=XR_XIR_GENERATOR_NEW, .args={UINT32_MAX, 1}},
+        {.op=XR_XIR_ARRAY_SET, .args={1, 3}},
+        {.op=XR_XIR_STRING_INDEX_OF, .args={0, 2}},
+        {.op=XR_XIR_STRING_REPLACE, .args={1, 3}},
+        {.op=XR_XIR_STRING_REPLACE, .args={0, 3}, .immediate=2}
+    };
+    uint32_t operands[3] = {0};
+    XrXirBlock block = {.count=1};
+    for (size_t i = 0; i < sizeof(inputs) / sizeof(*inputs); ++i) {
+        XrXirFunction source = {.instructions=&inputs[i], .instruction_count=1,
+            .operands=operands, .operand_count=3, .blocks=&block, .block_count=1};
+        XrLirLowerFailure failure = {0};
+        Lower lower = {.request=&request, .source=module, .failure=&failure, .instruction=0};
+        LowerFunction function = {.owner=&lower, .source=&source};
+        bool handled = false;
+        switch (inputs[i].op) {
+        case XR_XIR_CONST_STRING: CHECK(!lower_literal_valid(&lower, &source, 0)); break;
+        case XR_XIR_GENERATOR_NEW: CHECK(!lower_generator_admit(&lower, &source, inputs + i)); break;
+        case XR_XIR_ARRAY_SET: CHECK(!lower_class_field_instruction(&function, 0, 0, &handled)); break;
+        default: CHECK(!lower_emit_scalar(&function, 0, 0)); break;
+        }
+        if (lower.status != XR_LIR_VERIFY_ERROR)
+            fprintf(stderr, "malformed input %zu: %s\n", i, failure.diagnostic.message);
+        CHECK(lower.status == XR_LIR_VERIFY_ERROR && failure.diagnostic.status == lower.status);
+        CHECK(failure.diagnostic.instruction == 1 && failure.diagnostic.message[0] && !lower.module);
+        xr_lir_lower_failure_free(&failure);
+        CHECK(!lower_live && !lower_bytes);
+    }
+    source_fixture_free(&fixture);
+}
+
 static void diagnostic_copy_failure(void) {
     SourceFixture fixture = source_fixture(
         "fn answer()->i64{const values=Set<f64>()\nreturn len(values)}\nprint(answer())\n");
@@ -505,6 +554,7 @@ static void record_lower_failures(void) {
 }
 int main(void) {
     module_order_failures();
+    malformed_checked_inputs();
     check_projections("fn inc(n:i64)->i64{return n+1}\nprint(inc(41))\n", 0);
     check_projections("fn id(s:string)->string{return s}\nprint(id(\"ok\"))\n", 1);
     check_projections("fn at(a:Array<i64>)->i64{return a[0]}\nprint(at([42]))\n", 1);

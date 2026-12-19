@@ -127,8 +127,10 @@ static bool lower_generator_admit(Lower *c, const XrXirFunction *f, const XrXirI
     switch (op->op) {
     case XR_XIR_GENERATOR_NEW: {
         if (op->immediate < 0 || (uint64_t)op->immediate >= c->source->function_count ||
-            op->args[0] > f->operand_count || op->args[1] > f->operand_count - op->args[0])
-            return lower_unsupported(c, "invalid generator construction");
+            !xr_xir_operand_table_range_valid(f, op)) {
+            lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked generator construction");
+            return false;
+        }
         uint32_t producer = (uint32_t)op->immediate;
         const XrXirFunction *body = &c->source->functions[producer];
         XrLirType element = xr_lir_iterator_element(lower_iterator_type(c, op->type));

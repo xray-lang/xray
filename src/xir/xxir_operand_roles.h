@@ -202,6 +202,21 @@ static inline bool xr_xir_op_uses_operand_table(XrXirOp op) {
         op == XR_XIR_VIEW_NEW || op == XR_XIR_VIEW_REBORROW || op == XR_XIR_VIEW_SET || op == XR_XIR_VIEW_CLEANUP ||
         (xr_xir_op_is_atomic(op) && op != XR_XIR_ATOMIC_NEW);
 }
+/* Table offsets are meaningful only for a nonempty range. Validate the
+ * encoded count before any consumer forms a pointer into the table. */
+static inline bool xr_xir_operand_table_range_valid(const XrXirFunction *function,
+    const XrXirInstruction *op) {
+    uint32_t first = op->args[0], count = op->args[1];
+    if (count > 65536u + xr_xir_op_is_scoped_spawn(op->op) || first > function->operand_count ||
+        count > function->operand_count - first || (count ? !function->operands : first != 0)) return false;
+    switch (op->op) {
+    case XR_XIR_MAP_SET: case XR_XIR_ARRAY_SET: case XR_XIR_STRING_INDEX_OF:
+    case XR_XIR_STRING_REPLACE: case XR_XIR_BYTE_ARRAY_REPEAT: case XR_XIR_RANGE_CHECK:
+        return count == 3;
+    default: return true;
+    }
+}
+
 /* These are physical owned-slot identities, not SSA reads or place accesses.
  * Their bounds and types require independent verification. */
 static inline bool xr_xir_op_uses_owner_slots(XrXirOp op) { return op==XR_XIR_VIEW_CLEANUP; }

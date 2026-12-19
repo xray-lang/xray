@@ -74,9 +74,10 @@ static bool lower_class_field_instruction(LowerFunction *f, uint32_t b, uint32_t
     if (op->op == XR_XIR_CELL_PROJECT)
         return lower_class_i64_projection(c, f->source, op, NULL) != NULL;
     if (op->op == XR_XIR_ARRAY_SET) {
-        if (op->args[1] != 3 || op->args[0] > f->source->operand_count ||
-            f->source->operand_count - op->args[0] < 3)
-            return lower_unsupported(c, "invalid checked Array indexed assignment operands");
+        if (!xr_xir_operand_table_range_valid(f->source, op)) {
+            lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked Array indexed assignment operands");
+            return false;
+        }
         const uint32_t *operands = f->source->operands + op->args[0];
         const XrXirInstruction *intermediate = NULL;
         const XrXirInstruction *root = lower_class_place_root(f->source, operands[0], &intermediate);
