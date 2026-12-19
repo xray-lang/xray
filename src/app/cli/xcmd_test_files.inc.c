@@ -151,8 +151,9 @@ static bool test_run_process(TestJobs *jobs, TestFileRun *run, const char *path,
 /* The fatal reporter names the test on the line before its diagnostic. */
 static const char *test_panic_text(const TestReportBytes *diagnostics, size_t *length) {
     static const char header[] = "[Test] ";
+    if (!diagnostics->length) return NULL;
     const char *found = NULL, *end = diagnostics->data + diagnostics->length;
-    for (const char *line = diagnostics->data; line && line < end;) {
+    for (const char *line = diagnostics->data; line < end;) {
         const char *newline = memchr(line, '\n', (size_t)(end - line));
         if (!newline) break;
         if ((size_t)(newline - line) >= sizeof(header) - 1 && !memcmp(line, header, sizeof(header) - 1) &&
