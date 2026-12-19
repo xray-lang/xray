@@ -1,0 +1,17 @@
+// One argument borrows x and another argument stores a copy of it.
+enum Box { Some { v: Array<i64> }, None }
+fn both(a: Array<i64>, b: Box, f: fn() -> i64) -> i64 {
+    const k = f()
+    return match (b) {
+        Box.Some { v } => a[0] * 1000 + v[0] + k,
+        Box.None => k
+    }
+}
+fn five() -> i64 { return 5 }
+fn run(n: i64, f: fn() -> i64) -> i64 {
+    var x: Array<i64> = [n, 2]
+    x[0] = n + 1
+    const y = both(x, Box.Some { v: x }, f)
+    return y + n
+}
+print(run(1, five))

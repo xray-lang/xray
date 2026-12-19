@@ -386,9 +386,11 @@ static XrLirStatus elide_flow(Elide *c) {
              * out where no copy escapes the block. */
             if (!made->blocked && !old->blocked && old->last == i + 1 && elide_flow_dead(old))
                 elide_flow_remove(c, source);
-            else if (made->lent && elide_flow_dead(made) && elide_outlives(c, source))
+            else if (made->lent && elide_flow_dead(made) && elide_outlives(c, source)) {
                 elide_flow_remove(c, copy);
-            else continue;
+                /* The source is now read wherever the copy was. */
+                if (made->last > old->last) old->last = made->last;
+            } else continue;
             c->omit[at] = 1;
         }
     }

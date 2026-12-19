@@ -1,0 +1,19 @@
+fn grown(b: string) -> string {
+    var c = b
+    var i = 0
+    while (i < 8) { c += "!"; i += 1 }
+    return c
+}
+fn outer(a: string, v: string, f: fn() -> i64) -> i64 {
+    const k = f()
+    print(a, v)
+    return k
+}
+fn five() -> i64 { return 5 }
+fn run(n: i64, f: fn() -> i64) -> i64 {
+    var x = "abc${n}"
+    x += "q"
+    const y = outer(x, grown(x), f)
+    return y + n
+}
+print(run(1, five))

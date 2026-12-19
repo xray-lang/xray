@@ -150,6 +150,45 @@ static void callback_loan_across_failure_edge(void) {
     free(printed.bytes);
 }
 
+/* A lent copy reads its source for as long as the copy is read. While that
+ * lasts the source keeps its reference and a consuming call needs its own;
+ * once the loan is over, the last copy takes the source over. */
+static void loan_delays_handing_over(void) {
+    Text printed = held_program(
+        "fn five() -> i64 { return 5 }\n"
+        "fn total(a: Array<i64>) -> i64 {\n"
+        "    var t = 0\n"
+        "    for (var i = 0; i < len(a); i++) { t += a[i] * a[i]; if (t > 1000000) { t = 0 } }\n"
+        "    return t\n"
+        "}\n"
+        "fn grown(b: Array<i64>) -> i64 {\n"
+        "    var c = b\n"
+        "    for (var i = 0; i < 40; i++) { c.push(i); if (len(c) > 1000) { c.pop() } }\n"
+        "    return len(c)\n"
+        "}\n"
+        "fn pair(a: Array<i64>, v: i64, f: fn() -> i64) -> i64 { return a[0] * 1000 + v + f() }\n"
+        "fn during(n: i64, f: fn() -> i64) -> i64 {\n"
+        "    var x: Array<i64> = [n, 2]\n"
+        "    x[0] = n + 1\n"
+        "    return pair(x, grown(x), f)\n"
+        "}\n"
+        "fn after(n: i64, f: fn() -> i64) -> i64 {\n"
+        "    var x: Array<i64> = [n, 2]\n"
+        "    x[0] = n + 1\n"
+        "    const read = total(x)\n"
+        "    return read + grown(x) + f()\n"
+        "}\n"
+        "print(during(1, five), after(1, five))\n");
+    static const char *const names[] = {"func @f5_during(", "func @f6_after("};
+    for (unsigned n = 0; n < sizeof(names) / sizeof(names[0]); ++n) {
+        char *body = function_text(&printed, names[n]);
+        CHECK(strstr(body, "fail_br ") && strstr(body, "_grown$consume\"("));
+        CHECK(occurrences(body, "array_retain ") == (n ? 0u : 1u));
+        free(body);
+    }
+    free(printed.bytes);
+}
+
 /* The failed invoke may drop the iterator before reaching the error handler.
  * Its dedicated landing needs an ordinary owner. An unrelated local Array
  * still uses the held representation. */
@@ -513,6 +552,7 @@ int main(void) {
     whole_function_chain();
     call_alias_in_loop();
     callback_loan_across_failure_edge();
+    loan_delays_handing_over();
     invoke_landing_iterator_unheld();
     string_elements_unheld();
     late_release_round_trip();

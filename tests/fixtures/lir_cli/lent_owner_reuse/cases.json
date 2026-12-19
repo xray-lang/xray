@@ -1,0 +1,27 @@
+{
+  "nested_argument_array": {
+    "exit": 0,
+    "stdout": "2106\n",
+    "stderr": ""
+  },
+  "nested_argument_string": {
+    "exit": 0,
+    "stdout": "abc1q abc1q!!!!!!!!\n6\n",
+    "stderr": ""
+  },
+  "payload_argument": {
+    "exit": 0,
+    "stdout": "2008\n",
+    "stderr": ""
+  },
+  "read_then_take": {
+    "exit": 0,
+    "stdout": "14 [4, 2, 3, 1] 5\n",
+    "stderr": ""
+  },
+  "same_argument_twice": {
+    "exit": 0,
+    "stdout": "2105\n3205\n",
+    "stderr": ""
+  }
+}

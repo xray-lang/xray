@@ -1,0 +1,23 @@
+// The loan to total has ended when bumped takes x over.
+fn total(a: Array<i64>) -> i64 {
+    var t = 0
+    var i = 0
+    while (i < len(a)) { t += a[i] * a[i]; if (t > 1000000) { t = 0 }; i += 1 }
+    return t
+}
+fn bumped(b: Array<i64>) -> Array<i64> {
+    var c = b
+    var i = 0
+    while (i < len(c)) { c[i] = c[i] + 1; if (c[i] > 1000000) { c[i] = 0 }; i += 1 }
+    return c
+}
+fn five() -> i64 { return 5 }
+fn run(f: fn() -> i64) {
+    var x: Array<i64> = [3, 1, 2]
+    x.push(0)
+    const t = total(x)
+    const s = bumped(x)
+    const k = f()
+    print(t, s, k)
+}
+run(five)

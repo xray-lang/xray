@@ -1,0 +1,27 @@
+// One call borrows x and takes a copy of it, in either order.
+fn left(a: Array<i64>, b: Array<i64>) -> i64 {
+    var c = b
+    var i = 0
+    while (i < 40) { c.push(i); i += 1 }
+    c[0] = 100
+    return a[0] * 1000 + c[0]
+}
+fn right(b: Array<i64>, a: Array<i64>) -> i64 {
+    var c = b
+    var i = 0
+    while (i < 40) { c.push(i); i += 1 }
+    c[0] = 200
+    return a[0] * 1000 + c[0]
+}
+fn five() -> i64 { return 5 }
+fn run(n: i64, f: fn() -> i64) {
+    var x: Array<i64> = [n, 2, 3]
+    x[0] = n + 1
+    const y = left(x, x)
+    print(y + f())
+    var z: Array<i64> = [n, 2, 3]
+    z[0] = n + 2
+    const w = right(z, z)
+    print(w + f())
+}
+run(1, five)
