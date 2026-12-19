@@ -72,10 +72,10 @@ static XrLirStatus lir_fail_facts(const XrLirModule *m, XrLirDiagnostic *d) {
  * parameter every incoming edge fills with a status. The status a failure
  * edge delivers seeds the greatest fixpoint over u8 block parameters. */
 static XrLirStatus lir_fail_statuses(const XrLirFunctionData *f, uint8_t *status) {
-    for (uint32_t id = 1; id <= f->value_count; ++id) {
-        const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, id);
-        status[id - 1] = definition ? definition->op == XR_LIR_FAIL_DOUBLE :
-            f->values[id - 1].block && f->values[id - 1].type == XR_LIR_U8;
+    for (uint32_t value = 0; value < f->value_count; ++value) {
+        const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, value + 1);
+        status[value] = definition ? definition->op == XR_LIR_FAIL_DOUBLE :
+            f->values[value].block && f->values[value].type == XR_LIR_U8;
     }
     for (bool changed = true; changed;) {
         changed = false;
