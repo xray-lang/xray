@@ -1485,7 +1485,7 @@ static void lower_modules_free(Lower *c) {
     xr_free(c->initializer_owner);
     xr_free(c->initializer_errors);
 }
-static bool lower_modules(Lower *c) {
+static bool lower_modules(Lower *c, const XrXirCompileContext *context) {
     const XrXirDeclarations *d = c->source->declarations;
     c->module_order = lower_alloc(c, d->module_count, sizeof(*c->module_order));
     c->active_modules = lower_alloc(c, d->module_count, 1);
@@ -1495,17 +1495,23 @@ static bool lower_modules(Lower *c) {
     for (uint32_t f = 0; f < c->source->function_count; ++f) c->initializer_owner[f] = UINT32_MAX;
     for (uint32_t m = 0; m < d->module_count; ++m) {
         uint32_t init = d->modules[m].initializer;
-        if (init >= c->source->function_count || c->initializer_owner[init] != UINT32_MAX ||
-            d->modules[m].storage != XR_XIR_MODULE_FRESH_STORAGE)
+        if (init >= c->source->function_count || c->initializer_owner[init] != UINT32_MAX) {
+            lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked module initializer ownership");
+            return false;
+        }
+        if (d->modules[m].storage != XR_XIR_MODULE_FRESH_STORAGE)
             return lower_unsupported(c, "module initializer or receiving storage");
         c->initializer_owner[init] = m;
     }
-    XrXirStatus status = xr_xir_compile_declarations_active(
-        xr_xir_compile_artifact_context(c->request->closed), d, c->module_order,
+    XrXirStatus status = xr_xir_compile_declarations_active(context, d, c->module_order,
         c->active_modules, &c->initialization_count);
     if (status != XR_XIR_OK) {
-        lower_error(c, status == XR_XIR_OUT_OF_MEMORY ? XR_LIR_OUT_OF_MEMORY : XR_LIR_UNSUPPORTED,
-                    "cannot read Checked module initialization order");
+        /* Ordering validates the dependency graph and allocates its workspace.
+         * A failed allocation must never look like a source feature rejection. */
+        if (status == XR_XIR_OUT_OF_MEMORY || status == XR_XIR_MEMORY_LIMIT || status == XR_XIR_BUDGET)
+            lower_error(c, XR_LIR_OUT_OF_MEMORY, "cannot allocate module initialization order");
+        else
+            lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked module initialization order");
         return false;
     }
     return true;
@@ -9837,7 +9843,7 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
     if (!lower_build(&c, xr_lir_module_create(NULL, &c.module))) return c.status;
     /* The export uses the same import authority as a program. There is no
      * module instance to construct or to receive slot references. */
-    if (!lower_map_literals(&c) || !lower_modules(&c) ||
+    if (!lower_map_literals(&c) || !lower_modules(&c, xr_xir_compile_artifact_context(request->closed)) ||
         (!exporting && !lower_initializer_errors(&c)) ||
         (local && c.initializer_errors && !lower_unsupported(&c,"typed module startup in local evaluation")) ||
         !lower_error_types(&c) ||

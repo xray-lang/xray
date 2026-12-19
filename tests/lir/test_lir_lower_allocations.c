@@ -158,6 +158,49 @@ static void all_workspace_failures(const char *source) {
     OK(run(&fixture));
     source_fixture_free(&fixture);
 }
+static void module_order_failures(void) {
+    SourceFixture fixture = source_fixture("print(1)\n");
+    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
+    XrXirCompileContext context = {.limits=xr_xir_compile_default_limits()};
+    XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, false};
+    XrCompileResourceStats stats;
+    CHECK(xr_compile_resources_new(&limits, &context.resources) == XR_COMPILE_RESOURCE_OK);
+    CHECK(xr_compile_resources_stats(context.resources, &stats) == XR_COMPILE_RESOURCE_OK);
+    xr_compile_resources_release(context.resources);
+    context.resources = NULL;
+    /* Leave room for the owner but no ordering workspace. */
+    limits = (XrCompileResourceLimits){XR_COMPILE_MEMORY_FINITE, stats.held_bytes, false};
+    CHECK(xr_compile_resources_new(&limits, &context.resources) == XR_COMPILE_RESOURCE_OK);
+    uint32_t dependency = 1;
+    XrXirSourceModule modules[] = {
+        {.name="root", .name_length=4, .dependencies=&dependency, .dependency_count=1},
+        {.name="dep", .name_length=3, .initializer=1}
+    };
+    XrXirDeclarations declarations = {.modules=modules, .module_count=2};
+    XrXirModule source = {.declarations=&declarations, .function_count=2};
+    enum { LIMITED, INVALID_EDGE, INVALID_INITIALIZER, BIRTH, VALID };
+    const XrLirStatus expected[] = {XR_LIR_OUT_OF_MEMORY, XR_LIR_VERIFY_ERROR,
+        XR_LIR_VERIFY_ERROR, XR_LIR_UNSUPPORTED, XR_LIR_OK};
+    for (unsigned mode = LIMITED; mode <= VALID; ++mode) {
+        dependency = mode == INVALID_EDGE ? 2 : 1;
+        modules[1].initializer = mode == INVALID_INITIALIZER ? 0 : 1;
+        modules[1].storage = mode == BIRTH ? XR_XIR_MODULE_BIRTH_STORAGE : XR_XIR_MODULE_FRESH_STORAGE;
+        XrLirLowerFailure failure = {0};
+        Lower lower = {.request=&request, .source=&source, .failure=&failure, .instruction=UINT32_MAX};
+        bool ok = lower_modules(&lower, mode == LIMITED ? &context : xr_xir_compile_artifact_context(fixture.closed));
+        if (lower.status != expected[mode])
+            fprintf(stderr, "module order case %u returned %u: %s\n", mode, lower.status, failure.diagnostic.message);
+        CHECK(ok == (mode == VALID) && lower.status == expected[mode] && failure.diagnostic.status == lower.status);
+        if (ok) CHECK(lower.initialization_count == 2 && lower.module_order[0] == 1 && lower.module_order[1] == 0);
+        else CHECK(!lower.initialization_count && failure.diagnostic.message[0]);
+        lower_modules_free(&lower);
+        xr_lir_lower_failure_free(&failure);
+        CHECK(!lower_live && !lower_bytes);
+    }
+    xr_compile_resources_release(context.resources);
+    source_fixture_free(&fixture);
+}
+
 static void diagnostic_copy_failure(void) {
     SourceFixture fixture = source_fixture(
         "fn answer()->i64{const values=Set<f64>()\nreturn len(values)}\nprint(answer())\n");
@@ -461,6 +504,7 @@ static void record_lower_failures(void) {
     printf("Record/Nullable Lower: %zu allocation failures preserve empty output\n", total);
 }
 int main(void) {
+    module_order_failures();
     check_projections("fn inc(n:i64)->i64{return n+1}\nprint(inc(41))\n", 0);
     check_projections("fn id(s:string)->string{return s}\nprint(id(\"ok\"))\n", 1);
     check_projections("fn at(a:Array<i64>)->i64{return a[0]}\nprint(at([42]))\n", 1);
