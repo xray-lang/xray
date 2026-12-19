@@ -1,0 +1,9 @@
+fn edit(n: ref i64, cb: fn()) { n += 1; cb(); print(n) }
+fn run() {
+    var x = 1
+    const lend = fn(cb: fn()) { edit(ref x, cb) }
+    const again = lend
+    again(fn() { x = 100 })
+    print(x)
+}
+run()

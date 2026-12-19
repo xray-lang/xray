@@ -1,0 +1,13 @@
+fn twice(cb: fn()) { cb(); cb() }
+fn edit(n: ref i64, cb: fn()) { n += 1; cb() }
+fn run() {
+    var a = 0
+    var b = 0
+    const f = fn() { a += 1 }
+    const g = fn() { b += 1 }
+    twice(f)
+    twice(g)
+    edit(ref a, g)
+    print(a, b)
+}
+run()

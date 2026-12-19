@@ -1,0 +1,9 @@
+var hook: fn() = fn() {}
+fn edit(n: ref i64) { n += 1; hook(); n += 1 }
+fn run() {
+    var items: Array<i64> = [1, 2]
+    hook = fn() { items.push(3) }
+    edit(ref items[0])
+    print(items)
+}
+run()

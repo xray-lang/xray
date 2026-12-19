@@ -7,23 +7,31 @@
  * xxir_source_borrow_call.inc.c - Ref loans against callables that capture the lent variable
  *
  * KEY CONCEPT:
- *   A whole variable lent by ref must not be reachable from a callable that
- *   can run during the call. A closure that is only called or handed to
- *   non-escaping parameters can run only where it is an argument or the
- *   callee, so that call is checked against its captures, including those of
- *   the closures it captures. Any other use (a store, a join, a return, an
- *   escaping or generic parameter) saves the closure where any later call may
- *   reach it, so a variable it captures cannot be lent by ref at all.
+ *   A variable lent by ref, whole or in part, must not be reachable from a
+ *   callable that can run during the call. A closure that is only called or
+ *   handed to non-escaping parameters can run only where it is an argument or
+ *   the callee, so that call is checked against its captures, including those
+ *   of the closures it captures. A parameter stands for every closure that a
+ *   call hands to it. Any other use (a store, a join, a return, an escaping
+ *   or generic parameter, an argument of a callable value whose closures are
+ *   not known) saves the closure where any later call may reach it, so a
+ *   variable it captures cannot be lent by ref at all.
  *   The check runs once over the finished module: a closure saved by a later
  *   instruction or another function still reaches every call.
  */
+/* A callable argument that reaches a parameter; the list starts at the
+ * parameter's class. The direction matters: two closures handed to the same
+ * function stay apart everywhere else. */
+typedef struct SourceLoanFlow { uint32_t argument, next; } SourceLoanFlow;
+
 typedef struct SourceLoanCheck {
     SourceContext *ctx;
     XrXirModule module;
     XrXirDeclarations declarations;
-    uint32_t *offsets, *parent, *closure_head, *closure_next, *stamps, *pending;
-    uint8_t *saved, *captured;
-    uint32_t count, stamp, pending_count;
+    uint32_t *offsets, *parent, *closure_head, *closure_next, *stamps, *pending, *flow_head;
+    uint8_t *saved, *captured, *unknown;
+    SourceLoanFlow *flows;
+    uint32_t count, stamp, pending_count, flow_count, flow_capacity;
 } SourceLoanCheck;
 
 static uint32_t source_loan_find(SourceLoanCheck *check, uint32_t node) {
@@ -107,7 +115,8 @@ static bool source_loan_contained(const SourceLoanCheck *check, uint32_t functio
 
 static bool source_loan_alias(XrXirOp op) {
     return op == XR_XIR_COPY || op == XR_XIR_OWNED_RETAIN || op == XR_XIR_FUNCTION_WEAKEN ||
-        op == XR_XIR_VALUE_TAKE || op == XR_XIR_CELL_PROJECT || op == XR_XIR_CELL_PLACE;
+        op == XR_XIR_VALUE_TAKE || op == XR_XIR_CELL_PROJECT || op == XR_XIR_CELL_PLACE ||
+        op == XR_XIR_FIELD_PLACE || op == XR_XIR_INDEX_PLACE;
 }
 
 /* Operands bound to the target's leading capture parameters. */
@@ -138,7 +147,8 @@ static bool source_loan_fail(SourceLoanCheck *check, uint32_t function, uint32_t
 }
 
 /* Identity classes: aliases, projections and capture bindings join the class
- * of the value they name. Closures are listed under their class. */
+ * of the value they name. Closures are listed under their class. A class with
+ * a member that is neither of these can hold closures built elsewhere. */
 static bool source_loan_classes(SourceLoanCheck *check) {
     for (uint32_t f = 0; f < check->module.function_count; ++f) {
         const XrXirFunction *body = &check->module.functions[f];
@@ -166,10 +176,15 @@ static bool source_loan_classes(SourceLoanCheck *check) {
     }
     for (uint32_t f = 0; f < check->module.function_count; ++f) {
         const XrXirFunction *body = &check->module.functions[f];
+        for (uint32_t p = check->declarations.functions[f].capture_count; p < body->parameter_count; ++p)
+            check->unknown[source_loan_find(check, source_loan_node(check, f, p))] = 1;
         for (uint32_t i = 0; i < body->instruction_count; ++i) {
-            if (body->instructions[i].op != XR_XIR_FUNCTION_REF) continue;
+            if (!(i % 256) && !source_request_poll(check->ctx, NULL)) return false;
+            XrXirOp op = body->instructions[i].op;
+            if (source_loan_alias(op)) continue;
             uint32_t node = source_loan_node(check, f, body->parameter_count + i);
             uint32_t root = source_loan_find(check, node);
+            if (op != XR_XIR_FUNCTION_REF) { check->unknown[root] = 1; continue; }
             check->closure_next[node] = check->closure_head[root];
             check->closure_head[root] = node;
         }
@@ -184,6 +199,43 @@ static void source_loan_mark(SourceLoanCheck *check, uint32_t node) {
     if (check->saved[root]) return;
     check->saved[root] = 1;
     check->pending[check->pending_count++] = root;
+}
+
+/* Record that a call hands ARGUMENT to a parameter of TARGET. */
+static bool source_loan_flow(SourceLoanCheck *check, uint32_t target, uint32_t parameter, uint32_t argument) {
+    if (check->flow_count == check->flow_capacity) {
+        XrXirStatus status = XR_XIR_OK;
+        SourceLoanFlow *grown = xir_compile_array_grow(&check->ctx->compile, check->flows, check->flow_count,
+            sizeof(*grown), &check->flow_capacity, &status);
+        if (!grown) return source_fail(check->ctx, NULL, status, "ref loan check has no room for its call arguments");
+        check->flows = grown;
+    }
+    uint32_t root = source_loan_find(check, source_loan_node(check, target, parameter));
+    check->flows[check->flow_count] = (SourceLoanFlow){argument, check->flow_head[root]};
+    check->flow_head[root] = check->flow_count++;
+    return true;
+}
+
+/* Follow a contained argument into the direct callee, or into every closure
+ * that the callee value names. One whose closures are not all known may hand
+ * the argument to any of them, which is as far as a saved closure reaches. */
+static bool source_loan_hand(SourceLoanCheck *check, uint32_t function, const XrXirInstruction *op,
+    uint32_t ordinal, uint32_t node) {
+    if (op->op == XR_XIR_CALL || op->op == XR_XIR_INVOKE)
+        return source_loan_flow(check, (uint32_t)op->immediate, ordinal, node);
+    uint32_t callee = source_loan_find(check, source_loan_node(check, function, (uint32_t)op->immediate));
+    if (check->unknown[callee]) { source_loan_mark(check, node); return true; }
+    for (uint32_t closure = check->closure_head[callee]; closure != UINT32_MAX; closure = check->closure_next[closure]) {
+        uint32_t f = source_loan_function(check, closure);
+        const XrXirFunction *body = &check->module.functions[f];
+        uint32_t target = source_loan_capture_target(check,
+            &body->instructions[closure - check->offsets[f] - body->parameter_count]);
+        uint32_t captures = target == UINT32_MAX ? 0 : check->declarations.functions[target].capture_count;
+        if (target == UINT32_MAX || captures + ordinal >= check->module.functions[target].parameter_count)
+            return source_fail(check->ctx, NULL, XR_XIR_BAD_STRUCTURE, "ref loan check lost a callee parameter");
+        if (!source_loan_flow(check, target, captures + ordinal, node)) return false;
+    }
+    return true;
 }
 
 /* A use outside the contained set saves the value's class. */
@@ -213,6 +265,7 @@ static bool source_loan_uses(SourceLoanCheck *check) {
                 /* A capture follows its closure: saved only if the closure is. */
                 if (a < captures) continue;
                 if (!source_loan_contained(check, f, op, a)) source_loan_mark(check, node);
+                else if (!source_loan_hand(check, f, op, a, node)) return false;
             }
         }
     }
@@ -222,12 +275,14 @@ invalid:
 }
 
 /* A saved closure saves the closures it captures, and its captured
- * variables can no longer be lent. */
+ * variables can no longer be lent. A saved parameter saves its arguments. */
 static bool source_loan_propagate(SourceLoanCheck *check) {
     const XrXirTypes *types = &check->ctx->types;
     while (check->pending_count) {
         if (!source_request_poll(check->ctx, NULL)) return false;
         uint32_t root = check->pending[--check->pending_count];
+        for (uint32_t flow = check->flow_head[root]; flow != UINT32_MAX; flow = check->flows[flow].next)
+            source_loan_mark(check, check->flows[flow].argument);
         for (uint32_t node = check->closure_head[root]; node != UINT32_MAX; node = check->closure_next[node]) {
             uint32_t f = source_loan_function(check, node);
             const XrXirFunction *body = &check->module.functions[f];
@@ -250,13 +305,16 @@ invalid:
     return source_fail(check->ctx, NULL, XR_XIR_BAD_STRUCTURE, "ref loan check lost a closure constructor");
 }
 
-/* Whether a callable class captures the variable class, directly or through
- * the closures it captures. */
+/* Whether a callable class captures the variable class, directly, through the
+ * closures it captures or through the arguments of a parameter. */
 static bool source_loan_reaches(SourceLoanCheck *check, uint32_t root, uint32_t variable, uint32_t depth) {
     const XrXirTypes *types = &check->ctx->types;
     if (check->stamps[root] == check->stamp) return false;
     check->stamps[root] = check->stamp;
     if (depth > 64) return true;
+    for (uint32_t flow = check->flow_head[root]; flow != UINT32_MAX; flow = check->flows[flow].next)
+        if (source_loan_reaches(check, source_loan_find(check, check->flows[flow].argument), variable, depth + 1))
+            return true;
     for (uint32_t node = check->closure_head[root]; node != UINT32_MAX; node = check->closure_next[node]) {
         uint32_t f = source_loan_function(check, node);
         const XrXirFunction *body = &check->module.functions[f];
@@ -350,25 +408,28 @@ static bool source_borrow_calls(SourceContext *ctx) {
     }
     check.count = (uint32_t)count;
     if (!check.count) { ok = true; goto done; }
-    uint32_t *words = source_scratch(ctx, (size_t)check.count * 5u, sizeof(*words), false);
-    uint8_t *flags = words ? source_scratch(ctx, (size_t)check.count * 2u, sizeof(*flags), true) : NULL;
+    uint32_t *words = source_scratch(ctx, (size_t)check.count * 6u, sizeof(*words), false);
+    uint8_t *flags = words ? source_scratch(ctx, (size_t)check.count * 3u, sizeof(*flags), true) : NULL;
     if (!words || !flags) { xr_compile_resources_free(words); goto done; }
     check.parent = words;
     check.closure_head = words + check.count;
     check.closure_next = words + (size_t)check.count * 2u;
     check.stamps = words + (size_t)check.count * 3u;
     check.pending = words + (size_t)check.count * 4u;
+    check.flow_head = words + (size_t)check.count * 5u;
     check.saved = flags;
     check.captured = flags + check.count;
+    check.unknown = flags + (size_t)check.count * 2u;
     for (uint32_t n = 0; n < check.count; ++n) {
         check.parent[n] = n;
-        check.closure_head[n] = check.closure_next[n] = UINT32_MAX;
+        check.closure_head[n] = check.closure_next[n] = check.flow_head[n] = UINT32_MAX;
         check.stamps[n] = 0;
     }
     ok = source_loan_classes(&check) && source_loan_uses(&check) &&
         source_loan_propagate(&check) && source_loan_calls(&check);
     xr_compile_resources_free(words);
     xr_compile_resources_free(flags);
+    xr_compile_resources_free(check.flows);
 done:
     xr_compile_resources_free(check.offsets);
     return ok;

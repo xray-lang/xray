@@ -24,8 +24,16 @@
     "stdout": "2\n",
     "stderr": ""
   },
+  "accept_shared_helper": {
+    "exit": 0,
+    "stdout": "3 3\n",
+    "stderr": ""
+  },
   "reject_array_element": {
     "source_error": ":10:3: error: E0382: ref argument lends a variable captured by a closure that is stored, joined or escapes, so the closure may run during the call"
+  },
+  "reject_callee_parameter": {
+    "source_error": ":5:26: error: E0382: ref argument lends a variable captured by a closure that is stored, joined or escapes, so the closure may run during the call"
   },
   "reject_captured_closure": {
     "source_error": ":6:5: error: E0382: ref argument conflicts with a callable capture of the same mutable root"
@@ -36,6 +44,9 @@
   "reject_closure_body_ref": {
     "source_error": ":7:22: error: E0382: ref argument lends a variable captured by a closure that is stored, joined or escapes, so the closure may run during the call"
   },
+  "reject_closure_parameter": {
+    "source_error": ":4:33: error: E0382: ref argument conflicts with a callable capture of the same mutable root"
+  },
   "reject_direct": {
     "source_error": ":12:5: error: E0382: ref argument conflicts with a callable capture of the same mutable root"
   },
@@ -44,6 +55,12 @@
   },
   "reject_escaping_wrapper": {
     "source_error": ":4:44: error: E0382: ref argument lends a variable captured by a closure that is stored, joined or escapes, so the closure may run during the call"
+  },
+  "reject_field_hook": {
+    "source_error": ":10:5: error: E0382: ref argument lends a variable captured by a closure that is stored, joined or escapes, so the closure may run during the call"
+  },
+  "reject_index_hook": {
+    "source_error": ":6:5: error: E0382: ref argument lends a variable captured by a closure that is stored, joined or escapes, so the closure may run during the call"
   },
   "reject_invoke_join": {
     "source_error": ":12:5: error: E0382: ref argument lends a variable captured by a closure that is stored, joined or escapes, so the closure may run during the call"
@@ -62,5 +79,8 @@
   },
   "reject_module_hook_suspend": {
     "source_error": ":5:35: error: E0382: ref argument lends a variable captured by a closure that is stored, joined or escapes, so the closure may run during the call"
+  },
+  "reject_nested_function_parameter": {
+    "source_error": ":5:25: error: E0382: ref argument conflicts with a callable capture of the same mutable root"
   }
 }

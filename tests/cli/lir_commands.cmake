@@ -832,8 +832,10 @@ set_tests_properties(test_lir_cli_root_wait_return PROPERTIES TIMEOUT 180 COST 6
 
 # A ref argument and a callable that captures the lent variable. Source
 # checking refuses the call when the callable is stored, joined or escapes,
-# so it may run during the call; contained and directly called closures,
-# defer and forEach are accepted and run the same on both backends.
+# so it may run during the call, whether the call lends the whole variable, a
+# field or an element. A callable handed to a function is followed into its
+# parameter. Contained and directly called closures, defer and forEach are
+# accepted and run the same on both backends.
 add_test(NAME test_lir_cli_ref_callable_capture
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}

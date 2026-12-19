@@ -1,0 +1,13 @@
+struct P {
+    x: i64
+    y: i64
+}
+var hook: fn() = fn() {}
+fn edit(n: ref i64) { n += 1; hook(); n += 1 }
+fn run() {
+    var s = P{x: 1, y: 2}
+    hook = fn() { s = P{x: 50, y: 60} }
+    edit(ref s.x)
+    print(s.x, s.y)
+}
+run()
