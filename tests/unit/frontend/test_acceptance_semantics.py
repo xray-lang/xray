@@ -6,6 +6,7 @@ from io import StringIO
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -133,6 +134,16 @@ def comparison(left, right):
 
 
 class Semantics(unittest.TestCase):
+    def test_reviewed_sources_keep_their_bytes_across_git_checkouts(self):
+        for autocrlf in ("true", "false"):
+            with self.subTest(autocrlf=autocrlf), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                subprocess.run(["git", "-c", f"core.autocrlf={autocrlf}", "checkout-index",
+                                f"--prefix={root.as_posix()}/", "--", *sorted(semantics._RULES)],
+                               cwd=gate.ROOT, check=True, timeout=30)
+                for key, rule in semantics._RULES.items():
+                    self.assertEqual(gate.sha256(root / key), rule.PROGRAMS[key], key)
+
     def test_observations_finish_alone_before_other_corpus_jobs(self):
         reviewed = [dict(item(k), group="negative" if k.startswith("tests/compile_errors/") else "source")
                     for k in semantics._RULES]
