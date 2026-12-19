@@ -39,7 +39,10 @@ static void fixed_bytecode_case(uint32_t count, bool dynamic, bool ignored, uint
     }
     CHECK(xr_rbc_program_prepare(program, arguments, 2, &execution) == XR_RBC_OK);
     if (index >= count) {
-        VM_FATAL(xr_rbc_execution_run(execution), VM_VALUE_FAILURE(6, "fixed-bytecode.xr:37:4-37:12"));
+        char expected[128];
+        CHECK(snprintf(expected, sizeof(expected), "[Uncaught Panic] E0430: array index out of range: %" PRId64
+            " (length %" PRIu32 ")\n", (int64_t)index, count) > 0);
+        VM_FATAL(xr_rbc_execution_run(execution), expected);
     } else {
         XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
         uint64_t value = 0;

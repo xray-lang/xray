@@ -243,6 +243,9 @@ XR_FUNC void xrt_execution_loop(XrtSynchronousRoot body, XrtExecutionCaught caug
     XrtExecutionFailure *failure);
 /* Report a typed panic with optional process-lifetime text, without allocation. */
 XR_FUNC XR_NORET void xrt_fatal_static(XrtExec *, uint32_t code, const char *message, uint32_t source_id);
+/* A byte repeat whose distance or grown length leaves its Array is a bounds
+ * panic. Every other status returns for the caller to report. */
+XR_FUNC void xrt_fatal_byte_repeat(XrtManagedStatus status, uint32_t source_id);
 /* Consume an independently owned fixed String, publish it to preowned failure
  * storage, then return the failure status. Duplicate-key code 434 and
  * assertion code 445 are admitted. Transfer allocates and looks up no owner. */

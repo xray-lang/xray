@@ -2430,12 +2430,12 @@ XRT_API_NORET void xrt_fatal_null_unwrap(XrtExec *exec, uint32_t source_id) {
         .detail.panic=(XrtArithmeticPanic){.code=413, .source_id=source_id}});
 }
 
+/* A fill range outside 0 <= start <= end <= length is a numeric range panic,
+ * as in compile-time evaluation. It names no index: none was accessed. */
 XRAY_API void xrt_require_range(int64_t start, int64_t end, int64_t length, uint32_t source_id) {
     if (XR_LIKELY(xr_range_valid(start, end, length))) return;
     if (length < 0) xrt_fatal_value(xrt_exec_current(), (XrtValueFailure){.status=XR_XIR_VALUE_BOUNDS,.source_id=source_id});
-    if (start < 0 || start > length) xrt_fatal_index(xrt_exec_current(), source_id, start, (uint64_t)length);
-    if (end < 0 || end > length) xrt_fatal_index(xrt_exec_current(), source_id, end, (uint64_t)length);
-    xrt_fatal_index(xrt_exec_current(), source_id, start, (uint64_t)end);
+    xrt_fatal_arithmetic(xrt_exec_current(), XR_ERR_OVERFLOW, source_id);
 }
 
 /* message is process-lifetime text, or NULL for the default of code. */
@@ -2448,6 +2448,11 @@ XR_FUNC XR_NORET void xrt_fatal_static(XrtExec *exec, uint32_t code, const char 
         "Typed panic requires an active execution, admitted code and source id");
     execution_fatal(exec, (XrtExecutionFailure){.kind=XRT_FAILURE_TYPED_PANIC,
         .detail.panic=(XrtArithmeticPanic){.code=code, .source_id=source_id, .static_message=message}});
+}
+XR_FUNC void xrt_fatal_byte_repeat(XrtManagedStatus status, uint32_t source_id) {
+    if (status == XRT_MANAGED_BOUNDS || status == XRT_MANAGED_OVERFLOW)
+        xrt_fatal_static(xrt_exec_current(), XR_ERR_INDEX_OUT_OF_BOUNDS,
+            XR_ERROR_CORE_BYTE_ARRAY_REPEAT_FROM_OOB_MSG, source_id);
 }
 XRT_API_NORET void xrt_fatal_typed(XrtExec *exec, uint32_t code, uint32_t source_id) {
     xrt_fatal_static(exec, code, NULL, source_id);

@@ -21,17 +21,17 @@
   "bounds": {
     "exit": 1,
     "stdout": "1\n",
-    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:7:1-7:1\n"
+    "stderr": "[Uncaught Panic] E0430: array index out of range: -1 (length 1)\n"
   },
   "f64_bounds": {
     "exit": 1,
     "stdout": "1.25\n",
-    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:7:1-7:1\n"
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 1 (length 1)\n"
   },
   "record_bounds": {
     "exit": 1,
     "stdout": "before\n",
-    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:7:1-7:1\n"
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 1 (length 1)\n"
   },
   "readonly": {
     "source_error": ":6:8: error: field access is not permitted"

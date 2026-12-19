@@ -85,9 +85,10 @@ def fixed_c_cases(args, root):
         assert not result.stdout
         if failed:
             # A typed panic names its code; it carries no source position.
-            expected = (b'[Uncaught Panic] E0505: module value read before its initializer ran\n'
-                        if answer == 'unpublished' else b'fixed-get.xr:37:4')
-            assert expected in result.stderr, results[name + '-run']
+            expected = {'fixed-unpublished': b'E0505: module value read before its initializer ran',
+                        'fixed-negative': b'E0430: array index out of range: -1 (length 11)',
+                        'fixed-bounds': b'E0430: array index out of range: 11 (length 11)'}[name]
+            assert result.stderr == b'[Uncaught Panic] ' + expected + b'\n', results[name + '-run']
         else:
             assert not result.stderr, results[name + '-run']
         results[name + '-source'] = {'sha256': hashlib.sha256(generated.read_bytes()).hexdigest()}

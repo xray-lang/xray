@@ -3004,6 +3004,7 @@ XRAY_API void xrt_native_class_array_field_repeat_bytes(const XrtNativeClassFiel
     XrtManagedStatus status = native_class_array_edit(xrt_value_root_current(source), field, &access, &types);
     if (status == XRT_MANAGED_OK)
         status = xrt_class_array_field_repeat_bytes(&access, types, distance, count);
+    xrt_fatal_byte_repeat(status, source);
     if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
 }
 XRAY_API void xrt_native_class_array_field_push_string(const XrtNativeClassField *field,
@@ -3642,6 +3643,7 @@ XRAY_API XrtManagedHeader *xrt_native_array_repeat_bytes(
     XrtManagedHeader *made = NULL;
     if (status == XRT_MANAGED_OK)
         status = xrt_array_backing_repeat_bytes_create(types, source, distance, count, &made);
+    xrt_fatal_byte_repeat(status, source_id);
     native_status_failure(status, source_id);
     return made;
 }

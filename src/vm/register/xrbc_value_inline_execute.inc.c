@@ -375,7 +375,9 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
                     int64_t distance_bits, count_bits;
                     memcpy(&distance_bits,&distance->bits,sizeof(distance_bits));
                     memcpy(&count_bits,&count->bits,sizeof(count_bits));
-                    return xrt_class_array_field_repeat_bytes(&field_access,types,distance_bits,count_bits);
+                    status = xrt_class_array_field_repeat_bytes(&field_access, types, distance_bits, count_bits);
+                    xrt_fatal_byte_repeat(status, source);
+                    return status;
                 }
                 if (member->kind==XRT_VALUE_ARRAY_STRING) {
                     const XrtStringBacking *item=NULL;

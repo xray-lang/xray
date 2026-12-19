@@ -649,6 +649,7 @@ static XrtManagedStatus rbc_value_array_step(const XrRbcModule *module,XrRbcStac
         memcpy(&count,&amount->bits,sizeof(count));
         XrtManagedHeader *made = NULL;
         status = xrt_array_backing_repeat_bytes_create(types, header, at, count, &made);
+        xrt_fatal_byte_repeat(status, source);
         return rbc_value_store_owner(activation, result->first_owner, status, made);
     }
     status=xrt_array_backing_get(array,kind,at,&item);
