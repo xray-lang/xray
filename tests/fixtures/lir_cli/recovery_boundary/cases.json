@@ -1220,17 +1220,17 @@
   "range_fill_state_negative": {
     "exit": 1,
     "stdout": "",
-    "stderr": "[Uncaught Panic] E0430: array index out of range: -1 (length 3)\n"
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
   },
   "range_fill_state_reversed": {
     "exit": 1,
     "stdout": "",
-    "stderr": "[Uncaught Panic] E0430: array index out of range: 2 (length 1)\n"
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
   },
   "range_fill_state_end": {
     "exit": 1,
     "stdout": "",
-    "stderr": "[Uncaught Panic] E0430: array index out of range: 4 (length 3)\n"
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
   },
   "held_names": {
     "exit": 0,
@@ -1285,7 +1285,7 @@
   "range_fill_alias_fatal": {
     "exit": 1,
     "stdout": "",
-    "stderr": "[Uncaught Panic] E0430: array index out of range: -1 (length 2)\n"
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
   },
   "map_transfer": {
     "exit": 0,

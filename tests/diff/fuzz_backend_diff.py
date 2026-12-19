@@ -159,12 +159,10 @@ KNOWN_DEFECTS = (
           'for (x in 0..3) {\n    var m: Map<string, i64> = {"a": x}\n    try { print(g(x)) } catch (e) { m["b"] = 1 }\n}\n',
           Outcome("ok", "", b"0\n1\n"), "refused",
           "Managed Cell reconstruction|managed Cell retirement across invoke", tolerated=True),
-    Known("an enum that can hold a string cannot live across a call that may fail",
-          'enum E { A { q: string }, B }\nfn g(v: i64) throws(E) -> i64 {\n    if (v > 1) { throw E.B }\n    return v\n}\n'
-          'fn f(s: string) {\n    const k: E = E.A{q: s}\n    try { print(g(1)) } catch (h) { print("h") }\n'
-          '    print(match (k) { E.A{q} => q, E.B => "b" })\n}\nf("x")\n', Outcome("ok", "", b"1\nx\n"), "refused",
-          "non-scalar state across a catch predecessor|(managed|non-String) state across invoke successor",
-          tolerated=True),
+    Known("a nullable scalar variable cannot enter the handler of a call that may fail",
+          "enum E { A }\nfn g(v: i64) throws(E) -> i64 {\n    if (v > 1) { throw E.A }\n    return v\n}\n"
+          "fn f() {\n    var k: bool? = false\n    try { print(g(1)) } catch (h) {}\n    print(k)\n}\nf()\n",
+          Outcome("ok", "", b"1\nfalse\n"), "refused", "non-scalar state across a catch predecessor", tolerated=True),
     Known("a function that reads a module array some 250 times is refused by the VM alone",
           "const t = [1, 2]\nfn f(a: i64) {\n" + "    if (len(t) < a) { return }\n" * 300 + "    print(a)\n}\nf(1)\n",
           Outcome("ok", "", b"1\n"), "vm-wrong", "does not satisfy runtime admission|exceed register capacity",

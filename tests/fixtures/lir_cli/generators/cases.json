@@ -46,9 +46,7 @@
     "stdout": "caught\ncleanup\nX\ncleanup\nX\n",
     "stderr": ""
   },
-  "generator_invoke_edge": {
-    "lowering_error": ":15:5: managed state across invoke successor is not supported by LIR lowering yet"
-  },
+  "generator_invoke_edge": {"exit": 0, "stdout": "11\n22\n", "stderr": ""},
   "string_runes": {"exit": 0, "stdout": "true\ntrue\nA\n中\n🙂\n\u0000\nfalse\nfalse\nfalse\n􏿿\nE\ntrue\n", "stderr": ""},
   "yield_rune": {"exit": 0, "stdout": "true\ntrue\n0\nresumed\n1114111\nfalse\n0\n", "stderr": ""},
   "string_runes_print": {"exit": 0, "stdout": "true\ntrue\n雪\n0\n128512\nΩ\nfalse\nfalse\nnew\nfalse\n你\n", "stderr": ""},

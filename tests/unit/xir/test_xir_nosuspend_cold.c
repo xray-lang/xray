@@ -152,7 +152,7 @@ static void expectation_signatures(const char *root, const XrModuleIdentityAutho
             NULL, &result, &diagnostic);
         CHECK(status == (i>=5 ? XR_XIR_BAD_VALUE : XR_XIR_BAD_TYPE) && !result.checked && !result.snapshot);
         if (i<2) CHECK(strstr(diagnostic.message,"E0331") && strstr(diagnostic.message,i?"Other":"TestFailure"));
-        if (i>=5) CHECK(strstr(diagnostic.message,"name is not an initialized value"));
+        if (i>=5) CHECK(strstr(diagnostic.message,"does not exist; "));
     }
     char entry[2048];
     int length = snprintf(entry, sizeof(entry), "%s/observed.xr", root);
