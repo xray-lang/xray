@@ -159,9 +159,10 @@ XR_FUNC bool xrt_value_json_input_valid(const XrtValuePlan *, const void *);
  * An empty record has one private C11 padding byte, alignment one and no owned
  * leaves; its logical field count stays zero. Metadata references remain in
  * the shared counter band. */
-/* Only for admission of unverified borrowed bytecode. Null field types
- * name the reciprocal array, if supplied. Admission never edits the row. */
-XR_FUNC bool xrt_value_plan_admits_image_row(const XrtValuePlanSpec *, const XrtValuePlanSpec *array);
+/* Constructors below assume a row this predicate admits. Ask first for a row
+ * that no one has checked: borrowed bytecode, or a type a program declares.
+ * Null field types name the reciprocal array, if supplied. */
+XR_FUNC bool xrt_value_plan_admits(const XrtValuePlanSpec *, const XrtValuePlanSpec *array);
 XR_FUNC XrtManagedStatus xrt_value_plan_new(XrtBillingOwner *, const XrtValuePlanSpec *, XrtValuePlan **empty);
 /* Null field plans denote the same Array<sum> handle in this constructor.
  * Both outputs receive an owned reference to the verified plan group. */

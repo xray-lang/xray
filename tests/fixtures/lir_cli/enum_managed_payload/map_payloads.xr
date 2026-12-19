@@ -1,0 +1,49 @@
+// A variant can own a Map, a nullable Map or a nullable struct that holds one.
+struct Row {
+    name: string
+    counts: Map<string, i64>
+}
+
+enum Counts { Empty, Full { counts: Map<string, i64> }, Tagged { counts: Map<string, i64>, tag: i64 } }
+enum MaybeCounts { Empty, Full { counts: Map<string, i64>? } }
+enum MaybeRow { Empty, Full { row: Row? } }
+
+fn show(value: Counts) {
+    match (value) {
+        Counts.Empty => print("empty"),
+        Counts.Full{counts} => print(len(counts)),
+        Counts.Tagged{counts, tag} => print(len(counts) + tag),
+    }
+}
+
+fn size(value: MaybeCounts) -> i64 {
+    return match (value) {
+        MaybeCounts.Empty => -1,
+        MaybeCounts.Full{counts} => counts == null ? 0 : 1,
+    }
+}
+
+fn name(value: MaybeRow) -> string {
+    return match (value) {
+        MaybeRow.Empty => "empty",
+        MaybeRow.Full{row} => row?.name ?? "none",
+    }
+}
+
+fn run() {
+    const full = Counts.Full{counts: {"a": 1, "b": 2}}
+    const tagged = Counts.Tagged{counts: {"c": 3}, tag: 40}
+    var current = full
+    show(current)
+    current = Counts.Empty
+    show(current)
+    current = tagged
+    show(current)
+    show(full)
+    const missing: Map<string, i64>? = null
+    print(size(MaybeCounts.Full{counts: {"a": 1}}), size(MaybeCounts.Full{counts: missing}), size(MaybeCounts.Empty))
+    print(name(MaybeRow.Full{row: Row{name: "ada", counts: {"a": 1}}}), name(MaybeRow.Empty))
+}
+
+run()
+run()

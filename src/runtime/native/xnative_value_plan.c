@@ -658,10 +658,7 @@ static bool sum_valid(const XrtValuePlanSpec *spec, const XrtValuePlan *backedge
             const XrtValuePlan *type = slot->type ? slot->type : backedge;
             if (!type || type->class_payload_only || slot->name || slot->name_length || slot->flags) return false;
             const XrtValuePlanSpec *child = &type->view;
-            /* A recursive sum cannot be a closed two-leaf collection union. */
-            if (!child->size || !child->alignment || (type->checked_leaf_owners &&
-                child->kind != XRT_VALUE_RECORD && !record_inline_scalar_array(child) &&
-                (backedge || !xrt_value_plan_collection_union(spec))) ||
+            if (!child->size || !child->alignment ||
                 (child->kind == XRT_VALUE_JSON_CONTAINER && !spec->json_scalar)) return false;
             if (!xrt_value_spec_owner_free(child)) dynamic = true;
             if (child->alignment > alignment) alignment = child->alignment;
@@ -913,10 +910,9 @@ static void plan_facts(XrtValuePlan *plan) {
     plan->owner_depth = spec_owner_depth(spec);
 }
 
-/* Raw bytecode cannot rely on the compiler's layout proof. Reuse the
- * plan predicates before construction, including the two reciprocal
- * rows of a recursive group. Neither temporary plan escapes. */
-XR_FUNCDEF bool xrt_value_plan_admits_image_row(const XrtValuePlanSpec *spec,
+/* Covers the two reciprocal rows of a recursive group as well. Neither
+ * temporary plan escapes. */
+XR_FUNCDEF bool xrt_value_plan_admits(const XrtValuePlanSpec *spec,
     const XrtValuePlanSpec *array) {
     if (!plan_vectors_present(spec)) return false;
     if (!array) return spec_valid(spec, false, NULL);
@@ -2042,9 +2038,7 @@ static bool owner_tags_valid(const XrtValuePlan *plan, const unsigned char *payl
         } else if (live && child->view.kind == XRT_VALUE_ARRAY_STRING &&
             !xrt_backing_array_matches(payload_child(inner, 0), XRT_BACKING_ARRAY_STRING)) return false;
         /* Validate exact backing plans for the selected sum arm. */
-        if (live && child->checked_leaf_owners &&
-            (child->view.kind == XRT_VALUE_RECORD || record_inline_scalar_array(&child->view)) &&
-            !aggregate_owners_match(child, inner, false)) return false;
+        if (live && child->checked_leaf_owners && !aggregate_owners_match(child, inner, false)) return false;
     }
     return true;
 }

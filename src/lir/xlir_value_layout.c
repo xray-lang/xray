@@ -602,8 +602,9 @@ static XrLirValueLayoutStatus build_recursive_array_sum(const XrLirModule *modul
     status = memory_status(xrt_managed_metadata_allocate(set->billing, scratch_bytes, &scratch));
     if (status != XR_LIR_VALUE_LAYOUT_OK) return status;
     fill_composite(module, set, (XrLirType)sum, &element, scratch);
-    status = memory_status(xrt_value_plan_recursive_array_sum_new(set->billing, &element, &handle,
-        &set->values[sum].plan, &set->values[array].plan));
+    status = !xrt_value_plan_admits(&element, &handle) ? XR_LIR_VALUE_LAYOUT_ARGUMENT :
+        memory_status(xrt_value_plan_recursive_array_sum_new(set->billing, &element, &handle,
+            &set->values[sum].plan, &set->values[array].plan));
     xrt_managed_metadata_free(set->billing, scratch, scratch_bytes);
     if (status == XR_LIR_VALUE_LAYOUT_OK) {
         order_row(set, array);
@@ -637,7 +638,9 @@ static XrLirValueLayoutStatus build_row(const XrLirModule *module, XrLirValueLay
     else if (row >= XR_LIR_TYPE_COUNT && row < XR_LIR_TYPE_COUNT + set->constructed)
         fill_composite(module, set, (XrLirType)row, &spec, scratch);
     else if (spec.owned_count) spec.owned_offsets = &zero;
-    status = memory_status(xrt_value_plan_new(set->billing, &spec, &set->values[row].plan));
+    /* A program can declare a shape the runtime has no plan for. */
+    status = !xrt_value_plan_admits(&spec, NULL) ? XR_LIR_VALUE_LAYOUT_ARGUMENT :
+        memory_status(xrt_value_plan_new(set->billing, &spec, &set->values[row].plan));
     if (scratch) xrt_managed_metadata_free(set->billing, scratch, scratch_bytes);
     if (status == XR_LIR_VALUE_LAYOUT_OK) order_row(set, row);
     return status;

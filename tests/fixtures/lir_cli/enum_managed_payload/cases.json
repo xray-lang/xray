@@ -27,7 +27,9 @@
  "callback_routes": {
   "exit": 0,
   "stdout": "static\n4\nhandler\n42\nhandler\n42\nstatic\n4\nhandler\n42\nhandler\n42\n",
-  "c_count": {"xrt_native_class_array_field_set_record(": 1},
+  "c_count": {
+   "xrt_native_class_array_field_set_record(": 1
+  },
   "stderr": ""
  },
  "callback_borrow": {
@@ -72,6 +74,11 @@
  "record_options": {
   "exit": 0,
   "stdout": "「\n；\nfirst:second\n\"\nauto\nnone\n",
+  "stderr": ""
+ },
+ "map_payloads": {
+  "exit": 0,
+  "stdout": "2\nempty\n41\n2\n1 0 -1\nada empty\n2\nempty\n41\n2\n1 0 -1\nada empty\n",
   "stderr": ""
  }
 }

@@ -493,10 +493,10 @@ static void readonly_recursive_admission(void) {
     XrtValuePlanSpec sum = {.kind=XRT_VALUE_SUM, .size=alignof(void *) + sizeof(void *),
         .alignment=alignof(void *), .fields=fields, .field_count=2, .dynamic_owners=true,
         .sum={0, 1, alignof(void *), variants, 2}};
-    CHECK(xrt_value_plan_admits_image_row(&sum, &handle));
-    CHECK(!xrt_value_plan_admits_image_row(&sum, NULL));
+    CHECK(xrt_value_plan_admits(&sum, &handle));
+    CHECK(!xrt_value_plan_admits(&sum, NULL));
     sum.size += alignof(void *);
-    CHECK(!xrt_value_plan_admits_image_row(&sum, &handle));
+    CHECK(!xrt_value_plan_admits(&sum, &handle));
 }
 
 static void raw_image_retirement(void) {
