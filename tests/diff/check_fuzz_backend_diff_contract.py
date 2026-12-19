@@ -52,7 +52,10 @@ class PlantedCompiler(lane.Harness):
     fault = "none"
 
     def execute(self, command: list[str], stem: Path):
-        if command[0] == sys.executable:
+        # The stand-in compiler may be this very interpreter, so only the whole
+        # command tells the twin's run from a run of the compiler.
+        reference = [sys.executable, str(stem.with_suffix(".py"))]
+        if command == reference:
             return super().execute(command, stem)
         if "build" in command:
             side, act = "native", "build"
@@ -68,7 +71,7 @@ class PlantedCompiler(lane.Harness):
             return -11, b"", b""
         if fault == f"{side}-hang":
             return None, b"", b""
-        status, output, errors = super().execute([sys.executable, str(stem.with_suffix(".py"))], stem)
+        status, output, errors = super().execute(reference, stem)
         if status == twin.EXIT_PANIC:
             code = b"E0499" if fault == f"{side}-panic" else errors.strip()
             status, errors = 1, b"[Uncaught Panic] " + code + b": reason\n"
