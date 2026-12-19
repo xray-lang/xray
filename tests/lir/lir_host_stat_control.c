@@ -1,4 +1,10 @@
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
+#include "os/os_time.h"
+#include "runtime/native/xnative_blocking.h"
 #include "runtime/native/xnative_execution.h"
+#include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_values.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,7 +27,8 @@ typedef enum HostStatPhase {
 typedef enum HostStatMode {
     HOST_STAT_RUN,
     HOST_STAT_CANCEL_STAGED,
-    HOST_STAT_FAIL_ALLOCATION
+    HOST_STAT_FAIL_ALLOCATION,
+    HOST_PEER_RETRY
 } HostStatMode;
 
 typedef struct HostRequest {
@@ -35,6 +42,7 @@ typedef struct HostRequest {
 static bool request_current(void *context) {
     HostRequest *request = context;
     CHECK(xrt_execution_host_control() == &request->control);
+    if (request->mode == HOST_PEER_RETRY) return true;
     if (!request->billing) {
         CHECK(xrt_native_values_prepare(xrt_value_root_active(), &request->billing) == XRT_MANAGED_OK);
         CHECK(xrt_billing_owner_retain(request->billing));
@@ -57,6 +65,43 @@ static bool request_current(void *context) {
     }
     return request->mode != HOST_STAT_CANCEL_STAGED || request->phase != HOST_STAT_STAGED;
 }
+
+/* Intercept only the hosted file observer. The scheduler and the pipe read
+ * run normally, and the host withholds the byte until the peer runs. */
+static void observe_file_enter(void *context) {
+    XrtBlockingCall *call = context;
+    const XrtHostExecutionControl *control = xrt_execution_host_control();
+    HostRequest *request = control && control->current == request_current ? control->context : NULL;
+    if (!request || request->mode != HOST_PEER_RETRY || strcmp(call->operation, "__fileRead") != 0) {
+        xrt_blocking_enter(context);
+        return;
+    }
+
+    XrtScheduler *s = xrt_execution_tasks();
+    CHECK(call->policy == XRT_BLOCKING_PEER && s && s->core && s->requested_workers == 1);
+    CHECK(!request->billing && xrt_billing_owner_retain(s->billing));
+    request->billing = s->billing;
+    xrt_sched_lock(s);
+    uint64_t rounds = xrt_sched_monitor_rounds(s);
+    xrt_billing_owner_fail_after(s->billing, 0);
+    xrt_blocking_enter(context);
+    CHECK(call->runner && xrt_sched_threads(s) == 1);
+    xrt_sched_unlock(s);
+
+    /* Deny both the initial handoff and subsequent monitor attempts.
+     * Restoring the budget does not signal the sleeping monitor. */
+    uint64_t start = xr_time_monotonic_ns();
+    while (xrt_sched_monitor_rounds(s) - rounds < 3) {
+        CHECK(xr_time_monotonic_ns() - start < UINT64_C(5000000000));
+        xr_thread_sleep_ms(1);
+    }
+    CHECK(xrt_sched_threads(s) == 1);
+    xrt_billing_owner_fail_after(s->billing, SIZE_MAX);
+}
+
+#define xrt_blocking_enter observe_file_enter
+#include "runtime/native/xnative_host_file.c"
+#undef xrt_blocking_enter
 
 #if defined(XR_TEST_NATIVE_STAT)
 /* Use the same module state and generated invocation as the standalone entry. */
@@ -155,6 +200,7 @@ int main(int argc, char **argv) {
     HostStatMode mode = HOST_STAT_RUN;
     if (strcmp(argv[3], "cancel") == 0) mode = HOST_STAT_CANCEL_STAGED;
     else if (strcmp(argv[3], "fail-allocation") == 0) mode = HOST_STAT_FAIL_ALLOCATION;
+    else if (strcmp(argv[3], "retry-peer") == 0) mode = HOST_PEER_RETRY;
     else CHECK(strcmp(argv[3], "run") == 0);
     HostRequest request = {.mode = mode};
     request.control = (XrtHostExecutionControl){request_current, &request};
@@ -165,7 +211,9 @@ int main(int argc, char **argv) {
     const XrXirValueStatus expected = mode == HOST_STAT_CANCEL_STAGED ? XR_XIR_VALUE_CANCELLED :
         (mode == HOST_STAT_FAIL_ALLOCATION ? XR_XIR_VALUE_OOM : XR_XIR_VALUE_OK);
     CHECK(status == expected);
-    CHECK(request.phase >= HOST_STAT_SCRATCH_RELEASED);
-    CHECK(mode == HOST_STAT_RUN || request.phase == HOST_STAT_STAGED);
+    if (mode != HOST_PEER_RETRY) {
+        CHECK(request.phase >= HOST_STAT_SCRATCH_RELEASED);
+        CHECK(mode == HOST_STAT_RUN || request.phase == HOST_STAT_STAGED);
+    }
     return status == XR_XIR_VALUE_OK ? 0 : 1;
 }

@@ -1,12 +1,17 @@
-"""Compare real hosted io.fileSize execution through RBC and emitted C."""
+"""Compare hosted file operations through RBC and emitted C under fault injection."""
 import argparse
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 from test_lir_pipeline_eval import compile_command
+from xraytest import host_blocking as host
 from xraytest.toolchain import add_native_sanitizers
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'cli'))
+from run_host_blocking import run_case
 
 
 def invoke(work, command, expected=0, *, env=None):
@@ -87,6 +92,16 @@ def main():
             assert diagnostic.startswith(b'XR_RUN_6002: value operation rejected (status 3) at '), (name, failures)
             assert diagnostic.endswith(name.encode() + b':' + location + b'\n'), (name, failures)
         print(f'RBC and emitted C agree on managed allocation cleanup for {name}')
+
+    plan = host.case('windows_read', 1) if os.name == 'nt' else host.case('peer_latency')
+    pipe_source = tests.parent / 'fixtures' / 'lir_cli' / 'host_blocking' / (plan.name + '.xr')
+    with tempfile.TemporaryDirectory(prefix='peer-retry-', dir=args.work) as directory:
+        work = Path(directory).resolve()
+        native = compile_native(args, tests, work, pipe_source, stdlib)
+        for backend, driver in (('vm', args.driver), ('native', native)):
+            proof = run_case([driver, pipe_source, stdlib, 'retry-peer'], work / backend, plan)
+            assert proof['events'] == list(plan.events), (backend, proof)
+        print('RBC and emitted C run a queued peer after a failed pipe read handoff')
 
 
 if __name__ == '__main__':
