@@ -24,6 +24,11 @@
     "stdout": "-1705032704 -1705032704 1705032704 -1705032704 884901888\n1705032704 1705032704 1705032704\n1705032704 1705032704\n1410065408 1410065408\n-7.5 -8.75 21 true -3 -3.0\n",
     "stderr": ""
   },
+  "unary_operand": {
+    "exit": 0,
+    "stdout": "-3 -4\nread 7\n-7\nread 5\n-6\n",
+    "stderr": ""
+  },
   "evaluation_order": {
     "exit": 0,
     "stdout": "a\nb\nc\nright\n36\na\nb\ns\nc\nright\n27\na\nt\nright\n42\na\nt\nright\n42\n",

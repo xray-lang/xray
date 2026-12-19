@@ -1,0 +1,10 @@
+fn observe(value: i32) -> i32 {
+    print("read", value)
+    return value
+}
+
+const negative: i32 = -(1 + 2)
+const complement: i32 = ~(1 + 2)
+print(negative, complement)
+print(-observe(7))
+print(~observe(5))
