@@ -152,6 +152,18 @@ fn selected() {
     assert run_entry(args, root, failing, "selected-expectation", "--test", "selected") == (
         1, b"", b'[Uncaught Error] TestFailure.Failed("wrong state", 4, 5)\n'), root
 
+    contextual = root / "contextual-equality.xr"
+    contextual.write_bytes(b'''@test
+fn contextual() {
+    var expected: f64 = 1.0
+    expectEqual(1.0, 1)
+    expectEqual(expected, 1)
+    print(42)
+}
+''')
+    assert run_entry(args, root, contextual, "contextual-equality", "--test", "contextual") == (
+        0, b"42\n", b""), root
+
     ordinary = invoke(root, "ordinary-vm", [args.vm_driver, source, "--stdlib", args.source_root / "stdlib"])
     assert ordinary == (0, b"41\n", b""), (ordinary, root)
 
