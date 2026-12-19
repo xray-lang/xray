@@ -1147,6 +1147,7 @@ static bool source_plan_discard(SourceContext *ctx,uint32_t first);
 static bool source_plan_binary_prepare(SourceContext *ctx,SourceExpressionPlan *plan,SourceExpectedType hint,bool default_literals);
 static bool source_plan_numeric_prepare(SourceContext *ctx,SourceExpressionPlan *plan,SourceExpectedType hint,bool defaults);
 static bool source_plan_soft_numeric(SourceContext *ctx,SourceExpressionPlan *plan,bool *soft);
+static bool source_plan_awaits_check(const SourceExpressionPlan *plan);
 static bool source_ground_type(SourceContext *ctx,AstNode *node,uint32_t depth,SourceExpectedType *output);
 #include "xxir_source_conversion.inc.c"
 #include "xxir_source_try_assert.inc.c"
@@ -2730,15 +2731,15 @@ static bool source_explicit_cast(SourceContext *ctx,AstNode *node,SourceValue *v
         source_cast_emit(ctx,node,&target,input,value);
 }
 #include "xxir_source_binary_plan.inc.c"
+#include "xxir_source_literal_operand.inc.c"
 static bool source_arithmetic(SourceContext *ctx, AstNode *node, SourceExpectedType expected, SourceValue *value) {
     SourceValue left, right;
     if ((node->type == AST_BINARY_EQ || node->type == AST_BINARY_NE) && source_null_comparison(ctx,ctx->active_expression))
         return source_null_test(ctx, node, value);
     if (node->type == AST_UNARY_NEG || node->type == AST_UNARY_BNOT) {
-        SourceInteger literal;
-        if (!source_direct_integer(ctx, node->as.unary.operand, &literal) ||
-            !source_plan_expression(ctx, node->as.unary.operand, (SourceExpectedType){literal.present && expected.present && xr_xir_type_is_integer(expected.type),
-                expected.present ? expected.type : XR_XIR_UNIT, false, false}, &right)) return false;
+        SourceExpressionPlan *operand=ctx->active_expression->left;
+        if (operand ? !source_plan_binary_prepare(ctx,ctx->active_expression,expected,true) || !source_plan_complete(ctx,operand,&right) :
+            !source_plan_expression(ctx,node->as.unary.operand,(SourceExpectedType){0},&right)) return false;
         XrXirSourceRange range=source_query_range(ctx,node,NULL);
         XrHirUnaryInput input={.origin={node->node_id,range.module,range.line,range.column,range.end_line,range.end_column},
             .operation=node->type==AST_UNARY_NEG?XR_HIR_UNARY_NEGATE:XR_HIR_UNARY_COMPLEMENT,.operand=right.type};
@@ -2774,9 +2775,12 @@ static bool source_arithmetic(SourceContext *ctx, AstNode *node, SourceExpectedT
             if (!source_plan_complete(ctx,second,&right)) return false;
             first->expected=(SourceExpectedType){true,right.type, false, false};
             if (!source_plan_complete(ctx,first,&left)) return false;
+        } else if (!shift && !first->type_ready && source_literal_operand(first->syntax,0) && source_plan_awaits_check(second)) {
+            if (!source_literal_operand_first(ctx,first,second,&left,&right)) return false;
         } else {
             if (!source_plan_complete(ctx,first,&left)) return false;
-            if (!second->numeric.kind && second_literal && !shift)
+            if (!shift && (second_literal ? !second->numeric.kind : !second->type_ready &&
+                source_literal_operand(second->syntax,0) && xr_xir_type_is_number(left.type)))
                 second->expected=(SourceExpectedType){true,left.type, false, false};
             if (!source_plan_complete(ctx,second,&right)) return false;
         }

@@ -195,6 +195,8 @@ BinOp ::= '+' | '-' | '*' | '/' | '%'
 
 “可无损加宽”仅指同符号整数链和 `f32 → f64`。一个直接数值字面量可由另一已定型操作数取得唯一上下文；两个已定型操作数不存在 C 风格 usual arithmetic conversions。
 
+只由字面量组成的操作数没有自己的类型。这类操作数由数值字面量经括号、一元 `-` 与 `~`、算术与位运算、移位的左操作数，或两个分支都如此的条件表达式构成。另一操作数有自己的类型时，其中每个字面量都取该类型，整个操作数按该类型计算；另一操作数怎样写、外层期望什么类型，都不影响这一点。例如 `a` 为 `i32` 时，`a * (1 + 2)` 与 `-a * (1 + 2)` 都按 `i32` 计算。两个操作数都只由字面量组成时，才采用外层数值上下文，没有上下文则取默认类型。其中的条件和移位次数各自定型，求值仍从左到右。
+
 **特殊语义**：
 - `i64 / 0` → 运行时抛 `XR_ERR_DIV_BY_ZERO` (E0420)。
 - `i64 % 0` → 运行时抛 `XR_ERR_MOD_BY_ZERO` (E0421)。
@@ -998,6 +1000,8 @@ BinOp ::= '+' | '-' | '*' | '/' | '%'
 | `%` | original integer type | ❌ | unique wider integer type | ❌ | ❌ |
 
 “Losslessly widenable” means only a same-signed integer chain or `f32 → f64`. A direct numeric literal may acquire the unique context of the other already-typed operand; two already-typed operands never use C-style usual arithmetic conversions.
+
+An operand made of literals only has no type of its own. Such an operand is built from numeric literals through parentheses, unary `-` and `~`, arithmetic and bitwise operations, the left operand of a shift, or a conditional whose two arms are both of this kind. When the other operand has a type of its own, every literal in it takes that type and the whole operand is computed in that type; neither the form of the other operand nor the type expected outside the operation changes this. With `a` of type `i32`, for example, `a * (1 + 2)` and `-a * (1 + 2)` are both computed in `i32`. Only when both operands are made of literals do they use the outer numeric context, and the default type without one. Conditions and shift counts inside are typed on their own, and evaluation still runs from left to right.
 
 **Special semantics**:
 - `i64 / 0` → throws `XR_ERR_DIV_BY_ZERO` (E0420) at runtime.

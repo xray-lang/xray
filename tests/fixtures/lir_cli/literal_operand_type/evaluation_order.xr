@@ -1,0 +1,11 @@
+// Conditions and shift counts among literals run before the operand on the right.
+fn id<T>(x: T) -> T { return x }
+fn test(name: string, value: bool) -> bool { print(name); return value }
+fn count(name: string, value: i64) -> i64 { print(name); return value }
+fn right() -> i32 { print("right"); return 3 }
+for (a in [true, false]) {
+    for (b in [true, false]) {
+        print((test("a", a) ? (test("b", b) ? 10 : 1 << count("s", 3)) + (test("c", !b) ? 1 : 2) : 7 << count("t", 1)) *
+            id(right()))
+    }
+}

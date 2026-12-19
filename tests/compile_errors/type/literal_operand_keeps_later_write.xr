@@ -1,0 +1,10 @@
+// The right operand clears `n` after the condition among the literals ran.
+fn clear(n: ref i32?) -> i32 { n = null; return 2 }
+fn f(v: i32?) {
+    var n = v
+    if (n != null) {
+        const z = (n > 3 ? 3 : 5) * -clear(ref n)
+        print(z, n + 1)
+    }
+}
+f(5)

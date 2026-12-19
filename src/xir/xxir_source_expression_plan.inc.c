@@ -47,14 +47,15 @@ static bool source_plan_binary_recipe(SourceContext *ctx,SourceExpressionPlan *p
 /* Whether a type is known only once the expression is checked. An expression
  * of literals alone is not such a case: an expected type settles it. */
 static bool source_plan_awaits_check(const SourceExpressionPlan *plan) {
-    if (plan->type_ready || plan->integer.present || plan->decimal.node) return false;
+    if (plan->type_ready || source_literal_operand(plan->syntax,0)) return false;
     AstNodeType type=plan->syntax->type;
     if (!plan->left) return true;
-    if (type==AST_GROUPING || type==AST_BINARY_LSHIFT || type==AST_BINARY_RSHIFT) return source_plan_awaits_check(plan->left);
+    if (type==AST_GROUPING) return source_plan_awaits_check(plan->left);
     if (!plan->right || (type!=AST_TERNARY && (type<AST_BINARY_ADD || type>AST_BINARY_GE))) return true;
     return source_plan_awaits_check(plan->left) || source_plan_awaits_check(plan->right);
 }
 static bool source_plan_binary_prepare(SourceContext *ctx,SourceExpressionPlan *plan,SourceExpectedType hint,bool defaults) {
+    if (plan->state==SOURCE_TERM_GROUND) return true;
     if (plan->syntax->type==AST_TERNARY && plan->left && plan->right) {
         if (plan->conditional) return true;
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
@@ -66,6 +67,14 @@ static bool source_plan_binary_prepare(SourceContext *ctx,SourceExpressionPlan *
         return source_plan_conditional_recipe(ctx,plan,hint);
     }
     if (plan->syntax->type==AST_GROUPING && plan->left) {
+        if (!source_plan_binary_prepare(ctx,plan->left,hint,defaults) ||
+            !source_plan_numeric_prepare(ctx,plan->left,hint,defaults)) return false;
+        if (plan->left->type_ready) {plan->type_ready=true;plan->ground_type=plan->left->ground_type;}
+        return true;
+    }
+    if ((plan->syntax->type==AST_UNARY_NEG || plan->syntax->type==AST_UNARY_BNOT) && plan->left) {
+        if (hint.present && !(plan->syntax->type==AST_UNARY_NEG ? xr_xir_type_is_number(hint.type) :
+            xr_xir_type_is_integer(hint.type))) hint=(SourceExpectedType){0};
         if (!source_plan_binary_prepare(ctx,plan->left,hint,defaults) ||
             !source_plan_numeric_prepare(ctx,plan->left,hint,defaults)) return false;
         if (plan->left->type_ready) {plan->type_ready=true;plan->ground_type=plan->left->ground_type;}
@@ -84,10 +93,11 @@ static bool source_plan_binary_prepare(SourceContext *ctx,SourceExpressionPlan *
     if (defaults && !hint.present && !left->type_ready && !right->type_ready && left_literal!=right_literal)
         return true;
     bool shift=plan->syntax->type==AST_BINARY_LSHIFT || plan->syntax->type==AST_BINARY_RSHIFT;
-    if (!shift && left_literal!=right_literal) {
-        /* A literal takes the type of the other operand and waits for it here.
+    bool literals=source_literal_operand(left->syntax,0);
+    if (!shift && literals!=source_literal_operand(right->syntax,0)) {
+        /* Literals take the type of the other operand and wait for it here.
          * The expected type would widen the operation itself, not its result. */
-        SourceExpressionPlan *typed=left_literal ? right : left;
+        SourceExpressionPlan *typed=literals ? right : left;
         if (source_plan_awaits_check(typed)) return source_plan_binary_prepare(ctx,typed,hint,defaults);
     }
     SourceExpectedType left_hint=hint,right_hint=hint;
@@ -100,6 +110,8 @@ static bool source_plan_binary_prepare(SourceContext *ctx,SourceExpressionPlan *
     if (!source_plan_binary_prepare(ctx,left,left_hint,defaults) ||
         !source_plan_numeric_prepare(ctx,left,left_hint,defaults)) return false;
     if (left->type_ready && !shift) right_hint=(SourceExpectedType){true,left->ground_type, false, false};
+    /* The value alone gives a shift its type, whatever the count turns out to be. */
+    if (left->type_ready && shift) {plan->type_ready=true;plan->ground_type=left->ground_type;}
     if (!source_plan_binary_prepare(ctx,right,right_hint,defaults) ||
         !source_plan_numeric_prepare(ctx,right,right_hint,defaults)) return false;
     if (!left->type_ready || !right->type_ready) return true;
@@ -192,6 +204,15 @@ static SourceExpressionPlan *source_plan_collect_structural(SourceContext *ctx,S
         }
         break;
     }
+    case AST_UNARY_NEG:case AST_UNARY_BNOT:
+        /* Only an operand of literals can still take a type from outside. */
+        if (plan->integer.present || plan->decimal.node || !source_literal_operand(node,0)) break;
+        if (ctx->depth>=128) {source_fail(ctx,node,XR_XIR_BUDGET,"expression collection depth exhausted");return NULL;}
+        ctx->active_expression=plan;++ctx->depth;
+        plan->left=source_plan_collect(ctx,node->as.unary.operand,(SourceExpectedType){0});
+        --ctx->depth;ctx->active_expression=parent;
+        if (!plan->left) return NULL;
+        break;
     case AST_IS_EXPR: {
         /* `is` observes its scrutinee as a plain value; it never stores it. */
         if (ctx->depth>=128) {source_fail(ctx,node,XR_XIR_BUDGET,"expression collection depth exhausted");return NULL;}

@@ -18,5 +18,15 @@
     "exit": 0,
     "stdout": "0 0 -2147483648 8\n",
     "stderr": ""
+  },
+  "literal_expression": {
+    "exit": 0,
+    "stdout": "-1705032704 -1705032704 1705032704 -1705032704 884901888\n1705032704 1705032704 1705032704\n1705032704 1705032704\n1410065408 1410065408\n-7.5 -8.75 21 true -3 -3.0\n",
+    "stderr": ""
+  },
+  "evaluation_order": {
+    "exit": 0,
+    "stdout": "a\nb\nc\nright\n36\na\nb\ns\nc\nright\n27\na\nt\nright\n42\na\nt\nright\n42\n",
+    "stderr": ""
   }
 }
