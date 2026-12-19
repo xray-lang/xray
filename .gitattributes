@@ -28,6 +28,26 @@ tests/benchmarks/target-machine/source_run/helper.edited.txt text eol=lf
 bench/array-access/* text eol=lf
 bench/managed-value-layout/* text eol=lf
 
+# Dynamic output rules apply only to the exact reviewed source bytes.
+bench/native/coro/call_abi/product_fib.xr text eol=lf
+bench/native/coro/call_abi/product_rare.xr text eol=lf
+bench/native/coro/call_abi/product_stored.xr text eol=lf
+bench/native/coro/scheduler_baseline/product_alloc.xr text eol=lf
+bench/native/coro/scheduler_baseline/product_compute.xr text eol=lf
+bench/native/coro/scheduler_baseline/product_sleep.xr text eol=lf
+tests/aot/filetests/cgen/parallel_plan_for_each_state_intrinsic.xr text eol=lf
+tests/aot/filetests/cgen/parallel_plan_reduce_state_intrinsic.xr text eol=lf
+tests/aot/filetests/link/runtime_time_symbol.xr text eol=lf
+tests/compile_errors/stdlib/parallel_callback_dynamic_function_value_rejected.xr text eol=lf
+tests/compile_errors/stdlib/parallel_reference_body_hard_fail.xr text eol=lf
+tests/fixtures/canonical_run/time_now.xr text eol=lf
+tests/fixtures/lir_cli/host_environment/temp_root.xr text eol=lf
+tests/fixtures/lir_cli/target_platform/loadavg.xr text eol=lf
+tests/fixtures/lir_cli/target_platform/self_pid.xr text eol=lf
+tests/fixtures/lir_cli/target_platform/system_scalar.xr text eol=lf
+tests/fixtures/xir_time/clocks.xr text eol=lf
+tests/unicode/17.0.0/rune_iterator_baseline.xr text eol=lf
+
 # CMake rewrites this tracked version header with the same bytes on every host.
 include/xray_version.h text eol=lf
 include/xray_version.h.in text eol=lf
