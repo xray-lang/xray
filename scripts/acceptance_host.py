@@ -33,7 +33,7 @@ def snapshot(key: str) -> dict:
     result = {"observer_pid": os.getpid()}
     try:
         if key == _SYSTEM and sys.platform == "linux":
-            fields = Path("/proc/meminfo").read_text("ascii").splitlines()
+            fields = Path("/proc/meminfo").read_text(encoding="ascii").splitlines()
             total, = (line.split() for line in fields if line.startswith("MemTotal:"))
             if total[2:] != ["kB"]:
                 return {}

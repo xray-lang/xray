@@ -7,7 +7,7 @@ from pathlib import Path
 import sys
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -180,7 +180,7 @@ class HostOutputs(unittest.TestCase):
 
     def test_snapshot_captures_only_the_relevant_independent_values(self):
         with (patch.object(sys, "platform", "linux"), patch.object(os, "getpid", return_value=101),
-              patch.object(Path, "read_text", return_value="MemTotal: 256 kB\nMemFree: 64 kB\n"),
+              patch.object(Path, "read_text", autospec=True, return_value="MemTotal: 256 kB\nMemFree: 64 kB\n") as read,
               patch.object(host.time, "CLOCK_BOOTTIME", 7, create=True),
               patch.object(host.time, "clock_gettime_ns", return_value=100_999_999_999, create=True),
               patch.object(os, "getloadavg", return_value=(0.25, 1.0, 1.25), create=True),
@@ -188,8 +188,11 @@ class HostOutputs(unittest.TestCase):
               patch.dict(os.environ, {"UNRELATED": "unused"}, clear=True)):
             for key in OUTPUTS:
                 self.assertEqual(host.snapshot(key), observation(key)["before"])
-            with patch.object(Path, "read_text", side_effect=OSError("unavailable")):
-                self.assertFalse(host.snapshot(SYSTEM))
+            self.assertEqual(read.call_args_list, [call(Path("/proc/meminfo"), encoding="ascii")])
+            for error in (OSError("unavailable"), UnicodeDecodeError("ascii", b"\xff", 0, 1, "invalid byte")):
+                with self.subTest(error=error):
+                    read.side_effect = error
+                    self.assertFalse(host.snapshot(SYSTEM))
 
 
 if __name__ == "__main__":
