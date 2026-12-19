@@ -389,7 +389,9 @@ static bool native_link(NativeCommand *command, const XtcHostToolchainView *host
         okay = native_arg(command, host->libraries[i]);
 #if XR_OS_WINDOWS
 #if XRT_NATIVE_ASAN
-    if (okay) okay = native_arg(command, XRT_BUILD_ASAN_WINDOWS_IMPORT) &&
+    /* MSVC objects request /InferAsanLibs for their own CRT. Only clang-cl
+     * needs its dynamic runtime and thunk passed to the linker here. */
+    if (okay && host->msvc.clang) okay = native_arg(command, XRT_BUILD_ASAN_WINDOWS_IMPORT) &&
         native_arg(command, "/INCLUDE:__asan_seh_interceptor") &&
         native_join(command, "/WHOLEARCHIVE:", XRT_BUILD_ASAN_WINDOWS_THUNK);
 #elif XRT_NATIVE_UBSAN
