@@ -255,6 +255,10 @@ static void parked_sleep_outcomes(Clock *clock, XrtScheduler *scheduler) {
      * cache and billing credit. */
     size_t charged = armed.bytes - xrt_sched_meta_held(scheduler) - (before.bytes - cached);
     CHECK(charged > 0 && charged <= 256 && armed.blocks - before.blocks <= 1);
+#if defined(XR_BUILD_ASAN)
+    /* The parked sleep must own an individual block visible to ASan. */
+    CHECK(armed.blocks == before.blocks + 1);
+#endif
     CHECK(xrt_sched_has_runnable(scheduler));
     /* The clock callback can inspect the still-pending timer without taking
      * the idle lock recursively from the entry's quiescence check. */
