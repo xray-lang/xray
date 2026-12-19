@@ -1,0 +1,8 @@
+fn divide(value: i64) {
+    print(10 / value)
+}
+
+@test
+fn test_divide() {
+    assertPanics(() => divide(0))
+}

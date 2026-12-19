@@ -1,0 +1,10 @@
+enum E { Bad }
+
+fn fail() throws(E) {
+    throw E.Bad
+}
+
+@test
+fn test_fail() {
+    assertThrows(fail)
+}

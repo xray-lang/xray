@@ -1,0 +1,2 @@
+--> 7:5
+assertPanics does not exist; a test expects a panic with @test(panics: "E0430")

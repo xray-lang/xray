@@ -3077,6 +3077,18 @@ static bool source_module_union_storage(SourceContext *ctx, AstNode *node, XrXir
     return source_fail(ctx,node,XR_XIR_BAD_TYPE,
         "E0352: module-level union storage requires its first Class member; bind other members inside a function");
 }
+/* The test assertions that earlier releases spelled differently name their
+ * replacement when nothing in scope declares the old spelling. */
+static const char *source_undeclared_name(SourceContext *ctx, AstNode *node) {
+    static const struct { const char *name, *message; } retired[] = {
+        {"assertEqual", "assertEqual does not exist; use expectEqual"},
+        {"assertThrows", "assertThrows does not exist; use expectThrows"},
+        {"assertPanics", "assertPanics does not exist; a test expects a panic with @test(panics: \"E0430\")"},
+    };
+    for (size_t i = 0; node->type == AST_VARIABLE && i < sizeof(retired) / sizeof(*retired); ++i)
+        if (source_text_same(ctx, node, node->as.variable.name, retired[i].name)) return retired[i].message;
+    return "name is not an initialized value";
+}
 static bool expression_structural_body(SourceContext *ctx, AstNode *node, SourceExpectedType context, SourceValue *value) {
     switch (node->type) {
     case AST_IS_EXPR: return source_is_expression(ctx,node,value);
@@ -3182,7 +3194,8 @@ static bool expression_structural_body(SourceContext *ctx, AstNode *node, Source
         if (symbol && (symbol->kind == SOURCE_FUNCTION || symbol->kind == SOURCE_IMPORT))
             return source_imported_value(ctx, node, symbol, symbol, context, value);
         if (!source_name_ready(symbol))
-            return source_fail(ctx, node, XR_XIR_BAD_VALUE, "name is not an initialized value");
+            return source_fail(ctx, node, XR_XIR_BAD_VALUE, symbol ? "name is not an initialized value" :
+                source_undeclared_name(ctx, node));
         if (!source_query_reference(ctx, node, symbol, symbol, XR_XIR_SOURCE_READ)) return false;
         if (symbol->kind == SOURCE_UNIT_LOCAL)return source_binding_read(ctx,symbol,value);
         if (symbol->kind == SOURCE_LOCAL && symbol->construction) {
