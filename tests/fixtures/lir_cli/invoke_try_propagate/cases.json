@@ -190,5 +190,8 @@
     "exit": 0,
     "stdout": "second\ntrue\n雪\ntrue\n绿\n",
     "stderr": ""
-  }
+  },
+  "closure_scopes": {"exit": 0, "stdout": "plain 0 3\nowned 0 2\nrebind 0 18\nplain 1 4\nowned 1 3\nrebind 1 18\nplain 2 5\nowned 2 bad\nrebind 2 18\nplain 3 bad\nowned 3 5\nrebind 3 18\nplain 4 7\nowned 4 6\nrebind 4 failed 3\nplain 5 8\nowned 5 failed 5\nrebind 5 failed 2\nplain 6 9\nowned 6 failed 6\nrebind 6 failed 1\nplain 7 failed 7\nowned 7 failed 7\nrebind 7 failed 0\nplain 8 failed 8\nowned 8 failed 8\nrebind 8 failed 0\n", "stderr": ""},
+  "owner_locals": {"exit": 0, "stdout": "0 0 3\n1 0 4\n2 0 0\n3 0 4\n4 0 1\n5 0 stop 12\ncaught 0 5\n0 1 3\n1 1 4\n2 1 1\n3 1 4\n4 1 stop 11\n5 1 stop 13\ncaught 1 6\n0 2 stop 1\n1 2 4\n2 2 stop 5\n3 2 3\n4 2 stop 9\n5 2 stop 14\ncaught 2 7\n0 3 stop 1\n1 3 stop 3\n2 3 stop 5\n3 3 stop 8\n4 3 stop 9\n5 3 stop 15\ncaught 3 30\n0 4 stop 1\n1 4 stop 3\n2 4 stop 5\n3 4 stop 7\n4 4 stop 9\n5 4 16\ncaught 4 31\n0 5 stop 1\n1 5 stop 3\n2 5 stop 5\n3 5 stop 7\n4 5 stop 9\n5 5 16\ncaught 5 32\n", "stderr": ""},
+  "handle_locals": {"exit": 0, "stdout": "0 0 4\n1 0 2\n2 0 text 3\nchannel 0 0\n0 1 4\n1 1 2\n2 1 3\nchannel 1 1\n0 2 4\n1 2 stop 2\n2 2 stop 2\nsecond\n0 3 stop 1\n1 3 stop 1\n2 3 stop 1\nfirst\n0 4 stop 1\n1 4 stop 1\n2 4 stop 1\nfirst\n", "stderr": ""}
 }

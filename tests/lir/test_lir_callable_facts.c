@@ -532,11 +532,70 @@ static void facts_slice_finish_failures(void) {
         fail_at = SIZE_MAX; xr_lir_module_destroy(fixture.module); CHECK(!facts_live && !live_bytes);
     }
 }
+/* A block argument belongs to the shortest-lived scope that owns a value its
+ * edges pass, not to the scope its block enters with. */
+static void facts_block_arguments(void) {
+    enum { ARGUMENT_BOUND, ARGUMENT_LOOP, ARGUMENT_TEMPORARY, ARGUMENT_MIXED, ARGUMENT_SCENARIOS };
+    for (unsigned scenario = 0; scenario < ARGUMENT_SCENARIOS; ++scenario) {
+        FactsFixture f = facts_fixture(1);
+        XrLirFunction function = facts_function(f.module, &(XrLirFunctionSpec){.name="arguments", .name_length=9,
+            .result=XR_LIR_I64});
+        XrLirBlock entry = facts_block(f.module, function), other = {0}, next = {0}, done = {0};
+        XrLirValue outer = facts_emit(f.module, entry, (XrLirInstruction){.op=XR_LIR_FUNCTION_SCOPE_ENTER,
+            .type=XR_LIR_FUNCTION_SCOPE});
+        XrLirValue seed = facts_emit(f.module, entry, (XrLirInstruction){.op=XR_LIR_CONST, .type=XR_LIR_I64, .bits=41});
+        XrLirInstruction reference = {.op=XR_LIR_FUNCTION_REF, .type=f.strong, .callee=f.leaf,
+            .operands=&seed, .operand_count=1, .bits=XR_LIR_CLOSURE_OWNED};
+        XrLirValue value = facts_emit(f.module, entry, reference);
+        XrLirValue bound = facts_alias(f.module, entry, f.strong, outer, value, 1);
+        XrLirValue inner = facts_emit(f.module, entry, (XrLirInstruction){.op=XR_LIR_FUNCTION_SCOPE_ENTER,
+            .type=XR_LIR_FUNCTION_SCOPE, .operands=&outer, .operand_count=1});
+        XrLirValue temporary = facts_emit(f.module, entry, reference), argument = {0}, chosen = {0};
+        XrLirValue condition = facts_emit(f.module, entry, (XrLirInstruction){.op=XR_LIR_CONST, .type=XR_LIR_I1, .bits=1});
+        OK(xr_lir_add_block(f.module, function, NULL, 0, &other));
+        OK(xr_lir_add_block(f.module, function, &f.strong, 1, &next));
+        OK(xr_lir_add_block(f.module, function, NULL, 0, &done));
+        OK(xr_lir_block_parameter(f.module, next, 0, &argument));
+        chosen = scenario == ARGUMENT_TEMPORARY ? temporary : bound;
+        XrLirInstruction split = {.op=XR_LIR_CONDBR, .type=XR_LIR_UNIT, .operands=&condition, .operand_count=1,
+            .edge_count=2, .edges={{.target=other}, {.target=next, .arguments=&chosen, .argument_count=1}}};
+        OK(xr_lir_set_terminator(f.module, entry, &split));
+        XrLirInstruction join = {.op=XR_LIR_BR, .type=XR_LIR_UNIT, .edge_count=1,
+            .edges={{.target=next, .arguments=scenario == ARGUMENT_MIXED ? &temporary : &bound, .argument_count=1}}};
+        OK(xr_lir_set_terminator(f.module, other, &join));
+        if (scenario == ARGUMENT_LOOP) {
+            XrLirInstruction loop = {.op=XR_LIR_CONDBR, .type=XR_LIR_UNIT, .operands=&condition, .operand_count=1,
+                .edge_count=2, .edges={{.target=next, .arguments=&argument, .argument_count=1}, {.target=done}}};
+            OK(xr_lir_set_terminator(f.module, next, &loop));
+        } else {
+            XrLirInstruction leave = {.op=XR_LIR_BR, .type=XR_LIR_UNIT, .edge_count=1, .edges={{.target=done}}};
+            OK(xr_lir_set_terminator(f.module, next, &leave));
+        }
+        XrLirInstruction leave = {.op=XR_LIR_FUNCTION_SCOPE_LEAVE, .type=XR_LIR_UNIT, .operands=&inner, .operand_count=1};
+        OK(xr_lir_emit_effect(f.module, done, &leave));
+        XrLirValue operands[] = {argument, seed};
+        XrLirValue result = facts_emit(f.module, done, (XrLirInstruction){.op=XR_LIR_CALL_INDIRECT, .type=XR_LIR_I64,
+            .operands=operands, .operand_count=2});
+        leave.operands = &outer; OK(xr_lir_emit_effect(f.module, done, &leave));
+        facts_return(f.module, done, result);
+        XrLirDiagnostic diagnostic;
+        XrLirStatus status = xr_lir_module_finish(f.module, &diagnostic);
+        if (scenario == ARGUMENT_BOUND || scenario == ARGUMENT_LOOP) {
+            OK(status);
+            XrLirCallableFunctionFacts facts = {0};
+            OK(xr_lir_callable_facts_function(f.module->callable_facts, function.id, &facts));
+            CHECK(facts.values[bound.id].owner_scope == outer.id && facts.values[argument.id].owner_scope == outer.id &&
+                facts.values[temporary.id].owner_scope == inner.id);
+        } else CHECK(status == XR_LIR_VERIFY_ERROR && strstr(diagnostic.message, "function scope parent"));
+        xr_lir_module_destroy(f.module); CHECK(!facts_live && !live_bytes);
+    }
+}
+
 int main(void) {
     facts_callback_receiving_failures();
     facts_slice_receiving(); facts_slice_finish_failures();
     facts_scalar_empty(); facts_construction_reentry(); facts_seed_origins();
-    facts_copy_failures(); facts_finish_failures(); facts_rejected_pending();
+    facts_copy_failures(); facts_finish_failures(); facts_rejected_pending(); facts_block_arguments();
     puts("constructor callable facts, owned copies and failure cleanup passed");
     return 0;
 }

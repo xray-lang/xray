@@ -1,0 +1,40 @@
+enum E { Bad, Text { s: string } }
+fn check(a: bool, k: i64) throws(E) { if (!a) { throw E.Text { s: "failed ${k}" } } }
+fn make(k: i64, s: string) -> fn(i64) -> i64 {
+    return fn(a) -> i64 { return a + k + len(s) }
+}
+fn plain(n: i64) throws(E) -> i64 {
+    var f = (a: i64) => a + 3
+    check(f(n) < 10, n)
+    if (n == 3) { throw E.Bad }
+    return f(n)
+}
+fn owned(n: i64) throws(E) -> i64 {
+    var f = make(n, "ab")
+    check(f(1) < 10, n)
+    {
+        var g = make(n + 1, "abc")
+        check(g(1) < 10, n)
+        if (n == 2) { throw E.Bad }
+    }
+    check(f(2) < 10, n)
+    return f(0)
+}
+fn rebind(n: i64) throws(E) -> i64 {
+        var total = 0
+    for (var i = 0; i < 4; i++) {
+        var f = make(i, "y${i}")
+        check(f(n) < 9, i)
+        total = total + f(1)
+        check(total < 100, i)
+    }
+    return total
+}
+for (var n = 0; n < 9; n++) {
+    try { print("plain", n, plain(n)) }
+    catch (e: E) { match (e) { E.Bad => print("plain", n, "bad"), E.Text { s } => print("plain", n, s) } }
+    try { print("owned", n, owned(n)) }
+    catch (e: E) { match (e) { E.Bad => print("owned", n, "bad"), E.Text { s } => print("owned", n, s) } }
+    try { print("rebind", n, rebind(n)) }
+    catch (e: E) { match (e) { E.Bad => print("rebind", n, "bad"), E.Text { s } => print("rebind", n, s) } }
+}

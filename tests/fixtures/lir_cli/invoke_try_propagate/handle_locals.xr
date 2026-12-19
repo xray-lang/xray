@@ -1,0 +1,58 @@
+enum Failure { Stop { code: i64 }, Text { s: string } }
+class Item {
+    value: i64
+    init(value: i64) { this.value = value }
+}
+fn check(ok: bool, code: i64) throws(Failure) {
+    if (ok) { return }
+    if (code == 3) { throw Failure.Text { s: "text ${code}" } }
+    throw Failure.Stop { code: code }
+}
+fn sets(n: i64) throws(Failure) -> i64 {
+    var s = Set([1, 2, 3])
+    check(len(s) > n, 1)
+    s.add(n + 10)
+    check(s.contains(n + 10), 2)
+    return len(s)
+}
+fn maps(n: i64) throws(Failure) -> i64 {
+    var m: Map<string, i64> = {"a": 1}
+    check(n < 3, 1)
+    m["b${n}"] = 4
+    check(len(m) > n, 2)
+    return len(m)
+}
+enum Limit { First, Second }
+fn limit(ok: bool, first: bool) throws(Limit) {
+    if (!ok) { throw first ? Limit.First : Limit.Second }
+}
+fn channels(n: i64) throws(Limit) -> i64 {
+    var (tx, rx) = Channel<i64>(capacity: 4)
+    tx.send(n)
+    limit(n < 3, true)
+    tx.send(n + 1)
+    limit(n < 2, false)
+    return match (rx.tryRecv()) { Recv.Value { value: v } => v, _ => -1 }
+}
+fn object(n: i64) throws(Failure) -> i64 {
+    var item = Item(n)
+    var maybe: Item? = null
+    check(n < 3, 1)
+    maybe = item
+    check(n < 2, 2)
+    item = Item(n + 1)
+    check(item.value > 1, 3)
+    return item.value + (maybe?.value ?? 0)
+}
+fn run(kind: i64, n: i64) throws(Failure) -> i64 {
+    if (kind == 0) { return sets(n) }
+    if (kind == 1) { return maps(n) }
+    return object(n)
+}
+for (var n = 0; n < 5; n++) {
+    for (var kind = 0; kind < 3; kind++) {
+        try { print(kind, n, run(kind, n)) }
+        catch (e: Failure) { match (e) { Failure.Stop { code } => print(kind, n, "stop", code), Failure.Text { s } => print(kind, n, s) } }
+    }    try { print("channel", n, channels(n)) }
+    catch (e: Limit) { match (e) { Limit.First => print("first"), Limit.Second => print("second") } }
+}

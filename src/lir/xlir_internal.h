@@ -701,11 +701,7 @@ static inline uint32_t xr_lir_invoke_handler(const XrLirFunctionData *f, uint32_
 }
 static inline bool xr_lir_invoke_landing_cell(const XrLirModule *m, const XrLirValueData *value) {
     return value->type == XR_LIR_MAP_JSON_CELL || xr_lir_local_map_binding_payload(m, value->type) ||
-        (value->type == XR_LIR_ARRAY_CELL && (xr_lir_json_scalar_type(m, value->array_element) ||
-            xr_lir_inline_array_aggregate_element(m, value->array_element) ||
-            (xr_lir_inline_array_ordinal(m, value->array_element) &&
-                (xr_lir_array_collection_element(m, value->array_element) ||
-                    xr_lir_nullable_array_row(m, value->array_element)))));
+        value->type == XR_LIR_ARRAY_CELL;
 }
 
 /* Only anonymous single-payload ordinals can use the checked union ABI. */
@@ -869,8 +865,7 @@ static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType
 /* Direct continuations can also move a local endpoint, immutable
  * Rune cursor or single-text enum. This does not widen the call ABI. */
 static inline bool xr_lir_invoke_forward_owner_type(const XrLirModule *m, XrLirOp invoke, XrLirType type) {
-    return xr_lir_invoke_edge_owner_type(m, type) || (invoke == XR_LIR_INVOKE &&
-        (type == XR_LIR_ITERATOR_RUNE || xr_lir_channel_endpoint(type) || xr_lir_invoke_text_enum(m, type, false)));
+    return xr_lir_invoke_edge_owner_type(m, type) || (invoke == XR_LIR_INVOKE && xr_lir_block_owner_type(m, type));
 }
 /* Cold backend collection immediately follows successful verification of this
  * exact unchanged finished module. Public plan_create still revalidates all IR.

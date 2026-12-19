@@ -26,7 +26,10 @@ fn test_a_snapshot_reports_a_live_domain() {
 @test
 fn test_scalar_readings_agree_with_the_snapshot() {
     // Separate reads of a live domain, so they may drift; what must hold is
-    // that they report the same domain rather than unrelated host state.
+    // that they report the same domain rather than unrelated host state. The
+    // snapshot itself may retire after its last use, so one value stays live.
+    var held: Array<i64> = [1, 2]
+    held.push(3)
     var before = runtime.liveBytes()
     var i = runtime.info()
     var after = runtime.liveBytes()
@@ -34,6 +37,7 @@ fn test_scalar_readings_agree_with_the_snapshot() {
     expect(i.liveBytes <= after * 2 + 4096)
     expect(runtime.liveObjects() > 0)
     expect(runtime.finalizerCount() >= 0)
+    expectEqual(held[2], 3)
 }
 
 @test

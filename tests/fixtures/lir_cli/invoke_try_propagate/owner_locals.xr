@@ -1,0 +1,101 @@
+enum Failure { Stop { code: i64 } }
+enum Color { Red, Green, Blue }
+enum Node { Null, Text { s: string }, List { items: Array<Node> } }
+class Item {
+    value: i64
+    init(value: i64) { this.value = value }
+}
+struct Pair {
+    name: string
+    items: Array<string>
+    init(name: string, items: Array<string>) { this.name = name; this.items = items }
+}
+
+fn check(ok: bool, code: i64) throws(Failure) {
+    if (!ok) { throw Failure.Stop { code: code } }
+}
+fn items(node: Node) -> i64 {
+    return match (node) {
+        Node.Null => 0,
+        Node.Text { s } => len(s),
+        Node.List { items } => len(items)
+    }
+}
+fn colors(n: i64) throws(Failure) -> i64 {
+    var all = [Color.Red, Color.Green]
+    check(len(all) > n, 1)
+    all.push(Color.Blue)
+    check(len(all) > n, 2)
+    return len(all)
+}
+fn classes(n: i64) throws(Failure) -> i64 {
+    var all: Array<Item> = [Item(3), Item(4)]
+    check(all[0].value > n, 3)
+    all.push(Item(5))
+    check(all[2].value > n, 4)
+    return all[1].value
+}
+fn nested(n: i64) throws(Failure) -> i64 {
+    var rows: Array<Array<i64>> = [[1, 2], [3]]
+    check(len(rows[0]) > n, 5)
+    rows.push([n, n, n])
+    check(len(rows[2]) > n, 6)
+    return rows[2][0]
+}
+fn boxed(n: i64) throws(Failure) -> i64 {
+    var node = Node.Text { s: "four" }
+    check(items(node) > n, 7)
+    if (n > 1) {
+        node = Node.List { items: [Node.Null, node, Node.Text { s: "x${n}" }] }
+        check(items(node) > n, 8)
+    }
+    return items(node)
+}
+fn records(n: i64) throws(Failure) -> i64 {
+    var pairs: Array<Pair> = [Pair("a", ["b", "c${n}"])]
+    check(len(pairs[0].items) > n, 9)
+    var node: Node? = null
+    check(node == null, 10)
+    node = Node.List { items: [Node.Null] }
+    check(n < 1, 11)
+    return len(pairs)
+}
+fn loops(n: i64) throws(Failure) -> i64 {
+    var total = 0
+    for (var i = 0; i < 4; i++) {
+        var all = [Color.Red]
+        var node = Node.Text { s: "n${i}" }
+        check(i < n, 12 + i)
+        all.push(Color.Green)
+        total = total + len(all) + items(node)
+        check(total < 100, 20)
+    }
+    return total
+}
+fn caught(n: i64) -> i64 {
+    var all: Array<Item> = [Item(n)]
+    var node = Node.Text { s: "node${n}" }
+    var result = 0
+    try {
+        check(all[0].value < 3, 21)
+        result = items(node)
+    } catch (e: Failure) {
+        match (e) { Failure.Stop { code } => result = code + items(node) + len(all) }
+    }
+    return result + all[0].value
+}
+fn run(kind: i64, n: i64) throws(Failure) -> i64 {
+    if (kind == 0) { return colors(n) }
+    if (kind == 1) { return classes(n) }
+    if (kind == 2) { return nested(n) }
+    if (kind == 3) { return boxed(n) }
+    if (kind == 4) { return records(n) }
+    return loops(n)
+}
+for (var n = 0; n < 6; n++) {
+    for (var kind = 0; kind < 6; kind++) {
+        try { print(kind, n, run(kind, n)) }
+        catch (e: Failure) { match (e) { Failure.Stop { code } => print(kind, n, "stop", code) } }
+    }
+    print("caught", n, caught(n))
+}

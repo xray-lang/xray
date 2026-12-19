@@ -31,7 +31,9 @@ static bool rbc_task_state(uint8_t state) { return state == RBC_TASK_OWNED || st
  * each held word requires its element width. Any other write ends it. */
 static bool rbc_held_state(uint8_t state) { return state == RBC_HELD_WIDE || state == RBC_HELD_BYTE; }
 typedef struct RbcSpillState { uint32_t origin; uint8_t state; } RbcSpillState;
-typedef struct RbcValueEdgeState { RbcSpillState value; uint32_t scope; bool worker_function; } RbcValueEdgeState;
+/* For a function value, scope is its storage class and lexical the scope that
+ * owns it. An edge passes both to the argument it fills. */
+typedef struct RbcValueEdgeState { RbcSpillState value; uint32_t scope, lexical; bool worker_function; } RbcValueEdgeState;
 typedef enum RbcScopePipeFailure {
     RBC_SCOPE_PIPE_CLEAR, RBC_SCOPE_PIPE_PROCESS, RBC_SCOPE_PIPE_CAPTURED,
     RBC_SCOPE_PIPE_FIRST_CLOSED, RBC_SCOPE_PIPE_BOTH_CLOSED

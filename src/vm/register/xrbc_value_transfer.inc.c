@@ -34,7 +34,7 @@ static bool rbc_value_flow_read(RbcStringAdmission *state, const XrRbcValueCode 
         if (!live.storage || !rbc_scope_contains(rbc_function_scopes(state->module,state->function),
                 live.scope,rbc_scope_current(state))) return false;
         *output=(RbcValueEdgeState){.value={rbc_value_signature(state->module,code,value),RBC_FUNCTION},
-            .scope=live.storage, .worker_function=live.worker_function};
+            .scope=live.storage, .lexical=live.scope, .worker_function=live.worker_function};
         return true;
     }
     const XrLirHomeBinding *binding=rbc_value_binding(code,value);
@@ -932,8 +932,12 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         if (access.count>state->value_edge_capacity || (access.count && !state->value_edges)) return false;
         for (uint32_t p=0;p<access.count;++p)
             if (!rbc_value_flow_read(state,code,code->arguments[access.first+(size_t)p*2],&state->value_edges[p])) return false;
-        for (uint32_t p=0;p<access.count;++p)
-            if (!rbc_value_flow_write(state,code,code->arguments[access.first+(size_t)p*2+1],state->value_edges[p])) return false;
+        for (uint32_t p=0;p<access.count;++p) {
+            uint32_t formal=code->arguments[access.first+(size_t)p*2+1];
+            if (!rbc_value_flow_write(state,code,formal,state->value_edges[p])) return false;
+            if (rbc_value_function(state->module,code,formal,false))
+                rbc_function_liveness(state)[formal].scope=state->value_edges[p].lexical;
+        }
         return true;
     case XR_RBC_VALUE_RECORD_NEW: case XR_RBC_VALUE_CLASS_NEW:
         for (uint32_t p=0;p<access.count;++p)

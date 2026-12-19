@@ -78,9 +78,10 @@ static bool lower_lexical_storage(LowerFunction *f) {
     return true;
 }
 
-/* This error edge keeps the same lexical scope until its dedicated panic
- * exits the activation. The existing panic path retires all active owners. */
-static bool lower_lexical_invoke_panic(const XrXirFunction *body, const XirLexicalEvent *event) {
+/* This error edge keeps the same lexical scope until its dedicated exit
+ * leaves the activation. A panic ends the process; a rethrow retires every
+ * active scope as its own block returns the error. */
+static bool lower_lexical_invoke_exit(const XrXirFunction *body, const XirLexicalEvent *event) {
     if (event->position != XIR_LEXICAL_ERROR_EDGE || event->kind != XIR_LEXICAL_THROW ||
         event->ordinal != 1 || event->scope != event->target || event->frontier || event->target_frontier)
         return false;
@@ -88,9 +89,18 @@ static bool lower_lexical_invoke_panic(const XrXirFunction *body, const XirLexic
     if ((invoke->op != XR_XIR_INVOKE && invoke->op != XR_XIR_INVOKE_INDIRECT) || invoke->targets[1] >= body->block_count) return false;
     const XrXirBlock *failure = &body->blocks[invoke->targets[1]];
     if (failure->count != 2 || failure->frontier) return false;
-    const XrXirInstruction *error = &body->instructions[failure->first], *panic = error + 1;
+    const XrXirInstruction *error = &body->instructions[failure->first], *exit = error + 1;
     return error->op == XR_XIR_INVOKE_ERROR && error->immediate == event->instruction &&
-        panic->op == XR_XIR_PANIC_ERROR && panic->args[0] == body->parameter_count + failure->first;
+        (exit->op == XR_XIR_PANIC_ERROR || exit->op == XR_XIR_THROW) &&
+        exit->args[0] == body->parameter_count + failure->first;
+}
+
+/* A throw that no handler in this body receives returns its error to the
+ * caller, so it leaves every scope the way a return does. */
+static bool lower_lexical_throw_exit(const XrXirFunction *body, const XirLexicalEvent *event) {
+    return event->position == XIR_LEXICAL_ERROR_EDGE && event->kind == XIR_LEXICAL_THROW &&
+        event->target == UINT32_MAX && !event->frontier && !event->target_frontier &&
+        body->instructions[event->instruction].op == XR_XIR_THROW;
 }
 static bool lower_lexical_index(LowerFunction *f) {
     LowerLexical *lexical = &f->lexical;
@@ -104,7 +114,11 @@ static bool lower_lexical_index(LowerFunction *f) {
         if (event->position == XIR_LEXICAL_BLOCK_ENTRY) head = &lexical->entries[event->block];
         else if (event->position == XIR_LEXICAL_BEFORE) head = &lexical->before[event->instruction];
         else if (event->position == XIR_LEXICAL_AFTER) head = &lexical->after[event->instruction];
-        else if (lower_lexical_invoke_panic(f->source, event)) continue;
+        else if (lower_lexical_invoke_exit(f->source, event)) continue;
+        else if (lower_lexical_throw_exit(f->source, event)) {
+            lexical->term_target[event->block] = 0;
+            continue;
+        }
         else return lower_unsupported(f->owner, "owned function extent on an unsupported outcome");
         lexical->next[n - 1] = *head;
         *head = n - 1;

@@ -51,6 +51,40 @@ static uint32_t lir_scope_frame_floor(const XrLirModule *m, const XrLirFunctionD
     }
     return UINT32_MAX;
 }
+/* A block argument lives as long as the shortest-lived value its edges pass.
+ * Every such owner encloses the target block, so the owners form one chain.
+ * Starting at the widest scope, each round only narrows an argument, until
+ * the edges agree. A value the terminator itself delivers belongs to the
+ * scope the block enters with. */
+static bool lir_scope_argument_owners(const XrLirModule *m, const XrLirFunctionData *f, const LirGraph *graph,
+    const uint32_t *parents, const uint32_t *incoming, uint32_t *owners) {
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (uint32_t order = 0; order < graph->count; ++order) {
+            const XrLirInstructionView *term = lir_terminator(f, graph->order[order]);
+            for (uint32_t e = 0; e < term->edge_count; ++e) {
+                const XrLirEdgeView *edge = &term->edges[e];
+                const XrLirBlockData *target = &f->blocks[edge->target - 1];
+                uint32_t offset = xr_lir_edge_parameter_offset(term, e);
+                for (uint32_t p = 0; p < target->parameter_count; ++p) {
+                    uint32_t formal = target->parameters[p];
+                    if (!lir_scope_callable(m, f->values[formal - 1].type)) continue;
+                    uint32_t owner = incoming[edge->target - 1];
+                    if (p >= offset) {
+                        uint32_t value = edge->arguments[p - offset];
+                        if (!lir_scope_contains(parents, f->value_count, owners[value], owner)) return false;
+                        owner = owners[value];
+                    }
+                    if (lir_scope_contains(parents, f->value_count, owner, owners[formal])) continue;
+                    if (!lir_scope_contains(parents, f->value_count, owners[formal], owner)) return false;
+                    owners[formal] = owner;
+                    changed = true;
+                }
+            }
+        }
+    }
+    return true;
+}
 static int lir_scope_binding_compare(const void *left, const void *right) {
     const uint32_t *a = left, *b = right;
     if (a[0] != b[0]) return a[0] < b[0] ? -1 : 1;
@@ -70,7 +104,7 @@ static XrLirStatus lir_callable_scopes(const XrLirModule *m, const XrLirFunction
     uint32_t *floors = facts ? bindings + (size_t)values * 2 : NULL;
     size_t binding_count = 0;
     parents[0] = 0;
-    bool captured_cells = false;
+    bool captured_cells = false, arguments = false;
     for (uint32_t v = 0; v < f->value_count && !captured_cells; ++v) {
         captured_cells = xr_lir_cell_value_type(m,f->values[v].type,NULL);
     }
@@ -93,7 +127,10 @@ static XrLirStatus lir_callable_scopes(const XrLirModule *m, const XrLirFunction
         incoming[b] = current;
         for (uint32_t p = 0; p < block->parameter_count; ++p) {
             uint32_t value = block->parameters[p];
-            if (lir_scope_callable(m, f->values[value - 1].type)) owners[value] = current;
+            if (lir_scope_callable(m, f->values[value - 1].type)) {
+                owners[value] = 0;
+                arguments = true;
+            }
         }
         for (uint32_t n = 0; n < block->instruction_count; ++n) {
             const XrLirInstructionView *v = &block->instructions[n].view;
@@ -111,21 +148,14 @@ static XrLirStatus lir_callable_scopes(const XrLirModule *m, const XrLirFunction
                 bindings[binding_count * 2] = v->operands[0];
                 bindings[binding_count++ * 2 + 1] = (uint32_t)v->bits;
             }
-            if ((v->op == XR_LIR_FUNCTION_BIND || v->op == XR_LIR_FUNCTION_SCOPE_LEAVE) && v->result) {
-                XrLirCallableType signature;
-                if (xr_lir_callable_type_view(m, v->type, &signature) == XR_LIR_OK) {
-                    uint32_t receiving = v->op == XR_LIR_FUNCTION_BIND ? v->operands[0] : current;
-                    uint32_t floor = captured_cells ? lir_scope_frame_floor(m, f, parents, owners, v->operands[1]) : 0;
-                    if (captured_cells && !lir_scope_contains(parents, f->value_count, floor, receiving)) goto invalid;
-                    if (floors) floors[v->result] = floor;
-                }
-            }
             if (v->result && lir_scope_callable(m, v->type))
                 owners[v->result] = v->op == XR_LIR_FUNCTION_BIND ? v->operands[0] : current;
-            if ((v->op == XR_LIR_RET || v->op == XR_LIR_FAIL_RETURN) && current) goto invalid;
+            if ((v->op == XR_LIR_RET || v->op == XR_LIR_RETURN_ERROR || v->op == XR_LIR_FAIL_RETURN) && current)
+                goto invalid;
         }
         outgoing[b] = current;
     }
+    if (arguments && !lir_scope_argument_owners(m, f, graph, parents, incoming, owners)) goto invalid;
     qsort(bindings, binding_count, sizeof(*bindings) * 2, lir_scope_binding_compare);
     for (size_t n = 1; n < binding_count; ++n)
         if (!lir_scope_binding_compare(bindings + (n - 1) * 2, bindings + n * 2)) goto invalid;
@@ -147,6 +177,15 @@ static XrLirStatus lir_callable_scopes(const XrLirModule *m, const XrLirFunction
             }
             if (v->op == XR_LIR_FUNCTION_SCOPE_ENTER) current = v->result;
             if (v->op == XR_LIR_FUNCTION_SCOPE_LEAVE) current = parents[current];
+            if ((v->op == XR_LIR_FUNCTION_BIND || v->op == XR_LIR_FUNCTION_SCOPE_LEAVE) && v->result) {
+                XrLirCallableType signature;
+                if (xr_lir_callable_type_view(m, v->type, &signature) == XR_LIR_OK) {
+                    uint32_t receiving = v->op == XR_LIR_FUNCTION_BIND ? v->operands[0] : current;
+                    uint32_t floor = captured_cells ? lir_scope_frame_floor(m, f, parents, owners, v->operands[1]) : 0;
+                    if (captured_cells && !lir_scope_contains(parents, f->value_count, floor, receiving)) goto invalid;
+                    if (floors) floors[v->result] = floor;
+                }
+            }
             for (uint32_t e = 0; e < v->edge_count; ++e) {
                 const XrLirEdgeView *edge = &v->edges[e];
                 if (current != incoming[edge->target - 1]) goto invalid;
