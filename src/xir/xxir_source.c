@@ -10,6 +10,7 @@
  *   Source names are resolved before lowering and never rediscovered at runtime.
  */
 #include "xxir_source.h"
+#include "xxir_test_failure.h"
 #include "xxir_json_codec_selection.h"
 #include "xxir_display.h"
 #include "xxir_format.h"
@@ -3694,7 +3695,7 @@ static bool declare_function(SourceContext *ctx, AstNode *node, uint32_t index) 
     if (!source_type(ctx, decl->return_type, &function->result) ||
         !source_error_clause_type(ctx, node, &decl->throws_clause, &function->error_type)) return false;
     if (identity.test_role) {
-        const SourceName *failure=source_prelude_name(ctx,"TestFailure");
+        const SourceName *failure=source_prelude_name(ctx,XIR_TEST_FAILURE_NAME);
         if (!failure || failure->kind!=SOURCE_NOMINAL || !xr_xir_type_is_enum(&ctx->types,failure->type))
             return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"test role requires the prelude TestFailure enum");
         XrXirCallableParameter members[]={{.type=function->error_type},{.type=failure->type}};

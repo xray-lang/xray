@@ -11,7 +11,7 @@
  *   parameters, and each original edge receives its own ordered arguments.
  */
 #include "xlir_lower.h"
-#include "../xir/xxir_prelude_identity.h"
+#include "../xir/xxir_test_failure.h"
 #include "xlir_builder.h"
 #include "xlir_internal.h"
 #include "xlir_scope_plan.h"
@@ -9715,21 +9715,8 @@ typedef enum LowerRootKind {
     LOWER_ROOT_STDLIB_EXPORT
 } LowerRootKind;
 
-static bool lower_test_failure(const Lower *c, XrXirType error) {
-    const XrXirTypes *types = c->source->types;
-    const XrXirTypeNode *type = xr_xir_type_node(types, error);
-    if (!type || type->kind != XR_XIR_TYPE_NOMINAL || type->nominal.argument_count ||
-        !types->nominals || type->nominal.declaration >= types->nominals->count) return false;
-    const XrXirNominalDeclaration *item = &types->nominals->declarations[type->nominal.declaration];
-    return item->kind == XR_XIR_NOMINAL_ENUM && item->exported &&
-        item->module.length == sizeof(XIR_PRELUDE_CANONICAL) - 1 &&
-        !memcmp(item->module.bytes, XIR_PRELUDE_CANONICAL, item->module.length) &&
-        item->name.length == sizeof("TestFailure") - 1 &&
-        !memcmp(item->name.bytes, "TestFailure", item->name.length);
-}
-
 static bool lower_test_session_error(const Lower *c, XrXirType error) {
-    if (lower_test_failure(c, error)) return true;
+    if (xir_test_failure_type(c->source->types, error)) return true;
     const XrXirTypeNode *bound = xr_xir_type_node(c->source->types, error);
     if (!bound || bound->kind != XR_XIR_TYPE_UNION || !bound->parameters || bound->parameter_count < 2)
         return false;
@@ -9737,7 +9724,7 @@ static bool lower_test_session_error(const Lower *c, XrXirType error) {
     for (uint32_t i = 0; i < bound->parameter_count; ++i) {
         XrXirType member = bound->parameters[i].type;
         if (!lower_is_reportable_error_enum(c, member)) return false;
-        test_failure |= lower_test_failure(c, member);
+        test_failure |= xir_test_failure_type(c->source->types, member);
     }
     return test_failure;
 }
@@ -9782,11 +9769,12 @@ static bool lower_test_role(Lower *c, uint32_t function, XrXirTestRole role, boo
             xr_xir_compile_specialization_control(c->request->closed, function, &control) != XR_XIR_OK ||
             (control.suspend != XR_XIR_EFFECT_NONE &&
                 (control.suspend != XR_XIR_EFFECT_MAY || !lower_test_timer(c, test))) ||
-            !lower_test_failure(c, test->error_type))
+            !xir_test_failure_type(c->source->types, test->error_type))
             return lower_unsupported(c, "test deadline requires a synchronous action throwing only TestFailure");
     }
     if (test->parameter_count || test->result != XR_XIR_UNIT || !test->block_count ||
-        !(session ? lower_test_session_error(c, test->error_type) : lower_test_failure(c, test->error_type)))
+        !(session ? lower_test_session_error(c, test->error_type) :
+            xir_test_failure_type(c->source->types, test->error_type)))
         return lower_unsupported(c, "test-role startup signature or typed errors");
     return true;
 }

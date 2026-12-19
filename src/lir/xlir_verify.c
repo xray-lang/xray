@@ -18,6 +18,7 @@
 #include "xlir_ownership.h"
 #include "xlir_cell.h"
 #include "../xir/xxir_prelude_identity.h"
+#include "../xir/xxir_test_failure.h"
 #include "../xir/xxir_task_result.h"
 #include "../base/xchecks.h"
 #include "shared/xr_atomic_order.h"
@@ -63,10 +64,27 @@ XR_FUNC XrLirType xr_lir_internal_task_error_projection(const XrLirModule *m, co
 
 static bool lir_test_failure(const XrLirModule *m, XrLirType type) {
     XrLirRecordIdentity id;
-    return xr_lir_error_sum_identity(m, type, &id) && id.exported && !id.argument_count &&
-        id.module_length == sizeof(XIR_PRELUDE_CANONICAL) - 1 &&
-        !memcmp(id.module, XIR_PRELUDE_CANONICAL, id.module_length) &&
-        id.name_length == sizeof("TestFailure") - 1 && !memcmp(id.name, "TestFailure", id.name_length);
+    const XrLirRecordField *fields;
+    const XrLirSumVariant *variants;
+    uint32_t field_count, variant_count;
+    if (!xr_lir_error_sum_identity(m, type, &id) ||
+        !xr_lir_sum_variants(m, type, &fields, &field_count, &variants, &variant_count) ||
+        variant_count != 1 || !variants || field_count != XIR_TEST_FAILURE_FIELDS || !fields) return false;
+    /* Project the stored payload into the same declaration checked at prelude admission. */
+    XrXirNominalField payload[XIR_TEST_FAILURE_FIELDS];
+    for (uint32_t i = 0; i < field_count; ++i) {
+        if (fields[i].array_element || (fields[i].type != XR_LIR_STRING && fields[i].type != XR_LIR_I64))
+            return false;
+        payload[i] = (XrXirNominalField){.name={fields[i].name, fields[i].name_length},
+            .flags=fields[i].flags, .type=fields[i].type == XR_LIR_STRING ? XR_XIR_STRING : XR_XIR_I64};
+    }
+    XrXirNominalVariant variant = {.name={variants->name, variants->name_length},
+        .field_begin=variants->field_begin, .field_count=variants->field_count};
+    return xir_test_failure_declaration(&(XrXirNominalDeclaration){
+        .module={id.module, id.module_length}, .name={id.name, id.name_length},
+        .kind=XR_XIR_NOMINAL_ENUM, .exported=id.exported, .parameter_count=id.argument_count,
+        .flags=id.flags, .native={.native_id=id.native_id}, .variants=&variant, .variant_count=variant_count,
+        .fields=payload, .field_count=field_count});
 }
 
 XR_FUNC bool xr_lir_prelude_timeout(const XrLirModule *m, XrLirType type) {

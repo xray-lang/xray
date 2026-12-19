@@ -328,7 +328,7 @@ static bool source_core_install(SourceContext *ctx, const SourceContext *core,
     SourceCoreMap map={.literal=literal};
     if (!module->types || module->types->count!=SOURCE_CORE_TYPES || !ctx->prelude_module)
         return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"assertion call requires the prelude");
-    const SourceName *failure=find_name(ctx,ctx->names[ctx->prelude_module-1],"TestFailure");
+    const SourceName *failure=find_name(ctx,ctx->names[ctx->prelude_module-1],XIR_TEST_FAILURE_NAME);
     if (!failure || failure->kind!=SOURCE_NOMINAL || !xr_xir_type_is_enum(&ctx->types,failure->type))
         return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"assertion prelude lacks TestFailure");
     for (uint32_t t=0;t<SOURCE_CORE_TYPES;++t) {

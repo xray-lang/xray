@@ -14,6 +14,7 @@
 #include "xxir_implementation.h"
 #include "xxir_stringable_internal.h"
 #include "xxir_task_local_type.h"
+#include "xxir_test_failure.h"
 static XrXirStatus library_prelude_literal(
     XrXirLiteral actual,const char *expected,bool *equal) {
     size_t length=0;
@@ -595,16 +596,8 @@ static XrXirStatus library_prelude_module(
         const XirPreludeEnum *expected=&xir_prelude_source.enums[match];
         if (record->parameter_count!=expected->parameter_count || record->field_count!=expected->field_count)
             return XR_XIR_BAD_STRUCTURE;
-        if (!strcmp(expected->name, "TestFailure")) {
-            const char *names[]={"message","line","column"};
-            if (record->field_count!=3 || !record->fields) return XR_XIR_BAD_STRUCTURE;
-            for (uint32_t f=0;f<3;++f) {
-                bool equal=false;
-                status=library_prelude_literal(record->fields[f].name,names[f],&equal);
-                if (status!=XR_XIR_OK) return status;
-                if (!equal || record->fields[f].flags || record->fields[f].type!=(f?XR_XIR_I64:XR_XIR_STRING))
-                    return XR_XIR_BAD_STRUCTURE;
-            }
+        if (!strcmp(expected->name, XIR_TEST_FAILURE_NAME)) {
+            if (!xir_test_failure_declaration(record)) return XR_XIR_BAD_STRUCTURE;
         } else if (expected->field_count && expected->native_id!=XR_NATIVE_DECLARATION_TASK_RESULT) {
             bool field_name=false;
             status=library_prelude_literal(record->fields[0].name,"value",&field_name);

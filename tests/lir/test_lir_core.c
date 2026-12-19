@@ -8,6 +8,7 @@
  */
 #include "lir_test_programs.h"
 #include "lir/xlir_internal.h"
+#include "xir/xxir_prelude_identity.h"
 #include "lir/xlir_verify.h"
 #include "lir/xlir_rebuild.h"
 #include "lir/xlir_inline.h"
@@ -21,6 +22,60 @@
 #include "../vm/vm_death.h"
 #include "lir_slice_callable_fixture.h"
 #include "lir_slice_callback_loan_fixture.h"
+
+/* Build each error through the type interner. The type must be valid as an
+ * ordinary error even when it cannot authorize a test call from startup. */
+static void test_startup_error_contract(void) {
+    enum { CANONICAL, OTHER_VARIANT, OTHER_FIELD, OTHER_TYPE, OTHER_MODULE, MODES };
+    for (unsigned mode = CANONICAL; mode < MODES; ++mode) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        const char *module = mode == OTHER_MODULE ? "fixture" : XIR_PRELUDE_CANONICAL;
+        XrLirRecordIdentity identity = {.module=module, .module_length=(uint32_t)strlen(module),
+            .name="TestFailure", .name_length=11, .exported=1};
+        XrLirSumVariant variant = {.name=mode == OTHER_VARIANT ? "Passed" : "Failed",
+            .name_length=6, .field_count=3};
+        XrLirRecordField fields[] = {
+            {.name="message", .name_length=7, .type=XR_LIR_STRING},
+            {.name=mode == OTHER_FIELD ? "file" : "line", .name_length=4, .type=XR_LIR_I64},
+            {.name="column", .name_length=6, .type=mode == OTHER_TYPE ? XR_LIR_U64 : XR_LIR_I64}
+        };
+        XrLirType error = 0;
+        OK(xr_lir_error_sum_type(m, &identity, fields, 3, &variant, 1, &error));
+        XrLirFunction action = {0};
+        OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="action", .name_length=6,
+            .result=XR_LIR_UNIT, .error=error}, &action));
+        OK(xr_lir_define_function(m, action));
+        XrLirBlock body = test_block(m, action, NULL, 0);
+        OK(xr_lir_set_entry(m, action, body));
+        test_return(m, body, (XrLirValue){0});
+        OK(xr_lir_verify(m, NULL));
+        XrLirFunction root = test_function(m, "root", NULL, 0, XR_LIR_UNIT);
+        OK(xr_lir_set_startup_entry(m, root, 1));
+        XrLirBlock entry = test_block(m, root, NULL, 0);
+        XrLirBlock normal = test_block(m, root, NULL, 0), failed = test_block(m, root, &error, 1);
+        OK(xr_lir_set_entry(m, root, entry));
+        XrLirStatus status = xr_lir_set_terminator(m, entry, &(XrLirInstruction){
+            .op=XR_LIR_INVOKE, .type=XR_LIR_UNIT, .callee=action,
+            .edges={{.target=normal}, {.target=failed}}, .edge_count=2});
+        if (mode == CANONICAL) {
+            OK(status);
+            test_return(m, normal, (XrLirValue){0});
+            XrLirValue received = {0};
+            XrLirLiteral metadata = {0};
+            OK(xr_lir_block_parameter(m, failed, 0, &received));
+            OK(xr_lir_error_literal(m, error, &metadata));
+            OK(xr_lir_set_terminator(m, failed, &(XrLirInstruction){.op=XR_LIR_UNCAUGHT_ERROR,
+                .type=XR_LIR_UNIT, .operands=&received, .operand_count=1, .bits=metadata.id}));
+            OK(xr_lir_module_finish(m, NULL));
+        } else {
+            if (status != XR_LIR_VERIFY_ERROR) fprintf(stderr, "test startup accepted %s.%s (%u)\n",
+                identity.name, variant.name, mode);
+            CHECK(status == XR_LIR_VERIFY_ERROR);
+        }
+        xr_lir_module_destroy(m);
+    }
+}
 
 static XrLirType try_error_type(XrLirModule *m,const char *name) {
     XrLirRecordIdentity identity={.module="fixture",.module_length=7,.name=name,.name_length=(uint32_t)strlen(name)};
@@ -3794,6 +3849,7 @@ int main(int argc, char **argv) {
     scalar_union_invoke_shape();
     sum_payload_ownership();
     sum_field_take();
+    test_startup_error_contract();
     discarded_managed_error_is_released_once();
     error_union_widening();
     cleanup_requires_a_registered_exit();
