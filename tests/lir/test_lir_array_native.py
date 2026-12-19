@@ -244,6 +244,14 @@ def forward_observer(args, generated, client, binary, command, work, run):
     return record
 
 
+def check_case_output(name, answer, result):
+    panic = isinstance(answer, bytes)
+    expected_stdout = b'' if panic else (str(answer) + os.linesep).encode()
+    expected_stderr = answer if panic else b''
+    if (result.stdout, result.stderr) != (expected_stdout, expected_stderr):
+        raise AssertionError((name, result.stdout, result.stderr, expected_stdout, expected_stderr))
+
+
 def run_case(args, name, answer, work, run):
     generated, client = work / (name + '.c'), work / (name + '-client.c')
     binary = work / (name + ('.exe' if os.name == 'nt' else ''))
@@ -293,23 +301,8 @@ def run_case(args, name, answer, work, run):
             debug = '-gline-tables-only' if args.line_tables_only else '-g'
             command.append(debug)
     run(command, work)
-    result = run([binary], work, 1 if answer is None else 0)
-    if answer is None:
-        if name.startswith('map-literal-'):
-            sites = (b'entries at 3:12 and 5:16' if name == 'map-literal-unknown-duplicate' else
-                     'entries at map-\u00e9.xr:3:12 and map-\u00e9.xr:5:16'.encode())
-            assert not result.stdout and b'E0434' in result.stderr and sites in result.stderr, (
-                name, result.stdout, result.stderr)
-            return {'stdout': result.stdout.decode(), 'exit': result.returncode,
-                    'stderr': result.stderr.decode(),
-                    'sourceSHA256': hashlib.sha256(generated.read_bytes()).hexdigest()}
-        # A typed panic names its code; it carries no source position.
-        position = (b'[Uncaught Panic] E0422:' if name.startswith('repeat-negative') else
-                    b'[Uncaught Panic] E0505: module value read before its initializer ran\n')
-        assert not result.stdout and position in result.stderr, (name, result.stdout, result.stderr)
-    else:
-        expected_stdout = (str(answer) + os.linesep).encode()
-        assert result.stdout == expected_stdout and not result.stderr, (name, result.stdout, result.stderr)
+    result = run([binary], work, 1 if isinstance(answer, bytes) else 0)
+    check_case_output(name, answer, result)
     record = {'stdout': result.stdout.decode(), 'exit': result.returncode,
               'stderr': result.stderr.decode(),
               'sourceSHA256': hashlib.sha256(generated.read_bytes()).hexdigest()}
@@ -344,6 +337,12 @@ def main():
               file=sys.stderr, flush=True)
     args.work.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix='array-native-', dir=args.work))
+    range_panic = b'[Uncaught Panic] E0422: numeric conversion is out of range\n'
+    uninitialized = b'[Uncaught Panic] E0505: module value read before its initializer ran\n'
+    duplicate = (b'[Uncaught Panic] E0434: duplicate key "x" in Map literal '
+                 b'(entries at map-\xc3\xa9.xr:3:12 and map-\xc3\xa9.xr:5:16)\n')
+    unknown_duplicate = (b'[Uncaught Panic] E0434: duplicate key "x" in Map literal '
+                         b'(entries at 3:12 and 5:16)\n')
     expected = {'nullable-array-u8': 231, 'nullable-array-i64': -91,
                 'scalar-edge-swap': 2011, 'scalar-edge-mixed': 2011, 'scalar-edge-pod': 2018,
                 'scalar-edge-swap-bound': 2011, 'scalar-edge-mixed-bound': 2011,
@@ -364,22 +363,23 @@ def main():
                 'slice-state-mutable-i64': 25, 'slice-state-mutable-u8': 25,
                 'slice-state-initializing-const-i64': 25, 'slice-state-initializing-const-u8': 25,
                 'slice-state-initializing-mutable-i64': 25, 'slice-state-initializing-mutable-u8': 25,
-                'slice-state-unready-const-i64': None, 'slice-state-unready-const-u8': None,
-                'slice-state-unready-mutable-i64': None, 'slice-state-unready-mutable-u8': None,
+                'slice-state-unready-const-i64': uninitialized, 'slice-state-unready-const-u8': uninitialized,
+                'slice-state-unready-mutable-i64': uninitialized, 'slice-state-unready-mutable-u8': uninitialized,
                 'map-formal-new': 1, 'map-formal-closure': 1, 'map-formal-write': 1, 'map-formal-ref': 1,
                 'map-formal-state': 1, 'map-formal-construct': 1, 'map-formal-initialize': 1,
                 'map-literal-explicit': 42, 'map-literal-spread': 42, 'map-literal-spread-wins': 42,
                 'map-literal-empty': 0,
-                'map-literal-duplicate': None, 'map-literal-unknown-duplicate': None,
+                'map-literal-duplicate': duplicate, 'map-literal-unknown-duplicate': unknown_duplicate,
                 'callable-nonentry-frame': 42, 'callable-loop-before-frame': 42,
                 'cell-i64-frame': 42, 'cell-i64-owned': 42, 'cell-map-frame': 42, 'cell-map-owned': 42,
                 'callable-weaken': 42, 'i64': 1202, 'string': 511, 'large': 1500, 'state-i64': 1202,
                 'state-string': 511, 'state-layout': 9, 'return-i64': 13, 'return-string': 7,
                 'array-spills': 44850, 'array-spills-string': 1500,
                 'phi-i64': 1202, 'phi-string': 511,
-                'state-uninitialized-read': None, 'state-uninitialized-write': None, 'state-uninitialized-ref-write': None,
+                'state-uninitialized-read': uninitialized, 'state-uninitialized-write': uninitialized,
+                'state-uninitialized-ref-write': uninitialized,
                 'repeat-i64': 19, 'repeat-string': 10, 'repeat-empty-i64': 0, 'repeat-empty-string': 0,
-                'repeat-negative-i64': None, 'repeat-negative-string': None,
+                'repeat-negative-i64': range_panic, 'repeat-negative-string': range_panic,
                 'u8': 264, 'u64': 8, 'phi-u8': 262, 'phi-u64': 6, 'state-u8': 264, 'state-u64': 8,
                 'return-u8': 258, 'return-u64': 2, 'unsigned-spills-u8': 33586, 'unsigned-spills-u64': -45150}
     record = {'compiler': str(args.compiler), 'cases': {}, 'libraries': {
