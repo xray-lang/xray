@@ -37,7 +37,7 @@ REFUSALS = {
     },
 }
 REFUSAL_TESTS = {key.split("/", 1)[0] for key in REFUSALS}
-TASK_FILE = "tasks/339-direct-cutover-to-target-architecture-cn.md"
+TASK_FILE = "tasks/387-target-architecture-refactor-master-plan-cn.md"
 
 
 def junit(results):
@@ -159,7 +159,7 @@ class QueueTests(unittest.TestCase):
         self.l0.write_text("fixture L0 passed\n", encoding="utf-8")
         self.docs = self.root / "docs"
         (self.docs / "tasks").mkdir(parents=True)
-        (self.docs / TASK_FILE).write_text("fixture Task339", encoding="utf-8")
+        (self.docs / TASK_FILE).write_text("fixture architecture plan", encoding="utf-8")
 
     def tearDown(self):
         for child in self.children:
@@ -198,7 +198,8 @@ class QueueTests(unittest.TestCase):
         evidence = self.root / (path.stem + "-evidence")
         evidence.mkdir(exist_ok=True)
         api = {}
-        run = {"id": 100, "run_attempt": 1, "head_sha": sha, "status": "completed", "conclusion": "success",
+        run = {"id": 100, "run_attempt": 1, "event": "push", "head_sha": sha,
+               "status": "completed", "conclusion": "success",
                "repository": {"id": 20, "full_name": merge_slice.CI_REPO},
                "head_repository": {"full_name": merge_slice.CI_REPO},
                "path": ".github/workflows/native-host-portability.yml"}
@@ -230,7 +231,8 @@ class QueueTests(unittest.TestCase):
             else:
                 kind = "Windows" if host == "windows-2022" else "Unix"
                 self.current_gate(package, host, sha, "Release")
-                steps = [f"Configure {kind} Ninja Release", f"Build {kind} all without exclusions",
+                builder = {"windows-2022": "Windows", "macos-latest": "macOS"}.get(host, "Unix")
+                steps = [f"Configure {builder} Ninja Release", f"Build {builder} all without exclusions",
                          f"Independently rebuild {kind} CLI", f"Verify {kind} current gates"]
             api[f"/artifacts/{artifact_id}"] = {
                 "id": artifact_id, "name": artifact_name + "-" + sha, "expired": False,
@@ -239,11 +241,17 @@ class QueueTests(unittest.TestCase):
                 "workflow_run": {"id": 100, "head_sha": sha, "repository_id": 20, "head_repository_id": 20},
             }
             artifacts.append(api[f"/artifacts/{artifact_id}"])
+            checkout = [{"name": "Run actions/checkout@v4", "status": "completed", "conclusion": "success"}]
+            if host in merge_slice.HOST_JOBS:
+                checkout.extend([{"name": "Run actions/checkout@v4", "status": "completed", "conclusion": "skipped"},
+                                 {"name": "Preserve byte-exact checkout settings", "status": "completed",
+                                  "conclusion": "skipped"}])
             jobs.append({"name": name, "run_id": 100, "run_attempt": 1, "head_sha": sha,
                          "run_url": merge_slice.CI_API + "/runs/100", "status": "completed", "conclusion": "success",
-                         "steps": [{"name": step, "status": "completed", "conclusion": "success",
-                                    "started_at": "2026-11-20T01:00:00Z", "completed_at": "2026-11-20T01:00:02Z"}
-                                   for step in ["Run actions/checkout@v4", *steps, merge_slice.UPLOAD_STEP]]})
+                         "steps": checkout + [
+                             {"name": step, "status": "completed", "conclusion": "success",
+                              "started_at": "2026-11-20T01:00:00Z", "completed_at": "2026-11-20T01:00:02Z"}
+                             for step in [*steps, merge_slice.UPLOAD_STEP]]})
             gates[host] = {"id": artifact_id, "zip": str(package)}
         api[endpoint + "/jobs?per_page=100"] = {"jobs": jobs}
         api["/runs/100/artifacts?per_page=100&page=1"] = {"total_count": len(artifacts), "artifacts": artifacts}
@@ -402,6 +410,75 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(log["gates"]["L1"], "PASS")
         self.assertEqual(log["gates"]["ubsan18"], "PASS")
         self.assertEqual(len(self.logs()), 1)
+
+    def test_old_plan_alone_is_not_the_current_docs_checkout(self):
+        branch = self.branch("core/old-plan", {"example": "yes"})
+        self.docs = self.root / "old-docs"
+        (self.docs / "tasks").mkdir(parents=True)
+        (self.docs / "tasks/339-direct-cutover-to-target-architecture-cn.md").write_text("old plan", encoding="utf-8")
+        self.assertEqual(self.start(branch).wait(timeout=60), 2)
+        self.assertEqual(self.logs(), [])
+        self.assertEqual(self.git("rev-parse", "main"), self.base)
+
+    def test_dispatch_can_select_either_host_checkout(self):
+        _, request, sha = self.branch("core/dispatch", {"example": "yes"})
+        fixture = request.with_suffix(".api").read_bytes()
+        ci = json.loads(request.read_bytes())["ci"]
+        for event, receipts, valid in (("workflow_dispatch", "none", True), ("workflow_dispatch", "all", True),
+                                       ("workflow_dispatch", "mixed", False), ("push", "all", False)):
+            with self.subTest(event=event, receipts=receipts):
+                api = json.loads(fixture)
+                api["/runs/100/attempts/1"]["event"] = event
+                for job in api["/runs/100/attempts/1/jobs?per_page=100"]["jobs"]:
+                    if receipts == "none" or job["name"] not in merge_slice.HOST_JOBS.values():
+                        continue
+                    default, exact, preserve = job["steps"][:3]
+                    default["conclusion"] = "skipped"
+                    exact["conclusion"] = preserve["conclusion"] = "success"
+                    if receipts == "mixed":
+                        break
+                with mock.patch.object(merge_slice, "official_json", side_effect=lambda endpoint, *_: api[endpoint]):
+                    if valid:
+                        covered = merge_slice.verify_ci(self.repo, sha, ci, self.root, {"gates": {}})
+                        self.assertEqual(covered, FIXTURE_TESTS | REFUSAL_TESTS)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "checkout"):
+                            merge_slice.verify_ci(self.repo, sha, ci, self.root, {"gates": {}})
+
+    def test_host_and_sanitizer_steps_are_exact(self):
+        _, request, sha = self.branch("core/steps", {"example": "yes"})
+        fixture = request.with_suffix(".api").read_bytes()
+        ci = json.loads(request.read_bytes())["ci"]
+        mac = merge_slice.HOST_JOBS["macos-latest"]
+        san = merge_slice.san_job(1)
+        checkout = "Run actions/checkout@v4"
+        preserve = "Preserve byte-exact checkout settings"
+        for host, label, outcomes in (
+                (mac, checkout, []), (mac, checkout, ["success"]), (mac, checkout, ["success", "success"]),
+                (mac, checkout, ["skipped", "skipped"]), (mac, checkout, ["success", "failure"]),
+                (mac, checkout, ["cancelled", "success"]), (mac, checkout, ["success", "skipped", "skipped"]),
+                (mac, checkout, ["success", "pending"]), (mac, preserve, []), (mac, preserve, ["success"]),
+                (san, checkout, []), (san, checkout, ["skipped"]), (san, checkout, ["skipped", "success"]),
+                (mac, "Configure macOS Ninja Release", []), (mac, "Build macOS all without exclusions", ["skipped"]),
+                (mac, "Independently rebuild Unix CLI", ["failure"]), (mac, "Verify Unix current gates", []),
+                (mac, merge_slice.UPLOAD_STEP, []), (mac, merge_slice.UPLOAD_STEP, ["success", "skipped"]),
+                (san, merge_slice.UPLOAD_STEP, ["failure"])):
+            with self.subTest(host=host, label=label, outcomes=outcomes):
+                api = json.loads(fixture)
+                jobs = api["/runs/100/attempts/1/jobs?per_page=100"]["jobs"]
+                affected = merge_slice.HOST_JOBS.values() if host == mac and label == checkout else [host]
+                for job in jobs:
+                    if job["name"] not in affected:
+                        continue
+                    steps = job["steps"]
+                    original = next(step for step in steps if step["name"] == label)
+                    steps[:] = [step for step in steps if step["name"] != label]
+                    for outcome in outcomes:
+                        steps.append(dict(original, status="pending" if outcome == "pending" else "completed",
+                                          conclusion="skipped" if outcome == "pending" else outcome))
+                with mock.patch.object(merge_slice, "official_json", side_effect=lambda endpoint, *_: api[endpoint]):
+                    with self.assertRaisesRegex(ValueError, "checkout|missing or failed CI step"):
+                        merge_slice.verify_ci(self.repo, sha, ci, self.root, {"gates": {}})
 
     def test_repository_copy_keeps_template_files_and_refs_independent(self):
         original = (self.template / "version.py").read_bytes()
