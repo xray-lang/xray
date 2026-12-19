@@ -177,7 +177,7 @@ def native_sanitizer_flags(args) -> tuple[list[str], list[str]]:
     if standalone != bool(args.ubsan_runtime):
         raise ValueError("only standalone Windows UBSan requires a separate runtime library")
     if windows:
-        flags = ["/fsanitize=address"] if args.asan else []
+        flags = ["/fsanitize=address", "/Z7"] if args.asan else []
         clang = "clang" in ntpath.basename(str(args.compiler)).lower()
         if args.ubsan and not clang:
             raise ValueError("Windows UBSan requires clang-cl")
@@ -196,8 +196,8 @@ def native_sanitizer_flags(args) -> tuple[list[str], list[str]]:
 def native_sanitizer_options(args) -> list[str]:
     """Finish a one-step compiler command with sanitizer and linker options."""
     options, runtime = native_sanitizer_flags(args)
-    if args.asan:
-        options.append("/Zi" if args.kind == CC_DRIVER_MSVC else "-g")
+    if args.asan and args.kind != CC_DRIVER_MSVC:
+        options.append("-g")
     if args.kind == CC_DRIVER_MSVC and (args.asan or runtime):
         options.extend(["/link", *runtime])
         if args.asan:
