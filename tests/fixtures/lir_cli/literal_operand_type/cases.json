@@ -33,5 +33,10 @@
     "exit": 0,
     "stdout": "a\nb\nc\nright\n36\na\nb\ns\nc\nright\n27\na\nt\nright\n42\na\nt\nright\n42\n",
     "stderr": ""
+  },
+  "fractional_literals": {
+    "exit": 0,
+    "stdout": "false false true true\n10.5 10.5 6.5 12.0 12.0 -7.5 8.0\n10.5 9 12\n7.0 2.5 true\n",
+    "stderr": ""
   }
 }

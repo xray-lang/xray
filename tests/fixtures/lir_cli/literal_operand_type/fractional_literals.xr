@@ -1,0 +1,17 @@
+// A fraction anywhere among the literals of an operation makes all of them
+// f64, on either side and at any depth. A shift count is a separate integer.
+print((1 + 2) < 2.5, 2.5 > (1 + 2), (1 + 2) == 3.0, (3.5 + 0.5) >= (1 + 2))
+const right = (1 + 2) * 3.5
+const left = 3.5 * (1 + 2)
+const chain = 1 + 2 + 3.5
+const both = (1 + 2) * (3.5 + 0.5)
+const mirrored = (3.5 + 0.5) * (1 + 2)
+const deep = -(1 + 2) * (4 - (1 + 0.5))
+const nested = 1 + 2 * 3.5
+print(right, left, chain, both, mirrored, deep, nested)
+const typed: f64 = (1 + 2) * 3.5
+const whole = (1 + 2) * 3
+const shifted = (1 + 2) << (1 + 1)
+print(typed, whole, shifted)
+fn f(x: f32, yes: bool) { print(x * (1 + 2.5), (yes ? 1 : 2) * 2.5, (1 + 2) * 0.5 < x) }
+f(2.0, true)

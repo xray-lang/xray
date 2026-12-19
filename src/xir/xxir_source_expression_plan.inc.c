@@ -54,6 +54,12 @@ static bool source_plan_awaits_check(const SourceExpressionPlan *plan) {
     if (!plan->right || (type!=AST_TERNARY && (type<AST_BINARY_ADD || type>AST_BINARY_GE))) return true;
     return source_plan_awaits_check(plan->left) || source_plan_awaits_check(plan->right);
 }
+static bool source_literal_has_decimal(const SourceExpressionPlan *plan) {
+    if (plan->decimal.node) return true;
+    if (!plan->left || !source_literal_operand(plan->syntax,0)) return false;
+    bool shift=plan->syntax->type==AST_BINARY_LSHIFT || plan->syntax->type==AST_BINARY_RSHIFT;
+    return source_literal_has_decimal(plan->left) || (!shift && plan->right && source_literal_has_decimal(plan->right));
+}
 static bool source_plan_binary_prepare(SourceContext *ctx,SourceExpressionPlan *plan,SourceExpectedType hint,bool defaults) {
     if (plan->state==SOURCE_TERM_GROUND) return true;
     if (plan->syntax->type==AST_TERNARY && plan->left && plan->right) {
@@ -90,10 +96,12 @@ static bool source_plan_binary_prepare(SourceContext *ctx,SourceExpressionPlan *
     if (plan->syntax->type>=AST_BINARY_EQ) hint=(SourceExpectedType){0};
     bool left_literal=left->integer.present || left->decimal.node;
     bool right_literal=right->integer.present || right->decimal.node;
-    if (defaults && !hint.present && !left->type_ready && !right->type_ready && left_literal!=right_literal)
-        return true;
     bool shift=plan->syntax->type==AST_BINARY_LSHIFT || plan->syntax->type==AST_BINARY_RSHIFT;
-    bool literals=source_literal_operand(left->syntax,0);
+    bool literals=source_literal_operand(left->syntax,0),other=source_literal_operand(right->syntax,0);
+    if (shift) {literals=left_literal;other=right_literal;}
+    if (defaults && !hint.present && !left->type_ready && !right->type_ready && literals!=other)
+        return true;
+    literals=source_literal_operand(left->syntax,0);
     if (!shift && literals!=source_literal_operand(right->syntax,0)) {
         /* Literals take the type of the other operand and wait for it here.
          * The expected type would widen the operation itself, not its result. */
@@ -105,7 +113,7 @@ static bool source_plan_binary_prepare(SourceContext *ctx,SourceExpressionPlan *
     if (shift) right_hint=(SourceExpectedType){0};
     else if (left->type_ready) right_hint=(SourceExpectedType){true,left->ground_type, false, false};
     if (right->type_ready && !shift) left_hint=(SourceExpectedType){true,right->ground_type, false, false};
-    if (!hint.present && !left->type_ready && !right->type_ready && (left->decimal.node || right->decimal.node))
+    if (!hint.present && !left->type_ready && !right->type_ready && (source_literal_has_decimal(left) || source_literal_has_decimal(right)))
         left_hint=right_hint=(SourceExpectedType){defaults,XR_XIR_F64, false, false};
     if (!source_plan_binary_prepare(ctx,left,left_hint,defaults) ||
         !source_plan_numeric_prepare(ctx,left,left_hint,defaults)) return false;
