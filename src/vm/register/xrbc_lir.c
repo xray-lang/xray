@@ -3657,7 +3657,7 @@ typedef struct RbcTestAction {
     const XrtTestRetirementHook *hook;
     const XrtHostExecutionControl *control;
     XrRbcTestActionStage stage;
-    const XrLirTestPlanRole *role;
+    const XrtTestActionReport *report;
 } RbcTestAction;
 
 static XrtExecutionStatus rbc_test_step(void *context, XrtModuleLayout *layout, XrtModuleState *state, bool initialize) {
@@ -3676,10 +3676,7 @@ static XrtExecutionStatus rbc_test_step(void *context, XrtModuleLayout *layout, 
     if (action->status != XR_RBC_OK) return XRT_EXECUTION_FAILURE;
     if (!initialize) action->stage = XR_RBC_TEST_ACTION_INVOKE;
     XrtTestActionOptions budget = {0};
-    if (!initialize && action->role) {
-        budget.name = action->role->name;
-        budget.name_length = action->role->name_length;
-    }
+    if (!initialize) budget.report = action->report;
     if (!initialize && session->deadline_milliseconds)
         budget.milliseconds = session->deadline_milliseconds[action->action];
     XrRbcOutcome *outcome = xr_rbc_execution_run_test_action(session->pending,
@@ -3698,11 +3695,11 @@ static XrtExecutionStatus rbc_test_step(void *context, XrtModuleLayout *layout, 
 
 static XrRbcStatus rbc_test_session_run(XrRbcTestSession *session, uint32_t action,
     const XrtTestRetirementHook *hook, const XrtHostExecutionControl *control,
-    const XrLirTestPlanRole *role, XrRbcOutcome **output, XrRbcTestActionStage *stage) {
+    const XrtTestActionReport *report, XrRbcOutcome **output, XrRbcTestActionStage *stage) {
     if (stage) *stage = XR_RBC_TEST_ACTION_REJECTED;
     if (!session || action >= session->count || !output || *output ||
         (control && !control->current)) return XR_RBC_INVALID;
-    RbcTestAction request = {session, XR_RBC_INVALID, action, output, hook, control, XR_RBC_TEST_ACTION_REJECTED, role};
+    RbcTestAction request = {session, XR_RBC_INVALID, action, output, hook, control, XR_RBC_TEST_ACTION_REJECTED, report};
     xrt_test_session_run(session->owner, rbc_test_step, &request);
     if (stage) *stage = request.stage;
     return request.status;
@@ -3718,8 +3715,8 @@ XR_FUNC XrRbcStatus xr_rbc_test_session_run_with_retirement_hook(XrRbcTestSessio
 }
 
 XR_FUNC XrRbcStatus xr_rbc_test_session_run_detailed(XrRbcTestSession *session, uint32_t action,
-    const XrLirTestPlanRole *role, XrRbcOutcome **output, XrRbcTestActionStage *stage) {
-    return rbc_test_session_run(session, action, NULL, NULL, role, output, stage);
+    const XrtTestActionReport *report, XrRbcOutcome **output, XrRbcTestActionStage *stage) {
+    return rbc_test_session_run(session, action, NULL, NULL, report, output, stage);
 }
 
 XR_FUNC XrRbcStatus xr_rbc_test_session_run_controlled(XrRbcTestSession *session, uint32_t action,

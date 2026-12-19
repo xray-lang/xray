@@ -104,7 +104,8 @@ int main(int argc, char **argv) {
     XrLirSourceFailure failure = {0};
     XrLirTestPlan *plan = NULL;
     XrLirSourceStatus compiled = automatic ? xr_lir_compile_test_plan_selected(&request,
-        frozen ? "test_with_timeout" : NULL, &plan, &failure) : xr_lir_compile_test_plan(&request, &plan, &failure);
+        (XrLirTestSelection){.substring=frozen ? "test_with_timeout" : NULL}, &plan, &failure) :
+        xr_lir_compile_test_plan(&request, &plan, &failure);
     if (suspending_root || declared) {
         CHECK(compiled == XR_LIR_SOURCE_LOWER_FAILED && !plan &&
             strstr(failure.lower.diagnostic.message, "test deadline requires a synchronous action throwing only TestFailure"));

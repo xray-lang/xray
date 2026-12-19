@@ -21,8 +21,6 @@
 /* Output a finished child can have left in its pipes. */
 #define TEST_PIPE_REMAINDER (1024u * 1024u)
 #define TEST_JOURNAL_LIMIT ((size_t)256u * 1024u * 1024u)
-/* The status of a process whose standard output failed. */
-#define TEST_OUTPUT_FAILED 74
 
 /* One file as its supervisor sees it. Output is the unfinished last line. */
 typedef struct TestFileRun {
@@ -44,11 +42,11 @@ typedef struct TestJobs {
 
 XR_FUNC int xr_cli_test_file(const char *path, const char *journal, const char *supervisor,
     const char *flags, const char *filter) {
-    TestOptions options = {.filter = filter, .quiet = strchr(flags, 'q') != NULL,
+    TestOptions options = {.filter = filter, .journal_path = journal, .quiet = strchr(flags, 'q') != NULL,
         .verbose = strchr(flags, 'v') != NULL, .fail_fast = strchr(flags, 'f') != NULL};
     TestReport report = {0};
     TestResults counts = {0};
-    FILE *stream = test_child_begin(supervisor) ? xr_file_open(journal, "wb") : NULL;
+    FILE *stream = test_child_begin(supervisor) ? test_journal_open(journal, "w+b") : NULL;
     if (!stream || !test_report_allocate(&report)) {
         if (stream) fclose(stream);
         return XR_CLI_EXIT_INTERNAL;
@@ -81,11 +79,7 @@ static void test_forward_lines(TestJobs *jobs, TestReportBytes *line, bool last)
         while (length && line->data[length - 1] != '\n') --length;
     if (!length) return;
     xr_mutex_lock(&jobs->stdout_lock);
-    XrtIoResult written = xrt_io_write(1, line->data, length);
-    if (written.failed) {
-        if (!written.broken_pipe) xr_cli_error("test", "cannot write standard output");
-        _Exit(TEST_OUTPUT_FAILED);
-    }
+    test_forward_stdout(line->data, length);
     xr_mutex_unlock(&jobs->stdout_lock);
     memmove(line->data, line->data + length, line->length - length);
     line->length -= length;
@@ -148,36 +142,20 @@ static bool test_run_process(TestJobs *jobs, TestFileRun *run, const char *path,
     return okay;
 }
 
-static bool test_line_starts(const char *line, const char *end, const char *text) {
-    size_t length = strlen(text);
-    return (size_t)(end - line) >= length && !memcmp(line, text, length);
-}
-
-/* The last fatal diagnostic that a child wrote. The reporter puts the name of
- * the running test or hook on the line before it, except while the module
- * initializes: only a NAMED diagnostic belongs to the item that was running. */
-static const char *test_panic_text(const TestReportBytes *diagnostics, bool named, size_t *length) {
-    if (!diagnostics->length) return NULL;
-    const char *found = NULL, *end = diagnostics->data + diagnostics->length;
-    bool header = false;
-    for (const char *line = diagnostics->data; line < end;) {
-        if (named ? (header && *line == '[') : (test_line_starts(line, end, "[Uncaught Panic] ") ||
-                test_line_starts(line, end, "[Fatal Cleanup] "))) found = line;
-        header = test_line_starts(line, end, "[Test] ");
-        const char *newline = memchr(line, '\n', (size_t)(end - line));
-        if (!newline) break;
-        line = newline + 1;
-    }
-    if (!found) return NULL;
-    *length = (size_t)(end - found);
-    while (*length && found[*length - 1] == '\n') --*length;
-    return found;
+static bool test_interruption(TestReportBytes *out, const TestProgress *progress,
+    const TestReportCase *current, const char *status) {
+    if (!test_report_text(out, "the test process ended")) return false;
+    if (progress->name && (!test_report_format(out, " during @%s ", test_role_name(progress->role)) ||
+        !test_report_write(out, progress->name, progress->name_length))) return false;
+    if (current && progress->role != XR_XIR_TEST_ROLE_TEST &&
+        (!test_report_text(out, progress->name ? " for @test " : " during @test ") ||
+         !test_report_write(out, current->name, current->name_length))) return false;
+    return test_report_format(out, " (%s)", status);
 }
 
 /* The process ended before its file did. The running test fails with the
- * panic it reported. Any other end is an error, whose message carries the
- * panic of a hook or of the module's initialization; tests that never started
- * are listed as such. */
+ * panic it reported, or is an error when nothing says why; tests that never
+ * started are listed as such. */
 static bool test_report_ended(TestJobs *jobs, TestFileRun *run, TestReportFile *report, const char *path,
     const TestProgress *progress, int code) {
     run->counts = (TestResults){.failed = 1, .executed = progress->running};
@@ -194,28 +172,24 @@ static bool test_report_ended(TestJobs *jobs, TestFileRun *run, TestReportFile *
     run->counts.executed += run->counts.passed + run->counts.failed - 1;
     char status[48];
     (void)snprintf(status, sizeof(status), code < 0 ? "abnormal termination" : "exit %d", code);
-    TestReportBytes *cause = &report->error;
-    const char *panic = NULL;
-    size_t length = 0;
-    if (progress->running) {
-        TestReportCase *row = &report->cases[progress->index];
-        panic = test_panic_text(&run->diagnostics, true, &length);
-        row->status = panic ? TEST_REPORT_FAILED : TEST_REPORT_ERROR;
-        cause = &row->cause;
-        if (panic && !test_report_write(cause, panic, length)) return false;
-        if (panic) cause = NULL;
-    } else ++report->errors;
-    if (cause) panic = test_panic_text(&run->diagnostics, false, &length);
-    const char *during = progress->action ? " during " : "";
-    if (cause && !(test_report_format(cause, "the test process ended%s", during) &&
-        test_report_write(cause, progress->action, progress->action_length) &&
-        test_report_format(cause, " (%s)%s", status, panic ? "\n" : "") &&
-        test_report_write(cause, panic, length))) return false;
+    TestReportCase *current = progress->running ? &report->cases[progress->index] : NULL;
+    const char *panic = progress->panic_code && (code == 1 || code == XR_ERROR_CORE_DEFER_THROW_EXIT)
+        ? report->diagnostic.data : NULL;
+    size_t length = report->diagnostic.length;
+    while (panic && length && panic[length - 1] == '\n') --length;
+    if (current) current->status = panic ? TEST_REPORT_FAILED : TEST_REPORT_ERROR;
+    else ++report->errors;
+    TestReportBytes *cause = current ? &current->cause : &report->error;
+    if (!panic || !current || progress->role != XR_XIR_TEST_ROLE_TEST) {
+        if (!test_interruption(cause, progress, current, status)) return false;
+        if (panic && !test_report_text(cause, "\n")) return false;
+    }
+    if (panic && !test_report_write(cause, panic, length)) return false;
     if (jobs->options->quiet) return true;
     TestReportBytes *line = &run->diagnostics;
-    return test_report_format(line, "xray test: %s: the test process ended%s", path, during) &&
-        test_report_write(line, progress->action, progress->action_length) &&
-        test_report_format(line, " (%s), %" PRIu64 " test(s) not run\n", status, run->counts.not_run);
+    return test_report_format(line, "xray test: %s: ", path) &&
+        test_interruption(line, progress, current, status) &&
+        test_report_format(line, ", %" PRIu64 " test(s) not run\n", run->counts.not_run);
 }
 
 static bool test_settle(TestJobs *jobs, TestFileRun *run, const char *path, const char *journal, int code) {
@@ -231,7 +205,7 @@ static bool test_settle(TestJobs *jobs, TestFileRun *run, const char *path, cons
         /* The child has already said why its own standard output failed. */
         if (!jobs->piped && code == TEST_OUTPUT_FAILED) {
             (void)xr_os_io_remove(&policy, journal);
-            _Exit(TEST_OUTPUT_FAILED);
+            test_output_failed(NULL);
         }
         okay = test_report_ended(jobs, run, &report, path, &progress, code);
     } else if (okay && code != 0) {

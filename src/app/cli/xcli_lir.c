@@ -96,7 +96,7 @@ static void report_lowering(bool quiet, XrCliTestCompileFailure *cause, const Xr
 }
 
 static int cli_lir_compile(const char *input, XrCompileResources **output_resources, XrLirLowered *output,
-    const char *filter, bool quiet, XrLirTestPlan **plan, XrCliTestCompileFailure *cause,
+    XrLirTestSelection selection, bool quiet, XrLirTestPlan **plan, XrCliTestCompileFailure *cause,
     XrLirSuspendReport *report, XrSourceAuthority **output_authority) {
     XrCompileResourceLimits limits = xr_source_compile_default_resource_limits();
     XrCompileResources *resources = NULL;
@@ -140,7 +140,7 @@ static int cli_lir_compile(const char *input, XrCompileResources **output_resour
     archive = &xray_stdlib_math_interface;
 #endif
     const XrProject *project = xr_source_authority_project(authority);
-    XrLirSourceStatus compiled = plan ? xr_lir_compile_test_plan_selected(&request, filter, plan, &failure)
+    XrLirSourceStatus compiled = plan ? xr_lir_compile_test_plan_selected(&request, selection, plan, &failure)
         : xr_lir_compile_project_source(&request, archive, project ? project->native_plan : NULL,
             report, output, &failure);
     if (compiled != XR_LIR_SOURCE_OK) {
@@ -175,12 +175,12 @@ XR_FUNC int xr_cli_lir_compile_with_report(const char *input, XrCompileResources
     if (!input || !output_resources || *output_resources || (authority && *authority) || !output || output->module ||
         output->entry.module || output->entry.id)
         return XR_CLI_EXIT_INTERNAL;
-    return cli_lir_compile(input, output_resources, output, NULL, false, NULL, NULL, report, authority);
+    return cli_lir_compile(input, output_resources, output, (XrLirTestSelection){0}, false, NULL, NULL, report, authority);
 }
 
-XR_FUNC int xr_cli_lir_compile_test_plan(const char *input, const char *filter, bool quiet,
+XR_FUNC int xr_cli_lir_compile_test_plan(const char *input, XrLirTestSelection selection, bool quiet,
     XrLirTestPlan **plan, XrCliTestCompileFailure *cause) {
     if (!input || !plan || *plan || (cause && (!cause->resources || cause->text)))
         return XR_CLI_EXIT_INTERNAL;
-    return cli_lir_compile(input, NULL, NULL, filter, quiet, plan, cause, NULL, NULL);
+    return cli_lir_compile(input, NULL, NULL, selection, quiet, plan, cause, NULL, NULL);
 }

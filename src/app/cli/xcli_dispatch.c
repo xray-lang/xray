@@ -65,7 +65,7 @@ static int string_distance(const char *s1, const char *s2) {
 XR_FUNC int cmd_repl(const XrCliInvocation *inv);
 XR_FUNC int cmd_run(const XrCliInvocation *inv);
 XR_FUNC int cmd_test(const XrCliInvocation *inv);
-XR_FUNC int xr_cli_test_child(const char *path, const char *name, const char *supervisor);
+XR_FUNC int xr_cli_test_child(const char *path, const char *name, const char *journal, const char *supervisor);
 XR_FUNC int xr_cli_test_file(const char *path, const char *journal, const char *supervisor,
     const char *flags, const char *filter);
 XR_FUNC int cmd_check(const XrCliInvocation *inv);
@@ -203,8 +203,8 @@ int xr_cli_main(int argc, char **argv) {
 
     /* The test command re-enters this executable for each file it found, and
      * that process re-enters it for each test that must panic. */
-    if (argc == 5 && !strcmp(argv[1], "--xray-test-child"))
-        return xr_cli_test_child(argv[2], argv[3], argv[4]);
+    if (argc == 6 && !strcmp(argv[1], "--xray-test-child"))
+        return xr_cli_test_child(argv[2], argv[3], argv[4], argv[5]);
     if ((argc == 6 || argc == 7) && !strcmp(argv[1], "--xray-test-file"))
         return xr_cli_test_file(argv[2], argv[3], argv[4], argv[5], argv[6]);
 

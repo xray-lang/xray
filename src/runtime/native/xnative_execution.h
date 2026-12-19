@@ -330,10 +330,18 @@ typedef struct XrtTestRetirementHook {
     XrtSynchronousRoot retiring;
     void *context;
 } XrtTestRetirementHook;
-typedef struct XrtTestActionOptions {
-    uint32_t milliseconds, source_id;
+/* Borrowed until the action and its workers have stopped. Only the thread
+ * reporting a fatal panic may publish its code, without allocating. */
+typedef struct XrtTestActionReport {
     const char *name;
     size_t name_length;
+    void (*diagnostic)(void *context, const void *bytes, size_t length);
+    void (*panic)(void *context, uint32_t code);
+    void *context;
+} XrtTestActionReport;
+typedef struct XrtTestActionOptions {
+    uint32_t milliseconds, source_id;
+    const XrtTestActionReport *report;
 } XrtTestActionOptions;
 /* A nonzero budget applies to the action between entry and ordinary return.
  * This private entry has no deadline wakeup for a suspended continuation. */

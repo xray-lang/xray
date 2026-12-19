@@ -11,6 +11,7 @@ from test_lir_pipeline_eval import compile_command
 from xraytest.toolchain import add_native_sanitizers
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest import test_actions
 from xraytest.lir_refusal import paranoid_build, require_refusal
 from xraytest.artifacts import complete_native_artifacts
 
@@ -18,14 +19,19 @@ from xraytest.artifacts import complete_native_artifacts
 REJECTED = b"no matching root-module @test declaration"
 
 
-def invoke(root, name, command, *, env=None, timeout=30):
+def invoke(root, name, command, *, env=None, timeout=30, stdout=subprocess.PIPE):
     argv = [str(value) for value in command]
     (root / (name + ".command.json")).write_text(json.dumps(argv, indent=2) + "\n", encoding="utf-8")
-    completed = subprocess.run(argv, cwd=root, env=env, capture_output=True, timeout=timeout)
-    (root / (name + ".stdout")).write_bytes(completed.stdout)
+    completed = subprocess.run(argv, cwd=root, env=env, stdout=stdout, stderr=subprocess.PIPE, timeout=timeout)
+    if completed.stdout is not None:
+        (root / (name + ".stdout")).write_bytes(completed.stdout)
     (root / (name + ".stderr")).write_bytes(completed.stderr)
     (root / (name + ".exit")).write_text(str(completed.returncode) + "\n", encoding="ascii")
     return completed.returncode, completed.stdout, completed.stderr
+
+
+def native_path(args, root, label):
+    return root / (label + (".exe" if args.kind == "msvc" else "-native"))
 
 
 def run_entry(args, root, source, label, *options, session=False, run_options=()):
@@ -35,7 +41,7 @@ def run_entry(args, root, source, label, *options, session=False, run_options=()
     emission = invoke(root, label + "-emit", [args.driver, source, generated, *selection])
     assert emission == (0, b"", b""), (emission, root)
     assert b"({" not in generated.read_bytes(), (generated, root)
-    binary = root / (label + (".exe" if args.kind == "msvc" else "-native"))
+    binary = native_path(args, root, label)
     command = compile_command(args, generated, binary)
     if session:
         host = args.source_root / "tests/lir/test_role_session_host.c"
@@ -97,10 +103,38 @@ def main():
     fixtures = args.source_root / "tests/lir/programs"
     source = fixtures / "test-role-startup.xr"
     initializer_failure = fixtures / "test-role-init-failure.xr"
+    (root / "test-role-helper.xr").write_bytes((fixtures / "test-role-helper.xr").read_bytes())
+    stderr_source = test_actions.write_source(root, "test-role-panic-stderr.xr", test_actions.PANIC_STDERR)
+    ordinary = test_actions.write_source(root, "test-role-ordinary-stderr.xr", test_actions.ORDINARY_STDERR)
+    actual = run_entry(args, root, ordinary, "stderr-ordinary", "--test", "subject")
+    assert actual[:2] == (1, b""), (actual, root)
+    assert actual[2].startswith(b"[Test] subject\n[Uncaught Panic] E0413: guest text\n"
+                                b"[Test] subject\n[Uncaught Panic] E0445: another copy\n"
+                                b"[Uncaught Panic] E0445: actual assertion\n"
+                                b"[Test] subject\n[Uncaught Panic] E0445: inside\n    at "), (actual, root)
+    for test, prefix in (
+            ("line", b"before\n"), ("fragment", b"before"),
+            ("lookalike", b"[Test] lookalike\n[Uncaught Panic] E0413: guest text\n"),
+            ("embedded", b"")):
+        result = run_entry(args, root, stderr_source, "stderr-" + test, "--test", test)
+        assert result[:2] == (1, b""), (result, root)
+        assert result[2].startswith(prefix + b"[Uncaught Panic] E0445:"), (result, root)
+        assert b"test-role-panic-stderr.xr:" in result[2], (result, root)
 
     assert run_entry(args, root, source, "chosen_test", "--test", "chosen_test") == (0, b"41\n42\n", b""), root
     assert_panic(run_entry(args, root, source, "failing_test", "--test", "failing_test"), source,
                  b"41\n43\n", b"selected test failure")
+    # A second header in the message is user text. The next file has its own
+    # root with the same private name and the same imported helper.
+    message = test_actions.write_source(root, "test-role-panic-message.xr", test_actions.PANIC_MESSAGE)
+    fatal = run_entry(args, root, message, "multiline", "--test", "multiline")
+    assert fatal[:2] == (1, b""), (fatal, root)
+    assert fatal[2].startswith(b"[Uncaught Panic] E0445: first\n[Test] multiline\n"
+                               b"[Uncaught Panic] E0413: still the message\n    at "), (fatal, root)
+    assert fatal[2].endswith(b"test-role-panic-message.xr:6:5\n"), (fatal, root)
+    following = test_actions.write_source(root, "test-role-panic-next.xr", test_actions.PANIC_NEXT)
+    assert run_entry(args, root, following, "next-file", "--test", "multiline") == (
+        0, b"42\n", b""), root
     assert_panic(run_entry(args, root, initializer_failure, "blocked_test", "--test", "blocked_test"), initializer_failure,
                  b"17\n", b"initializer failure")
 
@@ -127,6 +161,18 @@ fn selected() {
                     lowering=b"test-role startup with a deadline is not supported by LIR lowering yet")
     assert_rejected(args, root, source, "typed_failure_test", "--test", "typed_failure_test",
                     lowering=b"test-role startup signature or typed errors is not supported by LIR lowering yet")
+
+    # A failed print ends the process before the expected panic can occur.
+    output = test_actions.write_source(root, "test-role-panic-output.xr", test_actions.PANIC_OUTPUT)
+    assert_panic(run_entry(args, root, output, "panic-output", "--test", "subject"),
+                 output, b"payload\n", b"expected")
+    vm = [args.vm_driver, output, "--stdlib", args.source_root / "stdlib", "--test", "subject"]
+    for kind, command in (("vm", vm), ("native", [native_path(args, root, "panic-output")])):
+        reader, writer = os.pipe()
+        os.close(reader)
+        with os.fdopen(writer, "wb", buffering=0) as stream:
+            result = invoke(root, "panic-output-closed-" + kind, command, stdout=stream)
+        assert result == (74, None, b""), (kind, result, root)
 
     session = fixtures / "test-role-session.xr"
     assert run_entry(args, root, session, "session-init", "--test-plan") == (0, b"17\n41\n", b""), root

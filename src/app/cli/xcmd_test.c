@@ -24,9 +24,11 @@
 #include "os/os_native_output.h"
 #include "os/os_pipe.h"
 #include "os/os_proc.h"
+#include "os/os_process_exit.h"
 #include "os/os_random.h"
 #include "os/os_thread.h"
 #include "os/os_time.h"
+#include "shared/xr_error_core.h"
 #include "shared/xr_utf8_core.h"
 #include "shared/xr_value_format_core.h"
 #include "vm/register/xrbc_lir.h"
@@ -35,9 +37,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#if XR_OS_WINDOWS
 #include <fcntl.h>
+#if XR_OS_WINDOWS
 #include <io.h>
+#else
+#include <unistd.h>
 #endif
 
 #include "xcmd_test_report.inc.c"
@@ -45,6 +49,8 @@
 typedef struct TestOptions {
     const char *filter;
     const char *child;
+    const char *journal_path;
+    FILE *panic_receipt;
     bool quiet, verbose, fail_fast;
 } TestOptions;
 
@@ -54,15 +60,36 @@ typedef struct TestResults {
 
 #include "xcmd_test_journal.inc.c"
 
+#define TEST_OUTPUT_FAILED 74
+
+/* A child writing to inherited stdout already handled its own diagnostic. */
+static XR_NORET void test_output_failed(const XrtIoResult *failure) {
+    if (failure && !failure->broken_pipe) xr_cli_error("test", "cannot write standard output");
+    xr_proc_self_abort(TEST_OUTPUT_FAILED);
+}
+
+/* Forwarding a child's bytes completes its output. Flush preceding CRT output
+ * before writing the captured bytes unchanged, as for an ordinary print. */
+static void test_forward_stdout(const void *bytes, size_t length) {
+    XrtIoResult result = xrt_io_flush_stdout();
+    if (!result.failed) result = xrt_io_write(1, bytes, length);
+    if (result.failed) test_output_failed(&result);
+}
+
 typedef struct TestRoleRange {
     uint32_t start, count;
 } TestRoleRange;
+
+typedef struct TestAction {
+    XrLirTestPlanRole view;
+    uint32_t session_index;
+} TestAction;
 
 typedef struct TestFile {
     const char *path;
     XrLirTestPlan *plan;
     XrRbcTestSession *session;
-    XrLirTestPlanRole *actions;
+    TestAction *actions;
     TestRoleRange roles[XR_XIR_TEST_ROLE_AFTER_EACH + 1];
     TestReportFile report;
     TestJournal journal;
@@ -130,11 +157,29 @@ static bool test_prepare_session(TestFile *file, const TestOptions *options) {
         if (!view.function.id) continue;
         if (xr_lir_test_plan_check_role(file->plan, i, view.function) != XR_LIR_OK) goto invalid;
         uint32_t action = next[view.role]++;
-        file->actions[action] = view;
-        roots[action] = view.function;
+        file->actions[action] = (TestAction){view, UINT32_MAX};
+    }
+    /* Report order includes expected panics. Only their own children need
+     * bytecode for those roots. Keep the VM indexes dense across the gaps. */
+    size_t child_length = options->child ? strlen(options->child) : 0;
+    uint32_t local = 0;
+    bool has_test = false;
+    for (uint32_t i = 0; i < actions; ++i) {
+        TestAction *action = &file->actions[i];
+        const XrLirTestPlanRole *view = &action->view;
+        if (view->role == XR_XIR_TEST_ROLE_TEST) {
+            if (options->child) {
+                if (!view->panic_code || view->name_length != child_length ||
+                    memcmp(view->name, options->child, child_length)) continue;
+            } else if (view->panic_code) continue;
+            has_test = true;
+        }
+        action->session_index = local;
+        roots[local++] = view->function;
     }
     XrRbcCompileDiagnostic diagnostic = {0};
-    ready = xr_rbc_test_session_compile_plan(file->plan, roots, actions, &file->session, &diagnostic) == XR_RBC_COMPILE_OK;
+    ready = !has_test ||
+        xr_rbc_test_session_compile_plan(file->plan, roots, local, &file->session, &diagnostic) == XR_RBC_COMPILE_OK;
     if (!ready) {
         const char *path = diagnostic.path[0] ? diagnostic.path : file->path;
         if (!options->quiet)
@@ -246,11 +291,21 @@ static void test_report_action_failure(TestFile *file, const XrLirTestPlanRole *
 
 static bool test_run_action(TestFile *file, uint32_t action, const TestOptions *options,
     TestResults *results, TestReportBytes *cause, TestReportStatus *case_status) {
-    const XrLirTestPlanRole *role = &file->actions[action];
+    const TestAction *selected = &file->actions[action];
+    const XrLirTestPlanRole *role = &selected->view;
     XrRbcOutcome *outcome = NULL;
     XrRbcTestActionStage stage;
-    test_journal_action(&file->journal, test_role_name(role->role), role->name, role->name_length);
-    XrRbcStatus status = xr_rbc_test_session_run_detailed(file->session, action, role, &outcome, &stage);
+    test_journal_action(&file->journal, role);
+    XrtTestActionReport report = {.name=role->name, .name_length=role->name_length};
+    if (options->panic_receipt && role->role == XR_XIR_TEST_ROLE_TEST) {
+        report.panic = test_journal_record_panic;
+        report.context = options->panic_receipt;
+    } else if (file->journal.stream) {
+        report.diagnostic = test_journal_diagnostic;
+        report.panic = test_journal_finish_diagnostic;
+        report.context = &file->journal;
+    }
+    XrRbcStatus status = xr_rbc_test_session_run_detailed(file->session, selected->session_index, &report, &outcome, &stage);
     if (stage == XR_RBC_TEST_ACTION_INVOKE && role->role == XR_XIR_TEST_ROLE_TEST)
         ++results->executed;
     if (status != XR_RBC_OK) {
@@ -292,30 +347,27 @@ static bool test_run_hooks(TestFile *file, XrXirTestRole role, const TestOptions
     return passed;
 }
 
-/* Require the fatal reporter's exact test identity and diagnostic header.
- * An initialization panic, a hook, a guest print or an exit code alone
- * cannot satisfy the expectation. */
+/* Only the selected body can confirm a panic through the journal. Other
+ * tasks may write stderr between the test name, label and diagnostic code. */
 static bool test_expected_diagnostic(const XrProcessResult *child, const XrLirTestPlanRole *role) {
     const XrProcessByteBuffer *error = &child->stderr_bytes;
-    static const char prefix[] = "[Test] ";
     char code[40];
-    int length = snprintf(code, sizeof(code), "\n[Uncaught Panic] E%04u:", role->panic_code);
+    int length = snprintf(code, sizeof(code), " E%04u:", role->panic_code);
     if (child->exit_code != 1 || error->truncated || child->stdout_bytes.truncated ||
-        length < 0 || (size_t)length >= sizeof(code) || error->length < sizeof(prefix) - 1 ||
-        memcmp(error->data, prefix, sizeof(prefix) - 1)) return false;
-    size_t available = error->length - (sizeof(prefix) - 1);
-    const uint8_t *name = error->data + sizeof(prefix) - 1;
-    return role->name_length <= available && available - role->name_length >= (size_t)length &&
-        !memcmp(name, role->name, role->name_length) && !memcmp(name + role->name_length, code, (size_t)length);
+        length <= 0 || (size_t)length >= sizeof(code) || error->length < (size_t)length) return false;
+    for (size_t i = 0; i <= error->length - (size_t)length; ++i)
+        if (!memcmp(error->data + i, code, (size_t)length)) return true;
+    return false;
 }
 
-static bool test_isolated(TestFile *file, const XrLirTestPlanRole *role, const TestOptions *options,
+static TestReportStatus test_isolated(TestFile *file, const XrLirTestPlanRole *role, const TestOptions *options,
     TestResults *results, TestReportBytes *cause) {
     XrCompileResources *resources = NULL;
     XrCompileResourceLimits limits = xr_source_compile_default_resource_limits();
     XrToolchainProcess *process = NULL;
     XrProcessResult child = {0};
     XrProcessStatus status = XTC_PROCESS_OUT_OF_MEMORY;
+    long receipt_end = -1;
     char *executable = NULL, *name = NULL;
     char parent[24];
     (void)snprintf(parent, sizeof(parent), "%" PRId64, xr_proc_self_pid());
@@ -332,21 +384,35 @@ static bool test_isolated(TestFile *file, const XrLirTestPlanRole *role, const T
             spec.argv[1] = "--xray-test-child";
             spec.argv[2] = file->path;
             spec.argv[3] = name;
-            spec.argv[4] = parent;
+            spec.argv[4] = options->journal_path;
+            spec.argv[5] = parent;
             status = xtc_process_prepare(resources, &spec, &process);
-            if (status == XTC_PROCESS_OK) status = xtc_process_run(process, NULL, NULL, &child, NULL);
+            if (status == XTC_PROCESS_OK) {
+                receipt_end = test_journal_reserve_panic(&file->journal);
+                if (file->journal.failed) status = XTC_PROCESS_IO;
+                else status = xtc_process_run(process, NULL, NULL, &child, NULL);
+            }
         }
     }
     if (status == XTC_PROCESS_OK) ++results->executed;
-    bool passed = status == XTC_PROCESS_OK && test_expected_diagnostic(&child, role);
-    if (child.stdout_bytes.length &&
-        fwrite(child.stdout_bytes.data, 1, child.stdout_bytes.length, stdout) != child.stdout_bytes.length)
-        passed = false;
+    bool passed = status == XTC_PROCESS_OK &&
+        test_journal_confirm_panic(&file->journal, receipt_end, role->panic_code) &&
+        test_expected_diagnostic(&child, role);
+    if (file->journal.failed) status = XTC_PROCESS_IO;
+    if (child.stdout_bytes.length) test_forward_stdout(child.stdout_bytes.data, child.stdout_bytes.length);
     if (!passed) {
         const char *reason = status != XTC_PROCESS_OK ? xtc_process_status_name(status) :
+            child.exit_code < 0 ? "abnormal termination" :
             child.stderr_bytes.truncated || child.stdout_bytes.truncated ? "child output truncated" : "unexpected child result";
-        if (cause && !test_report_format(cause, "expected panic E%04u, %s (exit %d)",
-                role->panic_code, reason, child.exit_code)) file->report.owner->failed = true;
+        if (cause) {
+            bool written = test_report_format(cause, "expected panic E%04u, %s (exit %d)",
+                role->panic_code, reason, child.exit_code);
+            size_t length = child.stderr_bytes.length;
+            while (length && child.stderr_bytes.data[length - 1] == '\n') --length;
+            if (written && length)
+                written = test_report_text(cause, "\n") && test_report_write(cause, child.stderr_bytes.data, length);
+            if (!written) file->report.owner->failed = true;
+        }
         if (!options->quiet) {
             fprintf(stderr, "xray test: %s: @test ", file->path);
             (void)fwrite(role->name, 1, role->name_length, stderr);
@@ -355,37 +421,40 @@ static bool test_isolated(TestFile *file, const XrLirTestPlanRole *role, const T
                 (void)fwrite(child.stderr_bytes.data, 1, child.stderr_bytes.length, stderr);
         }
     }
+    bool error = status != XTC_PROCESS_OK || child.exit_code < 0;
     xtc_process_result_free(&child);
     xtc_process_free(process);
     xr_compile_resources_free(executable);
     xr_compile_resources_free(name);
     if (resources) xr_compile_resources_release(resources);
-    return passed;
+    if (status == XTC_PROCESS_TIMEOUT) return TEST_REPORT_TIMEOUT;
+    if (error) return TEST_REPORT_ERROR;
+    return passed ? TEST_REPORT_PASSED : TEST_REPORT_FAILED;
 }
 
 static void test_run_selected(TestFile *file, const TestOptions *options, TestResults *results) {
     TestReportFile *report = &file->report;
     TestRoleRange tests = file->roles[XR_XIR_TEST_ROLE_TEST];
-    bool shared = false;
-    for (uint32_t i = 0; i < tests.count; ++i)
-        shared |= !file->actions[tests.start + i].panic_code;
+    bool shared = file->session != NULL;
     if (!shared || test_run_hooks(file, XR_XIR_TEST_ROLE_BEFORE_ALL, options, results, &report->error)) {
         for (uint32_t i = 0; i < tests.count; ++i) {
             TestReportCase *row = test_report_next(report);
             if (!row) return;
             const uint32_t index = (uint32_t)(row - report->cases);
-            const XrLirTestPlanRole *role = &file->actions[tests.start + i];
+            const XrLirTestPlanRole *role = &file->actions[tests.start + i].view;
             TestReportStatus status = TEST_REPORT_ERROR;
             test_journal_begin(&file->journal, index);
+            if (file->journal.failed) return;
             bool passed;
             if (role->panic_code) {
-                passed = test_isolated(file, role, options, results, &row->cause);
-                if (!passed) status = TEST_REPORT_FAILED;
+                status = test_isolated(file, role, options, results, &row->cause);
+                passed = status == TEST_REPORT_PASSED;
             } else {
                 passed = test_run_hooks(file, XR_XIR_TEST_ROLE_BEFORE_EACH, options, results, &row->cause) &&
                     test_run_action(file, tests.start + i, options, results, &row->cause, &status);
                 passed &= test_run_hooks(file, XR_XIR_TEST_ROLE_AFTER_EACH, options, results, &row->cause);
             }
+            if (file->journal.failed) return;
             if (!file->initialization_failed) {
                 row->status = passed ? TEST_REPORT_PASSED : status;
                 test_journal_end(&file->journal, index, row);
@@ -412,11 +481,10 @@ static void test_run_selected(TestFile *file, const TestOptions *options, TestRe
 
 static void test_run_child_action(TestFile *file, const TestOptions *options, TestResults *results) {
     TestRoleRange tests = file->roles[XR_XIR_TEST_ROLE_TEST];
-    size_t length = strlen(options->child);
     for (uint32_t i = 0; i < tests.count; ++i) {
         uint32_t action = tests.start + i;
-        const XrLirTestPlanRole *role = &file->actions[action];
-        if (!role->panic_code || role->name_length != length || memcmp(role->name, options->child, length)) continue;
+        const TestAction *selected = &file->actions[action];
+        if (!selected->view.panic_code || selected->session_index == UINT32_MAX) continue;
         if (test_run_hooks(file, XR_XIR_TEST_ROLE_BEFORE_ALL, options, results, NULL) &&
             test_run_hooks(file, XR_XIR_TEST_ROLE_BEFORE_EACH, options, results, NULL))
             (void)test_run_action(file, action, options, results, NULL, NULL);
@@ -432,7 +500,9 @@ static bool test_run_file(const char *path, const TestOptions *options, TestResu
     TestFile file = {.path = path, .journal = {.stream = journal},
         .report = {.owner = report, .error = {.resources = resources}}};
     XrCliTestCompileFailure cause = {.resources = resources};
-    int compiled = xr_cli_lir_compile_test_plan(path, options->filter, options->quiet, &file.plan, &cause);
+    int compiled = xr_cli_lir_compile_test_plan(path, (XrLirTestSelection){
+        .substring=options->filter, .panic_name=options->child},
+        options->quiet, &file.plan, &cause);
     if (compiled != XR_CLI_EXIT_OK) {
         ++results->failed;
         if (cause.text) test_report_suite_error(&file.report, cause.text);
@@ -481,12 +551,18 @@ static bool test_child_begin(const char *supervisor) {
     return end != supervisor && !*end && xr_proc_follow_parent((XrProcId)parent, XR_CLI_EXIT_INTERNAL);
 }
 
-XR_FUNC int xr_cli_test_child(const char *path, const char *name, const char *supervisor) {
+XR_FUNC int xr_cli_test_child(const char *path, const char *name, const char *journal, const char *supervisor) {
     TestReport report = {0};
     TestResults counts = {0};
-    TestOptions options = {.child=name, .filter=name};
+    TestOptions options = {.child=name};
     if (!test_child_begin(supervisor) || !test_report_allocate(&report)) return XR_CLI_EXIT_INTERNAL;
+    options.panic_receipt = test_journal_open_panic(journal);
+    if (!options.panic_receipt) {
+        test_report_close(&report);
+        return XR_CLI_EXIT_INTERNAL;
+    }
     (void)test_run_file(path, &options, &counts, &report, NULL);
+    fclose(options.panic_receipt);
     test_report_close(&report);
     /* Only a fatal action may produce the expected exit status and header. */
     return counts.executed ? XR_CLI_EXIT_OK : XR_CLI_EXIT_INTERNAL;

@@ -43,11 +43,17 @@ typedef struct XrLirTestCatalogView {
  * handle. Views and handles borrow the plan; no role is executed here. */
 XR_FUNC XrLirSourceStatus xr_lir_compile_test_plan(const XrLirSourceRequest *,
     XrLirTestPlan **, XrLirSourceFailure *);
+/* A file selects tests by substring, or all tests when empty. An isolated
+ * action instead names one exact root declaration that expects a panic. */
+typedef struct XrLirTestSelection {
+    const char *substring;
+    const char *panic_name;
+} XrLirTestSelection;
 /* Check the whole file once, then admit only matching test roots and their
  * hooks. Excluded rows still report their Checked name and role without a
  * function. If no test is selected, there is no initializer to execute. */
 XR_FUNC XrLirSourceStatus xr_lir_compile_test_plan_selected(const XrLirSourceRequest *,
-    const char *filter, XrLirTestPlan **, XrLirSourceFailure *);
+    XrLirTestSelection, XrLirTestPlan **, XrLirSourceFailure *);
 /* Compile the complete suite and retain the same-operation raw digest and
  * Closed identities. The catalog follows the role inventory, including skips.
  * Catalog IDs carry no execution authority. */

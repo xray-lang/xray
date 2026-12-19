@@ -164,17 +164,20 @@ static XrXirStatus source_receive_test_plan(void *context, const XrXirSpecializa
     return XR_XIR_OK;
 }
 
-typedef struct SourceRoleFilter {
-    const char *text;
-} SourceRoleFilter;
-
-static uint32_t source_select_roles(XrLirTestPlan *plan, SourceRoleFilter filter) {
-    size_t length = filter.text ? strlen(filter.text) : 0;
+/* Select before assigning deadlines so every timed action belongs to the
+ * same set of roots that will be compiled for this process. */
+static uint32_t source_select_roles(XrLirTestPlan *plan, const XrXirArtifact *checked,
+    XrLirTestSelection selection) {
+    size_t length = selection.substring ? strlen(selection.substring) : 0;
+    uint32_t target = selection.panic_name ? source_find_test(checked, selection.panic_name) : UINT32_MAX;
     uint32_t tests = 0, active = 0;
     for (uint32_t i = 0; i < plan->role_count; ++i) {
         XrLirTestBinding *row = &plan->roles[i];
-        if (row->role == XR_XIR_TEST_ROLE_SKIP || (row->role == XR_XIR_TEST_ROLE_TEST &&
-            length && !xr_string_core_contains(row->name, row->name_length, filter.text, length))) {
+        bool exclude = row->role == XR_XIR_TEST_ROLE_SKIP;
+        if (row->role == XR_XIR_TEST_ROLE_TEST)
+            exclude = selection.panic_name ? row->function != target || !row->panic_code :
+                length && !xr_string_core_contains(row->name, row->name_length, selection.substring, length);
+        if (exclude) {
             row->function = UINT32_MAX;
         } else {
             ++active;
@@ -327,7 +330,7 @@ static void source_report_refusal(const char *entry, const XrXirArtifact *closed
 
 static XrLirSourceStatus source_compile(const XrLirSourceRequest *request, const char *test_name,
     const XrXirBuiltinStdlibModule *archive, const struct XrNativePackagePlan *package,
-    XrLirLowered *output, XrLirTestPlan **plan_output, const SourceRoleFilter *filter,
+    XrLirLowered *output, XrLirTestPlan **plan_output, const XrLirTestSelection *filter,
     bool catalog, XrLirSuspendReport *report, XrLirSourceFailure *failure) {
     if (!request || !request->resources || !request->entry_path || !request->entry_path[0] ||
         (plan_output ? *plan_output != NULL :
@@ -380,9 +383,9 @@ static XrLirSourceStatus source_compile(const XrLirSourceRequest *request, const
         plan = source_test_plan(source.checked, request->resources, catalog ? &source_sha256 : NULL);
         if (!plan) goto cleanup;
         if (filter) {
-            active_count = source_select_roles(plan, *filter);
+            active_count = source_select_roles(plan, source.checked, *filter);
             if (!active_count) {
-                status = XR_LIR_SOURCE_OK;
+                status = filter->panic_name ? XR_LIR_SOURCE_TEST_SELECTION_FAILED : XR_LIR_SOURCE_OK;
                 goto cleanup;
             }
             if (xr_compile_resources_calloc(request->resources, active_count, sizeof(*active),
@@ -493,9 +496,9 @@ XR_FUNC XrLirSourceStatus xr_lir_compile_test_plan(const XrLirSourceRequest *req
 }
 
 XR_FUNC XrLirSourceStatus xr_lir_compile_test_plan_selected(const XrLirSourceRequest *request,
-    const char *filter, XrLirTestPlan **output, XrLirSourceFailure *failure) {
-    if (!output) return XR_LIR_SOURCE_BAD_ARGUMENT;
-    const SourceRoleFilter selection = {.text=filter};
+    XrLirTestSelection selection, XrLirTestPlan **output, XrLirSourceFailure *failure) {
+    if (!output || (selection.panic_name && (selection.substring || !*selection.panic_name)))
+        return XR_LIR_SOURCE_BAD_ARGUMENT;
     return source_compile(request, NULL, NULL, NULL, NULL, output, &selection, false, NULL, failure);
 }
 

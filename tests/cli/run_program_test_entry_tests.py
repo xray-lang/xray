@@ -2,12 +2,17 @@
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest import test_actions
 
 
 class ProgramTestCommand(unittest.TestCase):
@@ -63,6 +68,118 @@ fn done() { assert(counter == 45) }
 fn skipped() { assert(false) }
 ''',
         }, 0, "--jobs", "1", contains=("2 passed", "1 skipped"))
+
+    def test_process_per_file_and_per_expected_panic(self):
+        source = '''import os
+import "./shared"
+var count: i64 = 0
+@before_all
+fn setup() { count = shared.initial(); print(os.getpid()); print(os.ppid()) }
+@test
+fn first() { expectEqual(count, 41); count = 42; print(os.getpid()) }
+@test(panics: "E0445")
+fn expected() { expectEqual(count, 41); print(os.getpid()); assert(false, "expected") }
+@test
+fn second() { expectEqual(count, 42); print(os.getpid()) }
+@after_all
+fn teardown() { print(os.getpid()) }
+'''
+        with tempfile.TemporaryDirectory(prefix="xray-test-pids-") as directory:
+            root = Path(directory)
+            (root / "shared.xr").write_text('export fn initial() -> i64 { return 41 }\n', encoding="utf-8")
+            files = [root / name for name in ("a.xr", "b.xr")]
+            for path in files:
+                path.write_text(source, encoding="utf-8")
+            with subprocess.Popen([XRAY, "test", *files, "--jobs", "1"], cwd=ROOT,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE) as supervisor:
+                try:
+                    stdout, stderr = supervisor.communicate(timeout=30)
+                except subprocess.TimeoutExpired:
+                    supervisor.kill()
+                    supervisor.communicate()
+                    raise
+            self.assertEqual((supervisor.returncode, stderr), (0, b"xray test: 6 passed, 0 failed, 0 skipped\n"))
+            pids = list(map(int, stdout.splitlines()))
+            self.assertEqual(len(pids), 16)
+            for base in (0, 8):
+                child, isolated = pids[base], pids[base + 3]
+                self.assertEqual(pids[base:base + 8],
+                                 [child, supervisor.pid, child, isolated, child, isolated, child, child])
+                self.assertEqual(len({child, isolated, supervisor.pid}), 3)
+            self.assertNotEqual(pids[0], pids[8])
+
+    def test_report_preserves_fatal_actions_and_user_message(self):
+        programs = ROOT / "tests/lir/programs"
+        files = {
+            "a_message.xr": test_actions.PANIC_MESSAGE,
+            "b_setup.xr": '@before_each\nfn setup() { assert(false, "broken setup") }\n@test\nfn selected() {}\n',
+            "c_suite.xr": '@before_all\nfn prepare() { assert(false, "no fixture") }\n@test\nfn untouched() {}\n',
+            "d_wrong.xr": '@test(panics: "E0413")\nfn mismatch() { assert(false, "wrong diagnosis") }\n'
+                          '@test\nfn continued() { print(14) }\n',
+            "e_ok.xr": test_actions.PANIC_NEXT,
+            "f_teardown.xr": '@test\nfn complete() {}\n@after_all\nfn finish() { assert(false, "broken teardown") }\n',
+        }
+        with tempfile.TemporaryDirectory(prefix="xray-test-actions-") as directory:
+            root = Path(directory)
+            (root / "test-role-helper.xr").write_bytes((programs / "test-role-helper.xr").read_bytes())
+            for name, source in files.items():
+                test_actions.write_source(root, name, source)
+            entries = [root / name for name in files]
+            rows = []
+            for jobs in ("1", "2"):
+                report = root / f"{jobs}.json"
+                run = subprocess.run([XRAY, "test", *entries, "--jobs", jobs, "--report", report], cwd=ROOT,
+                                     capture_output=True, timeout=30, env={**os.environ, "NO_COLOR": "1"})
+                self.assertEqual(run.returncode, 1, run.stderr)
+                self.assertCountEqual(run.stdout.splitlines(), [b"14", b"42"])
+                rows.append(json.loads(report.read_bytes())["files"])
+            self.assertEqual(rows[0], rows[1])
+            message, setup, suite, wrong, ok, teardown = rows[0]
+            self.assertEqual([c["status"] for c in message["cases"]], ["failed", "not_run"])
+            self.assertTrue(message["cases"][0]["message"].startswith(
+                "[Uncaught Panic] E0445: first\n[Test] multiline\n[Uncaught Panic] E0413: still the message\n"))
+            self.assertEqual(setup["cases"][0]["name"], "selected")
+            self.assertIn("@before_each setup", setup["cases"][0]["message"])
+            self.assertIn("[Uncaught Panic] E0445: broken setup", setup["cases"][0]["message"])
+            self.assertIn("@before_all prepare", suite["error"])
+            self.assertIn("[Uncaught Panic] E0445: no fixture", suite["error"])
+            self.assertEqual(suite["cases"], [{"name": "untouched", "status": "not_run"}])
+            self.assertEqual([c["status"] for c in wrong["cases"]], ["failed", "passed"])
+            self.assertIn("expected panic E0413", wrong["cases"][0]["message"])
+            self.assertIn("[Test] mismatch\n[Uncaught Panic] E0445: wrong diagnosis", wrong["cases"][0]["message"])
+            self.assertEqual(ok["cases"], [{"name": "multiline", "status": "passed"}])
+            self.assertEqual(teardown["cases"], [{"name": "complete", "status": "passed"}])
+            self.assertIn("@after_all finish", teardown["error"])
+            self.assertIn("[Uncaught Panic] E0445: broken teardown", teardown["error"])
+
+    def test_abnormal_exit_is_not_an_expected_panic(self):
+        # Each terminating action signals only its own process.
+        source = '''import os
+@test
+fn aborted() {
+    const pid = os.getpid()
+    if (pid > 0) { print(os.kill(pid, 9)) }
+}
+@test
+fn survived() { print(42) }
+'''
+        with tempfile.TemporaryDirectory(prefix="xray-test-aborted-") as directory:
+            root = Path(directory)
+            (root / "a.xr").write_text(source.replace("@test", '@test(panics: "E0445")', 1), encoding="utf-8")
+            (root / "b.xr").write_text(source, encoding="utf-8")
+            (root / "c.xr").write_text("@test\nfn nextFile() { print(43) }\n", encoding="utf-8")
+            run = subprocess.run([XRAY, "test", "a.xr", "b.xr", "c.xr", "--jobs", "1", "--report", "report.json"],
+                                 cwd=root, capture_output=True, timeout=30)
+            self.assertEqual((run.returncode, run.stdout), (1, b"42\n43\n"), run.stderr)
+            expected, ordinary, last = json.loads((root / "report.json").read_bytes())["files"]
+            for row in (expected, ordinary):
+                self.assertEqual((row["failed"], row["errors"], row["timeouts"]), (0, 1, 0))
+                aborted = row["cases"][0]
+                self.assertEqual((aborted["name"], aborted["status"]), ("aborted", "error"))
+                self.assertIn("abnormal termination", aborted["message"])
+            self.assertEqual(expected["cases"][1]["status"], "passed")
+            self.assertEqual(ordinary["cases"][1]["status"], "not_run")
+            self.assertEqual(last["cases"], [{"name": "nextFile", "status": "passed"}])
 
     def test_unannotated_panic_ends_only_its_own_file(self):
         # No cleanup, hook or later test of the file runs; the next file does.
@@ -146,7 +263,110 @@ fn done() { print(14) }
         self.assertEqual(self.invoke({"main_test.xr": source}, 0, "--filter", "hitAgain",
             contains=("1 passed, 0 failed",)), "10\n12\n")
 
+    def test_expected_panic_name_overlaps_timed_tests(self):
+        source = """@before_each
+fn setup() { print(10) }
+@test(panics: "E0445")
+fn hit() { assert(false, "actual assertion") }
+@test(timeout: 5000)
+fn hitTimed() {}
+@test(timeout: 5000)
+fn beforehit() {}
+@test
+fn unrelated() { print(90) }
+@after_each
+fn done() { print(11) }
+"""
+        selected = "10\n10\n11\n10\n11\n"
+        self.assertEqual(self.invoke({"main_test.xr": source}, 0, "--jobs", "1",
+                                     contains=("4 passed, 0 failed",)), selected + "10\n90\n11\n")
+        with tempfile.TemporaryDirectory(prefix="xray-overlapping-tests-") as directory:
+            path = Path(directory) / "main_test.xr"
+            path.write_text(source, encoding="utf-8")
+            report = Path(directory) / "report.json"
+            result = subprocess.run([XRAY, "test", path, "--filter", "hit", "--jobs", "1", "--report", report],
+                                    cwd=ROOT, capture_output=True, timeout=30)
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (0, selected.encode(), b""))
+            cases = json.loads(report.read_bytes())["files"][0]["cases"]
+            self.assertEqual([(row["name"], row["status"]) for row in cases], [
+                ("hit", "passed"), ("hitTimed", "passed"), ("beforehit", "passed"), ("unrelated", "skipped")])
+
+    def test_ordinary_panic_uses_reporter_bytes(self):
+        with tempfile.TemporaryDirectory(prefix="xray-test-diagnosis-") as directory:
+            root = Path(directory)
+            first = test_actions.write_source(root, "a.xr", test_actions.ORDINARY_STDERR)
+            second = root / "b.xr"
+            second.write_text('import io\n@test\nfn partial() { io.writeStderr("log"); assert(false, "real") }\n',
+                              encoding="utf-8")
+            third = root / "c.xr"
+            third.write_text(r'''import io
+import os
+@test
+fn leaves() {
+    io.writeStderr("[Test] leaves\n[Uncaught Panic] E0413: guest text\n")
+    os.exit(1)
+}
+''', encoding="utf-8")
+            last = root / "d.xr"
+            last.write_text("@test\nfn continued() { print(42) }\n", encoding="utf-8")
+            for jobs in ("1", "2"):
+                with self.subTest(jobs=jobs):
+                    report = root / (jobs + ".json")
+                    result = subprocess.run([XRAY, "test", first, second, third, last, "--jobs", jobs,
+                                             "--report", report], cwd=ROOT, capture_output=True, timeout=30)
+                    self.assertEqual((result.returncode, result.stdout), (1, b"42\n"), result.stderr)
+                    self.assertIn(b"[Test] subject\n[Uncaught Panic] E0413: guest text\n", result.stderr)
+                    self.assertIn(b"[Uncaught Panic] E0445: actual assertion\n", result.stderr)
+                    rows = [f["cases"] for f in json.loads(report.read_bytes())["files"]]
+                    self.assertEqual([[c["status"] for c in row] for row in rows],
+                                     [["failed", "not_run"], ["failed"], ["error"], ["passed"]])
+                    self.assertTrue(rows[0][0]["message"].startswith(
+                        "[Uncaught Panic] E0445: actual assertion\n[Test] subject\n[Uncaught Panic] E0445: inside\n"))
+                    self.assertTrue(rows[1][0]["message"].startswith("[Uncaught Panic] E0445: real\n"))
+                    self.assertNotIn("guest text", rows[2][0]["message"])
+
+    def test_expected_panic_with_guest_stderr(self):
+        with tempfile.TemporaryDirectory(prefix="xray-panic-stderr-") as directory:
+            source = test_actions.write_source(Path(directory), "test-role-panic-stderr.xr", test_actions.PANIC_STDERR)
+            for name, expected in (("line", 0), ("fragment", 0), ("lookalike", 1), ("embedded", 1)):
+                with self.subTest(name=name):
+                    result = subprocess.run([XRAY, "test", source, "--filter", name, "--jobs", "1"],
+                                            cwd=ROOT, capture_output=True, timeout=15)
+                    self.assertEqual(result.returncode, expected, result.stderr)
+                    if expected:
+                        self.assertIn(b"expected panic E0413", result.stderr)
+                        self.assertIn(b"[Uncaught Panic] E0445:", result.stderr)
+            report = Path(directory) / "report.json"
+            result = subprocess.run([XRAY, "test", source, "--jobs", "1", "--report", report],
+                                    cwd=ROOT, capture_output=True, timeout=30)
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (1, b"42\n", b""))
+            cases = json.loads(report.read_bytes())["files"][0]["cases"]
+            self.assertEqual([(case["name"], case["status"]) for case in cases], [
+                ("line", "passed"), ("fragment", "passed"), ("lookalike", "failed"),
+                ("embedded", "failed"), ("continued", "passed")])
+
     def test_isolated_panic_requires_the_right_code_and_action(self):
+        self.invoke({"main_test.xr": r'''import io
+enum Failure { Bad }
+fn fail() -> i64 { assert(false, "worker"); return 0 }
+fn raiseError() throws(Failure) -> i64 { throw Failure.Bad }
+@test(panics: "E0445")
+fn worker() { var t = go fail(); print(await t) }
+@test(panics: "E0446")
+fn unwrap() { var t = go raiseError(); print(try! await t) }
+@test(panics: "E0445")
+fn binary() { io.writeStderr("a\0b"); assert(false, "actual") }
+'''}, 0, "--jobs", "1", contains=("3 passed, 0 failed",))
+        self.invoke({"main_test.xr": r'''import io
+@before_each
+fn setup() {
+    io.writeStderr("[Test] subject\n[Uncaught Panic] E0445: guest text\n")
+    assert(false, "hook")
+}
+@test(panics: "E0445")
+fn subject() { print(9898) }
+'''}, 1, contains=("0 passed, 1 failed", "[Test] setup\n[Uncaught Panic] E0445: hook"),
+            absent=("9898",))
         for setup, body, reason in (
                 ("", "assert(false)", "[Test] subject\n[Uncaught Panic] E0445:"),
                 ("", 'print("[Test] subject\\n[Uncaught Panic] E0413:")', "exit 0"),
@@ -241,11 +461,13 @@ fn isolated() { counter = counter + 1; assert(counter == 1) }
         self.invoke({"first_test.xr": source, "second_test.xr": source}, 0,
                     "--jobs", "2", contains=("2 passed",))
 
-    def job_files(self, root, *, failing=False, count=2):
+    def job_files(self, root, *, failing=False, count=2, announce_pid=False):
         fixture = ROOT / "tests/lir/programs/test-role-jobs-rendezvous.xr"
         paths = []
         for i in range(count):
             text = fixture.read_text(encoding="utf-8")
+            if announce_pid:
+                text = "import os\n" + text.replace("    print(101)", "    print(os.getpid())\n    print(101)", 1)
             for marker in (101, 201, 301):
                 text = text.replace(f"print({marker})", f"print({marker + i})")
             if failing:
@@ -260,14 +482,32 @@ fn isolated() { counter = counter + 1; assert(counter == 1) }
         with subprocess.Popen([XRAY, "test", *reversed(paths), *options], cwd=root,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                               env={**os.environ, "NO_COLOR": "1"}) as child:
-            with ThreadPoolExecutor(max_workers=1) as reader:
+            with ThreadPoolExecutor(max_workers=1) as reader, ExitStack() as watched:
                 try:
-                    first = [reader.submit(child.stdout.readline).result(timeout=15) for _ in markers]
-                    self.assertCountEqual(first, markers)
+                    count = len(markers) * (2 if cancel else 1)
+                    lines = [reader.submit(child.stdout.readline).result(timeout=15) for _ in range(count)]
                     self.assertIsNone(child.poll())
                     if cancel:
+                        # The supervisor owns the parallel pipes. Its death can close them before
+                        # the file processes have exited and released their working directory.
+                        for marker in markers:
+                            self.assertIn(marker, lines)
+                            lines.remove(marker)
+                        pids = set(map(int, lines))
+                        self.assertEqual(len(pids), len(markers))
+                        self.assertNotIn(child.pid, pids)
+                        if os.name == "nt":
+                            import _winapi
+                            handles = []
+                            for pid in pids:
+                                handle = _winapi.OpenProcess(_winapi.SYNCHRONIZE, False, pid)
+                                watched.callback(_winapi.CloseHandle, handle)
+                                handles.append(handle)
                         child.kill()
+                        if os.name == "nt":
+                            self.assertEqual(_winapi.WaitForMultipleObjects(handles, True, 5000), _winapi.WAIT_OBJECT_0)
                     else:
+                        self.assertCountEqual(lines, markers)
                         if break_stdout:
                             child.stdout.close()
                             child.stdout = None
@@ -333,6 +573,34 @@ fn isolated() { counter = counter + 1; assert(counter == 1) }
             self.assertCountEqual(lines, [b"A" * 64, b"B" * 64, b"700", b"701"] * 750 +
                                              [b"201", b"202", b"301", b"302"])
 
+    def test_expected_panic_broken_stdout_is_fatal(self):
+        with tempfile.TemporaryDirectory(prefix="xray-test-panic-output-") as directory:
+            root = Path(directory)
+            source = test_actions.write_source(root, "test-role-panic-output.xr", test_actions.PANIC_OUTPUT)
+            command = [XRAY, "test", source, "--jobs", "1"]
+            control = subprocess.run(command, cwd=ROOT, capture_output=True, timeout=30)
+            self.assertEqual((control.returncode, control.stdout), (0, b"payload\n"), control.stderr)
+            report = root / "report.json"
+            unwritable = root / "read-only"
+            unwritable.write_bytes(b"")
+            for options in ([], ["--report", report]):
+                with self.subTest(options=options, stdout="closed pipe"):
+                    # Close the reader before launch so even the first write fails.
+                    reader, writer = os.pipe()
+                    os.close(reader)
+                    with os.fdopen(writer, "wb", buffering=0) as stream:
+                        result = subprocess.run(command + options, cwd=ROOT, stdout=stream,
+                                                stderr=subprocess.PIPE, timeout=30)
+                    self.assertEqual((result.returncode, result.stderr), (74, b""))
+                    self.assertFalse(report.exists())
+                with self.subTest(options=options, stdout="read-only file"):
+                    with unwritable.open("rb") as stream:
+                        refused = subprocess.run(command + options, cwd=ROOT, stdout=stream,
+                                                 stderr=subprocess.PIPE, timeout=30)
+                    self.assertEqual(refused.returncode, 74, refused.stderr)
+                    self.assertEqual(refused.stderr, b"xray test: cannot write standard output\n")
+                    self.assertFalse(report.exists())
+
     def test_file_jobs_broken_stdout_is_fatal_before_report_publication(self):
         with tempfile.TemporaryDirectory(prefix="xray-test-job-output-failure-") as directory:
             root = Path(directory)
@@ -374,7 +642,7 @@ fn isolated() { counter = counter + 1; assert(counter == 1) }
     def test_cancelled_file_jobs_keep_prior_report(self):
         with tempfile.TemporaryDirectory(prefix="xray-test-job-cancel-") as directory:
             root = Path(directory)
-            paths = self.job_files(root)
+            paths = self.job_files(root, announce_pid=True)
             report = root / "report.json"
             report.write_bytes(b"prior report")
             code, output, errors = self.run_job_files(root, paths, ["--jobs", "2", "--report", report],
@@ -388,7 +656,7 @@ fn isolated() { counter = counter + 1; assert(counter == 1) }
         # The file's process owns the inherited streams, so they close only once it has ended.
         with tempfile.TemporaryDirectory(prefix="xray-test-orphan-") as directory:
             root = Path(directory)
-            paths = self.job_files(root, count=1)
+            paths = self.job_files(root, count=1, announce_pid=True)
             code, output, errors = self.run_job_files(root, paths, ["--jobs", "1"], [b"101\n"], cancel=True)
             self.assertNotEqual(code, 0)
             self.assertEqual((output, errors), (b"", b""))

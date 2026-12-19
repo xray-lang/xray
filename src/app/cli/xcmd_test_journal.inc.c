@@ -16,7 +16,9 @@
 typedef enum TestEventKind {
     TEST_EVENT_CASE = 1, /* a selected or skipped test in report order, then its name */
     TEST_EVENT_BEGIN,    /* the test at index is next */
-    TEST_EVENT_ACTION,   /* an action is next, then its "@role name" */
+    TEST_EVENT_ACTION,   /* index is the role, followed by the declaration name */
+    TEST_EVENT_PANIC,    /* the child fills a fixed slot during its selected test */
+    TEST_EVENT_DIAGNOSTIC, /* fatal reporter bytes, then the actual code */
     TEST_EVENT_END,      /* the test at index has its status, then the cause */
     TEST_EVENT_DONE      /* a TestFileOutcome, then the file's own error */
 } TestEventKind;
@@ -36,17 +38,36 @@ typedef struct TestJournal {
     bool failed;
 } TestJournal;
 
+/* Each process opens its own journal before any guest worker can launch
+ * another program. The nested runner receives the path, never the stream. */
+static FILE *test_journal_open(const char *path, const char *mode) {
+    FILE *stream = xr_file_open(path, mode);
+#if !XR_OS_WINDOWS
+    if (stream) {
+        int fd = fileno(stream);
+        int flags = fcntl(fd, F_GETFD);
+        if (flags < 0 || fcntl(fd, F_SETFD, flags | FD_CLOEXEC) < 0) {
+            fclose(stream);
+            return NULL;
+        }
+    }
+#endif
+    return stream;
+}
+
 /* Where a journal stopped. Text borrows the journal's bytes. */
 typedef struct TestProgress {
-    const char *action;
-    size_t action_length;
+    const char *name;
+    size_t name_length;
+    XrXirTestRole role;
+    uint32_t panic_code;
     uint32_t index;
     bool running, done;
 } TestProgress;
 
 static void test_journal_write(TestJournal *journal, TestEvent event, const void *head, size_t head_length,
     const void *tail, size_t tail_length) {
-    if (!journal->stream) return;
+    if (!journal->stream || journal->failed) return;
     event.length = (uint64_t)head_length + tail_length;
     if (fwrite(&event, sizeof(event), 1, journal->stream) != 1 ||
         (head_length && fwrite(head, 1, head_length, journal->stream) != head_length) ||
@@ -64,12 +85,65 @@ static void test_journal_begin(TestJournal *journal, uint32_t index) {
     test_journal_write(journal, (TestEvent){.kind=TEST_EVENT_BEGIN, .index=index}, NULL, 0, NULL, 0);
 }
 
-static void test_journal_action(TestJournal *journal, const char *role, const char *name, size_t length) {
-    char head[24];
-    int written = snprintf(head, sizeof(head), "@%s ", role);
-    if (written > 0 && (size_t)written < sizeof(head))
-        test_journal_write(journal, (TestEvent){.kind=TEST_EVENT_ACTION}, head, (size_t)written, name, length);
-    else journal->failed = true;
+/* While the file process waits, only its expected-panic child may write
+ * this slot. A missing or interrupted write cannot confirm a diagnostic. */
+typedef struct TestPanicReceipt {
+    uint32_t code, complement;
+} TestPanicReceipt;
+
+static long test_journal_reserve_panic(TestJournal *journal) {
+    const TestPanicReceipt empty = {0};
+    test_journal_write(journal, (TestEvent){.kind=TEST_EVENT_PANIC}, &empty, sizeof(empty), NULL, 0);
+    long end = journal->failed ? -1 : ftell(journal->stream);
+    if (end < (long)sizeof(empty)) journal->failed = true;
+    return end;
+}
+
+static FILE *test_journal_open_panic(const char *path) {
+    FILE *stream = test_journal_open(path, "r+b");
+    if (!stream) return NULL;
+    TestEvent event;
+    TestPanicReceipt slot;
+    if (setvbuf(stream, NULL, _IONBF, 0) == 0 &&
+        fseek(stream, -(long)(sizeof(event) + sizeof(slot)), SEEK_END) == 0 &&
+        fread(&event, sizeof(event), 1, stream) == 1 &&
+        event.kind == TEST_EVENT_PANIC && event.length == sizeof(slot) &&
+        fread(&slot, sizeof(slot), 1, stream) == 1 && !slot.code && !slot.complement &&
+        fseek(stream, -(long)sizeof(slot), SEEK_END) == 0) return stream;
+    fclose(stream);
+    return NULL;
+}
+
+static void test_journal_record_panic(void *context, uint32_t code) {
+    const TestPanicReceipt slot = {code, ~code};
+    (void)fwrite(&slot, sizeof(slot), 1, (FILE *)context);
+}
+
+/* Guest stderr and the runtime reporter share a stream. Preserve exactly
+ * the reporter's bytes, and commit them only after a complete diagnostic. */
+static void test_journal_diagnostic(void *context, const void *bytes, size_t length) {
+    test_journal_write(context, (TestEvent){.kind=TEST_EVENT_DIAGNOSTIC}, bytes, length, NULL, 0);
+}
+
+static void test_journal_finish_diagnostic(void *context, uint32_t code) {
+    test_journal_write(context, (TestEvent){.kind=TEST_EVENT_DIAGNOSTIC, .index=code}, NULL, 0, NULL, 0);
+}
+
+static bool test_journal_confirm_panic(TestJournal *journal, long end, uint32_t expected) {
+    TestPanicReceipt slot;
+    FILE *stream = journal->stream;
+    if (fseek(stream, 0, SEEK_END) != 0 || ftell(stream) != end ||
+        fseek(stream, end - (long)sizeof(slot), SEEK_SET) != 0 ||
+        fread(&slot, sizeof(slot), 1, stream) != 1 || fseek(stream, end, SEEK_SET) != 0) {
+        journal->failed = true;
+        return false;
+    }
+    return slot.code == expected && slot.complement == ~expected;
+}
+
+static void test_journal_action(TestJournal *journal, const XrLirTestPlanRole *action) {
+    test_journal_write(journal, (TestEvent){.kind=TEST_EVENT_ACTION, .index=(uint32_t)action->role},
+        action->name, action->name_length, NULL, 0);
 }
 
 static void test_journal_end(TestJournal *journal, uint32_t index, const TestReportCase *row) {
@@ -108,7 +182,8 @@ static bool test_journal_read(const uint8_t *bytes, size_t size, TestReportFile 
             (void **)&file->cases) != XR_COMPILE_RESOURCE_OK) return false;
     for (size_t at = 0; test_journal_next(bytes, size, &at, &event, &payload);) {
         const size_t length = (size_t)event.length;
-        if (event.status > TEST_REPORT_SKIPPED || progress->done) return false;
+        if (event.status > TEST_REPORT_SKIPPED || progress->done || progress->panic_code ||
+            (file->diagnostic.length && event.kind != TEST_EVENT_DIAGNOSTIC)) return false;
         switch ((TestEventKind)event.kind) {
         case TEST_EVENT_CASE:
             if (event.index != file->tests) return false;
@@ -117,18 +192,38 @@ static bool test_journal_read(const uint8_t *bytes, size_t size, TestReportFile 
             break;
         case TEST_EVENT_BEGIN:
             if (event.index >= file->tests) return false;
-            progress->index = event.index;
-            progress->running = true;
+            *progress = (TestProgress){.index=event.index, .running=true};
             break;
         case TEST_EVENT_ACTION:
-            progress->action = payload;
-            progress->action_length = length;
+            if (!length || !event.index || event.index > XR_XIR_TEST_ROLE_AFTER_EACH ||
+                event.index == XR_XIR_TEST_ROLE_SKIP) return false;
+            if (event.index == XR_XIR_TEST_ROLE_TEST) {
+                if (!progress->running) return false;
+                const TestReportCase *row = &file->cases[progress->index];
+                if (row->name_length != length || memcmp(row->name, payload, length)) return false;
+            }
+            progress->role = (XrXirTestRole)event.index;
+            progress->name = payload;
+            progress->name_length = length;
+            break;
+        case TEST_EVENT_PANIC:
+            if (!progress->running || length != sizeof(TestPanicReceipt)) return false;
+            break;
+        case TEST_EVENT_DIAGNOSTIC:
+            if (!progress->name) return false;
+            if (event.index) {
+                if (length || !file->diagnostic.length) return false;
+                progress->panic_code = event.index;
+            } else {
+                file->diagnostic.resources = resources;
+                if (!length || !test_report_write(&file->diagnostic, payload, length)) return false;
+            }
             break;
         case TEST_EVENT_END:
             if (event.index >= file->tests) return false;
             file->cases[event.index].status = (TestReportStatus)event.status;
             if (!test_report_write(&file->cases[event.index].cause, payload, length)) return false;
-            progress->running = false;
+            *progress = (TestProgress){0};
             break;
         case TEST_EVENT_DONE: {
             TestFileOutcome outcome;
