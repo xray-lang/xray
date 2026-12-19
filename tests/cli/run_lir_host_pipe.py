@@ -11,19 +11,23 @@ import sys
 import tempfile
 
 
+# A task step reads its failure context once into a local.
+EXEC = r"(?:xrt_exec_current\(\)|xrl_exec)"
+
+
 def assert_status_calls(body: str, callee: str, count: int) -> None:
     """Verify the host outcome is consumed before using a success value."""
     calls = list(re.finditer(r"\b" + callee + r"\([^\n]*\);\n", body))
     assert len(calls) == count, (callee, len(calls), count)
     for call in calls:
         check = body[call.end():call.end() + 130]
-        assert re.match(r"\s*(?:\}\s*)?if \(xrt_exec_current\(\)->status != XRT_STATUS_OK\) \{\s*"
+        assert re.match(r"\s*(?:\}\s*)?if \(" + EXEC + r"->status != XRT_STATUS_OK\) \{\s*"
                         r"goto xrl_driven_failure\d+;", check), (callee, check)
 
 
 def assert_unwind(body: str, count: int) -> None:
-    blocks = re.findall(r"if \(xrt_unwind_begin\(xrt_exec_current\(\)\)\) \{\n"
-                        r"((?:\s*xrl_f\d+\([^\n]*\);\n)+)\s*xrt_unwind_end\(xrt_exec_current\(\)\);", body)
+    blocks = re.findall(r"if \(xrt_unwind_begin\(" + EXEC + r"\)\) \{\n"
+                        r"((?:\s*xrl_f\d+\([^\n]*\);\n)+)\s*xrt_unwind_end\(" + EXEC + r"\);", body)
     assert len(blocks) == count, (count, blocks)
     assert body.count("xrt_unwind_begin(") == body.count("xrt_unwind_end(") == count, count
 

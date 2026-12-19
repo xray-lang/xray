@@ -23,7 +23,7 @@ def verify(text):
     # Send and receive are actual cancellation points. Both failed child
     # paths must relinquish their live owners before the common frame exit.
     for start, operation in ((sending, body[sending:receiving]), (receiving, body[receiving:])):
-        edge = re.search(r"(v\d+) = xrt_exec_current\(\)->status;\s+if \(\1 == 0\).*?\} else \{.*?goto (bb\d+);",
+        edge = re.search(r"(v\d+) = xrl_exec->status;\s+if \(\1 == 0\).*?\} else \{.*?goto (bb\d+);",
                          operation, re.S)
         if not edge:
             raise AssertionError("a channel operation must select its cancellation edge")

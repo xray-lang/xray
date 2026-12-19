@@ -352,7 +352,8 @@
     "stderr": "",
     "c_count": {
       "if (xrt_native_sleep_park_begin(": 2,
-      "XrtManagedStatus capture_status = xrt_native_task_park_captures(": 4
+      "XrtManagedStatus capture_status = captures[0].previous == captures[0].next ?": 4,
+      "            xrt_native_task_park_captures(xrl_frame ? xrl_root : NULL": 4
     }
   },
   "read_claim": {
