@@ -254,15 +254,19 @@ static void rune_arrays(void) {
     const uint64_t invalid[] = {UINT64_C(0xd800), UINT64_C(0x110000), UINT64_C(0x100000041)};
     baseline = xrt_billing_owner_stats(fixture.billing);
     for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i) {
+        XrtManagedHeader *empty = NULL;
+        const uint64_t rows[] = {0, invalid[i]};
+        REJECT_PROVEN("an Array construction names its family, its live rows and a true-empty output",
+            xrt_array_backing_rune_create(&fixture.types, rows, 2, 2, &empty));
         XrtArrayUpdate edit = {XRT_ARRAY_UPDATE_SET, 0, {.kind=kind, .value.rune=invalid[i]}};
         REJECT_PROVEN("callers reject a negative length; the fill is one admitted item",
-            xrt_array_backing_repeat_create(&fixture.types, &edit.item, 1, &slot_out));
+            xrt_array_backing_repeat_create(&fixture.types, &edit.item, 1, &empty));
         for (unsigned attempt = 0; attempt < 2; ++attempt) {
             bool applied = true;
             REJECT_PROVEN("an element update carries one admitted item",
                 xrt_array_backing_try_update(copy, &edit, &applied));
             REJECT_PROVEN("an element update carries one admitted item",
-                xrt_array_backing_update_create(&fixture.types, copy, &edit, &slot_out));
+                xrt_array_backing_update_create(&fixture.types, copy, &edit, &empty));
             edit.operation = XRT_ARRAY_UPDATE_PUSH;
         }
     }
