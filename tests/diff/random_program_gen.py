@@ -559,6 +559,8 @@ class Generator:
         return Expr(f"{OPEN}{number}{SEAL}{made.x}{CLOSE}", f"{OPEN}{number}{SEAL}{made.p}{CLOSE}", made.strength, made.bare)
 
     def compose(self, ty, depth: int, typed: bool) -> Expr:
+        if typed and ty in NUMBERS and self.chance(0.12):
+            return self.literals(ty, min(max(depth, 1), 3))
         if depth <= 0 or self.chance(0.15):
             return self.leaf(ty, typed)
         choices = [self.ternary, self.ternary, self.select, self.call, self.call, self.item, self.callback_call]
@@ -595,6 +597,48 @@ class Generator:
                 return made
         return self.leaf(ty, typed)
 
+    def literals(self, ty: str, depth: int) -> Expr:
+        """An expression of literals only, computed in the type of its position.
+
+        Its conditions and shift counts are ordinary expressions with their own
+        type. They run where they are written, before an operand to the right."""
+        if depth <= 0 or self.chance(0.15):
+            made = self.literal(ty, True)
+            return Expr(made.x, made.p, made.strength, bare=True)
+        steps = ["neg", "ternary", "ternary", "binary", "binary", "binary"]
+        if ty in INT_BITS and not self.guarded:
+            steps += ["inv", "shift"] + ["divide"] * (ty in DIVIDES)
+        step = self.rng.choice(steps)
+        if step == "ternary":
+            condition = self.expr("bool", depth - 1)
+            yes, no = self.literals(ty, depth - 1), self.literals(ty, depth - 1)
+            if not plain_branch(ungroup(yes.x)):
+                yes = self.literals(ty, 0)
+            text = f"{self.wrap(condition, OR)} ? {ungroup(yes.x)} : {self.wrap(no, TERNARY)}"
+            return Expr(text, f"({yes.p} if {condition.p} else {no.p})", TERNARY, bare=True)
+        left = self.literals(ty, depth - 1)
+        if step == "neg" and ty[0] == "u" and unmarked(left.x).strip("()").isdigit():
+            step = "inv"  # `-3` is one literal, which an unsigned type cannot hold
+        if step in ("neg", "inv"):
+            inner = self.wrap(left, PREFIX)
+            inner = f"({inner})" if unmarked(inner).startswith("-") else inner
+            return Expr(("-" if step == "neg" else "~") + inner, f'{step}("{ty}", {left.p})', PREFIX, bare=True)
+        if step == "shift":
+            count = self.expr(self.rng.choice(INTS), depth - 1)
+            name, strength = ARITHMETIC["<<"]
+            return Expr(f"{self.wrap(left, strength)} << {self.wrap(count, strength + 1)}",
+                        f'{name}("{ty}", {left.p}, {count.p})', strength, bare=True)
+        if step == "divide":
+            operator, right = self.rng.choice("/%"), self.number(self.integer(ty) or 1)
+        else:
+            operator = self.rng.choice("+-*/" if ty in FLOATS else "+-*" if self.guarded else "+-*&|^")
+            right = self.literals(ty, depth - 1)
+        strength = BITWISE.get(operator) or ARITHMETIC[operator][1]
+        text = f"{self.wrap(left, strength)} {operator} {self.wrap(right, strength + 1)}"
+        if operator in BITWISE:
+            return Expr(text, f"({left.p} {operator} {right.p})", strength, bare=True)
+        return Expr(text, f'{ARITHMETIC[operator][0]}("{ty}", {left.p}, {right.p})', strength, bare=True)
+
     def number(self, value: int) -> Expr:
         """A literal operand, which takes the type of the other one."""
         return Expr(str(value), str(value), ATOM if value >= 0 else PREFIX)
@@ -622,6 +666,10 @@ class Generator:
             elif operator in "/%" and not self.risky:
                 left = self.expr(ty, depth)
                 right = self.number(self.integer(ty) or 1)
+            elif operator in "/%" and ty == "i64":
+                # Literals that always divide by zero may be refused when compiled.
+                left, right = self.expr(ty, depth), self.expr(ty, depth)
+                right = Expr(f"({self.wrap(right, PREFIX)} as i64)", right.p)
             else:
                 left, right = self.pair(ty, depth)
         strength = BITWISE.get(operator) or ARITHMETIC[operator][1]
