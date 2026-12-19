@@ -25,8 +25,8 @@ BASH = Path(shutil.which("git")).parents[1] / "bin/bash.exe" if os.name == "nt" 
 BASE, HEAD = "a" * 40, "b" * 40
 
 
-def shell(body, *, check=True, **env):
-    result = subprocess.run([BASH, "--noprofile", "--norc", "-c", body], cwd=ROOT,
+def shell(body, *, check=True, cwd=ROOT, **env):
+    result = subprocess.run([BASH, "--noprofile", "--norc", "-c", body], cwd=cwd,
                             capture_output=True, timeout=10, env=dict(os.environ, **env))
     # Decode here so a Windows pipe reader cannot lose the exception in a worker thread.
     text = subprocess.CompletedProcess(result.args, result.returncode,
@@ -95,51 +95,136 @@ git() {
                 compile(fragment, "workflow", "exec")
         self.assertEqual(len(snippets(SCRIPT)), 2)
 
-    def test_measurement_mounts_and_pinned_image(self):
+    def test_one_runner_checks_out_both_pinned_revisions(self):
         job = JOBS["measure"]
-        self.assertEqual(job["strategy"]["matrix"]["revision"], ["baseline", "candidate"])
-        self.assertEqual(job["strategy"]["fail-fast"], "false")
-        self.assertEqual(job["env"]["REVISION"], "${{ needs.prepare.outputs[matrix.revision] }}")
-        self.assertEqual(job["env"]["TOOLS_REVISION"], "${{ needs.prepare.outputs.candidate }}")
-        self.assertEqual(job["env"]["IMAGE"], JOBS["compare"]["env"]["IMAGE"])
-        run = next(s["run"] for s in job["steps"] if "docker run" in s.get("run", ""))
+        self.assertEqual(job["needs"], "prepare")
+        self.assertNotIn("strategy", job)
+        self.assertNotIn("continue-on-error", job)
+        self.assertEqual(job["env"], JOBS["compare"]["env"])
+        self.assertEqual(job["env"], {
+            "BASELINE": "${{ needs.prepare.outputs.baseline }}",
+            "CANDIDATE": "${{ needs.prepare.outputs.candidate }}",
+            "IMAGE": "${{ needs.prepare.outputs.image }}",
+        })
+        checkouts = [s["with"] for s in job["steps"] if s.get("uses", "").startswith("actions/checkout@")]
+        self.assertCountEqual([(c["path"], c["ref"]) for c in checkouts],
+                              [("baseline", "${{ env.BASELINE }}"), ("candidate", "${{ env.CANDIDATE }}")])
+
+    def run_measurements(self, *, failed="", loaded="sha256:tools", baseline=BASE, candidate=HEAD):
+        run, = [s["run"] for s in JOBS["measure"]["steps"] if "docker run" in s.get("run", "")]
+        # Record argv separately from progress messages, including calls that return failure.
         fake_tools = r'''
-git() { if [[ $2 == source ]]; then echo "$REVISION"; else echo "$TOOLS_REVISION"; fi; }
-mkdir() { :; }
+RUNNER_TEMP="$PWD/build area"
+mkdir "$RUNNER_TEMP"
+printf '%s\0' "$PWD" > calls
+git() {
+  case "$*" in
+    "-C baseline rev-parse HEAD") echo "$BASE_HEAD";;
+    "-C candidate rev-parse HEAD") echo "$CANDIDATE_HEAD";;
+    *) return 1;;
+  esac
+}
 docker() {
   case "$1 $2" in
-    "image load") return 0;;
-    "image inspect") echo "$LOADED";;
-    "run "*) printf '%s\0' "$@" "END";;
+    "image load") [[ $3 == -i && $4 == "$RUNNER_TEMP/acceptance-image.tar.gz" ]] && loaded=yes;;
+    "image inspect") [[ $loaded == yes && $5 == xray-acceptance ]] && echo "$LOADED";;
+    "run "*)
+      printf '%s\0' "$@" "" >> calls
+      for arg in "$@"; do
+        if [[ $arg == "$RUNNER_TEMP/product-$FAIL_MOUNT" ]]; then return 73; fi
+      done;;
     *) return 1;;
   esac
 }
 '''
-        env = dict(IMAGE="sha256:tools", LOADED="sha256:tools", REVISION=BASE,
-                   TOOLS_REVISION=HEAD, RUNNER_TEMP="/build area")
-        result = shell(fake_tools + run, **env)
-        build, measure, empty = result.stdout.split("END\0")
-        self.assertFalse(empty)
-        for call in (build, measure):
-            argv = call.split("\0")
+        with tempfile.TemporaryDirectory(prefix="paired measurement ") as work:
+            result = shell(fake_tools + run, cwd=work, check=False, BASELINE=BASE, CANDIDATE=HEAD,
+                           IMAGE="sha256:tools", LOADED=loaded, BASE_HEAD=baseline, CANDIDATE_HEAD=candidate,
+                           FAIL_MOUNT=failed)
+            root, calls = (Path(work) / "calls").read_bytes().decode("utf-8").split("\0", 1)
+        commands = calls.split("\0\0")
+        self.assertEqual(commands.pop(), "")
+        return result, root, [command.split("\0") for command in commands]
+
+    def test_measurement_mounts_and_pinned_image(self):
+        result, root, commands = self.run_measurements()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(commands), 4)
+        limits = []
+        for argv in commands:
             self.assertIn("--read-only", argv)
             self.assertIn("--init", argv)
             for flag, value in (("--network", "none"), ("--cap-drop", "ALL"),
-                                ("--security-opt", "no-new-privileges"), ("--pids-limit", "256")):
+                                ("--security-opt", "no-new-privileges"), ("--pids-limit", "256"),
+                                ("--memory", "4g"), ("--memory-swap", "4g"), ("--cpus", "2")):
                 self.assertEqual(argv[argv.index(flag) + 1], value)
             self.assertIn("--user", argv)
-            self.assertIn("--memory", argv)
-            self.assertIn("--cpus", argv)
-            self.assertIn("sha256:tools", argv)
-            self.assertIn("timeout", argv)
-        self.assertIn("/source:/input:ro\0", build)
-        self.assertIn("/build area/product:/xray\0", build)
-        self.assertIn("/build area/product:/xray:ro\0", measure)
-        self.assertIn("/tools:/tools:ro\0", measure)
-        self.assertIn("/evidence:/results\0", measure)
-        self.assertEqual(measure.split("\0")[-4:-1], ["/tools/scripts/measure_acceptance.sh", BASE, HEAD])
-        env["LOADED"] = "sha256:other"
-        self.assertNotEqual(shell(fake_tools + run, check=False, **env).returncode, 0)
+            start = argv.index("sha256:tools") + 1
+            self.assertEqual(argv[start:start + 3], ["timeout", "-k", "30s"])
+            limits.append(argv[start + 3])
+        self.assertEqual(limits, ["30m", "135m"] * 2)
+        # Leave room for checkout, loading the image, timeout grace periods and both uploads.
+        budget = int(JOBS["measure"]["timeout-minutes"])
+        self.assertEqual(budget - sum(int(limit[:-1]) for limit in limits), 30)
+        for index, (side, revision) in enumerate((("baseline", BASE), ("candidate", HEAD))):
+            build, measure = commands[2 * index:2 * index + 2]
+            product = f"{root}/build area/product-{side}"
+            self.assertEqual([build[i + 1] for i, arg in enumerate(build) if arg == "-v"],
+                             [f"{root}/{side}:/input:ro", f"{product}:/xray"])
+            self.assertEqual([measure[i + 1] for i, arg in enumerate(measure) if arg == "-v"],
+                             [f"{product}:/xray:ro", f"{root}/candidate:/tools:ro",
+                              f"{root}/evidence/{side}:/results"])
+            self.assertEqual(measure[-3:], ["/tools/scripts/measure_acceptance.sh", revision, HEAD])
+
+    def test_wrong_image_or_checkout_prevents_both_builds(self):
+        for wrong in (dict(loaded="sha256:other"), dict(baseline=HEAD), dict(candidate=BASE)):
+            with self.subTest(**wrong):
+                result, _, commands = self.run_measurements(**wrong)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(commands, [])
+
+    def test_failure_survives_the_other_revision_and_skips_only_an_unbuilt_product(self):
+        stages = ["baseline:/xray", "baseline:/xray:ro", "candidate:/xray", "candidate:/xray:ro"]
+        for failed in stages:
+            with self.subTest(failed=failed):
+                result, root, commands = self.run_measurements(failed=failed)
+                self.assertNotEqual(result.returncode, 0)
+                prefix = f"{root}/build area/product-"
+                actual = [arg[len(prefix):] for argv in commands for arg in argv if arg.startswith(prefix)]
+                self.assertEqual(actual, [stage for stage in stages if stage != failed + ":ro"])
+
+    def test_each_artifact_requires_its_own_safe_output_even_after_failure(self):
+        steps = JOBS["measure"]["steps"]
+        uploads = [s for s in steps if s.get("uses", "").startswith("actions/upload-artifact@")]
+        self.assertEqual(len(uploads), 2)
+        fake_find = r'''
+find() {
+  [[ $* == "$DIRECTORY ! -type f ! -type d -print -quit" ]] || return 2
+  case "$PROBE" in
+    special) echo "$1/nested/special";;
+    unreadable) return 1;;
+  esac
+}
+'''
+        for side in ("baseline", "candidate"):
+            directory = f"evidence/{side}"
+            inspect = next(s for s in steps if s.get("id") == f"inspect_{side}")
+            upload = next(s for s in uploads if s["with"]["name"] == f"acceptance-{side}")
+            self.assertLess(steps.index(inspect), steps.index(upload))
+            self.assertEqual(inspect["if"], "always()")
+            self.assertEqual(upload["name"], f"Upload {side} evidence")
+            self.assertEqual(upload["if"], f"always() && steps.inspect_{side}.outputs.safe == 'true'")
+            self.assertEqual(upload["with"]["path"], directory + "/")
+            self.assertEqual(upload["with"]["if-no-files-found"], "error")
+            self.assertEqual(upload["with"]["overwrite"], "true")
+            for probe in ("regular", "special", "unreadable"):
+                with self.subTest(side=side, probe=probe), tempfile.TemporaryDirectory() as work:
+                    output = Path(work) / "inspection"
+                    output.touch()
+                    result = shell(fake_find + inspect["run"], cwd=work, check=False, DIRECTORY=directory,
+                                   PROBE=probe, GITHUB_OUTPUT=output.as_posix())
+                    self.assertEqual(result.returncode == 0, probe == "regular", result.stderr)
+                    self.assertEqual(output.read_bytes(), b"safe=true\n" if probe == "regular" else b"")
 
     def test_complete_smoke_then_bounded_corpus(self):
         commands = SCRIPT.replace("\\\n", " ").splitlines()

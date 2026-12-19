@@ -74,28 +74,24 @@ jobs:
           overwrite: true
 
   measure:
-    name: Measure ${{ matrix.revision }} acceptance
+    name: Measure both revisions on one runner
     needs: prepare
     runs-on: ubuntu-24.04
     timeout-minutes: 360
-    strategy:
-      fail-fast: false
-      matrix:
-        revision: [baseline, candidate]
     env:
-      REVISION: ${{ needs.prepare.outputs[matrix.revision] }}
-      TOOLS_REVISION: ${{ needs.prepare.outputs.candidate }}
+      BASELINE: ${{ needs.prepare.outputs.baseline }}
+      CANDIDATE: ${{ needs.prepare.outputs.candidate }}
       IMAGE: ${{ needs.prepare.outputs.image }}
     steps:
       - uses: actions/checkout@v4
         with:
-          path: source
-          ref: ${{ env.REVISION }}
+          path: baseline
+          ref: ${{ env.BASELINE }}
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          path: tools
-          ref: ${{ env.TOOLS_REVISION }}
+          path: candidate
+          ref: ${{ env.CANDIDATE }}
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
@@ -107,36 +103,67 @@ jobs:
           set -euo pipefail
           docker image load -i "$RUNNER_TEMP/acceptance-image.tar.gz"
           test "$(docker image inspect -f '{{.Id}}' xray-acceptance)" = "$IMAGE"
-          test "$(git -C source rev-parse HEAD)" = "$REVISION"
-          test "$(git -C tools rev-parse HEAD)" = "$TOOLS_REVISION"
-          mkdir "$RUNNER_TEMP/product" evidence
+          test "$(git -C baseline rev-parse HEAD)" = "$BASELINE"
+          test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE"
+          mkdir evidence evidence/baseline evidence/candidate
           options=(--rm --init --network none --cap-drop ALL --security-opt no-new-privileges
                    --pids-limit 256 --cpus 2 --memory 4g --memory-swap 4g --user "$(id -u):$(id -g)"
                    --read-only --tmpfs /tmp:exec,nosuid,nodev,size=2g,mode=1777 --workdir /xray)
-          # Configuration and generators write into a disposable copy, never into either checkout.
-          docker run "${options[@]}" -v "$PWD/source:/input:ro" -v "$RUNNER_TEMP/product:/xray" \
-            "$IMAGE" timeout -k 30s 30m bash -euc '
-              cp -a /input/. /xray/
-              cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-                -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18
-              cmake --build build --parallel 2 --target xray lir_test_suite_vm'
-          docker run "${options[@]}" -v "$RUNNER_TEMP/product:/xray:ro" \
-            -v "$PWD/tools:/tools:ro" -v "$PWD/evidence:/results" \
-            "$IMAGE" timeout -k 30s 300m bash /tools/scripts/measure_acceptance.sh "$REVISION" "$TOOLS_REVISION"
-      - name: Check output types before preserving complete or partial evidence
-        id: inspect
+          # Keep the machine and limits fixed. Each build and measurement has a fresh container.
+          # Reserve 30 minutes for setup, timeout grace periods and evidence uploads.
+          failed=0
+          for side in baseline candidate; do
+            revision="$BASELINE"
+            if [[ $side == candidate ]]; then revision="$CANDIDATE"; fi
+            product="$RUNNER_TEMP/product-$side"
+            mkdir "$product"
+            echo "Measuring $side at $revision"
+            if ! docker run "${options[@]}" -v "$PWD/$side:/input:ro" -v "$product:/xray" \
+              "$IMAGE" timeout -k 30s 30m bash -euc '
+                cp -a /input/. /xray/
+                cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+                  -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18
+                cmake --build build --parallel 2 --target xray lir_test_suite_vm'; then
+              failed=1
+              continue
+            fi
+            docker run "${options[@]}" -v "$product:/xray:ro" \
+              -v "$PWD/candidate:/tools:ro" -v "$PWD/evidence/$side:/results" \
+              "$IMAGE" timeout -k 30s 135m bash /tools/scripts/measure_acceptance.sh "$revision" "$CANDIDATE" || failed=1
+          done
+          exit "$failed"
+      - name: Check baseline output types before preserving evidence
+        id: inspect_baseline
         if: always()
         shell: bash
         run: |
           set -euo pipefail
-          invalid="$(find evidence ! -type f ! -type d -print -quit)"
+          invalid="$(find evidence/baseline ! -type f ! -type d -print -quit)"
           test -z "$invalid"
           echo 'safe=true' >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
-        if: always() && steps.inspect.outputs.safe == 'true'
+      - name: Upload baseline evidence
+        uses: actions/upload-artifact@v4
+        if: always() && steps.inspect_baseline.outputs.safe == 'true'
         with:
-          name: acceptance-${{ matrix.revision }}
-          path: evidence/
+          name: acceptance-baseline
+          path: evidence/baseline/
+          if-no-files-found: error
+          overwrite: true
+      - name: Check candidate output types before preserving evidence
+        id: inspect_candidate
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          invalid="$(find evidence/candidate ! -type f ! -type d -print -quit)"
+          test -z "$invalid"
+          echo 'safe=true' >> "$GITHUB_OUTPUT"
+      - name: Upload candidate evidence
+        uses: actions/upload-artifact@v4
+        if: always() && steps.inspect_candidate.outputs.safe == 'true'
+        with:
+          name: acceptance-candidate
+          path: evidence/candidate/
           if-no-files-found: error
           overwrite: true
 
