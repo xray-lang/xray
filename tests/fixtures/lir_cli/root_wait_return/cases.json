@@ -195,7 +195,7 @@
     },
     "exit": 1,
     "stdout_utf8": "",
-    "stderr_utf8": "[Unobserved Panic] task #2 (bad), result 420 at {source}:6:16\n    panic at {source}:4:5\n[Uncaught Panic] E0420: division by zero\n"
+    "stderr_utf8": "[Uncaught Panic] E0420: division by zero\n"
   },
   "child_panic_receive_w2": {
     "source": "child_panic_receive.xr",
@@ -204,7 +204,7 @@
     },
     "exit": 1,
     "stdout_utf8": "",
-    "stderr_utf8": "[Unobserved Panic] task #2 (bad), result 420 at {source}:6:16\n    panic at {source}:4:5\n[Uncaught Panic] E0420: division by zero\n"
+    "stderr_utf8": "[Uncaught Panic] E0420: division by zero\n"
   },
   "child_panic_receive_w8": {
     "source": "child_panic_receive.xr",
@@ -213,7 +213,7 @@
     },
     "exit": 1,
     "stdout_utf8": "",
-    "stderr_utf8": "[Unobserved Panic] task #2 (bad), result 420 at {source}:6:16\n    panic at {source}:4:5\n[Uncaught Panic] E0420: division by zero\n"
+    "stderr_utf8": "[Uncaught Panic] E0420: division by zero\n"
   },
   "first_wait_receive_w1": {
     "source": "first_wait_receive.xr",

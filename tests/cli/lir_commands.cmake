@@ -818,9 +818,10 @@ if(ENABLE_ASAN AND ENABLE_UBSAN)
 endif()
 
 # The root continuation hands a channel wait back to the entry thread when a
-# deadlock report or an unobserved panic recalls it after the root's first
-# suspension. Each program runs on one, two and eight workers; the first-wait
-# and select programs are controls that never used the continuation's waiter.
+# deadlock report recalls it after the root's first suspension. A panicking
+# child ends the process while the root waits. Each program runs on one, two
+# and eight workers; the first-wait and select programs are controls that
+# never used the continuation's waiter.
 add_test(NAME test_lir_cli_root_wait_return
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}

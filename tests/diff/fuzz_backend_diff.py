@@ -99,10 +99,7 @@ class Known:
         return verdict == self.verdict and re.search(self.detail, detail) is not None
 
 
-OUT_OF_BOUNDS = "XR_RUN_6002: value operation rejected (status 6)"
 KNOWN_DEFECTS = (
-    Known("an index out of bounds is reported without its code E0430",
-          "var a = [1]\nprint(a[4])\n", Outcome("panic", "E0430"), "both-wrong", "got error " + re.escape(OUT_OF_BOUNDS)),
     Known("`c ? (a) : b` is read as a lambda head when `=>` follows later",
           "const a = true ? (1) : 2\nconst f = (x: i64) => x\nprint(a + f(1))\n", Outcome("ok", "", b"2\n"),
           "refused", "arrow lambda has no return-type position"),
@@ -137,7 +134,7 @@ KNOWN_DEFECTS = (
           "constructed XIR failed checking"),
     Known("a cleanup block beside a module variable is not lowered",
           "var v = 3\nfn f(a: i64) {\n    defer { v = 5 }\n    print(a)\n}\nf(4)\nprint(v)\n", Outcome("ok", "", b"4\n5\n"),
-          "refused", "operation needs a panic landing with active cleanup"),
+          "refused", "cleanup module-state operand is missing"),
     Known("a closure that captures cannot be built in a loop",
           "var v = 1\nfn f(a: i64) {\n    for (i in 0..2) { print([1, 2].reduce((x, y) => x + v, 0)) }\n}\nf(4)\n",
           Outcome("ok", "", b"2\n2\n"), "both-wrong", "frame environments require a single activation"),
@@ -216,7 +213,7 @@ class Harness:
         return Outcome("twin-error", lines[-1] if lines else f"exit {status}")
 
     @staticmethod
-    def classify(status: int | None, output: bytes, errors: bytes, strict: bool = False) -> Outcome:
+    def classify(status: int | None, output: bytes, errors: bytes) -> Outcome:
         if status is None:
             return Outcome("timeout")
         if status == 0:
@@ -227,8 +224,6 @@ class Harness:
         if panic:
             return Outcome("panic", panic.group(1).decode("ascii"), output)
         message = errors.decode("utf-8", "replace").strip()
-        if OUT_OF_BOUNDS in message:
-            return Outcome("error", OUT_OF_BOUNDS, output) if strict else Outcome("panic", "E0430", output)
         lines = message.splitlines()
         first = lines[0] if lines else f"exit {status} without a message"
         located = POSITION.match(first)
@@ -246,22 +241,22 @@ class Harness:
             return expected.kind, expected.detail
         return self.compare(program.xray(cut), expected, stem)
 
-    def compare(self, text: str, expected: Outcome, stem: Path, strict: bool = False) -> tuple[str, str]:
+    def compare(self, text: str, expected: Outcome, stem: Path) -> tuple[str, str]:
         """Run Xray source on both executors and judge them by `expected`."""
         source, artifact = stem.with_suffix(".xr"), stem.with_suffix(".exe")
         source.write_text(text, encoding="utf-8")
-        vm = self.classify(*self.execute([str(self.xray), "run", str(source)], stem), strict)
+        vm = self.classify(*self.execute([str(self.xray), "run", str(source)], stem))
         command = [str(self.xray), "build", "--native", str(source), "-o", str(artifact)]
-        native = self.classify(*self.execute(command, stem), strict)
+        native = self.classify(*self.execute(command, stem))
         if native.kind == "ok":
-            native = self.classify(*self.execute([str(artifact)], stem), strict)
+            native = self.classify(*self.execute([str(artifact)], stem))
             artifact.unlink(missing_ok=True)
         return verdict_of(expected, vm, native)
 
     def stale(self, index: int) -> str | None:
         """Why a known defect no longer behaves as recorded, if so."""
         known = KNOWN_DEFECTS[index]
-        verdict, detail = self.compare(known.source, known.expected, self.work / f"known{index}", strict=True)
+        verdict, detail = self.compare(known.source, known.expected, self.work / f"known{index}")
         if known.covers(verdict, detail) or known.varies and verdict == AGREE:
             return None
         return f"{known.name}: recorded as {known.verdict}, now {verdict} {detail}".rstrip()
