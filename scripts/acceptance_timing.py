@@ -1,6 +1,7 @@
 """Validate exact benchmark output within the observed command interval."""
 
 from io import BytesIO
+import re
 
 
 _FIB = "bench/native/coro/call_abi/product_fib.xr"
@@ -10,6 +11,7 @@ _ALLOC = "bench/native/coro/scheduler_baseline/product_alloc.xr"
 _COMPUTE = "bench/native/coro/scheduler_baseline/product_compute.xr"
 _SLEEP = "bench/native/coro/scheduler_baseline/product_sleep.xr"
 _RUNES = "tests/unicode/17.0.0/rune_iterator_baseline.xr"
+_REGEX = "tests/benchmarks/stdlib/regex/engine_workload.xr"
 
 PROGRAMS: dict[str, str] = {
     _FIB: "9e5b8c2e8effc9c03f7da9041fec58bffb3b5b9fe846ba2f49a889faa2b1fa78",
@@ -19,7 +21,21 @@ PROGRAMS: dict[str, str] = {
     _COMPUTE: "d43eb2daf2b7a475e2e4a9d749f443c622b9497949c31fec95dc48b7a876797e",
     _SLEEP: "4e525cd8a260b2993788d314cb129a66cecc8d47edea4bfd7eed03d316511f90",
     _RUNES: "38cf48e7640f92eb1de3f72b7d7d37760e817e02dcc300518ea824e3dd3d45c5",
+    _REGEX: "4b5a0b43b4184ad2644ac5bd6c7c8e29ee95728a9857474036d3182b4d4942eb",
 }
+
+# The input has 400 addresses. Each replacement drops nine bytes and
+# splitting on every comma leaves a final empty part.
+_REGEX_OUTPUT = re.compile(
+    rb"haystack bytes=14070\n"
+    rb"compile_200_ns=([0-9]{1,19})\n"
+    rb"test_50_ns=([0-9]{1,19}) acc=50\n"
+    rb"count_20_ns=([0-9]{1,19}) total=8000\n"
+    rb"findAll_20_ns=([0-9]{1,19}) nfound=400\n"
+    rb"replaceAll_20_ns=([0-9]{1,19}) rlen=10470\n"
+    rb"split_20_ns=([0-9]{1,19}) nparts=401\n"
+    rb"escape_200_ns=([0-9]{1,19}) elen=40\n"
+)
 
 # Prefix, suffix, minimum elapsed ns, and time spent asleep before timing.
 # The cold calls sleep for one millisecond at each zero leaf of fib(6),
@@ -77,6 +93,13 @@ def matches(key: str, stdout: bytes, evidence: dict) -> bool:
     window = end - start
     if key == _ALLOC:
         return _allocations(stdout, window)
+    if key == _REGEX:
+        result = _REGEX_OUTPUT.fullmatch(stdout)
+        if not result:
+            return False
+        # All seven timed loops run sequentially on the same thread.
+        durations = [_elapsed(field) for field in result.groups()]
+        return min(durations) > 0 and sum(durations) <= window
     prefix, suffix, minimum, before = _SINGLE[key]
     size = len(stdout) - len(prefix) - len(suffix)
     if not 1 <= size <= 19 or not stdout.startswith(prefix) or not stdout.endswith(suffix):

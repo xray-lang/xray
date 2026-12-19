@@ -2,6 +2,7 @@
 
 import hashlib
 from pathlib import Path
+import re
 import sys
 import unittest
 
@@ -15,6 +16,7 @@ SCHED = "bench/native/coro/scheduler_baseline/product_"
 FIB, RARE, STORED = (CALL + case + ".xr" for case in ("fib", "rare", "stored"))
 ALLOC, COMPUTE, SLEEP = (SCHED + case + ".xr" for case in ("alloc", "compute", "sleep"))
 RUNES = "tests/unicode/17.0.0/rune_iterator_baseline.xr"
+REGEX = "tests/benchmarks/stdlib/regex/engine_workload.xr"
 MASK = (1 << 64) - 1
 
 
@@ -56,9 +58,26 @@ def checksum(worker):
     return f"{sum(i & 255 for i in range(worker, 131072, 32))}\n".encode()
 
 
+def regex_output(durations):
+    # Recompute the fixed results with an independent engine.
+    hay = "".join(f"user{i}@example.com id={i} tag-{i}, " for i in range(400))
+    pattern = re.compile(r"([a-z]+)([0-9]+)@([a-z.]+)")
+    replaced = pattern.sub(r"<\1|\2>", hay)
+    parts = re.split(r",\s*", hay)
+    escaped = re.escape("a.b*c+d?e[f]g(h)i{j}k|l^m$n")
+    return (f"haystack bytes={len(hay.encode())}\n"
+            f"compile_200_ns={durations[0]}\n"
+            f"test_50_ns={durations[1]} acc={50 * bool(pattern.search(hay))}\n"
+            f"count_20_ns={durations[2]} total={20 * len(pattern.findall(hay))}\n"
+            f"findAll_20_ns={durations[3]} nfound={len(pattern.findall(hay))}\n"
+            f"replaceAll_20_ns={durations[4]} rlen={len(replaced)}\n"
+            f"split_20_ns={durations[5]} nparts={len(parts)}\n"
+            f"escape_200_ns={durations[6]} elen={len(escaped)}\n").encode()
+
+
 class TimingTests(unittest.TestCase):
     def test_reviewed_raw_files(self):
-        self.assertEqual(set(PROGRAMS), {FIB, RARE, STORED, ALLOC, COMPUTE, SLEEP, RUNES})
+        self.assertEqual(set(PROGRAMS), {FIB, RARE, STORED, ALLOC, COMPUTE, SLEEP, RUNES, REGEX})
         for path, digest in PROGRAMS.items():
             self.assertEqual(hashlib.sha256((ROOT / path).read_bytes()).hexdigest(), digest, path)
 
@@ -119,6 +138,27 @@ class TimingTests(unittest.TestCase):
         for bad in (raw.replace(b"12800000", b"12799999"), raw.replace(b"1095000000", b"1095000001"),
                     raw.replace(b" ", b"  "), raw.replace(b"19", b"019"), raw[:-1], raw * 2):
             self.assertFalse(matches(RUNES, bad, window()))
+
+    def test_regex_requires_all_results_in_order_within_one_interval(self):
+        times = [17, 19, 23, 29, 31, 37, 41]
+        raw = regex_output(times)
+        self.assertTrue(matches(REGEX, raw, window(sum(times))))
+        self.assertFalse(matches(REGEX, raw, window(sum(times) - 1)))
+        for field in (b"bytes=", b"acc=", b"total=", b"nfound=", b"rlen=", b"nparts=", b"elen="):
+            self.assertIn(field, raw)
+            self.assertFalse(matches(REGEX, raw.replace(field, field + b"1"), window()), field)
+        for index, value in enumerate(times):
+            needle = f"_ns={value}".encode()
+            self.assertIn(needle, raw)
+            for invalid in (b"", b"0", b"01", b"+1", b"-1", b"1.0", b" 1", b"9" * 20,
+                            str(1 << 63).encode(), b"1\0", b"1\n"):
+                self.assertFalse(matches(REGEX, raw.replace(needle, b"_ns=" + invalid), window()),
+                                 (index, invalid))
+        lines = raw.splitlines(keepends=True)
+        for bad in (raw[:-1], raw + b"\n", raw.replace(b"\n", b"\r\n"), raw.replace(b"_20_", b"_21_"),
+                    raw.replace(b" ", b"  "), raw + lines[-1], b"".join(lines[:-1]),
+                    b"".join(lines[:2] + [lines[3], lines[2]] + lines[4:])):
+            self.assertFalse(matches(REGEX, bad, window()))
 
     def test_allocation_intervals_and_ordered_checksums(self):
         # Independent workers may overlap. Sequential samples may not.

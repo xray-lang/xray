@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 import acceptance_corpus as gate
 import acceptance_semantics as semantics
 from test_acceptance_corpus import observation, program, stage, trace_stage
+from test_acceptance_timing import REGEX, regex_output
 
 runner = gate.runner
 PID = "tests/fixtures/lir_cli/target_platform/self_pid.xr"
@@ -170,7 +171,7 @@ class Semantics(unittest.TestCase):
         self.assertEqual(results, sorted(rows, key=lambda r: r["id"]))
 
     def test_pinned_catalog(self):
-        self.assertEqual(len(semantics._RULES), 19)
+        self.assertEqual(len(semantics._RULES), 20)
         programs = []
         for key in semantics._RULES:
             with self.subTest(key=key):
@@ -185,6 +186,39 @@ class Semantics(unittest.TestCase):
                              ("exclusive", True), ("workers", 1), ("stdin", "input"), ("oracle", {})):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 semantics.reviewed(dict(item(PID), **{field: value}))
+
+    def test_regex_requires_both_versions_and_both_engines(self):
+        for field in ("fixed_ids", "smoke_ids"):
+            with self.assertRaises(ValueError):
+                semantics.reviewed(dict(item(REGEX), **{field: ["fixed"]}))
+        rows = [capture(1, REGEX), capture(2, REGEX)]
+        for i, row in enumerate(rows):
+            for j, engine in enumerate(("vm", "native")):
+                trace_stage(row[engine], regex_output([10 + i * 2 + j] * 7))
+            self.assertEqual(validate(row)["agreement"], 0)
+        failures, log = comparison([rows[0]], [rows[1]])
+        self.assertEqual(failures, [])
+        self.assertIn("reviewed_semantic: 1 -> 1", log)
+        self.assertIn("equal: 0 -> 0", log)
+        self.assertTrue(comparison([rows[0]], [deepcopy(rows[0])])[0])
+        for side in (0, 1):
+            for engine in ("vm", "native"):
+                with self.subTest(side=side, engine=engine):
+                    pair = deepcopy(rows)
+                    del pair[side][engine]["stdout_base64"]
+                    with self.assertRaises((KeyError, ValueError)):
+                        validate(pair[side])
+                    pair = deepcopy(rows)
+                    trace_stage(pair[side][engine], regex_output([150_000] * 7))
+                    with self.assertRaises(ValueError):
+                        validate(pair[side])
+                    self.assertTrue(comparison([pair[0]], [pair[1]])[0])
+        for row in rows:
+            row["vm"].update(status="timeout", exit_code=None)
+            trace_stage(row["vm"], b"haystack bytes=14070\n")
+            self.assertEqual(validate(row)["agreement"], 0)
+        failures, _ = comparison([rows[0]], [rows[1]])
+        self.assertTrue(any("four independent" in message for message in failures))
 
     def test_plan_map_requires_four_independent_valid_lane_results(self):
         key = "tests/aot/filetests/cgen/parallel_plan_map_state_intrinsic.xr"
