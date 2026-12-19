@@ -374,9 +374,12 @@ static bool storage_occurrence_start(StorageOccurrenceQuery *query,
     return true;
 }
 
-static XrXirStatus storage_occurrence_ages(XirStorageFlow *flow, const XirStorageValuePoint *point,
-                                           uint32_t occurrence, uint32_t allocation,
-                                           uint32_t *ages) {
+/* The generations of one occurrence that can reach a point. None without a
+ * remainder means that no feasible path reaches it, as in a branch on a
+ * literal condition, so whatever the point does never runs. */
+static XrXirStatus storage_occurrence_reach(XirStorageFlow *flow, const XirStorageValuePoint *point,
+                                            uint32_t occurrence, uint32_t allocation,
+                                            uint32_t *ages) {
     if (point->point != XIR_STORAGE_BEFORE && point->point != XIR_STORAGE_NORMAL)
         return storage_reference_pending(flow, XIR_EXECUTION_REMAINDER_OPAQUE);
     StorageOccurrenceQuery query = {.flow = flow,
@@ -388,13 +391,25 @@ static XrXirStatus storage_occurrence_ages(XirStorageFlow *flow, const XirStorag
         if (!storage_occurrence_expand(&query, query.values[n]))
             break;
     XrXirStatus status = flow->status;
-    if (status == XR_XIR_OK && (query.remainder || !query.ages))
-        status = storage_reference_pending(flow, query.remainder ? query.remainder
-                                                                 : XIR_EXECUTION_REMAINDER_OPAQUE);
+    if (status == XR_XIR_OK && query.remainder)
+        status = storage_reference_pending(flow, query.remainder);
     if (status == XR_XIR_OK)
         *ages = query.ages;
     xr_compile_resources_free(query.values);
     xr_compile_resources_free(query.index);
+    return status;
+}
+
+/* As above for a caller that needs at least one generation to name. */
+static XrXirStatus storage_occurrence_ages(XirStorageFlow *flow, const XirStorageValuePoint *point,
+                                           uint32_t occurrence, uint32_t allocation,
+                                           uint32_t *ages) {
+    uint32_t reached = 0;
+    XrXirStatus status = storage_occurrence_reach(flow, point, occurrence, allocation, &reached);
+    if (status == XR_XIR_OK && !reached)
+        status = storage_reference_pending(flow, XIR_EXECUTION_REMAINDER_OPAQUE);
+    if (status == XR_XIR_OK)
+        *ages = reached;
     return status;
 }
 
@@ -417,12 +432,12 @@ static bool storage_temporal_handle(XirStorageFlow *flow, uint32_t function, uin
         XirStorageValuePoint point = {
             function, instruction, {function, handle, XIR_EXECUTION_CURRENT_ENVIRONMENT}, kind};
         uint32_t ages = 0;
-        XrXirStatus status = storage_occurrence_ages(flow, &point, root, root, &ages);
+        XrXirStatus status = storage_occurrence_reach(flow, &point, root, root, &ages);
         if (status != XR_XIR_OK) {
             flow->status = status;
             return false;
         }
-        if (ages != 1) {
+        if (ages & (1u << XIR_STORAGE_HISTORICAL)) {
             flow->status = XR_XIR_UNRESOLVED;
             return false;
         }

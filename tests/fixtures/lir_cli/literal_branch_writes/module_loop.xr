@@ -1,0 +1,5 @@
+for (i in 0..2) {
+    var v = [i]
+    if (false) { v.pop() }
+    print(v)
+}

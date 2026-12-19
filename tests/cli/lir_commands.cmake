@@ -850,6 +850,15 @@ add_test(NAME test_lir_cli_lent_owner_reuse
         --output ${PROJECT_BINARY_DIR}/lir-cli-lent-owner-reuse)
 set_tests_properties(test_lir_cli_lent_owner_reuse PROPERTIES TIMEOUT 180 LABELS "cli;lir;native;ownership")
 
+# A branch on a literal that never runs may write a collection that each round
+# of a loop builds anew.
+add_test(NAME test_lir_cli_literal_branch_writes
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/literal_branch_writes --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-literal-branch-writes)
+set_tests_properties(test_lir_cli_literal_branch_writes PROPERTIES TIMEOUT 180 LABELS "cli;lir;native;ownership")
+
 # Main-domain timers run before the next main-domain task and at every root
 # yield, so a sleeper is not held behind a main-domain task that keeps
 # yielding. Each program runs on one, two and eight workers.

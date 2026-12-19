@@ -1,0 +1,12 @@
+fn sizes(n: i64) -> i64 {
+    var total = 0
+    for (i in 0..n) {
+        var m: Map<string, i64> = {"a": i}
+        if (false) { m["b"] = 1 }
+        var s = "x${i}"
+        if (false) { s += "dead" }
+        total += len(m) + len(s)
+    }
+    return total
+}
+print(sizes(3))

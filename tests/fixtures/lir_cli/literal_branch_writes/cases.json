@@ -1,0 +1,17 @@
+{
+  "collections": {
+    "exit": 0,
+    "stdout": "[0, 2] [0]\n[1, 2] [1]\n[2, 2] [2]\n",
+    "stderr": ""
+  },
+  "map_and_string": {
+    "exit": 0,
+    "stdout": "9\n",
+    "stderr": ""
+  },
+  "module_loop": {
+    "exit": 0,
+    "stdout": "[0]\n[1]\n",
+    "stderr": ""
+  }
+}

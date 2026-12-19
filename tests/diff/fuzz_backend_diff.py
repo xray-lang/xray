@@ -141,9 +141,6 @@ KNOWN_DEFECTS = (
     Known("a store into the array of an object cannot compute its index by a branch",
           "class C { xs: Array<i64> = [1, 2] }\nfn f(c: C, b: bool) { c.xs[b ? 1 : 0] = 7 }\nconst c = C()\nf(c, true)\n"
           "print(c.xs)\n", Outcome("ok", "", b"[1, 7]\n"), "refused", "managed alias across blocks"),
-    Known("a branch on a constant false that changes a collection of the round yields malformed XIR",
-          "for (i in 0..2) {\n    var v = [i]\n    if (false) { v.pop() }\n    print(v)\n}\n",
-          Outcome("ok", "", b"[0]\n[1]\n"), "refused", "constructed XIR failed checking", tolerated=True),
     Known("an array passed by ref cannot be changed after a call that may fail",
           "enum E { A }\nfn g(v: i64) throws(E) -> i64 { return v }\nfn h(a: ref Array<i64>) {}\nfn f() {\n    var v = [1]\n"
           "    h(ref v)\n    try {\n        print(g(1))\n        v.push(1)\n    } catch (e) {}\n}\nf()\n",

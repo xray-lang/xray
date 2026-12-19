@@ -1,0 +1,13 @@
+// A branch on a literal never runs, so what it would change in a collection
+// that each round of the loop builds anew needs no earlier round.
+fn each(n: i64) {
+    for (i in 0..n) {
+        var v = [i]
+        const keep = v
+        if (false) { v.push(1); v = [7]; v[0] = 4 }
+        if (true) { v.push(2) } else { v.pop(); v[0] = 8 }
+        while (false) { v.push(3) }
+        print(v, keep)
+    }
+}
+each(3)
