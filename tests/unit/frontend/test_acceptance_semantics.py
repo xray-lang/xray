@@ -150,7 +150,8 @@ class Semantics(unittest.TestCase):
         rows = [program("ordinary.xr"), *reviewed, program("listener.xr", exclusive=True)]
         finished = []
 
-        def measure(root, row, binary, library, timeout, scratch, stages):
+        def measure(root, row, binary, library, timeout, scratch, stages, jobs):
+            self.assertEqual(jobs, 2)
             self.assertEqual((timeout, stages), (30, runner.STAGES))
             return row
 
@@ -306,7 +307,7 @@ class Semantics(unittest.TestCase):
             work = Path(directory).resolve()
             argv = [sys.executable, "-B", "-c", "import os;os.write(1, ('%d\\n'%os.getpid()).encode())"]
             result = runner._invoke("vm", argv, os.environ.copy(), work, b"", 10,
-                                    gate.ROOT / PID, gate.ROOT, PID, reviewed=True)
+                                    gate.ROOT / PID, gate.ROOT, PID, jobs=1, reviewed=True)
             self.assertEqual(result["status"], "pass")
             self.assertTrue(semantics.matches(PID, "vm", json.loads(gate.encoded(result))))
             self.assertEqual(result["observation"]["parent_pid"], os.getpid())

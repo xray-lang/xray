@@ -486,7 +486,7 @@ class Evidence(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, patch.dict(sys.modules, acceptance_runner=runner):
             root = Path(folder)
             with self.assertRaisesRegex(ValueError, "left a C output"):
-                size.compile_one(source(row["id"]), root=root, binary=root / "xray", scratch=root)
+                size.compile_one(source(row["id"]), root=root, binary=root / "xray", scratch=root, jobs=1)
 
     def test_failed_generation_preserves_the_exact_compiler_invocation(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -503,7 +503,7 @@ class Evidence(unittest.TestCase):
 
                 runner = SimpleNamespace(_invoke=invoke, _file=lambda checkout, name: checkout / name)
                 with patch.dict(sys.modules, acceptance_runner=runner):
-                    result = size.compile_one(dict(source(key), path=key), root=root, binary=binary, scratch=root)
+                    result = size.compile_one(dict(source(key), path=key), root=root, binary=binary, scratch=root, jobs=1)
                 self.assertEqual([result["argv"]], observed)
                 self.assertEqual(result["argv"][:-1], [str(binary), "build", "-c", str(root / key), "-o"])
                 self.assertEqual(Path(result["argv"][-1]).name, "program.c")
@@ -520,7 +520,8 @@ class Evidence(unittest.TestCase):
         (report / "inputs.json").write_text(json.dumps({"core": core}), encoding="utf-8")
         calls = {}
 
-        def invoke(stage, command, env, directory, data, timeout, path, checkout, key):
+        def invoke(stage, command, env, directory, data, timeout, path, checkout, key, jobs):
+            self.assertEqual(jobs, 2)
             self.assertEqual(stage, "build")
             self.assertEqual(command, [binary, "build", "-c", path, "-o", directory / "program.c"])
             self.assertEqual((data, timeout, checkout), (b"", 30, root))

@@ -140,7 +140,7 @@ def units(core: dict) -> list[dict]:
     return list(result.values())
 
 
-def compile_one(row: dict, *, root: Path, binary: Path, scratch: Path) -> dict:
+def compile_one(row: dict, *, root: Path, binary: Path, scratch: Path, jobs: int) -> dict:
     from acceptance_runner import _file, _invoke
 
     key = row["id"]
@@ -155,7 +155,7 @@ def compile_one(row: dict, *, root: Path, binary: Path, scratch: Path) -> dict:
         output = work / "program.c"
         env = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), XRAY_BACKTRACE="0", NO_COLOR="1")
         command = [binary, "build", "-c", source, "-o", output]
-        result = _invoke("build", command, env, work, b"", 30, source, root, key)
+        result = _invoke("build", command, env, work, b"", 30, source, root, key, jobs)
         require(sha256(source.read_bytes()).hexdigest() == row["sha256"], f"{key}: source changed during build")
         result.update(id=key, argv=list(map(str, command)))
         if result["status"] == "pass":
@@ -403,7 +403,7 @@ def measure(root: Path, binary: Path, output: Path, jobs: int) -> dict:
     manifest, observations = output / "inputs.json", output / "observations.jsonl"
     manifest.write_bytes(encoded(core))
     rows = []
-    compile_unit = partial(compile_one, root=root, binary=binary, scratch=output)
+    compile_unit = partial(compile_one, root=root, binary=binary, scratch=output, jobs=jobs)
     with observations.open("xb") as stream, ThreadPoolExecutor(max_workers=jobs) as pool:
         for row in pool.map(compile_unit, programs):
             stream.write(encoded(row))

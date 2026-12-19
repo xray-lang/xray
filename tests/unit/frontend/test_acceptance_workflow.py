@@ -110,6 +110,39 @@ git() {
         self.assertCountEqual([(c["path"], c["ref"]) for c in checkouts],
                               [("baseline", "${{ env.BASELINE }}"), ("candidate", "${{ env.CANDIDATE }}")])
 
+    def test_runner_cpu_log_is_filtered_and_required_before_measurement(self):
+        steps = JOBS["measure"]["steps"]
+        probe, = [s for s in steps if s.get("id") == "runner_cpu"]
+        build, = [s for s in steps if "docker run" in s.get("run", "")]
+        self.assertLess(steps.index(probe), steps.index(build))
+        self.assertNotIn("if", probe)
+        fake_tools = r'''
+nproc() {
+  [[ $LC_ALL == C ]] || return 1
+  printf '%s\n' "$AVAILABLE"
+  return "$NPROC_STATUS"
+}
+lscpu() {
+  [[ $LC_ALL == C ]] || return 1
+  printf '%s\n' "$DESCRIPTION"
+  return "$LSCPU_STATUS"
+}
+'''
+        description = "Architecture: x86_64\nCPU(s):  8\n  Model name:  Example CPU\nFlags: private"
+        env = dict(AVAILABLE="4", DESCRIPTION=description, NPROC_STATUS="0", LSCPU_STATUS="0")
+        result = shell(fake_tools + probe["run"], **env)
+        self.assertEqual(result.stdout.splitlines(),
+                         ["nproc: 4", "Architecture: x86_64", "CPU(s): 8", "Model name: Example CPU"])
+        for invalid in (dict(NPROC_STATUS="1"), dict(LSCPU_STATUS="1"), dict(AVAILABLE="0"),
+                        dict(AVAILABLE="4\nprivate"), dict(DESCRIPTION="CPU(s): 8"),
+                        dict(DESCRIPTION=description.replace("CPU(s):  8", "CPU(s): unknown")),
+                        dict(DESCRIPTION=description.replace("Example CPU", "")),
+                        dict(DESCRIPTION=description + "\nCPU(s): 8")):
+            with self.subTest(**invalid):
+                result = shell(fake_tools + probe["run"], check=False, **(env | invalid))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("private", result.stdout + result.stderr)
+
     def run_measurements(self, *, failed="", loaded="sha256:tools", baseline=BASE, candidate=HEAD):
         run, = [s["run"] for s in JOBS["measure"]["steps"] if "docker run" in s.get("run", "")]
         # Record argv separately from progress messages, including calls that return failure.
@@ -156,7 +189,8 @@ docker() {
             self.assertIn("--init", argv)
             for flag, value in (("--network", "none"), ("--cap-drop", "ALL"),
                                 ("--security-opt", "no-new-privileges"), ("--pids-limit", "256"),
-                                ("--memory", "4g"), ("--memory-swap", "4g"), ("--cpus", "2")):
+                                ("--memory", "8g"), ("--memory-swap", "8g"), ("--cpus", "4")):
+                self.assertEqual(argv.count(flag), 1)
                 self.assertEqual(argv[argv.index(flag) + 1], value)
             self.assertIn("--user", argv)
             start = argv.index("sha256:tools") + 1

@@ -13,7 +13,9 @@ from pathlib import Path
 import sys
 sys.path.insert(0, "/tools/scripts")
 from acceptance_corpus import encoded, product
+from acceptance_usage import check_limits
 
+check_limits()
 cli = product(Path("/xray"), Path("/xray/build/xray"))
 identity = cli["identity"]
 if identity["commit"] != sys.argv[1] or identity["buildProfile"] != "Release":

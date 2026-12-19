@@ -3,16 +3,19 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import io
 import json
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 import acceptance_runner as runner
+import acceptance_usage as usage
 
 
 def digest(data: bytes) -> str:
@@ -181,6 +184,72 @@ class Acceptance(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.measure([dict(self.row, sha256=digest(b"changed"))])
         self.assertFalse(self.invoked)
+
+    def test_serial_timeout_has_separate_usage_and_unchanged_streams(self):
+        self.results["run"] = (subprocess.TimeoutExpired("run", 30), b"", b"")
+        samples = [dict(usage_usec=100 + 91 * i, nr_periods=9 + 3 * i, nr_throttled=4 + 2 * i,
+                        throttled_usec=77 + 61 * i, child_user_us=29 * i, child_system_us=8 * i)
+                   for i in range(8)]
+        log = io.StringIO()
+        with patch.object(usage, "start", side_effect=samples[::2]) as start, \
+                patch.object(usage, "snapshot", side_effect=samples[1::2]), patch.object(sys, "stderr", log):
+            result, = self.measure(jobs=1)
+        self.assertEqual([call.args for call in start.call_args_list], [(1,)] * 4)
+        self.assertEqual(result["vm"]["status"], "timeout")
+        self.assertEqual(result["vm"]["stderr_sha256"], digest(b""))
+        self.assertNotIn("usage_usec", result["vm"])
+        rows = [json.loads(line.removeprefix("XRAY_USAGE ")) for line in log.getvalue().splitlines()]
+        row, = [row for row in rows if row["stage"] == "vm"]
+        self.assertAlmostEqual(row.pop("wall_ns") / 1e9, result["vm"]["seconds"])
+        self.assertEqual(row, dict(key="one.xr", stage="vm", status="timeout", child_user_us=29,
+                                   child_system_us=8, usage_usec=91, nr_periods=3, nr_throttled=2,
+                                   throttled_usec=61))
+
+    def test_cpu_deltas_require_serial_execution_and_monotonic_counters(self):
+        with patch.object(usage, "snapshot", return_value={"usage_usec": 2}) as read:
+            self.assertIsNone(usage.start(2))
+            self.assertIsNone(usage.interval(None))
+            read.assert_not_called()
+            with self.assertRaisesRegex(ValueError, "decreased"):
+                usage.interval({"usage_usec": 3})
+
+    def test_effective_container_limits_and_cpu_counters(self):
+        stat = self.root / "cpu.stat"
+        stat.write_text("usage_usec 98\nnr_periods 5\nnr_throttled 0\nthrottled_usec 0\n", encoding="ascii")
+        resource = SimpleNamespace(RUSAGE_CHILDREN=-1,
+                                   getrusage=lambda who: SimpleNamespace(ru_utime=0.125, ru_stime=0.25))
+        limits = {"cpu.max": "400000 100000", "memory.max": str(8 * 1024**3),
+                  "memory.swap.max": "0", "pids.max": "256"}
+        for name, value in limits.items():
+            (self.root / name).write_text(value, encoding="ascii")
+        with patch.dict(sys.modules, resource=resource), patch.object(usage, "STAT", stat), \
+                patch.object(sys, "stdout", io.StringIO()) as log:
+            usage.check_limits()
+            initial = json.loads(log.getvalue().removeprefix("XRAY_LIMITS "))
+            self.assertEqual(initial["limits"], limits)
+            self.assertEqual(initial["initial"]["child_user_us"], 125000)
+            self.assertEqual(initial["initial"]["child_system_us"], 250000)
+            self.assertEqual(initial["initial"]["nr_throttled"], 0)
+            for name, value in limits.items():
+                (self.root / name).write_text("200000 100000" if name == "cpu.max" else "1", encoding="ascii")
+                with self.assertRaisesRegex(ValueError, "limits"):
+                    usage.check_limits()
+                (self.root / name).write_text(value, encoding="ascii")
+            stat.write_text("usage_usec 98\n", encoding="ascii")
+            with self.assertRaises(KeyError):
+                usage.check_limits()
+
+    def test_fast_watched_emission_is_distinct_from_native_build(self):
+        self.results["build"] = (1, b"", b"some error")
+        key = "tests/compile_errors/generics/e0388_mono_breadth_budget.xr"
+        with patch.object(runner, "run_child", side_effect=self.launch), \
+                patch.object(usage, "interval", return_value={"usage_usec": 100}), \
+                patch.object(sys, "stderr", io.StringIO()) as log:
+            command = [self.compiler, "build", "-c", self.source, "-o", self.root / "one.c"]
+            env = {"XRAY_STDLIB_PATH": str(self.root / "stdlib")}
+            result = runner._invoke("build", command, env, self.root, b"", 30, self.source, self.root, key, 1)
+        row = json.loads(log.getvalue().removeprefix("XRAY_USAGE "))
+        self.assertEqual((row["key"], row["stage"], row["status"]), (key, "emit", result["status"]))
 
 
 if __name__ == "__main__":

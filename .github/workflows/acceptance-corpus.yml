@@ -97,6 +97,24 @@ jobs:
         with:
           name: acceptance-toolchain
           path: ${{ runner.temp }}
+      - name: Record available runner CPUs
+        id: runner_cpu
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          available="$(nproc)"
+          [[ $available =~ ^[1-9][0-9]*$ ]]
+          printf 'nproc: %s\n' "$available"
+          lscpu | awk -F ':[[:space:]]*' '
+            { sub(/^[[:space:]]+/, "", $1) }
+            $1 == "Architecture" || $1 == "CPU(s)" || $1 == "Model name" {
+              if (seen[$1]++ || $2 !~ /[^[:space:]]/) exit 1
+              if ($1 == "CPU(s)" && $2 !~ /^[1-9][0-9]*$/) exit 1
+              print $1 ": " $2
+              ++count
+            }
+            END { if (count != 3) exit 1 }'
       - name: Build and measure in separate offline containers
         shell: bash
         run: |
@@ -107,7 +125,7 @@ jobs:
           test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE"
           mkdir evidence evidence/baseline evidence/candidate
           options=(--rm --init --network none --cap-drop ALL --security-opt no-new-privileges
-                   --pids-limit 256 --cpus 2 --memory 4g --memory-swap 4g --user "$(id -u):$(id -g)"
+                   --pids-limit 256 --cpus 4 --memory 8g --memory-swap 8g --user "$(id -u):$(id -g)"
                    --read-only --tmpfs /tmp:exec,nosuid,nodev,size=2g,mode=1777 --workdir /xray)
           # Keep the machine and limits fixed. Each build and measurement has a fresh container.
           # Reserve 30 minutes for setup, timeout grace periods and evidence uploads.

@@ -19,6 +19,7 @@ from xraytest import platform, scheduler
 from xray_process import run_child
 import acceptance_inputs as inputs
 import acceptance_semantics as semantics
+import acceptance_usage as usage
 import trace_oracle
 
 
@@ -95,13 +96,14 @@ def trace_matches(record: dict, rule) -> bool:
 
 
 def _invoke(stage: str, command: list, env: dict, work: Path, data: bytes, timeout: float,
-            source: Path, root: Path, key: str, trace=None, reviewed=False, host_plan=None) -> dict:
+            source: Path, root: Path, key: str, jobs: int, trace=None, reviewed=False, host_plan=None) -> dict:
     # Recreate the same working directory for each engine, including its temp area.
     cwd = work / "cwd"
     cwd.mkdir()
     temp = cwd / "tmp"
     temp.mkdir()
     env = dict(env, TMP=str(temp), TEMP=str(temp), TMPDIR=str(temp), PWD=str(cwd))
+    before = usage.start(jobs)
     started = time.perf_counter_ns()
     with (tempfile.TemporaryFile(dir=work) as stdin, tempfile.TemporaryFile(dir=work) as stdout,
           tempfile.TemporaryFile(dir=work) as stderr):
@@ -129,7 +131,9 @@ def _invoke(stage: str, command: list, env: dict, work: Path, data: bytes, timeo
         except OSError as error:
             status, first = "host_error", str(error)
         # The process runner has retired descendants before these files are read.
-        record = {"exit_code": rc, "seconds": (time.perf_counter_ns() - started) / 1_000_000_000}
+        wall_ns = time.perf_counter_ns() - started
+        delta = usage.interval(before)
+        record = {"exit_code": rc, "seconds": wall_ns / 1_000_000_000}
         for channel, stream in (("stdout", stdout), ("stderr", stderr)):
             record[channel + "_bytes"] = stream.seek(0, os.SEEK_END)
             stream.seek(0)
@@ -162,7 +166,10 @@ def _invoke(stage: str, command: list, env: dict, work: Path, data: bytes, timeo
     if cwd.resolve(strict=True) != cwd:
         raise ValueError(f"{key}: invalidated working directory")
     cwd.rename(work / stage)
-    return dict(record, status=status or _classify(stage, rc, first), first_diagnostic=first)
+    status = status or _classify(stage, rc, first)
+    operation = "emit" if stage == "build" and argv[1:3] == ["build", "-c"] else stage
+    usage.report(delta, key, operation, status, wall_ns)
+    return dict(record, status=status, first_diagnostic=first)
 
 
 def _observable(record: dict) -> tuple:
@@ -215,7 +222,7 @@ def _test_report(record: dict, report: Path, source: Path, root: Path, key: str)
 
 
 def _run(root: Path, row: dict, binary: Path, stdlib: Path, timeout: float, scratch: Path | None,
-         stages: tuple[str, ...]) -> dict:
+         stages: tuple[str, ...], jobs: int) -> dict:
     key = row["id"]
     result = {field: value for field, value in row.items() if field not in {"text", "test"}}
     result["has_tests"] = row["test"]
@@ -242,7 +249,7 @@ def _run(root: Path, row: dict, binary: Path, stdlib: Path, timeout: float, scra
         reviewed = semantics.reviewed(row)
         plan = inputs.host_plan(row, sys.platform)
         run = partial(_invoke, env=env, work=work, timeout=timeout, source=source, root=root,
-                      key=key, trace=trace, reviewed=reviewed, host_plan=plan)
+                      key=key, jobs=jobs, trace=trace, reviewed=reviewed, host_plan=plan)
 
         def verify_input() -> None:
             if hashlib.sha256(source.read_bytes()).hexdigest() != row["sha256"]:
@@ -306,7 +313,7 @@ def _schedule(root, programs, xray, stages, jobs, timeout, scratch, stdlib, on_d
     # A per-tag semaphore still allows unrelated link jobs to compete with a timed observation.
     observations, tasks = [], []
     for key, row in rows.items():
-        measure = partial(_run, root, row, xray, library, timeout, scratch, stages)
+        measure = partial(_run, root, row, xray, library, timeout, scratch, stages, jobs)
         task = scheduler.Task(key, measure, scheduler.RUN if row.get("exclusive") else scheduler.LINK)
         batch = observations if semantics.reviewed(row) else tasks
         batch.append(task)
