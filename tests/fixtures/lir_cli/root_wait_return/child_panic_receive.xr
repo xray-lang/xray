@@ -5,7 +5,7 @@ fn bad(n: i64) {
 }
 fn spawner() { go bad(0) }
 fn later(tx: Sender<i64>) {
-    time.sleep(600)
+    time.sleep(10000)
     tx.send(5)
 }
 fn example() {
