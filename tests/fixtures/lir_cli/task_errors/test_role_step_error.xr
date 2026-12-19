@@ -1,0 +1,7 @@
+fn add(a: i64, b: i64) -> i64 { return a + b }
+@test
+fn check() {
+    var t = go add(1, 2)
+    expectEqual(await t, 4, "sum")
+}
+check()

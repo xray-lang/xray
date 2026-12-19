@@ -247,6 +247,24 @@ static bool c_typed_pair_step(const LirC *c, uint32_t id) {
         xr_lir_fieldless_error(module,f->error,NULL) && c_step_i64_pair(module,f->result);
 }
 
+/* A direct error result holds one String owner and two words, so a variant
+ * travels when its fields are at most one String and two integers, booleans
+ * or nested enum tags. */
+static bool c_step_payload_variant(const XrLirModule *m, const XrLirTypeData *data, const XrLirSumVariant *variant,
+                                   bool *has_string) {
+    uint32_t owners = 0, words = 0;
+    for (uint32_t k = 0; k < variant->field_count; ++k) {
+        XrLirType field = data->fields[variant->field_begin + k].type;
+        if (field == XR_LIR_STRING) ++owners;
+        else if (field == XR_LIR_I1 || field == XR_LIR_I64 || field == XR_LIR_U64 ||
+                 xr_lir_internal_enum_tag_count(m, field)) ++words;
+        else return false;
+        if (owners > 1 || words > 2) return false;
+    }
+    *has_string |= owners != 0;
+    return true;
+}
+
 /* Cache each reachable tuple and error shape once across the direct-call fixed point. */
 static void c_task_transfer_types(LirC *c) {
     const XrLirModule *m = c->request->module;
@@ -272,16 +290,11 @@ static void c_task_transfer_types(LirC *c) {
         checked->step_error_checked = true;
         const XrLirTypeData *data = &m->types[type - XR_LIR_TYPE_COUNT];
         bool has_string = false;
-        for (uint32_t v = 0; v < data->variant_count && c_request_poll(c); ++v) {
-            const XrLirSumVariant *variant = &data->variants[v];
-            if (!variant->field_count) continue;
-            XrLirType field = data->fields[variant->field_begin].type;
-            if (variant->field_count != 1 || (field != XR_LIR_STRING && !xr_lir_internal_enum_tag_count(m,field))) {
+        for (uint32_t v = 0; v < data->variant_count && c_request_poll(c); ++v)
+            if (!c_step_payload_variant(m, data, &data->variants[v], &has_string)) {
                 has_string = false;
                 break;
             }
-            has_string |= field == XR_LIR_STRING;
-        }
         /* The receiving error home must have an owner slot. */
         checked->step_payload_error = has_string;
     }
@@ -311,8 +324,8 @@ static bool c_private_direct_step(const LirC *c, uint32_t id) {
         !f->scope_count && !f->generator && !f->cleanup_owner && !f->consumed_parameter_count;
 }
 
-/* A private direct caller receives the outer variant and its active string
- * owner or nested enum tag. Spawned tasks have no such result destination. */
+/* A private direct caller receives the outer variant, its active string
+ * owner and its scalar words. Spawned tasks have no such result destination. */
 static bool c_direct_payload_error_step(const LirC *c, uint32_t id) {
     const XrLirModule *m = c->request->module;
     const XrLirFunctionData *f = &m->functions[id - 1];

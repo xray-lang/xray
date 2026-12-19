@@ -3030,24 +3030,32 @@ static void c_direct_error_payload(LirC *c, XrLirType type, bool returning, cons
         const XrLirSumVariant *variant = &data->variants[v];
         if (!variant->field_count) continue;
         c_format(c, "        case %u: ", v);
-        if (data->fields[variant->field_begin].type == XR_LIR_STRING) {
-            c_format(c, returning ? "owner = incoming.payload.variant%u.f%u;" :
-                "incoming.payload.variant%u.f%u = owner;", v, variant->field_begin);
-        } else {
-            uint32_t variants = xr_lir_internal_enum_tag_count(c->request->module,data->fields[variant->field_begin].type);
+        uint32_t words = 0;
+        for (uint32_t f = variant->field_begin; f < variant->field_begin + variant->field_count; ++f) {
+            XrLirType field = data->fields[f].type;
+            if (field == XR_LIR_STRING) {
+                c_format(c, returning ? "owner = incoming.payload.variant%u.f%u;" :
+                    "incoming.payload.variant%u.f%u = owner;", v, f);
+                continue;
+            }
+            const char *word = words++ ? "value" : "second";
+            if (field == XR_LIR_I1 || field == XR_LIR_I64 || field == XR_LIR_U64) {
+                if (returning) c_format(c, "xrl_result_out->%s = (int64_t)incoming.payload.variant%u.f%u;", word, v, f);
+                else c_format(c, "incoming.payload.variant%u.f%u = (%s)%s.%s;", v, f, c_type(c, field), slot, word);
+                continue;
+            }
+            uint32_t variants = xr_lir_internal_enum_tag_count(c->request->module, field);
             if (!variants) {
                 c_error(c, XR_LIR_C_INVALID_LIR, "direct error payload has no nominal ordinal");
                 return;
             }
-            if (variants > 1) {
-                if (returning) c_format(c,"xrl_result_out->second = incoming.payload.variant%u.f%u.tag;",v,variant->field_begin);
-                else {
-                    unsigned bits = variants <= 256 ? 8 : variants <= 65536 ? 16 : 32;
-                    c_format(c, "if ((uint64_t)%s.second >= %u)", slot, variants);
-                    c_managed_leave(c, "XRT_MANAGED_ARGUMENT", 0);
-                    c_format(c, "incoming.payload.variant%u.f%u.tag = (uint%u_t)%s.second;",
-                        v, variant->field_begin, bits, slot);
-                }
+            if (variants == 1) continue;
+            if (returning) c_format(c, "xrl_result_out->%s = incoming.payload.variant%u.f%u.tag;", word, v, f);
+            else {
+                unsigned bits = variants <= 256 ? 8 : variants <= 65536 ? 16 : 32;
+                c_format(c, "if ((uint64_t)%s.%s >= %u)", slot, word, variants);
+                c_managed_leave(c, "XRT_MANAGED_ARGUMENT", 0);
+                c_format(c, "incoming.payload.variant%u.f%u.tag = (uint%u_t)%s.%s;", v, f, bits, slot, word);
             }
         }
         c_text(c, " break;\n");

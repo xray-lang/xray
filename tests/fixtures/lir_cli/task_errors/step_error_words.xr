@@ -1,0 +1,28 @@
+enum Level { Low, Mid, High }
+enum Fault {
+    Plain,
+    Place { message: string, line: i64, column: i64 },
+    Flag { on: bool, size: u64 },
+    Grade { level: Level, message: string, mark: i64 },
+}
+fn check(i: i64, name: string) throws(Fault) {
+    if (i % 2 == 0) { Task.yieldNow() }
+    if (i < 2) { throw Fault.Place { message: "at ${name}", line: i + 10, column: -3 } }
+    if (i < 4) { throw Fault.Flag { on: i == 2, size: 18446744073709551615 } }
+    if (i < 6) { throw Fault.Grade { level: i == 4 ? Level.Mid : Level.High, message: "grade ${name}", mark: i } }
+    if (i < 8) { throw Fault.Plain }
+}
+fn show(i: i64) {
+    try {
+        check(i, "step ${i}")
+        print("passed")
+    } catch (e: Fault) {
+        match (e) {
+            Fault.Plain => print("plain"),
+            Fault.Place { message, line, column } => print(message, line, column),
+            Fault.Flag { on, size } => print(on, size),
+            Fault.Grade { level, message, mark } => print(level, message, mark),
+        }
+    }
+}
+for (var i = 0; i < 9; i++) { show(i) }
