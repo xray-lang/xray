@@ -1,0 +1,22 @@
+{
+  "const_file": {
+    "exit": 0,
+    "stdout": "true\n4\ntrue\n",
+    "stderr": ""
+  },
+  "defer_exec": {
+    "exit": 0,
+    "stdout": "body\ntrue\n",
+    "stderr": ""
+  },
+  "defer_module_reads": {
+    "exit": 0,
+    "stdout": "inner\n7\n2\n3\ninner\n7\n2\n-1\n15\n",
+    "stderr": ""
+  },
+  "lock_assigned_value": {
+    "exit": 0,
+    "stdout": "5\n",
+    "stderr": ""
+  }
+}

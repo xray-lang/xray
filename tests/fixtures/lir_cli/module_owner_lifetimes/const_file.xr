@@ -1,0 +1,14 @@
+import { File } from io
+import io
+import path
+
+// A module constant owns a host handle for the whole program.
+const target = path.from("module-const-file.txt")
+const written = io.writeFile(target, "kept")
+const file = File.open(target)!
+
+fn size() -> i64 { return len(file.read(16)!) }
+
+print(written)
+print(size())
+print(file.flush())

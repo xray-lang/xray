@@ -12,10 +12,8 @@ else()
 endif()
 add_test(NAME test_xir_ctfe_cleanup COMMAND test_xir_ctfe_cleanup)
 set_tests_properties(test_xir_ctfe_cleanup PROPERTIES TIMEOUT 120 LABELS "unit;xir;ctfe;cleanup;ownership;resources")
-if(WIN32)
-    add_test(NAME test_xir_ctfe_cleanup_cli COMMAND ${XRAY_PYTHON} -X utf8
-        "${CMAKE_CURRENT_SOURCE_DIR}/test_ctfe_cleanup_cli.py"
-        --root "${PROJECT_SOURCE_DIR}" --binary $<TARGET_FILE:xray>)
-    set_tests_properties(test_xir_ctfe_cleanup_cli PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE
-        LABELS "unit;xir;ctfe;cleanup;cli;native;ownership")
-endif()
+add_test(NAME test_xir_ctfe_cleanup_cli COMMAND ${XRAY_PYTHON} -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/test_ctfe_cleanup_cli.py"
+    --root "${PROJECT_SOURCE_DIR}" --binary $<TARGET_FILE:xray>)
+set_tests_properties(test_xir_ctfe_cleanup_cli PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE
+    LABELS "unit;xir;ctfe;cleanup;cli;native;ownership")

@@ -861,6 +861,15 @@ add_test(NAME test_lir_cli_go_module_const
         --output ${PROJECT_BINARY_DIR}/lir-cli-go-module-const)
 set_tests_properties(test_lir_cli_go_module_const PROPERTIES TIMEOUT 180 LABELS "cli;lir;native;concurrency")
 
+# Module constants and scope cleanups own host handles, read module state and
+# start child processes; a lock keeps a value assigned outside its callback.
+add_test(NAME test_lir_cli_module_owner_lifetimes
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/module_owner_lifetimes --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-module-owner-lifetimes)
+set_tests_properties(test_lir_cli_module_owner_lifetimes PROPERTIES TIMEOUT 180 LABELS "cli;lir;native;ownership")
+
 # A sync Barrier is reusable: two and four parties meet for many rounds,
 # and no party leaves a round before every party has arrived at it.
 add_test(NAME test_lir_cli_sync_barrier_rounds

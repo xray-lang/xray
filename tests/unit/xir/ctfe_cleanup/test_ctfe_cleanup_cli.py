@@ -27,7 +27,8 @@ def main():
     records = []
     environment = dict(os.environ, NO_COLOR='1', PYTHONDONTWRITEBYTECODE='1')
     with tempfile.TemporaryDirectory(prefix='xray-ctfe-cleanup-') as temporary:
-        directory = Path(temporary)
+        # Diagnostics name the resolved path, which macOS spells differently.
+        directory = Path(temporary).resolve()
 
         def command(label, argv, output=b'', exit_code=0, diagnostic=b''):
             with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
@@ -77,7 +78,7 @@ def main():
                 ('Generated: '+str(generated)+'\n').encode())
         assert generated.is_file() and b'({' not in generated.read_bytes()
         native = directory/'owned.exe'
-        command('owned-build', [binary, 'build', source, '--toolchain', 'msvc', '-o', native],
+        command('owned-build', [binary, 'build', source, '-o', native],
                 ('Built: '+str(native)+'\n').encode())
         command('owned-native', [native], expected)
         if evidence:

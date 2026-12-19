@@ -1,0 +1,18 @@
+// Only the cleanup bodies read module state; their function passes it on.
+const LIMIT: i64 = 7
+const NAMES: Array<string> = ["a", "bc"]
+var total = 1
+
+fn outer(early: bool) -> i64 {
+    defer { print(LIMIT); print(len(NAMES)) }
+    defer {
+        defer { total = total + LIMIT }
+        print("inner")
+    }
+    if (early) { return -1 }
+    return 3
+}
+
+print(outer(false))
+print(outer(true))
+print(total)

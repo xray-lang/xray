@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 
@@ -104,6 +105,25 @@ print(9)
 """)
     assert stage("shadow-vm", [binary, "run", shadow]) == (0, b"7\n9\n", b"")
     assert stage("shadow-native", [build("shadow", shadow)]) == (0, b"7\n9\n", b"")
+    # A closed reader ends the program quietly. A descriptor that cannot be
+    # written names the failing print, and both executors name it alike.
+    lost = write("lost-output.xr", 'print("a")\nprint("b")\n')
+    unwritable = work / "read-only-output"
+    unwritable.write_bytes(b"")
+    reports = []
+    for executor, command in (("vm", [binary, "run", lost]), ("native", [build("lost", lost)])):
+        read_end, write_end = os.pipe()
+        os.close(read_end)
+        with os.fdopen(write_end, "wb", buffering=0) as stream:
+            closed = subprocess.run(command, cwd=work, env=env, timeout=30, stdout=stream, stderr=subprocess.PIPE)
+        assert (closed.returncode, closed.stderr) == (74, b""), (executor, closed)
+        with unwritable.open("rb") as stream:
+            refused = subprocess.run(command, cwd=work, env=env, timeout=30, stdout=stream, stderr=subprocess.PIPE)
+        assert refused.returncode == 74, (executor, refused)
+        reports.append(refused.stderr)
+    assert reports[0] == reports[1], reports
+    assert b"output write failed at " in reports[0] and b"lost-output.xr:1:1-1:1 " in reports[0], reports
+
     denied = write("test-owner.xr", """import os
 @test
 fn refusesExit() { os.exit(17) }

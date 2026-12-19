@@ -1333,6 +1333,12 @@ static bool lower_storage_target(const Lower *c, uint32_t caller, uint32_t instr
     }
     const XrXirFunction *body = &c->source->functions[caller];
     const XrXirInstruction *op = &body->instructions[instruction];
+    /* The registering activation hands the state to its cleanup body. */
+    if (op->op == XR_XIR_CLEANUP_REGISTER && op->immediate >= 0 &&
+        (uint64_t)op->immediate < c->source->function_count) {
+        *target = (uint32_t)op->immediate;
+        return true;
+    }
     return (op->op == XR_XIR_CALL || op->op == XR_XIR_INVOKE || op->op == XR_XIR_FUNCTION_REF) &&
         lower_storage_call(c,body,op,target);
 }
