@@ -117,7 +117,11 @@ static XrLirModule *make_carrier(XrLirType type, bool output, uint64_t root_bits
             OK(xr_lir_emit_value(m, entry, &v, &widened)); ret(m, entry, widened);
         }
     }
-    OK(xr_lir_module_finish(m, NULL)); OK(xr_lir_verify(m, NULL)); return m;
+    CHECK(m->function_names.count == m->function_count);
+    OK(xr_lir_module_finish(m, NULL));
+    CHECK(!m->function_names.slots && !m->function_names.count && !m->function_names.capacity);
+    OK(xr_lir_verify(m, NULL));
+    return m;
 }
 static XrLirModule *sccp_and_retire(XrLirModule *m) {
     XrLirModule *out = NULL; OK(xr_lir_sccp(m, &out)); CHECK(out && out != m);

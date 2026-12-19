@@ -9,6 +9,7 @@ fixtures = Path(__file__).resolve().parent
 sys.path.insert(0, str(fixtures.parents[2] / "lir"))
 from test_lir_pipeline_eval import compile_command
 from test_lir_test_role_startup import invoke
+from xraytest.toolchain import add_native_sanitizers
 
 EXPECTED = b"false\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\n"
 
@@ -45,7 +46,7 @@ def main():
     parser.add_argument("--kind", choices=("msvc", "gnu"), required=True)
     parser.add_argument("--library", type=Path, nargs="+", required=True)
     parser.add_argument("--msvc-runtime", default="MultiThreaded")
-    parser.add_argument("--asan", action="store_true")
+    add_native_sanitizers(parser)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="xray-json-deps-") as directory:
         # The driver supplies this physical root as the stdlib I/O authority.

@@ -707,12 +707,7 @@ XR_FUNC bool xr_lir_internal_types_valid(const XrLirModule *m) {
             m->type_index[lir_type_slot(m, type.shape, &type.callable, type.cell_element, type.fields,
                 &type.record, type.variants)] != n + 1) return false;
     }
-    for (uint32_t n=0;n<m->type_count;++n) {
-        XrLirTypeData type=m->types[n];
-        if(type.shape.kind==XR_LIR_TYPE_RECORD &&
-            !lir_record_declaration_consistent(m,&type.record,type.fields,type.shape.count))return false;
-    }
-    return true;
+    return lir_record_declarations_valid(m);
 }
 
 static bool lir_inline_display_member(const XrLirModule *m, XrLirType type) {
@@ -761,12 +756,18 @@ static XrLirStatus lir_intern_type(XrLirModule *m, XrLirTypeView shape,
         !lir_type_element_valid(m, shape, cell_element, m->type_count))
         return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
     bool class_payload_only = false;
+    uint32_t declaration = 0;
     if (shape.kind == XR_LIR_TYPE_RECORD) {
         if (!lir_record_fields_valid(m, fields, shape.count, m->type_count, nominal.allow_class_fields,
                 &class_payload_only) ||
             !lir_record_identity_valid(m,record,m->type_count) ||
-            !lir_record_payload_identity_valid(m, record, fields, shape.count, class_payload_only) ||
-            !lir_record_declaration_consistent(m,record,fields,shape.count)) return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
+            !lir_record_payload_identity_valid(m, record, fields, shape.count, class_payload_only))
+            return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
+        LirDeclarationKey key = {.record = record};
+        if (!lir_declaration_prepare(m, &m->record_declarations, key, &declaration)) return m->failure;
+        uint32_t first = m->record_declarations.slots[declaration];
+        if (first && !lir_record_declaration_consistent(&m->types[first - 1], record, fields, shape.count))
+            return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
     } else if (nominal.allow_class_fields) {
         return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
     } else if (shape.kind == XR_LIR_TYPE_SUM) {
@@ -857,6 +858,8 @@ static XrLirStatus lir_intern_type(XrLirModule *m, XrLirTypeView shape,
             .inline_display=lir_inline_display_shape(m,shape,owned_fields),
             .class_payload_only=class_payload_only,.local_channel=local_channel};
         m->type_index[slot] = ++m->type_count;
+        if (shape.kind == XR_LIR_TYPE_RECORD && !m->record_declarations.slots[declaration])
+            lir_declaration_publish(&m->record_declarations, declaration, m->type_count);
         *output = XR_LIR_TYPE_COUNT + m->type_index[slot] - 1;
         return XR_LIR_OK;
 nominal_copy_failed:

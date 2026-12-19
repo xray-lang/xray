@@ -5,6 +5,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.lir_refusal import require_refusal
 from xraytest import proc
 
 
@@ -99,6 +100,9 @@ def main():
             native = proc.run([cli, "build", source_path, "-o", work / "rejected"],
                               cwd=work, env=env, timeout=30)
             assert not register.ok and not native.ok and not register.timed_out and not native.timed_out
+            if name == "suspension":
+                require_refusal(cli, "test_lir_cli_buffer_storage/suspension", source_path, reason,
+                                (register, native), (work / "rejected",))
             assert register.stderr == native.stderr and reason in native.stderr, (name, register.stderr, native.stderr)
 
 

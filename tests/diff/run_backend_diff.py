@@ -234,16 +234,18 @@ def console_safe_text(text: str, encoding: str | None = None) -> str:
 
 @dataclass
 class BackendResult:
-    rc: int
+    rc: int | None  # None means the program could not run.
     stdout: bytes
     stderr: bytes
     buildlog: bytes = b""
+    error: str = ""
 
 
 @dataclass
 class CaseResult:
     order: int
-    # "pass" | "fail" | "refused" | "skip"
+    # "pass" | "fail" | "refused" | "skip" | "error"
+    # An incomplete run is always an error, even for a baselined case.
     #
     # "refused" is a backend that would not build the case at all. It is not
     # "fail": this net asks whether two backends agree about the language, and a
@@ -311,7 +313,7 @@ def build_case_binary(
     lock = cache.DirLock(bin_dir.with_name(bin_dir.name + ".lock"))
     bin_dir.mkdir(parents=True, exist_ok=True)
     if not lock.acquire():
-        return None, f"cannot lock binary cache: {lock}\n".encode()
+        raise TimeoutError(f"cannot lock binary cache: {lock}")
     try:
         if binary.is_file() and os.access(binary, os.X_OK):
             return binary, f"cached: {binary}\n".encode()
@@ -325,13 +327,13 @@ def build_case_binary(
         # build stdout+stderr merged into one log, matching the shell runner's
         # STDOUT=STDERR capture used for failure excerpts.
         buildlog = result.stdout + result.stderr
-        if result.timed_out:
-            buildlog += f"\n[timed out after {config.case_timeout}s]\n".encode()
         if not result.ok:
             try:
                 tmp.unlink()
             except OSError:
                 pass
+            if result.timed_out:
+                raise TimeoutError(f"build timed out after {config.case_timeout}s: {head_text(buildlog)}")
             return None, buildlog
         tmp.replace(binary)
         return binary, buildlog
@@ -346,23 +348,23 @@ def run_backend(
         cmd = [config.xray, "run", case]
         if args:
             cmd.extend(["--", *args])
-        r = proc.run(cmd, stdin=stdin_bytes, timeout=config.case_timeout)
-        # A timed-out backend gets a sentinel exit so the diff reports a
-        # mismatch instead of comparing truncated output as if it were real.
-        rc = 124 if r.timed_out else r.returncode
-        return BackendResult(rc, r.stdout, r.stderr)
-
-    if kind in BINARY_BACKENDS:
+        buildlog = b""
+    elif kind in BINARY_BACKENDS:
         rel = rel_path(case)
         key = cache.dir_key(case.parent, CASE_DIR_GLOBS)
-        binary, buildlog = build_case_binary(config, kind, case, rel, key)
+        try:
+            binary, buildlog = build_case_binary(config, kind, case, rel, key)
+        except TimeoutError as exc:
+            return BackendResult(None, b"", b"", error=str(exc))
         if binary is None:
-            return BackendResult(200, b"BUILDFAIL\n", b"", buildlog)
-        r = proc.run([binary, *args], stdin=stdin_bytes, timeout=config.case_timeout)
-        rc = 124 if r.timed_out else r.returncode
-        return BackendResult(rc, r.stdout, r.stderr, buildlog)
+            return BackendResult(None, b"", b"", buildlog)
+        cmd = [binary, *args]
+    else:
+        raise ValueError(f"unknown backend: {kind}")
 
-    return BackendResult(201, b"BADBACKEND\n", f"unknown backend: {kind}".encode())
+    r = proc.run(cmd, stdin=stdin_bytes, timeout=config.case_timeout)
+    error = f"execution timed out after {config.case_timeout}s" if r.timed_out else ""
+    return BackendResult(r.returncode, r.stdout, r.stderr, buildlog, error)
 
 
 def run_case(config: RunnerConfig, order: int, case: Path) -> CaseResult:
@@ -404,6 +406,8 @@ def run_case(config: RunnerConfig, order: int, case: Path) -> CaseResult:
             args = read_args(case)
             stdin_bytes = read_stdin(case)
             vm = run_backend(config, "vm", case, args, stdin_bytes)
+            if vm.error:
+                return CaseResult(order, "error", prefix + f"ERROR (vm: {vm.error})", name)
             expected_stdout = read_expected_stdout(case)
             if vm.rc != 0 or (expected_stdout is not None and vm.stdout != expected_stdout):
                 return CaseResult(
@@ -419,11 +423,13 @@ def run_case(config: RunnerConfig, order: int, case: Path) -> CaseResult:
                     timeout=config.case_timeout,
                 )
             diagnostic = rejected.stdout + rejected.stderr
-            if rejected.timed_out or rejected.returncode == 0 or aot_reject.encode() not in diagnostic:
+            if rejected.timed_out:
+                return CaseResult(order, "error", prefix + "ERROR (aot: rejection build timed out)", name)
+            if rejected.returncode == 0 or aot_reject.encode() not in diagnostic:
                 return CaseResult(
                     order, "fail",
                     prefix + "FAIL (AOT rejection contract)\n"
-                    f"      aot: rc={124 if rejected.timed_out else rejected.returncode} "
+                    f"      aot: rc={rejected.returncode} "
                     f"diagnostic: {head_text(diagnostic)}",
                     name,
                 )
@@ -440,13 +446,17 @@ def run_case(config: RunnerConfig, order: int, case: Path) -> CaseResult:
     for backend in enabled:
         results[backend] = run_backend(config, backend, case, args, stdin_bytes)
 
+    errors = [f"{b}: {r.error}" for b, r in results.items() if r.error]
+    if errors:
+        return CaseResult(order, "error", prefix + f"ERROR ({', '.join(errors)})", name)
+
     ref = enabled[0]
     ref_result = results[ref]
 
     # Required cases must execute: two identical build failures are still a
     # hard failure. A refusal the shrink-only coverage list names belongs to
     # that ratchet, which demands its entry back as soon as the case builds.
-    refusers = [b for b in enabled if results[b].rc == 200]
+    refusers = [b for b in enabled if results[b].rc is None]
     if refusers:
         refusal_fails = required and name not in config.listed_refusals
         label = "FAIL" if refusal_fails else "REFUSED"
@@ -505,11 +515,6 @@ def run_case(config: RunnerConfig, order: int, case: Path) -> CaseResult:
     for backend in enabled:
         res = results[backend]
         lines.append(f"      {backend}: rc={res.rc}  stdout: {head_text(res.stdout)}")
-        if res.rc == 200 and res.buildlog:
-            lines.extend(
-                "      " + line
-                for line in decode_build_log(res.buildlog).splitlines()[:20]
-            )
     if other == "expected":
         lines.append(f"      {ref}: {head_text(ref_result.stdout, _PREVIEW_LINES)}")
         lines.append(f"      expected: {head_text(expected_stdout or b'', _PREVIEW_LINES)}")
@@ -798,7 +803,9 @@ def main(argv: list[str]) -> int:
     # A refusal produced no agreement verdict, so to the divergence ratchet it
     # reads exactly like a skip: it can neither be a new divergence nor prove a
     # baselined one is fixed.
-    skipped_names = {r.name for r in results if r.status == "skip" and r.name} | refused_names
+    incomplete = {r.name for r in results if r.status == "error"}
+    unmeasured = {r.name for r in results if r.status == "skip" and r.name} | incomplete
+    skipped_names = unmeasured | refused_names
 
     full_run = not os.environ.get("XRAY_DIFF_CASES_FILE") and shard_total <= 1
     verdict = ratchet.evaluate(
@@ -810,7 +817,7 @@ def main(argv: list[str]) -> int:
         skipped=skipped_names if full_run else (baseline - failed_names),
     )
 
-    status = 0
+    status = int(bool(incomplete))
     if verdict.new_failures:
         print("")
         print(f"=== New differential failures (not in {rel_path(baseline_path)}) ===")
@@ -838,9 +845,7 @@ def main(argv: list[str]) -> int:
     refused_verdict = ratchet.evaluate(
         failed=refused_names,
         baseline=refused_baseline,
-        skipped={r.name for r in results if r.status == "skip" and r.name}
-        if full_run
-        else (refused_baseline - refused_names),
+        skipped=unmeasured if full_run else (refused_baseline - refused_names),
     )
     if refused_verdict.new_failures:
         print("")

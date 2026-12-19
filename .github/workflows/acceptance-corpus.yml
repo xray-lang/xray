@@ -1,0 +1,257 @@
+name: Acceptance corpus
+
+on:
+  push:
+    branches: [main, 'candidate/**']
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    if: github.event.deleted == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      baseline: ${{ steps.pair.outputs.baseline }}
+      candidate: ${{ steps.pair.outputs.candidate }}
+      image: ${{ steps.image.outputs.id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Pin the comparison before starting either measurement
+        id: pair
+        shell: bash
+        env:
+          PREVIOUS: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if [[ $GITHUB_REF == refs/heads/main ]]; then
+            base="$PREVIOUS"
+          else
+            base="$(git rev-parse --verify refs/remotes/origin/main)"
+          fi
+          [[ $base =~ ^[0-9a-f]{40}$ && $base != "$GITHUB_SHA" ]]
+          git merge-base --is-ancestor "$base" "$GITHUB_SHA"
+          printf 'baseline=%s\ncandidate=%s\n' "$base" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+      - name: Build one toolchain for both checkouts and the final comparison
+        id: image
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build -t xray-acceptance - <<'DOCKERFILE'
+          FROM ubuntu:24.04
+          RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential clang-18 clang cmake git libssl-dev ninja-build python3 python3-yaml strace \
+            && rm -rf /var/lib/apt/lists/*
+          ENV PYTHONUTF8=1 PYTHONDONTWRITEBYTECODE=1 GIT_OPTIONAL_LOCKS=0 HOME=/tmp XRAY_WORKERS=2
+          DOCKERFILE
+          docker run --rm --init --network none --cap-drop ALL --security-opt no-new-privileges \
+            --pids-limit 64 --memory 1g --user "$(id -u):$(id -g)" --read-only \
+            --tmpfs /tmp:nosuid,nodev,size=64m,mode=1777 -v "$PWD:/tools:ro" \
+            xray-acceptance bash -euc '
+              cd /tools
+              python3 -B tests/unit/frontend/test_acceptance_workflow.py
+              python3 -B tests/unit/frontend/test_acceptance_semantics.py
+              python3 -B tests/unit/frontend/test_acceptance_host.py
+              python3 -B tests/unit/frontend/test_acceptance_host_blocking.py
+              python3 -B tests/unit/frontend/test_acceptance_parallel.py
+              python3 -B tests/unit/frontend/test_acceptance_timing.py
+              python3 -B tests/tools/test_xray_process.py'
+          docker image inspect -f 'id={{.Id}}' xray-acceptance >> "$GITHUB_OUTPUT"
+          docker image save xray-acceptance | gzip -1 > "$RUNNER_TEMP/acceptance-image.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: acceptance-toolchain
+          path: ${{ runner.temp }}/acceptance-image.tar.gz
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+
+  measure:
+    name: Measure both revisions on one runner
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      BASELINE: ${{ needs.prepare.outputs.baseline }}
+      CANDIDATE: ${{ needs.prepare.outputs.candidate }}
+      IMAGE: ${{ needs.prepare.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: baseline
+          ref: ${{ env.BASELINE }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+          ref: ${{ env.CANDIDATE }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: acceptance-toolchain
+          path: ${{ runner.temp }}
+      - name: Record available runner CPUs
+        id: runner_cpu
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          available="$(nproc)"
+          [[ $available =~ ^[1-9][0-9]*$ ]]
+          printf 'nproc: %s\n' "$available"
+          lscpu | awk -F ':[[:space:]]*' '
+            { sub(/^[[:space:]]+/, "", $1) }
+            $1 == "Architecture" || $1 == "CPU(s)" || $1 == "Model name" {
+              if (seen[$1]++ || $2 !~ /[^[:space:]]/) exit 1
+              if ($1 == "CPU(s)" && $2 !~ /^[1-9][0-9]*$/) exit 1
+              print $1 ": " $2
+              ++count
+            }
+            END { if (count != 3) exit 1 }'
+      - name: Build and measure in separate offline containers
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker image load -i "$RUNNER_TEMP/acceptance-image.tar.gz"
+          test "$(docker image inspect -f '{{.Id}}' xray-acceptance)" = "$IMAGE"
+          test "$(git -C baseline rev-parse HEAD)" = "$BASELINE"
+          test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE"
+          mkdir evidence evidence/baseline evidence/candidate
+          options=(--rm --init --network none --cap-drop ALL --security-opt no-new-privileges
+                   --pids-limit 256 --cpus 4 --memory 8g --memory-swap 8g --user "$(id -u):$(id -g)"
+                   --read-only --tmpfs /tmp:exec,nosuid,nodev,size=2g,mode=1777 --workdir /xray)
+          # Keep the machine and limits fixed. Each build and measurement has a fresh container.
+          # Reserve 30 minutes for setup, timeout grace periods and evidence uploads.
+          failed=0
+          for side in baseline candidate; do
+            revision="$BASELINE"
+            if [[ $side == candidate ]]; then revision="$CANDIDATE"; fi
+            product="$RUNNER_TEMP/product-$side"
+            mkdir "$product"
+            echo "Measuring $side at $revision"
+            if ! docker run "${options[@]}" -v "$PWD/$side:/input:ro" -v "$product:/xray" \
+              "$IMAGE" timeout -k 30s 30m bash -euc '
+                cp -a /input/. /xray/
+                cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+                  -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18
+                cmake --build build --parallel 2 --target xray lir_test_suite_vm'; then
+              failed=1
+              continue
+            fi
+            docker run "${options[@]}" -v "$product:/xray:ro" \
+              -v "$PWD/candidate:/tools:ro" -v "$PWD/evidence/$side:/results" \
+              "$IMAGE" timeout -k 30s 135m bash /tools/scripts/measure_acceptance.sh "$revision" "$CANDIDATE" || failed=1
+          done
+          exit "$failed"
+      - name: Check baseline output types before preserving evidence
+        id: inspect_baseline
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          invalid="$(find evidence/baseline ! -type f ! -type d -print -quit)"
+          test -z "$invalid"
+          echo 'safe=true' >> "$GITHUB_OUTPUT"
+      - name: Upload baseline evidence
+        uses: actions/upload-artifact@v4
+        if: always() && steps.inspect_baseline.outputs.safe == 'true'
+        with:
+          name: acceptance-baseline
+          path: evidence/baseline/
+          if-no-files-found: error
+          overwrite: true
+      - name: Check candidate output types before preserving evidence
+        id: inspect_candidate
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          invalid="$(find evidence/candidate ! -type f ! -type d -print -quit)"
+          test -z "$invalid"
+          echo 'safe=true' >> "$GITHUB_OUTPUT"
+      - name: Upload candidate evidence
+        uses: actions/upload-artifact@v4
+        if: always() && steps.inspect_candidate.outputs.safe == 'true'
+        with:
+          name: acceptance-candidate
+          path: evidence/candidate/
+          if-no-files-found: error
+          overwrite: true
+
+  compare:
+    name: Compare VM and native acceptance
+    needs: [prepare, measure]
+    if: always() && github.event.deleted == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      BASELINE: ${{ needs.prepare.outputs.baseline }}
+      CANDIDATE: ${{ needs.prepare.outputs.candidate }}
+      IMAGE: ${{ needs.prepare.outputs.image }}
+    steps:
+      - name: Require both complete measurements
+        if: always() && (needs.prepare.result != 'success' || needs.measure.result != 'success')
+        run: exit 1
+      - uses: actions/checkout@v4
+        with:
+          path: tools
+          ref: ${{ env.CANDIDATE }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: acceptance-toolchain
+          path: ${{ runner.temp }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: acceptance-baseline
+          path: evidence/baseline
+      - uses: actions/download-artifact@v4
+        with:
+          name: acceptance-candidate
+          path: evidence/candidate
+      - name: Replay originals and compare the pinned commits
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker image load -i "$RUNNER_TEMP/acceptance-image.tar.gz"
+          test "$(docker image inspect -f '{{.Id}}' xray-acceptance)" = "$IMAGE"
+          test "$(git -C tools rev-parse HEAD)" = "$CANDIDATE"
+          docker run -i --rm --init --network none --cap-drop ALL --security-opt no-new-privileges \
+            --pids-limit 64 --memory 2g --user "$(id -u):$(id -g)" --read-only \
+            --tmpfs /tmp:nosuid,nodev,size=64m,mode=1777 \
+            -v "$PWD/tools:/tools:ro" -v "$PWD/evidence:/evidence:ro" \
+            "$IMAGE" python3 -B - "$BASELINE" "$CANDIDATE" <<'PY'
+          import json
+          from pathlib import Path
+          import sys
+          sys.path.insert(0, "/tools/scripts")
+          import acceptance_corpus as corpus
+          import check_generated_c_size as emitted
+
+          args = ["check"]
+          sizes = []
+          for scope, revision in zip(("baseline", "candidate"), sys.argv[1:], strict=True):
+              directory = Path("/evidence") / scope / "report"
+              report = json.loads((directory / "report.json").read_bytes())
+              if report["compiler"]["identity"]["commit"] != revision:
+                  raise SystemExit(f"{scope}: unexpected compiler revision")
+              generated = directory.parent / "generated-c"
+              product = json.loads((generated / "report.json").read_bytes())
+              if product["compiler"] != report["compiler"]:
+                  raise SystemExit(f"{scope}: different compiler in generated C measurement")
+              args.extend(["--" + scope, str(directory)])
+              sizes.append(generated)
+          status = corpus.main(args)
+          summary, failures = emitted.compare(*(emitted.load(folder) for folder in sizes))
+          print(json.dumps(summary, sort_keys=True))
+          for error in failures:
+              print(error, file=sys.stderr)
+          raise SystemExit(status or int(bool(failures)))
+          PY

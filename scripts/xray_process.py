@@ -57,31 +57,75 @@ def _group_exists(group: int) -> bool:
     return True
 
 
-def _linux_group_has_live_member(group: int) -> bool:
-    """Inspect a signalled group that still has a kernel process record."""
-    found_member = False
-    group_field = str(group).encode("ascii")
+def _linux_members(owner: int, *, session: bool):
+    """Read process states only for the requested group or session."""
+    lookup = os.getsid if session else os.getpgid
+    field = 3 if session else 2
+    identity = str(owner).encode("ascii")
     with os.scandir("/proc") as entries:
         for entry in entries:
             if not entry.name.isdecimal():
                 continue
+            pid = int(entry.name)
             try:
-                if os.getpgid(int(entry.name)) != group:
+                if lookup(pid) != owner:
                     continue
                 with open(os.path.join(entry.path, "stat"), "rb") as stat:
                     fields = stat.read().rpartition(b")")[2].split()
             except (FileNotFoundError, ProcessLookupError):
                 continue
-            if len(fields) < 3:
-                raise OSError(f"Cannot read process state for PID {entry.name}")
-            if fields[2] != group_field:
-                continue
-            found_member = True
-            if fields[0] != b"Z":
-                return True
+            if len(fields) <= field:
+                raise OSError(f"Cannot read process state for PID {pid}")
+            if fields[field] == identity:
+                yield pid, fields[0]
+
+
+def _linux_group_has_live_member(group: int) -> bool:
+    """Inspect a signalled group that still has a kernel process record."""
+    found_member = False
+    for _, state in _linux_members(group, session=False):
+        found_member = True
+        if state != b"Z":
+            return True
     # A zombie has finished execution even if its new parent has not reaped it.
     # If no member was visible, require a fresh absence check.
     return not found_member and _group_exists(group)
+
+
+def _drain_linux_session(session: int, deadline: float) -> None:
+    """Retire nested tool groups while the unreaped leader pins the session ID."""
+    while True:
+        leader_seen = live = False
+        try:
+            for pid, state in _linux_members(session, session=True):
+                if pid == session:
+                    leader_seen = True
+                if state == b"Z":
+                    continue
+                live = True
+                if pid == session:
+                    continue  # The original group has already been signalled.
+                # A PID seen in /proc may be reused before we open it. Check
+                # membership again and signal only through the pinned handle.
+                try:
+                    handle = os.pidfd_open(pid)
+                    try:
+                        if os.getsid(pid) == session:
+                            signal.pidfd_send_signal(handle, signal.SIGKILL)
+                    finally:
+                        os.close(handle)
+                except ProcessLookupError:
+                    continue
+        except OSError as error:
+            raise RecoveryRequired("Cannot verify command session termination") from error
+        if not leader_seen:
+            raise RecoveryRequired("Cannot verify command session leader")
+        if not live:
+            return
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise RecoveryRequired("Command session did not drain")
+        time.sleep(min(0.01, remaining))
 
 
 def _wait_posix_group(group: int, deadline: float) -> None:
@@ -105,31 +149,50 @@ def terminate_posix_group(group: int, *, leader_unreaped: bool = False):
     """Signal the group, let the caller reap its leader, then verify the drain."""
     deadline = time.monotonic() + GROUP_EXIT_SECONDS
     needs_drain = _kill_group(group, deadline, leader_unreaped=leader_unreaped)
-    yield deadline
+    # On timeout Xray may be waiting for a compiler or a runtime child
+    # that has created its own group within this command's session.
+    try:
+        if leader_unreaped and sys.platform == "linux":
+            _drain_linux_session(group, deadline)
+    finally:
+        # Even a failed drain must let the caller reap the group leader.
+        yield deadline
     if needs_drain and sys.platform in ("darwin", "linux"):
         _wait_posix_group(group, deadline)
 
 
-def run_child(command: list[str], *, timeout: float | None = None, spawn_guard=nullcontext, **kwargs) -> int:
+def run_child(command: list[str], *, timeout: float | None = None, spawn_guard=nullcontext,
+              on_started=None, **kwargs) -> int:
     """Wait for the leader; cleanup completes before propagating a timeout.
 
     The optional context factory guards process creation only. It may raise
-    to deny a launch and must not suppress launch errors.
+    to deny a launch and must not suppress launch errors. The observer gets
+    only the spawned PID. It cannot wait for or reclaim the command leader.
     """
     if os.name != "nt":
         child = None
         try:
             with spawn_guard():
                 child = subprocess.Popen(command, start_new_session=True, **kwargs)
+            if on_started is not None:
+                on_started(child.pid)
             return child.wait(timeout=timeout)
         finally:
             if child is not None:
-                with terminate_posix_group(child.pid):
-                    child.wait()
-    return _run_windows(command, timeout=timeout, spawn_guard=spawn_guard, **kwargs)
+                unreaped = child.returncode is None
+                with terminate_posix_group(child.pid, leader_unreaped=unreaped) as deadline:
+                    if unreaped:
+                        try:
+                            child.wait(timeout=max(0.0, deadline - time.monotonic()))
+                        except subprocess.TimeoutExpired as error:
+                            raise RecoveryRequired("Command leader did not exit") from error
+                    else:
+                        child.wait()
+    return _run_windows(command, timeout=timeout, spawn_guard=spawn_guard, on_started=on_started, **kwargs)
 
 
-def _run_windows(command: list[str], *, timeout: float | None = None, spawn_guard=nullcontext, **kwargs) -> int:
+def _run_windows(command: list[str], *, timeout: float | None = None, spawn_guard=nullcontext,
+                 on_started=None, **kwargs) -> int:
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     native = ctypes.WinDLL("ntdll")
 
@@ -208,6 +271,8 @@ def _run_windows(command: list[str], *, timeout: float | None = None, spawn_guar
         if not kernel.AssignProcessToJobObject(job, int(child._handle)):
             raise ctypes.WinError(ctypes.get_last_error())
         assigned = True
+        if on_started is not None:
+            on_started(child.pid)
         if native.NtResumeProcess(int(child._handle)) != 0:
             raise RuntimeError("Could not resume the job-owned command")
         return child.wait(timeout=timeout)

@@ -1,11 +1,17 @@
-"""Compare real hosted io.fileSize execution through RBC and emitted C."""
+"""Compare hosted file operations through RBC and emitted C under fault injection."""
 import argparse
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 from test_lir_pipeline_eval import compile_command
+from xraytest import host_blocking as host
+from xraytest.toolchain import add_native_sanitizers
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'cli'))
+from run_host_blocking import run_case
 
 
 def invoke(work, command, expected=0, *, env=None):
@@ -24,19 +30,13 @@ def compile_native(args, tests, work, source, stdlib):
     if args.kind == 'msvc':
         options = ['/DXR_TEST_NATIVE_STAT', '/D_CRT_SECURE_NO_WARNINGS', '/I' + str(work)]
         if args.ubsan:
-            if not args.asan:
-                options.append('/clang:-fsanitize=undefined')
-            options.append('/clang:-fno-sanitize=function')
-        if args.ubsan_runtime:
-            command.append(args.ubsan_runtime)
+            command.insert(command.index('/link'), '/clang:-fno-sanitize=function')
         if args.lld_no_tail_merge:
             command.append('/OPT:NOLLDTAILMERGE')
     else:
         options = ['-DXR_TEST_NATIVE_STAT', '-I' + str(work)]
         if args.ubsan:
-            if not args.asan:
-                options.append('-fsanitize=undefined')
-            options.append('-fno-sanitize=function')
+            command.append('-fno-sanitize=function')
     command[1:1] = options
     invoke(work, command)
 
@@ -50,9 +50,7 @@ def main():
     parser.add_argument('--kind', required=True, choices=('msvc', 'gnu'))
     parser.add_argument('--library', required=True, nargs='+')
     parser.add_argument('--msvc-runtime', default='MultiThreadedDLL')
-    parser.add_argument('--asan', action='store_true')
-    parser.add_argument('--ubsan', action='store_true')
-    parser.add_argument('--ubsan-runtime', type=Path)
+    add_native_sanitizers(parser)
     parser.add_argument('--lld-no-tail-merge', action='store_true')
     args = parser.parse_args()
 
@@ -110,6 +108,16 @@ def main():
             assert diagnostic.startswith(b'XR_RUN_6002: value operation rejected (status 3) at '), (name, failures)
             assert diagnostic.endswith(name.encode() + b':' + location + b'\n'), (name, failures)
         print(f'RBC and emitted C agree on managed allocation cleanup for {name}')
+
+    plan = host.case('windows_read', 1) if os.name == 'nt' else host.case('peer_latency')
+    pipe_source = tests.parent / 'fixtures' / 'lir_cli' / 'host_blocking' / (plan.name + '.xr')
+    with tempfile.TemporaryDirectory(prefix='peer-retry-', dir=args.work) as directory:
+        work = Path(directory).resolve()
+        native = compile_native(args, tests, work, pipe_source, stdlib)
+        for backend, driver in (('vm', args.driver), ('native', native)):
+            proof = run_case([driver, pipe_source, stdlib, 'retry-peer'], work / backend, plan)
+            assert proof['events'] == list(plan.events), (backend, proof)
+        print('RBC and emitted C run a queued peer after a failed pipe read handoff')
 
 
 if __name__ == '__main__':

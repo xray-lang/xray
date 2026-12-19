@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from xraytest.toolchain import archive_link_arguments, native_c11_options
+from xraytest.toolchain import archive_link_arguments, native_c11_options, native_sanitizer_options
 
 
 def fixed_value_type(text, count, aggregate):
@@ -71,14 +71,11 @@ def fixed_c_cases(args, root):
                    'MultiThreadedDLL': '/MD', 'MultiThreadedDebugDLL': '/MDd'}[args.msvc_runtime]
             command = [args.compiler, '/nologo', *native_c11_options(args.compiler, driver=args.kind), '/utf-8', '/O2', '/W4', '/WX', crt,
                        '/I' + str(args.include), client, *archive_link_arguments(args.library, driver=args.kind), '/Fe:' + str(binary)]
-            if args.asan:
-                command += ['/fsanitize=address', '/Zi', '/clang:-fsanitize=undefined',
-                            '/link', '/INCREMENTAL:NO']
         else:
             command = [args.compiler, '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-pedantic',
                        '-I' + str(args.include), client, *archive_link_arguments(args.library, driver=args.kind), '-lm', '-pthread', '-o', binary]
             command += ['-Wl,-dead_strip' if platform.system() == 'Darwin' else '-Wl,--gc-sections']
-            if args.asan: command += ['-fsanitize=address,undefined', '-g']
+        command += native_sanitizer_options(args)
         execute(name + '-compile', command)
         failed = answer in ('bounds', 'unpublished')
         result = execute(name + '-run', [binary], 1 if failed else 0)

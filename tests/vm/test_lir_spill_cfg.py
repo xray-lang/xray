@@ -10,6 +10,9 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lir'))
 from test_lir_pipeline_eval import MODES, check_receipt, compile_command
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.toolchain import add_native_sanitizers
+
 
 def division_matrix():
     source = 'fn q(n:i64,d:i64)->i64{return n/d}\nfn r(n:i64,d:i64)->i64{return n%d}\n'
@@ -57,7 +60,7 @@ def main():
     parser.add_argument('--library', type=Path, nargs='+', required=True)
     parser.add_argument('--kind', choices=('msvc', 'gnu'), required=True)
     parser.add_argument('--msvc-runtime', default='MultiThreaded')
-    parser.add_argument('--asan', action='store_true')
+    add_native_sanitizers(parser)
     args = parser.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix='spill-cfg-', dir=args.work)).resolve()

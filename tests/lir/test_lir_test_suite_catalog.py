@@ -8,7 +8,9 @@ import os
 import tempfile
 
 from test_lir_test_role_startup import invoke
+from xraytest.lir_refusal import paranoid_build, require_refusal
 from xraytest.native_suite import native_suite_command
+from xraytest.toolchain import add_native_sanitizers
 
 
 SOURCE = Path("demos/07-advanced/testing.xr")
@@ -107,6 +109,17 @@ def check_suite(args, root, raw, failing=False):
     else:
         assert not vm[2], (vm, root)
     return result, generated
+
+
+def check_indirect_table(args, root, raw, failure):
+    vm, _, generated, report = vm_suite(args, root, raw)
+    if paranoid_build(args.vm_driver):
+        entry = f"{root}/{SOURCE.as_posix()}"
+        require_refusal(args.vm_driver, "test_lir_test_suite_catalog/string-map-indirect", entry,
+                        failure, (vm,), (generated, report))
+    else:
+        assert vm[0] == 1 and not vm[1] and failure in vm[2], (vm, root)
+        assert not generated.exists() and not report.exists(), root
 
 
 def check_rejected(args, root, raw, failure, helper=HELPER):
@@ -400,7 +413,7 @@ def main():
     parser.add_argument("--library", type=Path, nargs="+", required=True)
     parser.add_argument("--kind", choices=("msvc", "gnu"), required=True)
     parser.add_argument("--msvc-runtime", default="MultiThreaded")
-    parser.add_argument("--asan", action="store_true")
+    add_native_sanitizers(parser)
     parser.add_argument("--migrated-json", action="store_true")
     args = parser.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
@@ -446,7 +459,7 @@ def main():
     check_nullable_string_comparisons(args, root / "nullable-string-comparisons")
     check_invoke_string_owners(args, root / "invoke-string-owners")
     check_string_map_return(args, root / "string-map-return")
-    check_rejected(args, root / "string-map-indirect", b'''fn tableSize(table: Map<string, string>) -> i64 { return len(table) }
+    check_indirect_table(args, root / "string-map-indirect", b'''fn tableSize(table: Map<string, string>) -> i64 { return len(table) }
 fn invokeSize(size: fn(Map<string, string>) -> i64) -> i64 { return size({"a": "b"}) }
 @test
 fn indirectTable() { assert(invokeSize(tableSize) == 1) }

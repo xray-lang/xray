@@ -15,7 +15,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from xraytest.native_suite import compile_command
-from xraytest.toolchain import native_runtime_link_inputs
+from xraytest.toolchain import add_native_sanitizers, native_runtime_link_inputs
 
 MODES = ('raw', 'sccp', 'inline', 'sccp-inline-inline-sccp')
 
@@ -202,7 +202,7 @@ def main():
     parser.add_argument('--library', type=Path, nargs='+', required=True)
     parser.add_argument('--kind', choices=('msvc', 'gnu'), required=True)
     parser.add_argument('--msvc-runtime', default='MultiThreaded')
-    parser.add_argument('--asan', action='store_true')
+    add_native_sanitizers(parser)
     args = parser.parse_args()
     args.runtime_archives, args.runtime_system_libraries = native_runtime_link_inputs(args.library)
     args.work.mkdir(parents=True, exist_ok=True)
@@ -271,7 +271,7 @@ def main():
                 'driverSHA256': digest(args.driver), 'libraries': [{'path': str(p), 'sha256': digest(p)} for p in args.runtime_archives],
                 'systemLibraries': args.runtime_system_libraries,
                 'headerSHA256': digest(args.include / 'xray_native_runtime.h'),
-                'asan': args.asan, 'msvcRuntime': args.msvc_runtime,
+                'asan': args.asan, 'ubsan': args.ubsan, 'msvcRuntime': args.msvc_runtime,
                 'sourceInputs': sources, 'formal_performance': False}
     records = []
     for name, source, expected in cases:

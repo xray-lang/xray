@@ -1,0 +1,540 @@
+#!/usr/bin/env python3
+"""Measure from the checkout root, then compare two sealed local observations."""
+
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+import hashlib
+import json
+import math
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests/smoke"))
+import acceptance_inputs as inputs
+import check_regression_corpus as regression
+import acceptance_runner as runner
+import acceptance_smoke
+from xray_progress import fixed_metrics
+
+SCHEMA = 1
+STRENGTH = ("check", "vm", "build", "native", "agreement", "equal")
+EMPTY = inputs.digest(b"")
+
+
+def encoded(value) -> bytes:
+    return (json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+                       allow_nan=False) + "\n").encode("utf-8")
+
+
+def sha256(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def require(condition, message: str) -> None:
+    if not condition:
+        raise ValueError(message)
+
+
+def clean_head(root: Path) -> str:
+    if inputs._git(root, "status", "--porcelain", "--untracked-files=normal").strip():
+        raise ValueError(f"acceptance requires a clean checkout: {root}")
+    return inputs._git(root, "rev-parse", "HEAD").strip()
+
+
+def validate_product(cli: dict, head: str) -> None:
+    identity = cli["identity"]
+    require(identity["product"] == "xray-lang" and identity["dirty"] is False
+            and identity["commit"] == head and re.fullmatch("[0-9a-f]{40}", head)
+            and {"vm", "aot"} <= set(identity["features"])
+            and identity["target"] and identity["buildProfile"]
+            and re.fullmatch("[0-9a-f]{64}", cli["sha256"]),
+            "expected the clean checkout's VM and native compiler")
+
+
+def product(root: Path, binary: Path) -> dict:
+    result = subprocess.run([binary, "--version", "--json"], check=True, cwd=root,
+                            capture_output=True, timeout=30)
+    require(not result.stderr, "unexpected version diagnostics")
+    cli = {"identity": json.loads(result.stdout), "sha256": sha256(binary)}
+    validate_product(cli, clean_head(root))
+    return cli
+
+
+def validate_stage(row: dict, stage: str, checkout: Path, trace=None, reviewed_key=None, host_plan=None) -> None:
+    record = row[stage]
+    key = f"{row['id']}: {stage}"
+    if stage == "native" and row["build"]["status"] != "pass":
+        require(record == {"status": "not_run", "reason": "build failed"},
+                f"{key} executed after a failed build")
+        return
+    status, rc, first = record["status"], record["exit_code"], record["first_diagnostic"]
+    require(isinstance(first, str) and math.isfinite(record["seconds"]) and record["seconds"] >= 0
+            and (type(rc) is int or rc is None), f"{key} invalid observation")
+    for channel in ("stdout", "stderr"):
+        size, digest = record[channel + "_bytes"], record[channel + "_sha256"]
+        require(type(size) is int and size >= 0 and re.fullmatch("[0-9a-f]{64}", digest)
+                and (size == 0) == (digest == EMPTY), f"{key} invalid {channel}")
+    if stage == "test" and "file" not in record:
+        # A killed process cannot publish a report. Keep the failed observation
+        # but never certify a regression file without its per-test results.
+        require(row["group"] not in runner.REGRESSION and status in {"timeout", "crash", "sanitizer"},
+                f"{key} missing test report")
+    elif stage == "test":
+        require(status in {"pass", "failure"} and "file" in record, f"{key} missing test report")
+        file = record["file"]
+        if row["path"] is not None:
+            require(Path(file["path"]) == checkout / row["path"], f"{key} wrong test source")
+        cases = file["cases"]
+        names = {case["name"] for case in cases}
+        planned = file["tests"]
+        # Session creation and module initialization can fail after discovery.
+        # The report counts the full plan but omits pending cases.
+        setup_failed = (status == "failure" and file.get("errors") == 1
+                        and isinstance(file.get("error"), str) and file["error"]
+                        and not any(file.get(field) for field in ("passed", "failed", "timeouts"))
+                        and file.get("skipped", 0) == len(cases)
+                        and all(case["status"] == "skipped" for case in cases))
+        require(isinstance(cases, list) and len(names) == len(cases) and all(names)
+                and type(planned) is int and (planned == len(cases) or (planned > len(cases) and setup_failed))
+                and all(c["status"] in {"passed", "failed", "skipped", "timeout", "error"}
+                        for c in cases), f"{key} invalid test cases")
+        if status == "pass":
+            require("error" not in file and all(c["status"] in {"passed", "skipped"} for c in cases),
+                    f"{key} successful exit contradicts test report")
+    if rc is None:
+        require(status in {"timeout", "host_error"}, f"{key} missing exit")
+    elif "sanitizer" in record:
+        require(status == "sanitizer" and record["sanitizer"], f"{key} hidden sanitizer failure")
+    elif stage == "build" and rc == 0 and first == "successful build produced no executable":
+        require(status == "host_error", f"{key} missing executable")
+    else:
+        derived = dict(record, status=runner._classify(stage, rc, first))
+        if stage in {"vm", "native"}:
+            runner._apply_oracle(derived, row.get("oracle"), trace, reviewed_key=reviewed_key, stage=stage,
+                                 host_plan=host_plan)
+        require(status == derived["status"], f"{key} inconsistent status or oracle")
+    if status == "rejected":
+        require(first and record["stderr_bytes"], f"{key} missing refusal diagnostic")
+
+
+def validate_trace_calls(row: dict, root: Path, binary: Path, trace, target=None, host_plan=None) -> None:
+    key = row["id"]
+    compiler, source = str(binary), str(root / row["path"])
+    build = row["build"]["argv"]
+    require(row["check"]["argv"] == [compiler, "check", source]
+            and row["vm"]["argv"] == [compiler, "run", source]
+            and len(build) == 5 and build[:4] == [compiler, "build", source, "-o"]
+            and Path(build[4]).is_absolute() and Path(build[4]).stem == "program",
+            f"{key}: wrong trace command")
+    if row["build"]["status"] == "pass":
+        require(row["native"]["argv"] == [build[4]], f"{key}: wrong native trace product")
+    if host_plan is not None:
+        work = Path(build[4]).parent.parent
+        require(work.name.startswith("xa-") and Path(build[4]).parent.name.startswith("link-"),
+                f"{key}: wrong host fixture product")
+        for stage in ("vm", "native"):
+            if row[stage]["status"] == "not_run":
+                continue
+            proof = row[stage]["host_observation"]
+            require(proof["stage"] == stage and proof["cwd"] == str(work / "cwd")
+                    and type(proof["start_ns"]) is int and proof["start_ns"] > 0,
+                    f"{key}: wrong host observation")
+        if row["build"]["status"] == "pass":
+            require(row["vm"]["host_observation"]["start_ns"] < row["native"]["host_observation"]["start_ns"],
+                    f"{key}: reused host observation")
+    elif trace is None:
+        runner.semantics.validate_pair(row, target)
+    for stage in ("vm", "native"):
+        if stage == "native" and row["build"]["status"] != "pass":
+            continue
+        if trace is None:
+            runner.semantics.raw_streams(row[stage])
+        else:
+            runner.trace_matches(row[stage], trace)
+
+
+def validate(scope: dict, rows: list[dict], checkout: Path, binary: Path | None = None, target=None) -> dict:
+    """Bind every observation to one program, including its invocation and oracle."""
+    programs = scope["programs"]
+    require(programs and len(programs) == len(rows)
+            and scope["groups"] == Counter(p["group"] for p in programs),
+            "incomplete acceptance observations")
+    for source, row in zip(programs, rows, strict=True):
+        key = source["id"]
+        expected = {k: v for k, v in source.items() if k not in {"text", "test"}}
+        expected.update(has_tests=source["test"], workers=source.get("workers", 2))
+        observed = {k: v for k, v in row.items() if k not in (*runner.STAGES, "test")}
+        require(observed == expected and re.fullmatch("[0-9a-f]{64}", source["sha256"])
+                and re.fullmatch("[0-9a-f]{64}", source["stdin_sha256"]),
+                f"{key}: unexpected input, oracle or workers")
+        if source["path"] is None:
+            require(inputs.digest(source["text"].encode()) == source["sha256"],
+                    f"{key}: changed generated source")
+        test = source["test"] or source["group"] in runner.REGRESSION
+        require(test == ("test" in row), f"{key}: unexpected test coverage")
+        trace = runner.trace_rule(row)
+        reviewed = runner.semantics.reviewed(row)
+        system = sys.platform if target is None else {
+            "linux": "linux", "macos": "darwin", "windows": "win32"
+        }.get(target.partition("-")[0])
+        plan = inputs.host_plan(row, system)
+        if trace is not None or reviewed or plan is not None:
+            require(binary is not None, f"{key}: missing compiler for trace")
+            validate_trace_calls(row, checkout, binary, trace, target, plan)
+        for stage in runner.STAGES + (("test",) if test else ()):
+            validate_stage(row, stage, checkout, trace, key if reviewed else None, plan)
+    return runner.summarize(rows)
+
+
+def regression_evidence(directory: Path, root: Path, core: dict, rows: list[dict], *, write=False) -> dict:
+    baseline = directory / "xir_passing.txt"
+    raw = directory / "regression.json"
+    corpus = root / "tests/regression"
+    if write:
+        shutil.copyfile(corpus / baseline.name, baseline)
+    recorded = regression.read_baseline(baseline)
+    require(recorded and len(recorded) == len(set(recorded))
+            and sorted(recorded) == core["regression_baseline"], "invalid regression baseline")
+    if write:
+        status = regression.check_results(core, rows, root=root, baseline=baseline, report=raw)
+    payload = json.loads(raw.read_bytes())
+    require(payload == runner.regression_report(rows), "regression report differs from test observations")
+    expected = {root / p["path"] for p in core["programs"] if p["group"] in runner.REGRESSION}
+    passing, failing, files = regression.collect(payload, expected, corpus=corpus)
+    missing = sorted(set(recorded) - passing)
+    unrecorded = sorted(passing - set(recorded))
+    gate = int(bool(missing or unrecorded))
+    require(files and (not write or status == gate), "invalid regression gate result")
+    return dict(files=files, passed=len(passing), failed=len(failing), missing=missing,
+                unrecorded=unrecorded, gate=gate, sha256=sha256(raw), baseline_sha256=sha256(baseline))
+
+
+def capture_smoke(root: Path, core: dict, binary: Path, report: Path, cli: dict, archive: Path) -> dict:
+    """Validate original commands and catalogs before archiving their actual inputs and outputs."""
+    verified = acceptance_smoke.read_smoke(root, core, binary, report, cli["identity"])
+    require(verified["binary_sha256"] == cli["sha256"], "smoke executable changed")
+    data = report.read_bytes()
+    require(inputs.digest(data) == verified["report_sha256"], "smoke report changed")
+    artifacts = {}
+    with zipfile.ZipFile(archive, "x", compression=zipfile.ZIP_DEFLATED) as dest:
+        dest.writestr("results.json", data)
+        for name in ("cases.json", "original-baseline.json"):
+            dest.write(root / "tests/smoke" / name, name)
+        for i, row in enumerate(json.loads(data)["cases"]):
+            logs = Path(row["log_directory"])
+            for path in sorted(logs.iterdir()):
+                if path.suffix in {".stdout", ".stderr", ".c", ".json"}:
+                    name = f"{i:03d}/{path.name}"
+                    raw = inputs._bytes(logs, path.name)
+                    dest.writestr(name, raw)
+                    if path.suffix in {".c", ".json"}:
+                        artifacts[name] = inputs.digest(raw)
+    return {k: v for k, v in verified.items() if k != "programs"} | dict(
+        sha256=sha256(archive), catalog_artifacts=artifacts)
+
+
+def validate_smoke_trace(row: dict, case: dict, binary: str, checkout: Path) -> None:
+    name = case["path"]
+    source = str(checkout / name)
+    expected = ["run"]
+    commands = row["commands"]
+    command = [binary, "run", source]
+    if case["mode"] == "build-run":
+        expected.insert(0, "build")
+        build = commands[0]["argv"]
+        require(len(build) == 5 and build[:4] == [binary, "build", source, "-o"]
+                and Path(build[4]).stem == "program"
+                and Path(build[4]).parent.parent == Path(row["log_directory"]).parent.parent,
+                f"{name}: wrong archived native product")
+        command = [build[4]]
+    if name in inputs.run_smoke.SINGLE_WORKER_BYTE_CASES:
+        expected.append("single-worker")
+    require(row["status"] == "pass" and [c["stage"] for c in commands] == expected
+            and all(c["exit_code"] == 0 and (c["stage"] == "build" or c["argv"] == command)
+                    for c in commands), f"{name}: wrong archived trace command")
+
+
+def load_smoke(directory: Path, report: dict, core: dict, checkout: Path) -> dict:
+    """Recompute fixed scores from the archived reports, never from progress counters."""
+    info = report["smoke"]
+    archive = directory / "smoke.zip"
+    require(sha256(archive) == info["sha256"], "smoke originals changed")
+    with zipfile.ZipFile(archive) as stored:
+        require(len(stored.namelist()) == len(set(stored.namelist())), "duplicate smoke originals")
+        for name, digest in info["catalog_artifacts"].items():
+            require(inputs.digest(stored.read(name)) == digest, f"{name}: stale smoke catalog evidence")
+        data = stored.read("results.json")
+        payload = json.loads(data)
+        manifest = stored.read("cases.json")
+        baseline = stored.read("original-baseline.json")
+        cases = json.loads(manifest)["cases"]
+        original = json.loads(baseline)
+        rows = payload["cases"]
+        require(inputs.digest(data) == info["report_sha256"] and payload["gate"] == "pass"
+                and payload["identity"] == report["compiler"]["identity"] == info["identity"]
+                and info["binary_sha256"] == report["compiler"]["sha256"]
+                and payload["binary_sha256"] == info["binary_sha256"]
+                and inputs.digest(manifest) == payload["manifest_sha256"] == info["manifest_sha256"]
+                and inputs.digest(baseline) == payload["original_baseline_sha256"] == info["original_baseline_sha256"]
+                and payload["single_worker_byte_failures"] == 0, "invalid smoke identity")
+        programs = core["programs"]
+        by_id = {k: p for p in programs for k in p["smoke_ids"]}
+        fixed = Counter(k for p in programs for k in p["fixed_ids"])
+        require(len(by_id) == sum(len(p["smoke_ids"]) for p in programs)
+                and set(by_id) == {c["id"] for c in cases}
+                and [r["id"] for r in rows] == sorted(by_id)
+                and fixed == Counter(c["id"] for c in original["cases"]), "incomplete smoke coverage")
+        counts = Counter(row["status"] for row in rows)
+        require(info["counts"] == payload["counts"] == {k: counts[k] for k in ("pass", "fail", "gap", "not_run")}
+                and counts["pass"] + counts["gap"] == len(rows), "invalid smoke totals")
+        current = {c["id"]: c for c in cases}
+        trusted = {c["id"]: c for c in json.loads(inputs._bytes(ROOT, "tests/smoke/cases.json"))["cases"]}
+        for i, row in enumerate(rows):
+            name = row["id"]
+            source = by_id[name]
+            case = current[name]
+            key = "import:" + Path(case["path"]).stem if source["group"] == "stdlib" else case["path"]
+            require(source["id"] == key and (name in source["fixed_ids"]) == (name in fixed),
+                    f"{name}: wrong smoke input mapping")
+            require(row["executed"] is True and row["commands"] and row["status"] == case["expect"]
+                    and row["exit_code"] == case["exit_code"]
+                    and row["first_diagnostic"] == case.get("gap", {}).get("first_diagnostic", "")
+                    and row["source_sha256"] == source["sha256"],
+                    f"{name}: incomplete smoke observation")
+            trace = runner.trace_rule(source)
+            if trace is not None:
+                require(case["path"] == key and case == trusted[name], f"{name}: changed smoke trace input")
+                validate_smoke_trace(row, case, payload["binary"], checkout)
+            for cmd in row["commands"]:
+                stage = cmd["stage"]
+                require(cmd["timed_out"] is False and cmd["argv"] and type(cmd["exit_code"]) is int,
+                        f"{name}: invalid smoke command")
+                for stream in ("stdout", "stderr"):
+                    raw = stored.read(f"{i:03d}/{stage}.{stream}")
+                    require(inputs.digest(raw) == cmd[stream + "_sha256"], f"{name}: stale smoke {stream}")
+                if trace is not None and stage in {"run", "single-worker"}:
+                    stdout = stored.read(f"{i:03d}/{stage}.stdout")
+                    expected = (stdout in trace[1] if stage == "run"
+                                else stdout == inputs._bytes(ROOT, case["stdout"]))
+                    require(expected and cmd["exit_code"] == 0 and cmd["stderr_sha256"] == EMPTY,
+                            f"{name}: invalid archived {stage} trace")
+            for suite in ("suite", "crypto_suite"):
+                if suite in case and row["status"] == "pass":
+                    receipt = row[suite]
+                    catalog = stored.read(f"{i:03d}/{Path(receipt['report']).name}")
+                    require(inputs.digest(catalog) == receipt["report_sha256"]
+                            and json.loads(catalog) == receipt["catalog"], f"{name}: missing suite proof")
+        require(fixed_metrics(original, cases, rows) == payload["metrics"] == info["metrics"],
+                "wrong fixed smoke metrics")
+    return {"original": original, "cases": current, "rows": {r["id"]: r for r in rows}, "binary": payload["binary"]}
+
+
+def measure(root: Path, binary: Path, output: Path, jobs: int, ports: Path | None,
+            scratch: Path | None, smoke_report: Path) -> int:
+    cli = product(root, binary)
+    if ports:
+        clean_head(ports)
+    inventory = inputs.discover(root, ports)
+    runner.semantics.require_inventory(inventory["core"]["programs"])
+    validate_product(cli, inventory["core"]["head"])
+    output.mkdir(parents=True, exist_ok=False)
+    manifest = output / "inputs.json"
+    manifest.write_bytes(encoded(inventory))
+    report = {"schema": SCHEMA, "compiler": cli, "inputs_sha256": sha256(manifest), "scopes": {}}
+    report["smoke"] = capture_smoke(root, inventory["core"], binary, smoke_report, cli, output / "smoke.zip")
+    load_smoke(output, report, inventory["core"], root)
+    print("smoke", json.dumps(report["smoke"]["metrics"], sort_keys=True), flush=True)
+    for group, checkout in (("core", root), ("ports", ports)):
+        if checkout is None:
+            continue
+        scope = inventory[group]
+        programs = scope["programs"]
+        with (output / f"{group}.progress.jsonl").open("xb") as log:
+            count = 0
+
+            def save(key, value):
+                nonlocal count
+                if isinstance(value, Exception):
+                    print(f"{key}: {value}", file=sys.stderr, flush=True)
+                    return
+                log.write(encoded(value))
+                log.flush()
+                count += 1
+                if count % 100 == 0:
+                    print(f"{group} {count}/{len(programs)}", flush=True)
+
+            rows = runner.run_programs(checkout, programs, binary, jobs=jobs, scratch=scratch,
+                                       stdlib=root / "stdlib", on_done=save)
+        summary = validate(scope, rows, checkout, binary, cli["identity"]["target"])
+        require(count == len(rows) and clean_head(checkout) == scope["head"]
+                and product(root, binary) == cli, "incomplete run, changed checkout or binary")
+        observations = output / f"{group}.jsonl"
+        with observations.open("xb") as stream:
+            for row in rows:
+                stream.write(encoded(row))
+        report["scopes"][group] = dict(summary=summary, sha256=sha256(observations), root=str(checkout))
+        if group == "core":
+            report["regression"] = regression_evidence(output, root, scope, rows, write=True)
+        print(group, json.dumps(summary, sort_keys=True), flush=True)
+    # Complete observations survive a stale ratchet. Partial runs never acquire a report.
+    (output / "report.json").write_bytes(encoded(report))
+    return report["regression"]["gate"]
+
+
+def load(directory: Path) -> tuple[dict, dict]:
+    report = json.loads((directory / "report.json").read_bytes())
+    manifest = directory / "inputs.json"
+    require(report["schema"] == SCHEMA and report["inputs_sha256"] == sha256(manifest),
+            f"{directory}: invalid manifest")
+    inventory = json.loads(manifest.read_bytes())
+    core = inventory["core"]
+    runner.semantics.require_inventory(core["programs"])
+    validate_product(report["compiler"], core["head"])
+    expected = {"core"} if inventory["ports"] is None else {"core", "ports"}
+    require(inventory["schema"] == 1 and set(report["scopes"]) == expected,
+            f"{directory}: invalid coverage")
+    report["smoke_evidence"] = load_smoke(directory, report, core, Path(report["scopes"]["core"]["root"]))
+    binary = Path(report["smoke_evidence"]["binary"])
+    groups = {}
+    for group, evidence in report["scopes"].items():
+        path = directory / f"{group}.jsonl"
+        require(sha256(path) == evidence["sha256"], f"{group}: observation digest mismatch")
+        with path.open("rb") as stream:
+            rows = [json.loads(line) for line in stream]
+        root = Path(evidence["root"])
+        require(root.is_absolute() and validate(inventory[group], rows, root, binary,
+                                               report["compiler"]["identity"]["target"]) == evidence["summary"],
+                f"{group}: summary mismatch")
+        if group == "core":
+            require(regression_evidence(directory, root, core, rows) == report["regression"],
+                    "regression summary mismatch")
+        groups[group] = rows
+    report["recorded_tests"] = core["regression_baseline"]
+    return report, groups
+
+
+def compare_smoke(prior: dict, actual: dict) -> list[str]:
+    before, after = prior["smoke_evidence"], actual["smoke_evidence"]
+    failures = []
+    if before["original"] != after["original"]:
+        failures.append("smoke: original denominator changed")
+    for field in ("binary_hash_recorded", "source_hashes_recorded"):
+        if prior["smoke"][field] and not actual["smoke"][field]:
+            failures.append(f"smoke: lost {field}")
+    for key, old in before["rows"].items():
+        new = after["rows"].get(key)
+        case = before["cases"][key]
+        if not new:
+            failures.append(f"smoke: {key}: missing execution")
+            continue
+        if old["status"] == "gap" and new["status"] == "pass":
+            continue
+        if (old["status"], old["exit_code"], old["first_diagnostic"]) != (
+                new["status"], new["exit_code"], new["first_diagnostic"]):
+            failures.append(f"smoke: {key}: result or first diagnostic changed")
+        if old["status"] != "pass":
+            continue
+        if case != after["cases"][key]:
+            failures.append(f"smoke: {key}: passing case or oracle changed")
+        for cmd in old["commands"]:
+            stage = cmd["stage"]
+            if stage == "run" and (case.get("stdout_traces") or case.get("stdout_channels")):
+                # Both schedules were checked against the full trace oracle before archiving.
+                continue
+            if stage not in {"run", "single-worker"}:
+                continue
+            other = next((c for c in new["commands"] if c["stage"] == stage), None)
+            if not other or runner._observable(cmd) != runner._observable(other):
+                failures.append(f"smoke: {key}: {stage} output changed")
+    for field in ("original_pass", "original_paired_pass", "original_bytes_equal",
+                  "original_failed_demo_repaired"):
+        previous, current = prior["smoke"]["metrics"][field], actual["smoke"]["metrics"][field]
+        print(f"smoke {field}: {previous} -> {current}")
+        if current < previous and field != "original_bytes_equal":
+            failures.append(f"smoke: {field} fell from {previous} to {current}")
+    return failures
+
+
+def check(baseline: Path, candidate: Path) -> list[str]:
+    prior, before = load(baseline)
+    actual, after = load(candidate)
+    for field in ("target", "buildProfile"):
+        require(prior["compiler"]["identity"][field] == actual["compiler"]["identity"][field],
+                f"cannot compare different {field} values")
+    failures = compare_smoke(prior, actual)
+    for name in sorted(set(prior["recorded_tests"]) - set(actual["recorded_tests"])):
+        failures.append(f"regression: {name}: removed from pass baseline")
+    for field in ("missing", "unrecorded"):
+        for name in sorted(set(actual["regression"][field]) - set(prior["regression"][field])):
+            failures.append(f"regression: {name}: newly {field}")
+    print("regression gate:", prior["regression"]["gate"], "->", actual["regression"]["gate"])
+    for group in sorted(before):
+        if group not in after:
+            failures.append(f"{group}: missing inventory")
+            continue
+        failures.extend(f"{group}: {error}" for error in runner.compare(before[group], after[group]))
+        old, new = runner._index(before[group]), runner._index(after[group])
+        differences = runner.schedule_changes(old, new)
+        verified = runner.verified_semantics(old, new)
+        drops = {k for k in differences | verified if runner._verdict(old[k]) == "equal"
+                 and runner._verdict(new[k]) in {"reviewed_trace", "semantic_pair"}}
+        if differences:
+            print(f"{group} reviewed schedule changes: {sorted(differences)}")
+        left = runner.paired_summary(prior["scopes"][group]["summary"], old, verified)
+        right = runner.paired_summary(actual["scopes"][group]["summary"], new, verified)
+        print(f"{group} verified four-way inputs: {sorted(verified)}, lost byte equality: {sorted(drops)}")
+        for metric in ("reviewed_trace", "reviewed_semantic"):
+            print(f"{group} {metric}: {left[metric]} -> {right[metric]}")
+        for field in STRENGTH:
+            previous, current = left[field], right[field]
+            print(f"{group} {field}: {previous} -> {current}")
+            if current < previous and not (field == "equal" and previous - current <= len(drops)):
+                failures.append(f"{group}: {field} fell from {previous} to {current}")
+    return failures
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="action", required=True)
+    listing = commands.add_parser("list", help="write the complete program inventory to stdout")
+    run = commands.add_parser("measure", help="collect observations in a fresh directory")
+    for command in (listing, run):
+        command.add_argument("--root", type=Path, default=ROOT)
+        command.add_argument("--ports", type=Path)
+    run.add_argument("--xray", required=True, type=Path)
+    run.add_argument("--smoke-report", required=True, type=Path)
+    run.add_argument("--output", required=True, type=Path)
+    run.add_argument("--jobs", type=int, default=4)
+    run.add_argument("--scratch", type=Path)
+    compare = commands.add_parser("check", help="fail if any accepted input regresses")
+    compare.add_argument("--baseline", type=Path, required=True)
+    compare.add_argument("--candidate", type=Path, required=True)
+    args = parser.parse_args(argv)
+    try:
+        if args.action == "list":
+            sys.stdout.buffer.write(encoded(inputs.discover(args.root.resolve(strict=True), args.ports)))
+            return 0
+        if args.action == "measure":
+            return measure(args.root.resolve(strict=True), args.xray.resolve(strict=True), args.output.resolve(), args.jobs,
+                           args.ports.resolve(strict=True) if args.ports else None, args.scratch,
+                           args.smoke_report.resolve(strict=True))
+        failures = check(args.baseline, args.candidate)
+        for error in failures:
+            print(error, file=sys.stderr)
+        return int(bool(failures))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError, subprocess.SubprocessError,
+            zipfile.BadZipFile) as error:
+        print(f"invalid acceptance evidence: {error}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

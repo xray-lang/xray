@@ -221,6 +221,8 @@ XR_FUNC void xr_lir_module_destroy(XrLirModule *m) {
     }
     xr_free(m->types);
     xr_free(m->type_index);
+    xr_free(m->record_declarations.slots);
+    xr_free(m->function_names.slots);
     xr_free(m->failure_path);
     lir_state_layout_free(&m->state_layout);
     xr_free(m);
@@ -567,10 +569,12 @@ XR_FUNC XrLirStatus xr_lir_declare_function(XrLirModule *m, const XrLirFunctionS
         return status;
     if (!output || !lir_function_spec_valid(m, spec))
         return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
-    for (uint32_t i = 0; i < m->function_count; ++i)
-        if (m->functions[i].name_length == spec->name_length &&
-            !memcmp(m->functions[i].name, spec->name, spec->name_length))
-            return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
+    LirDeclarationKey key = {.name = spec->name, .length = spec->name_length};
+    uint32_t slot;
+    if (!lir_declaration_prepare(m, &m->function_names, key, &slot))
+        return m->failure;
+    if (m->function_names.slots[slot])
+        return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
     XrLirFunctionData function = {0};
     if (!lir_signature_copy(m, spec, &function)) {
         lir_function_free(&function);
@@ -584,6 +588,7 @@ XR_FUNC XrLirStatus xr_lir_declare_function(XrLirModule *m, const XrLirFunctionS
     }
     m->functions = grown;
     m->functions[m->function_count++] = function;
+    lir_declaration_publish(&m->function_names, slot, m->function_count);
     *output = (XrLirFunction) {m, m->function_count};
     return XR_LIR_OK;
 }
@@ -1033,6 +1038,9 @@ XR_FUNC XrLirStatus xr_lir_module_finish(XrLirModule *m, XrLirDiagnostic *diagno
     status = xr_lir_internal_finish_verify(m, result);
     if (status != XR_LIR_OK)
         return lir_failure_details(m, status, result, NULL);
+    // Function names only need a lookup table while declarations are writable.
+    xr_free(m->function_names.slots);
+    m->function_names = (XrLirDeclarationIndex){0};
     m->finished = true;
     return XR_LIR_OK;
 }

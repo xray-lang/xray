@@ -8,8 +8,10 @@ import sys
 import tempfile
 
 from test_lir_pipeline_eval import compile_command
+from xraytest.toolchain import add_native_sanitizers
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.lir_refusal import paranoid_build, require_refusal
 from xraytest.artifacts import complete_native_artifacts
 
 
@@ -66,6 +68,10 @@ def assert_rejected(args, root, source, label, *entry_options, lowering=None):
     options = ["--stdlib", args.source_root / "stdlib", *entry_options]
     vm = invoke(root, label + "-reject-vm", [args.vm_driver, source, *options])
     native = invoke(root, label + "-reject-emit", [args.driver, source, generated, *options])
+    if lowering is not None and paranoid_build(args.vm_driver, args.driver):
+        require_refusal(args.driver, "test_lir_test_role_startup/" + label, source, lowering,
+                        (vm, native), (generated,), text_mode=True)
+        return
     assert vm[:2] == native[:2] == (1, b"") and not generated.exists(), (label, vm, native, root)
     if lowering is None:
         assert vm == native and vm[2].splitlines() == [REJECTED], (label, vm, native, root)
@@ -84,7 +90,7 @@ def main():
     parser.add_argument("--library", type=Path, nargs="+", required=True)
     parser.add_argument("--kind", choices=("msvc", "gnu"), required=True)
     parser.add_argument("--msvc-runtime", default="MultiThreaded")
-    parser.add_argument("--asan", action="store_true")
+    add_native_sanitizers(parser)
     args = parser.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix="test-role-", dir=args.work.resolve()))

@@ -12,6 +12,7 @@
  *   Failure transfers diagnostic owners without allocating during cleanup.
  */
 #include "xlir_source.h"
+#include "base/xchecks.h"
 #include "xlir_builder.h"
 #include "xlir_inline.h"
 #include "xlir_sccp.h"
@@ -295,6 +296,35 @@ static void source_suspend_report(const XrXirArtifact *closed, XrLirSuspendRepor
     *output = report;
 }
 
+/* Query helpers can return unsupported while selecting an implementation.
+ * Only the final lowering verdict rejects an accepted source program.
+ * The entry identifies the program, while the original diagnostic may
+ * point into an imported module. Read the borrowed function name before
+ * retiring the specialized artifact. The compiler call site needs only
+ * its file name and line, independent of the build machine's directories. */
+#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
+static void source_report_refusal(const char *entry, const XrXirArtifact *closed,
+    const XrLirLowerFailure *failure) {
+    const XrLirDiagnostic *d = &failure->diagnostic;
+    const XrXirModule *module = xr_xir_compile_artifact_module(closed);
+    const XrXirFunction *fn = module && module->functions && d->function &&
+        d->function <= module->function_count ? &module->functions[d->function - 1] : NULL;
+    bool named = fn && fn->name && fn->name_length;
+    const char *name = named ? fn->name : "<module>";
+    const int length = named ? (int)(fn->name_length < 192 ? fn->name_length : 192) : 8;
+    const char *base = failure->site_file ? failure->site_file : "<unknown>";
+    for (const char *p = base; *p; ++p)
+        if (*p == '/' || *p == '\\') base = p + 1;
+    fprintf(stderr, "compiler defect: Checked program rejected by LIR\nprogram: %s\n%s:%u:%u: %s\n"
+        "function: %.*s (%u), block: %u, instruction: %u\nsite: %s:%u\n",
+        entry, failure->owned_path ? failure->owned_path : entry,
+        d->source.line, d->source.column, d->message, length, name,
+        d->function, d->block, d->instruction, base, failure->site_line);
+    fflush(stderr);
+    XR_CHECK(false, "lowering must implement every accepted program");
+}
+#endif
+
 static XrLirSourceStatus source_compile(const XrLirSourceRequest *request, const char *test_name,
     const XrXirBuiltinStdlibModule *archive, const struct XrNativePackagePlan *package,
     XrLirLowered *output, XrLirTestPlan **plan_output, const SourceRoleFilter *filter,
@@ -396,6 +426,10 @@ static XrLirSourceStatus source_compile(const XrLirSourceRequest *request, const
     else
         lower_status = xr_lir_lower_program_with_archive(&lower_request,
             source_math_archive_binding(&source, closed, archive), &lowered, &failure->lower);
+#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
+    if (lower_status != XR_LIR_OK && lower_status != XR_LIR_OUT_OF_MEMORY)
+        source_report_refusal(request->entry_path, closed, &failure->lower);
+#endif
     if (lower_status != XR_LIR_OK) goto cleanup;
 
     status = XR_LIR_SOURCE_OK;
