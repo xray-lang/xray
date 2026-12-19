@@ -181,9 +181,61 @@ static void park_frame_locations(void) {
     same_storage(baseline,xrt_billing_owner_stats(fixture.billing));
     fixture_finish(&fixture);
 }
+/* A caller keeps its captures across a resume. Replacing two aliases must
+ * acquire both new references before retiring either old reference. */
+static void park_capture_rollback(void) {
+    Fixture fixture;
+    fixture_init(&fixture);
+    XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
+    XrtManagedRoot *root = NULL;
+    OK(xrt_managed_root_new(fixture.billing, &root));
+    XrtManagedFrameSpec spec = {.slot_count=1, .payload_size=sizeof(uint64_t), .payload_alignment=alignof(uint64_t)};
+    XrtManagedFrameLocations view = {0}, resumed = {0};
+    OK(xrt_managed_frame_enter_locations(root, &spec, &view));
+    *(uint64_t *)view.payload = 44;
+    XrtManagedHeader *value = make_value(&fixture, 73), *original = value;
+    OK(xrt_managed_slot_adopt(view.frame, 0, &value));
+    XrtManagedHeader *replacement = make_value(&fixture, 74);
+    XrtManagedFrame *parked = NULL;
+    const XrtManagedFrameCapture initial[] = {{NULL, original}, {NULL, original}, {NULL, original}};
+    OK(xrt_managed_frame_park_captures(root, view.frame, &parked, initial, 3));
+    CHECK(parked == view.frame && xr_signed_rc_read(&original->references) == 4);
+    xrt_managed_frame_resume(root, &parked, &resumed);
+    CHECK(!parked && resumed.frame == view.frame);
+
+    const XrtManagedFrameCapture changes[] = {
+        {original, original}, {original, replacement}, {original, replacement}
+    };
+    /* The first retain succeeds and the second hits the local count limit. */
+    CHECK(xr_signed_rc_read(&replacement->references) == 1);
+    atomic_store(&replacement->references, INT32_MAX - 1);
+    XrtManagedStatus status = xrt_managed_frame_park_captures(root, resumed.frame, &parked, changes, 3);
+    int32_t after = atomic_exchange(&replacement->references, 1);
+    CHECK(status == XRT_MANAGED_REFCOUNT && !parked && after == INT32_MAX - 1);
+    CHECK(xr_signed_rc_read(&original->references) == 4 && !fixture.audit.count);
+    XrtManagedHeader *borrow = NULL;
+    OK(xrt_managed_slot_borrow(resumed.frame, 0, &borrow));
+    CHECK(borrow == original && resumed.payload == view.payload && *(uint64_t *)resumed.payload == 44);
+
+    OK(xrt_managed_frame_park_captures(root, resumed.frame, &parked, changes, 3));
+    CHECK(parked == view.frame && xr_signed_rc_read(&original->references) == 2);
+    CHECK(xr_signed_rc_read(&replacement->references) == 3);
+    resumed = (XrtManagedFrameLocations){0};
+    xrt_managed_frame_resume(root, &parked, &resumed);
+    CHECK(!parked && resumed.frame == view.frame);
+    for (size_t i = 0; i < 3; ++i) xrt_managed_drop(changes[i].next);
+    CHECK(!fixture.audit.count && xr_signed_rc_read(&replacement->references) == 1);
+    xrt_managed_drop(replacement);
+    OK(xrt_managed_frame_leave(root, resumed.frame));
+    CHECK(fixture.audit.count == 2 && fixture.audit.events[0] == 74 && fixture.audit.events[1] == 73);
+    OK(xrt_managed_root_destroy(&root));
+    same_storage(baseline, xrt_billing_owner_stats(fixture.billing));
+    fixture_finish(&fixture);
+}
 static void canonical_frame_locations(void) {
     suspend_frame_locations();
     park_frame_locations();
+    park_capture_rollback();
     canonical_locations_live();
     canonical_locations_limits();
     puts("canonical Frame locations: actual bindings, callbacks and atomic failure PASS");
