@@ -611,24 +611,40 @@ class Inflater {
         return value
     }
 
-    // Whatever is left in the bit buffer belongs to a byte already consumed, so
-    // discarding it leaves pos on the next whole byte.
+    // Drops the rest of the byte being read. Whole bytes still buffered were
+    // read ahead by decodeSymbol, so pos steps back over them.
     alignByte() {
+        this.pos = this.pos - this.bitCount / 8
         this.bitBuf = 0
         this.bitCount = 0
     }
 
     // Walks one bit at a time, comparing the code so far against the first code
     // of that length -- the shape puff.c uses, because it needs no table beyond
-    // the two vectors buildHuffman produces.
+    // the two vectors buildHuffman produces. The longest code is buffered first,
+    // so the walk needs no input checks beyond the end of the stream.
     decodeSymbol(tree: Huffman) throws(CompressionError) -> i64 {
+        while (this.bitCount < MAX_BITS && this.pos < len(this.src)) {
+            this.bitBuf = this.bitBuf | ((this.src[this.pos] as i64) << this.bitCount)
+            this.pos = this.pos + 1
+            this.bitCount = this.bitCount + 8
+        }
+        var bits = this.bitBuf
+        var available = this.bitCount
+        var counts = tree.counts
         var code = 0
         var first = 0
         var index = 0
         for (var length = 1; length <= MAX_BITS; length++) {
-            code = code | this.readBits(1)
-            var count = tree.counts[length]
-            if (code - count < first) { return tree.symbols[index + (code - first)] }
+            if (length > available) { throw CompressionError.InvalidData }
+            code = code | (bits & 1)
+            bits = bits >> 1
+            var count = counts[length]
+            if (code - count < first) {
+                this.bitBuf = bits
+                this.bitCount = available - length
+                return tree.symbols[index + (code - first)]
+            }
             index = index + count
             first = (first + count) << 1
             code = code << 1
