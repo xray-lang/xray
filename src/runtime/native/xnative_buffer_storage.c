@@ -128,7 +128,7 @@ XR_FUNC XrtManagedStatus xrt_buffer_pointer_bind(XrtBillingOwner *billing, XrtMa
     const XrtRuntimeTypeSpec spec = {.fixed_size=sizeof(XrtBufferPointer),.alignment=_Alignof(XrtBufferPointer),
         .capacity_offset=SIZE_MAX,.drop_payload=buffer_pointer_drop,.code=identity};
     XrtRuntimeTypePlan *physical = NULL;
-    XrtManagedStatus status = xrt_runtime_type_plan_new(billing, &spec, &physical);
+    XrtManagedStatus status = xrt_runtime_type_plan_new_handle(billing, &spec, &physical);
     if (status == XRT_MANAGED_OK) status = xrt_managed_ops_bind(billing, physical, empty);
     xrt_runtime_type_plan_drop(physical);
     return status;

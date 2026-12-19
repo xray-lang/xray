@@ -582,6 +582,16 @@ XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_dynamic(XrtBillingOwner *o
         "a dynamic type drops and visits its payload owners");
     return runtime_type_plan_new(owner, spec, SIZE_MAX, false, false, payload_owners, NULL, output);
 }
+static XrtManagedStatus handle_owners(XrtManagedHeader *owner, void *context, XrtManagedOwnerVisitor visit,
+    void *visitor) {
+    (void)owner, (void)context, (void)visit, (void)visitor;
+    return XRT_MANAGED_OK;
+}
+XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_handle(XrtBillingOwner *owner,
+    const XrtRuntimeTypeSpec *spec, XrtRuntimeTypePlan **output) {
+    XRT_PROVEN(spec && !spec->child_count && !spec->tail_child_count, "a handle type declares no owned fields");
+    return xrt_runtime_type_plan_new_dynamic(owner, spec, handle_owners, output);
+}
 XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_shared_payload(XrtBillingOwner *owner,
     const XrtRuntimeTypeSpec *spec, XrtManagedPayloadOwners payload_owners,
     XrtManagedSharePayload share_payload, XrtRuntimeTypePlan **output) {

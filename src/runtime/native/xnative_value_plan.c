@@ -1158,7 +1158,7 @@ XR_FUNCDEF XrtManagedStatus xrt_tls_context_bind(XrtBillingOwner *billing, const
     const XrtRuntimeTypeSpec schema = {.fixed_size=sizeof(XrtTlsContext), .alignment=alignof(XrtTlsContext),
         .capacity_offset=SIZE_MAX, .drop_payload=tls_context_drop, .code=identity};
     XrtRuntimeTypePlan *type = NULL;
-    XrtManagedStatus status = xrt_runtime_type_plan_new(billing, &schema, &type);
+    XrtManagedStatus status = xrt_runtime_type_plan_new_handle(billing, &schema, &type);
     if (status == XRT_MANAGED_OK) status = xrt_managed_ops_bind(billing, type, empty);
     xrt_runtime_type_plan_drop(type);
     return status;

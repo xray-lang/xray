@@ -1,0 +1,18 @@
+import { File } from io
+import io
+import path
+
+// A class field and an array element keep their files for the whole program.
+class Holder {
+    file: File
+    init(file: File) { this.file = file }
+}
+
+const target = path.from("module-const-file-owners.txt")
+const written = io.writeFile(target, "kept")
+const holder = Holder(File.open(target)!)
+const files: Array<File> = [File.open(target)!]
+
+print(written)
+print(len(holder.file.read(16)!))
+print(len(files[0].read(16)!))

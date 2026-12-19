@@ -138,6 +138,10 @@ XR_FUNC XrtManagedStatus xrt_runtime_type_plan_new_dynamic(XrtBillingOwner *,
 /* This infallible callback makes a local payload safe for foreign retirement.
  * It runs at publication commit, before its reference count is shared. */
 typedef void (*XrtManagedSharePayload)(void *);
+/* The destructor retires a resource outside the managed graph, such as a host
+ * file, and owns no managed object. */
+XR_FUNC XrtManagedStatus xrt_runtime_type_plan_new_handle(XrtBillingOwner *,
+    const XrtRuntimeTypeSpec *, XrtRuntimeTypePlan **);
 XR_FUNC XrtManagedStatus xrt_runtime_type_plan_new_shared_payload(XrtBillingOwner *,
     const XrtRuntimeTypeSpec *, XrtManagedPayloadOwners, XrtManagedSharePayload, XrtRuntimeTypePlan **);
 /* Potential pointer lanes occupy the ordinary physical slots. The predicate

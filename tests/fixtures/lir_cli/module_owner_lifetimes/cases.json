@@ -4,6 +4,11 @@
     "stdout": "true\n4\ntrue\n",
     "stderr": ""
   },
+  "const_file_owners": {
+    "exit": 0,
+    "stdout": "true\n4\n4\n",
+    "stderr": ""
+  },
   "defer_exec": {
     "exit": 0,
     "stdout": "body\ntrue\n",

@@ -47,7 +47,7 @@ XR_FUNC XrtManagedStatus xrt_host_file_bind(XrtBillingOwner *billing, XrtManaged
     XrtRuntimeTypePlan *physical = NULL;
     XrtRuntimeTypeSpec spec = {.fixed_size=sizeof(XrtHostFile),.alignment=alignof(XrtHostFile),
         .capacity_offset=SIZE_MAX,.drop_payload=host_file_drop,.code=identity};
-    XrtManagedStatus status = xrt_runtime_type_plan_new(billing, &spec, &physical);
+    XrtManagedStatus status = xrt_runtime_type_plan_new_handle(billing, &spec, &physical);
     if (status == XRT_MANAGED_OK) status = xrt_managed_ops_bind(billing, physical, empty);
     xrt_runtime_type_plan_drop(physical);
     return status;
