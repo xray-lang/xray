@@ -6,7 +6,7 @@ fn reject(text: string, expected: JSON.ParseError, policy: JSON.UnknownFields = 
         print(len(result))
         assert(false)
     } catch (error: JSON.ParseError) {
-        assertEqual(error, expected)
+        assert(error == expected)
         print(error)
     }
 }

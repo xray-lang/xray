@@ -7,12 +7,12 @@ fn reject(text: string, expected: JSON.ParseError) {
         const unexpected = read<Array<Shipment>>(text)
         print(len(unexpected))
     } catch (error: JSON.ParseError) {
-        assertEqual(error, expected)
+        assert(error == expected)
         print(error)
         caught = true
     }
     assert(caught)
-    assertEqual(constructionCount(), before)
+    assert(constructionCount() == before)
 }
 
 fn verify() {

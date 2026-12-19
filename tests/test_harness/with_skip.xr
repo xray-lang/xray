@@ -3,10 +3,10 @@
 
 @test
 fn test_runs() {
-    assertEqual(42, 42)
+    expectEqual(42, 42)
 }
 
 @test(skip)
 fn test_skipped() {
-    assertEqual(1, 2)
+    expectEqual(1, 2)
 }

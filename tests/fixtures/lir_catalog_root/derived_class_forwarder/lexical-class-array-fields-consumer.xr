@@ -13,12 +13,12 @@ fn rejectLate(document: string, expected: JSON.ParseError) {
         const decoded = read<Array<Shipment>>(document)
         print(len(decoded))
     } catch (error: JSON.ParseError) {
-        assertEqual(error, expected)
+        assert(error == expected)
         print(error)
         caught = true
     }
     assert(caught)
-    assertEqual(constructions(), before)
+    assert(constructions() == before)
 }
 
 fn verify() {
@@ -29,12 +29,12 @@ fn verify() {
     print(initial[0].tags[0])
     print(initial[0].active[1])
     print(initial[0].weights[1])
-    assertEqual(initial[0].weights[0], 5.0)
+    assert(initial[0].weights[0] == 5.0)
 
     var labels = initial[0].tags
     labels[0] = "changed"
-    assertEqual(labels[0], "changed")
-    assertEqual(initial[0].tags[0], "雪")
+    assert(labels[0] == "changed")
+    assert(initial[0].tags[0] == "雪")
 
     const prefix = "[" + first + ","
     rejectLate(prefix + row("bad", ids: "[7,9.0]") + "]", JSON.ParseError.TypeMismatch)

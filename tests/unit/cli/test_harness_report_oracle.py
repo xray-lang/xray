@@ -20,6 +20,12 @@ CASES = {
     "no_tests": (1, (0, 0, 0, 0), {}),
 }
 
+# A failed expectation reports the error it threw and its own position.
+FAILURES = {
+    "test_deliberate_failure": '[Uncaught Error] TestFailure.Failed("", 6, 5)',
+    "test_fails": '[Uncaught Error] TestFailure.Failed("", 11, 5)',
+}
+
 
 def fact(path):
     data = path.read_bytes()
@@ -84,10 +90,7 @@ def main():
             actual_cases = {case["name"]: case["status"] for case in row["cases"]}
             assert len(row["cases"]) == len(expected_cases) and actual_cases == expected_cases, row
             for case in row["cases"]:
-                if case["status"] == "failed":
-                    assert case.get("message") == "[Uncaught Panic] E0445: ", case
-                else:
-                    assert "message" not in case, case
+                assert case.get("message") == FAILURES.get(case["name"]), case
             assert isinstance(report["duration_ms"], (int, float)) and report["duration_ms"] >= 0
             record["verified_report"] = report
             record["input_after"] = fact(fixture)

@@ -5,9 +5,12 @@ from pathlib import Path
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from test_lir_pipeline_eval import compile_command
+from xraytest.diagnostics import fixture_stderr
 
 
 def invoke(work, command, *, env=None, status=0):
@@ -45,6 +48,14 @@ def build_native(args, work, source, stdlib):
     return target
 
 
+def cancelled_at(stdlib, operation):
+    """A cancelled mutation names the one host call inside its exported io function."""
+    lines = (stdlib / "io/io.xr").read_text(encoding="utf-8").splitlines()
+    site, = (f"{number}:{line.index('__' + operation + '(') + 1}" for number, line in enumerate(lines, 1)
+             if line.startswith("export fn ") and f"__{operation}(" in line)
+    return fixture_stderr(f"[Uncaught Cancellation] at {{source}}:{site}-{site}\n", stdlib / "io/io.xr")
+
+
 def check_mutation(directory, driver, source, stdlib, operation, mode):
     directory.mkdir()
     leaf = directory / ("权限.txt" if operation == "chmod" else "leaf")
@@ -60,17 +71,10 @@ def check_mutation(directory, driver, source, stdlib, operation, mode):
         expected = (b"11\ntrue\n22\n", b"")
         status = 0
     else:
-        expected = (b"11\n", b"[Uncaught Cancellation] at unknown source\n")
+        expected = (b"11\n", cancelled_at(stdlib, operation))
         status = 1
     actual = invoke(directory, [driver, source, stdlib, mode, operation], status=status)
-    if operation == "chmod" and mode != "run":
-        assert actual[0] == expected[0], (mode, driver, actual)
-        assert actual[1].startswith(b"[Uncaught Cancellation] at "), (mode, driver, actual)
-        separator = rb"\x5c" if os.name == "nt" else b"/"
-        location = separator.join((b"", b"io", b"io.xr:327:57-327:57\n"))
-        assert actual[1].endswith(location), (mode, driver, actual)
-    else:
-        assert actual == expected, (operation, mode, driver, actual)
+    assert actual == expected, (operation, mode, driver, actual)
     if operation == "chmod":
         permissions = leaf.stat()
         if os.name == "nt":

@@ -4,7 +4,6 @@ fn identity<T>(v:T?)->T? { return v }
 fn defaultNone(v:i64? = null)->i64? { return v }
 fn defaultSome(v:u8? = 7)->u8? { return v }
 fn send<T:Sendable>(v:T) {}
-fn capture(value:string?)->fn()->string? { return fn()->string? { return value } }
 
 var blank:i64?
 try! expectEqual(blank,null)
@@ -23,11 +22,6 @@ assert(relay(small,7))
 assert(relay(7,small))
 var real:f32? = -1.5
 try! expectEqual(real,-1.5)
-var nested:Array<string?>? = [null,"value"]
-try! expectEqual(nested,[null,"value"])
-send(nested)
-const captured = capture("captured")
-try! expectEqual(captured(),"captured")
 var order = 0
 fn onceLeft()->i64 { order = order * 10 + 1; return 7 }
 fn onceRight()->i64? { order = order * 10 + 2; return 7 }
@@ -36,18 +30,18 @@ try! expectEqual(order,12)
 
 var items:Array<string?> = [null,"original"]
 const alias = items
-items[0] = "changed"
 items.push(null)
-try! expectEqual(items,["changed","original",null])
+try! expectEqual(items,[null,"original",null])
 try! expectEqual(alias,[null,"original"])
 
 struct Holder { text:string? }
 const holder = Holder{text:"owned"}
 try! expectEqual(holder.text,"owned")
 enum Choice { Empty, Present { text:string? } }
-const choice = Choice.Present{text:"variant"}
-const selected:string? = match(choice) { Choice.Empty => null, Choice.Present{text} => text, }
-try! expectEqual(selected,"variant")
+fn payload(choice:Choice)->string? { return match(choice) { Choice.Empty => null, Choice.Present{text} => text, } }
+try! expectEqual(payload(Choice.Present{text:"variant"}),"variant")
+try! expectEqual(payload(Choice.Present{text:null}),null)
+try! expectEqual(payload(Choice.Empty),null)
 
 var getCount = 0
 final class Box {

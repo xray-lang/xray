@@ -3,5 +3,5 @@
 
 @test
 fn test_simple_pass() {
-    assertEqual(1 + 1, 2)
+    expectEqual(1 + 1, 2)
 }

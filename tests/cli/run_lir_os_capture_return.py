@@ -91,14 +91,18 @@ def main():
         emitted = run("generated", [xray, "build", "-c", program, "-o", generated])
         assert emitted[0] == 0 and not emitted[2], emitted
         text = generated.read_text(encoding="utf-8")
-        assert "xrt_native_array_empty_checked(" in text
-        assert "xrt_native_array_update_place_checked(" in text
+        # A failed allocation ends the process: the capture buffer is created
+        # and grown without checked exits.
+        assert "xrt_native_array_empty_checked(" not in text
+        assert "xrt_native_array_update_place_checked(" not in text
         assert "xrt_native_task_receive_nullable_capture(dependency, true," in text
         assert "xrt_native_task_receive_nullable_capture(dependency, false," in text
         assert "XrtManagedHeader *xrl_made = xrt_native_task_receive_nullable_capture(" in text
         assert all("XrtNativeFileResult" not in line for line in text.splitlines()
                    if "xrt_native_task_receive_nullable_capture(" in line or "xrt_native_scope_finish_capture(" in line)
-        assert "xrt_native_task_await_complete_capture(xrt_native_task_local_owner_take(" in text
+        # The waiting function keeps its worker's handle until the capture has
+        # landed; its failure edge releases the handle instead.
+        assert "xrt_native_task_unwind_release(" in text
         assert "xrt_native_scope_finish_capture(" in text
         executable = work / ("capture.exe" if os.name == "nt" else "capture")
         built = run("build", [xray, "build", "--native", program, "-o", executable])

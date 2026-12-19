@@ -6,7 +6,7 @@ fn reject(input: string, error: JSON.ParseError) {
         print(unexpected == null)
         assert(false)
     } catch (actual: JSON.ParseError) {
-        assertEqual(actual, error)
+        assert(actual == error)
         print(actual)
     }
 }

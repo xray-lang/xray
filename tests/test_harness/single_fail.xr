@@ -3,5 +3,5 @@
 
 @test
 fn test_deliberate_failure() {
-    assertEqual(1, 2)
+    expectEqual(1, 2)
 }

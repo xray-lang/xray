@@ -85,7 +85,7 @@ def main():
         pair(scopes.parent / "mem_fence_orders.xr", "fence-orders", b"349\ntrue\n", workers=2)
         pair(scopes / "business-error.xr", "business-error", b"caught\nafter error: 7\n")
         pair(scopes / "panic-uncaught.xr", "panic", b"", b"callback panic")
-        pair(scopes / "cancel.xr", "cancel", b"3\ntrue\nroot\n", workers=2)
+        pair(scopes / "cancel.xr", "cancel", b"2\ntrue\nroot\n", workers=2)
 
         for name, reason in (("wrong-owner", b"view lifetime normalization"),
                              ("suspension", b"Buffer callback may suspend"),

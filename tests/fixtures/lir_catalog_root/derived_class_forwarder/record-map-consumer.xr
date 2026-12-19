@@ -5,7 +5,7 @@ fn reject(text: string, expected: JSON.ParseError) {
         const wrong = readEntries(text)
         print(len(wrong))
     } catch (error: JSON.ParseError) {
-        assertEqual(error, expected)
+        assert(error == expected)
     }
 }
 
@@ -15,7 +15,7 @@ fn verify() {
     reject("{\"first\":{\"count\":false},\"last\":}", JSON.ParseError.InvalidSyntax)
     reject("{\"a\":{\"count\":4},\"\\u0061\":{\"count\":6}}", JSON.ParseError.DuplicateField)
     reject("{\"a\":{\"count\":4,\"unrecognized\":true}}", JSON.ParseError.UnknownField)
-    assertEqual(defaults(), 0)
+    assert(defaults() == 0)
 
     const empty = try! readEntries("{}")
     print(len(empty))
@@ -35,19 +35,19 @@ verify()
 fn verifyOptional() {
     const absent = try! readOptionalEntries(" \n null \t")
     const empty = try! readOptionalEntries("{}")
-    assertEqual(absent == null, true)
-    assertEqual(empty == null, false)
+    assert(absent == null)
+    assert(empty != null)
     print(len(empty!))
 
     const before = defaults()
     try {
         const invalid = readOptionalEntries("{\"early\":{\"count\":1},\"late\":{\"count\":false}}")
         print(len(invalid!))
-        assertEqual(0, 1)
+        assert(false)
     } catch (error: JSON.ParseError) {
-        assertEqual(error, JSON.ParseError.TypeMismatch)
+        assert(error == JSON.ParseError.TypeMismatch)
     }
-    assertEqual(defaults(), before)
+    assert(defaults() == before)
 
     const present = try! readOptionalEntries("{\"海\":{\"count\":42,\"extra\":true}}", JSON.UnknownFields.Ignore)
     print(present!["海"].count)

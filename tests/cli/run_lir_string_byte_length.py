@@ -57,8 +57,8 @@ def main() -> None:
         "byte_view_generic_overflow": b"integer literal is outside its contextual type",
     }
     runtime_failures = {
-        "byte_view_bounds": b"value operation rejected (status 6)",
-        "byte_view_after_array_owner_bounds": b"value operation rejected (status 6)",
+        "byte_view_bounds": b"[Uncaught Panic] E0430: array index out of range: 2 (length 2)\n",
+        "byte_view_after_array_owner_bounds": b"[Uncaught Panic] E0430: array index out of range: 3 (length 3)\n",
     }
 
     def run(command, cwd, stage):
@@ -83,7 +83,7 @@ def main() -> None:
                 assert built[0] == 0 and not built[2] and binary_output.is_file(), (name, built)
                 native = run([binary_output], cwd, "native")
                 if name in runtime_failures:
-                    assert vm == native and vm[:2] == (1, b"") and runtime_failures[name] in vm[2], (name, vm, native)
+                    assert vm == native == (1, b"", runtime_failures[name]), (name, vm, native)
                 else:
                     assert vm == native == (0, positives[name], b""), (name, vm, native)
                 if name in ("byte_length", "byte_view_encoding"):

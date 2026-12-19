@@ -6,7 +6,7 @@ fn reject(text: string, expected: JSON.ParseError) {
         print(len(report.labels))
         assert(false)
     } catch (error: JSON.ParseError) {
-        assertEqual(error, expected)
+        assert(error == expected)
         print(error)
     }
 }
@@ -50,7 +50,7 @@ fn checkRecord() {
         print(len(invalid.rows))
         assert(false)
     } catch (error: JSON.ParseError) {
-        assertEqual(error, JSON.ParseError.TypeMismatch)
+        assert(error == JSON.ParseError.TypeMismatch)
         print(error)
     }
 }
@@ -62,7 +62,7 @@ fn checkCollection() {
         print(len(rows))
         assert(false)
     } catch (error: JSON.ParseError) {
-        assertEqual(error, JSON.ParseError.TypeMismatch)
+        assert(error == JSON.ParseError.TypeMismatch)
         print(error)
     }
     print(defaultsUsed())

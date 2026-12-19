@@ -16,7 +16,7 @@ fn verify() {
         print(len(result.rows))
         assert(false)
     } catch (error: JSON.ParseError) {
-        assertEqual(error, JSON.ParseError.TypeMismatch)
+        assert(error == JSON.ParseError.TypeMismatch)
         print(error)
     }
 
@@ -25,7 +25,7 @@ fn verify() {
         print(len(result.rows))
         assert(false)
     } catch (error: JSON.ParseError) {
-        assertEqual(error, JSON.ParseError.MissingField)
+        assert(error == JSON.ParseError.MissingField)
         print(error)
     }
 }

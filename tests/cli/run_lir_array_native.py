@@ -249,9 +249,13 @@ def main() -> None:
             "panic_get_u8_length": (2, 2, "3:1"),
             "panic_region_get": (1, 1, "5:9 10:1"),
             "panic_region_set": (1, 1, "5:9 10:1"),
+            "panic_fixed_bounds": (3, 3, "2:1"),
+            "panic_fixed_negative": (-1, 3, "2:1"),
+            "panic_mutable_byte_view_bounds": (1, 1, "4:5 6:1"),
         }.get(name)
         range_panic = name in ("panic_array_reserve_negative", "panic_array_with_capacity_negative",
-                               "panic_repeat_negative", "panic_repeat_string_negative")
+                               "panic_repeat_negative", "panic_repeat_string_negative",
+                               "panic_range_negative", "panic_range_reversed", "panic_range_end")
         if bounds is not None:
             index, length, frames = bounds
             diagnostic = f"[Uncaught Panic] E0430: array index out of range: {index} (length {length})\n".encode()
@@ -263,6 +267,9 @@ def main() -> None:
             panic_location = b""
         elif name.startswith("panic_map_"):
             diagnostic = b"[Uncaught Panic] E0431:"
+            panic_location = b""
+        elif name == "panic_byte_repeat_field_range":
+            diagnostic = b"[Uncaught Panic] E0430: Array<u8>.repeatFrom range/grow failed\n"
             panic_location = b""
         elif name.startswith("panic_nullable_"):
             diagnostic = b"[Uncaught Panic] E0413:"

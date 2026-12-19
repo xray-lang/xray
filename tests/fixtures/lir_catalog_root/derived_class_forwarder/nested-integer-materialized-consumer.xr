@@ -12,7 +12,7 @@ fn verify(root: JSON.Object) {
     print(rows[0][0])
     print(len(rows[1]))
     print(rows[2][0])
-    assertEqual(len(read<bool, Array<Array<i64>>>(false, root["empty"])!), 0)
+    assert(len(read<bool, Array<Array<i64>>>(false, root["empty"])!) == 0)
     assert(read<bool, Array<Array<i64>>>(false, root["badTail"]) == null)
     assert(read<bool, Array<Array<i64>>>(false, root["badRow"]) == null)
     assert(read<bool, Array<Array<i64>>>(false, root["float"]) == null)
@@ -42,7 +42,7 @@ fn verify(root: JSON.Object) {
         print(unexpected != null)
         assert(false)
     } catch (error: JSON.PathError) {
-        assertEqual(error, JSON.PathError.TypeMismatch)
+        assert(error == JSON.PathError.TypeMismatch)
         print(error)
     }
     try {
@@ -50,7 +50,7 @@ fn verify(root: JSON.Object) {
         print(len(unexpected))
         assert(false)
     } catch (error: JSON.PathError) {
-        assertEqual(error, JSON.PathError.NotFound)
+        assert(error == JSON.PathError.NotFound)
         print(error)
     }
     print(rows[0][0])

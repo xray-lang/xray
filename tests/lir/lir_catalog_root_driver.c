@@ -335,7 +335,7 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
     const size_t dynamic_count = sizeof(cold_dynamic_paths) / sizeof(*cold_dynamic_paths);
     size_t module_count = stringable || produce_stringable ? sizeof(cold_stringable_paths) / sizeof(*cold_stringable_paths) :
         rest_parser ? sizeof(cold_rest_parse_paths) / sizeof(*cold_rest_parse_paths) :
-        json_merge ? (generic_merge || produce_generic_merge ? 4 : 2) :
+        json_merge ? (generic_merge || produce_generic_merge ? 5 : 3) :
         path_editor ? sizeof(cold_edit_paths) / sizeof(*cold_edit_paths) :
         object || produce_object ? sizeof(cold_object_paths) / sizeof(*cold_object_paths) :
         encode || produce_encode ? sizeof(cold_encode_paths) / sizeof(*cold_encode_paths) -
@@ -397,7 +397,7 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
         if (parse && module && module->declarations && module->declarations->module_count == module_count - 1)
             --module_count;
         CHECK(module && module->declarations && module->declarations->module_count == module_count);
-        CatalogPath merge_paths[4], class_paths[sizeof(cold_encode_paths) / sizeof(*cold_encode_paths)];
+        CatalogPath merge_paths[5], class_paths[sizeof(cold_encode_paths) / sizeof(*cold_encode_paths)];
         if (class_encode) {
             memcpy(class_paths, cold_encode_paths, sizeof(class_paths));
             class_paths[module_count - 1] = (CatalogPath){"json", "json/public_generic_class_encode_provider.xr"};
@@ -407,8 +407,10 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
             cold_merge_core_namespace(context, physical, root, core_namespace, sizeof(core_namespace));
             merge_paths[0] = cold_merge_provider;
             merge_paths[1] = (CatalogPath){core_namespace, NULL};
-            merge_paths[2] = (CatalogPath){"json", "json/types.xr"};
-            merge_paths[3] = cold_generic_merge_provider;
+            /* An expectation throws the failure declared by the prelude. */
+            merge_paths[2] = (CatalogPath){"prelude", "prelude/builtin_symbols.def"};
+            merge_paths[3] = (CatalogPath){"json", "json/types.xr"};
+            merge_paths[4] = cold_generic_merge_provider;
             paths = merge_paths;
         }
         bind_catalog_paths(context, module, paths, module_count, physical, physical, bindings);
