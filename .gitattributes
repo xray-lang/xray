@@ -36,6 +36,7 @@ bench/native/coro/scheduler_baseline/product_alloc.xr text eol=lf
 bench/native/coro/scheduler_baseline/product_compute.xr text eol=lf
 bench/native/coro/scheduler_baseline/product_sleep.xr text eol=lf
 tests/aot/filetests/cgen/parallel_plan_for_each_state_intrinsic.xr text eol=lf
+tests/aot/filetests/cgen/parallel_plan_map_state_intrinsic.xr text eol=lf
 tests/aot/filetests/cgen/parallel_plan_reduce_state_intrinsic.xr text eol=lf
 tests/aot/filetests/link/runtime_time_symbol.xr text eol=lf
 tests/compile_errors/stdlib/parallel_callback_dynamic_function_value_rejected.xr text eol=lf

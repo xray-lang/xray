@@ -169,7 +169,7 @@ class Semantics(unittest.TestCase):
         self.assertEqual(results, sorted(rows, key=lambda r: r["id"]))
 
     def test_pinned_catalog(self):
-        self.assertEqual(len(semantics._RULES), 18)
+        self.assertEqual(len(semantics._RULES), 19)
         programs = []
         for key in semantics._RULES:
             with self.subTest(key=key):
@@ -184,6 +184,27 @@ class Semantics(unittest.TestCase):
                              ("exclusive", True), ("workers", 1), ("stdin", "input"), ("oracle", {})):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 semantics.reviewed(dict(item(PID), **{field: value}))
+
+    def test_plan_map_requires_four_independent_valid_lane_results(self):
+        key = "tests/aot/filetests/cgen/parallel_plan_map_state_intrinsic.xr"
+        with self.assertRaises(ValueError):
+            semantics.reviewed(dict(item(key), workers=1))
+        left, right = capture(1, key), capture(2, key)
+        for row, first, last in ((left, b"10\n113\n", b"10\n103\n"),
+                                 (right, b"10\n103\n", b"10\n103\n")):
+            trace_stage(row["vm"], first)
+            trace_stage(row["native"], last)
+            validate(row)
+        failures, log = comparison([left], [right])
+        self.assertEqual(failures, [])
+        self.assertIn("equal: 0 -> 1", log)
+        self.assertIn("agreement: 1 -> 1", log)
+        self.assertTrue(comparison([left], [deepcopy(left)])[0])
+        for side in (0, 1):
+            for engine in ("vm", "native"):
+                rows = deepcopy([left, right])
+                trace_stage(rows[side][engine], b"10\n112\n")
+                self.assertTrue(comparison([rows[0]], [rows[1]])[0], (side, engine))
 
     def test_single_run_never_awards_semantic_credit(self):
         left, right = capture(1), capture(2)
