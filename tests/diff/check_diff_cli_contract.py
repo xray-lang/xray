@@ -106,6 +106,13 @@ def check_death_contract(root: Path, xray: Path) -> None:
             with patch.object(diff, "run_backend", side_effect=pair):
                 if diff.run_case(config, 0, ordinary).status != "fail":
                     raise AssertionError("required ordinary case did not build")
+        # The coverage list excuses a refusal by name, never a wrong result.
+        with patch.object(config, "listed_refusals", frozenset({diff.rel_path(ordinary)})):
+            for pair, status in (((built, refused), "refused"), ((refused, refused), "refused"), ((built, built), "pass"),
+                                 ((built, diff.BackendResult(0, b"other\n", b"")), "fail")):
+                with patch.object(diff, "run_backend", side_effect=pair):
+                    if diff.run_case(config, 0, ordinary).status != status:
+                        raise AssertionError(f"a listed refusal did not report {status}")
     good = diff.BackendResult(1, b"before\n", expected["stderr"].encode())
     for bad in (refused,
                 diff.BackendResult(0, good.stdout, good.stderr),

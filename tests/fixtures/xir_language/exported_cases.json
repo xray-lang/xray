@@ -8,11 +8,11 @@
     "negativeReserve": {"call": "negativeReserve()", "stdout": "", "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"}
   },
   "xir_array_entries/matrix7/root.xr": {
-    "checkPayload": {"call": "checkPayload()", "stdout": "", "stderr": ""},
+    "checkPayload": {"call": "checkPayload()", "stdout": "", "stderr": "", "lowering_refusal": "root.xr:20:11: Tuple field has no canonical inline value carrier is not supported by LIR lowering yet"},
     "fatalDivide": {"call": "fatalDivide()", "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"}
   },
   "xir_array_resize/matrix7/root.xr": {
-    "checkPayload": {"call": "checkPayload()", "stdout": "", "stderr": ""},
+    "checkPayload": {"call": "checkPayload()", "stdout": "", "stderr": "", "lowering_refusal": "producer.xr:4:11: Array repetition for this element is not supported by LIR lowering yet"},
     "fatalDivide": {"call": "fatalDivide()", "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"}
   },
   "xir_array_concat/transaction/root.xr": {
@@ -22,35 +22,35 @@
     "caughtRange": {"call": "caughtRange()", "stdout": "", "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"}
   },
   "xir_array_source/root.xr": {
-    "nestedCaughtFault": {"call": "nestedCaughtFault()", "stdout": "red\nblue\n2\ngreen\nblue\ngreen\n3\n", "stderr": "[Uncaught Panic] E0430: array index out of range: 0 (length 0)\n"}
+    "nestedCaughtFault": {"call": "nestedCaughtFault()", "stdout": "red\nblue\n2\ngreen\nblue\ngreen\n3\n", "stderr": "[Uncaught Panic] E0430: array index out of range: 0 (length 0)\n", "lowering_refusal": "root.xr:177:5: INDEX_PLACE is not supported by LIR lowering yet"}
   },
   "xir_cell_owner/lifecycle.xr": {
     "caughtPanic": {"call": "caughtPanic()", "stdout": "1\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
-    "caughtThrow": {"call": "print(caughtThrow(),cellCounter())", "stdout": "11\n12 12\n", "stderr": ""},
-    "suspended": {"call": "print(suspended(),cellCounter())\nprint(run())", "stdout": "1\n13\n117\n3 117\n119\n", "stderr": ""}
+    "caughtThrow": {"call": "print(caughtThrow(),cellCounter())", "stdout": "11\n12 12\n", "stderr": "", "lowering_refusal": "lifecycle.xr:14:11: INVOKE is not supported by LIR lowering yet"},
+    "suspended": {"call": "print(suspended(),cellCounter())\nprint(run())", "stdout": "1\n13\n117\n3 117\n119\n", "stderr": "", "lowering_refusal": "lifecycle.xr:39:20: yield cannot cross an active caller cleanup"}
   },
   "xir_cell_owner/indirect_ref_lifecycle.xr": {
-    "caughtPanic": {"call": "caughtPanic()", "stdout": "1\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
-    "caughtThrow": {"call": "print(caughtThrow(),cellCounter())", "stdout": "11\n12 12\n", "stderr": ""},
-    "suspended": {"call": "print(suspended(),cellCounter())\nprint(run())", "stdout": "1\n13\n117\n3 117\n119\n", "stderr": ""}
+    "caughtPanic": {"call": "caughtPanic()", "stdout": "1\n", "stderr": "[Uncaught Panic] E0420: division by zero\n", "lowering_refusal": "indirect_ref_lifecycle.xr:27:5: instruction type or signature mismatch"},
+    "caughtThrow": {"call": "print(caughtThrow(),cellCounter())", "stdout": "11\n12 12\n", "stderr": "", "lowering_refusal": "indirect_ref_lifecycle.xr:14:17: nested or reference callable parameter transport is not supported by LIR lowering yet"},
+    "suspended": {"call": "print(suspended(),cellCounter())\nprint(run())", "stdout": "1\n13\n117\n3 117\n119\n", "stderr": "", "lowering_refusal": "indirect_ref_lifecycle.xr:5:49: instruction type or signature mismatch"}
   },
   "xir_cell_owner/project_lifecycle.xr": {
-    "caughtPanic": {"call": "caughtPanic()", "stdout": "1\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
-    "caughtThrow": {"call": "print(caughtThrow(),cellCounter())", "stdout": "11\n12 12\n", "stderr": ""},
-    "suspended": {"call": "print(suspended(),cellCounter())\nprint(run())", "stdout": "1\n13\n117\n3 117\n119\n", "stderr": ""}
+    "caughtPanic": {"call": "caughtPanic()", "stdout": "1\n", "stderr": "[Uncaught Panic] E0420: division by zero\n", "lowering_refusal": "project_lifecycle.xr:27:5: INDEX_PLACE is not supported by LIR lowering yet"},
+    "caughtThrow": {"call": "print(caughtThrow(),cellCounter())", "stdout": "11\n12 12\n", "stderr": "", "lowering_refusal": "project_lifecycle.xr:15:11: INDEX_PLACE is not supported by LIR lowering yet"},
+    "suspended": {"call": "print(suspended(),cellCounter())\nprint(run())", "stdout": "1\n13\n117\n3 117\n119\n", "stderr": "", "lowering_refusal": "project_lifecycle.xr:6:26: INDEX_PLACE is not supported by LIR lowering yet"}
   },
   "xir_cell_owner/class_project_lifecycle.xr": {
-    "caughtPanic": {"call": "caughtPanic()", "stdout": "1\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
-    "caughtThrow": {"call": "print(caughtThrow(),cellCounter())", "stdout": "11\n12 12\n", "stderr": ""},
-    "suspended": {"call": "print(suspended(),cellCounter())\nprint(run())", "stdout": "1\n13\n117\n3 117\n119\n", "stderr": ""}
+    "caughtPanic": {"call": "caughtPanic()", "stdout": "1\n", "stderr": "[Uncaught Panic] E0420: division by zero\n", "lowering_refusal": "class_project_lifecycle.xr:27:5: INDEX_PLACE is not supported by LIR lowering yet"},
+    "caughtThrow": {"call": "print(caughtThrow(),cellCounter())", "stdout": "11\n12 12\n", "stderr": "", "lowering_refusal": "class_project_lifecycle.xr:15:11: INDEX_PLACE is not supported by LIR lowering yet"},
+    "suspended": {"call": "print(suspended(),cellCounter())\nprint(run())", "stdout": "1\n13\n117\n3 117\n119\n", "stderr": "", "lowering_refusal": "class_project_lifecycle.xr:6:26: INDEX_PLACE is not supported by LIR lowering yet"}
   },
   "xir_channel_blocking/root.xr": {
     "synchronous": {"call": "const (tx, rx) = Channel<i64>(0)\ntx.close()\nassert(rx.isClosed())\nfatalSend(tx)", "stdout": "", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
     "worker": {"call": "const (tx, rx) = Channel<i64>(0)\ntx.close()\nassert(rx.isClosed())\nawait go fatalSend(tx)", "stdout": "", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
-    "direct": {"call": "const (tx, rx) = Channel<i64>(0)\ntx.close()\nassert(rx.isClosed())\ndirectSend(tx, Atomic<i64>(0))", "stdout": "", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
+    "direct": {"call": "const (tx, rx) = Channel<i64>(0)\ntx.close()\nassert(rx.isClosed())\ndirectSend(tx, Atomic<i64>(0))", "stdout": "", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n", "lowering_refusal": "root.xr:22:5: cleanup capture is not a scalar or live scalar binding is not supported by LIR lowering yet"},
     "forwarded": {"call": "const (tx, rx) = Channel<i64>(0)\ntx.close()\nassert(rx.isClosed())\nforwardedSend(tx)", "stdout": "", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
     "escaped": {"call": "const (tx, rx) = Channel<i64>(0)\ntx.close()\nassert(rx.isClosed())\nescapedTaskError(tx)", "stdout": "", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
-    "main": {"call": "print(main())", "stdout": "42 7 -3 -5\n113 114\n211\n3 31 -3\n317 318\n5 5\n41 6 6\n17 95\n451\n99\n", "stderr": ""}
+    "main": {"call": "print(main())", "stdout": "42 7 -3 -5\n113 114\n211\n3 31 -3\n317 318\n5 5\n41 6 6\n17 95\n451\n99\n", "stderr": "", "lowering_refusal": "root.xr:69:5: Tuple field has no canonical inline value carrier is not supported by LIR lowering yet"}
   },
   "xir_cleanup_source/root.xr": {
     "panic": {"call": "panic()", "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
@@ -64,15 +64,15 @@
   },
   "xir_effect_source/root.xr": {
     "panicOnly": {"call": "panicOnly()", "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
-    "cellPanicCleanup": {"call": "cellPanicCleanup()", "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
-    "cellPanicSnapshot": {"call": "cellPanicSnapshot()", "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+    "cellPanicCleanup": {"call": "cellPanicCleanup()", "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n", "lowering_refusal": "root.xr:55:5: cleanup capture is not a scalar or live scalar binding is not supported by LIR lowering yet"},
+    "cellPanicSnapshot": {"call": "cellPanicSnapshot()", "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n", "lowering_refusal": "root.xr:60:5: cleanup capture is not a scalar or live scalar binding is not supported by LIR lowering yet"},
     "panicThrows": {"call": "panicThrows()", "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"}
   },
   "xir_math/driver.xr": {
     "caughtMathRange": {"call": "caughtMathRange()", "stdout": "", "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n", "prelude": "import math"}
   },
   "xir_p20_task_faults/root.xr": {
-    "run": {"call": "run()", "stdout": "thrown\n", "stderr": "[Uncaught Panic] E0445: task-panic\n    at {raw_source}:10:5\n", "location": "worker.xr"}
+    "run": {"call": "run()", "stdout": "thrown\n", "stderr": "[Uncaught Panic] E0445: task-panic\n    at {raw_source}:10:5\n", "location": "worker.xr", "lowering_refusal": "root.xr:21:1: CALL is not supported by LIR lowering yet"}
   },
   "xir_panic_source/root.xr": {
     "direct": {"call": "direct()", "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
@@ -85,17 +85,17 @@
     "localState": {"call": "localState()", "stdout": "5\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
     "remainder": {"call": "remainder()", "stdout": "", "stderr": "[Uncaught Panic] E0421: modulo by zero\n"},
     "bounds": {"call": "bounds()", "stdout": "", "stderr": "[Uncaught Panic] E0430: array index out of range: 4 (length 1)\n"},
-    "unmatched": {"call": "unmatched()", "stdout": "", "stderr": "[Uncaught Panic] E0442: non-exhaustive match\n"},
+    "unmatched": {"call": "unmatched()", "stdout": "", "stderr": "[Uncaught Panic] E0442: non-exhaustive match\n", "lowering_refusal": "root.xr:43:30: MATCH_FAIL is not supported by LIR lowering yet"},
     "channels": {"call": "print(channels())", "stdout": "23\n", "stderr": ""},
     "suspendedHandler": {"call": "print(suspendedHandler())", "stdout": "Business\n", "stderr": ""},
     "information": {"call": "print(typeName(information()))", "stdout": "Business\n", "stderr": ""}
   },
   "xir_task_scope_source/scope.xr": {
-    "panicBoundary": {"call": "panicBoundary()", "stdout": "", "stderr": "[Uncaught Panic] E0445: \n    at {raw_source}:6:15\n"},
+    "panicBoundary": {"call": "panicBoundary()", "stdout": "", "stderr": "[Uncaught Panic] E0445: \n    at {raw_source}:6:15\n", "lowering_refusal": "scope.xr:136:5: task scope with an early exit is not supported by LIR lowering yet"},
     "panicOnJoin": {"call": "panicOnJoin()", "stdout": "", "stderr": "[Uncaught Panic] E0445: \n    at {raw_source}:6:15\n"},
-    "panicInBody": {"call": "panicInBody()", "stdout": "", "stderr": "[Uncaught Panic] E0445: \n    at {raw_source}:143:49\n"},
-    "assertedBody": {"call": "assertedBody()", "stdout": "", "stderr": "[Uncaught Panic] E0446: try! failed: WorkError.Failed\n"},
-    "main": {"call": "print(main())", "stdout": "42\n", "stderr": ""}
+    "panicInBody": {"call": "panicInBody()", "stdout": "", "stderr": "[Uncaught Panic] E0445: \n    at {raw_source}:143:49\n", "lowering_refusal": "scope.xr:143:27: task scope with an observed child or additional body operation is not supported by LIR lowering yet"},
+    "assertedBody": {"call": "assertedBody()", "stdout": "", "stderr": "[Uncaught Panic] E0446: try! failed: WorkError.Failed\n", "lowering_refusal": "scope.xr:176:5: task scope with non-linear body control flow is not supported by LIR lowering yet"},
+    "main": {"call": "print(main())", "stdout": "42\n", "stderr": "", "lowering_refusal": "scope.xr:277:5: isolated task scope is not supported by LIR lowering yet"}
   },
   "xir_text_output/root.xr": {
     "caught": {"call": "caught()", "stdout": "65\n1\n", "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"},

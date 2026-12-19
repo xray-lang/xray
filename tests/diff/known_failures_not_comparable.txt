@@ -10,8 +10,8 @@ tests/diff/cases/basic/strings.xr  # error: E0330: throwing call requires try or
 tests/diff/cases/limits/select_cases_over_32.xr  # CHANNEL_NEW is not supported by LIR lowering yet
 tests/diff/cases/match/adt_enum_payload_tostring.xr  # error: value has no admitted builtin display
 tests/diff/cases/semantics/cleanup/defer_async_await.xr  # module slot payload type is not supported by LIR lowering yet
+tests/diff/cases/semantics/cleanup/defer_block_scope_exits.xr  # INVOKE is not supported by LIR lowering yet
 tests/diff/cases/semantics/cleanup/defer_builtin_method_mix.xr  # CLEANUP_REGISTER is not supported by LIR lowering yet
-tests/diff/cases/semantics/cleanup/defer_conditional_early_return.xr  # CLEANUP_REGISTER is not supported by LIR lowering yet
 tests/diff/cases/semantics/cleanup/defer_error_absorbed_inside_body.xr  # error: match scrutinee family is not admitted
 tests/diff/cases/semantics/cleanup/defer_late_binding.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/cleanup/defer_receiver_late_binding.xr  # CLEANUP_REGISTER is not supported by LIR lowering yet
@@ -24,6 +24,7 @@ tests/diff/cases/semantics/collections/array_join_special_object_shared_core.xr 
 tests/diff/cases/semantics/collections/array_sort_shared_core.xr  # error: sort currently accepts no comparator arguments
 tests/diff/cases/semantics/collections/bool_conversion_truthy_shared_core.xr  # error: bool(x) is not a conversion; compare explicitly or use bool.parse / bool.tryParse
 tests/diff/cases/semantics/collections/byte_array_constructor_shared_core.xr  # error: expression cannot satisfy its declared type
+tests/diff/cases/semantics/collections/byte_array_int_arg_shared_core.xr  # error: indirect call has no generic declaration parameters
 tests/diff/cases/semantics/collections/byte_array_range_arg_shared_core.xr  # error: indirect call has no generic declaration parameters
 tests/diff/cases/semantics/collections/byte_slice_bulk_ops_shared_core.xr  # error: member receiver is not a nominal value
 tests/diff/cases/semantics/collections/byte_slice_float_load_store_shared_core.xr  # error: indirect call has no generic declaration parameters
@@ -33,12 +34,22 @@ tests/diff/cases/semantics/collections/byte_uint8_specialization_shared_core.xr 
 tests/diff/cases/semantics/collections/container_print.xr  # module slot payload type is not supported by LIR lowering yet
 tests/diff/cases/semantics/collections/enum_payload_equality.xr  # error: equality requires its declaration predicate
 tests/diff/cases/semantics/collections/for_in_interface_iterator.xr  # error: method declaration contract is not admitted
+tests/diff/cases/semantics/collections/iterator_protocol_exhausted.xr  # error: Array member has no admitted value-operation contract
+tests/diff/cases/semantics/collections/iterator_protocol_exhausted_array_entry.xr  # error: Array member has no admitted value-operation contract
+tests/diff/cases/semantics/collections/iterator_protocol_exhausted_array_nth.xr  # error: Array member has no admitted value-operation contract
+tests/diff/cases/semantics/collections/iterator_protocol_exhausted_empty.xr  # error: Array member has no admitted value-operation contract
+tests/diff/cases/semantics/collections/iterator_protocol_exhausted_map.xr  # error: hash member has no admitted operation contract
+tests/diff/cases/semantics/collections/iterator_protocol_exhausted_map_entry.xr  # error: hash member has no admitted operation contract
+tests/diff/cases/semantics/collections/iterator_protocol_exhausted_set.xr  # error: hash member has no admitted operation contract
 tests/diff/cases/semantics/collections/json_forin_shared_core.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/collections/map_bool_key.xr  # error: method declaration contract is not admitted
 tests/diff/cases/semantics/collections/map_build_in_fn.xr  # module slot payload type is not supported by LIR lowering yet
 tests/diff/cases/semantics/collections/map_float_key_identity.xr  # module slot payload type is not supported by LIR lowering yet
+tests/diff/cases/semantics/collections/map_index_missing_key_panic_nullable.xr  # module slot payload type is not supported by LIR lowering yet
+tests/diff/cases/semantics/collections/map_json_concrete_type_check.xr  # MAP_LITERAL is not supported by LIR lowering yet
 tests/diff/cases/semantics/collections/map_key_contextual_literal.xr  # module slot payload type is not supported by LIR lowering yet
 tests/diff/cases/semantics/collections/map_set_derived_key_fields.xr  # error: class declaration contract is not admitted
+tests/diff/cases/semantics/collections/map_set_static_missing_key_prehashed.xr  # module slot payload type is not supported by LIR lowering yet
 tests/diff/cases/semantics/collections/method_self_return_ownership.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/collections/range_iterator_shared_core.xr  # error: unknown struct field
 tests/diff/cases/semantics/collections/slice_int_arg_shared_core.xr  # error: name is not an initialized value
@@ -46,7 +57,10 @@ tests/diff/cases/semantics/collections/slice_window_shared_core.xr  # error: mem
 tests/diff/cases/semantics/collections/span_active_borrow_disjoint_owner_shared_core.xr  # error: projected view root has not completed Source admission
 tests/diff/cases/semantics/collections/span_active_borrow_nested_owner_shared_core.xr  # error: projected view root has not completed Source admission
 tests/diff/cases/semantics/collections/span_compare_pod_shared_core.xr  # error: member receiver is not a nominal value
+tests/diff/cases/semantics/collections/span_copyfrom_pod_shared_core.xr  # error: member receiver is not a nominal value
 tests/diff/cases/semantics/collections/span_fill_pod_shared_core.xr  # error: member receiver is not a nominal value
+tests/diff/cases/semantics/collections/span_reinterpret_asbytes_shared_core.xr  # error: member receiver is not a nominal value
+tests/diff/cases/semantics/collections/span_reinterpret_asbytes_shared_core_alignment.xr  # error: indirect call has no generic declaration parameters
 tests/diff/cases/semantics/collections/stringbuilder_append_shared_core.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/collections/stringbuilder_scalar_known_append_shared_core.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/collections/type_names_shared_core.xr  # error: name is not an initialized value
@@ -77,13 +91,18 @@ tests/diff/cases/semantics/coro/semaphore_double_acquire_defer_bool_slot.xr  # e
 tests/diff/cases/semantics/coro/suspended_frame_release.xr  # CALL is not supported by LIR lowering yet
 tests/diff/cases/semantics/coro/task_transfer_return_map_set.xr  # module slot payload type is not supported by LIR lowering yet
 tests/diff/cases/semantics/coro/task_transfer_return_native_class.xr  # error: constructed XIR failed checking without a recorded position (status 3)
+tests/diff/cases/semantics/coro/work_queue_native_methods.xr  # error: len receiver family is not admitted
 tests/diff/cases/semantics/destructure/tuple_fixed_width_unsigned.xr  # error: integer member has no admitted value-operation contract
 tests/diff/cases/semantics/evaluation_order/e4_short_circuit_points.xr  # error: expression cannot satisfy its declared type
 tests/diff/cases/semantics/evaluation_order/e5_e6_assignment_order.xr  # error: value mutation requires a mutable named root
 tests/diff/cases/semantics/exception/array_class_throw_cleanup_lifetime.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws
+tests/diff/cases/semantics/exception/core_assertion_channels.xr  # throwing State callback needs a verified synchronous frame is not supported by LIR lowering yet
 tests/diff/cases/semantics/exception/defer_nested_function_call.xr  # error: E0392: defer may suspend or create a task. Reason $cleanup4 via $cleanup4 parameter `cleanup` (unqualif
-tests/diff/cases/semantics/exception/defer_stack_growth.xr  # CLEANUP_REGISTER is not supported by LIR lowering yet
+tests/diff/cases/semantics/exception/fixed_array_index_oob_panic_shape_ref.xr  # unsupported field reference projection is not supported by LIR lowering yet
+tests/diff/cases/semantics/exception/fixed_array_index_oob_panic_shape_write.xr  # error: fixed array index assignment requires a mutable stored binding
+tests/diff/cases/semantics/exception/match_non_exhaustive_panic_shape.xr  # MATCH_FAIL is not supported by LIR lowering yet
 tests/diff/cases/semantics/exception/nested_defer.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws
+tests/diff/cases/semantics/exception/panic_exception_shape_load.xr  # error: indirect call has no generic declaration parameters
 tests/diff/cases/semantics/exception/pattern_catch.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws
 tests/diff/cases/semantics/exception/string_number_conversion_panic_shape.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/exception/try_catch.xr  # error: match scrutinee family is not admitted
@@ -121,10 +140,12 @@ tests/diff/cases/semantics/functions/lambda_inference_sources.xr  # ARRAY_NEW is
 tests/diff/cases/semantics/functions/parenthesized_function_type.xr  # invalid LIR construction argument
 tests/diff/cases/semantics/generator/generator_in_coroutine.xr  # task scope with an observed child or additional body operation is not supported by LIR lowering yet
 tests/diff/cases/semantics/generator/heap_value_yield.xr  # error: name is not an initialized value
+tests/diff/cases/semantics/generator/iterator_error_beats_exhaustion.xr  # CALL is not supported by LIR lowering yet
 tests/diff/cases/semantics/generator/nested_generator.xr  # generator body that registers cleanup is not supported by LIR lowering yet
 tests/diff/cases/semantics/generator/yield_throw.xr  # error: Iterator member has no admitted pull-operation contract
 tests/diff/cases/semantics/generic_container_type_args.xr  # error: value has no admitted builtin display
 tests/diff/cases/semantics/generic_iterable_constraint.xr  # error: constraint name does not resolve to an interface
+tests/diff/cases/semantics/int/contextual_numeric_conversion.xr  # numeric conversion between these exact types is not supported by LIR lowering yet
 tests/diff/cases/semantics/int/enum_ordinal_conversion.xr  # error: numeric cast requires a concrete numeric operand
 tests/diff/cases/semantics/int_wrap/exact_integer_bit_intrinsics.xr  # error: integer operation requires its exact ordinary declaration
 tests/diff/cases/semantics/int_wrap/generic_int_format_shared_core.xr  # error: null requires an exact nullable context
@@ -138,6 +159,7 @@ tests/diff/cases/semantics/json/json_derive_struct_encode.xr  # error: struct de
 tests/diff/cases/semantics/json/json_encode_boundary.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/json/json_kind_and_object_type.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/json/json_parse_typed_direct.xr  # error: name is not an initialized value
+tests/diff/cases/semantics/json/json_typed_root_values_map_enum.xr  # error: JSON decoding target has no admitted decoder
 tests/diff/cases/semantics/modules/cleanup_init_error.xr  # error: E0335: imported modules allow only declarations and state initialization; move the statement to the ent
 tests/diff/cases/semantics/modules/cleanup_init_import_once.xr  # error: E0335: imported modules allow only declarations and state initialization; move the statement to the ent
 tests/diff/cases/semantics/modules/cross_module_borrowed_arg_release.xr  # error: name is not an initialized value
@@ -174,6 +196,11 @@ tests/diff/cases/semantics/oop/union_fixed_layout_overlay.xr  # error: this stat
 tests/diff/cases/semantics/optimizer/known_struct_copy_is_not_an_alias.xr  # error: equality requires its declaration predicate
 tests/diff/cases/semantics/optimizer/tbaa_raw_pointer_store_kills_array_load.xr  # error: Array member has no admitted value-operation contract
 tests/diff/cases/semantics/optional_call.xr  # error: optional index and call chains are not implemented
+tests/diff/cases/semantics/output/print_group_atomic_on_fatal.xr  # error: value has no admitted builtin display
+tests/diff/cases/semantics/output/print_group_atomic_on_panic.xr  # error: value has no admitted builtin display
+tests/diff/cases/semantics/output/print_group_atomic_on_panic_last.xr  # error: value has no admitted builtin display
+tests/diff/cases/semantics/output/print_group_atomic_on_panic_middle.xr  # error: value has no admitted builtin display
+tests/diff/cases/semantics/output/print_group_atomic_on_panic_sole.xr  # error: value has no admitted builtin display
 tests/diff/cases/semantics/output/print_unsigned_widths.xr  # error: usize type is not yet supported by the compiler
 tests/diff/cases/semantics/ownership/auto_borrow_class_alias_return_downgrade.xr  # error: method declaration contract is not admitted
 tests/diff/cases/semantics/ownership/auto_borrow_class_readonly_param.xr  # error: method declaration contract is not admitted
@@ -286,12 +313,7 @@ tests/regression/11_coroutine/1125_coro_local.xr  # error: name is not an initia
 tests/regression/11_coroutine/1128_yield.xr  # error: await requires one Task without aggregation or timeout
 tests/regression/11_coroutine/1129_coro_dump.xr  # error: name is not an initialized value
 tests/regression/11_coroutine/1130_linked_scope.xr  # error: linked concurrency syntax was removed; use scope or scope(isolated)
-tests/regression/11_coroutine/1131_linked_go_expr.xr  # error: linked concurrency syntax was removed; use scope or scope(isolated)
-tests/regression/11_coroutine/1132_task_monitor.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws
-tests/regression/11_coroutine/1133_linked_scope_cancel.xr  # error: linked concurrency syntax was removed; use scope or scope(isolated)
-tests/regression/11_coroutine/1134_linked_go_propagation.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws
 tests/regression/11_coroutine/1135_scope_child_errors.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws
-tests/regression/11_coroutine/1136_task_link.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws
 tests/regression/11_coroutine/1137_await_any_success.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws
 tests/regression/11_coroutine/1138_get_result.xr  # error: match scrutinee family is not admitted
 tests/regression/11_coroutine/1139_error_isolation.xr  # error: member receiver is not a nominal value

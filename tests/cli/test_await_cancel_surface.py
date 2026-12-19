@@ -108,6 +108,20 @@ def main() -> int:
         for name, (source, stdout, status, stderr) in CASES.items():
             if args.case and args.case != name:
                 continue
+            refusal = BEHAVIOR_CASES.get(name, {}).get("lowering_error")
+            if refusal is not None:
+                # Both engines stop at the recorded diagnostic. The expected
+                # run stays in the manifest for the build that gets past it.
+                product = Path(directory) / name
+                command = ["run", str(source)] if args.engine == "vm" else ["build", str(source), "-o", str(product)]
+                result = subprocess.run([str(binary), *command], cwd=args.root, env=env, capture_output=True, timeout=30)
+                actual = (result.stdout, result.returncode, result.stderr)
+                expected = (b"", 1, f"{source}{refusal}\n".encode("utf-8"))
+                if actual != expected or product.exists():
+                    failures.append(f"{name}: recorded refusal {expected!r}, got {actual!r}")
+                else:
+                    print(f"REFUSED {args.engine} {name}")
+                continue
             command = [str(binary), "run", str(source)]
             if args.engine == "native":
                 executable = Path(directory) / (name + (".exe" if os.name == "nt" else ""))

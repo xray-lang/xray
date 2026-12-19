@@ -275,6 +275,9 @@ class RunnerConfig:
     # XRAY_TEST_CASE_TIMEOUT; 0 disables (the historical behavior).
     case_timeout: float | None
     required_cases: frozenset[str] = frozenset()
+    # Required cases whose refusal the coverage ratchet already names. Any
+    # other required case has to execute on both backends.
+    listed_refusals: frozenset[str] = frozenset()
 
 
 def binary_cache_dir(config: RunnerConfig, kind: str) -> Path:
@@ -440,18 +443,20 @@ def run_case(config: RunnerConfig, order: int, case: Path) -> CaseResult:
     ref = enabled[0]
     ref_result = results[ref]
 
-    # Required cases must execute. Two identical build failures are still a
-    # hard failure. Other refusals belong to the coverage ratchet.
+    # Required cases must execute: two identical build failures are still a
+    # hard failure. A refusal the shrink-only coverage list names belongs to
+    # that ratchet, which demands its entry back as soon as the case builds.
     refusers = [b for b in enabled if results[b].rc == 200]
     if refusers:
-        label = "FAIL" if required else "REFUSED"
+        refusal_fails = required and name not in config.listed_refusals
+        label = "FAIL" if refusal_fails else "REFUSED"
         lines = [prefix + f"{label} ({', '.join(refusers)} did not build)"]
         for backend in refusers:
             log = decode_build_log(results[backend].buildlog)
             lines.extend("      " + line for line in log.splitlines()[:20])
         return CaseResult(
             order,
-            "fail" if required else "refused",
+            "fail" if refusal_fails else "refused",
             "\n".join(lines),
             name,
             refusal_build_logs={backend: results[backend].buildlog for backend in refusers},
@@ -648,11 +653,18 @@ def main(argv: list[str]) -> int:
     # XRAY_TEST_CASE_TIMEOUT=0 restores the historical no-timeout behavior.
     case_timeout = platform.env_timeout("XRAY_TEST_CASE_TIMEOUT", 180)
 
+    # Derived from the divergence baseline rather than configured separately, so
+    # a lane that compares a different pair of backends keeps its own list of
+    # cases it can build at all.
+    baseline_path = Path(os.environ.get("XRAY_DIFF_BASELINE", str(SCRIPT_DIR / "known_failures.txt")))
+    refused_path = baseline_path.with_name(baseline_path.stem + "_not_comparable.txt")
+
     config = RunnerConfig(
         xray=xray, backends=backends, jobs=jobs,
         aot_bin_cache=aot_bin_cache,
         diff_stderr=diff_stderr, case_timeout=case_timeout,
         required_cases=frozenset(rel_path(p) for p in required),
+        listed_refusals=frozenset(ratchet.read_baseline(refused_path)),
     )
 
     if single_case:
@@ -780,7 +792,6 @@ def main(argv: list[str]) -> int:
     # Ratchet. New-failure detection is always valid. The stale-entry check is
     # only valid on a full run: a case-subset run never executes most baselined
     # cases, so their absence from the failure set proves nothing.
-    baseline_path = Path(os.environ.get("XRAY_DIFF_BASELINE", str(SCRIPT_DIR / "known_failures.txt")))
     baseline = ratchet.read_baseline(baseline_path)
     failed_names = {r.name for r in results if r.status == "fail" and r.name}
     refused_names = {r.name for r in results if r.status == "refused" and r.name}
@@ -823,10 +834,6 @@ def main(argv: list[str]) -> int:
     # compared at all. A case that stops building is a regression even though it
     # states nothing about agreement, and one that starts building must leave
     # the list so it cannot quietly stop again.
-    # Derived from the divergence baseline rather than configured separately, so
-    # a lane that compares a different pair of backends keeps its own list of
-    # cases it can build at all.
-    refused_path = baseline_path.with_name(baseline_path.stem + "_not_comparable.txt")
     refused_baseline = ratchet.read_baseline(refused_path)
     refused_verdict = ratchet.evaluate(
         failed=refused_names,

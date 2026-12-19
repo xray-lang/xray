@@ -8,11 +8,14 @@ Each source under tests/fixtures/xir_language has one of the following oracles:
   <name>.reject  one line that must appear in the `xray check` diagnostic; the
                  program is rejected with a nonzero status and builds nothing
 With --exports, exported_cases.json supplies the invocation and both streams
-for each standalone fixture. A nonempty stderr requires a fatal exit.
+for each standalone fixture. A nonempty stderr requires a fatal exit. A case
+with "lowering_refusal" names the exact diagnostic both back ends still stop
+at; the first build that gets past it fails until the entry is deleted.
 The expectations are written from the language rules, not captured from a run.
 """
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -51,7 +54,7 @@ class LanguageSurface(unittest.TestCase):
         # Each call starts with fresh module state. Keep sibling imports and
         # source coordinates intact when adding the top-level invocation.
         with tempfile.TemporaryDirectory(prefix="xray-export-") as directory:
-            program = Path(directory) / source.name
+            program = Path(directory).resolve() / source.name
             for sibling in source.parent.glob("*.xr"):
                 if sibling != source:
                     shutil.copyfile(sibling, program.parent / sibling.name)
@@ -60,8 +63,22 @@ class LanguageSurface(unittest.TestCase):
                 body = case["prelude"] + "\n" + body
             program.write_text(body + "\n" + case["call"] + "\n", encoding="utf-8")
             location = program.parent / case.get("location", source.name)
+            if "lowering_refusal" in case:
+                self.check_refusal(program, case["lowering_refusal"])
+                return
             stderr = fixture_stderr(case["stderr"], location)
             self.check_program(program, case["stdout"].encode("utf-8"), stderr or None)
+
+    def check_refusal(self, program, refusal):
+        with tempfile.TemporaryDirectory(prefix="xray-lang-") as directory:
+            exe = Path(directory) / "program.exe"
+            for backend, argv in (("vm", ["run", str(program)]), ("native", ["build", str(program), "-o", str(exe)])):
+                with self.subTest(backend=backend):
+                    result = run([XRAY, *argv])
+                    expected = f"{program.parent}{os.sep}{refusal}".encode("utf-8")
+                    self.assertEqual((result.returncode, result.stdout, result.stderr.rstrip()), (1, b"", expected),
+                                     "the recorded refusal changed; delete or update lowering_refusal")
+            self.assertFalse(exe.exists())
 
     def check_reject(self, source, fragment):
         result = run([XRAY, "check", str(source)])

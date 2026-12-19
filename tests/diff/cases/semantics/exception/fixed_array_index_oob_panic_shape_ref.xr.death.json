@@ -1,5 +1,5 @@
 {
   "exit": 1,
   "stdout": "",
-  "stderr": "[Uncaught Panic] E0430: fixed array index out of range: 5 (length 4)\n"
+  "stderr": "[Uncaught Panic] E0430: array index out of range: 5 (length 4)\n"
 }

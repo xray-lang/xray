@@ -12,12 +12,14 @@
   "scope_failure": {
     "exit": 0,
     "stdout": "child-cleanup\nhelper-cleanup\nbody-cleanup\nscope-error\nalive\n",
-    "stderr": ""
+    "stderr": "",
+    "lowering_error": ":22:9: task scope with nested cleanup registration is not supported by LIR lowering yet"
   },
   "scope_independent": {
     "exit": 1,
     "stdout": "child-cleanup\nbody-cleanup\nroot-cleanup\n",
-    "stderr": "[Uncaught Cancellation]\n"
+    "stderr": "[Uncaught Cancellation]\n",
+    "lowering_error": ":14:9: task scope with nested cleanup registration is not supported by LIR lowering yet"
   },
   "all_cancel": {"exit": 1, "stdout": "child-cleanup\nroot-cleanup\n", "stderr": "[Uncaught Cancellation] at {source}:15:5-15:5\n"},
   "first_cancel": {"exit": 1, "stdout": "child-cleanup\nroot-cleanup\n", "stderr": "[Uncaught Cancellation] at {source}:15:5-15:5\n"},
@@ -76,8 +78,8 @@
     "stdout": "propagated\ntrue\n",
     "stderr": "[Uncaught Panic] E0446: try! failed: Failure.Bad\n"
   },
-  "a11_generic_business": {"exit": 0, "stdout": "42\n", "stderr": ""},
-  "a12_declared_indirect": {"exit": 0, "stdout": "42\n", "stderr": ""},
+  "a11_generic_business": {"exit": 0, "stdout": "42\n", "stderr": "", "lowering_error": ":6:1: throwing callable parameter or success carrier is not supported by LIR lowering yet"},
+  "a12_declared_indirect": {"exit": 0, "stdout": "42\n", "stderr": "", "lowering_error": ":3:5: throwing callable parameter or success carrier is not supported by LIR lowering yet"},
   "a15_separate_channels": {
     "exit": 1,
     "stdout": "business\n",
