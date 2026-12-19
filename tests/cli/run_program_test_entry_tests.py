@@ -64,12 +64,58 @@ fn skipped() { assert(false) }
 ''',
         }, 0, "--jobs", "1", contains=("2 passed", "1 skipped"))
 
-    def test_unannotated_panic_names_the_test_and_aborts(self):
-        source = '@test\nfn fatal() { defer { print(97) }; print(11); assert(false, "fatal assertion") }\n' \
-                 '@test\nfn later() { print(98) }\n@after_each\nfn clean() { print(99) }\n'
-        self.assertEqual(self.invoke({"main_test.xr": source}, 1, "--jobs", "1",
-            contains=("[Test] fatal\n[Uncaught Panic] E0445: fatal assertion",),
-            absent=("xray test:",)), "11\n")
+    def test_unannotated_panic_ends_only_its_own_file(self):
+        # No cleanup, hook or later test of the file runs; the next file does.
+        first = '@test\nfn before() { print(10) }\n' \
+                '@test\nfn fatal() { defer { print(97) }; print(11); assert(false, "fatal assertion") }\n' \
+                '@test\nfn later() { print(98) }\n@test(skip)\nfn skipped() {}\n@after_all\nfn clean() { print(99) }\n'
+        second = '@test\nfn other() { print(12) }\n'
+        for jobs in ("1", "2"):
+            with self.subTest(jobs=jobs):
+                output = self.invoke({"a_test.xr": first, "b_test.xr": second}, 1, "--jobs", jobs, contains=(
+                    "[Test] fatal\n[Uncaught Panic] E0445: fatal assertion\n",
+                    "a_test.xr: the test process ended during @test fatal (exit 1), 1 test(s) not run\n",
+                    "xray test: 2 passed, 1 failed, 1 skipped, 1 not run\n"))
+                self.assertEqual(sorted(output.split()), ["10", "11", "12"])
+        self.assertEqual(self.invoke({"a_test.xr": first, "b_test.xr": second}, 1, "--jobs", "1", "--fail-fast",
+            contains=("1 passed, 1 failed, 1 skipped, 1 not run", "stopping after the first failure")), "10\n11\n")
+
+    def test_report_separates_panic_exit_and_unstarted_tests(self):
+        sources = {
+            "a_panic.xr": '@test\nfn ran() {}\n@test\nfn fatal() { var xs = [1]; var i = 4; print(xs[i]) }\n'
+                          '@test\nfn later() {}\n',
+            "b_exit.xr": 'import os\n@test\nfn leaves() { os.exit(0) }\n@test\nfn later() {}\n',
+            "c_setup.xr": '@before_all\nfn setup() { assert(false, "no fixture") }\n@test\nfn later() {}\n',
+            "d_state.xr": 'var xs = [1]\nvar i = 4\nconst broken = xs[i]\n@test\nfn later() { print(broken) }\n',
+            "e_fine.xr": '@test\nfn fine() {}\n',
+        }
+        with tempfile.TemporaryDirectory(prefix="xray-test-ended-") as directory:
+            root = Path(directory)
+            for name, text in sources.items():
+                (root / name).write_text(text, encoding="utf-8")
+            rows = []
+            for jobs in ("1", "3"):
+                report = root / "report.json"
+                run = subprocess.run([XRAY, "test", root, "--jobs", jobs, "--report", report], capture_output=True,
+                                     timeout=60, env={**os.environ, "NO_COLOR": "1"})
+                self.assertEqual((run.returncode, run.stdout), (1, b""), run.stderr)
+                rows.append(json.loads(report.read_bytes())["files"])
+            self.assertEqual(rows[0], rows[1])
+            by_name = {Path(row["path"]).name: row for row in rows[0]}
+            self.assertEqual(list(by_name), sorted(sources))
+            panic = by_name["a_panic.xr"]
+            self.assertEqual([panic[key] for key in ("tests", "passed", "failed", "errors", "notRun")], [3, 1, 1, 0, 1])
+            self.assertEqual([case["status"] for case in panic["cases"]], ["passed", "failed", "not_run"])
+            self.assertTrue(panic["cases"][1]["message"].startswith(
+                "[Uncaught Panic] E0430: array index out of range: 4 (length 1)"))
+            left = by_name["b_exit.xr"]
+            self.assertEqual([left[key] for key in ("failed", "errors", "notRun")], [0, 1, 1])
+            self.assertEqual((left["cases"][0]["name"], left["cases"][0]["status"]), ("leaves", "error"))
+            self.assertRegex(left["cases"][0]["message"], r"^the test process ended during @test leaves \(exit \d+\)$")
+            for name, during in (("c_setup.xr", "@before_all setup"), ("d_state.xr", "@test later")):
+                self.assertEqual((by_name[name]["passed"], by_name[name]["errors"]), (0, 1), by_name[name])
+                self.assertIn(during, json.dumps(by_name[name]), name)
+            self.assertEqual((by_name["e_fine.xr"]["passed"], "notRun" in by_name["e_fine.xr"]), (1, False))
 
     def test_isolated_panic_runs_the_selected_body_and_continues(self):
         source = """
@@ -326,6 +372,15 @@ fn isolated() { counter = counter + 1; assert(counter == 1) }
             self.assertEqual((output, errors), (b"", b""))
             self.assertEqual(report.read_bytes(), b"prior report")
             self.assertEqual(sorted(root.iterdir()), [*paths, report])
+
+    def test_killed_supervisor_takes_its_test_process_along(self):
+        # The file's process owns the inherited streams, so they close only once it has ended.
+        with tempfile.TemporaryDirectory(prefix="xray-test-orphan-") as directory:
+            root = Path(directory)
+            paths = self.job_files(root, count=1)
+            code, output, errors = self.run_job_files(root, paths, ["--jobs", "1"], [b"101\n"], cancel=True)
+            self.assertNotEqual(code, 0)
+            self.assertEqual((output, errors), (b"", b""))
 
     def test_timer_and_cpu_timeouts_release_the_invocation(self):
         for body in ("while (true) {}", "time.sleep(10000)"):

@@ -42,7 +42,7 @@ fn test_with_assertions() {
 - 测试函数无参数、无返回值。测试与 hook 隐含 `throws(TestFailure)`。调用 `expect` 族默认传播该错误，其余 `throws(E)` 调用仍按 §8.1 检查。
 - 测试与 hook 必须是有函数体的非泛型顶层函数。不能将成员、嵌套函数或闭包用作测试或 hook。函数可以只抛出错误。角色不改变导出权限，不隐含 `no_suspend`。
 - 测试目录只选择本次入口模块的声明；导入模块中的测试不自动运行。每个测试文件作为自己的入口时可以拥有模块状态，不能因此放宽被导入模块的状态规则。
-- 同一文件可包含**任意数量**的 `@test` 函数；单文件内按声明顺序运行。多个文件可用 `-j N` 并行，每个文件使用独立 isolate。
+- 同一文件可包含**任意数量**的 `@test` 函数；单文件内按声明顺序运行。每个文件在自己的子进程中运行，多个文件可用 `-j N` 并行。
 
 ### 12.2 测试入口
 
@@ -98,7 +98,7 @@ xray 的公开注解来自唯一 attribute registry；可用 `xray language attr
 
 `@test(panics: "E0430")` 在子进程中运行该项。只有子进程退出码为 1 且 stderr 包含指定诊断码时才通过。正常返回、其它退出码或诊断码不符均记为失败。无法启动子进程的平台在静态检查阶段拒绝此注解。
 
-运行器在进入每项时登记测试名。普通测试或 hook 中的 panic 终止整个测试进程，致命诊断后另起一行显示当前测试名，退出规则见 §8.2。
+运行器在进入每项时登记测试名。普通测试或 hook 中的 panic 只终止该文件的测试进程，致命诊断前一行显示当前测试名，退出规则见 §8.2。运行器将当前项记为失败，列出该文件尚未开始的测试数，继续运行其余文件并输出汇总。进程以其它方式提前结束时，当前项记为错误。只有 `--fail-fast` 会停止安排后续文件。
 
 同一进程、同一文件中的 hook/test 复用同一 Instance：第一次选中的调用执行正常模块初始化一次，后续调用保留该 Instance 的状态。初始化失败保持失败状态，不能通过启动下一项重试或绕过。Source 拥有的测试目录记录特化后的真实函数身份；目录本身不授予运行权限，受限测试入口仍校验 sealed Program 的角色与入口模块身份。
 
@@ -190,7 +190,7 @@ fn test_with_assertions() {
 - Tests take no arguments and return no value. Tests and hooks implicitly declare `throws(TestFailure)`. Calls to the `expect` family propagate this error by default. Other `throws(E)` calls follow §8.1.
 - Tests and hooks must be non-generic top-level functions with bodies. Members, nested functions and closures are ineligible. A function that only throws is valid. The role preserves export permissions and does not imply `no_suspend`.
 - Discovery selects declarations in the current entry module only. Imported tests do not run automatically. Each test file may own module state when used as an entry; this does not relax the state restrictions on imported modules.
-- A file may contain **any number** of `@test` functions; they run in declaration order within that file. Multiple files may run in parallel with `-j N`, each in its own isolate.
+- A file may contain **any number** of `@test` functions; they run in declaration order within that file. Each file runs in its own child process. Multiple files may run in parallel with `-j N`.
 
 ### 12.2 Test Entry Points
 
@@ -246,7 +246,7 @@ Public Xray attributes come from one registry, exposed by `xray language attribu
 
 `@test(panics: "E0430")` runs the item in a child process. The item passes only if the child exits with code 1 and stderr contains the specified diagnostic code. A normal return, a different exit code or a mismatched diagnostic fails the item. Static checking rejects the attribute on platforms without child processes.
 
-The runner records the test name on entry to each item. A panic in an ordinary test or hook terminates the test process. Its diagnostic includes the current test name on a separate line at the end. See §8.2 for exit rules.
+The runner records the test name on entry to each item. A panic in an ordinary test or hook ends only that file's test process. The line before its diagnostic names the current test. See §8.2 for exit rules. The runner records the current item as failed, counts the tests of that file that never started, runs the remaining files and prints the summary. The current item is an error when the process ends early in any other way. Only `--fail-fast` stops scheduling further files.
 
 Hooks and tests within a file share one Instance in each process. The first selected call runs normal module initialization once; later calls retain that Instance's state. Failed initialization remains sticky and cannot be retried or bypassed by starting the next item. The Source-owned directory records actual specialized function identities. The directory grants no authority: restricted starts still validate the sealed Program's role and root-module identity.
 

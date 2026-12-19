@@ -186,6 +186,12 @@ XR_FUNC int xr_proc_kill_tree(XrProcId pid, int signal);
 // Current process id. Always succeeds.
 XR_FUNC int64_t xr_proc_self_pid(void);
 
+// End this process with `code` once `parent`, the process that spawned it,
+// is gone. A supervisor that is killed cannot reap its children, so a child
+// that must not outlive it calls this once at startup. Returns false when
+// the parent has already ended or cannot be observed; the caller then exits.
+XR_FUNC bool xr_proc_follow_parent(XrProcId parent, int code);
+
 // Absolute filesystem path of the running executable. Writes a
 // NUL-terminated path into `buf` and returns 0 on success; returns -1
 // when the platform query fails or `buf` is too small. Symlinks are

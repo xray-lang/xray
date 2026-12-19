@@ -46,10 +46,7 @@ XR_FUNC XrOsIoStatus xr_file_probe_owned(const XrOsIoPolicy *policy, const char 
 #endif
 }
 
-char *xr_file_read_all(const char *path, const char *mode, size_t *out_size) {
-    if (!path || !mode)
-        return NULL;
-
+XR_FUNC FILE *xr_file_open(const char *path, const char *mode) {
 #ifdef XR_OS_WINDOWS
     XrOsIoPolicy policy = xr_os_io_system_policy();
     wchar_t *wide_path = NULL, *wide_mode = NULL;
@@ -57,9 +54,17 @@ char *xr_file_read_all(const char *path, const char *mode, size_t *out_size) {
     if (wide_path) (void)xr_win_utf8_text_owned(&policy, mode, &wide_mode);
     FILE *f = wide_path && wide_mode ? _wfopen(wide_path, wide_mode) : NULL;
     xr_free(wide_mode); xr_free(wide_path);
+    return f;
 #else
-    FILE *f = fopen(path, mode);
+    return fopen(path, mode);
 #endif
+}
+
+char *xr_file_read_all(const char *path, const char *mode, size_t *out_size) {
+    if (!path || !mode)
+        return NULL;
+
+    FILE *f = xr_file_open(path, mode);
     if (!f)
         return NULL;
 

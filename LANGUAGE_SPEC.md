@@ -6637,7 +6637,7 @@ fn test_with_assertions() {
 - Tests take no arguments and return no value. Tests and hooks implicitly declare `throws(TestFailure)`. Calls to the `expect` family propagate this error by default. Other `throws(E)` calls follow §8.1.
 - Tests and hooks must be non-generic top-level functions with bodies. Members, nested functions and closures are ineligible. A function that only throws is valid. The role preserves export permissions and does not imply `no_suspend`.
 - Discovery selects declarations in the current entry module only. Imported tests do not run automatically. Each test file may own module state when used as an entry; this does not relax the state restrictions on imported modules.
-- A file may contain **any number** of `@test` functions; they run in declaration order within that file. Multiple files may run in parallel with `-j N`, each in its own isolate.
+- A file may contain **any number** of `@test` functions; they run in declaration order within that file. Each file runs in its own child process. Multiple files may run in parallel with `-j N`.
 
 ### 12.2 Test Entry Points
 
@@ -6693,7 +6693,7 @@ Public Xray attributes come from one registry, exposed by `xray language attribu
 
 `@test(panics: "E0430")` runs the item in a child process. The item passes only if the child exits with code 1 and stderr contains the specified diagnostic code. A normal return, a different exit code or a mismatched diagnostic fails the item. Static checking rejects the attribute on platforms without child processes.
 
-The runner records the test name on entry to each item. A panic in an ordinary test or hook terminates the test process. Its diagnostic includes the current test name on a separate line at the end. See §8.2 for exit rules.
+The runner records the test name on entry to each item. A panic in an ordinary test or hook ends only that file's test process. The line before its diagnostic names the current test. See §8.2 for exit rules. The runner records the current item as failed, counts the tests of that file that never started, runs the remaining files and prints the summary. The current item is an error when the process ends early in any other way. Only `--fail-fast` stops scheduling further files.
 
 Hooks and tests within a file share one Instance in each process. The first selected call runs normal module initialization once; later calls retain that Instance's state. Failed initialization remains sticky and cannot be retried or bypassed by starting the next item. The Source-owned directory records actual specialized function identities. The directory grants no authority: restricted starts still validate the sealed Program's role and root-module identity.
 

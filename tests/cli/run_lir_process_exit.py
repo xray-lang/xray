@@ -112,8 +112,11 @@ fn refusesExit() { os.exit(17) }
 fn keepsRunning() { print("continued"); expectEqual(2 + 2, 4) }
 """)
     result = stage("test-owner", [binary, "test", denied])
-    # An unbound process exit is fatal. No next test or suite report may run.
-    assert result == (1, b"", b"XR_RUN_6021: this execution has no receiving binding at unknown source\n"), result
+    # An unbound process exit is fatal, so the file's next test never starts.
+    assert result[:2] == (1, b""), result
+    assert result[2].startswith(b"XR_RUN_6021: this execution has no receiving binding at unknown source\n"), result
+    assert b"the test process ended during @test refusesExit (exit 1), 1 test(s) not run\n" in result[2], result
+    assert result[2].endswith(b"xray test: 0 passed, 1 failed, 0 skipped, 1 not run\n"), result
     isolated = stage("test-next", [binary, "test", denied, "--filter", "keepsRunning"])
     assert isolated[0] == 0 and b"continued\n" in isolated[1], isolated
     assert b"1 passed, 0 failed, 1 skipped" in isolated[1] + isolated[2], isolated

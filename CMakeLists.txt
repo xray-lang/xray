@@ -1153,9 +1153,11 @@ set(XRAY_CLI_SOURCES
     ${XRAY_CLI_ROOT}/xcmd_self.c
 )
 if(WIN32)
-    list(APPEND XRAY_CLI_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/os/win/thread_win.c)
+    list(APPEND XRAY_CLI_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/os/win/thread_win.c
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/os/win/proc_parent_win.c)
 else()
-    list(APPEND XRAY_CLI_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/os/unix/thread_unix.c)
+    list(APPEND XRAY_CLI_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/os/unix/thread_unix.c
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/os/unix/proc_parent_unix.c)
 endif()
 list(REMOVE_DUPLICATES XRAY_CLI_SOURCES)
 set(XRAY_CLI_INCLUDES

@@ -22,7 +22,8 @@ typedef struct TestReport {
 } TestReport;
 
 typedef enum TestReportStatus {
-    TEST_REPORT_PENDING, TEST_REPORT_PASSED, TEST_REPORT_FAILED, TEST_REPORT_ERROR, TEST_REPORT_TIMEOUT, TEST_REPORT_SKIPPED
+    TEST_REPORT_PENDING, TEST_REPORT_PASSED, TEST_REPORT_FAILED, TEST_REPORT_ERROR, TEST_REPORT_TIMEOUT, TEST_REPORT_SKIPPED,
+    TEST_REPORT_NOT_RUN
 } TestReportStatus;
 
 typedef struct TestReportCase {
@@ -142,7 +143,7 @@ static void test_report_close(TestReport *report) {
     xr_compile_resources_release(report->json.resources);
 }
 
-/* Each worker has serialized its one row while the Source plan was still live. */
+/* Each file has serialized its one row while its journal was still live. */
 static bool test_report_append(TestReport *report, const TestReport *part) {
     if (part->failed || part->files != 1 || !part->json.length ||
         (report->files && !test_report_text(&report->json, ",")) ||
@@ -172,7 +173,7 @@ static void test_report_collect(TestReportFile *file, const XrLirTestPlan *plan)
 }
 
 static TestReportCase *test_report_next(TestReportFile *file) {
-    if (!file->owner || file->owner->failed) return NULL;
+    if (file->owner->failed) return NULL;
     while (file->next < file->tests && file->cases[file->next].status != TEST_REPORT_PENDING) ++file->next;
     if (file->next < file->tests) return &file->cases[file->next++];
     file->owner->failed = true;
@@ -180,15 +181,14 @@ static TestReportCase *test_report_next(TestReportFile *file) {
 }
 
 static void test_report_suite_error(TestReportFile *file, const char *message) {
-    if (!file->owner) return;
     ++file->errors;
     if (file->error.length && !test_report_text(&file->error, "\n")) file->owner->failed = true;
     if (!test_report_text(&file->error, message)) file->owner->failed = true;
 }
 
 static bool test_report_file_rows(TestReportFile *file, const char *path) {
-    unsigned counts[TEST_REPORT_SKIPPED + 1] = {0};
-    const char *statuses[] = {NULL, "passed", "failed", "error", "timeout", "skipped"};
+    unsigned counts[TEST_REPORT_NOT_RUN + 1] = {0};
+    const char *statuses[] = {NULL, "passed", "failed", "error", "timeout", "skipped", "not_run"};
     for (uint32_t i = 0; i < file->tests; ++i)
         ++counts[file->cases[i].status];
     TestReportBytes *out = &file->owner->json;
@@ -199,6 +199,8 @@ static bool test_report_file_rows(TestReportFile *file, const char *path) {
             counts[TEST_REPORT_FAILED], counts[TEST_REPORT_ERROR] + file->errors,
             counts[TEST_REPORT_TIMEOUT], counts[TEST_REPORT_SKIPPED]))
         return false;
+    if (counts[TEST_REPORT_NOT_RUN] &&
+        !test_report_format(out, ",\"notRun\":%u", counts[TEST_REPORT_NOT_RUN])) return false;
     if (file->error.length && (!test_report_text(out, ",\"error\":") ||
         !test_report_quote(out, file->error.data, file->error.length))) return false;
     if (file->source_status != XR_SOURCE_COMPILE_OK) {
@@ -224,9 +226,7 @@ static bool test_report_file_rows(TestReportFile *file, const char *path) {
     return true;
 }
 
-static void test_report_file_close(TestReportFile *file, const char *path) {
-    if (!file->owner) return;
-    if (!file->owner->failed && !test_report_file_rows(file, path)) file->owner->failed = true;
+static void test_report_file_close(TestReportFile *file) {
     for (uint32_t i = 0; i < file->tests; ++i)
         xr_compile_resources_free(file->cases[i].cause.data);
     xr_compile_resources_free(file->cases);

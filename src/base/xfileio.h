@@ -16,8 +16,13 @@
 #define XFILEIO_H
 
 #include <stddef.h>
+#include <stdio.h>
 #include "xdefs.h"
 #include "xio_policy.h"
+
+/* fopen for a UTF-8 path, which the Windows C runtime would read in the
+ * process code page. */
+XR_FUNC FILE *xr_file_open(const char *path, const char *mode);
 
 /*
  * Read entire file into xr_malloc'd buffer (NUL-terminated).
