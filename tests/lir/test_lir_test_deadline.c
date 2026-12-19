@@ -73,8 +73,14 @@ int main(int argc, char **argv) {
 
 #include "lir/xlir_c.h"
 #include "vm/register/xrbc_lir.h"
+#ifdef _WIN32
+#include "../unit/test_win_compat.h"
+#endif
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+    xr_test_suppress_dialogs();
+#endif
     CHECK(argc == 4 || argc == 5);
     const char *mode = argc == 5 ? argv[4] : "explicit";
     bool frozen = !strcmp(mode, "frozen"), acyclic = !strcmp(mode, "acyclic");

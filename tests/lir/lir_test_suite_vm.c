@@ -12,6 +12,9 @@
 #include "lir/xlir_test_plan.h"
 #include "runtime/native/xnative_execution.h"
 #include "vm/register/xrbc_lir.h"
+#ifdef _WIN32
+#include "../unit/test_win_compat.h"
+#endif
 #include <stdlib.h>
 
 _Static_assert(XR_XIR_TEST_ROLE_TEST == (XrXirTestRole)SUITE_TEST &&
@@ -106,6 +109,9 @@ static bool run_tests(XrRbcTestSession *session, const SuiteCatalog *catalog, Su
 }
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+    xr_test_suppress_dialogs();
+#endif
     if (!suite_console_binary()) return 1;
     if (argc != 6 || !argv[3][0]) {
         fputs("usage: lir_test_suite_vm ROOT STDLIB RELATIVE-SOURCE GENERATED-C REPORT\n", stderr);
