@@ -213,9 +213,22 @@ def run_cold_assertions(args, work, fixtures):
         generated = case / "consumer.c"
         binary = case / ("consumer.exe" if os.name == "nt" else "consumer")
         require(not source.exists(), source)
-        vm = invoke(case, "vm-and-emit", [args.driver, "cold-execute", root, packet, digest,
-                    consumer, consumer / f"{name}.xr", generated, source, name])
+        command = [args.driver, "cold-execute", root, packet, digest, consumer, consumer / f"{name}.xr"]
+        vm = invoke(case, "vm-and-emit", [*command, generated, source, name],
+                    env=dict(os.environ, XRAY_BACKTRACE="0"))
         require(vm == expected and generated.is_file() and not binary.exists(), (vm, case))
+        if expected[0]:
+            trace = invoke(case, "vm-trace", [*command, case / "traced.c", source, name],
+                           env=dict(os.environ, XRAY_BACKTRACE="1"))
+            line, column = {"first-rejected": (13, 18), "second-rejected": (14, 19),
+                            "dynamic-divisor-zero": (15, 5)}[name]
+            prefix = expected[2] + b"Stack trace:\n    at "
+            require(trace[:2] == expected[:2] and trace[2].startswith(prefix), (trace, case))
+            frame, newline, rest = trace[2][len(prefix):].partition(b"\n")
+            if os.name == "nt":
+                frame = frame.replace(b"\\", b"/")
+            target = os.fsencode(source.as_posix()) + f":{line}:{column}".encode("ascii")
+            require(newline and frame == target and re.fullmatch(rb"(?:    at [^\n]+:\d+:\d+\n)*", rest), (trace, case))
         locations = {tuple(map(int, re.findall(rb"UINT32_C\(([0-9]+)\)", line)))
                      for line in generated.read_bytes().splitlines() if b"cold_assertion.xr" in line}
         require(expected_locations <= locations, (locations, case))

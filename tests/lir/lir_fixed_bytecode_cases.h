@@ -8,6 +8,26 @@
  */
 #include "lir_fixed_bytecode_fixture.h"
 
+/* The first snapshot precedes the second read of the same state slot. */
+static void fixed_fault_site(const XrRbcProgram *program, XrRbcAggregateOperation operation,
+    const char *path, uint32_t line, uint32_t column) {
+    const XrRbcModule *module = xr_rbc_program_view(program);
+    CHECK(module && module->function_count == 1);
+    const XrRbcFunction *body = &module->functions[0];
+    CHECK(body->source_ids && body->source_id_count == body->code_count);
+    for (size_t pc = 0; pc < body->code_count; ++pc) {
+        uint32_t word = body->code[pc], index = word >> 16;
+        if (xr_rbc_word_op(word) != XR_RBC_AGGREGATE_ACCESS) continue;
+        CHECK(body->aggregate_accesses && index < body->aggregate_access_count);
+        if (body->aggregate_accesses[index].operation != operation) continue;
+        const XrtSourceLocation *point = xrt_locations_get(xr_rbc_program_locations(program), body->source_ids[pc]);
+        CHECK(point && point->path_length == strlen(path) && !memcmp(point->path, path, point->path_length));
+        CHECK(point->line == line && point->column == column && point->end_line == line && point->end_column == 12);
+        return;
+    }
+    CHECK(false);
+}
+
 static void fixed_bytecode_case(uint32_t count, bool dynamic, bool ignored, uint64_t index) {
     XrLirFunction root = {0};
     XrLirModule *module = fixed_bytecode_fixture(count, dynamic, ignored, &root);
@@ -42,7 +62,15 @@ static void fixed_bytecode_case(uint32_t count, bool dynamic, bool ignored, uint
         char expected[128];
         CHECK(snprintf(expected, sizeof(expected), "[Uncaught Panic] E0430: array index out of range: %" PRId64
             " (length %" PRIu32 ")\n", (int64_t)index, count) > 0);
+        fixed_fault_site(program, XR_RBC_AGGREGATE_GET, "fixed-bytecode.xr", 37, 4);
+        xr_rbc_program_destroy(program);
+        program = NULL;
         VM_FATAL(xr_rbc_execution_run(execution), expected);
+        char traced[192];
+        int size = snprintf(traced, sizeof(traced), "%sStack trace:\n    at fixed-bytecode.xr:37:4\n", expected);
+        CHECK(size > 0 && (size_t)size < sizeof(traced));
+        xr_rbc_execution_enable_fatal_trace(execution);
+        VM_FATAL(xr_rbc_execution_run(execution), traced);
     } else {
         XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
         uint64_t value = 0;
@@ -165,17 +193,11 @@ static void fixed_bytecode_state(void) {
             XrRbcExecution *execution = NULL;
             CHECK(xr_rbc_program_prepare(program, NULL, 0, &execution) == XR_RBC_OK);
             if (mode == 2) {
-                const XrtLocationOwner *locations = xr_rbc_program_locations(program);
-                const XrRbcFunction *function = &xr_rbc_program_view(program)->functions[0];
-                bool found = false;
-                for (size_t pc = 0; pc < function->code_count; ++pc) {
-                    const XrtSourceLocation *point = xrt_locations_get(locations, function->source_ids[pc]);
-                    if (point && point->line == 45 && point->column == 6 && point->path_length == 14 &&
-                        !memcmp(point->path, "fixed-state.xr", 14)) found = true;
-                }
-                CHECK(found);
+                fixed_fault_site(program, XR_RBC_AGGREGATE_STATE_READ, "fixed-state.xr", 45, 6);
                 xr_rbc_program_destroy(program);
                 VM_FATAL(xr_rbc_execution_run(execution), VM_UNINITIALIZED);
+                xr_rbc_execution_enable_fatal_trace(execution);
+                VM_FATAL(xr_rbc_execution_run(execution), VM_UNINITIALIZED "Stack trace:\n    at fixed-state.xr:45:6\n");
                 xr_rbc_execution_free(&execution);
                 continue;
             }

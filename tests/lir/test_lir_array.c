@@ -1199,6 +1199,53 @@ static void array_vm_result(void *context) {
         int64_t value; memcpy(&value, &item.value.u64, sizeof(value)); result->value += value;
     } else result->value += item.value.i64;
 }
+static uint32_t array_failure_source(const XrRbcProgram *program, XrRbcValueOperation operation,
+    unsigned line, unsigned column, unsigned end_column) {
+    const XrRbcModule *module = xr_rbc_program_view(program);
+    for (size_t f = 0; f < module->function_count; ++f) {
+        const XrRbcFunction *body = &module->functions[f];
+        const XrRbcValueCode *code = xr_rbc_module_value_code(module, (uint32_t)f);
+        for (size_t pc = 0; pc < body->code_count; ++pc) {
+            uint32_t word = body->code[pc], index = word >> 16;
+            if (xr_rbc_word_op(word) != XR_RBC_VALUE_ACCESS) continue;
+            CHECK(code && code->accesses && index < code->access_count);
+            const XrRbcValueAccess *access = &code->accesses[index];
+            if (access->operation != operation ||
+                (operation == XR_RBC_VALUE_ARRAY && access->index != XR_LIR_ARRAY_OP_REPEAT)) continue;
+            CHECK(body->source_ids && pc < body->source_id_count);
+            uint32_t id = body->source_ids[pc];
+            const XrtSourceLocation *point = xrt_locations_get(xr_rbc_program_locations(program), id);
+            CHECK(point && point->line == line && point->column == column);
+            CHECK(point->end_line == line && point->end_column == end_column);
+            CHECK(point->path_length == 10 && !memcmp(point->path, "array-c.xr", 10));
+            return id;
+        }
+    }
+    CHECK(false);
+    return 0;
+}
+
+/* Several fixture instructions have identical spans. Give just the repeat
+ * instruction's source ID a distinct path in a second, independently owned map. */
+static XrRbcExecution *array_repeat_probe(const XrRbcProgram *program, uint32_t source) {
+    const XrtLocationOwner *locations = xr_rbc_program_locations(program);
+    const size_t count = xrt_locations_count(locations);
+    CHECK(source && source <= count && count <= UINT32_MAX && count <= SIZE_MAX / sizeof(XrtSourceLocation));
+    XrtSourceLocation *rows = xr_malloc(count * sizeof(*rows));
+    CHECK(rows);
+    for (size_t i = 0; i < count; ++i) rows[i] = *xrt_locations_get(locations, (uint32_t)(i + 1));
+    rows[source - 1].path = "repeat.xr";
+    rows[source - 1].path_length = sizeof("repeat.xr") - 1;
+    XrtLocationOwner *tagged = NULL;
+    CHECK(xrt_locations_create(rows, count, &tagged) == XRT_LOCATION_OK);
+    xr_free(rows);
+    XrRbcExecution *probe = NULL;
+    CHECK(xr_rbc_module_prepare(xr_rbc_program_view(program), 0, NULL, 0, tagged, &probe) == XR_RBC_OK);
+    xrt_locations_release(tagged);
+    xr_rbc_execution_enable_fatal_trace(probe);
+    return probe;
+}
+
 static void array_vm_fixture(const char *name,int64_t expected) {
     XrLirModule *m=NULL;XrLirFunction root={0};
     if (!strncmp(name, "nullable-array-", 15))
@@ -1218,17 +1265,28 @@ static void array_vm_fixture(const char *name,int64_t expected) {
     CHECK(xr_rbc_program_prepare(program,NULL,0,&execution)==XR_RBC_OK);
     bool negative = !strncmp(name,"repeat-negative",15);
     if (negative || !strncmp(name,"state-uninitialized",19)) {
-        unsigned line = negative ? 3u : !strcmp(name,"state-uninitialized-read") ? 37u : 41u;
-        const XrtLocationOwner *locations = xr_rbc_program_locations(program);
-        bool found = false;
-        for (uint32_t id = 1; id <= xrt_locations_count(locations); ++id) {
-            const XrtSourceLocation *point = xrt_locations_get(locations, id);
-            if (point->line == line && (!negative || point->column == 1)) found = true;
-        }
-        CHECK(found);
+        const bool read = !strcmp(name, "state-uninitialized-read");
+        const bool indirect = !strcmp(name, "state-uninitialized-ref-write");
+        const unsigned line = negative ? 3u : read ? 37u : 41u;
+        const unsigned column = negative ? 1u : read ? 9u : 7u;
+        const unsigned end = negative ? 9u : read || indirect ? 15u : 14u;
+        XrRbcValueOperation operation = negative ? XR_RBC_VALUE_ARRAY : read ? XR_RBC_VALUE_STATE_READ :
+            indirect ? XR_RBC_VALUE_BINDING_WRITE : XR_RBC_VALUE_STATE_WRITE;
+        uint32_t source = array_failure_source(program, operation, line, column, end);
+        XrRbcExecution *probe = negative ? array_repeat_probe(program, source) : NULL;
         xr_rbc_program_destroy(program);
-        VM_FATAL_ARG(xr_rbc_execution_run(execution), negative ? VM_OUT_OF_RANGE : VM_UNINITIALIZED, name);
-        xr_rbc_execution_free(&execution);
+        const char *panic_text = negative ? VM_OUT_OF_RANGE : VM_UNINITIALIZED;
+        VM_FATAL_ARG(xr_rbc_execution_run(execution), panic_text, name);
+        char traced[192];
+        int size = snprintf(traced, sizeof(traced), "%sStack trace:\n    at array-c.xr:%u:%u\n", panic_text, line, column);
+        CHECK(size > 0 && (size_t)size < sizeof(traced));
+        xr_rbc_execution_enable_fatal_trace(execution);
+        VM_FATAL_ARG(xr_rbc_execution_run(execution), traced, name);
+        CHECK(xr_rbc_execution_free(&execution) == XR_OS_IO_OK);
+        if (negative) {
+            VM_FATAL_ARG(xr_rbc_execution_run(probe), VM_OUT_OF_RANGE "Stack trace:\n    at repeat.xr:3:1\n", name);
+            CHECK(xr_rbc_execution_free(&probe) == XR_OS_IO_OK);
+        }
         return;
     }
     XrRbcOutcome *outcome=xr_rbc_execution_run(execution);
