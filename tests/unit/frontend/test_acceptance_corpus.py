@@ -58,6 +58,43 @@ def trace_stage(output, data, error=b""):
 
 
 class TestProcessEvidence(unittest.TestCase):
+    def test_interrupted_file_keeps_unstarted_tests_distinct_from_skips(self):
+        item = program("interrupted.xr", test=True)
+        row = observation(item)
+        row["test"] = stage(status="failure", code=1)
+        report = dict(path=str(ROOT / item["path"]), tests=3, passed=0, failed=1,
+                      skipped=1, timeouts=0, errors=0, notRun=1,
+                      cases=[dict(name="active", status="failed"),
+                             dict(name="excluded", status="skipped"),
+                             dict(name="later", status="not_run")])
+        row["test"]["file"] = report
+        scope = {"programs": [item], "groups": {"source": 1}}
+        total = gate.validate(scope, [row], ROOT)
+        self.assertEqual(total["pending_tests"], 1)
+        self.assertEqual(total["stages"]["test"], {"failure": 1})
+        self.assertEqual(gate.runner.compare([row], [row]), [])
+        prior = deepcopy(row)
+        prior["test"]["file"]["cases"][2]["status"] = "passed"
+        prior["test"]["file"].update(passed=1, notRun=0)
+        self.assertIn("interrupted.xr::later: passed -> not_run", gate.runner.compare([prior], [row]))
+        for field, value in (("notRun", 0), ("notRun", True), ("notRun", 2),
+                             ("tests", 4), ("failed", 0), ("skipped", 2), ("errors", 1)):
+            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                gate.validate_stage(dict(row, test=dict(row["test"], file=dict(report, **{field: value}))),
+                                    "test", ROOT)
+        del report["notRun"]
+        with self.assertRaises(ValueError):
+            gate.validate_stage(row, "test", ROOT)
+        report.update(notRun=1, passed=1, failed=0)
+        report["cases"][0]["status"] = "passed"
+        with self.assertRaises(ValueError):
+            gate.validate_stage(row, "test", ROOT)
+        report.update(error="the test process ended", errors=1)
+        gate.validate_stage(row, "test", ROOT)
+        row["test"].update(status="pass", exit_code=0)
+        with self.assertRaises(ValueError):
+            gate.validate_stage(row, "test", ROOT)
+
     def test_terminated_probe_is_retained_but_cannot_replace_a_regression_report(self):
         item = program("waiting.xr", test=True)
         row = observation(item)

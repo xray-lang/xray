@@ -399,7 +399,7 @@ def summarize(rows: list[dict]) -> dict:
     stages = {stage: Counter(r[stage]["status"] for r in rows if stage in r)
               for stage in (*STAGES, "test")}
     reports = [r["test"]["file"] for r in rows if "file" in r.get("test", {})]
-    pending = sum(f["tests"] - len(f["cases"]) for f in reports)
+    pending = sum(f["tests"] - len(f["cases"]) + f.get("notRun", 0) for f in reports)
     return {"programs": len(rows), "check": stages["check"]["pass"],
             "vm": sum(stages["vm"][s] for s in ACCEPTED), "build": stages["build"]["pass"],
             "native": sum(stages["native"][s] for s in ACCEPTED),
