@@ -1,0 +1,10 @@
+fn eat(a: move Array<i64>) { print(len(a)) }
+fn run() {
+    var x: Array<i64> = [1]
+    eat(move x)
+    x = [2]
+    for (i in 0..2) {
+        eat(move x)
+    }
+}
+run()

@@ -1,0 +1,11 @@
+fn eat(a: move Array<i64>) { print(len(a)) }
+fn run(c: bool) {
+    var x: Array<i64> = [1]
+    eat(move x)
+    x = [1, 2]
+    if (c) {
+        eat(move x)
+    }
+    print(len(x))
+}
+run(true)

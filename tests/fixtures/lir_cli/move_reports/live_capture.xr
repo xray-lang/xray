@@ -1,0 +1,11 @@
+fn eat(a: move Array<i64>) { print(len(a)) }
+fn run() {
+    var x: Array<i64> = [1]
+    const size = fn() -> i64 { return len(x) }
+    eat(move x)
+    x = [2]
+    print(size())
+    eat(move x)
+    print(size())
+}
+run()

@@ -859,6 +859,15 @@ add_test(NAME test_lir_cli_literal_branch_writes
         --output ${PROJECT_BINARY_DIR}/lir-cli-literal-branch-writes)
 set_tests_properties(test_lir_cli_literal_branch_writes PROPERTIES TIMEOUT 180 LABELS "cli;lir;native;ownership")
 
+# A use after move names the move that emptied the variable, not an earlier one
+# that a whole assignment made good again.
+add_test(NAME test_lir_cli_move_reports
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/move_reports --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-move-reports)
+set_tests_properties(test_lir_cli_move_reports PROPERTIES TIMEOUT 180 LABELS "cli;lir;native;ownership")
+
 # Main-domain timers run before the next main-domain task and at every root
 # yield, so a sleeper is not held behind a main-domain task that keeps
 # yielding. Each program runs on one, two and eight workers.

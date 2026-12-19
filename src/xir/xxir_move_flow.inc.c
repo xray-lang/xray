@@ -111,6 +111,47 @@ static XrXirStatus move_source(const XrXirFunction *function,uint32_t value,bool
     XrXirStatus status=xr_xir_compile_view_type_flags(&context->remaining,context->module->types,type,&flags);
     return status!=XR_XIR_OK?status:flags?XR_XIR_BAD_TYPE:XR_XIR_OK;
 }
+/* Whether a node's own step takes the owner away on this edge. */
+static bool move_takes(const InitializationNode *node,bool transfer,uint32_t value,bool cell,
+    const uint8_t *aliases,const XrXirModule *module) {
+    if(!node->op)return false;
+    for(uint32_t a=0;a<operand_count(node->function,node->op,module);++a) {
+        if(transfer?!move_consumes(module,node->function,node->op,a):
+            !move_call_parameter(module,node->function,node->op,a))continue;
+        uint32_t id=xr_xir_op_uses_operand_table(node->op->op)?
+            node->function->operands[node->op->args[0]+a]:node->op->args[a];
+        if(cell?(aliases[id]&1)!=0:id==value)return true;
+    }
+    return false;
+}
+/* The move that empties the owner a use meets, for its diagnostic. A whole
+ * write restores the owner, so a move before that write is not the one that
+ * counts. Walk back from the use through the steps that leave the owner empty
+ * until one of them takes it. The marks join the solved states, which nothing
+ * reads after a failure. FIRST stands when the walk finds no other. */
+enum {MOVE_WALK_DUE=8,MOVE_WALK_DONE=16};
+static uint32_t move_reaching(InitializationGraph *graph,uint32_t use,uint32_t value,bool cell,
+    const uint8_t *aliases,uint32_t first,const XrXirModule *module) {
+    graph->nodes[use].state=(uint8_t)(graph->nodes[use].state|MOVE_WALK_DUE);
+    for(bool changed=true;changed;) {
+        changed=false;
+        for(uint32_t n=graph->node_count;n--;) {
+            InitializationNode *node=&graph->nodes[n];
+            if((node->state&(MOVE_WALK_DUE|MOVE_WALK_DONE))!=MOVE_WALK_DUE)continue;
+            node->state=(uint8_t)(node->state|MOVE_WALK_DONE);changed=true;
+            for(uint32_t e=node->head;e!=UINT32_MAX;e=graph->edges[e].next) {
+                const InitializationEdge *edge=&graph->edges[e];
+                InitializationNode *source=&graph->nodes[edge->source];
+                uint8_t after=edge->transfer?move_after(source,value,cell,aliases,module):
+                    move_failed(source,value,cell,aliases,module);
+                if((after&1u)&&!(after&6u))continue;
+                if(move_takes(source,edge->transfer,value,cell,aliases,module))return source->instruction;
+                source->state=(uint8_t)(source->state|MOVE_WALK_DUE);
+            }
+        }
+    }
+    return first;
+}
 /* A closure that captured the moved variable still runs after the move: the
  * diagnostic names the move, and the use as the related instruction. */
 static XrXirStatus move_captured(const InitializationGraph *graph,uint32_t move,
@@ -154,7 +195,8 @@ static XrXirStatus move_availability(InitializationGraph *graph,uint32_t value,b
         context->location.reason=XR_XIR_DIAGNOSTIC_USE_AFTER_MOVE;
         context->location.related=move+1;
         if(cell&&captured_unavailable&&(op->op==XR_XIR_CALL_INDIRECT||op->op==XR_XIR_INVOKE_INDIRECT)&&
-            aliases[(uint32_t)op->immediate])return move_captured(graph,move,node,context);
+            aliases[(uint32_t)op->immediate])
+            return move_captured(graph,move_reaching(graph,n,value,cell,aliases,move,context->module),node,context);
         if(cell&&op->op==XR_XIR_CELL_TAKE&&(aliases[op->args[0]]&1)) {
             uint32_t frontier=function->blocks[node->block].frontier;
             while(frontier) {
@@ -174,14 +216,19 @@ static XrXirStatus move_availability(InitializationGraph *graph,uint32_t value,b
                 uint32_t predecessor=function->operands[op->args[0]+a],id=function->operands[op->args[0]+a+1];++a;
                 if(cell?!(aliases[id]&1):id!=value)continue;
                 uint32_t last=function->blocks[predecessor].first+function->blocks[predecessor].count-1;
-                if(!(move_after(&graph->nodes[last],value,cell,aliases,context->module)&1u))return XR_XIR_BAD_VALUE;
-                continue;
+                if(move_after(&graph->nodes[last],value,cell,aliases,context->module)&1u)continue;
+                context->location.related=1u+(move_takes(&graph->nodes[last],true,value,cell,aliases,context->module)?
+                    last:move_reaching(graph,last,value,cell,aliases,move,context->module));
+                return XR_XIR_BAD_VALUE;
             }
             uint32_t id=xr_xir_op_uses_operand_table(op->op)?function->operands[op->args[0]+a]:op->args[a];
             if(write&&!a)continue;
             if(cell&&executing&&(aliases[id]&2)&&captured_unavailable&&!((aliases[id]&1)&&!available))
-                return move_captured(graph,move,node,context);
-            if(cell?((aliases[id]&1)&&!available):(!available&&id==value))return XR_XIR_BAD_VALUE;
+                return move_captured(graph,move_reaching(graph,n,value,cell,aliases,move,context->module),node,context);
+            if(cell?((aliases[id]&1)&&!available):(!available&&id==value)) {
+                context->location.related=move_reaching(graph,n,value,cell,aliases,move,context->module)+1;
+                return XR_XIR_BAD_VALUE;
+            }
             if(move_consumes(context->module,function,op,a))
                 for(uint32_t b=0;b<a;++b) {
                     uint32_t other=xr_xir_op_uses_operand_table(op->op)?function->operands[op->args[0]+b]:op->args[b];

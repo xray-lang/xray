@@ -1,0 +1,22 @@
+{
+  "accept_refilled": {
+    "exit": 0,
+    "stdout": "1\n2\n3\n[1, 1, 1]\n",
+    "stderr": ""
+  },
+  "after_refill": {
+    "source_error": ":7:5: error: E0396: 'x' used after move, on at least one path (moved at line 6)"
+  },
+  "first_of_two": {
+    "source_error": ":6:5: error: E0396: 'x' used after move, on at least one path (moved at line 5)"
+  },
+  "live_capture": {
+    "source_error": ":8:5: error: E0382: cannot move 'x': a live closure capture still uses it at line 9"
+  },
+  "next_round": {
+    "source_error": ":7:9: error: E0396: 'x' used after move, on at least one path (moved at line 7)"
+  },
+  "one_branch": {
+    "source_error": ":9:5: error: E0396: 'x' used after move, on at least one path (moved at line 7)"
+  }
+}
