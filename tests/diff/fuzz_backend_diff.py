@@ -109,12 +109,6 @@ KNOWN_DEFECTS = (
     Known("a match statement requires equal types of blocks that end in an assignment or a call",
           'var a = 1\nmatch (a) { 1 => { a = 3 }, _ => { print("z") } }\nprint(a)\n', Outcome("ok", "", b"3\n"),
           "refused", "match arms need the same admitted type"),
-    Known("a literal beside a cast, a negation or a conditional takes the type expected outside",
-          "fn f(a: i32) -> i64 { return -a * 3 }\nprint(f(2000000000))\n", Outcome("ok", "", b"-1705032704\n"),
-          "both-wrong", "output differs"),
-    Known("a literal beside a cast is refused in a comparison where a bool is expected",
-          "const a: bool = (1 as u64) <= 2\nprint(a)\n", Outcome("ok", "", b"true\n"),
-          "refused", "integer signedness requires an explicit cast"),
     Known("a closure that assigns a name stops narrowing of every binding with that name",
           "fn f(a: i64?) {\n    if (true) {\n        const v = a\n        if (v != null) { print(v + 1) }\n    }\n    var v = 1\n"
           "    const g = fn(w: i64) { v += w }\n    g(2)\n    print(v)\n}\nf(3)\n", Outcome("ok", "", b"4\n3\n"), "refused",

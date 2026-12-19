@@ -1,0 +1,12 @@
+// The Bool expected of a comparison does not reach its operands.
+fn accept(x: bool) { print(x) }
+
+fn f(a: i32, yes: bool) {
+    const cast: bool = (a as u64) <= 2
+    const reversed: bool = 2 >= (a as u64)
+    const numbers: bool = 1 < 2.5
+    const branch: bool = (yes ? 1 : 2) < -a
+    print(cast, reversed, numbers, branch)
+    accept((a as u64) <= 2)
+}
+f(1, true)

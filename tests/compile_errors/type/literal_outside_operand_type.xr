@@ -1,0 +1,3 @@
+// The literal takes i8 from the cast beside it, not i64 from the result.
+fn f(a: i64) -> i64 { return (a as i8) * 300 }
+print(f(1))

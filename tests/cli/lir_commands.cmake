@@ -460,6 +460,16 @@ add_test(NAME test_lir_cli_literal_uses
 set_tests_properties(test_lir_cli_literal_uses PROPERTIES
     TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership")
 
+# A numeric literal takes the type of the other operand, whatever type the
+# surrounding declaration, argument or comparison expects.
+add_test(NAME test_lir_cli_literal_operand_type
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/literal_operand_type --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-literal-operand-type)
+set_tests_properties(test_lir_cli_literal_operand_type PROPERTIES
+    TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native")
+
 add_test(NAME test_lir_cli_module_const_escape
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}

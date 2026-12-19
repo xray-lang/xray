@@ -1,0 +1,38 @@
+// A literal takes the type of the other operand, also when that type is known
+// only once the operand is checked. The type expected outside the operation
+// widens the result and never the operation.
+struct Holder { value: i64 }
+
+fn same<T>(x: T) -> T { return x }
+fn accept(x: i64) { print("argument", x) }
+
+fn returned(a: i32) -> i64 { return -a * 3 }
+fn chained(a: i32) -> i64 { return 1 + 3 * -a }
+fn unsigned(a: i64) -> u64 { return (a as u8) - 1 }
+fn single(a: i64) -> f64 { return (a as f32) / 3 }
+
+fn main(a: i32, w: i64, yes: bool, n: i32?) {
+    const negated: i64 = -a * 3
+    const inverted: i64 = 3 * ~a
+    const cast: i64 = (w as i32) * 3
+    const generic: i64 = same(a) * 3
+    const branch: i64 = (yes ? -a : -a) * 3
+    const fallback: i64 = (n ?? a) * 3
+    const nested: i64 = -(a * 1) * 3
+    print(negated, inverted, cast, generic, branch, fallback, nested)
+
+    var total: i64 = 0
+    total += -a * 3
+    total = total + -a * 3
+    print(total, returned(a), chained(a), unsigned(0), single(1))
+
+    accept(-a * 3)
+    const items: Array<i64> = [-a * 3]
+    const holder = Holder{value: -a * 3}
+    print(items[0], holder.value, yes ? -a * 3 : 0)
+}
+
+const top: i32 = 2000000000
+const negated_top: i64 = -top * 3
+print(negated_top)
+main(top, 2000000000, true, 2000000000)

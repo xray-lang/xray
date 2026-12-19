@@ -44,6 +44,16 @@ static bool source_plan_binary_recipe(SourceContext *ctx,SourceExpressionPlan *p
     *recorded_recipe=recipe;plan->binary=recorded_recipe;plan->type_ready=true;plan->ground_type=recipe.result;
     return true;
 }
+/* Whether a type is known only once the expression is checked. An expression
+ * of literals alone is not such a case: an expected type settles it. */
+static bool source_plan_awaits_check(const SourceExpressionPlan *plan) {
+    if (plan->type_ready || plan->integer.present || plan->decimal.node) return false;
+    AstNodeType type=plan->syntax->type;
+    if (!plan->left) return true;
+    if (type==AST_GROUPING || type==AST_BINARY_LSHIFT || type==AST_BINARY_RSHIFT) return source_plan_awaits_check(plan->left);
+    if (!plan->right || (type!=AST_TERNARY && (type<AST_BINARY_ADD || type>AST_BINARY_GE))) return true;
+    return source_plan_awaits_check(plan->left) || source_plan_awaits_check(plan->right);
+}
 static bool source_plan_binary_prepare(SourceContext *ctx,SourceExpressionPlan *plan,SourceExpectedType hint,bool defaults) {
     if (plan->syntax->type==AST_TERNARY && plan->left && plan->right) {
         if (plan->conditional) return true;
@@ -67,13 +77,23 @@ static bool source_plan_binary_prepare(SourceContext *ctx,SourceExpressionPlan *
     if (plan->binary || !plan->left || !plan->right) return true;
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     SourceExpressionPlan *left=plan->left,*right=plan->right;
+    /* The expected type of a comparison is Bool and says nothing about its operands. */
+    if (plan->syntax->type>=AST_BINARY_EQ) hint=(SourceExpectedType){0};
     bool left_literal=left->integer.present || left->decimal.node;
     bool right_literal=right->integer.present || right->decimal.node;
     if (defaults && !hint.present && !left->type_ready && !right->type_ready && left_literal!=right_literal)
         return true;
     bool shift=plan->syntax->type==AST_BINARY_LSHIFT || plan->syntax->type==AST_BINARY_RSHIFT;
+    if (!shift && left_literal!=right_literal) {
+        /* A literal takes the type of the other operand and waits for it here.
+         * The expected type would widen the operation itself, not its result. */
+        SourceExpressionPlan *typed=left_literal ? right : left;
+        if (source_plan_awaits_check(typed)) return source_plan_binary_prepare(ctx,typed,hint,defaults);
+    }
     SourceExpectedType left_hint=hint,right_hint=hint;
-    if (left->type_ready) right_hint=(SourceExpectedType){!shift,left->ground_type, false, false};
+    /* A shift count has its own type; neither the result nor the value gives it one. */
+    if (shift) right_hint=(SourceExpectedType){0};
+    else if (left->type_ready) right_hint=(SourceExpectedType){true,left->ground_type, false, false};
     if (right->type_ready && !shift) left_hint=(SourceExpectedType){true,right->ground_type, false, false};
     if (!hint.present && !left->type_ready && !right->type_ready && (left->decimal.node || right->decimal.node))
         left_hint=right_hint=(SourceExpectedType){defaults,XR_XIR_F64, false, false};

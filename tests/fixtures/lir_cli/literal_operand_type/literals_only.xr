@@ -1,0 +1,11 @@
+// Literals with no typed operand beside them take the type expected outside.
+fn f(yes: bool, a: i32) {
+    const small: u8 = 1 + 2
+    const product: i32 = 3 * (yes ? 1 : 2)
+    const maybe: i64? = 3 * (yes ? 1 : 2)
+    const mixed: i64? = 3 * (yes ? a : 1)
+    const either: u8 | string = 3 * (yes ? 1 : 2)
+    const real: f64 = 1 + 2
+    print(small, product, maybe, mixed, either is u8, real)
+}
+f(true, 5)

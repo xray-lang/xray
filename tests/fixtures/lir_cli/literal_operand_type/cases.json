@@ -1,0 +1,22 @@
+{
+  "arithmetic": {
+    "exit": 0,
+    "stdout": "-1705032704\n-1705032704 -1705032707 1705032704 1705032704 -1705032704 1705032704 -1705032704\n-3410065408 -1705032704 -1705032703 255 0.3333333432674408\nargument -1705032704\n-1705032704 -1705032704 -1705032704\n",
+    "stderr": ""
+  },
+  "literals_only": {
+    "exit": 0,
+    "stdout": "3 3 3 15 true 3.0\n",
+    "stderr": ""
+  },
+  "comparison": {
+    "exit": 0,
+    "stdout": "true true true false\ntrue\n",
+    "stderr": ""
+  },
+  "shift_count": {
+    "exit": 0,
+    "stdout": "0 0 -2147483648 8\n",
+    "stderr": ""
+  }
+}
