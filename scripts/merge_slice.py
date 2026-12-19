@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish an exact reviewed linear candidate after Task339 verification.
+"""Publish an exact reviewed linear candidate after checking the host and sanitizer evidence.
 
 The review pins an official CI attempt and its ZIPs. Release evidence
 refers to closed runner receipts. SAN approval covers the exact patch.
@@ -47,6 +47,7 @@ def san_job(index: int) -> str:
 
 CI_REPO = "xray-lang/xray"
 CI_API = f"https://api.github.com/repos/{CI_REPO}/actions"
+CHECKOUT_STEP = "Run actions/checkout@v4"
 UPLOAD_STEP = "Run actions/upload-artifact@v4"
 UPLOAD_REGISTRATION_DELAY = timedelta(seconds=5)
 ARTIFACT_PAGE_SIZE = 100
@@ -509,15 +510,28 @@ def official_run_artifacts(run_id: int, logs: Path, log: dict) -> dict[int, tupl
         page += 1
 
 
+def step_outcomes(job: dict, label: str) -> tuple[str | None, ...]:
+    return tuple(step.get("conclusion") if step.get("status") == "completed" else None
+                 for step in job["steps"] if step.get("name") == label)
+
+
 def verified_ci_package(run: dict, job: dict, artifact: dict, name: str, required_steps: list[str],
                         run_artifacts: dict[int, tuple[str, datetime]],
                         logs: Path, log: dict) -> ZipFile:
-    steps = job["steps"]
-    for step_name in ["Run actions/checkout@v4", *required_steps, UPLOAD_STEP]:
-        matches = [step for step in steps if step.get("name") == step_name]
-        if len(matches) != 1 or matches[0].get("status") != "completed" or matches[0].get("conclusion") != "success":
+    # The host matrix records both conditional checkouts under the same name.
+    # Only a manual receipt run can select the second, byte-exact checkout.
+    checkout = step_outcomes(job, CHECKOUT_STEP)
+    if job["name"] in HOST_JOBS.values():
+        exact = run.get("event") == "workflow_dispatch" and checkout == ("skipped", "success")
+        preserve = step_outcomes(job, "Preserve byte-exact checkout settings")
+        if (not exact and checkout != ("success", "skipped")) or preserve != ("success" if exact else "skipped",):
+            raise ValueError(f"{job['name']}: expected mutually exclusive host checkout steps")
+    elif checkout != ("success",):
+        raise ValueError(f"{job['name']}: expected a single successful checkout")
+    for step_name in [*required_steps, UPLOAD_STEP]:
+        if step_outcomes(job, step_name) != ("success",):
             raise ValueError(f"{job['name']}: missing or failed CI step {step_name}")
-    upload = next(step for step in steps if step["name"] == UPLOAD_STEP)
+    upload = next(step for step in job["steps"] if step["name"] == UPLOAD_STEP)
     artifact_id = artifact.get("id")
     if type(artifact_id) is not int or artifact_id <= 0:
         raise ValueError(f"{job['name']}: missing official artifact ID")
@@ -571,10 +585,8 @@ def verify_metadata_ownership(root: Path, changed: list[str], logs: Path, log: d
     log["gates"][name] = "PASS"
 
 
-def verify_task339(root: Path, candidate: str, review: dict, logs: Path, log: dict) -> None:
-    for key in ("reviewEvidence", "l0Log"):
-        archive(review[key], key + ".log", logs, log)
-    ci = review["ci"]
+def verify_ci(root: Path, candidate: str, ci: dict, logs: Path, log: dict) -> set[str]:
+    """Validate one official attempt and return the covered sanitizer tests for ownership review."""
     run_id, attempt = ci.get("runId"), ci.get("runAttempt")
     if type(run_id) is not int or type(attempt) is not int or min(run_id, attempt) <= 0:
         raise ValueError("CI evidence requires a positive official run and attempt")
@@ -596,11 +608,15 @@ def verify_task339(root: Path, candidate: str, review: dict, logs: Path, log: di
         return matches[0]
 
     run_artifacts = official_run_artifacts(run_id, logs, log)
-    for host, title in HOST_JOBS.items():
+    host_jobs = {host: official_job(title) for host, title in HOST_JOBS.items()}
+    if len({step_outcomes(job, CHECKOUT_STEP) for job in host_jobs.values()}) != 1:
+        raise ValueError("Host checkout selection differs within the same workflow attempt")
+    for host, job in host_jobs.items():
         kind = "Windows" if host == "windows-2022" else "Unix"
-        steps = [f"Configure {kind} Ninja Release", f"Build {kind} all without exclusions",
+        builder = "macOS" if host == "macos-latest" else kind
+        steps = [f"Configure {builder} Ninja Release", f"Build {builder} all without exclusions",
                  f"Independently rebuild {kind} CLI", f"Verify {kind} current gates"]
-        with verified_ci_package(run, official_job(title), ci["artifacts"][host], "current-" + host,
+        with verified_ci_package(run, job, ci["artifacts"][host], "current-" + host,
                                  steps, run_artifacts, logs, log) as package:
             verify_current(root, package, host, candidate, current_gate_tests(root, candidate, host), logs, log)
     log["gates"]["L1"] = "PASS"
@@ -636,7 +652,13 @@ def verify_task339(root: Path, candidate: str, review: dict, logs: Path, log: di
     if standalone_owners != owners or standalone_tests != covered:
         raise ValueError("ubsan18: gate selection or lowering refusal ownership differs from combined sanitizers")
     log["gates"]["ubsan18"] = "PASS"
+    return covered
 
+
+def verify_task339(root: Path, candidate: str, review: dict, logs: Path, log: dict) -> None:
+    for key in ("reviewEvidence", "l0Log"):
+        archive(review[key], key + ".log", logs, log)
+    covered = verify_ci(root, candidate, review["ci"], logs, log)
     paths = log["reviewScope"]["affected_san"]
     if paths:
         log["gates"]["affectedSan"] = "FAIL"
@@ -728,12 +750,12 @@ def main() -> int:
     parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--integration", type=Path, default=Path(r"E:\xray\wt\int"))
     parser.add_argument("--queue", type=Path, default=Path(r"D:\xray-build\queue"))
-    parser.add_argument("--docs", type=Path, required=True, help="Current Task339 documentation checkout")
+    parser.add_argument("--docs", type=Path, required=True, help="Current architecture plan checkout")
     args = parser.parse_args()
     for name in ("repo", "integration", "queue", "review", "docs"):
         setattr(args, name, getattr(args, name).resolve())
-    if not (args.docs / "tasks" / "339-direct-cutover-to-target-architecture-cn.md").is_file():
-        parser.error("--docs must identify the current Task339 documentation checkout")
+    if not (args.docs / "tasks" / "387-target-architecture-refactor-master-plan-cn.md").is_file():
+        parser.error("--docs must identify the current architecture plan checkout")
     review = review_request(args)
     started = time.time()
     with Lease(args.queue, "queue", capacity=1, payload={"branch": args.branch, "review": review}) as lease:
