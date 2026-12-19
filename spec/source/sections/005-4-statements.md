@@ -396,7 +396,9 @@ dump(some_obj)                 // 调试输出，含类型信息与结构布局
 - 参数从左到右求值，各求值一次，全部求值完成后才开始渲染。
 - 多参时以恰好一个空格分隔。
 - 末尾恰好追加一个换行；`print()` 无参数时只输出这一个换行。
-- 输出到 stdout。格式化会调用用户代码，因此 `print` 可能因此 panic；它没有自己的错误通道。
+- `print` 写入 stdout。格式化调用的用户代码可能引发 panic。
+- 在有操作系统的目标上，`print` 等不返回错误的输出操作一旦写入或刷新失败，VM 和原生运行时都立即以退出码 74 终止进程，包括进程内的嵌入宿主。即使正在执行 `defer`，也不再运行其余清理。已写出的字节不回滚。断管时不打印诊断，其他情况尽力向 stderr 报告失败操作、源位置和系统错误码。
+- 需要处理输出失败时，可用 `io.writeStdout` 或 `io.writeStderr` 等显式返回结果的接口。支持进程的目标上，需要存活的宿主可把程序放在子进程中执行。
 - `dump` 用于调试，输出格式包含类型标注与对象内部结构。
 ### 4.11 完整可运行示例
 
@@ -827,7 +829,9 @@ dump(some_obj)                 // debug output, with type info and structure
 - Arguments are evaluated left to right, exactly once each, before rendering begins.
 - Multiple arguments are separated by exactly one space.
 - Exactly one newline is appended; `print()` with no arguments writes that newline and nothing else.
-- Output goes to stdout. Formatting runs user code, so `print` can panic through it; it has no error channel of its own.
+- `print` writes to stdout. User code called during formatting can panic.
+- On targets with an operating system, a write or flush failure in `print` or another output operation with no error result immediately terminates the process with exit code 74 in both the VM and native runtime. This includes an in-process embedding host. Even inside a `defer`, no further cleanup runs. Bytes already written remain written. A broken pipe produces no diagnostic. For other failures the runtime tries to report the operation, source location and system error code to stderr.
+- To handle output failures, use an interface with an explicit result such as `io.writeStdout` or `io.writeStderr`. On targets that support processes, a host that must survive can run the program in a child process.
 - `dump` is for debugging; output includes type tags and internal structure.
 ### 4.11 Worked Examples
 

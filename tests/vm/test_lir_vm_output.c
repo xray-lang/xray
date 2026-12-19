@@ -131,6 +131,15 @@ static void disable_output(bool buffered) {
 #endif
 }
 
+static void prepare_output(const char *kind) {
+    bool buffered = !strcmp(kind, "flush") || !strcmp(kind, "pipe-flush");
+    bool pipe = !strcmp(kind, "pipe") || !strcmp(kind, "pipe-flush");
+    static char buffer[128];
+    CHECK(setvbuf(stdout, buffer, _IOFBF, sizeof(buffer)) == 0);
+    if (buffered) CHECK(fputs("pending host prefix", stdout) >= 0);
+    if (!pipe) disable_output(buffered);
+}
+
 static void check_print_location(XrRbcProgram *program, const char *path, bool known, bool point) {
     XrtLocationOwner *owner = xr_rbc_program_locations(program);
     if (!known) {
@@ -219,9 +228,48 @@ static void nested_execution(const char *path, bool string_output, unsigned kind
     }
 }
 
+static void cancel_body(void *context) {
+    (void)context;
+    CHECK(xrt_fail_cancel(xrt_exec_current(), 1) == XRT_STATUS_CANCEL);
+}
+
+/* Exercise both places an embedded execution can park a cancellation.
+ * A successful print leaves that cancellation available to the host. */
+static void cleanup_print(void *context) {
+    bool pending = *(bool *)context;
+    XrtExec *exec = xrt_exec_current();
+    if (pending) {
+        CHECK(!xrt_native_pipe_call_checked(cancel_body, NULL, 1));
+    } else {
+        cancel_body(NULL);
+        CHECK(xrt_unwind_begin(exec));
+    }
+    xrt_print_line(&(XrtPrintPiece){"cleanup", 7}, 1, 2);
+    if (pending) CHECK(xrt_native_exec_pipe_cleanup_finish() == XRT_STATUS_CANCEL);
+    else xrt_unwind_end(exec);
+}
+
+static int embedded_cleanup(const char *kind, bool pending) {
+    const XrtSourceLocation sites[] = {{"cancel.xr", 9, 1, 1, 0, 0}, {"cleanup.xr", 10, 3, 5, 0, 0}};
+    XrtLocationOwner *owner = NULL;
+    CHECK(xrt_locations_create(sites, 2, &owner) == XRT_LOCATION_OK);
+    if (strcmp(kind, "ok")) prepare_output(kind);
+    XrtExecutionFailure failure = {0};
+    CHECK(xrt_run_embedded(owner, &failure, cleanup_print, &pending) == XRT_EXECUTION_FAILURE);
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED &&
+        failure.detail.value.source_id == 1);
+    xrt_execution_failure_drop(&failure);
+    xrt_locations_release(owner);
+    return 0;
+}
+
 int main(int argc, char **argv) {
     CHECK(argc >= 2);
     const char *mode = argv[1];
+    if (!strncmp(mode, "host-", 5)) {
+        CHECK(argc == 3 && (!strcmp(argv[2], "unwind") || !strcmp(argv[2], "pending")));
+        return embedded_cleanup(mode + 5, !strcmp(argv[2], "pending"));
+    }
     if (!strcmp(mode, "literal-repeat") || !strcmp(mode, "string-repeat")) {
         XrRbcProgram *program = from_source(!strcmp(mode,"string-repeat") ?
             "print(\"A\\0\xc3\xa9\")\nprint(7)\nprint(\"\")\n" : "const n=7\nprint(n)\nprint(99)\n");
@@ -295,8 +343,6 @@ int main(int argc, char **argv) {
         bool literal = !strcmp(kind, "literal-failure");
         bool source_case = literal || !strcmp(kind, "source-failure");
         bool point = !strcmp(kind, "point"), known = strcmp(kind, "unknown") != 0;
-        bool buffered = !strcmp(kind, "flush") || !strcmp(kind, "pipe-flush");
-        bool pipe = !strcmp(kind, "pipe") || !strcmp(kind, "pipe-flush");
         XrRbcProgram *program = source_case ?
             from_source(literal ? "const n=7\nprint(n)\nprint(99)\n" : string_output ?
                 "fn fail()->i64{\nprint(\"A\\0\xc3\xa9\")\nreturn 1}\nprint(fail())\n" :
@@ -304,10 +350,7 @@ int main(int argc, char **argv) {
             from_lir(path, known, point, false, string_output);
         check_print_location(program, source_case ? NULL : path, known, point);
         XrRbcExecution *execution = prepare(program);
-        static char buffer[128];
-        CHECK(setvbuf(stdout, buffer, _IOFBF, sizeof(buffer)) == 0);
-        if (buffered) CHECK(fputs("pending host prefix", stdout) >= 0);
-        if (!pipe) disable_output(buffered);
+        prepare_output(kind);
         if (argc == 2 || strcmp(argv[2], "outcome-first")) xr_rbc_program_destroy(program);
         (void)xr_rbc_execution_run(execution);
     }

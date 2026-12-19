@@ -4,11 +4,11 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xnative_execution.c - Scoped image binding and synchronous output recovery
+ * xnative_execution.c - Scoped execution bindings and fatal exits
  *
  * KEY CONCEPT:
- *   Bindings stay immutable while active. Mutable recovery data belongs to
- *   the caller, so no changed automatic owner is lost to a jump.
+ *   Each execution owns its pending error or cancellation. Fatal exits
+ *   report at the point of failure, including inside an embedding host.
  */
 #include "xnative_execution.h"
 #include "xnative_string_backing.h"
@@ -28,6 +28,7 @@
 #include "base/xconstants.h"
 #include "base/xmalloc.h"
 #include "os/os_proc.h"
+#include "os/os_process_exit.h"
 #include "os/os_thread.h"
 #include "os/os_time.h"
 #include "shared/xerror_codes.h"
@@ -2063,13 +2064,6 @@ XR_FUNC XrtExecutionStatus xrt_run_embedded_host_text(const XrtLocationOwner *lo
     return run_embedded_owned(locations, failure, root, context, strings, hooks);
 }
 
-XR_FUNC XR_NORET void xrt_fatal_output(XrtExec *exec, XrtIoResult failure, XrtOutputOperation operation,
-    uint32_t source_id) {
-    XR_CHECK(exec && failure.failed, "Output failure requires an active execution");
-    execution_fatal(exec, (XrtExecutionFailure){.kind=XRT_FAILURE_OUTPUT,
-        .detail.output=(XrtOutputFailure){failure, operation, source_id}});
-}
-
 static int panic_write(void *context, const void *bytes, size_t length) {
     (void)context;
     return !xrt_io_write(2, bytes, length).failed;
@@ -2278,6 +2272,19 @@ static void fatal_claim(void) {
         for (;;) xr_time_sleep_ms(1000);
 }
 
+/* Output has its own exit code even when cleanup has parked a cancellation.
+ * Never pair it with a pending failure or retry a failed flush. */
+XR_FUNC XR_NORET void xrt_fatal_output(XrtExec *exec, XrtIoResult failure, XrtOutputOperation operation,
+    uint32_t source_id) {
+    const XrtExecutionBinding *binding = exec_binding(exec);
+    XR_CHECK(binding && binding->failure && exec->status == XRT_STATUS_OK && failure.failed,
+        "Output failure requires an active execution");
+    fatal_claim();
+    const XrtOutputFailure output = {failure, operation, source_id};
+    (void)xrt_output_failure_format(&binding->map, output, &(XrValueFormatSink){NULL, panic_write});
+    xr_proc_self_abort(74);
+}
+
 /* A panic ends the process where it happens, including inside a host or a task. */
 static XR_NORET void panic_fatal(XrtExecutionBinding *binding, const XrtExec *exec) {
     fatal_claim();
@@ -2355,11 +2362,6 @@ static bool cleanup_cause_format(const XrtSourceMap *map, XrtExecutionFailureKin
     }
     case XRT_FAILURE_NULL_UNWRAP:
         return xrt_null_unwrap_format(execution_source(map, detail.panic.source_id), sink);
-    case XRT_FAILURE_OUTPUT:
-        if (detail.output.io.broken_pipe)
-            return xr_value_format_text(*sink, "xray: output pipe closed\n") &&
-                cleanup_cause_location(*sink, execution_source(map, detail.output.source_id));
-        return xrt_output_failure_format(map, detail.output, sink);
     case XRT_FAILURE_HOST_CLOCK: return xrt_clock_failure_format(map, detail.clock, sink);
     case XRT_FAILURE_TRY_ASSERT: return xrt_try_assert_format(detail.assertion, sink);
     case XRT_FAILURE_UNCAUGHT_ERROR: return xrt_uncaught_error_format(detail.error, sink);
@@ -2400,9 +2402,6 @@ static XR_NORET void native_failure_exit(const XrtSourceMap *map, XrtExecutionFa
         xrt_temp_failure_report(id && id <= map->count ? &map->locations[id - 1] : NULL);
         _Exit(1);
     }
-    if (failure->kind == XRT_FAILURE_OUTPUT)
-        xrt_output_exit(map, failure->detail.output.io,
-            failure->detail.output.operation, failure->detail.output.source_id);
     if (failure->kind == XRT_FAILURE_HOST_CLOCK) xrt_clock_exit(map, failure->detail.clock);
     if (failure->kind==XRT_FAILURE_UNCAUGHT_ERROR) {
         if (!xrt_uncaught_error_report(failure->detail.error)) {
