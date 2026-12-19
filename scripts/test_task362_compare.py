@@ -2,6 +2,7 @@
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import task362_compare as compare
 import task362_workloads as workloads
@@ -43,6 +44,53 @@ class EvidenceTests(unittest.TestCase):
                 self.assertEqual(compare.side_order(compare.SIDES, i, offset),
                                  compare.side_order(compare.SIDES, i-1, offset)[::-1])
 
+    def test_size_limit_uses_verified_commit(self):
+        original = "e86d3d1646b7aaf283d97953665a1b63f3c74fbc"
+        fast = "d2694072b2f976d27c5b8cdf08a0b708d1911dc7"
+        for commit, bound in ((original, 110), (fast, 100)):
+            for candidate in (bound - 1, bound, bound + 1):
+                with self.subTest(commit=commit, candidate=candidate):
+                    stop = []
+                    limit = compare.check_text_size(commit, 100, candidate, stop)
+                    self.assertEqual(limit, bound)
+                    self.assertEqual(bool(stop), candidate > bound)
+        with self.assertRaises(ValueError):
+            compare.check_text_size(original, 0, 1, [])
+
+    def test_samples_require_complete_pairs(self):
+        rows = [dict(round=i, offset=o, baseline=4, candidate=i + 1)
+                for i in range(compare.ROUNDS) for o in compare.OFFSETS]
+        result = compare.compare_case("touch", rows, compare.SIDES, [])
+        self.assertEqual(result["spreadNs"]["baseline"], dict(mad=0, p95=4, peak=4))
+        self.assertEqual(result["spreadNs"]["candidate"], dict(mad=3, p95=11, peak=11))
+        for bad in [rows[:-1], rows + rows[:1], rows[:-1] + rows[:1],
+                    rows[:-1] + [dict(rows[-1], round=-1)],
+                    [dict(rows[0], round=False)] + rows[1:],
+                    rows[:-1] + [dict(rows[-1], offset=-1)],
+                    rows[:-1] + [dict(rows[-1], candidate=float("inf"))],
+                    rows[:-1] + [dict(rows[-1], baseline=float("nan"))],
+                    rows[:-1] + [dict(round=10, offset=compare.OFFSETS[-1], candidate=4)]]:
+            with self.assertRaises(ValueError):
+                compare.compare_case("touch", bad, compare.SIDES, [])
+        with self.assertRaises(ValueError):
+            compare.compare_case("touch", rows, ["baseline"], [])
+
+    def test_clock_rejects_invalid_process_time(self):
+        class Probe:
+            side = "baseline"
+
+            def run(self, *args, **kwargs):
+                return {"processWallSeconds": self.seconds}
+
+        probe = Probe()
+        scale = workloads.Scale("source", 1, b"")
+        with patch.object(compare, "stream", return_value=b""):
+            for probe.seconds in (0, -1, float("nan"), float("inf")):
+                with self.assertRaisesRegex(ValueError, "invalid elapsed time"):
+                    compare.sample(probe, Path("program"), scale, "call")
+            probe.seconds = 0.25
+            self.assertEqual(compare.sample(probe, Path("program"), scale, "call"), 250_000_000)
+
     def test_stop_conditions(self):
         def issues(name, deltas):
             stop = []
@@ -52,6 +100,8 @@ class EvidenceTests(unittest.TestCase):
             return bool(stop)
         self.assertTrue(issues("fib", [0.01] * 11))
         self.assertFalse(issues("fib", [-0.1, 0.1] * 5 + [0.01]))
+        self.assertFalse(issues("fib", [0.1] * 8 + [-0.1] * 3))
+        self.assertTrue(issues("fib", [0.1] * 9 + [-0.1] * 2))
         self.assertTrue(issues("fibd", [1] * 11))
         self.assertTrue(issues("fibd", [0.01] * 11))
         self.assertFalse(issues("fibd", [-0.1, 0.1] * 5 + [0.01]))
