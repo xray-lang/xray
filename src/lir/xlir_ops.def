@@ -201,8 +201,6 @@ XR_LIR_OP(ARRAY_UNHOLD, "array_unhold", 1)
 XR_LIR_OP(ARRAY_HELD_GET, "array_held_get", 2)
 XR_LIR_OP(ARRAY_HELD_SET, "array_held_set", 3)
 XR_LIR_OP(ARRAY_HELD_PUSH, "array_held_push", 2)
-/* A failure landing retires the view and its owner together. */
-XR_LIR_OP(ARRAY_HELD_DROP, "array_held_drop", 1)
 XR_LIR_OP(ARRAY_HELD_LEN, "array_held_len", 1)
 /* A consumed formal enters its activation through exactly one adopt in the
  * entry block. The result owns the caller's transferred reference unchanged. */
@@ -214,8 +212,10 @@ XR_LIR_OP(PARAMETER_ADOPT, "adopt", 1)
 XR_LIR_OP(STRING_HOLD, "string_hold", 1)
 XR_LIR_OP(STRING_UNHOLD, "string_unhold", 1)
 XR_LIR_OP(STRING_HELD_APPEND, "string_held_append", 2)
-XR_LIR_OP(STRING_HELD_DROP, "string_held_drop", 1)
 XR_LIR_OP(STRING_HELD_LEN, "string_held_len", 1)
+/* A failure landing retires a held view and its owner together.
+ * The operand type determines which view needs to be flushed. */
+XR_LIR_OP(HELD_DROP, "held_drop", 1)
 
 /* GO schedules a closed worker. A successful await of Task<i64> produces
  * the first continuation parameter. Task<void> resumes without a value. */

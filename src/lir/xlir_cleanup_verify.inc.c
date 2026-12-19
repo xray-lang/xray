@@ -106,8 +106,8 @@ static bool lir_task_scope_frontier(const XrLirModule *m, const XrLirFunctionDat
 static bool lir_cleanup_retirement(XrLirOp op) {
     switch (op) {
     case XR_LIR_STRING_DROP: case XR_LIR_STRING_CELL_DROP:
-    case XR_LIR_STRING_HELD_DROP:
-    case XR_LIR_ARRAY_DROP: case XR_LIR_ARRAY_CELL_DROP: case XR_LIR_ARRAY_HELD_DROP:
+    case XR_LIR_HELD_DROP:
+    case XR_LIR_ARRAY_DROP: case XR_LIR_ARRAY_CELL_DROP:
     case XR_LIR_MAP_DROP: case XR_LIR_MAP_CELL_DROP:
     case XR_LIR_SET_DROP: case XR_LIR_SET_CELL_DROP:
     case XR_LIR_VALUE_DROP: case XR_LIR_FUNCTION_SCOPE_LEAVE: case XR_LIR_TASK_RELEASE: case XR_LIR_TASK_UNWIND_RELEASE:

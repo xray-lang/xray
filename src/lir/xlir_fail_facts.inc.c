@@ -150,7 +150,7 @@ static XrLirStatus lir_fail_shape(const XrLirModule *m, const XrLirFunctionData 
     for (uint32_t b = 0; b < f->block_count && !any; ++b)
         for (uint32_t i = 0; i < f->blocks[b].instruction_count && !any; ++i) {
             XrLirOp op = f->blocks[b].instructions[i].view.op;
-            any = op == XR_LIR_ARRAY_HELD_DROP || op == XR_LIR_STRING_HELD_DROP ||
+            any = op == XR_LIR_HELD_DROP ||
                 op == XR_LIR_FAIL_STATUS || op == XR_LIR_FAIL_BR || op == XR_LIR_FAIL_RETURN || op == XR_LIR_FAIL_DOUBLE;
         }
     if (!any) return XR_LIR_OK;
@@ -211,11 +211,11 @@ static XrLirStatus lir_fail_shape(const XrLirModule *m, const XrLirFunctionData 
             /* A failure may arrive through a Cell cleanup pad. In both
              * forms its first formal carries the delivered status, and the
              * retired view must be another formal of that landing. */
-            if (op->op == XR_LIR_ARRAY_HELD_DROP || op->op == XR_LIR_STRING_HELD_DROP) {
+            if (op->op == XR_LIR_HELD_DROP) {
                 const XrLirValueData *owner = &f->values[op->operands[0] - 1];
                 if (!block->parameter_count || !status[block->parameters[0] - 1] ||
                     !owner->parameter || owner->block != b + 1 || f->entry == b + 1) {
-                    result = xr_lir_internal_error(d, op->op == XR_LIR_ARRAY_HELD_DROP ?
+                    result = xr_lir_internal_error(d, owner->type == XR_LIR_ARRAY ?
                         "held Array discard requires a failure edge owner" : "held String discard requires a failure edge owner",
                         function, b + 1, i + 1, &op->source);
                     break;

@@ -213,7 +213,7 @@ static bool lower_fail_landing_from(LowerFunction *f, uint32_t b, XrLirBlock fai
             .operand_count=1};
         good = lower_build(c, xr_lir_block_parameter(c->module, failure, a + 1, &retired));
         if (good && c->module->functions[f->function.id - 1].values[retired.id - 1].held)
-            drop.op = types[a + 1] == XR_LIR_STRING ? XR_LIR_STRING_HELD_DROP : XR_LIR_ARRAY_HELD_DROP;
+            drop.op = XR_LIR_HELD_DROP;
         drop.operands = &retired;
         good = good && lower_build(c, xr_lir_emit_effect(c->module, failure, &drop));
     }

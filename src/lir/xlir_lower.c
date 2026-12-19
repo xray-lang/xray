@@ -7589,8 +7589,8 @@ static bool lower_frame_cells(LowerFunction *f) {
             if ((v->op == XR_LIR_ARRAY_CELL_DROP || v->op == XR_LIR_MAP_CELL_DROP || v->op == XR_LIR_SET_CELL_DROP) &&
                 v->operands[0] != capture_cell) released[v->operands[0] - 1] = 1;
             if (f->retired_values && (v->op == XR_LIR_STRING_HOLD || v->op == XR_LIR_STRING_UNHOLD ||
-                v->op == XR_LIR_STRING_HELD_DROP || v->op == XR_LIR_ARRAY_HOLD || v->op == XR_LIR_ARRAY_UNHOLD ||
-                v->op == XR_LIR_ARRAY_HELD_DROP || v->op == XR_LIR_ARRAY_DROP || v->op == XR_LIR_MAP_DROP ||
+                v->op == XR_LIR_ARRAY_HOLD || v->op == XR_LIR_ARRAY_UNHOLD ||
+                v->op == XR_LIR_HELD_DROP || v->op == XR_LIR_ARRAY_DROP || v->op == XR_LIR_MAP_DROP ||
                 v->op == XR_LIR_SET_DROP || v->op == XR_LIR_STRING_DROP || v->op == XR_LIR_VALUE_DROP ||
                 xr_lir_string_role(f->owner->module, v) == XR_LIR_STRING_OP_APPEND_OWNED))
                 f->retired_values[v->operands[0] - 1] = 1;

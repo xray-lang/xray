@@ -1447,8 +1447,7 @@ static bool lir_call_consumes(const XrLirModule *m, const XrLirInstructionView *
 
 /* Held operations take their held owner as operand zero; hold takes it unheld. */
 static bool lir_held_operation(XrLirOp op) {
-    return (op >= XR_LIR_ARRAY_UNHOLD && op <= XR_LIR_ARRAY_HELD_LEN) ||
-        (op >= XR_LIR_STRING_UNHOLD && op <= XR_LIR_STRING_HELD_LEN);
+    return xr_lir_held_chain_op(op) && op != XR_LIR_ARRAY_HOLD && op != XR_LIR_STRING_HOLD;
 }
 static bool lir_held_write(XrLirOp op) {
     return op == XR_LIR_ARRAY_HELD_SET || op == XR_LIR_ARRAY_HELD_PUSH || op == XR_LIR_STRING_HELD_APPEND;
@@ -1460,7 +1459,6 @@ static bool lir_held_string_instruction(const XrLirFunctionData *f, const XrLirI
     case XR_LIR_STRING_HOLD: return v->type == XR_LIR_STRING && v->bits <= 1; /* 1: the chain appends */
     case XR_LIR_STRING_UNHOLD: return v->type == XR_LIR_STRING;
     case XR_LIR_STRING_HELD_APPEND: return v->type == XR_LIR_UNIT && f->values[v->operands[1] - 1].type == XR_LIR_STRING;
-    case XR_LIR_STRING_HELD_DROP: return v->type == XR_LIR_UNIT;
     case XR_LIR_STRING_HELD_LEN: return v->type == XR_LIR_I64;
     default: return false;
     }
@@ -1475,7 +1473,6 @@ static bool lir_held_instruction(const XrLirFunctionData *f, const XrLirInstruct
     switch (v->op) {
     case XR_LIR_ARRAY_HOLD: return v->type == XR_LIR_ARRAY && v->bits <= 1; /* 1: the chain mutates */
     case XR_LIR_ARRAY_UNHOLD: return v->type == XR_LIR_ARRAY;
-    case XR_LIR_ARRAY_HELD_DROP: return v->type == XR_LIR_UNIT;
     case XR_LIR_ARRAY_HELD_GET: return v->type == element && f->values[v->operands[1] - 1].type == XR_LIR_I64;
     case XR_LIR_ARRAY_HELD_SET:
         return v->type == XR_LIR_UNIT && f->values[v->operands[1] - 1].type == XR_LIR_I64 &&
@@ -1793,6 +1790,13 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, v->edges[e].arguments[a]);
             if (definition && definition->op == XR_LIR_SCOPE_BEGIN) goto invalid;
         }
+    if (v->op == XR_LIR_HELD_DROP) {
+        const XrLirValueData *owner = &f->values[v->operands[0] - 1];
+        if (v->type != XR_LIR_UNIT || v->edge_count ||
+            (owner->type != XR_LIR_STRING &&
+                (owner->type != XR_LIR_ARRAY || !xr_lir_array_holdable(owner->array_element)))) goto invalid;
+        return XR_LIR_OK;
+    }
     if (v->op >= XR_LIR_ARRAY_HOLD && v->op <= XR_LIR_ARRAY_HELD_LEN) {
         if (!lir_held_instruction(f, v)) goto invalid;
         return XR_LIR_OK;
@@ -2935,8 +2939,7 @@ static bool lir_scope_body(const XrLirModule *, const XrLirFunctionData *, uint3
 static bool lir_tracked_task_operation(const XrLirInstructionView *v) {
     switch (v->op) {
     case XR_LIR_GO: case XR_LIR_TASK_TRACK: case XR_LIR_BR: case XR_LIR_CONDBR:
-    case XR_LIR_STRING_HELD_DROP:
-    case XR_LIR_ARRAY_HELD_DROP: case XR_LIR_VALUE_DROP: case XR_LIR_STRING_DROP: case XR_LIR_ARRAY_DROP:
+    case XR_LIR_HELD_DROP: case XR_LIR_VALUE_DROP: case XR_LIR_STRING_DROP: case XR_LIR_ARRAY_DROP:
     case XR_LIR_CONST: case XR_LIR_ARITHMETIC_PANIC:
         return true;
     case XR_LIR_TASK_AWAIT:

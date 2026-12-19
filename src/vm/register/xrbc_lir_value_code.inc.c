@@ -951,13 +951,6 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.index = target;
         break;
     }
-    case XR_LIR_STRING_HELD_DROP:
-        if (c->homes && c->homes->values[access.source].landing) {
-            *handled = true;
-            return true;
-        }
-        access.operation = XR_RBC_VALUE_DROP;
-        break;
     case XR_LIR_STRING_DROP:
         if (c->homes && c->homes->values[access.source].literal_borrow) {
             *handled=true;
@@ -981,12 +974,20 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.index=(uint32_t)i->bits;
         access.window=c->slots[i->result];
         break;
-    case XR_LIR_ARRAY_HELD_DROP:
+    case XR_LIR_HELD_DROP:
     case XR_LIR_ARRAY_UNHOLD:
+        if (i->op == XR_LIR_HELD_DROP && rbc_lir_value_type(c, i->operands[0]) == XR_LIR_STRING) {
+            if (c->homes && c->homes->values[access.source].landing) {
+                *handled = true;
+                return true;
+            }
+            access.operation = XR_RBC_VALUE_DROP;
+            break;
+        }
         /* The view register is named only so admission can end the view. */
         if (c->slots[i->operands[0]] == UINT32_MAX)
             return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"held Array has no view register");
-        access.operation=i->op==XR_LIR_ARRAY_HELD_DROP ? XR_RBC_VALUE_ARRAY_HELD_DROP : XR_RBC_VALUE_ARRAY_UNHOLD;
+        access.operation=i->op==XR_LIR_HELD_DROP ? XR_RBC_VALUE_ARRAY_HELD_DROP : XR_RBC_VALUE_ARRAY_UNHOLD;
         access.window=c->slots[i->operands[0]];
         break;
     case XR_LIR_PRINT: {

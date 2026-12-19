@@ -48,13 +48,18 @@ static inline bool xr_lir_class_array_field_supported(XrLirType element, bool wr
         (!writable && xr_lir_readonly_class_array_element(element));
 }
 
+static inline bool xr_lir_held_chain_op(XrLirOp op) {
+    return (op >= XR_LIR_ARRAY_HOLD && op <= XR_LIR_ARRAY_HELD_LEN) ||
+        (op >= XR_LIR_STRING_HOLD && op <= XR_LIR_STRING_HELD_LEN) || op == XR_LIR_HELD_DROP;
+}
+
 typedef struct XrLirValueData {
     XrLirType type;
     uint32_t block, instruction;
     bool parameter;
     XrLirStateReference state_reference;
     XrLirType array_element;
-    bool held; /* An Array on a held chain: a hold result or a held block parameter. */
+    bool held; /* A hold result or a block parameter carrying a held Array or String. */
 } XrLirValueData;
 typedef struct XrLirInstructionData {
     XrLirInstructionView view;

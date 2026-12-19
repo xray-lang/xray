@@ -993,13 +993,12 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_ARRAY_BORROW: case XR_LIR_ARRAY_REF_READ: case XR_LIR_ARRAY_REF_WRITE:
         case XR_LIR_ARRAY_HOLD: case XR_LIR_ARRAY_UNHOLD: case XR_LIR_ARRAY_HELD_GET:
         case XR_LIR_ARRAY_HELD_SET: case XR_LIR_ARRAY_HELD_PUSH: case XR_LIR_ARRAY_HELD_LEN:
-        case XR_LIR_ARRAY_HELD_DROP:
+        case XR_LIR_HELD_DROP:
         case XR_LIR_MAP_DROP: case XR_LIR_MAP_CELL_DROP:
             break;
         case XR_LIR_PARAMETER_ADOPT:
             if (!xr_lir_consumable_type(v->type)) c_error(c, XR_LIR_C_UNSUPPORTED, "adopted formal has no owner home");
             break;
-        case XR_LIR_STRING_HELD_DROP:
         case XR_LIR_STRING_HOLD: case XR_LIR_STRING_UNHOLD: case XR_LIR_STRING_HELD_APPEND: case XR_LIR_STRING_HELD_LEN:
             break;
         case XR_LIR_HOST_PATH_BOOL:

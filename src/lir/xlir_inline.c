@@ -331,10 +331,10 @@ static void inline_body_free(InlineBody *b) {
 /* Held owner threads are block parameters just like ordinary ones. Their
  * view survives a successful clone and must end inside its failure pad. */
 static XrLirOp inline_thread_release(const XrLirModule *m, const XrLirValueData *value) {
-    if (value->type == XR_LIR_ARRAY) return value->held ? XR_LIR_ARRAY_HELD_DROP : XR_LIR_ARRAY_DROP;
-    if (!value->held) return xr_lir_internal_failure_release(m, value->type);
-    if (value->type == XR_LIR_STRING) return XR_LIR_STRING_HELD_DROP;
-    return XR_LIR_OP_INVALID;
+    if (value->held)
+        return value->type == XR_LIR_ARRAY || value->type == XR_LIR_STRING ? XR_LIR_HELD_DROP : XR_LIR_OP_INVALID;
+    if (value->type == XR_LIR_ARRAY) return XR_LIR_ARRAY_DROP;
+    return xr_lir_internal_failure_release(m, value->type);
 }
 
 /* Owners the caller still holds after a call at ordinal call of its block:
