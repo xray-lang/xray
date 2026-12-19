@@ -1,4 +1,9 @@
 {
+  "cfn_const": {
+    "exit": 0,
+    "stdout": "4\n5\n",
+    "stderr": ""
+  },
   "const_file": {
     "exit": 0,
     "stdout": "true\n4\ntrue\n",

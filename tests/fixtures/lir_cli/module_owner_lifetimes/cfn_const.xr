@@ -1,0 +1,8 @@
+// A C function is its entry alone: a module constant keeps it without an owner.
+fn preserve(callback: CFn<fn(i64) -> i64>) -> CFn<fn(i64) -> i64> { return callback }
+fn next(value: i64) -> i64 { return value + 1 }
+const callback = preserve(next)
+fn use() { print(callback(3)) }
+
+use()
+print(callback(4))

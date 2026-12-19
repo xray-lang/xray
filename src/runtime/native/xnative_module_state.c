@@ -193,10 +193,12 @@ XRAY_API XrtModuleStatus xrt_module_external_owner(const XrtModuleRef *reference
 /* The caller has admitted the complete typed binding, including its immutable
  * backend entry and code lifetime. Storage validation cannot authenticate an
  * opaque foreign entry or infer signature identity from a plan address. */
-XR_UNUSED static bool module_function_valid(const void *value) {
+XR_UNUSED static bool module_function_valid(const XrtValuePlanSpec *spec, const void *value) {
     XrtFunction function;
     memcpy(&function, value, sizeof(function));
-    if (!function.entry || !function.owner) return false;
+    if (!function.entry) return false;
+    /* A C function is its entry alone and owns no environment. */
+    if (!function.owner) return spec->signature.flags & XRT_VALUE_C_ABI;
     XrtEnvironmentBorrow environment = {0};
     if (xrt_environment_borrow_owned(function.owner, &environment) != XRT_MANAGED_OK) return false;
     XrtValuePlanSpec shape, signature;
@@ -246,7 +248,7 @@ XR_UNUSED static bool module_leaf_valid(const XrtValuePlanSpec *spec, const XrtV
     if (xrt_value_kind_is_channel_endpoint(spec->kind))
         return xrt_channel_endpoint_matches(module_owner_at(value), spec->kind);
     if (spec->kind == XRT_VALUE_CLASS) return xrt_class_backing_assignable(module_owner_at(value), plan);
-    if (spec->kind == XRT_VALUE_FUNCTION) return module_function_valid(value);
+    if (spec->kind == XRT_VALUE_FUNCTION) return module_function_valid(spec, value);
     return true;
 }
 XR_UNUSED static bool module_local_senders_valid(const XrtModuleState *state, const ModuleType *type,
