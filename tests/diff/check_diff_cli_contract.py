@@ -8,10 +8,9 @@ backends -- and because a refusal is not a divergence, the full lane still exits
 green. That is how the whole corpus went unmeasured while the CLI changed under
 it.
 
-This check is deliberately small (three programs, one runner, a few seconds) and
-end to end: it runs the real runner against the real binary over cases that must
-be comparable. A refusal here is a hard failure, and the console names the
-command that was refused.
+Four programs exercise the real runner and binary. Both backends must run
+each one, including the program that exits with code 200. A separate probe
+injects a build refusal to verify that no program exit is recorded.
 
 Usage: check_diff_cli_contract.py <xray-binary>
 """
