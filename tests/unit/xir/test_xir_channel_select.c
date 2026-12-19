@@ -4,6 +4,7 @@
  * Licensed under the MIT License
  */
 #include "base/xresource_limits.h"
+#include "../../native_runtime/proven_rejection.h"
 #include "../../native_runtime/slot_support.h"
 #include "xir/xxir_channel_select_arm.h"
 #include "xir/xxir_generic.h"
@@ -80,10 +81,14 @@ static void mixed_select(Fixture *f, uint32_t pick) {
     CHECK(winner.choice == XRT_CHANNEL_SELECTED && winner.arm == pick && winner.result == XRT_CHANNEL_VALUE);
     integer = 0; text = NULL;
     if (pick) {
+        REJECT_PROVEN("the received value is taken once with its element plan",
+            xrt_channel_select_take(selection, f->integer, &integer));
         OK(xrt_channel_select_take(selection, f->string, &text));
         OK(xrt_channel_try_recv(integers.receiver, f->integer, &integer, &result));
         xrt_managed_drop(integers.receiver);
     } else {
+        REJECT_PROVEN("the received value is taken once with its element plan",
+            xrt_channel_select_take(selection, f->string, &text));
         OK(xrt_channel_select_take(selection, f->integer, &integer));
         OK(xrt_channel_try_recv(strings.receiver, f->string, &text, &result));
         xrt_managed_drop(strings.receiver);
@@ -97,12 +102,25 @@ static void mixed_select(Fixture *f, uint32_t pick) {
     xrt_managed_drop(text);
 }
 
-int main(void) {
-    endpoint_types();
+static void exercise_mixed_select(void) {
     Fixture f = {0};
     XrtBillingStats initial = fixture_init(&f);
+    CHECK(f.integer && f.string && f.integer != f.string);
     mixed_select(&f, 0);
     mixed_select(&f, 1);
     fixture_drop(&f, initial);
+}
+
+int main(int argc, char **argv) {
+#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
+    if (argc == 2 && rejection_probe(argv[1])) {
+        exercise_mixed_select();
+        return 1;
+    }
+#endif
+    (void)argv;
+    CHECK(argc == 1);
+    endpoint_types();
+    exercise_mixed_select();
     return 0;
 }
