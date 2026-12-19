@@ -416,12 +416,6 @@ fn hash3(src: Slice<u8>, pos: i64) -> i64 {
         ^ (src[pos + 2] as i64)) & HASH_MASK
 }
 
-fn insertHash(src: Slice<u8>, pos: i64, head: ref Array<i64>, prev: ref Array<i64>) {
-    var bucket = hash3(src, pos)
-    prev[pos] = head[bucket]
-    head[bucket] = pos
-}
-
 // The longest match for the bytes at pos, returned as one i64: the length in
 // the high half and the distance in the low half. A distance never reaches
 // 65536, so the two never collide, and packing keeps this loop allocation-free.
@@ -529,18 +523,22 @@ fn deflateFixed(src: Slice<u8>, level: i64) -> Array<u8> {
             }
         }
 
+        var end = pos + 1
         if (matchLength >= MIN_MATCH) {
             emitMatch(w, matchLength, matchDistance, litCodes, litLengths, distCodes,
                       distLengths)
-            // Every position the match covered still has to enter the chain, or
-            // later matches would never see it.
-            for (var k = 0; k < matchLength; k++) {
-                if (pos + k + MIN_MATCH <= total) { insertHash(src, pos + k, ref head, ref prev) }
-            }
-            pos = pos + matchLength
+            end = pos + matchLength
         } else {
             emitLiteral(w, src[pos] as i64, litCodes, litLengths)
-            if (pos + MIN_MATCH <= total) { insertHash(src, pos, ref head, ref prev) }
+        }
+        // Every position just coded enters its chain, including the ones inside
+        // a match, or later matches would never see them.
+        while (pos < end) {
+            if (pos + MIN_MATCH <= total) {
+                var bucket = hash3(src, pos)
+                prev[pos] = head[bucket]
+                head[bucket] = pos
+            }
             pos++
         }
     }
