@@ -18,6 +18,7 @@ import xml.etree.ElementTree as ET
 from current_gate_inventory import gate_shard, gate_tests
 
 ROOT = Path(__file__).resolve().parents[1]
+FAILURE_LINES = 120
 
 
 def host_gates():
@@ -29,6 +30,20 @@ def host_gates():
 def require(condition: bool, message: str) -> None:
     if not condition:
         raise RuntimeError(message)
+
+
+def report_failures(junit: Path) -> None:
+    """Print each failing gate with the end of its output into the job log."""
+    if not junit.is_file():
+        return
+    for case in ET.parse(junit).getroot().iter("testcase"):
+        if case.find("failure") is None and case.find("error") is None:
+            continue
+        lines = (case.findtext("system-out") or "").splitlines()
+        print(f"Failed gate: {case.attrib['name']}"
+              f" ({float(case.attrib.get('time', 0)):.2f} s)", flush=True)
+        for line in lines[-FAILURE_LINES:]:
+            print("  " + line.encode("ascii", "backslashreplace").decode("ascii"), flush=True)
 
 
 def main() -> None:
@@ -85,9 +100,13 @@ def main() -> None:
 
     pattern = "^(" + "|".join(map(re.escape, required)) + ")$"
     junit = args.evidence / "current.xml"
-    run("current-tests", ["ctest", "--test-dir", args.build, "--output-on-failure",
-                          "--no-tests=error", "-j", "2", "-R", pattern,
-                          "--output-junit", junit])
+    try:
+        run("current-tests", ["ctest", "--test-dir", args.build, "--output-on-failure",
+                              "--no-tests=error", "-j", "2", "-R", pattern,
+                              "--output-junit", junit])
+    except RuntimeError:
+        report_failures(junit)
+        raise
     result = ET.parse(junit).getroot()
     cases = list(result.iter("testcase"))
     require(sorted(case.attrib["name"] for case in cases) == sorted(required),
