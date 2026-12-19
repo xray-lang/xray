@@ -131,8 +131,7 @@ static bool lower_array_cells_inventory(LowerFunction *f) {
          * the last active registration for the same Cell has run. */
         for (uint32_t frontier = f->source->blocks[b].frontier; f->cleanup_refs && frontier;) {
             uint32_t parent = 0;
-            if (xr_xir_cleanup_frontier(f->source, frontier, &parent) != XR_XIR_OK)
-                return lower_unsupported(c, "invalid registered Cell frontier");
+            if (!lower_cleanup_parent(f, frontier, &parent)) return false;
             const XrXirInstruction *registration = &f->source->instructions[frontier - 1];
             const XrLirValue *refs = f->cleanup_refs[frontier - 1];
             for (uint32_t a = 0; refs && a < registration->args[1]; ++a) {

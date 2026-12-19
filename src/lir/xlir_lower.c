@@ -2357,8 +2357,7 @@ static bool lower_unwind_cleanups(LowerFunction *f, XrLirBlock block, uint32_t f
     if (!lower_build(c, xr_lir_emit_effect(c->module, block, &begin))) return false;
     while (frontier != target) {
         uint32_t parent = 0;
-        if (xr_xir_cleanup_frontier(f->source, frontier, &parent) != XR_XIR_OK)
-            return lower_unsupported(c, "invalid cleanup frontier on a failure landing");
+        if (!lower_cleanup_parent(f, frontier, &parent)) return false;
         const XrXirInstruction *registration = &f->source->instructions[frontier - 1];
         /* A for-in registration already owns its iterator or borrows the
          * caller's formal. The ordinary cleanup closes and retires it. */
