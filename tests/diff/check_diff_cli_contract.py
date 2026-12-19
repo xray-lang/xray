@@ -34,6 +34,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 CASES = {
     "contract/zero.xr": '// death: E0420\nprint("before")\nvar z = 0\nprint(1 / z)\n',
     "contract/hello.xr": 'print("hello")\n',
+    "contract/exit_code.xr": 'import os\nprint("BUILDFAIL")\nos.exit(200)\n',
     "contract/arith.xr": (
         "fn sum(n: i64) -> i64 {\n"
         "    var total = 0\n"
@@ -100,7 +101,16 @@ def check_death_contract(root: Path, xray: Path) -> None:
     ordinary = root / "contract/hello.xr"
     ordinary.with_suffix(".xr.expected").write_bytes(b"hello\n")
     built = diff.BackendResult(0, b"hello\n", b"")
-    refused = diff.BackendResult(200, b"BUILDFAIL\n", b"", b"refused")
+    with patch.object(diff, "build_case_binary", return_value=(None, b"refused")):
+        refused = diff.run_backend(config, "aot", ordinary, [], b"")
+    if refused != diff.BackendResult(None, b"", b"", b"refused"):
+        raise AssertionError(f"build refusal lost its diagnostic or created a process result: {refused}")
+    # A program owns its exit status and output, even if both resemble a build failure.
+    exited = diff.BackendResult(200, b"BUILDFAIL\n", b"")
+    for backend in ("vm", "aot"):
+        result = diff.run_backend(config, backend, root / "contract/exit_code.xr", [], b"")
+        if (result.rc, result.stdout, result.stderr, result.error) != (exited.rc, exited.stdout, exited.stderr, ""):
+            raise AssertionError(f"{backend} exit was not preserved: {result}")
     with patch.object(config, "required_cases", frozenset({diff.rel_path(ordinary)})):
         for pair in ((built, refused), (refused, built), (refused, refused)):
             with patch.object(diff, "run_backend", side_effect=pair):
@@ -108,7 +118,8 @@ def check_death_contract(root: Path, xray: Path) -> None:
                     raise AssertionError("required ordinary case did not build")
         # The coverage list excuses a refusal by name, never a wrong result.
         with patch.object(config, "listed_refusals", frozenset({diff.rel_path(ordinary)})):
-            for pair, status in (((built, refused), "refused"), ((refused, refused), "refused"), ((built, built), "pass"),
+            for pair, status in (((built, refused), "refused"), ((refused, refused), "refused"),
+                                 ((built, exited), "fail"), ((exited, exited), "fail"), ((built, built), "pass"),
                                  ((built, diff.BackendResult(0, b"other\n", b"")), "fail")):
                 with patch.object(diff, "run_backend", side_effect=pair):
                     if diff.run_case(config, 0, ordinary).status != status:
@@ -175,9 +186,9 @@ def main(argv: list[str]) -> int:
         print(output)
         print("FAIL: the runner passed an option the CLI rejected")
         return 1
-    if "3 passed, 0 failed, 0 refused, 0 skipped" not in output or "PASS (death)" not in output:
+    if "4 passed, 0 failed, 0 refused, 0 skipped" not in output or "PASS (death)" not in output:
         print(output)
-        print("FAIL: expected all three contract cases to be compared")
+        print("FAIL: expected all four contract cases to be compared")
         return 1
     print("backend-diff contract: ordinary and death cases compare on VM and native: PASS")
     return 0
