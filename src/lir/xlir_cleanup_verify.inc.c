@@ -601,7 +601,8 @@ static bool lir_cleanup_capture_some(const XrLirModule *m, const XrLirFunctionDa
 }
 
 /* After the final cleanup, a return can acquire its result owner or
- * widen the replaced error. Neither operation may feed another use. */
+ * widen the replaced error. Neither operation may feed another use. Owners
+ * the cleanup left behind, such as a closed iterator, may retire first. */
 static bool lir_cleanup_prepare_return(const XrLirBlockData *block, uint32_t i) {
     if (!i || i + 1 >= block->instruction_count) return false;
     const XrLirInstructionView *before = &block->instructions[i - 1].view;
@@ -617,7 +618,9 @@ static bool lir_cleanup_prepare_return(const XrLirBlockData *block, uint32_t i) 
         return save->op == XR_LIR_REPLACED_ERROR_ENTER && save->operand_count == 1 &&
             save->operands[0] == hold->operands[0];
     }
-    return before->op == XR_LIR_CALL && ret->op == XR_LIR_RET &&
+    uint32_t last = i - 1;
+    while (last && lir_cleanup_retirement(block->instructions[last].view.op)) --last;
+    return block->instructions[last].view.op == XR_LIR_CALL && ret->op == XR_LIR_RET &&
         (hold->op == XR_LIR_STRING_RETAIN || hold->op == XR_LIR_ARRAY_RETAIN);
 }
 /* A failure landing runs its cleanups between UNWIND_BEGIN and UNWIND_END,
