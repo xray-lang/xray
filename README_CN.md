@@ -31,7 +31,7 @@ Xray 面向脚本、服务和命令行程序，适合需要静态类型、语言
 - **静态类型**：支持类型推断、可空类型（`T?`）、Union、泛型、Tuple、名义 struct 和控制流类型收窄，不提供通用 `any` 类型。
 - **显式并发**：`go`、`await`、`Channel<T>`、`select`、`scope` 和所有权感知的跨边界传递规则都是语言组成部分。
 - **语言级数据建模**：支持 `class`、`struct`、`interface`、代数数据类型风格的 `enum`、模式匹配、集合字面量和模块。
-- **结构化错误处理**：类型化 enum 错误通过值返回 `throw` / `try` / `catch` 通道传播；运行时故障使用 `PanicInfo`；`defer` 用于确定性清理。
+- **结构化错误处理**：类型化 enum 错误通过值返回 `throw` / `try` / `catch` 通道传播；运行时故障是致命 panic，报告错误码后结束进程；`defer` 用于确定性清理。
 - **两种执行路径**：脚本在字节码 VM 上运行；`xray build --native` 将 Xi IR 降低为 C，再调用 host、Clang 或 Zig C 工具链。
 - **集成开发工具**：仓库提供格式化器、测试运行器、REPL、字节码编译器、LSP 服务、DAP 适配器、MCP 服务和 AOT 工具链诊断。
 - **C 嵌入 API**：[`include/xray_vm.h`](include/xray_vm.h) 提供宿主应用使用的 VM 接口。
@@ -175,7 +175,7 @@ Xray 不使用任何形式的垃圾回收——既没有并发 tracing GC，也�
 
 Prelude 提供以下无需显式导入的类型：
 
-`Array`、`Atomic`、`BigInt`、`Channel`、`Map`、`NetConn`、`NetListener`、`OsBarrier`、`OsCondvar`、`OsMutex`、`OsOnce`、`OsRwLock`、`PanicInfo`、`Path`、`Range`、`Regex`、`Set`、`Thread`，以及 JSON 边界类型 `JSON.Value` / `JSON.Object`。`JSON` 是 prelude 命名空间，不是值类型，也不需要导入。
+`Array`、`Atomic`、`BigInt`、`Channel`、`Map`、`NetConn`、`NetListener`、`OsBarrier`、`OsCondvar`、`OsMutex`、`OsOnce`、`OsRwLock`、`Path`、`Range`、`Regex`、`Set`、`Thread`，以及 JSON 边界类型 `JSON.Value` / `JSON.Object`。`JSON` 是 prelude 命名空间，不是值类型，也不需要导入。
 
 由模块导出的类型需要显式导入。例如，`DateTime` 来自 `datetime`，`Mutex` 等协程同步原语来自 `sync`，用于 CPU 并行的 `Plan` 来自 `parallel`。
 

@@ -29,7 +29,7 @@ Xray is designed for scripts, services, and command-line programs that benefit f
 - **Static typing** — type inference, nullable types (`T?`), unions, generics, tuples, nominal structs, and control-flow narrowing, without a universal `any` type.
 - **Explicit concurrency** — `go`, `await`, `Channel<T>`, `select`, `scope`, and ownership-aware transfer rules are part of the language.
 - **Language-level data modeling** — `class`, `struct`, `interface`, algebraic `enum`, pattern matching, collection literals, and modules.
-- **Structured error handling** — typed enum errors use the value-return `throw` / `try` / `catch` channel; runtime faults use `PanicInfo`; `defer` provides deterministic cleanup.
+- **Structured error handling** — typed enum errors use the value-return `throw` / `try` / `catch` channel; runtime faults are fatal panics that report their code and end the process; `defer` provides deterministic cleanup.
 - **Two execution paths** — scripts run on the bytecode VM, while `xray build --native` lowers Xi IR to C and invokes a host, Clang, or Zig C toolchain.
 - **Integrated tooling** — formatter, test runner, REPL, bytecode compiler, LSP server, DAP adapter, MCP server, and AOT toolchain diagnostics ship in the repository.
 - **C embedding API** — [`include/xray_vm.h`](include/xray_vm.h) exposes the VM API for host applications.
@@ -186,7 +186,7 @@ Importable standard-library modules include:
 
 The prelude makes these types available without an explicit import:
 
-`Array`, `Atomic`, `BigInt`, `Channel`, `Map`, `NetConn`, `NetListener`, `OsBarrier`, `OsCondvar`, `OsMutex`, `OsOnce`, `OsRwLock`, `PanicInfo`, `Path`, `Range`, `Regex`, `Set`, `Thread`, and the JSON boundary types `JSON.Value` / `JSON.Object`. `JSON` is a prelude namespace rather than a value type and needs no import.
+`Array`, `Atomic`, `BigInt`, `Channel`, `Map`, `NetConn`, `NetListener`, `OsBarrier`, `OsCondvar`, `OsMutex`, `OsOnce`, `OsRwLock`, `Path`, `Range`, `Regex`, `Set`, `Thread`, and the JSON boundary types `JSON.Value` / `JSON.Object`. `JSON` is a prelude namespace rather than a value type and needs no import.
 
 Module-owned types are imported explicitly. For example, `DateTime` comes from `datetime`, synchronization primitives such as `Mutex` come from `sync`, and CPU-parallel `Plan` comes from `parallel`.
 
