@@ -80,6 +80,7 @@ typedef struct XrtExecutionBinding {
 
 static XR_THREAD_LOCAL XrtExecutionBinding *current_execution;
 XR_DATADEF XR_THREAD_LOCAL XrtScheduler *xrt_bound_tasks;
+static XR_THREAD_LOCAL XrtExec *bound_exec;
 
 XRAY_API void xrt_standalone_guard_result(XrtManagedHeader **empty) {
     const XrtExecutionBinding *binding = current_execution;
@@ -117,9 +118,11 @@ XR_FUNC bool xrt_execution_root_driver(const XrtScheduler *tasks) {
     return current_execution && current_execution->tasks == tasks && current_execution->root_driver;
 }
 
-/* The scheduler of the bound execution is mirrored for direct reads. */
+/* The scheduler and context of the bound execution are mirrored for direct
+ * reads. */
 static void bind_execution(XrtExecutionBinding *binding) {
     current_execution = binding;
+    bound_exec = binding ? &binding->exec : NULL;
     xrt_bound_tasks = binding ? binding->tasks : NULL;
 }
 
@@ -305,15 +308,17 @@ XR_FUNC void xrt_execution_loop(XrtSynchronousRoot body, XrtExecutionCaught caug
 }
 
 XRAY_API XrtExec *xrt_exec_current(void) {
-    return current_execution ? &current_execution->exec : NULL;
+    return bound_exec;
 }
+XR_FUNC XrtExec **xrt_exec_slot(void) { return &bound_exec; }
 
 /* Never bound and without a failure record, so publishing into it fails its
  * check. Generated code reads its status, and a business error sets and
  * clears it, so each thread has its own. */
 static XR_THREAD_LOCAL XrtExecutionBinding unbound_execution;
 XRAY_API XrtExec *xrt_exec_boundary(void) {
-    return current_execution ? &current_execution->exec : &unbound_execution.exec;
+    XrtExec *exec = bound_exec;
+    return exec ? exec : &unbound_execution.exec;
 }
 
 /* The context a caller holds is the first member of its binding. */

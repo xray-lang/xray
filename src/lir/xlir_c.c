@@ -1753,7 +1753,8 @@ static void c_signature(LirC *c, bool definition) {
         if (state) c_format(c, ", XrtModuleState *p%u", count);
         c_text(c, definition ? ") {\n" : ");\n");
         if (definition) {
-            c_text(c, "    (void)saved; (void)dependency;\n");
+            c_text(c, "    (void)saved; (void)dependency;\n"
+                "    XrtExec *const xrl_exec = xrt_exec_current(); (void)xrl_exec;\n");
             for (uint32_t p = 0; p < count; ++p) {
                 if (typed) {
                     const char *type = c_type(c,c->view.parameter_types[p]);
@@ -2148,9 +2149,10 @@ static void c_conditional(LirC *c, const XrLirInstructionView *v) {
     c_text(c, arithmetic ? "    } }\n" : "    }\n");
 }
 
+/* Every activation a step enters ends before the step goes on, so one read of
+ * the context serves the whole body. */
 static const char *c_exec(LirC *c) {
-    (void)c;
-    return "xrt_exec_current()";
+    return c_task_step(c, c->function.id) && !c_compact_task(c, c->function.id) ? "xrl_exec" : "xrt_exec_current()";
 }
 /* The status value of the cancellation edge after this instruction, or 0. */
 static uint32_t c_failure_status(const LirC *c) {
@@ -3908,7 +3910,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_FAIL_STATUS:
             /* An Invoke's declared error lives in its output slot. A nonzero
              * execution status on this edge denotes cancellation. */
-            c_format(c, "    v%" PRIu32 " = xrt_exec_current()->status;\n", v->result);
+            c_format(c, "    v%" PRIu32 " = %s->status;\n", v->result, c_exec(c));
             break;
         case XR_LIR_FAIL_BR:
             c_failure_branch(c, v);

@@ -197,6 +197,9 @@ XR_FUNC XrtManagedStatus xrt_execution_failure_thaw(XrtExecutionFailure *);
 /* Move the context's pending failure into empty and clear its status, for a
  * receiver that replaces or handles it. */
 XR_FUNC void xrt_exec_take(XrtExec *, XrtExecutionFailure *empty);
+/* Where this thread keeps its bound context, for a driver that reads it once
+ * per step. The slot holds NULL outside an activation. */
+XR_FUNC XrtExec **xrt_exec_slot(void);
 /* Move an owned failure, such as a child task's, into the context's record. */
 XR_FUNC XrtStatus xrt_fail_rethrow_take(XrtExec *, XrtExecutionFailure *owned);
 /* A completed batch transfers any worker failure to the submitting

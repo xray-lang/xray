@@ -1617,6 +1617,18 @@ static XR_AINLINE XrtManagedRoot **dispatch_bind_frames(XrtTaskDispatch *dispatc
     *dispatch->frame_slot = frames;
     return previous;
 }
+static XR_AINLINE XrtExec *dispatch_exec(XrtTaskDispatch *dispatch) {
+    if (XR_UNLIKELY(!dispatch->exec_slot)) dispatch->exec_slot = xrt_exec_slot();
+    XrtExec *exec = *dispatch->exec_slot;
+    return XR_LIKELY(exec) ? exec : xrt_exec_boundary();
+}
+/* A step that waits keeps the cleanup it runs; one that finishes drops the
+ * errors that cleanup replaced. */
+static XR_NOINLINE void step_settle_cleanup(XrtTask *t, XrtExec *exec, bool waits) {
+    if (waits) task_cleanup_park(t, exec);
+    else xrt_replaced_errors_drop(exec, NULL);
+    XR_CHECK(!exec->unwinding, "a task step finishes or parks every active unwind");
+}
 /* A continuation borrowing its dependency's failure takes its own copy. */
 static XR_NOINLINE void step_keep_failure(XrtScheduler *s, XrtTask *t, XrtTaskResult *result) {
     XrtTaskCold *cold=NULL;
@@ -1638,7 +1650,7 @@ static bool run_one(XrtScheduler *s, XrtTask *t) {
     dispatch->task = t;
     t->budget = XRT_TASK_BUDGET;
     /* A step borrows the dispatch context until it returns or transfers a failure. */
-    XrtExec *exec = xrt_exec_boundary();
+    XrtExec *exec = dispatch_exec(dispatch);
     struct XrtReplacedError *const outer_replaced = exec->replaced;
     struct XrtUnwind *const outer_unwinding = exec->unwinding;
     exec->replaced = NULL;
@@ -1655,11 +1667,7 @@ static bool run_one(XrtScheduler *s, XrtTask *t) {
     XR_CHECK(!xrt_sched_lock_depth(s), "a step starts outside every scheduler operation");
     XrtTaskStep next=invoke(t);
     if (XR_UNLIKELY(exec->status != XRT_STATUS_OK)) return true;
-    if (XR_UNLIKELY(exec->replaced || exec->unwinding)) {
-        if (next.wait_for) task_cleanup_park(t, exec);
-        else xrt_replaced_errors_drop(exec, NULL);
-    }
-    XR_CHECK(!exec->unwinding, "a task step finishes or parks every active unwind");
+    if (XR_UNLIKELY(exec->replaced || exec->unwinding)) step_settle_cleanup(t, exec, next.wait_for != NULL);
     exec->replaced = outer_replaced;
     exec->unwinding = outer_unwinding;
     if (t->own_frame_root) XR_CHECK(dispatch_bind_frames(dispatch, dispatch->idle_frames) == &t->frame_root,

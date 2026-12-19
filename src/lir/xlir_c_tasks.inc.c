@@ -82,11 +82,11 @@ static void c_root_driven(LirC *c, const char *indent) {
     if (status) {
         XR_CHECK(!c->driven_failure || c->driven_failure == status, "one failure edge per call");
         c->driven_failure = status;
-        c_format(c, "%sif (xrt_exec_current()->status != XRT_STATUS_OK) goto xrl_driven_failure%" PRIu32 ";\n",
-            indent, status);
+        c_format(c, "%sif (%s->status != XRT_STATUS_OK) goto xrl_driven_failure%" PRIu32 ";\n",
+            indent, c_exec(c), status);
         return;
     }
-    c_format(c, "%sif (xrt_exec_current()->status != XRT_STATUS_OK) {\n", indent);
+    c_format(c, "%sif (%s->status != XRT_STATUS_OK) {\n", indent, c_exec(c));
     c_leave_pending(c, "        ");
     c_format(c, "%s}\n", indent);
 }
@@ -2078,14 +2078,28 @@ static uint32_t c_task_handle_captures(LirC *c) {
     return tasks;
 }
 
+/* From its second wait on, the frame holds every capture already and only the
+ * managed frame moves. Longer lists leave the comparison to the runtime. */
+#define PARK_HELD_LIMIT 4u
+static void c_task_park_held(LirC *c, uint32_t captures, uint32_t tasks, bool managed) {
+    const char *join = "";
+    for (uint32_t i = 0; i < captures; ++i, join = " && ")
+        c_format(c, "%scaptures[%u].previous == captures[%u].next", join, i, i);
+    for (uint32_t i = 0; i < tasks; ++i, join = " && ") c_format(c, "%stasks[%u].held", join, i);
+    c_format(c, " ? %s :\n            ", managed ?
+        "(xrl_frame ? xrt_managed_frame_park(xrl_root, xrl_frame, &frame->owned) : XRT_MANAGED_OK)" : "XRT_MANAGED_OK");
+}
+
 /* Acquire borrowed owners before transferring a single owned field. A failed
  * park keeps all active homes and the previously published caller intact. */
 static bool c_task_capture_status(LirC *c, bool managed, const char *status) {
     uint32_t captures = c_task_frame_captures(c, NET_CAPTURE_NONE);
     uint32_t tasks = c_task_handle_captures(c);
     if (captures || tasks) {
-        c_format(c, "        %s = xrt_native_task_park_captures(%s, &(XrtTaskFrameCaptures){%s, %u, %s, %u});\n",
-            status, managed ? "xrl_frame ? xrl_root : NULL, xrl_frame, xrl_frame ? &frame->owned : NULL" : "NULL, NULL, NULL",
+        c_format(c, "        %s = ", status);
+        if (captures + tasks <= PARK_HELD_LIMIT) c_task_park_held(c, captures, tasks, managed);
+        c_format(c, "xrt_native_task_park_captures(%s, &(XrtTaskFrameCaptures){%s, %u, %s, %u});\n",
+            managed ? "xrl_frame ? xrl_root : NULL, xrl_frame, xrl_frame ? &frame->owned : NULL" : "NULL, NULL, NULL",
             captures ? "captures" : "NULL", captures, tasks ? "tasks" : "NULL", tasks);
     } else if (managed) {
         c_format(c, "        %s = xrl_frame ? xrt_managed_frame_park(xrl_root, xrl_frame, &frame->owned) : XRT_MANAGED_OK;\n", status);
@@ -2618,7 +2632,7 @@ static void c_channel_wait_instruction(LirC *c, const XrLirInstructionView *v, u
     if (timed) { c_text(c, ", "); c_value(c, v->operands[v->operand_count - 1]); }
     c_format(c, ", &pending, %" PRIu32 ");\n", site);
     if (!failure) {
-        c_text(c, "      if (xrt_exec_current()->status != XRT_STATUS_OK) {\n");
+        c_format(c, "      if (%s->status != XRT_STATUS_OK) {\n", c_exec(c));
         c_leave_pending(c, "        ");
         c_text(c, "      }\n");
     }
@@ -2630,7 +2644,7 @@ static void c_channel_wait_instruction(LirC *c, const XrLirInstructionView *v, u
     if (checked && c->task_parks_frame && !owned) {
         c_channel_restore_frame(c, site);
         if (!failure) {
-            c_text(c, "      if (xrt_exec_current()->status != XRT_STATUS_OK) {\n");
+            c_format(c, "      if (%s->status != XRT_STATUS_OK) {\n", c_exec(c));
             c_leave_pending(c, "        ");
             c_text(c, "      }\n");
         }
@@ -2639,7 +2653,7 @@ static void c_channel_wait_instruction(LirC *c, const XrLirInstructionView *v, u
         c_format(c, "      answer = xrt_native_channel_%s_%sfinish_status(&frame->wait, %" PRIu32 ");\n",
             family, timed ? "timed_" : "", site);
         if (!failure) {
-            c_text(c, "      if (xrt_exec_current()->status != XRT_STATUS_OK) {\n");
+            c_format(c, "      if (%s->status != XRT_STATUS_OK) {\n", c_exec(c));
             c_leave_pending(c, "        ");
             c_text(c, "      }\n");
         }

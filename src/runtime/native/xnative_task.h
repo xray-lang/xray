@@ -41,6 +41,8 @@ typedef struct XrtTaskDispatch {
     struct XrtManagedRoot **idle_frames;
     /* This thread's frame-chain binding, found at the first task step. */
     struct XrtManagedRoot ***frame_slot;
+    /* This thread's bound failure context, found at the first task step. */
+    struct XrtExec **exec_slot;
 } XrtTaskDispatch;
 XR_DATA XR_THREAD_LOCAL XrtTaskDispatch *xrt_task_dispatch;
 static inline XrtTaskDispatch *xrt_task_dispatch_for(const XrtScheduler *s) {
