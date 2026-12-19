@@ -128,7 +128,7 @@ Total:  2
             with tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 gate.table(root, report)
-                self.assertIn(f"suite\tfixture\t{status}\t{status}\tred", (root / "by-name.tsv").read_text())
+                self.assertIn(f"suite\tfixture\t{status}\t{status}\tred", (root / "by-name.tsv").read_text(encoding="utf-8"))
 
     def test_trusted_rejection(self):
         def compare(status, program, successful=True):

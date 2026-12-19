@@ -40,7 +40,9 @@ class Workspace:
 
     def __enter__(self) -> "Workspace":
         base = tempfile.mkdtemp(prefix=f"{self._label}.")
-        self._root = Path(base)
+        # Diagnostics name the resolved source path, and macOS keeps its
+        # temporary directory behind a symbolic link.
+        self._root = Path(base).resolve()
         return self
 
     def __exit__(self, exc_type, exc, tb) -> bool:

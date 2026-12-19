@@ -16,7 +16,7 @@ def main(binary):
     first = source.count('\n') + 1
     environment = dict(os.environ, NO_COLOR='1', XRAY_STDLIB_PATH=str(ROOT / 'stdlib'))
     with tempfile.TemporaryDirectory(prefix='xray-growth-') as directory:
-        path = Path(directory) / 'growth.xr'
+        path = Path(directory).resolve() / 'growth.xr'
 
         def check(program, trace, expected):
             path.write_bytes((source + program).encode())

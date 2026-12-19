@@ -76,7 +76,7 @@ def main():
     binary = args.binary.resolve()
     environment = dict(os.environ, NO_COLOR='1', XRAY_BACKTRACE='0', XRAY_STDLIB_PATH=str(ROOT / 'stdlib'))
     with tempfile.TemporaryDirectory(prefix='xray-task-result-') as temporary:
-        directory = Path(temporary)
+        directory = Path(temporary).resolve()
 
         def run(*command):
             with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:

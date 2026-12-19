@@ -274,7 +274,7 @@ def pad_object(product: Product, offset: int) -> Path:
 
 
 def layout_address(map_path: Path, system: str) -> dict:
-    text = map_path.read_text(encoding="utf-8", errors="replace")
+    text = map_path.read_bytes().decode("utf-8", "replace")
     if system == "Windows":
         matches = re.findall(r"^\s*\w+:\w+\s+(main|xray_lir_entry|task362_pad)\s+(\w+)", text, re.M)
     else:
@@ -521,10 +521,10 @@ def main():
             "utf-8", "replace").splitlines()[:3]
         if platform.system() == "Darwin":
             report["cpu"] = stream(products[0].run("cpu", ["sysctl", "-n", "machdep.cpu.brand_string"]),
-                                   "stdout").decode().strip()
+                                   "stdout").decode("utf-8", "replace").strip()
         elif platform.system() == "Linux":
             report["cpu"] = next((line.partition(":")[2].strip()
-                                  for line in Path("/proc/cpuinfo").read_text().splitlines()
+                                  for line in Path("/proc/cpuinfo").read_text(encoding="utf-8").splitlines()
                                   if line.startswith("model name")), platform.processor())
         elif os.name == "nt":
             import winreg
