@@ -62,12 +62,12 @@ class SourceUnknownInventoryTest(unittest.TestCase):
         self.assertNotIn("SOURCE_UNKNOWN_TYPE_SURFACE", categories)
 
     def test_unknown_identifier_guard_is_not_live_source_type_surface(self) -> None:
-        categories = classify_line(
-            "tests/regression/02_variables/0210_unknown_identifier.xr",
-            "assertEqual(unk" "nown, 7)",
-        )
-        self.assertIn("UNKNOWN_IDENTIFIER_ALLOWED_GUARD", categories)
-        self.assertNotIn("SOURCE_UNKNOWN_TYPE_SURFACE", categories)
+        path = "tests/regression/02_variables/0210_unknown_identifier.xr"
+        check = "expectEqual(unk" "nown, 7)"
+        self.assertIn(check, (ROOT / path).read_text(encoding="utf-8"))
+        self.assertEqual(["UNKNOWN_IDENTIFIER_ALLOWED_GUARD"], classify_line(path, check))
+        self.assertIn("SOURCE_UNKNOWN_TYPE_SURFACE", classify_line(path, "var x: unknown = 7"))
+        self.assertIn("SOURCE_UNKNOWN_TYPE_SURFACE", classify_line("tests/other.xr", check))
 
     def test_runtime_unknown_output_fixture_is_not_live_source_type_surface(self) -> None:
         categories = classify_line(
@@ -85,64 +85,53 @@ class SourceUnknownInventoryTest(unittest.TestCase):
         self.assertNotIn("SOURCE_UNKNOWN_TYPE_SURFACE", categories)
 
     def test_no_source_type_surface_remains(self) -> None:
-        """Nothing in the tree still names the removed source type.
-
-        TaskResult.Failed was the last one; it carries Error now. The assertion
-        is emptiness rather than a known survivor, so a new occurrence fails
-        here instead of quietly taking the old one's place.
-        """
+        """Report every occurrence of the removed source type."""
         inventory = build_inventory(ROOT)
         hits = inventory["SOURCE_UNKNOWN_TYPE_SURFACE"]
         self.assertEqual([], [f"{h.path}: {h.text}" for h in hits])
 
     def test_task_payload_registration_matches_typed_native_defs(self) -> None:
-        """`TaskResult.Failed` carries the raised error value, not a `PanicInfo`.
-
-        The payload shapes live in `stdlib/prelude/builtin_symbols.def`, so the
-        invariant is asserted against the registry rather than against a source
-        snippet in whichever file happens to consume it.
-        """
-        native_defs = (ROOT / "src/frontend/analyzer/xnative_type_defs.inc.c").read_text(
-            encoding="utf-8"
-        )
-        self.assertIn("Failed(Error)", native_defs)
-
+        """The native and source declarations must preserve the typed error payload."""
         registry = builtin_symbols.load(ROOT)
-        task_result = "Task" "Result"
         enums = {symbol.name: symbol for symbol in registry.by_category("enum")}
-        self.assertIn(task_result, enums)
-        payloads = dict(enums[task_result].variants)
-        self.assertEqual("ERROR", payloads["Failed"])
-        self.assertEqual("TYPE_PARAM_0", payloads["Success"])
-        for unit_variant in ("Cancelled", "Timeout", "Pending"):
-            self.assertEqual("NONE", payloads[unit_variant])
+        task_result = enums["TaskResult"]
+        self.assertEqual(2, task_result.arity)
+        self.assertEqual(
+            (("Success", "TYPE_PARAM_0"), ("Error", "ERROR"), ("Cancelled", "NONE")),
+            task_result.variants,
+        )
+        native_defs = (ROOT / "src/shared/xnative_declarations.inc.c").read_text(encoding="utf-8")
+        self.assertIn('"Error", "Error", "TaskResult<T, E>"', native_defs)
+        self.assertIn('{"error", "E",', native_defs)
+        prelude = (ROOT / "src/shared/xprelude_source.inc.c").read_text(encoding="utf-8")
+        self.assertIn(
+            "enum TaskResult<T, E: Error> { Success { value: T }, Error { error: E }, Cancelled }",
+            prelude,
+        )
 
     def test_task_outcome_public_surface_is_removed(self) -> None:
-        task_outcome = "Task" "Outcome"
-        task_outcome_global = "XR_GLOBAL_VAR_TASK_" "OUTCOME"
-        analyzer_source = (ROOT / "src/frontend/analyzer/xanalyzer.c").read_text(encoding="utf-8")
-        native_defs = (ROOT / "src/frontend/analyzer/xnative_type_defs.inc.c").read_text(
-            encoding="utf-8"
-        )
-        prelude_source = (ROOT / "src/module/xprelude_runtime.c").read_text(encoding="utf-8")
-        coroutine_defs = (ROOT / "stdlib/types/coroutine.xr").read_text(encoding="utf-8")
-        api_inventory = (ROOT / "scripts/gen_api_inventory.py").read_text(encoding="utf-8")
-
-        self.assertNotIn(task_outcome, analyzer_source)
-        self.assertNotIn(task_outcome, native_defs)
-        self.assertNotIn(task_outcome, prelude_source)
-        self.assertNotIn(task_outcome, coroutine_defs)
-        self.assertNotIn(task_outcome, api_inventory)
-        self.assertNotIn(task_outcome_global, analyzer_source)
+        for path in (
+            "src/xir/xxir_source.c",
+            "src/shared/xnative_declarations.inc.c",
+            "src/shared/xprelude_source.inc.c",
+            "src/module/xprelude_runtime.c",
+            "stdlib/prelude/builtin_symbols.def",
+            "stdlib/types/coroutine.xr",
+            "scripts/gen_api_inventory.py",
+        ):
+            with self.subTest(path=path):
+                source = (ROOT / path).read_text(encoding="utf-8")
+                self.assertNotIn("Task" "Outcome", source)
+                self.assertNotIn("XR_GLOBAL_VAR_TASK_" "OUTCOME", source)
 
     def test_typed_task_result_is_not_erased_result_residue(self) -> None:
         task_result = "Task" "Result"
         for line in (
-            f"enum {task_result}<T> {{",
-            f"    poll() -> {task_result}<T>",
-            f"    {task_result}.Success(value) -> value",
-            f"    {task_result}.Pending -> false",
-            f'XrEnumType *task_result_et = make_prelude_enum(X, "{task_result}", members, 5,',
+            f"enum {task_result}<T, E: Error> {{",
+            f"    ref poll() -> {task_result}<T, E>?",
+            f"    {task_result}.Success {{ value }} => value",
+            f"    {task_result}.Cancelled => false",
+            f'XR_BUILTIN_ENUM("{task_result}", 2, TASK_RESULT,',
         ):
             categories = classify_line("stdlib/types/coroutine.xr", line)
             self.assertNotIn("TASK_ERASED_RESULT_RESIDUE", categories)

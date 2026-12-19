@@ -26,8 +26,8 @@ export fn errors()->i64 {
     catch(e:Problem) { print("caught"); return 7 }
 }
 export fn panic()->i64 {
-    try { defer { print("panic cleanup") }; return 10/0 }
-    catch panic { print("handled"); return 9 }
+    defer { print("panic cleanup") }
+    return 10/0
 }
 export fn cancelled()->string {
     defer { print("cancelled") }
@@ -43,16 +43,18 @@ export fn snapshot()->Array<i64> {
 }
 
 export fn fatalReturn()->i64 {
-    try {defer{const n=1/0};return 1} catch panic{return 99}
+    defer{print(1/0)}
+    return 1
 }
 export fn fatalError()->i64 {
-    try {defer{const n=1/0};throw Problem.Failed} catch(e:Problem){return 99}
+    try {defer{print(1/0)};throw Problem.Failed} catch(e:Problem){return 99}
 }
 export fn fatalPanic()->i64 {
-    try {defer{const n=1/0};return 2/0} catch panic{return 99}
+    defer{print("panic cleanup");print(1/0)}
+    return 2/0
 }
 export fn fatalCancel()->i64 {
-    defer{const n=1/0}
+    defer{print(1/0)}
     Coro.yield()
     return 99
 }
@@ -95,7 +97,8 @@ struct PlainConstructor {
 struct UncapturedConstructor {
     private value:i64 = 1
     init(){
-        const read=fn()->i64{defer{print(this.value)};return this.value}
+        const snapshot=this.value
+        const read=fn()->i64{defer{print(snapshot)};return snapshot}
         this.value=3
         print(read())
         defer{print("plain")}
@@ -141,12 +144,13 @@ export fn memberOperators()->string{
 fn yieldingMemberRhs()->i64{compoundState=CompoundFields{value:100,other:9};Coro.yield();return 4}
 export fn memberResume()->i64{defer{print(compoundState.value)};const result=(compoundState.value+=yieldingMemberRhs());return result+compoundState.other}
 export fn memberCancel()->i64{defer{print(compoundState.value)};compoundState.value+=yieldingMemberRhs();return 0}
-fn throwingMemberRhs()->i64{compoundState=CompoundFields{value:100,other:9};throw Problem.Failed}
-fn zeroMemberRhs()->i64{compoundState=CompoundFields{value:100,other:9};return 0}
+fn throwingMemberRhs() throws(Problem)->i64{compoundState=CompoundFields{value:100,other:9};throw Problem.Failed}
+fn zeroMemberRhs()->i64{compoundState=CompoundFields{value:100,other:9};print(compoundState.value,compoundState.other);return 0}
 export fn memberFailure()->i64{
     var answer=0
     try{compoundState.value+=throwingMemberRhs()}catch(e:Problem){print(compoundState.value);answer=compoundState.other}
     compoundState=CompoundFields{value:3,other:4}
-    try{compoundState.value/=zeroMemberRhs()}catch panic{print(compoundState.value);return answer+compoundState.other}
+    assert(answer==9)
+    compoundState.value/=zeroMemberRhs()
     return -1
 }

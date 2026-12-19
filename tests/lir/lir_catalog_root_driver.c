@@ -258,33 +258,24 @@ static void cold_check_site(const XrtSourceLocation *actual, const ColdSite *exp
     CHECK(actual->column == expected->column && actual->end_column == expected->end_column);
 }
 
-static int cold_panic_write(void *context, const void *bytes, size_t length) {
-    (void)context;
-    return !xrt_io_write(2, bytes, length).failed;
-}
-
-static int cold_outcome(const XrRbcOutcome *outcome, const void *observation) {
+/* Check the precise bytecode site while its source owner is still live.
+ * The process driver checks termination and both streams. */
+static bool cold_site(const XrRbcProgram *program, const void *observation) {
     const ColdSite *site = observation;
-    XrRbcStatus status = xr_rbc_outcome_status(outcome);
-    if (!site->line) {
-        CHECK(status == XR_RBC_OK);
-        return 0;
+    if (!site->line) return false;
+    const XrRbcModule *module = xr_rbc_program_view(program);
+    for (size_t i = 0; i < module->function_count; ++i) {
+        const XrRbcFunction *body = &module->functions[i];
+        for (size_t pc = 0; pc < body->source_id_count; ++pc) {
+            const XrtSourceLocation *actual = xrt_locations_get(xr_rbc_program_locations(program), body->source_ids[pc]);
+            if (!actual || actual->line != site->line || actual->column != site->column ||
+                actual->end_column != site->end_column) continue;
+            cold_check_site(actual, site);
+            return true;
+        }
     }
-    if (site->line == 15) {
-        XrtArithmeticPanic panic;
-        const XrtLocationOwner *locations = NULL;
-        CHECK(status == XR_RBC_TYPED_PANIC && xr_rbc_outcome_arithmetic_panic(outcome, &panic, &locations));
-        CHECK(panic.code == 420);
-        cold_check_site(xrt_locations_get(locations, panic.source_id), site);
-        XrValueFormatSink sink = {NULL, cold_panic_write};
-        CHECK(xr_value_format_panic(sink, panic.code, 0, 0, 0, 0, NULL, 0, 0));
-    } else {
-        const XrtTryAssertFailure *failure = xr_rbc_outcome_try_assert(outcome);
-        CHECK(status == XR_RBC_TRY_ASSERT && failure);
-        cold_check_site(xrt_try_assert_location(failure), site);
-        CHECK(xrt_try_assert_report(failure));
-    }
-    return 1;
+    CHECK(false);
+    return false;
 }
 
 static int cold_command(const XrXirCompileContext *context, int argc, char **argv) {
@@ -490,7 +481,7 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
     else if (!strcmp(argv[9], "dynamic-divisor-zero")) site = (ColdSite){argv[8], 15, 5, 5};
     else CHECK(!strcmp(argv[9], "success"));
     return execute_source_observed(&source, context->resources, argv[6], argv[7],
-        true, true, cold_outcome, &site);
+        true, true, cold_site, &site);
 }
 
 int main(int argc, char **argv) {

@@ -2,15 +2,16 @@ import "./worker" as library
 
 var observation = "cold"
 
-export fn run()->Task<Array<string>> {
-    defer { observation = observation + ":outer" }
+export fn run()->Task<Array<string>,Never> {
+    defer { observation = observation + ":outer"; print(observation) }
     defer { observation = observation + ":inner" }
-    const failed:Task<Array<string>> = go library.fails()
+    const failed:Task<Array<string>,library.TaskFault> = go library.fails()
     try { const unused = await failed }
     catch(e:library.TaskFault) { observation = "thrown" }
-    const task:Task<Array<string>> = go library.words()
-    try { const unused = await task }
-    catch panic(p:PanicInfo) { observation = observation + ":" + p.message }
+    assert(observation == "thrown")
+    print(observation)
+    const task:Task<Array<string>,Never> = go library.words()
+    const unused = await task
     return task
 }
 

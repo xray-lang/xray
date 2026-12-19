@@ -10,20 +10,21 @@ order: 009
 
 > 值语义与单一 XIR 实现入口：`src/xir/xxir_verify.c`、`src/xir/xxir_error_value.inc.c`、`src/xir/xxir_call.c`。catch、效应与 panic/defer 的迁移状态见 Task 316；旧 analyzer/IR/VM 代码作为迁移参考，不构成第二条目标执行管线。
 
-### 8.0 设计哲学：值返回 + panic 边界
+### 8.0 业务错误与致命故障
 
 Xray 的错误处理分为两个严格分离的通道：
 
 | 通道 | 语法 | 用途 |
 |--|--|--|
 | 值错误 | `throws(E)`、`throw`、`try`、`catch` | 业务错误与可恢复失败 |
-| panic | `catch panic` | 越界、除零等运行时故障 |
+| panic | 无捕获语法 | 越界、除零等运行时故障在故障点结束进程（§8.2.1） |
 
-- **错误是值**：错误载荷是 enum 值；传播不把它转换为 `PanicInfo`。
+- 错误载荷是 enum 值，传播保留原有类型和负载。
 - **签名决定错误类型**：省略 `throws` 表示 `Never`，即保证不抛业务错误；`throws(E)` 声明允许逃逸的错误类型，裸 `throws` 等价于 `throws(Error)`。签名和函数类型规则见 §2.2、§5.2。
 - **检查是局部的**：每个函数按自身正文和被调用签名检查错误子集，不分析被调函数体、不做全程序错误推导。没有错误子句的具名函数不会自动获得抛错签名；闭包规则见 §5.2。
-- **业务错误默认传播**：调用、等待及 scope 退出点按词法处理规则传播业务错误。剩余错误必须由函数签名覆盖。没有业务错误来源的 `try?`、`try!` 或含普通 catch 的 try 块报 `E0336`。只有 panic handler 的 try 块可独立处理故障。
+- 调用、等待及 scope 退出点默认传播业务错误。剩余错误必须由函数签名覆盖。没有业务错误来源的 `try?`、`try!` 和 `try` 语句报 `E0336`。
 - **panic 不进入签名**：不抛业务错误的函数仍可能 panic；`try?` 不会吞掉 panic。
+- 可能 panic 的调用不为 panic 增加成功路径的状态检查。只有签名中声明的业务错误和挂起点送达的取消需要传播状态。
 - **`defer` 替代 `finally`**：清理绑定最近的真实 `{}` 块，清理体必须静态证明没有逃逸的业务错误（`E0387`，§8.3.1）。
 
 本章给出 Task329 的目标语言规则；示例的执行资格以冒烟门结果为准。规范生成通过不代表 `throws`、新 Task 形状或新诊断已经实现。
@@ -106,7 +107,7 @@ try {
 - 有类型注解的 `catch (e: SomeErr)` 仅当错误值 `is SomeErr` 为真时匹配，其中 `SomeErr` 是具体 enum 错误类型
 - 多个 `catch` 子句按声明顺序匹配，首个匹配者执行
 - 若所有类型化子句均不匹配且没有 catch-all，错误继续向上传播
-- 一个 `try` 语句 **必须**至少跟随 `catch`（普通 `catch` 或 `catch panic`）
+- `try` 语句必须至少有一个 `catch` 子句。
 
 内置 `Error` 是只容纳 enum 的持有值类型。enum 到 Error 的值转换保留实际名义身份、泛型实参、活动变体与载荷；复制、保存、返回和重新抛出均遵守相同值所有权规则。Error 不提供任意字段、构造或可见性权限，也不隐式证明 `Sendable`。读取具体变体载荷前必须完成有权限的类型窄化。普通泛型转换在定义处按约束检查，特化后复验，不能等调用处看到具体 enum 才补充证明。
 
@@ -135,7 +136,7 @@ try {
 - 先判断错误值是否属于该 enum 类型，再按源码顺序测试备选。类型、变体、字面量或范围任何一项不匹配时，继续尝试下一个 `catch` 子句；全部不匹配时原错误值不变地继续传播。pattern handler 不要求穷举，也不会产生匹配失败（`E0442`）。
 - 各备选必须绑定同名、同静态类型的变量。pattern 绑定只读，仅在该 handler 内可见，与 catch 绑定规则相同。
 - 括号内单个标识符是 catch-all 绑定，但大写开头标识符与裸 `_` 除外。单个大写开头标识符如 `catch (NetErr)` 报 `E0334`，提示改成 `catch (e: NetErr)`；它既不是类型过滤，也不建立同名绑定。`_`、字面量、范围，以及元组、对象、数组和 `is` 类型模式都不能作为 catch 头部。
-- 普通 `catch` 不能省略头部；只有 `catch panic` 可以省略。
+- `catch` 必须带有括号包围的头部。
 - 泛型 enum 目标在定义处按约束检查。不可执行的 pattern handler 同样完整检查名称、类型、约束、可见性、字段与绑定。
 
 <!-- xr-source:example 009-8-error-handling-example-005 -->
@@ -208,9 +209,9 @@ ADT enum 可让 `match` 在编译期检查错因穷举性。
 
 `go f(...)` 把 `f` 的返回类型与声明错误类型保存在 `Task<T, E>` 中；省略错误参数时 `E = Never`。启动本身不向调用方传播子任务的业务错误，独立子任务失败也不自动取消父任务。
 
-- `await t` 等待结果，成功时返回 `T`，业务错误按 `E` 传播；子任务 panic 仍走 panic 通道，子任务被取消时等待方进入取消展开（§10.3）。
-- `t.awaitResult()` 将终态作为四变体 `TaskResult<T, E>` 返回，业务错误不会从该方法重抛；等待者自身的取消仍按取消展开处理。
-- 默认 scope 在子任务失败时取消兄弟。isolated 保留兄弟执行，仅把子任务业务错误汇总为 `TaskFailures<E>`。两者都等待全体结束，panic 始终走独立通道。主体错误 B 与直接子任务错误 E 分别组成 `B | E` 和 `B | TaskFailures<E>`，由外围签名或普通 catch 覆盖。详见 §10.7。
+- `await t` 成功时返回 `T`，子任务的业务错误按 `E` 传播，子任务取消使等待方进入取消展开（§10.3）。任一任务 panic 都立即结束整个进程。
+- `t.awaitResult()` 返回 `TaskResult<T, E>` 的 `Success`、`Error` 或 `Cancelled`，不重抛业务错误。等待者自身仍可被取消。
+- 默认 scope 在子任务失败时取消兄弟。isolated 保留兄弟执行，仅把子任务业务错误汇总为 `TaskFailures<E>`。两者都等待全体结束。主体错误 B 与直接子任务错误 E 分别组成 `B | E` 和 `B | TaskFailures<E>`，由外围签名或 `catch` 覆盖。详见 §10.7。
 
 <!-- xr-source:example 009-8-error-handling-example-008 -->
 ```xray @fragment
@@ -266,34 +267,9 @@ main()
 ```
 <!-- /xr-source -->
 
-`try?`、`try!` 和含普通 catch 的 try 块没有业务错误来源时，报 `E0336`。仅含 panic handler 的块可以独立使用，块内的错误表达式仍独立检查。
+`try?`、`try!` 和 `try` 语句没有业务错误来源时，报 `E0336`。
 
 业务来源包括直接 `throw`、声明可抛的调用，以及暴露业务错误的 `await` 或 `scope`。判断依据是定义处的声明签名：错误类型为 `Never` 的调用不算；错误类型含未替换类型参数的调用算可能抛错，因此泛型体不会因为某次实例化把错误类型变成 `Never` 而报错。调用方看到完整实例化后的 `Never` 时，其多余标记仍报错。实际求值的实参、默认值和生成初始化器按其真实错误合同贡献来源；嵌套函数或闭包的定义体、本语句自己的 handler 不属于主体来源。内层 `try?`、`try!` 或普通 catch 消费了业务错误，也不抹去外层主体中已存在的来源事实；E0336 不兼作死 handler 分析。等待 `Task<T, Never>` 直接写 `await t`，向 channel 发送直接写 `ch.send(v)`。
-
-只有 panic handler 的主体同样许可业务调用，但不捕获它们的错误。剩余业务错误必须由外层普通 catch 或所在函数的 `throws` 接收，否则报 `E0331`。`throw` 直接产生业务错误。panic、取消和业务错误仍是独立通道。
-
-<!-- xr-source:example error-panic-only -->
-```xray @id=error-panic-only @run
-enum Failure { Bad }
-fn fail() throws(Failure) { throw Failure.Bad }
-fn relay() throws(Failure) {
-    try { fail() } catch panic { print("unexpected panic") }
-}
-const (tx, rx) = Channel<i64>(1)
-tx.close()
-try { tx.send(1) } catch panic (p) { print(p.code) }
-try { relay() } catch (e: Failure) { print("business error") }
-try { throw Failure.Bad } catch (e: Failure) { print("direct throw") }
-```
-<!-- /xr-source -->
-
-<!-- xr-source:example error-panic-mixed-redundant -->
-```xray @id=error-panic-mixed-redundant @error=E0336
-try { print(42) }
-catch (e) { print("ordinary") }
-catch panic { print("panic") }
-```
-<!-- /xr-source -->
 
 <!-- xr-source:example 009-8-error-handling-example-014 -->
 ```xray @error=E0336
@@ -319,112 +295,58 @@ panic 表示**程序 bug 或运行时不变量违背**，不应用于业务逻�
 - 不完整的 match（non-exhaustive）
 - 空引用解引用
 - 运行时类型断言失败
+- 读取本模块尚未初始化的值（`E0505`，§11.6）
 
-panic 通过有限的栈展开传播，生成 `PanicInfo` 对象携带堆栈信息。
+panic 在故障点结束整个进程。所有任务、测试代码和嵌入宿主都遵守这一规则。程序不展开栈，不执行尚未运行的 `defer`，不清理活着的所有者。需要隔离时，宿主在子进程中执行程序。`catch panic` 在静态检查时被拒绝（`E0337`）。
 
-#### 8.2.2 `catch panic`
+分配失败、引用计数溢出等物理故障使用同一致命出口。编译期求值器将求值中的故障报告为 `comptime` 表达式处的编译诊断，释放编译器自己的资源，编译器继续运行。
 
-`catch panic` 捕获 panic 通道的运行时故障：
+下标越界会终止进程，调用方无法获得结果。
 
-<!-- xr-source:example 009-8-error-handling-example-015 -->
-```xray @fragment
-try {
-    var arr: Array<i64> = [1, 2, 3]
-    var v = arr[10]                          // 越界 → panic
-} catch panic {
-    log("runtime fault caught")
+<!-- xr-source:example fatal-index -->
+```xray @id=fatal-index @check
+fn item(a: Array<i64>, i: i64) -> i64 {
+    return a[i]
 }
-
-try {
-    var n = 10 / 0                           // 除零 → panic
-} catch panic {
-    log("division by zero caught")
-}
+print(item([1, 2, 3], 9))
 ```
 <!-- /xr-source -->
 
-**`catch` 与 `catch panic` 可共存**，分别处理两个通道：
+任务中的故障终止整个进程，等待方不会拿到一个表示 panic 的结果。
 
-<!-- xr-source:example 009-8-error-handling-example-016 -->
-```xray @check
-enum AppErr { InvalidArg }
-
-fn process(input: i64) throws(AppErr) {
-    if (input < 0) { throw AppErr.InvalidArg }
+<!-- xr-source:example fatal-task -->
+```xray @id=fatal-task @check
+fn worker(n: i64) -> i64 {
+    return 42 / n
 }
-
-fn main() {
-    try {
-        process(-1)
-    } catch (e: AppErr) {
-        print("business error")              // 值返回通道
-    } catch panic {
-        print("runtime fault!")              // panic 通道
-    }
-}
-main()
+const task = go worker(0)
+print(await task)
 ```
 <!-- /xr-source -->
 
-**绑定与作用域规则**：每个 `try` 至多有一个 `catch panic`，因为它无条件匹配该通道。可省略头部，或写 `catch panic (p)` / `catch panic (p: PanicInfo)`；注解必须是 `PanicInfo`，不是运行时类型过滤器。绑定只读且仅在 handler 内可见，复制或返回该引用遵守 class 的身份与所有权规则，不自动获得 `Sendable`。handler 只保护对应的 try 主体，不保护同级 handler；handler 中的新 panic 继续寻找外层处理器。普通 enum 错误不能进入 panic handler，panic 也不能进入普通 catch。
+标准输出会保留 `before`，不会打印 `cleanup`。
 
-#### 8.2.3 `PanicInfo` 类
-
-`PanicInfo` 现在**仅用于 panic 通道**。运行时故障发生时，VM 自动构造 `PanicInfo` 对象：
-
-<!-- xr-source:example 009-8-error-handling-example-017 -->
-```xray @fragment
-class PanicInfo {
-    message: string             // 人类可读消息（如 "index out of bounds"）
-    stack: Array<string>        // 自动捕获的调用栈
-    cause: PanicInfo?           // 链式 cause
-    code: i64                   // 错误码
-    data: JSON.Value            // 附加数据；无数据时为 JSON null
-    replacedError: Error?      // 只读；拥有被 cleanup panic 取代的业务错误，无则 null
-
-    init(message: string = "", cause: PanicInfo? = null) { /* runtime implementation omitted */ }
-    toString() -> string { /* runtime implementation omitted */ }
+<!-- xr-source:example fatal-defer -->
+```xray @id=fatal-defer @check
+fn readAt(i: i64) {
+    const values = [1, 2, 3]
+    defer { print("cleanup") }
+    print("before")
+    print(values[i])
 }
+readAt(9)
 ```
 <!-- /xr-source -->
 
-用户代码一般不直接构造 `PanicInfo`——业务错误用 `throw <enum>`。
+#### 8.2.4 panic 的诊断
 
-`replacedError` 只读并拥有原业务错误的完整值；当 cleanup panic 取代正在传播的业务错误时设置，没有时为 `null`。原错误不再传播，但可以通过该字段读取。`cause` 仍只表示 panic 链，不用于包装业务错误。
-
-**在 `catch panic` 中读取 panic 信息**：`catch panic (p)` 会把 `PanicInfo` 对象绑定到 `p`，可读取 `message`、`code`、`stack` 等字段：
-
-<!-- xr-source:example 009-8-error-handling-example-018 -->
-```xray @run
-fn main() {
-    var arr: Array<i64> = [1, 2, 3]
-    try {
-        print(arr[10])                       // 越界 → panic
-    } catch panic (p) {
-        print("message:", p.message)         // array index out of range: 10 (length 3)
-        print("code:", p.code)               // 430
-    }
-}
-
-main()
-```
-```output
-message: array index out of range: 10 (length 3)
-code: 430
-```
-<!-- /xr-source -->
-
-
-
-#### 8.2.4 未捕获 panic 的顶层诊断
-
-未被任何 `catch panic` 捕获的 panic 到达顶层时，打印主诊断到 stderr 并以退出码 1 结束：
+运行时先刷新已写出的标准输出，再向 stderr 打印主诊断，以退出码 1 结束进程。取消展开期间的双重故障见 §8.2.5。
 
 ```
 [Uncaught Panic] E<code>: <message>
 ```
 
-如果 `replacedError` 不为 `null`，紧接主诊断的下一行打印以下上下文；`<原错误值>` 使用 §8.1.1 的业务错误值格式，没有被取代错误时不打印该行：
+panic 发生在业务错误传播途中执行的 `defer` 里时（§8.2.5），紧接主诊断的下一行打印被取代的错误；`<原错误值>` 使用 §8.1.1 的业务错误值格式，没有被取代错误时不打印该行：
 
 ```
 [Replaced Error] <原错误值>
@@ -433,7 +355,7 @@ code: 430
 例如除零打印 `[Uncaught Panic] E0420: division by zero`，越界打印
 `[Uncaught Panic] E0430: array index out of range: 9 (length 3)`。
 
-**后端契约**：VM 与 AOT（`xray build --native`）对同一故障产生**逐字节相同**的可观测结果——退出码、stdout、stderr 主诊断和可选的 `[Replaced Error]` 行（错误码、消息和错误值取自同一套共享格式化器）。契约内容仅限于此。
+**后端契约**：VM 与 AOT（`xray build --native`）对同一故障产生**逐字节相同**的可观测结果——退出码、stdout（包括哪些 `defer` 执行过）、stderr 主诊断和可选的 `[Replaced Error]` 行（错误码、消息和错误值取自同一套共享格式化器）。契约内容仅限于此。
 
 **不属于契约的呈现细节**：
 
@@ -444,22 +366,14 @@ code: 430
 
 #### 8.2.5 清理期间的 panic
 
-panic 可在 `defer` 内由内部 `catch panic` 捕获。panic 逃出清理边界时，按当时的展开背景处理：
+`defer` 执行中发生 panic 时，立即终止，不继续运行其余清理。正常离开作用域时使用 §8.2.4 的主诊断。另有两种在途背景。
 
-| 背景 | 结果 |
-|---|---|
-| 正常离开作用域，包括 `return`、`break`、`continue` | 该 panic 成为当前 panic，照常向外传播，可被外层 `catch panic` 捕获 |
-| 业务错误正在传播 | 该 panic 取代原错误并照常传播，可被外层 `catch panic` 捕获；原业务错误归 `PanicInfo.replacedError` 拥有，未捕获时按 §8.2.4 打印 |
-| 已有 panic 正在展开 | 双重故障，立即不可捕获地结束；独立程序退出码为 70，嵌入宿主只结束本次执行，宿主继续存活 |
-| 取消正在展开 | 同样按双重故障结束 |
-
-双重故障诊断保留新 panic 的编号和消息、清理上下文，以及原 panic 或取消的背景；已有 panic 时同时报告原 panic 与新 panic。普通业务错误不能用新的错误 wrapper 绕过 §8.3.1 的静态规则。违反不抛错签名的坏产物或 native 协议属于无效执行边界，不是合法业务错误传播。
-
-编译期求值使用独立宿主边界：cleanup 的单个 panic 按普通 CTFE panic 报告编译失败；双重故障以 `CLEANUP_PANIC` 报告编译失败。两者都只释放本作业资源，不退出编译器进程。这些是目标规则；现有执行路径的适配与验证由 Task329 P2 完成。
+- 业务错误正在传播时，诊断附 `[Replaced Error]` 和原错误值，退出码为 1。
+- 取消正在展开时，按双重故障退出，退出码为 70。诊断保留新 panic 的编号、消息、清理上下文及取消背景。
 
 ### 8.3 `defer` — 资源清理
 
-`defer` 是块作用域的清理语句，在所属块退出时**保证执行**（无论正常结束、`break` / `continue`、`return`、`throw`、还是 panic）。语法见 §4.9。
+`defer` 在所属块正常结束、`break`、`continue`、`return`、业务错误传播或取消展开时执行。panic 不触发清理。语法见 §4.9。
 
 cleanup 块在退出时读取外部绑定。被读取的可移动 owner 在块退出前不得被 `move` 或返回，否则报 `E0382`；需要注册时值时必须先创建显式副本。这个 owner-lifetime 规则与下述错误通道规则相互独立。
 
@@ -481,7 +395,7 @@ fn fetch(url: string) throws(IoErr | FetchErr) -> string {
 **规则**：
 - `defer` 绑定最近的真实 `{}` 块；函数体顶层 `defer` 仍在函数退出时执行
 - 同一块可有多个 `defer`，按 **LIFO** 顺序执行
-- `defer` 在块正常结束、`break`、`continue`、`return`、`throw`、panic 展开时均执行
+- `defer` 覆盖正常结束、`break`、`continue`、`return`、业务错误传播和取消展开。
 - 循环体中的 `defer` 每轮迭代退出时执行
 - `defer` 体不得让业务错误逃逸（见 §8.3.1）
 - `defer` 体不得直接或传递地挂起或创建任务（`E0392`）；动态未知调用在侧效前以 `E0444` 失败关闭
@@ -527,7 +441,7 @@ main()
 ```
 <!-- /xr-source -->
 
-**规则 D3（panic）**：静态不抛业务错误不等于不会 panic。逃出 cleanup 的 panic 在正常离开或业务错误传播时照常传播，可被外层 `catch panic` 捕获；只有已有 panic 或取消正在展开的双重故障才不可捕获地结束（§8.2.5）。不再定义业务错误逃出 defer 的 E0443 运行时兜底。
+**规则 D3（panic）** 清理体仍可能 panic，此时按 §8.2.5 处理。
 
 ### 8.4 Optional 与错误处理
 
@@ -557,6 +471,44 @@ main()
 
 
 
+负数是可恢复的业务错误。传入零会在除法处终止进程。
+
+<!-- xr-source:example fatal-business -->
+```xray @id=fatal-business @check
+enum InputError { Negative }
+fn checked(n: i64) throws(InputError) -> i64 {
+    if (n < 0) { throw InputError.Negative }
+    return 12 / n
+}
+try { print(checked(-1)) } catch (e) { print("negative") }
+```
+<!-- /xr-source -->
+
+若允许用户输入零，在执行除法前检查输入并返回声明的错误。
+
+<!-- xr-source:example checked-divisor -->
+```xray @id=checked-divisor @check
+enum ArithmeticError { Zero }
+fn divide(a: i64, b: i64) throws(ArithmeticError) -> i64 {
+    if (b == 0) { throw ArithmeticError.Zero }
+    return a / b
+}
+print(try? divide(10, 0))
+```
+<!-- /xr-source -->
+
+若下标超出范围是预期情况，可以返回可空值。
+
+<!-- xr-source:example checked-index -->
+```xray @id=checked-index @check
+fn at(a: Array<i64>, i: i64) -> i64? {
+    if (i < 0 || i >= len(a)) { return null }
+    return a[i]
+}
+print(at([1, 2, 3], 10) ?? -1)
+```
+<!-- /xr-source -->
+
 ### 8.5 决策树：选择哪种机制
 
 按"**调用方对失败的处理需求**"选择：
@@ -566,7 +518,7 @@ main()
 │
 ├─ 不需要（致命、不可恢复、运行时 bug）
 │   ↓
-│   panic（由运行时自动触发；catch panic 用于最外层兜底）
+│   panic（在故障点结束进程）
 │
 ├─ 需要，且失败有结构化错因
 │   ↓
@@ -591,7 +543,7 @@ main()
 |--|--|--|
 | 业务错误、可恢复失败 | `throw <enum>` + `catch` | `throw ParseErr.Empty` |
 | 字典查找、可选字段 | `T?` | `map.get(k) -> Value?` |
-| 运行时故障兜底 | `catch panic` | 数组越界、除零 |
+| 运行时故障 | panic，结束进程 | 数组越界、除零 |
 | 多分支结果 | enum | `nextEvent() -> NetEvent` |
 | 主结果 + 元数据 | tuple | `parse(s) -> (Ast, i64)` |
 
@@ -646,20 +598,6 @@ payload
 ```xray @fragment
 var port = config?.port ?? 8080
 var user = db.findUser(id) ?? guestUser
-```
-<!-- /xr-source -->
-
-#### 模式 4：catch panic 兜底运行时故障
-
-<!-- xr-source:example 009-8-error-handling-example-025 -->
-```xray @check
-fn safeDivide(a: i64, b: i64) -> string {
-    try {
-        return string(a / b)
-    } catch panic {
-        return "error: division by zero"
-    }
-}
 ```
 <!-- /xr-source -->
 
@@ -728,28 +666,6 @@ caught
 
 
 
-
-#### 示例 3：`catch panic` 兜底并读取故障信息
-
-<!-- xr-source:example 009-8-error-handling-example-028 -->
-```xray @run
-fn main() {
-    var arr: Array<i64> = [1, 2, 3]
-    try {
-        print(arr[10])
-    } catch panic (p) {
-        print("message:", p.message)         // 输出：message: array index out of range: 10 (length 3)
-        print("code:", p.code)               // 输出：code: 430
-    }
-}
-
-main()
-```
-```output
-message: array index out of range: 10 (length 3)
-code: 430
-```
-<!-- /xr-source -->
 <!-- /xr-spec:cn -->
 
 <!-- xr-spec:en -->
@@ -759,20 +675,21 @@ code: 430
 
 > Value semantics and single-XIR implementation entry points: `src/xir/xxir_verify.c`, `src/xir/xxir_error_value.inc.c`, and `src/xir/xxir_call.c`. Task 316 tracks catch, effects, and panic/defer migration; the previous analyzer/IR/VM code is migration reference material, not a second target execution pipeline.
 
-### 8.0 Design philosophy: value-return + panic boundary
+### 8.0 Business errors and fatal faults
 
 Xray separates two channels:
 
 | Channel | Syntax | Purpose |
 |--|--|--|
 | Value errors | `throws(E)`, `throw`, `try`, `catch` | Business errors and recoverable failures |
-| Panic | `catch panic` | Runtime faults such as bounds errors and division by zero |
+| Panic | No handler syntax | Faults such as an out-of-bounds access or division by zero terminate the process at the fault (§8.2.1) |
 
-- **Errors are values**: error payloads are enum values; propagation does not turn them into `PanicInfo`.
+- An error is an enum value. Propagation preserves its type and payload.
 - **Signatures determine error types**: omitting `throws` means `Never`, a guarantee of no business errors. `throws(E)` declares the permitted escaping error type; bare `throws` means `throws(Error)`. See §2.2 and §5.2 for signatures and callable types.
 - **Checking is local**: each function is checked using its body and callee signatures, without inspecting callee bodies or whole-program error inference. A named function without a clause never acquires an inferred throwing signature; see §5.2 for closures.
-- **Business errors propagate by default**: calls, awaits and scope exits propagate business errors according to lexical handling. The function signature must cover the remainder. A `try?` or `try!` expression or a try block with an ordinary catch requires a business-error source (`E0336`). A try block with only a panic handler can serve as an independent fault boundary.
+- Calls, awaits and scope exits propagate business errors by default. The signature must cover any remaining errors. Using `try?`, `try!` or a `try` statement without a business-error source reports `E0336`.
 - **Panic stays outside signatures**: a non-throwing function may still panic; `try?` never absorbs panic.
+- A possible panic adds no status check to a successful call. Only declared business errors and cancellation delivered at suspension points require status propagation.
 - **`defer` replaces `finally`**: cleanup belongs to the nearest real `{}` block and must statically have no escaping business errors (`E0387`, §8.3.1).
 
 This chapter specifies the target language rules of Task329. Smoke results determine example execution support; successful document generation does not establish implementation of `throws`, the new Task shape, or the new diagnostics.
@@ -855,7 +772,7 @@ try {
 - A typed `catch (e: SomeErr)` matches only when the error value satisfies `is SomeErr`, where `SomeErr` is a concrete enum error type.
 - Multiple `catch` clauses are tried in declaration order; the first match wins.
 - If every typed clause fails and there is no catch-all, the error continues propagating.
-- A `try` statement **must** be followed by at least one of `catch` or `catch panic`.
+- A `try` statement requires at least one `catch` clause.
 
 The built-in `Error` is an owned value type containing only enums. Converting an enum to Error preserves its concrete nominal identity, generic arguments, active variant, and payload; copying, storing, returning, and rethrowing obey the same value-ownership rules. Error grants no arbitrary field, construction, or visibility authority and does not implicitly prove `Sendable`. Accessing a concrete variant payload requires authorized type narrowing. Ordinary generic conversion is checked against constraints at definition and rechecked after specialization; a concrete enum at a call site cannot supply a missing definition-time proof.
 
@@ -884,7 +801,7 @@ try {
 - The handler first tests whether the error value has that enum type, then tries the alternatives in source order. A type, variant, literal, or range mismatch continues with the next `catch` clause; if none matches, the original error keeps propagating unchanged. A pattern handler needs no exhaustiveness and never raises a match failure (`E0442`).
 - All alternatives must bind the same names with exactly the same static types. Pattern bindings are read-only and visible only in their handler, like a catch binding.
 - A single identifier is a catch-all binding except for uppercase-leading names and bare `_`. A single uppercase-leading identifier such as `catch (NetErr)` reports `E0334` with a suggestion to write `catch (e: NetErr)`; it is neither a type filter nor a binding. `_`, literals, ranges, tuples, objects, arrays and `is` type patterns are not catch heads.
-- An ordinary `catch` cannot omit its header; only `catch panic` may.
+- A `catch` clause requires a parenthesized header.
 - Generic enum targets are checked against their constraints at definition. An unexecutable pattern handler still receives complete name, type, constraint, visibility, field, and binding checks.
 
 <!-- xr-source:example 009-8-error-handling-example-005 -->
@@ -957,9 +874,9 @@ ADT enums allow `match` to check exhaustiveness at compile time.
 
 `go f(...)` records the return and declared error types of `f` in `Task<T, E>`; the default error argument is `Never`. Spawning does not propagate the child's business errors to the caller, and an independent child failure does not automatically cancel its parent.
 
-- `await t` waits for `T` and propagates business errors as `E`; child panic stays on the panic channel, and a cancelled child makes the waiter enter cancellation unwinding (§10.3).
-- `t.awaitResult()` returns the four-variant `TaskResult<T, E>` without rethrowing business errors. Cancellation of the waiter itself still unwinds that waiter.
-- Default scope cancels siblings on child failure. Isolated scope lets siblings continue and aggregates child business errors as `TaskFailures<E>`. Both forms drain all members before exit. Panic follows its independent channel. Body errors B and child errors E form `B | E` and `B | TaskFailures<E>` respectively, for the enclosing signature or an ordinary catch to cover. See §10.7.
+- `await t` returns `T` on success and propagates business errors as `E`. A cancelled child starts cancellation unwinding in the waiter (§10.3). A panic in any task immediately terminates the process.
+- `t.awaitResult()` returns `Success`, `Error` or `Cancelled` of `TaskResult<T, E>` without rethrowing business errors. The waiter itself can still be cancelled.
+- Default scope cancels siblings on child failure. Isolated scope lets siblings continue and aggregates child business errors as `TaskFailures<E>`. Both forms drain all members before exit. Body errors B and child errors E form `B | E` and `B | TaskFailures<E>` respectively, for the enclosing signature or a catch clause to cover. See §10.7.
 
 <!-- xr-source:example 009-8-error-handling-example-008 -->
 ```xray @fragment
@@ -1015,34 +932,9 @@ main()
 ```
 <!-- /xr-source -->
 
-`try?`, `try!` and a try block with an ordinary catch report `E0336` when they have no business-error source. A try block with only a panic handler may stand on its own. Error expressions within it are checked independently.
+`try?`, `try!` and a `try` statement report `E0336` when they have no business-error source.
 
 Sources include direct `throw`, calls declared to throw, and `await` or `scope` exposing business errors. The check uses declared signatures at the definition site: a call whose error type is `Never` does not count, and one whose error type mentions an unsubstituted type parameter counts as throwing, so instantiating that generic body with `Never` does not reject the body. A redundant marker at a caller that sees the complete `Never` instantiation still rejects. Actually evaluated arguments, defaults and generated initializers contribute their authentic error contracts. Nested function or closure definitions and the statement's own handlers do not contribute body sources. An inner `try?`, `try!` or ordinary catch consuming an error does not erase a source already present in an outer body; E0336 is not dead-handler analysis. Waiting on a `Task<T, Never>` is written `await t`, and sending on a channel is written `ch.send(v)`.
-
-A body with only a panic handler also permits business calls but does not catch their errors. Remaining business errors need an outer ordinary catch or the enclosing function's `throws`, otherwise they report `E0331`. Direct `throw` produces a business error itself and needs no extra try. Panic, cancellation and business errors remain separate channels.
-
-<!-- xr-source:example error-panic-only -->
-```xray @id=error-panic-only @run
-enum Failure { Bad }
-fn fail() throws(Failure) { throw Failure.Bad }
-fn relay() throws(Failure) {
-    try { fail() } catch panic { print("unexpected panic") }
-}
-const (tx, rx) = Channel<i64>(1)
-tx.close()
-try { tx.send(1) } catch panic (p) { print(p.code) }
-try { relay() } catch (e: Failure) { print("business error") }
-try { throw Failure.Bad } catch (e: Failure) { print("direct throw") }
-```
-<!-- /xr-source -->
-
-<!-- xr-source:example error-panic-mixed-redundant -->
-```xray @id=error-panic-mixed-redundant @error=E0336
-try { print(42) }
-catch (e) { print("ordinary") }
-catch panic { print("panic") }
-```
-<!-- /xr-source -->
 
 <!-- xr-source:example 009-8-error-handling-example-014 -->
 ```xray @error=E0336
@@ -1068,113 +960,58 @@ A panic represents a **program bug or runtime invariant violation**, not busines
 - Non-exhaustive match
 - Null reference dereference
 - Runtime type assertion failure
+- Reading a value of the current module before its initializer ran (`E0505`, §11.6)
 
-Panics propagate via limited stack unwinding and generate `PanicInfo` objects with stack traces.
+A panic terminates the process at the fault in every task, test and embedding host. It does not unwind the stack, run pending `defer` blocks or release live owners. Hosts that need isolation run the program in a child process. Static checking rejects `catch panic` (`E0337`).
 
-#### 8.2.2 `catch panic`
+Physical failures such as allocation failure and reference-count overflow use the same fatal exit. During compile-time evaluation the evaluator reports a diagnostic at the `comptime` expression, releases its own resources and keeps the compiler alive.
 
-`catch panic` catches runtime faults from the panic channel:
+An out-of-bounds index terminates the process before the caller receives a result.
 
-<!-- xr-source:example 009-8-error-handling-example-015 -->
-```xray @fragment
-try {
-    var arr: Array<i64> = [1, 2, 3]
-    var v = arr[10]                          // OOB → panic
-} catch panic {
-    log("runtime fault caught")
+<!-- xr-source:example fatal-index -->
+```xray @id=fatal-index @check
+fn item(a: Array<i64>, i: i64) -> i64 {
+    return a[i]
 }
-
-try {
-    var n = 10 / 0                           // division by zero → panic
-} catch panic {
-    log("division by zero caught")
-}
+print(item([1, 2, 3], 9))
 ```
 <!-- /xr-source -->
 
-**`catch` and `catch panic` can coexist**, handling both channels:
+A task fault terminates the process. The waiter receives no panic result.
 
-<!-- xr-source:example 009-8-error-handling-example-016 -->
-```xray @check
-enum AppErr { InvalidArg }
-
-fn process(input: i64) throws(AppErr) {
-    if (input < 0) { throw AppErr.InvalidArg }
+<!-- xr-source:example fatal-task -->
+```xray @id=fatal-task @check
+fn worker(n: i64) -> i64 {
+    return 42 / n
 }
-
-fn main() {
-    try {
-        process(-1)
-    } catch (e: AppErr) {
-        print("business error")              // value-return channel
-    } catch panic {
-        print("runtime fault!")              // panic channel
-    }
-}
-main()
+const task = go worker(0)
+print(await task)
 ```
 <!-- /xr-source -->
 
-**Binding and scope rules**: A `try` has at most one `catch panic`, since it matches that channel unconditionally. Its header may be omitted or written as `catch panic (p)` / `catch panic (p: PanicInfo)`; the annotation must be `PanicInfo`, not a runtime type filter. The binding is read-only and scoped to the handler. Copying or returning the reference follows class identity and ownership rules and does not grant `Sendable`. A handler protects its try body, not sibling handlers; a new panic in a handler searches the enclosing handlers. Ordinary enum errors never enter a panic handler, and panics never enter ordinary catch handlers.
+Standard output retains `before`. The program never prints `cleanup`.
 
-#### 8.2.3 The `PanicInfo` class
-
-`PanicInfo` is now **used only by the panic channel**. The VM constructs `PanicInfo` objects automatically on runtime faults:
-
-<!-- xr-source:example 009-8-error-handling-example-017 -->
-```xray @fragment
-class PanicInfo {
-    message: string             // human-readable message (e.g. "index out of bounds")
-    stack: Array<string>        // automatically captured call stack
-    cause: PanicInfo?           // chained cause
-    code: i64                   // error code
-    data: JSON.Value            // additional data; JSON null when absent
-    replacedError: Error?      // read-only; owned error replaced by cleanup panic, or null
-
-    init(message: string = "", cause: PanicInfo? = null) { /* runtime implementation omitted */ }
-    toString() -> string { /* runtime implementation omitted */ }
+<!-- xr-source:example fatal-defer -->
+```xray @id=fatal-defer @check
+fn readAt(i: i64) {
+    const values = [1, 2, 3]
+    defer { print("cleanup") }
+    print("before")
+    print(values[i])
 }
+readAt(9)
 ```
 <!-- /xr-source -->
 
-User code generally does not construct `PanicInfo` directly — use `throw <enum>` for business errors.
+#### 8.2.4 Panic diagnostics
 
-`replacedError` is read-only and owns the original complete business-error value. It is set when a cleanup panic replaces a business error in flight, and is `null` otherwise. The original error no longer propagates but remains readable through this field. `cause` continues to represent only a chain of panics; it does not wrap business errors.
-
-**Reading panic details in `catch panic`**: `catch panic (p)` binds the `PanicInfo` object to `p`, so you can read `message`, `code`, `stack`, and the other fields:
-
-<!-- xr-source:example 009-8-error-handling-example-018 -->
-```xray @run
-fn main() {
-    var arr: Array<i64> = [1, 2, 3]
-    try {
-        print(arr[10])                       // out of bounds → panic
-    } catch panic (p) {
-        print("message:", p.message)         // array index out of range: 10 (length 3)
-        print("code:", p.code)               // 430
-    }
-}
-
-main()
-```
-```output
-message: array index out of range: 10 (length 3)
-code: 430
-```
-<!-- /xr-source -->
-
-
-
-#### 8.2.4 Top-level diagnostic for an uncaught panic
-
-A panic that reaches the top level uncaught by any `catch panic` prints its main
-diagnostic to stderr and exits with code 1:
+The runtime flushes standard output, writes the main diagnostic to stderr and exits with code 1. See §8.2.5 for a double fault during cancellation.
 
 ```
 [Uncaught Panic] E<code>: <message>
 ```
 
-When `replacedError` is not `null`, print the following context on the line immediately after the main diagnostic. Format `<original error value>` using the business-error value format in §8.1.1. Omit the line when no error was replaced:
+When the panic occurs in a `defer` that runs while a business error propagates (§8.2.5), print the replaced error on the line immediately after the main diagnostic. Format `<original error value>` using the business-error value format in §8.1.1. Omit the line when no error was replaced:
 
 ```
 [Replaced Error] <original error value>
@@ -1185,9 +1022,10 @@ and an out-of-bounds write prints
 `[Uncaught Panic] E0430: array index out of range: 9 (length 3)`.
 
 **Backend contract**: the VM and AOT (`xray build --native`) produce
-**byte-identical** observable results for the same fault — exit code, stdout, the
-main stderr diagnostic and the optional `[Replaced Error]` line (the code, message
-and error value come from shared formatters). The contract covers exactly that surface.
+**byte-identical** observable results for the same fault — exit code, stdout (including
+which `defer` blocks ran), the main stderr diagnostic and the optional `[Replaced Error]`
+line (the code, message and error value come from shared formatters). The contract
+covers exactly that surface.
 
 **Presentation details, outside the contract**:
 
@@ -1205,22 +1043,14 @@ and error value come from shared formatters). The contract covers exactly that s
 
 #### 8.2.5 Panic during cleanup
 
-A panic may be caught by a handler inside its `defer`. If it escapes cleanup, the active unwinding context determines the result:
+A panic during `defer` terminates the process immediately, without further cleanup. Normal scope exit uses the main diagnostic in §8.2.4. Two contexts provide additional information.
 
-| Context | Result |
-|---|---|
-| Normal scope exit, including `return`, `break` and `continue` | The panic becomes the current panic and propagates normally; an enclosing `catch panic` may catch it |
-| A business error is in flight | The panic replaces that error and propagates normally; an enclosing `catch panic` may catch it. `PanicInfo.replacedError` owns the original error and §8.2.4 prints it if the panic remains uncaught |
-| Another panic is already unwinding | A double fault ends execution immediately and uncatchably; a standalone program exits with code 70, while an embedded host ends only the current execution and remains alive |
-| Cancellation is unwinding | The same double-fault rule applies |
-
-A double-fault diagnostic preserves the new panic's code and message, cleanup context and the original panic or cancellation context. When a panic was already in flight, report both the original and new panics. A new business-error wrapper cannot bypass the static rule in §8.3.1. Malformed artifacts violating a non-throwing signature or native protocol are invalid execution boundaries, not valid business-error propagation.
-
-Compile-time evaluation has an independent host boundary: a single cleanup panic is an ordinary CTFE panic compilation failure; a double fault is a `CLEANUP_PANIC` compilation failure. Both release only the current job's resources without terminating the compiler process. These are target rules; Task329 P2 owns execution-path adaptation and validation.
+- During business-error propagation the diagnostic includes `[Replaced Error]` and the original error value. The exit code is 1.
+- During cancellation unwinding this is a double fault. The exit code is 70. The diagnostic preserves the new panic code and message, the cleanup context and the cancellation.
 
 ### 8.3 `defer` — resource cleanup
 
-`defer` is a block-scoped cleanup statement guaranteed to run when the owning block exits (whether by fallthrough, `break` / `continue`, `return`, `throw`, or panic). Syntax: see §4.9.
+`defer` runs on block fallthrough, `break`, `continue`, `return`, business-error propagation and cancellation unwinding. A panic triggers no cleanup. See §4.9 for syntax.
 
 A cleanup block reads its outer bindings at exit. A movable owner read by the block may not be moved or returned before the block exits (`E0382`); code that needs a registration-time value must create an explicit copy first. This owner-lifetime rule is independent of the error-channel rules below.
 
@@ -1242,7 +1072,7 @@ fn fetch(url: string) throws(IoErr | FetchErr) -> string {
 **Rules**:
 - `defer` belongs to the nearest real `{}` block; a top-level function-body `defer` still runs when the function exits
 - Multiple `defer`s in the same block run in **LIFO** order
-- `defer` executes on block fallthrough, `break`, `continue`, `return`, `throw`, and panic unwinding
+- `defer` covers fallthrough, `break`, `continue`, `return`, business-error propagation and cancellation unwinding.
 - A `defer` in a loop body runs as each iteration exits
 - No business error may escape a `defer` body (see §8.3.1)
 - A `defer` body must not directly or transitively suspend or create a task (`E0392`); an unresolved dynamic call fails closed with `E0444` before the side effect
@@ -1288,7 +1118,7 @@ main()
 ```
 <!-- /xr-source -->
 
-**Rule D3 (panic)**: a static guarantee of no business errors does not guarantee freedom from panic. A panic escaping cleanup during normal exit or business-error propagation propagates normally and may be caught by an enclosing `catch panic`. Only a double fault while another panic or cancellation is already unwinding ends execution uncatchably (§8.2.5). There is no E0443 runtime fallback for business errors escaping `defer`.
+**Rule D3 (panic)** A cleanup body may still panic. Section 8.2.5 applies.
 
 ### 8.4 Optional and error handling
 
@@ -1318,6 +1148,44 @@ main()
 
 
 
+A negative input is a recoverable business error. Zero terminates the process at the division.
+
+<!-- xr-source:example fatal-business -->
+```xray @id=fatal-business @check
+enum InputError { Negative }
+fn checked(n: i64) throws(InputError) -> i64 {
+    if (n < 0) { throw InputError.Negative }
+    return 12 / n
+}
+try { print(checked(-1)) } catch (e) { print("negative") }
+```
+<!-- /xr-source -->
+
+If users can supply zero, check the divisor and report a declared error before dividing.
+
+<!-- xr-source:example checked-divisor -->
+```xray @id=checked-divisor @check
+enum ArithmeticError { Zero }
+fn divide(a: i64, b: i64) throws(ArithmeticError) -> i64 {
+    if (b == 0) { throw ArithmeticError.Zero }
+    return a / b
+}
+print(try? divide(10, 0))
+```
+<!-- /xr-source -->
+
+When an index outside the array is expected, the function can return an optional value.
+
+<!-- xr-source:example checked-index -->
+```xray @id=checked-index @check
+fn at(a: Array<i64>, i: i64) -> i64? {
+    if (i < 0 || i >= len(a)) { return null }
+    return a[i]
+}
+print(at([1, 2, 3], 10) ?? -1)
+```
+<!-- /xr-source -->
+
 ### 8.5 Decision tree: which mechanism to choose
 
 Choose by "**how the caller has to handle the failure**":
@@ -1327,7 +1195,7 @@ Does the caller need to handle the failure?
 │
 ├─ No (fatal / unrecoverable / program bug)
 │   ↓
-│   panic (triggered automatically by the runtime; catch panic for outer fallback)
+│   panic (the process ends at the fault)
 │
 ├─ Yes, with structured causes
 │   ↓
@@ -1352,7 +1220,7 @@ Reference table:
 |--|--|--|
 | Business errors, recoverable failures | `throw <enum>` + `catch` | `throw ParseErr.Empty` |
 | Map lookup, optional fields | `T?` | `map.get(k) -> Value?` |
-| Runtime fault fallback | `catch panic` | Array OOB, division by zero |
+| Runtime fault | Panic terminates the process | Array bounds, division by zero |
 | Multi-branch result | enum | `nextEvent() -> NetEvent` |
 | Primary result + metadata | tuple | `parse(s) -> (Ast, i64)` |
 
@@ -1407,20 +1275,6 @@ Current implementation qualification of complete type and operation families is 
 ```xray @fragment
 var port = config?.port ?? 8080
 var user = db.findUser(id) ?? guestUser
-```
-<!-- /xr-source -->
-
-#### Pattern 4: catch panic for runtime fault fallback
-
-<!-- xr-source:example 009-8-error-handling-example-025 -->
-```xray @check
-fn safeDivide(a: i64, b: i64) -> string {
-    try {
-        return string(a / b)
-    } catch panic {
-        return "error: division by zero"
-    }
-}
 ```
 <!-- /xr-source -->
 
@@ -1489,26 +1343,4 @@ caught
 
 
 
-
-#### Example 3: `catch panic` with fault details
-
-<!-- xr-source:example 009-8-error-handling-example-028 -->
-```xray @run
-fn main() {
-    var arr: Array<i64> = [1, 2, 3]
-    try {
-        print(arr[10])
-    } catch panic (p) {
-        print("message:", p.message)         // prints message: array index out of range: 10 (length 3)
-        print("code:", p.code)               // prints code: 430
-    }
-}
-
-main()
-```
-```output
-message: array index out of range: 10 (length 3)
-code: 430
-```
-<!-- /xr-source -->
 <!-- /xr-spec:en -->

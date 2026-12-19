@@ -21,8 +21,8 @@ struct XrtDatagram {
 static XrtManagedStatus datagram_begin(XrtDatagram **empty, XrtNetPoller *poller,
     XrtManagedHeader *header, const XrtValuePlan *plan, const XrOsUdpDestination *destination,
     size_t length, uint64_t deadline, bool receive) {
-    if (!empty || *empty || !connect_storage(plan) || !xrt_class_backing_matches(header, plan))
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(empty && !*empty && connect_storage(plan) && xrt_class_backing_matches(header, plan),
+        "a datagram starts with an empty output and a verified socket");
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = xrt_native_values_prepare(xrt_value_root_active(), &billing);
     if (status != XRT_MANAGED_OK) return status;
@@ -159,12 +159,7 @@ static XrtTaskHandle datagram_step(XrtDatagram *io, const uint8_t *payload, uint
             return XRT_TASK_YIELD;
         }
     }
-    switch (observed) {
-    case XRT_NET_READY_OOM: io->status = XRT_MANAGED_OOM; break;
-    case XRT_NET_READY_LIMIT: io->status = XRT_MANAGED_LIMIT; break;
-    case XRT_NET_READY_OVERFLOW: io->status = XRT_MANAGED_OVERFLOW; break;
-    default: break;
-    }
+    io->status = connect_ready_status(observed);
     DatagramStep step = datagram_attempt(io, payload, buffer, observed);
     if (step != DATAGRAM_WOULD_BLOCK) return step == DATAGRAM_INTERRUPTED ? XRT_TASK_YIELD : NULL;
     const XrtNetReadyOwner lifetime = {billing, io->socket, net_descriptor_retain, net_descriptor_drop};
@@ -213,7 +208,7 @@ XR_FUNC void xrt_datagram_drop(XrtDatagram **owned) {
 }
 
 XR_FUNC XrtManagedStatus xrt_datagram_finish(XrtDatagram **owned, XrtDatagramResult *result) {
-    if (!owned || !*owned || !result || !(*owned)->complete) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(owned && *owned && result && (*owned)->complete, "a datagram is finished once after it completed");
     XrtManagedStatus status = (*owned)->status;
     if (status == XRT_MANAGED_OK) *result = (*owned)->result;
     xrt_datagram_drop(owned);

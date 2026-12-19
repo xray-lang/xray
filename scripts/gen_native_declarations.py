@@ -713,7 +713,7 @@ def render_task_identity(root):
             if raw.strip() and not raw.strip().startswith('//')]
     expected = [
         'enum TaskResult<T, E: Error> {', 'Success { value: T },', 'Error { error: E },',
-        'Panic { info: PanicInfo },', 'Cancelled,', '}',
+        'Cancelled,', '}',
         'class Task<T: Sendable, E: Error & Sendable = Never> {', 'ref cancel()',
         'ref poll() -> TaskResult<T, E>?', 'ref awaitResult() -> TaskResult<T, E>', '}',
     ]
@@ -731,7 +731,8 @@ def render_task_identity(root):
         raise ValueError('Task source differs from its complete governed declaration')
     output = []
     facts = []
-    for index, (number, raw) in enumerate(rows[7:-1]):
+    task_header = next(i for i, text in enumerate(expected) if text.startswith("class Task<"))
+    for index, (number, raw) in enumerate(rows[task_header+1:-1]):
         text = raw.strip()
         private = text.startswith('private static ')
         if private:
@@ -790,7 +791,7 @@ def render_task_identity(root):
             'XR_NATIVE_TERM_'+{'cancel':'UNIT', 'poll':'NULLABLE_TASK_RESULT', 'awaitResult':'TASK_RESULT',
                 '__allBegin':'TASK_ARRAY','__firstBegin':'TASK_ELEMENT','all':'ARRAY_ELEMENT','first':'ELEMENT','timeout':'ELEMENT',
                 'checkCancelled':'UNIT','isMain':'BOOL','yieldNow':'UNIT'}[name]]) + '},')
-    number, raw = rows[6]
+    number, raw = rows[task_header]
     digest = hashlib.sha256(source.encode('utf-8')).digest()
     output += ['};', 'static const char *const xr_native_task_type_parameters[] = {"T", "E"};',
         'static const XrNativeTypeDeclaration xr_native_task = {',
@@ -1002,7 +1003,7 @@ def channel_result_rows(root):
             ('Endian', 'ENDIAN', [('Native','NONE'),('LE','NONE'),('BE','NONE')], 0, 0),
             ('Cancelled', 'CANCELLED', [('Cancelled','NONE')], 18, 0),
             ('Timeout', 'TASK_TIMEOUT', [('Timeout','NONE')], 0, 0),
-            ('TaskResult', 'TASK_RESULT', [('Success','TYPE_PARAM_0'),('Error','ERROR'),('Panic','PANIC_INFO'),('Cancelled','NONE')], 19, 2),
+            ('TaskResult', 'TASK_RESULT', [('Success','TYPE_PARAM_0'),('Error','ERROR'),('Cancelled','NONE')], 19, 2),
             ('CompressionError', 'COMPRESSION_ERROR', [('InvalidData','NONE'),('OutputLimitExceeded','NONE')], 0, 0),
             ('NumberParseError', 'NUMBER_PARSE_ERROR', [('InvalidSyntax','NONE'),('OutOfRange','NONE')], 0, 0)]
     for name, kind, variants, _, arity in rows:
@@ -1027,7 +1028,7 @@ def render_channel_result_identities(root):
         variable={7:'recv', 8:'send_result', 17:'utf8_error', 18:'cancelled', 19:'task_result'}[native_id]
         line,raw=next((number,raw) for number,raw in enumerate(prelude.splitlines(),1) if 'XR_BUILTIN_ENUM("'+name+'",' in raw)
         if native_id==19:
-            for index,(field,spelling,term) in enumerate((('value','T','ELEMENT'),('error','E','UNADMITTED'),('info','PanicInfo','UNADMITTED'))):
+            for index,(field,spelling,term) in enumerate((('value','T','ELEMENT'),('error','E','UNADMITTED'))):
                 lines += ['static const XrNativeParameter xr_native_task_result_parameters_'+str(index)+'[] = {',
                           '    {'+c_string(field)+', '+c_string(spelling)+', XR_NATIVE_TERM_'+term+', false, false, false}', '};']
         elif arity:
@@ -1065,15 +1066,35 @@ def prelude_declaration_rows(root):
     return rows
 
 
+TEST_FAILURE_SOURCE = 'stdlib/prelude/test_failure.xr'
+
+
+def test_failure_declaration(root):
+    failure = (root / TEST_FAILURE_SOURCE).read_text(encoding='utf-8')
+    declaration = re.sub(r'//[^\n]*', '', failure)
+    normalized = ' '.join(declaration.split())
+    if normalized != (
+            'export enum TestFailure { Failed { message: string, line: i64, column: i64 } }'):
+        raise ValueError('TestFailure must carry the message and source location')
+    core = (root / 'src/xir/xcore_declarations.xr').read_text(encoding='utf-8')
+    if normalized not in core.splitlines():
+        raise ValueError('isolated assertion factory disagrees with the TestFailure prelude declaration')
+    line = declaration.count('\n', 0, declaration.index('export')) + 1
+    return failure, line, ('TestFailure', None, [('Failed', 'TEST_FAILURE')], 0, 0)
+
+
 def render_prelude_source(root):
     """Project complete governed enum definitions through ordinary Source checking."""
     prelude,rows=channel_result_rows(root);digest=hashlib.sha256(prelude.encode('utf-8')).digest()
     text='// builtin_symbols.def sha256 '+digest.hex()+'\n'
     for name, _, variants, _, arity in rows:
-        payloads={'TYPE_PARAM_0':' { value: T }', 'ERROR':' { error: E }', 'PANIC_INFO':' { info: PanicInfo }', 'NONE':''}
+        payloads={'TYPE_PARAM_0':' { value: T }', 'ERROR':' { error: E }', 'NONE':''}
         values=[variant+payloads[payload] for variant,payload in variants]
         suffix='<T, E: Error>' if arity==2 else '<T>' if arity else ''
         text+='export enum '+name+suffix+' { '+', '.join(values)+' }\n'
+    failure, _, row = test_failure_declaration(root)
+    text += '// test_failure.xr sha256 ' + hashlib.sha256(failure.encode('utf-8')).hexdigest() + '\n' + failure
+    rows.append(row)
     range_source=(root/'stdlib/prelude/range.xr').read_text(encoding='utf-8').replace('\r\n','\n')
     range_digest=hashlib.sha256(range_source.encode('utf-8')).digest()
     text+='// range.xr sha256 '+range_digest.hex()+'\n'+range_source
@@ -1121,7 +1142,7 @@ def render_prelude_source(root):
         lines.append('static const char *const xir_prelude_variants_'+str(index)+'[] = {'+', '.join(c_string(v) for v,_ in variants)+'};')
     lines.append('static const XirPreludeEnum xir_prelude_enums[] = {')
     for index,(name,_,variants,native_id,arity) in enumerate(rows):
-        field_count=sum(payload!='NONE' for _,payload in variants)
+        field_count=sum(3 if payload == 'TEST_FAILURE' else int(payload != 'NONE') for _,payload in variants)
         lines.append('    {'+c_string(name)+', '+str(native_id)+', '+str(len(variants))+', '+str(arity)+', '+str(field_count)+', xir_prelude_variants_'+str(index)+'},')
     lines += ['};','static const XirPreludeSource xir_prelude_source = {','    '+c_string(text)+',',
               '    {'+', '.join(str(byte) for byte in digest)+'},','    xir_prelude_enums, '+str(len(rows))+',',

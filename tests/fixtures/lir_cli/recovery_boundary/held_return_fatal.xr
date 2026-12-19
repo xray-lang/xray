@@ -1,0 +1,24 @@
+fn update(values: Array<i64>, index: i64) -> Array<i64> {
+    var edited = values
+    edited[0] = 42
+    edited.push(7)
+    edited[index] = 99
+    return edited
+}
+fn rename(table: Map<string, i64>, n: i64) -> Map<string, i64> {
+    var result = table
+    result.set("updated", n)
+    return result
+}
+fn exercise() {
+    var values = [3, 5]
+    const snapshot = values
+    values = update(values, 4)
+    values = update(values, 1)
+    print("ok", values, snapshot)
+    var table = {"updated": 1}
+    const previous = table
+    table = rename(table, 2)
+    print(table["updated"] ?? 0, previous["updated"] ?? 0)
+}
+exercise()

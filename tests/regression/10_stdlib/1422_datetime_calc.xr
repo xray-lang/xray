@@ -11,28 +11,28 @@ import datetime
 fn test_add_days() {
     var dt = datetime.create(2024, 6, 15, 12, 0, 0)
     var result = dt.add(10, "days")
-    assertEqual(result.day(), 25)
+    expectEqual(result.day(), 25)
 }
 
 @test
 fn test_add_hours() {
     var dt = datetime.create(2024, 6, 15, 12, 0, 0)
     var result = dt.add(5, "hours")
-    assertEqual(result.hour(), 17)
+    expectEqual(result.hour(), 17)
 }
 
 @test
 fn test_add_minutes() {
     var dt = datetime.create(2024, 6, 15, 12, 0, 0)
     var result = dt.add(30, "minutes")
-    assertEqual(result.minute(), 30)
+    expectEqual(result.minute(), 30)
 }
 
 @test
 fn test_add_seconds() {
     var dt = datetime.create(2024, 6, 15, 12, 0, 0)
     var result = dt.add(45, "seconds")
-    assertEqual(result.second(), 45)
+    expectEqual(result.second(), 45)
 }
 
 // ============================================================
@@ -43,14 +43,14 @@ fn test_add_seconds() {
 fn test_subtract_days() {
     var dt = datetime.create(2024, 6, 15, 12, 0, 0)
     var result = dt.add(-5, "days")
-    assertEqual(result.day(), 10)
+    expectEqual(result.day(), 10)
 }
 
 @test
 fn test_subtract_hours() {
     var dt = datetime.create(2024, 6, 15, 12, 0, 0)
     var result = dt.add(-2, "hours")
-    assertEqual(result.hour(), 10)
+    expectEqual(result.hour(), 10)
 }
 
 // ============================================================
@@ -62,7 +62,7 @@ fn test_diff_one_day_seconds() {
     var dt1 = datetime.create(2024, 6, 15, 12, 0, 0)
     var dt2 = datetime.create(2024, 6, 16, 12, 0, 0)
     var diff = dt1.diff(dt2, "seconds")
-    assertEqual(diff, -86400)
+    expectEqual(diff, -86400)
 }
 
 @test
@@ -70,7 +70,7 @@ fn test_diff_one_day_minutes() {
     var dt1 = datetime.create(2024, 6, 15, 12, 0, 0)
     var dt2 = datetime.create(2024, 6, 16, 12, 0, 0)
     var diff = dt1.diff(dt2, "minutes")
-    assertEqual(diff, -1440)
+    expectEqual(diff, -1440)
 }
 
 @test
@@ -78,7 +78,7 @@ fn test_diff_one_day_hours() {
     var dt1 = datetime.create(2024, 6, 15, 12, 0, 0)
     var dt2 = datetime.create(2024, 6, 16, 12, 0, 0)
     var diff = dt1.diff(dt2, "hours")
-    assertEqual(diff, -24)
+    expectEqual(diff, -24)
 }
 
 @test
@@ -86,7 +86,7 @@ fn test_diff_reverse() {
     var dt1 = datetime.create(2024, 6, 16, 12, 0, 0)
     var dt2 = datetime.create(2024, 6, 15, 12, 0, 0)
     var diff = dt1.diff(dt2, "hours")
-    assertEqual(diff, 24)
+    expectEqual(diff, 24)
 }
 
 // ============================================================
@@ -97,14 +97,14 @@ fn test_diff_reverse() {
 fn test_weekday_range() {
     var dt = datetime.create(2024, 6, 15)
     var wd = dt.weekday()
-    assert(wd >= 0 && wd <= 6)
+    expect(wd >= 0 && wd <= 6)
 }
 
 @test
 fn test_weekday_now() {
     var dt = datetime.now()
     var wd = dt.weekday()
-    assert(wd >= 0 && wd <= 6)
+    expect(wd >= 0 && wd <= 6)
 }
 
 // ============================================================
@@ -114,21 +114,21 @@ fn test_weekday_now() {
 @test
 fn test_offset_reasonable() {
     var offset = datetime.offset()
-    assert(offset >= -720 && offset <= 840)
+    expect(offset >= -720 && offset <= 840)
 }
 
 @test
 fn test_to_utc() {
     var local = datetime.now()
     var utc = local.toUTC()
-    assert(utc.year() >= 2024)
+    expect(utc.year() >= 2024)
 }
 
 @test
 fn test_to_local() {
     var utc = datetime.utc()
     var local = utc.toLocal()
-    assert(local.year() >= 2024)
+    expect(local.year() >= 2024)
 }
 
 // ============================================================
@@ -139,23 +139,23 @@ fn test_to_local() {
 fn test_is_before() {
     var dt1 = datetime.create(2024, 1, 1)
     var dt2 = datetime.create(2024, 12, 31)
-    assert(dt1.isBefore(dt2))
-    assert(!dt2.isBefore(dt1))
+    expect(dt1.isBefore(dt2))
+    expect(!dt2.isBefore(dt1))
 }
 
 @test
 fn test_is_after() {
     var dt1 = datetime.create(2024, 12, 31)
     var dt2 = datetime.create(2024, 1, 1)
-    assert(dt1.isAfter(dt2))
-    assert(!dt2.isAfter(dt1))
+    expect(dt1.isAfter(dt2))
+    expect(!dt2.isAfter(dt1))
 }
 
 @test
 fn test_equals() {
     var dt1 = datetime.create(2024, 6, 15, 12, 0, 0)
     var dt2 = datetime.create(2024, 6, 15, 12, 0, 0)
-    assert(dt1.equals(dt2))
+    expect(dt1.equals(dt2))
 }
 
 // ============================================================
@@ -165,19 +165,19 @@ fn test_equals() {
 @test
 fn test_is_leap_year() {
     var dt2024 = datetime.create(2024, 1, 1)
-    assert(dt2024.isLeapYear())
+    expect(dt2024.isLeapYear())
     var dt2023 = datetime.create(2023, 1, 1)
-    assert(!dt2023.isLeapYear())
+    expect(!dt2023.isLeapYear())
 }
 
 @test
 fn test_days_in_month() {
     var feb_leap = datetime.create(2024, 2, 1)
-    assertEqual(feb_leap.daysInMonth(), 29)
+    expectEqual(feb_leap.daysInMonth(), 29)
     var feb_normal = datetime.create(2023, 2, 1)
-    assertEqual(feb_normal.daysInMonth(), 28)
+    expectEqual(feb_normal.daysInMonth(), 28)
     var jan = datetime.create(2024, 1, 1)
-    assertEqual(jan.daysInMonth(), 31)
+    expectEqual(jan.daysInMonth(), 31)
 }
 
 // ============================================================
@@ -189,6 +189,6 @@ fn test_add_months_clamp() {
     // Jan 31 + 1 month should be Feb 28/29, not March
     var dt = datetime.create(2024, 1, 31)
     var result = dt.add(1, "months")
-    assertEqual(result.month(), 2)
-    assertEqual(result.day(), 29)  // 2024 is leap year
+    expectEqual(result.month(), 2)
+    expectEqual(result.day(), 29)  // 2024 is leap year
 }

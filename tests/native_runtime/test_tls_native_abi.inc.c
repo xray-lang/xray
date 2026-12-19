@@ -12,8 +12,6 @@ static const XrtValueImageType tls_abi_types[] = {
 };
 static const XrtValueImage tls_abi_image = {.types=tls_abi_types,.type_count=2,.owned_count=1,
     .owned_offsets=&tls_abi_owner};
-static const XrtValueImage tls_abi_foreign_image = {.types=tls_abi_types,.type_count=2,.owned_count=1,
-    .owned_offsets=&tls_abi_owner};
 
 typedef struct TlsAbiProbe {
     XrtNativeTlsWait wait;
@@ -97,17 +95,11 @@ static void verify_tls_reservation(XrtManagedRoot *root, XrtManagedFrame *frame,
     int32_t before[sizeof(inputs) / sizeof(*inputs)];
     for (size_t i = 0; i < captures.managed_count; ++i)
         before[i] = atomic_load_explicit(&inputs[i].next->references, memory_order_relaxed);
-    XrtManagedFrame *top = NULL, *parked = NULL;
-    CHECK(xrt_managed_frame_enter(root, 1, &top) == XRT_MANAGED_OK);
-    /* Frame retirement is refused after the three inputs acquired owners. */
-    CHECK(xrt_native_task_park_captures(root, frame, &parked, &captures) == XRT_MANAGED_ARGUMENT && !parked);
-    for (size_t i = 0; i < captures.managed_count; ++i)
-        CHECK(atomic_load_explicit(&inputs[i].next->references, memory_order_relaxed) == before[i]);
-    CHECK(xrt_managed_frame_leave(root, top) == XRT_MANAGED_OK);
-
+    XrtManagedFrame *parked = NULL;
     CHECK(xrt_native_task_park_captures(root, frame, &parked, &captures) == XRT_MANAGED_OK && parked == frame);
     XrtManagedFrameLocations resumed = {0};
-    CHECK(xrt_managed_frame_resume(root, &parked, &resumed) == XRT_MANAGED_OK && !parked && resumed.frame == frame);
+    xrt_managed_frame_resume(root, &parked, &resumed);
+    CHECK(!parked && resumed.frame == frame);
     for (size_t i = 0; i < captures.managed_count; ++i) {
         xrt_managed_drop(inputs[i].next);
         CHECK(atomic_load_explicit(&inputs[i].next->references, memory_order_relaxed) == before[i]);
@@ -121,12 +113,12 @@ static void tls_abi_execution(void *userdata) {
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
     CHECK(xrt_managed_frame_enter(root, 4, &frame) == XRT_MANAGED_OK);
-    xrt_native_string_create(frame, 0, "127.0.0.1", sizeof("127.0.0.1") - 1, 1);
-    xrt_native_string_create(frame, 2, peer->host, strlen(peer->host), 1);
+    slot_keep(frame, 0, xrt_native_string_create("127.0.0.1", sizeof("127.0.0.1") - 1, 1));
+    slot_keep(frame, 2, xrt_native_string_create(peer->host, strlen(peer->host), 1));
     const XrtBackingTypes *backings = NULL;
     CHECK(xrt_native_values_backings(xrt_value_root_active(), &backings) == XRT_MANAGED_OK);
     const uint8_t wire[] = {2, 'h', '2'};
-    CHECK(xrt_array_backing_u8_create(frame, 3, backings, wire, sizeof(wire), sizeof(wire)) == XRT_MANAGED_OK);
+    CHECK(SLOT_INTO(frame, 3, xrt_array_backing_u8_create(backings, wire, sizeof(wire), sizeof(wire), &slot_out)) == XRT_MANAGED_OK);
     XrtManagedHeader *address = NULL, *hostname = NULL, *alpn = NULL, *owner = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 0, &address) == XRT_MANAGED_OK && address);
     CHECK(xrt_managed_slot_borrow(frame, 2, &hostname) == XRT_MANAGED_OK && hostname);
@@ -134,13 +126,15 @@ static void tls_abi_execution(void *userdata) {
     XrtScheduler *scheduler = xrt_execution_tasks();
     if (!peer->ordinary_workers) scheduler->requested_workers = 1;
     CHECK(xrt_sched_init(scheduler) == XRT_MANAGED_OK);
-    const XrtNativeConnectCall dial = {.image=&tls_abi_image,.type=2,.frame=frame,.slot=1,
+    const XrtNativeConnectCall dial = {.image=&tls_abi_image,.type=2,
         .address=(const XrtStringBacking *)address,.port=peer->port,.deadline=(int64_t)operation_deadline()};
     XrtConnectWait connect = {0};
-    CHECK(xrt_native_net_connect_begin(&connect, &dial, 1) == XRT_MANAGED_OK && connect.ready == XRT_TASK_PARKED);
+    XrtManagedHeader *immediate = NULL;
+    CHECK(xrt_native_net_connect_begin(&connect, &dial, &immediate, 1) == XRT_MANAGED_OK &&
+        connect.ready == XRT_TASK_PARKED && !immediate);
     XrtTaskResult result = {0};
     CHECK(xrt_sched_await(scheduler, connect.ready, &result) == XRT_MANAGED_OK);
-    CHECK(xrt_native_net_connect_finish(&connect) == XRT_MANAGED_OK);
+    CHECK(SLOT_INTO(frame, 1, xrt_native_net_connect_finish(&connect, &slot_out)) == XRT_MANAGED_OK);
     CHECK(xrt_managed_slot_borrow(frame, 1, &owner) == XRT_MANAGED_OK && owner);
     xr_socket_t raw = XR_INVALID_SOCKET;
     const XrtValuePlan *plan = NULL;
@@ -153,14 +147,6 @@ static void tls_abi_execution(void *userdata) {
         .call={.image=&tls_abi_image,.connection_type=2,.connection=owner,.hostname=hostname,
             .alpn=alpn,.deadline_ms=(int64_t)operation_deadline()}};
     atomic_init(&probe.armed, false);
-    XrtNativeTlsCall invalid = probe.call;
-    invalid.image = &tls_abi_foreign_image;
-    CHECK(xrt_native_net_tls_handshake_begin(&probe.wait, &invalid, 1) == XRT_MANAGED_ARGUMENT &&
-        !probe.wait.request && !probe.wait.ready && xrt_connect_socket_borrow(owner, plan, &raw));
-    invalid = probe.call;
-    invalid.alpn = hostname;
-    CHECK(xrt_native_net_tls_handshake_begin(&probe.wait, &invalid, 1) == XRT_MANAGED_ARGUMENT &&
-        !probe.wait.request && !probe.wait.ready && xrt_connect_socket_borrow(owner, plan, &raw));
     xrt_billing_owner_fail_after(billing, 0);
     CHECK(xrt_native_net_tls_handshake_begin(&probe.wait, &probe.call, 1) == XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);

@@ -167,9 +167,9 @@ static XR_NOINLINE XrRbcStatus xr_rbc_aggregate_control(const XrRbcModule *modul
         }
         if (!xr_rbc_callable_arguments_valid(module, callee, stack->slots + base)) return XR_RBC_INVALID;
         frame = &stack->frames[stack->depth++];
-        *frame = (XrRbcFrame){access.callee, 0, base,
-            callee->aggregate_result_type ? access.destination : access.window,
-            stack->cell_count, 0, stack->spill_count, 0};
+        *frame = (XrRbcFrame){.function=access.callee, .base=base,
+            .destination=callee->aggregate_result_type ? access.destination : access.window,
+            .cell_base=stack->cell_count, .spill_base=stack->spill_count};
         xr_rbc_cells_begin(stack,frame->cell_base,callee->cell_count);
 
         xr_rbc_entry_clear(stack->slots + base, &stack->entries[access.callee]);
@@ -182,8 +182,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_aggregate_control(const XrRbcModule *modul
         for (uint32_t n = 0; n < access.count; ++n) {
             XrRbcAggregateValue actual = function->aggregate_values[function->aggregate_arguments[access.first + n]];
             XrRbcAggregateValue formal = callee->aggregate_values[callee->aggregate_parameters[n]];
-            XrRbcAggregateLayout layout;
-            xr_rbc_aggregate_layout(module->aggregate_types[actual.type], &layout);
+            XrRbcAggregateLayout layout = xr_rbc_admitted_aggregate_layout(module->aggregate_types[actual.type]);
             memcpy(xr_rbc_aggregate_value(stack, frame, formal),
                 xr_rbc_aggregate_value(stack, &stack->frames[parent], actual), layout.size);
         }
@@ -191,10 +190,9 @@ static XR_NOINLINE XrRbcStatus xr_rbc_aggregate_control(const XrRbcModule *modul
     }
     XrRbcAggregateValue value = function->aggregate_values[access.source];
     XrPodType type = module->aggregate_types[value.type];
-    XrRbcAggregateLayout layout;
-    xr_rbc_aggregate_layout(type, &layout);
     const uint8_t *bytes = xr_rbc_aggregate_value(stack, frame, value);
     if (parent) {
+        XrRbcAggregateLayout layout = xr_rbc_admitted_aggregate_layout(type);
         const XrRbcFrame *caller = &stack->frames[parent - 1];
         const XrRbcFunction *receiver = &module->functions[caller->function];
         XR_DCHECK(caller->aggregate_base, "call reserved its receiving aggregate area before pushing the callee");

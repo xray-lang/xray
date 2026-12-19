@@ -28,9 +28,9 @@ static XrXirArtifact *interface_checked_fixture(const XrXirCompileContext *conte
     XrXirInstruction ops[] = {
         {XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},41,{0}},
         {XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}}};
-    XrXirBlock block = {0,2,0,0};
+    XrXirBlock block = {.count=2};
     XrXirInstruction init = {XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}};
-    XrXirBlock init_block = {0,1,0,0};
+    XrXirBlock init_block = {.count=1};
     XrXirFunction functions[] = {
         {"main",4,NULL,0,XR_XIR_I64,&block,1,ops,2,NULL,0,.error_type=XR_XIR_NEVER},
         {"init",4,NULL,0,XR_XIR_UNIT,&init_block,1,&init,1,NULL,0,.error_type=XR_XIR_NEVER},

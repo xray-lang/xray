@@ -1,2 +1,1 @@
-try { print(42) }
-catch panic { print("unexpected") }
+print(42)

@@ -6,46 +6,46 @@ import { NetError } from net
 // @test module exports exist
 @test
 fn test_net_core_apis() {
-    assert(typeName(net.dial) == "function")
-    assert(typeName(net.dialEndpoint) == "function")
-    assert(typeName(net.listen) == "function")
-    assert(typeName(net.accept) == "function")
-    assert(typeName(net.readInto) == "function")
-    assert(typeName(net.readBytes) == "function")
-    assert(typeName(net.writeBytes) == "function")
-    assert(typeName(net.copy) == "function")
-    assert(typeName(net.copyBidirectional) == "function")
-    assert(typeName(net.shutdownRead) == "function")
-    assert(typeName(net.shutdownWrite) == "function")
-    assert(typeName(net.shutdown) == "function")
-    assert(typeName(net.close) == "function")
-    assert(typeName(net.lookup) == "function")
-    assert(typeName(net.resolve) == "function")
-    assert(typeName(net.fd) == "function")
-    assert(typeName(net.setReadDeadline) == "function")
-    assert(typeName(net.setWriteDeadline) == "function")
-    assert(typeName(net.setDeadline) == "function")
-    assert(typeName(net.setAcceptDeadline) == "function")
-    assert(typeName(net.lastError) == "function")
-    assert(typeName(net.lastErrno) == "function")
+    expect(typeName(net.dial) == "function")
+    expect(typeName(net.dialEndpoint) == "function")
+    expect(typeName(net.listen) == "function")
+    expect(typeName(net.accept) == "function")
+    expect(typeName(net.readInto) == "function")
+    expect(typeName(net.readBytes) == "function")
+    expect(typeName(net.writeBytes) == "function")
+    expect(typeName(net.copy) == "function")
+    expect(typeName(net.copyBidirectional) == "function")
+    expect(typeName(net.shutdownRead) == "function")
+    expect(typeName(net.shutdownWrite) == "function")
+    expect(typeName(net.shutdown) == "function")
+    expect(typeName(net.close) == "function")
+    expect(typeName(net.lookup) == "function")
+    expect(typeName(net.resolve) == "function")
+    expect(typeName(net.fd) == "function")
+    expect(typeName(net.setReadDeadline) == "function")
+    expect(typeName(net.setWriteDeadline) == "function")
+    expect(typeName(net.setDeadline) == "function")
+    expect(typeName(net.setAcceptDeadline) == "function")
+    expect(typeName(net.lastError) == "function")
+    expect(typeName(net.lastErrno) == "function")
 }
 
 // @test TLS APIs exist
 @test
 fn test_net_tls_apis() {
-    assert(typeName(net.hasTLS) == "function")
-    assert(typeName(net.upgradeTLS) == "function")
+    expect(typeName(net.hasTLS) == "function")
+    expect(typeName(net.upgradeTLS) == "function")
     var tls = net.hasTLS()
-    assert(typeName(tls) == "bool")
+    expect(typeName(tls) == "bool")
 }
 
 // @test UDP APIs exist
 @test
 fn test_net_udp_apis() {
-    assert(typeName(net.udpBind) == "function")
-    assert(typeName(net.udpMulticastBind) == "function")
-    assert(typeName(net.sendTo) == "function")
-    assert(typeName(net.recvFrom) == "function")
+    expect(typeName(net.udpBind) == "function")
+    expect(typeName(net.udpMulticastBind) == "function")
+    expect(typeName(net.sendTo) == "function")
+    expect(typeName(net.recvFrom) == "function")
 }
 
 // @test multicast group policy is source-owned
@@ -58,7 +58,7 @@ fn test_net_multicast_rejects_unicast_group() {
     } catch (e: NetError) {
         invalid = e == NetError.Invalid
     }
-    assert(invalid)
+    expect(invalid)
 }
 
 fn _multicastGroupRejected(group: string) -> bool {
@@ -74,23 +74,23 @@ fn _multicastGroupRejected(group: string) -> bool {
 // @test multicast syntax validation is allocation-free and exact
 @test
 fn test_net_multicast_rejects_malformed_groups() {
-    assert(_multicastGroupRejected(""))
-    assert(_multicastGroupRejected("239.1.1"))
-    assert(_multicastGroupRejected("239.1.1.1.1"))
-    assert(_multicastGroupRejected("239..1.1"))
-    assert(_multicastGroupRejected("239.1.1."))
-    assert(_multicastGroupRejected("239.256.1.1"))
-    assert(_multicastGroupRejected("239.a.1.1"))
-    assert(_multicastGroupRejected("240.1.1.1"))
+    expect(_multicastGroupRejected(""))
+    expect(_multicastGroupRejected("239.1.1"))
+    expect(_multicastGroupRejected("239.1.1.1.1"))
+    expect(_multicastGroupRejected("239..1.1"))
+    expect(_multicastGroupRejected("239.1.1."))
+    expect(_multicastGroupRejected("239.256.1.1"))
+    expect(_multicastGroupRejected("239.a.1.1"))
+    expect(_multicastGroupRejected("240.1.1.1"))
 }
 
 // @test valid multicast socket setup is available on both VM and AOT
 @test
 fn test_net_multicast_bind() {
     var conn = net.udpMulticastBind("239.255.43.31", 47231, 7, true)
-    assert(net.fd(conn) >= 0)
+    expect(net.fd(conn) >= 0)
     net.close(conn)
-    assertEqual(net.fd(conn), -1)
+    expectEqual(net.fd(conn), -1)
 }
 
 // @test DNS lookup - multiple calls consistent
@@ -98,9 +98,9 @@ fn test_net_multicast_bind() {
 fn test_lookup_consistent() {
     var a1 = net.lookup("localhost")
     var a2 = net.lookup("localhost")
-    assertEqual(len(a1), len(a2))
+    expectEqual(len(a1), len(a2))
     if (len(a1) > 0) {
-        assertEqual(a1[0].toString(), a2[0].toString())
+        expectEqual(a1[0].toString(), a2[0].toString())
     }
 }
 
@@ -109,8 +109,8 @@ fn test_lookup_consistent() {
 fn test_lookup_type() {
     var addrs = net.lookup("localhost")
     for (var i = 0; i < len(addrs); i++) {
-        assert(len(addrs[i].value) > 0)
-        assertEqual(addrs[i].value, addrs[i].toString())
+        expect(len(addrs[i].value) > 0)
+        expectEqual(addrs[i].value, addrs[i].toString())
     }
 }
 

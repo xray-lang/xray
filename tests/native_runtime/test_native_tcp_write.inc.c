@@ -127,17 +127,18 @@ static void write_tcp_loopback(void *context) {
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
     CHECK(xrt_managed_frame_enter(root, 2, &frame) == XRT_MANAGED_OK);
-    xrt_native_string_create(frame, 0, "127.0.0.1", sizeof("127.0.0.1") - 1, 1);
+    slot_keep(frame, 0, xrt_native_string_create("127.0.0.1", sizeof("127.0.0.1") - 1, 1));
     XrtManagedHeader *address = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 0, &address) == XRT_MANAGED_OK);
-    const XrtNativeConnectCall call = {.image = &socket_image, .type = 2, .frame = frame, .slot = 1,
+    const XrtNativeConnectCall call = {.image = &socket_image, .type = 2,
         .address = (const XrtStringBacking *)address, .port = probe->port,
         .deadline = (int64_t)xr_time_monotonic_ms() + 5000};
     XrtConnectWait connect = {0};
+    XrtManagedHeader *immediate = NULL;
     XrtTaskResult ready = {0};
-    CHECK(xrt_native_net_connect_begin(&connect, &call, 1) == XRT_MANAGED_OK);
+    CHECK(xrt_native_net_connect_begin(&connect, &call, &immediate, 1) == XRT_MANAGED_OK && !immediate);
     CHECK(xrt_sched_await(scheduler, connect.ready, &ready) == XRT_MANAGED_OK);
-    CHECK(xrt_native_net_connect_finish(&connect) == XRT_MANAGED_OK);
+    CHECK(SLOT_INTO(frame, 1, xrt_native_net_connect_finish(&connect, &slot_out)) == XRT_MANAGED_OK);
     CHECK(xrt_managed_slot_borrow(frame, 1, &probe->connection) == XRT_MANAGED_OK);
     CHECK(xrt_native_net_conn_plan(&socket_image, 2, probe->connection, &probe->plan) == XRT_MANAGED_OK);
     CHECK(xrt_connect_socket_borrow(probe->connection, probe->plan, &probe->descriptor));

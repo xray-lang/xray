@@ -13,7 +13,7 @@ fn verify() {
     print(len(empty.value.rows))
     print(empty.value.limit)
     print(len(empty.rest))
-    assertEqual(readKnownBatch("{\"rows\":{},\"limit\":7}", JSON.UnknownFields.Reject).value.limit, 7)
+    assert(readKnownBatch("{\"rows\":{},\"limit\":7}", JSON.UnknownFields.Reject).value.limit == 7)
     const generic = read<Batch>("{\"rows\":{\"山\":{\"value\":8}},\"limit\":2}", JSON.UnknownFields.Reject)
     print(generic.value.rows["山"].value)
     print(defaultCount())

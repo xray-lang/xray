@@ -1,0 +1,5 @@
+{
+  "exit": 1,
+  "stdout": "yielded 5\nhas false\n",
+  "stderr": "[Uncaught Panic] E0432: Iterator.next() on an exhausted iterator: every next() must follow a hasNext() that returned true\n"
+}

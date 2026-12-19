@@ -27,13 +27,14 @@ enum AppErr {
 }
 
 // 1. Helper functions used by multiple tests
-fn thr7() { throw AppErr.Msg { s: "from_fn" } }
-fn d4() { throw AppErr.Msg { s: "deep" } }
-fn d3() { d4() }
-fn d2() { d3() }
-fn d1() { d2() }
+fn thr7() throws(AppErr) { throw AppErr.Msg { s: "from_fn" } }
+fn d4() throws(AppErr) { throw AppErr.Msg { s: "deep" } }
+fn d3() throws(AppErr) { d4() }
+fn d2() throws(AppErr) { d3() }
+fn d1() throws(AppErr) { d2() }
+fn successful() throws(AppErr) -> string { return "ret" }
 fn r12() -> string {
-    try { return "ret" } catch (e) { return "no" }
+    try { return successful() } catch (e) { return "no" }
 }
 fn r13() -> string {
     try { throw AppErr.Msg { s: "x" } } catch (e) { return "caught" }
@@ -41,7 +42,7 @@ fn r13() -> string {
 
 // defer-based cleanup that runs even when the body throws.
 var g8 = false
-fn fn8() {
+fn fn8() throws(AppErr) {
     defer { g8 = true }
     throw AppErr.Msg { s: "x" }
 }
@@ -53,7 +54,7 @@ fn test_basic_catch() {
     try { throw AppErr.Msg { s: "e1" } } catch (e) {
         match (e) { AppErr.Msg { s } => { got = s }, }
     }
-    assertEqual(got, "e1")
+    expectEqual(got, "e1")
     print("   PASS")
 }
 
@@ -74,9 +75,9 @@ fn test_nested_rethrow() {
         o6 = true
         match (e) { AppErr.Msg { s } => { outer_msg = s }, }
     }
-    assertEqual(i6, true)
-    assertEqual(o6, true)
-    assertEqual(outer_msg, "outer")
+    expectEqual(i6, true)
+    expectEqual(o6, true)
+    expectEqual(outer_msg, "outer")
     print("   PASS")
 }
 
@@ -87,7 +88,7 @@ fn test_cross_function() {
     try { thr7() } catch (e) {
         match (e) { AppErr.Msg { s } => { captured = s }, }
     }
-    assertEqual(captured, "from_fn")
+    expectEqual(captured, "from_fn")
     print("   PASS")
 }
 
@@ -102,8 +103,8 @@ fn test_constructed_message() {
     try { throw AppErr.Msg { s: "ans=" + string(42) } } catch (e) {
         match (e) { AppErr.Msg { s } => { m2 = s }, }
     }
-    assertEqual(m1, "str")
-    assertEqual(m2, "ans=42")
+    expectEqual(m1, "str")
+    expectEqual(m2, "ans=42")
     print("   PASS")
 }
 
@@ -114,7 +115,7 @@ fn test_deep_call_stack() {
     try { d1() } catch (e) {
         match (e) { AppErr.Msg { s } => { captured = s }, }
     }
-    assertEqual(captured, "deep")
+    expectEqual(captured, "deep")
     print("   PASS")
 }
 
@@ -139,22 +140,22 @@ fn test_rethrow_chain() {
         n11 = n11 + 1
         match (e) { AppErr.Msg { s } => { final_msg = s }, }
     }
-    assertEqual(n11, 3)
-    assertEqual(final_msg, "abc")
+    expectEqual(n11, 3)
+    expectEqual(final_msg, "abc")
     print("   PASS")
 }
 
 @test
 fn test_return_in_try() {
     print("7. return in try")
-    assertEqual(r12(), "ret")
+    expectEqual(r12(), "ret")
     print("   PASS")
 }
 
 @test
 fn test_return_in_catch() {
     print("8. return in catch")
-    assertEqual(r13(), "caught")
+    expectEqual(r13(), "caught")
     print("   PASS")
 }
 
@@ -164,11 +165,11 @@ fn test_sequential() {
     var s14: Array<string> = []
     try { s14.push("a"); throw AppErr.Msg { s: "x" } } catch (e) { s14.push("b") }
     try { s14.push("c"); throw AppErr.Msg { s: "y" } } catch (e) { s14.push("d") }
-    assertEqual(len(s14), 4)
-    assertEqual(s14[0], "a")
-    assertEqual(s14[1], "b")
-    assertEqual(s14[2], "c")
-    assertEqual(s14[3], "d")
+    expectEqual(len(s14), 4)
+    expectEqual(s14[0], "a")
+    expectEqual(s14[1], "b")
+    expectEqual(s14[2], "c")
+    expectEqual(s14[3], "d")
     print("   PASS")
 }
 
@@ -188,10 +189,10 @@ fn test_catch_rethrow_propagates() {
         a20.push("outer-catch")
         match (e) { AppErr.Msg { s } => { outer_msg = s }, }
     }
-    assertEqual(len(a20), 2)
-    assertEqual(a20[0], "inner-catch")
-    assertEqual(a20[1], "outer-catch")
-    assertEqual(outer_msg, "b")
+    expectEqual(len(a20), 2)
+    expectEqual(a20[0], "inner-catch")
+    expectEqual(a20[1], "outer-catch")
+    expectEqual(outer_msg, "b")
     print("   PASS")
 }
 
@@ -200,7 +201,7 @@ fn test_defer_runs_on_throw() {
     print("11. defer cleanup runs on throw")
     g8 = false
     try { fn8() } catch (e) { }
-    assertEqual(g8, true)
+    expectEqual(g8, true)
     print("   PASS")
 }
 
@@ -208,17 +209,17 @@ fn test_defer_runs_on_throw() {
 fn test_defer_lifo_cleanup() {
     print("12. defer LIFO cleanup on error path")
     var order: Array<string> = []
-    fn body() {
+    fn body() throws(AppErr) {
         defer { order.push("close-1") }
         defer { order.push("close-2") }
         order.push("work")
         throw AppErr.Msg { s: "boom" }
     }
     try { body() } catch (e) { order.push("handled") }
-    assertEqual(len(order), 4)
-    assertEqual(order[0], "work")
-    assertEqual(order[1], "close-2")
-    assertEqual(order[2], "close-1")
-    assertEqual(order[3], "handled")
+    expectEqual(len(order), 4)
+    expectEqual(order[0], "work")
+    expectEqual(order[1], "close-2")
+    expectEqual(order[2], "close-1")
+    expectEqual(order[3], "handled")
     print("   PASS")
 }

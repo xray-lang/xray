@@ -64,10 +64,47 @@ fn skipped() { assert(false) }
 ''',
         }, 0, "--jobs", "1", contains=("2 passed", "1 skipped"))
 
+    def test_unannotated_panic_names_the_test_and_aborts(self):
+        source = '@test\nfn fatal() { defer { print(97) }; print(11); assert(false, "fatal assertion") }\n' \
+                 '@test\nfn later() { print(98) }\n@after_each\nfn clean() { print(99) }\n'
+        self.assertEqual(self.invoke({"main_test.xr": source}, 1, "--jobs", "1",
+            contains=("[Test] fatal\n[Uncaught Panic] E0445: fatal assertion",),
+            absent=("xray test:",)), "11\n")
+
+    def test_isolated_panic_runs_the_selected_body_and_continues(self):
+        source = """
+@before_each
+fn setup() { print(10) }
+@test(panics: "E0445")
+fn hit() { defer { print(97) }; print(11); assert(false) }
+@test(panics: "E0413")
+fn hitAgain() { var empty: i64? = null; print(12); print(empty!) }
+@test
+fn later() { print(13) }
+@after_each
+fn done() { print(14) }
+"""
+        self.assertEqual(self.invoke({"main_test.xr": source}, 0, "--jobs", "1",
+            contains=("3 passed, 0 failed",)), "10\n11\n10\n12\n10\n13\n14\n")
+        self.assertEqual(self.invoke({"main_test.xr": source}, 0, "--filter", "hitAgain",
+            contains=("1 passed, 0 failed",)), "10\n12\n")
+
+    def test_isolated_panic_requires_the_right_code_and_action(self):
+        for setup, body, reason in (
+                ("", "assert(false)", "[Test] subject\n[Uncaught Panic] E0445:"),
+                ("", 'print("[Test] subject\\n[Uncaught Panic] E0413:")', "exit 0"),
+                ("", "expect(false)", "unexpected child result"),
+                ("@before_each\nfn setup() { var v: i64? = null; print(v!) }\n",
+                 "print(9898)", "[Test] setup\n[Uncaught Panic] E0413:")):
+            with self.subTest(setup=setup, body=body):
+                source = setup + '@test(panics: "E0413")\nfn subject() { ' + body + ' }\n'
+                self.invoke({"main_test.xr": source}, 1, contains=(
+                    "expected panic E0413", "0 passed, 1 failed", reason), absent=("9898",))
+
     def test_assertion_message_is_reported_and_teardown_runs(self):
         self.invoke({"main_test.xr": '''
 @test
-fn broken() { assert(false, "exact assertion message") }
+fn broken() { expect(false, "exact assertion message") }
 @after_all
 fn done() { print("teardown completed") }
 '''}, 1, "--jobs", "1", contains=("1 failed", "exact assertion message", "teardown completed"))
@@ -76,7 +113,7 @@ fn done() { print("teardown completed") }
         self.invoke({"main_test.xr": '''
 var counter: i64 = 0
 @test
-fn broken() { assert(false) }
+fn broken() { expect(false) }
 @after_each
 fn after() { counter = counter + 1 }
 @test
@@ -85,10 +122,22 @@ fn next() { assert(counter == 1) }
 fn done() { assert(counter == 2); print("teardown completed") }
 '''}, 1, "--jobs", "1", contains=("1 passed", "1 failed", "broken", "teardown completed"))
 
+    def test_failed_test_unwinds_its_cleanup(self):
+        # TestFailure runs the test body's defer before the next case.
+        self.invoke({"main_test.xr": '''
+@test
+fn broken() {
+    defer { print("broken cleanup") }
+    expect(false)
+}
+@test
+fn next() { print("next ran") }
+'''}, 1, "--jobs", "1", contains=("1 passed", "1 failed", "broken cleanup", "next ran"))
+
     def test_fail_fast_still_tears_down(self):
         self.invoke({"main_test.xr": '''
 @test
-fn broken() { assert(false) }
+fn broken() { expect(false) }
 @test
 fn next() { print("UNEXPECTED NEXT") }
 @after_all
@@ -103,7 +152,7 @@ fn done() { print("teardown completed") }
 @test
 fn okay() {{ assert(true) }}
 @{annotation}
-fn teardown() {{ assert(false) }}
+fn teardown() {{ expect(false) }}
 '''}, 1, contains=("teardown", "1 failed"))
 
     def test_setup_failure_is_an_error_and_teardown_runs(self):
@@ -111,7 +160,7 @@ fn teardown() {{ assert(false) }}
             with self.subTest(annotation=annotation):
                 self.invoke({"main_test.xr": f'''
 @{annotation}
-fn setup() {{ assert(false) }}
+fn setup() {{ expect(false) }}
 @test
 fn never() {{ print("UNEXPECTED TEST") }}
 @after_all
@@ -144,7 +193,7 @@ fn isolated() { counter = counter + 1; assert(counter == 1) }
                 text = text.replace(f"print({marker})", f"print({marker + i})")
             if failing:
                 text = text.replace('assert(state == 1, "case state survived the rendezvous")',
-                                    f'assert(false, "failure in file {i + 1}")')
+                                    f'expect(false, "failure in file {i + 1}")')
             path = root / f"{i + 1}-file.xr"
             path.write_text(text, encoding="utf-8")
             paths.append(path)
@@ -206,7 +255,7 @@ fn isolated() { counter = counter + 1; assert(counter == 1) }
             self.assertEqual([(row["passed"], row["failed"], row["errors"], row["skipped"]) for row in rows],
                              [(0, 1, 0, 1), (0, 1, 0, 1)])
             self.assertEqual([row["cases"][0]["message"] for row in rows],
-                             [f"[Uncaught Panic] E0445: failure in file {i}" for i in (1, 2)])
+                             [f'[Uncaught Error] TestFailure.Failed("failure in file {i}", 12, 5)' for i in (1, 2)])
 
     def test_file_jobs_keep_string_and_integer_records_whole(self):
         with tempfile.TemporaryDirectory(prefix="xray-test-job-output-") as directory:
@@ -227,7 +276,7 @@ fn isolated() { counter = counter + 1; assert(counter == 1) }
             self.assertCountEqual(lines, [b"A" * 64, b"B" * 64, b"700", b"701"] * 750 +
                                              [b"201", b"202", b"301", b"302"])
 
-    def test_file_jobs_broken_stdout_does_not_hold_record_lock(self):
+    def test_file_jobs_broken_stdout_is_fatal_before_report_publication(self):
         with tempfile.TemporaryDirectory(prefix="xray-test-job-output-failure-") as directory:
             root = Path(directory)
             paths = self.job_files(root)
@@ -239,21 +288,15 @@ fn isolated() { counter = counter + 1; assert(counter == 1) }
             report = root / "report.json"
             code, output, errors = self.run_job_files(root, paths, ["--jobs", "2", "--report", report],
                 [b"101\n", b"102\n"], break_stdout=True)
-            self.assertEqual((code, output, errors), (1, None, b""))
-            rows = json.loads(report.read_bytes())["files"]
-            self.assertEqual([Path(row["path"]) for row in rows], paths)
-            self.assertEqual([(row["passed"], row["failed"], row["errors"]) for row in rows], [(0, 0, 2)] * 2)
-            for row in rows:
-                self.assertIn("test output failed", row["cases"][0]["message"])
-                self.assertIn("hook @after_each", row["cases"][0]["message"])
-                self.assertIn("hook @after_all", row["error"])
+            self.assertEqual((code, output, errors), (74, None, b""))
+            self.assertFalse(report.exists())
 
     def test_file_jobs_console_owns_diagnostics_in_serial_file_order(self):
         with tempfile.TemporaryDirectory(prefix="xray-test-job-diagnostics-") as directory:
             root = Path(directory)
             cases = {
-                "1-null chosen.xr": '@test\nfn rejected() { var empty: i64? = null; print(empty!) }\n',
-                "2-message.xr": '@test\nfn rejected() { assert(false, "a qualified message") }\n',
+                "1-first chosen.xr": '@test\nfn rejected() { expect(false, "first failure") }\n',
+                "2-message.xr": '@test\nfn rejected() { expect(false, "a qualified message") }\n',
                 "3-source.xr": '@test\nfn rejected() { noSuchFunction() }\n',
             }
             paths = [root / name for name in cases]
@@ -264,12 +307,12 @@ fn isolated() { counter = counter + 1; assert(counter == 1) }
                                    env={**os.environ, "NO_COLOR": "1"}) for jobs in (1, 2)]
             self.assertEqual([(run.returncode, run.stdout) for run in runs], [(1, b""), (1, b"")])
             self.assertEqual(runs[0].stderr, runs[1].stderr)
-            for text in (b"E0413: null value unwrapped", b"E0445: a qualified message",
+            for text in (b'TestFailure.Failed("first failure", 2, 17)', b'TestFailure.Failed("a qualified message", 2, 17)',
                          b"3-source.xr:2:17: error: name is not an initialized value",
                          b"xray test: 0 passed, 3 failed, 0 skipped"):
                 self.assertIn(text, runs[1].stderr)
             if os.name == "nt":
-                self.assertIn(b"\\x5c1-null chosen.xr:2:41-2:41", runs[1].stderr)
+                self.assertIn(b"\\1-first chosen.xr: @test rejected failed", runs[1].stderr)
 
     def test_cancelled_file_jobs_keep_prior_report(self):
         with tempfile.TemporaryDirectory(prefix="xray-test-job-cancel-") as directory:
@@ -296,14 +339,14 @@ fn timeout() {{ {body} }}
 fn after() {{ counter = counter + 1 }}
 @test
 fn next() {{ assert(counter == 1); time.sleep(1) }}
-'''}, 1, "--jobs", "1", contains=("exceeded timeout", "1 passed", "1 failed"))
+'''}, 1, "--jobs", "1", contains=("[Test Timeout] at ", "1 passed", "1 failed"))
 
     def test_original_error_and_teardown_survive_failed_test(self):
         self.invoke({"main_test.xr": '''
 enum Failure { Failed { message: string } }
 var counter: i64 = 0
 @test
-fn fails() { throw Failure.Failed { message: "from-test" } }
+fn fails() throws(Failure) { throw Failure.Failed { message: "from-test" } }
 @after_each
 fn cleanup() { counter = counter + 1 }
 @test
@@ -379,7 +422,8 @@ fn imported() { print("unexpected imported test"); assert(false) }
     def test_failed_initializer_never_retries_or_runs_hooks(self):
         self.assertEqual(self.invoke({"main_test.xr": '''
 print("initialization attempt")
-assert(false, "initialization failed first")
+enum InitFailure { Failed { message: string } }
+if (true) { throw InitFailure.Failed { message: "initialization failed first" } }
 @before_all
 fn setup() { print("unexpected suite setup") }
 @test
@@ -414,7 +458,7 @@ fn selected() { print("test ran") }
     def test_quiet_preserves_guest_output(self):
         self.assertEqual(self.invoke({"main_test.xr": '''
 @test
-fn selected() { print("guest output"); assert(false, "hidden runner diagnostic") }
+fn selected() { print("guest output"); expect(false, "hidden runner diagnostic") }
 @after_all
 fn teardown() { print("guest teardown") }
 '''}, 1, "--quiet", "--verbose",
@@ -434,11 +478,11 @@ fn succeeds() { print(17) }
 @test(skip)
 fn skipped() { assert(false) }
 @test
-fn panics() { assert(false, "first\n\"例\"\\") }
+fn checks() { expect(false, "first\n\"例\"\\") }
 @test
-fn asserts_error() { try! rejected() }
+fn reports_error() throws(Failure) { rejected() }
 @after_all
-fn teardown() { print(23); assert(false, "teardown cause") }
+fn teardown() { print(23); expect(false, "teardown cause") }
 ''', encoding="utf-8")
             invalid = root / "b-诊断.xr"
             invalid.write_text('fn duplicate(a: i64, a: i64) {}\n', encoding="utf-8")
@@ -456,9 +500,9 @@ fn teardown() { print(23); assert(false, "teardown cause") }
             self.assertEqual(outcome["cases"], [
                 {"name": "succeeds", "status": "passed"},
                 {"name": "skipped", "status": "skipped"},
-                {"name": "panics", "status": "failed", "message": '[Uncaught Panic] E0445: first\n"例"\\'},
-                {"name": "asserts_error", "status": "failed",
-                 "message": "[Uncaught Panic] E0446: try! failed: Failure.Detail(42)"},
+                {"name": "checks", "status": "failed", "message": '[Uncaught Error] TestFailure.Failed("first\n"例"\\", 9, 15)'},
+                {"name": "reports_error", "status": "failed",
+                 "message": "[Uncaught Error] Failure.Detail(42)"},
             ])
             self.assertIn("teardown cause", outcome["error"])
             self.assertEqual(Path(diagnostic["path"]), invalid)
@@ -516,7 +560,7 @@ fn timed() { ordinary_helper() }
             source = root / "stopped.xr"
             source.write_text('''
 @test
-fn first() { assert(false, "stopped") }
+fn first() { expect(false, "stopped") }
 @test
 fn later() { print(99) }
 @after_all
@@ -528,11 +572,12 @@ fn cleanup() { print(17) }
             row = json.loads(report.read_bytes())["files"][0]
             self.assertEqual((row["tests"], row["failed"], row["skipped"]), (2, 1, 0))
             self.assertEqual(row["cases"],
-                             [{"name": "first", "status": "failed", "message": "[Uncaught Panic] E0445: stopped"}])
+                             [{"name": "first", "status": "failed", "message": '[Uncaught Error] TestFailure.Failed("stopped", 3, 14)'}])
 
             source.write_text('''
 print("initialization")
-assert(false, "sticky initializer cause")
+enum InitFailure { Failed { message: string } }
+if (true) { throw InitFailure.Failed { message: "sticky initializer cause" } }
 @test
 fn blocked() { print(99) }
 @after_all

@@ -1,10 +1,10 @@
-// Test linked scope sibling cancellation: when one child fails,
+// Test scope sibling cancellation: when one child fails,
 // all other children are cancelled and the scope re-raises the first
 // error through the value-return channel to the parent's `catch (e)`.
 
 enum ChildErr { Failed }
 
-fn failing() -> i64 {
+fn failing() throws(ChildErr) -> i64 {
     throw ChildErr.Failed
     return 0
 }
@@ -18,41 +18,37 @@ fn slow_ok() -> i64 {
     }
     return x
 }
-fn test_two_children() {
+fn test_two_children() throws(TestFailure) {
     var caught = false
     try {
-        linked scope {
+        scope {
             go ok()
             go failing()
         }
     } catch (e) {
         caught = true
     }
-    assert(caught, "linked scope should throw when child fails")
+    expect(caught, "scope should throw when child fails")
 }
-fn test_slow_sibling() {
+fn test_slow_sibling() throws(TestFailure) {
     var caught = false
     try {
-        linked scope {
+        scope {
             go slow_ok()
             go failing()
         }
     } catch (e) {
         caught = true
     }
-    assert(caught, "linked scope should throw even with slow sibling")
+    expect(caught, "scope should throw even with slow sibling")
 }
-fn test_all_success() {
-    var caught = false
-    try {
-        linked scope {
-            go ok()
-            go ok()
-        }
-    } catch (e) {
-        caught = true
+fn test_all_success() throws(TestFailure) {
+    scope {
+        var a = go ok()
+        var b = go ok()
+        expectEqual(await a, 42)
+        expectEqual(await b, 42)
     }
-    assert(!caught, "linked scope with all success should not throw")
 }
 
 @test

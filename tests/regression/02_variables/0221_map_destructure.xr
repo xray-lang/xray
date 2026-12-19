@@ -7,23 +7,23 @@ fn test_map_destructure() {
     var data: JSON.Object = {"name": "Alice", "age": 30, "city": "Beijing"}
     var n = data["name"]
     var a = data["age"]
-    assert(n is string)
-    assertEqual(n as string, "Alice")
-    assert(a is i64)
-    assertEqual(a as i64, 30)
+    expect(n is string)
+    expectEqual(n as string, "Alice")
+    expect(a is i64)
+    expectEqual(a as i64, 30)
 
     var c = data["city"]
-    assert(c is string)
-    assertEqual(c as string, "Beijing")
+    expect(c is string)
+    expectEqual(c as string, "Beijing")
 
     var person: JSON.Object = {"first": "John", "last": "Doe", "id": 123}
     var firstName = person["first"]
     var lastName = person["last"]
     var userId = person["id"]
-    assert(firstName is string)
-    assertEqual(firstName as string, "John")
-    assert(lastName is string)
-    assertEqual(lastName as string, "Doe")
-    assert(userId is i64)
-    assertEqual(userId as i64, 123)
+    expect(firstName is string)
+    expectEqual(firstName as string, "John")
+    expect(lastName is string)
+    expectEqual(lastName as string, "Doe")
+    expect(userId is i64)
+    expectEqual(userId as i64, 123)
 }

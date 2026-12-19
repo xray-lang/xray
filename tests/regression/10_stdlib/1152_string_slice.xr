@@ -5,18 +5,23 @@
 @test
 fn test_slice_basic() {
     var s = "Hello World"
-    assertEqual(s.slice(0, 5), "Hello")
-    assertEqual(s.slice(6, 11), "World")
-    assertEqual(s.slice(0, 11), "Hello World")
+    expectEqual(s.slice(0, 5), "Hello")
+    expectEqual(s.slice(6, 11), "World")
+    expectEqual(s.slice(0, 11), "Hello World")
 }
 
 // ===== Invalid ranges are rejected =====
 
-@test
+@test(panics: "E0433")
 fn test_slice_negative() {
     var s = "Hello World"
-    assertPanics(fn() { s.slice(-1) })
-    assertPanics(fn() { s.slice(0, -1) })
+    s.slice(-1)
+}
+
+@test(panics: "E0433")
+fn test_slice_negative_end() {
+    var s = "Hello World"
+    s.slice(0, -1)
 }
 
 // ===== Single argument =====
@@ -24,25 +29,34 @@ fn test_slice_negative() {
 @test
 fn test_slice_single_arg() {
     var s = "Hello World"
-    assertEqual(s.slice(6), "World")
-    assertEqual(s.slice(0), "Hello World")
+    expectEqual(s.slice(6), "World")
+    expectEqual(s.slice(0), "Hello World")
 }
 
 // ===== Boundary cases =====
 
-@test
+@test(panics: "E0433")
 fn test_slice_boundary() {
     var s = "Hello World"
-    assertPanics(fn() { s.slice(0, 100) })
-    assertPanics(fn() { s.slice(5, 2) })
+    s.slice(0, 100)
+}
+
+@test(panics: "E0433")
+fn test_slice_boundary_reversed() {
+    var s = "Hello World"
+    s.slice(5, 2)
 }
 
 // ===== Empty string =====
 
 @test
 fn test_slice_empty() {
-    assertEqual("".slice(0), "")
-    assertPanics(fn() { "".slice(-1) })
+    expectEqual("".slice(0), "")
+}
+
+@test(panics: "E0433")
+fn test_slice_empty_negative() {
+    "".slice(-1)
 }
 
 // ===== Practical example =====
@@ -50,6 +64,6 @@ fn test_slice_empty() {
 @test
 fn test_slice_extension() {
     var path = "/home/user/file.txt"
-    assertEqual(path.slice(len(path) - 4), ".txt")
-    assertEqual(path.slice(0, len(path) - 4), "/home/user/file")
+    expectEqual(path.slice(len(path) - 4), ".txt")
+    expectEqual(path.slice(0, len(path) - 4), "/home/user/file")
 }

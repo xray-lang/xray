@@ -13,15 +13,15 @@
 
 static XrXirStatus owner_path_edges(ViewOwnerPath *p,uint32_t b,bool *changed) {
     AffineCheck *a=&p->may.affine;
-    for (uint32_t e=0;e<3;++e) {
+    for (uint32_t e=0;e<2;++e) {
         uint32_t target=0;bool present=false;XrXirStatus status=owner_path_edge(p,b,e,true,&target,&present);
         if (status != XR_XIR_OK)
             return status;
         if (!present)
             continue;
         XR_CHECK(a->reachable[target],"conditional propagation stays inside its computed reachable segment");
-        status=affine_copy(a,a->edge,e<2?a->current:p->may.panic);
-        if (status==XR_XIR_OK && e<2) status=affine_phi_edge(a,b,target,false);
+        status=affine_copy(a,a->edge,a->current);
+        if (status==XR_XIR_OK) status=affine_phi_edge(a,b,target,false);
         if (status!=XR_XIR_OK) return status;
         for (uint32_t w=0;w<a->words;++w) {
 

@@ -1,0 +1,99 @@
+name: Task362 instrumented failure matrix
+
+on:
+  push:
+    branches: ['probe/task362-matrix/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  matrix:
+    name: Failure paths (${{ matrix.os }}, ${{ matrix.checks }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            machine: x86_64
+            checks: ASan, LSan, UBSan, paranoid
+          - os: ubuntu-24.04-arm
+            machine: aarch64
+            checks: ASan, LSan, UBSan, paranoid
+          - os: macos-latest
+            machine: arm64
+            checks: ASan, LSan, UBSan, paranoid
+          - os: windows-2022
+            machine: amd64
+            checks: clang-cl ASan, UBSan, paranoid, refunds
+    env:
+      MACHINE: ${{ matrix.machine }}
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONUTF8: '1'
+      VSLANG: '1033'
+      ASAN_OPTIONS: ${{ matrix.os == 'windows-2022' && 'abort_on_error=1' || 'abort_on_error=1:detect_leaks=1' }}
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+        with:
+          persist-credentials: false
+      - name: Preserve byte-exact checkout settings
+        run: git config --local core.autocrlf false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+        with:
+          arch: x64
+      - name: Use LLVM with the leak-checking runtime
+        if: runner.os == 'macOS'
+        run: |
+          brew list --versions llvm || brew install llvm
+          echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
+      - name: Build the isolated CLI and observer
+        shell: python
+        run: |
+          import os, pathlib, platform, shutil, subprocess
+          if platform.machine().lower() != os.environ["MACHINE"]:
+              raise SystemExit(f"Unexpected runner architecture {platform.machine()}")
+          build = pathlib.Path(os.environ["RUNNER_TEMP"]) / "matrix-build"
+          cc, cxx = ("clang-cl", "clang-cl") if os.name == "nt" else ("clang", "clang++")
+          compiler = shutil.which(cc)
+          if not compiler or not shutil.which(cxx):
+              raise SystemExit("LLVM with C and C++ drivers required")
+          if os.name == "nt":
+              resource = subprocess.check_output([compiler, "/clang:-print-resource-dir"], text=True).strip()
+              runtime = pathlib.Path(resource) / "lib/windows"
+              if not (runtime / "clang_rt.asan_dynamic-x86_64.dll").is_file():
+                  raise SystemExit("clang-cl ASan runtime missing")
+              with open(os.environ["GITHUB_PATH"], "a", encoding="utf-8") as path:
+                  print(runtime, file=path)
+              os.environ["PATH"] = str(runtime) + os.pathsep + os.environ["PATH"]
+          subprocess.run(["cmake", "-S", ".", "-G", "Ninja", "-B", str(build), "-DCMAKE_BUILD_TYPE=Debug",
+                          "-DCMAKE_C_COMPILER=" + compiler, "-DCMAKE_CXX_COMPILER=" + shutil.which(cxx),
+                          "-DENABLE_ASAN=ON", "-DENABLE_UBSAN=ON", "-DXR_XIR_PARANOID=ON"], check=True)
+          subprocess.run(["cmake", "--build", str(build), "--target", "xray_task362", "--parallel", "3"],
+                         check=True)
+          subprocess.run(["ctest", "--test-dir", str(build), "--no-tests=error", "--output-on-failure",
+                          "-R", "^test_lir_failure_matrix_driver$"], check=True)
+      - name: Verify all 490 coordinates and host instrumentation
+        run: python -B -X utf8 tests/lir/failure_matrix/check_ci.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: failure-matrix-${{ matrix.os }}-${{ github.sha }}
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/matrix-build/CMakeCache.txt
+            ${{ runner.temp }}/matrix-build/tests/lir/failure_matrix/private/xray_native_link_paths.h
+            ${{ runner.temp }}/matrix-results/**
+            !${{ runner.temp }}/matrix-results/**/guest
+            !${{ runner.temp }}/matrix-results/**/guest.exe

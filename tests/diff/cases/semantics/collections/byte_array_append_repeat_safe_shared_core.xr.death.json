@@ -1,0 +1,5 @@
+{
+  "exit": 1,
+  "stdout": "3\n[66, 67, 68]\n9\n[66, 67, 68, 66, 67, 68, 66, 67, 68]\n4\n[88, 89, 88, 89]\n",
+  "stderr": "[Uncaught Panic] E0430: Array<u8>.repeatFrom range/grow failed\n"
+}

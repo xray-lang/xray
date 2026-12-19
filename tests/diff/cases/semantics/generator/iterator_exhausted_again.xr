@@ -1,0 +1,13 @@
+// death: E0432
+fn one() -> Iterator<i64> {
+    yield 5
+}
+
+var g = one()
+while (g.hasNext()) {
+    print("yielded " + string(g.next()))
+}
+print("has " + string(g.hasNext()))
+
+print("has-after " + string(g.hasNext()))
+print("unreachable " + string(g.next()))

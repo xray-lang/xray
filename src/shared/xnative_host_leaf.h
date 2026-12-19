@@ -84,6 +84,30 @@ static inline XrNativeHostShape xr_native_host_shape(uint32_t callable) {
     default: return XR_NATIVE_HOST_NONE;
     }
 }
+/* The host control hook is separate from blocking policy and scheduler
+ * suspension. For example, getenv and the File operations do not poll it. */
+static inline bool xr_native_host_may_cancel(uint32_t callable) {
+    switch (callable) {
+    case XR_NATIVE_CALLABLE_OS_PPID: case XR_NATIVE_CALLABLE_OS_FREE_MEMORY:
+    case XR_NATIVE_CALLABLE_SYS_PROCESS_KILL: case XR_NATIVE_CALLABLE_NET_LISTEN_FD:
+        return true;
+    default: break;
+    }
+    switch (xr_native_host_shape(callable)) {
+    case XR_NATIVE_HOST_OPTIONAL_STRING_QUERY: return callable != XR_NATIVE_CALLABLE_OS_GETENV;
+    case XR_NATIVE_HOST_PATH_BOOL: case XR_NATIVE_HOST_PATH_PAIR_BOOL:
+    case XR_NATIVE_HOST_CWD_CHANGE: case XR_NATIVE_HOST_FILE_MODE_CHANGE:
+    case XR_NATIVE_HOST_FILE_STAT: case XR_NATIVE_HOST_TEXT_RESULT: case XR_NATIVE_HOST_DIRECTORY:
+    case XR_NATIVE_HOST_LOAD_AVERAGE: case XR_NATIVE_HOST_PROCESS_SIGNAL:
+    case XR_NATIVE_HOST_ENVIRONMENT_EDIT: case XR_NATIVE_HOST_ENVIRONMENT_SNAPSHOT:
+    case XR_NATIVE_HOST_PIPE_OPEN: case XR_NATIVE_HOST_PIPE_READ: case XR_NATIVE_HOST_PIPE_WRITE:
+    case XR_NATIVE_HOST_EXEC_SHELL_SPAWN: case XR_NATIVE_HOST_PROCESS_TRY_WAIT:
+    case XR_NATIVE_HOST_PROCESS_SPAWN:
+        return true;
+    default: return false;
+    }
+}
+
 static inline uint32_t xr_native_host_environment_edit_arity(uint32_t callable) {
     if (callable == XR_NATIVE_CALLABLE_OS_SETENV) return 2;
     return callable == XR_NATIVE_CALLABLE_OS_UNSETENV ? 1u : 0u;

@@ -32,7 +32,6 @@ static XrtChannelResult take(XrtChannelWait *wait, XrtValuePlan *element, int64_
     XrtChannelResult result;
     bool ready = false;
     OK(xrt_channel_wait_take(wait, element, output, &ready, &result)); CHECK(ready);
-    CHECK(xrt_channel_wait_take(wait, element, output, &ready, &result) == XRT_MANAGED_ARGUMENT);
     xrt_channel_wait_drop(wait);
     return result;
 }
@@ -194,7 +193,6 @@ static void parallel_select_peers(const XrtChannelTypes *types, XrtValuePlan *el
             OK(xrt_channel_select_take(selection, element, &value));
             CHECK(value == senders[winner.arm].message);
         }
-        CHECK(xrt_channel_select_poll(selection, 0, false, &winner) == XRT_MANAGED_ARGUMENT);
         xrt_channel_select_drop(selection);
         for (unsigned i = 0; i < 2; ++i) {
             xrt_channel_select_watch_drop(watches[i]);
@@ -299,7 +297,6 @@ static void select_to_select(const XrtChannelTypes *types, XrtValuePlan *element
         CHECK(winner.choice == XRT_CHANNEL_SELECTED && (winner.arm == 1 || winner.arm == 2));
         chosen |= 1u << winner.arm;
         OK(xrt_channel_select_take(a, element, &received)); CHECK(received == message);
-        CHECK(xrt_channel_select_poll(a, seed, false, &winner) == XRT_MANAGED_ARGUMENT);
         xrt_channel_select_drop(a);
         xrt_managed_drop(p.receiver); xrt_managed_drop(p.sender);
         CHECK(event.calls == 1 && !event.references);

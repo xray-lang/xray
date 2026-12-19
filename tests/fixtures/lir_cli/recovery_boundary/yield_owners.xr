@@ -1,0 +1,16 @@
+fn worker(n: i64) -> i64 {
+    var text = "step-${n}"
+    var items = [3, n]
+    defer { print("cleanup", text, items[1]) }
+    Coro.yield()
+    text += "!"
+    items[1] = n + 1
+    Coro.yield()
+    return 42 / n
+}
+
+fn run(n: i64) {
+    print(worker(n))
+}
+
+run(2)

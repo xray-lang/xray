@@ -23,7 +23,7 @@ fn expectsError(root: JSON.Value, path: JSON.Path, expected: JSON.PathError) {
     var caught = false
     try { JSON.require<Ticket>(root, path) }
     catch (error: JSON.PathError) {
-        assertEqual(error, expected)
+        assert(error == expected)
         print(error)
         caught = true
     }

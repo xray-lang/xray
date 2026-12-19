@@ -1,0 +1,30 @@
+// A parked producer keeps its String until the consumer closes it.
+fn values(n: i64) -> Iterator<i64> {
+    var label = "item " + string(n)
+    yield 4
+    print(label)
+    yield 12 / n
+}
+
+fn own(n: i64, divisor: i64) {
+    defer { print("cleanup") }
+    for (v in values(n)) {
+        print(v / divisor)
+    }
+}
+
+// The close is the loop's, but the caller owns the Iterator.
+fn borrow(it: Iterator<i64>) {
+    for (v in it) {
+        print(v)
+    }
+}
+
+fn run(n: i64, divisor: i64) {
+    {
+        own(n, divisor)
+        print("done")
+    }
+}
+
+run(3, 1)

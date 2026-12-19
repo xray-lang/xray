@@ -1,0 +1,21 @@
+import { Options, ParallelError, Plan } from parallel
+
+var intoPlan = try! Plan<i64>(Options(2), lane => lane + 3)
+const intoTouched = Atomic<i64>(0)
+
+fn closeIntoPlan() {
+    intoPlan.close()
+}
+
+var out: Array<i64> = []
+print("dispatch")
+try! intoPlan.mapInto(0..20000, ref out, (state, i) => {
+    intoTouched.add(1, Ordering.Relaxed)
+    if (i == 10000) {
+        closeIntoPlan()
+        var zero = i - 10000
+        return 10 / zero
+    }
+    return state + i
+})
+print("mapinto-miss")

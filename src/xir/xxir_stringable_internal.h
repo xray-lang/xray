@@ -91,14 +91,15 @@ static inline bool xir_stringable_body(const XrXirModule *m,uint32_t index,XrXir
     const XrXirFunction *f=&m->functions[index];
     const XrXirFunctionIdentity *identity=&m->declarations->functions[index];
     if (identity->exported!=1 || identity->nominal_owner || identity->method_kind || identity->member_access ||
-        identity->cleanup_owner || identity->native_callable || identity->test_role || identity->test_timeout_milliseconds ||
+        identity->cleanup_owner || identity->native_callable || identity->test_role ||
+        identity->test_timeout_milliseconds || identity->test_panic_code ||
         (identity->promises & ~(XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_DECLARED_NO_SUSPEND)) ||
         (m->generics && (m->generics[index].parameter_count || m->generics[index].argument_count)) ||
         f->parameter_count!=1 || !f->parameters || f->consume_parameter_count || f->consume_parameters ||
         f->parameters[0]!=subject || f->result!=XR_XIR_STRING ||
         f->error_type!=XR_XIR_NEVER || f->block_count!=1 || !f->blocks ||
         !f->instruction_count || !f->instructions || f->blocks[0].first ||
-        f->blocks[0].count!=f->instruction_count || f->blocks[0].panic || f->blocks[0].frontier || f->operand_count || f->operands) return false;
+        f->blocks[0].count!=f->instruction_count || f->blocks[0].frontier || f->operand_count || f->operands) return false;
     uint32_t value=0;XrXirType type=subject;bool converted=subject==XR_XIR_STRING;
     for (uint32_t i=0;i<f->instruction_count;++i) {
         if (!xir_stringable_step(read)) return false;

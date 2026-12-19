@@ -1,0 +1,25 @@
+fn appendState(suffix: string) {
+    label += suffix
+}
+
+fn appendRef(text: ref string, suffix: string) {
+    const previous = text
+    text += suffix
+    print(previous, text)
+    text = previous
+}
+
+fn appendLocal(suffix: string) {
+    var text = "local"
+    const old = text
+    for (n in [1, 2]) { text += suffix }
+    print(old, text)
+}
+
+var label = "ready"
+{
+    appendState("!")
+    appendRef(ref label, "?")
+    print(label)
+    appendLocal("+")
+}

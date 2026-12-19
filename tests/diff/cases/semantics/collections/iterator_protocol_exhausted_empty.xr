@@ -1,0 +1,5 @@
+// death: E0432
+var empty: Array<i64> = []
+var ei = empty.iterator()
+print("empty-has " + string(ei.hasNext()))
+print("unreachable " + string(ei.next()))

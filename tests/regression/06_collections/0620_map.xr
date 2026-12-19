@@ -5,40 +5,40 @@
 @test
 fn test_map_literal() {
     var m = {"a": 1, "b": 2, "c": 3}
-    assertEqual(len(m), 3)
+    expectEqual(len(m), 3)
 }
 
 @test
 fn test_empty_map() {
     var m: Map<string, i64> = {}
-    assertEqual(len(m), 0)
+    expectEqual(len(m), 0)
 }
 
 @test
 fn test_single_entry() {
     var m = {"key": "value"}
-    assertEqual(len(m), 1)
+    expectEqual(len(m), 1)
 }
 
 // ===== 获取 =====
 @test
 fn test_get_basic() {
     var m: JSON.Object = {"name": "Alice", "age": 30}
-    assert(m.get("name") == "Alice")
-    assert(m.get("age") == 30)
+    expect(m.get("name") == "Alice")
+    expect(m.get("age") == 30)
 }
 
 @test
 fn test_get_missing() {
     var m = {"a": 1}
-    assertEqual(m.get("b"), null)
+    expectEqual(m.get("b"), null)
 }
 
 @test
 fn test_bracket_access() {
     var m = {"x": 10, "y": 20}
-    assertEqual(m["x"], 10)
-    assertEqual(m["y"], 20)
+    expectEqual(m["x"], 10)
+    expectEqual(m["y"], 20)
 }
 
 // ===== 设置 =====
@@ -46,31 +46,31 @@ fn test_bracket_access() {
 fn test_set_new() {
     var m: Map<string, string> = {}
     m.set("key", "value")
-    assertEqual(m.get("key"), "value")
-    assertEqual(len(m), 1)
+    expectEqual(m.get("key"), "value")
+    expectEqual(len(m), 1)
 }
 
 @test
 fn test_set_overwrite() {
     var m = {"key": "old"}
     m.set("key", "new")
-    assertEqual(m.get("key"), "new")
-    assertEqual(len(m), 1)
+    expectEqual(m.get("key"), "new")
+    expectEqual(len(m), 1)
 }
 
 @test
 fn test_bracket_assign() {
     var m: Map<string, i64> = {}
     m["x"] = 100
-    assertEqual(m["x"], 100)
+    expectEqual(m["x"], 100)
 }
 
 // ===== 检查 =====
 @test
 fn test_has_key() {
     var m = {"a": 1, "b": 2}
-    assertEqual(m.containsKey("a"), true)
-    assertEqual(m.containsKey("c"), false)
+    expectEqual(m.containsKey("a"), true)
+    expectEqual(m.containsKey("c"), false)
 }
 
 // ===== 删除 =====
@@ -78,10 +78,10 @@ fn test_has_key() {
 fn test_delete() {
     var m = {"a": 1, "b": 2, "c": 3}
     m.delete("b")
-    assertEqual(len(m), 2)
-    assertEqual(m.containsKey("b"), false)
-    assertEqual(m.containsKey("a"), true)
-    assertEqual(m.containsKey("c"), true)
+    expectEqual(len(m), 2)
+    expectEqual(m.containsKey("b"), false)
+    expectEqual(m.containsKey("a"), true)
+    expectEqual(m.containsKey("c"), true)
 }
 
 @test
@@ -89,7 +89,7 @@ fn test_delete_missing() {
     var m = {"a": 1}
     m.delete("b")
     // 不存在的键
-    assertEqual(len(m), 1)
+    expectEqual(len(m), 1)
 }
 
 // ===== 遍历 =====
@@ -100,7 +100,7 @@ fn test_iterate_values() {
     for (k, v in m) {
         sum += v
     }
-    assertEqual(sum, 6)
+    expectEqual(sum, 6)
 }
 
 @test
@@ -110,7 +110,7 @@ fn test_collect_keys() {
     for (k, v in m) {
         keys.push(k)
     }
-    assertEqual(len(keys), 3)
+    expectEqual(len(keys), 3)
 }
 
 // ===== keys/values =====
@@ -118,14 +118,14 @@ fn test_collect_keys() {
 fn test_keys() {
     var m = {"a": 1, "b": 2}
     var keys = m.keys()
-    assertEqual(len(keys), 2)
+    expectEqual(len(keys), 2)
 }
 
 @test
 fn test_values() {
     var m = {"a": 1, "b": 2}
     var values = m.values()
-    assertEqual(len(values), 2)
+    expectEqual(len(values), 2)
 }
 
 // ===== 清空 =====
@@ -133,23 +133,23 @@ fn test_values() {
 fn test_clear() {
     var m = {"a": 1, "b": 2, "c": 3}
     m.clear()
-    assertEqual(len(m), 0)
+    expectEqual(len(m), 0)
 }
 
 // ===== 不同类型的键值 =====
 @test
 fn test_string_keys() {
     var m = {"hello": 1, "world": 2}
-    assertEqual(m.get("hello"), 1)
+    expectEqual(m.get("hello"), 1)
 }
 
 @test
 fn test_mixed_value_types() {
     var m: JSON.Object = {"int": 42, "str": "hello", "bool": true, "null": null}
-    assert(m.get("int") == 42)
-    assert(m.get("str") == "hello")
-    assert(m.get("bool") == true)
-    assertEqual(m.get("null"), null)
+    expect(m.get("int") == 42)
+    expect(m.get("str") == "hello")
+    expect(m.get("bool") == true)
+    expectEqual(m.get("null"), null)
 }
 
 // ===== 边界条件 =====
@@ -159,8 +159,8 @@ fn test_many_entries() {
     for (var i = 0; i < 100; i++) {
         m.set("key" + i.toString(), i)
     }
-    assertEqual(len(m), 100)
-    assertEqual(m.get("key50"), 50)
+    expectEqual(len(m), 100)
+    expectEqual(m.get("key50"), 50)
 }
 
 @test
@@ -169,6 +169,6 @@ fn test_overwrite_many_times() {
     for (var i = 0; i < 10; i++) {
         m.set("x", i)
     }
-    assertEqual(m.get("x"), 9)
-    assertEqual(len(m), 1)
+    expectEqual(m.get("x"), 9)
+    expectEqual(len(m), 1)
 }

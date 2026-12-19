@@ -49,7 +49,7 @@ static bool lower_json_nullable_body(Lower *c, XrLirFunction function, XrXirType
         .operands=&input, .operand_count=1};
     const XrLirInstruction choose = {.op=XR_LIR_CONDBR, .type=XR_LIR_UNIT,
         .operands=&test, .operand_count=1, .edge_count=2, .edges={{.target=present}, {.target=absent}}};
-    const XrLirInstruction unwrap = {.op=XR_LIR_NULLABLE_UNWRAP, .type=lower_type(c, payload),
+    const XrLirInstruction unwrap = {.op=XR_LIR_NULLABLE_UNWRAP, .type=lower_type(c, payload), .bits=XR_LIR_UNWRAP_PRESENT,
         .operands=&input, .operand_count=1};
     const XrLirInstruction null = {.op=XR_LIR_SUM_NEW, .type=c->json_scalar, .bits=XR_XIR_JSON_NULL_ARM};
     XrLirValue some_value = {0}, null_value = {0};
@@ -90,7 +90,8 @@ static bool lower_json_union_body(Lower *c, XrLirFunction function, XrXirType ty
         XrLirValue payload = {0}, result = {0};
         const XrLirInstruction returned = {.op=XR_LIR_RET, .type=XR_LIR_UNIT, .operands=&result, .operand_count=1};
         body.blocks = &selected;
-        if (!lower_data_union_project(&body, 0, type, member, input, &payload) ||
+        if (!lower_data_union_project(&body, 0, type, member, input, &payload)) return false;
+        if (!xr_lir_internal_value_definition(&c->module->functions[function.id - 1], payload.id) ||
             !lower_emit_json_owned(&body, 0, member, payload, XIR_JSON_ENCODING_DEPTH, &result) ||
             !lower_build(c, xr_lir_set_terminator(c->module, selected, &returned))) return false;
         dispatch = next;

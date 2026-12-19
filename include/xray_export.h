@@ -30,4 +30,12 @@
 #define XRAY_API extern
 #endif
 
+#if defined(_MSC_VER)
+#define XRT_API_NORET XRAY_API __declspec(noreturn)
+#elif defined(__GNUC__) || defined(__clang__)
+#define XRT_API_NORET XRAY_API __attribute__((noreturn))
+#else
+#define XRT_API_NORET XRAY_API _Noreturn
+#endif
+
 #endif  // XRAY_EXPORT_H

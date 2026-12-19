@@ -12,7 +12,8 @@ fn owner() {
         while (!abandon.load(Ordering.Acquire)) {
             Task.yieldNow()
         }
-        assert(false, "owner failed")
+        Task.checkCancelled()
+        assert(false, "cancelled owner returned")
     })
 }
 
@@ -48,14 +49,11 @@ fn trial() {
     while (!retrying.load(Ordering.Acquire)) {
         Task.yieldNow()
     }
+    first.cancel()
     abandon.store(true, Ordering.Release)
     match (first.awaitResult()) {
-        TaskResult.Panic { info } => {
-            print(info.message)
-        },
-        _                         => {
-            print("unexpected owner result")
-        },
+        TaskResult.Cancelled => print("owner cancelled"),
+        _ => assert(false),
     }
     ownerObserved.store(true, Ordering.Release)
     await third

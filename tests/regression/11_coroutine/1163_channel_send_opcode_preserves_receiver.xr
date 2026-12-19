@@ -21,8 +21,8 @@ fn test_chan_send_preserves_receiver() {
     const (tx, rx) = Channel<i64>(0)
     var task = go send_twice(tx, 21, 34)
 
-    assertEqual(recv_int(rx), 21)
-    assertEqual(recv_int(rx), 34)
-    assertEqual(await task, 55)
+    expectEqual(recv_int(rx), 21)
+    expectEqual(recv_int(rx), 34)
+    expectEqual(await task, 55)
     tx.close()
 }

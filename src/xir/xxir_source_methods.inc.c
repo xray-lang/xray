@@ -299,7 +299,6 @@ static bool source_member_value(SourceContext *ctx, AstNode *node, SourceName *b
         SourceRequirementValueRequest request = {receiver,type_arguments,expected};
         return source_requirement_value(ctx,node,&request,value);
     }
-    if (receiver.type == XR_XIR_PANIC_INFO) return source_panic_member(ctx, node, type_arguments, receiver, value);
     if (xr_xir_type_is_enum(&ctx->types, receiver.type) && source_text_same(ctx, NULL, node->as.member_access.name, "name")) {
         if (type_arguments->count) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "enum name is not generic");
         return source_enum_text(ctx, node, receiver, SOURCE_ENUM_NAME, value);
@@ -430,7 +429,7 @@ static bool source_nominal_methods(SourceContext *ctx, uint32_t *next) {
                 method->is_protected ? XR_XIR_MEMBER_PROTECTED : XR_XIR_MEMBER_PUBLIC;
             ctx->identities[index] = (XrXirFunctionIdentity) {owner->module,
                 access ? 0 : ctx->nominals.declarations[d].exported, d + 1, access, 0,
-                method->is_override?XR_XIR_FUNCTION_OVERRIDE:0, method->is_static ? XR_XIR_STATIC_METHOD : XR_XIR_READ_METHOD, 0, 0, 0, 0, 0};
+                method->is_override?XR_XIR_FUNCTION_OVERRIDE:0, method->is_static ? XR_XIR_STATIC_METHOD : XR_XIR_READ_METHOD, 0, 0, 0, 0, 0, 0};
             if (method->nosuspend.span.line)
                 ctx->identities[index].promises |= XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_DECLARED_NO_SUSPEND;
             symbol->kind = SOURCE_FUNCTION; symbol->index = index; symbol->module = owner->module;

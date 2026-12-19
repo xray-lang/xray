@@ -6,13 +6,13 @@ fn test_strict_grammar_matrix() {
         "null", "true", "false", "0", "-42", "3.14", "1e10",
         "\"text\"", "[]", "{}", "[1,true,null]", "{\"a\":1}"
     ]
-    for (text in valid) { assert(JSON.isValid(text), text) }
+    for (text in valid) { expect(JSON.isValid(text), text) }
 
     var invalid = [
         "", "undefined", "NaN", "+1", "01", "[1,]", "{\"a\":1,}",
         "{'a':1}", "{a:1}", "1 2", "[}", "{]"
     ]
-    for (text in invalid) { assert(!JSON.isValid(text), text) }
+    for (text in invalid) { expect(!JSON.isValid(text), text) }
 }
 
 @test
@@ -20,14 +20,14 @@ fn test_nested_document() {
     var doc = try! JSON.parseValue(
         "{\"glossary\":{\"title\":\"example\",\"entries\":[{\"id\":1},{\"id\":2}]}}"
     )
-    assertEqual(try! JSON.require<string>(doc, ["glossary", "title"]), "example")
-    assertEqual(try! JSON.require<i64>(doc, ["glossary", "entries", 1, "id"]), 2)
+    expectEqual(try! JSON.require<string>(doc, ["glossary", "title"]), "example")
+    expectEqual(try! JSON.require<i64>(doc, ["glossary", "entries", 1, "id"]), 2)
 }
 
 @test
 fn test_unicode_and_number_roundtrip() {
     var value = try! JSON.parseValue("{\"text\":\"你好 🎉\",\"n\":-1.25e2}")
-    assertEqual(try! JSON.require<string>(value, ["text"]), "你好 🎉")
-    assertEqual(try! JSON.require<f64>(value, ["n"]), -125.0)
-    assert(JSON.isValid(try! JSON.stringify(value)))
+    expectEqual(try! JSON.require<string>(value, ["text"]), "你好 🎉")
+    expectEqual(try! JSON.require<f64>(value, ["n"]), -125.0)
+    expect(JSON.isValid(try! JSON.stringify(value)))
 }

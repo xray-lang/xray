@@ -23,13 +23,15 @@ XR_FUNC void xrt_runtime_shared_sync_remove(size_t bytes);
 
 /* The caller holds a real owner throughout this immutable metadata borrow.
  * Both callbacks identify the exact producer before its private context can be
- * interpreted. The result borrows the owner's Ops and grants no invocation or
- * mutation permission; no reference, allocation or provider callback occurs. */
-XR_FUNC XrtManagedStatus xrt_managed_producer_borrow(const XrtManagedHeader *,
-    bool (*retain)(void *), void (*drop)(void *), const XrtRuntimeTypeSpec **empty);
+ * interpreted: the result is the owner's spec when that pair produced it, and
+ * NULL for any other owner. The result borrows the owner's Ops and grants no
+ * invocation or mutation permission; no reference, allocation or provider
+ * callback occurs. */
+XR_FUNC const XrtRuntimeTypeSpec *xrt_managed_producer_spec(const XrtManagedHeader *,
+    bool (*retain)(void *), void (*drop)(void *));
 /* A prepared factory already owns its Ops before it has any live payload. */
-XR_FUNC XrtManagedStatus xrt_managed_ops_producer_borrow(const XrtManagedOps *,
-    bool (*retain)(void *), void (*drop)(void *), const XrtRuntimeTypeSpec **empty);
+XR_FUNC const XrtRuntimeTypeSpec *xrt_managed_ops_producer_spec(const XrtManagedOps *,
+    bool (*retain)(void *), void (*drop)(void *));
 /* Compare immutable physical schemas of a real live owner. This neither proves
  * a producer identity nor grants a borrow or mutation permission. */
 /* Runtime-internal object kinds that every owner may allocate. */
@@ -110,12 +112,6 @@ struct XrtManagedOps {
     /* The last static layout this descriptor's immutable plan matched. */
     _Atomic(const XrtRuntimeTypeSpec *) verified;
 };
-/* The answer xrt_managed_layout_matches_static has already cached: true only
- * when this owner's descriptor matched the static layout before. */
-static inline bool xrt_managed_layout_known(const XrtManagedHeader *owner, const XrtRuntimeTypeSpec *expected) {
-    return owner && owner->ops &&
-        atomic_load_explicit(&((XrtManagedOps *)owner->ops)->verified, memory_order_relaxed) == expected;
-}
 
 /* Trusted contiguous-tail producers publish their initialized row count after
  * installing each row, even on pending objects. Only this prefix owns child

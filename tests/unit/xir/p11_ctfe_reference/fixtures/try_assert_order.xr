@@ -7,7 +7,5 @@ fn step(ok:bool) throws(Failure)->i64 {
 }
 fn divide(value:i64)->i64 {return 10/value}
 print(try! (step(true)+step(true)))
-try {print(try! (step(false)+step(true)))}
-catch panic(p) {print(p.code,p.message)}
+print(try! (step(false)+step(true)))
 print(calls)
-try {print(divide(0))} catch panic(p) {print(p.code)}

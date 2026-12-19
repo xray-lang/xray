@@ -1,0 +1,7 @@
+fn probe() {
+    var xs = [1, 2, 3]
+    var view: Slice<i64> = xs["a":"b"]
+    print(len(view))
+}
+
+probe()

@@ -49,7 +49,7 @@ static void lexical_packet_boundaries(XrXirCheckedPacket *packet,const XirLexica
 static void lexical_source_expectations(const XrXirArtifact *artifact) {
     const XrXirModule *module=xr_xir_compile_artifact_module(artifact);
     const char *names[]={"lexicalBlocks","lexicalLoop","lexicalCleanup","lexicalGeneric",
-        "lexicalFactory","lexicalFnExtents","lexicalView","lexicalPanic"};
+        "lexicalFactory","lexicalFnExtents","lexicalView","lexicalError"};
     for (unsigned n=0;n<8;++n) {
         uint32_t f=root_find(module,names[n]);
         XirLexicalFunction directory={0};
@@ -123,9 +123,11 @@ static void lexical_source_expectations(const XrXirArtifact *artifact) {
             bool external=false,handler=false;
             for (uint32_t e=0;e<directory.event_count;++e) {
                 const XirLexicalEvent *event=&directory.events[e];
-                if (event->kind!=XIR_LEXICAL_PANIC) continue;
-                external|=event->target==UINT32_MAX;
-                handler|=event->target!=UINT32_MAX && event->position==XIR_LEXICAL_PANIC_EDGE;
+                if (event->kind!=XIR_LEXICAL_THROW) continue;
+                CHECK(event->position==XIR_LEXICAL_ERROR_EDGE);
+                XrXirOp origin=function->instructions[event->instruction].op;
+                external|=event->target==UINT32_MAX && origin==XR_XIR_THROW && event->frontier!=0;
+                handler|=event->target!=UINT32_MAX && origin==XR_XIR_INVOKE && event->ordinal==1;
             }
             CHECK(external && handler);
         }

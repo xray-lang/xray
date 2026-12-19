@@ -1,0 +1,17 @@
+fn apply(callback: fn(i64) -> string, divisor: i64) -> string {
+    defer { print("left", divisor) }
+    return callback(divisor)
+}
+
+fn make(seed: i64) -> fn(i64) -> string {
+    return fn(d: i64) -> string { return "value-${seed / d}" }
+}
+
+fn exercise() {
+    const callback = make(42)
+    for (d in [1, 0, 2]) {
+        print(apply(callback, d))
+    }
+}
+
+exercise()

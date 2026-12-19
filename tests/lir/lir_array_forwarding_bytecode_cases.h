@@ -9,6 +9,9 @@
 #ifndef LIR_ARRAY_FORWARDING_BYTECODE_CASES_H
 #define LIR_ARRAY_FORWARDING_BYTECODE_CASES_H
 #include "lir_array_forwarding_fixture.h"
+#if defined(XR_ARRAY_FORWARDING_ALLOC_CASES)
+#include "../native_runtime/slot_support.h"
+#endif
 
 static XrRbcProgram *array_forwarding_compile(ArrayForwardFixture c) {
     XrRbcProgram *program=NULL; XrRbcCompileDiagnostic diagnostic={0};
@@ -225,22 +228,7 @@ static void array_forwarding_bytecode_cases(void) {
 }
 #if defined(XR_ARRAY_FORWARDING_ALLOC_CASES)
 static void array_forwarding_native_failures(XrRbcProgram *program) {
-    XrtBillingOwner *control=NULL; CHECK(xrt_billing_owner_new(NULL,SIZE_MAX,&control)==XRT_MANAGED_OK);
-    XrtBillingStats base=xrt_billing_owner_stats(control); size_t failures=0, retained=live_allocations;
-    for (size_t allowance=0;;++allowance) {
-        XrRbcExecution *execution=NULL; CHECK(xr_rbc_program_prepare(program,NULL,0,&execution)==XR_RBC_OK);
-        XrtBillingOwner *billing=NULL; CHECK(xrt_native_values_prepare(&execution->values,&billing)==XRT_MANAGED_OK && xrt_billing_owner_retain(billing));
-        xrt_billing_owner_fail_after(billing,allowance); XrRbcOutcome *outcome=xr_rbc_execution_run(execution);
-        CHECK(outcome && !execution->stack.values && !execution->state && xrt_value_root_empty(&execution->values));
-        XrRbcStatus status=xr_rbc_outcome_status(outcome); uint64_t bits=0;
-        if (status==XR_RBC_OK) CHECK(xr_rbc_outcome_bits(outcome,&bits) && bits==1);
-        else { XrXirValueStatus failure; uint32_t source; const XrtLocationOwner *locations;
-            CHECK(status==XR_RBC_VALUE_FAILURE && xr_rbc_outcome_value_failure(outcome,&failure,&source,&locations) && failure==XR_XIR_VALUE_OOM); ++failures; }
-        xrt_billing_owner_fail_after(billing,SIZE_MAX); xr_rbc_execution_free(&execution); xr_rbc_outcome_free(&outcome);
-        XrtBillingStats after=xrt_billing_owner_stats(billing); CHECK(after.blocks==base.blocks && after.bytes==base.bytes);
-        xrt_billing_owner_drop(billing); CHECK(live_allocations==retained); if (status==XR_RBC_OK) break; CHECK(allowance<SIZE_MAX);
-    }
-    CHECK(failures); xrt_billing_owner_drop(control);
+    (void)allocation_sweep("forward", 0, program, SIZE_MAX, 0, NULL);
 }
 #endif
 #if defined(XR_ARRAY_FORWARDING_ALLOC_CASES)
@@ -269,22 +257,14 @@ static void array_forwarding_probe_root(void *context) {
     size_t source_slot=probe->read ? binding->first_owner : home->first_owner;
     size_t target_slot=probe->read ? home->first_owner : binding->first_owner;
     const XrtBackingTypes *types=NULL; CHECK(xrt_native_values_backings(xrt_value_root_current(0),&types)==XRT_MANAGED_OK);
-    if (probe->read) CHECK(xrt_array_backing_i64_create(activation->frame,source_slot,types,NULL,0,0)==XRT_MANAGED_OK);
+    if (probe->read) CHECK(SLOT_INTO(activation->frame, source_slot, xrt_array_backing_i64_create(types,NULL,0,0, &slot_out))==XRT_MANAGED_OK);
     XrtManagedSlotLocation from={0},to={0};
     CHECK(xrt_managed_slot_location(activation->frame,source_slot,&from)==XRT_MANAGED_OK &&
         xrt_managed_slot_location(activation->frame,target_slot,&to)==XRT_MANAGED_OK);
     XrtManagedHeader *incoming=*from.owner; CHECK(incoming && !*to.owner);
-    XrtPlace source={.frame=activation->frame,.slot=source_slot,.nulls=XRT_PLACE_NONNULL};
-    if (probe->mode==1) CHECK(xrt_place_copy_replace((XrtPlace){.frame=activation->frame,
-        .slot=home->temporary_first_owner,.nulls=XRT_PLACE_NONNULL},source,NULL)==XRT_MANAGED_OK);
     if (probe->mode==2) atomic_store(&incoming->references,-1);
     if (probe->mode==3) atomic_store(&incoming->references,INT32_MAX);
-    if (probe->mode==4) CHECK(xrt_array_backing_i64_create(activation->frame,target_slot,types,NULL,0,0)==XRT_MANAGED_OK);
-    XrtManagedHeader *pending=NULL; size_t pending_slot=probe->mode==5 ? source_slot : target_slot;
-    if (probe->mode==5 || probe->mode==6)
-        CHECK(xrt_managed_slot_prepare(activation->frame,pending_slot,types->arrays[0],sizeof(XrtArrayBacking),&pending)==XRT_MANAGED_OK);
-    if (probe->mode==7) CHECK(xrt_managed_domain_enter(from)==XRT_MANAGED_OK);
-    if (probe->mode==8) CHECK(xrt_managed_slot_drop(activation->frame,source_slot)==XRT_MANAGED_OK);
+    if (probe->mode==4) CHECK(SLOT_INTO(activation->frame, target_slot, xrt_array_backing_i64_create(types,NULL,0,0, &slot_out))==XRT_MANAGED_OK);
     XrtManagedHeader *old_source=*from.owner,*old_target=*to.owner;
     int32_t references=old_source ? atomic_load(&old_source->references) : 0;
     if (probe->mode<2) {
@@ -298,24 +278,19 @@ static void array_forwarding_probe_root(void *context) {
             uint32_t word=module->functions[0].code[probe->pc+1];
             CHECK(xr_rbc_values_step(module,stack,word>>16,probe->pc+2,0)==XR_RBC_OK && !*from.owner &&
                 *to.owner==incoming && atomic_load(&incoming->references)==references);
-        } else CHECK(rbc_value_binding_step(module,stack,activation,access,0)==(probe->mode==3 ? XRT_MANAGED_REFCOUNT : XRT_MANAGED_ARGUMENT) &&
+        } else CHECK(rbc_value_binding_step(module,stack,activation,access,0)==XRT_MANAGED_REFCOUNT &&
             *from.owner==old_source && *to.owner==old_target && (!old_source || atomic_load(&old_source->references)==references));
     }
-    if (probe->mode==1) { XrtManagedSlotLocation saved={0};
-        CHECK(xrt_managed_slot_location(activation->frame,home->temporary_first_owner,&saved)==XRT_MANAGED_OK && *saved.owner==incoming); }
     if (probe->mode==3) atomic_store(&incoming->references,1);
-    if (probe->mode==5 || probe->mode==6) { CHECK((probe->mode==5 ? from.pending : to.pending)->value==pending);
-        CHECK(xrt_managed_slot_abort(activation->frame,pending_slot)==XRT_MANAGED_OK); }
-    if (probe->mode==7) xrt_managed_domain_leave(from);
     probe->checked=true;
 }
 #endif
 #if defined(XR_ARRAY_FORWARDING_ALLOC_CASES)
 static void array_forwarding_live_fallbacks(void) {
-    for (unsigned mode=0;mode<18;++mode) {
+    for (unsigned mode=0;mode<10;++mode) {
         XrRbcProgram *program=array_forwarding_compile(array_forward_fixture(XR_LIR_I64,ARRAY_FORWARD_LOCAL));
         const XrRbcModule *module=xr_rbc_program_view(program); const XrRbcValueCode *code=xr_rbc_module_value_code(module,0);
-        ArrayForwardProbe probe={.mode=mode%9,.read=mode>=9,.pc=SIZE_MAX};
+        ArrayForwardProbe probe={.mode=mode%5,.read=mode>=5,.pc=SIZE_MAX};
         for (size_t pc=0;pc<module->functions[0].code_count;++pc) { uint32_t word=module->functions[0].code[pc];
             if (((word&65535u)==XR_RBC_VALUE_ACCESS || (word&65535u)==XR_RBC_OWNER_BINDING_MOVE) &&
                 code->accesses[word>>16].operation==

@@ -39,9 +39,6 @@ static bool source_member_place(SourceContext *ctx, AstNode *node, AstNode *obje
             !source_hir_place_emitted(ctx,&field,NULL,ctx->bodies[ctx->function].count))return false;
         member->typed=field.place;member->type=field.type;return true;
     }
-    SourceName *root = object->type == AST_VARIABLE ? visible_name(ctx, object->as.variable.name) : NULL;
-    if (root && root->type == XR_XIR_PANIC_INFO && (root->kind == SOURCE_LOCAL || root->kind == SOURCE_SLOT))
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "PanicInfo field writes require class support");
     if (!source_value_place(ctx,object,&member->place) ||
         !source_struct_field(ctx,node,member->place.type,name,access,&member->field,&member->type)) return false;
     XrHirPlaceAction field;

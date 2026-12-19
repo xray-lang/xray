@@ -128,6 +128,7 @@ static XrXirStatus interface_effects(const ModuleInterface *interface, uint32_t 
         return XR_XIR_UNSUPPORTED;
     interface_integer(hash, facts.control.suspend);
     interface_integer(hash, facts.control.throws);
+    interface_integer(hash, facts.control.sync_cancel);
     interface_integer(hash, facts.root.requires_root);
     interface_integer(hash, facts.root.unresolved);
     interface_integer(hash, facts.root.requires_pinned);
@@ -216,7 +217,7 @@ XR_FUNC XrXirStatus xir_module_interface_project(const XrModuleGraph *graph,
     if (status == XR_XIR_OK && exports)
         entries = xir_compile_calloc(&checked->context, exports, sizeof(*entries), &status);
 
-    static const uint8_t domain[] = "xray-source-scalar-interface-v1";
+    static const uint8_t domain[] = "xray-source-scalar-interface-v2";
     XrSHA256Context hash;
     xr_sha256_init(&hash);
     xr_sha256_update(&hash, domain, sizeof(domain));

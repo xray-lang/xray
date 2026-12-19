@@ -9,20 +9,19 @@
 #include "xnative_host_links.h"
 #include "xnative_execution.h"
 #include "xnative_host_io.h"
+#include "xnative_status.h"
 #include "xnative_string_backing.h"
 #include "xnative_values.h"
 #include "base/xchecks.h"
 #include "xray_native_values.h"
 #if defined(XR_OS_WINDOWS)
-#include "xnative_task_record.h"
 #include "base/xwindows_utf8.h"
 #include <string.h>
+#endif
 
 typedef struct HostLinkRequest {
     XrOsIoPolicy billed;
     const XrtHostExecutionControl *control;
-    XrtTaskResult cancelled;
-    uint32_t source;
     bool revoked;
 } HostLinkRequest;
 
@@ -38,13 +37,12 @@ static void host_link_free(void *context, void *memory) {
 
 static bool host_link_current(void *context) {
     HostLinkRequest *request = context;
-    if (request->revoked || request->cancelled.kind == XRT_TASK_CANCELLED) return false;
-    if (xrt_sched_cancel_due(xrt_execution_tasks()) &&
-        xrt_native_task_take_cancel(request->source, &request->cancelled)) return false;
+    if (request->revoked) return false;
     request->revoked = request->control && !request->control->current(request->control->context);
     return !request->revoked;
 }
 
+#if defined(XR_OS_WINDOWS)
 static bool ordinary_component(XrIoContext *shape, const wchar_t *text, size_t count) {
     if (!xr_win_path_component(shape, text, count)) return false;
     const wchar_t *extension = wmemchr(text, L'.', count);
@@ -101,19 +99,11 @@ static XrOsIoStatus host_realpath_offset(const XrOsIoPolicy *policy, const XrOsF
 }
 #endif
 
-XR_FUNC XrtHostLinkResult xrt_host_link_text_publish(const XrtHostNullableSlots *output,
-    const XrtManagedHeader *path, bool follow, uint32_t source_id) {
-    if (!output || !xrt_backing_string_matches(path))
-        return (XrtHostLinkResult){.managed=XRT_MANAGED_ARGUMENT};
+XR_FUNC XrtHostLinkResult xrt_host_link_text_publish(const XrtManagedHeader *path, bool follow,
+    uint32_t source_id, XrtManagedHeader **empty) {
+    XRT_PROVEN(empty && !*empty && xrt_backing_string_matches(path), "a link query reads a String path");
     XrtValueRoot *execution = xrt_value_root_current(source_id);
-    XrtManagedRoot *frame_root = xrt_native_values_existing_root(execution);
-    if (!frame_root) return (XrtHostLinkResult){.managed=XRT_MANAGED_ARGUMENT};
-    XrtHostNullablePlaces places;
-    XrtHostLinkResult result = {.managed=xrt_host_nullable_prepare(output, frame_root, &places)};
-    if (result.managed != XRT_MANAGED_OK) return result;
-    if (places.current && !xrt_backing_string_matches(places.current))
-        return (XrtHostLinkResult){.managed=XRT_MANAGED_ARGUMENT};
-
+    XrtHostLinkResult result = {0};
     XrtBillingOwner *billing = NULL;
     XrOsFileMetadataOwner *owner = NULL;
     result.managed = xrt_native_values_stat_prepare(execution, &billing, &owner);
@@ -125,43 +115,35 @@ XR_FUNC XrtHostLinkResult xrt_host_link_text_publish(const XrtHostNullableSlots 
     const XrtStringBacking *text = (const XrtStringBacking *)path;
     const XrOsPathSpan span = {text->bytes, text->length};
     XrOsFileLinkText answer = {0};
-    bool (*current)(void *) = NULL;
-#if defined(XR_OS_WINDOWS)
-    HostLinkRequest request = {.billed=policy, .control=xrt_execution_host_control(), .source=source_id};
-    if (follow) {
-        policy = (XrOsIoPolicy){&request, host_link_allocate, host_link_free};
-        current = host_link_current;
-    }
-#endif
+    HostLinkRequest request = {.billed=policy, .control=xrt_execution_host_control()};
+    policy = (XrOsIoPolicy){&request, host_link_allocate, host_link_free};
+    bool (*current)(void *) = request.control ? host_link_current : NULL;
     result.host = follow ? xr_os_io_path_realpath(&policy, span, current, owner, &answer) :
-        xr_os_io_path_readlink(&policy, span, NULL, owner, &answer);
+        xr_os_io_path_readlink(&policy, span, current, owner, &answer);
     size_t skip = 0;
 #if defined(XR_OS_WINDOWS)
     if (follow && result.host == XR_OS_IO_OK && answer.text)
         result.host = host_realpath_offset(&policy, &answer, &skip);
 #endif
+    /* Every answer the host cannot give is this leaf's empty optional: a
+     * missing path, a leaf that is not a link, a target outside the proven
+     * native bound, or a refusal after the query began. */
     const bool present = result.host == XR_OS_IO_OK && answer.text != NULL;
-    if (present) {
-        result.managed = xrt_string_backing_create(places.temporary.frame, places.temporary.slot,
-            types, answer.text + skip, answer.length - skip, 0);
-    }
+    XrtManagedHeader *made = NULL;
+    if (present)
+        result.managed = xrt_string_backing_create(types, answer.text + skip, answer.length - skip, 0, &made);
     if (answer.text) policy.free(policy.context, answer.text);
     if (result.managed == XRT_MANAGED_OK && result.host == XR_OS_IO_OK && current && !current(policy.context))
         result.host = XR_OS_IO_CANCELLED;
     if (result.managed != XRT_MANAGED_OK || result.host != XR_OS_IO_OK) {
-        XrtManagedStatus cleared = xrt_managed_slot_drop(output->frame, output->temporary);
-        if (result.managed == XRT_MANAGED_OK) result.managed = cleared;
-#if defined(XR_OS_WINDOWS)
-        if (request.cancelled.kind == XRT_TASK_CANCELLED)
-            xrt_native_task_check_result(request.cancelled, source_id);
-#endif
+        xrt_managed_drop(made);
         return result;
     }
     /* A recoverable close failure is the query's own host status, which the
      * caller maps to the empty optional; only a still-open handle here would
      * mean the transport broke its contract. */
     XR_CHECK(!owner->handle, "a successful link query closes its handle before publishing");
-    result.managed = xrt_host_nullable_publish(&places, present);
-    result.present = present && result.managed == XRT_MANAGED_OK;
+    *empty = made;
+    result.present = present;
     return result;
 }

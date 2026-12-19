@@ -92,6 +92,17 @@ static bool lir_json_map_intrinsic(const XrLirModule *m, const XrLirIntrinsic *e
     }
 }
 
+/* Lowering also needs this role while the module is still under construction. */
+XR_FUNC uint32_t xr_lir_internal_map_role(const XrLirModule *m, const XrLirInstructionView *v) {
+    if (!m || !v || v->op != XR_LIR_CALL_INTRINSIC) return 0;
+    for (uint32_t i = 0; i < m->intrinsic_count; ++i) {
+        const XrLirIntrinsic *entry = &m->intrinsics[i];
+        if (entry->id == v->intrinsic)
+            return xr_lir_map_intrinsic_valid(m, entry) ? entry->operation : 0;
+    }
+    return 0;
+}
+
 XR_FUNC bool xr_lir_map_intrinsic_valid(const XrLirModule *m, const XrLirIntrinsic *entry) {
     if (!m || !entry || !entry->scalar_sync || (entry->parameter_count && !entry->parameters)) return false;
     if (lir_json_map_intrinsic(m, entry)) return true;

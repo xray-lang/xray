@@ -4,27 +4,27 @@ fn mismatch(value: JSON.Value, path: JSON.Path, expected: JSON.PathError) {
     try {
         const bad = requireMap(value, path)
         print(len(bad))
-        assertEqual(0, 1)
+        assert(0 == 1)
     } catch (error: JSON.PathError) {
-        assertEqual(error, expected)
+        assert(error == expected)
     }
 }
 
 fn verify() {
-    assertEqual(control(), 6)
+    assert(control() == 6)
     const values = decode(try! JSON.parseValue("{\"雪\":false,\"z\":true}"))!
     print(values.keys()[0])
     print(values["雪"])
     const empty = decodeObject(try! JSON.parseObject("{}"))!
     print(len(empty))
-    assertEqual(decode(try! JSON.parseValue("null")) == null, true)
+    assert(decode(try! JSON.parseValue("null")) == null)
     const root = try! JSON.parseValue("{\"right\":{\"a\":false,\"z\":true},\"wrong\":{\"a\":true,\"z\":1}}")
     const right: JSON.Path = ["right"]
     const wrong: JSON.Path = ["wrong"]
     const absent: JSON.Path = ["absent"]
     print(load(root, right)!["z"])
     const seen = try! requireMap(root, right)
-    assertEqual(load(root, wrong) == null, true)
+    assert(load(root, wrong) == null)
     mismatch(root, wrong, JSON.PathError.TypeMismatch)
     mismatch(root, absent, JSON.PathError.NotFound)
     print(seen.keys()[1])

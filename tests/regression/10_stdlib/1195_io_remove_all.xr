@@ -7,34 +7,34 @@ import io
 import path
 import { Path } from path
 
-fn tree(name: string) -> Path {
+fn tree(name: string) throws(TestFailure) -> Path {
     var root = path.join(io.tempDir()!, path.from(name))
-    assert(io.mkdirp(path.join(root, path.from("a/b/c"))))
-    assert(io.writeFile(path.join(root, path.from("top")), "t"))
-    assert(io.writeFile(path.join(root, path.from("a/f1")), "1"))
-    assert(io.writeFile(path.join(root, path.from("a/b/f2")), "2"))
+    expect(io.mkdirp(path.join(root, path.from("a/b/c"))))
+    expect(io.writeFile(path.join(root, path.from("top")), "t"))
+    expect(io.writeFile(path.join(root, path.from("a/f1")), "1"))
+    expect(io.writeFile(path.join(root, path.from("a/b/f2")), "2"))
     return root
 }
 
 @test
 fn test_removes_a_whole_tree() {
     var root = tree("rmall_tree")
-    assert(io.removeAll(root))
-    assertEqual(io.exists(root), false)
+    expect(io.removeAll(root))
+    expectEqual(io.exists(root), false)
 }
 
 @test
 fn test_removes_a_single_file() {
     var target = path.join(io.tempDir()!, path.from("rmall_single"))
-    assert(io.writeFile(target, "x"))
-    assert(io.removeAll(target))
-    assertEqual(io.exists(target), false)
+    expect(io.writeFile(target, "x"))
+    expect(io.removeAll(target))
+    expectEqual(io.exists(target), false)
 }
 
 @test
 fn test_missing_path_is_reported_as_failure() {
     var missing = path.join(io.tempDir()!, path.from("rmall_absent"))
-    assertEqual(io.removeAll(missing), false)
+    expectEqual(io.removeAll(missing), false)
 }
 
 @test
@@ -42,27 +42,27 @@ fn test_a_symlink_is_removed_without_following_it() {
     var outside = path.join(io.tempDir()!, path.from("rmall_outside"))
     const madeOutside = io.mkdirp(outside)
     if (!madeOutside) { print("removeAll symlink stage=mkdirp-outside actual:"); print(madeOutside) }
-    assert(madeOutside)
+    expect(madeOutside)
     var keep = path.join(outside, path.from("keep"))
     const wroteKeep = io.writeFile(keep, "keep me")
     if (!wroteKeep) { print("removeAll symlink stage=write-keep actual:"); print(wroteKeep) }
-    assert(wroteKeep)
+    expect(wroteKeep)
 
     var root = tree("rmall_link")
     const madeLink = io.symlink(outside, path.join(root, path.from("link")))
     if (!madeLink) { print("removeAll symlink stage=create-link actual:"); print(madeLink) }
-    assert(madeLink)
+    expect(madeLink)
 
     const removedRoot = io.removeAll(root)
     if (!removedRoot) { print("removeAll symlink stage=remove-root actual:"); print(removedRoot) }
-    assert(removedRoot)
+    expect(removedRoot)
     const rootExists = io.exists(root)
     if (rootExists) { print("removeAll symlink stage=root-still-exists actual:"); print(rootExists) }
-    assertEqual(rootExists, false)
+    expectEqual(rootExists, false)
     // The link is gone with the tree; what it pointed at is untouched.
     const keepExists = io.exists(keep)
     if (!keepExists) { print("removeAll symlink stage=keep-missing actual:"); print(keepExists) }
-    assert(keepExists)
+    expect(keepExists)
     io.removeAll(outside)
 }
 
@@ -71,9 +71,9 @@ fn test_a_tree_deeper_than_the_ceiling_is_refused_whole() {
     var root = path.join(io.tempDir()!, path.from("rmall_deep"))
     var deep = root.toString()
     for (var i = 0; i < 70; i++) { deep = deep + "/d" }
-    assert(io.mkdirp(Path(deep)))
+    expect(io.mkdirp(Path(deep)))
 
     // Refused, and nothing below it was removed on the way down.
-    assertEqual(io.removeAll(root), false)
-    assert(io.isDir(Path(deep)))
+    expectEqual(io.removeAll(root), false)
+    expect(io.isDir(Path(deep)))
 }

@@ -5,7 +5,7 @@ fn rejected<T: JSON.Decodable>(root: JSON.Value, path: JSON.Path, expected: JSON
         const discarded = requireMap<T>(root, path)
         assert(false)
     } catch (error: JSON.PathError) {
-        assertEqual(error, expected)
+        assert(error == expected)
         print(error)
     }
 }

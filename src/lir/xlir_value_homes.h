@@ -20,9 +20,8 @@ typedef struct XrLirValueHome {
      * common value-layout enumeration and its receiving raw image. */
     uint32_t type, parameter;
     size_t offset, size, first_owner, owner_count;
-    /* Every verified owned result/block owner has disjoint true-empty staging
-     * for whole-value replacement, including a reused call/return landing.
-     * Borrowed formals never reserve it. POD block parameters only stage bytes. */
+    /* Workspace for parallel transfers or a binding update. A direct
+     * producer needs only the destination home. SIZE_MAX if absent. */
     size_t temporary_offset, temporary_first_owner;
     size_t first_bytes, byte_count;
     /* Callable rows keep the same type id as their signature plan, while the
@@ -33,8 +32,8 @@ typedef struct XrLirValueHome {
     uint32_t borrow_source, environment_type;
     /* One-based existing workspace ordinal, zero for an unowned formal or a
      * non-View. The natural value's owner_count remains zero and first_owner
-     * stays SIZE_MAX. offset/temporary_offset project the corresponding bundle
-     * value field, never a second allocation of the natural bytes. */
+     * stays SIZE_MAX. offset projects the bundle's value field, never a second
+     * allocation of the natural bytes. */
     uint32_t view_workspace;
     /* A String literal whose every use is a synchronous borrow: it borrows
      * the execution's String for that literal and has no slot, staging or
@@ -45,15 +44,15 @@ typedef struct XrLirValueHome {
     /* A scalar Array read from this one-based immutable module slot. The
      * result only feeds synchronous reads and never acquires an owner home. */
     uint32_t module_array_slot;
-    /* Verified single-owner MOVE chain. Every member uses the physical
-     * owner of this one-based producer. The selected edges do not move it. */
+    /* Verified MOVE chain. Disjoint members use the same complete layout
+     * as this one-based producer. The selected edges do not move it. */
     uint32_t stationary_owner;
-    /* A member of the landing formal's chain. Its owner and staging are the
-     * caller's result landing, so it has no slot or temporary in this Frame;
+    /* A member of the landing formal's chain. Its owner is the caller's
+     * result landing, so it has no slot in this Frame;
      * parameter names the landing formal and stationary_owner the chain. */
     bool landing;
     /* Cell's actual payload plan is in this same receiving layout image.
-     * Borrowed Cell formals have no owner slot, offset or temporary. */
+     * Borrowed Cell formals have no owner slot or offset. */
     uint32_t cell_payload_type;
     XrLirCellTransport cell_transport;
     XrLirSliceStorage view_storage;
@@ -63,7 +62,9 @@ typedef struct XrLirValueHome {
      * sum tag selects: it has no owner slots or static byte spans, offset and
      * size are its row's, and leave and drain retire it through the row's plan.
      * Zero for every other value, including a borrowed formal or a SUM_GET
-     * result that borrows such a value; those name their source instead. */
+     * result that borrows such a value; those name their source instead.
+     * temporary_value_home is a second row of the same plan that stages a
+     * selected edge into this value in the register VM. */
     uint32_t value_home, temporary_value_home;
 } XrLirValueHome;
 typedef struct XrLirHomeBytes { size_t offset, size; } XrLirHomeBytes;
@@ -78,8 +79,8 @@ typedef struct XrLirHomeTransfer {
     uint32_t source_workspace, target_workspace;
     /* SIZE_MAX is absent. A borrowed Cell/Slice/Set formal's logical COPY first
      * retains into its real CELL/VIEW/HEADER_BORROW_STAGE owner. After all
-     * staging succeeds the edge MOVEs that owner into its destination, using the
-     * destination's distinct temporary. The formal never acquires a slot. */
+     * staging succeeds the edge MOVEs that owner into its destination. The
+     * formal never acquires a slot. */
     size_t borrowed_owner_workspace;
     XrLirSliceStorage source_storage;
 } XrLirHomeTransfer;
@@ -119,39 +120,23 @@ typedef struct XrLirHomeBinding {
     size_t offset, first_owner;
 } XrLirHomeBinding;
 typedef enum XrLirHomeWorkspaceKind {
-    XR_LIR_HOME_WORKSPACE_VALUE,
-    XR_LIR_HOME_WORKSPACE_VIEW_HOLD,
+    XR_LIR_HOME_WORKSPACE_VIEW_HOLD = 1,
     XR_LIR_HOME_WORKSPACE_CELL_BORROW_STAGE,
-    /* One real Header-only slot, no temporary. Logical formal COPY first
-     * retains all sources here before one physical edge MOVE publication. */
+    /* One real Header-only slot. Logical formal COPY first retains all
+     * sources here before one physical edge MOVE publication. */
     XR_LIR_HOME_WORKSPACE_VIEW_BORROW_STAGE,
     /* A READ Set formal has natural Header bytes and no owning Place. Its
      * selected-edge COPY pins one Header here before the complete edge MOVE. */
-    XR_LIR_HOME_WORKSPACE_HEADER_BORROW_STAGE,
-    XR_LIR_HOME_WORKSPACE_CLASS_ARRAY_EDIT,
-    /* A mutation of a landing Map Cell stages in the caller's landing
-     * temporary; it has no offset or slot here. */
-    XR_LIR_HOME_WORKSPACE_LANDING,
-    XR_LIR_HOME_WORKSPACE_NET_READ_INTO
+    XR_LIR_HOME_WORKSPACE_HEADER_BORROW_STAGE
 } XrLirHomeWorkspaceKind;
 typedef struct XrLirHomeWorkspace {
     uint32_t block, instruction, type;
     size_t offset, first_owner;
-    /* VIEW_HOLD uses the shared Slice bundle geometry, not type's owner leaves.
-     * offset/temporary_offset start complete bundles; each has one actual hold
-     * slot. Other workspaces keep their existing VALUE interpretation. */
-    XrLirHomeWorkspaceKind kind;
-    /* A String append or borrowed String/Array/Map/Set copy VALUE stage names the actual
-     * nonconsumed binding here.
-     * It has one pending/owner slot and no separate temporary. The matching
-     * STRING_OPERATION supplies an append suffix; BINDING_NEW/WRITE supplies
-     * a borrowed String/Array/Map/Set formal copied into this true-empty stage. Its
-     * registered owner is distinct from the actual destination; a single
-     * replacement MOVEs it after retain/adopt without fabricating a formal
-     * source Place. CLASS_ARRAY_EDIT names the actual Class receiver here.
-     * Selected-edge temporary storage keeps its separate role. */
-    uint32_t value;
+    /* VIEW_HOLD has a second Slice bundle for simultaneous edge
+     * publication. Its offset starts a complete bundle with a hold slot. */
     size_t temporary_offset, temporary_first_owner;
+    XrLirHomeWorkspaceKind kind;
+    uint32_t value;
 } XrLirHomeWorkspace;
 
 /* These are copied producer positions, not another lifetime analysis. Kind and

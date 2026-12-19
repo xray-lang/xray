@@ -134,7 +134,7 @@ static XrXirStatus input_metadata_equal(
         if(a->escaping_parameters[i]!=b->escaping_parameters[i])return XR_XIR_BAD_STRUCTURE;
     for(uint32_t i=0;i<a->block_count;++i) {
         if(a->blocks[i].first!=b->blocks[i].first || a->blocks[i].count!=b->blocks[i].count ||
-            a->blocks[i].panic!=b->blocks[i].panic || a->blocks[i].frontier!=b->blocks[i].frontier)
+            a->blocks[i].frontier!=b->blocks[i].frontier)
             return XR_XIR_BAD_STRUCTURE;
     }
     for(uint32_t i=0;i<a->operand_count;++i) {

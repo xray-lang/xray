@@ -32,7 +32,7 @@ static XrXirArtifact *array_generic_fixture(const XrXirCompileContext *context) 
     uint32_t entry_values[] = {0, 1}, value = 0;
     XrXirConstraint constraints[] = {{0}, {.markers = XR_XIR_CONSTRAINT_SENDABLE}};
     XrXirType arguments[] = {XR_XIR_I64, XR_XIR_U8};
-    XrXirBlock blocks[] = {{0, 5, 0, 0}, {0, 6, 0, 0}};
+    XrXirBlock blocks[] = {{.count=5}, {.count=6}};
     XrXirFunction functions[] = {
         {"root", 4, NULL, 0, XR_XIR_I64, &blocks[0], 1, entry, 5, entry_values, 2, .error_type=XR_XIR_NEVER},
         {"first", 5, &t, 1, t, &blocks[1], 1, body, 6, &value, 1, .error_type=XR_XIR_NEVER},

@@ -12,6 +12,6 @@
 #include "xrbc.h"
 
 /* Only an entry that owns the process may enable blocking exhaustion exit. */
-XR_FUNC XrRbcOutcome *xr_rbc_execution_run_process_owned(XrRbcExecution *, bool receives_temp);
+XR_FUNC XrRbcOutcome *xr_rbc_execution_run_process_owned(XrRbcExecution *, bool host_text);
 
 #endif

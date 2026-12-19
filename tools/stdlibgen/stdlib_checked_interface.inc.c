@@ -64,7 +64,7 @@ static bool interface_initializer(CheckedMathInterface *view) {
     const XrXirFunction *initializer = &view->checked->functions[root->initializer];
     if (initializer->parameter_count || initializer->result != XR_XIR_UNIT ||
         (initializer->error_type != XR_XIR_NEVER && initializer->error_type != XR_XIR_ERROR) || initializer->operand_count ||
-        initializer->block_count != 1 || initializer->blocks[0].first || initializer->blocks[0].panic ||
+        initializer->block_count != 1 || initializer->blocks[0].first ||
         initializer->blocks[0].frontier || initializer->blocks[0].count != initializer->instruction_count) return false;
 
     for (uint32_t i = 0; i < initializer->instruction_count; ++i) {
@@ -223,10 +223,10 @@ static void write_interface_functions(FILE *file, const CheckedMathInterface *vi
         write_interface_name(file, (XrXirLiteral){function->name, function->name_length});
         if (function->parameter_count) fprintf(file, ", parameters_%u", i);
         else fputs(", NULL", file);
-        fprintf(file, ", %u, {%u, 0}, %u, %u, {%u, %u}, {%u, %u, %u}},\n", function->parameter_count,
+        fprintf(file, ", %u, {%u, 0}, %u, %u, {%u, %u, %u, %u}, {%u, %u, %u}},\n", function->parameter_count,
             (unsigned)function->result, (unsigned)function->error_type, identity->promises,
-            (unsigned)facts.control.suspend, (unsigned)facts.control.throws,
-            facts.root.requires_root ? 1u : 0u, facts.root.unresolved ? 1u : 0u,
+            (unsigned)facts.control.suspend, (unsigned)facts.control.throws, facts.control.suspend_conditional ? 1u : 0u,
+            facts.control.sync_cancel ? 1u : 0u, facts.root.requires_root ? 1u : 0u, facts.root.unresolved ? 1u : 0u,
             facts.root.requires_pinned ? 1u : 0u);
     }
     fputs("};\n", file);

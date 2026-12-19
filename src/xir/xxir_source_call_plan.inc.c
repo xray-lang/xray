@@ -116,7 +116,7 @@ typedef struct SourceCallPlan {
     uint32_t rest_count, rest_array;
     XrXirType rest_element;
     bool fixed_arguments;
-    bool named_arguments, json_encoding, json_path_root;
+    bool named_arguments, json_encoding, json_path_root, caller_coordinates;
     SourceExpectedType json_input;
     SourceJsonEditRoot *json_edit_root;
     SourceValue *ordered_values;

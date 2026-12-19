@@ -10,43 +10,43 @@ enum TestErr { Expected { message: string } }
 // === Basic tests ===
 @test
 fn test_arithmetic() {
-    assertEqual(1 + 1, 2)
-    assertEqual(10 * 5, 50)
-    assertEqual(7 % 3, 1)
+    expectEqual(1 + 1, 2)
+    expectEqual(10 * 5, 50)
+    expectEqual(7 % 3, 1)
 }
 
 @test
 fn test_strings() {
     var s = "Hello, World!"
-    assertEqual(len(s), 13)
-    assert(s.startsWith("Hello"))
-    assert(s.endsWith("!"))
-    assertEqual(text.lower(s), "hello, world!")
+    expectEqual(len(s), 13)
+    expect(s.startsWith("Hello"))
+    expect(s.endsWith("!"))
+    expectEqual(text.lower(s), "hello, world!")
 }
 
 @test
 fn test_arrays() {
     var arr = [1, 2, 3, 4, 5]
-    assertEqual(len(arr), 5)
-    assertEqual(arr[0], 1)
-    assert(arr.contains(3))
-    assert(!(arr.contains(99)))
+    expectEqual(len(arr), 5)
+    expectEqual(arr[0], 1)
+    expect(arr.contains(3))
+    expect(!(arr.contains(99)))
 }
 
 @test
 fn test_nullable() {
     var x: i64? = null
-    assertEqual(x, null)
-    assertEqual(x ?? 42, 42)
+    expectEqual(x, null)
+    expectEqual(x ?? 42, 42)
 
     x = 10
-    assertEqual(x, 10)
-    assertEqual(x ?? 42, 10)
+    expectEqual(x, 10)
+    expectEqual(x ?? 42, 10)
 }
 
 @test
 fn test_exceptions() {
-    assertThrows(() => {
+    expectThrows(() => {
         throw TestErr.Expected { message: "expected error" }
     })
 }
@@ -55,7 +55,7 @@ fn test_exceptions() {
 @test(skip)
 fn test_todo() {
     // Not implemented yet
-    assert(false)
+    expect(false)
 }
 
 // === Test with custom timeout ===
@@ -64,5 +64,5 @@ fn test_with_timeout() {
     // This test has a 5-second timeout
     var sum = 0
     for (i in 0..1000) { sum = sum + i }
-    assertEqual(sum, 499500)
+    expectEqual(sum, 499500)
 }

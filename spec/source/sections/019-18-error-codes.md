@@ -71,7 +71,8 @@ order: 019
 | `E0333` | `XR_ERR_ANALYZE_ERASED_THROWS` | freestanding 或 `@strict(alloc)` 中使用擦除错误类型，包括裸 `throws` 与 `throws(Error)` |
 | `E0334` | `XR_ERR_ANALYZE_CATCH_TYPE_NAME` | catch 头部单个大写开头标识符，提示使用 `catch (e: T)` |
 | `E0335` | `XR_ERR_ANALYZE_IMPORTED_TOP_LEVEL` | 被导入模块包含独立的表达式语句或控制流语句；移到入口文件，模块只保留声明及状态初始化 |
-| `E0336` | `XR_ERR_ANALYZE_REDUNDANT_TRY` | 表达式标记或含普通 catch 的 try 块没有业务错误来源（直接 throw、可抛调用、await、scope）；panic-only 块豁免，内部表达式仍检查。移除多余标记但保留表达式；普通 handler 逻辑须单独检查 |
+| `E0336` | `XR_ERR_ANALYZE_REDUNDANT_TRY` | `try?`、`try!` 或 `try` 语句没有业务错误来源（直接 throw、可抛调用、await、scope） |
+| `E0337` | `XR_ERR_ANALYZE_CATCH_PANIC` | panic 不可捕获。请删除 `catch panic`，可恢复的失败应声明为业务错误 |
 
 #### Analyzer
 
@@ -186,6 +187,7 @@ order: 019
 | `E0502` | `XR_ERR_MOD_LOAD_FAILED` | 模块加载失败 |
 | `E0503` | `XR_ERR_MOD_NO_EXPORT` | 名称未导出 |
 | `E0504` | `XR_ERR_MOD_CIRCULAR` | 循环模块依赖 |
+| `E0505` | `XR_ERR_MOD_UNINITIALIZED` | 运行时 panic：较早的初始化表达式经调用读到本模块尚未初始化的值（§11.6）；消息为 `module value read before its initializer ran` |
 | `E0601` | `XR_ERR_IO_FILE_NOT_FOUND` | 文件不存在 |
 | `E0602` | `XR_ERR_IO_READ_FAILED` | 读取失败 |
 | `E0603` | `XR_ERR_IO_WRITE_FAILED` | 写入失败 |
@@ -213,7 +215,7 @@ order: 019
 | `E0901` | `XR_ERR_NOT_IMPLEMENTED` | 尚未实现 |
 | `E0999` | `XR_ERR_UNKNOWN` | 未知错误 |
 
-运行时 panic 通道使用 prelude `PanicInfo`；用户级 `throw <enum>` 走值返回错误通道。二者的语义见 §8 与 §16，不应仅凭错误码区段推断传播机制。
+运行时 panic 在故障点结束进程。`throw <enum>` 按签名传播业务错误。传播规则见 §8 与 §16。
 <!-- /xr-spec:cn -->
 
 <!-- xr-spec:en -->
@@ -284,7 +286,8 @@ These numbers follow the Task329 §2.9 decision. Header definitions and position
 | `E0333` | `XR_ERR_ANALYZE_ERASED_THROWS` | Erased errors in freestanding or @strict(alloc), including bare throws and throws(Error) |
 | `E0334` | `XR_ERR_ANALYZE_CATCH_TYPE_NAME` | Single uppercase-leading catch identifier; suggest catch (e: T) |
 | `E0335` | `XR_ERR_ANALYZE_IMPORTED_TOP_LEVEL` | Imported module contains a standalone expression or control-flow statement; move it to the entry file and retain only declarations and state initialization |
-| `E0336` | `XR_ERR_ANALYZE_REDUNDANT_TRY` | An expression marker or try block with an ordinary catch has no business-error source (direct throw, throwing call, await or scope). Panic-only blocks are exempt; inner expressions still check. Remove a redundant marker while preserving its expression; review ordinary handler logic separately |
+| `E0336` | `XR_ERR_ANALYZE_REDUNDANT_TRY` | A `try?`, `try!` or `try` statement has no business-error source (direct throw, throwing call, await or scope) |
+| `E0337` | `XR_ERR_ANALYZE_CATCH_PANIC` | A panic cannot be caught. Remove `catch panic` and declare recoverable failures as business errors |
 
 #### Analyzer
 
@@ -399,6 +402,7 @@ These numbers follow the Task329 §2.9 decision. Header definitions and position
 | `E0502` | `XR_ERR_MOD_LOAD_FAILED` | module load failed |
 | `E0503` | `XR_ERR_MOD_NO_EXPORT` | name is not exported |
 | `E0504` | `XR_ERR_MOD_CIRCULAR` | circular module dependency |
+| `E0505` | `XR_ERR_MOD_UNINITIALIZED` | runtime panic: an earlier initializer reached a value of the same module before its initializer ran (§11.6); the message is `module value read before its initializer ran` |
 | `E0601` | `XR_ERR_IO_FILE_NOT_FOUND` | file not found |
 | `E0602` | `XR_ERR_IO_READ_FAILED` | read failed |
 | `E0603` | `XR_ERR_IO_WRITE_FAILED` | write failed |
@@ -426,5 +430,5 @@ These numbers follow the Task329 §2.9 decision. Header definitions and position
 | `E0901` | `XR_ERR_NOT_IMPLEMENTED` | not implemented |
 | `E0999` | `XR_ERR_UNKNOWN` | unknown error |
 
-The runtime panic channel uses the prelude `PanicInfo`; user-level `throw <enum>` uses the value-return error channel. See §8 and §16 for propagation semantics; the numeric range alone does not determine the channel.
+A runtime panic terminates the process at the fault. `throw <enum>` propagates a declared business error. See §8 and §16.
 <!-- /xr-spec:en -->

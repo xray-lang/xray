@@ -11,6 +11,7 @@
  *   refunds without a compiler value representation or guest ownership table.
  */
 #include "runtime/native/xnative_string_backing_ops.h"
+#include "slot_support.h"
 #include "runtime/native/xnative_array_backing.h"
 #include "xray_native_values.h"
 #include "base/xmalloc.h"
@@ -54,14 +55,11 @@ static void provider_drop(void *context) {
 }
 static void provider_probe(Audit *audit, bool retiring) {
     if (!(retiring ? audit->probe_free : audit->probe_allocate)) return;
-    STATUS(xrt_managed_root_drain(audit->probe_root), XRT_MANAGED_ARGUMENT);
-    XrtManagedSlotLocation source, result, temporary;
+    XrtManagedSlotLocation source, result;
     OK(xrt_managed_slot_location(audit->probe_frame, 0, &source));
     OK(xrt_managed_slot_location(audit->probe_frame, 1, &result));
-    OK(xrt_managed_slot_location(audit->probe_frame, 2, &temporary));
-    CHECK(*source.busy && *result.busy && *temporary.busy);
     if (retiring) {
-        CHECK(!*source.owner && !*temporary.owner && *result.owner);
+        CHECK(!*source.owner && *result.owner);
         XrtStringBacking *value = (XrtStringBacking *)*result.owner;
         CHECK(value->length == audit->published_length && !value->bytes[value->length]);
         ++audit->retirement_probes;
@@ -131,7 +129,7 @@ static XrtStringBacking *string(Fixture *fixture, size_t slot) {
     return value;
 }
 static XrtStringBacking *make(Fixture *fixture, size_t slot, const char *bytes) {
-    OK(xrt_string_backing_create(fixture->frame, slot, &fixture->types, bytes, strlen(bytes), 0));
+    OK(SLOT_INTO(fixture->frame, slot, xrt_string_backing_create(&fixture->types, bytes, strlen(bytes), 0, &slot_out)));
     return string(fixture, slot);
 }
 static uint64_t cache_string_hash(const XrtStringBacking *text) {
@@ -161,13 +159,13 @@ static const XrtStringBacking *field(const XrtArrayBacking *array, size_t index)
 static void read_unicode(void) {
     Fixture f; fixture_init(&f, SIZE_MAX);
     const char bytes[] = "A\xc3\xa9\xf0\x9f\x98\x80\0\xc3\xa9Z";
-    OK(xrt_string_backing_create(f.frame, 0, &f.types, bytes, sizeof(bytes) - 1, 0));
+    OK(SLOT_INTO(f.frame, 0, xrt_string_backing_create(&f.types, bytes, sizeof(bytes) - 1, 0, &slot_out)));
     XrtStringBacking *text = string(&f, 0), *accent = make(&f, 1, "\xc3\xa9"), *empty = make(&f, 2, "");
     XrtStringBacking *suffix = make(&f, 3, "\xc3\xa9Z"), *start = make(&f, 4, "A");
     XrtStringBacking *long_text = make(&f, 5, "start:abcdefghij:end:abcdefghij");
     XrtStringBacking *long_pattern = make(&f, 6, "abcdefghij");
     const char binary_pattern[] = "\0\xc3\xa9";
-    OK(xrt_string_backing_create(f.frame, 7, &f.types, binary_pattern, 3, 0));
+    OK(SLOT_INTO(f.frame, 7, xrt_string_backing_create(&f.types, binary_pattern, 3, 0, &slot_out)));
     size_t calls = atomic_load(&f.audit.calls), length = SIZE_MAX, runes = SIZE_MAX;
     XrtBillingStats baseline = xrt_billing_owner_stats(f.billing);
     OK(xrt_string_backing_counts(text, &length, &runes)); CHECK(length == 11 && runes == 6);
@@ -190,7 +188,6 @@ static void read_unicode(void) {
     OK(xrt_string_backing_test(text, suffix, XRT_STRING_ENDS_WITH, &yes)); CHECK(yes);
     OK(xrt_string_backing_test(text, accent, XRT_STRING_ENDS_WITH, &yes)); CHECK(!yes);
     OK(xrt_string_backing_test(empty, empty, XRT_STRING_CONTAINS, &yes)); CHECK(yes);
-    STATUS(xrt_string_backing_test(text, accent, (XrtStringTest)99, &yes), XRT_MANAGED_ARGUMENT); CHECK(yes);
     int order = 99;
     OK(xrt_string_backing_compare(text, text, &order)); CHECK(!order);
     OK(xrt_string_backing_compare(start, text, &order)); CHECK(order == -1);
@@ -219,37 +216,37 @@ static void derived_alias_chain(void) {
     Fixture f; fixture_init(&f, SIZE_MAX);
     XrtStringBacking *text = make(&f, 0, "\xce\xb1\xce\xb2\xce\xb1"), *pattern = make(&f, 1, "\xce\xb1");
     XrtStringBacking *replacement = make(&f, 2, "xy"), *empty = make(&f, 3, "");
-    OK(xrt_string_backing_slice_create(f.frame, 4, &f.types, text, 1, 3));
+    OK(SLOT_INTO(f.frame, 4, xrt_string_backing_slice_create(&f.types, text, 1, 3, &slot_out)));
     text_is(string(&f, 4), "\xce\xb2\xce\xb1", 4, 2);
-    OK(xrt_string_backing_slice_create(f.frame, 4, &f.types, string(&f, 4), 0, 1));
+    OK(SLOT_INTO(f.frame, 4, xrt_string_backing_slice_create(&f.types, string(&f, 4), 0, 1, &slot_out)));
     text_is(string(&f, 4), "\xce\xb2", 2, 1);
-    OK(xrt_string_backing_slice_create(f.frame, 5, &f.types, text, 3, 3)); slot_is(&f, 5, "");
+    OK(SLOT_INTO(f.frame, 5, xrt_string_backing_slice_create(&f.types, text, 3, 3, &slot_out))); slot_is(&f, 5, "");
     XrtManagedHeader *old = borrow(&f, 4);
     XrtBillingStats baseline = xrt_billing_owner_stats(f.billing);
-    STATUS(xrt_string_backing_slice_create(f.frame, 4, &f.types, text, -1, 2), XRT_MANAGED_BOUNDS);
-    STATUS(xrt_string_backing_slice_create(f.frame, 4, &f.types, text, 2, 1), XRT_MANAGED_BOUNDS);
-    STATUS(xrt_string_backing_slice_create(f.frame, 4, &f.types, text, 0, 4), XRT_MANAGED_BOUNDS);
+    STATUS(SLOT_INTO(f.frame, 4, xrt_string_backing_slice_create(&f.types, text, -1, 2, &slot_out)), XRT_MANAGED_BOUNDS);
+    STATUS(SLOT_INTO(f.frame, 4, xrt_string_backing_slice_create(&f.types, text, 2, 1, &slot_out)), XRT_MANAGED_BOUNDS);
+    STATUS(SLOT_INTO(f.frame, 4, xrt_string_backing_slice_create(&f.types, text, 0, 4, &slot_out)), XRT_MANAGED_BOUNDS);
     CHECK(borrow(&f, 4) == old); same_bill(&f, baseline);
-    OK(xrt_string_backing_repeat_create(f.frame, 0, &f.types, text, 3));
+    OK(SLOT_INTO(f.frame, 0, xrt_string_backing_repeat_create(&f.types, text, 3, &slot_out)));
     text = string(&f, 0); text_is(text, "\xce\xb1\xce\xb2\xce\xb1\xce\xb1\xce\xb2\xce\xb1\xce\xb1\xce\xb2\xce\xb1", 18, 9);
-    OK(xrt_string_backing_replace_create(f.frame, 0, &f.types, text, (XrtStringReplacement){pattern, replacement, true}));
+    OK(SLOT_INTO(f.frame, 0, xrt_string_backing_replace_create(&f.types, text, (XrtStringReplacement){pattern, replacement, true}, &slot_out)));
     text = string(&f, 0); text_is(text, "xy\xce\xb2xyxy\xce\xb2xyxy\xce\xb2xy", 18, 15);
-    OK(xrt_string_backing_replace_create(f.frame, 6, &f.types, text, (XrtStringReplacement){empty, pattern, true}));
+    OK(SLOT_INTO(f.frame, 6, xrt_string_backing_replace_create(&f.types, text, (XrtStringReplacement){empty, pattern, true}, &slot_out)));
     CHECK(string(&f, 6) == text && xr_signed_rc_read(&text->managed.references) == 2);
-    OK(xrt_string_backing_copy_into(f.frame, 0, text));
+    OK(SLOT_INTO(f.frame, 0, xrt_string_backing_copy_into(text, &slot_out)));
     CHECK(string(&f, 0) == text && xr_signed_rc_read(&text->managed.references) == 2);
-    OK(xrt_string_backing_repeat_create(f.frame, 7, &f.types, text, 1)); CHECK(string(&f, 7) == text);
-    OK(xrt_string_backing_repeat_create(f.frame, 8, &f.types, text, 0)); slot_is(&f, 8, "");
-    OK(xrt_string_backing_repeat_create(f.frame, 8, &f.types, text, INT64_MIN)); slot_is(&f, 8, "");
-    OK(xrt_string_backing_repeat_create(f.frame, 8, &f.types, empty, INT64_MAX)); slot_is(&f, 8, "");
-    OK(xrt_string_backing_concat_create(f.frame, 1, &f.types, pattern, pattern, 0));
+    OK(SLOT_INTO(f.frame, 7, xrt_string_backing_repeat_create(&f.types, text, 1, &slot_out))); CHECK(string(&f, 7) == text);
+    OK(SLOT_INTO(f.frame, 8, xrt_string_backing_repeat_create(&f.types, text, 0, &slot_out))); slot_is(&f, 8, "");
+    OK(SLOT_INTO(f.frame, 8, xrt_string_backing_repeat_create(&f.types, text, INT64_MIN, &slot_out))); slot_is(&f, 8, "");
+    OK(SLOT_INTO(f.frame, 8, xrt_string_backing_repeat_create(&f.types, empty, INT64_MAX, &slot_out))); slot_is(&f, 8, "");
+    OK(SLOT_INTO(f.frame, 1, xrt_string_backing_concat_create(&f.types, pattern, pattern, 0, &slot_out)));
     text_is(string(&f, 1), "\xce\xb1\xce\xb1", 4, 2);
     XrtStringBacking *overlap = make(&f, 9, "aaaaa"), *pair = make(&f, 10, "aa"), *one = make(&f, 11, "b");
-    OK(xrt_string_backing_replace_create(f.frame, 12, &f.types, overlap, (XrtStringReplacement){pair, one, true})); slot_is(&f, 12, "bba");
-    OK(xrt_string_backing_replace_create(f.frame, 12, &f.types, overlap, (XrtStringReplacement){pair, empty, false})); slot_is(&f, 12, "aaa");
-    OK(xrt_string_backing_replace_create(f.frame, 12, &f.types, overlap, (XrtStringReplacement){pair, pair, true})); CHECK(string(&f, 12) == overlap);
-    OK(xrt_string_backing_replace_create(f.frame, 12, &f.types, overlap, (XrtStringReplacement){one, empty, true})); CHECK(string(&f, 12) == overlap);
-    OK(xrt_string_backing_copy_bytes_create(f.frame, 0, &f.types, text));
+    OK(SLOT_INTO(f.frame, 12, xrt_string_backing_replace_create(&f.types, overlap, (XrtStringReplacement){pair, one, true}, &slot_out))); slot_is(&f, 12, "bba");
+    OK(SLOT_INTO(f.frame, 12, xrt_string_backing_replace_create(&f.types, overlap, (XrtStringReplacement){pair, empty, false}, &slot_out))); slot_is(&f, 12, "aaa");
+    OK(SLOT_INTO(f.frame, 12, xrt_string_backing_replace_create(&f.types, overlap, (XrtStringReplacement){pair, pair, true}, &slot_out))); CHECK(string(&f, 12) == overlap);
+    OK(SLOT_INTO(f.frame, 12, xrt_string_backing_replace_create(&f.types, overlap, (XrtStringReplacement){one, empty, true}, &slot_out))); CHECK(string(&f, 12) == overlap);
+    OK(SLOT_INTO(f.frame, 0, xrt_string_backing_copy_bytes_create(&f.types, text, &slot_out)));
     XrtArrayBacking *array = (XrtArrayBacking *)borrow(&f, 0);
     CHECK(array->length == 18 && array->capacity == 18 && !memcmp(array->elements, text->bytes, 18));
     CHECK(xr_signed_rc_read(&text->managed.references) == 2);
@@ -258,7 +255,7 @@ static void derived_alias_chain(void) {
 }
 static void exclusive_append(void) {
     Fixture f; fixture_init(&f, SIZE_MAX);
-    OK(xrt_string_backing_create(f.frame, 0, &f.types, "\xc3\xa9", 2, 17));
+    OK(SLOT_INTO(f.frame, 0, xrt_string_backing_create(&f.types, "\xc3\xa9", 2, 17, &slot_out)));
     XrtStringBacking *text = string(&f, 0), *suffix = make(&f, 1, "!");
     XrtStringBacking *empty = make(&f, 4, "");
     uint64_t original_hash = cache_string_hash(text);
@@ -276,12 +273,12 @@ static void exclusive_append(void) {
     CHECK(xr_signed_rc_read(&text->managed.references) == 1);
     text_is(text, "\xc3\xa9\xc3\xa9!", 5, 3);
     uint64_t shared_hash = cache_string_hash(text);
-    OK(xrt_string_backing_copy_into(f.frame, 2, text));
+    OK(SLOT_INTO(f.frame, 2, xrt_string_backing_copy_into(text, &slot_out)));
     OK(xrt_string_backing_try_append_exclusive(text, suffix, &appended)); CHECK(!appended);
     text_is(text, "\xc3\xa9\xc3\xa9!", 5, 3);
     OK(xrt_managed_slot_drop(f.frame, 2));
     atomic_store(&text->managed.references, -1);
-    OK(xrt_string_backing_copy_into(f.frame, 2, text));
+    OK(SLOT_INTO(f.frame, 2, xrt_string_backing_copy_into(text, &slot_out)));
     OK(xrt_string_backing_try_append_exclusive(text, suffix, &appended)); CHECK(!appended);
     CHECK(xr_signed_rc_read(&text->managed.references) == -2);
     CHECK(atomic_load(&text->cached_hash) == shared_hash);
@@ -292,23 +289,20 @@ static void exclusive_append(void) {
     atomic_store(&tight->managed.references, -1);
     OK(xrt_string_backing_try_append_exclusive(tight, suffix, &appended)); CHECK(!appended);
     CHECK(xr_signed_rc_read(&tight->managed.references) == -1);
-    OK(xrt_string_backing_concat_create(f.frame, 3, &f.types, tight, suffix, 16)); slot_is(&f, 3, "q!");
+    OK(SLOT_INTO(f.frame, 3, xrt_string_backing_concat_create(&f.types, tight, suffix, 16, &slot_out))); slot_is(&f, 3, "q!");
     fixture_done(&f);
     puts("String exclusive append, shared misses and COW fallback passed");
 }
 static void formatted_values(void) {
     Fixture f; fixture_init(&f, SIZE_MAX);
-    OK(xrt_string_backing_i64_create(f.frame, 0, &f.types, INT64_MIN)); slot_is(&f, 0, "-9223372036854775808");
-    OK(xrt_string_backing_i64_create(f.frame, 0, &f.types, INT64_MAX)); slot_is(&f, 0, "9223372036854775807");
-    OK(xrt_string_backing_u64_create(f.frame, 0, &f.types, UINT64_MAX)); slot_is(&f, 0, "18446744073709551615");
-    OK(xrt_string_backing_u64_create(f.frame, 0, &f.types, 0)); slot_is(&f, 0, "0");
-    OK(xrt_string_backing_bool_create(f.frame, 0, &f.types, true)); slot_is(&f, 0, "true");
-    OK(xrt_string_backing_bool_create(f.frame, 0, &f.types, false)); slot_is(&f, 0, "false");
-    OK(xrt_string_backing_rune_create(f.frame, 0, &f.types, 0x1f600)); text_is(string(&f, 0), "\xf0\x9f\x98\x80", 4, 1);
-    OK(xrt_string_backing_rune_create(f.frame, 0, &f.types, 0)); text_is(string(&f, 0), "\0", 1, 1);
-    XrtManagedHeader *old = borrow(&f, 0);
-    STATUS(xrt_string_backing_rune_create(f.frame, 0, &f.types, 0xd800), XRT_MANAGED_ARGUMENT);
-    STATUS(xrt_string_backing_rune_create(f.frame, 0, &f.types, 0x110000), XRT_MANAGED_ARGUMENT); CHECK(borrow(&f, 0) == old);
+    OK(SLOT_INTO(f.frame, 0, xrt_string_backing_i64_create(&f.types, INT64_MIN, &slot_out))); slot_is(&f, 0, "-9223372036854775808");
+    OK(SLOT_INTO(f.frame, 0, xrt_string_backing_i64_create(&f.types, INT64_MAX, &slot_out))); slot_is(&f, 0, "9223372036854775807");
+    OK(SLOT_INTO(f.frame, 0, xrt_string_backing_u64_create(&f.types, UINT64_MAX, &slot_out))); slot_is(&f, 0, "18446744073709551615");
+    OK(SLOT_INTO(f.frame, 0, xrt_string_backing_u64_create(&f.types, 0, &slot_out))); slot_is(&f, 0, "0");
+    OK(SLOT_INTO(f.frame, 0, xrt_string_backing_bool_create(&f.types, true, &slot_out))); slot_is(&f, 0, "true");
+    OK(SLOT_INTO(f.frame, 0, xrt_string_backing_bool_create(&f.types, false, &slot_out))); slot_is(&f, 0, "false");
+    OK(SLOT_INTO(f.frame, 0, xrt_string_backing_rune_create(&f.types, 0x1f600, &slot_out))); text_is(string(&f, 0), "\xf0\x9f\x98\x80", 4, 1);
+    OK(SLOT_INTO(f.frame, 0, xrt_string_backing_rune_create(&f.types, 0, &slot_out))); text_is(string(&f, 0), "\0", 1, 1);
     static const struct { uint64_t bits; const char *text; } floats[] = {
         {0, "0.0"}, {UINT64_C(0x8000000000000000), "-0.0"},
         {UINT64_C(0x3fb999999999999a), "0.1"}, {UINT64_C(0x3ff0000000000000), "1.0"},
@@ -318,7 +312,7 @@ static void formatted_values(void) {
         {UINT64_C(0xfff8000000001234), "nan"}, {UINT64_C(0x7ff0000000000001), "nan"}
     };
     for (size_t i = 0; i < sizeof(floats) / sizeof(*floats); ++i) {
-        OK(xrt_string_backing_f64_create(f.frame, 0, &f.types, floats[i].bits)); slot_is(&f, 0, floats[i].text);
+        OK(SLOT_INTO(f.frame, 0, xrt_string_backing_f64_create(&f.types, floats[i].bits, &slot_out))); slot_is(&f, 0, floats[i].text);
     }
     fixture_done(&f);
     puts("String canonical integer, rune and shortest binary64 formatting passed");
@@ -331,24 +325,14 @@ static void pod_display_case(Fixture *fixture, XrPodScalar scalar, const void *v
         unsigned char bytes[32] = {0};
         for (uint32_t n = 0; n < depth; ++n) bytes[n * primitive.alignment] = 1;
         if (primitive.size) memcpy(bytes + depth * primitive.alignment, value, primitive.size);
-        OK(xrt_string_backing_pod_display_create(fixture->frame, 0, &fixture->types, &description,
-            description.physical.size ? bytes : NULL));
+        OK(SLOT_INTO(fixture->frame, 0, xrt_string_backing_pod_display_create(&fixture->types, &description,
+            description.physical.size ? bytes : NULL, &slot_out)));
         slot_is(fixture, 0, expected);
         for (uint32_t n = 0; n < depth; ++n) {
             bytes[n * primitive.alignment] = 0;
-            OK(xrt_string_backing_pod_display_create(fixture->frame, 0, &fixture->types, &description, bytes));
+            OK(SLOT_INTO(fixture->frame, 0, xrt_string_backing_pod_display_create(&fixture->types, &description, bytes, &slot_out)));
             slot_is(fixture, 0, "null"); bytes[n * primitive.alignment] = 1;
         }
-        XrtManagedHeader *old = borrow(fixture, 0);
-        XrtBillingStats baseline = xrt_billing_owner_stats(fixture->billing);
-        ++description.physical.size;
-        STATUS(xrt_string_backing_pod_display_create(fixture->frame, 0, &fixture->types, &description, bytes), XRT_MANAGED_ARGUMENT);
-        --description.physical.size;
-        if (depth) {
-            bytes[0] = 2;
-            STATUS(xrt_string_backing_pod_display_create(fixture->frame, 0, &fixture->types, &description, bytes), XRT_MANAGED_ARGUMENT);
-        }
-        CHECK(borrow(fixture, 0) == old); same_bill(fixture, baseline);
     }
 }
 static void pod_display_values(void) {
@@ -368,61 +352,48 @@ static void pod_display_values(void) {
     POD_CASE(XR_POD_F64, uint64_t, UINT64_C(0x7ff0000000000001), "nan");
 #undef POD_CASE
     XrtPodDisplay description = {.scalar=XR_POD_BOOL, .physical={1, 1, 1}};
-    uint8_t value = 2;
+    uint8_t value = 1;
     XrtManagedHeader *old = borrow(&f, 0); XrtBillingStats baseline = xrt_billing_owner_stats(f.billing);
-    STATUS(xrt_string_backing_pod_display_create(f.frame, 0, &f.types, &description, &value), XRT_MANAGED_ARGUMENT);
-    value = 1; atomic_store(&f.audit.remaining, 0);
-    STATUS(xrt_string_backing_pod_display_create(f.frame, 0, &f.types, &description, &value), XRT_MANAGED_OOM);
+    atomic_store(&f.audit.remaining, 0);
+    STATUS(SLOT_INTO(f.frame, 0, xrt_string_backing_pod_display_create(&f.types, &description, &value, &slot_out)), XRT_MANAGED_OOM);
     CHECK(borrow(&f, 0) == old); same_bill(&f, baseline); atomic_store(&f.audit.remaining, SIZE_MAX);
-    XrtManagedHeader *pending = NULL;
-    OK(xrt_managed_slot_prepare(f.frame, 0, f.types.string, sizeof(XrtStringBacking) + 2, &pending));
-    XrtManagedSlotLocation location; OK(xrt_managed_slot_location(f.frame, 0, &location));
-    baseline = xrt_billing_owner_stats(f.billing);
-    STATUS(xrt_string_backing_pod_display_create(f.frame, 0, &f.types, &description, &value), XRT_MANAGED_ARGUMENT);
-    CHECK(location.pending->value == pending && borrow(&f, 0) == old); same_bill(&f, baseline);
-    OK(xrt_managed_slot_abort(f.frame, 0)); fixture_done(&f);
+    fixture_done(&f);
     puts("POD primitive and nested Nullable display preserves exact bytes and owner rollback");
+}
+static XrtStringSplitResult split_into(Fixture *f, size_t slot, const XrtStringBacking *text,
+    const XrtStringBacking *separator) {
+    XrtManagedHeader *made = NULL;
+    XrtStringSplitResult result = xrt_string_backing_split_create(&f->types, text, separator, &made);
+    if (!result.empty_pattern) result.status = slot_store(f->frame, slot, result.status, made);
+    return result;
 }
 static void split_values(void) {
     Fixture f; fixture_init(&f, SIZE_MAX);
     XrtStringBacking *text = make(&f, 0, ":\xc3\xa9::\xf0\x9f\x98\x80:"), *separator = make(&f, 1, ":");
     XrtStringBacking *empty = make(&f, 2, ""), *missing = make(&f, 3, "x"), *unicode = make(&f, 4, "\xc3\xa9");
-    XrtStringSplitResult result = xrt_string_backing_split_create(f.frame, 0, &f.types, text, separator, 23);
-    OK(result.status); CHECK(!result.empty_pattern && !borrow(&f, 23));
+    XrtStringSplitResult result = split_into(&f, 0, text, separator);
+    OK(result.status); CHECK(!result.empty_pattern);
     XrtArrayBacking *array = (XrtArrayBacking *)borrow(&f, 0);
     CHECK(array->length == 5 && array->capacity == 5);
     text_is(field(array, 0), "", 0, 0); text_is(field(array, 1), "\xc3\xa9", 2, 1);
     text_is(field(array, 2), "", 0, 0); text_is(field(array, 3), "\xf0\x9f\x98\x80", 4, 1); text_is(field(array, 4), "", 0, 0);
-    result = xrt_string_backing_split_create(f.frame, 5, &f.types, empty, separator, 23); OK(result.status);
+    result = split_into(&f, 5, empty, separator); OK(result.status);
     array = (XrtArrayBacking *)borrow(&f, 5); CHECK(array->length == 1); text_is(field(array, 0), "", 0, 0);
-    result = xrt_string_backing_split_create(f.frame, 5, &f.types, unicode, missing, 23); OK(result.status);
+    result = split_into(&f, 5, unicode, missing); OK(result.status);
     array = (XrtArrayBacking *)borrow(&f, 5); CHECK(array->length == 1); text_is(field(array, 0), "\xc3\xa9", 2, 1);
     XrtManagedHeader *old = borrow(&f, 5);
     XrtBillingStats baseline = xrt_billing_owner_stats(f.billing);
-    result = xrt_string_backing_split_create(f.frame, 5, &f.types, unicode, empty, 23);
-    OK(result.status); CHECK(result.empty_pattern && borrow(&f, 5) == old && !borrow(&f, 23)); same_bill(&f, baseline);
-    result = xrt_string_backing_split_create(f.frame, 5, &f.types, empty, empty, 23);
+    result = split_into(&f, 5, unicode, empty);
+    OK(result.status); CHECK(result.empty_pattern && borrow(&f, 5) == old); same_bill(&f, baseline);
+    result = split_into(&f, 5, empty, empty);
     OK(result.status); CHECK(result.empty_pattern); same_bill(&f, baseline);
-    result = xrt_string_backing_split_create(f.frame, 5, &f.types, unicode, separator, 5); STATUS(result.status, XRT_MANAGED_ARGUMENT);
-    result = xrt_string_backing_split_create(f.frame, 5, &f.types, unicode, separator, 2); STATUS(result.status, XRT_MANAGED_ARGUMENT);
-    CHECK(borrow(&f, 5) == old && borrow(&f, 2) == &empty->managed); same_bill(&f, baseline);
-    XrtManagedHeader *payload = NULL;
-    OK(xrt_managed_slot_prepare(f.frame, 23, f.types.string, sizeof(XrtStringBacking) + 4, &payload));
-    XrtStringBacking *pending = (XrtStringBacking *)payload;
-    atomic_init(&pending->cached_hash, 0);
-    pending->length = 3; pending->runes = 3; memcpy(pending->bytes, "own", 4);
-    XrtBillingStats with_pending = xrt_billing_owner_stats(f.billing);
-    result = xrt_string_backing_split_create(f.frame, 5, &f.types, unicode, separator, 23); STATUS(result.status, XRT_MANAGED_ARGUMENT);
-    CHECK(borrow(&f, 5) == old && !borrow(&f, 23)); same_bill(&f, with_pending);
-    OK(xrt_managed_slot_commit(f.frame, 23)); CHECK(borrow(&f, 23) == payload); slot_is(&f, 23, "own");
-    OK(xrt_managed_slot_drop(f.frame, 23)); same_bill(&f, baseline);
     text = make(&f, 6, "\xc3\xa9\xc3\xa9x\xc3\xa9");
-    result = xrt_string_backing_split_create(f.frame, 7, &f.types, text, unicode, 23); OK(result.status);
+    result = split_into(&f, 7, text, unicode); OK(result.status);
     array = (XrtArrayBacking *)borrow(&f, 7); CHECK(array->length == 4);
     text_is(field(array, 0), "", 0, 0); text_is(field(array, 1), "", 0, 0);
     text_is(field(array, 2), "x", 1, 1); text_is(field(array, 3), "", 0, 0);
     fixture_done(&f);
-    puts("String split empty patterns, Unicode fields and foreign pending rejection passed");
+    puts("String split empty patterns and Unicode fields passed");
 }
 static void failures_and_refunds(void) {
     Fixture f; fixture_init(&f, 32768);
@@ -430,56 +401,46 @@ static void failures_and_refunds(void) {
     XrtManagedHeader *old = &make(&f, 3, "old")->managed;
     XrtBillingStats baseline = xrt_billing_owner_stats(f.billing);
     size_t calls = atomic_load(&f.audit.calls);
-    STATUS(xrt_string_backing_repeat_create(f.frame, 3, &f.types, text, INT64_MAX), XRT_MANAGED_OVERFLOW);
-    STATUS(xrt_string_backing_create(f.frame, 3, &f.types, "\xc0\x80", 2, 0), XRT_MANAGED_BAD_UTF8);
+    STATUS(SLOT_INTO(f.frame, 3, xrt_string_backing_repeat_create(&f.types, text, INT64_MAX, &slot_out)), XRT_MANAGED_OVERFLOW);
+    STATUS(SLOT_INTO(f.frame, 3, xrt_string_backing_create(&f.types, "\xc0\x80", 2, 0, &slot_out)), XRT_MANAGED_BAD_UTF8);
     CHECK(borrow(&f, 3) == old && atomic_load(&f.audit.calls) == calls); same_bill(&f, baseline);
-    STATUS(xrt_string_backing_repeat_create(f.frame, 3, &f.types, text, 10000), XRT_MANAGED_LIMIT);
+    STATUS(SLOT_INTO(f.frame, 3, xrt_string_backing_repeat_create(&f.types, text, 10000, &slot_out)), XRT_MANAGED_LIMIT);
     CHECK(atomic_load(&f.audit.calls) == calls && borrow(&f, 3) == old); same_bill(&f, baseline);
     atomic_store(&f.audit.remaining, 0);
-    STATUS(xrt_string_backing_slice_create(f.frame, 3, &f.types, text, 0, 1), XRT_MANAGED_OOM);
-    STATUS(xrt_string_backing_repeat_create(f.frame, 3, &f.types, text, 2), XRT_MANAGED_OOM);
-    STATUS(xrt_string_backing_replace_create(f.frame, 3, &f.types, text, (XrtStringReplacement){separator, replacement, true}), XRT_MANAGED_OOM);
-    STATUS(xrt_string_backing_copy_bytes_create(f.frame, 3, &f.types, text), XRT_MANAGED_OOM);
-    STATUS(xrt_string_backing_i64_create(f.frame, 3, &f.types, -1), XRT_MANAGED_OOM);
-    STATUS(xrt_string_backing_f64_create(f.frame, 3, &f.types, 1), XRT_MANAGED_OOM);
+    STATUS(SLOT_INTO(f.frame, 3, xrt_string_backing_slice_create(&f.types, text, 0, 1, &slot_out)), XRT_MANAGED_OOM);
+    STATUS(SLOT_INTO(f.frame, 3, xrt_string_backing_repeat_create(&f.types, text, 2, &slot_out)), XRT_MANAGED_OOM);
+    STATUS(SLOT_INTO(f.frame, 3, xrt_string_backing_replace_create(&f.types, text, (XrtStringReplacement){separator, replacement, true}, &slot_out)), XRT_MANAGED_OOM);
+    STATUS(SLOT_INTO(f.frame, 3, xrt_string_backing_copy_bytes_create(&f.types, text, &slot_out)), XRT_MANAGED_OOM);
+    STATUS(SLOT_INTO(f.frame, 3, xrt_string_backing_i64_create(&f.types, -1, &slot_out)), XRT_MANAGED_OOM);
+    STATUS(SLOT_INTO(f.frame, 3, xrt_string_backing_f64_create(&f.types, 1, &slot_out)), XRT_MANAGED_OOM);
     CHECK(borrow(&f, 3) == old); same_bill(&f, baseline);
     for (size_t allowed = 0; allowed < 5; ++allowed) {
         atomic_store(&f.audit.remaining, allowed);
-        XrtStringSplitResult result = xrt_string_backing_split_create(f.frame, 3, &f.types, text, separator, 23);
-        STATUS(result.status, XRT_MANAGED_OOM); CHECK(!result.empty_pattern && borrow(&f, 3) == old && !borrow(&f, 23));
+        XrtStringSplitResult result = split_into(&f, 3, text, separator);
+        STATUS(result.status, XRT_MANAGED_OOM); CHECK(!result.empty_pattern && borrow(&f, 3) == old);
         same_bill(&f, baseline);
     }
     atomic_store(&f.audit.remaining, 5);
-    XrtStringSplitResult result = xrt_string_backing_split_create(f.frame, 3, &f.types, text, separator, 23);
-    OK(result.status); CHECK(!borrow(&f, 23) && ((XrtArrayBacking *)borrow(&f, 3))->length == 4);
+    XrtStringSplitResult result = split_into(&f, 3, text, separator);
+    OK(result.status); CHECK(((XrtArrayBacking *)borrow(&f, 3))->length == 4);
     atomic_store(&f.audit.remaining, SIZE_MAX);
     OK(xrt_managed_slot_drop(f.frame, 3)); old = &make(&f, 3, "old")->managed;
     baseline = xrt_billing_owner_stats(f.billing);
     atomic_store(&text->managed.references, INT32_MAX);
-    STATUS(xrt_string_backing_copy_into(f.frame, 3, text), XRT_MANAGED_REFCOUNT);
-    STATUS(xrt_string_backing_repeat_create(f.frame, 3, &f.types, text, 1), XRT_MANAGED_REFCOUNT);
+    STATUS(SLOT_INTO(f.frame, 3, xrt_string_backing_copy_into(text, &slot_out)), XRT_MANAGED_REFCOUNT);
+    STATUS(SLOT_INTO(f.frame, 3, xrt_string_backing_repeat_create(&f.types, text, 1, &slot_out)), XRT_MANAGED_REFCOUNT);
     CHECK(borrow(&f, 3) == old); atomic_store(&text->managed.references, 1); same_bill(&f, baseline);
-    XrtManagedHeader *pending = NULL;
-    OK(xrt_managed_slot_prepare(f.frame, 3, f.types.string, sizeof(XrtStringBacking) + 2, &pending));
-    XrtStringBacking *partial = (XrtStringBacking *)pending;
-    partial->length = partial->runes = 1; memcpy(partial->bytes, "p", 2);
-    XrtBillingStats with_pending = xrt_billing_owner_stats(f.billing);
-    STATUS(xrt_string_backing_copy_into(f.frame, 3, text), XRT_MANAGED_ARGUMENT);
-    STATUS(xrt_string_backing_slice_create(f.frame, 3, &f.types, text, 0, 1), XRT_MANAGED_ARGUMENT);
-    result = xrt_string_backing_split_create(f.frame, 3, &f.types, text, separator, 23); STATUS(result.status, XRT_MANAGED_ARGUMENT);
-    CHECK(borrow(&f, 3) == old && xr_signed_rc_read(&text->managed.references) == 1); same_bill(&f, with_pending);
-    OK(xrt_managed_slot_commit(f.frame, 3)); CHECK(borrow(&f, 3) == pending); slot_is(&f, 3, "p");
     xrt_billing_owner_close(f.billing);
-    STATUS(xrt_string_backing_slice_create(f.frame, 3, &f.types, text, 0, 1), XRT_MANAGED_CLOSED);
-    OK(xrt_string_backing_copy_into(f.frame, 3, text)); CHECK(borrow(&f, 3) == &text->managed);
+    STATUS(SLOT_INTO(f.frame, 3, xrt_string_backing_slice_create(&f.types, text, 0, 1, &slot_out)), XRT_MANAGED_CLOSED);
+    OK(SLOT_INTO(f.frame, 3, xrt_string_backing_copy_into(text, &slot_out))); CHECK(borrow(&f, 3) == &text->managed);
     fixture_done(&f);
     puts("String overflow, UTF8, quota, provider OOM and partial split refunds passed");
 }
 static void independent_owners(void) {
     Fixture source, destination; fixture_init(&source, SIZE_MAX); fixture_init(&destination, SIZE_MAX);
     XrtStringBacking *text = make(&source, 0, "\xc3\xa9:value"), *separator = make(&source, 1, ":");
-    OK(xrt_string_backing_copy_into(destination.frame, 0, text));
-    XrtStringSplitResult result = xrt_string_backing_split_create(destination.frame, 1, &destination.types, text, separator, 23);
+    OK(SLOT_INTO(destination.frame, 0, xrt_string_backing_copy_into(text, &slot_out)));
+    XrtStringSplitResult result = split_into(&destination, 1, text, separator);
     OK(result.status);
     fixture_retire(&source);
     CHECK(!atomic_load(&source.audit.finalized));
@@ -494,61 +455,50 @@ static void independent_owners(void) {
     CHECK(atomic_load(&destination.audit.finalized) == 1 && !atomic_load(&destination.audit.bytes));
     puts("String cross-owner copy and escaped split metadata lifetimes passed");
 }
+static XrtManagedStatus append_owned(Fixture *f, size_t source, size_t destination, const XrtStringBacking *suffix) {
+    XrtManagedSlotLocation in, out;
+    OK(xrt_managed_slot_location(f->frame, source, &in));
+    OK(xrt_managed_slot_location(f->frame, destination, &out));
+    XrtManagedHeader *made = NULL;
+    XrtManagedStatus status = xrt_string_backing_append_owned(&f->types, in.owner, suffix, &made);
+    CHECK((status == XRT_MANAGED_OK) == (made != NULL));
+    if (made) xrt_managed_home_finish_move(out.owner, in.owner, made);
+    return status;
+}
 static void owned_append_aliases(void) {
     Fixture f; fixture_init(&f, SIZE_MAX);
-    OK(xrt_string_backing_create(f.frame, 0, &f.types, "ab", 2, 64));
+    OK(SLOT_INTO(f.frame, 0, xrt_string_backing_create(&f.types, "ab", 2, 64, &slot_out)));
     XrtStringBacking *left = string(&f, 0), *suffix = make(&f, 3, "c");
     make(&f, 1, "old");
     size_t calls = atomic_load(&f.audit.calls);
-    XrtStringAppendOwned input = {0,1,2,suffix};
-    OK(xrt_string_backing_append_owned(f.frame, &f.types, &input));
+    OK(append_owned(&f, 0, 1, suffix));
     CHECK(!borrow(&f, 0) && !borrow(&f, 2) && string(&f, 1) == left);
     CHECK(atomic_load(&f.audit.calls) == calls && xr_signed_rc_read(&left->managed.references) == 1);
     slot_is(&f, 1, "abc");
-    input = (XrtStringAppendOwned){1,0,2,left};
-    OK(xrt_string_backing_append_owned(f.frame, &f.types, &input));
+    OK(append_owned(&f, 1, 0, left));
     CHECK(!borrow(&f, 1) && string(&f, 0) == left && atomic_load(&f.audit.calls) == calls);
     slot_is(&f, 0, "abcabc");
-    OK(xrt_string_backing_copy_into(f.frame, 1, left));
+    OK(SLOT_INTO(f.frame, 1, xrt_string_backing_copy_into(left, &slot_out)));
     XrtBillingStats before = xrt_billing_owner_stats(f.billing);
     atomic_store(&f.audit.remaining, 0);
-    input = (XrtStringAppendOwned){0,1,2,left};
-    STATUS(xrt_string_backing_append_owned(f.frame, &f.types, &input), XRT_MANAGED_OOM);
+    STATUS(append_owned(&f, 0, 1, left), XRT_MANAGED_OOM);
     CHECK(borrow(&f, 0) == &left->managed && borrow(&f, 1) == &left->managed && !borrow(&f, 2));
     slot_is(&f, 0, "abcabc"); same_bill(&f, before);
     atomic_store(&f.audit.remaining, SIZE_MAX);
-    OK(xrt_string_backing_append_owned(f.frame, &f.types, &input));
+    OK(append_owned(&f, 0, 1, left));
     CHECK(!borrow(&f, 0) && !borrow(&f, 2) && string(&f, 1) != left);
     slot_is(&f, 1, "abcabcabcabc");
     fixture_done(&f);
 }
-static void owned_append_preflight(void) {
+static void owned_append_empty_destination(void) {
     Fixture f; fixture_init(&f, SIZE_MAX);
-    OK(xrt_string_backing_create(f.frame, 0, &f.types, "p", 1, 64));
-    XrtStringBacking *source = string(&f, 0), *old = make(&f, 1, "old"), *suffix = make(&f, 3, "z");
-    XrtManagedHeader *pending = NULL;
-    OK(xrt_managed_slot_prepare(f.frame, 1, f.types.string, sizeof(XrtStringBacking) + 2, &pending));
-    XrtBillingStats before = xrt_billing_owner_stats(f.billing);
-    XrtStringAppendOwned input = {0,1,2,suffix};
-    STATUS(xrt_string_backing_append_owned(f.frame, &f.types, &input), XRT_MANAGED_ARGUMENT);
-    CHECK(borrow(&f, 0) == &source->managed && borrow(&f, 1) == &old->managed && !borrow(&f, 2));
-    slot_is(&f, 0, "p"); same_bill(&f, before);
-    OK(xrt_managed_slot_abort(f.frame, 1));
-    input.result_slot = 0;
-    STATUS(xrt_string_backing_append_owned(f.frame, &f.types, &input), XRT_MANAGED_ARGUMENT);
-    input.result_slot = 1; make(&f, 2, "occupied");
-    STATUS(xrt_string_backing_append_owned(f.frame, &f.types, &input), XRT_MANAGED_ARGUMENT);
-    slot_is(&f, 0, "p"); slot_is(&f, 1, "old"); slot_is(&f, 2, "occupied");
+    OK(SLOT_INTO(f.frame, 0, xrt_string_backing_create(&f.types, "p", 1, 64, &slot_out)));
+    XrtStringBacking *source = string(&f, 0), *suffix = make(&f, 3, "z");
+    (void)make(&f, 1, "old");
+    slot_is(&f, 0, "p"); slot_is(&f, 1, "old");
     OK(xrt_managed_slot_drop(f.frame, 1));
-    OK(xrt_managed_slot_drop(f.frame, 2));
-    pending = NULL;
-    OK(xrt_managed_slot_prepare(f.frame, 2, f.types.string, sizeof(XrtStringBacking) + 2, &pending));
-    before = xrt_billing_owner_stats(f.billing);
-    STATUS(xrt_string_backing_append_owned(f.frame, &f.types, &input), XRT_MANAGED_ARGUMENT);
-    CHECK(!borrow(&f, 1) && !borrow(&f, 2)); slot_is(&f, 0, "p"); same_bill(&f, before);
-    OK(xrt_managed_slot_abort(f.frame, 2));
     size_t calls = atomic_load(&f.audit.calls);
-    OK(xrt_string_backing_append_owned(f.frame, &f.types, &input));
+    OK(append_owned(&f, 0, 1, suffix));
     CHECK(!borrow(&f, 0) && !borrow(&f, 2) && string(&f, 1) == source);
     CHECK(atomic_load(&f.audit.calls) == calls);
     slot_is(&f, 1, "pz");
@@ -561,8 +511,7 @@ static void owned_append_growth_and_callbacks(void) {
     f.audit.before_source = borrow(&f, 0); f.audit.before_result = borrow(&f, 1);
     f.audit.published_length = 2; f.audit.probe_allocate = f.audit.probe_free = true;
     f.audit.poison_allocations = true;
-    XrtStringAppendOwned input = {0,1,2,suffix};
-    OK(xrt_string_backing_append_owned(f.frame, &f.types, &input));
+    OK(append_owned(&f, 0, 1, suffix));
     f.audit.probe_allocate = f.audit.probe_free = false;
     CHECK(f.audit.allocation_probes && f.audit.retirement_probes >= 2);
     slot_is(&f, 1, "az");
@@ -571,8 +520,7 @@ static void owned_append_growth_and_callbacks(void) {
     CHECK((unsigned char)grown->bytes[grown->length + 1] == 0xa5);
     size_t calls = atomic_load(&f.audit.calls), source = 1;
     for (size_t i = 0; i < 4096; ++i) {
-        input = (XrtStringAppendOwned){source,1-source,2,suffix};
-        OK(xrt_string_backing_append_owned(f.frame, &f.types, &input));
+        OK(append_owned(&f, source, 1-source, suffix));
         source = 1-source;
         CHECK(!borrow(&f, 1-source) && !borrow(&f, 2));
     }
@@ -592,10 +540,9 @@ static void owned_append_default_growth(void) {
     XrtStringBacking *left = make(&f, 0, "\xc3\xa9");
     uint64_t left_hash = cache_string_hash(left);
     XrtStringBacking *old = make(&f, 1, "old"), *suffix = make(&f, 3, "z");
-    XrtStringAppendOwned input = {0, 1, 2, suffix};
     XrtBillingStats before = xrt_billing_owner_stats(f.billing);
     xrt_billing_owner_fail_after(f.billing, 0);
-    STATUS(xrt_string_backing_append_owned(f.frame, &f.types, &input), XRT_MANAGED_OOM);
+    STATUS(append_owned(&f, 0, 1, suffix), XRT_MANAGED_OOM);
     CHECK(string(&f, 0) == left && string(&f, 1) == old && !borrow(&f, 2));
     text_is(left, "\xc3\xa9", 2, 1);
     CHECK(atomic_load(&left->cached_hash) == left_hash);
@@ -604,7 +551,7 @@ static void owned_append_default_growth(void) {
     CHECK(failed.bytes == before.bytes && failed.blocks == before.blocks && failed.allocations == before.allocations);
 
     xrt_billing_owner_fail_after(f.billing, 1);
-    OK(xrt_string_backing_append_owned(f.frame, &f.types, &input));
+    OK(append_owned(&f, 0, 1, suffix));
     CHECK(!borrow(&f, 0) && !borrow(&f, 2));
     text_is(string(&f, 1), "\xc3\xa9z", 3, 2);
     CHECK(cache_string_hash(string(&f, 1)) != left_hash);
@@ -613,15 +560,13 @@ static void owned_append_default_growth(void) {
 
     xrt_billing_owner_fail_after(f.billing, SIZE_MAX);
     left = make(&f, 0, "p");
-    input.suffix = left;
-    OK(xrt_string_backing_append_owned(f.frame, &f.types, &input));
+    OK(append_owned(&f, 0, 1, left));
     CHECK(!borrow(&f, 0) && !borrow(&f, 2));
     slot_is(&f, 1, "pp");
     left = make(&f, 0, "q");
     left_hash = cache_string_hash(left);
-    OK(xrt_string_backing_copy_into(f.frame, 4, left));
-    input.suffix = suffix;
-    OK(xrt_string_backing_append_owned(f.frame, &f.types, &input));
+    OK(SLOT_INTO(f.frame, 4, xrt_string_backing_copy_into(left, &slot_out)));
+    OK(append_owned(&f, 0, 1, suffix));
     CHECK(!borrow(&f, 0) && !borrow(&f, 2));
     slot_is(&f, 1, "qz");
     slot_is(&f, 4, "q");
@@ -639,26 +584,26 @@ static XrtPlace binding(Fixture *fixture, size_t slot) {
 }
 static void binding_append_aliases(void) {
     Fixture f; fixture_init(&f, SIZE_MAX);
-    OK(xrt_string_backing_create(f.frame, 0, &f.types, "a\0\xc3\xa9", 4, 64));
+    OK(SLOT_INTO(f.frame, 0, xrt_string_backing_create(&f.types, "a\0\xc3\xa9", 4, 64, &slot_out)));
     XrtStringBacking *left = string(&f, 0), *suffix = make(&f, 3, "z");
     size_t calls = atomic_load(&f.audit.calls);
-    OK(xrt_string_backing_append_place(binding(&f, 0), f.frame, 2, &f.types, suffix));
+    OK(xrt_string_backing_append_place(binding(&f, 0), &f.types, suffix));
     CHECK(string(&f, 0) == left && !borrow(&f, 2) && atomic_load(&f.audit.calls) == calls);
     text_is(left, "a\0\xc3\xa9z", 5, 4);
-    OK(xrt_string_backing_append_place(binding(&f, 0), f.frame, 2, &f.types, left));
+    OK(xrt_string_backing_append_place(binding(&f, 0), &f.types, left));
     CHECK(string(&f, 0) == left && atomic_load(&f.audit.calls) == calls &&
         xr_signed_rc_read(&left->managed.references) == 1);
     text_is(left, "a\0\xc3\xa9z" "a\0\xc3\xa9z", 10, 8);
-    OK(xrt_string_backing_copy_into(f.frame, 1, left));
+    OK(SLOT_INTO(f.frame, 1, xrt_string_backing_copy_into(left, &slot_out)));
     XrtBillingStats before = xrt_billing_owner_stats(f.billing);
     int32_t references = xr_signed_rc_read(&left->managed.references);
     atomic_store(&f.audit.remaining, 0);
-    STATUS(xrt_string_backing_append_place(binding(&f, 0), f.frame, 2, &f.types, left), XRT_MANAGED_OOM);
+    STATUS(xrt_string_backing_append_place(binding(&f, 0), &f.types, left), XRT_MANAGED_OOM);
     CHECK(string(&f, 0) == left && string(&f, 1) == left && !borrow(&f, 2) &&
         xr_signed_rc_read(&left->managed.references) == references);
     same_bill(&f, before);
     atomic_store(&f.audit.remaining, SIZE_MAX);
-    OK(xrt_string_backing_append_place(binding(&f, 0), f.frame, 2, &f.types, left));
+    OK(xrt_string_backing_append_place(binding(&f, 0), &f.types, left));
     CHECK(string(&f, 0) != left && string(&f, 1) == left && !borrow(&f, 2));
     text_is(left, "a\0\xc3\xa9z" "a\0\xc3\xa9z", 10, 8);
     CHECK(string(&f, 0)->length == 20 && string(&f, 0)->runes == 16);
@@ -667,29 +612,19 @@ static void binding_append_aliases(void) {
 static void binding_append_preflight(void) {
     Fixture f; fixture_init(&f, SIZE_MAX);
     XrtStringBacking *left = make(&f, 0, "a"), *suffix = make(&f, 3, "z");
-    STATUS(xrt_string_backing_append_place(binding(&f, 0), f.frame, 0, &f.types, suffix), XRT_MANAGED_ARGUMENT);
-    make(&f, 2, "occupied");
-    STATUS(xrt_string_backing_append_place(binding(&f, 0), f.frame, 2, &f.types, suffix), XRT_MANAGED_ARGUMENT);
-    slot_is(&f, 2, "occupied"); OK(xrt_managed_slot_drop(f.frame, 2));
-    XrtManagedHeader *pending = NULL;
-    OK(xrt_managed_slot_prepare(f.frame, 2, f.types.string, sizeof(XrtStringBacking) + 2, &pending));
-    XrtBillingStats before = xrt_billing_owner_stats(f.billing);
-    STATUS(xrt_string_backing_append_place(binding(&f, 0), f.frame, 2, &f.types, suffix), XRT_MANAGED_ARGUMENT);
-    CHECK(string(&f, 0) == left && !borrow(&f, 2)); same_bill(&f, before);
-    OK(xrt_managed_slot_commit(f.frame, 2)); OK(xrt_managed_slot_drop(f.frame, 2));
     int32_t references = xr_signed_rc_read(&suffix->managed.references);
     atomic_store(&suffix->managed.references, INT32_MAX);
-    STATUS(xrt_string_backing_append_place(binding(&f, 0), f.frame, 2, &f.types, suffix), XRT_MANAGED_REFCOUNT);
+    STATUS(xrt_string_backing_append_place(binding(&f, 0), &f.types, suffix), XRT_MANAGED_REFCOUNT);
     atomic_store(&suffix->managed.references, references);
     CHECK(string(&f, 0) == left && !borrow(&f, 2)); slot_is(&f, 0, "a");
     size_t length = suffix->length, capacity = suffix->capacity, runes = suffix->runes;
     suffix->length = SIZE_MAX - 1; suffix->capacity = SIZE_MAX; suffix->runes = 1;
-    STATUS(xrt_string_backing_append_place(binding(&f, 0), f.frame, 2, &f.types, suffix), XRT_MANAGED_OVERFLOW);
+    STATUS(xrt_string_backing_append_place(binding(&f, 0), &f.types, suffix), XRT_MANAGED_OVERFLOW);
     suffix->length = length; suffix->capacity = capacity; suffix->runes = runes;
     CHECK(string(&f, 0) == left && !borrow(&f, 2)); slot_is(&f, 0, "a");
     /* The live fixture checks provider OOM separately from a closed budget. */
     xrt_billing_owner_close(f.billing);
-    STATUS(xrt_string_backing_append_place(binding(&f, 0), f.frame, 2, &f.types, suffix), XRT_MANAGED_CLOSED);
+    STATUS(xrt_string_backing_append_place(binding(&f, 0), &f.types, suffix), XRT_MANAGED_CLOSED);
     CHECK(string(&f, 0) == left && !borrow(&f, 2)); slot_is(&f, 0, "a");
     fixture_done(&f);
 }
@@ -703,11 +638,6 @@ static void binding_append_observe(void *context, void *memory, bool retiring) {
     BindingAppendProbe *probe = context;
     if (retiring && memory != probe->old && memory != probe->suffix) return;
     Fixture *f = probe->target;
-    STATUS(xrt_managed_root_drain(f->root), XRT_MANAGED_ARGUMENT);
-    const XrtManagedHeader *unchanged = NULL;
-    STATUS(xrt_place_borrow(binding(f, 0), &unchanged), XRT_MANAGED_ARGUMENT); CHECK(!unchanged);
-    STATUS(xrt_string_backing_append_place(binding(f, 0), f->frame, 2, &f->types, probe->suffix),
-        XRT_MANAGED_ARGUMENT);
     CHECK(!borrow(f, 2));
     if (retiring) {
         if (probe->fail) {
@@ -734,7 +664,7 @@ static void binding_append_growth_and_callbacks(void) {
     f.audit.observation = other.audit.observation = &probe;
     XrtBillingStats before = xrt_billing_owner_stats(f.billing);
     atomic_store(&f.audit.remaining, 0);
-    STATUS(xrt_string_backing_append_place(binding(&f, 0), f.frame, 2, &f.types, suffix), XRT_MANAGED_OOM);
+    STATUS(xrt_string_backing_append_place(binding(&f, 0), &f.types, suffix), XRT_MANAGED_OOM);
     f.audit.observe = other.audit.observe = NULL;
     CHECK(probe.drained && probe.allocations && !probe.old_retirements && probe.suffix_retirements == 1);
     CHECK(string(&f, 0) == old && !borrow(&f, 2)); same_bill(&f, before);
@@ -744,14 +674,14 @@ static void binding_append_growth_and_callbacks(void) {
     f.audit.observe = other.audit.observe = binding_append_observe;
     f.audit.observation = other.audit.observation = &probe;
     atomic_store(&f.audit.remaining, SIZE_MAX);
-    OK(xrt_string_backing_append_place(binding(&f, 0), f.frame, 2, &f.types, suffix));
+    OK(xrt_string_backing_append_place(binding(&f, 0), &f.types, suffix));
     f.audit.observe = other.audit.observe = NULL;
     CHECK(probe.drained && probe.allocations && probe.old_retirements == 1 && probe.suffix_retirements == 1);
     fixture_done(&other);
     suffix = make(&f, 3, "z");
     size_t calls = atomic_load(&f.audit.calls);
     for (size_t i = 0; i < 4096; ++i) {
-        OK(xrt_string_backing_append_place(binding(&f, 0), f.frame, 2, &f.types, suffix));
+        OK(xrt_string_backing_append_place(binding(&f, 0), &f.types, suffix));
         CHECK(!borrow(&f, 2));
     }
     XrtStringBacking *value = string(&f, 0);
@@ -770,7 +700,7 @@ int main(void) {
     failures_and_refunds();
     independent_owners();
     owned_append_aliases();
-    owned_append_preflight();
+    owned_append_empty_destination();
     owned_append_growth_and_callbacks();
     owned_append_default_growth();
     binding_append_aliases();

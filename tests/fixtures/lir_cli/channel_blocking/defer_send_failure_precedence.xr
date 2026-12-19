@@ -8,6 +8,7 @@ fn root() {
     const (tx, rx) = Channel<i64>(0)
     const unused = go child(started)
     ready.recv()
+    await unused
     defer { print("outer cleanup") }
     tx.close()
     tx.send(7)

@@ -117,12 +117,12 @@ static bool lower_class_payloadless_read(const Lower *c, uint32_t target, uint32
         xr_xir_function_parameter_escaping(&c->source->functions[target], parameter)) return false;
     XrXirTypeDescription description = {0};
     const XrXirCompileContext *context = xr_xir_compile_artifact_context(c->request->closed);
-    XrXirEffect suspend = XR_XIR_EFFECT_UNKNOWN;
+    XrXirFunctionEffects control = {0};
     return xr_xir_compile_type_description(context, c->source->types, type, &description) == XR_XIR_OK &&
         description.instance && !description.instance->argument_count && description.variant_count &&
         !description.field_count &&
-        xr_xir_compile_specialization_suspend(c->request->closed, target, &suspend) == XR_XIR_OK &&
-        suspend == XR_XIR_EFFECT_NONE;
+        xr_xir_compile_specialization_control(c->request->closed, target, &control) == XR_XIR_OK &&
+        control.suspend == XR_XIR_EFFECT_NONE;
 }
 
 static bool lower_class_target_fits(const Lower *c, const XrXirFunction *body,
@@ -272,7 +272,7 @@ static bool lower_class_calls_plan(Lower *c, uint32_t function) {
     bool has_site = false;
     for (uint32_t b = 0; b < body->block_count && !has_site; ++b) {
         const XrXirBlock *block = &body->blocks[b];
-        if (block->panic || block->count < 2) continue;
+        if (block->count < 2) continue;
         for (uint32_t i = block->first; i < block->first + block->count - 1 && !has_site; ++i)
             has_site = lower_class_immediate_call(body,i) &&
                 (!block->frontier || lower_cleanup_pipe_endpoint_site(c, body, block->frontier, i) ||
@@ -298,7 +298,7 @@ static bool lower_class_calls_plan(Lower *c, uint32_t function) {
     lower_class_lexical_uses(body,&lexical,uses);
     for (uint32_t b = 0; b < body->block_count && status == XR_XIR_OK; ++b) {
         const XrXirBlock *block = &body->blocks[b];
-        if (block->panic || block->count < 2) continue;
+        if (block->count < 2) continue;
         for (uint32_t i = block->first; i < block->first + block->count - 1 && status == XR_XIR_OK; ++i) {
             if (uses[i] != 1 || !lower_class_immediate_call(body,i) ||
                 (block->frontier && !lower_cleanup_pipe_endpoint_site(c, body, block->frontier, i) &&

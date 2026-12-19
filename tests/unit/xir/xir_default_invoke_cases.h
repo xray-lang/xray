@@ -29,7 +29,7 @@ static void default_invoke_case(unsigned mode,bool generic) {
     XrXirInstruction helper[]={
         {XR_XIR_ENUM_NEW,XR_XIR_CONSTRUCTED_TYPE_BASE,{0},{0},0,{0}},
         {XR_XIR_THROW,XR_XIR_UNIT,{0},{0},0,{0}}};
-    XrXirBlock one={0,1,0,0},two={0,2,0,0},blocks[]={{0,1,0,0},{1,2,0,0},{3,3,0,0}};
+    XrXirBlock one={.count=1},two={.count=2},blocks[]={{.count=1},{.first=1,.count=2},{.first=3,.count=3}};
     XrXirType i64=XR_XIR_I64;
     XrXirFunction functions[]={
         {"init",4,NULL,0,XR_XIR_UNIT,&one,1,&ret,1,NULL,0,.error_type=XR_XIR_NEVER},

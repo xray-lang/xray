@@ -4,13 +4,14 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xnative_string_backing.c - Complete UTF-8 construction in stable pending slots
+ * xnative_string_backing.c - Complete UTF-8 construction in pending tokens
  *
  * KEY CONCEPT:
  *   Replacement is published only after its checked bytes and rune count exist.
  */
 #include "xnative_string_backing.h"
 #include "xnative_value_image.h"
+#include "xnative_status.h"
 #include "base/xchecks.h"
 #include "shared/xr_float_to_decimal.h"
 #include "shared/xr_utf8_core.h"
@@ -24,22 +25,17 @@ static XrtManagedStatus string_extent(size_t length, size_t reserve, size_t *byt
     *bytes = sizeof(XrtStringBacking) + capacity;
     return XRT_MANAGED_OK;
 }
-static XrtManagedStatus string_finish(XrtManagedFrame *frame, size_t slot) {
-    XrtManagedStatus status = xrt_managed_slot_commit(frame, slot);
-    if (status != XRT_MANAGED_OK)
-        XR_CHECK(xrt_managed_slot_abort(frame, slot) == XRT_MANAGED_OK, "factory aborts only its prepared token");
-    return status;
-}
-static XrtManagedStatus string_backing_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, const char *bytes, size_t length, size_t reserve, bool literal) {
-    if (!types || !types->string || (length && !bytes)) return XRT_MANAGED_ARGUMENT;
+static XrtManagedStatus string_backing_create(const XrtBackingTypes *types, const char *bytes, size_t length,
+    size_t reserve, bool literal, XrtManagedHeader **empty) {
+    XRT_PROVEN(types && types->string && (!length || bytes), "String construction receives bound types and bytes");
     size_t extent = 0;
     XrtManagedStatus status = string_extent(length, reserve, &extent);
     if (status != XRT_MANAGED_OK) return status;
     XrUtf8ScanResult scan = xr_utf8_core_scan_strict((const uint8_t *)bytes, length);
     if (scan.error != XR_UTF8_OK) return XRT_MANAGED_BAD_UTF8;
     XrtStringBacking *string = NULL;
-    status = xrt_string_backing_prepare(frame, slot, types->string, extent, &string);
+    XrtManagedPending pending = {0};
+    status = xrt_string_backing_prepare(types->string, extent, &pending, &string);
     if (status != XRT_MANAGED_OK) return status;
     XR_CHECK(string->capacity > length, "the kernel derives the complete String extent");
     if (length) memmove(string->bytes, bytes, length);
@@ -47,26 +43,27 @@ static XrtManagedStatus string_backing_create(XrtManagedFrame *frame, size_t slo
     string->length = length;
     string->runes = scan.rune_count;
     if (literal) xrt_managed_mark_literal_pending((XrtManagedHeader *)string);
-    return string_finish(frame, slot);
+    return xrt_string_backing_publish(&pending, empty);
 }
-XR_FUNCDEF XrtManagedStatus xrt_string_backing_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, const char *bytes, size_t length, size_t reserve) {
-    return string_backing_create(frame, slot, types, bytes, length, reserve, false);
+XR_FUNCDEF XrtManagedStatus xrt_string_backing_create(
+    const XrtBackingTypes *types, const char *bytes, size_t length, size_t reserve, XrtManagedHeader **empty) {
+    return string_backing_create(types, bytes, length, reserve, false, empty);
 }
-XR_FUNCDEF XrtManagedStatus xrt_string_backing_create_literal(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, const char *bytes, size_t length) {
-    return string_backing_create(frame, slot, types, bytes, length, 0, true);
+XR_FUNCDEF XrtManagedStatus xrt_string_backing_create_literal(
+    const XrtBackingTypes *types, const char *bytes, size_t length, XrtManagedHeader **empty) {
+    return string_backing_create(types, bytes, length, 0, true, empty);
 }
-XR_FUNCDEF XrtManagedStatus xrt_string_backing_lossy_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, const uint8_t *bytes, size_t length) {
-    if (!types || !types->string || (length && !bytes)) return XRT_MANAGED_ARGUMENT;
+XR_FUNCDEF XrtManagedStatus xrt_string_backing_lossy_create(
+    const XrtBackingTypes *types, const uint8_t *bytes, size_t length, XrtManagedHeader **empty) {
+    XRT_PROVEN(types && types->string && (!length || bytes), "lossy decoding receives bound types and bytes");
     XrUtf8LossyPlan plan = xr_utf8_core_lossy_plan(bytes, length);
     if (plan.overflow) return XRT_MANAGED_OVERFLOW;
     size_t extent = 0;
     XrtManagedStatus status = string_extent(plan.output_length, 0, &extent);
     if (status != XRT_MANAGED_OK) return status;
     XrtStringBacking *string = NULL;
-    status = xrt_string_backing_prepare(frame, slot, types->string, extent, &string);
+    XrtManagedPending pending = {0};
+    status = xrt_string_backing_prepare(types->string, extent, &pending, &string);
     if (status != XRT_MANAGED_OK) return status;
     XR_CHECK(string->capacity > plan.output_length, "lossy decoding has room for its checked extent");
     const size_t written = xr_utf8_core_lossy_write(string->bytes, bytes, length);
@@ -74,20 +71,21 @@ XR_FUNCDEF XrtManagedStatus xrt_string_backing_lossy_create(XrtManagedFrame *fra
     string->bytes[written] = 0;
     string->length = written;
     string->runes = plan.rune_count;
-    return string_finish(frame, slot);
+    return xrt_string_backing_publish(&pending, empty);
 }
 
-XR_FUNCDEF XrtManagedStatus xrt_string_backing_concat_create(XrtManagedFrame *frame, size_t slot,
+XR_FUNCDEF XrtManagedStatus xrt_string_backing_concat_create(
     const XrtBackingTypes *types, const XrtStringBacking *left, const XrtStringBacking *right,
-    size_t reserve) {
-    if (!types || !types->string || !left || !right) return XRT_MANAGED_ARGUMENT;
+    size_t reserve, XrtManagedHeader **empty) {
+    XRT_PROVEN(types && types->string && left && right, "concatenation receives bound types and two Strings");
     if (right->length > SIZE_MAX - left->length || right->runes > SIZE_MAX - left->runes)
         return XRT_MANAGED_OVERFLOW;
     size_t extent = 0, length = left->length + right->length;
     XrtManagedStatus status = string_extent(length, reserve, &extent);
     if (status != XRT_MANAGED_OK) return status;
     XrtStringBacking *string = NULL;
-    status = xrt_string_backing_prepare(frame, slot, types->string, extent, &string);
+    XrtManagedPending pending = {0};
+    status = xrt_string_backing_prepare(types->string, extent, &pending, &string);
     if (status != XRT_MANAGED_OK) return status;
     XR_CHECK(string->capacity > length, "concat pending storage covers both borrowed inputs");
     if (left->length) memcpy(string->bytes, left->bytes, left->length);
@@ -95,7 +93,7 @@ XR_FUNCDEF XrtManagedStatus xrt_string_backing_concat_create(XrtManagedFrame *fr
     string->bytes[length] = 0;
     string->length = length;
     string->runes = left->runes + right->runes;
-    return string_finish(frame, slot);
+    return xrt_string_backing_publish(&pending, empty);
 }
 typedef struct StringFormatBuffer {
     char *bytes;
@@ -117,37 +115,41 @@ static int string_format_write(void *context, const void *bytes, size_t count) {
     return 1;
 }
 
-XR_FUNCDEF XrtManagedStatus xrt_string_backing_format_prefixed_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, XrValueFormatReader reader, XrValueFormatNode root, const char *prefix) {
-    if (!types || !types->string) return XRT_MANAGED_ARGUMENT;
+XR_FUNCDEF XrtManagedStatus xrt_string_backing_format_prefixed_create(
+    const XrtBackingTypes *types, XrValueFormatReader reader, XrValueFormatNode root, const char *prefix, XrtManagedHeader **empty) {
+    XRT_PROVEN(types && types->string, "formatting receives bound backing types");
     StringFormatBuffer buffer = {0};
     XrValueFormatSink sink = {&buffer, string_format_write};
-    if ((prefix && !xr_value_format_text(sink, prefix)) || !xr_value_format_value(reader, root, sink, 0))
-        return buffer.overflow ? XRT_MANAGED_OVERFLOW : XRT_MANAGED_ARGUMENT;
+    /* Readers only see admitted values and nesting past the display depth
+     * prints an ellipsis, so measuring fails only when the length overflows. */
+    if ((prefix && !xr_value_format_text(sink, prefix)) || !xr_value_format_value(reader, root, sink, 0)) {
+        XRT_PROVEN(buffer.overflow, "measuring an admitted value fails only by overflow");
+        return XRT_MANAGED_OVERFLOW;
+    }
     size_t length = buffer.length, extent = 0;
     XrtManagedStatus status = string_extent(length, 0, &extent);
     if (status != XRT_MANAGED_OK) return status;
     XrtStringBacking *string = NULL;
-    status = xrt_string_backing_prepare(frame, slot, types->string, extent, &string);
+    XrtManagedPending pending = {0};
+    status = xrt_string_backing_prepare(types->string, extent, &pending, &string);
     if (status != XRT_MANAGED_OK) return status;
     XR_CHECK(string->capacity > length, "format pending storage covers the measured text");
     buffer = (StringFormatBuffer){.bytes = string->bytes, .capacity = length};
-    if ((prefix && !xr_value_format_text(sink, prefix)) || !xr_value_format_value(reader, root, sink, 0) || buffer.length != length) {
-        XR_CHECK(xrt_managed_slot_abort(frame, slot) == XRT_MANAGED_OK,
-            "a failed formatter retires only its pending String");
-        return buffer.overflow ? XRT_MANAGED_OVERFLOW : XRT_MANAGED_ARGUMENT;
-    }
+    bool written = (!prefix || xr_value_format_text(sink, prefix)) && xr_value_format_value(reader, root, sink, 0) &&
+        buffer.length == length;
+    XRT_PROVEN(written, "a stable value writes exactly its measured text");
+    (void)written;
     XrUtf8ScanResult scan = xr_utf8_core_scan_strict((const uint8_t *)string->bytes, length);
     XR_CHECK(scan.error == XR_UTF8_OK, "shared formatting preserves admitted String UTF-8");
     string->bytes[length] = 0;
     string->length = length;
     string->runes = scan.rune_count;
-    return string_finish(frame, slot);
+    return xrt_string_backing_publish(&pending, empty);
 }
 
-XR_FUNCDEF XrtManagedStatus xrt_string_backing_format_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, XrValueFormatReader reader, XrValueFormatNode root) {
-    return xrt_string_backing_format_prefixed_create(frame, slot, types, reader, root, NULL);
+XR_FUNCDEF XrtManagedStatus xrt_string_backing_format_create(
+    const XrtBackingTypes *types, XrValueFormatReader reader, XrValueFormatNode root, XrtManagedHeader **empty) {
+    return xrt_string_backing_format_prefixed_create(types, reader, root, NULL, empty);
 }
 
 static const XrtValueImageType *tuple_format_unwrap(const XrtValueImage *image, XrValueFormatNode *node) {
@@ -221,11 +223,10 @@ static int tuple_format_child(const void *context, XrValueFormatNode node, uint3
     return 1;
 }
 
-XR_FUNCDEF XrtManagedStatus xrt_string_backing_tuple_display_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, const XrtValueImage *image, uint32_t type_id, const void *bytes) {
-    if (!bytes || !image || !image->types || !type_id || type_id > image->type_count ||
-        image->types[type_id - 1].kind != XRT_VALUE_TUPLE)
-        return XRT_MANAGED_ARGUMENT;
+XR_FUNCDEF XrtManagedStatus xrt_string_backing_tuple_display_create(
+    const XrtBackingTypes *types, const XrtValueImage *image, uint32_t type_id, const void *bytes, XrtManagedHeader **empty) {
+    XRT_PROVEN(bytes && image && image->types && type_id && type_id <= image->type_count &&
+        image->types[type_id - 1].kind == XRT_VALUE_TUPLE, "Tuple display names an admitted Tuple image type");
     XrValueFormatReader reader = {image, xrt_inline_format_read, tuple_format_child};
-    return xrt_string_backing_format_create(frame, slot, types, reader, (XrValueFormatNode){bytes, type_id});
+    return xrt_string_backing_format_create(types, reader, (XrValueFormatNode){bytes, type_id}, empty);
 }

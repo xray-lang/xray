@@ -1,0 +1,22 @@
+fn tag(text: string, n: i64) -> string {
+    var result = text
+    var i = 0
+    while (i < n) {
+        result += "好"
+        i += 1
+    }
+    return result
+}
+fn exercise() {
+    var text = "hi"
+    const saved = text
+    {
+        text = tag(text, 30)
+        print(len(text), saved)
+        text += text
+        print(len(text))
+        const zero = len(saved) - 2
+        text += "${7 / zero}"
+    }
+}
+exercise()

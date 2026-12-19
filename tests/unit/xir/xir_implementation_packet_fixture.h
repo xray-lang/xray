@@ -22,7 +22,7 @@ static XrXirStatus implementation_packet_fixture(const XrXirCompileContext *cont
         {XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}}};
     XrXirInstruction measure[] = {{XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},41,{0}},
         {XR_XIR_RETURN,XR_XIR_UNIT,{1},{0},0,{0}}};
-    XrXirBlock one = {0,1,0,0}, two = {0,2,0,0};
+    XrXirBlock one = {.count=1}, two = {.count=2};
     XrXirFunction functions[] = {
         {"entry",5,NULL,0,XR_XIR_I64,&two,1,answer,2,NULL,0,.error_type=XR_XIR_NEVER},
         {"init",4,NULL,0,XR_XIR_UNIT,&one,1,&init,1,NULL,0,.error_type=XR_XIR_NEVER},

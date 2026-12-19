@@ -1,5 +1,5 @@
 // anchor: bytes-int-arg-shared-core
-var dyn: JSON.Object = JSON.parseObject(
+var dyn: JSON.Object = try! JSON.parseObject(
     "{\"badOffset\":true,\"badDst\":false,\"badSrc\":\"src\",\"badCount\":null}"
 )
 
@@ -12,9 +12,8 @@ fn show_load_u32() {
     try {
         var value: u32 = view.load<u32>(JSON.require<i64>(dyn, ["badOffset"]), Endian.LE)
         print((value as i64))
-    } catch panic (p) {
-        print(p.message)
-        print(p.code)
+    } catch (error: JSON.PathError) {
+        print(error == JSON.PathError.TypeMismatch)
     }
 }
 
@@ -24,9 +23,8 @@ fn show_load_u64() {
     try {
         var value: u64 = view.load<u64>(JSON.require<i64>(dyn, ["badOffset"]), Endian.LE)
         print((value as i64))
-    } catch panic (p) {
-        print(p.message)
-        print(p.code)
+    } catch (error: JSON.PathError) {
+        print(error == JSON.PathError.TypeMismatch)
     }
 }
 
@@ -34,9 +32,8 @@ fn show_append_from() {
     try {
         bytes.appendFrom(src[JSON.require<i64>(dyn, ["badOffset"]):2])
         print(bytes[0])
-    } catch panic (p) {
-        print(p.message)
-        print(p.code)
+    } catch (error: JSON.PathError) {
+        print(error == JSON.PathError.TypeMismatch)
     }
 }
 
@@ -44,9 +41,8 @@ fn show_repeat_distance() {
     try {
         bytes.repeatFrom(JSON.require<i64>(dyn, ["badDst"]), 1)
         print(bytes[0])
-    } catch panic (p) {
-        print(p.message)
-        print(p.code)
+    } catch (error: JSON.PathError) {
+        print(error == JSON.PathError.TypeMismatch)
     }
 }
 
@@ -54,9 +50,8 @@ fn show_repeat_from() {
     try {
         bytes.repeatFrom(1, JSON.require<i64>(dyn, ["badCount"]))
         print(bytes[0])
-    } catch panic (p) {
-        print(p.message)
-        print(p.code)
+    } catch (error: JSON.PathError) {
+        print(error == JSON.PathError.TypeMismatch)
     }
 }
 

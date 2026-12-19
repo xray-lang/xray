@@ -66,7 +66,7 @@ static void ee_release(XrXirCompileContext *c, uint64_t baseline) {
 static void ee_golden(const XrXirEffects *effects,EdgeCase mode,bool snapshot) {
     (void)snapshot;
     const EffectFinalOutcomes *facts=effect_final_outcomes(effects);
-    CHECK(facts && effects->count==(mode==EE_CLEANUP || mode==EE_PANIC?4u:3u));
+    CHECK(facts && effects->count==(mode==EE_CLEANUP || mode==EE_CLEANUP_ERROR?4u:3u));
     CHECK(facts->functions[0].throws==XR_XIR_EFFECT_NONE && facts->functions[1].throws==XR_XIR_EFFECT_MAY);
     CHECK(facts->functions[2].throws==(mode==EE_TEMPORARY?XR_XIR_EFFECT_NONE:XR_XIR_EFFECT_MAY));
     CHECK(facts->functions[1].suspend==XR_XIR_EFFECT_NONE && facts->root[0].requires_root &&
@@ -92,7 +92,7 @@ static void ee_cases(void) {
         XrXirCompileContext c=ee_owner(ee_caps());uint64_t baseline=ee_stats(&c).held_bytes;
         CHECK(ee_whole(&c,(EdgeCase)mode,snapshot!=0)==XR_XIR_OK);ee_release(&c,baseline);
     }
-    puts("edge literals: jump/branch/filter/invoke/cleanup/panic/temporary/PHI loop PASS");
+    puts("edge literals: jump/branch/filter/invoke/cleanup/cleanup-error/temporary/PHI loop PASS");
 }
 static void ee_negative(void) {
     EdgeFixture f;ee_fixture(&f,EE_JUMP,false);XrXirCompileContext c=ee_owner(ee_caps());uint64_t baseline=ee_stats(&c).held_bytes;
@@ -106,7 +106,7 @@ static void ee_negative(void) {
 #include "xir_error_edge_snapshot_resources.h"
 int main(void) {
     ee_cases();ee_negative();
-    ee_fault_case(EE_PHI);ee_fault_case(EE_PANIC);ee_fault_case(EE_INVOKE);ee_fault_case(EE_TEMPORARY);
+    ee_fault_case(EE_PHI);ee_fault_case(EE_CLEANUP_ERROR);ee_fault_case(EE_INVOKE);ee_fault_case(EE_TEMPORARY);
     ee_limits();ee_occupied();
     puts("typed edge inputs, declared bounds, owned snapshots, real OOM and held-memory recovery PASS");return 0;
 }

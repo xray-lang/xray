@@ -107,7 +107,7 @@ static inline char *strptime(const char *s, const char *fmt, struct tm *tm) {
         p = s;
     int day, year, hour, min, sec;
     char mon[4] = {0};
-    if (sscanf(p, "%d %3s %d %d:%d:%d", &day, mon, &year, &hour, &min, &sec) != 6)
+    if (sscanf_s(p, "%d %3s %d %d:%d:%d", &day, mon, (unsigned)sizeof(mon), &year, &hour, &min, &sec) != 6)
         return NULL;
     tm->tm_mday = day;
     tm->tm_year = year - 1900;

@@ -76,7 +76,7 @@ static bool c_value_mark(LirC *c, uint8_t *needed, size_t count, XrLirType type)
      * without the Channel pair whose layout would otherwise bring it in. */
     if ((type >= XR_LIR_UNIT && type <= XR_LIR_F64) || type == XR_LIR_RUNE || type==XR_LIR_STRING || xr_lir_atomic_handle(type) ||
         xr_lir_iterator_handle(type) || xr_lir_channel_endpoint(type) || xr_lir_map_element(type) ||
-        type==XR_LIR_SET_I64 || type >= XR_LIR_TYPE_COUNT)
+        xr_lir_failure_snapshot(type) || type==XR_LIR_SET_I64 || type >= XR_LIR_TYPE_COUNT)
         needed[type] = 1;
     return true;
 }
@@ -248,10 +248,10 @@ static void c_values_emit_types(LirC *c) {
 static void c_values_function(LirC *c) {
     c->homes = c->value_homes ? c->value_homes[c->function.id - 1] : NULL;
     c->home_edge_block_start = 0;
-    c->string_event_cursor = c->string_workspace_cursor = 0;
-    c->array_stage_event_cursor = c->array_stage_workspace_cursor = 0;
-    c->map_stage_event_cursor = c->map_stage_workspace_cursor = 0;
-    c->set_stage_event_cursor = c->set_stage_workspace_cursor = c->set_event_cursor = 0;
+    c->local_owner_count = 0;
+    c->home_edge_cursor = 0;
+    c->string_event_cursor = c->set_event_cursor = 0;
+    c->array_copy_event_cursor = c->map_copy_event_cursor = c->set_copy_event_cursor = 0;
     c->view_call_cursor = c->view_event_cursor = c->landing_call_cursor = 0;
     c->array_frame_block = 0;
     c->binding_forward_cursor = 0;
@@ -274,9 +274,53 @@ static bool c_values_owned_type(LirC *c, XrLirType type) {
     return c_managed_leaf(type) || (type >= XR_LIR_TYPE_COUNT &&
         type - XR_LIR_TYPE_COUNT < c->constructed_count && c->constructed_types[type - XR_LIR_TYPE_COUNT].layout.managed);
 }
+/* Large functions can retire hundreds of owners in succession. Use one
+ * fixed C array only when its indices exactly match the canonical homes
+ * in declaration and pending-exit order. No workspace slots are allocated. */
+static size_t c_dense_local_owners(LirC *c) {
+    /* Beyond a small set of independent locals the pending path
+     * should scan a dense range instead of testing each slot in turn. */
+    enum { C_DENSE_OWNERS_MIN = 16 };
+    if (c->view.value_count < C_DENSE_OWNERS_MIN) return 0;
+    size_t count = 0;
+    for (uint32_t id = 1; id <= c->view.value_count && c_request_poll(c); ++id) {
+        const XrLirValueHome *home = &c->homes->values[id];
+        if (!home->owner_count || home->parameter || home->literal_borrow ||
+            (home->stationary_owner && home->stationary_owner != id)) continue;
+        if (home->first_owner != count) return 0;
+        ++count;
+    }
+    return count >= C_DENSE_OWNERS_MIN ? count : 0;
+}
+/* Declare each distinct home once. Ordinary exits already have explicit
+ * LIR drops. A direct status exit retires just the locals still occupied. */
+static void c_local_owners(LirC *c, bool retire) {
+    if (!retire) c->local_owner_count = c_dense_local_owners(c);
+    if (c->local_owner_count) {
+        if (retire)
+            c_format(c, "    for (size_t i = 0; i < %zu; ++i) if (xrl_owner[i]) xrt_managed_home_clear(&xrl_owner[i]);\n",
+                c->local_owner_count);
+        else c_format(c, "    XrtManagedHeader *xrl_owner[%zu] = {0};\n", c->local_owner_count);
+        return;
+    }
+    for (uint32_t id = 1; id <= c->view.value_count && c_request_poll(c); ++id) {
+        const XrLirValueHome *home = &c->homes->values[id];
+        if (!home->owner_count || home->parameter || home->literal_borrow ||
+            (home->stationary_owner && home->stationary_owner != id)) continue;
+        if (retire)
+            c_format(c, "    if (xrl_owner%zu) xrt_managed_home_clear(&xrl_owner%zu);\n", home->first_owner, home->first_owner);
+        else c_format(c, "    XrtManagedHeader *xrl_owner%zu = NULL;\n", home->first_owner);
+    }
+}
 static void c_values_declarations(LirC *c) {
-    if (!c_task_step(c, c->function.id) && (c_values_owned_type(c, c->view.result) || c_slice_type(c, c->view.result))) c_text(c, "    (void)xrl_result;\n");
+    if (!(c->seen[c->function.id - 1] & LIR_C_OWNER_RETURN) && !c_task_step(c, c->function.id) &&
+        (c_values_owned_type(c, c->view.result) || c_slice_type(c, c->view.result)))
+        c_text(c, "    (void)xrl_result;\n");
     if (!c->homes || !c->homes->owned_frame_needed) return;
+    if (c->seen[c->function.id - 1] & LIR_C_LOCAL_OWNER_SLOTS) {
+        c_local_owners(c, false);
+        return;
+    }
     /* Borrowed literals never touch the Frame, so a function may declare
      * one that this code never enters or projects. */
     c_text(c, "    XrtManagedRoot *xrl_root = NULL;\n    XrtManagedFrame *xrl_frame = NULL;\n    void *xrl_payload = NULL;\n"
@@ -294,35 +338,56 @@ static bool c_values_declare(LirC *c, uint32_t value) {
         c->homes->values[value].value_home ||
         (c->homes->bindings && c->homes->bindings[value].kind == XR_LIR_HOME_BINDING_LOCAL));
 }
-/* The caller takes a consumed argument out of its own slot before the call,
- * so until the formal's adopt runs its reference is held only by the C
- * parameter. Adopts are the formals' first uses, all in the entry block;
- * this names the non-landing ones at or after an entry ordinal and, when
- * asked, releases them on a failure path. */
-static bool c_values_unadopted(LirC *c, uint32_t from, bool drop) {
-    if (!c->view.consumed_parameter_count || c->block != c->view.entry) return false;
-    XrLirBlock block; XrLirBlockView view;
-    xr_lir_block_at(c->request->module, c->function, c->view.entry - 1, &block);
-    xr_lir_block_view(c->request->module, block, &view);
-    bool waiting = false;
-    for (uint32_t i = from; i < view.instruction_count && c_request_poll(c); ++i) {
-        XrLirInstructionView v;
-        xr_lir_instruction_view(c->request->module, block, i, &v);
-        if (v.op != XR_LIR_PARAMETER_ADOPT || c_landing(c, v.result)) continue;
-        waiting = true;
-        if (!drop) return true;
-        c_text(c, " xrt_managed_drop("); c_value(c, v.operands[0]); c_text(c, ");");
-    }
-    return waiting;
+/* The owner field of one slot of this activation's Frame. Generated code
+ * reads and writes it in place: the verified plan names the slot, and only
+ * this activation's executor reaches it. */
+static void c_frame_owner(LirC *c, size_t slot) {
+    XR_CHECK(c->homes && c->homes->frame.owned_offsets && slot < c->homes->frame.slot_count,
+        "an owner slot belongs to the receiving frame");
+    if (c->seen[c->function.id - 1] & LIR_C_LOCAL_OWNER_SLOTS) {
+        c_text(c, "&"); c_local_owner_name(c, slot);
+    } else c_format(c, "(XrtManagedHeader **)(void *)((unsigned char *)xrl_payload + %zu)", c->homes->frame.owned_offsets[slot]);
+}
+/* String operations take the running context to report fatal diagnostics. */
+static void c_runtime_open(LirC *c) {
+    c_text(c, "    { XrtExec *xrl_x = xrt_exec_current();\n");
+}
+static void c_runtime_close(LirC *c) {
+    c_text(c, "    }\n");
+}
+static void c_frame_home_store(LirC *c, size_t slot) {
+    c_text(c, "    xrt_managed_home_store("); c_frame_owner(c, slot); c_text(c, ", ");
+}
+/* The same for a Nullable home, which takes NULL as None. */
+static void c_frame_home_replace(LirC *c, size_t slot) {
+    c_text(c, "    xrt_managed_home_replace("); c_frame_owner(c, slot); c_text(c, ", ");
+}
+/* Retires the owner in one slot and leaves the slot empty. */
+static void c_frame_owner_clear(LirC *c, const char *indent, size_t slot) {
+    c_text(c, indent); c_text(c, "xrt_managed_home_clear("); c_frame_owner(c, slot); c_text(c, ");\n");
+}
+/* A producer of a one-owner Nullable returns its owner, or NULL for None.
+ * Open precedes the emitted producer call; close stores the owner and tag. */
+static void c_nullable_home_open(LirC *c) {
+    c_text(c, "    { XrtManagedHeader *xrl_made = ");
+}
+static void c_nullable_home_close(LirC *c, uint32_t value) {
+    /* Releasing the old owner may invoke its provider. Publish both fields
+     * before that callback can inspect the destination. */
+    c_text(c, "      "); c_value(c, value);
+    c_text(c, ".tag = xrl_made != NULL;\n");
+    c_frame_home_replace(c, c->homes->values[value].first_owner);
+    c_text(c, "xrl_made);\n    }\n");
 }
 static void c_values_ensure(LirC *c, uint32_t source) {
     XR_CHECK(c->homes && c->homes->owned_frame_needed, "owned production has a stable receiving frame");
-    if (c->array_frame_block && c->array_frame_block == c->block) return;
-    bool waiting = c->instruction && c_values_unadopted(c, c->instruction - 1, false);
+    if ((c->seen[c->function.id - 1] & LIR_C_LOCAL_OWNER_SLOTS) ||
+        c->frame_ready || (c->array_frame_block && c->array_frame_block == c->block)) return;
     bool string_binding = (c->seen[c->function.id - 1] & LIR_C_FUNCTION_STRING_BINDING) != 0;
-    /* Keep the ready check inline for ordinary loops. Large generated
-     * decoders can otherwise add thousands of cold branches to one C body. */
-    if (c->view.block_count >= 256 && !waiting && !c->binding_forwarding && !string_binding) {
+    /* Keep the two-stage String binding setup together in its own guard. */
+    bool outline = !string_binding && !c->leave_edge &&
+        (!c_task_step(c, c->function.id) || c_compact_task(c, c->function.id));
+    if (c->view.block_count >= 256 && outline && !c->binding_forwarding) {
         c->frame_require_payload_helper = true;
         c_format(c, "    xrl_require_payload(&xrl_root, &xrl_frame_%" PRIu32 ", &xrl_frame, &xrl_payload, ", c->function.id);
         c_owned_source(c, source);
@@ -330,21 +395,7 @@ static void c_values_ensure(LirC *c, uint32_t source) {
         return;
     }
     c_text(c, "    if (!xrl_frame) {\n");
-    if (waiting) {
-        /* Until every formal has an owner in this frame, failure must retire
-         * the unadopted arguments in the caller before raising the panic. */
-        c_text(c, "        xrl_root = xrt_native_managed_root(");
-        c_owned_source(c, source);
-        c_text(c, ");\n");
-        if (c->binding_forwarding)
-            c_format(c, "        XrtManagedStatus status = xrt_managed_frame_enter_locations(xrl_root, &xrl_frame_%" PRIu32 ", &xrl_frame_locations);\n", c->function.id);
-        else c_format(c, "        XrtManagedStatus status = xrt_managed_frame_enter_payload(xrl_root, &xrl_frame_%" PRIu32 ", &xrl_frame, &xrl_payload);\n", c->function.id);
-        c_text(c, "        if (status != XRT_MANAGED_OK) {");
-        c_values_unadopted(c, c->instruction - 1, true);
-        c_text(c, " xrt_native_managed_failure(status, ");
-        c_owned_source(c, source);
-        c_text(c, "); }\n");
-    } else {
+    if (outline) {
         if (c->binding_forwarding) {
             c->frame_locations_helper = true;
             c_format(c, "        xrl_root = xrl_enter_locations(&xrl_frame_%" PRIu32 ", &xrl_frame_locations, ", c->function.id);
@@ -354,37 +405,40 @@ static void c_values_ensure(LirC *c, uint32_t source) {
         }
         c_owned_source(c, source);
         c_text(c, ");\n");
+    } else {
+        c_text(c, "        xrl_root = xrt_native_managed_root(");
+        c_owned_source(c, source);
+        c_text(c, ");\n");
+        if (c->binding_forwarding)
+            c_format(c, "        XrtManagedStatus status = xrt_managed_frame_enter_locations(xrl_root, &xrl_frame_%" PRIu32 ", &xrl_frame_locations);\n", c->function.id);
+        else c_format(c, "        XrtManagedStatus status = xrt_managed_frame_enter_payload(xrl_root, &xrl_frame_%" PRIu32 ", &xrl_frame, &xrl_payload);\n", c->function.id);
+        c_text(c, "        if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, ");
+        c_owned_source(c, source);
+        c_text(c, ");\n");
     }
     if (c->binding_forwarding)
         c_text(c, "        xrl_frame = xrl_frame_locations.frame; xrl_payload = xrl_frame_locations.payload;\n");
-    /* Preparing string bindings can fail; it waits until no formal is held
-     * only by its C parameter. */
-    if (string_binding) {
-        if (waiting) c->binding_prepare_deferred = true;
-        else c_format(c, "        xrt_native_string_binding_prepare(UINT32_C(%" PRIu32 "));\n", source);
-    }
+    if (string_binding)
+        c_format(c, "        xrt_native_string_binding_prepare(UINT32_C(%" PRIu32 "));\n", source);
     c_text(c, "    }\n");
 }
 static void c_values_replace_arguments(LirC *c, uint32_t value) {
     const XrLirValueHome *home = &c->homes->values[value];
-    XR_CHECK(home->owner_count && !home->parameter && home->temporary_offset != SIZE_MAX,
-        "an inline replacement has its own real value and staging owner homes");
+    XR_CHECK(home->owner_count && !home->parameter, "an inline replacement has its own real value owner homes");
     if (!c_value_helper_use(c, home->type, LIR_C_VALUE_REPLACE_SPEC)) return;
     c_text(c, "&(XrtInlineValueHome){xrl_frame, ");
-    c_format(c, "(void *)((unsigned char *)xrl_payload + %zu), (void *)((unsigned char *)xrl_payload + %zu), %zu, %zu},\n",
-        home->offset, home->temporary_offset, home->first_owner, home->temporary_first_owner);
+    c_format(c, "(void *)((unsigned char *)xrl_payload + %zu), %zu},\n", home->offset, home->first_owner);
     c_format(c, "        &xrl_replace_spec_%" PRIu32 ", ", home->type);
 }
 static void c_values_replace_begin(LirC *c, uint32_t value, uint32_t source) {
     c_values_ensure(c, source);
-    c_text(c, "    { XrtManagedStatus status = xrt_inline_value_replace(");
+    c_text(c, "    { XrtManagedStatus xrl_copy_status = xrt_inline_value_replace(");
     c_values_replace_arguments(c, value);
 }
 static void c_values_replace_end(LirC *c, uint32_t source) {
-    c_text(c, ");\n");
-    c_text(c, "      if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, ");
-    c_owned_source(c, source);
-    c_text(c, "); }\n");
+    /* Retaining a snapshot has the same failure edge in an inline owner
+     * slot as in a dynamically laid out value home. */
+    c_value_copy_close(c, source);
 }
 static uint32_t c_values_scalar_count(LirC *c, const XrLirEdgeView *edge) {
     uint32_t count = 0;
@@ -440,12 +494,45 @@ static void c_values_scalar_publication(LirC *c, const XrLirHomeEdge *edge) {
         }
     c_text(c, "}\n");
 }
+/* A direct call can return one owner in a register when every return
+ * transfers a whole leaf and every user accepts that ABI. A callee running
+ * in a consumed argument's landing must preserve that identity. */
+static bool c_owner_return(LirC *c, uint32_t id, const XrLirValueHomes *homes) {
+    const XrLirFunctionData *f = &c->request->module->functions[id - 1];
+    uint32_t uses = c->seen[id - 1];
+    if (!homes || !homes->result_type || !homes->owned_frame_needed || homes->landing_parameter ||
+        !(uses & (LIR_C_CALLED_FROM_ROOT | LIR_C_NONROOT_USE)) || (uses & LIR_C_LANDING_REQUIRED) ||
+        f->kind != XR_LIR_FUNCTION_DEFINITION || f->error || c_strict_utf8_function(c, id) ||
+        (f->result != XR_LIR_ARRAY && f->result != XR_LIR_STRING && !xr_lir_map_element(f->result) &&
+            f->result != XR_LIR_SET_I64) ||
+        id == c->request->entry.id || (c->json_host_reader && id == c->json_host_reader->id) ||
+        c_task_step(c, id) || c_compact_task(c, id)) return false;
+    const XrtValuePlanSpec *spec = &c->value_types->rows[homes->result_type - 1].spec;
+    if (spec->owned_count != 1 || spec->owned_offsets[0] || spec->size != sizeof(XrtManagedHeader *)) return false;
+    bool returns = false;
+    for (size_t i = 0; i < homes->event_count && c_request_poll(c); ++i) {
+        const XrLirHomeEvent *event = &homes->events[i];
+        if (event->kind != XR_LIR_OWNERSHIP_RETURN_TRANSFER) continue;
+        const XrLirValueHome *source = &homes->values[event->source];
+        if (event->transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_MOVE || source->type != homes->result_type ||
+            source->landing || source->parameter || source->value_home || source->owner_count != 1 ||
+            source->size != spec->size || source->first_owner >= homes->frame.slot_count ||
+            !homes->frame.owned_offsets || homes->frame.owned_offsets[source->first_owner] != source->offset)
+            return false;
+        returns = true;
+    }
+    return returns && c->status == XR_LIR_C_OK;
+}
 /* Function entries with an identical managed result use one compatible C
  * parameter type, regardless of the selected worker's function identity. */
 static void c_values_landing_types(LirC *c) {
     if (!c->value_types) return;
     for (uint32_t i = 0; i < c->closure_count && c_request_poll(c); ++i) {
         const XrLirValueHomes *homes = c->value_homes[c->closure[i] - 1];
+        if (c_owner_return(c, c->closure[i], homes)) {
+            c->seen[c->closure[i] - 1] |= LIR_C_OWNER_RETURN;
+            continue;
+        }
         if (homes && homes->result_type && (!xrt_value_spec_owner_free(&c->value_types->rows[homes->result_type - 1].spec) ||
             c->value_types->rows[homes->result_type - 1].spec.kind == XRT_VALUE_SLICE_I64 ||
             c->value_types->rows[homes->result_type - 1].spec.kind == XRT_VALUE_SLICE_U8))
@@ -460,6 +547,100 @@ static void c_values_landing_types(LirC *c) {
             c_value_landing_type(c,c->value_types,(uint32_t)result + 1);
     }
 }
+/* A private owner stays in a C local through holds and control flow.
+ * Copying edges, addressable storage, composite values and continuations
+ * need their own representation. A MOVE edge takes every source before
+ * publishing any destination, including an exchange on a backedge. */
+static bool c_local_owner_slots(LirC *c) {
+    const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
+    if (f->has_cleanups || f->cleanup_owner || c->homes->landing_parameter || c->binding_forwarding ||
+        c->view.error || c_task_step(c, c->function.id) ||
+        (c_values_owned_type(c, c->view.result) && !(c->seen[c->function.id - 1] & LIR_C_OWNER_RETURN)) ||
+        c_slice_type(c, c->view.result) ||
+        (c->seen[c->function.id - 1] & (LIR_C_EAGER_RESULT_FRAME | LIR_C_FUNCTION_STRING_BINDING))) return false;
+    for (size_t i = 0; i < c->homes->transfer_count && c_request_poll(c); ++i) {
+        const XrLirHomeTransfer *t = &c->homes->transfers[i];
+        if (t->transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_MOVE || t->source_workspace || t->target_workspace ||
+            t->borrowed_owner_workspace != SIZE_MAX || c->homes->values[t->source].parameter ||
+            c->homes->values[t->source].literal_borrow || c->homes->values[t->target].literal_borrow ||
+            c->homes->values[t->target].owner_count != 1 || c->homes->values[t->source].owner_count != 1) return false;
+    }
+    for (uint32_t id = 1; id <= c->view.value_count && c_request_poll(c); ++id) {
+        const XrLirValueHome *home = &c->homes->values[id];
+        /* A literal borrow already uses the execution's table. It never
+         * reserves an owner slot or participates in a local move. */
+        if (!home->type || home->parameter || home->literal_borrow) continue;
+        if (home->owner_count != 1 || home->value_home || home->view_workspace ||
+            home->first_owner >= c->homes->frame.slot_count || !c_managed_leaf(c_value_type(c, id))) return false;
+    }
+    for (uint32_t b = 0; b < f->block_count && c_request_poll(c); ++b) {
+        const XrLirBlockData *block = &f->blocks[b];
+        for (uint32_t i = 0; i < block->instruction_count && c_request_poll(c); ++i) {
+            const XrLirInstructionView *v = &block->instructions[i].view;
+            switch (v->op) {
+            /* Scalar faults resume in this activation. The failure edge
+             * releases the same local owners as a failing scalar call. */
+            case XR_LIR_DIV: case XR_LIR_REM: case XR_LIR_ARITHMETIC_PANIC:
+            case XR_LIR_FDIV: case XR_LIR_FTOI: case XR_LIR_FCAST:
+            case XR_LIR_RUNE_FROM_I64: case XR_LIR_RUNE_ORDINAL:
+            case XR_LIR_RUNE_IS_LETTER: case XR_LIR_RUNE_IS_WHITESPACE:
+            case XR_LIR_RUNE_IS_NUMBER: case XR_LIR_RUNE_IS_ALPHANUMERIC:
+            case XR_LIR_PARAMETER_ADOPT: case XR_LIR_STRING_LEN: case XR_LIR_STRING_BYTE_LEN:
+            case XR_LIR_ARRAY_HOLD: case XR_LIR_ARRAY_UNHOLD: case XR_LIR_ARRAY_HELD_LEN:
+            case XR_LIR_STRING_HOLD: case XR_LIR_STRING_UNHOLD: case XR_LIR_STRING_HELD_LEN:
+            case XR_LIR_ARRAY_DROP: case XR_LIR_ARRAY_HELD_DROP: case XR_LIR_ARRAY_HELD_GET:
+            case XR_LIR_ARRAY_HELD_SET: case XR_LIR_ARRAY_HELD_PUSH: case XR_LIR_ARRAY_RETAIN:
+            case XR_LIR_STRING_DROP: case XR_LIR_STRING_HELD_DROP: case XR_LIR_STRING_HELD_APPEND:
+            case XR_LIR_STRING_LITERAL:
+            case XR_LIR_STRING_I64: case XR_LIR_STRING_F64: case XR_LIR_STRING_RUNE: case XR_LIR_STRING_CONCAT:
+            case XR_LIR_ARRAY_EQUAL: case XR_LIR_STRING_RETAIN: case XR_LIR_STRING_EQUAL: case XR_LIR_STRING_REPLACE: case XR_LIR_STRING_SLICE:
+            case XR_LIR_MAP_LITERAL_NEW: case XR_LIR_MAP_RETAIN: case XR_LIR_MAP_DROP:
+            case XR_LIR_SET_NEW: case XR_LIR_SET_RETAIN: case XR_LIR_SET_DROP: case XR_LIR_SET_LEN:
+            case XR_LIR_SET_CONTAINS: case XR_LIR_SET_DISPLAY: case XR_LIR_PRINT:
+                break;
+            case XR_LIR_CALL_INTRINSIC: {
+                XrLirArrayIntrinsic shape = {0};
+                if (!c_array_intrinsic(c, v, &shape)) {
+                    uint32_t role = c_map_role(c, v);
+                    if (role == XR_LIR_MAP_OP_LEN) break;
+                    /* These exact scalar Map shapes return a scalar or
+                     * one owner. Nullable and composite lookups require
+                     * a different result layout. Mutations need a binding. */
+                    if (role == XR_LIR_MAP_OP_NEW) {
+                        if (!xr_lir_map_element(v->type)) return false;
+                    } else if (role == XR_LIR_MAP_OP_INDEX || role == XR_LIR_MAP_OP_CONTAINS ||
+                            role == XR_LIR_MAP_OP_DISPLAY || xr_lir_map_is_snapshot(role)) {
+                        if (!xr_lir_map_element(c_value_type(c, v->operands[0]))) return false;
+                    } else return false;
+                    break;
+                }
+                if (!c_array_kind(xr_lir_array_intrinsic_element(&shape))) return false;
+                if (shape.operation != XR_LIR_ARRAY_OP_LEN && shape.operation != XR_LIR_ARRAY_OP_NEW &&
+                    shape.operation != XR_LIR_ARRAY_OP_REPEAT && shape.operation != XR_LIR_ARRAY_OP_WITH_CAPACITY &&
+                    shape.operation != XR_LIR_ARRAY_OP_GET) return false;
+                break;
+            }
+            case XR_LIR_CALL: {
+                if (c->seen[v->callee - 1] & LIR_C_OWNER_RETURN) break;
+                /* A synchronous scalar call has no result landing. Its
+                 * consumed arguments move before entry, and failure resumes
+                 * in this same C activation with the other owners intact. */
+                const XrLirFunctionData *callee = &c->request->module->functions[v->callee - 1];
+                if (callee->kind != XR_LIR_FUNCTION_DEFINITION || callee->error || callee->cleanup_owner ||
+                    !c_export_type(callee->result) || c_task_call_site(c, v) || c_compact_task(c, v->callee))
+                    return false;
+                break;
+            }
+            case XR_LIR_FAIL_DOUBLE:
+                return false;
+            default:
+                if (!c_export_instruction(v->op)) return false;
+                break;
+            }
+        }
+    }
+    return c->status == XR_LIR_C_OK;
+}
 static void c_values_helpers(LirC *c) {
     if (!c->value_homes) return;
     for (uint32_t i = 0; i < c->closure_count && c_request_poll(c); ++i) {
@@ -473,18 +654,37 @@ static void c_values_helpers(LirC *c) {
                 returns |= c->homes->events[event].kind == XR_LIR_OWNERSHIP_RETURN_TRANSFER;
             if (!returns) c_value_landing(c, c->homes);
         }
+        if (c->homes->owned_frame_needed && c_local_owner_slots(c)) {
+            c->seen[c->function.id - 1] |= LIR_C_LOCAL_OWNER_SLOTS;
+            continue;
+        }
         if (c->homes->owned_frame_needed) c_value_frame(c, c->homes);
-        if (!c_task_step(c, c->function.id) && (c_values_owned_type(c, c->view.result) || c_slice_type(c, c->view.result))) c_value_returns(c, c->homes);
+        if (!(c->seen[c->function.id - 1] & LIR_C_OWNER_RETURN) && !c_task_step(c, c->function.id) &&
+            (c_values_owned_type(c, c->view.result) || c_slice_type(c, c->view.result))) c_value_returns(c, c->homes);
         if (!c->homes->owned_frame_needed) continue;
+        /* A fused error return consumes the source home directly. There
+         * is no transfer into a block parameter on that edge. */
+        void *scratch = NULL;
+        const uint32_t *errors = NULL;
+        if (c->view.error && c->homes->edge_count) {
+            if (!c_resource(c, xr_compile_resources_calloc(c->request->resources,
+                    c->view.block_count, 2 * sizeof(uint32_t), &scratch))) {
+                xr_compile_resources_free(scratch);
+                break;
+            }
+            errors = c_error_landings(c, scratch, false);
+        }
         LirCEdgeEvents events = {0}; c_edge_events_prepare(c, c->homes, &events);
         for (size_t e = 0; e < c->homes->edge_count && c_request_poll(c); ++e) {
             const XrLirHomeEdge *edge = &c->homes->edges[e];
+            if (errors && errors[edge->block - 1]) continue;
             if (c_value_edge_owners(c, c->homes, &events, edge) || c_value_edge_dynamic_count(c->homes, edge)) {
                 c_value_edge(c, c->homes, &events, edge);
                 c_values_scalar_publication(c, edge);
             }
         }
         xr_compile_resources_free(events.index);
+        xr_compile_resources_free(scratch);
     }
     c->homes = NULL;
 }
@@ -497,10 +697,18 @@ static bool c_values_edge(LirC *c, const XrLirEdgeView *edge, uint32_t selected,
         c->homes->edges[c->home_edge_block_start].block < c->block)
         ++c->home_edge_block_start;
     const XrLirHomeEdge *home = NULL;
-    for (size_t entry = c->home_edge_block_start; entry < c->homes->edge_count; ++entry) {
-        const XrLirHomeEdge *candidate = &c->homes->edges[entry];
-        if (candidate->block != c->block || candidate->edge > selected) break;
-        if (candidate->edge == selected) { home = candidate; break; }
+    /* Records are sorted by block and edge. A landed await emits its failure
+     * edge before its ordinary ones, so step back within the block first. */
+    while (c->home_edge_cursor) {
+        const XrLirHomeEdge *before = &c->homes->edges[c->home_edge_cursor - 1];
+        if (before->block < c->block || (before->block == c->block && before->edge < selected)) break;
+        --c->home_edge_cursor;
+    }
+    while (c->home_edge_cursor < c->homes->edge_count) {
+        const XrLirHomeEdge *candidate = &c->homes->edges[c->home_edge_cursor];
+        if (candidate->block > c->block || (candidate->block == c->block && candidate->edge > selected)) break;
+        ++c->home_edge_cursor;
+        if (candidate->block == c->block && candidate->edge == selected) { home = candidate; break; }
     }
     if (!home) return false;
     bool owned = false;
@@ -549,12 +757,10 @@ static bool c_values_edge(LirC *c, const XrLirEdgeView *edge, uint32_t selected,
         if (c->homes->values[transfer.target].owner_count) continue;
         c_text(c, ", &"); c_value(c, transfer.target); c_text(c, ", &"); c_value(c, transfer.source);
     }
-    c_text(c, ");\n    if (edge_status != XRT_MANAGED_OK) xrt_native_managed_failure(edge_status, ");
-    if (source) c_format(c, "UINT32_C(%" PRIu32 ")", source);
-    else c_text(c, "0");
-    c_text(c, ");\n");
+    c_text(c, ");\n    if (edge_status != XRT_MANAGED_OK)");
+    c_managed_leave(c, "edge_status", source);
     if (private_scalars) {
-        /* Failure is nonreturning. All old owners have retired successfully;
+        /* Success has retired the old owners;
          * only now publish the private, already snapshotted scalar values. */
         for (uint32_t a = 0; a < edge->argument_count && c_request_poll(c); ++a)
             if (!c->homes->values[edge->arguments[a]].type) {
@@ -571,6 +777,7 @@ static bool c_values_edge(LirC *c, const XrLirEdgeView *edge, uint32_t selected,
     return true;
 }
 static bool c_values_signature(LirC *c, bool definition) {
+    if (c->seen[c->function.id - 1] & LIR_C_OWNER_RETURN) return false;
     if (!c_values_owned_type(c, c->view.result) && !c_slice_type(c, c->view.result)) return false;
     c_text(c, c->view.error ? "static uint8_t " : "static void ");
     c_function_name(c, c->function.id);
@@ -590,7 +797,7 @@ static bool c_values_signature(LirC *c, bool definition) {
 /* The call's verified home row says which argument, if any, the callee runs
  * in this call's landing. That argument moves into the result's own slot
  * first unless the two already share it. */
-static uint32_t c_values_landing_argument(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+static uint32_t c_values_landing_argument(LirC *c, const XrLirInstructionView *v) {
     /* Home calls are in block and instruction order, like emission. */
     const XrLirHomeCall *call = NULL;
     while (c->landing_call_cursor < c->homes->call_count) {
@@ -614,25 +821,19 @@ static uint32_t c_values_landing_argument(LirC *c, const XrLirInstructionView *v
         c_error(c, XR_LIR_C_INVALID_LIR, "landing call lost its caller owner slots");
         return 0;
     }
-    if (argument->first_owner != result->first_owner) {
-        c_format(c, "    { XrtManagedStatus status = xrt_place_frame_move_replace(xrl_frame, %zu, %zu);\n",
-            result->first_owner, argument->first_owner);
-        c_text(c, "    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, ");
-        c_owned_source(c, source);
-        c_text(c, "); }\n");
-    }
+    c_frame_move_owner(c, result->first_owner, argument->first_owner);
     return landing;
 }
 static void c_values_call_landing(LirC *c, uint32_t callee, uint32_t destination) {
     const XrLirValueHome *home = &c->homes->values[destination];
     /* A value-home result has no owner slots: its landing names only bytes. */
     if (home->value_home) {
-        c_format(c, "(XrlLanding_%" PRIu32 "){xrl_frame, SIZE_MAX, SIZE_MAX, (void *)((unsigned char *)xrl_payload + %zu), (void *)((unsigned char *)xrl_payload + %zu)}",
-            callee, home->offset, home->temporary_offset);
+        c_format(c, "(XrlLanding_%" PRIu32 "){xrl_frame, SIZE_MAX, (void *)((unsigned char *)xrl_payload + %zu)}",
+            callee, home->offset);
         return;
     }
-    c_format(c, "(XrlLanding_%" PRIu32 "){xrl_frame, %zu, %zu, (void *)((unsigned char *)xrl_payload + %zu), (void *)((unsigned char *)xrl_payload + %zu)}",
-        callee, home->first_owner, home->temporary_first_owner, home->offset, home->temporary_offset);
+    c_format(c, "(XrlLanding_%" PRIu32 "){xrl_frame, %zu, (void *)((unsigned char *)xrl_payload + %zu)}",
+        callee, home->first_owner, home->offset);
 }
 static void c_values_root(LirC *c) {
     uint32_t entry = c->request->entry.id;
@@ -642,28 +843,25 @@ static void c_values_root(LirC *c) {
     c_root_unpin(c);
     c_text(c,
         "    xrt_standalone_guard_result((XrtManagedHeader **)context);\n"
+        "    static const size_t offsets[] = {0};\n"
+        "    static const XrtManagedFrameSpec spec = {.slot_count=1, .payload_size=sizeof(XrtManagedHeader *),"
+        " .payload_alignment=_Alignof(XrtManagedHeader *), .owned_offsets=offsets};\n"
         "    XrtManagedRoot *root = xrt_native_managed_root(0);\n"
-        "    XrtManagedFrame *landing = NULL;\n"
-        "    XrtManagedStatus status = xrt_managed_frame_enter(root, 2, &landing);\n"
-        "    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0);\n"
-        "    XrtManagedSlotLocation destination, temporary;\n"
-        "    status = xrt_managed_slot_location(landing, 0, &destination);\n"
-        "    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0);\n"
-        "    status = xrt_managed_slot_location(landing, 1, &temporary);\n"
-        "    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0);\n    ");
+        "    XrtManagedFrame *landing = NULL; void *storage = NULL;\n"
+        "    XrtManagedStatus status = xrt_managed_frame_enter_payload(root, &spec, &landing, &storage);\n"
+        "    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, 0);\n"
+        "    XrtManagedHeader **destination = storage;\n    ");
     c_function_name(c, entry);
-    c_format(c, "((XrlLanding_%" PRIu32 "){landing, 0, 1, destination.owner, temporary.owner}%s);\n", entry,
+    c_format(c, "((XrlLanding_%" PRIu32 "){landing, 0, destination}%s);\n", entry,
         c->state ? ", state" : "");
-    c_text(c, "    status = xrt_managed_slot_take(landing, 0, (XrtManagedHeader **)context);\n"
-        "    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0);\n"
-        "    status = xrt_managed_frame_leave(root, landing);\n"
-        "    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0);\n}\n"
+    c_text(c, "    if (xrt_exec_current()->status == XRT_STATUS_OK)\n"
+        "        *(XrtManagedHeader **)context = xrt_managed_home_take(destination);\n"
+        "    if (xrt_managed_frame_leave(root, landing) != XRT_MANAGED_OK) abort();\n}\n"
         "XrtManagedHeader *xray_lir_entry(void) {\n    XrtManagedHeader *result = NULL;\n");
     const char *runner = c->state ?
-        (c->host_text_result ? "xrt_run_standalone_state_receiving_temp" : "xrt_run_standalone_state") :
-        (c->host_text_result ? "xrt_run_standalone_receiving_temp" : "xrt_run_standalone");
-    c_format(c, "    %s(&xrt_standalone_source_map, xrl_invoke, &result%s, %s);\n",
-        runner, c->state ? ", &xrl_state_spec" : "", c_execution_flags(c));
+        "xrt_run_standalone_state" : "xrt_run_standalone";
+    c_format(c, "    %s(&xrt_standalone_source_map, xrl_invoke, &result%s, %s, %s);\n",
+        runner, c->state ? ", &xrl_state_spec" : "", c_execution_flags(c), c_task_runtime(c));
     c_text(c, "    return result;\n}\n");
 }
 static void c_values_json_host_result(LirC *c) {
@@ -691,8 +889,7 @@ static void c_values_json_host_result(LirC *c) {
     }
     c_text(c, "static void xrl_invoke(const XrtNativeJsonHostLanding *landing) {\n    ");
     c_function_name(c, entry);
-    c_format(c, "((XrlLanding_%" PRIu32 "){landing->frame, SIZE_MAX, SIZE_MAX, "
-        "landing->destination, landing->temporary});\n}\n", entry);
+    c_format(c, "((XrlLanding_%" PRIu32 "){landing->frame, SIZE_MAX, landing->destination});\n}\n", entry);
     c_text(c, "XrtExecutionStatus xray_lir_take_json(XrtValueRoot *root, XrtExecutionFailure *failure, "
         "XrtNativeJsonHostValue **empty) {\n"
         "    return xrt_native_json_host_take(&xrt_standalone_source_map, &xrl_value_image, ");
@@ -716,7 +913,7 @@ static void c_values_string_literal_at(LirC *c, const XrLirInstructionView *v, u
         c_error(c, XR_LIR_C_INVALID_LIR, "String literal has no common activation homes"); return;
     }
     const XrLirValueHome *home = c_string_home(c, v->result, c->homes->values[v->result].literal_borrow);
-    if (!home || (!home->literal_borrow && !c_string_owner_slot(c, home, true))) return;
+    if (!home || (!home->literal_borrow && !c_string_owner_slot(c, home))) return;
     XrLirLiteral literal = {c->request->module, (uint32_t)v->bits};
     const uint8_t *bytes = NULL; size_t length = 0;
     if (xr_lir_literal_view(c->request->module, literal, &bytes, &length) != XR_LIR_OK) {
@@ -724,15 +921,22 @@ static void c_values_string_literal_at(LirC *c, const XrLirInstructionView *v, u
     }
     if (!now && c->deferred_literals && c->deferred_literals[v->result]) return;
     if (home->literal_borrow) {
-        c_format(c, "    if (!xrl_lit%" PRIu64 ") xrl_lit%" PRIu64 " = xrt_native_literal_borrow(&xrl_literal_set, UINT32_C(%"
+        c_format(c, "    if (!xrl_lit%" PRIu64 ") { xrl_lit%" PRIu64 " = xrt_native_literal_borrow(&xrl_literal_set, UINT32_C(%"
             PRIu64 "), (const char *)xrl_literal%" PRIu64 ", %zu, UINT32_C(%" PRIu32 "));\n",
             v->bits, v->bits, v->bits, v->bits, length, source);
+        c_text(c, "    }\n");
         return;
     }
     c_values_ensure(c, source);
-    c_format(c, "    xrt_native_literal_keep(xrl_frame, %zu, &xrl_literal_set, UINT32_C(%" PRIu64 "), "
-        "(const char *)xrl_literal%" PRIu64 ", %zu, UINT32_C(%" PRIu32 "));\n", home->first_owner, v->bits, v->bits,
-        length, source);
+    /* An owned, immediate literal at the start of a block always enters
+     * the frame or leaves the function. No later ordinary instruction can
+     * detach the frame; a task resume could enter after this guard. */
+    if (!now && c->instruction == 1 && !c->leave_edge && !c_task_step(c, c->function.id))
+        c->frame_ready = true;
+    c_format(c, "    { XrtManagedHeader *xrl_kept = xrt_native_literal_keep(&xrl_literal_set, UINT32_C(%" PRIu64 "), "
+        "(const char *)xrl_literal%" PRIu64 ", %zu, UINT32_C(%" PRIu32 "));\n", v->bits, v->bits, length, source);
+    c_frame_home_store(c, home->first_owner);
+    c_text(c, "xrl_kept); }\n");
 }
 static void c_values_string_literal(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     c_values_string_literal_at(c, v, source, false);
@@ -742,13 +946,13 @@ static void c_values_literal_keeper(LirC *c, const XrLirInstructionView *literal
     if (c->deferred_literals && c->deferred_literals[literal->result])
         c_values_string_literal_at(c, literal, source, true);
 }
+/* Frame leave only detaches the proven top frame and retires owners.
+ * An implementation returning any other result violates that invariant;
+ * a pending failure must never be overwritten during retirement. */
 static void c_values_leave(LirC *c, uint32_t source) {
-    if (c->homes && c->homes->owned_frame_needed) {
-        c_text(c, "    if (xrl_frame) { XrtManagedStatus status = xrt_managed_frame_leave(xrl_root, xrl_frame);\n");
-        c_text(c, "        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, ");
-        c_owned_source(c, source);
-        c_text(c, "); }\n");
-    }
+    (void)source;
+    if (c->homes && c->homes->owned_frame_needed && !(c->seen[c->function.id - 1] & LIR_C_LOCAL_OWNER_SLOTS))
+        c_text(c, "    if (xrl_frame && xrt_managed_frame_leave(xrl_root, xrl_frame) != XRT_MANAGED_OK) abort();\n");
 }
 /* A line's scalar texts are formatted into stack buffers and its Strings
  * lend their bytes, so printing allocates nothing. */
@@ -790,8 +994,57 @@ static void c_print(LirC *c, const XrLirInstructionView *v, uint32_t source) {
         }
         c_text(c, a + 1 < v->operand_count ? ",\n" : "};\n");
     }
-    c_format(c, "      xrt_print_line(xrl_print_pieces, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 "));\n    }\n",
+    c_format(c, "      xrt_print_line(xrl_print_pieces, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 "));\n",
         v->operand_count, source);
+    c_text(c, "    }\n");
+}
+static void c_socket_status(LirC *c) {
+    uint32_t status = c_failure_status(c);
+    if (status) c_format(c, "    v%u = %s->status;\n", status, c_exec(c));
+    else c_status_leave(c, "    ");
+}
+static void c_socket_nullable_close(LirC *c, uint32_t value) {
+    c_socket_status(c);
+    if (c_failure_status(c)) c_format(c, "      if (!v%u) {\n", c_failure_status(c));
+    c_nullable_home_close(c, value);
+    if (c_failure_status(c)) c_text(c, "    }\n");
+}
+/* Find the physical offset of an ordinary String release. A literal
+ * borrow and a separately materialized owner never use this storage. */
+static size_t c_string_clear_offset(const LirC *c, const XrLirInstructionView *v) {
+    if (v->op != XR_LIR_STRING_DROP) return SIZE_MAX;
+    uint32_t id = v->operands[0];
+    const XrLirValueHome *home = &c->homes->values[id];
+    if (home->literal_borrow || home->landing || home->parameter || home->owner_count != 1 ||
+        (c->owner_local && c->owner_local[id]) || home->first_owner >= c->homes->frame.slot_count) return SIZE_MAX;
+    if (c->local_owner_count) return home->first_owner < c->local_owner_count ? home->first_owner : SIZE_MAX;
+    return c->homes->frame.owned_offsets[home->first_owner];
+}
+/* Keep visiting the individual instructions for their source locations.
+ * The first emits a loop over exactly the consecutive fields selected by
+ * the plan. Shared release ladders still require individual jump targets. */
+static bool c_string_clear_run(LirC *c, const XrLirInstructionView *v) {
+    if (c->release_ladder || !c->homes || !c->homes->frame.owned_offsets ||
+        (!c->local_owner_count && (c->seen[c->function.id - 1] & LIR_C_LOCAL_OWNER_SLOTS))) return false;
+    if (c->instruction <= c->string_clear_until) return true;
+    size_t start = c_string_clear_offset(c, v);
+    if (start == SIZE_MAX) return false;
+    const XrLirBlockData *block = &c->request->module->functions[c->function.id - 1].blocks[c->block - 1];
+    size_t previous = start, step = c->local_owner_count ? 1 : sizeof(XrtManagedHeader *);
+    uint32_t last = c->instruction;
+    while (last < block->instruction_count && c_request_poll(c)) {
+        size_t next = c_string_clear_offset(c, &block->instructions[last].view);
+        if (next == SIZE_MAX || next < previous || next - previous != step) break;
+        previous = next;
+        ++last;
+    }
+    uint32_t count = last - c->instruction + 1;
+    if (count < 8) return false;
+    c->string_clear_until = last;
+    c_format(c, "    for (size_t i = 0; i < %" PRIu32 "; ++i) xrt_managed_home_clear(", count);
+    if (c->local_owner_count) c_format(c, "&xrl_owner[%zu + i]);\n", start);
+    else c_format(c, "(XrtManagedHeader **)(void *)((unsigned char *)xrl_payload + %zu + i * sizeof(XrtManagedHeader *)));\n", start);
+    return true;
 }
 static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (v->op == XR_LIR_MEM_FENCE) {
@@ -824,42 +1077,72 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
             c_text(c, "    if (!"); c_value(c, v->operands[0]); c_text(c, ") {\n");
             c_values_literal_keeper(c, literal, source);
         }
-        c_text(c, "    xrt_assert_condition("); c_value(c, v->operands[0]);
+        c_format(c, "    (void)xrt_assert_check(%s, ", c_exec(c));
+        c_value(c, v->operands[0]);
         c_text(c, ", (const XrtStringBacking *)"); c_value(c, message);
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
         if (deferred) c_text(c, "    }\n");
         return true;
     }
     if (v->op == XR_LIR_CALL && c_slice_type(c, v->type)) {
-        c_view_call_instruction(c, v, source); return true;
+        c_view_call_instruction(c, v, source);
+        if (c_call_may_cancel(c, v) && !c_failure_status(c)) c_status_leave(c, "    ");
+        return true;
     }
     if (v->op == XR_LIR_CALL && c_values_owned_type(c, v->type)) {
         XrLirFunctionView callee;
         xr_lir_function_view(c->request->module,(XrLirFunction){c->request->module,v->callee},&callee);
         c_values_ensure(c, source);
-        c->landing_argument = c_values_landing_argument(c, v, source);
+        c->landing_argument = c_values_landing_argument(c, v);
         if (c->status != XR_LIR_C_OK) return true;
         c_consumed_arguments_begin(c, &callee, v);
-        c_text(c, "    "); c_function_name(c, v->callee);
+        bool direct = (c->seen[v->callee - 1] & LIR_C_OWNER_RETURN) != 0;
+        if (direct) {
+            size_t slot = c->homes->values[v->result].first_owner;
+            if (c_value_paranoid()) {
+                c_text(c, "    if (");
+                if (!(c->seen[c->function.id - 1] & LIR_C_LOCAL_OWNER_SLOTS))
+                    c_text(c, "!xrl_root || !xrl_frame || !xrl_payload || ");
+                c_text(c, "*"); c_frame_owner(c, slot); c_text(c, ") abort();\n");
+            }
+            c_frame_home_store(c, slot);
+        }
+        else c_text(c, "    ");
+        c_function_name(c, v->callee);
         c_text(c, "(");
-        c_values_call_landing(c, v->callee, v->result);
+        if (!direct) c_values_call_landing(c, v->callee, v->result);
         for (uint32_t a = 0; a < v->operand_count && c_request_poll(c); ++a) {
             if (a + 1 == c->landing_argument) continue;
-            c_text(c, ", "); c_consumed_argument(c, &callee, v, a);
+            if (!direct || a) c_text(c, ", ");
+            c_consumed_argument(c, &callee, v, a);
         }
-        c_text(c, ");\n");
+        c_text(c, direct ? "));\n" : ");\n");
         c_consumed_arguments_end(c, &callee);
+        if (c_call_may_cancel(c, v) && !c_failure_status(c)) c_status_leave(c, "    ");
+        /* A consumed argument already occupies the destination. Only a
+         * successful call publishes this result to its normal successor. */
+        if (c->landing_argument && c_failure_status(c)) {
+            c_format(c, "    if (%s->status != XRT_STATUS_OK) {\n", c_exec(c));
+            c_frame_owner_clear(c, "        ", c->homes->values[v->result].first_owner);
+            c_text(c, "    }\n");
+        }
         c->landing_argument = 0;
+        return true;
+    }
+    if (v->op == XR_LIR_RET && (c->seen[c->function.id - 1] & LIR_C_OWNER_RETURN)) {
+        if (c_value_paranoid() && !(c->seen[c->function.id - 1] & LIR_C_LOCAL_OWNER_SLOTS))
+            c_text(c, "    if (!xrl_root || !xrl_frame || !xrl_payload) abort();\n");
+        c_text(c, "    { XrtManagedHeader *xrl_returned = xrt_managed_home_take(");
+        c_frame_owner(c, c->homes->values[v->operands[0]].first_owner);
+        c_text(c, ");\n");
+        if (c_value_paranoid()) c_text(c, "    if (!xrl_returned) abort();\n");
+        c_values_leave(c, source);
+        c_text(c, "    return xrl_returned; }\n");
         return true;
     }
     if (v->op == XR_LIR_RET && v->operand_count == 1 && c_landing(c, v->operands[0])) {
         /* The result already sits in the caller's landing. */
-        if (c->homes->owned_frame_needed) {
-            c_text(c, "    if (xrl_frame) { XrtManagedStatus status = xrt_managed_frame_leave(xrl_root, xrl_frame);\n");
-            c_text(c, "        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, ");
-            c_owned_source(c, source);
-            c_text(c, "); }\n");
-        }
+        c_values_leave(c, source);
         c_text(c, "    return;\n");
         return true;
     }
@@ -871,9 +1154,8 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
             c_text(c,"&"); c_value(c,v->operands[0]);
         } else c_text(c,"xrl_payload");
         c_text(c,", xrl_result);\n");
-        c_text(c, "      if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, ");
-        c_owned_source(c, source);
-        c_text(c, ");\n");
+        c_text(c, "      if (status != XRT_MANAGED_OK)");
+        c_managed_leave(c, "status", source);
         c_text(c, c->view.error ? "      return UINT8_C(0); }\n" : "      return; }\n");
         return true;
     }
@@ -884,35 +1166,39 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_format(c, "    { unsigned char *xrl_thrown = (unsigned char *)xrl_payload + %zu;\n"
             "      memcpy(xrl_error, xrl_thrown, %zu);\n      memset(xrl_thrown, 0, %zu); }\n",
             home->offset, home->size, home->size);
-        c_text(c, "    if (xrl_frame) { XrtManagedStatus status = xrt_managed_frame_leave(xrl_root, xrl_frame);\n");
-        c_text(c, "        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, ");
-        c_owned_source(c, source);
-        c_text(c, "); }\n    return UINT8_C(1);\n");
+        c_values_leave(c, source);
+        c_text(c, "    return UINT8_C(1);\n");
         return true;
     }
     if (xr_lir_function_exit(v->op)) c_values_leave(c, source);
     if (v->op == XR_LIR_HOST_STRING_QUERY) {
         c_values_ensure(c, source);
-        c_format(c, "    xrt_native_host_string_create(UINT32_C(%" PRIu64 "), xrl_frame, %zu, UINT32_C(%" PRIu32 "));\n",
-            v->bits, c->homes->values[v->result].temporary_first_owner, source);
-        c_values_publish_leaf(c, v->result, source);
+        c_format(c, "    { XrtManagedHeader *xrl_made = xrt_native_host_string_create(UINT32_C(%" PRIu64
+            "), UINT32_C(%" PRIu32 "));\n", v->bits, source);
+        c_status_leave(c, "      ");
+        c_frame_home_store(c, c->homes->values[v->result].first_owner);
+        c_text(c, "xrl_made); }\n");
         return true;
     }
     if (v->op == XR_LIR_STRING_I64 || v->op == XR_LIR_STRING_RUNE) {
         c_values_ensure(c, source);
-        const char *helper = v->op == XR_LIR_STRING_RUNE ? "xrt_native_string_rune_create" :
-            "xrt_native_string_i64_create";
-        c_format(c, "    %s(xrl_frame, %zu, ", helper, c->homes->values[v->result].temporary_first_owner);
-        c_value(c,v->operands[0]); c_format(c, ", UINT32_C(%" PRIu32 "));\n",source);
-        c_values_publish_leaf(c,v->result,source);
+        c_runtime_open(c);
+        c_frame_home_store(c, c->homes->values[v->result].first_owner);
+        c_text(c, v->op == XR_LIR_STRING_RUNE ? "xrt_native_string_rune_create(xrl_x, " :
+            "xrt_native_string_i64_create(xrl_x, ");
+        c_value(c,v->operands[0]);
+        c_format(c, ", UINT32_C(%" PRIu32 ")));\n",source);
+        c_runtime_close(c);
         return true;
     }
     if (v->op == XR_LIR_STRING_F64) {
         c_values_ensure(c, source);
+        c_runtime_open(c);
         c_text(c, "    { uint64_t bits; memcpy(&bits, &"); c_value(c, v->operands[0]); c_text(c, ", sizeof(bits));\n");
-        c_format(c, "      xrt_native_string_f64_create(xrl_frame, %zu, bits, UINT32_C(%" PRIu32 ")); }\n",
-            c->homes->values[v->result].temporary_first_owner, source);
-        c_values_publish_leaf(c, v->result, source); return true;
+        c_frame_home_store(c, c->homes->values[v->result].first_owner);
+        c_format(c, "xrt_native_string_f64_create(xrl_x, bits, UINT32_C(%" PRIu32 "))); }\n", source);
+        c_runtime_close(c);
+        return true;
     }
     if (v->op == XR_LIR_STRING_LITERAL) {
         c_values_string_literal(c, v, source);
@@ -921,75 +1207,78 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
     if (v->op == XR_LIR_STRING_RETAIN) {
         c_values_ensure(c, source);
         c_text(c, "    { XrtManagedHeader *owner = "); c_value(c, v->operands[0]); c_text(c, ";\n");
-        c_format(c, "        if (!xrt_managed_retain(owner)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, UINT32_C(%" PRIu32 "));\n", source);
-        c_format(c, "        XrtManagedStatus status = xrt_managed_slot_replace(xrl_frame, %zu, &owner);\n", c->homes->values[v->result].first_owner);
-        c_text(c, "        if (status != XRT_MANAGED_OK) {\n            xrt_managed_drop(owner);\n");
-        c_format(c, "            xrt_native_managed_failure(status, UINT32_C(%" PRIu32 "));\n        }\n    }\n", source);
+        c_text(c, "        if (!xrt_managed_retain(owner))");
+        c_managed_leave(c, "XRT_MANAGED_REFCOUNT", source);
+        c_frame_home_store(c, c->homes->values[v->result].first_owner);
+        c_text(c, "owner);\n    }\n");
         return true;
     }
     if (v->op == XR_LIR_STRING_CONCAT) {
         c_values_ensure(c, source);
-        c_format(c, "    xrt_native_string_concat_create(xrl_frame, %zu, ", c->homes->values[v->result].first_owner);
-        c_value(c, v->operands[0]); c_text(c, ", "); c_value(c, v->operands[1]);
-        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        c_runtime_open(c);
+        c_frame_home_store(c, c->homes->values[v->result].first_owner);
+        c_text(c, "xrt_native_string_concat_create(xrl_x, "); c_value(c, v->operands[0]); c_text(c, ", ");
+        c_value(c, v->operands[1]);
+        c_format(c, ", UINT32_C(%" PRIu32 ")));\n", source);
+        c_runtime_close(c);
         return true;
     }
     if (v->op == XR_LIR_STRING_REPLACE) {
         c_values_ensure(c, source);
-        c_format(c, "    xrt_native_string_replace_create(xrl_frame, %zu", c->homes->values[v->result].temporary_first_owner);
+        c_runtime_open(c);
+        c_frame_home_store(c, c->homes->values[v->result].first_owner);
+        c_text(c, "xrt_native_string_replace_create(xrl_x");
         for (uint32_t a = 0; a < 3; ++a) {
             c_text(c, ", (const XrtStringBacking *)");
             c_value(c, v->operands[a]);
         }
         c_text(c, v->bits ? ", true" : ", false");
-        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
-        c_values_publish_leaf(c, v->result, source);
+        c_format(c, ", UINT32_C(%" PRIu32 ")));\n", source);
+        c_runtime_close(c);
         return true;
     }
     if (v->op == XR_LIR_STRING_SLICE) {
         c_values_ensure(c, source);
-        c_format(c, "    xrt_native_string_slice_create(xrl_frame, %zu", c->homes->values[v->result].temporary_first_owner);
+        c_runtime_open(c);
+        c_frame_home_store(c, c->homes->values[v->result].first_owner);
+        c_text(c, "xrt_native_string_slice_create(xrl_x");
         for (uint32_t a = 0; a < 3; ++a) {
             c_text(c, ", ");
             c_value(c, v->operands[a]);
         }
-        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
-        c_values_publish_leaf(c, v->result, source);
+        c_format(c, ", UINT32_C(%" PRIu32 ")));\n", source);
+        c_runtime_close(c);
         return true;
     }
     if (v->op == XR_LIR_STRING_DROP) {
+        if (c_string_clear_run(c, v)) return true;
         if (c->homes->values[v->operands[0]].literal_borrow) return true;
         if (c->owner_local && c->owner_local[v->operands[0]]) {
             c_text(c, "    xrt_managed_drop("); c_value(c, v->operands[0]); c_text(c, ");\n");
             return true;
         }
-        c_format(c, "    { XrtManagedStatus status = xrt_managed_slot_drop(xrl_frame, %zu);\n", c->homes->values[v->operands[0]].first_owner);
-        uint32_t group = c_current_group(c);
-        if (group) c_format(c, "      if (!xrt_native_scope_status(v%u, status, %u)) goto xrl_scope_abort%u; }\n",group,source,group);
-        else c_format(c, "      if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, UINT32_C(%" PRIu32 ")); }\n", source);
+        c_frame_owner_clear(c, "    ", c->homes->values[v->operands[0]].first_owner);
         return true;
     }
     if (v->op == XR_LIR_BUFFER_ALLOC) {
         const XrLirValueHome *home = &c->homes->values[v->result];
         c_values_ensure(c, source);
-        c_format(c, "    xrt_native_buffer_storage_allocate(&xrl_value_image, %u, xrl_frame, %zu, %u, ",
-            home->type, home->temporary_first_owner, (uint32_t)v->bits);
+        c_frame_home_store(c, home->first_owner);
+        c_format(c, "xrt_native_buffer_storage_allocate(&xrl_value_image, %u, %u, ", home->type, (uint32_t)v->bits);
         c_value(c, v->operands[0]);
         c_text(c, ", ");
         if (v->operand_count == 2) c_value(c, v->operands[1]);
         else c_text(c, "INT64_C(0)");
-        c_format(c, ", %u);\n", source);
-        c_values_publish_leaf(c, v->result, source);
+        c_format(c, ", %u));\n", source);
         return true;
     }
     if (v->op == XR_LIR_BUFFER_BORROW_PTR) {
         const XrLirValueHome *home = &c->homes->values[v->result];
         c_values_ensure(c, source);
-        c_format(c, "    xrt_native_buffer_storage_borrow_pointer(&xrl_value_image, %u, xrl_frame, %zu, ",
-            home->type, home->temporary_first_owner);
+        c_frame_home_store(c, home->first_owner);
+        c_format(c, "xrt_native_buffer_storage_borrow_pointer(&xrl_value_image, %u, ", home->type);
         c_value(c, v->operands[0]);
-        c_format(c, ", %u, %u);\n", c->homes->values[v->operands[0]].type, source);
-        c_values_publish_leaf(c, v->result, source);
+        c_format(c, ", %u, %u));\n", c->homes->values[v->operands[0]].type, source);
         return true;
     }
     if (v->op == XR_LIR_BUFFER_LENGTH || v->op == XR_LIR_BUFFER_RESIZE) {
@@ -1009,15 +1298,14 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         bool readonly = v->op == XR_LIR_BUFFER_PTR_READONLY;
         const XrLirValueHome *home = &c->homes->values[v->result];
         c_values_ensure(c, source);
-        c_format(c, "    %s(&xrl_value_image, %u, xrl_frame, %zu, ", readonly ?
-            "xrt_native_buffer_pointer_readonly" : "xrt_native_buffer_pointer_offset",
-            home->type, home->temporary_first_owner);
+        c_frame_home_store(c, home->first_owner);
+        c_format(c, "%s(&xrl_value_image, %u, ", readonly ?
+            "xrt_native_buffer_pointer_readonly" : "xrt_native_buffer_pointer_offset", home->type);
         c_value(c, v->operands[0]);
         c_text(c, ", ");
         if (readonly) c_format(c, "%u", c->homes->values[v->operands[0]].type);
         else c_value(c, v->operands[1]);
-        c_format(c, ", %u);\n", source);
-        c_values_publish_leaf(c, v->result, source);
+        c_format(c, ", %u));\n", source);
         return true;
     }
     if (v->op == XR_LIR_BUFFER_PTR_LOAD || v->op == XR_LIR_BUFFER_PTR_STORE) {
@@ -1049,20 +1337,17 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         return true;
     }
     if (v->op == XR_LIR_NET_TLS_SERVER_CONTEXT) {
-        const XrLirValueHome *home = &c->homes->values[v->result];
-        const XrtValueImageType *optional = &xr_lir_value_image_view(c->value_image)->types[home->type - 1];
-        XR_CHECK(optional->kind == XRT_VALUE_NULLABLE && home->temporary_offset != SIZE_MAX &&
-            optional->nullable_payload <= SIZE_MAX - home->temporary_offset, "verified TLS context result owner offset");
         c_values_ensure(c, source);
-        c_format(c, "    xrt_native_tls_server_context(&(XrtNativeTlsServerContextCall){.image=&xrl_value_image, "
-            ".result_type=%u, .frame=xrl_frame, .destination=%zu, .temporary=%zu, .offset=%zu, .temporary_owner_offset=%zu",
-            home->type, home->first_owner, home->temporary_first_owner, home->offset, home->temporary_offset + optional->nullable_payload);
+        c_nullable_home_open(c);
+        c_format(c, "xrt_native_tls_server_context(&(XrtNativeTlsServerContextCall){.image=&xrl_value_image, "
+            ".result_type=%u", c->homes->values[v->result].type);
         const char *fields[] = {"cert_file", "key_file", "ca_file", "require_client_certificate", "alpn"};
         for (uint32_t i = 0; i < 5; ++i) {
             c_format(c, ", .%s=%s", fields[i], i == 3 ? "" : "(const XrtManagedHeader *)");
             c_value(c, v->operands[i]);
         }
         c_format(c, "}, %u);\n", source);
+        c_socket_nullable_close(c, v->result);
         return true;
     }
     if (v->op == XR_LIR_NET_LISTEN || v->op == XR_LIR_NET_UDP_BIND || v->op == XR_LIR_NET_UDP_MULTICAST_BIND) {
@@ -1070,47 +1355,54 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         const bool datagram = v->op != XR_LIR_NET_LISTEN;
         const XrLirValueHome *home = &c->homes->values[v->result];
         const XrtValueImageType *optional = &xr_lir_value_image_view(c->value_image)->types[home->type - 1];
-        XR_CHECK(optional->kind == XRT_VALUE_NULLABLE && home->temporary_offset != SIZE_MAX &&
-            optional->nullable_payload <= SIZE_MAX - home->temporary_offset,
-            "verified socket result has a stable nullable owner offset");
+        XR_CHECK(optional->kind == XRT_VALUE_NULLABLE, "verified socket result has a nullable owner");
         c_values_ensure(c, source);
-        if (multicast) c_text(c, "    xrt_native_net_udp_multicast_bind(&(XrtNativeUdpMulticastBindCall){.bind={");
-        else if (datagram) c_text(c, "    xrt_native_net_udp_bind(&(XrtNativeUdpBindCall){");
-        else c_text(c, "    xrt_native_net_listen(&(XrtNativeListenerCall){");
-        c_format(c, ".image=&xrl_value_image,"
-            " .result_type=%u, .frame=xrl_frame, .destination=%zu, .temporary=%zu, .offset=%zu,"
-            " .temporary_owner_offset=%zu, .port=",
-            home->type, home->first_owner, home->temporary_first_owner,
-            home->offset, home->temporary_offset + optional->nullable_payload);
-        c_value(c, v->operands[multicast ? 1 : 0]);
-        c_text(c, datagram ? ", .address=(const struct XrtStringBacking *)" : ", .backlog=");
-        c_value(c, v->operands[multicast ? 0 : 1]);
-        if (multicast) {
-            c_text(c, "}, .ttl=");
-            c_value(c, v->operands[2]);
-            c_text(c, ", .loopback=");
-            c_value(c, v->operands[3]);
-        } else if (!datagram) {
-            c_text(c, ", .force_ipv4=");
-            c_value(c, v->operands[2]);
+        c_nullable_home_open(c);
+        if (datagram) {
+            if (multicast) c_text(c, "xrt_native_net_udp_multicast_bind(&(XrtNativeUdpMulticastBindCall){.bind={");
+            else c_text(c, "xrt_native_net_udp_bind(&(XrtNativeUdpBindCall){");
+            c_format(c, ".image=&xrl_value_image, .result_type=%u, .port=", home->type);
+            c_value(c, v->operands[multicast ? 1 : 0]);
+            c_text(c, ", .address=(const struct XrtStringBacking *)");
+            c_value(c, v->operands[multicast ? 0 : 1]);
+            if (multicast) {
+                c_text(c, "}, .ttl=");
+                c_value(c, v->operands[2]);
+                c_text(c, ", .loopback=");
+                c_value(c, v->operands[3]);
+            }
+            c_format(c, "}, %u);\n", source);
+            c_socket_nullable_close(c, v->result);
+            return true;
         }
+        c_format(c, "xrt_native_net_listen(&(XrtNativeListenerCall){.image=&xrl_value_image,"
+            " .result_type=%u, .port=", home->type);
+        c_value(c, v->operands[0]);
+        c_text(c, ", .backlog=");
+        c_value(c, v->operands[1]);
+        c_text(c, ", .force_ipv4=");
+        c_value(c, v->operands[2]);
         c_format(c, "}, %u);\n", source);
+        c_socket_nullable_close(c, v->result);
         return true;
     }
     if (v->op == XR_LIR_NET_UDP_PEER_HOST) {
         c_values_ensure(c, source);
-        c_format(c, "    xrt_native_net_udp_peer_host(&xrl_value_image, %u, ", c->homes->values[v->operands[0]].type);
+        c_frame_home_store(c, c->homes->values[v->result].first_owner);
+        c_format(c, "xrt_native_net_udp_peer_host(&xrl_value_image, %u, ", c->homes->values[v->operands[0]].type);
         c_value(c, v->operands[0]);
-        c_format(c, ", xrl_frame, %zu, %u);\n", c->homes->values[v->result].temporary_first_owner, source);
-        c_values_publish_leaf(c, v->result, source);
+        c_format(c, ", %u));\n", source);
+        c_socket_status(c);
         return true;
     }
     if (v->op == XR_LIR_NET_TLS_PROTOCOL) {
         c_values_ensure(c, source);
-        c_format(c, "    xrt_native_net_tls_negotiated_protocol(&xrl_value_image, %u, ",
+        c_nullable_home_open(c);
+        c_format(c, "xrt_native_net_tls_negotiated_protocol(&xrl_value_image, %u, ",
             c->homes->values[v->operands[0]].type);
         c_value(c, v->operands[0]);
-        c_nullable_destination(c, v->result, source);
+        c_format(c, ", %u);\n", source);
+        c_socket_nullable_close(c, v->result);
         return true;
     }
     if (v->op == XR_LIR_NET_CONN_CLOSE || v->op == XR_LIR_NET_LISTENER_CLOSE) {
@@ -1119,6 +1411,7 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
             c->homes->values[v->operands[0]].type);
         c_value(c, v->operands[0]);
         c_format(c, ", %u);\n", source);
+        c_socket_status(c);
         return true;
     }
     if (v->op == XR_LIR_NET_UDP_PEER_PORT || v->op == XR_LIR_NET_CONN_CODE || v->op == XR_LIR_NET_LISTENER_PORT ||
@@ -1139,6 +1432,7 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
             c->homes->values[v->operands[0]].type);
         c_value(c, v->operands[0]);
         c_format(c, ", %u);\n", source);
+        if (xr_lir_internal_suspend_point(v->op)) c_socket_status(c);
         return true;
     }
     if (v->op == XR_LIR_NET_ACCEPT_DEADLINE || v->op == XR_LIR_NET_CONN_SET_DEADLINE ||
@@ -1154,6 +1448,7 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
             c_value(c, v->operands[p]);
         }
         c_format(c, ", %u);\n", source);
+        c_socket_status(c);
         return true;
     }
     if (v->op == XR_LIR_HOST_PATH_BOOL) {
@@ -1165,14 +1460,17 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
             c_value(c, v->operands[i]);
         }
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        c_status_leave(c, "    ");
         return true;
     }
     if (v->op == XR_LIR_STRING_INDEX_OF) {
-        c_format(c, "    v%" PRIu32 " = xrt_native_string_index_of((const XrtStringBacking *)", v->result);
+        c_runtime_open(c);
+        c_format(c, "    v%" PRIu32 " = xrt_native_string_index_of(xrl_x, (const XrtStringBacking *)", v->result);
         c_value(c, v->operands[0]);
         c_text(c, ", (const XrtStringBacking *)"); c_value(c, v->operands[1]);
         c_text(c, ", "); c_value(c, v->operands[2]);
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        c_runtime_close(c);
         return true;
     }
     if (v->op == XR_LIR_STRING_ORDER) {
@@ -1182,25 +1480,31 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
             return false;
         }
         uint32_t symbol = (uint32_t)(v->predicate - XR_LIR_LT);
-        c_format(c, "    v%" PRIu32 " = xrt_native_string_order((const XrtStringBacking *)", v->result);
+        c_runtime_open(c);
+        c_format(c, "    v%" PRIu32 " = xrt_native_string_order(xrl_x, (const XrtStringBacking *)", v->result);
         c_value(c, v->operands[0]);
         c_text(c, ", (const XrtStringBacking *)"); c_value(c, v->operands[1]);
         c_format(c, ", UINT32_C(%" PRIu32 ")) %s;\n", source, symbols[symbol]);
+        c_runtime_close(c);
         return true;
     }
     if (v->op == XR_LIR_STRING_LAST_INDEX_OF) {
-        c_format(c, "    v%" PRIu32 " = xrt_native_string_last_index_of((const XrtStringBacking *)", v->result);
+        c_runtime_open(c);
+        c_format(c, "    v%" PRIu32 " = xrt_native_string_last_index_of(xrl_x, (const XrtStringBacking *)", v->result);
         c_value(c, v->operands[0]);
         c_text(c, ", (const XrtStringBacking *)"); c_value(c, v->operands[1]);
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        c_runtime_close(c);
         return true;
     }
     if (v->op == XR_LIR_STRING_TEST) {
-        c_format(c, "    v%" PRIu32 " = xrt_native_string_test((const XrtStringBacking *)", v->result);
+        c_runtime_open(c);
+        c_format(c, "    v%" PRIu32 " = xrt_native_string_test(xrl_x, (const XrtStringBacking *)", v->result);
         c_value(c, v->operands[0]);
         c_text(c, ", (const XrtStringBacking *)");
         c_value(c, v->operands[1]);
         c_format(c, ", UINT32_C(%" PRIu64 "), UINT32_C(%" PRIu32 "));\n", v->bits, source);
+        c_runtime_close(c);
         return true;
     }
     if (v->op == XR_LIR_UNICODE_PROPERTY_ID) {
@@ -1215,6 +1519,19 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
             v->result, v->op == XR_LIR_I64_TRY_PARSE ? "i64" : v->op == XR_LIR_BOOL_TRY_PARSE ? "bool" : "f64");
         c_value(c, v->operands[0]);
         c_format(c, ", &v%" PRIu32 ".payload);\n", v->result);
+        return true;
+    }
+    if (v->op == XR_LIR_ARRAY_EQUAL) {
+        const XrLirValueHome *home = &c->homes->values[v->operands[0]];
+        c_format(c, "    { bool equal = false; XrtManagedStatus status = xrt_native_array_equal("
+            "&xrl_value_image, UINT32_C(%" PRIu32 "), ", home->type);
+        c_value(c, v->operands[0]);
+        c_text(c, ", ");
+        c_value(c, v->operands[1]);
+        c_format(c, ", &equal, UINT32_C(%" PRIu32 "));\n", source);
+        c_format(c, "      if (status != XRT_MANAGED_OK) xrt_fatal_managed(%s, status, UINT32_C(%" PRIu32 "));\n",
+            c_exec(c), source);
+        c_format(c, "      v%" PRIu32 " = %sequal; }\n", v->result, v->predicate == XR_LIR_NE ? "!" : "");
         return true;
     }
     if (v->op == XR_LIR_STRING_EQUAL) {

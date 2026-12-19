@@ -1,0 +1,10 @@
+enum Failure { Bad }
+fn fail() throws(Failure) { throw Failure.Bad }
+fn relay() throws(Failure) {
+    fail()
+}
+const (tx, rx) = Channel<i64>(1)
+tx.close()
+tx.send(1)
+try { relay() } catch (e: Failure) { print("business error") }
+try { throw Failure.Bad } catch (e: Failure) { print("direct throw") }

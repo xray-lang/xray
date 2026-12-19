@@ -8,8 +8,8 @@ fn divide(n: i64) -> i64 {
 }
 fn example() {
     const add = offset(2)
-    const child = go divide(0)
     print(add(1))
+    const child = go divide(0)
     const n = await child
     print(add(n))
 }

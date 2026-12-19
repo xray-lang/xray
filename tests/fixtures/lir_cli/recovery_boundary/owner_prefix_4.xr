@@ -1,0 +1,50 @@
+fn nested(n: i64) -> i64 {
+    var sum = 0
+    if (n > 0) {
+        const owner0 = "layer0=${n}"
+        sum += 1000 / (n - 1)
+        if (n > 1) {
+            const owner1 = "layer1=${n}"
+            sum += 1000 / (n - 2)
+            if (n > 2) {
+                const owner2 = "layer2=${n}"
+                sum += 1000 / (n - 3)
+                if (n > 3) {
+                    const owner3 = "layer3=${n}"
+                    sum += 1000 / (n - 4)
+                    if (n > 4) {
+                        const owner4 = "layer4=${n}"
+                        sum += 1000 / (n - 5)
+                        if (n > 5) {
+                            const owner5 = "layer5=${n}"
+                            sum += 1000 / (n - 6)
+                            if (n > 6) {
+                                const owner6 = "layer6=${n}"
+                                sum += 1000 / (n - 7)
+                                if (n > 7) {
+                                    const owner7 = "layer7=${n}"
+                                    sum += 1000 / (n - 8)
+                                    sum += len(owner7)
+                                }
+                                sum += len(owner6)
+                            }
+                            sum += len(owner5)
+                        }
+                        sum += len(owner4)
+                    }
+                    sum += len(owner3)
+                }
+                sum += len(owner2)
+            }
+            sum += len(owner1)
+        }
+        sum += len(owner0)
+    }
+    return sum
+}
+
+fn exercise(n: i64) {
+    print(nested(n))
+}
+
+exercise(4)

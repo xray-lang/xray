@@ -5,7 +5,7 @@ import { Headers, HttpError, HttpMethod } from http
 import net
 import { NetConn, NetListener } from net
 
-fn recv_line(ch: Channel<string>) -> string {
+fn recv_line(ch: Receiver<string>) -> string {
     return match (ch.recv()) {
         Recv.Value { value: v } => v,
         _ => "",
@@ -25,14 +25,14 @@ fn tryListen(port: i64, backlog: i64) -> NetListener? {
 fn readText(conn: NetConn, maxBytes: i64) -> string {
     var bytes = net.readBytes(conn, maxBytes)
     if (bytes == null) { return "" }
-    return string.fromUtf8(bytes![:]) ?? ""
+    return (try? string.fromUtf8(bytes![:])) ?? ""
 }
 
 fn writeText(conn: NetConn, data: string) {
     net.writeBytes(conn, data.copyBytes())
 }
 
-fn capture_request_line(lst: NetListener, lines: Channel<string>) {
+fn capture_request_line(lst: NetListener, lines: Sender<string>) {
     var conn = net.accept(lst)
     if (conn == null) {
         lines.send("")
@@ -51,7 +51,7 @@ fn capture_request_line(lst: NetListener, lines: Channel<string>) {
     net.close(lst)
 }
 
-fn capture_request_raw(lst: NetListener, requests: Channel<string>) {
+fn capture_request_raw(lst: NetListener, requests: Sender<string>) {
     var conn = net.accept(lst)
     if (conn == null) {
         requests.send("")
@@ -110,7 +110,7 @@ fn serve_binary_response(lst: NetListener, framing: string) {
     net.close(lst)
 }
 
-fn assert_binary_response(framing: string) {
+fn expect_binary_response(framing: string) throws(HttpError | TestFailure) {
     var maybeLst = tryListen(0, 1)
     if (maybeLst == null) { return }
     var lst = maybeLst!
@@ -121,15 +121,15 @@ fn assert_binary_response(framing: string) {
         timeoutMs: 1000
     )
 
-    assert(resp.isSuccess())
-    assertEqual(len(resp.body), 3)
-    assertEqual(resp.body[0], 0xff)
-    assertEqual(resp.body[1], 0x00)
-    assertEqual(resp.body[2], 0x7f)
+    expect(resp.isSuccess())
+    expectEqual(len(resp.body), 3)
+    expectEqual(resp.body[0], 0xff)
+    expectEqual(resp.body[1], 0x00)
+    expectEqual(resp.body[2], 0x7f)
 }
 
 @test
-fn test_request_named_arguments_reject_invalid_url() {
+fn test_request_named_arguments_reject_invalid_url() throws(HttpError) {
     var headers = Headers()
     headers.add("Content-Type", "application/json")
     var rejected = false
@@ -139,12 +139,12 @@ fn test_request_named_arguments_reject_invalid_url() {
     } catch (HttpError.InvalidUrl { url: invalid }) {
         rejected = invalid == ""
     }
-    assert(rejected)
+    expect(rejected)
 }
 
 @test
 fn test_request_api_exists() {
-    assert(typeName(http.request) == "function")
+    expect(typeName(http.request) == "function")
 }
 
 fn rejects_url(url: string) -> bool {
@@ -158,26 +158,26 @@ fn rejects_url(url: string) -> bool {
 
 @test
 fn test_request_rejects_unsupported_scheme() {
-    assert(rejects_url("ftp://example.com/path"))
+    expect(rejects_url("ftp://example.com/path"))
 }
 
 @test
 fn test_request_rejects_invalid_explicit_port() {
-    assert(rejects_url("http://example.com:0/path"))
-    assert(rejects_url("http://example.com:99999/path"))
+    expect(rejects_url("http://example.com:0/path"))
+    expect(rejects_url("http://example.com:99999/path"))
 }
 
 @test
 fn test_request_rejects_url_userinfo() {
-    assert(rejects_url("http://user:pass@example.com/path"))
+    expect(rejects_url("http://user:pass@example.com/path"))
 }
 
 @test
-fn test_request_preserves_custom_method_token() {
+fn test_request_preserves_custom_method_token() throws(HttpError) {
     var maybeLst = tryListen(0, 1)
     if (maybeLst == null) { return }
     var lst = maybeLst!
-    const lines: Channel<string> = Channel(1)
+    const (lines, replies) = Channel<string>(1)
     go capture_request_line(lst, lines)
 
     var resp = http.request(
@@ -185,31 +185,31 @@ fn test_request_preserves_custom_method_token() {
         method: HttpMethod("propfind")
     )
 
-    var line = recv_line(lines)
-    assert(resp.isSuccess())
-    assertEqual(line, "PROPFIND /custom HTTP/1.1")
+    var line = recv_line(replies)
+    expect(resp.isSuccess())
+    expectEqual(line, "PROPFIND /custom HTTP/1.1")
 }
 
 @test
-fn test_request_defaults_identity_accept_encoding() {
+fn test_request_defaults_identity_accept_encoding() throws(HttpError) {
     var maybeLst = tryListen(0, 1)
     if (maybeLst == null) { return }
     var lst = maybeLst!
-    const requests: Channel<string> = Channel(1)
+    const (requests, replies) = Channel<string>(1)
     go capture_request_raw(lst, requests)
 
     var resp = http.request(
         url: "http://127.0.0.1:" + string(net.port(lst)) + "/encoding"
     )
 
-    var raw = recv_line(requests)
-    assert(resp.isSuccess())
-    assert(raw.contains("\r\nAccept-Encoding: identity\r\n"))
-    assert(!raw.contains("Accept-Encoding: gzip, deflate"))
+    var raw = recv_line(replies)
+    expect(resp.isSuccess())
+    expect(raw.contains("\r\nAccept-Encoding: identity\r\n"))
+    expect(!raw.contains("Accept-Encoding: gzip, deflate"))
 }
 
 @test
-fn test_request_ignores_no_body_status_payload() {
+fn test_request_ignores_no_body_status_payload() throws(HttpError) {
     var maybeLst = tryListen(0, 1)
     if (maybeLst == null) { return }
     var lst = maybeLst!
@@ -222,29 +222,29 @@ fn test_request_ignores_no_body_status_payload() {
         url: "http://127.0.0.1:" + string(net.port(lst)) + "/empty"
     )
 
-    assert(resp.isSuccess())
-    assertEqual(resp.status, 204)
-    assertEqual(len(resp.body), 0)
+    expect(resp.isSuccess())
+    expectEqual(resp.status, 204)
+    expectEqual(len(resp.body), 0)
 }
 
 @test
-fn test_request_preserves_non_utf8_response_body() {
-    assert_binary_response("content-length")
+fn test_request_preserves_non_utf8_response_body() throws(HttpError) {
+    expect_binary_response("content-length")
 }
 
 @test
-fn test_request_preserves_non_utf8_chunked_body() {
-    assert_binary_response("chunked")
+fn test_request_preserves_non_utf8_chunked_body() throws(HttpError) {
+    expect_binary_response("chunked")
 }
 
 @test
-fn test_request_preserves_non_utf8_close_delimited_body() {
-    assert_binary_response("close")
+fn test_request_preserves_non_utf8_close_delimited_body() throws(HttpError) {
+    expect_binary_response("close")
 }
 
 @test
-fn test_request_reads_unframed_http11_body_until_eof() {
-    assert_binary_response("implicit-close")
+fn test_request_reads_unframed_http11_body_until_eof() throws(HttpError) {
+    expect_binary_response("implicit-close")
 }
 
 @test
@@ -255,16 +255,16 @@ fn test_connect_response_ends_at_its_headers() {
         url: "http://127.0.0.1:" + string(net.port(listener)) + "/",
         method: try! HttpMethod("CONNECT")
     )
-    assertEqual(response.status, 200)
-    assertEqual(len(response.body), 0)
+    expectEqual(response.status, 200)
+    expectEqual(len(response.body), 0)
 }
 
 @test
-fn test_request_body_is_written_as_bytes() {
+fn test_request_body_is_written_as_bytes() throws(HttpError) {
     var maybeLst = tryListen(0, 1)
     if (maybeLst == null) { return }
     var lst = maybeLst!
-    const requests: Channel<string> = Channel(1)
+    const (requests, replies) = Channel<string>(1)
     go capture_request_raw(lst, requests)
 
     var headers = Headers()
@@ -278,10 +278,10 @@ fn test_request_body_is_written_as_bytes() {
         timeoutMs: 1000
     )
 
-    var raw = recv_line(requests)
-    assert(resp.isSuccess())
-    assert(raw.contains("POST /bytes HTTP/1.1\r\n"))
-    assert(raw.contains("\r\nContent-Length: 2\r\n"))
+    var raw = recv_line(replies)
+    expect(resp.isSuccess())
+    expect(raw.contains("POST /bytes HTTP/1.1\r\n"))
+    expect(raw.contains("\r\nContent-Length: 2\r\n"))
 }
 
 print("All http request options tests passed")

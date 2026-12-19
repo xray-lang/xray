@@ -29,7 +29,7 @@ typedef struct OwnedPipeOp {
     XrOsPipeProgress result;
     XrOsPipeCompletion completion;
     atomic_uint worker_flags;
-    bool started;
+    bool started, holds_key;
 #if defined(XR_OS_MACOS)
     bool suppresses_sigpipe;
 #endif
@@ -115,10 +115,47 @@ static bool owned_pipe_complete(const OwnedPipeOp *operation) {
     return (atomic_load_explicit(&operation->worker_flags, memory_order_acquire) & PIPE_COMPLETE) != 0;
 }
 
-static void owned_pipe_cancelled(void *context) {
+/* Deferred cancellation can end a worker inside its blocking syscall.
+ * POSIX runs thread-specific destructors before join returns. An ordinary
+ * return already published its result and needs no second notification. */
+static void owned_pipe_worker_exit(void *context) {
     OwnedPipeOp *operation = context;
+    if (owned_pipe_complete(operation)) return;
     operation->result.status = XR_OS_IO_CANCELLED;
     owned_pipe_publish(operation);
+}
+
+/* One key across all concurrent pairs, held from before creation through
+ * join. No host thread binds a value. The last close deletes the key so a
+ * later unload cannot leave a destructor pointing into this provider. */
+static pthread_mutex_t pipe_key_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_key_t pipe_worker_key;
+static size_t pipe_key_users;
+
+static XrOsIoStatus owned_pipe_key_acquire(OwnedPipeOp *operation) {
+    int error = pthread_mutex_lock(&pipe_key_lock);
+    if (error) return io_errno_status(error);
+    if (!pipe_key_users) error = pthread_key_create(&pipe_worker_key, owned_pipe_worker_exit);
+    else if (pipe_key_users == SIZE_MAX) error = ERANGE;
+    if (!error) {
+        ++pipe_key_users;
+        operation->holds_key = true;
+    }
+    int unlocked = pthread_mutex_unlock(&pipe_key_lock);
+    if (error == EAGAIN) return XR_OS_IO_MEMORY_LIMIT;
+    return error || unlocked ? io_errno_status(error ? error : unlocked) : XR_OS_IO_OK;
+}
+
+static XrOsIoStatus owned_pipe_key_release(OwnedPipeOp *operation) {
+    int error = pthread_mutex_lock(&pipe_key_lock);
+    if (error) return io_errno_status(error);
+    if (pipe_key_users == 1) error = pthread_key_delete(pipe_worker_key);
+    if (!error) {
+        --pipe_key_users;
+        operation->holds_key = false;
+    }
+    int unlocked = pthread_mutex_unlock(&pipe_key_lock);
+    return error || unlocked ? io_errno_status(error ? error : unlocked) : XR_OS_IO_OK;
 }
 
 #if defined(XR_OS_MACOS)
@@ -192,13 +229,18 @@ static void owned_pipe_transfer(OwnedPipeOp *operation) {
 
 static void *owned_pipe_worker(void *context) {
     OwnedPipeOp *operation = context;
-    pthread_cleanup_push(owned_pipe_cancelled, operation);
-    /* A cancellation request before the cleanup is installed stays in the
-     * shared word. Later requests can safely interrupt the actual syscall. */
+    int error = pthread_setspecific(pipe_worker_key, operation);
+    if (error) {
+        operation->result.native_error = (uint32_t)error;
+        operation->result.status = io_errno_status(error);
+        owned_pipe_publish(operation);
+        return NULL;
+    }
+    /* Before the exit hook is bound only the shared bit can change.
+     * Later requests can interrupt the actual syscall. */
     unsigned flags = atomic_fetch_or_explicit(&operation->worker_flags, PIPE_WORKER_READY, memory_order_acq_rel);
     if (flags & PIPE_CANCEL_REQUESTED) operation->result.status = XR_OS_IO_CANCELLED;
     else owned_pipe_transfer(operation);
-    pthread_cleanup_pop(0);
     /* The syscall's result has won. Cancellation cannot interrupt its delivery. */
     (void)pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, NULL);
     owned_pipe_publish(operation);
@@ -256,6 +298,7 @@ XR_FUNC XrOsIoStatus xr_os_io_pipe_begin(XrOsPipeOwner *owner, const XrOsPipeReq
         if (status == XR_OS_IO_OK && state->length && state->end == XR_OS_PIPE_WRITE)
             status = owned_pipe_silence(state);
 #endif
+        if (status == XR_OS_IO_OK && state->length) status = owned_pipe_key_acquire(state);
         if (status == XR_OS_IO_OK && state->length) {
             int error = pthread_create(&state->thread, NULL, owned_pipe_worker, state);
             if (!error) state->started = true;
@@ -311,6 +354,10 @@ XR_FUNC XrOsIoStatus xr_os_io_pipe_operation_close(XrOsPipeOperation *owner, boo
         int error = pthread_join(operation->thread, NULL);
         if (error) return io_errno_status(error);
         operation->started = false;
+    }
+    if (operation->holds_key) {
+        XrOsIoStatus status = owned_pipe_key_release(operation);
+        if (status != XR_OS_IO_OK) return status;
     }
 #if defined(XR_OS_MACOS)
     XrOsIoStatus restored = owned_pipe_restore(operation);

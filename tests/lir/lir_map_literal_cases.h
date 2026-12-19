@@ -134,10 +134,7 @@ static void map_literal_operand_boundaries(void) {
         const XrLirValueHome *home=&code->homes->values[map.id],*key_home=&code->homes->values[key.id];
         CHECK(home->type&&home->type<=image->type_count&&image->types[home->type-1].kind==XRT_VALUE_MAP_STRING_I64&&
             home->owner_count==1&&home->first_owner<code->homes->frame.slot_count&&
-            home->temporary_first_owner<code->homes->frame.slot_count&&
-            home->first_owner!=home->temporary_first_owner&&home->offset!=home->temporary_offset&&
             code->homes->frame.owned_offsets[home->first_owner]==home->offset&&
-            code->homes->frame.owned_offsets[home->temporary_first_owner]==home->temporary_offset&&
             code->locations[map.id].kind==XR_RBC_VALUE_NOWHERE);
         CHECK(key_home->type&&key_home->type<=image->type_count&&
             image->types[key_home->type-1].kind==XRT_VALUE_STRING&&!code->homes->values[value.id].type);
@@ -269,13 +266,13 @@ static void map_literal_products(unsigned mode,bool rewrite,const char *path) {
     if(mode!=1 && mode!=3)check_vm(program,NULL,0,mode==2?0:42);
     else {
         XrRbcExecution *execution=NULL;CHECK(xr_rbc_program_prepare(program,NULL,0,&execution)==XR_RBC_OK);
-        XrRbcOutcome *outcome=xr_rbc_execution_run(execution);
-        xr_rbc_execution_free(&execution);xr_rbc_program_destroy(program);program=NULL;
-        uint32_t code=0,source=0;const XrtLocationOwner *locations=NULL;const char *message=NULL;size_t length=0;
-        CHECK(xr_rbc_outcome_message_panic(outcome,&code,&message,&length,&source,&locations) && code==434 && !source && locations);
-        const char *expected=mode==3?"duplicate key \"x\" in Map literal (entries at 3:12 and 5:16)":
-            "duplicate key \"x\" in Map literal (entries at map-\xc3\xa9.xr:3:12 and map-\xc3\xa9.xr:5:16)";
-        CHECK(length==strlen(expected) && !memcmp(message,expected,length));xr_rbc_outcome_free(&outcome);
+        xr_rbc_program_destroy(program);program=NULL;
+        const char *expected=mode==3?
+            "[Uncaught Panic] E0434: duplicate key \"x\" in Map literal (entries at 3:12 and 5:16)\n":
+            "[Uncaught Panic] E0434: duplicate key \"x\" in Map literal (entries at map-\xc3\xa9.xr:3:12 and map-\xc3\xa9.xr:5:16)\n";
+        char scenario[]={(char)('0'+mode), rewrite ? '1' : '0', 0};
+        VM_FATAL_ARG(xr_rbc_execution_run(execution), expected, scenario);
+        xr_rbc_execution_free(&execution);
     }
     xr_rbc_program_destroy(program);
 }

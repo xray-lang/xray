@@ -8,7 +8,7 @@ import time
 @test
 fn test_top_level_import_works() {
     var now = time.now()
-    assert(now > 0)
+    expect(now > 0)
 }
 
 @test
@@ -16,5 +16,5 @@ fn test_import_accessible_in_nested_fn() {
     fn inner() -> i64 {
         return time.now()
     }
-    assert(inner() > 0)
+    expect(inner() > 0)
 }

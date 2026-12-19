@@ -1,0 +1,20 @@
+import time
+
+fn job(n: i64) -> i64 {
+    time.sleep(2)
+    return 42 / n
+}
+
+fn work(i: i64, n: i64) {
+    var a = [11, 22, 33]
+    const part: Slice<i64> = a[1:3]
+    const child = go job(n)
+    print(await child)
+    print(part[i])
+}
+
+fn invoke(i: i64, n: i64) {
+    work(i, n)
+}
+
+invoke(0, 0)

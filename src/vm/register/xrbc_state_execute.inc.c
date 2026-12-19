@@ -30,12 +30,8 @@ static XrtManagedStatus xr_rbc_state_caches(XrtModuleLayout *layout, XrtModuleSt
 static XR_AINLINE XrtModuleAccess *rbc_published_slot(XrtModuleAccess *accesses,
     XrtModuleState *state, uint32_t slot, uint32_t source) {
     XrtModuleAccess *access = &accesses[(size_t)slot * 2 + 1];
-    if (!access->reference) xrt_module_require(xrt_module_access(state, slot, access), source);
+    if (!access->reference) xrt_module_status(xrt_module_access(state, slot, access), source);
     return access;
-}
-static XR_AINLINE void xr_rbc_state_ready(const XrtModuleAccess *access, uint32_t source) {
-    if (!xrt_module_reference_ready(access->reference))
-        xrt_module_uninitialized(source);
 }
 
 /* Exact-width objects also make these transfers independent of host byte
@@ -106,13 +102,15 @@ static XR_AINLINE XrRbcStatus xr_rbc_state_access(const XrRbcFunction *function,
     if (op == XR_RBC_STATE_REFERENCE) {
         XrRbcStateAccess row = function->state_accesses[word >> 16];
         XrtModuleAccess *published = rbc_published_slot(accesses, registers[row.state].state, row.slot, source);
+        if (!published) return rbc_failure_pending;
         registers[a].state_ref = published;
         if (*pc < function->code_count) {
             uint32_t next = function->code[*pc];
             if (xr_rbc_word_op(next) == XR_RBC_STATE_READ && ((next >> 16) & 255) == a) {
                 uint32_t read_source = function->source_ids ? function->source_ids[*pc] : 0;
                 ++*pc;
-                xr_rbc_state_ready(published,read_source);
+                if (!xrt_module_reference_ready(published->reference))
+                    xrt_fatal_typed(xrt_exec_current(), XR_ERR_MOD_UNINITIALIZED, read_source);
                 return xr_rbc_state_read(published,registers,next);
             }
         }
@@ -120,7 +118,7 @@ static XR_AINLINE XrRbcStatus xr_rbc_state_access(const XrRbcFunction *function,
     }
     XrtModuleAccess *access = registers[op == XR_RBC_STATE_READ ? b : a].state_ref;
     if ((uint32_t)access->kind != c) return XR_RBC_INVALID;
-    xr_rbc_state_ready(access,source);
+    if (!xrt_module_reference_ready(access->reference)) xrt_fatal_typed(xrt_exec_current(), XR_ERR_MOD_UNINITIALIZED, source);
     if (op == XR_RBC_STATE_READ) return xr_rbc_state_read(access,registers,word);
     if (!access->is_mutable) return XR_RBC_INVALID;
     if (c == XRT_VALUE_STRING) {
@@ -128,7 +126,8 @@ static XR_AINLINE XrRbcStatus xr_rbc_state_access(const XrRbcFunction *function,
          * transactional State kernel retains before changing the binding. */
         XrtManagedHeader *borrow;
         memcpy(&borrow,&registers[b].bits,sizeof(borrow));
-        xrt_module_require(xrt_module_replace(access->reference,&borrow),source);
+        { XrtModuleStatus xrl_required = xrt_module_replace(access->reference,&borrow);
+        if (xrl_required != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), xrl_required, source); }
     } else if (!rbc_state_scalar_store(access->kind,registers[b].bits,access->payload)) return XR_RBC_INVALID;
     return XR_RBC_OK;
 }
@@ -148,6 +147,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_state_step(const XrRbcFunction *function,
         XrRbcStateAccess row = function->state_accesses[word >> 16];
         XrtModuleState *state = registers[op == XR_RBC_STATE_INITIALIZE ? a : row.state].state;
         XrtModuleAccess *published = rbc_published_slot(accesses, state, row.slot, source);
+        if (!published) return rbc_failure_pending;
         union { uint64_t bits; XrtManagedHeader *borrow; } payload = {0};
         const void *value = &payload;
         if (published->kind == XRT_VALUE_UNIT) value = NULL;
@@ -165,6 +165,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_state_step(const XrRbcFunction *function,
             }
         }
     }
-    xrt_module_require(status,source);
+    { XrtModuleStatus xrl_required = status;
+    if (xrl_required != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), xrl_required, source); }
     return XR_RBC_OK;
 }

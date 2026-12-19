@@ -112,6 +112,8 @@ typedef struct XrAttribute {
     const char *str_arg;
     // Bitmask of XR_DERIVE_* for ATTR_DERIVE; 0 otherwise.
     uint32_t derive_flags;
+    // Numeric part of the expected fatal diagnostic, or zero for other attributes.
+    uint32_t panic_code;
 } XrAttribute;
 
 // Destructuring pattern structure (flat only, no nesting)

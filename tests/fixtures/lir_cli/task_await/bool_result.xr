@@ -13,7 +13,6 @@ fn report(outcome: TaskResult<bool, Problem>) {
     match (outcome) {
         TaskResult.Success { value } => print(value),
         TaskResult.Error { error: _ } => print("error"),
-        TaskResult.Panic { info: _ } => print("panic"),
         TaskResult.Cancelled => print("cancelled"),
     }
 }
@@ -31,13 +30,11 @@ fn run() {
     var positive = go decide(1)
     var negative = go decide(0)
     var denied = go decide(2)
-    var panicked = go decide(3)
     report(positive.awaitResult())
     report(positive.poll()!)
     report(negative.awaitResult())
     report(negative.poll()!)
     report(denied.awaitResult())
-    report(panicked.awaitResult())
 
     const (release, gate) = Channel<i64>(1)
     var pending = go waitFor(gate)

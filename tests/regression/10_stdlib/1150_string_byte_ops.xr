@@ -7,17 +7,22 @@ import text
 @test
 fn test_byte_at() {
     var s = "ACGT"
-    assertEqual(s.bytes()[0], 65)
-    assertEqual(s.bytes()[1], 67)
-    assertEqual(s.bytes()[2], 71)
-    assertEqual(s.bytes()[3], 84)
+    expectEqual(s.bytes()[0], 65)
+    expectEqual(s.bytes()[1], 67)
+    expectEqual(s.bytes()[2], 71)
+    expectEqual(s.bytes()[3], 84)
 }
 
-@test
+@test(panics: "E0430")
 fn test_byte_at_out_of_bounds() {
     var s = "ACGT"
-    assertPanics(fn() { assertEqual(s.bytes()[4], 0) })
-    assertPanics(fn() { assertEqual(s.bytes()[-1], 0) })
+    var value = s.bytes()[4]
+}
+
+@test(panics: "E0430")
+fn test_byte_at_out_of_bounds_negative() {
+    var s = "ACGT"
+    var value = s.bytes()[-1]
 }
 
 // ===== raw octets (binary I/O) =====
@@ -27,29 +32,29 @@ fn test_byte_at_out_of_bounds() {
 fn test_byte_at_ord_high_bytes() {
     // "é" = 0xC3 0xA9, "€" = 0xE2 0x82 0xAC in UTF-8
     var s = "é€"
-    assertEqual(len(s.bytes()), 5)
-    assertEqual(s.bytes()[0], 195)  // 0xC3
-    assertEqual(s.bytes()[1], 169)  // 0xA9
-    assertEqual(s.bytes()[2], 226)  // 0xE2
-    assertEqual(s.bytes()[3], 130)  // 0x82
-    assertEqual(s.bytes()[4], 172)  // 0xAC
+    expectEqual(len(s.bytes()), 5)
+    expectEqual(s.bytes()[0], 195)  // 0xC3
+    expectEqual(s.bytes()[1], 169)  // 0xA9
+    expectEqual(s.bytes()[2], 226)  // 0xE2
+    expectEqual(s.bytes()[3], 130)  // 0x82
+    expectEqual(s.bytes()[4], 172)  // 0xAC
 }
 
 @test
 fn test_byte_at_ord_ascii_matches_octet() {
     var s = "ACGT"
-    assertEqual(s.bytes()[0], 65)
-    assertEqual(s.bytes()[3], 84)
+    expectEqual(s.bytes()[0], 65)
+    expectEqual(s.bytes()[3], 84)
 }
 
 // ===== reverse (ASCII data only — Unicode reverse is rune-aware) =====
 
 @test
 fn test_reverse_ascii() {
-    assertEqual(text.reverseRunes("ACGT"), "TGCA")
-    assertEqual(text.reverseRunes("Hello"), "olleH")
-    assertEqual(text.reverseRunes(""), "")
-    assertEqual(text.reverseRunes("A"), "A")
+    expectEqual(text.reverseRunes("ACGT"), "TGCA")
+    expectEqual(text.reverseRunes("Hello"), "olleH")
+    expectEqual(text.reverseRunes(""), "")
+    expectEqual(text.reverseRunes("A"), "A")
 }
 
 // ===== byte vs rune consistency for ASCII =====
@@ -59,7 +64,7 @@ fn test_byte_at_equals_char_at_ascii() {
     var dna = "ACGTACGTACGT"
     var i = 0
     while (i < len(dna.bytes())) {
-        assertEqual((dna.runes().nth(i).toUInt32() as i64), (dna.bytes()[i] as i64))
+        expectEqual((dna.runes().nth(i).toUInt32() as i64), (dna.bytes()[i] as i64))
         i = i + 1
     }
 }
@@ -90,8 +95,8 @@ fn reverseComplement(seq: string) -> string {
 
 @test
 fn test_reverse_complement() {
-    assertEqual(reverseComplement("ACGT"), "ACGT")
-    assertEqual(reverseComplement("AAAA"), "TTTT")
-    assertEqual(reverseComplement("CCCC"), "GGGG")
-    assertEqual(reverseComplement("AACG"), "CGTT")
+    expectEqual(reverseComplement("ACGT"), "ACGT")
+    expectEqual(reverseComplement("AAAA"), "TTTT")
+    expectEqual(reverseComplement("CCCC"), "GGGG")
+    expectEqual(reverseComplement("AACG"), "CGTT")
 }

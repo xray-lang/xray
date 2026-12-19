@@ -13,7 +13,7 @@ fn test_async_mode() {
     log.flush()
     log.enableAsync(false)
     log.info("sync message")
-    assert(true)
+    expect(true)
 }
 
 print("All log async tests passed")

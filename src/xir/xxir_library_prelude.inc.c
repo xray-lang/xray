@@ -59,7 +59,7 @@ static const XrXirInstruction library_range_init_ops[]={
     {XR_XIR_RETURN,XR_XIR_UNIT,{16,0},{0,0},0,{0}},
 };
 static const XrXirBlock library_range_init_blocks[]={
-    {0,15,0,0},
+    {.count=15},
 };
 static const XrXirInstruction library_range_count_ops[]={
     {XR_XIR_CLASS_GET,XR_XIR_I64,{0,0},{0,0},1,{0}},
@@ -124,23 +124,23 @@ static const XrXirInstruction library_range_count_ops[]={
     {XR_XIR_RETURN,XR_XIR_UNIT,{59,0},{0,0},0,{0}},
 };
 static const XrXirBlock library_range_count_blocks[]={
-    {0,4,0,0},
-    {4,2,0,0},
-    {6,1,0,0},
-    {7,8,0,0},
-    {15,5,0,0},
-    {20,2,0,0},
-    {22,9,0,0},
-    {31,1,0,0},
-    {32,1,0,0},
-    {33,6,0,0},
-    {39,5,0,0},
-    {44,3,0,0},
-    {47,4,0,0},
-    {51,2,0,0},
-    {53,4,0,0},
-    {57,1,0,0},
-    {58,2,0,0},
+    {.count=4},
+    {.first=4,.count=2},
+    {.first=6,.count=1},
+    {.first=7,.count=8},
+    {.first=15,.count=5},
+    {.first=20,.count=2},
+    {.first=22,.count=9},
+    {.first=31,.count=1},
+    {.first=32,.count=1},
+    {.first=33,.count=6},
+    {.first=39,.count=5},
+    {.first=44,.count=3},
+    {.first=47,.count=4},
+    {.first=51,.count=2},
+    {.first=53,.count=4},
+    {.first=57,.count=1},
+    {.first=58,.count=2},
 };
 
 static const XrXirInstruction library_range_contains_ops[]={
@@ -161,13 +161,13 @@ static const XrXirInstruction library_range_contains_ops[]={
     {XR_XIR_RETURN,XR_XIR_UNIT,{15,0},{0,0},0,{0}},
 };
 static const XrXirBlock library_range_contains_blocks[]={
-    {0,3,0,0},
-    {3,2,0,0},
-    {5,1,0,0},
-    {6,2,0,0},
-    {8,3,0,0},
-    {11,1,0,0},
-    {12,3,0,0},
+    {.count=3},
+    {.first=3,.count=2},
+    {.first=5,.count=1},
+    {.first=6,.count=2},
+    {.first=8,.count=3},
+    {.first=11,.count=1},
+    {.first=12,.count=3},
 };
 static const XrXirInstruction library_range_array_ops[]={
     {XR_XIR_ARRAY_NEW,XR_XIR_UNIT,{0,0},{0,0},0,{0}},
@@ -206,15 +206,15 @@ static const XrXirInstruction library_range_array_ops[]={
     {XR_XIR_RETURN,XR_XIR_UNIT,{33,0},{0,0},0,{0}},
 };
 static const XrXirBlock library_range_array_blocks[]={
-    {0,5,0,0},
-    {5,4,0,0},
-    {9,8,0,0},
-    {17,3,0,0},
-    {20,5,0,0},
-    {25,2,0,0},
-    {27,4,0,0},
-    {31,1,0,0},
-    {32,2,0,0},
+    {.count=5},
+    {.first=5,.count=4},
+    {.first=9,.count=8},
+    {.first=17,.count=3},
+    {.first=20,.count=5},
+    {.first=25,.count=2},
+    {.first=27,.count=4},
+    {.first=31,.count=1},
+    {.first=32,.count=2},
 };
 static const XrXirInstruction library_range_string_ops[]={
     {XR_XIR_CLASS_GET,XR_XIR_BOOL,{0,0},{0,0},3,{0}},
@@ -238,10 +238,10 @@ static const XrXirInstruction library_range_string_ops[]={
     {XR_XIR_RETURN,XR_XIR_UNIT,{18,0},{0,0},0,{0}},
 };
 static const XrXirBlock library_range_string_blocks[]={
-    {0,2,0,0},
-    {2,8,0,0},
-    {10,1,0,0},
-    {11,8,0,0},
+    {.count=2},
+    {.first=2,.count=8},
+    {.first=10,.count=1},
+    {.first=11,.count=8},
 };
 
 static const XrXirInstruction library_task_local_init_ops[]={
@@ -251,13 +251,13 @@ static const XrXirInstruction library_task_local_init_ops[]={
     {XR_XIR_CLASS_NEW,XR_XIR_UNIT,{0,1},{0,0},0,{0}},
     {XR_XIR_RETURN,XR_XIR_UNIT,{4,0},{0,0},0,{0}},
 };
-static const XrXirBlock library_task_local_init_blocks[]={{0,5,0,0}};
+static const XrXirBlock library_task_local_init_blocks[]={{.count=5}};
 static const XrXirInstruction library_task_local_get_ops[]={
     {XR_XIR_TASK_LOCAL_LOOKUP,XR_XIR_UNIT,{0,0},{0,0},0,{0}},
     {XR_XIR_CLASS_GET,XR_XIR_TYPE_PARAMETER_BASE,{1,0},{0,0},0,{0}},
     {XR_XIR_RETURN,XR_XIR_UNIT,{2,0},{0,0},0,{0}},
 };
-static const XrXirBlock library_task_local_get_blocks[]={{0,3,0,0}};
+static const XrXirBlock library_task_local_get_blocks[]={{.count=3}};
 static XrXirStatus library_prelude_body(const XrXirModule *module,
     const XrXirFunction *body,XrXirType owner,const XrXirInstruction *expected,uint32_t count,
     const XrXirBlock *blocks,uint32_t block_count,uint32_t first_operand,uint32_t operand_count) {
@@ -267,7 +267,7 @@ static XrXirStatus library_prelude_body(const XrXirModule *module,
     for(uint32_t b=0;b<block_count;++b) {
 
         const XrXirBlock *actual=&body->blocks[b];
-        if(actual->first!=blocks[b].first || actual->count!=blocks[b].count || actual->panic || actual->frontier)
+        if(actual->first!=blocks[b].first || actual->count!=blocks[b].count || actual->frontier)
             return XR_XIR_BAD_STRUCTURE;
     }
     for(uint32_t i=0;i<count;++i) {
@@ -365,7 +365,7 @@ static XrXirStatus library_range_function(const XrXirModule *module,
         identity->exported!=1 || identity->member_access ||
         identity->method_kind!=(uint32_t)(init?XR_XIR_CONSTRUCTOR:XR_XIR_READ_METHOD) ||
         identity->promises!=(init?XR_XIR_FUNCTION_NO_SUSPEND:0u) || identity->cleanup_owner ||
-        identity->test_role || identity->test_timeout_milliseconds || identity->capture_owner ||
+        identity->test_role || identity->test_timeout_milliseconds || identity->test_panic_code || identity->capture_owner ||
         identity->capture_count || identity->native_callable || body->error_type!=XR_XIR_NEVER ||
         body->consume_parameter_count || body->escaping_parameter_count ||
         (generic && (generic->parameter_count || generic->argument_count)) ||
@@ -462,7 +462,7 @@ static XrXirStatus library_task_local_method(const XrXirModule *module,uint32_t 
     if(status!=XR_XIR_OK) return status;
     if(!named || (*seen&role) || (!init && id->method_kind!=XR_XIR_READ_METHOD) ||
         id->exported!=1 || id->member_access || id->promises!=(init?XR_XIR_FUNCTION_NO_SUSPEND:0u) ||
-        id->cleanup_owner || id->test_role || id->test_timeout_milliseconds || id->capture_owner ||
+        id->cleanup_owner || id->test_role || id->test_timeout_milliseconds || id->test_panic_code || id->capture_owner ||
         id->capture_count || id->native_callable || body->error_type!=XR_XIR_NEVER || body->parameter_count!=1 ||
         (init?body->parameters[0]:body->result)!=XR_XIR_TYPE_PARAMETER_BASE) return XR_XIR_BAD_STRUCTURE;
     XrXirType key=init?body->result:body->parameters[0];
@@ -494,7 +494,7 @@ static const XrXirInstruction library_context_init_ops[]={
     {XR_XIR_CLASS_NEW,XR_XIR_UNIT,{0,1},{0,0},0,{0}},
     {XR_XIR_RETURN,XR_XIR_UNIT,{4,0},{0,0},0,{0}},
 };
-static const XrXirBlock library_context_init_blocks[]={{0,5,0,0}};
+static const XrXirBlock library_context_init_blocks[]={{.count=5}};
 /* The private constructor stores the borrowed chain; current() captures it
  * and calls that constructor. Nothing else may make a Context. */
 static XrXirStatus library_context_method(const XrXirModule *module,uint32_t function,uint32_t declaration,
@@ -509,7 +509,7 @@ static XrXirStatus library_context_method(const XrXirModule *module,uint32_t fun
     if(!named || (*seen&role) || (!init && id->method_kind!=XR_XIR_STATIC_METHOD) ||
         id->exported!=(init?0u:1u) || id->member_access!=(init?1u:0u) ||
         id->promises!=(init?XR_XIR_FUNCTION_NO_SUSPEND:0u) || id->cleanup_owner || id->test_role ||
-        id->test_timeout_milliseconds || id->capture_owner || id->capture_count || id->native_callable ||
+        id->test_timeout_milliseconds || id->test_panic_code || id->capture_owner || id->capture_count || id->native_callable ||
         body->error_type!=XR_XIR_NEVER || body->parameter_count!=(init?1u:0u) ||
         (init && body->parameters[0]!=XR_XIR_I64)) return XR_XIR_BAD_STRUCTURE;
     const XrXirTypeNode *owner=xr_xir_type_node(module->types,body->result);
@@ -523,7 +523,7 @@ static XrXirStatus library_context_method(const XrXirModule *module,uint32_t fun
     }
     const XrXirInstruction *ops=body->instructions;
     if(body->instruction_count!=3 || !ops || body->block_count!=1 || !body->blocks || body->blocks[0].first ||
-        body->blocks[0].count!=3 || body->blocks[0].panic || body->blocks[0].frontier ||
+        body->blocks[0].count!=3 || body->blocks[0].frontier ||
         body->operand_count!=1 || !body->operands || body->operands[0]) return XR_XIR_BAD_STRUCTURE;
     for(uint32_t i=0;i<3;++i)
         if(ops[i].targets[0] || ops[i].targets[1] || ops[i].type_arguments[0] || ops[i].type_arguments[1])
@@ -595,7 +595,17 @@ static XrXirStatus library_prelude_module(
         const XirPreludeEnum *expected=&xir_prelude_source.enums[match];
         if (record->parameter_count!=expected->parameter_count || record->field_count!=expected->field_count)
             return XR_XIR_BAD_STRUCTURE;
-        if (expected->field_count && expected->native_id!=XR_NATIVE_DECLARATION_TASK_RESULT) {
+        if (!strcmp(expected->name, "TestFailure")) {
+            const char *names[]={"message","line","column"};
+            if (record->field_count!=3 || !record->fields) return XR_XIR_BAD_STRUCTURE;
+            for (uint32_t f=0;f<3;++f) {
+                bool equal=false;
+                status=library_prelude_literal(record->fields[f].name,names[f],&equal);
+                if (status!=XR_XIR_OK) return status;
+                if (!equal || record->fields[f].flags || record->fields[f].type!=(f?XR_XIR_I64:XR_XIR_STRING))
+                    return XR_XIR_BAD_STRUCTURE;
+            }
+        } else if (expected->field_count && expected->native_id!=XR_NATIVE_DECLARATION_TASK_RESULT) {
             bool field_name=false;
             status=library_prelude_literal(record->fields[0].name,"value",&field_name);
             if (status!=XR_XIR_OK) return status;
@@ -618,7 +628,7 @@ static XrXirStatus library_prelude_module(
             const XrXirNominalVariant *variant=&record->variants[v]; bool equal=false;
             status=library_prelude_literal(variant->name,expected->variants[v],&equal);
             if (status!=XR_XIR_OK) return status;
-            uint32_t count=expected->field_count && !v ? 1u : 0u;
+            uint32_t count=!v ? expected->field_count : 0u;
             if (!equal || variant->field_begin!=begin || variant->field_count!=count) return XR_XIR_BAD_STRUCTURE;
             begin+=count;
         }

@@ -1,0 +1,24 @@
+fn child(label: string, n: i64) {
+    const text = label + "!"
+    const values = [n, n + 1]
+    defer { print(text, values[0]) }
+    if (n == 0) { print("zero") } else { print("some") }
+    var k = 0
+    while (k < 2) { k += 1 }
+    defer { print(values[1], text) }
+    print(20 / n)
+}
+
+fn nested(n: i64) {
+    const text = "outer"
+    const values = [n, n + 1]
+    defer { print(text, values[0]) }
+    {
+        defer { print(values[1], text) }
+        print(20 / n)
+    }
+}
+
+child("two", 2)
+nested(0)
+nested(2)

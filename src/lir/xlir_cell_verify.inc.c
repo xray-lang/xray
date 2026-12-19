@@ -97,8 +97,17 @@ static void lir_scoped_cell_input(LirScopedCellFlow *flow, uint32_t block) {
     const XrLirFunctionData *f = flow->function; const LirGraph *g = flow->graph;
     memset(flow->current,block == g->entry ? 1 : 0,flow->count);
     for (uint32_t p = g->offsets[block]; p < g->offsets[block + 1]; ++p) {
-        const uint8_t *previous = flow->out + (size_t)g->predecessors[p] * flow->count;
-        for (uint32_t c = 0; c < flow->count; ++c) flow->current[c] |= previous[c];
+        uint32_t predecessor = g->predecessors[p];
+        const uint8_t *previous = flow->out + (size_t)predecessor * flow->count;
+        const XrLirBlockData *body = &f->blocks[predecessor];
+        const XrLirInstructionView *end = lir_terminator(f, predecessor);
+        uint32_t failed = 0;
+        if (end->op == XR_LIR_FAIL_BR && end->edges[1].target == block + 1 && body->instruction_count >= 3) {
+            const XrLirInstructionView *point = &body->instructions[body->instruction_count - 3].view;
+            if (point->result) failed = flow->indices[point->result];
+        }
+        for (uint32_t c = 0; c < flow->count; ++c)
+            flow->current[c] |= c + 1 == failed ? 1 : previous[c];
     }
     if (block == g->entry)
         for (uint32_t c = 0; c < flow->count; ++c)
@@ -112,9 +121,10 @@ static void lir_scoped_cell_input(LirScopedCellFlow *flow, uint32_t block) {
             uint32_t previous = g->predecessors[n]; const XrLirInstructionView *end = lir_terminator(f,previous);
             for (uint32_t e = 0; e < end->edge_count; ++e) {
                 if (end->edges[e].target != block + 1) continue;
-                uint32_t source = flow->indices[end->edges[e].arguments[p]];
-                XR_DCHECK(source,"a verified Cell block parameter receives an exact Cell identity");
-                state |= flow->out[(size_t)previous * flow->count + source - 1];
+                uint32_t offset = xr_lir_edge_parameter_offset(end, e);
+                if (p < offset || p - offset >= end->edges[e].argument_count) { state |= 1; continue; }
+                uint32_t source = flow->indices[end->edges[e].arguments[p - offset]];
+                state |= source ? flow->out[(size_t)previous * flow->count + source - 1] : 1;
             }
         }
         flow->current[index - 1] = state;

@@ -1,0 +1,7 @@
+// death: E0446
+fn run(input: JSON.Value) {
+    var bytes = Array<u8>(2, (try! JSON.require<i64>(input, ["bad"])) as u8)
+    print(len(bytes))
+}
+
+run(try! JSON.parseValue("{\"bad\":\"bad\",\"lower\":\"a\",\"upper\":\"b\"}"))

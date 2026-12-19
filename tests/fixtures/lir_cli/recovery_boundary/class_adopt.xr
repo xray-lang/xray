@@ -1,0 +1,17 @@
+class Base {
+    init() {}
+    value(d: i64) -> i64 { return 1 }
+}
+
+class Derived extends Base {
+    init() { super() }
+    override value(d: i64) -> i64 { return 82 / d }
+}
+
+fn project(value: Base, d: i64) -> i64 { return value.value(d) }
+fn check(child: Derived, d: i64) { print(project(child, d)) }
+
+const child = Derived()
+check(child, 2)
+
+print(child.value(1))

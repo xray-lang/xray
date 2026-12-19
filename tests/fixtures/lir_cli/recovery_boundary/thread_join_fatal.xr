@@ -1,0 +1,34 @@
+import sys
+import time
+
+fn divide(n: i64) -> i64 {
+    return 42 / n
+}
+
+fn check(n: i64) {
+    {
+        const child = sys.Thread.spawn(divide(n))
+        print(child.join(), child.join(), child.done)
+    }
+}
+
+fn arrays() {
+    const data = sys.Thread.spawn(fn() -> Array<i64> { return [20, 22] })
+    const first = data.join()
+    var second = data.join()
+    second[1] = 44
+    print(first[0], first[1], second[1])
+}
+check(0)
+check(2)
+arrays()
+
+fn worker(n: i64) -> i64 {
+    const t = sys.Thread.spawn(divide(n))
+    time.sleep(1)
+    return t.join() * 2
+}
+{
+    const t = go worker(2)
+    print(await t)
+}

@@ -17,6 +17,7 @@
 #include "xnative_channel.h"
 #include "xnative_task.h"
 #include "xnative_execution.h"
+#include "xnative_status.h"
 #include "xray_native_channel.h"
 #include "xray_native_iterator.h"
 #include "xray_native_values.h"
@@ -84,14 +85,15 @@ static XrtTaskStep pump_done(ChannelPump *pump) {
     return (XrtTaskStep){.result.kind=XRT_TASK_VALUE};
 }
 /* One turn: finish the parked operation, then pull and send until a send or
- * receive parks or the source ends. Every failure raises out of the turn. */
+ * receive parks or the source ends. A failure returns with it pending. */
 static void pump_turn(void *context) {
     PumpTurn *turn = context;
     ChannelPump *pump = turn->pump;
     XrtScheduler *scheduler = xrt_execution_tasks();
     if (pump->wait.ready) {
-        xrt_native_task_check_result(turn->dependency, pump->source_id);
-        XrtChannelI64Result answer = xrt_native_channel_i64_finish(&pump->wait, pump->source_id);
+        if (xrt_native_task_result_status(turn->dependency, pump->source_id)) return;
+        XrtChannelI64Result answer = xrt_native_channel_i64_finish_status(&pump->wait, pump->source_id);
+        if (xrt_exec_current()->status != XRT_STATUS_OK) return;
         if (pump->receiving) {
             pump->receiving = false;
             if (answer.tag) {
@@ -105,14 +107,18 @@ static void pump_turn(void *context) {
     for (;;) {
         if (!pump->holding) {
             if (pump->iterator) {
-                if (!xrt_native_iterator_i64_has_next(pump->source, pump->source_id)) {
+                bool more = xrt_native_iterator_i64_has_next(pump->source, pump->source_id);
+                if (xrt_exec_current()->status != XRT_STATUS_OK) return;
+                if (!more) {
                     turn->step = pump_done(pump);
                     return;
                 }
                 pump->element = xrt_native_iterator_i64_next(pump->source, pump->source_id);
+                if (xrt_exec_current()->status != XRT_STATUS_OK) return;
             } else {
-                XrtChannelI64Result answer = xrt_native_channel_i64_recv_begin(scheduler, pump->source,
+                XrtChannelI64Result answer = xrt_native_channel_i64_recv_begin_status(scheduler, pump->source,
                     &pump->wait, pump->source_id);
+                if (xrt_exec_current()->status != XRT_STATUS_OK) return;
                 if (pump->wait.ready) {
                     pump->receiving = true;
                     turn->step = pump_park(pump);
@@ -126,8 +132,9 @@ static void pump_turn(void *context) {
             }
             pump->holding = true;
         }
-        (void)xrt_native_channel_i64_send_begin(scheduler, pump->sender, pump->element, &pump->wait,
+        (void)xrt_native_channel_i64_send_begin_status(scheduler, pump->sender, pump->element, &pump->wait,
             pump->source_id);
+        if (xrt_exec_current()->status != XRT_STATUS_OK) return;
         if (pump->wait.ready) {
             turn->step = pump_park(pump);
             return;
@@ -142,10 +149,9 @@ static XrtTaskStep pump_run(ChannelPump *pump, XrtTaskResult dependency) {
     PumpTurn turn = {.pump=pump, .dependency=dependency};
     XrtExecutionFailure failure = {0};
     if (xrt_execution_task_guard(pump_turn, &turn, &failure)) return turn.step;
-    if (xrt_task_failure_result(&failure).kind == XRT_TASK_PANIC && pump->sender)
-        xrt_channel_stream_fail(pump->sender, pump->index, &failure);
     pump_leave(pump);
-    xrt_execution_rethrow_take(&failure);
+    (void)xrt_fail_rethrow_take(xrt_exec_current(), &failure);
+    return (XrtTaskStep){.failed=true};
 }
 static XrtTaskStep pump_resume(void *frame, XrtTaskResult dependency) {
     return pump_run(frame, dependency);
@@ -193,27 +199,27 @@ static XrtManagedStatus pump_spawn(XrtScheduler *scheduler, XrtManagedHeader *so
         NULL, empty);
 }
 
-static void stream_check(XrtManagedStatus status, uint32_t source) {
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
-}
-/* The stream's sender belongs to its pumps alone and the creator gets only
- * the receiver, so the stream ends once the last pump does. Every source is
- * validated before the first pump starts. */
-static void stream_open(XrtManagedFrame *frame, size_t slot, int64_t capacity,
-    XrtManagedHeader *const *sources, uint32_t count, bool iterator, uint32_t source) {
-    XrtScheduler *s = xrt_execution_tasks();
-    if (!s || !count || count > XRT_STREAM_SOURCES || !sources) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+XR_UNUSED static bool stream_sources_match(XrtManagedHeader *const *sources, uint32_t count, bool iterator) {
     for (uint32_t i = 0; i < count; ++i)
         if (iterator ? !xrt_native_iterator_matches(sources[i]) :
-            !xrt_channel_endpoint_matches(sources[i], XRT_VALUE_RECEIVER_I64))
-            xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+            !xrt_channel_endpoint_matches(sources[i], XRT_VALUE_RECEIVER_I64)) return false;
+    return true;
+}
+
+/* The stream's sender belongs to its pumps alone and the creator gets only
+ * the receiver, so the stream ends once the last pump does. */
+static XrtManagedHeader *stream_open(int64_t capacity,
+    XrtManagedHeader *const *sources, uint32_t count, bool iterator, uint32_t source) {
+    XrtScheduler *s = xrt_execution_tasks();
+    XRT_PROVEN(s && count && count <= XRT_STREAM_SOURCES && sources && stream_sources_match(sources, count, iterator),
+        "a stream opens on its execution from one to the admitted number of sources of its kind");
     XrtManagedStatus status = s->billing ? XRT_MANAGED_OK : xrt_native_values_prepare(s->values, &s->billing);
-    stream_check(status, source);
     const XrtChannelTypes *types = NULL;
     XrtValuePlan *element = NULL;
-    stream_check(xrt_native_values_channel_i64(xrt_value_root_current(source), &types, &element), source);
+    if (status == XRT_MANAGED_OK)
+        status = xrt_native_values_channel_i64(xrt_value_root_current(source), &types, &element);
     XrtChannelPair pair = {0};
-    stream_check(xrt_channel_new(types, element, capacity, source, &pair), source);
+    if (status == XRT_MANAGED_OK) status = xrt_channel_new(types, element, capacity, source, &pair);
     XrtTaskHandle handles[XRT_STREAM_SOURCES] = {0};
     uint32_t spawned = 0;
     while (status == XRT_MANAGED_OK && spawned < count) {
@@ -225,16 +231,18 @@ static void stream_open(XrtManagedFrame *frame, size_t slot, int64_t capacity,
     if (status == XRT_MANAGED_OK) status = xrt_channel_stream_adopt(pair.receiver, s, handles, count);
     else for (uint32_t i = 0; i < spawned; ++i) (void)xrt_sched_unwind_release(s, handles[i]);
     xrt_managed_drop(pair.sender);
-    if (status == XRT_MANAGED_OK) status = xrt_managed_slot_replace(frame, slot, &pair.receiver);
-    if (pair.receiver) xrt_managed_drop(pair.receiver);
-    stream_check(status, source);
+    if (status != XRT_MANAGED_OK) {
+        xrt_managed_drop(pair.receiver);
+        xrt_fatal_managed(xrt_exec_current(), status, source);
+    }
+    return pair.receiver;
 }
 
-XRAY_API void xrt_native_channel_produce_i64(XrtManagedFrame *frame, size_t slot, int64_t capacity,
-    XrtManagedHeader *iterator, uint32_t source) {
-    stream_open(frame, slot, capacity, &iterator, 1, true, source);
+XRAY_API XrtManagedHeader *xrt_native_channel_produce_i64(int64_t capacity, XrtManagedHeader *iterator,
+    uint32_t source) {
+    return stream_open(capacity, &iterator, 1, true, source);
 }
-XRAY_API void xrt_native_channel_merge_i64(XrtManagedFrame *frame, size_t slot,
-    XrtManagedHeader *const *receivers, uint32_t count, uint32_t source) {
-    stream_open(frame, slot, 0, receivers, count, false, source);
+XRAY_API XrtManagedHeader *xrt_native_channel_merge_i64(XrtManagedHeader *const *receivers, uint32_t count,
+    uint32_t source) {
+    return stream_open(0, receivers, count, false, source);
 }

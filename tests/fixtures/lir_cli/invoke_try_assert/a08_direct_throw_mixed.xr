@@ -1,4 +1,3 @@
 enum Failure { Bad }
 try { throw Failure.Bad }
 catch (e: Failure) { print("business") }
-catch panic { print("unexpected") }

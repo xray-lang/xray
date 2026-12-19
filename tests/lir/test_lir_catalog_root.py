@@ -2073,7 +2073,7 @@ def run_json_generic_record_encoding(args, work):
             b'import {makeReport} from "./public_generic_record_encode_provider"\n'
             b"struct Hidden { private value: string; init(value: string) { this.value = value } }\n"
             b'fn verify() {\n    const reference = makeReport("visible", 1, 0.0)\n'
-            b"    assertEqual(reference.zeta.value, 1)\n"
+            b"    assert(reference.zeta.value == 1)\n"
             b'    const values: Map<string, Hidden> = {"a": Hidden("private")}\n'
             b"    print(box(values))\n}\nverify()\n",
             b"type argument does not prove the declared constraint"),

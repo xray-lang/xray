@@ -68,7 +68,7 @@ static XrXirCtfeStatus ctfe_index_path_preflight(ScalarRun *run,CtfeOwnedState *
         else {
             XrXirValueStatus received=field?xr_xir_struct_get(&current,(uint32_t)path->steps[i].selector,&admission,&child):
                 xr_xir_array_get(&current,path->steps[i].selector,&admission,&child,&fault);
-            status=received==XR_XIR_VALUE_BOUNDS?ctfe_bounds_fault(state,fault):ctfe_value_status(received);
+            status=received==XR_XIR_VALUE_BOUNDS?ctfe_bounds_fault(fault):ctfe_value_status(received);
         }
         if (status!=XR_XIR_CTFE_OK) { xr_xir_value_drop(&child);break; }
         if (owned)
@@ -98,7 +98,7 @@ static XrXirCtfeStatus ctfe_index_path_step(ScalarRun *run,VmState *vm,CtfeOwned
     else if (projected) {
         status=ctfe_projection_access_admit(&bounded,&cell,path.count);if (status!=XR_XIR_CTFE_OK) goto done;
         XrXirValuePath empty={0};XrXirValueStatus received=xr_xir_cell_authorized_path_read(&cell,&state->authority,&empty,&admission,&root,&fault);
-        status=received==XR_XIR_VALUE_BOUNDS?ctfe_bounds_fault(&bounded,fault):ctfe_value_status(received);
+        status=received==XR_XIR_VALUE_BOUNDS?ctfe_bounds_fault(fault):ctfe_value_status(received);
         if (status != XR_XIR_CTFE_OK)
             goto done;
         held = true;
@@ -150,7 +150,7 @@ static XrXirCtfeStatus ctfe_index_path_step(ScalarRun *run,VmState *vm,CtfeOwned
         } else value_status=projected?xr_xir_cell_authorized_path_read(&cell,&state->authority,&path,&admission,&result,&fault):
             xr_xir_value_path_read(&place,&path,&admission,&result,&fault);
     }
-    status=value_status==XR_XIR_VALUE_BOUNDS?ctfe_bounds_fault(&bounded,fault):ctfe_value_status(value_status);
+    status=value_status==XR_XIR_VALUE_BOUNDS?ctfe_bounds_fault(fault):ctfe_value_status(value_status);
     if (status==XR_XIR_CTFE_OK) {
         if (op->type!=XR_XIR_UNIT) {
             uint32_t offset=run->layout->offsets[run->function->parameter_count+vm->instruction];
@@ -162,7 +162,6 @@ static XrXirCtfeStatus ctfe_index_path_step(ScalarRun *run,VmState *vm,CtfeOwned
 done:
     if (object_loan.cell) xr_xir_cell_loan_release(&object_loan);
     state->type_info=bounded.type_info;
-    state->fault=bounded.fault;
     if (held) xr_xir_value_drop(&root);
     xr_xir_value_drop(&target);xr_xir_value_drop(&result);xr_compile_resources_free((void *)path.steps);return status;
 }

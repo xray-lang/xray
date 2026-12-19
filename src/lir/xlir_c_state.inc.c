@@ -49,27 +49,44 @@ static void c_state_layout(LirC *c) {
         (uint64_t)layout->payload_size, (uint64_t)layout->payload_alignment);
 }
 
+static void c_state_require(LirC *c) {
+    c_text(c, "    xrt_module_status(");
+}
 static void c_state_require_end(LirC *c, uint32_t source) {
     c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
 }
+/* Reports a State member read before its initializer ran. */
+static void c_state_uninitialized(LirC *c, uint32_t source) {
+    c_format(c, "        xrt_fatal_typed(xrt_exec_current(), UINT32_C(%u), UINT32_C(%" PRIu32 "));\n",
+        (unsigned)XR_ERR_MOD_UNINITIALIZED, source);
+}
 
+static void c_state_check_value(LirC *, uint32_t, uint32_t);
 static void c_state_place_borrow(LirC *c, uint32_t value, uint32_t state_ref, uint32_t source) {
+    c_state_check_value(c, state_ref, source);
     c_text(c, "    { XrtManagedStatus status = xrt_module_external_owner("); c_value(c, state_ref);
     c_format(c, ", 0, &xrl_array_binding%" PRIu32 ");\n", value);
-    c_array_require(c, source); c_text(c, "    }\n");
+    c_binding_require(c, source); c_text(c, "    }\n");
     c_format(c, "    v%" PRIu32 " = (XrtPlace){.external=&xrl_array_binding%" PRIu32
         ", .nulls=XRT_PLACE_NONNULL};\n", value, value);
 }
 
 static void c_state_reference_cache(LirC *c, uint32_t value, uint32_t source) {
-    c_format(c, "    xrt_module_require(xrt_module_reference_access(v%" PRIu32
-        ", &xrl_access%" PRIu32 ")", value, value);
+    c_state_require(c);
+    c_format(c, "xrt_module_reference_access(v%" PRIu32 ", &xrl_access%" PRIu32 ")", value, value);
     c_state_require_end(c, source);
 }
 
 static void c_state_check_access(LirC *c, uint32_t reference, uint32_t source) {
     c_format(c, "    if (!xrt_module_reference_ready(xrl_access%" PRIu32 ".reference))\n", reference);
-    c_format(c, "        xrt_module_uninitialized(UINT32_C(%" PRIu32 "));\n", source);
+    c_state_uninitialized(c, source);
+}
+/* Collection, String and slice operations borrow a State member in place. An
+ * initializer can reach a later member through a call, so these report the
+ * same panic as a read. */
+static void c_state_check_value(LirC *c, uint32_t reference, uint32_t source) {
+    c_text(c, "    if (!xrt_module_reference_ready("); c_value(c, reference); c_text(c, "))\n");
+    c_state_uninitialized(c, source);
 }
 
 /* Lazy cache admission preserves the first evaluated reference and read,
@@ -117,7 +134,7 @@ static void c_state_access(LirC *c, const XrLirInstructionView *v, uint32_t sour
             if (home && home->value_home) {
                 c_values_ensure(c,source);
                 c_value_drop_home(c,home->type,"xrl_payload",home->offset);
-                c_text(c,"    xrt_module_require(xrt_module_copy(");
+                c_state_require(c); c_text(c,"xrt_module_copy(");
                 c_value(c,reference);
                 c_format(c,", (unsigned char *)xrl_payload + %zu)",home->offset);
                 c_state_require_end(c,source);
@@ -127,7 +144,7 @@ static void c_state_access(LirC *c, const XrLirInstructionView *v, uint32_t sour
             /* Frame acquisition can call a provider that changes State. Take
              * the checked borrow only after that allocation has completed. */
             if (owned) c_values_ensure(c, source);
-            c_text(c, "    { const void *borrowed = NULL;\n    xrt_module_require(xrt_module_borrow(");
+            c_text(c, "    { const void *borrowed = NULL;\n"); c_state_require(c); c_text(c, "xrt_module_borrow(");
             c_value(c, reference); c_text(c, ", &borrowed)"); c_state_require_end(c, source);
             if (owned) {
                 c_values_replace_begin(c, v->result, source); c_text(c, "borrowed"); c_values_replace_end(c, source);
@@ -135,9 +152,10 @@ static void c_state_access(LirC *c, const XrLirInstructionView *v, uint32_t sour
             c_text(c, "    }\n");
         } else if (c_managed_leaf(shape.payload) || xr_lir_json_map_element(c->request->module,shape.payload)) {
             c_values_ensure(c, source);
-            c_text(c, "    { XrtExternalOwner binding;\n    xrt_module_require(xrt_module_external_owner(");
+            c_text(c, "    { XrtExternalOwner binding;\n"); c_state_require(c); c_text(c, "xrt_module_external_owner(");
             c_value(c, reference); c_text(c, ", 0, &binding)"); c_state_require_end(c, source);
-            c_format(c, "    xrt_module_require(xrt_place_copy_replace((XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NULLABLE},\n",
+            c_state_require(c);
+            c_format(c, "xrt_place_copy_replace((XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NULLABLE},\n",
                 c->homes->values[v->result].first_owner);
             c_text(c, "        (XrtPlace){.external=&binding, .nulls=XRT_PLACE_NONNULL}, NULL)");
             c_state_require_end(c, source); c_text(c, "    }\n");
@@ -147,9 +165,9 @@ static void c_state_access(LirC *c, const XrLirInstructionView *v, uint32_t sour
         }
     } else if ((shape.payload == XR_LIR_MAP_STRING_I64 || shape.payload == XR_LIR_SET_I64) &&
         c->homes->values[v->operands[1]].parameter) {
-        c_collection_binding_stage_copy(c,reference,v->operands[1],source);
+        c_collection_binding_copy(c,reference,v->operands[1],source);
     } else if (c_managed_leaf(shape.payload) || shape.payload == XR_LIR_UNIT || shape.payload >= XR_LIR_TYPE_COUNT) {
-        c_text(c, "    xrt_module_require(xrt_module_replace("); c_value(c, reference); c_text(c, ", ");
+        c_state_require(c); c_text(c, "xrt_module_replace("); c_value(c, reference); c_text(c, ", ");
         if (shape.payload == XR_LIR_UNIT) c_text(c, "NULL");
         else { c_text(c, "&"); c_value(c, v->operands[1]); }
         c_text(c, ")"); c_state_require_end(c, source);
@@ -170,7 +188,7 @@ static void c_state_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
     }
     if (group && v->op == XR_LIR_STATE_READ && xr_lir_channel_endpoint(v->type)) {
         uint32_t ref = v->operands[0];
-        c_format(c,"    { XrtExternalOwner binding; XrtModuleStatus status = XRT_MANAGED_ARGUMENT;\n"
+        c_format(c,"    { XrtExternalOwner binding; XrtModuleStatus status = XRT_MANAGED_UNINITIALIZED;\n"
             "      if (xrt_module_reference_ready(xrl_access%u.reference))\n"
             "          status = xrt_module_external_owner(v%u, 0, &binding);\n",ref,ref);
         c_format(c,"      if (status == XRT_MANAGED_OK) status = xrt_place_copy_replace("
@@ -184,8 +202,8 @@ static void c_state_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         XrLirType type = c_value_type(c, v->operands[1]);
         uint32_t count = c->constructed_types[type - XR_LIR_TYPE_COUNT].shape.count;
         bool pair = xr_lir_state_channel_pair(c->request->module, type);
-        c_text(c, pair ? "    xrt_module_require(xrt_module_initialize_channel_pair(" :
-            "    xrt_module_require(xrt_module_initialize_scalar_group(");
+        c_state_require(c);
+        c_text(c, pair ? "xrt_module_initialize_channel_pair(" : "xrt_module_initialize_scalar_group(");
         c_value(c, v->operands[0]);
         c_format(c, ", UINT32_C(%" PRIu64 ")", v->bits);
         if (!pair) c_format(c, ", UINT32_C(%" PRIu32 ")", count);
@@ -204,7 +222,7 @@ static void c_state_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
     if (v->op == XR_LIR_STATE_REFERENCE) {
         if (c_state_stable_reference(c, v->result))
             c_format(c, "    if (xrl_access%" PRIu32 ".reference == NULL)\n", v->result);
-        c_text(c, "    xrt_module_require(xrt_module_access(");
+        c_state_require(c); c_text(c, "xrt_module_access(");
         c_value(c, v->operands[0]);
         c_format(c, ", UINT32_C(%" PRIu64 "), &xrl_access%" PRIu32 ")", v->bits, v->result);
         c_state_require_end(c, source);
@@ -222,7 +240,7 @@ static void c_state_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
     }
     if (v->op == XR_LIR_STATE_CONSTRUCT || v->op == XR_LIR_STATE_REFERENCE)
         c_format(c, "    v%" PRIu32 " = NULL;\n", v->result);
-    c_format(c, "    xrt_module_require(%s(", operation);
+    c_state_require(c); c_format(c, "%s(", operation);
     c_value(c, v->operands[0]);
     if (v->op != XR_LIR_STATE_PUBLISH) c_format(c, ", UINT32_C(%" PRIu64 ")", v->bits);
     if (v->op == XR_LIR_STATE_CONSTRUCT || v->op == XR_LIR_STATE_INITIALIZE) {
@@ -243,13 +261,16 @@ static void c_state_root(LirC *c, XrLirType result) {
     c_text(c, "static void xrl_invoke(void *context, XrtModuleState *state) {\n");
     c_root_unpin(c);
     if (result == XR_LIR_UNIT) c_text(c, "    (void)context;\n    ");
-    else c_format(c, "    *(%s *)context = ", type);
-    c_function_name(c, c->request->entry.id); c_text(c, "(state);\n}\n\n");
+    else c_format(c, "    %s xrl_result = ", type);
+    c_function_name(c, c->request->entry.id); c_text(c, "(state);\n");
+    if (result != XR_LIR_UNIT)
+        c_format(c, "    if (xrt_exec_current()->status == XRT_STATUS_OK) *(%s *)context = xrl_result;\n", type);
+    c_text(c, "}\n\n");
     c_format(c, "%s xray_lir_entry(void) {\n", type);
     if (result != XR_LIR_UNIT) c_format(c, "    %s result = {0};\n", type);
-    c_format(c, "    %s(&xrt_standalone_source_map, xrl_invoke, %s, &xrl_state_spec, %s);\n",
-        c->host_text_result ? "xrt_run_standalone_state_receiving_temp" : "xrt_run_standalone_state",
-        result == XR_LIR_UNIT ? "NULL" : "&result", c_execution_flags(c));
+    c_format(c, "    %s(&xrt_standalone_source_map, xrl_invoke, %s, &xrl_state_spec, %s, %s);\n",
+        "xrt_run_standalone_state",
+        result == XR_LIR_UNIT ? "NULL" : "&result", c_execution_flags(c), c_task_runtime(c));
     if (result != XR_LIR_UNIT) c_text(c, "    return result;\n");
     c_text(c, "}\n\n");
 }

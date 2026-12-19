@@ -1,0 +1,13 @@
+// death: E0430
+struct Buf {
+    data: [i64; 4]
+}
+
+fn show_direct_write(i: i64) {
+    var buf = Buf{data: [1, 2, 3, 4]}
+    buf.data[i] = 9
+    print(buf.data[0])
+}
+
+
+show_direct_write(4)

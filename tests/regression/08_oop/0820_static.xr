@@ -18,18 +18,18 @@ class Counter {
 
 @test
 fn test_static_field() {
-    assertEqual(Counter.count, 0)
+    expectEqual(Counter.count, 0)
     Counter.count = 5
-    assertEqual(Counter.count, 5)
+    expectEqual(Counter.count, 5)
 }
 
 @test
 fn test_static_method() {
     Counter.count = 0
     Counter.increment()
-    assertEqual(Counter.getCount(), 1)
+    expectEqual(Counter.getCount(), 1)
     Counter.increment()
-    assertEqual(Counter.getCount(), 2)
+    expectEqual(Counter.getCount(), 2)
 }
 
 // ===== 静态常量 =====
@@ -41,8 +41,8 @@ class MathConstants {
 
 @test
 fn test_static_constants() {
-    assertEqual(MathConstants.PI > 3.14, true)
-    assertEqual(MathConstants.E > 2.71, true)
+    expectEqual(MathConstants.PI > 3.14, true)
+    expectEqual(MathConstants.E > 2.71, true)
 }
 
 // ===== 工厂模式 =====
@@ -69,8 +69,8 @@ class Point {
 @test
 fn test_factory_method() {
     var p = Point.origin()
-    assertEqual(p.x, 0)
-    assertEqual(p.y, 0)
+    expectEqual(p.x, 0)
+    expectEqual(p.y, 0)
 }
 
 // ===== 混合静态和实例 =====
@@ -97,9 +97,9 @@ fn test_mixed_static_instance() {
     var a = Item("Apple")
     var b = Item("Banana")
     
-    assertEqual(a.id, 1)
-    assertEqual(b.id, 2)
-    assertEqual(Item.nextId, 3)
+    expectEqual(a.id, 1)
+    expectEqual(b.id, 2)
+    expectEqual(Item.nextId, 3)
 }
 
 // ===== 静态方法调用静态方法 =====
@@ -116,7 +116,7 @@ class Calculator {
 
 @test
 fn test_static_call_static() {
-    assertEqual(Calculator.add(2, 3), 5)
-    assertEqual(Calculator.addThree(1, 2, 3), 6)
+    expectEqual(Calculator.add(2, 3), 5)
+    expectEqual(Calculator.addThree(1, 2, 3), 6)
 }
 

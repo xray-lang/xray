@@ -26,7 +26,7 @@ XR_FUNC const XrXirFunction *xr_lir_checked_sleep_wrapper(const XrXirModule *m, 
     bool wait=false;
     for (uint32_t b=0;b<fn->block_count;++b) {
         const XrXirBlock block=fn->blocks[b];
-        if (block.frontier || block.panic) return NULL;
+        if (block.frontier) return NULL;
         for (uint32_t n=0;n<block.count;++n) {
             const XrXirInstruction *op=&fn->instructions[block.first+n];
             if ((op->op==XR_XIR_CONST_INT && op->type==XR_XIR_I64) || lower_sleep_compare(op->op) || op->op==XR_XIR_RETURN) continue;

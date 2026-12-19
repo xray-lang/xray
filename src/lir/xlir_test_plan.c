@@ -29,7 +29,7 @@ XR_FUNC XrLirStatus xr_lir_test_plan_role_at(const XrLirTestPlan *plan, uint32_t
     if (!plan || ordinal >= plan->role_count || !output) return XR_LIR_INVALID_ARGUMENT;
     const XrLirTestBinding *role = &plan->roles[ordinal];
     XrLirTestPlanRole view = {.role = role->role, .name = role->name, .name_length = role->name_length,
-        .timeout_milliseconds = role->timeout_milliseconds, .synchronous = role->synchronous};
+        .timeout_milliseconds = role->timeout_milliseconds, .panic_code = role->panic_code, .synchronous = role->synchronous};
     if (role->function != UINT32_MAX && role->role != XR_XIR_TEST_ROLE_SKIP) {
         XrLirStatus status = xr_lir_function_at(plan->lowered.module, role->function, &view.function);
         if (status != XR_LIR_OK) return status;
@@ -54,7 +54,7 @@ XR_FUNC const char *xr_lir_test_plan_select_deadline(const XrLirTestPlan *plan, 
     if (!milliseconds || milliseconds > INT32_MAX || !output || !actions || !count || !initializer.module ||
         count > xr_lir_function_count(initializer.module) ||
         xr_lir_test_plan_role_at(plan, ordinal, &role) != XR_LIR_OK || role.role != XR_XIR_TEST_ROLE_TEST ||
-        !role.synchronous || !role.function.id)
+        (!role.synchronous && !plan->roles[ordinal].automatic_deadline) || !role.function.id)
         return "deadline requires an exact synchronous test role";
     if (plan->roles[ordinal].automatic_deadline && milliseconds != role.timeout_milliseconds)
         return "deadline budget differs from the Checked test declaration";
@@ -65,7 +65,17 @@ XR_FUNC const char *xr_lir_test_plan_select_deadline(const XrLirTestPlan *plan, 
         action = i + 1;
     }
     if (!action) return "deadline action is not selected";
-    *output = (XrLirTestDeadline){.action=action, .function=role.function.id, .milliseconds=milliseconds};
+    /* The session schedules the error boundary. Its guarded callee owns
+     * the checks and cleanup, so compile the deadline into that body. */
+    const XrLirFunctionData *boundary = &initializer.module->functions[role.function.id - 1];
+    if (!boundary->test_error_boundary || !boundary->entry || boundary->entry > boundary->block_count)
+        return "deadline requires a test error boundary";
+    const XrLirBlockData *entry = &boundary->blocks[boundary->entry - 1];
+    if (entry->instruction_count != 1 || entry->instructions[0].view.op != XR_LIR_INVOKE)
+        return "deadline requires a direct test action";
+    uint32_t body = entry->instructions[0].view.callee;
+    if (!body || body > initializer.module->function_count) return "deadline requires a valid test action";
+    *output = (XrLirTestDeadline){.action=action, .function=body, .milliseconds=milliseconds};
     return NULL;
 }
 
@@ -91,31 +101,114 @@ XR_FUNC const char *xr_lir_test_plan_select_deadlines(const XrLirTestPlan *plan,
     return NULL;
 }
 
+/* A comparison may finish by constructing TestFailure. Only an acyclic
+ * leaf that cannot call, suspend or perform I/O is safe between probes. */
+static bool deadline_expectation(const XrLirModule *m, const XrLirFunctionData *body,
+    const XrLirInstructionView *invoke) {
+    const XrLirFunctionData *leaf = &m->functions[invoke->callee - 1];
+    if (invoke->op != XR_LIR_INVOKE || !body->test_deadline_guarded || leaf->may_cancel ||
+        leaf->error != body->error || leaf->result != XR_LIR_UNIT || leaf->cleanup_owner ||
+        leaf->has_cleanups || leaf->test_deadline_guarded || leaf->test_error_boundary) return false;
+    bool failure = false;
+    for (uint32_t b = 0; b < leaf->block_count; ++b) {
+        const XrLirBlockData *block = &leaf->blocks[b];
+        bool repeat;
+        if (xr_lir_block_may_repeat(m, (XrLirBlock){m, invoke->callee, b + 1}, &repeat) != XR_LIR_OK ||
+            repeat) return false;
+        for (uint32_t i = 0; i < block->instruction_count; ++i) {
+            const XrLirInstructionView *op = &block->instructions[i].view;
+            switch (op->op) {
+            case XR_LIR_STRING_RETAIN: case XR_LIR_STRING_DROP: case XR_LIR_ICMP: case XR_LIR_FCMP:
+            case XR_LIR_CONDBR: case XR_LIR_BR: case XR_LIR_RET: case XR_LIR_RETURN_ERROR: break;
+            case XR_LIR_SUM_NEW:
+                if (op->type != body->error) return false;
+                failure = true;
+                break;
+            default: return false;
+            }
+        }
+    }
+    return failure;
+}
+
+/* Only a terminal timer in a forward-only scalar wrapper can consume the
+ * root's budget. Its caller must poll before resuming the guest body. */
+static bool deadline_timer(const XrLirModule *m, const XrLirFunctionData *body,
+    const XrLirBlockData *caller, uint32_t position) {
+    const XrLirInstructionView *call = &caller->instructions[position].view;
+    const XrLirFunctionData *leaf = &m->functions[call->callee - 1];
+    if (call->op != XR_LIR_CALL || !body->test_deadline_guarded || !body->may_suspend ||
+        !leaf->may_suspend || leaf->error || leaf->result != XR_LIR_UNIT || leaf->cleanup_owner ||
+        leaf->has_cleanups || leaf->test_deadline_guarded || leaf->test_error_boundary ||
+        leaf->parameter_count != 1 || leaf->parameter_types[0] != XR_LIR_I64) return false;
+    const XrLirBlockData *resume = caller;
+    uint32_t next = position + 1;
+    if (next + 2 == caller->instruction_count && caller->instructions[next].view.op == XR_LIR_FAIL_STATUS &&
+        caller->instructions[next + 1].view.op == XR_LIR_FAIL_BR) {
+        resume = &body->blocks[caller->instructions[next + 1].view.edges[0].target - 1];
+        next = 0;
+    }
+    if (next >= resume->instruction_count) return false;
+    const XrLirInstructionView *poll = &resume->instructions[next].view;
+    if (poll->op != XR_LIR_TASK_BEGIN_CANCEL_UNWIND || !xr_lir_test_deadline_guard(poll->op, poll->bits)) return false;
+    bool timer = false;
+    for (uint32_t b = 0; b < leaf->block_count; ++b) {
+        const XrLirBlockData *block = &leaf->blocks[b];
+        bool repeat;
+        if (xr_lir_block_may_repeat(m, (XrLirBlock){m, call->callee, b + 1}, &repeat) != XR_LIR_OK ||
+            repeat) return false;
+        for (uint32_t i = 0; i < block->instruction_count; ++i) {
+            const XrLirInstructionView *op = &block->instructions[i].view;
+            switch (op->op) {
+            case XR_LIR_CONST: case XR_LIR_ICMP: case XR_LIR_BR: case XR_LIR_CONDBR:
+            case XR_LIR_FAIL_STATUS: case XR_LIR_FAIL_BR: case XR_LIR_FAIL_RETURN: case XR_LIR_RET: break;
+            case XR_LIR_SLEEP:
+                if (op->operand_count != 1) return false;
+                timer = true;
+                break;
+            default: return false;
+            }
+        }
+    }
+    return timer;
+}
+
 /* A deadline projection may replace only a verified cleanup guard in an
  * action that cannot also be called, bound or started by guest code. */
 XR_FUNC bool xr_lir_test_deadline_root_guarded(const XrLirModule *input, uint32_t deadline) {
     if (!input || !deadline || deadline > input->function_count) return false;
-    bool guarded = false;
+    bool guarded = false, invoked = false;
     for (uint32_t f = 0; f < input->function_count; ++f) {
         const XrLirFunctionData *function = &input->functions[f];
         bool body = f + 1 == deadline, cleanup = function->cleanup_owner == deadline;
         for (uint32_t b = 0; b < function->block_count; ++b) {
             const XrLirBlockData *block = &function->blocks[b];
+            if (body && function->may_suspend) {
+                bool repeat;
+                if (xr_lir_block_may_repeat(input, (XrLirBlock){input, deadline, b + 1}, &repeat) != XR_LIR_OK ||
+                    repeat) return false;
+            }
             for (uint32_t n = 0; n < block->instruction_count; ++n) {
                 const XrLirInstructionView *v = &block->instructions[n].view;
-                if (v->callee == deadline) return false;
+                if (v->callee == deadline) {
+                    if (invoked || !function->test_error_boundary || v->op != XR_LIR_INVOKE) return false;
+                    invoked = true;
+                }
                 if (!body && !cleanup) continue;
+                if (xr_lir_internal_suspend_point(v->op)) return false;
                 if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO ||
                     v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT) return false;
                 if (v->callee) {
                     if (v->callee > input->function_count) return false;
                     const XrLirFunctionData *callee = &input->functions[v->callee - 1];
-                    if (callee->kind != XR_LIR_FUNCTION_EXTERNAL && callee->cleanup_owner != deadline) return false;
+                    if (callee->kind != XR_LIR_FUNCTION_EXTERNAL && callee->cleanup_owner != deadline &&
+                        !(body && (deadline_expectation(input, function, v) ||
+                            deadline_timer(input, function, block, n)))) return false;
                 }
                 guarded |= body && v->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND &&
                     (!function->test_deadline_guarded || xr_lir_test_deadline_guard(v->op, v->bits));
             }
         }
     }
-    return guarded;
+    return invoked && guarded;
 }

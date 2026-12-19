@@ -23,10 +23,10 @@ fn test_threshold_boundary_exact_63() {
     var b = "b".repeat(32)
     var result = a + b
     
-    assertEqual(len(result), 63)
-    assertEqual(result, a + b)
-    assertEqual(result.slice(0, 31), a)
-    assertEqual(result.slice(31, 63), b)
+    expectEqual(len(result), 63)
+    expectEqual(result, a + b)
+    expectEqual(result.slice(0, 31), a)
+    expectEqual(result.slice(31, 63), b)
 }
 
 @test
@@ -38,10 +38,10 @@ fn test_threshold_boundary_exact_64() {
     var b = "b".repeat(32)
     var result = a + b
     
-    assertEqual(len(result), 64)
-    assertEqual(result, a + b)
-    assertEqual(result.slice(0, 32), a)
-    assertEqual(result.slice(32, 64), b)
+    expectEqual(len(result), 64)
+    expectEqual(result, a + b)
+    expectEqual(result.slice(0, 32), a)
+    expectEqual(result.slice(32, 64), b)
 }
 
 @test
@@ -53,10 +53,10 @@ fn test_threshold_boundary_exact_65() {
     var b = "b".repeat(32)
     var result = a + b
     
-    assertEqual(len(result), 65)
-    assertEqual(result, a + b)
-    assertEqual(result.slice(0, 33), a)
-    assertEqual(result.slice(33, 65), b)
+    expectEqual(len(result), 65)
+    expectEqual(result, a + b)
+    expectEqual(result.slice(0, 33), a)
+    expectEqual(result.slice(33, 65), b)
 }
 
 // ===== 属性测试：阈值分支正确性 =====
@@ -93,17 +93,17 @@ fn test_property_threshold_branch_below() {
         var result = a + b
         
         // 验证总长度 < 64
-        assertEqual(len_a + len_b < 64, true)
+        expectEqual(len_a + len_b < 64, true)
         
         // 验证结果长度
-        assertEqual(len(result), len_a + len_b)
+        expectEqual(len(result), len_a + len_b)
         
         // 验证内容正确性
         if (len_a > 0) {
-            assertEqual(result.slice(0, len_a), a)
+            expectEqual(result.slice(0, len_a), a)
         }
         if (len_b > 0) {
-            assertEqual(result.slice(len_a, len_a + len_b), b)
+            expectEqual(result.slice(len_a, len_a + len_b), b)
         }
     }
 }
@@ -139,17 +139,17 @@ fn test_property_threshold_branch_at_and_above() {
         var result = a + b
         
         // 验证总长度 >= 64
-        assertEqual(len_a + len_b >= 64, true)
+        expectEqual(len_a + len_b >= 64, true)
         
         // 验证结果长度
-        assertEqual(len(result), len_a + len_b)
+        expectEqual(len(result), len_a + len_b)
         
         // 验证内容正确性
         if (len_a > 0) {
-            assertEqual(result.slice(0, len_a), a)
+            expectEqual(result.slice(0, len_a), a)
         }
         if (len_b > 0) {
-            assertEqual(result.slice(len_a, len_a + len_b), b)
+            expectEqual(result.slice(len_a, len_a + len_b), b)
         }
     }
 }
@@ -175,14 +175,14 @@ fn test_threshold_continuity() {
             var result = a + b
             
             // 验证结果长度
-            assertEqual(len(result), total_len)
+            expectEqual(len(result), total_len)
             
             // 验证内容
             if (len_a > 0) {
-                assertEqual(result.slice(0, len_a), a)
+                expectEqual(result.slice(0, len_a), a)
             }
             if (len_b > 0) {
-                assertEqual(result.slice(len_a, total_len), b)
+                expectEqual(result.slice(len_a, total_len), b)
             }
         }
     }
@@ -206,9 +206,9 @@ fn test_threshold_with_varied_content_below() {
             var result = a + b
             
             // 这些组合都 < 64
-            assertEqual(len(a) + len(b) < 64, true)
-            assertEqual(len(result), len(a) + len(b))
-            assertEqual(result, a + b)
+            expectEqual(len(a) + len(b) < 64, true)
+            expectEqual(len(result), len(a) + len(b))
+            expectEqual(result, a + b)
         }
     }
 }
@@ -228,10 +228,10 @@ fn test_threshold_with_varied_content_above() {
         var result = a + b
         
         // 这些组合都 >= 64
-        assertEqual(len(a) + len(b) >= 64, true)
-        assertEqual(len(result), len(a) + len(b))
-        assertEqual(result.startsWith(a), true)
-        assertEqual(result.endsWith(b), true)
+        expectEqual(len(a) + len(b) >= 64, true)
+        expectEqual(len(result), len(a) + len(b))
+        expectEqual(result.startsWith(a), true)
+        expectEqual(result.endsWith(b), true)
     }
 }
 
@@ -271,7 +271,7 @@ fn test_concurrent_threshold_boundary() {
     
     for (var i = 0; i < len(results); i++) {
         var expected_len = test_cases[i][0] + test_cases[i][1]
-        assertEqual(results[i], expected_len)
+        expectEqual(results[i], expected_len)
     }
 }
 
@@ -284,8 +284,8 @@ fn test_threshold_empty_strings() {
     // 空字符串拼接（总长度 = 0，< 64）
     
     var result = "" + ""
-    assertEqual(len(result), 0)
-    assertEqual(result, "")
+    expectEqual(len(result), 0)
+    expectEqual(result, "")
 }
 
 @test
@@ -296,13 +296,13 @@ fn test_threshold_one_empty() {
     
     // 短字符串 + 空
     var short_a = "hello"
-    assertEqual(short_a + "", short_a)
-    assertEqual("" + short_a, short_a)
+    expectEqual(short_a + "", short_a)
+    expectEqual("" + short_a, short_a)
     
     // 长字符串 + 空
     var long_a = "x".repeat(100)
-    assertEqual(long_a + "", long_a)
-    assertEqual("" + long_a, long_a)
+    expectEqual(long_a + "", long_a)
+    expectEqual("" + long_a, long_a)
 }
 
 @test
@@ -312,12 +312,12 @@ fn test_threshold_single_char() {
     // 单字符拼接
     
     // 两个单字符（总长度 = 2，< 64）
-    assertEqual("a" + "b", "ab")
+    expectEqual("a" + "b", "ab")
     
     // 单字符 + 长字符串（总长度 >= 64）
     var long_str = "x".repeat(63)
     var result = "a" + long_str
-    assertEqual(len(result), 64)
-    assertEqual(result.runes().nth(0), 'a')
-    assertEqual(result.slice(1, 64), long_str)
+    expectEqual(len(result), 64)
+    expectEqual(result.runes().nth(0), 'a')
+    expectEqual(result.slice(1, 64), long_str)
 }

@@ -6,10 +6,10 @@ final class Holder {
 }
 
 fn probe() {
-    assertEqual(Flag.On, Flag.On)
-    assertEqual(Flag.Off, Flag.Off)
+    assert(Flag.On == Flag.On)
+    assert(Flag.Off == Flag.Off)
     const holder = Holder()
-    assertEqual(holder.flag, Flag.On)
+    assert(holder.flag == Flag.On)
     print("ok")
 }
 

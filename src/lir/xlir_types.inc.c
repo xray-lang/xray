@@ -420,7 +420,7 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
             return true;
         }
     }
-    if (shape.element == XR_LIR_STRING || shape.element == XR_LIR_PANIC_INFO ||
+    if (shape.element == XR_LIR_STRING || xr_lir_failure_snapshot(shape.element) ||
         shape.element == XR_LIR_MAP_STRING_I64 || shape.element == XR_LIR_MAP_STRING_STRING ||
         shape.element == XR_LIR_MAP_STRING_BOOL || shape.element == XR_LIR_MAP_STRING_F64 ||
         lir_nullable_array_shape(shape) || xr_lir_boxed_type(m, shape.element)) {
@@ -567,16 +567,18 @@ static bool lir_sum_names_valid(const XrLirModule *m, XrLirTypeView shape, const
     bool nominal = identity && identity->name;
     if (nominal && identity->module && lir_record_declaration_equal(identity, &lir_task_result_identity)) {
         if (identity->flags != LIR_SUM_TASK_RESULT || identity->native_id || identity->exported ||
-            identity->argument_count != 2 || !identity->arguments || shape.count != 4) return false;
+            identity->argument_count != 2 || !identity->arguments || shape.count != XR_XIR_TASK_RESULT_COUNT) return false;
         XrLirRecordArgument success = identity->arguments[0];
         XrLirRecordArgument error = identity->arguments[1];
         bool unit = success.type == XR_LIR_UNIT;
         uint32_t first = !unit;
+        XrLirRecordIdentity declared = {0};
         return !error.array_element && error.type < XR_LIR_TYPE_COUNT + earlier &&
-            xr_lir_fieldless_error(m, error.type, NULL) && variants[XR_XIR_TASK_RESULT_SUCCESS].field_count == first &&
+            (error.type == XR_LIR_UNIT || error.type == XR_LIR_ERASED_ERROR || xr_lir_error_union(m, error.type) ||
+                (xr_lir_error_sum_identity(m, error.type, &declared) && !declared.flags && !declared.argument_count)) &&
+            variants[XR_XIR_TASK_RESULT_SUCCESS].field_count == first &&
             (unit ? !success.array_element : fields[0].type == success.type && fields[0].array_element == success.array_element) &&
             variants[XR_XIR_TASK_RESULT_ERROR].field_count == 1 && fields[first].type == XR_LIR_ERASED_ERROR &&
-            variants[XR_XIR_TASK_RESULT_PANIC].field_count == 1 && fields[first + 1].type == XR_LIR_PANIC_INFO &&
             variants[XR_XIR_TASK_RESULT_CANCELLED].field_count == 0;
     }
     if (identity && identity->flags == LIR_SUM_JSON_SCALAR)
@@ -918,20 +920,25 @@ XR_FUNC XrLirStatus xr_lir_sum_type(XrLirModule *m, const XrLirRecordField *fiel
 }
 XR_FUNC XrLirStatus xr_lir_internal_task_result_type(XrLirModule *m, XrLirType error,
     const XrLirRecordField *fields, uint32_t field_count, const XrLirSumVariant *variants, XrLirType *output) {
-    if (!fields || field_count < 2 || !variants) return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
+    if (!fields || !variants || field_count != 1u + !!variants[XR_XIR_TASK_RESULT_SUCCESS].field_count) return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
     XrLirRecordArgument arguments[2] = {{XR_LIR_UNIT, 0}, {error, 0}};
     if (variants[XR_XIR_TASK_RESULT_SUCCESS].field_count)
         arguments[0] = (XrLirRecordArgument){fields[0].type, fields[0].array_element};
     XrLirRecordIdentity identity = lir_task_result_identity;
     identity.arguments = arguments;
     identity.argument_count = 2;
-    return lir_sum_type(m, &identity, fields, field_count, variants, 4, output);
+    return lir_sum_type(m, &identity, fields, field_count, variants, XR_XIR_TASK_RESULT_COUNT, output);
 }
 
-XR_FUNC XrLirType xr_lir_internal_task_result_error(const XrLirModule *m, XrLirType type) {
+XR_FUNC bool xr_lir_internal_task_result(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
     return row && row->shape.kind == XR_LIR_TYPE_SUM && row->record.flags == LIR_SUM_TASK_RESULT &&
-        row->record.argument_count == 2 && row->record.arguments ? row->record.arguments[1].type : XR_LIR_TYPE_INVALID;
+        row->record.argument_count == 2 && row->record.arguments;
+}
+XR_FUNC XrLirType xr_lir_internal_task_result_error(const XrLirModule *m, XrLirType type) {
+    if (!xr_lir_internal_task_result(m, type)) return XR_LIR_TYPE_INVALID;
+    XrLirType error = xr_lir_internal_constructed_data(m, type)->record.arguments[1].type;
+    return error == XR_LIR_UNIT ? XR_LIR_TYPE_INVALID : error;
 }
 XR_FUNC XrLirStatus xr_lir_error_sum_type(XrLirModule *m, const XrLirRecordIdentity *identity,
     const XrLirRecordField *fields, uint32_t field_count, const XrLirSumVariant *variants,
@@ -1480,7 +1487,7 @@ XR_FUNC XrLirStatus xr_lir_type_layout(const XrLirModule *m, XrLirType type,
             layout.size = 4; layout.alignment = 4; break;
         case XR_LIR_I64: case XR_LIR_U64: case XR_LIR_F64: case XR_LIR_RUNE: case XR_LIR_PTR:
             layout.size = 8; layout.alignment = 8; break;
-        case XR_LIR_PANIC_INFO: case XR_LIR_ERASED_ERROR:
+        case XR_LIR_ERASED_ERROR:
         case XR_LIR_SENDER_STRING: case XR_LIR_RECEIVER_STRING:
         case XR_LIR_SENDER_ARRAY_U8: case XR_LIR_RECEIVER_ARRAY_U8:
         case XR_LIR_ATOMIC_F64: case XR_LIR_ATOMIC_BOOL: case XR_LIR_ATOMIC_I64:
@@ -1550,6 +1557,7 @@ XR_FUNC XrLirStatus xr_lir_copy_types(XrLirModule *target, const XrLirModule *so
             source->types[n].shape.kind==XR_LIR_TYPE_SUM ? source->types[n].variants : NULL, &imported);
         if (status != XR_LIR_OK) return status;
         XR_DCHECK(imported == XR_LIR_TYPE_COUNT + n, "a fresh receiving pool preserves canonical order");
+        target->types[n].error_sendable = source->types[n].error_sendable;
         target->types[n].inline_array_ordinal = source->types[n].inline_array_ordinal;
     }
     target->inline_array_count = source->inline_array_count;

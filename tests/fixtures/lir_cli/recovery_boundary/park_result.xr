@@ -1,0 +1,21 @@
+fn child(n: i64) -> i64 {
+    Task.yieldNow()
+    return n + 2
+}
+
+fn work(n: i64) {
+    defer {
+        var a = go child(n)
+        print(a.awaitResult().ordinal)
+        print(a.awaitResult().ordinal)
+    }
+    print(10 / n)
+}
+
+fn run(n: i64) {
+    work(n)
+}
+
+run(2)
+const job = go run(2)
+await job

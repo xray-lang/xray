@@ -10,6 +10,7 @@
  *   Real stack growth always relocates. Preparation failures publish nothing;
  *   a failure after invocation still transfers the already owned outcome.
  */
+#include "vm_death.h"
 #include "register_vm_programs.h"
 #include "base/xmalloc.h"
 
@@ -244,16 +245,9 @@ static void panic_after_growth(void) {
         XrRbcExecution *execution = NULL;
         XR_CHECK(xr_rbc_module_prepare(&module, 0, &argument, 1, owner, &execution) == XR_RBC_OK,
             "prepared growing execution");
-        XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
-        XR_CHECK(outcome, "owned outcome after transfer");
+        XR_CHECK(ids[10] == 1 && xrt_locations_get(owner, ids[10])->line == 19, "deepest instruction site");
+        VM_FATAL(xr_rbc_execution_run(execution), kind ? VM_REM_ZERO : VM_DIV_ZERO);
         xr_rbc_execution_free(&execution);
-        XrtArithmeticPanic facts;
-        const XrtLocationOwner *borrowed = NULL;
-        XR_CHECK(xr_rbc_outcome_arithmetic_panic(outcome, &facts, &borrowed), "owned panic");
-        XR_CHECK(facts.code == (kind ? 421u : 420u) && facts.source_id == 1,
-            "actual deepest instruction site");
-        XR_CHECK(xrt_locations_get(borrowed, facts.source_id)->line == 19, "retained source");
-        xr_rbc_outcome_free(&outcome);
     }
     xrt_locations_release(owner);
 }
@@ -332,24 +326,21 @@ static void cell_growth(bool panic) {
     if (prepare_fails) {
         XR_CHECK(status == XR_RBC_OUT_OF_MEMORY && !execution && fault == NO_FAILURE,
             "real initial cell allocation failed atomically");
+    } else if (panic && !growth_fails) {
+        XR_CHECK(status == XR_RBC_OK && execution, "cell execution is ready");
+        XR_CHECK(xrt_locations_get(owner, 1)->line == 19, "cell panic source");
+        VM_FATAL(xr_rbc_execution_run(execution), VM_DIV_ZERO);
+        xr_rbc_execution_free(&execution);
     } else {
         XR_CHECK(status == XR_RBC_OK && execution, "cell execution is ready");
         XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
         XR_CHECK(outcome && !xr_rbc_execution_run(execution), "one owned cell outcome");
-        XR_CHECK(xr_rbc_outcome_status(outcome) == (growth_fails ? XR_RBC_OUT_OF_MEMORY :
-            panic ? XR_RBC_TYPED_PANIC : XR_RBC_OK), "cell outcome classification");
+        XR_CHECK(xr_rbc_outcome_status(outcome) == (growth_fails ? XR_RBC_OUT_OF_MEMORY : XR_RBC_OK), "cell outcome classification");
         xr_rbc_execution_free(&execution);
         if (!panic && !growth_fails)
             XR_CHECK(xr_rbc_outcome_bits(outcome, &bits) && bits == 136,
                 "ancestor cell survives every relocated recursive bank");
         else XR_CHECK(!xr_rbc_outcome_bits(outcome, &bits) && bits == 999, "failure preserves bits");
-        if (panic && !growth_fails) {
-            XrtArithmeticPanic facts;
-            const XrtLocationOwner *borrowed = NULL;
-            XR_CHECK(xr_rbc_outcome_arithmetic_panic(outcome, &facts, &borrowed), "owned cell panic");
-            XR_CHECK(facts.code == 420 && xrt_locations_get(borrowed, facts.source_id)->line == 19,
-                "panic locations survive cell stack retirement");
-        }
         xr_rbc_outcome_free(&outcome);
     }
     xrt_locations_release(owner);
@@ -412,13 +403,16 @@ static void spill_growth(bool panic) {
     XrRbcStatus status=xr_rbc_module_prepare(&module,0,NULL,0,owner,&execution);
     if(expected_fault==SPILL_STATE_FAILURE || expected_fault==SPILL_INITIAL_FAILURE)
         XR_CHECK(status==XR_RBC_OUT_OF_MEMORY&&!execution&&fault==NO_FAILURE,"spill prepare first OOM preserved");
-    else {
+    else if (panic && expected_fault != SPILL_GROWTH_FAILURE) {
+        XR_CHECK(status==XR_RBC_OK && execution && fault==NO_FAILURE, "spill caller prepared");
+        VM_FATAL(xr_rbc_execution_run(execution), VM_DIV_ZERO);
+        xr_rbc_execution_free(&execution);
+    } else {
         if(status!=XR_RBC_OK)fprintf(stderr,"spill prepare fault=%u panic=%u status=%u\n",
             expected_fault,(unsigned)panic,(unsigned)status);
         XR_CHECK(status==XR_RBC_OK&&execution,"spill caller prepared");
         XrRbcOutcome *outcome=xr_rbc_execution_run(execution);uint64_t bits=99;
-        XrRbcStatus expected=expected_fault==SPILL_GROWTH_FAILURE?XR_RBC_OUT_OF_MEMORY:
-            panic?XR_RBC_TYPED_PANIC:XR_RBC_OK;
+        XrRbcStatus expected=expected_fault==SPILL_GROWTH_FAILURE?XR_RBC_OUT_OF_MEMORY:XR_RBC_OK;
         XR_CHECK(outcome&&xr_rbc_outcome_status(outcome)==expected&&fault==NO_FAILURE,"spill result first cause");
         XR_CHECK(xr_rbc_outcome_bits(outcome,&bits)==(expected==XR_RBC_OK),"spill result status gates bits");
         XR_CHECK(bits==(expected==XR_RBC_OK?86u:99u),"caller scalar spill and cell survive moving storage");
@@ -621,7 +615,61 @@ static void ready_await_allocations(void) {
     xrt_locations_release(locations);
 }
 
-int main(void) {
+/* A state read can legitimately have no result register. An environment
+ * field supplying an actual scalar argument must always produce bits. */
+static void parallel_capture_fields(void) {
+    XrtBillingOwner *billing = NULL;
+    XR_CHECK(xrt_billing_owner_new(NULL, SIZE_MAX, &billing) == XRT_MANAGED_OK, "capture billing");
+    XrtBillingStats before = xrt_billing_owner_stats(billing);
+    XrtRuntimeTypeSpec spec = {.fixed_size=sizeof(XrtManagedHeader)+8, .alignment=8, .capacity_offset=SIZE_MAX};
+    XrtRuntimeTypePlan *plan = NULL;
+    XrtManagedOps *ops = NULL;
+    XrtManagedPending pending = {0};
+    XrtManagedHeader *owner = NULL;
+    XR_CHECK(xrt_runtime_type_plan_new(billing, &spec, &plan) == XRT_MANAGED_OK, "capture type");
+    XR_CHECK(xrt_managed_ops_bind(billing, plan, &ops) == XRT_MANAGED_OK, "capture operations");
+    xrt_runtime_type_plan_drop(plan);
+    XR_CHECK(xrt_managed_prepare(ops, spec.fixed_size, &pending) == XRT_MANAGED_OK, "capture storage");
+    xrt_managed_ops_drop(ops);
+    uint8_t *bytes = (uint8_t *)(pending.value + 1);
+    bytes[0] = 1;
+    bytes[1] = 2;
+    XR_CHECK(xrt_managed_commit(&pending, &owner) == XRT_MANAGED_OK, "capture owner");
+    XrtValueImageType types[] = {{.kind=XRT_VALUE_BOOL}, {.kind=XRT_VALUE_ENVIRONMENT,.capture_count=1}};
+    XrtValueImageSlot field = {.type=1};
+    XrtValueImage image = {.types=types,.type_count=2,.slots=&field,.slot_count=1};
+    XrRbcCallableValue capture = {.kind=XR_RBC_CALLABLE_SCALAR,.type=XR_POD_BOOL};
+    XrRbcFunction entry = {.captures=&capture,.capture_count=1};
+    XrRbcModule module = {.functions=&entry,.function_count=1,.borrowed_value_image=&image};
+    XrRbcCallableEntry fn = {.environment_type=2};
+    RbcFunctionCall call = {.binding={.owner=owner},.entry=&fn,.captures=bytes};
+    XrtModuleState *state = NULL;
+    uint64_t out = 73;
+    XR_CHECK(rbc_parallel_arguments(&module, NULL, &call, &out, &state) == XRT_MANAGED_OK && out == 1,
+        "the environment supplies the captured Bool");
+    out = 73;
+    field.offset = 1;
+    XR_CHECK(rbc_parallel_arguments(&module, NULL, &call, &out, &state) == XRT_MANAGED_ARGUMENT && out == 73,
+        "invalid Bool rejected without publishing a result");
+    field.offset = 0;
+    types[0].kind = XRT_VALUE_UNIT;
+    XR_CHECK(rbc_state_scalar_load(XRT_VALUE_UNIT, bytes, &out) && out == 73, "Unit has no register");
+    XR_CHECK(rbc_parallel_arguments(&module, NULL, &call, &out, &state) == XRT_MANAGED_ARGUMENT && out == 73,
+        "Unit cannot provide a scalar capture");
+    xrt_managed_drop(owner);
+    XrtBillingStats after = xrt_billing_owner_stats(billing);
+    XR_CHECK(before.bytes == after.bytes && before.blocks == after.blocks, "capture balance");
+    xrt_billing_owner_drop(billing);
+}
+
+int main(int argc, char **argv) {
+    if (vm_death_child(argc, argv)) {
+        VM_REPLAY(panic_after_growth());
+        VM_REPLAY(cell_growth(true));
+        VM_REPLAY(spill_growth(true));
+        return 2;
+    }
+    parallel_capture_fields();
     ready_await_allocations();
     nullable_allocation_failures();
     aggregate_call_failures();

@@ -25,7 +25,7 @@ static bool rbc_cell_successors(RbcStringGraph *g, RbcCellBlock *nodes) {
                 if (!rbc_string_jump(f,pc,&target)) return false;
                 node->edges[node->edge_count++]=g->indices[target]; terminal=true; break;
             }
-            if (xr_rbc_op_is_comparison(op)) {
+            if (xr_rbc_op_is_branch(op)) {
                 node->edges[node->edge_count++]=g->indices[pc+1];
                 node->edges[node->edge_count++]=g->indices[pc+2]; terminal=true; break;
             }

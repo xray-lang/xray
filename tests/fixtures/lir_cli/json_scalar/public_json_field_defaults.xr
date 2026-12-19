@@ -16,11 +16,11 @@ fn verify() {
     print(JSON.value(parts.rest))
 
     try { JSON.parse<Config>("{\"child\":{}}") } catch (error: JSON.ParseError) {
-        assertEqual(error, JSON.ParseError.MissingField)
+        assert(error == JSON.ParseError.MissingField)
         print("missing")
     }
     try { JSON.parse<Config>("{\"id\":2,\"mode\":null,\"child\":{}}") } catch (error: JSON.ParseError) {
-        assertEqual(error, JSON.ParseError.TypeMismatch)
+        assert(error == JSON.ParseError.TypeMismatch)
         print("mismatch")
     }
 }

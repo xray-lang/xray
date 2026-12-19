@@ -69,15 +69,15 @@ static void c_fixed_instruction(LirC *c, const XrLirInstructionView *v) {
     uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
     c_text(c, "    {\n    int64_t xrl_index = ");
     c_value(c, v->operands[1]);
-    /* Keep valid loads ordinary C. Only the rejected branch captures through
-     * volatile, so host propagation cannot diagnose subsequent guest code as
-     * unreachable after a statically known panic. Both checks use one value. */
+    /* A proven constant failure must not let the host discard later
+     * guest blocks. Keep the volatile capture on the rejected path. */
     c_format(c, ";\n    if ((uint64_t)xrl_index >= UINT64_C(%" PRIu32 ")) {\n"
-        "        volatile int64_t xrl_guard = xrl_index;\n        xrl_index = xrl_guard;\n"
-        "        if ((uint64_t)xrl_index >= UINT64_C(%" PRIu32 "))\n"
-        "            xrt_fixed_array_bounds(UINT32_C(%" PRIu32 "));\n    }\n",
-        fixed->shape.count,
-        fixed->shape.count, source);
+        "        volatile int64_t xrl_guard = xrl_index;\n        xrl_index = xrl_guard;\n    }\n"
+        "    if ((uint64_t)xrl_index >= UINT64_C(%" PRIu32 ")) {\n",
+        fixed->shape.count, fixed->shape.count);
+    c_format(c, "        xrt_fatal_index(%s, UINT32_C(%" PRIu32 "), xrl_index, UINT64_C(%" PRIu32 "));\n",
+        c_exec(c), source, fixed->shape.count);
+    c_text(c, "    }\n");
     c_format(c, "    v%" PRIu32 " = ", v->result);
     c_value(c, v->operands[0]);
     if (v->op == XR_LIR_FIXED_ARRAY_UPDATE) {

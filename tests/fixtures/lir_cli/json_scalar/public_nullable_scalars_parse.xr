@@ -7,7 +7,7 @@ fn expectError<T: JSON.Decodable>(text: string, expected: JSON.ParseError) {
         parse<T?>(text)
         assert(false)
     } catch (error: JSON.ParseError) {
-        assertEqual(error, expected)
+        assert(error == expected)
         print(error)
     }
 }

@@ -8,7 +8,7 @@ var state: i64 = identity(helper.initialValue())
 
 @test
 fn z_first_test() {
-    assert(state == 41, "suite initializer ran before the first case")
+    expect(state == 41, "suite initializer ran before the first case")
     state = state + 1
 }
 
@@ -19,5 +19,5 @@ fn skipped_test() {
 
 @test(timeout: 0)
 fn a_second_test() {
-    assert(state == 42, "suite state did not persist")
+    expect(state == 42, "suite state did not persist")
 }

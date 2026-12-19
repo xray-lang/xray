@@ -85,7 +85,8 @@ static bool lower_define_nullable_equality(Lower *c, XrXirType type) {
         !lower_build(c, xr_lir_emit_value(c->module, left, &test, &right)) ||
         !lower_build(c, xr_lir_set_terminator(c->module, left, &right_branch))) return false;
     for (uint32_t i=0; i<2; ++i) {
-        XrLirInstruction unwrap = {.op=XR_LIR_NULLABLE_UNWRAP, .type=payload,
+        /* Both predecessor tag tests have selected presence. */
+        XrLirInstruction unwrap = {.op=XR_LIR_NULLABLE_UNWRAP, .type=payload, .bits=XR_LIR_UNWRAP_PRESENT,
             .operand_count=1, .operands=&both_values[i]};
         if (!lower_build(c, xr_lir_emit_value(c->module, both, &unwrap, &payloads[i]))) return false;
         if (tagged) {

@@ -34,11 +34,11 @@ static void class_array_core_cases(void){
  {.kind=XR_XIR_TYPE_NOMINAL,.nominal={0,NULL,0,ft,2}}};
  XrXirTypes types={nodes,3,&nt,NULL};XrXirType ct=(XrXirType)258;
  XrXirInstruction init[]={CLASS_OP(XR_XIR_RETURN,XR_XIR_UNIT,0,0,0)};
- XrXirInstruction entry[]={CLASS_OP(XR_XIR_CONST_INT,XR_XIR_I64,0,0,41),CLASS_OP(XR_XIR_RETURN,XR_XIR_UNIT,0,0,0)};XrXirBlock entryblock={0,2,0,0};
+ XrXirInstruction entry[]={CLASS_OP(XR_XIR_CONST_INT,XR_XIR_I64,0,0,41),CLASS_OP(XR_XIR_RETURN,XR_XIR_UNIT,0,0,0)};XrXirBlock entryblock={.count=2};
  XrXirInstruction ctor[]={CLASS_OP(XR_XIR_CLASS_NEW,ct,0,2,0),CLASS_OP(XR_XIR_RETURN,XR_XIR_UNIT,2,0,0)};
  XrXirInstruction add[]={CLASS_OP(XR_XIR_CLASS_GET,(XrXirType)256,0,0,0),CLASS_OP(XR_XIR_CLASS_SET,XR_XIR_UNIT,0,1,0),CLASS_OP(XR_XIR_RETURN,XR_XIR_UNIT,2,0,0)};
  XrXirType cp[]={(XrXirType)256,(XrXirType)257},ap[]={ct,(XrXirType)256};uint32_t operands[]={0,1};
- XrXirBlock blocks[]={{0,1,0,0},{0,2,0,0},{0,3,0,0}};
+ XrXirBlock blocks[]={{.count=1},{.count=2},{.count=3}};
  XrXirFunction functions[]={ {"init",4,NULL,0,XR_XIR_UNIT,&blocks[0],1,init,1,NULL,0,.error_type=XR_XIR_NEVER}, {"new",3,cp,2,ct,&blocks[1],1,ctor,2,operands,2,.error_type=XR_XIR_NEVER}, {"replace",7,ap,2,(XrXirType)256,&blocks[2],1,add,3,NULL,0,.error_type=XR_XIR_NEVER}, {"entry",5,NULL,0,XR_XIR_I64,&entryblock,1,entry,2,NULL,0,.error_type=XR_XIR_NEVER}};
  XrXirFunctionIdentity ids[]={{0},{.nominal_owner=1,.method_kind=XR_XIR_CONSTRUCTOR},{.nominal_owner=1,.method_kind=XR_XIR_READ_METHOD},{0}};
  XrXirLiteral text={"counter",7};XrXirSourceModule sm={"root",4,NULL,0,0, 0,XR_XIR_MODULE_FRESH_STORAGE};XrXirDeclarations ds={.modules=&sm,.module_count=1,.functions=ids,.entry_function=3,.literals=&text,.literal_count=1};

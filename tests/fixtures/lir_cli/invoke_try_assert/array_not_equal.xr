@@ -1,0 +1,19 @@
+var mismatches = 0
+try { expectEqual([1, 2], [1, 3]) }
+catch (failure: TestFailure) { mismatches += 1 }
+try { expectEqual([[1], [2]], [[1], [3]]) }
+catch (failure: TestFailure) { mismatches += 1 }
+var nan = [0.0 / 0.0]
+try { expectEqual(nan, nan) }
+catch (failure: TestFailure) { mismatches += 1 }
+assert(mismatches == 3)
+assert([1, 2] != [2, 1])
+assert([1] != [1, 2])
+assert(["a\0b"] != ["a\0c"])
+assert(nan != nan)
+var deep = [[[[[[[[[[1]]]]]]]]]]
+assert(deep != [[[[[[[[[[2]]]]]]]]]])
+var a: Array<string?> = ["a", null]
+var b: Array<string?> = ["a", ""]
+assert(a != b)
+print("arrays unequal")

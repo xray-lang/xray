@@ -62,7 +62,7 @@ static void fixture_init(Fixture *fixture) {
     fixture->parameters[0] = XR_XIR_BOOL;
     fixture->parameters[1] = XR_XIR_I64;
     for (uint32_t b = 0; b < 3; ++b)
-        fixture->blocks[b] = (XrXirBlock) {b * 2, 2, 0, 0};
+        fixture->blocks[b] = (XrXirBlock) {.first=b * 2,.count=2};
     fixture->instructions[0] = (XrXirInstruction) {XR_XIR_COPY, XR_XIR_I64, {1, 0}, {0, 0}, 0, {0}};
     fixture->instructions[1] = (XrXirInstruction) {XR_XIR_BRANCH, XR_XIR_UNIT, {0, 0}, {1, 2}, 0, {0}};
     fixture->instructions[2] = (XrXirInstruction) {XR_XIR_ADD_INT, XR_XIR_I64, {2, 1}, {0, 0}, 0, {0}};
@@ -318,7 +318,7 @@ static void loops_and_storage_order(void) {
         {XR_XIR_BRANCH, XR_XIR_UNIT, {0, 0}, {1, 3}, 0, {0}},
         {XR_XIR_RETURN, XR_XIR_UNIT, {0, 0}, {0, 0}, 0, {0}},
     };
-    XrXirBlock blocks[] = {{0, 2, 0, 0}, {2, 1, 0, 0}, {3, 1, 0, 0}, {4, 1, 0, 0}};
+    XrXirBlock blocks[] = {{.count=2}, {.first=2,.count=1}, {.first=3,.count=1}, {.first=4,.count=1}};
     XrXirFunction function = {"loop", 4, NULL, 0, XR_XIR_UNIT, blocks, 4, ops, 5, NULL, 0,.error_type=XR_XIR_NEVER};
     XrXirModule module = {XR_XIR_BUILT, &function, 1, NULL, NULL, NULL, NULL, XR_XIR_PROGRAM, NULL};
     CHECK(xir_fixture_verify(&stage_context, &module, NULL) == XR_XIR_OK);
@@ -336,7 +336,7 @@ static void dominance_word_boundary(void) {
     XrXirInstruction ops[71] = {0};
     uint32_t next = 0, definition = 0;
     for (uint32_t b = 0; b < 70; ++b) {
-        blocks[b] = (XrXirBlock) {next, b == 65 ? 2 : 1, 0, 0};
+        blocks[b] = (XrXirBlock) {.first=next,.count=b == 65 ? 2 : 1};
         if (b == 65) {
             definition = next;
             ops[next++] = (XrXirInstruction) {XR_XIR_CONST_INT, XR_XIR_I64, {0, 0}, {0, 0}, 42, {0}};
@@ -366,7 +366,7 @@ static void reverse_storage_and_boolean_values(void) {
         {XR_XIR_COPY, XR_XIR_BOOL, {3, 0}, {0, 0}, 0, {0}},
         {XR_XIR_JUMP, XR_XIR_UNIT, {0, 0}, {1, 0}, 0, {0}},
     };
-    XrXirBlock blocks[] = {{0, 1, 0, 0}, {1, 1, 0, 0}, {2, 4, 0, 0}};
+    XrXirBlock blocks[] = {{.count=1}, {.first=1,.count=1}, {.first=2,.count=4}};
     XrXirFunction function = {"reverse", 7, NULL, 0, XR_XIR_BOOL, blocks, 3, ops, 6, NULL, 0,.error_type=XR_XIR_NEVER};
     XrXirModule module = {XR_XIR_BUILT, &function, 1, NULL, NULL, NULL, NULL, XR_XIR_PROGRAM, NULL};
     XrXirArtifact *checked = NULL, *lowered = NULL;
@@ -384,7 +384,7 @@ static void numeric_admission(void) {
         XrXirType parameters[] = {XR_XIR_I64, XR_XIR_I64};
         XrXirType result = op >= XR_XIR_NE_INT && op <= XR_XIR_GE_INT ? XR_XIR_BOOL : XR_XIR_I64;
         XrXirInstruction ops[] = {{op, result, {0, 1}, {0}, 0, {0}}, {XR_XIR_RETURN, XR_XIR_UNIT, {2}, {0}, 0, {0}}};
-        const XrXirBlock block = {0, 2, 0, 0};
+        const XrXirBlock block = {.count=2};
         XrXirFunction function = {"number", 6, parameters, 2, result, &block, 1, ops, 2, NULL, 0,.error_type=XR_XIR_NEVER};
         XrXirModule module = {XR_XIR_BUILT, &function, 1, NULL, NULL, NULL, NULL, XR_XIR_PROGRAM, NULL};
         CHECK(xir_fixture_verify(&stage_context, &module, NULL) == XR_XIR_OK);
@@ -434,7 +434,7 @@ static void constructed_metadata(void) {
         if (attack == 1) nodes[0].kind = 4;
         if (attack == 2) nodes[0].element = (XrXirType)256;
         if (attack == 3) nodes[0].element = (XrXirType)258;
-        if (attack == 4) nodes[0].element = (XrXirType)(XR_XIR_PANIC_INFO + 1);
+        if (attack == 4) nodes[0].element = XR_XIR_RUNE;
         if (attack == 5) nodes[0].element = (XrXirType)255;
         if (attack == 6) nodes[0].element = (XrXirType)XR_XIR_TYPE_PARAMETER_LIMIT;
         if (attack == 7) nodes[0].element = (XrXirType)0x40000003u;
@@ -450,11 +450,11 @@ static void constructed_metadata(void) {
         if (attack == 17) input.type = (XrXirType)257;
         budget = stage_context_default();
         XrXirStatus status = xr_xir_compile_types_structure_verify(&budget, &types);
-        if (attack == 4) CHECK(status == XR_XIR_OK); /* The original ID16 is now Rune. */
+        if (attack == 4) CHECK(status == XR_XIR_OK); /* Rune is a valid element. */
         else CHECK(status != XR_XIR_OK);
         memcpy(nodes,saved,sizeof(nodes)); input.type = (XrXirType)256;
     }
-    nodes[0].element = (XrXirType) 17; /* The first unassigned scalar ID remains invalid. */
+    nodes[0].element = XR_XIR_NEVER; /* Never has no storable value. */
     budget = stage_context_default();
     CHECK(xr_xir_compile_types_structure_verify(&budget, &types) == XR_XIR_BAD_TYPE);
     nodes[0].element = XR_XIR_STRING;
@@ -542,7 +542,7 @@ static void nominal_metadata_cases(void) {
 static XrXirStatus nominal_context_use(const XrXirTypes *types, XrXirType type,
     const XrXirConstraint *constraints, uint32_t count, XrXirCompileContext *budget) {
     XrXirInstruction op = {XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}};
-    XrXirBlock block = {0,1,0,0};
+    XrXirBlock block = {.count=1};
     XrXirFunction functions[] = {
         {"alpha_init",10,NULL,0,XR_XIR_UNIT,&block,1,&op,1,NULL,0,.error_type=XR_XIR_NEVER},
         {"other_init",10,NULL,0,XR_XIR_UNIT,&block,1,&op,1,NULL,0,.error_type=XR_XIR_NEVER},
@@ -559,11 +559,11 @@ static XrXirStatus nominal_context_use(const XrXirTypes *types, XrXirType type,
 }
 static XrXirStatus nominal_catalog_semantics(const XrXirTypes *types, XrXirCompileContext *budget) {
     XrXirInstruction op = {XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}};
-    XrXirBlock block = {0,1,0,0};
+    XrXirBlock block = {.count=1};
     XrXirInstruction entry_ops[] = {
         {XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},0,{0}},
         {XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}}};
-    XrXirBlock entry_block = {0,2,0,0};
+    XrXirBlock entry_block = {.count=2};
     XrXirFunction functions[] = {
         {"alpha_init",10,NULL,0,XR_XIR_UNIT,&block,1,&op,1,NULL,0,.error_type=XR_XIR_NEVER},
         {"other_init",10,NULL,0,XR_XIR_UNIT,&block,1,&op,1,NULL,0,.error_type=XR_XIR_NEVER},
@@ -889,7 +889,7 @@ static uint32_t stage_packet_read_word(const XrXirCheckedPacket *packet, size_t 
     return word;
 }
 static void json_tag_checked(void) {
-    XrXirBlock block = {0, 3, 0, 0};
+    XrXirBlock block = {.count=3};
     XrXirInstruction instructions[] = {
         {.op=XR_XIR_JSON_NULL, .type=XR_XIR_JSON_VALUE},
         {.op=XR_XIR_ENUM_TAG, .type=XR_XIR_I64, .args={0}},
@@ -989,10 +989,10 @@ static void error_filter_guards(void) {
             {XR_XIR_RETURN, XR_XIR_UNIT, {5}, {0}, 0, {0}},
             {XR_XIR_CONST_INT, XR_XIR_I64, {0}, {0}, -1, {0}},
             {XR_XIR_RETURN, XR_XIR_UNIT, {7}, {0}, 0, {0}}};
-        XrXirBlock blocks[] = {{0, 2, 0, 0}, {2, 3, 0, 0}, {5, 2, 0, 0}};
+        XrXirBlock blocks[] = {{.count=2}, {.first=2,.count=3}, {.first=5,.count=2}};
         XrXirFunction function = {"filter", 6, parameters, 2, XR_XIR_I64, blocks, 3, ops, 7, NULL, 0,.error_type=XR_XIR_NEVER};
         XrXirInstruction ret = {XR_XIR_RETURN, XR_XIR_UNIT, {0}, {0}, 0, {0}};
-        XrXirBlock empty = {0, 1, 0, 0}, entry_block = {0, 2, 0, 0};
+        XrXirBlock empty = {.count=1}, entry_block = {.count=2};
         XrXirInstruction entry_ops[] = {{XR_XIR_CONST_INT, XR_XIR_I64, {0}, {0}, 0, {0}},
             {XR_XIR_RETURN, XR_XIR_UNIT, {0}, {0}, 0, {0}}};
         XrXirFunction functions[] = {
@@ -1025,12 +1025,25 @@ static void error_filter_guards(void) {
     }
 }
 
-static void panic_handler_packets(const XrXirArtifact *checked) {
+static void split_block_reject(uint8_t *bytes, size_t length) {
+    XrXirArtifact *decoded = NULL;
+    XrSHA256Context hash;
+    CHECK(length >= 64);
+    xr_sha256_init(&hash);
+    xr_sha256_update(&hash, bytes, 32);
+    xr_sha256_update(&hash, bytes + 64, length - 64);
+    xr_sha256_final(&hash, bytes + 32);
+    uint64_t held = stage_stats(&stage_context).held_bytes;
+    XrXirStatus status = xr_xir_compile_checked_read(&stage_context, bytes, length, &decoded, NULL);
+    CHECK(status != XR_XIR_OK && !decoded && stage_stats(&stage_context).held_bytes == held);
+}
+
+static void split_block_packets(const XrXirArtifact *checked) {
     XrXirCheckedPacket packet = {0};
     XrXirArtifact *decoded = NULL;
     CHECK(xr_xir_compile_checked_write(checked, &packet, NULL) == XR_XIR_OK);
     CHECK(xr_xir_compile_checked_read(&stage_context, packet.bytes, packet.length, &decoded, NULL) == XR_XIR_OK);
-    CHECK(xr_xir_compile_artifact_module(decoded)->functions[0].blocks[1].panic == 2);
+    CHECK(xr_xir_compile_artifact_module(decoded)->functions[0].blocks[1].frontier == 0);
     xr_xir_compile_artifact_free(decoded); decoded = NULL;
     const XrXirModule *module = xr_xir_compile_artifact_module(checked);
     CHECK(module->function_count == 1);
@@ -1063,8 +1076,8 @@ static void panic_handler_packets(const XrXirArtifact *checked) {
     CHECK(stage_packet_read_word(&packet, &cursor) == (uint32_t)function->error_type);
     CHECK(stage_packet_read_word(&packet, &cursor) == function->block_count);
     size_t blocks = cursor;
-    CHECK(blocks <= packet.length && function->block_count <= (packet.length - blocks) / 16);
-    cursor += (size_t)function->block_count * 16;
+    CHECK(blocks <= packet.length && function->block_count <= (packet.length - blocks) / 12);
+    cursor += (size_t)function->block_count * 12;
     CHECK(stage_packet_read_word(&packet, &cursor) == function->instruction_count);
     size_t instructions = cursor;
     CHECK(instructions <= packet.length && function->instruction_count <= (packet.length - instructions) / 40);
@@ -1073,68 +1086,86 @@ static void panic_handler_packets(const XrXirArtifact *checked) {
     CHECK(!memcmp(packet.bytes + error_offset, word, sizeof(word)));
     for (uint32_t b = 0; b < function->block_count; ++b) {
         const XrXirBlock *block = &function->blocks[b];
-        uint32_t fields[] = {block->first, block->count, block->panic, block->frontier};
-        for (unsigned field = 0; field < 4; ++field) {
+        uint32_t fields[] = {block->first, block->count, block->frontier};
+        for (unsigned field = 0; field < 3; ++field) {
             stage_packet_word(word, fields[field]);
-            CHECK(!memcmp(packet.bytes + blocks + b * 16 + field * 4, word, sizeof(word)));
+            CHECK(!memcmp(packet.bytes + blocks + b * 12 + field * 4, word, sizeof(word)));
         }
     }
-    size_t caught = instructions + 5 * 40, copied = instructions + 6 * 40;
-    CHECK(function->instructions[5].op == XR_XIR_PANIC_CATCH && function->instructions[6].op == XR_XIR_COPY);
-    stage_packet_word(word, (uint32_t)function->instructions[5].op);
-    CHECK(!memcmp(packet.bytes + caught, word, sizeof(word)));
-    stage_packet_word(word, (uint32_t)function->instructions[6].op);
+    size_t branch = instructions + 2 * 40, divide = instructions + 4 * 40, copied = instructions + 6 * 40;
+    CHECK(function->instructions[4].op == XR_XIR_DIV_INT && function->instructions[6].op == XR_XIR_COPY);
+    stage_packet_word(word, XR_XIR_DIV_INT);
+    CHECK(!memcmp(packet.bytes + divide, word, sizeof(word)));
+    stage_packet_word(word, XR_XIR_COPY);
     CHECK(!memcmp(packet.bytes + copied, word, sizeof(word)));
     stage_packet_word(word, function->instructions[6].args[0]);
     CHECK(!memcmp(packet.bytes + copied + 8, word, sizeof(word)));
     const struct { size_t offset; uint8_t value; } attacks[] = {
-        {blocks + 8, 2}, {blocks + 16 + 8, 1}, {blocks + 16 + 8, 3}, {blocks + 16 + 8, 0}, {blocks + 32 + 8, 2},
-        {caught, XR_XIR_COPY}, {copied, XR_XIR_PANIC_CATCH}, {copied + 8, 2}};
+        {blocks + 8, 2}, {blocks + 12 + 8, 1}, {blocks + 24 + 8, 2},
+        {blocks + 12, 2}, {blocks + 24 + 4, 3}, {branch + 20, 3}, {divide, XR_XIR_COPY}, {copied + 8, 3}};
     for (size_t i = 0; i < sizeof(attacks) / sizeof(attacks[0]); ++i) {
         uint8_t saved = packet.bytes[attacks[i].offset];
+        CHECK(saved != attacks[i].value);
         packet.bytes[attacks[i].offset] = attacks[i].value;
-        XrSHA256Context hash; xr_sha256_init(&hash);
-        xr_sha256_update(&hash, packet.bytes, 32);
-        xr_sha256_update(&hash, packet.bytes + 64, packet.length - 64);
-        xr_sha256_final(&hash, packet.bytes + 32);
-        CHECK(xr_xir_compile_checked_read(&stage_context, packet.bytes, packet.length, &decoded, NULL) != XR_XIR_OK && !decoded);
+        split_block_reject(packet.bytes, packet.length);
         packet.bytes[attacks[i].offset] = saved;
     }
+    /* A current header, payload length and digest cannot legitimize the
+     * retired fourth word, even when every handler index is zero. */
+    CHECK(packet.length <= SIZE_MAX - 12);
+    size_t length = packet.length + 12;
+    uint8_t *legacy = stage_physical_malloc(length);
+    CHECK(legacy);
+    memcpy(legacy, packet.bytes, blocks);
+    uint64_t payload = length - 64;
+    stage_packet_word(legacy + 24, (uint32_t)payload);
+    stage_packet_word(legacy + 28, (uint32_t)(payload >> 32));
+    for (unsigned b = 0; b < 3; ++b) {
+        uint8_t *row = legacy + blocks + b * 16;
+        memcpy(row, packet.bytes + blocks + b * 12, 8);
+        stage_packet_word(row + 8, 0);
+        stage_packet_word(row + 12, function->blocks[b].frontier);
+    }
+    memcpy(legacy + blocks + 48, packet.bytes + blocks + 36, packet.length - blocks - 36);
+    split_block_reject(legacy, length);
+    stage_packet_word(legacy + blocks + 16 + 8, 2);
+    split_block_reject(legacy, length);
+    stage_physical_free(legacy);
     xr_xir_compile_checked_packet_free(&packet);
 }
 
-static void panic_handler_structure(void) {
+static void split_block_structure(void) {
+    _Static_assert(sizeof(XrXirBlock) == 12, "three words per XIR block");
+    _Static_assert(_Alignof(XrXirBlock) == _Alignof(uint32_t), "natural block alignment");
     Fixture ordinary;
     fixture_init(&ordinary);
     expect(&ordinary, XR_XIR_OK);
     for (unsigned mode = 0; mode < 9; ++mode) {
-        XrXirBlock blocks[] = {{0, 2, 0, 0}, {2, 3, 2, 0}, {5, 3, 0, 0}};
+        XrXirBlock blocks[] = {{.count=3}, {.first=3,.count=3}, {.first=6,.count=2}};
         XrXirInstruction ops[] = {
             {XR_XIR_CONST_INT, XR_XIR_I64, {0}, {0}, 9, {0}},
-            {XR_XIR_JUMP, XR_XIR_UNIT, {0}, {1}, 0, {0}},
+            {XR_XIR_CONST_BOOL, XR_XIR_BOOL, {0}, {0}, 1, {0}},
+            {XR_XIR_BRANCH, XR_XIR_UNIT, {1}, {1,2}, 0, {0}},
             {XR_XIR_CONST_INT, XR_XIR_I64, {0}, {0}, 0, {0}},
-            {XR_XIR_DIV_INT, XR_XIR_I64, {0, 2}, {0}, 0, {0}},
-            {XR_XIR_RETURN, XR_XIR_UNIT, {3}, {0}, 0, {0}},
-            {XR_XIR_PANIC_CATCH, XR_XIR_UNIT, {0}, {0}, 0, {0}},
+            {XR_XIR_DIV_INT, XR_XIR_I64, {0,3}, {0}, 0, {0}},
+            {XR_XIR_RETURN, XR_XIR_UNIT, {4}, {0}, 0, {0}},
             {XR_XIR_COPY, XR_XIR_I64, {0}, {0}, 0, {0}},
             {XR_XIR_RETURN, XR_XIR_UNIT, {6}, {0}, 0, {0}}};
-        XrXirFunction function = {"panic", 5, NULL, 0, XR_XIR_I64, blocks, 3, ops, 8, NULL, 0,.error_type=XR_XIR_NEVER};
+        XrXirFunction function = {"split", 5, NULL, 0, XR_XIR_I64, blocks, 3, ops, 8, NULL, 0,.error_type=XR_XIR_NEVER};
         XrXirModule module = {XR_XIR_BUILT, &function, 1, NULL, NULL, NULL, NULL, XR_XIR_PROGRAM, NULL};
-        if (mode == 1) blocks[0].panic = 2;
-        if (mode == 2) blocks[1].panic = 1;
-        if (mode == 3) blocks[1].panic = 3;
-        if (mode == 4) ops[4] = (XrXirInstruction) {XR_XIR_JUMP, XR_XIR_UNIT, {0}, {2}, 0, {0}};
-        if (mode == 5) ops[5] = (XrXirInstruction) {XR_XIR_COPY, XR_XIR_I64, {0}, {0}, 0, {0}};
-        if (mode == 6) { XrXirInstruction temporary = ops[5]; ops[5] = ops[6]; ops[6] = temporary; }
-        if (mode == 7) blocks[1].panic = 0;
-        if (mode == 8) ops[6].args[0] = 2;
+        if (mode >= 1 && mode <= 3) blocks[mode - 1].frontier = 1;
+        if (mode == 4) ops[2].targets[0] = 3;
+        if (mode == 5) ops[4].type = XR_XIR_BOOL;
+        if (mode == 6) ops[5] = ops[6];
+        if (mode == 7) blocks[1].first = 2;
+        if (mode == 8) ops[6].args[0] = 3;
         XrXirArtifact *checked = NULL, *lowered = NULL;
         XrXirStatus status = xir_fixture_check(&stage_context, &module, &checked, NULL);
         CHECK(mode ? status != XR_XIR_OK && !checked : status == XR_XIR_OK);
         if (!mode) {
             CHECK(xr_xir_compile_lower(checked, &fixture_target, NULL, &lowered, NULL) == XR_XIR_OK);
-            CHECK(xr_xir_compile_artifact_module(lowered)->functions[0].blocks[1].panic == 2);
-            panic_handler_packets(checked);
+            CHECK(xr_xir_compile_artifact_module(lowered)->functions[0].blocks[1].frontier == 0);
+            split_block_packets(checked);
             xr_xir_compile_artifact_free(lowered);
             xr_xir_compile_artifact_free(checked);
         }
@@ -1155,7 +1186,7 @@ int main(int argc, char **argv) {
     class_core_cases();
     class_array_core_cases();
     json_tag_checked();
-    panic_handler_structure();
+    split_block_structure();
     error_filter_guards();
     nominal_kind_boundaries();
     enum_metadata_cases();

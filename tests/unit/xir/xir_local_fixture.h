@@ -27,7 +27,7 @@ static XrXirArtifact *local_fixture(const XrXirCompileContext *context) {
         {XR_XIR_CONCAT_STRING, XR_XIR_STRING, {4, 11}, {0}, 0, {0}},
         {XR_XIR_RETURN, XR_XIR_UNIT, {12}, {0}, 0, {0}}
     };
-    const XrXirBlock blocks[] = {{0, 3, 0, 0}, {3, 2, 0, 0}, {5, 2, 0, 0}, {7, 4, 0, 0}};
+    const XrXirBlock blocks[] = {{.count=3}, {.first=3,.count=2}, {.first=5,.count=2}, {.first=7,.count=4}};
     const XrXirFunction function = {"local", 5, parameters, 3, XR_XIR_STRING, blocks, 4, ops, 11, NULL, 0, .error_type=XR_XIR_NEVER};
     const XrXirType fault_parameters[] = {XR_XIR_STRING, XR_XIR_STRING, XR_XIR_I64};
     const XrXirInstruction fault_ops[] = {
@@ -37,7 +37,7 @@ static XrXirArtifact *local_fixture(const XrXirCompileContext *context) {
         {XR_XIR_DIV_INT, XR_XIR_I64, {5, 2}, {0}, 0, {0}},
         {XR_XIR_RETURN, XR_XIR_UNIT, {6}, {0}, 0, {0}}
     };
-    const XrXirBlock fault_block = {0, 5, 0, 0};
+    const XrXirBlock fault_block = {.count=5};
     const XrXirInstruction phi_ops[] = {
         {XR_XIR_CONST_INT, XR_XIR_I64, {0}, {0}, 0, {0}},
         {XR_XIR_CONST_INT, XR_XIR_I64, {0}, {0}, 1, {0}},
@@ -54,7 +54,7 @@ static XrXirArtifact *local_fixture(const XrXirCompileContext *context) {
         {XR_XIR_RETURN, XR_XIR_UNIT, {14}, {0}, 0, {0}}
     };
     const uint32_t phi_inputs[] = {0, 0, 2, 7, 0, 1, 2, 6, 0, 3, 2, 12};
-    const XrXirBlock phi_blocks[] = {{0, 3, 0, 0}, {3, 5, 0, 0}, {8, 3, 0, 0}, {11, 2, 0, 0}};
+    const XrXirBlock phi_blocks[] = {{.count=3}, {.first=3,.count=5}, {.first=8,.count=3}, {.first=11,.count=2}};
     const XrXirInstruction initialization_ops[] = {
         {XR_XIR_LOCAL_UNINIT, XR_XIR_STRING, {0}, {0}, 0, {0}},
         {XR_XIR_BRANCH, XR_XIR_UNIT, {2}, {1, 2}, 0, {0}},
@@ -67,7 +67,7 @@ static XrXirArtifact *local_fixture(const XrXirCompileContext *context) {
         {XR_XIR_CONCAT_STRING, XR_XIR_STRING, {0, 10}, {0}, 0, {0}},
         {XR_XIR_RETURN, XR_XIR_UNIT, {11}, {0}, 0, {0}}
     };
-    const XrXirBlock initialization_blocks[] = {{0,2, 0, 0},{2,2, 0, 0},{4,2, 0, 0},{6,4, 0, 0}};
+    const XrXirBlock initialization_blocks[] = {{.count=2},{.first=2,.count=2},{.first=4,.count=2},{.first=6,.count=4}};
     const XrXirInstruction reset_ops[] = {
         {XR_XIR_CONST_INT, XR_XIR_I64, {0}, {0}, 0, {0}},
         {XR_XIR_CONST_INT, XR_XIR_I64, {0}, {0}, 1, {0}},
@@ -88,7 +88,7 @@ static XrXirArtifact *local_fixture(const XrXirCompileContext *context) {
         {XR_XIR_RETURN, XR_XIR_UNIT, {18}, {0}, 0, {0}}
     };
     const uint32_t reset_inputs[] = {0, 0, 2, 7, 0, 1, 2, 6, 0, 3, 2, 16};
-    const XrXirBlock reset_blocks[] = {{0, 3, 0, 0}, {3, 5, 0, 0}, {8, 7, 0, 0}, {15, 2, 0, 0}};
+    const XrXirBlock reset_blocks[] = {{.count=3}, {.first=3,.count=5}, {.first=8,.count=7}, {.first=15,.count=2}};
     const XrXirFunction functions[] = {function,
         {"fault", 5, fault_parameters, 3, XR_XIR_I64, &fault_block, 1, fault_ops, 5, NULL, 0, .error_type=XR_XIR_NEVER},
         {"swap", 4, fault_parameters, 3, XR_XIR_STRING, phi_blocks, 4, phi_ops, 13, phi_inputs, 12, .error_type=XR_XIR_NEVER},

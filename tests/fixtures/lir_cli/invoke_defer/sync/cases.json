@@ -10,10 +10,14 @@
     "stderr": ""
   },
   "array_bounds_in_cleanup": {
-    "lowering_error": ":4:5: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 2 (length 1)\n"
   },
   "array_repeat_in_cleanup": {
-    "lowering_error": ":3:11: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
   },
   "normal_return": {
     "exit": 0,
@@ -35,8 +39,10 @@
     "stdout": "reused\nreused\n",
     "stderr": ""
   },
-  "literal_capture_refused": {
-    "lowering_error": ":3:5: cleanup capture is not a scalar or live scalar binding is not supported by LIR lowering yet"
+  "literal_capture": {
+    "exit": 0,
+    "stdout": "captured\n",
+    "stderr": ""
   },
   "eager_immutable": {
     "exit": 0,

@@ -147,6 +147,7 @@ fn pathSuspendedValue() -> i64 { Coro.yield(); return pathValue() }
 fn pathBadIndex() -> i64 { trace = trace * 10 + 1; return 1 }
 fn pathEmpty() -> i64 {
     trace = trace * 10 + 3
+    assert(trace == 123)
     pathItems = [Item{text:"empty", values:[]}]
     return 99
 }
@@ -172,10 +173,8 @@ export fn nestedState() -> i64 { return trace * 1000 + len(pathItems[0].values) 
 export fn nestedCaughtFault() -> i64 {
     trace = 0
     pathItems = [Item{text:"old", values:[11]}]
-    try {
-        defer { trace = trace * 10 + 4 }
-        pathItems[pathIndex()].values[pathInner()] = pathEmpty()
-    } catch panic(p) { return p.code * 10000 + trace }
+    defer { trace = trace * 10 + 4; print(trace) }
+    pathItems[pathIndex()].values[pathInner()] = pathEmpty()
     return -1
 }
 export fn nestedSuspended() -> i64 {

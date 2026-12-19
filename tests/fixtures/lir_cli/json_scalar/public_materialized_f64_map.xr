@@ -6,12 +6,12 @@ fn reject(value: JSON.Value, path: JSON.Path, expected: JSON.PathError) {
         print(len(unexpected))
         assert(false)
     } catch (error: JSON.PathError) {
-        assertEqual(error, expected)
+        assert(error == expected)
     }
 }
 
 fn verify() {
-    assertEqual(anchor(), 2)
+    assert(anchor() == 2)
     const root = try! JSON.parseValue("{\"rates\":{\"负\":-0.0,\"last\":2.5},\"incorrect\":{\"first\":1.0,\"last\":2},\"empty\":{},\"null\":null}")
     const maps = try! requireMap(root, ["rates"])
     print(maps.keys()[0])

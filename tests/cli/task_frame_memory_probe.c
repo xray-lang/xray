@@ -34,24 +34,25 @@ static XrtTaskHandle measured_spawn(XrtNativeTaskStart worker, const int64_t *ar
     /* The prior leaf warmed up the scheduler's shared table. Only the task
      * record and its copied argument should be billed during this call. */
     XrtBillingOwner *owner = xrt_execution_tasks()->billing;
-    if (!owner) { isolated = false; return xrt_native_task_spawn_step(worker, args, count, source, name, name_length); }
+    if (!owner) { isolated = false; return xrt_native_task_spawn_step_status(worker, args, count, source, name, name_length); }
     XrtBillingStats before = xrt_billing_owner_stats(owner);
     original_start = worker;
     ++spawns;
-    XrtTaskHandle id = xrt_native_task_spawn_step(measured_start, args, count, source, name, name_length);
+    XrtTaskHandle id = xrt_native_task_spawn_step_status(measured_start, args, count, source, name, name_length);
     task_bytes = allocated_bytes(before, xrt_billing_owner_stats(owner));
     return id;
 }
 
-static void *measured_allocate(size_t size, uint32_t source) {
-    if (!inside_worker) return xrt_native_task_frame_allocate(size, source);
+static XrtManagedStatus measured_allocate(size_t size, void **empty) {
+    XrtManagedStatus status = xrt_native_task_frame_allocate_checked(size, empty);
+    if (status != XRT_MANAGED_OK || !inside_worker) return status;
     /* Frames come from the processor's metadata cache and billing credit,
      * so the frame reports what it is charged. */
-    worker_frame = xrt_native_task_frame_allocate(size, source);
+    worker_frame = *empty;
     ++spills;
     payload_bytes = size;
     frame_bytes = xrt_sched_frame_bytes(worker_frame);
-    return worker_frame;
+    return status;
 }
 
 static void measured_free(void *frame) {
@@ -59,8 +60,8 @@ static void measured_free(void *frame) {
     xrt_native_task_frame_free(frame);
 }
 
-#define xrt_native_task_spawn_step measured_spawn
-#define xrt_native_task_frame_allocate measured_allocate
+#define xrt_native_task_spawn_step_status measured_spawn
+#define xrt_native_task_frame_allocate_checked measured_allocate
 #define xrt_native_task_frame_free measured_free
 #define main task_program_main
 #include "task_program.inc"

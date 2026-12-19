@@ -50,97 +50,97 @@ fn secondDataField() -> EnumPayloadField<WireEvent> {
 fn test_unit_enum_value_iteration() {
     var ordinal = 0
     for (color in Color) {
-        assertEqual(color.ordinal, ordinal)
+        expectEqual(color.ordinal, ordinal)
         if (ordinal == 0) {
-            assertEqual(color, Color.Red)
+            expectEqual(color, Color.Red)
         }
         if (ordinal == 1) {
-            assertEqual(color, Color.Green)
+            expectEqual(color, Color.Green)
         }
         if (ordinal == 2) {
-            assertEqual(color, Color.Blue)
+            expectEqual(color, Color.Blue)
         }
         ordinal += 1
     }
-    assertEqual(ordinal, 3)
+    expectEqual(ordinal, 3)
 }
 
 @test
 fn test_unit_enum_variant_descriptors() {
-    assertEqual(Color.variants.length, 3)
-    assertEqual(Color.variants[0].ordinal, 0)
-    assertEqual(Color.variants[1].name, "Green")
-    assertEqual(Color.variants[2].payloadCount, 0)
-    assertEqual(Color.variants[2].isUnit, true)
-    assertEqual(Color.variants[2].payloads.length, 0)
-    assertEqual(variantOrdinal(firstColorVariant()), 0)
+    expectEqual(Color.variants.length, 3)
+    expectEqual(Color.variants[0].ordinal, 0)
+    expectEqual(Color.variants[1].name, "Green")
+    expectEqual(Color.variants[2].payloadCount, 0)
+    expectEqual(Color.variants[2].isUnit, true)
+    expectEqual(Color.variants[2].payloads.length, 0)
+    expectEqual(variantOrdinal(firstColorVariant()), 0)
     var count = 0
     for (variant in Color.variants) {
-        assertEqual(variant.ordinal, count)
-        assertEqual(variant.payloadCount, 0)
-        assertEqual(variant.isUnit, true)
-        assertEqual(colorVariantName(variant), variant.name)
+        expectEqual(variant.ordinal, count)
+        expectEqual(variant.payloadCount, 0)
+        expectEqual(variant.isUnit, true)
+        expectEqual(colorVariantName(variant), variant.name)
         count += 1
     }
-    assertEqual(count, 3)
+    expectEqual(count, 3)
 }
 
 @test
 fn test_payload_enum_variant_descriptors() {
-    assertEqual(WireEvent.variants.length, 3)
-    assertEqual(WireEvent.variants[0].name, "Ready")
-    assertEqual(WireEvent.variants[0].isUnit, true)
-    assertEqual(WireEvent.variants[1].name, "Data")
-    assertEqual(WireEvent.variants[1].payloadCount, 2)
-    assertEqual(WireEvent.variants[1].isUnit, false)
-    assertEqual(WireEvent.variants[2].payloadCount, 1)
+    expectEqual(WireEvent.variants.length, 3)
+    expectEqual(WireEvent.variants[0].name, "Ready")
+    expectEqual(WireEvent.variants[0].isUnit, true)
+    expectEqual(WireEvent.variants[1].name, "Data")
+    expectEqual(WireEvent.variants[1].payloadCount, 2)
+    expectEqual(WireEvent.variants[1].isUnit, false)
+    expectEqual(WireEvent.variants[2].payloadCount, 1)
     var variants = 0
     var fields = 0
     for (variant in WireEvent.variants) {
         variants += 1
         for (field in variant.payloads) {
-            assertEqual(field.index, fields)
-            assertEqual(field.type > 0, true)
-            assertEqual(payloadFieldName(field), field.name)
+            expectEqual(field.index, fields)
+            expectEqual(field.type > 0, true)
+            expectEqual(payloadFieldName(field), field.name)
             fields += 1
         }
         fields = 0
     }
-    assertEqual(variants, 3)
+    expectEqual(variants, 3)
     var data = WireEvent.variants[1]
-    assertEqual(data.payloads.length, 2)
-    assertEqual(data.payloads[0].index, 0)
-    assertEqual(data.payloads[0].name, "bytes")
-    assertEqual(data.payloads[1].index, 1)
-    assertEqual(data.payloads[1].name, "code")
-    assertEqual(WireEvent.variants[2].payloads[0].name, "message")
-    assertEqual(payloadFieldName(secondDataField()), "code")
+    expectEqual(data.payloads.length, 2)
+    expectEqual(data.payloads[0].index, 0)
+    expectEqual(data.payloads[0].name, "bytes")
+    expectEqual(data.payloads[1].index, 1)
+    expectEqual(data.payloads[1].name, "code")
+    expectEqual(WireEvent.variants[2].payloads[0].name, "message")
+    expectEqual(payloadFieldName(secondDataField()), "code")
 }
 
 @test
 fn test_concrete_generic_enum_variant_descriptors() {
-    assertEqual(GenericResult<i64>.variants.length, 3)
-    assertEqual(GenericResult<i64>.variants[0].name, "Ok")
-    assertEqual(GenericResult<i64>.variants[0].payloadCount, 1)
-    assertEqual(GenericResult<i64>.variants[0].payloads[0].name, "value")
-    assertEqual(GenericResult<i64>.variants[0].payloads[0].type > 0, true)
+    expectEqual(GenericResult<i64>.variants.length, 3)
+    expectEqual(GenericResult<i64>.variants[0].name, "Ok")
+    expectEqual(GenericResult<i64>.variants[0].payloadCount, 1)
+    expectEqual(GenericResult<i64>.variants[0].payloads[0].name, "value")
+    expectEqual(GenericResult<i64>.variants[0].payloads[0].type > 0, true)
 }
 
 @test
 fn test_named_payload_descriptor_names_are_exact() {
-    assertEqual(NamedPayload.variants[0].payloads.length, 2)
-    assertEqual(NamedPayload.variants[0].payloads[0].name, "left")
-    assertEqual(NamedPayload.variants[0].payloads[1].name, "right")
+    expectEqual(NamedPayload.variants[0].payloads.length, 2)
+    expectEqual(NamedPayload.variants[0].payloads[0].name, "left")
+    expectEqual(NamedPayload.variants[0].payloads[1].name, "right")
 }
 
 @test
 fn test_enum_alias_static_domains() {
     var valueCount = 0
     for (color in PaletteColor) {
-        assertEqual(color.ordinal, valueCount)
+        expectEqual(color.ordinal, valueCount)
         valueCount += 1
     }
-    assertEqual(valueCount, 3)
-    assertEqual(PaletteColor.variants.length, 3)
-    assertEqual(PaletteColor.variants[1].name, "Green")
+    expectEqual(valueCount, 3)
+    expectEqual(PaletteColor.variants.length, 3)
+    expectEqual(PaletteColor.variants[1].name, "Green")
 }

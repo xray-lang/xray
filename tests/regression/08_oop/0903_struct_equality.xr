@@ -22,16 +22,16 @@ fn test_struct_equality() {
     var b = Point{x: 1.0, y: 2.0}
     var c = Point{x: 3.0, y: 4.0}
 
-    assert(a == b)
-    assert(!(a == c))
+    expect(a == b)
+    expect(!(a == c))
 
     // === Copy is equal ===
     var d = a
-    assert(a == d)
+    expect(a == d)
 
     // === After modification, no longer equal ===
     d.x = 99.0
-    assert(!(a == d))
+    expect(!(a == d))
 
     // === Struct with operator== ===
 
@@ -39,6 +39,6 @@ fn test_struct_equality() {
     var v2 = Vec2{x: 1.0, y: 2.0}
     var v3 = Vec2{x: 5.0, y: 6.0}
 
-    assert(v1 == v2)
-    assert(!(v1 == v3))
+    expect(v1 == v2)
+    expect(!(v1 == v3))
 }

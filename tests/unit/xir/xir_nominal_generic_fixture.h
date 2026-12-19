@@ -20,7 +20,7 @@ static XrXirArtifact *nominal_generic_fixture(const XrXirCompileContext *context
     XrXirFunction functions[4]; memcpy(functions, built.functions, 3 * sizeof(*functions));
     XrXirGeneric generics[4] = {0}; memcpy(generics, built.generics, 3 * sizeof(*generics));
     XrXirInstruction init = {XR_XIR_RETURN, XR_XIR_UNIT, {0}, {0}, 0, {0}};
-    XrXirBlock block = {0, 1, 0, 0};
+    XrXirBlock block = {.count=1};
     functions[3] = (XrXirFunction) {"init", 4, NULL, 0, XR_XIR_UNIT, &block, 1, &init, 1, NULL, 0,
         .error_type=XR_XIR_NEVER};
     XrXirSourceModule module = {"alpha", 5, NULL, 0, 3, 0,XR_XIR_MODULE_FRESH_STORAGE};

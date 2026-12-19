@@ -25,7 +25,7 @@ fn test_channel_close_wakes_timed_recv_fanout() {
     }
 
     for (var i = 0; i < waiter_count; i++) {
-        assertEqual(recv_int(readyRx), 1)
+        expectEqual(recv_int(readyRx), 1)
     }
 
     for (var i = 0; i < 16; i++) {
@@ -41,7 +41,7 @@ fn test_channel_close_wakes_timed_recv_fanout() {
         }
     }
 
-    assertEqual(closed_waiters, waiter_count)
+    expectEqual(closed_waiters, waiter_count)
     readyTx.close()
     doneTx.close()
 }

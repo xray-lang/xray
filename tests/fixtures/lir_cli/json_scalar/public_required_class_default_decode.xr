@@ -17,7 +17,7 @@ struct Parent {
 fn verify() {
     assert(JSON.decodeObject<Parent>({"finish": false}) == null)
     assert(JSON.decodeObject<Parent>({"entry": null, "finish": 7}) == null)
-    assertEqual(constructed, 0)
+    assert(constructed == 0)
     const omitted = JSON.decodeObject<Parent>({"finish": 7})!
     print(omitted.entry.id)
     const supplied = JSON.decodeObject<Parent>(try! JSON.parseObject("{\"entry\":{\"id\":8},\"finish\":7}"))!

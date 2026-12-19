@@ -6,6 +6,7 @@
 #include "xnative_connect.h"
 #include "base/xchecks.h"
 #include "xnative_array_backing.h"
+#include "xnative_status.h"
 #include "xnative_task_record.h"
 #include "xnative_values.h"
 #include "xray_native_string_value.h"
@@ -19,13 +20,13 @@ static XrtTaskHandle native_tcp_write_step(XrtNativeTcpWriteWait *wait, XrtTaskR
 
 XR_FUNC XrtManagedStatus xrt_net_write_capture(XrtNetWriteInput *input, XrtManagedHeader *connection,
     XrtManagedHeader *bytes, const XrtValuePlan *plan, uint32_t source) {
-    if (!xrt_class_backing_matches(connection, plan) ||
-        !xrt_backing_array_matches(bytes, XRT_BACKING_ARRAY_U8)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(input && xrt_class_backing_matches(connection, plan) &&
+        xrt_backing_array_matches(bytes, XRT_BACKING_ARRAY_U8), "a network write captures a connection and a byte array");
     const XrtArrayBacking *array = (const XrtArrayBacking *)bytes;
     if (array->length > (uint64_t)INT64_MAX) return XRT_MANAGED_OVERFLOW;
     XrtValueRoot *values = xrt_value_root_active();
     XrtScheduler *scheduler = xrt_execution_tasks();
-    if (!values || values->implicit || !scheduler) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(values && !values->implicit && scheduler, "a network write runs inside a bound execution");
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = xrt_native_values_prepare(values, &billing);
     if (status != XRT_MANAGED_OK) return status;
@@ -45,8 +46,8 @@ XR_FUNC XrtManagedStatus xrt_net_write_capture(XrtNetWriteInput *input, XrtManag
 
 XR_FUNC XrtManagedStatus xrt_net_tcp_write_begin(XrtNativeTcpWriteWait *wait, const XrtNativeTcpWriteCall *call,
     const XrtValuePlan *plan, uint32_t source) {
-    if (!call || !wait || wait->operation || wait->bytes || wait->ready || wait->cancellation.kind == XRT_TASK_CANCELLED)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(call && wait && !wait->operation && !wait->bytes && !wait->ready &&
+        wait->cancellation.kind != XRT_TASK_CANCELLED, "a TCP write starts with an empty wait");
     XrtNetWriteInput input = {0};
     XrtManagedStatus status = xrt_net_write_capture(&input, call->connection, call->bytes, plan, source);
     if (status != XRT_MANAGED_OK) return status;
@@ -68,7 +69,7 @@ XR_FUNC XrtManagedStatus xrt_net_tcp_write_begin(XrtNativeTcpWriteWait *wait, co
 
 XRAY_API XrtManagedStatus xrt_native_net_tcp_write_begin(XrtNativeTcpWriteWait *wait,
     const XrtNativeTcpWriteCall *call, uint32_t source) {
-    if (!call) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(call, "a TCP write names its call");
     const XrtValuePlan *plan = NULL;
     XrtManagedStatus status = xrt_native_net_conn_plan(call->image, call->connection_type, call->connection, &plan);
     return status == XRT_MANAGED_OK ? xrt_net_tcp_write_begin(wait, call, plan, source) : status;
@@ -87,13 +88,13 @@ XRAY_API void xrt_native_net_tcp_write_drop(XrtNativeTcpWriteWait *wait) {
 }
 
 XRAY_API int64_t xrt_native_net_tcp_write_finish(XrtNativeTcpWriteWait *wait, uint32_t source) {
-    if (!wait || wait->ready) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XRT_PROVEN(wait && !wait->ready, "a TCP write finishes a woken wait");
     XrtTcpWriteResult result = {.cancellation = wait->cancellation};
     XrtManagedStatus status = result.cancellation.kind == XRT_TASK_CANCELLED ? XRT_MANAGED_OK :
         xrt_tcp_write_finish(&wait->operation, &result);
     xrt_native_net_tcp_write_drop(wait);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
-    xrt_native_task_check_result(result.cancellation, source);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
+    else (void)xrt_native_task_result_status(result.cancellation, source);
     return result.written || result.code == XR_NETERR_NONE ? (int64_t)result.written : -1;
 }
 
@@ -104,8 +105,10 @@ static XrtTaskHandle native_udp_send_step(XrtNativeUdpSendWait *wait, XrtTaskRes
 
 XR_FUNC XrtManagedStatus xrt_net_udp_send_begin(XrtNativeUdpSendWait *wait, const XrtNativeUdpSendCall *call,
     const XrtValuePlan *plan, uint32_t source) {
-    if (!call || !wait || wait->operation || wait->bytes || wait->ready || wait->cancellation.kind == XRT_TASK_CANCELLED ||
-        !xrt_backing_string_matches((const XrtManagedHeader *)call->address)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(call && wait && !wait->operation && !wait->bytes && !wait->ready &&
+        wait->cancellation.kind != XRT_TASK_CANCELLED &&
+        xrt_backing_string_matches((const XrtManagedHeader *)call->address),
+        "a datagram send starts with an empty wait and a string address");
     XrtNetWriteInput input = {0};
     XrtManagedStatus status = xrt_net_write_capture(&input, call->connection, call->bytes, plan, source);
     if (status != XRT_MANAGED_OK) return status;
@@ -136,7 +139,7 @@ XR_FUNC XrtManagedStatus xrt_net_udp_send_begin(XrtNativeUdpSendWait *wait, cons
 
 XRAY_API XrtManagedStatus xrt_native_net_udp_send_begin(XrtNativeUdpSendWait *wait,
     const XrtNativeUdpSendCall *call, uint32_t source) {
-    if (!call) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(call, "a datagram send names its call");
     const XrtValuePlan *plan = NULL;
     XrtManagedStatus status = xrt_native_net_conn_plan(call->image, call->connection_type, call->connection, &plan);
     return status == XRT_MANAGED_OK ? xrt_net_udp_send_begin(wait, call, plan, source) : status;
@@ -155,12 +158,12 @@ XRAY_API void xrt_native_net_udp_send_drop(XrtNativeUdpSendWait *wait) {
 }
 
 XRAY_API int64_t xrt_native_net_udp_send_finish(XrtNativeUdpSendWait *wait, uint32_t source) {
-    if (!wait || wait->ready) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XRT_PROVEN(wait && !wait->ready, "a datagram send finishes a woken wait");
     XrtDatagramResult result = {.count=-1,.cancellation=wait->cancellation};
     XrtManagedStatus status = result.cancellation.kind == XRT_TASK_CANCELLED ? XRT_MANAGED_OK :
         xrt_datagram_finish(&wait->operation, &result);
     xrt_native_net_udp_send_drop(wait);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
-    xrt_native_task_check_result(result.cancellation, source);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
+    else (void)xrt_native_task_result_status(result.cancellation, source);
     return result.count;
 }

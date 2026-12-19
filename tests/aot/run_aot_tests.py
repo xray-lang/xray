@@ -3,7 +3,7 @@
 
 Positive cases (basic/, modules/, coro/) are built to a native binary through
 the public `xray build --native` path, then run alongside `xray run` and
-compared on exit code and stdout. Negative cases (negative/) must be *rejected*
+compared on exit code and stdout. Fatal cases also pin stderr and the exact exit status. Negative cases (negative/) must be *rejected*
 by the AOT build, with a recognized diagnostic -- a rejection for the wrong
 reason is a failure, not a pass.
 
@@ -43,6 +43,25 @@ PROJECT_DIR = SCRIPT_DIR.parent.parent
 POSITIVE_SECTIONS = ("basic", "modules", "coro")
 NEGATIVE_SECTION = "negative"
 
+# The filetest suite checks code shape. Exercise these same sources as programs
+# too, so two backends agreeing on the wrong outcome cannot pass.
+MAP_FAULT = SCRIPT_DIR / "filetests/cgen/map_index_missing_key_prehashed_panic_boundary.xr"
+ERROR_SPLIT = SCRIPT_DIR / "filetests/link/error_panic_effect_split.xr"
+CATCH_REJECT = SCRIPT_DIR / "filetests/link/freestanding_catch_panic_reject.xr"
+POD_PREFIX = b"8\n4\n1\n2\n16909060\n"
+EXACT_RESULTS = {
+    SCRIPT_DIR / "basic/pod_slice_view_owner.xr": (
+        1, POD_PREFIX,
+        b"[Uncaught Panic] E0430: Slice<u8>.reinterpret<T>() length is not divisible by target size\n",
+    ),
+    SCRIPT_DIR / "basic/pod_slice_view_owner_alignment.xr": (
+        1, POD_PREFIX,
+        b"[Uncaught Panic] E0404: Slice<u8>.reinterpret<T>() source address is not aligned for target type\n",
+    ),
+    MAP_FAULT: (1, b"true\n", b"[Uncaught Panic] E0431: uncaught panic\n"),
+    ERROR_SPLIT: (0, b"true\n11\n", b""),
+}
+
 # A native build occasionally loses a race with a concurrent toolchain probe;
 # the shell runner retried three times before calling it a regression.
 BUILD_ATTEMPTS = 3
@@ -71,8 +90,6 @@ Status = report.Status
 class Config:
     xray: Path
     jobs: int
-    opt_level: str
-    aot_cache: Path
     bin_cache: Path
     disable_run_cache: bool
     shard_total: int
@@ -143,8 +160,7 @@ def build_native(config: Config, xr_file: Path, bin_out: Path, ws: workspace.Wor
             except OSError:
                 pass
             result = proc.run(
-                [config.xray, "build", "--native", "-O", config.opt_level,
-                 "--cache-dir", config.aot_cache, xr_file, "-o", tmp],
+                [config.xray, "build", "--native", xr_file, "-o", tmp],
                 timeout=config.case_timeout,
             )
             if result.ok:
@@ -157,7 +173,7 @@ def build_native(config: Config, xr_file: Path, bin_out: Path, ws: workspace.Wor
             pass
         # Positive sections must build; a persistent failure is a regression,
         # not a skip (expected-unsupported cases live under negative/).
-        return False, "native build failed after retries"
+        return False, "native build failed after retries: " + _head(last)
     finally:
         lock.release()
 
@@ -185,7 +201,8 @@ def run_positive(config: Config, xr_file: Path, ws: workspace.Workspace) -> Case
     if not ok:
         return CaseVerdict(name, Status.FAIL.value, detail)
 
-    if not config.disable_run_cache and (run_dir / "pass").is_file():
+    expected = EXACT_RESULTS.get(xr_file)
+    if expected is None and not config.disable_run_cache and (run_dir / "pass").is_file():
         return CaseVerdict(name, Status.PASS.value, "cached")
 
     vm = proc.run([config.xray, "run", xr_file, *(["--", *args] if args else [])],
@@ -196,6 +213,14 @@ def run_positive(config: Config, xr_file: Path, ws: workspace.Workspace) -> Case
         which = "VM" if vm.timed_out else "AOT"
         return CaseVerdict(name, Status.FAIL.value,
                            f"{which} timed out after {config.case_timeout}s")
+
+    if expected is not None:
+        for backend, result in (("VM", vm), ("AOT", aot)):
+            actual = (result.returncode, result.stdout, result.stderr)
+            if actual != expected:
+                return CaseVerdict(name, Status.FAIL.value, f"{backend} result mismatch",
+                                   f"    expected {expected!r}, got {actual!r}")
+        return CaseVerdict(name, Status.PASS.value)
 
     if vm.returncode != aot.returncode:
         return CaseVerdict(name, Status.FAIL.value,
@@ -243,8 +268,7 @@ def run_negative(config: Config, xr_file: Path, ws: workspace.Workspace) -> Case
         build_input = case_work / xr_file.name
 
     result = proc.run(
-        [config.xray, "build", "--native", "-O", config.opt_level,
-         "--cache-dir", config.aot_cache, build_input, "-o", case_work / "aot"],
+        [config.xray, "build", "--native", build_input, "-o", case_work / "aot"],
         timeout=config.case_timeout,
     )
     if result.timed_out:
@@ -253,6 +277,12 @@ def run_negative(config: Config, xr_file: Path, ws: workspace.Workspace) -> Case
         return CaseVerdict(name, Status.FAIL.value, "unexpected AOT success")
 
     log = (result.stdout + result.stderr).decode("utf-8", "replace")
+    if xr_file == CATCH_REJECT:
+        expected = f"{build_input}:5:13: error: E0337: panic cannot be caught\n"
+        if result.returncode == 1 and not result.stdout and result.stderr == expected.encode("utf-8"):
+            return CaseVerdict(name, Status.PASS.value, "rejected")
+        return CaseVerdict(name, Status.FAIL.value, "wrong panic-handler rejection", _head(result.stderr))
+
     for pattern in NEGATIVE_REJECTION_PATTERNS:
         if re.search(pattern, log):
             return CaseVerdict(name, Status.PASS.value, "rejected")
@@ -338,7 +368,6 @@ def main(argv: list[str]) -> int:
         xray_raw = str(Path(build_dir) / "xray") if build_dir else str(PROJECT_DIR / "build" / "xray")
     xray = Path(xray_raw)
 
-    opt_level = os.environ.get("XRAY_AOT_TEST_OPT", "0")
     shard_total = platform.env_int("XRAY_AOT_SHARD_TOTAL", 1)
     shard_index = int(os.environ.get("XRAY_AOT_SHARD_INDEX", "0") or 0)
     if shard_index >= shard_total:
@@ -350,9 +379,7 @@ def main(argv: list[str]) -> int:
         xray=xray,
         jobs=configure_jobs(os.environ.get("XRAY_AOT_TEST_JOBS",
                                            os.environ.get("XRAY_TEST_JOBS", "auto"))),
-        opt_level=opt_level,
-        aot_cache=cache.stable_cache_dir(PROJECT_DIR, "aot-objects", xray) / f"O{opt_level}",
-        bin_cache=cache.stable_cache_dir(PROJECT_DIR, "aot-test-bin", xray) / f"O{opt_level}",
+        bin_cache=cache.stable_cache_dir(PROJECT_DIR, "aot-test-bin", xray) / "native",
         disable_run_cache=platform.env_flag("XRAY_TEST_DISABLE_RUN_CACHE"),
         shard_total=shard_total,
         shard_index=shard_index,
@@ -362,7 +389,7 @@ def main(argv: list[str]) -> int:
     print("=== AOT Tests (VM / native equivalence) ===")
     print(f"Binary: {xray}")
     print(f"Jobs:   {config.jobs}")
-    print(f"Opt:    -O{opt_level}")
+    print("Build:  xray build --native (product defaults)")
     print(f"Cache:  {config.bin_cache}")
     if shard_total > 1:
         print(f"Shard:  {shard_index} / {shard_total}")
@@ -397,6 +424,12 @@ def main(argv: list[str]) -> int:
         (NEGATIVE_SECTION, path)
         for path in cases_by_section[NEGATIVE_SECTION]
     ]
+    positive.extend(("filetests", p) for p in (MAP_FAULT, ERROR_SPLIT))
+    negative.append((NEGATIVE_SECTION, CATCH_REJECT))
+    missing = [str(p) for p in (*EXACT_RESULTS, CATCH_REJECT) if not p.is_file()]
+    if missing:
+        print("FAIL: missing required AOT cases: " + ", ".join(missing))
+        return 1
     everything = positive + negative
     if shard_total > 1:
         everything = [item for i, item in enumerate(everything)

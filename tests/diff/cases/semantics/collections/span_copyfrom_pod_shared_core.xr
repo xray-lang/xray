@@ -1,4 +1,5 @@
 // anchor: span-copyfrom-pod-shared-core
+// death: E0430
 fn main() {
     var dst = Array<u32>(4, 0)
     var src = Array<u32>(2, 0)
@@ -26,14 +27,9 @@ fn main() {
     print((overlap[1] as i64))
     print((overlap[2] as i64))
     print((overlap[3] as i64))
-    try {
-        var tooSmall: Slice<u32> = dstSlice[0:1]
-        tooSmall.copyFrom(srcSlice)
-        print(999)
-    } catch panic (p) {
-        print(p.message)
-        print(p.code)
-    }
+    var tooSmall: Slice<u32> = dstSlice[0:1]
+    tooSmall.copyFrom(srcSlice)
+    print(999)
 }
 
 main()

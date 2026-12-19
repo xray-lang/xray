@@ -8,36 +8,36 @@
 fn test_int_to_string() {
     var x = 42
     var s = string(x)
-    assertEqual(s, "42")
-    assertEqual(typeName(s), "string")
+    expectEqual(s, "42")
+    expectEqual(typeName(s), "string")
 }
 
 @test
 fn test_float_to_string() {
     var x = 3.14
     var s = string(x)
-    assertEqual(s.startsWith("3.14"), true)
+    expectEqual(s.startsWith("3.14"), true)
 }
 
 @test
 fn test_bool_to_string() {
-    assertEqual(string(true), "true")
-    assertEqual(string(false), "false")
+    expectEqual(string(true), "true")
+    expectEqual(string(false), "false")
 }
 
 // ===== 转为整数 =====
 
 @test
 fn test_string_to_int() {
-    assertEqual(i64.parse("42"), 42)
-    assertEqual(i64.parse("-100"), -100)
-    assertEqual(i64.parse("0"), 0)
+    expectEqual(i64.parse("42"), 42)
+    expectEqual(i64.parse("-100"), -100)
+    expectEqual(i64.parse("0"), 0)
 }
 
 @test
 fn test_float_to_int() {
-    assertEqual((3.7 as i64), 3)
-    assertEqual((-2.9 as i64), -2)
+    expectEqual((3.7 as i64), 3)
+    expectEqual((-2.9 as i64), -2)
 }
 
 // ===== 转为浮点数 =====
@@ -45,34 +45,34 @@ fn test_float_to_int() {
 @test
 fn test_string_to_float() {
     var f = f64.parse("3.14")
-    assertEqual(f > 3.13, true)
-    assertEqual(f < 3.15, true)
+    expectEqual(f > 3.13, true)
+    expectEqual(f < 3.15, true)
 }
 
 @test
 fn test_int_to_float() {
     var f = (42 as f64)
-    assertEqual(f, 42.0)
+    expectEqual(f, 42.0)
 }
 
 // ===== 转为布尔值 =====
 
 @test
 fn test_int_to_bool() {
-    assertEqual(bool(0), false)
-    assertEqual(bool(1), true)
-    assertEqual(bool(-1), true)
+    expectEqual(bool(0), false)
+    expectEqual(bool(1), true)
+    expectEqual(bool(-1), true)
 }
 
 @test
 fn test_string_to_bool() {
-    assertEqual(bool(""), false)
-    assertEqual(bool("hello"), true)
+    expectEqual(bool(""), false)
+    expectEqual(bool("hello"), true)
 }
 
 @test
 fn test_null_to_bool() {
-    assertEqual(bool(null), false)
+    expectEqual(bool(null), false)
 }
 
 // ===== 数组转换 =====
@@ -81,9 +81,9 @@ fn test_null_to_bool() {
 fn test_array_unique() {
     var arr = [1, 2, 2, 3, 3, 3]
     var s = Set([1, 2, 3])  // 手动去重
-    assertEqual(len(s), 3)
-    assertEqual(s.contains(1), true)
-    assertEqual(s.contains(2), true)
-    assertEqual(s.contains(3), true)
+    expectEqual(len(s), 3)
+    expectEqual(s.contains(1), true)
+    expectEqual(s.contains(2), true)
+    expectEqual(s.contains(3), true)
 }
 

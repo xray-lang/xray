@@ -119,10 +119,8 @@ static XrXirStatus affine_reachable(AffineCheck *a) {
     while (head<tail) {
         uint32_t b=a->queue[head++];const XrXirBlock *block=&a->function->blocks[b];
         const XrXirInstruction *term=&a->function->instructions[block->first+block->count-1];
-        for (uint32_t e=0;e<3;++e) {
-
-            if (e<2 ? e>=affine_rules[term->op].edges : !block->panic) continue;
-            uint32_t target=e<2 ? term->targets[e] : block->panic;
+        for (uint32_t e=0;e<affine_rules[term->op].edges;++e) {
+            uint32_t target=term->targets[e];
             if (!a->reachable[target]) {a->reachable[target]=1;a->queue[tail++]=target;}
         }
     }
@@ -269,19 +267,10 @@ static XrXirStatus affine_phi_edge(AffineCheck *a,uint32_t from,uint32_t target,
 static XrXirStatus affine_edges(AffineCheck *a,uint32_t b,bool check,bool *changed) {
     const XrXirBlock *block=&a->function->blocks[b];
     const XrXirInstruction *term=&a->function->instructions[block->first+block->count-1];
-    for (uint32_t e=0;e<3;++e) {
-
-        if (e<2 ? e>=affine_rules[term->op].edges : !block->panic) continue;
-        uint32_t target=e<2 ? term->targets[e] : block->panic;
+    for (uint32_t e=0;e<affine_rules[term->op].edges;++e) {
+        uint32_t target=term->targets[e];
         XrXirStatus status=affine_copy(a,a->edge,a->current);if (status!=XR_XIR_OK) return status;
-        if (e<2) {
-            status=affine_phi_edge(a,b,target,check);if (status!=XR_XIR_OK) return status;
-        } else for (uint32_t w=0;w<a->words;++w) {
-
-            /* A panic can happen at any prefix. Local definitions cannot
-             * escape through it, and a prior transfer cannot be undone. */
-            a->edge[w]&=a->inputs[(size_t)b*a->words+w];
-        }
+        status=affine_phi_edge(a,b,target,check);if (status!=XR_XIR_OK) return status;
         if (check) continue;
         for (uint32_t w=0;w<a->words;++w) {
 

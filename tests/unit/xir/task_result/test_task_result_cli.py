@@ -1,87 +1,169 @@
-"""Run the complete four-state TaskResult Source bytes through CLI VM, C11 and native."""
-from pathlib import Path
+"""Check three-state task observations and process-fatal worker faults."""
 import argparse
 import hashlib
 import json
+import os
+from pathlib import Path
 import sys
 import tempfile
 
 
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[3]
+FIXTURES = HERE / 'fixtures'
+sys.path.insert(0, str(ROOT / 'scripts'))
+from xray_process import run_child
+
+
+PRIMARY = '[Uncaught Panic] E0446: try! failed: B.Bad("panic é\0界")\n'
+PROGRAMS = {
+    'observe': (0, b'0\n42\n1\nerror\n2\ncancelled\n', b''),
+    'worker_replaced': (1, b'waiting\n',
+                        (PRIMARY + '[Replaced Error] A.Bad("replaced é\0界")\n').encode()),
+    'local_replaced': (1, b'',
+                       (PRIMARY + '[Replaced Error] UnsafeError.Bad(LocalPayload(value: 7))\n').encode()),
+    'cancel_cleanup': (70, b'fatal-started\nfatal-cleanup\n',
+                       b'[Fatal Cleanup] E0420: division by zero\n[Prior Cancellation]\n'),
+}
+
+REJECTIONS = {
+    'never-error': ('enum A{Bad}\nconst r=TaskResult<i64,Never>.Error{error:A.Bad}',
+                    b':2:31: error: TaskResult Error cannot be constructed with Never'),
+    'wrong-error-bound': ('enum A{Bad}\nenum B{Bad}\nconst r=TaskResult<i64,A>.Error{error:B.Bad}',
+                          b'error: constructed XIR failed checking at function 0 block 0 instruction 2 (status 3)'),
+    'old-arity': ('const r:TaskResult<i64>=TaskResult<i64,Never>.Cancelled',
+                  b':1:9: error: nominal type requires its exact explicit arguments'),
+    'poll-argument': ('fn value()->i64{return 7}\nvar task=go value()\ntask.poll(1)',
+                      b':3:6: error: Task member requires its admitted zero-argument recipe'),
+    'result-readonly': ('fn value()->i64{return 7}\nconst task=go value()\ntask.awaitResult()',
+                        b':3:1: error: ref requires a mutable stored binding'),
+    'ordinary-null-type': ('enum Ordinary{Value{value:null}}\nconst r=Ordinary.Value{value:()}',
+                           b':1:6: error: this type syntax is not yet supported by the compiler'),
+    'ctfe': ('fn value()->i64{return 7}\nfn answer()->i64{var t=go value();const r=t.poll();return 0}\n'
+             'const r=comptime answer()',
+             b':3:9: error: comptime requires an admitted deterministic closed-value call closure'),
+    'recursive-error': ('enum Loop { Again { value: TaskResult<i64,Loop> } }\n'
+                        'fn work()->Loop { return Loop.Again { value: TaskResult<i64,Loop>.Success { value: 42 } } }\n'
+                        'export fn answer()->i64 { var task = go work(); return 42 }\n',
+                        b':3:41: error: a Task result must be Sendable: in field `value` of `Loop`, '
+                        b'`prelude.TaskResult<i64, Loop>` is not Sendable'),
+    'recursive-union': ('enum Other { Bad }\nenum Loop { Again { value: TaskResult<i64,Loop|Other> } }\n'
+                        'fn work()->Loop { return Loop.Again { value: TaskResult<i64,Loop|Other>.Success { value: 42 } } }\n'
+                        'export fn answer()->i64 { var task=go work();return 42 }\n',
+                        b':4:39: error: a Task result must be Sendable: in field `value` of `Loop`, '
+                        b'`prelude.TaskResult<i64, Other | Loop>` is not Sendable'),
+    'retired-variant': ('fn old(r:TaskResult<i64,Never>) { match (r) { TaskResult.Panic { info: _ } => {}, _ => {}, } }',
+                        b':1:47: error: pattern variant or payload syntax mismatch'),
+    'retired-type': ('fn old(info: PanicInfo) {}',
+                     b':1:14: error: name does not resolve to an admitted nominal type'),
+}
+
+NESTED = {
+    'readonly-class': ('class Box implements Sendable {\n items: Array<Box>\n init(items:Array<Box>){this.items=items}\n}\n'
+                       'enum E{Bad{value:Box}}\n'
+                       'fn work()->TaskResult<i64,E>{return TaskResult<i64,E>.Success{value:42}}\n'),
+    'union-result': ('enum A{Bad}\nenum B{Bad}\n'
+                     'fn work()->TaskResult<i64,A|B>{return TaskResult<i64,A|B>.Error{error:B.Bad}}\n'),
+}
+ANSWER = 'export fn answer()->i64{var task=go work();const result=task.awaitResult();return 42}\nprint(answer())\n'
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ('root', 'binary', 'source', 'expect'):
-        parser.add_argument('--' + name, type=Path, required=True)
+    parser.add_argument('--binary', type=Path, required=True)
+    parser.add_argument('--case', choices=['checked', *PROGRAMS, 'full', 'recursive'])
     args = parser.parse_args()
-    sys.path.insert(0, str(args.root.resolve() / 'scripts'))
-    from xray_process import run_child
     binary = args.binary.resolve()
-    source = args.source.read_bytes()
-    oracle = json.loads(args.expect.read_text(encoding='utf-8'))
-    assert len(source) == oracle['sourceBytes']
-    assert hashlib.sha256(source).hexdigest() == oracle['sourceSHA256']
-    expected = bytes.fromhex(oracle['stdoutHex'])
-    assert len(expected) == oracle['stdoutBytes']
+    environment = dict(os.environ, NO_COLOR='1', XRAY_BACKTRACE='0', XRAY_STDLIB_PATH=str(ROOT / 'stdlib'))
     with tempfile.TemporaryDirectory(prefix='xray-task-result-') as temporary:
         directory = Path(temporary)
 
-        def run(command):
+        def run(*command):
             with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
-                code = run_child(command, cwd=directory, stdout=stdout, stderr=stderr, timeout=120)
+                code = run_child(list(map(str, command)), env=environment, cwd=directory,
+                                 stdout=stdout, stderr=stderr, timeout=30)
                 stdout.seek(0)
                 stderr.seek(0)
                 return code, stdout.read(), stderr.read()
 
-        path = directory / 'task-result.xr'
-        path.write_bytes(source)
-        for verb, wanted in [('check', b''), ('run', expected)]:
-            code, actual, errors = run([str(binary), verb, str(path)])
-            assert code == 0 and actual == wanted and not errors, (verb, code, actual, errors)
-        generated = directory / 'task-result.c'
-        code, actual, errors = run([str(binary), 'build', '-c', str(path), '-o', str(generated)])
-        assert code == 0 and actual == ('Generated: ' + str(generated) + '\n').encode() and not errors
-        assert b'xr_xir_instance_task_await_result_at(view,' in generated.read_bytes()
-        native = directory / 'task-result.exe'
-        code, actual, errors = run([str(binary), 'build', str(path), '-o', str(native)])
-        assert code == 0 and actual == ('Built: ' + str(native) + '\n').encode() and not errors
-        path.unlink()
-        code, actual, errors = run([str(native)])
-        assert code == 0 and actual == expected and not errors, (code, actual, errors)
-        print(f'complete TaskResult: {len(source)} source bytes, {len(expected)} stdout bytes, source retired PASS')
-        crlf = source.replace(b'\n', b'\r\n')
-        assert crlf.replace(b'\r\n', b'\n') == source and crlf != source
-        path.write_bytes(crlf)
-        for verb, wanted in [('check', b''), ('run', expected)]:
-            code, actual, errors = run([str(binary), verb, str(path)])
-            assert code == 0 and actual == wanted and not errors, ('CRLF', verb, code, actual, errors)
-        print(f'complete CRLF Source {len(crlf)} bytes, unchanged raw stdout PASS')
-        cases = [
-            ('never-error', 'enum A{Bad}\nconst r=TaskResult<i64,Never>.Error{error:A.Bad}', b'Never'),
-            ('wrong-error-bound', 'enum A{Bad}\nenum B{Bad}\nconst r=TaskResult<i64,A>.Error{error:B.Bad}', b'failed checking'),
-            ('old-arity', 'const r:TaskResult<i64>=TaskResult<i64,Never>.Cancelled', b'exact explicit arguments'),
-            ('poll-argument', 'fn value()->i64{return 7}\nvar task=go value()\ntask.poll(1)', b'zero-argument recipe'),
-            ('result-readonly', 'fn value()->i64{return 7}\nconst task=go value()\ntask.awaitResult()', b'mutable stored binding'),
-            ('value-union', 'enum A{Bad}\nenum B{Bad}\nfn ordinary(v:A|B){}', b''),
-            ('ordinary-null-type', 'enum Ordinary{Value{value:null}}\nconst r=Ordinary.Value{value:()}', b'this type syntax is not yet supported by the compiler'),
-            ('ctfe', 'fn value()->i64{return 7}\nfn answer()->i64{var t=go value();const r=t.poll();return 0}\nconst r=comptime answer()', b'')]
-        for name, text, reason in cases:
-            path.write_text(text, encoding='utf-8', newline='\n')
-            code, actual, errors = run([str(binary), 'check', str(path)])
-            assert code != 0 and not actual and reason in errors, (name, code, actual, errors)
-        print('TaskResult Never/E bounds, old arity, ref receiver, ordinary union/null-type and CTFE refusal controls PASS')
-        recursive_sources = ['enum Loop { Again { value: TaskResult<i64,Loop> } }\nexport fn answer()->i64{return 42}\n', 'enum Loop { Again { value: TaskResult<i64,Loop> } }\nfn work()->Loop { return Loop.Again { value: TaskResult<i64,Loop>.Success { value: 42 } } }\nexport fn answer()->i64 { var task = go work(); return 42 }\n', 'enum Other { Bad }\nenum Loop { Again { value: TaskResult<i64,Loop|Other> } }\nfn work()->Loop { return Loop.Again { value: TaskResult<i64,Loop|Other>.Success { value: 42 } } }\nexport fn answer()->i64 { var task=go work();return 42 }\n', 'class Box implements Sendable {\n items: Array<Box>\n init(items:Array<Box>){this.items=items}\n}\nenum E{Bad{value:Box}}\nfn work()->TaskResult<i64,E>{return TaskResult<i64,E>.Success{value:42}}\nexport fn answer()->i64{var task=go work();const result=task.awaitResult();return 42}\nprint(answer())\n']
-        recursive_sources.append('enum A{Bad}\nenum B{Bad}\nfn work()->TaskResult<i64,A|B>{return TaskResult<i64,A|B>.Error{error:B.Bad}}\nexport fn answer()->i64{var task=go work();const result=task.awaitResult();return 42}\nprint(answer())\n')
-        for index, text in enumerate(recursive_sources):
-            path.write_text(text, encoding='utf-8', newline='\n')
-            code, actual, errors = run([str(binary), 'check', str(path)])
-            if index in (1, 2):
-                assert code == 1 and not actual and b'failed checking' in errors, (index, code, actual, errors)
-            else:
-                assert code == 0 and not actual and not errors, (index, code, actual, errors)
-                if index >= 3:
-                    code, actual, errors = run([str(binary), 'run', str(path)])
-                    assert code == 0 and actual == b'42\n' and not errors, (code, actual, errors)
-        print('TaskResult recursive E/union Sendable refuse; legal readonly Class identity and declaration-only controls PASS')
+        def verify(expected, *command):
+            actual = run(*command)
+            assert actual == expected, (command, actual, expected)
 
+        def write(name, source):
+            path = directory / (name + '.xr')
+            path.write_bytes(source)
+            return path
+
+        def execute(name, source, expected):
+            path = write(name, source)
+            verify((0, b'', b''), binary, 'check', path)
+            verify(expected, binary, 'run', path)
+            if name in ('observe', 'full'):
+                generated = directory / (name + '.c')
+                verify((0, f'Generated: {generated}\n'.encode(), b''), binary, 'build', '-c', path, '-o', generated)
+                code = generated.read_bytes()
+                assert b'xrt_native_task_probe(' in code and b'xrt_native_task_poll_into_status(' in code, name
+            native = directory / (name + ('.exe' if os.name == 'nt' else '.out'))
+            verify((0, f'Built: {native}\n'.encode(), b''), binary, 'build', '--native', path, '-o', native)
+            path.unlink()
+            verify(expected, native)
+            print(name, 'VM and native with source retired', expected[0], flush=True)
+
+        if args.case in (None, 'checked', 'full'):
+            source = (FIXTURES / 'task_result.xr').read_bytes()
+            oracle = json.loads((FIXTURES / 'task_result.expected.json').read_text(encoding='utf-8'))
+            assert len(source) == oracle['sourceBytes']
+            assert hashlib.sha256(source).hexdigest() == oracle['sourceSHA256']
+            expected = bytes.fromhex(oracle['stdoutHex'])
+            assert len(expected) == oracle['stdoutBytes']
+            crlf = source.replace(b'\n', b'\r\n')
+            assert crlf.replace(b'\r\n', b'\n') == source and crlf != source
+
+        if args.case in (None, 'checked'):
+            accepted = {
+                'task-result': source,
+                'task-result-crlf': crlf,
+                'value-union': b'enum A{Bad}\nenum B{Bad}\nfn ordinary(v:A|B){}',
+                'recursive-type': b'enum Loop { Again { value: TaskResult<i64,Loop> } }\nexport fn answer()->i64{return 42}\n',
+            }
+            for name, program in accepted.items():
+                verify((0, b'', b''), binary, 'check', write(name, program))
+            for name, prefix in NESTED.items():
+                verify((0, b'', b''), binary, 'check', write(name, (prefix + ANSWER).encode()))
+            for name, (program, reason) in REJECTIONS.items():
+                path = write(name, program.encode())
+                code, output, errors = run(binary, 'check', path)
+                first = errors.split(b'\n', 1)[0]
+                if reason.startswith(b':'):
+                    reason = str(path).encode() + reason
+                assert code == 1 and not output and first == reason, (name, code, output, errors)
+            print('TaskResult checked inputs and rejection controls passed', flush=True)
+
+        for name, result in PROGRAMS.items():
+            if args.case in (None, name):
+                execute(name, (FIXTURES / (name + '.xr')).read_bytes(), result)
+        if args.case in (None, 'full'):
+            execute('unit-array', b"""fn returnedResult() -> TaskResult<null,Never> {
+    return TaskResult<null,Never>.Success { value: () }
+}
+fn rows() -> Array<TaskResult<null,Never>> {
+    return [returnedResult(), TaskResult<null,Never>.Cancelled]
+}
+const values = rows()
+print(len(values))
+print(values[0].ordinal)
+print(values[1].ordinal)
+""", (0, b'2\n0\n2\n', b''))
+            execute('full', source, (0, expected, b''))
+            verify((0, expected, b''), binary, 'run', write('full-crlf', crlf))
+        if args.case in (None, 'recursive'):
+            for name, prefix in NESTED.items():
+                execute(name, (prefix + ANSWER).encode(), (0, b'42\n', b''))
+            execute('nested_text', (FIXTURES / 'nested_text.xr').read_bytes(),
+                    (0, ('nested é\0界\n' * 3).encode(), b''))
+            execute('error_snapshot', (FIXTURES / 'error_snapshot.xr').read_bytes(),
+                    (0, ('worker é\0界\n' * 2 + 'local é\0界\n' * 2 + 'nested é\0界\n' * 2).encode(), b''))
 
 
 if __name__ == '__main__':

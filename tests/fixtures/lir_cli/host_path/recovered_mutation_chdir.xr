@@ -1,0 +1,17 @@
+import io
+import os
+import path
+
+fn checked() {
+    const key = "XRAY_TEST_RECOVERED_HOST_ENV"
+    assert(os.setenv(key, "retained"))
+    const snapshot = os.environ()
+    assert(os.unsetenv(key))
+    const before = os.getcwd()
+    print(io.chdir(path.from("directory\0ignored")))
+
+    assert(os.getcwd() == before)
+    print(snapshot[key])
+}
+
+checked()

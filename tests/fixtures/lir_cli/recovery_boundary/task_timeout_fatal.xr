@@ -1,0 +1,16 @@
+import time
+
+fn compute(n: i64) -> i64 {
+    time.sleep(1)
+    return 42 / n
+}
+fn waitFor(n: i64) {
+    const label = "held ${n}"
+    defer { print("release", label) }
+    const child = go compute(n)
+    try { print(label, Task.timeout(child, 10000)) }
+    catch(e: Timeout) { print("timeout") }
+    print(label)
+}
+waitFor(0)
+waitFor(2)

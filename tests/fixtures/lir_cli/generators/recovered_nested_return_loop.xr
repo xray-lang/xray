@@ -1,0 +1,24 @@
+fn values(n: i64) -> Iterator<i64> {
+    yield n
+    yield 10 / n
+}
+
+// Close both loops before running the outer defer. Its failure discards
+// the returned String, and its success gives the String to the caller.
+fn first(n: i64) -> string {
+    defer { print(5 / n) }
+    for (v in values(1)) {
+        for (u in values(n)) { return "sum " + string(u + v) }
+    }
+    return "none"
+}
+
+fn all(n: i64) {
+    for (v in values(1)) {
+        for (u in values(n)) { print(u + v) }
+    }
+}
+
+print(first(1))
+all(0)
+all(2)

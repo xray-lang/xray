@@ -1,0 +1,19 @@
+fn flags(keep: bool) -> Map<string, bool>? {
+    if (keep) { return {"key": true} }
+    return null
+}
+
+fn read(n: i64, keep: bool) {
+    const saved = flags(keep)
+    const other = flags(!keep)
+    const value = 12 / n
+    print(value, saved == null, other == null)
+    if (saved != null) { print(saved!["key"]) }
+    if (other != null) { print(other!["key"]) }
+}
+
+fn run(n: i64, keep: bool) {
+    read(n, keep)
+}
+
+run(0, true)

@@ -8,8 +8,8 @@ fn test_is_pattern_no_binding() {
             is string => "text",
         }
     }
-    assertEqual(classify(1), "integer")
-    assertEqual(classify("foo"), "text")
+    expectEqual(classify(1), "integer")
+    expectEqual(classify("foo"), "text")
 }
 
 @test
@@ -20,8 +20,8 @@ fn test_is_pattern_with_binding() {
             is string s => "str:" + s,
         }
     }
-    assertEqual(describe(42), "int:42")
-    assertEqual(describe("hi"), "str:hi")
+    expectEqual(describe(42), "int:42")
+    expectEqual(describe("hi"), "str:hi")
 }
 
 @test
@@ -33,9 +33,9 @@ fn test_is_pattern_three_arms() {
             is bool => 3,
         }
     }
-    assertEqual(tag(1), 1)
-    assertEqual(tag("a"), 2)
-    assertEqual(tag(true), 3)
+    expectEqual(tag(1), 1)
+    expectEqual(tag("a"), 2)
+    expectEqual(tag(true), 3)
 }
 
 @test
@@ -46,7 +46,7 @@ fn test_is_pattern_with_wildcard_fallback() {
             _ => "other",
         }
     }
-    assertEqual(check(1), "i")
-    assertEqual(check("x"), "other")
-    assertEqual(check(1.5), "other")
+    expectEqual(check(1), "i")
+    expectEqual(check("x"), "other")
+    expectEqual(check(1.5), "other")
 }

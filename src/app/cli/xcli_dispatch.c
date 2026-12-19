@@ -65,6 +65,7 @@ static int string_distance(const char *s1, const char *s2) {
 XR_FUNC int cmd_repl(const XrCliInvocation *inv);
 XR_FUNC int cmd_run(const XrCliInvocation *inv);
 XR_FUNC int cmd_test(const XrCliInvocation *inv);
+XR_FUNC int xr_cli_test_child(const char *path, const char *name);
 XR_FUNC int cmd_check(const XrCliInvocation *inv);
 XR_FUNC int cmd_fmt(const XrCliInvocation *inv);
 XR_FUNC int cmd_build(const XrCliInvocation *inv);
@@ -197,6 +198,11 @@ bool xr_cli_suggest_command(const char *input) {
 int xr_cli_main(int argc, char **argv) {
     XR_DCHECK(argc >= 1, "argc must be >= 1");
     XR_DCHECK(argv != NULL, "argv is NULL");
+
+    /* The test supervisor re-enters this executable with a single exact
+     * action. A child never discovers files or starts another test process. */
+    if (argc == 4 && !strcmp(argv[1], "--xray-test-child"))
+        return xr_cli_test_child(argv[2], argv[3]);
 
     /* Parse global flags */
     XrCliContext ctx;

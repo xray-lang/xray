@@ -7,7 +7,6 @@
 #define XNATIVE_NET_READ_H
 
 #include "xnative_connect.h"
-#include "xnative_host_nullable.h"
 #include "xnative_values.h"
 #include "xray_native_values.h"
 
@@ -19,18 +18,19 @@ typedef struct XrtNetReadResult {
     int64_t count;
 } XrtNetReadResult;
 
-XR_FUNC XrtManagedStatus xrt_net_read_into_publish(XrtNetReadInto *, XrtPlace, size_t temporary,
+XR_FUNC XrtManagedStatus xrt_net_read_into_publish(XrtNetReadInto *, XrtPlace,
     XrtNetReadResult *);
-XR_FUNC int64_t xrt_net_read_into_finish(XrtNetReadInto *, XrtPlace, size_t temporary,
+XR_FUNC int64_t xrt_net_read_into_finish(XrtNetReadInto *, XrtPlace,
     XrtNetReadResult *, XrtManagedStatus, uint32_t source);
 XR_FUNC void xrt_net_read_result_drop(XrtNetReadResult *);
 
 XR_FUNC XrtManagedStatus xrt_net_read_reserve(XrtValueRoot *, size_t capacity, XrtManagedHeader **empty);
+/* Give the reserved Array its received length and move it to the output. */
+XR_FUNC XrtManagedStatus xrt_net_read_take(XrtManagedHeader **owned, size_t count, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_net_read_storage(XrtValueRoot *, XrtBillingOwner *, size_t maximum,
     XrtManagedHeader **provided, XrtManagedHeader **empty);
-XR_FUNC XrtManagedStatus xrt_net_read_prepare(const XrtNativeFileResult *, size_t temporary, XrtHostNullablePlaces *);
-XR_FUNC XrtManagedStatus xrt_net_read_stage(const XrtHostNullablePlaces *, XrtManagedHeader **owned, size_t count);
-XR_FUNC void xrt_net_read_publish(const XrtHostNullablePlaces *, bool present, uint32_t source);
+/* Consume the pending receive even on error. Only success transfers a backing. */
+XR_FUNC XrtManagedHeader *xrt_net_read_finish(XrtNetReadResult *, XrtManagedStatus, uint32_t source);
 XR_FUNC XrtManagedStatus xrt_net_tcp_read_begin(XrtNativeTcpReadWait *, const XrtNativeTcpReadCall *,
     const XrtValuePlan *, uint32_t source);
 XR_FUNC XrtManagedStatus xrt_net_tcp_read_begin_reserved(XrtNativeTcpReadWait *, const XrtNativeTcpReadCall *,

@@ -6,6 +6,7 @@
  *
  * test_lir_bytecode_alloc.c - Relocating compilation and representative OOMs.
  */
+#include "vm_alloc_report.h"
 #include "../lir/lir_test_programs.h"
 #include "../lir/lir_text_call_fixture.h"
 #include "base/xmalloc.h"
@@ -129,10 +130,10 @@ static size_t observed_location_count(const XrtLocationOwner *owner) {
 static XrRbcExecution *slice_running_execution;
 static XrtManagedStatus slice_observe_inline(const XrtInlineValueHome *,const XrtInlineValueSpec *,const void *);
 static bool slice_observe_retain(XrtManagedHeader *);
-static _Noreturn void slice_observe_failure(XrtManagedStatus,uint32_t);
+static XR_NORET void slice_observe_failure(XrtExec *,XrtManagedStatus,uint32_t);
 #define xrt_inline_value_replace slice_observe_inline
 #define xrt_managed_retain slice_observe_retain
-#define xrt_native_managed_failure slice_observe_failure
+#define xrt_fatal_managed slice_observe_failure
 /* Typed activations come from billed metadata, not the hooked xr_malloc. */
 static size_t metadata_allocations;
 static XrtManagedStatus counted_metadata_allocate(XrtBillingOwner *billing,size_t bytes,void **empty) {
@@ -142,7 +143,7 @@ static XrtManagedStatus counted_metadata_allocate(XrtBillingOwner *billing,size_
 #define xrt_managed_metadata_allocate counted_metadata_allocate
 #include "vm/register/xrbc.c"
 #undef xrt_managed_metadata_allocate
-#undef xrt_native_managed_failure
+#undef xrt_fatal_managed
 #undef xrt_managed_retain
 #undef xrt_inline_value_replace
 #undef xrt_locations_count
@@ -621,13 +622,18 @@ static void compiled_string_edge_owners(bool stationary) {
             XrLirInstruction op={.op=XR_LIR_STRING_LITERAL,.type=XR_LIR_STRING,.bits=literal.id};
             OK(xr_lir_emit_value(m,entry,&op,&values[n]));
         } else {
-            // An unwrapped call result keeps a real transfer; a local producer would stay in one home.
             values[n]=test_text_call(m,entry,
                 test_text_function(m,n ? "moved_text_short" : "moved_text_long",n ? 1234 : 12345));
         }
         OK(xr_lir_block_parameter(m,join,n,&parameters[n]));
     }
-    test_branch(m,entry,join,values,2);XrLirValue length={0};
+    if (stationary) test_branch(m,entry,join,values,2);
+    else {
+        XrLirValue swapped[]={values[1],values[0]},choose=test_constant(m,entry,XR_LIR_I1,1);
+        OK(xr_lir_set_terminator(m,entry,&(XrLirInstruction){.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,
+            .operands=&choose,.operand_count=1,.edges={{join,values,2},{join,swapped,2}},.edge_count=2}));
+    }
+    XrLirValue length={0};
     XrLirInstruction op={.op=XR_LIR_STRING_LEN,.type=XR_LIR_I64,.operands=&parameters[0],.operand_count=1};
     OK(xr_lir_emit_value(m,join,&op,&length));
     for(unsigned n=0;n<2;++n) {
@@ -642,14 +648,19 @@ static void compiled_string_edge_owners(bool stationary) {
     const XrRbcModule *module=xr_rbc_program_view(program);
     const XrLirValueHomes *homes=xr_rbc_module_value_homes(module,0);
     const XrRbcValueCode *code=xr_rbc_module_value_code(module,0);
-    CHECK(homes && code && code->homes==homes && homes->frame.slot_count>=4);
+    CHECK(homes && code && code->homes==homes && homes->frame.slot_count>=2);
     if (stationary) {
         CHECK(!homes->edge_count);
         for (unsigned n=0;n<2;++n)
             CHECK(xr_lir_home_stationary_edge(homes,values[n].id,parameters[n].id));
         CHECK(homes->values[values[0].id].first_owner != homes->values[values[1].id].first_owner);
     } else {
-        CHECK(homes->edge_count==1 && homes->edges[0].count==2);
+        CHECK(homes->edge_count==2 && homes->edges[0].count==2 && homes->edges[1].count==2);
+        for(unsigned e=0;e<2;++e) for(unsigned n=0;n<2;++n) {
+            const XrLirHomeTransfer *move=&homes->transfers[homes->edges[e].first+n];
+            CHECK(move->source==values[n^e].id && move->target==parameters[n].id);
+            CHECK(move->transfer_mode==XR_LIR_OWNERSHIP_TRANSFER_MOVE);
+        }
     }
     for(unsigned repeat=0;repeat<2;++repeat) {
         uint64_t result=0;
@@ -1036,6 +1047,57 @@ static void aggregate_call_compiler_failures(bool aggregate) {
     attempts = 0;
 }
 
+/* Sweep a real billing owner to its first successful budget. Each failed
+ * allocation ends the guest process. Only a complete OOM report at one
+ * of the program's actual locations counts as an injected failure. */
+static size_t allocation_sweep(const char *name, uint32_t variant, XrRbcProgram *program, size_t limit,
+    uint32_t literal, size_t *literal_budget) {
+    char argument[32];
+    snprintf(argument, sizeof(argument), "%u", variant);
+    for (size_t budget = 0; budget <= limit; ++budget) {
+        char site[32];
+        snprintf(site, sizeof(site), "%zu", budget);
+        VmDeathReport report;
+        vm_death_capture(name, site, argument, &report);
+        if (!report.status && !report.length && !report.written) {
+            CHECK(budget);
+            return budget;
+        }
+        uint32_t source = 0;
+        if (!allocation_report(&report, program->locations, XR_XIR_VALUE_OOM, &source)) {
+            fprintf(stderr, "%s:%u budget %zu exit %d\n", name, variant, budget, report.status);
+            fwrite(report.error, 1, report.length, stderr);
+            exit(2);
+        }
+        if (literal && source == literal) *literal_budget = budget;
+    }
+    exit(2);
+}
+
+static void allocation_probe(XrRbcProgram *program, const uint64_t *arguments, size_t count) {
+    XrRbcExecution *execution = NULL;
+    CHECK(xr_rbc_program_prepare(program, arguments, count, &execution) == XR_RBC_OK);
+    XrtBillingOwner *billing = NULL;
+    CHECK(xrt_native_values_prepare(&execution->values, &billing) == XRT_MANAGED_OK && xrt_billing_owner_retain(billing));
+    XrtBillingOwner *control = NULL;
+    CHECK(xrt_billing_owner_new(NULL, SIZE_MAX, &control) == XRT_MANAGED_OK);
+    XrtBillingStats baseline = xrt_billing_owner_stats(control);
+    xrt_billing_owner_drop(control);
+    xrt_billing_owner_fail_after(billing, (size_t)strtoull(vm_death_site, NULL, 10));
+    XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
+    CHECK(outcome && xr_rbc_outcome_status(outcome) == XR_RBC_OK && !execution->stack.values &&
+        !execution->state && xrt_value_root_empty(&execution->values));
+    xrt_billing_owner_fail_after(billing, SIZE_MAX);
+    xr_rbc_execution_free(&execution);
+    xr_rbc_outcome_free(&outcome);
+    XrtBillingStats retired = xrt_billing_owner_stats(billing);
+    CHECK(retired.blocks == baseline.blocks && retired.bytes == baseline.bytes);
+    xrt_billing_owner_drop(billing);
+    xr_rbc_program_destroy(program);
+    CHECK(!live_allocations);
+    exit(0);
+}
+
 #include "lir_display_alloc_cases.h"
 #include "lir_string_alloc_cases.h"
 #include "lir_map_alloc_cases.h"
@@ -1054,10 +1116,16 @@ static void inline_array_return_allocation_failures(void) {
     CHECK(xr_rbc_compile(module, pack, &program, &diagnostic) == XR_RBC_COMPILE_UNSUPPORTED && !program);
     CHECK(strstr(diagnostic.message, "internal typed caller"));
     CHECK(xr_rbc_compile(module, root, &program, &diagnostic) == XR_RBC_COMPILE_OK && program);
-    size_t refunded = array_native_allocation_failures(program, 5);
+    if (vm_death_name) {
+        xr_lir_module_destroy(module);
+        allocation_probe(program, NULL, 0);
+    }
+    size_t failures = allocation_sweep("inline", 0, program, SIZE_MAX, 0, NULL);
+    uint64_t bits = 0;
+    CHECK(execute(program, NULL, 0, &bits) == XR_RBC_OK && bits == 5);
     xr_rbc_program_destroy(program);
     CHECK(!live_allocations);
-    printf("Inline-element Array return refunded %zu native billing failures\n", refunded);
+    printf("Inline-element Array return rejected %zu billing failures\n", failures);
     callable_allocation_failures(module, root, 5, "inline-element Array return");
 }
 
@@ -1208,32 +1276,10 @@ static void mixed_task_arguments(void) {
     XrtBillingOwner *control = NULL;
     CHECK(xrt_billing_owner_new(NULL, SIZE_MAX, &control) == XRT_MANAGED_OK);
     XrtBillingStats baseline = xrt_billing_owner_stats(control);
-    for (size_t allowance = 0;; ++allowance) {
-        XrRbcExecution *execution = NULL;
-        CHECK(xr_rbc_program_prepare(program, NULL, 0, &execution) == XR_RBC_OK);
-        XrtBillingOwner *billing = NULL;
-        CHECK(xrt_native_values_prepare(&execution->values, &billing) == XRT_MANAGED_OK && xrt_billing_owner_retain(billing));
-        xrt_billing_owner_fail_after(billing, allowance);
-        XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
-        XrRbcStatus status = xr_rbc_outcome_status(outcome);
-        if (status != XR_RBC_OK) {
-            XrXirValueStatus failure; uint32_t source;
-            const XrtLocationOwner *owner = NULL;
-            CHECK(status == XR_RBC_VALUE_FAILURE && xr_rbc_outcome_value_failure(outcome, &failure, &source, &owner));
-            CHECK(failure == XR_XIR_VALUE_OOM);
-        }
-        xrt_billing_owner_fail_after(billing, SIZE_MAX);
-        xr_rbc_execution_free(&execution);
-        xr_rbc_outcome_free(&outcome);
-        XrtBillingStats retired = xrt_billing_owner_stats(billing);
-        CHECK(retired.blocks == baseline.blocks && retired.bytes == baseline.bytes);
-        xrt_billing_owner_drop(billing);
-        if (status == XR_RBC_OK) {
-            CHECK(allowance > 0);
-            printf("Mixed task arguments refunded %zu allocation failures\n", allowance);
-            break;
-        }
-        CHECK(allowance < 256);
+    if (vm_death_name && !strcmp(vm_death_name, "mixed")) allocation_probe(program, NULL, 0);
+    if (!vm_death_name) {
+        size_t allowance = allocation_sweep("mixed", 0, program, 256, 0, NULL);
+        printf("Mixed task arguments rejected %zu allocation failures\n", allowance);
     }
     xrt_billing_owner_drop(control);
 
@@ -1246,13 +1292,8 @@ static void mixed_task_arguments(void) {
     CHECK(xr_rbc_program_prepare(program, NULL, 0, &execution) == XR_RBC_OK);
     XrtBillingOwner *billing = NULL;
     CHECK(xrt_native_values_prepare(&execution->values, &billing) == XRT_MANAGED_OK && xrt_billing_owner_retain(billing));
-    XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
-    XrXirValueStatus failure;
-    uint32_t source;
-    const XrtLocationOwner *owner = NULL;
-    CHECK(xr_rbc_outcome_value_failure(outcome, &failure, &source, &owner) && failure == XR_XIR_VALUE_BAD_ARGUMENT);
+    VM_FATAL(xr_rbc_execution_run(execution), VM_VALUE_FAILURE(1, "memory-module-v1:id=12:lir-lowering:9:11-9:14"));
     xr_rbc_execution_free(&execution);
-    xr_rbc_outcome_free(&outcome);
     XrtBillingStats retired = xrt_billing_owner_stats(billing);
     CHECK(retired.blocks == baseline.blocks && retired.bytes == baseline.bytes);
     xrt_billing_owner_drop(billing);
@@ -1260,7 +1301,37 @@ static void mixed_task_arguments(void) {
     xr_rbc_program_destroy(program);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    if (vm_death_child(argc, argv)) {
+        unsigned variant = (unsigned)strtoul(vm_death_argument, NULL, 10);
+        if (!strcmp(vm_death_name, "mixed") || !strcmp(vm_death_name, "mixed_task_arguments")) mixed_task_arguments();
+        if (!strcmp(vm_death_name, "inline")) inline_array_return_allocation_failures();
+        if (!strcmp(vm_death_name, "map")) map_borrowed_literal_fault_and_skip();
+        if (!strcmp(vm_death_name, "string")) {
+            XrLirModule *module=NULL; OK(string_ref_fixture(&module));
+            XrLirFunction root={0}; OK(xr_lir_function_at(module,0,&root));
+            XrRbcProgram *program=NULL; CHECK(xr_rbc_compile(module,root,&program,NULL)==XR_RBC_COMPILE_OK);
+            xr_lir_module_destroy(module);
+            allocation_probe(program,NULL,0);
+        }
+        if (!strcmp(vm_death_name, "forward"))
+            allocation_probe(array_forwarding_compile(array_forward_fixture(XR_LIR_I64,ARRAY_FORWARD_SNAPSHOT)),NULL,0);
+        if (!strcmp(vm_death_name, "local"))
+            allocation_probe(array_forwarding_compile(array_local_fixture(true,true)),NULL,0);
+        if (!strcmp(vm_death_name, "record"))
+            allocation_probe(rbc_record_push_fixture(variant / 2u, variant % 2u != 0), NULL, 0);
+        if (!strcmp(vm_death_name, "cleanup") || !strcmp(vm_death_name, "slice_cleanup_billing"))
+            slice_cleanup_billing(variant >= 2 ? XR_LIR_U8 : XR_LIR_I64,
+                variant % 2 ? SLICE_CLEANUP_CALL_AFTER : SLICE_CLEANUP_CALL_BEFORE);
+        if (!strcmp(vm_death_name, "slice")) slice_retain_probe(variant ? XR_LIR_U8 : XR_LIR_I64, 0, 0, false);
+        if (!strcmp(vm_death_name, "retain")) {
+            size_t fail_return, fail_retain;
+            unsigned retire;
+            CHECK(sscanf(vm_death_site,"%zu-%zu-%u",&fail_return,&fail_retain,&retire)==3);
+            slice_retain_probe(variant ? XR_LIR_U8 : XR_LIR_I64, fail_return, fail_retain, retire != 0);
+        }
+        return 2;
+    }
     // Keep the last completed allocation fixture visible even after a fatal abort.
     CHECK(!setvbuf(stdout,NULL,_IONBF,0));
     mixed_task_arguments();

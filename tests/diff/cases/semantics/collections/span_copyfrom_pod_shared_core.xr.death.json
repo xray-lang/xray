@@ -1,0 +1,5 @@
+{
+  "exit": 1,
+  "stdout": "0\n17\n42\n0\n2\n1\n1\n2\n3\n",
+  "stderr": "[Uncaught Panic] E0430: Slice.copyFrom(src) range out of bounds\n"
+}

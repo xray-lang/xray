@@ -1,7 +1,7 @@
 import {anchor, decodeMap, findMap, objectMap, requireMap} from "./generic-forward"
 
 fn check() {
-    assertEqual(anchor(), 1)
+    assert(anchor() == 1)
     const root = try! JSON.parseValue("{\"data\":{\"负\":-0.0,\"b\":3.125},\"wrong\":{\"first\":7.0,\"b\":3},\"nil\":null,\"empty\":{}}")
     const obj = JSON.asObject(root)!
     const decoded = decodeMap<Map<string, f64>>(obj["data"])!

@@ -5,5 +5,8 @@ fn normalAction() throws(ParcelError) -> Receipt {
     print("body")
     return Receipt{label: "owned" + "normal"}
 }
-assertThrows(normalAction, "missing error")
+try {
+    const receipt = normalAction()
+    assert(false, "missing error")
+} catch (e: ParcelError) { print("caught") }
 print("after")

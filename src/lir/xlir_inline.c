@@ -29,7 +29,7 @@ typedef struct {
     size_t first, count;
     uint64_t instructions, scratch;
     uint32_t index, low, component, component_size;
-    bool active, self, returns, eligible, cell_storage, managed_owners, borrow_scope, error_edges;
+    bool active, self, returns, eligible, cell_storage, managed_owners, borrow_scope, error_edges, failure_edges;
     bool cleanup_related;
     /* The verifier fixes this function's block shape: the startup entry ends
      * every block in invoke, uncaught_error or ret, a test error boundary is
@@ -58,7 +58,9 @@ typedef struct {
      * through every cloned block and consumed formals enter as parameters. */
     bool managed;
 } Inliner;
-typedef struct { XrLirBlock entry; size_t first; bool visited; } InlineBlock;
+/* A pruned call ends in a plain branch. Its failure landing is dropped
+ * only when none of the expanded callee's exits can reach it. */
+typedef struct { XrLirBlock entry; size_t first; bool visited, pruned, normal_only, dropped; } InlineBlock;
 typedef struct {
     uint32_t block, instruction, next;
     XrLirBlock cursor;
@@ -81,8 +83,11 @@ typedef struct {
      * indexed by source block id), a borrowed managed formal reads the current
      * block's thread, and a consumed formal enters the cloned entry as its own
      * parameter that the adopt result names. */
-    uint32_t thread_count;
+    uint32_t thread_count, caller;
     const uint32_t *thread_source;
+    XrLirBlock failure;
+    const XrLirEdgeView *failure_edge;
+    const XrLirValue *caller_values;
     XrLirValue *threads, *consumed, *exit;
     uint32_t *formal_thread;
 } InlineBody;
@@ -166,6 +171,7 @@ static XrLirStatus inline_graph_storage(Inliner *c) {
                 if (scratch > info->scratch) info->scratch = scratch;
                 info->returns |= v.op == XR_LIR_RET;
                 info->error_edges |= xr_lir_typed_invoke(v.op) || v.op == XR_LIR_PANIC_ERROR || v.op == XR_LIR_UNCAUGHT_ERROR;
+                info->failure_edges |= v.op == XR_LIR_FAIL_RETURN;
                 info->cell_storage |= v.op == XR_LIR_CELL_NEW || v.op == XR_LIR_FUNCTION_SCOPE_ENTER;
                 info->borrow_scope |= v.op == XR_LIR_SLICE_FORMAL_CLEANUP;
                 if (v.op != XR_LIR_CALL) continue;
@@ -279,13 +285,15 @@ static XrLirStatus inline_declarations(Inliner *c) {
         const XrLirFunctionView *v = &c->info[f + 1].view;
         XrLirFunctionSpec spec = {.name = v->name, .name_length = v->name_length,
             .task_name_offset=v->task_name_offset, .task_name_length=v->task_name_length,
+            .task_error_literal=v->task_error_literal,
             .parameters = v->parameter_types, .parameter_count = v->parameter_count,
             .task_parameter_errors = c->input->functions[f].task_parameter_errors,
             .result = v->result, .kind = v->kind, .extern_kind = v->extern_kind, .error = v->error,
             .package_main_only = v->package_main_only,
             .package_pinned = v->package_pinned,
             .package_blocks = v->package_blocks,
-            .generator = v->generator,
+            .generator = v->generator, .may_suspend = v->may_suspend, .sync_cancel = v->sync_cancel,
+            .suspend_conditional = v->suspend_conditional,
             .callable_parameters=v->callable_parameters, .callable_parameter_count=v->callable_parameter_count,
             .consumed_parameters=v->consumed_parameters, .consumed_parameter_count=v->consumed_parameter_count,
             .initializer_module=v->initializer_module,
@@ -320,13 +328,24 @@ static void inline_body_free(InlineBody *b) {
     xr_free(b->arguments); xr_free(b->types); xr_free(b->sites);
     xr_free(b->threads); xr_free(b->consumed); xr_free(b->formal_thread); xr_free(b->exit);
 }
+/* Held owner threads are block parameters just like ordinary ones. Their
+ * view survives a successful clone and must end inside its failure pad. */
+static XrLirOp inline_thread_release(const XrLirModule *m, const XrLirValueData *value) {
+    if (value->type == XR_LIR_ARRAY) return value->held ? XR_LIR_ARRAY_HELD_DROP : XR_LIR_ARRAY_DROP;
+    if (!value->held) return xr_lir_internal_failure_release(m, value->type);
+    if (value->type == XR_LIR_STRING) return XR_LIR_STRING_HELD_DROP;
+    return XR_LIR_OP_INVALID;
+}
+
 /* Owners the caller still holds after a call at ordinal call of its block:
  * block parameters and earlier results that a later instruction or an edge of
  * the same block uses. Each block owns its own managed values, so these must
  * travel through every block an inlined callee adds. Function formals are
  * borrowed in every block and never travel. */
+/* The caller owners that stay alive across a call. A cloned failure landing
+ * releases them, so releasable reports whether each has a single release. */
 static uint32_t inline_threads(const Inliner *c, uint32_t function, uint32_t block, uint32_t call,
-    uint32_t *output) {
+    uint32_t *output, bool *releasable) {
     const XrLirFunctionData *f = &c->input->functions[function - 1];
     const XrLirBlockData *data = &f->blocks[block - 1];
     uint32_t count = 0;
@@ -343,6 +362,8 @@ static uint32_t inline_threads(const Inliner *c, uint32_t function, uint32_t blo
                     used = v->edges[e].arguments[a] == id;
         }
         if (!used) continue;
+        if (releasable && inline_thread_release(c->input, &f->values[id - 1]) == XR_LIR_OP_INVALID)
+            *releasable = false;
         if (output) output[count] = id;
         ++count;
     }
@@ -380,12 +401,22 @@ static XrLirStatus inline_plan(InlineBody *b) {
             if (v.op != XR_LIR_CALL || !looped) continue;
             const InlineFunction *callee = &b->owner->info[v.callee];
             if (!callee->eligible || inline_caller_blocked(b->owner, &b->owner->info[b->source])) continue;
+            /* Without threads nothing would release owners the edge carries. */
+            if (!b->owner->managed && n + 2 < view.instruction_count &&
+                inline_view(b->owner, b->source, block + 1, n + 1).op == XR_LIR_FAIL_STATUS) {
+                XrLirInstructionView term = inline_view(b->owner, b->source, block + 1, n + 2);
+                if (term.edges[1].argument_count) continue;
+            }
             if (callee->view.value_count < callee->view.parameter_count) {
                 xr_lir_loop_reads_free(&loops);
                 return XR_LIR_VERIFY_ERROR;
             }
             uint64_t blocks = (uint64_t)callee->view.block_count + 1;
-            uint64_t threads = b->owner->managed ? inline_threads(b->owner, b->source, block + 1, n, NULL) : 0;
+            bool releasable = true;
+            uint64_t threads = b->owner->managed ?
+                inline_threads(b->owner, b->source, block + 1, n, NULL, &releasable) : 0;
+            /* A callee's failure landing must be able to release the caller's owners. */
+            if (callee->failure_edges && !releasable) continue;
             uint64_t values = callee->view.value_count - callee->view.parameter_count +
                 blocks * threads + (b->owner->managed ? callee->view.parameter_count : 0);
             if (blocks > 32 - added_blocks || values > 256 - added_values ||
@@ -428,6 +459,7 @@ static XrLirStatus inline_blocks(InlineBody *b, uint32_t caller) {
     for (uint32_t p = 0; b->consumed && p < b->view.parameter_count; ++p)
         consumed += xr_lir_function_consumes(&b->view, p);
     for (uint32_t block = 0; block < b->view.block_count; ++block) {
+        if (b->blocks[block + 1].dropped) continue;
         XrLirBlockView view = inline_block_view(c, b->source, block + 1);
         bool entry = block + 1 == b->view.entry;
         uint64_t count = (uint64_t)view.parameter_count + b->thread_count + (entry ? consumed : 0);
@@ -493,7 +525,8 @@ static bool inline_next(InlineBody *b, InlineFrame **location, XrLirInstructionV
             return true;
         }
         XrLirInstructionView term = inline_view(b->owner, b->source, frame->block, view.instruction_count - 1);
-        if (frame->next < term.edge_count) {
+        uint32_t edges = b->blocks[frame->block].normal_only ? 1u : term.edge_count;
+        if (frame->next < edges) {
             uint32_t target = term.edges[frame->next++].target;
             if (!b->blocks[target].visited) {
                 XR_DCHECK(b->depth < b->view.block_count, "Entry DFS discovers each source block once");
@@ -523,6 +556,13 @@ static XrLirStatus inline_copy(InlineBody *b, XrLirBlock cursor,
     const XrLirInstructionView *v, XrLirBlock continuation, uint32_t block) {
     if (v->op == XR_LIR_SLICE_CLEANUP || v->op == XR_LIR_SLICE_FORMAL_CLEANUP)
         return lir_slice_copy_cleanup_record(&b->cleanups, b->owner->output, cursor, v);
+    XrLirInstructionView normal;
+    if (b->blocks[block].pruned && v->op == XR_LIR_FAIL_STATUS) return XR_LIR_OK;
+    if (b->blocks[block].pruned && v->op == XR_LIR_FAIL_BR) {
+        normal = (XrLirInstructionView){.op = XR_LIR_BR, .type = XR_LIR_UNIT, .edge_count = 1, .source = v->source};
+        normal.edges[0] = v->edges[0];
+        v = &normal;
+    }
     const XrLirValue *threads = b->thread_count ? &b->threads[(size_t)block * b->thread_count] : NULL;
     /* A borrowed managed formal reads the thread its block received. */
     for (uint32_t p = 0; b->formal_thread && p < b->view.parameter_count; ++p)
@@ -545,6 +585,30 @@ static XrLirStatus inline_copy(InlineBody *b, XrLirBlock cursor,
         }
         for (uint32_t k = 0; k < b->thread_count; ++k) b->exit[count++] = threads[k];
         return inline_jump(b->owner, cursor, continuation, b->exit, count, v->source);
+    }
+    /* A failed clone enters the caller's original landing with the callee's
+     * status. It may release live Tasks even when the edge has no explicit
+     * arguments. Forward each managed owner from this clone's current block. */
+    if (v->op == XR_LIR_FAIL_RETURN && b->failure_edge) {
+        b->exit[0] = b->values[v->operands[0]];
+        for (uint32_t a = 0; a < b->failure_edge->argument_count; ++a) {
+            uint32_t id = b->failure_edge->arguments[a];
+            b->exit[a + 1] = b->caller_values[id];
+            for (uint32_t k = 0; k < b->thread_count; ++k)
+                if (b->thread_source[k] == id) b->exit[a + 1] = threads[k];
+        }
+        return inline_jump(b->owner, cursor, b->failure, b->exit, b->failure_edge->argument_count + 1, v->source);
+    }
+    /* Leaving the callee with a failure leaves the caller: the landing also
+     * releases the caller owners it received, latest first. */
+    for (uint32_t k = b->thread_count; continuation.id && v->op == XR_LIR_FAIL_RETURN && k-- > 0;) {
+        const XrLirModule *input = b->owner->input;
+        const XrLirValueData *value = &input->functions[b->caller - 1].values[b->thread_source[k] - 1];
+        XrLirInstruction release = {.op = inline_thread_release(input, value),
+            .type = XR_LIR_UNIT, .operands = &threads[k], .operand_count = 1, .source = v->source};
+        XrLirStatus status = release.op == XR_LIR_OP_INVALID ? XR_LIR_VERIFY_ERROR :
+            xr_lir_emit_effect(b->owner->output, cursor, &release);
+        if (status != XR_LIR_OK) return status;
     }
     XrLirInstruction copy = {.op = v->op, .type = v->type, .predicate = v->predicate,
         .operands = v->operand_count ? b->arguments : NULL, .operand_count = v->operand_count,
@@ -575,7 +639,7 @@ static XrLirStatus inline_site(InlineBody *caller, XrLirBlock *cursor,
     const XrLirInstructionView *call, uint32_t block, uint32_t index) {
     Inliner *c = caller->owner;
     const InlineFunction *info = &c->info[call->callee];
-    InlineBody clone = {.owner = c, .source = call->callee, .destination = caller->destination,
+    InlineBody clone = {.owner = c, .source = call->callee, .caller = caller->source, .destination = caller->destination,
         .view = info->view, .scratch = info->scratch};
     uint32_t *threads = NULL;
     XrLirValue *outgoing = NULL, *landing = NULL;
@@ -586,13 +650,23 @@ static XrLirStatus inline_site(InlineBody *caller, XrLirBlock *cursor,
         uint64_t bound = (uint64_t)data->parameter_count + data->instruction_count;
         threads = inline_storage(bound ? bound : 1, sizeof(*threads));
         if (!threads) return XR_LIR_OUT_OF_MEMORY;
-        clone.thread_count = inline_threads(c, caller->source, block, index, threads);
+        clone.thread_count = inline_threads(c, caller->source, block, index, threads, NULL);
         clone.thread_source = threads;
         clone.scratch += 2u * (uint64_t)clone.thread_count;
     }
+    uint32_t tail = clone.thread_count;
+    if (caller->blocks[block].pruned && info->failure_edges) {
+        const XrLirBlockData *data = &c->input->functions[caller->source - 1].blocks[block - 1];
+        if (index + 3 == data->instruction_count) {
+            clone.failure_edge = &data->instructions[index + 2].view.edges[1];
+            clone.failure = caller->blocks[clone.failure_edge->target].entry;
+            clone.caller_values = caller->values;
+            if (clone.failure_edge->argument_count > tail) tail = clone.failure_edge->argument_count;
+        }
+    }
     XrLirStatus status = inline_body_storage(&clone, false);
     if (status == XR_LIR_OK) {
-        clone.exit = inline_storage((uint64_t)clone.thread_count + 1, sizeof(*clone.exit));
+        clone.exit = inline_storage((uint64_t)tail + 1, sizeof(*clone.exit));
         if (!clone.exit) status = XR_LIR_OUT_OF_MEMORY;
     }
     if (status == XR_LIR_OK && c->managed) {
@@ -678,7 +752,7 @@ static XrLirStatus inline_cleanup_roles(InlineBody *body) {
     if (!source->has_cleanups) return XR_LIR_OK;
     for (uint32_t n = 0; n < source->block_count; ++n) {
         const XrLirCleanupBlock *cleanup = source->blocks[n].cleanup;
-        if (!cleanup) continue;
+        if (!cleanup || body->blocks[n + 1].dropped) continue;
         XrLirStatus status = inline_arguments(body, cleanup->captures, cleanup->capture_count, 0);
         if (status != XR_LIR_OK) return status;
         uint32_t frontier = cleanup->frontier ? c->functions[cleanup->frontier].id : 0;
@@ -690,11 +764,50 @@ static XrLirStatus inline_cleanup_roles(InlineBody *body) {
     return XR_LIR_OK;
 }
 
+/* An expanded call no longer tests a status after the clone returns.
+ * Its failed exits can still need the caller's landing. */
+static void inline_prune(InlineBody *b) {
+    const XrLirModule *input = b->owner->input;
+    /* Walk the edges the copy will actually emit. A landing can have
+     * several predecessors or own a whole chain of cleanup blocks. The
+     * expansion walk below reuses this scratch stack after planning. */
+    uint32_t depth = 0;
+    b->stack[depth++].block = b->view.entry;
+    b->blocks[b->view.entry].visited = true;
+    while (depth) {
+        uint32_t block = b->stack[--depth].block;
+        XrLirBlockView view = inline_block_view(b->owner, b->source, block);
+        XrLirInstructionView term = inline_view(b->owner, b->source, block, view.instruction_count - 1);
+        if (term.op == XR_LIR_FAIL_BR && view.instruction_count >= 3) {
+            uint32_t index = view.instruction_count - 3;
+            XrLirInstructionView point = inline_view(b->owner, b->source, block, index);
+            if (point.op == XR_LIR_CALL && point.callee) {
+                bool expanded = b->sites && b->sites[b->blocks[block].first + index];
+                b->blocks[block].pruned = expanded || !input->functions[point.callee - 1].may_cancel;
+                b->blocks[block].normal_only = expanded ? !b->owner->info[point.callee].failure_edges :
+                    b->blocks[block].pruned;
+            }
+        }
+        uint32_t edges = b->blocks[block].normal_only ? 1u : term.edge_count;
+        for (uint32_t e = 0; e < edges; ++e) {
+            uint32_t target = term.edges[e].target;
+            if (b->blocks[target].visited) continue;
+            XR_DCHECK(depth < b->view.block_count, "Pruning visits each block at most once");
+            b->blocks[target].visited = true;
+            b->stack[depth++].block = target;
+        }
+    }
+    for (uint32_t i = 0; i < b->view.block_count; ++i) {
+        b->blocks[i + 1].dropped = !b->blocks[i + 1].visited;
+        b->blocks[i + 1].visited = false;
+    }
+}
 static XrLirStatus inline_definition(Inliner *c, uint32_t id) {
     InlineBody body = {.owner = c, .source = id, .destination = c->functions[id],
         .view = c->info[id].view, .scratch = c->info[id].scratch};
     /* Preserve the registration blocks and their capture dominance. */
     XrLirStatus status = inline_body_storage(&body, !c->info[id].cleanup_related);
+    if (status == XR_LIR_OK) inline_prune(&body);
     if (status == XR_LIR_OK) status = xr_lir_define_function(c->output, body.destination);
     for (uint32_t p = 0; p < body.view.parameter_count && status == XR_LIR_OK; ++p) {
         status = xr_lir_function_parameter(c->output, body.destination, p, &body.values[body.view.parameters[p]]);

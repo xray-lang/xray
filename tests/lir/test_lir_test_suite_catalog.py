@@ -22,11 +22,11 @@ CRYPTO_SOURCES = (
     "tests/regression/10_stdlib/1406_crypto_aead.xr",
 )
 MIGRATED_JSON_CATALOGS = {
-    "1000_json": (4, "3e6c2040d02bd9f5b4d05d3be8b7941c10eddc602138382502b5f7a0579cb33f"),
-    "1001_json_cjson_compat": (3, "313e0e58b3284a9c7999bbad45b8072bf687fb7803de7bc720fe6eeaf61a3a7e"),
-    "1003_json_error": (3, "44c7ac4749149306151c2792e0c10abc5b86ccd060b723670cae41cdbaadd4ce"),
-    "1005_json_special": (3, "7a3c94f6fdbc64635d66dcc413d132278859dbaa44b6990d6833f8ef6ecc8ae8"),
-    "1007_json_fuzz": (25, "0e4bc97748ec484307434c74c5056de1366bd9ad457145264ff615c91850b65e"),
+    "1000_json": (4, "6c80161ccb3316fbceb41970a60aecfb6e774958f5cfba81b884596f8d575ddc"),
+    "1001_json_cjson_compat": (3, "53d1b2a8b8b33120c9feba508a7da5654dd36697a2e2664a1d605aeb77cccdcf"),
+    "1003_json_error": (3, "694dc6ae7d3a84e41b3572b1887075259244d0f2c6d9333753b8bca82377ca4b"),
+    "1005_json_special": (3, "3333d99ae2fcfedc6e3f10e316fefe1b5c7906299fbbe37f678bc1458eb82b5e"),
+    "1007_json_fuzz": (25, "d599e13d4b33a3c815f1b80f9f01026c77691f1d7b39184220896716067369de"),
 }
 HELPER = b'''export fn initialValue() -> i64 {
     return 41
@@ -37,9 +37,9 @@ fn imported_test() {
     assert(false, "the imported case entered the guest")
 }
 '''
-# Specialization removes the generic declaration before these three functions.
-# Checked has IDs 3, 4 and 5. Closed has IDs 2, 3 and 4.
-ENTRIES = [("z_first_test", 2, 1, 0), ("skipped_test", 3, 2, 0), ("a_second_test", 4, 1, 0)]
+# The catalog reports the Closed function IDs after specialization of
+# identity and inclusion of the prelude used by expect.
+ENTRIES = [("z_first_test", 3, 1, 0), ("skipped_test", 4, 2, 0), ("a_second_test", 5, 1, 0)]
 
 
 def native_executable(args, root, generated, label, *, optimize=True):
@@ -101,7 +101,9 @@ def check_suite(args, root, raw, failing=False):
     stdout = b"\n".join((b"TEST z_first_test PASS", second, summary, b""))
     assert vm[:2] == (int(failing), stdout), (vm, root)
     if failing:
-        assert b"[Uncaught Panic] E0445: suite state did not persist" in vm[2], (vm, root)
+        assert vm[2].splitlines() == [
+            b'[Uncaught Error] TestFailure.Failed("suite state did not persist", 22, 5)'
+        ], (vm, root)
     else:
         assert not vm[2], (vm, root)
     return result, generated
@@ -137,7 +139,7 @@ fn compare_nullable_strings() {
     const second = view[1]
     assert(first == 11 && second == 22)
     assert(equal && distinct)
-    assertEqual(shared, make_text("live"))
+    expectEqual(shared, make_text("live"))
     assert(shared != null)
 }
 '''
@@ -164,9 +166,9 @@ def check_string_map_return(args, work):
 fn tableReturn() {
     const first = makeTable("a", "b")
     const second = makeTable("a", "another")
-    assertEqual(len(first), 1)
-    assertEqual(first.get("a")!, "b!")
-    assertEqual(second.get("a")!, "another!")
+    expectEqual(len(first), 1)
+    expectEqual(first.get("a")!, "b!")
+    expectEqual(second.get("a")!, "another!")
 }
 '''
     (work / source).write_bytes(raw)
@@ -196,29 +198,29 @@ fn make(label: string) -> string {
     return label + "!"
 }
 
-fn exercise(allow: bool) {
+fn exercise(allow: bool) throws(ProbeError | TestFailure) {
     const first = make("first")
     const a = try! guarded(true)
     const second = make("second")
-    const b = try! guarded(allow)
-    assertEqual(first, "first!")
-    assertEqual(second, "second!")
-    assertEqual(a + b, 42)
+    const b = guarded(allow)
+    expectEqual(first, "first!")
+    expectEqual(second, "second!")
+    expectEqual(a + b, 42)
 }
 
 @test
-fn owners_reach_normal_successor() {
+fn owners_reach_normal_successor() throws(ProbeError) {
     exercise(true)
 }
 
 @test
-fn owners_retire_on_error_successor() {
+fn owners_retire_on_error_successor() throws(ProbeError) {
     exercise(false)
 }
 '''
     (work / source).write_bytes(raw)
     vm, generated, vm_report = vm_products(args, work, work, source)
-    assert vm[0] == 1 and not vm[2], vm
+    assert vm[0] == 1 and vm[2].splitlines() == [b"[Uncaught Error] ProbeError.Stop(19)"], vm
     assert vm[1].splitlines() == [
         b"TEST owners_reach_normal_successor PASS",
         b"TEST owners_retire_on_error_successor FAIL",
@@ -263,8 +265,8 @@ def check_crypto_catalogs(args, root):
 def check_original_catalogs(args, root, *, migrated_json=False):
     translation = "1151_string_translate"
     json_catalogs = {
-        "1002_json_string": (39, "78a3aa5a34e79fa904c14fee2171cc6efec81508f69a85565aa9b9301f75510a"),
-        "1009_json_number": (21, "857c45d24503a6b0e893ea53dc3c33e0cb4fb45d47184b364fd8ec3277907e85"),
+        "1002_json_string": (39, "171eda9c896b91ed420d96b432f0b0e450b5c3795be9af627401adf71eceb592"),
+        "1009_json_number": (21, "9394aaf395d2a08cfe15db7832fe4043d78d3586ab26dc1efcebe7a50d1b50d6"),
     }
     expected_counts = {
         translation: 5,
@@ -297,7 +299,7 @@ def check_original_catalogs(args, root, *, migrated_json=False):
             assert [row["name"] for row in plan["entries"]] == translation_tests
             canonical = raw.replace(b"\r\n", b"\n")
             assert hashlib.sha256(canonical).hexdigest() == (
-                "b51c56ce8f7735e9b92de4f91d459a600d5bb1cd7f4d36788491c249337c4f0a")
+                "ef414082ad2bc116182100051110f0cb8aaad6f0a22b50bf81999750e060a8f7")
             assert b"({" not in generated.read_bytes(), generated
 
         binary = native_executable(args, work, generated, "suite", optimize=False)
@@ -313,7 +315,7 @@ def check_frozen_testing_demo(args, work):
     source = SOURCE.as_posix()
     raw = (args.source_root / source).read_bytes()
     assert hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest() == (
-        "f192bdc5c0c44221f218eeea5e0f083f2d95b612d47ba5aae956bbba1b8639cc")
+        "5fa49a86339d815d4047575e303c511f4d78916e515f004a67d8a5f080f5e4a2")
     vm, generated, vm_report = vm_products(args, work, args.source_root, source)
     assert vm[0] == 0 and not vm[2], (vm, work)
     plan = catalog(vm_report, source, raw, (6, 1, 0))
@@ -412,11 +414,15 @@ def main():
     lf, _ = check_suite(args, root / "lf", raw)
     crlf, generated = check_suite(args, root / "crlf", raw.replace(b"\n", b"\r\n"))
     assert lf["sourceSha256"] != crlf["sourceSha256"] and lf["entries"] == crlf["entries"], root
-    check_suite(args, root / "panic", raw.replace(b"assert(state == 42", b"assert(state == 41"), failing=True)
+    check_suite(args, root / "expectation", raw.replace(b"expect(state == 42", b"expect(state == 41"), failing=True)
+    # The same failed condition under assert terminates its runner before
+    # it can publish a catalog or start another action.
+    check_rejected(args, root / "fatal-assert", raw.replace(b"expect(state == 41", b"assert(state == 42"),
+                   b"[Uncaught Panic] E0445: suite initializer ran before the first case")
     check_acyclic_deadline(args, root / "acyclic-deadline")
     check_rejected(args, root / "no-runnable", b"@test(skip)\nfn skipped_test() {}\n",
                    b"suite requires a runnable root catalog")
-    check_rejected(args, root / "initializer", raw, b"VM test action could not start",
+    check_rejected(args, root / "initializer", raw, b"[Uncaught Panic] E0445: initializer failed",
                    helper=HELPER.replace(b"return 41", b'assert(false, "initializer failed")\n    return 41'))
 
     metadata = b", UINT32_C(2), UINT32_C(0), UINT32_C(4294967295)}"
@@ -449,7 +455,7 @@ fn indirectTable() { assert(invokeSize(tableSize) == 1) }
     check_original_catalogs(args, root)
     check_frozen_testing_demo(args, root / "frozen-testing-demo")
     check_deadline_actions(args, root / "deadline-actions")
-    print(f"Executed VM and generated C suite catalogs for LF, CRLF, a guest panic, Crypto, Text, OS, Datetime and JSON. Artifacts at {root}")
+    print(f"Executed VM and generated C suite catalogs for LF, CRLF, TestFailure, a guest panic, Crypto, Text, OS, Datetime and JSON. Artifacts at {root}")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,12 @@
+import time
+
+fn work(n: i64) {
+    print(42 / n)
+    time.sleep(1)
+    print(42 / (n - 1))
+}
+
+{
+    work(1)
+}
+print("done")

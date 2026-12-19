@@ -30,10 +30,6 @@ fn receive(mode: i64) {
             assert(mode == 4)
             print("cancelled")
         },
-        TaskResult.Panic { info } => {
-            assert(mode == 5)
-            print(info.message)
-        },
         _ => assert(false),
     }
     if (mode == 5) {

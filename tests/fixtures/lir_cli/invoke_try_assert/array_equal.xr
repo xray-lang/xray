@@ -1,0 +1,18 @@
+fn same(a: Array<i64>, b: Array<i64>) -> bool { return a == b }
+
+try! expectEqual([1, 2, 3], [1, 2, 3])
+try! expectEqual([true, false], [true, false])
+try! expectEqual(["a\0b", "中"], ["a\0b", "中"])
+try! expectEqual([0.0], [-0.0])
+try! expectEqual([[1], [2, 3]], [[1], [2, 3]])
+var a: Array<string?> = ["a", null]
+var b: Array<string?> = ["a", null]
+try! expectEqual(a, b)
+var zeros: Array<f64?> = [null, 0.0]
+var signed: Array<f64?> = [null, -0.0]
+assert(zeros == signed)
+var deep = [[[[[[[[[[1]]]]]]]]]]
+assert(deep == [[[[[[[[[[1]]]]]]]]]])
+assert(same([], []))
+assert(same([1, 2], [1, 2]))
+print("arrays equal")

@@ -1,0 +1,6 @@
+fn probe() {
+    var bytes2 = Array<u8>(2, "bad")
+    print(len(bytes2))
+}
+
+probe()

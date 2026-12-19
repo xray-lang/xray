@@ -1,0 +1,10 @@
+var trace:i64=0
+fn mark(n:i64)->i64{trace=trace*10+n;return n}
+fn fail()->i64 {
+    trace=trace*10+2
+    print(trace)
+    assert(false,"rest-partial-failure")
+    return 0
+}
+fn sum(...xs:i64)->i64{var n=0;for(x in xs){n+=x};return n}
+print(sum(mark(1),fail(),mark(3)))

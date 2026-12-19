@@ -76,8 +76,8 @@ static void rp_owner_free(XrXirCompileContext *context, uint64_t baseline) {
 
 typedef enum CfgStorageCase {
     CFG_STORAGE_ROOT, CFG_STORAGE_CHAIN, CFG_STORAGE_JOIN, CFG_STORAGE_LOOP,
-    CFG_STORAGE_PANIC, CFG_STORAGE_REUSE, CFG_STORAGE_ROOT_FORWARD,
-    CFG_STORAGE_JOIN_BYPASS, CFG_STORAGE_LOOP_ESCAPE, CFG_STORAGE_PANIC_LOCAL,
+    CFG_STORAGE_SPLIT, CFG_STORAGE_REUSE, CFG_STORAGE_ROOT_FORWARD,
+    CFG_STORAGE_JOIN_BYPASS, CFG_STORAGE_LOOP_ESCAPE, CFG_STORAGE_SPLIT_LOCAL,
     CFG_STORAGE_UNREACHABLE, CFG_STORAGE_TARGET, CFG_STORAGE_GEOMETRY
 } CfgStorageCase;
 typedef struct CfgStorageFixture {
@@ -146,18 +146,18 @@ static void cfg_storage_loop(CfgStorageFixture *fixture) {
     blocks[2]=(XrXirBlock){.first=4,.count=2};blocks[3]=(XrXirBlock){.first=6,.count=1};
     cfg_storage_function(fixture,0,7,4);
 }
-static void cfg_storage_panic(CfgStorageFixture *fixture) {
+static void cfg_storage_split(CfgStorageFixture *fixture) {
     XrXirInstruction *ops=fixture->instructions[0];
     XrXirBlock *blocks=fixture->blocks[0];
     ops[0]=(XrXirInstruction){.op=XR_XIR_CONST_BOOL,.type=XR_XIR_BOOL,.immediate=1};
     ops[1]=(XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=1};
-    ops[2]=(XrXirInstruction){.op=XR_XIR_JUMP,.targets={1}};
+    ops[2]=(XrXirInstruction){.op=XR_XIR_BRANCH,.args={0},.targets={1,2}};
     ops[3]=(XrXirInstruction){.op=XR_XIR_COPY,.type=XR_XIR_I64,.args={1}};
     ops[4]=(XrXirInstruction){.op=XR_XIR_BRANCH,.args={0},.targets={3,4}};
-    ops[5]=(XrXirInstruction){.op=XR_XIR_PANIC_CATCH};
+    ops[5]=ops[3];
     ops[6]=(XrXirInstruction){.op=XR_XIR_RETURN,.args={1}};
     ops[7]=ops[6];ops[8]=ops[6];
-    blocks[0]=(XrXirBlock){.count=3};blocks[1]=(XrXirBlock){.first=3,.count=2,.panic=2};
+    blocks[0]=(XrXirBlock){.count=3};blocks[1]=(XrXirBlock){.first=3,.count=2};
     blocks[2]=(XrXirBlock){.first=5,.count=2};blocks[3]=(XrXirBlock){.first=7,.count=1};
     blocks[4]=(XrXirBlock){.first=8,.count=1};
     cfg_storage_function(fixture,0,9,5);
@@ -172,7 +172,7 @@ static void cfg_storage_fixture(CfgStorageFixture *fixture, CfgStorageCase mode)
     else if (mode==CFG_STORAGE_JOIN || mode==CFG_STORAGE_JOIN_BYPASS ||
         mode==CFG_STORAGE_TARGET || mode==CFG_STORAGE_GEOMETRY) cfg_storage_join(fixture,0);
     else if (mode==CFG_STORAGE_LOOP || mode==CFG_STORAGE_LOOP_ESCAPE) cfg_storage_loop(fixture);
-    else if (mode==CFG_STORAGE_PANIC || mode==CFG_STORAGE_PANIC_LOCAL) cfg_storage_panic(fixture);
+    else if (mode==CFG_STORAGE_SPLIT || mode==CFG_STORAGE_SPLIT_LOCAL) cfg_storage_split(fixture);
     else {
         fixture->instructions[0][0]=(XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64};
         fixture->instructions[0][1]=(XrXirInstruction){.op=XR_XIR_RETURN,.args={0}};
@@ -185,7 +185,7 @@ static void cfg_storage_fixture(CfgStorageFixture *fixture, CfgStorageCase mode)
         fixture->instructions[0][0]=(XrXirInstruction){.op=XR_XIR_COPY,.type=XR_XIR_I64,.args={65}};
     if (mode==CFG_STORAGE_JOIN_BYPASS) fixture->instructions[0][7].args[0]=2;
     if (mode==CFG_STORAGE_LOOP_ESCAPE) fixture->instructions[0][6].args[0]=4;
-    if (mode==CFG_STORAGE_PANIC_LOCAL) fixture->instructions[0][6].args[0]=3;
+    if (mode==CFG_STORAGE_SPLIT_LOCAL) fixture->instructions[0][6].args[0]=3;
     if (mode==CFG_STORAGE_UNREACHABLE) fixture->instructions[0][1].targets[0]=2;
     if (mode==CFG_STORAGE_TARGET) fixture->instructions[0][1].targets[0]=4;
     if (mode==CFG_STORAGE_GEOMETRY) ++fixture->blocks[0][2].first;
@@ -221,7 +221,7 @@ static void cfg_storage_initialization_cases(void) {
     CfgStorageProbe plain, poisoned;
     for (uint32_t mode=CFG_STORAGE_ROOT;mode<=CFG_STORAGE_GEOMETRY;++mode) {
         XrXirStatus expected=mode<=CFG_STORAGE_REUSE?XR_XIR_OK:
-            mode<=CFG_STORAGE_PANIC_LOCAL?XR_XIR_BAD_DOMINANCE:XR_XIR_BAD_STRUCTURE;
+            mode<=CFG_STORAGE_SPLIT_LOCAL?XR_XIR_BAD_DOMINANCE:XR_XIR_BAD_STRUCTURE;
         XrXirStatus status=cfg_storage_probe((CfgStorageCase)mode,rp_caps(),SIZE_MAX,true,&poisoned);
         if (status!=expected) fprintf(stderr,"CFG dirty storage mode%u status%u expected%u\n",mode,status,expected);
         CHECK(status==expected && !poisoned.injected);
@@ -242,7 +242,7 @@ static void cfg_storage_initialization_cases(void) {
             (delta<0?XR_XIR_MEMORY_LIMIT:XR_XIR_OK));
     }
     cfg_storage_owned_case();
-    puts("CFG dirty allocation: root/65-block/join/loop/panic/reuse/SSA rejection; FI and held-memory exact/minus1/plus1 physical0");
+    puts("CFG dirty allocation: root/65-block/join/loop/split/reuse/SSA rejection; FI and held-memory exact/minus1/plus1 physical0");
 }
 int main(void) {
     cfg_storage_initialization_cases();

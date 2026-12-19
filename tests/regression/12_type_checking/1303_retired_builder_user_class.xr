@@ -8,5 +8,5 @@ class StringBuilder {
 @test
 fn test_retired_builder_spelling_uses_declared_class() {
     const value = StringBuilder(35)
-    assertEqual(value.append(7), 42)
+    expectEqual(value.append(7), 42)
 }

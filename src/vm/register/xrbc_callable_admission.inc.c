@@ -312,7 +312,7 @@ static bool rbc_callable_home_parameter(const XrRbcModule *module, const XrRbcVa
     if (rbc_callable_scoped_bytes(image, type))
         return home->type == type && home->parameter == parameter + 1 &&
             home->view_storage == XR_LIR_SLICE_STORAGE_BORROWED_FORMAL && !home->view_workspace &&
-            !home->owner_count && home->first_owner == SIZE_MAX && home->temporary_first_owner == SIZE_MAX &&
+            !home->owner_count && home->first_owner == SIZE_MAX &&
             home->size == row->size && code->locations[id].kind == XR_RBC_VALUE_NOWHERE;
     /* Inline rows can have zero or several owners. Array homes have one. */
     return home->type == type && home->parameter == parameter + 1 &&
@@ -416,8 +416,8 @@ static bool rbc_callable_metadata_valid(const XrRbcModule *m) {
                     (image->types[type->element-1].kind!=XRT_VALUE_I64 && image->types[type->element-1].kind!=XRT_VALUE_MAP_STRING_I64) ||
                     home->type!=value.type || home->cell_payload_type!=type->element || home->parameter!=p+1 ||
                     home->cell_transport!=XR_LIR_CELL_TRANSPORT_BORROW || home->owner_count ||
-                    home->offset!=SIZE_MAX || home->temporary_offset!=SIZE_MAX || home->first_owner!=SIZE_MAX ||
-                    home->temporary_first_owner!=SIZE_MAX || code->locations[formal].kind!=XR_RBC_VALUE_NOWHERE ||
+                    home->offset!=SIZE_MAX || home->first_owner!=SIZE_MAX ||
+                    code->locations[formal].kind!=XR_RBC_VALUE_NOWHERE ||
                     rbc_register_kind(f,p)!=XR_RBC_BITS) return false;
                 continue;
             }

@@ -134,14 +134,17 @@ static XrLirOwnershipFactKind lir_plan_transfer(const XrLirModule *m, const XrLi
     if (v->operand_count && xr_lir_cell_value_type(m,f->values[v->operands[0] - 1].type,NULL)) return 0;
     if (v->op == XR_LIR_RET && v->operand_count && xr_lir_block_owner_type(m,f->result))
         return XR_LIR_OWNERSHIP_RETURN_TRANSFER;
-    if ((v->op == XR_LIR_RETURN_ERROR || v->op == XR_LIR_PANIC_ERROR || v->op == XR_LIR_UNCAUGHT_ERROR) &&
+    /* A landed assertion's failure edge carries its error to the landing. */
+    if ((v->op == XR_LIR_RETURN_ERROR || (v->op == XR_LIR_PANIC_ERROR && !v->edge_count) ||
+            v->op == XR_LIR_UNCAUGHT_ERROR) &&
         v->operand_count && xr_lir_block_owner_type(m, f->values[v->operands[0] - 1].type))
         return XR_LIR_OWNERSHIP_ERROR_TRANSFER;
     if (xr_lir_string_role(m,v) == XR_LIR_STRING_OP_APPEND_OWNED) return XR_LIR_OWNERSHIP_APPEND_TRANSFER;
     /* Hold and unhold move the same owner into and out of its held chain. */
     if (v->op == XR_LIR_ARRAY_HOLD || v->op == XR_LIR_ARRAY_UNHOLD ||
         v->op == XR_LIR_STRING_HOLD || v->op == XR_LIR_STRING_UNHOLD) return XR_LIR_OWNERSHIP_HOLD_TRANSFER;
-    if (v->op == XR_LIR_STRING_DROP || v->op == XR_LIR_ARRAY_DROP ||
+    if (v->op == XR_LIR_STRING_HELD_DROP || v->op == XR_LIR_ARRAY_HELD_DROP ||
+        v->op == XR_LIR_STRING_DROP || v->op == XR_LIR_ARRAY_DROP ||
         v->op == XR_LIR_VALUE_DROP || v->op == XR_LIR_MAP_DROP || v->op == XR_LIR_SET_DROP)
         return XR_LIR_OWNERSHIP_RELEASE;
     return 0;
@@ -456,7 +459,7 @@ static XrLirStatus lir_plan_collect(const XrLirModule *m, XrLirOwnershipPlan *pl
                         .transfer_mode=XR_LIR_OWNERSHIP_TRANSFER_BORROW})) return XR_LIR_OUT_OF_MEMORY;
                 } else if (v->result && xr_lir_block_owner_type(m,v->type) && !lir_plan_value(plan,f,
                     XR_LIR_OWNERSHIP_RESULT_OWNER,function,b + 1,i + 1,v->result,0)) return XR_LIR_OUT_OF_MEMORY;
-                if (v->op == XR_LIR_CLASS_ARRAY_PUSH || v->op == XR_LIR_CLASS_ARRAY_REPEAT_BYTES ||
+                if (v->op == XR_LIR_CLASS_ARRAY_SHIFT_I64 || v->op == XR_LIR_CLASS_ARRAY_PUSH || v->op == XR_LIR_CLASS_ARRAY_REPEAT_BYTES ||
                     v->op == XR_LIR_CLASS_ARRAY_SET || v->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH ||
                     v->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 || v->op == XR_LIR_CLASS_ARRAY_PUSH_STATUS) {
                     XrLirType payload;

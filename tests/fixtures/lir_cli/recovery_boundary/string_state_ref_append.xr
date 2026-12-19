@@ -1,0 +1,16 @@
+fn append(text: ref string) { text += "!" }
+fn show(text: ref string) {
+    print(text)
+    text = "updated"
+}
+fn relay() { append(ref label) }
+fn read() { show(ref label) }
+
+relay()
+read()
+var label = "ready"
+{
+    relay()
+    read()
+    print(label)
+}

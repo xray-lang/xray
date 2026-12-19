@@ -8,25 +8,25 @@ import text
 
 @test
 fn test_length() {
-    assertEqual(len("hello"), 5)
-    assertEqual(len(""), 0)
-    assertEqual(len("x"), 1)
-    assertEqual(len("中文"), 2)
+    expectEqual(len("hello"), 5)
+    expectEqual(len(""), 0)
+    expectEqual(len("x"), 1)
+    expectEqual(len("中文"), 2)
 }
 
 // ===== 拼接 =====
 
 @test
 fn test_concat() {
-    assertEqual("hello" + " " + "world", "hello world")
-    assertEqual("" + "test", "test")
-    assertEqual("a" + "b" + "c", "abc")
+    expectEqual("hello" + " " + "world", "hello world")
+    expectEqual("" + "test", "test")
+    expectEqual("a" + "b" + "c", "abc")
 }
 
 @test
 fn test_concat_with_numbers() {
-    assertEqual("value: " + string(42), "value: 42")
-    assertEqual(string(10) + " items", "10 items")
+    expectEqual("value: " + string(42), "value: 42")
+    expectEqual(string(10) + " items", "10 items")
 }
 
 // ===== rune nth =====
@@ -34,8 +34,8 @@ fn test_concat_with_numbers() {
 @test
 fn test_rune_nth() {
     var s = "hello"
-    assertEqual(s.runes().nth(0), 'h')
-    assertEqual(s.runes().nth(4), 'o')
+    expectEqual(s.runes().nth(0), 'h')
+    expectEqual(s.runes().nth(4), 'o')
 }
 
 // ===== rune slice =====
@@ -43,30 +43,40 @@ fn test_rune_nth() {
 @test
 fn test_substring() {
     var s = "hello world"
-    assertEqual(s.slice(0, 5), "hello")
-    assertEqual(s.slice(6, 11), "world")
-    assertEqual(s.slice(0, 1), "h")
+    expectEqual(s.slice(0, 5), "hello")
+    expectEqual(s.slice(6, 11), "world")
+    expectEqual(s.slice(0, 1), "h")
 }
 
 @test
 fn test_substring_full() {
     var s = "test"
-    assertEqual(s.slice(0, 4), "test")
+    expectEqual(s.slice(0, 4), "test")
 }
 
 @test
 fn test_substring_empty() {
     var s = "test"
-    assertEqual(s.slice(0, 0), "")
-    assertEqual(s.slice(2, 2), "")
+    expectEqual(s.slice(0, 0), "")
+    expectEqual(s.slice(2, 2), "")
 }
 
-@test
+@test(panics: "E0433")
 fn test_substring_bounds() {
     var s = "abcdef"
-    assertPanics(fn() { s.slice(-1, 3) })
-    assertPanics(fn() { s.slice(2, 7) })
-    assertPanics(fn() { s.slice(4, 2) })
+    s.slice(-1, 3)
+}
+
+@test(panics: "E0433")
+fn test_substring_bounds_past_end() {
+    var s = "abcdef"
+    s.slice(2, 7)
+}
+
+@test(panics: "E0433")
+fn test_substring_bounds_reversed() {
+    var s = "abcdef"
+    s.slice(4, 2)
 }
 
 // ===== indexOf =====
@@ -74,16 +84,16 @@ fn test_substring_bounds() {
 @test
 fn test_indexOf() {
     var s = "hello world"
-    assertEqual(s.indexOf("hello"), 0)
-    assertEqual(s.indexOf("world"), 6)
-    assertEqual(s.indexOf("o"), 4)
-    assertEqual(s.indexOf("xyz"), -1)
+    expectEqual(s.indexOf("hello"), 0)
+    expectEqual(s.indexOf("world"), 6)
+    expectEqual(s.indexOf("o"), 4)
+    expectEqual(s.indexOf("xyz"), -1)
 }
 
 @test
 fn test_indexOf_empty() {
     var s = "test"
-    assertEqual(s.indexOf(""), 0)
+    expectEqual(s.indexOf(""), 0)
 }
 
 // ===== contains =====
@@ -91,9 +101,9 @@ fn test_indexOf_empty() {
 @test
 fn test_contains() {
     var s = "hello world"
-    assertEqual(s.contains("hello"), true)
-    assertEqual(s.contains("world"), true)
-    assertEqual(s.contains("xyz"), false)
+    expectEqual(s.contains("hello"), true)
+    expectEqual(s.contains("world"), true)
+    expectEqual(s.contains("xyz"), false)
 }
 
 // ===== startsWith/endsWith =====
@@ -101,65 +111,65 @@ fn test_contains() {
 @test
 fn test_startsWith() {
     var s = "hello world"
-    assertEqual(s.startsWith("hello"), true)
-    assertEqual(s.startsWith("world"), false)
-    assertEqual(s.startsWith(""), true)
+    expectEqual(s.startsWith("hello"), true)
+    expectEqual(s.startsWith("world"), false)
+    expectEqual(s.startsWith(""), true)
 }
 
 @test
 fn test_endsWith() {
     var s = "hello world"
-    assertEqual(s.endsWith("world"), true)
-    assertEqual(s.endsWith("hello"), false)
-    assertEqual(s.endsWith(""), true)
+    expectEqual(s.endsWith("world"), true)
+    expectEqual(s.endsWith("hello"), false)
+    expectEqual(s.endsWith(""), true)
 }
 
 // ===== trim =====
 
 @test
 fn test_trim() {
-    assertEqual(text.trim("  hello  "), "hello")
-    assertEqual(text.trim("hello"), "hello")
-    assertEqual(text.trim("   "), "")
-    assertEqual(text.trim(""), "")
+    expectEqual(text.trim("  hello  "), "hello")
+    expectEqual(text.trim("hello"), "hello")
+    expectEqual(text.trim("   "), "")
+    expectEqual(text.trim(""), "")
 }
 
 @test
 fn test_trim_tabs_newlines() {
-    assertEqual(text.trim("\t hello \n"), "hello")
+    expectEqual(text.trim("\t hello \n"), "hello")
 }
 
 // ===== padStart/padEnd =====
 
 @test
 fn test_pad() {
-    assertEqual(text.padStart("42", 5, "0"), "00042")
-    assertEqual(text.padEnd("hi", 5, "!"), "hi!!!")
-    assertEqual(text.padStart("x", 3), "  x")
-    assertEqual(text.padEnd("x", 3), "x  ")
-    assertEqual(text.padStart("abc", 2, "0"), "abc")
-    assertEqual(text.padEnd("abc", 5, ""), "abc")
-    assertEqual(text.padStart("好", 6, "."), ".....好")
+    expectEqual(text.padStart("42", 5, "0"), "00042")
+    expectEqual(text.padEnd("hi", 5, "!"), "hi!!!")
+    expectEqual(text.padStart("x", 3), "  x")
+    expectEqual(text.padEnd("x", 3), "x  ")
+    expectEqual(text.padStart("abc", 2, "0"), "abc")
+    expectEqual(text.padEnd("abc", 5, ""), "abc")
+    expectEqual(text.padStart("好", 6, "."), ".....好")
 }
 
 // ===== conversion =====
 
 @test
 fn test_toInt() {
-    assertEqual(i64.tryParse("123"), 123)
-    assertEqual(i64.tryParse(" \t\r\n-17tail"), null)
-    assertEqual(i64.tryParse("+42"), 42)
-    assertEqual(i64.tryParse("abc"), null)
-    assertEqual(i64.tryParse("   "), null)
+    expectEqual(i64.tryParse("123"), 123)
+    expectEqual(i64.tryParse(" \t\r\n-17tail"), null)
+    expectEqual(i64.tryParse("+42"), 42)
+    expectEqual(i64.tryParse("abc"), null)
+    expectEqual(i64.tryParse("   "), null)
 }
 
 @test
 fn test_toFloat() {
-    assertEqual(f64.tryParse("3.5"), 3.5)
-    assertEqual(f64.tryParse(" \n-3.5e2tail"), null)
-    assertEqual(f64.tryParse("+0.25"), 0.25)
-    assertEqual(f64.tryParse("abc"), null)
-    assertEqual(f64.tryParse("\t"), null)
+    expectEqual(f64.tryParse("3.5"), 3.5)
+    expectEqual(f64.tryParse(" \n-3.5e2tail"), null)
+    expectEqual(f64.tryParse("+0.25"), 0.25)
+    expectEqual(f64.tryParse("abc"), null)
+    expectEqual(f64.tryParse("\t"), null)
 }
 
 // ===== split =====
@@ -168,57 +178,57 @@ fn test_toFloat() {
 fn test_split() {
     var s = "a,b,c,d"
     var parts = s.split(",")
-    assertEqual(len(parts), 4)
-    assertEqual(parts[0], "a")
-    assertEqual(parts[3], "d")
+    expectEqual(len(parts), 4)
+    expectEqual(parts[0], "a")
+    expectEqual(parts[3], "d")
 
     var edges = "a,,b,".split(",")
-    assertEqual(len(edges), 4)
-    assertEqual(edges[0], "a")
-    assertEqual(edges[1], "")
-    assertEqual(edges[2], "b")
-    assertEqual(edges[3], "")
+    expectEqual(len(edges), 4)
+    expectEqual(edges[0], "a")
+    expectEqual(edges[1], "")
+    expectEqual(edges[2], "b")
+    expectEqual(edges[3], "")
 
     var chars = "ab".split("")
-    assertEqual(len(chars), 2)
-    assertEqual(chars[0], "a")
-    assertEqual(chars[1], "b")
+    expectEqual(len(chars), 2)
+    expectEqual(chars[0], "a")
+    expectEqual(chars[1], "b")
 
     var empty = "".split("")
-    assertEqual(len(empty), 0)
+    expectEqual(len(empty), 0)
 }
 
 @test
 fn test_split_spaces() {
     var s = "hello world test"
     var words = s.split(" ")
-    assertEqual(len(words), 3)
+    expectEqual(len(words), 3)
 }
 
 @test
 fn test_split_no_delimiter() {
     var s = "hello"
     var parts = s.split(",")
-    assertEqual(len(parts), 1)
-    assertEqual(parts[0], "hello")
+    expectEqual(len(parts), 1)
+    expectEqual(parts[0], "hello")
 }
 
 // ===== toUpperCase/toLowerCase =====
 
 @test
 fn test_toUpperCase() {
-    assertEqual(text.upper("hello"), "HELLO")
-    assertEqual(text.upper("Hello World"), "HELLO WORLD")
-    assertEqual(text.upper("Hello 世界🌍"), "HELLO 世界🌍")
-    assertEqual(text.upper(""), "")
+    expectEqual(text.upper("hello"), "HELLO")
+    expectEqual(text.upper("Hello World"), "HELLO WORLD")
+    expectEqual(text.upper("Hello 世界🌍"), "HELLO 世界🌍")
+    expectEqual(text.upper(""), "")
 }
 
 @test
 fn test_toLowerCase() {
-    assertEqual(text.lower("HELLO"), "hello")
-    assertEqual(text.lower("Hello World"), "hello world")
-    assertEqual(text.lower("Hello 世界🌍"), "hello 世界🌍")
-    assertEqual(text.lower(""), "")
+    expectEqual(text.lower("HELLO"), "hello")
+    expectEqual(text.lower("Hello World"), "hello world")
+    expectEqual(text.lower("Hello 世界🌍"), "hello 世界🌍")
+    expectEqual(text.lower(""), "")
 }
 
 // ===== replace =====
@@ -226,44 +236,44 @@ fn test_toLowerCase() {
 @test
 fn test_replace() {
     var s = "hello world"
-    assertEqual(s.replace("world", "xray"), "hello xray")
-    assertEqual(s.replace("xyz", "abc"), "hello world")
-    assertEqual(s.replace("", "x"), "hello world")
-    assertEqual("hello".replace("l", "L"), "heLlo")
-    assertEqual("hello".replace("l", ""), "helo")
+    expectEqual(s.replace("world", "xray"), "hello xray")
+    expectEqual(s.replace("xyz", "abc"), "hello world")
+    expectEqual(s.replace("", "x"), "hello world")
+    expectEqual("hello".replace("l", "L"), "heLlo")
+    expectEqual("hello".replace("l", ""), "helo")
 }
 
 @test
 fn test_replace_all() {
     var s = "a-b-c-d"
-    assertEqual(s.replaceAll("-", "_"), "a_b_c_d")
-    assertEqual("aaaa".replaceAll("aa", "X"), "XX")
-    assertEqual("abc".replaceAll("b", ""), "ac")
-    assertEqual("abc".replaceAll("", "x"), "abc")
+    expectEqual(s.replaceAll("-", "_"), "a_b_c_d")
+    expectEqual("aaaa".replaceAll("aa", "X"), "XX")
+    expectEqual("abc".replaceAll("b", ""), "ac")
+    expectEqual("abc".replaceAll("", "x"), "abc")
 }
 
 // ===== repeat =====
 
 @test
 fn test_repeat() {
-    assertEqual("ab".repeat(3), "ababab")
-    assertEqual("x".repeat(5), "xxxxx")
-    assertEqual("test".repeat(0), "")
-    assertEqual("xy".repeat(-2), "")
-    assertEqual("".repeat(10), "")
-    assertEqual("好".repeat(2), "好好")
-    assertEqual("a".repeat(1), "a")
+    expectEqual("ab".repeat(3), "ababab")
+    expectEqual("x".repeat(5), "xxxxx")
+    expectEqual("test".repeat(0), "")
+    expectEqual("xy".repeat(-2), "")
+    expectEqual("".repeat(10), "")
+    expectEqual("好".repeat(2), "好好")
+    expectEqual("a".repeat(1), "a")
 }
 
 // ===== 比较 =====
 
 @test
 fn test_comparison() {
-    assertEqual("abc" == "abc", true)
-    assertEqual("abc" != "def", true)
-    assertEqual("abc" < "abd", true)
-    assertEqual("abc" > "abb", true)
-    assertEqual("a" < "b", true)
+    expectEqual("abc" == "abc", true)
+    expectEqual("abc" != "def", true)
+    expectEqual("abc" < "abd", true)
+    expectEqual("abc" > "abb", true)
+    expectEqual("a" < "b", true)
 }
 
 // ===== 边界条件 =====
@@ -271,15 +281,15 @@ fn test_comparison() {
 @test
 fn test_empty_string_operations() {
     var s = ""
-    assertEqual(len(s), 0)
-    assertEqual(text.trim(s), "")
-    assertEqual(text.upper(s), "")
-    assertEqual(s.contains(""), true)
+    expectEqual(len(s), 0)
+    expectEqual(text.trim(s), "")
+    expectEqual(text.upper(s), "")
+    expectEqual(s.contains(""), true)
 }
 
 @test
 fn test_long_string() {
     var s = "a".repeat(1000)
-    assertEqual(len(s), 1000)
-    assertEqual(s.runes().nth(500), 'a')
+    expectEqual(len(s), 1000)
+    expectEqual(s.runes().nth(500), 'a')
 }

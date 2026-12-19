@@ -45,19 +45,21 @@ typedef union XrtNativeScalarMapper {
     double (*f64)(uintptr_t, int64_t);
 } XrtNativeScalarMapper;
 /* The admitted Array kind selects the exact mapper signature and tail layout.
- * The binding stays unpublished until every lane has retired. */
-XRAY_API void xrt_native_parallel_map_scalar(XrtManagedFrame *, size_t destination,
+ * The binding stays unpublished until every lane has retired. A failure
+ * records its status in the submitting execution and returns no Array. */
+XRAY_API XrtManagedHeader *xrt_native_parallel_map_scalar(
     XrtBackingArrayKind, int64_t start, int64_t count, int64_t workers, XrtNativeScalarMapper,
     uintptr_t environment, uint32_t source_id);
-/* Each generated adapter owns its lane's writes and uses a real two-slot
- * String landing. The active worker frame owns any untransferred result. */
-typedef void (*XrtNativeStringMapLane)(const XrtFunction *, XrtManagedFrame *, XrtManagedHeader **,
+/* Each lane borrows one stable String landing for its callback. It moves
+ * completed owners into its disjoint output range. The worker retires an
+ * unfinished owner when the callback reports failure. */
+typedef void (*XrtNativeStringMapLane)(const XrtFunction *, XrtInlineValueHome,
     int64_t start, uint64_t begin, uint64_t end, unsigned char *output, uint32_t source_id);
-XRAY_API void xrt_native_parallel_map_string(XrtManagedFrame *, size_t destination, int64_t start,
+XRAY_API XrtManagedHeader *xrt_native_parallel_map_string(int64_t start,
     int64_t count, int64_t workers, XrtFunction, XrtNativeStringMapLane, uint32_t source_id);
 /* Reuses or replaces the Array only after every lane has succeeded. */
 XRAY_API void xrt_native_parallel_map_into_scalar(const XrtPlace *output,
-    XrtManagedFrame *, size_t temporary, XrtBackingArrayKind, int64_t start, int64_t count,
+    XrtBackingArrayKind, int64_t start, int64_t count,
     int64_t workers, XrtNativeScalarMapper, uintptr_t environment, uint32_t source_id);
 typedef struct XrtArrayItem {
     XrtBackingArrayKind kind;
@@ -135,86 +137,85 @@ extern "C" {
  * Input values have their exact scalar array type, or XrtStringBacking *const[].
  * Bool inputs use canonical uint8_t values. Rune inputs use uint64_t lanes that
  * are checked before they are stored as compact uint32_t Unicode scalars.
- * Sources and RHS borrows remain live until return. Construction destinations
- * are true-empty stable frame slots owned by the active execution. Failures
- * leave the kernel guard before entering the execution's nonlocal recovery. */
-XRAY_API void xrt_native_array_create(XrtManagedFrame *, size_t slot,
-    const XrtArrayInput *, uint32_t source_id);
+ * Sources and RHS borrows remain live until return. Constructors return the
+ * new owner for the caller to store; a failure records its status on the
+ * execution and returns NULL after retiring the pending construction. */
+XRAY_API XrtManagedHeader *xrt_native_array_create(const XrtArrayInput *, uint32_t source_id);
 /* Generated callers provide the same one-based Array type id used by their
  * receiving homes. Row bytes and owners stay live until construction returns.
  * A successful read borrows the row while the caller keeps the Array live. */
-XRAY_API void xrt_native_array_inline_create(XrtManagedFrame *, size_t slot,
-    const XrtValueImage *, uint32_t type, const void *rows, size_t count, uint32_t source_id);
-/* Allocate the actual zero-capacity backing in a private empty slot of the
- * active execution. An error leaves the destination unchanged and does not
- * transfer control. Inline arrays use the receiver's exact image binding. */
-XRAY_API XrtManagedStatus xrt_native_array_empty_checked(XrtManagedFrame *, size_t slot,
-    XrtBackingArrayKind kind);
-XRAY_API XrtManagedStatus xrt_native_array_inline_empty_checked(XrtManagedFrame *, size_t slot,
-    const XrtValueImage *, uint32_t type);
+XRAY_API XrtManagedHeader *xrt_native_array_inline_create(const XrtValueImage *, uint32_t type,
+    const void *rows, size_t count, uint32_t source_id);
+/* Allocate the actual zero-capacity backing of the active execution into a
+ * true-empty output. An error leaves the output empty and does not transfer
+ * control. Inline arrays use the receiver's exact image binding. */
+XRAY_API XrtManagedStatus xrt_native_array_empty_checked(XrtBackingArrayKind kind, XrtManagedHeader **empty);
+XRAY_API XrtManagedStatus xrt_native_array_inline_empty_checked(const XrtValueImage *, uint32_t type,
+    XrtManagedHeader **empty);
 /* Append through a verified local binding in the active execution frame. */
-XRAY_API void xrt_native_array_inline_class_append(XrtPlace, size_t temporary,
+XRAY_API void xrt_native_array_inline_class_append(XrtPlace,
     const XrtValueImage *, uint32_t type, XrtManagedHeader *item, uint32_t source_id);
-XRAY_API void xrt_native_array_inline_aggregate_append(XrtPlace, size_t temporary,
+XRAY_API void xrt_native_array_inline_aggregate_append(XrtPlace,
     const XrtValueImage *, uint32_t type, const void *row, uint32_t source_id);
-XRAY_API void xrt_native_array_json_append(XrtPlace, size_t temporary,
+XRAY_API void xrt_native_array_json_append(XrtPlace,
     const XrtValueImage *, uint32_t type, const void *row, uint32_t source_id);
 /* Replace one checked index through the same local binding transaction. */
-XRAY_API void xrt_native_array_inline_aggregate_set(XrtPlace, size_t temporary,
+XRAY_API void xrt_native_array_inline_aggregate_set(XrtPlace,
     const XrtValueImage *, uint32_t type, int64_t index, const void *row, uint32_t source_id);
-XRAY_API void xrt_native_array_inline_nested_set(XrtPlace, size_t temporary,
+XRAY_API void xrt_native_array_inline_nested_set(XrtPlace,
     const XrtValueImage *, uint32_t type, int64_t index, XrtManagedHeader *item, uint32_t source_id);
-XRAY_API void xrt_native_array_json_set(XrtPlace, size_t temporary,
+XRAY_API void xrt_native_array_json_set(XrtPlace,
     const XrtValueImage *, uint32_t type, int64_t index, const void *row, uint32_t source_id);
 XRAY_API const void *xrt_native_array_inline_at(const XrtManagedHeader *, const XrtValueImage *,
     uint32_t type, int64_t index, uint32_t source_id);
-XRAY_API void xrt_native_array_repeat(XrtManagedFrame *, size_t slot,
-    const XrtArrayItem *, int64_t length, uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_array_repeat(const XrtArrayItem *, int64_t length, uint32_t source_id);
 /* Construct an empty Array whose allocated tail holds `capacity` rows. The
  * receiver keeps every capacity row initialized, so no element owner exists
  * before the first append. A negative or oversized capacity is a failure, not
  * an empty Array. */
-XRAY_API void xrt_native_array_with_capacity(XrtManagedFrame *, size_t slot,
-    XrtBackingArrayKind, int64_t capacity, uint32_t source_id);
-XRAY_API void xrt_native_string_copy_bytes(XrtManagedFrame *, size_t slot, const XrtStringBacking *, uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_array_with_capacity(XrtBackingArrayKind, int64_t capacity, uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_string_copy_bytes(const XrtStringBacking *, uint32_t source_id);
 XRAY_API int64_t xrt_native_array_capacity(const XrtManagedHeader *, XrtBackingArrayKind, uint32_t source_id);
-/* Fill an empty temporary owner. The caller publishes to the checked place
- * only after receiving the complete candidate. */
-XRAY_API void xrt_native_array_reserve(XrtManagedFrame *, size_t slot, const XrtManagedHeader *,
-    XrtBackingArrayKind, int64_t capacity, uint32_t source_id);
-XRAY_API void xrt_native_array_append_bytes(XrtManagedFrame *, size_t slot,
-    const XrtManagedHeader *prefix, const XrtManagedHeader *suffix, uint32_t source_id);
-XRAY_API void xrt_native_array_repeat_bytes(XrtManagedFrame *, size_t slot,
-    const XrtManagedHeader *, int64_t distance, int64_t count, uint32_t source_id);
+/* Return the complete candidate. The caller publishes it to the checked place
+ * only after receiving it. */
+XRAY_API XrtManagedHeader *xrt_native_array_reserve(const XrtManagedHeader *, XrtBackingArrayKind,
+    int64_t capacity, uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_array_append_bytes(const XrtManagedHeader *prefix, const XrtManagedHeader *suffix, uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_array_repeat_bytes(const XrtManagedHeader *, int64_t distance, int64_t count, uint32_t source_id);
+/* Both Arrays remain borrowed until return. Errors leave the result unchanged. */
+XRAY_API XrtManagedStatus xrt_native_array_equal(const XrtValueImage *, uint32_t type,
+    const XrtManagedHeader *, const XrtManagedHeader *, bool *equal, uint32_t source_id);
 /* Borrow two admitted Array<u8> values and compare their logical byte spans.
  * Failure leaves the output unchanged. No allocation or binding change. */
 XRAY_API XrtManagedStatus xrt_native_array_timing_equal(const XrtManagedHeader *,
     const XrtManagedHeader *, bool *);
-/* String GET returns a synchronous borrow, not a new owner. */
+/* String GET returns a synchronous borrow. On failure all reads and
+ * updates leave the status on the current execution. */
 XRAY_API void xrt_native_array_get(const XrtManagedHeader *, XrtBackingArrayKind,
     int64_t index, XrtArrayItem *output, uint32_t source_id);
 XRAY_API XrtManagedStatus xrt_native_capture_byte_get(const XrtManagedHeader *, int64_t index, uint8_t *byte);
-/* Keep the Array live while its String is borrowed and retained. Publish the
- * new owner in the caller's temporary slot, preserving the slot on failure. */
-XRAY_API void xrt_native_array_string_read_copy(XrtManagedFrame *, size_t slot,
-    const XrtManagedHeader *, int64_t index, uint32_t source_id);
-XRAY_API void xrt_native_array_display(XrtManagedFrame *, size_t slot,
-    const XrtManagedHeader *, XrtBackingArrayKind, uint32_t source_id);
+/* Keep the Array live while its String is borrowed and retained. Return the
+ * new reference for the caller to store. */
+XRAY_API XrtManagedHeader *xrt_native_array_string_read_copy(const XrtManagedHeader *, int64_t index,
+    uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_array_display(const XrtManagedHeader *, XrtBackingArrayKind,
+    uint32_t source_id);
 /* binding_kind is supplied independently by the binding's exact descriptor.
  * Its REPLACE guard proves readiness and the caller's existing authority.
- * The workspace is distinct and true-empty; no source retain forces COW. */
+ * No source retain forces COW. */
 XRAY_API void xrt_native_array_update_place(XrtPlace, XrtBackingArrayKind binding_kind,
-    XrtManagedFrame *, size_t workspace, const XrtArrayUpdate *, uint32_t source_id);
+    const XrtArrayUpdate *, uint32_t source_id);
 /* Checked generated code receives the operation status before leaving an
- * active cleanup scope. The Frame and its binding belong to the active root. */
+ * active cleanup scope. The binding is a Frame slot of the active root. */
 XRAY_API XrtManagedStatus xrt_native_array_update_place_checked(XrtPlace, XrtBackingArrayKind binding_kind,
-    XrtManagedFrame *, size_t workspace, const XrtArrayUpdate *);
+    const XrtArrayUpdate *);
 /* Generated code completes a held write here when the owner is shared, the
  * index is out of bounds or a push needs capacity, and makes the owner of a
- * loop that writes on every iteration unshared before it starts. The held view's length was
- * written back first; the backing may move, so the caller reloads its view. */
-XRAY_API void xrt_native_array_held_update_place(XrtPlace, XrtBackingArrayKind binding_kind,
-    XrtManagedFrame *, size_t workspace, const XrtArrayUpdate *, uint32_t source_id);
+ * loop that writes on every iteration unshared before it starts. The caller
+ * holds exclusive access to the receiver field, writes back its length and
+ * reloads the view on success because the backing may move. */
+XRAY_API XrtManagedStatus xrt_native_array_held_update_owner(XrtManagedHeader **owner, XrtBackingArrayKind binding_kind,
+    const XrtArrayUpdate *, uint32_t source_id);
 #ifdef __cplusplus
 }
 #endif

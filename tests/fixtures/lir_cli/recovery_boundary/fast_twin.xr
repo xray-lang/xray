@@ -1,0 +1,13 @@
+fn ratio(n: i64, d: i64) -> i64 {
+    if (n < 2) { return n / d }
+    return ratio(n - 1, d) + ratio(n - 2, d)
+}
+
+fn twice(n: i64, d: i64) -> i64 {
+    return ratio(n, d) * 2
+}
+
+print(twice(10, 1))
+print(ratio(6, 1))
+print(ratio(3, 0))
+print("unreachable")

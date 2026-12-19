@@ -68,7 +68,7 @@ static XrXirArtifact *struct_set_checked(const XrXirCompileContext *context, uns
         {XR_XIR_RETURN,XR_XIR_UNIT,{5},{0},0, {0}}};
     uint32_t init_values[] = {1,0}, replace_values[] = {0,1};
     uint32_t printed[] = {13,15,17,20,22};
-    XrXirBlock seven = {0,7, 0, 0}, all = {0,29, 0, 0};
+    XrXirBlock seven = {.count=7}, all = {.count=29};
     XrXirFunction functions[] = {
         {"init",4,NULL,0,XR_XIR_UNIT,&seven,1,init,7,init_values,2,.error_type=XR_XIR_NEVER},
         {"entry",5,NULL,0,XR_XIR_I64,&all,1,entry,29,printed,5,.error_type=XR_XIR_NEVER},

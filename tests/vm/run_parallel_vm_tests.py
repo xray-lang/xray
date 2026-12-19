@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Parallel VM lane semantics: 29 cases, each an exact observable result.
+"""Parallel VM lane semantics: each case has an exact observable result.
 
-Every case here runs one `.xr` program under `xray run --workers N` and pins
+Every case here runs one `.xr` program with `XRAY_WORKERS=N xray run` and pins
 down what the parallel VM is allowed to look like from the outside. Lane bugs
 are not crashes; they are a line that appears twice, a line that never appears,
 a cleanup that ran on the wrong thread, or a panic that arrived rewritten. So
-each case asserts the whole stdout, not a substring, and treats any stderr at
-all as a failure.
+each case asserts the whole stdout and requires either silence on stderr or
+the exact fatal diagnostic.
 
 What the corpus covers:
 
@@ -22,12 +22,10 @@ What the corpus covers:
   - Plan batching: `for_each`, `map`, `reduce`, and the aggregate and
     reference-accumulator forms of reduce all have to produce the same result
     batched across lanes as they would sequentially.
-  - Teardown under failure: cleanup after a panic, cleanup after a plain and a
-    typed error, close-during-dispatch, and close-after-panic for the plan,
-    for_each, map, and reduce-combine paths. These are where a lane runtime
-    leaks or double-frees, and the expected output is the cleanup trace.
-  - Panic fidelity: `lane_panic_propagates_original` requires the payload that
-    crosses the lane boundary to be the one that was thrown.
+  - Close and reuse: control runs exercise healthy dispatch, reuse, close during
+    dispatch, rejection after close and admission of a fresh plan.
+  - Fatal arithmetic: a separate process must stop at each failing lane or
+    combine callback. Its exact stdout excludes every post-failure action.
   - Scaling: `plan_vm_scaling_baseline` at 8 workers requires all eight lanes to
     report, the case a missing or duplicated line would betray.
 
@@ -40,7 +38,7 @@ so had never run. Two details of that port are load-bearing:
     that and nothing more: no leading strip, no whitespace folding, no CR
     removal, no `[sysmon]` filtering. A difference anywhere else in the byte
     stream is a failure.
-  - The assertion was three-part -- exit status 0, that exact stdout, and an
+  - For controls the assertion was three-part -- exit status 0, that exact stdout, and an
     empty stderr -- and all three are kept. A warn-only diagnostic on stderr is
     still a failure here; that is deliberate, because these cases are supposed
     to be quiet.
@@ -105,16 +103,28 @@ class Case:
     workers: int
     expected: str
     env: dict = field(default_factory=dict)
+    panic: str = ""
 
     @property
     def source(self) -> Path:
         return SCRIPT_DIR / f"{self.name}.xr"
 
 
-# The 29 cases, in the order the shell script ran them. Each name is also the
-# `.xr` file stem, so the table doubles as the inventory of what is covered:
-# worker counts are 1 (2 cases), 2 (14), 4 (12), and 8 (1).
+def division(name: str, workers: int) -> Case:
+    return Case(name=name, workers=workers, expected="dispatch",
+                panic="[Uncaught Panic] E0420: division by zero\n")
+
+
+# Each division callback needs its own process. Controls run without a fault.
 CASES: list[Case] = [
+    division("parallel_reduce_scalar_failure", workers=4),
+    Case(name="parallel_reduce_scalar_failure_control", workers=4,
+         expected="true\n1000"),
+    division("parallel_plan_reduce_scalar_failure", workers=4),
+    Case(name="parallel_plan_reduce_scalar_failure_control", workers=4,
+         expected="true\n1000\n4"),
+    Case(name="parallel_plan_close_after_dispatch_control", workers=2,
+         expected="20000\n20000\nclosed\ntrue"),
     Case(
         name="parallel_vm_multilane_threadlocal",
         workers=4,
@@ -232,91 +242,32 @@ CASES: list[Case] = [
             40
         """),
     ),
-    Case(
-        name="parallel_reduce_generic_failure_cleanup",
-        workers=4,
-        expected=_expect("""
-            true
-            true
-            true
-            1000
-        """),
-    ),
-    Case(
-        name="parallel_plan_reduce_generic_failure_cleanup",
-        workers=4,
-        expected=_expect("""
-            true
-            true
-            true
-            1000
-            4
-        """),
-    ),
-    Case(
-        name="parallel_plan_reduce_combine_cleanup_after_panic",
-        workers=4,
-        expected=_expect("""
-            caught
-            true
-        """),
-    ),
-    Case(
-        name="parallel_plan_reduce_combine_close_after_panic_cleanup",
-        workers=4,
-        expected=_expect("""
-            true
-            true
-            closed
-            true
-        """),
-    ),
-    Case(
-        name="parallel_plan_cleanup_after_panic",
-        workers=2,
-        expected=_expect("""
-            caught
-            true
-        """),
-    ),
-    Case(
-        name="parallel_plan_for_each_close_after_panic_cleanup",
-        workers=4,
-        expected=_expect("""
-            true
-            true
-            true
-            closed
-            true
-        """),
-    ),
-    Case(
-        name="parallel_plan_map_cleanup_after_panic",
-        workers=2,
-        expected=_expect("""
-            true
-            true
-            true
-            true
-            true
-            true
-        """),
-    ),
-    Case(
-        name="parallel_plan_map_close_after_panic_cleanup",
-        workers=2,
-        expected=_expect("""
-            true
-            true
-            true
-            map-closed
-            true
-            true
-            true
-            mapinto-closed
-            true
-        """),
-    ),
+    division("parallel_reduce_generic_failure_cleanup", workers=4),
+    Case(name="parallel_reduce_generic_failure_cleanup_control", workers=4,
+         expected="true\n1000"),
+    division("parallel_plan_reduce_generic_failure_cleanup", workers=4),
+    Case(name="parallel_plan_reduce_generic_failure_cleanup_control", workers=4,
+         expected="true\n1000\n4"),
+    division("parallel_plan_reduce_combine_cleanup_after_panic", workers=4),
+    Case(name="parallel_plan_reduce_combine_cleanup_after_panic_control", workers=4,
+         expected="true"),
+    division("parallel_plan_reduce_combine_close_after_panic_cleanup", workers=4),
+    Case(name="parallel_plan_reduce_combine_close_after_panic_cleanup_control", workers=4,
+         expected="closed\ntrue"),
+    division("parallel_plan_cleanup_after_panic", workers=2),
+    Case(name="parallel_plan_cleanup_after_panic_control", workers=2,
+         expected="true"),
+    division("parallel_plan_for_each_close_after_panic_cleanup", workers=4),
+    Case(name="parallel_plan_for_each_close_after_panic_cleanup_control", workers=4,
+         expected="true\nclosed\ntrue"),
+    division("parallel_plan_map_cleanup_after_panic", workers=2),
+    division("parallel_plan_map_cleanup_after_panic_into", workers=2),
+    Case(name="parallel_plan_map_cleanup_after_panic_control", workers=2,
+         expected="true\ntrue"),
+    division("parallel_plan_map_close_after_panic_cleanup", workers=2),
+    division("parallel_plan_map_close_after_panic_cleanup_into", workers=2),
+    Case(name="parallel_plan_map_close_after_panic_cleanup_control", workers=2,
+         expected="true\nmap-closed\ntrue\nmapinto-closed\ntrue"),
     Case(
         name="parallel_plan_map_close_during_dispatch",
         workers=2,
@@ -338,16 +289,9 @@ CASES: list[Case] = [
             done
         """),
     ),
-    Case(
-        name="parallel_plan_close_after_error_cleanup",
-        workers=2,
-        expected=_expect("""
-            true
-            true
-            closed
-            true
-        """),
-    ),
+    division("parallel_plan_close_after_error_cleanup", workers=2),
+    Case(name="parallel_plan_close_after_error_cleanup_control", workers=2,
+         expected="closed\ntrue"),
     Case(
         name="parallel_plan_close_after_typed_error_cleanup",
         workers=2,
@@ -358,15 +302,9 @@ CASES: list[Case] = [
             true
         """),
     ),
-    Case(
-        name="parallel_lane_panic_propagates_original",
-        workers=2,
-        expected=_expect("""
-            true
-            true
-            true
-        """),
-    ),
+    division("parallel_lane_panic_propagates_original", workers=2),
+    Case(name="parallel_lane_panic_propagates_original_control", workers=2,
+         expected="true"),
     Case(
         name="parallel_plan_nested_dispatch_gate",
         workers=2,
@@ -430,17 +368,23 @@ def _matches(stdout: str, expected: str) -> bool:
 
 
 def run_case(xray: Path, case: Case, timeout: float | None) -> Result:
-    """Run one case and judge it on exit status, exact stdout, and empty stderr."""
+    """Run one case and judge it on exit status, exact stdout, and the expected stderr."""
     env = dict(os.environ)
     env.update(case.env)
+    env["XRAY_WORKERS"] = str(case.workers)
     result = proc.run(
-        [xray, "run", "--workers", str(case.workers), case.source],
+        [xray, "run", case.source],
         env=env,
         timeout=timeout,
     )
     stdout = result.stdout.decode("utf-8", "replace")
     stderr = result.stderr.decode("utf-8", "replace")
-    passed = result.ok and _matches(stdout, case.expected) and not result.stderr
+    if case.panic:
+        passed = (not result.timed_out and result.returncode == 1
+                  and result.stdout == (case.expected + "\n").encode("utf-8")
+                  and result.stderr == case.panic.encode("utf-8"))
+    else:
+        passed = result.ok and _matches(stdout, case.expected) and not result.stderr
     return Result(
         case=case,
         passed=passed,
@@ -454,7 +398,7 @@ def run_case(xray: Path, case: Case, timeout: float | None) -> Result:
 def report_failure(item: Result) -> None:
     """Print why one case failed: status, a stdout diff, and the stderr text."""
     case = item.case
-    print(f"  FAIL: {case.name} (--workers {case.workers})")
+    print(f"  FAIL: {case.name} (XRAY_WORKERS={case.workers})")
     if case.env:
         settings = " ".join(f"{k}={v}" for k, v in sorted(case.env.items()))
         print(f"      env: {settings}")
@@ -463,6 +407,10 @@ def report_failure(item: Result) -> None:
     elif item.returncode != 0:
         print(f"      status: exit {item.returncode}")
 
+    if case.panic:
+        print(f"      expected exit 1 with stderr: {case.panic!r}")
+        if item.stdout != case.expected + "\n":
+            print(f"      actual stdout: {item.stdout!r}")
     actual = item.stdout.rstrip("\n")
     if actual != case.expected:
         diff = list(difflib.unified_diff(
@@ -489,7 +437,7 @@ def print_listing(cases: list[Case]) -> None:
     for case in cases:
         settings = " ".join(f"{k}={v}" for k, v in sorted(case.env.items()))
         suffix = f"  env: {settings}" if settings else ""
-        print(f"  {case.name}  --workers {case.workers}{suffix}")
+        print(f"  {case.name}  XRAY_WORKERS={case.workers}{suffix}")
     print("")
     print(f"{len(cases)} cases")
 
@@ -518,6 +466,9 @@ def main(argv: list[str]) -> int:
     args = parse_args(argv)
 
     cases = CASES
+    if len({case.name for case in cases}) != len(cases):
+        sys.stderr.write("FAIL: duplicate parallel VM cases\n")
+        return 1
     if args.regex is not None:
         try:
             pattern = re.compile(args.regex)

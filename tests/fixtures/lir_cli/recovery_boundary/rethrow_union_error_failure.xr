@@ -1,0 +1,18 @@
+enum Failure { Bad { text: string, number: i64 } }
+enum Other { Empty }
+
+fn divide(n: i64) -> i64 { return 1 / n }
+
+fn fail(n: i64) throws(Failure | Other) -> i64 {
+    defer { const ignored = divide(0) }
+    if (n == 1) { throw Other.Empty }
+    throw Failure.Bad { text: "old é\0界", number: 23 }
+}
+
+fn check(n: i64) -> i64 {
+    try { return fail(n) }
+    catch (e: Failure) { return -1 }
+    catch (e: Other) { return -2 }
+}
+
+print(check(0), check(1))

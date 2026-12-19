@@ -20,6 +20,9 @@ typedef struct LirCValueTypes {
     LirCValueTypeRow *rows;
     size_t count, *index, capacity;
 } LirCValueTypes;
+static const XrtValuePlanSpec *c_value_type_spec(const LirC *c, uint32_t type) {
+    return &c->value_types->rows[type - 1].spec;
+}
 
 static size_t c_value_type_hash(const XrtValuePlan *plan) {
     uintptr_t bits = (uintptr_t)plan;
@@ -89,7 +92,7 @@ static const char *c_value_scalar_type(XrtValueKind kind) {
     case XRT_VALUE_SLICE_U64: return "XrtReadonlyWindow";
     case XRT_VALUE_MUTABLE_WINDOW_U8: case XRT_VALUE_MUTABLE_WINDOW_U32:
     case XRT_VALUE_MUTABLE_WINDOW_U64: case XRT_VALUE_MUTABLE_WINDOW_I64: return "XrtMutableWindow";
-    case XRT_VALUE_PANIC_INFO: case XRT_VALUE_ERASED_ERROR: case XRT_VALUE_ITERATOR_I64: case XRT_VALUE_ITERATOR_RUNE:
+    case XRT_VALUE_ERASED_ERROR: case XRT_VALUE_ITERATOR_I64: case XRT_VALUE_ITERATOR_RUNE:
     case XRT_VALUE_SENDER_STRING: case XRT_VALUE_RECEIVER_STRING:
     case XRT_VALUE_SENDER_ARRAY_U8: case XRT_VALUE_RECEIVER_ARRAY_U8:
     case XRT_VALUE_ATOMIC_F64: case XRT_VALUE_ATOMIC_BOOL: case XRT_VALUE_ATOMIC_I64: case XRT_VALUE_SENDER_I64: case XRT_VALUE_RECEIVER_I64:

@@ -39,10 +39,46 @@ typedef struct SourceDirectArguments {
     uint32_t display_argument_count;
     bool display_argument_binding_known;
 } SourceDirectArguments;
+static bool source_expectation_owner(const SourceContext *ctx,uint32_t index) {
+    return (ctx->expect && index==ctx->expect->index) ||
+        (ctx->expect_equal && index==ctx->expect_equal->index) ||
+        (ctx->expect_throws && index==ctx->expect_throws->index);
+}
+/* Keep the caller's operands and labels in order. Two private, named literals
+ * follow them so omission of the message still selects the ordinary default.
+ * The binding pass rejects attempts to supply either coordinate twice. */
+static bool source_expectation_coordinates(SourceContext *ctx,AstNode *node,SourceCallSyntax *syntax) {
+    const AstNode *callee=node->type==AST_CALL_EXPR?node->as.call_expr.callee:NULL;
+    if (!callee || callee->line<=0 || callee->column<=0)
+        return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"test expectation has no call location");
+    uint32_t count=(uint32_t)syntax->arg_count;
+    if (count>3) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"too many test expectation arguments");
+    AstNode **arguments=source_alloc(ctx,count+2,sizeof(*arguments));
+    XrCallArgAccess *accesses=source_alloc(ctx,count+2,sizeof(*accesses));
+    XrCallArgLabel *labels=source_alloc(ctx,count+2,sizeof(*labels));
+    AstNode *coordinates=source_alloc(ctx,2,sizeof(*coordinates));
+    if (!arguments || !accesses || !labels || !coordinates) return false;
+    for (uint32_t a=0;a<count;++a) {
+        arguments[a]=syntax->arguments[a];
+        if (syntax->arg_accesses) accesses[a]=syntax->arg_accesses[a];
+        if (syntax->arg_labels) labels[a]=syntax->arg_labels[a];
+    }
+    for (uint32_t i=0;i<2;++i) {
+        coordinates[i].type=AST_LITERAL_INT;
+        coordinates[i].as.literal.int_bits=(uint64_t)(i?callee->column:callee->line);
+        arguments[count+i]=&coordinates[i];
+        labels[count+i].name=i?"__column":"__line";
+    }
+    syntax->arguments=arguments;syntax->arg_accesses=accesses;syntax->arg_labels=labels;
+    syntax->arg_count+=2;
+    return true;
+}
 static bool source_direct_arguments(SourceContext *ctx, AstNode *node,
     const SourceDirectRequest *request, SourceDirectArguments *output) {
     *output = (SourceDirectArguments){0};
     SourceCallSyntax syntax;if (!source_call_syntax(ctx,node,&syntax)) return false;
+    bool expectation=source_expectation_owner(ctx,request->function);
+    if (expectation && !source_expectation_coordinates(ctx,node,&syntax)) return false;
     syntax.reference_receiver=request->reference_receiver;
     SourceExpectedType json_input = {0};
     if (request->json_encoding && syntax.type_arg_count) {
@@ -97,6 +133,7 @@ static bool source_direct_arguments(SourceContext *ctx, AstNode *node,
         .json_path_root=request->json_path_root,.json_edit_root=request->json_edit_root,
         .json_input=json_input};
     plan.declaration.function=index;
+    plan.caller_coordinates=expectation;
     if(identity->promises&XR_XIR_FUNCTION_REST) {
         plan.rest_count=function.parameter_count;plan.rest_array=UINT32_MAX;
         if(!plan.rest_count||offset||!xr_xir_type_is_array(&ctx->types,function.parameters[plan.rest_count-1]))
@@ -231,7 +268,8 @@ static bool source_direct_call_signature(SourceContext *ctx,AstNode *node,uint32
         if(xr_xir_type_is_cell(&ctx->types,shown))shown=xr_xir_cell_element(&ctx->types,shown);
         parameters[p]=source_query_type(ctx,shown);
     }
-    XrXirSourceCallSignature signature={.parameters=parameters,.parameter_count=prepared->count,
+    uint32_t visible=prepared->count-(source_expectation_owner(ctx,function)?2:0);
+    XrXirSourceCallSignature signature={.parameters=parameters,.parameter_count=visible,
         .receiver_count=prepared->receiver_count,.result=source_query_type(ctx,prepared->result),.known=true};
     if(ctx->identities[function].promises&XR_XIR_FUNCTION_REST) {
         uint32_t *flags=source_alloc(ctx,prepared->count,sizeof(*flags));if(!flags)return false;

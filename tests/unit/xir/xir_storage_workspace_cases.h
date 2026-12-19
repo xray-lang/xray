@@ -71,7 +71,7 @@ static void storage_workspace_invalid_headers(void) {
     storage_workspace_fixture(&fixture, false);
     EffectMark baseline = effect_mark();
     XrXirFunction valid = fixture.function;
-    for (uint32_t variant = 0; variant < 6; ++variant) {
+    for (uint32_t variant = 0; variant < 7; ++variant) {
         fixture.function = valid;
         switch (variant) {
         case 0: fixture.function.parameter_count = UINT32_MAX; break;
@@ -79,11 +79,18 @@ static void storage_workspace_invalid_headers(void) {
         case 2: fixture.function.block_count = UINT32_MAX; break;
         case 3: fixture.function.parameters = NULL; break;
         case 4: fixture.function.blocks = NULL; break;
+        case 5: fixture.function.instruction_count = 1; break;
         default: fixture.blocks[1].first = 5; break;
         }
         XirStorageFlow *flow = NULL;
+        /* An impossible block count must fail before attempting the workspace allocation. */
+        bool excess_blocks = fixture.function.block_count > fixture.function.instruction_count;
+        attempts = 0; injected = false;
+        if (excess_blocks) fail_at = 3;
         CHECK(xir_storage_flow_new(&effect_context,&fixture.module,&fixture.execution,NULL,&flow) ==
             XR_XIR_BAD_STRUCTURE && !flow);
+        fail_at = SIZE_MAX;
+        CHECK(!injected);
         effect_mark_check(baseline);
     }
 }

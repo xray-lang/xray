@@ -44,13 +44,39 @@ typedef struct XrtSourceMap {
     size_t function_count;
 } XrtSourceMap;
 typedef struct XrtStringBacking XrtStringBacking;
+
+/* A fallible operation reports failure by writing the failure record of the
+ * execution context it was given, setting the context's status and returning
+ * the empty value of its result type. The caller tests the status after each
+ * fallible call. The status is one byte so its width never depends on how a
+ * compiler sizes an enum. */
+typedef uint8_t XrtStatus;
+#define XRT_STATUS_OK ((XrtStatus)0)
+/* A business error: E is in the caller's error slot. */
+#define XRT_STATUS_ERROR ((XrtStatus)1)
+/* Only cancellation unwinds through a failure landing. */
+#define XRT_STATUS_CANCEL ((XrtStatus)2)
+/* The execution context borrows the pending cleanup chains of its task.
+ * replaced lists, innermost first, the business errors whose propagation
+ * is running cleanup code: a panic there replaces the first of them.
+ * unwinding holds the cancellation parked while running cleanup code. */
+typedef struct XrtExec {
+    XrtStatus status;
+    struct XrtReplacedError *replaced;
+    struct XrtUnwind *unwinding;
+} XrtExec;
+/* The context of the activation running on this thread, NULL outside one. */
+XRAY_API XrtExec *xrt_exec_current(void);
+/* The context a generated entry passes down: the current one, or outside
+ * every activation this thread's own context, whose status is OK except
+ * while a business error returns to that entry. A failure recorded there is
+ * a checked fault, as a failure outside an activation always was. */
+XRAY_API XrtExec *xrt_exec_boundary(void);
+
 /* Read-only queries over the same Unicode data as the compiler. The name's
  * owning String remains live for this synchronous borrow. */
 XRAY_API int64_t xrt_native_unicode_property_id(const XrtStringBacking *name, uint32_t source_id);
 XRAY_API bool xrt_native_unicode_has_property(int64_t codepoint, int64_t property);
-/* Arguments have already been evaluated, including the message on success.
- * Failure retains its own exact String before execution-owned values drain. */
-XRAY_API void xrt_assert_condition(uint8_t condition, const XrtStringBacking *message, uint32_t source_id);
 
 /* The bridge has exactly the verified package scalar ABI. */
 XRAY_API int64_t xrt_package_call_i64(int64_t (*bridge)(int64_t), int64_t value, uint32_t source_id);
@@ -71,8 +97,8 @@ typedef struct XrtHostLoop {
  * from any thread, quit requests that the loop return on the main thread.
  * Both callbacks return normally and do not reenter the adapter. Uninstall
  * delivers any pending execution failure after the driver strand is restored. */
-XRAY_API void xrt_main_install(const XrtHostLoop *loop);
-XRAY_API void xrt_main_uninstall(void);
+XRAY_API XrtStatus xrt_main_install(const XrtHostLoop *loop);
+XRAY_API XrtStatus xrt_main_uninstall(void);
 /* A turn completes a step that has started, even at a zero budget. Returns
  * whether another turn is needed. Calls off the installed owner do no work. */
 XRAY_API bool xrt_main_drain(uint64_t budget_ns);
@@ -80,7 +106,7 @@ XRAY_API bool xrt_main_drain(uint64_t budget_ns);
 /* Enter a C call declared reentrant by its binding. The outermost call
  * delivers a pending main-domain failure after C returns. The C thunk and
  * its context stay live until the call returns normally. */
-XRAY_API void xrt_main_reentrant_call(XrtSynchronousRoot foreign_call, void *context);
+XRAY_API XrtStatus xrt_main_reentrant_call(XrtSynchronousRoot foreign_call, void *context);
 /* Run a synchronous main-domain callback under a reentrant C call or a host
  * loop. The thunk borrows context only through this call. False asks the
  * thunk to return its binding's default result. A thread contract violation
@@ -102,10 +128,10 @@ XRAY_API uint64_t xrt_f64_divide(uint64_t left, uint64_t right);
 XRAY_API int32_t xrt_f64_compare(uint64_t left, uint64_t right);
 // Integer conversion uses that same default environment. Conversion to binary64
 // rounds to nearest with ties to even. Conversion to integer truncates toward
-// zero; NaN, infinity and out-of-range values require an active execution and
-// end it with numeric conversion panic 422 at the supplied source id.
+// zero. NaN, infinity and out-of-range inputs terminate the active execution
+// with numeric conversion panic 422.
 XRAY_API uint64_t xrt_i64_to_f64(int64_t value);
-XRAY_API int64_t xrt_f64_to_i64(uint64_t bits, uint32_t source_id);
+XRAY_API int64_t xrt_f64_to_i64(XrtExec *exec, uint64_t bits, uint32_t source_id);
 XRAY_API double xrt_f64_sin(double value, uint32_t source_id);
 XRAY_API double xrt_f64_cos(double value, uint32_t source_id);
 XRAY_API double xrt_f64_sqrt(double value, uint32_t source_id);
@@ -140,22 +166,20 @@ XRAY_API const XrtSourceMap xrt_standalone_source_map;
 // static map needs no allocation or path copy. Normal return guarantees exactly
 // one completed root call. Invalid map/root violates a host precondition and
 // aborts before guest execution, without a specified guest configuration code.
-enum { XRT_EXECUTION_TRACK_LIVE_VALUES = 1u };
-XRAY_API void xrt_run_standalone(const XrtSourceMap *map, XrtSynchronousRoot root, void *context, uint32_t flags);
+/* Only an admitted nullable-text leaf enables host text operations. */
+enum { XRT_EXECUTION_TRACK_LIVE_VALUES = 1u, XRT_EXECUTION_HOST_TEXT = 2u };
+/* The generated entry supplies the scheduler for every program that
+ * can use it. A closed synchronous program without such operations passes
+ * NULL. Both run with the same execution binding and failure semantics. */
+typedef struct XrtTaskRuntime XrtTaskRuntime;
+XRAY_API const XrtTaskRuntime *xrt_task_runtime(void);
+XRAY_API void xrt_run_standalone(const XrtSourceMap *map, XrtSynchronousRoot root, void *context, uint32_t flags, const XrtTaskRuntime *runtime);
 /* Generated roots register one empty managed result slot before taking
  * ownership. The slot stays live through execution. A successful runner
  * leaves the caller owning the result. On failure, including retirement
  * failure, the runner clears the slot and drops its owner. */
 struct XrtManagedHeader;
 XRAY_API void xrt_standalone_guard_result(struct XrtManagedHeader **empty);
-/* A program whose admitted code contains a nullable-text host leaf runs under
- * this entry: the process owns the receiving binding that leaf publishes into
- * and reports an unresolved rollback instead of returning it. */
-XRAY_API void xrt_run_standalone_receiving_temp(const XrtSourceMap *map, XrtSynchronousRoot root,
-    void *context, uint32_t flags);
-/* One line per unresolved rollback obligation; the process still owns it. */
-XRAY_API void xrt_temp_failure_report(const XrtSourceLocation *source);
-
 // One argument's text in a printed line, borrowed for the synchronous call.
 // The bytes are preserved exactly, including embedded NUL, and need no
 // terminator. NULL is valid only for an empty piece.
@@ -169,10 +193,9 @@ typedef struct XrtPrintPiece {
 // the stack and written with one write; a longer one with one gathered write
 // per 32 pieces. Either happens while holding the process print lock, so lines
 // from different threads never interleave. Zero means unknown source; ids
-// 1..count select locations[id - 1]. On write or flush failure this does not
-// return: it ends the active supported execution without guest cleanup.
-// Under xrt_run_standalone the process exits with 74, without exit callbacks;
-// a broken pipe emits no diagnostic. Raw unbound leaf calls are unsupported.
+// 1..count select locations[id - 1]. A write or flush failure ends the
+// process with exit 74 after releasing the print lock and host guard. A
+// broken pipe emits no diagnostic. Raw unbound leaf calls are unsupported.
 XRAY_API void xrt_print_line(const XrtPrintPiece *pieces, uint32_t count, uint32_t source_location_id);
 
 // Room for the text of any i64, f64 or rune print argument.
@@ -180,7 +203,7 @@ XRAY_API void xrt_print_line(const XrtPrintPiece *pieces, uint32_t count, uint32
 // Each writes an argument's print text into out, which has XRT_PRINT_TEXT_MAX
 // bytes, and returns its length. Integers use signed decimal and f64 the
 // shortest round-trip decimal, the same text as their String conversion.
-// A rune that is not a Unicode scalar is a managed argument failure.
+// The rune is a Unicode scalar value, as every Rune is.
 XRAY_API size_t xrt_print_text_i64(char *out, int64_t value);
 XRAY_API size_t xrt_print_text_f64(char *out, uint64_t bits);
 XRAY_API size_t xrt_print_text_rune(char *out, uint64_t rune, uint32_t source_location_id);
@@ -190,8 +213,9 @@ XRAY_API size_t xrt_print_text_rune(char *out, uint64_t rune, uint32_t source_lo
 // execution. Source zero is unknown; nonzero IDs belong to its prepared map.
 // Realtime/monotonic read failures and any reading beyond INT64_MAX end the
 // current execution as a host-clock failure, independently of output or panic.
-// Process CPU time may legitimately be zero. These calls do not allocate or
-// suspend. Standalone failure renders once and exits with 1.
+// All four clock operations leave the failure on the current execution
+// and return zero. Check the status before publishing the result. Process
+// CPU time may legitimately be zero. These calls do not allocate or suspend.
 XRAY_API int64_t xrt_clock_realtime_nanos(uint32_t source_id);
 XRAY_API int64_t xrt_clock_process_cpu_nanos(uint32_t source_id);
 XRAY_API int64_t xrt_clock_monotonic_nanos(uint32_t source_id);
@@ -217,25 +241,16 @@ XRAY_API int64_t xrt_runtime_live_objects(uint32_t source_id);
 /* Read process-wide live backing bytes owned by shared synchronization objects. */
 XRAY_API int64_t xrt_runtime_shared_bytes(uint32_t source_id);
 
-#ifdef __cplusplus
-#define XRT_NORETURN [[noreturn]]
-#else
-#define XRT_NORETURN _Noreturn
-#endif
 
 /* Open both endpoints together. The active root owns their OS handles.
  * A false result leaves the two distinct token fields untouched. */
 XRAY_API bool xrt_native_pipe_open(int64_t *read_token, int64_t *write_token, uint32_t source_id);
-/* A checked open publishes endpoint tokens only on success. The caller
- * must run its registered cleanup before raising a nonzero result. */
-XRAY_API uint64_t xrt_native_pipe_open_checked(int64_t *read_token, int64_t *write_token,
-    bool *opened, uint32_t source_id);
-XRT_NORETURN XRAY_API void xrt_native_pipe_open_failure(uint64_t failure);
 /* The generated wrapper receives its exact caller-owned result through
- * context. After a false return the verified synchronous cleanup runs before
- * the caller consumes its failure witness. */
+ * context. On false, propagate an already pending status immediately.
+ * Otherwise run the verified synchronous cleanup before consuming the
+ * caller's failure witness. */
 XRAY_API bool xrt_native_pipe_call_checked(XrtSynchronousRoot wrapper, void *context, uint32_t source_id);
-XRT_NORETURN XRAY_API void xrt_native_pipe_call_failure(uint64_t witness);
+XRAY_API XrtStatus xrt_fail_pipe_call(uint64_t witness);
 XRAY_API bool xrt_native_pipe_close(int64_t token, uint32_t source_id);
 XRAY_API int64_t xrt_native_exec_shell_spawn(const struct XrtManagedHeader *command, int64_t stdout_token,
     int64_t stderr_token, uint32_t source_id);
@@ -250,44 +265,63 @@ typedef struct XrtNativeProcessArguments {
 XRAY_API int64_t xrt_native_process_spawn(const XrtNativeProcessArguments *, uint32_t source_id);
 XRAY_API bool xrt_native_exec_pipe_close(int64_t read_token, int64_t write_token, uint32_t source_id);
 XRAY_API bool xrt_native_exec_pipe_close_write(int64_t write_token, uint32_t source_id);
-XRAY_API uint64_t xrt_native_exec_pipe_open_checked(int64_t *read_token, int64_t *write_token,
-    bool *opened, uint32_t source_id);
-/* Only verified scalar capture callbacks use this pair of entries. The first
- * close failure replaces a normal exit. A second failure ends the unwind
- * with both diagnostics. Finish runs after the enclosing callbacks. */
+/* A close failure terminates immediately, including during cleanup.
+ * Finish transfers a parked cancellation or error after successful closes. */
 XRAY_API void xrt_native_exec_pipe_cleanup_close(int64_t read_token, int64_t write_token, uint32_t source_id);
-XRAY_API void xrt_native_exec_pipe_cleanup_finish(void);
+XRAY_API XrtStatus xrt_native_exec_pipe_cleanup_finish(void);
 
-// End the active synchronous execution with division (420) or modulo (421)
-// by zero, or numeric conversion out of range (422). The source id must be zero
-// or in the active image map. Invalid
-// bindings, codes or ids violate host preconditions and abort. Embedded roots
-// capture facts for the host; standalone roots render once and exit with 1,
-// even if the diagnostic sink fails. No guest cleanup or exit callback runs.
-XRT_NORETURN XRAY_API void xrt_arithmetic_panic(uint32_t code, uint32_t source_id);
-XRAY_API uint32_t xrt_native_rune_from_i64(int64_t value, uint32_t source_id);
-XRAY_API bool xrt_native_rune_is_letter(uint64_t value, uint32_t source_id);
-XRAY_API bool xrt_native_rune_is_number(uint64_t value, uint32_t source_id);
-XRAY_API bool xrt_native_rune_is_alphanumeric(uint64_t value, uint32_t source_id);
-XRAY_API bool xrt_native_rune_is_whitespace(uint64_t value, uint32_t source_id);
-XRT_NORETURN XRAY_API void xrt_typed_panic(uint32_t code, uint32_t source_id);
-XRAY_API void xrt_range_check(int64_t start, int64_t end, int64_t length, uint32_t source_id);
-XRT_NORETURN XRAY_API void xrt_fixed_array_bounds(uint32_t source_id);
-XRT_NORETURN XRAY_API void xrt_null_unwrap(uint32_t source_id);
-/* The active execution must own its process. C exit flushes streams and
- * invokes atexit callbacks without unwinding the guest call stack. */
-XRT_NORETURN XRAY_API void xrt_native_process_exit(int64_t code);
+// Report division (420) or modulo (421) by zero, or a numeric conversion
+// out of range (422). The source id must be zero or in the active image map.
+// Invalid bindings, codes or ids violate host preconditions and abort.
+// Both standalone and embedded roots exit without guest cleanup or callbacks.
+XRT_API_NORET void xrt_fatal_arithmetic(XrtExec *exec, uint32_t code, uint32_t source_id);
+XRAY_API uint64_t xrt_native_rune_from_i64(XrtExec *exec, int64_t value, uint32_t source_id);
+XRAY_API void xrt_native_rune_validate(XrtExec *exec, uint64_t value, uint32_t source_id);
+XRAY_API bool xrt_native_rune_is_whitespace(XrtExec *exec, uint64_t value, uint32_t source_id);
+XRAY_API bool xrt_native_rune_is_letter(XrtExec *exec, uint64_t value, uint32_t source_id);
+XRAY_API bool xrt_native_rune_is_number(XrtExec *exec, uint64_t value, uint32_t source_id);
+XRAY_API bool xrt_native_rune_is_alphanumeric(XrtExec *exec, uint64_t value, uint32_t source_id);
+/* An invalid half-open range reports the offending endpoint as E0430. */
+XRAY_API void xrt_require_range(int64_t start, int64_t end, int64_t length, uint32_t source_id);
+/* C exit flushes streams and invokes atexit callbacks without unwinding
+ * the guest stack. An embedded execution returns a fatal refusal instead. */
+XRT_API_NORET void xrt_fatal_process_exit(XrtExec *, int64_t code);
 /* Error metadata names its field types by ids in the caller's own value
  * image, which resolves them; see the metadata layout in the shared value
  * formatter. Own the active fields and the checked source location before
  * the root exits. */
 struct XrtValueImage;
-XRT_NORETURN XRAY_API void xrt_try_assert_panic(const struct XrtValueImage *image, const uint8_t *metadata,
-    size_t metadata_size, const void *error, size_t error_size, uint32_t source_id);
-/* Capture a business error delivered at the verified startup boundary. */
-XRT_NORETURN XRAY_API void xrt_uncaught_error(const struct XrtValueImage *image, const uint8_t *metadata,
+/* A business error's propagation runs cleanup code between enter and
+ * leave. A panic there, outside every recovery boundary, replaces it and
+ * its report names it. */
+XRAY_API void xrt_replaced_error_enter(const struct XrtValueImage *image, const uint8_t *metadata,
     size_t metadata_size, const void *error, size_t error_size);
-#undef XRT_NORETURN
+XRAY_API void xrt_replaced_error_leave(void);
+/* A cleanup's failure edge snapshots the business error it displaced
+ * before the landing releases the error's owners. */
+XRAY_API XrtStatus xrt_fail_replace_error(XrtExec *, const struct XrtValueImage *, const uint8_t *metadata,
+    size_t metadata_size, const void *error, size_t error_size);
+/* Park cancellation during cleanup and restore it on exit. */
+XRAY_API bool xrt_unwind_begin(XrtExec *exec);
+XRAY_API void xrt_unwind_continue(XrtExec *exec);
+XRAY_API void xrt_unwind_end(XrtExec *exec);
+/* Status forms of the failures above. Each records its failure in the
+ * context, sets its status and returns it; none of them leaves the caller. */
+XRT_API_NORET void xrt_fatal_typed(XrtExec *exec, uint32_t code, uint32_t source_id);
+XRT_API_NORET void xrt_fatal_index(XrtExec *exec, uint32_t source_id, int64_t index, uint64_t length);
+XRT_API_NORET void xrt_fatal_null_unwrap(XrtExec *exec, uint32_t source_id);
+XRT_API_NORET void xrt_fatal_try_assert(XrtExec *exec, const struct XrtValueImage *image, const uint8_t *metadata,
+    size_t metadata_size, const void *error, size_t error_size, uint32_t source_id);
+XRAY_API XrtStatus xrt_fail_uncaught_error(XrtExec *exec, const struct XrtValueImage *image,
+    const uint8_t *metadata, size_t metadata_size, const void *error, size_t error_size);
+/* Move an owned worker error into the Task failure and clear its source. */
+XRAY_API XrtStatus xrt_native_worker_error_take(XrtExec *, const struct XrtValueImage *,
+    const uint8_t *metadata, size_t metadata_size, void *error, size_t error_size);
+/* OK when the condition holds; otherwise the assertion panic's status. */
+/* Arguments have already been evaluated, including the message on success.
+ * Failure retains its own exact String before execution-owned values drain. */
+XRAY_API XrtStatus xrt_assert_check(XrtExec *exec, uint8_t condition, const XrtStringBacking *message,
+    uint32_t source_id);
 
 #ifdef __cplusplus
 }

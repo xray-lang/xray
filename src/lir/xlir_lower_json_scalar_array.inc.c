@@ -54,6 +54,7 @@ static bool lower_json_array_body(Lower *c, XrLirFunction function, XrXirType me
         .intrinsic=length_id, .operands=&input, .operand_count=1};
     const XrLirInstruction start = {.op=XR_LIR_BR, .type=XR_LIR_UNIT, .edge_count=1,
         .edges={{.target=check,.arguments=&zero,.argument_count=1}}};
+
     if (!lower_build(c, xr_lir_emit_value(c->module, entry, &construct, &seed)) ||
         !lower_build(c, xr_lir_emit_value(c->module, entry, &bind, &cell)) ||
         !lower_build(c, xr_lir_emit_effect(c->module, entry, &drop_seed)) ||
@@ -74,6 +75,7 @@ static bool lower_json_array_body(Lower *c, XrLirFunction function, XrXirType me
     const XrLirInstruction add = {.op=XR_LIR_ADD, .type=XR_LIR_I64, .operands=increment, .operand_count=2};
     const XrLirInstruction repeat = {.op=XR_LIR_BR, .type=XR_LIR_UNIT, .edge_count=1,
         .edges={{.target=check,.arguments=&next,.argument_count=1}}};
+
     LowerFunction body = {.owner=c, .function=function, .blocks=&append};
     if (!lower_build(c, xr_lir_emit_value(c->module, check, &test, &active)) ||
         !lower_build(c, xr_lir_set_terminator(c->module, check, &branch)) ||
@@ -93,6 +95,7 @@ static bool lower_json_array_body(Lower *c, XrLirFunction function, XrXirType me
     const XrLirInstruction tagged = {.op=XR_LIR_SUM_NEW, .type=c->json_scalar, .bits=XR_XIR_JSON_ARRAY_ARM,
         .operands=&array, .operand_count=1};
     const XrLirInstruction returned = {.op=XR_LIR_RET, .type=XR_LIR_UNIT, .operands=&output, .operand_count=1};
+
     if (!lower_build(c, xr_lir_emit_value(c->module, finish, &read, &array)) ||
         !lower_build(c, xr_lir_emit_effect(c->module, finish, &drop_cell)) ||
         !lower_build(c, xr_lir_emit_value(c->module, finish, &tagged, &output)) ||

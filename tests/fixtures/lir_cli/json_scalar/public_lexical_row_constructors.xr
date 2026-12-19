@@ -22,7 +22,7 @@ fn reject(text: string) {
         print(result.tail)
         assert(false)
     } catch (error: JSON.ParseError) {
-        assertEqual(error, JSON.ParseError.TypeMismatch)
+        assert(error == JSON.ParseError.TypeMismatch)
     }
 }
 

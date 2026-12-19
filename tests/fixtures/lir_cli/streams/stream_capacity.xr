@@ -1,0 +1,20 @@
+fn source() -> Iterator<i64> {
+    yield 7
+}
+
+fn trial(capacity: i64) {
+    defer { print("cleanup", capacity) }
+    const rx = produce(capacity, source())
+    print(rx.recvOr(-1))
+}
+
+fn drain(capacity: i64) {
+    defer { print("drained", capacity) }
+    const rx = produce(capacity, source())
+    for (x in rx) { print(x) }
+}
+
+for (n in [1, 0]) {
+    trial(n)
+    drain(n)
+}

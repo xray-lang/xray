@@ -9,41 +9,41 @@ struct User {
 @test
 fn test_default_object() {
     var user = User{ id: 1, name: "Ada" }
-    assertEqual(typeName(user), "User")
-    assertEqual(user.id, 1)
-    assertEqual(user.name, "Ada")
+    expectEqual(typeName(user), "User")
+    expectEqual(user.id, 1)
+    expectEqual(user.name, "Ada")
     user.name = "Grace"
-    assertEqual(user.name, "Grace")
+    expectEqual(user.name, "Grace")
 }
 
 @test
 fn test_object_alias_assignment() {
     var user: User = User{ id: 7, name: "Lin" }
-    assertEqual(typeName(user), "User")
-    assertEqual(user.id, 7)
-    assertEqual(user.name, "Lin")
+    expectEqual(typeName(user), "User")
+    expectEqual(user.id, 7)
+    expectEqual(user.name, "Lin")
 }
 
 @test
 fn test_json_object_is_map() {
     var payload: JSON.Object = JSON.parseObject("{\"id\":1,\"name\":\"Ada\"}")
     payload.set("extra", true)
-    assertEqual(typeName(payload), "Map")
-    assertEqual(JSON.require<bool>(payload.get("extra")!, []), true)
+    expectEqual(typeName(payload), "Map")
+    expectEqual(JSON.require<bool>(payload.get("extra")!, []), true)
 }
 
 @test
 fn test_json_array_literal_context() {
     var payload: JSON.Value = JSON.parseValue("[1,\"two\",true]")
-    assertEqual(typeName(payload), "Array")
+    expectEqual(typeName(payload), "Array")
 }
 
 @test
 fn test_json_decode_object() {
     var data = JSON.parseValue("{\"id\": 9, \"name\": \"Ray\"}")
     var user = JSON.decode<User>(data)
-    assert(user != null)
-    assertEqual(typeName(user), "User")
-    assertEqual(user!.id, 9)
-    assertEqual(user!.name, "Ray")
+    expect(user != null)
+    expectEqual(typeName(user), "User")
+    expectEqual(user!.id, 9)
+    expectEqual(user!.name, "Ray")
 }

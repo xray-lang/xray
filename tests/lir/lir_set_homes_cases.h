@@ -17,7 +17,7 @@ static void set_stage_transactions(const XrLirValueHomes *homes, XrtBillingOwner
     XrtManagedRoot *root=NULL; XrtManagedFrame *incoming=NULL,*frame=NULL;
     MANAGED(xrt_managed_root_new(billing,&root)); MANAGED(xrt_managed_frame_enter(root,1,&incoming));
     MANAGED(xrt_managed_frame_enter_layout(root,&homes->frame,&frame));
-    const int64_t key=7; MANAGED(xrt_set_backing_create(incoming,0,&types,&key,1));
+    const int64_t key=7; MANAGED(SLOT_INTO(incoming, 0, xrt_set_backing_create(&types,&key,1, &slot_out)));
     XrtManagedHeader *formal=NULL; MANAGED(xrt_managed_slot_borrow(incoming,0,&formal));
     int32_t references=atomic_load(&formal->references);
     XrtPlaceEdge edges[2]={0}; XrtManagedHeader *previous[2]={0};
@@ -26,12 +26,11 @@ static void set_stage_transactions(const XrLirValueHomes *homes, XrtBillingOwner
         const XrLirHomeWorkspace *stage=&homes->workspaces[transfer.borrowed_owner_workspace];
         const XrLirValueHome *target=&homes->values[transfer.target];
         int64_t old_key=90+(int64_t)p;
-        MANAGED(xrt_set_backing_create(frame,target->first_owner,&types,&old_key,1));
+        MANAGED(SLOT_INTO(frame, target->first_owner, xrt_set_backing_create(&types,&old_key,1, &slot_out)));
         MANAGED(xrt_managed_slot_borrow(frame,target->first_owner,&previous[p]));
         edges[p]=(XrtPlaceEdge){
             .destination={.frame=frame,.slot=target->first_owner,.nulls=XRT_PLACE_NULLABLE},
             .source={.frame=frame,.slot=stage->first_owner,.nulls=XRT_PLACE_NONNULL},
-            .temporary={.frame=frame,.slot=target->temporary_first_owner,.nulls=XRT_PLACE_NULLABLE},
             .transfer=XRT_PLACE_TRANSFER_MOVE};
     }
     XrtBillingStats baseline=xrt_billing_owner_stats(billing);
@@ -48,37 +47,22 @@ static void set_stage_transactions(const XrLirValueHomes *homes, XrtBillingOwner
         CHECK(atomic_load(&formal->references)==INT32_MAX-(int32_t)limit);
         atomic_store(&formal->references,references);
         for (size_t p=0;p<homes->transfer_count;++p) {
-            XrtManagedHeader *owner=NULL,*stage=NULL,*temporary=NULL;
+            XrtManagedHeader *owner=NULL,*stage=NULL;
             MANAGED(xrt_managed_slot_borrow(frame,edges[p].destination.slot,&owner)); CHECK(owner==previous[p]);
             MANAGED(xrt_managed_slot_borrow(frame,edges[p].source.slot,&stage)); CHECK(!stage);
-            MANAGED(xrt_managed_slot_borrow(frame,edges[p].temporary.slot,&temporary)); CHECK(!temporary);
         }
         XrtBillingStats current=xrt_billing_owner_stats(billing);
         CHECK(current.blocks==baseline.blocks && current.bytes==baseline.bytes);
     }
-    for (unsigned invalid=1;;invalid=0) {
-        for (size_t p=0;p<homes->transfer_count;++p) {
-            XrtManagedHeader *copy=formal; CHECK(xrt_managed_retain(copy));
-            MANAGED(xrt_managed_slot_adopt(frame,edges[p].source.slot,&copy)); CHECK(!copy);
-        }
-        XrtPlace temporary=edges[0].temporary;
-        if (invalid) edges[0].temporary=edges[0].destination;
-        XrtManagedStatus status=xrt_place_edge_transfer(edges,homes->transfer_count,NULL);
-        edges[0].temporary=temporary;
-        CHECK(status==(invalid ? XRT_MANAGED_ARGUMENT : XRT_MANAGED_OK));
-        for (size_t p=homes->transfer_count;p;--p) {
-            XrtManagedHeader *owner=NULL,*stage=NULL,*end=NULL;
-            MANAGED(xrt_managed_slot_borrow(frame,edges[p-1].source.slot,&stage));
-            CHECK(stage==(invalid ? formal : NULL));
-            if (invalid) MANAGED(xrt_managed_slot_drop(frame,edges[p-1].source.slot));
-            MANAGED(xrt_managed_slot_borrow(frame,edges[p-1].destination.slot,&owner));
-            CHECK(owner==(invalid ? previous[p-1] : formal));
-            MANAGED(xrt_managed_slot_borrow(frame,edges[p-1].temporary.slot,&end)); CHECK(!end);
-        }
-        if (!invalid) break;
-        CHECK(atomic_load(&formal->references)==references);
-        XrtBillingStats current=xrt_billing_owner_stats(billing);
-        CHECK(current.blocks==baseline.blocks && current.bytes==baseline.bytes);
+    for (size_t p=0;p<homes->transfer_count;++p) {
+        XrtManagedHeader *copy=formal; CHECK(xrt_managed_retain(copy));
+        MANAGED(xrt_managed_slot_adopt(frame,edges[p].source.slot,&copy)); CHECK(!copy);
+    }
+    MANAGED(xrt_place_edge_transfer(edges,homes->transfer_count,NULL));
+    for (size_t p=homes->transfer_count;p;--p) {
+        XrtManagedHeader *owner=NULL,*stage=NULL;
+        MANAGED(xrt_managed_slot_borrow(frame,edges[p-1].source.slot,&stage)); CHECK(!stage);
+        MANAGED(xrt_managed_slot_borrow(frame,edges[p-1].destination.slot,&owner)); CHECK(owner==formal);
     }
     XrtManagedHeader *unchanged=NULL; MANAGED(xrt_managed_slot_borrow(incoming,0,&unchanged)); CHECK(unchanged==formal);
     CHECK(atomic_load(&formal->references)==references+(int32_t)homes->transfer_count);
@@ -120,8 +104,7 @@ static void set_borrowed_edges(void) {
         HOME(xr_lir_value_homes_create(&request,&homes)); size_t sites=attempts;
         const XrLirValueHome *formal=&homes->values[1];
         CHECK(formal->parameter==1 && formal->owner_count==1 && formal->size==sizeof(XrtManagedHeader *) &&
-            formal->offset==SIZE_MAX && formal->first_owner==SIZE_MAX && formal->temporary_offset==SIZE_MAX &&
-            formal->temporary_first_owner==SIZE_MAX);
+            formal->offset==SIZE_MAX && formal->first_owner==SIZE_MAX);
         CHECK(homes->edge_count==1 && homes->transfer_count==mode+1 && homes->owned_frame_needed);
         for (size_t t=0;t<homes->transfer_count;++t) {
             const XrLirHomeTransfer *transfer=&homes->transfers[t];
@@ -133,8 +116,7 @@ static void set_borrowed_edges(void) {
             CHECK(stage->kind==XR_LIR_HOME_WORKSPACE_HEADER_BORROW_STAGE && stage->value==1 &&
                 stage->type==formal->type && stage->block==homes->edges[0].block && stage->instruction &&
                 stage->first_owner<homes->frame.slot_count && homes->frame.owned_offsets[stage->first_owner]==stage->offset &&
-                stage->temporary_offset==SIZE_MAX && stage->temporary_first_owner==SIZE_MAX &&
-                stage->first_owner!=target->first_owner && stage->first_owner!=target->temporary_first_owner);
+                stage->first_owner!=target->first_owner);
             for (size_t p=0;p<t;++p) {
                 const XrLirHomeWorkspace *previous=&homes->workspaces[homes->transfers[p].borrowed_owner_workspace];
                 CHECK(previous->first_owner!=stage->first_owner && previous->offset!=stage->offset);
@@ -198,14 +180,12 @@ static void set_homes(void) {
             if (functions[f].id==c.read.id) {
                 CHECK(!homes->owned_frame_needed && !homes->frame.slot_count && !homes->workspace_count);
                 const XrLirValueHome *formal=&homes->values[1];
-                CHECK(formal->parameter==1 && formal->type==set_id && formal->offset==SIZE_MAX && formal->temporary_offset==SIZE_MAX);
+                CHECK(formal->parameter==1 && formal->type==set_id && formal->offset==SIZE_MAX);
             } else if (functions[f].id==c.write.id) {
                 CHECK(homes->bindings && homes->bindings[1].kind==XR_LIR_HOME_BINDING_PARAMETER &&
                     homes->bindings[1].parameter==1 && homes->bindings[1].type==set_id &&
                     homes->bindings[1].offset==SIZE_MAX && homes->bindings[1].first_owner==SIZE_MAX);
-                CHECK(homes->workspace_count==1 && homes->workspaces[0].type==set_id &&
-                    homes->workspaces[0].kind==XR_LIR_HOME_WORKSPACE_VALUE &&
-                    homes->workspaces[0].first_owner<homes->frame.slot_count);
+                CHECK(!homes->workspace_count && !homes->owned_frame_needed && !homes->frame.slot_count);
                 bool actual=false;
                 for (size_t e=0;e<homes->event_count;++e) {
                     const XrLirHomeEvent *event=&homes->events[e];

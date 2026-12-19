@@ -68,8 +68,8 @@ fn test_monomorphic_dispatch() {
     for (var i = 0; i < 10; i++) {
         total += dog.legs()
     }
-    assertEqual(total, 40)
-    assertEqual(dog.speak(), "Rex says woof")
+    expectEqual(total, 40)
+    expectEqual(dog.speak(), "Rex says woof")
 }
 
 // Polymorphic call site: Dog and Cat
@@ -80,9 +80,9 @@ fn test_polymorphic_dispatch() {
     for (var i = 0; i < len(animals); i++) {
         results.push(animals[i].speak())
     }
-    assertEqual(results[0], "Rex says woof")
-    assertEqual(results[1], "Whiskers says meow")
-    assertEqual(results[2], "Buddy says woof")
+    expectEqual(results[0], "Rex says woof")
+    expectEqual(results[1], "Whiskers says meow")
+    expectEqual(results[2], "Buddy says woof")
 }
 
 // Megamorphic: Dog, Cat, Bird
@@ -93,7 +93,7 @@ fn test_megamorphic_dispatch() {
     for (var i = 0; i < len(animals); i++) {
         total_legs += animals[i].legs()
     }
-    assertEqual(total_legs, 10)  // 4 + 4 + 2
+    expectEqual(total_legs, 10)  // 4 + 4 + 2
 }
 
 // Method with side effects through virtual dispatch
@@ -104,9 +104,9 @@ fn test_virtual_dispatch_with_state() {
     for (var i = 0; i < 5; i++) {
         results.push(dog.speak())
     }
-    assertEqual(len(results), 5)
+    expectEqual(len(results), 5)
     for (var i = 0; i < 5; i++) {
-        assertEqual(results[i], "Max says woof")
+        expectEqual(results[i], "Max says woof")
     }
 }
 
@@ -115,8 +115,8 @@ fn test_virtual_dispatch_with_state() {
 fn test_base_and_derived() {
     var base = Animal("Generic")
     var derived = Dog("Specific")
-    assertEqual(base.speak(), "Generic says ...")
-    assertEqual(derived.speak(), "Specific says woof")
-    assertEqual(base.legs(), 0)
-    assertEqual(derived.legs(), 4)
+    expectEqual(base.speak(), "Generic says ...")
+    expectEqual(derived.speak(), "Specific says woof")
+    expectEqual(base.legs(), 0)
+    expectEqual(derived.legs(), 4)
 }

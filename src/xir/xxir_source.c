@@ -196,7 +196,7 @@ typedef struct SourceInstructionRecipe {
 typedef struct SourceLexicalInstruction {
     uint32_t scope,statement,parent_statement;
 } SourceLexicalInstruction;
-typedef struct SourceBlockRecipe { XrXirBlock block; uint32_t owner, identity, runtime, panic_scope; } SourceBlockRecipe;
+typedef struct SourceBlockRecipe { XrXirBlock block; uint32_t owner, identity, runtime; } SourceBlockRecipe;
 typedef struct SourceRecipeStorage { struct SourceRecipeStorage *next; } SourceRecipeStorage;
 typedef struct SourceThrowRecipe {
     struct SourceThrowRecipe *next;
@@ -331,7 +331,7 @@ typedef struct SourceTaskScope {
     XrXirType body_error;
     XrXirType child_error;
     uint32_t begin,mode;
-    uint32_t block,frontier;
+    uint32_t frontier;
     SourceErrorContext *error_context;
 } SourceTaskScope;
 struct SourceErrorEdge {
@@ -967,9 +967,6 @@ static bool source_type_ref(SourceContext *ctx, XrTypeRef *ref, XrXirType *type)
         if (source_text_same(ctx, NULL, ref->name, "Error") && !source_nominal_name(ctx, ref->name)) {
             *type = XR_XIR_ERROR; return true;
         }
-        if (source_text_same(ctx, NULL, ref->name, "PanicInfo") && !source_nominal_name(ctx, ref->name)) {
-            *type = XR_XIR_PANIC_INFO; return true;
-        }
         if (!source_native_type_shadowed(ctx,ref->name)) {
             const XrModuleSpec *spec_=&ctx->graph->specs[ctx->module];
             const XrInternalStorageType *storage_=spec_->authority.namespace_id ?
@@ -1048,7 +1045,7 @@ static bool begin_block(SourceContext *ctx) {
         if (!source_copy_bytes(ctx, NULL, blocks, body->blocks, body->block_count * sizeof(*blocks))) return false;
         body->blocks = blocks; body->block_capacity = capacity;
     }
-    body->blocks[body->block_count] = (SourceBlockRecipe){{body->count,0,0,body->frontier},ctx->function,body->block_count,body->block_count,0};
+    body->blocks[body->block_count] = (SourceBlockRecipe){{.first=body->count,.frontier=body->frontier},ctx->function,body->block_count,body->block_count};
     body->current_block=(SourceBlockReference){ctx->function,body->block_count};
     ++body->block_count;
     --ctx->remaining_blocks; ctx->returned = false; return true;
@@ -1519,7 +1516,6 @@ static bool source_function_call(SourceContext *ctx,AstNode *node,SourceName *bi
 #include "xxir_source_move.inc.c"
 #include "xxir_source_constructors.inc.c"
 #include "xxir_source_range.inc.c"
-#include "xxir_source_panic.inc.c"
 static bool finish_body(SourceContext *ctx);
 static bool source_generator_yield(SourceContext *ctx,AstNode *node,bool top);
 #include "xxir_source_requirement_calls.inc.c"
@@ -2182,14 +2178,12 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
             size_t name_length = source_text_size(ctx, name);
             if (ctx->diagnostic.status != XR_XIR_OK) return false;
             intrinsic = xr_core_intrinsic_by_source_name(name, name_length);
-            if (intrinsic && (intrinsic->id == XR_CORE_BUILTIN_ASSERT || intrinsic->id == XR_CORE_BUILTIN_ASSERT_PANICS || intrinsic->id == XR_CORE_BUILTIN_ASSERT_EQUAL || intrinsic->id == XR_CORE_BUILTIN_ASSERT_THROWS)) {
+            if (intrinsic && intrinsic->category == XR_CORE_INTRINSIC_CATEGORY_ASSERTION) {
                 target = binding = source_core_assertion(ctx, node, intrinsic->id);
                 if (!target) return false;
             }
             if (intrinsic && intrinsic->id == XR_CORE_BUILTIN_LEN)
                 return source_length(ctx, node, intrinsic, value);
-            if (source_text_same(ctx, NULL, name, "PanicInfo"))
-                return source_fail(ctx, node, XR_XIR_BAD_TYPE, "PanicInfo construction requires class support");
             if (source_text_same(ctx, NULL, name, "rune") || source_text_same(ctx, NULL, name, "i64"))
                 return source_rune_call(ctx,node,source_text_same(ctx,NULL,name,"rune"),value);
             if (source_text_same(ctx, NULL, name, "string")) {
@@ -2381,8 +2375,6 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
                     return source_fail(ctx, node, XR_XIR_BAD_TYPE, "enum toString accepts no value or type arguments");
                 return source_enum_text(ctx, callee, receiver, SOURCE_ENUM_TOSTRING, value);
             }
-            if (receiver.type == XR_XIR_PANIC_INFO)
-                return source_fail(ctx, node, XR_XIR_BAD_TYPE, "PanicInfo methods require class support");
             if ((uint32_t)receiver.type >= XR_XIR_TYPE_PARAMETER_BASE &&
                 (uint32_t)receiver.type < XR_XIR_TYPE_PARAMETER_LIMIT)
                 return source_requirement_call(ctx,node,receiver,result_context,value);
@@ -3539,13 +3531,12 @@ static bool source_unreachable_statement(SourceContext *ctx, AstNode *node);
 #include "xxir_source_statements.inc.c"
 static bool source_core_result_scope(SourceContext *ctx, AstNode *node, uint32_t index) {
     FunctionDeclNode *decl = &node->as.function_decl;
-    bool throws = index == 4;
-    uint32_t count = throws ? 2 : 1;
+    const uint32_t count = 2;
     const XrXirGeneric declared = ctx->generics[index];
-    if (declared.parameter_count != count - 1 || decl->param_count != 2 ||
+    if (declared.parameter_count != count - 1 || decl->param_count != 4 ||
         !decl->params || !decl->params[0] || !decl->params[0]->type ||
-        (throws && (!declared.constraints || declared.constraints[0].markers != XR_XIR_CONSTRAINT_ERROR ||
-            declared.constraints[0].interfaces || declared.constraints[0].interface_count)))
+        (!declared.constraints || declared.constraints[0].markers != XR_XIR_CONSTRAINT_ERROR ||
+            declared.constraints[0].interfaces || declared.constraints[0].interface_count))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"core action result scope is invalid");
     XrTypeRef *action = decl->params[0]->type;
     XrTypeRef *result = action->kind == XR_TREF_FUNCTION && action->nchildren == 1 && action->children ? action->children[0] : NULL;
@@ -3559,11 +3550,9 @@ static bool source_core_result_scope(SourceContext *ctx, AstNode *node, uint32_t
     parameter->name = (char *)result->name;
     parameters[0] = parameter;
     kinds[0] = XR_XIR_BINDER_RESULT_VARIABLE;
-    if (throws) {
-        parameters[1] = decl->type_params[0];
-        constraints[1] = declared.constraints[0];
-        kinds[1] = XR_XIR_BINDER_TYPE;
-    }
+    parameters[1] = decl->type_params[0];
+    constraints[1] = declared.constraints[0];
+    kinds[1] = XR_XIR_BINDER_TYPE;
     SourceFunction *body = &ctx->bodies[index];
     body->type_parameters = parameters;
     body->type_parameter_count = count;
@@ -3582,7 +3571,8 @@ static bool source_test_role(SourceContext *ctx, AstNode *node, XrXirFunctionIde
         if (!attribute || identity->test_role)
             return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "conflicting test attributes");
         switch (attribute->kind) {
-        case ATTR_TEST: case ATTR_TEST_TIMEOUT: identity->test_role = XR_XIR_TEST_ROLE_TEST; break;
+        case ATTR_TEST: case ATTR_TEST_TIMEOUT: case ATTR_TEST_PANICS:
+            identity->test_role = XR_XIR_TEST_ROLE_TEST; break;
         case ATTR_TEST_SKIP: identity->test_role = XR_XIR_TEST_ROLE_SKIP; break;
         case ATTR_BEFORE_ALL: identity->test_role = XR_XIR_TEST_ROLE_BEFORE_ALL; break;
         case ATTR_AFTER_ALL: identity->test_role = XR_XIR_TEST_ROLE_AFTER_ALL; break;
@@ -3593,6 +3583,12 @@ static bool source_test_role(SourceContext *ctx, AstNode *node, XrXirFunctionIde
         if (attribute->timeout < 0 || (attribute->kind != ATTR_TEST_TIMEOUT && attribute->timeout))
             return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "invalid test timeout");
         identity->test_timeout_milliseconds = (uint32_t)attribute->timeout;
+        if ((attribute->kind == ATTR_TEST_PANICS) != (attribute->panic_code != 0) ||
+            attribute->panic_code > 9999)
+            return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "invalid expected panic code");
+        if (attribute->panic_code && !xr_xir_target_supports_test_process(&ctx->target))
+            return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "expected panic tests require child processes");
+        identity->test_panic_code = attribute->panic_code;
     }
     if (identity->test_role && (decl->param_count || decl->type_param_count))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "test functions and hooks require no parameters or type parameters");
@@ -3672,7 +3668,7 @@ static bool declare_function(SourceContext *ctx, AstNode *node, uint32_t index) 
                 return source_fail(ctx, node, XR_XIR_BAD_TYPE, "duplicate type parameter");
         }
     }
-    if (ctx->core_factory && (index == 2 || index == 4) && !source_core_result_scope(ctx,node,index)) return false;
+    if (ctx->core_factory && index == 3 && !source_core_result_scope(ctx,node,index)) return false;
     body->parameters = decl->param_count ? source_alloc(ctx, (size_t) decl->param_count, sizeof(*body->parameters)) : NULL;
     if (decl->param_count && !body->parameters) return false;
     XrXirFunction *function = &ctx->functions[index];
@@ -3680,6 +3676,14 @@ static bool declare_function(SourceContext *ctx, AstNode *node, uint32_t index) 
         (uint32_t) decl->param_count, XR_XIR_UNIT, NULL, 0, NULL, 0, NULL, 0, XR_XIR_NEVER,0,NULL,0,NULL};
     if (!source_type(ctx, decl->return_type, &function->result) ||
         !source_error_clause_type(ctx, node, &decl->throws_clause, &function->error_type)) return false;
+    if (identity.test_role) {
+        const SourceName *failure=source_prelude_name(ctx,"TestFailure");
+        if (!failure || failure->kind!=SOURCE_NOMINAL || !xr_xir_type_is_enum(&ctx->types,failure->type))
+            return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"test role requires the prelude TestFailure enum");
+        XrXirCallableParameter members[]={{.type=function->error_type},{.type=failure->type}};
+        if (!source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_UNION,.parameters=members,
+            .parameter_count=2},&function->error_type)) return false;
+    }
     if (identity.test_role && function->result != XR_XIR_UNIT)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "test functions and hooks cannot return a value");
     for (int i = 0; i < decl->param_count; ++i) {
@@ -3921,7 +3925,7 @@ static bool collect_declarations(SourceContext *ctx) {
             return source_fail(ctx, NULL, XR_XIR_OVERFLOW, "net native callable capacity overflow");
         capacity += natives;
     }
-    if (!ctx->core_factory && capacity <= UINT32_MAX - 9) capacity += 9;
+    if (!ctx->core_factory && capacity <= UINT32_MAX - 15) capacity += 15;
     if (readers>UINT32_MAX-capacity) return source_fail(ctx,NULL,XR_XIR_BUDGET,"binding reader capacity exhausted");
     capacity+=readers;
     if (capacity > ctx->compile.limits.functions) capacity = ctx->compile.limits.functions;
@@ -4473,7 +4477,6 @@ static bool source_closure(SourceContext *ctx, AstNode *node, SourceExpectedType
 #include "xxir_source_string_split.inc.c"
 #include "xxir_source_hash_foreach.inc.c"
 #include "xxir_source_set_construct.inc.c"
-#include "xxir_source_core_panics.inc.c"
 #include "xxir_source_core_throws.inc.c"
 #include "xxir_source_comptime_expression.inc.c"
 #include "xxir_source_json_record_reader.inc.c"
@@ -4663,15 +4666,8 @@ static bool build_bodies(SourceContext *ctx) {
         if (ctx->core_factory && f == 1) {
             if (!source_recipe_record(ctx, (XrXirInstruction){XR_XIR_ASSERT_CONDITION,
                     XR_XIR_UNIT,{0,1},{0},0,{0}}, NULL) || !finish_body(ctx)) return false;
-        } else if (ctx->core_factory && f == 2) {
-            if (!source_core_panics_body(ctx) || !finish_body(ctx)) return false;
-        } else if (ctx->core_factory && f == 3) {
-            SourceValue condition;
-            if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_EQUAL,XR_XIR_BOOL,{0,1},{0},0,{0}},&condition) ||
-                !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ASSERT_CONDITION,XR_XIR_UNIT,{condition.id,2},{0},0,{0}},NULL) ||
-                !finish_body(ctx)) return false;
-        } else if (ctx->core_factory && f == 4) {
-            if (!source_core_throws_body(ctx) || !finish_body(ctx)) return false;
+        } else if (ctx->core_factory && f >= 2 && f <= 4) {
+            if (!source_core_expect_body(ctx,f) || !finish_body(ctx)) return false;
         } else if (!statement(ctx, decl->body, false) || !finish_body(ctx)) return false;
     }
     if(ctx->next_nested_default!=ctx->first_closure)

@@ -242,11 +242,6 @@ static void pointer_origin_drop(XirPointerOrigin *origin);
 static void pointer_origin_close(XirPointerOrigin **origin);
 static XrXirValueStatus domain_pages_close(XrXirDomain *domain);
 
-typedef struct XirPanicInfo {
-    XirObject object;
-    XrXirPanicPayload panic;
-} XirPanicInfo;
-
 _Static_assert(sizeof(void *) == sizeof(int64_t), "XIR pointer payload width");
 _Static_assert(sizeof(XrXirFaultDetail) == 24 && _Alignof(XrXirFaultDetail) == 8,
                "XIR bounds detail layout");
@@ -306,9 +301,9 @@ static XrXirValue string_value(XirString *string) {
     memcpy(&value.payload, &string, sizeof(string));
     return value;
 }
-/* Built-in carriers own no type arena. PanicInfo retains its STRING message. */
+/* Built-in carriers own no type arena. */
 static bool arena_free_carrier(XrXirType type) {
-    return type == XR_XIR_STRING || type == XR_XIR_PANIC_INFO || type == XR_XIR_BUFFER_STORAGE;
+    return type == XR_XIR_STRING || type == XR_XIR_BUFFER_STORAGE;
 }
 static bool owned_carrier_type(XrXirType type) {
     return arena_free_carrier(type) || type == XR_XIR_ERROR || type == XR_XIR_JSON_VALUE ||
@@ -406,9 +401,6 @@ static bool value_header_valid(const XrXirValue *value) {
         if (!xr_xir_type_is_enum(xr_xir_compile_type_arena_types(object->arena), object->type)) return false;
         type = object->type;
     }
-    if (type == XR_XIR_PANIC_INFO)
-        return !object->arena && !object->kind && xr_xir_panic_valid(&((XirPanicInfo *) object)->panic) &&
-            !xr_xir_panic_empty(&((XirPanicInfo *) object)->panic);
     if (type == XR_XIR_BUFFER_STORAGE)
         return !object->arena && object->kind == XIR_OBJECT_BUFFER_STORAGE;
     if (arena_free_carrier(type))
@@ -444,18 +436,6 @@ static bool task_result_error_header(const XrXirTypeArena *arena,XrXirType bound
     XrXirType local=actual->type;
     if (actual->arena!=arena && !xir_type_arena_local_type(arena,actual->arena,actual->type,&local)) return false;
     return xr_xir_error_bound_accepts(xr_xir_compile_type_arena_types(arena),local,bound);
-}
-static bool task_result_panic_header(const XrXirTypeArena *arena,const XrXirValue *value) {
-    if (!value || value->type!=XR_XIR_PANIC_INFO || !value_header_valid(value)) return false;
-    const XrXirPanicPayload *panic=&((const XirPanicInfo *)object_pointer(value))->panic;
-    const XrXirValue *errors[]={&panic->error,&panic->replaced_error};
-    for (uint32_t i=0;i<2;++i) {
-        if (unit_value(errors[i])) continue;
-        if (!task_result_error_header(arena,XR_XIR_ERROR,errors[i])) return false;
-        const XirObject *error=object_pointer(errors[i]);
-        if (error->arena!=arena || !xr_xir_compile_type_arena_enum_sendable(error->arena,error->type)) return false;
-    }
-    return true;
 }
 /* Restricting an already admitted Cell needs its body header, not another
  * traversal of the logical aggregate. Payload admission stays independent. */
@@ -558,8 +538,6 @@ XR_FUNC bool xr_xir_value_valid(const XrXirValue *value) {
         if (xr_xir_task_result_type_info(types,object->type,&outcome)) {
             if (record->variant==XR_XIR_TASK_RESULT_ERROR &&
                 !task_result_error_header(object->arena,outcome.error,&record->fields[0])) return false;
-            if (record->variant==XR_XIR_TASK_RESULT_PANIC &&
-                !task_result_panic_header(object->arena,&record->fields[0])) return false;
         }
         return true;
     }
@@ -1265,13 +1243,6 @@ static void release_pending(XirObject *pending) {
             }
             if (array->data) xr_xir_domain_deallocate(domain, array->data, array->capacity * array->stride);
             xr_xir_domain_deallocate(domain, array, (size_t)array_header_bytes(arena, array->element));
-        } else if (object->type == XR_XIR_PANIC_INFO) {
-            if (!object->graph_dead) {
-                queue_release(&((XirPanicInfo *)object)->panic.message, &pending);
-                queue_release(&((XirPanicInfo *)object)->panic.error, &pending);
-                queue_release(&((XirPanicInfo *)object)->panic.replaced_error,&pending);
-            }
-            xr_xir_domain_deallocate(domain, object, sizeof(XirPanicInfo));
         } else {
             XR_CHECK(false, "unknown owned value kind");
         }

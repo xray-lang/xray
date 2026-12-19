@@ -7,11 +7,11 @@ fn test_block_scope_basic() {
     var x = 1
 {
         var y = 2
-        assertEqual(x, 1)
+        expectEqual(x, 1)
         // 外层可见
-        assertEqual(y, 2)
+        expectEqual(y, 2)
     }
-    assertEqual(x, 1)
+    expectEqual(x, 1)
 }
 
 @test
@@ -21,11 +21,11 @@ fn test_nested_blocks() {
         var b = 2
 {
             var c = 3
-            assertEqual(a + b + c, 6)
+            expectEqual(a + b + c, 6)
         }
-        assertEqual(a + b, 3)
+        expectEqual(a + b, 3)
     }
-    assertEqual(a, 1)
+    expectEqual(a, 1)
 }
 
 // ===== 变量遮蔽 =====
@@ -35,16 +35,16 @@ fn test_shadow_same_scope_different_block() {
 {
         var x = 20
         // 遮蔽外层 x
-        assertEqual(x, 20)
+        expectEqual(x, 20)
 {
             var x = 30
             // 再次遮蔽
-            assertEqual(x, 30)
+            expectEqual(x, 30)
         }
-        assertEqual(x, 20)
+        expectEqual(x, 20)
     }
-    assertEqual(typeName(x), "i64")
-    assertEqual(string(x), "10")
+    expectEqual(typeName(x), "i64")
+    expectEqual(string(x), "10")
 }
 
 @test
@@ -54,10 +54,10 @@ fn test_shadow_with_different_type() {
 {
         var x = "hello"
         // string（遮蔽）
-        assertEqual(x, "hello")
+        expectEqual(x, "hello")
     }
-    assertEqual(typeName(x), "i64")
-    assertEqual(string(x), "10")
+    expectEqual(typeName(x), "i64")
+    expectEqual(string(x), "10")
 }
 
 // ===== 函数作用域 =====
@@ -68,8 +68,8 @@ fn test_function_scope() {
         var x = 200
         return x
     }
-    assertEqual(inner(), 200)
-    assertEqual(x, 100)
+    expectEqual(inner(), 200)
+    expectEqual(x, 100)
 }
 
 @test
@@ -78,7 +78,7 @@ fn test_closure_captures_outer() {
     fn inner() -> i64 {
         return x
     }
-    assertEqual(inner(), 10)
+    expectEqual(inner(), 10)
 }
 
 @test
@@ -88,7 +88,7 @@ fn test_closure_modifies_outer() {
         x = 20
     }
     modify()
-    assertEqual(x, 20)
+    expectEqual(x, 20)
 }
 
 // ===== 循环作用域 =====
@@ -98,7 +98,7 @@ fn test_for_loop_scope() {
     for (var i = 0; i < 3; i++) {
         sum += i
     }
-    assertEqual(sum, 3)
+    expectEqual(sum, 3)
 }
 
 @test
@@ -110,7 +110,7 @@ fn test_while_loop_scope() {
         sum += temp
         i++
     }
-    assertEqual(sum, 6)
+    expectEqual(sum, 6)
 }
 
 // ===== if 作用域 =====
@@ -121,7 +121,7 @@ fn test_if_scope() {
         var x = 10
         result = x
     }
-    assertEqual(result, 10)
+    expectEqual(result, 10)
 }
 
 @test
@@ -135,7 +135,7 @@ fn test_if_else_scope() {
         var y = 20
         result = y
     }
-    assertEqual(result, 20)
+    expectEqual(result, 20)
 }
 
 // ===== 边界条件 =====
@@ -150,7 +150,7 @@ fn test_deeply_nested() {
                 var d = 4
 {
                     var e = 5
-                    assertEqual(a + b + c + d + e, 15)
+                    expectEqual(a + b + c + d + e, 15)
                 }
             }
         }

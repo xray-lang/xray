@@ -1,0 +1,16 @@
+fn symbols(key: string) {
+    const values = {"x":"owned"}
+    print(values[key])
+}
+fn floating(key: string) {
+    const values = {"x":2.5}
+    print(values[key])
+}
+fn boolean(key: string) {
+    const values = {"x":true}
+    print(values[key])
+}
+
+symbols("x")
+floating("x")
+boolean("x")

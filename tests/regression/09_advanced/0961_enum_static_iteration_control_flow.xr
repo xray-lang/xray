@@ -34,7 +34,7 @@ fn test_enum_value_loop_break_and_continue() {
         }
         trace += color.name + ":"
     }
-    assertEqual(trace, "Red:Blue:")
+    expectEqual(trace, "Red:Blue:")
 }
 
 @test
@@ -51,21 +51,23 @@ fn test_enum_descriptor_labeled_control_flow() {
             trace += string(variant.ordinal) + string(i)
         }
     }
-    assertEqual(trace, "0001")
-    assertEqual(firstPayloadVariantOrdinal(), 1)
+    expectEqual(trace, "0001")
+    expectEqual(firstPayloadVariantOrdinal(), 1)
 }
 
-@test
+@test(panics: "E0430")
 fn test_enum_descriptor_checked_indexing() {
-    assertPanics(fn() {
-        var value = Event.variants[-1]
-    })
-    assertPanics(fn() {
-        var value = Event.variants[3]
-    })
-    assertPanics(fn() {
-        var value = Event.variants[1].payloads[1]
-    })
+    var value = Event.variants[-1]
+}
+
+@test(panics: "E0430")
+fn test_enum_descriptor_checked_indexing_at_length() {
+    var value = Event.variants[3]
+}
+
+@test(panics: "E0430")
+fn test_enum_descriptor_checked_indexing_payload() {
+    var value = Event.variants[1].payloads[1]
 }
 
 @test
@@ -78,10 +80,10 @@ fn test_enum_descriptor_closure_capture_keeps_iteration_value() {
         }
         readers.push(readOrdinal)
     }
-    assertEqual(len(readers), 3)
-    assertEqual(readers[0](), 0)
-    assertEqual(readers[1](), 1)
-    assertEqual(readers[2](), 2)
+    expectEqual(len(readers), 3)
+    expectEqual(readers[0](), 0)
+    expectEqual(readers[1](), 1)
+    expectEqual(readers[2](), 2)
 }
 
 @test

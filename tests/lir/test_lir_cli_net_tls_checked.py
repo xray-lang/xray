@@ -419,7 +419,7 @@ def run_tls_peer(xray, source, output, workspace, env, context, mode, native):
             assert not peer.is_alive() and observations == ["h2"] and not result.stderr, (mode, observations, result)
             length = 16 * 1024 * 1024
             if mode == "write-cancel":
-                assert result.stdout == b"3\n0\n", result
+                assert result.stdout == b"2\n0\n", result
                 assert 1 < len(written) < length and written.count(165) == len(written), len(written)
                 print(f"public write-cancel {'native' if native else 'register'}: {len(written)} peer bytes", flush=True)
                 return result.stdout
@@ -453,11 +453,11 @@ def run_tls_peer(xray, source, output, workspace, env, context, mode, native):
             "name": b"0\n13\n3\n0\n0\n6\n",
             "trust": b"0\n13\n3\n0\n0\n6\n",
             "deadline": b"0\n13\n3\n0\n0\n1\n",
-            "cancel": b"0\n3\n0\n",
+            "cancel": b"0\n2\n0\n",
             "owned-read": b"1\n4\n255\n128\n0\n65\n19\n2\n66\n0\ntrue\n0\n2\n0\n",
             "read-timeout": b"1\n2\n0\n0\n",
             "read-truncated": b"6\n2\n0\n0\n",
-            "read-cancel": b"90\n3\n0\n",
+            "read-cancel": b"90\n2\n0\n",
             "read-plain": b"2\n0\n",
             "shutdown-encrypted": b"false\n6\ntrue\n4\n0\n",
             "alpn-selected": b"h2\ntrue\n",

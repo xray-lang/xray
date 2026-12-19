@@ -5,7 +5,7 @@ fn continuation() throws(SuspendError) -> i64 { return 41 }
 fn normal_after_suspend() -> i64 {
     var value = 0
     try {
-        Coro.yield()
+        Task.yieldNow()
         value = continuation()
     } catch (e) {
         value = -1
@@ -16,7 +16,7 @@ fn normal_after_suspend() -> i64 {
 fn error_after_suspend() -> i64 {
     var value = 0
     try {
-        Coro.yield()
+        Task.yieldNow()
         throw SuspendError.Raised
     } catch (e) {
         value = 42
@@ -25,52 +25,50 @@ fn error_after_suspend() -> i64 {
 }
 
 fn panic_after_suspend() -> i64 {
-    var value = 0
-    try {
-        Coro.yield()
-        var zero = value
-        value = 1 / zero
-    } catch panic (p) {
-        value = 43
-    }
-    return value
+    var zero = 0
+    Task.yieldNow()
+    return 1 / zero
 }
 
-fn blocked_inside_panic_handler(ready: Channel<i64>, blocked: Channel<i64>) -> i64 {
+@test(panics: "E0420")
+fn test_panic_after_suspend() {
+    panic_after_suspend()
+}
+
+fn blocked_inside_try(ready: Sender<i64>, blocked: Receiver<i64>) -> i64 {
     ready.send(1)
     try {
         match (blocked.recv()) {
             Recv.Value { value } => { return value },
-            _ => { return -1 },
+            _ => { throw SuspendError.Raised },
         }
-    } catch panic (p) {
+    } catch (e: SuspendError) {
         return 99
     }
 }
 
 @test
 fn test_suspend_try_continuations() {
-    assertEqual(normal_after_suspend(), 41)
-    assertEqual(error_after_suspend(), 42)
-    assertEqual(panic_after_suspend(), 43)
+    expectEqual(normal_after_suspend(), 41)
+    expectEqual(error_after_suspend(), 42)
 
-    const ready = Channel<i64>(1)
-    const blocked = Channel<i64>(0)
-    var task = go blocked_inside_panic_handler(ready, blocked)
+    const (signal, ready) = Channel<i64>(1)
+    const (gate, blocked) = Channel<i64>(0)
+    var task = go blocked_inside_try(signal, blocked)
     match (ready.recv()) {
-        Recv.Value { value } => { assertEqual(value, 1) },
-        _ => { assert(false, "worker must reach the blocking receive") },
+        Recv.Value { value } => { expectEqual(value, 1) },
+        _ => { expect(false, "worker must reach the blocking receive") },
     }
     task.cancel()
     match (task.awaitResult()) {
         TaskResult.Cancelled => {},
         TaskResult.Success { value } => {
-            assert(false, "cancel must not enter the panic handler: " + string(value))
+            expect(false, "cancel must not enter the error handler: " + string(value))
         },
-        _ => { assert(false, "cancelled task must report cancellation") },
+        _ => { expect(false, "cancelled task must report cancellation") },
     }
-    ready.close()
-    blocked.close()
+    signal.close()
+    gate.close()
     print("coro try continuations ok")
 }
 

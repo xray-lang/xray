@@ -10,6 +10,8 @@
 #include "xcli.h"
 #include "xcli_fs.h"
 #include "xcli_lir.h"
+#include "app/toolchain/xtc_process.h"
+#include "base/xio_policy.h"
 #include "base/xmalloc.h"
 #include "os/os_thread.h"
 #include "os/os_time.h"
@@ -34,6 +36,7 @@ typedef struct TestJobs TestJobs;
 
 typedef struct TestOptions {
     const char *filter;
+    const char *child;
     bool quiet, verbose, fail_fast;
     TestJobs *jobs;
 } TestOptions;
@@ -194,7 +197,7 @@ done:
     return ready;
 }
 
-static int test_panic_write(void *context, const void *bytes, size_t length) {
+static int test_diagnostic_sink(void *context, const void *bytes, size_t length) {
     TestDiagnostics *diagnostics = context;
     if (diagnostics) {
         if (test_report_write(&diagnostics->bytes, bytes, length)) return 1;
@@ -207,14 +210,9 @@ static int test_panic_write(void *context, const void *bytes, size_t length) {
 static void test_report_outcome(TestFile *file, XrRbcStatus status, XrRbcOutcome *outcome) {
     const XrtLocationOwner *locations = NULL;
     const XrtErrorSnapshot *error = xr_rbc_outcome_uncaught_error(outcome);
-    const XrtTryAssertFailure *assertion = xr_rbc_outcome_try_assert(outcome);
-    const char *message;
-    size_t length;
-    uint32_t code, source;
-    XrtArithmeticPanic panic;
+    uint32_t source;
     XrXirValueStatus value;
-    XrtHostClockFailure clock;
-    XrValueFormatSink sink = {file->diagnostics, test_panic_write};
+    XrValueFormatSink sink = {file->diagnostics, test_diagnostic_sink};
     const XrtDeadlockReport *deadlock = xr_rbc_outcome_deadlock(outcome);
     if (status == XR_RBC_TEST_TIMEOUT) {
         (void)xrt_test_timeout_format(xr_rbc_outcome_test_timeout_location(outcome), &sink);
@@ -229,24 +227,6 @@ static void test_report_outcome(TestFile *file, XrRbcStatus status, XrRbcOutcome
         if (xrt_uncaught_error_format(error, &sink)) return;
     } else if (deadlock) {
         if (xrt_deadlock_format(deadlock, &sink)) return;
-    } else if (assertion) {
-        if (xrt_try_assert_format(assertion, &sink)) return;
-    } else if (xr_rbc_outcome_message_panic(outcome, &code, &message, &length, &source, &locations)) {
-        if (xrt_message_panic_format(code, message, length, xrt_locations_get(locations, source), &sink)) return;
-    } else if (xr_rbc_outcome_arithmetic_panic(outcome, &panic, &locations)) {
-        if (xrt_typed_panic_format(&panic, &sink)) return;
-    } else if (xr_rbc_outcome_null_unwrap(outcome, &source, &locations)) {
-        const XrtSourceLocation *site = xrt_locations_get(locations, source);
-        if (file->diagnostics) (void)xrt_null_unwrap_format(site, &sink);
-        else xrt_null_unwrap_report(site);
-        return;
-    } else if (xr_rbc_outcome_host_clock_failure(outcome, &clock, &locations)) {
-        const XrtSourceLocation *site = xrt_locations_get(locations, clock.source_id);
-        test_diagnostic_format(file, "host clock %u failed at ", clock.kind);
-        if (site) test_diagnostic_write(file, site->path, site->path_length);
-        else test_diagnostic_write(file, "unknown source", sizeof("unknown source") - 1);
-        test_diagnostic_format(file, ":%u:%u\n", site ? site->line : 0, site ? site->column : 0);
-        return;
     } else if (xr_rbc_outcome_value_failure(outcome, &value, &source, &locations)) {
         const XrtSourceLocation *site = xrt_locations_get(locations, source);
         const XrtSourceLocation *close = xrt_locations_get(locations, xr_rbc_outcome_directory_close_source(outcome));
@@ -264,17 +244,11 @@ static bool test_report_location(TestReportBytes *out, const XrtSourceLocation *
 
 static bool test_report_action_message(TestReportBytes *out, XrRbcStatus status,
     XrRbcOutcome *outcome) {
-    uint32_t code, source;
-    const char *message;
-    size_t length;
+    uint32_t source;
     const XrtLocationOwner *locations = NULL;
-    XrtArithmeticPanic panic;
     XrXirValueStatus value;
-    XrtHostClockFailure clock;
-    XrtOutputFailure output;
     XrValueFormatSink sink = {out, test_report_write};
     const XrtErrorSnapshot *error = xr_rbc_outcome_uncaught_error(outcome);
-    const XrtTryAssertFailure *assertion = xr_rbc_outcome_try_assert(outcome);
     const XrtDeadlockReport *deadlock = xr_rbc_outcome_deadlock(outcome);
     if (status == XR_RBC_TEST_TIMEOUT)
         return xrt_test_timeout_format(xr_rbc_outcome_test_timeout_location(outcome), &sink);
@@ -284,30 +258,17 @@ static bool test_report_action_message(TestReportBytes *out, XrRbcStatus status,
     }
     if (error) return xrt_uncaught_error_format(error, &sink);
     if (deadlock) return xrt_deadlock_format(deadlock, &sink);
-    if (assertion) return xrt_try_assert_format(assertion, &sink);
-    if (xr_rbc_outcome_message_panic(outcome, &code, &message, &length, &source, &locations))
-        return xr_value_format_panic(sink, code, 0, 0, 0, 1, (const uint8_t *)message, length, 0);
-    if (xr_rbc_outcome_arithmetic_panic(outcome, &panic, &locations))
-        return xrt_typed_panic_format(&panic, &sink);
-    if (xr_rbc_outcome_null_unwrap(outcome, &source, &locations))
-        return test_report_text(out, "[Uncaught Panic] E0413: null value unwrapped");
     if (xr_rbc_outcome_value_failure(outcome, &value, &source, &locations)) {
         const XrtSourceLocation *site = xrt_locations_get(locations, source);
         const XrtSourceLocation *close = xrt_locations_get(locations, xr_rbc_outcome_directory_close_source(outcome));
-        if (!test_report_format(out, "XR_RUN_6002: value operation rejected (status %u)", (unsigned)value))
+        if (value == XR_XIR_VALUE_UNSUPPORTED ? !test_report_text(out, "XR_RUN_6021: this execution has no receiving binding") :
+            !test_report_format(out, "XR_RUN_6002: value operation rejected (status %u%s)", (unsigned)value,
+                value == XR_XIR_VALUE_NOT_SENDABLE ? ", task failure contains a non-Sendable error" : ""))
             return false;
         if (site && (!test_report_text(out, " at ") || !test_report_location(out, site))) return false;
         return !close || (test_report_text(out, "\nnote: directory cleanup rejected its token at ") &&
             test_report_location(out, close));
     }
-    if (xr_rbc_outcome_host_clock_failure(outcome, &clock, &locations)) {
-        const XrtSourceLocation *site = xrt_locations_get(locations, clock.source_id);
-        return test_report_format(out, "host clock %u failed at ", clock.kind) &&
-            (site ? test_report_location(out, site) : test_report_text(out, "unknown source:0:0"));
-    }
-    if (xr_rbc_outcome_output_failure(outcome, &output, &locations))
-        return test_report_format(out, "test output failed (operation %u, host error %u)",
-            (unsigned)output.operation, output.io.code);
     return test_report_format(out, "register VM execution failed (%u)", (unsigned)status);
 }
 
@@ -337,7 +298,7 @@ static bool test_run_action(TestFile *file, uint32_t action, const TestOptions *
     const XrLirTestPlanRole *role = &file->actions[action];
     XrRbcOutcome *outcome = NULL;
     XrRbcTestActionStage stage;
-    XrRbcStatus status = xr_rbc_test_session_run_detailed(file->session, action, &outcome, &stage);
+    XrRbcStatus status = xr_rbc_test_session_run_detailed(file->session, action, role, &outcome, &stage);
     if (stage == XR_RBC_TEST_ACTION_INVOKE && role->role == XR_XIR_TEST_ROLE_TEST)
         ++results->executed;
     if (status != XR_RBC_OK) {
@@ -346,8 +307,7 @@ static bool test_run_action(TestFile *file, uint32_t action, const TestOptions *
         if (case_status && stage == XR_RBC_TEST_ACTION_INVOKE) {
             if (status == XR_RBC_TEST_TIMEOUT)
                 *case_status = TEST_REPORT_TIMEOUT;
-            else if (status == XR_RBC_TYPED_PANIC || status == XR_RBC_MESSAGE_PANIC || status == XR_RBC_TRY_ASSERT ||
-                status == XR_RBC_NULL_UNWRAP || status == XR_RBC_UNCAUGHT_ERROR || status == XR_RBC_DEADLOCK ||
+            else if (status == XR_RBC_UNCAUGHT_ERROR || status == XR_RBC_DEADLOCK ||
                 status == XR_RBC_CLEANUP_DOUBLE_FAILURE)
                 *case_status = TEST_REPORT_FAILED;
         }
@@ -381,12 +341,93 @@ static bool test_run_hooks(TestFile *file, XrXirTestRole role, const TestOptions
     return passed;
 }
 
+/* Require the fatal reporter's exact test identity and diagnostic header.
+ * An initialization panic, a hook, a guest print or an exit code alone
+ * cannot satisfy the expectation. */
+static bool test_expected_diagnostic(const XrProcessResult *child, const XrLirTestPlanRole *role) {
+    const XrProcessByteBuffer *error = &child->stderr_bytes;
+    static const char prefix[] = "[Test] ";
+    char code[40];
+    int length = snprintf(code, sizeof(code), "\n[Uncaught Panic] E%04u:", role->panic_code);
+    if (child->exit_code != 1 || error->truncated || child->stdout_bytes.truncated ||
+        length < 0 || (size_t)length >= sizeof(code) || error->length < sizeof(prefix) - 1 ||
+        memcmp(error->data, prefix, sizeof(prefix) - 1)) return false;
+    size_t available = error->length - (sizeof(prefix) - 1);
+    const uint8_t *name = error->data + sizeof(prefix) - 1;
+    return role->name_length <= available && available - role->name_length >= (size_t)length &&
+        !memcmp(name, role->name, role->name_length) && !memcmp(name + role->name_length, code, (size_t)length);
+}
+
+static bool test_isolated(TestFile *file, const XrLirTestPlanRole *role, const TestOptions *options,
+    TestResults *results, TestReportBytes *cause) {
+    XrCompileResources *resources = NULL;
+    XrCompileResourceLimits limits = xr_source_compile_default_resource_limits();
+    XrToolchainProcess *process = NULL;
+    XrProcessResult child = {0};
+    XrProcessStatus status = XTC_PROCESS_OUT_OF_MEMORY;
+    char *executable = NULL, *name = NULL;
+    if (xr_compile_resources_new(&limits, &resources) == XR_COMPILE_RESOURCE_OK) {
+        XrOsIoPolicy policy = xr_compile_io_policy(resources);
+        if (xr_os_io_self_exe_path(&policy, &executable) != XR_OS_IO_OK) status = XTC_PROCESS_UNRESOLVED;
+        else if (role->name_length < SIZE_MAX && xr_compile_resources_alloc(resources, role->name_length + 1,
+                (void **)&name) == XR_COMPILE_RESOURCE_OK) {
+            memcpy(name, role->name, role->name_length);
+            name[role->name_length] = 0;
+            XrProcessSpec spec;
+            xtc_process_spec_init(&spec, executable, UINT32_MAX);
+            spec.environment_source = XTC_PROCESS_ENV_SNAPSHOT;
+            spec.argv[1] = "--xray-test-child";
+            spec.argv[2] = file->path;
+            spec.argv[3] = name;
+            status = xtc_process_prepare(resources, &spec, &process);
+            if (status == XTC_PROCESS_OK) status = xtc_process_run(process, NULL, NULL, &child, NULL);
+        }
+    }
+    if (status == XTC_PROCESS_OK) ++results->executed;
+    bool passed = status == XTC_PROCESS_OK && test_expected_diagnostic(&child, role);
+    if (child.stdout_bytes.length &&
+        fwrite(child.stdout_bytes.data, 1, child.stdout_bytes.length, stdout) != child.stdout_bytes.length)
+        passed = false;
+    if (!passed) {
+        test_note_failure(options);
+        const char *reason = status != XTC_PROCESS_OK ? xtc_process_status_name(status) :
+            child.stderr_bytes.truncated || child.stdout_bytes.truncated ? "child output truncated" : "unexpected child result";
+        if (cause && !test_report_format(cause, "expected panic E%04u, %s (exit %d)",
+                role->panic_code, reason, child.exit_code)) file->report.owner->failed = true;
+        if (!options->quiet) {
+            test_diagnostic_format(file, "xray test: %s: @test ", file->path);
+            test_diagnostic_write(file, role->name, role->name_length);
+            test_diagnostic_format(file, " expected panic E%04u, %s (exit %d)\n", role->panic_code, reason, child.exit_code);
+            if (child.stderr_bytes.length)
+                test_diagnostic_write(file, (const char *)child.stderr_bytes.data, child.stderr_bytes.length);
+        }
+    }
+    xtc_process_result_free(&child);
+    xtc_process_free(process);
+    xr_compile_resources_free(executable);
+    xr_compile_resources_free(name);
+    if (resources) xr_compile_resources_release(resources);
+    return passed;
+}
+
 static void test_run_selected(TestFile *file, const TestOptions *options, TestResults *results) {
     TestRoleRange tests = file->roles[XR_XIR_TEST_ROLE_TEST];
-    if (test_run_hooks(file, XR_XIR_TEST_ROLE_BEFORE_ALL, options, results, &file->report.error)) {
+    bool shared = false;
+    for (uint32_t i = 0; i < tests.count; ++i)
+        shared |= !file->actions[tests.start + i].panic_code;
+    if (!shared || test_run_hooks(file, XR_XIR_TEST_ROLE_BEFORE_ALL, options, results, &file->report.error)) {
         for (uint32_t i = 0; i < tests.count; ++i) {
             TestReportCase *row = test_report_next(&file->report);
             TestReportBytes *cause = row ? &row->cause : NULL;
+            const XrLirTestPlanRole *role = &file->actions[tests.start + i];
+            if (role->panic_code) {
+                bool matched = test_isolated(file, role, options, results, cause);
+                if (row) row->status = matched ? TEST_REPORT_PASSED : TEST_REPORT_FAILED;
+                if (matched) ++results->passed;
+                else ++results->failed;
+                if (!matched && options->fail_fast) break;
+                continue;
+            }
             TestReportStatus status = TEST_REPORT_ERROR;
             bool passed = test_run_hooks(file, XR_XIR_TEST_ROLE_BEFORE_EACH, options, results, cause)
                 && test_run_action(file, tests.start + i, options, results, cause, row ? &status : NULL);
@@ -404,10 +445,24 @@ static void test_run_selected(TestFile *file, const TestOptions *options, TestRe
                 if (file->report.cases[i].status == TEST_REPORT_PENDING)
                     file->report.cases[i].status = TEST_REPORT_ERROR;
     }
-    if (!file->initialization_failed &&
+    if (shared && !file->initialization_failed &&
         !test_run_hooks(file, XR_XIR_TEST_ROLE_AFTER_ALL, options, results, &file->report.error)) {
         ++results->failed;
         ++file->report.errors;
+    }
+}
+
+static void test_run_child_action(TestFile *file, const TestOptions *options, TestResults *results) {
+    TestRoleRange tests = file->roles[XR_XIR_TEST_ROLE_TEST];
+    size_t length = strlen(options->child);
+    for (uint32_t i = 0; i < tests.count; ++i) {
+        uint32_t action = tests.start + i;
+        const XrLirTestPlanRole *role = &file->actions[action];
+        if (!role->panic_code || role->name_length != length || memcmp(role->name, options->child, length)) continue;
+        if (test_run_hooks(file, XR_XIR_TEST_ROLE_BEFORE_ALL, options, results, NULL) &&
+            test_run_hooks(file, XR_XIR_TEST_ROLE_BEFORE_EACH, options, results, NULL))
+            (void)test_run_action(file, action, options, results, NULL, NULL);
+        return;
     }
 }
 
@@ -442,7 +497,10 @@ static void test_run_file(const char *path, const TestOptions *options, TestResu
     } else {
         if (report) test_report_collect(&file.report, file.plan);
         if (file.roles[XR_XIR_TEST_ROLE_TEST].count) {
-            if (test_prepare_session(&file, options)) test_run_selected(&file, options, results);
+            if (test_prepare_session(&file, options)) {
+                if (options->child) test_run_child_action(&file, options, results);
+                else test_run_selected(&file, options, results);
+            }
             else {
                 test_note_failure(options);
                 ++results->failed;
@@ -461,6 +519,18 @@ static void test_run_file(const char *path, const TestOptions *options, TestResu
     xr_compile_resources_free(cause.text);
     xr_free(file.actions);
     xr_lir_test_plan_free(file.plan);
+}
+
+XR_FUNC int xr_cli_test_child(const char *path, const char *name) {
+#if XR_OS_WINDOWS
+    if (_setmode(_fileno(stdout), _O_BINARY) == -1 ||
+        _setmode(_fileno(stderr), _O_BINARY) == -1) return XR_CLI_EXIT_INTERNAL;
+#endif
+    TestResults counts = {0};
+    TestOptions options = {.child=name, .filter=name};
+    test_run_file(path, &options, &counts, NULL, NULL);
+    /* Only a fatal action may produce the expected exit status and header. */
+    return counts.executed ? XR_CLI_EXIT_OK : XR_CLI_EXIT_INTERNAL;
 }
 
 static int test_claim_file(TestJobs *jobs) {

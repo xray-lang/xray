@@ -14,7 +14,7 @@ fn refuse(text: string, expected: JSON.ParseError) {
     var caught = false
     try { JSON.parse<Parcel>(text) }
     catch (error: JSON.ParseError) {
-        assertEqual(error, expected)
+        assert(error == expected)
         print(error)
         caught = true
     }

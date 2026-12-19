@@ -7,7 +7,7 @@ fn reject(root: JSON.Value, path: JSON.Path, want: JSON.PathError) {
         const p: Person = JSON.require(path: path, root: root)
         describe(p)
     } catch (error: JSON.PathError) {
-        assertEqual(error, want)
+        assert(error == want)
         print(error)
         caught = true
     }

@@ -1,0 +1,5 @@
+{
+  "exit": 1,
+  "stdout": "plain-start\nplain-body\nplain-defer\nplain-after\nreturn-inner\nreturn-root\nret\n--\nreturn-fall\nreturn-inner\nreturn-after\nreturn-root\nend\n--\nbreak-body 0\nbreak-defer 0\nbreak-now\nbreak-defer 1\nafter-break\ncontinue-body 0\ncontinue-defer 0\ncontinue-now\ncontinue-defer 1\ncontinue-body 2\ncontinue-defer 2\nafter-continue\n--\nvalue-try\nvalue-caught\nvalue-after\nvalue-root\n--\n",
+  "stderr": "[Uncaught Panic] E0420: division by zero\n"
+}

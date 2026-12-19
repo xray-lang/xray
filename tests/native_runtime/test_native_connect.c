@@ -11,10 +11,15 @@
 #include "runtime/native/xnative_connect.h"
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_managed.h"
+#include "runtime/native/xnative_net_listener.h"
+#include "runtime/native/xnative_net_read.h"
+#include "runtime/native/xnative_net_ready.h"
 #include "runtime/native/xnative_task_record.h"
 #include "runtime/native/xnative_values.h"
 #include "shared/xnative_declaration.h"
 #include "xray_native_values.h"
+#include "slot_support.h"
+#include "proven_rejection.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,7 +35,7 @@ typedef struct Probe {
     XrtManagedFrame *frame;
     XrtTaskHandle child, peer;
     XrtConnectWait wait;
-    XrtBoundClass binding, other_binding;
+    XrtBoundClass binding;
     struct Probe *batch_gate;
     unsigned submitted;
     uint8_t batch_index;
@@ -144,12 +149,9 @@ static void *write_deadlines(void *context) {
     return NULL;
 }
 
-static void check_deadlines(XrtManagedHeader *socket, const XrtValuePlan *plan, const XrtValuePlan *unrelated) {
+static void check_deadlines(XrtManagedHeader *socket, const XrtValuePlan *plan) {
     XrtConnectDeadlines snapshot = {.read_ms=1234,.write_ms=5678};
-    CHECK(xrt_connect_socket_deadlines(socket, unrelated, &snapshot) == XRT_MANAGED_ARGUMENT &&
-        snapshot.read_ms == 1234 && snapshot.write_ms == 5678);
     bool changed = false;
-    CHECK(xrt_connect_socket_set_deadline(socket, unrelated, 500, 2, &changed) == XRT_MANAGED_ARGUMENT && !changed);
     CHECK(xrt_connect_socket_deadlines(socket, plan, &snapshot) == XRT_MANAGED_OK &&
         !snapshot.read_ms && !snapshot.write_ms);
     CHECK(xrt_connect_socket_set_deadline(socket, plan, INT64_MAX, 0, &changed) == XRT_MANAGED_OK && changed);
@@ -205,7 +207,7 @@ static XrtTaskStep finish_connect(void *context, XrtTaskResult ready) {
     XrOsConnectStatus status;
     XrtBillingOwner *billing = xrt_execution_tasks()->billing;
     if (!probe->batch_gate) xrt_billing_owner_fail_after(billing, 0);
-    CHECK(xrt_native_connect_finish(&probe->wait, &status) == XRT_MANAGED_OK);
+    CHECK(SLOT_INTO(probe->frame, 1, xrt_native_connect_finish(&probe->wait, &slot_out, &status)) == XRT_MANAGED_OK);
     if (!probe->batch_gate) xrt_billing_owner_fail_after(billing, SIZE_MAX);
     CHECK(xrt_managed_slot_borrow(probe->frame, 1, &owner) == XRT_MANAGED_OK);
     XrOsConnectStatus observed;
@@ -225,7 +227,7 @@ static XrtTaskStep finish_connect(void *context, XrtTaskResult ready) {
             char byte = 0;
             CHECK(recv(peer, &byte, 1, 0) == 1 && byte == 'c');
             CHECK(xr_closesocket(peer) == 0);
-            check_deadlines(owner, probe->binding.plan, probe->other_binding.plan);
+            check_deadlines(owner, probe->binding.plan);
         }
         CHECK(xrt_managed_retain(owner));
         XrtManagedHeader *alias = owner;
@@ -252,7 +254,6 @@ static XrtTaskStep finish_connect(void *context, XrtTaskResult ready) {
                 CHECK(xrt_billing_finalizer_count(billing) == finalizers - 1);
             }
         } else {
-            CHECK(xrt_connect_socket_close(owner, probe->other_binding.plan) == XRT_MANAGED_ARGUMENT);
             CHECK(socket_is_open(fd));
             CHECK(xrt_billing_finalizer_count(billing) == 1);
         }
@@ -278,7 +279,7 @@ static XrtTaskStep begin_connect(void *context, uint32_t role, const int64_t *ar
     CHECK(!count);
     probe->root = xrt_native_managed_root(1);
     CHECK(xrt_managed_frame_enter(probe->root, 3, &probe->frame) == XRT_MANAGED_OK);
-    xrt_native_string_create(probe->frame, 0, "127.0.0.1", sizeof("127.0.0.1") - 1, 1);
+    slot_keep(probe->frame, 0, xrt_native_string_create("127.0.0.1", sizeof("127.0.0.1") - 1, 1));
     XrtManagedHeader *address = NULL;
     CHECK(xrt_managed_slot_borrow(probe->frame, 0, &address) == XRT_MANAGED_OK && address);
     probe->deadline = xr_time_monotonic_ms() + (probe->mode == DEADLINE ? 250u : 3000u);
@@ -287,14 +288,16 @@ static XrtTaskStep begin_connect(void *context, uint32_t role, const int64_t *ar
         XrtBillingOwner *billing = NULL;
         CHECK(xrt_native_values_prepare(xrt_value_root_active(), &billing) == XRT_MANAGED_OK);
         xrt_billing_owner_fail_after(billing, 0);
+        XrtManagedHeader *refused = NULL;
         CHECK(xrt_native_connect_begin((const XrtStringBacking *)address, probe->port,
-            (int64_t)probe->deadline, probe->binding, &probe->wait, probe->frame, 1, &status) == XRT_MANAGED_OOM &&
-            !probe->wait.request);
+            (int64_t)probe->deadline, probe->binding, &probe->wait, &refused, &status) == XRT_MANAGED_OOM &&
+            !probe->wait.request && !probe->wait.payload && !refused);
         xrt_billing_owner_fail_after(billing, SIZE_MAX);
     }
+    XrtManagedHeader *immediate = NULL;
     CHECK(xrt_native_connect_begin((const XrtStringBacking *)address, probe->port,
-        (int64_t)probe->deadline, probe->binding, &probe->wait, probe->frame, 1, &status) == XRT_MANAGED_OK);
-    CHECK(status == XR_OS_CONNECT_PENDING && probe->wait.ready == XRT_TASK_PARKED);
+        (int64_t)probe->deadline, probe->binding, &probe->wait, &immediate, &status) == XRT_MANAGED_OK);
+    CHECK(status == XR_OS_CONNECT_PENDING && probe->wait.ready == XRT_TASK_PARKED && probe->wait.payload && !immediate);
     if (probe->batch_gate) {
         Probe *gate = probe->batch_gate;
         xr_mutex_lock(&gate->lock);
@@ -341,8 +344,6 @@ static void connect_run(void *context) {
     s->requested_workers = 1;
     CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
     XrtValueImagePlans *plans = socket_binding(&probe->binding);
-    XrtValueImagePlans *other_plans = socket_binding(&probe->other_binding);
-    CHECK(probe->binding.plan != probe->other_binding.plan);
     CHECK(xrt_sched_spawn(s, begin_connect, probe, 0, NULL, 0, &probe->child) == XRT_MANAGED_OK);
     XrtTaskResult ready;
     CHECK(xrt_sched_await(s, probe->child, &ready) == XRT_MANAGED_OK && !probe->frame &&
@@ -357,7 +358,6 @@ static void connect_run(void *context) {
         xr_cond_broadcast(&probe->changed);
         xr_mutex_unlock(&probe->lock);
     }
-    xrt_value_image_drop(&other_plans);
     xrt_value_image_drop(&plans);
 }
 
@@ -404,6 +404,36 @@ XR_FUNC int test_native_exec_fd_child(const char *, const char *);
 #endif
 
 int main(int argc, char **argv) {
+#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
+    if (argc == 2 && argv[1][0] != '-' && rejection_probe(argv[1])) {
+        XrtNativeTcpReadWait read = {.ready=XRT_TASK_PARKED};
+        XrtNativeTcpWriteWait write = {.ready=XRT_TASK_PARKED};
+        XrtNativeUdpReceiveWait receive = {.ready=XRT_TASK_PARKED};
+        XrtNativeUdpSendWait send_wait = {.ready=XRT_TASK_PARKED};
+        XrtNetReadResult result = {0};
+        XrtNetReadInto into = {.prepared=true};
+        XrtPlace place = {0};
+        REJECT_PROVEN("a TCP read delivers to an empty result after wake", xrt_net_tcp_read_collect(&read, &result));
+        REJECT_PROVEN("a TCP write finishes a woken wait", xrt_native_net_tcp_write_finish(&write, 1));
+        REJECT_PROVEN("a datagram receive finishes a woken wait",
+            xrt_native_net_udp_receive_into_finish(&receive, &into, place, 1));
+        REJECT_PROVEN("a datagram send finishes a woken wait", xrt_native_net_udp_send_finish(&send_wait, 1));
+        REJECT_PROVEN("a readInto reservation starts empty", xrt_net_read_into_prepare(&into, place, 8));
+        REJECT_PROVEN("a listener reports its OS error to a result", xrt_listener_last_errno(NULL, NULL, NULL));
+        REJECT_PROVEN("a poller lookup writes an empty output", xrt_net_poller_for_execution(NULL, NULL, NULL));
+        REJECT_PROVEN("a connection reports its descriptor through its own plan", xrt_connect_socket_fd(NULL, NULL, NULL));
+        REJECT_PROVEN("a datagram starts with an empty output and a verified socket",
+            xrt_udp_receive_begin(NULL, NULL, NULL, NULL, 1, 1));
+        REJECT_PROVEN("a datagram is finished once after it completed", xrt_datagram_finish(NULL, NULL));
+        REJECT_PROVEN("a TCP read starts with an empty output and a verified socket",
+            xrt_tcp_read_begin_billed(NULL, NULL, NULL, NULL, 1, NULL));
+        REJECT_PROVEN("a TCP write is finished once after it completed", xrt_tcp_write_finish(NULL, NULL));
+        REJECT_PROVEN("a TLS context plan lookup fills an empty output", xrt_native_tls_context_plan(NULL, 0, NULL, NULL));
+        REJECT_PROVEN("a connection names its call", xrt_native_net_connect_begin(NULL, NULL, NULL, 1));
+        REJECT_PROVEN("an accept names its call", xrt_native_net_accept_begin(NULL, NULL, NULL, 1));
+        return 1;
+    }
+#endif
 #ifdef XR_OS_POSIX
     if (argc == 4 && !strcmp(argv[1], "--check-accepted-fd")) return test_native_exec_fd_child(argv[2], argv[3]);
 #endif
@@ -444,7 +474,7 @@ int main(int argc, char **argv) {
         XrtValueRoot values = {0};
         XrtExecutionFailure failure = {0};
         CHECK(xrt_run_embedded_test_action(locations, &failure, connect_run, &probe, &values,
-            xr_os_io_file_metadata_close, &retirement, NULL, (XrtTestActionBudget){0}) == XRT_EXECUTION_COMPLETED);
+            xr_os_io_file_metadata_close, &retirement, NULL, (XrtTestActionOptions){0}) == XRT_EXECUTION_COMPLETED);
         CHECK(probe.retired && xrt_value_root_empty(&values));
         atomic_store_explicit(&gated, NULL, memory_order_release);
         xr_cond_destroy(&probe.changed);

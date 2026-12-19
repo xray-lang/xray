@@ -1,0 +1,41 @@
+final class Readers implements Sendable {
+    private const state: Atomic<i64>
+    init(state: Atomic<i64>) { this.state = state }
+    release() { this.state.fetchSub(1, Ordering.AcquireRelease) }
+}
+final class Gate implements Sendable {
+    private const readers: Readers
+    private const value: i64
+    private const count: Atomic<i64>
+    init(count: Atomic<i64>, value: i64) {
+        this.readers = Readers(count)
+        this.count = count
+        this.value = value
+    }
+    read(body: fn(i64) -> i64) -> i64 {
+        this.count.fetchAdd(1, Ordering.AcquireRelease)
+        defer { this.readers.release() }
+        return body(this.value)
+    }
+}
+const active = Atomic<i64>(0)
+const gate = Gate(active, 41)
+fn failAfterYield(v: i64) -> i64 {
+    Task.yieldNow()
+    assert(v == 0, "read failed")
+    return v
+}
+fn failNow(v: i64) -> i64 { return 1 / (v - 41) }
+fn checkInside(v: i64) -> i64 {
+    Task.yieldNow()
+    print(failNow(v))
+    return v + 1
+}
+fn delayed() -> i64 { return gate.read(failAfterYield) }
+fn immediate() -> i64 { return gate.read(failNow) }
+fn check() {
+    print(active.load(Ordering.Acquire))
+    print(gate.read(checkInside))
+    print(active.load(Ordering.Acquire))
+}
+check()

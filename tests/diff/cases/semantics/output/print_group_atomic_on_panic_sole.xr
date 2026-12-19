@@ -1,0 +1,23 @@
+// anchor: print-group-atomic-formatter-panic-sole
+// death: E0420
+final class Explodes implements Stringable {
+    label: string
+
+    init(label) {
+        this.label = label
+    }
+
+    toString() -> string {
+        var zero = 0
+        var ignored = 1 / zero
+        return this.label
+    }
+}
+
+fn main() {
+    print("-- sole operand --")
+    print(Explodes("x"))
+    print("unreachable")
+}
+
+main()

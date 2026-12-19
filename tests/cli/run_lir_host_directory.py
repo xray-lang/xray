@@ -23,6 +23,8 @@ def main() -> None:
         parser.error("--compiler must name an existing absolute compiler path")
     binary, root, output = args.binary.resolve(), args.root.resolve(), args.output.resolve()
     sys.path.insert(0, str(root / "scripts"))
+    sys.path.insert(0, str(root / "tests/lib"))
+    from xraytest.diagnostics import fixture_stderr
     from xray_process import RecoveryRequired, run_child
 
     fixtures = root / "tests/fixtures/lir_cli/host_directory"
@@ -33,23 +35,25 @@ def main() -> None:
         shutil.copytree(root / "stdlib", stdlib)
         with (stdlib / "io/io.xr").open("ab") as source:
             source.write(b"\n" + (fixtures / "wrappers.xr").read_bytes())
-        io_lines = (stdlib / "io/io.xr").read_text(encoding="utf-8").splitlines()
-        inner_close = next(number for number, line in enumerate(io_lines, 1) if "// innermost close" in line)
-        cross_frame = next(number for number, line in enumerate(io_lines, 1) if "// cross-frame cleanup call" in line)
-        read_source = next(number for number, line in enumerate(io_lines, 1) if "// checked read" in line)
-        close_source = next(number for number, line in enumerate(io_lines, 1) if "// checked innermost close" in line)
-        bound_read = next((number, line.index("__dirNext") + 1) for number, line in enumerate(io_lines, 1)
-                          if "// checked bound read" in line)
-        live_read = next((number, line.index("__dirNext") + 1) for number, line in enumerate(io_lines, 1)
-                         if "// live Array read" in line)
-        live_close = next((number, line.index("__dirClose") + 1) for number, line in enumerate(io_lines, 1)
-                          if line.endswith("// live Array close"))
-        live_close_only = next((number, line.index("__dirClose") + 1) for number, line in enumerate(io_lines, 1)
-                               if "// live Array close-only failure" in line)
-        optional_close = next((number, line.index("__dirClose") + 1) for number, line in enumerate(io_lines, 1)
-                              if "// optional Array close failure" in line)
-        appended_close = next((number, line.index("__dirClose") + 1) for number, line in enumerate(io_lines, 1)
-                              if "// appended Array close failure" in line)
+        io_source = stdlib / "io/io.xr"
+        io_lines = io_source.read_text(encoding="utf-8").splitlines()
+
+        def point(function, expression):
+            start = next(n for n, line in enumerate(io_lines)
+                         if line.startswith(f"export fn directoryProbe{function}("))
+            for n in range(start, len(io_lines)):
+                line = io_lines[n]
+                if expression in line:
+                    return f"{n + 1}:{line.index(expression) + 1}"
+                if line == "}":
+                    break
+            raise AssertionError((function, expression))
+
+        def fatal(function, expression):
+            site = point(function, expression)
+            return fixture_stderr(f"XR_RUN_6002: value operation rejected (status 1) at {{source}}:{site}-{site}\n",
+                                  io_source)
+
         env = dict(os.environ, XRAY_STDLIB_PATH=str(stdlib), NO_COLOR="1")
         gate = SpawnGate()
         progress = threading.Lock()
@@ -67,6 +71,8 @@ def main() -> None:
         name = "目录项.txt"
         successes = {
             "roundtrip": f"{name}\ntrue\n".encode(), "same_spelling": b"true\n",
+            "recovered_stale": f"{name}\n".encode(),
+            "recovered_cleanup": f"{name}\n".encode(),
             "cleanup_late": f"{name}\n".encode(), "cleanup_pair": b"17\n",
             "cleanup_next": f"{name}\ntrue\n".encode(), "cleanup_next_non_tail": f"{name}\ntrue\n".encode(),
             "cleanup_loop": b"3\n0\n", "cleanup_loop_late_control": b"7\n3\n",
@@ -77,25 +83,47 @@ def main() -> None:
             "cleanup_loop_checked_array": b"1\n1\n0\n-1\n",
             "cleanup_loop_optional_array": b"true\n0\ntrue\n0\ntrue\n1\nmarker\n",
             "read_dir_real_names": f"4\n.hidden\nalpha\nzeta\n{name}\n0\ntrue\ntrue\n".encode(),
+            "cleanup_managed_exit": b"23\n",
+            "cleanup_cross_frame": b"71\n23\n",
+            "cleanup_loop_checked_array_prior_owner": b"2\n",
+            "cleanup_loop_write": b"1\n",
+            "cleanup_loop_escape": f"{name}\n1\n".encode(),
         }
-        faults = ("invalid_close", "invalid_next", "stale_next", "cleanup_lifo_failure",
-                  "cleanup_next_read_failure", "cleanup_next_dual_failure", "cleanup_next_close_failure",
-                  "cleanup_next_bound_read_failure", "cleanup_loop_live_owner_failure",
-                  "cleanup_loop_live_owner_close_failure", "cleanup_loop_optional_array_close_failure",
-                  "cleanup_loop_checked_append_close_failure")
+        # A fatal read ends the process at that call. A stale close in a
+        # deferred body never runs and cannot add a secondary diagnostic.
+        stale_read = fatal("Next", "__dirNext")
+        stale_close = fatal("Close", "__dirClose")
+        pair_read = fatal("NextPair", "__dirNext")
+        append_close = fatal("AppendCloseFailure", "__dirClose")
+        unwrap = point("UnguardedName", "return len(name!)")
+        absent = fixture_stderr(f"[Uncaught Panic] E0413: null value unwrapped at {{source}}:{unwrap}-{unwrap}\n",
+                                io_source)
+        faults = {
+            "invalid_close": stale_close, "invalid_next": stale_read, "stale_next": stale_read,
+            "recovered_stale_read": stale_read, "recovered_stale_close": stale_close,
+            "recovered_cleanup_read": fatal("NextLate", "__dirNext"),
+            "recovered_cleanup_first": stale_close, "recovered_cleanup_second": stale_close,
+            "recovered_cleanup_append": append_close, "recovered_cleanup_empty": stale_close,
+            "recovered_cleanup_absent": absent, "cleanup_loop_unguarded_name": absent,
+            "cleanup_lifo_failure": fatal("CleanupPair", "__dirClose(second)"),
+            "recovered_dual": pair_read, "cleanup_next_read_failure": pair_read,
+            "cleanup_next_dual_failure": pair_read, "cleanup_next_cross_frame": pair_read,
+            "cleanup_next_close_failure": fatal("NextPair", "__dirClose(second)"),
+            "cleanup_next_bound_read_failure": fatal("NextNonTail", "__dirNext"),
+            "cleanup_next_reassigned": fatal("NextReassigned", "__dirNext"),
+            "cleanup_loop_live_owner_failure": fatal("LoopLiveArray", "__dirNext"),
+            "cleanup_loop_live_owner_close_failure": fatal("LoopLiveClosePair", "__dirClose(second)"),
+            "cleanup_loop_optional_array_close_failure": fatal("OptionalArrayCloseFailure", "__dirClose(stale)"),
+            "cleanup_loop_checked_append_close_failure": append_close,
+        }
+        partial = point("CleanupPartial", "defer { __dirClose(second)")
+        reused = point("LoopPathReused", "return len(directory.toString())")
         rejections = {
-            "private_leaf": b"import requires an exported declaration",
-            "cleanup_partial": b"directory cleanup requires a complete normal exit",
-            "cleanup_managed_exit": b"directory cleanup requires a scalar frame",
-            "cleanup_cross_frame": b"operation needs a panic landing with active cleanup",
-            "cleanup_next_reassigned": b"operation needs a panic landing with active cleanup",
-            "cleanup_next_cross_frame": b"operation needs a panic landing with active cleanup",
-            "cleanup_loop_write": b"operation needs a panic landing with active cleanup",
-            "cleanup_loop_escape": b"operation needs a panic landing with active cleanup",
-            "cleanup_loop_unguarded_name": b"operation needs a panic landing with active cleanup",
-            "cleanup_loop_path_reused": b"operation needs a panic landing with active cleanup",
-            "cleanup_loop_checked_array_prior_owner": b"operation needs a panic landing with active cleanup",
+            "private_leaf": f"{fixtures / 'private_leaf.xr'}:1:1: error: import requires an exported declaration\n",
+            "cleanup_partial": f"{io_source}:{partial}: cleanup frontier, captures or exit order is invalid\n",
+            "cleanup_loop_path_reused": f"{io_source}:{reused}: CLASS_METHOD_REF is not supported by LIR lowering yet\n",
         }
+
         def execute(index, case):
             nonlocal published
             vm_dir, native_dir = work / (case + "-vm"), work / (case + "-native")
@@ -103,6 +131,9 @@ def main() -> None:
                 (cwd / "one").mkdir(parents=True)
                 (cwd / "one" / name).write_bytes(b"entry")
                 (cwd / "empty").mkdir()
+                if case in ("cleanup_loop_write", "cleanup_loop_escape"):
+                    (cwd / "directory").mkdir()
+                    (cwd / "directory" / name).write_bytes(b"entry")
                 if case == "read_dir_real_names":
                     for path in ("zeta", "alpha", ".hidden"):
                         (cwd / "one" / path).write_bytes(b"entry")
@@ -120,9 +151,7 @@ def main() -> None:
             built = run(build, native_dir, "build")
             if case in rejections:
                 assert vm == built and vm[0] == 1 and not vm[1] and not executable.exists(), (case, vm, built)
-                assert rejections[case] in vm[2], (case, vm)
-                if case == "cleanup_cross_frame":
-                    assert f"io.xr:{cross_frame}:".encode() in vm[2], (case, vm)
+                assert vm[2] == rejections[case].encode(), (case, vm)
             else:
                 assert built[0] == 0 and not built[2] and executable.is_file(), (case, built)
                 native = run([executable], native_dir, "run")
@@ -130,36 +159,7 @@ def main() -> None:
                 if case in successes:
                     assert vm == (0, successes[case], b""), (case, vm)
                 else:
-                    assert vm[0] == 1 and not vm[1], (case, vm)
-                    assert b"XR_RUN_6002: value operation rejected (status 1)" in vm[2], (case, vm)
-                    if case == "cleanup_lifo_failure":
-                        assert f"io.xr:{inner_close}:9".encode() in vm[2], (case, vm)
-                    if case == "cleanup_loop_live_owner_failure":
-                        primary, secondary = vm[2].splitlines()
-                        assert f"io.xr:{live_read[0]}:{live_read[1]}".encode() in primary, (case, vm)
-                        assert secondary.startswith(b"note: directory cleanup rejected its token at "), (case, vm)
-                        assert f"io.xr:{live_close[0]}:{live_close[1]}".encode() in secondary, (case, vm)
-                    if case == "cleanup_loop_live_owner_close_failure":
-                        primary, = vm[2].splitlines()
-                        assert f"io.xr:{live_close_only[0]}:{live_close_only[1]}".encode() in primary, (case, vm)
-                    if case == "cleanup_loop_optional_array_close_failure":
-                        primary, = vm[2].splitlines()
-                        assert f"io.xr:{optional_close[0]}:{optional_close[1]}".encode() in primary, (case, vm)
-                    if case == "cleanup_loop_checked_append_close_failure":
-                        primary, = vm[2].splitlines()
-                        assert f"io.xr:{appended_close[0]}:{appended_close[1]}".encode() in primary, (case, vm)
-                    if case.startswith("cleanup_next_"):
-                        lines = vm[2].splitlines()
-                        primary = close_source if case == "cleanup_next_close_failure" else read_source
-                        column = 9 if case == "cleanup_next_close_failure" else 12
-                        if case == "cleanup_next_bound_read_failure":
-                            primary, column = bound_read
-                        assert f"io.xr:{primary}:{column}".encode() in lines[0], (case, vm)
-                        if case == "cleanup_next_dual_failure":
-                            assert len(lines) == 2 and lines[1].startswith(b"note: directory cleanup rejected its token at "), (case, vm)
-                            assert f"io.xr:{close_source}:9".encode() in lines[1], (case, vm)
-                        else:
-                            assert len(lines) == 1, (case, vm)
+                    assert vm == (1, b"", faults[case]), (case, vm, faults[case])
             with progress:
                 finished[index] = case
                 while published in finished:

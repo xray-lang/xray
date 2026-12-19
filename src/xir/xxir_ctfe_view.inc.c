@@ -125,7 +125,7 @@ static XrXirCtfeStatus ctfe_view_create(CtfeViewAccessContext *context,
     if (status!=XR_XIR_CTFE_OK) return status;
     if (range.to_end) end=length;
     if (start<0 || start>length || end<start || end>length)
-        return ctfe_bounds_fault(state,(XrXirFaultDetail){XR_XIR_PANIC_BOUNDS,0,start<0 || start>length?start:end,length});
+        return ctfe_bounds_fault((XrXirFaultDetail){XR_XIR_PANIC_BOUNDS,0,start<0 || start>length?start:end,length});
     CtfeViewBinding *binding=NULL;status=ctfe_view_reserve(context,&binding);
     if (status!=XR_XIR_CTFE_OK) return status;
     XrXirViewStorageSpec spec={state->authority,start,end-start,XR_XIR_TYPE_SLICE};
@@ -232,7 +232,7 @@ static XrXirCtfeStatus ctfe_view_step(CtfeCallExecution *execution) {
     else if (op->op==XR_XIR_VIEW_GET) {
         int64_t index=xr_xir_scalar_load(run->frame,run->layout->offsets[args[1]]);
         XrXirValueStatus got=xr_xir_view_get(&root,index,&access,scratch+1,&fault);
-        status=got==XR_XIR_VALUE_BOUNDS?ctfe_bounds_fault(state,fault):ctfe_value_status(got);
+        status=got==XR_XIR_VALUE_BOUNDS?ctfe_bounds_fault(fault):ctfe_value_status(got);
     } else {
         int64_t length=0;status=ctfe_value_status(xr_xir_view_len(&root,&access,&length));
         if (status==XR_XIR_CTFE_OK && op->op==XR_XIR_VIEW_LEN) scratch[1]=(XrXirValue){XR_XIR_I64,0,length};

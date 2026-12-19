@@ -167,7 +167,7 @@ static bool nominal_field_type(const XrXirTypes *types, XrXirType type, uint32_t
     if (type==XR_XIR_UNIT) return unit_payload;
     if (type==XR_XIR_BUFFER_STORAGE) return nominal_kind==XR_XIR_NOMINAL_CLASS;
     if (type == XR_XIR_BOOL || type == XR_XIR_RUNE || xr_xir_type_is_number(type) || type == XR_XIR_STRING ||
-        type == XR_XIR_JSON_VALUE || type == XR_XIR_ERROR || type == XR_XIR_PANIC_INFO) return true;
+        type == XR_XIR_JSON_VALUE || type == XR_XIR_ERROR) return true;
     uint32_t id = (uint32_t) type;
     if (id >= XR_XIR_TYPE_PARAMETER_BASE && id < XR_XIR_TYPE_PARAMETER_LIMIT)
         return id - XR_XIR_TYPE_PARAMETER_BASE < parameters;
@@ -213,12 +213,12 @@ static XrXirStatus nominal_declaration(const XrXirNominalDeclaration *d,
     }
     if (d->native.native_id==XR_NATIVE_DECLARATION_TASK_RESULT) {
         if (d->fields[0].type!=(XrXirType)XR_XIR_TYPE_PARAMETER_BASE ||
-            d->fields[1].type!=XR_XIR_ERROR || d->fields[2].type!=XR_XIR_PANIC_INFO ||
+            d->fields[1].type!=XR_XIR_ERROR ||
             d->constraints[0].markers || d->constraints[0].interface_count ||
             d->constraints[1].markers!=XR_XIR_CONSTRAINT_ERROR || d->constraints[1].interface_count)
             return XR_XIR_BAD_TYPE;
-        const char *names[]={"value","error","info"};
-        for (uint32_t f=0;f<3;++f) {
+        const char *names[]={"value","error"};
+        for (uint32_t f=0;f<2;++f) {
             status=nominal_native_name(d->fields[f].name,names[f]);
             if (status!=XR_XIR_OK) return status;
         }

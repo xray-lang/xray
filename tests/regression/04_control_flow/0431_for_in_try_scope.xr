@@ -14,9 +14,9 @@ fn test_array_for_in_variable_visible_inside_try() {
             sum += checkedValue(x)
         }
     } catch (e) {
-        assert(false, "array for-in in try should not throw")
+        expect(false, "array for-in in try should not throw")
     }
-    assert(sum == 6)
+    expect(sum == 6)
 }
 
 @test
@@ -27,7 +27,7 @@ fn test_generator_for_in_variable_visible_inside_try() {
             sum += checkedValue(x)
         }
     } catch (e) {
-        assert(false, "generator for-in in try should not throw")
+        expect(false, "generator for-in in try should not throw")
     }
-    assert(sum == 6)
+    expect(sum == 6)
 }

@@ -70,18 +70,15 @@ XR_FUNC void xrt_host_stat_row(const XrOsFileMetadata *metadata, XrtHostStatRow 
     memcpy(bytes + offsetof(XrtHostStatRow, inode), &metadata->inode, sizeof(metadata->inode));
 }
 
-XR_FUNC XrtHostStatResult xrt_host_stat_publish(const XrtHostNullableSlots *output, XrtBoundClass binding,
-    const XrtManagedHeader *path, uint32_t source_id) {
+XR_FUNC XrtHostStatResult xrt_host_stat_result(XrtBoundClass binding, const XrtManagedHeader *path,
+    uint32_t source_id, XrtManagedHeader **empty) {
+#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
     XrtValuePlanSpec type;
-    if (!binding.ops || xrt_value_plan_view(binding.plan, &type) != XRT_MANAGED_OK ||
-        type.kind != XRT_VALUE_CLASS || type.class_storage != XR_NATIVE_DECLARATION_FILE_STAT ||
-        !xrt_backing_string_matches(path)) return (XrtHostStatResult){.managed=XRT_MANAGED_ARGUMENT};
-    XrtHostNullablePlaces places;
-    XrtHostStatResult result = {.managed=xrt_host_nullable_prepare(output, xrt_native_managed_root(source_id), &places)};
-    if (result.managed != XRT_MANAGED_OK) return result;
-    if (places.current && !xrt_class_backing_matches(places.current, binding.plan))
-        return (XrtHostStatResult){.managed=XRT_MANAGED_ARGUMENT};
-
+    XR_CHECK(empty && !*empty && binding.ops && xrt_value_plan_view(binding.plan, &type) == XRT_MANAGED_OK &&
+        type.kind == XRT_VALUE_CLASS && type.class_storage == XR_NATIVE_DECLARATION_FILE_STAT &&
+        xrt_backing_string_matches(path), "a stat query reads a String path through the FileStat binding");
+#endif
+    XrtHostStatResult result = {0};
     XrtHostStatQuery query = {0};
     result.managed = xrt_native_values_stat_prepare(xrt_value_root_current(source_id), &query.billing, &query.owner);
     if (result.managed != XRT_MANAGED_OK) return result;
@@ -93,18 +90,19 @@ XR_FUNC XrtHostStatResult xrt_host_stat_publish(const XrtHostNullableSlots *outp
     XrOsFileMetadata metadata;
     result.host = xrt_host_stat_query(&query, path, &metadata);
     if (result.host != XR_OS_IO_OK) return result;
-    XR_CHECK(!query.owner->handle, "metadata must close before publishing a result");
+    XR_CHECK(!query.owner->handle, "metadata must close before returning a result");
+    XrtManagedHeader *made = NULL;
     if (metadata.present) {
         XrtHostStatRow row;
         xrt_host_stat_row(&metadata, &row);
-        result.managed = xrt_host_stat_class_create(places.temporary.frame, places.temporary.slot, binding, &row);
+        result.managed = xrt_host_stat_class_create(binding, &row, &made);
         if (result.managed != XRT_MANAGED_OK) return result;
     }
     if (control && !control->current(control->context)) {
+        xrt_managed_drop(made);
         result.host = XR_OS_IO_CANCELLED;
         return result;
     }
-    XR_CHECK(xrt_host_nullable_publish(&places, metadata.present) == XRT_MANAGED_OK,
-        "metadata publication keeps the preflighted nullable home");
+    *empty = made;
     return result;
 }

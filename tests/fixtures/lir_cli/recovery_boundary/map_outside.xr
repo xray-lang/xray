@@ -1,0 +1,7 @@
+fn lookup(key: string) {
+    const values = {"key": "ready"}
+    print(values[key])
+}
+
+lookup("key")
+lookup("missing")

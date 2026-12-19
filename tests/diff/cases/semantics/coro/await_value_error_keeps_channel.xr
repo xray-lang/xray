@@ -1,17 +1,15 @@
 // anchor: coro-await-value-error-channel
 // An error keeps its channel across a coroutine boundary (task 248): a child's
 // `throw <enum>` is a value error there and must still be a value error at the
-// `await`, so the same `catch (e)` that would have caught it in one frame
-// catches it across two. Both backends used to get this wrong, differently:
-// the VM wrapped the value in a PanicInfo ("Value thrown as exception",
-// uncaught), and AOT dropped it entirely -- no output, exit 0.
+// `await`, so the same `catch (e: E)` that would have caught it in one frame
+// catches it across two.
 enum E { Boom }
 
-fn failing() -> i64 {
+fn failing() throws(E) -> i64 {
     throw E.Boom
 }
 
-fn direct() -> i64 {
+fn direct() throws(E) -> i64 {
     return failing()
 }
 
@@ -21,14 +19,14 @@ fn caught_here() {
         var t = go failing()
         print(await t)
         print("unreachable: await returned")
-    } catch (e) {
+    } catch (e: E) {
         print("caught at await: " + e.toString())
     }
 }
 
 // No catch here: it propagates by value to a caller that does have one,
 // exactly as a same-frame throw would.
-fn hop() -> i64 {
+fn hop() throws(E) -> i64 {
     var t = go failing()
     return await t
 }
@@ -46,7 +44,7 @@ fn sum_two() -> i64 {
 
 try {
     print(direct())
-} catch (e) {
+} catch (e: E) {
     print("caught direct: " + e.toString())
 }
 
@@ -54,7 +52,7 @@ caught_here()
 
 try {
     print(hop())
-} catch (e) {
+} catch (e: E) {
     print("caught propagated: " + e.toString())
 }
 

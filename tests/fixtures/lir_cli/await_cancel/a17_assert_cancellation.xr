@@ -14,6 +14,5 @@ fn main() {
     task.cancel()
     try { const value = try! await task; print("unreachable") }
     catch (e: Failure) { print("caught-error") }
-    catch panic { print("caught-panic") }
 }
 main()

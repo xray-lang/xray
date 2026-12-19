@@ -11,7 +11,7 @@ fn expectPathError<T: JSON.Decodable>(root: JSON.Value, path: JSON.Path, expecte
     try {
         const ignored = requireValue<T>(root, path)
     } catch (error: JSON.PathError) {
-        assertEqual(error, expected)
+        assert(error == expected)
         caught = true
         print(label)
     }

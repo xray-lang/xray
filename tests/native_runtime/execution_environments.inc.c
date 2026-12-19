@@ -19,7 +19,7 @@ typedef struct EnvironmentCall {
     EnvironmentCode *code;
     XrtModuleState *state;
     XrtFunction escaped[2];
-    unsigned after, invalid;
+    unsigned after;
 } EnvironmentCall;
 static int64_t environment_captured(uintptr_t context) {
     int64_t value = 0; memcpy(&value,(const void *)context,sizeof(value)); return value + 1;
@@ -57,33 +57,42 @@ static int64_t environment_invoke(XrtFunction value) {
 }
 static void environment_root(void *context) {
     EnvironmentCall *call = context;
-    XrtManagedRoot *root = xrt_native_managed_root(1); XrtManagedFrame *frame = NULL;
-    managed_require(xrt_managed_frame_enter(root,3,&frame));
+    XrtManagedRoot *root = test_root();
+    if (!root) return;
+    XrtManagedFrame *frame = NULL;
+    if (!managed_ok(xrt_managed_frame_enter(root,3,&frame))) return;
     int64_t seed = 41;
     XrtNativeEnvironmentInput input = {.image=call->state ? NULL : &call->code->image,.state=call->state,
         .code=call->state ? (XrtManagedLease){0} : environment_code_lease(call->code),
         .entry=&call->code->captured,.captures=&seed,
-        .type=call->invalid ? 2u : 3u};
+        .type=3u};
     size_t state_code_references = call->code->references;
-    XrtFunction first = xrt_native_environment_create(frame,0,&input,1);
+    XrtFunction first = xrt_native_environment_create(&input,1);
+    CHECK(first.owner);
+    slot_keep(frame,0,first.owner);
     if (call->state) CHECK(call->code->references == state_code_references);
     CHECK(environment_invoke(first) == 42);
     input.type=4; input.entry=&call->code->empty; input.captures=NULL;
-    XrtFunction empty = xrt_native_environment_create(frame,1,&input,1);
+    XrtFunction empty = xrt_native_environment_create(&input,1);
+    CHECK(empty.owner);
+    slot_keep(frame,1,empty.owner);
     CHECK(environment_invoke(empty) == 17 && environment_invoke(first) == 42);
-    XrtBillingOwner *billing = NULL; managed_require(xrt_native_values_prepare(call->owner,&billing));
+    XrtBillingOwner *billing = NULL; if (!managed_ok(xrt_native_values_prepare(call->owner,&billing))) return;
     XrtBillingStats before = xrt_billing_owner_stats(billing);
     size_t code_references = call->code->references;
     seed=19; input.type=3; input.entry=&call->code->captured; input.captures=&seed;
-    XrtFunction next = xrt_native_environment_create(frame,2,&input,1);
+    XrtFunction next = xrt_native_environment_create(&input,1);
+    CHECK(next.owner);
+    slot_keep(frame,2,next.owner);
     XrtBillingStats after = xrt_billing_owner_stats(billing);
     CHECK(environment_invoke(next) == 20 && environment_invoke(first) == 42 &&
         after.blocks == before.blocks+1 && call->code->references == code_references);
-    managed_require(xrt_managed_slot_take(frame,0,&call->escaped[0].owner));
+    if (!managed_ok(xrt_managed_slot_take(frame,0,&call->escaped[0].owner))) return;
     call->escaped[0].entry=first.entry; call->escaped[0].environment=first.environment;
-    managed_require(xrt_managed_slot_take(frame,1,&call->escaped[1].owner));
+    if (!managed_ok(xrt_managed_slot_take(frame,1,&call->escaped[1].owner))) return;
     call->escaped[1].entry=empty.entry; call->escaped[1].environment=empty.environment;
-    managed_require(xrt_managed_frame_leave(root,frame)); ++call->after;
+    if (!managed_ok(xrt_managed_frame_leave(root,frame))) return;
+    ++call->after;
 }
 static void environment_escaped_drop(EnvironmentCall *call, unsigned *retired) {
     environment_code_drop(call->code);
@@ -101,7 +110,7 @@ static void environment_submit_swapped(void *context) {
     XrtFunction swapped = call->escaped[1];
     swapped.entry = call->escaped[0].entry;
     const XrtTaskArgument argument = {.kind=XRT_TASK_ARGUMENT_FUNCTION, .as.function=&swapped};
-    (void)xrt_native_task_spawn_arguments(environment_unexpected_worker, &argument, 1, 1, NULL, 0);
+    if (!xrt_native_task_spawn_arguments_status(environment_unexpected_worker, &argument, 1, 1, NULL, 0)) return;
     ++call->after;
 }
 
@@ -110,7 +119,7 @@ static void environment_submit_swapped(void *context) {
 static void environment_forward_plain(void *context) {
     EnvironmentCall *call = context;
     const XrtTaskArgument argument = {.kind=XRT_TASK_ARGUMENT_FORWARDED_FUNCTION, .as.function=&call->escaped[1]};
-    (void)xrt_native_task_spawn_arguments(environment_unexpected_worker, &argument, 1, 1, NULL, 0);
+    if (!xrt_native_task_spawn_arguments_status(environment_unexpected_worker, &argument, 1, 1, NULL, 0)) return;
     ++call->after;
 }
 
@@ -122,53 +131,45 @@ static void managed_environments(void) {
         if (stateful) {
             XrtModuleSpec module={0};
             XrtModuleLayoutSpec spec={.values=&code->image,.modules=&module,.module_count=1,.payload_alignment=1};
-            managed_require(xrt_billing_owner_new(NULL,SIZE_MAX,&state_billing));
-            managed_require(xrt_module_layout_new(state_billing,&spec,environment_code_lease(code),&layout));
-            managed_require(xrt_module_state_new(layout,state_billing,&state)); xrt_module_layout_drop(&layout);
+            if (!managed_ok(xrt_billing_owner_new(NULL,SIZE_MAX,&state_billing))) return;
+            if (!managed_ok(xrt_module_layout_new(state_billing,&spec,environment_code_lease(code),&layout))) return;
+            if (!managed_ok(xrt_module_state_new(layout,state_billing,&state))) return;
+            xrt_module_layout_drop(&layout);
         }
         XrtValueRoot owner={0}; XrtExecutionFailure failure={0};
         EnvironmentCall call={.owner=&owner,.code=code,.state=state};
         CHECK(xrt_run_embedded_owned(map,&failure,environment_root,&call,&owner) == XRT_EXECUTION_COMPLETED && call.after == 1);
         CHECK(xrt_value_root_empty(&owner) && !xrt_value_root_active());
-        CHECK(xrt_run_embedded_owned(map, &failure, environment_forward_plain, &call, &owner) == XRT_EXECUTION_FAILURE);
-        CHECK(call.after == 1 && failure.kind == XRT_FAILURE_VALUE &&
-            failure.detail.value.status == XR_XIR_VALUE_BAD_ARGUMENT && failure.detail.value.source_id == 1);
-        xrt_execution_failure_drop(&failure);
-        CHECK(xrt_run_embedded_owned(map, &failure, environment_submit_swapped, &call, &owner) == XRT_EXECUTION_FAILURE);
-        CHECK(call.after == 1 && failure.kind == XRT_FAILURE_VALUE &&
-            failure.detail.value.status == XR_XIR_VALUE_BAD_ARGUMENT && failure.detail.value.source_id == 1);
-        xrt_execution_failure_drop(&failure);
+        VM_FATAL(xrt_run_embedded_owned(map, &failure, environment_forward_plain, &call, &owner),
+            VALUE_AT(1,"environment-execution.xr"));
+        VM_FATAL(xrt_run_embedded_owned(map, &failure, environment_submit_swapped, &call, &owner),
+            VALUE_AT(1,"environment-execution.xr"));
         CHECK(xrt_value_root_empty(&owner) && !xrt_value_root_active());
         xrt_module_state_drop(&state); xrt_billing_owner_drop(state_billing);
         environment_escaped_drop(&call,&retired);
     }
-    unsigned retired=0; EnvironmentCode *code=environment_code_new(&retired);
-    XrtValueRoot owner={0}; XrtExecutionFailure failure={0};
-    EnvironmentCall invalid={.owner=&owner,.code=code,.invalid=1};
-    CHECK(xrt_run_embedded_owned(map,&failure,environment_root,&invalid,&owner) == XRT_EXECUTION_FAILURE &&
-        !invalid.after && failure.kind == XRT_FAILURE_VALUE && xrt_value_root_empty(&owner));
-    environment_code_drop(code); CHECK(retired == 1);
 #if defined(XR_NATIVE_VALUE_ALLOCATIONS)
+    unsigned retired=0; EnvironmentCode *code=NULL;
+    XrtValueRoot owner={0}; XrtExecutionFailure failure={0};
     size_t allowance=0;
     for (; allowance<128; ++allowance) {
+        BudgetTrial trial = BUDGET_TRIAL(allowance, "environment-execution.xr");
+        if (trial == TRIAL_DONE) break;
+        if (trial == TRIAL_SKIP) continue;
         retired=0; code=environment_code_new(&retired);
         owner=(XrtValueRoot){0}; XrtBillingOwner *billing=NULL;
-        managed_require(xrt_native_values_prepare(&owner,&billing)); CHECK(xrt_billing_owner_retain(billing));
+        if (!managed_ok(xrt_native_values_prepare(&owner,&billing))) return;
+        CHECK(xrt_billing_owner_retain(billing));
         xrt_billing_owner_fail_after(billing,allowance);
         EnvironmentCall call={.owner=&owner,.code=code};
         XrtExecutionStatus status=xrt_run_embedded_owned(map,&failure,environment_root,&call,&owner);
         CHECK(xrt_value_root_empty(&owner));
-        if (status == XRT_EXECUTION_COMPLETED) {
-            CHECK(call.after == 1); environment_escaped_drop(&call,&retired);
-        } else {
-            CHECK(status == XRT_EXECUTION_FAILURE && !call.after && !call.escaped[0].owner && !call.escaped[1].owner &&
-                failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
-            environment_code_drop(code); CHECK(retired == 1);
-        }
+        CHECK(status == XRT_EXECUTION_COMPLETED && call.after == 1);
+        environment_escaped_drop(&call,&retired);
         CHECK(xrt_billing_owner_stats(billing).blocks == 1); xrt_billing_owner_drop(billing);
-        if (status == XRT_EXECUTION_COMPLETED) break;
+        exit(0);
     }
-    CHECK(allowance && allowance<128);
+    CHECK(vm_death_name || (allowance && allowance<128));
     printf("execution Env allocation rollback sites: %zu\n",allowance);
 #endif
     xrt_locations_release(map);
@@ -181,62 +182,93 @@ typedef struct CellCall {
     XrtModuleState *state;
     XrtManagedHeader *escaped[2];
     unsigned after;
-    bool invalid;
 } CellCall;
 static void cell_factory_root(void *context) {
     CellCall *call = context;
-    XrtManagedRoot *root = xrt_native_managed_root(1); XrtManagedFrame *frame = NULL;
-    managed_require(xrt_managed_frame_enter(root,8,&frame));
+    XrtManagedRoot *root = test_root();
+    if (!root) return;
+    XrtManagedFrame *frame = NULL;
+    if (!managed_ok(xrt_managed_frame_enter(root,8,&frame))) return;
     XrtNativeCellInput input = {.image=call->state ? NULL : &call->code->image,.state=call->state,
         .code=call->state ? (XrtManagedLease){0} : environment_code_lease(call->code),
-        .type=call->invalid ? 1u : 3u,.initial.i64=41};
+        .type=3u,.initial.i64=41};
     size_t references = call->code->references;
-    xrt_native_cell_create(frame,0,&input,1);
+    XrtManagedHeader *made = xrt_native_cell_create(&input,1);
+    CHECK(made);
+    slot_keep(frame,0,made);
     CHECK(call->code->references == references+(call->state ? 0u : 1u));
     references=call->code->references;
-    XrtManagedHeader *integer = NULL; managed_require(xrt_managed_slot_borrow(frame,0,&integer));
+    XrtManagedHeader *integer = NULL; if (!managed_ok(xrt_managed_slot_borrow(frame,0,&integer))) return;
     CHECK(xrt_native_cell_i64_read(integer,1) == 41); xrt_native_cell_i64_write(integer,42,1);
-    XrtBillingOwner *billing = NULL; managed_require(xrt_native_values_prepare(call->owner,&billing));
+    XrtBillingOwner *billing = NULL; if (!managed_ok(xrt_native_values_prepare(call->owner,&billing))) return;
     XrtBillingStats before = xrt_billing_owner_stats(billing);
-    xrt_native_cell_create(frame,7,&input,1);
+    made = xrt_native_cell_create(&input,1);
+    CHECK(made);
+    slot_keep(frame,7,made);
     CHECK(xrt_billing_owner_stats(billing).blocks == before.blocks+1 && call->code->references == references);
-    managed_require(xrt_managed_slot_drop(frame,7));
-    xrt_native_map_create(frame,1,&(XrtMapInput){0},1);
-    XrtManagedHeader *empty = NULL; managed_require(xrt_managed_slot_borrow(frame,1,&empty));
-    input.type=4; input.initial.map=empty; xrt_native_cell_create(frame,3,&input,1);
-    XrtManagedHeader *cell = NULL; managed_require(xrt_managed_slot_borrow(frame,3,&cell));
-    xrt_native_cell_map_read_copy(frame,4,cell,1);
-    xrt_native_string_create(frame,2,"key",3,1);
-    XrtManagedHeader *key = NULL; managed_require(xrt_managed_slot_borrow(frame,2,&key));
+    if (!managed_ok(xrt_managed_slot_drop(frame,7))) return;
+    made = xrt_native_map_create(&(XrtMapInput){0},1);
+    CHECK(made);
+    slot_keep(frame,1,made);
+    XrtManagedHeader *empty = NULL; if (!managed_ok(xrt_managed_slot_borrow(frame,1,&empty))) return;
+    input.type=4; input.initial.map=empty;
+    made = xrt_native_cell_create(&input,1);
+    CHECK(made);
+    slot_keep(frame,3,made);
+    XrtManagedHeader *cell = NULL; if (!managed_ok(xrt_managed_slot_borrow(frame,3,&cell))) return;
+    made = xrt_native_cell_map_read_copy(cell,1);
+    CHECK(made);
+    slot_keep(frame,4,made);
+    if (!slot_text(frame, 2, "key",3)) return;
+    XrtManagedHeader *key = NULL; if (!managed_ok(xrt_managed_slot_borrow(frame,2,&key))) return;
     XrtMapUpdate update = {XRT_MAP_UPDATE_SET,(const XrtStringBacking *)key,42}; bool removed = true;
-    xrt_native_cell_map_update(cell,frame,5,&update,&removed,1); CHECK(!removed);
+    xrt_native_cell_map_update(cell,&update,&removed,1);
+    CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
+    CHECK(!removed);
     XrtExternalOwner binding = xrt_native_cell_map_binding(cell,1);
     const XrtManagedHeader *current = NULL;
-    managed_require(xrt_place_borrow((XrtPlace){.external=&binding,.nulls=XRT_PLACE_NONNULL},&current));
+    if (!managed_ok(xrt_place_borrow((XrtPlace){.external=&binding,.nulls=XRT_PLACE_NONNULL},&current))) return;
     CHECK(binding.cell_domain == cell && !binding.busy && xrt_native_map_index(current,(const XrtStringBacking *)key,1) == 42);
-    xrt_native_cell_map_write(cell,empty,1); xrt_native_cell_map_update(cell,frame,5,&update,&removed,1);
-    xrt_native_cell_map_read_copy(frame,6,cell,1);
-    XrtManagedHeader *snapshot = NULL; managed_require(xrt_managed_slot_borrow(frame,4,&snapshot));
+    xrt_native_cell_map_write(cell,empty,1);
+    CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
+    removed = true;
+    xrt_native_cell_map_update(cell,&update,&removed,1);
+    CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
+    CHECK(!removed);
+    made = xrt_native_cell_map_read_copy(cell,1);
+    CHECK(made);
+    slot_keep(frame,6,made);
+    XrtManagedHeader *snapshot = NULL; if (!managed_ok(xrt_managed_slot_borrow(frame,4,&snapshot))) return;
     CHECK(!((const XrtMapBacking *)snapshot)->length && xrt_native_cell_i64_read(integer,1) == 42);
-    managed_require(xrt_managed_slot_take(frame,0,&call->escaped[0]));
-    managed_require(xrt_managed_slot_take(frame,3,&call->escaped[1]));
-    managed_require(xrt_managed_frame_leave(root,frame)); ++call->after;
+    if (!managed_ok(xrt_managed_slot_take(frame,0,&call->escaped[0]))) return;
+    if (!managed_ok(xrt_managed_slot_take(frame,3,&call->escaped[1]))) return;
+    if (!managed_ok(xrt_managed_frame_leave(root,frame))) return;
+    ++call->after;
 }
 static void cell_receiver_root(void *context) {
     CellCall *call = context;
-    XrtManagedRoot *root = xrt_native_managed_root(1); XrtManagedFrame *frame = NULL;
-    managed_require(xrt_managed_frame_enter(root,4,&frame));
+    XrtManagedRoot *root = test_root();
+    if (!root) return;
+    XrtManagedFrame *frame = NULL;
+    if (!managed_ok(xrt_managed_frame_enter(root,4,&frame))) return;
     CHECK(xrt_native_cell_i64_read(call->escaped[0],1) == 42);
     xrt_native_cell_i64_write(call->escaped[0],43,1);
-    xrt_native_cell_map_read_copy(frame,0,call->escaped[1],1);
+    XrtManagedHeader *made = xrt_native_cell_map_read_copy(call->escaped[1],1);
+    CHECK(made);
+    slot_keep(frame,0,made);
     XrtMapUpdate update = {.operation=XRT_MAP_UPDATE_CLEAR}; bool removed = true;
-    xrt_native_cell_map_update(call->escaped[1],frame,1,&update,&removed,1); CHECK(!removed);
-    XrtManagedHeader *snapshot = NULL; managed_require(xrt_managed_slot_borrow(frame,0,&snapshot));
+    xrt_native_cell_map_update(call->escaped[1],&update,&removed,1);
+    CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
+    CHECK(!removed);
+    XrtManagedHeader *snapshot = NULL; if (!managed_ok(xrt_managed_slot_borrow(frame,0,&snapshot))) return;
     CHECK(((const XrtMapBacking *)snapshot)->length == 1);
-    xrt_native_cell_map_read_copy(frame,2,call->escaped[1],1);
-    XrtManagedHeader *current = NULL; managed_require(xrt_managed_slot_borrow(frame,2,&current));
+    made = xrt_native_cell_map_read_copy(call->escaped[1],1);
+    CHECK(made);
+    slot_keep(frame,2,made);
+    XrtManagedHeader *current = NULL; if (!managed_ok(xrt_managed_slot_borrow(frame,2,&current))) return;
     CHECK(!((const XrtMapBacking *)current)->length);
-    managed_require(xrt_managed_frame_leave(root,frame)); ++call->after;
+    if (!managed_ok(xrt_managed_frame_leave(root,frame))) return;
+    ++call->after;
 }
 static EnvironmentCode *cell_code_new(unsigned *retired) {
     static const size_t owned = 0;
@@ -257,9 +289,10 @@ static void managed_cells(void) {
         if (stateful) {
             XrtModuleSpec module = {0};
             XrtModuleLayoutSpec spec = {.values=&code->image,.modules=&module,.module_count=1,.payload_alignment=1};
-            managed_require(xrt_billing_owner_new(NULL,SIZE_MAX,&billing));
-            managed_require(xrt_module_layout_new(billing,&spec,environment_code_lease(code),&layout));
-            managed_require(xrt_module_state_new(layout,billing,&state)); xrt_module_layout_drop(&layout);
+            if (!managed_ok(xrt_billing_owner_new(NULL,SIZE_MAX,&billing))) return;
+            if (!managed_ok(xrt_module_layout_new(billing,&spec,environment_code_lease(code),&layout))) return;
+            if (!managed_ok(xrt_module_state_new(layout,billing,&state))) return;
+            xrt_module_layout_drop(&layout);
         }
         XrtValueRoot owner = {0}; XrtExecutionFailure failure = {0};
         CellCall call = {.owner=&owner,.code=code,.state=state};
@@ -269,37 +302,33 @@ static void managed_cells(void) {
         CHECK(xrt_run_embedded_owned(map,&failure,cell_receiver_root,&call,&owner) == XRT_EXECUTION_COMPLETED && call.after == 2);
         CHECK(xrt_value_root_empty(&owner)); xrt_managed_drop(call.escaped[0]); xrt_managed_drop(call.escaped[1]);
     }
-    unsigned retired = 0; EnvironmentCode *code = cell_code_new(&retired);
-    XrtValueRoot owner = {0}; XrtExecutionFailure failure = {0};
-    CellCall invalid = {.owner=&owner,.code=code,.invalid=true};
-    CHECK(xrt_run_embedded_owned(map,&failure,cell_factory_root,&invalid,&owner) == XRT_EXECUTION_FAILURE &&
-        !invalid.after && !invalid.escaped[0] && !invalid.escaped[1] && failure.kind == XRT_FAILURE_VALUE && xrt_value_root_empty(&owner));
-    environment_code_drop(code); CHECK(retired == 1);
 #if defined(XR_NATIVE_VALUE_ALLOCATIONS)
+    unsigned retired = 0; EnvironmentCode *code = NULL;
+    XrtValueRoot owner = {0}; XrtExecutionFailure failure = {0};
     size_t allowance = 0;
     for (size_t point=1;point<=2;++point) {
         retired=0; code=cell_code_new(&retired); code->fail_retain_at=point;
         owner=(XrtValueRoot){0}; CellCall call={.owner=&owner,.code=code};
-        CHECK(xrt_run_embedded_owned(map,&failure,cell_factory_root,&call,&owner) == XRT_EXECUTION_FAILURE &&
-            !call.after && !call.escaped[0] && !call.escaped[1] && xrt_value_root_empty(&owner));
-        CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_REFCOUNT_LIMIT &&
-            code->references == 1 && code->retain_calls == point);
+        VM_FATAL(xrt_run_embedded_owned(map,&failure,cell_factory_root,&call,&owner),
+            VALUE_AT(5,"cell-execution.xr"));
         environment_code_drop(code); CHECK(retired == 1);
     }
     for (;allowance<128;++allowance) {
+        BudgetTrial trial = BUDGET_TRIAL(allowance, "cell-execution.xr");
+        if (trial == TRIAL_DONE) break;
+        if (trial == TRIAL_SKIP) continue;
         retired=0; code=cell_code_new(&retired); owner=(XrtValueRoot){0}; XrtBillingOwner *billing=NULL;
-        managed_require(xrt_native_values_prepare(&owner,&billing)); CHECK(xrt_billing_owner_retain(billing));
+        if (!managed_ok(xrt_native_values_prepare(&owner,&billing))) return;
+        CHECK(xrt_billing_owner_retain(billing));
         xrt_billing_owner_fail_after(billing,allowance); CellCall call={.owner=&owner,.code=code};
         XrtExecutionStatus status=xrt_run_embedded_owned(map,&failure,cell_factory_root,&call,&owner);
         CHECK(xrt_value_root_empty(&owner)); environment_code_drop(code); CHECK(retired == 1);
-        if (status == XRT_EXECUTION_COMPLETED) {
-            CHECK(call.after == 1); xrt_managed_drop(call.escaped[0]); xrt_managed_drop(call.escaped[1]);
-        } else CHECK(status == XRT_EXECUTION_FAILURE && !call.after && !call.escaped[0] && !call.escaped[1] &&
-            failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
+        CHECK(status == XRT_EXECUTION_COMPLETED && call.after == 1);
+        xrt_managed_drop(call.escaped[0]); xrt_managed_drop(call.escaped[1]);
         CHECK(xrt_billing_owner_stats(billing).blocks == 1); xrt_billing_owner_drop(billing);
-        if (status == XRT_EXECUTION_COMPLETED) break;
+        exit(0);
     }
-    CHECK(allowance && allowance<128);
+    CHECK(vm_death_name || (allowance && allowance<128));
     printf("execution Cell allocation rollback sites: %zu\n",allowance);
 #endif
     xrt_locations_release(map);

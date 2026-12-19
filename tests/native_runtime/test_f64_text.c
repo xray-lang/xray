@@ -7,6 +7,7 @@
  * test_f64_text.c - Independent decimal witnesses through native and RBC owners
  */
 #include "lir/xlir_builder.h"
+#include "slot_support.h"
 #include "lir/xlir_verify.h"
 #include "base/xchecks.h"
 #include "vm/register/xrbc_lir.h"
@@ -42,8 +43,8 @@ static void text_equal(const XrtManagedHeader *value, const char *expected) {
 static void retire_text(XrtManagedHeader **owner) {
     XrtManagedHeader *value=*owner; *owner=NULL; xrt_managed_drop(value);
 }
-static void text_require(XrtManagedStatus status) {
-    if(status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,0);
+static void require_text(XrtManagedStatus status) {
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, 0);
 }
 typedef struct NativeText {
     unsigned index;
@@ -54,14 +55,16 @@ typedef struct NativeText {
 static void native_text(void *data) {
     NativeText *context=data;
     XrtManagedRoot *root=xrt_native_managed_root(0); XrtManagedFrame *frame=NULL;
-    text_require(xrt_managed_frame_enter(root,1,&frame));
+    CHECK(root);
+    require_text(xrt_managed_frame_enter(root,1,&frame));
     const XrtBackingTypes *types=NULL;
-    text_require(xrt_native_values_backings(&context->strings,&types));
-    text_require(xrt_string_backing_f64_create(frame,0,types,witnesses[context->index].bits));
-    XrtManagedHeader *value=NULL; text_require(xrt_managed_slot_borrow(frame,0,&value));
+    require_text(xrt_native_values_backings(&context->strings,&types));
+    require_text(SLOT_INTO(frame, 0, xrt_string_backing_f64_create(types,witnesses[context->index].bits, &slot_out)));
+    XrtManagedHeader *value=NULL;
+    require_text(xrt_managed_slot_borrow(frame,0,&value));
     text_equal(value,witnesses[context->index].text);
-    if(context->take) text_require(xrt_managed_slot_take(frame,0,&context->escaped));
-    text_require(xrt_managed_frame_leave(root,frame));
+    if (context->take) require_text(xrt_managed_slot_take(frame,0,&context->escaped));
+    require_text(xrt_managed_frame_leave(root,frame));
 }
 static XrLirModule *text_module(XrLirType parameter, XrLirType result, unsigned arity,
     XrLirFunction *function,XrLirStatus *rejected) {

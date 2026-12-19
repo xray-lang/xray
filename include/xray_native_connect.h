@@ -16,22 +16,22 @@ struct XrtStringBacking;
 typedef struct XrtConnectWait {
     struct XrtConnectRequest *request;
     XrtTaskHandle ready;
-    XrtManagedFrame *frame;
-    size_t slot;
     XrtManagedHeader *payload;
 } XrtConnectWait;
 
 typedef struct XrtNativeConnectCall {
     const XrtValueImage *image;
     uint32_t type;
-    XrtManagedFrame *frame;
-    size_t slot;
     const struct XrtStringBacking *address;
     int64_t port, deadline;
 } XrtNativeConnectCall;
 
-XRAY_API XrtManagedStatus xrt_native_net_connect_begin(XrtConnectWait *, const XrtNativeConnectCall *, uint32_t source);
-XRAY_API XrtManagedStatus xrt_native_net_connect_finish(XrtConnectWait *);
+/* The connection fills the empty output when begin completes immediately or
+ * when finish completes a pending wait. A pending wait owns the connection
+ * until finish or drop. */
+XRAY_API XrtManagedStatus xrt_native_net_connect_begin(XrtConnectWait *, const XrtNativeConnectCall *,
+    XrtManagedHeader **empty, uint32_t source);
+XRAY_API XrtManagedStatus xrt_native_net_connect_finish(XrtConnectWait *, XrtManagedHeader **empty);
 XRAY_API void xrt_native_connect_drop(XrtConnectWait *);
 XRAY_API void xrt_native_net_conn_close(const XrtValueImage *, uint32_t type,
     XrtManagedHeader *, uint32_t source);
@@ -43,8 +43,8 @@ XRAY_API int64_t xrt_native_net_conn_last_code(const XrtValueImage *, uint32_t t
     const XrtManagedHeader *, uint32_t source);
 XRAY_API int64_t xrt_native_net_udp_peer_port(const XrtValueImage *, uint32_t type,
     const XrtManagedHeader *, uint32_t source);
-XRAY_API void xrt_native_net_udp_peer_host(const XrtValueImage *, uint32_t type,
-    const XrtManagedHeader *, XrtManagedFrame *, size_t slot, uint32_t source);
+XRAY_API XrtManagedHeader *xrt_native_net_udp_peer_host(const XrtValueImage *, uint32_t type,
+    const XrtManagedHeader *, uint32_t source);
 XRAY_API int64_t xrt_native_net_conn_last_errno(const XrtValueImage *, uint32_t type,
     const XrtManagedHeader *, uint32_t source);
 XRAY_API bool xrt_native_net_conn_is_tls(const XrtValueImage *, uint32_t type,
@@ -53,7 +53,6 @@ XRAY_API bool xrt_native_net_conn_set_deadline(const XrtValueImage *, uint32_t t
     XrtManagedHeader *, int64_t deadline, int64_t direction, uint32_t source);
 
 struct XrtNativeTcpReadRequest;
-struct XrtNativeFileResult;
 typedef struct XrtNativeTcpReadWait {
     struct XrtNativeTcpReadRequest *request;
     XrtTaskHandle ready;
@@ -79,12 +78,12 @@ XRAY_API void xrt_net_read_into_drop(XrtNetReadInto *);
 XRAY_API XrtManagedStatus xrt_native_net_tcp_read_into_begin(XrtNativeTcpReadWait *, XrtNetReadInto *,
     const XrtNativeTcpReadCall *, uint32_t source);
 XRAY_API int64_t xrt_native_net_tcp_read_into_finish(XrtNativeTcpReadWait *, XrtNetReadInto *,
-    XrtPlace, size_t temporary, uint32_t source);
+    XrtPlace, uint32_t source);
 
 XRAY_API XrtManagedStatus xrt_native_net_tcp_read_begin(XrtNativeTcpReadWait *, const XrtNativeTcpReadCall *, uint32_t source);
 XRAY_API void xrt_native_net_tcp_read_resume(XrtNativeTcpReadWait *, XrtTaskResult);
-XRAY_API void xrt_native_net_tcp_read_finish(XrtNativeTcpReadWait *, const struct XrtNativeFileResult *,
-    size_t temporary_owner_offset, uint32_t source);
+/* The received byte Array, or NULL for None. */
+XRAY_API XrtManagedHeader *xrt_native_net_tcp_read_finish(XrtNativeTcpReadWait *, uint32_t source);
 XRAY_API void xrt_native_net_tcp_read_drop(XrtNativeTcpReadWait *);
 
 struct XrtTcpWrite;
@@ -122,7 +121,7 @@ XRAY_API XrtManagedStatus xrt_native_net_udp_receive_into_begin(XrtNativeUdpRece
     const XrtNativeTcpReadCall *, uint32_t source);
 XRAY_API void xrt_native_net_udp_receive_resume(XrtNativeUdpReceiveWait *, XrtTaskResult);
 XRAY_API int64_t xrt_native_net_udp_receive_into_finish(XrtNativeUdpReceiveWait *, XrtNetReadInto *,
-    XrtPlace, size_t temporary, uint32_t source);
+    XrtPlace, uint32_t source);
 XRAY_API void xrt_native_net_udp_receive_drop(XrtNativeUdpReceiveWait *);
 
 typedef struct XrtNativeUdpSendWait {
@@ -150,13 +149,11 @@ XRAY_API void xrt_native_net_udp_send_drop(XrtNativeUdpSendWait *);
 typedef struct XrtNativeUdpBindCall {
     const XrtValueImage *image;
     uint32_t result_type;
-    XrtManagedFrame *frame;
-    size_t destination, temporary, offset, temporary_owner_offset;
     int64_t port;
     const struct XrtStringBacking *address;
 } XrtNativeUdpBindCall;
 
-XRAY_API void xrt_native_net_udp_bind(const XrtNativeUdpBindCall *, uint32_t source);
+XRAY_API XrtManagedHeader *xrt_native_net_udp_bind(const XrtNativeUdpBindCall *, uint32_t source);
 
 typedef struct XrtNativeUdpMulticastBindCall {
     XrtNativeUdpBindCall bind;
@@ -164,18 +161,17 @@ typedef struct XrtNativeUdpMulticastBindCall {
     bool loopback;
 } XrtNativeUdpMulticastBindCall;
 
-XRAY_API void xrt_native_net_udp_multicast_bind(const XrtNativeUdpMulticastBindCall *, uint32_t source);
+XRAY_API XrtManagedHeader *xrt_native_net_udp_multicast_bind(const XrtNativeUdpMulticastBindCall *, uint32_t source);
 
 typedef struct XrtNativeListenerCall {
     const XrtValueImage *image;
     uint32_t result_type;
-    XrtManagedFrame *frame;
-    size_t destination, temporary, offset, temporary_owner_offset;
     int64_t port, backlog;
     bool force_ipv4;
 } XrtNativeListenerCall;
 
-XRAY_API void xrt_native_net_listen(const XrtNativeListenerCall *, uint32_t source);
+/* The open listener, or NULL when the address is unavailable. */
+XRAY_API XrtManagedHeader *xrt_native_net_listen(const XrtNativeListenerCall *, uint32_t source);
 XRAY_API int64_t xrt_native_net_listener_fd(const XrtValueImage *image, uint32_t type,
     const XrtManagedHeader *owner, uint32_t source);
 XRAY_API int64_t xrt_native_net_listener_port(const XrtValueImage *, uint32_t type,
@@ -198,16 +194,17 @@ typedef struct XrtNativeNetAcceptCall {
     const XrtValueImage *image;
     uint32_t listener_type, result_type;
     XrtManagedHeader *listener;
-    XrtManagedFrame *frame;
-    size_t destination, temporary, offset, temporary_owner_offset;
 } XrtNativeNetAcceptCall;
 
-XRAY_API XrtManagedStatus xrt_native_net_accept_begin(XrtAcceptWait *, const XrtNativeNetAcceptCall *, uint32_t source);
+/* A completed accept fills the empty output with the accepted connection, or
+ * leaves it empty for None. A pending wait owns the result until finish or drop. */
+XRAY_API XrtManagedStatus xrt_native_net_accept_begin(XrtAcceptWait *, const XrtNativeNetAcceptCall *,
+    XrtManagedHeader **empty, uint32_t source);
 /* The pending accept must be owned by the active frame's execution. */
 XRAY_API XrtManagedStatus xrt_native_net_accept_park(const XrtAcceptWait *,
     XrtManagedRoot *, XrtManagedFrame *, XrtManagedFrame **,
     const XrtManagedFrameCapture *, size_t, const XrtTaskFrameCapture *, size_t);
-XRAY_API XrtManagedStatus xrt_native_net_accept_finish(XrtAcceptWait *);
+XRAY_API XrtManagedStatus xrt_native_net_accept_finish(XrtAcceptWait *, XrtManagedHeader **empty);
 XRAY_API void xrt_native_accept_drop(XrtAcceptWait *);
 
 #endif

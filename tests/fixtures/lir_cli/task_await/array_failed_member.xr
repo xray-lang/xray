@@ -4,12 +4,10 @@ fn worker(n: i64) -> i64 {
 
 fn printResults() {
     var handles: Array<Task<i64, Never>> = []
-    for (i in 0..2) {
-        handles.push(go worker(1 - i))
-    }
-    for (task in handles) {
-        print(await task)
-    }
+    handles.push(go worker(1))
+    print(await handles[0])
+    handles.push(go worker(0))
+    print(await handles[1])
 }
 
 printResults()

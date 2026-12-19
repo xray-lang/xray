@@ -57,12 +57,12 @@ XRAY_API int32_t xrt_f64_compare(uint64_t left, uint64_t right) {
 XRAY_API uint64_t xrt_i64_to_f64(int64_t value) {
     return native_float_bits((double)value);
 }
-XRAY_API int64_t xrt_f64_to_i64(uint64_t bits, uint32_t source_id) {
+XRAY_API int64_t xrt_f64_to_i64(XrtExec *exec, uint64_t bits, uint32_t source_id) {
     double value = native_float_value(bits);
-    /* Both endpoints are exactly representable. The conjunction also rejects
-     * every NaN before an out-of-range C conversion can become undefined. */
+    /* The exact endpoints and conjunction reject NaN and both infinities
+     * before an out-of-range C conversion could become undefined. */
     if (!(value >= -9223372036854775808.0 && value < 9223372036854775808.0))
-        xrt_arithmetic_panic(422, source_id);
+        xrt_fatal_typed(exec, 422, source_id);
     return (int64_t)value;
 }
 

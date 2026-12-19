@@ -74,6 +74,6 @@
 | 接缝 | 当前事实及需冻结的边界 |
 |---|---|
 | 数值范围与类别 | 继续核对其它 typed 数值目标的范围及 int／float 类别的转换。动态解析沿用已明确的七种类别。 |
-| 精确业务失败 | 明确 parse／typed mismatch／require／set 的 error enum 与签名，既有 Optional 失配规则保持；真正资源失败、取消和 panic 独立。不从旧 wrapper 的 PanicInfo 运输推定目标错误 API。 |
+| 精确业务失败 | 明确 parse／typed mismatch／require／set 的 error enum 与签名，既有 Optional 失配规则保持；真正资源失败、取消和 panic 独立。 |
 
 递归类型不等于循环对象合法；按现有容器／JSON mutation 与 stringify 的实际环规则核对。旧 stringify 有环与深度拒绝逻辑，不得无界递归、默默输出 null 或以“用了 RC”承诺环回收；不得借此新增通用 GC／owner 框架。

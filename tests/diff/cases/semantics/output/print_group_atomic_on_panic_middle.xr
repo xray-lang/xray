@@ -1,0 +1,23 @@
+// anchor: print-group-atomic-formatter-panic-middle
+// death: E0420
+final class Explodes implements Stringable {
+    label: string
+
+    init(label) {
+        this.label = label
+    }
+
+    toString() -> string {
+        var zero = 0
+        var ignored = 1 / zero
+        return this.label
+    }
+}
+
+fn main() {
+    print("-- middle operand --")
+    print("head", Explodes("x"), "tail")
+    print("unreachable")
+}
+
+main()

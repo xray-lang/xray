@@ -1,0 +1,18 @@
+fn worker(n: i64) {
+    var values = Set([n,n + 1])
+    defer { print("cleanup", n) }
+    Task.yieldNow()
+    print(values.contains(n + 1))
+    Task.yieldNow()
+    values.add(n + 2)
+    print(42 / n)
+    print(values.contains(n + 2))
+}
+fn run(n: i64) {
+    {
+        const child = go worker(n)
+        await child
+    }
+}
+run(0)
+run(2)

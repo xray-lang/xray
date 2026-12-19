@@ -38,23 +38,23 @@ fn test_struct_interface() {
 
     // === Direct usage ===
     var c = Circle{radius: 5.0}
-    assert(c.name() == "Circle")
-    assert(c.area() > 78.0)
+    expect(c.name() == "Circle")
+    expect(c.area() > 78.0)
 
     var s = Square{side: 10.0}
-    assert(s.name() == "Square")
-    assert(s.area() == 100.0)
+    expect(s.name() == "Square")
+    expect(s.area() == 100.0)
 
     // === Polymorphic dispatch via interface parameter ===
 
     var desc_c = describe(c)
-    assert(desc_c == "Circle: area=78.53975")
+    expect(desc_c == "Circle: area=78.53975")
 
     var desc_s = describe(s)
-    assert(desc_s == "Square: area=100.0")
+    expect(desc_s == "Square: area=100.0")
 
     // === Value semantics preserved with interface ===
     var c2 = c
     c2.radius = 1.0
-    assert(c.radius == 5.0)
+    expect(c.radius == 5.0)
 }

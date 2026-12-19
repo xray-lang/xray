@@ -25,18 +25,18 @@ struct DepthA {
 @test
 fn test_null_equality() {
     var x = null
-    assertEqual(x == null, true)
-    assertEqual(null == null, true)
-    assertEqual(x != null, false)
+    expectEqual(x == null, true)
+    expectEqual(null == null, true)
+    expectEqual(x != null, false)
 }
 
 @test
 fn test_null_in_condition() {
     var x = null
     if (x == null) {
-        assertEqual(true, true)
+        expectEqual(true, true)
     } else {
-        assertEqual(true, false)  // 不应该执行
+        expectEqual(true, false)  // 不应该执行
     }
 }
 
@@ -45,19 +45,19 @@ fn test_null_in_condition() {
 @test
 fn test_empty_array_operations() {
     var arr: Array<i64> = []
-    assertEqual(len(arr), 0)
+    expectEqual(len(arr), 0)
 
     // 对空数组的 map/filter
     var mapped = arr.map((x) => x * 2)
-    assertEqual(len(mapped), 0)
+    expectEqual(len(mapped), 0)
 }
 
 @test
 fn test_empty_string() {
     var s = ""
-    assertEqual(len(s), 0)
-    assertEqual(s == "", true)
-    assertEqual(s.contains(""), true)
+    expectEqual(len(s), 0)
+    expectEqual(s == "", true)
+    expectEqual(s.contains(""), true)
 }
 
 // ===== 单元素集合 =====
@@ -65,10 +65,10 @@ fn test_empty_string() {
 @test
 fn test_single_element_array() {
     var arr = [42]
-    assertEqual(len(arr), 1)
-    assertEqual(arr[0], 42)
+    expectEqual(len(arr), 1)
+    expectEqual(arr[0], 42)
     var doubled = arr.map((x) => x * 2)
-    assertEqual(doubled[0], 84)
+    expectEqual(doubled[0], 84)
 }
 
 // ===== 递归边界 =====
@@ -80,9 +80,9 @@ fn test_recursion_base_case() {
         return n * factorial(n - 1)
     }
 
-    assertEqual(factorial(0), 1)
-    assertEqual(factorial(1), 1)
-    assertEqual(factorial(5), 120)
+    expectEqual(factorial(0), 1)
+    expectEqual(factorial(1), 1)
+    expectEqual(factorial(5), 120)
 }
 
 // ===== 循环边界 =====
@@ -93,7 +93,7 @@ fn test_zero_iteration_loop() {
     for (i in 0..0) {
         count = count + 1
     }
-    assertEqual(count, 0)
+    expectEqual(count, 0)
 }
 
 @test
@@ -102,16 +102,16 @@ fn test_single_iteration_loop() {
     for (i in 0..1) {
         count = count + 1
     }
-    assertEqual(count, 1)
+    expectEqual(count, 1)
 }
 
 // ===== 数值边界 =====
 
 @test
 fn test_negative_numbers() {
-    assertEqual(-1 + 1, 0)
-    assertEqual(-5 * -2, 10)
-    assertEqual(-10 / 2, -5)
+    expectEqual(-1 + 1, 0)
+    expectEqual(-5 * -2, 10)
+    expectEqual(-10 / 2, -5)
 }
 
 @test
@@ -119,9 +119,9 @@ fn test_zero_division_float() {
     var inf = 1.0 / 0.0
     var neg_inf = -1.0 / 0.0
     var nan = 0.0 / 0.0
-    assertEqual(inf > 1.0, true)
-    assertEqual(neg_inf < -1.0, true)
-    assertEqual(nan.isNaN(), true)
+    expectEqual(inf > 1.0, true)
+    expectEqual(neg_inf < -1.0, true)
+    expectEqual(nan.isNaN(), true)
 }
 
 // ===== 字符串边界 =====
@@ -129,15 +129,15 @@ fn test_zero_division_float() {
 @test
 fn test_string_edge_cases() {
     var s = "a"
-    assertEqual(len(s), 1)
-    assertEqual(s.runes().nth(0), 'a')
-    assertEqual(text.upper(s), "A")
+    expectEqual(len(s), 1)
+    expectEqual(s.runes().nth(0), 'a')
+    expectEqual(text.upper(s), "A")
 }
 
 @test
 fn test_unicode_string() {
     var s = "你好"
-    assertEqual(len(s) > 0, true)
+    expectEqual(len(s) > 0, true)
 }
 
 // ===== 嵌套结构边界 =====
@@ -153,7 +153,7 @@ fn test_deep_nesting() {
             }
         }
     }
-    assertEqual(data.a.b.c.value, 42)
+    expectEqual(data.a.b.c.value, 42)
 }
 
 // ===== 闭包边界 =====
@@ -162,9 +162,9 @@ fn test_deep_nesting() {
 fn test_closure_capture() {
     var x = 10
     var f = () => x
-    assertEqual(f(), 10)
+    expectEqual(f(), 10)
 
     // 修改外部变量后闭包应该看到新值
     x = 20
-    assertEqual(f(), 20)
+    expectEqual(f(), 20)
 }

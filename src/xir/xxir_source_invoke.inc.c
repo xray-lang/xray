@@ -29,24 +29,23 @@ static bool source_error_edge(SourceContext *ctx, SourceValue value) {
     if (!edge || !handler || handler->count >= UINT32_MAX/2)
         return source_fail(ctx,NULL,XR_XIR_BUDGET,"error continuation budget exhausted");
     bool leaving = body->frontier != handler->frontier;
-    uint32_t anchor=body->blocks[body->current_block.identity].panic_scope;
-    for(SourceTaskScope *scope=ctx->task_scope;scope;scope=scope->parent)
-        if(scope->function==ctx->function && scope->frontier>handler->frontier &&
-            scope->frontier<=body->frontier)anchor=scope->block+1;
-    if(leaving&&anchor) {
-        if(!source_recipe_append(ctx,(XrXirInstruction){XR_XIR_JUMP,XR_XIR_UNIT,{0},
-            {body->block_count},0,{0}},NULL)||!begin_block(ctx))return false;
-        body->blocks[body->current_block.identity].panic_scope=anchor;
+    bool crosses_scope = false;
+    for (SourceTaskScope *scope=ctx->task_scope; scope; scope=scope->parent) {
+        if (!source_request_poll(ctx,NULL)) return false;
+        if (scope->function==ctx->function && scope->frontier>handler->frontier &&
+            scope->frontier<=body->frontier) {
+            crosses_scope=true;
+            break;
+        }
     }
     uint32_t producer=body->count;
     if(!source_recipe_append(ctx,(XrXirInstruction){leaving ? XR_XIR_CLEANUP_ERROR : XR_XIR_JUMP,
         XR_XIR_UNIT,{leaving ? value.id : 0},{0},leaving ? handler->frontier : 0,{0}},NULL))return false;
     uint32_t source=value.id;
-    if(leaving&&anchor) {
+    if (crosses_scope) {
         body->recipes[producer].instruction.targets[0]=body->block_count;
         uint32_t frontier=body->frontier;body->frontier=handler->frontier;
         bool ok=begin_block(ctx);body->frontier=frontier;if(!ok)return false;
-        body->blocks[body->current_block.identity].panic_scope=anchor;
         if(!source_recipe_append(ctx,(XrXirInstruction){XR_XIR_INVOKE_ERROR,
             XR_XIR_ERROR,{0},{0},producer,{0}},&value))return false;
         if(!source_recipe_append(ctx,(XrXirInstruction){XR_XIR_JUMP,XR_XIR_UNIT,{0},{0},0,{0}},NULL))return false;

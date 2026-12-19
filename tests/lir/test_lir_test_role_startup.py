@@ -99,8 +99,18 @@ def main():
                  b"17\n", b"initializer failure")
 
     testing = args.source_root / "demos/07-advanced/testing.xr"
-    assert run_entry(args, root, testing, "frozen-assert-throws",
+    assert run_entry(args, root, testing, "frozen-expect-throws",
                      "--test", "test_exceptions") == (0, b"", b""), root
+    failing = root / "selected-expectation.xr"
+    failing.write_bytes(b'''var state: i64 = 41
+@test
+fn selected() {
+    expectEqual(state, 42, "wrong state")
+    print(99)
+}
+''')
+    assert run_entry(args, root, failing, "selected-expectation", "--test", "selected") == (
+        1, b"", b'[Uncaught Error] TestFailure.Failed("wrong state", 4, 5)\n'), root
 
     ordinary = invoke(root, "ordinary-vm", [args.vm_driver, source, "--stdlib", args.source_root / "stdlib"])
     assert ordinary == (0, b"41\n", b""), (ordinary, root)
@@ -145,15 +155,15 @@ def main():
     assert run_entry(args, root, actions, "file-pass", "--test-session", "passing_action",
                      session=True) == (0, b"17\n20\n22\n27\nseed!.\n", b""), root
     assert_panic(run_entry(args, root, actions, "file-panic", "--test-session", "failing_action",
-                           "--optimize", session=True), actions, b"17\n20\n22\n27\nseed!?\n",
+                           "--optimize", session=True), actions, b"17\n20\n22\n",
                  b"selected inner panic")
     assert_panic(run_entry(args, root, initializer_failure, "file-sticky", "--test-session", "blocked_test",
                            session=True, run_options=("--retry-first",)),
                  initializer_failure, b"17\n", b"initializer failure")
     pending = fixtures / "test-role-session-close.xr"
-    assert_panic(run_entry(args, root, pending, "file-close", "--test-session", "selected_close",
-                           session=True, run_options=("--defer-close",)),
-                 pending, b"17\n42\n43\n", b"session close panic")
+    assert run_entry(args, root, pending, "file-close", "--test-session", "selected_close",
+                     session=True, run_options=("--defer-close",)) == (
+                         1, b"17\n42\n43\n", b"[Uncaught Error] CloseError.Denied(42)\n"), root
     controlled = fixtures / "test-role-session-control.xr"
     (root / "test-action-empty").mkdir()
     assert run_entry(args, root, controlled, "file-allow", "--test-session", "selected_control",

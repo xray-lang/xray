@@ -495,6 +495,7 @@ static bool lir_signature_copy(XrLirModule *m, const XrLirFunctionSpec *spec,
     f->name_length = spec->name_length;
     f->task_name_offset = spec->task_name_offset;
     f->task_name_length = spec->task_name_length;
+    f->task_error_literal = spec->task_error_literal;
     f->parameter_count = spec->parameter_count;
     f->result = spec->result;
     f->error = spec->error;
@@ -506,6 +507,11 @@ static bool lir_signature_copy(XrLirModule *m, const XrLirFunctionSpec *spec,
     f->package_pinned = spec->package_pinned;
     f->package_blocks = spec->package_blocks;
     f->generator = spec->generator;
+    f->may_error = spec->error != 0;
+    f->may_suspend = spec->may_suspend;
+    f->sync_cancel = spec->sync_cancel;
+    f->may_cancel = f->may_suspend || f->sync_cancel;
+    f->suspend_conditional = spec->suspend_conditional;
     if (spec->consumed_parameter_count) {
         f->consumed_parameters = lir_copy(m, spec->consumed_parameters, spec->consumed_parameter_count,
             sizeof(*f->consumed_parameters));
@@ -814,8 +820,12 @@ static XrLirStatus lir_emit(XrLirModule *m, XrLirBlock handle, const XrLirInstru
     XrLirFunctionData *f = lir_block_function(m, handle);
     if (!f || !input)
         return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
-    if (input->op == XR_LIR_CELL_NEW && handle.id != f->entry && input->type != XR_LIR_I64_CELL && input->type != XR_LIR_ARRAY_CELL &&
-        input->type != XR_LIR_STRING_CELL && !xr_lir_map_local_cell(m, input->type) && input->type != XR_LIR_SET_I64_CELL)
+    /* A Class Cell may follow the status checks in the activation
+     * prefix. The completed CFG proves that prefix in lir_array_cells. */
+    if (input->op == XR_LIR_CELL_NEW && handle.id != f->entry && !xr_lir_class_ref_payload(m, input->type) &&
+        input->type != XR_LIR_I64_CELL && input->type != XR_LIR_ARRAY_CELL &&
+        input->type != XR_LIR_STRING_CELL && !xr_lir_map_local_cell(m, input->type) && input->type != XR_LIR_SET_I64_CELL &&
+        !xr_lir_cell_value_type(m, input->type, NULL))
         return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
     XrLirBlockData *block = &f->blocks[handle.id - 1];
     XrLirInstructionData instruction = {0};
@@ -1087,8 +1097,9 @@ XR_FUNC XrLirStatus xr_lir_function_view(const XrLirModule *m, XrLirFunction han
                                 f->callable_parameters, f->callable_parameter_count, f->scope_count, f->error,
                                 f->initializer_module, f->cleanup_owner,
                                 f->consumed_parameters, f->consumed_parameter_count, f->task_name_offset,
-                                f->task_name_length, f->package_main_only, f->package_pinned, f->package_blocks,
-                                f->generator};
+                                f->task_name_length, f->task_error_literal, f->package_main_only, f->package_pinned, f->package_blocks,
+                                f->generator, f->may_error, f->may_cancel, f->may_suspend,
+                                f->sync_cancel, f->suspend_conditional};
     return XR_LIR_OK;
 }
 XR_FUNC XrLirStatus xr_lir_startup_entry(const XrLirModule *m, XrLirFunction *out, uint32_t *module_count) {

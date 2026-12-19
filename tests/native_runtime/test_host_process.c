@@ -8,6 +8,7 @@
  */
 #include "runtime/native/xnative_array_backing.h"
 #include "runtime/native/xnative_execution.h"
+#include "slot_support.h"
 #include "runtime/native/xnative_host_nullable.h"
 #include "runtime/native/xnative_host_process.h"
 #include "runtime/native/xnative_task.h"
@@ -23,7 +24,7 @@
 #include <string.h>
 #include <wchar.h>
 #include <windows.h>
-
+#include "../vm/vm_death.h"
 #define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "process %d: %s\n", __LINE__, #expr); exit(1); } } while (0)
 #define PROCESS_TEXT(value) {(value), sizeof(value) - 1}
 
@@ -91,8 +92,8 @@ static void await_transfer(XrtPipeWait *wait) {
 }
 
 static void pipe_write(XrtManagedFrame *frame, const XrtBackingTypes *types, int64_t token) {
-    CHECK(xrt_array_backing_u8_create(frame, 1, types, input_bytes,
-        sizeof(input_bytes), sizeof(input_bytes)) == XRT_MANAGED_OK);
+    CHECK(SLOT_INTO(frame, 1, xrt_array_backing_u8_create(types, input_bytes,
+        sizeof(input_bytes), sizeof(input_bytes), &slot_out)) == XRT_MANAGED_OK);
     XrtManagedHeader *bytes = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 1, &bytes) == XRT_MANAGED_OK);
     XrtPipeWait wait = {0};
@@ -104,20 +105,20 @@ static void pipe_write(XrtManagedFrame *frame, const XrtBackingTypes *types, int
 }
 
 static void pipe_read(XrtManagedFrame *frame, int64_t token, void *output, size_t expected) {
-    const XrtNativeFileResult result = {frame, 0, 1, 0};
+    (void)frame;
     size_t actual = 0;
     do {
         XrtPipeWait wait = {0};
         CHECK(xrt_native_pipe_read_begin(&wait, token, 31, 1) == XRT_MANAGED_OK);
         await_transfer(&wait);
-        xrt_native_pipe_read_finish(&wait, &result, offsets[1], 1);
-        XrtManagedHeader *owner = NULL;
-        CHECK(xrt_managed_slot_borrow(frame, 0, &owner) == XRT_MANAGED_OK && owner);
+        XrtManagedHeader *owner = xrt_native_pipe_read_finish(&wait, 1);
+        CHECK(owner);
         const XrtArrayBacking *bytes = (const XrtArrayBacking *)owner;
         CHECK(bytes->length <= expected - actual);
         if (bytes->length) memcpy((uint8_t *)output + actual, bytes->elements, bytes->length);
         else CHECK(!expected);
         actual += bytes->length;
+        xrt_managed_drop(owner);
     } while (actual < expected);
 }
 
@@ -175,7 +176,7 @@ static int64_t spawn_argv_frame(const ProcessProbe *probe, int64_t stdin_token, 
     const XrtBackingTypes *types = NULL;
     CHECK(xrt_managed_frame_enter(root, SLOTS, &frame) == XRT_MANAGED_OK);
     CHECK(xrt_native_values_backings(xrt_value_root_current(1), &types) == XRT_MANAGED_OK);
-    xrt_native_string_create(frame, PROGRAM, probe->executable.text, probe->executable.length, 1);
+    slot_keep(frame, PROGRAM, xrt_native_string_create(probe->executable.text, probe->executable.length, 1));
     wchar_t windows[4096];
     char cwd[4096];
     UINT length = GetWindowsDirectoryW(windows, sizeof(windows) / sizeof(*windows));
@@ -183,25 +184,32 @@ static int64_t spawn_argv_frame(const ProcessProbe *probe, int64_t stdin_token, 
     const int cwd_length = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, windows, (int)length,
         cwd, sizeof(cwd), NULL, NULL);
     CHECK(cwd_length > 0);
-    xrt_native_string_create(frame, CWD, cwd, (size_t)cwd_length, 1);
+    slot_keep(frame, CWD, xrt_native_string_create(cwd, (size_t)cwd_length, 1));
     static const XrOsProcessText strings[] = {
         PROCESS_TEXT("--owned-child"), PROCESS_TEXT("space and \"quote\"\\"), PROCESS_TEXT(""),
         PROCESS_TEXT("XRAY_OWNED_PROCESS_ARGV_VALUE"), PROCESS_TEXT("with spaces = value")
     };
     for (size_t i = 0; i < sizeof(strings) / sizeof(*strings); ++i)
-        xrt_native_string_create(frame, FIRST + i, strings[i].text, strings[i].length, 1);
+        slot_keep(frame, FIRST + i, xrt_native_string_create(strings[i].text, strings[i].length, 1));
     XrtStringBacking *argv[] = {(XrtStringBacking *)borrow_argument(frame, FIRST),
         (XrtStringBacking *)borrow_argument(frame, SECOND), (XrtStringBacking *)borrow_argument(frame, THIRD)};
     XrtStringBacking *keys[] = {(XrtStringBacking *)borrow_argument(frame, KEY)};
     XrtStringBacking *values[] = {(XrtStringBacking *)borrow_argument(frame, VALUE)};
-    CHECK(xrt_array_backing_string_create(frame, ARGV, types, argv, 3, 3) == XRT_MANAGED_OK);
-    CHECK(xrt_array_backing_string_create(frame, ENV_KEYS, types, keys, 1, 1) == XRT_MANAGED_OK);
-    CHECK(xrt_array_backing_string_create(frame, ENV_VALUES, types, values, 1, 1) == XRT_MANAGED_OK);
+    CHECK(SLOT_INTO(frame, ARGV, xrt_array_backing_string_create(types, argv, 3, 3, &slot_out)) == XRT_MANAGED_OK);
+    CHECK(SLOT_INTO(frame, ENV_KEYS, xrt_array_backing_string_create(types, keys, 1, 1, &slot_out)) == XRT_MANAGED_OK);
+    CHECK(SLOT_INTO(frame, ENV_VALUES, xrt_array_backing_string_create(types, values, 1, 1, &slot_out)) == XRT_MANAGED_OK);
     XrtNativeProcessArguments input = {.program=borrow_argument(frame, PROGRAM), .arguments=borrow_argument(frame, ARGV),
         .cwd=borrow_argument(frame, CWD), .environment_keys=borrow_argument(frame, ENV_KEYS),
         .environment_values=borrow_argument(frame, ENV_VALUES),
         .tokens={stdin_token,output[0],stderr_token},.redirected={true,true,true}};
     XrtNativeProcessArguments mismatch = input;
+    for (int i = 0; i < 2; ++i) {
+        mismatch = input;
+        if (i) mismatch.environment_keys = NULL;
+        else mismatch.environment_values = NULL;
+        VM_FATAL(xrt_native_process_spawn(&mismatch, 1), VM_VALUE_FAILURE(1, "process.xr:1:1-1:1"));
+    }
+    mismatch = input;
     mismatch.environment_values = input.arguments;
     CHECK(xrt_native_process_spawn(&mismatch, 1) == 0);
     CHECK(xrt_native_process_spawn(&input, 1) == 0);
@@ -246,7 +254,7 @@ static void system_shell(void *context) {
     XrtManagedRoot *root = xrt_native_managed_root(1);
     const XrtBackingTypes *types = NULL;
     XrtManagedFrame *frame = open_frame(root, &types);
-    xrt_native_string_create(frame, 1, command, sizeof(command) - 1, 1);
+    slot_keep(frame, 1, xrt_native_string_create(command, sizeof(command) - 1, 1));
     XrtManagedHeader *text = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 1, &text) == XRT_MANAGED_OK);
     const int64_t token = xrt_native_exec_shell_spawn(text, output[1], error[1], 1);
@@ -286,7 +294,7 @@ static void held_child(void *context) {
     const XrtBackingTypes *types = NULL;
     XrtManagedFrame *frame = open_frame(root, &types);
     if (cancelled_at) {
-        CHECK(child.status == XR_OS_IO_CANCELLED && !child.token && !child.cancelled.kind);
+        CHECK(child.status == XR_OS_IO_CANCELLED && !child.token);
         pipe_read(frame, output[0], NULL, 0);
     } else {
         CHECK(child.status == XR_OS_IO_OK && child.token > 0);
@@ -345,10 +353,18 @@ static XrtTaskStep cancel_spawn(void *context, uint32_t worker, const int64_t *a
     XrtScheduler *scheduler = xrt_execution_tasks();
     XrtTaskHandle running = xrt_task_current(scheduler);
     CHECK(running && xrt_sched_cancel(scheduler, running, 1) == XRT_MANAGED_OK);
-    const XrtHostProcessRequest request = {.launch={.program=probe->executable}};
-    const XrtHostProcessStart failed = xrt_host_process_spawn(&request, 1);
-    CHECK(failed.status == XR_OS_IO_CANCELLED && !failed.token && failed.cancelled.kind == XRT_TASK_CANCELLED);
-    return (XrtTaskStep){.result=failed.cancelled};
+    const XrOsProcessText args_child[] = {PROCESS_TEXT("--owned-cancel-probe")};
+    const XrtHostProcessRequest request = {.launch={.program=probe->executable,
+        .arguments=args_child,.argument_count=1}};
+    const XrtHostProcessStart child = xrt_host_process_spawn(&request, 1);
+    CHECK(child.status == XR_OS_IO_OK && child.token > 0);
+    await_exit(child.token, 19);
+    int64_t code = 0;
+    CHECK(xrt_native_process_try_wait(child.token, &code, 1) && code == 19);
+    close_process(child.token);
+    CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
+    CHECK(xrt_native_task_checkpoint_status(1) == XRT_STATUS_CANCEL);
+    return (XrtTaskStep){0};
 }
 
 static void task_cancellation(void *context) {
@@ -376,9 +392,11 @@ static void run_case(const char *name, XrtSynchronousRoot run, ProcessProbe *pro
 }
 
 int main(int argc, char **argv) {
+    if (argc > 1 && !strcmp(argv[1], "--owned-cancel-probe")) return 19;
     if (argc > 1 && !strcmp(argv[1], "--owned-child")) return child_argv_stdio(argc, argv);
     if (argc > 1 && !strcmp(argv[1], "--owned-hold")) { child_hold(); return 99; }
-    CHECK(argc == 1);
+    bool death = vm_death_child(argc, argv);
+    CHECK(death || argc == 1);
     wchar_t wide_executable[4096];
     char executable[4096];
     DWORD wide_length = GetModuleFileNameW(NULL, wide_executable, sizeof(wide_executable) / sizeof(*wide_executable));
@@ -392,6 +410,7 @@ int main(int argc, char **argv) {
     locations = owned;
     ProcessProbe probe = {.executable={executable,(size_t)length}};
     run_case("argv and stdio", argv_stdio, &probe, NULL);
+    if (death) return 2;
     run_case("system shell", system_shell, &probe, NULL);
     run_case("allocation failures", allocation_failures, &probe, NULL);
     run_case("scheduler cancellation", task_cancellation, &probe, NULL);

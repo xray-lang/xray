@@ -36,14 +36,14 @@
       "fences": [
         "coro-task-handle"
       ],
-      "markdown": "poll() returns `TaskResult<T, E>?`; null means unfinished. awaitResult() reports one of Success(T), Error(E), Panic(PanicInfo), Cancelled. Payload type notation does not define field names. T, E and the entire owned PanicInfo graph must be copyable and Sendable. Repeated observation preserves the task terminal outcome and returns independent logical snapshots. Cancellation is checked only at suspension points and cannot be caught by the cancelled task; a waiter that uses await or an aggregate function is cancelled as well, while awaitResult() and poll() report the Cancelled value without propagating it."
+      "markdown": "poll() returns `TaskResult<T, E>?`; null means unfinished. awaitResult() reports one of Success(T), Error(E), Cancelled. Payload type notation does not define field names. T and E must be copyable and Sendable. Repeated observation preserves the task terminal outcome and returns independent logical snapshots. Cancellation is checked only at suspension points and cannot be caught by the cancelled task; a waiter that uses await or an aggregate function is cancelled as well, while awaitResult() and poll() report the Cancelled value without propagating it."
     },
     {
       "heading": "scope — structured concurrency",
       "fences": [
         "coro-scope"
       ],
-      "markdown": "Default scope cancels siblings on child failure; isolated scope lets them continue. Both drain all members before exit, give panic priority on its independent channel, and never put panic in TaskFailures<E>. Let B be escaping body business errors and E direct-child declared errors. Default scope exposes B | E; isolated exposes B | TaskFailures<E>, with no child aggregate channel when E=Never. Errors that remain at scope exit propagate by default and must be covered by an enclosing catch or function signature. Abrupt body exit cancels and drains both forms, retaining owned pending control transfers and valid body lifetimes. Isolated body errors propagate directly before child business aggregates. Parent cancellation already entered at a legal checkpoint remains uncatchable. These target semantics still need compiler/runtime qualification; see spec 10.7."
+      "markdown": "Default scope cancels siblings on child failure; isolated scope lets them continue. Both drain members before normal exit. A panic terminates the process immediately. Let B be escaping body business errors and E direct-child declared errors. Default scope exposes B | E; isolated exposes B | TaskFailures<E>, with no child aggregate channel when E=Never. Errors that remain at scope exit propagate by default and must be covered by an enclosing catch or function signature. Abrupt body exit cancels and drains both forms, retaining owned pending control transfers and valid body lifetimes. Isolated body errors propagate directly before child business aggregates. Parent cancellation already entered at a legal checkpoint remains uncatchable. These target semantics still need compiler/runtime qualification; see spec 10.7."
     },
     {
       "heading": "select — multiplex channels",

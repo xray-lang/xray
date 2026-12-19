@@ -1,0 +1,9 @@
+fn exercise(index: i64) {
+    var values: Array<bool> = []
+    values.push(true)
+    values[index] = false
+    values.push(true)
+    print(values[0], values[1])
+}
+
+exercise(0)

@@ -15,7 +15,7 @@ fn verify() {
     time.sleep(25)
     assert(!pipe.closeRead(), "the guarded read must still own its endpoint")
     task.cancel()
-    assert(task.awaitResult().ordinal == 3)
+    assert(task.awaitResult().ordinal == 2)
     assert(pipe.read(1) == null, "cleanup must close the reader before task completion")
     assert(pipe.write(Array<u8>([17])) == -1, "cleanup must also close the writer")
     print("guarded Pipe read cancelled and cleaned up")

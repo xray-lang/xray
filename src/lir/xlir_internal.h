@@ -14,6 +14,7 @@
 #ifndef XLIR_INTERNAL_H
 #define XLIR_INTERNAL_H
 #include "xlir_builder.h"
+#include "../shared/xnative_host_leaf.h"
 #include "xlir_state.h"
 #include "xlir_array.h"
 #include "xlir_types.h"
@@ -75,6 +76,21 @@ static inline bool xr_lir_function_exit(XrLirOp op) {
     return op == XR_LIR_RET || op == XR_LIR_RETURN_ERROR;
 }
 
+/* The release that retires an owner of this type on a failure landing, or
+ * XR_LIR_OP_INVALID when no single release does. Lowering and inlining build
+ * landings from the same set. */
+static inline XrLirOp xr_lir_internal_failure_release(const XrLirModule *m, XrLirType type) {
+    if (type == XR_LIR_STRING) return XR_LIR_STRING_DROP;
+    if (type == XR_LIR_SET_I64) return XR_LIR_SET_DROP;
+    if (xr_lir_map_element(type)) return XR_LIR_MAP_DROP;
+    if (xr_lir_channel_endpoint(type) || xr_lir_iterator_handle(type) || xr_lir_channel_pair(m, type) ||
+        xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type))
+        return XR_LIR_VALUE_DROP;
+    /* A constructed value retires through its value image like any drop. */
+    if (type >= XR_LIR_TYPE_COUNT && xr_lir_block_owner_type(m, type)) return XR_LIR_VALUE_DROP;
+    return XR_LIR_OP_INVALID;
+}
+
 /* sink_first aliases the aligned tail of the one may_repeat allocation and
  * exists only for functions with physical cleanup candidates. */
 typedef struct XrLirBlockConstructionFacts {
@@ -103,6 +119,7 @@ typedef struct XrLirFunctionData {
     XrLirFunctionKind kind;
     XrLirExternKind extern_kind;
     bool defined, package_main_only, package_pinned, package_blocks;
+    bool may_error, may_cancel, may_suspend, sync_cancel, suspend_conditional;
     XrLirType generator;
     uint32_t entry;
     XrLirBlockData *blocks;
@@ -115,6 +132,7 @@ typedef struct XrLirFunctionData {
     uint32_t block_multiplicity_count;
     /* Span of the source worker name within the owned symbol. */
     uint32_t task_name_offset, task_name_length;
+    uint32_t task_error_literal; /* Nonzero for a worker with an owned error payload. */
 } XrLirFunctionData;
 typedef struct XrLirLiteralData {
     uint8_t *bytes;
@@ -137,6 +155,7 @@ typedef struct XrLirTypeData {
     uint32_t *record_names, record_name_capacity;
     uint32_t inline_array_operations[XR_LIR_ARRAY_OP_PUSH + 1];
     bool inline_display;
+    bool error_sendable; /* Checked proved Sendable for every variant. */
     bool class_payload_only; /* A row with fields admitted only in class payloads. */
     bool local_channel; /* An owned path reaches a channel with local-only endpoints. */
     bool callback_arm; /* At least one variant stores a persistent closure. */
@@ -178,8 +197,36 @@ struct XrLirModule {
     XrLirSliceFacts *slice_facts;
 };
 
+/* These body operations report failure to the task group and immediately
+ * transfer to its join. No endpoint result exists on the abrupt path. */
+static inline bool xr_lir_scope_channel_point(const XrLirInstructionView *v) {
+    return v->op == XR_LIR_CHANNEL_SEND || (v->op == XR_LIR_STATE_READ && xr_lir_channel_endpoint(v->type));
+}
+
+/* The task group block B of FUNCTION runs inside, or 0. A verified
+ * frontier's registering branch identifies its private capability; the
+ * normal cleanup successor shares the role, but has already consumed it. */
+static inline uint32_t xr_lir_internal_block_group(const XrLirModule *m, uint32_t function, uint32_t b) {
+    const XrLirFunctionData *f = &m->functions[function - 1];
+    const XrLirBlockData *block = &f->blocks[b];
+    if (!block->cleanup || !block->cleanup->frontier) return 0;
+    const XrLirInstructionView *first = &block->instructions[0].view;
+    if (first->op == XR_LIR_CALL && first->callee == block->cleanup->frontier) return 0;
+    if (first->op == XR_LIR_SCOPE_OPEN_STATUS || first->op == XR_LIR_SCOPE_DRAIN_SLEEP ||
+        first->op == XR_LIR_SCOPE_DRAIN_SUBMIT || first->op == XR_LIR_SCOPE_DRAIN_PENDING ||
+        first->op == XR_LIR_SCOPE_CAPTURE_DRAINED || first->op == XR_LIR_SCOPE_FINISH_OK) return 0;
+    const XrLirFunctionData *helper = &m->functions[block->cleanup->frontier - 1];
+    if (helper->cleanup_owner != function || !helper->cleanup_registration) return 0;
+    const XrLirBlockData *origin = &f->blocks[helper->cleanup_registration - 1];
+    const XrLirInstructionView *branch = &origin->instructions[origin->instruction_count - 1].view;
+    if (branch->op != XR_LIR_BR) return 0;
+    const XrLirInstructionView *begin = &f->blocks[branch->edges[0].target - 1].instructions[0].view;
+    return begin->op == XR_LIR_SCOPE_BEGIN ? begin->result : 0;
+}
+
 /* Only the source Lower or a verified rebuild supplies this static role and
  * the actual SSA captures from its registration point. */
+XR_FUNC bool xr_lir_internal_pipe_closer(const XrLirFunctionData *);
 XR_FUNC XrLirStatus xr_lir_internal_cleanup_block(XrLirModule *, XrLirBlock, uint32_t frontier,
     uint32_t registration, const XrLirValue *captures, uint32_t count);
 
@@ -220,6 +267,7 @@ XR_FUNC bool xr_lir_internal_slice_type(const XrLirModule *, XrLirType);
 XR_FUNC bool xr_lir_fieldless_error(const XrLirModule *, XrLirType, uint32_t *variants);
 XR_FUNC XrLirStatus xr_lir_internal_task_result_type(XrLirModule *, XrLirType error,
     const XrLirRecordField *, uint32_t field_count, const XrLirSumVariant *, XrLirType *);
+XR_FUNC bool xr_lir_internal_task_result(const XrLirModule *, XrLirType);
 XR_FUNC XrLirType xr_lir_internal_task_result_error(const XrLirModule *, XrLirType);
 XR_FUNC XrLirType xr_lir_internal_task_error_projection(const XrLirModule *, const XrLirFunctionData *, uint32_t);
 XR_FUNC bool xr_lir_prelude_timeout(const XrLirModule *, XrLirType);
@@ -233,7 +281,7 @@ static inline bool xr_lir_internal_suspend_point(XrLirOp op) {
         op == XR_LIR_NET_ACCEPT || op == XR_LIR_NET_TLS_HANDSHAKE || op == XR_LIR_NET_TLS_READ_OWNED ||
         op == XR_LIR_NET_TCP_READ_OWNED || op == XR_LIR_NET_STREAM_READ_OWNED || op == XR_LIR_NET_WRITE || op == XR_LIR_NET_UDP_SEND ||
         op == XR_LIR_NET_READ_INTO ||
-        op == XR_LIR_HOST_PIPE_READ || op == XR_LIR_HOST_PIPE_WRITE || op == XR_LIR_CHECKED_PIPE_READ ||
+        op == XR_LIR_HOST_PIPE_READ || op == XR_LIR_HOST_PIPE_WRITE ||
         op == XR_LIR_CHECKED_PROCESS_WAIT ||
         op == XR_LIR_HOST_ONCE_ACQUIRE || op == XR_LIR_GENERATOR_YIELD || xr_lir_channel_wait_guard(op) || op == XR_LIR_CHANNEL_SEND ||
         op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHECKED_STRING_RECV ||
@@ -272,10 +320,10 @@ static inline uint32_t xr_lir_internal_task_owner_slot(const XrLirFunctionData *
     return track->op == XR_LIR_TASK_TRACK && track->operand_count == 1 && track->operands &&
         track->operands[0] == id && track->bits < XR_LIR_TASK_OWNER_MAX ? (uint32_t)track->bits + 1 : 0;
 }
-/* Late String bindings use selected-path retirement. Entry bindings retain
- * their original frame lifetime. */
+/* Late String bindings and cancellable entry bindings use selected-path
+ * retirement. An entry binding without recovery has frame lifetime. */
 static inline bool xr_lir_late_string_cell(const XrLirFunctionData *f, const XrLirValueData *value) {
-    return value->type == XR_LIR_STRING_CELL && value->block && value->block != f->entry;
+    return value->type == XR_LIR_STRING_CELL && value->block && (f->may_cancel || value->block != f->entry);
 }
 /* A task parameter borrows its caller's owner, or the spawn arguments that
  * retain the handle for a worker, for the whole activation. */
@@ -611,6 +659,46 @@ static inline bool xr_lir_invoke_array_ref_element(XrLirType element) {
 static inline bool xr_lir_byte_array_cell(const XrLirValueData *value) {
     return value->type == XR_LIR_ARRAY_CELL && value->array_element == XR_LIR_U8;
 }
+/* Whether a failure of OP reaches its caller as the execution context's
+ * status, so lowering may end its block with a failure edge. The result is
+ * undefined on that edge. */
+/* A blocking channel send or receive with a status form. */
+static inline bool xr_lir_channel_blocking_status(XrLirOp op) {
+    return op == XR_LIR_CHANNEL_SEND || op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR;
+}
+XR_FUNC uint32_t xr_lir_internal_map_role(const XrLirModule *, const XrLirInstructionView *);
+
+/* Cancellation is delivered at suspension or an explicit poll. */
+static inline bool xr_lir_cancel_point(XrLirOp op, uint64_t bits) {
+    /* Only host operations encode a native callable in bits. Masked closes
+     * deliver revocation at their explicit poll after releasing the handle. */
+    switch (op) {
+    case XR_LIR_HOST_PATH_BOOL: case XR_LIR_HOST_PATH_CLASS:
+    case XR_LIR_HOST_OPTIONAL_STRING_QUERY: case XR_LIR_HOST_TEXT_RESULT:
+    case XR_LIR_HOST_DIRECTORY: case XR_LIR_HOST_IDENTITY_QUERY:
+    case XR_LIR_HOST_LOAD_AVERAGE: case XR_LIR_HOST_PROCESS_SIGNAL:
+    case XR_LIR_HOST_ENVIRONMENT_EDIT: case XR_LIR_HOST_ENVIRONMENT_SNAPSHOT:
+    case XR_LIR_HOST_CHDIR: case XR_LIR_HOST_CHMOD: case XR_LIR_HOST_PIPE_OPEN:
+    case XR_LIR_HOST_EXEC_SHELL_SPAWN: case XR_LIR_HOST_PROCESS_TRY_WAIT:
+    case XR_LIR_HOST_PROCESS_SPAWN:
+        return bits <= UINT32_MAX && xr_native_host_may_cancel((uint32_t)bits);
+    case XR_LIR_NET_LISTEN: case XR_LIR_HOST_DIRECTORY_CLEANUP_POLL:
+    case XR_LIR_TASK_CHECK_CANCELLED: return true;
+    default: return xr_lir_internal_suspend_point(op);
+    }
+}
+/* Whether one-based BLOCK only reads the status an INVOKE's error edge
+ * delivers and forwards its formals to the handler on a business error. */
+static inline bool xr_lir_invoke_dispatch(const XrLirFunctionData *f, uint32_t block) {
+    const XrLirBlockData *data = &f->blocks[block - 1];
+    return data->instruction_count == 2 && data->instructions[0].view.op == XR_LIR_FAIL_STATUS &&
+        data->instructions[1].view.op == XR_LIR_FAIL_BR;
+}
+/* The handler an INVOKE's error edge reaches through its dispatch block, if
+ * any. Both are one-based. */
+static inline uint32_t xr_lir_invoke_handler(const XrLirFunctionData *f, uint32_t block) {
+    return xr_lir_invoke_dispatch(f, block) ? f->blocks[block - 1].instructions[1].view.edges[0].target : block;
+}
 static inline bool xr_lir_invoke_landing_cell(const XrLirModule *m, const XrLirValueData *value) {
     return value->type == XR_LIR_MAP_JSON_CELL || xr_lir_local_map_binding_payload(m, value->type) ||
         (value->type == XR_LIR_ARRAY_CELL && (xr_lir_json_scalar_type(m, value->array_element) ||
@@ -708,7 +796,7 @@ static inline bool xr_lir_invoke_record_union(const XrLirModule *m, XrLirType ty
 }
 
 /* Ordinary tagged value with one Array<String> owner and fieldless alternatives. */
-static inline bool xr_lir_invoke_string_array_enum(const XrLirModule *m, XrLirType type) {
+static inline bool xr_lir_invoke_text_enum(const XrLirModule *m, XrLirType type, bool array) {
     const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
     if (!row || row->record.name || row->record.flags || !row->layout.size || !row->layout.managed)
         return false;
@@ -717,7 +805,11 @@ static inline bool xr_lir_invoke_string_array_enum(const XrLirModule *m, XrLirTy
     uint32_t field_count = 0, variant_count = 0;
     return xr_lir_sum_variants(m, type, &fields, &field_count, &variants, &variant_count) &&
         variant_count > 1 && field_count == 1 &&
-        fields[0].type == XR_LIR_ARRAY && fields[0].array_element == XR_LIR_STRING;
+        (array ? fields[0].type == XR_LIR_ARRAY && fields[0].array_element == XR_LIR_STRING :
+            fields[0].type == XR_LIR_STRING);
+}
+static inline bool xr_lir_invoke_string_array_enum(const XrLirModule *m, XrLirType type) {
+    return xr_lir_invoke_text_enum(m, type, true);
 }
 
 /* A callback arm owns one persistent environment. Its enclosing record
@@ -744,7 +836,7 @@ static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType
     if (type == XR_LIR_STRING || type == XR_LIR_ARRAY || type == XR_LIR_ATOMIC_I64 ||
         xr_lir_json_scalar_type(m, type) || xr_lir_map_value_type(m, type) ||
         (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type)) ||
-        xr_lir_invoke_string_array_enum(m, type) ||
+        xr_lir_invoke_string_array_enum(m, type) || xr_lir_internal_task_result(m, type) ||
         (xr_lir_boxed_type(m, type) &&
             (xr_lir_invoke_scalar_union(m, type) || xr_lir_invoke_collection_union(m, type) ||
                 xr_lir_invoke_record_union(m, type)))) return true;
@@ -774,10 +866,11 @@ static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType
         xr_lir_json_scalar_type(m, element) ||
         xr_lir_invoke_nominal_payload_type(m, element);
 }
-/* A String Rune cursor retains immutable text and closes without running a
- * guest producer. Only a direct call's local continuation can move it. */
+/* Direct continuations can also move a local endpoint, immutable
+ * Rune cursor or single-text enum. This does not widen the call ABI. */
 static inline bool xr_lir_invoke_forward_owner_type(const XrLirModule *m, XrLirOp invoke, XrLirType type) {
-    return (invoke == XR_LIR_INVOKE && type == XR_LIR_ITERATOR_RUNE) || xr_lir_invoke_edge_owner_type(m, type);
+    return xr_lir_invoke_edge_owner_type(m, type) || (invoke == XR_LIR_INVOKE &&
+        (type == XR_LIR_ITERATOR_RUNE || xr_lir_channel_endpoint(type) || xr_lir_invoke_text_enum(m, type, false)));
 }
 /* Cold backend collection immediately follows successful verification of this
  * exact unchanged finished module. Public plan_create still revalidates all IR.

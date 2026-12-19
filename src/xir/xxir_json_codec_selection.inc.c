@@ -1122,7 +1122,7 @@ static XrXirStatus json_class_reader_region(const XrXirCompileContext *context, 
         if (blocks[b].join && b < first) first = b;
         const XrXirBlock *block = &body->blocks[b];
         const XrXirInstruction *end = json_class_reader_end(body, b);
-        if (!end || block->first != next || block->panic || block->frontier ||
+        if (!end || block->first != next || block->frontier ||
             (end->op == XR_XIR_INVOKE && !json_class_reader_error_exit(body, b, end))) return XR_XIR_BAD_TYPE;
         next = block->first + block->count;
         status = xr_xir_instruction_flow_visit(body, next - 1, b,
@@ -1233,7 +1233,7 @@ static XrXirStatus json_class_reader_result(const XrXirCompileContext *context,
         if (parameters > region.fields) region.fields = parameters;
     }
     if (region.calls > 1) {
-        if (!region.first_block || terminal->panic || terminal->frontier) return XR_XIR_BAD_TYPE;
+        if (!region.first_block || terminal->frontier) return XR_XIR_BAD_TYPE;
         return json_class_reader_nested(context, proof, construction, type, &region, control);
     }
 
@@ -1447,7 +1447,7 @@ static XrXirStatus json_rest_reader_return(const XrXirCompileContext *context, c
     for (uint32_t b = 0; b < body->block_count; ++b) {
         XrXirStatus status = xir_receive_step(control, &progress);
         if (status != XR_XIR_OK) return status;
-        if (body->blocks[b].panic || body->blocks[b].frontier) return XR_XIR_BAD_TYPE;
+        if (body->blocks[b].frontier) return XR_XIR_BAD_TYPE;
     }
     for (uint32_t i = 0; i < body->instruction_count; ++i) {
         XrXirStatus status = xir_receive_step(control, &progress);

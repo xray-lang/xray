@@ -124,17 +124,13 @@ static void udp_read_loopback(void *context) {
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtBoundClass binding = {0};
     XrtValueImagePlans *plans = socket_binding(&binding);
-    const size_t offsets[] = {offsetof(XrtHostNullableOwner, owner), sizeof(XrtHostNullableOwner),
-        sizeof(XrtHostNullableOwner) + sizeof(void *)};
-    const XrtManagedFrameSpec layout = {.slot_count=3,.payload_size=offsets[2]+sizeof(void *),
-        .payload_alignment=_Alignof(XrtHostNullableOwner),.owned_offsets=offsets};
     XrtManagedFrame *frame = NULL;
-    CHECK(xrt_managed_frame_enter_layout(root, &layout, &frame) == XRT_MANAGED_OK);
-    xrt_native_string_create(frame, 2, probe->literal, strlen(probe->literal), 1);
-    XrtManagedHeader *address = NULL;
-    CHECK(xrt_managed_slot_borrow(frame, 2, &address) == XRT_MANAGED_OK);
-    const XrtHostNullableSlots slots = {frame, 0, 1, 0, offsets[1]};
-    CHECK(xrt_net_udp_bind(&slots, binding, 0, (const XrtStringBacking *)address) == XRT_MANAGED_OK);
+    CHECK(xrt_managed_frame_enter(root, 2, &frame) == XRT_MANAGED_OK);
+    slot_keep(frame, 1, xrt_native_string_create(probe->literal, strlen(probe->literal), 1));
+    XrtManagedHeader *address = NULL, *made = NULL;
+    CHECK(xrt_managed_slot_borrow(frame, 1, &address) == XRT_MANAGED_OK);
+    CHECK(xrt_net_udp_bind(&made, binding, 0, (const XrtStringBacking *)address) == XRT_MANAGED_OK && made);
+    slot_keep(frame, 0, made);
     CHECK(xrt_managed_slot_borrow(frame, 0, &probe->connection) == XRT_MANAGED_OK && probe->connection);
     probe->plan = binding.plan;
     int64_t fd = -1;

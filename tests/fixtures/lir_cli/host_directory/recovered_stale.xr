@@ -1,0 +1,16 @@
+import io
+import path
+
+fn run() {
+    const old = io.directoryProbeOpen(path.Path("one"))
+    assert(old > 0 && io.directoryProbeClose(old))
+    const live = io.directoryProbeOpen(path.Path("one"))
+    assert(live > 0 && live != old)
+    const name = io.directoryProbeNext(live)
+
+    assert(io.directoryProbeNext(live) == null)
+    assert(io.directoryProbeClose(live))
+    print(name!)
+}
+
+run()

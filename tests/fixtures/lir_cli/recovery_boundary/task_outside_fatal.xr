@@ -1,0 +1,13 @@
+fn boom(n: i64) -> i64 {
+    defer { print("task cleanup") }
+    return 100 / n
+}
+
+fn main() {
+    defer { print("main cleanup") }
+    var t = go boom(0)
+    print(await t)
+    print("unreachable")
+}
+
+main()

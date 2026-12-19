@@ -1,0 +1,4 @@
+// Failed test expectations propagate as ordinary declared errors.
+export enum TestFailure {
+    Failed { message: string, line: i64, column: i64 }
+}

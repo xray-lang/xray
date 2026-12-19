@@ -1,0 +1,19 @@
+import time
+
+fn job(n: i64) -> i64 {
+    time.sleep(2)
+    return 42 / n
+}
+fn work(n: i64) {
+    var a = [11, 22, 33]
+    var label = "start"
+    defer { print(label, a[0]) }
+    defer { a[0] = 40; label += "!" }
+    label = "ready"
+    const child = go job(n)
+    print(await child)
+}
+fn invoke(n: i64) {
+    work(n)
+}
+invoke(2)

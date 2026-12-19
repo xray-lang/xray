@@ -25,6 +25,6 @@ fn test_select_wakes_after_buffer_refill() {
     }
 
     await task
-    assertEqual(received, 50)
-    assertEqual(sum, 1225)
+    expectEqual(received, 50)
+    expectEqual(sum, 1225)
 }

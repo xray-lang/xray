@@ -8,9 +8,9 @@ fn test_map_basic() {
     var doubled = arr.map(fn(x) {
         return x * 2
     })
-    assertEqual(len(doubled), 5)
-    assertEqual(doubled[0], 2)
-    assertEqual(doubled[4], 10)
+    expectEqual(len(doubled), 5)
+    expectEqual(doubled[0], 2)
+    expectEqual(doubled[4], 10)
 }
 
 @test
@@ -19,7 +19,7 @@ fn test_map_empty() {
     var result = arr.map(fn(x) {
         return x * 2
     })
-    assertEqual(len(result), 0)
+    expectEqual(len(result), 0)
 }
 
 @test
@@ -28,9 +28,9 @@ fn test_map_to_different_type() {
     var strs = arr.map(fn(x) {
         return x.toString()
     })
-    assertEqual(strs[0], "1")
-    assertEqual(strs[1], "2")
-    assertEqual(strs[2], "3")
+    expectEqual(strs[0], "1")
+    expectEqual(strs[1], "2")
+    expectEqual(strs[2], "3")
 }
 
 // ===== filter =====
@@ -40,10 +40,10 @@ fn test_filter_basic() {
     var evens = arr.filter(fn(x) {
         return x % 2 == 0
     })
-    assertEqual(len(evens), 3)
-    assertEqual(evens[0], 2)
-    assertEqual(evens[1], 4)
-    assertEqual(evens[2], 6)
+    expectEqual(len(evens), 3)
+    expectEqual(evens[0], 2)
+    expectEqual(evens[1], 4)
+    expectEqual(evens[2], 6)
 }
 
 @test
@@ -52,7 +52,7 @@ fn test_filter_none() {
     var evens = arr.filter(fn(x) {
         return x % 2 == 0
     })
-    assertEqual(len(evens), 0)
+    expectEqual(len(evens), 0)
 }
 
 @test
@@ -61,7 +61,7 @@ fn test_filter_all() {
     var evens = arr.filter(fn(x) {
         return x % 2 == 0
     })
-    assertEqual(len(evens), 4)
+    expectEqual(len(evens), 4)
 }
 
 @test
@@ -70,7 +70,7 @@ fn test_filter_empty() {
     var result = arr.filter(fn(x) {
         return true
     })
-    assertEqual(len(result), 0)
+    expectEqual(len(result), 0)
 }
 
 // ===== reduce =====
@@ -80,7 +80,7 @@ fn test_reduce_sum() {
     var sum = arr.reduce(fn(acc, x) {
         return acc + x
     }, 0)
-    assertEqual(sum, 15)
+    expectEqual(sum, 15)
 }
 
 @test
@@ -89,7 +89,7 @@ fn test_reduce_product() {
     var product = arr.reduce(fn(acc, x) {
         return acc * x
     }, 1)
-    assertEqual(product, 24)
+    expectEqual(product, 24)
 }
 
 @test
@@ -98,7 +98,7 @@ fn test_reduce_max() {
     var max = arr.reduce(fn(a, b) {
         return a > b ? a : b
     }, arr[0])
-    assertEqual(max, 9)
+    expectEqual(max, 9)
 }
 
 @test
@@ -107,7 +107,7 @@ fn test_reduce_min() {
     var min = arr.reduce(fn(a, b) {
         return a < b ? a : b
     }, arr[0])
-    assertEqual(min, 1)
+    expectEqual(min, 1)
 }
 
 @test
@@ -116,7 +116,7 @@ fn test_reduce_empty() {
     var sum = arr.reduce(fn(acc, x) {
         return acc + x
     }, 0)
-    assertEqual(sum, 0)
+    expectEqual(sum, 0)
 }
 
 @test
@@ -125,7 +125,7 @@ fn test_reduce_single() {
     var sum = arr.reduce(fn(acc, x) {
         return acc + x
     }, 0)
-    assertEqual(sum, 42)
+    expectEqual(sum, 42)
 }
 
 // ===== forEach =====
@@ -136,7 +136,7 @@ fn test_foreach_basic() {
     arr.forEach(fn(x) {
         sum += x
     })
-    assertEqual(sum, 6)
+    expectEqual(sum, 6)
 }
 
 @test
@@ -146,7 +146,7 @@ fn test_foreach_empty() {
     arr.forEach(fn(x) {
         count++
     })
-    assertEqual(count, 0)
+    expectEqual(count, 0)
 }
 
 // ===== 链式调用 =====
@@ -159,8 +159,8 @@ fn test_chain_map_filter() {
         return x > 5
     })
     // [6, 8, 10]
-    assertEqual(len(result), 3)
-    assertEqual(result[0], 6)
+    expectEqual(len(result), 3)
+    expectEqual(result[0], 6)
 }
 
 @test
@@ -172,9 +172,9 @@ fn test_chain_filter_map() {
         return x * x
     })
     // [4, 16, 36]
-    assertEqual(len(result), 3)
-    assertEqual(result[0], 4)
-    assertEqual(result[2], 36)
+    expectEqual(len(result), 3)
+    expectEqual(result[0], 4)
+    expectEqual(result[2], 36)
 }
 
 @test
@@ -188,7 +188,7 @@ fn test_chain_map_filter_reduce() {
         return a + b
     }, 0)
     // 60
-    assertEqual(result, 60)
+    expectEqual(result, 60)
 }
 
 // ===== 实际应用 =====
@@ -200,7 +200,7 @@ fn test_sum_of_squares() {
     }).reduce(fn(a, b) {
         return a + b
     }, 0)
-    assertEqual(sumOfSquares, 30)
+    expectEqual(sumOfSquares, 30)
 }
 
 @test
@@ -209,7 +209,7 @@ fn test_count_matches() {
     var startsWithA = words.filter(fn(w) {
         return w.startsWith("a")
     })
-    assertEqual(len(startsWithA), 2)
+    expectEqual(len(startsWithA), 2)
 }
 
 @test
@@ -221,7 +221,7 @@ fn test_flatten_single_level() {
             flat.push(x)
         }
     }
-    assertEqual(len(flat), 6)
-    assertEqual(flat[0], 1)
-    assertEqual(flat[5], 6)
+    expectEqual(len(flat), 6)
+    expectEqual(flat[0], 1)
+    expectEqual(flat[5], 6)
 }

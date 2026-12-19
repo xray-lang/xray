@@ -19,8 +19,8 @@ struct BoxValue<T> {
 fn test_object_alias() {
     var ints: Pair<i64> = PairValue<i64>{ first: 2, second: 5 }
     var names: Pair<string> = PairValue<string>{ first: "x", second: "ray" }
-    assertEqual(ints.first + ints.second, 7)
-    assertEqual(names.first + names.second, "xray")
+    expectEqual(ints.first + ints.second, 7)
+    expectEqual(names.first + names.second, "xray")
 }
 
 @test
@@ -28,7 +28,7 @@ fn test_function_alias() {
     fn apply(f: Mapper<i64, string>, value: i64) -> string {
         return f(value)
     }
-    assertEqual(apply((n) => "n=" + string(n), 9), "n=9")
+    expectEqual(apply((n) => "n=" + string(n), 9), "n=9")
 }
 
 @test
@@ -36,13 +36,13 @@ fn test_container_and_optional_alias() {
     var xs: Vec<i64> = [1, 2, 3]
     var hit: Maybe<string> = "ok"
     var miss: Maybe<string> = null
-    assertEqual(len(xs), 3)
-    assertEqual(hit ?? "no", "ok")
-    assertEqual(miss ?? "no", "no")
+    expectEqual(len(xs), 3)
+    expectEqual(hit ?? "no", "ok")
+    expectEqual(miss ?? "no", "no")
 }
 
 @test
 fn test_forward_generic_alias() {
     var box: Forward<i64> = BoxValue<i64>{ value: 42 }
-    assertEqual(box.value, 42)
+    expectEqual(box.value, 42)
 }

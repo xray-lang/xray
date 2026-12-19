@@ -1,0 +1,5 @@
+fn race() {
+    var tasks: Array<Task<i64>> = []
+    print(Task.first(tasks))
+}
+race()

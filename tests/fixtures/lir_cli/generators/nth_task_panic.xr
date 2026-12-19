@@ -8,12 +8,7 @@ fn fail() -> i64 {
 
 fn main() {
     var task = go fail()
-    match (task.awaitResult()) {
-        TaskResult.Panic { info } => {
-            print(info.code)
-            print(info.message)
-        },
-        _ => { print("unexpected task result") },
-    }
+    print(task.awaitResult().ordinal)
 }
+
 main()

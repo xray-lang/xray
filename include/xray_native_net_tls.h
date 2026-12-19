@@ -27,13 +27,11 @@ typedef struct XrtNativeTlsCall {
 typedef struct XrtNativeTlsServerContextCall {
     const XrtValueImage *image;
     uint32_t result_type;
-    XrtManagedFrame *frame;
-    size_t destination, temporary, offset, temporary_owner_offset;
     const XrtManagedHeader *cert_file, *key_file, *ca_file, *alpn;
     bool require_client_certificate;
 } XrtNativeTlsServerContextCall;
 
-XRAY_API void xrt_native_tls_server_context(const XrtNativeTlsServerContextCall *, uint32_t source);
+XRAY_API XrtManagedHeader *xrt_native_tls_server_context(const XrtNativeTlsServerContextCall *, uint32_t source);
 
 typedef struct XrtNativeTlsServerCall {
     const XrtValueImage *image;
@@ -59,9 +57,8 @@ XRAY_API XrtManagedStatus xrt_native_net_tls_handshake_finish(XrtNativeTlsWait *
 XRAY_API void xrt_native_net_tls_handshake_drop(XrtNativeTlsWait *);
 
 struct XrtNativeTlsReadRequest;
-struct XrtNativeFileResult;
-XRAY_API void xrt_native_net_tls_negotiated_protocol(const XrtValueImage *, uint32_t type,
-    XrtManagedHeader *, const struct XrtNativeFileResult *, size_t temporary_owner_offset, uint32_t source);
+XRAY_API XrtManagedHeader *xrt_native_net_tls_negotiated_protocol(const XrtValueImage *, uint32_t type,
+    XrtManagedHeader *, uint32_t source);
 
 typedef struct XrtNativeTlsReadWait {
     struct XrtNativeTlsReadRequest *request;
@@ -79,8 +76,8 @@ typedef struct XrtNativeTlsReadCall {
 XRAY_API XrtManagedStatus xrt_native_net_tls_read_begin(XrtNativeTlsReadWait *, const XrtNativeTlsReadCall *,
     uint32_t source);
 XRAY_API void xrt_native_net_tls_read_resume(XrtNativeTlsReadWait *, XrtTaskResult wake);
-XRAY_API void xrt_native_net_tls_read_finish(XrtNativeTlsReadWait *, const struct XrtNativeFileResult *,
-    size_t temporary_owner_offset, uint32_t source);
+/* The received byte Array, or NULL for None. */
+XRAY_API XrtManagedHeader *xrt_native_net_tls_read_finish(XrtNativeTlsReadWait *, uint32_t source);
 XRAY_API void xrt_native_net_tls_read_drop(XrtNativeTlsReadWait *);
 
 /* A TLS-enabled SDK uses the established transport without exposing it in the caller. */
@@ -96,13 +93,12 @@ typedef struct XrtNativeStreamReadWait {
 XRAY_API XrtManagedStatus xrt_native_net_stream_read_begin(XrtNativeStreamReadWait *,
     const XrtNativeTcpReadCall *, uint32_t source);
 XRAY_API void xrt_native_net_stream_read_resume(XrtNativeStreamReadWait *, XrtTaskResult wake);
-XRAY_API void xrt_native_net_stream_read_finish(XrtNativeStreamReadWait *, const struct XrtNativeFileResult *,
-    size_t temporary_owner_offset, uint32_t source);
+XRAY_API XrtManagedHeader *xrt_native_net_stream_read_finish(XrtNativeStreamReadWait *, uint32_t source);
 XRAY_API void xrt_native_net_stream_read_drop(XrtNativeStreamReadWait *);
 XRAY_API XrtManagedStatus xrt_native_net_stream_read_into_begin(XrtNativeStreamReadWait *, XrtNetReadInto *,
     const XrtNativeTcpReadCall *, uint32_t source);
 XRAY_API int64_t xrt_native_net_stream_read_into_finish(XrtNativeStreamReadWait *, XrtNetReadInto *,
-    XrtPlace, size_t temporary, uint32_t source);
+    XrtPlace, uint32_t source);
 
 struct XrtNativeTlsWriteRequest;
 typedef struct XrtNativeStreamWriteWait {

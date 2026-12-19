@@ -12,8 +12,10 @@
  *   native calls and recursive VM calls on both dispatch implementations.
  */
 
+#include "vm_death.h"
 #include "register_vm_programs.h"
 #include "vm/register/xrbc_internal.h"
+#include "shared/xerror_codes.h"
 #include "vm/register/xrbc_lir.h"
 #include "lir/xlir_builder.h"
 #include "lir/xlir_verify.h"
@@ -96,7 +98,7 @@ static void test_bool_task_words(void) {
     immediate(fixture.code, 0, XR_RBC_LOADI, 2, 0);
     CHECK(execute(&fixture.module, 0, NULL, 0, &bits) == XR_RBC_OK && bits == 0);
     immediate(fixture.code, 0, XR_RBC_LOADI, 2, 2);
-    CHECK(execute(&fixture.module, 0, NULL, 0, &bits) != XR_RBC_OK);
+    VM_FATAL(execute(&fixture.module, 0, NULL, 0, &bits), VM_VALUE_FAILURE(1, "unknown source"));
     fixture.functions[1].unit_result = true;
     reject_prepare(&fixture.module, 0, NULL, 0);
 }
@@ -940,7 +942,7 @@ static void test_rejections(void) {
     emit(code, 1, XR_RBC_RET, 0, 0, 0);
     XrRbcFunction function = {code, 2, NULL, 0, 2, 2, NULL, 0, 0};
     XrRbcModule module = {&function, 1, NULL, 0, NULL, 0};
-    CHECK(execute(&module, 0, args, 2, &result) == XR_RBC_TYPED_PANIC);
+    VM_FATAL(execute(&module, 0, args, 2, &result), VM_DIV_ZERO);
     CHECK(result == 42);
     reject_prepare(&module, 1, args, 2);
     reject_prepare(&module, 0, NULL, 2);
@@ -986,6 +988,7 @@ static void test_prepare_unreachable(void) {
     const uint32_t invalid[] = {
         XR_RBC_TASK_CHECK_CANCELLED | (1u << 8), XR_RBC_TASK_CHECK_CANCELLED | (1u << 16),
         XR_RBC_TASK_CHECK_CANCELLED | (1u << 24),
+        XR_RBC_CANCEL_CLEAR,
         /* Only sealed compiler code can split cancellation delivery across a cleanup. */
         XR_RBC_TASK_BEGIN_CANCEL_UNWIND, XR_RBC_TASK_RAISE_CANCEL, XR_RBC_CHANNEL_SEND_RAISE,
         XR_RBC_TASK_MASK_CLEANUP, XR_RBC_TASK_RESTORE_CLEANUP,
@@ -1004,6 +1007,14 @@ static void test_prepare_unreachable(void) {
         code[0] = invalid[n];
         reject_prepare(&module, 0, NULL, 0);
     }
+    /* Even in a cancellable function, clearing the continuation has no
+     * encoded register or immediate operands. Check all reserved fields. */
+    functions[1].may_cancel = true;
+    for (unsigned shift = 8; shift <= 24; shift += 8) {
+        code[0] = XR_RBC_CANCEL_CLEAR | (1u << shift);
+        reject_prepare(&module, 0, NULL, 0);
+    }
+    functions[1].may_cancel = false;
     for (uint32_t op = XR_RBC_LT; op <= XR_RBC_EQ; ++op) {
         code[0] = op;
         reject_prepare(&module, 0, NULL, 0); // The next word is not JMP.
@@ -1078,22 +1089,12 @@ static void test_owned_execution(void) {
     CHECK(outcome && !xr_rbc_execution_run(execution) && !xr_rbc_execution_run(NULL));
     xr_rbc_execution_free(&execution);
     CHECK(!execution && xr_rbc_outcome_bits(outcome, &bits) && bits == UINT64_C(0x7ff0000000000001));
-    XrtOutputFailure facts = {{true, true, XRT_IO_ERRNO, 27}, XRT_OUTPUT_WRITE, 77};
     const XrtLocationOwner *borrowed = owner;
-    CHECK(!xr_rbc_outcome_output_failure(outcome, &facts, &borrowed));
-    CHECK(facts.source_id == 77 && facts.io.code == 27 && facts.io.domain == XRT_IO_ERRNO &&
-        facts.io.failed && facts.io.broken_pipe && facts.operation == XRT_OUTPUT_WRITE && borrowed == owner);
-    CHECK(!xr_rbc_outcome_output_failure(NULL, &facts, &borrowed));
-    CHECK(facts.source_id == 77 && borrowed == owner);
-    XrtArithmeticPanic panic = {.code=99, .source_id=88};
-    CHECK(!xr_rbc_outcome_arithmetic_panic(outcome, &panic, &borrowed));
-    CHECK(panic.code == 99 && panic.source_id == 88 && borrowed == owner);
-    CHECK(!xr_rbc_outcome_arithmetic_panic(NULL, &panic, &borrowed));
-    CHECK(panic.code == 99 && panic.source_id == 88 && borrowed == owner);
-    XrtHostClockFailure clock = {77, 88, XRT_CLOCK_OUT_OF_RANGE};
-    CHECK(!xr_rbc_outcome_host_clock_failure(outcome, &clock, &borrowed));
-    CHECK(clock.kind == 77 && clock.source_id == 88 && borrowed == owner);
-    CHECK(!xr_rbc_outcome_host_clock_failure(NULL, &clock, &borrowed));
+    XrXirValueStatus fault = XR_XIR_VALUE_BOUNDS;
+    uint32_t source = 77;
+    CHECK(!xr_rbc_outcome_value_failure(outcome, &fault, &source, &borrowed));
+    CHECK(!xr_rbc_outcome_value_failure(NULL, &fault, &source, &borrowed));
+    CHECK(fault == XR_XIR_VALUE_BOUNDS && source == 77 && borrowed == owner);
     xr_rbc_outcome_free(&outcome);
     CHECK(!outcome && !xr_rbc_outcome_bits(NULL, &bits));
     CHECK(bits == UINT64_C(0x7ff0000000000001));
@@ -1115,10 +1116,6 @@ static void test_owned_execution(void) {
     CHECK(xr_rbc_module_prepare(&module, 0, args, 3, owner, &execution) == XR_RBC_OK);
     outcome = xr_rbc_execution_run(execution);
     CHECK(outcome && xr_rbc_outcome_status(outcome) == XR_RBC_INVALID);
-    panic = (XrtArithmeticPanic) {.code=88, .source_id=77};
-    borrowed = owner;
-    CHECK(!xr_rbc_outcome_arithmetic_panic(outcome, &panic, &borrowed));
-    CHECK(panic.code == 88 && panic.source_id == 77 && borrowed == owner);
     xr_rbc_execution_free(&execution);
     xr_rbc_outcome_free(&outcome);
     args[2] = 1; // Nonzero ID is invalid for a genuine empty image, never unknown.
@@ -1146,15 +1143,10 @@ static void test_unknown_arithmetic_panic(void) {
         XrtLocationOwner *owner = NULL;
         CHECK(xrt_locations_create(NULL, 0, &owner) == XRT_LOCATION_OK && owner);
         CHECK(xr_rbc_module_prepare(&module, 0, arguments, 2, owner, &execution) == XR_RBC_OK);
+        CHECK(!xrt_locations_count(owner) && !xrt_locations_get(owner, 0));
         xrt_locations_release(owner);
-        XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
+        VM_FATAL(xr_rbc_execution_run(execution), op ? VM_REM_ZERO : VM_DIV_ZERO);
         xr_rbc_execution_free(&execution);
-        XrtArithmeticPanic facts;
-        const XrtLocationOwner *borrowed = NULL;
-        CHECK(xr_rbc_outcome_arithmetic_panic(outcome, &facts, &borrowed));
-        CHECK(facts.code == (op ? 421u : 420u) && facts.source_id == 0 && borrowed);
-        CHECK(!xrt_locations_count(borrowed) && !xrt_locations_get(borrowed, 0));
-        xr_rbc_outcome_free(&outcome);
     }
 }
 
@@ -1177,15 +1169,9 @@ static void test_rune_predicate_panic(void) {
         for (size_t j = 0; j < sizeof(invalid) / sizeof(invalid[0]); ++j) {
             XrRbcExecution *execution = NULL;
             CHECK(xr_rbc_module_prepare(&module, 0, &invalid[j], 1, owner, &execution) == XR_RBC_OK);
-            XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
+            CHECK(ids[0] == 1 && xrt_locations_get(owner, 1)->line == 4 && xrt_locations_get(owner, 1)->column == 8);
+            VM_FATAL(xr_rbc_execution_run(execution), VM_OUT_OF_RANGE);
             xr_rbc_execution_free(&execution);
-            XrtArithmeticPanic facts;
-            const XrtLocationOwner *borrowed = NULL;
-            CHECK(xr_rbc_outcome_arithmetic_panic(outcome, &facts, &borrowed));
-            CHECK(facts.code == 422 && facts.source_id == 1 && borrowed == owner);
-            const XrtSourceLocation *loc = xrt_locations_get(borrowed, facts.source_id);
-            CHECK(loc && loc->line == 4 && loc->column == 8);
-            xr_rbc_outcome_free(&outcome);
         }
     }
     xrt_locations_release(owner);
@@ -1210,16 +1196,11 @@ static void test_arithmetic_panic_terminator(void) {
         CHECK(code == ((fault << 16) | XR_RBC_ARITHMETIC_PANIC));
         XrRbcExecution *execution = NULL;
         CHECK(xr_rbc_module_prepare(&module, 0, NULL, 0, owner, &execution) == XR_RBC_OK);
-        XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
-        xr_rbc_execution_free(&execution);
-        XrtArithmeticPanic facts;
-        const XrtLocationOwner *borrowed = NULL;
-        CHECK(xr_rbc_outcome_arithmetic_panic(outcome, &facts, &borrowed));
-        CHECK(facts.code == fault && facts.source_id == 2 && borrowed == owner);
-        const XrtSourceLocation *loc = xrt_locations_get(borrowed, facts.source_id);
+        const XrtSourceLocation *loc = xrt_locations_get(owner, source_id);
         CHECK(loc && loc->path_length == 8 && !memcmp(loc->path, "panic.xr", 8));
         CHECK(loc->line == 27 && loc->column == 9 && loc->end_line == 27 && loc->end_column == 14);
-        xr_rbc_outcome_free(&outcome);
+        VM_FATAL(xr_rbc_execution_run(execution), fault == 420 ? VM_DIV_ZERO : VM_REM_ZERO);
+        xr_rbc_execution_free(&execution);
     }
     const uint32_t invalid_words[] = {
         (420u << 16) | (1u << 8) | XR_RBC_ARITHMETIC_PANIC,
@@ -1790,6 +1771,14 @@ static void test_borrowed_class_array_channel_admission(void) {
     XrtLocationOwner *locations = NULL;
     CHECK(xrt_locations_create(NULL, 0, &locations) == XRT_LOCATION_OK);
     CHECK(xr_rbc_module_admit(&module, locations) == XR_RBC_OK);
+    /* Raw images have neither a compiler layout proof nor a trusted type order. */
+    types[1].first_owned = 1;
+    CHECK(xr_rbc_module_admit(&module, locations) == XR_RBC_INVALID);
+    types[1].first_owned = 0;
+    types[1].alignment = 0;
+    CHECK(xr_rbc_module_admit(&module, locations) == XR_RBC_INVALID);
+    types[1].alignment = align;
+    CHECK(xr_rbc_module_admit(&module, locations) == XR_RBC_OK);
     // A local endpoint is valid in a record, but must never escape through a class.
     types[0].kind = XRT_VALUE_SENDER_ARRAY_U8;
     CHECK(xr_rbc_module_admit(&module, locations) == XR_RBC_INVALID);
@@ -1874,6 +1863,18 @@ static void test_module_capabilities(void) {
 #include "register_callable_contract_cases.h"
 
 int main(int argc, char **argv) {
+    if (vm_death_child(argc, argv)) {
+        VM_REPLAY(test_bool_task_words());
+        VM_REPLAY(test_raw_range_checks());
+        VM_REPLAY(test_raw_fixed_failures());
+        VM_REPLAY(test_raw_fixed_no_value_callee());
+        VM_REPLAY(test_raw_state_deferred_publication());
+        VM_REPLAY(test_rejections());
+        VM_REPLAY(test_unknown_arithmetic_panic());
+        VM_REPLAY(test_rune_predicate_panic());
+        VM_REPLAY(test_arithmetic_panic_terminator());
+        return 2;
+    }
     test_raw_callable_contracts();
     test_raw_range_checks();
     test_raw_fixed_calls();

@@ -13,6 +13,26 @@
     "stdout": "true\ntrue\n",
     "stderr": ""
   },
+  "recovered_queries": {
+    "exit": 0,
+    "stdout": "true\n",
+    "stderr": "",
+    "set_env": {
+      "TEMP": "missing-temp-root",
+      "TMP": "missing-temp-root",
+      "TMPDIR": "missing-temp-root"
+    }
+  },
+  "recovered_queries_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0445: queries complete\n    at {raw_source}:12:9\n",
+    "set_env": {
+      "TEMP": "missing-temp-root",
+      "TMP": "missing-temp-root",
+      "TMPDIR": "missing-temp-root"
+    }
+  },
   "private_path": {
     "source_error": ":1:1: error: import requires an exported declaration"
   }

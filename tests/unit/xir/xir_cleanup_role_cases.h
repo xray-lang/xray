@@ -41,7 +41,7 @@ static void cleanup_role_rejections(XrXirArtifact *checked) {
     XrXirFunction *body = (XrXirFunction *)&module->functions[3], saved = *body;
     XrXirInstruction suspend[] = {{XR_XIR_SUSPEND, XR_XIR_UNIT, {0}, {0}, 0, {0}},
         {XR_XIR_RETURN, XR_XIR_UNIT, {0}, {0}, 0, {0}}};
-    XrXirBlock block = {0, 2, 0, 0}; body->blocks = &block; body->block_count = 1;
+    XrXirBlock block = {.count=2}; body->blocks = &block; body->block_count = 1;
     body->instructions = suspend; body->instruction_count = 2;
     XrXirGeneric saved_generic = generics[3]; generics[3].arguments = NULL; generics[3].argument_count = 0;
     XrXirDiagnostic diagnostic = {0};
@@ -68,16 +68,16 @@ static void cleanup_role_cases(void) {
     CHECK(xr_xir_compile_artifact_verify(checked, NULL) == XR_XIR_OK);
     XrXirCheckedPacket packet = {0};
     CHECK(xr_xir_compile_checked_write(checked, &packet, NULL) == XR_XIR_OK);
-    uint8_t identities[240] = {0}; put32(identities + 3 * 48 + 16, 3); put32(identities + 4 * 48 + 16, 4);
-    put32(identities + 2 * 48 + 20, XR_XIR_FUNCTION_NO_SUSPEND);
+    uint8_t identities[5 * 52] = {0}; put32(identities + 3 * 52 + 16, 3); put32(identities + 4 * 52 + 16, 4);
+    put32(identities + 2 * 52 + 20, XR_XIR_FUNCTION_NO_SUSPEND);
     size_t at = 0; uint32_t matches = 0;
     for (size_t i = 64; i + sizeof(identities) <= packet.length; ++i)
         if (!memcmp(packet.bytes + i, identities, sizeof(identities))) { at = i; ++matches; }
     CHECK(matches == 1);
-    put32(packet.bytes + at + 3 * 48 + 16, 4); digest_packet(&packet); rejected(packet.bytes, packet.length);
-    put32(packet.bytes + at + 3 * 48 + 16, 3); digest_packet(&packet);
-    put32(packet.bytes + at + 2 * 48 + 20, 2); digest_packet(&packet); rejected(packet.bytes, packet.length);
-    put32(packet.bytes + at + 2 * 48 + 20, XR_XIR_FUNCTION_NO_SUSPEND); digest_packet(&packet);
+    put32(packet.bytes + at + 3 * 52 + 16, 4); digest_packet(&packet); rejected(packet.bytes, packet.length);
+    put32(packet.bytes + at + 3 * 52 + 16, 3); digest_packet(&packet);
+    put32(packet.bytes + at + 2 * 52 + 20, 2); digest_packet(&packet); rejected(packet.bytes, packet.length);
+    put32(packet.bytes + at + 2 * 52 + 20, XR_XIR_FUNCTION_NO_SUSPEND); digest_packet(&packet);
     CHECK(xr_xir_compile_checked_read(suite_context, packet.bytes, packet.length, &decoded, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(checked);checked=NULL; xr_xir_compile_checked_packet_free(&packet);
     CHECK(decoded->module.declarations->functions[4].cleanup_owner == 4);

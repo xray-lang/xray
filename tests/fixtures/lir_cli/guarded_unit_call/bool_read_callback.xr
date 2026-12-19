@@ -28,10 +28,7 @@ fn trial() {
     print(await t)
     print(active.load(Ordering.Acquire))
     var failure = go failed()
-    match (failure.awaitResult()) {
-        TaskResult.Panic { info } => print(info.message),
-        _ => print("unexpected"),
-    }
+    await failure
     print(active.load(Ordering.Acquire))
     print(matches(42))
     print(active.load(Ordering.Acquire))

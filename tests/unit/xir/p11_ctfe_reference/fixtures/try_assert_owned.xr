@@ -5,16 +5,11 @@ fn number(ok: bool) throws(ProbeError) -> i64 {
 }
 export fn raw() -> i64 { return try! number(false) }
 export fn message() -> string {
-    try { const ignored = try! number(false); return "unexpected" }
-    catch panic (p) { return p.message }
-}
-export fn caughtCode() -> i64 {
-    try { return try! number(false) }
-    catch panic (p) { return p.code }
+    try { const ignored = number(false); return "unexpected" }
+    catch (p: ProbeError) {
+        return match (p) { ProbeError.Bad { message: text, number: n } => n == 23 ? "received " + text : "bad payload", }
+    }
 }
 fn divide(n: i64) -> i64 { return 12 / n }
-export fn originalPanic() -> i64 {
-    try { return divide(0) }
-    catch panic (p) { return p.code }
-}
-export fn foldedCode() -> i64 { return comptime caughtCode() }
+export fn originalPanic() -> i64 { return divide(0) }
+export fn foldedCode() -> i64 { return comptime try! number(true) }

@@ -84,8 +84,10 @@ def fixed_c_cases(args, root):
         result = execute(name + '-run', [binary], 1 if failed else 0)
         assert not result.stdout
         if failed:
-            position = b'fixed-state.xr:45:6' if answer == 'unpublished' else b'fixed-get.xr:37:4'
-            assert position in result.stderr, results[name + '-run']
+            # A typed panic names its code; it carries no source position.
+            expected = (b'[Uncaught Panic] E0505: module value read before its initializer ran\n'
+                        if answer == 'unpublished' else b'fixed-get.xr:37:4')
+            assert expected in result.stderr, results[name + '-run']
         else:
             assert not result.stderr, results[name + '-run']
         results[name + '-source'] = {'sha256': hashlib.sha256(generated.read_bytes()).hexdigest()}

@@ -1,0 +1,40 @@
+import { Options, ParallelError, Plan } from parallel
+
+var plan = try! Plan<i64>(Options(4), lane => lane)
+
+fn closePlan() {
+    plan.close()
+}
+
+var result = try! plan.reduce(
+    0..20000,
+    0,
+    (state, i) => state + i,
+    (a, b) => {
+        if (b >= 0) {
+            closePlan()
+            return a + b
+        }
+        return a + b
+    }
+)
+
+try {
+    plan.forEach(0..1, (state, i) => {
+        print(state + i)
+    })
+    print("reopen-miss")
+} catch (e: ParallelError) {
+    match (e) {
+        ParallelError.ClosedPlan => print("closed"),
+        ParallelError.ConcurrentDispatch => print("active-leak"),
+        _ => print("other"),
+    }
+}
+
+var fresh = try! Plan<i64>(Options(4), lane => lane)
+const touched = Atomic<i64>(0)
+try! fresh.forEach(0..4, (state, i) => {
+    touched.add(1, Ordering.Relaxed)
+})
+print(touched.load(Ordering.Relaxed) == 4)

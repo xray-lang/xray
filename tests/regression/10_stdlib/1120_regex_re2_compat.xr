@@ -32,23 +32,23 @@ fn match_eq(pattern: string, text: string, expected: string) throws(regex.RegexE
 
 @test
 fn test_literal_single_char() throws(regex.RegexError) {
-    assertEqual((match_ok("a", "a")), true)
-    assertEqual((match_ok("a", "b")), false)
-    assertEqual((match_ok("a", "")), false)
+    expectEqual((match_ok("a", "a")), true)
+    expectEqual((match_ok("a", "b")), false)
+    expectEqual((match_ok("a", "")), false)
 }
 
 @test
 fn test_literal_in_string() throws(regex.RegexError) {
-    assertEqual((match_ok("a", "zyzzyva")), true)
-    assertEqual((match_ok("a", "cab")), true)
-    assertEqual((match_ok("hello", "hello world")), true)
+    expectEqual((match_ok("a", "zyzzyva")), true)
+    expectEqual((match_ok("a", "cab")), true)
+    expectEqual((match_ok("hello", "hello world")), true)
 }
 
 @test
 fn test_literal_multi_char() throws(regex.RegexError) {
-    assertEqual((match_ok("abc", "abc")), true)
-    assertEqual((match_ok("abc", "xabcy")), true)
-    assertEqual((match_ok("abc", "ab")), false)
+    expectEqual((match_ok("abc", "abc")), true)
+    expectEqual((match_ok("abc", "xabcy")), true)
+    expectEqual((match_ok("abc", "ab")), false)
 }
 
 // ============================================================================
@@ -57,48 +57,48 @@ fn test_literal_multi_char() throws(regex.RegexError) {
 
 @test
 fn test_star_quantifier() throws(regex.RegexError) {
-    assertEqual((match_ok("a*", "")), true)
-    assertEqual((match_ok("a*", "a")), true)
-    assertEqual((match_ok("a*", "aaa")), true)
-    assertEqual((match_ok("a*", "b")), true)  // 空匹配
+    expectEqual((match_ok("a*", "")), true)
+    expectEqual((match_ok("a*", "a")), true)
+    expectEqual((match_ok("a*", "aaa")), true)
+    expectEqual((match_ok("a*", "b")), true)  // 空匹配
 }
 
 @test
 fn test_plus_quantifier() throws(regex.RegexError) {
-    assertEqual((match_ok("a+", "")), false)
-    assertEqual((match_ok("a+", "a")), true)
-    assertEqual((match_ok("a+", "aaa")), true)
-    assertEqual((match_ok("a+", "b")), false)
+    expectEqual((match_ok("a+", "")), false)
+    expectEqual((match_ok("a+", "a")), true)
+    expectEqual((match_ok("a+", "aaa")), true)
+    expectEqual((match_ok("a+", "b")), false)
 }
 
 @test
 fn test_question_quantifier() throws(regex.RegexError) {
-    assertEqual((match_ok("a?", "")), true)
-    assertEqual((match_ok("a?", "a")), true)
-    assertEqual((match_ok("a?", "aa")), true)
-    assertEqual((match_ok("a?", "b")), true)  // 空匹配
+    expectEqual((match_ok("a?", "")), true)
+    expectEqual((match_ok("a?", "a")), true)
+    expectEqual((match_ok("a?", "aa")), true)
+    expectEqual((match_ok("a?", "b")), true)  // 空匹配
 }
 
 @test
 fn test_repeat_exact() throws(regex.RegexError) {
-    assertEqual((match_ok("a{2}", "a")), false)
-    assertEqual((match_ok("a{2}", "aa")), true)
-    assertEqual((match_ok("a{2}", "aaa")), true)
+    expectEqual((match_ok("a{2}", "a")), false)
+    expectEqual((match_ok("a{2}", "aa")), true)
+    expectEqual((match_ok("a{2}", "aaa")), true)
 }
 
 @test
 fn test_repeat_range() throws(regex.RegexError) {
-    assertEqual((match_ok("a{2,3}", "a")), false)
-    assertEqual((match_ok("a{2,3}", "aa")), true)
-    assertEqual((match_ok("a{2,3}", "aaa")), true)
-    assertEqual((match_ok("a{2,3}", "aaaa")), true)
+    expectEqual((match_ok("a{2,3}", "a")), false)
+    expectEqual((match_ok("a{2,3}", "aa")), true)
+    expectEqual((match_ok("a{2,3}", "aaa")), true)
+    expectEqual((match_ok("a{2,3}", "aaaa")), true)
 }
 
 @test
 fn test_repeat_min() throws(regex.RegexError) {
-    assertEqual((match_ok("a{2,}", "a")), false)
-    assertEqual((match_ok("a{2,}", "aa")), true)
-    assertEqual((match_ok("a{2,}", "aaaa")), true)
+    expectEqual((match_ok("a{2,}", "a")), false)
+    expectEqual((match_ok("a{2,}", "aa")), true)
+    expectEqual((match_ok("a{2,}", "aaaa")), true)
 }
 
 // ============================================================================
@@ -107,34 +107,34 @@ fn test_repeat_min() throws(regex.RegexError) {
 
 @test
 fn test_anchor_begin() throws(regex.RegexError) {
-    assertEqual((match_ok("^a", "a")), true)
-    assertEqual((match_ok("^a", "ba")), false)
-    assertEqual((match_ok("^", "x")), true)
-    assertEqual((match_ok("^", "")), true)
+    expectEqual((match_ok("^a", "a")), true)
+    expectEqual((match_ok("^a", "ba")), false)
+    expectEqual((match_ok("^", "x")), true)
+    expectEqual((match_ok("^", "")), true)
 }
 
 @test
 fn test_anchor_end() throws(regex.RegexError) {
-    assertEqual((match_ok("a$", "a")), true)
-    assertEqual((match_ok("a$", "ab")), false)
-    assertEqual((match_ok("$", "x")), true)
-    assertEqual((match_ok("$", "")), true)
+    expectEqual((match_ok("a$", "a")), true)
+    expectEqual((match_ok("a$", "ab")), false)
+    expectEqual((match_ok("$", "x")), true)
+    expectEqual((match_ok("$", "")), true)
 }
 
 @test
 fn test_anchor_both() throws(regex.RegexError) {
-    assertEqual((match_ok("^a$", "a")), true)
-    assertEqual((match_ok("^a$", "ab")), false)
-    assertEqual((match_ok("^a$", "ba")), false)
-    assertEqual((match_ok("^$", "")), true)
-    assertEqual((match_ok("^$", "a")), false)
+    expectEqual((match_ok("^a$", "a")), true)
+    expectEqual((match_ok("^a$", "ab")), false)
+    expectEqual((match_ok("^a$", "ba")), false)
+    expectEqual((match_ok("^$", "")), true)
+    expectEqual((match_ok("^$", "a")), false)
 }
 
 @test
 fn test_anchor_with_alt() throws(regex.RegexError) {
-    assertEqual((match_ok("^(foo|bar)$", "foo")), true)
-    assertEqual((match_ok("^(foo|bar)$", "bar")), true)
-    assertEqual((match_ok("^(foo|bar)$", "baz")), false)
+    expectEqual((match_ok("^(foo|bar)$", "foo")), true)
+    expectEqual((match_ok("^(foo|bar)$", "bar")), true)
+    expectEqual((match_ok("^(foo|bar)$", "baz")), false)
 }
 
 // ============================================================================
@@ -143,37 +143,37 @@ fn test_anchor_with_alt() throws(regex.RegexError) {
 
 @test
 fn test_char_class_simple() throws(regex.RegexError) {
-    assertEqual((match_ok("[abc]", "a")), true)
-    assertEqual((match_ok("[abc]", "b")), true)
-    assertEqual((match_ok("[abc]", "c")), true)
-    assertEqual((match_ok("[abc]", "d")), false)
+    expectEqual((match_ok("[abc]", "a")), true)
+    expectEqual((match_ok("[abc]", "b")), true)
+    expectEqual((match_ok("[abc]", "c")), true)
+    expectEqual((match_ok("[abc]", "d")), false)
 }
 
 @test
 fn test_char_class_range() throws(regex.RegexError) {
-    assertEqual((match_ok("[a-z]", "a")), true)
-    assertEqual((match_ok("[a-z]", "m")), true)
-    assertEqual((match_ok("[a-z]", "z")), true)
-    assertEqual((match_ok("[a-z]", "A")), false)
-    assertEqual((match_ok("[a-z]", "0")), false)
+    expectEqual((match_ok("[a-z]", "a")), true)
+    expectEqual((match_ok("[a-z]", "m")), true)
+    expectEqual((match_ok("[a-z]", "z")), true)
+    expectEqual((match_ok("[a-z]", "A")), false)
+    expectEqual((match_ok("[a-z]", "0")), false)
 }
 
 @test
 fn test_char_class_negated() throws(regex.RegexError) {
-    assertEqual((match_ok("[^a]", "b")), true)
-    assertEqual((match_ok("[^a]", "a")), false)
-    assertEqual((match_ok("[^a-z]", "A")), true)
-    assertEqual((match_ok("[^a-z]", "0")), true)
-    assertEqual((match_ok("[^a-z]", "a")), false)
-    assertEqual((match_ok("[^0-9]", "a")), true)
-    assertEqual((match_ok("[^0-9]", "5")), false)
+    expectEqual((match_ok("[^a]", "b")), true)
+    expectEqual((match_ok("[^a]", "a")), false)
+    expectEqual((match_ok("[^a-z]", "A")), true)
+    expectEqual((match_ok("[^a-z]", "0")), true)
+    expectEqual((match_ok("[^a-z]", "a")), false)
+    expectEqual((match_ok("[^0-9]", "a")), true)
+    expectEqual((match_ok("[^0-9]", "5")), false)
 }
 
 @test
 fn test_char_class_combined() throws(regex.RegexError) {
-    assertEqual((match_ok("[a-zA-Z]", "a")), true)
-    assertEqual((match_ok("[a-zA-Z]", "Z")), true)
-    assertEqual((match_ok("[a-zA-Z0-9]", "5")), true)
+    expectEqual((match_ok("[a-zA-Z]", "a")), true)
+    expectEqual((match_ok("[a-zA-Z]", "Z")), true)
+    expectEqual((match_ok("[a-zA-Z0-9]", "5")), true)
 }
 
 // ============================================================================
@@ -182,37 +182,37 @@ fn test_char_class_combined() throws(regex.RegexError) {
 
 @test
 fn test_digit_class() throws(regex.RegexError) {
-    assertEqual((match_ok("\\d", "0")), true)
-    assertEqual((match_ok("\\d", "9")), true)
-    assertEqual((match_ok("\\d", "a")), false)
-    assertEqual((match_ok("\\d+", "123")), true)
+    expectEqual((match_ok("\\d", "0")), true)
+    expectEqual((match_ok("\\d", "9")), true)
+    expectEqual((match_ok("\\d", "a")), false)
+    expectEqual((match_ok("\\d+", "123")), true)
 }
 
 @test
 fn test_word_class() throws(regex.RegexError) {
-    assertEqual((match_ok("\\w", "a")), true)
-    assertEqual((match_ok("\\w", "Z")), true)
-    assertEqual((match_ok("\\w", "0")), true)
-    assertEqual((match_ok("\\w", "_")), true)
-    assertEqual((match_ok("\\w", "-")), false)
+    expectEqual((match_ok("\\w", "a")), true)
+    expectEqual((match_ok("\\w", "Z")), true)
+    expectEqual((match_ok("\\w", "0")), true)
+    expectEqual((match_ok("\\w", "_")), true)
+    expectEqual((match_ok("\\w", "-")), false)
 }
 
 @test
 fn test_space_class() throws(regex.RegexError) {
-    assertEqual((match_ok("\\s", " ")), true)
-    assertEqual((match_ok("\\s", "\t")), true)
-    assertEqual((match_ok("\\s", "\n")), true)
-    assertEqual((match_ok("\\s", "a")), false)
+    expectEqual((match_ok("\\s", " ")), true)
+    expectEqual((match_ok("\\s", "\t")), true)
+    expectEqual((match_ok("\\s", "\n")), true)
+    expectEqual((match_ok("\\s", "a")), false)
 }
 
 @test
 fn test_negated_classes() throws(regex.RegexError) {
-    assertEqual((match_ok("\\D", "a")), true)
-    assertEqual((match_ok("\\D", "0")), false)
-    assertEqual((match_ok("\\W", "-")), true)
-    assertEqual((match_ok("\\W", "a")), false)
-    assertEqual((match_ok("\\S", "a")), true)
-    assertEqual((match_ok("\\S", " ")), false)
+    expectEqual((match_ok("\\D", "a")), true)
+    expectEqual((match_ok("\\D", "0")), false)
+    expectEqual((match_ok("\\W", "-")), true)
+    expectEqual((match_ok("\\W", "a")), false)
+    expectEqual((match_ok("\\S", "a")), true)
+    expectEqual((match_ok("\\S", " ")), false)
 }
 
 // ============================================================================
@@ -221,23 +221,23 @@ fn test_negated_classes() throws(regex.RegexError) {
 
 @test
 fn test_alternation_simple() throws(regex.RegexError) {
-    assertEqual((match_ok("a|b", "a")), true)
-    assertEqual((match_ok("a|b", "b")), true)
-    assertEqual((match_ok("a|b", "c")), false)
+    expectEqual((match_ok("a|b", "a")), true)
+    expectEqual((match_ok("a|b", "b")), true)
+    expectEqual((match_ok("a|b", "c")), false)
 }
 
 @test
 fn test_alternation_words() throws(regex.RegexError) {
-    assertEqual((match_ok("foo|bar", "foo")), true)
-    assertEqual((match_ok("foo|bar", "bar")), true)
-    assertEqual((match_ok("foo|bar", "baz")), false)
+    expectEqual((match_ok("foo|bar", "foo")), true)
+    expectEqual((match_ok("foo|bar", "bar")), true)
+    expectEqual((match_ok("foo|bar", "baz")), false)
 }
 
 @test
 fn test_alternation_in_group() throws(regex.RegexError) {
-    assertEqual((match_ok("(a|b)c", "ac")), true)
-    assertEqual((match_ok("(a|b)c", "bc")), true)
-    assertEqual((match_ok("(a|b)c", "cc")), false)
+    expectEqual((match_ok("(a|b)c", "ac")), true)
+    expectEqual((match_ok("(a|b)c", "bc")), true)
+    expectEqual((match_ok("(a|b)c", "cc")), false)
 }
 
 // ============================================================================
@@ -246,27 +246,27 @@ fn test_alternation_in_group() throws(regex.RegexError) {
 
 @test
 fn test_capture_group() throws(regex.RegexError) {
-    assertEqual((match_ok("(a)", "a")), true)
-    assertEqual((match_ok("(ab)", "ab")), true)
-    assertEqual((match_ok("(a)(b)", "ab")), true)
+    expectEqual((match_ok("(a)", "a")), true)
+    expectEqual((match_ok("(ab)", "ab")), true)
+    expectEqual((match_ok("(a)(b)", "ab")), true)
 }
 
 @test
 fn test_noncapture_group() throws(regex.RegexError) {
-    assertEqual((match_ok("(?:a)", "a")), true)
-    assertEqual((match_ok("(?:ab)+", "abab")), true)
+    expectEqual((match_ok("(?:a)", "a")), true)
+    expectEqual((match_ok("(?:ab)+", "abab")), true)
 }
 
 @test
 fn test_nested_groups() throws(regex.RegexError) {
-    assertEqual((match_ok("((a))", "a")), true)
-    assertEqual((match_ok("(a(b)c)", "abc")), true)
-    assertEqual((match_ok("((a)(b))", "ab")), true)
+    expectEqual((match_ok("((a))", "a")), true)
+    expectEqual((match_ok("(a(b)c)", "abc")), true)
+    expectEqual((match_ok("((a)(b))", "ab")), true)
 }
 
 @test
 fn test_deeply_nested() throws(regex.RegexError) {
-    assertEqual((match_ok("((((((((((x))))))))))", "x")), true)
+    expectEqual((match_ok("((((((((((x))))))))))", "x")), true)
 }
 
 // ============================================================================
@@ -275,23 +275,23 @@ fn test_deeply_nested() throws(regex.RegexError) {
 
 @test
 fn test_word_boundary() throws(regex.RegexError) {
-    assertEqual((match_ok("\\bfoo\\b", "foo")), true)
-    assertEqual((match_ok("\\bfoo\\b", "foo bar")), true)
-    assertEqual((match_ok("\\bfoo\\b", "foobar")), false)
-    assertEqual((match_ok("\\bfoo\\b", "barfoo")), false)
+    expectEqual((match_ok("\\bfoo\\b", "foo")), true)
+    expectEqual((match_ok("\\bfoo\\b", "foo bar")), true)
+    expectEqual((match_ok("\\bfoo\\b", "foobar")), false)
+    expectEqual((match_ok("\\bfoo\\b", "barfoo")), false)
 }
 
 @test
 fn test_word_boundary_single() throws(regex.RegexError) {
-    assertEqual((match_ok("\\bx\\b", "x")), true)
-    assertEqual((match_ok("\\bx\\b", "<x>")), true)
-    assertEqual((match_ok("\\bx\\b", "ax")), false)
+    expectEqual((match_ok("\\bx\\b", "x")), true)
+    expectEqual((match_ok("\\bx\\b", "<x>")), true)
+    expectEqual((match_ok("\\bx\\b", "ax")), false)
 }
 
 @test
 fn test_not_word_boundary() throws(regex.RegexError) {
-    assertEqual((match_ok("\\Bfoo", "xfoo")), true)
-    assertEqual((match_ok("foo\\B", "foobar")), true)
+    expectEqual((match_ok("\\Bfoo", "xfoo")), true)
+    expectEqual((match_ok("foo\\B", "foobar")), true)
 }
 
 // ============================================================================
@@ -300,17 +300,17 @@ fn test_not_word_boundary() throws(regex.RegexError) {
 
 @test
 fn test_dot() throws(regex.RegexError) {
-    assertEqual((match_ok(".", "a")), true)
-    assertEqual((match_ok(".", "1")), true)
-    assertEqual((match_ok(".", " ")), true)
-    assertEqual((match_ok(".", "\n")), false)  // 默认不匹配换行
+    expectEqual((match_ok(".", "a")), true)
+    expectEqual((match_ok(".", "1")), true)
+    expectEqual((match_ok(".", " ")), true)
+    expectEqual((match_ok(".", "\n")), false)  // 默认不匹配换行
 }
 
 @test
 fn test_dot_star() throws(regex.RegexError) {
-    assertEqual((match_ok("a.*b", "ab")), true)
-    assertEqual((match_ok("a.*b", "axxb")), true)
-    assertEqual((match_ok("a.*b", "a\nb")), false)  // 不跨行
+    expectEqual((match_ok("a.*b", "ab")), true)
+    expectEqual((match_ok("a.*b", "axxb")), true)
+    expectEqual((match_ok("a.*b", "a\nb")), false)  // 不跨行
 }
 
 // ============================================================================
@@ -319,30 +319,30 @@ fn test_dot_star() throws(regex.RegexError) {
 
 @test
 fn test_escape_metachar() throws(regex.RegexError) {
-    assertEqual((match_ok("\\.", "a.b")), true)
-    assertEqual((match_ok("\\.", "ab")), false)
-    assertEqual((match_ok("\\^", "^")), true)
-    assertEqual((match_ok("\\$", "$")), true)
-    assertEqual((match_ok("\\\\", "\\")), true)
+    expectEqual((match_ok("\\.", "a.b")), true)
+    expectEqual((match_ok("\\.", "ab")), false)
+    expectEqual((match_ok("\\^", "^")), true)
+    expectEqual((match_ok("\\$", "$")), true)
+    expectEqual((match_ok("\\\\", "\\")), true)
 }
 
 @test
 fn test_escape_special() throws(regex.RegexError) {
-    assertEqual((match_ok("\\|", "|")), true)
-    assertEqual((match_ok("\\(", "(")), true)
-    assertEqual((match_ok("\\)", ")")), true)
-    assertEqual((match_ok("\\[", "[")), true)
-    assertEqual((match_ok("\\]", "]")), true)
-    assertEqual((match_ok("\\*", "*")), true)
-    assertEqual((match_ok("\\+", "+")), true)
-    assertEqual((match_ok("\\?", "?")), true)
+    expectEqual((match_ok("\\|", "|")), true)
+    expectEqual((match_ok("\\(", "(")), true)
+    expectEqual((match_ok("\\)", ")")), true)
+    expectEqual((match_ok("\\[", "[")), true)
+    expectEqual((match_ok("\\]", "]")), true)
+    expectEqual((match_ok("\\*", "*")), true)
+    expectEqual((match_ok("\\+", "+")), true)
+    expectEqual((match_ok("\\?", "?")), true)
 }
 
 @test
 fn test_escape_sequences() throws(regex.RegexError) {
-    assertEqual((match_ok("\\t", "\t")), true)
-    assertEqual((match_ok("\\n", "\n")), true)
-    assertEqual((match_ok("\\r", "\r")), true)
+    expectEqual((match_ok("\\t", "\t")), true)
+    expectEqual((match_ok("\\n", "\n")), true)
+    expectEqual((match_ok("\\r", "\r")), true)
 }
 
 // ============================================================================
@@ -351,36 +351,36 @@ fn test_escape_sequences() throws(regex.RegexError) {
 
 @test
 fn test_unicode_han() throws(regex.RegexError) {
-    assertEqual((match_ok("\\p{Han}", "你")), true)
-    assertEqual((match_ok("\\p{Han}", "a")), false)
-    assertEqual((match_ok("\\p{Han}+", "你好世界")), true)
+    expectEqual((match_ok("\\p{Han}", "你")), true)
+    expectEqual((match_ok("\\p{Han}", "a")), false)
+    expectEqual((match_ok("\\p{Han}+", "你好世界")), true)
 }
 
 @test
 fn test_unicode_latin() throws(regex.RegexError) {
-    assertEqual((match_ok("\\p{Latin}", "a")), true)
-    assertEqual((match_ok("\\p{Latin}", "Z")), true)
-    assertEqual((match_ok("\\p{Latin}", "你")), false)
+    expectEqual((match_ok("\\p{Latin}", "a")), true)
+    expectEqual((match_ok("\\p{Latin}", "Z")), true)
+    expectEqual((match_ok("\\p{Latin}", "你")), false)
 }
 
 @test
 fn test_unicode_number() throws(regex.RegexError) {
-    assertEqual((match_ok("\\p{N}", "0")), true)
-    assertEqual((match_ok("\\p{N}", "9")), true)
-    assertEqual((match_ok("\\p{N}+", "123")), true)
+    expectEqual((match_ok("\\p{N}", "0")), true)
+    expectEqual((match_ok("\\p{N}", "9")), true)
+    expectEqual((match_ok("\\p{N}+", "123")), true)
 }
 
 @test
 fn test_unicode_negated() throws(regex.RegexError) {
-    assertEqual((match_ok("\\P{Han}", "a")), true)
-    assertEqual((match_ok("\\P{Han}", "你")), false)
-    assertEqual((match_eq("\\P{Han}+", "你好World", "World")), true)
+    expectEqual((match_ok("\\P{Han}", "a")), true)
+    expectEqual((match_ok("\\P{Han}", "你")), false)
+    expectEqual((match_eq("\\P{Han}+", "你好World", "World")), true)
 }
 
 @test
 fn test_unicode_mixed() throws(regex.RegexError) {
-    assertEqual((match_eq("\\p{Han}+", "Hello你好World", "你好")), true)
-    assertEqual((match_eq("\\p{Latin}+", "你好Hello世界", "Hello")), true)
+    expectEqual((match_eq("\\p{Han}+", "Hello你好World", "你好")), true)
+    expectEqual((match_eq("\\p{Latin}+", "你好Hello世界", "Hello")), true)
 }
 
 // ============================================================================
@@ -389,20 +389,20 @@ fn test_unicode_mixed() throws(regex.RegexError) {
 
 @test
 fn test_utf8_literal() throws(regex.RegexError) {
-    assertEqual((match_ok("本", "本")), true)
-    assertEqual((match_ok("日本語", "日本語")), true)
+    expectEqual((match_ok("本", "本")), true)
+    expectEqual((match_ok("日本語", "日本語")), true)
 }
 
 @test
 fn test_utf8_dot() throws(regex.RegexError) {
-    assertEqual((match_ok("...", "日本語")), true)
-    assertEqual((match_ok("..", "你好")), true)
+    expectEqual((match_ok("...", "日本語")), true)
+    expectEqual((match_ok("..", "你好")), true)
 }
 
 @test
 fn test_utf8_greek() throws(regex.RegexError) {
-    assertEqual((match_ok("α", "α")), true)
-    assertEqual((match_ok("α+", "αβγ")), true)
+    expectEqual((match_ok("α", "α")), true)
+    expectEqual((match_ok("α+", "αβγ")), true)
 }
 
 // ============================================================================
@@ -411,22 +411,22 @@ fn test_utf8_greek() throws(regex.RegexError) {
 
 @test
 fn test_lazy_star() throws(regex.RegexError) {
-    assertEqual((match_eq("a*?", "aaa", "")), true)
+    expectEqual((match_eq("a*?", "aaa", "")), true)
 }
 
 @test
 fn test_lazy_plus() throws(regex.RegexError) {
-    assertEqual((match_eq("a+?", "aaa", "a")), true)
+    expectEqual((match_eq("a+?", "aaa", "a")), true)
 }
 
 @test
 fn test_lazy_question() throws(regex.RegexError) {
-    assertEqual((match_eq("a??", "a", "")), true)
+    expectEqual((match_eq("a??", "a", "")), true)
 }
 
 @test
 fn test_lazy_repeat() throws(regex.RegexError) {
-    assertEqual((match_eq("a{2,}?", "aaaa", "aa")), true)
+    expectEqual((match_eq("a{2,}?", "aaaa", "aa")), true)
 }
 
 // ============================================================================
@@ -437,21 +437,21 @@ fn test_lazy_repeat() throws(regex.RegexError) {
 fn test_ignorecase_inline() throws(regex.RegexError) {
     var re = (regex.compile("(?i)hello"))
     var result = regex.find(re, "HELLO")
-    assertEqual(result != null, true)
-    assertEqual(result!.text, "HELLO")
+    expectEqual(result != null, true)
+    expectEqual(result!.text, "HELLO")
 }
 
 @test
 fn test_ignorecase_flag() throws(regex.RegexError) {
     var re = (regex.compile("hello", "i"))
     var result = regex.find(re, "HeLLo")
-    assertEqual(result != null, true)
-    assertEqual(result!.text, "HeLLo")
+    expectEqual(result != null, true)
+    expectEqual(result!.text, "HeLLo")
 }
 
 @test
 fn test_case_sensitive() throws(regex.RegexError) {
-    assertEqual((match_ok("hello", "HELLO")), false)
+    expectEqual((match_ok("hello", "HELLO")), false)
 }
 
 // ============================================================================
@@ -462,14 +462,14 @@ fn test_case_sensitive() throws(regex.RegexError) {
 fn test_multiline_begin() throws(regex.RegexError) {
     var re = (regex.compile("(?m)^world"))
     var result = regex.find(re, "hello\nworld")
-    assertEqual(result != null, true)
+    expectEqual(result != null, true)
 }
 
 @test
 fn test_multiline_end() throws(regex.RegexError) {
     var re = (regex.compile("(?m)hello$"))
     var result = regex.find(re, "hello\nworld")
-    assertEqual(result != null, true)
+    expectEqual(result != null, true)
 }
 
 // ============================================================================
@@ -480,12 +480,12 @@ fn test_multiline_end() throws(regex.RegexError) {
 fn test_dotall() throws(regex.RegexError) {
     var re = (regex.compile("(?s)a.b"))
     var result = regex.find(re, "a\nb")
-    assertEqual(result != null, true)
+    expectEqual(result != null, true)
 }
 
 @test
 fn test_dot_no_newline() throws(regex.RegexError) {
-    assertEqual((match_ok("a.b", "a\nb")), false)
+    expectEqual((match_ok("a.b", "a\nb")), false)
 }
 
 // ============================================================================
@@ -496,24 +496,24 @@ fn test_dot_no_newline() throws(regex.RegexError) {
 fn test_replace() throws(regex.RegexError) {
     var re = (regex.compile("\\d+"))
     var result = regex.replace(re, "abc123def", "XXX")
-    assertEqual(result, "abcXXXdef")
+    expectEqual(result, "abcXXXdef")
 }
 
 @test
 fn test_replace_all() throws(regex.RegexError) {
     var re = (regex.compile("\\d+"))
     var result = regex.replaceAll(re, "a1b2c3", "X")
-    assertEqual(result, "aXbXcX")
+    expectEqual(result, "aXbXcX")
 }
 
 @test
 fn test_split() throws(regex.RegexError) {
     var re = (regex.compile(",\\s*"))
     var parts = regex.split(re, "a, b, c")
-    assertEqual(len(parts), 3)
-    assertEqual(parts[0], "a")
-    assertEqual(parts[1], "b")
-    assertEqual(parts[2], "c")
+    expectEqual(len(parts), 3)
+    expectEqual(parts[0], "a")
+    expectEqual(parts[1], "b")
+    expectEqual(parts[2], "c")
 }
 
 // ============================================================================
@@ -522,21 +522,21 @@ fn test_split() throws(regex.RegexError) {
 
 @test
 fn test_empty_pattern() throws(regex.RegexError) {
-    assertEqual((match_ok("", "abc")), true)  // 空模式匹配空字符串
+    expectEqual((match_ok("", "abc")), true)  // 空模式匹配空字符串
 }
 
 @test
 fn test_empty_text() throws(regex.RegexError) {
-    assertEqual((match_ok("a", "")), false)
-    assertEqual((match_ok("a*", "")), true)
-    assertEqual((match_ok("a?", "")), true)
+    expectEqual((match_ok("a", "")), false)
+    expectEqual((match_ok("a*", "")), true)
+    expectEqual((match_ok("a?", "")), true)
 }
 
 @test
 fn test_complex_pattern() throws(regex.RegexError) {
-    assertEqual((match_ok("(a+|b)+", "ab")), true)
-    assertEqual((match_ok("((a|b)+)", "abab")), true)
-    assertEqual((match_ok("a(b|c)*d", "abbbcd")), true)
+    expectEqual((match_ok("(a+|b)+", "ab")), true)
+    expectEqual((match_ok("((a|b)+)", "abab")), true)
+    expectEqual((match_ok("a(b|c)*d", "abbbcd")), true)
 }
 
 print("=== RE2 兼容性回归测试完成 ===")

@@ -40,21 +40,9 @@ static void all_cancel_observation(void *context) {
 static XrtManagedStatus all_collect(XrtScheduler *s, const XrtArrayBacking *array,
     XrtManagedHeader **empty) {
     const XrtBackingTypes *types=NULL;
-    XrtBillingOwner *billing=NULL;
-    XrtManagedFrame *frame=NULL;
-    XrtManagedRoot *root=NULL;
     XrtManagedStatus status=xrt_native_values_backings(s->values,&types);
-    if (status==XRT_MANAGED_OK) status=xrt_native_values_prepare(s->values,&billing);
-    if (status==XRT_MANAGED_OK) status=xrt_managed_root_new(billing,&root);
-    if (status==XRT_MANAGED_OK) status=xrt_managed_frame_enter(root,1,&frame);
-    if (status!=XRT_MANAGED_OK) {
-        XR_CHECK(xrt_managed_root_destroy(&root)==XRT_MANAGED_OK,"an unused collection root is released");
-        return status;
-    }
-    status=xrt_array_backing_i64_create(frame,0,types,NULL,0,array->length);
+    if (status==XRT_MANAGED_OK) status=xrt_array_backing_i64_create(types,NULL,0,array->length,empty);
     if (status==XRT_MANAGED_OK) {
-        status=xrt_managed_slot_take(frame,0,empty);
-        XR_CHECK(status==XRT_MANAGED_OK,"constructed Array has one transferable owner");
         XrtArrayBacking *values=(XrtArrayBacking *)*empty;
         for (size_t i=0; i<array->length; ++i) {
             XrtTask *task=task_of(s,task_array_row(array,i));
@@ -63,8 +51,6 @@ static XrtManagedStatus all_collect(XrtScheduler *s, const XrtArrayBacking *arra
         }
         values->length=array->length;
     }
-    XR_CHECK(xrt_managed_frame_leave(root,frame)==XRT_MANAGED_OK,"collection releases its empty frame");
-    XR_CHECK(xrt_managed_root_destroy(&root)==XRT_MANAGED_OK,"collection releases its private frame chain");
     return status;
 }
 
@@ -78,14 +64,14 @@ static void all_publish(XrtScheduler *s, XrtTask *promise, XrtTask *failure,
     promise->promise.revoke=NULL;
     promise->promise.context=NULL;
     XrtManagedHeader *values=NULL;
-    XrtManagedStatus status=failure ? XRT_MANAGED_ARGUMENT : all_collect(s,array,&values);
+    XRT_PROVEN(!failure, "a failed row of an i64 Task.all carries no managed result");
+    XrtManagedStatus status=all_collect(s,array,&values);
     XrtTaskResult result = {.kind=XRT_TASK_ARRAY_I64,.managed=values};
     if (status == XRT_MANAGED_OK) status = task_result_publish(s, &result);
     if (status==XRT_MANAGED_OK) {
         promise->step.result=result;
     } else {
-        xrt_managed_drop(values);
-        promise->step.result=promise_failure(s,promise,status,source);
+        task_managed_fatal(s, status, source);
     }
     finish(s,promise);
 }
@@ -107,13 +93,13 @@ static XrtManagedStatus task_all_locked(XrtManagedHeader *owner,
     uint32_t source, XrtTaskHandle *empty) {
     XrtScheduler *s=xrt_execution_tasks();
     const XrtArrayBacking *array=task_array_backing(s,owner);
-    if (!empty || *empty || !array || !xrt_task_array_matches(owner,XRT_VALUE_ARRAY_TASK_I64))
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(empty && !*empty && array && xrt_task_array_matches(owner,XRT_VALUE_ARRAY_TASK_I64),
+        "Task.all reads an i64 Task Array of its scheduler into an empty output");
     XrtTask *failure=NULL;
     size_t pending=0;
     for (size_t i=0; i<array->length; ++i) {
         XrtTask *task=task_of(s,task_array_row(array,i));
-        if (!task || task->private_event) return XRT_MANAGED_ARGUMENT;
+        XRT_PROVEN(task && !task->private_event, "a Task Array holds language tasks");
         /* From here on, every unfinished input reports its completion under the lock. */
         task_watch(task);
         if (task->state!=TASK_DONE) ++pending;

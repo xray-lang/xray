@@ -1,0 +1,25 @@
+fn work(n: i64) -> i64 {
+    var s = 0
+    var i = 0
+    while (i < n) { s = s + i; i = i + 1 }
+    return s
+}
+
+fn sum(n: i64) -> i64 {
+    defer { print("sum cleanup") }
+    var t = go work(n)
+    var r = await t
+    return r + 1
+}
+
+fn twice() -> i64 {
+    defer { print("twice cleanup") }
+    var a = go work(10)
+    var b = go work(20)
+    var x = await a
+    var y = await b
+    return x * 1000 + y
+}
+
+print(sum(100))
+print(twice())

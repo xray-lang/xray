@@ -94,20 +94,12 @@ static bool report_test_failure(const XrRbcOutcome *outcome) {
             fputs("cannot render uncaught typed error\n", stderr);
         return true;
     }
-    uint32_t code, source;
-    const char *message;
-    size_t length;
-    const XrtLocationOwner *locations;
-    if (!xr_rbc_outcome_message_panic(outcome, &code, &message, &length, &source, &locations))
-        return false;
-    if (!xrt_message_panic_report(code, message, length, xrt_locations_get(locations, source)))
-        fputs("cannot render uncaught message panic\n", stderr);
-    return true;
+    return false;
 }
 
 static bool run_deferred_close(XrRbcTestSession *session, SessionCloseControl *close, XrRbcOutcome **first) {
     const XrtTestRetirementHook hook = {session_close_retire, close};
-    if (xr_rbc_test_session_run_with_retirement_hook(session, 0, &hook, first) != XR_RBC_MESSAGE_PANIC ||
+    if (xr_rbc_test_session_run_with_retirement_hook(session, 0, &hook, first) != XR_RBC_UNCAUGHT_ERROR ||
         close->attempts != 1 || !close->metadata || close->metadata->handle != 17) return false;
     XrRbcOutcome *outcome = NULL;
     XrXirValueStatus error;
@@ -167,7 +159,7 @@ static int run_test_session(XrRbcTestSession *session, uint32_t action_count, bo
     if (defer_close) {
         session_close_control = &close;
         valid = valid && action_count == 2 && run_deferred_close(session, &close, &first);
-        first_status = XR_RBC_MESSAGE_PANIC;
+        first_status = XR_RBC_UNCAUGHT_ERROR;
     }
     for (uint32_t i = 0; valid && !defer_close && i < action_count; ++i) {
         XrRbcOutcome *outcome = NULL;
@@ -306,7 +298,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "root roams: %d, expected %s\n", actual, roams);
         return 1;
     }
-    const bool receives_temp = hosted && xr_rbc_program_receives_text_result(program);
+    const bool host_text = hosted && xr_rbc_program_receives_text_result(program);
     int result = 0;
     for (unsigned i = 0; i < (twice ? 2u : 1u) && !result; ++i) {
         XrRbcExecution *execution = NULL;
@@ -315,7 +307,7 @@ int main(int argc, char **argv) {
         LirHostLoopFixture host = {0};
         if (status == XR_RBC_OK && hosted) {
             const XrtHostLoop loop = host_loop_fixture(&host);
-            outcome = xr_rbc_execution_run_hosted(execution, &loop, host_loop_run, &host, receives_temp);
+            outcome = xr_rbc_execution_run_hosted(execution, &loop, host_loop_run, &host, host_text);
             host_loop_destroy(&host);
         } else if (status == XR_RBC_OK && execution_deadline) {
             outcome = run_with_execution_deadline(execution);
@@ -327,16 +319,6 @@ int main(int argc, char **argv) {
         if (i + 1 == (twice ? 2u : 1u)) {
             xr_rbc_program_destroy(program);
             program = NULL;
-        }
-        if (hosted && status == XR_RBC_TEMP_FAILURE) {
-            XrtTempFailure temp = {0};
-            const XrtSourceLocation *source = xr_rbc_outcome_temp_location(outcome);
-            if (xr_rbc_outcome_take_temp(outcome, &temp)) {
-                xrt_temp_failure_report(source);
-                xr_rbc_outcome_free(&outcome);
-                /* The process owns the unresolved rollback until exit. */
-                _Exit(1);
-            }
         }
         result = (test_name || test_plan || hosted || execution_deadline) && report_test_failure(outcome) ? 1 :
             lir_vm_result_report(outcome, status);

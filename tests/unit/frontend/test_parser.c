@@ -999,6 +999,34 @@ TEST(parser_method_deprecated_attribute) {
     teardown();
 }
 
+TEST(parser_expected_panic_code) {
+    setup();
+    AstNode *fn = parse_first("@test(panics: \"E0430\")\nfn bounds() {}\n");
+    ASSERT_EQ_INT(fn->type, AST_FUNCTION_DECL);
+    ASSERT_EQ_INT(fn->as.function_decl.attr_count, 1);
+    const XrAttribute *attribute = fn->as.function_decl.attributes[0];
+    ASSERT_EQ_INT(attribute->kind, ATTR_TEST_PANICS);
+    ASSERT_EQ_INT(attribute->panic_code, 430);
+    ASSERT_EQ_INT(attribute->timeout, 0);
+    static const char *const invalid[] = {
+        "@test(panics: 430)\nfn bad() {}",
+        "@test(panics \"E0430\")\nfn bad() {}",
+        "@test(panics: \"E430\")\nfn bad() {}",
+        "@test(panics: \"E04300\")\nfn bad() {}",
+        "@test(panics: \"e0430\")\nfn bad() {}",
+        "@test(panics: \"E043x\")\nfn bad() {}",
+        "@test(panics: \"E0000\")\nfn bad() {}",
+        "@test(panics: \"E0430\\0\")\nfn bad() {}",
+        "@test(panics: \"E0430\", timeout: 20)\nfn bad() {}",
+        "@test(panics: \"E0430\")\n@test(panics: \"E0420\")\nfn bad() {}"
+    };
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
+        setup();
+        ASSERT_NULL(parse_program(X_session, invalid[i]));
+    }
+    teardown();
+}
+
 TEST(parser_inline_control_attributes_and_conflict) {
     setup();
     AstNode *program = parse_ok("@inline\n"
@@ -1131,7 +1159,7 @@ TEST(parser_enum_record_payload_surface) {
     teardown();
 }
 
-TEST(parser_panic_catch_optional_binding) {
+TEST(parser_preserves_forbidden_catch_location) {
     setup();
     AstNode *program = parse_ok("fn f() { try { return } catch (e) { return } catch panic { return } }\n"
                                 "fn g() { try { return } catch panic (p) { return } }\n");
@@ -1141,17 +1169,19 @@ TEST(parser_panic_catch_optional_binding) {
     ASSERT_EQ_INT(first->as.try_catch.catch_count, 2);
     XrCatchClause *ordinary = first->as.try_catch.catch_clauses[0];
     XrCatchClause *unbound = first->as.try_catch.catch_clauses[1];
-    ASSERT_EQ_INT(ordinary->is_panic, false);
+    ASSERT_EQ_INT(ordinary->forbidden_header, false);
     ASSERT_STR_EQ(ordinary->var_name, "e");
-    ASSERT_EQ_INT(unbound->is_panic, true);
+    ASSERT_EQ_INT(unbound->forbidden_header, true);
     ASSERT_NULL(unbound->var_name);
     ASSERT_NULL(unbound->type);
     ASSERT_NULL(unbound->pattern);
     ASSERT_EQ_INT(unbound->body->type, AST_BLOCK);
     AstNode *second = program->as.program.statements[1]->as.function_decl.body->as.block.statements[0];
     XrCatchClause *bound = second->as.try_catch.catch_clauses[0];
-    ASSERT_EQ_INT(bound->is_panic, true);
+    ASSERT_EQ_INT(bound->forbidden_header, true);
     ASSERT_STR_EQ(bound->var_name, "p");
+    ASSERT_EQ_INT(bound->var_line, 2);
+    ASSERT_EQ_INT(bound->var_column, 31);
     ASSERT_NULL(bound->pattern);
     ASSERT_NULL(parse_program(X_session, "try {} catch panic () {}"));
     ASSERT_NULL(parse_program(X_session, "try {} catch panic Fault.Bad {}"));
@@ -1931,12 +1961,13 @@ int main(void) {
     RUN_TEST(parser_class_decl);
     RUN_TEST(parser_direct_visibility_owns_declaration);
     RUN_TEST(parser_method_deprecated_attribute);
+    RUN_TEST(parser_expected_panic_code);
     RUN_TEST(parser_inline_control_attributes_and_conflict);
     RUN_TEST(parser_rejects_posthoc_local_export);
     RUN_TEST(parser_reexport_preserves_module_identity_kind);
     RUN_TEST(parser_enum_static_method);
     RUN_TEST(parser_enum_record_payload_surface);
-    RUN_TEST(parser_panic_catch_optional_binding);
+    RUN_TEST(parser_preserves_forbidden_catch_location);
     RUN_TEST(parser_catch_headers_are_parenthesized);
     RUN_TEST(parser_rejects_positional_enum_payload_surface);
 

@@ -97,6 +97,7 @@ XR_LIR_OP(CLASS_NEW, "class_new", -1)
 XR_LIR_OP(CLASS_FIELD, "class_field", 1)
 XR_LIR_OP(CLASS_ARRAY_WRITE, "class_array_write", 2)
 XR_LIR_OP(CLASS_ARRAY_PUSH, "class_array_push", 2)
+XR_LIR_OP(CLASS_ARRAY_SHIFT_I64, "class_array_shift_i64", 1)
 
 /* Exact Set<i64> roles, independent of Map intrinsic identity. */
 XR_LIR_OP(SET_NEW, "set_new", 0)
@@ -143,6 +144,7 @@ XR_LIR_OP(SUM_WIDEN, "sum_widen", 1)
  * embedded NUL is part of the value rather than a terminator. EQ and NE are
  * the only predicates; ordered comparison stays unimplemented. */
 XR_LIR_OP(STRING_EQUAL, "string_equal", 2)
+XR_LIR_OP(ARRAY_EQUAL, "array_equal", 2)
 XR_LIR_OP(CLASS_SCALAR_WRITE, "class_scalar_write", 2)
 /* Calls the registered host leaf in bits with its exact number of borrowed Path strings. */
 XR_LIR_OP(HOST_PATH_BOOL, "host_path_bool", -1)
@@ -199,6 +201,8 @@ XR_LIR_OP(ARRAY_UNHOLD, "array_unhold", 1)
 XR_LIR_OP(ARRAY_HELD_GET, "array_held_get", 2)
 XR_LIR_OP(ARRAY_HELD_SET, "array_held_set", 3)
 XR_LIR_OP(ARRAY_HELD_PUSH, "array_held_push", 2)
+/* A failure landing retires the view and its owner together. */
+XR_LIR_OP(ARRAY_HELD_DROP, "array_held_drop", 1)
 XR_LIR_OP(ARRAY_HELD_LEN, "array_held_len", 1)
 /* A consumed formal enters its activation through exactly one adopt in the
  * entry block. The result owns the caller's transferred reference unchanged. */
@@ -210,6 +214,7 @@ XR_LIR_OP(PARAMETER_ADOPT, "adopt", 1)
 XR_LIR_OP(STRING_HOLD, "string_hold", 1)
 XR_LIR_OP(STRING_UNHOLD, "string_unhold", 1)
 XR_LIR_OP(STRING_HELD_APPEND, "string_held_append", 2)
+XR_LIR_OP(STRING_HELD_DROP, "string_held_drop", 1)
 XR_LIR_OP(STRING_HELD_LEN, "string_held_len", 1)
 
 /* GO schedules a closed worker. A successful await of Task<i64> produces
@@ -252,9 +257,10 @@ XR_LIR_OP(SCOPE_JOIN_CHECK, "scope_join_check", 1)
 XR_LIR_OP(SCOPE_FINISH_OK, "scope_finish_ok", 1)
 XR_LIR_OP(SCOPE_RAISE_DRAINED, "scope_raise_drained", 1)
 XR_LIR_OP(TASK_WAIT_RESULT, "task_wait_result", 1)
-XR_LIR_OP(PANIC_INFO_CODE, "panic_info_code", 1)
-XR_LIR_OP(PANIC_INFO_MESSAGE, "panic_info_message", 1)
 XR_LIR_OP(TASK_ERROR_EXACT, "task_error_exact", 1)
+XR_LIR_OP(ERROR_SNAPSHOT, "error_snapshot", 1)
+XR_LIR_OP(ERROR_IS, "error_is", 1)
+XR_LIR_OP(ERROR_NARROW, "error_narrow", 1)
 XR_LIR_OP(TASK_POLL, "task_poll", 1)
 XR_LIR_OP(TASK_CANCEL, "task_cancel", 1)
 XR_LIR_OP(TASK_CHECK_CANCELLED, "task_check_cancelled", 0)
@@ -275,8 +281,6 @@ XR_LIR_OP(TASK_LOCAL_PUSH, "task_local_push", 2)
 XR_LIR_OP(TASK_LOCAL_POP, "task_local_pop", 0)
 XR_LIR_OP(SLEEP_GUARD, "sleep_guard", -1)
 XR_LIR_OP(SLEEP_RAISE, "sleep_raise", 0)
-XR_LIR_OP(CHECKED_CHANNEL_NEW, "checked_channel_new", 1)
-XR_LIR_OP(CHECKED_CHANNEL_FIELD, "checked_channel_field", 1)
 /* Borrow literal inputs. Only the normal edge receives a new task owner. */
 XR_LIR_OP(CHECKED_TASK_AGGREGATE, "checked_task_aggregate", -1)
 XR_LIR_OP(TASK_IS_MAIN, "task_is_main", 0)
@@ -403,12 +407,36 @@ XR_LIR_OP(PARALLEL_PLAN_RANGE, "parallel_plan_range", 5)
 XR_LIR_OP(PARALLEL_PLAN_REDUCE, "parallel_plan_reduce", 7)
 XR_LIR_OP(PARALLEL_PLAN_MAP, "parallel_plan_map", 5)
 XR_LIR_OP(PARALLEL_PLAN_MAP_INTO, "parallel_plan_map_into", 6)
+/* The u8 status of the failure point just before it; only the FAIL_BR right
+ * after it reads the value. Zero is success. */
+XR_LIR_OP(FAIL_STATUS, "fail_status", 0)
+/* Ends a block after a failure point: the first edge continues on success,
+ * the second receives the status as its first parameter and the owners
+ * alive at the failure point; the failed result is not defined there. */
+XR_LIR_OP(FAIL_BR, "fail_br", 1)
+/* Leaves the function with a failure status received from a failure edge. */
+XR_LIR_OP(FAIL_RETURN, "fail_return", 1)
+/* The status after a cleanup fails on a normal or business exit. A normal
+ * exit passes constant zero, a business exit its original Error and that
+ * Error's metadata literal in bits. An already failing exit is arbitrated
+ * by UNWIND_BEGIN/END. */
+XR_LIR_OP(FAIL_DOUBLE, "fail_double", 2)
+/* A business error's propagation runs the cleanup code between enter and
+ * leave. A panic there replaces it, and the report of the panic names it.
+ * Enter borrows the error; bits names its error metadata literal. */
+XR_LIR_OP(REPLACED_ERROR_ENTER, "replaced_error_enter", 1)
+XR_LIR_OP(REPLACED_ERROR_LEAVE, "replaced_error_leave", 0)
+/* Park the status while running the cleanup calls of its landing. */
+XR_LIR_OP(UNWIND_BEGIN, "unwind_begin", 0)
+XR_LIR_OP(UNWIND_END, "unwind_end", 0)
+/* The Int result of the task whose discard guard this block's entry passed:
+ * the guard proved it completed without failure, so the read cannot fail. */
+XR_LIR_OP(TASK_GUARDED_I64, "task_guarded_i64", 1)
 /* Borrow the running task's binding chain as an i64; the Context made from
  * it retains it. Bind every key of a Context as one group that one
  * TASK_LOCAL_POP removes. */
 XR_LIR_OP(CONTEXT_CAPTURE, "context_capture", 0)
 XR_LIR_OP(CONTEXT_SPREAD, "context_spread", 1)
-XR_LIR_OP(CHECKED_PIPE_OPEN, "checked_pipe_open", 0)
 XR_LIR_OP(NET_LISTENER_CODE, "net_listener_code", 1)
 XR_LIR_OP(NET_STREAM_READ_OWNED, "net_stream_read_owned", 3)
 XR_LIR_OP(NET_WRITE, "net_write", 2)
@@ -428,10 +456,6 @@ XR_LIR_OP(NET_SOCKET_ERRNO, "net_socket_errno", 1)
 XR_LIR_OP(NET_UDP_BIND, "net_udp_bind", 2)
 XR_LIR_OP(HOST_PIPE_CLEANUP_CLOSE, "host_pipe_cleanup_close", 2)
 XR_LIR_OP(HOST_PIPE_CLEANUP_FINISH, "host_pipe_cleanup_finish", 0)
-/* The normal edge receives Process? and the failure edge the pending cause. */
-XR_LIR_OP(CHECKED_EXEC_SPAWN, "checked_exec_spawn", 3)
-XR_LIR_OP(CHECKED_EXEC_PIPE_OPEN, "checked_exec_pipe_open", 0)
-XR_LIR_OP(CHECKED_PIPE_READ, "checked_pipe_read", 2)
 /* Transfer the submitted Unit owner into its group's single explicit observation. */
 XR_LIR_OP(SCOPE_WATCH_UNIT, "scope_watch_unit", 2)
 XR_LIR_OP(SCOPE_AWAIT_UNIT, "scope_await_unit", 1)

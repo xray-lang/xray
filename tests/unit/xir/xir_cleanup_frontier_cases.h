@@ -18,8 +18,8 @@ static XrXirArtifact *cleanup_frontier_fixture(const XrXirCompileContext *contex
         {XR_XIR_CLEANUP_LEAVE, XR_XIR_UNIT, {0}, {3}, 2, {0}},
         {XR_XIR_CLEANUP_LEAVE, XR_XIR_UNIT, {0}, {4}, 0, {0}},
         {XR_XIR_RETURN, XR_XIR_UNIT, {0}, {0}, 0, {0}}};
-    XrXirBlock one = {0, 1, 0, 0};
-    XrXirBlock blocks[] = {{0, 2, 0, 0}, {2, 1, 0, 2}, {3, 1, 0, 3}, {4, 1, 0, 2}, {5, 1, 0, 0}};
+    XrXirBlock one = {.count=1};
+    XrXirBlock blocks[] = {{.count=2}, {.first=2,.count=1,.frontier=2}, {.first=3,.count=1,.frontier=3}, {.first=4,.count=1,.frontier=2}, {.first=5,.count=1}};
     uint32_t operands[] = {0, 0};
     XrXirType capture = XR_XIR_I64;
     XrXirFunction functions[] = {
@@ -57,17 +57,17 @@ static void cleanup_frontier_cases(void) {
     XrXirCheckedPacket packet = {0};
     CHECK(xr_xir_compile_checked_write(checked, &packet, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(checked);checked=NULL;
-    uint8_t encoded[80] = {0};
-    const uint32_t fields[] = {0, 2, 0, 0, 2, 1, 0, 2, 3, 1, 0, 3, 4, 1, 0, 2, 5, 1, 0, 0};
-    for (unsigned i = 0; i < 20; ++i) put32(encoded + i * 4, fields[i]);
+    uint8_t encoded[60] = {0};
+    const uint32_t fields[] = {0, 2, 0, 2, 1, 2, 3, 1, 3, 4, 1, 2, 5, 1, 0};
+    for (unsigned i = 0; i < 15; ++i) put32(encoded + i * 4, fields[i]);
     size_t at = 0; unsigned matches = 0;
     for (size_t i = 64; i + sizeof(encoded) <= packet.length; ++i)
         if (!memcmp(packet.bytes + i, encoded, sizeof(encoded))) { at = i; ++matches; }
     CHECK(matches == 1);
     for (unsigned b = 0; b < 5; ++b) {
-        put32(packet.bytes + at + b * 16 + 12, 6); digest_packet(&packet);
+        put32(packet.bytes + at + b * 12 + 8, 6); digest_packet(&packet);
         rejected(packet.bytes, packet.length);
-        put32(packet.bytes + at + b * 16 + 12, fields[b * 4 + 3]);
+        put32(packet.bytes + at + b * 12 + 8, fields[b * 3 + 2]);
     }
     digest_packet(&packet);
     CHECK(xr_xir_compile_checked_read(suite_context, packet.bytes, packet.length, &decoded, NULL) == XR_XIR_OK);
@@ -92,11 +92,11 @@ static void cleanup_error_frontier(void) {
         {XR_XIR_CLEANUP_REGISTER, XR_XIR_UNIT, {0}, {1}, 3, {0}},
         {XR_XIR_CLEANUP_ERROR, XR_XIR_UNIT, {0}, {2}, 0, {0}},
         {XR_XIR_RETURN, XR_XIR_UNIT, {0}, {0}, 0, {0}}};
-    XrXirBlock blocks[] = {{0, 1, 0, 0}, {1, 1, 0, 1}, {2, 1, 0, 0}};
+    XrXirBlock blocks[] = {{.count=1}, {.first=1,.count=1,.frontier=1}, {.first=2,.count=1}};
     XrXirInstruction main_ops[] = {
         {XR_XIR_CONST_INT, XR_XIR_I64, {0}, {0}, 0, {0}},
         {XR_XIR_RETURN, XR_XIR_UNIT, {0}, {0}, 0, {0}}};
-    XrXirBlock main_block = {0, 2, 0, 0};
+    XrXirBlock main_block = {.count=2};
     functions[1] = (XrXirFunction){"main", 4, NULL, 0, XR_XIR_I64, &main_block, 1, main_ops, 2, NULL, 0,.error_type=XR_XIR_NEVER};
     functions[3] = functions[2]; functions[3].parameter_count = 0; functions[3].parameters = NULL;
     functions[2] = (XrXirFunction){"owner", 5, &error, 1, XR_XIR_UNIT, blocks, 3, ops, 3, NULL, 0,.error_type=XR_XIR_ERROR};

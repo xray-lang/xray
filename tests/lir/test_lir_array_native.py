@@ -144,13 +144,14 @@ static void probe(void *context) {{
     Probe *p = context;
     XrtArrayItem item = {{0}};
     xrt_native_array_get(p->array, {kind}, 0, &item, 0);
+    if (xrt_exec_current()->status != XRT_STATUS_OK) return;
     {observe}
     p->value += (int64_t)((const XrtArrayBacking *)p->array)->length;
 }}
 int main(void) {{
     Probe p = {{xray_lir_entry(), 0}};
     XrtSourceMap map = {{NULL, 0, NULL, 0}};
-    xrt_run_standalone(&map, probe, &p, 0);
+    xrt_run_standalone(&map, probe, &p, 0, NULL);
     printf("%" PRId64 "\\n", p.value);
     xrt_managed_drop(p.array);
     return 0;
@@ -194,9 +195,18 @@ def slice_observer(args, generated, client, binary, command, work, run):
     record = native_observer(args, generated, client, binary, command, work, run,
                              slice_boundary_observer_source(generated), '-ownership-observer')
     cases = record['cases']
-    assert [row['mode'] for row in cases] == list(range(8)), cases
+    assert [row['mode'] for row in cases] == list(range(7)), cases
     assert all(row['bytes'] == row['controlBytes'] and row['blocks'] == row['controlBlocks']
                for row in cases), cases
+    executable = work / (generated.stem + '-ownership-observer' + ('.exe' if os.name == 'nt' else ''))
+    record['fatalCases'] = []
+    for mode in range(1, 7):
+        result = run([executable, mode], work, 1)
+        assert result.stdout.splitlines() == [f'checked {mode}'.encode()], (mode, result.stdout, result.stderr)
+        status = 3 if mode <= 4 else 5
+        diagnostic = f'XR_RUN_6002: value operation rejected (status {status}) at unknown source\n'.encode()
+        assert result.stderr == diagnostic, (mode, result.stderr, diagnostic)
+        record['fatalCases'].append({'mode': mode, 'exit': result.returncode, 'diagnostic': diagnostic.decode()})
     return record
 
 
@@ -215,9 +225,22 @@ def forward_observer(args, generated, client, binary, command, work, run):
     record = native_observer(args, generated, client, binary, command, work, run,
                              array_forward_observer_source(generated), '-array-forward-observer')
     cases = record['cases']
-    assert [(row['pair'], row['mode']) for row in cases] == [(pair, mode) for pair in range(2) for mode in range(12)]
+    assert [(row['pair'], row['mode']) for row in cases] == [(pair, mode) for pair in range(2) for mode in range(8)]
     assert all(row['attempts'] == 1 and row['fast'] == (row['mode'] in (0, 1)) and
                row['bytes'] == row['controlBytes'] and row['blocks'] == row['controlBlocks'] for row in cases), cases
+    fatal_modes = (3, 4, 6)
+    assert all(row['completed'] == (row['mode'] not in fatal_modes) for row in cases), cases
+    executable = work / (generated.stem + '-array-forward-observer' + ('.exe' if os.name == 'nt' else ''))
+    record['fatalCases'] = []
+    for pair in range(2):
+        for mode in fatal_modes:
+            result = run([executable, pair, mode], work, 1)
+            expected = result.stdout.replace(b'\r\n', b'\n')
+            actual = result.stderr.replace(b'\r\n', b'\n')
+            assert expected.startswith(b'XR_RUN_6002: value operation rejected (status 5) at '), expected
+            assert actual == expected and actual.endswith(b'\n'), (pair, mode, expected, actual)
+            record['fatalCases'].append({'pair': pair, 'mode': mode, 'exit': result.returncode,
+                                         'diagnostic': actual.decode('utf-8').rstrip()})
     return record
 
 
@@ -277,12 +300,10 @@ def run_case(args, name, answer, work, run):
             return {'stdout': result.stdout.decode(), 'exit': result.returncode,
                     'stderr': result.stderr.decode(),
                     'sourceSHA256': hashlib.sha256(generated.read_bytes()).hexdigest()}
-        position = (b'unknown source' if name.startswith('slice-state-unready-') else
-                    b'array-c.xr:3:1' if name.startswith('repeat-negative') else
-                    b'array-c.xr:37:9' if name.endswith('read') else b'array-c.xr:41:7')
+        # A typed panic names its code; it carries no source position.
+        position = (b'[Uncaught Panic] E0422:' if name.startswith('repeat-negative') else
+                    b'[Uncaught Panic] E0505: module value read before its initializer ran\n')
         assert not result.stdout and position in result.stderr, (name, result.stdout, result.stderr)
-        if name.startswith('slice-state-unready-'):
-            assert result.stderr.startswith(b'XR_RUN_6002:'), (name, result.stderr)
     else:
         expected_stdout = (str(answer) + os.linesep).encode()
         assert result.stdout == expected_stdout and not result.stderr, (name, result.stdout, result.stderr)
@@ -322,6 +343,7 @@ def main():
     work = Path(tempfile.mkdtemp(prefix='array-native-', dir=args.work))
     expected = {'nullable-array-u8': 231, 'nullable-array-i64': -91,
                 'scalar-edge-swap': 2011, 'scalar-edge-mixed': 2011, 'scalar-edge-pod': 2018,
+                'scalar-edge-swap-bound': 2011, 'scalar-edge-mixed-bound': 2011,
                 'slice-callback-direct-i64': 4, 'slice-callback-direct-u8': 4,
                 'slice-callback-indirect-i64': 4, 'slice-callback-indirect-u8': 4,
                 'slice-proof-branch-i64': 40, 'slice-proof-branch-u8': 40,

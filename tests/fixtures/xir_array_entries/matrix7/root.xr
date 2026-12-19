@@ -6,8 +6,26 @@ export fn case0()->Array<(i64,Error)> {
     const value:Error=Failure.Full{box:Box(7),text:"owned中"}
     return producer.round<Error>(value)
 }
-export fn case1()->Array<(i64,PanicInfo)> {
-    try{producer.divide(0)}
-    catch panic(info:PanicInfo){return producer.round<PanicInfo>(info)}
+export fn case1()->Array<(i64,Failure)> {
+    try { fail() }
+    catch (error:Failure) { return producer.round<Failure>(error) }
     return []
+}
+fn fail() throws(Failure) {
+    throw Failure.Full{box:Box(7),text:"owned中"}
+}
+export fn fatalDivide()->i64 { return producer.divide(0) }
+
+export fn checkPayload() {
+    const values=case1()
+    assert(len(values)==2)
+    const (firstIndex,first)=values[0]
+    const (lastIndex,last)=values[1]
+    assert(firstIndex==0&&lastIndex==1)
+    match(first){
+        Failure.Full{box,text}=>{assert(box.value==7&&text=="owned中")},
+    }
+    match(last){
+        Failure.Full{box,text}=>{assert(box.value==7&&text=="owned中")},
+    }
 }

@@ -42,8 +42,20 @@ static void lir_array_cell_input(LirArrayCellFlow *flow, uint32_t block) {
     const LirGraph *g = flow->graph;
     memset(flow->current, block == g->entry ? LIR_ARRAY_CELL_EMPTY : 0, flow->count);
     for (uint32_t p = g->offsets[block]; p < g->offsets[block + 1]; ++p) {
-        const uint8_t *out = &flow->out[(size_t)g->predecessors[p] * flow->count];
-        for (uint32_t c = 0; c < flow->count; ++c) flow->current[c] |= out[c];
+        uint32_t predecessor = g->predecessors[p];
+        const uint8_t *out = &flow->out[(size_t)predecessor * flow->count];
+        const XrLirBlockData *body = &flow->function->blocks[predecessor];
+        /* A constructor only produces the Cell on the normal edge. Keep
+         * the failure edge empty even when the target has other inputs. */
+        uint32_t failed = 0;
+        if (body->instruction_count >= 3) {
+            const XrLirInstructionView *term = &body->instructions[body->instruction_count - 1].view;
+            const XrLirInstructionView *point = &body->instructions[body->instruction_count - 3].view;
+            if (term->op == XR_LIR_FAIL_BR && term->edges[1].target == block + 1 &&
+                point->op == XR_LIR_CELL_NEW) failed = flow->owners[point->result - 1];
+        }
+        for (uint32_t c = 0; c < flow->count; ++c)
+            flow->current[c] |= c + 1 == failed ? LIR_ARRAY_CELL_EMPTY : out[c];
     }
 }
 static void lir_array_cell_transfer(LirArrayCellFlow *flow, uint32_t block) {
@@ -96,6 +108,25 @@ static bool lir_cfg_cell_use(const XrLirModule *m, const XrLirInstructionView *v
         v->op == XR_LIR_SET_ADD || v->op == XR_LIR_SET_REMOVE || v->op == XR_LIR_SET_CLEAR;
 }
 
+/* A checked State borrow is adjacent to its consumer across the success
+ * edge only. No join, intervening use or alternate input may carry it. */
+static bool lir_class_borrow_adjacent(const LirArrayCellFlow *flow, uint32_t id, uint32_t block, uint32_t i) {
+    const XrLirFunctionData *f = flow->function;
+    if (i) return f->values[id - 1].block == block + 1 && f->blocks[block].instructions[i - 1].view.result == id;
+    const LirGraph *g = flow->graph;
+    if (block == g->entry || g->offsets[block + 1] - g->offsets[block] != 1) return false;
+    uint32_t pred = g->predecessors[g->offsets[block]];
+    const XrLirBlockData *source = &f->blocks[pred];
+    uint32_t count = source->instruction_count;
+    if (f->values[id - 1].block != pred + 1 || count < 3) return false;
+    const XrLirInstructionView *borrow = &source->instructions[count - 3].view;
+    const XrLirInstructionView *status = &source->instructions[count - 2].view;
+    const XrLirInstructionView *branch = &source->instructions[count - 1].view;
+    return borrow->op == XR_LIR_CLASS_REF_STATE && borrow->result == id &&
+        status->op == XR_LIR_FAIL_STATUS && branch->op == XR_LIR_FAIL_BR &&
+        branch->operands[0] == status->result && branch->edges[0].target == block + 1;
+}
+
 static XrLirStatus lir_array_cell_block(LirArrayCellFlow *flow, uint32_t function,
     uint32_t block, XrLirDiagnostic *d) {
     const XrLirFunctionData *f = flow->function;
@@ -133,7 +164,7 @@ static XrLirStatus lir_array_cell_block(LirArrayCellFlow *flow, uint32_t functio
                         function, block + 1, i + 1, &v->source);
             }
             if (xr_lir_class_ref_payload(flow->module, type) && !value->parameter && !owner &&
-                (v->op != XR_LIR_CALL || value->block != block + 1 || i == 0 || body->instructions[i - 1].view.result != id))
+                (v->op != XR_LIR_CALL || !lir_class_borrow_adjacent(flow, id, block, i)))
                 return xr_lir_internal_error(d, "Class State borrow requires its immediate direct call",
                     function, block + 1, i + 1, &v->source);
             if (lir_cfg_cell_release(v->op)) {
@@ -167,6 +198,11 @@ static XrLirStatus lir_array_cell_block(LirArrayCellFlow *flow, uint32_t functio
                 if (flow->current[c] != LIR_ARRAY_CELL_EMPTY)
                     return xr_lir_internal_error(d, "Managed Cell owner requires release on each normal exit",
                         function, block + 1, i + 1, &v->source);
+        if (v->op == XR_LIR_FAIL_RETURN)
+            for (uint32_t c = 0; c < flow->count; ++c)
+                if (flow->current[c] != LIR_ARRAY_CELL_EMPTY)
+                    return xr_lir_internal_error(d, "Managed Cell owner requires release on each failure exit",
+                        function, block + 1, i + 1, &v->source);
         if (v->op == XR_LIR_RETURN_ERROR) {
             for (uint32_t id = 0; id < f->value_count; ++id) {
                 if (flow->owners[id] && xr_lir_class_ref_payload(flow->module, f->values[id].type) &&
@@ -183,6 +219,21 @@ static XrLirStatus lir_array_cell_block(LirArrayCellFlow *flow, uint32_t functio
     return XR_LIR_OK;
 }
 
+/* A recovered activation may check its initializer before allocating
+ * the Class binding. No loop, join or exceptional edge can enter this
+ * straight-line continuation of the activation entry. */
+static bool lir_class_cell_entry(const XrLirFunctionData *f, const LirGraph *g, uint32_t block) {
+    while (block != g->entry) {
+        if (!f->may_cancel || g->offsets[block + 1] - g->offsets[block] != 1) return false;
+        uint32_t pred = g->predecessors[g->offsets[block]];
+        if (g->rank[pred] >= g->rank[block]) return false;
+        const XrLirInstructionView *branch = lir_terminator(f, pred);
+        if (branch->op != XR_LIR_FAIL_BR || branch->edges[0].target != block + 1) return false;
+        block = pred;
+    }
+    return true;
+}
+
 static XrLirStatus lir_array_cells(const XrLirModule *m, const XrLirFunctionData *f, uint32_t function,
     const LirGraph *g, XrLirDiagnostic *d) {
     uint32_t count = 0;
@@ -190,8 +241,13 @@ static XrLirStatus lir_array_cells(const XrLirModule *m, const XrLirFunctionData
         bool cell = lir_cfg_cell_value(m, f, &f->values[v]);
         if (!cell && !lir_cfg_reference(m, f->values[v].type)) continue;
         const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, v + 1);
-        if (cell && definition && definition->op == XR_LIR_CELL_NEW) ++count;
-        else if (lir_cfg_reference(m, f->values[v].type) && definition &&
+        if (cell && definition && definition->op == XR_LIR_CELL_NEW) {
+            if (xr_lir_class_ref_payload(m, f->values[v].type) &&
+                !lir_class_cell_entry(f, g, f->values[v].block - 1))
+                return xr_lir_internal_error(d, "Class Cell requires the activation entry or its checked continuation",
+                    function, f->values[v].block, 0, &definition->source);
+            ++count;
+        } else if (lir_cfg_reference(m, f->values[v].type) && definition &&
             (definition->op == XR_LIR_ARRAY_BORROW || definition->op == XR_LIR_MAP_BORROW ||
              definition->op == XR_LIR_SET_BORROW || definition->op == XR_LIR_CLASS_REF_STATE))
             continue;

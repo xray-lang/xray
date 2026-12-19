@@ -60,7 +60,7 @@ static void path_array_checked_cases(void) {
         {XR_XIR_PLACE_WRITE,XR_XIR_UNIT,{5,6},{0},0,{0}},
         {XR_XIR_PLACE_READ,XR_XIR_I64,{5},{0},0,{0}},
         {XR_XIR_RETURN,XR_XIR_UNIT,{8},{0},0,{0}}};
-    XrXirInstruction ops[9]; XrXirBlock block = {0,9,0,0};
+    XrXirInstruction ops[9]; XrXirBlock block = {.count=9};
     XrXirFunction function = {"paths",5,&parameter,1,XR_XIR_I64,&block,1,ops,9,NULL,0,.error_type=XR_XIR_NEVER};
     XrXirModule module = {XR_XIR_BUILT,&function,1,NULL,NULL,&types,NULL, XR_XIR_PROGRAM, NULL};
     for (unsigned mode = 0; mode < 8; ++mode) {
@@ -150,7 +150,7 @@ static void path_ancestor_checked_cases(void) {
         {XR_XIR_PLACE_WRITE,XR_XIR_UNIT,{4,5},{0},0,{0}},
         {XR_XIR_PLACE_READ,XR_XIR_I64,{4},{0},0,{0}},
         {XR_XIR_RETURN,XR_XIR_UNIT,{7},{0},0,{0}}};
-    XrXirBlock blocks[] = {{0,1,0,0},{0,2,0,0},{0,8,0,0}};
+    XrXirBlock blocks[] = {{.count=1},{.count=2},{.count=8}};
     XrXirFunction functions[] = {
         {"init",4,NULL,0,XR_XIR_UNIT,&blocks[0],1,init,1,NULL,0,.error_type=XR_XIR_NEVER},
         {"main",4,NULL,0,XR_XIR_I64,&blocks[1],1,main,2,NULL,0,.error_type=XR_XIR_NEVER},

@@ -251,6 +251,19 @@ static inline bool xrt_value_image_nullable_array_element(const XrtValueImage *i
         xrt_value_kind_is_nullable_array_payload(image->types[row->nullable_element - 1].kind);
 }
 
+/* Only finite Array chains ending in scalar or nullable scalar rows admit
+ * element equality. Decreasing image indices rule out recursive sum layouts. */
+static inline uint32_t xrt_array_equal_depth(const XrtValueImage *image, uint32_t type) {
+    if (!image || !image->types || !type || type > image->type_count) return 0;
+    for (uint32_t depth = 1; ; ++depth) {
+        const XrtValueImageType *array = &image->types[type - 1];
+        if (xrt_value_kind_is_scalar_array(array->kind)) return depth;
+        if (array->kind != XRT_VALUE_ARRAY_INLINE || !array->element || array->element >= type) return 0;
+        type = array->element;
+        if (xrt_value_image_nullable_array_element(image, type - 1)) return depth;
+    }
+}
+
 static inline bool xrt_value_image_nested_array_element(const XrtValueImage *image, uint32_t index) {
     if (!image || !image->types || index >= image->type_count) return false;
     for (;;) {
@@ -438,12 +451,36 @@ static inline bool xrt_value_image_class_optional_enum(const XrtValueImage *imag
         type->size - type->nullable_payload == child->size;
 }
 
+static inline bool xrt_value_image_unit_result(const XrtValueImage *image, uint32_t index) {
+    const XrtValueImageType *row = &image->types[index];
+    if (row->kind != XRT_VALUE_SUM || row->flags || row->owned_count || row->dynamic_owners != 1 ||
+        row->field_count != 1 || !image->slots || row->first_field >= image->slot_count ||
+        row->variant_count != XR_XIR_TASK_RESULT_COUNT || !image->variants ||
+        row->first_variant > image->variant_count || image->variant_count - row->first_variant < row->variant_count)
+        return false;
+    const XrtValueImageSlot *slot = &image->slots[row->first_field];
+    if (slot->flags || slot->name_length || slot->offset != row->sum_payload || !slot->type || slot->type > index)
+        return false;
+    const XrtValueImageType *child = &image->types[slot->type - 1];
+    if (child->kind != XRT_VALUE_ERASED_ERROR || child->size != sizeof(XrtManagedHeader *) ||
+        child->alignment != _Alignof(XrtManagedHeader *) || child->owned_count != 1 || child->dynamic_owners)
+        return false;
+    XrtValueSumVariantSpec variants[XR_XIR_TASK_RESULT_COUNT];
+    for (unsigned n = 0; n < XR_XIR_TASK_RESULT_COUNT; ++n) {
+        XrtValueImageVariant v = image->variants[row->first_variant + n];
+        variants[n] = (XrtValueSumVariantSpec){v.first_field, v.field_count};
+    }
+    return xrt_value_unit_result_layout(row->size, row->alignment, row->sum_tag, row->sum_tag_size,
+        row->sum_payload, variants);
+}
+
 static inline bool xrt_value_image_inline_array_element(const XrtValueImage *image, uint32_t index) {
     if (!image || !image->types || index >= image->type_count) return false;
     const XrtValueImageType *row = &image->types[index];
     return xrt_value_inline_array_element_supported(row->kind, row->class_storage) ||
         xrt_value_image_json_scalar_shape(image, index) || xrt_value_image_path_segment(image, index) ||
         xrt_value_image_payloadless_sum(row) || xrt_value_image_array_sum_shape(image, index) ||
+        xrt_value_image_unit_result(image, index) ||
         xrt_value_image_nested_array_element(image, index) || xrt_value_image_nullable_array_element(image, index);
 }
 
@@ -499,6 +536,8 @@ typedef struct XrtBoundClass {
  * All metadata, including temporary vectors, uses the supplied billing owner.
  * Failure leaves *empty unchanged. An entirely empty image succeeds without
  * allocation and leaves *empty NULL. A live set is move-only. */
+/* Validate external borrowed images before VM admission. */
+XR_FUNC XrtManagedStatus xrt_value_image_admit(XrtBillingOwner *, const XrtValueImage *);
 XR_FUNC XrtManagedStatus xrt_value_image_bind(XrtBillingOwner *, const XrtValueImage *,
     XrtManagedLease code, XrtValueImagePlans **empty);
 /* The caller authenticates an owned JSON value against this exact code and

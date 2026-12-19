@@ -1,0 +1,29 @@
+enum Exit { Stopped }
+
+fn idle(gate: Receiver<i64>) {
+    gate.recv()
+}
+fn failed() throws(Exit) { throw Exit.Stopped }
+fn panicked(value: i64) { print(1 / value) }
+
+fn run() {
+    const (hold, gate) = Channel<i64>(1)
+    var complete = go idle(gate)
+    assert(complete.poll() == null)
+    hold.send(1)
+    const success = complete.awaitResult()
+    match (success) {
+        TaskResult.Success { value } => print("success"),
+        _ => assert(false),
+    }
+    print(complete.poll()!.ordinal)
+
+    var bad = go failed()
+    match (bad.awaitResult()) {
+        TaskResult.Error { error } => print("error"),
+        _ => assert(false),
+    }
+    var crash = go panicked(0)
+    await crash
+}
+run()

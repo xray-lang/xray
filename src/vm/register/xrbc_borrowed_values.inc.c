@@ -28,11 +28,10 @@ static bool rbc_borrowed_home_ranges(const XrRbcModule *module,const XrRbcValueC
             homes->bytes[home->first_bytes].offset || homes->bytes[home->first_bytes].size!=sizeof(XrtFunction)) return false;
         if (home->parameter) {
             if (home->parameter>code->parameter_count || code->parameters[home->parameter-1]!=v ||
-                home->offset!=SIZE_MAX || home->temporary_offset!=SIZE_MAX || home->borrow_source) return false;
+                home->offset!=SIZE_MAX || home->borrow_source) return false;
         } else if (home->offset==SIZE_MAX) return false;
-        size_t offsets[]={home->offset,home->temporary_offset};
-        for (size_t n=0;n<2;++n) {
-            size_t offset=offsets[n]; if (offset==SIZE_MAX) continue;
+        size_t offset=home->offset;
+        if (offset!=SIZE_MAX) {
             if (offset%_Alignof(XrtFunction) || offset>homes->frame.payload_size ||
                 sizeof(XrtFunction)>homes->frame.payload_size-offset) return false;
             ranges[count++]=(RbcBorrowedRange){offset,offset+sizeof(XrtFunction)};
@@ -53,7 +52,8 @@ static bool rbc_borrowed_home_ranges(const XrRbcModule *module,const XrRbcValueC
 }
 static XrRbcStatus rbc_borrowed_home_admit(const XrRbcModule *module,const XrRbcFunction *function,
     const XrRbcValueCode *code) {
-    if (code->error_type || code->error_unit || code->strict_utf8 || code->string_binding_setup || code->value_count==UINT32_MAX || !code->locations || code->parameter_count!=function->parameter_count ||
+    if (code->error_type || code->error_unit || code->task_error_literal || code->task_error_key ||
+        code->strict_utf8 || code->string_binding_setup || code->value_count==UINT32_MAX || !code->locations || code->parameter_count!=function->parameter_count ||
         (code->parameter_count && !code->parameters) || code->access_count>65536 ||
         (code->access_count && !code->accesses) || (code->argument_count && !code->arguments) ||
         code->scope_count!=rbc_function_scopes(module,function).count ||
@@ -124,10 +124,10 @@ static XrRbcStatus rbc_borrowed_values_admit(const XrRbcModule *module) {
     if (image) {
         if (image->type_count && !image->types) return XR_RBC_INVALID;
         for (uint32_t n=0;n<image->type_count;++n) if (image->types[n].kind==XRT_VALUE_ENVIRONMENT) return XR_RBC_INVALID;
-        XrtBillingOwner *billing=NULL; XrtValueImagePlans *plans=NULL;
+        XrtBillingOwner *billing=NULL;
         XrtManagedStatus status=xrt_billing_owner_new(NULL,SIZE_MAX,&billing);
-        if (status==XRT_MANAGED_OK) status=xrt_value_image_bind(billing,image,(XrtManagedLease){0},&plans);
-        xrt_value_image_drop(&plans); xrt_billing_owner_drop(billing);
+        if (status==XRT_MANAGED_OK) status=xrt_value_image_admit(billing,image);
+        xrt_billing_owner_drop(billing);
         if (status!=XRT_MANAGED_OK) return status==XRT_MANAGED_OOM ? XR_RBC_OUT_OF_MEMORY : XR_RBC_INVALID;
     }
     const XrRbcCallableEntry *entries=module->borrowed_callable_entries;

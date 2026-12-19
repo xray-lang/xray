@@ -258,7 +258,7 @@ static void ca_unsigned(CArrayFixture *c, XrLirBlock entry, const char *name, Xr
 
 /* A real owner forces selected-edge transactions while primitive phi values
  * exchange in parallel. Pointer and POD controls keep legacy publication. */
-static void ca_scalar_edges(CArrayFixture *c, XrLirFunction root, XrLirBlock entry, unsigned mode) {
+static void ca_scalar_edges(CArrayFixture *c, XrLirFunction root, XrLirBlock entry, unsigned mode, bool bound) {
     bool mixed=mode!=0; XrLirType extra=XR_LIR_PTR;
     if (mode==2) OK(xr_lir_tuple_i64_type(c->module,1,&extra));
     XrLirType types[] = {XR_LIR_ARRAY,XR_LIR_I64,XR_LIR_I64,XR_LIR_I64,extra};
@@ -277,6 +277,10 @@ static void ca_scalar_edges(CArrayFixture *c, XrLirFunction root, XrLirBlock ent
      * with two producers cannot stay in one home, so it moves on its edges
      * even when its payload is fixed I64. */
     XrLirValue array=ca_call_array(c,entry,ca_helper(c,1),seven);
+    /* Keep a second, addressable owner alive across the same three edges
+     * so the frame-backed transfer tests remain independent of the locals. */
+    XrLirValue cell={0};
+    if (bound) cell=ca_value(c,entry,XR_LIR_CELL_NEW,XR_LIR_ARRAY_CELL,&array,1);
     XrLirValue initial[]={array,ca_constant(c,entry,10),ca_constant(c,entry,20),ca_constant(c,entry,0),{0}};
     if (mode==2) {
         initial[4]=ca_value(c,entry,XR_LIR_RECORD_NEW,extra,&seven,1);
@@ -302,6 +306,7 @@ static void ca_scalar_edges(CArrayFixture *c, XrLirFunction root, XrLirBlock ent
     total=ca_binary(c,done,XR_LIR_ADD,total,ca_intrinsic(c,done,XR_LIR_ARRAY_OP_LEN,XR_LIR_I64,result,1));
     if (mode==2) total=ca_binary(c,done,XR_LIR_ADD,total,ca_value(c,done,XR_LIR_RECORD_FIELD,XR_LIR_I64,&result[3],1));
     ca_effect(c,done,XR_LIR_ARRAY_DROP,result[0]);
+    if (bound) ca_effect(c,done,XR_LIR_ARRAY_CELL_DROP,cell);
     ca_return(c,done,total);
 }
 
@@ -367,7 +372,8 @@ static void array_c_fixture(const char *name, XrLirModule **output, XrLirFunctio
     OK(xr_lir_add_block(c.module, *root, NULL, 0, &entry));
     OK(xr_lir_set_entry(c.module, *root, entry));
     if (!strncmp(name,"scalar-edge-",12)) {
-        ca_scalar_edges(&c,*root,entry,!strcmp(name,"scalar-edge-pod") ? 2u : !strcmp(name,"scalar-edge-mixed") ? 1u : 0u);
+        ca_scalar_edges(&c,*root,entry,!strcmp(name,"scalar-edge-pod") ? 2u : strstr(name,"-mixed") ? 1u : 0u,
+            strstr(name,"-bound")!=NULL);
         OK(xr_lir_module_finish(c.module,NULL)); *output=c.module; return;
     }
     if (c.element == XR_LIR_U8 || c.element == XR_LIR_U64) {

@@ -30,19 +30,20 @@ def array_forward_observer_source(generated):
         fragment = emitted[match.start():position]
         if re.search(r"\b(?:v|p)\d+\b|xrl_root|enter_(?:payload|locations)", fragment):
             raise ValueError("forwarding fragment depends on other values or inserts Frame setup")
-        if fragment.count("xrt_place_copy_replace(") != 1 or fragment.count("xrt_managed_slot_drop(") != 1:
+        if fragment.count("xrt_place_copy_replace(") != 1 or fragment.count("xrt_managed_home_clear(") != 1:
             raise ValueError("original COPY and original DROP must both remain")
         kinds = re.findall(r"\.nulls=(XRT_PLACE_\w+)", fragment)
         if len(kinds) != 2 or kinds[1] != "XRT_PLACE_NONNULL":
             raise ValueError("forwarding fragment changed original source nullability")
         kind = "READ" if kinds[0] == "XRT_PLACE_NULLABLE" else "NEW"
-        source_ids = re.findall(r"xrt_native_managed_failure\(status, UINT32_C\((\d+)\)\)", fragment)
-        factories = re.findall(
-            r"(?:xrt_managed_frame_enter_locations\(xrl_root, |xrl_enter_locations\()"
-            r"&xrl_frame_(\d+), &xrl_frame_locations(?:\)|, (?:UINT32_C\(\d+\)|xrl_call_source)\))",
-            emitted[:match.start()])
-        if len(source_ids) != 2 or not factories:
-            raise ValueError("fragment lost original diagnostics or actual factory locations")
+        if re.search(r"\bgoto\b|->status|\bxrl_(?:exec|pending)\b", fragment):
+            raise ValueError("physical COPY failure cannot branch to a pending status")
+        source_ids = re.findall(
+            r"if \(status != XRT_MANAGED_OK\) \{ xrt_fatal_managed\("
+            r"xrt_exec_current\(\), status, UINT32_C\((\d+)\)\);\s+\}", fragment)
+        factories = re.findall(r"xrl_root = xrl_enter_locations\(&xrl_frame_(\d+), &xrl_frame_locations, UINT32_C\(\d+\)\);", emitted[:match.start()])
+        if len(source_ids) != 1 or not factories:
+            raise ValueError("fragment lost the original COPY diagnostic or actual factory locations")
         function = factories[-1]
         owner_vector = re.search(rf"xrl_owners_{function}\[\] = \{{(.*?)\}};", emitted, re.DOTALL)
         if not owner_vector:
@@ -63,6 +64,8 @@ def array_forward_observer_source(generated):
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_managed_root.h"
 #include "runtime/native/xnative_values.h"
+#include "runtime/native/xnative_status.h"
+#include "shared/xr_value_format_core.h"
 #include "xray_native_values.h"
 #include <inttypes.h>
 #include <stdio.h>
@@ -72,23 +75,23 @@ def array_forward_observer_source(generated):
 '''
     text += f'#include "{generated.name}"\n'
     text += r'''
-enum ForwardMode { LOCAL_ONE, SNAPSHOT_TWO, BUSY, SOURCE_PENDING, TARGET_PENDING,
-    OLD_TARGET, EMPTY_SOURCE, COUNT_MAX, COUNT_ZERO, SHARED_ONE, SHARED_LIMIT, SAME_TARGET, MODE_COUNT };
+enum ForwardMode { LOCAL_ONE, SNAPSHOT_TWO,
+    OLD_TARGET, COUNT_MAX, COUNT_ZERO, SHARED_ONE, SHARED_LIMIT, SAME_TARGET, MODE_COUNT };
 typedef struct ForwardObservation {
     XrtValueRoot values;
     XrtBillingOwner *billing;
     XrtManagedFrameLocations view;
-    XrtManagedSlotLocation domain;
     XrtManagedHeader *incoming, *snapshot, *before_source, *before_target;
     XrtBillingStats before, without_old;
     size_t pair, attempts;
     enum ForwardMode mode;
     int32_t count_before, count_after;
-    bool fast, completed, failed, count_fault, domain_held;
+    bool fast, completed, failed, count_fault;
     uint32_t failure_source;
     XrtManagedStatus failure_status;
 } ForwardObservation;
 static ForwardObservation observation;
+static bool fatal_probe;
 static void unchanged_storage(XrtBillingStats before, XrtBillingStats after) {
     REQUIRE(before.bytes==after.bytes && before.blocks==after.blocks);
 }
@@ -124,7 +127,12 @@ static bool observed_try(XrtManagedFrame *frame, void *payload, const XrtManaged
     REQUIRE(before.allocations==xrt_billing_owner_stats(observation.billing).allocations);
     return success;
 }
-static _Noreturn void observed_failure(XrtManagedStatus status, uint32_t source) {
+static int expected_write(void *context, const void *bytes, size_t length) {
+    (void)context;
+    return fwrite(bytes,1,length,stdout)==length;
+}
+static void observed_failure(XrtExec *exec, XrtManagedStatus status, uint32_t source) {
+    REQUIRE(exec == xrt_exec_current() && exec->status == XRT_STATUS_OK);
     const size_t *g=geometry[observation.pair];
     REQUIRE(!observation.fast && observation.attempts==1 && source==copy_sources[observation.pair] &&
         *owner_field(g[1])==observation.before_source && *owner_field(g[3])==observation.before_target);
@@ -132,20 +140,30 @@ static _Noreturn void observed_failure(XrtManagedStatus status, uint32_t source)
     unchanged_storage(observation.before,xrt_billing_owner_stats(observation.billing));
     REQUIRE(observation.before.allocations==xrt_billing_owner_stats(observation.billing).allocations);
     observation.failed=true; observation.failure_status=status; observation.failure_source=source;
-    /* Restore only the deliberately injected fault before actual runtime drain. */
-    if (observation.count_fault) atomic_store_explicit(&observation.incoming->references,1,memory_order_relaxed);
-    if (observation.domain_held) { xrt_managed_domain_leave(observation.domain); observation.domain_held=false; }
-    xrt_native_managed_failure(status,source);
+    REQUIRE(observation.count_fault && status==XRT_MANAGED_REFCOUNT &&
+        xrt_managed_value_status(status)==XR_XIR_VALUE_REFCOUNT_LIMIT);
+    if (fatal_probe) {
+        const XrValueFormatSink sink={NULL,expected_write};
+        REQUIRE(source && source<=xrt_standalone_source_map.count);
+        REQUIRE(xrt_value_failure_format(XR_XIR_VALUE_REFCOUNT_LIMIT,
+            &xrt_standalone_source_map.locations[source-1],NULL,&sink));
+        REQUIRE(fflush(stdout)==0);
+        xrt_fatal_managed(exec,status,source);
+    }
+    /* For the independent ownership probe, stop before the fatal sink and
+     * restore only the injected count so the real root can drain. */
+    atomic_store_explicit(&observation.incoming->references,1,memory_order_relaxed);
 }
 '''
     for index, kind in enumerate(("NEW", "READ")):
         fragment = selected[kind][0].replace("xrt_managed_frame_try_forward(", "observed_try(")
-        fragment = fragment.replace("xrt_native_managed_failure(", "observed_failure(")
+        fragment = re.sub(r"xrt_fatal_managed(\([^;]+;)", r"observed_failure\1 return;", fragment)
         text += f'''static void emitted_pair_{index}(XrtManagedFrame *xrl_frame, void *xrl_payload,
     const XrtManagedFrameLocations *factory) {{
     XrtManagedFrameLocations xrl_frame_locations=*factory;
     bool xrl_binding_forwarded=false;
 {fragment}
+    REQUIRE(xrt_exec_current()->status == XRT_STATUS_OK);
 }}
 '''
     text += r'''
@@ -156,33 +174,24 @@ static void execute_pair(void *unused) {
     XrtManagedRoot *root=xrt_native_managed_root(copy_sources[observation.pair]);
     REQUIRE(xrt_managed_frame_enter_locations(root,frame_specs[observation.pair],&observation.view)==XRT_MANAGED_OK);
     const size_t *g=geometry[observation.pair];
-    if (observation.mode!=EMPTY_SOURCE) {
-        int64_t key=17;
-        REQUIRE(xrt_array_backing_i64_create(observation.view.frame,g[0],types,&key,1,1)==XRT_MANAGED_OK);
-        observation.incoming=*owner_field(g[1]); REQUIRE(observation.incoming);
-    }
+    int64_t key=17;
+    XrtManagedHeader *made=NULL;
+    REQUIRE(xrt_array_backing_i64_create(types,&key,1,1,&made)==XRT_MANAGED_OK);
+    REQUIRE(xrt_managed_slot_replace(observation.view.frame,g[0],&made)==XRT_MANAGED_OK);
+    observation.incoming=*owner_field(g[1]); REQUIRE(observation.incoming);
     if (observation.mode==SNAPSHOT_TWO) {
         observation.snapshot=observation.incoming; REQUIRE(xrt_managed_retain(observation.snapshot));
     }
     observation.without_old=xrt_billing_owner_stats(observation.billing);
     if (observation.mode==OLD_TARGET) {
         int64_t old=23;
-        REQUIRE(xrt_array_backing_i64_create(observation.view.frame,g[2],types,&old,1,1)==XRT_MANAGED_OK);
+        XrtManagedHeader *prior=NULL;
+        REQUIRE(xrt_array_backing_i64_create(types,&old,1,1,&prior)==XRT_MANAGED_OK);
+        REQUIRE(xrt_managed_slot_replace(observation.view.frame,g[2],&prior)==XRT_MANAGED_OK);
     }
     if (observation.mode==SAME_TARGET) {
         XrtManagedHeader *owned=observation.incoming; REQUIRE(xrt_managed_retain(owned));
         REQUIRE(xrt_managed_slot_adopt(observation.view.frame,g[2],&owned)==XRT_MANAGED_OK && !owned);
-    }
-    if (observation.mode==SOURCE_PENDING || observation.mode==TARGET_PENDING) {
-        size_t slot=observation.mode==SOURCE_PENDING?g[0]:g[2]; XrtManagedHeader *pending=NULL;
-        REQUIRE(xrt_managed_slot_prepare(observation.view.frame,slot,types->arrays[XRT_BACKING_ARRAY_I64],
-            sizeof(XrtArrayBacking)+sizeof(int64_t),&pending)==XRT_MANAGED_OK);
-        XrtArrayBacking *array=(XrtArrayBacking *)pending; REQUIRE(array && array->capacity==1);
-        array->length=1; int64_t key=29; memcpy(array->elements,&key,sizeof(key));
-    }
-    if (observation.mode==BUSY) {
-        REQUIRE(xrt_managed_slot_location(observation.view.frame,g[0],&observation.domain)==XRT_MANAGED_OK);
-        REQUIRE(xrt_managed_domain_enter(observation.domain)==XRT_MANAGED_OK); observation.domain_held=true;
     }
     /* Counter-only faults retain real allocated storage; restore before drain. */
     if (observation.mode==COUNT_MAX || observation.mode==COUNT_ZERO ||
@@ -192,10 +201,11 @@ static void execute_pair(void *unused) {
         atomic_store_explicit(&observation.incoming->references,count,memory_order_relaxed); observation.count_fault=true;
     }
     observation.before_source=*owner_field(g[1]); observation.before_target=*owner_field(g[3]);
-    observation.count_before=observation.incoming?atomic_load_explicit(&observation.incoming->references,memory_order_relaxed):0;
+    observation.count_before=atomic_load_explicit(&observation.incoming->references,memory_order_relaxed);
     observation.before=xrt_billing_owner_stats(observation.billing);
     if (!observation.pair) emitted_pair_0(observation.view.frame,observation.view.payload,&observation.view);
     else emitted_pair_1(observation.view.frame,observation.view.payload,&observation.view);
+    if (observation.failed) return;
     REQUIRE(observation.attempts==1 && !*owner_field(g[1]) && *owner_field(g[3])==observation.incoming);
     observation.count_after=atomic_load_explicit(&observation.incoming->references,memory_order_relaxed);
     REQUIRE(observation.count_after==(observation.mode==SNAPSHOT_TWO?2:observation.mode==SHARED_ONE?-1:1));
@@ -206,29 +216,29 @@ static void execute_pair(void *unused) {
     if (observation.count_fault) atomic_store_explicit(&observation.incoming->references,1,memory_order_relaxed);
     observation.completed=true;
 }
-int main(void) {
+int main(int argc,char **argv) {
+    REQUIRE(argc==1 || argc==3);
+    fatal_probe=argc==3;
     XrtLocationOwner *locations=NULL;
     REQUIRE(xrt_locations_create(xrt_standalone_source_map.locations,xrt_standalone_source_map.count,&locations)==XRT_LOCATION_OK);
     XrtBillingOwner *control=NULL; REQUIRE(xrt_billing_owner_new(NULL,SIZE_MAX,&control)==XRT_MANAGED_OK);
     XrtBillingStats empty=xrt_billing_owner_stats(control);
     for (size_t pair=0;pair<2;++pair) for (unsigned mode=0;mode<MODE_COUNT;++mode) {
+        bool fails=mode==COUNT_MAX || mode==COUNT_ZERO || mode==SHARED_LIMIT;
+        if (fatal_probe && (!fails || pair!=strtoul(argv[1],NULL,10) || mode!=strtoul(argv[2],NULL,10))) continue;
         memset(&observation,0,sizeof(observation)); observation.pair=pair; observation.mode=(enum ForwardMode)mode;
         REQUIRE(xrt_native_values_prepare(&observation.values,&observation.billing)==XRT_MANAGED_OK);
         REQUIRE(xrt_billing_owner_retain(observation.billing));
         XrtExecutionFailure failure={0};
         XrtExecutionStatus status=xrt_run_embedded_owned(locations,&failure,execute_pair,NULL,&observation.values);
+        REQUIRE(!fatal_probe && status==XRT_EXECUTION_COMPLETED && !failure.kind);
         REQUIRE(xrt_value_root_empty(&observation.values));
         if (observation.snapshot) { REQUIRE(atomic_load_explicit(&observation.snapshot->references,memory_order_relaxed)==1);
             xrt_managed_drop(observation.snapshot); observation.snapshot=NULL; }
-        bool fails=mode==BUSY || mode==SOURCE_PENDING || mode==TARGET_PENDING || mode==EMPTY_SOURCE ||
-            mode==COUNT_MAX || mode==COUNT_ZERO || mode==SHARED_LIMIT;
         if (fails) {
-            XrtManagedStatus expected=(mode==COUNT_MAX || mode==COUNT_ZERO || mode==SHARED_LIMIT)?XRT_MANAGED_REFCOUNT:XRT_MANAGED_ARGUMENT;
-            XrXirValueStatus value=expected==XRT_MANAGED_REFCOUNT?XR_XIR_VALUE_REFCOUNT_LIMIT:XR_XIR_VALUE_BAD_ARGUMENT;
-            REQUIRE(status==XRT_EXECUTION_FAILURE && observation.failed && !observation.completed &&
-                observation.failure_status==expected && failure.kind==XRT_FAILURE_VALUE && failure.detail.value.status==value &&
-                failure.detail.value.source_id==copy_sources[pair]);
-        } else REQUIRE(status==XRT_EXECUTION_COMPLETED && observation.completed && !observation.failed);
+            REQUIRE(observation.failed && !observation.completed &&
+                observation.failure_status==XRT_MANAGED_REFCOUNT && observation.failure_source==copy_sources[pair]);
+        } else REQUIRE(observation.completed && !observation.failed);
         XrtBillingStats final=xrt_billing_owner_stats(observation.billing); unchanged_storage(empty,final);
         printf("{\"pair\":%zu,\"mode\":%u,\"fast\":%u,\"completed\":%u,\"attempts\":%zu,\"countBefore\":%d,\"countAfter\":%d,\"bytes\":%zu,\"blocks\":%zu,\"controlBytes\":%zu,\"controlBlocks\":%zu}\n",
             pair,mode,(unsigned)observation.fast,(unsigned)observation.completed,observation.attempts,

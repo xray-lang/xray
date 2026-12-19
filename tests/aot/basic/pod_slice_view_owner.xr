@@ -14,23 +14,9 @@ fn main() {
     print(len(roundtrip))
     print(roundtrip[0])
 
-    try {
-        var shortBytes: Slice<u8> = bytes[0:7]
-        var rejected: Slice<u32> = shortBytes.reinterpret<u32>()
-        print(len(rejected))
-    } catch panic (p) {
-        print(p.message)
-        print(p.code)
-    }
-
-    try {
-        var shifted: Slice<u8> = bytes[1:5]
-        var rejected: Slice<u32> = shifted.reinterpret<u32>()
-        print(len(rejected))
-    } catch panic (p) {
-        print(p.message)
-        print(p.code)
-    }
+    var shortBytes: Slice<u8> = bytes[0:7]
+    var rejected: Slice<u32> = shortBytes.reinterpret<u32>()
+    print(len(rejected))
 }
 
 main()

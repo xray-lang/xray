@@ -3,7 +3,7 @@ target_include_directories(test_os_file_temp PRIVATE "${PROJECT_SOURCE_DIR}/src"
 set_target_properties(test_os_file_temp PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
 target_link_libraries(test_os_file_temp PRIVATE xray_native_runtime)
 if(WIN32)
-    target_link_libraries(test_os_file_temp PRIVATE xray_lir_bytecode bcrypt)
+    target_link_libraries(test_os_file_temp PRIVATE xray_lir_bytecode native_test_process bcrypt)
 endif()
 if(MSVC)
     target_compile_options(test_os_file_temp PRIVATE /W4 /WX /utf-8)

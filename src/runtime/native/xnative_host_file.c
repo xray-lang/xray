@@ -9,6 +9,7 @@
 #include "xnative_host_file.h"
 #include "xnative_backing_types.h"
 #include "xnative_blocking.h"
+#include "xnative_status.h"
 #include "xnative_managed.h"
 #include "base/xchecks.h"
 #include "shared/xnative_declaration.h"
@@ -63,7 +64,7 @@ static bool host_file_storage(XrtBoundClass binding) {
  * instead of after the monitor's period. */
 static void host_file_begin(void *context, XrOsBlockingWait wait) {
     XrtBlockingCall *call = context;
-    call->policy = wait == XR_OS_WAIT_PEER ? XRT_BLOCKING_EAGER : XRT_BLOCKING_MAY;
+    call->policy = wait == XR_OS_WAIT_PEER ? XRT_BLOCKING_PEER : XRT_BLOCKING_MAY;
     xrt_blocking_enter(call);
 }
 
@@ -71,67 +72,54 @@ static XrOsBlockingObserver host_file_observer(XrtBlockingCall *call) {
     return (XrOsBlockingObserver){.context=call,.begin=host_file_begin,.end=xrt_blocking_leave};
 }
 
-XR_FUNC XrtManagedStatus xrt_host_file_standard(XrtHostFileTarget target, XrtBoundClass binding,
-    int64_t stream) {
-    if (stream < 0 || stream > 2 || !host_file_storage(binding)) return XRT_MANAGED_ARGUMENT;
-    XrtManagedHeader *pending = NULL;
-    XrtManagedStatus status = xrt_managed_slot_prepare(target.frame, target.slot, binding.ops,
-        sizeof(XrtHostFile), &pending);
+XR_FUNC XrtManagedStatus xrt_host_file_standard(XrtBoundClass binding, int64_t stream, XrtManagedHeader **empty) {
+    XRT_PROVEN(empty && !*empty && host_file_storage(binding), "a standard stream has an empty File destination");
+    /* The stream number is a scalar input, not a property of the binding. */
+    if (stream < 0 || stream > 2) return XRT_MANAGED_ARGUMENT;
+    XrtManagedPending pending = {0};
+    XrtManagedStatus status = xrt_managed_prepare(binding.ops, sizeof(XrtHostFile), &pending);
     if (status != XRT_MANAGED_OK) return status;
-    if (!xrt_class_backing_matches(pending, binding.plan)) status = XRT_MANAGED_ARGUMENT;
-    else {
-        ((XrtHostFile *)pending)->standard = (uint8_t)(stream + 1);
-        status = xrt_managed_slot_commit(target.frame, target.slot);
-    }
-    if (status != XRT_MANAGED_OK)
-        XR_CHECK(xrt_managed_slot_abort(target.frame, target.slot) == XRT_MANAGED_OK,
-            "standard stream owns only its unpublished wrapper");
+    XRT_PROVEN(xrt_class_backing_matches(pending.value, binding.plan), "the File binding prepares a File");
+    ((XrtHostFile *)pending.value)->standard = (uint8_t)(stream + 1);
+    status = xrt_managed_commit(&pending, empty);
+    xrt_managed_abort(&pending);
     return status;
 }
 
-static XrtHostFileOpen host_file_open(XrtHostFileTarget target, XrtBoundClass binding,
-    const XrOsIoPolicy *policy, const XrtStringBacking *text, XrOsFileAction action, bool append) {
-    if (!text || !host_file_storage(binding)) return (XrtHostFileOpen){.managed=XRT_MANAGED_ARGUMENT};
-    XrtManagedHeader *pending = NULL;
-    XrtHostFileOpen result = {.managed=xrt_managed_slot_prepare(
-        target.frame, target.slot, binding.ops, sizeof(XrtHostFile), &pending)};
+static XrtHostFileOpen host_file_open(XrtBoundClass binding, const XrOsIoPolicy *policy,
+    const XrtStringBacking *text, XrOsFileAction action, bool append, uint32_t source_id, XrtManagedHeader **empty) {
+    XRT_PROVEN(text && empty && !*empty && host_file_storage(binding), "a file opens through the File binding");
+    XrtManagedPending pending = {0};
+    XrtHostFileOpen result = {.managed=xrt_managed_prepare(binding.ops, sizeof(XrtHostFile), &pending)};
     if (result.managed != XRT_MANAGED_OK) return result;
-    if (!xrt_class_backing_matches(pending, binding.plan)) {
-        XR_CHECK(xrt_managed_slot_abort(target.frame, target.slot) == XRT_MANAGED_OK,
-            "file open owns its unpublished backing");
-        return (XrtHostFileOpen){.managed=XRT_MANAGED_ARGUMENT};
-    }
-    XrtHostFile *file = (XrtHostFile *)pending;
+    XRT_PROVEN(xrt_class_backing_matches(pending.value, binding.plan), "the File binding prepares a File");
+    XrtHostFile *file = (XrtHostFile *)pending.value;
     XrOsPathSpan path = {text->bytes, text->length};
     XrtBlockingCall call = {
-        .operation=action == XR_OS_FILE_OPEN_READ ? "__fileOpen" : "__fileOpenWrite",.source_id=target.source_id};
+        .operation=action == XR_OS_FILE_OPEN_READ ? "__fileOpen" : "__fileOpenWrite",.source_id=source_id};
     const XrOsBlockingObserver observer = host_file_observer(&call);
     result.host = xr_os_io_file_open_observed(policy,path,action,append,&file->owner,&result.opened,&observer);
     if (file->owner.state) xrt_billing_finalizer_register(file->header.ops->billing);
-    if (result.host == XR_OS_IO_OK && result.opened)
-        result.managed = xrt_managed_slot_commit(target.frame, target.slot);
-    if (result.managed != XRT_MANAGED_OK || !result.opened) {
-        XrtManagedStatus aborted = xrt_managed_slot_abort(target.frame, target.slot);
-        if (result.managed == XRT_MANAGED_OK && result.host == XR_OS_IO_OK) result.managed = aborted;
-    }
+    if (result.host == XR_OS_IO_OK && result.opened) result.managed = xrt_managed_commit(&pending, empty);
+    xrt_managed_abort(&pending);
+    result.opened = *empty != NULL;
     return result;
 }
 
-XR_FUNC XrtHostFileOpen xrt_host_file_open_read(XrtHostFileTarget target, XrtBoundClass binding,
-    const XrOsIoPolicy *policy, const XrtStringBacking *text) {
-    return host_file_open(target, binding, policy, text, XR_OS_FILE_OPEN_READ, false);
+XR_FUNC XrtHostFileOpen xrt_host_file_open_read(XrtBoundClass binding, const XrOsIoPolicy *policy,
+    const XrtStringBacking *text, uint32_t source_id, XrtManagedHeader **empty) {
+    return host_file_open(binding, policy, text, XR_OS_FILE_OPEN_READ, false, source_id, empty);
 }
 
-XR_FUNC XrtHostFileOpen xrt_host_file_open_write(XrtHostFileTarget target, XrtBoundClass binding,
-    const XrOsIoPolicy *policy, const XrtStringBacking *text, bool append) {
-    return host_file_open(target, binding, policy, text, XR_OS_FILE_OPEN_WRITE, append);
+XR_FUNC XrtHostFileOpen xrt_host_file_open_write(XrtBoundClass binding, const XrOsIoPolicy *policy,
+    const XrtStringBacking *text, bool append, uint32_t source_id, XrtManagedHeader **empty) {
+    return host_file_open(binding, policy, text, XR_OS_FILE_OPEN_WRITE, append, source_id, empty);
 }
 
-XR_FUNC XrtHostFileRead xrt_host_file_read(XrtHostFileTarget target, XrtBoundClass binding,
-    const XrtManagedHeader *value, const XrtBackingTypes *types, int64_t max_bytes) {
-    if (!types || !types->arrays[XRT_BACKING_ARRAY_U8] || !host_file_storage(binding) ||
-        !xrt_class_backing_matches(value, binding.plan))
-        return (XrtHostFileRead){.managed=XRT_MANAGED_ARGUMENT};
+XR_FUNC XrtHostFileRead xrt_host_file_read(XrtBoundClass binding, const XrtManagedHeader *value,
+    const XrtBackingTypes *types, int64_t max_bytes, uint32_t source_id, XrtManagedHeader **empty) {
+    XRT_PROVEN(empty && !*empty && types && types->arrays[XRT_BACKING_ARRAY_U8] && host_file_storage(binding) &&
+        xrt_class_backing_matches(value, binding.plan), "a read takes a File into an empty byte Array output");
     XrtHostFile *file = (XrtHostFile *)value;
     /* Keep the historical byte Array extent and finish all allocation before
      * the provider can advance this file's position. */
@@ -141,42 +129,40 @@ XR_FUNC XrtHostFileRead xrt_host_file_read(XrtHostFileTarget target, XrtBoundCla
     if ((uint64_t)max_bytes > SIZE_MAX - sizeof(XrtArrayBacking))
         return (XrtHostFileRead){.managed=XRT_MANAGED_OVERFLOW};
     size_t capacity = (size_t)max_bytes;
-    XrtManagedHeader *pending = NULL;
-    XrtHostFileRead result = {.managed=xrt_managed_slot_prepare(target.frame, target.slot,
-        types->arrays[XRT_BACKING_ARRAY_U8], sizeof(XrtArrayBacking) + capacity, &pending)};
+    XrtManagedPending pending = {0};
+    XrtHostFileRead result = {.managed=xrt_managed_prepare(types->arrays[XRT_BACKING_ARRAY_U8],
+        sizeof(XrtArrayBacking) + capacity, &pending)};
     if (result.managed != XRT_MANAGED_OK) return result;
-    XrtArrayBacking *array = (XrtArrayBacking *)pending;
-    if (!xrt_backing_array_matches(pending, XRT_BACKING_ARRAY_U8) || array->capacity != capacity) {
-        result.managed = XRT_MANAGED_ARGUMENT;
-    } else {
-        size_t received = 0;
-        XrtBlockingCall call = {.operation="__fileRead",.source_id=target.source_id};
-        const XrOsBlockingObserver observer = host_file_observer(&call);
-        result.host = file->standard ?
-            xr_os_io_stream_read_observed(file->standard - 1,array->elements,capacity,&received,&observer) :
-            xr_os_io_file_read_observed(&file->owner,array->elements,capacity,&received,&observer);
-        if (result.host == XR_OS_IO_OK) {
-            XR_CHECK(received <= capacity, "read must fit the actual pending byte Array");
-            array->length = received;
-            result.managed = xrt_managed_slot_commit(target.frame, target.slot);
-            result.present = result.managed == XRT_MANAGED_OK;
-        } else if (result.host == XR_OS_IO_IO) {
-            result.host = XR_OS_IO_OK;
-        }
+    XrtArrayBacking *array = (XrtArrayBacking *)pending.value;
+    XRT_PROVEN(xrt_backing_array_matches(pending.value, XRT_BACKING_ARRAY_U8) && array->capacity == capacity,
+        "the byte Array type prepares a byte Array of the requested capacity");
+    size_t received = 0;
+    XrtBlockingCall call = {.operation="__fileRead",.source_id=source_id};
+    const XrOsBlockingObserver observer = host_file_observer(&call);
+    result.host = file->standard ?
+        xr_os_io_stream_read_observed(file->standard - 1,array->elements,capacity,&received,&observer) :
+        xr_os_io_file_read_observed(&file->owner,array->elements,capacity,&received,&observer);
+    if (result.host == XR_OS_IO_OK) {
+        XR_CHECK(received <= capacity, "read must fit the actual pending byte Array");
+        array->length = received;
+        result.managed = xrt_managed_commit(&pending, empty);
+        result.present = result.managed == XRT_MANAGED_OK;
+    } else if (result.host == XR_OS_IO_IO) {
+        result.host = XR_OS_IO_OK;
     }
-    if (!result.present)
-        XR_CHECK(xrt_managed_slot_abort(target.frame, target.slot) == XRT_MANAGED_OK,
-            "file read owns the pending byte Array");
+    xrt_managed_abort(&pending);
     return result;
 }
 
 XR_FUNC XrtManagedStatus xrt_host_file_close(XrtBoundClass binding, const XrtManagedHeader *value, bool *closed) {
-    if (!closed || !host_file_storage(binding) || !xrt_class_backing_matches(value, binding.plan))
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(closed && host_file_storage(binding) && xrt_class_backing_matches(value, binding.plan),
+        "close takes a File");
     XrtHostFile *file = (XrtHostFile *)value;
     bool result = false;
     XrOsIoStatus status = host_file_close_owned(file, &result);
-    if (status == XR_OS_IO_BAD_ARGUMENT) return XRT_MANAGED_ARGUMENT;
+    /* A File belongs to one task and its operations finish before the next
+     * begins, so close never finds one in progress. */
+    XRT_PROVEN(status != XR_OS_IO_BAD_ARGUMENT, "close finds no operation in progress on its File");
     *closed = status == XR_OS_IO_OK && result;
     return XRT_MANAGED_OK;
 }

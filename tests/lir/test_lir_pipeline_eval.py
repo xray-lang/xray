@@ -2,6 +2,7 @@
 from pathlib import Path
 import argparse
 import datetime
+import errno
 import hashlib
 import json
 import os
@@ -116,7 +117,7 @@ def check_receipt(receipt, mode, expected_runs, failure=False):
     assert receipt['comparisons'] == passes and len(receipt['snapshots']) == passes + 1
     assert receipt['clock_frequency'] > 0 and receipt['root_result_type'] == 'i64'
     assert receipt['formal_performance'] is False
-    assert len(receipt['samples']) == expected_runs
+    assert len(receipt['samples']) == (0 if failure else expected_runs)
     assert len({s['root_ordinal'] for s in receipt['snapshots']}) == 1
     module_counts = {s['MODULE']['functions'] + s['MODULE']['external'] for s in receipt['snapshots']}
     assert len(module_counts) == 1
@@ -125,20 +126,29 @@ def check_receipt(receipt, mode, expected_runs, failure=False):
             assert snapshot[label]['functions'] > 0 and snapshot[label]['instructions'] > 0
     for sample in receipt['samples']:
         assert sample['prepare_ticks'] >= 0 and sample['run_ticks'] >= 0
-        assert sample['completed_entry'] is not failure
-        assert sample['bits'] is None if failure else sample['bits'] == 0
-    if failure:
-        assert receipt['status'] == 'XR_RBC_OUTPUT_FAILURE' and receipt['host_continued']
-        assert receipt['owner_path_matches_original'] and receipt['failure_location'] == [4, 5, 4, 5]
-        assert receipt['failure_facts']['domain'] and receipt['failure_facts']['code']
-        assert not receipt['failure_facts']['broken_pipe']
-    else:
-        assert receipt['status'] == 'XR_RBC_OK' and not receipt['host_continued']
+        assert sample['completed_entry'] and sample['bits'] == 0
+    assert receipt['status'] == ('prepared' if failure else 'XR_RBC_OK')
+
+
+def check_output_failure(process, receipt, source, target=None):
+    assert process.returncode == 74 and process.stdout is None
+    assert receipt['status'] == 'prepared' and not receipt['samples'] and receipt['prepare_ticks'] >= 0
+    path = bytes.fromhex(receipt['source_hex'])
+    assert Path(path.decode()).resolve() == source.resolve()
+    path = b''.join(b'\\x%02x' % b if b < 32 or b in (92, 127) else bytes([b]) for b in path)
+    system = b'win32=5' if os.name == 'nt' else b'errno=%d' % errno.EBADF
+    expected = set()
+    for source_id, *site in receipt['sites']:
+        assert source_id > 0
+        if target and target != site:
+            continue
+        location = b'%s:%d:%d-%d:%d' % (path, *site)
+        expected.add(b'xray: output write failed at %s [%s]\n' % (location, system))
+    assert process.stderr in expected, (source, process.stderr, expected)
 
 
 def failure_rows(args, folder, source, mode, executable):
     rows = []
-    marker = b'HOST_ALIVE\r\n' if os.name == 'nt' else b'HOST_ALIVE\n'
     for order in ('program-first', 'outcome-first'):
         child = folder / order
         child.mkdir()
@@ -148,11 +158,12 @@ def failure_rows(args, folder, source, mode, executable):
         with sink.open('rb') as stream:
             p, record = invoke(child, 'embedded-output-failure',
                                [args.driver, source, mode, child / 'generated.c', receipt, 0, 1, order],
-                               stdout=stream)
-        assert p.stdout is None and p.stderr == marker and sink.read_bytes() == b''
+                               expected=74, stdout=stream)
+        assert sink.read_bytes() == b''
         result = json.loads(receipt.read_bytes())
         check_receipt(result, mode, 1, failure=True)
-        record.update(kind='owned-output-failure', release_order=order, performance_sample=False)
+        check_output_failure(p, result, source, [4, 5, 4, 5])
+        record.update(kind='embedded-output-failure', release_order=order, performance_sample=False)
         rows.append(record)
     child = folder / 'native-output-failure'
     child.mkdir()

@@ -27,7 +27,7 @@ fn firstTwoTotal(n: i64) -> i64 {
 
 @test
 fn test_generator_for_in() {
-    assert(rangeSum(5) == 10)  // 0+1+2+3+4
-    assert(rangeSum(0) == 0)
-    assert(firstTwoTotal(5) == 1)
+    expect(rangeSum(5) == 10)  // 0+1+2+3+4
+    expect(rangeSum(0) == 0)
+    expect(firstTwoTotal(5) == 1)
 }

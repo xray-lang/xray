@@ -244,7 +244,6 @@ ContinueStmt ::= 'continue' Identifier?
 ThrowStmt ::= 'throw' Expression
 TryStmt   ::= 'try' Block CatchClause+
 CatchClause ::= 'catch' '(' CatchHeader ')' Block
-             |  'catch' 'panic' ('(' Identifier (':' Type)? ')')? Block
 CatchHeader ::= Identifier (':' Type)?
              |  EnumPattern (',' EnumPattern)*
 DeferStmt ::= 'defer' Block
@@ -336,7 +335,7 @@ ImportMembers ::= '{' ImportMember (',' ImportMember)* ','? '}'
 ImportMember  ::= Identifier ('as' Identifier)?
 ImportModule  ::= StringLiteral | Identifier ('/' Identifier)?
 AttrList ::= PublicAttribute*
-PublicAttribute ::= '@test' ('(' ('skip' | 'timeout' ':' IntegerLiteral) ')')?
+PublicAttribute ::= '@test' ('(' ('skip' | 'timeout' ':' IntegerLiteral | 'panics' ':' StringLiteral) ')')?
                   | '@before_each' | '@after_each' | '@before_all' | '@after_all'
                   | '@deprecated' '(' StringLiteral ')'
                   | '@derive' '(' Identifier (',' Identifier)* ')'
@@ -587,7 +586,6 @@ ContinueStmt ::= 'continue' Identifier?
 ThrowStmt ::= 'throw' Expression
 TryStmt   ::= 'try' Block CatchClause+
 CatchClause ::= 'catch' '(' CatchHeader ')' Block
-             |  'catch' 'panic' ('(' Identifier (':' Type)? ')')? Block
 CatchHeader ::= Identifier (':' Type)?
              |  EnumPattern (',' EnumPattern)*
 DeferStmt ::= 'defer' Block
@@ -679,7 +677,7 @@ ImportMembers ::= '{' ImportMember (',' ImportMember)* ','? '}'
 ImportMember  ::= Identifier ('as' Identifier)?
 ImportModule  ::= StringLiteral | Identifier ('/' Identifier)?
 AttrList ::= PublicAttribute*
-PublicAttribute ::= '@test' ('(' ('skip' | 'timeout' ':' IntegerLiteral) ')')?
+PublicAttribute ::= '@test' ('(' ('skip' | 'timeout' ':' IntegerLiteral | 'panics' ':' StringLiteral) ')')?
                   | '@before_each' | '@after_each' | '@before_all' | '@after_all'
                   | '@deprecated' '(' StringLiteral ')'
                   | '@derive' '(' Identifier (',' Identifier)* ')'

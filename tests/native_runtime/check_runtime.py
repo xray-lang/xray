@@ -56,38 +56,39 @@ def header_clients(build, logs, libraries):
 #include "xray_native_place.h"
 #include <string.h>
 #define REQUIRE(call) do { if ((call) != XRT_MANAGED_OK) return 0; } while (0)
+/* A producer's owner lands in its home field of the Frame payload. */
+#define KEEP(slot, call) do { XrtManagedHeader *made = (call); if (!made) return 0; \\
+    xrt_managed_home_store(&homes[slot], made); } while (0)
+#define OWNER(slot) ((slot) * sizeof(XrtManagedHeader *))
 int xray_header_values(void) {
+    static const size_t offsets[8] = {OWNER(0), OWNER(1), OWNER(2), OWNER(3), OWNER(4), OWNER(5), OWNER(6), OWNER(7)};
+    static const XrtManagedFrameSpec spec = {.slot_count=8, .payload_size=OWNER(8),
+        .payload_alignment=_Alignof(XrtManagedHeader *), .owned_offsets=offsets};
     XrtManagedRoot *root = xrt_native_managed_root(0);
     XrtManagedFrame *frame = NULL;
-    REQUIRE(xrt_managed_frame_enter(root, 8, &frame));
-    xrt_native_string_create(frame, 0, "head", 4, 0);
-    xrt_native_string_i64_create(frame, 1, 7, 0);
-    XrtManagedHeader *head = NULL, *number = NULL, *joined = NULL, *empty = NULL;
-    REQUIRE(xrt_managed_slot_borrow(frame, 0, &head));
-    REQUIRE(xrt_managed_slot_borrow(frame, 1, &number));
-    xrt_native_string_concat_create(frame, 2, head, number, 0);
+    void *payload = NULL;
+    REQUIRE(xrt_managed_frame_enter_payload(root, &spec, &frame, &payload));
+    XrtManagedHeader **homes = payload;
+    KEEP(0, xrt_native_string_create("head", 4, 0));
+    KEEP(1, xrt_native_string_i64_create(xrt_exec_boundary(), 7, 0));
+    KEEP(2, xrt_native_string_concat_create(xrt_exec_boundary(), homes[0], homes[1], 0));
     XrtPlace source = {frame, 2, NULL, XRT_PLACE_NONNULL};
     XrtPlace copied = {frame, 3, NULL, XRT_PLACE_NULLABLE};
     XrtPlace moved = {frame, 4, NULL, XRT_PLACE_NULLABLE};
     REQUIRE(xrt_place_copy_replace(copied, source, NULL));
     REQUIRE(xrt_place_move_replace(moved, copied, NULL));
-    REQUIRE(xrt_managed_slot_borrow(frame, 3, &empty));
-    REQUIRE(xrt_managed_slot_borrow(frame, 4, &joined));
-    const XrtStringBacking *text = (const XrtStringBacking *)joined;
-    if (empty || !text || text->length != 5 || memcmp(text->bytes, "head7", 5)) return 0;
-    REQUIRE(xrt_managed_slot_drop(frame, 4));
-    REQUIRE(xrt_managed_slot_drop(frame, 3));
+    const XrtStringBacking *text = (const XrtStringBacking *)homes[4];
+    if (homes[3] || !text || text->length != 5 || memcmp(text->bytes, "head7", 5)) return 0;
+    xrt_managed_home_clear(&homes[4]);
     const XrtMapInput input = {NULL, NULL, 0};
-    xrt_native_map_create(frame, 5, &input, 0);
-    xrt_native_string_create(frame, 6, "key", 3, 0);
-    XrtManagedHeader *key = NULL, *map = NULL;
-    REQUIRE(xrt_managed_slot_borrow(frame, 6, &key));
-    const XrtStringBacking *key_value = (const XrtStringBacking *)key;
+    KEEP(5, xrt_native_map_create(&input, 0));
+    KEEP(6, xrt_native_string_create("key", 3, 0));
+    const XrtStringBacking *key_value = (const XrtStringBacking *)homes[6];
     XrtPlace binding = {frame, 5, NULL, XRT_PLACE_NONNULL};
     const XrtMapUpdate update = {XRT_MAP_UPDATE_SET, key_value, 42};
     bool removed = false;
-    xrt_native_map_update_place(binding, frame, 7, &update, &removed, 0);
-    REQUIRE(xrt_managed_slot_borrow(frame, 5, &map));
+    xrt_native_map_update_place(binding, &update, &removed, 0);
+    const XrtManagedHeader *map = homes[5];
     int64_t value = 0;
     if (removed || ((const XrtMapBacking *)map)->length != 1 ||
         !xrt_native_map_get(map, key_value, &value, 0) || value != 42 ||
@@ -116,8 +117,13 @@ int xray_header_values(void) {
             '#ifdef __cplusplus\nextern "C" int xray_header_values(void);\n'
             '#else\nint xray_header_values(void);\n#endif\n'
             'const XrtSourceMap xrt_standalone_source_map = {NULL, 0, NULL, 0};\n'
-            'static void (*const leaf)(uint32_t, uint32_t) = xrt_arithmetic_panic;\n'
+            'static void (*const leaf)(XrtExec *, uint32_t, uint32_t) = xrt_fatal_arithmetic;\n'
             'static void (*const text)(const XrtPrintPiece *, uint32_t, uint32_t) = xrt_print_line;\n'
+            'static uint64_t (*const rune)(XrtExec *, int64_t, uint32_t) = xrt_native_rune_from_i64;\n'
+            'static void (*const validate)(XrtExec *, uint64_t, uint32_t) = xrt_native_rune_validate;\n'
+            'typedef bool (*RuneQuery)(XrtExec *, uint64_t, uint32_t);\n'
+            'static const RuneQuery properties[] = {xrt_native_rune_is_whitespace, xrt_native_rune_is_letter,\n'
+            ' xrt_native_rune_is_number, xrt_native_rune_is_alphanumeric};\n'
             'static const XrtPrintPiece header = {"header", 6};\n'
             'static int64_t (*const realtime)(uint32_t) = xrt_clock_realtime_nanos;\n'
             'static int64_t (*const cpu)(uint32_t) = xrt_clock_process_cpu_nanos;\n'
@@ -126,10 +132,14 @@ int xray_header_values(void) {
             'static void invoke(void *context) { int64_t a = monotonic(0);\n'
             ' if (a <= 0 || realtime(0) <= 0 || cpu(0) < 0 || monotonic(0) < a ||\n'
             ' offset(INT64_C(1700000000), 0) != offset(INT64_C(1700000000), 0)) return;\n'
+            ' XrtExec *exec = xrt_exec_current(); uint64_t letter = rune(exec, 65, 0);\n'
+            ' validate(exec, letter, 0);\n'
+            ' if (letter != 65 || !properties[0](exec, 32, 0) || !properties[1](exec, letter, 0) ||\n'
+            ' !properties[2](exec, 48, 0) || !properties[3](exec, letter, 0) || properties[3](exec, 32, 0)) return;\n'
             ' if (!xray_header_values()) return;\n'
-            ' text(&header, 1, 0); leaf(*(uint32_t *)context, 0); }\n'
+            ' text(&header, 1, 0); (void)leaf(xrt_exec_current(), *(uint32_t *)context, 0); }\n'
             'int main(void) { uint32_t code = 421;\n'
-            'xrt_run_standalone(&xrt_standalone_source_map, invoke, &code, 0); return 77; }\n')
+            'xrt_run_standalone(&xrt_standalone_source_map, invoke, &code, 0, NULL); return 77; }\n')
     records = []
     for language in ('c11', 'c++17'):
         client = logs / ('header-client.' + ('c' if language == 'c11' else 'cpp'))

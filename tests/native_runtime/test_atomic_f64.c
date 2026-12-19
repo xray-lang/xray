@@ -9,6 +9,7 @@
 #include "lir/xlir_verify.h"
 #include "vm/register/xrbc_lir.h"
 #include "runtime/native/xnative_execution.h"
+#include "runtime/native/xnative_managed_root.h"
 #include "runtime/native/xnative_managed.h"
 #include "xray_native_values.h"
 #include <fenv.h>
@@ -25,12 +26,10 @@ static void atomic_cases(void *context) {
     const uint64_t quiet = UINT64_C(0x7ff8000000000123), signaling = UINT64_C(0xfff0000000000321);
     const uint64_t one = UINT64_C(0x3ff0000000000000), two = UINT64_C(0x4000000000000000);
     uint64_t before = xrt_runtime_shared_sync_bytes();
-    xrt_native_atomic_f64_new(frame,0,signaling,0);
+    XrtManagedHeader *cell = xrt_native_atomic_f64_new(signaling,0), *adopted = cell;
     uint64_t live = xrt_runtime_shared_sync_bytes();
-    CHECK(live > before);
-    XrtManagedHeader *cell = NULL;
-    CHECK(xrt_managed_slot_borrow(frame,0,&cell) == XRT_MANAGED_OK);
-    CHECK(xrt_managed_retain(cell));
+    CHECK(cell && live > before && xrt_managed_retain(cell));
+    CHECK(xrt_managed_slot_adopt(frame,0,&adopted) == XRT_MANAGED_OK);
     CHECK(xrt_runtime_shared_sync_bytes() == live);
     CHECK(xrt_native_atomic_f64_load(cell,1,0) == signaling);
     for (uint32_t order = 0; order <= 4; ++order) {

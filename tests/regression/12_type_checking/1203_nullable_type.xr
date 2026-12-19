@@ -7,17 +7,17 @@
 @test
 fn test_nullable_annotation() {
     var x: i64? = null
-    assertEqual(x, null)
+    expectEqual(x, null)
     x = 42
-    assertEqual(x, 42)
+    expectEqual(x, 42)
 }
 
 @test
 fn test_nullable_assignment() {
     var x: i64? = 10
-    assertEqual(x, 10)
+    expectEqual(x, 10)
     x = null
-    assertEqual(x, null)
+    expectEqual(x, null)
 }
 
 // ===== Null Check Narrowing =====
@@ -26,7 +26,7 @@ fn test_null_check_if() {
     var x: i64? = 42
     if (x != null) {
         var y = x + 1
-        assertEqual(y, 43)
+        expectEqual(y, 43)
     }
 }
 
@@ -39,17 +39,17 @@ fn test_null_check_else() {
     } else {
         result = x
     }
-    assertEqual(result, -1)
+    expectEqual(result, -1)
 }
 
 @test
 fn test_null_coalescing() {
     var x: i64? = null
     var y = x ?? 100
-    assertEqual(y, 100)
+    expectEqual(y, 100)
     var z: i64? = 50
     var w = z ?? 100
-    assertEqual(w, 50)
+    expectEqual(w, 50)
 }
 
 // ===== Optional Chaining =====
@@ -65,20 +65,20 @@ fn test_optional_chain_basic() {
     var p: Person? = null
     // Optional chaining should return null if p is null
     var name = p?.name
-    assertEqual(name, null)
+    expectEqual(name, null)
     p = Person("Alice")
     name = p?.name
-    assertEqual(name, "Alice")
+    expectEqual(name, "Alice")
 }
 
 @test
 fn test_optional_chain_method() {
     var arr: Array<i64>? = null
     var count = arr == null ? null : len(arr!)
-    assertEqual(count, null)
+    expectEqual(count, null)
     arr = [1, 2, 3]
     count = len(arr!)
-    assertEqual(count, 3)
+    expectEqual(count, 3)
 }
 
 // ===== Function with Nullable Parameters =====
@@ -90,8 +90,8 @@ fn test_nullable_param() {
         }
         return "Hello, " + name
     }
-    assertEqual(greet(null), "Hello, Guest")
-    assertEqual(greet("Alice"), "Hello, Alice")
+    expectEqual(greet(null), "Hello, Guest")
+    expectEqual(greet("Alice"), "Hello, Alice")
 }
 
 @test
@@ -106,9 +106,9 @@ fn test_nullable_return() {
     }
     var arr = [10, 20, 30]
     var idx = findIndex(arr, 20)
-    assertEqual(idx, 1)
+    expectEqual(idx, 1)
     idx = findIndex(arr, 99)
-    assertEqual(idx, null)
+    expectEqual(idx, null)
 }
 
 // ===== Nested Null Checks =====
@@ -131,10 +131,10 @@ fn test_nested_nullable() {
     var p = Person()
     // Nested optional chain
     var city = p.address?.city
-    assertEqual(city, null)
+    expectEqual(city, null)
     p.address = Address("Beijing")
     city = p.address?.city
-    assertEqual(city, "Beijing")
+    expectEqual(city, "Beijing")
 }
 
 // ===== Nullable Presence Narrowing =====
@@ -142,15 +142,15 @@ fn test_nested_nullable() {
 fn test_nullable_presence_string() {
     var s: string? = null
     if (s != null) {
-        assert(false)
+        expect(false)
     }
     var empty: string? = ""
     if (empty != null) {
-        assertEqual(len(empty), 0)
+        expectEqual(len(empty), 0)
     }
     var hello: string? = "hello"
     if (hello != null) {
-        assertEqual(len(hello), 5)
+        expectEqual(len(hello), 5)
     }
 }
 
@@ -158,15 +158,15 @@ fn test_nullable_presence_string() {
 fn test_nullable_presence_number() {
     var n: i64? = null
     if (n != null) {
-        assert(false)
+        expect(false)
     }
     var zero: i64? = 0
     if (zero != null) {
-        assertEqual(zero + 1, 1)
+        expectEqual(zero + 1, 1)
     }
     var forty: i64? = 42
     if (forty != null) {
-        assertEqual(forty + 1, 43)
+        expectEqual(forty + 1, 43)
     }
 }
 
@@ -174,15 +174,15 @@ fn test_nullable_presence_number() {
 @test
 fn test_array_nullable_elements() {
     var arr = [1, null, 3]
-    assertEqual(arr[0], 1)
-    assertEqual(arr[1], null)
-    assertEqual(arr[2], 3)
+    expectEqual(arr[0], 1)
+    expectEqual(arr[1], null)
+    expectEqual(arr[2], 3)
 }
 
 @test
 fn test_map_nullable_values() {
     var m: Map<string, i64?> = {"a": 1, "b": null}
-    assertEqual(m.get("a"), 1)
-    assertEqual(m.get("b"), null)
-    assertEqual(m.get("c"), null)
+    expectEqual(m.get("a"), 1)
+    expectEqual(m.get("b"), null)
+    expectEqual(m.get("c"), null)
 }

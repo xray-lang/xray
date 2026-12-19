@@ -1,0 +1,10 @@
+fn check(index: i64) {
+    var matrix: Array<Array<string>> = [["original"]]
+    const snapshot = matrix
+    print(matrix[index][0])
+    matrix[index] = ["written"]
+    print(matrix[0][0], snapshot[0][0])
+}
+
+check(1)
+check(0)

@@ -4,24 +4,26 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * test_managed_root.c - Stable activation owners, pending rollback and nonlocal drain
+ * test_managed_root.c - Stable activation owners, publication and status-driven drain
  *
  * KEY CONCEPT:
- *   External ownership survives longjmp without consulting abandoned C activations.
+ *   A failed callee leaves the frame chain available for the caller to drain.
  */
 #include "runtime/native/xnative_managed_root.h"
+#include "slot_support.h"
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_string_backing.h"
 #include "runtime/native/xnative_values.h"
 #include "xray_native_values.h"
 #include "base/xmalloc.h"
 #include "base/xmax_align.h"
-#include <setjmp.h>
+#include "xray_native_place.h"
 #include <stdalign.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
+#include "../vm/vm_death.h"
+#define FIXED_FAILURE(status) VM_VALUE_FAILURE(status, "fixed-values.xr:7:4-7:5")
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); abort(); } } while (0)
 #define OK(c) CHECK((c) == XRT_MANAGED_OK)
 #define BAD(c) CHECK((c) == XRT_MANAGED_ARGUMENT)
@@ -39,7 +41,7 @@ typedef struct Audit {
     bool locations_allocate, locations_drop;
 } Audit;
 
-static void locations_busy_callback(Audit *);
+static void locations_callback(Audit *);
 typedef struct Provider { _Atomic(int32_t) references; Audit *audit; } Provider;
 typedef struct Payload {
     XrtManagedHeader header;
@@ -69,7 +71,7 @@ static void provider_drop(void *context) {
 }
 static void *provider_allocate(void *context, size_t bytes) {
     Audit *audit = ((Provider *)context)->audit;
-    if (audit->locations_watch && audit->locations_allocate) locations_busy_callback(audit);
+    if (audit->locations_watch && audit->locations_allocate) locations_callback(audit);
     void *memory = xr_malloc(bytes);
     if (memory) { audit->bytes += bytes; ++audit->blocks; }
     return memory;
@@ -84,7 +86,7 @@ static void provider_free(void *context, void *memory, size_t bytes) {
 static void payload_drop(XrtManagedHeader *value, void *context) {
     Payload *payload = (Payload *)value;
     Audit *audit = ((Provider *)context)->audit;
-    if (audit->locations_watch && audit->locations_drop) locations_busy_callback(audit);
+    if (audit->locations_watch && audit->locations_drop) locations_callback(audit);
     CHECK(!payload->child && audit->count < 64);
     audit->events[audit->count++] = payload->id;
     if (audit->watch && payload->id == audit->watch_id) {
@@ -92,15 +94,6 @@ static void payload_drop(XrtManagedHeader *value, void *context) {
         OK(xrt_managed_slot_borrow(audit->watch, 0, &current));
         CHECK(current == audit->replacement);
         if (audit->input_owner) CHECK(!*audit->input_owner);
-        BAD(xrt_managed_slot_drop(audit->watch, 0));
-        XrtManagedHeader *taken = NULL;
-        BAD(xrt_managed_slot_take(audit->watch, 0, &taken));
-        CHECK(!taken);
-        XrtManagedHeader *candidate = current;
-        CHECK(xrt_managed_retain(candidate));
-        BAD(xrt_managed_slot_replace(audit->watch, 0, &candidate));
-        CHECK(candidate == current);
-        xrt_managed_drop(candidate);
         audit->published = true;
     }
 }
@@ -139,11 +132,18 @@ static XrtManagedHeader *make_value(Fixture *fixture, size_t id) {
     OK(xrt_managed_commit(&pending, &owned));
     return owned;
 }
-static Payload *prepare_value(Fixture *fixture, XrtManagedFrame *frame, size_t slot, size_t id) {
-    XrtManagedHeader *payload = NULL;
-    OK(xrt_managed_slot_prepare(frame, slot, fixture->ops, sizeof(Payload) + 11, &payload));
-    ((Payload *)payload)->id = id;
-    return (Payload *)payload;
+/* A value is built in the caller's own pending allocation and published into
+ * one slot, retiring that slot's previous owner. A rejected commit leaves the
+ * slot and the pending allocation intact. */
+static Payload *prepare_value(Fixture *fixture, XrtManagedPending *pending, size_t id) {
+    OK(xrt_managed_prepare(fixture->ops, sizeof(Payload) + 11, pending));
+    ((Payload *)pending->value)->id = id;
+    return (Payload *)pending->value;
+}
+static XrtManagedStatus publish_value(XrtManagedPending *pending, XrtManagedFrame *frame, size_t slot) {
+    XrtManagedHeader *made = NULL;
+    XrtManagedStatus status = xrt_managed_commit(pending, &made);
+    return slot_store(frame, slot, status, made);
 }
 static size_t event_position(const Audit *audit, size_t id) {
     for (size_t i = 0; i < audit->count; ++i) if (audit->events[i] == id) return i;
@@ -167,18 +167,17 @@ static void aliases_and_return(void) {
     OK(xrt_managed_slot_adopt(caller, 1, &alias));
     OK(xrt_managed_slot_drop(caller, 0));
     CHECK(!fixture.audit.count);
-    BAD(xrt_managed_slot_move(caller, 1, caller, 1));
     OK(xrt_managed_slot_drop(caller, 1));
     CHECK(fixture.audit.count == 1 && fixture.audit.events[0] == 1);
     OK(xrt_managed_frame_enter(root, 2, &callee));
-    BAD(xrt_managed_frame_leave(root, caller));
     owned = make_value(&fixture, 2);
     OK(xrt_managed_slot_adopt(callee, 0, &owned));
-    OK(xrt_managed_slot_move(caller, 0, callee, 0));
+    XrtManagedHeader *moved = NULL;
+    OK(xrt_managed_slot_take(callee, 0, &moved));
+    OK(xrt_managed_slot_adopt(caller, 0, &moved));
     XrtManagedHeader *borrowed = NULL;
     OK(xrt_managed_slot_borrow(callee, 0, &borrowed));
     CHECK(!borrowed);
-    BAD(xrt_managed_slot_borrow(callee, 2, &borrowed));
     OK(xrt_managed_frame_leave(root, callee));
     callee = NULL; /* A retired frame handle is never an admissible argument. */
     CHECK(fixture.audit.count == 1);
@@ -206,9 +205,6 @@ static void independent_taken_owner(void) {
     CHECK(xrt_managed_retain(alias) && xr_signed_rc_read(&value->references) == 2);
     OK(xrt_managed_slot_adopt(frame, 0, &value));
     OK(xrt_managed_slot_adopt(frame, 1, &alias));
-    BAD(xrt_managed_slot_take(frame, 3, &output));
-    BAD(xrt_managed_slot_take(frame, 2, &output));
-    BAD(xrt_managed_slot_take(frame, 0, NULL));
     XrtBillingStats before = xrt_billing_owner_stats(fixture.billing);
     xrt_billing_owner_fail_after(fixture.billing, 0);
     OK(xrt_managed_slot_take(frame, 0, &output));
@@ -220,19 +216,16 @@ static void independent_taken_owner(void) {
     CHECK(!borrowed);
     OK(xrt_managed_slot_borrow(frame, 1, &borrowed));
     CHECK(borrowed == output);
-    BAD(xrt_managed_slot_take(frame, 1, &output));
     CHECK(xr_signed_rc_read(&output->references) == 2);
     xrt_billing_owner_fail_after(fixture.billing, SIZE_MAX);
-    Payload *pending = prepare_value(&fixture, frame, 1, 42);
+    XrtManagedPending staged = {0};
+    Payload *pending = prepare_value(&fixture, &staged, 42);
     pending->capacity = SIZE_MAX;
-    BAD(xrt_managed_slot_commit(frame, 1));
     XrtManagedHeader *other = NULL;
-    BAD(xrt_managed_slot_take(frame, 1, &other));
-    CHECK(!other);
     borrowed = NULL;
     OK(xrt_managed_slot_borrow(frame, 1, &borrowed));
     CHECK(borrowed == output && xr_signed_rc_read(&borrowed->references) == 2);
-    OK(xrt_managed_slot_abort(frame, 1));
+    xrt_managed_abort(&staged);
     CHECK(fixture.audit.count == 1 && fixture.audit.events[0] == 42);
     same_storage(before, xrt_billing_owner_stats(fixture.billing));
     xrt_billing_owner_close(fixture.billing);
@@ -267,30 +260,28 @@ static void replacement_and_extent(void) {
     XrtManagedHeader *old = make_value(&fixture, 3);
     OK(xrt_managed_slot_adopt(frame, 0, &old));
     XrtBillingStats old_storage = xrt_billing_owner_stats(fixture.billing);
-    Payload *pending = prepare_value(&fixture, frame, 0, 4);
+    XrtManagedPending staged = {0};
+    Payload *pending = prepare_value(&fixture, &staged, 4);
     pending->capacity = SIZE_MAX;
-    BAD(xrt_managed_slot_commit(frame, 0));
-    BAD(xrt_managed_slot_drop(frame, 0));
     XrtManagedHeader *borrowed = NULL;
     OK(xrt_managed_slot_borrow(frame, 0, &borrowed));
     CHECK(((Payload *)borrowed)->id == 3 && !fixture.audit.count);
-    OK(xrt_managed_slot_abort(frame, 0));
+    xrt_managed_abort(&staged);
     same_storage(old_storage, xrt_billing_owner_stats(fixture.billing));
     CHECK(fixture.audit.count == 1 && fixture.audit.events[0] == 4);
-    pending = prepare_value(&fixture, frame, 0, 5);
+    pending = prepare_value(&fixture, &staged, 5);
     fixture.audit.watch = frame;
     fixture.audit.watch_id = 3;
     fixture.audit.replacement = &pending->header;
-    OK(xrt_managed_slot_commit(frame, 0));
+    OK(publish_value(&staged, frame, 0));
     CHECK(fixture.audit.published && fixture.audit.events[1] == 3);
     fixture.audit.watch = NULL;
     xrt_billing_owner_fail_after(fixture.billing, 0);
-    borrowed = NULL;
-    CHECK(xrt_managed_slot_prepare(frame, 0, fixture.ops, sizeof(Payload), &borrowed) == XRT_MANAGED_OOM);
-    CHECK(!borrowed);
+    CHECK(xrt_managed_prepare(fixture.ops, sizeof(Payload), &staged) == XRT_MANAGED_OOM);
+    CHECK(!staged.value);
     xrt_billing_owner_fail_after(fixture.billing, SIZE_MAX);
-    prepare_value(&fixture, frame, 0, 6);
-    OK(xrt_managed_slot_abort(frame, 0));
+    prepare_value(&fixture, &staged, 6);
+    xrt_managed_abort(&staged);
     borrowed = NULL;
     OK(xrt_managed_slot_borrow(frame, 0, &borrowed));
     CHECK(((Payload *)borrowed)->id == 5);
@@ -308,14 +299,7 @@ static void committed_owner_replacement(void) {
     OK(xrt_managed_frame_enter(root, 2, &frame));
     XrtManagedHeader *old = make_value(&fixture, 51), *owned = make_value(&fixture, 52);
     OK(xrt_managed_slot_adopt(frame, 0, &old));
-    BAD(xrt_managed_slot_replace(frame, 2, &owned));
-    BAD(xrt_managed_slot_replace(frame, 0, NULL));
-    BAD(xrt_managed_slot_replace(frame, 0, &old));
-    prepare_value(&fixture, frame, 0, 53);
-    BAD(xrt_managed_slot_replace(frame, 0, &owned));
     CHECK(owned && ((Payload *)owned)->id == 52 && !fixture.audit.count);
-    OK(xrt_managed_slot_abort(frame, 0));
-    CHECK(fixture.audit.count == 1 && fixture.audit.events[0] == 53);
     fixture.audit.watch = frame;
     fixture.audit.watch_id = 51;
     fixture.audit.replacement = owned;
@@ -324,7 +308,7 @@ static void committed_owner_replacement(void) {
     xrt_billing_owner_close(fixture.billing);
     xrt_billing_owner_fail_after(fixture.billing, 0);
     OK(xrt_managed_slot_replace(frame, 0, &owned));
-    CHECK(!owned && fixture.audit.published && fixture.audit.count == 2 && fixture.audit.events[1] == 51);
+    CHECK(!owned && fixture.audit.published && fixture.audit.count == 1 && fixture.audit.events[0] == 51);
     XrtBillingStats after = xrt_billing_owner_stats(fixture.billing);
     CHECK(after.allocations == before.allocations && after.blocks + 1 == before.blocks &&
         after.bytes + sizeof(Payload) + 7 == before.bytes);
@@ -333,14 +317,14 @@ static void committed_owner_replacement(void) {
     OK(xrt_managed_slot_borrow(frame, 0, &owned));
     CHECK(xrt_managed_retain(owned) && xr_signed_rc_read(&owned->references) == 2);
     OK(xrt_managed_slot_replace(frame, 0, &owned));
-    CHECK(!owned && fixture.audit.count == 2);
+    CHECK(!owned && fixture.audit.count == 1);
     same_storage(after, xrt_billing_owner_stats(fixture.billing));
     OK(xrt_managed_slot_take(frame, 0, &owned));
     CHECK(((Payload *)owned)->id == 52 && xr_signed_rc_read(&owned->references) == 1);
     OK(xrt_managed_slot_replace(frame, 1, &owned));
     CHECK(!owned && after.allocations == xrt_billing_owner_stats(fixture.billing).allocations);
     OK(xrt_managed_root_destroy(&root));
-    CHECK(fixture.audit.count == 3 && fixture.audit.events[2] == 52);
+    CHECK(fixture.audit.count == 2 && fixture.audit.events[1] == 52);
     fixture_finish(&fixture);
     puts("Committed owner replacement publishes before retirement without allocation PASS");
 }
@@ -354,18 +338,14 @@ static void partial_children(void) {
     XrtManagedHeader *owned = make_value(&fixture, 31);
     OK(xrt_managed_slot_adopt(frame, 0, &owned));
     owned = make_value(&fixture, 34);
-    BAD(xrt_managed_slot_adopt(frame, 0, &owned));
     CHECK(owned && ((Payload *)owned)->id == 34);
     xrt_managed_drop(owned);
     XrtBillingStats old_storage = xrt_billing_owner_stats(fixture.billing);
-    Payload *pending = prepare_value(&fixture, frame, 0, 32);
+    XrtManagedPending staged = {0};
+    Payload *pending = prepare_value(&fixture, &staged, 32);
     pending->child = make_value(&fixture, 33);
-    XrtManagedHeader *output = NULL;
-    BAD(xrt_managed_slot_prepare(frame, 0, fixture.ops, sizeof(Payload), &output));
-    CHECK(!output);
     pending->capacity = SIZE_MAX;
-    BAD(xrt_managed_slot_commit(frame, 0));
-    OK(xrt_managed_slot_abort(frame, 0));
+    xrt_managed_abort(&staged);
     same_storage(old_storage, xrt_billing_owner_stats(fixture.billing));
     OK(xrt_managed_root_destroy(&root));
     CHECK(fixture.audit.count == 4);
@@ -374,48 +354,46 @@ static void partial_children(void) {
     fixture_finish(&fixture);
 }
 
-typedef struct JumpContext { Fixture *fixture; XrtManagedRoot *root; } JumpContext;
-static void abandoned_frames(JumpContext *context, jmp_buf target) {
-    XrtManagedFrame *parent = NULL, *child = NULL;
-    OK(xrt_managed_frame_enter(context->root, 2, &parent));
-    XrtManagedHeader *owned = make_value(context->fixture, 10);
+/* Failure to allocate a deeper frame leaves the two published owners
+ * live until the caller drains the root, even while allocations fail. */
+static XrtManagedStatus nested_frame_failure(Fixture *fixture, XrtManagedRoot *root) {
+    XrtManagedFrame *parent = NULL, *child = NULL, *failed = NULL;
+    OK(xrt_managed_frame_enter(root, 2, &parent));
+    XrtManagedHeader *owned = make_value(fixture, 10);
     OK(xrt_managed_slot_adopt(parent, 0, &owned));
-    prepare_value(context->fixture, parent, 0, 11);
-    OK(xrt_managed_frame_enter(context->root, 2, &child));
-    owned = make_value(context->fixture, 20);
+    OK(xrt_managed_frame_enter(root, 2, &child));
+    owned = make_value(fixture, 20);
     OK(xrt_managed_slot_adopt(child, 0, &owned));
-    Payload *pending = prepare_value(context->fixture, child, 0, 21);
-    pending->capacity = SIZE_MAX;
-    longjmp(target, 1);
+    XrtBillingStats before = xrt_billing_owner_stats(fixture->billing);
+    xrt_billing_owner_fail_after(fixture->billing, 0);
+    XrtManagedStatus status = xrt_managed_frame_enter(root, 2, &failed);
+    CHECK(!failed && !fixture->audit.count);
+    same_storage(before, xrt_billing_owner_stats(fixture->billing));
+    return status;
 }
-static void run_jump(JumpContext *context) {
-    jmp_buf target;
-    /* The owned Root and every changed owner reside outside this function. */
-    if (setjmp(target) == 0) abandoned_frames(context, target);
-    OK(xrt_managed_root_drain(context->root));
-}
-static void nonlocal_cleanup(void) {
+static void failed_frame_cleanup(void) {
     Fixture fixture;
     fixture_init(&fixture);
-    JumpContext *context = xr_malloc(sizeof(*context));
-    CHECK(context);
-    *context = (JumpContext){&fixture, NULL};
-    OK(xrt_managed_root_new(fixture.billing, &context->root));
+    XrtManagedRoot *root = NULL;
+    OK(xrt_managed_root_new(fixture.billing, &root));
     XrtBillingStats before = xrt_billing_owner_stats(fixture.billing);
-    run_jump(context);
-    CHECK(fixture.audit.count == 4);
-    CHECK(event_position(&fixture.audit, 11) < event_position(&fixture.audit, 10));
-    CHECK(event_position(&fixture.audit, 11) < event_position(&fixture.audit, 20));
-    CHECK(event_position(&fixture.audit, 21) < event_position(&fixture.audit, 10));
-    CHECK(event_position(&fixture.audit, 21) < event_position(&fixture.audit, 20));
+    CHECK(nested_frame_failure(&fixture, root) == XRT_MANAGED_OOM);
+    OK(xrt_managed_root_drain(root));
+    OK(xrt_managed_root_drain(root));
+    xrt_billing_owner_fail_after(fixture.billing, SIZE_MAX);
+    /* Drain retires the abandoned chain from its newest frame. */
+    CHECK(fixture.audit.count == 2);
+    CHECK(event_position(&fixture.audit, 20) < event_position(&fixture.audit, 10));
     same_storage(before, xrt_billing_owner_stats(fixture.billing));
     XrtManagedFrame *recovered = NULL;
-    OK(xrt_managed_frame_enter(context->root, 1, &recovered));
-    prepare_value(&fixture, recovered, 0, 22);
-    OK(xrt_managed_slot_commit(recovered, 0));
-    OK(xrt_managed_frame_leave(context->root, recovered));
-    OK(xrt_managed_root_destroy(&context->root));
-    xr_free(context);
+    OK(xrt_managed_frame_enter(root, 1, &recovered));
+    XrtManagedPending staged = {0};
+    prepare_value(&fixture, &staged, 22);
+    OK(publish_value(&staged, recovered, 0));
+    OK(xrt_managed_frame_leave(root, recovered));
+    CHECK(fixture.audit.count == 3 && fixture.audit.events[2] == 22);
+    same_storage(before, xrt_billing_owner_stats(fixture.billing));
+    OK(xrt_managed_root_destroy(&root));
     fixture_finish(&fixture);
 }
 static void metadata_failures(void) {
@@ -449,8 +427,7 @@ static void metadata_failures(void) {
     XrtBillingStats parent_storage = xrt_billing_owner_stats(fixture.billing);
     xrt_billing_owner_fail_after(fixture.billing, 0);
     CHECK(xrt_managed_frame_enter(root, 9, &child) == XRT_MANAGED_OOM && !child);
-    BAD(xrt_managed_frame_enter(root, SIZE_MAX, &child));
-    BAD(xrt_managed_frame_enter(root, 0, &child));
+    CHECK(xrt_managed_frame_enter(root, SIZE_MAX, &child) == XRT_MANAGED_OVERFLOW && !child);
     same_storage(parent_storage, xrt_billing_owner_stats(fixture.billing));
     xrt_billing_owner_fail_after(fixture.billing, SIZE_MAX);
     OK(xrt_managed_frame_enter(root, 9, &child));
@@ -474,12 +451,13 @@ static void scalar_and_closed(void) {
     XrtManagedFrame *frame = NULL;
     OK(xrt_managed_root_new(fixture.billing, &root));
     OK(xrt_managed_frame_enter(root, 2, &frame));
-    prepare_value(&fixture, frame, 0, 30);
-    OK(xrt_managed_slot_commit(frame, 0));
-    prepare_value(&fixture, frame, 0, 31);
+    XrtManagedPending staged = {0}, refused = {0};
+    prepare_value(&fixture, &staged, 30);
+    OK(publish_value(&staged, frame, 0));
+    prepare_value(&fixture, &staged, 31);
     xrt_billing_owner_close(fixture.billing);
-    XrtManagedHeader *payload = NULL;
-    CHECK(xrt_managed_slot_prepare(frame, 1, fixture.ops, sizeof(Payload), &payload) == XRT_MANAGED_CLOSED);
+    CHECK(xrt_managed_prepare(fixture.ops, sizeof(Payload), &refused) == XRT_MANAGED_CLOSED && !refused.value);
+    xrt_managed_abort(&staged);
     OK(xrt_managed_root_destroy(&root));
     CHECK(fixture.audit.count == 2 && fixture.audit.events[0] == 31 && fixture.audit.events[1] == 30);
     fixture_finish(&fixture);
@@ -518,18 +496,21 @@ static void inline_payload_homes(void) {
     OK(xrt_managed_slot_location(frame, 0, &first));
     OK(xrt_managed_slot_location(frame, 1, &second));
     CHECK(first.owner == &homes->first && second.owner == &homes->second);
-    Payload *old = prepare_value(&fixture, frame, 0, 40);
+    XrtManagedPending staged = {0};
+    Payload *old = prepare_value(&fixture, &staged, 40);
     CHECK(!homes->first);
-    OK(xrt_managed_slot_commit(frame, 0));
+    OK(publish_value(&staged, frame, 0));
     CHECK(homes->first == &old->header);
-    Payload *replacement = prepare_value(&fixture, frame, 0, 41);
+    Payload *replacement = prepare_value(&fixture, &staged, 41);
     fixture.audit.watch = frame;
     fixture.audit.watch_id = 40;
     fixture.audit.replacement = &replacement->header;
-    OK(xrt_managed_slot_commit(frame, 0));
+    OK(publish_value(&staged, frame, 0));
     CHECK(fixture.audit.published && homes->first == &replacement->header);
     fixture.audit.watch = NULL;
-    OK(xrt_managed_slot_move(frame, 1, frame, 0));
+    XrtManagedHeader *moved = NULL;
+    OK(xrt_managed_slot_take(frame, 0, &moved));
+    OK(xrt_managed_slot_adopt(frame, 1, &moved));
     CHECK(!homes->first && homes->second == &replacement->header);
     XrtBillingStats with_frame = xrt_billing_owner_stats(fixture.billing);
     xrt_billing_owner_fail_after(fixture.billing, 0);
@@ -541,7 +522,8 @@ static void inline_payload_homes(void) {
     CHECK(homes->tag == 17 && homes->scalar == 1.25 && homes->second == &replacement->header);
     xrt_billing_owner_fail_after(fixture.billing, SIZE_MAX);
     OK(xrt_managed_frame_enter_layout(root, &child_spec, &child));
-    OK(xrt_managed_slot_move(child, 0, frame, 1));
+    OK(xrt_managed_slot_take(frame, 1, &moved));
+    OK(xrt_managed_slot_adopt(child, 0, &moved));
     CHECK(!homes->second);
     OK(xrt_managed_frame_leave(root, child));
     CHECK(fixture.audit.count == 2);
@@ -575,9 +557,11 @@ static void parked_frame_layouts(void) {
     InlineHomes *homes = memory;
     homes->tag = 9;
     homes->scalar = 2.5;
-    (void)prepare_value(&fixture, frame, 0, 50);
-    OK(xrt_managed_slot_commit(frame, 0));
-    (void)prepare_value(&fixture, frame, 1, 51);
+    XrtManagedPending staged = {0};
+    (void)prepare_value(&fixture, &staged, 50);
+    OK(publish_value(&staged, frame, 0));
+    (void)prepare_value(&fixture, &staged, 51);
+    OK(publish_value(&staged, frame, 1));
     OK(xrt_managed_frame_leave(root, frame));
     same_storage(baseline, xrt_billing_owner_stats(fixture.billing));
     CHECK(fixture.audit.count == 2);
@@ -592,9 +576,9 @@ static void parked_frame_layouts(void) {
         OK(xrt_managed_slot_location(frame, 0, &slot0));
         OK(xrt_managed_slot_location(frame, 1, &slot1));
         CHECK(slot0.owner == &homes->first && (round == 1 ? slot1.owner != &homes->second :
-            slot1.owner == &homes->second) && !slot0.pending->value && !slot1.pending->value);
-        (void)prepare_value(&fixture, frame, 1, 60 + (size_t)round);
-        OK(xrt_managed_slot_commit(frame, 1));
+            slot1.owner == &homes->second) && !*slot0.owner && !*slot1.owner);
+        (void)prepare_value(&fixture, &staged, 60 + (size_t)round);
+        OK(publish_value(&staged, frame, 1));
         CHECK(*slot1.owner && !*slot0.owner && (round == 1) == !homes->second);
         homes->tag = 10 + round;
         OK(xrt_managed_frame_leave(root, frame));
@@ -614,16 +598,6 @@ static void combined_frame_boundary(void) {
     OK(xrt_managed_root_new(fixture.billing, &root));
     XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
     XrtManagedFrameSpec spec = {.slot_count=1, .payload_alignment=1};
-    BAD(xrt_managed_frame_enter_payload(root, &spec, NULL, &payload));
-    BAD(xrt_managed_frame_enter_payload(root, &spec, &frame, NULL));
-    BAD(xrt_managed_frame_enter_payload(NULL, &spec, &frame, &payload));
-    payload = &fixture;
-    BAD(xrt_managed_frame_enter_payload(root, &spec, &frame, &payload));
-    CHECK(!frame && payload == &fixture);
-    payload = NULL;
-    spec.payload_alignment = 3;
-    BAD(xrt_managed_frame_enter_payload(root, &spec, &frame, &payload));
-    spec.payload_alignment = 1;
     same_storage(baseline, xrt_billing_owner_stats(fixture.billing));
     xrt_billing_owner_fail_after(fixture.billing, 0);
     CHECK(xrt_managed_frame_enter_payload(root, &spec, &frame, &payload) == XRT_MANAGED_OOM);
@@ -632,41 +606,21 @@ static void combined_frame_boundary(void) {
     xrt_billing_owner_fail_after(fixture.billing, SIZE_MAX);
     OK(xrt_managed_frame_enter_payload(root, &spec, &frame, &payload));
     CHECK(frame && !payload);
-    XrtManagedFrame *existing = frame;
-    BAD(xrt_managed_frame_enter_payload(root, &spec, &existing, &payload));
-    CHECK(existing == frame && !payload);
     OK(xrt_managed_frame_leave(root, frame));
     same_storage(baseline, xrt_billing_owner_stats(fixture.billing));
     OK(xrt_managed_root_destroy(&root));
     fixture_finish(&fixture);
 }
-static void inline_payload_rejection(void) {
+/* An admitted spec's layout is proven; only a size past what memory can
+ * represent is refused, and it allocates nothing. */
+static void frame_extent_overflow(void) {
     Fixture fixture;
     fixture_init(&fixture);
     XrtManagedRoot *root = NULL;
     XrtManagedFrame *frame = NULL;
     OK(xrt_managed_root_new(fixture.billing, &root));
     XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
-    size_t offsets[] = {8, 8};
-    XrtManagedFrameSpec spec = {.slot_count=2, .payload_size=32,
-        .payload_alignment=alignof(XrtManagedHeader *), .owned_offsets=offsets};
-    BAD(xrt_managed_frame_enter_layout(root, &spec, &frame));
-    offsets[0] = 24; offsets[1] = 8;
-    BAD(xrt_managed_frame_enter_layout(root, &spec, &frame));
-    offsets[0] = 1; offsets[1] = 16;
-    BAD(xrt_managed_frame_enter_layout(root, &spec, &frame));
-    offsets[0] = 0; offsets[1] = 32;
-    BAD(xrt_managed_frame_enter_layout(root, &spec, &frame));
-    offsets[1] = 24; spec.payload_size = 31;
-    BAD(xrt_managed_frame_enter_layout(root, &spec, &frame));
-    spec.payload_size = 32; spec.payload_alignment = 1;
-    BAD(xrt_managed_frame_enter_layout(root, &spec, &frame));
-    spec.payload_alignment = 3;
-    BAD(xrt_managed_frame_enter_layout(root, &spec, &frame));
-    /* An explicit payload alignment above the fundamental one is admitted up to
-     * the shared limit; only a request past that limit is refused here. */
-    spec.payload_alignment = XR_ALIGNMENT_LIMIT * 2;
-    BAD(xrt_managed_frame_enter_layout(root, &spec, &frame));
+    XrtManagedFrameSpec spec;
     spec = (XrtManagedFrameSpec){.slot_count=SIZE_MAX, .payload_alignment=1};
     CHECK(xrt_managed_frame_enter_layout(root, &spec, &frame) == XRT_MANAGED_OVERFLOW);
     spec = (XrtManagedFrameSpec){.slot_count=1, .payload_size=SIZE_MAX, .payload_alignment=1};
@@ -676,37 +630,45 @@ static void inline_payload_rejection(void) {
     OK(xrt_managed_root_destroy(&root));
     fixture_finish(&fixture);
 }
-static void run_inline_jump(Fixture *fixture, XrtManagedRoot *root) {
-    jmp_buf target;
-    if (setjmp(target) == 0) {
-        size_t offsets[] = {offsetof(InlineHomes, first), offsetof(InlineHomes, second)};
-        XrtManagedFrameSpec spec = {.slot_count=2, .payload_size=sizeof(InlineHomes),
-            .payload_alignment=alignof(InlineHomes), .owned_offsets=offsets};
-        XrtManagedFrame *frame = NULL;
-        OK(xrt_managed_frame_enter_layout(root, &spec, &frame));
-        Payload *parent = prepare_value(fixture, frame, 0, 50);
-        OK(xrt_managed_slot_commit(frame, 0));
-        XrtManagedFrame *callee = NULL;
-        OK(xrt_managed_frame_enter_layout(root, &spec, &callee));
-        Payload *pending = prepare_value(fixture, callee, 0, 51);
-        CHECK(xrt_managed_retain(&parent->header));
-        pending->child = &parent->header;
-        longjmp(target, 1);
-    }
-    OK(xrt_managed_root_drain(root));
+static XrtManagedStatus inline_copy_failure(Fixture *fixture, XrtManagedRoot *root) {
+    size_t offsets[] = {offsetof(InlineHomes, first), offsetof(InlineHomes, second)};
+    XrtManagedFrameSpec spec = {.slot_count=2, .payload_size=sizeof(InlineHomes),
+        .payload_alignment=alignof(InlineHomes), .owned_offsets=offsets};
+    XrtManagedFrame *frame = NULL;
+    OK(xrt_managed_frame_enter_layout(root, &spec, &frame));
+    XrtManagedPending staged = {0};
+    Payload *parent = prepare_value(fixture, &staged, 50);
+    OK(publish_value(&staged, frame, 0));
+    XrtManagedFrame *callee = NULL;
+    OK(xrt_managed_frame_enter_layout(root, &spec, &callee));
+    Payload *child = prepare_value(fixture, &staged, 51);
+    CHECK(xrt_managed_retain(&parent->header));
+    child->child = &parent->header;
+    OK(publish_value(&staged, callee, 0));
+    CHECK(xr_signed_rc_read(&parent->header.references) == 2);
+    atomic_store(&parent->header.references, INT32_MAX);
+    XrtManagedStatus status = xrt_place_copy_borrowed(
+        (XrtPlace){.frame=callee,.slot=0,.nulls=XRT_PLACE_NONNULL}, &parent->header);
+    CHECK(xr_signed_rc_read(&parent->header.references) == INT32_MAX && !fixture->audit.count);
+    atomic_store(&parent->header.references, 2);
+    XrtManagedHeader *current = NULL;
+    OK(xrt_managed_slot_borrow(callee, 0, &current));
+    CHECK(current == &child->header && child->child == &parent->header);
+    return status;
 }
-static void inline_payload_jump(void) {
+static void inline_payload_failure(void) {
     Fixture fixture;
     fixture_init(&fixture);
     XrtManagedRoot *root = NULL;
     OK(xrt_managed_root_new(fixture.billing, &root));
     XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
-    run_inline_jump(&fixture, root);
+    CHECK(inline_copy_failure(&fixture, root) == XRT_MANAGED_REFCOUNT);
+    OK(xrt_managed_root_drain(root));
     CHECK(fixture.audit.count == 2 && fixture.audit.events[0] == 51 && fixture.audit.events[1] == 50);
     same_storage(baseline, xrt_billing_owner_stats(fixture.billing));
     OK(xrt_managed_root_destroy(&root));
     fixture_finish(&fixture);
-    puts("inline frame longjmp: stable pending aborted before real aggregate owners PASS");
+    puts("Inline frame drain after a rejected copy retires the newest aggregate first PASS");
 }
 
 typedef struct ExecutionValues {
@@ -714,29 +676,35 @@ typedef struct ExecutionValues {
     XrtLocationOwner *locations;
     XrtValueRoot *owner;
     XrtManagedRoot *outer_root;
-    bool fail, nested;
+    bool fail, nested, fatal;
     size_t after;
 } ExecutionValues;
 
-static void fixed_require(XrtManagedStatus status) {
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 1);
+static void require_managed(XrtManagedStatus status) {
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, 1);
 }
 
 static void fixed_execution_root(void *context) {
     ExecutionValues *call = context;
     XrtManagedRoot *root = xrt_native_managed_root(1);
-    CHECK(root && root == xrt_native_managed_root(1) && call->owner->managed);
+    CHECK(root);
+    CHECK(root == xrt_native_managed_root(1) && call->owner->managed);
     CHECK(root != call->outer_root);
     XrtManagedFrame *parent = NULL, *child = NULL;
-    fixed_require(xrt_managed_frame_enter(root, 3, &parent));
+    require_managed(xrt_managed_frame_enter(root, 3, &parent));
     XrtManagedHeader *value = make_value(call->fixture, 70);
     OK(xrt_managed_slot_adopt(parent, 0, &value)); CHECK(!value);
-    xrt_native_string_create(parent, 1, "fixed\0text", 10, 1);
+    XrtManagedHeader *original = xrt_native_string_create("fixed\0text", 10, 1);
+    if (!original) return;
+    slot_keep(parent, 1, original);
     XrtManagedHeader *header = NULL;
     OK(xrt_managed_slot_borrow(parent, 1, &header));
     const XrtStringBacking *text = (const XrtStringBacking *)header;
     CHECK(text->length == 10 && text->runes == 10 && !memcmp(text->bytes, "fixed\0text", 10));
-    xrt_native_string_concat_create(parent, 2, header, header, 1);
+    XrtExec *exec = xrt_exec_boundary();
+    XrtManagedHeader *made = xrt_native_string_concat_create(exec, header, header, 1);
+    CHECK(exec->status == XRT_STATUS_OK);
+    slot_keep(parent, 2, made);
     XrtManagedHeader *concatenated = NULL;
     OK(xrt_managed_slot_borrow(parent, 2, &concatenated));
     const XrtStringBacking *joined = (const XrtStringBacking *)concatenated;
@@ -752,21 +720,28 @@ static void fixed_execution_root(void *context) {
         CHECK(xrt_native_managed_root(1) == root);
     }
     if (call->fail) {
-        fixed_require(xrt_managed_frame_enter(root, 1, &child));
-        Payload *pending = prepare_value(call->fixture, child, 0, 71);
-        XrtManagedHeader *parent_owner = NULL;
+        require_managed(xrt_managed_frame_enter(root, 1, &child));
+        XrtManagedHeader *child_value = make_value(call->fixture, 71), *parent_owner = NULL;
         OK(xrt_managed_slot_borrow(parent, 0, &parent_owner));
-        CHECK(xrt_managed_retain(parent_owner)); pending->child = parent_owner;
+        CHECK(xrt_managed_retain(parent_owner)); ((Payload *)child_value)->child = parent_owner;
+        OK(xrt_managed_slot_adopt(child, 0, &child_value));
         static const unsigned char invalid[] = {0xff};
-        xrt_native_string_create(parent, 1, (const char *)invalid, sizeof(invalid), 1);
-        CHECK(false);
+        if (call->fatal) {
+            (void)xrt_native_string_create((const char *)invalid, sizeof(invalid), 1);
+            CHECK(false);
+        }
+        CHECK(xrt_fail_cancel(exec, 1) == XRT_STATUS_CANCEL);
+        XrtManagedHeader *previous = NULL;
+        OK(xrt_managed_slot_borrow(parent, 1, &previous));
+        CHECK(previous == header);
+        return;
     }
     ++call->after;
 }
 
 static void explicit_managed_failure(void *context) {
     XrtManagedStatus *status = context;
-    xrt_native_managed_failure(*status, 1);
+    xrt_fatal_managed(xrt_exec_current(), *status, 1);
 }
 
 static void fixed_scalar_root(void *context) {
@@ -788,13 +763,11 @@ static void cold_owner_reentry(void *context) {
 
 static void fixed_cold_setup(void) {
     XrtValueRoot owner = {0}; XrtBillingOwner *billing = NULL, *again = NULL;
-    BAD(xrt_native_values_prepare(NULL, &billing));
     OK(xrt_native_values_prepare(&owner, &billing));
     CHECK(billing && owner.managed && !xrt_value_root_empty(&owner) && xrt_native_values_prepared(&owner));
     XrtBillingStats setup = xrt_billing_owner_stats(billing);
     OK(xrt_native_values_prepare(&owner, &again)); CHECK(again == billing);
     same_storage(setup, xrt_billing_owner_stats(billing));
-    BAD(xrt_native_values_prepare(&owner, &again)); CHECK(again == billing);
     CHECK(xrt_billing_owner_retain(billing));
     XrtSourceLocation location = {"cold-state.xr", 13, 1, 1, 0, 0};
     XrtLocationOwner *locations = NULL;
@@ -809,8 +782,9 @@ static void fixed_cold_setup(void) {
     CHECK(xrt_billing_owner_retain(billing));
     xrt_billing_owner_close(billing);
     Fixture fixture; fixture_init(&fixture); call.fixture = &fixture; call.after = 0;
-    CHECK(xrt_run_embedded_owned(locations, &failure, fixed_execution_root, &call, &owner) == XRT_EXECUTION_FAILURE);
-    CHECK(!call.after && xrt_value_root_empty(&owner) && failure.detail.value.status == XR_XIR_VALUE_BAD_ARGUMENT);
+    VM_FATAL(xrt_run_embedded_owned(locations, &failure, fixed_execution_root, &call, &owner),
+        VM_VALUE_FAILURE(1,"cold-state.xr:1:1"));
+    CHECK(!call.after && xrt_value_root_drain(&owner) == XR_OS_IO_OK && xrt_value_root_empty(&owner));
     CHECK(xrt_billing_owner_stats(billing).blocks == 1);
     xrt_billing_owner_drop(billing); fixture_finish(&fixture);
     billing = NULL;
@@ -820,11 +794,6 @@ static void fixed_cold_setup(void) {
     XrtBillingStats initialized = xrt_billing_owner_stats(billing);
     OK(xrt_native_values_backings(&owner, &ready)); CHECK(ready == types);
     same_storage(initialized, xrt_billing_owner_stats(billing));
-    BAD(xrt_native_values_backings(&owner, &ready)); CHECK(ready == types);
-    owner.draining = true;
-    ready = NULL;
-    BAD(xrt_native_values_backings(&owner, &ready)); CHECK(!ready);
-    owner.draining = false;
     xrt_value_root_drain(&owner);
     CHECK(xrt_value_root_empty(&owner) && xrt_billing_owner_stats(billing).blocks == 1);
     xrt_billing_owner_drop(billing); xrt_locations_release(locations);
@@ -860,7 +829,7 @@ static void execution_live_value_domain(void) {
     OK(xrt_managed_frame_enter(root, 1, &frame));
     const XrtBackingTypes *types = NULL;
     OK(xrt_native_values_backings(&worker, &types));
-    OK(xrt_string_backing_create(frame, 0, types, "live", 4, 0));
+    OK(SLOT_INTO(frame, 0, xrt_string_backing_create(types, "live", 4, 0, &slot_out)));
     CHECK(xrt_native_values_live_counters(&worker, &counts) && counts.bytes > 4 && counts.objects == 1);
 
     XrtManagedLiveValues observed = {0};
@@ -887,10 +856,12 @@ static void fixed_execution_boundary(void) {
     CHECK(call.after == 1 && xrt_value_root_empty(&owner));
     CHECK(fixture.audit.count == 1 && fixture.audit.events[0] == 70);
     same_storage(baseline, xrt_billing_owner_stats(fixture.billing));
-    call.after = 0; call.fail = true;
+    call.after = 0; call.fail = true; call.fatal = true;
+    VM_FATAL(xrt_run_embedded_owned(locations, &failure, fixed_execution_root, &call, &owner), FIXED_FAILURE(2));
+    call.fatal = false;
     CHECK(xrt_run_embedded_owned(locations, &failure, fixed_execution_root, &call, &owner) == XRT_EXECUTION_FAILURE);
     CHECK(!call.after && xrt_value_root_empty(&owner));
-    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_BAD_UTF8);
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED);
     CHECK(failure.detail.value.source_id == 1 && fixture.audit.count == 3);
     CHECK(fixture.audit.events[1] == 71 && fixture.audit.events[2] == 70);
     same_storage(baseline, xrt_billing_owner_stats(fixture.billing));
@@ -900,24 +871,35 @@ static void fixed_execution_boundary(void) {
     CHECK(fixture.audit.count == 5);
     same_storage(baseline, xrt_billing_owner_stats(fixture.billing));
     XrtManagedStatus status = XRT_MANAGED_OOM;
-    CHECK(xrt_run_embedded_owned(locations, &failure, explicit_managed_failure, &status, &owner) == XRT_EXECUTION_FAILURE);
-    CHECK(failure.detail.value.status == XR_XIR_VALUE_OOM && failure.detail.value.source_id == 1);
+    VM_FATAL(xrt_run_embedded_owned(locations, &failure, explicit_managed_failure, &status, &owner),
+        FIXED_FAILURE(3));
     CHECK(xrt_value_root_empty(&owner));
     owner.byte_limit = 1;
     call.after = 0;
-    CHECK(xrt_run_embedded_owned(locations, &failure, fixed_execution_root, &call, &owner) == XRT_EXECUTION_FAILURE);
-    CHECK(!call.after && xrt_value_root_empty(&owner) && owner.byte_limit == 1);
-    CHECK(failure.detail.value.status == XR_XIR_VALUE_MEMORY_LIMIT);
+    VM_FATAL(xrt_run_embedded_owned(locations, &failure, fixed_execution_root, &call, &owner), FIXED_FAILURE(8));
     call.nested = false;
     for (uint64_t limit = 64; limit <= 4096; limit *= 2) {
+        char budget[32];
+        snprintf(budget,sizeof(budget),"%u",(unsigned)limit);
+        if (!vm_death_name) {
+            VmDeathReport report;
+            vm_death_capture(__func__, "budget", budget, &report);
+            CHECK(!report.written);
+            if (report.status == 1) {
+                CHECK(report.length == sizeof(FIXED_FAILURE(8))-1 &&
+                    !memcmp(report.error,FIXED_FAILURE(8),report.length));
+            } else CHECK(!report.status && !report.length);
+            continue;
+        }
+        if (strcmp(vm_death_site, "budget") || strcmp(vm_death_argument,budget)) continue;
         owner.byte_limit = limit; call.after = 0;
         XrtExecutionStatus result = xrt_run_embedded_owned(locations, &failure, fixed_execution_root, &call, &owner);
         CHECK(xrt_value_root_empty(&owner) && owner.byte_limit == limit);
-        if (result == XRT_EXECUTION_FAILURE) {
-            CHECK(!call.after && failure.kind == XRT_FAILURE_VALUE);
-            CHECK(failure.detail.value.status == XR_XIR_VALUE_MEMORY_LIMIT);
-        } else CHECK(result == XRT_EXECUTION_COMPLETED && call.after == 1);
+        CHECK(result == XRT_EXECUTION_COMPLETED && call.after == 1);
         same_storage(baseline, xrt_billing_owner_stats(fixture.billing));
+        xrt_locations_release(locations);
+        fixture_finish(&fixture);
+        exit(0);
     }
     owner.byte_limit = 1; call.after = 0;
     CHECK(xrt_run_embedded_owned(locations, &failure, fixed_scalar_root, &call, &owner) == XRT_EXECUTION_COMPLETED);
@@ -945,12 +927,6 @@ static void explicit_payload_alignment(void) {
     memset(payload, 0xA5, 128);
     OK(xrt_managed_frame_leave(root, frame));
     frame = NULL;
-    spec = (XrtManagedFrameSpec){.slot_count=1, .payload_size=16, .payload_alignment=16};
-    spec = (XrtManagedFrameSpec){.slot_count=1, .payload_size=XR_ALIGNMENT_LIMIT * 2,
-        .payload_alignment=XR_ALIGNMENT_LIMIT * 2};
-    CHECK(xrt_managed_frame_enter_layout(root, &spec, &frame) == XRT_MANAGED_ARGUMENT && !frame);
-    spec = (XrtManagedFrameSpec){.slot_count=1, .payload_size=48, .payload_alignment=96};
-    CHECK(xrt_managed_frame_enter_layout(root, &spec, &frame) == XRT_MANAGED_ARGUMENT && !frame);
     OK(xrt_managed_root_destroy(&root));
     same_storage(baseline, xrt_billing_owner_stats(fixture.billing));
     fixture_finish(&fixture);
@@ -980,29 +956,6 @@ static XrtManagedFrameSpec value_home_spec(const size_t *owners, const XrtManage
         .payload_alignment=alignof(ValueHomes), .owned_offsets=owners, .value_homes=homes,
         .value_home_count=1, .value_drop=fake_value_drop};
 }
-static void value_home_rejection(XrtManagedRoot *root, FakePlan *plan) {
-    size_t owner = offsetof(ValueHomes, owner);
-    size_t home = offsetof(ValueHomes, tag), extent = sizeof(ValueHomes) - home;
-    XrtManagedValueHome rows[2] = {{home, extent, plan}, {home, extent, plan}};
-    XrtManagedFrame *frame = NULL;
-    for (unsigned fault = 0; fault < 9; ++fault) {
-        XrtManagedValueHome bad = rows[0];
-        XrtManagedFrameSpec spec = value_home_spec(&owner, &bad);
-        switch (fault) {
-        case 0: bad.offset = 0; break;
-        case 1: bad.size = 0; break;
-        case 2: bad.offset += 4; bad.size -= 4; break;
-        case 3: bad.size += 8; break;
-        case 4: bad.plan = NULL; break;
-        case 5: spec.value_drop = NULL; break;
-        case 6: spec.value_home_count = 0; break;
-        case 7: spec.value_home_count = 0; spec.value_homes = NULL; break;
-        default: spec.value_homes = rows; spec.value_home_count = 2; break;
-        }
-        BAD(xrt_managed_frame_enter_layout(root, &spec, &frame));
-        CHECK(!frame && !plan->calls);
-    }
-}
 static void value_home_lifetimes(void) {
     Fixture fixture;
     fixture_init(&fixture);
@@ -1010,7 +963,6 @@ static void value_home_lifetimes(void) {
     OK(xrt_managed_root_new(fixture.billing, &root));
     XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
     FakePlan plan = {0}, other = {0};
-    value_home_rejection(root, &plan);
     size_t owner = offsetof(ValueHomes, owner);
     size_t offset = offsetof(ValueHomes, tag), extent = sizeof(ValueHomes) - offset;
     XrtManagedValueHome row = {offset, extent, &plan}, other_row = {offset, extent, &other};
@@ -1023,8 +975,9 @@ static void value_home_lifetimes(void) {
     CHECK(!homes->owner && !homes->tag && !homes->held);
     /* The Frame keeps its own copy of the row. */
     row = (XrtManagedValueHome){0};
-    (void)prepare_value(&fixture, frame, 0, 70);
-    OK(xrt_managed_slot_commit(frame, 0));
+    XrtManagedPending staged = {0};
+    (void)prepare_value(&fixture, &staged, 70);
+    OK(publish_value(&staged, frame, 0));
     homes->held = make_value(&fixture, 71);
     OK(xrt_managed_frame_leave(root, frame));
     CHECK(plan.calls == 1 && fixture.audit.count == 2 && event_position(&fixture.audit, 70) == 0 &&
@@ -1076,69 +1029,61 @@ static void stopped_frame_chains(void) {
     XrtManagedStrand original = {0}, spare = {0};
 
     OK(xrt_managed_frame_enter(root, 1, &parent));
-    (void)prepare_value(&fixture, parent, 0, 80);
-    OK(xrt_managed_slot_commit(parent, 0));
+    XrtManagedPending staged = {0};
+    (void)prepare_value(&fixture, &staged, 80);
+    OK(publish_value(&staged, parent, 0));
     OK(xrt_managed_frame_enter_locations(root, &slot, &first));
-    Payload *first_pending = prepare_value(&fixture, first.frame, 0, 81);
+    Payload *first_value = prepare_value(&fixture, &staged, 81);
+    OK(publish_value(&staged, first.frame, 0));
     XrtBillingStats before = xrt_billing_owner_stats(fixture.billing);
     OK(xrt_managed_strand_detach(root, &original));
-    BAD(xrt_managed_strand_detach(root, &original));
-    BAD(xrt_managed_root_destroy(&root));
-    BAD(xrt_managed_root_drain(root));
-    XrtManagedStrand copy = original;
-    BAD(xrt_managed_strand_reattach(&copy));
-    BAD(xrt_managed_strand_discard(&copy));
     CHECK(xrt_billing_owner_stats(fixture.billing).allocations == before.allocations);
     same_storage(before, xrt_billing_owner_stats(fixture.billing));
 
     OK(xrt_managed_frame_enter_locations(root, &slot, &second));
-    (void)prepare_value(&fixture, second.frame, 0, 82);
-    OK(xrt_managed_slot_commit(second.frame, 0));
+    (void)prepare_value(&fixture, &staged, 82);
+    OK(publish_value(&staged, second.frame, 0));
     OK(xrt_managed_frame_enter(root, 1, &child));
-    (void)prepare_value(&fixture, child, 0, 83);
-    CHECK(first.frame != second.frame && first.slots != second.slots && first.busy == second.busy);
-    BAD(xrt_managed_strand_reattach(&original));
-    BAD(xrt_managed_frame_leave(root, first.frame));
+    (void)prepare_value(&fixture, &staged, 83);
+    OK(publish_value(&staged, child, 0));
+    CHECK(first.frame != second.frame && first.slots != second.slots);
     OK(xrt_managed_strand_detach(root, &spare));
 
     before = xrt_billing_owner_stats(fixture.billing);
     OK(xrt_managed_strand_reattach(&original));
-    CHECK(!original.root && !original.top && !original.next && !*first.busy);
-    CHECK(first.slots[0].pending.value == &first_pending->header);
+    CHECK(!original.root && !original.top && !original.next);
+    CHECK(first.slots[0].committed == &first_value->header);
     XrtManagedSlotLocation location = {0};
     OK(xrt_managed_slot_location(first.frame, 0, &location));
-    CHECK(location.pending == &first.slots[0].pending && location.busy == first.busy);
-    OK(xrt_managed_domain_enter(location));
-    BAD(xrt_managed_strand_detach(root, &original));
-    BAD(xrt_managed_strand_discard(&spare));
-    xrt_managed_domain_leave(location);
+    CHECK(location.owner == &first.slots[0].committed && !location.busy && !location.cell_domain);
     OK(xrt_managed_strand_discard(&spare));
-    BAD(xrt_managed_strand_reattach(&spare));
     CHECK(!spare.root && !spare.top && !spare.next);
     CHECK(fixture.audit.count == 2 && fixture.audit.events[0] == 83 && fixture.audit.events[1] == 82);
     CHECK(xrt_billing_owner_stats(fixture.billing).allocations == before.allocations);
-    OK(xrt_managed_slot_commit(first.frame, 0));
-    CHECK(first.slots[0].committed == &first_pending->header);
-    BAD(xrt_managed_frame_leave(root, parent));
+    CHECK(first.slots[0].committed == &first_value->header);
     OK(xrt_managed_frame_leave(root, first.frame));
     OK(xrt_managed_frame_leave(root, parent));
     CHECK(fixture.audit.count == 4 && fixture.audit.events[2] == 81 && fixture.audit.events[3] == 80);
 
     OK(xrt_managed_strand_detach(root, &original));
     CHECK(original.root == root && !original.top);
-    BAD(xrt_managed_root_destroy(&root));
     OK(xrt_managed_strand_reattach(&original));
     OK(xrt_managed_root_destroy(&root));
     fixture_finish(&fixture);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    if (vm_death_child(argc,argv)) {
+        VM_REPLAY(fixed_execution_boundary());
+        VM_REPLAY(fixed_cold_setup());
+        return 2;
+    }
     aliases_and_return();
     independent_taken_owner();
     replacement_and_extent();
     committed_owner_replacement();
     partial_children();
-    nonlocal_cleanup();
+    failed_frame_cleanup();
     metadata_failures();
     scalar_and_closed();
     inline_payload_homes();
@@ -1149,12 +1094,12 @@ int main(void) {
     canonical_frame_locations();
     managed_frame_forwarding();
     managed_frame_local_transactions();
-    inline_payload_rejection();
-    inline_payload_jump();
+    frame_extent_overflow();
+    inline_payload_failure();
     explicit_payload_alignment();
     fixed_execution_boundary();
     fixed_cold_setup();
     execution_live_value_domain();
-    puts("Stable managed Root/Frame: real aliases, publication, extent rollback and longjmp drain PASS");
+    puts("Stable managed Root/Frame aliases, publication, extent rollback and failure drain PASS");
     return 0;
 }

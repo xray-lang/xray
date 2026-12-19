@@ -111,42 +111,15 @@ static void map_borrowed_literal_fault_and_skip(void) {
     }
     CHECK(literal_source);
 
-    XrtBillingOwner *control = NULL;
-    CHECK(xrt_billing_owner_new(NULL, SIZE_MAX, &control) == XRT_MANAGED_OK);
-    XrtBillingStats baseline = xrt_billing_owner_stats(control);
-    xrt_billing_owner_drop(control);
-    size_t literal_budget = SIZE_MAX;
-    for (size_t budget = 0;; ++budget) {
-        XrRbcExecution *execution = NULL;
-        uint64_t argument = 1;
-        CHECK(xr_rbc_program_prepare(program, &argument, 1, &execution) == XR_RBC_OK);
-        XrtBillingOwner *billing = NULL;
-        CHECK(xrt_native_values_prepare(&execution->values, &billing) == XRT_MANAGED_OK &&
-            xrt_billing_owner_retain(billing));
-        xrt_billing_owner_fail_after(billing, budget);
-        XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
-        CHECK(outcome && !execution->stack.values && xrt_value_root_empty(&execution->values));
-        XrRbcStatus status = xr_rbc_outcome_status(outcome);
-        uint64_t bits = 0;
-        if (status == XR_RBC_OK) CHECK(xr_rbc_outcome_bits(outcome, &bits) && bits == 42);
-        else {
-            XrXirValueStatus failure;
-            uint32_t source;
-            const XrtLocationOwner *locations;
-            CHECK(status == XR_RBC_VALUE_FAILURE &&
-                xr_rbc_outcome_value_failure(outcome, &failure, &source, &locations) && failure == XR_XIR_VALUE_OOM);
-            if (source == literal_source) literal_budget = budget;
-        }
-        xrt_billing_owner_fail_after(billing, SIZE_MAX);
-        xr_rbc_execution_free(&execution);
-        xr_rbc_outcome_free(&outcome);
-        XrtBillingStats retired = xrt_billing_owner_stats(billing);
-        CHECK(retired.blocks == baseline.blocks && retired.bytes == baseline.bytes);
-        xrt_billing_owner_drop(billing);
-        if (status == XR_RBC_OK) break;
-        CHECK(budget < 64);
+    if (vm_death_name) {
+        uint64_t take_read = 1;
+        allocation_probe(program, &take_read, 1);
     }
-    CHECK(literal_budget != SIZE_MAX);
+    size_t literal_budget = SIZE_MAX;
+    size_t success_budget = allocation_sweep("map", 0, program, 64, literal_source, &literal_budget);
+    CHECK(literal_budget < success_budget);
+    uint64_t value = 0, take_read = 1;
+    CHECK(execute(program, &take_read, 1, &value) == XR_RBC_OK && value == 42);
 
     /* The exact fault that prevents first use has no effect on the edge that skips it. */
     XrRbcExecution *execution = NULL;

@@ -1,0 +1,24 @@
+// anchor: json-typed-root-values
+// Task 260: JsonDecodable(T) applies to root scalars and containers, not only
+// fields nested inside an exact structural object.
+
+enum WireKind { Text, Binary }
+
+var parsedMap: Map<string, Array<i64>> =
+    try! JSON.parse<Map<string, Array<i64>>>("{\"odd\":[1,3],\"even\":[2,4]}")
+
+print(len(parsedMap))
+
+var parsedKind: WireKind = try! JSON.parse<WireKind>("\"Binary\"")
+var decodedKind = JSON.decode<WireKind>(try! JSON.parseValue("\"Binary\""))
+var parsedKinds = try! JSON.parse<Array<WireKind>>("[\"Text\",\"Binary\"]")
+print(parsedKind == WireKind.Binary)
+print(decodedKind == null)
+print(decodedKind! == WireKind.Binary)
+print(try! JSON.stringify(parsedKinds))
+print(JSON.decode<WireKind>(try! JSON.parseValue("\"Missing\"")) == null)
+
+var decodedKinds = JSON.decode<Map<string, WireKind>>(
+    try! JSON.parseValue("{\"primary\":\"Binary\"}"))
+print(decodedKinds == null)
+print(decodedKinds!["primary"] == WireKind.Binary)

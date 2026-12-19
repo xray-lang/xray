@@ -239,7 +239,6 @@ static XrXirStatus effect_relocation_nodes(EffectRelocation *relocation) {
             EffectCheckNode node = roots->node[n];
             if (node.component != UINT32_MAX) return XR_XIR_BAD_STRUCTURE;
             node.cleanup_parent = effect_relocation_frontier(relocation, f, node.cleanup_parent);
-            node.cleanup_panic_frontier = effect_relocation_frontier(relocation, f, node.cleanup_panic_frontier);
             for (uint32_t bit = 0; bit < 2; ++bit) {
                 node.suspend_reason[bit] = effect_relocation_node(relocation, node.suspend_reason[bit]);
                 node.suspend_instruction[bit] = effect_relocation_instruction(relocation, f, node.suspend_instruction[bit]);

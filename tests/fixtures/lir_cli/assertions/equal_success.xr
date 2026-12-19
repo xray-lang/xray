@@ -1,5 +1,5 @@
 fn message() -> string { print("message"); return "evaluated" }
-assertEqual(7, 7, message())
-assertEqual(1.0, 1.0)
-assertEqual(true, true)
+assert(7 == 7, message())
+assert(1.0 == 1.0)
+assert(true == true)
 print("after")

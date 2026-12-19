@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 """Built-in symbol registry gate.
 
-``stdlib/prelude/builtin_symbols.def`` is the single source of truth for every
-symbol the language provides without an import. This script keeps three things
-locked to it, fail-closed:
+The registry combines builtin_symbols.def and the source-defined TestFailure
+declaration. All three checks are mandatory.
 
 R1  The specification's built-in symbol registry (§2.2.1, both languages) is
-    generated from the def. ``--write`` regenerates it; the default ``--check``
-    mode fails if the checked-in tables differ.
+    generated from the registry. ``--write`` regenerates it. The default mode
+    fails if the checked-in tables differ.
 
 R2  Every capitalized symbol the specification names in a normative position
     must resolve: to the def, to a stdlib module export, or to a type the
@@ -15,7 +14,7 @@ R2  Every capitalized symbol the specification names in a normative position
     caught `Box<Expr>` — recommended by §5.6 and by a compiler diagnostic while
     being neither a built-in nor a stdlib type.
 
-R3  Every language-surface symbol in the def compiles: ``tests/builtin_probes``
+R3  Every language-surface symbol in the registry compiles: ``tests/builtin_probes``
     holds one minimal program per symbol and both ``xray check`` and ``xray
     run`` must succeed. `check` alone is not enough — a generic instance used
     as an enum payload passed `check` and failed in the post-mono pass.
@@ -45,8 +44,8 @@ HEADINGS = {
     "cn": {
         "title": "#### 2.2.1 内置符号登记表",
         "lead": (
-            "下表由 `stdlib/prelude/builtin_symbols.def` 生成，是无需 import 即可命名的符号全集。"
-            "编译器、LSP 与本表读同一份真值源；表外的大写名字必须来自 import 或用户声明。"
+            "下表根据 `stdlib/prelude/builtin_symbols.def` 和 `stdlib/prelude/test_failure.xr` 生成，列出无需 import 即可命名的符号。"
+            "表外的大写名字必须来自 import 或用户声明。"
         ),
         "types": "**内置类型**",
         "enums": "**内置 enum**",
@@ -63,10 +62,9 @@ HEADINGS = {
     "en": {
         "title": "#### 2.2.1 Built-in symbol registry",
         "lead": (
-            "Generated from `stdlib/prelude/builtin_symbols.def`, this is the complete set of "
-            "names available without an import. The compiler, the LSP and this table read the "
-            "same source of truth; any capitalized name outside it comes from an import or a "
-            "user declaration."
+            "This table lists names available without an import. It is generated from "
+            "`stdlib/prelude/builtin_symbols.def` and `stdlib/prelude/test_failure.xr`. "
+            "Any other capitalized name comes from an import or a user declaration."
         ),
         "types": "**Built-in types**",
         "enums": "**Built-in enums**",
@@ -264,6 +262,17 @@ def check_r3(root: Path, registry: builtin_symbols.Registry, xray: Path) -> list
                 detail = head[0] if head else f"exit {result.returncode}"
                 errors.append(f"[R3] xray {mode} {probe.relative_to(root)}: {detail}")
                 break
+            if probe.stem == "taskresult" and mode == "run" and (result.stdout != "42\ndenied\ncancelled\n" or result.stderr):
+                errors.append("[R3] TaskResult must distinguish success, declared error and cancellation")
+    # Preserve the original source probe for the retired panic type. It must
+    # be rejected by the checker and by the VM entry before it can print.
+    removed = (probe_dir / "rejected" / "panicinfo.xr").resolve()
+    expected = f"{removed}:1:11: error: name does not resolve to an admitted nominal type\n"
+    for mode in ("check", "run"):
+        result = subprocess.run([str(xray), mode, str(removed)], capture_output=True,
+                                text=True, encoding="utf-8", errors="strict", timeout=30)
+        if result.returncode != 1 or result.stdout or result.stderr != expected:
+            errors.append(f"[R3] xray {mode} must reject PanicInfo at its type use: {result.stderr!r}")
     return errors
 
 
@@ -277,8 +286,8 @@ def main() -> int:
     args = parser.parse_args()
 
     root: Path = args.root
-    registry = builtin_symbols.load(root)
-    if not registry.surface:
+    registry = builtin_symbols.load_prelude(root)
+    if not any(s.source == builtin_symbols.DEF_RELPATH for s in registry.surface):
         print("error: builtin_symbols.def produced no symbols", file=sys.stderr)
         return 1
 

@@ -2,8 +2,8 @@
 
 @test
 fn test_string_escaping() {
-    assertEqual(try! JSON.stringify("a\nb\tc\"d\\e"), "\"a\\nb\\tc\\\"d\\\\e\"")
-    assertEqual(try! JSON.require<string>(try! JSON.parseValue("\"\\u4F60\\u597D\""), []), "你好")
+    expectEqual(try! JSON.stringify("a\nb\tc\"d\\e"), "\"a\\nb\\tc\\\"d\\\\e\"")
+    expectEqual(try! JSON.require<string>(try! JSON.parseValue("\"\\u4F60\\u597D\""), []), "你好")
 }
 
 @test
@@ -11,14 +11,14 @@ fn test_object_keys_and_values() {
     var obj = try! JSON.parseObject("{\"a\":1,\"b\":2,\"c\":3}")
     var keys = obj.keys()
     var values = obj.values()
-    assertEqual(len(keys), 3)
-    assertEqual(len(values), 3)
-    assert(obj.containsKey("a"))
-    assertEqual(try! JSON.require<i64>(obj, ["c"]), 3)
+    expectEqual(len(keys), 3)
+    expectEqual(len(values), 3)
+    expect(obj.containsKey("a"))
+    expectEqual(try! JSON.require<i64>(obj, ["c"]), 3)
 }
 
 @test
 fn test_empty_collections() {
-    assertEqual(try! JSON.stringify(try! JSON.parseValue("[]")), "[]")
-    assertEqual(try! JSON.stringify(try! JSON.parseObject("{}")), "{}")
+    expectEqual(try! JSON.stringify(try! JSON.parseValue("[]")), "[]")
+    expectEqual(try! JSON.stringify(try! JSON.parseObject("{}")), "{}")
 }

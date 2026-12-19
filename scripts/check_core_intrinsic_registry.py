@@ -12,10 +12,11 @@ from pathlib import Path
 ROW = re.compile(r"^XR_CORE_INTRINSIC\((.*?)\)$", re.MULTILINE | re.DOTALL)
 EXPECTED_IDS = {
     "assert": 1,
-    "assertEqual": 2,
-    "assertThrows": 3,
-    "assertPanics": 4,
+    "expectEqual": 2,
+    "expectThrows": 3,
+    "expect": 4,
     "print": 5,
+    "len": 6,
 }
 EXPECTED_CONTRACTS = {
     "assert": (
@@ -29,38 +30,35 @@ EXPECTED_CONTRACTS = {
         "ASSERT_CONDITION",
         "ASSERTION_ALL",
     ),
-    "assertEqual": (
+    "expectEqual": (
         "ASSERTION",
         "SAME_TYPE_PAIR_OPTIONAL_MESSAGE",
         2,
         3,
-        "MAY_PANIC",
+        "THROWS_TEST_FAILURE",
         "NONE",
         "NONE",
-        "ASSERT_EQUAL",
+        "EXPECT_EQUAL",
         "ASSERTION_ALL",
     ),
-    "assertThrows": (
+    "expectThrows": (
         "ASSERTION",
         "ACTION_OPTIONAL_MESSAGE",
         1,
         2,
-        "INVOKES_ACTION_MAY_PANIC",
+        "INVOKES_ACTION_THROWS_TEST_FAILURE",
         "NONE",
         "TYPED_ERROR",
-        "ASSERT_THROWS",
+        "EXPECT_THROWS",
         "ASSERTION_ALL",
     ),
-    "assertPanics": (
-        "ASSERTION",
-        "ACTION_OPTIONAL_MESSAGE",
-        1,
-        2,
-        "INVOKES_ACTION_MAY_PANIC",
-        "NONE",
-        "PANIC",
-        "ASSERT_PANICS",
-        "ASSERTION_ALL",
+    "expect": (
+        "ASSERTION", "BOOL_OPTIONAL_MESSAGE", 1, 2,
+        "THROWS_TEST_FAILURE", "NONE", "NONE", "EXPECT_CONDITION", "ASSERTION_ALL",
+    ),
+    "len": (
+        "LENGTH", "LENGTHABLE_VALUE", 1, 1,
+        "READS_VALUE", "NONE", "NONE", "LENGTH", "LENGTH_ALL",
     ),
     "print": (
         "OUTPUT",
@@ -82,26 +80,29 @@ REMOVED_NAMES = {
     "assert_eq",
     "assert_ne",
     "assert_throws",
+    "assertEqual", "assertThrows", "assertPanics",
 }
-VALID_CATEGORIES = {"ASSERTION", "OUTPUT"}
+VALID_CATEGORIES = {"ASSERTION", "OUTPUT", "LENGTH"}
 VALID_CALL_FORMS = {"DIRECT_ONLY", "ORDINARY_CALLABLE"}
 VALID_PARAMETER_SHAPES = {
     "BOOL_OPTIONAL_MESSAGE",
     "SAME_TYPE_PAIR_OPTIONAL_MESSAGE",
     "ACTION_OPTIONAL_MESSAGE",
     "VARIADIC_VALUES",
+    "LENGTHABLE_VALUE",
 }
-VALID_EFFECTS = {"MAY_PANIC", "INVOKES_ACTION_MAY_PANIC", "OUTPUT_MAY_PANIC"}
+VALID_EFFECTS = {"READS_VALUE", "THROWS_TEST_FAILURE", "MAY_PANIC", "INVOKES_ACTION_THROWS_TEST_FAILURE", "OUTPUT_MAY_PANIC"}
 VALID_FLOW_RULES = {"NONE", "ASSERT_TRUE"}
-VALID_FAILURE_CHANNELS = {"NONE", "TYPED_ERROR", "PANIC"}
+VALID_FAILURE_CHANNELS = {"NONE", "TYPED_ERROR"}
 VALID_SEMANTIC_OPS = {
     "ASSERT_CONDITION",
-    "ASSERT_EQUAL",
-    "ASSERT_THROWS",
-    "ASSERT_PANICS",
+    "EXPECT_EQUAL",
+    "EXPECT_THROWS",
+    "EXPECT_CONDITION",
+    "LENGTH",
     "PRINT_GROUP",
 }
-VALID_TARGETS = {"ASSERTION_ALL", "OUTPUT_ALL"}
+VALID_TARGETS = {"ASSERTION_ALL", "OUTPUT_ALL", "LENGTH_ALL"}
 
 
 def _split_fields(body: str) -> list[str]:
@@ -127,11 +128,11 @@ def validate(root: Path) -> list[str]:
     rows = _parse_rows(definition)
 
     if not re.search(
-        r"^#define XR_CORE_BUILTIN_SCHEMA_VERSION UINT32_C\(1\)$",
+        r"^#define XR_CORE_BUILTIN_SCHEMA_VERSION UINT32_C\(2\)$",
         header.read_text(encoding="utf-8"),
         re.MULTILINE,
     ):
-        errors.append("schema version must be the stable integer 1")
+        errors.append("schema version must be the stable integer 2")
 
     if len(rows) != len(EXPECTED_IDS):
         errors.append(f"expected {len(EXPECTED_IDS)} live rows, found {len(rows)}")
@@ -200,8 +201,9 @@ def validate(root: Path) -> list[str]:
             errors.append(f"row {index}: invalid parameter shape {parameter_shape}")
         if min_arity < 0 or min_arity > max_arity or max_arity > 65535:
             errors.append(f"row {index}: invalid arity {min_arity_text}..{max_arity_text}")
-        if result_shape != "UNIT":
-            errors.append(f"row {index}: result shape must be UNIT")
+        expected_result = "I64" if category == "LENGTH" else "UNIT"
+        if result_shape != expected_result:
+            errors.append(f"row {index}: result shape must be {expected_result}")
         if effect not in VALID_EFFECTS:
             errors.append(f"row {index}: invalid effect {effect}")
         if flow_rule not in VALID_FLOW_RULES:
@@ -257,7 +259,7 @@ def main() -> int:
         for error in errors:
             print(f"core-intrinsic registry: {error}", file=sys.stderr)
         return 1
-    print("core-intrinsic registry: PASS (5 live rows, 7 removed names rejected)")
+    print(f"core-intrinsic registry: PASS ({len(EXPECTED_IDS)} live rows, {len(REMOVED_NAMES)} removed names rejected)")
     return 0
 
 

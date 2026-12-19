@@ -53,7 +53,7 @@ static void generic_method_owned_fixture(GenericMethodOwnedFixture *f) {
     f->types = (XrXirTypes){&f->signature,1,NULL,&f->table};
     f->ops[0] = (XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},41,{0}};
     f->ops[1] = (XrXirInstruction){XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}};
-    f->init = f->ops[1]; f->block = (XrXirBlock){0,2,0,0}; f->init_block = (XrXirBlock){0,1,0,0};
+    f->init = f->ops[1]; f->block = (XrXirBlock){.count=2}; f->init_block = (XrXirBlock){.count=1};
     f->functions[0] = (XrXirFunction){"main",4,NULL,0,XR_XIR_I64,&f->block,1,f->ops,2,NULL,0,.error_type=XR_XIR_NEVER};
     f->functions[1] = (XrXirFunction){"init",4,NULL,0,XR_XIR_UNIT,&f->init_block,1,&f->init,1,NULL,0,.error_type=XR_XIR_NEVER};
     f->owner = (XrXirSourceModule){"alpha",5,NULL,0,1, 0,XR_XIR_MODULE_FRESH_STORAGE}; f->identities[0].exported = 1;

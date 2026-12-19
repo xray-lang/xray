@@ -62,7 +62,7 @@ Xray 是一个**轻量级静态类型脚本语言，原生支持并发**。设�
 | **类型** | 静态类型 + 类型推断；变量声明几乎不需要写类型标注，但类型系统在编译期完全可见 |
 | **并发** | 内置无着色协程（go / await / Channel / scope / select），普通函数不需要 async 标注，可在多个线程上并行；并发安全在编译期由"显式共享"规则保证 |
 | **运行模式** | 字节码 VM 与 `xray build --native` AOT 两条路径；当前没有 JIT，跨后端语义由差分测试守门 |
-| **错误处理** | 值返回错误通道（throw / try / catch + enum 错误）+ panic 边界（catch panic）+ 可空类型（T?）+ defer 资源管理 |
+| **错误处理** | 值返回错误通道（throw / try / catch + enum 错误）+ 致命 panic+ 可空类型（T?）+ defer 资源管理 |
 | **元编程** | 注解（`@test` / `@deprecated` / `@derive`）+ 编译期元数据 + 泛型单态化 |
 | **互操作** | C ABI 内置；stdlib 模块可由 C 编写并通过 `XR_DEFINE_BUILTIN` 暴露 |
 
@@ -340,7 +340,7 @@ IdContinue ::= IdStart | '0'..'9'
 类型注解中写 `unknown` 会被解析器拒绝；它不是词法关键字，表达式位置仍可作为普通标识符使用。
 
 > **注意**：以下名字**不是**词法关键字，而是 `stdlib/prelude/builtin_symbols.def` 自动引入的类型符号：
-> `Array` · `Atomic` · `BigInt` · `JSON` · `Map` · `OsBarrier` · `OsCondvar` · `OsMutex` · `OsOnce` · `OsRwLock` · `PanicInfo` · `Path` · `Range` · `Receiver` · `Regex` · `Sender` · `Set` · `Slice` · `Thread`。
+> `Array` · `Atomic` · `BigInt` · `JSON` · `Map` · `OsBarrier` · `OsCondvar` · `OsMutex` · `OsOnce` · `OsRwLock` · `TestFailure` · `Path` · `Range` · `Receiver` · `Regex` · `Sender` · `Set` · `Slice` · `Thread`。
 > `Channel` 是构造端点对的 prelude 函数。
 > `DateTime`、`Logger` 等模块类型必须从对应模块显式 import。
 > 这些名字**不可被重新声明**：`class Array {}`、`enum TaskResult {}`、`interface Stringable {}` 一律是编译错误。
@@ -370,7 +370,7 @@ IdContinue ::= IdStart | '0'..'9'
 | `move` | 所有权转移 (`move x`) |
 | `isolated` | `scope(isolated)` 选项（§10.7） |
 | `after` | `select` 的超时分支 (`after 1000 => ...`) |
-| `panic` | `catch panic (p)` 的 panic 通道边界 |
+| `panic` | 保留字。运行时故障不可捕获（§8.2） |
 | `throws` | 函数、方法、构造器、fn lambda 与函数类型的参数列表之后，声明错误类型 |
 | `escaping` | 参数类型中 `fn` 或 `nosuspend fn` 前，声明函数值可跨调用保存 |
 | `copy` | 位置的显式复制表达式（§2.14） |
@@ -751,7 +751,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | 借用视图 | `Slice<T>` / `MutSlice<T>`（共享只读 / 独占可写，不拥有元素，见 §2.4.2） |
 | Prelude 特殊类型/命名空间 | `JSON`（含 `JSON.Value` / `JSON.Object`）、`BigInt`、`Range`、`Regex`、`Atomic<T>`、`Path`、`Thread<T>`、`Os*` 同步类型 |
 | 模块导出类型 | `DateTime`、`Logger`、`NetConn`、`NetListener`、`Plan`、`Mutex<T>` 等；必须从定义它们的模块显式 import |
-| 错误处理 prelude | `PanicInfo`（见 §8） |
+| 错误处理 prelude | `TestFailure`（见 §12） |
 | Nullable | `T?` |
 | Union | `A \| B \| ...` |
 | Tuple | `(T1, T2, ...)` |
@@ -769,7 +769,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 
 #### 2.2.1 内置符号登记表
 
-下表由 `stdlib/prelude/builtin_symbols.def` 生成，是无需 import 即可命名的符号全集。编译器、LSP 与本表读同一份真值源；表外的大写名字必须来自 import 或用户声明。
+下表根据 `stdlib/prelude/builtin_symbols.def` 和 `stdlib/prelude/test_failure.xr` 生成，列出无需 import 即可命名的符号。表外的大写名字必须来自 import 或用户声明。
 
 **内置类型**
 
@@ -803,7 +803,6 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `OsMutex` | prelude |
 | `OsOnce` | prelude |
 | `OsRwLock` | prelude |
-| `PanicInfo` | prelude |
 | `Path` | prelude |
 | `Ptr<T>` | 解析器内建 |
 | `Range` | prelude |
@@ -830,7 +829,8 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `StringPatternError` | `EmptyPattern` |
 | `Recv<T>` | `Value` \| `Empty` \| `Timeout` \| `Closed` |
 | `SendResult` | `Sent` \| `Full` \| `Timeout` \| `Closed` |
-| `TaskResult<T, E>` | `Success` \| `Error` \| `Panic` \| `Cancelled` |
+| `TaskResult<T, E>` | `Success` \| `Error` \| `Cancelled` |
+| `TestFailure` | `Failed` |
 
 **内置约束接口**
 
@@ -875,7 +875,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 
 `throws(E)` 中的 `E` 只能是错误枚举、受 `Error` 约束的泛型参数、擦除后的 `Error`、`Never` 或这些错误类型组成的 union；泛型参数可以参与 `E | IoErr` 这样的 union。裸 `throws` 等价于 `throws(Error)`。错误类型随函数签名跨模块传递，不从被调用函数的实现体重新推导。
 
-`go f(...)` 的类型是 `Task<T, E>`，其中 `T` 是返回类型，`E` 来自 `f` 的错误签名；第二个类型参数默认为 `Never`，因此 `Task<T>` 等价于 `Task<T, Never>`。Task 的结果仍须满足可复制与 Sendable 约束。`await task` 只传播 `E`；被等待的任务以取消结束时，等待方自身进入取消展开（§10.3）。取消展开不进入任何函数的错误签名。`TaskResult<T, E>` 有 `Success(T)`、`Error(E)`、`Panic(PanicInfo)`、`Cancelled` 四种结果；`poll()` 的未完成状态用 `TaskResult<T, E>?` 的 `null` 表示（§10.3）。上面的自动生成登记表反映现有实现登记，不能覆盖本节的语言类型合同。
+`go f(...)` 的类型是 `Task<T, E>`，其中 `T` 是返回类型，`E` 来自 `f` 的错误签名；第二个类型参数默认为 `Never`，因此 `Task<T>` 等价于 `Task<T, Never>`。Task 的结果仍须满足可复制与 Sendable 约束。`await task` 只传播 `E`；被等待的任务以取消结束时，等待方自身进入取消展开（§10.3）。取消展开不进入任何函数的错误签名。`TaskResult<T, E>` 有 `Success(T)`、`Error(E)`、`Cancelled` 三种结果；`poll()` 的未完成状态用 `TaskResult<T, E>?` 的 `null` 表示（§10.3）。上面的自动生成登记表反映现有实现登记，不能覆盖本节的语言类型合同。
 
 ### 2.3 基本类型
 
@@ -969,7 +969,7 @@ print(smile.toUInt32())   // 128512
 - rune 字面量必须恰好包含一个 Unicode scalar；空字面量、多 scalar 字面量和 surrogate 字面量都是编译错误。
 - `rune` 不参与算术、位运算或窄整数赋值：`'a' + 1`、`var n: u32 = 'a'` 都会在分析期拒绝。
 - 显式转换：`i64(c)` 得到 scalar code point；`rune(n)` 接受一个 i64 并验证 scalar 合法性；`string(c)` / `c.toString()` 得到拥有式单 scalar 字符串，U+0000 保留为一个 NUL 字节。
-- `rune(n)` 的实参只求值一次；负数、超过 0x10FFFF 或 surrogate 触发范围 panic E0422，可由 `catch panic` 接收，普通 Error catch 不截获。转换不引入普通 Error 效果或挂起；失败不发布结果、不改变目标 place，已完成的实参副作用不回滚。非法字面量在编译期拒绝。
+- `rune(n)` 的实参只求值一次；负数、超过 0x10FFFF 或 surrogate 触发范围 panic E0422，在故障点终止进程。转换不引入普通 Error 效果或挂起；失败不发布结果、不改变目标 place，已完成的实参副作用不回滚。非法字面量在编译期拒绝。
 - rune 默认值为 U+0000。码点排序使用显式 `i64(c)` 或 `c.toUInt32()` 后的数值比较；不定义 rune 直接关系运算。
 - 常用方法见 §14.4.1。
 
@@ -2602,7 +2602,7 @@ var result = match (x) {
 **语义**：
 - 自上而下匹配第一个成功的分支。
 - 所有分支表达式必须返回相同类型（或 union）。
-- **穷举性**：对 enum 变量（ADT 与简单枚举）编译器强制穷举。对其他表达式不强制，运行时无匹配抛 `PanicInfo(E0442)`。
+- **穷举性**：对 enum 变量（ADT 与简单枚举）编译器强制穷举。对其他表达式不强制，运行时无匹配触发致命 panic（`E0442`）。
 - 无守卫模式已覆盖全部可能值后，不得再写分支。唯一例外是对具名枚举，仅用显式变体模式完成覆盖后，可以保留最后一个无守卫的单独 `_` 分支。该分支仍须通过名称解析、类型、所有权和效果检查。若以后新增变体，未被前面分支匹配的值将进入该分支。
 - 模式详见 [§6](#6-模式-patterns)。
 
@@ -2977,7 +2977,6 @@ fn pair(a: i64, b: i64) -> (i64, i64) {
 ThrowStmt ::= 'throw' Expression
 TryStmt   ::= 'try' Block CatchClause+
 CatchClause ::= 'catch' '(' CatchHeader ')' Block
-             |  'catch' 'panic' ('(' Identifier (':' Type)? ')')? Block
 CatchHeader ::= Identifier (':' Type)?
              |  EnumPattern (',' EnumPattern)*
 ```
@@ -2995,22 +2994,16 @@ try { throw AppError.NotFound } catch (e) {
     }
 }
 
-// catch panic (p) 是运行时故障（除零、越界、expr!）的独立边界
-try { risky() } catch panic (p) {
-    log.error("fault:", p)
-}
-
-throw AppError.NotFound                      // 值返回错误通道
-// 没有 finally；用 defer 做确定性清理（见 §4.9）
+throw AppError.NotFound
 ```
 <!-- /xr-source -->
 
 **语义**：
-- `try` 必须至少跟一个 `catch` 或 `catch panic` 子句。
+- `try` 语句必须至少跟一个 `catch` 子句。
 - `catch (e)` 捕获经值返回通道传播的可恢复错误（用户 `throw <enum>`）；用 `match (e)` 解构错误值。
 - `catch (e: T)` 按具体 enum 类型过滤，`catch (Enum.Variant { … })` 按同一 enum 的 variant pattern 过滤（见 §8.1.2）；普通 `catch` 的头部必须写在括号内。
-- `catch panic (p)` 捕获运行时故障（除零、越界、`expr!`、`assert`），与可恢复错误严格分离。
-- `throw` 的操作数是错误值（通常为 enum），经值返回通道传播：不分配 `PanicInfo`、不展开栈；需要传播或捕获错误的调用边界只经过可预测分支。
+- `catch` 只处理业务错误。运行时 panic 结束进程。
+- `throw` 的操作数是错误值（通常为 enum），经值返回通道传播：不展开栈；需要传播或捕获错误的调用边界只经过可预测分支。
 - 没有 `finally`：用 `defer`（§4.9）做确定性清理。
 - 完整错误语义见 [§8](#8-错误处理-error-handling)。
 
@@ -3058,7 +3051,7 @@ fn late_binding_and_copy() {
 - cleanup 块读取的可移动 owner 会形成持续到所属块退出的词法 loan；在此之前 `move` 或返回该 owner 报 `E0382`。普通重绑定/修改仍然允许。
 - `defer` 绑定到包含它的**最近真实块** `{ ... }`。函数体本身也是块，因此写在函数体顶层的 `defer` 仍在函数退出前执行。
 - **LIFO**：同一块内多个 `defer` 按声明的逆序执行。
-- **必执行**：所属块正常结束，或通过 `break`、`continue`、`return`、值错误传播、panic 展开退出时都执行。
+- 所属块正常结束、执行循环转移或返回、传播业务错误或取消展开时执行。panic 不运行 `defer`（§8.2.1）。
 - 循环体内的 `defer` 每轮迭代结束时执行，不会堆积到函数尾。
 - `defer` 是 Xray 唯一的确定性清理机制（取代其他语言的 `finally`）：它绑定词法块退出边，而不是整个函数的单一栈尾。
 - **`defer` 体不得让业务错误逃逸**：cleanup 块的静态错误类型必须为 `Never`，否则报 `E0387`；业务错误须在 `defer` 体内捕获处理，或通过不抛错的 API 完成清理。业务错误没有运行时兜底路径。完整规则见 §8.3.1；清理期间独立的 panic 规则见 §8.2.5。
@@ -4660,7 +4653,7 @@ match (p) {
 ### 6.10 穷举性与匹配失败
 
 - 对 enum 表达式的 `match` 强制穷举（错误码 `E0371`，见 §6.3.3）。
-- 其他类型不强制；运行时无分支匹配 → 抛 `PanicInfo` 错误码 `E0442`（见 §18.x）。
+- 其他类型不强制；运行时无分支匹配 → 触发致命 panic，错误码 `E0442`（见 §18.x）。
 - 建议总是提供 `_` 兜底。
 
 ---
@@ -4790,20 +4783,21 @@ READ结构体方法值 `receiver.method` 在绑定时对receiver求值一次，�
 
 > 值语义与单一 XIR 实现入口：`src/xir/xxir_verify.c`、`src/xir/xxir_error_value.inc.c`、`src/xir/xxir_call.c`。catch、效应与 panic/defer 的迁移状态见 Task 316；旧 analyzer/IR/VM 代码作为迁移参考，不构成第二条目标执行管线。
 
-### 8.0 设计哲学：值返回 + panic 边界
+### 8.0 业务错误与致命故障
 
 Xray 的错误处理分为两个严格分离的通道：
 
 | 通道 | 语法 | 用途 |
 |--|--|--|
 | 值错误 | `throws(E)`、`throw`、`try`、`catch` | 业务错误与可恢复失败 |
-| panic | `catch panic` | 越界、除零等运行时故障 |
+| panic | 无捕获语法 | 越界、除零等运行时故障在故障点结束进程（§8.2.1） |
 
-- **错误是值**：错误载荷是 enum 值；传播不把它转换为 `PanicInfo`。
+- 错误载荷是 enum 值，传播保留原有类型和负载。
 - **签名决定错误类型**：省略 `throws` 表示 `Never`，即保证不抛业务错误；`throws(E)` 声明允许逃逸的错误类型，裸 `throws` 等价于 `throws(Error)`。签名和函数类型规则见 §2.2、§5.2。
 - **检查是局部的**：每个函数按自身正文和被调用签名检查错误子集，不分析被调函数体、不做全程序错误推导。没有错误子句的具名函数不会自动获得抛错签名；闭包规则见 §5.2。
-- **业务错误默认传播**：调用、等待及 scope 退出点按词法处理规则传播业务错误。剩余错误必须由函数签名覆盖。没有业务错误来源的 `try?`、`try!` 或含普通 catch 的 try 块报 `E0336`。只有 panic handler 的 try 块可独立处理故障。
+- 调用、等待及 scope 退出点默认传播业务错误。剩余错误必须由函数签名覆盖。没有业务错误来源的 `try?`、`try!` 和 `try` 语句报 `E0336`。
 - **panic 不进入签名**：不抛业务错误的函数仍可能 panic；`try?` 不会吞掉 panic。
+- 可能 panic 的调用不为 panic 增加成功路径的状态检查。只有签名中声明的业务错误和挂起点送达的取消需要传播状态。
 - **`defer` 替代 `finally`**：清理绑定最近的真实 `{}` 块，清理体必须静态证明没有逃逸的业务错误（`E0387`，§8.3.1）。
 
 本章给出 Task329 的目标语言规则；示例的执行资格以冒烟门结果为准。规范生成通过不代表 `throws`、新 Task 形状或新诊断已经实现。
@@ -4886,7 +4880,7 @@ try {
 - 有类型注解的 `catch (e: SomeErr)` 仅当错误值 `is SomeErr` 为真时匹配，其中 `SomeErr` 是具体 enum 错误类型
 - 多个 `catch` 子句按声明顺序匹配，首个匹配者执行
 - 若所有类型化子句均不匹配且没有 catch-all，错误继续向上传播
-- 一个 `try` 语句 **必须**至少跟随 `catch`（普通 `catch` 或 `catch panic`）
+- `try` 语句必须至少有一个 `catch` 子句。
 
 内置 `Error` 是只容纳 enum 的持有值类型。enum 到 Error 的值转换保留实际名义身份、泛型实参、活动变体与载荷；复制、保存、返回和重新抛出均遵守相同值所有权规则。Error 不提供任意字段、构造或可见性权限，也不隐式证明 `Sendable`。读取具体变体载荷前必须完成有权限的类型窄化。普通泛型转换在定义处按约束检查，特化后复验，不能等调用处看到具体 enum 才补充证明。
 
@@ -4915,7 +4909,7 @@ try {
 - 先判断错误值是否属于该 enum 类型，再按源码顺序测试备选。类型、变体、字面量或范围任何一项不匹配时，继续尝试下一个 `catch` 子句；全部不匹配时原错误值不变地继续传播。pattern handler 不要求穷举，也不会产生匹配失败（`E0442`）。
 - 各备选必须绑定同名、同静态类型的变量。pattern 绑定只读，仅在该 handler 内可见，与 catch 绑定规则相同。
 - 括号内单个标识符是 catch-all 绑定，但大写开头标识符与裸 `_` 除外。单个大写开头标识符如 `catch (NetErr)` 报 `E0334`，提示改成 `catch (e: NetErr)`；它既不是类型过滤，也不建立同名绑定。`_`、字面量、范围，以及元组、对象、数组和 `is` 类型模式都不能作为 catch 头部。
-- 普通 `catch` 不能省略头部；只有 `catch panic` 可以省略。
+- `catch` 必须带有括号包围的头部。
 - 泛型 enum 目标在定义处按约束检查。不可执行的 pattern handler 同样完整检查名称、类型、约束、可见性、字段与绑定。
 
 <!-- xr-source:example 009-8-error-handling-example-005 -->
@@ -4988,9 +4982,9 @@ ADT enum 可让 `match` 在编译期检查错因穷举性。
 
 `go f(...)` 把 `f` 的返回类型与声明错误类型保存在 `Task<T, E>` 中；省略错误参数时 `E = Never`。启动本身不向调用方传播子任务的业务错误，独立子任务失败也不自动取消父任务。
 
-- `await t` 等待结果，成功时返回 `T`，业务错误按 `E` 传播；子任务 panic 仍走 panic 通道，子任务被取消时等待方进入取消展开（§10.3）。
-- `t.awaitResult()` 将终态作为四变体 `TaskResult<T, E>` 返回，业务错误不会从该方法重抛；等待者自身的取消仍按取消展开处理。
-- 默认 scope 在子任务失败时取消兄弟。isolated 保留兄弟执行，仅把子任务业务错误汇总为 `TaskFailures<E>`。两者都等待全体结束，panic 始终走独立通道。主体错误 B 与直接子任务错误 E 分别组成 `B | E` 和 `B | TaskFailures<E>`，由外围签名或普通 catch 覆盖。详见 §10.7。
+- `await t` 成功时返回 `T`，子任务的业务错误按 `E` 传播，子任务取消使等待方进入取消展开（§10.3）。任一任务 panic 都立即结束整个进程。
+- `t.awaitResult()` 返回 `TaskResult<T, E>` 的 `Success`、`Error` 或 `Cancelled`，不重抛业务错误。等待者自身仍可被取消。
+- 默认 scope 在子任务失败时取消兄弟。isolated 保留兄弟执行，仅把子任务业务错误汇总为 `TaskFailures<E>`。两者都等待全体结束。主体错误 B 与直接子任务错误 E 分别组成 `B | E` 和 `B | TaskFailures<E>`，由外围签名或 `catch` 覆盖。详见 §10.7。
 
 <!-- xr-source:example 009-8-error-handling-example-008 -->
 ```xray @fragment
@@ -5046,34 +5040,9 @@ main()
 ```
 <!-- /xr-source -->
 
-`try?`、`try!` 和含普通 catch 的 try 块没有业务错误来源时，报 `E0336`。仅含 panic handler 的块可以独立使用，块内的错误表达式仍独立检查。
+`try?`、`try!` 和 `try` 语句没有业务错误来源时，报 `E0336`。
 
 业务来源包括直接 `throw`、声明可抛的调用，以及暴露业务错误的 `await` 或 `scope`。判断依据是定义处的声明签名：错误类型为 `Never` 的调用不算；错误类型含未替换类型参数的调用算可能抛错，因此泛型体不会因为某次实例化把错误类型变成 `Never` 而报错。调用方看到完整实例化后的 `Never` 时，其多余标记仍报错。实际求值的实参、默认值和生成初始化器按其真实错误合同贡献来源；嵌套函数或闭包的定义体、本语句自己的 handler 不属于主体来源。内层 `try?`、`try!` 或普通 catch 消费了业务错误，也不抹去外层主体中已存在的来源事实；E0336 不兼作死 handler 分析。等待 `Task<T, Never>` 直接写 `await t`，向 channel 发送直接写 `ch.send(v)`。
-
-只有 panic handler 的主体同样许可业务调用，但不捕获它们的错误。剩余业务错误必须由外层普通 catch 或所在函数的 `throws` 接收，否则报 `E0331`。`throw` 直接产生业务错误。panic、取消和业务错误仍是独立通道。
-
-<!-- xr-source:example error-panic-only -->
-```xray @run
-enum Failure { Bad }
-fn fail() throws(Failure) { throw Failure.Bad }
-fn relay() throws(Failure) {
-    try { fail() } catch panic { print("unexpected panic") }
-}
-const (tx, rx) = Channel<i64>(1)
-tx.close()
-try { tx.send(1) } catch panic (p) { print(p.code) }
-try { relay() } catch (e: Failure) { print("business error") }
-try { throw Failure.Bad } catch (e: Failure) { print("direct throw") }
-```
-<!-- /xr-source -->
-
-<!-- xr-source:example error-panic-mixed-redundant -->
-```xray @error=E0336
-try { print(42) }
-catch (e) { print("ordinary") }
-catch panic { print("panic") }
-```
-<!-- /xr-source -->
 
 <!-- xr-source:example 009-8-error-handling-example-014 -->
 ```xray @error=E0336
@@ -5099,112 +5068,58 @@ panic 表示**程序 bug 或运行时不变量违背**，不应用于业务逻�
 - 不完整的 match（non-exhaustive）
 - 空引用解引用
 - 运行时类型断言失败
+- 读取本模块尚未初始化的值（`E0505`，§11.6）
 
-panic 通过有限的栈展开传播，生成 `PanicInfo` 对象携带堆栈信息。
+panic 在故障点结束整个进程。所有任务、测试代码和嵌入宿主都遵守这一规则。程序不展开栈，不执行尚未运行的 `defer`，不清理活着的所有者。需要隔离时，宿主在子进程中执行程序。`catch panic` 在静态检查时被拒绝（`E0337`）。
 
-#### 8.2.2 `catch panic`
+分配失败、引用计数溢出等物理故障使用同一致命出口。编译期求值器将求值中的故障报告为 `comptime` 表达式处的编译诊断，释放编译器自己的资源，编译器继续运行。
 
-`catch panic` 捕获 panic 通道的运行时故障：
+下标越界会终止进程，调用方无法获得结果。
 
-<!-- xr-source:example 009-8-error-handling-example-015 -->
-```xray @fragment
-try {
-    var arr: Array<i64> = [1, 2, 3]
-    var v = arr[10]                          // 越界 → panic
-} catch panic {
-    log("runtime fault caught")
-}
-
-try {
-    var n = 10 / 0                           // 除零 → panic
-} catch panic {
-    log("division by zero caught")
-}
-```
-<!-- /xr-source -->
-
-**`catch` 与 `catch panic` 可共存**，分别处理两个通道：
-
-<!-- xr-source:example 009-8-error-handling-example-016 -->
+<!-- xr-source:example fatal-index -->
 ```xray @check
-enum AppErr { InvalidArg }
-
-fn process(input: i64) throws(AppErr) {
-    if (input < 0) { throw AppErr.InvalidArg }
+fn item(a: Array<i64>, i: i64) -> i64 {
+    return a[i]
 }
-
-fn main() {
-    try {
-        process(-1)
-    } catch (e: AppErr) {
-        print("business error")              // 值返回通道
-    } catch panic {
-        print("runtime fault!")              // panic 通道
-    }
-}
-main()
+print(item([1, 2, 3], 9))
 ```
 <!-- /xr-source -->
 
-**绑定与作用域规则**：每个 `try` 至多有一个 `catch panic`，因为它无条件匹配该通道。可省略头部，或写 `catch panic (p)` / `catch panic (p: PanicInfo)`；注解必须是 `PanicInfo`，不是运行时类型过滤器。绑定只读且仅在 handler 内可见，复制或返回该引用遵守 class 的身份与所有权规则，不自动获得 `Sendable`。handler 只保护对应的 try 主体，不保护同级 handler；handler 中的新 panic 继续寻找外层处理器。普通 enum 错误不能进入 panic handler，panic 也不能进入普通 catch。
+任务中的故障终止整个进程，等待方不会拿到一个表示 panic 的结果。
 
-#### 8.2.3 `PanicInfo` 类
-
-`PanicInfo` 现在**仅用于 panic 通道**。运行时故障发生时，VM 自动构造 `PanicInfo` 对象：
-
-<!-- xr-source:example 009-8-error-handling-example-017 -->
-```xray @fragment
-class PanicInfo {
-    message: string             // 人类可读消息（如 "index out of bounds"）
-    stack: Array<string>        // 自动捕获的调用栈
-    cause: PanicInfo?           // 链式 cause
-    code: i64                   // 错误码
-    data: JSON.Value            // 附加数据；无数据时为 JSON null
-    replacedError: Error?      // 只读；拥有被 cleanup panic 取代的业务错误，无则 null
-
-    init(message: string = "", cause: PanicInfo? = null) { /* runtime implementation omitted */ }
-    toString() -> string { /* runtime implementation omitted */ }
+<!-- xr-source:example fatal-task -->
+```xray @check
+fn worker(n: i64) -> i64 {
+    return 42 / n
 }
+const task = go worker(0)
+print(await task)
 ```
 <!-- /xr-source -->
 
-用户代码一般不直接构造 `PanicInfo`——业务错误用 `throw <enum>`。
+标准输出会保留 `before`，不会打印 `cleanup`。
 
-`replacedError` 只读并拥有原业务错误的完整值；当 cleanup panic 取代正在传播的业务错误时设置，没有时为 `null`。原错误不再传播，但可以通过该字段读取。`cause` 仍只表示 panic 链，不用于包装业务错误。
-
-**在 `catch panic` 中读取 panic 信息**：`catch panic (p)` 会把 `PanicInfo` 对象绑定到 `p`，可读取 `message`、`code`、`stack` 等字段：
-
-<!-- xr-source:example 009-8-error-handling-example-018 -->
-```xray @run
-fn main() {
-    var arr: Array<i64> = [1, 2, 3]
-    try {
-        print(arr[10])                       // 越界 → panic
-    } catch panic (p) {
-        print("message:", p.message)         // array index out of range: 10 (length 3)
-        print("code:", p.code)               // 430
-    }
+<!-- xr-source:example fatal-defer -->
+```xray @check
+fn readAt(i: i64) {
+    const values = [1, 2, 3]
+    defer { print("cleanup") }
+    print("before")
+    print(values[i])
 }
-
-main()
-```
-```output
-message: array index out of range: 10 (length 3)
-code: 430
+readAt(9)
 ```
 <!-- /xr-source -->
 
+#### 8.2.4 panic 的诊断
 
-
-#### 8.2.4 未捕获 panic 的顶层诊断
-
-未被任何 `catch panic` 捕获的 panic 到达顶层时，打印主诊断到 stderr 并以退出码 1 结束：
+运行时先刷新已写出的标准输出，再向 stderr 打印主诊断，以退出码 1 结束进程。取消展开期间的双重故障见 §8.2.5。
 
 ```
 [Uncaught Panic] E<code>: <message>
 ```
 
-如果 `replacedError` 不为 `null`，紧接主诊断的下一行打印以下上下文；`<原错误值>` 使用 §8.1.1 的业务错误值格式，没有被取代错误时不打印该行：
+panic 发生在业务错误传播途中执行的 `defer` 里时（§8.2.5），紧接主诊断的下一行打印被取代的错误；`<原错误值>` 使用 §8.1.1 的业务错误值格式，没有被取代错误时不打印该行：
 
 ```
 [Replaced Error] <原错误值>
@@ -5213,7 +5128,7 @@ code: 430
 例如除零打印 `[Uncaught Panic] E0420: division by zero`，越界打印
 `[Uncaught Panic] E0430: array index out of range: 9 (length 3)`。
 
-**后端契约**：VM 与 AOT（`xray build --native`）对同一故障产生**逐字节相同**的可观测结果——退出码、stdout、stderr 主诊断和可选的 `[Replaced Error]` 行（错误码、消息和错误值取自同一套共享格式化器）。契约内容仅限于此。
+**后端契约**：VM 与 AOT（`xray build --native`）对同一故障产生**逐字节相同**的可观测结果——退出码、stdout（包括哪些 `defer` 执行过）、stderr 主诊断和可选的 `[Replaced Error]` 行（错误码、消息和错误值取自同一套共享格式化器）。契约内容仅限于此。
 
 **不属于契约的呈现细节**：
 
@@ -5224,22 +5139,14 @@ code: 430
 
 #### 8.2.5 清理期间的 panic
 
-panic 可在 `defer` 内由内部 `catch panic` 捕获。panic 逃出清理边界时，按当时的展开背景处理：
+`defer` 执行中发生 panic 时，立即终止，不继续运行其余清理。正常离开作用域时使用 §8.2.4 的主诊断。另有两种在途背景。
 
-| 背景 | 结果 |
-|---|---|
-| 正常离开作用域，包括 `return`、`break`、`continue` | 该 panic 成为当前 panic，照常向外传播，可被外层 `catch panic` 捕获 |
-| 业务错误正在传播 | 该 panic 取代原错误并照常传播，可被外层 `catch panic` 捕获；原业务错误归 `PanicInfo.replacedError` 拥有，未捕获时按 §8.2.4 打印 |
-| 已有 panic 正在展开 | 双重故障，立即不可捕获地结束；独立程序退出码为 70，嵌入宿主只结束本次执行，宿主继续存活 |
-| 取消正在展开 | 同样按双重故障结束 |
-
-双重故障诊断保留新 panic 的编号和消息、清理上下文，以及原 panic 或取消的背景；已有 panic 时同时报告原 panic 与新 panic。普通业务错误不能用新的错误 wrapper 绕过 §8.3.1 的静态规则。违反不抛错签名的坏产物或 native 协议属于无效执行边界，不是合法业务错误传播。
-
-编译期求值使用独立宿主边界：cleanup 的单个 panic 按普通 CTFE panic 报告编译失败；双重故障以 `CLEANUP_PANIC` 报告编译失败。两者都只释放本作业资源，不退出编译器进程。这些是目标规则；现有执行路径的适配与验证由 Task329 P2 完成。
+- 业务错误正在传播时，诊断附 `[Replaced Error]` 和原错误值，退出码为 1。
+- 取消正在展开时，按双重故障退出，退出码为 70。诊断保留新 panic 的编号、消息、清理上下文及取消背景。
 
 ### 8.3 `defer` — 资源清理
 
-`defer` 是块作用域的清理语句，在所属块退出时**保证执行**（无论正常结束、`break` / `continue`、`return`、`throw`、还是 panic）。语法见 §4.9。
+`defer` 在所属块正常结束、`break`、`continue`、`return`、业务错误传播或取消展开时执行。panic 不触发清理。语法见 §4.9。
 
 cleanup 块在退出时读取外部绑定。被读取的可移动 owner 在块退出前不得被 `move` 或返回，否则报 `E0382`；需要注册时值时必须先创建显式副本。这个 owner-lifetime 规则与下述错误通道规则相互独立。
 
@@ -5261,7 +5168,7 @@ fn fetch(url: string) throws(IoErr | FetchErr) -> string {
 **规则**：
 - `defer` 绑定最近的真实 `{}` 块；函数体顶层 `defer` 仍在函数退出时执行
 - 同一块可有多个 `defer`，按 **LIFO** 顺序执行
-- `defer` 在块正常结束、`break`、`continue`、`return`、`throw`、panic 展开时均执行
+- `defer` 覆盖正常结束、`break`、`continue`、`return`、业务错误传播和取消展开。
 - 循环体中的 `defer` 每轮迭代退出时执行
 - `defer` 体不得让业务错误逃逸（见 §8.3.1）
 - `defer` 体不得直接或传递地挂起或创建任务（`E0392`）；动态未知调用在侧效前以 `E0444` 失败关闭
@@ -5307,7 +5214,7 @@ main()
 ```
 <!-- /xr-source -->
 
-**规则 D3（panic）**：静态不抛业务错误不等于不会 panic。逃出 cleanup 的 panic 在正常离开或业务错误传播时照常传播，可被外层 `catch panic` 捕获；只有已有 panic 或取消正在展开的双重故障才不可捕获地结束（§8.2.5）。不再定义业务错误逃出 defer 的 E0443 运行时兜底。
+**规则 D3（panic）** 清理体仍可能 panic，此时按 §8.2.5 处理。
 
 ### 8.4 Optional 与错误处理
 
@@ -5337,6 +5244,44 @@ main()
 
 
 
+负数是可恢复的业务错误。传入零会在除法处终止进程。
+
+<!-- xr-source:example fatal-business -->
+```xray @check
+enum InputError { Negative }
+fn checked(n: i64) throws(InputError) -> i64 {
+    if (n < 0) { throw InputError.Negative }
+    return 12 / n
+}
+try { print(checked(-1)) } catch (e) { print("negative") }
+```
+<!-- /xr-source -->
+
+若允许用户输入零，在执行除法前检查输入并返回声明的错误。
+
+<!-- xr-source:example checked-divisor -->
+```xray @check
+enum ArithmeticError { Zero }
+fn divide(a: i64, b: i64) throws(ArithmeticError) -> i64 {
+    if (b == 0) { throw ArithmeticError.Zero }
+    return a / b
+}
+print(try? divide(10, 0))
+```
+<!-- /xr-source -->
+
+若下标超出范围是预期情况，可以返回可空值。
+
+<!-- xr-source:example checked-index -->
+```xray @check
+fn at(a: Array<i64>, i: i64) -> i64? {
+    if (i < 0 || i >= len(a)) { return null }
+    return a[i]
+}
+print(at([1, 2, 3], 10) ?? -1)
+```
+<!-- /xr-source -->
+
 ### 8.5 决策树：选择哪种机制
 
 按"**调用方对失败的处理需求**"选择：
@@ -5346,7 +5291,7 @@ main()
 │
 ├─ 不需要（致命、不可恢复、运行时 bug）
 │   ↓
-│   panic（由运行时自动触发；catch panic 用于最外层兜底）
+│   panic（在故障点结束进程）
 │
 ├─ 需要，且失败有结构化错因
 │   ↓
@@ -5371,7 +5316,7 @@ main()
 |--|--|--|
 | 业务错误、可恢复失败 | `throw <enum>` + `catch` | `throw ParseErr.Empty` |
 | 字典查找、可选字段 | `T?` | `map.get(k) -> Value?` |
-| 运行时故障兜底 | `catch panic` | 数组越界、除零 |
+| 运行时故障 | panic，结束进程 | 数组越界、除零 |
 | 多分支结果 | enum | `nextEvent() -> NetEvent` |
 | 主结果 + 元数据 | tuple | `parse(s) -> (Ast, i64)` |
 
@@ -5426,20 +5371,6 @@ payload
 ```xray @fragment
 var port = config?.port ?? 8080
 var user = db.findUser(id) ?? guestUser
-```
-<!-- /xr-source -->
-
-#### 模式 4：catch panic 兜底运行时故障
-
-<!-- xr-source:example 009-8-error-handling-example-025 -->
-```xray @check
-fn safeDivide(a: i64, b: i64) -> string {
-    try {
-        return string(a / b)
-    } catch panic {
-        return "error: division by zero"
-    }
-}
 ```
 <!-- /xr-source -->
 
@@ -5503,31 +5434,6 @@ body
 defer 2
 defer 1
 caught
-```
-<!-- /xr-source -->
-
-
-
-
-#### 示例 3：`catch panic` 兜底并读取故障信息
-
-<!-- xr-source:example 009-8-error-handling-example-028 -->
-```xray @run
-fn main() {
-    var arr: Array<i64> = [1, 2, 3]
-    try {
-        print(arr[10])
-    } catch panic (p) {
-        print("message:", p.message)         // 输出：message: array index out of range: 10 (length 3)
-        print("code:", p.code)               // 输出：code: 430
-    }
-}
-
-main()
-```
-```output
-message: array index out of range: 10 (length 3)
-code: 430
 ```
 <!-- /xr-source -->
 
@@ -5622,8 +5528,8 @@ fn pickValue<K: Hashable, V>(k: K, v: V) -> V {
 **有限值相等操作约束（合同冻结，正式实施 PENDING）**：`Equal` 是内置谓词，
 不是用户可 implements 的接口。首域为 bool、八种定宽整数、f32/f64、string 和递归 Array<T>
 （T: Equal）。`<T: Equal>` 与 `where T: Equal` 相同并合取其他条件；无约束 T 的未调用定义
-也不能使用相等操作或转发到 assertEqual。Comparable、Hashable 或同名用户接口不能补此证明。
-它只授同T的 ==、!= 与 assertEqual，不承诺自反性、排序、键等价、显示、成员或构造权限。
+也不能使用相等操作或转发到 expectEqual。Comparable、Hashable 或同名用户接口不能补此证明。
+它只授同T的 ==、!= 与 expectEqual，不承诺自反性、排序、键等价、显示、成员或构造权限。
 名义/derive、nullable、Map/Set/JSON 等其余域待逐族准入，未实施者明确拒绝，见 §17.33。
 
 **Atomic 闭合类型谓词（2026-10-05 冻结，实施待完成）**：prelude 的 canonical `AtomicValue` 恰为 `{i64, f64, bool}`，`AtomicNumber` 恰为 `{i64, f64}`，`AtomicBoolean` 恰为 `{bool}`。Number/Boolean 蕴含 Value，Value 蕴含 Sendable；不额外授予接口、成员、反射、构造权限或隐含 Equal 证明。用户不能 implements 这些 canonical 谓词；可见的同名用户声明按普通名称解析，不获得内建身份。
@@ -5964,7 +5870,7 @@ fn main() throws(Failure) {
 <!-- /xr-source -->
 
 - 句柄已释放、从未被观察的任务以业务错误结束时，运行时在标准错误上报告 `[Unobserved Error]` 与任务的启动位置，程序照常继续。
-- 句柄已释放、也不是 `scope` 成员的任务以 panic 结束时，运行时报告 `[Unobserved Panic]` 与 panic 位置，并像根任务里未捕获的 panic 一样以失败状态结束程序（§8.2.4）。
+- 任一任务 panic 都在故障点结束进程，与句柄是否还在使用、任务是否属于 scope 无关（§8.2）。
 
 ### 10.3 `await` — 等待结果
 
@@ -5993,9 +5899,9 @@ var bounded = Task.timeout(task, 1000)
 <!-- /xr-source -->
 
 - 等待的业务错误类型就是 Task 的 `E`，无需从任务创建点或函数体反推错误集合。取消不是业务错误，不进入这个类型。
-- 子任务的 enum 错误沿值错误通道传播，panic 沿 panic 通道传播。成功的 `null` 是真实 Optional 结果，不表示任务取消或失败。
+- 子任务的 enum 错误按签名传播。成功的 `null` 是真实的 Optional 结果。任务 panic 在故障点结束进程。
 - Task 结果必须可复制且 Sendable；重复等待产生独立的逻辑值副本，class 与同步身份保持其身份。某次结果复制失败不消费或修改任务的终态。
-- **等待已取消的任务**：被等待的任务以 `Cancelled` 结束时，等待方自身在这个 `await` 处进入取消展开（§10.4）：执行 `defer`，不能被 `catch (e)` 或 `catch panic` 捕获，自身也以 `Cancelled` 结束，并按同一规则继续影响等待它的任务。取消因此沿等待链向上传播，不进入任何函数的错误签名。等待方自身已被请求取消时，同样在这个挂起点按 §10.4 展开。
+- **等待已取消的任务**：被等待的任务以 `Cancelled` 结束时，等待方自身在这个 `await` 处进入取消展开（§10.4）：执行 `defer`，不能被 `catch (e)` 捕获，自身也以 `Cancelled` 结束，并按同一规则继续影响等待它的任务。取消因此沿等待链向上传播，不进入任何函数的错误签名。等待方自身已被请求取消时，同样在这个挂起点按 §10.4 展开。
 - 需要观察取消而不传播时，使用 `t.awaitResult()` 或 `t.poll()`，它们以 `TaskResult.Cancelled` 值报告（§10.4）。
 
 多个任务的等待使用挂起库函数，前面不再写 `await`：
@@ -6013,9 +5919,9 @@ var bounded = Task.timeout(task, 1000)
 
 余任务保持原有 scope 与执行器归属，由执行器继续持有并驱动至终态。聚合调用不将 scope 成员脱离所属 scope；scope 退出前仍等待全部成员终结和清理完成。因此，调用返回后的代码可以与余任务的取消和清理重叠，而 scope 出口仍是完整退场边界。合作式取消不保证抢占或固定返回时限，整个程序对宿主报告完成仍遵守执行器的收尾规则。当前等待者自己的取消展开规则不变。
 
-已返回的聚合结果不由余任务的后续结局追溯改写；余任务的后续错误、panic 和清理失败仍按原有归属与各自通道处理，不能因聚合调用先返回而丢弃。这里规定返回与清理的时机，不补定下述 `Task.firstSuccess` 的混合结果仲裁，也不改变 `Task.timeout` 的规则。
+已返回的聚合结果不由余任务的后续结局追溯改写；余任务的后续业务错误和取消仍按原有归属与各自通道处理，不能因聚合调用先返回而丢弃。任一任务 panic 都结束进程。这里规定返回与清理的时机，不补定下述 `Task.firstSuccess` 的混合结果仲裁，也不改变 `Task.timeout` 的规则。
 
-前三者接受同构的 `Array<Task<T, E>>`，不隐式擦除异构结果或错误类型。类型不同的任务用 scope 加逐个等待。`TaskFailures<E>` 只汇总业务失败任务的调试名称、位置以及错误值 E，不包含 `PanicInfo` 或 `Cancelled`；scope 的位置是实际成员注册序号，库聚合函数的位置是输入位置。具体字段名不由上述语义记法定义。panic 始终沿独立通道传播；`Task.firstSuccess` 的成功与 panic 竞争及全部未成功时的混合选择须在共同执行接口中另行冻结，不能从业务汇总类型反推。
+前三者接受同构的 `Array<Task<T, E>>`，不隐式擦除异构结果或错误类型。类型不同的任务用 scope 加逐个等待。`TaskFailures<E>` 只汇总业务失败任务的调试名称、位置以及错误值 E，不包含 `Cancelled`；scope 的位置是实际成员注册序号，库聚合函数的位置是输入位置。具体字段名不由上述语义记法定义。`Task.firstSuccess` 全部未成功时的混合选择仍须单独规定。
 
 ### 10.4 `Task<T, E>` 句柄
 
@@ -6025,7 +5931,7 @@ var bounded = Task.timeout(task, 1000)
 |--|--|--|
 | `t.cancel()` | `fn()` | 幂等地请求合作式取消 |
 | `t.poll()` | `fn() -> TaskResult<T, E>?` | 非阻塞；未完成时返回 `null` |
-| `t.awaitResult()` | `fn() -> TaskResult<T, E>` | 挂起等待终态，以值报告而不重抛子任务的错误或 panic |
+| `t.awaitResult()` | `fn() -> TaskResult<T, E>` | 挂起等待终态，以值报告而不重抛子任务的错误 |
 
 <!-- xr-source:example coro-task-handle -->
 ```xray @fragment
@@ -6035,11 +5941,11 @@ var outcome = t.awaitResult()
 ```
 <!-- /xr-source -->
 
-`TaskResult<T, E>` 只有四种终态：`Success(T)`、`Error(E)`、`Panic(PanicInfo)`、`Cancelled`。括号表示载荷类型，不是构造语法或字段名声明；未完成由 `poll()` 的外层 Optional 表达，超时由 `Task.timeout` 的错误表达。`awaitResult()` 返回终态不意味着当前等待者免于取消展开。
+`TaskResult<T, E>` 只有三种终态，分别为 `Success(T)`、`Error(E)`、`Cancelled`。括号表示载荷类型，不是构造语法或字段名声明；未完成由 `poll()` 的外层 Optional 表达，超时由 `Task.timeout` 的错误表达。`awaitResult()` 返回终态不意味着当前等待者免于取消展开。
 
-跨 Task 发布和重复观察要求 T、E 可复制且 Sendable，PanicInfo 的完整可达图也必须拥有式、可复制且 Sendable；仅把绑定设为只读不满足这个要求。任务保留其终态，每个观察者取得独立逻辑快照；值复制与身份引用各遵守其拥有规则，不能借用已退出的执行器帧。
+跨 Task 发布和重复观察要求 T、E 可复制且 Sendable；仅把绑定设为只读不满足这个要求。任务保留其终态，每个观察者取得独立逻辑快照；值复制与身份引用各遵守其拥有规则，不能借用已退出的执行器帧。
 
-**取消语义**：只在挂起点检查，包括 `await`、Channel、`select`、`Task.yieldNow()`、sleep 和 IO。被取消的任务执行 `defer` 并展开，`catch (e)` 与 `catch panic` 均不能捕获，也不把这种取消写进任务函数的错误签名。用 `await` 或聚合函数等待它的一方按 §10.3 同样进入取消展开；`awaitResult()` 与 `poll()` 以 `TaskResult.Cancelled` 报告而不传播。取消展开到达逻辑根任务时程序结束：独立程序在 stderr 打印 `[Uncaught Cancellation]` 诊断并以退出码 1 退出（与 §8 的未捕获错误、panic 一致），嵌入宿主只结束本次执行。
+**取消语义**：只在挂起点检查，包括 `await`、Channel、`select`、`Task.yieldNow()`、sleep 和 IO。被取消的任务执行 `defer` 并展开，`catch` 不能捕获，也不把这种取消写进任务函数的错误签名。用 `await` 或聚合函数等待它的一方按 §10.3 同样进入取消展开；`awaitResult()` 与 `poll()` 以 `TaskResult.Cancelled` 报告而不传播。取消展开到达逻辑根任务时程序结束：独立程序在 stderr 打印 `[Uncaught Cancellation]` 诊断并以退出码 1 退出（与 §8 的未捕获错误、panic 一致），嵌入宿主只结束本次执行。
 
 `Task.checkCancelled()` 是显式取消检查点，可在 `nosuspend` 函数中调用。它不让出执行权。没有待处理请求时立即返回；有请求时从原请求位置开始取消展开。执行 `defer` 及其调用的函数时屏蔽当前任务的取消请求，即使清理跨越挂起点也如此。
 
@@ -6173,14 +6079,16 @@ ScopeStmt ::= 'scope' ('(' 'isolated' ')')? Block
 
 两种 scope 都是语句，退出前等待所有成员终结并完成清理。业务错误在退出边界默认传播，由外层普通 catch 或函数签名覆盖。主体调用也按相同规则处理。普通 catch 的保护范围属于其主体，嵌套函数和闭包按自己的签名检查。
 
-| 形式 | 子任务失败（含 panic）时 | 结束时 |
+任何成员发生 panic 都在故障点结束进程（§8.2）。下表规定业务错误的处理。
+
+| 形式 | 子任务抛出业务错误时 | 结束时 |
 |--|--|--|
-| 默认 `scope` | 取消其余兄弟任务 | 有 panic 时传播首个成功发布的 panic；否则传播首个成功发布的主体或子任务业务错误 |
-| `scope(isolated)` | 兄弟继续执行 | 有 panic 时沿 panic 通道传播；否则优先直接传播主体业务错误，没有主体业务错误时才以 `TaskFailures<E>` 汇总子业务错误 |
+| 默认 `scope` | 取消其余兄弟任务 | 传播首个成功发布的主体或子任务业务错误 |
+| `scope(isolated)` | 兄弟继续执行 | 优先直接传播主体业务错误，没有主体业务错误时才以 `TaskFailures<E>` 汇总子业务错误 |
 
 设 B 为主体经过局部 catch 后仍会逃逸的业务错误集合（包括 handler 自己抛出的错误），E 为直接 go 子任务声明错误类型的 union。默认 scope 的完整业务错误类型为 `B | E`；isolated 为 `B | TaskFailures<E>`，其中 E=Never 时不产生子业务汇总通道。B、E 都为 Never 时，两种 scope 的业务错误类型均为 Never。这个空通道规则不为所有类型位置定义 `TaskFailures<Never> = Never`。`try?` / `try!` 可以消去相应业务逃逸，不能捕获 panic。最终完整逃逸集合仍须属于所在函数声明。
 
-主体正常结束时，先执行主体的 `defer`，再释放所有主体局部绑定，最后等待成员（包括 `defer` 内启动的成员）。因此在 scope 中持有最后一份发送端的 worker 池可以自动关闭并结束。此顺序只规定引用释放时机。主体 Error、Panic 或向外 return/break/continue 时，两种 scope 都取消并 drain 已接管成员。isolated 的子失败本身不取消兄弟。待履行的正常控制转移必须拥有其值并保活主体帧和有效借用；只有 drain 后没有更高优先级失败才履行，不能用 return 吞掉子 panic。多个 panic 选择首个成功发布者，不承诺墙钟顺序；其余失败保留原始载荷用于次级诊断并按唯一拥有责任释放。isolated 主体错误直接传播时，子业务错误仅作次级诊断，不隐式包装主体错误。
+主体正常结束时，先执行主体的 `defer`，再释放所有主体局部绑定，最后等待成员（包括 `defer` 内启动的成员）。因此在 scope 中持有最后一份发送端的 worker 池可以自动关闭并结束。此顺序只规定引用释放时机。主体发生业务错误或向外 return/break/continue 时，两种 scope 都取消并 drain 已接管成员。isolated 的子失败本身不取消兄弟。待履行的正常控制转移必须拥有其值并保活主体帧和有效借用；只有 drain 后没有更高优先级失败才履行。其余失败保留原始载荷用于次级诊断并按唯一拥有责任释放。isolated 主体错误直接传播时，子业务错误仅作次级诊断，不隐式包装主体错误。
 
 <!-- xr-source:example coro-scope -->
 ```xray @check
@@ -6226,7 +6134,7 @@ MoveExpr ::= 'move' Identifier
 | `sync.RwLock<T>` | `read<U>(body: fn(T) -> U) -> U`，`write<U>(body: fn(ref T) -> U) -> U` |
 | `sys.OsMutex` / `sys.OsRwLock` 等 | 阻塞 OS 线程的同步操作 |
 
-Mutex 与 RwLock 的回调默认不逃逸。写回调的 `ref T` 指向锁内实际值，不能存储或逃逸。获得独占锁后，值遵循 §16.3.1 的独占降带或 COW 规则，在解锁前重新提升可达对象。读回调使用普通 READ 值合同。协程域回调允许挂起，等待者不阻塞 worker。panic 或取消通过清理释放锁，已经完成的修改保留，锁不引入 poisoning 状态。具体入口的当前实现资格见 §17。
+Mutex 与 RwLock 的回调默认不逃逸。写回调的 `ref T` 指向锁内实际值，不能存储或逃逸。获得独占锁后，值遵循 §16.3.1 的独占降带或 COW 规则，在解锁前重新提升可达对象。读回调使用普通 READ 值合同。协程域回调允许挂起，等待者不阻塞 worker。取消通过清理释放锁，已经完成的修改保留，锁不引入 poisoning 状态。具体入口的当前实现资格见 §17。
 
 #### `Atomic<T>` — 无锁原子类型
 
@@ -6281,7 +6189,7 @@ enum Ordering {
 | store | Relaxed / Release / SeqCst |
 | add/sub/fetchAdd/fetchSub/swap/toggle/compareExchange | 五种 Ordering |
 
-省略 ordering 时使用 `SeqCst`。只接受 prelude 的 `Ordering` 值，同名的用户 enum 是不同类型，不能作为内存序。编译期已知的非法内存序（例如 `load(Ordering.Release)`）是编译错误；运行时传入的非法内存序在接收者和全部实参按原顺序求值后、任何原子读写之前终止本次执行，不修改原子状态，`catch` 与 `catch panic` 都不能捕获。
+省略 ordering 时使用 `SeqCst`。只接受 prelude 的 `Ordering` 值，同名的用户 enum 是不同类型，不能作为内存序。编译期已知的非法内存序（例如 `load(Ordering.Release)`）是编译错误；运行时传入的非法内存序在接收者和全部实参按原顺序求值后、任何原子读写之前终止本次执行，不修改原子状态，`catch` 不能捕获。
 
 compareExchange 是 strong CAS，公开结果 `(T, bool)` 是真正 Tuple，不可见虚假失败。单个 ordering 决定成功/失败序：
 
@@ -6358,7 +6266,7 @@ for (i in 0..1000) {
 - 根任务的正文结束后，程序先把所有已经启动的非后台任务运行到终态，然后取消仍在运行的后台任务（§10.2）并等它们到达终态，再对外报告完成；普通子任务的失败不改写根任务的结果。因退出而取消的后台任务不算没有观察的失败。
 - 仍有非后台任务未到达终态，而剩余任务全部在等待、且没有任何外部事件能唤醒它们时，程序以错误结束，不会无限挂起。只剩后台任务在等待时按上一条结束，不是错误。
 - 根任务结束后程序仍在等待任务时，收到 SIGINT（Ctrl-C）会先列出让程序继续运行的任务（编号、名字、启动处，以及挂起处或正在运行），再按 SIGINT 原有的处置结束；继承了忽略 SIGINT 的进程照旧忽略。环境变量 `XRAY_ALIVE_REPORT_MS` 为正数时，等待达到该毫秒数也列出一次，程序继续运行。
-- 跨 Task 边界发布的完整终态都必须满足拥有式与 Sendable 规则，不只检查成功值 `T`：业务错误按其 enum 全部变体的载荷检查，而不是只看实际抛出的变体；泛型错误类型须在定义处同时约束为 `Error` 与 `Sendable`；`PanicInfo` 的完整可达图同样须可复制且 Sendable。
+- 跨 Task 边界发布的完整终态都必须满足拥有式与 Sendable 规则，不只检查成功值 `T`：业务错误按其 enum 全部变体的载荷检查，而不是只看实际抛出的变体；泛型错误类型须在定义处同时约束为 `Error` 与 `Sendable`。
 - `class` 默认不是 Sendable。显式写 `implements Sendable` 的 class，其全部字段都须是 Sendable，构造后字段不可重新绑定；复制这样的对象保留其身份。普通的同名接口不能冒充 Sendable。
 
 runtime capability 只从 executable entry、manifest C export 等最终 artifact roots 传播。不可达的 `go` / `await` / Channel helper 不会迫使产物链接 scheduler、timer、netpoll 或 hosted runtime。
@@ -6595,6 +6503,7 @@ xray 在编译期构建完整的**模块依赖图**（DAG）：
 2. 对依赖图进行拓扑排序，确定模块初始化顺序。
 3. 如果检测到**循环依赖**（SCC 大小 > 1 或自环），产生编译错误。
 4. 按拓扑序从叶子模块（无依赖）到入口模块依次初始化。被导入的模块只执行其模块状态的初始化表达式，不含其他可执行的顶层语句（§5.2.8）；入口文件最后执行其全部顶层语句。
+5. 模块图只排定模块之间的顺序。同一模块内，初始化表达式按声明顺序执行；较早的初始化表达式可以经函数调用读到本模块尚未初始化的值。这样的读取是程序缺陷，在读取处以 `E0505` panic（§8.2.1），不返回零值或旧值。
 
 选择性导入（`import { foo } from "./m"`）在编译期解析为固定的模块索引和导出槽位，运行时为 O(1) 索引访问，不涉及字符串查找。
 
@@ -6653,7 +6562,7 @@ xray 用 **`@test` 注解**标注测试函数，**不**通过 `test("...")` 函�
 
 <!-- xr-source:grammar 013-12-testing-grammar-01 -->
 ```ebnf
-TestDecl ::= '@test' FnDecl
+TestDecl ::= '@test' ('(' ('skip' | 'timeout' ':' IntegerLiteral | 'panics' ':' StringLiteral) ')')? FnDecl
 ```
 <!-- /xr-source -->
 
@@ -6661,14 +6570,14 @@ TestDecl ::= '@test' FnDecl
 ```xray
 @test
 fn test_addition() {
-    assertEqual(1 + 1, 2)
+    expectEqual(1 + 1, 2)
 }
 
 @test
 fn test_with_assertions() {
     var result = compute()
-    assertEqual(result, 42)
-    assert(result > 0)
+    expectEqual(result, 42)
+    expect(result > 0)
 }
 ```
 <!-- /xr-source -->
@@ -6676,8 +6585,8 @@ fn test_with_assertions() {
 **语义**：
 - `@test` 标注的函数会被 `xray test` 自动发现并运行；普通函数不会。
 - 测试函数命名约定：`test_xxx`（snake_case），描述性命名。
-- 测试函数无参数无返回值；通过 assert 系列函数表达预期。
-- 测试与 hook 必须是有函数体的非泛型顶层函数，不能是成员、嵌套函数或 closure；只抛出错误而不正常返回的函数合法。角色不改变原有 export 权限或 effect，不隐含 `no_suspend`。
+- 测试函数无参数、无返回值。测试与 hook 隐含 `throws(TestFailure)`。调用 `expect` 族默认传播该错误，其余 `throws(E)` 调用仍按 §8.1 检查。
+- 测试与 hook 必须是有函数体的非泛型顶层函数。不能将成员、嵌套函数或闭包用作测试或 hook。函数可以只抛出错误。角色不改变导出权限，不隐含 `no_suspend`。
 - 测试目录只选择本次入口模块的声明；导入模块中的测试不自动运行。每个测试文件作为自己的入口时可以拥有模块状态，不能因此放宽被导入模块的状态规则。
 - 同一文件可包含**任意数量**的 `@test` 函数；单文件内按声明顺序运行。多个文件可用 `-j N` 并行，每个文件使用独立 isolate。
 
@@ -6696,17 +6605,15 @@ xray test -j 4 tests/                      # 文件级并行
 
 ### 12.3 断言 API
 
-xray 把断言函数作为**全局内置**（不需 `import test`）。完整签名见 [§13.5](#135-断言测试用)。
+测试断言在 prelude 中可见，每个函数都声明 `throws(TestFailure)`。`TestFailure` 是携带消息和源码位置的错误 enum。运行器收到该错误后将当前项记为失败，继续下一项。错误传播时按 §8.3 执行 `defer`。
 
-| 函数 | 语义 |
-|--|--|
-| `assert(cond, msg?)` | `cond` 为 false 时抛异常 |
-| `assertEqual(a, b, msg?)` | 同一静态类型的两个值深相等，否则输出两值 |
-| `assertThrows(action, msg?)` | 仅当 `action()` 返回 typed error 时通过 |
-| `assertPanics(action, msg?)` | 仅当 `action()` 触发 panic 时通过 |
+| 函数 | 通过条件 |
+|---|---|
+| `expect(cond, msg?)` | `cond` 是值为 true 的 bool |
+| `expectEqual(a, b, msg?)` | 两个同一静态类型的值按 `Equal` 约束和 `==` 的关系相等（§9.2） |
+| `expectThrows(action, msg?)` | 调用无参数的 `action` 时抛出声明的业务错误 |
 
-`assert` 只接受 `bool`；用 `assert(!cond)` 表达反向布尔条件。typed error 与 panic
-是互斥失败通道，错误通道的断言不能互换。
+`msg` 为可省略的非空类型 `string`，默认值为 `""`。实参按源序各求值一次，成功时也求值消息。`expectEqual` 在定义处检查 `Equal`，比较失败时报告两值。数组逐元素比较，共享存储不改变 NaN 的相等结果。`expectThrows` 只观察调用本身，实参求值中的错误照常传播。正常返回时先销毁返回值一次，再报告期望落空。取消、panic 和资源失败均不能使测试断言通过。`assert` 在测试内仍是致命的不变式检查（§13.5）。
 
 ### 12.4 异步测试
 
@@ -6718,7 +6625,7 @@ xray 把断言函数作为**全局内置**（不需 `import test`）。完整签
 fn test_async_fetch() {
     var task = go fetch_data("http://...")
     var result = await task
-    assertEqual(result.status, 200)
+    expectEqual(result.status, 200)
 }
 ```
 <!-- /xr-source -->
@@ -6729,13 +6636,17 @@ xray 的公开注解来自唯一 attribute registry；可用 `xray language attr
 
 | 注解 | 说明 |
 |---|---|
-| `@test` / `@test(skip)` / `@test(timeout: N)` | 测试、跳过测试、单测试超时毫秒数 |
+| `@test` / `@test(skip)` / `@test(timeout: N)` / `@test(panics: "E0430")` | 测试、跳过、超时毫秒数或预期致命诊断 |
 | `@before_all` / `@after_all` | 单文件 suite 前后各执行一次 |
 | `@before_each` / `@after_each` | 每个未跳过测试前后执行 |
 
 `N` 是 `0..2147483647` 的整数字面量；0 不覆盖文件级 deadline。空括号、未知参数、重复或冲突角色均非法。`@test(skip)` 只禁止测试入口自动执行，函数体仍进行完整类型检查，语言中合法的普通调用不受影响。测试角色不构成普通函数的额外调用权限。
 
-同一文件中的 hook/test 复用同一 Instance：第一次选中的调用执行正常模块初始化一次，后续调用保留该 Instance 的状态。初始化失败保持失败状态，不能通过启动下一项重试或绕过。Source 拥有的测试目录记录特化后的真实函数身份；目录本身不授予运行权限，受限测试入口仍校验 sealed Program 的角色与入口模块身份。
+`@test(panics: "E0430")` 在子进程中运行该项。只有子进程退出码为 1 且 stderr 包含指定诊断码时才通过。正常返回、其它退出码或诊断码不符均记为失败。无法启动子进程的平台在静态检查阶段拒绝此注解。
+
+运行器在进入每项时登记测试名。普通测试或 hook 中的 panic 终止整个测试进程，致命诊断后另起一行显示当前测试名，退出规则见 §8.2。
+
+同一进程、同一文件中的 hook/test 复用同一 Instance：第一次选中的调用执行正常模块初始化一次，后续调用保留该 Instance 的状态。初始化失败保持失败状态，不能通过启动下一项重试或绕过。Source 拥有的测试目录记录特化后的真实函数身份；目录本身不授予运行权限，受限测试入口仍校验 sealed Program 的角色与入口模块身份。
 
 其它公开注解包括 `@deprecated("...")`、`@derive(Inspect, JSON, Eq, Hash, Clone)`（其中 `Hash` 要求同时 `Eq`），以及稳定但仅面向低层代码的 AOT code-shape directive：`@inline` / `@noinline`。公开表面是 7 个普通/test/metadata 注解加 2 个 code-shape directive；数量不是兼容目标，类别与语义正交性才是约束。后两者只能标注函数或方法、不能带参数，也不能同时标注同一声明；它们不改变语言语义、effect 或 ABI，VM 会忽略它们，AOT 则分别优先请求展开或保留原生调用边界。它们只应用于有真实基准与生成代码形态门禁的低层热路径，不会解锁普通优化，也不保证所有调用边均可兑现。
 
@@ -6834,7 +6745,7 @@ fn measuredKernel(value: u64) -> u64 {
 | `typeName<T>()` | `() -> string` | 返回静态类型 `T` 的名称 |
 | `x is T` | 表达式 | 运行时类型检查，分析器可做类型窄化 |
 
-当前 XIR 值查询子集只准入未被词法或模块绑定遮蔽的 `typeName(value)`，实参是一个普通 READ 值并按普通语义求值一次。已准入标量、Atomic/PanicInfo 使用共享类型名；Unit 为 `()`，裸 null 与括号 null 为 `null`。Array/callable 顶层返回 `Array`/`function`，具体名义类型显示声明名与闭合类型参数，参数中的 Array 显示元素类型。Nullable present 返回 element 的家族或名义名，none 返回 `null`。结果字符串进入接收 owner；名称上限 256 字节、递归上限 32 层，超限报告预算失败，不截断。
+当前 XIR 值查询子集只准入未被词法或模块绑定遮蔽的 `typeName(value)`，实参是一个普通 READ 值并按普通语义求值一次。已准入标量、Atomic 使用共享类型名；Unit 为 `()`，裸 null 与括号 null 为 `null`。Array/callable 顶层返回 `Array`/`function`，具体名义类型显示声明名与闭合类型参数，参数中的 Array 显示元素类型。Nullable present 返回 element 的家族或名义名，none 返回 `null`。结果字符串进入接收 owner；名称上限 256 字节、递归上限 32 层，超限报告预算失败，不截断。
 
 普通泛型 Array<T>/callable<T> 的家族名在定义处可得；T 自身、含开放参数的名义类型及 T? 的完整查询、Error existential 的具体动态 enum 名、`typeName<T>()` 与完整反射仍未接通。这是当前实现准入边界，保留上述合法语言形式；后续须在 Checked 上保留查询、特化并复验，不回到 AST 补造能力。查询不授予可见性、构造或约束权限。
 
@@ -6854,34 +6765,13 @@ print(x is i64)                 // true
 
 协程启动和单任务等待是语法而不是全局函数：`go`、`await`。等待多个任务使用 `Task.all`、`Task.first`、`Task.firstSuccess`、`Task.timeout` 库函数，让出与取消检查使用 `Task.yieldNow()`、`Task.isCancelled()`（§10.3、§10.4、§10.10）。休眠使用 `time.sleep(ms)`。
 
-### 13.5 断言（测试用）
+### 13.5 程序不变式
 
 | 函数 | 签名 | 说明 |
 |---|---|---|
-| `assert(cond, msg?)` | `(cond: bool, msg: string = "") -> ()` | false 产生 assertion panic |
-| `assertEqual<T: Equal>(a, b, msg?)` | `(a: T, b: T, msg: string = "") -> ()` | 普通 TYPE 参数，在定义处证明 Equal 的同T比较 |
-| `assertThrows(action, msg?)` | `(action: fn() -> R, msg: string = "") -> ()` | 仅期望 action 调用的 typed error |
-| `assertPanics(action, msg?)` | `(action: fn() -> R, msg: string = "") -> ()` | 仅期望 action 调用的 panic |
+| `assert(cond, msg?)` | `(cond: bool, msg: string = "") -> ()` | 条件为 false 时触发致命 panic（`E0445`） |
 
-`msg?` 只表示可以省略，不表示 `string?`；显式 null、可空字符串及非字符串均非法。
-条件/action 表达式和消息按源序各求值一次，成功路径也求值消息；省略使用唯一默认参数机制。
-条件断言失败时，`PanicInfo.message` 精确保存已求值的 `msg` 字节与长度；省略消息得到空字符串。
-错误码、源码位置及显示前缀由诊断层单独呈现，不拼入该消息，不截断或按 C 字符串终止符读取。
-`R` 是 builtin 从已检查 callable 签名取得的精确结果变量，不是普通源码泛型形参或 `any`。
-Unit action 类型写 `fn()`，零 payload，不创建普通结果槽；其它结果须满足已准入的
-可复制、可保存结果合同。正常返回先销毁结果恰好一次，再产生缺失期望的 assertion panic。
-视图及不可复制结果须待各自返回合同准入，不放宽普通泛型 Unit 或存储规则。
-
-保护域只包括 action 调用及清理，action/msg 表达式本身的失败不在域内。typed error/panic
-不同；OOM、LIMIT、取消及 provider/ABI/准入失败不能使断言成功。未知 callable 效应保持未知，
-不凭具体实例函数体补承诺；词法绑定优先于 builtin 名称。assertEqual 的完整能力及类型域
-按定义处约束合同逐族准入，无约束 T 不在特化时获得深比较权限。普通相等与容器键等价保持
-区别；含 NaN 的数组即使共享 backing 也遵守逐元素关系，memcmp 须有额外 bytewise 证明。
-首个有限 Equal 域为 bool、八种定宽整数、f32/f64、string 和递归 Array<T: Equal>，
-详见 §9.2/§17.33；普通 ==、!= 与本断言使用同一关系和证明。Equal 不授自反性或键等价，
-也不是 Equatable 别名。a、b、msg 各按源序求值一次，成功也求值消息；仅正常比较得到 false
-才触发 assertion panic，比较 OOM/LIMIT 保持资源通道。完整相等能力域与正式实现资格仍未完成。
-本节是声明合同，不代表 §17 尚未准入的断言执行族已实现。
+条件和消息按源序各求值一次，成功时也求值消息。显式 null、可空字符串及非字符串均非法。诊断按已求值的消息字节与长度呈现，不截断内嵌的零字节。错误码、位置与前缀由诊断层提供。测试预期见 §12.3。
 
 ### 13.6 容器构造与静态函数
 
@@ -7267,15 +7157,11 @@ print(len(empty))           // 0
 
 `StringBuilder` 是普通标识符。用户可以声明同名类，其构造和格式化遵循普通类规则。没有可见声明时，`StringBuilder()` 按未解析名称处理。
 
-### 14.16 `PanicInfo`
-
-内置 `PanicInfo` 类包含 `message`、`stack`、`cause`、`code`、`data` 字段，构造函数 `init(message: string = "", cause: PanicInfo? = null)`，以及 `toString()`。
-
 ### 14.17 `Task<T, E>` 与 enum 值
 
 `Task<T, E>` 提供三个 `ref` 方法，调用者须有可变的 Task 绑定：`cancel()` 幂等请求取消；`poll()` 返回 `TaskResult<T, E>?`；`awaitResult()` 返回 `TaskResult<T, E>`。`poll()` 只读取经过认证的终态快照，不驱动调度或执行子任务，未完成时返回 `null`。`awaitResult()` 可挂起等待终态，将子任务的业务错误作为结果值报告而不重抛 E；等待者自身的取消、引擎或协议失败及 fatal 继续走各自独立通道。
 
-`TaskResult<T, E>` 的四种终态为 `Success(T)`、`Error(E)`、`Panic(PanicInfo)`、`Cancelled`，括号表示载荷类型。逻辑类型参数 T、E 保持真实声明边界；Error 变体的规范执行载体是 `Error`，擦除不扩大 E 的上界，E 为 `Never` 时不能构造该变体，错误 union 也不因此取得普通值布局。`TaskResult.Panic(info)` 即便在本地构造，完整 PanicInfo 图（包括 cause 与 replacedError）也须拥有式、可复制且 Sendable；此规则不赋予一般 PanicInfo 无条件的 Sendable 资格。
+`TaskResult<T, E>` 的三种终态为 `Success(T)`、`Error(E)`、`Cancelled`，括号表示载荷类型。逻辑类型参数 T、E 保持真实声明边界；Error 变体的规范执行载体是 `Error`，擦除不扩大 E 的上界，E 为 `Never` 时不能构造该变体，错误 union 也不因此取得普通值布局。
 
 `await task` 成功时返回 T，并按声明传播 `E`；被等待的任务以 `Cancelled` 结束时，等待方自身进入取消展开（§10.3）；panic 保持独立通道。Task 保留完整拥有式终态，重复观察取得独立逻辑快照，值复制在 class 与同步身份边界停止，不使用 `await (move task)`，也不依引用计数选择单次 take。enum 值提供冷路径属性 `name`、`ordinal` 与方法 `toString()`。
 
@@ -7316,7 +7202,7 @@ print(len(empty))           // 0
 >
 > `base64`、`cluster`、`compress`、`crypto`、`csv`、`datetime`、`encoding`、`http`、`io`、`log`、`math`、`mem`、`net`、`os`、`parallel`、`path`、`regex`、`runtime`、`sync`、`sys`、`text`、`time`、`toml`、`url`、`ws`、`xml`、`yaml`。
 >
-> 无需显式导入的 prelude 名称包括 `Array`、`Atomic`、`OsBarrier`、`BigInt`、`Channel`、`OsCondvar`、`PanicInfo`、`JSON`（含 `JSON.Value` / `JSON.Object`）、`Map`、`OsMutex`、`OsOnce`、`Path`、`Range`、`Regex`、`OsRwLock`、`Set`、`Thread`。`Array<u8>` 是 `Array` 的具体化；`DateTime`、`Logger`、`NetConn`、`NetListener` 等模块类型需要从对应模块导入。详见 §1.5.6 / §2.2。
+> 无需显式导入的 prelude 名称包括 `Array`、`Atomic`、`OsBarrier`、`BigInt`、`Channel`、`OsCondvar`、`TestFailure`、`JSON`（含 `JSON.Value` / `JSON.Object`）、`Map`、`OsMutex`、`OsOnce`、`Path`、`Range`、`Regex`、`OsRwLock`、`Set`、`Thread`。`Array<u8>` 是 `Array` 的具体化；`DateTime`、`Logger`、`NetConn`、`NetListener` 等模块类型需要从对应模块导入。详见 §1.5.6 / §2.2。
 
 ### 15.1 文件 IO 与系统
 
@@ -7492,7 +7378,7 @@ L0 在特化后判定类型是否可能成环，L1 允许通过 `weak` 显式断
 - **阻塞调用**：在 hosted 目标上，调用会阻塞 OS 线程的外部 C 函数或阻塞式系统调用时，同一线程上排队的其它协程转到别的线程继续运行。阻塞调用本身不是挂起点，期间不响应取消。为阻塞调用另开的线程有上限：达到上限时其它任务排队等待，持续得不到线程时程序以 `E0704` 结束，并列出正在阻塞的调用。调用返回后，任务在原线程上继续运行。freestanding 目标不提供这项保证。
 - **长计算**：多个 worker 时，一个不让出的计算长时间占住 worker 而其它任务在等待，运行时可以另开线程运行这些任务。这只缓解等待：长计算本身仍不让出、不响应取消，程序不得依赖这项行为。
 - **公平性**：调度顺序不暴露用户级优先级；程序不得依赖任务的启动顺序或完成顺序。
-- **栈**：只有可能挂起的函数保存跨挂起点的状态；不挂起的调用使用普通调用栈，深递归受其容量限制。hosted 目标上每个任务的普通调用至少有 8 MiB 栈；Linux 的主线程跟随系统栈限制，低于 8 MiB 时启动打印警告。栈溢出打印 `stack overflow` 诊断与调用栈，然后以失败状态结束程序；它不展开，不能被 `catch panic` 捕获。freestanding 目标的栈由目标清单给出。
+- **栈**：只有可能挂起的函数保存跨挂起点的状态；不挂起的调用使用普通调用栈，深递归受其容量限制。hosted 目标上每个任务的普通调用至少有 8 MiB 栈；Linux 的主线程跟随系统栈限制，低于 8 MiB 时启动打印警告。栈溢出打印 `stack overflow` 诊断与调用栈，然后以失败状态结束程序；它不展开，不可捕获。freestanding 目标的栈由目标清单给出。
 
 ### 16.5 进程级全局访问
 
@@ -7507,30 +7393,11 @@ L0 在特化后判定类型是否可能成环，L1 允许通过 `weak` 显式断
 
 ### 16.6 Panic 运行时
 
-内置 `PanicInfo` 类是 prelude 类型（声明：`stdlib/types/panic_info.xr`），仅属于 **panic 通道**。运行时故障（越界、除零、不完整 `match`、运行时不变量违背等）由 VM/AOT runtime 构造 `PanicInfo` 对象：
-
-<!-- xr-source:example 017-16-runtime-model-example-001 -->
-```xray
-class PanicInfo {
-    message: string             // 人类可读消息
-    stack: Array<string>        // 自动 capture 的调用栈，每帧一行格式化字符串
-    cause: PanicInfo?           // 链式 cause
-    code: i64                   // 错误码（从 "E0xxx: ..." 前缀自动解析，默认 0）
-    data: JSON.Value            // 运行时故障的结构化附加数据；无数据时为 JSON null
-
-    init(message: string = "", cause: PanicInfo? = null)
-    fn toString() -> string
-}
-```
-<!-- /xr-source -->
-
-用户级可恢复错误不使用 `PanicInfo`：`throw` 语句只接受 enum 变体值（见 §8.1.1）；非 enum 错误值在编译期被拒绝（错误码 `E0370`）。
-
-栈展开（仅 panic 通道）：VM `xvm_unwind_stack()` 按 try-table 查找 `catch panic` handler。每条跨越 cleanup 所属作用域的边都进入编译期生成的静态 cleanup 区域，按 LIFO 顺序执行后再释放局部并继续展开；运行时不维护动态 defer 栈。可恢复错误走值返回通道，不展开栈。详见 §8。
+运行时只有一个 panic 致命出口。VM 与原生代码在故障点按 §8.2 打印诊断并结束进程。运行时不搜索处理器，不展开栈，也不执行尚未运行的清理。
 
 ### 16.7 值返回错误通道运行时
 
-`throw <enum>` 将枚举值写入帧的 `pending_error` 槽位，设置错误标志位并返回。调用方通过 `OP_ERR_CHECK` 检测标志位，决定进入 `catch` handler 或继续向上返回。该通道不展开栈、不分配 `PanicInfo`；在需要传播或捕获错误的调用边界，正常路径只经过可预测的错误标志分支。
+`throw <enum>` 交付业务错误值并返回错误状态。调用方按签名选择处理或向上传播。运行时状态只有 0（成功）、1（业务错误）和 2（取消）。取消由挂起点送达，不能由 `catch` 捕获。
 
 ### 16.8 绑定释放与临时值生命周期
 
@@ -7540,7 +7407,7 @@ class PanicInfo {
 
 临时值在完整语句结束时释放，已经转移的除外。READ 和 `ref` 参数是借用，由原 owner 管理释放。消费参数在函数入口成为局部拥有式绑定，捕获随闭包环境存活，任务参数由任务拥有。最后一份强引用释放时进入普通 RC 销毁路径，环的边界见 §16.3。
 
-`defer` 覆盖正常退出、返回、循环转移、错误传播、panic 和取消。当前 M2 清理体保持 NoSuspend/NoTask 义务，取消在清理期间屏蔽。后继阶段的清理效应和本节释放优化的当前实现资格见 §17。语言没有用户定义的析构或 `Drop` 回调。标准库的资源句柄，以及用户以 C 释放函数包装的资源，由运行时在最后一个引用释放时关闭；这是运行时内部的类型析构，不运行 Xray 代码。句柄在引用环中时，于任务结束、回收域断环后关闭；在共享带上时，由最后释放它的任务在其线程上关闭。需要按顺序清理或取得关闭失败结果时，使用 `defer` 与显式 `close()`。资源句柄的当前实现资格见 §17。
+`defer` 覆盖正常退出、返回、循环转移、错误传播、取消。当前 M2 清理体保持 NoSuspend/NoTask 义务，取消在清理期间屏蔽。后继阶段的清理效应和本节释放优化的当前实现资格见 §17。语言没有用户定义的析构或 `Drop` 回调。标准库的资源句柄，以及用户以 C 释放函数包装的资源，由运行时在最后一个引用释放时关闭；这是运行时内部的类型析构，不运行 Xray 代码。句柄在引用环中时，于任务结束、回收域断环后关闭；在共享带上时，由最后释放它的任务在其线程上关闭。需要按顺序清理或取得关闭失败结果时，使用 `defer` 与显式 `close()`。资源句柄的当前实现资格见 §17。
 
 ### 16.9 并发内存模型
 
@@ -8053,7 +7920,7 @@ GET及索引读返回独立拥有的元素，并保留索引求值前选定的�
 
 原生声明的开放Array<T> schema只属于拥有式查询类型池。成功Checked后，查询投影保留全部可执行类型ID前缀，并复用已有规范开放节点或追加独立查询节点；不把声明schema插入可执行类型池。Array recipe中的临时存储保留已检查receiver元素的声明类型界限，不作为新的用户类型推断变量。此边界不授予执行、构造、Final或效果权限。
 
-assert、assertEqual及assertPanics的已检查调用观察保留INTRINSIC声明族，不伪装普通函数。附件接收这些已知签名前，核对治理的稳定ID、名称、参数数、Unit结果及泛型参数数、真实名称位置，以及唯一内建源码的memory模块身份和带域及长度边界的内容指纹。来源检查复用模块身份和指纹算法，资源失败保持附件未发布，不重置接收账本。查询事实不建立内建执行绑定，也不为memory来源虚构文件URI。
+assert 和测试断言的已检查调用观察保留INTRINSIC声明族，不伪装普通函数。附件接收这些已知签名前，核对治理的稳定ID、名称、参数数、Unit结果及泛型参数数、真实名称位置，以及唯一内建源码的memory模块身份和带域及长度边界的内容指纹。来源检查复用模块身份和指纹算法，资源失败保持附件未发布，不重置接收账本。查询事实不建立内建执行绑定，也不为memory来源虚构文件URI。
 
 源码声明显示事实还独立拥有定义作用域中的真实有序泛型名称，包括方法和闭包的实际外层前缀；缺失名称保持明确不可用，不从类型参数序号合成名称。接收端校验名称向量、参数数与声明族，并深复制全部字符串，附件失败保持原快照和资源账本。只有带初始化器且没有显式类型注解的变量或常量声明可带推导绑定标记。只读类型提示使用该标记、Checked 类型及真实名称位置，按严格 UTF-16 的半开区间筛选，拥有完整未截断标签；它不重新推导，也不建立函数效果证明或宣告公开 inlay handler 的完整资格。
 
@@ -8137,7 +8004,7 @@ Source用唯一不发recipe的source_literal_append(ctx,node,bytes,length,&id)�
 唯一 Checked57/wire22 承载本有限域；完整相等声明族及公开CLI迁移仍未完成。Equal 使用已有
 marker:u32 的 bit4，ordinary TYPE 的定义处证明、inline/where 合取及来源复验均适用。
 首域仅 bool、八整数、f32/f64、string 和递归 Array<D>；其余域继续明确拒绝且目标保持OPEN。
-同T的 ==、!= 与真实 Core assertEqual<T: Equal> 使用同一 typed 关系。EQUAL=117、
+同T的 ==、!= 与真实 Core expectEqual<T: Equal> 使用同一 typed 关系。EQUAL=117、
 OP_COUNT=118、stage mask7、两个 VALUE 操作数及 BOOL 结果；immediate仅0(EQ)/1(NE)，
 其它闲置字段为零。NE 仅在成功比较后反转同一结果。旧56及更早重hash包在body分配前拒绝。
 
@@ -8145,7 +8012,7 @@ FLOAT保持IEEE NaN不等与正负零相等；STRING比较完整length/bytes；A
 逐叶比较，相同指针或共享backing不能绕过NaN。比较用有预算显式DFS，无C递归或深度截断false。
 唯一 typed helper 由 VM/native 共同消费，borrowed输入不copy/drop，只有OK才发布bool；
 BAD_ARGUMENT/OOM/LIMIT保持output和输入owner，所有出口归还真实scratch/domain分配。
-STRING字节、Array元素和扩容工作累计计费，超限不能当作不等或assertPanics成功。
+STRING字节、Array元素和扩容工作累计计费，超限不能当作不等。
 
 Source/Owned query/clone、默认helper、Library、writer/reader、Checked特化与Lowered复验
 携带同一约束身份。不得借旧Equatable、boxed值adapter、名字白名单或第二executor准入。
@@ -8158,7 +8025,7 @@ NUL/深度257、逐实际OOM与exact/minus1、producer销毁/双Instance/physica
 
 唯一XrXirOutputStatus为OK=0、OOM=1、LIMIT=2、OUTPUT_ERROR=3、BAD_ARGUMENT=4、BAD_ABI=5；renderer、byte sink及group provider返回同一封闭状态。完整group准备失败不得调用sink；成功最多调用一次，按真实length保留embedded NUL、UTF8、空print换行及长字符串。IO已写出的bytes不承诺回滚。未知status归为BAD_ARGUMENT，不允许bool转换丢失资源失败。
 
-PRINT失败保留准确Call状态。WRITE_STREAM在合法已配置provider下将OK映为true、OUTPUT_ERROR映为false；缺provider仍为Call OUTPUT_ERROR，OOM/LIMIT/BAD_ARGUMENT/BAD_ABI不得映为false。取消保持既有优先级。资源失败不成为panic，不能被assertPanics消费为成功。
+PRINT失败保留准确Call状态。WRITE_STREAM在合法已配置provider下将OK映为true、OUTPUT_ERROR映为false；缺provider仍为Call OUTPUT_ERROR，OOM/LIMIT/BAD_ARGUMENT/BAD_ABI不得映为false。取消保持既有优先级。物理资源失败走致命出口。
 
 当前 Call ABI 只由 §17.6 的实现常量定义。Provider/Sink 先检查该 ABI 与 reserved=0；无 callback 只接受 canonical 全零。CallConfig/InstanceConfig 先检查现行 abi_version 和 exact struct_size，再读取其余字段。唯一 xr_xir_call_config_init(config,size) 与 xr_xir_instance_config_init(config,size) 返回 CallStatus，失败保留全部 output bytes。CallConfig 的 TimeProvider 由宿主借出，context 必须活到全部接收 Call/Instance 退休；Task 子 Call 从真实 parent 或 root 继承同一 provider。实际 SDK 的目标探针核对布局，单个 Windows 布局不能授予其它 target 资格。旧 entry 在 callback 前拒绝，退休 embedding 符号保持链接拒绝；重编旧对象不构成历史二进制证据。
 
@@ -8380,7 +8247,7 @@ RETURN遇到活跃frontier时，先用共同Value保留实际返回快照，再�
 
 每个真实compiler activation使用私有身份、稳定frame及本次有限epoch构成既有CellAuthority。loan记录在进入前按全部Cell参数数量预留，计入原live frame；现有Cell loan prepare/commit/abort/release拥有唯一借用语义。只有直接活跃父authority可以重借；所有参数完成准备且后续发布费用可支付后才统一commit。任一失败逆序abort已准备前缀；正常或失败pop逆序release，精确恢复父loan。Cell读写及同步Array/字段路径使用既有authorized Value操作，不能凭type ID、持有引用或root标志绕过权限。借用期间不把scoped Cell伪装成拥有capture。
 
-参数类型、元素形状、别名检查、frontier查找/迁移及所有可变接收先付原累计work；loan终态释放费用预付，scratch仍限原剩余frame。所有cleanup和ref调用共享原steps/depth/frame及原128M/64MiB/8MiB、17.61规定的输出上限限额。缺省declarations继续明确拒绝，入口guard不能先解引用缺省表。scoped projection遵守17.57；Error cleanup遵守17.58，panic handler/cleanup遵守17.59；外部有界接收及其他未准入族仍fail closed；内部ref/cleanup不授予P12、共享/provider或正式全安全资格。
+参数类型、元素形状、别名检查、frontier查找/迁移及所有可变接收先付原累计work；loan终态释放费用预付，scratch仍限原剩余frame。所有cleanup和ref调用共享原steps/depth/frame及原128M/64MiB/8MiB、17.61规定的输出上限限额。缺省declarations继续明确拒绝，入口guard不能先解引用缺省表。scoped projection遵守17.57；Error cleanup遵守17.58，求值故障遵守17.59；外部有界接收及其他未准入族仍fail closed；内部ref/cleanup不授予P12、共享/provider或正式全安全资格。
 
 ### 17.57 有界scoped projection与当前根的真实借用
 
@@ -8390,7 +8257,7 @@ RETURN遇到活跃frontier时，先用共同Value保留实际返回快照，再�
 
 每次投影访问预付根接收work乘以4×(根形状+1)，覆盖公共path操作的前缀、suffix及完整接收。修改还先读真实Domain live统计，预付live_bytes×根形状×32，覆盖同一无环路径可能发生的祖先COW与保留；Array叶增长另按真实容量及元素storage付费。所有乘法先检溢出，费用不可支付时在Value访问/修改前BUDGET，累计账本从不退款或重置。观察快照在修改之前释放，保留既有COW副本；可变拥有结果可在Source/Artifact/ledger调用者死亡后继续持有，最后drop不分配。
 
-临时selector、共同接收scratch和所有同时存活activation共享原frame；child分配后，参数接收和loan准备只能使用再扣除child字节的余额。Value的scratch不足可能沿既有LIMIT映射为BUDGET，显式frame检查仍返回FRAME_LIMIT；两者均保全空输出并释放已准备前缀，不能伪装为成功或放宽上限。所有step/depth/output与原128M/64MiB/8MiB及65536 frame不变。该族没有公共Value/Call/Instance/SourceContext或schema/opcode变更。Error cleanup遵守17.58，panic handler/cleanup遵守17.59；普通Source ref lambda遵守17.65；foreign/deep-variable接收、P12及完整共享/provider/安全资格仍为独立剩余责任。
+临时selector、共同接收scratch和所有同时存活activation共享原frame；child分配后，参数接收和loan准备只能使用再扣除child字节的余额。Value的scratch不足可能沿既有LIMIT映射为BUDGET，显式frame检查仍返回FRAME_LIMIT；两者均保全空输出并释放已准备前缀，不能伪装为成功或放宽上限。所有step/depth/output与原128M/64MiB/8MiB及65536 frame不变。该族没有公共Value/Call/Instance/SourceContext或schema/opcode变更。Error cleanup遵守17.58，求值故障遵守17.59；普通Source ref lambda遵守17.65；foreign/deep-variable接收、P12及完整共享/provider/安全资格仍为独立剩余责任。
 
 ### 17.58 内部Error、显式错误continuation与有界cleanup
 
@@ -8402,19 +8269,13 @@ RETURN遇到活跃frontier时，先用共同Value保留实际返回快照，再�
 
 cleanup内部可有完整处理的try/catch与调用，但其定义仍须满足真实Source/Checker的不逃逸throw和不挂起规则；不能把NO_THROW或root标志当确定性证明。预算/OOM等编译作业失败从不进入语言catch，仍保全空输出并在不分配、不退款的终态路径释放全部frame、pending error、返回快照、lease与loan。未捕获语言错误在适用cleanup完成后返回compiler-only UNCAUGHT_ERROR，Source在原comptime站点报告编译错误；无限cleanup仍受原step/work/frame/depth上限而不能抢先发布未捕获错误。
 
-所有metadata、接收、retention、continuation与清理迁移费用计原累计128M work/64MiB allocated/8MiB live；steps65536、depth128、frame65536、17.61规定的输出上限不变，错误槽和同时存活child/receiving scratch计原frame。Error不授予外部输入快照、Error常量导出或宿主执行。panic handler/cleanup遵守17.59；普通Source ref lambda遵守17.65；外部私有物化/Unit前置、有界foreign/deep-variable接收、P12及完整共享/provider/正式安全资格仍为独立责任。本族不改变公共Value/Call/Instance/SourceContext布局、schema或opcode。
+所有metadata、接收、retention、continuation与清理迁移费用计原累计128M work/64MiB allocated/8MiB live；steps65536、depth128、frame65536、17.61规定的输出上限不变，错误槽和同时存活child/receiving scratch计原frame。Error不授予外部输入快照、Error常量导出或宿主执行。求值故障遵守17.59；普通Source ref lambda遵守17.65；外部私有物化/Unit前置、有界foreign/deep-variable接收、P12及完整共享/provider/正式安全资格仍为独立责任。本族不改变公共Value/Call/Instance/SourceContext布局、schema或opcode。
 
-### 17.59 有界panic handler、真实PanicInfo与cleanup传播
+### 17.59 编译期求值中的故障
 
-完整准入的Lowered闭包可含panic保护块、PANIC_CATCH/CODE/MESSAGE、ASSERT_CONDITION与MATCH_FAIL；所有handler、cleanup及Function目标仍须每次完整检查，未执行分支不能藏I/O或挂起。除零/余数零、数值范围、null解包、Array/投影路径越界、断言和不完整match沿既有共同numeric/Value语义产生panic。只有语言故障进入panic通道；原ledger耗尽、OOM、step/depth/frame/output上限、非法artifact或权限拒绝绝不成为可捕获panic，assertPanics也不能把这些失败当成功。
+编译器对完整的可达函数、清理体和分支执行准入检查，包括未执行的分支。求值中的除零、越界、空解包、断言失败、匹配失败和 `try!` 失败立即停止本次求值。求值器将首个故障转换为 `comptime` 表达式处的编译诊断。故障不触发用户 `defer`，也不调用结束进程的运行时入口。正常返回和业务错误仍按清理前沿执行清理。
 
-每个compiler activation独立拥有pending panic payload，并把该carrier计入原frame；pending返回值、Error和panic使用各自真实拥有状态。bounds原语返回的code/index/length在该次失败时立即保存，不重复求值索引、不重查cleanup变更后的长度。断言保留原已求值String快照与精确字节/长度，包括嵌入NUL；cleanup之后的Cell写入不能追溯更改message。PanicInfo使用共同不可变Value工厂，CODE/MESSAGE使用公开getter与唯一规范消息格式化器，不读取私有对象头，不创建第二种Value或宿主异常对象。固定metadata/work与格式化scratch先付原ledger/frame；内部PanicInfo形状按固定32 work单元计入复合接收上界，不能将其用作外部权限证明。
-
-同frame故障按实际故障指令所在block选择panic handler，先沿frontier执行跨越的LIFO cleanup，再进入专属PANIC_CATCH marker；handler不伪造普通CFG predecessor。跨frame先完成child cleanup、释放真实loan、恢复直接父authority和剩余frame，再根据原真实callsite的保护块传播。INVOKE的Error边不能消费panic，panic handler也不捕获enum Error；普通成功、Error及panic仍是独立continuation。嵌套handler及handler再次panic使用各自当前位置的保护关系，不能错误复用上一次landing。
-
-cleanup可在内部完整捕获panic，包括外层已持有返回/Error/panic时；每帧payload防止内层捕获覆盖外层正在展开的消息。panic逃逸cleanup时，CTFE在无分配终态释放本作业全部拥有值和loan，返回compiler-only CLEANUP_PANIC并在原comptime站点报告编译错误，绝不调用运行期fatal/进程终止接口，也不能交给外层语言handler消费。此编译边界不修改运行期cleanup逃逸panic的既有fatal规则。未捕获普通panic完成适用cleanup后返回相应编译失败；无限cleanup先受原step/work上限，不能提前发布未捕获panic。
-
-真实PanicInfo可在已准入族内作内部参数/返回、Cell、PHI、Tuple、Nullable、Array、struct/enum和Function捕获，仍使用共同拥有/接收规则；它不是Sendable，不能由CTFE外部真实PanicInfo参数或含PanicInfo常量导出获得权限。普通Source独立recipe只接已准入可导出结果，不重放PanicInfo。原128M work/64MiB allocated/8MiB live、steps65536、depth128、frame65536及17.61规定的输出上限保持；失败输出为空，费用不退款/重置，最后拥有值释放不分配。外部私有物化/Unit前置、普通Source ref lambda遵守17.65；有界foreign/deep-variable接收、P12与完整共享/provider/正式安全资格仍独立。本族只追加compiler-only失败状态与私有执行状态，不改公共Value/Call/Instance/SourceContext布局、schema或opcode。
+编译器在所有失败路径上释放本次作业持有的帧、值、借用和计费，不发布部分常量或快照。不能在进程内安全求值的原生操作必须在求值前拒绝。
 
 ### 17.60 私有临时Class身份与有界实际字段图
 
@@ -8436,13 +8297,13 @@ compiler-private输出政策版本为2，XR_XIR_CTFE_MAX_OUTPUT_BYTES固定为83
 
 原同一compiler ledger的128000000 work、64MiB累计分配、8MiB live、65536 steps/frame及128 depth不变；更大的逻辑上限不能增加、克隆、重置或退款任何费用。输出遍历、接收、独立Source普通recipe、完整Checker/query和所有失败前缀继续计原owner，临时栈及共同scratch继续计剩余frame。结果可能在达到逻辑硬帽前先耗尽work/heap/frame，保留对应原资源拒绝；不能把这种拒绝改成成功或推定OUTPUT_LIMIT。资源失败不进入语言catch，失败后同owner重试仍受累计消耗约束。
 
-结果保留真实TypeArena、Domain与嵌套拥有字段；完整向量在Source/Artifact/ledger调用者死亡后有效，最后drop无分配并归零live。Source从同一不可变图独立重建完整Array/Tuple/String等普通配方，保留真实容量、类型与字节长度；没有CTFE指针写入Checker。版本2不授予Class/Function/Error/PanicInfo身份导出、foreign跨arena接收、私有构造权限或新副作用。完整闭包、target/profile/Checked摘要与已有准入表继续复验，不修改Value/Call/Instance ABI、schema或opcode。
+结果保留真实TypeArena、Domain与嵌套拥有字段；完整向量在Source/Artifact/ledger调用者死亡后有效，最后drop无分配并归零live。Source从同一不可变图独立重建完整Array/Tuple/String等普通配方，保留真实容量、类型与字节长度；没有CTFE指针写入Checker。版本2不授予Class/Function/Error身份导出、foreign跨arena接收、私有构造权限或新副作用。完整闭包、target/profile/Checked摘要与已有准入表继续复验，不修改Value/Call/Instance ABI、schema或opcode。
 
 政策版本2及硬帽属于compiler产物/未来持久CTFE缓存身份，不能只用公开签名或Checked函数摘要。任何持久结果键还必须包含完整私有依赖/准入/编译器与XIR身份、目标profile、授权、全部请求限制和原预算策略；较大预算成功不能变成较小预算的免费命中，失效失败不能由旧政策复用。当前evaluator与Source路径没有持久结果缓存；每次请求均完整验证、执行和计费，内部类型费用缓存只在单次执行内存活。该政策身份不宣称已实现缓存系统。局部Windows验证不等于完整P11、完整provider/sanitizer资格或生产发布。
 
 ### 17.62 纯数据Class根上的动态借用接收费用
 
-在17.60的真实Class根、唯一Cell投影和原帧authority上，scoped ref可借用已准入的动态纯数据leaf，包括Array<静态Tuple/Nullable/enum>及含这些Array的Nullable/enum整体替换。整个Class根的每个字段须通过外部纯数据类型族检查或17.63的实际无活动子权限检查；Class/Function/Cell/Error/PanicInfo字段或尚无有界接收的深动态Array/struct不能借此获准。COW数据副本不会在窄loan外修改该根的变量接收span；其他Class身份仍是独立权限边界。
+在17.60的真实Class根、唯一Cell投影和原帧authority上，scoped ref可借用已准入的动态纯数据leaf，包括Array<静态Tuple/Nullable/enum>及含这些Array的Nullable/enum整体替换。整个Class根的每个字段须通过外部纯数据类型族检查或17.63的实际无活动子权限检查；Class/Function/Cell/Error字段或尚无有界接收的深动态Array/struct不能借此获准。COW数据副本不会在窄loan外修改该根的变量接收span；其他Class身份仍是独立权限边界。
 
 借用记录只保存根类型形状和保守接收费用上界，不保存根Value、内部地址或新的访问证明。初借在实际完整根上计费；重借用继承真实直接父loan的上界与变量标记。在投影CELL_WRITE/路径写入/Array push调用共同Value修改前，先按原ledger接收完整输入，并观察该次输入接收实际支付的work。静态复合Array单元素新增接收至多shape*32，其自身接收已付shape*16；整体替换已付完整新变量子树，外层固定metadata由原根形状覆盖。因此输入接收work的四倍是保守增量；原始标量Array的接收没有随长度增长的逐元素span。乘加溢出拒绝BUDGET。
 
@@ -8454,7 +8315,7 @@ compiler-private输出政策版本为2，XR_XIR_CTFE_MAX_OUTPUT_BYTES固定为83
 
 ### 17.63 无活动子权限的Class字段借用
 
-Class字段的声明类型含身份并不代表当前值存在子身份。初始投影在外部纯数据类型检查明确返回NOT_SUPPORTED时，先以真实Class getter付费读取当前字段，再复用唯一接收图遍历观察Tuple、Nullable和enum的实际活动字段。None或空variant可以证明该分支没有活动子权限；嵌套包装继续逐实际子值检查。静态纯数据子树仍走原完整接收；动态纯数据子树保留原接收与复制费用。活动Class、Cell、Function、Error、PanicInfo及尚无有界接收的struct不能借此获准；Array另按17.64观察实际空分支。OOM、预算与其他失败立即传播，不能当作类型不支持后继续观察。
+Class字段的声明类型含身份并不代表当前值存在子身份。初始投影在外部纯数据类型检查明确返回NOT_SUPPORTED时，先以真实Class getter付费读取当前字段，再复用唯一接收图遍历观察Tuple、Nullable和enum的实际活动字段。None或空variant可以证明该分支没有活动子权限；嵌套包装继续逐实际子值检查。静态纯数据子树仍走原完整接收；动态纯数据子树保留原接收与复制费用。活动Class、Cell、Function、Error及尚无有界接收的struct不能借此获准；Array另按17.64观察实际空分支。OOM、预算与其他失败立即传播，不能当作类型不支持后继续观察。
 
 借用leaf本身必须为可导出的纯数据类型，防止通过该loan把原空分支改成含身份。真实整根loan阻止别名在窄借用期间重绑兄弟字段；实际无子权限证明不创建访问权限、Value哨兵或第二loan协议。重借用、cleanup、动态leaf增长和父上界传播继续使用17.56–17.62的唯一实现。遍历栈与委托接收的同时scratch计入原frame额度，全部分配和访问付同一原有限owner；其他预算不变。
 
@@ -8466,7 +8327,7 @@ Class字段的声明类型含身份并不代表当前值存在子身份。初始
 
 Array创建/重复填充以及SET/PUSH/整体写入先接收真实输入图再调用共同Value工厂或authorized写入。写入canonical Cell时沿原Cell回边检查拒绝Function或包装值捕获目标；Class根路径沿原目标Class检查拒绝回边。无环共享允许，Array副本保持COW，元素Class保持身份别名，拥有String返回在后续cleanup替换元素后仍是原快照。失败不发布部分结果、保留原值，费用不退款；完整FI须逐实际物理点失败并在同一有限job owner重试。
 
-Class根数据loan的实际无子权限证明也可观察Array包装：空Array或实际无活动身份的子分支可通过，活动Class/Function/Cell/Error/PanicInfo仍拒绝。leaf本身仍必须外部可导出的纯数据类型，真实整根loan防止窄借用期间兄弟重绑；此扩展不允许借用身份leaf或跨第二Class路径。外部含Class/Function/Error/PanicInfo的Array参数与常量导出继续拒绝。
+Class根数据loan的实际无子权限证明也可观察Array包装：空Array或实际无活动身份的子分支可通过，活动Class/Function/Cell/Error仍拒绝。leaf本身仍必须外部可导出的纯数据类型，真实整根loan防止窄借用期间兄弟重绑；此扩展不允许借用身份leaf或跨第二Class路径。外部含Class/Function/Error的Array参数与常量导出继续拒绝。
 
 数据Cell根上的严格后代投影仍要求根类型通过外部纯数据准入。Array内部可执行含身份元素，并不能证明窄loan期间子身份不会经其他别名增长；因此此类根的缓存接收上界未闭合，初始loan准备在取得完整根快照之前拒绝。直接canonical Array Cell的整根ref不依赖该后代投影缓存，仍可执行；完整身份根投影的预算和权限是独立未完成项。
 
@@ -8514,7 +8375,7 @@ Source 先完成普通函数库存，再迭代生成尾部物化函数，避免�
 
 普通Array、Tuple及Nullable描述符只能引用池内前序构造类型；只有另经完整普通验证的nominal字段可闭合递归图。Array/Nullable的原始前向自环不能伪装成合法递归nominal。
 
-CTFE的关闭数据族可包含经Array等真实有限storage handle形成的递归类型描述，例如Node含Array<Node>；这不授权循环对象图。原账本拥有的迭代DFS在灰色回边逐帧收费，拒绝没有有限存储的inline循环及没有终端准入查询的纯Array闭环。遇到允许的类型回边后仍检查每个其余字段；Class、Function、Cell、Error和PanicInfo不能因回边而成为外部常量字段。类型shape仅描述浅层费用并标记动态子图，不能充当递归深度或完整实际值费用的上界。私有materializer类型接收采用同一有限存储边界；materializer实际调用图仍须无环。
+CTFE的关闭数据族可包含经Array等真实有限storage handle形成的递归类型描述，例如Node含Array<Node>；这不授权循环对象图。原账本拥有的迭代DFS在灰色回边逐帧收费，拒绝没有有限存储的inline循环及没有终端准入查询的纯Array闭环。遇到允许的类型回边后仍检查每个其余字段；Class、Function、Cell、Error不能因回边而成为外部常量字段。类型shape仅描述浅层费用并标记动态子图，不能充当递归深度或完整实际值费用的上界。私有materializer类型接收采用同一有限存储边界；materializer实际调用图仍须无环。
 
 Array含拥有结构、结构含动态Array及有限递归数据均按实际活动值逐节点接收。Source只在同步观察中借用Value的真实Domain：调用者保持Value存活，预付完整浅层header校验，接口先收64 work，再检查精确TypeArena及原compiler ledger。失败保全空输出，成功不增加引用、不授予构造、字段、调用或loan权限，不得drop或保存该借用Domain。Array长度/容量和选定元素、struct选定字段使用原arena/Domain的既有观察操作；每个变量子节点另付原拥有者费用，不建立替代Domain后对整个外部子图作无界getter。独立普通Source重放、完整Checked重读、特化复验和Lowered保持。
 
@@ -8540,7 +8401,7 @@ Array含拥有结构、结构含动态Array及有限递归数据均按实际活�
 
 ### 17.70 外部关闭数据实参的独立有界接收
 
-leaf/calls CTFE入口可以接收已经拥有真实Value和不可变TypeArena的关闭纯数据实参：标量、String、Tuple、Nullable、Array及struct/enum。顶层Unit仍不是实参。整个声明类型族必须获准，不能凭当前不活动的分支夹带Class、Function、Cell、Error、PanicInfo、Task、Atomic或其他身份/资源。所有可达函数、target、Checked身份和权限仍完整复验。本节取代前述各节对全部外部复合实参统一拒绝的临时限制，不扩张未获准值族。
+leaf/calls CTFE入口可以接收已经拥有真实Value和不可变TypeArena的关闭纯数据实参：标量、String、Tuple、Nullable、Array及struct/enum。顶层Unit仍不是实参。整个声明类型族必须获准，不能凭当前不活动的分支夹带Class、Function、Cell、Error、Task、Atomic或其他身份/资源。所有可达函数、target、Checked身份和权限仍完整复验。本节取代前述各节对全部外部复合实参统一拒绝的临时限制，不扩张未获准值族。
 
 接收者先按原compiler ledger支付64 work，只观察源carrier的真实固定header并同步借用它实际保活的TypeArena；这一步不扫描尚未付费的字段。随后完整检查关闭数据类型。不同池的本地type ID或nominal ordinal没有共同含义：接收按真实限定module/name、种类、泛型实参、所有字段的名称/权限标志/关闭类型、enum分支名称与范围、native身份及源码指纹逐项核对。暂存类型对的有界工作表在本次作业原ledger分配、查询和释放；递归类型引用不跳过剩余声明字段，也不把类型相等当构造或执行授权。普通特化匹配器要求共享nominal声明身份，不能把该前提移用于任意foreign池。
 
@@ -8877,7 +8738,8 @@ Tuple字面量各字段保有原语法、原owner与表达式计划；嵌套展�
 | `E0333` | `XR_ERR_ANALYZE_ERASED_THROWS` | freestanding 或 `@strict(alloc)` 中使用擦除错误类型，包括裸 `throws` 与 `throws(Error)` |
 | `E0334` | `XR_ERR_ANALYZE_CATCH_TYPE_NAME` | catch 头部单个大写开头标识符，提示使用 `catch (e: T)` |
 | `E0335` | `XR_ERR_ANALYZE_IMPORTED_TOP_LEVEL` | 被导入模块包含独立的表达式语句或控制流语句；移到入口文件，模块只保留声明及状态初始化 |
-| `E0336` | `XR_ERR_ANALYZE_REDUNDANT_TRY` | 表达式标记或含普通 catch 的 try 块没有业务错误来源（直接 throw、可抛调用、await、scope）；panic-only 块豁免，内部表达式仍检查。移除多余标记但保留表达式；普通 handler 逻辑须单独检查 |
+| `E0336` | `XR_ERR_ANALYZE_REDUNDANT_TRY` | `try?`、`try!` 或 `try` 语句没有业务错误来源（直接 throw、可抛调用、await、scope） |
+| `E0337` | `XR_ERR_ANALYZE_CATCH_PANIC` | panic 不可捕获。请删除 `catch panic`，可恢复的失败应声明为业务错误 |
 
 #### Analyzer
 
@@ -8992,6 +8854,7 @@ Tuple字面量各字段保有原语法、原owner与表达式计划；嵌套展�
 | `E0502` | `XR_ERR_MOD_LOAD_FAILED` | 模块加载失败 |
 | `E0503` | `XR_ERR_MOD_NO_EXPORT` | 名称未导出 |
 | `E0504` | `XR_ERR_MOD_CIRCULAR` | 循环模块依赖 |
+| `E0505` | `XR_ERR_MOD_UNINITIALIZED` | 运行时 panic：较早的初始化表达式经调用读到本模块尚未初始化的值（§11.6）；消息为 `module value read before its initializer ran` |
 | `E0601` | `XR_ERR_IO_FILE_NOT_FOUND` | 文件不存在 |
 | `E0602` | `XR_ERR_IO_READ_FAILED` | 读取失败 |
 | `E0603` | `XR_ERR_IO_WRITE_FAILED` | 写入失败 |
@@ -9019,7 +8882,7 @@ Tuple字面量各字段保有原语法、原owner与表达式计划；嵌套展�
 | `E0901` | `XR_ERR_NOT_IMPLEMENTED` | 尚未实现 |
 | `E0999` | `XR_ERR_UNKNOWN` | 未知错误 |
 
-运行时 panic 通道使用 prelude `PanicInfo`；用户级 `throw <enum>` 走值返回错误通道。二者的语义见 §8 与 §16，不应仅凭错误码区段推断传播机制。
+运行时 panic 在故障点结束进程。`throw <enum>` 按签名传播业务错误。传播规则见 §8 与 §16。
 
 ---
 
@@ -9261,7 +9124,6 @@ ContinueStmt ::= 'continue' Identifier?
 ThrowStmt ::= 'throw' Expression
 TryStmt   ::= 'try' Block CatchClause+
 CatchClause ::= 'catch' '(' CatchHeader ')' Block
-             |  'catch' 'panic' ('(' Identifier (':' Type)? ')')? Block
 CatchHeader ::= Identifier (':' Type)?
              |  EnumPattern (',' EnumPattern)*
 DeferStmt ::= 'defer' Block
@@ -9353,7 +9215,7 @@ ImportMembers ::= '{' ImportMember (',' ImportMember)* ','? '}'
 ImportMember  ::= Identifier ('as' Identifier)?
 ImportModule  ::= StringLiteral | Identifier ('/' Identifier)?
 AttrList ::= PublicAttribute*
-PublicAttribute ::= '@test' ('(' ('skip' | 'timeout' ':' IntegerLiteral) ')')?
+PublicAttribute ::= '@test' ('(' ('skip' | 'timeout' ':' IntegerLiteral | 'panics' ':' StringLiteral) ')')?
                   | '@before_each' | '@after_each' | '@before_all' | '@after_all'
                   | '@deprecated' '(' StringLiteral ')'
                   | '@derive' '(' Identifier (',' Identifier)* ')'
@@ -9550,7 +9412,7 @@ xray 在开发过程中借鉴了现有语言的许多优秀设计，但还是有
 |--|--|--|
 | 可空 `?` | 有 | 有 |
 | `!` 解包 | 有 | 有 |
-| 错误处理 | `try?` 折叠为 nil；`try!` abort | `throw` / `catch` 值返回通道；`T?` + `??` |
+| 错误处理 | `try?` 折叠为 nil，`try!` 失败终止程序 | 业务错误按签名传播，`try?` 返回 null，`try!` 失败触发致命 panic |
 | struct vs class | 值/引用 | 值/引用 |
 | 协议 | 有强 | `interface` 较弱 |
 | 并发 | actor + async/await | 协程 + Channel + `go`/`await`/`scope` |

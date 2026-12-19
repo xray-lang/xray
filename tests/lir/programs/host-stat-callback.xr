@@ -1,0 +1,21 @@
+import io
+import path
+
+nosuspend fn read() -> i64 {
+    defer { print(14) }
+    return io.fileSize(path.from("file.txt"))
+}
+
+nosuspend fn invoke(callback: nosuspend fn() -> i64) -> i64 {
+    defer { print(15) }
+    return callback()
+}
+
+nosuspend fn caller() -> i64 {
+    defer { print(16) }
+    return invoke(read)
+}
+
+print(11)
+print(caller())
+print(22)

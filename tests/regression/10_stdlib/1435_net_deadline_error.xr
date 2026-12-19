@@ -41,12 +41,12 @@ fn test_accept_deadline_timeout() {
     if (maybeLst == null) { return }
     const lst = maybeLst!
     var deadline = time.monotonic() + 20
-    assert(net.setAcceptDeadline(lst, deadline))
+    expect(net.setAcceptDeadline(lst, deadline))
 
     var conn = net.accept(lst)
-    assert(conn == null)
-    assertEqual(net.lastError(lst), NetError.Timeout)
-    assertEqual(net.lastErrno(lst), 0)
+    expect(conn == null)
+    expectEqual(net.lastError(lst), NetError.Timeout)
+    expectEqual(net.lastErrno(lst), 0)
 
     net.close(lst)
 }
@@ -61,8 +61,8 @@ fn test_accept_closed_reports_closed() {
     net.close(lst)
 
     var conn = net.accept(lst)
-    assert(conn == null)
-    assertEqual(net.lastError(lst), NetError.Closed)
+    expect(conn == null)
+    expectEqual(net.lastError(lst), NetError.Closed)
 }
 
 @test
@@ -74,15 +74,15 @@ fn test_read_deadline_timeout() {
     go acceptSlowWrite(lst)
 
     var c = net.dial("127.0.0.1", port)
-    assert(!net.isTLS(c))
-    assert(net.setReadDeadline(c, time.monotonic() + 20))
+    expect(!net.isTLS(c))
+    expect(net.setReadDeadline(c, time.monotonic() + 20))
 
     // readBytes returns null for both EOF and error; a deadline elapse is
     // the error case, so lastError must say Timeout.
     var data = net.readBytes(c)
-    assert(data == null)
-    assertEqual(net.lastError(c), NetError.Timeout)
-    assertEqual(net.lastErrno(c), 0)
+    expect(data == null)
+    expectEqual(net.lastError(c), NetError.Timeout)
+    expectEqual(net.lastErrno(c), 0)
 
     net.close(c)
     net.close(lst)
@@ -99,8 +99,8 @@ fn test_closed_handle_error() {
     var c = net.dial("127.0.0.1", port)
     net.close(c)
 
-    assertEqual(net.writeBytes(c, Array<u8>([120])), -1)
-    assertEqual(net.lastError(c), NetError.Closed)
+    expectEqual(net.writeBytes(c, Array<u8>([120])), -1)
+    expectEqual(net.lastError(c), NetError.Closed)
 
     net.close(lst)
 }

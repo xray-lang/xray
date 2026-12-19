@@ -10,7 +10,13 @@
 #define XXIR_EFFECTS_H
 #include "xxir.h"
 typedef enum XrXirEffect { XR_XIR_EFFECT_NONE, XR_XIR_EFFECT_UNKNOWN, XR_XIR_EFFECT_MAY } XrXirEffect;
-typedef struct XrXirFunctionEffects { XrXirEffect suspend, throws; } XrXirFunctionEffects;
+typedef struct XrXirFunctionEffects {
+    XrXirEffect suspend, throws;
+    /* Every suspension term depends on an actual parameter or its contents. */
+    bool suspend_conditional;
+    /* Host revocation or Task.checkCancelled() can cancel without suspending. */
+    bool sync_cancel;
+} XrXirFunctionEffects;
 
 typedef enum XrXirEffectCause {
     XR_XIR_EFFECT_CAUSE_NONE, XR_XIR_EFFECT_CAUSE_SUSPEND,

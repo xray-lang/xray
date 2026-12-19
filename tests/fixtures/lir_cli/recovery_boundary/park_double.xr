@@ -1,0 +1,14 @@
+fn child(n: i64) -> i64 {
+    Task.yieldNow()
+    return n
+}
+
+fn work(n: i64) {
+    defer {
+        const t = go child(n)
+        print(10 / (await t))
+    }
+    print(10 / n)
+}
+
+work(0)

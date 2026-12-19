@@ -13,28 +13,28 @@ fn isTemporary(s: i64) -> bool { return s == 302 || s == 303 || s == 307 }
 
 @test
 fn test_redirect_codes() {
-    assert(isRedirect(301))
-    assert(isRedirect(302))
-    assert(isRedirect(307))
-    assert(isRedirect(308))
-    assert(!isRedirect(200))
-    assert(!isRedirect(404))
+    expect(isRedirect(301))
+    expect(isRedirect(302))
+    expect(isRedirect(307))
+    expect(isRedirect(308))
+    expect(!isRedirect(200))
+    expect(!isRedirect(404))
 }
 
 @test
 fn test_permanent_vs_temporary() {
-    assert(isPermanent(301))
-    assert(isPermanent(308))
-    assert(!isPermanent(302))
-    assert(isTemporary(302))
-    assert(isTemporary(307))
-    assert(!isTemporary(301))
+    expect(isPermanent(301))
+    expect(isPermanent(308))
+    expect(!isPermanent(302))
+    expect(isTemporary(302))
+    expect(isTemporary(307))
+    expect(!isTemporary(301))
 }
 
 @test
 fn test_location_header() {
     var resp = _RedirectResponse{ status: 302, headers: {"Location": "https://example.com/new"} }
-    assertEqual(resp.headers.get("Location"), "https://example.com/new")
+    expectEqual(resp.headers.get("Location"), "https://example.com/new")
 }
 
 @test
@@ -43,8 +43,8 @@ fn test_resolve_redirect() {
         if (loc.indexOf("http://") == 0 || loc.indexOf("https://") == 0) { return loc }
         return base + loc
     }
-    assertEqual(resolve("http://example.com", "/new"), "http://example.com/new")
-    assertEqual(resolve("http://example.com", "https://other.com"), "https://other.com")
+    expectEqual(resolve("http://example.com", "/new"), "http://example.com/new")
+    expectEqual(resolve("http://example.com", "https://other.com"), "https://other.com")
 }
 
 print("All http redirect tests passed")

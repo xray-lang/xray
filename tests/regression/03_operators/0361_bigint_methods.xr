@@ -7,13 +7,13 @@
 @test
 fn test_toString_large() {
     var a = 12345678901234567890n
-    assertEqual(a.toString(), "12345678901234567890")
+    expectEqual(a.toString(), "12345678901234567890")
 }
 
 @test
 fn test_toString_negative() {
     var a = -123n
-    assertEqual(a.toString(), "-123")
+    expectEqual(a.toString(), "-123")
 }
 
 // ===== abs() =====
@@ -21,19 +21,19 @@ fn test_toString_negative() {
 @test
 fn test_abs_negative() {
     var a = -999n
-    assertEqual(a.abs().toString(), "999")
+    expectEqual(a.abs().toString(), "999")
 }
 
 @test
 fn test_abs_positive() {
     var a = 123n
-    assertEqual(a.abs().toString(), "123")
+    expectEqual(a.abs().toString(), "123")
 }
 
 @test
 fn test_abs_zero() {
     var a = 0n
-    assertEqual(a.abs().toString(), "0")
+    expectEqual(a.abs().toString(), "0")
 }
 
 // ===== sign() =====
@@ -41,19 +41,19 @@ fn test_abs_zero() {
 @test
 fn test_sign_positive() {
     var a = 100n
-    assertEqual(a.sign(), 1)
+    expectEqual(a.sign(), 1)
 }
 
 @test
 fn test_sign_negative() {
     var a = -50n
-    assertEqual(a.sign(), -1)
+    expectEqual(a.sign(), -1)
 }
 
 @test
 fn test_sign_zero() {
     var a = 0n
-    assertEqual(a.sign(), 0)
+    expectEqual(a.sign(), 0)
 }
 
 // ===== isZero() =====
@@ -61,13 +61,13 @@ fn test_sign_zero() {
 @test
 fn test_isZero_true() {
     var a = 0n
-    assertEqual(a.isZero(), true)
+    expectEqual(a.isZero(), true)
 }
 
 @test
 fn test_isZero_false() {
     var a = 100n
-    assertEqual(a.isZero(), false)
+    expectEqual(a.isZero(), false)
 }
 
 // ===== isNegative() =====
@@ -75,19 +75,19 @@ fn test_isZero_false() {
 @test
 fn test_isNegative_true() {
     var a = -50n
-    assertEqual(a.isNegative(), true)
+    expectEqual(a.isNegative(), true)
 }
 
 @test
 fn test_isNegative_false() {
     var a = 100n
-    assertEqual(a.isNegative(), false)
+    expectEqual(a.isNegative(), false)
 }
 
 @test
 fn test_isNegative_zero() {
     var a = 0n
-    assertEqual(a.isNegative(), false)
+    expectEqual(a.isNegative(), false)
 }
 
 // ===== isPositive() =====
@@ -95,19 +95,19 @@ fn test_isNegative_zero() {
 @test
 fn test_isPositive_true() {
     var a = 100n
-    assertEqual(a.isPositive(), true)
+    expectEqual(a.isPositive(), true)
 }
 
 @test
 fn test_isPositive_false() {
     var a = -50n
-    assertEqual(a.isPositive(), false)
+    expectEqual(a.isPositive(), false)
 }
 
 @test
 fn test_isPositive_zero() {
     var a = 0n
-    assertEqual(a.isPositive(), false)
+    expectEqual(a.isPositive(), false)
 }
 
 // ===== toI64() =====
@@ -115,11 +115,11 @@ fn test_isPositive_zero() {
 @test
 fn test_toI64_int64_min() {
     var a = -9223372036854775808n
-    assertEqual(a.toI64(), -9223372036854775808)
+    expectEqual(a.toI64(), -9223372036854775808)
 }
 
 @test
 fn test_toI64_below_int64_min_overflows() {
     var a = -9223372036854775809n
-    assertEqual(a.toI64(), null)
+    expectEqual(a.toI64(), null)
 }

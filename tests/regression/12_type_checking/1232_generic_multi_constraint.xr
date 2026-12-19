@@ -34,7 +34,7 @@ fn test_single_constraint_int() {
     fn first<T: Comparable>(a: T, b: T) -> T {
         return a
     }
-    assertEqual(first(1, 2), 1)
+    expectEqual(first(1, 2), 1)
 }
 
 @test
@@ -42,7 +42,7 @@ fn test_single_constraint_string() {
     fn first<T: Comparable>(a: T, b: T) -> T {
         return a
     }
-    assertEqual(first("alpha", "beta"), "alpha")
+    expectEqual(first("alpha", "beta"), "alpha")
 }
 
 // ===== Two constraints =====
@@ -51,7 +51,7 @@ fn test_two_constraints_int() {
     fn passThrough<T: Comparable & Hashable>(x: T) -> T {
         return x
     }
-    assertEqual(passThrough(42), 42)
+    expectEqual(passThrough(42), 42)
 }
 
 @test
@@ -59,7 +59,7 @@ fn test_two_constraints_string() {
     fn passThrough<T: Comparable & Hashable>(x: T) -> T {
         return x
     }
-    assertEqual(passThrough("hello"), "hello")
+    expectEqual(passThrough("hello"), "hello")
 }
 
 @test
@@ -68,7 +68,7 @@ fn test_two_constraints_float() {
         return x
     }
     var f = passThrough(3.14)
-    assert(f > 3.0 && f < 4.0)
+    expect(f > 3.0 && f < 4.0)
 }
 
 // ===== Three constraints =====
@@ -77,8 +77,8 @@ fn test_three_constraints() {
     fn passThrough<T: Comparable & Hashable & Stringable>(x: T) -> T {
         return x
     }
-    assertEqual(passThrough(7), 7)
-    assertEqual(passThrough("ok"), "ok")
+    expectEqual(passThrough(7), 7)
+    expectEqual(passThrough("ok"), "ok")
 }
 
 // ===== Mixed constraints across multiple type parameters =====
@@ -87,8 +87,8 @@ fn test_mixed_param_constraints() {
     fn pickValue<K: Hashable, V>(k: K, v: V) -> V {
         return v
     }
-    assertEqual(pickValue(1, "one"), "one")
-    assertEqual(pickValue("key", 42), 42)
+    expectEqual(pickValue(1, "one"), "one")
+    expectEqual(pickValue("key", 42), 42)
 }
 
 // ===== No constraint still works =====
@@ -100,7 +100,7 @@ fn test_unconstrained_after_constrained() {
     fn ord<T: Comparable>(x: T) -> T {
         return x
     }
-    assertEqual(id(ord(5)), 5)
+    expectEqual(id(ord(5)), 5)
 }
 
 // ===== Explicit type arguments =====
@@ -109,8 +109,8 @@ fn test_explicit_type_args_multi_constraint() {
     fn passThrough<T: Comparable & Hashable>(x: T) -> T {
         return x
     }
-    assertEqual(passThrough<i64>(11), 11)
-    assertEqual(passThrough<string>("xy"), "xy")
+    expectEqual(passThrough<i64>(11), 11)
+    expectEqual(passThrough<string>("xy"), "xy")
 }
 
 // ===== User class with explicit `implements` satisfies builtin interface =====
@@ -134,7 +134,7 @@ fn test_user_class_implements_comparable() {
     var p = CmpPoint(7)
     var q = CmpPoint(3)
     var r = first<CmpPoint>(p, q)
-    assertEqual(r.x, 7)
+    expectEqual(r.x, 7)
 }
 
 @test
@@ -145,7 +145,7 @@ fn test_user_class_implements_comparable_implicit() {
     var p = CmpPoint(11)
     var q = CmpPoint(2)
     var r = first(p, q)
-    assertEqual(r.x, 11)
+    expectEqual(r.x, 11)
 }
 
 print("All multi-constraint generic tests passed!")

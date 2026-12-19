@@ -15,7 +15,7 @@ fn read(text: string) throws(JSON.ParseError) -> Entry {
 fn expectError(text: string, expected: JSON.ParseError, label: string) {
     var caught = false
     try { read(text) } catch (error: JSON.ParseError) {
-        assertEqual(error, expected)
+        assert(error == expected)
         print(label)
         caught = true
     }

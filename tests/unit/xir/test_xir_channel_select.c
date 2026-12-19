@@ -4,6 +4,7 @@
  * Licensed under the MIT License
  */
 #include "base/xresource_limits.h"
+#include "../../native_runtime/slot_support.h"
 #include "xir/xxir_channel_select_arm.h"
 #include "xir/xxir_generic.h"
 #include "xir_channel_select_fixture.h"
@@ -46,7 +47,7 @@ static void mixed_select(Fixture *f, uint32_t pick) {
     XrtManagedHeader *text = NULL;
     OK(xrt_managed_root_new(f->billing, &root));
     OK(xrt_managed_frame_enter(root, 1, &frame));
-    OK(xrt_string_backing_create(frame, 0, &f->strings, "nine", 4, 0));
+    OK(SLOT_INTO(frame, 0, xrt_string_backing_create(&f->strings, "nine", 4, 0, &slot_out)));
     OK(xrt_managed_slot_borrow(frame, 0, &text));
     XrtManagedHeader *identity = text;
     int64_t integer = 7;
@@ -79,12 +80,10 @@ static void mixed_select(Fixture *f, uint32_t pick) {
     CHECK(winner.choice == XRT_CHANNEL_SELECTED && winner.arm == pick && winner.result == XRT_CHANNEL_VALUE);
     integer = 0; text = NULL;
     if (pick) {
-        CHECK(xrt_channel_select_take(selection, f->integer, &integer) == XRT_MANAGED_ARGUMENT);
         OK(xrt_channel_select_take(selection, f->string, &text));
         OK(xrt_channel_try_recv(integers.receiver, f->integer, &integer, &result));
         xrt_managed_drop(integers.receiver);
     } else {
-        CHECK(xrt_channel_select_take(selection, f->string, &text) == XRT_MANAGED_ARGUMENT);
         OK(xrt_channel_select_take(selection, f->integer, &integer));
         OK(xrt_channel_try_recv(strings.receiver, f->string, &text, &result));
         xrt_managed_drop(strings.receiver);

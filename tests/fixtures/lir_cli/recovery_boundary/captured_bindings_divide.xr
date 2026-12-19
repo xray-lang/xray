@@ -1,0 +1,49 @@
+enum Failure { Bad }
+
+fn read(n: i64) throws(Failure) -> i64 {
+    if (n < 0) { throw Failure.Bad }
+    return 42 / n
+}
+
+fn change(text: ref string, values: ref Array<i64>, n: i64) {
+    defer { print("last", text, values[0]) }
+    defer { text += "!"; values[0] = 20 }
+    text = "inner"
+    print(10 / n)
+}
+
+fn nested(n: i64) {
+    var label = "outer"
+    var values = [n, n + 1]
+    defer { print("outer", label, values[0]) }
+    {
+        defer { values[0] = values[0] + 2; label += "!" }
+        label = "entered"
+        print(try! read(n))
+    }
+}
+
+fn failDuringExit(n: i64) {
+    var text = "outer"
+    var values = [n, n + 1]
+    defer { print(text, values[0]) }
+    defer {
+        text += "!"
+        values[0] = 10 / n
+    }
+    text = "inner"
+}
+
+fn sample() {
+    var message = "outer"
+    var numbers = [0, 1]
+
+    change(ref message, ref numbers, 2)
+    print(message, numbers[0])
+}
+
+sample()
+nested(0)
+nested(2)
+failDuringExit(0)
+failDuringExit(2)

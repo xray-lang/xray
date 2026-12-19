@@ -18,12 +18,13 @@ static XrtManagedStatus rbc_value_set_step(const XrRbcModule *module,XrRbcStack 
     if (access.index==XR_LIR_SET_NEW) {
         if (access.count) return XRT_MANAGED_ARGUMENT;
         const XrLirValueHome *home=rbc_value_home(activation->code,access.result);
-        XrtManagedStatus status=xrt_set_backing_create(activation->frame,home->temporary_first_owner,types,NULL,0);
-        return status==XRT_MANAGED_OK ? rbc_value_publish_leaf(activation,access.result) : status;
+        XrtManagedHeader *made=NULL;
+        XrtManagedStatus status=xrt_set_backing_create(types,NULL,0,&made);
+        return rbc_value_store_owner(activation,home->first_owner,status,made);
     }
     if (mutate) {
         XrtExternalOwner external; XrtPlace binding;
-        XrtManagedStatus status=rbc_value_binding_place(module,stack,rbc_value_origin(activation,args[0]),&external,&binding);
+        XrtManagedStatus status=rbc_value_binding_place(module,stack,rbc_value_origin(activation,args[0]),&external,&binding,source);
         if (status!=XRT_MANAGED_OK) return status;
         XrtSetUpdate update={.operation=access.index==XR_LIR_SET_ADD ? XRT_SET_UPDATE_ADD :
             access.index==XR_LIR_SET_REMOVE ? XRT_SET_UPDATE_REMOVE : XRT_SET_UPDATE_CLEAR};
@@ -32,9 +33,8 @@ static XrtManagedStatus rbc_value_set_step(const XrRbcModule *module,XrRbcStack 
             if (!input) return XRT_MANAGED_ARGUMENT;
             memcpy(&update.key,&input->bits,sizeof(update.key));
         }
-        const XrLirHomeWorkspace *workspace=&activation->code->homes->workspaces[access.window];
         bool removed=false;
-        status=xrt_set_update_place(binding,activation->frame,workspace->first_owner,types,&update,&removed);
+        status=xrt_set_update_place(binding,types,&update,&removed);
         if (status==XRT_MANAGED_OK && access.result) {
             XrRbcRegister *result=rbc_value_register(stack,activation,access.result);
             if (!result) return XRT_MANAGED_ARGUMENT;
@@ -47,8 +47,8 @@ static XrtManagedStatus rbc_value_set_step(const XrRbcModule *module,XrRbcStack 
     if (status!=XRT_MANAGED_OK) return status;
     if (access.index==XR_LIR_SET_DISPLAY) {
         const XrLirValueHome *home=rbc_value_home(activation->code,access.result);
-        xrt_native_set_display(activation->frame,home->temporary_first_owner,&set->managed,source);
-        return rbc_value_publish_leaf(activation,access.result);
+        XrtManagedHeader *made=xrt_native_set_display(&set->managed,source);
+        return rbc_value_store_owner(activation,home->first_owner,XRT_MANAGED_OK,made);
     }
     XrRbcRegister *result=rbc_value_register(stack,activation,access.result);
     if (!result) return XRT_MANAGED_ARGUMENT;

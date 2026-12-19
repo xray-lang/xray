@@ -2,7 +2,7 @@ enum GateErr {
     Boom
 }
 
-fn typed_error(flag: bool) -> i64 {
+fn typed_error(flag: bool) throws(GateErr) -> i64 {
     if (flag) {
         throw GateErr.Boom
     }
@@ -10,11 +10,16 @@ fn typed_error(flag: bool) -> i64 {
 }
 
 fn panic_boundary(n: i64) -> i64 {
-    try {
-        return 10 / n
-    } catch panic (p) {
-        return -1
-    }
+    return 10 / n
 }
 
-print(typed_error(false) + panic_boundary(1))
+fn main() throws(GateErr) {
+    try {
+        print(typed_error(true))
+    } catch (panic) {
+        print(panic == GateErr.Boom)
+    }
+    print(typed_error(false) + panic_boundary(1))
+}
+
+main()

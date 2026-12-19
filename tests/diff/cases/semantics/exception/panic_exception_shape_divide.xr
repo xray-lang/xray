@@ -1,0 +1,6 @@
+// death: E0420
+fn show_div_zero() {
+    print(10 / 0)
+}
+
+show_div_zero()

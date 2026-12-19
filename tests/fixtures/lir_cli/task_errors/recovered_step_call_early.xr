@@ -1,0 +1,32 @@
+import time
+enum Failure { Bad, Worse }
+
+fn work(n: i64) throws(Failure) -> i64 {
+    if (n == 0) { return 42 / n }
+    time.sleep(1)
+    if (n < 0) { throw Failure.Worse }
+    return 42 / (n - 1)
+}
+
+fn value(n: i64) -> i64 { return n }
+
+fn run(n: i64) {
+    defer { print("cleanup") }
+    const message = "live ${n}"
+    const t = go value(n)
+    try { print(work(n)); print(await t) } catch (e: Failure) {
+        match (e) {
+            Failure.Bad => print("bad"),
+            Failure.Worse => print("worse"),
+        }
+    }
+    print(message)
+}
+
+fn main() {
+    run(2)
+    run(-1)
+    run(0)
+}
+
+main()

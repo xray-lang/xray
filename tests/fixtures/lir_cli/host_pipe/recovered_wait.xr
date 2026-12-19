@@ -1,0 +1,28 @@
+import sys
+import time
+
+fn consume(token: i64, ready: Sender<i64>) {
+    const pipe = sys.Pipe(token, -1)
+    const first = pipe.read(1)!
+    assert(len(first) == 1 && first[0] == 255)
+    ready.send(1)
+    pipe.read(1)
+    assert(false, "cancelled read returned")
+}
+
+fn run() {
+    const pipe = sys.Pipe.open()!
+    const (ready, started) = Channel<i64>(1)
+    var child = go consume(pipe.readEnd(), ready)
+    assert(pipe.write(Array<u8>([255])) == 1)
+    started.recv()
+    time.sleep(25)
+    assert(!pipe.closeRead())
+    child.cancel()
+    assert(child.awaitResult().ordinal == 2)
+    assert(pipe.closeRead())
+    assert(pipe.closeWrite())
+    assert(false, "pipe retired")
+}
+
+run()

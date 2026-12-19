@@ -24,7 +24,6 @@ typedef enum XrXirViewLiveKind {
 typedef struct XrXirViewLiveEvent {
     XrXirViewLiveKind kind;
     uint32_t function,block,instruction,target;
-    bool panic;
     XrXirViewLiveSet before,after;
 } XrXirViewLiveEvent;
 typedef XrXirStatus (*XrXirViewLiveVisitor)(void *user,const XrXirCompileContext *context,
@@ -39,8 +38,7 @@ typedef struct XirViewLiveRequest {
 /* Requires complete ordinary type/structure/SSA admission of this immutable
  * module generation. All borrowed descriptors are independently recomputed.
  * Events visit reachable blocks, reverse instruction order and actual edges.
- * PHI operands occur on their own normal predecessor edge; panic demand is
- * retained through every prefix of the protected block. Borrowed arrays live
+ * PHI operands occur on their own predecessor edge. Borrowed arrays live
  * only during the callback; no pointer or permission is published. The visitor
  * must not mutate the module and discards all partial output on later failure.
  * Root aliases, transfers and physical END insertion

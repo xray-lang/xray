@@ -73,6 +73,9 @@ static XrXirType lower_inline_array_source_element(Lower *c, XrXirType type) {
     if (!array || array->kind != XR_XIR_TYPE_ARRAY) return 0;
     if (array->element == XR_XIR_JSON_VALUE || xir_json_nullable_scalar_array_element(c->source->types, type))
         return array->element;
+    XrXirTaskResultType outcome = {0};
+    if (xr_xir_task_result_type_info(c->source->types, array->element, &outcome))
+        return outcome.element == XR_XIR_UNIT && outcome.error == XR_XIR_NEVER ? array->element : 0;
     const XrXirTypeNode *row = xr_xir_type_node(c->source->types, array->element);
     if (row && row->kind == XR_XIR_TYPE_DATA_UNION && row->parameter_count == 2 &&
         xr_xir_data_union_contains(c->source->types, array->element, XR_XIR_STRING) &&
@@ -401,7 +404,8 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
             /* A previously received class union shares an erased member carrier.
              * That carrier does not describe all present Optional payloads. */
             XrLirType element = xr_xir_data_union_all_classes(c->source->types, node->element) ?
-                XR_LIR_TYPE_INVALID : lower_type(c, node->element);
+                XR_LIR_TYPE_INVALID : node->element == XR_XIR_ERROR ? XR_LIR_ERASED_ERROR :
+                lower_type(c, node->element);
             XrLirType array_element = element == XR_LIR_ARRAY ? lower_array_element(c, node->element) : XR_LIR_TYPE_INVALID;
             XrLirType *output = &c->constructed_types[(uint32_t)frame->type - XR_XIR_CONSTRUCTED_TYPE_BASE];
             if (inline_element || array_element == XR_LIR_I1 || array_element == XR_LIR_U8 || array_element == XR_LIR_I64 ||

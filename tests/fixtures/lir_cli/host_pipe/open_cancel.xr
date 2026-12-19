@@ -1,0 +1,45 @@
+import io
+import os
+import path
+import sys
+
+const (ready, started) = Channel<i64>(1)
+const (resume, gate) = Channel<i64>(0)
+
+fn signal() { ready.send(1) }
+fn waitForRequest() -> i64 { return gate.recvOr(-1) }
+
+fn rendezvous() {
+    // Masked cleanup holds the worker until its parent requests cancellation.
+    defer {
+        const sender = go signal()
+        await sender
+        const receiver = go waitForRequest()
+        print(await receiver)
+    }
+}
+
+fn worker() {
+    rendezvous()
+    const pipe = sys.Pipe.open()!
+    assert(pipe.close())
+    assert(io.realpath(path.from(".")) != null)
+    const temp = io.tempFile()!
+    assert(io.remove(temp))
+    const snapshot = os.environ()
+    assert(snapshot["XRAY_WORKERS"] == "1")
+    print("pipe published and retired")
+    Task.checkCancelled()
+    print("missed cancellation")
+}
+
+fn run() {
+    var child = go worker()
+    started.recv()
+    child.cancel()
+    resume.send(1)
+    assert(child.awaitResult().ordinal == 2)
+    print("task cancelled at checkpoint")
+}
+
+run()

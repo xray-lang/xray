@@ -1,13 +1,12 @@
 // anchor: defer-block-scope-exit-edges
-// D22: a defer belongs to the nearest real block and runs LIFO on every exit
-// edge of that block: fallthrough, return, break, continue, value-return error,
-// and caught panic unwind. Function-body top-level defer remains the root scope.
+// death: E0420
+// Every normal or error exit runs the nearest block cleanup. A panic skips it.
 
 enum BlockErr {
     Msg { s: string }
 }
 
-fn fail() {
+fn fail() throws(BlockErr) {
     throw BlockErr.Msg { s: "bad" }
 }
 
@@ -61,7 +60,7 @@ fn value_error_case() {
         defer { print("value-try") }
         fail()
         print("value-unreachable")
-    } catch (e) {
+    } catch (e: BlockErr) {
         print("value-caught")
     }
     print("value-after")
@@ -69,13 +68,11 @@ fn value_error_case() {
 
 fn panic_case() {
     defer { print("panic-root") }
-    try {
+    {
         defer { print("panic-try") }
         var z = 0
         var q = 10 / z
         print(q)
-    } catch panic (p) {
-        print("panic-caught")
     }
     print("panic-after")
 }

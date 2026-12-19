@@ -83,8 +83,7 @@ static void c_sum_publish(LirC *c, const XrLirInstructionView *v) {
                     c_value(c, v->operands[f]);
                     c_format(c, ") + %zu))\n", shape->owned_offsets[leaf]);
                 }
-                c_format(c, "      { XrtManagedHeader *moved = NULL; XrtManagedStatus status = xrt_managed_slot_take(xrl_frame, %zu, &moved);\n"
-                    "        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0); }\n", operand->first_owner + leaf);
+                c_text(c, "        *"); c_frame_owner(c, operand->first_owner + leaf); c_text(c, " = NULL;\n");
             }
         } else {
             c_error(c, XR_LIR_C_INVALID_LIR, "sum payload moved an owner without its own home"); return;
@@ -156,18 +155,13 @@ static void c_sum_take(LirC *c, const XrLirInstructionView *v, size_t variant) {
     c_format(c, ".payload.variant%zu.f%" PRIu64 ";\n      ", variant, v->bits);
     c_value(c, v->operands[0]);
     c_format(c, ".payload.variant%zu.f%" PRIu64 " = NULL;\n", variant, v->bits);
-    c_format(c, "      XrtManagedStatus status = xrt_managed_slot_replace(xrl_frame, %zu, &owner);\n", home->first_owner);
-    c_text(c, "      if (status != XRT_MANAGED_OK) {\n          xrt_managed_drop(owner);\n"
-        "          xrt_native_managed_failure(status, 0);\n      }\n    }\n");
+    c_text(c, "      xrt_managed_home_store("); c_frame_owner(c, home->first_owner); c_text(c, ", owner);\n    }\n");
 }
-/* The Rune value occupies a uint64_t lane. Refuse high bits before the
- * existing scalar constructor accepts the signed input. */
+/* Validate full-width lanes before publishing the tag or moving any owner. */
 static void c_sum_rune(LirC *c, uint32_t value, uint32_t source) {
-    c_text(c, "xrt_native_rune_from_i64(");
+    c_format(c, "    xrt_native_rune_validate(%s, ", c_exec(c));
     c_value(c, value);
-    c_text(c, " > (uint64_t)INT64_MAX ? INT64_C(-1) : (int64_t)");
-    c_value(c, value);
-    c_format(c, ", UINT32_C(%" PRIu32 "))", source);
+    c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
 }
 
 static void c_sum_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
@@ -205,8 +199,8 @@ static void c_sum_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
                 xr_lir_invoke_record_union(c->request->module, c_value_type(c, v->operands[0]))) {
                 c_text(c, "    if (");
                 c_value(c, v->operands[0]);
-                c_format(c, ".tag != UINT%u_C(%zu)) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, UINT32_C(%" PRIu32 "));\n",
-                    (unsigned)(spec->sum.tag_size * 8), variant, source);
+                c_format(c, ".tag != UINT%u_C(%zu))", (unsigned)(spec->sum.tag_size * 8), variant);
+                c_managed_leave(c, "XRT_MANAGED_ARGUMENT", source);
             }
             if (v->op == XR_LIR_SUM_TAKE) { c_sum_take(c, v, variant); return; }
             if (callable) {
@@ -220,11 +214,7 @@ static void c_sum_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
             c_format(c, "    v%" PRIu32 " = ", v->result);
             c_value(c, v->operands[0]);
             c_format(c, ".payload.variant%zu.f%" PRIu64 ";\n", variant, at);
-            if (rune) {
-                c_format(c, "    v%" PRIu32 " = ", v->result);
-                c_sum_rune(c, v->result, source);
-                c_text(c, ";\n");
-            }
+            if (rune) c_sum_rune(c, v->result, source);
             return;
         }
         c_error(c, XR_LIR_C_INVALID_LIR, "tagged sum projection lost its variant field");
@@ -239,6 +229,9 @@ static void c_sum_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
         c_error(c, XR_LIR_C_INVALID_LIR, "tagged sum construction lost its payload fields");
         return;
     }
+    for (uint32_t f = 0; f < v->operand_count && c_request_poll(c); ++f)
+        if (c_value_type(c, v->operands[f]) == XR_LIR_RUNE)
+            c_sum_rune(c, v->operands[f], source);
     if (c->homes->values[v->result].value_home) c_values_ensure(c, 0);
     c_format(c, "    { const %s input = {", c_type(c, v->type));
     bool wrote = false;
@@ -251,10 +244,7 @@ static void c_sum_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
         c_format(c, ".payload = {.variant%" PRIu64 " = {", v->bits);
         for (uint32_t f = 0; f < v->operand_count && c_request_poll(c); ++f) {
             if (f) c_text(c, ", ");
-            if (c_value_type(c, v->operands[f]) == XR_LIR_RUNE)
-                c_sum_rune(c, v->operands[f], source);
-            else
-                c_value(c, v->operands[f]);
+            c_value(c, v->operands[f]);
         }
         c_text(c, "}}");
         wrote = true;
@@ -266,8 +256,11 @@ static void c_sum_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
         xr_lir_callable_type_view(c->request->module, c_value_type(c, v->operands[0]), &signature) == XR_LIR_OK) {
         c_format(c, "      XrtManagedHeader *lease = input.payload.variant%" PRIu64 ".f%u.owner;\n",
             v->bits, (unsigned)variant.field_begin);
-        c_format(c, "      if (!lease) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, UINT32_C(%" PRIu32 "));\n", source);
-        c_format(c, "      if (!xrt_managed_retain(lease)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, UINT32_C(%" PRIu32 "));\n", source);
+        /* A verified callback has an owner. Retain it before the tag becomes
+         * visible. This variant has no other fields to roll back. */
+        if (c_value_paranoid()) c_text(c, "      if (!lease) abort();\n");
+        c_text(c, "      if (!xrt_managed_retain(lease))");
+        c_managed_leave(c, "XRT_MANAGED_REFCOUNT", source);
     }
     c_sum_publish(c, v);
 }

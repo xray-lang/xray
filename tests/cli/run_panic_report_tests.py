@@ -97,16 +97,72 @@ def check_run(rec: Recorder, xray: Path, label: str, args: Sequence,
     rec.ok(label)
 
 
-def check_backtrace(rec: Recorder, xray: Path, div: Path,
+def check_backtrace(rec: Recorder, xray: Path, div: Path, oob: Path,
                     timeout: float | None) -> None:
-    env = dict(os.environ)
-    env["XRAY_BACKTRACE"] = "1"
-    result = proc.run([xray, "run", div], env=env, timeout=timeout)
-    err = strip_ansi(result.stderr.decode("utf-8", "replace"))
-    if result.returncode == 1 and DIV_REPORT in err and TRACE in err:
-        rec.ok("vm XRAY_BACKTRACE adds stack trace")
-    else:
-        rec.bad(f"FAIL: vm XRAY_BACKTRACE - want report + '{TRACE}'; got '{err}'")
+    nested = div.with_name("nested.xr")
+    nested.write_text("fn foo(z:i64) { print(42/z) }\nfn bar(z:i64) { foo(z) }\nbar(0)\n", encoding="utf-8")
+    for source, report, stdout, frames in (
+            (div, DIV_REPORT, b"before\n", ("3:1",)),
+            (oob, OOB_REPORT, b"before\n", ("3:1",)),
+            (nested, DIV_REPORT, b"", ("1:17", "2:17", "3:1"))):
+        result = proc.run([xray, "run", source], env=dict(os.environ, XRAY_BACKTRACE="1"), timeout=timeout)
+        trace = "".join(f"    at {source}:{point}\n" for point in frames)
+        expected = f"{report}\n{TRACE}\n{trace}".encode("utf-8")
+        if (result.returncode, result.stdout, result.stderr) == (1, stdout, expected):
+            rec.ok(f"vm XRAY_BACKTRACE renders exact frames for {source.name}")
+        else:
+            rec.bad(f"FAIL: vm XRAY_BACKTRACE {source.name} want {expected!r}, got "
+                    f"{result.returncode} {result.stdout!r} {result.stderr!r}")
+
+
+def check_cleanup_bounds(rec: Recorder, xray: Path, work: Path, timeout: float | None) -> None:
+    error = """enum Failure { Bad }
+fn work(index: i64) throws(Failure) {
+    var xs = [1, 2, 3]
+    defer { print("outer") }
+    defer { print("cleanup"); xs[index] = 0 }
+    print("before")
+    throw Failure.Bad
+}
+try { work(9) } catch (e: Failure) { print("caught") }
+"""
+    cancel = """import time
+fn wait() { time.sleep(86400000) }
+fn work(index: i64) {
+    var xs = [1, 2, 3]
+    defer { print("outer") }
+    defer { print("cleanup"); print(xs[index]) }
+    var task = go wait()
+    print("before")
+    task.cancel()
+    await task
+    print("continued")
+}
+work(9)
+"""
+    cases = (
+        ("error", error, 1, OOB_REPORT + "\n[Replaced Error] Failure.Bad\n"),
+        ("cancel", cancel, 70, "[Fatal Cleanup] E0430: array index out of range: 9 (length 3)\n"
+         "[Prior Cancellation]\n"),
+    )
+    for name, code, exit_code, diagnostic in cases:
+        source = work / f"cleanup_{name}.xr"
+        source.write_text(code, encoding="utf-8")
+        native = work / platform.exe_name(f"cleanup_{name}")
+        commands = [("vm", [xray, "run", source])]
+        build = proc.run([xray, "build", source, "-o", native], timeout=timeout)
+        if build.ok and native.is_file():
+            commands.append(("native", [native]))
+        else:
+            rec.bad(f"FAIL: cleanup {name} native build: {build.stdout!r} {build.stderr!r}")
+        for backend, command in commands:
+            result = proc.run(command, timeout=timeout)
+            if (result.returncode, result.stdout, result.stderr) == (
+                    exit_code, b"before\ncleanup\n", diagnostic.encode("utf-8")):
+                rec.ok(f"{backend} array fault during {name} cleanup")
+            else:
+                rec.bad(f"FAIL: {backend} array fault during {name} cleanup: "
+                        f"{result.returncode} {result.stdout!r} {result.stderr!r}")
 
 
 def check_aot(rec: Recorder, xray: Path, div: Path, work: Path,
@@ -176,7 +232,7 @@ def check_sequence_defer(rec: Recorder, xray: Path, work: Path,
                               ' defer { print("cleanup") }\n ' + operation +
                               '\n}\nmain()\n', encoding="utf-8")
             success = index == 1
-            stdout = "cleanup" if store or not success else ("20\ncleanup" if kind == "i64" else "two\ncleanup")
+            stdout = "" if not success else "cleanup" if store else ("20\ncleanup" if kind == "i64" else "two\ncleanup")
             report = "" if success else (
                 f"[Uncaught Panic] E0430: array index out of range: {index} (length 3)")
             check_run(rec, xray, "vm " + label, ["run", source],
@@ -210,7 +266,7 @@ def check_borrowed_sequence_defer(rec: Recorder, xray: Path, work: Path,
                         f' print(xs[{index}])\n' + '}\nmain()\n')
             source.write_text(text, encoding="utf-8")
             success = index == 1
-            stdout = "20\ncleanup" if success else "cleanup"
+            stdout = "20\ncleanup" if success else ""
             report = "" if success else (
                 "[Uncaught Panic] E0430: array index out of range: 3 (length 3)")
             check_run(rec, xray, "vm " + label, ["run", source],
@@ -236,8 +292,8 @@ def check_assert_messages(rec: Recorder, xray: Path, work: Path,
             'fn message() -> string { print("message"); return ' + json.dumps(message, ensure_ascii=False) + '}\n'
             'fn checked() { defer { print("cleanup") }; assert(' + str(success).lower() + ', message()) }\n'
             'print("before")\nchecked()\nprint("after")\n', encoding="utf-8")
-        expected_out = b"before\nmessage\ncleanup\n" + (b"after\n" if success else b"")
-        expected_err = b"" if success else ("[Uncaught Panic] E0001: " + message + "\n").encode("utf-8")
+        expected_out = b"before\nmessage\n" + (b"cleanup\nafter\n" if success else b"")
+        expected_err = b"" if success else (f"[Uncaught Panic] E0445: {message}\n    at {source}:2:44\n").encode("utf-8")
         native = work / platform.exe_name(f"assert_message_{index}")
         commands = [("vm", [xray, "run", source])]
         build = proc.run([xray, "build", source, "-o", native], timeout=timeout)
@@ -277,7 +333,8 @@ def main(argv: list[str]) -> int:
         check_assert_messages(rec, xray, ws.root, timeout)
         check_sequence_defer(rec, xray, ws.root, timeout)
         check_borrowed_sequence_defer(rec, xray, ws.root, timeout)
-        check_backtrace(rec, xray, div, timeout)
+        check_backtrace(rec, xray, div, oob, timeout)
+        check_cleanup_bounds(rec, xray, ws.root, timeout)
         check_default_build(rec, xray, div, ws.root, timeout)
         check_aot(rec, xray, div, ws.root, timeout)
 

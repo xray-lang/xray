@@ -1,0 +1,24 @@
+import time
+enum Failure { Bad, Worse { reason: string } }
+
+fn work(n: i64) throws(Failure) {
+    if (n == 0) { print(42 / n) }
+    time.sleep(1)
+    if (n < 0) { throw Failure.Worse { reason: "worse ${n}" } }
+    print(42 / (n - 1))
+}
+
+fn run(n: i64) {
+    const message = "live ${n}"
+    try { work(n) } catch (e: Failure) {
+        print("worse")
+    }
+    print(message)
+}
+
+fn main() {
+    run(2)
+    run(-1)
+}
+
+main()

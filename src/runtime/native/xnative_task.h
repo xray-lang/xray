@@ -13,7 +13,7 @@
 #include "os/os_thread.h"
 
 XR_FUNC bool xrt_native_scope_finish_capture_plan(XrtTaskScope *, uint32_t slot, XrtTaskResult, const XrtValuePlan *,
-    const struct XrtNativeFileResult *, size_t temporary_owner_offset, uint32_t source_id);
+    const XrtManagedHeader *previous, XrtManagedHeader **empty, uint32_t source_id);
 
 typedef struct XrtTask XrtTask;
 /* Padding that keeps a field written by one set of threads off the cache
@@ -84,7 +84,7 @@ struct XrtScheduler {
     xr_lock_t records_locked;
     XrtTask *free_records;
     size_t record_count, free_count;
-    XrtTask *first, *last, *unobserved;
+    XrtTask *first, *last;
     XrtTask *main_first, *main_last;
     /* Main queue positions, advanced under the scheduler lock. */
     uint64_t main_published, main_claimed;
@@ -96,7 +96,6 @@ struct XrtScheduler {
      * The entry drops it so locally counted Task payloads stay on their executor. */
     XrtTask *_Atomic foreign_owner_releases;
     XrtTask *foreign_owner_tail;
-    XrtManagedOps *failure_snapshot_ops;
     const XrtSourceMap *sources;
     /* Frames made by a thread that held no processor of this execution;
      * each processor keeps its own list. */
@@ -131,6 +130,9 @@ struct XrtScheduler {
     bool disposing, root_cancel_mask, root_woken;
     /* The program allows its root to continue on any worker. */
     bool root_roams;
+    /* The test runner owns this name through the last worker join. */
+    const char *test_name;
+    size_t test_name_length;
     /* While a root continuation runs, the root's parked private wakeup it
      * adopted, if still pending, and the top frame of the root's chain when
      * it took over, below which its failures never unwind. */
@@ -140,13 +142,7 @@ struct XrtScheduler {
      * report counts it as the root, not among the tasks waiting. Set and
      * cleared under the scheduler lock. */
     struct XrtTask *_Atomic root_task;
-    /* An unobserved panic recorded while a root continuation holds the
-     * root's execution recalls the continuation: at its next wait it hands
-     * that wait back to the entry thread instead of waiting, and the tasks
-     * halt only once the entry thread holds the execution again. Set under
-     * the scheduler lock; any runner tests it. */
-    _Atomic(bool) root_recall;
-    /* The wait a recalled continuation handed back, under the lock. */
+    /* A deadlocked root returns its wait to the entry thread under the lock. */
     bool root_returned;
     XrtTaskStep root_return;
     /* The revocation of the root's latest private registration, which a
@@ -171,11 +167,6 @@ struct XrtScheduler {
     uint32_t alive_report_ms;
     /* The entry thread's watch while the end of the program waits. */
     struct XrtAliveWatch *alive;
-    /* Set by the first task whose temporary-path rollback fails, which the
-     * execution's receiver takes. Rollbacks that fail after it wait in
-     * temp_orphans, under the scheduler lock, until the execution ends. */
-    _Atomic(bool) temp_claimed;
-    struct XrtHostTempRetry *temp_orphans;
     uint8_t requested_workers;
     /* When the run names no worker count, the count follows the CPU limit,
      * which cpu_limit reads. The core then makes worker_capacity base
@@ -476,13 +467,17 @@ XR_FUNC size_t xrt_sched_live(XrtScheduler *);
 XR_FUNC XrtManagedStatus xrt_sched_cancel(XrtScheduler *, XrtTaskHandle, uint32_t source_id);
 XR_FUNC XrtManagedStatus xrt_sched_poll(XrtScheduler *, XrtTaskHandle, bool *ready, XrtTaskResult *output);
 XR_FUNC void xrt_sched_local_owners_drop(XrtScheduler *, XrtTaskLocalOwners);
-/* TaskResult.Error and .Panic outlive the observed task. Their managed leaves
- * preserve the complete native failure and any message or error it owns. */
-XR_FUNC XrtManagedStatus xrt_task_failure_snapshot(XrtScheduler *, XrtTaskResult, XrtManagedHeader **empty);
+/* TaskResult.Error owns a snapshot that outlives the observed task. */
+XR_FUNC XrtManagedStatus xrt_failure_snapshot(XrtValueRoot *, XrtTaskResult, XrtManagedHeader **empty);
 XR_FUNC const XrtTaskResult *xrt_task_failure_snapshot_borrow(const XrtManagedHeader *);
+XR_FUNC bool xrt_task_aggregate_shape(const XrtValueImage *, uint32_t type, XrtValueKind *success_kind);
+XR_FUNC XrtManagedStatus xrt_task_aggregate_create(const XrtValueImage *, uint32_t type,
+    const XrtValuePlan *, void *value, bool take, XrtManagedHeader **empty);
 XR_FUNC bool xrt_task_observation_shape(const XrtValueImage *, uint32_t optional, XrtValueKind *success_kind);
 XR_FUNC XrtManagedStatus xrt_sched_poll_into(XrtScheduler *, XrtTaskHandle, const XrtValueImage *,
     uint32_t optional, const XrtValuePlan *, void *destination);
+/* A drive can return a scheduler fault or leave a failure on a bound
+ * execution. Only success in both publishes the borrowed result. */
 XR_FUNC XrtManagedStatus xrt_sched_await(XrtScheduler *, XrtTaskHandle, XrtTaskResult *output);
 /* Drives a program root's step to its end, as xrt_native_task_drive_step
  * does for a compiled root. native_frames: the frames the step leaves on the
@@ -510,13 +505,18 @@ XR_FUNC XrtManagedStatus xrt_sched_settle(XrtScheduler *);
 /* Runs the tasks until none can make progress. */
 XR_FUNC XrtManagedStatus xrt_sched_drain(XrtScheduler *);
 /* Deliver a pending cancellation of the running task unless it is masked. */
-XR_FUNC void xrt_sched_checkpoint(XrtScheduler *, uint32_t source_id);
+XR_FUNC XrtStatus xrt_sched_checkpoint(XrtExec *, XrtScheduler *, uint32_t source_id);
+/* Report unobserved business errors without changing the root outcome. */
 XR_FUNC void xrt_sched_report_shutdown(XrtScheduler *);
+XR_FUNC void xrt_sched_drain_releases(XrtScheduler *);
 /* After the drain and the shutdown report, on the entry thread: ends the
  * execution with a deadlock report when a task is still waiting. */
-XR_FUNC void xrt_sched_require_finished(XrtScheduler *);
+XR_FUNC XrtStatus xrt_sched_require_finished(XrtExec *, XrtScheduler *);
 /* Ends the execution with the report the scheduler took when a wait of the
  * entry thread returned XRT_MANAGED_DEADLOCK; source names that wait. */
-XR_FUNC XR_NORET void xrt_sched_raise_deadlock(XrtScheduler *, uint32_t source_id);
+XR_FUNC XR_NORET void xrt_sched_fatal_deadlock(XrtExec *, XrtScheduler *, uint32_t source_id);
+/* Record a failed, panicked or cancelled task result as this context's
+ * failure; OK for a value result. */
+XR_FUNC XrtStatus xrt_task_result_fail(XrtExec *, XrtTaskResult, uint32_t source);
 XR_FUNC void xrt_sched_dispose(XrtScheduler *);
 #endif

@@ -70,13 +70,13 @@ fn startRejectingUpgradeServer(port: i64, running: Atomic<bool>) {
 @test
 fn test_accept_key_and_upgrade_response() {
     var key = "dGhlIHNhbXBsZSBub25jZQ=="
-    assertEqual(ws.acceptKey(key), "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=")
+    expectEqual(ws.acceptKey(key), "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=")
 
     var response = ws.upgradeResponse(key)
-    assert(response.contains("HTTP/1.1 101 Switching Protocols\r\n"))
-    assert(response.contains("Upgrade: websocket\r\n"))
-    assert(response.contains("Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n"))
-    assert(response.endsWith("\r\n\r\n"))
+    expect(response.contains("HTTP/1.1 101 Switching Protocols\r\n"))
+    expect(response.contains("Upgrade: websocket\r\n"))
+    expect(response.contains("Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n"))
+    expect(response.endsWith("\r\n\r\n"))
 }
 
 @test
@@ -91,11 +91,11 @@ fn test_upgrade_request_and_protocol_pick() {
         "Sec-WebSocket-Protocol: superchat, chat\r\n\r\n"
 
     var parsed = ws.parseUpgradeRequest(headers, ["chat", "superchat"])!
-    assertEqual(parsed.protocol!, "chat")
+    expectEqual(parsed.protocol!, "chat")
     var fallback = ws.parseUpgradeRequest(headers, ["missing", "superchat"])!
-    assertEqual(fallback.protocol!, "superchat")
-    assert(ws.parseUpgradeRequest(headers.replace("Connection: keep-alive, Upgrade", "Connection: keep-alive"), ["chat"]) == null)
-    assert(ws.parseUpgradeRequest(headers.replace(key, "bad"), ["chat"]) == null)
+    expectEqual(fallback.protocol!, "superchat")
+    expect(ws.parseUpgradeRequest(headers.replace("Connection: keep-alive, Upgrade", "Connection: keep-alive"), ["chat"]) == null)
+    expect(ws.parseUpgradeRequest(headers.replace(key, "bad"), ["chat"]) == null)
 }
 
 @test
@@ -104,22 +104,22 @@ fn test_connect_rejects_invalid_urls_before_network() {
     // error is set, before any socket is touched.
     var options = WsConnectOptions(25, 0, 40, 4096)
     var zeroPort = ws.connect("ws://example.com:0/", options)
-    assertEqual(zeroPort.error, "URL parse error")
+    expectEqual(zeroPort.error, "URL parse error")
 
     var badPort = ws.connect("ws://example.com:abc/", null)
-    assertEqual(badPort.error, "URL parse error")
+    expectEqual(badPort.error, "URL parse error")
 
     var tooLargePort = ws.connect("ws://example.com:99999/", null)
-    assertEqual(tooLargePort.error, "URL parse error")
+    expectEqual(tooLargePort.error, "URL parse error")
 
     var emptyHost = ws.connect("ws://:80/", null)
-    assertEqual(emptyHost.error, "URL parse error")
+    expectEqual(emptyHost.error, "URL parse error")
 
     var fragment = ws.connect("ws://example.com/#frag", null)
-    assertEqual(fragment.error, "URL parse error")
+    expectEqual(fragment.error, "URL parse error")
 
     var badIpv6 = ws.connect("ws://[::1]x/", null)
-    assertEqual(badIpv6.error, "URL parse error")
+    expectEqual(badIpv6.error, "URL parse error")
 }
 
 @test
@@ -132,7 +132,7 @@ fn test_connect_rejects_missing_upgrade_response_header() {
     go serveMissingUpgradeResponse(lst)
 
     var conn = ws.connect("ws://127.0.0.1:" + port.toString() + "/", null)
-    assertEqual(conn.error, "Handshake failed")
+    expectEqual(conn.error, "Handshake failed")
 }
 
 @test
@@ -159,8 +159,8 @@ fn test_serve_rejects_missing_connection_upgrade_header() {
         "Sec-WebSocket-Version: 13\r\n\r\n"
     net.writeBytes(tcp!, request.copyBytes())
     var response = readText(tcp!, 4096)
-    assert(response != null)
-    assert(response!.startsWith("HTTP/1.1 400 Bad Request"))
+    expect(response != null)
+    expect(response!.startsWith("HTTP/1.1 400 Bad Request"))
     net.close(tcp!)
     running.store(false)
 }
@@ -168,36 +168,36 @@ fn test_serve_rejects_missing_connection_upgrade_header() {
 @test
 fn test_mask_payload_and_unmasked_frame() {
     var masked = ws.maskPayload(Array<u8>([1, 2, 3, 4, 5]), Array<u8>([1, 1, 1, 1]))
-    assertEqual(masked[0], 0)
-    assertEqual(masked[1], 3)
-    assertEqual(masked[2], 2)
-    assertEqual(masked[3], 5)
-    assertEqual(masked[4], 4)
+    expectEqual(masked[0], 0)
+    expectEqual(masked[1], 3)
+    expectEqual(masked[2], 2)
+    expectEqual(masked[3], 5)
+    expectEqual(masked[4], 4)
 
     var f = ws.frame("Hi".copyBytes(), 1, false)
-    assertEqual(len(f), 4)
-    assertEqual(f[0], 129)
-    assertEqual(f[1], 2)
-    assertEqual(f[2], 72)
-    assertEqual(f[3], 105)
+    expectEqual(len(f), 4)
+    expectEqual(f[0], 129)
+    expectEqual(f[1], 2)
+    expectEqual(f[2], 72)
+    expectEqual(f[3], 105)
 
     var payload = Array<u8>(126)
     var ext = ws.frame(payload, 2, false)
-    assertEqual(ext[0], 130)
-    assertEqual(ext[1], 126)
-    assertEqual(ext[2], 0)
-    assertEqual(ext[3], 126)
+    expectEqual(ext[0], 130)
+    expectEqual(ext[1], 126)
+    expectEqual(ext[2], 0)
+    expectEqual(ext[3], 126)
 }
 
 @test
 fn test_close_payload_decodes_utf8_reason() {
     var close = ws.parseClosePayload(Array<u8>([3, 232, 79, 75]))!
-    assertEqual(close.code, 1000)
-    assertEqual(close.reason, "OK")
+    expectEqual(close.code, 1000)
+    expectEqual(close.reason, "OK")
 
     var unicode = ws.parseClosePayload(Array<u8>([3, 232, 195, 169]))!
-    assertEqual(unicode.reason, "é")
-    assert(ws.parseClosePayload(Array<u8>([3, 232, 192, 175])) == null)
+    expectEqual(unicode.reason, "é")
+    expect(ws.parseClosePayload(Array<u8>([3, 232, 192, 175])) == null)
 }
 
 print("All pure websocket protocol tests passed")

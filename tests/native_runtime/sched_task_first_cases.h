@@ -10,10 +10,10 @@ static void task_array_first(void *context) {
     XrtManagedFrame *frame=NULL;
     CHECK(xrt_managed_frame_enter(root,1,&frame)==XRT_MANAGED_OK);
     int64_t a=17,b=29;
-    XrtTaskHandle first=xrt_native_task_spawn(scalar,&a,1,1,NULL,0);
-    XrtTaskHandle later=xrt_native_task_spawn(scalar,&b,1,1,NULL,0);
+    XrtTaskHandle first=xrt_native_task_spawn_status(scalar,&a,1,1,NULL,0);
+    XrtTaskHandle later=xrt_native_task_spawn_status(scalar,&b,1,1,NULL,0);
     XrtTaskHandle rows[]={later,first,first};
-    xrt_native_task_array_create(frame,0,XRT_VALUE_ARRAY_TASK_I64,rows,3,1);
+    slot_keep(frame, 0, make_task_array(XRT_VALUE_ARRAY_TASK_I64,rows,3));
     XrtManagedHeader *array=NULL;
     CHECK(xrt_managed_slot_borrow(frame,0,&array)==XRT_MANAGED_OK);
     XrtTaskHandle race=0,second=0;
@@ -55,37 +55,25 @@ static XrtTaskResult complete_saturated_string(const int64_t *args, uint32_t cou
     return result;
 }
 
-static void first_copy_failure(void *unused) {
-    (void)unused;
+static void first_copy_failure(void *ready) {
     XrtScheduler *s = xrt_execution_tasks();
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
     CHECK(xrt_managed_frame_enter(root,1,&frame) == XRT_MANAGED_OK);
-    XrtTaskHandle inputs[] = {xrt_native_task_spawn(complete_saturated_string,NULL,0,1,NULL,0),0};
-    inputs[1] = xrt_native_task_spawn(complete_string,NULL,0,1,NULL,0);
-    xrt_native_task_array_create(frame,0,XRT_VALUE_ARRAY_TASK_STRING,inputs,2,1);
+    XrtTaskHandle inputs[] = {xrt_native_task_spawn_status(complete_saturated_string,NULL,0,1,NULL,0),0};
+    inputs[1] = xrt_native_task_spawn_status(complete_string,NULL,0,1,NULL,0);
+    slot_keep(frame, 0, make_task_array(XRT_VALUE_ARRAY_TASK_STRING,inputs,2));
     XrtManagedHeader *rows = NULL;
     CHECK(xrt_managed_slot_borrow(frame,0,&rows) == XRT_MANAGED_OK);
+    if (ready) {
+        XrtTaskResult completed = {0};
+        CHECK(xrt_sched_await(s,inputs[0],&completed) == XRT_MANAGED_OK && completed.string == saturated_string);
+    }
     XrtTaskHandle race = 0;
     CHECK(xrt_native_task_first_checked(rows,1,&race) == XRT_MANAGED_OK);
     XrtTaskResult result = {0};
     CHECK(xrt_sched_await(s,race,&result) == XRT_MANAGED_OK);
-    CHECK(result.kind == XRT_TASK_PANIC && result.failure && result.failure->kind == XRT_FAILURE_VALUE);
-    CHECK(result.failure->detail.value.status == XR_XIR_VALUE_REFCOUNT_LIMIT && result.failure->detail.value.source_id == 1);
-    CHECK(s->fault == XRT_MANAGED_OK && !watched(s));
-    XrtTaskHandle ready_race=0;
-    CHECK(xrt_native_task_first_checked(rows,1,&ready_race) == XRT_MANAGED_OK);
-    CHECK(xrt_sched_await(s,ready_race,&result) == XRT_MANAGED_OK);
-    CHECK(result.kind == XRT_TASK_PANIC && result.failure && result.failure->kind == XRT_FAILURE_VALUE);
-    CHECK(result.failure->detail.value.status == XR_XIR_VALUE_REFCOUNT_LIMIT);
-    xrt_native_task_release(ready_race,1);
-    CHECK(atomic_exchange(&saturated_string->references, 1) == INT32_MAX);
-    CHECK(xrt_sched_await(s,inputs[0],&result) == XRT_MANAGED_OK && result.string == saturated_string);
-    CHECK(xrt_sched_await(s,inputs[1],&result) == XRT_MANAGED_OK && result.kind == XRT_TASK_STRING);
-    xrt_native_task_release(race,1);
-    xrt_native_task_release(inputs[0],1);
-    xrt_native_task_release(inputs[1],1);
-    CHECK(xrt_managed_frame_leave(root,frame) == XRT_MANAGED_OK && !xrt_sched_live(s));
+    CHECK(false);
 }
 static XrtTaskStep pass_gate(void *borrowed, XrtTaskResult ready) {
     (void)borrowed;
@@ -106,7 +94,7 @@ static void first_cancel_waiter(void *second_waiter) {
         CHECK(xrt_sched_promise(s,&gates[i]) == XRT_MANAGED_OK);
         CHECK(xrt_sched_spawn(s,wait_on_gate,&gates[i],0,NULL,0,&inputs[i]) == XRT_MANAGED_OK);
     }
-    xrt_native_task_array_create(frame,0,XRT_VALUE_ARRAY_TASK_I64,inputs,2,1);
+    slot_keep(frame, 0, make_task_array(XRT_VALUE_ARRAY_TASK_I64,inputs,2));
     XrtManagedHeader *array = NULL;
     CHECK(xrt_managed_slot_borrow(frame,0,&array) == XRT_MANAGED_OK);
     XrtTaskHandle race=0, waiter=0, survivor=0;
@@ -117,7 +105,7 @@ static void first_cancel_waiter(void *second_waiter) {
     /* Ready-queue FIFO puts both inputs and all observers on their wait lists
      * before the marker completes. Neither input gate is ready yet. */
     int64_t marker_value=77;
-    XrtTaskHandle marker=xrt_native_task_spawn(scalar,&marker_value,1,1,NULL,0);
+    XrtTaskHandle marker=xrt_native_task_spawn_status(scalar,&marker_value,1,1,NULL,0);
     XrtTaskResult result={0};
     CHECK(xrt_sched_await(s,marker,&result) == XRT_MANAGED_OK && result.value==77);
     CHECK(xrt_sched_cancel(s,waiter,1) == XRT_MANAGED_OK);

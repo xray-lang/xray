@@ -6,8 +6,8 @@ import regex
 @test
 fn test_compile_and_test() throws(regex.RegexError) {
     var re = (regex.compile("\\d+"))
-    assertEqual(regex.test(re, "abc123"), true)
-    assertEqual(regex.test(re, "no digits"), false)
+    expectEqual(regex.test(re, "abc123"), true)
+    expectEqual(regex.test(re, "no digits"), false)
 }
 
 // The Regex.test / .find / .findAll / ... instance methods are gone. They were
@@ -17,25 +17,25 @@ fn test_compile_and_test() throws(regex.RegexError) {
 @test
 fn test_module_functions() throws(regex.RegexError) {
     var re = (regex.compile("([a-z]+)(\\d+)"))
-    assertEqual(regex.test(re, "abc123"), true)
+    expectEqual(regex.test(re, "abc123"), true)
 
     var found = regex.find(re, "abc123 xyz456")
-    assert(found != null)
-    assertEqual(found!.text, "abc123")
+    expect(found != null)
+    expectEqual(found!.text, "abc123")
 
-    assertEqual(regex.findText(re, "abc123 xyz456"), "abc123")
-    assertEqual(regex.findGroup(re, "abc123 xyz456", 1), "abc")
-    assertEqual(regex.findGroup(re, "abc123 xyz456", 2), "123")
+    expectEqual(regex.findText(re, "abc123 xyz456"), "abc123")
+    expectEqual(regex.findGroup(re, "abc123 xyz456", 1), "abc")
+    expectEqual(regex.findGroup(re, "abc123 xyz456", 2), "123")
 
     var all = regex.findAll(re, "abc123 xyz456")
-    assertEqual(len(all), 2)
+    expectEqual(len(all), 2)
 
-    assertEqual(regex.replace(re, "abc123 xyz456", "N"), "N xyz456")
+    expectEqual(regex.replace(re, "abc123 xyz456", "N"), "N xyz456")
 
     var comma = (regex.compile(",\\s*"))
     var parts = regex.split(comma, "a, b, c")
-    assertEqual(len(parts), 3)
-    assertEqual(parts[2], "c")
+    expectEqual(len(parts), 3)
+    expectEqual(parts[2], "c")
 }
 
 // @test find with positions
@@ -43,10 +43,10 @@ fn test_module_functions() throws(regex.RegexError) {
 fn test_find() throws(regex.RegexError) {
     var re = (regex.compile("\\d+"))
     var result = regex.find(re, "abc123def")
-    assert(result != null)
-    assertEqual(result!.start, 3)
-    assertEqual(result!.end, 6)
-    assertEqual(result!.groups[0], "123")
+    expect(result != null)
+    expectEqual(result!.start, 3)
+    expectEqual(result!.end, 6)
+    expectEqual(result!.groups[0], "123")
 }
 
 // @test capture groups
@@ -54,33 +54,33 @@ fn test_find() throws(regex.RegexError) {
 fn test_capture_groups() throws(regex.RegexError) {
     var re = (regex.compile("(\\w+)@(\\w+)"))
     var result = regex.find(re, "contact: user@host.com")
-    assert(result != null)
+    expect(result != null)
     var groups = result!.groups
-    assertEqual(groups[0], "user@host")
-    assertEqual(groups[1], "user")
-    assertEqual(groups[2], "host")
+    expectEqual(groups[0], "user@host")
+    expectEqual(groups[1], "user")
+    expectEqual(groups[2], "host")
 }
 
 // @test fullFind (entire string must match)
 @test
 fn test_full_find() throws(regex.RegexError) {
     var re = (regex.compile("[a-z]+"))
-    assert(regex.fullFind(re, "hello") != null)
-    assertEqual(regex.fullFind(re, "hello123"), null)
+    expect(regex.fullFind(re, "hello") != null)
+    expectEqual(regex.fullFind(re, "hello123"), null)
 }
 
 // @test replace (first occurrence)
 @test
 fn test_replace() throws(regex.RegexError) {
     var re = (regex.compile("\\s+"))
-    assertEqual(regex.replace(re, "hello   world", "_"), "hello_world")
+    expectEqual(regex.replace(re, "hello   world", "_"), "hello_world")
 }
 
 // @test replaceAll
 @test
 fn test_replace_all() throws(regex.RegexError) {
     var re = (regex.compile("\\s+"))
-    assertEqual(regex.replaceAll(re, "a   b   c", "-"), "a-b-c")
+    expectEqual(regex.replaceAll(re, "a   b   c", "-"), "a-b-c")
 }
 
 // @test split
@@ -88,25 +88,25 @@ fn test_replace_all() throws(regex.RegexError) {
 fn test_split() throws(regex.RegexError) {
     var re = (regex.compile(",\\s*"))
     var parts = regex.split(re, "a, b, c, d")
-    assertEqual(len(parts), 4)
-    assertEqual(parts[0], "a")
-    assertEqual(parts[1], "b")
-    assertEqual(parts[3], "d")
+    expectEqual(len(parts), 4)
+    expectEqual(parts[0], "a")
+    expectEqual(parts[1], "b")
+    expectEqual(parts[3], "d")
 }
 
 // @test escape
 @test
 fn test_escape() {
     var escaped = regex.escape("a.b*c?")
-    assert(escaped.contains("\\."))
-    assert(escaped.contains("\\*"))
+    expect(escaped.contains("\\."))
+    expect(escaped.contains("\\*"))
 }
 
 // @test isValid
 @test
 fn test_is_valid() {
-    assertEqual(regex.isValid("\\d+"), true)
-    assertEqual(regex.isValid("["), false)
+    expectEqual(regex.isValid("\\d+"), true)
+    expectEqual(regex.isValid("["), false)
 }
 
 print("All regex tests passed")

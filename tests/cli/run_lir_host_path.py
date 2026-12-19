@@ -242,6 +242,8 @@ def main() -> None:
     args = parser.parse_args()
     root, binary = args.root.resolve(), args.binary.resolve()
     sys.path.insert(0, str(root / "scripts"))
+    sys.path.insert(0, str(root / "tests/lib"))
+    from xraytest.diagnostics import fixture_stderr
     from xray_process import run_child
 
     fixtures = root / "tests/fixtures/lir_cli/host_path"
@@ -280,8 +282,18 @@ def main() -> None:
         stdlib = observer_stdlib(work, root, fixtures)
         private_types = ("file_storage_private", "file_stat_private")
         chdir_rejections = ("chdir_string", "chdir_unrelated")
+        io_source = root / "stdlib/io/io.xr"
+        io_lines = io_source.read_text(encoding="utf-8").splitlines()
+
+        def mutation_failure(operation):
+            site, = (f"{n}:{line.index('__' + operation + '(') + 1}"
+                     for n, line in enumerate(io_lines, 1) if line.startswith(f"export fn {operation}("))
+            return fixture_stderr(f"XR_RUN_6002: value operation rejected (status 1) at {{source}}:{site}-{site}\n",
+                                  io_source)
+
+        mutations = tuple("recovered_mutation_" + op for op in ("chdir", "chmod", "mkdir", "rename"))
         for name in ("mkdir", "mkdirp", "nul_path", "chdir", "chdir_nul", *chdir_rejections,
-                     "rename", "rename_nul_source", "rename_nul_destination",
+                     "rename", "rename_nul_source", "rename_nul_destination", "recovered_mutation", *mutations,
                      "remove", "remove_nul", "rmdir", "rmdir_nul", "touch", "touch_nul", "symlink_same_directory",
                      "file_open_write", "file_open_refused", "file_stat", "file_stat_nul",
                      "file_stat_public", "file_identity", *private_types):
@@ -300,7 +312,7 @@ def main() -> None:
                     (cwd / "起点.txt").write_bytes(b"old\x00bytes")
                     (cwd / "source").write_bytes(b"new")
                     (cwd / "occupied").write_bytes(b"existing")
-                elif name in ("rename_nul_source", "rename_nul_destination", "remove_nul"):
+                elif name in ("rename_nul_source", "rename_nul_destination", "remove_nul", "recovered_mutation", *mutations):
                     (cwd / "must-stay").write_bytes(b"untouched")
                 if name in ("remove", "rmdir"):
                     (cwd / "nonempty").mkdir()
@@ -355,6 +367,15 @@ def main() -> None:
                     assert vm == (0, b"true\n" * 9, b""), vm
                 elif name == "chdir_nul":
                     assert vm[0] == 1 and not vm[1] and b"XR_RUN_6002: value operation rejected (status 1)" in vm[2], vm
+                elif name in ("recovered_mutation", *mutations):
+                    if name == "recovered_mutation":
+                        assert vm == (0, b"retained\n", b""), vm
+                    else:
+                        expected = mutation_failure(name.removeprefix("recovered_mutation_"))
+                        assert vm == (1, b"", expected), (name, vm, expected)
+                    for cwd in (vm_dir, native_dir):
+                        assert (cwd / "must-stay").read_bytes() == b"untouched"
+                        assert not (cwd / "must-not-exist").exists()
                 elif name in ("nul_path", "file_stat_nul"):
                     assert vm[0] == 1 and not vm[1] and b"XR_RUN_6002: value operation rejected (status 1)" in vm[2], vm
                     assert all(not (cwd / "must-not-exist").exists() for cwd in (vm_dir, native_dir)), name

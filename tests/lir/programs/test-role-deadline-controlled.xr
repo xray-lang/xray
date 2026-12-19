@@ -14,7 +14,7 @@ fn expires() {
 
 @test
 fn same_instance() {
-    assertEqual(state, 41)
+    expectEqual(state, 41)
     print(state)
 }
 

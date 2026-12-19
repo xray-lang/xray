@@ -63,11 +63,15 @@ static XrLirStatus lir_plan_binding_forwarding(XrLirOwnershipPlan *plan,
                 uint32_t value=op->operands[a];
                 LirBindingForwardUse *use=&uses[value];
                 lir_forward_use(use,b+1,i+1);
-                if (use->local && !lir_forward_role(m,op,a,f->values[value-1].type)) use->blocked=true;
+                if (use->local && !lir_forward_role(m,op,a,f->values[value-1].type))
+                    use->blocked=true;
             }
             for (uint32_t e=0;e<op->edge_count;++e)
-                for (uint32_t a=0;a<op->edges[e].argument_count;++a)
-                    lir_forward_use(&uses[op->edges[e].arguments[a]],b+1,i+1);
+                for (uint32_t a=0;a<op->edges[e].argument_count;++a) {
+                    LirBindingForwardUse *use=&uses[op->edges[e].arguments[a]];
+                    lir_forward_use(use,b+1,i+1);
+                    if (use->local) use->blocked=true;
+                }
         }
     }
     XrLirOwnershipFunction row=plan->functions[function-1];

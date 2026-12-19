@@ -1,15 +1,19 @@
 """Compare complete Source String programs through owned LIR, RBC and native C."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import subprocess
 import sys
 import tempfile
+from threading import Lock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from test_lir_pipeline_eval import check_output_failure
 from xraytest.toolchain import archive_link_arguments, native_c11_options, native_runtime_link_inputs
 
 
@@ -137,10 +141,14 @@ def frame_observer_source(generated, minimum_frames=0, expected_result=0, string
 #include "xray_native_state.h"
 #include <stdlib.h>
 #include <string.h>
-static unsigned entered, left, active_frames;
+static unsigned entered, left, active_frames, peak_frames;
+static void record_entry(void) {
+    ++entered;
+    if (++active_frames > peak_frames) peak_frames = active_frames;
+}
 static XrtManagedStatus observed_enter(XrtManagedRoot *root, size_t slots, XrtManagedFrame **output) {
     XrtManagedStatus status = xrt_managed_frame_enter(root, slots, output);
-    if (status == XRT_MANAGED_OK) { ++entered; ++active_frames; }
+    if (status == XRT_MANAGED_OK) { record_entry(); }
     return status;
 }
 static XrtManagedStatus observed_payload(XrtManagedRoot *root, const XrtManagedFrameSpec *spec,
@@ -150,7 +158,7 @@ static XrtManagedStatus observed_payload(XrtManagedRoot *root, const XrtManagedF
         void *actual = NULL; size_t bytes = 0;
         if (!*output || xrt_managed_frame_payload(*output, &actual, &bytes) != XRT_MANAGED_OK ||
             actual != *payload) abort();
-        ++entered; ++active_frames;
+        record_entry();
     }
     return status;
 }
@@ -166,7 +174,7 @@ static XrtManagedStatus observed_locations(XrtManagedRoot *root, const XrtManage
         void *actual = NULL; size_t bytes = 0;
         if (!output->frame || xrt_managed_frame_payload(output->frame, &actual, &bytes) != XRT_MANAGED_OK ||
             actual != output->payload) abort();
-        ++entered; ++active_frames;
+        record_entry();
     }
     return status;
 }
@@ -175,20 +183,20 @@ static XrtManagedStatus observed_locations(XrtManagedRoot *root, const XrtManage
         # Interpolation and display() bill each f64 String they create;
         # print(-0.0) formats the scalar itself and creates none.
         text += r'''static unsigned f64_created;
-static void observed_f64(XrtManagedFrame *frame, size_t slot, uint64_t bits, uint32_t source) {
+static XrtManagedHeader *observed_f64(XrtExec *exec, uint64_t bits, uint32_t source) {
     XrtBillingOwner *billing = NULL;
     if (xrt_native_values_prepare(xrt_value_root_active(), &billing) != XRT_MANAGED_OK) abort();
     XrtBillingStats before = xrt_billing_owner_stats(billing);
-    xrt_native_string_f64_create(frame, slot, bits, source);
-    XrtManagedHeader *header = NULL;
-    if (xrt_managed_slot_borrow(frame, slot, &header) != XRT_MANAGED_OK || !header) abort();
+    XrtManagedHeader *header = xrt_native_string_f64_create(exec, bits, source);
+    if (!header) abort();
     const XrtStringBacking *value = (const XrtStringBacking *)header;
     XrtBillingStats after = xrt_billing_owner_stats(billing);
     if (bits == UINT64_C(0x8000000000000000) || !value->length ||
         after.bytes <= before.bytes || after.blocks <= before.blocks) abort();
     ++f64_created;
+    return header;
 }
-#define xrt_native_string_f64_create(frame,slot,bits,source) observed_f64((frame),(slot),(bits),(source))
+#define xrt_native_string_f64_create(exec,bits,source) observed_f64((exec),(bits),(source))
 '''
     text += ('#define xrt_managed_frame_enter(root,slots,out) observed_enter((root),(slots),(out))\n'
              '#define xrt_managed_frame_enter_payload(root,spec,out,payload) observed_payload((root),(spec),(out),(payload))\n'
@@ -200,7 +208,9 @@ static void observed_f64(XrtManagedFrame *frame, size_t slot, uint64_t bits, uin
              '#undef xrt_managed_frame_leave\n')
     if watch_f64:
         text += '#undef xrt_native_string_f64_create\n'
-    text += r'''typedef struct Observation { XrtValueRoot values; XrtModuleState *state; unsigned visits; } Observation;
+    text += r'''/* A guarded managed result slot must outlive the root: the runner reads it
+ * after the root returns. */
+typedef struct Observation { XrtValueRoot values; XrtModuleState *state; XrtManagedHeader *result; unsigned visits; } Observation;
 static void observe(void *data) {
     Observation *o = data;
     const XrtBackingTypes *types = NULL;
@@ -213,13 +223,15 @@ static void observe(void *data) {
     /* String literals stay in the execution's literal table until it drains. */
     XrtBillingStats literals = xrt_native_values_literal_stats(&o->values);
     unsigned before = left; (void)before;
+    peak_frames = 0;
 '''
     invoke = 'xrl_invoke(&result,o->state)' if stateful else 'xrl_invoke(&result)'
     if string_result:
-        text += ('    XrtManagedHeader *result = NULL; ' + invoke + ';\n'
-                 '    const XrtStringBacking *value = (const XrtStringBacking *)result;\n'
+        invoke = invoke.replace('&result', '&o->result')
+        text += ('    if (o->result) abort();\n    ' + invoke + ';\n'
+                 '    const XrtStringBacking *value = (const XrtStringBacking *)o->result;\n'
                  '    if (!value || value->length != 7 || memcmp(value->bytes,"cell\\0\\303\\251",7)) abort();\n'
-                 '    XrtManagedHeader *owned = result; result = NULL; xrt_managed_drop(owned);\n')
+                 '    XrtManagedHeader *owned = o->result; o->result = NULL; xrt_managed_drop(owned);\n')
     else:
         text += f'    int64_t result = 99; {invoke};\n    if (result != {expected_result}) abort();\n'
     if stateful:
@@ -229,7 +241,7 @@ static void observe(void *data) {
              '    if (active_frames || entered != left || after.bytes - kept.bytes != baseline.bytes - literals.bytes ||\n'
              '        after.blocks - kept.blocks != baseline.blocks - literals.blocks) abort();\n')
     if minimum_frames:
-        text += f'    if (left - before < {minimum_frames}u) abort();\n'
+        text += f'    if (left - before < {minimum_frames}u || peak_frames < {minimum_frames}u) abort();\n'
     if watch_f64:
         text += '    if (f64_created != 4 * (o->visits + 1)) abort();\n'
     text += r'''    ++o->visits;
@@ -337,12 +349,14 @@ def main():
     parser.add_argument('--msvc-runtime', default='MultiThreaded')
     parser.add_argument('--asan', action='store_true')
     parser.add_argument('--no-main-reuse', action='store_true')
+    parser.add_argument('--jobs', type=int, choices=(1, 2), default=1)
     args = parser.parse_args()
     args.runtime_archives, args.runtime_system_libraries = native_runtime_link_inputs(args.library)
     args.work.mkdir(parents=True, exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix='owned-string-', dir=args.work)).resolve()
     records = []
     products = set()
+    shared_lock = Lock()
     entry_includes = msvc_release_entry_includes(args)
     shared_entries = None if entry_includes is None else EntryDriverObjects(
         root / 'entry-drivers', args.compiler, entry_includes)
@@ -374,7 +388,9 @@ def main():
         objects = []
         for source in (generated, main):
             if source == main and reuse_main and shared_entries is not None:
-                obj, receipt, reused = shared_entries.compile(main, flags, run)
+                # Different flags stage the same main.c filename.
+                with shared_lock:
+                    obj, receipt, reused = shared_entries.compile(main, flags, run)
                 (folder / ('main-object-' + optimization + '.json')).write_text(
                     json.dumps({**receipt, 'reused': reused}, indent=2) + '\n', encoding='utf-8')
                 objects.append(obj)
@@ -395,9 +411,10 @@ def main():
         assert linked.returncode == 0, folder
         ran = run('native-' + optimization, [executable], folder)
         assert (ran.returncode, ran.stdout, ran.stderr) == (0, expected, b''), folder
-        products.update([*objects, executable])
-        if args.kind == 'msvc' and executable.with_suffix('.pdb').is_file():
-            products.add(executable.with_suffix('.pdb'))
+        with shared_lock:
+            products.update([*objects, executable])
+            if args.kind == 'msvc' and executable.with_suffix('.pdb').is_file():
+                products.add(executable.with_suffix('.pdb'))
 
     def frame_observer(folder, generated, expected, drops, string_result=False, expected_result=0):
         observer = folder / 'normal-frame-observer.c'
@@ -483,9 +500,14 @@ def main():
         'frame-returns': ('var text="seed"\nfn read(n:i64)->string{if(n<0){return text}\n'
             'if(n>0){text="changed"\nreturn text}\nreturn text}\n'
             'print(read(-1))\nprint(read(1))\nprint(read(0))\n', b'seed\nchanged\nchanged\n', 0),
+        # Each recursive level keeps both a private owner (frame) and a
+        # binding that must have a stable address across the call (bound).
         'frame-growth': ('var text="outer"\nfn frame(n:i64)->i64{var local="frame"\n'
             'const answer=recurse(n)\nreturn answer+len(local)}\n'
-            'fn recurse(n:i64)->i64{if(n==0){return len(text)}\nreturn frame(n-1)}\n'
+            'fn hold(value:ref string){value+="!"}\n'
+            'fn bound(n:i64)->i64{var marker="ref"\nconst answer=frame(n)\nhold(ref marker)\n'
+            'return answer+len(marker)-4}\n'
+            'fn recurse(n:i64)->i64{if(n==0){return len(text)}\nreturn bound(n-1)}\n'
             'print(recurse(80))\nprint(text)\n', b'405\nouter\n', 80),
     }
     frame_drops = {'original-parameter':0, 'managed-loop':0, 'loop-alias':0, 'loop-parameter':0}
@@ -507,21 +529,75 @@ def main():
                 assert actual['rbc_registers_max']<=255
                 assert actual['rbc_reference_spills']==0
                 assert actual['rbc_string_owned_homes']>255
-                assert actual['rbc_string_owner_slots']==actual['rbc_string_owned_homes']
-                assert actual['rbc_string_temporary_slots']==actual['rbc_string_owned_homes']
-                assert actual['rbc_frame_owner_slots']>=actual['rbc_string_owner_slots']+actual['rbc_string_temporary_slots']
+                assert actual['rbc_string_owner_slots']<=actual['rbc_string_owned_homes']
+                assert actual['rbc_frame_owner_slots']>=actual['rbc_string_owner_slots']
                 assert actual['rbc_frame_payload_bytes']>0
                 records.append({'case':name,'mode':mode,'result':'STRING_HOME_PRESSURE',
                     'registers':actual['rbc_registers_max'],'scalarSpills':actual['rbc_spills'],
                     'retiredReferenceSpills':actual['rbc_reference_spills'],
                     'stringOwnedHomes':actual['rbc_string_owned_homes'],
                     'stringOwnerSlots':actual['rbc_string_owner_slots'],
-                    'stringTemporarySlots':actual['rbc_string_temporary_slots'],
                     'frameOwnerSlots':actual['rbc_frame_owner_slots'],'framePayloadBytes':actual['rbc_frame_payload_bytes']})
             text = generated.read_text(encoding='utf-8')
             assert '({' not in text and 'XrtString *' not in text and 'xrt_string_drop(' not in text
             assert 'xrt_string_append_cursor' not in text
-            if 'xrt_native_string_' in text:
+            if mode == 'raw' and name == 'length-over-64':
+                # The initial owned literal dominates all materializations.
+                assert text.count('if (!xrl_frame) {') == 1
+                assert text.count('xrt_native_string_binding_prepare(') == 1
+                assert text.count('for (size_t i = 0; i < 281; ++i) xrt_managed_home_clear('
+                                  '(XrtManagedHeader **)(void *)((unsigned char *)xrl_payload + 0 + '
+                                  'i * sizeof(XrtManagedHeader *)));') == 1
+            if mode == 'raw' and name == 'length-spill-branches':
+                # The untaken arm needs no acquisition, even under pressure.
+                assert 'xrl_require_payload' not in text
+                assert text.index('if (p0 >') < text.index('xrt_native_literal_keep(')
+                assert text.count('xrt_native_literal_keep(') == 101
+                assert text.count('XrtManagedHeader *xrl_owner[269] = {0};') == 1
+                # Preserve the LIR order, including the gap at slot 199.
+                assert re.search(r'for \(size_t i = 0; i < 198; \+\+i\) xrt_managed_home_clear\(&xrl_owner\[1 \+ i\]\);\s+'
+                                 r'for \(size_t i = 0; i < 68; \+\+i\) xrt_managed_home_clear\(&xrl_owner\[200 \+ i\]\);\s+'
+                                 r'xrt_managed_home_clear\(&xrl_owner\[0\]\);\s+'
+                                 r'xrt_managed_home_clear\(&xrl_owner\[199\]\);\s+'
+                                 r'xrt_managed_home_clear\(&xrl_owner\[268\]\);', text)
+            if name == 'frame-growth' and mode == 'raw':
+                workers = re.findall(r'^static int64_t xrl_f\d+\(int64_t p0, XrtModuleState \* p1\) \{\n(.*?)^}', text,
+                                     re.MULTILINE | re.DOTALL)
+                private, = [body for body in workers if re.search(r'xrl_literal\d+, 5,', body)]
+                assert not any(token in private for token in ('xrl_frame', 'xrl_payload', 'xrl_root'))
+                store = private.index('xrt_managed_home_store(&xrl_owner0, xrl_kept);')
+                call = re.search(r'= xrl_f\d+\(p0, p1\);', private)
+                assert call and store < call.start() < private.index('(const XrtStringBacking *)xrl_owner0')
+                assert private.count('xrt_managed_home_clear(&xrl_owner0);') == 1
+                assert private.index('(const XrtStringBacking *)xrl_owner0') < private.index('xrt_managed_home_clear(&xrl_owner0);')
+                assert 'xrl_pending' not in private
+                bound, = [body for body in workers if 'xrt_native_literal_keep(' in body and
+                          'XrtPlace v' in body and re.search(r'xrl_literal\d+, 3,', body)]
+                assert bound.index('xrt_managed_frame_enter_payload(') < bound.index('xrt_native_literal_keep(')
+                assert re.search(r'= \(XrtPlace\)\{\.frame=xrl_frame, \.slot=\d+,', bound)
+            if name in ('length-spill-branches', 'length-unicode', 'literal-edges', 'loop-alias',
+                        'loop-branches', 'loop-temporary', 'loop-parameter', 'managed-loop', 'phi', 'sequential',
+                        'literal-cache', 'append-owner-snapshot', 'literal-chunks'):
+                if name == 'loop-parameter':
+                    assert text.count('xrt_native_literal_keep(') == 1
+                    assert re.search(r'xrl_f\d+\(xrl_owner0\);\s+xrt_managed_home_clear\(&xrl_owner0\);', text)
+                else:
+                    assert 'xrt_native_string_' in text
+                assert 'XrtManagedHeader *xrl_owner' in text
+                assert not any(token in text for token in ('xrt_managed_frame_enter', 'xrl_payload', 'xrl_frame'))
+                for body in re.findall(r'^static [^\n]* xrl_f\d+(?:_s)?\([^\n]*\) \{\n(.*?)^}', text,
+                                       re.MULTILINE | re.DOTALL):
+                    if 'xrl_pending: ;' in body:
+                        locals_ = re.findall(r'XrtManagedHeader \*(xrl_owner\d+) = NULL;', body)
+                        pending = body.split('xrl_pending: ;')[1]
+                        if name == 'length-spill-branches' and 'XrtManagedHeader *xrl_owner[' in body:
+                            assert not locals_
+                            assert 'XrtManagedHeader *xrl_owner[269] = {0};' in body
+                            assert pending.count('for (size_t i = 0; i < 269; ++i) if (xrl_owner[i]) '
+                                                 'xrt_managed_home_clear(&xrl_owner[i]);') == 1
+                        else:
+                            assert re.findall(r'if \((xrl_owner\d+)\) xrt_managed_home_clear\(&\1\);', pending) == locals_
+            elif 'xrt_native_string_' in text:
                 assert ('xrt_managed_frame_enter_payload(' in text or 'xrt_managed_frame_enter_locations(' in text) and 'XrtManagedHeader *' in text
             main = folder / 'main.c'
             if name in frame_drops:
@@ -536,8 +612,18 @@ def main():
             else:
                 main.write_text('#include <stdint.h>\nextern int64_t xray_lir_entry(void);\n'
                                 'int main(void){if(xray_lir_entry()!=0)return 1;return xray_lir_entry()!=0;}\n', encoding='ascii')
-            for optimization in (('Od', 'O1', 'O2', 'Ox') if mode == 'raw' else ('O2',)):
-                compile_run(folder,generated,main,optimization,expected * 2,reuse_main=True)
+            # Preserve case order and finish all workers before running observers.
+            # Each optimization writes distinct objects, executables and journals.
+            def check_variant(optimization):
+                compile_run(folder, generated, main, optimization, expected * 2, reuse_main=True)
+
+            variants = ('Od', 'O1', 'O2', 'Ox') if mode == 'raw' else ('O2',)
+            if len(variants) > 1 and args.jobs > 1:
+                with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+                    list(pool.map(check_variant, variants))
+            else:
+                for optimization in variants:
+                    check_variant(optimization)
             if name == 'literal-cache' and mode == 'raw':
                 # The initializer owns one more reference to the execution's
                 # literal; the append suffix only borrows it, through a local
@@ -550,10 +636,10 @@ def main():
                 observer.write_text('#include "xray_native_values.h"\n#include <string.h>\n#include <stdlib.h>\n'
                     'unsigned observed_literals,observed_empty,observed_suffix,observed_appends;\n'
                     'static XrtManagedHeader *suffix_literal;\n'
-                    'static void observe_keep(XrtManagedFrame *frame,size_t slot,const XrtLiteralSet *set,uint32_t ordinal,\n'
+                    'static XrtManagedHeader *observe_keep(const XrtLiteralSet *set,uint32_t ordinal,\n'
                     '    const char *bytes,size_t length,uint32_t source){\n'
                     ' ++observed_literals;\n if(length)abort();\n ++observed_empty;\n'
-                    ' xrt_native_literal_keep(frame,slot,set,ordinal,bytes,length,source);}\n'
+                    ' return xrt_native_literal_keep(set,ordinal,bytes,length,source);}\n'
                     'static XrtManagedHeader *observe_borrow(const XrtLiteralSet *set,uint32_t ordinal,\n'
                     '    const char *bytes,size_t length,uint32_t source){\n'
                     ' ++observed_literals;\n if(length!=3 || memcmp(bytes,"\\303\\251\\0",3))abort();\n ++observed_suffix;\n'
@@ -561,17 +647,17 @@ def main():
                     ' suffix_literal=literal;\n return literal;}\n'
                     # A held append copies the literal inline; only an append that
                     # must copy or grow reaches the runtime, borrowing the literal.
-                    'static void observe_append(XrtPlace binding,XrtManagedFrame *frame,size_t workspace,\n'
+                    'static XrtManagedHeader *observe_append(XrtExec *exec,XrtManagedHeader **owner,\n'
                     '    const XrtStringBacking *suffix,uint32_t source){\n'
                     ' if(!suffix_literal || suffix!=(const XrtStringBacking *)suffix_literal)abort();\n'
-                    ' ++observed_appends;xrt_native_string_append_place(binding,frame,workspace,suffix,source);}\n'
-                    '#define xrt_native_literal_keep(frame,slot,set,ordinal,bytes,length,source) \\\n'
-                    '    observe_keep((frame),(slot),(set),(ordinal),(bytes),(length),(source))\n'
+                    ' ++observed_appends;return xrt_native_string_append_owned(exec,owner,suffix,source);}\n'
+                    '#define xrt_native_literal_keep(set,ordinal,bytes,length,source) \\\n'
+                    '    observe_keep((set),(ordinal),(bytes),(length),(source))\n'
                     '#define xrt_native_literal_borrow(set,ordinal,bytes,length,source) \\\n'
                     '    observe_borrow((set),(ordinal),(bytes),(length),(source))\n'
-                    '#define xrt_native_string_append_place observe_append\n'
+                    '#define xrt_native_string_append_owned observe_append\n'
                     f'#include "{generated.name}"\n'
-                    '#undef xrt_native_string_append_place\n#undef xrt_native_literal_keep\n'
+                    '#undef xrt_native_string_append_owned\n#undef xrt_native_literal_keep\n'
                     '#undef xrt_native_literal_borrow\n', encoding='ascii')
                 observed_main = folder / 'literal-cache-main.c'
                 observed_main.write_text('#include <stdint.h>\nextern int64_t xray_lir_entry(void);\n'
@@ -605,14 +691,10 @@ def main():
                     with sink.open('rb') as stream:
                         result = run('length-output-failure-' + order, [args.driver, source, mode,
                             folder / (order + '.c'), failure, '0', '1', order], folder, stdout=stream)
-                    marker = b'HOST_ALIVE\r\n' if os.name == 'nt' else b'HOST_ALIVE\n'
-                    assert (result.returncode, result.stdout, result.stderr) == (0, None, marker), folder
                     assert sink.read_bytes() == b''
-                    facts = json.loads(failure.read_text())
-                    assert facts['status'] == 'XR_RBC_OUTPUT_FAILURE' and facts['host_continued']
-                    assert facts['owner_path_matches_original'] and not facts['failure_facts']['broken_pipe']
+                    check_output_failure(result, json.loads(failure.read_text()), source)
                     records.append({'case': name, 'mode': mode, 'order': order,
-                                    'result': 'OUTPUT_FAILURE_CLEANUP_PASS'})
+                                    'result': 'OUTPUT_FAILURE_EXIT_74'})
         assert source.read_bytes() == before
     folder = root / 'owned-result'
     folder.mkdir()
@@ -630,7 +712,7 @@ def main():
         ' if(value->length!=5 || memcmp(value->bytes,"\\303\\251\\000" "73",5))abort();\n'
         ' old=retained;retained=NULL;xrt_managed_drop(old);}\n'
         'int main(void){const XrtSourceMap map={NULL,0,NULL,0};\n'
-        ' xrt_run_standalone(&map,consume,NULL,0);xrt_run_standalone(&map,consume,NULL,0);return 0;}\n',encoding='ascii')
+        ' xrt_run_standalone(&map,consume,NULL,0, NULL);xrt_run_standalone(&map,consume,NULL,0, NULL);return 0;}\n',encoding='ascii')
     for optimization in ('Od','O1','O2','Ox'):
         compile_run(folder,generated,main,optimization,b'')
     folder = root / 'frame-cell-result'
@@ -669,8 +751,8 @@ def main():
         ' const XrtStringBacking *value=(const XrtStringBacking *)s;(void)context;\n'
         ' if(!value || value->length!=4||memcmp(value->bytes,"kept",4))abort();\n'
         ' XrtManagedHeader *old=s;s=NULL;xrt_managed_drop(old);}\n'
-        'int main(void){const XrtSourceMap map={NULL,0,NULL,0};xrt_run_standalone(&map,consume,NULL,0);\n'
-        ' xrt_run_standalone(&map,consume,NULL,0);return 0;}\n', encoding='ascii')
+        'int main(void){const XrtSourceMap map={NULL,0,NULL,0};xrt_run_standalone(&map,consume,NULL,0, NULL);\n'
+        ' xrt_run_standalone(&map,consume,NULL,0, NULL);return 0;}\n', encoding='ascii')
     for variant in ('raw', 'sccp'):
         child = folder / variant
         child.mkdir()

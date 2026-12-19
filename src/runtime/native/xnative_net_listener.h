@@ -6,7 +6,6 @@
 #ifndef XRAY_NATIVE_NET_LISTENER_H
 #define XRAY_NATIVE_NET_LISTENER_H
 
-#include "xnative_host_nullable.h"
 #include "xnative_value_image.h"
 #include "xray_native_connect.h"
 #include "os/os_net_accept.h"
@@ -31,13 +30,14 @@ typedef struct XrtNativeAcceptCall {
     XrtManagedHeader *listener;
     const XrtValuePlan *listener_plan;
     XrtBoundClass connection;
-    XrtHostNullableSlots output;
     uint64_t deadline_ms;
 } XrtNativeAcceptCall;
 
 XR_FUNC XrtManagedStatus xrt_listener_bind(XrtBillingOwner *, XrtManagedLease, XrtManagedOps **);
-XR_FUNC XrtManagedStatus xrt_listener_open(const XrtHostNullableSlots *, XrtBoundClass,
-    XrtListenerOptions, uint32_t source);
+/* An opened listener lands in the true-empty output; a refused open leaves it
+ * empty for None. */
+XR_FUNC XrtManagedStatus xrt_listener_open(XrtBoundClass, XrtListenerOptions, uint32_t source,
+    XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_listener_close(XrtManagedHeader *, const XrtValuePlan *);
 XR_FUNC XrtManagedStatus xrt_listener_fd(const XrtManagedHeader *, const XrtValuePlan *, int64_t *);
 XR_FUNC XrtManagedStatus xrt_listener_port(const XrtManagedHeader *, const XrtValuePlan *, int64_t *);
@@ -68,9 +68,11 @@ XR_FUNC XrOsAcceptKey xrt_listener_accept_key(const XrtListenerAccept *);
 XR_FUNC XrtManagedStatus xrt_listener_accept_take(XrtListenerAccept *, XrOsAcceptResult *, XrtManagedHeader **empty);
 XR_FUNC void xrt_listener_accept_drop(XrtListenerAccept *);
 
-/* The scheduler wrapper borrows slot coordinates while its provider record
- * owns the listener and result independently of the activation. */
-XR_FUNC XrtManagedStatus xrt_native_accept_begin(const XrtNativeAcceptCall *, XrtAcceptWait *, XrOsAcceptResult *);
-XR_FUNC XrtManagedStatus xrt_native_accept_finish(XrtAcceptWait *, XrOsAcceptResult *);
+/* The scheduler wrapper's provider record owns the listener and result
+ * independently of the activation. A completed accept fills the empty output
+ * with the accepted connection, or leaves it empty for None. */
+XR_FUNC XrtManagedStatus xrt_native_accept_begin(const XrtNativeAcceptCall *, XrtAcceptWait *, XrOsAcceptResult *,
+    XrtManagedHeader **empty);
+XR_FUNC XrtManagedStatus xrt_native_accept_finish(XrtAcceptWait *, XrOsAcceptResult *, XrtManagedHeader **empty);
 
 #endif // XRAY_NATIVE_NET_LISTENER_H

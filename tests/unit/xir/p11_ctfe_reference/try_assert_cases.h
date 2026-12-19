@@ -16,71 +16,30 @@ static XrXirArtifact *slice_try_artifact(XrXirCompileContext *context) {
     for(uint32_t i=0;i<fold->instruction_count;++i) {
         const XrXirInstruction *op=&fold->instructions[i];
         CHECK(op->op!=XR_XIR_CALL && op->op!=XR_XIR_INVOKE && op->op!=XR_XIR_CALL_INDIRECT);
-        constant|=op->op==XR_XIR_CONST_INT && op->type==XR_XIR_I64 && op->immediate==446;
+        constant|=op->op==XR_XIR_CONST_INT && op->type==XR_XIR_I64 && op->immediate==17;
     }
     CHECK(constant);return slice_lower(context,&source);
 }
-static void slice_try_error(const XrXirPanicPayload *panic) {
-    XrXirValue error={0},text={0},number={0};
-    CHECK(panic->detail.code==446 && xr_xir_panic_error_borrow(panic,&error));
-    CHECK(error.type>=XR_XIR_CONSTRUCTED_TYPE_BASE && xr_xir_value_arena(&error));
-    XrXirFormatCursor root={0},child={0};XrXirFormatAggregate aggregate={0};
-    CHECK(xr_xir_value_format_cursor(&error,&root) && xr_xir_value_format_aggregate(&root,&aggregate));
-    CHECK(aggregate.name.length==10 && !memcmp(aggregate.name.bytes,"ProbeError",10));
-    CHECK(aggregate.member.length==3 && !memcmp(aggregate.member.bytes,"Bad",3) && aggregate.count==2);
-    CHECK(xr_xir_value_format_child(&root,0,&child) && xr_xir_value_format_leaf(&child,&text));
+static void slice_try_message(const XrXirValue *value) {
+    static const char expected[]="received \xc3\xa9\0\xe7\x95\x8c";
     const char *bytes=NULL;size_t length=0;
-    CHECK(xr_xir_string_view(&text,&bytes,&length) && length==6 && !memcmp(bytes,"\xc3\xa9\0\xe7\x95\x8c",6));
-    CHECK(xr_xir_value_format_child(&root,1,&child) && xr_xir_value_format_leaf(&child,&number));
-    CHECK(number.type==XR_XIR_I64 && number.payload==23);
-}
-static void slice_try_pause(XrXirCtfeCallRequest *request,CtfeCallExecution *execution,unsigned phase) {
-    bool owned=false;XrXirCellProvenance *cells=NULL;void *closure=NULL;
-    CHECK(ctfe_call_prepare_received(request,&owned,&cells,&closure)==XR_XIR_CTFE_OK && owned);
-    *execution=(CtfeCallExecution){.request=request,.artifact=request->evaluation.artifact,.steps=request->evaluation.limits.steps};
-    CHECK(ctfe_owned_new(execution->artifact,owned,&execution->owned)==XR_XIR_CTFE_OK);
-    execution->owned.cells=cells;execution->owned.closure=closure;execution->owned.loan_bytes=&execution->loan_bytes;
-    execution->owned.reachable=closure?(uint8_t *)((uint32_t *)closure+execution->artifact->module.function_count):NULL;
-    CHECK(ctfe_call_frame_new(execution,request->evaluation.function,UINT32_MAX,&execution->top)==XR_XIR_CTFE_OK);
-    execution->depth=1;execution->live_bytes=execution->top->bytes;
-    for(unsigned step=0;step<1024;++step) {
-        CtfeCallFrame *frame=execution->top;slice_activate(execution);
-        if(frame->state.leaving) {
-            if(phase==1 && frame->exit_kind==CTFE_EXIT_PANIC && frame->state.landing) return;
-            XrXirValue value={0};bool done=false;
-            CHECK(ctfe_cleanup_continue(execution,&value,&done)==XR_XIR_CTFE_OK && !done && !value.type);
-        } else {
-            XrXirOp opcode=frame->run.function->instructions[frame->state.instruction].op;
-            if((!phase && opcode==XR_XIR_PANIC_ERROR) || (phase==2 && opcode==XR_XIR_PANIC_MESSAGE)) return;
-            XirScalarCoreAction action={0};CHECK(ctfe_call_step(execution,&action)==XR_XIR_CTFE_OK);
-            if(action.kind==XIR_SCALAR_RETURN) {
-                XrXirValue value={0};CHECK(frame->parent && ctfe_call_return(execution,&action.value,&value)==XR_XIR_CTFE_OK && !value.type);
-            } else CHECK(action.kind==XIR_SCALAR_CONTINUE);
-        }
-    }
-    CHECK(false);
+    CHECK(xr_xir_string_view(value,&bytes,&length) && length==sizeof(expected)-1);
+    CHECK(!memcmp(bytes,expected,length));
 }
 static void slice_try_owner(void) {
     XrXirCompileContext context={0};slice_context_new(&context);XrXirArtifact *artifact=slice_try_artifact(&context);
-    XrXirCtfeCallRequest request=slice_request(artifact,"raw");CtfeCallExecution execution={0};slice_try_pause(&request,&execution,0);
-    XirScalarCoreAction action={0};CHECK(ctfe_call_step(&execution,&action)==XR_XIR_CTFE_OK);
-    CHECK(execution.top->exit_kind==CTFE_EXIT_PANIC);slice_try_error(&execution.top->panic);
-    XrXirPanicPayload held={0},copy={0};CHECK(xr_xir_panic_copy(&execution.top->panic,&held)==XR_XIR_VALUE_OK);
-    CHECK(xr_xir_panic_copy(&held,&copy)==XR_XIR_VALUE_OK);XrXirValue info={0},message={0};
-    CHECK(xr_xir_panic_info_new(execution.owned.domain,&copy,&info)==XR_XIR_VALUE_OK);
-    slice_execution_free(&execution);xr_xir_compile_artifact_free(artifact);xr_compile_resources_release(context.resources);
-    slice_try_error(&held);xr_xir_panic_drop(&copy);
-    CHECK(xr_xir_panic_info_message(&info,&message)==XR_XIR_VALUE_OK);
-    static const char expected[]="try! failed: ProbeError.Bad(\"\xc3\xa9\0\xe7\x95\x8c\", 23)";
-    const char *bytes=NULL;size_t length=0;CHECK(xr_xir_string_view(&message,&bytes,&length));
-    CHECK(length==sizeof(expected)-1 && !memcmp(bytes,expected,length));
-    xr_xir_value_drop(&message);xr_xir_value_drop(&info);xr_xir_panic_drop(&held);
+    XrXirCtfeCallRequest request=slice_request(artifact,"message");
+    XrXirValue message={0},copy={0};
+    CHECK(xr_xir_compile_ctfe_calls(&request,&message)==XR_XIR_CTFE_OK);
+    CHECK(xr_xir_value_copy(&message,&copy)==XR_XIR_VALUE_OK);
+    xr_xir_value_drop(&message);
+    xr_xir_compile_artifact_free(artifact);xr_compile_resources_release(context.resources);
+    slice_try_message(&copy);xr_xir_value_drop(&copy);
     CHECK(!source_fixture_compile_live && !source_fixture_compile_bytes);
-    puts("Source Error retains enum/UTF8/NUL/arena after packet, activation and compiler owner retire");
 }
 static void slice_try_vm(void) {
     XrXirCompileContext context={0};slice_context_new(&context);XrXirArtifact *artifact=slice_try_artifact(&context);
-    uint32_t entry=slice_function(&artifact->module,"raw");XrXirProgram *program=NULL;
+    uint32_t entry=slice_function(&artifact->module,"message");XrXirProgram *program=NULL;
     CHECK(xr_xir_compile_vm_program_take(&artifact,&program)==XR_XIR_OK && !artifact);
     XrXirInstanceConfig config;CHECK(xr_xir_instance_config_init(&config,sizeof(config))==XR_XIR_CALL_READY);
     XrXirInstance *instance=NULL;config.abi_version=35;
@@ -88,34 +47,35 @@ static void slice_try_vm(void) {
     config.abi_version=XR_XIR_CALL_ABI_VERSION;CHECK(xr_xir_instance_new(program,&config,&instance)==XR_XIR_CALL_READY);
     xr_xir_compile_program_drop(program);CHECK(xr_xir_instance_start(instance,entry,NULL,0)==XR_XIR_CALL_READY);
     XrXirInstanceResult result=xr_xir_instance_poll_bounded(instance,UINT64_MAX);
-    CHECK(result.outcome.status==XR_XIR_CALL_RUNTIME_PANIC);slice_try_error(&result.outcome.panic);
-    XrXirCallResult held={0};CHECK(xr_xir_call_result_copy(&result.outcome,&held)==XR_XIR_VALUE_OK);
+    CHECK(result.outcome.status==XR_XIR_CALL_RETURNED);
+    XrXirValue held={0};CHECK(xr_xir_instance_take_result(instance,&held)==XR_XIR_CALL_RETURNED);
     CHECK(xr_xir_instance_free(instance)==XR_XIR_CALL_READY);xr_compile_resources_release(context.resources);
-    slice_try_error(&held.panic);xr_xir_call_result_drop(&held);
+    slice_try_message(&held);xr_xir_value_drop(&held);
     CHECK(!source_fixture_compile_live && !source_fixture_compile_bytes);
-    puts("Actual VM unhandled try panic owns original Error after Instance and Program retirement");
 }
 static void slice_try_resources(void) {
     XrXirCompileContext context={0};slice_context_new(&context);XrXirArtifact *artifact=slice_try_artifact(&context);
     XrXirCtfeCallRequest request=slice_request(artifact,"message");
-    for(unsigned point=0;point<3;++point) {
-        CtfeCallExecution execution={0};slice_try_pause(&request,&execution,point?2:1);
-        XrCompileResourceStats before={0},after={0};CHECK(xr_compile_resources_stats(context.resources,&before)==XR_COMPILE_RESOURCE_OK);
-        size_t attempts=source_fixture_compile_attempts;source_fixture_compile_injected=false;
-        source_fixture_compile_fail_at=attempts+(point==2?1:0);
-        XrXirCtfeStatus status;
-        if(!point) status=ctfe_panic_land(&execution);
-        else {XirScalarCoreAction action={0};status=ctfe_call_step(&execution,&action);}
+    XrXirValue answer={0};size_t start=source_fixture_compile_attempts;
+    CHECK(xr_xir_compile_ctfe_calls(&request,&answer)==XR_XIR_CTFE_OK);
+    size_t sites=source_fixture_compile_attempts-start;CHECK(sites>=3);
+    slice_try_message(&answer);xr_xir_value_drop(&answer);
+    XrCompileResourceStats before={0},after={0};
+    CHECK(xr_compile_resources_stats(context.resources,&before)==XR_COMPILE_RESOURCE_OK);
+    for(size_t site=0;site<sites;++site) {
+        source_fixture_compile_injected=false;
+        source_fixture_compile_fail_at=source_fixture_compile_attempts+site;
+        XrXirCtfeStatus status=xr_xir_compile_ctfe_calls(&request,&answer);
         source_fixture_compile_fail_at=SIZE_MAX;
         CHECK(status==XR_XIR_CTFE_OUT_OF_MEMORY && source_fixture_compile_injected);
+        CHECK(!answer.type && !answer.reserved && !answer.payload);
         CHECK(xr_compile_resources_stats(context.resources,&after)==XR_COMPILE_RESOURCE_OK && before.held_bytes==after.held_bytes);
-        if(!point) slice_try_error(&execution.top->panic);
-        slice_execution_free(&execution);
+        CHECK(xr_xir_compile_ctfe_calls(&request,&answer)==XR_XIR_CTFE_OK);
+        slice_try_message(&answer);xr_xir_value_drop(&answer);
+        CHECK(xr_compile_resources_stats(context.resources,&after)==XR_COMPILE_RESOURCE_OK && before.held_bytes==after.held_bytes);
     }
-    XrXirValue answer={0};CHECK(xr_xir_compile_ctfe_calls(&request,&answer)==XR_XIR_CTFE_OK && answer.type==XR_XIR_STRING);
-    xr_xir_value_drop(&answer);xr_xir_compile_artifact_free(artifact);xr_compile_resources_release(context.resources);
+    xr_xir_compile_artifact_free(artifact);xr_compile_resources_release(context.resources);
     CHECK(!source_fixture_compile_live && !source_fixture_compile_bytes);
-    puts("Actual panic owner/message OOM prefixes unwind held storage; original resource owner reused");
 }
 static void slice_try_controls(void) {
     XrXirCompileContext context={0};slice_context_new(&context);XrXirArtifact *artifact=slice_try_artifact(&context);
@@ -131,10 +91,10 @@ static void slice_try_controls(void) {
     request.evaluation.control=NULL;XrXirValue value={0};CHECK(xr_xir_compile_ctfe_calls(&request,&value)==XR_XIR_CTFE_OK);
     xr_xir_value_drop(&value);request=slice_request(artifact,"raw");
     CHECK(xr_xir_compile_ctfe_calls(&request,&value)==XR_XIR_CTFE_TRY_ASSERT_FAILURE && !value.type && !value.payload);
-    request=slice_request(artifact,"originalPanic");CHECK(xr_xir_compile_ctfe_calls(&request,&value)==XR_XIR_CTFE_OK && value.type==XR_XIR_I64 && value.payload==420);
+    request=slice_request(artifact,"originalPanic");CHECK(xr_xir_compile_ctfe_calls(&request,&value)==XR_XIR_CTFE_DIVIDE_BY_ZERO && !value.type && !value.payload);
     xr_xir_compile_artifact_free(artifact);xr_compile_resources_release(context.resources);
     CHECK(!source_fixture_compile_live && !source_fixture_compile_bytes);
-    puts("Cancelled/deadline stay outside business/panic; uncaught try has exact failure and ordinary panic stays420");
+    puts("Cancelled/deadline stay outside business/panic; uncaught try has exact failure and division is diagnosed");
 }
 static void slice_try_memory(void) {
     uint64_t peak=0;CHECK(slice_memory_attempt("try_assert_owned",0,&peak)==XR_XIR_OK && peak>1);

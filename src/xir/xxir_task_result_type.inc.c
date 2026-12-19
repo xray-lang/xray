@@ -28,16 +28,14 @@ XR_FUNC bool xr_xir_task_result_type_info(const XrXirTypes *types,XrXirType type
     XrXirType element=node->nominal.arguments[0],error=node->nominal.arguments[1];
     if(!task_result_error_shape(types,error))return false;
     if(node->nominal.field_count) {
-        if(node->nominal.field_count!=3 || !node->nominal.fields ||
-            node->nominal.fields[0]!=element || node->nominal.fields[1]!=XR_XIR_ERROR ||
-            node->nominal.fields[2]!=XR_XIR_PANIC_INFO)return false;
+        if(node->nominal.field_count!=2 || !node->nominal.fields ||
+            node->nominal.fields[0]!=element || node->nominal.fields[1]!=XR_XIR_ERROR)return false;
     } else {
         if(!types->nominals->declarations || node->nominal.fields)return false;
         const XrXirNominalDeclaration *d=&types->nominals->declarations[node->nominal.declaration];
-        if(!d->fields || d->field_count!=3 || !d->constraints ||
+        if(!d->fields || d->field_count!=2 || !d->constraints ||
             d->fields[0].type!=(XrXirType)XR_XIR_TYPE_PARAMETER_BASE ||
             d->fields[1].type!=XR_XIR_ERROR ||
-            d->fields[2].type!=XR_XIR_PANIC_INFO ||
             !(d->constraints[1].markers&XR_XIR_CONSTRAINT_ERROR))return false;
     }
     *output=(XrXirTaskResultType){type,element,error};return true;

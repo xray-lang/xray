@@ -1,0 +1,29 @@
+final class Gate implements Sendable {
+    private const readers: Atomic<i64>
+    private const value: i64
+    init(readers: Atomic<i64>, value: i64) {
+        this.readers = readers
+        this.value = value
+    }
+    read<U>(body: fn(i64) -> U) -> U {
+        this.readers.fetchAdd(1, Ordering.AcquireRelease)
+        defer { this.readers.fetchSub(1, Ordering.AcquireRelease) }
+        return body(this.value)
+    }
+}
+const active = Atomic<i64>(0)
+const gate = Gate(active, 41)
+fn testValue(v: i64) -> bool {
+    return v == 41 && active.load(Ordering.Acquire) == 1
+}
+fn positive() -> bool { return gate.read(testValue) }
+fn matches(expected: i64) -> bool { return gate.read((v) => v == expected) }
+
+fn trial() {
+    var t = go positive()
+    print(await t)
+    print(active.load(Ordering.Acquire))
+    print(matches(42))
+    print(active.load(Ordering.Acquire))
+}
+trial()

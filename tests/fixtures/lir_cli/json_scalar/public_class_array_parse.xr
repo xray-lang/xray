@@ -30,10 +30,10 @@ fn rejected(text: string, wanted: JSON.ParseError) {
         print(len(unexpected))
         assert(false)
     } catch (error: JSON.ParseError) {
-        assertEqual(error, wanted)
+        assert(error == wanted)
         print(error)
     }
-    assertEqual(constructors, before)
+    assert(constructors == before)
 }
 
 fn verify() {

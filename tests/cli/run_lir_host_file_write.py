@@ -63,7 +63,9 @@ def main() -> None:
                 check_files(native_dir, seed, absent)
                 assert built[0] == 0 and not built[2] and output.is_file(), ("build", built, "VM", vm)
                 native = run([output], native_dir, work / "native-run")
-                assert vm == native == (0, case["stdout_utf8"].encode("utf-8"), b""), (vm, native)
+                diagnostic = case.get("stderr_utf8", "").replace("{raw_source}", str(source))
+                outcome = (case.get("exit", 0), case["stdout_utf8"].encode("utf-8"), diagnostic.encode("utf-8"))
+                assert vm == native == outcome, (vm, native)
                 for cwd in vm_dir, native_dir:
                     check_files(cwd, expected, absent)
             except (AssertionError, subprocess.TimeoutExpired) as error:

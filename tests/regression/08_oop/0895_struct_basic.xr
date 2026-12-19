@@ -50,23 +50,23 @@ fn test_struct_basic() {
     var p = Point()
     p.x = 3.0
     p.y = 4.0
-    assert(p.x == 3.0)
-    assert(p.y == 4.0)
+    expect(p.x == 3.0)
+    expect(p.y == 4.0)
 
     // === Struct with method ===
 
     var a = Vec2()
     a.x = 3.0
     a.y = 4.0
-    assert(a.magnitude_sq() == 25.0)
+    expect(a.magnitude_sq() == 25.0)
 
     var b = Vec2()
     b.x = 1.0
     b.y = 2.0
 
     var c = a.add(b)
-    assert(c.x == 4.0)
-    assert(c.y == 6.0)
+    expect(c.x == 4.0)
+    expect(c.y == 6.0)
 
     // === Struct with int fields ===
 
@@ -75,9 +75,9 @@ fn test_struct_basic() {
     red.g = 0
     red.b = 0
     red.a = 255
-    assert(red.r == 255)
-    assert(red.g == 0)
-    assert(red.a == 255)
+    expect(red.r == 255)
+    expect(red.g == 0)
+    expect(red.a == 255)
 
     // === Struct with mixed field types ===
 
@@ -86,16 +86,16 @@ fn test_struct_basic() {
     r.y = 20.0
     r.width = 100.0
     r.height = 50.0
-    assert(r.area() == 5000.0)
+    expect(r.area() == 5000.0)
 
     // === Struct with static method ===
 
-    assert(MathHelper.pi() > 3.14)
-    assert(MathHelper.pi() < 3.15)
+    expect(MathHelper.pi() > 3.14)
+    expect(MathHelper.pi() < 3.15)
 
     // === Struct typeof ===
     var p2 = Point()
-    assert(typeName(p2) == "Point")
+    expect(typeName(p2) == "Point")
 
     // === Multiple struct instances ===
     var points: Array<Point> = []
@@ -105,9 +105,9 @@ fn test_struct_basic() {
         pt.y = (i * 2 as f64)
         points.push(pt)
     }
-    assert(len(points) == 5)
-    assert(points[0].x == 0.0)
-    assert(points[4].x == 4.0)
-    assert(points[4].y == 8.0)
+    expect(len(points) == 5)
+    expect(points[0].x == 0.0)
+    expect(points[4].x == 4.0)
+    expect(points[4].y == 8.0)
 }
 

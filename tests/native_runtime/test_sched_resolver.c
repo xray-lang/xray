@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "slot_support.h"
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); exit(1); } } while (0)
 
@@ -93,7 +94,7 @@ static XrtTaskStep resolver_resume(void *context, XrtTaskResult ready) {
         CHECK(xrt_managed_slot_borrow(probe->frame, 1, &owner) == XRT_MANAGED_OK && !owner);
     } else {
         CHECK(ready.kind == XRT_TASK_VALUE);
-        CHECK(xrt_native_resolve_finish(&probe->lookup, probe->frame, 1) == XRT_MANAGED_OK);
+        CHECK(SLOT_INTO(probe->frame, 1, xrt_native_resolve_finish(&probe->lookup, &slot_out)) == XRT_MANAGED_OK);
         CHECK(xrt_managed_slot_borrow(probe->frame, 1, &owner) == XRT_MANAGED_OK);
         CHECK(xrt_backing_array_matches(owner, XRT_BACKING_ARRAY_STRING));
         const XrtArrayBacking *rows = (const XrtArrayBacking *)owner;
@@ -115,10 +116,11 @@ static XrtTaskStep resolver_start(void *context, uint32_t role, const int64_t *a
     CHECK(!count);
     probe->root = xrt_native_managed_root(1);
     CHECK(xrt_managed_frame_enter(probe->root, 2, &probe->frame) == XRT_MANAGED_OK);
-    xrt_native_string_create(probe->frame, 0, "localhost", sizeof("localhost") - 1, 1);
+    slot_keep(probe->frame, 0, xrt_native_string_create("localhost", sizeof("localhost") - 1, 1));
     XrtManagedHeader *host = NULL;
     CHECK(xrt_managed_slot_borrow(probe->frame, 0, &host) == XRT_MANAGED_OK && host);
-    CHECK(xrt_native_resolve_begin((const XrtStringBacking *)host, &probe->lookup, probe->frame, 1) == XRT_MANAGED_OK);
+    CHECK(SLOT_INTO(probe->frame, 1, xrt_native_resolve_begin((const XrtStringBacking *)host, &probe->lookup,
+        &slot_out)) == XRT_MANAGED_OK);
     CHECK(probe->lookup.request && probe->lookup.ready == XRT_TASK_PARKED);
     CHECK(xrt_sched_spawn(s, resolver_peer, probe, 0, NULL, 0, &probe->peer) == XRT_MANAGED_OK);
     return (XrtTaskStep){.wait_for=probe->lookup.ready,.resume=resolver_resume,.frame=probe,
@@ -161,7 +163,7 @@ void test_sched_resolver(const XrtSourceLocation *location) {
         atomic_store_explicit(&active_probe, &probe, memory_order_release);
         const XrtTestRetirementHook retirement = {.retiring=resolver_retired,.context=&probe};
         CHECK(xrt_run_embedded_test_action(locations, &failure, resolver_run, &probe, &values,
-            xr_os_io_file_metadata_close, &retirement, NULL, (XrtTestActionBudget){0}) == XRT_EXECUTION_COMPLETED);
+            xr_os_io_file_metadata_close, &retirement, NULL, (XrtTestActionOptions){0}) == XRT_EXECUTION_COMPLETED);
         CHECK(probe.retired && xrt_value_root_empty(&values));
         atomic_store_explicit(&active_probe, NULL, memory_order_release);
         xr_cond_destroy(&probe.changed);

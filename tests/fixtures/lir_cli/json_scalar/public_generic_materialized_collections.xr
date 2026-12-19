@@ -12,7 +12,7 @@ fn expectedFailure<T: JSON.Decodable>(root: JSON.Value, path: JSON.Path, expecte
     try {
         const discarded = requireCollection<T>(root, path)
     } catch (err: JSON.PathError) {
-        assertEqual(err, expected)
+        assert(err == expected)
         print(label)
         caught = true
     }

@@ -1,0 +1,8 @@
+// death: E0446
+fn run(input: JSON.Value) {
+    var xs = [1, 2, 3]
+    var view: Slice<i64> = xs[try! JSON.require<i64>(input, ["lower"]):try! JSON.require<i64>(input, ["upper"])]
+    print(len(view))
+}
+
+run(try! JSON.parseValue("{\"bad\":\"bad\",\"lower\":\"a\",\"upper\":\"b\"}"))

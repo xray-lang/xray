@@ -21,8 +21,8 @@ fn test_work_queue_close_fanout() {
     q.close()
 
     var results = await all [t1, t2, t3, t4]
-    assertEqual(results[0], -1)
-    assertEqual(results[1], -1)
-    assertEqual(results[2], -1)
-    assertEqual(results[3], -1)
+    expectEqual(results[0], -1)
+    expectEqual(results[1], -1)
+    expectEqual(results[2], -1)
+    expectEqual(results[3], -1)
 }

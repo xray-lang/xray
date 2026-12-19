@@ -30,12 +30,12 @@ fn reject(root: JSON.Value, path: JSON.Path, expected: JSON.PathError) {
         const unexpected = JSON.require<Array<Item>>(root, path)
         print(len(unexpected))
     } catch (error: JSON.PathError) {
-        assertEqual(error, expected)
+        assert(error == expected)
         print(error)
         caught = true
     }
     assert(caught)
-    assertEqual(constructors, before)
+    assert(constructors == before)
 }
 
 fn verify(root: JSON.Value) {
@@ -58,7 +58,7 @@ fn verify(root: JSON.Value) {
     print(found![1].name)
     print(required[0].name)
     print(constructors)
-    assertEqual(constructors, 4)
+    assert(constructors == 4)
 }
 
 verify(try! JSON.parseValue("{\"data\":[[{\"name\":\"北\",\"rank\":1},{\"name\":\"南\",\"rank\":2}]],\"empty\":[],\"nil\":null,\"late\":[{\"name\":\"initial\",\"rank\":1},{\"name\":\"bad\",\"rank\":true}],\"unknown\":[{\"name\":\"initial\",\"rank\":1},{\"name\":\"bad\",\"rank\":2,\"other\":true}]}"))

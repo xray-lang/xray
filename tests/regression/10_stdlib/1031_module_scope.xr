@@ -11,13 +11,13 @@ import "./modules/mod_b" as b
 @test
 fn test_mod_a_works() {
     var result = a.publicFn()
-    assertEqual(result, "A-helper-1.0")
+    expectEqual(result, "A-helper-1.0")
 }
 
 @test
 fn test_mod_b_works() {
     var result = b.publicFn()
-    assertEqual(result, "B-helper-2.0")
+    expectEqual(result, "B-helper-2.0")
 }
 
 @test
@@ -25,14 +25,14 @@ fn test_modules_independent() {
     // 两个模块的内部状态互不干扰
     var resultA = a.publicFn()
     var resultB = b.publicFn()
-    assertEqual(resultA != resultB, true)
+    expectEqual(resultA != resultB, true)
 }
 
 @test
 fn test_repeated_calls() {
     // 多次调用确保状态正确
-    assertEqual(a.publicFn(), "A-helper-1.0")
-    assertEqual(b.publicFn(), "B-helper-2.0")
-    assertEqual(a.publicFn(), "A-helper-1.0")
-    assertEqual(b.publicFn(), "B-helper-2.0")
+    expectEqual(a.publicFn(), "A-helper-1.0")
+    expectEqual(b.publicFn(), "B-helper-2.0")
+    expectEqual(a.publicFn(), "A-helper-1.0")
+    expectEqual(b.publicFn(), "B-helper-2.0")
 }

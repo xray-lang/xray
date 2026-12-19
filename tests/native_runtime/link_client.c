@@ -6,6 +6,6 @@ static void root(void *context) {
     xrt_print_line(&piece, 1, 0);
 }
 int main(void) {
-    xrt_run_standalone(&xrt_standalone_source_map, root, NULL, 0);
+    xrt_run_standalone(&xrt_standalone_source_map, root, NULL, 0, NULL);
     return 0;
 }

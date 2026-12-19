@@ -1,0 +1,8 @@
+// death: E0445
+// Program invariants remain fatal in the presence of test assertions.
+try {
+    expect(true)
+    assert(false, "invariant")
+} catch (failure: TestFailure) {
+    print("wrong failure")
+}

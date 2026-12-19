@@ -297,7 +297,6 @@ fn pair(a: i64, b: i64) -> (i64, i64) {
 ThrowStmt ::= 'throw' Expression
 TryStmt   ::= 'try' Block CatchClause+
 CatchClause ::= 'catch' '(' CatchHeader ')' Block
-             |  'catch' 'panic' ('(' Identifier (':' Type)? ')')? Block
 CatchHeader ::= Identifier (':' Type)?
              |  EnumPattern (',' EnumPattern)*
 ```
@@ -315,22 +314,16 @@ try { throw AppError.NotFound } catch (e) {
     }
 }
 
-// catch panic (p) 是运行时故障（除零、越界、expr!）的独立边界
-try { risky() } catch panic (p) {
-    log.error("fault:", p)
-}
-
-throw AppError.NotFound                      // 值返回错误通道
-// 没有 finally；用 defer 做确定性清理（见 §4.9）
+throw AppError.NotFound
 ```
 <!-- /xr-source -->
 
 **语义**：
-- `try` 必须至少跟一个 `catch` 或 `catch panic` 子句。
+- `try` 语句必须至少跟一个 `catch` 子句。
 - `catch (e)` 捕获经值返回通道传播的可恢复错误（用户 `throw <enum>`）；用 `match (e)` 解构错误值。
 - `catch (e: T)` 按具体 enum 类型过滤，`catch (Enum.Variant { … })` 按同一 enum 的 variant pattern 过滤（见 §8.1.2）；普通 `catch` 的头部必须写在括号内。
-- `catch panic (p)` 捕获运行时故障（除零、越界、`expr!`、`assert`），与可恢复错误严格分离。
-- `throw` 的操作数是错误值（通常为 enum），经值返回通道传播：不分配 `PanicInfo`、不展开栈；需要传播或捕获错误的调用边界只经过可预测分支。
+- `catch` 只处理业务错误。运行时 panic 结束进程。
+- `throw` 的操作数是错误值（通常为 enum），经值返回通道传播：不展开栈；需要传播或捕获错误的调用边界只经过可预测分支。
 - 没有 `finally`：用 `defer`（§4.9）做确定性清理。
 - 完整错误语义见 [§8](#8-错误处理-error-handling)。
 
@@ -378,7 +371,7 @@ fn late_binding_and_copy() {
 - cleanup 块读取的可移动 owner 会形成持续到所属块退出的词法 loan；在此之前 `move` 或返回该 owner 报 `E0382`。普通重绑定/修改仍然允许。
 - `defer` 绑定到包含它的**最近真实块** `{ ... }`。函数体本身也是块，因此写在函数体顶层的 `defer` 仍在函数退出前执行。
 - **LIFO**：同一块内多个 `defer` 按声明的逆序执行。
-- **必执行**：所属块正常结束，或通过 `break`、`continue`、`return`、值错误传播、panic 展开退出时都执行。
+- 所属块正常结束、执行循环转移或返回、传播业务错误或取消展开时执行。panic 不运行 `defer`（§8.2.1）。
 - 循环体内的 `defer` 每轮迭代结束时执行，不会堆积到函数尾。
 - `defer` 是 Xray 唯一的确定性清理机制（取代其他语言的 `finally`）：它绑定词法块退出边，而不是整个函数的单一栈尾。
 - **`defer` 体不得让业务错误逃逸**：cleanup 块的静态错误类型必须为 `Never`，否则报 `E0387`；业务错误须在 `defer` 体内捕获处理，或通过不抛错的 API 完成清理。业务错误没有运行时兜底路径。完整规则见 §8.3.1；清理期间独立的 panic 规则见 §8.2.5。
@@ -734,7 +727,6 @@ fn pair(a: i64, b: i64) -> (i64, i64) {
 ThrowStmt ::= 'throw' Expression
 TryStmt   ::= 'try' Block CatchClause+
 CatchClause ::= 'catch' '(' CatchHeader ')' Block
-             |  'catch' 'panic' ('(' Identifier (':' Type)? ')')? Block
 CatchHeader ::= Identifier (':' Type)?
              |  EnumPattern (',' EnumPattern)*
 ```
@@ -753,23 +745,16 @@ try { throw AppError.NotFound } catch (e) {
     }
 }
 
-// catch panic (p) is a separate boundary for runtime faults
-// (div-by-zero, out-of-bounds, expr!)
-try { risky() } catch panic (p) {
-    log.error("fault:", p)
-}
-
-throw AppError.NotFound                      // value-return error channel
-// There is no finally; use defer for deterministic cleanup (see §4.9)
+throw AppError.NotFound
 ```
 <!-- /xr-source -->
 
 **Semantics**:
-- A `try` must be followed by at least one `catch` or `catch panic` clause.
+- A `try` statement requires at least one `catch` clause.
 - `catch (e)` catches recoverable errors propagated through the value-return channel (a user `throw <enum>`); use `match (e)` to destructure the error value.
 - `catch (e: T)` filters by a concrete enum type, and `catch (Enum.Variant { … })` filters by variant patterns of one enum (see §8.1.2); an ordinary `catch` header is always parenthesized.
-- `catch panic (p)` catches runtime faults (div-by-zero, out-of-bounds, `expr!`, `assert`), strictly separated from recoverable errors.
-- The `throw` operand is an error value (typically an enum) propagated through the value-return channel: no `PanicInfo` allocation, no stack unwinding, and only a predictable branch at call boundaries that may propagate or catch errors.
+- `catch` handles business errors. A runtime panic terminates the process.
+- `throw` propagates an enum value through the error channel. A call that can return an error needs only a predictable branch on success.
 - There is no `finally`: use `defer` (§4.9) for deterministic cleanup.
 - For full error semantics see [§8](#8-error-handling).
 
@@ -817,7 +802,7 @@ fn late_binding_and_copy() {
 - A movable owner read by a cleanup block is under a lexical loan until the owning block exits. Moving or returning it earlier reports `E0382`; ordinary rebinding and mutation remain legal.
 - A `defer` belongs to the nearest enclosing real block `{ ... }`. A function body is a block, so a top-level function-body `defer` still runs before the function exits.
 - **LIFO**: multiple `defer` statements in the same block run in reverse declaration order.
-- **Always executes**: runs when the owning block falls through or exits by `break`, `continue`, `return`, value-error propagation, or panic unwinding.
+- A `defer` runs on fallthrough, loop transfer, return, business-error propagation and cancellation unwinding. Panic runs no `defer` (§8.2.1).
 - A `defer` inside a loop body runs at the end of each iteration, not at the end of the function.
 - `defer` is Xray's only deterministic-cleanup mechanism (replacing other languages' `finally`): it is bound to lexical block exits, not to a single function tail.
 - **No business error may escape a `defer` body**: the cleanup block's static error type must be `Never`, otherwise `E0387` is reported; business errors must be caught inside the `defer` body, or cleanup must use a non-throwing API. Business errors have no runtime fallback path. Full rules are in §8.3.1; the independent rules for panic during cleanup are in §8.2.5.

@@ -8,9 +8,9 @@ fn worker(n: i64) -> string {
 }
 fn check() {
     const good = go worker(3)
-    const bad = go worker(0)
     const first = await good
     print(first)
+    const bad = go worker(0)
     print(await bad)
 }
 check()

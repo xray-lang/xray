@@ -1,0 +1,20 @@
+// death: E0432
+// Exercise the pull protocol on collection positions. The direct iterator
+// API is covered independently by the sibling fixture.
+fn positions(count: i64) -> Iterator<i64> {
+    for (i in 0..count) { yield i }
+}
+
+fn test() {
+    var m = {"k": 1, "j": 2}
+    var keys = m.keys()
+    var mei = positions(len(keys))
+    while (mei.hasNext()) {
+        var key = keys[mei.next()]
+        print("map-entry " + key + "=" + string(m[key]))
+    }
+    var stale = mei.next()
+    print("unreachable " + keys[stale])
+}
+
+test()

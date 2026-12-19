@@ -5,8 +5,8 @@ import time
 
 const q: WorkQueue<i64> = WorkQueue<i64>(2, 2)
 
-fn delayed_push(value: i64) -> i64 {
-    assert(q.push(value, 0))
+fn delayed_push(value: i64) throws(TestFailure) -> i64 {
+    expect(q.push(value, 0))
     return value
 }
 
@@ -18,9 +18,9 @@ fn test_work_queue_blocking_pop() {
     }()
     time.sleep(1)
     var producer = go delayed_push(42)
-    assertEqual(await producer, 42)
-    assertEqual(await consumer, 42)
+    expectEqual(await producer, 42)
+    expectEqual(await consumer, 42)
 
     q.close()
-    assertEqual(q.pop(0), null)
+    expectEqual(q.pop(0), null)
 }

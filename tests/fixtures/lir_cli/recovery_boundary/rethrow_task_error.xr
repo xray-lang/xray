@@ -1,0 +1,22 @@
+enum Failure { Bad { text: string, number: i64 } }
+
+fn divide(n: i64) -> i64 { return 1 / n }
+
+fn fail(n: i64) throws(Failure) -> i64 {
+    defer { const ignored = divide(n) }
+    throw Failure.Bad { text: "old é\0界", number: 23 }
+}
+
+fn worker(n: i64) -> i64 {
+    try { return fail(n) }
+    catch (original) {
+        try { throw original }
+        catch (e: Failure) {
+            return match (e) { Failure.Bad { text: t, number: n } => t == "old é\0界" && n == 23 ? 42 : -3, }
+        }
+        catch (e) { return -4 }
+    }
+}
+
+const t = go worker(1)
+print(await t)

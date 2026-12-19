@@ -7,34 +7,34 @@ struct User {
 
 @test
 fn test_parse_primitives() {
-    assertEqual(try! JSON.require<i64>(try! JSON.parseValue("42"), []), 42)
-    assertEqual(try! JSON.require<f64>(try! JSON.parseValue("3.14"), []), 3.14)
-    assertEqual(try! JSON.require<bool>(try! JSON.parseValue("true"), []), true)
-    assertEqual(try! JSON.require<string>(try! JSON.parseValue("\"hello\""), []), "hello")
-    assert(JSON.isNull(try! JSON.parseValue("null")))
+    expectEqual(try! JSON.require<i64>(try! JSON.parseValue("42"), []), 42)
+    expectEqual(try! JSON.require<f64>(try! JSON.parseValue("3.14"), []), 3.14)
+    expectEqual(try! JSON.require<bool>(try! JSON.parseValue("true"), []), true)
+    expectEqual(try! JSON.require<string>(try! JSON.parseValue("\"hello\""), []), "hello")
+    expect(JSON.isNull(try! JSON.parseValue("null")))
 }
 
 @test
 fn test_parse_collections() {
     var root = try! JSON.parseValue("{\"name\":\"Ada\",\"items\":[1,2,3]}")
-    assertEqual(typeName(JSON.asObject(root)!), "Map")
-    assertEqual(try! JSON.require<string>(root, ["name"]), "Ada")
-    assertEqual(try! JSON.require<i64>(root, ["items", 2]), 3)
+    expectEqual(typeName(JSON.asObject(root)!), "Map")
+    expectEqual(try! JSON.require<string>(root, ["name"]), "Ada")
+    expectEqual(try! JSON.require<i64>(root, ["items", 2]), 3)
     var items = JSON.asArray(try! JSON.require<JSON.Value>(root, ["items"]))
-    assert(items != null)
-    assertEqual(len(items!), 3)
+    expect(items != null)
+    expectEqual(len(items!), 3)
 }
 
 @test
 fn test_stringify_structural_object() {
     var user = User{ name: "Ada", age: 37 }
-    assertEqual(try! JSON.stringify(user), "{\"name\":\"Ada\",\"age\":37}")
+    expectEqual(try! JSON.stringify(user), "{\"name\":\"Ada\",\"age\":37}")
 }
 
 @test
 fn test_is_valid() {
-    assert(JSON.isValid("[1,2,3]"))
-    assert(JSON.isValid("{\"a\":1}"))
-    assert(!JSON.isValid("{broken"))
-    assert(!JSON.isValid("NaN"))
+    expect(JSON.isValid("[1,2,3]"))
+    expect(JSON.isValid("{\"a\":1}"))
+    expect(!JSON.isValid("{broken"))
+    expect(!JSON.isValid("NaN"))
 }

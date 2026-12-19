@@ -1,0 +1,28 @@
+import os
+
+fn inspect() {
+    assert(os.totalMemory() > 0)
+    assert(os.freeMemory() >= 0)
+    assert(os.ppid() >= 0)
+    assert(os.uptime() >= 0.0)
+    assert(os.kill(os.getpid(), 0))
+    const uid = os.uid()
+    const gid = os.gid()
+    if (uid != null) { assert(uid! >= 0) }
+    if (gid != null) { assert(gid! >= 0) }
+    const average = os.loadavg()
+    if (average != null) { assert(len(average!) == 3) }
+    assert(false, "queries complete")
+}
+
+fn retire() {
+    defer { print("queries retired") }
+    inspect()
+}
+
+fn maybe(pass: bool) -> i64? {
+    assert(pass, "aggregate failed")
+    return 42
+}
+
+retire()

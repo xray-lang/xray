@@ -62,40 +62,40 @@ class Sum implements Summing {
 @test
 fn test_interface_generic_method_explicit_type_arg() {
     var t = Tagger()
-    assertEqual(t.wrap<i64>(1), "wrapped:tagger")
-    assertEqual(t.wrap<string>("s"), "wrapped:tagger")
+    expectEqual(t.wrap<i64>(1), "wrapped:tagger")
+    expectEqual(t.wrap<string>("s"), "wrapped:tagger")
 }
 
 @test
 fn test_interface_generic_method_inferred_type_arg() {
     var t = Tagger()
-    assertEqual(t.wrap(42), "wrapped:tagger")
+    expectEqual(t.wrap(42), "wrapped:tagger")
 }
 
 @test
 fn test_interface_non_generic_sibling_still_works() {
     var t = Tagger()
-    assertEqual(t.label(), "tagger")
+    expectEqual(t.label(), "tagger")
 }
 
 @test
 fn test_interface_generic_method_multiple_params() {
     var p = P()
-    assertEqual(p.pair<i64, string>(1, "one"), "paired")
-    assertEqual(p.pair<string, i64>("k", 2), "paired")
+    expectEqual(p.pair<i64, string>(1, "one"), "paired")
+    expectEqual(p.pair<string, i64>("k", 2), "paired")
 }
 
 @test
 fn test_interface_iterable_bound() {
     var s = Sum()
-    assertEqual(s.total([1, 2, 3]), 6)
+    expectEqual(s.total([1, 2, 3]), 6)
 }
 
 // The declaring interface type still drives dynamic dispatch.
 @test
 fn test_dispatch_through_interface_type() {
     var w: Wrapper = Tagger()
-    assertEqual(w.label(), "tagger")
+    expectEqual(w.label(), "tagger")
 }
 
 print("All interface generic method tests passed!")

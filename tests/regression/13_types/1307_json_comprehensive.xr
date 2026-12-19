@@ -6,28 +6,28 @@ struct Request {
 }
 
 @test
-fn test_typed_boundary_rejects_unknown_by_default() {
+fn test_typed_boundary_rejects_unknown_by_default() throws(JSON.ParseError) {
     var raw = "{\"action\":\"activate\",\"userId\":7,\"trace\":\"t1\"}"
     var rejected = false
     try {
         JSON.parse<Request>(raw)
-    } catch panic (e) {
-        rejected = true
+    } catch (e: JSON.ParseError) {
+        rejected = e == JSON.ParseError.UnknownField
     }
-    assert(rejected)
-    var request = JSON.parse<Request>(raw, JSON.UnknownFields.Ignore)
-    assertEqual(request.action, "activate")
-    assertEqual(request.userId, 7)
+    expect(rejected)
+    var request = JSON.parse<Request>(raw, unknown: JSON.UnknownFields.Ignore)
+    expectEqual(request.action, "activate")
+    expectEqual(request.userId, 7)
 }
 
 @test
-fn test_parse_with_rest_transform_and_merge() {
+fn test_parse_with_rest_transform_and_merge() throws(JSON.ParseError | JSON.PathError) {
     var parts = JSON.parseWithRest<Request>(
         "{\"action\":\"activate\",\"userId\":7,\"trace\":\"t1\"}"
     )
     parts.rest.set("processed", true)
-    var merged = JSON.merge(parts)
-    assertEqual(JSON.require<string>(merged, ["action"]), "activate")
-    assertEqual(JSON.require<string>(merged, ["trace"]), "t1")
-    assertEqual(JSON.require<bool>(merged, ["processed"]), true)
+    var merged = JSON.value(JSON.merge(parts))
+    expectEqual(JSON.require<string>(merged, ["action"]), "activate")
+    expectEqual(JSON.require<string>(merged, ["trace"]), "t1")
+    expectEqual(JSON.require<bool>(merged, ["processed"]), true)
 }

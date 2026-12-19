@@ -5,6 +5,7 @@ fn saved() -> Array<i64> {
 }
 fn failing() -> i64 {
     trace = trace * 10 + 2
+    print(trace)
     assert(false, "array-literal-element-failure")
     return 0
 }
@@ -14,10 +15,7 @@ fn late() -> i64 {
 }
 export fn referenceAnswer() -> i64 {
     trace = 0
-    try {
-        const result = [...saved(), failing(), late()]
-        return len(result)
-    } catch panic (panic: PanicInfo) {
-        return panic.code * 100 + trace
-    }
+    const result = [...saved(), failing(), late()]
+    return len(result)
 }
+print(referenceAnswer())

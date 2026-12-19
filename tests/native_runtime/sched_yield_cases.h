@@ -40,8 +40,8 @@ static void yield_queued_worker(void *mode) {
     XrtScheduler *s = xrt_execution_tasks();
     s->requested_workers = 1;
     YieldProbe probe = {.cancel=mode != NULL};
-    probe.worker = xrt_native_task_spawn_owned(yield_worker,&probe,yield_keep_context,1,NULL,0);
-    XrtTaskHandle actor = xrt_native_task_spawn_owned(yield_actor,&probe,yield_keep_context,1,NULL,0);
+    probe.worker = xrt_native_task_spawn_owned_status(yield_worker,&probe,yield_keep_context,1,NULL,0);
+    XrtTaskHandle actor = xrt_native_task_spawn_owned_status(yield_actor,&probe,yield_keep_context,1,NULL,0);
     CHECK(xrt_sched_live(s) == 2);
     XrtTaskResult result = {0};
     CHECK(xrt_sched_await(s,probe.worker,&result) == XRT_MANAGED_OK);
@@ -76,7 +76,7 @@ static void yield_queued_root(void *context) {
     YieldProbe probe = {.roaming=context != NULL};
     XrtTaskHandle actors[2];
     for (unsigned i = 0; i < 2; ++i)
-        actors[i] = xrt_native_task_spawn_owned(yield_actor,&probe,yield_keep_context,1,NULL,0);
+        actors[i] = xrt_native_task_spawn_owned_status(yield_actor,&probe,yield_keep_context,1,NULL,0);
     CHECK(!probe.actors && xrt_sched_live(s) == 2);
     if (probe.roaming) xrt_native_task_root_unpin();
     XrtTaskStep step = {.wait_for=XRT_TASK_YIELD,.resume=yield_root_resume,
@@ -97,8 +97,6 @@ static void yield_idle_root(void *context) {
     (void)context;
     XrtScheduler *s = xrt_execution_tasks();
     CHECK(!s->billing);
-    XrtTaskResult result = {0};
-    CHECK(xrt_sched_await(s,XRT_TASK_YIELD,&result) == XRT_MANAGED_ARGUMENT);
     XrtTaskStep step = {.wait_for=XRT_TASK_YIELD,.resume=yield_idle_resume,.wait_source=1};
     CHECK(xrt_native_task_drive_step(step,1).value == 41);
     CHECK(!s->billing && !xrt_sched_live(s));

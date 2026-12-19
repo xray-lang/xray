@@ -1,7 +1,7 @@
 /* Lower a verified method family to ordinary typed LIR calls. */
 static bool lower_class_dispatch_return(Lower *c, XrLirBlock block, XrLirValue *arguments,
     XrLirType actual, uint32_t target, uint32_t count, XrLirType result, XrLirSource source) {
-    XrLirFunction callee = c->functions[target];
+    XrLirFunction callee = c->functions[target], dispatch = {block.module, block.function};
     XrLirType expected = c->module->functions[callee.id - 1].parameter_types[0];
     XrLirValue receiver = arguments[0], returned = {0};
     if (actual != expected) {
@@ -13,6 +13,11 @@ static bool lower_class_dispatch_return(Lower *c, XrLirBlock block, XrLirValue *
         .operand_count=count + lower_hidden_state(c,target),.source=source};
     bool good = result == XR_LIR_UNIT ? lower_build(c, xr_lir_emit_effect(c->module, block, &call)) :
         lower_build(c, xr_lir_emit_value(c->module, block, &call, &returned));
+    /* Dispatch borrows its formals. Only a successfully adopted receiver
+     * needs retiring on both outcomes of the selected method. */
+    if (good && c->module->functions[callee.id - 1].may_cancel)
+        good = lower_synthetic_status_projected(c, dispatch, &block, result, &returned, source,
+            arguments, actual != expected);
     if (good && actual != expected) {
         XrLirInstruction drop = {.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,.operands=&arguments[0],
             .operand_count=1,.source=source};
@@ -53,7 +58,10 @@ static bool lower_class_dispatch(LowerFunction *f, const LowerClassCall *method,
         char name[64];
         int length = snprintf(name, sizeof(name), "class_dispatch_%u_%u", c->function, c->instruction);
         XrLirFunctionSpec spec = {.name=name,.name_length=(size_t)length,.parameters=types,
-            .parameter_count=count,.result=result,.kind=XR_LIR_FUNCTION_DEFINITION};
+            .parameter_count=count,.result=result,.kind=XR_LIR_FUNCTION_DEFINITION,.may_suspend=base->may_suspend,
+            .sync_cancel=base->sync_cancel};
+        for (uint32_t i = 0; i < method->override_count; ++i)
+            lower_merge_control(c, method->overrides[i], &spec);
         *selected = (XrLirFunction){0};
         good = lower_build(c, xr_lir_declare_function(c->module, &spec, selected)) &&
             (result != XR_LIR_ARRAY || lower_build(c, xr_lir_set_array_result(c->module, *selected, &array_result))) &&

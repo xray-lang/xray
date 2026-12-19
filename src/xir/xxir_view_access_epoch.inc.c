@@ -127,21 +127,19 @@ static XrXirStatus view_access_root_flow_push(ViewAccess *a,ViewAccessRootFlow *
 }
 static XrXirStatus view_access_root_flow_block(ViewAccess *a,ViewAccessRootFlow *q,uint32_t block) {
     const XrXirBlock *body=a->body->blocks+block;
-    uint8_t state=a->seen[block]&3u,panic=state;
+    uint8_t state=a->seen[block]&3u;
     for (uint32_t i=body->first;i-body->first<body->count;++i) {
 
         if (i==q->observer) q->observed|=state;
         if (i==q->target) state=1u;
         if (i==q->value) state=2u;
-        /* A protected block may leave at any prefix, before a reset commits. */
-        panic|=state;
     }
     const XrXirInstruction *term=a->body->instructions+body->first+body->count-1u;
     for (uint32_t edge=0;edge<view_access_rules[term->op].edges;++edge) {
         XrXirStatus status=view_access_root_flow_push(a,q,term->targets[edge],state);
         if (status!=XR_XIR_OK) return status;
     }
-    return body->panic?view_access_root_flow_push(a,q,body->panic,panic):XR_XIR_OK;
+    return XR_XIR_OK;
 }
 static XrXirStatus view_access_root_flow(ViewAccess *a,uint32_t value,uint32_t target,
     uint32_t observer,uint8_t expected,bool *current) {
@@ -184,8 +182,7 @@ static XrXirStatus view_access_scope_window(ViewAccess *a,const XrXirViewLoanOri
         return view_access_prefix_scope(a,value,current);
     if (value!=target->value) return view_access_root_window(a,value,target->value,a->instruction,current);
     XrXirStatus status=view_access_prefix_scope(a,value,current);
-    /* A direct scope must have committed on every incoming path, including
-     * protected prefixes; its SSA name alone does not establish availability. */
+    /* A direct scope must have committed on every incoming path. */
     return status==XR_XIR_OK && !*current?view_access_root_flow(a,value,target->value,a->instruction,2u,current):status;
 }
 static XrXirStatus view_access_root_local(ViewAccess *a,uint32_t local,bool *unchanged) {
@@ -250,9 +247,6 @@ static XrXirStatus view_access_root_phi_edges(ViewAccessRootPhi *q,const ViewAcc
         uint32_t pred=a->body->operands[op->args[0]+p];
         if (pred>=a->body->block_count) return XR_XIR_BAD_STRUCTURE;
         const XrXirBlock *source=a->body->blocks+pred;
-        /* A panic edge observes all protected prefixes, not the terminator's
-         * final values, so it cannot consume this normal-edge observation. */
-        if (source->panic && source->panic==block) {q->unknown=true;return XR_XIR_OK;}
         uint32_t edge=source->first+source->count-1u;
         const XrXirInstruction *term=a->body->instructions+edge;bool normal=false;
         for (uint32_t e=0;e<view_access_rules[term->op].edges;++e) normal|=term->targets[e]==block;

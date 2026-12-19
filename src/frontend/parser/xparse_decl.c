@@ -263,7 +263,31 @@ static bool xr_derive_target_bit(Parser *parser, Token token, uint32_t *bit_out)
     return false;
 }
 
-// Parse single attribute: @test, @test(skip), @test(timeout: 30), etc.
+/* Decode a complete diagnostic token. Zero denotes an ordinary test in Checked. */
+static uint32_t test_panic_code(Parser *parser) {
+    xr_parser_consume(parser, TK_COLON, "expected ':' after panics");
+    if (!xr_parser_healthy(parser)) return 0;
+    xr_parser_consume(parser, TK_LITERAL_STRING, "expected diagnostic code string after panics");
+    if (!xr_parser_healthy(parser)) return 0;
+    const char *text = xr_attr_string_arg(parser);
+    if (!text || !xr_parser_healthy(parser)) return 0;
+    uint32_t code = 0;
+    if (xr_parser_string_length(parser, text) == 5 && xr_parser_read_byte(parser, text) == 'E') {
+        for (unsigned i = 1; i < 5; ++i) {
+            char digit = xr_parser_read_byte(parser, text + i);
+            if (digit < '0' || digit > '9') {
+                code = 0;
+                break;
+            }
+            code = 10 * code + (uint32_t)(digit - '0');
+        }
+    }
+    if (!code && xr_parser_healthy(parser))
+        xr_parser_error_at_previous(parser, "expected nonzero diagnostic code in the form E0430");
+    return code;
+}
+
+// Parse a single declaration attribute.
 XrAttribute *xr_parse_single_attribute(Parser *parser) {
     if (!xr_parser_healthy(parser)) return NULL;
     XR_DCHECK(parser != NULL, "parse_single_attribute: NULL parser");
@@ -282,6 +306,7 @@ XrAttribute *xr_parse_single_attribute(Parser *parser) {
     if (!xr_parser_healthy(parser)) return NULL;
     attr->kind = ATTR_NONE;
     attr->timeout = 0;
+    attr->panic_code = 0;
     attr->str_arg = NULL;
     attr->derive_flags = 0;
     const XrPublicAttributeInfo *info =
@@ -297,7 +322,7 @@ XrAttribute *xr_parse_single_attribute(Parser *parser) {
     attr->kind = info->kind;
 
     if (attr->kind == ATTR_TEST) {
-        // Check for params: @test(skip) or @test(timeout: 30)
+        // A test has at most one option.
         if (xr_parser_match(parser, TK_LPAREN)) {
             if (xr_parser_check(parser, TK_NAME)) {
                 Token param = parser->current;
@@ -308,6 +333,10 @@ XrAttribute *xr_parse_single_attribute(Parser *parser) {
 
                 if (param.length == 4 && xr_parser_compare_bytes(parser, param.start, "skip", 4) == 0) {
                     attr->kind = ATTR_TEST_SKIP;
+                } else if (param.length == 6 && xr_parser_compare_bytes(parser, param.start, "panics", 6) == 0) {
+                    attr->kind = ATTR_TEST_PANICS;
+                    attr->panic_code = test_panic_code(parser);
+                    if (!attr->panic_code || !xr_parser_healthy(parser)) return NULL;
                 } else if (param.length == 7 && xr_parser_compare_bytes(parser, param.start, "timeout", 7) == 0) {
                     attr->kind = ATTR_TEST_TIMEOUT;
                     do {
@@ -330,7 +359,7 @@ XrAttribute *xr_parse_single_attribute(Parser *parser) {
                     return NULL;
                 }
             } else {
-                xr_parser_error(parser, "expected skip or timeout in test attribute");
+                xr_parser_error(parser, "expected skip, timeout or panics in test attribute");
                 return NULL;
             }
             do {

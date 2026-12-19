@@ -34,7 +34,6 @@ TryExpr      ::= 'try' ( '?' | '!' ) TernaryExpr     // 非赋值操作数
 TryStmt      ::= 'try' Block CatchClause+            // 'try' 后面紧跟 '{'
 ScopeStmt    ::= 'scope' ('(' 'isolated' ')')? Block  // Task331 G2
 CatchClause  ::= 'catch' '(' CatchHead ')' Block
-               | 'catch' 'panic' ( '(' Identifier ( ':' 'PanicInfo' )? ')' )? Block
 ThrowStmt    ::= 'throw' Expression                  // 不变
 ```
 
@@ -71,7 +70,7 @@ var v = await task
 - `try?` 的结果类型为 `T?`。`T` 本身已经是 Optional 时保持原类型，不新增外层，也不递归展平已有层次；一般 Optional 的独立层规则不变。`T=Unit`时仍须区分Some和None：Some使用已验证类型的零payload，不凭空创建普通Unit SSA值；`??`的分支检查与实际副作用保持。Array<Nullable<Unit>>不等于开放Array<Unit>或普通Unit参数。
 - `try!` 遇到错误时触发 panic，panic 信息中带上错误值。
 - 用 `await t` 等待任务。等待处的业务错误按静态签名和普通 catch 边界处理。
-- `try?`、`try!` 及含普通 catch 的 try 主体没有业务错误来源时报 `E0336`。仅含 panic handler 的块可以独立使用。
+- `try?`、`try!` 及 `try` 块主体没有业务错误来源时报 `E0336`。
 
 #### 默认参数与构造初始化（2026-10-22 用户已确认）
 
@@ -113,15 +112,13 @@ try {
     print("bad char:", value)
 } catch (e) {
     print("other:", e)
-} catch panic (p) {
-    print("fault:", p.message)
 }
 ```
 
 - **区域规则**：普通 catch 处理对应主体的业务错误。区域不延伸到块内定义的闭包，闭包体按自己的签名检查。
 - **穷尽与传播**：块内可能抛出的集合减去各 `catch` 分支覆盖的部分，剩下的继续向外传播；所在函数必须用 `throws` 声明这部分，否则编译报错。全部覆盖时，整个 `try` 语句不抛错。
-- **catch 头部**：保留现有写法 `catch (e)`、`catch (e: T)`、变体模式和 `catch panic`。新增一条规则：括号里只写一个以大写字母开头的标识符（如 `catch (NetErr)`）时报编译错误，并提示改为 `catch (e: NetErr)`，消除"误把类型名当成绑定名"的易错点。
-- **2026-11-03 方案 A 已选定**：仅含 panic handler 的块仍许可主体业务调用，但不会消费业务 E；逃逸签名检查照常执行。区域不覆盖自身 handler 或嵌套函数定义。E0336 检查区域有无业务来源，不等价于完整死 handler 分析，详见 [Task336](../../../../xray-docs/tasks/archive/336-error-panic-scheme-a-implementation-cn.md)。
+- **catch 头部**：保留现有写法 `catch (e)`、`catch (e: T)`和变体模式。新增一条规则：括号里只写一个以大写字母开头的标识符（如 `catch (NetErr)`）时报编译错误，并提示改为 `catch (e: NetErr)`，消除"误把类型名当成绑定名"的易错点。
+- 保护区域不覆盖自身 handler 或嵌套函数定义。业务错误来源的判定见规范 §8。
 
 
 ### 2.5 函数类型、闭包与高阶函数
@@ -151,19 +148,17 @@ var nums = map(texts, parse)                                // E = ParseErr
   - `Task.all(ts)`、`Task.first(ts)` 的错误类型为各 Task 错误类型的 union；
   - `Task.firstSuccess(ts)` 全部失败时抛 `TaskFailures<E>`；
   - `Task.timeout(t, ms)` 的错误类型为 `E | Timeout`；
-  - `awaitResult()` 返回 `TaskResult<T, E>`，其变体为 `Success(T) | Error(E) | Panic(PanicInfo) | Cancelled`；`poll()` 返回 `TaskResult<T, E>?`，任务未结束时为 `null`。
+  - `awaitResult()` 返回 `TaskResult<T, E>`，其变体为 `Success(T) | Error(E) | Cancelled`；`poll()` 返回 `TaskResult<T, E>?`，任务未结束时为 `null`。
 - **取消**：只在挂起点检查。被取消的任务在挂起点展开，执行 `defer`，不能被 `catch` 捕获，也不写进函数签名；用 `await` 或聚合函数等待它的一方自身进入取消展开，`awaitResult()` / `poll()` 以 `TaskResult.Cancelled` 报告（Task331 G11 2026-11-02 决定）。
 - **`scope`**（Task331 G2）：
   - 设 B 为主体经过局部 catch 后仍逃逸的业务错误集合（包括 handler 的新错误），E 仅为词法直接 go 子任务的声明错误集合。普通 scope 的完整业务错误为 `B | E`；isolated 为 `B | TaskFailures<E>`，E=Never 时没有子业务汇总通道；
-  - 普通 scope 在子任务失败时取消兄弟，isolated 子失败本身不取消兄弟。两者在全体结束后均优先传播首个成功发布的 panic，panic 不进入业务汇总；无 panic 时普通 scope 选择主体/子任务业务错误的首发布者，isolated 优先直接传播主体 B，没有主体错误时才汇总子 E；
+  - 普通 scope 在子任务失败时取消兄弟，isolated 子失败本身不取消兄弟。全体结束后，普通 scope 选择主体/子任务业务错误的首发布者，isolated 优先直接传播主体 B，没有主体错误时才汇总子 E；
   - B、E 都为 `Never` 时，两种 scope 都没有业务错误出口。
   - scope 的业务错误从退出边界传播，最终逃逸集合须由所在函数签名覆盖。
-  - 正常块末 join；主体 Error/Panic 或向外 return/break/continue 时两者均 cancel+drain。pending 正常转移拥有其值并保活主体帧及有效借用，没有更高失败才履行。父已在合法挂起点进入取消展开时继续不可捕获取消；请求本身不改变帧或终态，次级失败单独报告；
-  - scope 隐式等待与显式 `await` 都不向 B 加入 `Cancelled`；默认 scope 因成员失败请求的取消使主体进入的展开止于 scope 边界（Task331 G11 2026-11-02 决定）。T、E 和完整拥有式 PanicInfo 图都须 copyable+Sendable；ABI、内存序和执行联验仍待共同完成。
+  - 正常块末 join；主体 Error 或向外 return/break/continue 时两者均 cancel+drain。pending 正常转移拥有其值并保活主体帧及有效借用，没有更高失败才履行。父已在合法挂起点进入取消展开时继续不可捕获取消；请求本身不改变帧或终态，次级失败单独报告；
+  - scope 隐式等待与显式 `await` 都不向 B 加入 `Cancelled`；默认 scope 因成员失败请求的取消使主体进入的展开止于 scope 边界（Task331 G11 2026-11-02 决定）。T 和 E都须 copyable+Sendable；ABI、内存序和执行联验仍待共同完成。
 
-TaskResult的本片Source/VM/生成C、CLI/native与SDK消费者已交付：采用真实内建声明身份治理的nominal类型，逻辑类型参数T/E属于同一类型池；Error(E)复用现有XR_ERROR物理载体，Panic复用完整拥有式PanicInfo图，Success支持Unit及现役Task结果类型。Source、共同raw构造/投影检查及运行时值准入均须保留并验证E的真实bound，Never不能构造Error变体，错误union不因此取得普通值布局，也不增加另一套ErrorSet或union盒。复制与Sendable资格按逻辑T/E及完整PanicInfo证明，不能从擦除后的载体推定。poll只读取经过认证的终态快照、不驱动任务；awaitResult在子取消转为业务Cancelled之前接收四态，自身取消、引擎/协议失败与fatal仍走原独立通道。新合同按common106原子切换，其余ABI/schema只按实际字段和布局变化裁；旧单参数/五变体登记与其生产者随消费者退出，不保旧ordinal解释、别名或兼容路径。
-
-2026-10-29用户确认：TaskResult.Panic(info)在本地构造时也统一要求完整PanicInfo图copyable且Sendable，包含cause和replacedError等拥有式子图；Source、raw指令、packet和owned值准入均执行同一不变量，跨任务发布时再次验证。因此TaskResult的静态Sendable证明可按逻辑T/E递归，不能给一般PanicInfo或普通enum添加无条件Sendable承诺。非法本地图的构造明确拒绝并保原图/owner及更早资源失败，不改装成业务Error；验收包含非法本地图拒绝、Unit/Never、Array包装和真实go返回TaskResult的正向，以及producer退休后的完整图读取与释放。本片已通过这些真实消费者的普通/真实AU及拥有式生命周期验证；完整结构化并发与整个阶段仍开放，精确资格见STATUS。
+TaskResult 是内建的名义类型。Error(E) 使用 XR_ERROR 载体，构造、投影和运行时准入均验证 E 的实际约束。Never 不能构造 Error 变体。Success 支持 Unit。可复制性和 Sendable 资格按逻辑 T/E 证明，不从擦除后的载体推断。poll 仅读取终态快照，不驱动任务。awaitResult 接收三种终态，等待者自身取消仍走取消通道。
 
 #### 2.6.1 Iterator 的声明错误类型（2026-10-27 用户决定）
 
@@ -186,7 +181,7 @@ TaskResult的本片Source/VM/生成C、CLI/native与SDK消费者已交付：采�
 
 ### 2.7 `defer`、顶层代码与 FFI
 
-- **`defer`**：清理块必须不抛业务错误，现在可以在编译期完全判定（E0387 保留）。删除业务错误的运行时兜底 E0443；规范 §8.3.1 的 D3 改写为 §2.8 的 panic 规则，只有双重故障才不可捕获地结束。不能把不抛业务错误等同于不会 panic。
+- **`defer`**：清理块必须不抛业务错误，现在可以在编译期完全判定（E0387 保留）。删除业务错误的运行时兜底 E0443；规范 §8.3.1 的 D3 改写为 §2.8 的 panic 规则。不能把不抛业务错误等同于不会 panic。
 - **入口文件与顶层代码**（2026-10-22 用户决定）：
   - 语言没有固定的 `main` 入口函数。程序从入口文件的顶层开始顺序执行。入口文件是 `xray run`、`xray build` 等命令直接给出的文件，或 `xray.toml` 中 `main` 字段指定的文件；
   - **只有入口文件可以包含可执行的顶层语句。** 被导入的模块，顶层只能包含声明和模块状态的初始化（`const`、`var` 及其初始化表达式）；出现独立的表达式语句或控制流语句时编译报错；
@@ -226,24 +221,7 @@ bd9字段候选在329-05主干重放后仍L1 62/63；lead/a独立干净CLI对照
 
 ### 2.8 panic
 
-panic 通道（越界、除零、match 失败等运行时故障）保持不变，不写进签名，`catch panic` 也保持不变。
-
-**清理边界（2026-10-22 用户决定，取代 2026-10-21 lead 裁决）**：panic 可以在 cleanup 内由其内部的 `catch panic` 捕获。panic 逃出 cleanup 时，按逃出时的背景处理：
-
-| 逃出时的背景 | 结果 |
-|---|---|
-| 正常离开作用域（包括 `return`、`break`、`continue`） | 该 panic 成为当前 panic，照常向外传播，可以被 `catch panic` 捕获 |
-| 业务错误正在传播 | 同上；原业务错误不再传播，记入 `PanicInfo` 的上下文，panic 未被捕获时与其一起打印 |
-| 已有 panic 正在展开 | 双重故障，立即不可捕获地结束：独立运行的程序终止进程，退出码 70；嵌入宿主中只结束本次执行，宿主存活（与 Task328 A18 同一结束路径）。诊断同时报告原 panic 和新 panic |
-| 取消正在展开 | 同上，按双重故障处理 |
-
-这与 Rust 的规则一致：Drop 中的 panic 只在已经展开时才 abort。cleanup 中一处程序错误不会越过外层已经写好的 `catch panic`；只有确实无法安全继续的双重故障才终止。
-
-删除 E0443 后，双重故障的诊断使用新 panic 的编号和消息，附 cleanup 上下文和原 panic 的信息；不新建业务错误 wrapper。用户同日确认 `PanicInfo` 增加只读 `replacedError: Error?`：它拥有被 cleanup panic 取代的原业务错误，没有时为 `null`。未捕获 panic 的主诊断下一行打印 `[Replaced Error] <原错误值>`，复用既有业务错误值格式；没有被取代错误时不打印该行。`cause` 仍只表示 panic 链，不用它包装业务错误。a 在规范 §8.2 定义这些规则，P2 同步各后端的黄金输出。违反 `Never` 的坏产物或 native 协议属于无效执行边界，不能当作合法业务错误继续传播。
-
-CTFE 保持独立宿主边界：cleanup 中的单个 panic 按普通 CTFE panic 报告编译失败；双重故障返回 `CLEANUP_PANIC` 编译失败。两者都只释放本作业资源，不退出编译器进程。现役CTFE按真实父frame的pending背景及登记处handler区分传播，只有已有panic展开时再次逃逸才进入CLEANUP_PANIC；完整拥有式cause/replacedError与剩余cleanup收取保持。原完整Source、CLI/native和SDK生命周期已验证；CTFE query与单遍CTFE仍开放。
-
-2026-10-28运行时首片已交付（Call37/common103）：原完整plain/try?输入均由外层捕获并输出420LF；拥有式replaced Error、446自身Error与替代Error并存、内部catch、跨Task/Iterator/Instance与host的完整双故障终态、退休后格式化已通过真实VM/生成C/native/SDK消费者。普通退出与业务Error背景不误判fatal；只有实际pending panic/取消再panic才fatal。硬host失败只物理关闭，正常关闭在free前收取完整selected owner；status-only资源/IO/协议拒绝不发布成Source_OK结果。原139输出限制回归及同FAILED模块探针drain9的错误因果推断保留，真正已READY依赖的drain24诊断与canonical修后资格分开；未因此放宽模块权限。本段所述当时尚未交付的错误union/typed await/TaskResult现已有后继资格；CTFE cleanup本段出口已有后继资格，query及完整329仍开放。当前精确证据和主干门禁统一见STATUS。
+按 Task373 的决定，panic 在故障点终止进程。清理期间的诊断和退出码见参考手册 §8，常量求值的诊断见 §17。此规则取代原先的捕获、展开和宿主恢复约定。
 
 ### 2.9 诊断编号（329-02 交付要求）
 

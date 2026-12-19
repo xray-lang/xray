@@ -3,11 +3,11 @@ fn verifyOptional(root: JSON.Object) {
     const numbers = try! JSON.require<Array<i64>?>(root, ["numbers"])
     const words = try! JSON.require<Array<string>?>(root, ["strings"])
     try { JSON.require<Array<string>?>(root, ["wrongTail"]) } catch (error: JSON.PathError) {
-        assertEqual(error, JSON.PathError.TypeMismatch)
+        assert(error == JSON.PathError.TypeMismatch)
         print("optional mismatch")
     }
     try { JSON.require<Array<i64>?>(root, ["missing"]) } catch (error: JSON.PathError) {
-        assertEqual(error, JSON.PathError.NotFound)
+        assert(error == JSON.PathError.NotFound)
         print("optional missing")
     }
     print(numbers![1])
@@ -20,11 +20,11 @@ fn verifyOptionalFloats(root: JSON.Object) {
     const empty = try! JSON.require<Array<f64>?>(root, ["empty"])
     print(empty != null && len(empty!) == 0)
     try { JSON.require<Array<f64>?>(root, ["integerTail"]) } catch (error: JSON.PathError) {
-        assertEqual(error, JSON.PathError.TypeMismatch)
+        assert(error == JSON.PathError.TypeMismatch)
         print("optional float mismatch")
     }
     try { JSON.require<Array<f64>?>(root, ["missing"]) } catch (error: JSON.PathError) {
-        assertEqual(error, JSON.PathError.NotFound)
+        assert(error == JSON.PathError.NotFound)
         print("optional float missing")
     }
     print(JSON.value(numbers!))
@@ -51,13 +51,13 @@ fn verify(root: JSON.Object) {
     try {
         JSON.require<Array<string>>(root, ["wrongTail"])
     } catch (error: JSON.PathError) {
-        assertEqual(error, JSON.PathError.TypeMismatch)
+        assert(error == JSON.PathError.TypeMismatch)
         print("mismatch")
     }
     try {
         JSON.require<Array<i64>>(root, ["missing"])
     } catch (error: JSON.PathError) {
-        assertEqual(error, JSON.PathError.NotFound)
+        assert(error == JSON.PathError.NotFound)
         print("missing")
     }
     var copy = JSON.get<Array<string>>(root, ["strings"])!

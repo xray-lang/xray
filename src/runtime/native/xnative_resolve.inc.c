@@ -161,35 +161,26 @@ static void resolve_service_join(XrtScheduler *s) {
     xrt_managed_metadata_free(s->billing, service, sizeof(*service));
 }
 
-/* The temporary frame owns every String and the array until the full result
- * is ready. Publication into the caller's empty slot cannot allocate. */
-static XrtManagedStatus resolve_publish(const XrOsResolveRows *rows, XrtManagedFrame *frame, size_t slot) {
+/* The Strings stay owned here until the complete Array holds its own
+ * references, so the caller's output sees nothing on failure. */
+static XrtManagedStatus resolve_publish(const XrOsResolveRows *rows, XrtManagedHeader **empty) {
     XrtValueRoot *owner = xrt_value_root_active();
-    XrtManagedRoot *root = xrt_managed_frame_root(frame);
-    if (!owner || !root || root != xrt_native_values_existing_root(owner)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(owner && !owner->implicit && empty && !*empty,
+        "resolved addresses are delivered into an empty output of an owned execution");
     const XrtBackingTypes *types = NULL;
     XrtManagedStatus status = xrt_native_values_backings(owner, &types);
     if (status != XRT_MANAGED_OK) return status;
-    if (!rows->count) return xrt_array_backing_string_create(frame, slot, types, NULL, 0, 0);
-
-    XrtManagedFrame *temporary = NULL;
-    status = xrt_managed_frame_enter(root, rows->count + 1u, &temporary);
-    if (status != XRT_MANAGED_OK) return status;
-    XrtStringBacking *strings[XR_OS_RESOLVE_MAX];
+    XrtStringBacking *strings[XR_OS_RESOLVE_MAX] = {0};
     for (size_t i = 0; status == XRT_MANAGED_OK && i < rows->count; ++i) {
         XrtManagedHeader *string = NULL;
-        status = xrt_string_backing_create(temporary, i, types, rows->text[i], strlen(rows->text[i]), 0);
-        if (status == XRT_MANAGED_OK) status = xrt_managed_slot_borrow(temporary, i, &string);
+        status = xrt_string_backing_create(types, rows->text[i], strlen(rows->text[i]), 0, &string);
         strings[i] = (XrtStringBacking *)string;
     }
-    if (status == XRT_MANAGED_OK)
-        status = xrt_array_backing_string_create(temporary, rows->count, types, strings, rows->count, rows->count);
     XrtManagedHeader *array = NULL;
-    if (status == XRT_MANAGED_OK) status = xrt_managed_slot_take(temporary, rows->count, &array);
-    XrtManagedStatus left = xrt_managed_frame_leave(root, temporary);
-    if (status == XRT_MANAGED_OK) status = left;
-    if (status == XRT_MANAGED_OK) status = xrt_managed_slot_adopt(frame, slot, &array);
-    if (array) xrt_managed_drop(array);
+    if (status == XRT_MANAGED_OK)
+        status = xrt_array_backing_string_create(types, rows->count ? strings : NULL, rows->count, rows->count, &array);
+    for (size_t i = 0; i < rows->count; ++i) xrt_managed_drop((XrtManagedHeader *)strings[i]);
+    if (status == XRT_MANAGED_OK) *empty = array;
     return status;
 }
 
@@ -229,17 +220,15 @@ static XrtManagedStatus resolve_submit(XrtScheduler *s, const XrtStringBacking *
 }
 
 XRAY_API XrtManagedStatus xrt_native_resolve_begin(const XrtStringBacking *host,
-    XrtResolveWait *wait, XrtManagedFrame *frame, size_t slot) {
+    XrtResolveWait *wait, XrtManagedHeader **empty) {
     XrtScheduler *s = xrt_execution_tasks();
-    XrtManagedHeader *dest = NULL;
     XrtValueRoot *owner = xrt_value_root_active();
-    if (!s || !owner || owner->implicit || !wait || wait->request || wait->ready ||
-        !xrt_backing_string_matches((const XrtManagedHeader *)host) ||
-        xrt_managed_frame_root(frame) != xrt_native_values_existing_root(owner) ||
-        xrt_managed_slot_borrow(frame, slot, &dest) != XRT_MANAGED_OK || dest) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(s && owner && !owner->implicit && wait && !wait->request && !wait->ready &&
+        xrt_backing_string_matches((const XrtManagedHeader *)host) && empty && !*empty,
+        "a resolve starts from an empty wait into an empty output");
     XrOsResolveRows rows = {0};
     if (memchr(host->bytes, 0, host->length) || xr_os_resolve_literal(host->bytes, &rows) == XR_OS_RESOLVE_DONE)
-        return resolve_publish(&rows, frame, slot);
+        return resolve_publish(&rows, empty);
 
     xrt_sched_lock(s);
     XrtManagedStatus status = XRT_MANAGED_CLOSED;
@@ -251,10 +240,9 @@ XRAY_API XrtManagedStatus xrt_native_resolve_begin(const XrtStringBacking *host,
     return status;
 }
 
-XRAY_API XrtManagedStatus xrt_native_resolve_finish(XrtResolveWait *wait,
-    XrtManagedFrame *frame, size_t slot) {
-    if (!wait || !wait->request || wait->ready != XRT_TASK_PARKED ||
-        wait->request->scheduler != xrt_execution_tasks()) return XRT_MANAGED_ARGUMENT;
+XRAY_API XrtManagedStatus xrt_native_resolve_finish(XrtResolveWait *wait, XrtManagedHeader **empty) {
+    XRT_PROVEN(wait && wait->request && wait->ready == XRT_TASK_PARKED &&
+        wait->request->scheduler == xrt_execution_tasks(), "a resolve finishes a parked wait of its own execution");
     XrtResolveRequest *request = wait->request;
     XrtScheduler *s = request->scheduler;
     xrt_sched_lock(s);
@@ -267,9 +255,9 @@ XRAY_API XrtManagedStatus xrt_native_resolve_finish(XrtResolveWait *wait,
     }
     xrt_sched_unlock(s);
     xrt_native_resolve_drop(wait);
-    if (state != RESOLVE_DONE) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(state == RESOLVE_DONE, "a resolve finishes only after its provider completed it");
     if (resolved == XR_OS_RESOLVE_MEMORY) return XRT_MANAGED_OOM;
-    return resolve_publish(&rows, frame, slot);
+    return resolve_publish(&rows, empty);
 }
 
 XRAY_API void xrt_native_resolve_drop(XrtResolveWait *wait) {

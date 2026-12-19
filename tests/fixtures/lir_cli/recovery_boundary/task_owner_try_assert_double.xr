@@ -1,0 +1,18 @@
+enum Failure { Bad }
+fn refusing(n: i64) throws(Failure) -> i64 {
+    if (n == 0) { throw Failure.Bad }
+    return n
+}
+fn value(n: i64) -> i64 { return n + 3 }
+fn exercise(n: i64) {
+    const resource = go value(n)
+    defer { print("outer") }
+    defer { print("inner"); print(42 / n) }
+    Task.yieldNow()
+    print(try! refusing(n))
+    print(await resource)
+}
+{
+    const child = go exercise(0)
+    await child
+}

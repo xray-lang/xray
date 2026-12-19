@@ -10,7 +10,6 @@ fn display(item: TaskResult<i64, Never>?) {
     if (item == null) { print("nil"); return }
     match (item!) {
         TaskResult.Success { value } => print(value),
-        TaskResult.Panic { info } => { print(info.code); print(info.message) },
         _ => print("other"),
     }
 }
@@ -19,7 +18,7 @@ fn setResult(n: i64) {
     stored = task.awaitResult()
 }
 fn example() {
-    setResult(0)
+    setResult(11)
     const saved = stored
     setResult(7)
     display(stored)

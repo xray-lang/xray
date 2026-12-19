@@ -43,10 +43,7 @@ fn trial() {
     print(a.awaitResult().ordinal)
     print(active.load(Ordering.Acquire))
     var x = go fails()
-    match (x.awaitResult()) {
-        TaskResult.Panic { info } => print(info.message),
-        _ => print("unobserved"),
-    }
+    await x
     print(active.load(Ordering.Acquire))
     proceed.store(true, Ordering.Release)
     print(await b)

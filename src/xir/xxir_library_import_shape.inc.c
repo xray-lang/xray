@@ -60,7 +60,7 @@ static bool library_catalog_local_instruction(const XrXirModule *module,
     const XrXirFunction *function, const XrXirInstruction *op) {
     switch (op->op) {
     case XR_XIR_ASSERT_CONDITION:case XR_XIR_INVOKE_INDIRECT:
-    case XR_XIR_INVOKE_DISCARD:case XR_XIR_PANIC_CATCH:
+    case XR_XIR_INVOKE_DISCARD:
     case XR_XIR_PTR_NULL:case XR_XIR_PTR_READONLY:case XR_XIR_PTR_OFFSET:
     case XR_XIR_PTR_LOAD:case XR_XIR_PTR_STORE:case XR_XIR_PTR_COPY:case XR_XIR_PTR_EQ:
     case XR_XIR_CHANNEL_TRY_SEND: case XR_XIR_CHANNEL_TRY_RECV:
@@ -321,11 +321,9 @@ static XrXirStatus library_catalog_closed_types(const XrXirModule *m) {
         for (uint32_t f=0; f<record->field_count; ++f) {
 
             /* Complete common verification authenticates this native family.
-             * Its erased Error and PanicInfo payloads are owned relocatable
-             * values; ordinary nominal fields retain the existing subset. */
+             * Only the erased error uses a relocatable carrier here. */
             if (record->native.native_id==XR_NATIVE_DECLARATION_TASK_RESULT &&
-                ((f==1 && record->fields[f].type==XR_XIR_ERROR) ||
-                 (f==2 && record->fields[f].type==XR_XIR_PANIC_INFO))) continue;
+                f==1 && record->fields[f].type==XR_XIR_ERROR) continue;
             uint32_t parameter=(uint32_t)record->fields[f].type-XR_XIR_TYPE_PARAMETER_BASE;
             if (!library_catalog_builtin(record->fields[f].type) && record->fields[f].type!=XR_XIR_BUFFER_STORAGE &&
                 !xr_xir_type_node(types,record->fields[f].type) &&

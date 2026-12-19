@@ -88,7 +88,7 @@ static XrXirArtifact *checked_fixture(const XrXirCompileContext *context) {
         {XR_XIR_PRINT, XR_XIR_UNIT, {0, 2}, {0}, 0, {0}},
         {XR_XIR_RETURN, XR_XIR_UNIT, {0}, {0}, 0, {0}}
     };
-    const XrXirBlock block = {0, 3, 0, 0};
+    const XrXirBlock block = {.count=3};
     functions[8] = (XrXirFunction) {"args", 4, parameters, 2, XR_XIR_I64, &block, 1, ops, 3, operands, 2,
         .error_type=XR_XIR_NEVER};
     XrXirFunctionIdentity identities[9];

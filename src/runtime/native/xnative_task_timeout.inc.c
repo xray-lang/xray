@@ -66,12 +66,7 @@ static void timeout_finish(XrtTaskTimeout *wait, XrtTaskResult result, bool expi
     promise->promise.context = NULL;
     timeout_detach(wait,true);
     XrtManagedStatus status = resolve_promise(s,observer,result,expired);
-    if (status != XRT_MANAGED_OK) {
-        XrtExecutionFailure failure = {.kind=XRT_FAILURE_VALUE,
-            .detail.value={.status=xrt_managed_value_status(status),.source_id=wait->source}};
-        XR_CHECK(xrt_sched_resolve(s,observer,xrt_task_failure_result(&failure)) == XRT_MANAGED_OK,
-            "a timeout can report a result retention failure without allocation");
-    }
+    if (status != XRT_MANAGED_OK) task_managed_fatal(s, status, wait->source);
     timeout_drop(wait);
 }
 
@@ -132,10 +127,10 @@ static XrtTaskStep timeout_clock_resume(void *frame, XrtTaskResult dependency) {
     xrt_sched_lock(s);
     if (dependency.kind == XRT_TASK_CANCELLED) timeout_finish(wait,dependency,false);
     else {
-        XrtExecutionFailure failure = {.kind=XRT_FAILURE_HOST_CLOCK,
-            .detail.clock={.kind=3,.source_id=wait->source,.reason=XRT_CLOCK_READ_FAILED}};
+        if (wait->event == XRT_TIMER_CLOCK_FAILED)
+            xrt_physical_exit(s->sources, (XrtExecutionFailure){.kind=XRT_FAILURE_HOST_CLOCK,
+                .detail.clock={.kind=3,.source_id=wait->source,.reason=XRT_CLOCK_READ_FAILED}});
         XrtTaskResult result = {.kind=XRT_TASK_ERROR,.source_id=wait->source};
-        if (wait->event == XRT_TIMER_CLOCK_FAILED) result = xrt_task_failure_result(&failure);
         if (wait->event == XRT_TIMER_SHUTDOWN) result.kind = XRT_TASK_CANCELLED;
         timeout_finish(wait,result,wait->event == XRT_TIMER_DUE);
     }
@@ -165,10 +160,7 @@ static XrtTaskStep timeout_clock_locked(XrtTaskTimeout *wait) {
     }
     wait->park = (XrtTaskPark){0};
     if (status == XRT_MANAGED_OK) return timeout_clock_resume(wait,(XrtTaskResult){0});
-    XrtExecutionFailure failure = {.kind=XRT_FAILURE_VALUE,
-        .detail.value={.status=xrt_managed_value_status(status),.source_id=wait->source}};
-    timeout_finish(wait,xrt_task_failure_result(&failure),false);
-    return (XrtTaskStep){0};
+    task_managed_fatal(s, status, wait->source);
 }
 
 static XrtManagedStatus task_timeout_locked(XrtScheduler *, XrtTaskHandle, int64_t, uint32_t, XrtTaskHandle *);
@@ -185,7 +177,8 @@ XR_FUNC XrtManagedStatus xrt_sched_task_timeout(XrtScheduler *s, XrtTaskHandle i
 static XrtManagedStatus task_timeout_locked(XrtScheduler *s, XrtTaskHandle input,
     int64_t milliseconds, uint32_t source, XrtTaskHandle *empty) {
     XrtTask *task = task_of(s,input);
-    if (!empty || *empty || !task || !task->owners || task->private_event) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(empty && !*empty && task && task->owners && !task->private_event,
+        "a timeout observes a held language task into an empty output");
     XrtTaskHandle observer = 0;
     XrtManagedStatus status = xrt_sched_promise(s,&observer);
     if (status != XRT_MANAGED_OK) return status;

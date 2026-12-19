@@ -1,0 +1,6 @@
+// death: E0432
+var ri = "ab".runes()
+while (ri.hasNext()) {
+    print("rune " + string(ri.next()))
+}
+print("unreachable " + string(ri.next()))

@@ -1,12 +1,4 @@
 // anchor: force-unwrap-error-shape
-// `expr!` uses the value-return error channel, not `catch panic`. AOT must
-// construct the same lightweight Exception-shaped value as VM.
-
+// death: E0413
 var value: i64? = null
-
-try {
-    print(value!)
-} catch (e) {
-    print(e.message)
-    print(e.code)
-}
+print(value!)

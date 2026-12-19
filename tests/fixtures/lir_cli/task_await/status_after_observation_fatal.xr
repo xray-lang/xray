@@ -1,0 +1,22 @@
+fn divide(n: i64) -> i64 {
+    return 24 / n
+}
+
+fn report(result: TaskResult<i64, Never>) {
+    match (result) {
+        TaskResult.Success { value } => print(value),
+        _ => assert(false),
+    }
+}
+
+fn observe(n: i64) {
+    var child = go divide(n)
+    report(child.awaitResult())
+}
+
+fn run() {
+    const divisors = [3, 0, 6]
+    for (n in divisors) { observe(n) }
+}
+
+run()

@@ -1,0 +1,31 @@
+import runtime
+
+final class Mark {
+    value: i64
+    init(value: i64) { this.value = value }
+}
+enum Failure { Bad { info: Mark } }
+
+fn divide(n: i64) -> i64 { return 1 / n }
+
+fn fail(n: i64) throws(Failure) -> i64 {
+    defer { const ignored = divide(n) }
+    throw Failure.Bad { info: Mark(42) }
+}
+
+fn recover() -> i64 {
+    try { return fail(1) }
+    catch (original) {
+        try { throw original }
+        catch (e: Failure) {
+            return match (e) { Failure.Bad { info: x } => x.value, }
+        }
+        catch (e) { return -3 }
+    }
+}
+
+print(recover())
+const beforeBytes = runtime.liveBytes()
+const beforeObjects = runtime.liveObjects()
+print(recover())
+print(runtime.liveBytes() == beforeBytes, runtime.liveObjects() == beforeObjects)

@@ -1,0 +1,24 @@
+fn keep(valid: bool) {
+    var values: Array<u8> = [192, 128, 65]
+    const part: Slice<u8> = valid ? values[2:3] : values[0:2]
+    {
+        print(try! string.fromUtf8(part))
+    }
+    print(part[0])
+}
+
+fn retire(valid: bool) {
+    var values: Array<u8> = [192, 128, 65]
+    var label = "value"
+    {
+        defer { print("cleanup") }
+        const part: Slice<u8> = valid ? values[2:3] : values[0:2]
+        print(try! string.fromUtf8(part))
+    }
+    print(values[2], label)
+}
+
+keep(false)
+keep(true)
+retire(false)
+retire(true)

@@ -7,7 +7,7 @@
  * xxir_instruction_flow.h - Shared structural instruction successors
  *
  * KEY CONCEPT:
- *   Panic successors observe the state before the source instruction.
+ *   Only fallthrough and declared targets can transfer control.
  *   Consumers retain their own branch filters and transfer functions.
  */
 #ifndef XXIR_INSTRUCTION_FLOW_H
@@ -17,9 +17,10 @@
 typedef enum XirInstructionFlowKind {
     XIR_INSTRUCTION_FLOW_NEXT = 1,
     XIR_INSTRUCTION_FLOW_TARGET = 2,
+    /* Terminal observation in storage analysis, never a CFG successor. */
     XIR_INSTRUCTION_FLOW_PANIC = 4
 } XirInstructionFlowKind;
-enum { XIR_INSTRUCTION_FLOW_NORMAL = 3, XIR_INSTRUCTION_FLOW_ALL = 7 };
+enum { XIR_INSTRUCTION_FLOW_ALL = XIR_INSTRUCTION_FLOW_NEXT | XIR_INSTRUCTION_FLOW_TARGET };
 
 typedef struct XirInstructionFlowEdge {
     uint32_t source, target, source_block, target_block, ordinal;
@@ -46,15 +47,9 @@ static inline bool xr_xir_instruction_has_panic_port(XrXirOp op) {
     }
 }
 
-static inline bool xr_xir_instruction_cleanup_exit(XrXirOp op) {
-    return op == XR_XIR_CLEANUP_LEAVE || op == XR_XIR_CLEANUP_ERROR ||
-        op == XR_XIR_RETURN || op == XR_XIR_THROW;
-}
-
-/* A cleanup panic is raised at its registration site. The exit that invokes
- * it may be inside a different lexical panic handler. */
+/* Return the lexical parent of a cleanup registration. */
 static inline XrXirStatus xr_xir_cleanup_frontier(const XrXirFunction *function,
-    uint32_t frontier, uint32_t *parent, uint32_t *handler) {
+    uint32_t frontier, uint32_t *parent) {
     if (!function->blocks || !function->block_count || !frontier ||
         frontier > function->instruction_count) return XR_XIR_BAD_STRUCTURE;
     /* Streaming observers retain the validated block headers and their own
@@ -68,36 +63,7 @@ static inline XrXirStatus xr_xir_cleanup_frontier(const XrXirFunction *function,
         else high = middle;
     }
     *parent = function->blocks[low].frontier;
-    *handler = function->blocks[low].panic;
-    return *parent < frontier && *handler < function->block_count ? XR_XIR_OK : XR_XIR_BAD_STRUCTURE;
-}
-
-static inline XrXirStatus xr_xir_cleanup_panic_edges(const XirInstructionFlowPoint *point,
-    bool external, XirInstructionFlowVisitor visit, void *context) {
-    const XrXirFunction *function = point->function;
-    const XrXirInstruction *op = point->op;
-    if (external && function->instruction_count > UINT32_MAX - 3) return XR_XIR_OVERFLOW;
-    uint32_t target = 0;
-    if (op->op == XR_XIR_CLEANUP_LEAVE || op->op == XR_XIR_CLEANUP_ERROR) {
-        if (op->immediate < 0 || (uint64_t)op->immediate > function->instruction_count) return XR_XIR_BAD_STRUCTURE;
-        target = (uint32_t)op->immediate;
-    }
-    uint32_t frontier = function->blocks[point->block].frontier;
-    while (frontier != target) {
-        uint32_t parent = 0, handler = 0;
-        XrXirStatus status = xr_xir_cleanup_frontier(function, frontier, &parent, &handler);
-        if (status != XR_XIR_OK) return status;
-        if ((handler == 0) == external) {
-            XirInstructionFlowEdge edge = {point->instruction,
-                external ? function->instruction_count + 2 : function->blocks[handler].first,
-                point->block, external ? UINT32_MAX : handler, handler, XIR_INSTRUCTION_FLOW_PANIC};
-            status = visit(context, &edge);
-            if (status != XR_XIR_OK) return status;
-            if (external) break;
-        }
-        frontier = parent;
-    }
-    return XR_XIR_OK;
+    return *parent < frontier ? XR_XIR_OK : XR_XIR_BAD_STRUCTURE;
 }
 
 /* Detached initialization may name its synthetic instruction-count exit.
@@ -132,17 +98,6 @@ static inline XrXirStatus xr_xir_instruction_flow_point(const XirInstructionFlow
             return XR_XIR_BAD_STRUCTURE;
         XirInstructionFlowEdge edge = {instruction, function->blocks[target].first,
             block, target, e, XIR_INSTRUCTION_FLOW_TARGET};
-        status = visit(context, &edge);
-    }
-    if (status == XR_XIR_OK && (kinds & XIR_INSTRUCTION_FLOW_PANIC) && xr_xir_instruction_cleanup_exit(op->op))
-        return xr_xir_cleanup_panic_edges(point, false, visit, context);
-    if (status == XR_XIR_OK && (kinds & XIR_INSTRUCTION_FLOW_PANIC) && source->panic &&
-        xr_xir_instruction_has_panic_port(op->op)) {
-        uint32_t target = source->panic;
-        if (target >= function->block_count || function->blocks[target].first >= function->instruction_count)
-            return XR_XIR_BAD_STRUCTURE;
-        XirInstructionFlowEdge edge = {instruction, function->blocks[target].first,
-            block, target, 0, XIR_INSTRUCTION_FLOW_PANIC};
         status = visit(context, &edge);
     }
     return status;

@@ -9,7 +9,7 @@ fn sent(r: SendResult) -> bool {
     }
 }
 
-fn spin_until_sent(ch: Channel<i64>, out: Channel<i64>) {
+fn spin_until_sent(ch: Sender<i64>, out: Sender<i64>) {
     var ok = false
     while (!ok) {
         ok = sent(ch.trySend(42))
@@ -17,31 +17,31 @@ fn spin_until_sent(ch: Channel<i64>, out: Channel<i64>) {
     out.send(1)
 }
 
-fn drain_one(ch: Channel<i64>) {
+fn drain_one(ch: Receiver<i64>) {
     var ignored = ch.recv()
 }
 
-const data: Channel<i64> = Channel(1)
-const out: Channel<i64> = Channel(1)
+const (dataTx, dataRx) = Channel<i64>(1)
+const (outTx, outRx) = Channel<i64>(1)
 
-assertEqual(sent(data.trySend(7)), true)
+try! expectEqual(sent(dataTx.trySend(7)), true)
 
-go spin_until_sent(data, out)
-go drain_one(data)
+go spin_until_sent(dataTx, outTx)
+go drain_one(dataRx)
 
-var done = match (out.recvTimeout(1000)) {
+var done = match (outRx.recvTimeout(1000)) {
     Recv.Value { value: v } => v,
     _ => -1,
 }
-var value = match (data.recvTimeout(1000)) {
+var value = match (dataRx.recvTimeout(1000)) {
     Recv.Value { value: v } => v,
     _ => -1,
 }
 
-data.close()
-out.close()
+dataTx.close()
+outTx.close()
 
-assertEqual(done, 1)
-assertEqual(value, 42)
+try! expectEqual(done, 1)
+try! expectEqual(value, 42)
 print(done)
 print(value)

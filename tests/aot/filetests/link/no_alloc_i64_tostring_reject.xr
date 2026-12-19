@@ -1,0 +1,5 @@
+fn xray_no_alloc_i64_tostring_reject(value: i64) -> string {
+    return value.toString()
+}
+
+print(xray_no_alloc_i64_tostring_reject(420))

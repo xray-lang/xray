@@ -1,0 +1,19 @@
+fn seed() -> string {
+    print("seed")
+    return "held"
+}
+fn integers(n: i64) -> Array<i64> {
+    defer { print("integers") }
+    return Array<i64>(n, 7)
+}
+fn strings(n: i64) -> Array<string> {
+    defer { print("strings") }
+    return Array<string>(n, seed())
+}
+fn check(n: i64) {
+    print(len(integers(n)))
+    print(len(strings(n)))
+}
+check(-1)
+check(0)
+check(3)

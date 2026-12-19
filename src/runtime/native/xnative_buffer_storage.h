@@ -11,22 +11,23 @@
 
 XR_FUNC XrtManagedStatus xrt_buffer_storage_bind(XrtBillingOwner *, XrtManagedLease, XrtManagedOps **);
 XR_FUNC XrtManagedStatus xrt_buffer_pointer_bind(XrtBillingOwner *, XrtManagedLease, XrtManagedOps **);
-XR_FUNC XrtManagedStatus xrt_buffer_storage_borrow_pointer(XrtManagedFrame *, size_t temporary,
-    XrtBoundClass pointer_type, const XrtManagedHeader *, XrtBoundClass storage_type);
+/* Producers below move a new owner to *empty only on success. */
+XR_FUNC XrtManagedStatus xrt_buffer_storage_borrow_pointer(XrtBoundClass pointer_type, const XrtManagedHeader *,
+    XrtBoundClass storage_type, XrtManagedHeader **empty);
 /* Raw byte operations require an authenticated live origin. The checked
  * unsafe caller supplies the valid address and extent. */
 XR_FUNC XrtManagedStatus xrt_buffer_pointer_load(const XrtManagedHeader *, XrtBoundClass, int64_t, uint8_t *);
 XR_FUNC XrtManagedStatus xrt_buffer_pointer_store(const XrtManagedHeader *, XrtBoundClass, int64_t, uint8_t);
 XR_FUNC XrtManagedStatus xrt_buffer_pointer_copy(const XrtManagedHeader *, XrtBoundClass,
     const XrtManagedHeader *, XrtBoundClass, int64_t length, bool overlapping);
-XR_FUNC XrtManagedStatus xrt_buffer_pointer_offset(XrtManagedFrame *, size_t, XrtBoundClass,
-    const XrtManagedHeader *, int64_t);
-XR_FUNC XrtManagedStatus xrt_buffer_pointer_readonly(XrtManagedFrame *, size_t, XrtBoundClass,
-    const XrtManagedHeader *, XrtBoundClass);
+XR_FUNC XrtManagedStatus xrt_buffer_pointer_offset(XrtBoundClass, const XrtManagedHeader *, int64_t,
+    XrtManagedHeader **empty);
+XR_FUNC XrtManagedStatus xrt_buffer_pointer_readonly(XrtBoundClass, const XrtManagedHeader *, XrtBoundClass,
+    XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_buffer_pointer_range(const XrtManagedHeader *, XrtBoundClass pointer_type,
     const XrtManagedHeader *, XrtBoundClass storage_type, int64_t count, size_t *offset);
-XR_FUNC XrtManagedStatus xrt_buffer_storage_allocate(XrtManagedFrame *, size_t temporary,
-    XrtBoundClass, uint32_t callable, int64_t length, int64_t alignment);
+XR_FUNC XrtManagedStatus xrt_buffer_storage_allocate(XrtBoundClass, uint32_t callable, int64_t length,
+    int64_t alignment, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_buffer_storage_length(const XrtManagedHeader *, XrtBoundClass, int64_t *);
 
 /* Quiescent inspection requires an authenticated storage owner. Published

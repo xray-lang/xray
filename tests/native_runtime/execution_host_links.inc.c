@@ -37,7 +37,7 @@ static XrOsIoStatus observed_realpath(const XrOsIoPolicy *policy, XrOsPathSpan p
     *answer = (XrOsFileLinkText){copy, length};
     if (probe->fail_projection) {
         XrtBillingOwner *billing = NULL;
-        managed_require(xrt_native_values_prepare(xrt_value_root_current(1), &billing));
+        CHECK(xrt_native_values_prepare(xrt_value_root_current(1), &billing) == XRT_MANAGED_OK);
         xrt_billing_owner_fail_after(billing, 0);
     }
     return XR_OS_IO_OK;
@@ -64,23 +64,31 @@ static void realpath_publish(void *context) {
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
     void *payload = NULL;
-    managed_require(xrt_managed_frame_enter_payload(root, &spec, &frame, &payload));
-    xrt_native_string_create(frame, PATH, ".", 1, 1);
-    const XrtNativeHostTextResult call = {frame, RESULT, STAGE, 0, offsets[STAGE], &image, 2,
-        host_environment_slot(frame, PATH)};
+    if (!managed_ok(xrt_managed_frame_enter_payload(root, &spec, &frame, &payload))) return;
+    if (!slot_text(frame, PATH, ".", 1)) return;
+    const XrtNativeHostTextResult call = {&image, 2, host_environment_slot(frame, PATH)};
     if (probe->cancel_in_projection) {
         XrtHostNullableOwner *value = payload;
-        xrt_native_string_create(frame, RESULT, "prior", 5, 1);
+        if (!slot_text(frame, RESULT, "prior", 5)) return;
         value->present = 1;
-        const XrtHostNullableSlots output = {frame, RESULT, STAGE, 0, offsets[STAGE]};
-        XrtHostLinkResult cancelled = xrt_host_link_text_publish(&output, call.operand, true, 1);
+        XrtManagedHeader *made = NULL;
+        XrtHostLinkResult cancelled = xrt_host_link_text_publish(call.operand, true, 1, &made);
         CHECK(cancelled.host == XR_OS_IO_CANCELLED && cancelled.managed == XRT_MANAGED_OK);
-        CHECK(value->present && !host_environment_slot(frame, STAGE));
+        CHECK(!made && value->present && !host_environment_slot(frame, STAGE));
         host_environment_value(host_environment_slot(frame, RESULT), "prior");
-        managed_require(xrt_managed_frame_leave(root, frame));
+        if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
         return;
     }
-    xrt_native_host_text_result(XR_NATIVE_CALLABLE_IO_REALPATH, &call, 1);
+    XrtManagedHeader *result = xrt_native_host_text_result(XR_NATIVE_CALLABLE_IO_REALPATH, &call, 1);
+    if (probe->failure != XR_XIR_VALUE_OK) {
+        CHECK(!result && xrt_exec_current()->status != XRT_STATUS_OK);
+        CHECK(!host_environment_slot(frame, STAGE) && !host_environment_slot(frame, RESULT));
+        if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
+        return;
+    }
+    CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
+    slot_keep(frame, RESULT, result);
+    ((XrtHostNullableOwner *)payload)->present = result != NULL;
     CHECK(probe->failure == XR_XIR_VALUE_OK);
     const XrtHostNullableOwner *value = payload;
     CHECK(!host_environment_slot(frame, STAGE));
@@ -88,7 +96,7 @@ static void realpath_publish(void *context) {
         CHECK(value->present);
         host_environment_value(host_environment_slot(frame, RESULT), probe->expected);
     } else CHECK(!value->present && !host_environment_slot(frame, RESULT));
-    managed_require(xrt_managed_frame_leave(root, frame));
+    if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
 }
 
 static bool realpath_one_shot_current(void *context) {
@@ -121,13 +129,19 @@ static void managed_realpath_projection(void) {
     XrtLocationOwner *owner = locations("realpath.xr");
     for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
         XrtValueRoot values = {0};
-        XrtTempFailure receiver = {0};
         XrtExecutionFailure failure = {0};
         realpath_probe = &cases[i];
-        XrtExecutionStatus status = xrt_run_process_owned(owner, &failure, realpath_publish, &cases[i],
-            &values, &receiver);
+        if (cases[i].failure == XR_XIR_VALUE_IO || cases[i].failure == XR_XIR_VALUE_OOM) {
+            VM_FATAL(xrt_run_embedded_host_text(owner, &failure, realpath_publish, &cases[i], &values),
+                cases[i].failure == XR_XIR_VALUE_IO ? VALUE_AT(10,"realpath.xr") : VALUE_AT(3,"realpath.xr"));
+            realpath_probe = NULL;
+            continue;
+        }
+        XrtExecutionStatus status = cases[i].failure == XR_XIR_VALUE_OK
+            ? xrt_run_process_owned(owner, &failure, realpath_publish, &cases[i], &values, true)
+            : xrt_run_embedded_host_text(owner, &failure, realpath_publish, &cases[i], &values);
         realpath_probe = NULL;
-        CHECK(cases[i].saw_provider && xrt_value_root_empty(&values) && !receiver.owner);
+        CHECK(cases[i].saw_provider && xrt_value_root_empty(&values));
         if (cases[i].failure == XR_XIR_VALUE_OK) CHECK(status == XRT_EXECUTION_COMPLETED);
         else {
             CHECK(status == XRT_EXECUTION_FAILURE && failure.kind == XRT_FAILURE_VALUE);

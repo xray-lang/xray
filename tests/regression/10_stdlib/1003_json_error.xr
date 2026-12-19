@@ -6,7 +6,7 @@ fn test_invalid_documents() {
         "", "   ", "{", "[", "\"unterminated", "{key:1}", "[1,]",
         "{\"a\":1,}", "+1", "01", "undefined", "\"\\q\"", "1 2"
     ]
-    for (text in invalid) { assert(!JSON.isValid(text), text) }
+    for (text in invalid) { expect(!JSON.isValid(text), text) }
 }
 
 @test
@@ -16,14 +16,14 @@ fn test_parse_value_throws_on_error() {
         JSON.parseValue("{incomplete")
     } catch (e: JSON.ParseError) {
         caught = true
-        assertEqual(e, JSON.ParseError.InvalidSyntax)
+        expectEqual(e, JSON.ParseError.InvalidSyntax)
     }
-    assert(caught)
+    expect(caught)
 }
 
 @test
 fn test_valid_whitespace() {
-    assert(JSON.isValid("  42  "))
-    assert(JSON.isValid("\n\t{\n\t}\n\t"))
-    assert(JSON.isValid("[ 1 , 2 , 3 ]"))
+    expect(JSON.isValid("  42  "))
+    expect(JSON.isValid("\n\t{\n\t}\n\t"))
+    expect(JSON.isValid("[ 1 , 2 , 3 ]"))
 }

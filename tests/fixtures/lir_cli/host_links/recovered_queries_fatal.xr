@@ -1,0 +1,17 @@
+import io
+import path
+
+fn checked() {
+    const resolved = io.realpath(path.Path("."))
+    assert(resolved != null)
+    const previous = resolved!
+    {
+        assert(io.tempFile() == null)
+        assert(io.tempDir() == null)
+        assert(io.readlink(path.Path(".")) == null)
+        assert(false, "queries complete")
+    }
+    print(path.isAbsolute(previous))
+}
+
+checked()

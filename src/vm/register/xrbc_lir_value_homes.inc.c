@@ -97,6 +97,12 @@ static bool rbc_home_roots(RbcLirCompiler *c, const XrLirStateLayout *state, Rbc
             XrLirType type = view.result; XrLirValueLayoutKey key;
             if (index) xr_lir_value_type(input,(XrLirValue){input,function.id,(uint32_t)index},&type);
             if (rbc_home_key(input,function,(uint32_t)index,type,&key)) valid = rbc_home_root_append(c,roots,seen,base,key);
+            /* The erased field has no physical dependency on its declared error.
+             * A constructed TaskResult may be the only use of its error union. */
+            if (valid && index && type >= XR_LIR_TYPE_COUNT) {
+                XrLirType error = rbc_lir_task_value_error(function, (uint32_t)index);
+                if (error) valid = rbc_home_root_append(c, roots, seen, base, (XrLirValueLayoutKey){error, 0, 0});
+            }
         }
         /* A Class identity test names its target only through instruction bits,
          * so that class row is not otherwise a value root of this closure. */

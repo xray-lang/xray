@@ -124,9 +124,11 @@ static XrLirTestPlan *source_test_plan(const XrXirArtifact *checked, XrCompileRe
         name[length] = 0;
         const XrXirFunctionIdentity *identity = &declarations->functions[f];
         plan->roles[row] = (XrLirTestBinding){.role = (XrXirTestRole)identity->test_role, .function = f,
-            .name = name, .name_length = length, .timeout_milliseconds = identity->test_timeout_milliseconds};
+            .name = name, .name_length = length, .timeout_milliseconds = identity->test_timeout_milliseconds,
+            .panic_code = identity->test_panic_code};
         if (plan->catalog) plan->catalog[row] = (XrLirTestCatalogEntry){.closed_function = UINT32_MAX,
-            .timeout_milliseconds = plan->roles[row].timeout_milliseconds};
+            .timeout_milliseconds = plan->roles[row].timeout_milliseconds,
+            .panic_code = plan->roles[row].panic_code};
         ++row;
         name += length + 1;
     }
@@ -149,12 +151,13 @@ static XrXirStatus source_receive_test_plan(void *context, const XrXirSpecializa
         if (identity->module != closed->declarations->root_module ||
             (XrXirTestRole)identity->test_role != role->role ||
             identity->test_timeout_milliseconds != role->timeout_milliseconds ||
+            identity->test_panic_code != role->panic_code ||
             function->name_length != role->name_length ||
             memcmp(function->name, role->name, role->name_length)) return XR_XIR_BAD_STRUCTURE;
-        XrXirEffect suspend;
+        XrXirFunctionEffects control;
         role->synchronous = role->role != XR_XIR_TEST_ROLE_SKIP &&
-            xr_xir_compile_specialization_suspend(map->closed, role->function, &suspend) == XR_XIR_OK &&
-            suspend == XR_XIR_EFFECT_NONE;
+            xr_xir_compile_specialization_control(map->closed, role->function, &control) == XR_XIR_OK &&
+            control.suspend == XR_XIR_EFFECT_NONE;
         if (plan->catalog) plan->catalog[i].closed_function = role->function;
     }
     return XR_XIR_OK;
@@ -279,12 +282,12 @@ static void source_suspend_report(const XrXirArtifact *closed, XrLirSuspendRepor
     const XrXirModule *module = xr_xir_compile_artifact_module(closed);
     XrLirSuspendReport report = {.collected = true};
     for (uint32_t i = 0; i < module->function_count; ++i) {
-        XrXirEffect suspend;
-        if (xr_xir_compile_specialization_suspend(closed, i, &suspend) != XR_XIR_OK)
+        XrXirFunctionEffects control;
+        if (xr_xir_compile_specialization_control(closed, i, &control) != XR_XIR_OK)
             ++report.unavailable;
-        else if (suspend == XR_XIR_EFFECT_NONE)
+        else if (control.suspend == XR_XIR_EFFECT_NONE)
             ++report.synchronous;
-        else if (suspend == XR_XIR_EFFECT_MAY)
+        else if (control.suspend == XR_XIR_EFFECT_MAY)
             ++report.may_suspend;
         else
             ++report.unresolved;

@@ -1,9 +1,5 @@
-// anchor: defer-caught-panic-cross-frame-unwind
-// On a CAUGHT panic the stack unwinds across frames to the `catch panic`
-// handler, running each skipped frame's defers in LIFO on the way. This is a
-// different channel from the value-return error path. VM and AOT must agree on
-// the defer order observed during the panic unwind, and the handler's own
-// frame's defers run at its normal exit afterward.
+// anchor: defer-fatal-panic-skips-cross-frame-cleanup
+// death: E0420
 fn boom(x: i64) -> i64 {
     defer { print("boom-defer") }
     var z = 0
@@ -20,12 +16,9 @@ fn mid() -> i64 {
 
 fn top() {
     defer { print("top-defer") }
-    try {
-        mid()
-        print("unreachable-top")
-    } catch panic (p) {
-        print("caught")
-    }
+    print("entered top")
+    mid()
+    print("unreachable-top")
 }
 
 top()

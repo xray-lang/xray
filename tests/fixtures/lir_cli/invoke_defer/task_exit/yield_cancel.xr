@@ -1,0 +1,33 @@
+import time
+
+fn normalExit() {
+    defer {
+        Coro.yield()
+        print("normal")
+    }
+}
+
+fn step(ready: Sender<i64>, n: i64) -> i64 {
+    // A normal cleanup must restore cancellation before the wait below.
+    normalExit()
+    const name = "task-${n}"
+    defer {
+        print("cleanup", name)
+        Coro.yield()
+        Task.checkCancelled()
+        print("resumed", name)
+    }
+    ready.send(1)
+    time.sleep(10000)
+    return 7
+}
+
+fn run() {
+    const (ready, observed) = Channel<i64>(1)
+    var task = go step(ready, 42)
+    observed.recv()
+    task.cancel()
+    print(task.awaitResult().ordinal)
+}
+
+run()

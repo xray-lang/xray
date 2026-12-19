@@ -6,6 +6,7 @@ fn cancelChild(n: i64) -> i64 {
     return await t
 }
 fn stop(n: i64) {
+    defer { print(6) }
     defer {
         print(4)
         Task.checkCancelled()

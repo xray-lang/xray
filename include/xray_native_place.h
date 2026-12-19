@@ -8,8 +8,9 @@
  *
  * KEY CONCEPT:
  *   A place borrows storage, not a reference or mutation capability. Every
- *   possible rejection precedes publication; retirement runs while both storage
- *   domains still reject reentrant ownership changes.
+ *   possible rejection precedes publication; retirement runs while every
+ *   guarded external domain still rejects reentrant ownership changes. Frame
+ *   slots need no guard: retirement callbacks never reenter their Root.
  */
 #ifndef XRAY_NATIVE_PLACE_H
 #define XRAY_NATIVE_PLACE_H
@@ -35,7 +36,7 @@ typedef enum XrtPlaceNull {
  * replace it.
  * Preflight is mandatory and consumes the receiver's readiness/mutability facts.
  * Its domain is already busy; that fact is not a reason to reject this call.
- * It must not allocate, longjmp, mutate any place/descriptor/domain, or retire
+ * It must not allocate, exit nonlocally, mutate any place/descriptor/domain, or retire
  * these borrowed handles. It returns normally before any owner publication. */
 typedef struct XrtExternalOwner {
     XrtManagedHeader **owner;
@@ -65,6 +66,9 @@ typedef struct XrtPlace {
  * External guards also distinguish an initialized NULL from an unreadable field.
  * No Root infrastructure object may itself be stored as a payload owner here. */
 XRAY_API XrtManagedStatus xrt_place_borrow(XrtPlace, const XrtManagedHeader **);
+/* A borrowed non-null formal remains live for this call. The destination
+ * may already own the same value. Failure leaves that owner untouched. */
+XRAY_API XrtManagedStatus xrt_place_copy_borrowed(XrtPlace destination, const XrtManagedHeader *borrowed);
 /* The callback publishes only non-owning payload bytes after all incoming owner
  * fields are installed and before any replaced owner is retired. It must return
  * normally, allocate nothing, perform no Root/Place operation and never write
@@ -79,27 +83,20 @@ XRAY_API XrtManagedStatus xrt_place_copy_replace(XrtPlace destination, XrtPlace 
     const XrtPlacePublication *);
 XRAY_API XrtManagedStatus xrt_place_move_replace(XrtPlace destination, XrtPlace source,
     const XrtPlacePublication *);
-/* Same transaction for two real slots in one Frame, with a NULLABLE target,
- * NONNULL source and no payload callback. This changes only the C call shape;
- * slot validation, exclusive publication, self moves and failure rollback are
- * identical to the descriptor form. It grants no additional access authority. */
-XRAY_API XrtManagedStatus xrt_place_frame_move_replace(XrtManagedFrame *, size_t destination,
-    size_t source);
-
 typedef enum XrtPlaceTransfer {
     XRT_PLACE_TRANSFER_COPY = 1, XRT_PLACE_TRANSFER_MOVE
 } XrtPlaceTransfer;
 /* One selected edge, not a sequence of pairwise swaps. Destinations are unique;
  * a source may have any number of COPY rows and at most one MOVE row. Sources
- * and destinations may overlap. Temporary places are distinct empty Root slots,
- * disjoint from both lists. Zero is not an admitted transfer operation.
- * After complete preflight, every COPY retains into its temporary. A failed
- * retain rolls back all such references without changing sources/destinations.
- * Only then do MOVE rows consume their sources into temporaries. All incoming
- * owners and non-owning bytes publish before any replaced owner retires.
- * Lists/descriptors remain unchanged throughout this allocation-free call. */
+ * and destinations may overlap. Zero is not an admitted transfer operation.
+ * After every check, each incoming owner is read and every COPY retained
+ * before any source or destination changes; a failed retain releases the
+ * earlier copies and changes nothing. MOVE rows then empty their sources,
+ * every destination takes its incoming owner, non-owning bytes publish, and
+ * only then do the replaced owners retire. Lists and descriptors remain
+ * unchanged throughout; more than sixteen rows allocate one location table. */
 typedef struct XrtPlaceEdge {
-    XrtPlace destination, source, temporary;
+    XrtPlace destination, source;
     XrtPlaceTransfer transfer;
 } XrtPlaceEdge;
 XRAY_API XrtManagedStatus xrt_place_edge_transfer(const XrtPlaceEdge *, size_t count,

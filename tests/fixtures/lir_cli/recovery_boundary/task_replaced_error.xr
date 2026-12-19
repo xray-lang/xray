@@ -1,0 +1,19 @@
+enum Failure { Bad }
+
+fn fail(n: i64) throws(Failure) -> i64 {
+    defer { print(1 / n) }
+    throw Failure.Bad
+}
+
+fn worker(n: i64) -> i64 {
+    try { return fail(n) } catch (e: Failure) { return -1 }
+}
+
+fn main() {
+    {
+        const t = go worker(0)
+        print(await t)
+    }
+}
+
+main()

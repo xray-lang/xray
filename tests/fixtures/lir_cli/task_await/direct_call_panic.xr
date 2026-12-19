@@ -15,8 +15,8 @@ fn owner(value: i64) -> i64 {
 }
 
 fn observe() {
-    const task = go owner(0)
     print("waiting")
+    const task = go owner(0)
     print(await task)
 }
 

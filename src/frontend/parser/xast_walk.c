@@ -582,6 +582,10 @@ static void sig_attributes(SigBuf *s, XrAttribute **attrs, int count) {
     sig_add(s, " attrs[%d]", count);
     for (int i = 0; i < count; i++) {
         const XrAttribute *a = attrs ? attrs[i] : NULL;
+        if (a && a->kind == ATTR_TEST_PANICS) {
+            sig_add(s, " (k%u,p%u)", (unsigned)a->kind, (unsigned)a->panic_code);
+            continue;
+        }
         sig_add(s, " (k%u,t%d,d%u,%s)", (unsigned) (a ? a->kind : 0), a ? a->timeout : 0,
                 (unsigned) (a ? a->derive_flags : 0), a && a->str_arg ? a->str_arg : "");
     }
@@ -804,7 +808,7 @@ static bool write_payload(const AstNode *n, SigBuf *s) {
                 const XrCatchClause *c =
                     n->as.try_catch.catch_clauses ? n->as.try_catch.catch_clauses[i] : NULL;
                 sig_name(s, "var", c ? c->var_name : NULL);
-                sig_add(s, " panic=%d", c && c->is_panic ? 1 : 0);
+                if (c && c->forbidden_header) sig_add(s, " invalid-header");
             }
             return true;
 

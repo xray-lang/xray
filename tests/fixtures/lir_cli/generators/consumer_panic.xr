@@ -1,5 +1,5 @@
-// A panic in the loop body leaves the Iterator parked at its yield; the
-// program's teardown releases it without running the rest of the body.
+// The consumer panics while the iterator is parked at its yield.
+// The process ends before the generator can resume.
 fn gen(n: i64) -> Iterator<i64> {
     for (var i = 0; i < n; i++) {
         yield i

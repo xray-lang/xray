@@ -1,12 +1,14 @@
 fn main() {
     var count=0
     var destination:rune='A'
-    const code=fn()->i64 { count=count+1; return 55296 }
-    try {
-        defer { count=count+10 }
-        destination=rune(code())
-    } catch panic(p) { print(p.code) }
-    print(i64(destination),count)
+    print(i64(destination))
+    const code=fn()->i64 {
+        count=count+1
+        print(count)
+        return 55296
+    }
+    defer { count=count+10; print(count) }
+    destination=rune(code())
 }
 
 main()

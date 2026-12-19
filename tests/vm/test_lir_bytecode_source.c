@@ -6,6 +6,7 @@
  *
  * test_lir_bytecode_source.c - Actual Source lowering consumed by bytecode
  */
+#include "vm_death.h"
 #include "../lir/lir_source_fixture.h"
 #include "lir/xlir_lower.h"
 #include "lir/xlir_builder.h"
@@ -270,6 +271,11 @@ static void json_host_deny_final_allocation(void *context) {
     xrt_billing_owner_fail_after(*owner, 0);
 }
 
+static void json_host_cancel_after_staging(void *context) {
+    json_host_deny_final_allocation(context);
+    CHECK(xrt_fail_cancel(xrt_exec_current(), 0) == XRT_STATUS_CANCEL);
+}
+
 static void json_taken_lifetime(const char *stdlib) {
     uint32_t receivers[2], foreign_receivers[2];
     XrRbcProgram *program = json_value_program(stdlib, receivers);
@@ -298,18 +304,21 @@ static void json_taken_lifetime(const char *stdlib) {
     XrRbcOwnedJson *again = NULL;
     CHECK(!xr_rbc_outcome_take_json(outcome, &again) && !again && !xr_rbc_outcome_bits(outcome, &raw));
     CHECK(xr_rbc_outcome_free(&outcome) && !outcome);
-    outcome = xr_rbc_execution_run(panicking);
+    VM_FATAL_ARG(xr_rbc_execution_run(panicking),
+        "[Uncaught Panic] E0446: try! failed: ParseError.InvalidSyntax\n", stdlib);
     CHECK(xr_rbc_execution_free(&panicking) == XR_OS_IO_OK && !panicking);
-    CHECK(xr_rbc_outcome_status(outcome) == XR_RBC_TRY_ASSERT && xr_rbc_outcome_try_assert(outcome));
-    CHECK(!xr_rbc_outcome_take_json(outcome, &again) && !again && xr_rbc_outcome_free(&outcome));
     XrtBillingOwner *billing = NULL;
     XrtHostLoop loop = {.post=json_host_idle, .quit=json_host_idle, .ctx=NULL};
-    outcome = xr_rbc_execution_run_hosted(rollback, &loop, json_host_deny_final_allocation, &billing, false);
+    VM_FATAL_ARG(xr_rbc_execution_run_hosted(rollback, &loop, json_host_deny_final_allocation, &billing, false),
+        VM_VALUE_FAILURE(3, "unknown source"), stdlib);
+    /* A cancellation discards the staged value without thawing it, even
+     * when the same allocator refuses all further requests. */
+    outcome = xr_rbc_execution_run_hosted(rollback, &loop, json_host_cancel_after_staging, &billing, false);
     CHECK(billing && xr_rbc_execution_root_retired(rollback));
     XrXirValueStatus failure;
     uint32_t source;
     const XrtLocationOwner *locations = NULL;
-    CHECK(xr_rbc_outcome_value_failure(outcome, &failure, &source, &locations) && failure == XR_XIR_VALUE_OOM);
+    CHECK(xr_rbc_outcome_value_failure(outcome, &failure, &source, &locations) && failure == XR_XIR_VALUE_CANCELLED);
     CHECK(!xr_rbc_outcome_take_json(outcome, &again) && !again && xr_rbc_outcome_free(&outcome));
     CHECK(xr_rbc_execution_free(&rollback) == XR_OS_IO_OK && !rollback);
     XrtBillingOwner *empty_billing = NULL;
@@ -436,7 +445,7 @@ static void worker_first_class_plan_billing(void) {
     XrtBillingStats observed={0};
     const XrtTestRetirementHook hook={observe_root_plan_billing,&observed};
     XrRbcOutcome *outcome=xr_rbc_execution_run_test_action(
-        execution,&hook,xr_os_io_file_metadata_close,NULL,(XrtTestActionBudget){0});
+        execution,&hook,xr_os_io_file_metadata_close,NULL,(XrtTestActionOptions){0});
     CHECK(outcome && xr_rbc_outcome_status(outcome)==XR_RBC_OK);
     /* The scheduler already destroyed every child before this observation. */
     CHECK(expected.bytes && expected.blocks && observed.bytes>=expected.bytes && observed.blocks>=expected.blocks);
@@ -473,6 +482,45 @@ static void local_map_edit(void) {
         words[pc] = original;
     }
     CHECK(edits == 3 && run(program, 3) == 344 && run(program, 8) == 844);
+    xr_rbc_program_destroy(program);
+}
+
+/* The chain ends its one shared view without a panic landing. Wrong register, result or owner
+ * descriptions must be refused before the first instruction executes. */
+static void held_drop_description(void) {
+    XrRbcProgram *program = callable(
+        "fn access(index: i64) -> i64 {\n"
+        "    var values: Array<i64> = []\n"
+        "    values.push(7)\n"
+        "    return values[index]\n"
+        "}\naccess(0)\n");
+    const XrRbcModule *module = xr_rbc_program_view(program);
+    const XrRbcValueCode *code = xr_rbc_module_value_code(module, 0);
+    CHECK(code);
+    uint64_t argument = 0;
+    uint32_t unholds = 0;
+    for (size_t n = 0; n < code->access_count; ++n) {
+        XrRbcValueAccess *access = (XrRbcValueAccess *)(void *)&code->accesses[n];
+        CHECK(access->operation != XR_RBC_VALUE_ARRAY_HELD_DROP);
+        if (access->operation != XR_RBC_VALUE_ARRAY_UNHOLD) continue;
+        ++unholds;
+        XrRbcValueAccess saved = *access;
+        for (uint32_t change = 0; change < 6; ++change) {
+            XrRbcExecution *execution = NULL;
+            if (change >= 3) {
+                access->operation = XR_RBC_VALUE_ARRAY_HELD_DROP;
+                access->result = 0;
+            }
+            if (change % 3 == 0) access->window = module->functions[0].register_count;
+            if (change % 3 == 1) access->result = change < 3 ? 0 : access->source;
+            if (change % 3 == 2) access->source = 0;
+            CHECK(xr_rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program),
+                &execution) == XR_RBC_INVALID && !execution);
+            *access = saved;
+        }
+    }
+    CHECK(unholds == 1 && run(program, 0) == 7);
+    VM_FATAL(run(program, 1), "[Uncaught Panic] E0430: array index out of range: 1 (length 1)\n");
     xr_rbc_program_destroy(program);
 }
 
@@ -513,6 +561,40 @@ static void local_owner_array_words(void) {
     }
     CHECK(gets == 2 && lengths == 1 && reads == 1 && held_gets == 1 && held_pushes == 1);
     uint64_t argument = 3;
+    /* The updated String Array moves directly into the adjacent release.
+     * A different receiver, release or forged success edge cannot authorize it. */
+    const XrRbcValueCode *code = xr_rbc_module_value_code(module, 0);
+    CHECK(code && code->homes && code->homes->events);
+    size_t takes = 0;
+    for (size_t n = 0; n < code->access_count; ++n) {
+        XrRbcValueAccess *access = (XrRbcValueAccess *)(void *)&code->accesses[n];
+        if (access->operation != XR_RBC_VALUE_BINDING_READ || !access->index) continue;
+        CHECK(access->index <= code->homes->event_count);
+        XrLirHomeEvent *event = (XrLirHomeEvent *)(void *)&code->homes->events[access->index - 1];
+        if (event->forwarding_mode != XR_LIR_OWNERSHIP_TRANSFER_MOVE) continue;
+        ++takes;
+        CHECK(event->source == access->source && event->target == access->result &&
+            event->forwarding_drop == event->instruction + 1 && !event->edge &&
+            !event->target_block && event->transfer_mode == XR_LIR_OWNERSHIP_TRANSFER_NONE);
+        XrRbcValueAccess saved = *access;
+        XrLirHomeEvent original = *event;
+        for (uint32_t change = 0; change < 8; ++change) {
+            XrRbcExecution *invalid = NULL;
+            if (!change) access->source = access->result;
+            if (change == 1) event->edge = 2;
+            if (change == 2) ++event->argument;
+            if (change == 3) ++event->target_block;
+            if (change == 4) event->transfer_mode = XR_LIR_OWNERSHIP_TRANSFER_COPY;
+            if (change == 5) event->forwarding_mode = XR_LIR_OWNERSHIP_TRANSFER_COPY;
+            if (change == 6) ++event->forwarding_drop;
+            if (change == 7) event->transfer_mode = XR_LIR_OWNERSHIP_TRANSFER_MOVE;
+            CHECK(xr_rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program),
+                &invalid) == XR_RBC_INVALID && !invalid);
+            *event = original;
+            *access = saved;
+        }
+    }
+    CHECK(takes == 1);
     XrRbcExecution *execution = NULL;
     CHECK(xr_rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program), &execution) == XR_RBC_OK);
     xr_rbc_execution_free(&execution);
@@ -743,11 +825,20 @@ static void held_view_register_pressure(void) {
     memcpy(next, footer, sizeof(footer));
     XrRbcProgram *program = callable(source);
     const XrRbcModule *module = xr_rbc_program_view(program);
-    size_t held_sets = 0;
-    for (size_t f = 0; f < module->function_count; ++f)
-        for (size_t pc = 0; pc < module->functions[f].code_count; ++pc)
-            if (xr_rbc_word_op(module->functions[f].code[pc]) == XR_RBC_ARRAY_HELD_SET) ++held_sets;
+    size_t held_sets = 0, spills = 0;
+    for (size_t f = 0; f < module->function_count; ++f) {
+        const XrRbcFunction *fn = &module->functions[f];
+        for (size_t pc = 0; pc < fn->code_count; ++pc) {
+            uint32_t word = fn->code[pc];
+            if (xr_rbc_word_op(word) == XR_RBC_ARRAY_HELD_SET) ++held_sets;
+            CHECK(xr_rbc_word_op(word) != XR_RBC_FAIL_STATUS);
+            if (xr_rbc_word_op(word) != XR_RBC_SPILL) continue;
+            CHECK((word >> 16) < fn->spill_count);
+            ++spills;
+        }
+    }
     CHECK(held_sets >= 2 * scope_count);
+    CHECK(spills > 0);
     CHECK(run(program, 7) == 6768 && run(program, UINT64_MAX) == 0);
     xr_rbc_program_destroy(program);
 }
@@ -971,8 +1062,7 @@ static void literal_table_reads(void) {
         for (uint32_t v = 1; v <= code->homes->value_count; ++v) {
             const XrLirValueHome *home = &code->homes->values[v];
             if (!home->literal_borrow) continue;
-            CHECK(code->literals && code->literals[v] && home->first_owner == SIZE_MAX &&
-                home->temporary_first_owner == SIZE_MAX);
+            CHECK(code->literals && code->literals[v] && home->first_owner == SIZE_MAX);
             ++borrowed;
         }
         bool literal = false;
@@ -1344,7 +1434,33 @@ static void numbered_values(void) {
     uint64_t argument = 1, bits = 0;
     CHECK(execute(program, &argument, 1, &bits) == XR_RBC_OK && bits == 1);
     argument = 5;
-    CHECK(execute(program, &argument, 1, &bits) != XR_RBC_OK);
+    VM_FATAL(execute(program, &argument, 1, &bits),
+        "[Uncaught Panic] E0430: array index out of range: 5 (length 2)\n");
+    xr_rbc_program_destroy(program);
+
+    /* A successful first read proves nothing about a different index.
+     * The repeated same-index pair still has to keep its first check. */
+    program = callable(
+        "fn adjacent(n:i64)->i64 {\n"
+        "    var a:Array<i64>=[1,2,3]\n"
+        "    var i=0\n"
+        "    var t=0\n"
+        "    while (i<1) {\n"
+        "        t=a[n]+a[n]+a[n+1]\n"
+        "        i=i+1\n"
+        "    }\n"
+        "    return t\n"
+        "}\nadjacent(1)\n");
+    argument = 1;
+    CHECK(execute(program, &argument, 1, &bits) == XR_RBC_OK && bits == 7);
+    argument = 2;
+    VM_FATAL(execute(program, &argument, 1, &bits),
+        "[Uncaught Panic] E0430: array index out of range: 3 (length 3)\n");
+    argument = 3;
+    VM_FATAL(execute(program, &argument, 1, &bits),
+        "[Uncaught Panic] E0430: array index out of range: 3 (length 3)\n");
+    argument = 0;
+    CHECK(execute(program, &argument, 1, &bits) == XR_RBC_OK && bits == 4);
     xr_rbc_program_destroy(program);
 }
 
@@ -2097,6 +2213,13 @@ static void constant_string_branch(const char *directory) {
 #include "f64_text_source_cases.h"
 #include "isolated_scalar_task_cases.h"
 int main(int argc, char **argv) {
+    if (vm_death_child(argc, argv)) {
+        VM_REPLAY(numbered_values());
+        VM_REPLAY(held_drop_description());
+        if (!strcmp(vm_death_name, "scalar_lease_rollback")) { scalar_execution_lifetime(); return 2; }
+        VM_REPLAY(json_taken_lifetime(vm_death_argument));
+        return 2;
+    }
     if (argc == 5 && !strcmp(argv[1], "--native-json-result")) {
         emit_native_json_results(argv[2], argv[3], argv[4]);
         return 0;
@@ -2132,6 +2255,7 @@ int main(int argc, char **argv) {
     i64_equality();
     metadata_lifetime();
     local_map_edit();
+    held_drop_description();
     local_owner_array_words();
     local_string_words();
     owner_calls();

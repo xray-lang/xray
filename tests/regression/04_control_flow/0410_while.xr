@@ -12,8 +12,8 @@ fn test_while_count_up() {
         sum += i
         i++
     }
-    assertEqual(sum, 10)  // 0+1+2+3+4
-    assertEqual(i, 5)
+    expectEqual(sum, 10)  // 0+1+2+3+4
+    expectEqual(i, 5)
 }
 
 @test
@@ -24,8 +24,8 @@ fn test_while_count_down() {
         sum += i
         i--
     }
-    assertEqual(sum, 15)  // 5+4+3+2+1
-    assertEqual(i, 0)
+    expectEqual(sum, 15)  // 5+4+3+2+1
+    expectEqual(i, 0)
 }
 
 // ===== 边界条件 =====
@@ -36,7 +36,7 @@ fn test_while_never_run() {
     while (false) {
         count++
     }
-    assertEqual(count, 0)
+    expectEqual(count, 0)
 }
 
 @test
@@ -47,7 +47,7 @@ fn test_while_once() {
         count++
         i++
     }
-    assertEqual(count, 1)
+    expectEqual(count, 1)
 }
 
 @test
@@ -56,7 +56,7 @@ fn test_while_condition_becomes_false() {
     while (i < 0) {
         i++  // 永远不会执行
     }
-    assertEqual(i, 10)
+    expectEqual(i, 10)
 }
 
 // ===== break =====
@@ -70,7 +70,7 @@ fn test_while_break() {
         }
         i++
     }
-    assertEqual(i, 5)
+    expectEqual(i, 5)
 }
 
 @test
@@ -84,7 +84,7 @@ fn test_while_break_early() {
             break
         }
     }
-    assertEqual(sum, 15)
+    expectEqual(sum, 15)
 }
 
 // ===== continue =====
@@ -100,7 +100,7 @@ fn test_while_continue() {
         }
         sum += i
     }
-    assertEqual(sum, 25)  // 1+3+5+7+9
+    expectEqual(sum, 25)  // 1+3+5+7+9
 }
 
 @test
@@ -117,7 +117,7 @@ fn test_while_continue_and_break() {
         }
         result.push(i)
     }
-    assertEqual(len(result), 4)  // [1,3,5,7]
+    expectEqual(len(result), 4)  // [1,3,5,7]
 }
 
 // ===== 嵌套 while =====
@@ -134,7 +134,7 @@ fn test_while_nested() {
         }
         i++
     }
-    assertEqual(total, 9)
+    expectEqual(total, 9)
 }
 
 @test
@@ -152,7 +152,7 @@ fn test_while_nested_break() {
         }
         i++
     }
-    assertEqual(count, 9)  // 3 * 3
+    expectEqual(count, 9)  // 3 * 3
 }
 
 // ===== 复杂条件 =====
@@ -167,7 +167,7 @@ fn test_while_and_condition() {
         j--
         count++
     }
-    assertEqual(count, 5)
+    expectEqual(count, 5)
 }
 
 @test
@@ -178,7 +178,7 @@ fn test_while_or_condition() {
         i++
         count++
     }
-    assertEqual(count, 5)
+    expectEqual(count, 5)
 }
 
 // ===== 实际应用 =====
@@ -196,8 +196,8 @@ fn test_while_find() {
         }
         i++
     }
-    assertEqual(found, true)
-    assertEqual(i, 3)
+    expectEqual(found, true)
+    expectEqual(i, 3)
 }
 
 @test
@@ -209,6 +209,6 @@ fn test_while_accumulate() {
         sum += arr[i]
         i++
     }
-    assertEqual(sum, 15)
+    expectEqual(sum, 15)
 }
 

@@ -1,0 +1,20 @@
+import sys
+const key = ContextKey<string>("root")
+fn read(n: i64) -> string {
+    const x = 42 / n
+    return key.get() + "${x}"
+}
+fn check(n: i64) {
+    provide (key: "outer") {
+        {
+            provide (key: "inner") {
+                const child = sys.Thread.spawn(read(n))
+                print(child.join())
+            }
+        }
+        print(key.get())
+    }
+    print(key.get())
+}
+check(0)
+check(2)

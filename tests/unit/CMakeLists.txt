@@ -905,12 +905,23 @@ add_test(NAME test_assertion_same_t_contextual
 set_tests_properties(test_assertion_same_t_contextual PROPERTIES
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
     LABELS "frontend;vm;assertion;type-system")
+add_test(NAME test_assertion_nullable_values
+    COMMAND $<TARGET_FILE:xray> run
+            ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/assertion/nullable_values.xr)
+set_tests_properties(test_assertion_nullable_values PROPERTIES
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+    LABELS "frontend;vm;assertion;type-system")
 add_test(NAME test_array_growth_accounting
     COMMAND $<TARGET_FILE:xray> run
             ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/runtime/array_growth_accounting.xr)
 set_tests_properties(test_array_growth_accounting PROPERTIES
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
     LABELS "vm;runtime;memory")
+add_test(NAME test_array_growth_fatal_trace
+    COMMAND ${XRAY_PYTHON} -X utf8 -B "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/runtime/test_array_growth_trace.py"
+            $<TARGET_FILE:xray>)
+set_tests_properties(test_array_growth_fatal_trace PROPERTIES
+    TIMEOUT 120 LABELS "vm;runtime;memory;cli")
 
 # This test deliberately compiles the header-only AOT runtime with XRT_IMPL and
 # custom allocators.  Linking xray_core would give it a second runtime-global
@@ -1919,6 +1930,17 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/xir/stdlib_families.cmake)
 add_subdirectory(xir/p10_reference)
 
 add_subdirectory(xir/ctfe_cleanup)
+add_test(NAME test_xir_fatal_inputs
+    COMMAND ${XRAY_PYTHON} -X utf8 -B "${CMAKE_CURRENT_SOURCE_DIR}/xir/test_fatal_inputs.py"
+        --binary $<TARGET_FILE:xray>)
+set_tests_properties(test_xir_fatal_inputs PROPERTIES TIMEOUT 180 LABELS "unit;xir;ctfe;cli;native;ownership")
+foreach(task_case IN ITEMS checked observe worker_replaced local_replaced cancel_cleanup full recursive)
+    add_test(NAME test_xir_task_result_${task_case}
+        COMMAND ${XRAY_PYTHON} -X utf8 -B "${CMAKE_CURRENT_SOURCE_DIR}/xir/task_result/test_task_result_cli.py"
+            --binary $<TARGET_FILE:xray> --case ${task_case})
+    set_tests_properties(test_xir_task_result_${task_case} PROPERTIES
+        TIMEOUT 240 LABELS "unit;xir;language;ownership;task;cli")
+endforeach()
 add_subdirectory(hir/literal)
 add_subdirectory(hir/conversion)
 add_subdirectory(hir/binary)

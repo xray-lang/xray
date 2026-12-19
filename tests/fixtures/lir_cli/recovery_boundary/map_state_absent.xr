@@ -1,0 +1,10 @@
+fn edit(values: ref Map<string,i64>) { values.set("x", 2) }
+fn relay() { edit(ref state) }
+fn get() { print(state["x"]) }
+
+var state = {"x": 1}
+{
+    relay()
+    get()
+    print(state["missing"])
+}

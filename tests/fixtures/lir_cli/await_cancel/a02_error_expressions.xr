@@ -2,4 +2,4 @@ enum Failure { Bad }
 fn fail() throws(Failure) -> i64 { throw Failure.Bad }
 try { print(fail()) } catch (e: Failure) { print("propagated") }
 print((try? fail()) == null)
-try { print(try! fail()) } catch panic (p) { print(p.code) }
+print(try! fail())

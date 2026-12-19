@@ -6,6 +6,7 @@
  *
  * test_lir_callable_bytecode.c - Real environments and borrowed stack captures
  */
+#include "../vm/vm_death.h"
 #include "base/xmalloc.h"
 #include "lir/xlir_builder.h"
 #include "lir/xlir_internal.h"
@@ -18,6 +19,7 @@
 #include "xray_native_function.h"
 #include "runtime/native/xnative_capture_backing.h"
 #include "runtime/native/xnative_value_image.h"
+#include "shared/xerror_codes.h"
 #include "base/xmalloc.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -791,11 +793,8 @@ static void map_capture_retain_failure(const XrtFunction *function) {
     int32_t references=atomic_load(&map->references); atomic_store(&map->references,-INT32_MAX);
     XrRbcExecution *execution=NULL;
     CHECK(xr_rbc_owned_function_prepare(function,NULL,0,&execution)==XR_RBC_OK);
-    XrRbcOutcome *outcome=xr_rbc_execution_run(execution);
-    CHECK(xr_rbc_outcome_status(outcome)==XR_RBC_VALUE_FAILURE);
-    XrXirValueStatus failure; uint32_t source; const XrtLocationOwner *locations;
-    CHECK(xr_rbc_outcome_value_failure(outcome,&failure,&source,&locations) && failure==XR_XIR_VALUE_REFCOUNT_LIMIT);
-    xr_rbc_execution_free(&execution); xr_rbc_outcome_free(&outcome);
+    VM_FATAL(xr_rbc_execution_run(execution), VM_VALUE_FAILURE(5, "unknown source"));
+    xr_rbc_execution_free(&execution);
     CHECK(atomic_load(&map->references)==-INT32_MAX); atomic_store(&map->references,references);
 }
 static void owned_string_capture(void) {
@@ -862,8 +861,7 @@ static void owned_map_captures(void) {
             CHECK(function->captures[0].type==XR_RBC_MAP_STRING_I64 && code && code->homes && code->parameters);
             uint32_t parameter=code->parameters[0]; const XrLirValueHome *home=&code->homes->values[parameter];
             CHECK(home->parameter==1 && home->owner_count==1 && home->size==sizeof(XrtManagedHeader *) &&
-                home->offset==SIZE_MAX && home->first_owner==SIZE_MAX && home->temporary_offset==SIZE_MAX &&
-                home->temporary_first_owner==SIZE_MAX && code->locations[parameter].kind==XR_RBC_VALUE_NOWHERE);
+                home->offset==SIZE_MAX && home->first_owner==SIZE_MAX && code->locations[parameter].kind==XR_RBC_VALUE_NOWHERE);
             CHECK(code->homes->owned_frame_needed==(mode!=4 && mode!=9));
             found=true;
         }
@@ -920,8 +918,7 @@ static void slice_call_boundaries(void) {
                 if (edge->source_storage!=XR_LIR_SLICE_STORAGE_BORROWED_FORMAL) continue;
                 CHECK(edge->borrowed_owner_workspace<homes->workspace_count);
                 const XrLirHomeWorkspace *stage=&homes->workspaces[edge->borrowed_owner_workspace];
-                CHECK(stage->kind==XR_LIR_HOME_WORKSPACE_VIEW_BORROW_STAGE && stage->temporary_offset==SIZE_MAX &&
-                    stage->temporary_first_owner==SIZE_MAX); formal_edge=true;
+                CHECK(stage->kind==XR_LIR_HOME_WORKSPACE_VIEW_BORROW_STAGE); formal_edge=true;
             }
         }
         CHECK(reader && formal_edge && returning);
@@ -1011,24 +1008,23 @@ static void slice_state_reads(void) {
         CHECK(read_role); xr_lir_module_destroy(c.module);
         XrRbcExecution *execution=NULL; CHECK(xr_rbc_program_prepare(program,NULL,0,&execution)==XR_RBC_OK);
         const XrtLocationOwner *expected_locations=xr_rbc_program_locations(program);
-        xr_rbc_program_destroy(program); XrRbcOutcome *outcome=xr_rbc_execution_run(execution);
+        CHECK(expected_locations && xrt_locations_retain((XrtLocationOwner *)expected_locations));
+        xr_rbc_program_destroy(program);
+        if (phase==SLICE_STATE_UNINITIALIZED) {
+            VM_FATAL(xr_rbc_execution_run(execution), VM_UNINITIALIZED);
+            xr_rbc_execution_free(&execution);
+            xrt_locations_release((XrtLocationOwner *)expected_locations);
+            continue;
+        }
+        xrt_locations_release((XrtLocationOwner *)expected_locations);
+        XrRbcOutcome *outcome=xr_rbc_execution_run(execution);
         xr_rbc_execution_free(&execution);
-        if (phase!=SLICE_STATE_UNINITIALIZED) {
+        {
             uint64_t bits=0; bool received=xr_rbc_outcome_bits(outcome,&bits);
             bool valid=xr_rbc_outcome_status(outcome)==XR_RBC_OK && received && bits==25;
             if (!valid) fprintf(stderr,"Slice State family=%u mutable=%u phase=%u: status=%u bitsReceived=%u bits=%llu\n",
                 (unsigned)elements[family],mutable,phase,(unsigned)xr_rbc_outcome_status(outcome),
                 (unsigned)received,(unsigned long long)bits);
-            CHECK(valid);
-        } else {
-            XrXirValueStatus failure=XR_XIR_VALUE_OK; uint32_t source=UINT32_MAX;
-            const XrtLocationOwner *locations=NULL;
-            bool received=xr_rbc_outcome_value_failure(outcome,&failure,&source,&locations);
-            bool valid=xr_rbc_outcome_status(outcome)==XR_RBC_VALUE_FAILURE && received &&
-                failure==XR_XIR_VALUE_BAD_ARGUMENT && !source && locations==expected_locations;
-            if (!valid) fprintf(stderr,"Slice State family=%u mutable=%u phase=%u: status=%u failureReceived=%u failure=%u source=%u locationsMatch=%u\n",
-                (unsigned)elements[family],mutable,phase,(unsigned)xr_rbc_outcome_status(outcome),
-                (unsigned)received,(unsigned)failure,source,(unsigned)(locations==expected_locations));
             CHECK(valid);
         }
         xr_rbc_outcome_free(&outcome);
@@ -1283,6 +1279,14 @@ static void scope_receiving(void) {
     execute(scoped_code(true),42);
 }
 
+/* Stores a constructed class into one Frame slot, retiring its previous owner. */
+static XrtManagedStatus class_into(XrtManagedFrame *frame, size_t slot, XrtManagedOps *ops, const void *row) {
+    XrtManagedHeader *made = NULL;
+    XrtManagedStatus status = xrt_class_create(ops, row, &made);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_slot_replace(frame, slot, &made);
+    xrt_managed_drop(made);
+    return status;
+}
 static void class_owners_outlive_programs(void) {
     CArrayFixture c={0};
     OK(xr_lir_module_create(NULL,&c.module));
@@ -1348,7 +1352,7 @@ static void class_owners_outlive_programs(void) {
     CHECK(xrt_managed_root_new(billing,&managed_root)==XRT_MANAGED_OK);
     CHECK(xrt_managed_frame_enter(managed_root,1,&frame)==XRT_MANAGED_OK);
     int64_t stored=73;
-    CHECK(xrt_class_create(frame,0,bound.ops,&stored)==XRT_MANAGED_OK);
+    CHECK(class_into(frame,0,bound.ops,&stored)==XRT_MANAGED_OK);
     XrtManagedHeader *owned=NULL;
     CHECK(xrt_managed_slot_borrow(frame,0,&owned)==XRT_MANAGED_OK && owned && xrt_managed_retain(owned));
     CHECK(xrt_managed_root_destroy(&managed_root)==XRT_MANAGED_OK);
@@ -1405,7 +1409,12 @@ static void task_local_lookup_owns_its_result(void) {
     execute(program, 49);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    if (vm_death_child(argc, argv)) {
+        if (!strcmp(vm_death_name, "map_capture_retain_failure")) { owned_map_captures(); return 2; }
+        VM_REPLAY(slice_state_reads());
+        return 2;
+    }
     task_local_lookup_owns_its_result();
     pure_captures();
     class_owners_outlive_programs();

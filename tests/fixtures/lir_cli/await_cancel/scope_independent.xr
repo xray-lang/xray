@@ -20,7 +20,6 @@ fn main() {
             fail()
         }
     } catch (e) { print("caught-error") }
-    catch panic (p) { print("caught-panic") }
     print("unreachable")
 }
 main()

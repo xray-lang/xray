@@ -13,12 +13,13 @@ static bool net_read_into_local(XrtPlace place) {
 }
 
 XRAY_API XrtManagedStatus xrt_net_read_into_prepare(XrtNetReadInto *into, XrtPlace place, int64_t maximum) {
-    if (!into || into->prepared || into->original || into->pending || !net_read_into_local(place))
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(into && !into->prepared && !into->original && !into->pending,
+        "a readInto reservation starts empty");
+    if (!net_read_into_local(place)) return XRT_MANAGED_ARGUMENT;
     const XrtManagedHeader *original = NULL;
     XrtManagedStatus status = xrt_place_borrow(place, &original);
     if (status != XRT_MANAGED_OK) return status;
-    if (!xrt_backing_array_matches(original, XRT_BACKING_ARRAY_U8)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_backing_array_matches(original, XRT_BACKING_ARRAY_U8), "readInto borrows a byte array");
     const XrtArrayBacking *array = (const XrtArrayBacking *)original;
     if (maximum <= 0 || !array->capacity) {
         *into = (XrtNetReadInto){.prepared=true};
@@ -69,10 +70,10 @@ static XrtManagedStatus net_read_into_edit(XrtManagedHeader *owner, void *contex
     return edit->scratch->capacity == current->capacity ? XRT_MANAGED_OK : XRT_MANAGED_REFCOUNT;
 }
 
-XR_FUNC XrtManagedStatus xrt_net_read_into_publish(XrtNetReadInto *into, XrtPlace place, size_t temporary,
+XR_FUNC XrtManagedStatus xrt_net_read_into_publish(XrtNetReadInto *into, XrtPlace place,
     XrtNetReadResult *result) {
-    if (!into || !into->prepared || !result || !net_read_into_local(place))
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(into && into->prepared && result, "readInto publishes only a prepared result");
+    if (!net_read_into_local(place)) return XRT_MANAGED_ARGUMENT;
     if (result->count < 0 || result->cancellation.kind == XRT_TASK_CANCELLED) return XRT_MANAGED_OK;
     if (into->pending || !into->original || result->array == into->original || result->count > into->maximum ||
         !xrt_backing_array_matches(result->array, XRT_BACKING_ARRAY_U8) ||
@@ -81,23 +82,20 @@ XR_FUNC XrtManagedStatus xrt_net_read_into_publish(XrtNetReadInto *into, XrtPlac
     if (scratch->length || !xr_signed_rc_unique(&scratch->managed.references)) return XRT_MANAGED_ARGUMENT;
     if ((uint64_t)result->count > scratch->capacity) return XRT_MANAGED_BOUNDS;
 
+    /* The update holds the binding while the edit runs against its borrowed
+     * owner. The scratch Array already exists, so publishing it as the
+     * replacement cannot allocate. */
     NetReadIntoEdit edit = {.into=into,.scratch=scratch,.length=(size_t)result->count};
-    XrtPlaceReplacement replacement = {0};
-    XrtManagedStatus status = xrt_place_replacement_begin(place, place.frame, temporary, &replacement);
+    XrtPlaceUpdate update = {0};
+    XrtManagedStatus status = xrt_place_update_begin(place, &update);
     if (status != XRT_MANAGED_OK) return status;
-    status = xrt_managed_slot_reserved_apply(&replacement, net_read_into_edit, &edit);
-    XR_CHECK(xrt_place_replacement_end(&replacement) == XRT_MANAGED_OK, "the read releases the active place");
-    if (status != XRT_MANAGED_OK || edit.reused) return status;
-
-    /* The verified continuation owns this Frame and its reserved staging slot.
-     * The candidate already exists, so this publication cannot allocate. */
-    scratch->length = edit.length;
-    status = xrt_managed_slot_adopt(place.frame, temporary, &result->array);
-    if (status != XRT_MANAGED_OK) return status;
-    XrtPlace staged = {.frame=place.frame,.slot=temporary,.nulls=XRT_PLACE_NONNULL};
-    status = xrt_place_move_replace(place, staged, NULL);
-    if (status != XRT_MANAGED_OK)
-        XR_CHECK(xrt_managed_slot_drop(place.frame, temporary) == XRT_MANAGED_OK, "retire an unpublished read");
+    status = net_read_into_edit(xrt_place_update_owner(&update), &edit);
+    if (status == XRT_MANAGED_OK && !edit.reused) {
+        scratch->length = edit.length;
+        xrt_place_update_publish(&update, result->array);
+        result->array = NULL;
+    }
+    xrt_place_update_end(&update);
     return status;
 }
 
@@ -108,14 +106,14 @@ XRAY_API void xrt_net_read_into_drop(XrtNetReadInto *into) {
     *into = (XrtNetReadInto){0};
 }
 
-XR_FUNC int64_t xrt_net_read_into_finish(XrtNetReadInto *into, XrtPlace place, size_t temporary,
+XR_FUNC int64_t xrt_net_read_into_finish(XrtNetReadInto *into, XrtPlace place,
     XrtNetReadResult *result, XrtManagedStatus status, uint32_t source) {
     const XrtTaskResult cancellation = result->cancellation;
     const int64_t count = result->count;
-    if (status == XRT_MANAGED_OK) status = xrt_net_read_into_publish(into, place, temporary, result);
+    if (status == XRT_MANAGED_OK) status = xrt_net_read_into_publish(into, place, result);
     xrt_net_read_result_drop(result);
     xrt_net_read_into_drop(into);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
-    xrt_native_task_check_result(cancellation, source);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
+    else (void)xrt_native_task_result_status(cancellation, source);
     return count;
 }

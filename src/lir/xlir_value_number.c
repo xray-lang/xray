@@ -23,7 +23,7 @@
 #include "base/xmalloc.h"
 #include <string.h>
 
-enum { NUMBER_KEEP, NUMBER_ALIAS, NUMBER_COMBINE, NUMBER_DEAD };
+enum { NUMBER_KEEP, NUMBER_ALIAS, NUMBER_COMBINE, NUMBER_DEAD, NUMBER_NORMAL };
 
 typedef struct NumberKey {
     uint32_t op, type, predicate, left, right, generation;
@@ -39,6 +39,7 @@ typedef struct {
     XrLirFunctionView view;
     bool skip;
     size_t *first;          // flat offset of each one-based block's instructions
+    uint8_t *entries;       // incoming edges, capped at two; zero after pruning
     uint8_t *action;        // flat instruction -> NUMBER_*
     uint32_t *rep;          // value -> the value it now shares
     uint32_t *uses;         // value -> readers left after the rewrite
@@ -57,7 +58,7 @@ static void *number_storage(uint64_t count, size_t size) {
 }
 static void number_end(void *context) {
     Number *c = context;
-    xr_free(c->first); xr_free(c->action); xr_free(c->rep); xr_free(c->uses);
+    xr_free(c->entries); xr_free(c->first); xr_free(c->action); xr_free(c->rep); xr_free(c->uses);
     xr_free(c->def_block); xr_free(c->def_ordinal); xr_free(c->factor); xr_free(c->product);
     xr_free(c->work); xr_free(c->table);
     *c = (Number){0};
@@ -143,6 +144,11 @@ static XrLirStatus number_allocate(Number *c) {
     uint64_t values = (uint64_t)c->view.value_count + 1;
     c->first = number_storage((uint64_t)c->view.block_count + 2, sizeof(*c->first));
     if (!c->first) return XR_LIR_OUT_OF_MEMORY;
+    if (c->view.may_cancel) {
+        c->entries = number_storage((uint64_t)c->view.block_count + 1, sizeof(*c->entries));
+        if (!c->entries) return XR_LIR_OUT_OF_MEMORY;
+        c->entries[c->view.entry] = 1;
+    }
     size_t total = 0, widest = 0;
     for (uint32_t b = 1; b <= c->view.block_count; ++b) {
         c->first[b] = total;
@@ -192,6 +198,46 @@ static void number_block(Number *c, uint32_t block) {
     }
 }
 
+/* The successful edge of a checked read proves both the index and
+ * the value for an immediate repeat. Only pure arithmetic may precede
+ * the repeat, and the exact held owner must arrive on that edge alone. */
+static void number_repeat(Number *c, uint32_t block) {
+    uint32_t count = number_count(c, block);
+    if (count < 3) return;
+    XrLirInstructionView term = number_view(c, block, count - 1);
+    if (term.op != XR_LIR_FAIL_BR || number_view(c, block, count - 2).op != XR_LIR_FAIL_STATUS) return;
+    XrLirInstructionView read = number_view(c, block, count - 3);
+    if (read.op != XR_LIR_ARRAY_HELD_GET || !number_integer(read.type)) return;
+    XrLirEdgeView normal = term.edges[0];
+    uint32_t next = normal.target;
+    if (c->entries[next] != 1) return;
+    XrLirBlockView body;
+    xr_lir_block_view(c->input, (XrLirBlock){c->input, c->function.id, next}, &body);
+    if (body.instruction_count < 3 || body.parameter_count != normal.argument_count) return;
+    uint32_t index = body.instruction_count - 3;
+    XrLirInstructionView repeat = number_view(c, next, index);
+    XrLirInstructionView exit = number_view(c, next, index + 2);
+    if (exit.op != XR_LIR_FAIL_BR || number_view(c, next, index + 1).op != XR_LIR_FAIL_STATUS ||
+        repeat.op != read.op || repeat.type != read.type ||
+        number_rep(c, read.operands[1]) != number_rep(c, repeat.operands[1])) return;
+    uint32_t p = 0;
+    while (p < body.parameter_count && body.parameters[p] != repeat.operands[0]) ++p;
+    if (p == body.parameter_count || normal.arguments[p] != read.operands[0]) return;
+    for (uint32_t i = 0; i < index; ++i)
+        if (!number_pure(number_view(c, next, i).op)) return;
+    /* Remove only a private, terminal failure landing. The original
+     * read retains its own check even if its result becomes unused. */
+    uint32_t landing = exit.edges[1].target;
+    if (c->entries[landing] != 1 ||
+        number_view(c, landing, number_count(c, landing) - 1).op != XR_LIR_FAIL_RETURN) return;
+    size_t at = c->first[next] + index;
+    c->rep[repeat.result] = number_rep(c, read.result);
+    c->action[at] = NUMBER_ALIAS;
+    c->action[at + 1] = NUMBER_DEAD;
+    c->action[at + 2] = NUMBER_NORMAL;
+    c->entries[landing] = 0;
+}
+
 static void number_combine(Number *c, uint32_t block) {
     uint32_t last = number_count(c, block);
     for (uint32_t n = 0; n + 1 < last; ++n) {
@@ -216,7 +262,8 @@ static void number_count_uses(Number *c) {
             XrLirInstructionView v = number_view(c, b, n);
             uint8_t action = c->action[c->first[b] + n];
             if (action == NUMBER_COMBINE) { ++c->uses[c->factor[v.result]]; continue; }
-            if (action != NUMBER_KEEP) continue;
+            if (action == NUMBER_NORMAL) { v.operand_count = 0; v.edge_count = 1; }
+            else if (action != NUMBER_KEEP) continue;
             for (uint32_t a = 0; a < v.operand_count; ++a) ++c->uses[number_rep(c, v.operands[a])];
             for (uint32_t e = 0; e < v.edge_count; ++e)
                 for (uint32_t a = 0; a < v.edges[e].argument_count; ++a) ++c->uses[number_rep(c, v.edges[e].arguments[a])];
@@ -261,6 +308,12 @@ static XrLirStatus number_begin(void *context, const XrLirModule *input, XrLirFu
         uint32_t last = number_count(c, b);
         for (uint32_t n = 0; n < last; ++n) {
             XrLirInstructionView v = number_view(c, b, n);
+            if (c->entries && n + 1 == last) {
+                for (uint32_t e = 0; e < v.edge_count; ++e) {
+                    uint8_t *entries = &c->entries[v.edges[e].target];
+                    if (*entries < 2) ++*entries;
+                }
+            }
             if (v.result && v.result <= c->view.value_count) {
                 c->def_block[v.result] = b;
                 c->def_ordinal[v.result] = n;
@@ -268,14 +321,28 @@ static XrLirStatus number_begin(void *context, const XrLirModule *input, XrLirFu
         }
     }
     for (uint32_t b = 1; b <= c->view.block_count; ++b) number_block(c, b);
+    if (c->entries) {
+        for (uint32_t b = 1; b <= c->view.block_count; ++b) number_repeat(c, b);
+        /* Blocks need not be numbered in dominance order. Resolve chains
+         * of repeated reads before counting the remaining uses. */
+        for (uint32_t v = 1; v <= c->view.value_count; ++v) {
+            uint32_t root = v;
+            while (c->rep[root] != root) root = c->rep[root];
+            for (uint32_t a = v; c->rep[a] != root;) {
+                uint32_t next = c->rep[a];
+                c->rep[a] = root;
+                a = next;
+            }
+        }
+    }
     for (uint32_t b = 1; b <= c->view.block_count; ++b) number_combine(c, b);
     number_count_uses(c);
     number_remove_unused(c);
     return XR_LIR_OK;
 }
 static bool number_keep(void *context, uint32_t block) {
-    (void)context; (void)block;
-    return true;
+    const Number *c = context;
+    return !c->entries || c->entries[block] != 0;
 }
 static void number_project(void *context, uint32_t block, uint32_t ordinal, XrLirInstructionView *v) {
     Number *c = context;
@@ -289,6 +356,9 @@ static void number_project(void *context, uint32_t block, uint32_t ordinal, XrLi
         /* The product emitted before this instruction already stands for it. */
         c->operand = v->result;
         v->op = XR_LIR_OP_INVALID; v->operands = &c->operand; v->operand_count = 1;
+        break;
+    case NUMBER_NORMAL:
+        v->op = XR_LIR_BR; v->operand_count = 0; v->edge_count = 1;
         break;
     case NUMBER_DEAD:
         v->op = XR_LIR_OP_INVALID; v->operand_count = 0;
@@ -318,6 +388,6 @@ static bool number_held(void *context, uint32_t block, uint32_t parameter) {
 XR_FUNC XrLirStatus xr_lir_value_number(const XrLirModule *input, XrLirModule **output) {
     Number c = {0};
     const XrLirCopyPlan plan = {&c, number_begin, number_keep, number_project, number_end, number_around,
-        number_held};
+        number_held, NULL, NULL};
     return xr_lir_internal_copy(input, output, &plan);
 }

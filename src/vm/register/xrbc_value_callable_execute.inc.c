@@ -149,8 +149,7 @@ static XrtManagedStatus rbc_value_function_captures(const XrRbcModule *module,Xr
                 (text ? kind != XRT_VALUE_STRING || !rbc_value_string_borrow_operand(module,child->code,value) :
                     capture.type!=XR_RBC_MAP_STRING_I64 || kind!=XRT_VALUE_MAP_STRING_I64 ||
                     !rbc_value_map(module,child->code,value,false)) ||
-                home->offset!=SIZE_MAX || home->first_owner!=SIZE_MAX ||
-                home->temporary_offset!=SIZE_MAX || home->temporary_first_owner!=SIZE_MAX) return XRT_MANAGED_ARGUMENT;
+                home->offset!=SIZE_MAX || home->first_owner!=SIZE_MAX) return XRT_MANAGED_ARGUMENT;
             const XrtManagedHeader *owner=NULL; memcpy(&owner,bytes,sizeof(owner));
             if (!owner) return XRT_MANAGED_ARGUMENT;
             /* The caller keeps the environment alive through return. */

@@ -18,18 +18,18 @@ class Counter {
 
 @test fn generic_method_on_a_generic_class_instance() {
     var c = Cell<i64>(4)
-    assertEqual(c.map<string>(fn(v: i64) -> string { return "v${v}" }).value, "v4")
-    assertEqual(c.map<i64>(fn(v: i64) -> i64 { return v * 3 }).map<i64>(fn(v: i64) -> i64 { return v + 3 }).value, 15)
+    expectEqual(c.map<string>(fn(v: i64) -> string { return "v${v}" }).value, "v4")
+    expectEqual(c.map<i64>(fn(v: i64) -> i64 { return v * 3 }).map<i64>(fn(v: i64) -> i64 { return v + 3 }).value, 15)
 }
 
 @test fn generic_method_type_argument_independent_of_the_receiver() {
     var c = Cell<string>("k")
-    assertEqual(c.with<i64>(7), "k|7")
-    assertEqual(c.with<bool>(true), "k|true")
+    expectEqual(c.with<i64>(7), "k|7")
+    expectEqual(c.with<bool>(true), "k|true")
 }
 
 @test fn generic_method_on_a_concrete_class() {
     var k = Counter(5)
-    assertEqual(k.apply<string>(fn(v: i64) -> string { return "n=${v}" }), "n=5")
-    assertEqual(k.apply<i64>(fn(v: i64) -> i64 { return v * 2 }), 10)
+    expectEqual(k.apply<string>(fn(v: i64) -> string { return "n=${v}" }), "n=5")
+    expectEqual(k.apply<i64>(fn(v: i64) -> i64 { return v * 2 }), 10)
 }

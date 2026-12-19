@@ -28,7 +28,7 @@ static XrXirStatus constraint_packet_fixture(const XrXirCompileContext *context,
     XrXirInstruction answer[] = {
         {XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},41,{0}},
         {XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}}};
-    XrXirBlock init_block = {0,1,0,0}, answer_block = {0,2,0,0};
+    XrXirBlock init_block = {.count=1}, answer_block = {.count=2};
     XrXirFunction functions[] = {
         {.name="entry",.name_length=5,.result=XR_XIR_I64,.error_type=XR_XIR_NEVER,
          .blocks=&answer_block,.block_count=1,.instructions=answer,.instruction_count=2},

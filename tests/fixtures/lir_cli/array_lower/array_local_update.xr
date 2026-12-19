@@ -1,0 +1,22 @@
+fn mutate(a: move Array<u8>, b: move Array<u8>) -> i64 {
+    a[0] = 5
+    b.push(11 as u8)
+    print(a[0])
+    print(b[0])
+    print(b[1])
+    return len(a) + len(b)
+}
+
+fn run() {
+    var x = Array<u8>(1)
+    x[0] = 7
+    var y = copy x
+    const snapshot = copy x
+    print(mutate(move x, move y))
+    print(snapshot[0])
+    var u = Array<u8>(1)
+    var v = Array<u8>(1)
+    print(mutate(move u, move v))
+}
+
+run()

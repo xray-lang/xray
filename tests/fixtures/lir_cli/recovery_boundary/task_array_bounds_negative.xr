@@ -1,0 +1,15 @@
+fn worker(n: i64) -> i64 {
+    Task.yieldNow()
+    return 40 + n
+}
+
+fn collect(i: i64) {
+    const jobs = [go worker(2)]
+    {
+        const saved = jobs[i]
+        print(await saved)
+    }
+    print(await jobs[0])
+}
+
+collect(-1)

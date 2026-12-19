@@ -5,8 +5,8 @@ class Box<T> {
         this.value = value
     }
 
-    touch(value: ref T) {
-        assertEqual(value, this.value)
+    touch(value: ref T) throws(TestFailure) where T: Equal {
+        expectEqual(value, this.value)
     }
 }
 

@@ -26,7 +26,7 @@ fn panicWorker(held: Atomic<bool>, number: i64) {
     const gate = Gate(held)
     gate.run(() => {
         const inner = Gate(innerHeld)
-        inner.run(() => { assert(number == 0, "callback-${number}-界") })
+        inner.run(() => { assert(number == 17, "callback-${number}-界") })
     })
 }
 
@@ -37,13 +37,7 @@ fn cancelWorker(held: Atomic<bool>) {
 
 fn run() {
     var failed = go panicWorker(held, 17)
-    match (failed.awaitResult()) {
-        TaskResult.Panic { info } => {
-            print(info.code)
-            print(info.message)
-        },
-        _ => print(-2),
-    }
+    await failed
     print(held.load(Ordering.Acquire))
     print(innerHeld.load(Ordering.Acquire))
 

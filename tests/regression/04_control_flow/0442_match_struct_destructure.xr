@@ -22,7 +22,7 @@ struct Config {
 fn test_struct_field_projection() {
     var p = Point{x: 3, y: 4}
     var r = p.x + p.y
-    assertEqual(r, 7)
+    expectEqual(r, 7)
 }
 
 // ===== 对象字段重命名 + 簡寫混用 =====
@@ -30,7 +30,7 @@ fn test_struct_field_projection() {
 fn test_struct_named_fields() {
     var user = Person{name: "Bob", age: 5}
     var r = user.name + ":" + string(user.age)
-    assertEqual(r, "Bob:5")
+    expectEqual(r, "Bob:5")
 }
 
 // ===== 对象可反驳字段子模式 =====
@@ -42,7 +42,7 @@ fn test_match_struct_discriminant() {
         2 => "two:" + cfg.label,
         _ => "other",
     }
-    assertEqual(r, "two:go")
+    expectEqual(r, "two:go")
 }
 
 // ===== 数组解构 + ..rest =====
@@ -51,12 +51,12 @@ fn test_match_array_rest() {
     var a = [10, 20, 30]
     match (a) {
         [first, ..rest] => {
-            assertEqual(first, 10)
-            assertEqual(len(rest), 2)
-            assertEqual(rest[0], 20)
-            assertEqual(rest[1], 30)
+            expectEqual(first, 10)
+            expectEqual(len(rest), 2)
+            expectEqual(rest[0], 20)
+            expectEqual(rest[1], 30)
         },
-        _ => { assert(false) },
+        _ => { expect(false) },
     }
 }
 
@@ -69,7 +69,7 @@ fn test_match_array_length_select() {
         [x, y] => x * 10 + y,
         _ => 0,
     }
-    assertEqual(r, 12)
+    expectEqual(r, 12)
 }
 
 // ===== 空 rest =====
@@ -78,10 +78,10 @@ fn test_match_array_empty_rest() {
     var single = [99]
     match (single) {
         [head, ..tail] => {
-            assertEqual(head, 99)
-            assertEqual(len(tail), 0)
+            expectEqual(head, 99)
+            expectEqual(len(tail), 0)
         },
-        _ => { assert(false) },
+        _ => { expect(false) },
     }
 }
 
@@ -93,7 +93,7 @@ fn test_match_array_wildcards() {
         [_, mid, _] => mid,
         _ => 0,
     }
-    assertEqual(r, 8)
+    expectEqual(r, 8)
 }
 
 // ===== 数组元素 guard（按值判断走守卫） =====
@@ -105,5 +105,5 @@ fn test_match_array_guard() {
         [x, y] => "small:" + string(x + y),
         _ => "none",
     }
-    assertEqual(r, "small:11")
+    expectEqual(r, "small:11")
 }

@@ -1,0 +1,19 @@
+enum A { Bad { text: string } }
+enum B { Bad { text: string } }
+fn failB() throws(B) -> i64 { throw B.Bad { text: "panic é\0界" } }
+fn cleanupPanic() throws(A) -> i64 {
+    defer { print("unreachable worker cleanup") }
+    defer { const ignored = try! failB() }
+    throw A.Bad { text: "replaced é\0界" }
+}
+fn worker() -> i64 {
+    try { return cleanupPanic() }
+    catch (e: A) { return -1 }
+}
+fn main() {
+    defer { print("unreachable parent cleanup") }
+    print("waiting")
+    var task = go worker()
+    print(task.awaitResult().ordinal)
+}
+main()

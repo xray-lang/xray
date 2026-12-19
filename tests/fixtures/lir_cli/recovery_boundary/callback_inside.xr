@@ -1,0 +1,13 @@
+import parallel
+
+nosuspend fn fail(i: i64) -> i64 {
+    return 100 / (i - 87)
+}
+
+fn main() {
+
+    var values = try! parallel.map(0..1024, fail, parallel.Options(2))
+    print("unreachable", len(values))
+}
+
+main()

@@ -48,8 +48,8 @@ fn test_channel_map_deep_copy_stress() {
         completed = completed + recv_done_count()
     }
 
-    assertEqual(sum, total * 2)
-    assertEqual(completed, total)
+    expectEqual(sum, total * 2)
+    expectEqual(completed, total)
 
     maps.close()
     done.close()

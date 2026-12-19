@@ -22,10 +22,10 @@ fn writeInvalidUtf8(target: Path) {
 fn test_read_file_rejects_invalid_utf8() {
     var tmp = io.tempFile()!
     writeInvalidUtf8(tmp)
-    // Compared with `==` rather than assertEqual: a string value carrying a
-    // NULL payload compares equal to null under assertEqual while `==`
+    // Compared with `==` rather than expectEqual: a string value carrying a
+    // NULL payload compares equal to null under expectEqual while `==`
     // reports it as non-null, so only `==` distinguishes the defect.
-    assert(io.readFile(tmp) == null)
+    expect(io.readFile(tmp) == null)
     io.remove(tmp)
 }
 
@@ -34,9 +34,9 @@ fn test_read_file_bytes_still_returns_the_raw_bytes() {
     var tmp = io.tempFile()!
     writeInvalidUtf8(tmp)
     var raw = io.readFileBytes(tmp)
-    assert(raw != null)
-    assertEqual(len(raw!), 7)
-    assertEqual(raw![0], 255)
+    expect(raw != null)
+    expectEqual(len(raw!), 7)
+    expectEqual(raw![0], 255)
     io.remove(tmp)
 }
 
@@ -44,7 +44,7 @@ fn test_read_file_bytes_still_returns_the_raw_bytes() {
 fn test_valid_utf8_is_unaffected() {
     var tmp = io.tempFile()!
     io.writeFile(tmp, "hello\nworld\n")
-    assertEqual(io.readFile(tmp) ?? "", "hello\nworld\n")
-    assertEqual(len(io.readLines(tmp)), 2)
+    expectEqual(io.readFile(tmp) ?? "", "hello\nworld\n")
+    expectEqual(len(io.readLines(tmp)), 2)
     io.remove(tmp)
 }

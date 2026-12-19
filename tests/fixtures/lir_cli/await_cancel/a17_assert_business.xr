@@ -1,0 +1,12 @@
+enum Failure { Bad }
+fn crash() throws(Failure) -> i64 {
+    defer { print("child-cleanup") }
+    throw Failure.Bad
+}
+fn main() {
+    defer { print("root-cleanup") }
+    var task = go crash()
+    try { const value = try! await task; print("unreachable") }
+    catch (e: Failure) { print("caught-error") }
+}
+main()

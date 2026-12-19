@@ -22,7 +22,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
         inputs = [path for relative in ('stdlib', 'tools/stdlibgen')
                   for path in (ROOT / relative).rglob('*')
                   if path.is_file() and path.suffix in ('.def', '.xr', '.py')]
-        inputs.append(ROOT / 'src/shared/xr_target_query_registry_gen.h')
+        inputs.extend([ROOT / 'src/shared/xr_target_query_registry_gen.h', ROOT / 'src/xir/xcore_declarations.xr'])
         with tempfile.TemporaryDirectory(prefix='xray-native-line-endings-') as directory:
             generated = []
             for name, ending in (('lf', b'\n'), ('crlf', b'\r\n')):
@@ -348,11 +348,41 @@ class TaskReceiverInventoryTest(unittest.TestCase):
         self.assertNotIn("receiver", rows[1])
         self.assertEqual(rows[2]["receiver"], "ref")
 
-    def test_real_prelude_keeps_four_task_outcomes(self) -> None:
+    def test_assertion_signatures_exclude_private_call_coordinates(self) -> None:
+        rows = {entry["name"]: entry["signature"] for entry in inventory.collect_globals(ROOT)}
+        self.assertEqual(rows["assert"], '(cond: bool, msg: string = "")')
+        self.assertEqual(rows["expect"], '(cond: bool, msg: string = "") throws(TestFailure)')
+        self.assertEqual(rows["expectEqual"], '<T: Equal>(a: T, b: T, msg: string = "") throws(TestFailure)')
+        self.assertEqual(rows["expectThrows"],
+                         '<E: Error>(action: fn() throws(E) -> R, msg: string = "") throws(TestFailure)')
+        self.assertTrue({"assertEqual", "assertThrows", "assertPanics"}.isdisjoint(rows))
+
+    def test_test_failure_tracks_the_source_declaration(self) -> None:
+        source = "stdlib/prelude/test_failure.xr"
+        row, = [item for item in inventory.collect_prelude(ROOT) if item["name"] == "TestFailure"]
+        self.assertEqual((row["kind"], row["signature"], row["source"]), ("enum", "Failed", source))
+        self.assertIn("export enum TestFailure", (ROOT / source).read_text(encoding="utf-8").splitlines()[row["line"] - 1])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for relative in (source, "stdlib/prelude/builtin_symbols.def", "src/xir/xcore_declarations.xr"):
+                path = root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes((ROOT / relative).read_bytes())
+            prelude = root / source
+            declaration = prelude.read_text(encoding="utf-8")
+            prelude.write_text(declaration.replace("line: i64", "line: bool"), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "TestFailure must carry"):
+                inventory.collect_prelude(root)
+            prelude.write_text(declaration, encoding="utf-8")
+            (root / "src/xir/xcore_declarations.xr").write_text("", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "assertion factory disagrees"):
+                inventory.collect_prelude(root)
+
+    def test_real_prelude_has_only_returning_task_outcomes(self) -> None:
         rows = inventory.collect_prelude(ROOT)
         result = next(row for row in rows if row["name"] == "TaskResult")
-        self.assertEqual(result["signature"], "Success | Error | Panic | Cancelled")
-        self.assertFalse(any(row["name"] == "TaskStatus" for row in rows))
+        self.assertEqual(result["signature"], "Success | Error | Cancelled")
+        self.assertFalse(any(row["name"] in {"TaskStatus", "PanicInfo"} for row in rows))
 
 
 if __name__ == "__main__":

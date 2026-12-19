@@ -4,17 +4,16 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * test_lir_vm_output.c - Real VM leaf failures returned to a surviving host
+ * test_lir_vm_output.c - Real VM leaf failures observed by the parent process
  *
  * KEY CONCEPT:
- *   Source and LIR are retired before invocation. Failure results own complete
- *   locations; host callbacks only exercise the synchronous nesting boundary.
+ *   Source and LIR are retired before invocation. Diagnostics retain their
+ *   locations across source retirement and nested synchronous executions.
  */
 #include "../lir/lir_source_fixture.h"
 #include "lir/xlir_builder.h"
 #include "lir/xlir_lower.h"
 #include "vm/register/xrbc_lir.h"
-#include "lir_vm_result_report.h"
 #include <fcntl.h>
 #if defined(XR_OS_WINDOWS)
 #include <io.h>
@@ -54,7 +53,7 @@ static XrRbcProgram *from_lir(const char *path, bool known, bool point, uint32_t
     XrLirInstruction instruction = {.op = XR_LIR_CONST, .type = XR_LIR_I64,
         .bits = 42, .source = source};
     OK(xr_lir_emit_value(module, block, &instruction, &value));
-    // These failures unwind with a real live cell bank, not only scalar slots.
+    // These failures exercise a real live cell bank, not only scalar slots.
     XrLirValue cell;
     XrLirInstruction cell_instruction = {.op = XR_LIR_CELL_NEW, .type = XR_LIR_I64_CELL,
         .operands = &value, .operand_count = 1};
@@ -132,92 +131,38 @@ static void disable_output(bool buffered) {
 #endif
 }
 
-static void next_execution(void) {
-    // Restore a usable host-owned output before testing another real guest leaf.
-    // Pending CRT bytes, if any, can only reach the null sink after restoration.
-#if defined(XR_OS_WINDOWS)
-    int sink = _open("NUL", _O_WRONLY | _O_BINARY);
-    CHECK(sink >= 0 && _dup2(sink, _fileno(stdout)) == 0 && _close(sink) == 0);
-    CHECK(SetStdHandle(STD_OUTPUT_HANDLE, (HANDLE) _get_osfhandle(_fileno(stdout))));
-#else
-    int sink = open("/dev/null", O_WRONLY);
-    CHECK(sink >= 0);
-    if (sink != STDOUT_FILENO)
-        CHECK(dup2(sink, STDOUT_FILENO) >= 0 && close(sink) == 0);
-#endif
-    clearerr(stdout);
-    CHECK(fflush(stdout) == 0);
-    XrRbcProgram *next = from_source("print(1234)\n");
-    XrRbcOutcome *outcome = invoke(next);
-    CHECK(xr_rbc_outcome_status(outcome) == XR_RBC_OK);
-    xr_rbc_program_destroy(next);
-    uint64_t bits = UINT64_MAX;
-    CHECK(xr_rbc_outcome_bits(outcome, &bits) && !bits);
-    xr_rbc_outcome_free(&outcome);
-}
-
-static void check_failure(XrRbcOutcome *outcome, const char *path, bool known, bool point,
-    bool buffered, bool pipe) {
-    CHECK(xr_rbc_outcome_status(outcome) == XR_RBC_OUTPUT_FAILURE);
-    XrtArithmeticPanic panic = {.code=88, .source_id=77};
-    const XrtLocationOwner *wrong = NULL;
-    CHECK(!xr_rbc_outcome_arithmetic_panic(outcome, &panic, &wrong));
-    CHECK(panic.code == 88 && panic.source_id == 77 && !wrong);
-    uint64_t bits = 991;
-    CHECK(!xr_rbc_outcome_bits(outcome, &bits) && bits == 991);
-    XrtOutputFailure facts = {.source_id = 99};
-    const XrtLocationOwner *owner = NULL;
-    CHECK(!xr_rbc_outcome_output_failure(outcome, NULL, &owner) && !owner);
-    CHECK(!xr_rbc_outcome_output_failure(outcome, &facts, NULL) && facts.source_id == 99);
-    CHECK(xr_rbc_outcome_output_failure(outcome, &facts, &owner));
-    CHECK(facts.io.failed && facts.io.code && facts.io.domain != XRT_IO_NONE);
-    CHECK(facts.io.broken_pipe == pipe);
-    CHECK(facts.operation == (buffered ? XRT_OUTPUT_FLUSH : XRT_OUTPUT_WRITE));
-    if (known) {
-        const XrtSourceLocation *location = xrt_locations_get(owner, facts.source_id);
-        CHECK(location && location->path_length == strlen(path));
-        CHECK(!memcmp(location->path, path, strlen(path)));
-        CHECK(location->line == 7 && location->column == 9);
-        CHECK(location->end_line == (point ? 7u : 8u) && location->end_column == (point ? 9u : 11u));
-    } else CHECK(!facts.source_id && !xrt_locations_count(owner));
-}
-
-static XrtSourceLocation source_print_location(XrRbcProgram *program) {
+static void check_print_location(XrRbcProgram *program, const char *path, bool known, bool point) {
     XrtLocationOwner *owner = xr_rbc_program_locations(program);
+    if (!known) {
+        CHECK(!xrt_locations_count(owner));
+        return;
+    }
     for (uint32_t id = 1; id <= xrt_locations_count(owner); ++id) {
         const XrtSourceLocation *location = xrt_locations_get(owner, id);
-        if (location->line != 2 || location->column != 1) continue;
-        XrtSourceLocation copy = *location;
-        char *path = xr_malloc(copy.path_length);
-        CHECK(path);
-        memcpy(path, copy.path, copy.path_length);
-        copy.path = path;
-        return copy;
+        if (path) {
+            if (location->line != 7 || location->column != 9) continue;
+            CHECK(location->path_length == strlen(path) && !memcmp(location->path, path, strlen(path)));
+            CHECK(location->end_line == (point ? 7u : 8u) && location->end_column == (point ? 9u : 11u));
+        } else {
+            if (location->line != 2 || location->column != 1) continue;
+            CHECK(location->path && location->path_length && location->end_line == 2);
+        }
+        return;
     }
     CHECK(false);
-    return (XrtSourceLocation) {0};
 }
 
-static void check_source_failure(XrRbcOutcome *outcome, const XrtSourceLocation *expected) {
-    XrtOutputFailure failure = {0};
-    const XrtLocationOwner *owner = NULL;
-    CHECK(xr_rbc_outcome_status(outcome) == XR_RBC_OUTPUT_FAILURE);
-    CHECK(xr_rbc_outcome_output_failure(outcome, &failure, &owner));
-    CHECK(failure.io.failed && !failure.io.broken_pipe && failure.operation == XRT_OUTPUT_WRITE);
-    const XrtSourceLocation *actual = xrt_locations_get(owner, failure.source_id);
-    CHECK(actual && actual->path_length == expected->path_length);
-    CHECK(!memcmp(actual->path, expected->path, expected->path_length));
-    CHECK(actual->line == 2 && actual->column == 1 && actual->end_line == expected->end_line &&
-        actual->end_column == expected->end_column);
-}
-
-static void check_arithmetic_panic(XrRbcOutcome *outcome, uint32_t code, const char *path) {
-    XrtArithmeticPanic facts;
-    const XrtLocationOwner *owner = NULL;
-    CHECK(xr_rbc_outcome_status(outcome) == XR_RBC_TYPED_PANIC);
-    CHECK(xr_rbc_outcome_arithmetic_panic(outcome, &facts, &owner));
-    CHECK(facts.code == code && facts.source_id == 3);
-    const XrtSourceLocation *source = xrt_locations_get(owner, facts.source_id);
+static void check_arithmetic_site(const XrRbcProgram *program, uint32_t code, const char *path) {
+    const XrRbcFunction *body = &xr_rbc_program_view(program)->functions[0];
+    bool found = false;
+    for (size_t pc = 0; pc < body->source_id_count; ++pc) {
+        uint32_t op = xr_rbc_word_op(body->code[pc]);
+        if (op != (uint32_t)(code == 420 ? XR_RBC_DIV : XR_RBC_REM) && !(code == 421 && op == XR_RBC_REMI)) continue;
+        CHECK(body->source_ids[pc] == 3);
+        found = true;
+    }
+    CHECK(found);
+    const XrtSourceLocation *source = xrt_locations_get(xr_rbc_program_locations(program), 3);
     CHECK(source && source->path_length == strlen(path));
     CHECK(!memcmp(source->path, path, source->path_length));
     CHECK(source->line == 7 && source->column == 9 && source->end_line == 8 && source->end_column == 11);
@@ -225,9 +170,9 @@ static void check_arithmetic_panic(XrRbcOutcome *outcome, uint32_t code, const c
 
 static int report_panic(const char *path, uint32_t code, bool bad_sink, bool program_first) {
     XrRbcProgram *program = from_lir(path, true, false, code, false);
-    XrRbcOutcome *outcome = invoke(program);
+    check_arithmetic_site(program, code, path);
+    XrRbcExecution *execution = prepare(program);
     if (program_first) xr_rbc_program_destroy(program);
-    check_arithmetic_panic(outcome, code, path);
     if (bad_sink) {
 #if defined(XR_OS_WINDOWS)
         CHECK(SetStdHandle(STD_ERROR_HANDLE, INVALID_HANDLE_VALUE));
@@ -235,63 +180,43 @@ static int report_panic(const char *path, uint32_t code, bool bad_sink, bool pro
         CHECK(close(STDERR_FILENO) == 0);
 #endif
     }
-    int result = lir_vm_result_report(outcome, xr_rbc_outcome_status(outcome));
-    xr_rbc_outcome_free(&outcome);
-    if (!program_first) xr_rbc_program_destroy(program);
-    return result;
+    (void)xr_rbc_execution_run(execution);
+    return 2;
 }
 
 typedef struct Nested {
     XrRbcExecution *execution;
-    XrRbcOutcome *outcome;
-    unsigned after_inner, after_outer;
     bool outer_panic;
 } Nested;
 
 static void nested_root(void *data) {
     Nested *nested = data;
-    nested->outcome = xr_rbc_execution_run(nested->execution);
-    ++nested->after_inner;
-    if (nested->outer_panic) xrt_arithmetic_panic(421, 1);
+    XrRbcOutcome *outcome = xr_rbc_execution_run(nested->execution);
+    CHECK(outcome && xr_rbc_outcome_status(outcome) == XR_RBC_OK);
+    xr_rbc_outcome_free(&outcome);
+    if (nested->outer_panic) xrt_fatal_typed(xrt_exec_current(), 421, 1);
     xrt_print_line(&(XrtPrintPiece){"555", 3}, 1, 1);
-    ++nested->after_outer;
+    exit(2);
 }
 
-static void nested_execution(const char *path, bool string_output) {
+static void nested_execution(const char *path, bool string_output, unsigned kind) {
     XrtSourceLocation source = {"outer.xr", 8, 33, 2, 0, 0};
     XrtLocationOwner *owner = NULL;
     CHECK(xrt_locations_create(&source, 1, &owner) == XRT_LOCATION_OK);
     disable_output(false);
-    for (unsigned kind = 0; kind < 6; ++kind) {
+    CHECK(kind < 6);
+    {
         unsigned inner = kind % 3;
         XrRbcProgram *program = inner == 0 ? from_source("") :
             from_lir(path, true, false, inner == 1 ? 420u : 0u, string_output);
-        Nested *nested = xr_calloc(1, sizeof(*nested));
-        XrtExecutionFailure *failure = xr_calloc(1, sizeof(*failure));
-        CHECK(nested && failure);
-        nested->outer_panic = kind >= 3;
-        nested->execution = prepare(program);
-        CHECK(xrt_run_embedded(owner, failure, nested_root, nested) == XRT_EXECUTION_FAILURE);
-        CHECK(nested->after_inner == 1 && !nested->after_outer && xrt_locations_get(owner, 1)->line == 33);
-        if (nested->outer_panic) {
-            CHECK(failure->kind == XRT_FAILURE_TYPED_PANIC);
-            CHECK(failure->detail.panic.code == 421 && failure->detail.panic.source_id == 1);
-        } else {
-            CHECK(failure->kind == XRT_FAILURE_OUTPUT);
-            CHECK(failure->detail.output.source_id == 1 && failure->detail.output.io.failed);
-        }
-        xr_rbc_execution_free(&nested->execution);
-        xr_rbc_program_destroy(program);
-        CHECK(nested->outcome && xr_rbc_outcome_status(nested->outcome) ==
-            (inner == 0 ? XR_RBC_OK : inner == 1 ? XR_RBC_TYPED_PANIC : XR_RBC_OUTPUT_FAILURE));
-        if (inner == 1) check_arithmetic_panic(nested->outcome, 420, path);
-        if (inner == 2) check_failure(nested->outcome, path, true, false, false, false);
-        xr_rbc_outcome_free(&nested->outcome);
-        xr_free(failure);
-        xr_free(nested);
+        if (inner == 1) check_arithmetic_site(program, 420, path);
+        if (inner == 2) check_print_location(program, path, true, false);
+        CHECK(xrt_locations_get(owner, 1)->line == 33);
+        Nested nested = {.execution=prepare(program), .outer_panic=kind >= 3};
+        XrtExecutionFailure failure = {0};
+        (void)xrt_run_embedded(owner, &failure, nested_root, &nested);
+        exit(2);
     }
-    xrt_locations_release(owner);
-    next_execution();
 }
 
 int main(int argc, char **argv) {
@@ -363,7 +288,7 @@ int main(int argc, char **argv) {
         return report_panic(path, !strcmp(mode, "panic-rem") ? 421u : 420u,
             !strcmp(mode, "panic-bad-sink"), argc == 2 || strcmp(argv[2], "outcome-first") != 0);
     if (!strcmp(mode, "nested") || !strcmp(mode,"nested-string"))
-        nested_execution(path,!strcmp(mode,"nested-string"));
+        nested_execution(path,!strcmp(mode,"nested-string"), argc == 3 ? (unsigned)strtoul(argv[2],NULL,10) : 0);
     else {
         bool string_output = !strncmp(mode,"string-",7);
         const char *kind = string_output ? mode+7 : mode;
@@ -377,24 +302,14 @@ int main(int argc, char **argv) {
                 "fn fail()->i64{\nprint(\"A\\0\xc3\xa9\")\nreturn 1}\nprint(fail())\n" :
                 "fn fail()->i64{\nprint(42)\nreturn 1}\nprint(fail())\n") :
             from_lir(path, known, point, false, string_output);
-        XrtSourceLocation expected = source_case ? source_print_location(program) : (XrtSourceLocation) {0};
+        check_print_location(program, source_case ? NULL : path, known, point);
         XrRbcExecution *execution = prepare(program);
         static char buffer[128];
         CHECK(setvbuf(stdout, buffer, _IOFBF, sizeof(buffer)) == 0);
         if (buffered) CHECK(fputs("pending host prefix", stdout) >= 0);
         if (!pipe) disable_output(buffered);
-        XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
-        xr_rbc_execution_free(&execution);
-        bool program_first = argc == 2 || strcmp(argv[2], "outcome-first") != 0;
-        if (program_first) xr_rbc_program_destroy(program);
-        if (source_case) check_source_failure(outcome, &expected);
-        else check_failure(outcome, path, known, point, buffered, pipe);
-        xr_free((void *) expected.path);
-        xr_rbc_outcome_free(&outcome);
-        if (!program_first) xr_rbc_program_destroy(program);
-        CHECK(!outcome && !execution);
-        next_execution();
+        if (argc == 2 || strcmp(argv[2], "outcome-first")) xr_rbc_program_destroy(program);
+        (void)xr_rbc_execution_run(execution);
     }
-    fputs("HOST_ALIVE\n", stderr);
-    return 0;
+    return 2;
 }

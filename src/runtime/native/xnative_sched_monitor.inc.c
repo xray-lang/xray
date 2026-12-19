@@ -6,8 +6,20 @@
  * xnative_sched_monitor.inc.c - Foreign calls, the monitor and the exhaustion report
  */
 
-/* A foreign call keeps its thread, its task and its processor, and costs
- * its runner two stores of its own counter. The monitor gives the
+/* Under the scheduler lock. The runner and the monitor may both notice
+ * a queued peer, and the monitor can race the call's return. Only the
+ * thread that marks the open call can put the processor back in play. */
+static bool sched_retake_call(XrtSchedCore *m, XrtRunner *runner, uint32_t *calls) {
+    uint32_t retaken = *calls | SCHED_CALL_RETAKEN;
+    if (!atomic_compare_exchange_strong_explicit(&runner->calls, calls, retaken,
+            memory_order_acq_rel, memory_order_relaxed)) return false;
+    *calls = retaken;
+    sched_release_proc(m, runner->proc);
+    ++m->calls_out;
+    return true;
+}
+
+/* A foreign call keeps its thread and its task. The monitor gives the
  * processor to another thread once the call has lasted a sample while
  * something waits for it: a thread returning for a processor, or work while
  * every runner is busy. The monitor may sleep through a call that may
@@ -20,7 +32,9 @@
 XR_FUNC void xrt_blocking_enter(void *context) {
     XrtBlockingCall *call = context;
     XrtScheduler *s = xrt_execution_tasks();
-    if (!s || s->disposing) return;
+    /* A synchronous program without a core has no processor to lend.
+     * Leave the token empty, as for a call outside an execution. */
+    if (!s || s->disposing || !s->core) return;
     XR_CHECK(call && !call->core, "the host observer supplies a fresh call token");
     XrtSchedCore *m = s->core;
     XrtRunner *self = sched_runner(s);
@@ -30,7 +44,7 @@ XR_FUNC void xrt_blocking_enter(void *context) {
     atomic_store_explicit(&self->call_source, call->source_id, memory_order_relaxed);
     atomic_store_explicit(&self->call_operation, call->operation ? call->operation : "host call",
         memory_order_release);
-    bool eager = call->policy == XRT_BLOCKING_EAGER;
+    bool eager = call->policy != XRT_BLOCKING_MAY;
     /* A call that may block with nothing else to run needs no monitor yet;
      * an eager one needs it for whatever comes to wait during the call. */
     if (XR_UNLIKELY(!m->monitor_started) && m->loaned && (eager || !queue_empty(&self->proc->queue) ||
@@ -55,6 +69,16 @@ XR_FUNC void xrt_blocking_enter(void *context) {
     bool queued = !queue_empty(&self->proc->queue);
     bool busy = !atomic_load_explicit(&m->idle, memory_order_relaxed) &&
         !atomic_load_explicit(&m->spinning, memory_order_relaxed);
+    /* An empty pipe may depend on this very queue. Do not make the peer
+     * wait for two monitor samples when no other runner can take it.
+     * A short extern still gets the usual sampling interval. */
+    if (call->policy == XRT_BLOCKING_PEER && busy && queued && m->loaned) {
+        xrt_core_lock(m);
+        uint32_t open = calls + 1u;
+        if (!m->failed && !sched_halted(s) && !atomic_load_explicit(&m->closing, memory_order_relaxed) &&
+            sched_retake_call(m, self, &open)) (void)sched_start_proc(s);
+        xrt_core_unlock(m);
+    }
     if (sched_proc_wanted(m) || (busy && (queued || sched_work_visible(s))))
         sched_wake_monitor(m, SCHED_MONITOR_DEEP);
     else if (queued)
@@ -333,13 +357,8 @@ static bool sched_monitor_tick(XrtScheduler *s, uint64_t *hint, bool *any_open) 
         uint32_t calls = atomic_load_explicit(&w->calls, memory_order_acquire);
         bool open = (calls & 1u) && !(calls & SCHED_CALL_RETAKEN);
         bool demand = open && (wanted || (busy && (visible || (!halted && !queue_empty(&w->proc->queue)))));
-        if (demand && calls == w->seen &&
-            atomic_compare_exchange_strong_explicit(&w->calls, &calls, calls | SCHED_CALL_RETAKEN,
-                memory_order_acq_rel, memory_order_relaxed)) {
-            sched_release_proc(m, w->proc);
-            ++m->calls_out;
+        if (demand && calls == w->seen && sched_retake_call(m, w, &calls)) {
             ++retaken;
-            calls |= SCHED_CALL_RETAKEN;
             demand = false;
         }
         calling = calling || demand;

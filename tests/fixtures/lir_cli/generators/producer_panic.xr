@@ -1,4 +1,4 @@
-// A panic inside the body reaches the consumer that pulled it.
+// A panic in the producer ends the process during the next pull.
 fn fragile(n: i64) -> Iterator<i64> {
     for (var i = 0; i < n; i++) {
         yield 10 / (2 - i)

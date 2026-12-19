@@ -147,27 +147,17 @@ XRAY_API XrtModuleStatus xrt_module_reference_access(const XrtModuleRef *, XrtMo
 /* After worker borrows have drained, clear pending construction in reverse
  * order, then successful publications in reverse publication order. It
  * allocates nothing and is valid after root String draining, normal return,
- * failure, cancellation or longjmp. */
+ * failure or cancellation. */
 XRAY_API void xrt_module_state_clear(XrtModuleState *);
-XRAY_API void xrt_module_require(XrtModuleStatus, uint32_t source_id);
-#ifdef __cplusplus
-[[noreturn]] XRAY_API void xrt_module_uninitialized(uint32_t source_id);
-#else
-_Noreturn XRAY_API void xrt_module_uninitialized(uint32_t source_id);
-#endif
+/* A rejected State access ends the process at the original source. */
+XRAY_API void xrt_module_status(XrtModuleStatus, uint32_t source_id);
 
 typedef void (*XrtSynchronousStateRoot)(void *context, XrtModuleState *state);
-/* This entry owns setup and teardown outside its existing recovery jump.
+/* This entry owns setup and teardown around the synchronous callback.
  * Both setup failures and guest failures retire all owners before reporting.
  * The callback synchronously borrows state; retaining a capability is invalid. */
 XRAY_API void xrt_run_standalone_state(const XrtSourceMap *, XrtSynchronousStateRoot,
-    void *context, const XrtModuleLayoutSpec *, uint32_t flags);
-/* A program whose admitted code contains a nullable-text host leaf runs under
- * this entry: the process owns the receiving binding that leaf publishes into
- * and reports an unresolved rollback instead of returning it. */
-XRAY_API void xrt_run_standalone_state_receiving_temp(const XrtSourceMap *, XrtSynchronousStateRoot,
-    void *context, const XrtModuleLayoutSpec *, uint32_t flags);
-
+    void *context, const XrtModuleLayoutSpec *, uint32_t flags, const XrtTaskRuntime *runtime);
 #ifdef __cplusplus
 }
 #endif

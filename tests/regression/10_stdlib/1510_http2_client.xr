@@ -5,7 +5,7 @@ import { Headers, HttpError, HttpMethod, HttpVersion } from http
 
 @test
 fn test_h2_uses_unified_request_api() {
-    assert(typeName(http.request) == "function")
+    expect(typeName(http.request) == "function")
 }
 
 @test
@@ -20,7 +20,7 @@ fn test_h2_named_arguments_reject_invalid_url() {
     } catch (HttpError.InvalidUrl { url: invalid }) {
         rejected = invalid == ""
     }
-    assert(rejected)
+    expect(rejected)
 }
 
 fn h2_rejects_headers(headers: Headers) -> bool {
@@ -38,7 +38,7 @@ fn h2_rejects_headers(headers: Headers) -> bool {
 
 @test
 fn test_h2_request_rejects_invalid_method_and_headers() {
-    assert(HttpMethod.fromToken("BAD METHOD") == null)
+    expect(HttpMethod.fromToken("BAD METHOD") == null)
 
     var invalidValue = false
     try {
@@ -47,7 +47,7 @@ fn test_h2_request_rejects_invalid_method_and_headers() {
     } catch (HttpError.InvalidHeaderValue { value: _ }) {
         invalidValue = true
     }
-    assert(invalidValue)
+    expect(invalidValue)
 
     var pseudoHeader = false
     try {
@@ -56,22 +56,22 @@ fn test_h2_request_rejects_invalid_method_and_headers() {
     } catch (HttpError.InvalidHeaderName { name: _ }) {
         pseudoHeader = true
     }
-    assert(pseudoHeader)
+    expect(pseudoHeader)
 }
 
 @test
 fn test_h2_request_rejects_http1_connection_headers() {
     var connection = Headers()
     connection.add("Connection", "keep-alive")
-    assert(h2_rejects_headers(connection))
+    expect(h2_rejects_headers(connection))
 
     var host = Headers()
     host.add("Host", "other.example")
-    assert(h2_rejects_headers(host))
+    expect(h2_rejects_headers(host))
 
     var te = Headers()
     te.add("TE", "gzip")
-    assert(h2_rejects_headers(te))
+    expect(h2_rejects_headers(te))
 }
 
 print("All http2 client tests passed")

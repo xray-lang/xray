@@ -23,8 +23,8 @@ typedef struct XirViewOwnerPathRequest {
  * Observe immediately before the instruction, after every required normal
  * predecessor edge to a non-entry block. Choices in cyclic blocks remain
  * UNRESOLVED. False proves absence in this CFG overapproximation; true is not
- * logical availability, actual path feasibility or an access grant. Panic
- * states retain all protected prefixes. The output is unchanged on failure.
+ * logical availability, actual path feasibility or an access grant.
+ * The output is unchanged on failure.
  * All borrowed requests expire on return; scratch uses the caller's ledger. */
 XR_FUNC XrXirStatus xir_compile_view_owner_path_possible(const XrXirCompileContext *context,
     const XrXirModule *module,const XirViewOwnerPathRequest *request,bool *possible,XrXirDiagnostic *diagnostic);

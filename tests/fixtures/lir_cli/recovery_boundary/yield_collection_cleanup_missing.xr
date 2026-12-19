@@ -1,0 +1,33 @@
+import runtime
+
+fn edit(values: ref Map<string, i64>, n: i64) {
+    values["held"] = n + 5
+    print(42 / n)
+}
+fn extend(values: ref Set<i64>, n: i64) {
+    values.add(n + 2)
+}
+fn worker(n: i64) {
+    var values = {"held": n + 3}
+    const snapshot = values
+    const texts = {"key": "item-" + string(n)}
+    var unique = Set([n, n + 1])
+    defer { print("cleanup", n) }
+    Task.yieldNow()
+    print(values["held"], texts["key"], unique.contains(n + 1))
+    Task.yieldNow()
+    extend(ref unique, n)
+    edit(ref values, n)
+    if (n == 1) { print(values["missing"]) }
+    print(values["held"], snapshot["held"], texts["key"], len(values), len(unique))
+}
+fn run(n: i64) {
+    {
+        const child = go worker(n)
+        await child
+    }
+}
+const bytes = runtime.liveBytes()
+const objects = runtime.liveObjects()
+run(1)
+print(runtime.liveBytes() == bytes, runtime.liveObjects() == objects)

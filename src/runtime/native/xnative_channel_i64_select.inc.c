@@ -11,7 +11,9 @@ XRAY_API void xrt_native_channel_i64_select_drop(XrtChannelI64Select *token) {
     *token = (XrtChannelI64Select){0};
 }
 
-static XrtChannelI64SelectResult channel_i64_select_poll(XrtChannelI64Select *token, int64_t delay, uint32_t source) {
+/* The winning arm, or a parked token; a failure is recorded in exec. */
+static XrtChannelI64SelectResult channel_i64_select_poll(XrtExec *exec, XrtChannelI64Select *token,
+    int64_t delay, uint32_t source) {
     XrtChannelWinner winner = {0};
     XrtManagedStatus status;
     for (;;) {
@@ -47,11 +49,16 @@ static XrtChannelI64SelectResult channel_i64_select_poll(XrtChannelI64Select *to
             xrt_channel_select_stream_failure(token->selection, winner, &failure, &copied);
     }
     xrt_native_channel_i64_select_drop(token);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
-    if (failed) xrt_channel_stream_raise(&failure, copied, source);
+    if (status != XRT_MANAGED_OK) {
+        xrt_fatal_managed(exec, status, source);
+    }
+    if (failed) {
+        (void)xrt_channel_stream_deliver(exec, &failure, copied, source);
+        return (XrtChannelI64SelectResult){0};
+    }
     switch (winner.choice) {
     case XRT_CHANNEL_SELECTED:
-        if (kind == XRT_CHANNEL_ARM_SEND) (void)xrt_channel_i64_outcome(true, winner.result, 0, source);
+        if (kind == XRT_CHANNEL_ARM_SEND) (void)xrt_channel_i64_outcome(exec, true, winner.result, 0, source);
         return result;
     case XRT_CHANNEL_DEFAULT: case XRT_CHANNEL_TIMEOUT:
         return result;
@@ -59,18 +66,23 @@ static XrtChannelI64SelectResult channel_i64_select_poll(XrtChannelI64Select *to
         /* A cancellation can arrive after the resume check, while the task
          * runs, and before the closes this poll found; it is then the only
          * way the wait can end, so it wins over the deadlock. */
-        xrt_sched_checkpoint(xrt_execution_tasks(), source);
-        xrt_typed_panic(XR_ERR_CORO_DEADLOCK, source);
-    case XRT_CHANNEL_STOPPED: xrt_sched_raise_wait_cancelled(xrt_execution_tasks(), source);
-    case XRT_CHANNEL_CLOCK_FAILED: xrt_execution_timer_clock_failure(source);
-    default: xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+        if (xrt_sched_checkpoint(exec, xrt_execution_tasks(), source) == XRT_STATUS_OK)
+            xrt_fatal_typed(exec, XR_ERR_CORO_DEADLOCK, source);
+        return (XrtChannelI64SelectResult){0};
+    case XRT_CHANNEL_STOPPED:
+        (void)xrt_sched_fail_wait_cancelled(exec, xrt_execution_tasks(), source);
+        return (XrtChannelI64SelectResult){0};
+    case XRT_CHANNEL_CLOCK_FAILED:
+        xrt_fatal_timer_clock(exec, source);
+    default:
+        XRT_PROVEN(false, "a select poll ends selected, by default, timed out, impossible, stopped or clock failed");
+        XR_UNREACHABLE();
     }
 }
 
 XRAY_API XrtChannelI64SelectResult xrt_native_channel_i64_select_resume(XrtChannelI64Select *token,
     uint32_t source) {
-    if (!token || !token->selection || !token->watch || !token->ready)
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XRT_PROVEN(token && token->selection && token->watch && token->ready, "a select resumes the token it parked");
     xrt_channel_select_watch_drop(token->watch);
     token->watch = NULL;
     token->ready = 0;
@@ -79,38 +91,38 @@ XRAY_API XrtChannelI64SelectResult xrt_native_channel_i64_select_resume(XrtChann
      * instead of waiting for a later checkpoint. An arm a peer committed is
      * a delivery and wins. */
     XrtScheduler *scheduler = xrt_execution_tasks();
+    XrtExec *exec = xrt_exec_current();
+    XrtChannelI64SelectResult result = {0};
     XrtTaskResult cancelled;
     if (XR_UNLIKELY(xrt_sched_cancel_due(scheduler)) && !xrt_channel_select_committed(token->selection) &&
         xrt_native_task_take_cancel(source, &cancelled)) {
         xrt_native_channel_i64_select_drop(token);
-        xrt_native_task_check_result(cancelled, source);
-    }
-    return channel_i64_select_poll(token, 0, source);
+        (void)xrt_task_result_fail(exec, cancelled, source);
+    } else result = channel_i64_select_poll(exec, token, 0, source);
+    return result;
 }
 
 XRAY_API XrtChannelI64SelectArm *xrt_native_channel_i64_select_arms_new(uint32_t count, uint32_t source) {
-    if (!count || count >= 65536) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XRT_PROVEN(count && count < 65536, "the verifier bounds a select's arms");
     XrtScheduler *scheduler = xrt_execution_tasks();
     XrtManagedStatus status = scheduler->billing ? XRT_MANAGED_OK :
         xrt_native_values_prepare(scheduler->values, &scheduler->billing);
     void *arms = NULL;
     if (status == XRT_MANAGED_OK)
         status = xrt_managed_metadata_allocate(scheduler->billing, count * sizeof(XrtChannelI64SelectArm), &arms);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
     return arms;
 }
 XRAY_API void xrt_native_channel_i64_select_arms_drop(XrtChannelI64SelectArm *arms, uint32_t count) {
     if (arms) xrt_managed_metadata_free(xrt_execution_tasks()->billing, arms, count * sizeof(*arms));
 }
 
-static XrtChannelI64SelectResult channel_i64_select_begin(const XrtChannelI64SelectArm *arms,
+static XrtChannelI64SelectResult channel_i64_select_begin(XrtExec *exec, const XrtChannelI64SelectArm *arms,
     XrtChannelI64SelectArm *owned,
     uint32_t count, XrtChannelI64Fallback fallback, int64_t ms, XrtChannelI64Select *empty, uint32_t source) {
-    if (!empty || empty->selection || empty->deadline || empty->watch || empty->ready || empty->count ||
-        !arms || !count || count >= 65536 || fallback < XRT_SELECT_I64_WAIT || fallback > XRT_SELECT_I64_AFTER) {
-        xrt_native_channel_i64_select_arms_drop(owned, count);
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
-    }
+    XRT_PROVEN(empty && !empty->selection && !empty->deadline && !empty->watch && !empty->ready && !empty->count &&
+        arms && count && count < 65536 && fallback >= XRT_SELECT_I64_WAIT && fallback <= XRT_SELECT_I64_AFTER,
+        "a select begins on an empty token with verified arms");
     XrtScheduler *scheduler = xrt_execution_tasks();
     XrtManagedStatus status = scheduler->billing ? XRT_MANAGED_OK :
         xrt_native_values_prepare(scheduler->values, &scheduler->billing);
@@ -126,11 +138,11 @@ static XrtChannelI64SelectResult channel_i64_select_begin(const XrtChannelI64Sel
         case XRT_SELECT_I64_RECEIVE: case XRT_SELECT_STRING_RECEIVE: kind = XRT_CHANNEL_ARM_RECEIVE; break;
         case XRT_SELECT_I64_SEND: case XRT_SELECT_STRING_SEND: kind = XRT_CHANNEL_ARM_SEND; break;
         case XRT_SELECT_I64_CLOSED: case XRT_SELECT_STRING_CLOSED: kind = XRT_CHANNEL_ARM_CLOSED; break;
-        default: status = XRT_MANAGED_ARGUMENT; continue;
+        default: XRT_PROVEN(false, "select arms come from a closed kind set"); XR_UNREACHABLE();
         }
         bool send = kind == XRT_CHANNEL_ARM_SEND;
         bool text = arms[i].kind >= XRT_SELECT_STRING_RECEIVE;
-        if (send && text && !xrt_backing_string_matches(arms[i].text)) { status = XRT_MANAGED_ARGUMENT; break; }
+        XRT_PROVEN(!send || !text || xrt_backing_string_matches(arms[i].text), "a String send arm carries a String");
         const XrtValuePlan *plan = text ? xrt_channel_endpoint_string_plan(arms[i].endpoint,
             send ? XRT_VALUE_SENDER_STRING : XRT_VALUE_RECEIVER_STRING) :
             xrt_channel_endpoint_i64_plan(arms[i].endpoint, send ? XRT_VALUE_SENDER_I64 : XRT_VALUE_RECEIVER_I64);
@@ -150,28 +162,28 @@ static XrtChannelI64SelectResult channel_i64_select_begin(const XrtChannelI64Sel
     }
     if (status != XRT_MANAGED_OK) {
         xrt_native_channel_i64_select_drop(empty);
-        xrt_native_managed_failure(status, source);
+        xrt_fatal_managed(exec, status, source);
     }
     empty->count = count;
-    return channel_i64_select_poll(empty, fallback == XRT_SELECT_I64_AFTER ? ms : 0, source);
+    return channel_i64_select_poll(exec, empty, fallback == XRT_SELECT_I64_AFTER ? ms : 0, source);
 }
 
-XRAY_API XrtChannelI64SelectResult xrt_native_channel_i64_select_begin(const XrtChannelI64SelectArm *arms,
+XRAY_API XrtChannelI64SelectResult xrt_native_channel_i64_select_begin_status(const XrtChannelI64SelectArm *arms,
     uint32_t count, XrtChannelI64Fallback fallback, int64_t ms, XrtChannelI64Select *empty, uint32_t source) {
-    return channel_i64_select_begin(arms, NULL, count, fallback, ms, empty, source);
+    return channel_i64_select_begin(xrt_exec_current(), arms, NULL, count, fallback, ms, empty, source);
 }
-XRAY_API XrtChannelI64SelectResult xrt_native_channel_i64_select_begin_owned(XrtChannelI64SelectArm *arms,
+XRAY_API XrtChannelI64SelectResult xrt_native_channel_i64_select_begin_owned_status(XrtChannelI64SelectArm *arms,
     uint32_t count, XrtChannelI64Fallback fallback, int64_t ms, XrtChannelI64Select *empty, uint32_t source) {
-    return channel_i64_select_begin(arms, arms, count, fallback, ms, empty, source);
+    return channel_i64_select_begin(xrt_exec_current(), arms, arms, count, fallback, ms, empty, source);
 }
 
 XRAY_API void *xrt_native_channel_i64_select_spill(size_t size, XrtChannelI64Select *token, uint32_t source) {
-    if (!token || !token->selection || !token->watch || !token->ready) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XRT_PROVEN(token && token->selection && token->watch && token->ready, "a select spills the token it parked");
     void *frame = NULL;
     XrtManagedStatus status = xrt_sched_frame_allocate(xrt_execution_tasks(), size, &frame);
     if (status != XRT_MANAGED_OK) {
         xrt_native_channel_i64_select_drop(token);
-        xrt_native_managed_failure(status, source);
+        xrt_fatal_managed(xrt_exec_current(), status, source);
     }
     return frame;
 }

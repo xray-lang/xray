@@ -1,0 +1,27 @@
+import parallel
+
+const touched = Atomic<i64>(0)
+
+var first = try! parallel.reduce(
+    0..20000,
+    0,
+    (i) => {
+        touched.add(1, Ordering.Relaxed)
+        return 1
+    },
+    (a, b) => a + b,
+    parallel.Options(4)
+)
+
+assert(first == 20000)
+print(touched.load(Ordering.Relaxed) > 0)
+
+var after = try! parallel.reduce(
+    0..1000,
+    0,
+    (i) => 1,
+    (a, b) => a + b,
+    parallel.Options(4)
+)
+
+print(after)

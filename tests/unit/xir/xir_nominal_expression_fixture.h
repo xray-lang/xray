@@ -47,7 +47,7 @@ static XrXirArtifact *nominal_expression_fixture(const XrXirCompileContext *cont
         {XR_XIR_CALL, XR_XIR_STRING, {0, 1}, {0}, 1, {0, 1}},
         {XR_XIR_RETURN, XR_XIR_UNIT, {1}, {0}, 0, {0}}};
     uint32_t operands[] = {0, 2, 4, 1, 3, 5}, body_operands[] = {0, 1}, escape_operand = 0;
-    XrXirBlock blocks[] = {{0, 8, 0, 0}, {0, 5, 0, 0}, {0, 1, 0, 0}, {0, 3, 0, 0}};
+    XrXirBlock blocks[] = {{.count=8}, {.count=5}, {.count=1}, {.count=3}};
     XrXirFunction functions[] = {
         {"root", 4, NULL, 0, XR_XIR_I64, blocks, 1, entry, 8, operands, 6, .error_type=XR_XIR_NEVER},
         {"wrap", 4, &t, 1, t, blocks + 1, 1, body, 5, body_operands, 2, .error_type=XR_XIR_NEVER},
@@ -81,7 +81,7 @@ static inline XrXirArtifact *nominal_forwarding_checked(const XrXirCompileContex
     body[3] = (XrXirInstruction) {XR_XIR_STRUCT_GET, (XrXirType)256, {3}, {0}, 0, {0}};
     body[4] = (XrXirInstruction) {XR_XIR_STRUCT_GET, t, {4}, {0}, 0, {0}};
     body[5] = (XrXirInstruction) {XR_XIR_RETURN, XR_XIR_UNIT, {5}, {0}, 0, {0}};
-    XrXirBlock block = {0,6, 0, 0}, identity_block = {0,2, 0, 0};
+    XrXirBlock block = {.count=6}, identity_block = {.count=2};
     functions[1].instructions = body; functions[1].instruction_count = 6;
     functions[1].blocks = &block; functions[1].operands = operands; functions[1].operand_count = 3;
     generics[1].arguments = &outer; generics[1].argument_count = 1;

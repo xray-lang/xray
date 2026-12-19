@@ -1,0 +1,15 @@
+// death: E0432
+// Exercise the pull protocol on collection positions. The direct iterator
+// API is covered independently by the sibling fixture.
+fn positions(count: i64) -> Iterator<i64> {
+    for (i in 0..count) { yield i }
+}
+
+fn test() {
+    var empty: Array<i64> = []
+    var ei = positions(len(empty))
+    print("empty-has " + string(ei.hasNext()))
+    print("unreachable " + string(empty[ei.next()]))
+}
+
+test()

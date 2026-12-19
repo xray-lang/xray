@@ -152,7 +152,7 @@ static void mem_direct_built_rejections(const XrXirCompileContext *context,const
             {.op=XR_XIR_CLASS_GET,.type=XR_XIR_BUFFER_STORAGE,.args={0}},
             {.op=XR_XIR_CALL,.type=body->result,.args={0,1},.immediate=leaf},
             {.op=XR_XIR_RETURN,.args={2}}};
-        uint32_t direct_operands[]={1};XrXirBlock block={0,3,0,0};
+        uint32_t direct_operands[]={1};XrXirBlock block={.count=3};
         functions[targets[k]]=*body;functions[targets[k]].instructions=direct;functions[targets[k]].instruction_count=3;
         functions[targets[k]].operands=direct_operands;functions[targets[k]].operand_count=1;functions[targets[k]].blocks=&block;
         XrXirModule built=*original;built.stage=XR_XIR_BUILT;built.provenance=NULL;built.functions=functions;

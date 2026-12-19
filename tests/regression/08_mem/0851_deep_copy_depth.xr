@@ -4,7 +4,7 @@
 // 背景：deep_copy 曾是纯递归无深度上限，深层非环链一路递归到 C 栈耗尽（SIGSEGV）。
 // 现在以 XR_DEEP_COPY_MAX_DEPTH=1000 为界：界内正常拷贝，超限整体失败并报
 // 运行时错误（E0440，不可恢复 panic），而不是崩溃——超限用例见
-// tests/manual/deep_copy_overflow.xr（panic 不可 catch，无法进 @test 断言）。
+// tests/manual/deep_copy_overflow.xr。
 
 class CopyNode {
     next: CopyNode?
@@ -37,8 +37,8 @@ fn test_deep_chain_within_limit() {
         probe = probe.next!
         depth += 1
     }
-    assertEqual(depth, 900)
-    assertEqual(probe.tag, "leaf")
+    expectEqual(depth, 900)
+    expectEqual(probe.tag, "leaf")
 }
 
 // ===== 环结构依旧安全（seen 表路径不受深度改动影响）=====
@@ -51,7 +51,7 @@ fn test_cycle_still_safe() {
     var c = copy(a)
     // 环被保留：c.next.next 指回 c。
     c.next!.next!.tag = "cycle-copy"
-    assertEqual(c.tag, "cycle-copy")
+    expectEqual(c.tag, "cycle-copy")
 
     // 纯 RC 不回收强环；测试在验证后显式断开原图和副本图。
     b.next = null
@@ -72,8 +72,8 @@ fn test_wide_shallow() {
         i += 1
     }
     var c = copy(arr)
-    assertEqual(len(c), 5000)
-    assertEqual(c[4999].value, 4999)
+    expectEqual(len(c), 5000)
+    expectEqual(c[4999].value, 4999)
 }
 
 print("=== deep_copy depth tests completed ===")

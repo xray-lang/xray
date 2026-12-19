@@ -71,7 +71,9 @@ def main():
         child.write_text(CHILD, encoding="utf-8", newline="\n")
         program = work / "main.xr"
         program.write_text("import os\nos.verifyCaptures()\nos.verifyCaptureTasks()\n"
-            "os.verifyCaptureTaskFailures()\nos.verifyScopedCapture()\nos.verifyScopedCaptureFailures()\n"
+            "os.verifyCancelledCaptureTask()\n"
+            "os.verifyScopedCapture()\n"
+            "os.verifyCancelledCaptureScope()\n"
             "os.verifyOnePipe()\n"
             f"assert(os.drainChild({json.dumps(sys.executable)}, {json.dumps(str(child))}) == 47)\n"
             f"assert(os.drainChild({json.dumps(sys.executable)}, {json.dumps(str(child))}, 1) == 47)\n"
@@ -93,13 +95,16 @@ def main():
         assert "xrt_native_array_update_place_checked(" in text
         assert "xrt_native_task_receive_nullable_capture(dependency, true," in text
         assert "xrt_native_task_receive_nullable_capture(dependency, false," in text
+        assert "XrtManagedHeader *xrl_made = xrt_native_task_receive_nullable_capture(" in text
+        assert all("XrtNativeFileResult" not in line for line in text.splitlines()
+                   if "xrt_native_task_receive_nullable_capture(" in line or "xrt_native_scope_finish_capture(" in line)
         assert "xrt_native_task_await_complete_capture(xrt_native_task_local_owner_take(" in text
         assert "xrt_native_scope_finish_capture(" in text
         executable = work / ("capture.exe" if os.name == "nt" else "capture")
         built = run("build", [xray, "build", "--native", program, "-o", executable])
         assert built[0] == 0 and not built[2] and executable.is_file(), built
-        expected = (0, b"capture owners\ncapture task owners\ncapture task cancellation and panic\n"
-                    b"scoped capture owners\ncapture sibling retired\ncapture scope retired\n"
+        expected = (0, b"capture owners\ncapture task owners\ncapture task cancellation\n"
+                    b"scoped capture owners\n"
                     b"capture worker retired\ncapture worker retired\ncancelled capture scope retired\n"
                     b"one pipe retired\nboth streams retired\n", b"")
         for workers in ("1", "4"):
@@ -108,6 +113,22 @@ def main():
             native = run(f"native-{workers}", [executable], options)
             assert vm == native == expected, (workers, vm, native)
             print(f"capture owner and genuine dual drain matched with {workers} worker(s)")
+
+        # Waiting for a result cannot turn a worker panic into a task value.
+        for verifier, message in (("verifyFailedCaptureTask", b"capture worker failed"),
+                                  ("verifyFailedCaptureTaskResult", b"capture worker failed"),
+                                  ("verifyFailedCaptureScope", b"scoped capture worker failed"),
+                                  ("verifyFailedCaptureScopeResult", b"scoped capture worker failed")):
+            fatal = work / f"{verifier}.xr"
+            fatal.write_text(f"import os\nos.{verifier}()\n", encoding="utf-8", newline="\n")
+            product = work / (f"{verifier}.exe" if os.name == "nt" else verifier)
+            built = run(f"{verifier}-build", [xray, "build", "--native", fatal, "-o", product])
+            assert built[0] == 0 and not built[2] and product.is_file(), built
+            vm = run(f"{verifier}-vm", [xray, "run", fatal])
+            native = run(f"{verifier}-native", [product])
+            assert vm == native and vm[0] == 1 and not vm[1], (verifier, vm, native)
+            assert vm[2].startswith(b"[Uncaught Panic] E0445: " + message + b"\n"), (verifier, vm)
+            print(f"{verifier} ended both products with the fatal report")
 
         duplicate = work / "duplicate.xr"
         duplicate.write_text("import os\nos.verifyDuplicateCapture()\n", encoding="utf-8", newline="\n")
@@ -164,15 +185,26 @@ export fn verifyDuplicateCapture() {
         generated = exec_c.read_text(encoding="utf-8")
         assert "xrt_native_task_receive_exec_result(dependency, false, &xrl_value_image" in generated
         assert "xrt_native_task_receive_exec_result(dependency, true, &xrl_value_image" in generated
-        native_exec = work / ("exec-result.exe" if os.name == "nt" else "exec-result")
-        built = run("exec-result-native", [xray, "build", "--native", exec_probe, "-o", native_exec])
-        assert built[0] == 0 and not built[2] and native_exec.is_file(), built
-        for workers in ("1", "4"):
-            options = dict(env, XRAY_WORKERS=workers, XRAY_OS_CAPTURE_PYTHON=sys.executable,
-                           XRAY_OS_CAPTURE_CHILD=str(child))
-            for product, command in (("vm", [xray, "run", exec_probe]), ("native", [native_exec])):
-                result = run(f"exec-result-{product}-{workers}", command, options)
-                assert result == (0, b"both ExecResult owners survived native suspension\n", b""), (product, workers, result)
+        assert "XrtManagedHeader *xrl_made = xrt_native_task_receive_exec_result(" in generated
+        assert all("XrtNativeFileResult" not in line for line in generated.splitlines()
+                   if "xrt_native_task_receive_exec_result(" in line)
+        # Retain the second caller across a real call boundary.
+        body, call, tail = exec_probe.read_text(encoding="utf-8").rpartition("\ncheckExec()")
+        assert call and not tail.strip()
+        wrapped = work / "exec-wrapped.xr"
+        wrapped.write_text(body + '\nfn invokeExec() { checkExec() }\ninvokeExec()\n',
+                           encoding="utf-8", newline="\n")
+        for label, probe in (("exec-result", exec_probe), ("exec-wrapped", wrapped)):
+            native_exec = work / (label + (".exe" if os.name == "nt" else ""))
+            built = run(f"{label}-native", [xray, "build", "--native", probe, "-o", native_exec])
+            assert built[0] == 0 and not built[2] and native_exec.is_file(), built
+            for workers in ("1", "4"):
+                options = dict(env, XRAY_WORKERS=workers, XRAY_OS_CAPTURE_PYTHON=sys.executable,
+                               XRAY_OS_CAPTURE_CHILD=str(child))
+                for product, command in (("vm", [xray, "run", probe]), ("native", [native_exec])):
+                    result = run(f"{label}-{product}-{workers}", command, options)
+                    assert result == (0, b"both ExecResult owners survived native suspension\n", b""), (
+                        label, product, workers, result)
 
 
 if __name__ == "__main__":

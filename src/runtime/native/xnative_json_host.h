@@ -15,7 +15,7 @@
 typedef struct XrtNativeJsonHostValue XrtNativeJsonHostValue;
 typedef struct XrtNativeJsonHostLanding {
     XrtManagedFrame *frame;
-    void *destination, *temporary;
+    void *destination;
 } XrtNativeJsonHostLanding;
 typedef void (*XrtNativeJsonHostProduce)(const XrtNativeJsonHostLanding *);
 typedef int64_t (*XrtNativeJsonHostRead)(const void *value);

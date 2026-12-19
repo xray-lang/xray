@@ -1,0 +1,17 @@
+fn report(bytes: Slice<u8>) {
+    try {
+        print(string.fromUtf8(bytes))
+    } catch (e: Utf8Error) {
+        print("invalid")
+    }
+}
+
+fn decode() {
+    var values: Array<u8> = [192, 128, 65]
+    report(values[0:2])
+    report(values[2:3])
+}
+
+{
+    decode()
+}

@@ -14,12 +14,12 @@ fn observe(values: ref Array<i64>) -> i64 {
 @test
 fn test_writable_places_accept_ref() {
     var value = 1
-    assertEqual(bump(ref value), 2)
+    expectEqual(bump(ref value), 2)
 
     var slot = 0
-    assertEqual(fill(ref slot), 7)
-    assertEqual(slot, 7)
+    expectEqual(fill(ref slot), 7)
+    expectEqual(slot, 7)
 
     var values = Array<i64>(0)
-    assertEqual(observe(ref values), 0)
+    expectEqual(observe(ref values), 0)
 }

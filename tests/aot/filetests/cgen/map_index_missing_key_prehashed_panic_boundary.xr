@@ -1,9 +1,5 @@
 const SCORES: Map<string, i64> = {"ada": 7}
 
 print(SCORES.get("missing") == null)
-try {
-    print(SCORES["missing"])
-    print("bad-index")
-} catch panic (p) {
-    print(p.code)
-}
+print(SCORES["missing"])
+print("bad-index")

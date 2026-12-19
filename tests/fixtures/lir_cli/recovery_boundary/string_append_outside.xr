@@ -1,0 +1,7 @@
+fn appendState(suffix: string) {
+    label += suffix
+}
+
+appendState("outside")
+var label = "unreachable"
+print(label)

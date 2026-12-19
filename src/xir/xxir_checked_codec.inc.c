@@ -157,13 +157,12 @@ static void checked_function(CheckedCursor *c, XrXirFunction *f) {
     }
     f->result = (XrXirType) checked_u32(c, (uint32_t) f->result);
     f->error_type = (XrXirType) checked_u32(c, (uint32_t) f->error_type);
-    f->block_count = checked_count(c, f->block_count, &c->structural.blocks, 16);
-    XrXirBlock *blocks = checked_array(c, f->blocks, f->block_count, sizeof(*blocks), 16);
+    f->block_count = checked_count(c, f->block_count, &c->structural.blocks, 12);
+    XrXirBlock *blocks = checked_array(c, f->blocks, f->block_count, sizeof(*blocks), 12);
     f->blocks = blocks;
     for (uint32_t i = 0; i < f->block_count && c->status == XR_XIR_OK; ++i) {
         XrXirBlock b = blocks[i];
         b.first = checked_u32(c, b.first); b.count = checked_u32(c, b.count);
-        b.panic = checked_u32(c, b.panic);
         b.frontier = checked_u32(c, b.frontier);
         if (c->reading) blocks[i] = b;
     }
@@ -188,16 +187,7 @@ static void checked_function(CheckedCursor *c, XrXirFunction *f) {
             uint64_t bits = checked_integer(c, (uint64_t) in.immediate, 8);
             in.immediate = bits <= INT64_MAX ? (int64_t) bits : -1 - (int64_t) (UINT64_MAX - bits);
             for (unsigned j = 0; j < 2; ++j) in.type_arguments[j] = checked_u32(c, in.type_arguments[j]);
-            if (c->reading) {
-                /* Contract 130 briefly interchanged these two ordinals. Their
-                 * result types are disjoint. Full operand and type verification
-                 * still applies to the decoded instruction. */
-                if (in.op == XR_XIR_BOOL_TRY_PARSE && in.type == XR_XIR_BOOL)
-                    in.op = XR_XIR_DATA_UNION_IS;
-                else if (in.op == XR_XIR_DATA_UNION_IS && (uint32_t)in.type >= XR_XIR_CONSTRUCTED_TYPE_BASE)
-                    in.op = XR_XIR_BOOL_TRY_PARSE;
-                instructions[i] = in;
-            }
+            if (c->reading) instructions[i] = in;
         }
     }
     f->operand_count = checked_u32(c, f->operand_count);
@@ -267,7 +257,7 @@ static void checked_declarations(CheckedCursor *c, XrXirDeclarations *d, uint32_
         m.storage = checked_u32(c,m.storage);
         if (c->reading) modules[i] = m;
     }
-    XrXirFunctionIdentity *identities = checked_array(c, d->functions, functions, sizeof(*identities), 48);
+    XrXirFunctionIdentity *identities = checked_array(c, d->functions, functions, sizeof(*identities), 52);
     d->functions = identities;
     for (uint32_t i = 0; i < functions && c->status == XR_XIR_OK; ++i) {
         XrXirFunctionIdentity id = identities[i];
@@ -282,6 +272,9 @@ static void checked_declarations(CheckedCursor *c, XrXirDeclarations *d, uint32_
         id.native_callable = checked_u32(c, id.native_callable);
         id.capture_owner = checked_u32(c, id.capture_owner);
         id.capture_count = checked_u32(c, id.capture_count);
+        id.test_panic_code = checked_u32(c, id.test_panic_code);
+        if (c->reading && id.test_panic_code && !xr_xir_target_supports_test_process(&c->target))
+            c->status = XR_XIR_UNSUPPORTED;
         if (c->reading) identities[i] = id;
     }
     XrXirSlot *slots = checked_array(c, d->slots, d->slot_count, sizeof(*slots), 12);

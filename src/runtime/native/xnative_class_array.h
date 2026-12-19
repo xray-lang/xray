@@ -27,26 +27,26 @@ typedef struct XrtClassArrayBinding {
     const XrtValuePlan *element;
 } XrtClassArrayBinding;
 XR_FUNC XrtManagedStatus xrt_class_array_binding(const XrtClassFieldAccess *, XrtClassArrayBinding *);
-XR_FUNC XrtManagedStatus xrt_class_array_field_copy(const XrtClassFieldAccess *, XrtManagedFrame *, size_t destination);
+XR_FUNC XrtManagedStatus xrt_class_array_field_copy(const XrtClassFieldAccess *, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_class_array_field_replace(const XrtClassFieldAccess *, const XrtManagedHeader *incoming);
 XR_FUNC XrtManagedStatus xrt_class_array_field_push(const XrtClassFieldAccess *,
-    XrtManagedFrame *, size_t workspace, const XrtBackingTypes *, int64_t item);
+    const XrtBackingTypes *, int64_t item);
 XR_FUNC XrtManagedStatus xrt_class_array_field_repeat_bytes(const XrtClassFieldAccess *,
-    XrtManagedFrame *, size_t workspace, const XrtBackingTypes *, int64_t distance, int64_t count);
+    const XrtBackingTypes *, int64_t distance, int64_t count);
 XR_FUNC XrtManagedStatus xrt_class_array_field_shift_i64(const XrtClassFieldAccess *,
-    XrtManagedFrame *, size_t workspace, const XrtBackingTypes *, XrtArrayI64Shift *, uint32_t source);
+    const XrtBackingTypes *, XrtArrayI64Shift *, uint32_t source);
 XR_FUNC XrtManagedStatus xrt_class_array_field_push_string(const XrtClassFieldAccess *,
-    XrtManagedFrame *, size_t workspace, const XrtBackingTypes *, const XrtStringBacking *item);
+    const XrtBackingTypes *, const XrtStringBacking *item);
 XR_FUNC XrtManagedStatus xrt_class_array_field_push_row(const XrtClassFieldAccess *,
-    XrtManagedFrame *, size_t workspace, XrtBoundInlineArray, const void *row);
+    XrtBoundInlineArray, const void *row);
 XR_FUNC XrtManagedStatus xrt_class_array_field_set_record(const XrtClassFieldAccess *,
-    XrtManagedFrame *, size_t workspace, XrtBoundInlineArray, int64_t index, const void *row);
+    XrtBoundInlineArray, int64_t index, const void *row);
 XR_FUNC XrtManagedStatus xrt_class_array_field_set_i64(const XrtClassFieldAccess *,
-    XrtManagedFrame *, size_t workspace, const XrtBackingTypes *, int64_t index, int64_t item);
+    const XrtBackingTypes *, int64_t index, int64_t item);
 XR_FUNC XrtManagedStatus xrt_class_array_field_set_f64(const XrtClassFieldAccess *,
-    XrtManagedFrame *, size_t workspace, const XrtBackingTypes *, int64_t index, double item);
+    const XrtBackingTypes *, int64_t index, double item);
 XR_FUNC XrtManagedStatus xrt_class_array_field_push_f64(const XrtClassFieldAccess *,
-    XrtManagedFrame *, size_t workspace, const XrtBackingTypes *, double item);
+    const XrtBackingTypes *, double item);
 XR_FUNC XrtManagedStatus xrt_class_array_field_set_string(const XrtClassFieldAccess *,
-    XrtManagedFrame *, size_t workspace, const XrtBackingTypes *, int64_t index, const XrtStringBacking *item);
+    const XrtBackingTypes *, int64_t index, const XrtStringBacking *item);
 #endif // XNATIVE_CLASS_ARRAY_H

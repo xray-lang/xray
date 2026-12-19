@@ -122,11 +122,11 @@ static void slice_bytecode_retirement(void) {
         if (!family && edges) {
             xr_rbc_program_destroy(program); program=NULL; CHECK(!compiler_live_allocations);
             for (size_t point=1;point<=sites;++point) {
-                attempts=0; failure=point; XrRbcCompileDiagnostic diagnostic={0};
+                attempts=0; fail_at_attempt=point; XrRbcCompileDiagnostic diagnostic={0};
                 CHECK(xr_rbc_compile(input,root,&program,&diagnostic)==XR_RBC_COMPILE_OUT_OF_MEMORY &&
                     diagnostic.status==XR_RBC_COMPILE_OUT_OF_MEMORY && !program && !compiler_live_allocations);
             }
-            failure=SIZE_MAX; program=compile(input,root);
+            fail_at_attempt=SIZE_MAX; program=compile(input,root);
         }
         check_receiving(program);
         const XrRbcModule *module=xr_rbc_program_view(program);
@@ -139,7 +139,7 @@ static void slice_bytecode_retirement(void) {
             const XrLirValueHome *home=&code->homes->values[v];
             if (!home->view_workspace) continue;
             CHECK(home->size==sizeof(XrtReadonlyArraySlice) && !home->owner_count && home->first_owner==SIZE_MAX &&
-                home->temporary_first_owner==SIZE_MAX && code->locations[v].kind==XR_RBC_VALUE_NOWHERE);
+                code->locations[v].kind==XR_RBC_VALUE_NOWHERE);
             ++borrowed;
         }
         CHECK(roles==((1u<<(XR_LIR_SLICE_OP_END+1))-2u) && borrowed==(edges ? 5u : 3u));

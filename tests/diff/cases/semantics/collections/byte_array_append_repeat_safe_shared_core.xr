@@ -1,3 +1,4 @@
+// death: E0430
 var src = Array<u8>(0)
 src.push(65)
 src.push(66)
@@ -21,9 +22,4 @@ alias.appendFrom(alias[0:2])
 print(len(alias))
 print(alias.toString())
 
-try {
-    out.repeatFrom(0, 1)
-} catch panic (p: PanicInfo) {
-    print(p.code)
-    print(p.message.contains("range/grow"))
-}
+out.repeatFrom(0, 1)

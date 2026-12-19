@@ -10,14 +10,13 @@ fn show(item: TaskResult<i64,Never>?) {
     if (item == null) { print("pending"); return }
     match (item!) {
         TaskResult.Success { value } => print(value),
-        TaskResult.Panic {info: _} => print("panic"),
         TaskResult.Error {error: _} => print("error"),
         TaskResult.Cancelled => print("cancelled"),
     }
 }
 fn fail(n:i64) -> i64 { return 1 / n }
 fn main() {
-    var bad = go fail(0)
+    var bad = go fail(1)
     var cancelled = go stuck()
     cancelled.cancel()
     const (release, gate) = Channel<i64>(1)

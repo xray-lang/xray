@@ -11,35 +11,35 @@ struct _SimulatedHttpResponse {
 @test
 fn test_text_response() {
     var resp = _SimulatedHttpResponse{ status: 200, body: "Hello World", contentType: "text/plain" }
-    assertEqual(resp.body, "Hello World")
-    assertEqual(resp.contentType, "text/plain")
+    expectEqual(resp.body, "Hello World")
+    expectEqual(resp.contentType, "text/plain")
 }
 
 @test
 fn test_json_response() {
     var resp = _SimulatedHttpResponse{ status: 200, body: "{\"name\": \"test\"}", contentType: "application/json" }
-    assert(resp.body.indexOf("name") >= 0)
-    assertEqual(resp.contentType, "application/json")
+    expect(resp.body.indexOf("name") >= 0)
+    expectEqual(resp.contentType, "application/json")
 }
 
 @test
 fn test_html_response() {
     var resp = _SimulatedHttpResponse{ status: 200, body: "<html><body>Hello</body></html>", contentType: "text/html" }
-    assert(resp.body.indexOf("<html>") >= 0)
+    expect(resp.body.indexOf("<html>") >= 0)
 }
 
 @test
 fn test_empty_response() {
     var resp = _SimulatedHttpResponse{ status: 204, body: "" }
-    assertEqual(resp.body, "")
-    assertEqual(resp.status, 204)
+    expectEqual(resp.body, "")
+    expectEqual(resp.status, 204)
 }
 
 @test
 fn test_large_body() {
     var body = ""
     for (var i = 0; i < 1000; i++) { body = body + "x" }
-    assertEqual(len(body), 1000)
+    expectEqual(len(body), 1000)
 }
 
 print("All http response body tests passed")

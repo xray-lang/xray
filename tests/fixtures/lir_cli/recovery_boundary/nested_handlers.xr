@@ -1,0 +1,12 @@
+fn main() {
+    var zero = 0
+    {
+        defer { print("outer body cleanup") }
+        {
+            print(10 / zero)
+        }
+    }
+    print("done")
+}
+
+main()

@@ -1,0 +1,9 @@
+import os
+
+fn stop() {
+    defer { print("unexpected cleanup") }
+    os.exit(17)
+    print("unexpected return")
+}
+
+stop()

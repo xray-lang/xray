@@ -23,7 +23,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define XR_ASSERTION_PLAN_SCHEMA_VERSION UINT32_C(1)
+#define XR_ASSERTION_PLAN_SCHEMA_VERSION UINT32_C(2)
 #define XR_ASSERTION_OPERAND_NONE UINT8_MAX
 enum {
     XR_ASSERTION_MAX_OPERANDS = 3
@@ -34,7 +34,6 @@ typedef enum XrAssertionKind {
     XR_ASSERTION_KIND_CONDITION,
     XR_ASSERTION_KIND_EQUAL,
     XR_ASSERTION_KIND_THROWS,
-    XR_ASSERTION_KIND_PANICS,
     XR_ASSERTION_KIND_COUNT,
 } XrAssertionKind;
 
@@ -58,10 +57,8 @@ typedef enum XrAssertionCapability {
     XR_ASSERTION_CAPABILITY_NONE = 0,
     XR_ASSERTION_CAPABILITY_FAILURE_REPORT = 1u << 0,
     XR_ASSERTION_CAPABILITY_TYPED_ERROR_BOUNDARY = 1u << 1,
-    XR_ASSERTION_CAPABILITY_PANIC_BOUNDARY = 1u << 2,
     XR_ASSERTION_CAPABILITY_ALL = XR_ASSERTION_CAPABILITY_FAILURE_REPORT |
-                                  XR_ASSERTION_CAPABILITY_TYPED_ERROR_BOUNDARY |
-                                  XR_ASSERTION_CAPABILITY_PANIC_BOUNDARY,
+                                  XR_ASSERTION_CAPABILITY_TYPED_ERROR_BOUNDARY,
 } XrAssertionCapability;
 
 typedef enum XrAssertionPlanFlag {
@@ -103,10 +100,6 @@ typedef enum XrAssertionFailureKind {
     XR_ASSERTION_FAILURE_CONDITION_FALSE,
     XR_ASSERTION_FAILURE_VALUES_NOT_EQUAL,
     XR_ASSERTION_FAILURE_EXPECTED_TYPED_ERROR,
-    XR_ASSERTION_FAILURE_EXPECTED_PANIC,
-    XR_ASSERTION_FAILURE_UNEXPECTED_PANIC,
-    XR_ASSERTION_FAILURE_UNEXPECTED_TYPED_ERROR,
-    XR_ASSERTION_FAILURE_CONFLICTING_CHANNELS,
     XR_ASSERTION_FAILURE_COUNT,
 } XrAssertionFailureKind;
 
@@ -116,17 +109,12 @@ typedef struct XrAssertionFailure {
     const char *message;
     const char *actual;
     const char *expected;
-    const char *caught_error;
-    const char *caught_panic;
 } XrAssertionFailure;
 
-/* Executor boundaries populate all three observations before classification.
- * Exactly one must be true, so a corrupted state cannot silently prefer the
- * typed-error or panic channel. */
+/* Only a normal completion or a declared business error reaches this boundary. */
 typedef struct XrAssertionActionOutcome {
     bool returned_normally;
     bool has_typed_error;
-    bool has_panic;
 } XrAssertionActionOutcome;
 
 XR_FUNC XrAssertionPlanStatus xr_assertion_plan_build(XrCoreBuiltinId builtin_id, uint16_t arity,
@@ -146,33 +134,11 @@ static inline bool
 xr_assertion_classify_action_channels(XrCoreIntrinsicExpectedFailureChannel expected_channel,
                                       XrAssertionActionOutcome outcome,
                                       XrAssertionFailureKind *failure_kind) {
-    if (!failure_kind || (expected_channel != XR_CORE_INTRINSIC_FAILURE_CHANNEL_TYPED_ERROR &&
-                          expected_channel != XR_CORE_INTRINSIC_FAILURE_CHANNEL_PANIC))
+    if (!failure_kind || expected_channel != XR_CORE_INTRINSIC_FAILURE_CHANNEL_TYPED_ERROR ||
+        outcome.returned_normally == outcome.has_typed_error)
         return false;
-    if (!outcome.returned_normally && outcome.has_typed_error && outcome.has_panic) {
-        *failure_kind = XR_ASSERTION_FAILURE_CONFLICTING_CHANNELS;
-        return true;
-    }
-    unsigned observations = (outcome.returned_normally ? 1u : 0u) +
-                            (outcome.has_typed_error ? 1u : 0u) + (outcome.has_panic ? 1u : 0u);
-    if (observations != 1u)
-        return false;
-    XrCoreIntrinsicExpectedFailureChannel observed = XR_CORE_INTRINSIC_FAILURE_CHANNEL_NONE;
-    if (outcome.has_typed_error)
-        observed = XR_CORE_INTRINSIC_FAILURE_CHANNEL_TYPED_ERROR;
-    else if (outcome.has_panic)
-        observed = XR_CORE_INTRINSIC_FAILURE_CHANNEL_PANIC;
-    if (observed == expected_channel) {
-        *failure_kind = XR_ASSERTION_FAILURE_NONE;
-    } else if (expected_channel == XR_CORE_INTRINSIC_FAILURE_CHANNEL_TYPED_ERROR) {
-        *failure_kind = observed == XR_CORE_INTRINSIC_FAILURE_CHANNEL_PANIC
-                            ? XR_ASSERTION_FAILURE_UNEXPECTED_PANIC
-                            : XR_ASSERTION_FAILURE_EXPECTED_TYPED_ERROR;
-    } else {
-        *failure_kind = observed == XR_CORE_INTRINSIC_FAILURE_CHANNEL_TYPED_ERROR
-                            ? XR_ASSERTION_FAILURE_UNEXPECTED_TYPED_ERROR
-                            : XR_ASSERTION_FAILURE_EXPECTED_PANIC;
-    }
+    *failure_kind = outcome.has_typed_error ? XR_ASSERTION_FAILURE_NONE :
+                                              XR_ASSERTION_FAILURE_EXPECTED_TYPED_ERROR;
     return true;
 }
 
@@ -184,14 +150,6 @@ static inline const char *xr_assertion_failure_kind_name(XrAssertionFailureKind 
             return "values-not-equal";
         case XR_ASSERTION_FAILURE_EXPECTED_TYPED_ERROR:
             return "expected-typed-error";
-        case XR_ASSERTION_FAILURE_EXPECTED_PANIC:
-            return "expected-panic";
-        case XR_ASSERTION_FAILURE_UNEXPECTED_PANIC:
-            return "unexpected-panic";
-        case XR_ASSERTION_FAILURE_UNEXPECTED_TYPED_ERROR:
-            return "unexpected-typed-error";
-        case XR_ASSERTION_FAILURE_CONFLICTING_CHANNELS:
-            return "conflicting-failure-channels";
         default:
             return NULL;
     }
@@ -203,24 +161,10 @@ static inline bool xr_assertion_failure_validate(const XrAssertionFailure *failu
         return false;
     switch (failure->kind) {
         case XR_ASSERTION_FAILURE_CONDITION_FALSE:
-            return !failure->actual && !failure->expected && !failure->caught_error &&
-                   !failure->caught_panic;
-        case XR_ASSERTION_FAILURE_VALUES_NOT_EQUAL:
-            return failure->actual && failure->expected && !failure->caught_error &&
-                   !failure->caught_panic;
         case XR_ASSERTION_FAILURE_EXPECTED_TYPED_ERROR:
-        case XR_ASSERTION_FAILURE_EXPECTED_PANIC:
-            return !failure->actual && !failure->expected && !failure->caught_error &&
-                   !failure->caught_panic;
-        case XR_ASSERTION_FAILURE_UNEXPECTED_PANIC:
-            return !failure->actual && !failure->expected && !failure->caught_error &&
-                   failure->caught_panic;
-        case XR_ASSERTION_FAILURE_UNEXPECTED_TYPED_ERROR:
-            return !failure->actual && !failure->expected && failure->caught_error &&
-                   !failure->caught_panic;
-        case XR_ASSERTION_FAILURE_CONFLICTING_CHANNELS:
-            return !failure->actual && !failure->expected && failure->caught_error &&
-                   failure->caught_panic;
+            return !failure->actual && !failure->expected;
+        case XR_ASSERTION_FAILURE_VALUES_NOT_EQUAL:
+            return failure->actual && failure->expected;
         default:
             return false;
     }
@@ -309,8 +253,6 @@ static inline bool xr_assertion_failure_write(XrAssertionFailureWriter *writer,
     XR_ASSERTION_APPEND_OPTIONAL("\n  message: ", failure->message);
     XR_ASSERTION_APPEND_OPTIONAL("\n  actual: ", failure->actual);
     XR_ASSERTION_APPEND_OPTIONAL("\n  expected: ", failure->expected);
-    XR_ASSERTION_APPEND_OPTIONAL("\n  caught_error: ", failure->caught_error);
-    XR_ASSERTION_APPEND_OPTIONAL("\n  caught_panic: ", failure->caught_panic);
 #undef XR_ASSERTION_APPEND_OPTIONAL
 #undef XR_ASSERTION_APPEND_LITERAL
     return !writer->failed;

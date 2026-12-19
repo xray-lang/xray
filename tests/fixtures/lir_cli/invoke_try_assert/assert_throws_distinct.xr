@@ -6,16 +6,24 @@ fn message() -> string {
     return "not thrown"
 }
 
-assertThrows(() => {
-    print("parcel")
-    throw ParcelError.Lost { name: "café" + "!" }
-})
-assertThrows(() => {
+fn parcel(label: string, name: string) throws(ParcelError) {
+    print(label)
+    throw ParcelError.Lost { name: name }
+}
+
+fn count() throws(CountError) {
     print("count")
     throw CountError.Refused { count: 37 }
-}, message())
-assertThrows(() => {
-    print("parcel again")
-    throw ParcelError.Lost { name: "second" }
-})
+}
+
+try { parcel("parcel", "café" + "!"); assert(false, "missing error") } catch (e: ParcelError) {
+    match (e) { ParcelError.Lost { name } => assert(name == "café!"), }
+}
+const missing = message()
+try { count(); assert(false, "missing error") } catch (e: CountError) {
+    match (e) { CountError.Refused { count } => assert(count == 37, missing), }
+}
+try { parcel("parcel again", "second"); assert(false, "missing error") } catch (e: ParcelError) {
+    match (e) { ParcelError.Lost { name } => assert(name == "second"), }
+}
 print("after")

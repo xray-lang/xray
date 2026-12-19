@@ -32,9 +32,6 @@ static XrXirCtfeStatus ctfe_string_owned_step(ScalarRun *run,uint32_t *cursor,Ct
         xr_xir_owned_slot_move(run->frame,destination,&result);++*cursor;
     }
     xr_xir_value_drop(&result);
-    if(value==XR_XIR_VALUE_BOUNDS) {
-        state->fault=(XrXirFaultDetail){XR_XIR_PANIC_STRING_SLICE_RANGE,0,0,0};
-        return XR_XIR_CTFE_BOUNDS;
-    }
+    if (value==XR_XIR_VALUE_BOUNDS) return XR_XIR_CTFE_BOUNDS;
     return ctfe_value_status(value);
 }

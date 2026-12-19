@@ -20,6 +20,11 @@ add_test(NAME test_lir_cli_commands
 set_tests_properties(test_lir_cli_commands PROPERTIES
     TIMEOUT 180 PROCESSORS 1 RUN_SERIAL TRUE LABELS "cli;lir;native;ownership")
 
+add_test(NAME test_lir_cli_throws_cleanup
+    COMMAND ${XRAY_PYTHON} -B -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/test_throws_cleanup.py
+        $<TARGET_FILE:xray> ${PROJECT_BINARY_DIR})
+set_tests_properties(test_lir_cli_throws_cleanup PROPERTIES TIMEOUT 180 LABELS "cli;lir;vm;native;ownership")
+
 add_test(NAME test_cli_forwarded_ref_callback
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/test_forwarded_ref_callback.py
         $<TARGET_FILE:xray> ${PROJECT_SOURCE_DIR}/tests/unit/xir/p11_ctfe_reference/fixtures/ref_closure_generic_context.xr)
@@ -554,7 +559,7 @@ foreach(profile IN ITEMS class_enum_field enum_equality enum_fallback tuple_subs
         TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership")
 endforeach()
 
-foreach(defer_profile IN ITEMS sync lowering source propagation panic caught task_exit)
+foreach(defer_profile IN ITEMS sync source propagation panic caught task_exit)
     add_test(NAME test_lir_cli_defer_${defer_profile}
         COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
             --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
@@ -563,6 +568,41 @@ foreach(defer_profile IN ITEMS sync lowering source propagation panic caught tas
     set_tests_properties(test_lir_cli_defer_${defer_profile} PROPERTIES
         TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership")
 endforeach()
+
+# Every panic ends its process at the fault. Spread the independent programs
+# across three tests with the same per-test budget. The runner checks the
+# complete manifest against the source files before applying --case filters.
+file(GLOB panic_sources CONFIGURE_DEPENDS
+    "${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/recovery_boundary/*.xr")
+set(panic_shard 0)
+foreach(source IN LISTS panic_sources)
+    get_filename_component(case_name "${source}" NAME_WE)
+    list(APPEND panic_args_${panic_shard} --case "${case_name}")
+    math(EXPR panic_shard "(${panic_shard} + 1) % 3")
+endforeach()
+foreach(panic_shard RANGE 0 2)
+    set(panic_suite test_lir_cli_recovery_boundary)
+    if(panic_shard)
+        string(APPEND panic_suite "_${panic_shard}")
+    endif()
+    add_test(NAME ${panic_suite}
+        COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+            --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+            --fixtures tests/fixtures/lir_cli/recovery_boundary --compiler "${CMAKE_C_COMPILER}"
+            --output ${PROJECT_BINARY_DIR}/lir-cli-recovery-boundary-${panic_shard}
+            ${panic_args_${panic_shard}})
+    set_tests_properties(${panic_suite} PROPERTIES
+        TIMEOUT 180 COST 105 PROCESSORS 1 LABELS "cli;lir;native;ownership")
+    unset(panic_args_${panic_shard})
+endforeach()
+
+add_test(NAME test_lir_cli_recovery_aggregates
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/recovery_aggregates --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-recovery-aggregates)
+set_tests_properties(test_lir_cli_recovery_aggregates PROPERTIES
+    TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership")
 
 add_test(NAME test_lir_cli_invoke_init_root
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
@@ -1020,14 +1060,16 @@ if(_XRAY_STDLIB_PRODUCER_RUNNABLE)
     target_include_directories(test_native_checked_channel_rollback PRIVATE "${PROJECT_SOURCE_DIR}/src")
     foreach(fault IN ITEMS frame allocation projection)
         add_test(NAME test_native_checked_channel_${fault} COMMAND test_native_checked_channel_rollback ${fault})
-        set_tests_properties(test_native_checked_channel_${fault} PROPERTIES TIMEOUT 30 LABELS "lir;native;channel;ownership")
+        set_tests_properties(test_native_checked_channel_${fault} PROPERTIES TIMEOUT 30 LABELS "lir;native;channel;ownership"
+            PASS_REGULAR_EXPRESSION "failure observed[^~]*XR_RUN_" FAIL_REGULAR_EXPRESSION "^[0-9]+: |\n[0-9]+: ")
     endforeach()
 
     xray_add_task_probe(test_native_sleep_capture_rollback task_await/guarded_sleep_captures task_sleep_capture_probe.c)
     target_include_directories(test_native_sleep_capture_rollback PRIVATE "${PROJECT_SOURCE_DIR}/src")
     add_test(NAME test_native_sleep_capture_rollback COMMAND test_native_sleep_capture_rollback)
-    add_test(NAME test_native_sleep_reused_rollback COMMAND test_native_sleep_capture_rollback reuse)
-    set_tests_properties(test_native_sleep_capture_rollback test_native_sleep_reused_rollback PROPERTIES TIMEOUT 30 LABELS "lir;native;coroutine;ownership")
+    set_tests_properties(test_native_sleep_capture_rollback PROPERTIES TIMEOUT 30 LABELS "lir;native;coroutine;ownership"
+        PASS_REGULAR_EXPRESSION "failure observed[^~]*XR_RUN_6002: value operation rejected"
+        FAIL_REGULAR_EXPRESSION "^[0-9]+: |\n[0-9]+: ")
 
     xray_add_task_probe(test_native_task_string_resume task_await/live_string task_string_probe.c)
     xray_add_task_probe(test_native_task_string_unwind task_await/panic_string task_string_probe.c)

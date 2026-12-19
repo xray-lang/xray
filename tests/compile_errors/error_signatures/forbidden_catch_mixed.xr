@@ -1,0 +1,3 @@
+fn caller() {
+    try {} catch (e) {} catch panic (p) {} // error
+}

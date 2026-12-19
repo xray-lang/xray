@@ -72,7 +72,8 @@ XR_RBC_RCASE(JMP) { XR_RBC_TAKE_JUMP(); }
 XR_RBC_RCASE(ARRAY_HELD_GET) {
     const XrtArrayBacking *array = (const XrtArrayBacking *)XR_RBC_SLOT(XR_RBC_B()).array;
     uint64_t index = XR_RBC_REG(XR_RBC_C());
-    if (XR_UNLIKELY(index >= array->length)) xrt_native_managed_failure(XRT_MANAGED_BOUNDS, XR_RBC_SOURCE());
+    if (XR_UNLIKELY(index >= array->length))
+        xrt_fatal_index(xrt_exec_current(), XR_RBC_SOURCE(), xr_rbc_signed(index), array->length);
     memcpy(&XR_RBC_REG(XR_RBC_A()), array->elements + (size_t)index * sizeof(uint64_t), sizeof(uint64_t));
     XR_RBC_NEXT();
 }

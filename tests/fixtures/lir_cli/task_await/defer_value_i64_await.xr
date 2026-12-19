@@ -1,0 +1,17 @@
+import time
+fn pending(ready: Sender<i64>) -> i64 {
+    defer { print("child-cleanup") }
+    ready.send(1)
+    time.sleep(10000)
+    return 42
+}
+fn main() {
+    defer { print("parent-cleanup") }
+    const (tx, rx) = Channel<i64>(1)
+    var task = go pending(tx)
+    rx.recv()
+    task.cancel()
+    var value = await task
+    print(value)
+}
+main()

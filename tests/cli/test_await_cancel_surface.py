@@ -33,6 +33,7 @@ def behavior_case(name: str) -> tuple[Path, str, int, str]:
 
 CASES = {
     "never": invoke_case("await_never_aggregates"),
+    "missing_try": invoke_case("g11_missing_try"),
     "await_chain": behavior_case("await_chain"),
     "observe": behavior_case("observe"),
     "scope_failure": behavior_case("scope_failure"),
@@ -41,8 +42,9 @@ CASES = {
     "first_cancel": behavior_case("first_cancel"),
     "closed_send": invoke_case("closed_send"),
     "closed_results": behavior_case("closed_results"),
+    "closed_results_fatal": behavior_case("closed_results_fatal"),
     "select_send": invoke_case("select_send"),
-    "select_closed": (INVOKE_FIXTURES.parent / "channel_select/guarded_closed.xr", "select-cleanup\n", 1, "[Uncaught Panic] E0702: cannot send on a closed channel\n"),
+    "select_closed": (INVOKE_FIXTURES.parent / "channel_select/guarded_closed.xr", "", 1, "[Uncaught Panic] E0702: cannot send on a closed channel\n"),
     "markers": invoke_case("markers"),
     "timeout_success": behavior_case("timeout_success"),
     "timeout_unit": behavior_case("timeout_unit"),
@@ -52,6 +54,7 @@ CASES = {
     "parent_scope_cancel": behavior_case("parent_scope_cancel"),
     "a03_panic_only_pure": invoke_case("a03_panic_only_pure"),
     "a03_a07_a08_spec": behavior_case("a03_a07_a08_spec"),
+    "a03_a07_a08_spec_closed": behavior_case("a03_a07_a08_spec_closed"),
     "a02_error_expressions": behavior_case("a02_error_expressions"),
     "a08_direct_throw_mixed": invoke_case("a08_direct_throw_mixed"),
     "a10_consumed_sources": invoke_case("a10_consumed_sources"),
@@ -61,8 +64,11 @@ CASES = {
     "a15_separate_channels": behavior_case("a15_separate_channels"),
     "a16_handler_escape": behavior_case("a16_handler_escape"),
     "a17_independent_panic": behavior_case("a17_independent_panic"),
+    "a17_independent_panic_assert": behavior_case("a17_independent_panic_assert"),
     "a17_optional_cancellation": behavior_case("a17_optional_cancellation"),
     "a17_assert_cancellation": behavior_case("a17_assert_cancellation"),
+    "a17_assert_business": behavior_case("a17_assert_business"),
+    "a17_assert_uncaught": behavior_case("a17_assert_uncaught"),
     "a21_cancel_cleanup_fatal": behavior_case("a21_cancel_cleanup_fatal"),
     "timeout_parenthesized_read": behavior_case("timeout_parenthesized_read"),
 }
@@ -71,7 +77,8 @@ CASES = {
 # each checked refusal through VM, C emission, and native build.
 REJECTED = {
     name.removeprefix("g11_"): INVOKE_FIXTURES / f"{name}.xr"
-    for name in INVOKE_CASES if name.startswith("g11_") or name == "a10_dead_handler_redundant"
+    for name in INVOKE_CASES
+    if (name.startswith("g11_") and name != "g11_missing_try") or name == "a10_dead_handler_redundant"
 }
 
 

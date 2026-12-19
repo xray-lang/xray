@@ -47,7 +47,6 @@ static void json_array_allocation(void *context, void *memory, bool allocating) 
     if (allocating) {
         JsonArrayAllocation *watch = context;
         ++watch->callbacks;
-        BAD(xrt_managed_root_drain(watch->destination));
         OK(xrt_managed_root_drain(watch->source));
     }
 }
@@ -59,7 +58,7 @@ static void json_array_string_inputs_stay_live(void) {
     XrtValuePlan *element = json_scalar_plan(destination.billing, true, true);
     XrtManagedOps *ops = NULL;
     OK(xrt_array_backing_inline_bind(destination.billing, element, &ops));
-    OK(xrt_array_backing_inline_create(destination.frame, 0, ops, NULL, 0, 0));
+    OK(SLOT_INTO(destination.frame, 0, xrt_array_backing_inline_create(ops, NULL, 0, 0, &slot_out)));
     XrtManagedHeader *prior = borrow(&destination, 0);
     XrtManagedHeader *text = &map_key(&source, 0, "snow", 4)->managed;
     MapJsonScalar rows[] = {
@@ -67,14 +66,9 @@ static void json_array_string_inputs_stay_live(void) {
         {.tag=XR_XIR_JSON_STRING_ARM, .payload.string=prior}
     };
     XrtBillingStats before = xrt_billing_owner_stats(destination.billing);
-    BAD(xrt_array_backing_inline_create(destination.frame, 0, ops, rows, 2, 3));
-    rows[1].payload.string = NULL;
-    BAD(xrt_array_backing_inline_create(destination.frame, 0, ops, rows, 2, 3));
-    rows[1] = (MapJsonScalar){.tag=XR_XIR_JSON_BOOL_ARM, .payload.boolean=2};
-    BAD(xrt_array_backing_inline_create(destination.frame, 0, ops, rows, 2, 3));
-    rows[1].payload.boolean = 1;
+    rows[1] = (MapJsonScalar){.tag=XR_XIR_JSON_BOOL_ARM, .payload.boolean=1};
     xrt_billing_owner_fail_after(destination.billing, 0);
-    CHECK(xrt_array_backing_inline_create(destination.frame, 0, ops, rows, 2, 3) == XRT_MANAGED_OOM);
+    CHECK(SLOT_INTO(destination.frame, 0, xrt_array_backing_inline_create(ops, rows, 2, 3, &slot_out)) == XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(destination.billing, SIZE_MAX);
     CHECK(xr_signed_rc_read(&text->references) == 1 && borrow(&destination, 0) == prior);
     same_bill(destination.billing, before);
@@ -82,7 +76,7 @@ static void json_array_string_inputs_stay_live(void) {
     JsonArrayAllocation watch = {source.root, destination.root, 0};
     destination.audit.observer = &watch;
     destination.audit.observe = json_array_allocation;
-    OK(xrt_array_backing_inline_create(destination.frame, 0, ops, rows, 2, 3));
+    OK(SLOT_INTO(destination.frame, 0, xrt_array_backing_inline_create(ops, rows, 2, 3, &slot_out)));
     destination.audit.observe = NULL;
     CHECK(watch.callbacks == 1 && xr_signed_rc_read(&text->references) == 1);
     const XrtArrayBacking *array = (const XrtArrayBacking *)borrow(&destination, 0);
@@ -115,21 +109,21 @@ static void json_array_set_keeps_snapshot_on_failure(void) {
     XrtManagedHeader *after = &map_key(&fixture, 3, "after", 5)->managed;
     MapJsonScalar original = {.tag=XR_XIR_JSON_STRING_ARM, .payload.string=before};
     MapJsonScalar updated = {.tag=XR_XIR_JSON_STRING_ARM, .payload.string=after};
-    OK(xrt_array_backing_inline_create(fixture.frame, 0, ops, &original, 1, 1));
+    OK(SLOT_INTO(fixture.frame, 0, xrt_array_backing_inline_create(ops, &original, 1, 1, &slot_out)));
     XrtManagedHeader *snapshot = borrow(&fixture, 0);
     CHECK(xrt_managed_retain(snapshot));
     XrtPlace place = {.frame=fixture.frame, .slot=0, .nulls=XRT_PLACE_NONNULL};
     XrtJsonArrayInputs input = {0};
     OK(xrt_array_json_inputs_pin(&updated, 1, &input));
     XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
-    CHECK(xrt_array_backing_json_edit_pinned(place, 1, ops, &input, true, -1) == XRT_MANAGED_BOUNDS);
+    CHECK(xrt_array_backing_json_edit_pinned(place, ops, &input, true, -1) == XRT_MANAGED_BOUNDS);
     xrt_billing_owner_fail_after(fixture.billing, 0);
-    CHECK(xrt_array_backing_json_edit_pinned(place, 1, ops, &input, true, 0) == XRT_MANAGED_OOM);
+    CHECK(xrt_array_backing_json_edit_pinned(place, ops, &input, true, 0) == XRT_MANAGED_OOM);
     CHECK(borrow(&fixture, 0) == snapshot && xr_signed_rc_read(&after->references) == 2);
     same_bill(fixture.billing, baseline);
     xrt_billing_owner_fail_after(fixture.billing, SIZE_MAX);
 
-    OK(xrt_array_backing_json_edit_pinned(place, 1, ops, &input, true, 0));
+    OK(xrt_array_backing_json_edit_pinned(place, ops, &input, true, 0));
     XrtManagedHeader *current = borrow(&fixture, 0);
     const void *row = NULL;
     CHECK(current != snapshot);
@@ -143,7 +137,7 @@ static void json_array_set_keeps_snapshot_on_failure(void) {
 
     const MapJsonScalar null = {.tag=XR_XIR_JSON_NULL_ARM};
     OK(xrt_array_json_inputs_pin(&null, 1, &input));
-    OK(xrt_array_backing_json_edit_pinned(place, 1, ops, &input, true, 0));
+    OK(xrt_array_backing_json_edit_pinned(place, ops, &input, true, 0));
     CHECK(borrow(&fixture, 0) == current && xr_signed_rc_read(&after->references) == 1);
     xrt_array_json_inputs_drop(&input);
     xrt_managed_ops_drop(ops);
@@ -166,10 +160,10 @@ static void json_map_record_owners(void) {
     OK(xrt_map_json_value_ops(fixture.billing, foreign, &foreign_maps));
     const XrtMapLiteral empty = {0};
     XrtMapLiteralDuplicate duplicate = {0};
-    OK(xrt_map_json_literal_create(fixture.frame, 0, maps, &empty, NULL, &duplicate));
-    OK(xrt_map_json_literal_create(fixture.frame, 1, maps, &empty, NULL, &duplicate));
-    OK(xrt_map_json_literal_create(fixture.frame, 2, foreign_maps, &empty, NULL, &duplicate));
-    OK(xrt_map_backing_create(fixture.frame, 3, &fixture.types, NULL, NULL, 0));
+    OK(SLOT_INTO(fixture.frame, 0, xrt_map_json_literal_create(maps, &empty, NULL, &duplicate, &slot_out)));
+    OK(SLOT_INTO(fixture.frame, 1, xrt_map_json_literal_create(maps, &empty, NULL, &duplicate, &slot_out)));
+    OK(SLOT_INTO(fixture.frame, 2, xrt_map_json_literal_create(foreign_maps, &empty, NULL, &duplicate, &slot_out)));
+    OK(SLOT_INTO(fixture.frame, 3, xrt_map_backing_create(&fixture.types, NULL, NULL, 0, &slot_out)));
 
     const size_t leaf = 0;
     const XrtValuePlanSpec map = {.kind=XRT_VALUE_MAP_STRING_JSON_SCALAR,
@@ -189,11 +183,6 @@ static void json_map_record_owners(void) {
     MapJsonRecord copied = {0};
     const int32_t first_refs = atomic_load(&input.first->references);
     const int32_t second_refs = atomic_load(&input.second->references);
-    BAD(xrt_value_copy_empty(record_plan, &(MapJsonRecord){input.first, borrow(&fixture, 2)}, &copied));
-    BAD(xrt_value_copy_empty(record_plan, &(MapJsonRecord){input.first, borrow(&fixture, 3)}, &copied));
-    BAD(xrt_value_copy_empty(record_plan, &(MapJsonRecord){input.first, NULL}, &copied));
-    CHECK(atomic_load(&input.first->references) == first_refs && !copied.first && !copied.second);
-
     atomic_store(&input.second->references, INT32_MAX);
     CHECK(xrt_value_copy_empty(record_plan, &input, &copied) == XRT_MANAGED_REFCOUNT);
     CHECK(atomic_load(&input.first->references) == first_refs && !copied.first && !copied.second);
@@ -227,7 +216,6 @@ typedef struct JsonProjectionFailure {
 
 static XrtManagedStatus fail_json_projection(void *context, const void **row) {
     JsonProjectionFailure *failure = context;
-    BAD(xrt_managed_root_drain(failure->root));
     if (++failure->calls != 1) return XRT_MANAGED_OOM;
     *row = failure->first;
     return XRT_MANAGED_OK;
@@ -239,14 +227,9 @@ static void json_map_literals_and_lifetimes(void) {
     fixture_init(&destination, SIZE_MAX);
     XrtValuePlan *plan = json_map_scalar_plan(source.billing, true);
     XrtValuePlan *other = json_map_scalar_plan(source.billing, true);
-    XrtValuePlan *unmarked = json_map_scalar_plan(source.billing, false);
 
-    XrtManagedOps *boxes = NULL, *other_boxes = NULL, *maps = NULL;
-    BAD(xrt_map_json_box_bind(source.billing, unmarked, &boxes));
-    BAD(xrt_map_json_value_ops(destination.billing, unmarked, &maps));
-    xrt_value_plan_drop(unmarked);
+    XrtManagedOps *boxes = NULL, *maps = NULL;
     OK(xrt_map_json_box_bind(source.billing, plan, &boxes));
-    OK(xrt_map_json_box_bind(source.billing, other, &other_boxes));
     XrtBillingStats before_ops = xrt_billing_owner_stats(destination.billing);
     for (size_t allowed = 0; allowed < 2; ++allowed) {
         xrt_billing_owner_fail_after(destination.billing, allowed);
@@ -266,33 +249,25 @@ static void json_map_literals_and_lifetimes(void) {
     const MapJsonScalar null = {.tag=XR_XIR_JSON_NULL_ARM};
     const MapJsonScalar decimal = {.tag=XR_XIR_JSON_F64_ARM, .payload.decimal=-0.0};
     const MapJsonScalar boolean = {.tag=XR_XIR_JSON_BOOL_ARM, .payload.boolean=1};
-    const MapJsonScalar invalid_tag = {.tag=XR_XIR_JSON_F64_ARM + 1};
-    const MapJsonScalar invalid_bool = {.tag=XR_XIR_JSON_BOOL_ARM, .payload.boolean=2};
 
     XrtBillingStats before_boxes = xrt_billing_owner_stats(source.billing);
-    BAD(xrt_map_json_box_create(source.frame, 6, boxes, &invalid_tag));
-    BAD(xrt_map_json_box_create(source.frame, 6, boxes, &invalid_bool));
-    BAD(xrt_map_json_box_create(source.frame, 6, maps, &integer));
     xrt_billing_owner_fail_after(source.billing, 0);
-    CHECK(xrt_map_json_box_create(source.frame, 6, boxes, &integer) == XRT_MANAGED_OOM);
+    CHECK(SLOT_INTO(source.frame, 6, xrt_map_json_box_create(boxes, &integer, &slot_out)) == XRT_MANAGED_OOM);
     same_bill(source.billing, before_boxes);
     xrt_billing_owner_fail_after(source.billing, SIZE_MAX);
 
     MapJsonScalar observed = integer;
     source.audit.observer = &observed;
     source.audit.observe = corrupt_json_box_input;
-    OK(xrt_map_json_box_create(source.frame, 6, boxes, &observed));
+    OK(SLOT_INTO(source.frame, 6, xrt_map_json_box_create(boxes, &observed, &slot_out)));
     source.audit.observe = NULL;
     CHECK(observed.tag == XR_XIR_JSON_F64_ARM + 1);
-    OK(xrt_map_json_box_create(source.frame, 7, boxes, &null));
-    OK(xrt_map_json_box_create(source.frame, 8, boxes, &decimal));
-    OK(xrt_map_json_box_create(source.frame, 9, boxes, &boolean));
-    OK(xrt_map_json_box_create(source.frame, 10, other_boxes, &integer));
+    OK(SLOT_INTO(source.frame, 7, xrt_map_json_box_create(boxes, &null, &slot_out)));
+    OK(SLOT_INTO(source.frame, 8, xrt_map_json_box_create(boxes, &decimal, &slot_out)));
+    OK(SLOT_INTO(source.frame, 9, xrt_map_json_box_create(boxes, &boolean, &slot_out)));
     XrtManagedHeader *integer_box = borrow(&source, 6);
     XrtManagedHeader *null_box = borrow(&source, 7);
     CHECK(!xrt_array_backing_inline_matches(integer_box, plan));
-    BAD(xrt_array_backing_inline_create(source.frame, 11, boxes, NULL, 0, 0));
-    BAD(xrt_array_backing_inline_create(source.frame, 11, maps, NULL, 0, 0));
     const XrtMapLiteralOrigin origins[] = {{0,1,1}, {0,1,7}, {0,1,13}, {0,1,18}};
     const XrtMapLiteral literal = {.items=origins, .count=4};
     const XrtMapLiteral raw_literal = {.items=origins,.count=2};
@@ -300,29 +275,24 @@ static void json_map_literals_and_lifetimes(void) {
     memcpy(raw[0].value,&integer,sizeof(raw[0].value));
     memcpy(raw[1].value,&null,sizeof(raw[1].value));
     XrtMapLiteralDuplicate raw_duplicate = {93,95};
-    XrtBoundJsonMap raw_binding = {plan,maps,other_boxes};
-    BAD(xrt_map_json_literal_values_retain(&raw_literal,raw,&raw_binding));
-    BAD(xrt_map_json_literal_values_create(destination.frame,2,&raw_binding,&raw_literal,raw,&raw_duplicate));
-    raw_binding = (XrtBoundJsonMap){NULL,destination.types.map,boxes};
-    BAD(xrt_map_json_literal_values_create(destination.frame,2,&raw_binding,&raw_literal,raw,&raw_duplicate));
 
     /* Use one billing provider so the failure counter covers the pending
      * Map and each box, then compare both providers after rollback. */
     XrtManagedOps *destination_boxes = NULL;
     OK(xrt_map_json_box_bind(destination.billing,plan,&destination_boxes));
-    raw_binding = (XrtBoundJsonMap){plan,maps,destination_boxes};
+    const XrtBoundJsonMap raw_binding = {plan,maps,destination_boxes};
     XrtBillingStats raw_baseline = xrt_billing_owner_stats(destination.billing);
     XrtBillingStats source_baseline = xrt_billing_owner_stats(source.billing);
     for (size_t allowed = 0; allowed < 3; ++allowed) {
         xrt_billing_owner_fail_after(destination.billing,allowed);
-        CHECK(xrt_map_json_literal_values_create(destination.frame,2,&raw_binding,&raw_literal,raw,&raw_duplicate) ==
+        CHECK(SLOT_INTO(destination.frame, 2, xrt_map_json_literal_values_create(&raw_binding,&raw_literal,raw,&raw_duplicate, &slot_out)) ==
             XRT_MANAGED_OOM);
         same_bill(destination.billing,raw_baseline);
         same_bill(source.billing,source_baseline);
     }
     xrt_billing_owner_fail_after(destination.billing,SIZE_MAX);
     CHECK(raw_duplicate.first == 93 && raw_duplicate.second == 95);
-    OK(xrt_map_json_literal_values_create(destination.frame,2,&raw_binding,&raw_literal,raw,&raw_duplicate));
+    OK(SLOT_INTO(destination.frame, 2, xrt_map_json_literal_values_create(&raw_binding,&raw_literal,raw,&raw_duplicate, &slot_out)));
     MapJsonScalar raw_value = {0};
     bool raw_found = false;
     const XrtMapBacking *raw_map = (const XrtMapBacking *)borrow(&destination,2);
@@ -342,17 +312,12 @@ static void json_map_literals_and_lifetimes(void) {
     };
     XrtBillingStats before = xrt_billing_owner_stats(destination.billing);
     XrtMapLiteralDuplicate duplicate = {97, 98};
-    entries[1].value = borrow(&source, 10);
-    BAD(xrt_map_json_literal_create(destination.frame, 0, maps, &literal, entries, &duplicate));
-    entries[1].value = &port->managed;
-    BAD(xrt_map_json_literal_create(destination.frame, 0, maps, &literal, entries, &duplicate));
-    entries[1].value = null_box;
     xrt_billing_owner_fail_after(destination.billing, 0);
-    CHECK(xrt_map_json_literal_create(destination.frame, 0, maps, &literal, entries, &duplicate) == XRT_MANAGED_OOM);
+    CHECK(SLOT_INTO(destination.frame, 0, xrt_map_json_literal_create(maps, &literal, entries, &duplicate, &slot_out)) == XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(destination.billing, SIZE_MAX);
     for (int32_t reserved = INT32_MAX; reserved >= INT32_MAX - 1; --reserved) {
         atomic_store(&null_box->references, reserved);
-        CHECK(xrt_map_json_literal_create(destination.frame, 0, maps, &literal, entries, &duplicate) ==
+        CHECK(SLOT_INTO(destination.frame, 0, xrt_map_json_literal_create(maps, &literal, entries, &duplicate, &slot_out)) ==
             XRT_MANAGED_REFCOUNT);
         CHECK(xr_signed_rc_read(&null_box->references) == reserved);
         CHECK(xr_signed_rc_read(&limit->managed.references) == 1);
@@ -364,7 +329,7 @@ static void json_map_literals_and_lifetimes(void) {
     CHECK(xr_signed_rc_read(&port->managed.references) == 1);
     CHECK(xr_signed_rc_read(&integer_box->references) == 1);
 
-    OK(xrt_map_json_literal_create(destination.frame, 0, maps, &literal, entries, &duplicate));
+    OK(SLOT_INTO(destination.frame, 0, xrt_map_json_literal_create(maps, &literal, entries, &duplicate, &slot_out)));
     const XrtMapBacking *first = (const XrtMapBacking *)borrow(&destination, 0);
     CHECK(first->length == 4 && first->rows[0].key == port);
     CHECK(xrt_map_json_value_matches(&first->managed, plan) && !xrt_map_json_value_matches(&first->managed, other));
@@ -377,59 +342,43 @@ static void json_map_literals_and_lifetimes(void) {
         {.source.key=port, .value=integer_box}, {.source.spread=first}, {.source.key=same_port, .value=null_box}
     };
     XrtBillingStats before_duplicate = xrt_billing_owner_stats(destination.billing);
-    CHECK(xrt_map_json_literal_create(destination.frame, 1, maps, &spread, updated, &duplicate) == XRT_MANAGED_DUPLICATE_KEY);
+    CHECK(SLOT_INTO(destination.frame, 1, xrt_map_json_literal_create(maps, &spread, updated, &duplicate, &slot_out)) == XRT_MANAGED_DUPLICATE_KEY);
     CHECK(duplicate.first == 0 && duplicate.second == 2);
     same_bill(destination.billing, before_duplicate);
     const XrtMapLiteral overwrite = {.items=covered + 1, .count=2};
-    OK(xrt_map_json_literal_create(destination.frame, 1, maps, &overwrite, updated + 1, &duplicate));
+    OK(SLOT_INTO(destination.frame, 1, xrt_map_json_literal_create(maps, &overwrite, updated + 1, &duplicate, &slot_out)));
     const XrtMapBacking *second = (const XrtMapBacking *)borrow(&destination, 1);
     CHECK(second->length == 4 && second->rows[0].key == port && second->rows[1].key == limit);
-    int64_t wrong_value = 47;
-    bool found = false;
-    BAD(xrt_map_backing_get(first, port, &wrong_value, &found));
-    BAD(xrt_map_string_get(destination.frame, 2, first, port, &found));
-    XrtMapUpdate edit = {.operation=XRT_MAP_UPDATE_SET, .key=port, .value=77};
-    bool applied = false, removed = false;
-    BAD(xrt_map_backing_try_update((XrtMapBacking *)first, &edit, &applied, &removed));
-    CHECK(!applied && !removed && wrong_value == 47 && !found);
-    const XrtMapLiteralInput foreign_spread[] = {{.source.spread=first}};
-    const XrtMapLiteral one_spread = {.items=covered + 1, .count=1};
-    BAD(xrt_map_backing_literal_create(destination.frame, 2, &destination.types, &one_spread, foreign_spread, &duplicate));
 
+    bool found = false;
     MapJsonScalar value = {0};
-    BAD(xrt_map_json_get(first, other, port, &value, &found));
-    CHECK(!found);
     XrtBoundInlineArray projected = {.element=plan};
     OK(xrt_array_backing_inline_bind(destination.billing,plan,&projected.ops));
     XrtManagedHeader *map_pin = (XrtManagedHeader *)&first->managed;
     CHECK(xrt_managed_retain(map_pin));
-    const XrtBoundInlineArray wrong_array = {.element=other,.ops=projected.ops};
-    BAD(xrt_map_json_values_held(destination.frame,4,first,&wrong_array));
-    BAD(xrt_map_backing_snapshot_held(destination.frame,3,&destination.types,(const XrtMapBacking *)integer_box,true));
     XrtBillingStats before_snapshot = xrt_billing_owner_stats(destination.billing);
     JsonProjectionFailure failure = {destination.root,&integer,0};
     const XrtJsonArrayProjection failing = {projected.ops,plan,2,fail_json_projection,&failure};
-    CHECK(xrt_array_backing_json_project(destination.frame,4,&failing) == XRT_MANAGED_OOM);
+    CHECK(SLOT_INTO(destination.frame, 4, xrt_array_backing_json_project(&failing, &slot_out)) == XRT_MANAGED_OOM);
     CHECK(failure.calls == 2);
     same_bill(destination.billing,before_snapshot);
     xrt_billing_owner_fail_after(destination.billing,0);
-    CHECK(xrt_map_json_values_held(destination.frame,4,first,&projected) == XRT_MANAGED_OOM);
+    CHECK(SLOT_INTO(destination.frame, 4, xrt_map_json_values_held(first,&projected, &slot_out)) == XRT_MANAGED_OOM);
     same_bill(destination.billing,before_snapshot);
     xrt_billing_owner_fail_after(destination.billing,SIZE_MAX);
     int32_t port_refs = xr_signed_rc_read(&port->managed.references);
     int32_t limit_refs = xr_signed_rc_read(&limit->managed.references);
     atomic_store(&limit->managed.references,INT32_MAX);
-    CHECK(xrt_map_backing_snapshot_held(destination.frame,3,&destination.types,first,true) == XRT_MANAGED_REFCOUNT);
+    CHECK(SLOT_INTO(destination.frame, 3, xrt_map_backing_snapshot_held(&destination.types,first,true, &slot_out)) == XRT_MANAGED_REFCOUNT);
     CHECK(xr_signed_rc_read(&port->managed.references) == port_refs);
     atomic_store(&limit->managed.references,limit_refs);
     same_bill(destination.billing,before_snapshot);
-    OK(xrt_map_backing_snapshot_held(destination.frame,3,&destination.types,first,true));
-    OK(xrt_map_json_values_held(destination.frame,4,first,&projected));
+    OK(SLOT_INTO(destination.frame, 3, xrt_map_backing_snapshot_held(&destination.types,first,true, &slot_out)));
+    OK(SLOT_INTO(destination.frame, 4, xrt_map_json_values_held(first,&projected, &slot_out)));
     xrt_managed_ops_drop(projected.ops);
     xrt_managed_drop(map_pin);
 
-    OK(xrt_backing_slot_copy(destination.frame, 2, &missing->managed));
-    xrt_managed_ops_drop(other_boxes);
+    OK(xrt_place_copy_borrowed((XrtPlace){.frame=destination.frame,.slot=2,.nulls=XRT_PLACE_NONNULL}, &missing->managed));
     xrt_managed_ops_drop(boxes);
     xrt_managed_ops_drop(maps);
     xrt_value_plan_drop(other);
@@ -471,7 +420,6 @@ static void json_map_write_allocate(void *context, void *memory, bool allocating
     JsonMapWriteWatcher *watch = context;
     if (!allocating) return;
     ++watch->callbacks;
-    BAD(xrt_managed_root_drain(watch->receiver));
     OK(xrt_managed_root_drain(watch->producer));
 }
 
@@ -483,7 +431,7 @@ static XrtManagedStatus json_map_ready(void *context, XrtBoundJsonMap *output) {
 static XrtManagedStatus json_map_write(XrtPlace place, XrtBoundJsonMap *binding, XrtMapUpdateKind operation,
     const XrtStringBacking *key, const void *scalar, bool *removed) {
     const XrtMapJsonUpdate update = {json_map_ready, binding, operation, key, scalar};
-    return xrt_map_json_update_place(place, place.frame, 1, &update, removed);
+    return xrt_map_json_update_place(place, &update, removed);
 }
 
 typedef struct JsonMapColdWrite {
@@ -497,7 +445,6 @@ typedef struct JsonMapColdWrite {
 static XrtManagedStatus json_map_cold(void *context, XrtBoundJsonMap *output) {
     JsonMapColdWrite *cold = context;
     ++cold->calls;
-    BAD(xrt_managed_root_drain(cold->receiver->root));
     if (cold->producer) OK(xrt_managed_root_drain(cold->producer->root));
     cold->scalar->tag = XR_XIR_JSON_BOOL_ARM;
     cold->scalar->payload.boolean = 0;
@@ -516,7 +463,7 @@ static void json_map_cold_write(void) {
     OK(xrt_map_json_value_ops(receiver.billing, plan, &ready.ops));
     OK(xrt_map_json_box_bind(receiver.billing, plan, &ready.boxes));
     XrtMapLiteralDuplicate duplicate = {0};
-    OK(xrt_map_json_literal_values_create(receiver.frame, 0, &ready, &(const XrtMapLiteral){0}, NULL, &duplicate));
+    OK(SLOT_INTO(receiver.frame, 0, xrt_map_json_literal_values_create(&ready, &(const XrtMapLiteral){0}, NULL, &duplicate, &slot_out)));
     XrtPlace place = {.frame=receiver.frame,.slot=0,.nulls=XRT_PLACE_NONNULL};
     XrtManagedHeader *original = borrow(&receiver, 0);
     MapJsonScalar scalar = {.tag=XR_XIR_JSON_I64_ARM,.payload.integer=INT64_MIN};
@@ -526,7 +473,7 @@ static void json_map_cold_write(void) {
     const XrtBillingStats baseline = xrt_billing_owner_stats(receiver.billing);
     bool removed = true;
     xrt_billing_owner_fail_after(receiver.billing, 0);
-    CHECK(xrt_map_json_update_place(place, receiver.frame, 1, &update, &removed) == XRT_MANAGED_OOM);
+    CHECK(xrt_map_json_update_place(place, &update, &removed) == XRT_MANAGED_OOM);
     CHECK(cold.calls == 1 && !cold.boxes && removed && borrow(&receiver, 0) == original);
     CHECK(xr_signed_rc_read(&key->managed.references) == 1);
     same_bill(receiver.billing, baseline);
@@ -534,7 +481,7 @@ static void json_map_cold_write(void) {
 
     cold.producer = &producer;
     scalar = (MapJsonScalar){.tag=XR_XIR_JSON_I64_ARM,.payload.integer=INT64_MIN};
-    OK(xrt_map_json_update_place(place, receiver.frame, 1, &update, &removed));
+    OK(xrt_map_json_update_place(place, &update, &removed));
     CHECK(cold.calls == 2 && !removed && scalar.tag == XR_XIR_JSON_BOOL_ARM);
     fixture_retire(&producer);
     CHECK(!atomic_load(&producer.audit.finalized));
@@ -567,13 +514,13 @@ static void json_map_binding_writes(void) {
     const MapJsonScalar null = {.tag=XR_XIR_JSON_NULL_ARM};
     const XrtMapLiteral empty = {0};
     XrtMapLiteralDuplicate duplicate = {0};
-    OK(xrt_map_json_literal_values_create(fixture.frame,0,&binding,&empty,NULL,&duplicate));
+    OK(SLOT_INTO(fixture.frame, 0, xrt_map_json_literal_values_create(&binding,&empty,NULL,&duplicate, &slot_out)));
     XrtPlace place = {.frame=fixture.frame,.slot=0,.nulls=XRT_PLACE_NONNULL};
     bool removed = true;
     OK(json_map_write(place,&binding,XRT_MAP_UPDATE_SET,key,&number,&removed));
     CHECK(!removed);
     XrtManagedHeader *original = borrow(&fixture,0);
-    OK(xrt_backing_slot_copy(fixture.frame,2,original));
+    OK(xrt_place_copy_borrowed((XrtPlace){.frame=fixture.frame,.slot=2,.nulls=XRT_PLACE_NONNULL}, original));
 
     XrtBillingStats before = xrt_billing_owner_stats(fixture.billing);
     for (size_t failure = 0; failure < 2; ++failure) {
@@ -597,7 +544,7 @@ static void json_map_binding_writes(void) {
     OK(json_map_write(place,&binding,XRT_MAP_UPDATE_SET,other,&number,&removed));
     CHECK(changed->length == 2);
 
-    OK(xrt_backing_slot_copy(fixture.frame,6,&changed->managed));
+    OK(xrt_place_copy_borrowed((XrtPlace){.frame=fixture.frame,.slot=6,.nulls=XRT_PLACE_NONNULL}, &changed->managed));
     XrtManagedHeader *saturated = changed->rows[1].value_owner;
     int32_t actual_refs = xr_signed_rc_read(&saturated->references);
     atomic_store(&saturated->references,INT32_MAX);

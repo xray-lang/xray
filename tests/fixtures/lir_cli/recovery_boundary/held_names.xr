@@ -1,0 +1,16 @@
+fn edit(index: i64) {
+    var values: Array<string> = ["old"]
+    const snapshot = values
+    var i = 0
+    while (i < 12) {
+        values.push("row" + string(i))
+        i += 1
+    }
+    values[index] = "new"
+    print(values[0], values[12], snapshot[0], len(snapshot))
+}
+fn exercise() {
+
+    edit(0)
+}
+exercise()

@@ -12,6 +12,7 @@
  *   active root only after the I/O helper has restored its local OS state.
  */
 #include "xnative_execution.h"
+#include "xnative_status.h"
 #include "base/xchecks.h"
 #include "shared/xr_value_format_core.h"
 #include "shared/xr_float_to_decimal.h"
@@ -102,8 +103,12 @@ XR_FUNC bool xrt_value_failure_format(XrXirValueStatus status, const XrtSourceLo
     if (!sink) return false;
     XrtSourceMap map = {source, source ? 1u : 0u, NULL, 0};
     bool prefix = status == XR_XIR_VALUE_CANCELLED ? xr_value_format_text(*sink, "[Uncaught Cancellation] at ") :
+        status == XR_XIR_VALUE_UNSUPPORTED ?
+            xr_value_format_text(*sink, "XR_RUN_6021: this execution has no receiving binding at ") :
         xr_value_format_text(*sink, "XR_RUN_6002: value operation rejected (status ") &&
-        diagnostic_number(*sink, (uint32_t)status) && xr_value_format_text(*sink, ") at ");
+        diagnostic_number(*sink, (uint32_t)status) &&
+        xr_value_format_text(*sink, status == XR_XIR_VALUE_NOT_SENDABLE ?
+            ", task failure contains a non-Sendable error) at " : ") at ");
     XrtSourceMap close_map = {close, close ? 1u : 0u, NULL, 0};
     return prefix && diagnostic_location(*sink, &map, source ? 1u : 0u) && xr_value_format_text(*sink, "\n") &&
         (!close || (xr_value_format_text(*sink, "note: directory cleanup rejected its token at ") &&
@@ -199,7 +204,7 @@ XRAY_API void xrt_print_line(const XrtPrintPiece *pieces, uint32_t count, uint32
     }
     xr_mutex_unlock(&print_lock);
     if (binding.guard) binding.guard(binding.context, false);
-    if (result.failed) xrt_end_execution(result, operation, source_location_id);
+    if (result.failed) xrt_fatal_output(xrt_exec_current(), result, operation, source_location_id);
 }
 
 XRAY_API size_t xrt_print_text_i64(char *out, int64_t value) {
@@ -215,8 +220,9 @@ XRAY_API size_t xrt_print_text_f64(char *out, uint64_t bits) {
 
 XRAY_API size_t xrt_print_text_rune(char *out, uint64_t rune, uint32_t source_location_id) {
     _Static_assert(XR_TEXT_RUNE_UTF8_MAX <= XRT_PRINT_TEXT_MAX, "rune text fits a print buffer");
+    (void)source_location_id;
     size_t length = rune <= UINT32_MAX ? xr_text_encode_rune((uint32_t)rune, (uint8_t *)out) : 0;
-    if (!length) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source_location_id);
+    XRT_PROVEN(length, "a Rune is a Unicode scalar value");
     return length;
 }
 

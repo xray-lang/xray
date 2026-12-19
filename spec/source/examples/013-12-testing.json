@@ -1,11 +1,11 @@
 {
   "testing-basic": {
     "fence": "xray @id=testing-basic",
-    "code": "@test\nfn test_addition() {\n    assertEqual(1 + 1, 2)\n}\n\n@test\nfn test_with_assertions() {\n    var result = compute()\n    assertEqual(result, 42)\n    assert(result > 0)\n}"
+    "code": "@test\nfn test_addition() {\n    expectEqual(1 + 1, 2)\n}\n\n@test\nfn test_with_assertions() {\n    var result = compute()\n    expectEqual(result, 42)\n    expect(result > 0)\n}"
   },
   "testing-async": {
     "fence": "xray @id=testing-async",
-    "code": "@test\nfn test_async_fetch() {\n    var task = go fetch_data(\"http://...\")\n    var result = await task\n    assertEqual(result.status, 200)\n}"
+    "code": "@test\nfn test_async_fetch() {\n    var task = go fetch_data(\"http://...\")\n    var result = await task\n    expectEqual(result.status, 200)\n}"
   },
   "testing-attributes": {
     "fence": "xray @id=testing-attributes",

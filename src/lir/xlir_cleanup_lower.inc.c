@@ -16,6 +16,16 @@ static bool lower_cleanup_cell(const Lower *c, XrXirType type) {
     return xr_xir_cell_element(c->source->types, type) == XR_XIR_I64;
 }
 
+static bool lower_cleanup_owner(const Lower *c, XrXirType type) {
+    XrLirType mapped = lower_type(c, type);
+    return mapped == XR_LIR_STRING || mapped == XR_LIR_ARRAY;
+}
+
+static bool lower_cleanup_ref(const Lower *c, XrXirType type) {
+    XrLirType mapped = lower_type(c, type);
+    return mapped == XR_LIR_STRING_CELL || mapped == XR_LIR_ARRAY_CELL;
+}
+
 /* A registered helper may read its owning method's existing class receiver.
  * The method's caller keeps that receiver live through each cleanup edge. */
 static bool lower_cleanup_class_receiver(const Lower *c, const XrXirFunction *f) {
@@ -47,7 +57,7 @@ static bool lower_cleanup_receiver_capture(const Lower *c, const XrXirFunction *
 /* Closing a borrowed endpoint preserves the scope's original channel owner. */
 static bool lower_cleanup_channel_closer(const Lower *c, const XrXirFunction *f) {
     if (f->block_count != 1 || f->instruction_count != 2 || f->parameter_count != 1 ||
-        f->blocks[0].frontier || f->blocks[0].panic || f->result != XR_XIR_UNIT ||
+        f->blocks[0].frontier || f->result != XR_XIR_UNIT ||
         !lower_empty_error(f->error_type) || f->consume_parameter_count)
         return false;
     XrLirType endpoint = lower_type(c, f->parameters[0]);
@@ -61,7 +71,7 @@ static bool lower_cleanup_channel_closer(const Lower *c, const XrXirFunction *f)
 static bool lower_class_atomic_release(const Lower *c, const XrXirFunction *f, uint32_t *field, bool *counted) {
     if (!lower_cleanup_class_receiver(c, f) || f->parameter_count != 1 ||
         f->result != XR_XIR_UNIT || !lower_empty_error(f->error_type) || f->block_count != 1 ||
-        f->blocks[0].frontier || f->blocks[0].panic || f->instruction_count != 6 ||
+        f->blocks[0].frontier || f->instruction_count != 6 ||
         f->operand_count != 3 || !f->operands) return false;
     const XrXirInstruction *body = f->instructions;
     if (body[0].op != XR_XIR_CLASS_GET || body[0].args[0] || body[0].immediate < 0 ||
@@ -86,7 +96,7 @@ static bool lower_class_guard_cleanup(const Lower *c, const XrXirFunction *f, ui
     uint32_t id = (uint32_t)(f - c->source->functions);
     if (!ids[id].cleanup_owner || !lower_cleanup_class_receiver(c, f) || f->parameter_count != 1 ||
         f->result != XR_XIR_UNIT || !lower_empty_error(f->error_type) || f->block_count != 1 ||
-        f->blocks[0].frontier || f->blocks[0].panic) return false;
+        f->blocks[0].frontier) return false;
     uint32_t nested = 0, field;
     if (!lower_class_atomic_release(c, f, &field, counted)) {
         const XrXirInstruction *body = f->instructions;
@@ -107,8 +117,8 @@ static bool lower_class_guard_cleanup(const Lower *c, const XrXirFunction *f, ui
 
 static bool lower_class_release_chain(const Lower *c, const XrXirFunction *f, uint32_t frontier, bool allow_counted) {
     while (frontier) {
-        uint32_t parent, handler;
-        if (xr_xir_cleanup_frontier(f, frontier, &parent, &handler) != XR_XIR_OK || handler ||
+        uint32_t parent;
+        if (xr_xir_cleanup_frontier(f, frontier, &parent) != XR_XIR_OK ||
             f->instructions[frontier - 1].op != XR_XIR_CLEANUP_REGISTER) return false;
         const XrXirInstruction *registration = &f->instructions[frontier - 1];
         uint64_t path;
@@ -132,23 +142,12 @@ static bool lower_cleanup_atomic_field(const Lower *c, const XrXirFunction *f, c
     return lower_cleanup_scalar(element) && lower_cleanup_class_receiver(c, f);
 }
 
-/* The verified module read supplies an already initialized Atomic handle.
- * Its immutable slot cannot substitute a different owner between the read
- * and the intrinsic. Neither operation invokes guest code. */
-static bool lower_cleanup_atomic_slot(const Lower *c, const XrXirInstruction *op) {
-    const XrXirDeclarations *d = c->source->declarations;
-    if (!op || op->op != XR_XIR_SLOT_LOAD || op->immediate < 0 || (uint64_t)op->immediate >= d->slot_count)
-        return false;
-    const XrXirSlot *slot = &d->slots[op->immediate];
-    return !slot->mutable && slot->type == op->type && lower_cleanup_scalar(xr_xir_atomic_element(c->source->types, slot->type));
-}
-
 /* A captured binding is read in the callback, after all intervening stores. */
 static const XrXirInstruction *lower_directory_cleanup_call(const Lower *c, uint32_t function) {
     const XrXirFunctionIdentity *ids = c->source->declarations->functions;
     if (function >= c->source->function_count || !ids[function].cleanup_owner) return NULL;
     const XrXirFunction *body = &c->source->functions[function];
-    if (body->block_count != 1 || body->blocks[0].frontier || body->blocks[0].panic ||
+    if (body->block_count != 1 || body->blocks[0].frontier ||
         body->parameter_count != 1 || body->result != XR_XIR_UNIT || !lower_empty_error(body->error_type))
         return NULL;
     bool read = lower_cleanup_cell(c, body->parameters[0]);
@@ -172,7 +171,7 @@ static const XrXirInstruction *lower_pipe_cleanup_call(const Lower *c, uint32_t 
     const XrXirFunctionIdentity *ids = c->source->declarations->functions;
     if (function >= c->source->function_count || !ids[function].cleanup_owner) return NULL;
     const XrXirFunction *body = &c->source->functions[function];
-    if (body->block_count != 1 || body->blocks[0].frontier || body->blocks[0].panic ||
+    if (body->block_count != 1 || body->blocks[0].frontier ||
         body->parameter_count != 2 || body->consume_parameter_count || body->result != XR_XIR_UNIT ||
         !lower_empty_error(body->error_type) || body->operand_count != 2) return NULL;
     uint32_t read = 0;
@@ -198,207 +197,6 @@ static const XrXirInstruction *lower_pipe_cleanup_call(const Lower *c, uint32_t 
         lower_host_abi(c, callee, fields) == XR_NATIVE_HOST_PIPE_CLOSE ? op : NULL;
 }
 
-/* This subset has no guest panic port. Output, string formatting and string
- * concatenation fail only through the host failure policy, as allocation does:
- * they never reach a guest panic landing. String values are owners the
- * ordinary ownership pass retires on every exit. */
-static bool lower_cleanup_safe(Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
-    uint32_t function = (uint32_t)(f - c->source->functions);
-    switch (op->op) {
-    case XR_XIR_TASK_LOCAL_LOOKUP: case XR_XIR_TASK_LOCAL_PUSH: case XR_XIR_TASK_LOCAL_POP: case XR_XIR_TASK_IS_MAIN:
-    case XR_XIR_CONTEXT_CAPTURE: case XR_XIR_CONTEXT_SPREAD:
-        return true;
-    case XR_XIR_CHANNEL_CLOSE:
-        return lower_cleanup_channel_closer(c, f);
-    case XR_XIR_SLOT_LOAD:
-        return lower_cleanup_atomic_slot(c, op) || xir_task_local_key_type(c->source->types, op->type);
-    case XR_XIR_CLASS_NEW:
-        return xir_task_local_key_type(c->source->types,op->type) ||
-            xir_context_type(c->source->types,op->type);
-    case XR_XIR_CLASS_GET:
-        return xir_task_local_key_type(c->source->types,xr_xir_operand_type(f,op->args[0])) ||
-            lower_cleanup_atomic_field(c, f, op);
-    case XR_XIR_ATOMIC_LOAD: case XR_XIR_ATOMIC_STORE: {
-        if (!op->args[1] || op->args[0] >= f->operand_count) return false;
-        const XrXirInstruction *owner = lower_place_definition(f, f->operands[op->args[0]]);
-        return lower_cleanup_atomic_field(c, f, owner) || lower_cleanup_atomic_slot(c, owner);
-    }
-    case XR_XIR_LOCAL_READ: case XR_XIR_LOCAL_WRITE: case XR_XIR_LOCAL_UNINIT:
-        /* Verified slot initialization and reads never invoke guest code. */
-        return true;
-    case XR_XIR_LOCAL_NEW: case XR_XIR_CONST_BOOL: case XR_XIR_CONST_INT: case XR_XIR_PHI:
-    case XR_XIR_ADD_INT: case XR_XIR_SUB_INT: case XR_XIR_MUL_INT:
-        return lower_cleanup_scalar(op->type);
-    case XR_XIR_CONST_STRING:
-        return op->type == XR_XIR_STRING;
-    case XR_XIR_TO_STRING: {
-        XrXirType from = xr_xir_operand_type(f, op->args[0]);
-        return op->type == XR_XIR_STRING && (from == XR_XIR_I64 || from == XR_XIR_F64);
-    }
-    case XR_XIR_CONCAT_STRING:
-        return op->type == XR_XIR_STRING && xr_xir_operand_type(f, op->args[0]) == XR_XIR_STRING &&
-            xr_xir_operand_type(f, op->args[1]) == XR_XIR_STRING;
-    case XR_XIR_SCALAR_COPY: case XR_XIR_COPY:
-        return lower_cleanup_scalar(op->type) || lower_cleanup_cell(c, op->type) || op->type == XR_XIR_STRING;
-    case XR_XIR_ARRAY_NEW:
-        return op->args[1] == 0;
-    case XR_XIR_ARRAY_LEN:
-        return true;
-    case XR_XIR_VIEW_CLEANUP:
-        /* Retiring a temporary view loan releases only the recorded loan. */
-        return true;
-    case XR_XIR_CELL_PLACE: {
-        const XrXirInstruction *cell = lower_place_definition(f, op->args[0]);
-        return cell && cell->op == XR_XIR_CELL_NEW && lower_type(c, cell->type) == XR_LIR_ARRAY_CELL;
-    }
-    case XR_XIR_CELL_NEW:
-        return lower_cleanup_cell(c, op->type) || lower_type(c, op->type) == XR_LIR_ARRAY_CELL;
-    case XR_XIR_CELL_READ: {
-        XrXirType type = xr_xir_operand_type(f, op->args[0]);
-        const XrXirInstruction *cell = lower_place_definition(f, op->args[0]);
-        if (cell && cell->op == XR_XIR_CELL_NEW && cell->args[0] < f->parameter_count &&
-            cell->type == type && xr_xir_cell_element(c->source->types, type) == op->type &&
-            f->parameters[cell->args[0]] == op->type &&
-            xr_xir_declared_parameter_mode(c->source->types, op->type, f->consume_parameters,
-                f->consume_parameter_count, cell->args[0]) == XR_PARAM_READ &&
-            lower_net_task_argument(c, op->type, lower_type(c, op->type))) return true;
-        return lower_cleanup_cell(c, type) || lower_type(c, type) == XR_LIR_ARRAY_CELL;
-    }
-    case XR_XIR_CELL_WRITE:
-        return lower_cleanup_cell(c, xr_xir_operand_type(f, op->args[0]));
-    case XR_XIR_EQUAL: case XR_XIR_EQ_INT: case XR_XIR_NE_INT:
-    case XR_XIR_LT_INT: case XR_XIR_LE_INT: case XR_XIR_GT_INT: case XR_XIR_GE_INT:
-        return lower_cleanup_scalar(xr_xir_operand_type(f, op->args[0]));
-    case XR_XIR_ENUM_NEW:
-        return (lower_exact_error_bound(c, function, op->type) && lower_is_plain_error_enum(c, op->type)) ||
-            (xr_xir_nominal_native_ordering(c->source->types, op->type) && lower_cleanup_class_receiver(c, f));
-    case XR_XIR_NULLABLE_IS_SOME:
-        return xr_xir_type_is_nullable(c->source->types, xr_xir_operand_type(f, op->args[0]));
-    case XR_XIR_NULLABLE_SOME: case XR_XIR_NULLABLE_NONE:
-        return xr_xir_nominal_native_ordering(c->source->types, xr_xir_nullable_element(c->source->types, op->type)) &&
-            lower_cleanup_class_receiver(c, f);
-    case XR_XIR_PRINT:
-        /* PRINT formats its own operands; a display conversion is not in this subset. */
-        if (!op->args[1] || op->args[0] > f->operand_count || op->args[1] > f->operand_count - op->args[0])
-            return false;
-        for (uint32_t a = 0; a < op->args[1]; ++a)
-            if (!lower_print_direct(xr_xir_operand_type(f, f->operands[op->args[0] + a]))) return false;
-        return true;
-    case XR_XIR_RETURN:
-        return f->result == XR_XIR_UNIT || lower_cleanup_scalar(f->result);
-    case XR_XIR_THROW:
-        return lower_function_error(c, function) &&
-            lower_exact_error_bound(c, function, xr_xir_operand_type(f, op->args[0]));
-    case XR_XIR_JUMP: case XR_XIR_BRANCH:
-    case XR_XIR_CLEANUP_REGISTER: case XR_XIR_CLEANUP_LEAVE:
-        return true;
-    default:
-        return false;
-    }
-}
-
-/* A direct scalar helper can also be called from a masked cleanup when every
- * operation is already safe there. Its explicit checks see the caller's mask. */
-static bool lower_cleanup_direct_call(Lower *c,uint32_t target,bool masked,uint32_t depth,uint32_t *work) {
-    if(depth==64 || target>=c->source->function_count || !*work) return false;
-    const XrXirFunction *f=&c->source->functions[target];
-    if (!f->block_count) {
-        uint32_t fields[2];
-        return lower_host_abi(c, target, fields) == XR_NATIVE_HOST_PROCESS_EXIT;
-    }
-    if(f->block_count!=1 || !f->instruction_count || f->instruction_count>*work ||
-        f->instructions[f->instruction_count-1].op!=XR_XIR_RETURN) return false;
-    *work-=f->instruction_count;
-    bool safe=true;
-    for(uint32_t i=0;i+1<f->instruction_count && safe;++i) {
-        const XrXirInstruction *inner=&f->instructions[i];
-        if(inner->op==XR_XIR_CALL && inner->immediate>=0 && (uint64_t)inner->immediate<c->source->function_count)
-            safe=lower_cleanup_direct_call(c,(uint32_t)inner->immediate,masked,depth+1,work);
-        else safe=(masked && inner->op==XR_XIR_TASK_CHECK_CANCELLED) || lower_cleanup_safe(c,f,inner);
-    }
-    return safe;
-}
-
-/* Whether `test` compares `value` with the constant zero, and so which branch
- * edge leaves the comparison only when `value` is nonzero. The predicate is
- * the one the comparison lowers to: EQUAL carries its negation. */
-static bool lower_cleanup_zero_test(const XrXirFunction *f, uint32_t test, uint32_t value, uint32_t *nonzero) {
-    const XrXirInstruction *compare = lower_place_definition(f, test);
-    if (!compare || (compare->op != XR_XIR_EQ_INT && compare->op != XR_XIR_EQUAL && compare->op != XR_XIR_NE_INT) ||
-        xr_xir_operand_type(f, compare->args[0]) != XR_XIR_I64 || xr_xir_operand_type(f, compare->args[1]) != XR_XIR_I64)
-        return false;
-    XrLirPredicate predicate = lower_predicate(compare);
-    uint32_t other = compare->args[0] == value ? compare->args[1] : compare->args[1] == value ? compare->args[0] : value;
-    const XrXirInstruction *zero = lower_place_definition(f, other);
-    if (other == value || !zero || zero->op != XR_XIR_CONST_INT || zero->immediate ||
-        (predicate != XR_LIR_EQ && predicate != XR_LIR_NE)) return false;
-    *nonzero = predicate == XR_LIR_EQ ? 1u : 0u;
-    return true;
-}
-
-/* A divisor is nonzero when it is a nonzero constant, or when the division's
- * block is reached only through the nonzero edge of a branch that compares it
- * with zero. A block with one entry is dominated by its sole predecessor, so
- * the walk follows single-entry blocks back to such a branch. Checked values
- * are single assignments: the tested value is the divisor. */
-static bool lower_cleanup_nonzero(Lower *c, const XrXirFunction *f, uint32_t block, uint32_t value) {
-    static const uint8_t edges[] = {0,
-#define XR_XIR_OP(name, stages, rule, operands, edges, terminal) edges,
-#include "../xir/xxir_ops.def"
-#undef XR_XIR_OP
-    };
-    const XrXirInstruction *constant = lower_place_definition(f, value);
-    if (constant && constant->op == XR_XIR_CONST_INT && constant->type == XR_XIR_I64 && constant->immediate)
-        return true;
-    for (uint32_t step = 0; step < f->block_count && block; ++step) {
-        uint32_t from = UINT32_MAX, edge = 0, entries = 0;
-        for (uint32_t b = 0; b < f->block_count && entries < 2; ++b) {
-            const XrXirInstruction *term = &f->instructions[f->blocks[b].first + f->blocks[b].count - 1];
-            uint32_t count = (term->op == XR_XIR_INVOKE || term->op == XR_XIR_TASK_AWAIT || term->op == XR_XIR_TASK_AWAIT_RESULT) ? lower_edge_count(c, f, term) : edges[term->op];
-            for (uint32_t e = 0; e < count; ++e)
-                if (term->targets[e] == block) { from = b; edge = e; ++entries; }
-            entries += f->blocks[b].panic == block;
-        }
-        if (entries != 1 || from == UINT32_MAX) return false;
-        const XrXirInstruction *term = &f->instructions[f->blocks[from].first + f->blocks[from].count - 1];
-        uint32_t nonzero = 0;
-        if (term->op == XR_XIR_BRANCH && term->targets[0] != term->targets[1] &&
-            lower_cleanup_zero_test(f, term->args[0], value, &nonzero) && nonzero == edge) return true;
-        block = from;
-    }
-    return false;
-}
-
-/* A direct leaf must also be safe before its own first registration. Each
- * registered helper is checked over its entire body by cleanup admission when
- * the owning registration puts it on the lowering queue. */
-static bool lower_cleanup_direct_leaf(Lower *c, uint32_t function) {
-    enum { UNKNOWN, SAFE, UNSAFE };
-    if (!c->cleanup_leaves) {
-        c->cleanup_leaves = lower_alloc(c, c->source->function_count, sizeof(*c->cleanup_leaves));
-        if (!c->cleanup_leaves) return false;
-    }
-    uint8_t *proof = &c->cleanup_leaves[function];
-    if (*proof != UNKNOWN) return *proof == SAFE;
-    const XrXirFunction *f = &c->source->functions[function];
-    bool safe = true;
-    for (uint32_t b = 0; b < f->block_count && safe; ++b) {
-        const XrXirBlock *block = &f->blocks[b];
-        safe = !block->panic;
-        for (uint32_t i = block->first; i < block->first + block->count && safe; ++i) {
-            const XrXirInstruction *op = &f->instructions[i];
-            /* A division whose divisor is proved nonzero cannot fault. */
-            bool division = (op->op == XR_XIR_DIV_INT || op->op == XR_XIR_REM_INT) && op->type == XR_XIR_I64 &&
-                lower_cleanup_nonzero(c, f, b, op->args[1]);
-            safe = (division || lower_cleanup_safe(c, f, op)) &&
-                !(op->op == XR_XIR_CLEANUP_REGISTER &&
-                  lower_directory_cleanup_call(c, (uint32_t)op->immediate));
-        }
-    }
-    *proof = safe ? SAFE : UNSAFE;
-    return safe;
-}
-
 static bool lower_cleanup_admit(Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
     if (op->immediate < 0 || (uint64_t)op->immediate >= c->source->function_count ||
         op->args[0] > f->operand_count || op->args[1] > f->operand_count - op->args[0])
@@ -418,11 +216,42 @@ static bool lower_cleanup_admit(Lower *c, const XrXirFunction *f, const XrXirIns
         bool binding = lower_cleanup_cell(c, type);
         /* A defer may join a Thread: the body borrows the handle its scope owns. */
         if (!binding && !(receiver && p == 0) && !lower_cleanup_scalar(type) &&
-            (receiver || !xr_xir_type_is_thread(c->source->types, type)))
+            (receiver || (!lower_cleanup_owner(c, type) && !lower_cleanup_ref(c, type) &&
+                !xr_xir_type_is_thread(c->source->types, type))))
             return lower_unsupported(c, "cleanup capture is not a scalar or live scalar binding");
         c->scalar_bindings |= binding;
     }
     return lower_mark(c, index);
+}
+
+/* A registration borrows the binding, not its payload. The same reference
+ * dominates every cleanup call and never moves through an edge parameter. */
+static bool lower_cleanup_refs(LowerFunction *f, uint32_t b) {
+    Lower *c = f->owner;
+    const XrXirBlock *block = &f->source->blocks[b];
+    uint32_t i = block->first + block->count - 1;
+    const XrXirInstruction *term = &f->source->instructions[i];
+    if (term->op != XR_XIR_CLEANUP_REGISTER) return true;
+    c->instruction = i;
+    for (uint32_t a = 0; a < term->args[1]; ++a) {
+        uint32_t at = term->args[0] + a;
+        uint32_t value = f->source->operands[at];
+        XrXirType type = xr_xir_operand_type(f->source, value);
+        if (!lower_cleanup_ref(c, type)) continue;
+        if (!f->cleanup_refs) {
+            f->cleanup_refs = lower_alloc(c, f->source->instruction_count, sizeof(*f->cleanup_refs));
+            if (!f->cleanup_refs) return false;
+        }
+        if (!f->cleanup_refs[i]) {
+            f->cleanup_refs[i] = lower_alloc(c, term->args[1], sizeof(*f->cleanup_refs[i]));
+            if (!f->cleanup_refs[i]) return false;
+        }
+        XrLirValue *ref = &f->cleanup_refs[i][a];
+        if (!lower_value(f, value, ref) ||
+            !(lower_type(c, type) == XR_LIR_STRING_CELL ? lower_string_borrow(f, b, ref) :
+                lower_array_borrow(f, b, ref))) return false;
+    }
+    return true;
 }
 
 static bool lower_cleanup_arguments(LowerFunction *f, const XrXirInstruction *registration,
@@ -436,8 +265,13 @@ static bool lower_cleanup_arguments(LowerFunction *f, const XrXirInstruction *re
     XrLirValue *arguments = lower_alloc(f->owner, *physical_count, sizeof(*arguments));
     if (!arguments) return false;
     bool receiver = lower_cleanup_receiver_capture(f->owner, f->source, registration);
+    const XrLirValue *refs = f->cleanup_refs ? f->cleanup_refs[registration - f->source->instructions] : NULL;
     for (uint32_t a = 0; a < count; ++a) {
         uint32_t value = f->source->operands[registration->args[0] + a];
+        if (refs && refs[a].id) {
+            arguments[a] = refs[a];
+            continue;
+        }
         bool good = receiver && a == 0 ? lower_build(f->owner, xr_lir_function_parameter(
             f->owner->module, f->function, 0, &arguments[a])) : lower_value(f, value, &arguments[a]);
         if (!good) { xr_free(arguments); return false; }
@@ -473,46 +307,95 @@ static bool lower_cleanup_block(LowerFunction *f, uint32_t block, const XrXirIns
     return good;
 }
 
-static bool lower_cleanup_call(LowerFunction *f, XrLirBlock block, uint32_t frontier) {
+/* An unwind landing borrows the owners transferred to its block parameters.
+ * Ordinary exits still have the owners of the current block. */
+typedef struct LowerCleanupTransfer {
+    const XrLirValue *sources;
+    uint32_t count, offset;
+} LowerCleanupTransfer;
+static bool lower_cleanup_call(LowerFunction *f, XrLirBlock block, uint32_t frontier, LowerCleanupTransfer transfer) {
     Lower *c = f->owner;
     const XrXirInstruction *registration = &f->source->instructions[frontier - 1];
     XrLirValue *arguments = NULL;
     uint32_t count=0;
     if (!lower_cleanup_arguments(f, registration, &arguments,&count)) return false;
+    for (uint32_t a = 0; a < count; ++a) {
+        uint32_t k = 0;
+        while (k < transfer.count && transfer.sources[k].id != arguments[a].id) ++k;
+        if (k < transfer.count && !lower_build(c, xr_lir_block_parameter(c->module, block,
+                k + transfer.offset, &arguments[a]))) {
+            xr_free(arguments);
+            return false;
+        }
+    }
     uint32_t at = c->instruction;
     c->instruction = frontier - 1;
     XrLirInstruction invoke = {.op = XR_LIR_CALL, .type = XR_LIR_UNIT,
         .callee = lower_cleanup_target(f, registration), .operands = arguments,
         .operand_count = count, .source = lower_source(c)};
     bool good = lower_build(c, xr_lir_emit_effect(c->module, block, &invoke));
-    /* The registration owned the Iterator it closed, unless the loop ran over
-     * a borrowed formal, which stays the caller's. */
-    const XrLirValueData *captured = count ? &c->module->functions[f->function.id - 1].values[arguments[0].id - 1] : NULL;
-    if (good && lower_iterator_cleanup_helper(c, (uint32_t)registration->immediate) &&
-        !(captured->parameter && !captured->block)) {
-        XrLirInstruction retire = {.op = XR_LIR_VALUE_DROP, .type = XR_LIR_UNIT, .operands = arguments,
-            .operand_count = 1, .source = invoke.source};
-        good = lower_build(c, xr_lir_emit_effect(c->module, block, &retire));
-    }
     c->instruction = at;
     xr_free(arguments);
     return good;
 }
 
-static bool lower_cleanup_unwind(LowerFunction *f, XrLirBlock block, uint32_t frontier, uint32_t target,
-    bool *directory_closed, bool *pipe_closed, bool pipe_failure_pending) {
+/* The registration owns its closed Iterator unless the caller lent it a
+ * formal. Retirement follows the cleanup calls, outside any unwind bracket. */
+static bool lower_cleanup_retire_iterator(LowerFunction *f, XrLirBlock block, uint32_t frontier) {
+    Lower *c = f->owner;
+    const XrXirInstruction *registration = &f->source->instructions[frontier - 1];
+    if (!lower_iterator_cleanup_helper(c, (uint32_t)registration->immediate)) return true;
+    if (registration->args[1] != 1) return lower_unsupported(c, "invalid Iterator cleanup capture");
+    XrLirValue value = {0};
+    if (!lower_value(f, f->source->operands[registration->args[0]], &value)) return false;
+    const XrLirValueData *captured = &c->module->functions[f->function.id - 1].values[value.id - 1];
+    if (captured->parameter && !captured->block) return true;
+    uint32_t at = c->instruction;
+    c->instruction = frontier - 1;
+    XrLirInstruction retire = {.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,.operands=&value,
+        .operand_count=1,.source=lower_source(c)};
+    c->instruction = at;
+    return lower_build(c, xr_lir_emit_effect(c->module, block, &retire));
+}
+
+/* A normal return and a failure can leave several nested loops at once.
+ * Close in cleanup order, then retire the registrations in that same order. */
+static bool lower_cleanup_retire_iterators(LowerFunction *f, XrLirBlock block, uint32_t retire, uint32_t target) {
+    while (retire && retire != target) {
+        uint32_t parent = 0;
+        if (!lower_cleanup_retire_iterator(f, block, retire)) return false;
+        if (xr_xir_cleanup_frontier(f->source, retire, &parent) != XR_XIR_OK)
+            return lower_unsupported(f->owner, "invalid cleanup frontier after unwinding");
+        retire = parent;
+    }
+    return true;
+}
+
+static bool lower_fail_cleanup(LowerFunction *, uint32_t, uint32_t, uint32_t);
+static bool lower_continue_cleanup(LowerFunction *, uint32_t, uint32_t);
+/* Runs the cleanup code from FRONTIER up to TARGET. On an exit of source
+ * block LANDED - 1 a body that lands its own failures returns them to a
+ * failure edge that escalates OUTER, the exit's status; LANDED 0 runs the
+ * calls without edges. */
+static bool lower_cleanup_unwind_from(LowerFunction *f, XrLirBlock block, uint32_t frontier, uint32_t target,
+    bool *directory_closed, bool *pipe_closed, bool pipe_failure_pending, uint32_t landed, uint32_t outer) {
     bool ordinary_cleanup = false, pipe_cleanup = false;
+    uint32_t retire = 0;
     while (frontier != target) {
-        uint32_t parent, handler;
-        if (xr_xir_cleanup_frontier(f->source, frontier, &parent, &handler) != XR_XIR_OK || handler)
+        uint32_t parent;
+        /* A registration inside a try body leaves normally as any other. */
+        if (xr_xir_cleanup_frontier(f->source, frontier, &parent) != XR_XIR_OK)
             return lower_unsupported(f->owner, "invalid synchronous cleanup frontier");
         const XrXirInstruction *registration = &f->source->instructions[frontier - 1];
-        if (lower_pipe_cleanup_call(f->owner, (uint32_t)registration->immediate)) {
+        bool directory = lower_directory_cleanup_call(f->owner, (uint32_t)registration->immediate) != NULL;
+        bool masked = directory && lower_may_cancel(f->owner, (uint32_t)(f->source - f->owner->source->functions));
+        if (lower_pipe_cleanup_call(f->owner, (uint32_t)registration->immediate) &&
+            !lower_may_cancel(f->owner, (uint32_t)(f->source - f->owner->source->functions))) {
             if ((!pipe_closed && !pipe_failure_pending) || ordinary_cleanup || (directory_closed && *directory_closed))
                 return lower_unsupported(f->owner, "Pipe close needs its own complete cleanup exit");
             pipe_cleanup = true;
             if (pipe_closed) *pipe_closed = true;
-        } else if (lower_directory_cleanup_call(f->owner, (uint32_t)registration->immediate)) {
+        } else if (directory && !masked) {
             if (!directory_closed || ordinary_cleanup || pipe_cleanup)
                 return lower_unsupported(f->owner, "directory cleanup requires a complete normal exit");
             *directory_closed = true;
@@ -521,129 +404,42 @@ static bool lower_cleanup_unwind(LowerFunction *f, XrLirBlock block, uint32_t fr
                 return lower_unsupported(f->owner, "mixed host cleanup frontier");
             ordinary_cleanup = true;
         }
-        if (!lower_cleanup_call(f, block, frontier)) return false;
+        uint32_t body = (uint32_t)registration->immediate;
+        bool splits = landed && !directory && body < f->owner->source->function_count && lower_may_cancel(f->owner, body);
+        if (splits && retire) {
+            if (!lower_cleanup_retire_iterators(f, block, retire, frontier) ||
+                !lower_continue_cleanup(f, landed - 1, frontier)) return false;
+            block = f->blocks[landed - 1];
+            retire = 0;
+        }
+        if (!lower_cleanup_call(f, block, frontier, (LowerCleanupTransfer){0})) return false;
+        if (!retire && lower_iterator_cleanup_helper(f->owner, body)) retire = frontier;
+        if (splits) {
+            if (!lower_fail_cleanup(f, landed - 1, parent, outer)) return false;
+            block = f->blocks[landed - 1];
+        }
+        /* A close is masked. Only the poll after the final close can cancel. */
+        if (landed && masked && (!parent || !lower_directory_cleanup_call(f->owner,
+                (uint32_t)f->source->instructions[parent - 1].immediate))) {
+            XrLirInstruction poll = {.op=XR_LIR_HOST_DIRECTORY_CLEANUP_POLL, .type=XR_LIR_UNIT,
+                .source=lower_source(f->owner)};
+            if (!lower_build(f->owner, xr_lir_emit_effect(f->owner->module, block, &poll)) ||
+                !lower_fail_cleanup(f, landed - 1, parent, outer)) return false;
+            block = f->blocks[landed - 1];
+        }
         frontier = parent;
     }
-    return true;
+    return lower_cleanup_retire_iterators(f, block, retire, target);
+}
+static bool lower_cleanup_unwind(LowerFunction *f, XrLirBlock block, uint32_t frontier, uint32_t target,
+    bool *directory_closed, bool *pipe_closed, bool pipe_failure_pending) {
+    return lower_cleanup_unwind_from(f, block, frontier, target, directory_closed, pipe_closed, pipe_failure_pending, 0, 0);
 }
 
 static bool lower_cleanup_frame_type(const Lower *c, XrXirType type) {
     return type == XR_XIR_UNIT || lower_cleanup_scalar(type) || lower_cleanup_cell(c, type);
 }
 
-
-/* The first checked Array site has no earlier owning input to retire. A
- * forward-only body with one producer cannot bring a previous Array back
- * to the split. All non-scalar values belong to this result and its local
- * binding. The failure suffix can therefore run in the current activation. */
-static const XrXirInstruction *lower_empty_array_site(const Lower *c, const XrXirFunction *f) {
-    uint32_t function = (uint32_t)(f - c->source->functions);
-    if ((c->closure_types && c->closure_types[function]) ||
-        c->source->declarations->functions[function].cleanup_owner ||
-        !lower_empty_error(f->error_type) || !lower_cleanup_frame_type(c, f->result))
-        return NULL;
-    for (uint32_t p = 0; p < f->parameter_count; ++p)
-        if (!lower_cleanup_scalar(f->parameters[p])) return NULL;
-
-    const XrXirInstruction *site = NULL;
-    for (uint32_t b = 0; b < f->block_count; ++b) {
-        const XrXirBlock *block = &f->blocks[b];
-        if (block->panic || !block->count) return NULL;
-        const XrXirInstruction *term = &f->instructions[block->first + block->count - 1];
-        for (uint32_t e = 0; e < lower_edge_count(c, f, term); ++e)
-            if (term->targets[e] <= b) return NULL;
-        for (const XrXirInstruction *op = &f->instructions[block->first]; op < term; ++op) {
-            if (op->op != XR_XIR_ARRAY_NEW) continue;
-            if (site || op->args[1] || !block->frontier) return NULL;
-            site = op;
-        }
-    }
-    if (!site || !lower_array_element(c, site->type)) return NULL;
-    for (uint32_t i = 0; i < f->instruction_count; ++i) {
-        const XrXirInstruction *op = &f->instructions[i];
-        if (op == site || lower_cleanup_frame_type(c, op->type)) continue;
-        if (op->op == XR_XIR_CELL_NEW &&
-            xr_xir_cell_element(c->source->types, op->type) == site->type) continue;
-        if ((op->op == XR_XIR_CELL_READ || op->op == XR_XIR_CELL_PLACE) && op->type == site->type)
-            continue;
-        return NULL;
-    }
-    return site;
-}
-
-static const XrXirInstruction *lower_allocation_cleanup_print(const Lower *c, uint32_t role) {
-    if (role >= c->source->function_count || !c->source->declarations->functions[role].cleanup_owner)
-        return NULL;
-    const XrXirFunction *body = &c->source->functions[role];
-    if (body->block_count != 1 || body->blocks[0].frontier || body->blocks[0].panic ||
-        body->parameter_count > 1 || body->result != XR_XIR_UNIT || !lower_empty_error(body->error_type) ||
-        body->instruction_count < 2 || body->instruction_count > 3 || body->operand_count != 1)
-        return NULL;
-    const XrXirInstruction *first = body->instructions;
-    const XrXirInstruction *print = first + (body->instruction_count - 2);
-    if (print->op != XR_XIR_PRINT || print->args[0] || print->args[1] != 1 || print[1].op != XR_XIR_RETURN)
-        return NULL;
-    if (print == first)
-        return body->parameter_count == 1 && body->parameters[0] == XR_XIR_I64 &&
-            !body->operands[0] ? print : NULL;
-    if (first->type != XR_XIR_I64 || body->operands[0] != body->parameter_count) return NULL;
-    if (first->op == XR_XIR_CONST_INT) return body->parameter_count ? NULL : print;
-    return first->op == XR_XIR_CELL_READ && !first->args[0] && body->parameter_count == 1 &&
-        lower_cleanup_cell(c, body->parameters[0]) ? print : NULL;
-}
-
-static bool lower_allocation_cleanup_shape(const Lower *c, const XrXirFunction *f, uint32_t frontier) {
-    while (frontier) {
-        uint32_t parent, handler;
-        if (xr_xir_cleanup_frontier(f, frontier, &parent, &handler) != XR_XIR_OK || handler ||
-            !lower_allocation_cleanup_print(c, (uint32_t)f->instructions[frontier - 1].immediate)) return false;
-        frontier = parent;
-    }
-    return true;
-}
-
-static bool lower_allocation_cleanup_chain(LowerFunction *f, XrLirBlock block, uint32_t frontier) {
-    Lower *c = f->owner;
-    while (frontier) {
-        const XrXirInstruction *registration = &f->source->instructions[frontier - 1];
-        uint32_t role = (uint32_t)registration->immediate;
-        const XrXirInstruction *print = lower_allocation_cleanup_print(c, role);
-        if (!print) return false;
-        const XrXirFunction *body = &c->source->functions[role];
-        const XrXirInstruction *first = body->instructions;
-        uint32_t function = c->function, instruction = c->instruction;
-        c->function = role;
-        c->instruction = 0;
-        XrLirSource source = lower_source(c);
-        c->instruction = (uint32_t)(print - first);
-        XrLirSource print_source = lower_source(c);
-        c->function = function;
-        c->instruction = instruction;
-
-        XrLirValue value = {0};
-        if (body->parameter_count &&
-            !lower_value(f, f->source->operands[registration->args[0]], &value)) return false;
-        if (print != first) {
-            XrLirInstruction input = {.op=XR_LIR_CONST,.type=XR_LIR_I64,.source=source};
-            if (first->op == XR_XIR_CELL_READ) {
-                input.op = XR_LIR_CELL_READ;
-                input.operands = &value;
-                input.operand_count = 1;
-            } else input.bits = (uint64_t)first->immediate;
-            XrLirValue evaluated = {0};
-            if (!lower_build(c, xr_lir_emit_value(c->module, block, &input, &evaluated))) return false;
-            value = evaluated;
-        }
-        XrLirInstruction output = {.op=XR_LIR_PRINT,.type=XR_LIR_UNIT,
-            .operands=&value,.operand_count=1,.source=print_source};
-        if (!lower_build(c, xr_lir_emit_effect(c->module, block, &output))) return false;
-        uint32_t parent, handler;
-        if (xr_xir_cleanup_frontier(f->source, frontier, &parent, &handler) != XR_XIR_OK || handler)
-            return false;
-        frontier = parent;
-    }
-    return true;
-}
 
 static bool lower_directory_close_chain(LowerFunction *, XrLirBlock, uint32_t, XrLirValue *);
 
@@ -675,7 +471,9 @@ static bool lower_checked_empty_array(LowerFunction *f, uint32_t b, uint32_t res
     if (!lower_build(c, xr_lir_set_terminator(c->module, check, &construct))) return false;
     if (directory) {
         if (!lower_directory_close_chain(f, failure, frontier, &failed[1])) return false;
-    } else if (!lower_allocation_cleanup_chain(f, failure, frontier)) return false;
+    }
+    /* An allocation failure is fatal. No guest cleanup is allowed on
+     * this edge, even if a cleanup body could have been inlined. */
     if (!lower_build(c, xr_lir_set_terminator(c->module, failure, &fail))) return false;
     f->blocks[b] = normal;
     return true;
@@ -694,8 +492,8 @@ static bool lower_directory_read(const Lower *c, const XrXirFunction *f, const X
 
 static bool lower_directory_frontier(const Lower *c, const XrXirFunction *f, uint32_t frontier) {
     while (frontier) {
-        uint32_t parent, handler;
-        if (xr_xir_cleanup_frontier(f, frontier, &parent, &handler) != XR_XIR_OK || handler ||
+        uint32_t parent;
+        if (xr_xir_cleanup_frontier(f, frontier, &parent) != XR_XIR_OK ||
             !lower_directory_cleanup_call(c, (uint32_t)f->instructions[frontier - 1].immediate)) return false;
         frontier = parent;
     }
@@ -722,7 +520,7 @@ static const XrXirInstruction *lower_directory_operand(const Lower *c, const XrX
 
 static const XrXirInstruction *lower_directory_tail(const Lower *c, const XrXirFunction *f, uint32_t b) {
     const XrXirBlock *block = &f->blocks[b];
-    if (!block->frontier || block->panic || block->count < 2 ||
+    if (!block->frontier || block->count < 2 ||
         xr_xir_nullable_element(c->source->types, f->result) != XR_XIR_STRING) return NULL;
     uint32_t at = block->first + block->count - 1;
     if (f->instructions[at].op != XR_XIR_RETURN) return NULL;
@@ -732,6 +530,7 @@ static const XrXirInstruction *lower_directory_tail(const Lower *c, const XrXirF
 }
 
 static const XrXirInstruction *lower_directory_tail_frame(const Lower *c, const XrXirFunction *f) {
+    if (lower_may_cancel(c, (uint32_t)(f - c->source->functions))) return NULL;
     if (!lower_empty_error(f->error_type) ||
         xr_xir_nullable_element(c->source->types, f->result) != XR_XIR_STRING) return NULL;
     for (uint32_t p = 0; p < f->parameter_count; ++p)
@@ -740,7 +539,7 @@ static const XrXirInstruction *lower_directory_tail_frame(const Lower *c, const 
     for (uint32_t b = 0; b < f->block_count; ++b) {
         const XrXirBlock *block = &f->blocks[b];
         const XrXirInstruction *tail = lower_directory_tail(c, f, b);
-        if (block->panic || !block->count ||
+        if (!block->count ||
             (f->instructions[block->first + block->count - 1].op == XR_XIR_RETURN && !tail)) return NULL;
         for (uint32_t i = block->first; i < block->first + block->count; ++i)
             if ((!tail || &f->instructions[i] < tail) && !lower_cleanup_frame_type(c, f->instructions[i].type))
@@ -907,13 +706,14 @@ static bool lower_directory_array_return_guard(LowerFunction *f, uint32_t b, con
  * supply a length on its present path before that iteration retires it. */
 static LowerDirectoryLoop lower_directory_loop(Lower *c, const XrXirFunction *f) {
     LowerDirectoryLoop site = {0}, absent = {0};
+    if (lower_may_cancel(c, (uint32_t)(f - c->source->functions))) return absent;
     bool returns_array = lower_directory_array_result(c, f);
     if ((!returns_array && f->result != XR_XIR_I64) || !lower_empty_error(f->error_type)) return absent;
     for (uint32_t p = 0; p < f->parameter_count; ++p)
         if (!lower_cleanup_scalar(f->parameters[p]) && !lower_directory_open_formal(c, f, p)) return absent;
     for (uint32_t b = 0; b < f->block_count; ++b) {
         const XrXirBlock *block = &f->blocks[b];
-        if (block->panic || !block->count) return absent;
+        if (!block->count) return absent;
         if (!block->frontier || block->count < 3) continue;
         uint32_t tag = block->first + block->count - 2;
         const XrXirInstruction *call = lower_directory_tag_call(c, f, block, tag);
@@ -1039,8 +839,8 @@ static bool lower_directory_close_chain(LowerFunction *f, XrLirBlock block, uint
             .bits=lower_cleanup_target(f, registration).id,.operands=input,
             .operand_count=status->id ? 2u : 1u,.source=source};
         if (!lower_build(c, xr_lir_emit_value(c->module, block, &step, status))) return false;
-        uint32_t parent, handler;
-        if (xr_xir_cleanup_frontier(f->source, frontier, &parent, &handler) != XR_XIR_OK || handler) return false;
+        uint32_t parent;
+        if (xr_xir_cleanup_frontier(f->source, frontier, &parent) != XR_XIR_OK) return false;
         frontier = parent;
     }
     return true;
@@ -1095,6 +895,28 @@ static bool lower_cleanup_scalar_frame(const Lower *c, const XrXirFunction *f) {
     return true;
 }
 
+/* Marks the cleanup code a business error's propagation runs. A panic
+ * there replaces the error, and the report of the panic names it. An error
+ * whose local representation has no error metadata, as some a handler in
+ * the same function receives, leaves its cleanup code unmarked. */
+static bool lower_replaced_error(LowerFunction *f, XrLirBlock block, uint32_t error, bool *entered) {
+    Lower *c = f->owner;
+    XrLirValue value = {0};
+    XrLirLiteral metadata = {0};
+    XrLirInstruction mark = {.op = XR_LIR_REPLACED_ERROR_LEAVE, .type = XR_LIR_UNIT, .source = lower_source(c)};
+    if (error) {
+        XrLirRecordIdentity identity = {0};
+        if (!lower_value(f, error, &value)) return false;
+        XrLirType type = c->module->functions[f->function.id - 1].values[value.id - 1].type;
+        if (!xr_lir_error_sum_identity(c->module, type, &identity)) return true;
+        if (!lower_build(c, xr_lir_error_literal(c->module, type, &metadata))) return false;
+        mark = (XrLirInstruction){.op = XR_LIR_REPLACED_ERROR_ENTER, .type = XR_LIR_UNIT,
+            .operands = &value, .operand_count = 1, .bits = metadata.id, .source = mark.source};
+    } else if (!*entered) return true;
+    *entered = error != 0;
+    return lower_build(c, xr_lir_emit_effect(c->module, block, &mark));
+}
+
 static bool lower_cleanup_exit(LowerFunction *f, uint32_t block, const XrXirInstruction *term,
     bool *directory_closed, bool *pipe_closed) {
     uint32_t frontier = f->source->blocks[block].frontier;
@@ -1103,50 +925,25 @@ static bool lower_cleanup_exit(LowerFunction *f, uint32_t block, const XrXirInst
     if (term->op == XR_XIR_CLEANUP_LEAVE || term->op == XR_XIR_CLEANUP_ERROR)
         target = (uint32_t)term->immediate;
     else if (term->op != XR_XIR_RETURN && term->op != XR_XIR_THROW && term->op != XR_XIR_PANIC_ERROR) return true;
+    if (term->op == XR_XIR_PANIC_ERROR) return true;
     bool normal = (term->op == XR_XIR_RETURN || term->op == XR_XIR_CLEANUP_LEAVE) && !target;
-    if (!lower_cleanup_unwind(f, f->blocks[block], frontier, target, normal ? directory_closed : NULL,
-            normal ? pipe_closed : NULL, false))
+    /* There a panic in the cleanup code replaces the error it propagates,
+     * and the report of the panic names that error. */
+    bool replaced = frontier != target &&
+        (term->op == XR_XIR_THROW || term->op == XR_XIR_CLEANUP_ERROR);
+    bool entered = false;
+    if (replaced && !lower_replaced_error(f, f->blocks[block], term->args[0], &entered)) return false;
+    bool escalates = lower_can_cancel(f);
+    uint32_t outer = term->op == XR_XIR_THROW || term->op == XR_XIR_CLEANUP_ERROR;
+    if (!lower_cleanup_unwind_from(f, f->blocks[block], frontier, target, normal ? directory_closed : NULL,
+            normal ? pipe_closed : NULL, false, escalates ? block + 1 : 0, outer))
         return false;
+    if (replaced && !lower_replaced_error(f, f->blocks[block], 0, &entered)) return false;
     if (!*directory_closed || f->directory_scalar_frame) return true;
     f->directory_scalar_frame = lower_cleanup_scalar_frame(f->owner, f->source);
     return f->directory_scalar_frame || lower_unsupported(f->owner, "directory cleanup requires a scalar frame");
 }
 
-static bool lower_cleanup_arithmetic(const XrXirInstruction *op) {
-    return (op->op == XR_XIR_DIV_INT || op->op == XR_XIR_REM_INT) && op->type == XR_XIR_I64;
-}
-
-static bool lower_cleanup_arithmetic_edge(LowerFunction *f, uint32_t b, const XrXirInstruction *op) {
-    Lower *c = f->owner;
-    const uint32_t frontier = f->source->blocks[b].frontier;
-    const uint32_t role = lower_cleanup_role(f, frontier);
-    XrLirSource source = lower_source(c);
-    XrLirBlock check = f->blocks[b], nonzero = {0}, zero = {0};
-    XrLirValue arguments[2] = {{0}}, condition = {0};
-    if (!f->exits) {
-        f->exits = lower_alloc(c, f->source->block_count, sizeof(*f->exits));
-        if (!f->exits) return false;
-    }
-    XrLirInstruction constant = {.op = XR_LIR_CONST, .type = XR_LIR_I64, .source = source};
-    XrLirInstruction compare = {.op = XR_LIR_ICMP, .type = XR_LIR_I1, .predicate = XR_LIR_NE,
-        .operands = arguments, .operand_count = 2, .source = source};
-    if (!lower_value(f, op->args[1], &arguments[0]) ||
-        !lower_build(c, xr_lir_emit_value(c->module, check, &constant, &arguments[1])) ||
-        !lower_build(c, xr_lir_emit_value(c->module, check, &compare, &condition)) ||
-        !lower_build(c, xr_lir_add_block(c->module, f->function, NULL, 0, &nonzero)) ||
-        !lower_build(c, xr_lir_add_block(c->module, f->function, NULL, 0, &zero)) ||
-        !lower_build(c, xr_lir_internal_cleanup_block(c->module, check, role, 0, NULL, 0)) ||
-        !lower_build(c, xr_lir_internal_cleanup_block(c->module, zero, role, 0, NULL, 0))) return false;
-    XrLirInstruction branch = {.op = XR_LIR_CONDBR, .type = XR_LIR_UNIT, .operands = &condition,
-        .operand_count = 1, .edge_count = 2, .edges = {{.target = nonzero}, {.target = zero}}, .source = source};
-    XrLirInstruction panic = {.op = XR_LIR_ARITHMETIC_PANIC, .type = XR_LIR_UNIT,
-        .bits = op->op == XR_XIR_DIV_INT ? 420 : 421, .source = source};
-    if (!lower_build(c, xr_lir_set_terminator(c->module, check, &branch)) ||
-        !lower_cleanup_unwind(f, zero, frontier, 0, NULL, NULL, false) ||
-        !lower_build(c, xr_lir_set_terminator(c->module, zero, &panic))) return false;
-    f->blocks[b] = nonzero;
-    return true;
-}
 /* Guard successors share the live block owners. The failure edge retires
  * them after the defers and the normal edge resumes with the same owners. */
 typedef struct LowerGuardOwners {
@@ -1161,14 +958,14 @@ typedef struct LowerGuardOwners {
 } LowerGuardOwners;
 
 static uint32_t lower_scope_pipe_chain(const Lower *c, const XrXirFunction *f, uint32_t frontier) {
-    uint32_t pipe, handler;
+    uint32_t pipe;
     if (!frontier || frontier >= f->instruction_count || f->instructions[frontier].op != XR_XIR_SCOPE_BEGIN ||
-        xr_xir_cleanup_frontier(f, frontier, &pipe, &handler) != XR_XIR_OK || handler) return 0;
+        xr_xir_cleanup_frontier(f, frontier, &pipe) != XR_XIR_OK) return 0;
     uint32_t first = pipe;
     for (uint32_t count = 0; count < 2; ++count) {
         uint32_t parent;
         if (!pipe || pipe > f->instruction_count || f->instructions[pipe - 1].op != XR_XIR_CLEANUP_REGISTER ||
-            xr_xir_cleanup_frontier(f, pipe, &parent, &handler) != XR_XIR_OK || handler ||
+            xr_xir_cleanup_frontier(f, pipe, &parent) != XR_XIR_OK ||
             !lower_pipe_cleanup_call(c, (uint32_t)f->instructions[pipe - 1].immediate)) return 0;
         pipe = parent;
     }
@@ -1232,6 +1029,37 @@ static void lower_guard_forward(const LowerGuardOwners *owners, XrLirValue *valu
 
 static bool lower_guard_release_tasks(LowerFunction *, uint32_t, XrLirBlock, XrLirSource, uint32_t);
 
+/* A group that has drained or failed to open no longer has its own
+ * cleanup to run. Carry the live owners to the outer landing, skipping
+ * the checked result's failure word when the observer supplied one. */
+static bool lower_scope_landing(LowerFunction *f, uint32_t b, XrLirBlock cleanup, uint32_t offset,
+    const LowerGuardOwners *owners, XrLirInstruction raise) {
+    Lower *c = f->owner;
+    uint32_t frontier = f->source->blocks[b].frontier, outer = frontier;
+    if (frontier < f->source->instruction_count && f->source->instructions[frontier].op == XR_XIR_SCOPE_BEGIN) {
+        if (xr_xir_cleanup_frontier(f->source, frontier, &outer) != XR_XIR_OK)
+            return lower_unsupported(c, "task scope without its cleanup frontier");
+    }
+    XrLirBlock landing = {0};
+    XrLirType *types = lower_alloc(c, (size_t)owners->count + 1, sizeof(*types));
+    XrLirValue *carried = lower_alloc(c, (size_t)owners->count + 1, sizeof(*carried));
+    bool good = types && carried;
+    if (good) types[0] = XR_LIR_U8;
+    for (uint32_t a = 0; good && a < owners->count; ++a) {
+        types[a + 1] = owners->types[a];
+        good = lower_build(c, xr_lir_block_parameter(c->module, cleanup, a + offset, &carried[a]));
+    }
+    good = good && lower_build(c, xr_lir_add_block(c->module, f->function, types, owners->count + 1, &landing)) &&
+        lower_fail_shapes(f, landing, owners->values, owners->count, 1) &&
+        lower_fail_landing_from(f, b, landing, types, owners->values, owners->count, outer, LOWER_FAIL_NO_OUTER, false);
+    raise.edge_count = 1;
+    raise.edges[0] = (XrLirEdge){landing, carried, owners->count};
+    good = good && lower_build(c, xr_lir_set_terminator(c->module, cleanup, &raise));
+    xr_free(carried);
+    xr_free(types);
+    return good;
+}
+
 static bool lower_checked_managed(LowerFunction *f, uint32_t block, uint32_t result,
     XrLirInstruction check, LowerGuardOwners *owners) {
     Lower *c = f->owner;
@@ -1278,17 +1106,22 @@ static bool lower_checked_managed(LowerFunction *f, uint32_t block, uint32_t res
     check.edges[1] = (XrLirEdge){failure, owners->values, owners->count};
     bool scope_capture = check.op == XR_LIR_SCOPE_AWAIT_RESULT;
     bool scope_process = check.op == XR_LIR_CHECKED_PROCESS_WAIT && owners->scope_process.id;
-    uint32_t scope_pipe = (scope_capture || scope_process) ? lower_scope_pipe_chain(c,f->source,frontier) : 0;
-    if (scope_process && !scope_pipe) return lower_unsupported(c,"scoped Process wait without Pipe cleanup");
+    bool scoped = scope_capture || scope_process;
+    uint32_t pipe_chain = scoped ? lower_scope_pipe_chain(c,f->source,frontier) : 0;
+    if (scope_process && !pipe_chain) return lower_unsupported(c,"scoped Process wait without Pipe cleanup");
+    /* Recovered Pipe callbacks own their own status edges. After the
+     * group drains, its failure runs them on the outer landing. */
+    bool landed = scoped && lower_can_cancel(f);
+    uint32_t scope_pipe = landed ? 0 : pipe_chain;
     const XrLirValue *group = scope_process ? &owners->scope_process : check.operands;
     if (!lower_build(c, xr_lir_set_terminator(c->module, entry, &check))) return false;
-    if (scope_capture || scope_process) {
+    if (scoped) {
         XrLirInstruction drain = {.op=scope_process ? XR_LIR_SCOPE_DRAIN_PENDING : XR_LIR_SCOPE_DRAIN_SUBMIT,
             .type=XR_LIR_UNIT,.source=source,.operands=group,.operand_count=1};
         if (!lower_build(c,xr_lir_emit_effect(c->module,failure,&drain))) return false;
         if (scope_pipe && !lower_scope_capture_pending(f,failure,group,false,source)) return false;
     }
-    if (!lower_cleanup_unwind(f, failure, scope_pipe ? scope_pipe : frontier, 0, NULL, NULL,
+    if (!landed && !lower_cleanup_unwind(f, failure, scope_pipe ? scope_pipe : frontier, 0, NULL, NULL,
             scope_pipe || xr_lir_pending_cleanup_failure(check.op)))
         return false;
     for (uint32_t a = 0; a < owners->count; ++a) {
@@ -1296,6 +1129,7 @@ static bool lower_checked_managed(LowerFunction *f, uint32_t block, uint32_t res
         if (!lower_build(c, xr_lir_block_parameter(c->module, normal, a + produced, &continued)) ||
             !lower_build(c, xr_lir_block_parameter(c->module, failure, a + 1, &retired))) return false;
         owners->forward[owners->values[a].id - 1] = continued.id;
+        if (landed) continue;
         XrLirInstruction drop = {.op=lower_drop_operation(owners->types[a]),.type=XR_LIR_UNIT,
             .operands=&retired,.operand_count=1,.source=source};
         if (!lower_build(c, xr_lir_emit_effect(c->module, failure, &drop))) return false;
@@ -1309,53 +1143,47 @@ static bool lower_checked_managed(LowerFunction *f, uint32_t block, uint32_t res
         if (binding.id && !lower_build(c, xr_lir_emit_effect(c->module, failure, &release))) return false;
     }
     XrLirInstruction rethrow = {.op=scope_pipe ? XR_LIR_SCOPE_PROPAGATE_PENDING :
-        scope_capture ? XR_LIR_SCOPE_RAISE_DRAINED : XR_LIR_MANAGED_FAILURE,.type=XR_LIR_UNIT,
-        .bits=scope_capture || scope_pipe ? 0 : xr_lir_managed_failure_mode(check.op),
-        .operands=scope_pipe ? NULL : scope_capture ? group : &fault,
+        scoped ? XR_LIR_SCOPE_RAISE_DRAINED : XR_LIR_MANAGED_FAILURE,.type=XR_LIR_UNIT,
+        .bits=scoped ? 0 : xr_lir_managed_failure_mode(check.op),
+        .operands=scope_pipe ? NULL : scoped ? group : &fault,
         .operand_count=scope_pipe ? 0u : 1u,.source=source};
-    if (!lower_build(c, xr_lir_set_terminator(c->module, failure, &rethrow))) return false;
+    if (!(landed ? lower_scope_landing(f, block, failure, 1, owners, rethrow) :
+            lower_build(c, xr_lir_set_terminator(c->module, failure, &rethrow)))) return false;
     lower_guard_forward(owners, f->values, f->source->parameter_count + f->source->instruction_count);
     lower_guard_forward(owners, f->current, f->cell_count);
     f->blocks[block] = normal;
     return true;
 }
 
-static bool lower_checked_channel(LowerFunction *f, uint32_t block, uint32_t result,
-    const XrXirInstruction *op, LowerGuardOwners *owners) {
-    XrLirValue input;
-    if (!lower_value(f, op->args[0], &input)) return false;
-    bool field = op->op == XR_XIR_TUPLE_FIELD;
-    XrLirInstruction check = {.op=field ? XR_LIR_CHECKED_CHANNEL_FIELD : XR_LIR_CHECKED_CHANNEL_NEW,
-        .type=lower_type(f->owner, op->type),.bits=field ? (uint64_t)op->immediate : 0,
-        .operands=&input,.operand_count=1,.source=lower_source(f->owner)};
-    return lower_checked_managed(f, block, result, check, owners);
-}
-
 static bool lower_persistent_task(const LowerFunction *, uint32_t);
 
-/* The predecessor proof identifies the incoming prefix. Only constructors
- * preceding the guard in its own block can extend that prefix. */
-static bool lower_guard_release_tasks(LowerFunction *f, uint32_t b, XrLirBlock cleanup,
+/* The predecessor proof identifies the incoming Task owner prefix.
+ * Only constructors before LIMIT in B extend it. RETAINED is transferred. */
+static bool lower_task_releases(LowerFunction *f, uint32_t b, uint32_t limit, XrLirBlock into, XrLirOp op,
     XrLirSource source, uint32_t retained) {
     if (!f->local_tasks) return true;
     uint32_t incoming = f->task_predecessors[b].incoming, rank = f->next[b];
     for (uint32_t n = 0; n <= rank; ++n) {
         if (!incoming) n = rank;
         const XrXirBlock *block = &f->source->blocks[f->order[n]];
-        uint32_t limit = n == rank ? f->owner->instruction : block->first + block->count;
-        for (uint32_t i = block->first; i < limit; ++i) {
+        uint32_t end = n == rank ? limit : block->first + block->count;
+        for (uint32_t i = block->first; i < end; ++i) {
             if (!lower_persistent_task(f, i)) continue;
             XrLirValue task = f->values[f->source->parameter_count + i];
             if (task.id != retained) {
-                XrLirInstruction release = {.op=XR_LIR_TASK_UNWIND_RELEASE,.type=XR_LIR_UNIT,
-                    .source=source,.operands=&task,.operand_count=1};
-                if (!lower_build(f->owner, xr_lir_emit_effect(f->owner->module, cleanup, &release))) return false;
+                XrLirInstruction release = {.op=op,.type=XR_LIR_UNIT,.source=source,.operands=&task,.operand_count=1};
+                if (!lower_build(f->owner, xr_lir_emit_effect(f->owner->module, into, &release)))
+                    return false;
             }
             if (n != rank && !--incoming) break;
         }
     }
-    XR_DCHECK(!incoming, "guard consumes its proven incoming task prefix");
+    XR_DCHECK(!incoming, "release consumes its proven incoming task prefix");
     return true;
+}
+static bool lower_guard_release_tasks(LowerFunction *f, uint32_t b, XrLirBlock cleanup,
+    XrLirSource source, uint32_t retained) {
+    return lower_task_releases(f, b, f->owner->instruction, cleanup, XR_LIR_TASK_UNWIND_RELEASE, source, retained);
 }
 
 static bool lower_guard_split(LowerFunction *f, uint32_t b, XrLirInstruction *probe,
@@ -1370,7 +1198,8 @@ static bool lower_guard_split(LowerFunction *f, uint32_t b, XrLirInstruction *pr
     bool scope_sleep = failure_op == XR_LIR_SLEEP_RAISE && frontier < f->source->instruction_count &&
         f->source->instructions[frontier].op == XR_XIR_SCOPE_BEGIN;
     bool scope_open = probe->op == XR_LIR_SCOPE_OPEN_FAILED;
-    uint32_t scope_pipe = scope_sleep || scope_join ? lower_scope_pipe_chain(c,f->source,frontier) : 0;
+    uint32_t scope_pipe = !lower_can_cancel(f) && (scope_sleep || scope_join) ?
+        lower_scope_pipe_chain(c,f->source,frontier) : 0;
     XrLirValue group = {0};
     if (scope_sleep && !lower_value(f, f->source->parameter_count + frontier, &group)) return false;
     if (!f->exits) {
@@ -1400,22 +1229,32 @@ static bool lower_guard_split(LowerFunction *f, uint32_t b, XrLirInstruction *pr
         if (!lower_build(c, xr_lir_emit_effect(c->module, cleanup, &drain))) return false;
         failure_op = XR_LIR_SCOPE_RAISE_DRAINED;
     }
+    /* In a function a panic handler can be active in, a timed scope's
+     * failure exit lands as a failure point outside the group does: the
+     * landing runs the cleanup code and retires the owners. A pending
+     * capture propagates through its own terminator instead. */
+    bool landed = !scope_pipe && (failure_op == XR_LIR_SCOPE_RAISE_DRAINED || failure_op == XR_LIR_SCOPE_RAISE_OPEN) &&
+        lower_can_cancel(f);
     if (scope_pipe &&
         !lower_scope_capture_pending(f,cleanup,scope_open ? open_failure : scope_sleep ? &group : probe->operands,
             scope_open,probe->source)) return false;
-    if (!lower_cleanup_unwind(f,cleanup,scope_pipe ? scope_pipe : frontier,0,NULL,NULL,scope_pipe != 0))
+    if (!landed && !lower_cleanup_unwind(f,cleanup,scope_pipe ? scope_pipe : frontier,0,NULL,NULL,scope_pipe != 0)) {
         return false;
+    }
     for (uint32_t a = 0; a < owners->count; ++a) {
         XrLirValue failed, continued;
         if (!lower_build(c, xr_lir_block_parameter(c->module, normal, a, &continued)) ||
-            !lower_build(c, xr_lir_block_parameter(c->module, cleanup, a, &failed))) return false;
+            (!landed && !lower_build(c, xr_lir_block_parameter(c->module, cleanup, a, &failed)))) return false;
         owners->forward[owners->values[a].id - 1] = continued.id;
+        if (landed) continue;
         XrLirInstruction drop = {.op=lower_drop_operation(owners->types[a]),.type=XR_LIR_UNIT,
             .operands=&failed,.operand_count=1,.source=probe->source};
         if (!lower_build(c, xr_lir_emit_effect(c->module,cleanup,&drop))) return false;
     }
     bool awaiting = failure_op == XR_LIR_TASK_AWAIT_RAISE;
-    if (!lower_guard_release_tasks(f,b,cleanup,probe->source,awaiting ? probe->operands[0].id : 0)) return false;
+    if (!landed && !lower_guard_release_tasks(f,b,cleanup,probe->source,awaiting ? probe->operands[0].id : 0)) {
+        return false;
+    }
     XrLirInstruction raise = {.op=scope_pipe ? XR_LIR_SCOPE_PROPAGATE_PENDING : failure_op,
         .type=XR_LIR_UNIT,.source=probe->source,
         .operands=awaiting ? probe->operands : NULL,.operand_count=awaiting};
@@ -1430,8 +1269,9 @@ static bool lower_guard_split(LowerFunction *f, uint32_t b, XrLirInstruction *pr
         raise.operands = open_failure;
         raise.operand_count = 2;
     }
-    if ((scope_sleep || scope_join) && !lower_lexical_unwind(f, cleanup)) return false;
-    if (!lower_build(c, xr_lir_set_terminator(c->module, cleanup, &raise))) return false;
+    if (!landed && (scope_sleep || scope_join) && !lower_lexical_unwind(f, cleanup)) return false;
+    if (!(landed ? lower_scope_landing(f, b, cleanup, 0, owners, raise) :
+            lower_build(c, xr_lir_set_terminator(c->module, cleanup, &raise)))) return false;
     if (forward && owners->count) {
         lower_guard_forward(owners, f->values, f->source->parameter_count + f->source->instruction_count);
         lower_guard_forward(owners, f->current, f->cell_count);

@@ -15,7 +15,7 @@
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
-
+#include "../vm/vm_death.h"
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "pipe wait %d: %s\n", __LINE__, #c); exit(1); } } while (0)
 
 typedef struct PipeWaitProbe {
@@ -109,7 +109,11 @@ static void exercise(void *context) {
     PipeWaitProbe *probe = context;
     XrtScheduler *scheduler = xrt_execution_tasks();
     start_read(probe, scheduler);
-    if (probe->fail) xrt_arithmetic_panic(420, 1);
+    if (probe->fail) {
+        if (vm_death_name) xrt_fatal_typed(xrt_exec_current(), 420, 1);
+        CHECK(xrt_fail_cancel(xrt_exec_current(), 1) == XRT_STATUS_CANCEL);
+        return;
+    }
 
     bool closed = false;
     CHECK(xr_os_io_pipe_close_end(&probe->pipe, XR_OS_PIPE_READ, &closed) == XR_OS_IO_OK && !closed);
@@ -157,9 +161,8 @@ static XrtTaskStep cancelled_read(void *context, XrtTaskResult wake) {
     retire(probe);
     xrt_sched_external_release(&probe->wait);
     if (probe->cancellation.kind == XRT_TASK_CANCELLED) return (XrtTaskStep){.result=probe->cancellation};
-    xrt_native_task_checkpoint(1);
-    CHECK(false);
-    return (XrtTaskStep){0};
+    CHECK(xrt_native_task_checkpoint_status(1) == XRT_STATUS_CANCEL);
+    return (XrtTaskStep){.failed=true};
 }
 
 static XrtTaskStep worker(void *context, uint32_t id, const int64_t *args, uint32_t count) {
@@ -202,18 +205,22 @@ static void withdraw(void *context) {
     CHECK(!xrt_sched_has_runnable(scheduler));
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    bool child = vm_death_child(argc, argv);
     XrtLocationOwner *locations = NULL;
     XrtSourceLocation source = {.path="pipe.xr", .path_length=7, .line=1, .column=1};
     CHECK(xrt_locations_create(&source, 1, &locations) == XRT_LOCATION_OK);
     PipeWaitProbe success = {0}, eof = {.end_of_file=true}, failed = {.fail=true}, unopened = {0}, stopped = {0};
     XrtExecutionFailure failure = {0};
+    VM_FATAL(xrt_run_embedded(locations, &failure, exercise, &failed), VM_DIV_ZERO);
+    if (child) return 2;
     CHECK(xrt_run_embedded(locations, &failure, exercise, &success) == XRT_EXECUTION_COMPLETED);
     CHECK(success.retired == 1 && atomic_load(&success.notifications) == 1);
     CHECK(xrt_run_embedded(locations, &failure, exercise, &eof) == XRT_EXECUTION_COMPLETED);
     CHECK(eof.retired == 1 && atomic_load(&eof.notifications) == 1);
     CHECK(xrt_run_embedded(locations, &failure, exercise, &failed) == XRT_EXECUTION_FAILURE);
-    CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 420);
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED &&
+        failure.detail.value.source_id == 1);
     CHECK(failed.retired == 1 && atomic_load(&failed.notifications) == 1 && !failed.wait.scheduler);
     xrt_execution_failure_drop(&failure);
     CHECK(xrt_run_embedded(locations, &failure, withdraw, &unopened) == XRT_EXECUTION_COMPLETED);

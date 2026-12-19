@@ -844,8 +844,8 @@
         "path": "spec/source/sections/005-4-statements.md",
         "fence_id": "stmt-try"
       },
-      "body_sha256": "fdd8b7e79f960fd7fa589405c2253ffd3faad08f8e17392a83559ff88b5de031",
-      "responsibility": "Preserve explicit parse frontend observation; G13 mode remains independent",
+      "body_sha256": "1a7f42be8d6d04c994c3f1e924ce4b59211c0c7eca2f5b5c2290b78e517430e3",
+      "responsibility": "Preserve the parse gate for stmt-try under fatal panic semantics. Original receipt IDs and hashes record the superseded example.",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
         "exit": 0
@@ -2109,11 +2109,10 @@
       "required_for_task342": true,
       "source": {
         "path": "spec/source/sections/009-8-error-handling.md",
-        "matching_bodies": 1,
-        "occurrence": 0
+        "fence_id": "fatal-index"
       },
-      "body_sha256": "a0366394122c2032ea17ca83287a29eec363b229c6f35402c49b4777eb00a4f3",
-      "responsibility": "Preserve explicit parse frontend observation; G13 mode remains independent",
+      "body_sha256": "a188e733bd97d3431398a5d888d1314e1b0f3e9dfe2ed32190e1c4fd128c52e2",
+      "responsibility": "Preserve the parse gate for fatal-index under fatal panic semantics. Original receipt IDs and hashes record the superseded example.",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
         "exit": 0
@@ -2144,11 +2143,10 @@
       "required_for_task342": true,
       "source": {
         "path": "spec/source/sections/009-8-error-handling.md",
-        "matching_bodies": 1,
-        "occurrence": 0
+        "fence_id": "fatal-business"
       },
-      "body_sha256": "6eb67e8e779e2b91c9bb7274d67a7c8175c1b9fd52f0d75c83db75d716c3d014",
-      "responsibility": "Preserve explicit check frontend observation; G13 mode remains independent",
+      "body_sha256": "7283563a1c27803b6259e93662a7017292dac0fce96d3d34ad1705b9b2fa9a9d",
+      "responsibility": "Preserve the check gate for fatal-business under fatal panic semantics. Original receipt IDs and hashes record the superseded example.",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
         "exit": 0
@@ -2179,11 +2177,10 @@
       "required_for_task342": true,
       "source": {
         "path": "spec/source/sections/009-8-error-handling.md",
-        "matching_bodies": 1,
-        "occurrence": 0
+        "fence_id": "fatal-task"
       },
-      "body_sha256": "4eb1822988771a29e8c6c46956bad6219a5dfcb6ce6d1cc13097798d146aebd5",
-      "responsibility": "Preserve explicit parse frontend observation; G13 mode remains independent",
+      "body_sha256": "398c80eebe54597117e72f3310a7dddead5b63d0398512744262978ce7be610a",
+      "responsibility": "Preserve the parse gate for fatal-task under fatal panic semantics. Original receipt IDs and hashes record the superseded example.",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
         "exit": 0
@@ -2214,11 +2211,10 @@
       "required_for_task342": true,
       "source": {
         "path": "spec/source/sections/009-8-error-handling.md",
-        "matching_bodies": 1,
-        "occurrence": 0
+        "fence_id": "fatal-defer"
       },
-      "body_sha256": "503426d1f6480b457b8f7791cdfaf33bb5a20d1370dcb8a92908943e6095b904",
-      "responsibility": "Preserve explicit check frontend observation; G13 mode remains independent",
+      "body_sha256": "eb383686b08a7e067ce46911e94b1dc3a9f495a40450f9169ff87934e2e3b098",
+      "responsibility": "Preserve the check gate for fatal-defer under fatal panic semantics. Original receipt IDs and hashes record the superseded example.",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
         "exit": 0
@@ -2481,11 +2477,10 @@
       "required_for_task342": true,
       "source": {
         "path": "spec/source/sections/009-8-error-handling.md",
-        "matching_bodies": 1,
-        "occurrence": 0
+        "fence_id": "checked-divisor"
       },
-      "body_sha256": "35514e1e1f2ec82862a81ead668339c9ded156783ef612c88d4bb9ce02ef834a",
-      "responsibility": "Preserve explicit check frontend observation; G13 mode remains independent",
+      "body_sha256": "e93f320da929f255942b225534a28ae7b7e85f4b6e751c3a022039b9f92eb426",
+      "responsibility": "Preserve the check gate for checked-divisor under fatal panic semantics. Original receipt IDs and hashes record the superseded example.",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
         "exit": 0
@@ -2586,11 +2581,10 @@
       "required_for_task342": true,
       "source": {
         "path": "spec/source/sections/009-8-error-handling.md",
-        "matching_bodies": 1,
-        "occurrence": 0
+        "fence_id": "checked-index"
       },
-      "body_sha256": "c8addb184f51793eaa29dce4eb393034a92653febd46af1d1cef67ad68390cd1",
-      "responsibility": "Preserve explicit check frontend observation; G13 mode remains independent",
+      "body_sha256": "d2de3b3021bc6d69ef7675accacce0d877c0eb7a756ad689df9339ff98933075",
+      "responsibility": "Preserve the check gate for checked-index under fatal panic semantics. Original receipt IDs and hashes record the superseded example.",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
         "exit": 0
@@ -3697,8 +3691,8 @@
         "path": "spec/source/sections/005-4-statements.md",
         "fence_id": "stmt-try"
       },
-      "body_sha256": "575006405aa345c2acec13bff1e758ee5f52b9ccc2547ac10fafb690889d7ef1",
-      "responsibility": "Preserve explicit parse frontend observation; G13 mode remains independent",
+      "body_sha256": "a363e7f35a7e1aa0ec2f96ef1570cd8763f86217c46c4152b5654563f1afaa8f",
+      "responsibility": "Preserve the parse gate for stmt-try under fatal panic semantics. Original receipt IDs and hashes record the superseded example.",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
         "exit": 0
@@ -4969,11 +4963,10 @@
       "required_for_task342": true,
       "source": {
         "path": "spec/source/sections/009-8-error-handling.md",
-        "matching_bodies": 1,
-        "occurrence": 0
+        "fence_id": "fatal-index"
       },
-      "body_sha256": "19d9a20fbcf468768ac197f6038413036507d7cdbaa11268d4ac7ad0bff601ae",
-      "responsibility": "Preserve explicit parse frontend observation; G13 mode remains independent",
+      "body_sha256": "a188e733bd97d3431398a5d888d1314e1b0f3e9dfe2ed32190e1c4fd128c52e2",
+      "responsibility": "Preserve the parse gate for fatal-index under fatal panic semantics. Original receipt IDs and hashes record the superseded example.",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
         "exit": 0
@@ -5004,11 +4997,10 @@
       "required_for_task342": true,
       "source": {
         "path": "spec/source/sections/009-8-error-handling.md",
-        "matching_bodies": 1,
-        "occurrence": 0
+        "fence_id": "fatal-business"
       },
-      "body_sha256": "3004fc844e6127a162fd6692b4c55de70d72046f2ef14ed44d2cda0f941d3ece",
-      "responsibility": "Preserve explicit check frontend observation; G13 mode remains independent",
+      "body_sha256": "7283563a1c27803b6259e93662a7017292dac0fce96d3d34ad1705b9b2fa9a9d",
+      "responsibility": "Preserve the check gate for fatal-business under fatal panic semantics. Original receipt IDs and hashes record the superseded example.",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
         "exit": 0
@@ -5039,11 +5031,10 @@
       "required_for_task342": true,
       "source": {
         "path": "spec/source/sections/009-8-error-handling.md",
-        "matching_bodies": 1,
-        "occurrence": 0
+        "fence_id": "fatal-task"
       },
-      "body_sha256": "980f3eb29d8913370ea748d1f86c2f5e1e7780a00a4e50bc480ffa70e966c271",
-      "responsibility": "Preserve explicit parse frontend observation; G13 mode remains independent",
+      "body_sha256": "398c80eebe54597117e72f3310a7dddead5b63d0398512744262978ce7be610a",
+      "responsibility": "Preserve the parse gate for fatal-task under fatal panic semantics. Original receipt IDs and hashes record the superseded example.",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
         "exit": 0
@@ -5074,11 +5065,10 @@
       "required_for_task342": true,
       "source": {
         "path": "spec/source/sections/009-8-error-handling.md",
-        "matching_bodies": 1,
-        "occurrence": 0
+        "fence_id": "fatal-defer"
       },
-      "body_sha256": "40a9f4f4a6bebfbfbc6e111389bd3456cb4ac9839eb571c759918648d331f977",
-      "responsibility": "Preserve explicit check frontend observation; G13 mode remains independent",
+      "body_sha256": "eb383686b08a7e067ce46911e94b1dc3a9f495a40450f9169ff87934e2e3b098",
+      "responsibility": "Preserve the check gate for fatal-defer under fatal panic semantics. Original receipt IDs and hashes record the superseded example.",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
         "exit": 0
@@ -5341,11 +5331,10 @@
       "required_for_task342": true,
       "source": {
         "path": "spec/source/sections/009-8-error-handling.md",
-        "matching_bodies": 1,
-        "occurrence": 0
+        "fence_id": "checked-divisor"
       },
-      "body_sha256": "35514e1e1f2ec82862a81ead668339c9ded156783ef612c88d4bb9ce02ef834a",
-      "responsibility": "Preserve explicit check frontend observation; G13 mode remains independent",
+      "body_sha256": "e93f320da929f255942b225534a28ae7b7e85f4b6e751c3a022039b9f92eb426",
+      "responsibility": "Preserve the check gate for checked-divisor under fatal panic semantics. Original receipt IDs and hashes record the superseded example.",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
         "exit": 0
@@ -5446,11 +5435,10 @@
       "required_for_task342": true,
       "source": {
         "path": "spec/source/sections/009-8-error-handling.md",
-        "matching_bodies": 1,
-        "occurrence": 0
+        "fence_id": "checked-index"
       },
-      "body_sha256": "2cf75d1cae6c6b4f9ecdbce3212a81a4cfff464259f1fc4920c02959b999182d",
-      "responsibility": "Preserve explicit check frontend observation; G13 mode remains independent",
+      "body_sha256": "d2de3b3021bc6d69ef7675accacce0d877c0eb7a756ad689df9339ff98933075",
+      "responsibility": "Preserve the check gate for checked-index under fatal panic semantics. Original receipt IDs and hashes record the superseded example.",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
         "exit": 0

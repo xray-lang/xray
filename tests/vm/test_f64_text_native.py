@@ -32,11 +32,11 @@ def adapter(public=False, cpp=False):
              '#else\nint f64_text_matches(const XrtManagedHeader *,const char *,int);\n#endif\n')
     if public:
         text += ('#include <type_traits>\nstatic_assert(std::is_same<decltype(&xrt_native_string_f64_create),'
-                 'void (*)(XrtManagedFrame *,size_t,uint64_t,uint32_t)>::value,"public text ABI");\n' if cpp else
-                 '_Static_assert(_Generic(&xrt_native_string_f64_create,void (*)(XrtManagedFrame *,size_t,uint64_t,uint32_t):1,default:0),"public text ABI");\n')
+                 'XrtManagedHeader *(*)(XrtExec *,uint64_t,uint32_t)>::value,"public text ABI");\n' if cpp else
+                 '_Static_assert(_Generic(&xrt_native_string_f64_create,XrtManagedHeader *(*)(XrtExec *,uint64_t,uint32_t):1,default:0),"public text ABI");\n')
         text += 'const XrtSourceMap xrt_standalone_source_map={NULL,0,NULL,0};\n'
     else:
-        text += ('typedef void (*Text)(XrtManagedFrame *,uint64_t);\nextern Text f64_text_get(void);\n'
+        text += ('typedef XrtManagedHeader *(*Text)(uint64_t);\nextern Text f64_text_get(void);\n'
                  'extern const XrtSourceMap *f64_text_source_map(void);\n')
     text += r'''
 #if defined(_M_X64) || defined(__x86_64__)
@@ -44,6 +44,11 @@ def adapter(public=False, cpp=False):
 #define CONTROL_CASES 4u
 #else
 #define CONTROL_CASES 1u
+#endif
+#ifdef __cplusplus
+#define HOME_ALIGNMENT alignof(XrtManagedHeader *)
+#else
+#define HOME_ALIGNMENT _Alignof(XrtManagedHeader *)
 #endif
 #if defined(__clang__)
 #pragma STDC FENV_ACCESS ON
@@ -65,19 +70,24 @@ static int environment_matches(int round,unsigned control){
 }
 static void invoke(void *data){
  const Witness *row=(const Witness *)data;
- XrtManagedRoot *root=xrt_native_managed_root(0);XrtManagedFrame *frame=NULL;
- if(xrt_managed_frame_enter(root,2,&frame)!=XRT_MANAGED_OK)abort();
+ static const size_t offsets[1]={0};
+ XrtManagedFrameSpec spec;memset(&spec,0,sizeof(spec));
+ spec.slot_count=1;spec.payload_size=sizeof(XrtManagedHeader *);
+ spec.payload_alignment=HOME_ALIGNMENT;spec.owned_offsets=offsets;
+ XrtManagedRoot *root=xrt_native_managed_root(0);XrtManagedFrame *frame=NULL;void *payload=NULL;
+ if(xrt_managed_frame_enter_payload(root,&spec,&frame,&payload)!=XRT_MANAGED_OK)abort();
+ XrtManagedHeader **home=(XrtManagedHeader **)payload;
 '''
     if public:
-        text += ' xrt_native_string_f64_create(frame,0,row->bits,0);\n'
+        text += (' { XrtManagedHeader *made=xrt_native_string_f64_create(xrt_exec_boundary(),row->bits,0);\n'
+                 '   if(!made)abort(); xrt_managed_home_store(home,made); }\n')
     else:
-        text += ' f64_text_get()(frame,row->bits);\n'
-    text += (' XrtManagedHeader *value=NULL,*empty=NULL;\n'
-             ' if(xrt_managed_slot_borrow(frame,0,&value)!=XRT_MANAGED_OK || !value ||\n'
-             f'    !f64_text_matches(value,row->text,{0 if public else 1}))abort();\n'
-             ' if(xrt_managed_slot_drop(frame,0)!=XRT_MANAGED_OK ||\n'
-             '    xrt_managed_slot_borrow(frame,0,&empty)!=XRT_MANAGED_OK || empty ||\n'
-             '    xrt_managed_frame_leave(root,frame)!=XRT_MANAGED_OK)abort();\n}\n')
+        text += (' { XrtManagedHeader *made=f64_text_get()(row->bits);\n'
+                 '   if(!made)abort(); xrt_managed_home_store(home,made); }\n')
+    text += (' XrtManagedHeader *value=*home;\n'
+             f' if(!value || !f64_text_matches(value,row->text,{0 if public else 1}))abort();\n'
+             ' xrt_managed_home_clear(home);\n'
+             ' if(*home || xrt_managed_frame_leave(root,frame)!=XRT_MANAGED_OK)abort();\n}\n')
     text += r'''
 int main(void){
  const int rounds[]={FE_TONEAREST};
@@ -96,10 +106,10 @@ int main(void){
 '''
     if public:
         text += ('   Witness row=rows[i];\n'
-                 '   xrt_run_standalone(&xrt_standalone_source_map,invoke,&row,0);\n')
+                 '   xrt_run_standalone(&xrt_standalone_source_map,invoke,&row,0, NULL);\n')
     else:
         text += ('   Witness row=rows[i];\n'
-                 '   xrt_run_standalone(f64_text_source_map(),invoke,&row,0);\n')
+                 '   xrt_run_standalone(f64_text_source_map(),invoke,&row,0, NULL);\n')
     text += r'''
    if(!environment_matches(rounds[round],control))return 5;
   }
@@ -146,16 +156,13 @@ def main():
     expected = b'v=3.5\n-0.0\ninf -inf nan\n'
     (work / 'vectors.h').write_text(vectors(args.source_root), encoding='ascii')
     (work / 'gateway.c').write_text('#include <stdlib.h>\n#include <string.h>\n#include "whole.c"\n'
-        'typedef void (*Text)(XrtManagedFrame *,uint64_t);\n'
-        f'typedef void (*Worker)(XrlLanding_{observation["callee"]},double);\n'
+        'typedef XrtManagedHeader *(*Text)(uint64_t);\n'
+        'typedef XrtManagedHeader *(*Worker)(double);\n'
         f'_Static_assert(_Generic(&xrl_f{observation["callee"]},Worker:1,default:0),"Source text ABI");\n'
-        'static void into_frame(XrtManagedFrame *frame,uint64_t bits){\n'
-        ' XrtManagedSlotLocation value={0},temporary={0};double input;memcpy(&input,&bits,sizeof(input));\n'
-        ' if(xrt_managed_slot_location(frame,0,&value)!=XRT_MANAGED_OK ||\n'
-        '    xrt_managed_slot_location(frame,1,&temporary)!=XRT_MANAGED_OK)abort();\n'
-        f' xrl_f{observation["callee"]}((XrlLanding_{observation["callee"]})'
-        '{frame,0,1,value.owner,temporary.owner},input);}\n'
-        'Text f64_text_get(void){return into_frame;}\n'
+        'static XrtManagedHeader *from_bits(uint64_t bits){\n'
+        ' double input;memcpy(&input,&bits,sizeof(input));\n'
+        f' return xrl_f{observation["callee"]}(input);}}\n'
+        'Text f64_text_get(void){return from_bits;}\n'
         'const XrtSourceMap *f64_text_source_map(void){return &xrt_standalone_source_map;}\n', encoding='ascii')
     (work / 'adapter.c').write_text(adapter(), encoding='ascii')
     witness = work / 'text-witness.c'
@@ -259,15 +266,14 @@ def main():
         facts = json.loads(receipt.read_text())
         assert facts['rbc_registers_max'] <= 255 and facts['rbc_reference_spills'] == 0 and facts['rbc_spills'] > 0
         assert facts['rbc_string_owned_homes'] > 255
-        assert facts['rbc_string_owner_slots'] == facts['rbc_string_owned_homes']
-        assert facts['rbc_string_temporary_slots'] == facts['rbc_string_owned_homes']
-        assert facts['rbc_frame_owner_slots'] >= facts['rbc_string_owner_slots'] + facts['rbc_string_temporary_slots']
+        assert facts['rbc_string_owner_slots'] <= facts['rbc_string_owned_homes']
+        assert facts['rbc_frame_owner_slots'] >= facts['rbc_string_owner_slots']
         assert facts['rbc_frame_payload_bytes'] > 0
         native(name, [output, main_c], expected_stdout=b'1080\n1080\n')
         spill_modes.append(dict(mode=mode, registers=facts['rbc_registers_max'],
                                spills=facts['rbc_spills'], referenceSpills=facts['rbc_reference_spills'],
                                stringOwnedHomes=facts['rbc_string_owned_homes'], stringOwnerSlots=facts['rbc_string_owner_slots'],
-                               stringTemporarySlots=facts['rbc_string_temporary_slots'], framePayloadBytes=facts['rbc_frame_payload_bytes']))
+                               framePayloadBytes=facts['rbc_frame_payload_bytes']))
     assert spill_source.read_bytes() == spill_before
     fast = [x for x in flags if x not in _f64_options(args.compiler, args.kind)] + (['/fp:fast'] if args.kind == 'msvc' else ['-ffast-math'])
     rejected = work / 'fast.obj'

@@ -69,14 +69,14 @@ static bool lower_set_instruction(LowerFunction *f,uint32_t block,uint32_t index
             good=lower_build(c,xr_lir_emit_value(c->module,f->blocks[block],&make,&args[0]));
         } else good=lower_value(f,op->args[0],&args[0]);
         if(good && mutation && lower_value_type(f,args[0])==XR_LIR_STATE_REF)good=lower_set_borrow(f,block,&args[0]);
-        if(good && !mutation)good=lower_set_read(f,block,args[0],&args[0]);
+        if (good && !mutation) good = lower_set_read(f, block, args[0], &args[0]);
     }
     if(good && count>1)good=lower_value(f,op->args[1],&args[1]);
     XrLirInstruction instruction={.op=operation,.type=lower_type(c,op->type),.operands=args,.operand_count=count,.source=lower_source(c)};
     if(good)good=lower_build(c,instruction.type==XR_LIR_UNIT?xr_lir_emit_effect(c->module,f->blocks[block],&instruction):
         xr_lir_emit_value(c->module,f->blocks[block],&instruction,&f->values[result]));
     if(good && mutation && cell!=UINT32_MAX) {
-        good=lower_set_read(f,block,args[0],&f->current[cell]);
+        good = lower_set_read(f, block, args[0], &f->current[cell]);
         XrLirInstruction drop={.op=XR_LIR_SET_CELL_DROP,.type=XR_LIR_UNIT,.operands=args,.operand_count=1,.source=lower_source(c)};
         if(good)good=lower_build(c,xr_lir_emit_effect(c->module,f->blocks[block],&drop));
     }

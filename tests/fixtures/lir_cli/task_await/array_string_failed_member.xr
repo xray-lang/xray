@@ -7,7 +7,8 @@ fn fragile(n: i64) -> string {
 fn run() {
     var tasks: Array<Task<string, Never>> = []
     tasks.push(go fragile(2))
+    print(await tasks[0])
     tasks.push(go fragile(0))
-    for (handle in tasks) { print(await handle) }
+    print(await tasks[1])
 }
 run()

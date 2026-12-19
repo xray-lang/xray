@@ -35,8 +35,8 @@ fn test_operator_add() {
     var a = Vector2(1, 2)
     var b = Vector2(3, 4)
     var c = a + b
-    assertEqual(c.x, 4)
-    assertEqual(c.y, 6)
+    expectEqual(c.x, 4)
+    expectEqual(c.y, 6)
 }
 
 @test
@@ -44,18 +44,18 @@ fn test_operator_sub() {
     var a = Vector2(5, 7)
     var b = Vector2(2, 3)
     var c = a - b
-    assertEqual(c.x, 3)
-    assertEqual(c.y, 4)
+    expectEqual(c.x, 3)
+    expectEqual(c.y, 4)
 }
 
 @test
 fn test_operator_mul() {
     var v = Vector2(2, 3)
     // operator* declares a float scalar, so the literal is a float argument and
-    // the products are floats. assertEqual does not equate 4.0 with 4.
+    // the products are floats. expectEqual does not equate 4.0 with 4.
     var scaled = v * 2
-    assertEqual(scaled.x, 4.0)
-    assertEqual(scaled.y, 6.0)
+    expectEqual(scaled.x, 4.0)
+    expectEqual(scaled.y, 6.0)
 }
 
 @test
@@ -63,8 +63,8 @@ fn test_operator_eq() {
     var a = Vector2(1, 2)
     var b = Vector2(1, 2)
     var c = Vector2(3, 4)
-    assertEqual(a == b, true)
-    assertEqual(a == c, false)
+    expectEqual(a == b, true)
+    expectEqual(a == c, false)
 }
 
 // ===== 下标运算符 =====
@@ -90,8 +90,8 @@ fn test_subscript_get() {
     var m = Matrix()
     m.data[0] = 10
     m.data[1] = 20
-    assertEqual(m[0], 10)
-    assertEqual(m[1], 20)
+    expectEqual(m[0], 10)
+    expectEqual(m[1], 20)
 }
 
 @test
@@ -99,8 +99,8 @@ fn test_subscript_set() {
     var m = Matrix()
     m[0] = 100
     m[1] = 200
-    assertEqual(m.data[0], 100)
-    assertEqual(m.data[1], 200)
+    expectEqual(m.data[0], 100)
+    expectEqual(m.data[1], 200)
 }
 
 // ===== 比较运算符 =====
@@ -134,10 +134,10 @@ fn test_comparison_operators() {
     var a = Money(100)
     var b = Money(200)
     
-    assertEqual(a < b, true)
-    assertEqual(a <= b, true)
-    assertEqual(b > a, true)
-    assertEqual(b >= a, true)
+    expectEqual(a < b, true)
+    expectEqual(a <= b, true)
+    expectEqual(b > a, true)
+    expectEqual(b >= a, true)
 }
 
 // ===== 链式运算 =====
@@ -149,6 +149,6 @@ fn test_chained_operations() {
     var c = Vector2(3, 3)
     
     var result = a + b + c
-    assertEqual(result.x, 6)
-    assertEqual(result.y, 6)
+    expectEqual(result.x, 6)
+    expectEqual(result.y, 6)
 }

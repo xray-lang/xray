@@ -1,2 +1,5 @@
-assertThrows(() => { return "owned" + "normal" }, "missing error")
+fn normal() -> string { return "owned" + "normal" }
+const result = normal()
+assert(result == "ownednormal")
+assert(false, "missing error")
 print("after")

@@ -120,9 +120,6 @@ typedef struct XirExecutionSite {
     /* A footprint branch has crossed a validated stored-value boundary.
      * Its restriction is fixed, while captures and environment loans remain. */
     bool storable_environment;
-    /* An earlier cleanup in this exit has already raised the first panic. */
-    bool after_panic;
-    uint32_t cleanup_handler;
 } XirExecutionSite;
 
 typedef struct XirExecutionValue { uint32_t function, value, environment; } XirExecutionValue;

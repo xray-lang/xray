@@ -1,0 +1,19 @@
+fn worker(n: i64) {
+    var values = {"held": n + 3}
+    const original = values
+    values["held"] = n + 4
+    defer { print("cleanup", n) }
+    Task.yieldNow()
+    print(values["held"])
+    Task.yieldNow()
+    values["held"] = n + 5
+    print(42 / n)
+    print(values["held"], original["held"])
+}
+fn run(n: i64) {
+    {
+        const child = go worker(n)
+        await child
+    }
+}
+run(2)

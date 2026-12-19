@@ -39,9 +39,6 @@ static bool lower_array_place_consumer(XrXirOp op, uint32_t a) {
 static bool lower_array_take_call(const Lower *c, uint32_t instruction, uint32_t argument);
 
 static bool lower_array_flow_inventory(LowerFunction *f) {
-    /* In a verified status body the only managed value is the caller's
-     * borrowed formal. It dominates both successors without an owning Cell. */
-    if (f->managed_append) return true;
     Lower *c = f->owner;
     const XrXirFunction *source = f->source;
     bool needed = c->arrays || c->string_appends || c->maps;
@@ -174,7 +171,12 @@ static uint32_t lower_catch_alias_root(const Lower *c, const XrXirFunction *sour
     while (value >= source->parameter_count) {
         const XrXirInstruction *op = &source->instructions[value - source->parameter_count];
         if (op->op != XR_XIR_ERROR_NARROW && op->op != XR_XIR_ERROR_ERASE) break;
-        if (op->op == XR_XIR_ERROR_NARROW && lower_is_error_union(c, lower_catch_type(c, source, op->args[0]))) break;
+        if (op->op == XR_XIR_ERROR_NARROW) {
+            XrXirType caught = lower_catch_type(c, source, op->args[0]);
+            /* Both a union projection and an erased payload copy introduce
+             * an independent owner, not an alias of the incoming error. */
+            if (caught == XR_XIR_ERROR || lower_is_error_union(c, caught)) break;
+        }
         value = op->args[0];
     }
     return value;
@@ -305,9 +307,12 @@ static bool lower_array_flow_values(LowerFunction *f) {
                 uint32_t value = lower_class_place_use(source, op, a, lower_operand_at(source, op, a));
                 uint32_t use_block = op->op == XR_XIR_PHI ? source->operands[op->args[0] + a - 1] : b;
                 bool parameter = value < source->parameter_count;
-                if ((parameter && (!lower_managed_type(c, lower_type(c, source->parameters[value])) || !use_block)) ||
-                    f->value_blocks[value] == use_block ||
-                    f->array_values[value] != UINT32_MAX || lower_region_capture(f, use_block, value)) continue;
+                /* A cleanup borrows again at exit even if registration
+                 * and definition are in the same source block. */
+                bool capture = op->op == XR_XIR_CLEANUP_REGISTER &&
+                    lower_cleanup_owner(c, xr_xir_operand_type(source, value));
+                if (!capture && (f->value_blocks[value] == use_block || (parameter && !use_block))) continue;
+                if (f->array_values[value] != UINT32_MAX || lower_region_capture(f, use_block, value)) continue;
                 const XrXirInstruction *definition = parameter ? NULL :
                     &source->instructions[value - source->parameter_count];
                 /* A caught error is a boxed owner when its exact enum owns a field. */
@@ -335,6 +340,23 @@ static void lower_array_flow_liveness(LowerFunction *f, uint32_t b, uint32_t i) 
     if (!f->array_values) return;
     const XrXirFunction *source = f->source;
     const XrXirInstruction *op = &source->instructions[i];
+    /* Every exit, including a failure of the first instruction, can borrow
+     * the immutable captures of its active cleanup chain. */
+    if (i == source->blocks[b].first) {
+        uint32_t frontier = source->blocks[b].frontier;
+        while (frontier) {
+            uint32_t parent = 0;
+            if (xr_xir_cleanup_frontier(source, frontier, &parent) != XR_XIR_OK) break;
+            const XrXirInstruction *registration = &source->instructions[frontier - 1];
+            for (uint32_t a = 0; a < registration->args[1]; ++a) {
+                uint32_t value = source->operands[registration->args[0] + a];
+                uint32_t cell = f->array_values[value];
+                if (cell != UINT32_MAX && lower_cleanup_owner(f->owner, xr_xir_operand_type(source, value)))
+                    f->use[(size_t)b * f->cell_count + cell] = 1;
+            }
+            frontier = parent;
+        }
+    }
     uint32_t result = source->parameter_count + i;
     if (f->array_values[result] != UINT32_MAX)
         f->define[(size_t)b * f->cell_count + f->array_values[result]] = 1;

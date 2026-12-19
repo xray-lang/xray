@@ -25,7 +25,7 @@ fn exercise(flag: Flag?) {
     compare(Status.Closed, Status.Closed)
     compare(Status.Closed, Status.Timeout)
     print(Flag.On != flag)
-    assertEqual(flag, flag)
+    assert(flag == flag)
     print(timeout(false, Status.Timeout))
     print(reads)
     print(timeout(true, null))

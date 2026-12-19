@@ -42,6 +42,7 @@ _Static_assert(sizeof(g_core_intrinsics) / sizeof(g_core_intrinsics[0]) == XR_CO
                "core intrinsic descriptor count must match the stable ID domain");
 
 static const char *const g_removed_core_intrinsic_names[] = {
+    "assertEqual", "assertThrows", "assertPanics",
     "likely", "unlikely", "assert_true", "assert_false", "assert_eq", "assert_ne", "assert_throws",
 };
 
@@ -99,45 +100,41 @@ static bool descriptor_contract_is_valid(const XrCoreIntrinsicDesc *desc) {
         return false;
     switch (desc->semantic_op) {
         case XR_CORE_INTRINSIC_SEMANTIC_OP_ASSERT_CONDITION:
-            return desc->id == XR_CORE_BUILTIN_ASSERT && strcmp(desc->source_name, "assert") == 0 &&
+        case XR_CORE_INTRINSIC_SEMANTIC_OP_EXPECT_CONDITION: {
+            bool fatal = desc->semantic_op == XR_CORE_INTRINSIC_SEMANTIC_OP_ASSERT_CONDITION;
+            return desc->id == (fatal ? XR_CORE_BUILTIN_ASSERT : XR_CORE_BUILTIN_EXPECT) &&
+                   strcmp(desc->source_name, fatal ? "assert" : "expect") == 0 &&
                    desc->category == XR_CORE_INTRINSIC_CATEGORY_ASSERTION &&
                    desc->parameter_shape ==
                        XR_CORE_INTRINSIC_PARAMETER_SHAPE_BOOL_OPTIONAL_MESSAGE &&
                    desc->min_arity == 1 && desc->max_arity == 2 &&
-                   desc->effect == XR_CORE_INTRINSIC_EFFECT_MAY_PANIC &&
-                   desc->flow_rule == XR_CORE_INTRINSIC_FLOW_ASSERT_TRUE &&
+                   desc->effect == (fatal ? XR_CORE_INTRINSIC_EFFECT_MAY_PANIC :
+                                             XR_CORE_INTRINSIC_EFFECT_THROWS_TEST_FAILURE) &&
+                   desc->flow_rule == (fatal ? XR_CORE_INTRINSIC_FLOW_ASSERT_TRUE : XR_CORE_INTRINSIC_FLOW_NONE) &&
                    desc->expected_failure_channel == XR_CORE_INTRINSIC_FAILURE_CHANNEL_NONE &&
                    desc->target_applicability == XR_CORE_INTRINSIC_TARGET_ASSERTION_ALL;
-        case XR_CORE_INTRINSIC_SEMANTIC_OP_ASSERT_EQUAL:
-            return desc->id == XR_CORE_BUILTIN_ASSERT_EQUAL &&
-                   strcmp(desc->source_name, "assertEqual") == 0 &&
+        }
+        case XR_CORE_INTRINSIC_SEMANTIC_OP_EXPECT_EQUAL:
+            return desc->id == XR_CORE_BUILTIN_EXPECT_EQUAL &&
+                   strcmp(desc->source_name, "expectEqual") == 0 &&
                    desc->category == XR_CORE_INTRINSIC_CATEGORY_ASSERTION &&
                    desc->parameter_shape ==
                        XR_CORE_INTRINSIC_PARAMETER_SHAPE_SAME_TYPE_PAIR_OPTIONAL_MESSAGE &&
                    desc->min_arity == 2 && desc->max_arity == 3 &&
-                   desc->effect == XR_CORE_INTRINSIC_EFFECT_MAY_PANIC &&
+                   desc->effect == XR_CORE_INTRINSIC_EFFECT_THROWS_TEST_FAILURE &&
                    desc->flow_rule == XR_CORE_INTRINSIC_FLOW_NONE &&
                    desc->expected_failure_channel == XR_CORE_INTRINSIC_FAILURE_CHANNEL_NONE &&
                    desc->target_applicability == XR_CORE_INTRINSIC_TARGET_ASSERTION_ALL;
-        case XR_CORE_INTRINSIC_SEMANTIC_OP_ASSERT_THROWS:
-        case XR_CORE_INTRINSIC_SEMANTIC_OP_ASSERT_PANICS:
-            return desc->id == (desc->semantic_op == XR_CORE_INTRINSIC_SEMANTIC_OP_ASSERT_THROWS
-                                    ? XR_CORE_BUILTIN_ASSERT_THROWS
-                                    : XR_CORE_BUILTIN_ASSERT_PANICS) &&
-                   strcmp(desc->source_name,
-                          desc->semantic_op == XR_CORE_INTRINSIC_SEMANTIC_OP_ASSERT_THROWS
-                              ? "assertThrows"
-                              : "assertPanics") == 0 &&
+        case XR_CORE_INTRINSIC_SEMANTIC_OP_EXPECT_THROWS:
+            return desc->id == XR_CORE_BUILTIN_EXPECT_THROWS &&
+                   strcmp(desc->source_name, "expectThrows") == 0 &&
                    desc->category == XR_CORE_INTRINSIC_CATEGORY_ASSERTION &&
                    desc->parameter_shape ==
                        XR_CORE_INTRINSIC_PARAMETER_SHAPE_ACTION_OPTIONAL_MESSAGE &&
                    desc->min_arity == 1 && desc->max_arity == 2 &&
-                   desc->effect == XR_CORE_INTRINSIC_EFFECT_INVOKES_ACTION_MAY_PANIC &&
+                   desc->effect == XR_CORE_INTRINSIC_EFFECT_INVOKES_ACTION_THROWS_TEST_FAILURE &&
                    desc->flow_rule == XR_CORE_INTRINSIC_FLOW_NONE &&
-                   desc->expected_failure_channel ==
-                       (desc->semantic_op == XR_CORE_INTRINSIC_SEMANTIC_OP_ASSERT_THROWS
-                            ? XR_CORE_INTRINSIC_FAILURE_CHANNEL_TYPED_ERROR
-                            : XR_CORE_INTRINSIC_FAILURE_CHANNEL_PANIC) &&
+                   desc->expected_failure_channel == XR_CORE_INTRINSIC_FAILURE_CHANNEL_TYPED_ERROR &&
                    desc->target_applicability == XR_CORE_INTRINSIC_TARGET_ASSERTION_ALL;
         case XR_CORE_INTRINSIC_SEMANTIC_OP_PRINT_GROUP:
             return desc->id == XR_CORE_BUILTIN_PRINT && strcmp(desc->source_name, "print") == 0 &&
@@ -172,13 +169,12 @@ bool xr_core_intrinsic_descriptor_validate(const XrCoreIntrinsicDesc *descriptor
 static XrAssertionKind assertion_kind_for_op(XrCoreIntrinsicSemanticOp op) {
     switch (op) {
         case XR_CORE_INTRINSIC_SEMANTIC_OP_ASSERT_CONDITION:
+        case XR_CORE_INTRINSIC_SEMANTIC_OP_EXPECT_CONDITION:
             return XR_ASSERTION_KIND_CONDITION;
-        case XR_CORE_INTRINSIC_SEMANTIC_OP_ASSERT_EQUAL:
+        case XR_CORE_INTRINSIC_SEMANTIC_OP_EXPECT_EQUAL:
             return XR_ASSERTION_KIND_EQUAL;
-        case XR_CORE_INTRINSIC_SEMANTIC_OP_ASSERT_THROWS:
+        case XR_CORE_INTRINSIC_SEMANTIC_OP_EXPECT_THROWS:
             return XR_ASSERTION_KIND_THROWS;
-        case XR_CORE_INTRINSIC_SEMANTIC_OP_ASSERT_PANICS:
-            return XR_ASSERTION_KIND_PANICS;
         default:
             return XR_ASSERTION_KIND_NONE;
     }
@@ -188,8 +184,6 @@ static uint32_t assertion_required_capabilities(XrAssertionKind kind) {
     uint32_t capabilities = XR_ASSERTION_CAPABILITY_FAILURE_REPORT;
     if (kind == XR_ASSERTION_KIND_THROWS)
         capabilities |= XR_ASSERTION_CAPABILITY_TYPED_ERROR_BOUNDARY;
-    else if (kind == XR_ASSERTION_KIND_PANICS)
-        capabilities |= XR_ASSERTION_CAPABILITY_PANIC_BOUNDARY;
     return capabilities;
 }
 
@@ -244,21 +238,18 @@ bool xr_assertion_plan_validate(const XrAssertionPlan *plan) {
 
     switch (plan->kind) {
         case XR_ASSERTION_KIND_CONDITION:
-            return plan->builtin_id == XR_CORE_BUILTIN_ASSERT &&
+            return (plan->builtin_id == XR_CORE_BUILTIN_ASSERT || plan->builtin_id == XR_CORE_BUILTIN_EXPECT) &&
                    plan->equality_authority == XR_ASSERTION_EQUALITY_NONE &&
                    plan->evaluation_order[0] == XR_ASSERTION_EVAL_CONDITION &&
                    (!has_message || plan->evaluation_order[1] == XR_ASSERTION_EVAL_MESSAGE);
         case XR_ASSERTION_KIND_EQUAL:
-            return plan->builtin_id == XR_CORE_BUILTIN_ASSERT_EQUAL &&
+            return plan->builtin_id == XR_CORE_BUILTIN_EXPECT_EQUAL &&
                    plan->equality_authority == XR_ASSERTION_EQUALITY_LANGUAGE_DEEP &&
                    plan->evaluation_order[0] == XR_ASSERTION_EVAL_ACTUAL &&
                    plan->evaluation_order[1] == XR_ASSERTION_EVAL_EXPECTED &&
                    (!has_message || plan->evaluation_order[2] == XR_ASSERTION_EVAL_MESSAGE);
         case XR_ASSERTION_KIND_THROWS:
-        case XR_ASSERTION_KIND_PANICS:
-            return plan->builtin_id == (plan->kind == XR_ASSERTION_KIND_THROWS
-                                            ? XR_CORE_BUILTIN_ASSERT_THROWS
-                                            : XR_CORE_BUILTIN_ASSERT_PANICS) &&
+            return plan->builtin_id == XR_CORE_BUILTIN_EXPECT_THROWS &&
                    plan->equality_authority == XR_ASSERTION_EQUALITY_NONE &&
                    plan->evaluation_order[0] == XR_ASSERTION_EVAL_ACTION &&
                    (!has_message || plan->evaluation_order[1] == XR_ASSERTION_EVAL_MESSAGE);
@@ -318,7 +309,6 @@ XrAssertionPlanStatus xr_assertion_plan_build(XrCoreBuiltinId builtin_id, uint16
             out->evaluation_order[1] = XR_ASSERTION_EVAL_EXPECTED;
             break;
         case XR_ASSERTION_KIND_THROWS:
-        case XR_ASSERTION_KIND_PANICS:
             out->evaluation_order[0] = XR_ASSERTION_EVAL_ACTION;
             break;
         default:
@@ -334,22 +324,15 @@ bool xr_assertion_classify_action_outcome(const XrAssertionPlan *plan,
                                           XrCoreIntrinsicExpectedFailureChannel observed_channel,
                                           XrAssertionFailureKind *failure_kind) {
     if (!failure_kind || !xr_assertion_plan_validate(plan) ||
-        (plan->kind != XR_ASSERTION_KIND_THROWS && plan->kind != XR_ASSERTION_KIND_PANICS) ||
-        observed_channel >= XR_CORE_INTRINSIC_FAILURE_CHANNEL_COUNT)
+        plan->kind != XR_ASSERTION_KIND_THROWS ||
+        (observed_channel != XR_CORE_INTRINSIC_FAILURE_CHANNEL_NONE &&
+         observed_channel != XR_CORE_INTRINSIC_FAILURE_CHANNEL_TYPED_ERROR))
         return false;
     if (observed_channel == plan->expected_failure_channel) {
         *failure_kind = XR_ASSERTION_FAILURE_NONE;
         return true;
     }
-    if (plan->kind == XR_ASSERTION_KIND_THROWS) {
-        *failure_kind = observed_channel == XR_CORE_INTRINSIC_FAILURE_CHANNEL_PANIC
-                            ? XR_ASSERTION_FAILURE_UNEXPECTED_PANIC
-                            : XR_ASSERTION_FAILURE_EXPECTED_TYPED_ERROR;
-    } else {
-        *failure_kind = observed_channel == XR_CORE_INTRINSIC_FAILURE_CHANNEL_TYPED_ERROR
-                            ? XR_ASSERTION_FAILURE_UNEXPECTED_TYPED_ERROR
-                            : XR_ASSERTION_FAILURE_EXPECTED_PANIC;
-    }
+    *failure_kind = XR_ASSERTION_FAILURE_EXPECTED_TYPED_ERROR;
     return true;
 }
 
@@ -357,7 +340,7 @@ bool xr_assertion_classify_action_result(const XrAssertionPlan *plan,
                                          XrAssertionActionOutcome outcome,
                                          XrAssertionFailureKind *failure_kind) {
     if (!failure_kind || !xr_assertion_plan_validate(plan) ||
-        (plan->kind != XR_ASSERTION_KIND_THROWS && plan->kind != XR_ASSERTION_KIND_PANICS))
+        plan->kind != XR_ASSERTION_KIND_THROWS)
         return false;
     return xr_assertion_classify_action_channels(plan->expected_failure_channel, outcome,
                                                  failure_kind);

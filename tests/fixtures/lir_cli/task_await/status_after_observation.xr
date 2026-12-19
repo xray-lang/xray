@@ -1,0 +1,27 @@
+enum Failure { Zero }
+
+fn divide(n: i64) throws(Failure) -> i64 {
+    if (n == 0) { throw Failure.Zero }
+    return 24 / n
+}
+
+fn report(result: TaskResult<i64, Failure>) {
+    match (result) {
+        TaskResult.Success { value } => print(value),
+        TaskResult.Error { error } => print("error"),
+        TaskResult.Error { error } => print("error"),
+        _ => assert(false),
+    }
+}
+
+fn observe(n: i64) {
+    var child = go divide(n)
+    report(child.awaitResult())
+}
+
+fn run() {
+    const divisors = [0, 3, 0, 6]
+    for (n in divisors) { observe(n) }
+}
+
+run()

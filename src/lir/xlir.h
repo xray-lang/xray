@@ -74,7 +74,7 @@ enum XrLirBuiltinType {
     XR_LIR_SENDER_STRING, XR_LIR_RECEIVER_STRING,
     XR_LIR_ATOMIC_I64, XR_LIR_ATOMIC_BOOL,
     XR_LIR_TASK_STRING, XR_LIR_ATOMIC_F64,
-    XR_LIR_PANIC_INFO, XR_LIR_ERASED_ERROR, XR_LIR_TASK_ARRAY_I64,
+    XR_LIR_ERASED_ERROR, XR_LIR_TASK_ARRAY_I64,
     /* Owned handle to a lazy Iterator<i64, Never> whose producer is a generator. */
     XR_LIR_ITERATOR_I64,
     XR_LIR_JSON_CONTAINER, /* Physical JSON arm, never an SSA value type. */
@@ -86,6 +86,7 @@ enum XrLirBuiltinType {
     XR_LIR_SENDER_ARRAY_U8, XR_LIR_RECEIVER_ARRAY_U8,
     XR_LIR_TASK_CAPTURE, /* Private Task over the nominal OS capture result. */
     XR_LIR_TASK_BOOL,
+    XR_LIR_TASK_AGGREGATE,
     XR_LIR_TYPE_COUNT
 };
 
@@ -111,7 +112,7 @@ static inline bool xr_lir_iterator_handle(XrLirType type) {
 }
 
 static inline bool xr_lir_failure_snapshot(XrLirType type) {
-    return type == XR_LIR_PANIC_INFO || type == XR_LIR_ERASED_ERROR;
+    return type == XR_LIR_ERASED_ERROR;
 }
 
 /* A task handle's type is its result lane. A worker's business error is not
@@ -120,7 +121,7 @@ static inline bool xr_lir_failure_snapshot(XrLirType type) {
  * error is always read from the spawning instruction. */
 static inline bool xr_lir_task_handle(XrLirType type) {
     return type == XR_LIR_TASK_BOOL || type == XR_LIR_TASK_I64 || type == XR_LIR_TASK_UNIT || type == XR_LIR_TASK_STRING ||
-        type == XR_LIR_TASK_ARRAY_I64 || type == XR_LIR_TASK_CAPTURE;
+        type == XR_LIR_TASK_ARRAY_I64 || type == XR_LIR_TASK_CAPTURE || type == XR_LIR_TASK_AGGREGATE;
 }
 static inline XrLirType xr_lir_task_payload(XrLirType task) {
     switch (task) {
@@ -210,7 +211,13 @@ enum {
 enum { XR_LIR_SCOPE_CHECKED = 1, XR_LIR_SCOPE_CAPTURE_SLOTS = 2 };
 /* TASK_AWAIT_RAISE on a borrowed task parameter leaves the handle with its owner. */
 enum { XR_LIR_AWAIT_BORROWED = 1 };
-enum { XR_LIR_AWAIT_CONSUME = 1 };
+/* A TASK_AWAIT or TASK_WAIT_RESULT marked LANDED, in a recovered function,
+ * lands its failure on one more edge after its ordinary ones, whose target
+ * receives the status first. It never consumes its operand. */
+enum { XR_LIR_AWAIT_CONSUME = 1, XR_LIR_AWAIT_LANDED = 2 };
+/* NULLABLE_UNWRAP bits: the producer proves the value present, so the
+ * unwrap is no failure point; the backends still check it. */
+enum { XR_LIR_UNWRAP_PRESENT = 1 };
 enum { XR_LIR_TASK_OWNER_MAX = UINT8_MAX + 1u };
 
 typedef enum XrLirOp {
@@ -222,6 +229,12 @@ typedef enum XrLirOp {
 } XrLirOp;
 static inline bool xr_lir_guarded_call(XrLirOp op) {
     return op == XR_LIR_GUARDED_UNIT_CALL || op == XR_LIR_GUARDED_I64_CALL;
+}
+
+/* These operations perform the registered release themselves on failure.
+ * Only their successful continuation still carries the logical claim. */
+static inline bool xr_lir_guard_released_on_failure(XrLirOp op) {
+    return xr_lir_guarded_call(op) || op == XR_LIR_GUARDED_CLASS_SLOT_READ || op == XR_LIR_GUARDED_CLASS_SLOT_WRITE;
 }
 
 enum { XR_LIR_TEST_DEADLINE_GUARD = 1 };
@@ -386,6 +399,7 @@ typedef struct XrLirFunctionView {
     uint32_t consumed_parameter_count;
     /* Span of the source worker name within the owned symbol. */
     uint32_t task_name_offset, task_name_length;
+    uint32_t task_error_literal; /* Nonzero for a worker with an owned error payload. */
     /* A package C function bound to the root thread, to its caller's
      * pinned thread, or that may block its thread. */
     bool package_main_only, package_pinned, package_blocks;
@@ -393,9 +407,12 @@ typedef struct XrLirFunctionView {
      * only through its Iterator: GENERATOR_NEW binds its arguments and each
      * pull resumes it until its next GENERATOR_YIELD or its return. */
     XrLirType generator;
+    /* Business errors follow the declaration. Host revocation and explicit
+     * Task.checkCancelled() polls set sync_cancel independently of suspension. */
+    bool may_error, may_cancel, may_suspend, sync_cancel, suspend_conditional;
 } XrLirFunctionView;
 /* The Xray name of a function: its symbol without the identity prefix that
- * lowering adds and without the suffix of a consuming twin. A name the
+ * lowering adds and without the suffix of a consuming specialization. A name the
  * compiler made starts with '$'; the slice then leaves the '$' out and
  * internal is set, for the caller to mark it as such. */
 static inline void xr_lir_function_display_name(const XrLirFunctionView *f, const char **name, size_t *length,
@@ -448,34 +465,29 @@ static inline bool xr_lir_task_timeout(XrLirOp op) {
     return op == XR_LIR_TASK_TIMEOUT_UNIT || op == XR_LIR_TASK_TIMEOUT_I64 || op == XR_LIR_TASK_TIMEOUT_ERROR;
 }
 
-static inline bool xr_lir_checked_channel(XrLirOp op) {
-    return op == XR_LIR_CHECKED_CHANNEL_NEW || op == XR_LIR_CHECKED_CHANNEL_FIELD;
-}
 /* MANAGED_FAILURE interpretations, derived from its checked predecessor. */
 enum {
     XR_LIR_MANAGED_STATUS = 0, XR_LIR_MANAGED_SHIFT = 1, XR_LIR_MANAGED_DIRECT = 2,
-    XR_LIR_MANAGED_NULL_UNWRAP = 3, XR_LIR_MANAGED_PIPE_OPEN = 4, XR_LIR_MANAGED_PIPE_CALL = 5,
-    XR_LIR_MANAGED_STRING_RECV = 6, XR_LIR_MANAGED_PIPE_ROOT = 7, XR_LIR_MANAGED_PIPE_READ = 8
+    XR_LIR_MANAGED_NULL_UNWRAP = 3, XR_LIR_MANAGED_PIPE_CALL = 4,
+    XR_LIR_MANAGED_STRING_RECV = 5, XR_LIR_MANAGED_PIPE_ROOT = 6
 };
 
 static inline bool xr_lir_checked_sync_call(XrLirOp op) {
-    return op == XR_LIR_CHECKED_PIPE_CALL || op == XR_LIR_CHECKED_EXEC_SPAWN;
+    return op == XR_LIR_CHECKED_PIPE_CALL;
 }
 
 static inline bool xr_lir_pending_cleanup_failure(XrLirOp op) {
-    return xr_lir_checked_sync_call(op) || op == XR_LIR_CHECKED_EXEC_PIPE_OPEN ||
-        op == XR_LIR_CHECKED_PIPE_READ || op == XR_LIR_CHECKED_CAPTURE_NEW || op == XR_LIR_CHECKED_CAPTURE_BYTE ||
+    return xr_lir_checked_sync_call(op) ||
+        op == XR_LIR_CHECKED_CAPTURE_NEW || op == XR_LIR_CHECKED_CAPTURE_BYTE ||
         op == XR_LIR_CHECKED_PROCESS_WAIT || op == XR_LIR_CHECKED_CAPTURE_PUSH ||
         op == XR_LIR_CHECKED_CAPTURE_EMPTY;
 }
 
 static inline uint32_t xr_lir_managed_failure_mode(XrLirOp op) {
-    if (op == XR_LIR_CHECKED_PIPE_OPEN) return XR_LIR_MANAGED_PIPE_OPEN;
-    if (op == XR_LIR_CHECKED_EXEC_PIPE_OPEN || op == XR_LIR_CHECKED_CAPTURE_NEW ||
+    if (op == XR_LIR_CHECKED_CAPTURE_NEW ||
         op == XR_LIR_CHECKED_CAPTURE_BYTE || op == XR_LIR_CHECKED_PROCESS_WAIT ||
         op == XR_LIR_CHECKED_CAPTURE_PUSH || op == XR_LIR_CHECKED_CAPTURE_EMPTY) return XR_LIR_MANAGED_PIPE_ROOT;
     if (xr_lir_checked_sync_call(op)) return XR_LIR_MANAGED_PIPE_CALL;
-    if (op == XR_LIR_CHECKED_PIPE_READ) return XR_LIR_MANAGED_PIPE_READ;
     if (op == XR_LIR_CHECKED_STRING_RECV) return XR_LIR_MANAGED_STRING_RECV;
     if (op == XR_LIR_CHECKED_DIRECT_CALL) return XR_LIR_MANAGED_DIRECT;
     if (op == XR_LIR_CHECKED_NULLABLE_I64_UNWRAP) return XR_LIR_MANAGED_NULL_UNWRAP;
@@ -483,7 +495,7 @@ static inline uint32_t xr_lir_managed_failure_mode(XrLirOp op) {
 }
 
 static inline bool xr_lir_checked_managed(XrLirOp op) {
-    return xr_lir_checked_channel(op) || op == XR_LIR_CHECKED_TASK_AGGREGATE || op == XR_LIR_CHECKED_PIPE_OPEN ||
+    return op == XR_LIR_CHECKED_TASK_AGGREGATE ||
         xr_lir_pending_cleanup_failure(op) || op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 ||
         op == XR_LIR_CHECKED_DIRECT_CALL || op == XR_LIR_CHECKED_NULLABLE_I64_UNWRAP ||
         op == XR_LIR_CHECKED_STRING_RECV || op == XR_LIR_SCOPE_AWAIT_RESULT;
@@ -506,12 +518,33 @@ static inline bool xr_lir_typed_invoke(XrLirOp op) {
 /* Checked calls produce the first receiver parameter on either selected edge.
  * An ordinary forwarded argument starts after that value. An await's second
  * edge receives the awaited worker's business error. */
+static inline bool xr_lir_await_landed(const XrLirInstructionView *term) {
+    return (term->op == XR_LIR_TASK_AWAIT || term->op == XR_LIR_TASK_WAIT_RESULT || term->op == XR_LIR_SCOPE_JOIN) &&
+        term->bits == XR_LIR_AWAIT_LANDED;
+}
+/* A throwing worker already uses both edges. In a recovered function
+ * its second edge dispatches on the pending status before reading E. */
+static inline bool xr_lir_await_error(const XrLirInstructionView *term) {
+    return (term->op == XR_LIR_TASK_AWAIT || term->op == XR_LIR_SCOPE_JOIN) &&
+        term->edge_count == 2 && !term->bits;
+}
+/* A terminator whose last edge is its failure landing: a landed await, a
+ * try assertion that panics where a panic handler or cleanup code is active,
+ * or the failure exit of a timed task scope in such a function, which has
+ * drained its group or never opened it. The landing's first parameter
+ * receives the status. */
+static inline bool xr_lir_failure_landed(const XrLirInstructionView *term) {
+    return xr_lir_await_landed(term) || ((term->op == XR_LIR_PANIC_ERROR || term->op == XR_LIR_SCOPE_RAISE_DRAINED ||
+        term->op == XR_LIR_SCOPE_RAISE_OPEN) && term->edge_count == 1);
+}
 static inline uint32_t xr_lir_edge_parameter_offset(const XrLirInstructionView *term,
     uint32_t edge) {
     return (term->op == XR_LIR_TASK_AWAIT && (edge || term->type != XR_LIR_UNIT)) ||
+        (xr_lir_failure_landed(term) && edge + 1 == term->edge_count) ||
         (term->op == XR_LIR_SCOPE_JOIN && edge) || term->op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED ||
         (xr_lir_checked_managed(term->op) && (edge || term->type != XR_LIR_UNIT)) || term->op == XR_LIR_CHECKED_EMPTY_ARRAY ||
-        (xr_lir_typed_invoke(term->op) && (edge || term->type != XR_LIR_UNIT));
+        (xr_lir_typed_invoke(term->op) && (edge || term->type != XR_LIR_UNIT)) ||
+        (term->op == XR_LIR_FAIL_BR && edge);
 }
 
 /* Queries require a finished module. Out-of-range queries preserve no view.

@@ -62,13 +62,9 @@ static void test_raw_state_deferred_publication(void) {
         ids[1] = ids[2] = 2;
         function.code_count = function.source_id_count = 3;
         CHECK(xr_rbc_module_prepare(&module, 0, NULL, 0, locations, &execution) == XR_RBC_OK);
-        outcome = xr_rbc_execution_run(execution);
-        XrXirValueStatus status = XR_XIR_VALUE_OK;
-        uint32_t source = 0;
-        const XrtLocationOwner *borrowed = NULL;
-        CHECK(xr_rbc_outcome_value_failure(outcome, &status, &source, &borrowed));
-        CHECK(status == XR_XIR_VALUE_BAD_ARGUMENT && source == 2 && borrowed == locations);
-        xr_rbc_outcome_free(&outcome); xr_rbc_execution_free(&execution);
+        CHECK(ids[1] == 2 && xrt_locations_get(locations, ids[1])->line == 37);
+        VM_FATAL(xr_rbc_execution_run(execution), VM_UNINITIALIZED);
+        xr_rbc_execution_free(&execution);
     }
     xrt_locations_release(locations);
 }

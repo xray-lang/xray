@@ -58,8 +58,9 @@ static void c_value_copy_open(LirC *c, uint32_t type) {
     c_format(c, "    { XrtManagedStatus xrl_copy_status = xrl_copy_%" PRIu32 "(", type);
 }
 static void c_value_copy_close(LirC *c, uint32_t source) {
-    c_format(c, ");\n      if (xrl_copy_status != XRT_MANAGED_OK) xrt_native_managed_failure(xrl_copy_status, "
-        "UINT32_C(%" PRIu32 ")); }\n", source);
+    c_text(c, ");\n      if (xrl_copy_status != XRT_MANAGED_OK)");
+    c_managed_leave(c, "xrl_copy_status", source);
+    c_text(c, "    }\n");
 }
 /* A frame spec names the drop row of each of its value homes. */
 static void c_value_home_row(LirC *c, uint32_t type, size_t offset, size_t size) {
@@ -71,7 +72,9 @@ static void c_value_home_row(LirC *c, uint32_t type, size_t offset, size_t size)
 /* A tag outside the plan only reaches here when the plan was not followed. */
 static const char *c_value_walk_reject(LirCValueWalk walk) {
     switch (walk) {
-    case LIR_C_WALK_DROP: return "xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, 0)";
+    /* A corrupt drop tag violates the sealed plan. No owner walk or
+     * guest failure publication can proceed with such a tag. */
+    case LIR_C_WALK_DROP: return "abort()";
     case LIR_C_WALK_CHECK: case LIR_C_WALK_EMPTY: return "return XRT_MANAGED_ARGUMENT";
     default: return NULL;
     }
@@ -195,6 +198,13 @@ static void c_value_drop_helper(LirC *c, size_t ordinal) {
     const XrtValuePlanSpec *spec = &c->value_types->rows[ordinal].spec;
     uint32_t type = (uint32_t)(ordinal + 1);
     c_format(c, "static void xrl_drop_%" PRIu32 "(void *home) {\n    unsigned char *xrl_bytes = home;\n", type);
+    if (!spec->dynamic_owners && spec->owned_count == 1) {
+        /* Publish the entire empty row, including a possible Nullable
+         * tag, before dropping a reference that may run a finalizer. */
+        c_format(c, "    XrtManagedHeader *owner; memcpy(&owner, xrl_bytes + %zu, sizeof(owner));\n"
+            "    memset(home, 0, %zu);\n    xrt_managed_drop(owner);\n}\n", spec->owned_offsets[0], spec->size);
+        return;
+    }
     c_value_walk(c, spec, LIR_C_WALK_DROP, "xrl_bytes", 0, 0);
     c_format(c, "    memset(home, 0, %zu);\n}\n", spec->size);
 }
@@ -247,20 +257,25 @@ static void c_frame_entry_helpers(LirC *c) {
             "XrtManagedFrame **frame, void **payload, uint32_t source) {\n"
             "    XrtManagedRoot *root = xrt_native_managed_root(source);\n"
             "    XrtManagedStatus status = xrt_managed_frame_enter_payload(root, spec, frame, payload);\n"
-            "    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);\n"
+            "    if (status != XRT_MANAGED_OK) {\n"
+            "        xrt_fatal_managed(xrt_exec_current(), status, source);\n"
+            "    }\n"
             "    return root;\n}\n");
     /* Keep the conditional itself out of large host control-flow graphs when
      * no caller-local adoption or binding preparation is needed. */
     if (c->frame_require_payload_helper)
         c_text(c, "XRL_FRAME_OUTLINE void xrl_require_payload(XrtManagedRoot **root, const XrtManagedFrameSpec *spec, "
             "XrtManagedFrame **frame, void **payload, uint32_t source) {\n"
-            "    if (!*frame) *root = xrl_enter_payload(spec, frame, payload, source);\n}\n");
+            "    if (!*frame) *root = xrl_enter_payload(spec, frame, payload, source);\n"
+            "}\n");
     if (c->frame_locations_helper)
         c_text(c, "XRL_FRAME_OUTLINE XrtManagedRoot *xrl_enter_locations(const XrtManagedFrameSpec *spec, "
             "XrtManagedFrameLocations *locations, uint32_t source) {\n"
             "    XrtManagedRoot *root = xrt_native_managed_root(source);\n"
             "    XrtManagedStatus status = xrt_managed_frame_enter_locations(root, spec, locations);\n"
-            "    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);\n"
+            "    if (status != XRT_MANAGED_OK) {\n"
+            "        xrt_fatal_managed(xrt_exec_current(), status, source);\n"
+            "    }\n"
             "    return root;\n}\n");
     c_text(c, "#undef XRL_FRAME_OUTLINE\n");
 }

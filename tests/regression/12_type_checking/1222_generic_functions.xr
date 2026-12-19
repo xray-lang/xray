@@ -34,34 +34,34 @@ fn double<T>(x: T) -> T {
 fn test_generic_functions() {
 
     // Test 1: Implicit type inference
-    assertEqual(identity(42), 42)
-    assertEqual(identity("hello"), "hello")
-    assertEqual(identity(true), true)
+    expectEqual(identity(42), 42)
+    expectEqual(identity("hello"), "hello")
+    expectEqual(identity(true), true)
     // Test 2: Explicit type parameter
-    assertEqual(identity<i64>(100), 100)
-    assertEqual(identity<string>("world"), "world")
-    assertEqual(identity<bool>(false), false)
+    expectEqual(identity<i64>(100), 100)
+    expectEqual(identity<string>("world"), "world")
+    expectEqual(identity<bool>(false), false)
 
     // Multiple type parameters
 
     // Test 3: Multiple type params - implicit
     var (p1a, p1b) = makePair(1, "one")
-    assertEqual(p1a, 1)
-    assertEqual(p1b, "one")
+    expectEqual(p1a, 1)
+    expectEqual(p1b, "one")
     // Test 4: Multiple type params - explicit  
     var (p2a, p2b) = makePair<string, i64>("age", 30)
-    assertEqual(p2a, "age")
-    assertEqual(p2b, 30)
+    expectEqual(p2a, "age")
+    expectEqual(p2b, 30)
 
     // Generic array functions
 
 
     // Test 5: Array functions
-    assertEqual(first([1, 2, 3]), 1)
-    assertEqual(last([1, 2, 3]), 3)
-    assertEqual(first(["a", "b", "c"]), "a")
-    assertEqual(last(["x", "y", "z"]), "z")
-    assertEqual(first([]), null)
+    expectEqual(first([1, 2, 3]), 1)
+    expectEqual(last([1, 2, 3]), 3)
+    expectEqual(first(["a", "b", "c"]), "a")
+    expectEqual(last(["x", "y", "z"]), "z")
+    expectEqual(first([]), null)
 
     // Higher-order generic functions
 
@@ -69,25 +69,25 @@ fn test_generic_functions() {
     var doubled = apply(5, fn(n) {
         return n * 2
     })
-    assertEqual(doubled, 10)
+    expectEqual(doubled, 10)
     var length = apply("hello", fn(s) {
         return len(s)
     })
-    assertEqual(length, 5)
+    expectEqual(length, 5)
 
     // Generic with array result
 
     // Test 7: Wrap
     var intArr = wrap(42)
-    assertEqual(intArr[0], 42)
-    assertEqual(len(intArr), 1)
+    expectEqual(intArr[0], 42)
+    expectEqual(len(intArr), 1)
     var strArr = wrap("test")
-    assertEqual(strArr[0], "test")
+    expectEqual(strArr[0], "test")
 
     // Nested generic calls
 
     // Test 8: Nested calls
     var result = wrap(identity(99))
-    assertEqual(result[0], 99)
+    expectEqual(result[0], 99)
 }
 

@@ -61,7 +61,7 @@ Xray is a **lightweight statically typed scripting language with native concurre
 | **Types** | Static typing + type inference; declarations rarely require explicit type annotations, but the type system is fully visible at compile time |
 | **Concurrency** | Built-in uncoloured coroutines (go / await / Channel / scope / select) that need no async annotation on ordinary functions and may run in parallel on several threads; concurrency safety is enforced at compile time by the "explicit sharing" rules |
 | **Execution** | Bytecode VM and the `xray build --native` AOT path; there is currently no JIT, and differential tests guard cross-backend semantics |
-| **Error handling** | Value-return error channel (throw / try / catch + enum errors) + panic boundary (catch panic) + nullable types (T?) + `defer`-based resource management |
+| **Error handling** | Value-return error channel (throw / try / catch + enum errors) + fatal panic + nullable types (T?) + `defer`-based resource management |
 | **Metaprogramming** | Attributes (`@test` / `@deprecated` / `@derive`) + compile-time metadata + monomorphized generics |
 | **Interop** | C ABI is built-in; stdlib modules can be authored in C and exposed via `XR_DEFINE_BUILTIN` |
 
@@ -339,7 +339,7 @@ The current lexer reserves **63 keywords**. Appendix B is generated from the lex
 Writing `unknown` in a type annotation is rejected by the parser; it is not a lexical keyword, and remains usable as an ordinary identifier in expression position.
 
 > **Note**: the following names are **not** lexer keywords; `stdlib/prelude/builtin_symbols.def` introduces them automatically:
-> `Array` · `Atomic` · `BigInt` · `JSON` · `Map` · `OsBarrier` · `OsCondvar` · `OsMutex` · `OsOnce` · `OsRwLock` · `PanicInfo` · `Path` · `Range` · `Receiver` · `Regex` · `Sender` · `Set` · `Slice` · `Thread`.
+> `Array` · `Atomic` · `BigInt` · `JSON` · `Map` · `OsBarrier` · `OsCondvar` · `OsMutex` · `OsOnce` · `OsRwLock` · `TestFailure` · `Path` · `Range` · `Receiver` · `Regex` · `Sender` · `Set` · `Slice` · `Thread`.
 > `Channel` is the prelude constructor for an endpoint pair.
 > `Array<u8>` is an `Array` specialization, not a separate name. Module-owned types such as `DateTime` and `Logger` require explicit imports from their modules.
 > These names **cannot be redeclared**: `class Array {}`, `enum TaskResult {}` and `interface Stringable {}` are all compile errors.
@@ -369,7 +369,7 @@ Writing `unknown` in a type annotation is rejected by the parser; it is not a le
 | `move` | ownership transfer (`move x`) |
 | `isolated` | `scope(isolated)` option (§10.7) |
 | `after` | `select` timeout arm (`after 1000 => ...`) |
-| `panic` | panic-channel boundary in `catch panic (p)` |
+| `panic` | Reserved word. Runtime panics cannot be caught (§8.2) |
 | `throws` | after the parameter list of a function, method, initializer, fn lambda, or function type; declares its error type |
 | `escaping` | Before `fn` or `nosuspend fn` in a parameter type, allowing the function value to outlive the invocation |
 | `copy` | Explicit copy expression on a place (§2.14) |
@@ -750,7 +750,7 @@ Xray is statically typed; every expression has a determined type at compile time
 | Borrowed view | `Slice<T>` / `MutSlice<T>` (shared read-only / exclusive writable; no element ownership, see §2.4.2) |
 | Special prelude types/namespaces | `JSON` (including `JSON.Value` / `JSON.Object`), `BigInt`, `Range`, `Regex`, `Atomic<T>`, `Path`, `Thread<T>`, and the `Os*` synchronization types |
 | Module-exported types | `DateTime`, `Logger`, `NetConn`, `NetListener`, `Plan`, `Mutex<T>`, and others; these require explicit imports from their defining modules |
-| Error-handling prelude | `PanicInfo` (see §8) |
+| Error-handling prelude | `TestFailure` (see §12) |
 | Nullable | `T?` |
 | Union | `A \| B \| ...` |
 | Tuple | `(T1, T2, ...)` |
@@ -768,7 +768,7 @@ Predeclared type names whose ordinary declarations live in a standard-library mo
 
 #### 2.2.1 Built-in symbol registry
 
-Generated from `stdlib/prelude/builtin_symbols.def`, this is the complete set of names available without an import. The compiler, the LSP and this table read the same source of truth; any capitalized name outside it comes from an import or a user declaration.
+This table lists names available without an import. It is generated from `stdlib/prelude/builtin_symbols.def` and `stdlib/prelude/test_failure.xr`. Any other capitalized name comes from an import or a user declaration.
 
 **Built-in types**
 
@@ -802,7 +802,6 @@ Generated from `stdlib/prelude/builtin_symbols.def`, this is the complete set of
 | `OsMutex` | prelude |
 | `OsOnce` | prelude |
 | `OsRwLock` | prelude |
-| `PanicInfo` | prelude |
 | `Path` | prelude |
 | `Ptr<T>` | resolver built-in |
 | `Range` | prelude |
@@ -829,7 +828,8 @@ Generated from `stdlib/prelude/builtin_symbols.def`, this is the complete set of
 | `StringPatternError` | `EmptyPattern` |
 | `Recv<T>` | `Value` \| `Empty` \| `Timeout` \| `Closed` |
 | `SendResult` | `Sent` \| `Full` \| `Timeout` \| `Closed` |
-| `TaskResult<T, E>` | `Success` \| `Error` \| `Panic` \| `Cancelled` |
+| `TaskResult<T, E>` | `Success` \| `Error` \| `Cancelled` |
+| `TestFailure` | `Failed` |
 
 **Built-in constraint interfaces**
 
@@ -876,7 +876,7 @@ source registration, probes and removal after the last legacy consumer migrates.
 
 The `E` in `throws(E)` must be an error enum, a generic parameter constrained by `Error`, erased `Error`, `Never`, or a union of these error types; a generic parameter may participate in a union such as `E | IoErr`. Bare `throws` means `throws(Error)`. Error types cross module boundaries in function signatures; callers do not infer them again from callee bodies.
 
-`go f(...)` has type `Task<T, E>`, with result type `T` and error type `E` from the signature of `f`. The second argument defaults to `Never`, so `Task<T>` means `Task<T, Never>`. Task results must still be copyable and Sendable. `await task` propagates only `E`; when the awaited task ends in cancellation, the waiter itself enters cancellation unwinding (§10.3). Cancellation unwinding is never part of any function's error signature. `TaskResult<T, E>` has four outcomes: `Success(T)`, `Error(E)`, `Panic(PanicInfo)`, and `Cancelled`. An unfinished `poll()` returns `null` in `TaskResult<T, E>?` (§10.3). The generated registry above reflects existing implementation registrations and does not override this language type contract.
+`go f(...)` has type `Task<T, E>`, with result type `T` and error type `E` from the signature of `f`. The second argument defaults to `Never`, so `Task<T>` means `Task<T, Never>`. Task results must still be copyable and Sendable. `await task` propagates only `E`; when the awaited task ends in cancellation, the waiter itself enters cancellation unwinding (§10.3). Cancellation unwinding is never part of any function's error signature. `TaskResult<T, E>` has three outcomes: `Success(T)`, `Error(E)`, and `Cancelled`. An unfinished `poll()` returns `null` in `TaskResult<T, E>?` (§10.3). The generated registry above reflects existing implementation registrations and does not override this language type contract.
 
 ### 2.3 Primitive Types
 
@@ -981,7 +981,7 @@ print(smile.toUInt32())   // 128512
 - A rune literal must contain exactly one Unicode scalar; empty literals, multi-scalar literals, and surrogate literals are compile errors.
 - `rune` does not participate in arithmetic, bitwise operations, or narrow-integer assignment: `'a' + 1` and `var n: u32 = 'a'` are rejected by the analyzer.
 - Explicit conversions: `i64(c)` returns the scalar code point; `rune(n)` accepts one i64 and validates scalar legality; `string(c)` / `c.toString()` returns an owned one-scalar string, preserving U+0000 as one NUL byte.
-- `rune(n)` evaluates its argument once. Negative, above-0x10FFFF or surrogate values trigger range panic E0422, handled by `catch panic` and not by an ordinary Error catch. The conversion adds no ordinary Error effect or suspension. Failure publishes no result and leaves the destination place unchanged; completed argument effects are not rolled back. Invalid literals reject at compilation.
+- `rune(n)` evaluates its argument once. Negative, above-0x10FFFF or surrogate values trigger range panic E0422, which terminates the process. The conversion adds no ordinary Error effect or suspension. Failure publishes no result and leaves the destination place unchanged; completed argument effects are not rolled back. Invalid literals reject at compilation.
 - The rune default is U+0000. Compare code points numerically after explicit `i64(c)` or `c.toUInt32()` conversion; direct rune relational operators are not defined.
 - Common methods are listed in §14.4.1.
 
@@ -2630,7 +2630,7 @@ var result = match (x) {
 **Semantics**:
 - Matches top-down, taking the first successful arm.
 - All arm expressions must yield the same type (or a union).
-- **Exhaustiveness**: for enum scrutinees (ADT and simple enums), the compiler enforces exhaustiveness. Otherwise it is not enforced, and an unmatched value at runtime throws `PanicInfo(E0442)`.
+- **Exhaustiveness**: for enum scrutinees (ADT and simple enums), the compiler enforces exhaustiveness. Otherwise it is not enforced, and an unmatched value at runtime throws a fatal panic (`E0442`).
 - Once unguarded patterns cover all possible values, no further arm is allowed. The sole exception is a final unguarded `_` on its own after explicit variant patterns alone cover a named enum. This arm still undergoes name resolution, type, ownership and effect checks. If variants are added later, values unmatched by earlier arms reach this arm.
 - For pattern details see [§6](#6-patterns).
 
@@ -3005,7 +3005,6 @@ fn pair(a: i64, b: i64) -> (i64, i64) {
 ThrowStmt ::= 'throw' Expression
 TryStmt   ::= 'try' Block CatchClause+
 CatchClause ::= 'catch' '(' CatchHeader ')' Block
-             |  'catch' 'panic' ('(' Identifier (':' Type)? ')')? Block
 CatchHeader ::= Identifier (':' Type)?
              |  EnumPattern (',' EnumPattern)*
 ```
@@ -3024,23 +3023,16 @@ try { throw AppError.NotFound } catch (e) {
     }
 }
 
-// catch panic (p) is a separate boundary for runtime faults
-// (div-by-zero, out-of-bounds, expr!)
-try { risky() } catch panic (p) {
-    log.error("fault:", p)
-}
-
-throw AppError.NotFound                      // value-return error channel
-// There is no finally; use defer for deterministic cleanup (see §4.9)
+throw AppError.NotFound
 ```
 <!-- /xr-source -->
 
 **Semantics**:
-- A `try` must be followed by at least one `catch` or `catch panic` clause.
+- A `try` statement requires at least one `catch` clause.
 - `catch (e)` catches recoverable errors propagated through the value-return channel (a user `throw <enum>`); use `match (e)` to destructure the error value.
 - `catch (e: T)` filters by a concrete enum type, and `catch (Enum.Variant { … })` filters by variant patterns of one enum (see §8.1.2); an ordinary `catch` header is always parenthesized.
-- `catch panic (p)` catches runtime faults (div-by-zero, out-of-bounds, `expr!`, `assert`), strictly separated from recoverable errors.
-- The `throw` operand is an error value (typically an enum) propagated through the value-return channel: no `PanicInfo` allocation, no stack unwinding, and only a predictable branch at call boundaries that may propagate or catch errors.
+- `catch` handles business errors. A runtime panic terminates the process.
+- `throw` propagates an enum value through the error channel. A call that can return an error needs only a predictable branch on success.
 - There is no `finally`: use `defer` (§4.9) for deterministic cleanup.
 - For full error semantics see [§8](#8-error-handling).
 
@@ -3088,7 +3080,7 @@ fn late_binding_and_copy() {
 - A movable owner read by a cleanup block is under a lexical loan until the owning block exits. Moving or returning it earlier reports `E0382`; ordinary rebinding and mutation remain legal.
 - A `defer` belongs to the nearest enclosing real block `{ ... }`. A function body is a block, so a top-level function-body `defer` still runs before the function exits.
 - **LIFO**: multiple `defer` statements in the same block run in reverse declaration order.
-- **Always executes**: runs when the owning block falls through or exits by `break`, `continue`, `return`, value-error propagation, or panic unwinding.
+- A `defer` runs on fallthrough, loop transfer, return, business-error propagation and cancellation unwinding. Panic runs no `defer` (§8.2.1).
 - A `defer` inside a loop body runs at the end of each iteration, not at the end of the function.
 - `defer` is Xray's only deterministic-cleanup mechanism (replacing other languages' `finally`): it is bound to lexical block exits, not to a single function tail.
 - **No business error may escape a `defer` body**: the cleanup block's static error type must be `Never`, otherwise `E0387` is reported; business errors must be caught inside the `defer` body, or cleanup must use a non-throwing API. Business errors have no runtime fallback path. Full rules are in §8.3.1; the independent rules for panic during cleanup are in §8.2.5.
@@ -4683,7 +4675,7 @@ Array patterns match length: exactly the element count without `..rest`, and at 
 ### 6.10 Exhaustiveness and Match Failure
 
 - `match` over an enum expression is exhaustive (error code `E0371`, see §6.3.3).
-- Other operand types are not enforced; if no arm matches at runtime, an `PanicInfo` with code `E0442` is raised (see §18.x).
+- Other operand types are not enforced; if no arm matches at runtime, an a fatal panic with code `E0442` is raised (see §18.x).
 - Always providing a `_` fallback is recommended.
 
 ---
@@ -4815,20 +4807,21 @@ A READ struct method value `receiver.method` evaluates the receiver once at bind
 
 > Value semantics and single-XIR implementation entry points: `src/xir/xxir_verify.c`, `src/xir/xxir_error_value.inc.c`, and `src/xir/xxir_call.c`. Task 316 tracks catch, effects, and panic/defer migration; the previous analyzer/IR/VM code is migration reference material, not a second target execution pipeline.
 
-### 8.0 Design philosophy: value-return + panic boundary
+### 8.0 Business errors and fatal faults
 
 Xray separates two channels:
 
 | Channel | Syntax | Purpose |
 |--|--|--|
 | Value errors | `throws(E)`, `throw`, `try`, `catch` | Business errors and recoverable failures |
-| Panic | `catch panic` | Runtime faults such as bounds errors and division by zero |
+| Panic | No handler syntax | Faults such as an out-of-bounds access or division by zero terminate the process at the fault (§8.2.1) |
 
-- **Errors are values**: error payloads are enum values; propagation does not turn them into `PanicInfo`.
+- An error is an enum value. Propagation preserves its type and payload.
 - **Signatures determine error types**: omitting `throws` means `Never`, a guarantee of no business errors. `throws(E)` declares the permitted escaping error type; bare `throws` means `throws(Error)`. See §2.2 and §5.2 for signatures and callable types.
 - **Checking is local**: each function is checked using its body and callee signatures, without inspecting callee bodies or whole-program error inference. A named function without a clause never acquires an inferred throwing signature; see §5.2 for closures.
-- **Business errors propagate by default**: calls, awaits and scope exits propagate business errors according to lexical handling. The function signature must cover the remainder. A `try?` or `try!` expression or a try block with an ordinary catch requires a business-error source (`E0336`). A try block with only a panic handler can serve as an independent fault boundary.
+- Calls, awaits and scope exits propagate business errors by default. The signature must cover any remaining errors. Using `try?`, `try!` or a `try` statement without a business-error source reports `E0336`.
 - **Panic stays outside signatures**: a non-throwing function may still panic; `try?` never absorbs panic.
+- A possible panic adds no status check to a successful call. Only declared business errors and cancellation delivered at suspension points require status propagation.
 - **`defer` replaces `finally`**: cleanup belongs to the nearest real `{}` block and must statically have no escaping business errors (`E0387`, §8.3.1).
 
 This chapter specifies the target language rules of Task329. Smoke results determine example execution support; successful document generation does not establish implementation of `throws`, the new Task shape, or the new diagnostics.
@@ -4911,7 +4904,7 @@ try {
 - A typed `catch (e: SomeErr)` matches only when the error value satisfies `is SomeErr`, where `SomeErr` is a concrete enum error type.
 - Multiple `catch` clauses are tried in declaration order; the first match wins.
 - If every typed clause fails and there is no catch-all, the error continues propagating.
-- A `try` statement **must** be followed by at least one of `catch` or `catch panic`.
+- A `try` statement requires at least one `catch` clause.
 
 The built-in `Error` is an owned value type containing only enums. Converting an enum to Error preserves its concrete nominal identity, generic arguments, active variant, and payload; copying, storing, returning, and rethrowing obey the same value-ownership rules. Error grants no arbitrary field, construction, or visibility authority and does not implicitly prove `Sendable`. Accessing a concrete variant payload requires authorized type narrowing. Ordinary generic conversion is checked against constraints at definition and rechecked after specialization; a concrete enum at a call site cannot supply a missing definition-time proof.
 
@@ -4940,7 +4933,7 @@ try {
 - The handler first tests whether the error value has that enum type, then tries the alternatives in source order. A type, variant, literal, or range mismatch continues with the next `catch` clause; if none matches, the original error keeps propagating unchanged. A pattern handler needs no exhaustiveness and never raises a match failure (`E0442`).
 - All alternatives must bind the same names with exactly the same static types. Pattern bindings are read-only and visible only in their handler, like a catch binding.
 - A single identifier is a catch-all binding except for uppercase-leading names and bare `_`. A single uppercase-leading identifier such as `catch (NetErr)` reports `E0334` with a suggestion to write `catch (e: NetErr)`; it is neither a type filter nor a binding. `_`, literals, ranges, tuples, objects, arrays and `is` type patterns are not catch heads.
-- An ordinary `catch` cannot omit its header; only `catch panic` may.
+- A `catch` clause requires a parenthesized header.
 - Generic enum targets are checked against their constraints at definition. An unexecutable pattern handler still receives complete name, type, constraint, visibility, field, and binding checks.
 
 <!-- xr-source:example 009-8-error-handling-example-005 -->
@@ -5013,9 +5006,9 @@ ADT enums allow `match` to check exhaustiveness at compile time.
 
 `go f(...)` records the return and declared error types of `f` in `Task<T, E>`; the default error argument is `Never`. Spawning does not propagate the child's business errors to the caller, and an independent child failure does not automatically cancel its parent.
 
-- `await t` waits for `T` and propagates business errors as `E`; child panic stays on the panic channel, and a cancelled child makes the waiter enter cancellation unwinding (§10.3).
-- `t.awaitResult()` returns the four-variant `TaskResult<T, E>` without rethrowing business errors. Cancellation of the waiter itself still unwinds that waiter.
-- Default scope cancels siblings on child failure. Isolated scope lets siblings continue and aggregates child business errors as `TaskFailures<E>`. Both forms drain all members before exit. Panic follows its independent channel. Body errors B and child errors E form `B | E` and `B | TaskFailures<E>` respectively, for the enclosing signature or an ordinary catch to cover. See §10.7.
+- `await t` returns `T` on success and propagates business errors as `E`. A cancelled child starts cancellation unwinding in the waiter (§10.3). A panic in any task immediately terminates the process.
+- `t.awaitResult()` returns `Success`, `Error` or `Cancelled` of `TaskResult<T, E>` without rethrowing business errors. The waiter itself can still be cancelled.
+- Default scope cancels siblings on child failure. Isolated scope lets siblings continue and aggregates child business errors as `TaskFailures<E>`. Both forms drain all members before exit. Body errors B and child errors E form `B | E` and `B | TaskFailures<E>` respectively, for the enclosing signature or a catch clause to cover. See §10.7.
 
 <!-- xr-source:example 009-8-error-handling-example-008 -->
 ```xray @fragment
@@ -5071,34 +5064,9 @@ main()
 ```
 <!-- /xr-source -->
 
-`try?`, `try!` and a try block with an ordinary catch report `E0336` when they have no business-error source. A try block with only a panic handler may stand on its own. Error expressions within it are checked independently.
+`try?`, `try!` and a `try` statement report `E0336` when they have no business-error source.
 
 Sources include direct `throw`, calls declared to throw, and `await` or `scope` exposing business errors. The check uses declared signatures at the definition site: a call whose error type is `Never` does not count, and one whose error type mentions an unsubstituted type parameter counts as throwing, so instantiating that generic body with `Never` does not reject the body. A redundant marker at a caller that sees the complete `Never` instantiation still rejects. Actually evaluated arguments, defaults and generated initializers contribute their authentic error contracts. Nested function or closure definitions and the statement's own handlers do not contribute body sources. An inner `try?`, `try!` or ordinary catch consuming an error does not erase a source already present in an outer body; E0336 is not dead-handler analysis. Waiting on a `Task<T, Never>` is written `await t`, and sending on a channel is written `ch.send(v)`.
-
-A body with only a panic handler also permits business calls but does not catch their errors. Remaining business errors need an outer ordinary catch or the enclosing function's `throws`, otherwise they report `E0331`. Direct `throw` produces a business error itself and needs no extra try. Panic, cancellation and business errors remain separate channels.
-
-<!-- xr-source:example error-panic-only -->
-```xray @run
-enum Failure { Bad }
-fn fail() throws(Failure) { throw Failure.Bad }
-fn relay() throws(Failure) {
-    try { fail() } catch panic { print("unexpected panic") }
-}
-const (tx, rx) = Channel<i64>(1)
-tx.close()
-try { tx.send(1) } catch panic (p) { print(p.code) }
-try { relay() } catch (e: Failure) { print("business error") }
-try { throw Failure.Bad } catch (e: Failure) { print("direct throw") }
-```
-<!-- /xr-source -->
-
-<!-- xr-source:example error-panic-mixed-redundant -->
-```xray @error=E0336
-try { print(42) }
-catch (e) { print("ordinary") }
-catch panic { print("panic") }
-```
-<!-- /xr-source -->
 
 <!-- xr-source:example 009-8-error-handling-example-014 -->
 ```xray @error=E0336
@@ -5124,113 +5092,58 @@ A panic represents a **program bug or runtime invariant violation**, not busines
 - Non-exhaustive match
 - Null reference dereference
 - Runtime type assertion failure
+- Reading a value of the current module before its initializer ran (`E0505`, §11.6)
 
-Panics propagate via limited stack unwinding and generate `PanicInfo` objects with stack traces.
+A panic terminates the process at the fault in every task, test and embedding host. It does not unwind the stack, run pending `defer` blocks or release live owners. Hosts that need isolation run the program in a child process. Static checking rejects `catch panic` (`E0337`).
 
-#### 8.2.2 `catch panic`
+Physical failures such as allocation failure and reference-count overflow use the same fatal exit. During compile-time evaluation the evaluator reports a diagnostic at the `comptime` expression, releases its own resources and keeps the compiler alive.
 
-`catch panic` catches runtime faults from the panic channel:
+An out-of-bounds index terminates the process before the caller receives a result.
 
-<!-- xr-source:example 009-8-error-handling-example-015 -->
-```xray @fragment
-try {
-    var arr: Array<i64> = [1, 2, 3]
-    var v = arr[10]                          // OOB → panic
-} catch panic {
-    log("runtime fault caught")
-}
-
-try {
-    var n = 10 / 0                           // division by zero → panic
-} catch panic {
-    log("division by zero caught")
-}
-```
-<!-- /xr-source -->
-
-**`catch` and `catch panic` can coexist**, handling both channels:
-
-<!-- xr-source:example 009-8-error-handling-example-016 -->
+<!-- xr-source:example fatal-index -->
 ```xray @check
-enum AppErr { InvalidArg }
-
-fn process(input: i64) throws(AppErr) {
-    if (input < 0) { throw AppErr.InvalidArg }
+fn item(a: Array<i64>, i: i64) -> i64 {
+    return a[i]
 }
-
-fn main() {
-    try {
-        process(-1)
-    } catch (e: AppErr) {
-        print("business error")              // value-return channel
-    } catch panic {
-        print("runtime fault!")              // panic channel
-    }
-}
-main()
+print(item([1, 2, 3], 9))
 ```
 <!-- /xr-source -->
 
-**Binding and scope rules**: A `try` has at most one `catch panic`, since it matches that channel unconditionally. Its header may be omitted or written as `catch panic (p)` / `catch panic (p: PanicInfo)`; the annotation must be `PanicInfo`, not a runtime type filter. The binding is read-only and scoped to the handler. Copying or returning the reference follows class identity and ownership rules and does not grant `Sendable`. A handler protects its try body, not sibling handlers; a new panic in a handler searches the enclosing handlers. Ordinary enum errors never enter a panic handler, and panics never enter ordinary catch handlers.
+A task fault terminates the process. The waiter receives no panic result.
 
-#### 8.2.3 The `PanicInfo` class
-
-`PanicInfo` is now **used only by the panic channel**. The VM constructs `PanicInfo` objects automatically on runtime faults:
-
-<!-- xr-source:example 009-8-error-handling-example-017 -->
-```xray @fragment
-class PanicInfo {
-    message: string             // human-readable message (e.g. "index out of bounds")
-    stack: Array<string>        // automatically captured call stack
-    cause: PanicInfo?           // chained cause
-    code: i64                   // error code
-    data: JSON.Value            // additional data; JSON null when absent
-    replacedError: Error?      // read-only; owned error replaced by cleanup panic, or null
-
-    init(message: string = "", cause: PanicInfo? = null) { /* runtime implementation omitted */ }
-    toString() -> string { /* runtime implementation omitted */ }
+<!-- xr-source:example fatal-task -->
+```xray @check
+fn worker(n: i64) -> i64 {
+    return 42 / n
 }
+const task = go worker(0)
+print(await task)
 ```
 <!-- /xr-source -->
 
-User code generally does not construct `PanicInfo` directly — use `throw <enum>` for business errors.
+Standard output retains `before`. The program never prints `cleanup`.
 
-`replacedError` is read-only and owns the original complete business-error value. It is set when a cleanup panic replaces a business error in flight, and is `null` otherwise. The original error no longer propagates but remains readable through this field. `cause` continues to represent only a chain of panics; it does not wrap business errors.
-
-**Reading panic details in `catch panic`**: `catch panic (p)` binds the `PanicInfo` object to `p`, so you can read `message`, `code`, `stack`, and the other fields:
-
-<!-- xr-source:example 009-8-error-handling-example-018 -->
-```xray @run
-fn main() {
-    var arr: Array<i64> = [1, 2, 3]
-    try {
-        print(arr[10])                       // out of bounds → panic
-    } catch panic (p) {
-        print("message:", p.message)         // array index out of range: 10 (length 3)
-        print("code:", p.code)               // 430
-    }
+<!-- xr-source:example fatal-defer -->
+```xray @check
+fn readAt(i: i64) {
+    const values = [1, 2, 3]
+    defer { print("cleanup") }
+    print("before")
+    print(values[i])
 }
-
-main()
-```
-```output
-message: array index out of range: 10 (length 3)
-code: 430
+readAt(9)
 ```
 <!-- /xr-source -->
 
+#### 8.2.4 Panic diagnostics
 
-
-#### 8.2.4 Top-level diagnostic for an uncaught panic
-
-A panic that reaches the top level uncaught by any `catch panic` prints its main
-diagnostic to stderr and exits with code 1:
+The runtime flushes standard output, writes the main diagnostic to stderr and exits with code 1. See §8.2.5 for a double fault during cancellation.
 
 ```
 [Uncaught Panic] E<code>: <message>
 ```
 
-When `replacedError` is not `null`, print the following context on the line immediately after the main diagnostic. Format `<original error value>` using the business-error value format in §8.1.1. Omit the line when no error was replaced:
+When the panic occurs in a `defer` that runs while a business error propagates (§8.2.5), print the replaced error on the line immediately after the main diagnostic. Format `<original error value>` using the business-error value format in §8.1.1. Omit the line when no error was replaced:
 
 ```
 [Replaced Error] <original error value>
@@ -5241,9 +5154,10 @@ and an out-of-bounds write prints
 `[Uncaught Panic] E0430: array index out of range: 9 (length 3)`.
 
 **Backend contract**: the VM and AOT (`xray build --native`) produce
-**byte-identical** observable results for the same fault — exit code, stdout, the
-main stderr diagnostic and the optional `[Replaced Error]` line (the code, message
-and error value come from shared formatters). The contract covers exactly that surface.
+**byte-identical** observable results for the same fault — exit code, stdout (including
+which `defer` blocks ran), the main stderr diagnostic and the optional `[Replaced Error]`
+line (the code, message and error value come from shared formatters). The contract
+covers exactly that surface.
 
 **Presentation details, outside the contract**:
 
@@ -5261,22 +5175,14 @@ and error value come from shared formatters). The contract covers exactly that s
 
 #### 8.2.5 Panic during cleanup
 
-A panic may be caught by a handler inside its `defer`. If it escapes cleanup, the active unwinding context determines the result:
+A panic during `defer` terminates the process immediately, without further cleanup. Normal scope exit uses the main diagnostic in §8.2.4. Two contexts provide additional information.
 
-| Context | Result |
-|---|---|
-| Normal scope exit, including `return`, `break` and `continue` | The panic becomes the current panic and propagates normally; an enclosing `catch panic` may catch it |
-| A business error is in flight | The panic replaces that error and propagates normally; an enclosing `catch panic` may catch it. `PanicInfo.replacedError` owns the original error and §8.2.4 prints it if the panic remains uncaught |
-| Another panic is already unwinding | A double fault ends execution immediately and uncatchably; a standalone program exits with code 70, while an embedded host ends only the current execution and remains alive |
-| Cancellation is unwinding | The same double-fault rule applies |
-
-A double-fault diagnostic preserves the new panic's code and message, cleanup context and the original panic or cancellation context. When a panic was already in flight, report both the original and new panics. A new business-error wrapper cannot bypass the static rule in §8.3.1. Malformed artifacts violating a non-throwing signature or native protocol are invalid execution boundaries, not valid business-error propagation.
-
-Compile-time evaluation has an independent host boundary: a single cleanup panic is an ordinary CTFE panic compilation failure; a double fault is a `CLEANUP_PANIC` compilation failure. Both release only the current job's resources without terminating the compiler process. These are target rules; Task329 P2 owns execution-path adaptation and validation.
+- During business-error propagation the diagnostic includes `[Replaced Error]` and the original error value. The exit code is 1.
+- During cancellation unwinding this is a double fault. The exit code is 70. The diagnostic preserves the new panic code and message, the cleanup context and the cancellation.
 
 ### 8.3 `defer` — resource cleanup
 
-`defer` is a block-scoped cleanup statement guaranteed to run when the owning block exits (whether by fallthrough, `break` / `continue`, `return`, `throw`, or panic). Syntax: see §4.9.
+`defer` runs on block fallthrough, `break`, `continue`, `return`, business-error propagation and cancellation unwinding. A panic triggers no cleanup. See §4.9 for syntax.
 
 A cleanup block reads its outer bindings at exit. A movable owner read by the block may not be moved or returned before the block exits (`E0382`); code that needs a registration-time value must create an explicit copy first. This owner-lifetime rule is independent of the error-channel rules below.
 
@@ -5298,7 +5204,7 @@ fn fetch(url: string) throws(IoErr | FetchErr) -> string {
 **Rules**:
 - `defer` belongs to the nearest real `{}` block; a top-level function-body `defer` still runs when the function exits
 - Multiple `defer`s in the same block run in **LIFO** order
-- `defer` executes on block fallthrough, `break`, `continue`, `return`, `throw`, and panic unwinding
+- `defer` covers fallthrough, `break`, `continue`, `return`, business-error propagation and cancellation unwinding.
 - A `defer` in a loop body runs as each iteration exits
 - No business error may escape a `defer` body (see §8.3.1)
 - A `defer` body must not directly or transitively suspend or create a task (`E0392`); an unresolved dynamic call fails closed with `E0444` before the side effect
@@ -5344,7 +5250,7 @@ main()
 ```
 <!-- /xr-source -->
 
-**Rule D3 (panic)**: a static guarantee of no business errors does not guarantee freedom from panic. A panic escaping cleanup during normal exit or business-error propagation propagates normally and may be caught by an enclosing `catch panic`. Only a double fault while another panic or cancellation is already unwinding ends execution uncatchably (§8.2.5). There is no E0443 runtime fallback for business errors escaping `defer`.
+**Rule D3 (panic)** A cleanup body may still panic. Section 8.2.5 applies.
 
 ### 8.4 Optional and error handling
 
@@ -5374,6 +5280,44 @@ main()
 
 
 
+A negative input is a recoverable business error. Zero terminates the process at the division.
+
+<!-- xr-source:example fatal-business -->
+```xray @check
+enum InputError { Negative }
+fn checked(n: i64) throws(InputError) -> i64 {
+    if (n < 0) { throw InputError.Negative }
+    return 12 / n
+}
+try { print(checked(-1)) } catch (e) { print("negative") }
+```
+<!-- /xr-source -->
+
+If users can supply zero, check the divisor and report a declared error before dividing.
+
+<!-- xr-source:example checked-divisor -->
+```xray @check
+enum ArithmeticError { Zero }
+fn divide(a: i64, b: i64) throws(ArithmeticError) -> i64 {
+    if (b == 0) { throw ArithmeticError.Zero }
+    return a / b
+}
+print(try? divide(10, 0))
+```
+<!-- /xr-source -->
+
+When an index outside the array is expected, the function can return an optional value.
+
+<!-- xr-source:example checked-index -->
+```xray @check
+fn at(a: Array<i64>, i: i64) -> i64? {
+    if (i < 0 || i >= len(a)) { return null }
+    return a[i]
+}
+print(at([1, 2, 3], 10) ?? -1)
+```
+<!-- /xr-source -->
+
 ### 8.5 Decision tree: which mechanism to choose
 
 Choose by "**how the caller has to handle the failure**":
@@ -5383,7 +5327,7 @@ Does the caller need to handle the failure?
 │
 ├─ No (fatal / unrecoverable / program bug)
 │   ↓
-│   panic (triggered automatically by the runtime; catch panic for outer fallback)
+│   panic (the process ends at the fault)
 │
 ├─ Yes, with structured causes
 │   ↓
@@ -5408,7 +5352,7 @@ Reference table:
 |--|--|--|
 | Business errors, recoverable failures | `throw <enum>` + `catch` | `throw ParseErr.Empty` |
 | Map lookup, optional fields | `T?` | `map.get(k) -> Value?` |
-| Runtime fault fallback | `catch panic` | Array OOB, division by zero |
+| Runtime fault | Panic terminates the process | Array bounds, division by zero |
 | Multi-branch result | enum | `nextEvent() -> NetEvent` |
 | Primary result + metadata | tuple | `parse(s) -> (Ast, i64)` |
 
@@ -5463,20 +5407,6 @@ Current implementation qualification of complete type and operation families is 
 ```xray @fragment
 var port = config?.port ?? 8080
 var user = db.findUser(id) ?? guestUser
-```
-<!-- /xr-source -->
-
-#### Pattern 4: catch panic for runtime fault fallback
-
-<!-- xr-source:example 009-8-error-handling-example-025 -->
-```xray @check
-fn safeDivide(a: i64, b: i64) -> string {
-    try {
-        return string(a / b)
-    } catch panic {
-        return "error: division by zero"
-    }
-}
 ```
 <!-- /xr-source -->
 
@@ -5540,31 +5470,6 @@ body
 defer 2
 defer 1
 caught
-```
-<!-- /xr-source -->
-
-
-
-
-#### Example 3: `catch panic` with fault details
-
-<!-- xr-source:example 009-8-error-handling-example-028 -->
-```xray @run
-fn main() {
-    var arr: Array<i64> = [1, 2, 3]
-    try {
-        print(arr[10])
-    } catch panic (p) {
-        print("message:", p.message)         // prints message: array index out of range: 10 (length 3)
-        print("code:", p.code)               // prints code: 430
-    }
-}
-
-main()
-```
-```output
-message: array index out of range: 10 (length 3)
-code: 430
 ```
 <!-- /xr-source -->
 
@@ -5664,9 +5569,9 @@ fn pickValue<K: Hashable, V>(k: K, v: V) -> V {
 `Equal` is a built-in predicate rather than a user-implementable interface. Its first domain is
 bool, the eight fixed-width integers, f32/f64, string and recursive Array<T> where T: Equal.
 `<T: Equal>` and `where T: Equal` mean the same condition and conjoin other requirements.
-An unused unconstrained T definition cannot compare or forward to assertEqual. Comparable,
+An unused unconstrained T definition cannot compare or forward to expectEqual. Comparable,
 Hashable and a same-named user interface do not supply this proof. Equal grants only same-T
-==, != and assertEqual, without reflexivity, ordering, key equivalence, display, member or
+==, != and expectEqual, without reflexivity, ordering, key equivalence, display, member or
 construction authority. Nominal/derive, nullable, Map/Set/JSON and other domains require
 separate admission; unimplemented operations reject explicitly. See §17.33.
 
@@ -6013,7 +5918,7 @@ fn main() throws(Failure) {
 <!-- /xr-source -->
 
 - When a task whose handle was released without being observed ends with a business error, the runtime reports `[Unobserved Error]` and the task's start location on standard error, and the program continues.
-- When a task whose handle was released and that is not a `scope` member ends with a panic, the runtime reports `[Unobserved Panic]` and the panic location, and ends the program with a failure status as an uncaught panic in the root task does (§8.2.4).
+- A panic in any task terminates the process at the fault, regardless of handle lifetime or scope membership (§8.2).
 
 ### 10.3 `await` — wait for a result
 
@@ -6042,9 +5947,9 @@ var bounded = Task.timeout(task, 1000)
 <!-- /xr-source -->
 
 - The business error type is exactly the Task's `E`; no inference from the spawn site or worker body is needed. Cancellation is not a business error and never enters this type.
-- Child enum errors use the value-error channel; child panic uses the panic channel. A successful `null` is a real Optional result, not cancellation or failure.
+- A child propagates enum errors as declared. A successful `null` is a real Optional result. A task panic terminates the process at the fault.
 - Task results must be copyable and Sendable. Repeated waits produce logical value copies while preserving class and synchronization identities. Failure to copy a result does not consume or modify the task's terminal outcome.
-- **Waiting on a cancelled task**: when the awaited task ends `Cancelled`, the waiter itself enters cancellation unwinding at that `await` (§10.4). It runs its defers, neither `catch (e)` nor `catch panic` intercepts the unwinding, the waiter also ends `Cancelled`, and the same rule then applies to whoever waits on it. Cancellation therefore propagates up the chain of waiters and never enters any function's error signature. A waiter whose own cancellation was already requested unwinds at that suspension point under §10.4 as well.
+- **Waiting on a cancelled task**: when the awaited task ends `Cancelled`, the waiter itself enters cancellation unwinding at that `await` (§10.4). It runs its defers, no `catch` clause intercepts the unwinding, the waiter also ends `Cancelled`, and the same rule then applies to whoever waits on it. Cancellation therefore propagates up the chain of waiters and never enters any function's error signature. A waiter whose own cancellation was already requested unwinds at that suspension point under §10.4 as well.
 - To observe cancellation without propagating it, use `t.awaitResult()` or `t.poll()`, which report it as the value `TaskResult.Cancelled` (§10.4).
 
 Multiple-task waits use suspending library functions without an `await` prefix:
@@ -6062,9 +5967,9 @@ After selecting an outcome under its own rules, `Task.first`, `Task.firstSuccess
 
 Remaining tasks retain their original scope and executor ownership. The executor continues to own and drive them to terminal states. An aggregate call does not detach members from their scopes; a scope still waits for all members to terminate and finish cleanup before exit. Code after the aggregate call may therefore overlap cancellation and cleanup, while scope exit remains a complete lifetime boundary. Cooperative cancellation guarantees neither preemption nor a fixed return deadline. External program completion still follows the executor shutdown rules. Cancellation unwinding of the current waiter is unchanged.
 
-Later outcomes of the remaining tasks do not retroactively replace an aggregate result already returned. Their subsequent errors, panic and cleanup failures continue through their original owners and applicable channels; early aggregate return cannot discard them. This rule specifies return and cleanup timing. It does not settle the mixed-outcome arbitration for `Task.firstSuccess` described below or change `Task.timeout`.
+Later outcomes of the remaining tasks do not retroactively replace an aggregate result already returned. Their subsequent business errors and cancellation continue through their original owners and applicable channels; early aggregate return cannot discard them. A panic in any task terminates the process. This rule specifies return and cleanup timing. It does not settle the mixed-outcome arbitration for `Task.firstSuccess` described below or change `Task.timeout`.
 
-The first three functions accept homogeneous `Array<Task<T, E>>`, without implicit erasure of heterogeneous result or error types. Use a scope and individual waits for different types. `TaskFailures<E>` records only business failures: task debug names, positions, and error values E. It contains neither `PanicInfo` nor `Cancelled`. A scope position is the actual member registration ordinal; a library aggregate position is the input position. This semantic notation does not define concrete field names. Panic always uses its independent channel. Success-versus-panic races in `Task.firstSuccess` and mixed outcomes when none succeeds require separate joint execution-interface decisions; they cannot be inferred from the business aggregate type.
+The first three functions accept homogeneous `Array<Task<T, E>>`, without implicit erasure of heterogeneous result or error types. Use a scope and individual waits for different types. `TaskFailures<E>` records only business failures: task debug names, positions, and error values E. It contains no `Cancelled`. A scope position is the actual member registration ordinal; a library aggregate position is the input position. This semantic notation does not define concrete field names. Mixed outcomes when no task succeeds in `Task.firstSuccess` require a separate decision.
 
 ### 10.4 The `Task<T, E>` handle
 
@@ -6074,7 +5979,7 @@ The first three functions accept homogeneous `Array<Task<T, E>>`, without implic
 |--|--|--|
 | `t.cancel()` | `fn()` | Idempotently request cooperative cancellation |
 | `t.poll()` | `fn() -> TaskResult<T, E>?` | Nonblocking; `null` while unfinished |
-| `t.awaitResult()` | `fn() -> TaskResult<T, E>` | Suspend until terminal; report child errors and panic as values |
+| `t.awaitResult()` | `fn() -> TaskResult<T, E>` | Suspend until terminal; report child business errors as values |
 
 <!-- xr-source:example coro-task-handle -->
 ```xray @fragment
@@ -6084,11 +5989,11 @@ var outcome = t.awaitResult()
 ```
 <!-- /xr-source -->
 
-`TaskResult<T, E>` has exactly four terminal variants: `Success(T)`, `Error(E)`, `Panic(PanicInfo)`, and `Cancelled`. Parentheses describe payload types, not construction syntax or field names. The outer Optional of `poll()` represents unfinished work; `Task.timeout` represents timeout as an error. Returning a terminal outcome does not exempt the waiter from its own cancellation unwinding.
+`TaskResult<T, E>` has exactly three terminal variants, `Success(T)`, `Error(E)` and `Cancelled`. Parentheses describe payload types, not construction syntax or field names. The outer Optional of `poll()` represents unfinished work; `Task.timeout` represents timeout as an error. Returning a terminal outcome does not exempt the waiter from its own cancellation unwinding.
 
-Task publication and repeated observation require copyable, Sendable T and E. The entire reachable PanicInfo graph must also be owned, copyable and Sendable; a read-only binding alone is insufficient. The task retains its terminal outcome, and each observer receives an independent logical snapshot. Value copies and identity references follow their ownership rules without borrowing a retired executor frame.
+Task publication and repeated observation require copyable, Sendable T and E. The task retains its terminal outcome, and each observer receives an independent logical snapshot. Value copies and identity references follow their ownership rules without borrowing a retired executor frame.
 
-**Cancellation** is checked only at suspension points, including `await`, Channel operations, `select`, `Task.yieldNow()`, sleep and IO. A cancelled task runs its defers and unwinds. Neither `catch (e)` nor `catch panic` intercepts this, and it does not enter the task function's error signature. A task that waits on it with `await` or an aggregate function enters cancellation unwinding as well (§10.3); `awaitResult()` and `poll()` report `TaskResult.Cancelled` without propagating it. When cancellation unwinding reaches the logical root task the program ends: a standalone program prints an `[Uncaught Cancellation]` diagnostic to stderr and exits with code 1 (matching uncaught errors and panic in §8), while an embedding host ends only the current execution.
+**Cancellation** is checked only at suspension points, including `await`, Channel operations, `select`, `Task.yieldNow()`, sleep and IO. A cancelled task runs its defers and unwinds. No `catch` clause intercepts this, and it does not enter the task function's error signature. A task that waits on it with `await` or an aggregate function enters cancellation unwinding as well (§10.3); `awaitResult()` and `poll()` report `TaskResult.Cancelled` without propagating it. When cancellation unwinding reaches the logical root task the program ends: a standalone program prints an `[Uncaught Cancellation]` diagnostic to stderr and exits with code 1 (matching uncaught errors and panic in §8), while an embedding host ends only the current execution.
 
 `Task.checkCancelled()` is an explicit cancellation checkpoint permitted in `nosuspend` functions. It never yields. It returns immediately without a pending request and otherwise starts cancellation unwinding with the original request location. A `defer` and the functions it calls mask the current task’s cancellation request, including across suspension during cleanup.
 
@@ -6222,14 +6127,16 @@ ScopeStmt ::= 'scope' ('(' 'isolated' ')')? Block
 
 Both forms are statements and wait for all members to terminate and finish cleanup before exit. Business errors propagate at the exit boundary and must be covered by an enclosing ordinary catch or function signature. Calls within the body follow the same rule. An ordinary catch protects its lexical body. Nested functions and closures use their own signatures.
 
-| Form | On child failure (including panic) | On exit |
+A panic in any member terminates the process at the fault (§8.2). This table specifies business-error handling.
+
+| Form | On child business error | On exit |
 |--|--|--|
-| Default `scope` | Cancel the remaining siblings | Propagate the first successfully published panic if present; otherwise the first successfully published body or child business error |
-| `scope(isolated)` | Let siblings continue | Propagate panic on its channel if present; otherwise propagate a body business error directly, or aggregate child business errors as `TaskFailures<E>` when no body business error exists |
+| Default `scope` | Cancel remaining siblings | Propagate the first successfully published business error from the body or a child |
+| `scope(isolated)` | Let siblings continue | Propagate a body business error directly, or aggregate child business errors as `TaskFailures<E>` when no body business error exists |
 
-Let B be the business errors escaping the body after local catches, including errors raised by handlers, and E the union of the declared error types of direct go children. Default scope has complete business error type `B | E`; isolated scope has `B | TaskFailures<E>`, with no child business aggregate channel when E=Never. Both forms have business error type Never when B and E are Never. This empty-channel rule does not define `TaskFailures<Never> = Never` in every type position. `try?` / `try!` can remove business escape, but cannot catch panic. The full escaping set must still fit the enclosing function's declaration.
+Let B be the business errors escaping the body after local catches, including errors raised by handlers, and E the union of the declared error types of direct go children. Default scope has complete business error type `B | E`; isolated scope has `B | TaskFailures<E>`, with no child business aggregate channel when E=Never. Both forms have business error type Never when B and E are Never. This empty-channel rule does not define `TaskFailures<Never> = Never` in every type position. `try?` / `try!` can remove business escape, but cannot intercept a panic. The full escaping set must still fit the enclosing function's declaration.
 
-On normal completion, execute the body’s `defer` blocks, then release its local bindings, then join the members, including any started by a body `defer`. A worker pool whose scope holds the last sender can therefore terminate through automatic closure. This order governs the timing of reference release. Body Error, Panic or an outward return/break/continue cancels and drains accepted members in both forms. An isolated child failure alone does not cancel siblings. A pending normal control transfer must own its value and retain the body frame and valid loans; it is fulfilled only after draining finds no higher-priority failure, so return cannot swallow child panic. Multiple panics select the first successful publisher without promising wall-clock order. Other failures retain their original payloads for secondary diagnostics and release under unique ownership. When an isolated body error propagates directly, child business errors are secondary diagnostics; the body error is not implicitly wrapped.
+On normal completion, execute the body’s `defer` blocks, then release its local bindings, then join the members, including any started by a body `defer`. A worker pool whose scope holds the last sender can therefore terminate through automatic closure. This order governs the timing of reference release. A body error or an outward return/break/continue cancels and drains accepted members in both forms. An isolated child failure alone does not cancel siblings. A pending normal control transfer must own its value and retain the body frame and valid loans; it is fulfilled only after draining finds no higher-priority failure. Other failures retain their original payloads for secondary diagnostics and release under unique ownership. When an isolated body error propagates directly, child business errors are secondary diagnostics; the body error is not implicitly wrapped.
 
 <!-- xr-source:example coro-scope -->
 ```xray @check
@@ -6275,7 +6182,7 @@ Copyable Sendable values crossing tasks preserve logical copies. Noncopyable Sen
 | `sync.RwLock<T>` | `read<U>(body: fn(T) -> U) -> U`, `write<U>(body: fn(ref T) -> U) -> U` |
 | `sys.OsMutex` / `sys.OsRwLock` and related types | Synchronization operations that block an OS thread |
 
-Mutex and RwLock callbacks are nonescaping by default. A writing callback's `ref T` refers to the actual locked value and cannot be stored or escape. After exclusive locking, the value follows the exclusive demotion or COW rules of §16.3.1, with reachable objects re-promoted before unlock. Reading callbacks use the ordinary READ value contract. Coroutine-domain callbacks may suspend, and waiting leaves the worker available. Panic or cancellation releases the lock through cleanup, completed modifications remain, and locking introduces no poisoning state. Current entry-point qualification is specified in §17.
+Mutex and RwLock callbacks are nonescaping by default. A writing callback's `ref T` refers to the actual locked value and cannot be stored or escape. After exclusive locking, the value follows the exclusive demotion or COW rules of §16.3.1, with reachable objects re-promoted before unlock. Reading callbacks use the ordinary READ value contract. Coroutine-domain callbacks may suspend, and waiting leaves the worker available. Cancellation releases the lock through cleanup, completed modifications remain, and locking introduces no poisoning state. Current entry-point qualification is specified in §17.
 
 #### `Atomic<T>` — lock-free atomic type
 
@@ -6330,7 +6237,7 @@ Copies of an `Atomic` handle share one atomic object; each construction creates 
 | store | Relaxed / Release / SeqCst |
 | add/sub/fetchAdd/fetchSub/swap/toggle/compareExchange | All five Ordering variants |
 
-Omitting the ordering selects `SeqCst`. Only prelude `Ordering` values are accepted; a user enum with the same name is a different type and cannot act as a memory order. A memory order known to be invalid at compile time (for example `load(Ordering.Release)`) is a compile error. An invalid order supplied at run time ends the current execution after the receiver and all arguments are evaluated in source order and before any atomic read or write; atomic state is unchanged, and neither `catch` nor `catch panic` intercepts it.
+Omitting the ordering selects `SeqCst`. Only prelude `Ordering` values are accepted; a user enum with the same name is a different type and cannot act as a memory order. A memory order known to be invalid at compile time (for example `load(Ordering.Release)`) is a compile error. An invalid order supplied at run time ends the current execution after the receiver and all arguments are evaluated in source order and before any atomic read or write; atomic state is unchanged, and no `catch` clause intercepts it.
 
 compareExchange is strong CAS and returns a real `(T, bool)` Tuple without visible spurious failure. One ordering determines the success/failure pair:
 
@@ -6407,7 +6314,7 @@ A program has one logical root task: the top-level code of its entry module. A f
 - After the root task's body ends, the program runs every non-background task already started to its terminal state, then cancels the background tasks still running (§10.2) and waits for them to reach a terminal state, and only then reports completion; an ordinary child failure does not replace the root outcome. A background task cancelled because the program ends is not an unobserved failure.
 - While a non-background task has not reached a terminal state, and every remaining task is waiting with no external event able to wake any of them, the program ends with an error instead of hanging. When only background tasks are left waiting, the program ends as the previous rule says, without an error.
 - While the program waits for tasks after the root task ended, SIGINT (Ctrl-C) first lists the tasks keeping the program running (number, name, start, and where each waits or that it runs), then takes SIGINT's own action; a process that inherited SIGINT as ignored keeps ignoring it. When the environment variable `XRAY_ALIVE_REPORT_MS` is a positive number, the same list is also written once the wait has lasted that many milliseconds, and the program goes on.
-- The complete terminal outcome published across a Task boundary must satisfy the owned and Sendable rules, not only the success value `T`: a business error is checked across the payloads of every variant of its enum, not only the variant actually thrown; a generic error type must be constrained to both `Error` and `Sendable` at its definition; and the entire reachable `PanicInfo` graph must be copyable and Sendable.
+- The complete terminal outcome published across a Task boundary must satisfy the owned and Sendable rules, not only the success value `T`: a business error is checked across the payloads of every variant of its enum, not only the variant actually thrown; a generic error type must be constrained to both `Error` and `Sendable` at its definition.
 - A `class` is not Sendable by default. A class that explicitly writes `implements Sendable` must have only Sendable fields, and those fields cannot be rebound after construction; copying such an object preserves its identity. An ordinary interface with the same name cannot stand in for Sendable.
 
 Runtime capabilities propagate only from final artifact roots such as the executable entry and manifest-selected C exports. An unreachable helper containing `go`, `await`, or Channel operations does not force the artifact to link a scheduler, timer, netpoll, or hosted runtime.
@@ -6643,6 +6550,7 @@ Xray builds a complete **module dependency graph** (DAG) at compile time:
 2. The graph is topologically sorted to determine module initialization order.
 3. If a **circular dependency** is detected (SCC size > 1 or self-loop), compilation fails with `E0504` and reports a concrete cycle path such as `a.xr -> b.xr -> a.xr`.
 4. Modules are initialized in topological order, from leaf modules (no dependencies) to the entry module. An imported module runs only its module-state initializers and contains no other executable top-level statements (§5.2.8); the entry file runs all of its top-level statements last.
+5. The module graph orders modules only. Within one module, initializers run in declaration order, and an earlier initializer can reach a value of the same module that is not yet initialized through a function call. Such a read is a program defect: it panics with `E0505` at the read (§8.2.1) and never yields a zero or stale value.
 
 Selective imports (`import { foo } from "./m"`) are resolved at compile time to fixed module indices and export slots, resulting in O(1) indexed access at runtime with no string lookup.
 
@@ -6703,7 +6611,7 @@ Xray marks test functions with the **`@test` attribute**, **not** with a `test("
 
 <!-- xr-source:grammar 013-12-testing-grammar-01 -->
 ```ebnf
-TestDecl ::= '@test' FnDecl
+TestDecl ::= '@test' ('(' ('skip' | 'timeout' ':' IntegerLiteral | 'panics' ':' StringLiteral) ')')? FnDecl
 ```
 <!-- /xr-source -->
 
@@ -6711,14 +6619,14 @@ TestDecl ::= '@test' FnDecl
 ```xray
 @test
 fn test_addition() {
-    assertEqual(1 + 1, 2)
+    expectEqual(1 + 1, 2)
 }
 
 @test
 fn test_with_assertions() {
     var result = compute()
-    assertEqual(result, 42)
-    assert(result > 0)
+    expectEqual(result, 42)
+    expect(result > 0)
 }
 ```
 <!-- /xr-source -->
@@ -6726,8 +6634,8 @@ fn test_with_assertions() {
 **Semantics**:
 - Functions annotated with `@test` are auto-discovered and run by `xray test`; ordinary functions are not.
 - Test naming convention: `test_xxx` (snake_case), descriptive.
-- Test functions take no parameters and return nothing; expectations are expressed via the `assert*` family.
-- Tests and hooks must be non-generic top-level functions with bodies, not methods, nested functions, or closures. A function that only throws is valid. A role does not change export permissions or effects and does not imply `no_suspend`.
+- Tests take no arguments and return no value. Tests and hooks implicitly declare `throws(TestFailure)`. Calls to the `expect` family propagate this error by default. Other `throws(E)` calls follow §8.1.
+- Tests and hooks must be non-generic top-level functions with bodies. Members, nested functions and closures are ineligible. A function that only throws is valid. The role preserves export permissions and does not imply `no_suspend`.
 - Discovery selects declarations in the current entry module only. Imported tests do not run automatically. Each test file may own module state when used as an entry; this does not relax the state restrictions on imported modules.
 - A file may contain **any number** of `@test` functions; they run in declaration order within that file. Multiple files may run in parallel with `-j N`, each in its own isolate.
 
@@ -6746,17 +6654,15 @@ xray test -j 4 tests/                      # file-level parallelism
 
 ### 12.3 Assertion API
 
-Xray provides assertion functions as **global builtins** (no `import test` needed). Full signatures are in [§13.5](#135-assertions-for-testing).
+Each test assertion is available in the prelude and declares `throws(TestFailure)`. The `TestFailure` error enum carries a message and source location. The runner records a failed item and proceeds to the next one. Propagating the error runs `defer` as specified in §8.3.
 
-| Function | Semantics |
-|--|--|
-| `assert(cond, msg?)` | throws when `cond` is false |
-| `assertEqual(a, b, msg?)` | deep-equal values of the same static type; renders both on failure |
-| `assertThrows(action, msg?)` | passes only when `action()` returns a typed error |
-| `assertPanics(action, msg?)` | passes only when `action()` panics |
+| Function | Condition for success |
+|---|---|
+| `expect(cond, msg?)` | The boolean `cond` is true |
+| `expectEqual(a, b, msg?)` | The two values have the same static type and compare equal using the `Equal` constraint and the relation of `==` (§9.2) |
+| `expectThrows(action, msg?)` | Invoking the zero-argument `action` throws a declared business error |
 
-`assert` accepts only `bool`; use `assert(!cond)` for a negative boolean condition. Typed
-errors and panics are distinct failure channels and their assertions are not interchangeable.
+The optional argument `msg` has non-nullable type `string` and defaults to `""`. Evaluate arguments once in source order, including the message on success. `expectEqual` checks `Equal` at the definition site and reports both values on mismatch. Arrays compare element by element. Shared storage does not change NaN equality. `expectThrows` observes only the invocation. Errors evaluating arguments propagate normally. A normal return destroys the result exactly once before reporting the missing error. Cancellation, panic and resource failure cannot satisfy an expectation. An `assert` failure remains fatal even in tests (§13.5).
 
 ### 12.4 Async Tests
 
@@ -6768,7 +6674,7 @@ A `@test` function body may use `go`, `await`, and aggregate waits such as `Task
 fn test_async_fetch() {
     var task = go fetch_data("http://...")
     var result = await task
-    assertEqual(result.status, 200)
+    expectEqual(result.status, 200)
 }
 ```
 <!-- /xr-source -->
@@ -6779,13 +6685,17 @@ Public Xray attributes come from one registry, exposed by `xray language attribu
 
 | Attribute | Description |
 |---|---|
-| `@test` / `@test(skip)` / `@test(timeout: N)` | test, skipped test, or per-test timeout in milliseconds |
+| `@test` / `@test(skip)` / `@test(timeout: N)` / `@test(panics: "E0430")` | Test, skip, timeout in milliseconds or expected fatal diagnostic |
 | `@before_all` / `@after_all` | run once before/after the file's suite |
 | `@before_each` / `@after_each` | run before/after every non-skipped test |
 
 `N` is an integer literal in `0..2147483647`; zero leaves the file deadline unchanged. Empty parentheses, unknown parameters, and repeated or conflicting roles are invalid. `@test(skip)` prevents automatic test-entry execution, but its body is still fully type checked and otherwise valid ordinary calls remain legal. Test roles grant no additional ordinary function-call permission.
 
-Hooks and tests within a file share one Instance. The first selected call runs normal module initialization once; later calls retain that Instance's state. Failed initialization remains sticky and cannot be retried or bypassed by starting the next item. The Source-owned directory records actual specialized function identities. The directory grants no authority: restricted starts still validate the sealed Program's role and root-module identity.
+`@test(panics: "E0430")` runs the item in a child process. The item passes only if the child exits with code 1 and stderr contains the specified diagnostic code. A normal return, a different exit code or a mismatched diagnostic fails the item. Static checking rejects the attribute on platforms without child processes.
+
+The runner records the test name on entry to each item. A panic in an ordinary test or hook terminates the test process. Its diagnostic includes the current test name on a separate line at the end. See §8.2 for exit rules.
+
+Hooks and tests within a file share one Instance in each process. The first selected call runs normal module initialization once; later calls retain that Instance's state. Failed initialization remains sticky and cannot be retried or bypassed by starting the next item. The Source-owned directory records actual specialized function identities. The directory grants no authority: restricted starts still validate the sealed Program's role and root-module identity.
 
 Other public attributes include `@deprecated("...")`, `@derive(Inspect, JSON, Eq, Hash, Clone)` (`Hash` requires `Eq`), plus the stable, low-level AOT code-shape directives `@inline` / `@noinline`. The public surface is seven ordinary/test/metadata attributes plus two code-shape directives; the count is not a compatibility goal, while category and semantic orthogonality are constraints. The latter two apply only to functions or methods, take no arguments, and cannot annotate the same declaration together. They do not change language semantics, effects, or ABI: the VM ignores them, while AOT respectively prefers expansion or preservation of a native call boundary. They are only for low-level hot paths backed by real benchmarks and generated-code shape gates; they neither unlock ordinary optimization nor guarantee that every call edge is eligible.
 
@@ -6884,7 +6794,7 @@ Current XIR admits `i64.tryParse`, `f64.tryParse` and `bool.tryParse` through th
 | `typeName<T>()` | `() -> string` | returns the name of static type `T` |
 | `x is T` | expression | runtime type check; the analyzer may narrow types |
 
-The current XIR value-query subset admits `typeName(value)` only when no lexical or module binding shadows the builtin. One ordinary READ argument is evaluated once under normal semantics. Admitted scalars and Atomic/PanicInfo use shared type names; Unit is `()`, while bare or grouped null is `null`. Top-level Array/callable values report `Array`/`function`; concrete nominal values report their declaration name and closed type arguments, with Array arguments showing their element type. A present Nullable reports the element's family or nominal name; none reports `null`. Name bytes belong to the receiving owner. The 256-byte name and 32-level recursion limits report budget failure without truncation.
+The current XIR value-query subset admits `typeName(value)` only when no lexical or module binding shadows the builtin. One ordinary READ argument is evaluated once under normal semantics. Admitted scalars and Atomic use shared type names; Unit is `()`, while bare or grouped null is `null`. Top-level Array/callable values report `Array`/`function`; concrete nominal values report their declaration name and closed type arguments, with Array arguments showing their element type. A present Nullable reports the element's family or nominal name; none reports `null`. Name bytes belong to the receiving owner. The 256-byte name and 32-level recursion limits report budget failure without truncation.
 
 Generic Array<T>/callable<T> family names are available at the definition. Queries of T itself, nominal types with open arguments and T?, concrete dynamic enum names through Error existentials, `typeName<T>()` and full reflection remain unimplemented. This admission boundary preserves those legal language forms. Their later implementation must retain the query in Checked, specialize and recheck it without revisiting AST to invent capabilities. The query grants no visibility, construction or constraint authority.
 
@@ -6904,44 +6814,13 @@ print(x is i64)                 // true
 
 Coroutine launch and single-task waiting are syntax, not global functions: `go`, `await`. Waiting on several tasks uses the library functions `Task.all`, `Task.first`, `Task.firstSuccess` and `Task.timeout`; yielding and cancellation checks use `Task.yieldNow()` and `Task.isCancelled()` (§10.3, §10.4, §10.10). For sleeping, use `time.sleep(ms)`.
 
-### 13.5 Assertions (for testing)
+### 13.5 Program invariants
 
-| Function | Signature | Description |
+| Function | Signature | Behaviour |
 |---|---|---|
-| `assert(cond, msg?)` | `(cond: bool, msg: string = "") -> ()` | false produces an assertion panic |
-| `assertEqual<T: Equal>(a, b, msg?)` | `(a: T, b: T, msg: string = "") -> ()` | ordinary TYPE parameter with definition-site Equal proof for same-T comparison |
-| `assertThrows(action, msg?)` | `(action: fn() -> R, msg: string = "") -> ()` | expects only the action call's typed error |
-| `assertPanics(action, msg?)` | `(action: fn() -> R, msg: string = "") -> ()` | expects only the action call's panic |
+| `assert(cond, msg?)` | `(cond: bool, msg: string = "") -> ()` | A false condition causes a fatal panic (`E0445`) |
 
-`msg?` denotes omission, not `string?`; explicit null, nullable strings and other types are invalid.
-The condition/action and message expressions are each evaluated once in source order, including
-success. Omission uses the single parameter-default mechanism. `R` is the builtin's exact result
-variable from the checked callable signature, not an ordinary source generic parameter or `any`.
-A Unit action has type `fn()` with zero payload and no ordinary result slot. Other results require
-the admitted copyable, storable result contract. A normal result is destroyed exactly once before
-the missing expected failure produces an assertion panic. View and noncopyable results require
-their own return contracts; ordinary generic Unit and storage rules are not relaxed.
-
-When a condition assertion fails, `PanicInfo.message` preserves the exact bytes and length of the
-evaluated `msg`; an omitted message is the empty string. Diagnostics render the error code,
-source location and display prefix separately, without adding them to the message, truncating
-its bytes or treating a C string terminator as its boundary.
-
-The protected region covers only the action call and cleanup, not evaluation of action/message
-expressions. Typed errors and panics differ; OOM, LIMIT, cancellation and provider/ABI/admission
-failures cannot satisfy an expectation. Unknown callable effects remain unknown, rather than being
-inferred from a concrete instance's body. Lexical bindings precede builtin names. The complete
-assertEqual capability/type domain is admitted by definition-site constraints, not by granting an
-unconstrained T deep comparison authority during specialization. Ordinary equality differs from
-container key equivalence. Arrays containing NaN preserve element-wise equality even with shared
-backing; memcmp needs an additional bytewise proof. The first finite Equal domain is bool,
-the eight fixed-width integers, f32/f64, string and recursive Array<T: Equal>; see §9.2/§17.33.
-Ordinary ==, != and this assertion use the same relation and proof. Equal promises neither
-reflexivity nor key equivalence, and is not an Equatable alias. Evaluate a, b and msg once in
-source order, including success; only a successful false comparison triggers an assertion panic,
-while comparison OOM/LIMIT retains its resource channel. The complete domain and implementation
-qualification remain open; this section does not claim that the assertion execution family
-missing from §17 has been implemented.
+Evaluate the condition and message once in source order, including the message on success. Explicit null, nullable strings and non-string values are invalid. Diagnostics use the evaluated message bytes and length, preserving embedded zero bytes. The diagnostic layer supplies the code, location and prefix. See §12.3 for test expectations.
 
 ### 13.6 Container Constructors and Static Functions
 
@@ -7324,15 +7203,11 @@ In a loop, use `result += part` to append one part at a time. Each append update
 
 `StringBuilder` is an ordinary identifier. A user-defined class with that name follows the usual rules for construction and formatting. Without a visible declaration, `StringBuilder()` produces an unresolved name error.
 
-### 14.16 `PanicInfo`
-
-The built-in `PanicInfo` class has fields `message`, `stack`, `cause`, `code`, `data`, the constructor `init(message: string = "", cause: PanicInfo? = null)`, and `toString()`.
-
 ### 14.17 `Task<T, E>` and Enum Values
 
 `Task<T, E>` provides three `ref` methods, which require a mutable Task binding: `cancel()` requests cancellation idempotently; `poll()` returns `TaskResult<T, E>?`; `awaitResult()` returns `TaskResult<T, E>`. `poll()` only reads an authenticated terminal snapshot and does not schedule or execute the child; it returns `null` while unfinished. `awaitResult()` may suspend for a terminal outcome and reports the child's business error as a value without rethrowing E. Cancellation of the waiter itself, engine or protocol failures, and fatal outcomes retain their independent channels.
 
-The four terminal outcomes of `TaskResult<T, E>` are `Success(T)`, `Error(E)`, `Panic(PanicInfo)`, and `Cancelled`; parentheses denote payload types. Logical type arguments T and E retain their actual declaration bounds. The Error variant uses the canonical `Error` execution carrier; erasure does not widen E, `Never` cannot construct that variant, and an error union gains no ordinary value layout. Even a local `TaskResult.Panic(info)` construction requires the entire owned PanicInfo graph, including cause and replacedError, to be copyable and Sendable. This rule does not make general PanicInfo unconditionally Sendable.
+The three terminal outcomes of `TaskResult<T, E>` are `Success(T)`, `Error(E)`, and `Cancelled`; parentheses denote payload types. Logical type arguments T and E retain their actual declaration bounds. The Error variant uses the canonical `Error` execution carrier; erasure does not widen E, `Never` cannot construct that variant, and an error union gains no ordinary value layout.
 
 `await task` returns T on success and propagates the declared `E`; when the awaited task ends `Cancelled`, the waiter itself enters cancellation unwinding (§10.3); panic keeps its independent channel. A Task retains its complete owned terminal outcome and repeated observations obtain independent logical snapshots, with value copies stopping at class and synchronization identities. There is no `await (move task)` form or reference-count-selected single take. Enum values provide the cold-path `name`, `ordinal`, and `toString()` surface.
 
@@ -7373,7 +7248,7 @@ The complete constraints and operation admission follow §9.2/§10.9: the type r
 >
 > `base64`, `cluster`, `compress`, `crypto`, `csv`, `datetime`, `encoding`, `http`, `io`, `log`, `math`, `mem`, `net`, `os`, `parallel`, `path`, `regex`, `runtime`, `sync`, `sys`, `text`, `time`, `toml`, `url`, `ws`, `xml`, `yaml`.
 >
-> Prelude names available without an explicit import include `Array`, `Atomic`, `OsBarrier`, `BigInt`, `Channel`, `OsCondvar`, `PanicInfo`, `JSON` (including `JSON.Value` / `JSON.Object`), `Map`, `OsMutex`, `OsOnce`, `Path`, `Range`, `Regex`, `OsRwLock`, `Set`, and `Thread`. `Array<u8>` is an `Array` specialization; module types such as `DateTime`, `Logger`, `NetConn`, and `NetListener` must be imported. See §1.5.6 / §2.2.
+> Prelude names available without an explicit import include `Array`, `Atomic`, `OsBarrier`, `BigInt`, `Channel`, `OsCondvar`, `TestFailure`, `JSON` (including `JSON.Value` / `JSON.Object`), `Map`, `OsMutex`, `OsOnce`, `Path`, `Range`, `Regex`, `OsRwLock`, `Set`, and `Thread`. `Array<u8>` is an `Array` specialization; module types such as `DateTime`, `Logger`, `NetConn`, and `NetListener` must be imported. See §1.5.6 / §2.2.
 
 ### 15.1 File I/O and System
 
@@ -7549,7 +7424,7 @@ Identity objects, intern caches and weak handles obey the same publication invar
 - **Blocking calls**: on hosted targets, while an external C function or blocking system call blocks an OS thread, the other coroutines queued on that thread continue on another thread. The blocking call itself is not a suspension point and does not observe cancellation meanwhile. Threads opened for blocking calls have a limit: at the limit other tasks queue, and when they keep finding no thread the program ends with `E0704` and lists the blocking calls in flight. When the call returns, the task continues on the original thread. Freestanding targets do not provide this guarantee.
 - **Long computations**: with several workers, when a computation that does not yield holds a worker for a long time while other tasks wait, the runtime may run those tasks on an extra thread. This only relieves the wait: the computation itself still does not yield or observe cancellation, and programs must not rely on this behavior.
 - **Fairness**: scheduling order exposes no user-level priorities; programs must not rely on the order in which tasks start or finish.
-- **Stack**: only functions that may suspend keep state across a suspension point; non-suspending calls use the ordinary call stack, so deep recursion is bounded by its capacity. On hosted targets every task's ordinary calls have at least 8 MiB of stack; the Linux main thread follows the system stack limit and warns at startup when that is below 8 MiB. A stack overflow prints a `stack overflow` diagnostic and the call stack, then ends the program with a failure status; it does not unwind and cannot be caught by `catch panic`. On freestanding targets the target manifest gives the stack.
+- **Stack**: only functions that may suspend keep state across a suspension point; non-suspending calls use the ordinary call stack, so deep recursion is bounded by its capacity. On hosted targets every task's ordinary calls have at least 8 MiB of stack; the Linux main thread follows the system stack limit and warns at startup when that is below 8 MiB. A stack overflow prints a `stack overflow` diagnostic and the call stack, then ends the program with a failure status; it does not unwind and cannot be caught. On freestanding targets the target manifest gives the stack.
 
 ### 16.5 Process-Level Global Access
 
@@ -7564,30 +7439,11 @@ See `stdlib/os/` for details.
 
 ### 16.6 Panic Runtime
 
-The built-in `PanicInfo` class is a prelude type (declared in `stdlib/types/panic_info.xr`) and belongs only to the **panic channel**. Runtime faults (out-of-bounds, division by zero, non-exhaustive `match`, runtime invariant violations, and similar faults) are represented by `PanicInfo` objects constructed by the VM/AOT runtime:
-
-<!-- xr-source:example 017-16-runtime-model-example-001 -->
-```xray
-class PanicInfo {
-    message: string             // human-readable message
-    stack: Array<string>        // automatically captured call stack, one formatted line per frame
-    cause: PanicInfo?           // chained cause
-    code: i64                   // error code (auto-parsed from "E0xxx: ..." prefix; default 0)
-    data: JSON.Value            // structured data for a runtime fault; JSON null when absent
-
-    init(message: string = "", cause: PanicInfo? = null)
-    fn toString() -> string
-}
-```
-<!-- /xr-source -->
-
-Recoverable user-level errors do not use `PanicInfo`: a `throw` statement accepts enum variant values only (see §8.1.1); non-enum error values are rejected at compile time (error code `E0370`).
-
-Stack unwinding (panic channel only): the VM's `xvm_unwind_stack()` walks the try-table to find `catch panic` handlers. Every edge that crosses a cleanup's owning scope enters a statically generated cleanup region, runs it in LIFO order, then releases locals and continues unwinding; the runtime maintains no dynamic defer stack. Recoverable errors use the value-return channel and never unwind the stack. See §8 for details.
+The runtime has one fatal panic exit. At the fault, VM and native code report the diagnostic specified in §8.2 and terminate the process. The runtime does not search for handlers, unwind the stack or run pending cleanups.
 
 ### 16.7 Value-return Error Channel Runtime
 
-`throw <enum>` writes the enum value into the frame's `pending_error` slot, sets the error flag, and returns. The caller detects the flag via `OP_ERR_CHECK` and either enters a `catch` handler or continues returning upward. This channel performs no stack unwinding and allocates no `PanicInfo`; at call boundaries that may propagate or catch errors, the happy path goes through only a predictable error-flag branch.
+`throw <enum>` delivers the business-error value and returns an error status. The caller handles or propagates it according to the signature. The only runtime statuses are 0 (success), 1 (business error) and 2 (cancellation). Suspension points deliver cancellation. A `catch` clause cannot intercept it.
 
 ### 16.8 Binding Release and Temporary Lifetimes
 
@@ -7597,7 +7453,7 @@ Ownership can transfer into owning storage, a consuming parameter, a return, an 
 
 Temporaries are released at the end of the complete statement unless transferred. READ and `ref` parameters are loans whose original owners manage release. A consuming parameter becomes an owning local at function entry, captures live with the closure environment, and task arguments are owned by the task. Releasing the final strong reference starts ordinary RC destruction, with cycle boundaries specified in §16.3.
 
-`defer` covers normal exit, return, loop transfers, error propagation, panic and cancellation. Current M2 cleanup bodies retain NoSuspend/NoTask obligations, with cancellation masked during cleanup. Qualification of later cleanup effects and the release optimizations in this section is specified in §17. The language has no user-defined destructor or `Drop` callback. Standard-library resource handles, and resources a user wraps with a C release function, are closed by the runtime when their last reference is released; this is a runtime-internal type destructor and runs no Xray code. A handle inside a reference cycle closes when its task ends and the reclamation domain breaks the cycle; a handle in the shared band closes on the thread of the task that releases it last. Cleanup that must run in order, or that needs the result of closing, uses `defer` with an explicit `close()`. Current qualification of resource handles is specified in §17.
+`defer` covers normal exit, return, loop transfers, error propagation and cancellation. Current M2 cleanup bodies retain NoSuspend/NoTask obligations, with cancellation masked during cleanup. Qualification of later cleanup effects and the release optimizations in this section is specified in §17. The language has no user-defined destructor or `Drop` callback. Standard-library resource handles, and resources a user wraps with a C release function, are closed by the runtime when their last reference is released; this is a runtime-internal type destructor and runs no Xray code. A handle inside a reference cycle closes when its task ends and the reclamation domain breaks the cycle; a handle in the shared band closes on the thread of the task that releases it last. Cleanup that must run in order, or that needs the result of closing, uses `defer` with an explicit `close()`. Current qualification of resource handles is specified in §17.
 
 ### 16.9 Concurrency Memory Model
 
@@ -8273,7 +8129,7 @@ Admitted Array calls also retain the actual instantiated owner, checked and conv
 
 An open Array<T> native declaration schema belongs only to the owned query type pool. After successful Checked construction, query projection preserves the complete executable type-ID prefix and either reuses an existing canonical open node or appends a separate query node. Declaration schemas never enter the executable pool. Array recipe temporaries retain the declared type bound of the checked receiver element rather than becoming new user inference variables. This boundary grants no execution, construction, Final or effect authority.
 
-Checked observations for assert, assertEqual and assertPanics retain the INTRINSIC declaration family rather than impersonating ordinary functions. Before accepting their known signatures, attachment checks governed stable IDs, names, arity, Unit result, generic arity, actual name locations, and the unique builtin source memory-module identity and domain- and length-framed content fingerprint. Origin checks reuse the module identity and fingerprint algorithms. Resource failure leaves attachment unpublished without resetting the receiving ledger. Query facts establish no intrinsic execution binding and invent no file URI for memory provenance.
+Checked observations for assert and test expectations retain the INTRINSIC declaration family rather than impersonating ordinary functions. Before accepting their known signatures, attachment checks governed stable IDs, names, arity, Unit result, generic arity, actual name locations, and the unique builtin source memory-module identity and domain- and length-framed content fingerprint. Origin checks reuse the module identity and fingerprint algorithms. Resource failure leaves attachment unpublished without resetting the receiving ledger. Query facts establish no intrinsic execution binding and invent no file URI for memory provenance.
 
 Declaration display facts also independently own the actual ordered generic names in the definition scope, including a method or closure's real enclosing prefix. Missing names remain explicitly unavailable and are never synthesized from parameter ordinals. Attachment validates vector shape, arity and declaration family, deeply copies every string and preserves the original snapshot and resource ledger on failure. Only variable or constant declarations with an initializer and no explicit type annotation carry the inferred-binding flag. Readonly type hints use this flag, Checked types and actual name positions, select a strict UTF-16 half-open range and own complete untruncated labels. They do not repeat inference, establish function-effect proofs or qualify the complete public inlay handler.
 
@@ -8358,7 +8214,7 @@ The sole Checked57/wire22 carries this finite domain; the complete equality fami
 public CLI migration remain incomplete. Equal uses bit4 of the existing marker:u32, with ordinary TYPE
 definition-site proofs, inline/where conjunction and provenance revalidation. The first domain
 is only bool, eight integers, f32/f64, string and recursive Array<D>. Other domains still reject
-explicitly and remain goals. Same-T ==, != and real Core assertEqual<T: Equal> share one typed
+explicitly and remain goals. Same-T ==, != and real Core expectEqual<T: Equal> share one typed
 relation. EQUAL=117, OP_COUNT=118 and stage mask7 take two VALUE operands and produce BOOL;
 immediate is only0(EQ)/1(NE), with zero unused fields. NE inverts only a successful comparison.
 Correctly rehashed56 and older packets reject before body allocation.
@@ -8369,7 +8225,7 @@ Use budgeted explicit DFS rather than C recursion or a depth cutoff returning fa
 consume one typed helper: borrowed inputs are neither copied nor dropped, and only OK publishes
 bool. BAD_ARGUMENT/OOM/LIMIT preserve output and input owners; all exits refund real scratch/domain
 allocations. Charge cumulative STRING bytes, Array elements and growth work. Exhaustion cannot
-mean inequality or satisfy assertPanics.
+mean inequality.
 
 Source/Owned query/clone, default helpers, Library, writer/reader, Checked specialization and
 Lowered revalidation retain one constraint identity. No legacy Equatable, boxed-value adapter,
@@ -8385,7 +8241,7 @@ default/ASan. Complete assertions/containers/CLI, paired stdlib publication and 
 
 The sole XrXirOutputStatus is OK=0, OOM=1, LIMIT=2, OUTPUT_ERROR=3, BAD_ARGUMENT=4 or BAD_ABI=5. Renderer, byte sink and group provider return the same closed status. Failure while preparing a complete group never calls the sink; success calls it at most once, preserving actual lengths, embedded NUL, UTF8, empty-print newline and long strings. Already written IO bytes do not promise rollback. Unknown statuses become BAD_ARGUMENT, without a boolean conversion that loses resource failures.
 
-PRINT failure preserves the exact Call status. For a valid configured provider, WRITE_STREAM maps OK to true and OUTPUT_ERROR to false. An absent provider remains Call OUTPUT_ERROR; OOM/LIMIT/BAD_ARGUMENT/BAD_ABI never become false. Existing cancellation priority remains. Resource failure is not panic and cannot satisfy assertPanics.
+PRINT failure preserves the exact Call status. For a valid configured provider, WRITE_STREAM maps OK to true and OUTPUT_ERROR to false. An absent provider remains Call OUTPUT_ERROR; OOM/LIMIT/BAD_ARGUMENT/BAD_ABI never become false. Existing cancellation priority remains. Physical resource failure uses the fatal exit.
 
 The current Call ABI is defined only by the implementation constant listed in §17.6. Provider/Sink first check that ABI and reserved=0; an absent callback requires canonical all-zero state. CallConfig/InstanceConfig check the current abi_version and exact struct_size before reading other fields. The sole xr_xir_call_config_init(config,size) and xr_xir_instance_config_init(config,size) return CallStatus and preserve every output byte on failure. The host lends the CallConfig TimeProvider and keeps its context alive until all receiving Calls/Instances retire; Task child Calls inherit the same provider from their authentic parent or root. Actual SDK target probes check layout; one Windows layout does not qualify another target. Old entries reject before callbacks and retired embedding symbols remain link failures; rebuilding old objects does not recover historical binary evidence.
 
@@ -8607,7 +8463,7 @@ Fresh authentic provenance still distinguishes internal Cell parameters: Functio
 
 Each actual compiler activation supplies private identity, stable frame and a finite per-request epoch to the existing CellAuthority. Loan records reserve space for all Cell parameters before entry and count toward original live frame bytes. Existing Cell loan prepare/commit/abort/release own the sole loan semantics. Only immediate live parent authority can reborrow. All arguments prepare successfully and publication work must be payable before commit. Failure aborts the prepared prefix in reverse order; normal or failed pop releases committed loans in reverse order, restoring the exact parent. Cell access and synchronous Array/field paths use existing authorized Value operations. Type IDs, retained references and root flags cannot bypass authority, and a scoped Cell cannot become an owned capture while borrowed.
 
-Parameter types, element shapes, alias checks, frontier lookup/transitions and variable receiving prepay original cumulative work. Terminal loan release work is prepaid; scratch retains the original remaining frame limit. All cleanup/ref calls share original steps/depth/frame and work128M/allocated64MiB/live8MiB/the output ceiling in17.61. Missing declarations still reject explicitly; entry guards cannot dereference an absent table first. Scoped projections follow 17.57. Error cleanup follows17.58 and panic handlers/cleanup follow17.59. Bounded foreign receiving and other unadmitted families still fail closed. Internal ref/cleanup grants no P12, shared/provider or complete safety qualification.
+Parameter types, element shapes, alias checks, frontier lookup/transitions and variable receiving prepay original cumulative work. Terminal loan release work is prepaid; scratch retains the original remaining frame limit. All cleanup/ref calls share original steps/depth/frame and work128M/allocated64MiB/live8MiB/the output ceiling in17.61. Missing declarations still reject explicitly; entry guards cannot dereference an absent table first. Scoped projections follow 17.57. Error cleanup follows17.58 and evaluation faults follow 17.59. Bounded foreign receiving and other unadmitted families still fail closed. Internal ref/cleanup grants no P12, shared/provider or complete safety qualification.
 
 ### 17.57 Bounded scoped projections and authentic loans on current roots
 
@@ -8617,7 +8473,7 @@ Only a closure actually containing CELL_PROJECT scans reachable Cell creation si
 
 Each projected access prepays root receiving work times4*(root shape+1), covering common path prefixes, suffixes and complete receiving. Before mutation, authentic Domain live statistics supply an additional live_bytes*root shape*32 reserve for possible ancestor COW and retention on one acyclic path. Array leaf growth separately pays actual capacity and element storage. All products check overflow and unpayable reserves return BUDGET before Value access or mutation. Cumulative charges never refund or reset. Observation snapshots drop before mutation, preserving existing COW copies. An owned mutated result can outlive Source/Artifact/ledger callers and its final drop allocates nothing.
 
-Temporary selectors, common receiving scratch and all simultaneous activations share the original frame limit. After allocating a child, argument receiving and loan preparation receive only the balance after subtracting that child's bytes. Common Value scratch exhaustion may retain its existing LIMIT-to-BUDGET mapping; explicit frame checks return FRAME_LIMIT. Both preserve empty output and release every prepared prefix, without widening limits or reporting success. Original steps/depth/output,128M/64MiB/8MiB and65536 frame remain unchanged. This family changes no public Value/Call/Instance/SourceContext layout or schema/opcode. Error cleanup follows17.58 and panic handlers/cleanup follow17.59. Ordinary Source ref lambdas follow17.65. Foreign/deep-variable receiving, P12 and complete shared/provider/safety qualification remain independent responsibilities.
+Temporary selectors, common receiving scratch and all simultaneous activations share the original frame limit. After allocating a child, argument receiving and loan preparation receive only the balance after subtracting that child's bytes. Common Value scratch exhaustion may retain its existing LIMIT-to-BUDGET mapping; explicit frame checks return FRAME_LIMIT. Both preserve empty output and release every prepared prefix, without widening limits or reporting success. Original steps/depth/output,128M/64MiB/8MiB and65536 frame remain unchanged. This family changes no public Value/Call/Instance/SourceContext layout or schema/opcode. Error cleanup follows17.58 and evaluation faults follow 17.59. Ordinary Source ref lambdas follow17.65. Foreign/deep-variable receiving, P12 and complete shared/provider/safety qualification remain independent responsibilities.
 
 ### 17.58 Internal Error values, explicit continuations and bounded cleanup
 
@@ -8629,19 +8485,13 @@ Successful INVOKE follows its actual normal edge to the dedicated INVOKE_RESULT 
 
 Cleanup bodies may contain fully handled try/catch and calls, while their definitions still satisfy authentic Source/Checker restrictions on escaping throw and suspension. NO_THROW and root flags do not prove determinism. Compiler budget/OOM failures never enter language catch: they preserve empty output and release all frames, pending errors, return snapshots, leases and loans on allocation-free terminal paths without refunds. An uncaught language error returns compiler-only UNCAUGHT_ERROR after applicable cleanup completes, and Source reports a compile error at the original comptime site. Infinite cleanup remains bounded by original step/work/frame/depth limits and cannot prematurely publish an uncaught error.
 
-Metadata, receiving, retention, continuation and cleanup transitions share original cumulative128M work/64MiB allocated/8MiB live. Steps65536, depth128, frame65536 and the output ceiling in17.61 remain; error slots and simultaneous child/receiving scratch count toward the same frame. Error grants no external snapshots, Error constant exports or host execution. Panic handlers/cleanup follow17.59. Ordinary Source ref lambdas follow17.65. External private materialization/Unit prerequisites, bounded foreign/deep-variable receiving, P12 and complete shared/provider/formal safety qualification remain independent responsibilities. This family changes no public Value/Call/Instance/SourceContext layout, schema or opcode.
+Metadata, receiving, retention, continuation and cleanup transitions share original cumulative128M work/64MiB allocated/8MiB live. Steps65536, depth128, frame65536 and the output ceiling in17.61 remain; error slots and simultaneous child/receiving scratch count toward the same frame. Error grants no external snapshots, Error constant exports or host execution. Evaluation faults follow 17.59. Ordinary Source ref lambdas follow17.65. External private materialization/Unit prerequisites, bounded foreign/deep-variable receiving, P12 and complete shared/provider/formal safety qualification remain independent responsibilities. This family changes no public Value/Call/Instance/SourceContext layout, schema or opcode.
 
-### 17.59 Bounded panic handlers, authentic PanicInfo and cleanup propagation
+### 17.59 Faults during compile-time evaluation
 
-A fully admitted Lowered closure may contain protected blocks, PANIC_CATCH/CODE/MESSAGE, ASSERT_CONDITION and MATCH_FAIL. All handlers, cleanup and Function targets still undergo complete admission on each request; unexecuted branches cannot hide I/O or suspension. Divide/remainder zero, numeric range, null unwrap, Array/projected-path bounds, assertion and incomplete match use existing common numeric/Value panic semantics. Only language faults enter this channel. Original ledger exhaustion, OOM, step/depth/frame/output limits, invalid artifacts and authority refusal never become catchable panic; assertPanics cannot consume these failures as success.
+Admission covers all reachable functions, cleanup bodies and branches, including unexecuted branches. Division by zero, bounds violations, null unwrap, failed assertions, missing match arms and failed `try!` expressions immediately stop evaluation. The evaluator reports the first fault at the `comptime` expression. A fault runs no pending user `defer` and invokes no process-terminating runtime entry. Normal returns and business errors still follow the cleanup frontier.
 
-Each compiler activation independently owns its pending panic payload and counts that carrier toward the original frame limit. Pending returns, Error and panic retain their own actual ownership. A bounds primitive's code/index/length are captured at the actual failure, without reevaluating an index or querying a length changed by cleanup. Assertions retain the evaluated String snapshot with exact bytes/length, including embedded NUL; later Cell writes cannot retroactively change the message. PanicInfo uses the common immutable Value factory. CODE/MESSAGE use public getters and the sole canonical message formatter, without private object headers, another Value representation or host exception objects. Fixed metadata/work and formatting scratch prepay the original ledger/frame. Internal PanicInfo contributes32 work units to composite receiving shape; that cost bound proves no external authority.
-
-A same-frame fault selects the handler of its actual faulting instruction's block, runs crossed frontier cleanup in LIFO order, then enters the dedicated PANIC_CATCH marker without fabricating an ordinary CFG predecessor. Cross-frame propagation completes child cleanup, releases authentic loans, restores immediate parent authority and remaining frame, then consults the protected block at the original actual callsite. An INVOKE Error edge cannot consume panic, and a panic handler does not catch enum Error. Ordinary success, Error and panic retain distinct continuations. Nested handlers and a panic raised inside a handler use their current protection relationship rather than reusing an old landing.
-
-Cleanup may fully handle its own panic while an outer return/Error/panic is pending. Per-frame payloads prevent inner handling from replacing the outer message being unwound. If panic escapes cleanup, CTFE releases every owned value and loan on allocation-free terminal paths and returns compiler-only CLEANUP_PANIC, reported at the original comptime site. It never invokes a runtime fatal/process-abort interface or delivers that escaping panic to an outer language handler. This compiler boundary does not change the runtime fatal rule for escaping cleanup panic. Ordinary uncaught panic reports its corresponding compiler failure after applicable cleanup; infinite cleanup hits the original step/work limit before uncaught publication.
-
-Authentic PanicInfo may occur in internal parameters/returns, Cells, PHI, Tuples, Nullable, Arrays, structs/enums and Function captures within admitted families, using common ownership/receiving. It is not Sendable. Authentic external PanicInfo arguments and PanicInfo-bearing constant exports remain refused. Ordinary independent Source recipes receive only admitted exportable results and do not replay PanicInfo. Original128M work/64MiB allocated/8MiB live, steps65536, depth128, frame65536 and the output ceiling in17.61 remain. Failure preserves empty output, never refunds/resets charges, and final owned release allocates nothing. Ordinary Source ref lambdas follow17.65. External private materialization/Unit prerequisites, bounded foreign/deep-variable receiving, P12 and complete shared/provider/formal safety qualification remain independent. This family only adds compiler-only failure and private execution state; public Value/Call/Instance/SourceContext layouts, schema and opcodes remain unchanged.
+The compiler releases all job-owned frames, values, loans and charges on every failure path. It publishes no partial constants or snapshots. Admission must reject native operations that cannot be evaluated safely in process.
 
 ### 17.60 Private temporary Class identities and bounded actual field graphs
 
@@ -8663,13 +8513,13 @@ Logical size still follows authentic active target values: target scalar storage
 
 The same original compiler ledger retains128000000 work,64MiB cumulative allocation,8MiB live,65536 steps/frame and128 depth. A larger logical ceiling increases, clones, resets or refunds none of these quotas. Output traversal, receiving, independent ordinary Source recipes, complete Checker/query and every failed prefix still pay the original owner; temporary stacks and common scratch share remaining frame. Work/heap/frame may exhaust before the logical ceiling, preserving the corresponding original refusal without inventing success or OUTPUT_LIMIT. Resource failures never enter language catch and same-owner retries retain cumulative consumption.
 
-Results retain authentic TypeArena, Domain and nested field ownership. Complete vectors survive Source/Artifact/ledger caller death and final drop allocates nothing while restoring live bytes. Source independently rebuilds complete ordinary Array/Tuple/String recipes from the same immutable graph, preserving actual capacity, types and byte lengths; no CTFE pointer enters Checker storage. Version2 grants no Class/Function/Error/PanicInfo identity exports, foreign cross-arena receiving, private construction permission or new effects. Complete closure, target/profile/Checked digest and existing admission still reverify. Value/Call/Instance ABI, schema and opcodes remain unchanged.
+Results retain authentic TypeArena, Domain and nested field ownership. Complete vectors survive Source/Artifact/ledger caller death and final drop allocates nothing while restoring live bytes. Source independently rebuilds complete ordinary Array/Tuple/String recipes from the same immutable graph, preserving actual capacity, types and byte lengths; no CTFE pointer enters Checker storage. Version2 grants no Class/Function/Error identity exports, foreign cross-arena receiving, private construction permission or new effects. Complete closure, target/profile/Checked digest and existing admission still reverify. Value/Call/Instance ABI, schema and opcodes remain unchanged.
 
 Policy version2 and its hard ceiling belong to compiler artifact and future persistent CTFE cache identity; a public signature or Checked function digest alone is insufficient. Any persistent result key must also bind complete private dependencies/admission/compiler and XIR identities, target profile, authority, every requested limit and original budget policy. Success at a larger budget cannot become a free smaller-budget hit and old policy results cannot override current refusals. The current evaluator and Source path have no persistent result cache: each request fully verifies, executes and pays; internal type-cost caches live only within one execution. This policy identifier claims no implemented cache system. Local Windows evidence establishes neither complete P11, full provider/sanitizer qualification nor production release.
 
 ### 17.62 Dynamic loan receiving costs on data-only Class roots
 
-On authentic Class roots, sole Cell projections and original frame authority from17.60, scoped ref may borrow admitted dynamic data leaves, including Arrays of static Tuples/Nullable/enums and whole replacement of Nullable/enums containing such Arrays. Every Class root field must pass the external data-only type family or the actual absence check from17.63. Class/Function/Cell/Error/PanicInfo fields and deeper dynamic Arrays/structs lacking bounded receiving gain no admission. COW data copies cannot change this root's variable receiving span outside the narrow loan; other Class identities remain separate authority boundaries.
+On authentic Class roots, sole Cell projections and original frame authority from17.60, scoped ref may borrow admitted dynamic data leaves, including Arrays of static Tuples/Nullable/enums and whole replacement of Nullable/enums containing such Arrays. Every Class root field must pass the external data-only type family or the actual absence check from17.63. Class/Function/Cell/Error fields and deeper dynamic Arrays/structs lacking bounded receiving gain no admission. COW data copies cannot change this root's variable receiving span outside the narrow loan; other Class identities remain separate authority boundaries.
 
 A loan record holds only root type shape and a conservative receiving-work bound, never a root Value, interior address or new access proof. Initial admission pays on the actual complete root; reborrowing inherits the authentic immediate parent loan's bound and variable flag. Before projected CELL_WRITE/path writes/Array push call common Value mutation, the original ledger admits the complete input and observes the work actually paid by that input admission. Adding a static composite Array element needs at most shape*32 receiving work while its own admission pays shape*16. Whole replacement pays the complete new variable subtree and original root shape covers enclosing fixed metadata. Four times input admission work therefore bounds either increase; primitive Array receiving has no length-dependent element span. Multiplication/addition overflow rejects BUDGET.
 
@@ -8681,7 +8531,7 @@ Original128M work,64MiB cumulative allocation,8MiB live,65536 steps/frame,128 de
 
 ### 17.63 Class field loans without active descendant authority
 
-An identity-bearing field declaration does not imply a live descendant identity. Only when the external data-only type check returns NOT_SUPPORTED does an initial projection prepay a real Class getter and reuse the sole receiving graph traversal to inspect actual active Tuple, Nullable and enum fields. None or an empty variant proves absence in that branch; nested wrappers inspect actual children. Statically data-only subtrees retain ordinary complete admission, and dynamic data subtrees retain receiving and copy charges. Active Class, Cell, Function, Error, PanicInfo and structs without bounded receiving gain no admission. Arrays additionally prove actual absence under17.64. OOM, budget and other failures propagate immediately instead of becoming a type-unsupported fallback.
+An identity-bearing field declaration does not imply a live descendant identity. Only when the external data-only type check returns NOT_SUPPORTED does an initial projection prepay a real Class getter and reuse the sole receiving graph traversal to inspect actual active Tuple, Nullable and enum fields. None or an empty variant proves absence in that branch; nested wrappers inspect actual children. Statically data-only subtrees retain ordinary complete admission, and dynamic data subtrees retain receiving and copy charges. Active Class, Cell, Function, Error and structs without bounded receiving gain no admission. Arrays additionally prove actual absence under17.64. OOM, budget and other failures propagate immediately instead of becoming a type-unsupported fallback.
 
 The borrowed leaf itself must be exportable data, preventing the loan from replacing an absent branch with an identity. The authentic whole-root loan blocks aliases from rebinding sibling fields while a narrow loan is active. Absence proves no access authority and creates no Value sentinel or second loan protocol. Reborrowing, cleanup, dynamic leaf growth and parent bound propagation retain the sole implementation from17.56–17.62. Traversal stacks and simultaneous delegated receiving scratch share the original frame allowance. All allocation and access pay the same original finite owner; other budgets remain unchanged.
 
@@ -8693,7 +8543,7 @@ The common Value operation xr_xir_array_observe synchronously observes one eleme
 
 Array creation/repeated fill and SET/PUSH/whole replacement admit actual incoming graphs before common factories or authorized writes. Writes to a canonical Cell follow original Cell backedge checks, rejecting a Function or wrapper capturing the destination. Class-root paths retain destination-Class backedge checks. Acyclic sharing remains legal, Array copies retain COW, Class elements retain identity aliases, and owned String returns preserve their original snapshot after cleanup replaces an element. Failure publishes no partial result and preserves prior values without refunding charges. Complete FI must fail every actual physical allocation point and retry on the same finite job owner.
 
-Data loans on Class roots may also prove actual absence through Array wrappers: an empty Array or children without active identities may pass, while active Class/Function/Cell/Error/PanicInfo still refuse. The leaf must remain externally exportable data and an authentic whole-root loan prevents sibling rebinding during a narrow loan. This permits neither identity leaves nor paths across a second Class. External Array parameters and constant exports containing Class/Function/Error/PanicInfo remain refused.
+Data loans on Class roots may also prove actual absence through Array wrappers: an empty Array or children without active identities may pass, while active Class/Function/Cell/Error still refuse. The leaf must remain externally exportable data and an authentic whole-root loan prevents sibling rebinding during a narrow loan. This permits neither identity leaves nor paths across a second Class. External Array parameters and constant exports containing Class/Function/Error remain refused.
 
 Proper descendant projections on data Cell roots still require the root type to pass external data-only admission. Executing identity elements inside an Array does not prove that descendant identities cannot grow through another alias during a narrow loan. Their cached root receiving bound remains incomplete, so initial loan preparation rejects before acquiring a whole-root snapshot. Whole-root ref on a direct canonical Array Cell does not use that descendant-projection cache and remains executable. Complete identity-root projections retain separate unfinished budget and authority obligations.
 
@@ -8741,7 +8591,7 @@ The materialization catalogue originated in Checked schema29/contract74. Section
 
 Ordinary Array, Tuple and Nullable descriptors refer only to earlier constructed pool entries; only independently verified nominal fields may close a recursive graph. Raw forward Array/Nullable self-cycles cannot impersonate a legal recursive nominal.
 
-Closed CTFE data may contain recursive type descriptions through finite storage handles such as Array, including Node containing Array<Node>; this grants no cyclic object graph. The original-ledger iterative DFS charges every gray-backedge frame and refuses inline cycles without finite storage and pure Array cycles without a terminal admission query. An admitted metadata backedge does not skip remaining fields: Class, Function, Cell, Error and PanicInfo cannot become external constant fields through recursion. Type shapes describe shallow work and mark dynamic subgraphs; they bound neither recursive path depth nor complete actual-value receiving. Private materializer type reception uses the same finite-storage boundary, while its actual materializer call graph must remain acyclic.
+Closed CTFE data may contain recursive type descriptions through finite storage handles such as Array, including Node containing Array<Node>; this grants no cyclic object graph. The original-ledger iterative DFS charges every gray-backedge frame and refuses inline cycles without finite storage and pure Array cycles without a terminal admission query. An admitted metadata backedge does not skip remaining fields: Class, Function, Cell, Error cannot become external constant fields through recursion. Type shapes describe shallow work and mark dynamic subgraphs; they bound neither recursive path depth nor complete actual-value receiving. Private materializer type reception uses the same finite-storage boundary, while its actual materializer call graph must remain acyclic.
 
 Arrays of owning structs, structs containing dynamic Arrays and finite recursive data receive each actual active value independently. Source borrows a Value's authentic Domain only during synchronous observation: the caller keeps the Value live and prepays complete shallow header validation; the query charges64 work before checking the exact TypeArena and original compiler ledger. Failure preserves empty output. Success adds no reference, construction, member, call or loan authority; the borrowed Domain must never be dropped or retained. Array length/capacity and selected elements and selected struct fields use existing observations on the authentic arena/Domain. Every variable child pays its own original-owner work, without substituting a new Domain and invoking an unbounded whole-subgraph getter. Independent ordinary Source replay, complete Checked rereading, specialization verification and Lowered remain.
 
@@ -8767,7 +8617,7 @@ The mechanism retains128000000 work,64MiB cumulative allocation,8MiB live,65536 
 
 ### 17.70 Independent bounded receiving of external closed-data arguments
 
-The leaf/calls CTFE entries may receive closed pure-data arguments already owning authentic Values and immutable TypeArenas: scalars, String, Tuple, Nullable, Array and struct/enum. Top-level Unit remains no argument. Admission covers the entire declared family; an inactive branch cannot smuggle Class, Function, Cell, Error, PanicInfo, Task, Atomic or other identities/resources. Every reachable function, target, Checked identity and permission still undergoes complete verification. This section replaces earlier blanket external-composite refusals without admitting unsupported families.
+The leaf/calls CTFE entries may receive closed pure-data arguments already owning authentic Values and immutable TypeArenas: scalars, String, Tuple, Nullable, Array and struct/enum. Top-level Unit remains no argument. Admission covers the entire declared family; an inactive branch cannot smuggle Class, Function, Cell, Error, Task, Atomic or other identities/resources. Every reachable function, target, Checked identity and permission still undergoes complete verification. This section replaces earlier blanket external-composite refusals without admitting unsupported families.
 
 The receiver first pays64 work on the original compiler ledger to inspect only the source carrier's authentic fixed header and synchronously borrow its actually retained TypeArena, without scanning unpaid fields. Complete closed-data type admission follows. Local type IDs and nominal ordinals have no shared meaning across pools: matching compares qualified module/name, kind, generic arguments, every field's name/permission flags/closed type, enum member names/ranges, and native identity/source fingerprint. A bounded temporary type-pair worklist allocates, scans and releases on this job's original ledger. Recursive references do not skip remaining declared fields, and type equality grants no construction or execution authority. The ordinary substitution matcher requires shared nominal declaration identities; that precondition cannot be transferred to arbitrary foreign pools.
 
@@ -9104,7 +8954,8 @@ These numbers follow the Task329 §2.9 decision. Header definitions and position
 | `E0333` | `XR_ERR_ANALYZE_ERASED_THROWS` | Erased errors in freestanding or @strict(alloc), including bare throws and throws(Error) |
 | `E0334` | `XR_ERR_ANALYZE_CATCH_TYPE_NAME` | Single uppercase-leading catch identifier; suggest catch (e: T) |
 | `E0335` | `XR_ERR_ANALYZE_IMPORTED_TOP_LEVEL` | Imported module contains a standalone expression or control-flow statement; move it to the entry file and retain only declarations and state initialization |
-| `E0336` | `XR_ERR_ANALYZE_REDUNDANT_TRY` | An expression marker or try block with an ordinary catch has no business-error source (direct throw, throwing call, await or scope). Panic-only blocks are exempt; inner expressions still check. Remove a redundant marker while preserving its expression; review ordinary handler logic separately |
+| `E0336` | `XR_ERR_ANALYZE_REDUNDANT_TRY` | A `try?`, `try!` or `try` statement has no business-error source (direct throw, throwing call, await or scope) |
+| `E0337` | `XR_ERR_ANALYZE_CATCH_PANIC` | A panic cannot be caught. Remove `catch panic` and declare recoverable failures as business errors |
 
 #### Analyzer
 
@@ -9219,6 +9070,7 @@ These numbers follow the Task329 §2.9 decision. Header definitions and position
 | `E0502` | `XR_ERR_MOD_LOAD_FAILED` | module load failed |
 | `E0503` | `XR_ERR_MOD_NO_EXPORT` | name is not exported |
 | `E0504` | `XR_ERR_MOD_CIRCULAR` | circular module dependency |
+| `E0505` | `XR_ERR_MOD_UNINITIALIZED` | runtime panic: an earlier initializer reached a value of the same module before its initializer ran (§11.6); the message is `module value read before its initializer ran` |
 | `E0601` | `XR_ERR_IO_FILE_NOT_FOUND` | file not found |
 | `E0602` | `XR_ERR_IO_READ_FAILED` | read failed |
 | `E0603` | `XR_ERR_IO_WRITE_FAILED` | write failed |
@@ -9246,7 +9098,7 @@ These numbers follow the Task329 §2.9 decision. Header definitions and position
 | `E0901` | `XR_ERR_NOT_IMPLEMENTED` | not implemented |
 | `E0999` | `XR_ERR_UNKNOWN` | unknown error |
 
-The runtime panic channel uses the prelude `PanicInfo`; user-level `throw <enum>` uses the value-return error channel. See §8 and §16 for propagation semantics; the numeric range alone does not determine the channel.
+A runtime panic terminates the process at the fault. `throw <enum>` propagates a declared business error. See §8 and §16.
 
 ---
 
@@ -9488,7 +9340,6 @@ ContinueStmt ::= 'continue' Identifier?
 ThrowStmt ::= 'throw' Expression
 TryStmt   ::= 'try' Block CatchClause+
 CatchClause ::= 'catch' '(' CatchHeader ')' Block
-             |  'catch' 'panic' ('(' Identifier (':' Type)? ')')? Block
 CatchHeader ::= Identifier (':' Type)?
              |  EnumPattern (',' EnumPattern)*
 DeferStmt ::= 'defer' Block
@@ -9580,7 +9431,7 @@ ImportMembers ::= '{' ImportMember (',' ImportMember)* ','? '}'
 ImportMember  ::= Identifier ('as' Identifier)?
 ImportModule  ::= StringLiteral | Identifier ('/' Identifier)?
 AttrList ::= PublicAttribute*
-PublicAttribute ::= '@test' ('(' ('skip' | 'timeout' ':' IntegerLiteral) ')')?
+PublicAttribute ::= '@test' ('(' ('skip' | 'timeout' ':' IntegerLiteral | 'panics' ':' StringLiteral) ')')?
                   | '@before_each' | '@after_each' | '@before_all' | '@after_all'
                   | '@deprecated' '(' StringLiteral ')'
                   | '@derive' '(' Identifier (',' Identifier)* ')'
@@ -9777,7 +9628,7 @@ Xray draws inspiration from many existing languages but has notable differences 
 |--|--|--|
 | Optional `?` | yes | yes |
 | `!` unwrap | yes | yes |
-| Error handling | `try?` collapses to nil; `try!` aborts | `throw` / `catch` value-return channel; `T?` + `??` |
+| Error handling | `try?` yields nil and a failed `try!` terminates the program | Declared errors propagate by signature. On failure `try?` yields null and `try!` triggers a fatal panic. |
 | struct vs class | value/reference | value/reference |
 | Protocols | strong | `interface`, weaker |
 | Concurrency | actors + async/await | coroutines + channels + `go`/`await`/`scope` |

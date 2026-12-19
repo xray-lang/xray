@@ -68,7 +68,7 @@ static const XrXirInstruction *lower_forwarded_error_call(const XrXirFunction *f
     const XrXirBlock *landing=&f->blocks[block];
     const XrXirInstruction *marker=&f->instructions[landing->first];
     const XrXirInstruction *exit=lower_invoke_landing_exit(f,landing);
-    if (!exit || landing->panic || exit->op!=exit_op ||
+    if (!exit || exit->op!=exit_op ||
         marker->op!=XR_XIR_INVOKE_ERROR || marker->type!=XR_XIR_ERROR ||
         marker->immediate<0 || (uint64_t)marker->immediate>=f->instruction_count ||
         value!=f->parameter_count+landing->first ||
@@ -99,7 +99,7 @@ static bool lower_optional_error_shape(const Lower *c,const XrXirFunction *f,
     const uint8_t *uses,uint32_t block) {
     const XrXirBlock *join=&f->blocks[block];
     const XrXirInstruction *phi=&f->instructions[join->first];
-    if (join->count!=3 || join->panic || join->frontier || uses[join->first] ||
+    if (join->count!=3 || join->frontier || uses[join->first] ||
         phi[1].op!=XR_XIR_NULLABLE_NONE || !xr_xir_type_is_nullable(c->source->types,phi[1].type) ||
         phi[2].op!=XR_XIR_JUMP ||
         !lower_optional_result_join(f,block,phi+1))

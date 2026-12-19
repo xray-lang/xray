@@ -4,12 +4,22 @@
 ** 作者：xingleixu@gmail.com
 */
 
-// 会抛出错误的任务
+enum WorkerError { Failed }
 
-fn error_task() -> i64 {
-    var x: i64 = 1 / 0  // 除零错误
-    return x
+fn error_task() throws(WorkerError) -> i64 {
+    throw WorkerError.Failed
 }
+
+fn divide(zero: i64) -> i64 {
+    return 1 / zero
+}
+
+@test(panics: "E0420")
+fn test_worker_panic_ends_process() {
+    var task = go divide(0)
+    task.awaitResult()
+}
+
 fn normal_task() -> i64 {
     return 42
 }
@@ -23,15 +33,19 @@ fn test_error_isolation() {
     print("test1: error isolation")
     var task1 = go error_task()
     var result1 = task1.awaitResult()
-    print("  done:", task1.done)
-    print("  failed:", match (result1) {
-        TaskResult.Failed { error: _ } => true,
+    print("  done:", task1.poll() != null)
+    var failed = match (result1) {
+        TaskResult.Error { error } => error == WorkerError.Failed,
         _ => false,
-    })
+    }
+    print("  failed:", failed)
+    expect(task1.poll() != null)
+    expect(failed)
 
     // 测试2：错误不影响其他协程
     print("test2: error does not affect other coroutines")
     var task2 = go normal_task()
     var result2 = await task2
     print("  result:", result2)
+    expectEqual(result2, 42)
 }

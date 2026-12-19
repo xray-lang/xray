@@ -6,14 +6,14 @@ import runtime
 @test
 fn test_mem_live_bytes() {
     var bytes = runtime.liveBytes()
-    assert(bytes >= 0)
+    expect(bytes >= 0)
 }
 
 // @test runtime.liveObjects returns non-negative
 @test
 fn test_mem_live_objects() {
     var objs = runtime.liveObjects()
-    assert(objs >= 0)
+    expect(objs >= 0)
 }
 
 // @test allocation increases memory
@@ -25,7 +25,7 @@ fn test_alloc_increases_memory() {
         arr.push("item_" + string(i))
     }
     var after = runtime.liveBytes()
-    assert(after >= before)
+    expect(after >= before)
 }
 
 print("All mem tests passed")

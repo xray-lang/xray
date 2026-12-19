@@ -40,7 +40,7 @@ static const char *hover_builtin(XrXirType type) {
     case XR_XIR_I8:return "i8";case XR_XIR_I16:return "i16";case XR_XIR_I32:return "i32";case XR_XIR_I64:return "i64";
     case XR_XIR_U8:return "u8";case XR_XIR_U16:return "u16";case XR_XIR_U32:return "u32";case XR_XIR_U64:return "u64";
     case XR_XIR_F32:return "f32";case XR_XIR_F64:return "f64";case XR_XIR_STRING:return "string";
-    case XR_XIR_ERROR:return "Error";case XR_XIR_PANIC_INFO:return "PanicInfo";case XR_XIR_RUNE:return "rune";
+    case XR_XIR_ERROR:return "Error";case XR_XIR_RUNE:return "rune";
     default:return NULL;
     }
 }

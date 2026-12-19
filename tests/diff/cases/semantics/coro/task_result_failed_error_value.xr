@@ -1,20 +1,26 @@
 enum TaskResultErr { Msg { message: string } }
 
-fn fail_with_enum() -> i64 {
+fn fail_with_enum() throws(TaskResultErr) -> i64 {
     throw TaskResultErr.Msg { message: "task-error" }
     return 0
 }
 
-var task = go fail_with_enum()
-var result = task.awaitResult()
+fn run() {
+    var task = go fail_with_enum()
+    var result = task.awaitResult()
 
-match (result) {
-    TaskResult.Failed { error: err } => {
-        print(typeName(err))
-        match (err) {
-            TaskResultErr.Msg { message } => print(message),
-            _ => print("unexpected payload"),
-        }
-    },
-    _ => print("unexpected status"),
+    match (result) {
+        TaskResult.Error { error: err } => {
+            try { throw err }
+            catch (failure: TaskResultErr) {
+                print(typeName(failure))
+                match (failure) {
+                    TaskResultErr.Msg { message } => print(message),
+                }
+            }
+        },
+        _ => print("unexpected status"),
+    }
 }
+
+run()

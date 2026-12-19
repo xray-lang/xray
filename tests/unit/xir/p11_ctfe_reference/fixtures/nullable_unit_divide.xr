@@ -1,0 +1,3 @@
+fn panicUnit(zero:i64){const ignored=1/zero}
+const result=panicUnit(0)
+print("unreached")

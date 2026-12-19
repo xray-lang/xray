@@ -65,29 +65,14 @@ static bool lower_iterator_cleanup_helper(const Lower *c, uint32_t function) {
     return true;
 }
 
-/* Every registration between this frontier and the function's root only
- * closes an Iterator whose producer has no cleanup of its own. */
-static bool lower_iterator_frontier(const Lower *c, const XrXirFunction *f, uint32_t frontier) {
-    if (!frontier) return false;
-    while (frontier) {
-        uint32_t parent = 0, handler = 0;
-        if (xr_xir_cleanup_frontier(f, frontier, &parent, &handler) != XR_XIR_OK || handler) return false;
-        const XrXirInstruction *registration = &f->instructions[frontier - 1];
-        if (registration->op != XR_XIR_CLEANUP_REGISTER || registration->immediate < 0 ||
-            !lower_iterator_cleanup_helper(c, (uint32_t)registration->immediate)) return false;
-        frontier = parent;
-    }
-    return true;
-}
-
 /* The Iterator a for-in registration captures moves into that registration:
  * every block under it borrows the handle, and leaving the region closes and
  * then releases it. */
 static bool lower_region_capture(const LowerFunction *f, uint32_t block, uint32_t value) {
     const XrXirFunction *source = f->source;
     for (uint32_t frontier = source->blocks[block].frontier; frontier;) {
-        uint32_t parent = 0, handler = 0;
-        if (xr_xir_cleanup_frontier(source, frontier, &parent, &handler) != XR_XIR_OK) return false;
+        uint32_t parent = 0;
+        if (xr_xir_cleanup_frontier(source, frontier, &parent) != XR_XIR_OK) return false;
         const XrXirInstruction *registration = &source->instructions[frontier - 1];
         if (registration->op == XR_XIR_CLEANUP_REGISTER && registration->immediate >= 0 &&
             registration->args[1] == 1 && source->operands[registration->args[0]] == value &&
@@ -125,10 +110,10 @@ static const char *lower_generator_waits(Lower *c, const XrXirFunction *body) {
         case XR_XIR_CALL_INDIRECT: case XR_XIR_INVOKE_INDIRECT: case XR_XIR_CALL_REQUIREMENT:
             return "generator body that calls a function value";
         case XR_XIR_CALL: case XR_XIR_INVOKE: case XR_XIR_CALL_DEFAULT: case XR_XIR_INVOKE_DEFAULT: {
-            XrXirEffect suspend = XR_XIR_EFFECT_UNKNOWN;
+            XrXirFunctionEffects control = {0};
             if (op->immediate < 0 || (uint64_t)op->immediate >= c->source->function_count ||
-                xr_xir_compile_specialization_suspend(c->request->closed, (uint32_t)op->immediate, &suspend) != XR_XIR_OK ||
-                suspend != XR_XIR_EFFECT_NONE)
+                xr_xir_compile_specialization_control(c->request->closed, (uint32_t)op->immediate, &control) != XR_XIR_OK ||
+                control.suspend != XR_XIR_EFFECT_NONE)
                 return "generator body that calls a function that may suspend";
             break;
         }
@@ -259,7 +244,8 @@ static bool lower_generator_park_owners(LowerFunction *f, uint32_t block, uint32
     return true;
 }
 
-/* The only executing successor is a resume. Close discards the parked frame. */
+/* A failure to park leaves the owners in the running frame. On success
+ * only a resume executes the normal successor. Close discards the frame. */
 static bool lower_generator_yield(LowerFunction *f, uint32_t b, const XrXirInstruction *op) {
     Lower *c = f->owner;
     XrLirValue element = {0}, closing = {0};
@@ -268,36 +254,15 @@ static bool lower_generator_yield(LowerFunction *f, uint32_t b, const XrXirInstr
         f->exits = lower_alloc(c, f->source->block_count, sizeof(*f->exits));
         if (!f->exits) return false;
     }
-    XrLirBlock entry = f->blocks[b], resumed = {0};
+    XrLirBlock entry = f->blocks[b];
     XrLirSource site = lower_source(c);
     XrLirInstruction park = {.op=XR_LIR_GENERATOR_YIELD, .type=XR_LIR_I1, .operands=&element,
         .operand_count=1, .source=site};
     LowerGuardOwners owners = {0};
     bool good = lower_generator_park_owners(f, b, (uint32_t)(op - f->source->instructions), entry, site, &owners) &&
-        lower_build(c, xr_lir_emit_value(c->module, entry, &park, &closing)) &&
-        lower_build(c, xr_lir_add_block(c->module, f->function, owners.types, owners.count, &resumed));
-    for (uint32_t a = 0; a < owners.count && good; ++a) {
-        XrLirValue continued;
-        good = lower_build(c, xr_lir_block_parameter(c->module, resumed, a, &continued));
-        if (good && owners.types[a] == XR_LIR_ARRAY) {
-            const XrLirFunctionData *function = &c->module->functions[f->function.id - 1];
-            XrLirArrayShape shape = {function->values[owners.values[a].id - 1].array_element};
-            good = lower_build(c, xr_lir_set_array_shape(c->module, continued, &shape));
-        }
-        if (good) owners.forward[owners.values[a].id - 1] = continued.id;
-    }
-    if (good) {
-        XrLirInstruction branch = {.op=XR_LIR_BR, .type=XR_LIR_UNIT,.edge_count=1,
-            .edges={{.target=resumed,.arguments=owners.values,.argument_count=owners.count}}, .source=site};
-        good = lower_build(c, xr_lir_set_terminator(c->module, entry, &branch));
-    }
-    if (good) {
-        if (owners.count) {
-            lower_guard_forward(&owners, f->values, f->source->parameter_count + f->source->instruction_count);
-            lower_guard_forward(&owners, f->current, f->cell_count);
-        }
-        f->blocks[b] = resumed;
-    }
+        lower_build(c, xr_lir_emit_value(c->module, entry, &park, &closing));
+    if (good) good = lower_can_cancel(f) ? lower_fail_split(f, b, 0, &owners) :
+        lower_forward_branch(f, b, 0, &owners);
     xr_free(owners.values);
     xr_free(owners.types);
     xr_free(owners.forward);
@@ -322,7 +287,7 @@ static bool lower_iterator_terminator(LowerFunction *f, uint32_t b, const XrXirI
     default: return lower_unsupported(c, "unknown Iterator pull");
     }
     bool good = lower_build(c, pull.type == XR_LIR_UNIT ? xr_lir_emit_effect(c->module, f->blocks[b], &pull) :
-        xr_lir_emit_value(c->module, f->blocks[b], &pull, &produced));
+        xr_lir_emit_value(c->module, f->blocks[b], &pull, &produced)) && lower_fail_runtime_forward(f, b, &produced, 1);
     branch->edge_count = 1;
     return good && lower_invoke_forward(f, b, term->targets[0], produced, &branch->edges[0]);
 }

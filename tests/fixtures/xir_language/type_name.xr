@@ -22,6 +22,7 @@ fn counted_nullable() -> Array<i64>? {
     return [3]
 }
 fn unit() { evaluations += 1 }
+fn fail() throws(Color) { throw Color.Red }
 fn main() {
     var a = 1
     var s = "x"
@@ -80,9 +81,9 @@ fn main() {
     print(typeName(null))
     print(typeName(((null))))
     try {
-        const invalid = 1 / 0
-    } catch panic(p) {
-        print(typeName(p))
+        fail()
+    } catch(e:Color) {
+        print(typeName(e))
     }
 }
 main()

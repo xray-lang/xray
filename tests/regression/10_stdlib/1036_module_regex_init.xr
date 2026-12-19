@@ -11,13 +11,13 @@ import "./modules/regex_compile_mod" as rx
 
 @test
 fn test_module_regex_compiled_at_load() {
-    assert(rx.isDigit("12345"))
-    assert(!(rx.isDigit("abc")))
+    expect(rx.isDigit("12345"))
+    expect(!(rx.isDigit("abc")))
 }
 
 @test
 fn test_module_regex_word() {
-    assert(rx.isWord("hello"))
-    assert(rx.isWord("_x123"))
-    assert(!(rx.isWord("1abc")))
+    expect(rx.isWord("hello"))
+    expect(rx.isWord("_x123"))
+    expect(!(rx.isWord("1abc")))
 }

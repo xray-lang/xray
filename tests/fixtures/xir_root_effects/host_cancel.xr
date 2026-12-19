@@ -1,0 +1,85 @@
+import io
+import path
+
+nosuspend fn pollTask() { Task.checkCancelled() }
+nosuspend fn callPollTask() { pollTask() }
+nosuspend fn cleanupPollTask() { defer { Task.checkCancelled() } }
+nosuspend fn indirectPollTask() {
+    const cb = pollTask
+    cb()
+}
+nosuspend fn dormantPollTask() {
+    const cb = pollTask
+}
+nosuspend fn pollHost() -> bool {
+    return io.readDir(path.Path(".")) != null
+}
+nosuspend fn pure() -> bool { return true }
+nosuspend fn invoke(cb: nosuspend fn() -> bool) -> bool { return cb() }
+nosuspend fn ignore(cb: nosuspend fn() -> bool) -> bool { return false }
+nosuspend fn dormant() -> bool { return ignore(pollHost) }
+nosuspend fn indirect() -> bool { return invoke(pollHost) }
+
+nosuspend fn knownPure() -> bool {
+    const cb = pure
+    return cb()
+}
+nosuspend fn knownHost() -> bool {
+    const cb = pollHost
+    return cb()
+}
+nosuspend fn captured(dir: string) -> bool {
+    const cb = fn() -> bool { return io.readDir(path.Path(dir)) != null }
+    return cb()
+}
+nosuspend fn duringCleanup() { defer { print(pollHost()) } }
+nosuspend fn fallback(value: bool = pollHost()) -> bool { return value }
+nosuspend fn omitted() -> bool { return fallback() }
+nosuspend fn supplied() -> bool { return fallback(false) }
+nosuspend fn generic<T>(value: T) -> bool { return pollHost() }
+nosuspend fn instantiated() -> bool { return generic(1) }
+
+nosuspend fn overwritePure() -> bool {
+    var cb: nosuspend fn() -> bool = pollHost
+    cb = pure
+    return cb()
+}
+nosuspend fn overwriteHost() -> bool {
+    var cb: nosuspend fn() -> bool = pure
+    cb = pollHost
+    return cb()
+}
+nosuspend fn cleanupPure() {
+    const cb = pure
+    defer { print(cb()) }
+}
+nosuspend fn cleanupHost() {
+    const cb = pollHost
+    defer { print(cb()) }
+}
+nosuspend fn referenceOnly() -> bool {
+    const cb = pollHost
+    return true
+}
+
+nosuspend fn closedPure() -> bool {
+    const cb = pure
+    const t = fn() -> bool { return cb() }
+    return t()
+}
+nosuspend fn mutablePure() {
+    var cb: nosuspend fn() -> bool = pollHost
+    defer { print(cb()) }
+    cb = pure
+}
+nosuspend fn mutableHost() {
+    var cb: nosuspend fn() -> bool = pure
+    defer { print(cb()) }
+    cb = pollHost
+}
+
+nosuspend fn closedHost() -> bool {
+    const cb = pollHost
+    const t = fn() -> bool { return cb() }
+    return t()
+}

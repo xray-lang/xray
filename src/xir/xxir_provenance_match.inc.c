@@ -354,6 +354,7 @@ static XrXirStatus provenance_functions_match(ProvenanceMatch *c) {
                 identity->nominal_owner != actual->nominal_owner || identity->member_access != actual->member_access ||
                 identity->promises != actual->promises || identity->method_kind != actual->method_kind ||
                 identity->test_role != actual->test_role || identity->test_timeout_milliseconds != actual->test_timeout_milliseconds ||
+                identity->test_panic_code != actual->test_panic_code ||
                 identity->native_callable != actual->native_callable || identity->capture_count != actual->capture_count)
                 return XR_XIR_BAD_STRUCTURE;
             uint32_t declared_owners[] = {identity->cleanup_owner, identity->capture_owner};
@@ -379,7 +380,7 @@ static XrXirStatus provenance_functions_match(ProvenanceMatch *c) {
 
         for (uint32_t b = 0; b < from->block_count; ++b)
             if (from->blocks[b].first != to->blocks[b].first || from->blocks[b].count != to->blocks[b].count ||
-                from->blocks[b].panic != to->blocks[b].panic || from->blocks[b].frontier != to->blocks[b].frontier)
+                from->blocks[b].frontier != to->blocks[b].frontier)
                 return XR_XIR_BAD_STRUCTURE;
         for (uint32_t o = 0; o < operand_count; ++o)
             if (from->operands[o] != to->operands[o]) return XR_XIR_BAD_STRUCTURE;

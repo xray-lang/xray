@@ -13,8 +13,8 @@ static void tcp_write_release(XrtTcpWrite *write) {
 
 XR_FUNC XrtManagedStatus xrt_tcp_write_begin_billed(XrtTcpWrite **empty, XrtNetPoller *poller,
     XrtManagedHeader *header, const XrtValuePlan *plan, size_t length, uint64_t deadline, XrtBillingOwner *billing) {
-    if (!empty || *empty || !connect_storage(plan) || !xrt_class_backing_matches(header, plan))
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(empty && !*empty && connect_storage(plan) && xrt_class_backing_matches(header, plan),
+        "a TCP write starts with an empty output and a verified socket");
     if (!xrt_connect_io_billing(header, plan, billing)) return XRT_MANAGED_ARGUMENT;
     if (!xrt_net_poller_matches(poller, xrt_execution_tasks(), billing)) return XRT_MANAGED_ARGUMENT;
     void *memory = NULL;
@@ -152,12 +152,7 @@ XR_FUNC XrtTaskHandle xrt_tcp_write_step(XrtTcpWrite *write, const uint8_t *byte
             return XRT_TASK_YIELD;
         }
     }
-    switch (observed) {
-    case XRT_NET_READY_OOM: write->status = XRT_MANAGED_OOM; break;
-    case XRT_NET_READY_LIMIT: write->status = XRT_MANAGED_LIMIT; break;
-    case XRT_NET_READY_OVERFLOW: write->status = XRT_MANAGED_OVERFLOW; break;
-    default: break;
-    }
+    write->status = connect_ready_status(observed);
     TcpWriteStep step = tcp_write_attempt(owner, write, bytes, observed);
     if (step != TCP_WRITE_WOULD_BLOCK) return step == TCP_WRITE_PROGRESS ? XRT_TASK_YIELD : NULL;
     const XrtNetReadyOwner lifetime = {write->billing, write->socket, net_descriptor_retain, net_descriptor_drop};
@@ -194,7 +189,7 @@ XR_FUNC void xrt_tcp_write_drop(XrtTcpWrite **owned) {
 }
 
 XR_FUNC XrtManagedStatus xrt_tcp_write_finish(XrtTcpWrite **owned, XrtTcpWriteResult *output) {
-    if (!owned || !*owned || !output || !(*owned)->complete) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(owned && *owned && output && (*owned)->complete, "a TCP write is finished once after it completed");
     XrtTcpWrite *write = *owned;
     XrtManagedStatus status = write->status;
     if (status == XRT_MANAGED_OK) *output = write->result;

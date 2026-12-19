@@ -57,10 +57,7 @@ fn verifyPanic() {
     const (status, observed) = Channel<string>(0)
     tx.close()
     var task = go sendClosed(tx, status)
-    match (task.awaitResult()) {
-        TaskResult.Panic { info } => print(info.message),
-        _ => assert(false),
-    }
+    await task
     assert(status.isClosed() && observed.isClosed() && rx.isClosed())
     print("panic cleanup closed")
 }

@@ -1,0 +1,8 @@
+fn make(n: i64) {
+    defer { print("retired", n) }
+    const (tx, rx) = Channel<i64>(n)
+    assert(tx.trySend(42) == SendResult.Sent)
+    print(rx.recvOr(0))
+}
+
+make(1)

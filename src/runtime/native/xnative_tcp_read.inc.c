@@ -13,8 +13,8 @@ static void tcp_read_release(XrtTcpRead *read) {
 
 XR_FUNC XrtManagedStatus xrt_tcp_read_begin_billed(XrtTcpRead **empty, XrtNetPoller *poller, XrtManagedHeader *header,
     const XrtValuePlan *plan, uint64_t deadline, XrtBillingOwner *billing) {
-    if (!empty || *empty || !connect_storage(plan) || !xrt_class_backing_matches(header, plan))
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(empty && !*empty && connect_storage(plan) && xrt_class_backing_matches(header, plan),
+        "a TCP read starts with an empty output and a verified socket");
     if (!xrt_connect_io_billing(header, plan, billing)) return XRT_MANAGED_ARGUMENT;
     if (!xrt_net_poller_matches(poller, xrt_execution_tasks(), billing)) return XRT_MANAGED_ARGUMENT;
     void *memory = NULL;
@@ -38,13 +38,19 @@ XR_FUNC XrtManagedStatus xrt_tcp_read_begin_billed(XrtTcpRead **empty, XrtNetPol
         XR_CHECK(!owner->reader && owner->descriptor != XR_INVALID_SOCKET, "a usable TCP connection owns one socket");
         /* Connect and accept hand over native-width sockets. Set nonblocking
          * explicitly before a worker can invoke recv on either provenance. */
-        status = XRT_MANAGED_ARGUMENT;
+        read->connection = header;
+        status = XRT_MANAGED_OK;
         if (xr_socket_set_nonblocking(owner->descriptor) == 0) {
             if (owner->deadlines.read_ms && owner->deadlines.read_ms < read->deadline)
                 read->deadline = owner->deadlines.read_ms;
-            read->connection = header;
             status = connect_hold_descriptor(owner,&read->socket);
             if (status == XRT_MANAGED_OK) owner->reader = read;
+        } else {
+            /* The host refused the socket mode: the read fails like any
+             * other socket error and the connection keeps its socket. */
+            read->result.outcome = XRT_TCP_READ_IO;
+            read->complete = true;
+            connect_record(owner, XR_NETERR_IO, 0);
         }
     } else if (owner->transport == CONNECT_CLOSED || owner->read_shutdown) {
         read->connection = header;
@@ -83,7 +89,10 @@ static XrNetErrorKind tcp_read_last_code(XrtTcpReadOutcome outcome) {
     case XRT_TCP_READ_CLOSED: return XR_NETERR_CLOSED;
     case XRT_TCP_READ_CANCELLED: return XR_NETERR_CANCELLED;
     case XRT_TCP_READ_RESET: return XR_NETERR_RESET;
-    default: return XR_NETERR_IO;
+    case XRT_TCP_READ_IO: return XR_NETERR_IO;
+    default:
+        XRT_PROVEN(false, "a TCP read reports a known outcome");
+        XR_UNREACHABLE();
     }
 }
 
@@ -151,12 +160,7 @@ XR_FUNC XrtTaskHandle xrt_tcp_read_step(XrtTcpRead *read, uint8_t *bytes, size_t
             return XRT_TASK_YIELD;
         }
     }
-    switch (observed) {
-    case XRT_NET_READY_OOM: read->status = XRT_MANAGED_OOM; break;
-    case XRT_NET_READY_LIMIT: read->status = XRT_MANAGED_LIMIT; break;
-    case XRT_NET_READY_OVERFLOW: read->status = XRT_MANAGED_OVERFLOW; break;
-    default: break;
-    }
+    read->status = connect_ready_status(observed);
     if (tcp_read_attempt(owner, read, bytes, capacity, observed)) return NULL;
 
     const XrtNetReadyOwner lifetime = {read->billing, read->socket, net_descriptor_retain, net_descriptor_drop};
@@ -193,7 +197,7 @@ XR_FUNC void xrt_tcp_read_drop(XrtTcpRead **owned) {
 }
 
 XR_FUNC XrtManagedStatus xrt_tcp_read_finish(XrtTcpRead **owned, XrtTcpReadResult *out) {
-    if (!owned || !*owned || !out || !(*owned)->complete) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(owned && *owned && out && (*owned)->complete, "a TCP read is finished once after it completed");
     XrtTcpRead *read = *owned;
     XrtManagedStatus status = read->status;
     if (status == XRT_MANAGED_OK) *out = read->result;

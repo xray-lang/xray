@@ -9,10 +9,12 @@ import subprocess
 import sys
 import tempfile
 from test_lir_c_native import run
+from lir_consumed_native_observer import consumed_observer_source
 from test_lir_carriers_native import _f64_profile, _f64_reject
 from test_lir_fixed_c_native import fixed_c_cases
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.diagnostics import fixture_stderr
 from xraytest.toolchain import archive_link_arguments, native_c11_options, native_runtime_link_inputs
 
 MODULE_CALL_CLOSURES = {
@@ -55,6 +57,7 @@ def main():
     print(json.dumps(identity), flush=True)
     identity['fixedValues'] = fixed_c_cases(args, root)
     cases = {
+        'consumed-optimized': (args.include.parent / 'tests/fixtures/lir_cli/array_lower/array_move_lengths.xr', b'7\n3\n'),
         'fib': ('fn fib(n:i64)->i64{if(n<2){return n}\nreturn fib(n-1)+fib(n-2)}\nprint(fib(32))\n', b'2178309\n'),
         'sum': ('fn sum(n:i64)->i64{var i=0\nvar total=0\nwhile(i<n){total=total+i\ni=i+1}\nreturn total}\nprint(sum(100000000))\n', b'4999999950000000\n'),
         'calls': ('fn main()->i64{return 42}\nfn show(x:i64){print(x)}\nshow(main())\nshow(-9223372036854775807-1)\nshow(9223372036854775807)\n',
@@ -191,18 +194,22 @@ def main():
         elif name.startswith('state-ref-'):
             assert 'xrt_run_standalone_state(' in text and 'xrt_module_' in text
         else:
-            assert re.search(r'xrt_print_line\(xrl_print_pieces, UINT32_C\([0-9]+\), UINT32_C\([0-9]+\)\);', text)
+            assert re.search(r'(?m)^\s*xrt_print_line\(xrl_print_pieces, UINT32_C\([0-9]+\), UINT32_C\([0-9]+\)\);$', text)
         if name.startswith('literal-terminator') or name == 'literal-utf8-nul':
             assert 'xrt_print_line(' in text
             assert 'static const unsigned char xrl_literal' in text
         assert 'invoke_io' not in text and 'fail_io' not in text and 'switch' not in text
         if name == 'fib':
+            assert 'xrt_task_runtime()' not in text
             functions = re.findall(r'static int64_t (xrl_f[0-9]+)\(int64_t p0\) \{(.*?)\n\}', text, re.S)
             assert any(body.count(symbol + '(') == 2 and 'xrt_' not in body for symbol, body in functions)
         if name == 'typed-root-call':
             body = re.search(r'static int64_t xrl_f1\(void\) \{(.*?)\n\}', text, re.S)
-            assert body and body.group(1).count('xrl_f1(') == 1
-            assert 'xray_lir_entry' not in body.group(1) and 'xrt_' not in body.group(1)
+            assert body
+            code = body.group(1)
+            assert "xrt_exec_leave" not in text and 'xrl_f1_s(' not in text
+            assert code.count('xrl_f1(') == 1
+            assert 'xray_lir_entry' not in code and 'xrt_' not in code
         result_type, expected_result = typed_results.get(name, ('int64_t', 'INT64_C(0)'))
         invoke = ('    entry();\n' if result_type == 'void'
                   else f'    {result_type} result = entry();\n')
@@ -224,6 +231,7 @@ def main():
             workers = re.findall(r'static double (xrl_f[0-9]+)\(double p0\) \{(.*?)\n\}', text, re.S)
             assert len(workers) == 1, workers
             worker, body = workers[0]
+            assert worker + '_s(' not in text
             assert re.search(r'\b' + worker + r'\((?:p|v)[0-9]+\)', text)
             if name == 'f64-source':
                 assert 'return p0;' in body
@@ -266,6 +274,24 @@ def main():
         run(command, cwd=root)
         completed = run([executable], cwd=root)
         assert completed.stdout == expected and completed.stderr == b'', (name, completed)
+        if name == 'consumed-optimized':
+            probe = root / 'consumed-observer.c'
+            probe.write_text(consumed_observer_source(text), encoding='ascii')
+            internal = ('/I' if args.kind == 'msvc' else '-I') + str(args.include.parent / 'src')
+            observed = root / ('consumed-observer.exe' if os.name == 'nt' else 'consumed-observer')
+            observe_command = [str(x).replace(str(executable), str(observed)) if x != adapter else str(probe)
+                               for x in command]
+            observe_command.insert(1, internal)
+            run(observe_command, cwd=root)
+            oom = 'VXR_RUN_6002: value operation rejected (status 3) at {source}:8:9-8:17\n'
+            bounds = 'V[Uncaught Panic] E0430: array index out of range: 9223372036854775807 (length 2)\n'
+            for mode, diagnostic in enumerate((oom, oom, bounds)):
+                failure = subprocess.run([observed, str(mode)], cwd=root, capture_output=True, timeout=30)
+                assert (failure.returncode, failure.stdout, failure.stderr) == (
+                    1, b'7\n', fixture_stderr(diagnostic, source)), (mode, failure)
+            observed_result = run([observed, '3'], cwd=root)
+            assert observed_result.stdout == expected and not observed_result.stderr, observed_result
+            identity['consumedObserver'] = ['frame-oom', 'partial-adoption-oom', 'adopted-bounds', 'normal-retirement']
         if name == 'literal-slot' or name.startswith('module-') or name.startswith('literal-terminator'):
             # Reuse the same compiled image and actual complete entry twice.
             repeat_name = 'literal' if name == 'literal-slot' else name

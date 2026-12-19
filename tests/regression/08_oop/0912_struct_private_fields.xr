@@ -42,26 +42,26 @@ fn test_struct_private_fields() {
 
     // === Public field access ===
     var acc = Account{name: "Alice"}
-    assert(acc.name == "Alice")
+    expect(acc.name == "Alice")
 
     // === Private field access via method ===
     acc.deposit(100.0)
-    assert(acc.balance() == 100.0)
+    expect(acc.balance() == 100.0)
 
     acc.deposit(50.0)
-    assert(acc.balance() == 150.0)
+    expect(acc.balance() == 150.0)
 
-    assert(acc.withdraw(30.0) == true)
-    assert(acc.balance() == 120.0)
+    expect(acc.withdraw(30.0) == true)
+    expect(acc.balance() == 120.0)
 
-    assert(acc.withdraw(200.0) == false)
-    assert(acc.balance() == 120.0)
+    expect(acc.withdraw(200.0) == false)
+    expect(acc.balance() == 120.0)
 
     // === Value semantics with private fields ===
     var acc2 = acc
     acc2.deposit(1000.0)
-    assert(acc.balance() == 120.0)
-    assert(acc2.balance() == 1120.0)
+    expect(acc.balance() == 120.0)
+    expect(acc2.balance() == 1120.0)
 
     // === Struct with private + static ===
 
@@ -69,16 +69,16 @@ fn test_struct_private_fields() {
     c.increment()
     c.increment()
     c.increment()
-    assert(c.count() == 3)
+    expect(c.count() == 3)
 
     // Value semantics: copy from static factory is independent
     var c2 = c
     c2.increment()
-    assert(c.count() == 3)
-    assert(c2.count() == 4)
+    expect(c.count() == 3)
+    expect(c2.count() == 4)
 
     // Direct struct literal also works
     var c3 = Counter{}
-    assert(c3.count() == 0)
+    expect(c3.count() == 0)
 }
 

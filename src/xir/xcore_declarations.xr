@@ -1,7 +1,10 @@
-// Compiler-owned intrinsic signatures and parameter defaults.
-// Executable bodies are supplied by bound typed intrinsic definitions.
+// Compiler-owned intrinsic signatures. The last two arguments to each
+// expectation are private caller coordinates supplied after source arguments.
 export fn assert(cond: bool, msg: string = "") {}
-export fn assertPanics(action: fn() -> R, msg: string = "") {}
+export fn expectEqual<T: Equal>(a: T, b: T, msg: string = "", __line: i64 = 0, __column: i64 = 0) throws(TestFailure) {}
+export fn expectThrows<E: Error>(action: fn() throws(E) -> R, msg: string = "", __line: i64 = 0, __column: i64 = 0) throws(TestFailure) {}
+export fn expect(cond: bool, msg: string = "", __line: i64 = 0, __column: i64 = 0) throws(TestFailure) {}
 
-export fn assertEqual<T: Equal>(a: T, b: T, msg: string = "") {}
-export fn assertThrows<E: Error>(action: fn() throws(E) -> R, msg: string = "") {}
+// Isolated factory witness. Installation binds this shape to the receiving
+// prelude's checked declaration, never to a user-defined name.
+export enum TestFailure { Failed { message: string, line: i64, column: i64 } }

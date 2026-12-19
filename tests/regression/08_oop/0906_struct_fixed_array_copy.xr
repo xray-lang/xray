@@ -10,8 +10,8 @@ fn test_struct_fixed_array_copy_is_value_copy() {
     b.data[0] = 99
     b.data[2] = 77
 
-    assert(a.data[0] == 1)
-    assert(a.data[2] == 3)
-    assert(b.data[0] == 99)
-    assert(b.data[2] == 77)
+    expect(a.data[0] == 1)
+    expect(a.data[2] == 3)
+    expect(b.data[0] == 99)
+    expect(b.data[2] == 77)
 }

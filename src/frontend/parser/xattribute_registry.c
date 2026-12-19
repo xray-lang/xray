@@ -25,7 +25,7 @@ const XrPublicAttributeInfo *xr_public_attribute_at(size_t index) {
 XR_FUNC const XrPublicAttributeInfo *xr_public_attribute_by_kind(AttributeKind kind) {
 
     /* Parameterized @test forms share the base registry entry. */
-    if (kind == ATTR_TEST_SKIP || kind == ATTR_TEST_TIMEOUT)
+    if (kind == ATTR_TEST_SKIP || kind == ATTR_TEST_TIMEOUT || kind == ATTR_TEST_PANICS)
         kind = ATTR_TEST;
     for (size_t i = 0; i < xr_public_attribute_count(); i++) {
 

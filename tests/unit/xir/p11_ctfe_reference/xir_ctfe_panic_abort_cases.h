@@ -37,7 +37,7 @@ static void reference_panic_uncaught_fault(const XrXirCheckedPacket *wire,const 
     CHECK(source_fixture_compile_live==held && source_fixture_compile_bytes==bytes);
 }
 static void reference_panic_abort(const XrXirCompileContext *context,XrXirSourceResult *source,bool escaped) {
-    XrXirCtfeStatus expected=escaped?XR_XIR_CTFE_CLEANUP_PANIC:XR_XIR_CTFE_ASSERTION_FAILURE;
+    XrXirCtfeStatus expected=XR_XIR_CTFE_ASSERTION_FAILURE;
     XrXirCheckedPacket wire={0};CHECK(xr_xir_compile_checked_write(source->checked,&wire,NULL)==XR_XIR_OK);
     uint8_t identity[32]={0};XrXirArtifact *lowered=reference_lower(context,source,identity);XrXirValue output={0};
     const XrXirModule *module=xr_xir_compile_artifact_module(lowered);
@@ -49,11 +49,11 @@ static void reference_panic_abort(const XrXirCompileContext *context,XrXirSource
     for (size_t fault=0;fault<sites;++fault) reference_panic_uncaught_fault(&wire,identity,fault,sites,expected);
     if (!escaped) {
         request.function=reference_run_function(module);
-        CHECK(reference_text_evaluate(&request,true,&output)==XR_XIR_CTFE_STEP_LIMIT && !output.type && !output.payload);
+        CHECK(reference_text_evaluate(&request,true,&output)==XR_XIR_CTFE_DIVIDE_BY_ZERO && !output.type && !output.payload);
         CHECK(reference_stats(context).live_bytes==baseline.live_bytes);request.limits.steps=1;
         CHECK(reference_text_evaluate(&request,true,&output)==XR_XIR_CTFE_STEP_LIMIT && !output.type && !output.payload);
         CHECK(reference_stats(context).live_bytes==baseline.live_bytes);
-        fprintf(stderr,"CTFE actual infinite panic cleanup preserves STEP_LIMIT before uncaught publication; retry step1 physical0\n");
+        fprintf(stderr,"CTFE first fault skips infinite user cleanup; retry step1 physical0\n");
     }
     xr_xir_compile_artifact_free(lowered);xr_xir_compile_checked_packet_free(&wire);
     fprintf(stderr,"CTFE uncaught or escaping cleanup panic: FI=%zu complete per-job same-owner retry status=%u/live; host remains live, physical0\n",sites,(unsigned)expected);

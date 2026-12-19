@@ -82,7 +82,7 @@ static void external_runtime_names(void) {
     CHECK(!strcmp(c_external_name(XR_LIR_EXTERN_CLOCK_CPU), "xrt_clock_process_cpu_nanos"));
     CHECK(!strcmp(c_external_name(XR_LIR_EXTERN_CLOCK_MONOTONIC), "xrt_clock_monotonic_nanos"));
     CHECK(!strcmp(c_external_name(XR_LIR_EXTERN_UTC_OFFSET_AT), "xrt_clock_utc_offset_at"));
-    CHECK(!strcmp(c_external_name(XR_LIR_EXTERN_ASSERT_CONDITION), "xrt_assert_condition"));
+    CHECK(!strcmp(c_external_name(XR_LIR_EXTERN_ASSERT_CONDITION), "xrt_assert_check"));
     CHECK(!c_external_name(XR_LIR_EXTERN_NONE));
     CHECK(!c_external_name((XrLirExternKind)(XR_LIR_EXTERN_ASSERT_CONDITION + 1)));
 }
@@ -343,7 +343,7 @@ static void managed_string_boundaries(const char *path) {
     XrLirCRequest request = {module, entry, resources, "managed-string-publication", NULL};
     control_boundaries(&request);
     XrLirCOutput output = memory_boundaries(&request);
-    CHECK(strstr(output.bytes, "xrt_native_literal_keep(") && strstr(output.bytes, "xrt_managed_slot_replace(") &&
+    CHECK(strstr(output.bytes, "xrt_native_literal_keep(") && strstr(output.bytes, "xrt_managed_home_store(") &&
         strstr(output.bytes, "xrt_native_string_concat_create(") && !strstr(output.bytes, "xrt_string_retain("));
     xr_lir_module_destroy(module); xr_compile_resources_release(resources);
     memset(&request, 0xa5, sizeof(request));

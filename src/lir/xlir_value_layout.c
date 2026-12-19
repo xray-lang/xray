@@ -233,7 +233,6 @@ static XrLirValueLayoutStatus scalar_spec(XrLirValueLayoutKey key, XrtValuePlanS
     case XR_LIR_SENDER_I64: kind = XRT_VALUE_SENDER_I64; size = alignment = 8; break;
     case XR_LIR_RECEIVER_I64: kind = XRT_VALUE_RECEIVER_I64; size = alignment = 8; break;
     case XR_LIR_ERASED_ERROR: kind = XRT_VALUE_ERASED_ERROR; size = alignment = sizeof(void *); break;
-    case XR_LIR_PANIC_INFO: kind = XRT_VALUE_PANIC_INFO; size = alignment = sizeof(void *); break;
     case XR_LIR_ITERATOR_I64: kind = XRT_VALUE_ITERATOR_I64; size = alignment = sizeof(void *); break;
     case XR_LIR_ITERATOR_RUNE: kind = XRT_VALUE_ITERATOR_RUNE; size = alignment = sizeof(void *); break;
     case XR_LIR_STRING: kind = XRT_VALUE_STRING; size = alignment = 8; break;
@@ -259,7 +258,7 @@ static XrLirValueLayoutStatus scalar_spec(XrLirValueLayoutKey key, XrtValuePlanS
     default: return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
     }
     *spec = (XrtValuePlanSpec){.kind=kind, .size=size, .alignment=alignment};
-    if (xrt_value_kind_is_atomic(kind) || kind == XRT_VALUE_PANIC_INFO || kind == XRT_VALUE_ERASED_ERROR ||
+    if (xrt_value_kind_is_atomic(kind) || kind == XRT_VALUE_ERASED_ERROR ||
         xrt_value_kind_is_iterator(kind) || xrt_value_kind_is_channel_endpoint(kind) || kind == XRT_VALUE_STRING || xrt_value_kind_is_array(kind) || kind == XRT_VALUE_MAP_STRING_I64 ||
         kind == XRT_VALUE_JSON_CONTAINER || kind == XRT_VALUE_MAP_STRING_STRING || kind == XRT_VALUE_MAP_STRING_BOOL ||
         kind == XRT_VALUE_MAP_STRING_F64 || kind == XRT_VALUE_SET_I64)
@@ -846,7 +845,7 @@ static XrLirValueLayoutStatus rewrite_enum(const XrLirValueLayouts *set, ErrorRe
                 return XR_LIR_VALUE_LAYOUT_ARGUMENT;
         }
     }
-    return XR_LIR_VALUE_LAYOUT_OK;
+    return rewrite_copy(r, &word) && word <= 1 ? XR_LIR_VALUE_LAYOUT_OK : XR_LIR_VALUE_LAYOUT_ARGUMENT;
 }
 /* One record from its header: the header changes form, an enum record
  * rewrites its fields, and a union record rewrites its member types and then

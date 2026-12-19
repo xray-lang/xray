@@ -1,4 +1,24 @@
 {
+  "recovered_assert": {
+    "exit": 0,
+    "stdout": "A\n65\nA\ncleanup\n65 value\n",
+    "stderr": ""
+  },
+  "recovered_assert_borrow": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Utf8Error.InvalidUtf8\n"
+  },
+  "recovered_assert_retire": {
+    "exit": 1,
+    "stdout": "A\n65\n",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Utf8Error.InvalidUtf8\n"
+  },
+  "recovered_decode": {
+    "exit": 0,
+    "stdout": "invalid\nA\n",
+    "stderr": ""
+  },
   "narrowed_slice_rebind": {
     "source_error": ":4:28: error: borrowed range requires a stable array owner after narrowing; read into a const binding first"
   },
@@ -49,8 +69,7 @@
   "live_window_across_suspend": {
     "exit": 0,
     "stdout": "A\u0000é\n",
-    "stderr": "",
-    "native_lowering_error": ":0:0: task continuation with managed or borrowed local storage"
+    "stderr": ""
   },
   "ws_message": {
     "stdlib_class": [

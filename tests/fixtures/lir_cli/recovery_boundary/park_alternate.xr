@@ -1,0 +1,29 @@
+const (a, left) = Channel<i64>(0)
+const (b, right) = Channel<i64>(0)
+const (start, ready) = Channel<i64>(2)
+
+fn child(n: i64) -> i64 {
+    start.send(1)
+    if (n == 1) { return left.recvOr(-1) }
+    return right.recvOr(-2)
+}
+
+fn work(n: i64) {
+    defer {
+        const t = go child(n)
+        print(await t)
+    }
+    assert(n > 0)
+}
+fn run(n: i64) {
+    work(n)
+}
+
+const x = go run(1)
+const y = go run(2)
+ready.recv()
+ready.recv()
+a.send(11)
+await x
+b.send(22)
+await y

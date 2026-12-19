@@ -6,6 +6,6 @@ fn test_string_bytes_receiver_borrow_ends_after_last_use() {
 
     text = "bye"
 
-    assertEqual(byteCount, 5)
-    assertEqual(len(text), 3)
+    expectEqual(byteCount, 5)
+    expectEqual(len(text), 3)
 }

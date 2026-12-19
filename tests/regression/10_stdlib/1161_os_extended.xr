@@ -15,15 +15,15 @@ fn execText(data: Array<u8>) -> string {
 @test
 fn test_username() {
     var name = os.username()
-    assert(name != null)
-    assert(len(name!) > 0)
+    expect(name != null)
+    expect(len(name!) > 0)
 }
 
 @test
 fn test_homedir() {
     var home = os.homedir()
-    assert(home != null)
-    assert(len(home!) > 0)
+    expect(home != null)
+    expect(len(home!) > 0)
 }
 
 @test
@@ -32,8 +32,8 @@ fn test_homedir_skips_empty_home_env() {
     os.setenv("HOME", "")
 
     var home = os.homedir()
-    assert(home != null)
-    assert(len(home!) > 0)
+    expect(home != null)
+    expect(len(home!) > 0)
 
     if (oldHome != null) {
         os.setenv("HOME", oldHome ?? "")
@@ -45,15 +45,15 @@ fn test_homedir_skips_empty_home_env() {
 @test
 fn test_uid() {
     var id = os.uid()
-    if (os.platform() == "windows") { assert(id == null) }
-    else { assert(id != null && id! >= 0) }
+    if (os.platform() == "windows") { expect(id == null) }
+    else { expect(id != null && id! >= 0) }
 }
 
 @test
 fn test_gid() {
     var id = os.gid()
-    if (os.platform() == "windows") { assert(id == null) }
-    else { assert(id != null && id! >= 0) }
+    if (os.platform() == "windows") { expect(id == null) }
+    else { expect(id != null && id! >= 0) }
 }
 
 // ===== System Information =====
@@ -61,44 +61,44 @@ fn test_gid() {
 @test
 fn test_cpuCount() {
     var n = os.cpuCount()
-    assert(n >= 1)
+    expect(n >= 1)
 }
 
 @test
 fn test_totalMemory() {
     var mem = os.totalMemory()
     // At least 64MB
-    assert(mem > 64 * 1024 * 1024)
+    expect(mem > 64 * 1024 * 1024)
 }
 
 @test
 fn test_freeMemory() {
     var mem = os.freeMemory()
-    assert(mem > 0)
+    expect(mem > 0)
 }
 
 @test
 fn test_uptime() {
     var up = os.uptime()
     // System must have been running for at least 1 second
-    assert(up > 1.0)
+    expect(up > 1.0)
 }
 
 @test
 fn test_loadavg() {
     var avg = os.loadavg()
     if (os.platform() == "windows") {
-        assert(avg == null)
+        expect(avg == null)
     } else if (os.platform() == "linux" || os.platform() == "darwin") {
-        assert(avg != null)
+        expect(avg != null)
         var samples = avg!
-        assertEqual(len(samples), 3)
+        expectEqual(len(samples), 3)
         // Actual load averages should be non-negative.
-        assert(samples[0] >= 0.0)
-        assert(samples[1] >= 0.0)
-        assert(samples[2] >= 0.0)
+        expect(samples[0] >= 0.0)
+        expect(samples[1] >= 0.0)
+        expect(samples[2] >= 0.0)
     } else {
-        assert(avg == null)
+        expect(avg == null)
     }
 }
 
@@ -107,13 +107,13 @@ fn test_loadavg() {
 @test
 fn test_ppid() {
     var ppid = os.ppid()
-    assert(ppid > 0)
+    expect(ppid > 0)
 }
 
 @test
 fn test_clock() {
     var t = time.clock()
-    assert(t >= 0)
+    expect(t >= 0)
 }
 
 // ===== Process Execution =====
@@ -121,18 +121,18 @@ fn test_clock() {
 @test
 fn test_exec_echo() {
     var result = os.exec("echo hello")
-    assert(result != null)
+    expect(result != null)
     var expected = os.platform() == "windows" ? "hello\r\n" : "hello\n"
-    assertEqual(execText(result!.stdout), expected)
-    assertEqual(result!.exitCode, 0)
-    assertEqual(result!.stdoutTruncated, false)
-    assertEqual(result!.stderrTruncated, false)
+    expectEqual(execText(result!.stdout), expected)
+    expectEqual(result!.exitCode, 0)
+    expectEqual(result!.stdoutTruncated, false)
+    expectEqual(result!.stderrTruncated, false)
 }
 
 @test
 fn test_exec_stderr() {
     var result = os.exec("echo error_msg>&2")
-    assert(result != null)
+    expect(result != null)
     var expected = os.platform() == "windows" ? "error_msg\r\n" : "error_msg\n"
     const actual = execText(result!.stderr)
     if (actual != expected || result!.exitCode != 0) {
@@ -151,15 +151,15 @@ fn test_exec_stderr() {
         print(len(expected))
         print(expected)
     }
-    assertEqual(actual, expected)
-    assertEqual(result!.exitCode, 0)
+    expectEqual(actual, expected)
+    expectEqual(result!.exitCode, 0)
 }
 
 @test
 fn test_exec_exit_code() {
     var result = os.exec("exit 42")
-    assert(result != null)
-    assertEqual(result!.exitCode, 42)
+    expect(result != null)
+    expectEqual(result!.exitCode, 42)
 }
 
 @test
@@ -167,12 +167,12 @@ fn test_exec_command_output() {
     if (os.platform() == "windows") {
         // Windows echo adds \r\n; printf not available
         var result = os.exec("echo abc")
-        assert(result != null)
-        assert(len(result!.stdout) > 0)
+        expect(result != null)
+        expect(len(result!.stdout) > 0)
     } else {
         var result = os.exec("printf 'abc'")
-        assert(result != null)
-        assertEqual(execText(result!.stdout), "abc")
+        expect(result != null)
+        expectEqual(execText(result!.stdout), "abc")
     }
 }
 
@@ -180,11 +180,11 @@ fn test_exec_command_output() {
 fn test_exec_byte_capture_limits() {
     var command = os.platform() == "windows" ? "echo 123456789" : "printf 123456789"
     var result = os.exec(command, 4, 0)
-    assert(result != null)
-    assertEqual(execText(result!.stdout), "1234")
-    assertEqual(result!.stdoutTruncated, true)
-    assertEqual(len(result!.stderr), 0)
-    assertEqual(result!.stderrTruncated, false)
+    expect(result != null)
+    expectEqual(execText(result!.stdout), "1234")
+    expectEqual(result!.stdoutTruncated, true)
+    expectEqual(len(result!.stderr), 0)
+    expectEqual(result!.stderrTruncated, false)
 }
 
 // ===== Edge Cases =====
@@ -192,7 +192,7 @@ fn test_exec_byte_capture_limits() {
 @test
 fn test_setenv_return_value() {
     var ok = os.setenv("XRAY_TEST_RET", "val")
-    assertEqual(ok, true)
+    expectEqual(ok, true)
     os.unsetenv("XRAY_TEST_RET")
 }
 
@@ -200,11 +200,11 @@ fn test_setenv_return_value() {
 fn test_unsetenv_return_value() {
     os.setenv("XRAY_TEST_UNSET", "val")
     var ok = os.unsetenv("XRAY_TEST_UNSET")
-    assertEqual(ok, true)
+    expectEqual(ok, true)
 }
 
 @test
 fn test_chdir_invalid_path() {
     var ok = io.chdir(path.from("/nonexistent_xray_test_path_12345"))
-    assertEqual(ok, false)
+    expectEqual(ok, false)
 }

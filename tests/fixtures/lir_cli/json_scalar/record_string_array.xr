@@ -10,7 +10,7 @@ fn make(prefix: string) -> Labels {
     const original = Labels{words: input, indices: [11, 22]}
     input[0] = prefix + "-changed"
     input.push(prefix + "-added")
-    assertEqual(len(input), 3)
+    assert(len(input) == 3)
     return original
 }
 

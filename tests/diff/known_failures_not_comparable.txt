@@ -10,29 +10,20 @@ tests/diff/cases/basic/strings.xr  # error: E0330: throwing call requires try or
 tests/diff/cases/limits/select_cases_over_32.xr  # CHANNEL_NEW is not supported by LIR lowering yet
 tests/diff/cases/match/adt_enum_payload_tostring.xr  # error: value has no admitted builtin display
 tests/diff/cases/semantics/cleanup/defer_async_await.xr  # module slot payload type is not supported by LIR lowering yet
-tests/diff/cases/semantics/cleanup/defer_block_scope_exits.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws
 tests/diff/cases/semantics/cleanup/defer_builtin_method_mix.xr  # CLEANUP_REGISTER is not supported by LIR lowering yet
 tests/diff/cases/semantics/cleanup/defer_conditional_early_return.xr  # CLEANUP_REGISTER is not supported by LIR lowering yet
-tests/diff/cases/semantics/cleanup/defer_coroutine_local_panic_handler.xr  # GO is not supported by LIR lowering yet
 tests/diff/cases/semantics/cleanup/defer_error_absorbed_inside_body.xr  # error: match scrutinee family is not admitted
 tests/diff/cases/semantics/cleanup/defer_late_binding.xr  # error: name is not an initialized value
-tests/diff/cases/semantics/cleanup/defer_panic_caught_inside_body.xr  # panic or cleanup frontier is not supported by LIR lowering yet
-tests/diff/cases/semantics/cleanup/defer_panic_escapes_body.xr  # panic or cleanup frontier is not supported by LIR lowering yet
-tests/diff/cases/semantics/cleanup/defer_panic_unwind.xr  # CLEANUP_REGISTER is not supported by LIR lowering yet
 tests/diff/cases/semantics/cleanup/defer_receiver_late_binding.xr  # CLEANUP_REGISTER is not supported by LIR lowering yet
-tests/diff/cases/semantics/cleanup/defer_uncaught_panic.xr  # CLEANUP_REGISTER is not supported by LIR lowering yet
 tests/diff/cases/semantics/cleanup/resource_release_order.xr  # CLEANUP_REGISTER is not supported by LIR lowering yet
 tests/diff/cases/semantics/closure/capture_forms.xr  # FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
 tests/diff/cases/semantics/closure/shared_mutable_capture_cell.xr  # error: constructed XIR failed checking at function 0 block 4294967295 instruction 9 (status 10)
-tests/diff/cases/semantics/collections/array_capacity_panic_shared_core.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/collections/array_fill_ref_cross_module.xr  # ARRAY_NEW is not supported by LIR lowering yet
 tests/diff/cases/semantics/collections/array_join_shared_core.xr  # error: null requires an exact nullable context
 tests/diff/cases/semantics/collections/array_join_special_object_shared_core.xr  # error: join requires string, number, bool, rune or plain enum elements
 tests/diff/cases/semantics/collections/array_sort_shared_core.xr  # error: sort currently accepts no comparator arguments
 tests/diff/cases/semantics/collections/bool_conversion_truthy_shared_core.xr  # error: bool(x) is not a conversion; compare explicitly or use bool.parse / bool.tryParse
-tests/diff/cases/semantics/collections/byte_array_append_repeat_safe_shared_core.xr  # error: Array member has no admitted value-operation contract
 tests/diff/cases/semantics/collections/byte_array_constructor_shared_core.xr  # error: expression cannot satisfy its declared type
-tests/diff/cases/semantics/collections/byte_array_int_arg_shared_core.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/collections/byte_array_range_arg_shared_core.xr  # error: indirect call has no generic declaration parameters
 tests/diff/cases/semantics/collections/byte_slice_bulk_ops_shared_core.xr  # error: member receiver is not a nominal value
 tests/diff/cases/semantics/collections/byte_slice_float_load_store_shared_core.xr  # error: indirect call has no generic declaration parameters
@@ -42,27 +33,20 @@ tests/diff/cases/semantics/collections/byte_uint8_specialization_shared_core.xr 
 tests/diff/cases/semantics/collections/container_print.xr  # module slot payload type is not supported by LIR lowering yet
 tests/diff/cases/semantics/collections/enum_payload_equality.xr  # error: equality requires its declaration predicate
 tests/diff/cases/semantics/collections/for_in_interface_iterator.xr  # error: method declaration contract is not admitted
-tests/diff/cases/semantics/collections/iterator_protocol_exhausted.xr  # error: Array member has no admitted value-operation contract
 tests/diff/cases/semantics/collections/json_forin_shared_core.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/collections/map_bool_key.xr  # error: method declaration contract is not admitted
 tests/diff/cases/semantics/collections/map_build_in_fn.xr  # module slot payload type is not supported by LIR lowering yet
 tests/diff/cases/semantics/collections/map_float_key_identity.xr  # module slot payload type is not supported by LIR lowering yet
-tests/diff/cases/semantics/collections/map_index_missing_key_panic.xr  # module slot payload type is not supported by LIR lowering yet
-tests/diff/cases/semantics/collections/map_json_concrete_type_check.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/collections/map_key_contextual_literal.xr  # module slot payload type is not supported by LIR lowering yet
 tests/diff/cases/semantics/collections/map_set_derived_key_fields.xr  # error: class declaration contract is not admitted
-tests/diff/cases/semantics/collections/map_set_static_missing_key_prehashed.xr  # module slot payload type is not supported by LIR lowering yet
 tests/diff/cases/semantics/collections/method_self_return_ownership.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/collections/range_iterator_shared_core.xr  # error: unknown struct field
-tests/diff/cases/semantics/collections/range_to_array_too_large_shared_core.xr  # panic or cleanup frontier is not supported by LIR lowering yet
 tests/diff/cases/semantics/collections/slice_int_arg_shared_core.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/collections/slice_window_shared_core.xr  # error: member receiver is not a nominal value
 tests/diff/cases/semantics/collections/span_active_borrow_disjoint_owner_shared_core.xr  # error: projected view root has not completed Source admission
 tests/diff/cases/semantics/collections/span_active_borrow_nested_owner_shared_core.xr  # error: projected view root has not completed Source admission
 tests/diff/cases/semantics/collections/span_compare_pod_shared_core.xr  # error: member receiver is not a nominal value
-tests/diff/cases/semantics/collections/span_copyfrom_pod_shared_core.xr  # error: member receiver is not a nominal value
 tests/diff/cases/semantics/collections/span_fill_pod_shared_core.xr  # error: member receiver is not a nominal value
-tests/diff/cases/semantics/collections/span_reinterpret_asbytes_shared_core.xr  # error: member receiver is not a nominal value
 tests/diff/cases/semantics/collections/stringbuilder_append_shared_core.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/collections/stringbuilder_scalar_known_append_shared_core.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/collections/type_names_shared_core.xr  # error: name is not an initialized value
@@ -75,51 +59,34 @@ tests/diff/cases/semantics/concurrency/once_compose.xr  # error: struct declarat
 tests/diff/cases/semantics/concurrency/rwlock_generic_compose.xr  # error: struct declaration contract is not admitted
 tests/diff/cases/semantics/condition/match_is_arms_no_separator.xr  # error: unreachable match arm is not admitted
 tests/diff/cases/semantics/coro/await_array.xr  # error: await requires one Task without aggregation or timeout
-tests/diff/cases/semantics/coro/await_non_rethrowing_forms_observe.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws
 tests/diff/cases/semantics/coro/await_tuple_destructure.xr  # module slot payload type is not supported by LIR lowering yet
-tests/diff/cases/semantics/coro/await_value_error_keeps_channel.xr  # error: member receiver is not a nominal value
 tests/diff/cases/semantics/coro/channel_for_in_recv_or.xr  # error: for-in requires an iterator method returning Iterator
 tests/diff/cases/semantics/coro/channel_nonblocking_prelude_enums.xr  # module slot payload type is not supported by LIR lowering yet
 tests/diff/cases/semantics/coro/channel_recv_timeout_unbuffered.xr  # module slot payload type is not supported by LIR lowering yet
 tests/diff/cases/semantics/coro/channel_send_timeout_partner_arrives.xr  # module slot payload type is not supported by LIR lowering yet
 tests/diff/cases/semantics/coro/channel_send_timeout_unbuffered.xr  # module slot payload type is not supported by LIR lowering yet
 tests/diff/cases/semantics/coro/channel_timeout_after_sleep.xr  # error: value has no admitted builtin display
-tests/diff/cases/semantics/coro/coroutine_throws_unit_variant.xr  # error: pattern variant or payload syntax mismatch
 tests/diff/cases/semantics/coro/cycle_leak_bounded_by_coroutine_heap.xr  # GO is not supported by LIR lowering yet
 tests/diff/cases/semantics/coro/defer_runs_on_cancel.xr  # module slot payload type is not supported by LIR lowering yet
-tests/diff/cases/semantics/coro/deterministic_timer_schedule_order.xr  # module slot payload type is not supported by LIR lowering yet
 tests/diff/cases/semantics/coro/inline_match_try_recv_heap.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/coro/lazy_string_boundary.xr  # module slot payload type is not supported by LIR lowering yet
 tests/diff/cases/semantics/coro/linked_scope_error_propagates_at_exit.xr  # error: linked concurrency syntax was removed; use scope or scope(isolated)
-tests/diff/cases/semantics/coro/poll_try_recv_safepoint.xr  # module slot payload type is not supported by LIR lowering yet
-tests/diff/cases/semantics/coro/poll_try_send_safepoint.xr  # module slot payload type is not supported by LIR lowering yet
 tests/diff/cases/semantics/coro/scope_child_failure_isolation.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws
 tests/diff/cases/semantics/coro/select_send_transfer.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/coro/semaphore_double_acquire_defer_bool_slot.xr  # error: struct declaration contract is not admitted
 tests/diff/cases/semantics/coro/suspended_frame_release.xr  # CALL is not supported by LIR lowering yet
-tests/diff/cases/semantics/coro/task_result_failed_error_value.xr  # error: pattern variant or payload syntax mismatch
-tests/diff/cases/semantics/coro/task_transfer_already_taken.xr  # error: pattern variant or payload syntax mismatch
 tests/diff/cases/semantics/coro/task_transfer_return_map_set.xr  # module slot payload type is not supported by LIR lowering yet
 tests/diff/cases/semantics/coro/task_transfer_return_native_class.xr  # error: constructed XIR failed checking without a recorded position (status 3)
-tests/diff/cases/semantics/coro/work_queue_native_methods.xr  # error: struct declaration contract is not admitted
 tests/diff/cases/semantics/destructure/tuple_fixed_width_unsigned.xr  # error: integer member has no admitted value-operation contract
 tests/diff/cases/semantics/evaluation_order/e4_short_circuit_points.xr  # error: expression cannot satisfy its declared type
 tests/diff/cases/semantics/evaluation_order/e5_e6_assignment_order.xr  # error: value mutation requires a mutable named root
 tests/diff/cases/semantics/exception/array_class_throw_cleanup_lifetime.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws
-tests/diff/cases/semantics/exception/catch_panic.xr  # panic or cleanup frontier is not supported by LIR lowering yet
-tests/diff/cases/semantics/exception/core_assertion_channels.xr  # error: cannot infer all declaration type arguments; supply an explicit list
 tests/diff/cases/semantics/exception/defer_nested_function_call.xr  # error: E0392: defer may suspend or create a task. Reason $cleanup4 via $cleanup4 parameter `cleanup` (unqualif
 tests/diff/cases/semantics/exception/defer_stack_growth.xr  # CLEANUP_REGISTER is not supported by LIR lowering yet
-tests/diff/cases/semantics/exception/fixed_array_index_oob_panic_shape.xr  # error: this fixed array element is not yet supported by the compiler
-tests/diff/cases/semantics/exception/force_unwrap_error_shape.xr  # error: member receiver is not a nominal value
-tests/diff/cases/semantics/exception/match_non_exhaustive_panic_shape.xr  # panic or cleanup frontier is not supported by LIR lowering yet
 tests/diff/cases/semantics/exception/nested_defer.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws
-tests/diff/cases/semantics/exception/panic_exception_shape.xr  # error: indirect call has no generic declaration parameters
 tests/diff/cases/semantics/exception/pattern_catch.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws
 tests/diff/cases/semantics/exception/string_number_conversion_panic_shape.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/exception/try_catch.xr  # error: match scrutinee family is not admitted
-tests/diff/cases/semantics/exception/type_cast_panic_shape.xr  # error: name is not an initialized value
-tests/diff/cases/semantics/exception/type_check_panic_shape.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/exception/uncaught_top_level_error.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws
 tests/diff/cases/semantics/ffi/cfn_bsearch.xr  # error: this function declaration syntax is not yet supported by the compiler
 tests/diff/cases/semantics/ffi/cfn_optable.xr  # error: this function declaration syntax is not yet supported by the compiler
@@ -154,13 +121,10 @@ tests/diff/cases/semantics/functions/lambda_inference_sources.xr  # ARRAY_NEW is
 tests/diff/cases/semantics/functions/parenthesized_function_type.xr  # invalid LIR construction argument
 tests/diff/cases/semantics/generator/generator_in_coroutine.xr  # task scope with an observed child or additional body operation is not supported by LIR lowering yet
 tests/diff/cases/semantics/generator/heap_value_yield.xr  # error: name is not an initialized value
-tests/diff/cases/semantics/generator/iterator_error_beats_exhaustion.xr  # error: match scrutinee family is not admitted
-tests/diff/cases/semantics/generator/iterator_exhausted.xr  # panic or cleanup frontier is not supported by LIR lowering yet
 tests/diff/cases/semantics/generator/nested_generator.xr  # generator body that registers cleanup is not supported by LIR lowering yet
 tests/diff/cases/semantics/generator/yield_throw.xr  # error: Iterator member has no admitted pull-operation contract
 tests/diff/cases/semantics/generic_container_type_args.xr  # error: value has no admitted builtin display
 tests/diff/cases/semantics/generic_iterable_constraint.xr  # error: constraint name does not resolve to an interface
-tests/diff/cases/semantics/int/contextual_numeric_conversion.xr  # numeric conversion involving a narrow scalar is not supported by LIR lowering yet
 tests/diff/cases/semantics/int/enum_ordinal_conversion.xr  # error: numeric cast requires a concrete numeric operand
 tests/diff/cases/semantics/int_wrap/exact_integer_bit_intrinsics.xr  # error: integer operation requires its exact ordinary declaration
 tests/diff/cases/semantics/int_wrap/generic_int_format_shared_core.xr  # error: null requires an exact nullable context
@@ -174,13 +138,8 @@ tests/diff/cases/semantics/json/json_derive_struct_encode.xr  # error: struct de
 tests/diff/cases/semantics/json/json_encode_boundary.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/json/json_kind_and_object_type.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/json/json_parse_typed_direct.xr  # error: name is not an initialized value
-tests/diff/cases/semantics/json/json_parse_typed_error_path.xr  # error: name is not an initialized value
-tests/diff/cases/semantics/json/json_parse_value_invalid_panic.xr  # error: name is not an initialized value
-tests/diff/cases/semantics/json/json_typed_root_values.xr  # error: name is not an initialized value
-tests/diff/cases/semantics/json/json_with_rest_and_path.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/modules/cleanup_init_error.xr  # error: E0335: imported modules allow only declarations and state initialization; move the statement to the ent
 tests/diff/cases/semantics/modules/cleanup_init_import_once.xr  # error: E0335: imported modules allow only declarations and state initialization; move the statement to the ent
-tests/diff/cases/semantics/modules/cleanup_init_panic.xr  # error: E0335: imported modules allow only declarations and state initialization; move the statement to the ent
 tests/diff/cases/semantics/modules/cross_module_borrowed_arg_release.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/modules/exported_struct_methods.xr  # error: static constructor cannot have parameters
 tests/diff/cases/semantics/modules/xmod_class.xr  # error: method declaration contract is not admitted
@@ -215,8 +174,6 @@ tests/diff/cases/semantics/oop/union_fixed_layout_overlay.xr  # error: this stat
 tests/diff/cases/semantics/optimizer/known_struct_copy_is_not_an_alias.xr  # error: equality requires its declaration predicate
 tests/diff/cases/semantics/optimizer/tbaa_raw_pointer_store_kills_array_load.xr  # error: Array member has no admitted value-operation contract
 tests/diff/cases/semantics/optional_call.xr  # error: optional index and call chains are not implemented
-tests/diff/cases/semantics/output/print_group_atomic_on_fatal.xr  # error: value has no admitted builtin display
-tests/diff/cases/semantics/output/print_group_atomic_on_panic.xr  # error: value has no admitted builtin display
 tests/diff/cases/semantics/output/print_unsigned_widths.xr  # error: usize type is not yet supported by the compiler
 tests/diff/cases/semantics/ownership/auto_borrow_class_alias_return_downgrade.xr  # error: method declaration contract is not admitted
 tests/diff/cases/semantics/ownership/auto_borrow_class_readonly_param.xr  # error: method declaration contract is not admitted
@@ -279,7 +236,6 @@ tests/diff/cases/semantics/stdlib/net_copy_bidirectional_error_enum.xr  # error:
 tests/diff/cases/semantics/stdlib/net_copy_bidirectional_transfer.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/stdlib/net_copy_bidirectional_type_surface.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/stdlib/parallel_plan_close_during_dispatch.xr  # error: E0330: throwing call requires try or a try body
-tests/diff/cases/semantics/stdlib/parallel_plan_map_cleanup_after_panic.xr  # error: E0330: throwing call requires try or a try body
 tests/diff/cases/semantics/stdlib/parallel_plan_nested_dispatch_cleanup.xr  # error: E0330: throwing call requires try or a try body
 tests/diff/cases/semantics/stdlib/pointer_foreign_offset_lifetime_shared_core.xr  # error: import requires an exported declaration
 tests/diff/cases/semantics/stdlib/pointer_provenance_lifetime_shared_core.xr  # error: member receiver is not a nominal value

@@ -9,46 +9,46 @@ fn test_xray_owned_discovery_protocol_and_admission() {
         clusterHash: 0x0102030405060708 as u64
     }
     var packet = cluster.encodeDiscoveryAnnouncement(value)
-    assert(packet != null)
-    assertEqual(len(packet!), 22)
-    assertEqual(packet![0], 0x58)
-    assertEqual(packet![1], 0x52)
-    assertEqual(packet![2], 0x44)
-    assertEqual(packet![3], 0x59)
-    assertEqual(packet![4], 2)
-    assertEqual(packet![5], 6)
-    assertEqual(packet![12], 0xB8)
-    assertEqual(packet![13], 0x61)
-    for (var i = 0; i < 8; i++) { assertEqual(packet![14 + i], (i + 1) as u8) }
+    expect(packet != null)
+    expectEqual(len(packet!), 22)
+    expectEqual(packet![0], 0x58)
+    expectEqual(packet![1], 0x52)
+    expectEqual(packet![2], 0x44)
+    expectEqual(packet![3], 0x59)
+    expectEqual(packet![4], 2)
+    expectEqual(packet![5], 6)
+    expectEqual(packet![12], 0xB8)
+    expectEqual(packet![13], 0x61)
+    for (var i = 0; i < 8; i++) { expectEqual(packet![14 + i], (i + 1) as u8) }
 
     var decoded = cluster.decodeDiscoveryAnnouncement(packet!)
-    assert(decoded != null)
-    assertEqual(decoded!.name, "node-a")
-    assertEqual(decoded!.port, 47201)
-    assertEqual(decoded!.clusterHash, value.clusterHash)
+    expect(decoded != null)
+    expectEqual(decoded!.name, "node-a")
+    expectEqual(decoded!.port, 47201)
+    expectEqual(decoded!.clusterHash, value.clusterHash)
 
     var connected: Array<string> = ["node-b"]
     var departed: Array<string> = []
-    assert(cluster.shouldJoinDiscoveredNode("self", connected, departed, decoded!,
+    expect(cluster.shouldJoinDiscoveredNode("self", connected, departed, decoded!,
                                             value.clusterHash))
     connected.push("node-a")
-    assert(!cluster.shouldJoinDiscoveredNode("self", connected, departed, decoded!,
+    expect(!cluster.shouldJoinDiscoveredNode("self", connected, departed, decoded!,
                                              value.clusterHash))
     connected.clear()
     departed.push("node-a")
-    assert(!cluster.shouldJoinDiscoveredNode("self", connected, departed, decoded!,
+    expect(!cluster.shouldJoinDiscoveredNode("self", connected, departed, decoded!,
                                              value.clusterHash))
 }
 
 @test
 fn test_xray_owned_admission_policy() {
-    assert(cluster.validNodeName("node-a"))
-    assert(!cluster.validNodeName("bad\nnode"))
-    assert(cluster.validCoroutineName("worker-1"))
-    assert(!cluster.validCoroutineName("bad\nworker"))
-    assert(cluster.validTopicName("service.echo"))
-    assert(!cluster.validTopicName("service bad"))
-    assert(!cluster.validTopicPattern("service.\tbad"))
+    expect(cluster.validNodeName("node-a"))
+    expect(!cluster.validNodeName("bad\nnode"))
+    expect(cluster.validCoroutineName("worker-1"))
+    expect(!cluster.validCoroutineName("bad\nworker"))
+    expect(cluster.validTopicName("service.echo"))
+    expect(!cluster.validTopicName("service bad"))
+    expect(!cluster.validTopicPattern("service.\tbad"))
 
     var longSecret: ClusterConfig = ClusterConfig{
         name: "invalid-secret",
@@ -56,7 +56,7 @@ fn test_xray_owned_admission_policy() {
         secret: "0123456789012345678901234567890123456789012345678901234567890123",
         tls: null
     }
-    assert(!cluster.start(longSecret))
+    expect(!cluster.start(longSecret))
 
     var incompleteTls: ClusterTlsOptions = ClusterTlsOptions{
         enabled: true,
@@ -71,7 +71,7 @@ fn test_xray_owned_admission_policy() {
         secret: null,
         tls: incompleteTls
     }
-    assert(!cluster.start(incompleteTlsConfig))
+    expect(!cluster.start(incompleteTlsConfig))
 
     var missingTlsIdentity: ClusterTlsOptions = ClusterTlsOptions{
         enabled: true,
@@ -86,34 +86,34 @@ fn test_xray_owned_admission_policy() {
         secret: null,
         tls: missingTlsIdentity
     }
-    assert(!cluster.start(missingTlsIdentityConfig))
+    expect(!cluster.start(missingTlsIdentityConfig))
 }
 
 @test
 fn test_xray_owned_health_and_tombstone_policy() {
-    assertEqual(cluster.heartbeatTickInterval(100), 500)
-    assertEqual(cluster.heartbeatTickInterval(5000), 2500)
+    expectEqual(cluster.heartbeatTickInterval(100), 500)
+    expectEqual(cluster.heartbeatTickInterval(5000), 2500)
 
     var detector = cluster.PhiDetector(5000)
     detector.record(1000)
     detector.record(6000)
     detector.record(11000)
-    assertEqual(detector.sampleCount, 2)
-    assert(detector.value(11000) < 0.001)
+    expectEqual(detector.sampleCount, 2)
+    expect(detector.value(11000) < 0.001)
     var oneIntervalLate = detector.value(16000)
-    assert(oneIntervalLate > 0.30 && oneIntervalLate < 0.31)
+    expect(oneIntervalLate > 0.30 && oneIntervalLate < 0.31)
     for (var i = 0; i < cluster.PHI_WINDOW_SIZE + 20; i++) {
         detector.record(16000 + i * 5000)
     }
-    assertEqual(detector.sampleCount, cluster.PHI_WINDOW_SIZE)
+    expectEqual(detector.sampleCount, cluster.PHI_WINDOW_SIZE)
 
-    assert(!cluster.heartbeatIsDead(99.0, 2, 14999, 2, 15000, 3))
-    assert(cluster.heartbeatIsDead(99.0, 3, 0, 0, 15000, 3))
-    assert(cluster.heartbeatIsDead(0.0, 2, 15001, 2, 15000, 3))
+    expect(!cluster.heartbeatIsDead(99.0, 2, 14999, 2, 15000, 3))
+    expect(cluster.heartbeatIsDead(99.0, 3, 0, 0, 15000, 3))
+    expect(cluster.heartbeatIsDead(0.0, 2, 15001, 2, 15000, 3))
 
-    assert(cluster.tombstoneIsLive(1000, 60999))
-    assert(!cluster.tombstoneIsLive(1000, 61000))
-    assert(cluster.tombstoneIsLive(1000, 999))
+    expect(cluster.tombstoneIsLive(1000, 60999))
+    expect(!cluster.tombstoneIsLive(1000, 61000))
+    expect(cluster.tombstoneIsLive(1000, 999))
 }
 
 @test
@@ -124,15 +124,15 @@ fn test_typed_start_and_info() {
         secret: null,
         tls: null
     }
-    assert(cluster.start(config))
+    expect(cluster.start(config))
 
     var info: ClusterInfo = cluster.info()!
-    assertEqual(info.self, "typed-control-test")
-    assert(info.port > 0)
-    assertEqual(len(info.nodes), 0)
-    assertEqual(info.listeners, 0)
-    assert(!info.tlsEnabled)
+    expectEqual(info.self, "typed-control-test")
+    expect(info.port > 0)
+    expectEqual(len(info.nodes), 0)
+    expectEqual(info.listeners, 0)
+    expect(!info.tlsEnabled)
 
     cluster.stop()
-    assert(cluster.info() == null)
+    expect(cluster.info() == null)
 }

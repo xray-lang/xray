@@ -46,14 +46,14 @@ fn verify(root: JSON.Object) {
         const discarded = requireRows(value, ["late"])
         print(len(discarded))
     } catch (error: JSON.PathError) {
-        assertEqual(error, JSON.PathError.TypeMismatch)
+        assert(error == JSON.PathError.TypeMismatch)
         print("late mismatch")
     }
     try {
         const discarded = requireOptionalRows(value, ["absent"])
         print(discarded != null)
     } catch (error: JSON.PathError) {
-        assertEqual(error, JSON.PathError.NotFound)
+        assert(error == JSON.PathError.NotFound)
         print("absent")
     }
     print(rows![0].animal!.age)

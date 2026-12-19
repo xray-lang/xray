@@ -1,0 +1,9 @@
+// death: E0430
+fn show_bytes_load_oob() {
+    var bytes = Array<u8>(4, 1)
+    var view: Slice<u8> = bytes[:]
+    var value: u32 = view.load<u32>(2, Endian.LE)
+    print((value as i64))
+}
+
+show_bytes_load_oob()

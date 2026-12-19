@@ -105,17 +105,27 @@ static bool lower_string_append(LowerFunction *f, uint32_t b, uint32_t i, bool *
     bool promoted = cell != UINT32_MAX;
     if (promoted) arguments[0] = f->current[cell];
     else if (!lower_value(f, binding, &arguments[0])) return false;
-    XrLirType receiver = c->module->functions[f->function.id - 1].values[arguments[0].id - 1].type;
-    XrLirStringOperation role = promoted ? XR_LIR_STRING_OP_APPEND_OWNED : receiver == XR_LIR_STATE_REF ?
-        XR_LIR_STRING_OP_APPEND_STATE : receiver == XR_LIR_STRING_REF ?
-        XR_LIR_STRING_OP_APPEND_REF : XR_LIR_STRING_OP_APPEND_CELL;
+    if (promoted) {
+        XrLirSource source = lower_source(c);
+        XrLirValue left = arguments[0];
+        XrLirInstruction hold = {.op=XR_LIR_STRING_HOLD,.type=XR_LIR_STRING,.bits=1,
+            .operands=&left,.operand_count=1,.source=source};
+        XrLirInstruction append = {.op=XR_LIR_STRING_HELD_APPEND,.type=XR_LIR_UNIT,
+            .operands=arguments,.operand_count=2,.source=source};
+        XrLirInstruction unhold = {.op=XR_LIR_STRING_UNHOLD,.type=XR_LIR_STRING,
+            .operands=arguments,.operand_count=1,.source=source};
+        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &hold, arguments)) &&
+            lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &append)) &&
+            lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &unhold, &f->current[cell]));
+    }
+    XrLirType receiver = lower_value_type(f, arguments[0]);
+    XrLirStringOperation role = receiver == XR_LIR_STATE_REF ? XR_LIR_STRING_OP_APPEND_STATE :
+        receiver == XR_LIR_STRING_REF ? XR_LIR_STRING_OP_APPEND_REF : XR_LIR_STRING_OP_APPEND_CELL;
     uint32_t intrinsic;
     if (!lower_build(c, xr_lir_string_operation(c->module, role, &intrinsic))) return false;
-    XrLirInstruction call = {.op=XR_LIR_CALL_INTRINSIC, .type=promoted ? XR_LIR_STRING : XR_LIR_UNIT,
+    XrLirInstruction call = {.op=XR_LIR_CALL_INTRINSIC, .type=XR_LIR_UNIT,
         .intrinsic=intrinsic, .operands=arguments, .operand_count=2, .source=lower_source(c)};
-    return lower_build(c, promoted ?
-        xr_lir_emit_value(c->module, f->blocks[b], &call, &f->current[cell]) :
-        xr_lir_emit_effect(c->module, f->blocks[b], &call));
+    return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &call));
 }
 
 static bool lower_string_borrow(LowerFunction *f, uint32_t block, XrLirValue *argument) {

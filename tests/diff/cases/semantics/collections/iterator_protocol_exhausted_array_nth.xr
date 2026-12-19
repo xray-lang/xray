@@ -1,0 +1,4 @@
+// death: E0432
+var a = [10, 20, 30]
+print("arr-nth " + string(a.iterator().nth(2)))
+print("unreachable " + string(a.iterator().nth(3)))

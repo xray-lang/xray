@@ -1,22 +1,16 @@
 // anchor: map-index-missing-key-panic
+// death: E0431
 // `m[k]` is strict: a missing key raises E0431. `Map.get(k)` remains the
 // nullable/default-preserving API for absent keys and stored null payloads.
 
-var scores = {"ada": 7, "lin": 9}
-print(scores["ada"])
+fn test() {
+    var scores = {"ada": 7, "lin": 9}
+    print(scores["ada"])
 
-try {
+    print(scores.get("missing") == null)
+
     print(scores["missing"])
     print("bad-index")
-} catch panic (p) {
-    print(p.message)
-    print(p.code)
 }
 
-print(scores.get("missing") == null)
-
-var payloads: Map<string, i64?> = {"present-null": null, "present-value": 5}
-if (payloads.containsKey("present-null")) {
-    print(payloads["present-null"] == null)
-}
-print(payloads.get("absent") == null)
+test()

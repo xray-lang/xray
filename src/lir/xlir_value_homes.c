@@ -140,6 +140,15 @@ static bool lir_home_byte_spans(LirHomeBuilder *b, XrLirValueHome *home, const X
     home->byte_count = b->bytes.count - home->first_bytes;
     return true;
 }
+/* Every value replaces in place except a dynamic-owner value home: the
+ * register VM stages a selected edge into it in a second row of its plan. */
+static bool lir_home_staging_row(LirHomeBuilder *b, XrLirValueHome *home) {
+    if (!home->value_home || home->temporary_value_home) return true;
+    return lir_home_reserve_value(b, home->type, &home->temporary_offset, &home->temporary_value_home);
+}
+/* Transitional: the operations that still publish a result through a frame
+ * slot pair need a distinct true-empty staging temporary beside the owner.
+ * Borrowed formals never reserve it. */
 static bool lir_home_temporary(LirHomeBuilder *b, XrLirValueHome *home) {
     if (home->temporary_offset != SIZE_MAX) return true;
     if (home->value_home)
@@ -319,60 +328,35 @@ static bool lir_home_binding_fact(LirHomeBuilder *b, XrLirOwnershipFact fact) {
         return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"binding read or replacement lost its snapshot");
     return true;
 }
-static bool lir_home_workspace(LirHomeBuilder *b, XrLirOwnershipFact fact) {
-    if (fact.kind == XR_LIR_OWNERSHIP_CLASS_ARRAY_EDIT) {
-        XrtValuePlanSpec spec;
-        uint32_t ordinal;
-        if (!lir_home_spec(b,(XrLirValueLayoutKey){fact.type,fact.array_element,0},&spec,&ordinal)) return false;
-        XrLirHomeWorkspace workspace = {.block=fact.block,.instruction=fact.instruction,.type=ordinal+1,
-            .kind=XR_LIR_HOME_WORKSPACE_CLASS_ARRAY_EDIT,.value=fact.value};
-        return lir_home_reserve(b,&spec,&workspace.offset,&workspace.first_owner) &&
-            lir_home_append(b,&b->workspaces,&workspace);
-    }
-    bool array_operation = fact.kind == XR_LIR_OWNERSHIP_ARRAY_OPERATION;
-    bool batch = array_operation && fact.array_operation == XR_LIR_ARRAY_OP_REPLACE_BATCH;
-    bool array = array_operation && xr_lir_array_binding_update(fact.array_operation);
-    bool random_bytes = array && fact.array_operation == XR_LIR_ARRAY_OP_RANDOM_BYTES;
-    bool map = fact.kind == XR_LIR_OWNERSHIP_MAP_OPERATION &&
-        (fact.map_operation == XR_LIR_MAP_OP_SET || fact.map_operation == XR_LIR_MAP_OP_REMOVE || fact.map_operation == XR_LIR_MAP_OP_CLEAR);
-    bool set = fact.kind == XR_LIR_OWNERSHIP_SET_OPERATION &&
-        (fact.set_operation == XR_LIR_SET_ADD || fact.set_operation == XR_LIR_SET_REMOVE || fact.set_operation == XR_LIR_SET_CLEAR);
+/* A borrowed formal has no owning slot. The destination retains it
+ * synchronously after checking its own write authority. */
+static bool lir_home_binding_input(LirHomeBuilder *b, XrLirOwnershipFact fact) {
     bool string = fact.kind == XR_LIR_OWNERSHIP_STRING_OPERATION;
     bool borrowed_copy = (fact.kind == XR_LIR_OWNERSHIP_BINDING_NEW || fact.kind == XR_LIR_OWNERSHIP_BINDING_WRITE) &&
         fact.target_value && fact.target_value <= b->homes->value_count && b->homes->values[fact.target_value].parameter;
-    if (!array && !batch && !map && !set && !string && !borrowed_copy) return true;
+    if (!string && !borrowed_copy) return true;
     if (!fact.value || fact.value > b->homes->value_count || !b->homes->bindings || !b->homes->bindings[fact.value].type)
-        return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"mutator has no actual binding payload");
+        return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"binding update has no actual binding payload");
     uint32_t type = b->homes->bindings[fact.value].type;
+    if (string) {
+        if (fact.transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_BORROW ||
+            (fact.string_operation != XR_LIR_STRING_OP_APPEND_CELL && fact.string_operation != XR_LIR_STRING_OP_APPEND_STATE &&
+             fact.string_operation != XR_LIR_STRING_OP_APPEND_REF) || !fact.target_value ||
+            fact.target_value > b->homes->value_count || b->homes->values[fact.target_value].type != type)
+            return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"String append lost its borrowed binding or suffix");
+        return true;
+    }
     XrtValuePlanSpec spec;
     if (!lir_home_binding_spec(b,type,&spec)) return false;
-    /* A landing Map Cell stages its mutations in the caller's landing. */
-    if (map && fact.value == b->landing_cell) {
-        XrLirHomeWorkspace workspace = {.block=fact.block,.instruction=fact.instruction,.type=type,
-            .offset=SIZE_MAX,.first_owner=SIZE_MAX,.temporary_offset=SIZE_MAX,.temporary_first_owner=SIZE_MAX,
-            .kind=XR_LIR_HOME_WORKSPACE_LANDING,.value=fact.value};
-        return lir_home_append(b,&b->workspaces,&workspace);
-    }
-    if (borrowed_copy && spec.kind != XRT_VALUE_STRING && spec.kind != XRT_VALUE_MAP_STRING_I64 &&
+    if (spec.kind != XRT_VALUE_STRING && spec.kind != XRT_VALUE_MAP_STRING_I64 &&
         spec.kind != XRT_VALUE_MAP_STRING_STRING && spec.kind != XRT_VALUE_MAP_STRING_BOOL &&
         spec.kind != XRT_VALUE_MAP_STRING_F64 &&
         spec.kind != XRT_VALUE_SET_I64 && !xrt_value_kind_is_array(spec.kind)) return true;
-    bool bound_workspace = string || borrowed_copy || random_bytes || batch ||
-        (map && (spec.kind == XRT_VALUE_MAP_STRING_RECORD || spec.kind == XRT_VALUE_MAP_STRING_STRING ||
-            spec.kind == XRT_VALUE_MAP_STRING_BOOL || spec.kind == XRT_VALUE_MAP_STRING_F64));
-    XrLirHomeWorkspace workspace = {.block=fact.block,.instruction=fact.instruction,
-        .type=type,.value=bound_workspace ? fact.value : 0};
-    if (bound_workspace) workspace.temporary_offset = workspace.temporary_first_owner = SIZE_MAX;
-    if (string && (fact.transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_BORROW ||
-        (fact.string_operation != XR_LIR_STRING_OP_APPEND_CELL && fact.string_operation != XR_LIR_STRING_OP_APPEND_STATE &&
-         fact.string_operation != XR_LIR_STRING_OP_APPEND_REF) || !fact.target_value ||
-        fact.target_value > b->homes->value_count || b->homes->values[fact.target_value].type != workspace.type))
-        return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"String append lost its borrowed binding or suffix");
-    if (borrowed_copy && (b->homes->values[fact.target_value].type != workspace.type ||
-        b->homes->values[fact.target_value].offset != SIZE_MAX || b->homes->values[fact.target_value].first_owner != SIZE_MAX))
+    const XrLirValueHome *input = &b->homes->values[fact.target_value];
+    if (input->type != type || input->offset != SIZE_MAX || input->first_owner != SIZE_MAX ||
+        fact.transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_NONE)
         return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"borrowed binding copy lost its incoming formal");
-    if (!lir_home_reserve(b,&spec,&workspace.offset,&workspace.first_owner)) return false;
-    return lir_home_append(b,&b->workspaces,&workspace);
+    return true;
 }
 static bool lir_home_callable_rows(LirHomeBuilder *b, const XrLirOwnershipPlan *ownership, XrLirValueHome *values) {
     XrLirOwnershipFunction function;
@@ -469,6 +453,14 @@ static bool lir_home_static_borrows(LirHomeCompiler *c, XrLirValueHome *values, 
                     else uses[operand] |= OTHER;
                     continue;
                 }
+                /* A verified stationary String chain can forward a
+                 * borrowed literal solely to retire it on either arm.
+                 * Any actual read of a later parameter needs an owner. */
+                uint32_t origin = values[operand].stationary_owner;
+                if (origin && origin != operand && (uses[origin] & LITERAL)) {
+                    uses[origin] |= v.op == XR_LIR_STRING_DROP ? RELEASE : OTHER;
+                    continue;
+                }
                 if (!(uses[operand] & LITERAL)) continue;
                 if (v.op == XR_LIR_STRING_DROP) uses[operand] |= RELEASE;
                 else if (v.op == XR_LIR_PRINT) uses[operand] |= BORROW;
@@ -478,13 +470,22 @@ static bool lir_home_static_borrows(LirHomeCompiler *c, XrLirValueHome *values, 
                     uses[operand] |= BORROW;
                 else uses[operand] |= OTHER;
             }
-            for (uint32_t e = 0; e < v.edge_count; ++e)
-                for (uint32_t a = 0; a < v.edges[e].argument_count; ++a)
-                    uses[v.edges[e].arguments[a]] |= OTHER;
+            for (uint32_t e = 0; e < v.edge_count; ++e) {
+                const XrLirEdgeView *edge = &v.edges[e];
+                const XrLirBlockData *target = &c->input->functions[c->function.id - 1].blocks[edge->target - 1];
+                uint32_t offset = xr_lir_edge_parameter_offset(&v, e);
+                for (uint32_t a = 0; a < edge->argument_count; ++a) {
+                    uint32_t operand = edge->arguments[a], origin = values[operand].stationary_owner;
+                    if (origin && (uses[origin] & LITERAL)) {
+                        if (values[target->parameters[offset + a]].stationary_owner != origin) uses[origin] |= OTHER;
+                    } else uses[operand] |= OTHER;
+                }
+            }
         }
     }
     for (size_t v = 1; v < count; ++v) {
-        values[v].literal_borrow = uses[v] == (LITERAL | BORROW | RELEASE);
+        uint32_t producer = values[v].stationary_owner;
+        values[v].literal_borrow = uses[producer ? producer : v] == (LITERAL | BORROW | RELEASE);
         if (uses[v] != (MODULE_ARRAY | BORROW | RELEASE)) values[v].module_array_slot = 0;
     }
     xr_free(uses);
@@ -607,7 +608,8 @@ static bool lir_home_chain_transfers(LirHomeCompiler *c, const XrLirOwnershipPla
  * argument. */
 static bool lir_home_retires(const XrLirModule *module, const XrLirInstructionView *v, uint32_t a) {
     switch (v->op) {
-    case XR_LIR_ARRAY_DROP: case XR_LIR_STRING_DROP: case XR_LIR_MAP_DROP: case XR_LIR_VALUE_DROP:
+    case XR_LIR_STRING_HELD_DROP:
+    case XR_LIR_ARRAY_HELD_DROP: case XR_LIR_ARRAY_DROP: case XR_LIR_STRING_DROP: case XR_LIR_MAP_DROP: case XR_LIR_VALUE_DROP:
     case XR_LIR_ARRAY_HOLD: case XR_LIR_ARRAY_UNHOLD: case XR_LIR_STRING_HOLD: case XR_LIR_STRING_UNHOLD:
     case XR_LIR_RET:
         return a == 0;
@@ -654,12 +656,25 @@ static bool lir_home_chain_disjoint(LirHomeCompiler *c, const XrLirFunctionData 
     return true;
 }
 
-/* An i64 channel endpoint has identity, but a MOVE chain never duplicates
- * or replaces it: every member is the same endpoint reference, released by
- * the same instructions as before. Sharing one slot changes only where
- * failure drain finds it, which follows the producer like any frame slot. */
-static bool lir_home_chain_type(const XrLirValueData *value) {
-    return xr_lir_identity_free_owner(value->type, value->array_element) || xr_lir_channel_endpoint(value->type);
+/* A MOVE carries a whole value including its non-owner bytes. Fixed
+ * aggregates can share their exact layout as a unit. Dynamic sums,
+ * workspace loans and borrowed results have a different transport. */
+static bool lir_home_chain_type(const LirHomeBuilder *builder, const XrLirValueData *value) {
+    const XrLirModule *module = builder->compiler.input;
+    XrLirType type = value->type;
+    if (xr_lir_identity_free_owner(type, value->array_element) || xr_lir_channel_endpoint(type) ||
+        xr_lir_map_value_type(module, type)) return true;
+    if (type == XR_LIR_ARRAY) return xr_lir_invoke_array_owner_element(module, value->array_element);
+    XrLirTypeView shape;
+    if (type < XR_LIR_TYPE_COUNT || xr_lir_type_view(module, type, &shape) != XR_LIR_OK ||
+        (shape.kind != XR_LIR_TYPE_NULLABLE && shape.kind != XR_LIR_TYPE_RECORD &&
+            shape.kind != XR_LIR_TYPE_TUPLE && shape.kind != XR_LIR_TYPE_CLASS)) return false;
+    const XrtValuePlan *plan = NULL;
+    XrtValuePlanSpec spec;
+    uint32_t ordinal;
+    return xr_lir_value_layouts_lookup(builder->layouts, (XrLirValueLayoutKey){type, 0, 0}, &plan, &ordinal) ==
+        XR_LIR_VALUE_LAYOUT_OK && xrt_value_plan_view(plan, &spec) == XRT_MANAGED_OK &&
+        spec.owned_count && !spec.dynamic_owners;
 }
 
 /* A String chain starts at an instruction that creates its own owner. String
@@ -678,6 +693,13 @@ static bool lir_home_chain_producer(const XrLirFunctionData *f, uint32_t id) {
     /* A held segment split from its owner chain starts at hold or unhold. */
     case XR_LIR_STRING_HOLD: case XR_LIR_STRING_UNHOLD:
         return true;
+    /* Reading a String Cell or module String copies the binding's owner
+     * into this value's own home. */
+    case XR_LIR_CELL_READ: case XR_LIR_STATE_READ: {
+        if (definition->operand_count != 1) return false;
+        XrLirType binding = f->values[definition->operands[0] - 1].type;
+        return binding == XR_LIR_STRING_CELL || binding == XR_LIR_STATE_REF;
+    }
     default:
         return false;
     }
@@ -694,41 +716,46 @@ static bool lir_home_endpoint_chain_start(const XrLirFunctionData *f, uint32_t i
 static bool lir_home_container_chain_start(const XrLirModule *module, const XrLirFunctionData *f, uint32_t id) {
     const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, id);
     if (!definition) return false;
-    /* A direct call lands its owned result in this value's own home, so the
-     * result starts a chain there; a callee running a landing formal reaches
-     * the same home with its argument's owner. */
-    if (definition->op == XR_LIR_CALL && (definition->type == XR_LIR_ARRAY ||
-        definition->type == XR_LIR_MAP_STRING_I64 || definition->type == XR_LIR_STRING))
-        return true;
+    /* Only complete owning results start chains. A SUM_GET borrow,
+     * binding or caller parameter never supplies a home of its own. */
+    switch (definition->op) {
+    case XR_LIR_CALL: case XR_LIR_VALUE_RETAIN: case XR_LIR_RECORD_FIELD:
+    case XR_LIR_RECORD_NEW: case XR_LIR_ARRAY_REF_READ: case XR_LIR_MAP_REF_READ:
+    case XR_LIR_CLASS_FIELD: case XR_LIR_NULLABLE_NONE: case XR_LIR_NULLABLE_SOME:
+    case XR_LIR_NULLABLE_UNWRAP:
+        return !xr_lir_channel_endpoint(definition->type);
+    case XR_LIR_CELL_READ:
+        /* A read produces an independent snapshot, unless the verified
+         * last-use handoff already attached it to the input chain. */
+        return definition->type == XR_LIR_ARRAY || xr_lir_map_value_type(module, definition->type);
+    default: break;
+    }
     if (definition->type == XR_LIR_ARRAY) {
         /* A held segment split from its owner chain starts at hold or unhold. */
         if (definition->op == XR_LIR_ARRAY_RETAIN || definition->op == XR_LIR_ARRAY_HOLD ||
             definition->op == XR_LIR_ARRAY_UNHOLD || definition->op == XR_LIR_PARAMETER_ADOPT) return true;
-        const XrLirArrayIntrinsic *shape = definition->op == XR_LIR_CALL_INTRINSIC ?
-            xr_lir_internal_array_intrinsic(module, definition->intrinsic) : NULL;
-        return shape && (shape->operation == XR_LIR_ARRAY_OP_NEW || shape->operation == XR_LIR_ARRAY_OP_REPEAT);
     }
-    if (definition->type != XR_LIR_MAP_STRING_I64) return false;
-    if (definition->op == XR_LIR_MAP_LITERAL_NEW || definition->op == XR_LIR_MAP_RETAIN) return true;
-    /* Reading a local Map Cell creates an independent owning snapshot. */
-    if (definition->op == XR_LIR_CELL_READ)
-        return definition->operand_count == 1 &&
-            f->values[definition->operands[0] - 1].type == XR_LIR_MAP_STRING_I64_CELL;
-    XrLirIntrinsic entry;
-    return definition->op == XR_LIR_CALL_INTRINSIC &&
-        xr_lir_intrinsic_view(module, definition->intrinsic, &entry) == XR_LIR_OK &&
-        xr_lir_map_intrinsic_valid(module, &entry) && entry.operation == XR_LIR_MAP_OP_NEW;
+    if (definition->op == XR_LIR_CALL_INTRINSIC) {
+        const XrLirArrayIntrinsic *shape = xr_lir_internal_array_intrinsic(module, definition->intrinsic);
+        if (shape) return shape->operation == XR_LIR_ARRAY_OP_NEW || shape->operation == XR_LIR_ARRAY_OP_REPEAT ||
+            shape->operation == XR_LIR_ARRAY_OP_WITH_CAPACITY || shape->operation == XR_LIR_ARRAY_OP_GET;
+        XrLirIntrinsic entry;
+        return xr_lir_intrinsic_view(module, definition->intrinsic, &entry) == XR_LIR_OK &&
+            xr_lir_map_intrinsic_valid(module, &entry) &&
+            (xr_lir_map_is_snapshot(entry.operation) || entry.operation == XR_LIR_MAP_OP_NEW ||
+                entry.operation == XR_LIR_MAP_OP_GET || entry.operation == XR_LIR_MAP_OP_INDEX);
+    }
+    return definition->op == XR_LIR_MAP_LITERAL_NEW || definition->op == XR_LIR_MAP_RETAIN;
 }
 
 
-/* A sealed MOVE chain has one origin and at most one independent definition
- * per block. A certified binding round trip continues that same owner, even
- * if the mutation replaces its backing. COPY edges and unrelated origins do
- * not share homes. Explicit releases and checked operations keep their sites.
- * The fixed container payloads contain only identity-free values, so failure
- * drain can release the one live owner from the shared physical slot. A split
- * hold or unhold result starts its own chain instead of continuing its
- * operand's. */
+/* Every sealed MOVE chain has at most one live member at a time.
+ * A certified binding round trip continues that same owner, even if the
+ * mutation replaces its backing. COPY edges and overlapping owners do not
+ * share homes. Explicit releases and checked operations keep their sites.
+ * Failure drain sees the producer's full set of owner slots exactly once.
+ * A split hold or unhold result starts its own chain instead of continuing
+ * its operand's. */
 static bool lir_home_chain_build(LirHomeBuilder *builder, const XrLirOwnershipPlan *plan,
     XrLirOwnershipFunction function, LirHomeChain *chains, const bool *split) {
     LirHomeCompiler *c = &builder->compiler;
@@ -737,7 +764,7 @@ static bool lir_home_chain_build(LirHomeBuilder *builder, const XrLirOwnershipPl
         return false;
     for (uint32_t v = 1; v <= f->value_count; ++v) {
         const XrLirValueData *value = &f->values[v - 1];
-        if (!lir_home_chain_type(value) || !value->block) continue;
+        if (!lir_home_chain_type(builder, value) || !value->block) continue;
         chains[v].parent = v;
         if (!value->parameter && !chains[v].handoff_source) {
             chains[v].producer = v;
@@ -780,7 +807,7 @@ static bool lir_home_stationary_owners(LirHomeBuilder *builder, const XrLirOwner
     const XrLirFunctionData *f = &c->input->functions[c->function.id - 1];
     bool needed = false;
     for (uint32_t v = 0; v < f->value_count && !needed; ++v)
-        needed = lir_home_chain_type(&f->values[v]) && ((f->values[v].parameter && f->values[v].block) ||
+        needed = lir_home_chain_type(builder, &f->values[v]) && ((f->values[v].parameter && f->values[v].block) ||
             f->values[v].held);
     if (!needed) return true;
     XrLirOwnershipFunction function;
@@ -816,12 +843,14 @@ static bool lir_home_stationary_owners(LirHomeBuilder *builder, const XrLirOwner
 static bool lir_landing_use(XrLirType type, XrLirOp op, uint32_t operand) {
     if (op == XR_LIR_RET) return operand == 0;
     switch (type == XR_LIR_STRING ? op : XR_LIR_OP_INVALID) {
+    case XR_LIR_STRING_HELD_DROP:
     case XR_LIR_STRING_HOLD: case XR_LIR_STRING_UNHOLD: case XR_LIR_STRING_HELD_APPEND: case XR_LIR_STRING_HELD_LEN:
         return operand == 0;
     default: break;
     }
     switch (type == XR_LIR_ARRAY ? op : XR_LIR_OP_INVALID) {
     case XR_LIR_ARRAY_HOLD: case XR_LIR_ARRAY_UNHOLD:
+    case XR_LIR_ARRAY_HELD_DROP:
     case XR_LIR_ARRAY_HELD_GET: case XR_LIR_ARRAY_HELD_SET: case XR_LIR_ARRAY_HELD_PUSH: case XR_LIR_ARRAY_HELD_LEN:
         return operand == 0;
     default:
@@ -831,6 +860,47 @@ static bool lir_landing_use(XrLirType type, XrLirOp op, uint32_t operand) {
 static const XrLirBlockData *lir_landing_target(const XrLirFunctionData *f, const XrLirEdgeView *edge) {
     return edge->target && edge->target <= f->block_count ? &f->blocks[edge->target - 1] : NULL;
 }
+/* Failure edges deliver a status before the explicit owners. All incoming
+ * arguments of a landing member must name the same chain, including the
+ * owners that the failure arm will discard. */
+static bool lir_landing_edges(const XrLirFunctionData *f, const XrLirInstructionView *i, const bool *members) {
+    bool branch = i->op == XR_LIR_BR || i->op == XR_LIR_CONDBR || i->op == XR_LIR_FAIL_BR;
+    for (uint32_t e = 0; e < i->edge_count; ++e) {
+        const XrLirEdgeView *edge = &i->edges[e];
+        const XrLirBlockData *target = lir_landing_target(f, edge);
+        uint32_t offset = xr_lir_edge_parameter_offset(i, e);
+        if (!target || offset > target->parameter_count || target->parameter_count - offset != edge->argument_count)
+            return false;
+        for (uint32_t p = 0; p < offset; ++p) if (members[target->parameters[p]]) return false;
+        for (uint32_t a = 0; a < edge->argument_count; ++a) {
+            bool member = members[edge->arguments[a]];
+            if ((member && !branch) || members[target->parameters[offset + a]] != member) return false;
+        }
+    }
+    return true;
+}
+static void lir_landing_forward(const XrLirFunctionData *f, bool *members, XrLirOp hold, XrLirOp unhold) {
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (uint32_t b = 0; b < f->block_count; ++b)
+            for (uint32_t n = 0; n < f->blocks[b].instruction_count; ++n) {
+                const XrLirInstructionView *i = &f->blocks[b].instructions[n].view;
+                if ((i->op == hold || i->op == unhold) && i->operand_count == 1 &&
+                    members[i->operands[0]] && i->result && !members[i->result])
+                    changed = members[i->result] = true;
+                for (uint32_t e = 0; e < i->edge_count; ++e) {
+                    const XrLirBlockData *target = lir_landing_target(f, &i->edges[e]);
+                    uint32_t offset = xr_lir_edge_parameter_offset(i, e);
+                    for (uint32_t a = 0; target && a < i->edges[e].argument_count; ++a) {
+                        if (!members[i->edges[e].arguments[a]] || a + offset >= target->parameter_count) continue;
+                        uint32_t parameter = target->parameters[a + offset];
+                        if (!members[parameter]) changed = members[parameter] = true;
+                    }
+                }
+            }
+    }
+}
+
 /* Grows the chain from the adopted owner through holds, unholds and edges,
  * then proves every use stays on it, every edge into a member carries a
  * member and every exit returns one. */
@@ -853,50 +923,18 @@ static bool lir_landing_chain(const XrLirFunctionData *f, uint32_t formal, XrLir
     if (formal_uses != 1 || !adopted) return false;
     memset(members, 0, ((size_t)f->value_count + 1) * sizeof(*members));
     members[adopted] = true;
-    for (bool changed = true; changed;) {
-        changed = false;
-        for (uint32_t b = 0; b < f->block_count; ++b)
-            for (uint32_t n = 0; n < f->blocks[b].instruction_count; ++n) {
-                const XrLirInstructionView *i = &f->blocks[b].instructions[n].view;
-                if ((i->op == hold || i->op == unhold) && i->operand_count == 1 &&
-                    members[i->operands[0]] && i->result && !members[i->result])
-                    changed = members[i->result] = true;
-                for (uint32_t e = 0; e < i->edge_count; ++e) {
-                    const XrLirBlockData *target = lir_landing_target(f, &i->edges[e]);
-                    uint32_t offset = xr_lir_edge_parameter_offset(i, e);
-                    for (uint32_t a = 0; target && a < i->edges[e].argument_count; ++a) {
-                        if (!members[i->edges[e].arguments[a]] || a + offset >= target->parameter_count) continue;
-                        uint32_t parameter = target->parameters[a + offset];
-                        if (!members[parameter]) changed = members[parameter] = true;
-                    }
-                }
-            }
-    }
+    lir_landing_forward(f, members, hold, unhold);
     bool returns = false;
     for (uint32_t b = 0; b < f->block_count; ++b)
         for (uint32_t n = 0; n < f->blocks[b].instruction_count; ++n) {
             const XrLirInstructionView *i = &f->blocks[b].instructions[n].view;
-            if (xr_lir_function_exit(i->op)) {
+            if (xr_lir_function_exit(i->op) && i->op != XR_LIR_FAIL_RETURN) {
                 if (i->op != XR_LIR_RET || i->operand_count != 1 || !members[i->operands[0]]) return false;
                 returns = true;
             }
             for (uint32_t a = 0; a < i->operand_count; ++a)
                 if (members[i->operands[a]] && !lir_landing_use(type, i->op, a)) return false;
-            /* Only plain branches carry the chain; their arguments map one to
-             * one onto the target's parameters. */
-            bool branch = i->op == XR_LIR_BR || i->op == XR_LIR_CONDBR;
-            for (uint32_t e = 0; e < i->edge_count; ++e) {
-                const XrLirBlockData *target = lir_landing_target(f, &i->edges[e]);
-                if (!target) return false;
-                for (uint32_t a = 0; a < target->parameter_count; ++a) {
-                    if (!members[target->parameters[a]]) continue;
-                    if (!branch || a >= i->edges[e].argument_count || !members[i->edges[e].arguments[a]])
-                        return false;
-                }
-                for (uint32_t a = 0; a < i->edges[e].argument_count; ++a)
-                    if (members[i->edges[e].arguments[a]] && (!branch || a >= target->parameter_count ||
-                        !members[target->parameters[a]])) return false;
-            }
+            if (!lir_landing_edges(f, i, members)) return false;
         }
     return returns;
 }
@@ -908,8 +946,9 @@ static bool lir_landing_map_change(const XrLirModule *module, const XrLirInstruc
 }
 /* A consumed Map's chain: the adopted owner initializes one Cell and is then
  * released; the Cell is only changed by Map operations, read and released;
- * each read only feeds the return that ends its block, with nothing but the
- * Cell's release between them, and every exit returns one. */
+ * each read feeds only a return via explicit success parameters. Track
+ * those parameters separately from the input owners retired on either
+ * exit of Cell construction. No mutation may follow a read. */
 static bool lir_landing_map(const XrLirModule *module, const XrLirFunctionData *f, uint32_t formal, bool *members) {
     uint32_t adopted = 0, cell = 0, formal_uses = 0, drops = 0;
     for (uint32_t b = 0; b < f->block_count; ++b)
@@ -936,43 +975,64 @@ static bool lir_landing_map(const XrLirModule *module, const XrLirFunctionData *
             cell = i->result;
         }
     if (!cell) return false;
-    members[adopted] = members[cell] = true;
     for (uint32_t b = 0; b < f->block_count; ++b)
         for (uint32_t n = 0; n < f->blocks[b].instruction_count; ++n) {
             const XrLirInstructionView *i = &f->blocks[b].instructions[n].view;
             if (i->op == XR_LIR_CELL_READ && i->operand_count == 1 && i->operands[0] == cell && i->result)
                 members[i->result] = true;
         }
+    lir_landing_forward(f, members, XR_LIR_OP_INVALID, XR_LIR_OP_INVALID);
     bool returns = false;
     for (uint32_t b = 0; b < f->block_count; ++b) {
-        bool read = false;
-        for (uint32_t n = 0; n < f->blocks[b].instruction_count; ++n) {
-            const XrLirInstructionView *i = &f->blocks[b].instructions[n].view;
-            if (xr_lir_function_exit(i->op)) {
-                uint32_t value = i->operand_count == 1 ? i->operands[0] : 0;
-                if (i->op != XR_LIR_RET || !value || !members[value] || value == adopted || value == cell) return false;
+        const XrLirBlockData *block = &f->blocks[b];
+        uint32_t read = 0;
+        for (uint32_t p = 0; p < block->parameter_count; ++p)
+            if (members[block->parameters[p]]) {
+                if (read) return false;
+                read = block->parameters[p];
+            }
+        for (uint32_t n = 0; n < block->instruction_count; ++n) {
+            const XrLirInstructionView *i = &block->instructions[n].view;
+            if (xr_lir_function_exit(i->op) && !(i->op == XR_LIR_FAIL_RETURN && !read)) {
+                if (!read || i->op != XR_LIR_RET || i->operand_count != 1 || i->operands[0] != read) return false;
                 returns = true;
             }
             for (uint32_t a = 0; a < i->operand_count; ++a) {
                 uint32_t value = i->operands[a];
-                if (!members[value]) continue;
-                bool allowed;
-                if (value == adopted) {
-                    allowed = a == 0 && ((i->op == XR_LIR_CELL_NEW && i->result == cell) || i->op == XR_LIR_MAP_DROP);
-                    drops += i->op == XR_LIR_MAP_DROP;
-                } else if (value == cell)
-                    allowed = a == 0 && (i->op == XR_LIR_MAP_CELL_DROP ||
-                        (!read && (i->op == XR_LIR_CELL_READ || lir_landing_map_change(module, i))));
-                else allowed = a == 0 && i->op == XR_LIR_RET;
-                if (!allowed) return false;
+                if (members[value] && i->op != XR_LIR_RET) return false;
+                if (value == cell && (a || (i->op != XR_LIR_MAP_CELL_DROP &&
+                    (read || (i->op != XR_LIR_CELL_READ && !lir_landing_map_change(module, i)))))) return false;
             }
-            read |= i->op == XR_LIR_CELL_READ && i->operand_count == 1 && i->operands[0] == cell;
-            for (uint32_t e = 0; e < i->edge_count; ++e)
-                for (uint32_t a = 0; a < i->edges[e].argument_count; ++a)
-                    if (members[i->edges[e].arguments[a]]) return false;
+            if (i->op == XR_LIR_CELL_READ && i->operand_count == 1 && i->operands[0] == cell) read = i->result;
+            if (!lir_landing_edges(f, i, members)) return false;
+            for (uint32_t e = 0; e < i->edge_count; ++e) {
+                bool sent = false;
+                for (uint32_t a = 0; a < i->edges[e].argument_count; ++a) {
+                    uint32_t arg = i->edges[e].arguments[a];
+                    if (arg == cell || (members[arg] && arg != read)) return false;
+                    sent |= arg == read;
+                }
+                if (sent != (read && !(i->op == XR_LIR_FAIL_BR && e == 1))) return false;
+            }
         }
     }
-    return returns && drops == 1;
+    if (!returns) return false;
+    members[adopted] = members[cell] = true;
+    lir_landing_forward(f, members, XR_LIR_OP_INVALID, XR_LIR_OP_INVALID);
+    for (uint32_t b = 0; b < f->block_count; ++b)
+        for (uint32_t n = 0; n < f->blocks[b].instruction_count; ++n) {
+            const XrLirInstructionView *i = &f->blocks[b].instructions[n].view;
+            if (!lir_landing_edges(f, i, members)) return false;
+            for (uint32_t a = 0; a < i->operand_count; ++a) {
+                uint32_t value = i->operands[a];
+                if (!members[value] || value == cell || i->op == XR_LIR_RET) continue;
+                if (a || (i->op != XR_LIR_MAP_DROP && !(i->op == XR_LIR_CELL_NEW && i->result == cell)))
+                    return false;
+                drops += i->op == XR_LIR_MAP_DROP;
+            }
+        }
+    /* Verified linear ownership requires one release per path. */
+    return drops != 0;
 }
 XR_FUNCDEF uint32_t xr_lir_landing_formal(const XrLirModule *module, uint32_t function, bool *members) {
     if (!module || !function || function > module->function_count) return 0;
@@ -1104,8 +1164,11 @@ static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownersh
         }
         if (!home->stationary_owner || home->stationary_owner == v) continue;
         const XrLirValueHome *owner = &values[home->stationary_owner];
-        if (home->type != owner->type || owner->owner_count != 1 || owner->first_owner == SIZE_MAX)
-            return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "stationary owner lost its producer home");
+        if (home->literal_borrow && owner->literal_borrow && home->type == owner->type && owner->owner_count == 1)
+            continue;
+        if (home->type != owner->type || !owner->owner_count || owner->owner_count != home->owner_count ||
+            owner->size != home->size || owner->first_owner == SIZE_MAX || owner->offset == SIZE_MAX)
+            return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "stationary value lost its producer layout");
         home->offset = owner->offset;
         home->first_owner = owner->first_owner;
     }
@@ -1114,8 +1177,8 @@ static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownersh
         xr_lir_block_at(c->input, c->function, block, &id); xr_lir_block_view(c->input, id, &view);
         for (uint32_t p = 0; p < view.parameter_count; ++p) {
             XrLirValueHome *home = &values[view.parameters[p]];
-            if (home->type == 0 || home->owner_count) continue;
-            if (!lir_home_temporary(b, home)) return false;
+            if (!lir_home_staging_row(b, home)) return false;
+            if (home->type && !home->owner_count && !lir_home_temporary(b, home)) return false;
         }
     }
     for (uint32_t v = 1; b->homes->landing_parameter && v <= c->view.value_count; ++v)
@@ -1172,10 +1235,8 @@ static bool lir_home_header_stage(LirHomeBuilder *b, const XrLirValueHome *sourc
     if (spec.kind != XRT_VALUE_SET_I64 || spec.size != sizeof(XrtManagedHeader *) ||
         spec.owned_count != 1 || spec.owned_offsets[0] != 0 || source->type != target->type ||
         source->owner_count != 1 || source->offset != SIZE_MAX || source->first_owner != SIZE_MAX ||
-        source->temporary_offset != SIZE_MAX || source->temporary_first_owner != SIZE_MAX ||
         target->parameter || target->owner_count != 1 || target->offset == SIZE_MAX ||
-        target->first_owner == SIZE_MAX || target->temporary_offset == SIZE_MAX ||
-        target->temporary_first_owner == SIZE_MAX || transfer->transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_COPY ||
+        target->first_owner == SIZE_MAX || transfer->transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_COPY ||
         transfer->hold_transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_NONE)
         return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"borrowed Set edge lost its actual formal COPY");
     workspace.kind = XR_LIR_HOME_WORKSPACE_HEADER_BORROW_STAGE;
@@ -1220,10 +1281,8 @@ static bool lir_home_positions(LirHomeBuilder *b, const XrLirHomeEvent *const *s
                 if (binding->kind != XR_LIR_HOME_BINDING_LOCAL || binding->first_owner == SIZE_MAX ||
                     !lir_home_binding_spec(b, binding->type, &spec) || spec.kind != XRT_VALUE_ARRAY_U8)
                     return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "Net readInto lost its local byte Array home");
-                XrLirHomeWorkspace stage = {.block=id.id,.instruction=n + 1,.type=binding->type,.value=value,
-                    .kind=XR_LIR_HOME_WORKSPACE_NET_READ_INTO,.temporary_offset=SIZE_MAX,.temporary_first_owner=SIZE_MAX};
-                if (!lir_home_reserve(b, &spec, &stage.offset, &stage.first_owner) ||
-                    !lir_home_append(b, &b->workspaces, &stage)) return false;
+                /* The wait owns the scratch Array. Only the local binding
+                 * needs a home across suspension. */
             }
             if (instruction.op == XR_LIR_CALL) {
                 XrLirHomeCall call = {.block=id.id,.instruction=n + 1,.callee=instruction.callee,
@@ -1274,9 +1333,9 @@ static bool lir_home_positions(LirHomeBuilder *b, const XrLirHomeEvent *const *s
                         ++position;
                     }
                     if (values[target.parameters[p + offset]].type == 0) continue;
-                    if (values[edge.arguments[p]].type != values[target.parameters[p + offset]].type ||
-                        (values[target.parameters[p + offset]].temporary_offset == SIZE_MAX &&
-                         !values[target.parameters[p + offset]].landing))
+                    const XrLirValueHome *receiver = &values[target.parameters[p + offset]];
+                    if (values[edge.arguments[p]].type != receiver->type ||
+                        (receiver->value_home && !receiver->temporary_value_home && !receiver->landing))
                         return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "selected edge lost its exact receiving homes");
                     if (values[target.parameters[p + offset]].owner_count && !matched)
                         return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "owned edge has no verified transfer event");
@@ -1347,7 +1406,7 @@ static bool lir_home_function(LirHomeBuilder *b, const XrLirOwnershipPlan *owner
             (fact.view_cleanup && (fact.kind!=XR_LIR_OWNERSHIP_VIEW_END ||
              fact.view_operation!=XR_LIR_SLICE_OP_CLEANUP)))
             return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"invalid physical Slice cleanup fact");
-        if (!lir_home_binding_fact(b,fact) || !lir_home_workspace(b,fact)) return false;
+        if (!lir_home_binding_fact(b,fact) || !lir_home_binding_input(b,fact)) return false;
         if ((fact.forwarding_mode || fact.forwarding_drop) &&
             (fact.forwarding_mode!=XR_LIR_OWNERSHIP_TRANSFER_MOVE ||
              (fact.kind!=XR_LIR_OWNERSHIP_BINDING_NEW && fact.kind!=XR_LIR_OWNERSHIP_BINDING_READ) ||
@@ -1382,6 +1441,7 @@ static bool lir_home_function(LirHomeBuilder *b, const XrLirOwnershipPlan *owner
             XrLirValueHome *home = &((XrLirValueHome *)b->homes->values)[fact.value];
             if (home->owner_count && home->parameter && !home->landing)
                 return lir_home_fail(&b->compiler, XR_LIR_VALUE_LAYOUT_ARGUMENT, "borrowed parameter cannot become an implicit owner");
+            if (!home->landing && !home->literal_borrow && !lir_home_staging_row(b, home)) return false;
             /* Members of one stationary chain share its slot and never live
              * at once, so they also share the producer's staging temporary.
              * A landing member stages in the caller's landing instead. */
@@ -1433,7 +1493,7 @@ static bool lir_home_direct_header_kind(XrtValueKind kind) {
     return kind >= XRT_VALUE_STRING && kind <= XRT_VALUE_MAP_STRING_I64;
 }
 static bool lir_home_direct_header_row(const LirHomeBuilder *b, XrLirHomeTransfer transfer,
-    size_t slots[3], size_t offsets[3]) {
+    size_t slots[2], size_t offsets[2]) {
     const XrLirValueHomes *homes = b->homes;
     if (transfer.transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_MOVE || transfer.hold_transfer_mode ||
         transfer.source_workspace || transfer.target_workspace || transfer.source_storage ||
@@ -1452,9 +1512,9 @@ static bool lir_home_direct_header_row(const LirHomeBuilder *b, XrLirHomeTransfe
         xrt_value_plan_view(plan, &spec) != XRT_MANAGED_OK || !lir_home_direct_header_kind(spec.kind) ||
         spec.owned_count != 1 || !spec.owned_offsets || spec.owned_offsets[0])
         return false;
-    slots[0] = from->first_owner; slots[1] = to->first_owner; slots[2] = to->temporary_first_owner;
-    offsets[0] = from->offset; offsets[1] = to->offset; offsets[2] = to->temporary_offset;
-    for (size_t n = 0; n < 3; ++n) {
+    slots[0] = from->first_owner; slots[1] = to->first_owner;
+    offsets[0] = from->offset; offsets[1] = to->offset;
+    for (size_t n = 0; n < 2; ++n) {
         if (slots[n] >= homes->frame.slot_count || offsets[n] > homes->frame.payload_size ||
             sizeof(XrtManagedHeader *) > homes->frame.payload_size - offsets[n] ||
             offsets[n] % _Alignof(XrtManagedHeader *) || homes->frame.owned_offsets[slots[n]] != offsets[n]) return false;
@@ -1462,17 +1522,14 @@ static bool lir_home_direct_header_row(const LirHomeBuilder *b, XrLirHomeTransfe
     return true;
 }
 
-/* The register VM moves a one-row edge directly when its source, destination
- * and staging slot and offset are all distinct. */
+/* The register VM moves a one-row edge directly when its source and
+ * destination slots and offsets are distinct. */
 static bool lir_home_direct_header_edge(const LirHomeBuilder *b, const XrLirHomeEdge *edge) {
     const XrLirValueHomes *homes = b->homes;
     if (edge->count != 1 || !homes->owned_frame_needed) return false;
-    size_t slots[3], offsets[3];
-    if (!lir_home_direct_header_row(b, homes->transfers[edge->first], slots, offsets)) return false;
-    for (size_t n = 0; n < 3; ++n)
-        for (size_t p = 0; p < n; ++p)
-            if (slots[n] == slots[p] || offsets[n] == offsets[p]) return false;
-    return true;
+    size_t slots[2], offsets[2];
+    return lir_home_direct_header_row(b, homes->transfers[edge->first], slots, offsets) &&
+        slots[0] != slots[1] && offsets[0] != offsets[1];
 }
 
 XR_FUNCDEF XrLirValueLayoutStatus xr_lir_value_homes_create(const XrLirValueHomesRequest *request,

@@ -90,14 +90,11 @@ static void test_raw_fixed_failures(void) {
         constants[1] = scenario == 3 ? UINT64_MAX : 1;
         XrRbcExecution *execution = NULL;
         CHECK(xr_rbc_module_prepare(&module, 0, NULL, 0, locations, &execution) == XR_RBC_OK);
-        XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
-        XrXirValueStatus status = XR_XIR_VALUE_OK;
-        uint32_t source = 0;
-        const XrtLocationOwner *owned = NULL;
-        CHECK(xr_rbc_outcome_value_failure(outcome, &status, &source, &owned));
-        CHECK(status == (scenario < 3 ? XR_XIR_VALUE_BAD_ARGUMENT : XR_XIR_VALUE_BOUNDS) && source == 1);
-        CHECK(xrt_locations_get(owned, source)->line == 37 && xrt_locations_get(owned, source)->column == 4);
-        xr_rbc_execution_free(&execution); xr_rbc_outcome_free(&outcome);
+        VM_FATAL(xr_rbc_execution_run(execution), scenario < 3 ?
+            VM_VALUE_FAILURE(1, "fixed-get.xr:37:4-37:12") : scenario == 3 ?
+            "[Uncaught Panic] E0430: array index out of range: -1 (length 1)\n" :
+            "[Uncaught Panic] E0430: array index out of range: 1 (length 1)\n");
+        xr_rbc_execution_free(&execution);
     }
     constants[0] = 37; constants[1] = 0;
     for (unsigned scenario = 0; scenario < 7; ++scenario) {

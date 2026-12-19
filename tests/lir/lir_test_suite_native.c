@@ -37,12 +37,8 @@ static bool run_tests(XrtTestSession *session, SuiteResults *results) {
         if (failure.kind == XRT_FAILURE_TEST_TIMEOUT) {
             (void)xrt_test_timeout_report(xrt_locations_get(xrt_test_session_locations(session),
                 failure.detail.test_timeout_source));
-        } else if (failure.kind == XRT_FAILURE_MESSAGE_PANIC) {
-            const XrtStringBacking *message = (const XrtStringBacking *)failure.detail.message.message;
-            const XrtSourceLocation *source = xrt_locations_get(xrt_test_session_locations(session),
-                failure.detail.message.source_id);
-            if (message)
-                (void)xrt_message_panic_report(failure.detail.message.code, message->bytes, message->length, source);
+        } else if (failure.kind == XRT_FAILURE_UNCAUGHT_ERROR) {
+            (void)xrt_uncaught_error_report(failure.detail.error);
         }
         suite_record(results, row, status == XRT_EXECUTION_COMPLETED);
         xrt_execution_failure_drop(&failure);

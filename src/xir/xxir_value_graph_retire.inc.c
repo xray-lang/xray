@@ -63,10 +63,6 @@ static bool graph_edges_bounded(XirObject *object, GraphEdgeVisitor visit, void 
         XirView *view=(XirView *)object;
         return graph_direct_edge(&view->storage.root,visit,context) && graph_direct_edge(&view->parent,visit,context);
     }
-    if (object->type == XR_XIR_PANIC_INFO)
-        return graph_direct_edge(&((XirPanicInfo *)object)->panic.message, visit, context) &&
-            graph_direct_edge(&((XirPanicInfo *)object)->panic.error, visit, context) &&
-            graph_direct_edge(&((XirPanicInfo *)object)->panic.replaced_error, visit, context);
     if (object->kind == XIR_OBJECT_CELL) {
         XirCell *cell = (XirCell *)object;
         XrXirValuePathStep *steps = (XrXirValuePathStep *)(cell + 1);

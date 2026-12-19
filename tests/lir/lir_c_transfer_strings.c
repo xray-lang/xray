@@ -13,11 +13,10 @@ XRAY_API XrtManagedStatus lir_c_transfer_strings_init(XrtBillingOwner *billing) 
     return xrt_backing_types_init(billing, &strings);
 }
 XRAY_API void lir_c_transfer_strings_drop(void) { xrt_backing_types_drop(&strings); }
-XRAY_API XrtManagedStatus lir_c_transfer_string_make(XrtManagedFrame *frame, size_t slot,
-    int identifier, XrtManagedHeader **output) {
+XRAY_API XrtManagedHeader *lir_c_transfer_string_make(int identifier) {
     char byte = (char)('a' + identifier % 26);
-    XrtManagedStatus status = xrt_string_backing_create(frame, slot, &strings, &byte, 1, 0);
-    return status == XRT_MANAGED_OK ? xrt_managed_slot_borrow(frame, slot, output) : status;
+    XrtManagedHeader *made = NULL;
+    return xrt_string_backing_create(&strings, &byte, 1, 0, &made) == XRT_MANAGED_OK ? made : NULL;
 }
 XRAY_API bool lir_c_transfer_string_matches(const XrtManagedHeader *header, int identifier) {
     const XrtStringBacking *string = (const XrtStringBacking *)header;

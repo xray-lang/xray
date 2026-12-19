@@ -11,8 +11,8 @@ enum TestErr {
 fn test_enum_basic_construct() {
     var e = TestErr.Msg { s: "hi" }
     match (e) {
-        TestErr.Msg { s } => { assertEqual(s, "hi") },
-        _ => { assert(false) },
+        TestErr.Msg { s } => { expectEqual(s, "hi") },
+        _ => { expect(false) },
     }
 }
 
@@ -21,10 +21,10 @@ fn test_enum_multi_field() {
     var e = TestErr.Wrapped { msg: "outer", cause: "inner" }
     match (e) {
         TestErr.Wrapped { msg, cause } => {
-            assertEqual(msg, "outer")
-            assertEqual(cause, "inner")
+            expectEqual(msg, "outer")
+            expectEqual(cause, "inner")
         },
-        _ => { assert(false) },
+        _ => { expect(false) },
     }
 }
 
@@ -34,13 +34,13 @@ fn test_enum_cause_chain() {
     var outer = TestErr.Wrapped { msg: "outer", cause: "inner" }
     match (outer) {
         TestErr.Wrapped { msg, cause } => {
-            assertEqual(msg, "outer")
+            expectEqual(msg, "outer")
             match (inner) {
-                TestErr.Msg { s } => { assertEqual(s, cause) },
-                _ => { assert(false) },
+                TestErr.Msg { s } => { expectEqual(s, cause) },
+                _ => { expect(false) },
             }
         },
-        _ => { assert(false) },
+        _ => { expect(false) },
     }
 }
 
@@ -48,7 +48,7 @@ fn test_enum_cause_chain() {
 fn test_enum_to_string() {
     var e = TestErr.Msg { s: "boom" }
     var s = string(e)
-    assert(len(s) > 0)
+    expect(len(s) > 0)
 }
 
 @test
@@ -59,7 +59,7 @@ fn test_enum_throw_and_catch() {
     } catch (e) {
         match (e) { TestErr.Msg { s } => { caught_msg = s }, }
     }
-    assertEqual(caught_msg, "oops")
+    expectEqual(caught_msg, "oops")
 }
 
 @test
@@ -76,8 +76,8 @@ fn test_enum_throw_with_wrapped() {
             },
         }
     }
-    assertEqual(primary_msg, "wrapped")
-    assertEqual(cause_msg, "primary")
+    expectEqual(primary_msg, "wrapped")
+    expectEqual(cause_msg, "primary")
 }
 
 @test
@@ -88,7 +88,7 @@ fn test_enum_typed_catch() {
     } catch (e: TestErr) {
         caught = true
     }
-    assertEqual(caught, true)
+    expectEqual(caught, true)
 }
 
 fn make_failure(msg: string) -> TestErr {
@@ -99,7 +99,7 @@ fn make_failure(msg: string) -> TestErr {
 fn test_enum_function_return() {
     var e = make_failure("via fn")
     match (e) {
-        TestErr.Msg { s } => { assertEqual(s, "via fn") },
-        _ => { assert(false) },
+        TestErr.Msg { s } => { expectEqual(s, "via fn") },
+        _ => { expect(false) },
     }
 }

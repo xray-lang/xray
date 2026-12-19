@@ -7,7 +7,7 @@ import { LogFormat, LogLevel } from log
 fn test_child_logger_creation() {
     log.setLevel(LogLevel.Debug)
     var httpLog = log.child({"module": "http", "version": "1.0"})
-    assertEqual(typeName(httpLog), "Logger")
+    expectEqual(typeName(httpLog), "Logger")
 }
 
 @test
@@ -20,7 +20,7 @@ fn test_child_logger_methods() {
     httpLog.warn("slow response")
     httpLog.error("connection failed")
     log.setFormat(LogFormat.Text)
-    assert(true)
+    expect(true)
 }
 
 @test
@@ -28,7 +28,7 @@ fn test_nested_child_logger() {
     log.setLevel(LogLevel.Debug)
     var httpLog = log.child({"module": "http"})
     var dbLog = httpLog.child({"component": "database"})
-    assertEqual(typeName(dbLog), "Logger")
+    expectEqual(typeName(dbLog), "Logger")
     dbLog.info("query executed", {"table": "users"})
 }
 

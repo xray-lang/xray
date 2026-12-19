@@ -58,6 +58,11 @@ int main(int argc, char **argv) {
     XrtExecutionStatus actual = xrt_test_session_run_native(session, 0, &failure);
     if (argc == 2 && !strcmp(argv[1], "frozen")) {
         CHECK(actual == XRT_EXECUTION_COMPLETED && output.calls == 0);
+    } else if (argc == 2 && !strcmp(argv[1], "expectation")) {
+        CHECK(actual == XRT_EXECUTION_FAILURE && failure.kind == XRT_FAILURE_UNCAUGHT_ERROR && !output.calls);
+        CHECK(xrt_uncaught_error_report(failure.detail.error));
+        xrt_execution_failure_drop(&failure);
+        CHECK(xrt_test_session_run_native(session, 1, &failure) == XRT_EXECUTION_COMPLETED && output.calls == 1);
     } else {
         CHECK(actual == XRT_EXECUTION_FAILURE && failure.kind == XRT_FAILURE_TEST_TIMEOUT && output.calls == before_next);
         record_timeout(xrt_locations_get(xrt_test_session_locations(session), failure.detail.test_timeout_source));
@@ -80,7 +85,10 @@ int main(int argc, char **argv) {
     bool frozen = !strcmp(mode, "frozen"), acyclic = !strcmp(mode, "acyclic");
     unsigned before_next = acyclic ? 2u : 1u;
     bool cross_frame = !strcmp(mode, "cross-frame"), suspending_root = !strcmp(mode, "suspending");
-    bool automatic = frozen || acyclic || cross_frame || suspending_root || !strcmp(mode, "automatic");
+    bool expectation = !strcmp(mode, "expectation"), declared = !strcmp(mode, "declared");
+    bool timer = !strcmp(mode, "timer");
+    bool automatic = frozen || acyclic || cross_frame || suspending_root || expectation || declared || timer ||
+        !strcmp(mode, "automatic");
     uint32_t role = frozen ? 6 : 0;
     XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, false};
     XrCompileResources *resources = NULL;
@@ -91,9 +99,9 @@ int main(int argc, char **argv) {
     XrLirTestPlan *plan = NULL;
     XrLirSourceStatus compiled = automatic ? xr_lir_compile_test_plan_selected(&request,
         frozen ? "test_with_timeout" : NULL, &plan, &failure) : xr_lir_compile_test_plan(&request, &plan, &failure);
-    if (suspending_root) {
+    if (suspending_root || declared) {
         CHECK(compiled == XR_LIR_SOURCE_LOWER_FAILED && !plan &&
-            strstr(failure.lower.diagnostic.message, "test deadline outside a synchronous non-throwing action"));
+            strstr(failure.lower.diagnostic.message, "test deadline requires a synchronous action throwing only TestFailure"));
         xr_lir_source_failure_free(&failure);
         xr_compile_resources_release(resources);
         return 0;
@@ -102,7 +110,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "%s %s\n", failure.source.message, failure.lower.diagnostic.message);
     CHECK(compiled == XR_LIR_SOURCE_OK);
     XrLirTestPlanRole timed, ordinary, suspending;
-    CHECK(xr_lir_test_plan_role_at(plan, role, &timed) == XR_LIR_OK && timed.synchronous);
+    CHECK(xr_lir_test_plan_role_at(plan, role, &timed) == XR_LIR_OK && timed.synchronous == !timer);
     if (!frozen) CHECK(xr_lir_test_plan_role_at(plan, 1, &ordinary) == XR_LIR_OK && ordinary.synchronous);
     XrLirFunction actions[] = {timed.function, frozen ? (XrLirFunction){0} : ordinary.function};
     uint32_t count = frozen ? 1 : 2;
@@ -173,10 +181,15 @@ int main(int argc, char **argv) {
     xrt_stdout_set_guard(count_output, &output);
     XrRbcOutcome *outcome = NULL;
     XrRbcTestActionStage stage;
-    XrRbcStatus actual = xr_rbc_test_session_run_detailed(session, 0, &outcome, &stage);
+    XrRbcStatus actual = xr_rbc_test_session_run_detailed(session, 0, NULL, &outcome, &stage);
     CHECK(stage == XR_RBC_TEST_ACTION_INVOKE);
     if (frozen) {
         CHECK(actual == XR_RBC_OK && output.calls == 0);
+    } else if (expectation) {
+        CHECK(actual == XR_RBC_UNCAUGHT_ERROR && !output.calls && !xr_rbc_outcome_test_timeout_location(outcome));
+        CHECK(xrt_uncaught_error_report(xr_rbc_outcome_uncaught_error(outcome)));
+        CHECK(xr_rbc_outcome_free(&outcome));
+        CHECK(xr_rbc_test_session_run(session, 1, &outcome) == XR_RBC_OK && output.calls == 1);
     } else {
         CHECK(actual == XR_RBC_TEST_TIMEOUT && output.calls == before_next);
         record_timeout(xr_rbc_outcome_test_timeout_location(outcome));

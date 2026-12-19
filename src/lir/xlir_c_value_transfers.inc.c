@@ -96,22 +96,19 @@ static const XrLirHomeWorkspace *c_value_borrow_stage(LirC *c, const XrLirValueH
         const XrLirHomeWorkspace *stage = &homes->workspaces[transfer.borrowed_owner_workspace];
         if (!source->parameter || source->cell_transport || source->transport || source->owner_count != 1 ||
             source->offset != SIZE_MAX || source->first_owner != SIZE_MAX ||
-            source->temporary_offset != SIZE_MAX || source->temporary_first_owner != SIZE_MAX ||
             target->parameter || target->cell_transport || target->transport || target->view_storage ||
             target->owner_count != 1 || source->type != target->type ||
-            target->offset == SIZE_MAX || target->temporary_offset == SIZE_MAX ||
+            target->offset == SIZE_MAX ||
             transfer.transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_COPY ||
             transfer.hold_transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_NONE ||
             transfer.source_storage != XR_LIR_SLICE_STORAGE_NONE || transfer.source_workspace || transfer.target_workspace ||
             stage->kind != XR_LIR_HOME_WORKSPACE_HEADER_BORROW_STAGE || stage->type != target->type ||
             stage->value != transfer.source || stage->block != edge->block || !stage->instruction ||
             !homes->frame.owned_offsets || stage->first_owner >= homes->frame.slot_count ||
-            target->first_owner >= homes->frame.slot_count || target->temporary_first_owner >= homes->frame.slot_count ||
-            stage->first_owner == target->first_owner || stage->first_owner == target->temporary_first_owner ||
+            target->first_owner >= homes->frame.slot_count || stage->first_owner == target->first_owner ||
             stage->offset % _Alignof(XrtManagedHeader *) || stage->offset > homes->frame.payload_size ||
             sizeof(XrtManagedHeader *) > homes->frame.payload_size - stage->offset ||
-            homes->frame.owned_offsets[stage->first_owner] != stage->offset ||
-            stage->temporary_offset != SIZE_MAX || stage->temporary_first_owner != SIZE_MAX) {
+            homes->frame.owned_offsets[stage->first_owner] != stage->offset) {
             c_error(c,XR_LIR_C_INVALID_LIR,"Set edge lost its actual borrowed Header staging contract"); return NULL;
         }
         return stage;
@@ -130,8 +127,7 @@ static const XrLirHomeWorkspace *c_value_borrow_stage(LirC *c, const XrLirValueH
     if (stage->kind != XR_LIR_HOME_WORKSPACE_CELL_BORROW_STAGE || stage->type != target->type || stage->value != transfer.source ||
         stage->block != edge->block || !stage->instruction ||
         stage->first_owner >= homes->frame.slot_count || stage->first_owner == target->first_owner ||
-        stage->first_owner == target->temporary_first_owner || homes->frame.owned_offsets[stage->first_owner] != stage->offset ||
-        stage->temporary_offset != SIZE_MAX || stage->temporary_first_owner != SIZE_MAX) {
+        homes->frame.owned_offsets[stage->first_owner] != stage->offset) {
         c_error(c,XR_LIR_C_INVALID_LIR,"Cell edge stage is not a distinct real owner"); return NULL;
     }
     return stage;
@@ -427,8 +423,8 @@ static void c_value_landing_type(LirC *c, LirCValueTypes *types, uint32_t type) 
     if (types->rows[type - 1].landing_declared) return;
     types->rows[type - 1].landing_declared = true;
     c_format(c, "typedef struct XrlLandingValue_%" PRIu32 " {\n", type);
-    c_text(c, "    XrtManagedFrame *frame;\n    size_t first_owner, temporary_first_owner;\n");
-    c_format(c, "    XrlValue_%" PRIu32 " *destination, *temporary;\n} XrlLandingValue_%" PRIu32 ";\n", type, type);
+    c_text(c, "    XrtManagedFrame *frame;\n    size_t first_owner;\n");
+    c_format(c, "    XrlValue_%" PRIu32 " *destination;\n} XrlLandingValue_%" PRIu32 ";\n", type, type);
 }
 static void c_value_landing(LirC *c, const XrLirValueHomes *homes) {
     c_value_landing_type(c,c->value_types,homes->result_type);
@@ -458,11 +454,11 @@ static void c_value_returns(LirC *c, const XrLirValueHomes *homes) {
             c_format(c, "(XrtManagedRoot *root, XrtManagedFrame *frame, const void *source, XrlLanding_%" PRIu32 " landing) {\n",
                 homes->source_function);
             c_text(c, "    const XrtReadonlyWindow *value = source;\n"
-                "    if (!value || !value->owner || !landing.frame || !landing.destination || !landing.temporary || (frame && !root))\n"
+                "    if (!value || !value->owner || !landing.frame || !landing.destination || (frame && !root))\n"
                 "        return XRT_MANAGED_ARGUMENT;\n"
                 "    XrtReadonlyWindowBundle incoming = {*value, (XrtManagedHeader *)value->owner};\n"
                 "    XrtInlineValueSpec spec = xrt_array_slice_bundle_spec();\n"
-                "    XrtManagedStatus status = xrt_inline_value_replace(&(XrtInlineValueHome){landing.frame, landing.destination, landing.temporary, landing.first_owner, landing.temporary_first_owner}, &spec, &incoming);\n"
+                "    XrtManagedStatus status = xrt_inline_value_replace(&(XrtInlineValueHome){landing.frame, landing.destination, landing.first_owner}, &spec, &incoming);\n"
                 "    if (status != XRT_MANAGED_OK) return status;\n"
                 "    return frame ? xrt_managed_frame_leave(root, frame) : XRT_MANAGED_OK;\n}\n");
             continue;
@@ -487,8 +483,8 @@ static void c_value_returns(LirC *c, const XrLirValueHomes *homes) {
             c_format(c,"static XrtManagedStatus xrl_return_%" PRIu32 "_%" PRIu32 "_%" PRIu32,
                 homes->source_function,event->block,event->instruction);
             c_format(c,"(XrtManagedRoot *root, XrtManagedFrame *frame, void *source, XrlLanding_%" PRIu32 " landing) {\n",homes->source_function);
-            c_text(c,"    if (!source || !landing.frame || !landing.destination || !landing.temporary || (frame && !root)) return XRT_MANAGED_ARGUMENT;\n");
-            c_text(c,"    XrtManagedStatus status = xrt_inline_value_replace(&(XrtInlineValueHome){landing.frame, landing.destination, landing.temporary, landing.first_owner, landing.temporary_first_owner},\n");
+            c_text(c,"    if (!source || !landing.frame || !landing.destination || (frame && !root)) return XRT_MANAGED_ARGUMENT;\n");
+            c_text(c,"    XrtManagedStatus status = xrt_inline_value_replace(&(XrtInlineValueHome){landing.frame, landing.destination, landing.first_owner},\n");
             c_format(c,"        &(XrtInlineValueSpec){%zu, %zu, (const size_t[]){%zu}, 1}, source);\n",spec->size,spec->alignment,spec->owned_offsets[0]);
             c_text(c,"    if (status != XRT_MANAGED_OK) return status;\n    return frame ? xrt_managed_frame_leave(root,frame) : XRT_MANAGED_OK;\n}\n");
             continue;

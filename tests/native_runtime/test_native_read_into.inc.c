@@ -96,12 +96,13 @@ static int64_t receive_into_probe(XrtManagedRoot *root, XrtManagedFrame **frame,
     CHECK(xrt_sched_await(scheduler, task, &completion) == XRT_MANAGED_OK && completion.kind == XRT_TASK_VALUE);
     CHECK(xrt_sched_release(scheduler, task) == XRT_MANAGED_OK);
     if (armed) CHECK(probe.parked);
-    CHECK(xrt_net_read_into_publish(&into, place, 1, &probe.result) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_net_read_into_publish(&into, place, &probe.result) == XRT_MANAGED_ARGUMENT);
     XrtManagedFrameLocations resumed = {0};
-    CHECK(xrt_managed_frame_resume(root, &detached, &resumed) == XRT_MANAGED_OK && !detached);
+    xrt_managed_frame_resume(root, &detached, &resumed);
+    CHECK(!detached);
     place.frame = *frame = resumed.frame;
     xrt_billing_owner_fail_after(scheduler->billing, 0);
-    CHECK(xrt_net_read_into_publish(&into, place, 1, &probe.result) == XRT_MANAGED_OK);
+    CHECK(xrt_net_read_into_publish(&into, place, &probe.result) == XRT_MANAGED_OK);
     xrt_billing_owner_fail_after(scheduler->billing, SIZE_MAX);
     const int64_t actual = probe.result.count;
     xrt_net_read_result_drop(&probe.result);
@@ -120,11 +121,11 @@ static void check_native_read_into(XrtManagedHeader *owner, const XrtValuePlan *
     void (*armed)(void *), void *peer) {
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
-    CHECK(xrt_managed_frame_enter(root, 2, &frame) == XRT_MANAGED_OK);
+    CHECK(xrt_managed_frame_enter(root, 1, &frame) == XRT_MANAGED_OK);
     const XrtBackingTypes *types = NULL;
     CHECK(xrt_native_values_backings(xrt_value_root_active(), &types) == XRT_MANAGED_OK);
     const uint8_t before[] = {9, 8, 7, 6, 5, 4, 3, 2};
-    CHECK(xrt_array_backing_u8_create(frame, 0, types, before, sizeof(before), sizeof(before)) == XRT_MANAGED_OK);
+    CHECK(SLOT_INTO(frame, 0, xrt_array_backing_u8_create(types, before, sizeof(before), sizeof(before), &slot_out)) == XRT_MANAGED_OK);
     const XrtArrayBacking *initial = read_into_bytes(frame);
     XrtManagedHeader *alias = (XrtManagedHeader *)initial;
     CHECK(xrt_managed_retain(alias));

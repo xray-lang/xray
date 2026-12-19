@@ -2,9 +2,9 @@ import {box, forward, write} from "./public_generic_encode_provider"
 
 fn compareCounts(value: Map<string, i64> | string) {
     const direct = try! JSON.stringify(value)
-    assertEqual(direct, try! JSON.stringify(JSON.value(value)))
-    assertEqual(direct, try! forward(value))
-    assertEqual(direct, try! write(box(value)))
+    assert(direct == try! JSON.stringify(JSON.value(value)))
+    assert(direct == try! forward(value))
+    assert(direct == try! write(box(value)))
     if (value is string) { print(value) }
     else { print(value["雪"]) }
     print(direct)
@@ -12,9 +12,9 @@ fn compareCounts(value: Map<string, i64> | string) {
 
 fn compareNames(value: string | Map<string, string>) {
     const direct = try! JSON.stringify(value)
-    assertEqual(direct, try! JSON.stringify(JSON.value(value)))
-    assertEqual(direct, try! forward(value))
-    assertEqual(direct, try! write(box(value)))
+    assert(direct == try! JSON.stringify(JSON.value(value)))
+    assert(direct == try! forward(value))
+    assert(direct == try! write(box(value)))
     if (value is string) { print(value) }
     else { print(value.get("名")!) }
     print(direct)

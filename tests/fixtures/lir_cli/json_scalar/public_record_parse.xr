@@ -32,7 +32,7 @@ fn document() -> string {
 fn expectCityError(text: string, expected: JSON.ParseError, label: string) {
     var caught = false
     try { readCity(text) } catch (err: JSON.ParseError) {
-        assertEqual(err, expected)
+        assert(err == expected)
         print(label)
         caught = true
     }
@@ -42,7 +42,7 @@ fn expectCityError(text: string, expected: JSON.ParseError, label: string) {
 fn expectReadingError(text: string, expected: JSON.ParseError, label: string) {
     var caught = false
     try { readReading(text) } catch (err: JSON.ParseError) {
-        assertEqual(err, expected)
+        assert(err == expected)
         print(label)
         caught = true
     }
@@ -80,7 +80,7 @@ fn verifyNullableReading() {
     print(omitted.note == null)
     print(omitted.ready == null)
     try { JSON.parse<OptionalReading>("{\"note\":9}") } catch (err: JSON.ParseError) {
-        assertEqual(err, JSON.ParseError.TypeMismatch)
+        assert(err == JSON.ParseError.TypeMismatch)
         print("optional mismatch")
     }
 }

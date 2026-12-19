@@ -1,12 +1,43 @@
 {
+  "recovered_capacity": {
+    "exit": 0,
+    "stdout": "42\nretired 1\n",
+    "stderr": ""
+  },
+  "recovered_capacity_lower": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0430: channel capacity out of range\n"
+  },
+  "recovered_capacity_upper": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0430: channel capacity out of range\n"
+  },
+  "recovered_defer_close_endpoint": {
+    "exit": 0,
+    "stdout": "drain\nsender closed\nwatch cancelled\nreceiver closed\ndelivery cleanup closed\n",
+    "stderr": ""
+  },
   "byte_array_receive": {"exit": 0, "stdout": "37\n255\n127\n42\n-1\n", "stderr": ""},
-  "byte_array_receive_cancel": {"exit": 1, "stdout": "3\n", "stderr": "[Uncaught Cancellation] at {source}:20:5-20:5\n", "set_env": {"XRAY_WORKERS": "1"}},
-  "byte_array_receive_guard_refused": {"lowering_error": ":5:5: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"},
+  "byte_array_receive_cancel": {
+    "exit": 1,
+    "stdout": "2\n",
+    "stderr": "[Uncaught Cancellation] at {source}:20:5-20:5\n",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    }
+  },
+  "byte_array_receive_guard_refused": {
+    "exit": 0,
+    "stdout": "byte receive cleanup\n",
+    "stderr": ""
+  },
   "byte_array_receive_result_refused": {"lowering_error": ":2:5: byte-array receive with an unsupported continuation result is not supported by LIR lowering yet"},
   "receiver_iteration": {"exit": 0, "stdout": "receiver\nkeep-17\nafter-17\n17\ndrained\n", "stderr": ""},
   "receiver_iteration_first": {"exit": 0, "stdout": "4\n5\n", "stderr": ""},
   "receiver_iteration_keyvalue": {"source_error": ":2:5: error: Receiver for-in binds its single received value"},
-  "task_local_guarded_send": {"exit": 1, "stdout": "sending\nsent\n19\n7\npayload\nsending\nclosing\n19\n", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
+  "task_local_guarded_send": {"exit": 1, "stdout": "sending\nsent\n19\n7\npayload\nsending\nclosing\n", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
   "string_result_across_wait": {"exit": 0, "stdout": "across await 4\nacross call 4\nacross select 4\n", "stderr": ""},
   "string_worker_capture": {"exit": 0, "stdout": "worker: literal\nworker: dynamic 17\nscoped body\nworker: scoped worker 17\n", "stderr": ""},
   "string_rendezvous": {"exit": 0, "stdout": "hello\nanother\nclosed\n", "stderr": ""},
@@ -15,24 +46,54 @@
   "buffered_drain": {"exit": 0, "stdout": "0\n-42\n3\n", "stderr": ""},
   "sender_closed": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
   "receiver_closed": {"exit": 1, "stdout": "", "stderr": "[Uncaught Cancellation] at {source}:2:5-2:5\n"},
-  "defer_close_endpoint": {"exit": 0, "stdout": "drain\nsender closed\nwatch cancelled\nreceiver closed\ncannot send on a closed channel\npanic cleanup closed\n", "stderr": ""},
+  "defer_close_endpoint": {
+    "exit": 1,
+    "stdout": "drain\nsender closed\nwatch cancelled\nreceiver closed\n",
+    "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"
+  },
   "defer_recv_discard": {"exit": 1, "stdout": "normal-receive\nnormal-cleanup\nreceive-armed\nreceiver-cleanup\n", "stderr": "[Uncaught Cancellation] at {source}:25:5-25:5\n", "set_env": {"XRAY_WORKERS": "1"}},
   "defer_string_recv_discard": {"exit": 0, "stdout": "buffered\nrendezvous\nclosed\ncancelled\n", "stderr": ""},
   "defer_string_recv_value": {"exit": 0, "stdout": "initial 0/next 0\nnotifications closed\ninitial 1/closed\nnotifications closed\nreceive cancelled\nnotifications closed\n", "stderr": ""},
-  "defer_i64_send_closed": {"exit": 1, "stdout": "send-cleanup\n", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
-  "defer_i64_send_observed": {"exit": 0, "stdout": "-7000000001\nchild-cleanup\n3\n3\nalive\n", "stderr": ""},
-  "defer_send_closed": {"exit": 1, "stdout": "sending\nclosing\ninner\nouter\n", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
-  "defer_send_failure_precedence": {"exit": 1, "stdout": "outer cleanup\n", "stderr": "[Unobserved Panic] task #1 (child), result 445 at {source}:9:11\n    panic at {source}:3:5\n[Uncaught Panic] E0702: cannot send on a closed channel\n", "set_env": {"XRAY_WORKERS": "1"}},
+  "defer_i64_send_closed": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
+  "defer_i64_send_observed": {
+    "exit": 0,
+    "stdout": "-7000000001\nchild-cleanup\n2\n2\nalive\n",
+    "stderr": ""
+  },
+  "defer_send_closed": {"exit": 1, "stdout": "sending\nclosing\n", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
+  "defer_send_failure_precedence": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0445: child panic\n    at {raw_source}:3:5\n",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    }
+  },
+  "defer_send_failure_precedence_send": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    }
+  },
   "defer_send_receivers": {"exit": 1, "stdout": "sending\nclosing\ninner\nouter\n", "stderr": "[Uncaught Cancellation] at {source}:6:5-6:5\n"},
   "defer_send_cancelled": {"exit": 1, "stdout": "1\ncancel cleanup\n", "stderr": "[Uncaught Cancellation] at {source}:12:5-12:5\n"},
   "defer_send_buffered": {"exit": 0, "stdout": "payload 41\ndone\npayload 41\n", "stderr": ""},
   "defer_send_success": {"exit": 0, "stdout": "sending\ninner\nouter\n9\nowned payload\n", "stderr": ""},
   "worker_rendezvous_match": {"exit": 0, "stdout": "42\n7\n", "stderr": ""},
   "multi_endpoint_worker": {"exit": 0, "stdout": "7000000041\n-6999999959\n41\n", "stderr": ""},
-  "atomic_channel_worker": {"exit": 0, "stdout": "worker=10 observer=8\n", "stderr": "", "set_env": {"XRAY_WORKERS": "2"}, "c_count": {"xrt_native_task_spawn_arguments(": 2, "XRT_TASK_ARGUMENT_ATOMIC_I64": 2, "xrt_native_task_spawn_atomic_arguments(": 0}},
-  "atomic_bool_channel_worker": {"exit": 0, "stdout": "worker=49 observer=43 flag=1\n", "stderr": "", "set_env": {"XRAY_WORKERS": "2"}, "c_count": {"xrt_native_task_spawn_arguments(": 3, "XRT_TASK_ARGUMENT_ATOMIC_BOOL": 3, "xrt_native_task_spawn_atomic_arguments(": 0}},
+  "atomic_channel_worker": {"exit": 0, "stdout": "worker=10 observer=8\n", "stderr": "", "set_env": {"XRAY_WORKERS": "2"}, "c_count": {"xrt_native_task_spawn_arguments_status(": 2, "XRT_TASK_ARGUMENT_ATOMIC_I64": 2, "xrt_native_task_spawn_atomic_arguments_status(": 0}},
+  "atomic_bool_channel_worker": {"exit": 0, "stdout": "worker=49 observer=43 flag=1\n", "stderr": "", "set_env": {"XRAY_WORKERS": "2"}, "c_count": {"xrt_native_task_spawn_arguments_status(": 3, "XRT_TASK_ARGUMENT_ATOMIC_BOOL": 3, "xrt_native_task_spawn_atomic_arguments_status(": 0}},
   "coro_yield_turns": {"exit": 0, "stdout": "root-before\nactor\nroot-after\nworker-before\nactor\nworker-after 43\n", "stderr": "", "set_env": {"XRAY_WORKERS": "1"}, "c_count": {".wait_for=XRT_TASK_YIELD": 2}},
-  "coro_yield_queued_cancel": {"exit": 0, "stdout": "1\n3\n", "stderr": "", "set_env": {"XRAY_WORKERS": "1"}},
+  "coro_yield_queued_cancel": {
+    "exit": 0,
+    "stdout": "1\n2\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    }
+  },
   "coro_yield_caller_owner": {"lowering_error": ":6:5: yield cannot suspend a live local Task owner"},
   "mixed_workers": {"exit": 0, "stdout": "2000000000\n-7000000000\n", "stderr": ""},
   "budget_yield": {"exit": 0, "stdout": "1\ntrue\n", "stderr": "", "set_env": {"XRAY_WORKERS": "1"}},

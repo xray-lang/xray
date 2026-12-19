@@ -1,7 +1,5 @@
-// anchor: defer-uncaught-panic-runs-active-frontiers
-// An uncaught panic executes every active cleanup frontier before the process
-// reports the panic. Both backends must print inner-defer, then outer-defer,
-// and exit with the same non-zero status; unreachable code must stay silent.
+// anchor: defer-fatal-panic-no-unwind
+// death: E0420
 fn inner() {
     defer { print("inner-defer") }
     var z = 0

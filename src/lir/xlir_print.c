@@ -186,9 +186,9 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
         lir_print_format(p, " #%" PRIu32 "(", v->intrinsic);
         lir_print_values(p, v->operands, v->operand_count);
         lir_print_text(p, ")");
-    } else if (v->op == XR_LIR_BR || v->op == XR_LIR_CONDBR) {
+    } else if (v->op == XR_LIR_BR || v->op == XR_LIR_CONDBR || v->op == XR_LIR_FAIL_BR) {
         lir_print_text(p, " ");
-        if (v->op == XR_LIR_CONDBR) {
+        if (v->op == XR_LIR_CONDBR || v->op == XR_LIR_FAIL_BR) {
             lir_print_value(p, v->operands[0]);
             lir_print_text(p, ", ");
         }
@@ -197,19 +197,25 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
                 lir_print_text(p, ", ");
             lir_print_edge(p, &v->edges[e]);
         }
+    } else if (v->op == XR_LIR_FAIL_DOUBLE && v->bits) {
+        lir_print_text(p, " ");
+        lir_print_value(p, v->operands[0]);
+        lir_print_text(p, ", ");
+        lir_print_value(p, v->operands[1]);
+        lir_print_format(p, ", metadata #%" PRIu64, v->bits);
     } else if (v->op == XR_LIR_ARITHMETIC_PANIC) {
         lir_print_format(p, " E%04" PRIu64, v->bits);
     } else if (v->op == XR_LIR_RET || v->op == XR_LIR_RETURN_ERROR ||
-               v->op == XR_LIR_PANIC_ERROR || v->op == XR_LIR_UNCAUGHT_ERROR) {
+               v->op == XR_LIR_PANIC_ERROR || v->op == XR_LIR_UNCAUGHT_ERROR || v->op == XR_LIR_REPLACED_ERROR_ENTER) {
         if (v->operand_count) {
             lir_print_text(p, " ");
             lir_print_value(p, v->operands[0]);
         }
-        if (v->op == XR_LIR_PANIC_ERROR || v->op == XR_LIR_UNCAUGHT_ERROR)
+        if (v->op == XR_LIR_PANIC_ERROR || v->op == XR_LIR_UNCAUGHT_ERROR || v->op == XR_LIR_REPLACED_ERROR_ENTER)
             lir_print_format(p,", metadata #%" PRIu64,v->bits);
     } else {
         XrLirType displayed = v->type;
-        if (v->op == XR_LIR_ICMP || v->op == XR_LIR_FCMP || v->op == XR_LIR_STRING_EQUAL ||
+        if (v->op == XR_LIR_ICMP || v->op == XR_LIR_FCMP || v->op == XR_LIR_STRING_EQUAL || v->op == XR_LIR_ARRAY_EQUAL ||
             v->op == XR_LIR_STRING_ORDER) {
             lir_print_format(p, " %s", predicates[v->predicate]);
             displayed = f->values[v->operands[0] - 1].type;
@@ -226,7 +232,7 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
             v->op == XR_LIR_HOST_PROCESS_SIGNAL || v->op == XR_LIR_HOST_EXEC_SHELL_SPAWN ||
             v->op == XR_LIR_HOST_PROCESS_SPAWN || v->op == XR_LIR_HOST_ENVIRONMENT_EDIT ||
             v->op == XR_LIR_HOST_ENVIRONMENT_SNAPSHOT || v->op == XR_LIR_HOST_CHDIR ||
-            v->op == XR_LIR_HOST_PIPE_OPEN || v->op == XR_LIR_CHECKED_PIPE_OPEN || v->op == XR_LIR_CHECKED_EXEC_PIPE_OPEN ||
+            v->op == XR_LIR_HOST_PIPE_OPEN ||
             v->op == XR_LIR_HOST_PIPE_CLOSE ||
             v->op == XR_LIR_HOST_PIPE_READ || v->op == XR_LIR_HOST_PIPE_WRITE ||
             v->op == XR_LIR_HOST_ONCE_GATE || v->op == XR_LIR_HOST_ONCE_ACQUIRE ||

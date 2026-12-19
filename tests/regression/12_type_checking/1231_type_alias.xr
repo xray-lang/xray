@@ -10,8 +10,8 @@ type Name = string
 fn test_basic_alias() {
     var a: Age = 25
     var n: Name = "Alice"
-    assertEqual(a, 25)
-    assertEqual(n, "Alice")
+    expectEqual(a, 25)
+    expectEqual(n, "Alice")
 }
 
 // ===== Struct type alias =====
@@ -26,8 +26,8 @@ type Point = PointValue
 @test
 fn test_struct_alias() {
     var p: Point = PointValue{ x: 1.0, y: 2.0 }
-    assertEqual(p.x, 1.0)
-    assertEqual(p.y, 2.0)
+    expectEqual(p.x, 1.0)
+    expectEqual(p.y, 2.0)
 }
 
 // ===== Function type alias =====
@@ -42,7 +42,7 @@ fn test_fn_type_alias() {
     }
     
     var result = apply(5, (n) => n * 2)
-    assertEqual(result, 10)
+    expectEqual(result, 10)
 }
 
 // ===== Container type alias =====
@@ -52,8 +52,8 @@ type StringList = Array<string>
 @test
 fn test_container_alias() {
     var names: StringList = ["Alice", "Bob", "Charlie"]
-    assertEqual(len(names), 3)
-    assertEqual(names[0], "Alice")
+    expectEqual(len(names), 3)
+    expectEqual(names[0], "Alice")
 }
 
 // ===== Optional type alias =====
@@ -64,8 +64,8 @@ type MaybeInt = i64?
 fn test_optional_alias() {
     var x: MaybeInt = 42
     var y: MaybeInt = null
-    assertEqual(x, 42)
-    assertEqual(y, null)
+    expectEqual(x, 42)
+    expectEqual(y, null)
 }
 
 // ===== Nested type alias =====
@@ -78,7 +78,7 @@ fn test_nested_alias() {
         return f(f(x))
     }
     
-    assertEqual(applyTwice(3, (n) => n * 2), 12)
+    expectEqual(applyTwice(3, (n) => n * 2), 12)
 }
 
 // ===== Type alias in return type =====
@@ -88,7 +88,7 @@ fn test_alias_in_return() {
     fn getAge() -> Age {
         return 30
     }
-    assertEqual(getAge(), 30)
+    expectEqual(getAge(), 30)
 }
 
 // ===== Type alias with void function =====
@@ -108,5 +108,5 @@ fn test_void_fn_alias() {
     forEach([1, 2, 3], (x) => {
         sum = sum + x
     })
-    assertEqual(sum, 6)
+    expectEqual(sum, 6)
 }

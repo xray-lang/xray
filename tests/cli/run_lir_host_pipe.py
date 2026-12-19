@@ -11,6 +11,23 @@ import sys
 import tempfile
 
 
+def assert_status_calls(body: str, callee: str, count: int) -> None:
+    """Verify the host outcome is consumed before using a success value."""
+    calls = list(re.finditer(r"\b" + callee + r"\([^\n]*\);\n", body))
+    assert len(calls) == count, (callee, len(calls), count)
+    for call in calls:
+        check = body[call.end():call.end() + 130]
+        assert re.match(r"\s*(?:\}\s*)?if \(xrt_exec_current\(\)->status != XRT_STATUS_OK\) \{\s*"
+                        r"goto xrl_driven_failure\d+;", check), (callee, check)
+
+
+def assert_unwind(body: str, count: int) -> None:
+    blocks = re.findall(r"if \(xrt_unwind_begin\(xrt_exec_current\(\)\)\) \{\n"
+                        r"((?:\s*xrl_f\d+\([^\n]*\);\n)+)\s*xrt_unwind_end\(xrt_exec_current\(\)\);", body)
+    assert len(blocks) == count, (count, blocks)
+    assert body.count("xrt_unwind_begin(") == body.count("xrt_unwind_end(") == count, count
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
@@ -27,9 +44,11 @@ def main() -> None:
         ("lifetime", b"pipe lifetime\n", []),
         ("task_handoff", b"pipe task handoff\n", []),
         ("read_lifecycle", b"pipe read empty and eof\n", []),
+        ("open_cancel", b"1\npipe published and retired\ntask cancelled at checkpoint\n", []),
         ("read_cancel", b"pipe read cancelled and retired\n", []),
         ("roundtrip", b"0\n128\n255\n", []),
         ("write_cancel", b"pipe write cancelled and retired\n", []),
+        ("recovered_wait", b"", []),
         ("wrapper_defer", b"cleanup\n", []),
         ("pipe_presence_defer", b"pipe check cleanup\npipe check cleanup\npipe presence\n", []),
         ("nil_return_defer", b"inner cleanup\nouter cleanup\nabsent capture with closed channel\n", []),
@@ -81,6 +100,8 @@ def main() -> None:
         cases.append(("exec_result", b"checked exec result and both pipe cleanups\n", []))
         cases.append(("pipe_endpoints_defer", b"pipe endpoint cleanup\nverified both endpoint roles\n", []))
         cases.append(("guarded_open", b"pipe open cleanup\nclosed both ends\n", []))
+        # Fatal projections do not unwind active cleanup bodies.
+        cases.append(("pipe_projection_unguarded", b"cleanup\n", []))
         cases.append(("argv_spawn", b"ordinary process argv exit\n", []))
         if os.name == "nt":
             cases.append(("shell_spawn", b"shell output roots and bytes\n", []))
@@ -92,36 +113,41 @@ def main() -> None:
                             work, "guarded-source", capture_env)
         assert emitted_guard[0] == 0 and not emitted_guard[2], emitted_guard
         generated_guard = guarded_c.read_text(encoding="utf-8")
-        assert generated_guard.count("xrt_native_pipe_open_checked(") == 1
-        assert generated_guard.count("xrt_native_pipe_open_failure(") == 1
+        assert_status_calls(generated_guard, "xrt_native_pipe_open", 1)
+        assert_unwind(generated_guard, 1)
+        assert "xrt_native_pipe_open_checked(" not in generated_guard
+        assert "xrt_native_pipe_open_failure(" not in generated_guard
         checked_wrapper = work / "pipe-wrapper-source.c"
         emitted_wrapper = run([binary, "build", "-c", fixtures / "wrapper_defer.xr", "-o", checked_wrapper],
                               work, "wrapper-source")
         assert emitted_wrapper[0] == 0 and not emitted_wrapper[2], emitted_wrapper
         wrapper_c = checked_wrapper.read_text(encoding="utf-8")
-        assert wrapper_c.count("xrt_native_pipe_call_checked(") == 1
-        assert wrapper_c.count("xrt_native_pipe_call_failure(") == 1
-        assert wrapper_c.count("xrt_native_pipe_open(") == 1
+        assert_status_calls(wrapper_c, "xrt_native_pipe_open", 1)
+        assert_unwind(wrapper_c, 1)
+        assert "xrt_native_pipe_call_checked(" not in wrapper_c and "xrt_fail_pipe_call(" not in wrapper_c
         checked_read = work / "pipe-read-source.c"
         emitted_read = run([binary, "build", "-c", fixtures / "capture_read_defer.xr", "-o", checked_read],
                            work, "checked-read-source", capture_env)
         assert emitted_read[0] == 0 and not emitted_read[2], emitted_read
         read_c = checked_read.read_text(encoding="utf-8")
-        assert read_c.count("xrt_native_pipe_read_begin_checked(") == 1
-        assert read_c.count("xrt_native_pipe_read_finish_checked(") == 1
+        assert read_c.count("xrt_native_pipe_read_begin(") == 1
+        assert_status_calls(read_c, "xrt_native_pipe_read_finish", 1)
+        assert_unwind(read_c, 1)
+        assert re.search(r"if \(!xrt_native_task_result_status\([^\n]* && !xrt_native_task_checkpoint_status\([^\n]*\n"
+                         r"\s*XrtManagedStatus status = xrt_native_pipe_read_begin\(", read_c)
         checked_spawn = work / "exec-spawn-source.c"
         emitted_spawn = run([binary, "build", "-c", fixtures / "exec_spawn.xr", "-o", checked_spawn],
                             work, "exec-spawn-source", capture_env)
         assert emitted_spawn[0] == 0 and not emitted_spawn[2], emitted_spawn
         spawn_c = checked_spawn.read_text(encoding="utf-8")
-        assert spawn_c.count("xrt_native_pipe_call_checked(") == 3
-        assert spawn_c.count("xrt_native_pipe_call_failure(") == 6
+        assert "xrt_native_pipe_call_checked(" not in spawn_c and "xrt_fail_pipe_call(" not in spawn_c
+        assert_status_calls(spawn_c, "xrt_native_pipe_open", 3)
+        assert_status_calls(spawn_c, "xrt_native_exec_shell_spawn", 1)
+        assert_status_calls(spawn_c, "xrt_native_process_spawn", 1)
+        assert_status_calls(spawn_c, "xrt_native_process_try_wait", 1)
+        assert_unwind(spawn_c, 6)
         assert spawn_c.count("xrt_native_exec_pipe_cleanup_close(") == 6
-        assert spawn_c.count("xrt_native_exec_shell_spawn(") == 1
-        assert spawn_c.count("xrt_native_process_spawn(") == 1
         assert spawn_c.count("xrt_native_exec_pipe_close_write(") == 3
-        assert spawn_c.count("xrt_native_exec_pipe_open_checked(") == 2
-        assert spawn_c.count("xrt_native_process_wait_checked(") == 1
         checked_result = work / "exec-result-source.c"
         emitted_result = run([binary, "build", "-c", fixtures / "exec_result.xr", "-o", checked_result],
                              work, "exec-result-source", capture_env)
@@ -129,7 +155,7 @@ def main() -> None:
         result_c = checked_result.read_text(encoding="utf-8")
         assert result_c.count("xrt_native_capture_class_create_checked(") == 1
         assert result_c.count("xrt_native_exec_pipe_cleanup_close(") == 2
-        assert result_c.count("xrt_native_pipe_call_failure(") == 1
+        assert result_c.count("xrt_fail_pipe_call(") == 1
         generated = work / "pipe-source.c"
         emitted = run([binary, "build", "-c", fixtures / "roundtrip.xr", "-o", generated], work, "source")
         assert emitted[0] == 0 and not emitted[2]
@@ -151,13 +177,16 @@ def main() -> None:
                 case_env = dict(case_env, XRAY_PROCESS_PROBE_EXE=sys.executable,
                                 XRAY_PROCESS_PROBE_SCRIPT=str(fixtures / "argv_child.py"))
             runtime_env = dict(case_env, XRAY_WORKERS="1") if name in {
-                "read_cancel", "write_cancel", "capture_read_cancel_defer",
+                "open_cancel", "read_cancel", "write_cancel", "capture_read_cancel_defer", "recovered_wait",
             } else case_env
             vm = run([*wrapper, binary, "run", source], cwd, "vm", runtime_env)
             built = run([binary, "build", "--native", source, "-o", program], cwd, "build", case_env)
             assert built[0] == 0 and not built[2] and program.is_file(), (vm, built)
             native = run([*wrapper, program], cwd, "native", runtime_env)
-            assert vm == native == (0, expected, b""), (name, vm, native)
+            outcome = (0, expected, b"")
+            if name == "recovered_wait":
+                outcome = (1, b"", f"[Uncaught Panic] E0445: pipe retired\n    at {source}:25:5\n".encode())
+            assert vm == native == outcome, (name, vm, native)
             print(f"{name} matched on both products")
 
         def reject(source, diagnostic):
@@ -176,13 +205,15 @@ def main() -> None:
             source.write_text(f"import {{ {private} }} from os\n", encoding="utf-8")
             reject(source, "1:1: error: import requires an exported declaration")
 
+        # A repeated endpoint in the ordinary close path must be harmless.
         duplicate = fixtures / "capture_close_duplicate.xr"
-        duplicate_output = work / "duplicate.out"
+        duplicate_output = work / ("duplicate.exe" if os.name == "nt" else "duplicate")
         vm = run([binary, "run", duplicate], work, "capture-close-duplicate-vm", capture_env)
-        native = run([binary, "build", "--native", duplicate, "-o", duplicate_output],
-                     work, "capture-close-duplicate-build", capture_env)
-        assert vm == native and vm[0] == 1 and not vm[1] and not duplicate_output.exists(), (vm, native)
-        assert vm[2].endswith(b"operation needs a panic landing with active cleanup is not supported by LIR lowering yet\n"), vm
+        built = run([binary, "build", "--native", duplicate, "-o", duplicate_output],
+                    work, "capture-close-duplicate-build", capture_env)
+        assert built[0] == 0 and not built[2] and duplicate_output.exists(), built
+        native = run([duplicate_output], work, "capture-close-duplicate-native", capture_env)
+        assert vm == native == (0, b"", b""), (vm, native)
 
         bounds_source = fixtures / "capture_byte_bounds_defer.xr"
         bounds_program = work / ("capture-byte-bounds.exe" if os.name == "nt" else "capture-byte-bounds")
@@ -192,11 +223,10 @@ def main() -> None:
         vm = run([binary, "run", bounds_source], work, "capture-byte-bounds-vm", capture_env)
         native = run([bounds_program], work, "capture-byte-bounds-native", capture_env)
         assert vm == native and vm[0] == 1 and not vm[1], (vm, native)
-        assert vm[2].startswith(b"XR_RUN_6002: value operation rejected (status 6) at "), vm
+        assert vm[2] == b"[Uncaught Panic] E0430: array index out of range: 1 (length 1)\n", vm
 
-        reject(fixtures / "pipe_projection_unguarded.xr", "4:5: cleanup frontier, captures or exit order is invalid")
         reject(fixtures / "pipe_close_defer_unsupported.xr",
-               "8:5: operation needs a panic landing with active cleanup is not supported by LIR lowering yet")
+               "8:5: CLASS_METHOD_REF is not supported by LIR lowering yet")
         reject(fixtures / "read_nosuspend.xr",
                "3:14: error: declared no_suspend function may suspend or call an unqualified callable. "
                "Reason readOnce -> read -> __pipeRead (suspending operation)")
@@ -204,24 +234,37 @@ def main() -> None:
                "3:14: error: declared no_suspend function may suspend or call an unqualified callable. "
                "Reason writeOnce -> write -> __pipeWrite (suspending operation)")
 
+        # Without its presence check a projection is an unguarded unwrap
+        # both products build it, and the
+        # program ends with the fatal report where the value is absent (the
+        # spawn probes never see an absent value). With the check inverted
+        # the probe's own assertion fails the same way on both products.
         os_module = stdlib / "os/os.xr"
         os_source = os_module.read_bytes()
-        for kind, probe, presence in (
-            ("read", "capture_read_projection", b"    if (chunk == null) { return -1 }"),
-            ("process", "exec_spawn", b"    if (spawned == null) { return false }"),
-            ("capture", "exec_spawn", b"    if (ready == null) { return false }"),
+        for kind, probe, presence, absent in (
+            ("read", "capture_read_projection", b"    if (chunk == null) { return -1 }",
+             b"[Uncaught Panic] E0413: null value unwrapped at "),
+            ("process", "exec_spawn", b"    if (spawned == null) { return false }", None),
+            ("capture", "exec_spawn", b"    if (ready == null) { return false }", None),
         ):
             assert os_source.count(presence) == 1
             projection = fixtures / f"{probe}.xr"
             for case, guard in (("missing", b""), ("inverted", presence.replace(b"==", b"!="))):
                 os_module.write_bytes(os_source.replace(presence, guard))
                 label = f"{kind}-projection-{case}"
-                forbidden = work / f"{label}.out"
+                program = work / (f"{label}.exe" if os.name == "nt" else label)
+                built = run([binary, "build", "--native", projection, "-o", program],
+                            work, f"{label}-build", capture_env)
+                assert built[0] == 0 and not built[2] and program.is_file(), (label, built)
                 vm = run([binary, "run", projection], work, f"{label}-vm", capture_env)
-                native = run([binary, "build", "--native", projection, "-o", forbidden],
-                             work, f"{label}-build", capture_env)
-                assert vm == native and vm[0] == 1 and not vm[1] and not forbidden.exists(), (vm, native)
-                assert vm[2].endswith(b"cleanup frontier, captures or exit order is invalid\n"), vm
+                native = run([program], work, f"{label}-native", capture_env)
+                assert vm == native, (label, vm, native)
+                if case == "inverted":
+                    assert vm[0] == 1 and not vm[1] and vm[2].startswith(b"[Uncaught Panic] E0445: "), (label, vm)
+                elif absent is None:
+                    assert vm[0] == 0 and not vm[2], (label, vm)
+                else:
+                    assert vm[0] == 1 and not vm[1] and vm[2].startswith(absent), (label, vm)
         os_module.write_bytes(os_source)
 
         result_source = fixtures / "capture_result_defer.xr"
@@ -231,7 +274,7 @@ def main() -> None:
         native = run([binary, "build", "--native", result_source, "-o", foreign_result],
                      work, "foreign-capture-build", capture_env)
         assert vm == native and vm[0] == 1 and not vm[1] and not foreign_result.exists(), (vm, native)
-        assert vm[2].endswith(b"operation needs a panic landing with active cleanup is not supported by LIR lowering yet\n"), vm
+        assert vm[2] == f"{os_module}:288:5: cleanup frontier, captures or exit order is invalid\n".encode(), vm
         os_module.write_bytes(os_source)
 
         result_source = fixtures / "exec_result.xr"
@@ -239,9 +282,9 @@ def main() -> None:
         assert len(re.findall(second_cleanup, os_source)) == 1
         for label, source, diagnostic in (
             ("missing-result-cleanup", re.sub(second_cleanup, b"", os_source),
-             b"cleanup frontier, captures or exit order is invalid\n"),
+             f"{os_module}:416:5: cleanup frontier, captures or exit order is invalid\n".encode()),
             ("foreign-exec-result", re.sub(rb"\bExecResult\b", b"ForeignExecResult", os_source),
-             b"operation needs a panic landing with active cleanup is not supported by LIR lowering yet\n"),
+             f"{os_module}:417:5: cleanup frontier, captures or exit order is invalid\n".encode()),
         ):
             os_module.write_bytes(source)
             forbidden = work / f"{label}.out"
@@ -249,7 +292,7 @@ def main() -> None:
             native = run([binary, "build", "--native", result_source, "-o", forbidden],
                          work, f"{label}-build", capture_env)
             assert vm == native and vm[0] == 1 and not vm[1] and not forbidden.exists(), (vm, native)
-            assert vm[2].endswith(diagnostic), vm
+            assert vm[2] == diagnostic, vm
         os_module.write_bytes(os_source)
 
         sys_module = stdlib / "sys/sys.xr"
@@ -276,7 +319,7 @@ def main() -> None:
         native = run([binary, "build", "--native", read, "-o", read_output],
                      work, "unsupported-read-role-build", capture_env)
         assert vm == native and vm[0] == 1 and not vm[1] and not read_output.exists(), (vm, native)
-        assert vm[2].endswith(b"operation needs a panic landing with active cleanup is not supported by LIR lowering yet\n"), vm
+        assert vm[2] == f"{os_module}:270:5: CLASS_METHOD_REF is not supported by LIR lowering yet\n".encode(), vm
 
 
 if __name__ == "__main__":

@@ -18,41 +18,41 @@ fn bump_fixed_ref(xs: ref [u8; 4]) {
 @test
 fn test_fixed_array_repeat_nested_value_lanes_and_borrowing() {
     var zero: [u8; 4] = [0; 4]
-    assert(len(zero) == 4)
-    assert(zero[2] == 0)
+    expect(len(zero) == 4)
+    expect(zero[2] == 0)
 
     var blocks: [[u8; 2]; 2] = [[1, 2], [3, 4]]
-    assert(len(blocks) == 2)
-    assert(blocks[1][0] == 3)
+    expect(len(blocks) == 2)
+    expect(blocks[1][0] == 3)
     blocks[0][1] = 9
-    assert(blocks[0][1] == 9)
+    expect(blocks[0][1] == 9)
 
     var names: [string; 2] = ["a", "b"]
-    assert(names[1] == "b")
+    expect(names[1] == "b")
 
     var pairs: [Pair; 2] = [Pair{x: 7}, Pair{x: 8}]
-    assert(pairs[0].x == 7)
-    assert(pairs[1].x == 8)
+    expect(pairs[0].x == 7)
+    expect(pairs[1].x == 8)
 
     var lists: [Array<i64>; 2] = [[10], [20, 21]]
-    assert(lists[0][0] == 10)
-    assert(len(lists[1]) == 2)
+    expect(lists[0][0] == 10)
+    expect(len(lists[1]) == 2)
 
     var bytes: [u8; 4] = [5, 6, 7, 8]
     var view: Slice<u8> = bytes[1:4]
-    assert(len(view) == 3)
-    assert(view[0] == 6)
+    expect(len(view) == 3)
+    expect(view[0] == 6)
     view[1] = 99
-    assert(bytes[2] == 99)
+    expect(bytes[2] == 99)
 
     var pass: [u8; 4] = [1, 2, 3, 4]
-    assert(sum_fixed_in(pass) == 3)
+    expect(sum_fixed_in(pass) == 3)
     bump_fixed_ref(ref pass)
-    assert(pass[3] == 42)
+    expect(pass[3] == 42)
 
     var holder = Holder{names: ["x", "y"], blocks: [[11, 12], [13, 14]]}
-    assert(holder.names[1] == "y")
-    assert(holder.blocks[0][1] == 12)
-    assert(holder.blocks[1][0] == 13)
-    assert(holder.blocks[1][1] == 14)
+    expect(holder.names[1] == "y")
+    expect(holder.blocks[0][1] == 12)
+    expect(holder.blocks[1][0] == 13)
+    expect(holder.blocks[1][1] == 14)
 }

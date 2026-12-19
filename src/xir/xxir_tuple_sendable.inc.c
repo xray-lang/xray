@@ -143,8 +143,7 @@ static XrXirStatus sendable_enter(const XrXirConstraintEnvironment *environment,
     bool identity_edge=false;
     if (node->kind == XR_XIR_TYPE_NOMINAL) {
         XrXirTaskResultType info={0};
-        /* The family admits complete PanicInfo graphs at every value boundary.
-         * Its logical T and E edges must share this walk's active cycle state. */
+        /* Both logical arguments share this walk's active cycle state. */
         XrXirStatus status=sendable_task_result(environment,node,&info) ? XR_XIR_OK :
             sendable_nominal_shape(environment,node,work,walk->read,&identity_edge);
         if (status != XR_XIR_OK) return status;

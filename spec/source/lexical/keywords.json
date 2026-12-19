@@ -409,8 +409,8 @@
       "en": "`select` timeout arm (`after 1000 => ...`)"
     },
     "panic": {
-      "cn": "`catch panic (p)` 的 panic 通道边界",
-      "en": "panic-channel boundary in `catch panic (p)`"
+      "cn": "保留字。运行时故障不可捕获（§8.2）",
+      "en": "Reserved word. Runtime panics cannot be caught (§8.2)"
     },
     "throws": {
       "cn": "函数、方法、构造器、fn lambda 与函数类型的参数列表之后，声明错误类型",

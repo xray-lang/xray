@@ -87,10 +87,7 @@ static uint32_t c_kept_map_read(LirC *c, const XrLirInstructionView *v) {
     return read && c->loop_reads.kind[read - 1] == XR_LIR_LOOP_READ_MAP_INDEX ? read : 0;
 }
 static uint32_t c_map_role(LirC *c, const XrLirInstructionView *v) {
-    XrLirIntrinsic entry;
-    return v->op == XR_LIR_CALL_INTRINSIC &&
-        xr_lir_intrinsic_view(c->request->module, v->intrinsic, &entry) == XR_LIR_OK &&
-        xr_lir_map_intrinsic_valid(c->request->module, &entry) ? entry.operation : 0;
+    return xr_lir_internal_map_role(c->request->module, v);
 }
 static bool c_map_point(LirC *c, const XrLirInstructionView *v) {
     return c_map_role(c, v) || v->op == XR_LIR_MAP_LITERAL_NEW || v->op == XR_LIR_MAP_RETAIN || v->op == XR_LIR_MAP_BORROW ||
@@ -102,32 +99,34 @@ static bool c_map_point(LirC *c, const XrLirInstructionView *v) {
             xr_lir_record_map_element(c->request->module, v->type))) ||
         (v->op == XR_LIR_CELL_WRITE && xr_lir_map_local_cell(c->request->module, c_value_type(c, v->operands[0])));
 }
+static void c_map_missing(LirC *c, uint32_t source) {
+    c_format(c, " xrt_fatal_typed(%s, 431, UINT32_C(%" PRIu32 "));\n", c_exec(c), source);
+}
 static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, uint32_t source) {
     if (role == XR_LIR_MAP_OP_NEW && xr_lir_json_map_element(c->request->module,v->type)) {
         const XrLirValueHome *home = &c->homes->values[v->result];
         c_values_ensure(c,source);
-        c_format(c, "    xrt_native_map_json_literal_create(xrl_frame, %zu, &xrl_value_image, UINT32_C(%" PRIu32
-            "), &(const XrtMapLiteral){0}, NULL, UINT32_C(%" PRIu32 "));\n",
-            home->temporary_first_owner, home->type, source);
-        c_values_publish_leaf(c,v->result,source);
+        c_frame_home_store(c, home->first_owner);
+        c_format(c, "xrt_native_map_json_literal_create(&xrl_value_image, UINT32_C(%" PRIu32
+            "), &(const XrtMapLiteral){0}, NULL, UINT32_C(%" PRIu32 ")));\n", home->type, source);
         return;
     }
     if (role == XR_LIR_MAP_OP_NEW && (v->type == XR_LIR_MAP_STRING_STRING || v->type == XR_LIR_MAP_STRING_BOOL ||
         v->type == XR_LIR_MAP_STRING_F64)) {
         c_values_ensure(c, source);
         const char *family = v->type == XR_LIR_MAP_STRING_BOOL ? "bool" : v->type == XR_LIR_MAP_STRING_F64 ? "f64" : "string";
-        c_format(c, "    xrt_native_map_%s_from_arrays(xrl_frame, %zu, ",
-            family, c->homes->values[v->result].temporary_first_owner);
+        c_frame_home_store(c, c->homes->values[v->result].first_owner);
+        c_format(c, "xrt_native_map_%s_from_arrays(", family);
         c_value(c, v->operands[0]);
         c_text(c, ", ");
         c_value(c, v->operands[1]);
-        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
-        c_values_publish_leaf(c, v->result, source);
+        c_format(c, ", UINT32_C(%" PRIu32 ")));\n", source);
         return;
     }
     if (role == XR_LIR_MAP_OP_NEW) {
         c_values_ensure(c, source);
-        c_format(c, "    xrt_native_map_create(xrl_frame, %zu, &(XrtMapInput){", c->homes->values[v->result].temporary_first_owner);
+        c_frame_home_store(c, c->homes->values[v->result].first_owner);
+        c_text(c, "xrt_native_map_create(&(XrtMapInput){");
         for (uint32_t field = 0; field < 2; ++field) {
             if (!v->operand_count) c_text(c, "NULL");
             else {
@@ -141,8 +140,7 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
             }
             c_text(c, ", ");
         }
-        c_format(c, "%" PRIu32 "}, UINT32_C(%" PRIu32 "));\n", v->operand_count / 2, source);
-        c_values_publish_leaf(c, v->result, source);
+        c_format(c, "%" PRIu32 "}, UINT32_C(%" PRIu32 ")));\n", v->operand_count / 2, source);
         return;
     }
     if (role == XR_LIR_MAP_OP_LEN) {
@@ -155,7 +153,8 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
         bool key = role == XR_LIR_MAP_OP_KEY_AT;
         if (key || result->value_home) c_values_ensure(c, source);
         if (key) {
-            c_format(c, "    xrt_native_map_json_key_at(xrl_frame, %zu, ", result->temporary_first_owner);
+            c_frame_home_store(c, result->first_owner);
+            c_text(c, "xrt_native_map_json_key_at(");
         } else {
             if (result->value_home) c_value_drop_home(c, result->type, "xrl_payload", result->offset);
             c_text(c, "    xrt_native_map_json_value_at(");
@@ -168,30 +167,27 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
             c_text(c, ", &");
             c_value(c, v->result);
         }
-        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
-        if (key) c_values_publish_leaf(c, v->result, source);
+        c_format(c, key ? ", UINT32_C(%" PRIu32 ")));\n" : ", UINT32_C(%" PRIu32 "));\n", source);
         return;
     }
     if (role == XR_LIR_MAP_OP_VALUES &&
         xr_lir_json_map_element(c->request->module,c_value_type(c,v->operands[0]))) {
         c_values_ensure(c,source);
         const XrLirValueHome *home = &c->homes->values[v->result];
-        c_format(c,"    xrt_native_map_json_values(xrl_frame, %zu, &xrl_value_image, UINT32_C(%" PRIu32 "), ",
-            home->temporary_first_owner,home->type);
+        c_frame_home_store(c, home->first_owner);
+        c_format(c,"xrt_native_map_json_values(&xrl_value_image, UINT32_C(%" PRIu32 "), ", home->type);
         c_value(c,v->operands[0]);
-        c_format(c,", UINT32_C(%" PRIu32 "));\n",source);
-        c_values_publish_leaf(c,v->result,source);
+        c_format(c,", UINT32_C(%" PRIu32 ")));\n",source);
         return;
     }
     if (role == XR_LIR_MAP_OP_DISPLAY || xr_lir_map_is_snapshot(role)) {
         c_values_ensure(c, source);
-        c_format(c, "    xrt_native_map_project(xrl_frame, %zu, ",
-            c->homes->values[v->result].temporary_first_owner);
+        c_frame_home_store(c, c->homes->values[v->result].first_owner);
+        c_text(c, "xrt_native_map_project(");
         c_value(c, v->operands[0]);
-        c_format(c, ", %s, UINT32_C(%" PRIu32 "));\n",
+        c_format(c, ", %s, UINT32_C(%" PRIu32 ")));\n",
             role == XR_LIR_MAP_OP_DISPLAY ? "XRT_MAP_DISPLAY" :
             role == XR_LIR_MAP_OP_KEYS ? "XRT_MAP_KEYS" : "XRT_MAP_VALUES", source);
-        c_values_publish_leaf(c, v->result, source);
         return;
     }
     if (role == XR_LIR_MAP_OP_GET && c_value_type(c, v->operands[0]) == XR_LIR_MAP_STRING_STRING) {
@@ -203,28 +199,25 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
                 &plan, &type_id) != XR_LIR_VALUE_LAYOUT_OK ||
             xrt_value_plan_view(plan, &optional) != XRT_MANAGED_OK || optional.kind != XRT_VALUE_NULLABLE ||
             xrt_value_plan_view(optional.nullable.element, &payload) != XRT_MANAGED_OK ||
-            payload.kind != XRT_VALUE_STRING || home->type != type_id || home->owner_count != 1 ||
-            home->temporary_offset == SIZE_MAX || optional.nullable.payload_offset > SIZE_MAX - home->temporary_offset) {
+            payload.kind != XRT_VALUE_STRING || home->type != type_id || home->owner_count != 1) {
             c_error(c, XR_LIR_C_INVALID_LIR, "String Map lookup lost its exact nullable owner layout"); return;
         }
         c_values_ensure(c, source);
-        c_format(c, "    xrt_native_map_string_get(&(XrtNativeMapStringGet){"
-            ".frame=xrl_frame, .destination=%zu, .temporary=%zu, .offset=%zu, .temporary_owner_offset=%zu, .map=",
-            home->first_owner, home->temporary_first_owner, home->offset,
-            home->temporary_offset + optional.nullable.payload_offset);
+        c_nullable_home_open(c);
+        c_text(c, "xrt_native_map_string_get(");
         c_value(c, v->operands[0]);
-        c_text(c, ", .key=(const XrtStringBacking *)"); c_value(c, v->operands[1]);
-        c_format(c, "}, UINT32_C(%" PRIu32 "));\n", source);
+        c_text(c, ", (const XrtStringBacking *)"); c_value(c, v->operands[1]);
+        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        c_nullable_home_close(c, v->result);
         return;
     }
     if (role == XR_LIR_MAP_OP_INDEX && c_value_type(c, v->operands[0]) == XR_LIR_MAP_STRING_STRING) {
         c_values_ensure(c, source);
-        c_format(c, "    xrt_native_map_string_index(xrl_frame, %zu, ",
-            c->homes->values[v->result].temporary_first_owner);
+        c_frame_home_store(c, c->homes->values[v->result].first_owner);
+        c_text(c, "xrt_native_map_string_index(");
         c_value(c, v->operands[0]);
         c_text(c, ", (const XrtStringBacking *)"); c_value(c, v->operands[1]);
-        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
-        c_values_publish_leaf(c, v->result, source);
+        c_format(c, ", UINT32_C(%" PRIu32 ")));\n", source);
         return;
     }
     if (role == XR_LIR_MAP_OP_INDEX &&
@@ -270,9 +263,10 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
             if (role == XR_LIR_MAP_OP_GET) c_text(c,".payload");
         }
         c_format(c,", UINT32_C(%" PRIu32 "))",source);
-        if (role == XR_LIR_MAP_OP_INDEX)
-            c_format(c,") xrt_typed_panic(431, UINT32_C(%" PRIu32 "))",source);
-        c_text(c,";\n");
+        if (role == XR_LIR_MAP_OP_INDEX) {
+            c_text(c, ")");
+            c_map_missing(c, source);
+        } else c_text(c,";\n");
         return;
     }
     XrLirType receiver = v->operand_count ? c_value_type(c, v->operands[0]) : XR_LIR_TYPE_INVALID;
@@ -289,8 +283,10 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
             c_format(c, ", &v%" PRIu32 ".payload, UINT32_C(%" PRIu32 "));\n", v->result, source);
         else if (role == XR_LIR_MAP_OP_CONTAINS)
             c_format(c, ", &ignored, UINT32_C(%" PRIu32 "));\n    }\n", source);
-        else c_format(c, ", &v%" PRIu32 ", UINT32_C(%" PRIu32 "))) xrt_typed_panic(431, UINT32_C(%" PRIu32 "));\n",
-            v->result, source, source);
+        else {
+            c_format(c, ", &v%" PRIu32 ", UINT32_C(%" PRIu32 ")))", v->result, source);
+            c_map_missing(c, source);
+        }
         return;
     }
     uint32_t memo = c_kept_map_read(c, v);
@@ -304,7 +300,8 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
         if (key && key->op == XR_LIR_STRING_LITERAL) c_values_literal_keeper(c, key, source);
         c_text(c, "    if (!xrt_map_lookup_i64(");
         c_value(c, v->operands[0]); c_text(c, ", (const XrtStringBacking *)"); c_value(c, v->operands[1]);
-        c_format(c, ", &v%" PRIu32 ")) xrt_typed_panic(431, UINT32_C(%" PRIu32 "));\n", v->result, source);
+        c_format(c, ", &v%" PRIu32 "))", v->result);
+        c_map_missing(c, source);
         c_format(c, "    xrl_mv%" PRIu32 " = v%" PRIu32 "; xrl_mm%" PRIu32 " = true;\n    }\n", memo - 1, v->result, memo - 1);
         return;
     }
@@ -319,41 +316,35 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
         c_value(c, v->operands[0]); c_text(c, ", (const XrtStringBacking *)"); c_value(c, v->operands[1]);
         if (role == XR_LIR_MAP_OP_GET) c_format(c, ", &v%" PRIu32 ".payload);\n", v->result);
         else if (role == XR_LIR_MAP_OP_CONTAINS) c_text(c, ", &ignored);\n    }\n");
-        else c_format(c, ", &v%" PRIu32 ")) xrt_typed_panic(431, UINT32_C(%" PRIu32 "));\n", v->result, source);
+        else {
+            c_format(c, ", &v%" PRIu32 "))", v->result);
+            c_map_missing(c, source);
+        }
         return;
     }
-    const XrLirHomeWorkspace *workspace = NULL;
-    for (size_t i = 0; i < c->homes->workspace_count; ++i)
-        if (c->homes->workspaces[i].block == c->block && c->homes->workspaces[i].instruction == c->instruction)
-            workspace = &c->homes->workspaces[i];
     const XrLirHomeBinding *binding = &c->homes->bindings[v->operands[0]];
-    if (!workspace || !binding->type || workspace->type != binding->type) {
-        c_error(c, XR_LIR_C_INVALID_LIR, "Map mutation lost its common binding workspace"); return;
+    if (!binding->type) {
+        c_error(c, XR_LIR_C_INVALID_LIR, "Map mutation lost its binding type"); return;
     }
-    /* A landing Cell changes in the caller's landing and stages in its temporary. */
+    /* A landing Map changes in the caller's landing. The update builds its
+     * replacement in its own pending backing, so it needs this activation's
+     * Frame only when the binding lives there. */
     bool landing = binding->kind == XR_LIR_HOME_BINDING_LANDING;
-    if (landing != (workspace->kind == XR_LIR_HOME_WORKSPACE_LANDING)) {
-        c_error(c, XR_LIR_C_INVALID_LIR, "Map mutation lost its landing workspace"); return;
-    }
     bool state = c_value_type(c,v->operands[0]) == XR_LIR_STATE_REF;
     if (state && (binding->kind != XR_LIR_HOME_BINDING_STATE_BORROW || binding->source != v->operands[0])) {
         c_error(c, XR_LIR_C_INVALID_LIR, "Map mutation lost its actual State binding"); return;
     }
     const char *operation = role == XR_LIR_MAP_OP_SET ? "XRT_MAP_UPDATE_SET" :
         role == XR_LIR_MAP_OP_REMOVE ? "XRT_MAP_UPDATE_REMOVE" : "XRT_MAP_UPDATE_CLEAR";
-    if (!landing) c_values_ensure(c, source);
+    if (!landing && c->homes->owned_frame_needed) c_values_ensure(c, source);
     XrLirType local_map = xr_lir_local_map_binding_payload(c->request->module, c_value_type(c, v->operands[0]));
     if (local_map) {
-        if (role != XR_LIR_MAP_OP_SET || binding->kind != XR_LIR_HOME_BINDING_LOCAL ||
-            workspace->kind != XR_LIR_HOME_WORKSPACE_VALUE || workspace->value != v->operands[0] ||
-            workspace->first_owner == binding->first_owner || workspace->offset == binding->offset ||
-            workspace->temporary_offset != SIZE_MAX || workspace->temporary_first_owner != SIZE_MAX ||
-            workspace->first_owner >= c->homes->frame.slot_count) {
-            c_error(c, XR_LIR_C_INVALID_LIR, "Map set lost its local binding workspace"); return;
+        if (role != XR_LIR_MAP_OP_SET || binding->kind != XR_LIR_HOME_BINDING_LOCAL) {
+            c_error(c, XR_LIR_C_INVALID_LIR, "Map set lost its local binding"); return;
         }
         if (local_map == XR_LIR_MAP_STRING_STRING) {
             c_text(c, "    xrt_native_map_string_set_local("); c_value(c, v->operands[0]);
-            c_format(c, ", xrl_frame, %zu, (const XrtStringBacking *)", workspace->first_owner);
+            c_text(c, ", (const XrtStringBacking *)");
             c_value(c, v->operands[1]); c_text(c, ", (const XrtStringBacking *)");
             c_value(c, v->operands[2]);
             c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
@@ -363,7 +354,7 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
             bool floating = local_map == XR_LIR_MAP_STRING_F64;
             c_text(c, floating ? "    xrt_native_map_f64_set_local(" : "    xrt_native_map_bool_set_local(");
             c_value(c, v->operands[0]);
-            c_format(c, ", xrl_frame, %zu, (const XrtStringBacking *)", workspace->first_owner);
+            c_text(c, ", (const XrtStringBacking *)");
             c_value(c, v->operands[1]); c_text(c, ", ");
             if (floating) c_text(c, "xrt_map_f64_literal_bits(");
             c_value(c, v->operands[2]);
@@ -372,8 +363,7 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
             return;
         }
         c_text(c, "    xrt_native_map_record_set("); c_value(c, v->operands[0]);
-        c_format(c, ", xrl_frame, %zu, &xrl_value_image, UINT32_C(%" PRIu32 "), ",
-            workspace->first_owner, binding->type);
+        c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 "), ", binding->type);
         c_text(c, "(const XrtStringBacking *)"); c_value(c, v->operands[1]);
         c_text(c, ", &"); c_value(c, v->operands[2]);
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
@@ -382,16 +372,17 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
     c_text(c, "    { bool removed = false;\n    ");
     if (state || c_value_type(c, v->operands[0]) == XR_LIR_MAP_JSON_CELL) {
         if (state) {
+            c_state_check_value(c, v->operands[0], source);
             c_text(c, "XrtExternalOwner binding;\n    XrtManagedStatus status = xrt_module_external_owner(");
             c_value(c,v->operands[0]);
             c_text(c, ", 0, &binding);\n");
-            c_array_require(c,source);
+            c_binding_require(c,source);
         }
         c_text(c, "    xrt_native_map_json_update_place(");
         if (state) c_text(c, "(XrtPlace){.external=&binding, .nulls=XRT_PLACE_NONNULL}");
         else c_value(c, v->operands[0]);
-        c_format(c, ", xrl_frame, %zu, &(XrtNativeMapJsonUpdate){.image=&xrl_value_image, .type=UINT32_C(%" PRIu32
-            "), .operation=%s", workspace->first_owner, binding->type, operation);
+        c_format(c, ", &(XrtNativeMapJsonUpdate){.image=&xrl_value_image, .type=UINT32_C(%" PRIu32
+            "), .operation=%s", binding->type, operation);
         if (role != XR_LIR_MAP_OP_CLEAR) {
             c_text(c, ", .key=(const XrtStringBacking *)");
             c_value(c,v->operands[1]);
@@ -408,8 +399,6 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
     if (binding->kind == XR_LIR_HOME_BINDING_CELL_PAYLOAD_BORROW) {
         c_text(c,"xrt_native_cell_map_update("); c_value(c,binding->source);
     } else { c_text(c,"xrt_native_map_update_place("); c_value(c,v->operands[0]); }
-    if (landing) c_text(c, ", xrl_result.frame, xrl_result.temporary_first_owner");
-    else c_format(c, ", xrl_frame, %zu", workspace->first_owner);
     c_format(c, ", &(XrtMapUpdate){%s, ", operation);
     if (role == XR_LIR_MAP_OP_CLEAR) c_text(c, "NULL");
     else { c_text(c, "(const XrtStringBacking *)"); c_value(c, v->operands[1]); }
@@ -419,10 +408,10 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
     if (v->type != XR_LIR_UNIT) c_format(c, "    v%" PRIu32 " = removed;\n", v->result);
     c_text(c, "    }\n");
 }
-static void c_collection_binding_stage_copy(LirC *c,uint32_t receiver,uint32_t input,uint32_t source) {
+static void c_collection_binding_copy(LirC *c,uint32_t receiver,uint32_t input,uint32_t source) {
     const XrLirHomeBinding *binding=&c->homes->bindings[receiver];
     const XrLirValueHome *home=&c->homes->values[input];
-    const XrLirHomeEvent *event=NULL; const XrLirHomeWorkspace *stage=NULL;
+    const XrLirHomeEvent *event=NULL;
     XrLirType type=c_value_type(c,input);
     bool set=type==XR_LIR_SET_I64, array=type==XR_LIR_ARRAY;
     XrLirArrayShape shape={0};
@@ -432,16 +421,12 @@ static void c_collection_binding_stage_copy(LirC *c,uint32_t receiver,uint32_t i
     }
     const XrtValuePlan *plan=NULL;
     uint32_t value_type=0;
-    size_t *event_cursor=set?&c->set_stage_event_cursor:&c->map_stage_event_cursor;
-    size_t *workspace_cursor=set?&c->set_stage_workspace_cursor:&c->map_stage_workspace_cursor;
-    if (array) {
-        event_cursor=&c->array_stage_event_cursor;
-        workspace_cursor=&c->array_stage_workspace_cursor;
-    }
+    size_t *event_cursor=array ? &c->array_copy_event_cursor : set ? &c->set_copy_event_cursor : &c->map_copy_event_cursor;
     if ((type != XR_LIR_MAP_STRING_I64 && !xr_lir_json_map_element(c->request->module,type) && !set && !array) ||
         xr_lir_value_layouts_lookup(c->value_layouts,(XrLirValueLayoutKey){type,shape.element,0},&plan,&value_type)!=
             XR_LIR_VALUE_LAYOUT_OK || binding->type!=value_type || home->type!=binding->type ||
-        !home->parameter || home->offset!=SIZE_MAX || home->first_owner!=SIZE_MAX) {
+        !home->parameter || home->parameter>c->view.parameter_count || c->view.parameters[home->parameter-1]!=input ||
+        home->offset!=SIZE_MAX || home->first_owner!=SIZE_MAX) {
         c_error(c,XR_LIR_C_INVALID_LIR,"collection binding copy lost its genuine borrowed formal"); return;
     }
     while (*event_cursor<c->homes->event_count && c_request_poll(c)) {
@@ -454,37 +439,21 @@ static void c_collection_binding_stage_copy(LirC *c,uint32_t receiver,uint32_t i
             candidate->transfer_mode==XR_LIR_OWNERSHIP_TRANSFER_NONE) event=candidate;
         break;
     }
-    while (event && *workspace_cursor<c->homes->workspace_count && c_request_poll(c)) {
-        const XrLirHomeWorkspace *candidate=&c->homes->workspaces[(*workspace_cursor)++];
-        if (candidate->kind!=XR_LIR_HOME_WORKSPACE_VALUE || !candidate->value || candidate->type!=value_type) continue;
-        if (candidate->block==c->block && candidate->instruction==c->instruction &&
-            candidate->value==receiver && candidate->type==binding->type) stage=candidate;
-        break;
+    if (!event) {
+        c_error(c,XR_LIR_C_INVALID_LIR,"collection binding copy lost its exact producer event"); return;
     }
-    const XrtManagedFrameSpec *frame=&c->homes->frame;
-    if (!stage || !c->homes->owned_frame_needed || !frame->owned_offsets ||
-        stage->temporary_offset!=SIZE_MAX || stage->temporary_first_owner!=SIZE_MAX ||
-        stage->first_owner>=frame->slot_count || stage->offset%_Alignof(XrtManagedHeader *) ||
-        stage->offset>frame->payload_size || sizeof(XrtManagedHeader *)>frame->payload_size-stage->offset ||
-        frame->owned_offsets[stage->first_owner]!=stage->offset || stage->first_owner==binding->first_owner) {
-        c_error(c,XR_LIR_C_INVALID_LIR,"collection binding copy lost its exact common pending workspace"); return;
-    }
-    c_values_ensure(c,source);
+    if (c->homes->owned_frame_needed) c_values_ensure(c,source);
     if (c_value_type(c,receiver)==XR_LIR_STATE_REF) {
+        c_state_check_value(c,receiver,source);
         c_text(c,"    { XrtManagedStatus status = xrt_module_external_owner("); c_value(c,receiver);
-        c_format(c,", 0, &xrl_array_binding%" PRIu32 ");\n",receiver); c_array_require(c,source); c_text(c,"    }\n");
+        c_format(c,", 0, &xrl_array_binding%" PRIu32 ");\n",receiver); c_binding_require(c,source); c_text(c,"    }\n");
     }
-    c_text(c,"    { XrtManagedHeader *owner = "); c_value(c,input); c_text(c,";\n");
-    c_format(c,"      if (!xrt_managed_retain(owner)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, UINT32_C(%" PRIu32 "));\n",source);
-    c_format(c,"      XrtManagedStatus status = xrt_managed_slot_adopt(xrl_frame, %zu, &owner);\n",stage->first_owner);
-    c_text(c,"      if (status != XRT_MANAGED_OK) { xrt_managed_drop(owner);\n"); c_array_require(c,source); c_text(c,"      }\n");
-    c_text(c,"      status = xrt_place_move_replace(");
+    c_text(c,"    { XrtManagedStatus status = xrt_place_copy_borrowed(");
     if (c_value_type(c,receiver)==XR_LIR_STATE_REF)
         c_format(c,"(XrtPlace){.external=&xrl_array_binding%" PRIu32 ",.nulls=XRT_PLACE_NONNULL}",receiver);
     else c_value(c,receiver);
-    c_format(c,", (XrtPlace){.frame=xrl_frame,.slot=%zu,.nulls=XRT_PLACE_NONNULL}, NULL);\n",stage->first_owner);
-    c_format(c,"      XrtManagedStatus cleanup = xrt_managed_slot_drop(xrl_frame, %zu);\n",stage->first_owner);
-    c_text(c,"      if (status == XRT_MANAGED_OK) status = cleanup;\n"); c_array_require(c,source); c_text(c,"    }\n");
+    c_text(c,", "); c_value(c,input); c_text(c,");\n");
+    c_binding_require(c,source); c_text(c,"    }\n");
 }
 /* A landing Map's Cell is the caller's landing: binding the adopted owner,
  * releasing it, reading the Cell for the return and releasing the Cell all
@@ -513,6 +482,24 @@ static void c_json_map_literal_inputs(LirC *c, const XrLirInstructionView *v, Xr
         }
     }
 }
+static void c_collection_state_borrow(LirC *c, const XrLirInstructionView *v,
+    const XrLirHomeBinding *binding, uint32_t source) {
+    /* Forming a reference caches a location. The place guard
+     * checks initialization when a read or mutation takes place. */
+    c_text(c, "    { XrtManagedStatus status = xrt_module_external_owner(");
+    c_value(c, binding->source);
+    c_format(c, ", 0, &xrl_array_binding%" PRIu32 ");\n", v->result);
+    c_binding_require(c, source);
+    c_format(c, "    v%" PRIu32 " = (XrtPlace){.external=&xrl_array_binding%" PRIu32
+        ", .nulls=XRT_PLACE_NONNULL}; }\n", v->result, v->result);
+}
+static void c_collection_retain(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    c_text(c, "    { XrtManagedHeader *owner = "); c_value(c, v->operands[0]);
+    c_text(c, ";\n      XrtManagedStatus status = xrt_managed_retain(owner) ? XRT_MANAGED_OK : XRT_MANAGED_REFCOUNT;\n");
+    c_binding_require(c, source);
+    c_frame_home_store(c, c->homes->values[v->result].first_owner);
+    c_text(c, "owner); }\n");
+}
 static void c_map_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (c->status != XR_LIR_C_OK) return;
     if (c_map_landing_round_trip(c, v)) return;
@@ -538,16 +525,14 @@ static void c_map_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
         if (!typed || !home->type || type_id != home->type ||
             home->parameter || home->owner_count != 1 || home->size != sizeof(XrtManagedHeader *) ||
             !frame->owned_offsets || home->first_owner >= frame->slot_count ||
-            home->temporary_first_owner >= frame->slot_count || home->first_owner == home->temporary_first_owner ||
-            frame->owned_offsets[home->first_owner] != home->offset ||
-            frame->owned_offsets[home->temporary_first_owner] != home->temporary_offset) {
-            c_error(c, XR_LIR_C_INVALID_LIR, "Map literal lost its distinct common receiving temporary"); return;
+            frame->owned_offsets[home->first_owner] != home->offset) {
+            c_error(c, XR_LIR_C_INVALID_LIR, "Map literal lost its common receiving home"); return;
         }
         c_values_ensure(c, source);
         if (json && literal.count) c_json_map_literal_inputs(c,v,literal);
-        c_format(c, "    xrt_native_map_%sliteral_create(xrl_frame, %zu, ",
-            records ? "record_" : json ? "json_" : strings ? "string_" : boolean ? "bool_" :
-            floating ? "f64_" : "", home->temporary_first_owner);
+        c_frame_home_store(c, home->first_owner);
+        c_format(c, "xrt_native_map_%sliteral_create(",
+            records ? "record_" : json ? "json_" : strings ? "string_" : boolean ? "bool_" : floating ? "f64_" : "");
         if (json || records) c_format(c, "&xrl_value_image, UINT32_C(%" PRIu32 "), ", type_id);
         c_format(c, "&xrl_map_literal_%" PRIu64 ", ", v->bits);
         if (!literal.count) c_text(c, "NULL");
@@ -573,8 +558,8 @@ static void c_map_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
             }
             c_text(c, "}");
         }
-        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
-        c_values_publish_leaf(c, v->result, source); return;
+        c_format(c, ", UINT32_C(%" PRIu32 ")));\n", source);
+        return;
     }
     uint32_t role = c_map_role(c, v);
     if (role) { c_map_call(c, v, role, source); return; }
@@ -582,26 +567,27 @@ static void c_map_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
         (v->op==XR_LIR_CELL_NEW && xr_lir_map_local_cell(c->request->module, v->type)) ||
         (v->op==XR_LIR_CELL_WRITE && xr_lir_map_local_cell(c->request->module, c_value_type(c,v->operands[0])));
     if (binding_copy && c->homes->values[v->operands[v->operand_count-1]].parameter) {
-        c_collection_binding_stage_copy(c,v->op==XR_LIR_CELL_NEW ? v->result : v->operands[0],
+        c_collection_binding_copy(c,v->op==XR_LIR_CELL_NEW ? v->result : v->operands[0],
             v->operands[v->operand_count-1],source); return;
     }
     if (v->op == XR_LIR_MAP_REF_WRITE && c->homes->bindings[v->operands[0]].kind == XR_LIR_HOME_BINDING_CELL_PAYLOAD_BORROW) {
         const XrLirHomeBinding *binding = &c->homes->bindings[v->operands[0]];
         c_text(c,"    xrt_native_cell_map_write("); c_value(c,binding->source); c_text(c,", ");
-        c_value(c,v->operands[1]); c_format(c,", UINT32_C(%" PRIu32 "));\n",source); return;
+        c_value(c,v->operands[1]); c_format(c,", UINT32_C(%" PRIu32 "));\n",source);
+        return;
     }
     bool forwarded_drop=(v->op==XR_LIR_MAP_DROP || v->op==XR_LIR_MAP_CELL_DROP) && c_binding_forward_drop(c,v);
-    if (!forwarded_drop && v->op!=XR_LIR_MAP_BORROW) c_values_ensure(c, source);
+    if (!forwarded_drop && v->op != XR_LIR_MAP_DROP && v->op != XR_LIR_MAP_BORROW) c_values_ensure(c, source);
     if (v->op == XR_LIR_MAP_BORROW) {
         const XrLirHomeBinding *binding = &c->homes->bindings[v->result];
         if (binding->kind == XR_LIR_HOME_BINDING_STATE_BORROW) {
-            c_state_place_borrow(c, v->result, binding->source, source);
+            c_collection_state_borrow(c, v, binding, source);
         } else { c_format(c, "    v%" PRIu32 " = ", v->result); c_value(c, binding->source); c_text(c, ";\n"); }
     } else if (v->op == XR_LIR_MAP_RETAIN) {
-        c_text(c, "    { XrtManagedHeader *owner = "); c_value(c, v->operands[0]); c_array_copy_end(c, v->result, source);
+        c_collection_retain(c, v, source);
     } else if (v->op == XR_LIR_MAP_DROP || v->op == XR_LIR_MAP_CELL_DROP) {
         size_t slot = v->op == XR_LIR_MAP_DROP ? c->homes->values[v->operands[0]].first_owner : c->homes->bindings[v->operands[0]].first_owner;
-        c_format(c, "    { XrtManagedStatus status = xrt_managed_slot_drop(xrl_frame, %zu);\n", slot); c_array_require(c, source); c_text(c, "    }\n");
+        c_frame_owner_clear(c, "    ", slot);
     } else {
         bool read = v->op == XR_LIR_CELL_READ || v->op == XR_LIR_MAP_REF_READ;
         const XrLirValueHome *home = &c->homes->values[read ? v->result : v->operands[v->operand_count - 1]];
@@ -613,7 +599,7 @@ static void c_map_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
         c_text(c, ", ");
         if (read) c_value(c, v->operands[0]);
         else c_format(c, "(XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NONNULL}", home->first_owner);
-        c_text(c, ", NULL);\n"); c_array_require(c, source); c_text(c, "    }\n");
+        c_text(c, ", NULL);\n"); c_binding_require(c, source); c_text(c, "    }\n");
         if (forwarded_copy) c_text(c,"    }\n");
     }
     if (forwarded_drop) c_text(c,"    }\n");

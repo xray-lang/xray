@@ -1,0 +1,1716 @@
+{
+  "aggregate_owner": {
+    "exit": 0,
+    "stdout": "a-2 2 b-2 6 a-3 3 b-3\na-3 3 b-3 4 a-4 4 b-4\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_fatal_arithmetic(": 1,
+      "XrtManagedHeader *xrl_move_": 0,
+      "static XrtManagedStatus xrl_edge_": 0
+    }
+  },
+  "aggregate_owner_fatal": {
+    "exit": 1,
+    "stdout": "a-2 2 b-2 6 a-3 3 b-3\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "c_count": {
+      "xrt_fatal_arithmetic(": 1,
+      "XrtManagedHeader *xrl_move_": 0,
+      "static XrtManagedStatus xrl_edge_": 0
+    }
+  },
+  "map_owner": {
+    "exit": 0,
+    "stdout": "6 false true\ntrue\n4 true false\ntrue\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_fatal_arithmetic(": 1,
+      "XrtManagedHeader *xrl_move_": 0,
+      "static XrtManagedStatus xrl_edge_": 0,
+      "memset(home, 0, 16);\n    xrt_managed_drop(owner);": 1
+    }
+  },
+  "map_owner_some": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "c_count": {
+      "xrt_fatal_arithmetic(": 1,
+      "XrtManagedHeader *xrl_move_": 0,
+      "static XrtManagedStatus xrl_edge_": 0,
+      "memset(home, 0, 16);\n    xrt_managed_drop(owner);": 1
+    }
+  },
+  "map_owner_empty": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "c_count": {
+      "xrt_fatal_arithmetic(": 1,
+      "XrtManagedHeader *xrl_move_": 0,
+      "static XrtManagedStatus xrl_edge_": 0,
+      "memset(home, 0, 16);\n    xrt_managed_drop(owner);": 1
+    }
+  },
+  "scalar_owner": {
+    "exit": 0,
+    "stdout": "12\n13\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_fatal_arithmetic(": 2,
+      "XrtManagedHeader *xrl_owner0 = NULL;": 2,
+      "xrt_managed_home_store(": 6,
+      "xrt_managed_home_clear(": 6,
+      "if (xrl_owner0) xrt_managed_home_clear(&xrl_owner0);": 0,
+      "if (xrl_owner1) xrt_managed_home_clear(&xrl_owner1);": 0,
+      "if (xrl_owner2) xrt_managed_home_clear(&xrl_owner2);": 0,
+      "xrt_managed_home_clear(&xrl_owner0);": 2,
+      "xrt_managed_home_clear(&xrl_owner1);": 2,
+      "xrt_managed_home_clear(&xrl_owner2);": 2
+    }
+  },
+  "scalar_owner_divide": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "c_count": {
+      "xrt_fatal_arithmetic(": 2,
+      "XrtManagedHeader *xrl_owner0 = NULL;": 2,
+      "xrt_managed_home_store(": 6,
+      "xrt_managed_home_clear(": 6,
+      "if (xrl_owner0) xrt_managed_home_clear(&xrl_owner0);": 0,
+      "if (xrl_owner1) xrt_managed_home_clear(&xrl_owner1);": 0,
+      "if (xrl_owner2) xrt_managed_home_clear(&xrl_owner2);": 0,
+      "xrt_managed_home_clear(&xrl_owner0);": 2,
+      "xrt_managed_home_clear(&xrl_owner1);": 2,
+      "xrt_managed_home_clear(&xrl_owner2);": 2
+    }
+  },
+  "scalar_owner_remainder": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0421: modulo by zero\n",
+    "c_count": {
+      "xrt_fatal_arithmetic(": 1,
+      "XrtManagedHeader *xrl_owner0 = NULL;": 1,
+      "xrt_managed_home_store(": 3,
+      "xrt_managed_home_clear(": 3,
+      "if (xrl_owner0) xrt_managed_home_clear(&xrl_owner0);": 0,
+      "if (xrl_owner1) xrt_managed_home_clear(&xrl_owner1);": 0,
+      "if (xrl_owner2) xrt_managed_home_clear(&xrl_owner2);": 0,
+      "xrt_managed_home_clear(&xrl_owner0);": 1,
+      "xrt_managed_home_clear(&xrl_owner1);": 1,
+      "xrt_managed_home_clear(&xrl_owner2);": 1
+    }
+  },
+  "rune_conversion": {
+    "exit": 0,
+    "stdout": "A\nC\nB\n",
+    "stderr": ""
+  },
+  "rune_conversion_surrogate": {
+    "exit": 1,
+    "stdout": "A\n",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
+  },
+  "rune_conversion_negative": {
+    "exit": 1,
+    "stdout": "A\n",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
+  },
+  "rune_conversion_overflow": {
+    "exit": 1,
+    "stdout": "A\n",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
+  },
+  "owned_callback": {
+    "exit": 0,
+    "stdout": "left 1\nvalue-42\nleft 2\nvalue-21\n",
+    "stderr": ""
+  },
+  "owned_callback_fatal": {
+    "exit": 1,
+    "stdout": "left 1\nvalue-42\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "captured_bindings": {
+    "exit": 0,
+    "stdout": "5\nlast inner! 20\ninner! 20\n21\nouter entered! 4\ninner! 5\n",
+    "stderr": ""
+  },
+  "captured_bindings_mutable": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "captured_bindings_assert": {
+    "exit": 1,
+    "stdout": "5\nlast inner! 20\ninner! 20\n",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Failure.Bad\n"
+  },
+  "captured_bindings_divide": {
+    "exit": 1,
+    "stdout": "5\nlast inner! 20\ninner! 20\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "captured_bindings_exit": {
+    "exit": 1,
+    "stdout": "5\nlast inner! 20\ninner! 20\n21\nouter entered! 4\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "captured_owners": {
+    "exit": 0,
+    "stdout": "some\n10\n3 two!\ntwo! 2\n10\n3 outer\nouter 2\n",
+    "stderr": ""
+  },
+  "captured_owners_child": {
+    "exit": 1,
+    "stdout": "zero\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "captured_owners_nested": {
+    "exit": 1,
+    "stdout": "some\n10\n3 two!\ntwo! 2\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "captured_scalar": {
+    "exit": 0,
+    "stdout": "10\nlast 42 42\n42\n7\n",
+    "stderr": ""
+  },
+  "captured_scalar_update": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "captured_scalar_read": {
+    "exit": 1,
+    "stdout": "10\nlast 42 42\n42\n",
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
+  },
+  "captured_scalar_write": {
+    "exit": 1,
+    "stdout": "10\nlast 42 42\n42\n",
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
+  },
+  "captured_double": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "slice_unwind": {
+    "exit": 0,
+    "stdout": "read cleanup\n24\n22\n",
+    "stderr": ""
+  },
+  "slice_unwind_read": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 4 (length 2)\n"
+  },
+  "slice_unwind_outer": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 4 (length 2)\n"
+  },
+  "slice_mut_bytes": {
+    "exit": 0,
+    "stdout": "15 2\n97 3\n",
+    "stderr": ""
+  },
+  "slice_mut_bytes_write": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 4 (length 2)\n"
+  },
+  "slice_mut_bytes_read": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 4 (length 3)\n"
+  },
+  "invoke_binding": {
+    "exit": 0,
+    "stdout": "business entered\ncleanup\n22 entered\n42\ncleanup\n22 entered\n42\ncleanup\n22 entered\n",
+    "stderr": ""
+  },
+  "invoke_binding_assert": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Failure.Bad\n"
+  },
+  "invoke_binding_checked": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "invoke_binding_ordinary": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "outside_no_defer": {
+    "exit": 1,
+    "stdout": "before\nafter\ncalculate cleanup\n42\nbefore\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "captured_await": {
+    "exit": 0,
+    "stdout": "21\nready! 40\n",
+    "stderr": ""
+  },
+  "captured_await_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "park_replace": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "5\nbusiness\n5\nbusiness\n",
+    "stderr": ""
+  },
+  "park_replace_replaced": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] Failure.Bad\n"
+  },
+  "park_replace_worker": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] Failure.Bad\n"
+  },
+  "park_alternate": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "11\n22\n",
+    "stderr": ""
+  },
+  "park_alternate_fatal": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "park_cancel": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "1\n4\n",
+    "stderr": "[Uncaught Cancellation] at {source}:5:5-5:5\n"
+  },
+  "wait_restore": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "once!\n2\nsleep!\n2\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_once_gate_finish(&frame->once_wait, dependency,": 1,
+      "xrt_native_sleep_drop(&frame->sleep);\n        goto xrl_driven_failure": 4
+    }
+  },
+  "park_sleep": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "cleanup\nchild\n42\nrestored\n2\n",
+    "stderr": "[Uncaught Cancellation] at {source}:25:5-25:5\n"
+  },
+  "park_result": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "5\n0\n0\n5\n0\n0\n",
+    "stderr": ""
+  },
+  "park_result_direct": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "park_result_worker": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "park_unwind": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "5\n4\n5\nouter\n5\n4\n5\nouter\n",
+    "stderr": ""
+  },
+  "park_unwind_direct": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "park_unwind_worker": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "park_double": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "task_array_bounds_negative": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: -1 (length 1)\n"
+  },
+  "task_array_bounds": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "42\n42\n",
+    "stderr": ""
+  },
+  "task_array_bounds_end": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 1 (length 1)\n"
+  },
+  "reobserve_landing": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "42 42 2\n42 42 3\n42 42 5\n",
+    "stderr": ""
+  },
+  "reobserve_landing_fatal": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "42 42 10\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "overlap_landing": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "5280\n26\n",
+    "stderr": ""
+  },
+  "overlap_landing_early": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "overlap_landing_late": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "overlap_landing_branch": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "5280\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "scope_partial": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "consumed 11\ndrained\n42\n",
+    "stderr": ""
+  },
+  "scope_partial_fatal": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
+  },
+  "scalar_suspension": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "input-2\n43\ninput-2\n8\n",
+    "stderr": ""
+  },
+  "scalar_suspension_step": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "input--1\n-83\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "scalar_suspension_sync": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "scalar_suspension_resumed": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "callback_rebinding": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "42 74\n74\n",
+    "stderr": ""
+  },
+  "callback_rebinding_fatal": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "receiver_unwind": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "closing\n2\nfalse\nfalse\nclosing\n21\nfalse\n",
+    "stderr": ""
+  },
+  "receiver_unwind_fatal": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "closing\n2\nfalse\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "checked_cleanup_owners": {
+    "exit": 0,
+    "stdout": "2\n3 3 4 5\ninner\nouter\n2\nprior\ntrue true\n",
+    "stderr": ""
+  },
+  "checked_cleanup_owners_body": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Failure.Bad\n"
+  },
+  "checked_cleanup_owners_exit": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Failure.Bad\n"
+  },
+  "yield_collection_cleanup_divide": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "3 item-0 true\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "yield_collection_cleanup_missing": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "4 item-1 true\n42\n",
+    "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
+  },
+  "yield_collection_cleanup": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "5 item-2 true\n21\n7 5 item-2 1 3\ncleanup 2\ntrue true\n",
+    "stderr": ""
+  },
+  "yield_owners": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "cleanup step-2! 3\n21\n",
+    "c_count": {
+      "xrt_managed_frame_resume(": 2,
+      "resume_status = xrt_managed_frame_resume(": 0
+    },
+    "stderr": ""
+  },
+  "yield_owners_fatal": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "",
+    "c_count": {
+      "xrt_managed_frame_resume(": 2,
+      "resume_status = xrt_managed_frame_resume(": 0
+    },
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "aggregate_recovery": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "21 14 21\n21\ncleanup job-2\n",
+    "stderr": ""
+  },
+  "aggregate_recovery_fatal": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "yield_cancel": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "stdout": "yield\n1\ncleanup task-42\n2\n",
+    "stderr": ""
+  },
+  "parallel_roll": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "2 31 42 42\n45\n",
+    "stderr": ""
+  },
+  "parallel_roll_map": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "parallel_roll_reduce": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "2 31 42 42\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "parallel_plan": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "2 17 19 19\n1024\n",
+    "stderr": ""
+  },
+  "parallel_plan_into": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "parallel_plan_map": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "2 17 19 19\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "parallel_plan_visit": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "2 17 19 19\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "parallel_plan_merge": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "2 17 19 19\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "task_timeout": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "held 2 21\nheld 2\nrelease held 2\n",
+    "stderr": ""
+  },
+  "task_timeout_fatal": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "task_timeout_typed": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "21\nsecond\n",
+    "stderr": ""
+  },
+  "task_timeout_typed_fatal": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "task_timeout_unit": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "21\n",
+    "stderr": ""
+  },
+  "task_timeout_unit_fatal": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "thread_join": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "21 21 true\n20 22 44\n42\n",
+    "stderr": ""
+  },
+  "thread_join_fatal": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "thread_context": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "inner21\nouter\nroot\n",
+    "stderr": ""
+  },
+  "thread_context_fatal": {
+    "exit": 1,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "class_refs": {
+    "exit": 0,
+    "stdout": "3 7\n42 3\n",
+    "stderr": ""
+  },
+  "class_refs_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 2 (length 2)\n"
+  },
+  "class_edits": {
+    "exit": 0,
+    "stdout": "0 before 1 1\n1 finished 42 1\n",
+    "stderr": ""
+  },
+  "class_edits_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 2 (length 2)\n"
+  },
+  "class_adopt": {
+    "exit": 0,
+    "stdout": "41\n82\n",
+    "stderr": ""
+  },
+  "class_adopt_fatal": {
+    "exit": 1,
+    "stdout": "41\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "host_optional": {
+    "exit": 0,
+    "stdout": "absent\n",
+    "stderr": ""
+  },
+  "slice_task_frame": {
+    "exit": 0,
+    "stdout": "21\n22\n",
+    "stderr": ""
+  },
+  "slice_task_frame_bounds": {
+    "exit": 1,
+    "stdout": "42\n",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 4 (length 2)\n"
+  },
+  "slice_task_frame_job": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "inside_runs_defer": {
+    "exit": 1,
+    "stdout": "before\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "inside_runs_defer_normal": {
+    "exit": 0,
+    "stdout": "before\nafter\ncalculate cleanup\nrelay cleanup\n85\nbody cleanup\nbefore\nafter\ncalculate cleanup\nrelay cleanup\n43\n",
+    "stderr": ""
+  },
+  "same_function_both": {
+    "exit": 1,
+    "stdout": "risky cleanup 5\n2\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "same_function_both_early": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "handler_outside": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "handler_outside_bounds": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 5 (length 3)\n"
+  },
+  "nested_handlers": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "nested_handlers_bounds": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 0 (length 0)\n"
+  },
+  "closure_value_inside": {
+    "exit": 1,
+    "stdout": "8\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "closure_value_inside_again": {
+    "exit": 1,
+    "stdout": "4\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "closure_value_inside_normal": {
+    "exit": 0,
+    "stdout": "8\n5\n4\n5\ndone\n",
+    "stderr": ""
+  },
+  "function_value_inside": {
+    "exit": 1,
+    "stdout": "divide cleanup\napply cleanup\n1\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "function_value_inside_early": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "step_call_failure": {
+    "exit": 1,
+    "stdout": "42\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "step_call_failure_early": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "task_owner_try_assert": {
+    "exit": 0,
+    "stdout": "1\ninner 4\nsecond\nfirst\nouter 10\n",
+    "stderr": ""
+  },
+  "task_owner_try_assert_early": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Failure.Bad\n"
+  },
+  "task_owner_try_assert_double": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Failure.Bad\n"
+  },
+  "task_owner_try_assert_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Failure.Bad\n"
+  },
+  "yield_map_binding": {
+    "exit": 0,
+    "stdout": "6\n21\n7 5\ncleanup 2\n",
+    "stderr": ""
+  },
+  "yield_map_binding_fatal": {
+    "exit": 1,
+    "stdout": "4\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "yield_map_strings": {
+    "exit": 0,
+    "stdout": "item-2\n21\nitem-2\ncleanup 2\n",
+    "stderr": ""
+  },
+  "yield_map_strings_fatal": {
+    "exit": 1,
+    "stdout": "item-0\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "yield_set_binding": {
+    "exit": 0,
+    "stdout": "true\n21\ntrue\ncleanup 2\n",
+    "stderr": ""
+  },
+  "yield_set_binding_fatal": {
+    "exit": 1,
+    "stdout": "true\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "task_outside_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "task_inside": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "task_inside_result": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "scope_inside": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "defer_panic_error_outside": {
+    "exit": 1,
+    "stdout": "work\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] Failure.Bad\n"
+  },
+  "defer_panic_error_nested": {
+    "exit": 1,
+    "stdout": "quiet cleanup\ncaught quiet\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] LookupError.Failed(7, false)\n"
+  },
+  "defer_panic_after_error": {
+    "exit": 1,
+    "stdout": "cleanup ok\ncaught\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "task_defer_panic_error": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] Failure.Bad\n"
+  },
+  "cancel_cleanup_panic_outside": {
+    "exit": 70,
+    "stdout": "child-cleanup\n",
+    "stderr": "[Fatal Cleanup] E0445: cleanup-cancel\n    at {raw_source}:5:9\n[Prior Cancellation]\n"
+  },
+  "defer_panic_error_inside": {
+    "exit": 1,
+    "stdout": "work\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] Failure.Bad\n"
+  },
+  "defer_replaced_error": {
+    "exit": 1,
+    "stdout": "true\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "defer_replaced_error_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] Failure.Bad(\"old é\u0000界\", 23)\n"
+  },
+  "task_replaced_error": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] Failure.Bad\n"
+  },
+  "rethrow_saved_error": {
+    "exit": 0,
+    "stdout": "42 42\n",
+    "stderr": ""
+  },
+  "rethrow_saved_error_null": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0413: null value unwrapped at {source}:18:11-18:11\n"
+  },
+  "rethrow_saved_error_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] Failure.Bad(\"old é\u0000界\", 23)\n"
+  },
+  "rethrow_task_error_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] Failure.Bad(\"old é\u0000界\", 23)\n"
+  },
+  "rethrow_task_error": {
+    "exit": 0,
+    "stdout": "42\n",
+    "stderr": ""
+  },
+  "rethrow_class_error_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] Failure.Bad(Mark(value: 42))\n"
+  },
+  "rethrow_class_error": {
+    "exit": 0,
+    "stdout": "42\n42\ntrue true\n",
+    "stderr": ""
+  },
+  "rethrow_union_error_failure": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] Failure.Bad(\"old é\u0000界\", 23)\n"
+  },
+  "rethrow_union_error_other": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] Other.Empty\n"
+  },
+  "rethrow_union_error": {
+    "exit": 0,
+    "stdout": "42 17\n",
+    "stderr": ""
+  },
+  "rethrow_unsafe_empty": {
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] UnsafeFailure.Empty\n"
+  },
+  "rethrow_unsafe_local": {
+    "set_env": {
+      "XRAY_WORKERS": "4"
+    },
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] UnsafeFailure.Unsafe(Local(value: 42))\n"
+  },
+  "assert_panics": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 0 (length 0)\n"
+  },
+  "callback_inside": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    }
+  },
+  "callback_inside_early": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    }
+  },
+  "defer_panic_return_inside": {
+    "exit": 0,
+    "stdout": "work\n1\nouter defer\n5\ndone\n",
+    "stderr": ""
+  },
+  "defer_panic_return_inside_fatal": {
+    "exit": 1,
+    "stdout": "work\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "defer_panic_owner_inside": {
+    "exit": 0,
+    "stdout": "defer 7\nb!\ndone\n",
+    "stderr": ""
+  },
+  "defer_panic_owner_inside_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] Failure.Bad\n"
+  },
+  "defer_panic_double_fault": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "await_discard": {
+    "exit": 1,
+    "stdout": "live 1\ncleanup\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "invoke_cleanup": {
+    "exit": 1,
+    "stdout": "42\nvalue 42\nreturned\ncleanup\n-42\nbusiness\nreturned\ncleanup\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n[Replaced Error] Failure.Bad\n"
+  },
+  "assert_cleanup": {
+    "exit": 1,
+    "stdout": "42\nreturned\ninner\nouter\n",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Failure.Bad\n"
+  },
+  "fast_outside_handler": {
+    "exit": 1,
+    "stdout": "2\n55\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "fast_outside_handler_early": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "array_state": {
+    "exit": 0,
+    "stdout": "1 true\n8\n",
+    "stderr": ""
+  },
+  "array_state_early": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
+  },
+  "array_state_bounds": {
+    "exit": 1,
+    "stdout": "1 true\n8\n",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 2 (length 1)\n"
+  },
+  "warm_main": {
+    "exit": 1,
+    "stdout": "0\n",
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
+  },
+  "state_string": {
+    "exit": 0,
+    "stdout": "ready\nupdated\n",
+    "stderr": ""
+  },
+  "state_string_read": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
+  },
+  "state_string_write": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
+  },
+  "array_temporary_cell": {
+    "exit": 0,
+    "stdout": "false true\n",
+    "stderr": ""
+  },
+  "array_temporary_cell_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 2 (length 1)\n"
+  },
+  "set_state": {
+    "exit": 0,
+    "stdout": "2\ntrue false\ntrue 1\nSet([2])\n0\n",
+    "stderr": ""
+  },
+  "set_state_add": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
+  },
+  "set_state_len": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
+  },
+  "range_fill_state": {
+    "exit": 0,
+    "stdout": "defer\n[1, 7, 7] [1, 2, 3]\n",
+    "stderr": ""
+  },
+  "range_fill_state_early": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
+  },
+  "range_fill_state_negative": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: -1 (length 3)\n"
+  },
+  "range_fill_state_reversed": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 2 (length 1)\n"
+  },
+  "range_fill_state_end": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 4 (length 3)\n"
+  },
+  "held_names": {
+    "exit": 0,
+    "stdout": "new row11 old 1\n",
+    "stderr": ""
+  },
+  "held_names_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 13 (length 13)\n"
+  },
+  "held_return": {
+    "exit": 0,
+    "stdout": "ok [42, 99, 7] [3, 5]\n2 1\n",
+    "stderr": ""
+  },
+  "held_return_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 4 (length 3)\n"
+  },
+  "held_text": {
+    "exit": 1,
+    "stdout": "32 hi\n64\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "held_failure": {
+    "exit": 0,
+    "stdout": "103\n",
+    "stderr": ""
+  },
+  "held_failure_set": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: -1 (length 21)\n"
+  },
+  "held_failure_get": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 21 (length 21)\n"
+  },
+  "held_failure_snapshot": {
+    "exit": 1,
+    "stdout": "103\n",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 3 (length 1)\n"
+  },
+  "range_fill_alias": {
+    "exit": 0,
+    "stdout": "new old new old item\n",
+    "stderr": ""
+  },
+  "range_fill_alias_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: -1 (length 2)\n"
+  },
+  "map_transfer": {
+    "exit": 0,
+    "stdout": "42 null 42\n126\n",
+    "stderr": ""
+  },
+  "map_transfer_missing": {
+    "exit": 1,
+    "stdout": "42 null 42\n126\n",
+    "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
+  },
+  "map_ref": {
+    "exit": 0,
+    "stdout": "1 2 3\n",
+    "stderr": ""
+  },
+  "map_ref_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
+  },
+  "map_defer": {
+    "exit": 0,
+    "stdout": "2\ncleanup\n",
+    "stderr": ""
+  },
+  "map_defer_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
+  },
+  "map_outside": {
+    "exit": 1,
+    "stdout": "ready\n",
+    "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
+  },
+  "map_outside_early": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
+  },
+  "map_local": {
+    "exit": 0,
+    "stdout": "2\n2 1 1\n",
+    "stderr": ""
+  },
+  "map_local_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
+  },
+  "map_local_duplicate": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0434: duplicate key \"abc\" in Map literal (entries at {raw_source}:3:21 and {raw_source}:3:31)\n"
+  },
+  "map_scalar": {
+    "exit": 0,
+    "stdout": "owned\n2.5\ntrue\n",
+    "stderr": ""
+  },
+  "map_scalar_text": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
+  },
+  "map_scalar_float": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
+  },
+  "map_scalar_bool": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
+  },
+  "map_state": {
+    "exit": 0,
+    "stdout": "2\n",
+    "stderr": ""
+  },
+  "map_state_set": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
+  },
+  "map_state_get": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
+  },
+  "map_state_absent": {
+    "exit": 1,
+    "stdout": "2\n",
+    "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
+  },
+  "map_json": {
+    "exit": 0,
+    "stdout": "true\n",
+    "stderr": ""
+  },
+  "map_json_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
+  },
+  "map_record": {
+    "exit": 0,
+    "stdout": "持有\n",
+    "stderr": ""
+  },
+  "map_record_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
+  },
+  "string_append": {
+    "exit": 0,
+    "stdout": "ready! ready!?\nready!\nlocal local++\n",
+    "stderr": ""
+  },
+  "string_append_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
+  },
+  "string_append_outside": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
+  },
+  "string_append_outside_early": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
+  },
+  "string_cell": {
+    "exit": 0,
+    "stdout": "3\nentry!ok\n3\n3\nlate!ok\nstart+\n",
+    "stderr": ""
+  },
+  "string_cell_entry": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "string_cell_late": {
+    "exit": 1,
+    "stdout": "3\nentry!ok\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "string_cell_promoted": {
+    "exit": 1,
+    "stdout": "3\nentry!ok\n3\n3\nlate!ok\n",
+    "stderr": "[Uncaught Panic] E0445: \n    at {raw_source}:28:9\n"
+  },
+  "string_state_ref": {
+    "exit": 0,
+    "stdout": "ready!\nupdated\n",
+    "stderr": ""
+  },
+  "string_state_ref_append": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
+  },
+  "string_state_ref_read": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0505: module value read before its initializer ran\n"
+  },
+  "array_size": {
+    "exit": 0,
+    "stdout": "0\n3\n1\n7\n",
+    "stderr": ""
+  },
+  "array_size_capacity": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
+  },
+  "array_size_repeat": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
+  },
+  "array_size_reserve": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
+  },
+  "array_repeat_negative": {
+    "exit": 0,
+    "stdout": "integers\n0\nseed\nstrings\n0\nintegers\n3\nseed\nstrings\n3\n",
+    "stderr": ""
+  },
+  "array_repeat_negative_integer": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
+  },
+  "array_repeat_negative_string": {
+    "exit": 1,
+    "stdout": "seed\n",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
+  },
+  "numeric_bounds": {
+    "exit": 0,
+    "stdout": "98\n3\n",
+    "stderr": ""
+  },
+  "numeric_bounds_get": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: -1 (length 3)\n"
+  },
+  "numeric_bounds_convert": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
+  },
+  "array_inline": {
+    "exit": 0,
+    "stdout": "original\nwritten original\n",
+    "stderr": ""
+  },
+  "array_inline_get": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 1 (length 1)\n"
+  },
+  "array_inline_set": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 1 (length 1)\n"
+  },
+  "fast_twin": {
+    "exit": 1,
+    "stdout": "110\n8\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "fast_twin_early": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "pipe_process": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0445: retired endpoints\n    at {raw_source}:12:5\n"
+  },
+  "process_exit": {
+    "exit": 17,
+    "stdout": "",
+    "stderr": ""
+  },
+  "os_queries": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0445: queries complete\n    at {raw_source}:15:5\n"
+  },
+  "os_queries_early": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0445: aggregate failed\n    at {raw_source}:24:5\n"
+  },
+  "json_rows": {
+    "exit": 0,
+    "stdout": "[{\"name\":\"abc\",\"index\":7}]\nabc 42\nretired\n[{\"name\":\"abc\",\"index\":7}]\nabc 21\nretired\n7\n",
+    "stderr": ""
+  },
+  "json_rows_fatal": {
+    "exit": 1,
+    "stdout": "[{\"name\":\"abc\",\"index\":7}]\nabc 42\nretired\n[{\"name\":\"abc\",\"index\":7}]\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "owner_prefix": {
+    "exit": 0,
+    "stdout": "2780\n0\n",
+    "stderr": "",
+    "c_count": {
+      "XrtManagedHeader *xrl_owner[24] = {0};": 1,
+      "    xrt_managed_home_clear(&xrl_owner[": 24,
+      "goto xrl_prefix": 0,
+      "for (size_t i = 0; i < 24; ++i) if (xrl_owner[i]) xrt_managed_home_clear(&xrl_owner[i]);": 0,
+      "xrt_managed_home_clear(": 24,
+      "xrt_managed_home_store(": 24,
+      "xrt_fatal_arithmetic(": 8
+    }
+  },
+  "owner_prefix_1": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "c_count": {
+      "XrtManagedHeader *xrl_owner[24] = {0};": 1,
+      "    xrt_managed_home_clear(&xrl_owner[": 24,
+      "goto xrl_prefix": 0,
+      "for (size_t i = 0; i < 24; ++i) if (xrl_owner[i]) xrt_managed_home_clear(&xrl_owner[i]);": 0,
+      "xrt_managed_home_clear(": 24,
+      "xrt_managed_home_store(": 24,
+      "xrt_fatal_arithmetic(": 8
+    }
+  },
+  "owner_prefix_2": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "c_count": {
+      "XrtManagedHeader *xrl_owner[24] = {0};": 1,
+      "    xrt_managed_home_clear(&xrl_owner[": 24,
+      "goto xrl_prefix": 0,
+      "for (size_t i = 0; i < 24; ++i) if (xrl_owner[i]) xrt_managed_home_clear(&xrl_owner[i]);": 0,
+      "xrt_managed_home_clear(": 24,
+      "xrt_managed_home_store(": 24,
+      "xrt_fatal_arithmetic(": 8
+    }
+  },
+  "owner_prefix_3": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "c_count": {
+      "XrtManagedHeader *xrl_owner[24] = {0};": 1,
+      "    xrt_managed_home_clear(&xrl_owner[": 24,
+      "goto xrl_prefix": 0,
+      "for (size_t i = 0; i < 24; ++i) if (xrl_owner[i]) xrt_managed_home_clear(&xrl_owner[i]);": 0,
+      "xrt_managed_home_clear(": 24,
+      "xrt_managed_home_store(": 24,
+      "xrt_fatal_arithmetic(": 8
+    }
+  },
+  "owner_prefix_4": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "c_count": {
+      "XrtManagedHeader *xrl_owner[24] = {0};": 1,
+      "    xrt_managed_home_clear(&xrl_owner[": 24,
+      "goto xrl_prefix": 0,
+      "for (size_t i = 0; i < 24; ++i) if (xrl_owner[i]) xrt_managed_home_clear(&xrl_owner[i]);": 0,
+      "xrt_managed_home_clear(": 24,
+      "xrt_managed_home_store(": 24,
+      "xrt_fatal_arithmetic(": 8
+    }
+  },
+  "owner_prefix_5": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "c_count": {
+      "XrtManagedHeader *xrl_owner[24] = {0};": 1,
+      "    xrt_managed_home_clear(&xrl_owner[": 24,
+      "goto xrl_prefix": 0,
+      "for (size_t i = 0; i < 24; ++i) if (xrl_owner[i]) xrt_managed_home_clear(&xrl_owner[i]);": 0,
+      "xrt_managed_home_clear(": 24,
+      "xrt_managed_home_store(": 24,
+      "xrt_fatal_arithmetic(": 8
+    }
+  },
+  "owner_prefix_6": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "c_count": {
+      "XrtManagedHeader *xrl_owner[24] = {0};": 1,
+      "    xrt_managed_home_clear(&xrl_owner[": 24,
+      "goto xrl_prefix": 0,
+      "for (size_t i = 0; i < 24; ++i) if (xrl_owner[i]) xrt_managed_home_clear(&xrl_owner[i]);": 0,
+      "xrt_managed_home_clear(": 24,
+      "xrt_managed_home_store(": 24,
+      "xrt_fatal_arithmetic(": 8
+    }
+  },
+  "owner_prefix_7": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "c_count": {
+      "XrtManagedHeader *xrl_owner[24] = {0};": 1,
+      "    xrt_managed_home_clear(&xrl_owner[": 24,
+      "goto xrl_prefix": 0,
+      "for (size_t i = 0; i < 24; ++i) if (xrl_owner[i]) xrt_managed_home_clear(&xrl_owner[i]);": 0,
+      "xrt_managed_home_clear(": 24,
+      "xrt_managed_home_store(": 24,
+      "xrt_fatal_arithmetic(": 8
+    }
+  },
+  "owner_prefix_8": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "c_count": {
+      "XrtManagedHeader *xrl_owner[24] = {0};": 1,
+      "    xrt_managed_home_clear(&xrl_owner[": 24,
+      "goto xrl_prefix": 0,
+      "for (size_t i = 0; i < 24; ++i) if (xrl_owner[i]) xrt_managed_home_clear(&xrl_owner[i]);": 0,
+      "xrt_managed_home_clear(": 24,
+      "xrt_managed_home_store(": 24,
+      "xrt_fatal_arithmetic(": 8
+    }
+  },
+  "buffer_cleanup": {
+    "exit": 0,
+    "stdout": "17 23 4\n42\nretired 1\n17 23 4\n21\nretired 2\n",
+    "stderr": ""
+  },
+  "buffer_cleanup_fatal": {
+    "exit": 1,
+    "stdout": "17 23 4\n42\nretired 1\n17 23 4\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "array_local_return_fatal": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 0 (length 0)\n"
+  },
+  "map_local_read_missing": {
+    "exit": 1,
+    "stdout": "0\n",
+    "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
+  },
+  "map_local_read_other": {
+    "exit": 1,
+    "stdout": "0\nthird\n",
+    "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
+  }
+}

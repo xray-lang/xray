@@ -94,7 +94,7 @@ def main():
             inputs.append('net.exercise("::1", 0)')
             expected += expected
         inputs.extend(["net.capturesExercise()", "net.cancelExercise()"])
-        expected += b"37\n1\ntrue\n3\n1\n0\n"
+        expected += b"37\n1\ntrue\n2\n1\n0\n"
         source.write_text("\n".join(inputs) + "\n", encoding="utf-8", newline="\n")
         # The single worker enters accept before the parent can act on the
         # published port. The native provider still runs on its own thread.

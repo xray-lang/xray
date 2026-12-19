@@ -10,7 +10,7 @@ fn test_enable_source() {
     log.info("with source location")
     log.enableSource(false)
     log.info("without source location")
-    assert(true)
+    expect(true)
 }
 
 @test
@@ -21,7 +21,7 @@ fn test_source_with_json_format() {
     log.info("json with source", {"key": "value"})
     log.setFormat(LogFormat.Text)
     log.enableSource(false)
-    assert(true)
+    expect(true)
 }
 
 print("All log source tests passed")

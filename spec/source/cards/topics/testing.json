@@ -4,10 +4,10 @@
   "spec_anchor": "#12-测试系统-testing",
   "aliases": [
     "test",
-    "assert",
-    "assertEqual",
-    "assertThrows",
-    "assertPanics",
+    "expect",
+    "expectEqual",
+    "expectThrows",
+    "TestFailure",
     "unit_test"
   ],
   "sections": [
@@ -33,5 +33,6 @@
       "heading": "Run tests",
       "markdown": "Run with `xray test <file_or_dir>`."
     }
-  ]
+  ],
+  "lead": "Tests and hooks implicitly declare throws(TestFailure). A failed expectation fails the item and the runner continues. An assert failure is fatal. A test marked @test(panics: \"E0430\") runs in a child process and requires exit code 1 and the specified diagnostic on stderr."
 }

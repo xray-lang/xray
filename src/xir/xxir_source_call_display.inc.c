@@ -21,7 +21,11 @@ static bool source_call_display_complete(SourceContext *ctx,AstNode *node,Source
     if(expanded_count&&!logical)return false;
     XrXirStatus status=xr_hir_body_call_argument_formals(ctx->typed_body,plan->signature,ctx->request,logical,expanded_count);
     if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"call display has no actual typed argument");
-    for(uint32_t a=0;a<(uint32_t)expanded->arg_count;++a) {
+    if(plan->caller_coordinates) {
+        if(expanded_count<2)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"missing expectation coordinates");
+        expanded_count-=2;
+    }
+    for(uint32_t a=0;a<expanded_count;++a) {
         if(!(a%64)&&!source_request_poll(ctx,node))return false;
         AstNode *syntax=source_call_argument_syntax(expanded,a);
         while(source<count&&original.arguments[source]!=syntax) {

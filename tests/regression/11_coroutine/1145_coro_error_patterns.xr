@@ -1,6 +1,6 @@
 // Test coroutine error handling patterns
 // Covers: TaskResult, await all status observation,
-//         await any, Coro.monitor error notification
+//         Task.first, worker error notification
 //
 // REGRESSION: Bug #9 - sysmon vs timer-wheel race
 //             (commit c976d0d).
@@ -28,33 +28,44 @@ import time
 
 enum CoroErr { Msg { message: string } }
 
-fn test_basic_error() {
-    var t1 = go fn() -> i64 {
-        var x = 1 / 0
-        return x
+@test(panics: "E0420")
+fn test_anonymous_worker_panic() {
+    var task = go fn(zero: i64) -> i64 { return 1 / zero }(0)
+    task.awaitResult()
+}
+
+fn test_basic_error() throws(TestFailure) {
+    var t1 = go fn() throws(CoroErr) -> i64 {
+        throw CoroErr.Msg { message: "worker failed" }
     }()
     var r1 = t1.awaitResult()
-    print("t1.done:", t1.done)
-    print("t1.failed:", match (r1) {
-        TaskResult.Failed { error: _ } => true,
+    print("t1.done:", t1.poll() != null)
+    var failed = match (r1) {
+        TaskResult.Error { error: _ } => true,
         _ => false,
-    })
+    }
+    print("t1.failed:", failed)
+    expect(t1.poll() != null)
+    expect(failed)
 
     var t2 = go fn() -> i64 { return 42 }()
     var r = t2.awaitResult()
-    print("t2.done:", t2.done)
-    print("t2.result:", match (r) {
+    print("t2.done:", t2.poll() != null)
+    var result = match (r) {
         TaskResult.Success { value: v } => v,
         _ => -1,
-    })
+    }
+    print("t2.result:", result)
+    expect(t2.poll() != null)
+    expectEqual(result, 42)
 }
 fn test_failed_await_result() {
-    var t = go fn() {
+    var t = go fn() throws(CoroErr) {
         throw CoroErr.Msg { message: "something went wrong" }
     }()
     var r = t.awaitResult()
     match (r) {
-        TaskResult.Failed { error: e } => print("observed await error:", e),
+        TaskResult.Error { error: e } => print("observed await error:", e),
         _ => print("UNEXPECTED await status"),
     }
 }
@@ -64,10 +75,10 @@ fn test_success_status_in_coro() {
     }()
     var r = await t
     print("result:", r)
-    print("status:", t.status)
+    print("status:", t.poll() != null ? "completed" : "running")
 }
 fn test_manual_error_check() {
-    fn risky_task(n: i64) -> i64 {
+    fn risky_task(n: i64) throws(CoroErr) -> i64 {
         if (n == 0) {
             throw CoroErr.Msg { message: "cannot process zero" }
         }
@@ -77,23 +88,23 @@ fn test_manual_error_check() {
     var t = go risky_task(0)
     var r = t.awaitResult()
     match (r) {
-        TaskResult.Failed { error: e } => print("Task failed:", e),
+        TaskResult.Error { error: e } => print("Task failed:", e),
         TaskResult.Success { value: v } => print("Task succeeded:", v),
         _ => print("Task did not finish"),
     }
 }
 fn test_await_all_with_errors() {
     var tasks = [
-        go fn() -> string { return "ok-1" }(),
-        go fn() -> string { throw CoroErr.Msg { message: "fail-2" } }(),
-        go fn() -> string { return "ok-3" }()
+        go fn() throws(CoroErr) -> string { return "ok-1" }(),
+        go fn() throws(CoroErr) -> string { throw CoroErr.Msg { message: "fail-2" } }(),
+        go fn() throws(CoroErr) -> string { return "ok-3" }()
     ]
 
     for (var i = 0; i < len(tasks); i++) {
         var r = tasks[i].awaitResult()
         match (r) {
             TaskResult.Success { value: v } => print("  task[" + string(i) + "] OK:", v),
-            TaskResult.Failed { error: e } => print("  task[" + string(i) + "] FAILED:", e),
+            TaskResult.Error { error: e } => print("  task[" + string(i) + "] FAILED:", e),
             _ => print("  task[" + string(i) + "] other"),
         }
     }
@@ -103,22 +114,37 @@ fn test_await_any() {
         go fn() -> string { time.sleep(100); return "slow" }(),
         go fn() -> string { return "fast" }()
     ]
-    var r = await any(tasks)
+    var r = Task.first(tasks)
     print("First result:", r)
 }
-fn test_monitor_error() {
-    var t = go(name: "err-worker") fn() {
+fn watch_error(worker: Task<(), CoroErr>, output: Sender<string>) {
+    var task = worker
+    match (task.awaitResult()) {
+        TaskResult.Error { error } => {
+            match (error) {
+                CoroErr.Msg { message } => { output.send(message) },
+            }
+        },
+        _ => { output.send("unexpected result") },
+    }
+}
+
+fn test_monitor_error() throws(TestFailure) {
+    var t = go(name: "err-worker") fn() throws(CoroErr) {
         time.sleep(10)
         throw CoroErr.Msg { message: "worker crashed" }
     }()
 
-    const ch = Coro.monitor("err-worker")
+    const (output, ch) = Channel<string>(1)
+    go watch_error(t, output)
     var reason = match (ch.recv()) {
         Recv.Value { value: v } => v,
         _ => "",
     }
     print("Monitor reason:", reason)
-    print("task status:", t.status)
+    print("task status:", t.poll() != null ? "failed" : "running")
+    output.close()
+    expectEqual(reason, "worker crashed")
 }
 
 @test
@@ -134,9 +160,9 @@ fn test_coro_error_patterns() {
 
     // ========== Pattern 5: await all with errors ==========
 
-    // ========== Pattern 6: await any - first success wins ==========
+    // ========== Pattern 6: Task.first - first result wins ==========
 
-    // ========== Pattern 7: Coro.monitor error notification ==========
+    // ========== Pattern 7: worker error notification ==========
 
     // ========== Run all ==========
     print("--- Pattern 1 ---")

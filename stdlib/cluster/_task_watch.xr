@@ -46,15 +46,13 @@ export final class Watch {
 export const LIVE = 0
 const _TASK_NORMAL = 1
 const _TASK_ERROR = 2
-const _TASK_PANIC = 3
-const _TASK_CANCELLED = 4
-export const RETIRED = 5
+const _TASK_CANCELLED = 3
+export const RETIRED = 4
 
 fn _terminalStatus<T: Sendable, E: Error & Sendable>(result: TaskResult<T, E>) -> i64 {
     return match (result) {
         TaskResult.Success { value: _ } => _TASK_NORMAL,
         TaskResult.Error { error: _ } => _TASK_ERROR,
-        TaskResult.Panic { info: _ } => _TASK_PANIC,
         TaskResult.Cancelled => _TASK_CANCELLED,
     }
 }
@@ -92,7 +90,6 @@ fn _observeRegisteredTask<T: Sendable, E: Error & Sendable>(task: Task<T, E>, st
 export fn exitReason(state: i64) -> string {
     if (state == _TASK_NORMAL) { return "normal" }
     if (state == _TASK_ERROR) { return "error" }
-    if (state == _TASK_PANIC) { return "panic" }
     if (state == _TASK_CANCELLED) { return "cancelled" }
     return "noproc"
 }

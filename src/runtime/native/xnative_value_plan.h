@@ -16,6 +16,7 @@
 #include "shared/xr_param_mode.h"
 #include "xray_native_value_image.h"
 #include "shared/xr_json_arms.h"
+#include "xir/xxir_task_result.h"
 
 typedef struct XrtValuePlan XrtValuePlan;
 typedef struct XrtValueSlotSpec {
@@ -158,6 +159,9 @@ XR_FUNC bool xrt_value_json_input_valid(const XrtValuePlan *, const void *);
  * An empty record has one private C11 padding byte, alignment one and no owned
  * leaves; its logical field count stays zero. Metadata references remain in
  * the shared counter band. */
+/* Only for admission of unverified borrowed bytecode. Null field types
+ * name the reciprocal array, if supplied. Admission never edits the row. */
+XR_FUNC bool xrt_value_plan_admits_image_row(const XrtValuePlanSpec *, const XrtValuePlanSpec *array);
 XR_FUNC XrtManagedStatus xrt_value_plan_new(XrtBillingOwner *, const XrtValuePlanSpec *, XrtValuePlan **empty);
 /* Null field plans denote the same Array<sum> handle in this constructor.
  * Both outputs receive an owned reference to the verified plan group. */
@@ -304,11 +308,34 @@ static inline bool xrt_value_plan_array_sum(const XrtValuePlanSpec *spec, bool a
     return spec->dynamic_owners == dynamic;
 }
 
+/* One unit success, one erased error owner, and cancellation. Keep this
+ * physical row out of the general enum field and mutable Array policies. */
+static inline bool xrt_value_unit_result_layout(size_t size, size_t alignment, size_t tag, size_t tag_size,
+    size_t payload, const XrtValueSumVariantSpec *variants) {
+    size_t align = _Alignof(XrtManagedHeader *);
+    if (tag || tag_size != 1 || payload != align || alignment != align ||
+        size != xrt_value_sum_size(align + sizeof(XrtManagedHeader *), align)) return false;
+    for (size_t n = 0; n < XR_XIR_TASK_RESULT_COUNT; ++n)
+        if (variants[n].field_begin != (size_t)(n > XR_XIR_TASK_RESULT_ERROR) ||
+            variants[n].field_count != (size_t)(n == XR_XIR_TASK_RESULT_ERROR)) return false;
+    return true;
+}
+static inline bool xrt_value_plan_unit_result(const XrtValuePlanSpec *row) {
+    if (row->kind != XRT_VALUE_SUM || row->json_scalar || row->owned_count || !row->dynamic_owners ||
+        row->field_count != 1 || !row->fields || row->sum.variant_count != XR_XIR_TASK_RESULT_COUNT ||
+        !row->sum.variants || !xrt_value_unit_result_layout(row->size, row->alignment, row->sum.tag_offset,
+            row->sum.tag_size, row->sum.payload_offset, row->sum.variants)) return false;
+    XrtValuePlanSpec child;
+    const XrtValueSlotSpec *slot = row->fields;
+    return !slot->flags && !slot->name_length && slot->offset == row->sum.payload_offset &&
+        xrt_value_plan_view(slot->type, &child) == XRT_MANAGED_OK && child.kind == XRT_VALUE_ERASED_ERROR;
+}
+
 /* The admitted sums have an exact active-arm owner plan. */
 static inline bool xrt_value_plan_inline_array_element(const XrtValuePlanSpec *shape) {
     return xrt_value_inline_array_element_supported(shape->kind, shape->class_storage) ||
         (shape->kind == XRT_VALUE_SUM && (shape->json_scalar || xrt_value_plan_path_segment(shape))) ||
-        xrt_value_spec_payloadless_sum(shape) || xrt_value_plan_array_sum(shape, true) ||
+        xrt_value_spec_payloadless_sum(shape) || xrt_value_plan_array_sum(shape, true) || xrt_value_plan_unit_result(shape) ||
         xrt_value_plan_nested_array_element(shape) || xrt_value_plan_nullable_array_payload(shape) != XRT_VALUE_KIND_COUNT;
 }
 static inline bool xrt_value_plan_json_capture(const XrtValuePlanSpec *shape) {
@@ -323,13 +350,13 @@ XR_FUNC XrtManagedLease xrt_value_plan_lease(XrtValuePlan *);
  * identity. Claims pin its actual payload through return or unwind. */
 typedef struct XrtProtectedI64Read { XrtManagedHeader *owner; const int64_t *value; } XrtProtectedI64Read;
 typedef struct XrtProtectedI64Write { XrtManagedHeader *owner; int64_t *value; } XrtProtectedI64Write;
-XR_FUNC XrtManagedStatus xrt_protected_i64_create(XrtManagedFrame *, size_t slot, XrtManagedOps *, int64_t initial);
+XR_FUNC XrtManagedStatus xrt_protected_i64_create(XrtManagedOps *, int64_t initial, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_protected_i64_begin_read(XrtManagedHeader *, XrtProtectedI64Read *empty);
 XR_FUNC void xrt_protected_i64_end_read(XrtProtectedI64Read *);
 XR_FUNC XrtManagedStatus xrt_protected_i64_begin_write(XrtManagedHeader *, XrtProtectedI64Write *empty);
 XR_FUNC void xrt_protected_i64_end_write(XrtProtectedI64Write *);
-XR_FUNC XrtManagedStatus xrt_protected_owner_create(XrtManagedFrame *, size_t slot, XrtManagedOps *,
-    XrtValueKind, XrtManagedHeader *borrowed_initial);
+XR_FUNC XrtManagedStatus xrt_protected_owner_create(XrtManagedOps *, XrtValueKind,
+    XrtManagedHeader *borrowed_initial, XrtManagedHeader **empty);
 /* On success the caller owns one reference acquired while the reader held its claim. */
 XR_FUNC XrtManagedStatus xrt_protected_owner_snapshot(XrtManagedHeader *, XrtValueKind, XrtManagedHeader **empty);
 
@@ -340,10 +367,9 @@ XR_FUNC XrtManagedStatus xrt_inline_payload_backing_bind(XrtBillingOwner *,
 XR_FUNC XrtManagedStatus xrt_class_backing_bind(XrtBillingOwner *,
     const XrtValuePlan *class_plan, XrtManagedOps **empty);
 /* The complete row borrows its input owners and its storage stays live and
- * unchanged through synchronous allocator callbacks. Failure preserves the
- * destination Frame slot. */
-XR_FUNC XrtManagedStatus xrt_class_create(XrtManagedFrame *, size_t slot,
-    XrtManagedOps *, const void *row);
+ * unchanged through synchronous allocator callbacks. The new instance is
+ * returned through the true-empty output, which stays empty on failure. */
+XR_FUNC XrtManagedStatus xrt_class_create(XrtManagedOps *, const void *row, XrtManagedHeader **empty);
 XR_FUNC bool xrt_class_task_argument_backing(const XrtManagedHeader *);
 /* The chain a Context owns, if the owner is one. */
 XR_FUNC bool xrt_class_context_chain(const XrtManagedHeader *, int64_t *chain);
@@ -395,15 +421,17 @@ typedef XrtManagedStatus (*XrtClassI64Edit)(void *context, int64_t *field);
  * Completed writes survive a failure result. */
 XR_FUNC XrtManagedStatus xrt_class_edit_i64_field(const struct XrtClassFieldAccess *,
     XrtClassI64Edit, void *context);
-XR_FUNC XrtManagedStatus xrt_class_optional_reference_copy(const struct XrtClassFieldAccess *,
-    XrtManagedFrame *, size_t destination, size_t offset);
+XR_FUNC XrtManagedStatus xrt_class_optional_reference_copy(const struct XrtClassFieldAccess *, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_class_reference_field_clear(const struct XrtClassFieldAccess *);
 XR_FUNC XrtManagedStatus xrt_class_reference_field_copy(const struct XrtClassFieldAccess *,
-    XrtManagedFrame *, size_t destination);
+    XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_class_string_field_borrow(const XrtManagedHeader *,
     const XrtValuePlan *expected, size_t index, const XrtManagedHeader **empty);
+/* A NULL present selects String; otherwise the field is Nullable<String> and
+ * *present receives its tag. The true-empty output receives a new reference,
+ * and stays NULL for an absent value. */
 XR_FUNC XrtManagedStatus xrt_class_string_field_copy(const struct XrtClassFieldAccess *,
-    XrtManagedFrame *, size_t destination, size_t nullable_offset);
+    uint8_t *present, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_class_string_field_replace(const struct XrtClassFieldAccess *,
     const XrtManagedHeader *incoming, uint8_t present, bool nullable);
 

@@ -117,7 +117,6 @@ static XrXirCtfeStatus ctfe_type_info(const XrXirCompileContext *context,
     }
     if (internal && type==XR_XIR_JSON_VALUE) { *output=(CtfeTypeInfo){false,false,true};return XR_XIR_CTFE_OK; }
     if (internal && type==XR_XIR_ERROR) { *output=(CtfeTypeInfo){true,false,true};return XR_XIR_CTFE_OK; }
-    if (internal && type==XR_XIR_PANIC_INFO) { *output=(CtfeTypeInfo){false,true,true};return XR_XIR_CTFE_OK; }
     if (ctfe_result_type(type)) { *output=(CtfeTypeInfo){false,type!=XR_XIR_UNIT,true};return XR_XIR_CTFE_OK; }
     const XrXirTypeNode *root=ctfe_execution_node(types,type,internal);
     if (!root || !types || !types->count) return XR_XIR_CTFE_NOT_SUPPORTED;
@@ -187,9 +186,6 @@ static XrXirCtfeStatus ctfe_type_info(const XrXirCompileContext *context,
         if (node->kind==XR_XIR_TYPE_ARRAY && field.type==XR_XIR_UNIT) { status=XR_XIR_CTFE_NOT_SUPPORTED;break; }
         if (internal && field.type==XR_XIR_ERROR) {
             frame->dynamic=true;frame->pure_arrays=false;continue;
-        }
-        if (internal && field.type==XR_XIR_PANIC_INFO) {
-            continue;
         }
         if (internal && xr_xir_type_is_class(types,field.type)) {
             /* An identity validates its fixed header, not its field graph.

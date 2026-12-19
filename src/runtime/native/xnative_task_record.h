@@ -14,6 +14,7 @@
 #define XNATIVE_TASK_RECORD_H
 #include "xnative_task.h"
 #include "xnative_execution.h"
+#include "xnative_status.h"
 #include "base/xchecks.h"
 #include "base/xmax_align.h"
 #include "os/os_lock.h"
@@ -191,6 +192,9 @@ struct XrtTask {
     /* The body of a Thread: pinned, never background and never suspended.
      * It inherits bindings like any task. Its completion wakes joiners. */
     bool thread : 1;
+    /* A step ended with failures in flight (see XrtExec): they wait,
+     * parked by the record's address, for its next step. */
+    bool cleanup_parked;
 };
 /* Every record has the same size, so any free record serves any task. */
 #define XRT_TASK_RECORD_BYTES sizeof(XrtTask)
@@ -288,10 +292,10 @@ static inline bool xrt_sched_cancel_due(const XrtScheduler *s) {
  * depends on the schedule; the report does not. The canceller publishes the
  * source and issuer before the request flag. Without a request the
  * operation's own source stands. */
-static inline XR_NORET void xrt_sched_raise_wait_cancelled(const XrtScheduler *s, uint32_t source) {
+static inline XrtStatus xrt_sched_fail_wait_cancelled(XrtExec *exec, const XrtScheduler *s, uint32_t source) {
     const XrtTask *t = s ? xrt_task_current(s) : NULL;
     bool requested = t && atomic_load_explicit(&t->cancel_requested, memory_order_acquire) && t->cancel_source;
-    xrt_value_failure_publish((XrtValueFailure){.status=XR_XIR_VALUE_CANCELLED,
+    return xrt_fail_cancel_value(exec, (XrtValueFailure){.status=XR_XIR_VALUE_CANCELLED,
         .source_id=requested ? t->cancel_source : source, .cancel_scope=requested ? t->cancel_scope : 0});
 }
 
@@ -359,7 +363,7 @@ static XR_AINLINE XrtManagedStatus xrt_sched_park_arm(XrtScheduler *s, XrtParkRe
         *empty = (XrtTaskPark){.epoch=++s->root_epoch};
         return XRT_MANAGED_OK;
     }
-    if (atomic_load_explicit(&t->state, memory_order_relaxed) != TASK_RUNNING) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(atomic_load_explicit(&t->state, memory_order_relaxed) == TASK_RUNNING, "only the running task parks");
     uint64_t epoch = xrt_park_epoch(atomic_load_explicit(&t->park, memory_order_relaxed)) + 1u;
     t->park_revoke = revoke;
     t->park_context = borrowed;
@@ -369,7 +373,8 @@ static XR_AINLINE XrtManagedStatus xrt_sched_park_arm(XrtScheduler *s, XrtParkRe
 }
 static XR_AINLINE XrtManagedStatus xrt_sched_park(XrtScheduler *s, XrtParkRevoke revoke, void *borrowed,
     XrtTaskPark *empty) {
-    if (!s || !revoke || !empty || empty->task || empty->epoch || s->disposing) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(s && revoke && empty && !empty->task && !empty->epoch && !s->disposing,
+        "a park registers a revocation into an empty record of a live scheduler");
     xrt_sched_lock(s);
     XrtManagedStatus status = xrt_sched_park_arm(s,revoke,borrowed,empty);
     xrt_sched_unlock(s);

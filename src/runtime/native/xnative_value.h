@@ -7,7 +7,7 @@
  * xnative_value.h - One execution owner for stable managed values
  *
  * KEY CONCEPT:
- *   The outer caller owns this control object across setjmp. Guest owners live
+ *   The outer caller owns this control object throughout the execution. Guest owners live
  *   only in managed frames or actual State bindings, never a guest-count table.
  */
 #ifndef XNATIVE_VALUE_H
@@ -49,7 +49,6 @@ XR_FUNC struct XrtManagedRoot **xrt_value_frame_root_bind(struct XrtManagedRoot 
 XR_FUNC struct XrtManagedRoot ***xrt_value_frame_root_slot(void);
 XR_FUNC XrtValueRoot *xrt_value_root_active(void);
 XR_FUNC XrtValueRoot *xrt_value_root_current(uint32_t source_id);
-XR_FUNC XR_NORET void xrt_value_failure(XrXirValueStatus, uint32_t source_id);
 /* An OS close failure keeps this Root alive for close-only retirement. */
 XR_FUNC XrOsIoStatus xrt_value_root_drain(XrtValueRoot *);
 XR_FUNC bool xrt_native_values_prepared(const XrtValueRoot *);

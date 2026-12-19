@@ -1,0 +1,2 @@
+print("-- after --")
+print("a", "b", "c")

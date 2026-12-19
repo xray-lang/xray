@@ -249,18 +249,18 @@ if(ENABLE_ASAN AND NOT MSVC AND CMAKE_C_COMPILER_ID MATCHES "^(Apple)?Clang$")
     # Keep symbolized sanitizer locations without full debug records for spill fixtures.
     list(APPEND lir_array_native_options --line-tables-only)
 endif()
-set(lir_array_native_processors 1)
+set(lir_native_compile_processors 1)
 if(WIN32 AND CMAKE_C_COMPILER_ID STREQUAL "MSVC" AND CMAKE_BUILD_TYPE STREQUAL "Release"
    AND NOT (ENABLE_ASAN OR ENABLE_UBSAN OR ENABLE_TSAN OR ENABLE_MSAN OR ENABLE_SANITIZERS))
-    set(lir_array_native_processors 2)
-    list(APPEND lir_array_native_options --jobs 2)
+    set(lir_native_compile_processors 2)
+    list(APPEND lir_array_native_options --jobs ${lir_native_compile_processors})
 endif()
 add_test(NAME test_lir_array_native COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_array_native.py"
     --driver $<TARGET_FILE:test_lir_array> --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"
     --include "${PROJECT_SOURCE_DIR}/include" --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
     --work "${CMAKE_CURRENT_BINARY_DIR}/array-native" ${lir_array_native_options})
-set_tests_properties(test_lir_array_native PROPERTIES LABELS "unit;lir;native;ownership" TIMEOUT 120 PROCESSORS ${lir_array_native_processors})
+set_tests_properties(test_lir_array_native PROPERTIES LABELS "unit;lir;native;ownership" TIMEOUT 120 PROCESSORS ${lir_native_compile_processors})
 add_test(NAME test_lir_c_runtime COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_c_runtime.py"
     --driver $<TARGET_FILE:lir_c_run> --fixture-driver $<TARGET_FILE:test_lir_c>
     --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"
@@ -419,8 +419,10 @@ add_test(NAME test_lir_owned_string COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOUR
     --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"
     --include "${PROJECT_SOURCE_DIR}/include" --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
-    --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/owned-string" ${lir_c_native_options})
-set_tests_properties(test_lir_owned_string PROPERTIES LABELS "unit;lir;native;ownership" TIMEOUT 180)
+    --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/owned-string"
+    --jobs ${lir_native_compile_processors} ${lir_c_native_options})
+set_tests_properties(test_lir_owned_string PROPERTIES LABELS "unit;lir;native;ownership"
+    TIMEOUT 180 COST 140 PROCESSORS ${lir_native_compile_processors})
 add_test(NAME test_lir_cli_buffer_storage COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_buffer_storage.py"
     $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
 set_tests_properties(test_lir_cli_buffer_storage PROPERTIES LABELS "unit;lir;vm;native;ownership" TIMEOUT 150)
@@ -918,5 +920,7 @@ add_test(NAME test_lir_ownership_inventory_scope
 set_tests_properties(test_lir_c test_lir_c_faults test_lir_core test_lir_allocations test_lir_source_input test_lir_lower
     test_lir_lower_allocations test_lir_ownership_inventory_scope test_lir_print test_lir_print_allocations
     PROPERTIES LABELS "unit;lir;fast" TIMEOUT 30)
+
+add_subdirectory(failure_matrix)
 
 xray_prepend_windows_asan_runtime_to_directory_tests()

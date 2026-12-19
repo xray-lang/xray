@@ -81,7 +81,7 @@ static XrXirArtifact *program_fixture_checked(const XrXirCompileContext *context
         {XR_XIR_OUTPUT, XR_XIR_UNIT, {1}, {0}, 1, {0}},
         {XR_XIR_RETURN, XR_XIR_UNIT, {0}, {0}, 0, {0}}
     };
-    const XrXirBlock blocks[] = {{0, 5, 0, 0}, {0, 10, 0, 0}, {0, 12, 0, 0}, {0, 6, 0, 0}, {0, 3, 0, 0}, {0, 4, 0, 0}};
+    const XrXirBlock blocks[] = {{.count=5}, {.count=10}, {.count=12}, {.count=6}, {.count=3}, {.count=4}};
     const XrXirFunction functions[] = {
         {"init_root", 9, NULL, 0, XR_XIR_UNIT, &blocks[0], 1, init, 5, NULL, 0, .error_type=XR_XIR_NEVER},
         {"init_beta", 9, NULL, 0, XR_XIR_UNIT, &blocks[1], 1, beta, 10, NULL, 0, .error_type=XR_XIR_NEVER},

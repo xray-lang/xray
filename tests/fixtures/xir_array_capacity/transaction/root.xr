@@ -21,8 +21,13 @@ export fn identity()->bool{const box=Box();var xs=Array<Box>.withCapacity(7);xs.
 struct Empty{}
 export fn emptyElement()->bool{const xs=Array<Empty>.withCapacity(9);return len(xs)==0&&xs.capacity>=9}
 export fn nullable()->bool{var xs=Array<i64?>.withCapacity(8);xs.push(null);xs.push(7);const old=xs;const result=xs.reserve(12);return len(result)==2&&result.capacity>=12&&old[0]==null&&old[1]==7&&result[0]==null&&result[1]==7}
-export fn negativeNew()->i64{try{const xs=Array<i64>.withCapacity(-1);return len(xs)}catch panic(p:PanicInfo){return p.code}}
-export fn negativeReserve()->i64{var xs=[1,2];const cap=xs.capacity;try{const result=xs.reserve(-1);return len(result)}catch panic(p:PanicInfo){if(len(xs)==2&&xs[0]==1&&xs[1]==2&&xs.capacity==cap){return p.code};return 0}}
+export fn negativeNew()->i64{return len(Array<i64>.withCapacity(-1))}
+export fn negativeReserve()->i64{
+    var xs=[1,2]
+    const cap=xs.capacity
+    assert(len(xs)==2&&xs[0]==1&&xs[1]==2&&cap>=2)
+    return len(xs.reserve(-1))
+}
 export fn overflow()->Array<i64>{return Array<i64>.withCapacity(9223372036854775807)}
 export fn text()->Array<string>{return producer.text()}
 export fn shadowControl()->bool{return shadow.control()}

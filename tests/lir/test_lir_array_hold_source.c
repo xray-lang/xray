@@ -165,6 +165,23 @@ static void late_release_round_trip(void) {
     free(update); free(printed.bytes);
 }
 
+/* A snapshot read after the mutation needs the original backing. */
+static void snapshot_after_write(void) {
+    Text printed = held_program(
+        "fn snapshot(n: i64) -> i64 {\n"
+        "    var values: Array<i64> = [3, 5, 7]\n"
+        "    const old = values\n"
+        "    values[0] = values[1] + n\n"
+        "    return old[0] + values[0]\n"
+        "}\nprint(snapshot(1))\n");
+    char *body = function_text(&printed, "func @f1_snapshot");
+    const char *retain = strstr(body, "array_retain ");
+    const char *write = strstr(body, "array_held_set ");
+    CHECK(retain && write && retain < write && occurrences(write, "array_held_get ") == 2);
+    free(body);
+    free(printed.bytes);
+}
+
 /* String elements are released one by one on cleanup and are not held. */
 static void string_elements_unheld(void) {
     Text printed = held_program(
@@ -359,6 +376,9 @@ static void consumed_string_map_formals(void) {
         "    var a: Array<i64> = [1]\n    print(both(s, a))\n}\nmain()\n");
     char *tag = function_text(&printed, "@\"f1_tag$consume\"(%0: string consumed, %1: i64) -> string");
     CHECK(strstr(tag, "^b0:\n    %2 = adopt string %0\n    %3 = string_hold string %2\n"));
+    CHECK(strstr(tag, "string_held_append unit %3, %4\n    string_drop unit %4\n"
+        "    %5 = string_unhold string %3\n    ret %5") && !strstr(tag, "fail_status") &&
+        !strstr(tag, "string_retain"));
     char *put = function_text(&printed, "@\"f2_put$consume\"(%0: map_string_i64 consumed, %1: i64)");
     CHECK(strstr(put, "^b0:\n    %2 = adopt map_string_i64 %0\n"));
     char *both = function_text(&printed, "@\"f3_both$consume\"(%0: string consumed, %1: array consumed)");
@@ -374,17 +394,47 @@ static void consumed_string_map_formals(void) {
  * retiring the old record. The hold must test sharing after that drop.
  * Keep the original retirement when a sibling field, cleanup, or other
  * operation prevents this local proof. */
+/* The exit and the failure pads can print between two successful parts
+ * of the edit. Read only the actual normal path from projection to backedge. */
+static char *record_edit_path(const char *grow) {
+    Text path = {0};
+    const char *at = strstr(grow, "record_field");
+    CHECK(at);
+    for (size_t limit = occurrences(grow, "\n  ^b"); limit; --limit) {
+        const char *end = strstr(at, "\n  ^b");
+        if (!end) end = at + strlen(at);
+        CHECK(text_write(&path, at, (size_t)(end - at)));
+        const char *split = strstr(at, "fail_br ");
+        if (!split || split >= end) {
+            const char *back = strstr(at, "br ^b");
+            CHECK(back && back < end);
+            return path.bytes;
+        }
+        unsigned target = 0;
+        CHECK(sscanf(split, "fail_br %*[^,], ^b%u", &target) == 1);
+        char label[40];
+        snprintf(label, sizeof(label), "\n  ^b%u(", target);
+        at = strstr(grow, label);
+        CHECK(at);
+        ++at;
+    }
+    CHECK(false);
+    return NULL;
+}
+
 static void record_push_order(const char *text, bool early) {
     Text printed = held_program(text);
     char *grow = function_text(&printed, "func @f1_grow");
     const char *push = strstr(grow, "array_held_push");
     CHECK(push && !strstr(push + 1, "array_held_push"));
-    const char *field = strstr(grow, "record_field");
-    CHECK(field && field < push);
+    char *field = record_edit_path(grow);
+    push = strstr(field, "array_held_push");
+    CHECK(push && field < push);
     const char *hold = strstr(field, "array_hold ");
     const char *drop = strstr(field, "value_drop ");
     CHECK(hold && hold < push && drop);
     CHECK(early ? drop < hold : push < drop);
+    free(field);
     free(grow);
     free(printed.bytes);
 }
@@ -413,11 +463,12 @@ static void record_push_cases(void) {
         "fn grow(n:i64) { var b = Bag{items: []}\nvar i = 0\n"
         "while (i < n) { b.items.push(i); i += 1 }\nprint(len(b.items))\ndefer { print(n) } }\ngrow(10)\n");
     char *grow = function_text(&printed, "func @f1_grow");
-    const char *field = strstr(grow, "record_field");
+    char *field = record_edit_path(grow);
     CHECK(field && !strstr(grow, "array_held_push"));
     const char *retired = strstr(field, "array_cell_drop");
     const char *drop = strstr(field, "value_drop ");
     CHECK(retired && drop && retired < drop);
+    free(field);
     free(grow);
     free(printed.bytes);
 }
@@ -432,6 +483,7 @@ int main(void) {
     invoke_landing_iterator_unheld();
     string_elements_unheld();
     late_release_round_trip();
+    snapshot_after_write();
     puts("lowered local Arrays: String and Map formals consumed, whole-function chains held, call aliases unheld and held again, String elements "
         "unheld, late-released round trips held");
     return 0;

@@ -47,34 +47,34 @@ fn test_alpn_protocol_length_boundaries() {
     var empty: Array<string> = []
     var emptyOutcome = contextOutcome(empty)
     if (net.hasTLS()) {
-        assertEqual(emptyOutcome, null)
+        expectEqual(emptyOutcome, null)
     } else {
-        assertEqual(emptyOutcome, NetError.Tls)
+        expectEqual(emptyOutcome, NetError.Tls)
     }
 
     var zero: Array<string> = [""]
-    assertEqual(contextOutcome(zero), NetError.Invalid)
-    assertEqual(dialOutcome(true, zero), NetError.Invalid)
-    assertEqual(dialOutcome(false, ["h2"]), NetError.Invalid)
-    assertEqual(serverContextOutcome(zero), NetError.Invalid)
+    expectEqual(contextOutcome(zero), NetError.Invalid)
+    expectEqual(dialOutcome(true, zero), NetError.Invalid)
+    expectEqual(dialOutcome(false, ["h2"]), NetError.Invalid)
+    expectEqual(serverContextOutcome(zero), NetError.Invalid)
 
     var max: Array<string> = ["a".repeat(255)]
     var maxOutcome = contextOutcome(max)
     if (net.hasTLS()) {
-        assertEqual(maxOutcome, null)
+        expectEqual(maxOutcome, null)
     } else {
-        assertEqual(maxOutcome, NetError.Tls)
+        expectEqual(maxOutcome, NetError.Tls)
     }
 
     var tooLong: Array<string> = ["a".repeat(256)]
-    assertEqual(contextOutcome(tooLong), NetError.Invalid)
+    expectEqual(contextOutcome(tooLong), NetError.Invalid)
 }
 
 @test
 fn test_alpn_total_wire_length_boundary() {
     var protocols = Array<string>()
     for (var i = 0; i < 256; i++) { protocols.push("a".repeat(255)) }
-    assertEqual(contextOutcome(protocols), NetError.Invalid)
+    expectEqual(contextOutcome(protocols), NetError.Invalid)
 }
 
 @test
@@ -84,7 +84,7 @@ fn test_negotiated_protocol_is_null_without_tls_session() {
     var listener = maybeListener!
     var conn = net.dial("127.0.0.1", net.port(listener))
     var accepted = net.accept(listener)
-    assertEqual(net.negotiatedProtocol(conn), null)
+    expectEqual(net.negotiatedProtocol(conn), null)
     net.close(conn)
     if (accepted != null) { net.close(accepted!) }
     net.close(listener)

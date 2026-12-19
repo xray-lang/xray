@@ -18,7 +18,8 @@ invocation identical to what a user types, so a product change that breaks the
 CLI breaks this lane instead of silently turning every case into a refusal.
 
 Observable contract = stdout + exit code, compared byte for byte (normalized
-stderr only when a lane enables that channel). Backend build logs are not
+stderr only when a lane enables that channel). A death oracle always checks
+both streams and the exit code against exact bytes. Backend build logs are not
 program output and never enter the comparison.
 
 Infrastructure -- subprocess handling, cache keys, directory locks, parallelism,
@@ -34,7 +35,9 @@ would be dead weight.
 
 from __future__ import annotations
 
+import json
 import os
+import re
 import sys
 import tempfile
 from dataclasses import dataclass, field
@@ -50,7 +53,7 @@ def _bootstrap() -> None:
 
 
 _bootstrap()
-from xraytest import backend_cases, cache, platform, proc, progress, ratchet, scheduler  # noqa: E402
+from xraytest import backend_cases, cache, diagnostics, platform, proc, progress, ratchet, scheduler  # noqa: E402
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 PROJECT_DIR = SCRIPT_DIR.parent.parent
@@ -66,7 +69,7 @@ BINARY_BACKENDS = ("aot",)
 # A case directory's identity includes the .xr.expected oracle: a changed
 # expected file must change the key, or a stale AOT binary would be diffed
 # against the new oracle and pass by accident.
-CASE_DIR_GLOBS = ("*.xr", "*.args", "*.xr.expected", "*.xr.backends.json", "*.toml")
+CASE_DIR_GLOBS = ("*.xr", "*.args", "*.xr.expected", "*.xr.death.json", "*.xr.backends.json", "*.toml")
 
 # stdout/stderr previews in a failure line: enough to see the divergence.
 _PREVIEW_LINES = 6
@@ -190,6 +193,27 @@ def read_expected_stdout(path: Path) -> bytes | None:
         return None
 
 
+def read_death(case: Path) -> tuple[int, bytes, bytes] | None:
+    """Require the source marker and exact oracle together, even on filtered runs."""
+    marker = read_first_directive(case, "// death: ", 2)
+    path = case.with_suffix(".xr.death.json")
+    if not marker and not path.exists():
+        return None
+    if not re.fullmatch(r"E\d{4}", marker) or not path.is_file():
+        raise ValueError(f"{case}: missing death marker or oracle")
+    if case.with_suffix(".xr.expected").exists():
+        raise ValueError(f"{case}: conflicting normal and death oracles")
+    obj = json.loads(path.read_text(encoding="utf-8"))
+    if (not isinstance(obj, dict) or obj.keys() != {"exit", "stdout", "stderr"} or
+            type(obj["exit"]) is not int or obj["exit"] not in (1, 70) or
+            not isinstance(obj["stdout"], str) or not isinstance(obj["stderr"], str)):
+        raise ValueError(f"{path}: expected exit 1 or 70 and two output strings")
+    prefix = "[Uncaught Panic]" if obj["exit"] == 1 else "[Fatal Cleanup]"
+    if not obj["stderr"].startswith(f"{prefix} {marker}: ") or not obj["stderr"].endswith("\n"):
+        raise ValueError(f"{path}: expected {prefix} {marker} and a final newline")
+    return obj["exit"], obj["stdout"].encode(), diagnostics.fixture_stderr(obj["stderr"], case)
+
+
 def head_text(data: bytes, lines: int = _HEAD_LINES) -> str:
     return "|".join(data.decode("utf-8", "replace").splitlines()[:lines])
 
@@ -250,6 +274,7 @@ class RunnerConfig:
     # tree is killed on expiry (proc.run uses killpg on POSIX). Tunable via
     # XRAY_TEST_CASE_TIMEOUT; 0 disables (the historical behavior).
     case_timeout: float | None
+    required_cases: frozenset[str] = frozenset()
 
 
 def binary_cache_dir(config: RunnerConfig, kind: str) -> Path:
@@ -358,6 +383,15 @@ def run_case(config: RunnerConfig, order: int, case: Path) -> CaseResult:
     # left-justify padding adds nothing once the field overflows, which ran the
     # longest case paths straight into the word "FAIL" with no space between.
     prefix = f"  {name:<84} "
+    try:
+        death = read_death(case)
+    except (OSError, ValueError) as exc:
+        return CaseResult(order, "fail", prefix + f"FAIL (death oracle: {exc})", name)
+    required = death is not None or name in config.required_cases
+    if required and (set(enabled) != {"vm", "aot"} or aot_reject):
+        return CaseResult(order, "fail", prefix + "FAIL (requires VM and native execution)", name)
+    if required and death is None and read_expected_stdout(case) is None:
+        return CaseResult(order, "fail", prefix + "FAIL (missing expected result)", name)
     if len(enabled) < 2:
         # The rejection contract is an assertion about the native backend, so it
         # is only owed by a lane that runs it. A VM-only lane must not re-assert
@@ -406,21 +440,32 @@ def run_case(config: RunnerConfig, order: int, case: Path) -> CaseResult:
     ref = enabled[0]
     ref_result = results[ref]
 
-    # A backend that refused to build answers nothing about agreement. Report
-    # which one refused and let the coverage ratchet own it.
+    # Required cases must execute. Two identical build failures are still a
+    # hard failure. Other refusals belong to the coverage ratchet.
     refusers = [b for b in enabled if results[b].rc == 200]
     if refusers:
-        lines = [prefix + f"REFUSED ({', '.join(refusers)} did not build)"]
+        label = "FAIL" if required else "REFUSED"
+        lines = [prefix + f"{label} ({', '.join(refusers)} did not build)"]
         for backend in refusers:
             log = decode_build_log(results[backend].buildlog)
             lines.extend("      " + line for line in log.splitlines()[:20])
         return CaseResult(
             order,
-            "refused",
+            "fail" if required else "refused",
             "\n".join(lines),
             name,
             refusal_build_logs={backend: results[backend].buildlog for backend in refusers},
         )
+
+    if death is not None:
+        for backend, result in results.items():
+            actual = (result.rc, result.stdout, result.stderr)
+            if actual != death:
+                return CaseResult(
+                    order, "fail", prefix + f"FAIL (death oracle: {backend})\n"
+                    f"      expected: {death!r}\n      actual:   {actual!r}", name,
+                )
+        return CaseResult(order, "pass", prefix + "PASS (death)", name)
 
     mismatch = ""
     other = ""
@@ -490,6 +535,8 @@ def append_case_manifest(manifest: str) -> Optional[list[Path]]:
         path = Path(line)
         if not path.is_absolute():
             path = PROJECT_DIR / line
+        if not path.is_file() or path.name.startswith("_"):
+            raise ValueError(f"{manifest_path}: no runnable case at {path}")
         cases.append(path)
     return cases
 
@@ -507,6 +554,11 @@ def collect_cases(base_cases_file: str, extra_cases_file: str) -> list[Path]:
         # case would hang it. An explicit base manifest still wins if it names them.
         liveness_dir = CASE_DIR / "liveness"
         cases = sorted(p for p in CASE_DIR.rglob("*.xr") if liveness_dir not in p.parents)
+        discovered = {p for p in cases if not p.name.startswith("_")}
+        for path in CASE_DIR.rglob("*.xr.death.json"):
+            source = path.with_suffix("").with_suffix("")
+            if source not in discovered:
+                raise ValueError(f"{path}: death oracle has no runnable case")
 
     if extra_cases_file:
         extra = append_case_manifest(extra_cases_file)
@@ -584,6 +636,9 @@ def main(argv: list[str]) -> int:
 
     try:
         shard_total, shard_index = validate_shard(shard_total_raw, shard_index_raw)
+        required = append_case_manifest(str(SCRIPT_DIR / "task373_cases.txt"))
+        if not required or len(set(required)) != len(required):
+            raise ValueError("empty, missing or duplicate Task373 cases")
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
@@ -597,6 +652,7 @@ def main(argv: list[str]) -> int:
         xray=xray, backends=backends, jobs=jobs,
         aot_bin_cache=aot_bin_cache,
         diff_stderr=diff_stderr, case_timeout=case_timeout,
+        required_cases=frozenset(rel_path(p) for p in required),
     )
 
     if single_case:
@@ -628,7 +684,7 @@ def main(argv: list[str]) -> int:
 
     try:
         all_cases = collect_cases(base_cases_file, extra_cases_file)
-    except FileNotFoundError as exc:
+    except (FileNotFoundError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 

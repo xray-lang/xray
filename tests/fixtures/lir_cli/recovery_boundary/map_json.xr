@@ -1,0 +1,6 @@
+fn read(key:string) {
+    const object: JSON.Object = {"nil": null}
+    print(JSON.isNull(object[key]))
+}
+
+read("nil")

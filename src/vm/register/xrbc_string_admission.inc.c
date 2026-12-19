@@ -539,7 +539,7 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
             if (!rbc_task_state(s->state[v.b]) || s->state[v.c] != RBC_BITS || !rbc_bits_destination(s,v.a)) return false;
             s->state[v.a] = RBC_BITS;
             break;
-        case XR_RBC_TASK_AWAIT_DISCARD_GUARD:
+        case XR_RBC_TASK_AWAIT_DISCARD_GUARD: case XR_RBC_TASK_GUARDED_I64:
             if (!rbc_task_state(s->state[v.b]) || !rbc_bits_destination(s,v.a)) return false;
             s->state[v.a] = RBC_BITS;
             break;
@@ -561,7 +561,16 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
             break;
         case XR_RBC_SLEEP_RAISE: case XR_RBC_CHANNEL_SEND_RAISE: case XR_RBC_TASK_RAISE_CANCEL:
         case XR_RBC_TEST_RAISE_DEADLINE: return rbc_string_exit(s);
-        case XR_RBC_TASK_CHECK_CANCELLED: case XR_RBC_TASK_MASK_CLEANUP: case XR_RBC_TASK_RESTORE_CLEANUP: break;
+        case XR_RBC_TASK_CHECK_CANCELLED: case XR_RBC_TASK_MASK_CLEANUP: case XR_RBC_TASK_RESTORE_CLEANUP:
+        case XR_RBC_REPLACED_ERROR_LEAVE: break;
+        case XR_RBC_CANCEL_CLEAR: case XR_RBC_UNWIND_END:
+            break;
+        case XR_RBC_FAIL_STATUS:
+            if (!rbc_bits_destination(s,v.a)) return false;
+            s->state[v.a] = RBC_BITS;
+            break;
+        case XR_RBC_FAIL_RETURN:
+            return rbc_string_exit(s);
         case XR_RBC_TASK_CANCEL:
             if (!rbc_task_state(s->state[v.a])) return false;
             break;
@@ -905,7 +914,7 @@ static XrRbcStatus rbc_string_graph_build(RbcStringGraph *g) {
             size_t target;
             if (!rbc_string_jump(f, pc, &target)) return XR_RBC_INVALID;
             g->indices[target] = 0;
-        } else if (xr_rbc_op_is_comparison(op)) {
+        } else if (xr_rbc_op_is_branch(op)) {
             if (pc + 2 >= f->code_count) return XR_RBC_INVALID;
             g->indices[pc + 1] = g->indices[pc + 2] = 0;
         }
@@ -1063,7 +1072,7 @@ static bool rbc_tracked_task_word(const RbcStringAdmission *s, XrRbcOperands v, 
     switch (v.op) {
     case XR_RBC_TASK_TRACK: case XR_RBC_JMP: case XR_RBC_MOV: case XR_RBC_RELOAD: case XR_RBC_SPILL:
     case XR_RBC_LOADI: case XR_RBC_LOADK: case XR_RBC_OWNER_DROP: case XR_RBC_OWNER_COPY: case XR_RBC_OWNER_EDGE:
-    case XR_RBC_ARITHMETIC_PANIC:
+    case XR_RBC_CANCEL_CLEAR: case XR_RBC_ARITHMETIC_PANIC:
         return true;
     case XR_RBC_TASK_AWAIT:
         return xr_rbc_consuming_await(v.c);
@@ -1080,7 +1089,7 @@ static bool rbc_tracked_task_word(const RbcStringAdmission *s, XrRbcOperands v, 
     case XR_RBC_TASK_SPAWN_BACKGROUND: case XR_RBC_TASK_SPAWN_MAIN_BACKGROUND: case XR_RBC_TASK_SPAWN_PINNED_BACKGROUND:
         return pc + 1 < s->function->code_count && xr_rbc_word_op(s->function->code[pc + 1]) == XR_RBC_TASK_TRACK;
     default:
-        return xr_rbc_op_is_comparison(v.op);
+        return xr_rbc_op_is_branch(v.op);
     }
 }
 
@@ -1099,6 +1108,33 @@ static bool rbc_string_block(RbcStringGraph *g, uint32_t index) {
         } else if (xr_rbc_op_is_immediate_comparison(v.op)) {
             return g->work.state[v.a] == RBC_BITS &&
                 rbc_string_propagate(g, pc + 1, false) && rbc_string_propagate(g, pc + 2, false);
+        } else if (xr_rbc_op_is_branch(v.op)) {
+            /* A failure of the next operation reaches the landing with the
+             * registers as they are before it, except that a failed join has
+             * already dropped its group. */
+            uint32_t next = pc + 2 < f->code_count ? f->code[pc + 2] : 0;
+            /* A marked scope raise consumes the group and always lands.
+             * The landing still has to retire every captured owner and
+             * close each active callable scope before leaving the frame. */
+            if (v.op == XR_RBC_CANCEL_MARK && pc + 2 < f->code_count &&
+                (xr_rbc_word_op(next) == XR_RBC_SCOPE_RAISE_OPEN || xr_rbc_word_op(next) == XR_RBC_SCOPE_RAISE_DRAINED)) {
+                uint32_t group = (next >> 8) & 255, status = (next >> 16) & 255;
+                if (xr_rbc_word_op(next) == XR_RBC_SCOPE_RAISE_OPEN) {
+                    if (g->work.state[group] != RBC_GROUP_OWNED || g->work.state[status] != RBC_BITS ||
+                        g->work.origin[status] != group + 1) return false;
+                } else if (g->work.state[group] != RBC_GROUP_DRAINED) return false;
+                g->work.state[group] = RBC_EMPTY;
+                return rbc_string_propagate(g, pc + 1, false);
+            }
+            if (v.op == XR_RBC_CANCEL_MARK && pc + 2 < f->code_count && xr_rbc_word_op(next) == XR_RBC_SCOPE_JOIN) {
+                uint32_t group = (next >> 8) & 255;
+                if (g->work.state[group] != RBC_GROUP_OWNED) return false;
+                g->work.state[group] = RBC_EMPTY;
+                if (!rbc_string_propagate(g, pc + 1, false)) return false;
+                g->work.state[group] = RBC_GROUP_OWNED;
+                return rbc_string_propagate(g, pc + 2, false);
+            }
+            return rbc_string_propagate(g, pc + 1, false) && rbc_string_propagate(g, pc + 2, false);
         } else if (v.op == XR_RBC_JMP) {
             size_t target;
             return rbc_string_jump(f, pc, &target) && rbc_string_propagate(g, target, target <= pc);

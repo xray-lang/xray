@@ -4,15 +4,17 @@ import sys
 
 
 def main():
-    for mode in ("dropped", "retained", "warn", "array"):
+    result = subprocess.run([sys.argv[1], "warn"], capture_output=True, text=True, timeout=10)
+    if (result.returncode != 0 or result.stdout or
+            result.stderr.count("[Unobserved Error]") != 1 or "at task.xr:4:2" not in result.stderr):
+        raise AssertionError(("warn", result))
+
+    # A panic terminates even if another reference still owns the task.
+    for mode in ("boundary", "dropped", "retained", "array"):
         result = subprocess.run([sys.argv[1], mode], capture_output=True, text=True, timeout=10)
-        kind = "Error" if mode == "warn" else "Panic"
-        marker = f"[Unobserved {kind}]"
-        if result.stderr.count(marker) != 1 or "at task.xr:4:2" not in result.stderr:
-            raise AssertionError((mode, result.stderr, result.returncode))
-        expected = 0 if mode == "warn" else 1
-        if result.returncode != expected or result.stdout:
-            raise AssertionError((mode, result.stdout, result.stderr, result.returncode))
+        expected = "[Uncaught Panic] E0420: division by zero\n"
+        if (result.returncode, result.stdout, result.stderr) != (1, "", expected):
+            raise AssertionError((mode, result))
 
     result = subprocess.run([sys.argv[1], "--blocking-exhaustion"], capture_output=True, text=True, timeout=10)
     expected = (

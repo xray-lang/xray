@@ -1,0 +1,24 @@
+struct Pair {
+    first: string
+    tag: i64
+    last: string
+}
+
+fn pair(n: i64) -> Pair {
+    return Pair{first: "a-${n}", tag: n, last: "b-${n}"}
+}
+
+fn inspect(n: i64) {
+    const left = pair(n)
+    const right = pair(n + 1)
+    const quotient = 12 / n
+    print(left.first, left.tag, left.last, quotient, right.first, right.tag, right.last)
+}
+
+fn run(n: i64) {
+    inspect(n)
+}
+
+run(2)
+run(0)
+run(3)

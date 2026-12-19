@@ -14,7 +14,8 @@
  * operation or held Array read that repeats an earlier one with the same
  * operands shares its result, two products of one factor that are added or
  * subtracted become one product, and pure integer results nothing reads any
- * more disappear. Held reads repeat only while no other operation intervenes.
+ * more disappear. A checked held read can also repeat across its unique
+ * success edge. Only pure arithmetic may intervene between reads.
  * Functions with cleanup blocks are copied unchanged. Output must be empty;
  * failure preserves input and any occupied output. */
 XR_FUNC XrLirStatus xr_lir_value_number(const XrLirModule *input, XrLirModule **output);

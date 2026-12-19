@@ -35,6 +35,9 @@ static void xfmt_emit_attribute(XrFmtContext *ctx, const XrAttribute *attr) {
         case ATTR_TEST_TIMEOUT:
             xfmt_write_fmt(ctx, "@test(timeout: %d)", attr->timeout);
             break;
+        case ATTR_TEST_PANICS:
+            xfmt_write_fmt(ctx, "@test(panics: \"E%04u\")", (unsigned)attr->panic_code);
+            break;
         case ATTR_BEFORE_EACH:
         case ATTR_AFTER_EACH:
         case ATTR_BEFORE_ALL:

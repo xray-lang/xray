@@ -2,8 +2,8 @@ import {box, forward, write} from "./public_generic_encode_provider"
 
 fn compare(value: string | Map<string, bool>) {
     const direct = try! JSON.stringify(value)
-    assertEqual(direct, try! forward(value))
-    assertEqual(direct, try! write(box(value)))
+    assert(direct == try! forward(value))
+    assert(direct == try! write(box(value)))
     if (value is string) { print(value) }
     else { print(value["雪"]) }
     print(direct)

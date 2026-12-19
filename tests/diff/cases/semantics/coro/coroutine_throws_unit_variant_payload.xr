@@ -1,0 +1,15 @@
+fn payload_body() throws(E2) -> i64 {
+    throw E2.Code { code: 7 }
+}
+
+enum E2 { Code { code: i64 } }
+
+fn run() {
+    var b = go payload_body()
+    match (b.awaitResult()) {
+        TaskResult.Error { error: e } => print("failed: payload variant"),
+        _ => print("other"),
+    }
+}
+
+run()

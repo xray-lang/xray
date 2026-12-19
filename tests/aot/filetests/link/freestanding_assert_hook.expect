@@ -4,7 +4,7 @@ contains=global-evidence profile=freestanding
 contains="standard_libraries": false
 c_contains=#include "xrt_core_freestanding.h"
 c_contains=xrt_freestanding_assertion_condition(
-c_contains=xrt_freestanding_assertion_equal(
+c_not_contains=xrt_freestanding_assertion_equal(
 c_not_contains=xrt_assertion_condition(
 c_not_contains=xrt_assertion_equal(
 c_not_contains=xrt_assert_condition_failed(

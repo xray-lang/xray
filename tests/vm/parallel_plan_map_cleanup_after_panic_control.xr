@@ -1,0 +1,21 @@
+import parallel
+var plan = try! parallel.Plan<i64>(parallel.Options(2), lane => lane)
+var mapped = try! plan.map(0..20000, (state, i) => {
+    return state + i
+})
+assert(len(mapped) == 20000)
+const afterMap = Atomic<i64>(0)
+try! plan.forEach(0..4, (state, i) => {
+    afterMap.add(1, Ordering.Relaxed)
+})
+print(afterMap.load(Ordering.Relaxed) == 4)
+var out: Array<i64> = []
+try! plan.mapInto(0..20000, ref out, (state, i) => {
+    return state + i
+})
+assert(len(out) == 20000)
+const afterMapInto = Atomic<i64>(0)
+try! plan.forEach(0..4, (state, i) => {
+    afterMapInto.add(1, Ordering.Relaxed)
+})
+print(afterMapInto.load(Ordering.Relaxed) == 4)

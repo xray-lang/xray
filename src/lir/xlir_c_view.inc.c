@@ -35,18 +35,10 @@ static const XrLirHomeWorkspace *c_view_workspace(LirC *c, const XrLirValueHomes
     const XrLirHomeWorkspace *workspace = &homes->workspaces[ordinal - 1];
     if (workspace->kind != XR_LIR_HOME_WORKSPACE_VIEW_HOLD || !homes->owned_frame_needed ||
         workspace->first_owner >= homes->frame.slot_count ||
-        workspace->temporary_first_owner >= homes->frame.slot_count ||
-        workspace->first_owner == workspace->temporary_first_owner ||
         workspace->offset > homes->frame.payload_size ||
         sizeof(XrtReadonlyWindowBundle) > homes->frame.payload_size - workspace->offset ||
-        workspace->temporary_offset > homes->frame.payload_size ||
-        sizeof(XrtReadonlyWindowBundle) > homes->frame.payload_size - workspace->temporary_offset ||
-        (workspace->offset <= workspace->temporary_offset ?
-            workspace->temporary_offset - workspace->offset : workspace->offset - workspace->temporary_offset) < sizeof(XrtReadonlyWindowBundle) ||
-        homes->frame.owned_offsets[workspace->first_owner] != workspace->offset + offsetof(XrtReadonlyWindowBundle, hold) ||
-        homes->frame.owned_offsets[workspace->temporary_first_owner] !=
-            workspace->temporary_offset + offsetof(XrtReadonlyWindowBundle, hold)) {
-        c_error(c, XR_LIR_C_INVALID_LIR, "Slice keeper lost its exact bundle and temporary slots"); return NULL;
+        homes->frame.owned_offsets[workspace->first_owner] != workspace->offset + offsetof(XrtReadonlyWindowBundle, hold)) {
+        c_error(c, XR_LIR_C_INVALID_LIR, "Slice keeper lost its exact bundle slot"); return NULL;
     }
     return workspace;
 }
@@ -60,8 +52,7 @@ static const XrLirHomeWorkspace *c_view_value_workspace(LirC *c, const XrLirValu
         workspace->type != home->type || home->size != sizeof(XrtReadonlyWindow) ||
         home->first_bytes >= homes->byte_count || home->byte_count != 1 ||
         homes->bytes[home->first_bytes].offset != 0 || homes->bytes[home->first_bytes].size != home->size ||
-        home->offset != workspace->offset + offsetof(XrtReadonlyWindowBundle, value) ||
-        home->temporary_offset != workspace->temporary_offset + offsetof(XrtReadonlyWindowBundle, value))) {
+        home->offset != workspace->offset + offsetof(XrtReadonlyWindowBundle, value))) {
         c_error(c, XR_LIR_C_INVALID_LIR, "Slice natural bytes disagree with their common keeper projection"); return NULL;
     }
     return workspace;
@@ -76,8 +67,7 @@ static bool c_view_value_valid(LirC *c, const XrLirValueHomes *homes, uint32_t v
             c_view_value_workspace(c, homes, value);
     if (!home->type || !home->parameter || home->view_parameter != home->parameter - 1 ||
         home->view_workspace || home->owner_count || home->first_owner != SIZE_MAX ||
-        home->temporary_first_owner != SIZE_MAX || home->offset != SIZE_MAX ||
-        home->temporary_offset != SIZE_MAX || home->size != sizeof(XrtReadonlyWindow) ||
+        home->offset != SIZE_MAX || home->size != sizeof(XrtReadonlyWindow) ||
         !homes->bytes || home->byte_count != 1 || home->first_bytes >= homes->byte_count ||
         homes->bytes[home->first_bytes].offset || homes->bytes[home->first_bytes].size != home->size) {
         c_error(c, XR_LIR_C_INVALID_LIR, "Slice formal lost its complete slotless borrowed representation"); return false;
@@ -101,19 +91,16 @@ static const XrLirHomeWorkspace *c_view_borrow_stage(LirC *c, const XrLirValueHo
     if (!target_workspace || stage->kind != XR_LIR_HOME_WORKSPACE_VIEW_BORROW_STAGE ||
         stage->type != target->type || stage->value != transfer.source || stage->block != edge->block ||
         !stage->instruction || stage->first_owner >= homes->frame.slot_count ||
-        stage->first_owner == target_workspace->first_owner || stage->first_owner == target_workspace->temporary_first_owner ||
+        stage->first_owner == target_workspace->first_owner ||
         stage->offset % _Alignof(XrtManagedHeader *) || stage->offset > homes->frame.payload_size ||
         sizeof(XrtManagedHeader *) > homes->frame.payload_size - stage->offset ||
-        homes->frame.owned_offsets[stage->first_owner] != stage->offset ||
-        stage->temporary_offset != SIZE_MAX || stage->temporary_first_owner != SIZE_MAX) {
+        homes->frame.owned_offsets[stage->first_owner] != stage->offset) {
         c_error(c, XR_LIR_C_INVALID_LIR, "Slice edge stage is not an independent Header owner"); return NULL;
     }
     return stage;
 }
 static void c_view_home_parts(LirC *c, const XrLirHomeWorkspace *workspace) {
-    c_format(c, "xrl_frame, (unsigned char *)xrl_payload + %zu,\n", workspace->offset);
-    c_format(c, "        (unsigned char *)xrl_payload + %zu, %zu, %zu",
-        workspace->temporary_offset, workspace->first_owner, workspace->temporary_first_owner);
+    c_format(c, "xrl_frame, (unsigned char *)xrl_payload + %zu, %zu", workspace->offset, workspace->first_owner);
 }
 static void c_view_home(LirC *c, const XrLirHomeWorkspace *workspace) {
     c_text(c,"&(XrtInlineValueHome){"); c_view_home_parts(c,workspace); c_text(c,"}");
@@ -177,6 +164,23 @@ static void c_view_cleanup(LirC *c, const XrLirInstructionView *v, uint32_t sour
     c_text(c, "    if (xrl_frame) {\n    XrtManagedStatus status = xrt_array_slice_clear(");
     c_view_home_parts(c, workspace); c_text(c, ");\n"); c_array_require(c, source); c_text(c, "    }\n");
 }
+/* Reject a failed view operation before publishing any result. */
+static void c_view_require(LirC *c, uint32_t source) {
+    c_text(c, "    if (status != XRT_MANAGED_OK) {\n        xrt_fatal_managed(");
+    c_text(c, c_exec(c));
+    c_text(c, ", status, ");
+    c_owned_source(c, source);
+    c_text(c, ");\n");
+    c_text(c, "    }\n");
+}
+static void c_view_index_require(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    c_format(c, "    if (status == XRT_MANAGED_BOUNDS) xrt_fatal_index(%s, UINT32_C(%" PRIu32 "), ", c_exec(c), source);
+    c_value(c, v->operands[1]);
+    c_text(c, ", (");
+    c_value(c, v->operands[0]);
+    c_text(c, ").count);\n");
+    c_view_require(c, source);
+}
 static void c_view_bind(LirC *c, const XrLirInstructionView *v,
     const XrLirSliceIntrinsic *shape, const XrLirHomeWorkspace *workspace, uint32_t source) {
     const char *kind = c_array_kind(shape->element);
@@ -192,7 +196,7 @@ static void c_view_bind(LirC *c, const XrLirInstructionView *v,
         }
     }
     /* All allocating setup precedes the checked binding borrow. The receiver
-     * then retains into a true temporary without an allocating callback. */
+     * then retains the new keeper without an allocating callback. */
     c_values_ensure(c, source);
     c_text(c, "    { XrtManagedStatus status;\n");
     if (shape->operation == XR_LIR_SLICE_OP_BUFFER_MUT_NEW || shape->operation == XR_LIR_SLICE_OP_BUFFER_NEW) {
@@ -217,16 +221,20 @@ static void c_view_bind(LirC *c, const XrLirInstructionView *v,
     } else if (shape->operation == XR_LIR_SLICE_OP_NEW) {
         c_text(c, "    const XrtManagedHeader *owner = NULL;\n");
         if (state) {
-            c_text(c, "    const void *borrowed = NULL;\n    xrt_module_require(xrt_module_borrow(");
+            c_state_check_value(c, v->operands[0], source);
+            c_text(c, "    const void *borrowed = NULL;\n");
+            c_state_require(c);
+            c_text(c, "xrt_module_borrow(");
             c_value(c, v->operands[0]);
-            c_format(c, ", &borrowed), UINT32_C(%" PRIu32 "));\n", source);
+            c_text(c, ", &borrowed)");
+            c_state_require_end(c, source);
             c_text(c, "    memcpy(&owner, borrowed, sizeof(owner));\n");
         } else if (shape->binding_type == XR_LIR_STRING) {
             c_text(c, "    owner = (const XrtManagedHeader *)");
             c_value(c, v->operands[0]); c_text(c, ";\n");
         } else {
             c_text(c, "    status = xrt_place_borrow(");
-            c_value(c, v->operands[0]); c_text(c, ", &owner);\n"); c_array_require(c, source);
+            c_value(c, v->operands[0]); c_text(c, ", &owner);\n"); c_view_require(c, source);
         }
         if (shape->binding_type == XR_LIR_STRING_CELL || shape->binding_type == XR_LIR_STRING ||
             shape->state_string) {
@@ -248,7 +256,7 @@ static void c_view_bind(LirC *c, const XrLirInstructionView *v,
         c_view_home(c, workspace);
         c_format(c, ", %s, &", kind); c_value(c, v->operands[0]);
     }
-    c_text(c, ");\n"); c_array_require(c, source); c_text(c, "    }\n");
+    c_text(c, ");\n"); c_view_require(c, source); c_text(c, "    }\n");
 }
 static void c_view_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (v->op == XR_LIR_SLICE_CLEANUP || v->op == XR_LIR_SLICE_FORMAL_CLEANUP) {
@@ -270,70 +278,69 @@ static void c_view_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
         if (binding) { c_view_bind(c, v, &shape, workspace, source); return; }
         if (home->view_storage == XR_LIR_SLICE_STORAGE_BORROWED_FORMAL) return;
         c_text(c, "    { XrtManagedStatus status = xrt_array_slice_clear("); c_view_home_parts(c, workspace);
-        c_text(c, ");\n"); c_array_require(c, source); c_text(c, "    }\n"); return;
+        c_text(c, ");\n"); c_view_require(c, source); c_text(c, "    }\n"); return;
     }
     if (shape.operation == XR_LIR_SLICE_OP_MUT_SET) {
         c_text(c, "    { XrtManagedStatus status = xrt_mutable_window_write_bits(&");
         c_value(c, value);
         c_format(c, ", %s", c_array_kind(shape.element));
         for (uint32_t a = 1; a < v->operand_count; ++a) { c_text(c, ", "); c_value(c, v->operands[a]); }
-        c_text(c, ");\n"); c_array_require(c, source); c_text(c, "    }\n"); return;
+        c_text(c, ");\n"); c_view_index_require(c, v, source); c_text(c, "    }\n"); return;
     }
     if (shape.operation == XR_LIR_SLICE_OP_STRICT_UTF8) {
-        const XrLirValueHome *result = &c->homes->values[v->result];
-        XR_CHECK(result->owner_count == 1 && result->temporary_offset != SIZE_MAX,
-            "strict decoding has a stable nullable owner offset");
+        XR_CHECK(c->homes->values[v->result].owner_count == 1, "strict decoding yields a one-owner Nullable");
         c_values_ensure(c, source);
-        c_format(c, "    { XrtManagedStatus status = xrt_window_strict_utf8(xrl_frame, %zu, %zu, %zu, "
-            "%zu + offsetof(%s, payload), &", result->first_owner, result->temporary_first_owner,
-            result->offset, result->temporary_offset, c_type(c, v->type));
+        c_text(c, "    { XrtManagedHeader *xrl_made = NULL;\n      XrtManagedStatus status = xrt_window_strict_utf8(&");
         c_value(c, value);
         c_text(c, ", ");
         c_owned_source(c, source);
-        c_text(c, ");\n        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, ");
-        c_owned_source(c, source);
-        c_text(c, ");\n    }\n");
+        c_text(c, ", &xrl_made);\n");
+        c_view_require(c, source);
+        c_nullable_home_close(c, v->result);
         return;
     }
     if (shape.operation == XR_LIR_SLICE_OP_LOSSY_UTF8) {
         const XrLirValueHome *result = &c->homes->values[v->result];
-        if (result->owner_count != 1 || result->temporary_first_owner == SIZE_MAX) {
-            c_error(c, XR_LIR_C_INVALID_LIR, "lossy decoding has no String result staging");
+        if (result->owner_count != 1 || result->first_owner == SIZE_MAX) {
+            c_error(c, XR_LIR_C_INVALID_LIR, "lossy decoding has no String result home");
             return;
         }
         c_values_ensure(c, source);
-        c_format(c, "    { XrtManagedStatus status = xrt_window_lossy_utf8(xrl_frame, %zu, &",
-            result->temporary_first_owner);
+        c_text(c, "    { XrtManagedHeader *xrl_made = NULL;\n      XrtManagedStatus status = xrt_window_lossy_utf8(&");
         c_value(c, value);
-        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
-        c_array_require(c, source);
-        c_text(c, "    }\n");
-        c_values_publish_leaf(c, v->result, source);
+        c_format(c, ", UINT32_C(%" PRIu32 "), &xrl_made);\n", source);
+        c_view_require(c, source);
+        c_frame_home_store(c, result->first_owner);
+        c_text(c, "xrl_made);\n    }\n");
         return;
     }
     if (shape.operation == XR_LIR_SLICE_OP_COPY) {
         const XrLirValueHome *result = &c->homes->values[v->result];
-        if (result->owner_count != 1 || result->temporary_first_owner == SIZE_MAX) {
-            c_error(c, XR_LIR_C_INVALID_LIR, "Slice copy has no true Array result staging"); return;
+        if (result->owner_count != 1 || result->first_owner == SIZE_MAX) {
+            c_error(c, XR_LIR_C_INVALID_LIR, "Slice copy has no Array result home"); return;
         }
         c_values_ensure(c, source);
-        c_format(c, "    xrt_native_window_copy(xrl_frame, %zu, %s, &", result->temporary_first_owner, c_array_kind(shape.element));
-        c_value(c, value); c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
-        c_values_publish_leaf(c, v->result, source); return;
+        c_text(c, "    { XrtManagedHeader *xrl_made = NULL;\n");
+        c_format(c, "    XrtManagedStatus status = xrt_native_window_copy(%s, &", c_array_kind(shape.element));
+        c_value(c, value); c_format(c, ", UINT32_C(%" PRIu32 "), &xrl_made);\n", source);
+        c_view_require(c, source);
+        c_frame_home_store(c, result->first_owner);
+        c_text(c, "xrl_made);\n    }\n");
+        return;
     }
     if (shape.operation == XR_LIR_SLICE_OP_LEN || shape.operation == XR_LIR_SLICE_OP_MUT_LEN) {
         bool mutable = shape.operation == XR_LIR_SLICE_OP_MUT_LEN;
         c_format(c, "    { XrtManagedStatus status = xrt_%swindow_length(&", mutable ? "mutable_" : "");
         c_value(c, value);
         if (mutable) c_format(c, ", %s", c_array_kind(shape.element));
-        c_format(c, ", &v%" PRIu32 ");\n", v->result); c_array_require(c, source); c_text(c, "    }\n"); return;
+        c_format(c, ", &v%" PRIu32 ");\n", v->result); c_view_require(c, source); c_text(c, "    }\n"); return;
     }
     if (shape.operation == XR_LIR_SLICE_OP_GET || shape.operation == XR_LIR_SLICE_OP_MUT_GET) {
         const char *prefix = shape.operation == XR_LIR_SLICE_OP_MUT_GET ? "mutable_" : "";
         c_format(c, "    { uint64_t bits = 0;\n    XrtManagedStatus status = xrt_%swindow_read_bits(&", prefix);
         c_value(c, value);
         c_format(c, ", %s, ", c_array_kind(shape.element)); c_value(c, v->operands[1]); c_text(c, ", &bits);\n");
-        c_array_require(c, source);
+        c_view_index_require(c, v, source);
         if (shape.element == XR_LIR_I64) c_format(c, "    memcpy(&v%" PRIu32 ", &bits, sizeof(bits));\n", v->result);
         else c_format(c, "    v%" PRIu32 " = (%s)bits;\n", v->result, c_type(c, v->type));
         c_text(c, "    }\n"); return;
@@ -376,10 +383,8 @@ static void c_view_call_instruction(LirC *c, const XrLirInstructionView *v, uint
     c_text(c, "    "); c_function_name(c, v->callee);
     XrLirFunctionView signature;
     xr_lir_function_view(c->request->module,(XrLirFunction){c->request->module,v->callee},&signature);
-    c_format(c, "((XrlLanding_%" PRIu32 "){xrl_frame, %zu, %zu, ",
-        v->callee, workspace->first_owner, workspace->temporary_first_owner);
-    c_format(c, "(void *)((unsigned char *)xrl_payload + %zu), (void *)((unsigned char *)xrl_payload + %zu)}",
-        workspace->offset, workspace->temporary_offset);
+    c_format(c, "((XrlLanding_%" PRIu32 "){xrl_frame, %zu, ", v->callee, workspace->first_owner);
+    c_format(c, "(void *)((unsigned char *)xrl_payload + %zu)}", workspace->offset);
     for (uint32_t a = 0; a < v->operand_count && c_request_poll(c); ++a) {
         c_text(c, ", "); c_call_argument(c, signature.parameter_types[a], v->operands[a]);
     }

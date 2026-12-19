@@ -2,36 +2,20 @@ import parallel
 
 const touched = Atomic<i64>(0)
 
-try {
-    var failed = parallel.reduce(
-        0..20000,
-        "",
-        (i) => {
-            touched.add(1, Ordering.Relaxed)
-            if (i == 10000) {
-                var zero = i - 10000
-                return string(10 / zero)
-            }
-            return "x"
-        },
-        (a, b) => a + b,
-        parallel.Options(4)
-    )
-    print(len(failed))
-    print("miss")
-} catch panic (p) {
-    print(p.code == 420)
-    print(p.message.contains("division by zero"))
-}
-
-print(touched.load(Ordering.Relaxed) > 0)
-
-var after = parallel.reduce(
-    0..1000,
+print("dispatch")
+var failed = try! parallel.reduce(
+    0..20000,
     "",
-    (i) => "a",
+    (i) => {
+        touched.add(1, Ordering.Relaxed)
+        if (i == 10000) {
+            var zero = i - 10000
+            return string(10 / zero)
+        }
+        return "x"
+    },
     (a, b) => a + b,
     parallel.Options(4)
 )
-
-print(len(after))
+print(len(failed))
+print("miss")

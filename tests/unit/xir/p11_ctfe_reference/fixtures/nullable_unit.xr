@@ -12,7 +12,6 @@ fn foldedWitness() -> i64 {
         some != null && none == null ? 42 : 0
     }
 }
-fn panicUnit() { const zero = 0; const ignored = 1 / zero }
 const ordinary: () = never()
 const some: ()? = ()
 const none: ()? = null
@@ -34,9 +33,6 @@ const items: Array<()?> = [none, some]
 print(items[0] == null)
 print(items[1] != null)
 print(foldedWitness())
-try { const unwrappedNone: () = none! } catch panic (p) { print(p.code) }
-try { const result = panicUnit(); print("unreached") }
-catch panic (p) { print(p.code) }
 fn worker() {}
 const task: Task<()> = go worker()
 await task

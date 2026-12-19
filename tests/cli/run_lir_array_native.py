@@ -34,7 +34,7 @@ def main() -> None:
              "panic_map_index_missing", "panic_map_direct_missing", "panic_map_formal_missing", "panic_map_stationary_cleanup", "panic_nullable_managed", "callable_map_capture", "callable_map_value", "callable_unit_owned", "reject_owned_binding",
              "range_fill", "rune_sort", "panic_range_negative", "panic_range_reversed", "panic_range_end",
              "snapshots", "array_local_move_cow", "array_local_move_cfg", "panic_array_local_move_bounds",
-             "array_move_parameter", "panic_array_move_parameter_bounds",
+             "array_move_parameter", "array_move_lengths", "array_local_branches", "array_local_update", "array_local_return", "collection_local_return", "panic_array_move_parameter_bounds",
              "callable_local_class_ref", "class_local_ref", "class_local_ref_yield", "class_local_ref_yield_helper", "class_local_ref_cancel",
              "panic_class_local_ref_yield", "class_state_ref", "class_state_ref_caller_yield", "panic_class_state_ref_bounds",
              "values", "strings", "imports", "conditional", "class_constructor_array_field", "class_recursive_snapshot", "class_recursive_sum", "array_class_elements", "bool_values",
@@ -69,7 +69,7 @@ def main() -> None:
              "view_copy_unused_parameter", "view_call_module_write", "view_map_capture", "panic_nullable_view", "string_append_values", "string_append_ref",
              "string_join", "string_append_loop", "string_append_assignment", "string_append_grouping",
              "string_append_invariant", "string_append_carried_literal", "string_parameter_loop", "panic_nullable_string_append", "map_snapshots", "map_display",
-             "map_stationary_reads", "map_mixed_scalar_cycle", "map_local_forwarding", "map_edit_lifetime",
+             "map_stationary_reads", "map_mixed_scalar_cycle", "map_local_read", "map_local_forwarding", "map_edit_lifetime",
              "map_key_mutation", "map_borrowed_literal_key",
              "set_values", "yaml_typed_values", "yaml_stringify_values", "yaml_parse_values", "xml_report_roundtrip")
     rejected_sources = {
@@ -218,6 +218,16 @@ def main() -> None:
         environment["PATH"] = str(binary.parent) + os.pathsep + environment.get("PATH", "")
     gate = SpawnGate()
 
+    def local_retirement(body):
+        # A fatal instruction cannot jump to cleanup. Every owner must
+        # still be moved or dropped along the ordinary control flow.
+        assert "xrl_pending" not in body
+        owners = re.findall(r"XrtManagedHeader \*(xrl_owner\d+) = NULL;", body)
+        moves = re.findall(r"xrt_managed_home_take\(&(xrl_owner\d+)\)", body)
+        clears = re.findall(r"xrt_managed_home_clear\(&(xrl_owner\d+)\)", body)
+        assert owners and set(moves + clears) == set(owners)
+        return owners, moves, clears
+
     def run_ordinary(name, work, run, failures):
         if name == "class_field_copy_ref_local":
             source = root / "tests/diff/cases/semantics/oop/class_field_copy_ref_local.xr"
@@ -227,16 +237,26 @@ def main() -> None:
             oracle = source.with_suffix(".out")
         panic = name.startswith("panic_")
         panic_location = source.name.encode()
-        if name == "panic_array_repeated_affine_bounds":
-            panic_location += b":7:13-7:13"
-        if name == "panic_array_local_move_bounds":
-            panic_location += b":5:5-5:5"
-        if name == "panic_array_move_parameter_bounds":
-            panic_location += b":2:5-2:5"
-        if name == "panic_class_state_ref_bounds":
-            panic_location += b":12:5-12:5"
-        if name in ("panic_array_reserve_negative", "panic_array_with_capacity_negative"):
-            diagnostic = b"[Uncaught Panic] E0422:"
+        bounds = {
+            "panic_array_local_move_bounds": (50, 3, "5:5 8:1"),
+            "panic_array_move_parameter_bounds": (3, 2, "2:5 8:11 11:1"),
+            "panic_array_repeated_affine_bounds": (2, 2, "7:13 14:1"),
+            "panic_bounds": (2, 1, "2:1"),
+            "panic_class_state_ref_bounds": (3, 1, "12:5 16:7"),
+            "panic_get_i64_negative": (-1, 2, "3:1"),
+            "panic_get_inline_length": (1, 1, "3:7"),
+            "panic_get_u64_huge": (9223372036854775807, 2, "3:1"),
+            "panic_get_u8_length": (2, 2, "3:1"),
+            "panic_region_get": (1, 1, "5:9 10:1"),
+            "panic_region_set": (1, 1, "5:9 10:1"),
+        }.get(name)
+        range_panic = name in ("panic_array_reserve_negative", "panic_array_with_capacity_negative",
+                               "panic_repeat_negative", "panic_repeat_string_negative")
+        if bounds is not None:
+            index, length, frames = bounds
+            diagnostic = f"[Uncaught Panic] E0430: array index out of range: {index} (length {length})\n".encode()
+        elif range_panic:
+            diagnostic = b"[Uncaught Panic] E0422: numeric conversion is out of range\n"
             panic_location = b""
         elif name in ("panic_class_local_ref_yield", "panic_class_i64_ref_call", "panic_class_unit_ref_call"):
             diagnostic = b"[Uncaught Panic] E0420: division by zero"
@@ -246,8 +266,17 @@ def main() -> None:
             panic_location = b""
         elif name.startswith("panic_nullable_"):
             diagnostic = b"[Uncaught Panic] E0413:"
+        elif "unpublished" in name:
+            diagnostic = b"[Uncaught Panic] E0505: module value read before its initializer ran\n"
+            panic_location = b""
         else:
             diagnostic = b"XR_RUN_6002: value operation rejected"
+
+        def matches_diagnostic(err):
+            if range_panic or bounds is not None:
+                return err == diagnostic
+            return diagnostic in err and panic_location in err
+
         status, _, _ = run(name + "-check", [binary, "check", source], 0)
         if status:
             return
@@ -256,13 +285,19 @@ def main() -> None:
             result = run(name + f"-vm-{repeat}", [binary, "run", source], 1 if panic else 0)
             _, out, err = result
             if panic:
-                if out or diagnostic not in err or panic_location not in err:
+                if out or not matches_diagnostic(err):
                     failures.append((name, "VM runtime diagnostic", out, err))
             elif out != oracle.read_bytes() or err:
                 failures.append((name, "VM output", out, err))
             if reference is not None and reference != result:
                 failures.append((name, "VM repeat", reference, result))
             reference = result
+        if bounds is not None:
+            trace = "".join(f"    at {source}:{point}\n" for point in frames.split())
+            expected = diagnostic + b"Stack trace:\n" + trace.encode("utf-8")
+            _, out, err = run(name + "-trace", [binary, "run", source], 1, backtrace=True)
+            if out or err != expected:
+                failures.append((name, "VM bounds trace", out, err, expected))
         generated = work / (name + ".c")
         status, _, _ = run(name + "-c", [binary, "build", "-c", source, "-o", generated], 0)
         if status:
@@ -278,8 +313,86 @@ def main() -> None:
             assert generated_text.count("(void)xrt_native_call_i64_field(") == expected_calls, name
         if name in ("array_move_parameter", "panic_array_move_parameter_bounds"):
             transfers = 2 if name == "array_move_parameter" else 1
-            assert generated_text.count("xrt_managed_slot_take(") == transfers, name
-            assert generated_text.count("xrt_managed_slot_adopt(") == transfers, name
+            # Each moved Array leaves its caller home once and enters the callee as an argument.
+            moved = re.findall(r"XrtManagedHeader \*(xrl_moved\d+) = xrt_managed_home_take\(", generated_text)
+            assert len(moved) == transfers, name
+            assert all(re.search(r"xrl_f\d+(?:_s)?\([^;]*\b" + owner + r"\b", generated_text) for owner in moved), name
+        if name == "array_local_branches":
+            bodies = re.findall(r"^static int64_t xrl_f\d+(?:_s)?\([^\n]*\bp0[^\n]*\) \{\n(.*?)^}",
+                                generated_text, re.MULTILINE | re.DOTALL)
+            assert len(bodies) == 2
+            for body in bodies:
+                assert not any(token in body for token in ("xrl_frame", "xrl_payload", "xrl_root", "xrl_edge_"))
+                owners, moves, clears = local_retirement(body)
+                if "xrl_old" in body:
+                    assert len(clears) == len(set(clears)) == 3 and set(moves).isdisjoint(clears)
+                else:
+                    assert not moves and len(owners) == 2 and sorted(clears) == sorted(owners * 2)
+            selected, = (body for body in bodies if "xrl_old" in body)
+            # A multi-owner edge snapshots both sources before the first publication.
+            assert re.search(r"(?:XrtManagedHeader \* v\d+ = xrt_managed_home_take\(&xrl_owner\d+\);\s+){2}"
+                             r"XrtManagedHeader \*xrl_old0 = xrl_owner\d+;", selected)
+            count, = (body for body in bodies if "xrt_managed_home_take(&p0)" in body)
+            assert "xrt_fatal_index(" in count and "xrl_hn" in count
+        if name == "collection_local_return":
+            # Exact direct returns of a String, a Map and a Set. Their caller
+            # keeps all three alive while computing the sum of the lengths.
+            functions = re.findall(r"^static XrtManagedHeader \* (xrl_f\d+)\([^\n]*\) \{\n(.*?)^}",
+                                   generated_text, re.MULTILINE | re.DOTALL)
+            assert len(functions) == 3 and "XrlLanding_" not in generated_text
+            caller, = re.findall(r"^static int64_t xrl_f\d+\(XrtManagedHeader \* p0, int64_t p1\) \{\n(.*?)^}",
+                                 generated_text, re.MULTILINE | re.DOTALL)
+            assert all(not any(token in body for token in ("xrl_frame", "xrl_payload", "xrl_root"))
+                       for body in [caller] + [body for _, body in functions])
+            for fn, body in functions:
+                assert re.search(r"xrl_returned = xrt_managed_home_take\(&xrl_owner\d+\);", body)
+                assert body.count("return xrl_returned;") == 1 and "return NULL;" not in body
+                owners, moves, clears = local_retirement(body)
+                assert len(moves) == 1 and sorted(moves + clears) == sorted(owners)
+                assert re.search(r"xrt_managed_home_store\(&xrl_owner\d+, " + fn + r"\(", caller)
+            owners, moves, clears = local_retirement(caller)
+            assert len(owners) == 3 and not moves and clears == owners
+        if name == "array_local_return":
+            # Both callers consume one returned owner. The saved array
+            # must remain live while the other caller builds its own result.
+            (fn, body), = re.findall(r"^static XrtManagedHeader \* (xrl_f\d+)\(int64_t p0\) \{\n(.*?)^}",
+                                     generated_text, re.MULTILINE | re.DOTALL)
+            assert not re.search(r"xrl_f\d+_s\b|XrlLanding_|xrl_return_", generated_text)
+            assert not any(token in body for token in ("xrl_frame", "xrl_root", "xrl_payload"))
+            assert re.search(r"xrl_returned = xrt_managed_home_take\(&xrl_owner\d+\);", body)
+            assert body.count("return xrl_returned;") == 1
+            assert len(re.findall(r"xrt_managed_home_store\(&xrl_owner\d+, " + fn + r"\(", generated_text)) == 2
+            caller, = re.findall(r"^static void xrl_f\d+\(int64_t p0\) \{\n(.*?)^}", generated_text,
+                                 re.MULTILINE | re.DOTALL)
+            saved, = re.findall(r"xrt_managed_home_store\(&(xrl_owner\d+), " + fn + r"\(", caller)
+            call, = re.finditer(r" = xrl_f\d+\(p0\);", caller)
+            assert caller.index(fn + "(") < call.start() < caller.index("xrt_managed_home_clear(&" + saved + ")")
+            assert re.search(r"xrl_he\d+\[\(size_t\)v\d+\]", caller[call.end():])
+        if name == "array_local_update":
+            body, = re.findall(r"^static int64_t xrl_f\d+(?:_s)?\([^\n]*\bp0,[^\n]*\bp1\) \{\n(.*?)^}",
+                               generated_text, re.MULTILINE | re.DOTALL)
+            assert re.findall(r"xrt_managed_home_take\(&p(\d+)\)", body) == ["0", "1"]
+            assert not any(token in body for token in ("xrl_frame", "xrl_payload", "xrl_root", "(XrtPlace)"))
+            assert re.findall(r"xrt_native_array_held_update_owner\(&xrl_owner\d+, [^\n]+?XRT_ARRAY_UPDATE_(\w+)",
+                              body) == ["SET", "PUSH"]
+            owners, moves, clears = local_retirement(body)
+            assert len(owners) == 2 and not moves and clears == owners
+        if name == "array_move_lengths":
+            bodies = re.findall(r"^static int64_t xrl_f\d+(?:_s)?\([^\n]*\bp0,[^\n]*\bp1\) \{\n(.*?)^}", generated_text,
+                                re.MULTILINE | re.DOTALL)
+            assert len(bodies) == 2
+            for body in bodies:
+                assert re.findall(r"xrt_managed_home_take\(&p(\d+)\)", body) == ["0", "1"]
+            read, = (body for body in bodies if "xrl_owner" in body)
+            assert not any(token in read for token in ("xrl_frame", "xrl_payload", "xrl_root", "xrl_pending"))
+            assert sorted(re.findall(r"xrt_managed_home_clear\(&xrl_owner(\d+)\)", read)) == ["0", "1"]
+            change, = (body for body in bodies if "xrt_native_array_held_update_owner(" in body)
+            assert "xrl_pending" not in change and change.count("if (!xrl_frame)") == 1
+            assert change.index("xrl_enter_payload(") < change.index("xrt_managed_home_take(&p0)")
+            assert "xrt_managed_drop(p" not in change and "xrt_managed_home_clear(&p" not in change
+            assert change.count("xrt_managed_frame_leave(") == 1
+            assert change.index("xrt_managed_home_take(&p1)") < change.index("xrt_managed_frame_leave(")
+            assert "xrt_fatal_index(" in change and "xrt_fatal_managed(" in change
         if name == "class_local_ref_yield":
             assert "xrt_managed_frame_park(" in generated_text and "xrt_managed_frame_resume(" in generated_text
             assert "xrt_managed_frame_discard(&frame->owned)" in generated_text
@@ -312,8 +425,8 @@ def main() -> None:
         if name == "held_bounds":
             # forward and shared check no index; growing checks only the read
             # after its loop; unproven checks its six other accesses.
-            checks = [body.count("XRT_MANAGED_BOUNDS") for body in re.findall(
-                r"^static [^\n]* xrl_f\d+\([^\n]*\) \{\n(.*?)^}", generated_text, re.MULTILINE | re.DOTALL)
+            checks = [body.count("xrt_fatal_index(") for body in re.findall(
+                r"^static [^\n]* xrl_f\d+(?:_s)?\([^\n]*\) \{\n(.*?)^}", generated_text, re.MULTILINE | re.DOTALL)
                 if "xrl_he" in body]
             assert sorted(checks) == [0, 0, 1, 6], checks
             # Every held chain here stays in one owner home, so its views share
@@ -348,7 +461,7 @@ def main() -> None:
                           if "XRT_ARRAY_UPDATE_UNSHARE" in path]
                 return max((len(re.findall(r"^    if \((?!!xrl_hu)[^\n]*\) \{$", path, re.MULTILINE)) for path in checks),
                            default=0)
-            held_bodies = [body for body in re.findall(r"^static [^\n]* xrl_f\d+\([^\n]*\) \{\n(.*?)^}", generated_text,
+            held_bodies = [body for body in re.findall(r"^static [^\n]* xrl_f\d+(?:_s)?\([^\n]*\) \{\n(.*?)^}", generated_text,
                                                       re.MULTILINE | re.DOTALL) if "xrl_he" in body]
             shapes = sorted((body.count("XRT_ARRAY_UPDATE_UNSHARE"), body.count("XRT_ARRAY_UPDATE_SET"), entry_branches(body))
                             for body in held_bodies)
@@ -371,25 +484,35 @@ def main() -> None:
                 assert "(uint64_t)v" + rejoin.group(2) + " + " in body, body
             # No runtime path sits inside a loop's hot path: each is reached
             # by a jump to the code after the function's blocks.
-            for body in re.findall(r"^static [^\n]* xrl_f\d+\([^\n]*\) \{\n(.*?)^}", generated_text,
+            for body in re.findall(r"^static [^\n]* xrl_f\d+(?:_s)?\([^\n]*\) \{\n(.*?)^}", generated_text,
                                    re.MULTILINE | re.DOTALL):
                 hot = body.split("\nxrl_cold", 1)[0]
-                assert "xrt_native_array_held_update_place(" not in hot, hot
-        # Every owned append runs on a held String: an inline copy with the
-        # ordinary in-place append as its only runtime path.
+                assert "xrt_native_array_held_update_owner(" not in hot, hot
+        # The held receiver is already a unique owner field. Only an
+        # actual dynamic binding still goes through the Place write guard.
         if name.startswith("string_append_"):
             assert "xrt_native_string_append_window(" not in generated_text, name
+            held, dynamic = {
+                "string_append_assignment": (4, 0), "string_append_grouping": (5, 0),
+                "string_append_invariant": (12, 0), "string_append_carried_literal": (7, 0),
+                "string_append_loop": (3, 0), "string_append_values": (5, 1),
+            }[name]
+            assert generated_text.count("xrt_native_string_append_place(") == dynamic
+            if dynamic:
+                assert generated_text.count("xrt_native_string_append_place((XrtPlace){.external=") == dynamic
+            if name in ("string_append_carried_literal", "string_append_grouping",
+                        "string_append_invariant", "string_append_loop"):
+                assert "xrl_frame" not in generated_text and "xrl_payload" not in generated_text
+                assert generated_text.count("XrtManagedHeader **xrl_left = &xrl_owner") == held
+            assert generated_text.count("xrt_native_string_append_owned(") == held
+            assert generated_text.count("xrt_managed_home_store(xrl_left, xrt_native_string_append_owned(") == held
+            for body in re.findall(r"^static [^\n]* xrl_f\d+(?:_s)?\([^\n]*\) \{\n(.*?)^}", generated_text,
+                                   re.MULTILINE | re.DOTALL):
+                assert "xrt_native_string_append_owned(" not in body.split("\nxrl_cold", 1)[0]
         if name == "string_append_assignment":
-            assert generated_text.count("xrt_native_string_append_owned(") == 0
-            assert generated_text.count("xrt_native_string_append_place(") == 4
             assert generated_text.count("xrt_native_string_concat_create(") == 1
         if name == "string_append_grouping":
-            assert generated_text.count("xrt_native_string_append_owned(") == 0
-            assert generated_text.count("xrt_native_string_append_place(") == 5
             assert generated_text.count("xrt_native_string_concat_create(") == 2
-        if name == "string_append_invariant":
-            assert generated_text.count("xrt_native_string_append_owned(") == 0
-            assert generated_text.count("xrt_native_string_append_place(") == 12
         if name == "string_append_carried_literal":
             # The two-byte literals passed to the calls expanded into main's
             # loop append their constant bytes. A suffix that is a parameter,
@@ -410,16 +533,32 @@ def main() -> None:
                                  generated_text)
             assert len(updates) == (2 if name == "map_edit_lifetime" else 1) and len(set(updates)) == 1
         if name == "map_stationary_reads":
-            readers = {function for function, body in re.findall(
-                r"^static int64_t xrl_f(\d+)\([^\n]*\) \{\n(.*?)^}", generated_text, re.MULTILINE | re.DOTALL
-            ) if "xrt_map_lookup_i64(" in body}
-            moving = {function for function, body in re.findall(
-                r"^static XrtManagedStatus xrl_edge_(\d+)_\d+_\d+\([^\n]*\) \{\n(.*?)^}",
-                generated_text, re.MULTILINE | re.DOTALL
-            ) if "xrl_move_" in body or "xrl_copy_" in body}
-            # A merge of owners that never overlap keeps one home; only the
-            # selection between two Maps that both stay live still moves.
-            assert len(readers) == 4 and len(readers & moving) == 1
+            readers = [body for body in re.findall(
+                r"^static int64_t xrl_f\d+(?:_s)?\([^\n]*\) \{\n(.*?)^}", generated_text, re.MULTILINE | re.DOTALL
+            ) if "xrt_map_lookup_i64(" in body]
+            # The selection between simultaneously live Maps still moves.
+            # All other readers stay in the same local across the backedge.
+            assert len(readers) == 4 and "xrl_edge_" not in generated_text
+            assert sum("xrt_managed_home_take(&xrl_owner" in body for body in readers) == 1
+            for body in readers:
+                assert "xrl_frame" not in body and "xrl_payload" not in body
+                assert body.count("xrt_map_lookup_i64(") == 1
+                assert body.index("431, UINT32_C(") < body.index("xrl_mm0 = true;")
+        if name == "map_display":
+            assert "xrt_managed_home_store(&xrl_owner0, xrt_native_map_project(p0, XRT_MAP_DISPLAY," in generated_text
+            assert "xrl_returned = xrt_managed_home_take(&xrl_owner0);" in generated_text
+        if name == "map_local_read":
+            bodies = re.findall(r"^static [^\n]* xrl_f\d+(?:_s)?\([^\n]*\) \{\n(.*?)^}", generated_text,
+                                re.MULTILINE | re.DOTALL)
+            scalar, = [body for body in bodies if "xrt_native_map_bool_get(" in body]
+            indexed, = [body for body in bodies if "xrt_native_map_string_index(" in body]
+            assert scalar.count("xrt_native_map_f64_get(") == 1 and scalar.count("431, UINT32_C(") == 2
+            assert indexed.count("xrt_map_lookup_i64(") == 2 and "431, UINT32_C(" in indexed
+            assert re.findall(r"xrt_native_map_project\(xrl_owner\d+, XRT_MAP_(\w+),", indexed) == ["KEYS", "VALUES"]
+            for body in (scalar, indexed):
+                assert not any(token in body for token in ("xrl_frame", "xrl_payload", "xrl_root"))
+                owners, moves, clears = local_retirement(body)
+                assert not moves and len(clears) == len(owners) + (2 if body == scalar else 0)
         # The original large-case oracles check both length and element 299.
         # Keep that executed span check independent of C literal spelling.
         for ordinal, compiler in enumerate(args.compiler or [None]):
@@ -437,7 +576,7 @@ def main() -> None:
                 result = run(name + f"-native-{ordinal}-{repeat}", [executable], 1 if panic else 0)
                 _, out, err = result
                 if panic:
-                    if out or diagnostic not in err or panic_location not in err:
+                    if out or not matches_diagnostic(err):
                         failures.append((name, "runtime diagnostic", out, err))
                 elif out != oracle.read_bytes() or err:
                     failures.append((name, "output", out, err))
@@ -485,14 +624,15 @@ def main() -> None:
         failures = []
         journal = work / "result.jsonl"
 
-        def run(name, command, expected_exit, *, timeout=30):
+        def run(name, command, expected_exit, *, timeout=30, backtrace=False):
             command = list(map(str, command))
             paths = {stream: work / (name + "." + stream) for stream in ("stdout", "stderr")}
             started = time.monotonic()
             deadline_error = None
             try:
                 with paths["stdout"].open("xb") as out, paths["stderr"].open("xb") as err:
-                    status = run_child(command, cwd=work, env=case_environment, stdin=subprocess.DEVNULL,
+                    env = dict(case_environment, XRAY_BACKTRACE="1") if backtrace else case_environment
+                    status = run_child(command, cwd=work, env=env, stdin=subprocess.DEVNULL,
                                        stdout=out, stderr=err, timeout=timeout, spawn_guard=gate.launch)
             except subprocess.TimeoutExpired as error:
                 # run_child propagates this only after draining the process tree.

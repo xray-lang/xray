@@ -1,0 +1,29 @@
+fn update(value: ref i64, divisor: i64) {
+    var local = 10
+    defer { print("last", value, local) }
+    defer {
+        local += 2
+        value += local
+    }
+    local = 40
+    print(20 / divisor)
+}
+
+fn sample() {
+    var n = 0
+
+    update(ref n, 2)
+    print(n)
+}
+
+fn increment(n: ref i64) { defer { n += 2 } }
+fn save(n: ref i64) { n = 12 }
+fn read() { increment(ref later) }
+fn write() { save(ref later) }
+
+sample()
+read()
+write()
+var later = 5
+read()
+print(later)

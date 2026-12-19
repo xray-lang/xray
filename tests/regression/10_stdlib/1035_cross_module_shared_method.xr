@@ -28,21 +28,21 @@ fn call_stats_nested() -> CombinedStats {
 @test
 fn test_shared_method_from_nested_closure() {
     var result = call_stats_nested()
-    assertEqual(result.first.label, "counter")
-    assertEqual(result.second.label, "counter")
-    assertEqual(result.first.count, 0)
+    expectEqual(result.first.label, "counter")
+    expectEqual(result.second.label, "counter")
+    expectEqual(result.first.count, 0)
 }
 
 @test
 fn test_shared_method_direct() {
     var s = counter1.stats()
-    assertEqual(s.label, "counter")
-    assertEqual(s.count, 0)
+    expectEqual(s.label, "counter")
+    expectEqual(s.count, 0)
 }
 
 @test
 fn test_shared_method_after_mutation() {
     counter1.increment()
     var s = counter1.stats()
-    assertEqual(s.count, 1)
+    expectEqual(s.count, 1)
 }

@@ -185,7 +185,7 @@ def paired_peer(xray, workspace, env, mode, native):
         expected = {
             "bytes": b"1\n0\n6\n255\n128\n0\n65\n66\n0\n19\n2\n2\n0\n",
             "public": b"Invalid\n255\n128\n0\n65\n66\n0\nEOF\n",
-            "cancel": b"90\n3\n0\n",
+            "cancel": b"90\n2\n0\n",
             "reset": b"3\n0\n0\n",
             "timeout": b"1\n0\n0\n",
         }

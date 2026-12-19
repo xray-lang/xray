@@ -4,6 +4,8 @@
  * Licensed under the MIT License
  */
 #include "runtime/native/xnative_channel.h"
+#include "runtime/native/xnative_managed_plan.h"
+#include "slot_support.h"
 #include "runtime/native/xnative_array_backing.h"
 #include "runtime/native/xnative_string_backing_ops.h"
 #include "runtime/native/xnative_task.h"
@@ -48,6 +50,46 @@ static XrtChannelResult receive(Fixture *f, XrtManagedHeader *rx, int64_t *outpu
     return result;
 }
 
+static void endpoint_identity(Fixture *f) {
+    static unsigned char other;
+    XrtChannelPair pair = make_pair(f, f->i64, 1);
+    CHECK(!xrt_channel_endpoint_plan(NULL, XRT_VALUE_SENDER_I64));
+    CHECK(!xrt_channel_endpoint_matches(pair.sender, XRT_VALUE_RECEIVER_I64));
+    CHECK(!xrt_channel_endpoint_matches(pair.sender, XRT_VALUE_SENDER_STRING));
+    CHECK(xrt_channel_endpoint_plan(pair.sender, XRT_VALUE_SENDER_I64) == f->i64);
+    CHECK(xrt_channel_endpoint_plan(pair.receiver, XRT_VALUE_RECEIVER_I64) == f->i64);
+    CHECK(!xrt_managed_synchronized_matches(pair.sender, &other));
+    const XrtRuntimeTypeSpec *spec = &pair.sender->ops->plan->spec;
+    for (int identified = 0; identified < 2; ++identified) {
+        XrtRuntimeTypePlan *plan = NULL;
+        if (identified) OK(xrt_runtime_type_plan_new_identified(f->billing, spec, &other, &plan));
+        else OK(xrt_runtime_type_plan_new_synchronized(f->billing, spec, &plan));
+        XrtManagedOps *ops = NULL;
+        OK(xrt_managed_ops_bind(f->billing, plan, &ops));
+        xrt_runtime_type_plan_drop(plan);
+        XrtManagedPending pending = {0};
+        OK(xrt_managed_prepare(ops, spec->fixed_size, &pending));
+        xrt_managed_ops_drop(ops);
+        XrtManagedHeader *copy = NULL;
+        OK(xrt_managed_commit(&pending, &copy));
+        CHECK(xrt_managed_layout_matches(copy, spec));
+        CHECK(xrt_managed_synchronized_matches(copy, &other) == (identified != 0));
+        /* Borrow the sender's payload for the query only. Even an exact
+         * layout and callback copy cannot grant the producer's identity. */
+        size_t bytes = spec->fixed_size - sizeof(*copy);
+        memcpy(copy + 1, pair.sender + 1, bytes);
+        CHECK(!xrt_channel_endpoint_matches(copy, XRT_VALUE_SENDER_I64));
+        memset(copy + 1, 0, bytes);
+        xrt_managed_drop(copy);
+    }
+    XrtManagedPublication publication = {.billing=f->billing};
+    OK(xrt_managed_publication_add(&publication, pair.sender));
+    OK(xrt_managed_publication_add(&publication, pair.receiver));
+    OK(xrt_managed_publication_commit(&publication));
+    CHECK(xrt_channel_endpoint_plan(pair.sender, XRT_VALUE_SENDER_I64) == f->i64);
+    drop_pair(pair);
+}
+
 static void shared_storage(Fixture *f) {
     uint64_t before = xrt_runtime_shared_sync_bytes();
     XrtBillingStats initial = xrt_billing_owner_stats(f->billing);
@@ -75,13 +117,9 @@ static void shared_storage(Fixture *f) {
 static void endpoints(Fixture *f) {
     XrtChannelPair pair = make_pair(f, f->i64, 2);
     int64_t value = 0, capacity = 0;
-    XrtChannelResult state;
     bool closed = true;
     OK(xrt_channel_capacity(pair.receiver, &capacity)); CHECK(capacity == 2);
     OK(xrt_channel_is_closed(pair.receiver, &closed)); CHECK(!closed);
-    CHECK(xrt_channel_try_send(pair.receiver, f->i64, &value, &state) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_channel_try_recv(pair.sender, f->i64, &value, &state) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_channel_try_send(pair.sender, f->unit, &value, &state) == XRT_MANAGED_ARGUMENT);
     CHECK(receive(f, pair.receiver, &value) == XRT_CHANNEL_EMPTY);
     CHECK(fixture_send(f, pair.sender, 7) == XRT_CHANNEL_SENT);
     CHECK(fixture_send(f, pair.sender, 11) == XRT_CHANNEL_SENT);
@@ -137,7 +175,6 @@ static void select_aliases(Fixture *f) {
         int64_t output = 0;
         OK(xrt_channel_select_take(s, f->i64, &output));
         CHECK(output == (pick == 2 ? 17 : 11));
-        CHECK(xrt_channel_select_take(s, f->i64, &output) == XRT_MANAGED_ARGUMENT);
         xrt_channel_select_drop(s);
     }
 }
@@ -201,13 +238,13 @@ static void ready_string_exchange(Fixture *f, XrtValuePlan *plan, XrtManagedHead
     XrtBillingStats before = xrt_billing_owner_stats(f->billing);
 
     xrt_billing_owner_fail_after(f->billing, 0);
-    XrtChannelStringResult sent = xrt_channel_string_begin(&scheduler, pair.sender, true, text, &wait, 0);
+    XrtChannelStringResult sent = xrt_channel_string_begin(xrt_exec_current(), &scheduler, pair.sender, true, text, &wait, 0);
     CHECK(!sent.tag && !sent.value && !wait.ready && !wait.operation && !scheduler.last_id);
     OK(xrt_channel_close(pair.sender));
-    XrtChannelStringResult received = xrt_channel_string_begin(&scheduler, pair.receiver, false, NULL, &wait, 0);
+    XrtChannelStringResult received = xrt_channel_string_begin(xrt_exec_current(), &scheduler, pair.receiver, false, NULL, &wait, 0);
     CHECK(!received.tag && received.value == text && !wait.ready && !wait.operation && !scheduler.last_id);
     xrt_managed_drop(received.value);
-    XrtChannelStringResult closed = xrt_channel_string_begin(&scheduler, pair.receiver, false, NULL, &wait, 0);
+    XrtChannelStringResult closed = xrt_channel_string_begin(xrt_exec_current(), &scheduler, pair.receiver, false, NULL, &wait, 0);
     CHECK(closed.tag == 3 && !closed.value && !wait.ready && !wait.operation && !scheduler.last_id);
     xrt_billing_owner_fail_after(f->billing, SIZE_MAX);
     check_usage(f, before);
@@ -219,7 +256,7 @@ static void count_select_wake(void *context) {
     ++*(unsigned *)context;
 }
 
-static void retry_failed_select_transfer(Fixture *f, XrtValuePlan *plan, XrtManagedHeader *text) {
+static void select_send_transfer(Fixture *f, XrtValuePlan *plan, XrtManagedHeader *text) {
     XrtBillingStats before = xrt_billing_owner_stats(f->billing);
     XrtChannelPair pair = make_pair(f, plan, 0);
     XrtChannelArm arm = {XRT_CHANNEL_ARM_SEND, pair.sender, plan, &text};
@@ -230,22 +267,10 @@ static void retry_failed_select_transfer(Fixture *f, XrtValuePlan *plan, XrtMana
     XrtChannelWake wake = {.ready=count_select_wake, .lease={.context=&wakes}};
     OK(xrt_channel_select_watch(selection, wake, &watch));
 
-    XrtManagedHeader *occupied = text;
-    XrtChannelResult result;
-    CHECK(xrt_managed_retain(occupied));
-    CHECK(xrt_channel_try_recv(pair.receiver, plan, &occupied, &result) == XRT_MANAGED_ARGUMENT);
-    CHECK(occupied == text && wakes == 1);
-    xrt_managed_drop(occupied);
     XrtManagedHeader *received = NULL;
+    XrtChannelResult result;
     OK(xrt_channel_try_recv(pair.receiver, plan, &received, &result));
-    CHECK(result == XRT_CHANNEL_EMPTY && !received);
-    xrt_channel_select_watch_drop(watch);
-    watch = NULL;
-
-    CHECK(fixture_select_poll(selection, 0, false).choice == XRT_CHANNEL_PENDING);
-    OK(xrt_channel_select_watch(selection, wake, &watch));
-    OK(xrt_channel_try_recv(pair.receiver, plan, &received, &result));
-    CHECK(result == XRT_CHANNEL_VALUE && received == text && wakes == 2);
+    CHECK(result == XRT_CHANNEL_VALUE && received == text && wakes == 1);
     XrtChannelWinner winner = fixture_select_poll(selection, 0, false);
     CHECK(winner.choice == XRT_CHANNEL_SELECTED && winner.result == XRT_CHANNEL_SENT);
     xrt_managed_drop(received);
@@ -268,10 +293,10 @@ static void owned_payload(Fixture *f) {
     OK(xrt_backing_types_init(f->billing, &types));
     OK(xrt_managed_root_new(f->billing, &root));
     OK(xrt_managed_frame_enter(root, 1, &frame));
-    OK(xrt_string_backing_create(frame, 0, &types, "owned", 5, 0));
+    OK(SLOT_INTO(frame, 0, xrt_string_backing_create(&types, "owned", 5, 0, &slot_out)));
     OK(xrt_managed_slot_borrow(frame, 0, &text));
     ready_string_exchange(f, plan, text);
-    retry_failed_select_transfer(f, plan, text);
+    select_send_transfer(f, plan, text);
 
     XrtChannelPair p = make_pair(f, plan, 1);
     XrtChannelArm input = {XRT_CHANNEL_ARM_SEND, p.sender, plan, &text};
@@ -321,12 +346,12 @@ static void full_channel_skips_publication(Fixture *f) {
     XrtStringBacking *strings[ITEMS];
     for (size_t i = 0; i < ITEMS; ++i) {
         XrtManagedHeader *string = NULL;
-        OK(xrt_string_backing_create(frame,i,&types,"row",3,0));
+        OK(SLOT_INTO(frame, i, xrt_string_backing_create(&types,"row",3,0, &slot_out)));
         OK(xrt_managed_slot_borrow(frame,i,&string));
         strings[i] = (XrtStringBacking *)string;
     }
-    OK(xrt_array_backing_string_create(frame,ITEMS,&types,strings,ITEMS,ITEMS));
-    OK(xrt_array_backing_string_create(frame,ITEMS+1,&types,NULL,0,0));
+    OK(SLOT_INTO(frame, ITEMS, xrt_array_backing_string_create(&types,strings,ITEMS,ITEMS, &slot_out)));
+    OK(SLOT_INTO(frame, ITEMS+1, xrt_array_backing_string_create(&types,NULL,0,0, &slot_out)));
     XrtManagedHeader *graph = NULL, *first = NULL, *received = NULL;
     OK(xrt_managed_slot_borrow(frame,ITEMS,&graph));
     OK(xrt_managed_slot_borrow(frame,ITEMS+1,&first));
@@ -370,9 +395,6 @@ static void typed_pair_transfer(Fixture *f) {
         .fields=fields,.field_count=2,.owned_offsets=owners,.owned_count=2};
     OK(xrt_value_plan_new(f->billing,&tuple,&pair));
     XrtChannelPair channels=make_pair(f,f->i64,1), unit=make_pair(f,f->unit,1), copy={0};
-    XrtChannelPair swapped={channels.receiver,channels.sender};
-    CHECK(xrt_value_copy_empty(pair,&swapped,&copy)==XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_value_move_empty(pair,&unit,&copy)==XRT_MANAGED_ARGUMENT);
     CHECK(!copy.sender && !copy.receiver && unit.sender && unit.receiver);
     OK(xrt_value_copy_empty(pair,&channels,&copy));
     drop_pair(channels);
@@ -418,56 +440,49 @@ static void checked_channel_constructor(XrtValueKind element) {
     OK(xrt_native_values_prepare(&values, &billing));
     OK(xrt_native_managed_root_checked(&root));
     OK(xrt_managed_frame_enter(root, 2, &frame));
-    OK(xrt_native_channel_new_checked(frame, 0, 2, element, 1));
-
-    XrtManagedHeader *original[2] = {0};
-    for (size_t end = 0; end < 2; ++end) {
-        OK(xrt_managed_slot_borrow(frame, end, &original[end]));
-        CHECK(original[end]);
-    }
+    XrtManagedHeader *ends[2] = {0};
+    OK(xrt_native_values_channel_new(&values, element, 2, 1, &ends[0], &ends[1]));
+    CHECK(ends[0] && ends[1]);
     if (element == XRT_VALUE_ARRAY_U8) {
-        CHECK(xrt_channel_endpoint_matches(original[0], XRT_VALUE_SENDER_ARRAY_U8));
-        CHECK(xrt_channel_endpoint_matches(original[1], XRT_VALUE_RECEIVER_ARRAY_U8));
-        CHECK(!xrt_channel_endpoint_matches(original[0], XRT_VALUE_RECEIVER_ARRAY_U8));
-        CHECK(!xrt_channel_endpoint_matches(original[0], XRT_VALUE_SENDER_STRING));
+        CHECK(xrt_channel_endpoint_matches(ends[0], XRT_VALUE_SENDER_ARRAY_U8));
+        CHECK(xrt_channel_endpoint_matches(ends[1], XRT_VALUE_RECEIVER_ARRAY_U8));
+        CHECK(!xrt_channel_endpoint_matches(ends[0], XRT_VALUE_RECEIVER_ARRAY_U8));
+        CHECK(!xrt_channel_endpoint_matches(ends[0], XRT_VALUE_SENDER_STRING));
     }
+    for (size_t end = 0; end < 2; ++end) xrt_managed_drop(ends[end]);
+
     XrtBillingStats baseline = xrt_billing_owner_stats(billing);
     uint64_t shared = xrt_runtime_shared_sync_bytes();
     /* Each endpoint, the queue, and the rows have independent allocations. A
      * byte-array queue also takes its own exact element plan. */
     size_t allocations = element == XRT_VALUE_ARRAY_U8 ? 5 : 4;
     for (size_t fail = 0; fail < allocations; ++fail) {
+        XrtManagedHeader *failed[2] = {0};
         xrt_billing_owner_fail_after(billing, fail);
-        CHECK(xrt_native_channel_new_checked(frame, 0, 3, element, 1) == XRT_MANAGED_OOM);
+        CHECK(xrt_native_values_channel_new(&values, element, 3, 1, &failed[0], &failed[1]) == XRT_MANAGED_OOM);
         xrt_billing_owner_fail_after(billing, SIZE_MAX);
-        for (size_t end = 0; end < 2; ++end) {
-            XrtManagedHeader *current = NULL;
-            OK(xrt_managed_slot_borrow(frame, end, &current));
-            CHECK(current == original[end]);
-        }
+        CHECK(!failed[0] && !failed[1]);
         XrtBillingStats after = xrt_billing_owner_stats(billing);
         CHECK(after.bytes == baseline.bytes && after.blocks == baseline.blocks);
         CHECK(xrt_runtime_shared_sync_bytes() == shared);
     }
-    CHECK(xrt_native_channel_new_checked(frame, 1, 3, element, 1) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_native_channel_new_checked(frame, 0, -1, element, 1) == XRT_MANAGED_BOUNDS);
-    CHECK(xrt_native_channel_new_checked(frame, 0, 3, XRT_VALUE_BOOL, 1) == XRT_MANAGED_ARGUMENT);
-    OK(xrt_native_channel_new_checked(frame, 0, 3, element, 1));
-    XrtManagedHeader *current = NULL;
-    OK(xrt_managed_slot_borrow(frame, 0, &current));
-    CHECK(current && xrt_native_channel_capacity(current, 0) == 3);
+    XrtManagedHeader *held = NULL, *other = NULL;
+    CHECK(xrt_native_values_channel_new(&values, element, -1, 1, &held, &other) == XRT_MANAGED_BOUNDS && !held && !other);
+    OK(xrt_native_values_channel_new(&values, element, 3, 1, &held, &other));
+    CHECK(held && xrt_native_channel_capacity(held, 0) == 3);
+    xrt_managed_drop(held); xrt_managed_drop(other);
     OK(xrt_managed_frame_leave(root, frame));
     CHECK(xrt_value_root_drain(&values) == XR_OS_IO_OK);
     (void)xrt_value_root_bind(previous);
 }
 
-void channel_i64_suspend_cases(const XrtChannelTypes *, XrtValuePlan *);
-void channel_timeout_cases(const XrtChannelTypes *, XrtValuePlan *);
+void channel_i64_suspend_cases(const XrtChannelTypes *, XrtValuePlan *, int, char **);
+void channel_timeout_cases(const XrtChannelTypes *, XrtValuePlan *, int, char **);
 void channel_scheduler_cases(const XrtChannelTypes *, XrtValuePlan *);
 void channel_wait_cases(const XrtChannelTypes *, XrtValuePlan *);
-void channel_byte_suspend_cases(const XrtChannelTypes *);
+void channel_byte_suspend_cases(void);
 
-int main(void) {
+int main(int argc, char **argv) {
     checked_channel_constructor(XRT_VALUE_I64);
     checked_channel_constructor(XRT_VALUE_STRING);
     checked_channel_constructor(XRT_VALUE_ARRAY_U8);
@@ -480,12 +495,13 @@ int main(void) {
     OK(xrt_value_plan_new(f.billing, &i64, &f.i64));
     OK(xrt_value_plan_new(f.billing, &unit, &f.unit));
     XrtBillingStats before = xrt_billing_owner_stats(f.billing);
-    channel_byte_suspend_cases(&f.types); check_usage(&f, before);
-    channel_i64_suspend_cases(&f.types, f.i64); check_usage(&f, before);
-    channel_timeout_cases(&f.types, f.i64); check_usage(&f, before);
+    channel_byte_suspend_cases(); check_usage(&f, before);
+    channel_i64_suspend_cases(&f.types, f.i64, argc, argv); check_usage(&f, before);
+    channel_timeout_cases(&f.types, f.i64, argc, argv); check_usage(&f, before);
     channel_scheduler_cases(&f.types, f.i64); check_usage(&f, before);
     channel_wait_cases(&f.types, f.i64); check_usage(&f, before);
     uint64_t shared = xrt_runtime_shared_sync_bytes();
+    endpoint_identity(&f); check_usage(&f, before);
     shared_storage(&f);
     endpoints(&f); check_usage(&f, before);
     select_aliases(&f); check_usage(&f, before);

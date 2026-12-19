@@ -43,17 +43,19 @@ _Static_assert(offsetof(XrtManagedHeader, references) == 0 &&
 
 #endif
 
-/* DEADLOCK: a wait that nothing can complete any more, because every task
+/* UNINITIALIZED: a State access reached a slot before publication.
+ * TRANSFER: an owning result cannot cross a task boundary.
+ * DEADLOCK: a wait that nothing can complete any more, because every task
  * left is waiting too; the scheduler keeps a report for the failure. */
 typedef enum XrtManagedStatus {
     XRT_MANAGED_OK, XRT_MANAGED_ARGUMENT, XRT_MANAGED_OOM,
     XRT_MANAGED_LIMIT, XRT_MANAGED_CLOSED, XRT_MANAGED_REFCOUNT,
     XRT_MANAGED_BAD_UTF8, XRT_MANAGED_OVERFLOW, XRT_MANAGED_BOUNDS,
-    XRT_MANAGED_DUPLICATE_KEY, XRT_MANAGED_DEADLOCK
+    XRT_MANAGED_DUPLICATE_KEY, XRT_MANAGED_UNINITIALIZED, XRT_MANAGED_TRANSFER, XRT_MANAGED_DEADLOCK
 } XrtManagedStatus;
 
-/* Every callback in this interface must return normally, without longjmp,
- * exceptions or another nonlocal exit. Retain may report failure only by false;
+/* Every callback in this interface must return normally, without exceptions
+ * or other nonlocal exits. Retain may report failure only by false;
  * drop/deallocate/payload destruction cannot report failure. */
 typedef struct XrtManagedLease {
     void *context;
@@ -108,7 +110,7 @@ XRAY_API void xrt_managed_metadata_free_aligned(XrtBillingOwner *, void *, size_
  * stride selects fixed_size and requires capacity_offset=SIZE_MAX; otherwise
  * extent is fixed_size + capacity*stride,
  * with an aligned size_t capacity at capacity_offset within the fixed payload.
- * drop_payload clears additional payload only: it may not fail, longjmp, free the
+ * drop_payload clears additional payload only: it may not fail, exit nonlocally, free the
  * header or release its last billing owner. It must tolerate zero initialization
  * and partial construction. Ordinary static runtime callbacks need no code lease;
  * callbacks/context that can retire must supply their actual owning lease.
@@ -141,10 +143,10 @@ XRAY_API void xrt_managed_ops_drop(XrtManagedOps *);
  * zeroes the payload, installs true NULL in every declared fixed/tail slot and
  * sets the checked capacity from its actual allocation.
  * A caller may move real child owners into the declared zero-initialized fields.
- * Commit checks physical extent before publishing. Failure preserves both output
- * and pending; abort uses the token's real extent even after a rejected payload.
- * Retirement restores the physical capacity before the payload callback, which
- * observes cleared declared child slots even after a rejected capacity.
+ * The caller keeps the payload's capacity and owned length within the prepared
+ * extent; commit then publishes it. Abort uses the token's real extent whatever
+ * the payload's capacity says. Retirement restores the physical capacity before
+ * the payload callback, which observes cleared declared child slots.
  * Root/unwind integration is deliberately absent: callers must close this token. */
 typedef struct XrtManagedPending {
     XrtManagedHeader *value;
@@ -159,6 +161,42 @@ XRAY_API bool xrt_managed_retain(XrtManagedHeader *);
  * Callbacks may drop independently owned values, but may not inspect or retain
  * dead ancestors. Arbitrary callback recursion is not made stack-independent. */
 XRAY_API void xrt_managed_drop(XrtManagedHeader *);
+/* Moves a producer's owned result into the owner field of its home and
+ * retires the field's previous owner. A producer that failed has recorded the
+ * failure and returns NULL; the home then keeps its previous owner. */
+static inline void xrt_managed_home_store(XrtManagedHeader **home, XrtManagedHeader *owned) {
+    if (!owned) return;
+    XrtManagedHeader *old = *home;
+    *home = owned;
+    xrt_managed_drop(old);
+}
+/* As above for a Nullable home, where a producer returns NULL for None: the
+ * field takes the result even when it is NULL. */
+static inline void xrt_managed_home_replace(XrtManagedHeader **home, XrtManagedHeader *owned) {
+    XrtManagedHeader *old = *home;
+    *home = owned;
+    xrt_managed_drop(old);
+}
+/* Moves the owner out of a home and leaves the home empty. */
+static inline XrtManagedHeader *xrt_managed_home_take(XrtManagedHeader **home) {
+    XrtManagedHeader *owned = *home;
+    *home = NULL;
+    return owned;
+}
+/* Finish a consuming operation with distinct homes. A reused source was
+ * already transferred to 'made'. On both edges clear the source before
+ * retirement, and on success publish the new owner before either old one
+ * retires. A rejected result leaves the destination unchanged. */
+static inline void xrt_managed_home_finish_move(XrtManagedHeader **destination,
+    XrtManagedHeader **source, XrtManagedHeader *made) {
+    XrtManagedHeader *retired = xrt_managed_home_take(source);
+    xrt_managed_home_store(destination, made);
+    xrt_managed_drop(retired);
+}
+/* Retires the owner of a home and leaves the home empty. */
+static inline void xrt_managed_home_clear(XrtManagedHeader **home) {
+    xrt_managed_drop(xrt_managed_home_take(home));
+}
 #ifdef __cplusplus
 }
 #endif

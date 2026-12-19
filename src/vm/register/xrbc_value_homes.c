@@ -14,19 +14,19 @@ XR_FUNCDEF XrtManagedStatus xr_rbc_value_homes_enter(const XrLirValueHomes *home
     return xrt_managed_frame_enter_layout(root, &homes->frame, output);
 }
 static const XrLirValueHome *owned_home(const XrLirValueHomes *homes, uint32_t value,
-    bool temporary, size_t *offset, size_t *first) {
+    size_t *offset, size_t *first) {
     if (!homes || !value || value > homes->value_count) return NULL;
     const XrLirValueHome *home = &homes->values[value];
     if (home->type == 0 || home->parameter) return NULL;
-    *offset = temporary ? home->temporary_offset : home->offset;
-    *first = temporary ? home->temporary_first_owner : home->first_owner;
+    *offset = home->offset;
+    *first = home->first_owner;
     return *offset == SIZE_MAX ? NULL : home;
 }
 XR_FUNCDEF XrtManagedStatus xr_rbc_value_home_address(XrRbcHomeLocation location, void **output) {
     if (!output || *output) return XRT_MANAGED_ARGUMENT;
     size_t offset, first;
     const XrLirValueHomes *homes = location.homes;
-    const XrLirValueHome *home = owned_home(homes, location.value, location.temporary, &offset, &first);
+    const XrLirValueHome *home = owned_home(homes, location.value, &offset, &first);
     if (!home) return XRT_MANAGED_ARGUMENT;
     void *payload = NULL; size_t bytes = 0;
     XrtManagedStatus status = xrt_managed_frame_payload(location.frame, &payload, &bytes);
@@ -41,7 +41,7 @@ XR_FUNCDEF XrtManagedStatus xr_rbc_value_home_place(XrRbcHomeLocation request, s
     if (!output || (nulls != XRT_PLACE_NONNULL && nulls != XRT_PLACE_NULLABLE)) return XRT_MANAGED_ARGUMENT;
     size_t offset, first;
     const XrLirValueHomes *homes = request.homes;
-    const XrLirValueHome *home = owned_home(homes, request.value, request.temporary, &offset, &first);
+    const XrLirValueHome *home = owned_home(homes, request.value, &offset, &first);
     if (!home || leaf >= home->owner_count || first > homes->frame.slot_count ||
         leaf >= homes->frame.slot_count - first) return XRT_MANAGED_ARGUMENT;
     void *address = NULL;

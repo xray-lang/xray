@@ -18,7 +18,7 @@ static void interface_access_cases(void) {
             {XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},41,{0}},
             {XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}}
         };
-        XrXirBlock init_block = {0,1,0,0}, answer_block = {0,2,0,0};
+        XrXirBlock init_block = {.count=1}, answer_block = {.count=2};
         XrXirFunction functions[] = {
             {"alpha_init",10,NULL,0,XR_XIR_UNIT,&init_block,1,&init,1,NULL,0,.error_type=XR_XIR_NEVER},
             {"other_init",10,NULL,0,XR_XIR_UNIT,&init_block,1,&init,1,NULL,0,.error_type=XR_XIR_NEVER},

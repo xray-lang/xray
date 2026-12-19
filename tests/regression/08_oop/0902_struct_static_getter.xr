@@ -33,26 +33,26 @@ fn test_struct_static_getter() {
     var g = Color.green()
     var b = Color.blue()
 
-    assert(r.r == 255)
-    assert(r.g == 0)
-    assert(r.b == 0)
+    expect(r.r == 255)
+    expect(r.g == 0)
+    expect(r.b == 0)
 
-    assert(g.r == 0)
-    assert(g.g == 255)
-    assert(g.b == 0)
+    expect(g.r == 0)
+    expect(g.g == 255)
+    expect(g.b == 0)
 
-    assert(b.r == 0)
-    assert(b.g == 0)
-    assert(b.b == 255)
+    expect(b.r == 0)
+    expect(b.g == 0)
+    expect(b.b == 255)
 
     // === Computed property ===
-    assert(r.hex() == "rgb(255,0,0)")
-    assert(g.hex() == "rgb(0,255,0)")
+    expect(r.hex() == "rgb(255,0,0)")
+    expect(g.hex() == "rgb(0,255,0)")
 
     // === Static result is independent copy ===
     var r2 = Color.red()
     r2.r = 128
-    assert(r.r == 255)
-    assert(r2.r == 128)
+    expect(r.r == 255)
+    expect(r2.r == 128)
 }
 

@@ -1,0 +1,19 @@
+enum Failure { Bad }
+fn child(n: i64) -> i64 {
+    Task.yieldNow()
+    return n
+}
+fn work(n: i64) throws(Failure) -> i64 {
+    defer {
+        const t = go child(n)
+        print(10 / (await t))
+    }
+    throw Failure.Bad
+}
+fn run(n: i64) {
+    try { print(work(n)) }
+    catch (e: Failure) { print("business") }
+}
+run(2)
+const job = go run(2)
+await job

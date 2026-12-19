@@ -12,71 +12,75 @@ fn scratch(name: string) -> Path {
 
 @test
 fn test_empty_path_is_rejected() {
-    assertEqual(io.mkdirp(Path("")), false)
+    expectEqual(io.mkdirp(Path("")), false)
 }
 
 @test
 fn test_creates_every_missing_level() {
     var root = scratch("mkdirp_nested")
     var deep = path.join(root, path.from("a/b/c"))
-    assert(io.mkdirp(deep))
-    assert(io.isDir(path.join(root, path.from("a"))))
-    assert(io.isDir(path.join(root, path.from("a/b"))))
-    assert(io.isDir(deep))
+    expect(io.mkdirp(deep))
+    expect(io.isDir(path.join(root, path.from("a"))))
+    expect(io.isDir(path.join(root, path.from("a/b"))))
+    expect(io.isDir(deep))
     io.removeAll(root)
 }
 
 @test
 fn test_existing_directory_succeeds() {
     var root = scratch("mkdirp_existing")
-    assert(io.mkdirp(root))
-    assert(io.mkdirp(root))
+    expect(io.mkdirp(root))
+    expect(io.mkdirp(root))
     io.removeAll(root)
 }
 
 @test
 fn test_trailing_and_repeated_separators() {
     var root = scratch("mkdirp_seps")
-    assert(io.mkdirp(Path(root.toString() + "/x//y///z/")))
-    assert(io.isDir(Path(root.toString() + "/x/y/z")))
+    expect(io.mkdirp(Path(root.toString() + "/x//y///z/")))
+    expect(io.isDir(Path(root.toString() + "/x/y/z")))
     io.removeAll(root)
 }
 
 @test
 fn test_root_path_succeeds() {
-    assert(io.mkdirp(Path("/")))
+    expect(io.mkdirp(Path("/")))
 }
 
 @test
 fn test_backslash_follows_host_filesystem_rules() {
     var root = scratch("mkdirp_backslash")
-    assert(io.mkdirp(root))
-    defer { assert(io.removeAll(root)) }
-    var deep = Path(root.toString() + "/back\\slash/deep")
-    assert(io.mkdirp(deep))
-    assert(io.isDir(deep))
-    var names = io.readDir(root)!
-    assertEqual(len(names), 1)
-    if (os.platform() == "windows") {
-        assert(io.isDir(Path(root.toString() + "/back")))
-        assert(io.isDir(Path(root.toString() + "/back/slash")))
-        assertEqual(names[0].toString(), "back")
-        var nested = io.readDir(Path(root.toString() + "/back"))!
-        assertEqual(len(nested), 1)
-        assertEqual(nested[0].toString(), "slash")
-    } else {
-        assertEqual(io.exists(Path(root.toString() + "/back")), false)
-        assert(io.isDir(Path(root.toString() + "/back\\slash")))
-        assertEqual(names[0].toString(), "back\\slash")
+    expect(io.mkdirp(root))
+    var removed = false
+    {
+        defer { removed = io.removeAll(root) }
+        var deep = Path(root.toString() + "/back\\slash/deep")
+        expect(io.mkdirp(deep))
+        expect(io.isDir(deep))
+        var names = io.readDir(root)!
+        expectEqual(len(names), 1)
+        if (os.platform() == "windows") {
+            expect(io.isDir(Path(root.toString() + "/back")))
+            expect(io.isDir(Path(root.toString() + "/back/slash")))
+            expectEqual(names[0].toString(), "back")
+            var nested = io.readDir(Path(root.toString() + "/back"))!
+            expectEqual(len(nested), 1)
+            expectEqual(nested[0].toString(), "slash")
+        } else {
+            expectEqual(io.exists(Path(root.toString() + "/back")), false)
+            expect(io.isDir(Path(root.toString() + "/back\\slash")))
+            expectEqual(names[0].toString(), "back\\slash")
+        }
     }
+    expect(removed)
 }
 
 @test
 fn test_fails_when_an_intermediate_level_is_a_file() {
     var root = scratch("mkdirp_blocked")
-    assert(io.mkdirp(root))
+    expect(io.mkdirp(root))
     var blocker = path.join(root, path.from("blocker"))
-    assert(io.writeFile(blocker, "not a directory"))
-    assertEqual(io.mkdirp(path.join(blocker, path.from("child"))), false)
+    expect(io.writeFile(blocker, "not a directory"))
+    expectEqual(io.mkdirp(path.join(blocker, path.from("child"))), false)
     io.removeAll(root)
 }

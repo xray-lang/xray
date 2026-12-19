@@ -20,9 +20,9 @@ final class Config {
 @test
 fn test_final_class_basic() {
     var cfg = Config("host", 8080)
-    assertEqual(cfg.name, "host")
-    assertEqual(cfg.value, 8080)
-    assertEqual(cfg.getName(), "host")
+    expectEqual(cfg.name, "host")
+    expectEqual(cfg.value, 8080)
+    expectEqual(cfg.getName(), "host")
 }
 
 // ===== Inherited method and automatic override =====
@@ -47,12 +47,12 @@ class Child extends Base {
 @test
 fn test_final_method_normal_override() {
     var b = Base()
-    assertEqual(b.greet(), "hello from Base")
-    assertEqual(b.normal(), "normal from Base")
+    expectEqual(b.greet(), "hello from Base")
+    expectEqual(b.normal(), "normal from Base")
 
     var c = Child()
-    assertEqual(c.greet(), "hello from Base")
-    assertEqual(c.normal(), "normal from Child")
+    expectEqual(c.greet(), "hello from Base")
+    expectEqual(c.normal(), "normal from Child")
 }
 
 // ===== Final class with inheritance chain =====
@@ -82,8 +82,8 @@ final class Cat extends Animal {
 @test
 fn test_final_class_with_parent() {
     var cat = Cat("Kitty")
-    assertEqual(cat.speak(), "Kitty meows")
-    assertEqual(cat.name, "Kitty")
+    expectEqual(cat.speak(), "Kitty meows")
+    expectEqual(cat.name, "Kitty")
 }
 
 // ===== Static method =====
@@ -100,8 +100,8 @@ class MathUtil {
 
 @test
 fn test_final_static_method() {
-    assertEqual(MathUtil.pi(), 3.14159)
-    assertEqual(MathUtil.compute(5.0), 10.0)
+    expectEqual(MathUtil.pi(), 3.14159)
+    expectEqual(MathUtil.compute(5.0), 10.0)
 }
 
 // ===== Const field =====
@@ -117,8 +117,8 @@ class Settings {
 @test
 fn test_final_field() {
     var s = Settings()
-    assertEqual(s.maxRetries, 3)
-    assertEqual(s.timeout, 1000)
+    expectEqual(s.maxRetries, 3)
+    expectEqual(s.timeout, 1000)
 }
 
 // ===== Multiple modifiers combined =====
@@ -138,6 +138,6 @@ class Service {
 @test
 fn test_combined_modifiers() {
     var svc = Service()
-    assertEqual(svc.getSecret(), "key123")
-    assertEqual(svc.normal(), "service")
+    expectEqual(svc.getSecret(), "key123")
+    expectEqual(svc.normal(), "service")
 }

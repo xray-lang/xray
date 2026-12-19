@@ -1,6 +1,7 @@
 """Run the real Source driver and its shared output leaf."""
 import argparse
 import datetime
+import json
 from pathlib import Path
 import subprocess
 import time
@@ -67,6 +68,37 @@ def main():
         run('generic-summary-growth', generic_growth, stdout=generic_output)
 
         stdlib = Path(__file__).resolve().parents[2] / 'stdlib'
+        # In the embedded root SCCP makes one call under defer infallible.
+        # Cloning the remaining cleanup graph must preserve later panic exits.
+        fixtures = stdlib.parent / 'tests/fixtures/lir_cli/recovery_boundary'
+        expected = json.loads((fixtures / 'cases.json').read_text(encoding='utf-8'))['json_rows']['stdout']
+        for options in ([], ['--optimize']):
+            result = subprocess.run([args.driver, str(fixtures / 'json_rows.xr'), '--stdlib', str(stdlib),
+                                     '--twice', *options], capture_output=True, timeout=15)
+            assert result.returncode == 0 and not result.stderr, (options, result)
+            assert result.stdout == expected.encode() * 2, (options, result.stdout)
+
+        # A roaming root resumes on a worker but owns its uncaught error.
+        # Render the retained snapshot after the program and VM frames retire.
+        path = root / 'resumed-root.xr'
+        path.write_text("""import time
+enum Failure { Bad { text: string, number: i64 } }
+fn resume(prefix: string) throws(Failure) {
+    const text = prefix + "-owner"
+    defer { print("retire") }
+    time.sleep(2)
+    throw Failure.Bad { text: text, number: 42 }
+}
+resume("root")
+""", encoding='utf-8')
+        for options in ([], ['--optimize']):
+            command = [args.driver, str(path), '--stdlib', str(stdlib), *options]
+            result = subprocess.run([*command, '--root-roams', '1'], capture_output=True, timeout=15)
+            assert (result.returncode, result.stdout, result.stderr) == (0, b'', b''), (options, result)
+            result = subprocess.run([*command, '--hosted'], capture_output=True, timeout=15)
+            assert (result.returncode, result.stdout, result.stderr.splitlines()) == (
+                1, b'retire\n', [b'[Uncaught Error] Failure.Bad("root-owner", 42)']), (options, result)
+
         time_library = stdlib / 'time/time.xr'
         time_bytes = time_library.read_bytes()
         path = root / 'time.xr'
@@ -106,7 +138,7 @@ def main():
         run('unselected-check-error', 'import "./invalid" as invalid\nprint(1)\n', 1, b'source',
             diagnostic_path=root / 'invalid.xr')
         run('early-reader', 'print(read())\nconst n=7\nfn read()->i64{return n}\n',
-            1, b'XR_RUN_6002: value operation rejected', located=False)
+            1, b'E0505: module value read before its initializer ran', located=False)
         closures = {
             'chain': ('fn leaf(n:i64)->i64{return n+1}\n'
                 'fn middle(n:i64)->i64{return leaf(n)}\nfn top(n:i64)->i64{return middle(n)}\n'
@@ -132,12 +164,12 @@ def main():
                 assert result.stdout == expected * (2 if '--twice' in options else 1), (name, options, result.stdout)
         run('closure-transitive-storage', 'fn leaf()->i64{return state}\n'
             'fn middle()->i64{return leaf()}\nfn top()->i64{return middle()}\n'
-            'print(top())\nvar state=7\n', 1, b'XR_RUN_6002: value operation rejected', located=False)
+            'print(top())\nvar state=7\n', 1, b'E0505: module value read before its initializer ran', located=False)
         run('closure-unselected-storage', 'fn leaf(flag:bool)->i64{if(flag){return state}\nreturn 1}\n'
             'fn top()->i64{return leaf(false)}\nprint(top())\nvar state=7\n', stdout=b'1\n')
         run('closure-storage-cycle', 'fn first(n:i64)->i64{if(n==0){return state}\nreturn second(n-1)}\n'
             'fn second(n:i64)->i64{return first(n)}\nprint(second(0))\nvar state=7\n',
-            1, b'XR_RUN_6002: value operation rejected', located=False)
+            1, b'E0505: module value read before its initializer ran', located=False)
         run('closure-local-storage', 'fn leaf()->i64{var local=1\nreturn local}\n'
             'fn top()->i64{return leaf()}\nprint(top())\nvar state=7\n', stdout=b'1\n')
         original = Path(__file__).resolve().parents[2] / 'tests/diff/cases/semantics/string_owning_parameter.xr'

@@ -180,6 +180,14 @@
     X(TEST_BEGIN_DEADLINE_UNWIND, A) \
     X(TEST_RAISE_DEADLINE, NONE) \
     X(RUNE_IS_WHITESPACE, AB) \
+    X(REPLACED_ERROR_LEAVE, NONE) \
+    X(CANCEL_MARK, NONE) \
+    X(CANCEL_CLEAR, NONE) \
+    X(FAIL_STATUS, A) \
+    X(FAIL_RETURN, NONE) \
+    X(UNWIND_BEGIN, NONE) \
+    X(UNWIND_END, NONE) \
+    X(TASK_GUARDED_I64, AB) \
     X(CONTEXT_CAPTURE, A) \
     X(SCOPE_WATCH_UNIT, AB) \
     X(SCOPE_AWAIT_UNIT, AB) \
@@ -315,7 +323,8 @@ static inline bool xr_rbc_op_is_exit(uint32_t op) {
     return op == XR_RBC_RET || op == XR_RBC_RET0 || op == XR_RBC_ARITHMETIC_PANIC || op == XR_RBC_TASK_RAISE_CANCEL ||
         op == XR_RBC_CHANNEL_SEND_RAISE || op == XR_RBC_SLEEP_RAISE || op == XR_RBC_TASK_AWAIT_RAISE || op == XR_RBC_TASK_AWAIT_RAISE_BORROWED ||
         op == XR_RBC_SCOPE_RAISE_DRAINED || op == XR_RBC_SCOPE_RAISE_OPEN ||
-        op == XR_RBC_SCOPE_PROPAGATE_PENDING || op == XR_RBC_TEST_RAISE_DEADLINE;
+        op == XR_RBC_SCOPE_PROPAGATE_PENDING || op == XR_RBC_TEST_RAISE_DEADLINE ||
+        op == XR_RBC_FAIL_RETURN;
 }
 
 static inline bool xr_rbc_arithmetic_panic_code(uint64_t code) {
@@ -332,6 +341,12 @@ static inline bool xr_rbc_op_is_comparison(uint32_t op) {
     return op == XR_RBC_LT || op == XR_RBC_LE || op == XR_RBC_EQ ||
         op == XR_RBC_LTU || op == XR_RBC_LEU ||
         (op >= XR_RBC_LTI && op <= XR_RBC_EQI);
+}
+
+/* CANCEL_MARK and UNWIND_BEGIN own the JMP that follows them as a
+ * comparison does: either continues after that JMP or at its target. */
+static inline bool xr_rbc_op_is_branch(uint32_t op) {
+    return xr_rbc_op_is_comparison(op) || op == XR_RBC_CANCEL_MARK || op == XR_RBC_UNWIND_BEGIN;
 }
 
 /* The immediate comparisons read one register and one encoded bound; the
@@ -370,13 +385,13 @@ typedef enum XrRbcRegisterKind {
     XR_RBC_TASK_I64, XR_RBC_TASK_UNIT, XR_RBC_TASK_GROUP, XR_RBC_TASK_STRING, XR_RBC_TASK_ARRAY_I64,
     XR_RBC_ARRAY_BOOL, XR_RBC_ARRAY_BOOL_CELL, XR_RBC_ARRAY_BOOL_REF,
     XR_RBC_ARRAY_U32, XR_RBC_ARRAY_U32_CELL, XR_RBC_ARRAY_U32_REF,
-    XR_RBC_TASK_CAPTURE, XR_RBC_TASK_BOOL,
+    XR_RBC_TASK_CAPTURE, XR_RBC_TASK_BOOL, XR_RBC_TASK_AGGREGATE,
     XR_RBC_REGISTER_KIND_COUNT
 } XrRbcRegisterKind;
 
 static inline bool xr_rbc_task_kind(XrRbcRegisterKind kind) {
     return kind == XR_RBC_TASK_BOOL || kind == XR_RBC_TASK_I64 || kind == XR_RBC_TASK_UNIT || kind == XR_RBC_TASK_STRING ||
-        kind == XR_RBC_TASK_ARRAY_I64 || kind == XR_RBC_TASK_CAPTURE;
+        kind == XR_RBC_TASK_ARRAY_I64 || kind == XR_RBC_TASK_CAPTURE || kind == XR_RBC_TASK_AGGREGATE;
 }
 /* A worker's business error is not part of the register kind: the typed flow
  * records it as the owned handle's origin. */
@@ -524,6 +539,8 @@ typedef struct {
     uint32_t environment_count, environment_size;
     /* Unit workers complete without defining a result register in their waiter. */
     bool unit_result;
+    /* A suspended call or task can deliver cancellation to this frame. */
+    bool may_cancel;
     bool bool_result;
     /* A generator body runs only as an Iterator's producer, on a stack of
      * its own, and parks that stack at each yield. Nothing calls it. */
@@ -680,15 +697,8 @@ typedef enum {
     XR_RBC_OK,
     XR_RBC_INVALID,
     XR_RBC_OUT_OF_MEMORY,
-    XR_RBC_TYPED_PANIC,
-    XR_RBC_NULL_UNWRAP,
-    XR_RBC_OUTPUT_FAILURE,
-    XR_RBC_HOST_CLOCK_FAILURE,
     XR_RBC_VALUE_FAILURE,
-    XR_RBC_MESSAGE_PANIC,
-    XR_RBC_TRY_ASSERT,
     XR_RBC_UNCAUGHT_ERROR,
-    XR_RBC_TEMP_FAILURE,
     XR_RBC_DEADLOCK,
     /* A generator body parked at a yield. Its own Iterator resumes it; this
      * is never the outcome of an execution. */
@@ -730,6 +740,11 @@ typedef struct XrRbcOutcome XrRbcOutcome;
 // each executes the following JMP only when the comparison is true.
 // FLEK writes A with the F64 comparison B <= constants[C]. Its eight-bit C
 // field is a constant index, including 255, rather than a register operand.
+// CANCEL_MARK names the landing of the next cancellable operation through
+// its paired JMP. Execution normally skips the JMP. CANCEL_CLEAR retires a
+// completed operation's mark along the success path. FAIL_STATUS writes the
+// pending status to A. FAIL_RETURN leaves the frame with that status pending.
+// UNWIND_BEGIN sets the status aside while cleanup runs. UNWIND_END restores it.
 // PRINT reserves A as zero and writes one line of scalar registers. Bx selects
 // its shape in the constant pool: the operand count N (at least one), then N
 // descriptors, each a register in the low byte and its XrRbcPrintKind in the
@@ -761,14 +776,12 @@ XR_FUNC XrRbcOutcome *xr_rbc_execution_run_controlled(XrRbcExecution *, const Xr
  * The descriptor is copied before guest execution. The host and callback
  * contexts are borrowed until return. Invalid input does not consume the
  * execution. The host callback returns normally, and a parked guest failure
- * is delivered through the ordinary owned outcome after uninstall. A caller
- * enabling receives_temp accepts the same rollback ownership as below. */
+ * is delivered through the ordinary owned outcome after uninstall. */
 XR_FUNC XrRbcOutcome *xr_rbc_execution_run_hosted(XrRbcExecution *, const XrtHostLoop *,
-    XrtSynchronousRoot run_host, void *context, bool receives_temp);
-/* A receiving caller accepts responsibility for a temporary-path owner and
- * must take it before discarding a failure outcome. */
-XR_FUNC XrRbcOutcome *xr_rbc_execution_run_receiving_temp(XrRbcExecution *);
-XR_FUNC void xr_rbc_execution_enable_try_trace(XrRbcExecution *);
+    XrtSynchronousRoot run_host, void *context, bool host_text);
+/* Explicitly grant access to admitted host text operations. */
+XR_FUNC XrRbcOutcome *xr_rbc_execution_run_host_text(XrRbcExecution *);
+XR_FUNC void xr_rbc_execution_enable_fatal_trace(XrRbcExecution *);
 /* Success consumes *execution. A failed native close preserves the retired
  * execution for another free attempt and cannot restart the guest. */
 XR_FUNC XrOsIoStatus xr_rbc_execution_free(XrRbcExecution **execution);
@@ -800,28 +813,11 @@ XR_FUNC bool xr_rbc_outcome_take_function(XrRbcOutcome *, XrtFunction *empty);
 XR_FUNC bool xr_rbc_outcome_value_failure(const XrRbcOutcome *outcome,
     XrXirValueStatus *status, uint32_t *source_id, const XrtLocationOwner **borrowed_locations);
 XR_FUNC uint32_t xr_rbc_outcome_directory_close_source(const XrRbcOutcome *outcome);
-XR_FUNC bool xr_rbc_outcome_output_failure(const XrRbcOutcome *outcome,
-    XrtOutputFailure *facts, const XrtLocationOwner **borrowed_locations);
-XR_FUNC bool xr_rbc_outcome_arithmetic_panic(const XrRbcOutcome *outcome,
-    XrtArithmeticPanic *facts, const XrtLocationOwner **borrowed_locations);
-XR_FUNC bool xr_rbc_outcome_message_panic(const XrRbcOutcome *, uint32_t *code,
-    const char **bytes, size_t *length, uint32_t *source, const XrtLocationOwner **);
-XR_FUNC bool xr_rbc_outcome_null_unwrap(const XrRbcOutcome *outcome,
-    uint32_t *source_id, const XrtLocationOwner **borrowed_locations);
-XR_FUNC bool xr_rbc_outcome_host_clock_failure(const XrRbcOutcome *outcome,
-    XrtHostClockFailure *facts, const XrtLocationOwner **borrowed_locations);
-XR_FUNC bool xr_rbc_outcome_take_temp(XrRbcOutcome *, XrtTempFailure *empty);
-/* Borrow the original source through the live outcome, even after take. */
-XR_FUNC const XrtSourceLocation *xr_rbc_outcome_temp_location(const XrRbcOutcome *);
-/* An unclaimed temporary-path owner leaves the entire outcome intact. */
 XR_FUNC bool xr_rbc_outcome_free(XrRbcOutcome **outcome);
 /* The failure owns its error payload and source through outcome destruction. */
-XR_FUNC const XrtTryAssertFailure *xr_rbc_outcome_try_assert(const XrRbcOutcome *);
 XR_FUNC const XrtErrorSnapshot *xr_rbc_outcome_uncaught_error(const XrRbcOutcome *);
 XR_FUNC const XrtDeadlockReport *xr_rbc_outcome_deadlock(const XrRbcOutcome *);
 XR_FUNC const XrtSourceLocation *xr_rbc_outcome_test_timeout_location(const XrRbcOutcome *);
-XR_FUNC size_t xr_rbc_outcome_try_trace_count(const XrRbcOutcome *);
-XR_FUNC const XrtSourceLocation *xr_rbc_outcome_try_trace_at(const XrRbcOutcome *,size_t);
 XR_FUNC const char *xr_rbc_dispatch_name(void);
 
 #endif  // XRBC_H

@@ -123,7 +123,7 @@ XR_FUNC XrXirStatus xir_literal_type_names(const XrXirCompileContext *context,
     }
     if (!bound) return XR_XIR_OK;
     if (body->instruction_count>context->limits.instructions) return XR_XIR_BUDGET;
-    if (body->blocks[0].first || body->blocks[0].count!=body->instruction_count || body->blocks[0].panic) return XR_XIR_OK;
+    if (body->blocks[0].first || body->blocks[0].count!=body->instruction_count) return XR_XIR_OK;
     XrXirStatus status=materialization_data_type(context,module->types,body->result);
     for (uint32_t i=0;status==XR_XIR_OK && i<body->instruction_count;++i) {
 

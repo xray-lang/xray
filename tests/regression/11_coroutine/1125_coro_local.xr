@@ -11,16 +11,16 @@ fn test_coro_local() {
     var countLocal = Coro.Local<i64>()
     nameLocal.set("main")
     countLocal.set(42)
-    assertEqual(nameLocal.get(), "main")
-    assertEqual(countLocal.get(), 42)
+    expectEqual(nameLocal.get(), "main")
+    expectEqual(countLocal.get(), 42)
 
     var idLocal = Coro.Local<i64>()
     var idTask = go fn(slot: CoroLocal<i64>) -> i64 {
         slot.set(1)
         return slot.get() ?? -1
     }(copy(idLocal))
-    assertEqual(await idTask, 1)
-    assertEqual(idLocal.get(), null)
+    expectEqual(await idTask, 1)
+    expectEqual(idLocal.get(), null)
 
     var valueLocal = Coro.Local<string>()
     var taskA = go fn(slot: CoroLocal<string>) -> string {
@@ -31,10 +31,10 @@ fn test_coro_local() {
         slot.set("B")
         return slot.get() ?? "missing"
     }(copy(valueLocal))
-    assertEqual(await taskA, "A")
-    assertEqual(await taskB, "B")
+    expectEqual(await taskA, "A")
+    expectEqual(await taskB, "B")
 
-    assertEqual(nameLocal.get(), "main")
-    assertEqual(countLocal.get(), 42)
-    assertEqual(Coro.Local<i64>().get(), null)
+    expectEqual(nameLocal.get(), "main")
+    expectEqual(countLocal.get(), 42)
+    expectEqual(Coro.Local<i64>().get(), null)
 }

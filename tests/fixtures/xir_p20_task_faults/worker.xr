@@ -1,6 +1,6 @@
 export enum TaskFault { Failed { message:string } }
 
-export fn fails()->Array<string> {
+export fn fails() throws(TaskFault)->Array<string> {
     Coro.yield()
     throw TaskFault.Failed{message:"task" + "-throw"}
 }

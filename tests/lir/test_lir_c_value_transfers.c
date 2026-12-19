@@ -102,8 +102,7 @@ static Fixture fixture(bool pod) {
     CHECK(f.homes && f.homes->owned_frame_needed == !pod && f.homes->edge_count == 3);
     for (uint32_t p = 0; p < 2; ++p) {
         const XrLirValueHome *home = &f.homes->values[inputs[p].id];
-        CHECK(home->parameter == p + 1 && home->offset == SIZE_MAX && home->first_owner == SIZE_MAX &&
-            home->temporary_offset == SIZE_MAX && home->temporary_first_owner == SIZE_MAX);
+        CHECK(home->parameter == p + 1 && home->offset == SIZE_MAX && home->first_owner == SIZE_MAX);
     }
     xr_lir_ownership_plan_destroy(ownership); xr_lir_module_destroy(m); xrt_billing_owner_drop(billing);
     return f;
@@ -123,8 +122,8 @@ static void failures(const XrLirCValueTransfersRequest *request) {
     }
 }
 static void write_home(FILE *stream, const XrLirValueHome *home) {
-    CHECK(fprintf(stream, "{\"offset\":%zu,\"size\":%zu,\"first\":%zu,\"temporary\":%zu,\"temporary_first\":%zu}",
-        home->offset, home->size, home->first_owner, home->temporary_offset, home->temporary_first_owner) > 0);
+    CHECK(fprintf(stream, "{\"offset\":%zu,\"size\":%zu,\"first\":%zu}",
+        home->offset, home->size, home->first_owner) > 0);
 }
 static void write_fixture(const char *path, const Fixture *f, const XrLirCOutput *output) {
     FILE *stream = fopen(path, "wb"); CHECK(stream);

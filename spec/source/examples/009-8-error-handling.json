@@ -46,61 +46,9 @@
     "fence": "xray @error=E0331",
     "code": "enum Failure { Bad }\nfn fail() throws(Failure) { throw Failure.Bad }\nfn caller() { fail() } // error: undeclared escaping error\nfn main() { caller() }\nmain()"
   },
-  "error-panic-only": {
-    "fence": "xray @id=error-panic-only @run",
-    "code": "enum Failure { Bad }\nfn fail() throws(Failure) { throw Failure.Bad }\nfn relay() throws(Failure) {\n    try { fail() } catch panic { print(\"unexpected panic\") }\n}\nconst (tx, rx) = Channel<i64>(1)\ntx.close()\ntry { tx.send(1) } catch panic (p) { print(p.code) }\ntry { relay() } catch (e: Failure) { print(\"business error\") }\ntry { throw Failure.Bad } catch (e: Failure) { print(\"direct throw\") }"
-  },
-  "error-panic-mixed-redundant": {
-    "fence": "xray @id=error-panic-mixed-redundant @error=E0336",
-    "code": "try { print(42) }\ncatch (e) { print(\"ordinary\") }\ncatch panic { print(\"panic\") }"
-  },
   "009-8-error-handling-example-014": {
     "fence": "xray @error=E0336",
     "code": "fn add(a: i64, b: i64) -> i64 { return a + b }\nfn worker() -> i64 { return 1 }\nfn main() {\n    print(try? add(1, 2))   // error: redundant try\n    var t = go worker()\n    print(try! await t)     // error: redundant try, the task cannot fail\n}\nmain()"
-  },
-  "009-8-error-handling-example-015": {
-    "fence": "xray @fragment",
-    "code": "try {\n    var arr: Array<i64> = [1, 2, 3]\n    var v = arr[10]                          // 越界 → panic\n} catch panic {\n    log(\"runtime fault caught\")\n}\n\ntry {\n    var n = 10 / 0                           // 除零 → panic\n} catch panic {\n    log(\"division by zero caught\")\n}",
-    "trivia": {
-      "en": {
-        "24": "                          // OOB → panic\n",
-        "41": "                           // division by zero → panic\n"
-      }
-    }
-  },
-  "009-8-error-handling-example-016": {
-    "fence": "xray @check",
-    "code": "enum AppErr { InvalidArg }\n\nfn process(input: i64) throws(AppErr) {\n    if (input < 0) { throw AppErr.InvalidArg }\n}\n\nfn main() {\n    try {\n        process(-1)\n    } catch (e: AppErr) {\n        print(\"business error\")              // 值返回通道\n    } catch panic {\n        print(\"runtime fault!\")              // panic 通道\n    }\n}\nmain()",
-    "trivia": {
-      "en": {
-        "54": "              // value-return channel\n    ",
-        "62": "              // panic channel\n    "
-      }
-    }
-  },
-  "009-8-error-handling-example-017": {
-    "fence": "xray @fragment",
-    "code": "class PanicInfo {\n    message: string             // 人类可读消息（如 \"index out of bounds\"）\n    stack: Array<string>        // 自动捕获的调用栈\n    cause: PanicInfo?           // 链式 cause\n    code: i64                   // 错误码\n    data: JSON.Value            // 附加数据；无数据时为 JSON null\n    replacedError: Error?      // 只读；拥有被 cleanup panic 取代的业务错误，无则 null\n\n    init(message: string = \"\", cause: PanicInfo? = null) { /* runtime implementation omitted */ }\n    toString() -> string { /* runtime implementation omitted */ }\n}",
-    "trivia": {
-      "en": {
-        "6": "             // human-readable message (e.g. \"index out of bounds\")\n    ",
-        "12": "        // automatically captured call stack\n    ",
-        "16": "           // chained cause\n    ",
-        "19": "                   // error code\n    ",
-        "24": "            // additional data; JSON null when absent\n    ",
-        "28": "      // read-only; owned error replaced by cleanup panic, or null\n\n    "
-      }
-    }
-  },
-  "009-8-error-handling-example-018": {
-    "fence": "xray @run",
-    "code": "fn main() {\n    var arr: Array<i64> = [1, 2, 3]\n    try {\n        print(arr[10])                       // 越界 → panic\n    } catch panic (p) {\n        print(\"message:\", p.message)         // array index out of range: 10 (length 3)\n        print(\"code:\", p.code)               // 430\n    }\n}\n\nmain()",
-    "trivia": {
-      "en": {
-        "29": "                       // out of bounds → panic\n    "
-      }
-    },
-    "output": "message: array index out of range: 10 (length 3)\ncode: 430\n"
   },
   "009-8-error-handling-example-019": {
     "fence": "xray @fragment",
@@ -142,10 +90,6 @@
     "fence": "xray @fragment",
     "code": "var port = config?.port ?? 8080\nvar user = db.findUser(id) ?? guestUser"
   },
-  "009-8-error-handling-example-025": {
-    "fence": "xray @check",
-    "code": "fn safeDivide(a: i64, b: i64) -> string {\n    try {\n        return string(a / b)\n    } catch panic {\n        return \"error: division by zero\"\n    }\n}"
-  },
   "009-8-error-handling-example-026": {
     "fence": "xray @run @check",
     "code": "enum ParseErr { Empty, BadChar { value: string } }\n\nfn parseDigit(s: string) throws(ParseErr) -> i64 {\n    if (len(s) == 0) { throw ParseErr.Empty }\n    if (s == \"x\") { throw ParseErr.BadChar { value: s } }\n    return 42\n}\n\nfn main() {\n    try {\n        print(parseDigit(\"\"))\n    } catch (e: ParseErr) {\n        match (e) {\n            ParseErr.Empty => print(\"empty input\"),        // 输出：empty input\n            ParseErr.BadChar { value: c } => print(\"bad char:\", c),\n        }\n    }\n}\n\nmain()",
@@ -166,15 +110,28 @@
     },
     "output": "body\ndefer 2\ndefer 1\ncaught\n"
   },
-  "009-8-error-handling-example-028": {
-    "fence": "xray @run",
-    "code": "fn main() {\n    var arr: Array<i64> = [1, 2, 3]\n    try {\n        print(arr[10])\n    } catch panic (p) {\n        print(\"message:\", p.message)         // 输出：message: array index out of range: 10 (length 3)\n        print(\"code:\", p.code)               // 输出：code: 430\n    }\n}\n\nmain()",
-    "trivia": {
-      "en": {
-        "44": "         // prints message: array index out of range: 10 (length 3)\n        ",
-        "52": "               // prints code: 430\n    "
-      }
-    },
-    "output": "message: array index out of range: 10 (length 3)\ncode: 430\n"
+  "fatal-index": {
+    "fence": "xray @id=fatal-index @check",
+    "code": "fn item(a: Array<i64>, i: i64) -> i64 {\n    return a[i]\n}\nprint(item([1, 2, 3], 9))"
+  },
+  "fatal-business": {
+    "fence": "xray @id=fatal-business @check",
+    "code": "enum InputError { Negative }\nfn checked(n: i64) throws(InputError) -> i64 {\n    if (n < 0) { throw InputError.Negative }\n    return 12 / n\n}\ntry { print(checked(-1)) } catch (e) { print(\"negative\") }"
+  },
+  "fatal-task": {
+    "fence": "xray @id=fatal-task @check",
+    "code": "fn worker(n: i64) -> i64 {\n    return 42 / n\n}\nconst task = go worker(0)\nprint(await task)"
+  },
+  "fatal-defer": {
+    "fence": "xray @id=fatal-defer @check",
+    "code": "fn readAt(i: i64) {\n    const values = [1, 2, 3]\n    defer { print(\"cleanup\") }\n    print(\"before\")\n    print(values[i])\n}\nreadAt(9)"
+  },
+  "checked-divisor": {
+    "fence": "xray @id=checked-divisor @check",
+    "code": "enum ArithmeticError { Zero }\nfn divide(a: i64, b: i64) throws(ArithmeticError) -> i64 {\n    if (b == 0) { throw ArithmeticError.Zero }\n    return a / b\n}\nprint(try? divide(10, 0))"
+  },
+  "checked-index": {
+    "fence": "xray @id=checked-index @check",
+    "code": "fn at(a: Array<i64>, i: i64) -> i64? {\n    if (i < 0 || i >= len(a)) { return null }\n    return a[i]\n}\nprint(at([1, 2, 3], 10) ?? -1)"
   }
 }

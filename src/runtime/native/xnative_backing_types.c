@@ -12,6 +12,7 @@
 #include "xnative_array_backing.h"
 #include "xnative_map_backing.h"
 #include "xnative_set_backing.h"
+#include "xnative_status.h"
 #include "xnative_value_plan.h"
 #include "base/xchecks.h"
 #include <stdalign.h>
@@ -32,9 +33,8 @@ static const uint8_t map_f64_producer = 4;
 static bool backing_producer_retain(void *producer) { return producer != NULL; }
 static void backing_producer_drop(void *producer) { (void)producer; }
 static const void *backing_producer(const XrtManagedHeader *owner) {
-    const XrtRuntimeTypeSpec *spec = NULL;
-    return xrt_managed_producer_borrow(owner, backing_producer_retain, backing_producer_drop, &spec) ==
-        XRT_MANAGED_OK ? spec->code.context : NULL;
+    const XrtRuntimeTypeSpec *spec = xrt_managed_producer_spec(owner, backing_producer_retain, backing_producer_drop);
+    return spec ? spec->code.context : NULL;
 }
 XR_FUNCDEF bool xrt_backing_string_matches(const XrtManagedHeader *owner) {
     if (backing_producer(owner) != &string_producer) return false;
@@ -67,7 +67,7 @@ XR_FUNCDEF bool xrt_backing_collection_matches(const XrtManagedHeader *owner, Xr
     return xrt_backing_array_matches(owner,xrt_backing_array_kind_from_value(kind));
 }
 
-static bool backing_types_empty(const XrtBackingTypes *types) {
+XR_UNUSED static bool backing_types_empty(const XrtBackingTypes *types) {
     if (!types || types->string || types->map || types->set) return false;
     for (size_t i = 0; i < XRT_BACKING_ARRAY_COUNT; ++i)
         if (types->arrays[i]) return false;
@@ -86,38 +86,34 @@ XR_FUNCDEF bool xrt_map_string_value_matches(const XrtManagedHeader *owner) {
 }
 XR_FUNCDEF bool xrt_map_scalar_ops_match(const XrtManagedOps *ops) {
     const XrtRuntimeTypeSpec *spec = NULL;
-    return xrt_managed_ops_producer_borrow(ops, backing_producer_retain, backing_producer_drop, &spec)
-        == XRT_MANAGED_OK && spec->code.context == &map_scalar_producer;
+    return (spec = xrt_managed_ops_producer_spec(ops, backing_producer_retain, backing_producer_drop)) != NULL && spec->code.context == &map_scalar_producer;
 }
 XR_FUNCDEF XrtManagedStatus xrt_map_bool_value_ops(XrtBillingOwner *billing, XrtManagedOps **output) {
-    if (!billing || !output || *output) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(billing && output && !*output, "a Map value factory binds into an empty output");
     XrtRuntimeTypeSpec spec = map_i64_spec;
     spec.code.context = (void *)&map_bool_producer;
     return backing_bind(billing, spec, SIZE_MAX, output);
 }
 XR_FUNCDEF bool xrt_map_bool_ops_match(const XrtManagedOps *ops) {
     const XrtRuntimeTypeSpec *spec = NULL;
-    return xrt_managed_ops_producer_borrow(ops, backing_producer_retain, backing_producer_drop, &spec)
-        == XRT_MANAGED_OK && spec->code.context == &map_bool_producer;
+    return (spec = xrt_managed_ops_producer_spec(ops, backing_producer_retain, backing_producer_drop)) != NULL && spec->code.context == &map_bool_producer;
 }
 XR_FUNCDEF XrtManagedStatus xrt_map_f64_value_ops(XrtBillingOwner *billing, XrtManagedOps **output) {
-    if (!billing || !output || *output) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(billing && output && !*output, "a Map value factory binds into an empty output");
     XrtRuntimeTypeSpec spec = map_i64_spec;
     spec.code.context = (void *)&map_f64_producer;
     return backing_bind(billing, spec, SIZE_MAX, output);
 }
 XR_FUNCDEF bool xrt_map_f64_ops_match(const XrtManagedOps *ops) {
     const XrtRuntimeTypeSpec *spec = NULL;
-    return xrt_managed_ops_producer_borrow(ops, backing_producer_retain, backing_producer_drop, &spec)
-        == XRT_MANAGED_OK && spec->code.context == &map_f64_producer;
+    return (spec = xrt_managed_ops_producer_spec(ops, backing_producer_retain, backing_producer_drop)) != NULL && spec->code.context == &map_f64_producer;
 }
 XR_FUNCDEF bool xrt_map_string_ops_match(const XrtManagedOps *ops) {
-    const XrtRuntimeTypeSpec *spec = NULL;
-    return xrt_managed_ops_producer_borrow(ops, backing_producer_retain, backing_producer_drop, &spec)
-        == XRT_MANAGED_OK && spec->code.context == &map_string_producer;
+    const XrtRuntimeTypeSpec *spec = xrt_managed_ops_producer_spec(ops, backing_producer_retain, backing_producer_drop);
+    return spec && spec->code.context == &map_string_producer;
 }
 static XrtManagedStatus map_owned_ops(XrtBillingOwner *billing, XrtManagedLease identity, XrtManagedOps **output) {
-    if (!billing || !output || *output) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(billing && output && !*output, "a Map value factory binds into an empty output");
     size_t owners[] = {offsetof(XrtMapBackingRow, key), offsetof(XrtMapBackingRow, value_owner)};
     XrtRuntimeTypeSpec spec = {
         .fixed_size = sizeof(XrtMapBacking), .alignment = alignof(XrtMapBacking),
@@ -146,21 +142,21 @@ static bool map_owned_tail(const XrtRuntimeTypeSpec *spec) {
 XR_FUNCDEF XrtManagedStatus xrt_map_json_value_ops(XrtBillingOwner *billing,
     const XrtValuePlan *value, XrtManagedOps **output) {
     XrtValuePlanSpec shape;
-    if (xrt_value_plan_view(value, &shape) != XRT_MANAGED_OK || !shape.json_scalar)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_value_plan_view(value, &shape) == XRT_MANAGED_OK && shape.json_scalar,
+        "a JSON Map stores JSON scalar values");
+    (void)shape;
     XrtManagedLease identity = {(void *)value, map_json_plan_retain, map_json_plan_drop};
     return map_owned_ops(billing, identity, output);
 }
 XR_FUNCDEF const XrtValuePlan *xrt_map_json_ops_plan(const XrtManagedOps *ops) {
     const XrtRuntimeTypeSpec *spec = NULL;
-    if (xrt_managed_ops_producer_borrow(ops, map_json_plan_retain, map_json_plan_drop, &spec) != XRT_MANAGED_OK ||
+    if ((spec = xrt_managed_ops_producer_spec(ops, map_json_plan_retain, map_json_plan_drop)) == NULL ||
         !map_owned_tail(spec)) return NULL;
     return spec->code.context;
 }
 XR_FUNCDEF const XrtValuePlan *xrt_map_json_value_plan(const XrtManagedHeader *owner) {
     const XrtRuntimeTypeSpec *spec = NULL;
-    return xrt_managed_producer_borrow(owner,map_json_plan_retain,map_json_plan_drop,&spec) ==
-        XRT_MANAGED_OK && map_owned_tail(spec) ? spec->code.context : NULL;
+    return (spec = xrt_managed_producer_spec(owner, map_json_plan_retain, map_json_plan_drop)) != NULL && map_owned_tail(spec) ? spec->code.context : NULL;
 }
 XR_FUNCDEF bool xrt_map_json_value_matches(const XrtManagedHeader *owner, const XrtValuePlan *value) {
     return value && xrt_map_json_value_plan(owner) == value;
@@ -175,7 +171,8 @@ static void map_record_plan_drop(void *plan) { xrt_value_plan_drop(plan); }
 XR_FUNCDEF XrtManagedStatus xrt_map_record_value_ops(XrtBillingOwner *billing,
     const XrtValuePlan *value, XrtManagedOps **output) {
     XrtValuePlanSpec shape;
-    if (!xrt_value_plan_fixed_record(value, &shape)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_value_plan_fixed_record(value, &shape), "a record Map stores fixed records");
+    (void)shape;
     if (!xrt_value_plan_retain((XrtValuePlan *)value)) return XRT_MANAGED_REFCOUNT;
     XrtManagedLease identity = {(void *)value, map_record_plan_retain, map_record_plan_drop};
     XrtManagedStatus status = map_owned_ops(billing, identity, output);
@@ -184,13 +181,11 @@ XR_FUNCDEF XrtManagedStatus xrt_map_record_value_ops(XrtBillingOwner *billing,
 }
 XR_FUNCDEF const XrtValuePlan *xrt_map_record_ops_plan(const XrtManagedOps *ops) {
     const XrtRuntimeTypeSpec *spec = NULL;
-    return xrt_managed_ops_producer_borrow(ops, map_record_plan_retain, map_record_plan_drop, &spec) ==
-        XRT_MANAGED_OK && map_owned_tail(spec) ? spec->code.context : NULL;
+    return (spec = xrt_managed_ops_producer_spec(ops, map_record_plan_retain, map_record_plan_drop)) != NULL && map_owned_tail(spec) ? spec->code.context : NULL;
 }
 XR_FUNCDEF const XrtValuePlan *xrt_map_record_value_plan(const XrtManagedHeader *owner) {
     const XrtRuntimeTypeSpec *spec = NULL;
-    return xrt_managed_producer_borrow(owner, map_record_plan_retain, map_record_plan_drop, &spec) ==
-        XRT_MANAGED_OK && map_owned_tail(spec) ? spec->code.context : NULL;
+    return (spec = xrt_managed_producer_spec(owner, map_record_plan_retain, map_record_plan_drop)) != NULL && map_owned_tail(spec) ? spec->code.context : NULL;
 }
 
 XR_FUNCDEF void xrt_backing_types_drop(XrtBackingTypes *types) {
@@ -203,7 +198,7 @@ XR_FUNCDEF void xrt_backing_types_drop(XrtBackingTypes *types) {
     xrt_managed_ops_drop(owned.string);
 }
 XR_FUNCDEF XrtManagedStatus xrt_backing_types_init(XrtBillingOwner *billing, XrtBackingTypes *output) {
-    if (!billing || !backing_types_empty(output)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(billing && backing_types_empty(output), "backing types initialize an empty set");
     XrtBackingTypes types = {0};
     XrtRuntimeTypeSpec spec = {.fixed_size=sizeof(XrtStringBacking), .alignment=alignof(XrtStringBacking),
         .capacity_offset=offsetof(XrtStringBacking, capacity), .stride=1,
@@ -226,14 +221,4 @@ XR_FUNCDEF XrtManagedStatus xrt_backing_types_init(XrtBillingOwner *billing, Xrt
         "complete setup owns every typed descriptor");
     *output = types;
     return XRT_MANAGED_OK;
-}
-XR_FUNCDEF XrtManagedStatus xrt_backing_slot_copy(XrtManagedFrame *frame, size_t slot,
-    const XrtManagedHeader *borrowed) {
-    if (!borrowed) return XRT_MANAGED_ARGUMENT;
-    // Payload constness does not freeze the live allocation's ownership counter.
-    XrtManagedHeader *owned = (XrtManagedHeader *)borrowed;
-    if (!xrt_managed_retain(owned)) return XRT_MANAGED_REFCOUNT;
-    XrtManagedStatus status = xrt_managed_slot_adopt(frame, slot, &owned);
-    xrt_managed_drop(owned);
-    return status;
 }

@@ -8,7 +8,6 @@
  */
 typedef struct AssertionCall {
     XrtBillingOwner *billing;
-    XrtManagedHeader *saturated;
     const char *bytes;
     size_t length, allocations;
     uint8_t condition;
@@ -16,20 +15,21 @@ typedef struct AssertionCall {
 } AssertionCall;
 static void assertion_root(void *context) {
     AssertionCall *call=context;
-    XrtManagedRoot *root=xrt_native_managed_root(1);
+    XrtManagedRoot *root = test_root();
+    if (!root) return;
     XrtManagedFrame *frame=NULL;
-    managed_require(xrt_managed_frame_enter(root,1,&frame));
-    xrt_native_string_create(frame,0,call->bytes,call->length,1);
+    if (!managed_ok(xrt_managed_frame_enter(root,1,&frame))) return;
+    if (!slot_text(frame, 0, call->bytes,call->length)) return;
     XrtManagedHeader *message=NULL;
-    managed_require(xrt_managed_slot_borrow(frame,0,&message));
+    if (!managed_ok(xrt_managed_slot_borrow(frame,0,&message))) return;
     call->ready=true;
     call->allocations=xrt_billing_owner_stats(call->billing).allocations;
     xrt_billing_owner_fail_after(call->billing,0);
     if (call->overflow) {
-        call->saturated=message;
+        CHECK(xr_signed_rc_read(&message->references) == 1);
         atomic_store_explicit(&message->references,INT32_MAX,memory_order_relaxed);
     }
-    xrt_assert_condition(call->condition,(const XrtStringBacking *)message,1);
+    if (xrt_assert_check(xrt_exec_current(),call->condition,(const XrtStringBacking *)message,1)) return;
     call->after=true;
 }
 static void managed_assertion_owner(void) {
@@ -38,8 +38,20 @@ static void managed_assertion_owner(void) {
     size_t lengths[]={0,sizeof(binary)-1,sizeof("ordinary assertion message")-1};
     XrtLocationOwner *map=locations("assertion-owner.xr");
     for (uint32_t sample=0;sample<3;++sample) for (uint8_t condition=0;condition<=1;++condition) {
+        const char prefix[] = "[Uncaught Panic] E0445: ";
+        const char suffix[] = "\n    at assertion-owner.xr:7:9\n";
+        char expected[128];
+        size_t length = sizeof(prefix)-1 + lengths[sample] + sizeof(suffix)-1;
+        CHECK(length < sizeof(expected));
+        memcpy(expected, prefix, sizeof(prefix)-1);
+        memcpy(expected+sizeof(prefix)-1, messages[sample], lengths[sample]);
+        memcpy(expected+sizeof(prefix)-1+lengths[sample], suffix, sizeof(suffix)-1);
         bool completed=false;
         for (size_t allowance=0;allowance<64;++allowance) {
+            BudgetTrial trial = budget_trial(__func__, __LINE__, 2 * sample + condition, allowance,
+                VALUE_AT(3,"assertion-owner.xr"), condition ? NULL : expected, length);
+            if (trial == TRIAL_DONE) { completed=true; break; }
+            if (trial == TRIAL_SKIP) continue;
             XrtValueRoot owner={0}; XrtBillingOwner *billing=NULL; XrtExecutionFailure failure={0};
             CHECK(xrt_native_values_prepare(&owner,&billing)==XRT_MANAGED_OK && xrt_billing_owner_retain(billing));
 #if defined(XR_NATIVE_VALUE_ALLOCATIONS)
@@ -50,37 +62,21 @@ static void managed_assertion_owner(void) {
             AssertionCall call={.billing=billing,.bytes=messages[sample],.length=lengths[sample],.condition=condition};
             XrtExecutionStatus status=xrt_run_embedded_owned(map,&failure,assertion_root,&call,&owner);
             CHECK(xrt_value_root_empty(&owner) && !xrt_value_root_active());
-            completed=call.ready;
-            if (completed) {
-                CHECK(xrt_billing_owner_stats(billing).allocations==call.allocations);
-                if (condition) CHECK(status==XRT_EXECUTION_COMPLETED && call.after);
-                else {
-                    CHECK(status==XRT_EXECUTION_FAILURE && !call.after && failure.kind==XRT_FAILURE_MESSAGE_PANIC);
-                    const XrtStringBacking *message=(const XrtStringBacking *)failure.detail.message.message;
-                    CHECK(failure.detail.message.code==445 && failure.detail.message.source_id==1 && message &&
-                        message->length==lengths[sample] && !memcmp(message->bytes,messages[sample],lengths[sample]) &&
-                        xr_signed_rc_read(&message->managed.references)==1);
-                }
-            } else CHECK(status==XRT_EXECUTION_FAILURE && !call.after && failure.kind==XRT_FAILURE_VALUE &&
-                failure.detail.value.status==XR_XIR_VALUE_OOM);
+            CHECK(call.ready && condition && status==XRT_EXECUTION_COMPLETED && call.after);
+            CHECK(xrt_billing_owner_stats(billing).allocations==call.allocations);
             xrt_execution_failure_drop(&failure); xrt_execution_failure_drop(&failure);
             CHECK(xrt_billing_owner_stats(billing).blocks==1);
             xrt_billing_owner_drop(billing);
-            if (completed) break;
+            exit(0);
         }
-        CHECK(completed);
+        CHECK(vm_death_name || completed);
     }
     XrtValueRoot owner={0}; XrtBillingOwner *billing=NULL; XrtExecutionFailure failure={0};
     CHECK(xrt_native_values_prepare(&owner,&billing)==XRT_MANAGED_OK && xrt_billing_owner_retain(billing));
     AssertionCall overflow={.billing=billing,.bytes=binary,.length=sizeof(binary)-1,.overflow=true};
-    CHECK(xrt_run_embedded_owned(map,&failure,assertion_root,&overflow,&owner)==XRT_EXECUTION_FAILURE);
-    CHECK(overflow.ready && !overflow.after && failure.kind==XRT_FAILURE_VALUE &&
-        failure.detail.value.status==XR_XIR_VALUE_REFCOUNT_LIMIT && failure.detail.value.source_id==1);
-    CHECK(overflow.saturated && xr_signed_rc_read(&overflow.saturated->references)==INT32_MAX-1);
-    /* Restore the injected counter after the real frame relinquishes its one reference. */
-    atomic_store_explicit(&overflow.saturated->references,1,memory_order_relaxed);
-    xrt_managed_drop(overflow.saturated);
-    xrt_execution_failure_drop(&failure);
+    VM_FATAL(xrt_run_embedded_owned(map,&failure,assertion_root,&overflow,&owner),
+        VALUE_AT(5,"assertion-owner.xr"));
+    CHECK(xrt_value_root_drain(&owner) == XR_OS_IO_OK);
     CHECK(xrt_value_root_empty(&owner) && xrt_billing_owner_stats(billing).blocks==1);
     xrt_billing_owner_drop(billing);
     xrt_locations_release(map);

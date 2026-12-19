@@ -1,7 +1,7 @@
 fn expectFailure(root: JSON.Value, path: JSON.Path, expected: JSON.PathError, label: string) {
     var caught = false
     try { JSON.require<i64>(root, path) } catch (error: JSON.PathError) {
-        assertEqual(error, expected)
+        assert(error == expected)
         print(label)
         caught = true
     }

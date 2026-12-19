@@ -92,7 +92,7 @@ XR_FUNC XrtManagedHeader *xrt_sched_binding_lookup(XrtScheduler *scheduler,XrtMa
     return key;
 }
 XR_FUNC XrtManagedStatus xrt_sched_binding_push(XrtScheduler *scheduler,XrtManagedHeader *key,XrtManagedHeader *box) {
-    if (!key || !box || key->ops!=box->ops) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(key && box && key->ops==box->ops, "a binding boxes a value of its key's type");
     XrtManagedStatus status=prepare(scheduler);
     if (status!=XRT_MANAGED_OK) return status;
     void *storage=NULL;
@@ -201,13 +201,13 @@ XR_FUNC XrtManagedStatus xrt_sched_binding_spread(XrtScheduler *scheduler,int64_
     return XRT_MANAGED_OK;
 }
 XR_FUNC XrtManagedStatus xrt_sched_binding_pop(XrtScheduler *scheduler) {
-    if (!scheduler) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(scheduler, "bindings pop inside an execution");
     XrtTask *task=xrt_task_current(scheduler);
     XrtTaskBinding **head=binding_head(scheduler,task),*binding=*head,*last=binding;
-    if (!binding || binding->task!=binding_owner(task) || !binding->span) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(binding && binding->task==binding_owner(task) && binding->span, "a binding pops where it was pushed");
     for (uint32_t i=1;i<binding->span;++i) {
         last=last->previous;
-        if (!last || last->task!=binding->task || last->span) return XRT_MANAGED_ARGUMENT;
+        XRT_PROVEN(last && last->task==binding->task && !last->span, "a binding span covers only its own pushes");
     }
     *head=binding_retain(last->previous);
     binding_release(binding);

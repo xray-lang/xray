@@ -36,14 +36,14 @@ static XrXirStatus query_call_core(SourceQueryCopy *copy,uint32_t target) {
     const XrXirSourceDeclaration *callee=&view->declarations[target-1];
     uint32_t id=callee->native_identity;
     if(callee->kind!=XR_XIR_SOURCE_INTRINSIC||callee->parent||callee->target||
-        (id!=XR_CORE_BUILTIN_ASSERT&&id!=XR_CORE_BUILTIN_ASSERT_EQUAL&&id!=XR_CORE_BUILTIN_ASSERT_PANICS&&id!=XR_CORE_BUILTIN_ASSERT_THROWS)||
+        (id!=XR_CORE_BUILTIN_ASSERT&&id!=XR_CORE_BUILTIN_EXPECT&&id!=XR_CORE_BUILTIN_EXPECT_EQUAL&&id!=XR_CORE_BUILTIN_EXPECT_THROWS)||
         callee->range.module>=view->module_count)return XR_XIR_BAD_STRUCTURE;
     if(!((copy)->status == XR_XIR_OK))return copy->status;
     const XrCoreIntrinsicDesc *descriptor=xr_core_intrinsic_by_id((XrCoreBuiltinId)id);
     if(!descriptor||!query_call_text_equal(copy,callee->name,descriptor->source_name)||
         callee->parameter_count!=descriptor->max_arity||!callee->type.known||callee->type.type!=XR_XIR_UNIT||
         callee->type.generic_owner||callee->generic_parameter_count!=
-            (id==XR_CORE_BUILTIN_ASSERT?0u:id==XR_CORE_BUILTIN_ASSERT_THROWS?2u:1u)||
+            (id==XR_CORE_BUILTIN_EXPECT_EQUAL?1u:id==XR_CORE_BUILTIN_EXPECT_THROWS?2u:0u)||
         !query_call_core_name(copy,target,descriptor->source_name))
         return copy->status==XR_XIR_OK?XR_XIR_BAD_STRUCTURE:copy->status;
     const XrXirSourceQueryModule *module=&view->modules[callee->range.module];

@@ -1,0 +1,17 @@
+fn key() -> string { return "abc" }
+fn duplicate() {
+    const values = {key(): 1, key(): 2}
+    print(len(values))
+}
+fn edit(values: ref Map<string,i64>) { values.set("x", 2) }
+fn exercise(key: string) {
+    var values = {"x": 1}
+    const old = values
+    {
+        edit(ref values)
+        print(values[key])
+    }
+    print(values["x"], len(values.keys()), len(values.values()))
+}
+
+exercise("x")

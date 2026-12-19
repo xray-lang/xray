@@ -113,7 +113,7 @@ static void blocking_compensates_scalar(void *unused) {
     CHECK(xrt_sched_init(scheduler) == XRT_MANAGED_OK);
     int64_t arguments[] = {42, 1};
     atomic_store(&blocked_scalar_started, false);
-    XrtTaskHandle task = xrt_native_task_spawn_scalar(blocked_scalar, arguments, 2, 1,NULL,0);
+    XrtTaskHandle task = xrt_native_task_spawn_scalar_status(blocked_scalar, arguments, 2, 1,NULL,0);
     wait_for_blocking_compensation(scheduler);
     CHECK(xrt_native_task_await(task, 1).value == 42);
     xrt_native_task_release(task, 1);
@@ -187,7 +187,7 @@ static XrtTaskStep blocking_probe_task(void *context, uint32_t role, const int64
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
     CHECK(xrt_managed_frame_enter(root, 1, &frame) == XRT_MANAGED_OK);
-    xrt_native_string_create(frame, 0, "owned", 5, 1);
+    slot_keep(frame, 0, xrt_native_string_create("owned", 5, 1));
     XrtManagedHeader *owned = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 0, &owned) == XRT_MANAGED_OK && owned);
 
@@ -238,7 +238,7 @@ static XrtTaskStep blocking_probe_task(void *context, uint32_t role, const int64
         if (probe->mode == BLOCKING_CANCELLED) {
             /* The host call and its own frame retirement both complete before
              * the normal cancellation point observes the peer's request. */
-            xrt_native_task_checkpoint(1);
+            if (xrt_native_task_checkpoint_status(1)) return (XrtTaskStep){.failed=true};
         }
     }
     return (XrtTaskStep){.result.value=(int64_t)role + 1};
@@ -347,7 +347,7 @@ static XrtTaskStep blocking_scaled_task(void *context, uint32_t role, const int6
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
     CHECK(xrt_managed_frame_enter(root, 1, &frame) == XRT_MANAGED_OK);
-    xrt_native_string_create(frame, 0, "owned", 5, 1);
+    slot_keep(frame, 0, xrt_native_string_create("owned", 5, 1));
     XrtManagedHeader *owned = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 0, &owned) == XRT_MANAGED_OK && owned);
 

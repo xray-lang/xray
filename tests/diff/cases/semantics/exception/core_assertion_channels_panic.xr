@@ -1,0 +1,11 @@
+// death: E0420
+// A fault in the action cannot satisfy an expected business error.
+try {
+    expectThrows(() => {
+        var zero = 0
+        print(1 / zero)
+    })
+    print("wrong success")
+} catch (failure: TestFailure) {
+    print("wrong failure")
+}

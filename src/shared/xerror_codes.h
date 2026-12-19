@@ -74,6 +74,7 @@
 #define XR_ERR_ANALYZE_CATCH_TYPE_NAME 334
 #define XR_ERR_ANALYZE_IMPORTED_TOP_LEVEL 335
 #define XR_ERR_ANALYZE_REDUNDANT_TRY 336
+#define XR_ERR_ANALYZE_CATCH_PANIC 337
 
 /* ---- Static analysis errors (E03xx, 350-399) ---- */
 #define XR_ERR_ANALYZE 350
@@ -242,6 +243,9 @@
 #define XR_ERR_MOD_LOAD_FAILED 502
 #define XR_ERR_MOD_NO_EXPORT 503
 #define XR_ERR_MOD_CIRCULAR 504
+/* A module value was read, through a call from an earlier initializer of the
+ * same module, before its own initializer ran. A program defect: it panics. */
+#define XR_ERR_MOD_UNINITIALIZED 505
 
 /* ---- IO errors (E06xx) ---- */
 #define XR_ERR_IO_FILE_NOT_FOUND 601

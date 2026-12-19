@@ -1,0 +1,19 @@
+fn quotient(n: i64) -> i64 {
+    const name = "quotient-${n}"
+    const value = 12 / n
+    return value + len(name)
+}
+
+fn remainder(n: i64) -> i64 {
+    const name = "remainder-${n}"
+    const value = 12 % n
+    return value + len(name)
+}
+
+fn run(n: i64) {
+
+    print(remainder(n))
+}
+
+run(0)
+run(5)

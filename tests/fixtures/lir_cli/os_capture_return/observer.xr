@@ -116,15 +116,25 @@ fn cancelledCaptureScope(tx: Sender<i64>) {
     }
 }
 
-export fn verifyScopedCaptureFailures() {
-    var failed = go failedCaptureScope()
-    assert(failed.awaitResult().ordinal == 2)
+export fn verifyCancelledCaptureScope() {
     const (tx, rx) = Channel<i64>(1)
     var cancelled = go cancelledCaptureScope(tx)
     rx.recv()
     rx.recv()
     cancelled.cancel()
-    assert(cancelled.awaitResult().ordinal == 3)
+    assert(cancelled.awaitResult().ordinal == 2)
+}
+
+export fn verifyFailedCaptureScopeResult() {
+    var failed = go failedCaptureScope()
+    failed.awaitResult()
+    print("unreachable")
+}
+
+// A panic in a scope child ends the process.
+export fn verifyFailedCaptureScope() {
+    var failed = go failedCaptureScope()
+    await failed
 }
 
 fn cancelledCaptureWaiter() {
@@ -146,12 +156,22 @@ fn failedCaptureWaiter() {
     assert(result != null)
 }
 
-export fn verifyCaptureTaskFailures() {
+export fn verifyCancelledCaptureTask() {
     var cancelled = go cancelledCaptureWaiter()
-    assert(cancelled.awaitResult().ordinal == 3)
+    assert(cancelled.awaitResult().ordinal == 2)
+    print("capture task cancellation")
+}
+
+export fn verifyFailedCaptureTaskResult() {
     var failed = go failedCaptureWaiter()
-    assert(failed.awaitResult().ordinal == 2)
-    print("capture task cancellation and panic")
+    failed.awaitResult()
+    print("unreachable")
+}
+
+// The same worker panics when observed through a handle.
+export fn verifyFailedCaptureTask() {
+    var failed = go failedCaptureWaiter()
+    await failed
 }
 
 fn bufferedCapture(written: i64, keep: i64) -> _CapturedOutput? {

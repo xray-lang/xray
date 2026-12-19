@@ -190,18 +190,18 @@ static XrtManagedStatus timer_wheel(XrtScheduler *s, XrtTimerWheel **out) {
 }
 
 XR_FUNC XrtManagedStatus xrt_sched_timer_clock(XrtScheduler *s, XrtTimerClock clock) {
-    if (!s || !s->core || s->disposing || !clock.read_ns || !clock.sleep_ns) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(s && s->core && !s->disposing && clock.read_ns && clock.sleep_ns,
+        "a timer clock is installed on a live scheduler");
     for (unsigned at = 0; at < s->core->proc_total; ++at)
-        if (timer_wheel_at(s, at)) return XRT_MANAGED_ARGUMENT;
+        XRT_PROVEN(!timer_wheel_at(s, at), "a timer clock is installed before any timer is armed");
     s->timer_clock = clock;
     return XRT_MANAGED_OK;
 }
 
 static XrtManagedStatus timer_arm(XrtScheduler *s, XrtTimerEntry *entry, int64_t ms, XrtTimerNotify notify,
     void *context, uint64_t *generation, bool locked) {
-    if (!s || s->disposing || !s->values || !entry || atomic_load_explicit(&entry->wheel, memory_order_relaxed) ||
-        !notify || !generation)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(s && !s->disposing && s->values && entry && !atomic_load_explicit(&entry->wheel, memory_order_relaxed) &&
+        notify && generation, "a timer arms an idle entry on a live scheduler");
     if (ms < 0 || ms > XRT_TIMER_MAX_DELAY_MS) return XRT_MANAGED_BOUNDS;
     if (entry->generation == UINT64_MAX) return XRT_MANAGED_LIMIT;
     if (!ms) {

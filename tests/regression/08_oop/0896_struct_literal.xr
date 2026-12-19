@@ -39,50 +39,50 @@ fn test_struct_literal() {
 
     // Struct literal with values
     var p = Point{x: 3.0, y: 4.0}
-    assert(p.x == 3.0)
-    assert(p.y == 4.0)
+    expect(p.x == 3.0)
+    expect(p.y == 4.0)
 
     // Struct literal with expressions
     var a = 10.0
     var p2 = Point{x: a + 1.0, y: a * 2.0}
-    assert(p2.x == 11.0)
-    assert(p2.y == 20.0)
+    expect(p2.x == 11.0)
+    expect(p2.y == 20.0)
 
     // Struct literal as function argument
-    assert(distance(Point{x: 3.0, y: 4.0}) == 25.0)
+    expect(distance(Point{x: 3.0, y: 4.0}) == 25.0)
 
     // Struct literal in array
     var points = [Point{x: 1.0, y: 2.0}, Point{x: 3.0, y: 4.0}]
-    assert(points[0].x == 1.0)
-    assert(points[1].y == 4.0)
+    expect(points[0].x == 1.0)
+    expect(points[1].y == 4.0)
 
     // Struct with method + literal
 
     var v = Vec2{x: 3.0, y: 4.0}
-    assert(v.mag_sq() == 25.0)
+    expect(v.mag_sq() == 25.0)
 
     // Struct literal assigned to existing variable
     var p3 = Point{x: 0.0, y: 0.0}
     p3 = Point{x: 5.0, y: 6.0}
-    assert(p3.x == 5.0)
-    assert(p3.y == 6.0)
+    expect(p3.x == 5.0)
+    expect(p3.y == 6.0)
 
     // Nested struct literal field values
 
     var r = Rect{x: 0.0, y: 0.0, w: 100.0, h: 50.0}
-    assert(r.area() == 5000.0)
-    assert(r.x == 0.0)
-    assert(r.w == 100.0)
+    expect(r.area() == 5000.0)
+    expect(r.x == 0.0)
+    expect(r.w == 100.0)
 
     // Struct literal with int fields
 
     var red = Color{r: 255, g: 0, b: 0}
-    assert(red.r == 255)
-    assert(red.g == 0)
+    expect(red.r == 255)
+    expect(red.g == 0)
 
     // Typename preserved
-    assert(typeName(p) == "Point")
-    assert(typeName(v) == "Vec2")
-    assert(typeName(r) == "Rect")
+    expect(typeName(p) == "Point")
+    expect(typeName(v) == "Vec2")
+    expect(typeName(r) == "Rect")
 }
 

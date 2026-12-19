@@ -1,11 +1,13 @@
 var state: i64 = 41
 print(17)
 
+enum CloseError { Denied { state: i64 } }
+
 @test
-fn selected_close() {
+fn selected_close() throws(CloseError) {
     state = state + 1
     print(state)
-    assert(false, "session close panic")
+    throw CloseError.Denied { state: state }
 }
 
 @after_each

@@ -1,0 +1,9 @@
+// death: E0432
+var m = {"k": 1, "j": 2}
+var mei = m.entriesIterator()
+while (mei.hasNext()) {
+    var pair = mei.next()
+    print("map-entry " + pair[0] + "=" + string(pair[1]))
+}
+var stale = mei.next()
+print("unreachable " + stale[0])

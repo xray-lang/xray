@@ -127,31 +127,48 @@ static bool lower_array_cells_inventory(LowerFunction *f) {
             cells->indices[v] = cells->indices[op->operands[0] - 1];
     }
     for (uint32_t b = 0; b < f->source->block_count; ++b) if (f->reachable[b]) {
-        const XrLirBlockData *block = &function->blocks[f->blocks[b].id - 1];
-        lower_array_cells_scan_body(cells, b, block);
+        /* Callbacks can run on any exit. Their borrows stay live until
+         * the last active registration for the same Cell has run. */
+        for (uint32_t frontier = f->source->blocks[b].frontier; f->cleanup_refs && frontier;) {
+            uint32_t parent = 0;
+            if (xr_xir_cleanup_frontier(f->source, frontier, &parent) != XR_XIR_OK)
+                return lower_unsupported(c, "invalid registered Cell frontier");
+            const XrXirInstruction *registration = &f->source->instructions[frontier - 1];
+            const XrLirValue *refs = f->cleanup_refs[frontier - 1];
+            for (uint32_t a = 0; refs && a < registration->args[1]; ++a) {
+                uint32_t ref = refs[a].id;
+                uint32_t owner = ref ? cells->indices[ref - 1] : 0;
+                if (owner) cells->use[(size_t)b * cells->count + owner - 1] |= LOWER_CELL_LIVE_USE;
+            }
+            frontier = parent;
+        }
         if (capture_owner && lower_cleanup_nil_return(c, f->source, &f->source->blocks[b])) {
             /* This return has no data use. Keep the buffer through its
              * lexical close and retire it on the exit itself. */
             cells->use[(size_t)b * cells->count + capture_owner - 1] |= LOWER_CELL_LIVE_USE;
         }
-        if (capture_owner && f->exits && f->exits[b].id && f->exits[b].id != f->blocks[b].id) {
-            /* A body-local guard moves ordinary execution to a fresh block.
-             * Each failure successor retires the buffer independently. */
-            while (block->instruction_count) {
-                const XrLirInstructionView *split = &block->instructions[block->instruction_count - 1].view;
-                if (!xr_lir_pending_cleanup_failure(split->op) && split->op != XR_LIR_CHECKED_EMPTY_ARRAY) break;
-                uint32_t successor = split->edges[0].target;
-                block = &function->blocks[successor - 1];
-                lower_array_cells_scan_body(cells, b, block);
-                if (successor == f->exits[b].id) break;
+        /* A body-local guard moves ordinary execution to a fresh block whose
+         * failure successors retire the buffer independently. */
+        uint32_t guarded_exit = capture_owner && f->exits && f->exits[b].id && f->exits[b].id != f->blocks[b].id ?
+            f->exits[b].id : 0;
+        /* A failure edge splits a body into pieces joined by the normal
+         * edges of their FAIL_BR terminators. */
+        for (uint32_t id = f->blocks[b].id, piece = 0; id && piece <= function->block_count; ++piece) {
+            const XrLirBlockData *block = &function->blocks[id - 1];
+            lower_array_cells_scan_body(cells, b, block);
+            uint32_t current = id;
+            id = 0;
+            if (block->instruction_count) {
+                const XrLirInstructionView *term = &block->instructions[block->instruction_count - 1].view;
+                /* This split evaluates the Cell constructor only after the
+                 * allocation succeeds. Its failure block owns no Array Cell. */
+                if (term->op == XR_LIR_CHECKED_EMPTY_ARRAY)
+                    lower_array_cells_scan_body(cells, b, &function->blocks[term->edges[0].target - 1]);
+                if (term->op == XR_LIR_FAIL_BR && block->terminated) id = term->edges[0].target;
+                else if (guarded_exit && current != guarded_exit &&
+                    (xr_lir_pending_cleanup_failure(term->op) || term->op == XR_LIR_CHECKED_EMPTY_ARRAY))
+                    id = term->edges[0].target;
             }
-        }
-        if (block->instruction_count) {
-            const XrLirInstructionView *term = &block->instructions[block->instruction_count - 1].view;
-            /* This split evaluates the Cell constructor only after the
-             * allocation succeeds. Its failure block owns no Array Cell. */
-            if (term->op == XR_LIR_CHECKED_EMPTY_ARRAY)
-                lower_array_cells_scan_body(cells, b, &function->blocks[term->edges[0].target - 1]);
         }
         const XrXirInstruction *call = lower_term(c, f->source, b);
         if (!call || !lower_string_cell_invoke_uses(f, function, b, call)) return false;
@@ -169,9 +186,10 @@ static bool lower_array_cells_inventory(LowerFunction *f) {
             for (uint32_t owner = 0; owner < count; ++owner) {
                 size_t at = (size_t)b * count + owner;
                 bool live_in = (cells->use[at] & LOWER_CELL_LIVE_USE) != 0;
-                if (!cells->define[at])
+                if (!cells->define[at]) {
                     for (uint32_t e = 0; e < lower_edge_count(f->owner,f->source,term); ++e)
                         live_in |= cells->live[(size_t)term->targets[e] * count + owner] != 0;
+                }
                 if (live_in && !cells->live[at]) { cells->live[at] = 1; changed = true; }
             }
         }
@@ -239,6 +257,95 @@ static bool lower_directory_cells(LowerFunction *f, uint32_t b, XrLirBlock failu
     return true;
 }
 
+static XrLirOp lower_cell_drop_op(const XrLirModule *m, XrLirType type) {
+    if (xr_lir_class_ref_payload(m, type)) return XR_LIR_CLASS_CELL_DROP;
+    return xr_lir_map_local_cell(m, type) ? XR_LIR_MAP_CELL_DROP : type == XR_LIR_SET_I64_CELL ? XR_LIR_SET_CELL_DROP :
+        type == XR_LIR_STRING_CELL ? XR_LIR_STRING_CELL_DROP : XR_LIR_ARRAY_CELL_DROP;
+}
+
+/* Each pad releases Cells still held at the failing instruction,
+ * including temporaries constructed in its own block. */
+static bool lower_fail_cell_pads(LowerFunction *f) {
+    if (!f->cell_pad_count) return true;
+    Lower *c = f->owner;
+    const LowerArrayCells *cells = &f->array_cells;
+    const XrLirFunctionData *function = &c->module->functions[f->function.id - 1];
+    /* Index by constructor result, not successor liveness. A temporary
+     * Array or Map retired explicitly on success still owns its Cell at
+     * an earlier failure point, even when no Cell crosses a source edge. */
+    uint8_t *owned = lower_alloc(c, function->value_count, 1);
+    XrLirValue *arguments = NULL;
+    bool good = owned != NULL;
+    for (uint32_t p = 0; good && p < f->cell_pad_count; ++p) {
+        const LowerCellPad *pad = &f->cell_pads[p];
+        memset(owned, 0, function->value_count);
+        for (uint32_t k = 0; k < cells->count; ++k)
+            owned[cells->owners[k].id - 1] = cells->live[(size_t)pad->block * cells->count + k];
+        bool reached = false;
+        for (uint32_t id = f->blocks[pad->block].id, piece = 0; id && !reached && piece <= function->block_count; ++piece) {
+            const XrLirBlockData *block = &function->blocks[id - 1];
+            reached = id == pad->point.id;
+            uint32_t end = block->instruction_count;
+            /* The point's own result exists only on its normal edge. */
+            if (reached) while (end && block->instructions[end - 1].view.op != XR_LIR_FAIL_STATUS) --end;
+            if (reached && end) end -= 2;
+            for (uint32_t i = 0; i < end; ++i) {
+                const XrLirInstructionView *v = &block->instructions[i].view;
+                if (v->op == XR_LIR_CELL_NEW && lower_physical_cell(c->module, function, v->result - 1))
+                    owned[v->result - 1] = 1;
+                if (v->op == XR_LIR_ARRAY_CELL_DROP || v->op == XR_LIR_MAP_CELL_DROP || v->op == XR_LIR_SET_CELL_DROP ||
+                    v->op == XR_LIR_STRING_CELL_DROP || v->op == XR_LIR_CLASS_CELL_DROP)
+                    owned[v->operands[0] - 1] = 0;
+            }
+            const XrLirInstructionView *term = block->instruction_count ?
+                &block->instructions[block->instruction_count - 1].view : NULL;
+            id = !reached && block->terminated && term && term->op == XR_LIR_FAIL_BR ? term->edges[0].target : 0;
+        }
+        if (!reached) {
+            good = lower_unsupported(c, "failure pad outside its block's pieces");
+            break;
+        }
+        for (uint32_t id = function->value_count; good && id; --id) {
+            if (!owned[id - 1]) continue;
+            XrLirValue value = {c->module, f->function.id, id};
+            XrLirInstruction drop = {.op = lower_cell_drop_op(c->module, lower_value_type(f, value)),
+                .type = XR_LIR_UNIT, .operands = &value, .operand_count = 1};
+            good = lower_build(c, xr_lir_emit_effect(c->module, pad->pad, &drop));
+        }
+        arguments = good ? lower_alloc(c, pad->parameters, sizeof(*arguments)) : NULL;
+        good = good && arguments;
+        for (uint32_t a = 0; good && a < pad->parameters; ++a)
+            good = lower_build(c, xr_lir_block_parameter(c->module, pad->pad, a, &arguments[a]));
+        XrLirInstruction enter = {.op = XR_LIR_BR, .type = XR_LIR_UNIT, .edge_count = 1,
+            .edges = {{pad->landing, arguments, pad->parameters}}};
+        good = good && lower_build(c, xr_lir_set_terminator(c->module, pad->pad, &enter));
+        xr_free(arguments);
+        arguments = NULL;
+    }
+    xr_free(owned);
+    return good;
+}
+
+/* INVOKE dispatch follows ordinary retirement. A call specialized from
+ * INVOKE, an iterator pull or a callback can fail before retirement, while
+ * the block still owns even Cells its successors no longer need. */
+static bool lower_fail_terminator_cells(LowerFunction *f, uint32_t b, XrLirBlock failure) {
+    const LowerArrayCells *cells = &f->array_cells;
+    if (!cells->count) return true;
+    const XrXirInstruction *term = lower_term(f->owner, f->source, b);
+    if (!term) return false;
+    for (uint32_t n = cells->count; n; --n) {
+        uint32_t k = n - 1;
+        size_t at = (size_t)b * cells->count + k;
+        if ((!cells->live[at] && !cells->define[at]) ||
+            (f->cells_retired_at_exit && lower_array_cell_drop_edge(f, b, term, UINT32_MAX, k))) continue;
+        XrLirInstruction drop = {.op = lower_cell_drop_op(f->owner->module, lower_value_type(f, cells->owners[k])),
+            .type = XR_LIR_UNIT, .operands = &cells->owners[k], .operand_count = 1};
+        if (!lower_build(f->owner, xr_lir_emit_effect(f->owner->module, failure, &drop))) return false;
+    }
+    return true;
+}
+
 static bool lower_array_cells_release(LowerFunction *f, uint32_t from,
     const XrLirInstruction *term, uint32_t edge, XrLirBlock block) {
     if (!f->array_cells.count) return true;
@@ -248,10 +355,7 @@ static bool lower_array_cells_release(LowerFunction *f, uint32_t from,
         uint32_t owner = n - 1;
         if (!lower_array_cell_drop_edge(f, from, source, edge, owner)) continue;
         XrLirType type = lower_value_type(f, f->array_cells.owners[owner]);
-        XrLirInstruction drop = {.op = xr_lir_map_local_cell(f->owner->module, type) ? XR_LIR_MAP_CELL_DROP :
-            xr_lir_class_ref_payload(f->owner->module, type) ? XR_LIR_CLASS_CELL_DROP :
-            type == XR_LIR_SET_I64_CELL ? XR_LIR_SET_CELL_DROP :
-            type == XR_LIR_STRING_CELL ? XR_LIR_STRING_CELL_DROP : XR_LIR_ARRAY_CELL_DROP, .type = XR_LIR_UNIT,
+        XrLirInstruction drop = {.op = lower_cell_drop_op(f->owner->module, type), .type = XR_LIR_UNIT,
             .operands = &f->array_cells.owners[owner], .operand_count = 1, .source = term->source};
         if (!lower_build(f->owner, xr_lir_emit_effect(f->owner->module, block, &drop))) return false;
     }

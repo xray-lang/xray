@@ -140,18 +140,14 @@ static void c_held_edge(LirC *c, const XrLirEdgeView *edge, const XrLirBlockView
 }
 /* Hold and unhold move the owner only between distinct homes; along a
  * stationary chain both values name one slot. */
-static void c_held_move(LirC *c, uint32_t from, uint32_t to, uint32_t source) {
+static void c_held_move(LirC *c, uint32_t from, uint32_t to) {
     const XrLirValueHome *origin = &c->homes->values[from], *destination = &c->homes->values[to];
     /* The landing chain never leaves the caller's landing. */
     XR_CHECK(origin->landing == destination->landing, "a hold stays on or off the landing chain");
     if (origin->landing) return;
     XR_CHECK(origin->owner_count == 1 && destination->owner_count == 1 && !origin->parameter &&
         !destination->parameter, "held Array transfers stay between local owner homes");
-    if (origin->first_owner == destination->first_owner) return;
-    c_format(c, "    { XrtManagedStatus status = xrt_place_frame_move_replace(xrl_frame, %zu, %zu);\n",
-        destination->first_owner, origin->first_owner);
-    c_array_require(c, source);
-    c_text(c, "    }\n");
+    c_frame_move_owner(c, destination->first_owner, origin->first_owner);
 }
 static void c_held_load(LirC *c, uint32_t value) {
     uint32_t s = c_held_slot(c, value);
@@ -164,18 +160,20 @@ static void c_held_flush(LirC *c, uint32_t value) {
     c_format(c, "    if (xrl_hd%" PRIu32 ") { ((XrtArrayBacking *)", s); c_value(c, value);
     c_format(c, ")->length = xrl_hn%" PRIu32 "; xrl_hd%" PRIu32 " = false; }\n", s, s);
 }
+/* A held chain owns its receiver, including when it updates a caller's
+ * consumed landing. No dynamic binding may alias this owner field. */
+static void c_held_owner(LirC *c, uint32_t held) {
+    const XrLirValueHome *home = &c->homes->values[held];
+    if (home->landing) c_text(c, "(XrtManagedHeader **)(void *)xrl_result.destination");
+    else c_frame_owner(c, home->first_owner);
+}
 /* The ordinary copy-on-write update through the owner's home; the caller
  * completes the update and reloads the view, since the backing may move. */
 static void c_held_runtime(LirC *c, uint32_t held, XrLirType element, const char *operation) {
-    const XrLirValueHome *home = &c->homes->values[held];
     c_held_flush(c, held);
-    if (home->landing)
-        c_format(c, "    xrt_native_array_held_update_place((XrtPlace){.frame=xrl_result.frame, .slot=xrl_result.first_owner, "
-            ".nulls=XRT_PLACE_NONNULL}, %s, xrl_result.frame, xrl_result.temporary_first_owner, &(XrtArrayUpdate){%s, ",
-            c_array_kind(element), operation);
-    else c_format(c, "    xrt_native_array_held_update_place((XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NONNULL}, "
-        "%s, xrl_frame, %zu, &(XrtArrayUpdate){%s, ", home->first_owner, c_array_kind(element),
-        home->temporary_first_owner, operation);
+    c_text(c, "    { XrtManagedStatus xrl_held_status = xrt_native_array_held_update_owner(");
+    c_held_owner(c, held);
+    c_format(c, ", %s, &(XrtArrayUpdate){%s, ", c_array_kind(element), operation);
 }
 /* A write that cannot complete in place goes through the runtime update,
  * which leaves the owner unshared. */
@@ -185,7 +183,9 @@ static void c_held_update(LirC *c, const XrLirInstructionView *v, XrLirType elem
     c_held_runtime(c, held, element, set ? "XRT_ARRAY_UPDATE_SET" : "XRT_ARRAY_UPDATE_PUSH");
     if (set) c_value(c, v->operands[1]); else c_text(c, "0");
     c_text(c, ", "); c_array_item(c, element, v->operands[v->operand_count - 1]);
-    c_format(c, "}, UINT32_C(%" PRIu32 "));\n", source);
+    c_format(c, "}, UINT32_C(%" PRIu32 "));\n    if (xrl_held_status != XRT_MANAGED_OK)", source);
+    c_managed_leave(c, "xrl_held_status", source);
+    c_text(c, "    }\n");
     c_held_load(c, held);
 }
 /* Both branches of a held write leave the owner unshared. Restating it as a
@@ -275,7 +275,10 @@ static void c_held_entry_check(LirC *c, uint32_t header, uint32_t entry) {
         open += c_held_evaluate(c, facts->step_block[k], facts->step_edge[k], held);
     }
     c_held_runtime(c, held, element, "XRT_ARRAY_UPDATE_UNSHARE");
-    c_format(c, "0, {%s, {0}}}, UINT32_C(0));\n", c_array_kind(element));
+    /* held_qualifies excludes every side exit, including failure edges. */
+    c_format(c, "0, {%s, {0}}}, UINT32_C(0));\n    if (xrl_held_status != XRT_MANAGED_OK)", c_array_kind(element));
+    c_managed_leave(c, "xrl_held_status", 0);
+    c_text(c, "    }\n");
     c_text(c, "    { XrtArrayBacking *array = (XrtArrayBacking *)"); c_value(c, held);
     c_format(c, ";\n      xrl_he%" PRIu32 " = array->elements; xrl_hc%" PRIu32 " = array->capacity; }\n", s, s);
     c_format(c, "    xrl_hu%" PRIu32 " = true;\n", s);
@@ -371,7 +374,7 @@ static void c_held_text_instruction(LirC *c, const XrLirInstructionView *v, uint
     switch (v->op) {
     case XR_LIR_STRING_HOLD:
         if (!c_landing(c, v->result)) c_values_ensure(c, source);
-        c_held_move(c, held, v->result, source);
+        c_held_move(c, held, v->result);
         c_held_text_load(c, v->result);
         c_format(c, "    xrl_hd%" PRIu32 " = false;\n", c_held_slot(c, v->result));
         c_format(c, "    xrl_hu%" PRIu32 " = atomic_load_explicit(&((XrtStringBacking *)", c_held_slot(c, v->result));
@@ -380,7 +383,13 @@ static void c_held_text_instruction(LirC *c, const XrLirInstructionView *v, uint
     case XR_LIR_STRING_UNHOLD:
         if (!c_landing(c, v->result)) c_values_ensure(c, source);
         c_held_text_flush(c, held);
-        c_held_move(c, held, v->result, source);
+        c_held_move(c, held, v->result);
+        return;
+    case XR_LIR_STRING_HELD_DROP:
+        c_held_text_flush(c, held);
+        /* The caller retires a failed result landing, even when the
+         * callee failed before entry. A local slot ends here. */
+        if (!c_landing(c, held)) c_frame_owner_clear(c, "    ", c->homes->values[held].first_owner);
         return;
     case XR_LIR_STRING_HELD_LEN:
         c_format(c, "    v%" PRIu32 " = (int64_t)(xrl_hn%" PRIu32 " - xrl_hr%" PRIu32 ");\n", v->result, hs, hs);
@@ -434,20 +443,21 @@ static void c_held_text_instruction(LirC *c, const XrLirInstructionView *v, uint
             c_format(c, "    xrl_hn%" PRIu32 " += xrl_sn; xrl_hr%" PRIu32 " += xrl_sr;\n", hs, hs);
             c_text(c, "    }\n");
         }
-        const XrLirValueHome *home = &c->homes->values[held];
         /* The runtime append reads the suffix value itself, never the
          * scoped locals above. */
         size_t start = c_cold_open(c, label);
         if (literal) c_values_literal_keeper(c, literal, source);
         c_held_text_flush(c, held);
-        /* A landing String grows in its caller's slot, staging included. */
-        if (home->landing)
-            c_text(c, "    xrt_native_string_append_place((XrtPlace){.frame=xrl_result.frame, .slot=xrl_result.first_owner, "
-                ".nulls=XRT_PLACE_NONNULL}, xrl_result.frame, xrl_result.temporary_first_owner, (const XrtStringBacking *)");
-        else c_format(c, "    xrt_native_string_append_place((XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NONNULL}, "
-            "xrl_frame, %zu, (const XrtStringBacking *)", home->first_owner, home->temporary_first_owner);
+        /* On growth the returned owner replaces the previous one. On
+         * failure the original owner remains live for the cleanup edge. */
+        c_runtime_open(c);
+        c_text(c, "      XrtManagedHeader **xrl_left = ");
+        c_held_owner(c, held);
+        c_text(c, ";\n      xrt_managed_home_store(xrl_left, xrt_native_string_append_owned(xrl_x, xrl_left, "
+            "(const XrtStringBacking *)");
         c_value(c, v->operands[1]);
-        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        c_format(c, ", UINT32_C(%" PRIu32 ")));\n", source);
+        c_runtime_close(c);
         c_held_text_load(c, held);
         c_cold_return(c, label, start);
         /* An empty literal leaves nothing to write back on either path. */
@@ -464,13 +474,26 @@ static void c_held_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
     if (v->op >= XR_LIR_STRING_HOLD && v->op <= XR_LIR_STRING_HELD_LEN) { c_held_text_instruction(c, v, source); return; }
     uint32_t held = v->operands[0], hs = c_held_slot(c, held);
     XrLirType element = c_held_element(c, v->op == XR_LIR_ARRAY_HOLD ? v->result : held);
-    const char *bounds = xr_lir_held_fact(&c->held_facts, c->block, c->instruction - 1, XR_LIR_HELD_IN_BOUNDS) ? NULL :
-        "    if ((uint64_t)";
+    if ((v->op == XR_LIR_ARRAY_HELD_GET || v->op == XR_LIR_ARRAY_HELD_SET) &&
+        !xr_lir_held_fact(&c->held_facts, c->block, c->instruction - 1, XR_LIR_HELD_IN_BOUNDS)) {
+        c_text(c, "    if ((uint64_t)"); c_value(c, v->operands[1]);
+        c_format(c, " >= xrl_hn%" PRIu32 ") xrt_fatal_index(%s, UINT32_C(%" PRIu32 "), ", hs, c_exec(c), source);
+        c_value(c, v->operands[1]);
+        c_format(c, ", xrl_hn%" PRIu32 ");\n", hs);
+    }
     bool unshared = xr_lir_held_fact(&c->held_facts, c->block, c->instruction - 1, XR_LIR_HELD_UNSHARED);
     switch (v->op) {
+    case XR_LIR_ARRAY_HELD_DROP:
+        /* Only scalar element chains are holdable. Publishing the final
+         * length also makes the frame cleanup independent of its view. */
+        c_held_flush(c, held);
+        /* The caller retires a failed result landing, even when the
+         * callee failed before entry. A local slot ends here. */
+        if (!c_landing(c, held)) c_frame_owner_clear(c, "    ", c->homes->values[held].first_owner);
+        return;
     case XR_LIR_ARRAY_HOLD:
         if (!c_landing(c, v->result)) c_values_ensure(c, source);
-        c_held_move(c, held, v->result, source);
+        c_held_move(c, held, v->result);
         c_held_load(c, v->result);
         c_format(c, "    xrl_hu%" PRIu32 " = atomic_load_explicit(&((XrtArrayBacking *)", c_held_slot(c, v->result));
         c_value(c, v->result); c_text(c, ")->managed.references, memory_order_relaxed) == 1;\n");
@@ -478,17 +501,12 @@ static void c_held_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
     case XR_LIR_ARRAY_UNHOLD:
         if (!c_landing(c, v->result)) c_values_ensure(c, source);
         c_held_flush(c, held);
-        c_held_move(c, held, v->result, source);
+        c_held_move(c, held, v->result);
         return;
     case XR_LIR_ARRAY_HELD_LEN:
         c_format(c, "    v%" PRIu32 " = (int64_t)xrl_hn%" PRIu32 ";\n", v->result, hs);
         return;
     case XR_LIR_ARRAY_HELD_GET:
-        if (bounds) {
-            c_text(c, bounds); c_value(c, v->operands[1]);
-            c_format(c, " >= xrl_hn%" PRIu32 ") xrt_native_managed_failure(XRT_MANAGED_BOUNDS, UINT32_C(%" PRIu32 "));\n",
-                hs, source);
-        }
         if (element == XR_LIR_U8) {
             c_format(c, "    v%" PRIu32 " = xrl_he%" PRIu32 "[(size_t)", v->result, hs);
             c_value(c, v->operands[1]); c_text(c, "];\n");
@@ -499,11 +517,6 @@ static void c_held_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
         }
         return;
     case XR_LIR_ARRAY_HELD_SET: {
-        if (bounds) {
-            c_text(c, bounds); c_value(c, v->operands[1]);
-            c_format(c, " >= xrl_hn%" PRIu32 ") xrt_native_managed_failure(XRT_MANAGED_BOUNDS, UINT32_C(%" PRIu32 "));\n",
-                hs, source);
-        }
         uint32_t label = unshared ? 0 : c_cold_label(c);
         if (!unshared) c_format(c, "    if (!xrl_hu%" PRIu32 ") goto xrl_cold%" PRIu32 ";\n", hs, label);
         if (element == XR_LIR_U8) {

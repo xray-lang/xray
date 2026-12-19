@@ -1,0 +1,21 @@
+enum Failure { Bad }
+
+fn read(n: i64) throws(Failure) -> i64 {
+    defer { print(42 / n) }
+    if (n <= 0) { throw Failure.Bad }
+    return 42
+}
+
+fn run(n: i64) {
+    defer { print("cleanup") }
+    try { print("value ${read(n)}") } catch (e: Failure) { print("business") }
+    print("returned")
+}
+
+fn main() {
+    run(1)
+    run(-1)
+    run(0)
+}
+
+main()

@@ -48,7 +48,7 @@
   "rune_array_bounds": {
     "exit": 1,
     "stdout": "4\n",
-    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:4:5-4:5\n"
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 4 (length 4)\n"
   },
   "rune_array_int": {
     "source_error": ":2:34: error: expression cannot satisfy its declared type"
@@ -73,7 +73,7 @@
   "rune_array_set_bounds": {
     "exit": 1,
     "stdout": "1\n",
-    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:4:5-4:5\n"
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 1 (length 1)\n"
   },
   "wrong_depth": {
     "source_error": ":4:15: error: expression cannot satisfy its declared type"

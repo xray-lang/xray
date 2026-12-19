@@ -7,16 +7,14 @@
 typedef struct UdpSendStorage {
     XrtManagedHeader *address;
     XrtHostNullableOwner sender;
-    XrtManagedHeader *temporary;
 } UdpSendStorage;
 
 static const size_t udp_send_offsets[] = {
     offsetof(UdpSendStorage, address),
     offsetof(UdpSendStorage, sender) + offsetof(XrtHostNullableOwner, owner),
-    offsetof(UdpSendStorage, temporary),
 };
 static const XrtManagedFrameSpec udp_send_layout = {
-    .slot_count = 3, .payload_size = sizeof(UdpSendStorage),
+    .slot_count = 2, .payload_size = sizeof(UdpSendStorage),
     .payload_alignment = _Alignof(UdpSendStorage), .owned_offsets = udp_send_offsets,
 };
 
@@ -108,15 +106,19 @@ static void send_udp_loopback(void *context) {
     CHECK(xrt_managed_frame_enter_payload(root, &udp_send_layout, &frame, &payload) == XRT_MANAGED_OK);
 
     static const char loopback[] = "127.0.0.1";
-    xrt_native_string_create(frame, 0, loopback, sizeof(loopback) - 1, 1);
-    const UdpSendStorage *storage = payload;
+    slot_keep(frame, 0, xrt_native_string_create(loopback, sizeof(loopback) - 1, 1));
+    UdpSendStorage *storage = payload;
     XrtBoundClass binding = {0};
     XrtValueImagePlans *plans = socket_binding(&binding);
-    const XrtHostNullableSlots output = {frame, 1, 2, offsetof(UdpSendStorage, sender), udp_send_offsets[2]};
     XrtBillingOwner *billing = binding.ops->billing;
     const size_t before = xrt_billing_finalizer_count(billing);
-    CHECK(xrt_net_udp_bind(&output, binding, 0, (const XrtStringBacking *)storage->address) == XRT_MANAGED_OK);
-    CHECK(storage->sender.present == 1 && storage->sender.owner && !storage->temporary);
+    XrtManagedHeader *made = NULL;
+    CHECK(xrt_net_udp_bind(&made, binding, -1, (const XrtStringBacking *)storage->address) == XRT_MANAGED_OK && !made);
+    CHECK(xrt_billing_finalizer_count(billing) == before);
+    CHECK(xrt_net_udp_bind(&made, binding, 0, (const XrtStringBacking *)storage->address) == XRT_MANAGED_OK);
+    storage->sender.present = made != NULL;
+    xrt_managed_home_replace(&storage->sender.owner, made);
+    CHECK(storage->sender.present == 1 && storage->sender.owner);
     XrtManagedHeader *sender = storage->sender.owner;
     CHECK(xrt_billing_finalizer_count(billing) == before + 1);
     int64_t raw = -1;

@@ -11,13 +11,13 @@ import math
 @test
 fn test_tan_zero() {
     var t = math.tan(0)
-    assert(t > -0.01 && t < 0.01)
+    expect(t > -0.01 && t < 0.01)
 }
 
 @test
 fn test_tan_pi_quarter() {
     var t = math.tan(math.PI / 4)
-    assert(t > 0.99 && t < 1.01)
+    expect(t > 0.99 && t < 1.01)
 }
 
 // ===== Inverse trigonometric =====
@@ -25,40 +25,40 @@ fn test_tan_pi_quarter() {
 @test
 fn test_asin() {
     var result = math.asin(0)
-    assert(result > -0.01 && result < 0.01)
+    expect(result > -0.01 && result < 0.01)
 
     var result2 = math.asin(1)
-    assert(result2 > 1.56 && result2 < 1.58)  // PI/2
+    expect(result2 > 1.56 && result2 < 1.58)  // PI/2
 }
 
 @test
 fn test_acos() {
     var result = math.acos(1)
-    assert(result > -0.01 && result < 0.01)
+    expect(result > -0.01 && result < 0.01)
 
     var result2 = math.acos(0)
-    assert(result2 > 1.56 && result2 < 1.58)  // PI/2
+    expect(result2 > 1.56 && result2 < 1.58)  // PI/2
 }
 
 @test
 fn test_atan() {
     var result = math.atan(0)
-    assert(result > -0.01 && result < 0.01)
+    expect(result > -0.01 && result < 0.01)
 
     var result2 = math.atan(1)
-    assert(result2 > 0.78 && result2 < 0.79)  // PI/4
+    expect(result2 > 0.78 && result2 < 0.79)  // PI/4
 }
 
 @test
 fn test_atan2() {
     var result = math.atan2(0, 1)
-    assert(result > -0.01 && result < 0.01)
+    expect(result > -0.01 && result < 0.01)
 
     var result2 = math.atan2(1, 0)
-    assert(result2 > 1.56 && result2 < 1.58)  // PI/2
+    expect(result2 > 1.56 && result2 < 1.58)  // PI/2
 
     var result3 = math.atan2(1, 1)
-    assert(result3 > 0.78 && result3 < 0.79)  // PI/4
+    expect(result3 > 0.78 && result3 < 0.79)  // PI/4
 }
 
 // ===== Logarithmic =====
@@ -66,28 +66,28 @@ fn test_atan2() {
 @test
 fn test_log() {
     var result = math.log(1)
-    assert(result > -0.01 && result < 0.01)  // ln(1) = 0
+    expect(result > -0.01 && result < 0.01)  // ln(1) = 0
 
     var result2 = math.log(math.E)
-    assert(result2 > 0.99 && result2 < 1.01)  // ln(e) = 1
+    expect(result2 > 0.99 && result2 < 1.01)  // ln(e) = 1
 }
 
 @test
 fn test_log10() {
     var result = math.log10(1)
-    assert(result > -0.01 && result < 0.01)
+    expect(result > -0.01 && result < 0.01)
 
     var result2 = math.log10(100)
-    assert(result2 > 1.99 && result2 < 2.01)  // log10(100) = 2
+    expect(result2 > 1.99 && result2 < 2.01)  // log10(100) = 2
 }
 
 @test
 fn test_log2() {
     var result = math.log2(1)
-    assert(result > -0.01 && result < 0.01)
+    expect(result > -0.01 && result < 0.01)
 
     var result2 = math.log2(8)
-    assert(result2 > 2.99 && result2 < 3.01)  // log2(8) = 3
+    expect(result2 > 2.99 && result2 < 3.01)  // log2(8) = 3
 }
 
 // ===== Exponential =====
@@ -95,33 +95,33 @@ fn test_log2() {
 @test
 fn test_exp() {
     var result = math.exp(0)
-    assert(result > 0.99 && result < 1.01)  // e^0 = 1
+    expect(result > 0.99 && result < 1.01)  // e^0 = 1
 
     var result2 = math.exp(1)
-    assert(result2 > 2.71 && result2 < 2.72)  // e^1 = e
+    expect(result2 > 2.71 && result2 < 2.72)  // e^1 = e
 }
 
 // ===== clamp =====
 
 @test
 fn test_clamp_within() {
-    assertEqual(math.clamp(5, 0, 10), 5.0)
+    expectEqual(math.clamp(5, 0, 10), 5.0)
 }
 
 @test
 fn test_clamp_below() {
-    assertEqual(math.clamp(-5, 0, 10), 0.0)
+    expectEqual(math.clamp(-5, 0, 10), 0.0)
 }
 
 @test
 fn test_clamp_above() {
-    assertEqual(math.clamp(15, 0, 10), 10.0)
+    expectEqual(math.clamp(15, 0, 10), 10.0)
 }
 
 @test
 fn test_clamp_boundary() {
-    assertEqual(math.clamp(0, 0, 10), 0.0)
-    assertEqual(math.clamp(10, 0, 10), 10.0)
+    expectEqual(math.clamp(0, 0, 10), 0.0)
+    expectEqual(math.clamp(10, 0, 10), 10.0)
 }
 
 // ===== randomInt =====
@@ -130,7 +130,7 @@ fn test_clamp_boundary() {
 fn test_random_int_range() {
     for (var i = 0; i < 20; i++) {
         var r = math.randomInt(1, 10)
-        assert(r >= 1 && r <= 10)
+        expect(r >= 1 && r <= 10)
     }
 }
 
@@ -138,7 +138,7 @@ fn test_random_int_range() {
 fn test_random_int_same() {
     for (var i = 0; i < 10; i++) {
         var r = math.randomInt(5, 5)
-        assertEqual(r, 5)
+        expectEqual(r, 5)
     }
 }
 
@@ -146,51 +146,51 @@ fn test_random_int_same() {
 
 @test
 fn test_sign_positive() {
-    assertEqual(math.sign(42), 1)
-    assertEqual(math.sign(0.5), 1)
+    expectEqual(math.sign(42), 1)
+    expectEqual(math.sign(0.5), 1)
 }
 
 @test
 fn test_sign_negative() {
-    assertEqual(math.sign(-42), -1)
-    assertEqual(math.sign(-0.5), -1)
+    expectEqual(math.sign(-42), -1)
+    expectEqual(math.sign(-0.5), -1)
 }
 
 @test
 fn test_sign_zero() {
-    assertEqual(math.sign(0), 0)
+    expectEqual(math.sign(0), 0)
 }
 
 // ===== isNaN / isFinite =====
 
 @test
 fn test_isNaN() {
-    assertEqual(math.isNaN(math.NAN), true)
-    assertEqual(math.isNaN(0), false)
-    assertEqual(math.isNaN(3.14), false)
-    assertEqual(math.isNaN(math.INF), false)
+    expectEqual(math.isNaN(math.NAN), true)
+    expectEqual(math.isNaN(0), false)
+    expectEqual(math.isNaN(3.14), false)
+    expectEqual(math.isNaN(math.INF), false)
 }
 
 @test
 fn test_isFinite() {
-    assertEqual(math.isFinite(42), true)
-    assertEqual(math.isFinite(3.14), true)
-    assertEqual(math.isFinite(math.INF), false)
-    assertEqual(math.isFinite(math.NAN), false)
+    expectEqual(math.isFinite(42), true)
+    expectEqual(math.isFinite(3.14), true)
+    expectEqual(math.isFinite(math.INF), false)
+    expectEqual(math.isFinite(math.NAN), false)
 }
 
 // ===== Constants: INF, NAN =====
 
 @test
 fn test_inf_constant() {
-    assert(math.INF > 0)
-    assert(math.INF > 999999999)
-    assertEqual(math.isFinite(math.INF), false)
+    expect(math.INF > 0)
+    expect(math.INF > 999999999)
+    expectEqual(math.isFinite(math.INF), false)
 }
 
 @test
 fn test_nan_constant() {
-    assertEqual(math.isNaN(math.NAN), true)
+    expectEqual(math.isNaN(math.NAN), true)
     // NaN != NaN
-    assertEqual(math.NAN == math.NAN, false)
+    expectEqual(math.NAN == math.NAN, false)
 }

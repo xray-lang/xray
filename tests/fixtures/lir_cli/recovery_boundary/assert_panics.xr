@@ -1,0 +1,13 @@
+fn action() {
+    defer { print("action cleanup") }
+    var values: Array<i64> = []
+    print(values[0])
+}
+
+fn main() {
+    defer { print("main cleanup") }
+    action()
+    print("unreachable")
+}
+
+main()

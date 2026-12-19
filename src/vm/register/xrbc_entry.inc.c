@@ -134,15 +134,20 @@ static void xr_rbc_entry_instruction(const XrRbcModule *module, const XrRbcFunct
         writes = true;
         break;
     case XR_RBC_TASK_BEGIN_CANCEL_UNWIND: case XR_RBC_TEST_BEGIN_DEADLINE_UNWIND: case XR_RBC_TASK_IS_MAIN:
+    case XR_RBC_FAIL_STATUS:
     case XR_RBC_CONTEXT_CAPTURE:
         writes = true; break;
     case XR_RBC_TASK_TIMEOUT_UNIT:
         xr_rbc_entry_read(state,b); xr_rbc_entry_read(state,c); writes = true; break;
-    case XR_RBC_TASK_AWAIT_DISCARD_GUARD: case XR_RBC_THREAD_DONE: xr_rbc_entry_read(state, b); writes = true; break;
+    case XR_RBC_TASK_AWAIT_DISCARD_GUARD: case XR_RBC_TASK_GUARDED_I64: case XR_RBC_THREAD_DONE:
+        xr_rbc_entry_read(state, b); writes = true; break;
     case XR_RBC_TASK_AWAIT_RAISE: case XR_RBC_TASK_AWAIT_RAISE_BORROWED: xr_rbc_entry_read(state, a); break;
     case XR_RBC_TASK_TRACK: xr_rbc_entry_read(state, a); break;
     case XR_RBC_TASK_YIELD: case XR_RBC_SLEEP_RAISE: case XR_RBC_CHANNEL_SEND_RAISE: case XR_RBC_TASK_CHECK_CANCELLED: case XR_RBC_TASK_RAISE_CANCEL:
     case XR_RBC_TASK_MASK_CLEANUP: case XR_RBC_TASK_RESTORE_CLEANUP: case XR_RBC_TEST_RAISE_DEADLINE:
+    case XR_RBC_REPLACED_ERROR_LEAVE:
+    case XR_RBC_CANCEL_MARK: case XR_RBC_CANCEL_CLEAR: case XR_RBC_FAIL_RETURN:
+    case XR_RBC_UNWIND_BEGIN: case XR_RBC_UNWIND_END:
     case XR_RBC_JMP: case XR_RBC_RET0: case XR_RBC_ARITHMETIC_PANIC:
         break;
     case XR_RBC_PRINT: {
@@ -204,7 +209,7 @@ static bool xr_rbc_entries(const XrRbcModule *module, XrRbcEntry *entries) {
                 int32_t offset = bits <= XR_RBC_JUMP_MAX ? (int32_t)bits : (int32_t)bits - 16777216;
                 targets[pc + 1 + (size_t)offset] = 1;
             }
-            if (xr_rbc_op_is_comparison(op)) targets[pc + 2] = 1;
+            if (xr_rbc_op_is_branch(op)) targets[pc + 2] = 1;
             if ((op == XR_RBC_JMP || xr_rbc_op_is_exit(op)) &&
                 pc + 1 < function->code_count) targets[pc + 1] = 1;
         }

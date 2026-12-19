@@ -17,6 +17,7 @@ static void c_nullable_instruction(LirC *c, const XrLirInstructionView *v) {
         uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
         c_format(c, "    v%" PRIu32 ".tag = xrt_os_identity(UINT32_C(%" PRIu64 "), UINT32_C(%" PRIu32
             "), &v%" PRIu32 ".payload);\n", v->result, v->bits, source, v->result);
+        c_status_leave(c, "    ");
         return;
     }
     if (v->op == XR_LIR_HOST_PROCESS_TRY_WAIT) {
@@ -25,6 +26,7 @@ static void c_nullable_instruction(LirC *c, const XrLirInstructionView *v) {
         c_format(c, "    v%" PRIu32 ".tag = xrt_native_process_try_wait(", v->result);
         c_value(c, v->operands[0]);
         c_format(c, ", &v%" PRIu32 ".payload, UINT32_C(%" PRIu32 "));\n", v->result, source);
+        c_status_leave(c, "    ");
         return;
     }
     if (v->op == XR_LIR_NULLABLE_NONE || v->op == XR_LIR_NULLABLE_SOME) {
@@ -77,7 +79,7 @@ static void c_nullable_instruction(LirC *c, const XrLirInstructionView *v) {
     c_text(c, "    { uint8_t xrl_tag = ");
     c_value(c, v->operands[0]);
     c_format(c, ".tag;\n    if (!xrl_tag) { volatile uint8_t xrl_rejected = xrl_tag;\n"
-        "        if (!xrl_rejected) xrt_null_unwrap(UINT32_C(%" PRIu32 "));\n    }\n", source);
+        "        if (!xrl_rejected) xrt_fatal_null_unwrap(%s, UINT32_C(%" PRIu32 "));\n    }\n", c_exec(c), source);
     if (v->type != XR_LIR_UNIT) {
         const XrLirValueHome *home = c->homes ? &c->homes->values[v->result] : NULL;
         if (home && home->value_home) {

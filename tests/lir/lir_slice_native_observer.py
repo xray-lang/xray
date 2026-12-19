@@ -3,6 +3,7 @@
 
 def slice_boundary_observer_source(generated):
     text = r'''#include "runtime/native/xnative_execution.h"
+#include "runtime/native/xnative_array_backing.h"
 #include "runtime/native/xnative_values.h"
 #include "runtime/native/xnative_managed_root.h"
 #include "xray_native_window.h"
@@ -15,7 +16,7 @@ def slice_boundary_observer_source(generated):
 #define REQUIRE(c) do { if (!(c)) { fprintf(stderr,"Slice observer line %d: %s\n",__LINE__,#c); abort(); } } while (0)
 enum Fault {
     NO_FAULT, ROOT_ALLOCATE, FIRST_FRAME_ALLOCATE, LATE_FRAME_ALLOCATE, ARRAY_ALLOCATE,
-    RETURN_RETAIN, RETURN_BUSY, EDGE_RETAIN, FAULT_COUNT
+    RETURN_RETAIN, EDGE_RETAIN, FAULT_COUNT
 };
 typedef struct Probe {
     enum Fault fault;
@@ -26,9 +27,18 @@ typedef struct Probe {
     XrtManagedHeader *edge_header;
     int32_t edge_references;
     unsigned char payload_before[8192];
-    bool edge_failed, completed;
+    bool edge_failed, returned, completed;
 } Probe;
 static Probe probe;
+static bool fatal_probe;
+static void checked(void) {
+    REQUIRE(probe.injected == 1 && !probe.checked && !probe.returned && !probe.completed);
+    ++probe.checked;
+    if (fatal_probe) {
+        printf("checked %u\n", (unsigned)probe.fault);
+        REQUIRE(fflush(stdout)==0);
+    }
+}
 static void same_storage(XrtBillingStats before) {
     XrtBillingStats after=xrt_billing_owner_stats(probe.billing);
     REQUIRE(after.bytes==before.bytes && after.blocks==before.blocks);
@@ -40,6 +50,10 @@ static void no_allocation(XrtBillingStats before) {
 static XrtManagedRoot *observed_root(uint32_t source) {
     if (probe.fault==ROOT_ALLOCATE && !probe.injected) {
         ++probe.injected; xrt_billing_owner_fail_after(probe.billing,0);
+        XrtManagedRoot *empty=NULL;
+        REQUIRE(xrt_native_managed_root_checked(&empty)==XRT_MANAGED_OOM && !empty);
+        checked();
+        xrt_billing_owner_fail_after(probe.billing,fatal_probe ? 0 : SIZE_MAX);
     }
     return xrt_native_managed_root(source);
 }
@@ -53,7 +67,8 @@ static XrtManagedStatus observed_payload(XrtManagedRoot *root, const XrtManagedF
     XrtManagedStatus status=xrt_managed_frame_enter_payload(root,spec,output,payload);
     if (fail) {
         xrt_billing_owner_fail_after(probe.billing,SIZE_MAX);
-        REQUIRE(status==XRT_MANAGED_OOM && !*output && !*payload); same_storage(before); ++probe.checked;
+        REQUIRE(status==XRT_MANAGED_OOM && !*output && !*payload); same_storage(before); checked();
+        if (!fatal_probe) status=xrt_managed_frame_enter_payload(root,spec,output,payload);
     }
     if (status==XRT_MANAGED_OK) {
         void *actual=NULL; size_t bytes=0;
@@ -80,8 +95,9 @@ static XrtManagedStatus observed_locations(XrtManagedRoot *root, const XrtManage
     if (fail) {
         xrt_billing_owner_fail_after(probe.billing,SIZE_MAX);
         REQUIRE(status==XRT_MANAGED_OOM && !output->frame && !output->payload &&
-            !output->slots && !output->busy && !output->slot_count);
-        same_storage(before); ++probe.checked;
+            !output->slots && !output->slot_count);
+        same_storage(before); checked();
+        if (!fatal_probe) status=xrt_managed_frame_enter_locations(root,spec,output);
     }
     if (status==XRT_MANAGED_OK) {
         void *actual=NULL; size_t bytes=0;
@@ -91,22 +107,31 @@ static XrtManagedStatus observed_locations(XrtManagedRoot *root, const XrtManage
     }
     return status;
 }
-static void observed_array(XrtManagedFrame *frame, size_t slot, const XrtArrayInput *input, uint32_t source) {
+static XrtManagedHeader *observed_array(const XrtArrayInput *input, uint32_t source) {
     if (probe.fault==ARRAY_ALLOCATE && !probe.injected) {
         /* Warm only real immutable type setup; the next actual Array backing
          * allocation fails, rather than an unrelated type-plan reservation. */
         const XrtBackingTypes *types=NULL;
         REQUIRE(xrt_native_values_backings(xrt_value_root_active(),&types)==XRT_MANAGED_OK && types);
         ++probe.injected; xrt_billing_owner_fail_after(probe.billing,0);
+        XrtManagedHeader *empty=NULL;
+        XrtBillingStats before=xrt_billing_owner_stats(probe.billing);
+        REQUIRE(input->kind==XRT_BACKING_ARRAY_I64 || input->kind==XRT_BACKING_ARRAY_U8);
+        XrtManagedStatus status=input->kind==XRT_BACKING_ARRAY_I64 ?
+            xrt_array_backing_i64_create(types,input->values,input->count,input->count,&empty) :
+            xrt_array_backing_u8_create(types,input->values,input->count,input->count,&empty);
+        REQUIRE(status==XRT_MANAGED_OOM && !empty);
+        same_storage(before); checked();
+        xrt_billing_owner_fail_after(probe.billing,fatal_probe ? 0 : SIZE_MAX);
     }
-    xrt_native_array_create(frame,slot,input,source);
+    return xrt_native_array_create(input,source);
 }
 static XrtManagedStatus observed_replace(const XrtInlineValueHome *home,
     const XrtInlineValueSpec *spec, const void *source) {
     bool returning=probe.depth && home->frame!=probe.frames[probe.depth-1] &&
         spec->size==sizeof(XrtReadonlyWindowBundle);
     if (returning) ++probe.returns;
-    if (returning && !probe.injected && (probe.fault==RETURN_RETAIN || probe.fault==RETURN_BUSY)) {
+    if (returning && !probe.injected && probe.fault==RETURN_RETAIN) {
         /* Seed this actual caller landing through the existing transaction.
          * A distinct valid old window makes failed replacement observable. */
         const XrtReadonlyWindowBundle *incoming=source;
@@ -115,23 +140,14 @@ static XrtManagedStatus observed_replace(const XrtInlineValueHome *home,
         REQUIRE(xrt_inline_value_replace(home,spec,&old)==XRT_MANAGED_OK);
         XrtReadonlyWindowBundle saved; memcpy(&saved,home->value,sizeof(saved));
         XrtBillingStats before=xrt_billing_owner_stats(probe.billing);
-        XrtManagedStatus status;
-        if (probe.fault==RETURN_RETAIN) {
-            int32_t references=atomic_load(&incoming->hold->references);
-            atomic_store(&incoming->hold->references,-INT32_MAX);
-            status=xrt_inline_value_replace(home,spec,source);
-            atomic_store(&incoming->hold->references,references);
-            REQUIRE(status==XRT_MANAGED_REFCOUNT);
-        } else {
-            XrtManagedSlotLocation location={0};
-            REQUIRE(xrt_managed_slot_location(home->frame,home->first_owner,&location)==XRT_MANAGED_OK);
-            REQUIRE(xrt_managed_domain_enter(location)==XRT_MANAGED_OK);
-            status=xrt_inline_value_replace(home,spec,source);
-            xrt_managed_domain_leave(location); REQUIRE(status==XRT_MANAGED_ARGUMENT);
-        }
-        XrtReadonlyWindowBundle empty={0};
-        REQUIRE(!memcmp(&saved,home->value,sizeof(saved)) && !memcmp(&empty,home->temporary,sizeof(empty)));
-        no_allocation(before); ++probe.injected; ++probe.checked; return status;
+        int32_t references=atomic_load(&incoming->hold->references);
+        atomic_store(&incoming->hold->references,-INT32_MAX);
+        XrtManagedStatus status=xrt_inline_value_replace(home,spec,source);
+        atomic_store(&incoming->hold->references,references);
+        REQUIRE(status==XRT_MANAGED_REFCOUNT);
+        REQUIRE(!memcmp(&saved,home->value,sizeof(saved)));
+        no_allocation(before); ++probe.injected; checked();
+        if (fatal_probe) return status;
     }
     /* Landing/BIND transport is allocation-free. A real zero-allocation
      * budget must therefore preserve success, not manufacture an OOM. */
@@ -153,6 +169,7 @@ static void edge_snapshot(XrtManagedHeader *header) {
 /* A borrowed Slice edge retains each keeper into a local before it writes
  * any slot. When the second retain fails, the edge releases the first copy
  * and returns; the frame then still holds exactly what it held before. */
+static void observed_release(XrtManagedHeader *header);
 static bool observed_retain(XrtManagedHeader *header) {
     ++probe.retain_calls;
     if (probe.fault==EDGE_RETAIN && probe.retain_calls==1) edge_snapshot(header);
@@ -161,7 +178,12 @@ static bool observed_retain(XrtManagedHeader *header) {
         atomic_store(&header->references,-INT32_MAX);
         bool retained=xrt_managed_retain(header);
         atomic_store(&header->references,references);
-        REQUIRE(!retained); ++probe.injected; probe.edge_failed=true; return false;
+        REQUIRE(!retained); ++probe.injected; probe.edge_failed=true;
+        if (fatal_probe) return false;
+        /* The independent ownership run checks the same rollback and
+         * restages the borrowed reference so all frames drain normally. */
+        observed_release(probe.edge_header);
+        REQUIRE(xrt_managed_retain(probe.edge_header));
     }
     return xrt_managed_retain(header);
 }
@@ -172,7 +194,7 @@ static void observed_release(XrtManagedHeader *header) {
     REQUIRE(xrt_managed_frame_payload(probe.edge_frame,&payload,&bytes)==XRT_MANAGED_OK && bytes==probe.payload_bytes);
     REQUIRE(!memcmp(probe.payload_before,payload,bytes) &&
         atomic_load(&probe.edge_header->references)==probe.edge_references);
-    ++probe.checked;
+    checked();
 }
 #define xrt_native_managed_root observed_root
 #define xrt_managed_frame_enter_payload(root,spec,out,payload) observed_payload((root),(spec),(out),(payload))
@@ -196,10 +218,15 @@ typedef struct Observation { XrtValueRoot values; } Observation;
 static void observe(void *data) {
     (void)data;
     int64_t answer=0; xrl_invoke(&answer);
-    REQUIRE(answer==68 && !probe.depth && probe.enters==probe.leaves && probe.returns && probe.retain_calls);
+    REQUIRE(!probe.depth && probe.enters==probe.leaves);
+    probe.returned=true;
+    REQUIRE(!fatal_probe && xrt_exec_current()->status==XRT_STATUS_OK);
+    REQUIRE(answer==68 && probe.returns && probe.retain_calls);
     probe.completed=true;
 }
-int main(void) {
+int main(int argc, char **argv) {
+    REQUIRE(argc==1 || argc==2);
+    fatal_probe=argc==2;
     (void)&observed_payload; (void)&observed_locations;
     XrtLocationOwner *locations=NULL;
     REQUIRE(xrt_locations_create(xrt_standalone_source_map.locations,xrt_standalone_source_map.count,&locations)==XRT_LOCATION_OK);
@@ -208,12 +235,13 @@ int main(void) {
     XrtBillingStats empty=xrt_billing_owner_stats(control);
     REQUIRE(empty.bytes && empty.blocks==1);
     for (enum Fault fault=NO_FAULT; fault<FAULT_COUNT; fault=(enum Fault)(fault+1)) {
+        if (fatal_probe && (fault==NO_FAULT || (unsigned)fault!=strtoul(argv[1],NULL,10))) continue;
         memset(&probe,0,sizeof(probe)); probe.fault=fault;
         Observation observation={0}; XrtExecutionFailure failure={0};
         REQUIRE(xrt_native_values_prepare(&observation.values,&probe.billing)==XRT_MANAGED_OK);
         REQUIRE(xrt_billing_owner_retain(probe.billing));
         XrtExecutionStatus status=xrt_run_embedded_owned(locations,&failure,observe,&observation,&observation.values);
-        REQUIRE(xrt_value_root_empty(&observation.values));
+        REQUIRE(probe.returned && xrt_value_root_empty(&observation.values));
         xrt_billing_owner_fail_after(probe.billing,SIZE_MAX);
         XrtBillingStats final=xrt_billing_owner_stats(probe.billing);
         /* The observer still owns the billing handle. Its actual control
@@ -222,14 +250,8 @@ int main(void) {
             fprintf(stderr,"Slice refund mode %u: final %zu/%zu, control %zu/%zu\n",
                 (unsigned)fault,final.bytes,final.blocks,empty.bytes,empty.blocks);
         REQUIRE(final.bytes==empty.bytes && final.blocks==empty.blocks);
-        if (fault==NO_FAULT) REQUIRE(status==XRT_EXECUTION_COMPLETED && probe.completed && !probe.injected);
-        else {
-            XrXirValueStatus expected=(fault<=ARRAY_ALLOCATE ? XR_XIR_VALUE_OOM :
-                fault==RETURN_RETAIN || fault==EDGE_RETAIN ? XR_XIR_VALUE_REFCOUNT_LIMIT : XR_XIR_VALUE_BAD_ARGUMENT);
-            REQUIRE(status==XRT_EXECUTION_FAILURE && !probe.completed && probe.injected==1 &&
-                failure.kind==XRT_FAILURE_VALUE && failure.detail.value.status==expected);
-            if (fault==FIRST_FRAME_ALLOCATE || fault==LATE_FRAME_ALLOCATE || fault>=RETURN_RETAIN) REQUIRE(probe.checked==1);
-        }
+        REQUIRE(status==XRT_EXECUTION_COMPLETED && probe.completed && !failure.kind);
+        REQUIRE(probe.injected==(fault!=NO_FAULT) && probe.checked==probe.injected);
         printf("{\"mode\":%u,\"execution\":%u,\"injected\":%zu,\"checked\":%zu,\"returns\":%zu,\"retains\":%zu,\"bytes\":%zu,\"blocks\":%zu,\"controlBytes\":%zu,\"controlBlocks\":%zu}\n",
             (unsigned)fault,(unsigned)status,probe.injected,probe.checked,probe.returns,probe.retain_calls,
             final.bytes,final.blocks,empty.bytes,empty.blocks);

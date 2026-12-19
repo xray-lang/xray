@@ -423,6 +423,12 @@ target_link_libraries(test_native_runtime_missing PRIVATE xray_native_runtime)
 add_executable(test_native_runtime_duplicate EXCLUDE_FROM_ALL link_client.c map.c map_duplicate.c)
 target_link_libraries(test_native_runtime_duplicate PRIVATE xray_native_runtime)
 
+add_test(NAME native_runtime_failure_symbols
+    COMMAND ${XRAY_PYTHON} -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/check_failure_symbols.py"
+        "$<TARGET_FILE:xray_native_runtime>" "${_native_link_archive}" "$<TARGET_FILE:xray>"
+        "${CMAKE_CURRENT_BINARY_DIR}/results-failure-symbols")
+set_tests_properties(native_runtime_failure_symbols PROPERTIES LABELS "unit;native-runtime;ownership" TIMEOUT 200)
+
 foreach(suite output failures link_contract)
     add_test(NAME native_runtime_${suite}
         COMMAND ${XRAY_PYTHON} -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/check_runtime.py"
@@ -607,7 +613,45 @@ target_link_libraries(test_native_sched_timers PRIVATE xray_native_runtime)
 add_test(NAME native_sched_timers COMMAND test_native_sched_timers)
 set_tests_properties(native_sched_timers PROPERTIES LABELS "unit;native-runtime;scheduler;timer" TIMEOUT 30)
 
+if(WIN32)
+    # The Unix runtime already carries the process and pipe providers.
+    add_library(native_test_process STATIC "${PROJECT_SOURCE_DIR}/src/os/win/proc_win.c"
+        "${PROJECT_SOURCE_DIR}/src/os/win/pipe_win.c")
+    target_include_directories(native_test_process PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    foreach(target test_native_clock test_native_host_directory test_native_execution test_native_execution_allocations
+            test_native_sched_tasks test_native_channel_endpoints test_native_managed_root test_native_parallel_plan
+            test_native_host_pipe_wait test_native_host_process test_native_sched_timers test_native_f64_i64_conversion)
+        target_link_libraries(${target} PRIVATE native_test_process)
+    endforeach()
+endif()
+# These forged inputs violate compiler proofs. Run each in its own process
+# and require its precise invariant diagnostic, including under sanitizers.
+if(XR_XIR_PARANOID)
+    function(xray_proven_rejections target count)
+        add_test(NAME ${target}_proof_rejections COMMAND ${XRAY_PYTHON}
+            "${CMAKE_CURRENT_SOURCE_DIR}/check_proven_rejections.py" "$<TARGET_FILE:${target}>" ${count})
+        set_tests_properties(${target}_proof_rejections PROPERTIES LABELS "unit;native-runtime;ownership" TIMEOUT 60)
+    endfunction()
+    xray_proven_rejections(test_native_backing 17)
+    xray_proven_rejections(test_native_class_identity 2)
+    xray_proven_rejections(test_native_capture_backing 4)
+    xray_proven_rejections(test_native_value_plan 7)
+    xray_proven_rejections(test_native_connect 15)
+    if(TARGET test_os_tls_client)
+        xray_proven_rejections(test_os_tls_client 5)
+    endif()
+    xray_proven_rejections(test_native_module_state 14)
+    xray_proven_rejections(test_lir_value_image 7)
+    xray_proven_rejections(test_lir_value_layout 2)
+    xray_proven_rejections(test_native_execution 22)
+    xray_proven_rejections(test_native_sched_tasks 3)
+endif()
+
 # Each case states its processor count: one unless it asks for more before
 # its first task. Without this the count would follow the host's CPUs.
 get_property(native_runtime_tests DIRECTORY PROPERTY TESTS)
 set_property(TEST ${native_runtime_tests} APPEND PROPERTY ENVIRONMENT "XRAY_WORKERS=1")
+
+add_test(NAME native_execution_pipe_workers COMMAND test_native_execution --pipe-workers)
+set_tests_properties(native_execution_pipe_workers PROPERTIES LABELS "unit;native-runtime;ownership;concurrency"
+    TIMEOUT 30 ENVIRONMENT "XRAY_WORKERS=4")

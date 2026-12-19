@@ -1,0 +1,23 @@
+enum LookupError { Closed, Failed { code: i64, ok: bool } }
+
+fn quiet() throws(LookupError) {
+    defer { print("quiet cleanup") }
+    throw LookupError.Closed
+}
+
+fn inner(zero: i64) throws(LookupError) {
+    defer { print(10 / zero) }
+    throw LookupError.Failed { code: 7, ok: false }
+}
+
+fn outer(zero: i64) throws(LookupError) {
+    defer { print("outer cleanup") }
+    inner(zero)
+}
+
+fn main() {
+    try { quiet() } catch (e: LookupError) { print("caught quiet") }
+    try { outer(0) } catch (e: LookupError) { print("caught loud") }
+}
+
+main()

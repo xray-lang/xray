@@ -1,0 +1,19 @@
+fn make(n: i64) -> Array<u8> {
+    var a = Array<u8>(n)
+    a[0] = 9
+    return a
+}
+
+fn run(n: i64) -> i64 {
+    const a = make(n)
+    print(a[0])
+    return len(a)
+}
+
+fn check(n: i64) {
+    const saved = make(3)
+    print(run(n))
+    print(saved[0])
+}
+
+check(0)

@@ -9,11 +9,12 @@
 #include "xnative_value_plan.h"
 #include "xnative_net_read.h"
 
-XR_FUNC XrtManagedStatus xrt_net_tls_protocol_publish(XrtManagedHeader *, const XrtValuePlan *,
-    const XrtNativeFileResult *, size_t temporary_owner_offset);
+XR_FUNC XrtManagedStatus xrt_net_tls_protocol(XrtManagedHeader *, const XrtValuePlan *,
+    XrtManagedHeader **empty);
 #include "xray_native_net_tls.h"
 
-XR_FUNC XrtManagedStatus xrt_net_tls_server_context(const XrtNativeTlsServerContextCall *, XrtBoundClass);
+XR_FUNC XrtManagedStatus xrt_net_tls_server_context(const XrtNativeTlsServerContextCall *, XrtBoundClass,
+    XrtManagedHeader **empty);
 
 /* The register engine already holds the exact bound connection plan. */
 XR_FUNC XrtManagedStatus xrt_net_tls_handshake_begin(XrtNativeTlsWait *, const XrtNativeTlsCall *,

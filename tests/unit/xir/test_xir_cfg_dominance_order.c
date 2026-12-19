@@ -5,7 +5,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * test_xir_cfg_dominance_order.c - Independent normal and fault dominance
+ * test_xir_cfg_dominance_order.c - Independent normal and error dominance
  *
  * KEY CONCEPT:
  *   A Boolean full-scan oracle reads literal edges, never the production
@@ -22,8 +22,8 @@
 
 #include "xir/xxir_verify.c"
 
-enum { OD_MAX=129, OD_EDGES=3*OD_MAX };
-typedef struct OdEdge { uint32_t from,to;bool fault; } OdEdge;
+enum { OD_MAX=129, OD_EDGES=2*OD_MAX };
+typedef struct OdEdge { uint32_t from,to;bool error; } OdEdge;
 typedef struct OdFixture {
     uint32_t count,edge_count,map[OD_MAX];
     OdEdge edges[OD_EDGES];
@@ -32,9 +32,9 @@ typedef struct OdFixture {
     XrXirFunction function;
 } OdFixture;
 
-static void od_edge(OdFixture *f,uint32_t from,uint32_t to,bool fault) {
+static void od_edge(OdFixture *f,uint32_t from,uint32_t to,bool error) {
     CHECK(f->edge_count<OD_EDGES && from<f->count && to<f->count);
-    f->edges[f->edge_count++]=(OdEdge){from,to,fault};
+    f->edges[f->edge_count++]=(OdEdge){from,to,error};
 }
 static void od_fixture(OdFixture *f,uint32_t count,unsigned kind,unsigned order) {
     CHECK(count && count<=OD_MAX && (count>=6 || !kind));
@@ -62,15 +62,17 @@ static void od_fixture(OdFixture *f,uint32_t count,unsigned kind,unsigned order)
     if (kind==4) { od_edge(f,1,count-1,true);od_edge(f,count/2,count/2,true); }
     if (kind==5) od_edge(f,count/2,count/2,false);
     for (uint32_t b=0;b<count;++b) {
-        uint32_t physical=f->map[b],normal=0;
+        uint32_t physical=f->map[b],edges=0;
+        bool invoke=false;
         XrXirInstruction *op=&f->instructions[physical];
         f->blocks[physical]=(XrXirBlock){.first=physical,.count=1};
         for (uint32_t e=0;e<f->edge_count;++e) if (f->edges[e].from==b) {
             OdEdge edge=f->edges[e];
-            if (edge.fault) { CHECK(!f->blocks[physical].panic);f->blocks[physical].panic=f->map[edge.to]; }
-            else { CHECK(normal<2);op->targets[normal++]=f->map[edge.to]; }
+            CHECK(edges<2);
+            if (edge.error) { CHECK(edges==1);invoke=true; }
+            op->targets[edges++]=f->map[edge.to];
         }
-        op->op=normal==2?XR_XIR_BRANCH:normal?XR_XIR_JUMP:XR_XIR_RETURN;
+        op->op=invoke?XR_XIR_INVOKE:edges==2?XR_XIR_BRANCH:edges?XR_XIR_JUMP:XR_XIR_RETURN;
     }
     f->function=(XrXirFunction){.blocks=f->blocks,.block_count=count,
         .instructions=f->instructions,.instruction_count=count};
@@ -91,7 +93,7 @@ static void od_expected(const OdFixture *f,bool expected[OD_MAX][OD_MAX]) {
             for (uint32_t e=0;e<f->edge_count;++e) {
                 OdEdge edge=f->edges[e];if (edge.to!=b) continue;
                 found=true;
-                if (!expected[edge.from][d] || (edge.fault && edge.from==d)) value=false;
+                if (!expected[edge.from][d]) value=false;
             }
             CHECK(found);if (b==d) value=true;
             if (value!=expected[b][d]) { expected[b][d]=value;changed=true; }
@@ -153,7 +155,7 @@ static void od_cases(void) {
         CHECK(od_solve(&context,&narrow,&graph)==XR_XIR_OK);od_compare(&narrow,&graph,0);
         od_free(&context,baseline);
     }
-    printf("%u literal graph permutations, Boolean normal/fault dominance and dirty wide/narrow reuse PASS\n",cases);
+    printf("%u literal graph permutations, Boolean normal/error dominance and dirty wide/narrow reuse PASS\n",cases);
 }
 static XrCompileResourceStats od_budget(XrCompileResourceLimits caps,XrXirStatus expected) {
     VerifyContext context=od_owner(caps);uint64_t baseline=od_stats(&context).held_bytes;

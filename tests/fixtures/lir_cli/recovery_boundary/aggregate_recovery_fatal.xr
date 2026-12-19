@@ -1,0 +1,18 @@
+fn worker(n: i64) -> i64 { return 42 / n }
+
+fn collect(n: i64) {
+    const name = "job-${n}"
+    defer { print("cleanup", name) }
+    const first = go worker(n)
+    const second = go worker(3)
+    const values = Task.all([first, second, first])
+    print(values[0], values[1], values[2])
+    print(Task.first([first]))
+}
+
+fn run(n: i64) {
+    collect(n)
+}
+
+run(0)
+run(2)

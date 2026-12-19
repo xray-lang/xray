@@ -10,7 +10,6 @@
 #define XNATIVE_HOST_ENVIRONMENT_H
 #include "base/xio_policy.h"
 #include "xnative_backing_types.h"
-#include "xnative_host_nullable.h"
 #include "xnative_value.h"
 #include "os/os_proc.h"
 
@@ -20,11 +19,14 @@ typedef struct XrtHostStringLookup {
     bool present;
 } XrtHostStringLookup;
 
-XR_FUNC XrtHostStringLookup xrt_host_optional_string_read(XrtManagedFrame *, size_t slot,
-    XrtBillingOwner *, const XrtBackingTypes *, uint32_t callable, const XrtManagedHeader *name,
-    uint32_t source_id);
-XR_FUNC XrtHostStringLookup xrt_host_optional_string_publish(const XrtHostNullableSlots *,
-    uint32_t callable, const XrtManagedHeader *name, uint32_t source_id);
+/* A present value puts an owned String, including an empty one, in the
+ * true-empty output. Absence and failures leave the output empty. */
+XR_FUNC XrtHostStringLookup xrt_host_optional_string_read(XrtBillingOwner *, const XrtBackingTypes *,
+    uint32_t callable, const XrtManagedHeader *name, uint32_t source_id, XrtManagedHeader **empty);
+/* The same lookup billed to the active execution. A lookup cancelled after
+ * it read its value drops that String and leaves the output empty. */
+XR_FUNC XrtHostStringLookup xrt_host_optional_string_lookup(uint32_t callable, const XrtManagedHeader *name,
+    uint32_t source_id, XrtManagedHeader **empty);
 /* The runtime owns this record even when the borrowing call ends. */
 typedef struct XrtHostEnvironmentRetry {
     struct XrtHostEnvironmentRetry *next;
@@ -39,8 +41,8 @@ typedef struct XrtHostEnvironmentResult {
 } XrtHostEnvironmentResult;
 
 struct XrtHostExecutionControl;
+/* A complete snapshot moves its String Array to *empty; any failure leaves it NULL. */
 XR_FUNC XrtHostEnvironmentResult xrt_host_environment_snapshot_read(XrtValueRoot *call, XrtValueRoot *owner,
-    XrtManagedFrame *destination, size_t slot, const struct XrtHostExecutionControl *,
-    XrtEnvironmentSnapshotCloser);
+    const struct XrtHostExecutionControl *, XrtEnvironmentSnapshotCloser, XrtManagedHeader **empty);
 XR_FUNC XrOsIoStatus xrt_host_environment_snapshot_close(XrtHostEnvironmentRetry *, XrtEnvironmentSnapshotCloser);
 #endif // XNATIVE_HOST_ENVIRONMENT_H

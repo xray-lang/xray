@@ -32,6 +32,9 @@ XR_FUNC void xrt_literal_registry_dispose(XrtLiteralRegistry *);
  * no managed frame, backing setup or guest value is created. Failure leaves
  * *empty unchanged. The caller drains this root if later setup fails. */
 XR_FUNC XrtManagedStatus xrt_native_values_prepare(XrtValueRoot *, XrtBillingOwner **empty);
+/* All failure snapshots use one immutable type per execution. */
+XR_FUNC XrtManagedStatus xrt_native_failure_prepare(XrtValueRoot *, const XrtRuntimeTypeSpec *,
+    XrtManagedPayloadOwners, XrtManagedPending *);
 /* A non-allocating check for services shared with other task roots. */
 XR_FUNC bool xrt_native_values_has_billing(const XrtValueRoot *, const XrtBillingOwner *);
 /* Open a fresh budget attached to an existing live value domain. */
@@ -46,27 +49,33 @@ XR_FUNC XrtManagedStatus xrt_native_values_prepare_shared_billing(XrtValueRoot *
 XR_FUNC bool xrt_native_values_live_counters(const XrtValueRoot *, XrtManagedLiveValues *);
 /* Borrow the same pair of descriptors for native and bytecode operations in this root. */
 XR_FUNC XrtManagedStatus xrt_native_values_channel_i64(XrtValueRoot *, const XrtChannelTypes **, XrtValuePlan **);
+/* Prepare both endpoints atomically. Only the runtime entry reports physical failure. */
+XR_FUNC XrtManagedStatus xrt_native_values_channel_new(XrtValueRoot *, XrtValueKind, int64_t capacity,
+    uint32_t source, XrtManagedHeader **sender, XrtManagedHeader **receiver);
 /* The execution has already created any frame presented for publication. */
 XR_FUNC XrtManagedRoot *xrt_native_values_existing_root(const XrtValueRoot *);
 /* Borrow the one cold setup owned by this execution context. All values keep
  * their own Ops leases; the context remains the caller's actual outer owner.
  * Failure preserves output and no frame or guest value is created here. */
 XR_FUNC XrtManagedStatus xrt_native_values_backings(XrtValueRoot *, const XrtBackingTypes **empty);
+/* A replacement preserves an independent copy of its active enum. */
+XR_FUNC XrtManagedStatus xrt_native_error_sum_plan(const void *, uint32_t, const XrtValuePlan **);
 /* An error snapshot borrows an already bound class plan while its frame is
  * live. This path does not allocate or leave the current recovery target. */
 XR_FUNC XrtManagedStatus xrt_native_values_bound_class_plan(const XrtValueRoot *,
     const XrtValueImage *, uint32_t type, const XrtValuePlan **empty);
 XR_FUNC XrtManagedStatus xrt_native_values_optional_element(const XrtValueRoot *,
     const XrtValueImage *, uint32_t type, const XrtValuePlan **empty);
-/* Resolve the authenticated private NetConn row of the calling code image. */
-XR_FUNC struct XrtBoundClass xrt_native_tls_context_result_binding(const XrtValueImage *, uint32_t, uint32_t source);
+/* Resolve the TLS context result without publishing a partial binding. */
+struct XrtBoundClass;
+XR_FUNC XrtManagedStatus xrt_native_tls_context_result_binding(const XrtValueImage *, uint32_t, struct XrtBoundClass *);
 XR_FUNC XrtManagedStatus xrt_native_tls_context_plan(const XrtValueImage *, uint32_t, const XrtManagedHeader *,
     const XrtValuePlan **);
 XR_FUNC XrtManagedStatus xrt_native_net_conn_plan(const XrtValueImage *, uint32_t type, const XrtManagedHeader *,
     const XrtValuePlan **empty);
 /* Private generated-C and register entry points for a never-throwing String cursor. */
 struct XrtStringBacking;
-XRAY_API void xrt_native_iterator_rune_new(XrtManagedFrame *, size_t, const struct XrtStringBacking *, uint32_t);
+XRAY_API XrtManagedHeader *xrt_native_iterator_rune_new(const struct XrtStringBacking *, uint32_t);
 XRAY_API bool xrt_native_iterator_rune_has_next(XrtManagedHeader *, uint32_t);
 XRAY_API uint64_t xrt_native_iterator_rune_next(XrtManagedHeader *, uint32_t);
 XRAY_API uint64_t xrt_native_iterator_rune_nth(XrtManagedHeader *, int64_t, uint32_t);
@@ -77,16 +86,16 @@ struct XrtPlanI64Dispatch;
  * may publish it after the batch joins. */
 typedef void (*XrtParallelMapLane)(void *context, uint32_t lane, int64_t start,
     uint64_t begin, uint64_t end, unsigned char *output);
-XR_FUNC XrtManagedStatus xrt_parallel_map_scalar(XrtManagedFrame *, size_t, const XrtBackingTypes *,
+XR_FUNC XrtManagedStatus xrt_parallel_map_scalar(XrtManagedHeader **empty, const XrtBackingTypes *,
     XrtBackingArrayKind, int64_t start, int64_t count, int64_t workers, XrtParallelMapLane, void *context,
     struct XrtExecutionFailure *empty_failure);
 /* Workers move owned Strings into disjoint, initially empty pending rows. */
-XR_FUNC XrtManagedStatus xrt_parallel_map_string(XrtManagedFrame *, size_t, const XrtBackingTypes *,
+XR_FUNC XrtManagedStatus xrt_parallel_map_string(XrtManagedHeader **empty, const XrtBackingTypes *,
     int64_t start, int64_t count, int64_t workers, XrtParallelMapLane, void *context,
     struct XrtExecutionFailure *empty_failure);
 typedef void (*XrtParallelPlanMapLane)(void *context, uint32_t lane, int64_t state,
     int64_t start, uint64_t begin, uint64_t end, unsigned char *output);
-XR_FUNC XrtManagedStatus xrt_parallel_plan_map_scalar(XrtManagedFrame *, size_t, const XrtBackingTypes *,
+XR_FUNC XrtManagedStatus xrt_parallel_plan_map_scalar(XrtManagedHeader **empty, const XrtBackingTypes *,
     XrtBackingArrayKind, const struct XrtPlanI64Dispatch *, int64_t start, XrtParallelPlanMapLane, void *context,
     struct XrtExecutionFailure *empty_failure);
 typedef struct XrtParallelMapRequest {
@@ -94,15 +103,18 @@ typedef struct XrtParallelMapRequest {
     XrtParallelMapLane callback;
     void *context;
 } XrtParallelMapRequest;
+struct XrtClassFieldAccess;
+XR_FUNC XR_NORET void xrt_fatal_class_index(const struct XrtClassFieldAccess *, uint32_t source, int64_t index);
 struct XrtPlace;
+XR_FUNC XR_NORET void xrt_fatal_place_index(const struct XrtPlace *, uint32_t source, int64_t index);
 /* The caller reserves output and its scratch before dispatch. Each lane
  * writes only its interval of unpublished scalar storage. On a failure,
  * both the old initialized prefix and the binding remain unchanged. */
-XR_FUNC XrtManagedStatus xrt_parallel_map_into_scalar(const struct XrtPlace *, XrtManagedFrame *,
-    size_t temporary, const XrtBackingTypes *, XrtBackingArrayKind, const XrtParallelMapRequest *,
+XR_FUNC XrtManagedStatus xrt_parallel_map_into_scalar(const struct XrtPlace *,
+    const XrtBackingTypes *, XrtBackingArrayKind, const XrtParallelMapRequest *,
     struct XrtExecutionFailure *empty_failure);
-XR_FUNC XrtManagedStatus xrt_parallel_plan_map_into_scalar(const struct XrtPlace *, XrtManagedFrame *,
-    size_t temporary, const XrtBackingTypes *, XrtBackingArrayKind, const struct XrtPlanI64Dispatch *, int64_t start,
+XR_FUNC XrtManagedStatus xrt_parallel_plan_map_into_scalar(const struct XrtPlace *,
+    const XrtBackingTypes *, XrtBackingArrayKind, const struct XrtPlanI64Dispatch *, int64_t start,
     XrtParallelPlanMapLane, void *context, struct XrtExecutionFailure *empty_failure);
 /* Builds the descriptor families every runner reads before a second runner starts. */
 XR_FUNC XrtManagedStatus xrt_native_values_share(XrtValueRoot *);
@@ -138,9 +150,6 @@ XR_FUNC XrtModuleState *xrt_native_values_root_state(const XrtValueRoot *);
  * root then makes its literals in the State's registry, because members of
  * the State keep them after the root retires. */
 XR_FUNC void xrt_native_values_use_state(XrtValueRoot *, XrtModuleState *, const XrtValueImage *);
-/* Retirement leaves this root's own literals allocated, because a value
- * that outlives it still refers to them. */
-XR_FUNC void xrt_native_values_pin_literals(XrtValueRoot *);
 /* The registry this root makes and finds literals through. */
 XR_FUNC XrtLiteralRegistry *xrt_native_values_literals(const XrtValueRoot *);
 /* Make and find literals through a longer-lived owner's registry instead of
@@ -151,17 +160,18 @@ XR_FUNC void xrt_native_values_borrow_literals(XrtValueRoot *, XrtLiteralRegistr
  * value root or of the State sharing its bill. count is the set's size. */
 XR_FUNC XrtManagedStatus xrt_native_literal_find(XrtValueRoot *, const void *key, uint32_t count,
     uint32_t ordinal, const char *bytes, size_t length, XrtManagedHeader **borrowed);
-XR_FUNC XrtManagedStatus xrt_native_literal_place(XrtValueRoot *, XrtManagedFrame *, size_t slot,
-    const void *key, uint32_t count, uint32_t ordinal, const char *bytes, size_t length);
+/* Acquire one more real reference to the literal for a true-empty owner. */
+XR_FUNC XrtManagedStatus xrt_native_literal_acquire(XrtValueRoot *, const void *key, uint32_t count,
+    uint32_t ordinal, const char *bytes, size_t length, XrtManagedHeader **empty);
 /* The billed bytes and blocks observed in the execution's literal tables.
  * The registry holds these owners until the execution drains. Quiescent
  * callers can use the totals to account for allocations kept between calls. */
 XR_FUNC XrtBillingStats xrt_native_values_literal_stats(const XrtValueRoot *);
 /* Generated C borrows the executing image until the String is published. */
-XR_FUNC XrtManagedStatus xrt_json_display_create(XrtManagedFrame *, size_t,
-    const XrtValueImage *, uint32_t, const XrtValuePlan *, const void *);
-XR_FUNC void xrt_native_json_scalar_display_create(XrtManagedFrame *, size_t slot,
-    const XrtValueImage *, uint32_t type, const void *bytes, uint32_t source_id);
+XR_FUNC XrtManagedHeader *xrt_native_json_scalar_display_create(const XrtValueImage *, uint32_t type,
+    const void *bytes, uint32_t source_id);
+XR_FUNC XrtManagedStatus xrt_json_display_create(const XrtValueImage *, uint32_t, const XrtValuePlan *,
+    const void *, XrtManagedHeader **empty);
 /* The caller keeps the outer owner live. Both selected fields are immutable
  * class locations and no backing, owner slot or activation is allocated. */
 XR_FUNC XrtManagedStatus xrt_class_atomic_i64_rmw(const XrtManagedHeader *, const XrtValuePlan *,
@@ -173,7 +183,7 @@ XR_FUNC XrtManagedStatus xrt_class_atomic_release(const XrtManagedHeader *,
 XR_FUNC XrtManagedStatus xrt_class_protected_slot_borrow(const XrtManagedHeader *, const XrtValuePlan *,
     uint32_t field, XrtManagedHeader **slot);
 XR_FUNC XrtManagedStatus xrt_guarded_slot_owner_read(const XrtManagedHeader *, const XrtValuePlan *, uint32_t field, uint32_t release_field,
-    uint32_t nested, bool counted, uint32_t source, XrtManagedFrame *, size_t destination, XrtValueKind);
+    uint32_t nested, bool counted, uint32_t source, XrtValueKind, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_guarded_slot_read(const XrtManagedHeader *, const XrtValuePlan *, uint32_t field,
     uint32_t release_field, uint32_t nested, bool counted, uint32_t source, int64_t *output);
 XR_FUNC void xrt_atomic_guard_release(XrtManagedHeader *, uint32_t source);

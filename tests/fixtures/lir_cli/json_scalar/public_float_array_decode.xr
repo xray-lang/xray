@@ -14,13 +14,13 @@ fn verify(root: JSON.Object) {
     try {
         JSON.require<Array<f64>>(root, ["mixed"])
     } catch (error: JSON.PathError) {
-        assertEqual(error, JSON.PathError.TypeMismatch)
+        assert(error == JSON.PathError.TypeMismatch)
         print("mismatch")
     }
     try {
         JSON.require<Array<f64>>(root, ["missing"])
     } catch (error: JSON.PathError) {
-        assertEqual(error, JSON.PathError.NotFound)
+        assert(error == JSON.PathError.NotFound)
         print("missing")
     }
     print(JSON.get<Array<f64>>(root, ["values"])![0])

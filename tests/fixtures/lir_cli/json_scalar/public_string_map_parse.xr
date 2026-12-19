@@ -15,19 +15,19 @@ fn check(text: string) {
     print(words.get("雪")!)
     print(words.get("")!)
     try { JSON.parse<Map<string, string>>("{\"first\":\"kept\",\"late\":false}") } catch (error: JSON.ParseError) {
-        assertEqual(error, JSON.ParseError.TypeMismatch)
+        assert(error == JSON.ParseError.TypeMismatch)
         print("type")
     }
     try { JSON.parse<Map<string, string>>("{\"first\":false,\"late\":}") } catch (error: JSON.ParseError) {
-        assertEqual(error, JSON.ParseError.InvalidSyntax)
+        assert(error == JSON.ParseError.InvalidSyntax)
         print("syntax")
     }
     try { JSON.parse<Map<string, string>>("{\"a\":\"one\",\"\\u0061\":\"two\"}") } catch (error: JSON.ParseError) {
-        assertEqual(error, JSON.ParseError.DuplicateField)
+        assert(error == JSON.ParseError.DuplicateField)
         print("duplicate")
     }
     try { JSON.parse<Map<string, string>>("[]") } catch (error: JSON.ParseError) {
-        assertEqual(error, JSON.ParseError.TypeMismatch)
+        assert(error == JSON.ParseError.TypeMismatch)
         print("root")
     }
     print(words.get("b")!)

@@ -54,42 +54,42 @@ fn test_generic_methods() {
     c.add(42)
     c.add(100)
     c.add(7)
-    assertEqual(len(c.items), 3)
-    assertEqual(c.items[0], 42)
-    assertEqual(c.items[1], 100)
-    assertEqual(c.items[2], 7)
+    expectEqual(len(c.items), 3)
+    expectEqual(c.items[0], 42)
+    expectEqual(c.items[1], 100)
+    expectEqual(c.items[2], 7)
     // Test 2: Typed wrap method
     var wrapped = c.wrap(100)
-    assertEqual(wrapped[0], 100)
+    expectEqual(wrapped[0], 100)
     var sc = Container<string>()
     var strWrapped = sc.wrap("test")
-    assertEqual(strWrapped[0], "test")
+    expectEqual(strWrapped[0], "test")
     // Test 3: Pair method (multi-value return)
     var (x, y) = c.pair(10, 20)
-    assertEqual(x, 10)
-    assertEqual(y, 20)
+    expectEqual(x, 10)
+    expectEqual(y, 20)
 
     // Class with static generic method
 
     // Test 4: Static generic method
-    assertEqual(Util.identity(42), 42)
-    assertEqual(Util.identity("hello"), "hello")
+    expectEqual(Util.identity(42), 42)
+    expectEqual(Util.identity("hello"), "hello")
     var swapped = Util.swap([1, 2])
-    assertEqual(swapped[0], 2)
-    assertEqual(swapped[1], 1)
+    expectEqual(swapped[0], 2)
+    expectEqual(swapped[1], 1)
 
     // Generic class with generic method
 
     // Test 5: Generic class with generic method
     var box: Box<i64> = Box<i64>(10)
-    assertEqual(box.get(), 10)
+    expectEqual(box.get(), 10)
     var str = box.transform(fn(n) {
         return "value: " + string(n)
     })
-    assertEqual(str, "value: 10")
+    expectEqual(str, "value: 10")
     var doubled = box.transform(fn(n) {
         return n * 2
     })
-    assertEqual(doubled, 20)
+    expectEqual(doubled, 20)
 }
 

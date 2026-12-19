@@ -19,13 +19,13 @@ fn run() {
     const (newRelease, newGate) = Channel<i64>(1)
     var tasks: Array<Task<(), Never>> = [go peer(signal, oldGate, 51)]
     const old = remember(51, tasks)
-    assertEqual(started.recvOr(0), old.generation)
+    assert(started.recvOr(0) == old.generation)
     tasks.push(go peer(signal, newGate, 52))
     const replacement = remember(52, tasks)
-    assertEqual(started.recvOr(0), replacement.generation)
+    assert(started.recvOr(0) == replacement.generation)
     tasks = []
-    assertEqual(len(old.tasks), 1)
-    assertEqual(len(replacement.tasks), 2)
+    assert(len(old.tasks) == 1)
+    assert(len(replacement.tasks) == 2)
     var original = old.tasks[0]
     original.cancel()
     print(original.awaitResult().ordinal)

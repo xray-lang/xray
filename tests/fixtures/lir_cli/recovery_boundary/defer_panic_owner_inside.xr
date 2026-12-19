@@ -1,0 +1,16 @@
+enum Failure { Bad }
+
+fn work(name: string, zero: i64) throws(Failure) -> string {
+    const label = "${name}!"
+    defer { print("defer ${7 / zero}") }
+    if (zero == 0) { throw Failure.Bad }
+    return label
+}
+
+fn main() {
+
+    try { print(work("b", 1)) } catch (e: Failure) { print("caught error") }
+    print("done")
+}
+
+main()

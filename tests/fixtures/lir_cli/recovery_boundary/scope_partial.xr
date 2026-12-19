@@ -1,0 +1,22 @@
+fn publish(channel: Sender<i64>) {
+    channel.send(42)
+}
+
+fn consume(input: Receiver<i64>) {
+    print("consumed", input.recvOr(-1))
+}
+
+fn run(input: Receiver<i64>) {
+    defer { print("drained") }
+    scope {
+        go consume(input)
+        go publish(tx)
+    }
+}
+
+const (ready, input) = Channel<i64>(1)
+
+const (tx, rx) = Channel<i64>(1)
+ready.send(11)
+run(input)
+print(rx.recvOr(-1))
