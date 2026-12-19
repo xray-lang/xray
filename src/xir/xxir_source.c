@@ -2738,8 +2738,12 @@ static bool source_arithmetic(SourceContext *ctx, AstNode *node, SourceExpectedT
         return source_null_test(ctx, node, value);
     if (node->type == AST_UNARY_NEG || node->type == AST_UNARY_BNOT) {
         SourceExpressionPlan *operand=ctx->active_expression->left;
-        if (operand ? !source_plan_binary_prepare(ctx,ctx->active_expression,expected,true) || !source_plan_complete(ctx,operand,&right) :
-            !source_plan_expression(ctx,node->as.unary.operand,(SourceExpectedType){0},&right)) return false;
+        if (operand) {
+            if (!source_plan_binary_prepare(ctx,ctx->active_expression,expected,true)) return false;
+            if (!source_plan_complete(ctx,operand,&right)) return false;
+        } else if (!source_plan_expression(ctx,node->as.unary.operand,(SourceExpectedType){0},&right)) {
+            return false;
+        }
         XrXirSourceRange range=source_query_range(ctx,node,NULL);
         XrHirUnaryInput input={.origin={node->node_id,range.module,range.line,range.column,range.end_line,range.end_column},
             .operation=node->type==AST_UNARY_NEG?XR_HIR_UNARY_NEGATE:XR_HIR_UNARY_COMPLEMENT,.operand=right.type};
