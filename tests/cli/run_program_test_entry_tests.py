@@ -88,6 +88,7 @@ fn skipped() { assert(false) }
             "c_setup.xr": '@before_all\nfn setup() { assert(false, "no fixture") }\n@test\nfn later() {}\n',
             "d_state.xr": 'var xs = [1]\nvar i = 4\nconst broken = xs[i]\n@test\nfn later() { print(broken) }\n',
             "e_fine.xr": '@test\nfn fine() {}\n',
+            "f_teardown.xr": '@test\nfn ran() {}\n@after_all\nfn leave() { assert(false, "no teardown") }\n',
         }
         with tempfile.TemporaryDirectory(prefix="xray-test-ended-") as directory:
             root = Path(directory)
@@ -112,9 +113,19 @@ fn skipped() { assert(false) }
             self.assertEqual([left[key] for key in ("failed", "errors", "notRun")], [0, 1, 1])
             self.assertEqual((left["cases"][0]["name"], left["cases"][0]["status"]), ("leaves", "error"))
             self.assertRegex(left["cases"][0]["message"], r"^the test process ended during @test leaves \(exit \d+\)$")
-            for name, during in (("c_setup.xr", "@before_all setup"), ("d_state.xr", "@test later")):
-                self.assertEqual((by_name[name]["passed"], by_name[name]["errors"]), (0, 1), by_name[name])
-                self.assertIn(during, json.dumps(by_name[name]), name)
+            # A hook's panic is the file's error; one that ends the module's
+            # initialization is the error of the first test.
+            teardown = by_name["f_teardown.xr"]
+            self.assertEqual([teardown[key] for key in ("passed", "failed", "errors")], [1, 0, 1])
+            for name, message, during, panicked in (
+                    ("c_setup.xr", by_name["c_setup.xr"]["error"], "@before_all setup", "E0445: no fixture"),
+                    ("d_state.xr", by_name["d_state.xr"]["cases"][0]["message"], "@test later",
+                     "E0430: array index out of range: 4 (length 1)"),
+                    ("f_teardown.xr", teardown["error"], "@after_all leave", "E0445: no teardown")):
+                self.assertEqual((by_name[name]["failed"], by_name[name]["errors"]), (0, 1), by_name[name])
+                self.assertTrue(message.startswith(
+                    f"the test process ended during {during} (exit 1)\n[Uncaught Panic] {panicked}"), message)
+            self.assertEqual((by_name["c_setup.xr"]["passed"], by_name["d_state.xr"]["passed"]), (0, 0))
             self.assertEqual((by_name["e_fine.xr"]["passed"], "notRun" in by_name["e_fine.xr"]), (1, False))
 
     def test_isolated_panic_runs_the_selected_body_and_continues(self):

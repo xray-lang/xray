@@ -148,16 +148,24 @@ static bool test_run_process(TestJobs *jobs, TestFileRun *run, const char *path,
     return okay;
 }
 
-/* The fatal reporter names the test on the line before its diagnostic. */
-static const char *test_panic_text(const TestReportBytes *diagnostics, size_t *length) {
-    static const char header[] = "[Test] ";
+static bool test_line_starts(const char *line, const char *end, const char *text) {
+    size_t length = strlen(text);
+    return (size_t)(end - line) >= length && !memcmp(line, text, length);
+}
+
+/* The last fatal diagnostic that a child wrote. The reporter puts the name of
+ * the running test or hook on the line before it, except while the module
+ * initializes: only a NAMED diagnostic belongs to the item that was running. */
+static const char *test_panic_text(const TestReportBytes *diagnostics, bool named, size_t *length) {
     if (!diagnostics->length) return NULL;
     const char *found = NULL, *end = diagnostics->data + diagnostics->length;
+    bool header = false;
     for (const char *line = diagnostics->data; line < end;) {
+        if (named ? (header && *line == '[') : (test_line_starts(line, end, "[Uncaught Panic] ") ||
+                test_line_starts(line, end, "[Fatal Cleanup] "))) found = line;
+        header = test_line_starts(line, end, "[Test] ");
         const char *newline = memchr(line, '\n', (size_t)(end - line));
         if (!newline) break;
-        if ((size_t)(newline - line) >= sizeof(header) - 1 && !memcmp(line, header, sizeof(header) - 1) &&
-            newline + 1 < end && newline[1] == '[') found = newline + 1;
         line = newline + 1;
     }
     if (!found) return NULL;
@@ -167,8 +175,9 @@ static const char *test_panic_text(const TestReportBytes *diagnostics, size_t *l
 }
 
 /* The process ended before its file did. The running test fails with the
- * panic it reported, or is an error when nothing says why; tests that never
- * started are listed as such. */
+ * panic it reported. Any other end is an error, whose message carries the
+ * panic of a hook or of the module's initialization; tests that never started
+ * are listed as such. */
 static bool test_report_ended(TestJobs *jobs, TestFileRun *run, TestReportFile *report, const char *path,
     const TestProgress *progress, int code) {
     run->counts = (TestResults){.failed = 1, .executed = progress->running};
@@ -186,19 +195,22 @@ static bool test_report_ended(TestJobs *jobs, TestFileRun *run, TestReportFile *
     char status[48];
     (void)snprintf(status, sizeof(status), code < 0 ? "abnormal termination" : "exit %d", code);
     TestReportBytes *cause = &report->error;
+    const char *panic = NULL;
+    size_t length = 0;
     if (progress->running) {
         TestReportCase *row = &report->cases[progress->index];
-        size_t length = 0;
-        const char *panic = test_panic_text(&run->diagnostics, &length);
+        panic = test_panic_text(&run->diagnostics, true, &length);
         row->status = panic ? TEST_REPORT_FAILED : TEST_REPORT_ERROR;
         cause = &row->cause;
         if (panic && !test_report_write(cause, panic, length)) return false;
         if (panic) cause = NULL;
     } else ++report->errors;
+    if (cause) panic = test_panic_text(&run->diagnostics, false, &length);
     const char *during = progress->action ? " during " : "";
     if (cause && !(test_report_format(cause, "the test process ended%s", during) &&
         test_report_write(cause, progress->action, progress->action_length) &&
-        test_report_format(cause, " (%s)", status))) return false;
+        test_report_format(cause, " (%s)%s", status, panic ? "\n" : "") &&
+        test_report_write(cause, panic, length))) return false;
     if (jobs->options->quiet) return true;
     TestReportBytes *line = &run->diagnostics;
     return test_report_format(line, "xray test: %s: the test process ended%s", path, during) &&
