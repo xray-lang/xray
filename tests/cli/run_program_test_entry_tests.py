@@ -484,10 +484,12 @@ fn isolated() { counter = counter + 1; assert(counter == 1) }
                               env={**os.environ, "NO_COLOR": "1"}) as child:
             with ThreadPoolExecutor(max_workers=1) as reader, ExitStack() as watched:
                 try:
-                    count = len(markers) * (2 if cancel else 1)
+                    watch_files = cancel or break_stdout
+                    count = len(markers) * (2 if watch_files else 1)
                     lines = [reader.submit(child.stdout.readline).result(timeout=15) for _ in range(count)]
                     self.assertIsNone(child.poll())
-                    if cancel:
+                    handles = []
+                    if watch_files:
                         # The supervisor owns the parallel pipes. Its death can close them before
                         # the file processes have exited and released their working directory.
                         for marker in markers:
@@ -498,20 +500,21 @@ fn isolated() { counter = counter + 1; assert(counter == 1) }
                         self.assertNotIn(child.pid, pids)
                         if os.name == "nt":
                             import _winapi
-                            handles = []
                             for pid in pids:
                                 handle = _winapi.OpenProcess(_winapi.SYNCHRONIZE, False, pid)
                                 watched.callback(_winapi.CloseHandle, handle)
                                 handles.append(handle)
-                        child.kill()
-                        if os.name == "nt":
-                            self.assertEqual(_winapi.WaitForMultipleObjects(handles, True, 5000), _winapi.WAIT_OBJECT_0)
                     else:
                         self.assertCountEqual(lines, markers)
+                    if cancel:
+                        child.kill()
+                    else:
                         if break_stdout:
                             child.stdout.close()
                             child.stdout = None
                         (root / "release").touch()
+                    if handles:
+                        self.assertEqual(_winapi.WaitForMultipleObjects(handles, True, 5000), _winapi.WAIT_OBJECT_0)
                     output, errors = child.communicate(timeout=15)
                 finally:
                     if child.poll() is None:
@@ -604,7 +607,7 @@ fn isolated() { counter = counter + 1; assert(counter == 1) }
     def test_file_jobs_broken_stdout_is_fatal_before_report_publication(self):
         with tempfile.TemporaryDirectory(prefix="xray-test-job-output-failure-") as directory:
             root = Path(directory)
-            paths = self.job_files(root)
+            paths = self.job_files(root, announce_pid=True)
             for path in paths:
                 text = path.read_text(encoding="utf-8")
                 text = text.replace("    assert(state == 1,", '    print("write after the pipe closes")\n'
