@@ -6,6 +6,7 @@
  *
  * test_lir_state_projection.c - One raw physical State spec from admitted LIR
  */
+#include "../native_runtime/proven_rejection.h"
 #include "lir/xlir_state_projection.h"
 #include "lir/xlir_value_image.h"
 #include "lir/xlir_internal.h"
@@ -107,7 +108,10 @@ static void physical_projection(void) {
         offsetof(StatePayload,arrays[3]),offsetof(StatePayload,map),offsetof(StatePayload,string),
         offsetof(StatePayload,empty),offsetof(StatePayload,optional_empty),offsetof(StatePayload,fixed),offsetof(StatePayload,tuple)};
     CHECK(spec->values == raw && spec->slot_count == SLOTS && spec->payload_size == sizeof(StatePayload) &&
-        spec->payload_alignment == alignof(StatePayload) && spec->dependencies[0] == 0);
+        spec->payload_alignment == alignof(StatePayload));
+    CHECK(spec->module_count == 2 && spec->modules && spec->modules[0].dependency_count == 0 &&
+        spec->modules[1].first_dependency == 0 && spec->modules[1].dependency_count == 1 &&
+        spec->dependency_count == 1 && spec->dependencies && spec->dependencies[0] == 0);
     for (size_t i = 0; i < SLOTS; ++i) {
         const XrtValuePlan *plan = NULL; uint32_t id = 0;
         LAYOUT(xr_lir_value_layouts_lookup(set,f.roots[i],&plan,&id));
@@ -124,6 +128,7 @@ static void physical_projection(void) {
     CHECK(view.field_count == 2 && view.fields[1].offset == offsetof(Record,text) &&
         view.fields[1].name_length == 4 && !memcmp(view.fields[1].name,"text",4));
     XrtModuleState *state = NULL; MANAGED(xrt_module_state_new(layout,billing,&state));
+    REJECT_PROVEN("a module begins once, after its dependencies", xrt_module_begin(state,1));
     MANAGED(xrt_module_begin(state,0));
     xrt_module_state_drop(&state); xrt_module_layout_drop(&layout);
     CHECK(xrt_billing_owner_stats(billing).blocks == 1); xrt_billing_owner_drop(billing);
@@ -164,4 +169,17 @@ static void unsupported_and_absent(void) {
     CHECK(!xr_lir_state_projection_view(NULL)); xr_lir_module_destroy(empty);
     CHECK(xrt_billing_owner_stats(billing).blocks == 1); xrt_billing_owner_drop(billing);
 }
-int main(void) { physical_projection(); unsupported_and_absent(); puts("shared State projection passed"); return 0; }
+int main(int argc, char **argv) {
+#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
+    if (argc == 2 && rejection_probe(argv[1])) {
+        physical_projection();
+        return 1;
+    }
+#endif
+    (void)argv;
+    CHECK(argc == 1);
+    physical_projection();
+    unsupported_and_absent();
+    puts("shared State projection passed");
+    return 0;
+}
