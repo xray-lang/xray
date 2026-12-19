@@ -43,6 +43,7 @@ WIDER = {
     for family in (INTS[:4], INTS[4:], FLOATS)
     for i, narrow in enumerate(family)
 }
+NARROWER = {ty: [t for t, wider in WIDER.items() if ty in wider] for ty in NUMBERS if ty not in ("i8", "u8", "f32")}
 
 # Statements that cannot be mistaken for the value of the block they end.
 UNVALUED = ("print", "var ", "const ", "if ", "for ", "while ", "return", "break", "continue")
@@ -87,10 +88,6 @@ def ungroup(text: str) -> str:
             return text
         first, last = text.index("("), text.rindex(")")
         text = text[:first] + text[first + 1 : last] + text[last + 1 :]
-
-
-def named(expression: "Expr") -> bool:
-    return re.fullmatch(r"[A-Za-z]\w*", unmarked(expression.x)) is not None
 
 
 def plain_branch(text: str) -> bool:
@@ -402,7 +399,8 @@ class Generator:
         """Bind a new name, sometimes shadowing one from an outer block."""
         taken = {p.x for p in self.places[self.frame :]}
         outer = [p.x for p in self.places[: self.frame] if p.x.isidentifier() and p.x not in taken and not p.captured]
-        outer = [name for name in outer if name not in initial and name != "this"]
+        narrowed = {p.x for p in self.places if p.narrowed}  # assigning the new one in a loop would undo that
+        outer = [name for name in outer if name not in initial and name != "this" and name not in narrowed]
         shadow = bool(outer) and not parameter and self.chance(0.12)
         name = self.rng.choice(outer) if shadow else self.unique("v")
         self.reused |= {name} if shadow else set()
@@ -547,7 +545,12 @@ class Generator:
             return f"({expression.x})"
         return expression.x
 
-    def expr(self, ty, depth: int, typed: bool = False) -> Expr:
+    def expr(self, ty, depth: int, typed: bool = False, widen: bool = True) -> Expr:
+        """An expression of type `ty`; a declared position also takes a narrower one."""
+        narrower = NARROWER.get(ty) if typed and widen and not self.guarded else None
+        if narrower and self.chance(0.15):
+            # The operation keeps its own width: only its result is widened.
+            return self.expr(self.rng.choice(narrower), depth)
         made = self.compose(ty, depth, typed)
         number = len(self.types)
         self.types[number] = ty
@@ -592,16 +595,14 @@ class Generator:
                 return made
         return self.leaf(ty, typed)
 
-    def number(self, ty: str, value: int, beside: Expr) -> Expr:
-        """A literal operand. Only beside a name does it find its type safely."""
-        sign = ATOM if value >= 0 else PREFIX
-        plain = Expr(str(value), str(value), sign)
-        return plain if named(beside) else Expr(f"({value} as {ty})", str(value))
+    def number(self, value: int) -> Expr:
+        """A literal operand, which takes the type of the other one."""
+        return Expr(str(value), str(value), ATOM if value >= 0 else PREFIX)
 
     def pair(self, ty, depth: int) -> tuple[Expr, Expr]:
         """Two operands of one type, in either order of generation."""
         first = self.expr(ty, depth)
-        second = self.expr(ty, depth, named(first))
+        second = self.expr(ty, depth, True, widen=False)
         return (second, first) if self.chance(0.3) else (first, second)
 
     def binary(self, ty, depth: int) -> Expr | None:
@@ -615,12 +616,12 @@ class Generator:
             if operator in ("<<", ">>"):
                 left = self.expr(ty, depth)
                 if self.chance(0.7):
-                    right = self.number(ty, self.rng.randrange(-2 if ty[0] == "i" else 0, 70), left)
+                    right = self.number(self.rng.randrange(-2 if ty[0] == "i" else 0, 70))
                 else:
                     right = self.expr(ty, depth)  # a count takes no type from the left
             elif operator in "/%" and not self.risky:
                 left = self.expr(ty, depth)
-                right = self.number(ty, self.integer(ty) or 1, left)
+                right = self.number(self.integer(ty) or 1)
             else:
                 left, right = self.pair(ty, depth)
         strength = BITWISE.get(operator) or ARITHMETIC[operator][1]
@@ -631,18 +632,13 @@ class Generator:
 
     def mixed(self, ty, depth: int) -> Expr | None:
         """One operand of a narrower type, widened by the operation itself."""
-        narrower = [t for t, wider in WIDER.items() if ty in wider]
-        if not narrower:
+        if ty not in NARROWER:
             return None
         operator = self.rng.choice("+-*")
         name, strength = ARITHMETIC[operator]
         # An operand made of literals would take the other's type, so the wide
         # side is a binding or a cast. A cast of f64 to itself is not lowered.
-        narrow = self.rng.choice(narrower)
-        place, right = self.pick(ty), self.expr(narrow, depth) if narrow in INT_BITS else self.leaf(narrow, False)
-        if narrow in INT_BITS and not right.x.isidentifier():
-            # The cast keeps the wide type away from the literals inside.
-            right = Expr(f"({self.wrap(right, PREFIX)} as {narrow})", right.p)
+        place, right = self.pick(ty), self.expr(self.rng.choice(NARROWER[ty]), depth)
         if place and self.chance(0.6):
             left = Expr(place.x, place.p)
         elif ty in INT_BITS:
@@ -691,11 +687,7 @@ class Generator:
             return None  # the C compiler refuses an integer compared with itself
         strength = EQUALITY if operator in ("==", "!=") else RELATION
         text = f"{self.wrap(left, strength + 1)} {operator} {self.wrap(right, strength + 1)}"
-        python = f"({left.p} {operator} {right.p})"
-        if kind in NUMBERS and re.search(r"(?<![\w.])\d", unmarked(text)) and not (named(left) or named(right)):
-            # `&&` shields the literals inside from a bool expected outside.
-            return Expr(f"true && {text}", python, AND)
-        return Expr(text, python, strength)
+        return Expr(text, f"({left.p} {operator} {right.p})", strength)
 
     def logic(self, ty, depth: int) -> Expr:
         operator = self.rng.choice(("&&", "||", "!"))
