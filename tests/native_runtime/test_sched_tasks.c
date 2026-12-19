@@ -1706,33 +1706,83 @@ static void parallel_frame_roots(void *unused) {
 }
 
 typedef struct OrdinaryAllocationProbe {
-    bool await, ran;
+    bool await;
+    atomic_bool ran;
+    ParkProbe sleeper;
 } OrdinaryAllocationProbe;
 
 static XrtTaskStep ordinary_allocation_task(void *context, uint32_t role, const int64_t *args, uint32_t count) {
     (void)role; (void)args;
     OrdinaryAllocationProbe *probe = context;
-    CHECK(!count && !probe->ran);
-    probe->ran = true;
+    CHECK(!count && !atomic_exchange(&probe->ran, true));
     return (XrtTaskStep){.result.value=42};
 }
 
-/* Holding the scheduler lock prevents a monitor tick. A peer must already
- * have a runner when the only worker enters the blocking call. */
+static XrtTaskStep blocking_peer_resume(void *context, XrtTaskResult ready) {
+    CHECK(ready.kind == XRT_TASK_VALUE);
+    return ordinary_allocation_task(context,0,NULL,0);
+}
+
+static XrtTaskStep blocking_peer_park(void *context, uint32_t role, const int64_t *args, uint32_t count) {
+    (void)role; (void)args;
+    ParkProbe *sleeper = &((OrdinaryAllocationProbe *)context)->sleeper;
+    CHECK(!count && xrt_sched_park(xrt_execution_tasks(),park_probe_revoke,sleeper,&sleeper->park) == XRT_MANAGED_OK);
+    return (XrtTaskStep){.wait_for=XRT_TASK_PARKED,.resume=blocking_peer_resume,
+        .frame=context,.drop_frame=park_probe_drop};
+}
+
+typedef struct BlockingPeerCase {
+    XrtBlockingPolicy policy;
+    bool slot;
+} BlockingPeerCase;
+
+/* Holding the scheduler lock separates an immediate handoff from a sampled
+ * one. No returning reader can rescue the writer before it runs. */
 static void blocking_peer_handoff(void *context) {
-    (void)context;
+    const BlockingPeerCase *denied = context;
     XrtScheduler *s = xrt_execution_tasks();
     s->requested_workers = 1;
     CHECK(xrt_sched_init(s) == XRT_MANAGED_OK && s->core);
     OrdinaryAllocationProbe probe = {0};
     XrtTaskHandle peer = 0;
-    CHECK(xrt_sched_spawn(s,ordinary_allocation_task,&probe,0,NULL,0,&peer) == XRT_MANAGED_OK);
+    if (denied && denied->slot) {
+        /* Run the ring empty, then wake only the parked peer into the slot. */
+        OrdinaryAllocationProbe barrier = {0};
+        XrtTaskHandle last = 0;
+        CHECK(xrt_sched_spawn(s,blocking_peer_park,&probe,0,NULL,0,&peer) == XRT_MANAGED_OK);
+        CHECK(xrt_sched_spawn(s,ordinary_allocation_task,&barrier,0,NULL,0,&last) == XRT_MANAGED_OK);
+        CHECK(xrt_native_task_await(last,1).value == 42 && barrier.ran);
+        xrt_native_task_release(last,1);
+        CHECK(probe.sleeper.park.task == peer && xrt_park_phase(atomic_load(&peer->park)) == XRT_PARK_PARKED);
+        xrt_sched_unpark(s,probe.sleeper.park);
+        CHECK(atomic_load(&peer->state) == TASK_QUEUED && !s->first);
+    } else CHECK(xrt_sched_spawn(s,ordinary_allocation_task,&probe,0,NULL,0,&peer) == XRT_MANAGED_OK);
     XrtBlockingCall call = {.policy=XRT_BLOCKING_PEER,.operation="read",.source_id=1};
     xrt_sched_lock(s);
     CHECK(!xrt_sched_threads(s));
+    if (denied) {
+        call.policy = denied->policy;
+        xrt_billing_owner_fail_after(s->billing, 0);
+    }
     xrt_blocking_enter(&call);
-    CHECK(call.runner && xrt_sched_threads(s) == 2 && !xrt_sched_monitor_rounds(s));
+    CHECK(call.runner && xrt_sched_threads(s) == (denied ? 1u : 2u) && !xrt_sched_monitor_rounds(s));
     xrt_sched_unlock(s);
+    if (denied) {
+        /* Wait past the monitor's second sample with the budget still
+         * closed. Restoring it generates no scheduler wakeup. */
+        uint64_t start = xr_time_monotonic_ns();
+        while (xrt_sched_monitor_rounds(s) < 3) {
+            CHECK(xr_time_monotonic_ns() - start < UINT64_C(5000000000));
+            xr_thread_sleep_ms(1);
+        }
+        CHECK(!atomic_load(&probe.ran) && xrt_sched_threads(s) == 1);
+        xrt_billing_owner_fail_after(s->billing, SIZE_MAX);
+        while (!atomic_load(&probe.ran)) {
+            CHECK(xr_time_monotonic_ns() - start < UINT64_C(5000000000));
+            xr_thread_sleep_ms(1);
+        }
+        CHECK(xrt_sched_threads(s) == 2);
+    }
     xrt_blocking_leave(&call);
     XrtTaskResult result = {0};
     CHECK(xrt_sched_await(s,peer,&result) == XRT_MANAGED_OK && result.value == 42 && probe.ran);
@@ -2148,6 +2198,13 @@ int main(int argc,char **argv) {
     CHECK(xrt_run_embedded(locations,&failure,main_callback_hosted,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(runs==3);
     CHECK(xrt_run_embedded(locations, &failure, blocking_peer_handoff, NULL) == XRT_EXECUTION_COMPLETED);
+    BlockingPeerCase denied_handoffs[] = {
+        {XRT_BLOCKING_PEER, false}, {XRT_BLOCKING_EAGER, false},
+        {XRT_BLOCKING_PEER, true}, {XRT_BLOCKING_EAGER, true}
+    };
+    for (size_t i = 0; i < sizeof(denied_handoffs) / sizeof(denied_handoffs[0]); ++i)
+        CHECK(xrt_run_embedded(locations, &failure, blocking_peer_handoff, &denied_handoffs[i]) ==
+            XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations, &failure, nested_blocking_handoff, NULL) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations, &failure, long_call_compensation, NULL) == XRT_EXECUTION_COMPLETED);
     BlockingProbeMode cancelled_blocker = BLOCKING_CANCELLED;

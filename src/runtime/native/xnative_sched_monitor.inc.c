@@ -214,12 +214,19 @@ static XR_NORET void sched_exhausted(XrtScheduler *s) {
  * for that. Returns how soon the monitor must look again, or 0. */
 static uint64_t sched_capacity(XrtScheduler *s, bool demand) {
     XrtSchedCore *m = s->core;
-    bool starved = demand && m->free_procs && m->spares <= m->spare_wakes && !m->parking &&
-        atomic_load_explicit(&m->free_count, memory_order_relaxed) >
-            atomic_load_explicit(&m->wanted, memory_order_relaxed) &&
-        m->started >= atomic_load_explicit(&m->proc_live, memory_order_relaxed) + sched_limit(s);
-    if (!starved) {
+    unsigned free = atomic_load_explicit(&m->free_count, memory_order_relaxed);
+    unsigned claimed = atomic_load_explicit(&m->wanted, memory_order_relaxed) + m->spare_wakes + m->parking;
+    if (!demand || free <= claimed) {
         m->saturated_since = 0;
+        return 0;
+    }
+    if (m->spares > m->spare_wakes ||
+        m->started < atomic_load_explicit(&m->proc_live, memory_order_relaxed) + sched_limit(s)) {
+        m->saturated_since = 0;
+        /* A failed allocation or thread start leaves the processor free
+         * but its call already marked retaken. There is no second handoff
+         * to wake the monitor when resources become available again. */
+        if (m->calls_out && !sched_start_proc(s)) return SCHED_MONITOR_MAX_NS;
         return 0;
     }
     uint64_t now = xr_time_monotonic_ns();
@@ -232,7 +239,10 @@ static uint64_t sched_capacity(XrtScheduler *s, bool demand) {
         unsigned room = limits.maximum - m->limit;
         m->limit += limits.increment < room ? limits.increment : room;
         m->saturated_since = 0;
-        while (sched_work_visible(s) && sched_start_proc(s)) {}
+        /* Waking a spare reserves a processor without removing it from
+         * the free list until the monitor drops the lock. */
+        for (unsigned left = free - claimed; left && sched_start_proc(s); --left)
+            if (!sched_work_visible(s)) break;
         return SCHED_MONITOR_MIN_NS;
     }
     if (!s->owns_process) return 0;
@@ -364,7 +374,24 @@ static bool sched_monitor_tick(XrtScheduler *s, uint64_t *hint, bool *any_open) 
         w->seen = calls;
     }
     while (retaken-- && sched_start_proc(s)) {}
-    *hint = sched_capacity(s, busy && visible);
+    /* A free processor has no holder to run its next-task slot. The
+     * ordinary visibility check only looks for shared work and rings. */
+    bool demand = busy && visible, recheck = false;
+    if (!halted && m->calls_out) {
+        for (XrtProc *p = m->free_procs; p && !demand; p = p->next_free) {
+            if (queue_empty(&p->queue)) continue;
+            if (busy || m->proc_count == 1) demand = true;
+            else {
+                /* A spinner may already have checked this slot on its
+                 * last pass before going idle. Check the handoff again. */
+                sched_wakep(s);
+                recheck = true;
+            }
+            break;
+        }
+    }
+    *hint = sched_capacity(s, demand);
+    if (recheck) *hint = SCHED_MONITOR_MAX_NS;
     uint64_t long_hint = sched_monitor_long(s, halted);
     if (long_hint && (!*hint || long_hint < *hint)) *hint = long_hint;
     uint64_t cancel_hint = sched_monitor_cancels(s);
