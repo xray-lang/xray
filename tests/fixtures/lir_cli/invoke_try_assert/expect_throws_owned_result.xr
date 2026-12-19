@@ -1,0 +1,50 @@
+struct Senders {
+    sole: Sender<string>
+    aliased: Sender<string>
+}
+
+struct Receivers {
+    sole: Receiver<string>
+    aliased: Receiver<string>
+}
+
+struct Alias {
+    receiver: Receiver<string>
+}
+
+var peers: Array<Senders> = []
+var aliases: Array<Alias> = []
+
+fn action() -> Receivers {
+    const (first, sole) = Channel<string>(1)
+    const (second, aliased) = Channel<string>(1)
+    peers.push(Senders{sole: first, aliased: second})
+    aliases.push(Alias{receiver: aliased})
+    return Receivers{sole: sole, aliased: aliased}
+}
+
+fn readAlias() {
+    match (aliases[0].receiver.tryRecv()) {
+        Recv.Value { value } => print(value),
+        _ => assert(false),
+    }
+}
+
+fn verify() {
+    try {
+        expectThrows(action)
+        assert(false, "a normal return must fail the expectation")
+    } catch (failure: TestFailure) {
+        // A missing drop leaves the sole receiver open. A second drop
+        // would also close the receiver still held by the alias.
+        assert(len(peers) == 1)
+        assert(peers[0].sole.trySend("late") == SendResult.Closed)
+        assert(peers[0].aliased.trySend("alias alive") == SendResult.Sent)
+        readAlias()
+        aliases = []
+        assert(peers[0].aliased.trySend("late") == SendResult.Closed)
+        print("last receiver released")
+    }
+}
+
+verify()
