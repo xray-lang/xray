@@ -11,4 +11,7 @@ fn show(value: string?) {
 show(os.getenv("XRAY_HOST_ENV_TEST_VALUE"))
 show(os.getenv("XRAY_HOST_ENV_TEST_MISSING"))
 show(os.getenv("XRAY_HOST_ENV_TEST_EMPTY"))
+// No host variable can have these names, and no prefix of one answers for it.
 show(os.getenv("XRAY_HOST_ENV_TEST_VALUE\0ignored"))
+show(os.getenv("XRAY_HOST_ENV_TEST_VALUE=snow"))
+show(os.getenv(""))

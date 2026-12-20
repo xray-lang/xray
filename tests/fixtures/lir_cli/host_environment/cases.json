@@ -17,7 +17,7 @@
     "source": "lookup.xr",
     "set_env": {"XRAY_HOST_ENV_TEST_VALUE": "snow-雪", "XRAY_HOST_ENV_TEST_EMPTY": ""},
     "unset_env": ["XRAY_HOST_ENV_TEST_MISSING"],
-    "stdout_utf8": "value:snow-雪\nnone\nvalue:\nvalue:snow-雪\n"
+    "stdout_utf8": "value:snow-雪\nnone\nvalue:\nnone\nnone\nnone\n"
   },
   "same_name": {
     "source": "same_name.xr",

@@ -22,13 +22,17 @@
 #include "shared/xnative_host_leaf.h"
 #include <string.h>
 
+/* A host stores names up to their first NUL and splits entries at '=', so a
+ * name holding either can never exist. Reads and edits agree on that. */
+static bool environment_name_valid(const XrtStringBacking *name) {
+    return name->length && !memchr(name->bytes, '=', name->length) && !memchr(name->bytes, 0, name->length);
+}
+
 static XrOsIoStatus host_string_lookup(const XrOsIoPolicy *policy, uint32_t callable,
     const XrtStringBacking *name, uint32_t source, char **scratch) {
     if (callable == XR_NATIVE_CALLABLE_OS_GETENV) {
-        /* getenv observes the terminated prefix of its String key. */
-        const char *key = name->bytes;
-        return !*key || strchr(key, '=') ? XR_OS_IO_NOT_FOUND :
-            xr_os_io_environment_get(policy, key, scratch);
+        return environment_name_valid(name) ? xr_os_io_environment_get(policy, name->bytes, scratch) :
+            XR_OS_IO_NOT_FOUND;
     }
     const bool username = callable == XR_NATIVE_CALLABLE_OS_SYSTEM_USERNAME;
     XrtBlockingCall call = {.operation=username ? "os.username" : "os.homedir", .source_id=source};
@@ -106,8 +110,7 @@ XRAY_API bool xrt_native_host_environment_edit(uint32_t callable, const XrtManag
     XrtValueRoot *execution = xrt_value_root_current(source);
     const XrtStringBacking *key = (const XrtStringBacking *)name;
     const XrtStringBacking *text = (const XrtStringBacking *)value;
-    if (!key->length || memchr(key->bytes, '=', key->length) || memchr(key->bytes, 0, key->length) ||
-        (text && memchr(text->bytes, 0, text->length))) return false;
+    if (!environment_name_valid(key) || (text && memchr(text->bytes, 0, text->length))) return false;
 
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus managed = xrt_native_values_prepare(execution, &billing);

@@ -60,7 +60,7 @@ fn _capturePipe(readEnd: i64, writeEnd: i64, maxBytes: i64) -> _CapturedOutput? 
         } else {
             available = available - take
         }
-        for (var i = 0; i < take; i++) { out.push(bytes[i]) }
+        out.appendFrom(bytes[:take])
     }
     return null
 }

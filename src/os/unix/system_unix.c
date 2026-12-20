@@ -72,10 +72,11 @@ XR_FUNC XrOsIoStatus xr_os_io_kill(XrOsSystemOwner *owner, int64_t pid,
     int64_t signal, void *context, bool (*current)(void *context), bool *output) {
     if (!owner || owner->handle || !output) return XR_OS_IO_BAD_ARGUMENT;
     if (current && !current(context)) return XR_OS_IO_CANCELLED;
-    /* Supported POSIX targets use signed int process IDs. Range-check before
-     * conversion; zero and negative group IDs retain kill(2) semantics. */
+    /* kill(2) reads zero and negative ids as "my group" and "every process I
+     * may signal". A caller that names one process must never reach those, for
+     * example with the -1 that stands for a missing id. */
     _Static_assert(sizeof(pid_t) == sizeof(int), "POSIX process IDs use int width");
-    if (pid < INT_MIN || pid > INT_MAX || signal < 0 || signal > INT_MAX) {
+    if (pid <= 0 || pid > INT_MAX || signal < 0 || signal > INT_MAX) {
         *output = false;
         return XR_OS_IO_OK;
     }
