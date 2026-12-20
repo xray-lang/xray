@@ -11,7 +11,7 @@ fn consume(buffer: move Buffer) -> i64 {
 }
 
 fn exercise() {
-    var buffer = Buffer(3, true)
+    var buffer = Buffer(3)
     print(consume(move buffer))
 }
 

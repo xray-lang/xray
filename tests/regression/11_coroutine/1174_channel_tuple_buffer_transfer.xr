@@ -5,7 +5,7 @@ fn publish(
     sequence: i64,
     size: i64
 ) -> i64 {
-    var buffer = mem.allocZeroed(size)
+    var buffer = mem.Buffer(size)
     var payload: Buffer? = buffer
     var frame = (sequence, payload)
     output.send(move frame)

@@ -4,7 +4,7 @@
 import mem
 
 fn run() {
-    var buf = mem.allocZeroed(16)
+    var buf = mem.Buffer(16)
     var p = unsafe {
         buf.borrowPtr()
     }

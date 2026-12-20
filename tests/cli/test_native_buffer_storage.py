@@ -6,9 +6,9 @@ if __name__ == "__main__":
         "buffer_construction": """import { Buffer } from mem
 export fn probe() -> i64 {
  var plain = Buffer(2)
- var zeroed = Buffer(3, true)
- var aligned = Buffer(5, false, 8)
- return len(plain) + len(zeroed) + len(aligned)
+ var aligned = Buffer(5, 8)
+ var named = Buffer(3, align: 16)
+ return len(plain) + len(aligned) + len(named)
 }
 """,
         "buffer_pointer": """import { Buffer } from mem

@@ -37,16 +37,16 @@ export const PROT_EXEC: i64 = 4
 export final class Buffer implements Lengthable {
     private _storage: __BufferStorage
 
-    init(n: i64, zeroed: bool = false, align: i64 = 0) {
-        var size = _allocationSize(n)
+    // Every byte starts at zero. asBytes is a safe read, so no byte this class
+    // exposes may be left undefined.
+    init(size: i64, align: i64 = 0) {
+        assert(size >= 0, "Buffer size must not be negative")
         if (align != 0) {
             assert(_validAlignment(align),
                    "Buffer alignment must be a power of two >= 8")
             this._storage = __allocAligned(size, align)
-        } else if (zeroed) {
-            this._storage = __allocZeroed(size)
         } else {
-            this._storage = __alloc(size)
+            this._storage = __allocZeroed(size)
         }
     }
 
@@ -59,8 +59,12 @@ export final class Buffer implements Lengthable {
     // ref buffer, callback). No mutable Slice may escape this owner.
     borrowPtr() -> MutPtr<u8> { return __bufferBorrowPtr(this._storage) }
 
-    resize(n: i64) -> bool {
-        return __bufferResize(this._storage, _allocationSize(n))
+    // Keeps the bytes both sizes cover; bytes added by growing are zero. A live
+    // view of this buffer rejects the call, and raw pointers borrowed before it
+    // stop being valid.
+    resize(size: i64) {
+        assert(size >= 0, "Buffer size must not be negative")
+        __bufferResize(this._storage, size)
     }
 }
 
@@ -96,12 +100,6 @@ export fn nontemporalStore(ptr: MutPtr<u8>, v: i64, size: i64) {
 // CPU cache line size in bytes.
 export fn cacheLineSize() -> i64 { return __cacheLineSize() }
 
-// Managed allocation. Each returns a Buffer that owns its bytes and releases
-// them when dropped.
-fn _allocationSize(n: i64) -> i64 {
-    return n > 0 ? n : 0
-}
-
 fn _validAlignment(align: i64) -> bool {
     if (align < 8) { return false }
     var candidate: i64 = 8
@@ -110,13 +108,6 @@ fn _validAlignment(align: i64) -> bool {
         candidate = candidate * 2
     }
     return candidate == align
-}
-
-export fn alloc(n: i64) -> Buffer { return Buffer(n) }
-export fn allocZeroed(n: i64) -> Buffer { return Buffer(n, true) }
-export fn allocAligned(n: i64, align: i64) -> Buffer {
-    assert(_validAlignment(align), "mem.allocAligned alignment must be a power of two >= 8")
-    return Buffer(n, false, align)
 }
 
 // Anonymous page lifetime. The public default belongs to this declaration;

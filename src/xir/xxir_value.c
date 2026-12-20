@@ -878,6 +878,7 @@ static void *domain_payload_allocate(XrXirDomain *domain, size_t bytes, size_t a
     if (domain->budget.bound) { domain->budget.requested_bytes += bytes; ++domain->budget.work; }
     void *memory = alignment ? xr_malloc_aligned(bytes, alignment) : domain_memory_allocate(domain, bytes, zero, status);
     if (alignment && !memory) *status=XR_XIR_VALUE_OOM;
+    if (alignment && memory && zero) memset(memory,0,bytes);
     if (memory) {
         domain->stats.live_bytes += bytes;
         if (domain->stats.live_bytes > domain->stats.peak_bytes)

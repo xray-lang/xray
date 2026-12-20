@@ -75,7 +75,7 @@ int main(void) {
     XrXirValue storage={0},pointer={0},view={0},child={0},value={0},copy={0},text={0};
     XrXirViewOriginPin pin={0},child_pin={0};XrXirFaultDetail fault={0};int64_t length=-1;
 #ifdef XR_BUFFER_SLICE_FAULT
-    CHECK(xr_xir_buffer_storage_new(domain,0,0,true,&storage)==XR_XIR_VALUE_OK);
+    CHECK(xr_xir_buffer_storage_new(domain,0,0,&storage)==XR_XIR_VALUE_OK);
     const uint64_t live_frame=xr_xir_domain_stats(domain).live_bytes;
     const size_t physical_frame=buffer_slice_physical();
     for (size_t attempt=0;attempt<2;++attempt) {
@@ -90,7 +90,7 @@ int main(void) {
     CHECK(xr_xir_view_len(&view,&access,&length)==XR_XIR_VALUE_OK && !length);
     xr_xir_value_drop(&view);xr_xir_value_drop(&storage);scope.count=0;
 #endif
-    CHECK(xr_xir_buffer_storage_new(domain,3,0,true,&storage)==XR_XIR_VALUE_OK);
+    CHECK(xr_xir_buffer_storage_new(domain,3,0,&storage)==XR_XIR_VALUE_OK);
     CHECK(xr_xir_buffer_storage_pointer(&storage,arena,(XrXirType)260,&pointer)==XR_XIR_VALUE_OK);
     CHECK(xr_xir_pointer_store(&pointer,0,'a')==XR_XIR_VALUE_OK);
     CHECK(xr_xir_pointer_store(&pointer,1,'b')==XR_XIR_VALUE_OK);
@@ -143,6 +143,10 @@ int main(void) {
     xr_xir_value_drop(&invalid);
     CHECK(xr_xir_pointer_store(&pointer,0,'a')==XR_XIR_VALUE_OK);
     CHECK(xr_xir_buffer_storage_resize(&storage,1024,&resized)==XR_XIR_VALUE_OK && resized);
+    const void *payload=NULL;size_t extent=0,alignment=1;
+    CHECK(xr_xir_buffer_storage_observe(&storage,&payload,&extent,&alignment) && extent==1024 && !alignment);
+    CHECK(!memcmp(payload,"abc",3));
+    for (size_t i=3;i<extent;++i) CHECK(!((const unsigned char *)payload)[i]);
     CHECK(xr_xir_value_valid(&view) && xr_xir_value_valid(&child));
     CHECK(!xr_xir_view_scope_active(&pin) && !xr_xir_view_scope_active(&child_pin));
     CHECK(xr_xir_view_origin_info(&observer,&admission,&info)==XR_XIR_VALUE_OK && !info.logical_active && !info.root);
@@ -163,7 +167,7 @@ int main(void) {
     xr_xir_view_scope_close(&pin);xr_xir_value_drop(&view);
     /* A real exclusive Buffer range writes its original payload. The scope
      * ends before physical pins and escaped tombstone handles are dropped. */
-    CHECK(xr_xir_buffer_storage_new(domain,4,0,true,&storage)==XR_XIR_VALUE_OK);
+    CHECK(xr_xir_buffer_storage_new(domain,4,0,&storage)==XR_XIR_VALUE_OK);
     CHECK(xr_xir_buffer_storage_pointer(&storage,arena,(XrXirType)260,&pointer)==XR_XIR_VALUE_OK);
     XrXirValue buffer={0},owner={0},owner_read={0};XrXirCellLoan native_loan={0};
     XrXirCellAuthority native_authority={domain,&native_loan,10};

@@ -1,5 +1,5 @@
 import mem
 
-var b = mem.alloc(8)
+var b = mem.Buffer(8)
 var view: Slice<u8> = b.asSlice()
 print(len(view))

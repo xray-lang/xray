@@ -350,31 +350,31 @@ deletion_trigger = "When a general source operation can construct the same scope
 module = "mem"
 symbol = "__alloc"
 class = "alloc_leaf"
-abi = "malloc(3)"
+abi = "none; the runtime allocator behind the billing owner of the current execution"
 ownership = "fresh"
 effect = "nothrow"
-provider = "the system heap -- plain libc malloc, or mimalloc where the build selects it. The byte block always comes from the system heap; only the handle holding it is managed. VM stdlib/mem/mem.c enters runtime/object/xbuffer.c, whose native body destructor frees the block when the coroutine heap's refcount reaches zero; AOT src/aot/xrt_mem.h allocates an ARC cell marked XRT_ARC_KIND_BUFFER whose builtin destructor does the same"
+provider = "src/runtime/native/xnative_buffer_storage.c xrt_buffer_storage_allocate, which both backends call. The byte block is charged to the billing owner, cleared, and released with the handle that holds it"
 deletion_trigger = "when the provider ABI can bind this allocation to a verified Xray drop target; the public Buffer type already remains source-owned and needs no user destructor syntax"
 
 [[leaf]]
 module = "mem"
 symbol = "__allocAligned"
 class = "alloc_leaf"
-abi = "posix_memalign(3); Win32 _aligned_malloc, or mi_malloc_aligned under mimalloc"
+abi = "none; the runtime allocator behind the billing owner of the current execution, over-allocated by the requested alignment"
 ownership = "fresh"
 effect = "nothrow"
-provider = "the system heap through runtime/object/xbuffer.c xr_malloc_aligned on the VM and XRT_MALLOC's aligned form on AOT, with the same managed-handle arrangement as mem.__alloc"
+provider = "the same entry as mem.__alloc, with the first byte moved forward to the requested alignment inside one block"
 deletion_trigger = "same as mem.__alloc: when provider drop can target verified Xray code. The alignment argument is one parameter of the same allocation and does not need a separate step"
 
 [[leaf]]
 module = "mem"
 symbol = "__allocZeroed"
 class = "alloc_leaf"
-abi = "calloc(3)"
+abi = "none; the runtime allocator behind the billing owner of the current execution"
 ownership = "fresh"
 effect = "nothrow"
-provider = "the system heap, with the same managed-handle arrangement as mem.__alloc. The zeroing is calloc's, which lets the allocator hand back pages the kernel already zeroed instead of writing them again"
-deletion_trigger = "when provider drop can target verified Xray code and the allocator provider exposes zeroed allocation; writing zeroes in source would lose calloc's ability to skip that write"
+provider = "the same entry as mem.__alloc; every byte of every allocation is cleared before the handle is published"
+deletion_trigger = "same as mem.__alloc: when provider drop can target verified Xray code"
 
 [[leaf]]
 module = "mem"
@@ -420,10 +420,10 @@ deletion_trigger = "when Xray can project a raw pointer borrow from an opaque ow
 module = "mem"
 symbol = "__bufferResize"
 class = "alloc_leaf"
-abi = "realloc(3), or allocate-copy-free for explicitly aligned storage"
+abi = "none; allocate, copy and release through the runtime allocator"
 ownership = "none"
 effect = "nothrow"
-provider = "runtime/object/xbuffer.c on the VM and xrt_buffer_resize on AOT; mem.Buffer.resize in source owns size normalization and the public result"
+provider = "src/runtime/native/xnative_buffer_storage.c xrt_buffer_storage_resize, which both backends call. It copies the bytes both lengths cover and clears the rest. mem.Buffer.resize in source rejects a negative size"
 deletion_trigger = "when the provider ABI exposes fallible realloc and a verified Xray structural drop target"
 
 [[leaf]]
@@ -433,8 +433,8 @@ class = "machine_intrinsic_leaf"
 abi = "x86 clflush through inline assembly, once per 64-byte line, followed by a C11 atomic_thread_fence(seq_cst). On every other architecture only the fence remains"
 ownership = "none"
 effect = "nothrow"
-provider = "the compiler and the hardware on AOT (src/aot/xrt_mem.h xrt_mem_cache_maintain_range); nothing at all on the VM, where stdlib/mem/mem.c discards both arguments and returns. On arm64 the AOT path emits no cache maintenance either -- there is no dc civac in the tree -- so the leaf is a fence there"
-deletion_trigger = "when Xray can express a cache-maintenance instruction with its own ordering guarantee. Before that the VM's no-op and the AOT fence have to be reconciled, because a program that depends on this leaf is already relying on a behaviour only one backend provides"
+provider = "nothing yet: LIR lowering refuses the call, so neither backend can run it. The abi field states the instruction sequence a backend has to emit"
+deletion_trigger = "when Xray can express a cache-maintenance instruction with its own ordering guarantee"
 
 [[leaf]]
 module = "mem"
@@ -463,7 +463,7 @@ class = "host_abi_leaf"
 abi = "memmove(3)"
 ownership = "none"
 effect = "nothrow"
-provider = "libc. VM stdlib/mem/mem.c mem_move; AOT src/aot/xrt_mem.h xrt_mem_move. Two call sites, one entry point"
+provider = "libc, through the one pointer copy in src/runtime/native/xnative_buffer_storage.c that both backends call"
 deletion_trigger = "when Xray can express an overlap-tolerant byte-range copy the compiler lowers to memmove; an Xray loop would have to choose its direction from the pointer comparison, which is exactly what memmove already does"
 
 [[leaf]]
@@ -473,8 +473,8 @@ class = "machine_intrinsic_leaf"
 abi = "x86 movnti through inline assembly followed by sfence, taken only when the size is 4 or 8 and the address is naturally aligned; otherwise a volatile store plus a seq_cst fence"
 ownership = "none"
 effect = "nothrow"
-provider = "the compiler and the hardware on AOT (src/aot/xrt_mem.h). The VM does not implement it: stdlib/mem/mem.c forwards to mem_volatile_store, an ordinary memcpy with no fence at all. The missing fence is an ordering difference a concurrent program can observe, not only a performance one"
-deletion_trigger = "when Xray can express a store that bypasses the cache together with its release ordering. Ahead of that the VM has to at least emit the fence, or the same program has two memory-ordering behaviours"
+provider = "nothing yet: LIR lowering refuses the call, so neither backend can run it. The abi field states the instruction sequence a backend has to emit"
+deletion_trigger = "when Xray can express a store that bypasses the cache together with its release ordering"
 
 [[leaf]]
 module = "mem"
@@ -483,7 +483,7 @@ class = "host_abi_leaf"
 abi = "mmap(2); Win32 VirtualAlloc with MEM_RESERVE | MEM_COMMIT"
 ownership = "fresh"
 effect = "nothrow"
-provider = "the kernel. VM stdlib/mem/mem.c -> src/os/unix/mem_unix.c xr_mem_map; AOT src/aot/xrt_mem.h calls mmap directly. Protection uses Xray's stable bits and one exact two-argument entry. Under the freestanding profile it reaches xr_hook_page_alloc"
+provider = "nothing yet: LIR lowering refuses the call, so neither backend can run it. src/os/unix/mem_unix.c xr_mem_map is the host mapping entry it names"
 deletion_trigger = "when Xray source can issue the host page-mapping call itself; allocation is the smallest host boundary, while the protection default and lifetime policy already live in mem.xr"
 
 [[leaf]]
@@ -493,7 +493,7 @@ class = "host_abi_leaf"
 abi = "munmap(2); Win32 VirtualFree with MEM_RELEASE"
 ownership = "none"
 effect = "nothrow"
-provider = "the kernel. VM stdlib/mem/mem.c -> src/os/unix/mem_unix.c xr_mem_unmap; AOT src/aot/xrt_mem.h calls munmap directly, bypassing src/os. Under the freestanding profile neither is reached: src/aot/xrt_core_freestanding.h calls xr_hook_page_free, which the embedder must supply"
+provider = "nothing yet: LIR lowering refuses the call, so neither backend can run it. src/os/unix/mem_unix.c xr_mem_unmap is the host mapping entry it names"
 deletion_trigger = "when Xray source can issue the munmap(2) call itself; releasing a mapping is the boundary and has no smaller form"
 
 [[leaf]]
@@ -503,7 +503,7 @@ class = "host_abi_leaf"
 abi = "mprotect(2); Win32 VirtualProtect"
 ownership = "none"
 effect = "nothrow"
-provider = "the kernel. VM stdlib/mem/mem.c -> src/os/unix/mem_unix.c xr_mem_protect; AOT src/aot/xrt_mem.h calls mprotect directly. The protection bits are Xray's own abstraction (0 none, 1 read, 2 write, 4 exec) translated by two independent but equivalent tables. Under the freestanding profile it reaches xr_hook_page_protect instead"
+provider = "nothing yet: LIR lowering refuses the call, so neither backend can run it. src/os/unix/mem_unix.c xr_mem_protect is the host mapping entry it names. The protection bits are Xray's own abstraction (0 none, 1 read, 2 write, 4 exec)"
 deletion_trigger = "when Xray source can issue the mprotect(2) call itself; changing host page-table permissions is the smallest host boundary"
 
 [[leaf]]
@@ -513,7 +513,7 @@ class = "machine_intrinsic_leaf"
 abi = "__builtin_prefetch(ptr, rw, 3)"
 ownership = "none"
 effect = "nothrow"
-provider = "the compiler on AOT (src/aot/xrt_mem.h), and nothing on the VM, where stdlib/mem/mem.c discards both arguments. Outside GCC and Clang the AOT path is also a no-op"
+provider = "nothing yet: LIR lowering refuses the call, so neither backend can run it. A prefetch has no semantics beyond timing"
 deletion_trigger = "when Xray can express a prefetch hint. This is the one leaf here whose VM/AOT difference is genuinely unobservable -- a prefetch has no semantics beyond timing -- so it needs no reconciliation first"
 
 [[leaf]]
