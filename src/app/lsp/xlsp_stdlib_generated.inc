@@ -431,9 +431,6 @@ static const XlspSymbolInfo g_xlsp_stdlib_mem_symbols[] = {
     {"cacheInvalidate", XLSP_SYM_FUNCTION, "fn(ptr: Ptr<u8>, n: i64): ()", "", NULL, 0},
     {"nontemporalStore", XLSP_SYM_FUNCTION, "fn(ptr: MutPtr<u8>, v: i64, size: i64): ()", "", NULL, 0},
     {"cacheLineSize", XLSP_SYM_FUNCTION, "fn(): i64", "", NULL, 0},
-    {"alloc", XLSP_SYM_FUNCTION, "fn(n: i64): Buffer", "", NULL, 0},
-    {"allocZeroed", XLSP_SYM_FUNCTION, "fn(n: i64): Buffer", "", NULL, 0},
-    {"allocAligned", XLSP_SYM_FUNCTION, "fn(n: i64, align: i64): Buffer", "", NULL, 0},
     {"pageAlloc", XLSP_SYM_FUNCTION, "fn(bytes: i64, prot?: i64): MutPtr<u8>", "", NULL, 0},
     {"pageProtect", XLSP_SYM_FUNCTION, "fn(ptr: MutPtr<u8>, bytes: i64, prot: i64): bool", "", NULL, 0},
     {"pageFree", XLSP_SYM_FUNCTION, "fn(ptr: MutPtr<u8>, bytes: i64): bool", "", NULL, 0},
@@ -449,7 +446,7 @@ static const XlspSymbolInfo g_xlsp_stdlib_mem_symbols[] = {
     {"PROT_EXEC", XLSP_SYM_CONSTANT, "i64", "", NULL, 0},
     {"Buffer", XLSP_SYM_CLASS, "type Buffer", "Class type", NULL, 0},
 };
-#define GEN_XLSP_STDLIB_MEM_SYMBOL_COUNT 23
+#define GEN_XLSP_STDLIB_MEM_SYMBOL_COUNT 20
 
 // net module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_net_symbols[] = {

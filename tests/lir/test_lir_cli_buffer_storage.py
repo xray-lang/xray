@@ -22,19 +22,18 @@ def main():
         source = work / "buffer.xr"
         source.write_text(
             "import mem\n"
-            "fn sizeOfZeroed(size: i64) -> i64 {\n"
-            "    const buffer = mem.allocZeroed(size)\n"
+            "fn sizeOf(size: i64) -> i64 {\n"
+            "    const buffer = mem.Buffer(size)\n"
             "    return len(buffer)\n"
             "}\n"
-            "print(sizeOfZeroed(0))\n"
-            "print(sizeOfZeroed(-1))\n"
-            "print(sizeOfZeroed(4096))\n"
-            "print(len(mem.alloc(17)))\n"
-            "const aligned = mem.allocAligned(33, 4096)\n"
+            "print(sizeOf(0))\n"
+            "print(sizeOf(4096))\n"
+            "print(len(mem.Buffer(17)))\n"
+            "const aligned = mem.Buffer(33, 4096)\n"
             "const alias = aligned\n"
             "print(len(alias))\n"
             "fn borrowBytes() {\n"
-            "    var buffer = mem.allocZeroed(33)\n"
+            "    var buffer = mem.Buffer(33)\n"
             "    unsafe {\n"
             "        const pointer = buffer.borrowPtr()\n"
             "        print(len(buffer))\n"
@@ -72,13 +71,19 @@ def main():
                 assert not register.ok and not native.ok, name
                 assert register.stderr == native.stderr and panic in native.stderr, (register.stderr, native.stderr)
 
-        pair(source, "allocate", b"0\n0\n4096\n17\n33\n33\n")
+        pair(source, "allocate", b"0\n4096\n17\n33\n33\n")
         pair(demo, "original", frozen)
         pair(scopes / "readback.xr", "readback", b"after scope: 7, 9, 0, 0, 4\n")
         pair(scopes / "readonly-resize.xr", "readonly-resize",
-             b"4\n42\n18\n0\ntrue\n12\n42\n18\n0\ntrue\n4\n42\n18\n0\ntrue\n4\n42\n18\n0\ntrue\n0\n")
+             b"4\n42\n18\n0\n12\n42\n18\n0\n4\n42\n18\n0\n4\n42\n18\n0\n0\n")
+        pair(scopes / "zeroed.xr", "zeroed", b"fresh 0 0\ngrown 0 0\nregrown 0\n")
+        for name, stdout, reason in (
+                ("negative-size", b"0\n", b"Buffer size must not be negative"),
+                ("negative-resize", b"0\n", b"Buffer size must not be negative"),
+                ("invalid-alignment", b"16\n", b"Buffer alignment must be a power of two >= 8")):
+            pair(scopes / (name + ".xr"), name, stdout, reason)
         pair(scopes / "pointer-operations.xr", "pointer-operations",
-             b"42\n78\n89\n17\n78\ntrue\n42\n78\n17\n99\n89\n90\n18\n28\n", workers=2)
+             b"42\n78\n89\n17\n78\n42\n78\n17\n99\n89\n90\n18\n28\n", workers=2)
         pair(scopes / "copy-move.xr", "copy-move", b"17\n1,1,2,3,4\n1,2,3,4,4\n", workers=2)
         pair(repo / "tests/diff/cases/semantics/stdlib/mem_fence_shared_core.xr",
              "mem-fence", b"7\n42\n41\nfenced\n")

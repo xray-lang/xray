@@ -18,6 +18,7 @@ intentional_semantic_changes = [
   "mem publishes Buffer and its capability surface from stdlib/mem/mem.xr; only the private provider storage, raw host operations, and compiler-owned layout/borrow intrinsics remain native",
   "writable Buffer views use the existing scoped mem.withSliceMut(pointer, count, ref owner, callback) composition instead of a mutable Slice-returning method; no compatibility alias is retained",
   "what stays native is decided by expressibility, not by layer: the layout and pointer intrinsics (sizeOf, alignOf, offsetOf, ptr, mutPtr, load, store, slice, withSliceMut, assumeInitialized) take their result type from an explicit type argument that Xray cannot restate, and provider-owned storage carries structural reclamation without a user destructor hook",
+  "Buffer(size, align) is the only constructor: alloc, allocZeroed and allocAligned are gone, every byte starts at zero including bytes added by resize, a negative size is a contract panic, and resize returns nothing",
   "this contract remains a behaviour baseline lock: it pins results, not the language the results are computed in",
 ]
 known_legacy_bugs = [
@@ -30,7 +31,7 @@ benchmark_suite = "stdlib/mem"
 [[legacy_behavior]]
 id = "alloc-bulk-semantics"
 classification = "required"
-new_behavior = "alloc/copy/move/set/compare produce identical byte effects on VM and AOT"
+new_behavior = "construction, copy, move, set and compare produce identical byte effects on VM and AOT"
 
 [[legacy_behavior]]
 id = "buffer-raii"

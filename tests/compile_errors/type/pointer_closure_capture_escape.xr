@@ -1,7 +1,7 @@
 import mem
 
 fn run() {
-    var buffer = mem.alloc(8)
+    var buffer = mem.Buffer(8)
     var ptr = unsafe { buffer.borrowPtr() }
     var read = fn() -> u8 {
         return unsafe { ptr.deref() }

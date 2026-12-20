@@ -1,0 +1,67 @@
+// Every byte a Buffer exposes is defined. Each round first leaves freed blocks
+// of the same sizes full of 0xAA, so an allocation that skipped clearing would
+// read them back.
+import { Buffer } from mem
+
+const ROUNDS: i64 = 64
+const SIZE: i64 = 4096
+
+fn dirty(size: i64, align: i64) {
+    var buffer = Buffer(size, align)
+    unsafe {
+        const bytes = buffer.borrowPtr()
+        for (var i = 0; i < size; i++) { bytes[i] = 170 }
+    }
+}
+
+fn nonzero(buffer: Buffer, from: i64) -> i64 {
+    const bytes = buffer.asBytes()
+    var count = 0
+    for (var i = from; i < len(bytes); i++) {
+        if (bytes[i] != 0) { count += 1 }
+    }
+    return count
+}
+
+fn fresh(align: i64) -> i64 {
+    var count = 0
+    for (var round = 0; round < ROUNDS; round++) {
+        dirty(SIZE, align)
+        var buffer = Buffer(SIZE, align)
+        count += nonzero(buffer, 0)
+    }
+    return count
+}
+
+fn grown(align: i64) -> i64 {
+    var count = 0
+    for (var round = 0; round < ROUNDS; round++) {
+        var buffer = Buffer(16, align)
+        unsafe {
+            const bytes = buffer.borrowPtr()
+            for (var i = 0; i < 16; i++) { bytes[i] = 85 }
+        }
+        dirty(SIZE, align)
+        buffer.resize(SIZE)
+        const bytes = buffer.asBytes()
+        if (bytes[0] != 85 || bytes[15] != 85) { return -1 }
+        count += nonzero(buffer, 16)
+    }
+    return count
+}
+
+// Shrinking drops bytes for good: growing again does not bring them back.
+fn regrown() -> i64 {
+    var buffer = Buffer(32)
+    unsafe {
+        const bytes = buffer.borrowPtr()
+        for (var i = 0; i < 32; i++) { bytes[i] = 85 }
+    }
+    buffer.resize(4)
+    buffer.resize(32)
+    return nonzero(buffer, 4)
+}
+
+print("fresh ${fresh(0)} ${fresh(64)}")
+print("grown ${grown(0)} ${grown(64)}")
+print("regrown ${regrown()}")

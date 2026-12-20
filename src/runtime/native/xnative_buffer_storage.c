@@ -146,8 +146,10 @@ static const XrtBufferStorage *buffer_storage(const XrtManagedHeader *owner, Xrt
         (const XrtBufferStorage *)owner : NULL;
 }
 
-static XrtManagedStatus buffer_bytes(XrtBillingOwner *billing, size_t length, size_t alignment, bool zeroed,
-    XrtManagedHeader **allocation, size_t *displacement) {
+/* Every byte a Buffer exposes has a defined value: the first copied bytes come
+ * from source and the rest are zero. */
+static XrtManagedStatus buffer_bytes(XrtBillingOwner *billing, size_t length, size_t alignment,
+    const unsigned char *source, size_t copied, XrtManagedHeader **allocation, size_t *displacement) {
     if (!length) return XRT_MANAGED_OK;
     /* The raw block has fundamental alignment. Charge actual padding only
      * for stronger requests. The displacement stays relative to its owner. */
@@ -157,11 +159,12 @@ static XrtManagedStatus buffer_bytes(XrtBillingOwner *billing, size_t length, si
     XrtManagedOps *ops = xrt_billing_kind_ops(billing, XRT_OWNER_KIND_BUFFER_BYTES, &buffer_bytes_spec);
     XrtManagedPending pending = {0};
     size_t extent = sizeof(XrtBufferBytes) + length + padding;
-    XrtManagedStatus status = zeroed ? xrt_managed_prepare(ops, extent, &pending) :
-        xrt_managed_prepare_scalar_tail(ops, extent, &pending);
+    XrtManagedStatus status = xrt_managed_prepare_scalar_tail(ops, extent, &pending);
     if (status == XRT_MANAGED_OK) {
-        uintptr_t tail = (uintptr_t)((unsigned char *)pending.value + sizeof(XrtBufferBytes));
-        size_t adjustment = alignment ? (size_t)(((uintptr_t)0 - tail) & (alignment - 1)) : 0;
+        unsigned char *tail = (unsigned char *)pending.value + sizeof(XrtBufferBytes);
+        size_t adjustment = alignment ? (size_t)(((uintptr_t)0 - (uintptr_t)tail) & (alignment - 1)) : 0;
+        if (copied) memcpy(tail + adjustment, source, copied);
+        memset(tail + adjustment + copied, 0, length - copied);
         status = xrt_managed_commit(&pending, allocation);
         if (status == XRT_MANAGED_OK) *displacement = sizeof(XrtBufferBytes) + adjustment;
     }
@@ -173,15 +176,15 @@ XR_FUNC XrtManagedStatus xrt_buffer_storage_allocate(XrtBoundClass binding, uint
     int64_t alignment, XrtManagedHeader **empty) {
     XRT_PROVEN(empty && !*empty, "a Storage allocation has an empty output");
     bool aligned = callable == XR_NATIVE_CALLABLE_BUFFER_ALLOCATE_ALIGNED;
-    bool zeroed = callable == XR_NATIVE_CALLABLE_BUFFER_ALLOCATE_ZEROED;
-    /* Only the mem module reaches these callables, and it clamps the length
-     * and validates the alignment before allocating. */
-    XRT_PROVEN((aligned || zeroed || callable == XR_NATIVE_CALLABLE_BUFFER_ALLOCATE) &&
+    /* Only the mem module reaches these callables, and it rejects a negative
+     * length and an invalid alignment before allocating. */
+    XRT_PROVEN((aligned || callable == XR_NATIVE_CALLABLE_BUFFER_ALLOCATE ||
+            callable == XR_NATIVE_CALLABLE_BUFFER_ALLOCATE_ZEROED) &&
         length >= 0 && (uint64_t)length <= SIZE_MAX && (aligned ?
             (alignment >= (int64_t)sizeof(void *) && (uint64_t)alignment <= SIZE_MAX &&
                 !(alignment & (alignment - 1))) : alignment == 0) &&
         buffer_binding(binding, XR_NATIVE_DECLARATION_BUFFER_STORAGE),
-        "a Storage allocation names its callable, a clamped length, a valid alignment and its class");
+        "a Storage allocation names its callable, a checked length, a valid alignment and its class");
     XrtManagedPending pending = {0};
     XrtManagedStatus status = xrt_managed_prepare(binding.ops, sizeof(XrtBufferStorage), &pending);
     if (status == XRT_MANAGED_OK) {
@@ -191,7 +194,7 @@ XR_FUNC XrtManagedStatus xrt_buffer_storage_allocate(XrtBoundClass binding, uint
         storage->generation = 1;
         storage->length = (size_t)length;
         storage->alignment = (size_t)alignment;
-        status = buffer_bytes(binding.ops->billing, storage->length, storage->alignment, zeroed,
+        status = buffer_bytes(binding.ops->billing, storage->length, storage->alignment, NULL, 0,
             &storage->allocation, &storage->displacement);
     }
     if (status == XRT_MANAGED_OK) status = xrt_managed_commit(&pending, empty);
@@ -228,18 +231,17 @@ XR_FUNC XrtManagedStatus xrt_buffer_storage_resize(const XrtManagedHeader *owner
     int64_t length, bool *changed) {
     XrtBufferStorage *storage = (XrtBufferStorage *)buffer_storage(owner, binding);
     XRT_PROVEN(storage && changed && length >= 0 && (uint64_t)length <= SIZE_MAX,
-        "a resize names a Storage of its class and a clamped length");
+        "a resize names a Storage of its class and a checked length");
     if (!buffer_access_begin(storage, true)) return XRT_MANAGED_ARGUMENT;
     XrtManagedStatus status = XRT_MANAGED_OK;
     if (storage->generation == UINT64_MAX) status = XRT_MANAGED_OVERFLOW;
     else if ((size_t)length != storage->length) {
         XrtManagedHeader *replacement = NULL;
         size_t displacement = 0;
-        status = buffer_bytes(owner->ops->billing, (size_t)length, storage->alignment, false,
-            &replacement, &displacement);
+        size_t copied = (size_t)length < storage->length ? (size_t)length : storage->length;
+        status = buffer_bytes(owner->ops->billing, (size_t)length, storage->alignment,
+            buffer_storage_data(storage), copied, &replacement, &displacement);
         if (status == XRT_MANAGED_OK) {
-            size_t copied = (size_t)length < storage->length ? (size_t)length : storage->length;
-            if (copied) memcpy((unsigned char *)replacement + displacement, buffer_storage_data(storage), copied);
             XrtManagedHeader *previous = storage->allocation;
             buffer_origin_invalidate(storage);
             storage->allocation = replacement;

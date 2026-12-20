@@ -38,10 +38,10 @@ static void buffer_domain_cases(XrXirCompileContext *compile) {
         CHECK(xr_xir_array_with_capacity((XrXirType)256,4,&owner,&array)==XR_XIR_VALUE_OK);
         XrXirValuePlace root={(XrXirType)256,&array.payload, NULL};
         if(populated) {
-            CHECK(xr_xir_buffer_storage_new(home,21,0,true,&old)==XR_XIR_VALUE_OK);
+            CHECK(xr_xir_buffer_storage_new(home,21,0,&old)==XR_XIR_VALUE_OK);
             CHECK(xr_xir_array_push(&root,&old,&owner)==XR_XIR_VALUE_OK);
         }
-        CHECK(xr_xir_buffer_storage_new(caller.domain,13,0,true,&incoming)==XR_XIR_VALUE_OK);
+        CHECK(xr_xir_buffer_storage_new(caller.domain,13,0,&incoming)==XR_XIR_VALUE_OK);
         int64_t old_root=array.payload;const XirObject *original=buffer_domain_object(&array);
         CHECK(original->domain==home && atomic_load(&original->references)==1);
         uint64_t held_home=xr_xir_domain_stats(home).live_bytes,held_other=xr_xir_domain_stats(other).live_bytes;

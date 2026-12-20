@@ -1,14 +1,14 @@
 import mem
 
 fn main() {
-    var writable = mem.allocZeroed(1)
+    var writable = mem.Buffer(1)
     unsafe {
         mem.withSliceMut<u8>(writable.borrowPtr(), len(writable), ref writable,
             fn(bytes: ref Slice<u8>) {
                 bytes[0] = 7
             })
     }
-    var readonlyBuffer = mem.allocZeroed(1)
+    var readonlyBuffer = mem.Buffer(1)
     var readonly: Slice<u8> = readonlyBuffer.asBytes()
     readonly[0] = 9
     print("unreachable")

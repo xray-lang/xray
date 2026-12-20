@@ -1,0 +1,6 @@
+import { Buffer } from mem
+
+fn aligned(align: i64) -> i64 { return len(Buffer(16, align)) }
+
+print(aligned(8))
+print(aligned(24))

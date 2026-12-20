@@ -12,23 +12,22 @@
  *   happens only after both allocations and initialization have completed.
  */
 static XrXirValueStatus buffer_storage_new(XrXirDomain *domain,int64_t bytes,
-    int64_t alignment,bool zeroed,XrXirValue *output) {
+    int64_t alignment,XrXirValue *output) {
     if (!xr_xir_domain_current(domain) || xr_xir_domain_is_compile(domain) || !unit_value(output) ||
         bytes<0 || (uint64_t)bytes>SIZE_MAX || alignment<0 || (uint64_t)alignment>SIZE_MAX ||
         (alignment && (alignment<(int64_t)sizeof(void *) || (alignment&(alignment-1)))))
         return XR_XIR_VALUE_BAD_ARGUMENT;
-    if (!xr_xir_domain_work(domain,zeroed ? (uint64_t)bytes+1u : 1u)) return XR_XIR_VALUE_LIMIT;
+    if (!xr_xir_domain_work(domain,(uint64_t)bytes+1u)) return XR_XIR_VALUE_LIMIT;
     if (!xr_xir_domain_retain(domain)) return XR_XIR_VALUE_REFCOUNT_LIMIT;
     XrXirValueStatus status=XR_XIR_VALUE_OK;
     XirBufferStorage *storage=xr_xir_domain_allocate(domain,sizeof(*storage),&status);
     if (!storage) {xr_xir_domain_drop(domain);return status;}
     memset(storage,0,sizeof(*storage));
     if (bytes) {
-        storage->data=domain_payload_allocate(domain,(size_t)bytes,(size_t)alignment,zeroed,&status);
+        storage->data=domain_payload_allocate(domain,(size_t)bytes,(size_t)alignment,true,&status);
         if (!storage->data) {
             xr_xir_domain_deallocate(domain,storage,sizeof(*storage));xr_xir_domain_drop(domain);return status;
         }
-        if (zeroed && alignment) memset(storage->data,0,(size_t)bytes);
     }
     storage->length=(size_t)bytes;storage->alignment=(size_t)alignment;
     xir_object_initialize(&storage->object);
@@ -39,9 +38,9 @@ static XrXirValueStatus buffer_storage_new(XrXirDomain *domain,int64_t bytes,
     *output=result;return XR_XIR_VALUE_OK;
 }
 XR_FUNC XrXirValueStatus xr_xir_buffer_storage_new(XrXirDomain *domain,int64_t bytes,
-    int64_t alignment,bool zeroed,XrXirValue *output) {
+    int64_t alignment,XrXirValue *output) {
     xr_xir_value_graph_begin();
-    XrXirValueStatus status=buffer_storage_new(domain,bytes,alignment,zeroed,output);
+    XrXirValueStatus status=buffer_storage_new(domain,bytes,alignment,output);
     xr_xir_value_graph_end();return status;
 }
 XR_FUNC XrXirValueStatus xr_xir_buffer_storage_length(const XrXirValue *storage,int64_t *output) {
@@ -67,6 +66,7 @@ XR_FUNC XrXirValueStatus xr_xir_buffer_storage_resize(const XrXirValue *value,in
         if (status==XR_XIR_VALUE_OK) {
             size_t copied=(size_t)bytes<storage->length?(size_t)bytes:storage->length;
             if (copied) memcpy(replacement,storage->data,copied);
+            if ((size_t)bytes>copied) memset((unsigned char *)replacement+copied,0,(size_t)bytes-copied);
             pointer_origin_close(&storage->origin);
             if (storage->data) domain_payload_deallocate(storage->object.domain,storage->data,storage->length,storage->alignment);
             storage->data=replacement;storage->length=(size_t)bytes;

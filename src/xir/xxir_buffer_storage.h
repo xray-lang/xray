@@ -16,7 +16,7 @@
 #include "xxir_value.h"
 typedef struct XrXirCellAuthority XrXirCellAuthority;
 XR_FUNC XrXirValueStatus xr_xir_buffer_storage_new(XrXirDomain *domain,
-    int64_t bytes,int64_t alignment,bool zeroed,XrXirValue *output);
+    int64_t bytes,int64_t alignment,XrXirValue *output);
 XR_FUNC XrXirValueStatus xr_xir_buffer_storage_length(const XrXirValue *storage,int64_t *output);
 XR_FUNC XrXirValueStatus xr_xir_buffer_storage_resize(const XrXirValue *storage,int64_t bytes,bool *output);
 XR_FUNC XrXirValueStatus xr_xir_buffer_storage_pointer(const XrXirValue *storage,

@@ -10,7 +10,7 @@ fn erase_delivery(value: ClusterDelivery) -> DeliveryBoundary {
 }
 
 fn envelope(seed: u8) -> Buffer {
-    var out = mem.allocZeroed(64)
+    var out = mem.Buffer(64)
     unsafe {
         mem.withSliceMut<u8>(out.borrowPtr(), len(out), ref out,
             fn(bytes: ref Slice<u8>) {
@@ -47,7 +47,7 @@ fn test_cluster_transports_only_opaque_envelopes() {
     expectEqual(restored_delivery.name, "InvalidTopic")
     expectEqual(restored_delivery.ordinal, 1)
 
-    var invalid_envelope = mem.allocZeroed(63)
+    var invalid_envelope = mem.Buffer(63)
     expect(cluster.send("service.echo", move invalid_envelope) == ClusterDelivery.InvalidEnvelope)
 
     var disconnected = envelope(2)

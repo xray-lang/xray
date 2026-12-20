@@ -1,7 +1,7 @@
 import mem
 
 fn xray_alloc_hook_score(n: i64) -> i64 {
-    var a = mem.alloc(16)
+    var a = mem.Buffer(16)
     var written = unsafe {
         mem.withSliceMut<u8>(a.borrowPtr(), len(a), ref a,
             fn(s: ref Slice<u8>) -> i64 {
@@ -10,13 +10,11 @@ fn xray_alloc_hook_score(n: i64) -> i64 {
             })
     }
 
-    var z = mem.allocZeroed(8)
+    var z = mem.Buffer(8)
     var zs: Slice<u8> = z.asBytes()
 
-    var aligned = mem.allocAligned(32, 16)
-    if (!aligned.resize(64)) {
-        return -1
-    }
+    var aligned = mem.Buffer(32, 16)
+    aligned.resize(64)
     var p = unsafe { aligned.borrowPtr() }
     mem.set(p, 3, 64)
 

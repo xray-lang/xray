@@ -1,0 +1,10 @@
+import { Buffer } from mem
+
+fn run(size: i64) {
+    var buffer = Buffer(4)
+    buffer.resize(0)
+    print(len(buffer))
+    buffer.resize(size)
+    print(len(buffer))
+}
+run(-1)
