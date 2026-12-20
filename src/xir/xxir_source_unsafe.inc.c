@@ -10,7 +10,26 @@
  * KEY CONCEPT:
  *   Unsafe permits explicit raw access inside the current function only.
  *   Ordinary types, readonly access, cleanup and origin checks remain active.
+ *   An unsafe function is called by name inside such a block and never becomes
+ *   a value, because an ordinary callable type cannot carry its condition.
  */
+static bool source_unsafe_fail(SourceContext *ctx,AstNode *node,uint32_t function,const char *format) {
+    const XrXirFunction *body=&ctx->functions[function];
+    const uint32_t shown=body->name_length<80?body->name_length:80;
+    char message[192];
+    if (source_format(ctx,message,sizeof(message),format,(int)shown,body->name)!=XR_DIAG_OK)
+        return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"unsafe function name exceeds its diagnostic");
+    return source_fail(ctx,node,XR_XIR_BAD_TYPE,message);
+}
+static bool source_unsafe_call(SourceContext *ctx,AstNode *node,uint32_t function) {
+    if (!(ctx->identities[function].promises&XR_XIR_FUNCTION_UNSAFE) ||
+        ctx->bodies[ctx->function].unsafe_depth) return true;
+    return source_unsafe_fail(ctx,node,function,"call to unsafe function '%.*s' requires an unsafe block");
+}
+static bool source_unsafe_value(SourceContext *ctx,AstNode *node,uint32_t function) {
+    if (!(ctx->identities[function].promises&XR_XIR_FUNCTION_UNSAFE)) return true;
+    return source_unsafe_fail(ctx,node,function,"unsafe function '%.*s' cannot be used as a value; call it directly");
+}
 static bool source_unsafe_expression(SourceContext *ctx,AstNode *node,
     SourceExpectedType expected,SourceValue *value) {
     AstNode *block=node->as.unsafe_expr.operand;

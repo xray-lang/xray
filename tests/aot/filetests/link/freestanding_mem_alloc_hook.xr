@@ -16,7 +16,7 @@ fn xray_alloc_hook_score(n: i64) -> i64 {
     var aligned = mem.Buffer(32, 16)
     aligned.resize(64)
     var p = unsafe { aligned.borrowPtr() }
-    mem.set(p, 3, 64)
+    unsafe { mem.set(p, 3, 64) }
 
     return n + len(a) + len(z) + len(aligned) + written + (zs[0] as i64)
 }

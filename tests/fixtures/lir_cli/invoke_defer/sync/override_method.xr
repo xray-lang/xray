@@ -1,0 +1,15 @@
+class Base {
+    name() -> i64 { return 1 }
+}
+
+class Derived extends Base {
+    override name() -> i64 {
+        defer { print("cleanup") }
+        print("body")
+        return 2
+    }
+}
+
+fn run(base: Base) { print(base.name()) }
+run(Derived())
+run(Base())

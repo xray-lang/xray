@@ -1463,6 +1463,8 @@ static bool source_json_encode_record(SourceContext *, AstNode *, SourceValue, u
 static bool source_json_carrier(SourceContext *, AstNode *, SourceValue *);
 #include "xxir_source_call_plan.inc.c"
 #include "xxir_source_rest_arguments.inc.c"
+static bool source_unsafe_call(SourceContext *,AstNode *,uint32_t);
+static bool source_unsafe_value(SourceContext *,AstNode *,uint32_t);
 #include "xxir_source_direct_arguments.inc.c"
 #include "xxir_source_indirect_call.inc.c"
 #include "xxir_source_native_read_arguments.inc.c"
@@ -1639,10 +1641,6 @@ static bool source_json_parse_closed_record(SourceContext *, AstNode *, const So
 static bool source_module_dependency(SourceContext *, uint32_t, uint32_t);
 static bool source_function_call(SourceContext *ctx,AstNode *node,SourceName *binding,
     SourceName *target,SourceExpectedType result_context,SourceValue *value) {
-    uint32_t promises = ctx->identities[target->index].promises;
-    if ((promises & XR_XIR_FUNCTION_PACKAGE_C) && !(promises & XR_XIR_FUNCTION_PACKAGE_C_SAFE) &&
-        !ctx->bodies[ctx->function].unsafe_depth)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "foreign call requires an unsafe block");
     /* A governed host fact answers its private callable from the declared
      * compilation target, so no body or runtime entry exists for the call. */
     const XrNativeTargetFact *fact = xr_native_target_fact(ctx->identities[target->index].native_callable);
@@ -2964,6 +2962,7 @@ static bool source_function_value(SourceContext *ctx, AstNode *node, SourceName 
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "function value requires a declared function");
     if (ctx->identities[symbol->index].promises & XR_XIR_FUNCTION_PACKAGE_C)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "foreign declaration requires a direct call");
+    if (!source_unsafe_value(ctx, node, symbol->index)) return false;
     if (ctx->identities[symbol->index].native_callable==XR_NATIVE_CALLABLE_SYS_ON_SIGNAL)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"signal registration requires a direct call");
     if(xir_sys_thread_token_id(ctx->identities[symbol->index].native_callable))
@@ -3712,12 +3711,12 @@ static bool source_package_c_declaration(SourceContext *ctx, AstNode *node, XrXi
     if (decl->extern_flags & XR_EXTERN_REENTERS)
         return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "foreign reentry requires a verified callback bridge");
     if (!source_text_same(ctx, node, decl->extern_abi, "C") || decl->body || decl->type_param_count ||
-        decl->nosuspend.span.line || decl->attr_count ||
+        xr_function_is_unsafe(decl->modifiers) || xr_function_is_nosuspend(decl->modifiers) || decl->attr_count ||
         decl->param_count != 1 || !decl->params || !decl->params[0] ||
         decl->params[0]->passing_mode != XR_PARAM_READ || decl->params[0]->is_rest || decl->params[0]->default_value)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "foreign declaration requires the C signature fn(value: i64) -> i64");
     identity->promises |= XR_XIR_FUNCTION_PACKAGE_C;
-    if (decl->extern_flags & XR_EXTERN_SAFE) identity->promises |= XR_XIR_FUNCTION_PACKAGE_C_SAFE;
+    if (!(decl->extern_flags & XR_EXTERN_SAFE)) identity->promises |= XR_XIR_FUNCTION_UNSAFE;
     if (decl->extern_flags & XR_EXTERN_MAIN) identity->promises |= XR_XIR_FUNCTION_PACKAGE_C_MAIN;
     if (decl->extern_flags & XR_EXTERN_PINNED) identity->promises |= XR_XIR_FUNCTION_PACKAGE_C_PINNED;
     if (decl->extern_flags & XR_EXTERN_BLOCKS) identity->promises |= XR_XIR_FUNCTION_PACKAGE_C_BLOCKS;
@@ -3730,10 +3729,13 @@ static bool declare_function(SourceContext *ctx, AstNode *node, uint32_t index) 
         (!decl->is_extern && !decl->body) || decl->param_count > 65536 || decl->param_count < 0)
         return source_fail_feature(ctx, node, XR_XIR_BAD_STRUCTURE, "this function declaration syntax");
     XrXirFunctionIdentity identity = {.module = ctx->module, .exported = node->is_exported};
-    if (decl->nosuspend.span.line)
+    if (xr_function_is_nosuspend(decl->modifiers))
         identity.promises |= XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_DECLARED_NO_SUSPEND;
+    if (xr_function_is_unsafe(decl->modifiers)) identity.promises |= XR_XIR_FUNCTION_UNSAFE;
     if (decl->is_extern && !source_package_c_declaration(ctx, node, &identity)) return false;
     if (!source_test_role(ctx, node, &identity)) return false;
+    if (identity.test_role && (identity.promises & XR_XIR_FUNCTION_UNSAFE))
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "test functions and hooks cannot be unsafe");
     SourceName *symbol = add_module_name(ctx, ctx->module, decl->name, node);
     if (!symbol) return false;
     symbol->kind = SOURCE_FUNCTION; symbol->index = index;
@@ -3743,6 +3745,9 @@ static bool declare_function(SourceContext *ctx, AstNode *node, uint32_t index) 
     ctx->identities[index] = identity;
     if (!source_query_declare(ctx, symbol, XR_XIR_SOURCE_FUNCTION, 0, source_query_range(ctx, node, decl->name))) return false;
     body->declaration = symbol->declaration;
+    if ((identity.promises & XR_XIR_FUNCTION_UNSAFE) &&
+        !source_query_syntax_role(ctx, symbol->declaration,
+            ctx->syntax.declarations[symbol->declaration - 1].role, XR_XIR_SOURCE_SYNTAX_UNSAFE)) return false;
     body->generic_owner = decl->type_param_count ? symbol->declaration : 0;
     body->type_parameters = decl->type_params; body->type_parameter_count = (uint32_t)decl->type_param_count;
     XrXirConstraint *constraints = decl->type_param_count ? source_alloc(ctx, (size_t) decl->type_param_count, sizeof(*constraints)) : NULL;

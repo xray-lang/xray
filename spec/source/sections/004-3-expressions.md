@@ -121,7 +121,7 @@ UnaryExpr ::= ('-' | '+' | '!' | '~') UnaryExpr
 
 #### `unsafe { }`
 
-`unsafe { ... }` 是显式 FFI/裸指针边界表达式。块内允许调用 `extern "C"` 函数、读取/写入 `Ptr<T>` / `MutPtr<T>` 指向的外部内存，以及调用需要裸指针解引用的 `deref()`。
+`unsafe { ... }` 是显式 FFI/裸指针边界表达式。块内允许调用 `extern "C"` 函数和 `unsafe fn`（§5.2）、读取/写入 `Ptr<T>` / `MutPtr<T>` 指向的外部内存，以及调用需要裸指针解引用的 `deref()`。
 
 <!-- xr-source:example 004-3-expressions-example-002 -->
 ```xray
@@ -140,6 +140,8 @@ unsafe {
 <!-- /xr-source -->
 
 `unsafe` 不改变表达式的结果类型；多语句块的最后一个表达式语句产生块值，否则结果为 `()`。`unsafe` 也不关闭普通类型检查：`Ptr<T>` 仍不可写，`MutPtr<T>` 才能写入；空指针、越界、生命周期和对齐由调用方负责。
+
+许可只覆盖直接写在块里的代码。块中的闭包和 `defer { }` 有自己的函数体，体内的上述操作要另写 `unsafe { }`；`unsafe fn` 的函数体同样如此。
 
 #### `comptime expr` / `comptime { ... }`
 
@@ -927,7 +929,7 @@ UnaryExpr ::= ('-' | '+' | '!' | '~') UnaryExpr
 
 #### `unsafe { }`
 
-`unsafe { ... }` is an explicit FFI/raw-pointer boundary expression. Inside the block, xray permits calls to `extern "C"` functions, reads/writes through `Ptr<T>` / `MutPtr<T>` foreign memory, and `deref()` calls that dereference raw pointers.
+`unsafe { ... }` is an explicit FFI/raw-pointer boundary expression. Inside the block, xray permits calls to `extern "C"` functions and to `unsafe fn` functions (§5.2), reads/writes through `Ptr<T>` / `MutPtr<T>` foreign memory, and `deref()` calls that dereference raw pointers.
 
 <!-- xr-source:example 004-3-expressions-example-002 -->
 ```xray
@@ -946,6 +948,8 @@ unsafe {
 <!-- /xr-source -->
 
 `unsafe` does not change the expression's result type; in a multi-statement block, the trailing expression statement yields the block value, otherwise the result is `()`. `unsafe` also does not disable ordinary type checking: `Ptr<T>` is still read-only, and writes require `MutPtr<T>`; null pointers, bounds, lifetimes, and alignment remain the caller's responsibility.
+
+The permission covers only code written directly in the block. A closure or a `defer { }` inside the block has a body of its own, which needs its own `unsafe { }` for these operations; so does the body of an `unsafe fn`.
 
 #### `comptime expr` / `comptime { ... }`
 

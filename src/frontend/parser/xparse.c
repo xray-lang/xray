@@ -349,32 +349,59 @@ void xr_parser_stream_restore(Parser *parser, const XrParserStreamState *saved) 
     parser->bracket_depth = saved->bracket_depth;
 }
 
-bool xr_parser_check_nosuspend_fn(Parser *parser) {
-    if (!xr_parser_check_name(parser, "nosuspend")) return false;
+static bool token_is_function_modifier(Parser *parser, const Token *token) {
+    return token->type == TK_UNSAFE ||
+           (token->type == TK_NAME && token->length == 9 &&
+            xr_parser_compare_bytes(parser, token->start, "nosuspend", 9) == 0);
+}
+
+/* Accepts the modifiers in any order so that taking them can name the mistake. */
+bool xr_parser_check_modified_fn(Parser *parser) {
+    if (!xr_parser_healthy(parser) || !token_is_function_modifier(parser, &parser->current)) return false;
     Scanner lookahead;
     if (xr_compile_state_copy(parser->state, &lookahead, &parser->scanner,
                               sizeof(lookahead)) != XR_COMPILE_RESOURCE_OK) return false;
     lookahead.collect_trivia = false;
-    Token next = xr_scanner_scan(&lookahead);
-    return next.type == TK_FN && next.line == parser->current.line;
+    Token next;
+    do {
+        next = xr_scanner_scan(&lookahead);
+        if (!xr_parser_healthy(parser) || next.line != parser->current.line) return false;
+    } while (token_is_function_modifier(parser, &next));
+    return next.type == TK_FN;
 }
 
-XrNosuspendDeclSyntax xr_parser_take_nosuspend_fn(Parser *parser) {
-    XrNosuspendDeclSyntax syntax = {
-        .span = {parser->current.line, parser->current.column},
-        .comments = parser->current.trailing_trivia,
-    };
-    parser->current.trailing_trivia = NULL;
+bool xr_parser_take_modified_fn(Parser *parser, XrFunctionModifiers *modifiers) {
+    while (!xr_parser_check(parser, TK_FN)) {
+        bool is_unsafe = xr_parser_check(parser, TK_UNSAFE);
+        XrFunctionModifierSyntax *syntax = is_unsafe ? &modifiers->unsafe : &modifiers->nosuspend;
+        if (syntax->span.line) {
+            xr_parser_error_at_current(parser, "a function modifier may be written only once");
+            return false;
+        }
+        if (is_unsafe && modifiers->nosuspend.span.line) {
+            xr_parser_error_at_current(parser, "write 'unsafe' before 'nosuspend'");
+            return false;
+        }
+        syntax->span = (XrNameSpan){parser->current.line, parser->current.column};
+        syntax->comments = parser->current.trailing_trivia;
+        parser->current.trailing_trivia = NULL;
+        xr_parser_advance(parser);
+        if (!xr_parser_healthy(parser)) return false;
+        if (syntax->comments)
+            syntax->comments->next = parser->current.leading_trivia;
+        else
+            syntax->comments = parser->current.leading_trivia;
+        parser->current.leading_trivia = NULL;
+    }
     xr_parser_advance(parser);
-    if (!xr_parser_healthy(parser)) return (XrNosuspendDeclSyntax){0};
-    XR_DCHECK(xr_parser_check(parser, TK_FN), "take nosuspend requires the confirmed fn token");
-    if (syntax.comments)
-        syntax.comments->next = parser->current.leading_trivia;
-    else
-        syntax.comments = parser->current.leading_trivia;
-    parser->current.leading_trivia = NULL;
-    xr_parser_advance(parser);
-    return syntax;
+    return xr_parser_healthy(parser);
+}
+
+const XrFunctionModifiers *xr_parser_keep_modifiers(Parser *parser, const XrFunctionModifiers *modifiers) {
+    if (!modifiers->unsafe.span.line && !modifiers->nosuspend.span.line) return NULL;
+    XrFunctionModifiers *kept = ast_alloc(parser->compiler_session, sizeof(*kept));
+    if (kept) *kept = *modifiers;
+    return kept;
 }
 
 // Advance to next token
@@ -771,7 +798,7 @@ void xr_parser_synchronize(Parser *parser) {
 
         // Only sync at statement-starting keywords if at top level (no nested brackets)
         if (brace_depth == 0 && paren_depth == 0 && bracket_depth == 0) {
-            if (!parser->scope_depth && xr_parser_check_nosuspend_fn(parser)) return;
+            if (!parser->scope_depth && xr_parser_check_modified_fn(parser)) return;
             switch (parser->current.type) {
                 // Declaration keywords
                 case TK_CLASS:

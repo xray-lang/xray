@@ -122,7 +122,7 @@ HANDLE_FIELD_PATTERN = re.compile(
 )
 
 PURE_EXPORT_PATTERN = re.compile(
-    r'^(?:export)\s+(?:(?:final|packed)\s+)?'
+    r'^(?:export)\s+(?:(?:final|packed|unsafe|nosuspend)\s+)*'
     r'(?:fn|class|struct|union|interface|enum|type|const|shared)\s+'
     r'(?P<name>[A-Za-z_][A-Za-z0-9_]*)',
     re.M,
@@ -132,11 +132,11 @@ PURE_DOC_PATTERN = re.compile(
     re.M,
 )
 PURE_FN_PATTERN = re.compile(
-    r'^(?:@[A-Za-z_][^\n]*\n)*(?:export\s+)?fn\s+'
-    r'([A-Za-z_][A-Za-z0-9_]*)(?:<[^>{]+>)?\s*'
-    r'(\((?:[^(){}]|\([^(){}]*\)|\{\s*\})*\))\s*'
-    r'(?:throws\s*\(([^(){}\n]+)\)\s*)?'
-    r'(?:->\s*([^{\n]+))?\s*\{',
+    r'^(?:@[A-Za-z_][^\n]*\n)*(?:export\s+)?(?P<unsafe>unsafe\s+)?(?:nosuspend\s+)?fn\s+'
+    r'(?P<name>[A-Za-z_][A-Za-z0-9_]*)(?:<[^>{]+>)?\s*'
+    r'(?P<params>\((?:[^(){}]|\([^(){}]*\)|\{\s*\})*\))\s*'
+    r'(?:throws\s*\((?P<error>[^(){}\n]+)\)\s*)?'
+    r'(?:->\s*(?P<result>[^{\n]+))?\s*\{',
     re.M,
 )
 PURE_CLASS_PATTERN = re.compile(
@@ -303,15 +303,18 @@ def scan_pure_xray_module(filepath, module_name):
 
     functions = {}
     for match in PURE_FN_PATTERN.finditer(content):
-        name = match.group(1)
+        name = match.group('name')
         if name not in exported:
             continue
+        unsafe = match.group('unsafe') is not None
+        doc = docs.get(name, '')
         functions[name] = {
             'func': name,
             'name': name,
             'signature': normalize_function_signature(
-                match.group(2), match.group(4), match.group(3)),
-            'doc': docs.get(name, ''),
+                match.group('params'), match.group('result'), match.group('error')),
+            'doc': f"Call inside unsafe {{ }}. {doc}".rstrip() if unsafe else doc,
+            'unsafe': unsafe,
         }
 
     constants = {}
@@ -1393,7 +1396,8 @@ def generate_xrd(mod_data):
 
     # Functions
     for m in mod_data.get('methods', []):
-        lines.append(f"export fn {m['name']}{m['signature']}")
+        prefix = "unsafe fn" if m.get('unsafe') else "fn"
+        lines.append(f"export {prefix} {m['name']}{m['signature']}")
 
     # Typed constants (registered via xr_module_add_export at runtime).
     # Surface as `export const NAME: type` in the .xrd so downstream

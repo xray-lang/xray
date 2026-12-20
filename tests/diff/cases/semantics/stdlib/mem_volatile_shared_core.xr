@@ -10,7 +10,7 @@ extern "C" {
 }
 
 var p = unsafe { malloc(16) }
-mem.set(p, 0, 16)
+unsafe { mem.set(p, 0, 16) }
 
 // 4-byte store/load round-trip (0x12345678)
 mem.volatileStore(p, 305419896, 4)

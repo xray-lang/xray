@@ -1023,6 +1023,49 @@ TEST(nosuspend_declarations_roundtrip) {
     teardown();
 }
 
+TEST(unsafe_functions_roundtrip) {
+    setup();
+    const char *source =
+        "export unsafe /* one */ /* two */ fn read() -> i64 { return 1 }\n"
+        "unsafe /* three */ nosuspend /* four */ fn both() -> i64 { return 2 }\n"
+        "class Base {\n"
+        "    private static unsafe /* member */ fn value() -> i64 { return 2 }\n"
+        "    unsafe nosuspend fn both() {}\n"
+        "    unsafe fn plain() {}\n"
+        "    ordinary() {}\n"
+        "}\n"
+        "class Child extends Base {\n"
+        "    override unsafe fn plain() {}\n"
+        "}\n"
+        "struct Point {\n"
+        "    x: i64\n"
+        "    ref unsafe fn move1() {}\n"
+        "}\n"
+        "enum Level {\n"
+        "    Low, High\n"
+        "    unsafe /* variant */ fn rank() -> i64 { return 1 }\n"
+        "    static unsafe fn top() -> i64 { return 1 }\n"
+        "}\n";
+    char *first = parse_and_format(source, "<test>");
+    ASSERT_NOT_NULL(first);
+    ASSERT_TRUE(contains(first, "export unsafe /* one */ /* two */ fn read()"));
+    ASSERT_TRUE(contains(first, "unsafe /* three */ nosuspend /* four */ fn both()"));
+    ASSERT_TRUE(contains(first, "private static unsafe /* member */ fn value()"));
+    ASSERT_TRUE(contains(first, "    unsafe nosuspend fn both()"));
+    ASSERT_TRUE(contains(first, "    unsafe fn plain()"));
+    ASSERT_TRUE(contains(first, "override unsafe fn plain()"));
+    ASSERT_TRUE(contains(first, "ref unsafe fn move1()"));
+    ASSERT_TRUE(contains(first, "unsafe /* variant */ fn rank()"));
+    ASSERT_TRUE(contains(first, "static unsafe fn top()"));
+    ASSERT_FALSE(contains(first, "fn ordinary()"));
+    char *second = parse_and_format(first, "<test>");
+    ASSERT_NOT_NULL(second);
+    ASSERT_STR_EQ(first, second);
+    xr_compile_resources_free(first);
+    xr_compile_resources_free(second);
+    teardown();
+}
+
 /* ====================================================================== */
 /* Match/select branch arrow alignment                                     */
 /* ====================================================================== */
@@ -1473,6 +1516,7 @@ RUN_TEST(unsafe_extern_contract_roundtrip);
 RUN_TEST(optional_chain_implicit_link_roundtrip);
 RUN_TEST(parameter_modes_comments_roundtrip);
 RUN_TEST(nosuspend_declarations_roundtrip);
+RUN_TEST(unsafe_functions_roundtrip);
 
 RUN_TEST(branch_arrows_default_aligned);
 RUN_TEST(branch_arrows_can_disable_alignment);

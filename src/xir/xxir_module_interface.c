@@ -169,7 +169,8 @@ static XrXirStatus interface_function(ModuleInterface *interface, uint32_t index
     const XrXirFunctionIdentity *identity = &interface->declarations->functions[index];
     const XrXirFunction *function = &module->functions[index];
     if (identity->method_kind != XR_XIR_NON_MEMBER || identity->native_callable || identity->capture_count ||
-        identity->cleanup_owner || identity->test_role || (identity->promises & ~(XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_DECLARED_NO_SUSPEND)) ||
+        identity->cleanup_owner || identity->test_role || (identity->promises & ~(XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_DECLARED_NO_SUSPEND |
+            XR_XIR_FUNCTION_UNSAFE)) ||
         function->consume_parameter_count || function->escaping_parameter_count ||
         function->error_type != XR_XIR_NEVER) return XR_XIR_UNSUPPORTED;
 

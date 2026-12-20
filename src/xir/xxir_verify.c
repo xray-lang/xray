@@ -186,6 +186,8 @@ static XrXirStatus instruction_direct_call_shape(const XrXirFunction *function,
         return XR_XIR_BAD_STRUCTURE;
     if (module->declarations && (module->declarations->functions[op->immediate].promises &
         XR_XIR_FUNCTION_PACKAGE_C) && op->op != XR_XIR_CALL) return XR_XIR_BAD_TYPE;
+    if (module->declarations && op->op == XR_XIR_FUNCTION_REF &&
+        (module->declarations->functions[op->immediate].promises & XR_XIR_FUNCTION_UNSAFE)) return XR_XIR_BAD_TYPE;
     if (module->declarations && (xir_sys_direct_native_id(
         module->declarations->functions[op->immediate].native_callable)||xir_path_native_id(
         module->declarations->functions[op->immediate].native_callable)||xir_os_exec_native_id(

@@ -857,16 +857,16 @@ static const XmcpGeneratedStdlibSymbol _symbols_mem[] = {
     {.name = "cacheFlush", .signature = "(ptr: Ptr<u8>, n: i64): ()", .summary = "",},
     {.name = "cacheInvalidate", .signature = "(ptr: Ptr<u8>, n: i64): ()", .summary = "",},
     {.name = "cacheLineSize", .signature = "(): i64", .summary = "",},
-    {.name = "compare", .signature = "(a: Ptr<u8>, b: Ptr<u8>, n: i64): i64", .summary = "",},
-    {.name = "copy", .signature = "(dst: MutPtr<u8>, src: Ptr<u8>, n: i64): ()", .summary = "",},
+    {.name = "compare", .signature = "(a: Ptr<u8>, b: Ptr<u8>, count: i64): i64", .summary = "Call inside unsafe { }.",},
+    {.name = "copy", .signature = "(dst: MutPtr<u8>, src: Ptr<u8>, count: i64): ()", .summary = "Call inside unsafe { }.",},
     {.name = "fence", .signature = "(ordering: i64): ()", .summary = "",},
-    {.name = "move", .signature = "(dst: MutPtr<u8>, src: Ptr<u8>, n: i64): ()", .summary = "",},
+    {.name = "move", .signature = "(dst: MutPtr<u8>, src: Ptr<u8>, count: i64): ()", .summary = "Call inside unsafe { }.",},
     {.name = "nontemporalStore", .signature = "(ptr: MutPtr<u8>, v: i64, size: i64): ()", .summary = "",},
     {.name = "pageAlloc", .signature = "(bytes: i64, prot: i64 = PROT_READ | PROT_WRITE): MutPtr<u8>", .summary = "",},
     {.name = "pageFree", .signature = "(ptr: MutPtr<u8>, bytes: i64): bool", .summary = "",},
     {.name = "pageProtect", .signature = "(ptr: MutPtr<u8>, bytes: i64, prot: i64): bool", .summary = "",},
     {.name = "prefetch", .signature = "(ptr: Ptr<u8>, rw: i64): ()", .summary = "",},
-    {.name = "set", .signature = "(dst: MutPtr<u8>, byte: i64, n: i64): ()", .summary = "",},
+    {.name = "set", .signature = "(dst: MutPtr<u8>, byte: u8, count: i64): ()", .summary = "Call inside unsafe { }.",},
     {.name = "volatileLoad", .signature = "(ptr: Ptr<u8>, size: i64): i64", .summary = "",},
     {.name = "volatileStore", .signature = "(ptr: MutPtr<u8>, v: i64, size: i64): ()", .summary = "",},
 };
@@ -2121,8 +2121,9 @@ XR_DATADEF const XmcpGeneratedStdlibEntry xmcp_generated_stdlib[] = {
         .module = "mem",
         .summary = "Raw memory, Buffer allocation, page allocation, volatile access, and memory primitives",
         .body =
-            "# mem module\n" "\n" "Raw-memory capabilities for explicit low-level work. `mem.slice<T>(ptr, count, owner)` creates a readonly zero-copy Slice over a canonical target layout, while `mem.withSliceMut<T>` scopes writable access to a callback; `mem.load/store<T>` use target-sized scalar descriptors, and `mem.Buffer(size, align = 0)` owns managed bytes that always start at zero.\n" "\n" "Usage: `import mem` then call `mem.function()`.\n" "\n" "## API\n" "\n" "| Symbol | Signature | Summary |\n" "|--|--|--|\n" "| `Buffer` | `Buffer` |  |\n" "| `Buffer.asBytes` | `(): Slice<u8> from this` |  |\n" "| `Buffer.borrowPtr` | `(): MutPtr<u8>` |  |\n" "| `Buffer.init` | `(size: i64, align: i64 = 0): ()` |  |\n" "| `Buffer.resize` | `(size: i64): ()` |  |\n" "| `mem.PROT_EXEC` | `: i64` |  |\n" "| `mem.PROT_NONE` | `: i64` |  |\n" "| `mem.PROT_READ` | `: i64` |  |\n" "| `mem.PROT_WRITE` | `: i64` |  |\n" "| `mem.cacheFlush` | `(ptr: Ptr<u8>, n: i64): ()` |  |\n"
-            "| `mem.cacheInvalidate` | `(ptr: Ptr<u8>, n: i64): ()` |  |\n" "| `mem.cacheLineSize` | `(): i64` |  |\n" "| `mem.compare` | `(a: Ptr<u8>, b: Ptr<u8>, n: i64): i64` |  |\n" "| `mem.copy` | `(dst: MutPtr<u8>, src: Ptr<u8>, n: i64): ()` |  |\n" "| `mem.fence` | `(ordering: i64): ()` |  |\n" "| `mem.move` | `(dst: MutPtr<u8>, src: Ptr<u8>, n: i64): ()` |  |\n" "| `mem.nontemporalStore` | `(ptr: MutPtr<u8>, v: i64, size: i64): ()` |  |\n" "| `mem.pageAlloc` | `(bytes: i64, prot: i64 = PROT_READ \\| PROT_WRITE): MutPtr<u8>` |  |\n" "| `mem.pageFree` | `(ptr: MutPtr<u8>, bytes: i64): bool` |  |\n" "| `mem.pageProtect` | `(ptr: MutPtr<u8>, bytes: i64, prot: i64): bool` |  |\n" "| `mem.prefetch` | `(ptr: Ptr<u8>, rw: i64): ()` |  |\n" "| `mem.set` | `(dst: MutPtr<u8>, byte: i64, n: i64): ()` |  |\n" "| `mem.volatileLoad` | `(ptr: Ptr<u8>, size: i64): i64` |  |\n" "| `mem.volatileStore` | `(ptr: MutPtr<u8>, v: i64, size: i64): ()` |  |\n" "",
+            "# mem module\n" "\n" "Raw-memory capabilities for explicit low-level work. `mem.slice<T>(ptr, count, owner)` creates a readonly zero-copy Slice over a canonical target layout, while `mem.withSliceMut<T>` scopes writable access to a callback; `mem.load/store<T>` use target-sized scalar descriptors, and `mem.Buffer(size, align = 0)` owns managed bytes that always start at zero. `mem.copy`, `move`, `set` and `compare` work on bare addresses, so they are `unsafe fn` and must be called inside `unsafe { }`.\n" "\n" "Usage: `import mem` then call `mem.function()`.\n" "\n" "## API\n" "\n" "| Symbol | Signature | Summary |\n" "|--|--|--|\n" "| `Buffer` | `Buffer` |  |\n" "| `Buffer.asBytes` | `(): Slice<u8> from this` |  |\n" "| `Buffer.borrowPtr` | `(): MutPtr<u8>` |  |\n" "| `Buffer.init` | `(size: i64, align: i64 = 0): ()` |  |\n" "| `Buffer.resize` | `(size: i64): ()` |  |\n" "| `mem.PROT_EXEC` | `: i64` |  |\n" "| `mem.PROT_NONE` | `: i64` |  |\n" "| `mem.PROT_READ` | `: i64` |  |\n"
+            "| `mem.PROT_WRITE` | `: i64` |  |\n" "| `mem.cacheFlush` | `(ptr: Ptr<u8>, n: i64): ()` |  |\n" "| `mem.cacheInvalidate` | `(ptr: Ptr<u8>, n: i64): ()` |  |\n" "| `mem.cacheLineSize` | `(): i64` |  |\n" "| `mem.compare` | `(a: Ptr<u8>, b: Ptr<u8>, count: i64): i64` | Call inside unsafe { }. |\n" "| `mem.copy` | `(dst: MutPtr<u8>, src: Ptr<u8>, count: i64): ()` | Call inside unsafe { }. |\n" "| `mem.fence` | `(ordering: i64): ()` |  |\n" "| `mem.move` | `(dst: MutPtr<u8>, src: Ptr<u8>, count: i64): ()` | Call inside unsafe { }. |\n" "| `mem.nontemporalStore` | `(ptr: MutPtr<u8>, v: i64, size: i64): ()` |  |\n" "| `mem.pageAlloc` | `(bytes: i64, prot: i64 = PROT_READ \\| PROT_WRITE): MutPtr<u8>` |  |\n" "| `mem.pageFree` | `(ptr: MutPtr<u8>, bytes: i64): bool` |  |\n" "| `mem.pageProtect` | `(ptr: MutPtr<u8>, bytes: i64, prot: i64): bool` |  |\n" "| `mem.prefetch` | `(ptr: Ptr<u8>, rw: i64): ()` |  |\n" "| `mem.set` | `(dst: MutPtr<u8>, byte: u8, count: i64): ()` | Call inside unsafe { }. |\n"
+            "| `mem.volatileLoad` | `(ptr: Ptr<u8>, size: i64): i64` |  |\n" "| `mem.volatileStore` | `(ptr: MutPtr<u8>, v: i64, size: i64): ()` |  |\n" "",
         .symbols = _symbols_mem,
         .symbol_count = (int)(sizeof(_symbols_mem) / sizeof(_symbols_mem[0])),
     },
