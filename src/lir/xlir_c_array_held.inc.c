@@ -359,7 +359,7 @@ static bool c_held_text(LirC *c, uint32_t value) {
 /* Every read of a held String outside its own chain operations sees its
  * written-back fields. */
 static void c_held_text_reads(LirC *c, const XrLirInstructionView *v) {
-    bool chain = v->op >= XR_LIR_STRING_HOLD && v->op <= XR_LIR_STRING_HELD_LEN;
+    bool chain = v->op == XR_LIR_HELD_DROP || (v->op >= XR_LIR_STRING_HOLD && v->op <= XR_LIR_STRING_HELD_LEN);
     for (uint32_t a = chain ? 1 : 0; a < v->operand_count && c_request_poll(c); ++a)
         if (c_held_text(c, v->operands[a]) && (v->op != XR_LIR_STRING_HELD_LEN && v->op != XR_LIR_STRING_UNHOLD))
             c_held_text_flush(c, v->operands[a]);
@@ -384,12 +384,6 @@ static void c_held_text_instruction(LirC *c, const XrLirInstructionView *v, uint
         if (!c_landing(c, v->result)) c_values_ensure(c, source);
         c_held_text_flush(c, held);
         c_held_move(c, held, v->result);
-        return;
-    case XR_LIR_STRING_HELD_DROP:
-        c_held_text_flush(c, held);
-        /* The caller retires a failed result landing, even when the
-         * callee failed before entry. A local slot ends here. */
-        if (!c_landing(c, held)) c_frame_owner_clear(c, "    ", c->homes->values[held].first_owner);
         return;
     case XR_LIR_STRING_HELD_LEN:
         c_format(c, "    v%" PRIu32 " = (int64_t)(xrl_hn%" PRIu32 " - xrl_hr%" PRIu32 ");\n", v->result, hs, hs);
@@ -473,6 +467,14 @@ static void c_held_text_instruction(LirC *c, const XrLirInstructionView *v, uint
 static void c_held_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (v->op >= XR_LIR_STRING_HOLD && v->op <= XR_LIR_STRING_HELD_LEN) { c_held_text_instruction(c, v, source); return; }
     uint32_t held = v->operands[0], hs = c_held_slot(c, held);
+    if (v->op == XR_LIR_HELD_DROP) {
+        if (c_held_text(c, held)) c_held_text_flush(c, held);
+        else c_held_flush(c, held);
+        /* The caller retires a failed result landing, even when the
+         * callee failed before entry. A local slot ends here. */
+        if (!c_landing(c, held)) c_frame_owner_clear(c, "    ", c->homes->values[held].first_owner);
+        return;
+    }
     XrLirType element = c_held_element(c, v->op == XR_LIR_ARRAY_HOLD ? v->result : held);
     if ((v->op == XR_LIR_ARRAY_HELD_GET || v->op == XR_LIR_ARRAY_HELD_SET) &&
         !xr_lir_held_fact(&c->held_facts, c->block, c->instruction - 1, XR_LIR_HELD_IN_BOUNDS)) {
@@ -483,14 +485,6 @@ static void c_held_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
     }
     bool unshared = xr_lir_held_fact(&c->held_facts, c->block, c->instruction - 1, XR_LIR_HELD_UNSHARED);
     switch (v->op) {
-    case XR_LIR_ARRAY_HELD_DROP:
-        /* Only scalar element chains are holdable. Publishing the final
-         * length also makes the frame cleanup independent of its view. */
-        c_held_flush(c, held);
-        /* The caller retires a failed result landing, even when the
-         * callee failed before entry. A local slot ends here. */
-        if (!c_landing(c, held)) c_frame_owner_clear(c, "    ", c->homes->values[held].first_owner);
-        return;
     case XR_LIR_ARRAY_HOLD:
         if (!c_landing(c, v->result)) c_values_ensure(c, source);
         c_held_move(c, held, v->result);

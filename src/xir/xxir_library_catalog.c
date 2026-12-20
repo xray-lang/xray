@@ -9,7 +9,7 @@
  *
  * KEY CONCEPT: Packet identity and declared owner must match the trusted binding.
  */
-#include "xxir_library_catalog.h"
+#include "xxir_library_catalog_internal.h"
 #include "xxir_compile_memory.h"
 #include "xxir_effect_contract_internal.h"
 #include "../base/xsha256.h"
@@ -19,9 +19,24 @@
 struct XrXirLibraryCatalog {
     XrXirCompileContext context;
     XrModuleResourceBinding *resources;
+    /* A private owner at the first row of each packet, NULL at all other
+     * ordinals. The published borrowed pointers cannot establish identity. */
     XrXirArtifact **artifacts;
-    size_t count, artifact_count;
+    size_t count, artifact_slots;
 };
+XR_FUNC bool xir_library_catalog_owns(const XrXirLibraryCatalog *catalog,
+    const XrModuleResourceBinding *binding) {
+    if (!catalog || !binding || !catalog->resources || !catalog->artifacts) return false;
+    uintptr_t base=(uintptr_t)catalog->resources, address=(uintptr_t)binding;
+    if (address<base) return false;
+    uintptr_t row=(address-base)/sizeof(*binding);
+    if (row>=catalog->count || binding!=&catalog->resources[row] ||
+        binding->checked_module>row) return false;
+    const XrXirArtifact *owned=catalog->artifacts[row-binding->checked_module];
+    if (!owned || binding->checked!=owned) return false;
+    const XrXirModule *module=xr_xir_compile_artifact_module(owned);
+    return module && module->declarations && binding->checked_module<module->declarations->module_count;
+}
 XR_FUNC void xr_xir_compile_library_catalog_free(XrXirLibraryCatalog *catalog) {
     if (!catalog) return;
     for (size_t i = 0; i < catalog->count; ++i) {
@@ -33,7 +48,7 @@ XR_FUNC void xr_xir_compile_library_catalog_free(XrXirLibraryCatalog *catalog) {
         xr_compile_resources_free((void *)resource->authority.namespace_id);
         xr_compile_resources_free((void *)resource->authority.physical_root);
     }
-    for (size_t i = 0; i < catalog->artifact_count; ++i)
+    for (size_t i = 0; i < catalog->artifact_slots; ++i)
         xr_xir_compile_artifact_free(catalog->artifacts[i]);
     xr_compile_resources_free(catalog->resources);
     xr_compile_resources_free(catalog->artifacts);
@@ -237,20 +252,22 @@ XR_FUNC XrXirStatus xr_xir_compile_library_catalog_new_v2(const XrXirCompileCont
         }
         modules += inputs[i].module_count;
     }
-    if (modules > SIZE_MAX/sizeof(*catalog->resources)) { status = XR_XIR_BUDGET; goto failed; }
+    if (modules > SIZE_MAX/sizeof(*catalog->resources) || modules > SIZE_MAX/sizeof(*catalog->artifacts)) {
+        status = XR_XIR_BUDGET; goto failed;
+    }
     catalog->resources = xir_compile_calloc(context,modules,sizeof(*catalog->resources),&status);
-    catalog->artifacts = xir_compile_calloc(context,count,sizeof(*catalog->artifacts),&status);
+    catalog->artifacts = xir_compile_calloc(context,modules,sizeof(*catalog->artifacts),&status);
     if (status != XR_XIR_OK) goto failed;
-    catalog->artifact_count = count;
+    catalog->artifact_slots = modules;
     size_t begin = 0;
     for (size_t i = 0; i < count; ++i) {
 
-        status = catalog_artifact(catalog,i,&inputs[i]);
+        status = catalog_artifact(catalog,begin,&inputs[i]);
         if (status != XR_XIR_OK) goto failed;
         for (size_t m = 0; m < inputs[i].module_count; ++m) {
 
             catalog->count = begin+m+1;
-            status = catalog_module(catalog,begin+m,&inputs[i].modules[m],catalog->artifacts[i],(uint32_t)m);
+            status = catalog_module(catalog,begin+m,&inputs[i].modules[m],catalog->artifacts[begin],(uint32_t)m);
             if (status != XR_XIR_OK) goto failed;
             status = catalog_unique(catalog,begin+m);
             if (status != XR_XIR_OK) goto failed;

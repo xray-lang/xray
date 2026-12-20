@@ -197,16 +197,41 @@ static const XrXirInstruction *lower_pipe_cleanup_call(const Lower *c, uint32_t 
         lower_host_abi(c, callee, fields) == XR_NATIVE_HOST_PIPE_CLOSE ? op : NULL;
 }
 
+/* Registration arity belongs to the target declaration. In particular an
+ * iterator cleanup has one capture, even on a failure-only path. */
+static bool lower_cleanup_registration_valid(Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
+    if (op->op != XR_XIR_CLEANUP_REGISTER || op->immediate < 0 ||
+        (uint64_t)op->immediate >= c->source->function_count || !c->source->functions ||
+        !xr_xir_operand_table_range_valid(f, op) ||
+        c->source->functions[op->immediate].parameter_count != op->args[1]) {
+        lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked cleanup registration or capture range");
+        return false;
+    }
+    return true;
+}
+
+/* A full body must supply the registration before any caller reads its
+ * captures. Publish the parent only after validating the entire step. */
+static bool lower_cleanup_parent(LowerFunction *f, uint32_t frontier, uint32_t *parent) {
+    uint32_t next;
+    if (!f->source->instructions || xr_xir_cleanup_frontier(f->source, frontier, &next) != XR_XIR_OK) {
+        lower_error(f->owner, XR_LIR_VERIFY_ERROR, "invalid Checked cleanup frontier");
+        return false;
+    }
+    if (!lower_cleanup_registration_valid(f->owner, f->source, &f->source->instructions[frontier - 1]))
+        return false;
+    *parent = next;
+    return true;
+}
+
 static bool lower_cleanup_admit(Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
-    if (op->immediate < 0 || (uint64_t)op->immediate >= c->source->function_count ||
-        op->args[0] > f->operand_count || op->args[1] > f->operand_count - op->args[0])
-        return lower_unsupported(c, "invalid cleanup registration");
+    if (!lower_cleanup_registration_valid(c, f, op)) return false;
     uint32_t index = (uint32_t)op->immediate;
     const XrXirFunctionIdentity *ids = c->source->declarations->functions;
     const XrXirFunction *target = &c->source->functions[index];
     if (ids[index].cleanup_owner != c->function + 1 || ids[index].module != ids[c->function].module ||
         target->result != XR_XIR_UNIT || !lower_empty_error(target->error_type) ||
-        target->parameter_count != op->args[1] || !target->block_count)
+        !target->block_count)
         return lower_unsupported(c, "invalid cleanup body role");
     if (lower_iterator_cleanup_helper(c, index)) return lower_mark(c, index);
     if (lower_cleanup_channel_closer(c, target)) return lower_mark(c, index);
@@ -345,7 +370,6 @@ static bool lower_cleanup_retire_iterator(LowerFunction *f, XrLirBlock block, ui
     Lower *c = f->owner;
     const XrXirInstruction *registration = &f->source->instructions[frontier - 1];
     if (!lower_iterator_cleanup_helper(c, (uint32_t)registration->immediate)) return true;
-    if (registration->args[1] != 1) return lower_unsupported(c, "invalid Iterator cleanup capture");
     XrLirValue value = {0};
     if (!lower_value(f, f->source->operands[registration->args[0]], &value)) return false;
     const XrLirValueData *captured = &c->module->functions[f->function.id - 1].values[value.id - 1];
@@ -363,9 +387,8 @@ static bool lower_cleanup_retire_iterator(LowerFunction *f, XrLirBlock block, ui
 static bool lower_cleanup_retire_iterators(LowerFunction *f, XrLirBlock block, uint32_t retire, uint32_t target) {
     while (retire && retire != target) {
         uint32_t parent = 0;
-        if (!lower_cleanup_retire_iterator(f, block, retire)) return false;
-        if (xr_xir_cleanup_frontier(f->source, retire, &parent) != XR_XIR_OK)
-            return lower_unsupported(f->owner, "invalid cleanup frontier after unwinding");
+        if (!lower_cleanup_parent(f, retire, &parent) ||
+            !lower_cleanup_retire_iterator(f, block, retire)) return false;
         retire = parent;
     }
     return true;
@@ -384,8 +407,7 @@ static bool lower_cleanup_unwind_from(LowerFunction *f, XrLirBlock block, uint32
     while (frontier != target) {
         uint32_t parent;
         /* A registration inside a try body leaves normally as any other. */
-        if (xr_xir_cleanup_frontier(f->source, frontier, &parent) != XR_XIR_OK)
-            return lower_unsupported(f->owner, "invalid synchronous cleanup frontier");
+        if (!lower_cleanup_parent(f, frontier, &parent)) return false;
         const XrXirInstruction *registration = &f->source->instructions[frontier - 1];
         bool directory = lower_directory_cleanup_call(f->owner, (uint32_t)registration->immediate) != NULL;
         bool masked = directory && lower_may_cancel(f->owner, (uint32_t)(f->source - f->owner->source->functions));
@@ -1037,8 +1059,7 @@ static bool lower_scope_landing(LowerFunction *f, uint32_t b, XrLirBlock cleanup
     Lower *c = f->owner;
     uint32_t frontier = f->source->blocks[b].frontier, outer = frontier;
     if (frontier < f->source->instruction_count && f->source->instructions[frontier].op == XR_XIR_SCOPE_BEGIN) {
-        if (xr_xir_cleanup_frontier(f->source, frontier, &outer) != XR_XIR_OK)
-            return lower_unsupported(c, "task scope without its cleanup frontier");
+        if (!lower_cleanup_parent(f, frontier, &outer)) return false;
     }
     XrLirBlock landing = {0};
     XrLirType *types = lower_alloc(c, (size_t)owners->count + 1, sizeof(*types));
@@ -1096,10 +1117,6 @@ static bool lower_checked_managed(LowerFunction *f, uint32_t block, uint32_t res
             !lower_build(c, xr_lir_block_parameter(c->module, failure, a + 1, &retired)) ||
             !lower_build(c, xr_lir_set_array_shape(c->module, continued, &shape)) ||
             !lower_build(c, xr_lir_set_array_shape(c->module, retired, &shape))) return false;
-    }
-    if (check.op == XR_LIR_CHECKED_CAPTURE_EMPTY) {
-        const XrLirArrayShape shape = {XR_LIR_U8};
-        if (!lower_build(c, xr_lir_set_array_shape(c->module, f->values[result], &shape))) return false;
     }
     check.edge_count = 2;
     check.edges[0] = (XrLirEdge){normal, owners->values, owners->count};

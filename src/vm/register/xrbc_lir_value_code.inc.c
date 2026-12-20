@@ -118,8 +118,7 @@ static bool rbc_lir_value_needed(RbcLirCompiler *c) {
                 instruction.op == XR_LIR_HOST_DIRECTORY_CLEANUP_POLL ||
                 (instruction.op >= XR_LIR_HOST_DIRECTORY_FRAME && instruction.op <= XR_LIR_HOST_DIRECTORY_FAIL) ||
                 instruction.op == XR_LIR_CHECKED_EMPTY_ARRAY || instruction.op == XR_LIR_CHECKED_ARRAY_PUSH ||
-                instruction.op == XR_LIR_CHECKED_TASK_AGGREGATE || instruction.op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH ||
-                instruction.op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 || instruction.op == XR_LIR_TASK_LOCAL_POP ||
+                instruction.op == XR_LIR_CHECKED_TASK_AGGREGATE || instruction.op == XR_LIR_TASK_LOCAL_POP ||
                 instruction.op == XR_LIR_MANAGED_FAILURE || instruction.op == XR_LIR_SCOPE_AWAIT_RESULT ||
                 instruction.op == XR_LIR_PARALLEL_PLAN_LIMIT ||
                 rbc_lir_scalar_ref_call(c,&instruction)) return true;
@@ -410,11 +409,6 @@ static bool rbc_lir_checked_primitive(RbcLirCompiler *c, const XrLirInstructionV
             constructor.operation!=XR_LIR_ARRAY_OP_NEW ||
             xr_lir_array_shape_view(c->input,array_value,&shape)!=XR_LIR_OK || shape.element!=constructor.result_element)
             return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"checked empty Array requires its exact result home");
-        access.index = c->homes->values[access.result].type;
-    }
-    if (access.operation == XR_RBC_VALUE_CHECKED_CAPTURE_EMPTY) {
-        if (!c->homes || !c->homes->values[access.result].type)
-            return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "capture buffer lost its byte Array home");
         access.index = c->homes->values[access.result].type;
     }
     bool forwards = i->edges[0].argument_count || i->edges[1].argument_count;
@@ -957,13 +951,6 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.index = target;
         break;
     }
-    case XR_LIR_STRING_HELD_DROP:
-        if (c->homes && c->homes->values[access.source].landing) {
-            *handled = true;
-            return true;
-        }
-        access.operation = XR_RBC_VALUE_DROP;
-        break;
     case XR_LIR_STRING_DROP:
         if (c->homes && c->homes->values[access.source].literal_borrow) {
             *handled=true;
@@ -987,12 +974,20 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.index=(uint32_t)i->bits;
         access.window=c->slots[i->result];
         break;
-    case XR_LIR_ARRAY_HELD_DROP:
+    case XR_LIR_HELD_DROP:
     case XR_LIR_ARRAY_UNHOLD:
+        if (i->op == XR_LIR_HELD_DROP && rbc_lir_value_type(c, i->operands[0]) == XR_LIR_STRING) {
+            if (c->homes && c->homes->values[access.source].landing) {
+                *handled = true;
+                return true;
+            }
+            access.operation = XR_RBC_VALUE_DROP;
+            break;
+        }
         /* The view register is named only so admission can end the view. */
         if (c->slots[i->operands[0]] == UINT32_MAX)
             return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"held Array has no view register");
-        access.operation=i->op==XR_LIR_ARRAY_HELD_DROP ? XR_RBC_VALUE_ARRAY_HELD_DROP : XR_RBC_VALUE_ARRAY_UNHOLD;
+        access.operation=i->op==XR_LIR_HELD_DROP ? XR_RBC_VALUE_ARRAY_HELD_DROP : XR_RBC_VALUE_ARRAY_UNHOLD;
         access.window=c->slots[i->operands[0]];
         break;
     case XR_LIR_PRINT: {
@@ -1271,24 +1266,6 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         *handled = true;
         access.operation = XR_RBC_VALUE_CHECKED_NULLABLE_I64_UNWRAP;
         return rbc_lir_checked_primitive(c, i, access);
-    case XR_LIR_CHECKED_DIRECT_CALL:
-        *handled = true;
-        access.operation = XR_RBC_VALUE_CHECKED_DIRECT_CALL;
-        access.index = c->functions[i->callee - 1] - 1;
-        return rbc_lir_checked_primitive(c, i, access);
-    case XR_LIR_CLASS_ARRAY_PUSH_STATUS:
-        access.operation = XR_RBC_VALUE_CLASS_ARRAY_PUSH_STATUS;
-        access.index = (uint32_t)i->bits;
-        break;
-    case XR_LIR_CHECKED_CLASS_ARRAY_PUSH: case XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64: {
-        *handled = true;
-        bool shift = i->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64;
-        access.operation = shift ? XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64 : XR_RBC_VALUE_CHECKED_CLASS_ARRAY_PUSH;
-        access.index = (uint32_t)i->bits;
-        if (shift) return rbc_lir_checked_primitive(c, i, access);
-        const uint32_t operands[] = {i->operands[1]};
-        return rbc_lir_value_arguments(c, operands, 1, &access.first) && rbc_lir_checked_primitive(c, i, access);
-    }
     case XR_LIR_CHECKED_TASK_AGGREGATE:
         *handled = true;
         access.operation = XR_RBC_VALUE_CHECKED_TASK_AGGREGATE;
@@ -1315,27 +1292,9 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.index = i->operand_count == 5 ? 5 : 0;
         return rbc_lir_value_arguments(c, i->operands, i->operand_count, &access.first) &&
             rbc_lir_checked_primitive(c, i, access);
-    case XR_LIR_CHECKED_CAPTURE_BYTE:
-        *handled = true;
-        access.operation = XR_RBC_VALUE_CHECKED_CAPTURE_BYTE;
-        access.index = i->operands[1];
-        return rbc_lir_checked_primitive(c, i, access);
     case XR_LIR_CHECKED_PROCESS_WAIT:
         *handled = true;
         access.operation = XR_RBC_VALUE_CHECKED_PROCESS_WAIT;
-        return rbc_lir_checked_primitive(c, i, access);
-    case XR_LIR_CHECKED_CAPTURE_EMPTY:
-        *handled = true;
-        access.operation = XR_RBC_VALUE_CHECKED_CAPTURE_EMPTY;
-        return rbc_lir_checked_primitive(c, i, access);
-    case XR_LIR_CHECKED_CAPTURE_PUSH:
-        *handled = true;
-        access.operation = XR_RBC_VALUE_CHECKED_CAPTURE_PUSH;
-        access.source = 0;
-        /* The append builds its replacement in the binding's own pending
-         * backing, like every array binding update: no frame row. */
-        access.index = UINT32_MAX;
-        if (!rbc_lir_value_arguments(c, i->operands, i->operand_count, &access.first)) return false;
         return rbc_lir_checked_primitive(c, i, access);
     case XR_LIR_MANAGED_FAILURE:
         access.operation = XR_RBC_VALUE_MANAGED_FAILURE;

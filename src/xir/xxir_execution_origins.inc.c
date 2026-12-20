@@ -19,7 +19,9 @@ static void execution_origins_clear(EffectCheckOrigins *origins) {
  * query nor a graph walk scans complete per-function flow arrays. */
 static XrXirStatus execution_origins_receive(const XrXirCompileContext *memory,
     EffectCheckedRoots *roots, const XirStorageFlowView *view) {
-    if (view->function_count != roots->templates) return XR_XIR_BAD_STRUCTURE;
+    if (!xir_compile_context_valid(memory) || memory->resources != roots->resources ||
+        view->function_count != roots->templates ||
+        (roots->templates && (!view->functions || !roots->function))) return XR_XIR_BAD_STRUCTURE;
     XrXirStatus status = XR_XIR_OK;
     EffectCheckOrigins next = {0};
     next.offsets = xir_compile_alloc(memory, ((size_t)roots->templates + 1) * sizeof(*next.offsets), &status);
@@ -52,22 +54,49 @@ static XrXirStatus execution_origins_receive(const XrXirCompileContext *memory,
     if (nodes > SIZE_MAX / sizeof(*next.heads) || edges > SIZE_MAX / sizeof(*next.edges)) {
         status = XR_XIR_OVERFLOW; goto done;
     }
-    next.heads = nodes ? xir_compile_alloc(memory, (size_t)nodes * sizeof(*next.heads), &status) : NULL;
-    next.edges = edges ? xir_compile_alloc(memory, (size_t)edges * sizeof(*next.edges), &status) : NULL;
-    if (status != XR_XIR_OK) goto done;
-    if (nodes) memset(next.heads, 255, (size_t)nodes * sizeof(*next.heads));
+    /* Only local flows can finish without further validation or allocation.
+     * Equal sizes permit reuse of storage, never reuse of the old facts. */
+    EffectCheckOrigins *prior = &roots->storage_origins;
+    bool reuse = prior->offsets && nodes == prior->nodes && edges == prior->count &&
+        !results && !view->crossflow_count && !view->input_count && !view->unknown_count && !view->bottom_count;
+    if (!reuse) {
+        next.heads = nodes ? xir_compile_alloc(memory, (size_t)nodes * sizeof(*next.heads), &status) : NULL;
+        next.edges = edges ? xir_compile_alloc(memory, (size_t)edges * sizeof(*next.edges), &status) : NULL;
+        if (status != XR_XIR_OK) goto done;
+    } else if ((nodes && !prior->heads) || (edges && !prior->edges)) {
+        status = XR_XIR_BAD_STRUCTURE; goto done;
+    }
     for (uint32_t f = 0; f < roots->templates; ++f) {
         XirStorageFlowFunction function = view->functions[f];
-        if (function.physical_values != roots->function[f].values) {status = XR_XIR_BAD_STRUCTURE; goto done;}
+        if (function.physical_values != roots->function[f].values || (function.flow_count && !function.flows)) {
+            status = XR_XIR_BAD_STRUCTURE; goto done;
+        }
         for (uint32_t e = 0; e < function.flow_count; ++e) {
             XrXirValueFlow flow = function.flows[e];
             if (flow.source >= function.value_count || flow.target >= function.value_count) {
                 status = XR_XIR_BAD_STRUCTURE; goto done;
             }
+        }
+    }
+    /* All fallible work for a local rebuild ends before the first write. */
+    if (reuse) {
+        next.heads = prior->heads;
+        next.edges = prior->edges;
+    }
+    if (nodes) memset(next.heads, 255, (size_t)nodes * sizeof(*next.heads));
+    for (uint32_t f = 0; f < roots->templates; ++f) {
+        XirStorageFlowFunction function = view->functions[f];
+        for (uint32_t e = 0; e < function.flow_count; ++e) {
+            XrXirValueFlow flow = function.flows[e];
             uint32_t target = next.offsets[f] + flow.target;
             next.edges[next.count] = (EffectCheckOriginEdge){f, flow.source, UINT32_MAX, next.heads[target], false, false, false};
             next.heads[target] = next.count++;
         }
+    }
+    if (reuse) {
+        xr_compile_resources_free(prior->offsets);
+        *prior = next;
+        return XR_XIR_OK;
     }
     for (uint32_t e = 0; e < view->crossflow_count; ++e) {
         XirStorageCrossFlow flow = view->crossflows[e];

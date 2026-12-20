@@ -49,6 +49,11 @@ int main(void) {
     OK(xr_lir_emit_value(m, b, &v, &result));
     v = (XrLirInstruction){.op = XR_LIR_RET, .type = XR_LIR_UNIT, .operands = &result, .operand_count = 1};
     OK(xr_lir_set_terminator(m, b, &v)); OK(xr_lir_module_finish(m, NULL));
+    /* A loop-free managed caller still requires a successful graph build. */
+    XrLirModule *managed = NULL; fault = GRAPH;
+    CHECK(xr_lir_inline_managed(m, &managed) == XR_LIR_OUT_OF_MEMORY && !managed && fault == NONE);
+    OK(xr_lir_verify(m, NULL));
+    OK(xr_lir_inline_managed(m, &managed)); CHECK(!managed);
     const int failures[] = {GRAPH, PLAN, INSTANCE};
     for (size_t i = 0; i < sizeof(failures) / sizeof(failures[0]); ++i) {
         fault = failures[i]; XrLirModule *out = NULL;

@@ -948,6 +948,57 @@ jobs:
     - name: Compile real generated C under MSVC
       run: ctest --test-dir build/tests/unit/shared/bits_wide --output-on-failure
 
+  compiler-counters:
+    name: Compiler counters and differential coverage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare against the preceding main revision
+        env:
+          PREVIOUS: ${{ github.event.before }}
+          TARGET: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ $GITHUB_EVENT_NAME == pull_request ]]; then
+            base="$TARGET"
+          elif [[ $GITHUB_EVENT_NAME == push && $GITHUB_REF == refs/heads/main ]]; then
+            base="$PREVIOUS"
+          else
+            base="$(git rev-parse --verify refs/remotes/origin/main)"
+          fi
+          [[ $base =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$base" HEAD
+          mkdir -p "$RUNNER_TEMP/previous"
+          git archive "$base" src/lir | tar -x -C "$RUNNER_TEMP/previous"
+          git show "$base:tests/diff/known_failures_not_comparable.txt" > "$RUNNER_TEMP/incomparable.txt"
+          python3 -B - "$RUNNER_TEMP" <<'PY'
+          import json
+          from pathlib import Path
+          import sys
+          sys.path.insert(0, "scripts")
+          import check_lir_counters as lir
+          temp = Path(sys.argv[1])
+          prior = lir.baseline(lir.inventory(temp / "previous"))
+          (temp / "ceilings.json").write_text(json.dumps(prior), encoding="utf-8")
+          print("previous", prior["counts"])
+          PY
+          python3 -B scripts/check_lir_counters.py --report counter-evidence/lir.json
+          python3 -B scripts/check_lir_counters.py --baseline "$RUNNER_TEMP/ceilings.json"
+          python3 -B scripts/check_backend_diff_coverage.py --baseline "$RUNNER_TEMP/incomparable.txt"             --report counter-evidence/differential.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compiler-counters-${{ github.sha }}
+          path: counter-evidence/
+          if-no-files-found: error
+
   arch-lint:
     if: github.event_name != 'workflow_dispatch' || !inputs.scalar_performance
     runs-on: ubuntu-latest
@@ -1018,6 +1069,9 @@ jobs:
       - name: Verify exact CLI and current gates
         id: current
         run: python scripts/verify_current_build.py --build build --evidence sanitizer-evidence --shard ${{ matrix.shard }}/3
+      - name: Verify lowering failures against the programs in this shard
+        if: always() && (steps.current.outcome == 'success' || steps.current.outcome == 'failure')
+        run: python -B scripts/report_lir_refusals.py --build build --evidence sanitizer-evidence
       - name: Diagnose the original Array native build after a gate failure
         if: failure() && steps.current.outcome == 'failure'
         run: >-
@@ -1055,6 +1109,52 @@ jobs:
             build/src/xir/libxray_xir_declarations.a
             build/src/base/libxray_compile_resources.a
 
+  ubsan18:
+    if: github.event_name != 'workflow_dispatch' || !inputs.scalar_performance
+    name: Current gates (clang 18 UBSan + paranoid)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Configure clang 18 with UBSan only
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          for compiler in /usr/bin/clang-18 /usr/bin/clang++-18; do
+            "$compiler" --version | tee -a build/compilers.txt
+            [[ $("$compiler" -dumpversion) == 18.* ]]
+          done
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_C_COMPILER=/usr/bin/clang-18 -DCMAKE_CXX_COMPILER=/usr/bin/clang++-18 \
+            -DENABLE_UBSAN=ON -DXR_XIR_PARANOID=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+      - name: Build current products and kernels
+        run: cmake --build build --parallel 4 --target all -- -k 0
+      - name: Verify exact CLI and current gates
+        id: current
+        run: python -B scripts/verify_current_build.py --build build --evidence sanitizer-evidence
+      - name: Verify lowering failures against all current gates
+        if: always() && (steps.current.outcome == 'success' || steps.current.outcome == 'failure')
+        run: python -B scripts/report_lir_refusals.py --build build --evidence sanitizer-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: current-ubsan18-${{ github.sha }}
+          path: |
+            sanitizer-evidence
+            build/compilers.txt
+            build/CMakeCache.txt
+            build/compile_commands.json
+            build/Testing/Temporary
+            build/generated/xray_native_link_paths.h
+            build/scheduler-stress/*/report.json
+          if-no-files-found: error
+
   sanitizer-runtime:
     if: github.event_name != 'workflow_dispatch' || !inputs.scalar_performance
     name: Concurrency and native runtime (ASan + UBSan + paranoid)
@@ -1083,10 +1183,16 @@ jobs:
         id: retirement
         run: ctest --test-dir build --output-on-failure --no-tests=error -R '^(native_sched_tasks|native_execution_scope|test_lir_cli_(host_blocking|time_sleep))$'
       - name: Run the concurrency and native-runtime labels
+        id: runtime_labels
         if: always() && steps.retirement.outcome != 'cancelled'
-        run: >-
-          ctest --test-dir build --output-on-failure --no-tests=error -j 4
-          -L 'concurrency|native-runtime' -E "$XRAY_LABEL_EXCLUDED"
+        run: |
+          mkdir runtime-evidence
+          ctest --test-dir build --show-only=json-v1 > runtime-evidence/ctest-list.stdout
+          ctest --test-dir build --output-on-failure --no-tests=error -j 4 \
+            -L 'concurrency|native-runtime' -E "$XRAY_LABEL_EXCLUDED" --output-junit "$PWD/runtime-evidence/current.xml"
+      - name: Verify each reported runtime lowering failure
+        if: always() && (steps.runtime_labels.outcome == 'success' || steps.runtime_labels.outcome == 'failure')
+        run: python3 -B scripts/report_lir_refusals.py --build build --evidence runtime-evidence
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -1095,6 +1201,7 @@ jobs:
             build/CMakeCache.txt
             build/Testing/Temporary
             build/scheduler-stress/*/report.json
+            runtime-evidence
 
   thread-sanitizer:
     if: github.event_name != 'workflow_dispatch' || !inputs.scalar_performance
@@ -1138,9 +1245,15 @@ jobs:
             grep -oE 'build-tsan/([A-Za-z0-9_.-]+/)*test_[a-z0-9_]+' | sed 's#.*/##' | sort -u)
           cmake --build build-tsan --parallel 4 --target $targets
       - name: Run the concurrency and native-runtime labels
-        run: >-
-          ctest --test-dir build-tsan --output-on-failure --no-tests=error -j 4
-          -L 'concurrency|native-runtime' -E "$XRAY_LABEL_EXCLUDED"
+        id: runtime_labels
+        run: |
+          mkdir runtime-evidence
+          ctest --test-dir build-tsan --show-only=json-v1 > runtime-evidence/ctest-list.stdout
+          ctest --test-dir build-tsan --output-on-failure --no-tests=error -j 4 \
+            -L 'concurrency|native-runtime' -E "$XRAY_LABEL_EXCLUDED" --output-junit "$PWD/runtime-evidence/current.xml"
+      - name: Verify each reported runtime lowering failure
+        if: always() && (steps.runtime_labels.outcome == 'success' || steps.runtime_labels.outcome == 'failure')
+        run: python3 -B scripts/report_lir_refusals.py --build build-tsan --evidence runtime-evidence
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -1150,6 +1263,8 @@ jobs:
             build-tsan/CMakeCache.txt
             build-tsan/compile_commands.json
             build-tsan/Testing/Temporary
+            build-tsan/scheduler-stress/*/report.json
+            runtime-evidence
 
   scheduler-stress:
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.scheduler_stress)

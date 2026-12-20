@@ -29,7 +29,7 @@ def gate_tests(content, system, machine, execution64):
     return selected
 
 
-def gate_shard(names, index, count):
+def gate_shard(names, index, count, *, owners=()):
     """Return shard `index` (1-based) of `count`: every count-th gate in name order.
 
     The shards of one inventory are disjoint and together hold every gate once;
@@ -37,4 +37,7 @@ def gate_shard(names, index, count):
     """
     if not isinstance(count, int) or not isinstance(index, int) or not 1 <= index <= count:
         raise ValueError("Invalid current gate shard")
-    return sorted(names)[index - 1::count]
+    # Keep ordinary gates on their existing shards. A test owning multiple
+    # refusals still runs once, even when it was already in the inventory.
+    extra = set(owners).difference(names)
+    return sorted(names)[index - 1::count] + sorted(extra)[index - 1::count]

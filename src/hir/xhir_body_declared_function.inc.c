@@ -109,10 +109,14 @@ static XrXirStatus body_declared_capture_projection(const XrHirBody *body,const 
     XrXirFunctionIdentity target=(*body->declarations.identities)[function];
     if(projection->source_argument_count!=target.capture_count||
         (target.capture_count&&!projection->source_arguments))return XR_XIR_BAD_STRUCTURE;
-    if(!target.capture_count)return body_poll(control);
-    for(uint32_t b=0;b<body->binding_count;++b) {
-        if(!(b%64)){XrXirStatus status=body_poll(control);if(status!=XR_XIR_OK)return status;}
-        HirBodyBinding parameter=body->bindings[b];
+    if(!target.capture_count||!body->binding_count)return body_poll(control);
+    uint32_t bucket=body_binding_node_bucket(body->binding_capacity,module,node);
+    uint32_t link=body->binding_map[bucket],visited=0;
+    while(link) {
+        if(link>body->binding_count||visited>=body->binding_count)return XR_XIR_BAD_STRUCTURE;
+        if(!(visited++%64)){XrXirStatus status=body_poll(control);if(status!=XR_XIR_OK)return status;}
+        HirBodyBinding parameter=body->bindings[link-1];
+        link=parameter.next_at_node;
         if(!parameter.capture_source.owner||parameter.lexical_role!=XIR_LEXICAL_CAPTURE||
             parameter.declaration.key.node!=node||
             parameter.declaration.key.module!=module)continue;

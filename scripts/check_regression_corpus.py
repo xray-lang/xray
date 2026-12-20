@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Gate the tests/regression corpus against its only-grow pass baseline.
 
-The corpus is the deepest behavioural evidence the language has. It runs
-through the public `xray test` runner, which writes one JSON record per test.
-Most of it does not pass yet: files that cannot be compiled by the single
-Source pipeline report their first failure instead of any test. The baseline
-therefore records what passes and may only grow:
+The acceptance runner captures the public `xray test` report for every
+file. The full gate consumes these observations in memory. A standalone
+invocation collects the test stage afresh with the same runner. Files that
+cannot compile report their first failure instead of any test. The baseline
+records what passes and may only grow:
 
   - a recorded test that no longer passes fails the run;
   - a test that starts passing and is not recorded also fails, so the change
@@ -27,10 +27,7 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -48,35 +45,57 @@ HEADER = """\
 """
 
 
-def run_corpus(xray: Path, jobs: int, report: Path, timeout: int) -> subprocess.CompletedProcess:
-    command = [str(xray), "test", str(CORPUS), "--jobs", str(jobs), "--quiet", "--report", str(report)]
-    env = dict(os.environ)
-    env["NO_COLOR"] = "1"
-    return subprocess.run(command, cwd=REPO_ROOT, env=env, capture_output=True, timeout=timeout)
+def run_corpus(xray: Path, jobs: int, timeout: int) -> tuple[dict, list[dict]]:
+    from acceptance_inputs import regression_inputs
+    from acceptance_runner import run_regression_tests
+    programs = regression_inputs(REPO_ROOT)
+    rows = run_regression_tests(REPO_ROOT, programs, xray, jobs=jobs, timeout=timeout)
+    return {"programs": programs}, rows
 
 
-def collect(report: Path) -> tuple[set[str], dict[str, str], int]:
-    payload = json.loads(report.read_text(encoding="utf-8"))
-    if payload.get("schema") != 1:
+def collect(report: Path | dict, expected: set[Path] | None = None, *,
+            corpus: Path | None = None) -> tuple[set[str], dict[str, str], int]:
+    """Read the public test format, including zero-test and source-error rows."""
+    payload = json.loads(report.read_bytes()) if isinstance(report, Path) else report
+    if payload.get("schema") != 1 or not isinstance(payload.get("files"), list):
         raise ValueError("unsupported report schema")
     passing: set[str] = set()
     failing: dict[str, str] = {}
+    seen = set()
     files = 0
     for entry in payload["files"]:
-        relative_path = Path(entry["path"]).resolve().relative_to(CORPUS)
-        if any(part in FIXTURE_PARTS for part in relative_path.parts[:-1]):
-            continue
-        files += 1
+        path = Path(entry["path"]).resolve()
+        if path in seen or (expected is not None and path not in expected):
+            raise ValueError(f"duplicate or unexpected regression file: {path}")
+        seen.add(path)
+        relative_path = path.relative_to(corpus if corpus is not None else CORPUS)
+        fixture = any(part in FIXTURE_PARTS for part in relative_path.parts[:-1])
         relative = relative_path.as_posix()
         cases = entry["cases"]
+        if not isinstance(cases, list) or ("error" not in entry and entry.get("tests", len(cases)) != len(cases)):
+            raise ValueError(f"incomplete cases for {relative}")
+        names = set()
         for case in cases:
+            name = case["name"]
+            if not isinstance(name, str) or not name or name in names:
+                raise ValueError(f"empty or duplicate test in {relative}")
+            names.add(name)
+            if case["status"] not in {"passed", "skipped", "failed", "error", "timeout"}:
+                raise ValueError(f"unknown test status in {relative}::{name}")
+            if fixture:
+                continue
             identity = f"{relative}::{case['name']}"
             if case["status"] == "passed":
                 passing.add(identity)
             elif case["status"] != "skipped":
                 failing[identity] = case.get("message", case["status"])
+        if fixture:
+            continue
+        files += 1
         if "error" in entry:
             failing[f"{relative}::<file>"] = entry["error"]
+    if not seen or (expected is not None and expected != seen):
+        raise ValueError("missing regression files")
     return passing, failing, files
 
 
@@ -87,37 +106,45 @@ def read_baseline(path: Path) -> list[str]:
             if line.strip() and not line.startswith("#")]
 
 
-def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--xray", required=True, type=Path)
-    parser.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
-    parser.add_argument("--timeout", type=int, default=900)
-    parser.add_argument("--baseline", type=Path, default=BASELINE)
-    parser.add_argument("--json", type=Path, default=None, help="retain the full report at this path")
-    parser.add_argument("--update", action="store_true", help="add passing tests only when all recorded tests still pass")
-    args = parser.parse_args(argv[1:])
+def _results(core: dict, rows: list[dict], root: Path) -> tuple[dict, set[Path]]:
+    from acceptance_runner import REGRESSION, regression_report
+    programs = [p for p in core["programs"] if p["group"] in REGRESSION]
+    expected = {p["id"]: p for p in programs}
+    selected = [row for row in rows if row["group"] in REGRESSION]
+    if (not expected or len(programs) != len(expected) or len(selected) != len(expected)
+            or {p["id"] for p in selected} != set(expected)):
+        raise ValueError("regression observations differ from the input inventory")
+    files = set()
+    for row in selected:
+        source = expected[row["id"]]
+        if any(row[field] != source[field] for field in ("group", "path", "sha256", "args", "stdin_sha256")):
+            raise ValueError(f"changed regression input: {row['id']}")
+        path = root / source["path"]
+        observed = row["test"]
+        if (observed["status"] not in {"pass", "failure"} or "file" not in observed
+                or Path(observed["file"]["path"]).resolve() != path):
+            raise ValueError(f"{row['id']}: invalid test observation ({observed['status']})")
+        files.add(path)
+    return regression_report(selected), files
 
-    with tempfile.TemporaryDirectory(prefix="xray_regression_gate_") as temporary:
-        report = args.json.resolve() if args.json else Path(temporary) / "regression.json"
-        report.parent.mkdir(parents=True, exist_ok=True)
-        report.unlink(missing_ok=True)
-        try:
-            result = run_corpus(args.xray.resolve(), args.jobs, report, args.timeout)
-        except subprocess.TimeoutExpired:
-            print(f"FAIL: the corpus did not finish within {args.timeout} seconds")
-            return 1
-        if not report.is_file():
-            print(f"FAIL: xray test produced no report (exit {result.returncode})")
-            sys.stdout.write(result.stderr.decode(errors="replace"))
-            return 1
-        try:
-            passing, failing, files = collect(report)
-        except (ValueError, KeyError, TypeError) as error:
-            print(f"FAIL: invalid report: {error}")
-            return 1
+
+def check_results(core: dict, rows: list[dict], *, root: Path | None = None, baseline: Path = BASELINE,
+                  report: Path | None = None, update: bool = False) -> int:
+    """Apply the per-test ratchet to the current invocation's acceptance rows."""
+    try:
+        payload, expected = _results(core, rows, REPO_ROOT if root is None else root)
+        passing, failing, files = collect(payload, expected, corpus=CORPUS if root is None else root / "tests/regression")
+        if report is not None:
+            if report.resolve() in expected | {baseline.resolve()}:
+                raise ValueError("report would overwrite a corpus input")
+            report.parent.mkdir(parents=True, exist_ok=True)
+            report.write_text(json.dumps(payload, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        print(f"FAIL: invalid report: {error}")
+        return 1
 
     print(f"corpus: {files} files, {len(passing)} tests pass, {len(failing)} fail or error")
-    recorded = read_baseline(args.baseline)
+    recorded = read_baseline(baseline)
     recorded_set = set(recorded)
     regressions = sorted(recorded_set - passing)
     fixed = sorted(passing - recorded_set)
@@ -129,13 +156,13 @@ def main(argv: list[str]) -> int:
             print(f"  {name}: {reason}")
         if len(regressions) > 60:
             print(f"  ... {len(regressions) - 60} more")
-        if args.update:
+        if update:
             print("FAIL: refusing --update because recorded tests no longer pass; baseline unchanged")
             return 1
 
-    if args.update:
-        args.baseline.write_text(HEADER + "".join(f"{name}\n" for name in sorted(passing)),
-                                 encoding="utf-8", newline="\n")
+    if update:
+        baseline.write_text(HEADER + "".join(f"{name}\n" for name in sorted(passing)),
+                            encoding="utf-8", newline="\n")
         print(f"baseline updated: {len(passing)} entries ({len(fixed)} added, none removed)")
         return 0
 
@@ -149,6 +176,23 @@ def main(argv: list[str]) -> int:
         return 1
     print("regression corpus matches its baseline")
     return 0
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--xray", required=True, type=Path)
+    parser.add_argument("--jobs", type=int, default=4)
+    parser.add_argument("--timeout", type=int, default=30, help="seconds per test file (1 to 30)")
+    parser.add_argument("--baseline", type=Path, default=BASELINE)
+    parser.add_argument("--json", type=Path, default=None, help="retain the full report at this path")
+    parser.add_argument("--update", action="store_true", help="add passing tests only when all recorded tests still pass")
+    args = parser.parse_args(argv[1:])
+    try:
+        core, rows = run_corpus(args.xray.resolve(), args.jobs, args.timeout)
+        return check_results(core, rows, baseline=args.baseline, report=args.json, update=args.update)
+    except (OSError, ValueError, RuntimeError) as error:
+        print(f"FAIL: regression corpus: {error}")
+        return 1
 
 
 if __name__ == "__main__":

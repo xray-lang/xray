@@ -2029,7 +2029,8 @@ static void test_selected_role_timeout(const char *fixtures) {
     XrLirSourceRequest request = {.resources = resources, .entry_path = path, .target = XR_XIR_HOST_TARGET};
     XrLirSourceFailure failure = {0};
     XrLirTestPlan *plan = NULL;
-    CHECK(xr_lir_compile_test_plan_selected(&request, "untimed", &plan, &failure) == XR_LIR_SOURCE_OK);
+    CHECK(xr_lir_compile_test_plan_selected(&request, (XrLirTestSelection){.substring="untimed"},
+        &plan, &failure) == XR_LIR_SOURCE_OK);
     CHECK(plan && xr_lir_test_plan_role_count(plan) == 2);
     XrLirTestPlanRole limited, untimed;
     OK(xr_lir_test_plan_role_at(plan, 0, &limited));

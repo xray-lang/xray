@@ -1,0 +1,7 @@
+struct Row { items: [u8; 2] }
+var shared = Row{items: [1, 2]}
+fn change(row: ref Row) {
+    shared.items[0] = 7
+    print(row.items[0])
+}
+change(ref shared)

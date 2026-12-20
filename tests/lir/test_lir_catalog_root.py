@@ -11,6 +11,7 @@ import tempfile
 
 from test_lir_pipeline_eval import compile_command
 from test_lir_test_role_startup import invoke
+from xraytest.toolchain import add_native_sanitizers
 
 
 def require(condition, evidence):
@@ -212,9 +213,22 @@ def run_cold_assertions(args, work, fixtures):
         generated = case / "consumer.c"
         binary = case / ("consumer.exe" if os.name == "nt" else "consumer")
         require(not source.exists(), source)
-        vm = invoke(case, "vm-and-emit", [args.driver, "cold-execute", root, packet, digest,
-                    consumer, consumer / f"{name}.xr", generated, source, name])
+        command = [args.driver, "cold-execute", root, packet, digest, consumer, consumer / f"{name}.xr"]
+        vm = invoke(case, "vm-and-emit", [*command, generated, source, name],
+                    env=dict(os.environ, XRAY_BACKTRACE="0"))
         require(vm == expected and generated.is_file() and not binary.exists(), (vm, case))
+        if expected[0]:
+            trace = invoke(case, "vm-trace", [*command, case / "traced.c", source, name],
+                           env=dict(os.environ, XRAY_BACKTRACE="1"))
+            line, column = {"first-rejected": (13, 18), "second-rejected": (14, 19),
+                            "dynamic-divisor-zero": (15, 5)}[name]
+            prefix = expected[2] + b"Stack trace:\n    at "
+            require(trace[:2] == expected[:2] and trace[2].startswith(prefix), (trace, case))
+            frame, newline, rest = trace[2][len(prefix):].partition(b"\n")
+            if os.name == "nt":
+                frame = frame.replace(b"\\", b"/")
+            target = os.fsencode(source.as_posix()) + f":{line}:{column}".encode("ascii")
+            require(newline and frame == target and re.fullmatch(rb"(?:    at [^\n]+:\d+:\d+\n)*", rest), (trace, case))
         locations = {tuple(map(int, re.findall(rb"UINT32_C\(([0-9]+)\)", line)))
                      for line in generated.read_bytes().splitlines() if b"cold_assertion.xr" in line}
         require(expected_locations <= locations, (locations, case))
@@ -282,7 +296,7 @@ def run_cold_pair(args, work, mode, root, packet, digest, consumer, expected, *,
 
 def dynamic_compile_command(args, generated, binary):
     command = compile_command(args, generated, binary)
-    if args.asan:
+    if args.asan or args.ubsan:
         # Use the sanitizer Debug optimization level for the full document reader.
         release, debug = ("/O2", "/Od") if args.kind == "msvc" else ("-O2", "-O0")
         command[command.index(release)] = debug
@@ -290,7 +304,7 @@ def dynamic_compile_command(args, generated, binary):
 
 
 def build_public_json_document(args, work, fixture, binary, *, env=None):
-    if args.asan or args.host_c_compile_timeout is not None:
+    if args.asan or args.ubsan or args.host_c_compile_timeout is not None:
         # Keep the Xray command at 30 seconds even when the host C toolchain needs longer.
         source = work / "public-json.c"
         emit = invoke(work, "emit", [args.binary, "build", "--c-only", fixture, "-o", source], env=env)
@@ -2428,7 +2442,7 @@ def main():
     parser.add_argument("--msvc-runtime", default="MultiThreaded")
     parser.add_argument("--source-root", type=Path, required=True)
     parser.add_argument("--work", type=Path, required=True)
-    parser.add_argument("--asan", action="store_true")
+    add_native_sanitizers(parser)
     parser.add_argument("--group", choices=("all", *groups), default="all")
     parser.add_argument("--host-c-compile-timeout", type=int)
     args = parser.parse_args()

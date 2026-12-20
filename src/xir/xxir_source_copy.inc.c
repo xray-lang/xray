@@ -6,11 +6,13 @@
  *
  * xxir_source_copy.inc.c - Explicit logical copies of ordinary owned positions
  */
+static bool source_copy_window_element(XrXirType type) {
+    return type==XR_XIR_I64 || type==XR_XIR_U8 || type==XR_XIR_U32 || type==XR_XIR_U64;
+}
 static bool source_copy_result_type(SourceContext *ctx,XrXirType input,XrXirType *output) {
     *output=input;
     const XrXirTypeNode *node=xr_xir_type_node(&ctx->types,input);
-    if (!node || node->kind!=XR_XIR_TYPE_SLICE ||
-        (node->element!=XR_XIR_I64 && node->element!=XR_XIR_U8)) return true;
+    if (!node || node->kind!=XR_XIR_TYPE_SLICE || !source_copy_window_element(node->element)) return true;
     return source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=node->element},output);
 }
 static bool source_copy_position(SourceContext *ctx,AstNode *node) {
@@ -37,8 +39,8 @@ static bool source_copy_type(SourceContext *ctx,AstNode *node,XrXirType type) {
 }
 static bool source_copy_range_type(SourceContext *ctx,AstNode *node,XrXirType array,XrXirType *view) {
     XrXirType element=xr_xir_array_element(&ctx->types,array);
-    if (!xr_xir_type_is_array(&ctx->types,array) || (element!=XR_XIR_I64 && element!=XR_XIR_U8))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"copy range requires an actual Array<i64> or Array<u8> position");
+    if (!xr_xir_type_is_array(&ctx->types,array) || !source_copy_window_element(element))
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"copy range requires an Array of i64, u8, u32 or u64");
     return source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_SLICE,.element=element},view);
 }
 static bool source_copy_range(SourceContext *ctx,AstNode *node,AstNode *slice,SourceValue *value) {
@@ -57,8 +59,10 @@ static bool source_copy_range(SourceContext *ctx,AstNode *node,AstNode *slice,So
     uint32_t kind=0;XrXirType element=XR_XIR_UNIT;
     if (source_view_shape(ctx,binding->type,&kind,&element)) {
         XrXirType owned,readonly;SourceValue view;
-        if (element!=XR_XIR_I64 && element!=XR_XIR_U8)
-            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"copy range requires an admitted i64 or u8 element");
+        if (kind!=XR_XIR_TYPE_SLICE)
+            return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"copy range cannot yet reborrow an exclusive view");
+        if (!source_copy_window_element(element))
+            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"copy range requires an i64, u8, u32 or u64 element");
         if (!source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=element},&owned) ||
             !source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_SLICE,.element=element},&readonly) ||
             !source_slice(ctx,slice,(SourceExpectedType){true,readonly,false,false},&view) ||

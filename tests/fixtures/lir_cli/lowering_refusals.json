@@ -1,0 +1,302 @@
+{
+  "lir_payloaded_enum_tuple_reject/payloaded-enum-tuple-reject": {
+    "diagnostic": ":7:7: Tuple field has no canonical inline value carrier is not supported by LIR lowering yet",
+    "entry": "tests/lir/programs/payloaded-enum-tuple-reject.xr",
+    "origin": "entry"
+  },
+  "lir_recursive_array_class_backedge/recursive-array-class-backedge": {
+    "diagnostic": ":10:7: class without a proven acyclic allocation layout is not supported by LIR lowering yet",
+    "entry": "tests/lir/programs/recursive-array-class-backedge.xr",
+    "origin": "entry"
+  },
+  "lir_sum_carrier_gate/sum-no-carrier": {
+    "diagnostic": ":15:1: enum payload field type is not supported by LIR lowering yet",
+    "entry": "tests/lir/programs/sum-no-carrier.xr",
+    "origin": "entry"
+  },
+  "set_i64_source_products/captured": {
+    "diagnostic": ":3:11: FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/set_i64_physical/unsupported/captured.xr",
+    "origin": "entry"
+  },
+  "set_i64_source_products/f64": {
+    "diagnostic": ":2:9: SET_NEW is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/set_i64_physical/unsupported/f64.xr",
+    "origin": "entry"
+  },
+  "set_i64_source_products/string": {
+    "diagnostic": ":1:5: module slot payload type is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/set_i64_physical/unsupported/string.xr",
+    "origin": "entry"
+  },
+  "smoke/demos/06-networking/http_server.xr": {
+    "diagnostic": ":41:11: checked class Invoke contract is not supported by LIR lowering yet",
+    "entry": "demos/06-networking/http_server.xr",
+    "origin": "entry"
+  },
+  "test_declared_closure_named_arguments/2": {
+    "diagnostic": ":1:78: FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet",
+    "entry": "{work}/program.xr",
+    "origin": "entry"
+  },
+  "test_declared_closure_named_arguments/4": {
+    "diagnostic": ":1:78: FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet",
+    "entry": "{work}/program.xr",
+    "origin": "entry"
+  },
+  "test_declared_closure_named_arguments/6": {
+    "diagnostic": ":1:80: FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet",
+    "entry": "{work}/program.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_array_native/reject_array_move_discard": {
+    "diagnostic": ":3:5: Array move without one local Cell initializer or consuming Array call is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/array_lower/reject_array_move_discard.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_array_native/reject_array_move_observed_source": {
+    "diagnostic": ":8:9: Array move requires a local Cell without observed identity is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/array_lower/reject_array_move_observed_source.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_array_native/reject_array_move_observed_target": {
+    "diagnostic": ":7:9: Array move requires a local Cell without observed identity is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/array_lower/reject_array_move_observed_target.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_array_native/reject_array_move_return": {
+    "diagnostic": ":3:5: Array move without one local Cell initializer or consuming Array call is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/array_lower/reject_array_move_return.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_array_native/reject_array_move_suspending_call": {
+    "diagnostic": ":13:5: Array move without one local Cell initializer or consuming Array call is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/array_lower/reject_array_move_suspending_call.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_array_native/reject_class_i64_ref_call_nested": {
+    "diagnostic": ":8:45: class field reference requires a synchronous integer leaf",
+    "entry": "tests/fixtures/lir_cli/array_lower/reject_class_i64_ref_call_nested.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_array_native/reject_class_mutable_bool_array_field": {
+    "diagnostic": ":6:7: record field has no canonical physical carrier is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/array_lower/reject_class_mutable_bool_array_field.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_array_native/reject_class_plain_payload": {
+    "diagnostic": ":7:7: class enum field requires a payloadless nominal enum is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/array_lower/reject_class_plain_payload.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_array_native/reject_class_recursive_ref": {
+    "diagnostic": ":9:1: FIELD_PLACE is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/array_lower/reject_class_recursive_ref.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_array_native/reject_class_recursive_store": {
+    "diagnostic": ":8:1: CLASS_SET is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/array_lower/reject_class_recursive_store.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_array_native/reject_class_unit_ref_call_nested": {
+    "diagnostic": ":8:30: class field reference requires a synchronous integer leaf",
+    "entry": "tests/fixtures/lir_cli/array_lower/reject_class_unit_ref_call_nested.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_array_native/reject_function_alias": {
+    "diagnostic": ":3:11: FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/array_lower/reject_function_alias.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_array_native/reject_function_reassign": {
+    "diagnostic": ":4:4: owned mutable function binding extent is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/array_lower/reject_function_reassign.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_array_native/reject_function_ref": {
+    "diagnostic": ":4:5: COPY is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/array_lower/reject_function_ref.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_array_native/reject_mutual_array_sum": {
+    "diagnostic": ":5:11: recursive enum payload requires an indirect value plan is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/array_lower/reject_mutual_array_sum.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_array_native/reject_nullable_array_cfn": {
+    "diagnostic": ":6:11: nullable Array callable requires the Xray ABI is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/array_lower/reject_nullable_array_cfn.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_array_native/reject_nullable_class_union": {
+    "diagnostic": ":19:7: Nullable payload has no inline POD layout is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/array_lower/reject_nullable_class_union.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_array_native/reject_scalar_ref_indirect_capture": {
+    "diagnostic": ":3:40: function reference with a scalar ref parameter is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/array_lower/reject_scalar_ref_indirect_capture.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_array_native/reject_scalar_ref_indirect_suspend": {
+    "diagnostic": ":2:41: scalar reference callback requires a synchronous integer leaf",
+    "entry": "tests/fixtures/lir_cli/array_lower/reject_scalar_ref_indirect_suspend.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_array_native/reject_string_callback_pass": {
+    "diagnostic": ":5:11: String closure binding has an observable use is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/array_lower/reject_string_callback_pass.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_array_native/reject_string_callback_rebind": {
+    "diagnostic": ":2:9: String closure binding has an observable use is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/array_lower/reject_string_callback_rebind.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_array_native/reject_string_capture_forward": {
+    "diagnostic": ":6:11: String closure capture requires read-only access is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/array_lower/reject_string_capture_forward.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_array_native/reject_string_capture_write": {
+    "diagnostic": ":3:11: String closure capture requires read-only access is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/array_lower/reject_string_capture_write.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_array_native/reject_tuple_unit": {
+    "diagnostic": ":2:5: Tuple field has no canonical inline value carrier is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/array_lower/reject_tuple_unit.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_buffer_storage/suspension": {
+    "diagnostic": ":6:13: Buffer callback may suspend",
+    "entry": "tests/fixtures/lir_cli/buffer_scoped/suspension.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_host_directory/cleanup_loop_path_reused": {
+    "diagnostic": ":844:29: CLASS_METHOD_REF is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/host_directory/cleanup_loop_path_reused.xr",
+    "origin": "io/io.xr"
+  },
+  "test_lir_cli_host_directory/cleanup_partial": {
+    "diagnostic": ":624:9: cleanup frontier, captures or exit order is invalid",
+    "entry": "tests/fixtures/lir_cli/host_directory/cleanup_partial.xr",
+    "origin": "io/io.xr"
+  },
+  "test_lir_cli_host_pipe/foreign-capture": {
+    "diagnostic": ":288:5: cleanup frontier, captures or exit order is invalid",
+    "entry": "tests/fixtures/lir_cli/host_pipe/capture_result_defer.xr",
+    "origin": "os/os.xr"
+  },
+  "test_lir_cli_host_pipe/foreign-exec-result": {
+    "diagnostic": ":417:5: cleanup frontier, captures or exit order is invalid",
+    "entry": "tests/fixtures/lir_cli/host_pipe/exec_result.xr",
+    "origin": "os/os.xr"
+  },
+  "test_lir_cli_host_pipe/missing-result-cleanup": {
+    "diagnostic": ":416:5: cleanup frontier, captures or exit order is invalid",
+    "entry": "tests/fixtures/lir_cli/host_pipe/exec_result.xr",
+    "origin": "os/os.xr"
+  },
+  "test_lir_cli_host_pipe/pipe_close_defer_unsupported": {
+    "diagnostic": ":8:5: CLASS_METHOD_REF is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/host_pipe/pipe_close_defer_unsupported.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_host_pipe/reversed-endpoints": {
+    "diagnostic": ":259:12: checked Pipe constructor must preserve the endpoint roles in the new Pipe",
+    "entry": "tests/fixtures/lir_cli/host_pipe/capture_constructor_defer.xr",
+    "origin": "os/os.xr"
+  },
+  "test_lir_cli_host_pipe/unsupported-read-role": {
+    "diagnostic": ":270:5: CLASS_METHOD_REF is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/host_pipe/capture_read_defer.xr",
+    "origin": "os/os.xr"
+  },
+  "test_lir_cli_json_scalar/invoke_move_array_reject": {
+    "diagnostic": ":6:5: INVOKE is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/json_scalar/invoke_move_array_reject.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_json_scalar/json_path_other_union_reject": {
+    "diagnostic": ":2:11: ARRAY_NEW is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/json_scalar/json_path_other_union_reject.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_json_scalar/loop_path_edit_active_cleanup_reject": {
+    "diagnostic": ":6:13: INVOKE is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/json_scalar/loop_path_edit_active_cleanup_reject.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_module_state/byte-sender": {
+    "diagnostic": ":9:5: mutable borrow of module byte-sender array is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/module_state_byte_sender_borrow.xr",
+    "origin": "entry"
+  },
+  "test_lir_cli_net_tls_checked/handshake": {
+    "diagnostic": ":6:5: TLS handshake provider linkage is not supported by LIR lowering yet",
+    "entry": "{work}/main.xr",
+    "origin": "net/net.xr"
+  },
+  "test_lir_cli_net_tls_checked/read": {
+    "diagnostic": ":20:5: TLS read provider linkage is not supported by LIR lowering yet",
+    "entry": "{work}/main.xr",
+    "origin": "net/net.xr"
+  },
+  "test_lir_cli_os_capture_return/duplicate": {
+    "diagnostic": ":284:5: task scope with non-linear body control flow is not supported by LIR lowering yet",
+    "entry": "{work}/duplicate.xr",
+    "origin": "os/os.xr"
+  },
+  "test_lir_cli_os_capture_return/scoped": {
+    "diagnostic": ":77:5: task scope with an unsupported observed result is not supported by LIR lowering yet",
+    "entry": "{work}/scoped.xr",
+    "origin": "os/os.xr"
+  },
+  "test_lir_test_deadline/declared": {
+    "diagnostic": ":3:4: test deadline requires a synchronous action throwing only TestFailure is not supported by LIR lowering yet",
+    "entry": "{work}/declared/test.xr",
+    "origin": "entry"
+  },
+  "test_lir_test_deadline/suspending": {
+    "diagnostic": ":3:4: test deadline requires a synchronous action throwing only TestFailure on a cycle is not supported by LIR lowering yet",
+    "entry": "{work}/suspending/test.xr",
+    "origin": "entry"
+  },
+  "test_lir_test_role_startup/deadline_test": {
+    "diagnostic": ":44:4: test-role startup with a deadline is not supported by LIR lowering yet",
+    "entry": "tests/lir/programs/test-role-startup.xr",
+    "origin": "entry"
+  },
+  "test_lir_test_role_startup/session-deadline": {
+    "diagnostic": ":44:4: test-role startup with a deadline is not supported by LIR lowering yet",
+    "entry": "tests/lir/programs/test-role-startup.xr",
+    "origin": "entry"
+  },
+  "test_lir_test_role_startup/typed_failure_test": {
+    "diagnostic": ":51:4: test-role startup signature or typed errors is not supported by LIR lowering yet",
+    "entry": "tests/lir/programs/test-role-startup.xr",
+    "origin": "entry"
+  },
+  "test_lir_test_suite_catalog/string-map-indirect": {
+    "diagnostic": ":4:22: String Map callable signature is not supported by LIR lowering yet",
+    "entry": "{work}/demos/07-advanced/testing.xr",
+    "origin": "entry"
+  },
+  "test_scheduler_stress/invoke_defer/suspending/dynamic_call": {
+    "diagnostic": ":9:5: cleanup capture is not a scalar or live scalar binding is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/invoke_defer/suspending/dynamic_call.xr",
+    "origin": "entry"
+  },
+  "test_scheduler_stress/invoke_defer/suspending/indirect_callable": {
+    "diagnostic": ":4:5: cleanup capture is not a scalar or live scalar binding is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/invoke_defer/suspending/indirect_callable.xr",
+    "origin": "entry"
+  },
+  "test_scheduler_stress/invoke_defer/suspending/suspend_indirect": {
+    "diagnostic": ":6:5: cleanup capture is not a scalar or live scalar binding is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/invoke_defer/suspending/suspend_indirect.xr",
+    "origin": "entry"
+  }
+}

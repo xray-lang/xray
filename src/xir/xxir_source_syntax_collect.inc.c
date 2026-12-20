@@ -83,12 +83,8 @@ static bool source_query_call(SourceContext *ctx,uint32_t reference,XrXirSourceR
     return source_copy_bytes(ctx,NULL,&facts[ctx->calls.count-1],&call,sizeof(call));
 }
 static bool source_query_syntax_reference(SourceContext *ctx,XrXirSourceRange range) {
-    XrXirSourceRange *facts=source_query_append(ctx,ctx->syntax.references,
-        &ctx->syntax.reference_count,&ctx->syntax_reference_capacity,sizeof(*facts));
-    if (!facts)
-        return false;
-    ctx->syntax.references = facts;
-    if(!source_copy_bytes(ctx,NULL,&facts[ctx->syntax.reference_count-1],&range,sizeof(range)))return false;
+    XrXirSourceRange *selection=source_query_selection_slot(ctx);
+    if (!selection || !source_copy_bytes(ctx,NULL,selection,&range,sizeof(range))) return false;
     if(ctx->syntax.reference_count!=ctx->query.reference_count)
         return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"source reference observations diverged");
     uint32_t reference=ctx->query.reference_count-1;

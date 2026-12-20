@@ -1,0 +1,15 @@
+enum E { A { n: i64 }, B { n: i64 } }
+type F = fn() -> i64
+fn selected(e: E) -> F {
+    return match(e) {
+        E.A { n } => fn() -> i64 { return n },
+        E.B { n } => fn() -> i64 { return n + 1 },
+    }
+}
+
+fn run() {
+    const f = selected(E.A { n: 42 })
+    print(f())
+}
+
+run()

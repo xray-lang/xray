@@ -39,8 +39,21 @@ static bool source_plan_binary_recipe(SourceContext *ctx,SourceExpressionPlan *p
     SourceExpressionPlan *left,SourceExpressionPlan *right) {
     XrHirBinary recipe;
     if (!source_binary_check(ctx,plan->syntax,plan->syntax->type,left->ground_type,right->ground_type,&recipe)) return false;
-    XrHirBinary *recorded_recipe=source_recipe_storage(ctx,1,sizeof(*recorded_recipe));
-    if (!recorded_recipe) return false;
+    if (ctx->diagnostic.status!=XR_XIR_OK) return false;
+    SourceExpressionStorage *storage=ctx->bodies[ctx->function].expressions;
+    if (!storage || plan->owner!=ctx->function)
+        return source_fail(ctx,plan->syntax,XR_XIR_BAD_STRUCTURE,"binary recipe has no expression owner");
+    /* The open expression block and its recipes survive discarded statements
+     * together. Never reuse a discarded plan's already assigned record. */
+    XrHirBinary *recorded_recipe=storage->binary_spare;
+    if (recorded_recipe) storage->binary_spare=NULL;
+    else {
+        uint32_t count=storage->binary_started ? 2 : 1;
+        recorded_recipe=source_recipe_storage(ctx,count,sizeof(*recorded_recipe));
+        if (!recorded_recipe) return false;
+        storage->binary_started=true;
+        if (count==2) storage->binary_spare=recorded_recipe+1;
+    }
     *recorded_recipe=recipe;plan->binary=recorded_recipe;plan->type_ready=true;plan->ground_type=recipe.result;
     return true;
 }

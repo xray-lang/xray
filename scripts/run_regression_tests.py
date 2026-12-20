@@ -162,12 +162,13 @@ def run_one(xray: Path, case: Path, timeout: float) -> CaseResult:
                       time.perf_counter() - started, result.stdout, result.stderr)
 
 
-def collect_cases() -> list[Path]:
+def collect_cases(directory: Path | None = None) -> list[Path]:
+    directory = TEST_DIR if directory is None else directory
     cases: list[Path] = []
-    for path in TEST_DIR.rglob("*.xr"):
+    for path in directory.rglob("*.xr"):
         if not path.is_file() or path.name.startswith("_"):
             continue
-        if any(part in EXCLUDED_PARTS for part in path.relative_to(TEST_DIR).parts):
+        if any(part in EXCLUDED_PARTS for part in path.relative_to(directory).parts):
             continue
         cases.append(path)
     return sorted(cases)

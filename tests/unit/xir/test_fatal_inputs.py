@@ -1,5 +1,6 @@
 """Check expression ordering and terminal diagnostics in VM and native processes."""
 import argparse
+import json
 import os
 from pathlib import Path
 import sys
@@ -61,6 +62,12 @@ def main():
             if name != 'try_assert_never':
                 assert stderr.startswith(b'[Uncaught Panic] E0446: try! failed: ')
             verify(source, source.with_suffix('.stdout').read_bytes(), stderr)
+
+        verify(cases / 'try_optional_never.xr', b'', b'')
+        cleanup = json.loads((cases / 'cleanup_replaced.expected.json').read_text(encoding='utf-8'))
+        optional = cleanup['optional']
+        assert optional['exit'] == 1 and optional['stdout'] == '' and optional['stderr']
+        verify(cases / 'cleanup_replaced_optional.xr', b'', optional['stderr'].encode('utf-8'))
 
         for name in ('nullable_unit_divide', 'try_optional_divide'):
             verify(cases / (name + '.xr'), b'', b'[Uncaught Panic] E0420: division by zero\n')

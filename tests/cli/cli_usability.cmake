@@ -66,12 +66,24 @@ add_test(NAME test_cli_test_jobs
     COMMAND ${XRAY_PYTHON} -X utf8 ${CMAKE_CURRENT_SOURCE_DIR}/tests/cli/run_program_test_entry_tests.py
         --xray $<TARGET_FILE:xray> -v
         ProgramTestCommand.test_files_have_isolated_instances
+        ProgramTestCommand.test_module_state_hooks_skip_and_import_discovery
+        ProgramTestCommand.test_process_per_file_and_per_expected_panic
+        ProgramTestCommand.test_unannotated_panic_ends_only_its_own_file
+        ProgramTestCommand.test_report_separates_panic_exit_and_unstarted_tests
+        ProgramTestCommand.test_report_preserves_fatal_actions_and_user_message
+        ProgramTestCommand.test_abnormal_exit_is_not_an_expected_panic
         ProgramTestCommand.test_scalar_typed_error_and_teardown
+        ProgramTestCommand.test_expected_panic_with_guest_stderr
+        ProgramTestCommand.test_ordinary_panic_uses_reporter_bytes
+        ProgramTestCommand.test_expected_panic_name_overlaps_timed_tests
+        ProgramTestCommand.test_isolated_panic_requires_the_right_code_and_action
+        ProgramTestCommand.test_isolated_panic_runs_the_selected_body_and_continues
         ProgramTestCommand.test_file_jobs_rendezvous_and_sorted_report
         ProgramTestCommand.test_file_jobs_fail_fast_keeps_inflight_cleanup
         ProgramTestCommand.test_file_jobs_console_owns_diagnostics_in_serial_file_order
         ProgramTestCommand.test_cancelled_file_jobs_keep_prior_report
         ProgramTestCommand.test_file_jobs_keep_string_and_integer_records_whole
+        ProgramTestCommand.test_expected_panic_broken_stdout_is_fatal
         ProgramTestCommand.test_file_jobs_broken_stdout_is_fatal_before_report_publication)
 set_tests_properties(test_cli_test_jobs PROPERTIES
     TIMEOUT 120 PROCESSORS 2 LABELS "cli;vm;concurrency;test-role")

@@ -63,6 +63,9 @@ typedef struct XrXirEffectFacts {
     XrXirRootEffectWitness root_witness,unresolved_witness,pinned_witness;
 } XrXirEffectFacts;
 XR_FUNC XrXirEffectFacts xr_xir_effects_read(const XrXirEffects *effects,uint32_t function);
+/* Read the final facts already owned by this Checked artifact. Function and
+ * witness ordinals belong to its own module. No borrowed storage escapes. */
+XR_FUNC XrXirEffectFacts xr_xir_checked_effects_read(const XrXirArtifact *, uint32_t function);
 /* Copy every existing cause chain into one independent owner on the same
  * compiler memory owner. Invalid/occupied outputs remain intact. */
 XR_FUNC XrXirStatus xr_xir_compile_root_cause_trace_copy(

@@ -303,6 +303,13 @@ static void inline_overflow(void) {
     CHECK(xr_lir_value_layouts_create(module, &key, 1, owner.billing, &set) == XR_LIR_VALUE_LAYOUT_OVERFLOW && !set);
     owner_drop(&owner); CHECK(atomic_load(&owner.audit.final) == 1); xr_lir_module_destroy(module);
 }
+static void reject_layout(Owner *owner, const XrtValuePlanSpec *spec) {
+    CHECK(!xrt_value_plan_admits(spec, NULL));
+    XrtValuePlan *empty = NULL;
+    REJECT_PROVEN("a value plan spec describes one valid layout",
+        xrt_value_plan_new(owner->billing, spec, &empty));
+}
+
 static void callable_layouts(void) {
     XrLirModule *module = NULL; LIR(xr_lir_module_create(NULL, &module));
     XrLirType callback = 0, c_callback = 0, record = 0, optional = 0, outer = 0, array_result = 0, unit = 0, cell_ref = 0;
@@ -374,14 +381,12 @@ static void callable_layouts(void) {
     CHECK(reference.signature.parameter_count == 1 && reference.signature.parameters[0].mode == XR_PARAM_REF &&
         !reference.signature.parameters[0].escaping && reference.signature.parameters[0].type == get(set, XR_LIR_I64) &&
         reference.signature.result == get(set, XR_LIR_I1));
-    XrtValuePlan *invalid = NULL;
+    CHECK(xrt_value_plan_admits(&reference, NULL));
     reference.signature.flags |= XRT_VALUE_C_ABI;
-    REJECT_PROVEN("a value plan spec describes one valid layout",
-        xrt_value_plan_new(owner.billing, &reference, &invalid));
+    reject_layout(&owner, &reference);
     reference.signature.flags = 0;
     reference.signature.result = view(get(set, unit)).signature.result;
-    REJECT_PROVEN("a value plan spec describes one valid layout",
-        xrt_value_plan_new(owner.billing, &reference, &invalid));
+    reject_layout(&owner, &reference);
     XrtValuePlanSpec empty = view(get(set, unit));
     CHECK(!empty.signature.parameter_count && !empty.signature.parameters && view(empty.signature.result).kind == XRT_VALUE_UNIT);
     const XrtValuePlan *seen[32]; size_t count = xr_lir_value_layouts_count(set); CHECK(count <= 32);
@@ -700,6 +705,12 @@ static void throwing_callable_layouts(void) {
         MANAGED(xrt_value_image_get(bound, error_ids[i], &error));
         const XrtValuePlanSpec signature = view(callable);
         CHECK(signature.signature.throws && signature.element == error);
+        CHECK(xrt_value_plan_admits(&signature, NULL) && view(signature.signature.result).kind == XRT_VALUE_RECORD);
+        XrtValuePlanSpec invalid = signature;
+        invalid.element = NULL;
+        reject_layout(&owner, &invalid);
+        invalid.element = signature.signature.result;
+        reject_layout(&owner, &invalid);
     }
     xrt_value_image_drop(&bound);
     xr_lir_value_image_destroy(image);
@@ -716,6 +727,14 @@ typedef struct OptionalMapOwnerRecord {
     int64_t marker;
     XrtHostNullableOwner entries;
 } OptionalMapOwnerRecord;
+
+static void reject_map_transfers(Owner *owner, const XrtValuePlan *plan, void *source, void *empty) {
+    REJECT_PROVEN("a copy reads a valid value into a separate empty home",
+        xrt_value_copy_empty(plan, source, empty));
+    REJECT_PROVEN("a move reads a valid value into a separate empty home",
+        xrt_value_move_empty(plan, source, empty));
+    REJECT_PROVEN("a published payload is a valid value", xrt_value_publish(plan, source, owner->billing));
+}
 
 static void record_map_field_owners(Owner *owner, const XrtValuePlan *plan, XrtManagedHeader *exact) {
     const MapOwnerRecord source = {23, exact};
@@ -760,8 +779,22 @@ static void record_map_owners(Owner *owner, const XrtValuePlan *plan, const XrtV
     CHECK(record_moved.marker == 18 && record_moved.entries.present == 1 && record_moved.entries.owner == maps[0]);
     MANAGED(xrt_value_publish(optional_record, &record_moved, owner->billing));
     xrt_value_drop(optional_record, &record_moved);
+    MapOwnerRecord peer = {37, maps[1]}, empty = {0};
+    reject_map_transfers(owner, record, &peer, &empty);
+    const XrtHostNullableOwner invalid[] = {{1, maps[1]}, {0, maps[0]}, {1, NULL}, {2, maps[0]}};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i) {
+        XrtHostNullableOwner input = invalid[i], output = {0};
+        OptionalMapOwnerRecord wrapped = {19, input}, destination = {0};
+        reject_map_transfers(owner, plan, &input, &output);
+        reject_map_transfers(owner, optional_record, &wrapped, &destination);
+    }
     record_map_field_owners(owner, record, maps[0]);
     typedef struct TaggedOwner { uint8_t tag; XrtManagedHeader *payload; } TaggedOwner;
+    const TaggedOwner bad_arms[] = {{1, maps[1]}, {0, maps[1]}, {2, maps[0]}};
+    for (size_t i = 0; i < sizeof(bad_arms) / sizeof(*bad_arms); ++i) {
+        TaggedOwner source = bad_arms[i], output = {0};
+        reject_map_transfers(owner, map_union, &source, &output);
+    }
     TaggedOwner union_copy = {0}, union_moved = {0};
     const TaggedOwner exact = {1, maps[0]};
     MANAGED(xrt_value_copy_empty(map_union, &exact, &union_copy));
@@ -859,6 +892,16 @@ static void record_map_layouts(void) {
         MANAGED(xrt_value_image_record_map(bound, map_ids[i], &bindings[i]));
         CHECK(element == bindings[i].element && view(map).element == element &&
             xrt_map_record_ops_plan(bindings[i].ops) == element && bindings[i].boxes);
+        const XrtValuePlanSpec fields = view(element);
+        CHECK(fields.field_count == 1 && view(fields.fields[0].type).kind == XRT_VALUE_STRING);
+        XrtValuePlanSpec invalid = view(map);
+        CHECK(xrt_value_plan_admits(&invalid, NULL));
+        invalid.element = fields.fields[0].type;
+        reject_layout(&owner, &invalid);
+        REJECT_PROVEN("an image id names a record Map plan",
+            xrt_value_image_record_map(bound, record_ids[i], &(XrtBoundRecordMap){0}));
+        REJECT_PROVEN("an image id names a JSON Map plan",
+            xrt_value_image_json_map(bound, map_ids[i], &(XrtBoundJsonMap){0}));
     }
     CHECK(bindings[0].element != bindings[1].element);
     const XrtValuePlan *nullable = NULL;
@@ -982,15 +1025,68 @@ static void opaque_storage_layout(uint32_t native_id, const char *owner, const c
     }
 }
 
+/* A mutable declaration alone must not grant a write operation on a
+ * recursively owned arm. The physical slot authorizes construction and reads. */
+static void recursive_class_field_permissions(void) {
+    XrLirModule *module = NULL;
+    LIR(xr_lir_module_create(NULL, &module));
+    const XrLirRecordIdentity node_key = {.module="test",.module_length=4,.name="Node",.name_length=4};
+    const XrLirRecordIdentity tree_key = {.module="test",.module_length=4,.name="Tree",.name_length=4};
+    XrLirRecordField edge = {.name="nodes",.name_length=5,.type=XR_LIR_ARRAY};
+    const XrLirSumVariant arms[] = {{.name="Leaf",.name_length=4},
+        {.name="Group",.name_length=5,.field_count=1}};
+    XrLirType node, tree, payload;
+    LIR(xr_lir_internal_recursive_array_sum(module, &node_key, &edge, 1, arms, 2, &node));
+    const XrLirRecordField field = {.name="root",.name_length=4,.type=node,.flags=XR_LIR_RECORD_MUTABLE};
+    LIR(xr_lir_internal_named_class_type(module, &tree_key, &field, 1, 0, &tree));
+    LIR(xr_lir_array_catalog_install(module));
+    LIR(xr_lir_module_finish(module, NULL));
+    CHECK(xr_lir_class_payload(module, tree, &payload));
+    const XrLirRecordField *fields = NULL;
+    uint32_t count = 0;
+    LIR(xr_lir_aggregate_fields(module, payload, &fields, &count));
+    CHECK(count == 1 && fields[0].type == node && fields[0].flags == XR_LIR_RECORD_MUTABLE);
+
+    Owner owner; owner_new(&owner, SIZE_MAX);
+    XrLirValueLayouts *layouts = NULL;
+    const XrLirValueLayoutKey key = {tree, 0, 0};
+    const XrtBillingStats before = xrt_billing_owner_stats(owner.billing);
+    LAYOUT(xr_lir_value_layouts_create(module, &key, 1, owner.billing, &layouts));
+    const size_t allocations = xrt_billing_owner_stats(owner.billing).allocations - before.allocations;
+    XrtValuePlanSpec spec = view(get(layouts, payload));
+    CHECK(spec.field_count == 1 && !spec.fields[0].flags && spec.fields[0].type == get(layouts, node));
+    CHECK(xrt_value_plan_is_recursive_array_sum(spec.fields[0].type));
+    XrtValueSlotSpec forged = spec.fields[0];
+    forged.flags = XRT_VALUE_FIELD_MUTABLE;
+    spec.fields = &forged;
+    reject_layout(&owner, &spec);
+    xr_lir_value_layouts_destroy(layouts);
+    layouts = NULL;
+    for (size_t allowed = 0; allowed < allocations; ++allowed) {
+        xrt_billing_owner_fail_after(owner.billing, allowed);
+        CHECK(xr_lir_value_layouts_create(module, &key, 1, owner.billing, &layouts) == XR_LIR_VALUE_LAYOUT_OOM && !layouts);
+        const XrtBillingStats after = xrt_billing_owner_stats(owner.billing);
+        CHECK(after.bytes == before.bytes && after.blocks == before.blocks);
+    }
+    xrt_billing_owner_fail_after(owner.billing, SIZE_MAX);
+    xr_lir_module_destroy(module);
+    owner_drop(&owner);
+    CHECK(atomic_load(&owner.audit.final) == 1);
+}
+
 int main(int argc, char **argv) {
 #if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
     if (argc == 2 && rejection_probe(argv[1])) {
         callable_layouts();
+        throwing_callable_layouts();
+        record_map_layouts();
+        recursive_class_field_permissions();
         return 1;
     }
 #endif
     (void)argv;
     CHECK(argc == 1);
+    recursive_class_field_permissions();
     opaque_storage_layout(XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE,
         "stdlib-module-v1:module=3:net:path=10:net/net.xr", "__TlsContextStorage");
     opaque_storage_layout(XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE,

@@ -38,6 +38,7 @@ typedef struct TestReportFile {
     TestReportCase *cases;
     uint32_t tests, next, errors;
     TestReportBytes error;
+    TestReportBytes diagnostic;
     XrSourceCompileStatus source_status;
     XrSourceCompileStage source_stage;
 } TestReportFile;
@@ -231,4 +232,5 @@ static void test_report_file_close(TestReportFile *file) {
         xr_compile_resources_free(file->cases[i].cause.data);
     xr_compile_resources_free(file->cases);
     xr_compile_resources_free(file->error.data);
+    xr_compile_resources_free(file->diagnostic.data);
 }

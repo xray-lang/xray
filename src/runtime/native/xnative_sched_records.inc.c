@@ -208,9 +208,14 @@ XR_FUNC bool xrt_sched_frames_held(XrtScheduler *s) {
 /* The class of a cached block, or SCHED_META_CLASSES when the size is not
  * cached. */
 static unsigned meta_class(size_t size) {
-    if (!SCHED_META_CACHED || !size || size > (size_t)SCHED_META_CLASSES * SCHED_META_CLASS_BYTES)
+#if SCHED_META_CACHED
+    if (!size || size > (size_t)SCHED_META_CLASSES * SCHED_META_CLASS_BYTES)
         return SCHED_META_CLASSES;
     return (unsigned)((size - 1u) / SCHED_META_CLASS_BYTES);
+#else
+    (void)size;
+    return SCHED_META_CLASSES;
+#endif
 }
 
 /* The processor whose ledger keeps this thread's metadata credit, bound to

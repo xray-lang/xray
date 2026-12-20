@@ -178,16 +178,30 @@ typedef struct FieldDeclNode {
 
 // Method declaration node
 // Supports generic methods: add<T: Hashable>(item: T): void { ... }
+// This is the largest AstNode payload. Group fields by alignment to reduce padding in every node.
 typedef struct MethodDeclNode {
     char *name;
     XrParamNode **params;
-    int param_count;
     XrTypeRef *return_type;
     XrThrowsClause throws_clause;
-    XrBorrowOriginSyntaxState borrow_origin_syntax;
     AstBorrowOriginRef *borrow_origins;
-    int borrow_origin_count;
     AstNode *body;
+    XrAttribute **attributes;
+    AstNode **base_args;
+    XrGenericParam **type_params;  // Method-local generic type parameters (with constraints)
+    XrGenericParam **conditions;  // Declaration-owned requirements on enclosing or own parameters
+    XrNosuspendDeclSyntax nosuspend;
+    XrNameSpan receiver_mode_span;
+    XrParamMode receiver_mode;
+    OperatorType op_type;
+    XrBorrowOriginSyntaxState borrow_origin_syntax;
+    int param_count;
+    int required_count;
+    int borrow_origin_count;
+    int attr_count;
+    int base_arg_count;
+    int type_param_count;
+    int condition_count;
     bool is_constructor;
     bool is_override;
     bool is_static;
@@ -197,20 +211,7 @@ typedef struct MethodDeclNode {
     bool is_setter;
     bool is_static_constructor;
     bool is_variadic;
-    XrNameSpan receiver_mode_span;
-    XrParamMode receiver_mode;
-    XrAttribute **attributes;
-    int attr_count;
-    int required_count;
-    AstNode **base_args;
-    int base_arg_count;
     bool is_operator;
-    OperatorType op_type;
-    XrGenericParam **type_params;  // Method-local generic type parameters (with constraints)
-    int type_param_count;
-    XrGenericParam **conditions;  // Declaration-owned requirements on enclosing or own parameters
-    int condition_count;
-    XrNosuspendDeclSyntax nosuspend;
 } MethodDeclNode;
 
 // new expression node

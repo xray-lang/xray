@@ -10,6 +10,7 @@
  * KEY CONCEPT: Checked definitions enter the existing inventory without an AST.
  */
 #include "xxir_internal.h"
+#include "xxir_library_catalog_internal.h"
 #include "xxir_library_import_shape.inc.c"
 #include "xxir_source_library_names.inc.c"
 #include "xxir_source_receive_control.inc.c"
@@ -44,14 +45,15 @@ static bool source_library_view(SourceContext *ctx,uint32_t module,
         (view->dependency_count && !resource->dependencies)) {
         return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"Checked library module view disagrees with its declaration");
     }
+    uint32_t progress=0;
     for (size_t byte = 0; byte < length; ++byte) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
+        if (!source_receive_step(ctx,&progress)) return false;
         if (view->name[byte] != spec->canonical[byte]) {
             return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"Checked library module identity is invalid");
         }
     }
     for (uint32_t e = 0; e < view->dependency_count; ++e) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
+        if (!source_receive_step(ctx,&progress)) return false;
         const XrModuleResourceBinding *edge = resource->dependencies[e];
         int target = spec->dep_indices[e];
         if (!edge || edge->checked != artifact || edge->checked_module != view->dependencies[e] ||
@@ -59,27 +61,48 @@ static bool source_library_view(SourceContext *ctx,uint32_t module,
             return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"Checked library dependency view is invalid");
         }
     }
-    return true;
+    return source_request_poll(ctx,NULL);
+}
+/* Checked decode and catalog publication already proved effects, ranges and
+ * import shape for this immutable template. A different structural budget
+ * must still admit the complete input before any reachable subset is used. */
+static bool source_library_admitted(const SourceContext *ctx,const XrXirArtifact *artifact) {
+    const XrXirCompileLimits *a=&artifact->context.limits,*b=&ctx->compile.limits;
+    return artifact->module.stage==XR_XIR_CHECKED && !artifact->evaluation_only &&
+        artifact->module.provenance && artifact->module.provenance->kind==XR_XIR_EVIDENCE_TEMPLATE &&
+        artifact->source_facts && artifact->checked_effects &&
+        a->functions==b->functions && a->parameters==b->parameters && a->blocks==b->blocks &&
+        a->instructions==b->instructions && a->frame_bytes==b->frame_bytes;
 }
 static const XrXirModule *source_library_module(SourceContext *ctx,uint32_t module) {
+    if (!source_request_poll(ctx,NULL)) return NULL;
     const XrModuleResourceBinding *resource=ctx->graph->specs[module].resource;
+    const XrXirLibraryCatalog *catalog=ctx->graph->resolver ? ctx->graph->resolver->config.catalog : NULL;
+    if (catalog && !xir_library_catalog_owns(catalog,resource)) {
+        source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"Checked library binding is not owned by this catalog");return NULL;
+    }
     if(!resource||!resource->checked){source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"Checked library resource is missing");return NULL;}
     const XrXirArtifact *artifact=resource->checked;
     const XrXirCompileContext *owner=xr_xir_compile_artifact_context(artifact);
     if (!owner || owner->resources!=ctx->compile.resources) {
         source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"Checked library has a foreign resource owner");return NULL;
     }
+    if (catalog && (!xr_xir_target_is_host(&ctx->target) || !xr_xir_target_equal(&artifact->target,&ctx->target))) {
+        source_fail(ctx,NULL,XR_XIR_BAD_LAYOUT,"Checked library target does not match this request");return NULL;
+    }
     const XrXirModule *library=xr_xir_compile_artifact_module(artifact);
     if(library->linkage_kind!=XR_XIR_LIBRARY||!library->function_count){
         source_fail(ctx,NULL,XR_XIR_BAD_STAGE,"Checked library kind is required");return NULL;
     }
-    const XrXirConstruction *construction=xr_xir_compile_artifact_construction(artifact);
-    XrXirStatus status=xir_compile_verify_effects_input(&ctx->compile,(XirEffectInput){library,construction,ctx->request},NULL,NULL);
-    if(status!=XR_XIR_OK){source_fail(ctx,NULL,status,"Checked library verification failed");return NULL;}
-    status=library_catalog_shape(library,construction);
-    if(status!=XR_XIR_OK){source_fail(ctx,NULL,status,"Checked library import subset is not admitted");return NULL;}
-    status=xir_checked_library_ranges_verify(artifact,ctx->request);
-    if(status!=XR_XIR_OK){source_fail(ctx,NULL,status,"Checked library diagnostic ranges are invalid");return NULL;}
+    if (XR_XIR_PARANOID || !catalog || !source_library_admitted(ctx,artifact)) {
+        const XrXirConstruction *construction=xr_xir_compile_artifact_construction(artifact);
+        XrXirStatus status=xir_compile_verify_effects_input(&ctx->compile,(XirEffectInput){library,construction,ctx->request},NULL,NULL);
+        if(status!=XR_XIR_OK){source_fail(ctx,NULL,status,"Checked library verification failed");return NULL;}
+        status=library_catalog_shape(library,construction);
+        if(status!=XR_XIR_OK){source_fail(ctx,NULL,status,"Checked library import subset is not admitted");return NULL;}
+        status=xir_checked_library_ranges_verify(artifact,ctx->request);
+        if(status!=XR_XIR_OK){source_fail(ctx,NULL,status,"Checked library diagnostic ranges are invalid");return NULL;}
+    }
     return source_library_view(ctx,module,artifact,library)?library:NULL;
 }
 static const XrXirModule *source_owned_module_view(SourceContext *ctx,uint32_t module) {

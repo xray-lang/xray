@@ -95,6 +95,39 @@ static void test_raw_fixed_failures(void) {
             "[Uncaught Panic] E0430: array index out of range: -1 (length 1)\n" :
             "[Uncaught Panic] E0430: array index out of range: 1 (length 1)\n");
         xr_rbc_execution_free(&execution);
+        if (scenario >= 3) {
+            /* Give GET its own site and swap the IDs between the two bounds
+             * errors. A stale NEW site or a constant ID must not pass both. */
+            const uint32_t get_id = scenario == 3 ? 1u : 2u;
+            const uint32_t new_id = scenario == 3 ? 2u : 1u;
+            const uint32_t trace_ids[] = {0, new_id, 0, get_id, 0};
+            XrtSourceLocation sites[2];
+            sites[get_id - 1] = point;
+            sites[new_id - 1] = (XrtSourceLocation){"fixed-new.xr", 12, 36, 4, 36, 12};
+            XrRbcFunction traced = function;
+            traced.source_ids = trace_ids;
+            XrRbcModule replay = module;
+            replay.functions = &traced;
+            XrtLocationOwner *mapped = NULL;
+            CHECK(xrt_locations_create(sites, 2, &mapped) == XRT_LOCATION_OK);
+            CHECK(xr_rbc_word_op(code[1]) == XR_RBC_AGGREGATE_ACCESS && (code[1] >> 16) == 0 &&
+                accesses[0].operation == XR_RBC_AGGREGATE_NEW && traced.source_ids[1] != traced.source_ids[3]);
+            CHECK(xr_rbc_word_op(code[3]) == XR_RBC_AGGREGATE_ACCESS && (code[3] >> 16) == 1 &&
+                accesses[1].operation == XR_RBC_AGGREGATE_GET);
+            const XrtSourceLocation *site = xrt_locations_get(mapped, traced.source_ids[3]);
+            CHECK(site && site->path_length == 12 && !memcmp(site->path, "fixed-get.xr", 12));
+            CHECK(site->line == 37 && site->column == 4 && site->end_line == 37 && site->end_column == 12);
+            XrRbcExecution *probe = NULL;
+            CHECK(xr_rbc_module_prepare(&replay, 0, NULL, 0, mapped, &probe) == XR_RBC_OK);
+            xrt_locations_release(mapped);
+            xr_rbc_execution_enable_fatal_trace(probe);
+            VM_FATAL(xr_rbc_execution_run(probe), scenario == 3 ?
+                "[Uncaught Panic] E0430: array index out of range: -1 (length 1)\n"
+                "Stack trace:\n    at fixed-get.xr:37:4\n" :
+                "[Uncaught Panic] E0430: array index out of range: 1 (length 1)\n"
+                "Stack trace:\n    at fixed-get.xr:37:4\n");
+            CHECK(xr_rbc_execution_free(&probe) == XR_OS_IO_OK);
+        }
     }
     constants[0] = 37; constants[1] = 0;
     for (unsigned scenario = 0; scenario < 7; ++scenario) {

@@ -1,0 +1,7 @@
+struct Row { items: [u8; 2] }
+fn change(index: i64) {
+    var row = Row{items: [1, 2]}
+    row.items[index] = 7
+    print(row.items[0])
+}
+change(2)

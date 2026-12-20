@@ -5,11 +5,11 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xnative_output.c - Shared line output and standalone failure diagnostics
+ * xnative_output.c - Shared line output and failure diagnostics
  *
  * KEY CONCEPT:
- *   Successful output needs no execution lookup. Failure is handed to the
- *   active root only after the I/O helper has restored its local OS state.
+ *   Successful output needs no execution lookup. Release the print lock
+ *   and host guard before invoking the fatal exit.
  */
 #include "xnative_execution.h"
 #include "xnative_status.h"
@@ -143,12 +143,6 @@ XR_FUNC bool xrt_output_failure_format(const XrtSourceMap *map, XrtOutputFailure
     if (failure.domain == XRT_IO_NONE) return xr_value_format_text(*sink, " [no system code]\n");
     return xr_value_format_text(*sink, failure.domain == XRT_IO_WINDOWS ? " [win32=" : " [errno=") &&
         diagnostic_number(*sink, failure.code) && xr_value_format_text(*sink, "]\n");
-}
-
-XR_FUNC XR_NORET void xrt_output_exit(const XrtSourceMap *map, XrtIoResult failure,
-    XrtOutputOperation operation, uint32_t id) {
-    (void)xrt_output_failure_format(map, (XrtOutputFailure){.io=failure,.operation=operation,.source_id=id}, &stderr_sink);
-    _Exit(74);
 }
 
 /* Tasks on different threads print whole lines: no other line lands between

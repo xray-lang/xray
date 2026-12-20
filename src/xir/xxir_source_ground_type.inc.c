@@ -193,7 +193,7 @@ static bool source_ground_read_type(SourceContext *ctx, AstNode *node, uint32_t 
         const XrNativeMemberDeclaration *native = source_array_member(ctx, member, member->as.member_access.name);
         if (!native || native->operation != XR_NATIVE_OPERATION_ARRAY_WITH_CAPACITY || !native->is_static)
             return source_fail(ctx, member, XR_XIR_BAD_TYPE, "Array static member has no admitted result contract");
-        if (!source_array_static_type(ctx, object, &output->type)) return false;
+        if (!source_array_static_type(ctx, object, XR_XIR_UNIT, &output->type)) return false;
         output->present = true; return true;
     }
     if (call) {

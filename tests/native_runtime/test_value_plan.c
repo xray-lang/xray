@@ -194,9 +194,24 @@ static void retain_failure_and_alias(void) {
     XrtValuePlan *octet = scalar(&f,XRT_VALUE_U8,1,1);
     XrtValuePlan *pod = new_plan(&f,(XrtValuePlanSpec){.kind=XRT_VALUE_FIXED_INT,.size=8,.alignment=1,
         .count=8,.element=octet});
+    /* Keep the source live and vary only the distance between the two eight-byte homes. */
+    const unsigned char expected[16] = {1,2,3,4,5,6,7,8};
+    unsigned char bytes[sizeof(expected)];
+    memcpy(bytes, expected, sizeof(bytes));
+    REJECT_PROVEN("a copy reads a valid value into a separate empty home",
+        xrt_value_copy_empty(pod, bytes, bytes + 1));
+    OK(xrt_value_copy_empty(pod, bytes, bytes + 8));
+    CHECK(!memcmp(bytes, expected, 8) && !memcmp(bytes + 8, expected, 8));
+    xrt_value_drop(pod, bytes);
+    CHECK(!memcmp(bytes, expected + 8, 8));
+    REJECT_PROVEN("a move reads a valid value into a separate empty home",
+        xrt_value_move_empty(pod, bytes + 8, bytes + 7));
+    OK(xrt_value_move_empty(pod, bytes + 8, bytes));
+    CHECK(!memcmp(bytes, expected, sizeof(bytes)));
+    xrt_value_drop(pod, bytes);
     xrt_value_plan_drop(pod); xrt_value_plan_drop(octet);
     xrt_value_plan_drop(plan); fixture_done(&f);
-    puts("inline partial retain rollback, duplicate real owners and overlap rejection passed");
+    puts("inline partial retain rollback, duplicate real owners and adjacent transfers passed");
 }
 static void nullable_values(void) {
     Fixture f; fixture_init(&f, SIZE_MAX, true);
@@ -1147,16 +1162,29 @@ static void scalar_field_exclusivity(void) {
     CHECK(type == integer);
     XrtClassFieldAccess other = edit.access;
     other.index = 1;
-    XrtClassI64Borrow held = {0};
+    XrtClassI64Borrow held = {0}, second = {0};
     OK(xrt_class_i64_borrow_begin(&edit.access, &held));
     CHECK(held.owner == edit.access.instance && held.field == edit.address && *held.field == 10);
+    CHECK(held.busy && *held.busy && xr_signed_rc_read(&held.owner->references) == 2);
     REJECT_PROVEN("a field borrow starts with an empty claim", xrt_class_i64_borrow_begin(&edit.access, &held));
+    REJECT_PROVEN("a busy domain is never reentered", xrt_class_i64_borrow_begin(&edit.access, &second));
     xrt_class_i64_borrow_end(&held);
-    REJECT_PROVEN("a field edit has a callback", xrt_class_edit_i64_field(&edit.access, NULL, &edit));
     CHECK(!held.owner && !held.field && !held.busy);
+    CHECK(xr_signed_rc_read(&edit.access.instance->references) == 1);
+    OK(xrt_class_i64_borrow_begin(&edit.access, &second));
+    CHECK(second.owner == edit.access.instance && second.field == edit.address && *second.field == 10);
+    CHECK(second.busy && *second.busy && xr_signed_rc_read(&second.owner->references) == 2);
+    xrt_class_i64_borrow_end(&second);
+    CHECK(!second.owner && !second.field && !second.busy);
+    CHECK(xr_signed_rc_read(&edit.access.instance->references) == 1);
+    REJECT_PROVEN("a field edit has a callback", xrt_class_edit_i64_field(&edit.access, NULL, &edit));
     STATUS(xrt_class_edit_i64_field(&other, edit_scalar_field, &edit), XRT_MANAGED_ARGUMENT);
     other.index = 2;
     STATUS(xrt_class_edit_i64_field(&other, edit_scalar_field, &edit), XRT_MANAGED_BOUNDS);
+    other = edit.access;
+    other.plan = row;
+    REJECT_PROVEN("a field is read through the instance's class or an ancestor",
+        xrt_class_edit_i64_field(&other, edit_scalar_field, &edit));
     atomic_store(&edit.access.instance->references, INT32_MAX);
     STATUS(xrt_class_edit_i64_field(&edit.access, edit_scalar_field, &edit), XRT_MANAGED_REFCOUNT);
     atomic_store(&edit.access.instance->references, 1);
@@ -1621,6 +1649,7 @@ int main(int argc, char **argv) {
     if (argc == 2 && rejection_probe(argv[1])) {
         record_with_callback_enum();
         scalar_field_exclusivity();
+        retain_failure_and_alias();
         return 1;
     }
 #endif

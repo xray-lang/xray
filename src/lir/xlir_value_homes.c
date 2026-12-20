@@ -608,8 +608,8 @@ static bool lir_home_chain_transfers(LirHomeCompiler *c, const XrLirOwnershipPla
  * argument. */
 static bool lir_home_retires(const XrLirModule *module, const XrLirInstructionView *v, uint32_t a) {
     switch (v->op) {
-    case XR_LIR_STRING_HELD_DROP:
-    case XR_LIR_ARRAY_HELD_DROP: case XR_LIR_ARRAY_DROP: case XR_LIR_STRING_DROP: case XR_LIR_MAP_DROP: case XR_LIR_VALUE_DROP:
+    case XR_LIR_HELD_DROP:
+    case XR_LIR_ARRAY_DROP: case XR_LIR_STRING_DROP: case XR_LIR_MAP_DROP: case XR_LIR_VALUE_DROP:
     case XR_LIR_ARRAY_HOLD: case XR_LIR_ARRAY_UNHOLD: case XR_LIR_STRING_HOLD: case XR_LIR_STRING_UNHOLD:
     case XR_LIR_RET:
         return a == 0;
@@ -842,15 +842,14 @@ static bool lir_home_stationary_owners(LirHomeBuilder *builder, const XrLirOwner
  * and appends keep it, and a return ends it. */
 static bool lir_landing_use(XrLirType type, XrLirOp op, uint32_t operand) {
     if (op == XR_LIR_RET) return operand == 0;
+    if (op == XR_LIR_HELD_DROP) return operand == 0 && (type == XR_LIR_STRING || type == XR_LIR_ARRAY);
     switch (type == XR_LIR_STRING ? op : XR_LIR_OP_INVALID) {
-    case XR_LIR_STRING_HELD_DROP:
     case XR_LIR_STRING_HOLD: case XR_LIR_STRING_UNHOLD: case XR_LIR_STRING_HELD_APPEND: case XR_LIR_STRING_HELD_LEN:
         return operand == 0;
     default: break;
     }
     switch (type == XR_LIR_ARRAY ? op : XR_LIR_OP_INVALID) {
     case XR_LIR_ARRAY_HOLD: case XR_LIR_ARRAY_UNHOLD:
-    case XR_LIR_ARRAY_HELD_DROP:
     case XR_LIR_ARRAY_HELD_GET: case XR_LIR_ARRAY_HELD_SET: case XR_LIR_ARRAY_HELD_PUSH: case XR_LIR_ARRAY_HELD_LEN:
         return operand == 0;
     default:

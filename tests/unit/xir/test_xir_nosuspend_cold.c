@@ -154,6 +154,26 @@ static void expectation_signatures(const char *root, const XrModuleIdentityAutho
         if (i<2) CHECK(strstr(diagnostic.message,"E0331") && strstr(diagnostic.message,i?"Other":"TestFailure"));
         if (i>=5) CHECK(strstr(diagnostic.message,"does not exist; "));
     }
+    /* A single generic type binds both arguments. Keep each mismatch in a
+     * fresh source so a failure cannot hide the next argument pair. */
+    static const struct {
+        const char *arguments;
+        int column;
+    } mismatches[] = {{"actual, expected", 25}, {"expected, actual", 27}, {"1, 1.0", 20}};
+    for (size_t i = 0; i < sizeof(mismatches) / sizeof(*mismatches); ++i) {
+        char text[256];
+        int n = snprintf(text, sizeof(text),
+            "@test\nfn probe() {\n    var actual: i64 = 1\n    var expected: f64 = 1.0\n"
+            "    expectEqual(%s)\n}\n", mismatches[i].arguments);
+        CHECK(n > 0 && (size_t)n < sizeof(text));
+        XrXirSourceResult result = {0};
+        XrXirSourceDiagnostic diagnostic = {0};
+        XrXirStatus status = check_text(&compile, root, authority, "equality.xr", text, XR_XIR_PROGRAM,
+            NULL, &result, &diagnostic);
+        CHECK(status == XR_XIR_BAD_TYPE && !result.checked && !result.snapshot);
+        CHECK(diagnostic.line == 5 && diagnostic.column == mismatches[i].column);
+        CHECK(!strcmp(diagnostic.message, "expression cannot satisfy its declared type"));
+    }
     char entry[2048];
     int length = snprintf(entry, sizeof(entry), "%s/observed.xr", root);
     CHECK(length > 0 && (size_t)length < sizeof(entry));

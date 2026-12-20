@@ -11,11 +11,10 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.lir_refusal import paranoid_build, publish_refusal, read_catalogue, valid_lowering_refusal
 from xraytest import proc
 from xraytest.artifacts import complete_native_artifacts
 from xraytest.diagnostics import fixture_stderr
-
-BUILD_SECONDS = 120
 
 
 def main() -> None:
@@ -30,17 +29,10 @@ def main() -> None:
     args = parser.parse_args()
     root, binary = args.root.resolve(), args.binary.resolve()
     fixtures = root / args.fixtures
-    manifest = fixtures / "cases.json"
-
-    def unique_fields(pairs):
-        fields = {}
-        for key, value in pairs:
-            if key in fields:
-                parser.error(f"{manifest}: duplicate key {key!r}")
-            fields[key] = value
-        return fields
-
-    cases = json.loads(manifest.read_text(encoding="utf-8"), object_pairs_hook=unique_fields)
+    try:
+        cases = read_catalogue(fixtures / "cases.json")
+    except ValueError as exc:
+        parser.error(str(exc))
     if not cases:
         parser.error("Error call fixtures and cases.json must match exactly")
     variant_sources = any("source" in case for case in cases.values())
@@ -69,6 +61,8 @@ def main() -> None:
             source = fixtures / case.get("source", f"{name}.xr")
             by_source.setdefault(source, []).append((name, case))
 
+    has_refusals = any("lowering_error" in variants[0][1] for variants in by_source.values())
+    paranoid = paranoid_build(binary) if has_refusals else False
     args.output.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="try-assert-", dir=args.output.resolve()))
     environment = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), NO_COLOR="1", XRAY_BACKTRACE="0")
@@ -124,7 +118,7 @@ def main() -> None:
         command = [binary, "build", source, "-o", executable]
         if args.compiler:
             command += ["--cc", args.compiler]
-        return run(label + "-build", command, timeout=BUILD_SECONDS)
+        return run(label + "-build", command)
 
     identity = run("version", [binary, "--version", "--json"])
     if identity[0] or identity[2]:
@@ -180,7 +174,7 @@ def main() -> None:
             name: run_fixture(name + "-vm", [binary, "run", source], case)
             for name, case in variants
         }
-        emitted = run(label + "-c", [binary, "build", "-c", source, "-o", generated], timeout=BUILD_SECONDS)
+        emitted = run(label + "-c", [binary, "build", "-c", source, "-o", generated])
         if not variant_sources and "source_error" in first_case:
             expected = (source.name + first_case["source_error"]).encode("utf-8")
             lines = checked[2].splitlines()
@@ -198,11 +192,18 @@ def main() -> None:
             if checked != (0, b"", b""):
                 failures.append((label, "Source acceptance before lowering refusal", checked))
             for phase, actual in (("VM", vm_results[first_name]), ("C emission", emitted), ("native build", built)):
-                if actual != expected:
-                    failures.append((label, phase + " lowering refusal", actual, expected))
+                if not valid_lowering_refusal(source, lowering_error, actual, paranoid=paranoid):
+                    detail = ("paranoid abort at a lowering site", expected[2]) if paranoid else expected
+                    failures.append((label, phase + " lowering refusal", actual, detail))
+            if vm_results[first_name] != emitted or emitted != built:
+                failures.append((label, "inconsistent lowering refusal", vm_results[first_name], emitted, built))
             artifacts = sorted(path.name for path in products.iterdir())
             if artifacts:
                 failures.append((label, "lowering refusal published artifacts", artifacts))
+            if (paranoid and not artifacts and checked == (0, b"", b"") and vm_results[first_name] == emitted == built
+                    and valid_lowering_refusal(source, lowering_error, built, paranoid=True)):
+                key = "fixture/" + source.relative_to(root).as_posix()
+                publish_refusal(key, source, source, lowering_error, built[2])
             continue
 
         expected_results = {

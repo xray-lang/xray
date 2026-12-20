@@ -46,6 +46,9 @@ def main():
         (args.logs / (label + '.stdout')).write_bytes(output)
         (args.logs / (label + '.stderr')).write_bytes(result.stderr)
         (args.logs / (label + '.exit')).write_text(str(result.returncode))
+        if mode == 'host-ok':
+            assert (result.returncode, output, result.stderr) == (0, b'cleanup\n', b''), (label, result)
+            return
         if mode.startswith('nested') and int(order) in (1, 3, 4):
             expected = (b'[Uncaught Panic] E0420: division by zero\n' if int(order) in (1, 4)
                         else b'[Uncaught Panic] E0421: modulo by zero\n')
@@ -71,6 +74,8 @@ def main():
                 location = b'memory-module-v1:id=12:lir-lowering:2:1-2:1'
             elif mode.startswith('nested') and order == '0':
                 location = b'outer.xr:33:2'
+            elif mode.startswith('host-'):
+                location = b'cleanup.xr:3:5'
             buffered = mode.endswith('flush')
             operation = b'flush' if buffered else b'write'
             system = (b'win32=5' if buffered else b'win32=6') if os.name == 'nt' else (
@@ -103,6 +108,9 @@ def main():
     for mode in ('nested', 'nested-string'):
         for kind in range(6):
             run(mode, str(kind))
+    for state in ('unwind', 'pending'):
+        for kind in ('ok', 'write', 'flush', 'pipe', 'pipe-flush'):
+            run('host-' + kind, state, pipe=kind.startswith('pipe'))
     for mode in ('panic-div', 'panic-rem', 'panic-bad-sink'):
         for order in ('program-first', 'outcome-first'):
             run(mode, order)

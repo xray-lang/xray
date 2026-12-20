@@ -9,6 +9,7 @@
 #include "lir/xlir_lower.h"
 #include "toolchain/xcompiler_session.h"
 #include "vm/register/xrbc_lir.h"
+#include "runtime/native/xnative_execution.h"
 #include "xir/xxir_generic.h"
 #include "xir/xxir_library_catalog.h"
 #include "xir/xxir_source.h"
@@ -58,6 +59,11 @@ static int run_vm(const XrLirLowered *lowered, CatalogSiteCheck check_site, cons
     XrRbcExecution *execution = NULL;
     CHECK(xr_rbc_program_prepare(program, NULL, 0, &execution) == XR_RBC_OK);
     xr_rbc_program_destroy(program);
+    if (fatal) {
+        char *trace = xrt_environment_setting_read("XRAY_BACKTRACE");
+        if (trace && !strcmp(trace, "1")) xr_rbc_execution_enable_fatal_trace(execution);
+        xrt_environment_setting_release(trace);
+    }
     XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
     CHECK(!fatal && outcome && xr_rbc_outcome_status(outcome) == XR_RBC_OK);
     xr_rbc_outcome_free(&outcome);

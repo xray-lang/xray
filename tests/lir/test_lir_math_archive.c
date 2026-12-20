@@ -10,6 +10,7 @@
  * select the generated lerp implementation, then run this same admitted code.
  */
 #include "app/cli/xcli_lir.h"
+#include "base/xcompile_resources.h"
 #include "lir/xlir_source.h"
 #include "vm/register/xrbc_lir.h"
 #include "xir/xxir_builtin_stdlib.h"
@@ -58,6 +59,60 @@ static void check_selection(const XrLirSourceRequest *request, const XrXirBuilti
     xr_rbc_program_destroy(bytecode(&lowered, expected));
 }
 
+/* Keep the real code, source fingerprint and target. Only the interface row
+ * changes, so a zero CALLN count proves that the checked contract mattered. */
+static void check_contract(const XrLirSourceRequest *request, uint32_t row) {
+    XrXirBuiltinStdlibModule archive = xray_stdlib_math_interface;
+    CHECK(row < archive.function_count);
+    void *memory = NULL;
+    CHECK(xr_compile_resources_calloc(request->resources, archive.function_count,
+        sizeof(*archive.functions), &memory) == XR_COMPILE_RESOURCE_OK);
+    XrXirBuiltinFunction *functions = memory;
+    memcpy(functions, archive.functions, archive.function_count * sizeof(*functions));
+    archive.functions = functions;
+    XrXirBuiltinFunction *entry = &functions[row];
+    const XrXirBuiltinFunction original = *entry;
+    CHECK(original.parameter_count == 3 && original.parameters);
+    XrXirBuiltinParameter parameters[3];
+    memcpy(parameters, original.parameters, sizeof(parameters));
+    entry->parameters = parameters;
+    check_selection(request, &archive, 2);
+    for (uint32_t p = 0; p < 3; ++p) {
+        parameters[p].name = original.parameters[(p + 1) % 3].name;
+        check_selection(request, &archive, 0);
+        parameters[p] = original.parameters[p];
+    }
+    parameters[2].name.length = UINT32_MAX;
+    check_selection(request, &archive, 0);
+    parameters[2] = original.parameters[2];
+    parameters[2].name.bytes = NULL;
+    check_selection(request, &archive, 0);
+    entry->parameters = NULL;
+    check_selection(request, &archive, 0);
+    *entry = original;
+    entry->promises ^= XR_XIR_FUNCTION_NO_SUSPEND;
+    check_selection(request, &archive, 0);
+    *entry = original;
+    entry->control.suspend = original.control.suspend == XR_XIR_EFFECT_NONE ? XR_XIR_EFFECT_MAY : XR_XIR_EFFECT_NONE;
+    check_selection(request, &archive, 0);
+    *entry = original;
+    entry->control.throws = original.control.throws == XR_XIR_EFFECT_NONE ? XR_XIR_EFFECT_MAY : XR_XIR_EFFECT_NONE;
+    check_selection(request, &archive, 0);
+    *entry = original;
+    entry->root.requires_root = !original.root.requires_root;
+    check_selection(request, &archive, 0);
+    *entry = original;
+    entry->root.unresolved = !original.root.unresolved;
+    check_selection(request, &archive, 0);
+    *entry = original;
+    entry->root.requires_pinned = !original.root.requires_pinned;
+    check_selection(request, &archive, 0);
+    *entry = original;
+    entry->name.bytes = NULL;
+    check_selection(request, &archive, 0);
+    xr_compile_resources_free(memory);
+}
+
 static void check_fallback(const XrLirSourceRequest *request) {
     check_selection(request, &xray_stdlib_math_interface, 2);
     check_selection(request, NULL, 0);
@@ -79,9 +134,19 @@ static void check_fallback(const XrLirSourceRequest *request) {
         }
     }
     CHECK(lerp);
+    check_contract(request, lerp->function_row);
     const XrXirBuiltinScalarBinding duplicate[] = {*lerp, *lerp};
     altered.binding_count = 2;
     altered.bindings = duplicate;
+    check_selection(request, &altered, 0);
+    altered = xray_stdlib_math_interface;
+    altered.bindings = NULL;
+    check_selection(request, &altered, 0);
+    altered = xray_stdlib_math_interface;
+    altered.functions = NULL;
+    check_selection(request, &altered, 0);
+    altered = xray_stdlib_math_interface;
+    altered.canonical.bytes = NULL;
     check_selection(request, &altered, 0);
 }
 

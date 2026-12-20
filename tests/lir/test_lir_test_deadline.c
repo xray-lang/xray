@@ -78,8 +78,14 @@ int main(int argc, char **argv) {
 
 #include "lir/xlir_c.h"
 #include "vm/register/xrbc_lir.h"
+#ifdef _WIN32
+#include "../unit/test_win_compat.h"
+#endif
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+    xr_test_suppress_dialogs();
+#endif
     CHECK(argc == 4 || argc == 5);
     const char *mode = argc == 5 ? argv[4] : "explicit";
     bool frozen = !strcmp(mode, "frozen"), acyclic = !strcmp(mode, "acyclic");
@@ -98,7 +104,8 @@ int main(int argc, char **argv) {
     XrLirSourceFailure failure = {0};
     XrLirTestPlan *plan = NULL;
     XrLirSourceStatus compiled = automatic ? xr_lir_compile_test_plan_selected(&request,
-        frozen ? "test_with_timeout" : NULL, &plan, &failure) : xr_lir_compile_test_plan(&request, &plan, &failure);
+        (XrLirTestSelection){.substring=frozen ? "test_with_timeout" : NULL}, &plan, &failure) :
+        xr_lir_compile_test_plan(&request, &plan, &failure);
     if (suspending_root || declared) {
         CHECK(compiled == XR_LIR_SOURCE_LOWER_FAILED && !plan &&
             strstr(failure.lower.diagnostic.message, "test deadline requires a synchronous action throwing only TestFailure"));

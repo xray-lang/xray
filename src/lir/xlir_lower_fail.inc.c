@@ -213,7 +213,7 @@ static bool lower_fail_landing_from(LowerFunction *f, uint32_t b, XrLirBlock fai
             .operand_count=1};
         good = lower_build(c, xr_lir_block_parameter(c->module, failure, a + 1, &retired));
         if (good && c->module->functions[f->function.id - 1].values[retired.id - 1].held)
-            drop.op = types[a + 1] == XR_LIR_STRING ? XR_LIR_STRING_HELD_DROP : XR_LIR_ARRAY_HELD_DROP;
+            drop.op = XR_LIR_HELD_DROP;
         drop.operands = &retired;
         good = good && lower_build(c, xr_lir_emit_effect(c->module, failure, &drop));
     }
@@ -234,11 +234,7 @@ static bool lower_fail_landing_frontier(LowerFunction *f, uint32_t b, uint32_t *
     while (point && (block->instructions[point - 1].view.op == XR_LIR_FAIL_BR ||
         block->instructions[point - 1].view.op == XR_LIR_FAIL_STATUS)) --point;
     if (!point || !xr_lir_guard_released_on_failure(block->instructions[point - 1].view.op)) return true;
-    uint32_t parent = 0;
-    if (xr_xir_cleanup_frontier(f->source, *frontier, &parent) != XR_XIR_OK)
-        return lower_unsupported(f->owner, "invalid cleanup frontier on a failure landing");
-    *frontier = parent;
-    return true;
+    return lower_cleanup_parent(f, *frontier, frontier);
 }
 /* Records a pad in front of LANDING, the target of the failure edge of the
  * point that ends POINT, a piece of block B. */
@@ -406,6 +402,12 @@ static bool lower_fail_await(LowerFunction *f, uint32_t b, XrLirInstruction *awa
     *landed = false;
     if (!lower_can_cancel(f) || !lower_fail_admitted_padded(f, b, true)) return true;
     if (await->edge_count == 2) return lower_fail_invoke_dispatch(f, b, await);
+    /* A failed join has dropped the group. Resolve the outer landing
+     * before allocating the values that its failure edge must carry. */
+    const XrXirBlock *source = &f->source->blocks[b];
+    uint32_t frontier = source->frontier;
+    const XrXirInstruction *term = &f->source->instructions[source->first + source->count - 1];
+    if (term->op == XR_XIR_SCOPE_JOIN && !lower_cleanup_parent(f, frontier, &frontier)) return false;
     LowerGuardOwners owners = {0};
     bool admitted = false;
     bool good = lower_fail_owners(f, f->blocks[b], 0, &owners, &admitted);
@@ -414,16 +416,6 @@ static bool lower_fail_await(LowerFunction *f, uint32_t b, XrLirInstruction *awa
         xr_free(owners.types);
         xr_free(owners.values);
         return good && lower_unsupported(c, "await with a borrowed or held owner in a recovered function");
-    }
-    /* A failed join has drained and dropped its group, so its landing runs
-     * the cleanup code outside the group's own. */
-    uint32_t frontier = f->source->blocks[b].frontier;
-    const XrXirInstruction *term = &f->source->instructions[f->source->blocks[b].first + f->source->blocks[b].count - 1];
-    if (term->op == XR_XIR_SCOPE_JOIN) {
-        uint32_t parent = 0;
-        if (xr_xir_cleanup_frontier(f->source, frontier, &parent) != XR_XIR_OK)
-            return lower_unsupported(c, "task scope join without its cleanup frontier");
-        frontier = parent;
     }
     /* The failure edge carries every owner the ordinary edges carry. */
     XrLirType *types = lower_alloc(c, (size_t)owners.count + 1, sizeof(*types));
@@ -580,12 +572,7 @@ static bool lower_fail_invoke_dispatch(LowerFunction *f, uint32_t b, XrLirInstru
     /* A status escaping the invoke unwinds its live cleanup frontier. */
     uint32_t frontier = f->source->blocks[b].frontier;
     /* On a failed join the group has already drained and been dropped. */
-    if (call->op == XR_LIR_SCOPE_JOIN) {
-        uint32_t parent = 0;
-        if (xr_xir_cleanup_frontier(f->source, frontier, &parent) != XR_XIR_OK)
-            return lower_unsupported(c, "task scope join without its cleanup frontier");
-        frontier = parent;
-    }
+    if (call->op == XR_LIR_SCOPE_JOIN && !lower_cleanup_parent(f, frontier, &frontier)) return false;
     XrLirBlock handler = call->edges[1].target;
     const XrLirBlockData *target = &function->blocks[handler.id - 1];
     uint32_t count = target->parameter_count;

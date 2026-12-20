@@ -221,6 +221,8 @@ XR_FUNC void xr_lir_module_destroy(XrLirModule *m) {
     }
     xr_free(m->types);
     xr_free(m->type_index);
+    xr_free(m->record_declarations.slots);
+    xr_free(m->function_names.slots);
     xr_free(m->failure_path);
     lir_state_layout_free(&m->state_layout);
     xr_free(m);
@@ -567,23 +569,33 @@ XR_FUNC XrLirStatus xr_lir_declare_function(XrLirModule *m, const XrLirFunctionS
         return status;
     if (!output || !lir_function_spec_valid(m, spec))
         return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
-    for (uint32_t i = 0; i < m->function_count; ++i)
-        if (m->functions[i].name_length == spec->name_length &&
-            !memcmp(m->functions[i].name, spec->name, spec->name_length))
-            return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
-    XrLirFunctionData function = {0};
-    if (!lir_signature_copy(m, spec, &function)) {
-        lir_function_free(&function);
-        return m->failure;
+    LirDeclarationKey key = {.name = spec->name, .length = spec->name_length};
+    XrLirDeclarationIndex names = m->function_names;
+    if (!names.slots) {
+        names.slots = m->inline_function_names;
+        names.capacity = sizeof(m->inline_function_names) / sizeof(*names.slots);
     }
-    void *grown = lir_reserve(m, m->functions, m->function_count, &m->function_capacity,
-                              sizeof(*m->functions));
+    uint32_t slot;
+    uint32_t *previous = names.slots;
+    if (!lir_declaration_prepare(m, &names, key, &slot))
+        return m->failure;
+    if (names.slots[slot])
+        return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
+    XrLirFunctionData function = {0};
+    void *grown = NULL;
+    if (lir_signature_copy(m, spec, &function))
+        grown = lir_reserve(m, m->functions, m->function_count, &m->function_capacity,
+                            sizeof(*m->functions));
     if (!grown) {
+        if (names.slots != previous) xr_free(names.slots);
         lir_function_free(&function);
         return m->failure;
     }
     m->functions = grown;
     m->functions[m->function_count++] = function;
+    lir_declaration_publish(&names, slot, m->function_count);
+    if (names.slots == m->inline_function_names) names.slots = NULL;
+    lir_declaration_install(&m->function_names, names);
     *output = (XrLirFunction) {m, m->function_count};
     return XR_LIR_OK;
 }
@@ -779,7 +791,7 @@ static bool lir_instruction_copy(XrLirModule *m, uint32_t function, const XrLirI
     }
     if (input->op == XR_LIR_GO || input->op == XR_LIR_SCOPED_GO || input->op == XR_LIR_CALL || input->op == XR_LIR_INVOKE ||
         input->op == XR_LIR_FUNCTION_REF || input->op == XR_LIR_GENERATOR_NEW ||
-        input->op == XR_LIR_CHECKED_DIRECT_CALL || xr_lir_checked_sync_call(input->op) ||
+        xr_lir_checked_sync_call(input->op) ||
         xr_lir_guarded_call(input->op) || input->op == XR_LIR_GUARDED_CLASS_SLOT_READ || input->op == XR_LIR_GUARDED_CLASS_SLOT_WRITE || input->op == XR_LIR_CLASS_I64_REF_CALL) {
         if (!lir_function(m, input->callee)) {
             lir_fail(m, XR_LIR_INVALID_ARGUMENT);
@@ -1033,6 +1045,9 @@ XR_FUNC XrLirStatus xr_lir_module_finish(XrLirModule *m, XrLirDiagnostic *diagno
     status = xr_lir_internal_finish_verify(m, result);
     if (status != XR_LIR_OK)
         return lir_failure_details(m, status, result, NULL);
+    // Function names only need a lookup table while declarations are writable.
+    xr_free(m->function_names.slots);
+    m->function_names = (XrLirDeclarationIndex){0};
     m->finished = true;
     return XR_LIR_OK;
 }

@@ -363,11 +363,10 @@ static void private_literal_types(const XrXirSourceRequest *request) {
     text_physical_zero();
 }
 #include "xir_dependency_snapshot_cases.h"
+#include "xir_library_admission_cases.h"
 #include "xir_debug_snapshot_cases.h"
-static void constructor_cancellation(const XrXirSourceRequest *request) {
-    static const char source[] =
-        "class Parcel { id:i64; init(id:i64) { this.id=id; this.id+=1 } }\n"
-        "fn make(n:i64) -> i64 { return Parcel(n).id }\n";
+static void text_cancellation(const XrXirSourceRequest *request, const char *source, size_t length,
+    const char *label) {
     size_t polls = 0;
     for (size_t trigger = 0; trigger <= polls; ++trigger) {
         TextCancel state = {0, trigger};
@@ -375,7 +374,7 @@ static void constructor_cancellation(const XrXirSourceRequest *request) {
         XrCompileRequestOptions options = {.cancel_poll=text_cancel_poll,.cancel_context=&state};
         CHECK(xr_compile_request_control_init(&options, &control) == XR_COMPILE_RESOURCE_OK);
         XrXirSourceResult result = {0};
-        XrXirStatus status = text_check_control(request, NULL, source, sizeof(source)-1, text_limits(), &result, &control);
+        XrXirStatus status = text_check_control(request, NULL, source, length, text_limits(), &result, &control);
         if (!trigger) {
             CHECK(status == XR_XIR_OK && result.checked && result.snapshot && state.polls);
             polls = state.polls;
@@ -383,7 +382,145 @@ static void constructor_cancellation(const XrXirSourceRequest *request) {
         xr_xir_compile_source_result_free(&result);
         text_physical_zero();
     }
-    printf("Constructor cancellation prefixes=%zu physical=0/0\n", polls);
+    printf("%s cancellation prefixes=%zu physical=0/0\n", label, polls);
+}
+static void constructor_cancellation(const XrXirSourceRequest *request) {
+    static const char source[] =
+        "class Parcel { id:i64; init(id:i64) { this.id=id; this.id+=1 } }\n"
+        "fn make(n:i64) -> i64 { return Parcel(n).id }\n";
+    text_cancellation(request,source,sizeof(source)-1,"Constructor");
+}
+static void repeated_argument_facts(const XrXirSourceResult *result,const char *path) {
+    const XrXirModule *module=xr_xir_compile_artifact_module(result->checked);
+    CHECK(path&&module&&result->snapshot);
+    uint32_t calls=0;
+    for(uint32_t f=0;f<module->function_count;++f) {
+        const XrXirFunction *fn=&module->functions[f];
+        for(uint32_t i=0;i<fn->instruction_count;++i) {
+            const XrXirInstruction *op=&fn->instructions[i];
+            if(op->op!=XR_XIR_CALL||op->args[1]!=6)continue;
+            CHECK(fn->parameter_count==1&&op->args[0]<=fn->operand_count&&fn->operand_count-op->args[0]>=6);
+            for(uint32_t a=0;a<6;++a)CHECK(fn->operands[op->args[0]+a]==0);
+            ++calls;
+        }
+    }
+    CHECK(calls==1);
+}
+static void callable_query_facts(const XrXirSourceResult *result,const char *path) {
+    const XrXirSourceView *view=xr_xir_compile_source_snapshot_view(result->snapshot);
+    CHECK(path && view && view->complete && view->types);
+    const char *names[]={"before","nested","inside","after"};
+    XrXirType types[4]={0};
+    for (uint32_t i=0;i<view->declaration_count;++i) {
+        const XrXirSourceDeclaration *decl=&view->declarations[i];
+        for (unsigned j=0;j<4;++j) {
+            if (!decl->name || strcmp(decl->name,names[j])) continue;
+            CHECK(!types[j] && decl->kind==XR_XIR_SOURCE_BINDING && decl->type.known);
+            types[j]=decl->type.type;
+            const XrXirTypeNode *node=xr_xir_type_node(view->types,types[j]);
+            CHECK(node && node->kind==XR_XIR_TYPE_CALLABLE);
+            CHECK((node->flags&XR_XIR_CALLABLE_ROOT_MASK)==XR_XIR_CALLABLE_ROOT_NONE);
+            CHECK(node->parameter_count==(j==1 || j==2 ? 1u : 0u));
+            CHECK(node->result==(j==2 ? XR_XIR_BOOL : XR_XIR_I64));
+        }
+    }
+    CHECK(types[0] && types[0]==types[3] && types[1] && types[2]);
+    unsigned occurrences[3]={0};
+    bool early=false,late=false;
+    for (uint32_t i=0;i<view->expression_count;++i) {
+        const XrXirSourceExpression *expr=&view->expressions[i];
+        XrXirSourceType type=expr->type;
+        /* The outer body seals after the first table growth. Its saved
+         * indices must refine both the original seed and the later read. */
+        if (type.known && type.type==types[0]) {
+            if (i<16 && expr->range.line==4 && expr->range.column==15) early=true;
+            if (i>=16 && expr->range.line==11 && expr->range.column==16) late=true;
+        }
+        for (unsigned j=0;j<3;++j)
+            if (type.known && type.type==types[j]) ++occurrences[j];
+    }
+    CHECK(early && late);
+    CHECK(occurrences[0]==4 && occurrences[1]==2 && occurrences[2]==2);
+}
+static void core_expression_snapshot(const XrXirSourceRequest *request) {
+    /* The intrinsic defaults straddle the first growth. The outer function
+     * queries a callable on each side of the nested core producer. */
+    char source[] = "fn seed()->i64{return 3}\nfn probe()->i64{\n const before=seed\n"
+        " const pad=1+2+3+4+5+6\n assert(pad==21)\n return before()+pad\n}\nprint(probe())\n";
+    XrXirSourceResult result={0};
+    CHECK(text_check(request,NULL,source,sizeof(source)-1,text_limits(),&result)==XR_XIR_OK);
+    memset(source,'?',sizeof(source));
+    xr_xir_compile_artifact_free(result.checked);result.checked=NULL;
+    const XrXirSourceView *view=xr_xir_compile_source_snapshot_view(result.snapshot);
+    CHECK(view && view->complete && view->module_count>1 && view->expression_count>16);
+    bool early=false,late=false;
+    unsigned defaults=0;
+    for (uint32_t i=0;i<view->expression_count;++i) {
+        const XrXirSourceExpression *expr=&view->expressions[i];
+        if (expr->range.module) {
+            if (i!=15 && i!=16) continue;
+            CHECK(expr->type.known && expr->type.type==XR_XIR_STRING);
+            ++defaults;
+            continue;
+        }
+        const XrXirTypeNode *type=xr_xir_type_node(view->types,expr->type.type);
+        if (!type || type->kind!=XR_XIR_TYPE_CALLABLE) continue;
+        CHECK(expr->range.module==0 && expr->type.known && type->result==XR_XIR_I64);
+        CHECK((type->flags&XR_XIR_CALLABLE_ROOT_MASK)==XR_XIR_CALLABLE_ROOT_NONE);
+        if (i<16 && expr->range.line==3) early=true;
+        if (i>=16 && expr->range.line==6) late=true;
+    }
+    CHECK(defaults==2 && early && late);
+    xr_xir_compile_source_result_free(&result);
+    text_physical_zero();
+}
+static void reference_growth_snapshot(const XrXirSourceRequest *request) {
+    /* A constraint, ordinary reads and selected calls share reference
+     * ordinals with syntax selections across the first growth. */
+    char source[] =
+        "interface Echo { echo(v:i64)->i64 }\n"
+        "fn invoke<T:Echo>(value:T)->i64{return value.echo(1)}\n"
+        "fn ping(v:i64)->i64{return v}\nfn probe(n:i64)->i64{\n"
+        " const total=ping(n)+ping(n)+ping(n)+ping(n)+ping(n)+ping(n)+ping(n)+ping(n)+ping(n)\n"
+        " assert(total>0)\n return total\n}\nprint(probe(3))\n";
+    XrXirSourceResult result={0};
+    CHECK(text_check(request,NULL,source,sizeof(source)-1,text_limits(),&result)==XR_XIR_OK);
+    memset(source,'?',sizeof(source));
+    xr_xir_compile_artifact_free(result.checked);result.checked=NULL;
+    const XrXirSourceView *view=xr_xir_compile_source_snapshot_view(result.snapshot);
+    const XrXirSourceSyntaxView *syntax=xr_xir_compile_source_snapshot_syntax(result.snapshot);
+    CHECK(view && view->complete && syntax && view->reference_count==syntax->reference_count);
+    unsigned constraints=0,calls=0,reads=0;
+    bool early=false,late=false;
+    for (uint32_t i=0;i<view->reference_count;++i) {
+        const XrXirSourceReference *ref=&view->references[i];
+        XrXirSourceRange token=syntax->references[i];
+        CHECK(ref->target && ref->target<=view->declaration_count && token.module==ref->range.module);
+        /* The library modules carry their own references. */
+        if (token.module) continue;
+        const char *name=view->declarations[ref->target-1].name;
+        CHECK(name && ref->declaration==ref->target);
+        if (ref->access==XR_XIR_SOURCE_TYPE_USE) {
+            CHECK(!strcmp(name,"Echo") && token.line==2 && token.column==13 && token.end_column==17);
+            ++constraints;
+        }
+        if (token.line!=5) continue;
+        CHECK(token.end_line==5);
+        if (ref->access==XR_XIR_SOURCE_CALL) {
+            CHECK(!strcmp(name,"ping") && calls<9 && token.column==14+(int)calls*8);
+            CHECK(token.end_column==token.column+4);
+            if (i<16) early=true;
+            else late=true;
+            ++calls;
+        } else {
+            CHECK(ref->access==XR_XIR_SOURCE_READ && !strcmp(name,"n") && reads<9);
+            CHECK(token.column==19+(int)reads*8 && token.end_column==token.column+1);
+            ++reads;
+        }
+    }
+    CHECK(constraints==1 && calls==9 && reads==9 && early && late);
+    xr_xir_compile_source_result_free(&result);
+    text_physical_zero();
 }
 static void text_facts(const XrXirSourceResult *result, const char *path) {
     const XrXirSourceView *view = xr_xir_compile_source_snapshot_view(result->snapshot);
@@ -547,6 +684,89 @@ static void fixed_facts(const XrXirSourceResult *result, const char *path) {
     }
     CHECK(folded==1);
 }
+static void array_capacity_context_facts(const XrXirSourceResult *result,const char *path) {
+    const XrXirModule *module=xr_xir_compile_artifact_module(result->checked);
+    const XrXirSourceView *view=xr_xir_compile_source_snapshot_view(result->snapshot);
+    const XrXirSourceSyntaxView *syntax=xr_xir_compile_source_snapshot_syntax(result->snapshot);
+    CHECK(path && module && view && view->complete && syntax && syntax->reference_count==view->reference_count);
+    uint32_t owner=0,member=0,calls=0,receivers=0,operations=0;
+    for (uint32_t i=0;i<view->declaration_count;++i) {
+        const XrXirSourceDeclaration *d=&view->declarations[i];
+        if (d->kind!=XR_XIR_SOURCE_MEMBER || strcmp(d->name,"withCapacity")) continue;
+        CHECK(!member && d->native_identity && d->parent && d->parent<=view->declaration_count);
+        CHECK(d->generic_parent==d->parent && d->generic_parent_count==1);
+        CHECK(d->parameter_count==1 && d->parameters[0].known && d->parameters[0].type==XR_XIR_I64);
+        member=d->id;
+        owner=d->parent;
+    }
+    CHECK(member && view->declarations[owner-1].native_identity && !strcmp(view->declarations[owner-1].name,"Array"));
+    for (uint32_t i=0;i<view->reference_count;++i) {
+        const XrXirSourceReference *r=&view->references[i];
+        const XrXirSourceRange *token=&syntax->references[i];
+        if (r->target==member) {
+            CHECK(r->access==XR_XIR_SOURCE_CALL && token->line==(int)calls+2);
+            CHECK(token->end_column-token->column==12);
+            ++calls;
+        }
+        if (r->target==owner && token->line==3) {
+            CHECK(r->access==XR_XIR_SOURCE_TYPE_USE && token->column==8 && token->end_column==13);
+            ++receivers;
+        }
+    }
+    for (uint32_t f=0;f<module->function_count;++f) {
+        const XrXirFunction *body=&module->functions[f];
+        for (uint32_t i=0;i<body->instruction_count;++i) {
+            const XrXirInstruction *op=&body->instructions[i];
+            if (op->op!=XR_XIR_ARRAY_WITH_CAPACITY) continue;
+            CHECK(op->type==body->result && xr_xir_array_element(module->types,op->type)==XR_XIR_U8);
+            ++operations;
+        }
+    }
+    CHECK(calls==2 && receivers==1 && operations==2);
+}
+static void fixed_field_receivers(const XrXirSourceRequest *request) {
+    /* A ref struct receiver has a writable place. Neither a read receiver nor
+     * an incomplete constructor may acquire one by grouping the field. */
+    static const char *const cases[]={
+        "struct Row { items:[u8;2]\nref edit(){((this.items))[0]=7} }\n",
+        "struct Row { items:[u8;2]\nedit(){((this.items))[0]=7} }\n",
+        "struct Row { items:[u8;2]\ninit(){this.items=[1,2];(this.items)[0]=7} }\n"
+    };
+    for (size_t i=0;i<sizeof(cases)/sizeof(*cases);++i) {
+        XrXirSourceResult result={0};
+        CHECK(text_check(request,"root.xr",cases[i],strlen(cases[i]),text_limits(),&result)==
+            (i==0 ? XR_XIR_OK : XR_XIR_BAD_TYPE));
+        if (!i) CHECK(result.checked && result.snapshot);
+        else CHECK(!result.checked && !result.snapshot);
+        xr_xir_compile_source_result_free(&result);text_physical_zero();
+    }
+}
+static void fixed_field_facts(const XrXirSourceResult *result,const char *path) {
+    const XrXirModule *module=xr_xir_compile_artifact_module(result->checked);
+    CHECK(path && module && result->snapshot);
+    unsigned publications=0;
+    for (uint32_t f=0;f<module->function_count;++f) {
+        const XrXirFunction *body=&module->functions[f];
+        if (body->name_length!=4 || memcmp(body->name,"edit",4)) continue;
+        uint32_t place=UINT32_MAX,read=UINT32_MAX,updated=UINT32_MAX;
+        for (uint32_t i=0;i<body->instruction_count;++i) {
+            const XrXirInstruction *op=&body->instructions[i];
+            if (op->op==XR_XIR_PLACE_READ) {
+                CHECK(read==UINT32_MAX);
+                place=op->args[0];
+                read=body->parameter_count+i;
+            } else if (op->op==XR_XIR_FIXED_ARRAY_UPDATE) {
+                CHECK(read!=UINT32_MAX && updated==UINT32_MAX && op->args[1]==3);
+                CHECK(op->args[0]<body->operand_count && body->operands[op->args[0]]==read);
+                updated=body->parameter_count+i;
+            } else if (op->op==XR_XIR_PLACE_WRITE) {
+                CHECK(updated!=UINT32_MAX && op->args[0]==place && op->args[1]==updated);
+                ++publications;
+            }
+        }
+    }
+    CHECK(publications==1);
+}
 static void rune_sort_facts(const XrXirSourceResult *result,const char *path) {
     const XrXirModule *module=xr_xir_compile_artifact_module(result->checked);
     CHECK(path && module && result->snapshot);
@@ -661,6 +881,196 @@ static void class_array_view_facts(const XrXirSourceResult *result,const char *p
     }
     CHECK(arrays==1);
 }
+static void text_effect_node_cancellation(const XrXirArtifact *checked) {
+    /* Reuse the admitted body for every prefix, including a cancellation
+     * inside the effect node span. The final retry must own a fresh result. */
+    size_t live=source_fixture_compile_live,bytes=source_fixture_compile_bytes,polls=0;
+    for(size_t stop=0;stop<=polls;++stop) {
+        TextCancel state={0,stop};
+        XrCompileRequestControl control={0};
+        XrCompileRequestOptions options={.cancel_poll=text_cancel_poll,.cancel_context=&state};
+        CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
+        XirEffectInput input={&checked->module,checked->construction,&control};
+        XrXirEffects *pending=NULL;
+        XrXirStatus status=xir_effects_prepare_verified_input(&checked->context,input,NULL,&pending,NULL);
+        if(!stop) {
+            CHECK(status==XR_XIR_OK&&pending&&state.polls);
+            polls=state.polls;
+        } else CHECK(status==XR_XIR_CANCELLED&&!pending);
+        xr_xir_compile_effects_free(pending);
+        CHECK(source_fixture_compile_live==live&&source_fixture_compile_bytes==bytes);
+    }
+    XirEffectInput input={&checked->module,checked->construction,NULL};
+    XrXirEffects *pending=NULL;
+    CHECK(xir_effects_prepare_verified_input(&checked->context,input,NULL,&pending,NULL)==XR_XIR_OK&&pending);
+    xr_xir_compile_effects_free(pending);
+    CHECK(source_fixture_compile_live==live&&source_fixture_compile_bytes==bytes);
+    printf("Effect nodes cancellation prefixes=%zu balanced\n",polls);
+}
+static void text_binary_rewind(const XrXirSourceRequest *request) {
+    /* A discarded multiplication precedes a live addition. The return then
+     * crosses an expression block while earlier operators await operands. */
+    static const char source[] =
+        "fn mix(n:i64)->i64 {\n"
+        " for(var i=0;i<n;n*99){break}\n"
+        " const x=n+1\n"
+        " return x-2+3-4+5-6+7-8+9-10+11-12+13-14+15-16+17-18+19-20\n"
+        "}\n"
+        "print(mix(52))\n";
+    XrXirSourceResult result={0};
+    CHECK(text_check(request,"root.xr",source,sizeof(source)-1,text_limits(),&result)==XR_XIR_OK);
+    const XrXirModule *module=xr_xir_compile_artifact_module(result.checked);
+    CHECK(module&&result.snapshot);
+    uint32_t arithmetic=0;
+    for(uint32_t f=0;f<module->function_count;++f) {
+        const XrXirFunction *fn=&module->functions[f];
+        if(fn->name_length!=3||memcmp(fn->name,"mix",3))continue;
+        for(uint32_t i=0;i<fn->instruction_count;++i) {
+            const XrXirInstruction *op=&fn->instructions[i];
+            CHECK(op->op!=XR_XIR_MUL_INT);
+            if(op->op!=XR_XIR_ADD_INT&&op->op!=XR_XIR_SUB_INT)continue;
+            CHECK(op->op==(arithmetic%2 ? XR_XIR_SUB_INT : XR_XIR_ADD_INT));
+            ++arithmetic;
+        }
+    }
+    CHECK(arithmetic==20);
+    text_effect_node_cancellation(result.checked);
+    xr_xir_compile_source_result_free(&result);text_physical_zero();
+}
+static void text_lexical_nesting(const XrXirSourceRequest *request) {
+    /* The callback is four full expressions deep. The conditional return
+     * leaves the surrounding arms, while the other path finishes normally. */
+    static const char source[] =
+        "fn seed()->i64{return 7}\nfn pick(cb:fn()->i64,n:i64)->i64{\n"
+        " const a=match(n){\n  0=>{\n   const b=match(n){\n    0=>{\n"
+        "     const c=match(n){0=>{const d=cb();d+1},_=>0}\n"
+        "     if(c==8){return c+2}\n     c\n    },_=>0}\n   b+1\n"
+        "  },_=>1}\n return a\n}\nprint(pick(seed,0))\nprint(pick(seed,1))\n";
+    XrXirSourceResult result={0};
+    CHECK(text_check(request,"root.xr",source,sizeof(source)-1,text_limits(),&result)==XR_XIR_OK);
+    const XrXirModule *module=xr_xir_compile_artifact_module(result.checked);
+    CHECK(module&&result.snapshot);
+    uint32_t calls=0,returns=0;
+    for(uint32_t f=0;f<module->function_count;++f) {
+        const XrXirFunction *fn=&module->functions[f];
+        if(fn->name_length!=4||memcmp(fn->name,"pick",4))continue;
+        for(uint32_t i=0;i<fn->instruction_count;++i) {
+            if(fn->instructions[i].op==XR_XIR_CALL_INDIRECT)++calls;
+            if(fn->instructions[i].op==XR_XIR_RETURN)++returns;
+        }
+    }
+    CHECK(calls==1&&returns==2);
+    xr_xir_compile_source_result_free(&result);text_physical_zero();
+}
+static void text_lexical_rewind(const XrXirSourceRequest *request) {
+    /* A discarded step must not split the later statements or add an
+     * extra temporary. The final print spans an allocation boundary. */
+    static const char source[] =
+        "fn seed()->i64{return 7}\nfn invoke(cb:fn()->i64,n:i64)->i64{\n const saved=cb\n"
+        " for(var i=0;i<n;saved()){break}\n print(saved())\n print(saved())\n"
+        " print(saved())\n print(saved())\n return saved()+n\n}\nprint(invoke(seed,3))\n";
+    XrXirSourceResult result={0};
+    CHECK(text_check(request,"root.xr",source,sizeof(source)-1,text_limits(),&result)==XR_XIR_OK);
+    const XrXirModule *module=xr_xir_compile_artifact_module(result.checked);
+    CHECK(module&&result.snapshot);
+    uint32_t found=0;
+    for(uint32_t f=0;f<module->function_count;++f) {
+        const XrXirFunction *fn=&module->functions[f];
+        if(fn->name_length!=6||memcmp(fn->name,"invoke",6))continue;
+        XirLexicalFunction row={0};
+        CHECK(xr_xir_compile_lexical_function(result.checked,f,&row)==XR_XIR_OK);
+        uint32_t live=0,started=0,ended=0,returned=0,breaks=0;
+        for(uint32_t i=0;i<row.event_count;++i) {
+            const XirLexicalEvent *event=&row.events[i];
+            if(event->kind==XIR_LEXICAL_TEMP_BEGIN) {
+                CHECK(!live&&event->statement);
+                live=event->statement;++started;
+            } else if(event->kind==XIR_LEXICAL_TEMP_END||event->kind==XIR_LEXICAL_RETURN) {
+                CHECK(live&&event->statement==live);
+                live=0;
+                if(event->kind==XIR_LEXICAL_RETURN)++returned;
+                else ++ended;
+            } else if(event->kind==XIR_LEXICAL_BREAK)++breaks;
+        }
+        CHECK(!live&&started==8&&ended==7&&returned==1&&breaks==1);
+        ++found;
+    }
+    CHECK(found==1);
+    xr_xir_compile_source_result_free(&result);text_physical_zero();
+}
+static void match_lexical_facts(const XrXirSourceResult *result,const char *path) {
+    const XrXirModule *module=xr_xir_compile_artifact_module(result->checked);
+    CHECK(path && module && result->snapshot);
+    unsigned found=0;
+    for (uint32_t f=0;f<module->function_count;++f) {
+        const XrXirFunction *body=&module->functions[f];
+        if (body->name_length!=4 || memcmp(body->name,"pick",4)) continue;
+        XirLexicalFunction row={0};
+        CHECK(xr_xir_compile_lexical_function(result->checked,f,&row)==XR_XIR_OK);
+        const XrXirInstruction *test=NULL;
+        for (uint32_t i=0;i<body->instruction_count;++i)
+            if (body->instructions[i].op==XR_XIR_BRANCH) { CHECK(!test);test=&body->instructions[i]; }
+        CHECK(test && test->targets[0]!=test->targets[1]);
+        for (uint32_t arm=0;arm<2;++arm) {
+            uint32_t block=test->targets[arm],scope=UINT32_MAX,fields=0,leaves=0;
+            CHECK(block<body->block_count);
+            for (uint32_t i=0;i<row.event_count;++i) {
+                const XirLexicalEvent *e=&row.events[i];
+                if (e->block!=block) continue;
+                if (e->kind==XIR_LEXICAL_ENTER) {
+                    CHECK(scope==UINT32_MAX && e->instruction==body->blocks[block].first);
+                    scope=e->scope;
+                } else if (e->kind==XIR_LEXICAL_BIND) {
+                    CHECK(e->scope==scope && e->binding<row.binding_count && !leaves);
+                    CHECK(row.bindings[e->binding].scope==scope && row.bindings[e->binding].value==e->value);
+                    CHECK(e->value>=body->parameter_count && e->value-body->parameter_count<body->instruction_count);
+                    const XrXirInstruction *get=&body->instructions[e->value-body->parameter_count];
+                    CHECK(get->op==XR_XIR_ENUM_GET && get->immediate==arm && get->args[1]==fields);
+                    ++fields;
+                } else if (e->kind==XIR_LEXICAL_LEAVE) {
+                    CHECK(scope==e->scope && fields==2);
+                    ++leaves;
+                }
+            }
+            CHECK(scope<row.scope_count && leaves==1 && fields==2);
+        }
+        ++found;
+    }
+    CHECK(found==1);
+}
+
+static void text_match_complex_arms(const XrXirSourceRequest *request) {
+    static const char source[] =
+        "enum Kind{A,B}\n"
+        "fn guarded(x:Kind,cb:fn()->bool)->i64{return match(x){"
+        "Kind.A if (cb())=>1,Kind.A=>2,Kind.B=>3}}\n"
+        "fn block(x:Kind,cb:fn()->bool){match(x){Kind.A=>{print(cb())},Kind.B=>{print(false)}}}\n"
+        "type Fn=fn()->i64\n"
+        "fn make(n:i64)->Fn{return fn()->i64{return n}}\n"
+        "fn nested(x:Kind)->Fn{return match(x){Kind.A=>match(x){Kind.A=>make(1),Kind.B=>make(2)},Kind.B=>make(3)}}\n"
+        "fn wrapped(x:Kind)->Fn?{return match(x){Kind.A=>make(1),Kind.B=>make(2)}}\n"
+        "fn pair(x:Kind)->(Fn,i64){return match(x){Kind.A=>(make(1),1),Kind.B=>(make(2),2)}}\n"
+        "enum Action{Run{cb:Fn}}\n"
+        "fn bound(x:Action)->i64{return match(x){Action.Run{cb}=>cb()}}\n";
+    XrXirSourceResult result={0};
+    CHECK(text_check(request,"root.xr",source,sizeof(source)-1,text_limits(),&result)==XR_XIR_OK);
+    const XrXirModule *module=xr_xir_compile_artifact_module(result.checked);
+    CHECK(module && result.snapshot);
+    static const char *const names[]={"guarded","block","nested","wrapped","pair","bound"};
+    unsigned omitted=0;
+    for(uint32_t f=0;f<module->function_count;++f) {
+        const XrXirFunction *body=&module->functions[f];
+        for (unsigned n=0;n<sizeof(names)/sizeof(names[0]);++n) {
+            if (body->name_length!=strlen(names[n]) || memcmp(body->name,names[n],body->name_length)) continue;
+            XirLexicalFunction row={0};
+            CHECK(xr_xir_compile_lexical_function(result.checked,f,&row)==XR_XIR_UNRESOLVED);
+            omitted|=1u<<n;
+        }
+    }
+    CHECK(omitted==(1u<<(sizeof(names)/sizeof(names[0])))-1);
+    xr_xir_compile_source_result_free(&result);text_physical_zero();
+}
+
 static void selective_lexical_facts(const XrXirSourceResult *result,const char *path) {
     const XrXirModule *module=xr_xir_compile_artifact_module(result->checked);
     CHECK(path && module && result->snapshot);
@@ -683,6 +1093,34 @@ static void selective_lexical_facts(const XrXirSourceResult *result,const char *
         }
     }
     CHECK(omitted==1 && retained==1);
+}
+/* Function, parameters and locals cross the first four name blocks. The
+ * outer binding remains visible after the nested return and scope exit. */
+static const char scoped_names[] =
+    "fn choose(n:i64,flag:bool)->i64 {\n"
+    " var value=n\n if(flag) {\n  var value=n+1\n  var inside=value\n  return inside\n }\n"
+    " var after=value\n return after\n}\n";
+static void scoped_name_facts(const XrXirSourceResult *result,const char *path) {
+    const XrXirSourceView *view=xr_xir_compile_source_snapshot_view(result->snapshot);
+    CHECK(path && result->checked && view && view->complete);
+    uint32_t outer=0,inner=0;
+    for (uint32_t i=0;i<view->declaration_count;++i) {
+        const XrXirSourceDeclaration *decl=&view->declarations[i];
+        if (strcmp(decl->name,"value")) continue;
+        CHECK(decl->kind==XR_XIR_SOURCE_BINDING && decl->type.known && decl->type.type==XR_XIR_I64);
+        if (decl->range.line==2) { CHECK(!outer);outer=decl->id; }
+        else { CHECK(!inner && decl->range.line==4);inner=decl->id; }
+    }
+    CHECK(outer && inner && outer!=inner);
+    unsigned reads=0;
+    for (uint32_t i=0;i<view->reference_count;++i) {
+        const XrXirSourceReference *ref=&view->references[i];
+        if (ref->declaration!=inner && ref->declaration!=outer) continue;
+        CHECK(ref->access==XR_XIR_SOURCE_READ && ref->target==ref->declaration);
+        CHECK(ref->range.line==(ref->declaration==inner ? 5 : 8));
+        reads|=ref->declaration==inner ? 1u : 2u;
+    }
+    CHECK(reads==3);
 }
 static void text_allocations(const XrXirSourceRequest *request,const char *source,size_t length,
     void (*facts)(const XrXirSourceResult *,const char *)) {
@@ -1192,11 +1630,33 @@ int main(int argc,char **argv) {
     xr_xir_compile_source_result_free(&result); text_physical_zero();
     /* The physical entry no longer exists: supplied bytes still have the same identity. */
     if (argc==1) {
+        /* The inner body seals between the outer body's first and last queries. */
+        static const char nested[] =
+            "fn seed()->i64{return 3}\nfn flip(b:bool)->bool{return !b}\n"
+            "fn apply()->i64{\n const before=seed\n const nested=fn(n:i64)->i64{\n"
+            "  var inside=flip\n  if(inside(false)){return n+2}\n  return 0\n }\n"
+            " const after=seed\n return nested(before())+after()\n}\nprint(apply())\n";
+        text_allocations(&request,nested,sizeof(nested)-1,callable_query_facts);
+        /* The dead step crosses a projection block boundary. Its six uses
+         * must retire before the live call reuses the saved block tail. */
+        static const char repeated[] =
+            "fn add(a:i64,b:i64,c:i64,d:i64,e:i64,f:i64)->i64{return a+b+c+d+e+f}\n"
+            "fn repeated(n:i64)->i64{\n for(var i=0;i<n;add(n,n,n,n,n,n)){break}\n"
+            " return add(n,n,n,n,n,n)\n}\nprint(repeated(7))\n";
+        text_allocations(&request,repeated,sizeof(repeated)-1,repeated_argument_facts);
+        text_allocations(&request,scoped_names,sizeof(scoped_names)-1,scoped_name_facts);
         static const char fixed[] =
             "fn change(a:[i64;17])->[i64;17]{var b=a;b[16]=-42;return b}\n"
             "fn folded()->i64{const a:[i64;17]=[1;17];const b=change(a);return a[16]+b[16]+len(b)}\n"
             "print(comptime folded())\n"
             "const saved=comptime change([1;17])\nprint(saved[16])\n";
+        static const char field[] =
+            "struct Row { items:[u8;2] }\n"
+            "fn edit(i:i64){var row=Row{items:[1,2]};row.items[i]=7}\n";
+        static const char capacities[] =
+            "fn make()->Array<u8>{\n"
+            "var first=Array<u8>.withCapacity(2)\n"
+            "return Array.withCapacity(3)\n}\n";
         static const char mixed[] =
             "fn scalar(x:i64)->i64{var n=x;if(x>0){n=n+1};return n}\n"
             "fn keep(cb:fn(i64)->i64){var saved=cb}\n";
@@ -1219,7 +1679,19 @@ int main(int argc,char **argv) {
         text_allocations(&request,joined,sizeof(joined)-1,enum_join_facts);
         text_allocations(&request,iterated,sizeof(iterated)-1,string_iteration_facts);
         text_allocations(&request,mixed,sizeof(mixed)-1,selective_lexical_facts);
+        static const char match_scopes[] =
+            "enum Choice{A{v:string,n:i64},B{v:string,n:i64}}\n"
+            "fn pick(x:Choice,cb:fn(i64)->i64)->i64{return match(x){"
+            "Choice.A{n,v}=>cb(n),Choice.B{v,n}=>cb(n+1)}}\n";
+        text_allocations(&request,match_scopes,sizeof(match_scopes)-1,match_lexical_facts);
+        text_match_complex_arms(&request);
+        text_lexical_rewind(&request);
+        text_lexical_nesting(&request);
+        text_binary_rewind(&request);
         text_allocations(&request,fixed,sizeof(fixed)-1,fixed_facts);
+        text_allocations(&request,field,sizeof(field)-1,fixed_field_facts);
+        text_allocations(&request,capacities,sizeof(capacities)-1,array_capacity_context_facts);
+        fixed_field_receivers(&request);
         text_allocations(&request,handles,sizeof(handles)-1,class_array_view_facts);
         text_allocations(&request,captured,sizeof(captured)-1,map_capture_facts);
         fixed_receiving(&request);
@@ -1239,9 +1711,15 @@ int main(int argc,char **argv) {
     CHECK(!result.checked && !result.snapshot); text_physical_zero();
     if (argc == 1) {
         private_literal_types(&memory_request);
+        library_admission_cases(&request);
+        core_expression_snapshot(&memory_request);
+        reference_growth_snapshot(&memory_request);
         dependency_snapshot_cases(&memory_request);
         debug_snapshot_cases(&memory_request);
         constructor_cancellation(&memory_request);
+        text_cancellation(&memory_request,scoped_names,sizeof(scoped_names)-1,"Scoped names");
+        static const char callable[]="fn keep(cb:fn()->i64){}\n";
+        text_cancellation(&memory_request,callable,sizeof(callable)-1,"Callable query");
         text_view_leaf_flags();
         text_view_scan(&memory_request);
         text_pointer_graph_budget(&memory_request);

@@ -36,8 +36,7 @@ static void c_array_admit_shapes(LirC *c) {
     }
 }
 static bool c_array_point(LirC *c, const XrLirInstructionView *v) {
-    if (v->op == XR_LIR_CHECKED_ARRAY_PUSH || (v->op >= XR_LIR_ARRAY_HOLD && v->op <= XR_LIR_ARRAY_HELD_LEN) ||
-        (v->op >= XR_LIR_STRING_HOLD && v->op <= XR_LIR_STRING_HELD_LEN)) return true;
+    if (v->op == XR_LIR_CHECKED_ARRAY_PUSH || xr_lir_held_chain_op(v->op)) return true;
     XrLirArrayIntrinsic shape = {0};
     return v->op == XR_LIR_CHECKED_EMPTY_ARRAY || v->op == XR_LIR_MANAGED_FAILURE ||
         c_array_intrinsic(c, v, &shape) || v->op == XR_LIR_ARRAY_RETAIN || v->op == XR_LIR_PARAMETER_ADOPT ||
@@ -459,8 +458,7 @@ static void c_checked_empty_array(LirC *c, const XrLirInstructionView *instructi
 }
 
 static void c_array_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
-    if ((v->op >= XR_LIR_ARRAY_HOLD && v->op <= XR_LIR_ARRAY_HELD_LEN) ||
-        (v->op >= XR_LIR_STRING_HOLD && v->op <= XR_LIR_STRING_HELD_LEN)) {
+    if (xr_lir_held_chain_op(v->op)) {
         c_held_instruction(c, v, source);
         return;
     }
@@ -492,20 +490,6 @@ static void c_array_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         if (v->bits == XR_LIR_MANAGED_NULL_UNWRAP) {
             c_format(c, "    xrt_fatal_null_unwrap(%s, UINT32_C(%" PRIu32 "));\n", c_exec(c), source);
             return;
-        }
-        if (v->bits == XR_LIR_MANAGED_DIRECT) {
-            c_format(c, "    xrt_fatal_managed_call(%s, ", c_exec(c));
-            c_value(c, v->operands[0]);
-            c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
-            return;
-        }
-        if (v->bits == XR_LIR_MANAGED_SHIFT) {
-            c_text(c, "    if (");
-            c_value(c, v->operands[0]);
-            c_format(c, " == XRT_ARRAY_I64_SHIFT_CANCELLED) {\n        xrt_native_task_cancel_fail(UINT32_C(%" PRIu32 "));\n",
-                source);
-            c_leave_pending(c, "        ");
-            c_text(c, "    }\n");
         }
         c_format(c, "    %s(%s, (XrtManagedStatus)", v->operand_count == 2 ?
             "xrt_fatal_managed_with_directory" : "xrt_fatal_managed", c_exec(c));

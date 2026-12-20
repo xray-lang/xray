@@ -158,6 +158,138 @@ static void all_workspace_failures(const char *source) {
     OK(run(&fixture));
     source_fixture_free(&fixture);
 }
+static void module_order_failures(void) {
+    SourceFixture fixture = source_fixture("print(1)\n");
+    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
+    XrXirCompileContext context = {.limits=xr_xir_compile_default_limits()};
+    XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, false};
+    XrCompileResourceStats stats;
+    CHECK(xr_compile_resources_new(&limits, &context.resources) == XR_COMPILE_RESOURCE_OK);
+    CHECK(xr_compile_resources_stats(context.resources, &stats) == XR_COMPILE_RESOURCE_OK);
+    xr_compile_resources_release(context.resources);
+    context.resources = NULL;
+    /* Leave room for the owner but no ordering workspace. */
+    limits = (XrCompileResourceLimits){XR_COMPILE_MEMORY_FINITE, stats.held_bytes, false};
+    CHECK(xr_compile_resources_new(&limits, &context.resources) == XR_COMPILE_RESOURCE_OK);
+    uint32_t dependency = 1;
+    XrXirSourceModule modules[] = {
+        {.name="root", .name_length=4, .dependencies=&dependency, .dependency_count=1},
+        {.name="dep", .name_length=3, .initializer=1}
+    };
+    XrXirDeclarations declarations = {.modules=modules, .module_count=2};
+    XrXirModule source = {.declarations=&declarations, .function_count=2};
+    enum { LIMITED, INVALID_EDGE, INVALID_INITIALIZER, BIRTH, VALID };
+    const XrLirStatus expected[] = {XR_LIR_OUT_OF_MEMORY, XR_LIR_VERIFY_ERROR,
+        XR_LIR_VERIFY_ERROR, XR_LIR_UNSUPPORTED, XR_LIR_OK};
+    for (unsigned mode = LIMITED; mode <= VALID; ++mode) {
+        dependency = mode == INVALID_EDGE ? 2 : 1;
+        modules[1].initializer = mode == INVALID_INITIALIZER ? 0 : 1;
+        modules[1].storage = mode == BIRTH ? XR_XIR_MODULE_BIRTH_STORAGE : XR_XIR_MODULE_FRESH_STORAGE;
+        XrLirLowerFailure failure = {0};
+        Lower lower = {.request=&request, .source=&source, .failure=&failure, .instruction=UINT32_MAX};
+        bool ok = lower_modules(&lower, mode == LIMITED ? &context : xr_xir_compile_artifact_context(fixture.closed));
+        if (lower.status != expected[mode])
+            fprintf(stderr, "module order case %u returned %u: %s\n", mode, lower.status, failure.diagnostic.message);
+        CHECK(ok == (mode == VALID) && lower.status == expected[mode] && failure.diagnostic.status == lower.status);
+        if (ok) CHECK(lower.initialization_count == 2 && lower.module_order[0] == 1 && lower.module_order[1] == 0);
+        else CHECK(!lower.initialization_count && failure.diagnostic.message[0]);
+        lower_modules_free(&lower);
+        xr_lir_lower_failure_free(&failure);
+        CHECK(!lower_live && !lower_bytes);
+    }
+    xr_compile_resources_release(context.resources);
+    source_fixture_free(&fixture);
+}
+
+/* A truncated operand table cannot describe a source feature. Check the
+ * failure before the lowering pass can read an operand or publish a value. */
+static void malformed_checked_inputs(void) {
+    XrXirInstruction range = {.op=XR_XIR_GENERATOR_NEW};
+    XrXirFunction empty = {0};
+    CHECK(xr_xir_operand_table_range_valid(&empty, &range));
+    empty.operand_count = 1;
+    range.args[0] = 1;
+    CHECK(!xr_xir_operand_table_range_valid(&empty, &range));
+    range.args[0] = 0;
+    range.args[1] = 1;
+    CHECK(!xr_xir_operand_table_range_valid(&empty, &range));
+    SourceFixture fixture = source_fixture("print(1)\n");
+    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
+    const XrXirModule *module = xr_xir_compile_artifact_module(fixture.closed);
+    XrXirInstruction inputs[] = {
+        {.op=XR_XIR_CONST_STRING, .type=XR_XIR_STRING, .immediate=-1},
+        {.op=XR_XIR_GENERATOR_NEW, .immediate=-1},
+        {.op=XR_XIR_GENERATOR_NEW, .args={UINT32_MAX, 1}},
+        {.op=XR_XIR_ARRAY_SET, .args={1, 3}},
+        {.op=XR_XIR_STRING_INDEX_OF, .args={0, 2}},
+        {.op=XR_XIR_STRING_REPLACE, .args={1, 3}},
+        {.op=XR_XIR_STRING_REPLACE, .args={0, 3}, .immediate=2}
+    };
+    uint32_t operands[3] = {0};
+    XrXirBlock block = {.count=1};
+    for (size_t i = 0; i < sizeof(inputs) / sizeof(*inputs); ++i) {
+        XrXirFunction source = {.instructions=&inputs[i], .instruction_count=1,
+            .operands=operands, .operand_count=3, .blocks=&block, .block_count=1};
+        XrLirLowerFailure failure = {0};
+        Lower lower = {.request=&request, .source=module, .failure=&failure, .instruction=0};
+        LowerFunction function = {.owner=&lower, .source=&source};
+        bool handled = false;
+        switch (inputs[i].op) {
+        case XR_XIR_CONST_STRING: CHECK(!lower_literal_valid(&lower, &source, 0)); break;
+        case XR_XIR_GENERATOR_NEW: CHECK(!lower_generator_admit(&lower, &source, inputs + i)); break;
+        case XR_XIR_ARRAY_SET: CHECK(!lower_class_field_instruction(&function, 0, 0, &handled)); break;
+        default: CHECK(!lower_emit_scalar(&function, 0, 0)); break;
+        }
+        if (lower.status != XR_LIR_VERIFY_ERROR)
+            fprintf(stderr, "malformed input %zu: %s\n", i, failure.diagnostic.message);
+        CHECK(lower.status == XR_LIR_VERIFY_ERROR && failure.diagnostic.status == lower.status);
+        CHECK(failure.diagnostic.instruction == 1 && failure.diagnostic.message[0] && !lower.module);
+        xr_lir_lower_failure_free(&failure);
+        CHECK(!lower_live && !lower_bytes);
+    }
+    source_fixture_free(&fixture);
+}
+
+static void cleanup_registration_failures(void) {
+    SourceFixture fixture = source_fixture("print(1)\n");
+    XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
+    XrXirFunction bodies[2] = {0};
+    XrXirFunctionIdentity identities[2] = {0};
+    XrXirDeclarations declarations = {.functions=identities};
+    XrXirModule module = {.functions=bodies, .function_count=2, .declarations=&declarations};
+    identities[1].cleanup_owner = 1;
+    enum { BAD_TARGET, BAD_RANGE, NO_TABLE, WRONG_ARITY, NOT_REGISTERED, CYCLE, OUTSIDE, VALID };
+    for (unsigned mode = BAD_TARGET; mode <= VALID; ++mode) {
+        XrXirBlock block = {.count=1, .frontier=mode == CYCLE ? 1u : 0u};
+        XrXirInstruction op = {.op=mode == NOT_REGISTERED ? XR_XIR_RETURN : XR_XIR_CLEANUP_REGISTER,
+            .immediate=mode == BAD_TARGET ? -1 : 1};
+        if (mode == BAD_RANGE) op.args[0] = UINT32_MAX;
+        if (mode == NO_TABLE || mode == WRONG_ARITY) op.args[1] = 1;
+        uint32_t operand = 0;
+        bodies[0] = (XrXirFunction){.blocks=&block, .block_count=1, .instructions=&op, .instruction_count=1,
+            .operands=mode == NO_TABLE ? NULL : &operand, .operand_count=1};
+        XrLirLowerFailure failure = {0};
+        Lower lower = {.request=&request, .source=&module, .failure=&failure};
+        LowerFunction function = {.owner=&lower, .source=bodies};
+        if (mode <= WRONG_ARITY) {
+            CHECK(!lower_cleanup_admit(&lower, bodies, &op));
+        } else {
+            uint32_t start = mode == OUTSIDE ? 2u : 1u;
+            CHECK(lower_cleanup_retire_iterators(&function, (XrLirBlock){0}, start, 0) == (mode == VALID));
+        }
+        if (mode == VALID) OK(lower.status);
+        else {
+            if (lower.status != XR_LIR_VERIFY_ERROR)
+                fprintf(stderr, "cleanup case %u: %s\n", mode, failure.diagnostic.message);
+            CHECK(lower.status == XR_LIR_VERIFY_ERROR && failure.diagnostic.status == lower.status);
+            CHECK(failure.diagnostic.instruction == 1 && failure.diagnostic.message[0]);
+        }
+        xr_lir_lower_failure_free(&failure);
+        CHECK(!lower_live && !lower_bytes);
+    }
+    source_fixture_free(&fixture);
+}
+
 static void diagnostic_copy_failure(void) {
     SourceFixture fixture = source_fixture(
         "fn answer()->i64{const values=Set<f64>()\nreturn len(values)}\nprint(answer())\n");
@@ -367,7 +499,9 @@ static void callable_lower_failures(void) {
         "fn make(seed:i64)->fn(i64)->i64{var callback=fn(n:i64)->i64{if(n==0){return seed}\n"
         "return callback(n-1)+1}\nreturn callback}\nconst answer=make(40)\nprint(answer(2))\n",
         "fn unit(){}\nfn make()->fn()->i64{const marker=unit()\n"
-        "var callback=fn()->i64{return 42}\nreturn callback}\nconst answer=make()\nprint(answer())\n"};
+        "var callback=fn()->i64{return 42}\nreturn callback}\nconst answer=make()\nprint(answer())\n",
+        "fn render(seed:string){var label=seed+\"a\"\nvar read=()=>label+\"!\"\n"
+        "const again=read\nprint(read())\nlabel=seed+\"b\"\nprint(again())}\nrender(\"x\")\n"};
     for (size_t program = 0; program < sizeof(programs) / sizeof(programs[0]); ++program) {
         SourceFixture fixture = source_fixture(programs[program]);
         attempts = 0; fail_at = SIZE_MAX; OK(run(&fixture));
@@ -381,6 +515,21 @@ static void callable_lower_failures(void) {
         fail_at = SIZE_MAX; OK(run(&fixture)); source_fixture_free(&fixture);
         printf("Callable Lower: %zu allocation failures preserve empty output\n", total);
     }
+}
+
+static void string_capture_plan_failures(void) {
+    /* Two immutable bindings share one use plan without owning a closure scope. */
+    all_workspace_failures("fn exercise(seed:string){var value=seed\nvar other=seed+\"2\"\n"
+        "const read=()=>value+\"!\"\nconst next=()=>other+\"?\"\n"
+        "print(read())\nvalue+=\"3\"\nprint(next())\nother+=\"4\"\nprint(read())\nprint(next())}\nexercise(\"a\")\n");
+    CHECK(observed_callable_scopes == 0);
+
+    /* A proven first capture does not establish read-only access for the next one. */
+    SourceFixture mixed = source_fixture("fn exercise(seed:string){var value=seed\n"
+        "const read=()=>value+\"!\"\nprint(read())\n"
+        "const update=fn()->string{value+=\".\"\nreturn value}\nprint(update())}\nexercise(\"a\")\n");
+    CHECK(run(&mixed) == XR_LIR_UNSUPPORTED);
+    source_fixture_free(&mixed);
 }
 
 static void range_lower_failures(void) {
@@ -461,6 +610,9 @@ static void record_lower_failures(void) {
     printf("Record/Nullable Lower: %zu allocation failures preserve empty output\n", total);
 }
 int main(void) {
+    module_order_failures();
+    malformed_checked_inputs();
+    cleanup_registration_failures();
     check_projections("fn inc(n:i64)->i64{return n+1}\nprint(inc(41))\n", 0);
     check_projections("fn id(s:string)->string{return s}\nprint(id(\"ok\"))\n", 1);
     check_projections("fn at(a:Array<i64>)->i64{return a[0]}\nprint(at([42]))\n", 1);
@@ -475,6 +627,7 @@ int main(void) {
     tuple_lower_failures();
     range_lower_failures();
     callable_lower_failures();
+    string_capture_plan_failures();
     nullable_lower_failures();
     unused_fixed_type_allocations();
     fixed_byte_failures();

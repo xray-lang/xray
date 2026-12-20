@@ -1,0 +1,8 @@
+fn apply(cb: fn() -> string) -> string {
+    return cb()
+}
+fn exercise(seed: string) {
+    const read = () => seed + "!"
+    print(apply(read))
+}
+exercise("a")
