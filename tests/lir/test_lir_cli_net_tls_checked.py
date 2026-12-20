@@ -92,10 +92,10 @@ export fn exercise(port: i64, hostname: string, timeout: i64) -> i64 {
     assert(isTLS(conn) == (code == 0))
     print(len(hostname))
     print(len(wire))
-    print(runtime.finalizerCount())
+    print(runtime.liveHandles())
     __closeConn(conn)
     assert(isTLS(conn) == (code == 0))
-    print(runtime.finalizerCount())
+    print(runtime.liveHandles())
     return code
 }
 
@@ -125,7 +125,7 @@ export fn cancel(port: i64, controlPort: i64) {
     assert(signalled)
     task.cancel()
     print(task.awaitResult().ordinal)
-    print(runtime.finalizerCount())
+    print(runtime.liveHandles())
 }
 
 export fn ownedReads(port: i64) {
@@ -158,7 +158,7 @@ export fn ownedReads(port: i64) {
     __closeConn(conn)
     assert(__tlsReadOwned(conn, 4, 0) == null)
     print(__connLastCode(storage))
-    print(runtime.finalizerCount())
+    print(runtime.liveHandles())
 }
 
 fn readFailure(port: i64, encrypted: i64, timeout: i64) -> i64 {
@@ -178,7 +178,7 @@ fn readFailure(port: i64, encrypted: i64, timeout: i64) -> i64 {
 export fn failRead(port: i64, encrypted: i64, timeout: i64) {
     var task = go readFailure(port, encrypted, timeout)
     print(task.awaitResult().ordinal)
-    print(runtime.finalizerCount())
+    print(runtime.liveHandles())
 }
 
 fn waitRead(port: i64, ready: Atomic<i64>) -> i64 {
@@ -203,7 +203,7 @@ export fn cancelRead(port: i64) {
     time.sleep(20)
     task.cancel()
     print(task.awaitResult().ordinal)
-    print(runtime.finalizerCount())
+    print(runtime.liveHandles())
 }
 """
 
@@ -244,7 +244,7 @@ export fn cancelWrite(port: i64) {
     time.sleep(30)
     task.cancel()
     print(task.awaitResult().ordinal)
-    print(runtime.finalizerCount())
+    print(runtime.liveHandles())
 }
 
 export fn encryptedShutdown(port: i64) {

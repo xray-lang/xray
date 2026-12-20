@@ -29,7 +29,7 @@ fn check() throws(net.NetError) {
     var ready = Array<u8>(1)
     print(net.readInto(control, ref ready, 1) == 1 && ready[0] == 82)
     print(pending.poll() == null)
-    print(runtime.finalizerCount())
+    print(runtime.liveHandles())
     const start = time.monotonic()
     if (cancel) {
         pending.cancel()
@@ -52,5 +52,5 @@ fn check() throws(net.NetError) {
     if (operation == "write") { net.writeBytes(control, Array<u8>([68])) }
     net.close(alias)
     net.close(control)
-    print(runtime.finalizerCount())
+    print(runtime.liveHandles())
 }

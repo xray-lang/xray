@@ -33,7 +33,7 @@ static XrtManagedStatus native_values_channel(XrtValueRoot *owner, XrtValueKind 
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = xrt_native_values_prepare(owner, &billing);
     if (status != XRT_MANAGED_OK) return status;
-    struct XrtNativeValues *values = owner->managed;
+    struct XrtNativeValues *values = family_root(owner)->managed;
     XrtValuePlan **cached = kind == XRT_VALUE_STRING ? &values->channel_string : &values->channel_i64;
     if (!*cached) status = native_channel_plan(billing, kind, cached);
     if (status == XRT_MANAGED_OK) status = native_channel_types(values, billing, types);
@@ -56,7 +56,7 @@ XR_FUNC XrtManagedStatus xrt_native_values_channel_new(XrtValueRoot *owner, XrtV
     if (kind == XRT_VALUE_ARRAY_U8) {
         XrtBillingOwner *billing = NULL;
         status = xrt_native_values_prepare(owner, &billing);
-        if (status == XRT_MANAGED_OK) status = native_channel_types(owner->managed, billing, &types);
+        if (status == XRT_MANAGED_OK) status = native_channel_types(family_root(owner)->managed, billing, &types);
         if (status == XRT_MANAGED_OK) status = native_channel_plan(billing, kind, &owned);
         element = owned;
     } else status = native_values_channel(owner, kind, &types, &element);

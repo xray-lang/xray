@@ -26,7 +26,7 @@
     "final_hex": {"read.bin": "000d0a80ff", "writer.bin": "aa7a"},
     "absent": ["missing.bin"]
   },
-  "file_finalizer_count": {
+  "file_live_handles": {
     "stdout_utf8": "0\ntrue\n0\n1\ntrue\n0\n1\ntrue\n0\n",
     "seed_hex": {"actual.txt": "73746f7265642062797465730a"},
     "final_hex": {"actual.txt": "73746f7265642062797465730a"},

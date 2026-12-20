@@ -98,7 +98,7 @@ XRAY_API XrtManagedHeader *xrt_native_iterator_producer_new(bool rune,
     XRT_PROVEN(producer && producer->resume && producer->release && state,
         "an iterator producer names its callbacks and state");
     XrtExec *exec = xrt_exec_current();
-    struct XrtNativeValues *values = native_values(exec, source);
+    struct XrtNativeValues *values = native_family(exec, source);
     XrtManagedStatus status = native_iterator_ops(values);
     XrtManagedSlotConstruction init = {.initialize = iterator_initialize, .finish = iterator_finish,
         .context = &pending};
@@ -116,7 +116,7 @@ XRAY_API XrtManagedHeader *xrt_native_iterator_producer_new(bool rune,
 XRAY_API XrtManagedHeader *xrt_native_iterator_rune_new(const XrtStringBacking *text, uint32_t source) {
     XRT_PROVEN(xrt_backing_string_matches((const XrtManagedHeader *)text), "a rune iterator walks a String");
     XrtExec *exec = xrt_exec_current();
-    struct XrtNativeValues *values = native_values(exec, source);
+    struct XrtNativeValues *values = native_family(exec, source);
     XrtManagedStatus status = native_iterator_ops(values);
     NativeIterator pending = {.input.runes = {.text = text}, .kind = ITERATOR_STRING_RUNES};
     const XrtManagedSlotConstruction init = {.initialize=iterator_initialize,.finish=iterator_finish,.context=&pending};

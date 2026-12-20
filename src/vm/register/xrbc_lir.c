@@ -118,7 +118,7 @@ static XrRbcNativeKind rbc_lir_scalar_host_native(XrLirExternKind kind) {
     case XR_LIR_EXTERN_OS_PPID: return XR_RBC_NATIVE_OS_PPID;
     case XR_LIR_EXTERN_OS_UPTIME: return XR_RBC_NATIVE_OS_UPTIME;
     case XR_LIR_EXTERN_SYS_THREAD_YIELD: return XR_RBC_NATIVE_SYS_THREAD_YIELD;
-    case XR_LIR_EXTERN_RUNTIME_FINALIZER_COUNT: return XR_RBC_NATIVE_RUNTIME_FINALIZER_COUNT;
+    case XR_LIR_EXTERN_RUNTIME_LIVE_HANDLES: return XR_RBC_NATIVE_RUNTIME_LIVE_HANDLES;
     case XR_LIR_EXTERN_RUNTIME_LIVE_BYTES: return XR_RBC_NATIVE_RUNTIME_LIVE_BYTES;
     case XR_LIR_EXTERN_RUNTIME_LIVE_OBJECTS: return XR_RBC_NATIVE_RUNTIME_LIVE_OBJECTS;
     case XR_LIR_EXTERN_RUNTIME_SHARED_BYTES: return XR_RBC_NATIVE_RUNTIME_SHARED_BYTES;
@@ -3674,7 +3674,7 @@ static XrtExecutionStatus rbc_test_step(void *context, XrtModuleLayout *layout, 
     }
     uint32_t entry = initialize ? 0 : session->entries[action->action];
     action->status = xr_rbc_module_prepare_test_action(&program->module, entry,
-        program->locations, layout, state, xrt_test_session_monitoring_billing(session->owner), &session->pending);
+        program->locations, layout, state, xrt_test_session_billing(session->owner), &session->pending);
     if (action->status != XR_RBC_OK) return XRT_EXECUTION_FAILURE;
     if (!initialize) action->stage = XR_RBC_TEST_ACTION_INVOKE;
     XrtTestActionOptions budget = {0};

@@ -1169,8 +1169,8 @@ XR_RBC_CASE(CALLN) {
         XR_RBC_REG(XR_RBC_A()) = result;
         break;
     }
-    case XR_RBC_NATIVE_RUNTIME_FINALIZER_COUNT:
-        XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_runtime_finalizer_count((uint32_t)id); break;
+    case XR_RBC_NATIVE_RUNTIME_LIVE_HANDLES:
+        XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_runtime_live_handles((uint32_t)id); break;
     case XR_RBC_NATIVE_RUNTIME_LIVE_BYTES:
     case XR_RBC_NATIVE_RUNTIME_LIVE_OBJECTS: {
         int64_t count = kind == XR_RBC_NATIVE_RUNTIME_LIVE_BYTES ?

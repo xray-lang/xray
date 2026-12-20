@@ -52,7 +52,7 @@ export fn bytes(port: i64) {
     print(__connLastCode(storage))
     assert(__tcpReadOwned(conn, 4, 0) == null)
     print(__connLastCode(storage))
-    print(runtime.finalizerCount())
+    print(runtime.liveHandles())
 }
 
 fn waitRead(port: i64, timeout: i64, ready: Atomic<i64>) -> i64 {
@@ -91,7 +91,7 @@ export fn failure(port: i64, timeout: i64) {
         task.cancel()
     }
     print(task.awaitResult().ordinal)
-    print(runtime.finalizerCount())
+    print(runtime.liveHandles())
 }
 
 export fn ownedPeek(conn: NetConn) -> Array<u8>? {

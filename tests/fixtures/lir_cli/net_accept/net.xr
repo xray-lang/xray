@@ -35,7 +35,7 @@ export fn exercise(address: string, force: i64) {
     const accepted = __accept(listener)
     print(accepted != null)
     assert(__listenerLastCode(listener) == 0)
-    print(runtime.finalizerCount())
+    print(runtime.liveHandles())
     const acceptedConn = NetConn(accepted!)
     const clientConn = NetConn(client)
     const acceptedFd = socketDescriptor(acceptedConn)
@@ -50,13 +50,13 @@ export fn exercise(address: string, force: i64) {
     print(__accept(listener) == null)
     assert(__listenerLastCode(listener) == 2)
     print(!__setAcceptDeadline(listener, 0))
-    print(runtime.finalizerCount())
+    print(runtime.liveHandles())
 }
 
 fn waiting(ready: Atomic<i64>) -> i64 {
     const storage = __listenFd(0, 8, true)
     const listener = NetListener(storage!)
-    print(runtime.finalizerCount())
+    print(runtime.liveHandles())
     ready.store(__listenerPort(listener))
     const accepted = __accept(listener)
     print(99)
@@ -88,7 +88,7 @@ export fn cancelExercise() {
     task.cancel()
     print(task.awaitResult().ordinal)
     print(rebind(port))
-    print(runtime.finalizerCount())
+    print(runtime.liveHandles())
 }
 
 fn completed() -> i64 { return 37 }

@@ -1067,15 +1067,8 @@ static const XmcpGeneratedStdlibSymbol _symbols_regex[] = {
 };
 
 static const XmcpGeneratedStdlibSymbol _symbols_runtime[] = {
-    {.name = "RuntimeInfo", .signature = "RuntimeInfo", .summary = "",},
-    {.name = "RuntimeInfo.finalizerCount", .signature = ": i64", .summary = "",},
-    {.name = "RuntimeInfo.init", .signature = "(liveBytes: i64, liveKB: f64, liveObjects: i64, finalizerCount: i64): ()", .summary = "",},
-    {.name = "RuntimeInfo.liveBytes", .signature = ": i64", .summary = "",},
-    {.name = "RuntimeInfo.liveKB", .signature = ": f64", .summary = "",},
-    {.name = "RuntimeInfo.liveObjects", .signature = ": i64", .summary = "",},
-    {.name = "finalizerCount", .signature = "(): i64", .summary = "",},
-    {.name = "info", .signature = "(): RuntimeInfo", .summary = "",},
     {.name = "liveBytes", .signature = "(): i64", .summary = "",},
+    {.name = "liveHandles", .signature = "(): i64", .summary = "",},
     {.name = "liveObjects", .signature = "(): i64", .summary = "",},
     {.name = "sharedBytes", .signature = "(): i64", .summary = "",},
 };
@@ -2196,10 +2189,9 @@ XR_DATADEF const XmcpGeneratedStdlibEntry xmcp_generated_stdlib[] = {
     },
     {
         .module = "runtime",
-        .summary = "Runtime and heap introspection",
+        .summary = "Live-value and open-handle counters",
         .body =
-            "# runtime module\n" "\n" "Runtime diagnostics and current execution-local reclamation-domain introspection (VM coroutine heap or AOT execution arena). Use `runtime.liveBytes()`, `runtime.liveObjects()`, or `runtime.info()` to inspect live memory. Reclamation is pure reference counting: an object dies when its last strong reference goes; cycles are not collected and are bounded by the physical coroutine domain (spec 16.8).\n" "\n" "Usage: `import runtime` then call `runtime.function()`.\n" "\n" "## API\n" "\n" "| Symbol | Signature | Summary |\n" "|--|--|--|\n" "| `RuntimeInfo` | `RuntimeInfo` |  |\n" "| `RuntimeInfo.finalizerCount` | `: i64` |  |\n" "| `RuntimeInfo.init` | `(liveBytes: i64, liveKB: f64, liveObjects: i64, finalizerCount: i64): ()` |  |\n" "| `RuntimeInfo.liveBytes` | `: i64` |  |\n" "| `RuntimeInfo.liveKB` | `: f64` |  |\n" "| `RuntimeInfo.liveObjects` | `: i64` |  |\n" "| `runtime.finalizerCount` | `(): i64` |  |\n" "| `runtime.info` | `(): RuntimeInfo` |  |\n"
-            "| `runtime.liveBytes` | `(): i64` |  |\n" "| `runtime.liveObjects` | `(): i64` |  |\n" "| `runtime.sharedBytes` | `(): i64` |  |\n" "",
+            "# runtime module\n" "\n" "Leak diagnostics for the running program. Read `runtime.liveObjects()`, `runtime.liveBytes()` or `runtime.liveHandles()` before and after a piece of work: a count that does not return is a leak. All three cover the whole execution, including its tasks; `runtime.sharedBytes()` covers shared synchronization storage process-wide. Reclamation is reference counting: an object dies when its last strong reference goes, and no collector catches a strong cycle (spec 16.8). A program that reads `liveBytes` or `liveObjects` counts every allocation and release, so keep those two to tests and diagnosis.\n" "\n" "Usage: `import runtime` then call `runtime.function()`.\n" "\n" "## API\n" "\n" "| Symbol | Signature | Summary |\n" "|--|--|--|\n" "| `runtime.liveBytes` | `(): i64` |  |\n" "| `runtime.liveHandles` | `(): i64` |  |\n" "| `runtime.liveObjects` | `(): i64` |  |\n" "| `runtime.sharedBytes` | `(): i64` |  |\n" "",
         .symbols = _symbols_runtime,
         .symbol_count = (int)(sizeof(_symbols_runtime) / sizeof(_symbols_runtime[0])),
     },

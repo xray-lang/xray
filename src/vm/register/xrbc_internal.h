@@ -63,7 +63,7 @@ static inline XrRbcNativeShape xr_rbc_native_shape(XrRbcNativeKind kind) {
         [XR_RBC_NATIVE_OS_PPID] = {.window_inputs = 1, .writes_result = true},
         [XR_RBC_NATIVE_OS_UPTIME] = {.window_inputs = 1, .writes_result = true},
         [XR_RBC_NATIVE_SYS_THREAD_YIELD] = {.window_inputs = 1},
-        [XR_RBC_NATIVE_RUNTIME_FINALIZER_COUNT] = {.window_inputs = 1, .writes_result = true},
+        [XR_RBC_NATIVE_RUNTIME_LIVE_HANDLES] = {.window_inputs = 1, .writes_result = true},
         [XR_RBC_NATIVE_RUNTIME_LIVE_BYTES] = {.window_inputs = 1, .writes_result = true},
         [XR_RBC_NATIVE_RUNTIME_LIVE_OBJECTS] = {.window_inputs = 1, .writes_result = true},
         [XR_RBC_NATIVE_RUNTIME_SHARED_BYTES] = {.window_inputs = 1, .writes_result = true},
@@ -231,7 +231,7 @@ XR_FUNC XrRbcStatus xr_rbc_module_prepare_admitted(const XrRbcModule *, uint32_t
     const uint64_t *arguments, size_t argument_count, XrtLocationOwner *, XrRbcExecution **);
 /* Only the synchronous test-session owner supplies this matching State pair. */
 XR_FUNC XrRbcStatus xr_rbc_module_prepare_test_action(const XrRbcModule *, uint32_t entry,
-    XrtLocationOwner *, XrtModuleLayout *, XrtModuleState *, const XrtBillingOwner *, XrRbcExecution **);
+    XrtLocationOwner *, XrtModuleLayout *, XrtModuleState *, XrtBillingOwner *, XrRbcExecution **);
 XR_FUNC XrRbcOutcome *xr_rbc_execution_run_test_action(XrRbcExecution *, const XrtTestRetirementHook *,
     XrtMetadataCloser, const XrtHostExecutionControl *, XrtTestActionOptions);
 XR_FUNC bool xr_rbc_execution_root_retired(const XrRbcExecution *);

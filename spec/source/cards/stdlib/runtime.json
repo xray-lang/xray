@@ -1,5 +1,5 @@
 {
   "module": "runtime",
-  "summary": "Runtime and heap introspection",
-  "lead": "Runtime diagnostics and current execution-local reclamation-domain introspection (VM coroutine heap or AOT execution arena). Use `runtime.liveBytes()`, `runtime.liveObjects()`, or `runtime.info()` to inspect live memory. Reclamation is pure reference counting: an object dies when its last strong reference goes; cycles are not collected and are bounded by the physical coroutine domain (spec 16.8)."
+  "summary": "Live-value and open-handle counters",
+  "lead": "Leak diagnostics for the running program. Read `runtime.liveObjects()`, `runtime.liveBytes()` or `runtime.liveHandles()` before and after a piece of work: a count that does not return is a leak. All three cover the whole execution, including its tasks; `runtime.sharedBytes()` covers shared synchronization storage process-wide. Reclamation is reference counting: an object dies when its last strong reference goes, and no collector catches a strong cycle (spec 16.8). A program that reads `liveBytes` or `liveObjects` counts every allocation and release, so keep those two to tests and diagnosis."
 }

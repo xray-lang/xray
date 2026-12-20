@@ -1,11 +1,11 @@
 import {
-    info,
     liveBytes,
+    liveHandles,
     liveObjects,
+    sharedBytes,
 } from runtime
 
 print(liveBytes() >= 0)
 print(liveObjects() >= 0)
-var snapshot = info()
-print(snapshot.liveBytes >= 0)
-print(snapshot.liveObjects >= 0)
+print(liveHandles())
+print(sharedBytes() >= 0)
