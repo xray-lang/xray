@@ -800,7 +800,7 @@ static void fixed_cold_setup(void) {
     puts("cold execution billing: real setup owner, failed setup drain and active ancestor rejection PASS");
 }
 
-static void execution_live_value_domain(void) {
+static void execution_live_values(void) {
     XrtManagedLiveValues counts = {.bytes=123,.objects=45};
     XrtValueRoot local = {.track_live_values=true};
     CHECK(!xrt_native_values_live_counters(&local, &counts));
@@ -810,18 +810,15 @@ static void execution_live_value_domain(void) {
     OK(xrt_native_values_prepare(&local, &billing));
     CHECK(xrt_native_values_live_counters(&local, &counts) && !counts.bytes && !counts.objects);
     XrtValueRoot worker = {0};
-    OK(xrt_native_values_prepare_child(&worker, &local));
+    OK(xrt_native_values_prepare_shared_billing(&worker, billing));
     XrtBillingOwner *worker_billing = NULL;
     OK(xrt_native_values_prepare(&worker, &worker_billing));
-    CHECK(worker_billing != billing);
+    CHECK(worker_billing == billing);
 
     XrtBillingOwner *other_billing = NULL;
     XrtValueRoot other = {0};
     OK(xrt_native_values_prepare(&other, &other_billing));
     CHECK(!xrt_native_values_live_counters(&other, &counts));
-    XrtValueRoot idle = {0};
-    OK(xrt_native_values_prepare_child(&idle, &other));
-    CHECK(xrt_value_root_empty(&idle));
 
     XrtManagedRoot *root = NULL;
     OK(xrt_managed_root_new(worker_billing, &root));
@@ -1099,7 +1096,7 @@ int main(int argc, char **argv) {
     explicit_payload_alignment();
     fixed_execution_boundary();
     fixed_cold_setup();
-    execution_live_value_domain();
+    execution_live_values();
     puts("Stable managed Root/Frame aliases, publication, extent rollback and failure drain PASS");
     return 0;
 }

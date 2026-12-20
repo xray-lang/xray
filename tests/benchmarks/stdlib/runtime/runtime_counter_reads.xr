@@ -1,0 +1,18 @@
+// Deterministic runtime-module micro-benchmark.
+//
+// Reads every counter in a tight loop. The readings differ between runs, so
+// only the number of consistent iterations is printed.
+import runtime
+
+fn run(n: i64) -> i64 {
+    var consistent = 0
+    for (i in 0..n) {
+        if (runtime.liveBytes() >= runtime.liveObjects() && runtime.liveHandles() == 0 &&
+            runtime.sharedBytes() >= 0) {
+            consistent = consistent + 1
+        }
+    }
+    return consistent
+}
+
+print(run(50000))

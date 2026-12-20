@@ -8,7 +8,7 @@
  * xxir_runtime_native.h - Governed execution-domain counters for the runtime module
  *
  * KEY CONCEPT:
- *   The standard runtime module reads counters through five exact scalar
+ *   The standard runtime module reads counters through four exact scalar
  *   leaves. Each leaf reads the domain identified by its declaration without
  *   transferring ownership or suspending. Names, signatures and
  *   ownership live in the generated declaration table; this file records only
@@ -23,7 +23,7 @@
 static const uint32_t xir_runtime_native_ids[] = {
     XR_NATIVE_CALLABLE_RUNTIME_LIVE_BYTES,
     XR_NATIVE_CALLABLE_RUNTIME_LIVE_OBJECTS,
-    XR_NATIVE_CALLABLE_RUNTIME_FINALIZER_COUNT,
+    XR_NATIVE_CALLABLE_RUNTIME_LIVE_HANDLES,
     XR_NATIVE_CALLABLE_RUNTIME_SHARED_LIVE_BYTES
 };
 

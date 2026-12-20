@@ -959,7 +959,7 @@ static void check_live_values(const XrtBillingOwner *owner, size_t bytes, size_t
 static void published_value_counts(void) {
     XrtBillingOwner *owner = NULL;
     OK(xrt_billing_owner_new(NULL, SIZE_MAX, &owner));
-    OK(xrt_billing_track_live_values(owner, NULL));
+    xrt_billing_track_live_values(owner);
     XrtManagedRoot *root = NULL;
     OK(xrt_managed_root_new(owner, &root));
     void *metadata = NULL;
@@ -1043,36 +1043,30 @@ static void published_value_counts(void) {
     xrt_billing_owner_drop(owner);
 }
 
-static void shared_monitoring_domain(void) {
-    XrtBillingOwner *entry = NULL, *child = NULL, *receiver = NULL;
-    OK(xrt_billing_owner_new(NULL, SIZE_MAX, &entry));
-    OK(xrt_billing_owner_new(NULL, SIZE_MAX, &child));
+static void escaped_value_counts(void) {
+    XrtBillingOwner *owner = NULL, *receiver = NULL;
+    OK(xrt_billing_owner_new(NULL, SIZE_MAX, &owner));
     OK(xrt_billing_owner_new(NULL, SIZE_MAX, &receiver));
-    OK(xrt_billing_track_live_values(entry, NULL));
-    OK(xrt_billing_track_live_values(child, entry));
-    OK(xrt_billing_track_live_values(receiver, NULL));
-    XrtBillingStats entry_before = xrt_billing_owner_stats(entry);
+    xrt_billing_track_live_values(owner);
+    xrt_billing_track_live_values(receiver);
 
     XrtRuntimeTypeSpec leaf = payload_spec(NULL, NULL, 0);
     XrtRuntimeTypePlan *plan = NULL;
     XrtManagedOps *ops = NULL;
-    OK(xrt_runtime_type_plan_new_value(child, &leaf, SIZE_MAX, &plan));
-    OK(xrt_managed_ops_bind(child, plan, &ops));
+    OK(xrt_runtime_type_plan_new_value(owner, &leaf, SIZE_MAX, &plan));
+    OK(xrt_managed_ops_bind(owner, plan, &ops));
     size_t extent = sizeof(Payload) + 16;
     XrtManagedPending pending = {0};
     XrtManagedHeader *value = NULL;
     OK(xrt_managed_prepare(ops, extent, &pending));
     OK(xrt_managed_commit(&pending, &value));
-    check_live_values(entry, extent, 1);
-    check_live_values(child, extent, 1);
+    check_live_values(owner, extent, 1);
     check_live_values(receiver, 0, 0);
-    XrtBillingStats entry_after = xrt_billing_owner_stats(entry);
-    CHECK(entry_before.bytes == entry_after.bytes && entry_before.blocks == entry_after.blocks);
 
-    xrt_billing_owner_drop(entry);
+    /* The value keeps its owner, and so its counters, after the execution. */
     xrt_managed_ops_drop(ops);
     xrt_runtime_type_plan_drop(plan);
-    xrt_billing_owner_drop(child);
+    xrt_billing_owner_drop(owner);
     CHECK(xrt_managed_retain(value));
     check_live_values(value->ops->billing, extent, 1);
     xrt_managed_drop(value);
@@ -1088,7 +1082,7 @@ int main(int argc, char **argv) {
     }
     CHECK(argc == 1);
     published_value_counts();
-    shared_monitoring_domain();
+    escaped_value_counts();
     signed_count_publication();
     managed_graph_publication();
     default_provider_retirement();

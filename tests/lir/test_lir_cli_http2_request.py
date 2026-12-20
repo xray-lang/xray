@@ -123,7 +123,7 @@ def main():
     cli, root, identity = map(lambda path: Path(path).resolve(), sys.argv[1:])
     fixtures = root / "tests/fixtures/lir_cli/http2_request"
     fixture = (fixtures / "request.xr").read_text(encoding="utf8")
-    fixture += "\n" + (fixtures / "upload.xr").read_text(encoding="utf8") + "\nprint(runtime.finalizerCount())\n"
+    fixture += "\n" + (fixtures / "upload.xr").read_text(encoding="utf8") + "\nprint(runtime.liveHandles())\n"
     with TemporaryDirectory(prefix="xray-http2-request-") as tmp, socket.socket() as peer, socket.socket() as control:
         workspace = Path(tmp)
         env = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), SSL_CERT_FILE=str(workspace / "ca.pem"),

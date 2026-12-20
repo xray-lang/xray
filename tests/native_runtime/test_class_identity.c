@@ -1176,7 +1176,7 @@ static void buffer_storage_ownership(void) {
     XrtBillingOwner *billing = NULL, *foreign_billing = NULL;
     OK(xrt_billing_owner_new(&allocator, SIZE_MAX, &billing));
     OK(xrt_billing_owner_new(NULL, SIZE_MAX, &foreign_billing));
-    OK(xrt_billing_track_live_values(billing, NULL));
+    xrt_billing_track_live_values(billing);
     XrtValueImagePlans *plans = NULL;
     OK(xrt_value_image_bind(billing, &storage_image, (XrtManagedLease){0}, &plans));
     XrtBoundClass buffer = {0}, pointer = {0}, readonly = {0};

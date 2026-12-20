@@ -53,4 +53,4 @@ const payload: Array<u8> = [0, 7, 255]
 receive("GET", empty)
 receive("POST", payload)
 try! cancelPending()
-print(runtime.finalizerCount())
+print(runtime.liveHandles())

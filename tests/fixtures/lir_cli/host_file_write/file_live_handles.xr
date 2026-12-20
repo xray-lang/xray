@@ -6,22 +6,22 @@ fn openThenDrop() {
     var opened = File.open(path.from("actual.txt"))
     if (opened == null) { print("open refused"); return }
     var file = opened!
-    print(runtime.finalizerCount())
+    print(runtime.liveHandles())
     print(file.read(1) != null)
 }
 
 
 fn exercise() {
-    print(runtime.finalizerCount())
+    print(runtime.liveHandles())
     print(File.open(path.from("does-not-exist")) == null)
-    print(runtime.finalizerCount())
+    print(runtime.liveHandles())
     var opened = File.open(path.from("actual.txt"))
     if (opened == null) { print("open refused"); return }
     var file = opened!
-    print(runtime.finalizerCount())
+    print(runtime.liveHandles())
     print(file.close())
-    print(runtime.finalizerCount())
+    print(runtime.liveHandles())
     openThenDrop()
-    print(runtime.finalizerCount())
+    print(runtime.liveHandles())
 }
 exercise()

@@ -191,12 +191,18 @@ XR_FUNC XrtManagedStatus xrt_native_values_prepare_shared_billing(XrtValueRoot *
     return native_values_initialize(owner,billing);
 }
 
-static XrtManagedStatus native_values_prepare(XrtValueRoot *owner, XrtBillingOwner **output,
-    const XrtBillingOwner *monitoring_parent) {
+XR_FUNC XrtManagedStatus xrt_native_values_prepare(XrtValueRoot *owner, XrtBillingOwner **output) {
     XRT_PROVEN(output && !*output, "billing is delivered into an empty output");
     XrtManagedStatus admitted = native_values_admit(owner);
     if (admitted != XRT_MANAGED_OK) return admitted;
-    if (!owner->managed) {
+    if (!owner->managed && owner->execution) {
+        /* Only the entry's own thread can find the entry without an owner: a
+         * scheduler makes it before another runner starts. */
+        XrtBillingOwner *billing = owner->execution->managed ? owner->execution->managed->billing : NULL;
+        XrtManagedStatus status = billing ? XRT_MANAGED_OK : xrt_native_values_prepare(owner->execution, &billing);
+        if (status == XRT_MANAGED_OK) status = xrt_native_values_prepare_shared_billing(owner, billing);
+        if (status != XRT_MANAGED_OK) return status;
+    } else if (!owner->managed) {
         XrtBillingOwner *billing = NULL;
         size_t limit = SIZE_MAX;
         if (owner->byte_limit) {
@@ -207,19 +213,18 @@ static XrtManagedStatus native_values_prepare(XrtValueRoot *owner, XrtBillingOwn
         }
         XrtManagedStatus status = xrt_billing_owner_new(NULL, limit, &billing);
         if (status != XRT_MANAGED_OK) return status;
-        if (owner->track_live_values || monitoring_parent) {
-            status = xrt_billing_track_live_values(billing, monitoring_parent);
-            if (status != XRT_MANAGED_OK) {
-                xrt_billing_owner_drop(billing);
-                return status;
-            }
-        }
+        if (owner->track_live_values) xrt_billing_track_live_values(billing);
         status = native_values_initialize(owner,billing);
         if (status != XRT_MANAGED_OK) return status;
     }
     *output = owner->managed->billing;
     return XRT_MANAGED_OK;
 }
+
+/* The root that holds the fixed descriptor families this root uses. With more
+ * than one runner xrt_native_values_share has built them all; otherwise the
+ * one thread builds them on first use. */
+static XrtValueRoot *family_root(XrtValueRoot *root) { return root->execution ? root->execution : root; }
 
 /* Synchronous callers can materialize an error snapshot without a scheduler.
  * Runners may race to publish the descriptor. It stays alive until all
@@ -229,7 +234,7 @@ XR_FUNC XrtManagedStatus xrt_native_failure_prepare(XrtValueRoot *root, const Xr
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = xrt_native_values_prepare(root, &billing);
     if (status != XRT_MANAGED_OK) return status;
-    struct XrtNativeValues *values = root->managed;
+    struct XrtNativeValues *values = family_root(root)->managed;
     xr_lock_acquire(&values->spill_lock);
     if (!values->failure_ops) {
         XrtRuntimeTypePlan *plan = NULL;
@@ -244,43 +249,27 @@ XR_FUNC XrtManagedStatus xrt_native_failure_prepare(XrtValueRoot *root, const Xr
     return xrt_managed_prepare(values->failure_ops, spec->fixed_size, empty);
 }
 
+/* The owner this root bills, or will bill once it allocates, if it exists. */
+static const XrtBillingOwner *root_billing(const XrtValueRoot *root) {
+    const struct XrtNativeValues *values = root->managed || !root->execution ? root->managed : root->execution->managed;
+    return values ? values->billing : NULL;
+}
+
 XR_FUNC bool xrt_native_values_has_billing(const XrtValueRoot *root, const XrtBillingOwner *billing) {
-    return billing && root && root->managed && root->managed->billing == billing;
+    return billing && root && root_billing(root) == billing;
 }
 
-XR_FUNC XrtManagedStatus xrt_native_values_prepare(XrtValueRoot *owner, XrtBillingOwner **output) {
-    return native_values_prepare(owner, output, NULL);
-}
-
-XR_FUNCDEF XrtManagedStatus xrt_native_values_prepare_in_domain(XrtValueRoot *owner,
-    const XrtBillingOwner *domain_owner) {
-    XRT_PROVEN(xrt_value_root_empty(owner) && xrt_billing_tracks_live_values(domain_owner),
-        "a fresh root joins a live-tracking billing domain");
-    XrtBillingOwner *billing = NULL;
-    return native_values_prepare(owner, &billing, domain_owner);
-}
-
-XR_FUNC XrtManagedStatus xrt_native_values_prepare_child(XrtValueRoot *child, const XrtValueRoot *parent) {
-    XRT_PROVEN(xrt_value_root_empty(child) && parent && child != parent,
-        "a fresh child root is monitored by a distinct parent");
-    XrtManagedStatus admitted = native_values_admit(parent);
-    if (admitted != XRT_MANAGED_OK) return admitted;
-    const XrtBillingOwner *monitoring_parent = parent->managed ? parent->managed->billing : NULL;
-    if (!xrt_billing_tracks_live_values(monitoring_parent)) return XRT_MANAGED_OK;
-    return xrt_native_values_prepare_in_domain(child, monitoring_parent);
-}
-
-XRAY_API int64_t xrt_runtime_finalizer_count(uint32_t source_id) {
-    const XrtValueRoot *root = xrt_value_root_current(source_id);
+/* Host resources the execution holds open, whichever task opened them. */
+XRAY_API int64_t xrt_runtime_live_handles(uint32_t source_id) {
+    const XrtBillingOwner *billing = root_billing(xrt_value_root_current(source_id));
     /* Before the first owned resource there is no billing owner to query. */
-    size_t count = root->managed ? xrt_billing_finalizer_count(root->managed->billing) : 0;
-    XR_CHECK((uint64_t)count <= INT64_MAX, "allocated host obligations fit the language counter");
+    size_t count = billing ? xrt_billing_finalizer_count(billing) : 0;
+    XR_CHECK((uint64_t)count <= INT64_MAX, "open host resources fit the language counter");
     return (int64_t)count;
 }
 
 XR_FUNC bool xrt_native_values_live_counters(const XrtValueRoot *owner, XrtManagedLiveValues *output) {
-    return native_values_accepts_work(owner) && owner->managed &&
-        xrt_billing_live_values(owner->managed->billing, output);
+    return native_values_accepts_work(owner) && xrt_billing_live_values(root_billing(owner), output);
 }
 
 static XrtManagedLiveValues runtime_live_values(uint32_t source_id) {
@@ -439,15 +428,17 @@ XR_FUNC XrtManagedStatus xrt_native_values_backings(XrtValueRoot *owner, const X
     XrtManagedStatus admitted = native_values_admit(owner);
     if (admitted != XRT_MANAGED_OK) return admitted;
     /* The String descriptor is published with the entire backing family. */
-    if (owner->managed && owner->managed->backings.string) {
-        *output = &owner->managed->backings;
+    const struct XrtNativeValues *family = family_root(owner)->managed;
+    if (owner->managed && family && family->backings.string) {
+        *output = &family->backings;
         return XRT_MANAGED_OK;
     }
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = xrt_native_values_prepare(owner,&billing);
-    if (status == XRT_MANAGED_OK && !owner->managed->backings.string)
-        status = xrt_backing_types_init(billing,&owner->managed->backings);
-    if (status == XRT_MANAGED_OK) *output = &owner->managed->backings;
+    if (status != XRT_MANAGED_OK) return status;
+    struct XrtNativeValues *values = family_root(owner)->managed;
+    if (!values->backings.string) status = xrt_backing_types_init(billing,&values->backings);
+    if (status == XRT_MANAGED_OK) *output = &values->backings;
     return status;
 }
 
@@ -475,6 +466,11 @@ static struct XrtNativeValues *native_values(XrtExec *exec, uint32_t source_id) 
     XrtManagedStatus status = native_values_prepare_root(xrt_value_root_current(source_id), &values);
     if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source_id);
     return values;
+}
+/* The prepared values that hold this root's fixed descriptor families. */
+static struct XrtNativeValues *native_family(XrtExec *exec, uint32_t source_id) {
+    (void)native_values(exec, source_id);
+    return family_root(xrt_value_root_current(source_id))->managed;
 }
 
 XRAY_API XrtManagedRoot *xrt_native_managed_root(uint32_t source_id) {
@@ -3523,9 +3519,10 @@ XRAY_API void xrt_native_string_binding_prepare(uint32_t source_id) {
 XRAY_API XrtManagedStatus xrt_native_string_append_place(XrtPlace binding,
     const XrtStringBacking *suffix, uint32_t source_id) {
     XrtValueRoot *owner = xrt_value_root_current(source_id);
-    XRT_PROVEN(owner->managed && owner->managed->backings.string,
+    const struct XrtNativeValues *values = family_root(owner)->managed;
+    XRT_PROVEN(values && values->backings.string,
         "a String binding exists only after its root published the String backings");
-    return xrt_string_backing_append_place(binding, &owner->managed->backings, suffix);
+    return xrt_string_backing_append_place(binding, &values->backings, suffix);
 }
 
 /* The negative length a typed panic rejects is reported as its own code. */
