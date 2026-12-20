@@ -319,14 +319,21 @@ struct XrtSchedCore {
 };
 _Static_assert(offsetof(XrtSchedCore, hold) == 0, "the inline holds find the hold state at the core");
 
-/* A provider owns a park only until its event is delivered or withdrawn. */
+static void sched_kick_entry(XrtSchedCore *);
+
+/* A provider owns a park only until its event is delivered or withdrawn.
+ * An entry that sleeps until the execution is still counts the registration.
+ * A woken receiver reports through the runner that goes idle after it. An
+ * event that wakes nobody, because its receiver left or was woken before,
+ * has no such runner and tells the entry itself. */
 static void external_wait_end(XrtScheduler *s, XrtTaskPark *registered, bool wake) {
-    XR_CHECK(xrt_core_lock_held(s->core) && s->core->external_waits,
-        "an external registration retires under the core hold");
+    XrtSchedCore *m = s->core;
+    XR_CHECK(xrt_core_lock_held(m) && m->external_waits, "an external registration retires under the core hold");
     XrtTaskPark park = *registered;
     *registered = (XrtTaskPark){0};
-    --s->core->external_waits;
-    if (wake) xrt_sched_unpark(s, park);
+    --m->external_waits;
+    if (wake && xrt_sched_unpark(s, park)) return;
+    if (!m->external_waits && atomic_load_explicit(&m->entry_quiet, memory_order_seq_cst)) sched_kick_entry(m);
 }
 
 static XR_THREAD_LOCAL XrtRunner *runner_self;

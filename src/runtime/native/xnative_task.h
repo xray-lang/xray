@@ -428,10 +428,10 @@ typedef struct XrtTaskPark {
     uint64_t epoch;
 } XrtTaskPark;
 /* Enqueues the parker of a private wakeup, or wakes the root, once; a stale
- * or repeated wakeup changes nothing. It takes the scheduler lock only for
- * the root or when this thread holds no processor; a caller may hold it,
- * but never a channel queue lock. */
-XR_FUNC void xrt_sched_unpark(XrtScheduler *, XrtTaskPark);
+ * or repeated wakeup changes nothing and returns false. It takes the
+ * scheduler lock only for the root or when this thread holds no processor;
+ * a caller may hold it, but never a channel queue lock. */
+XR_FUNC bool xrt_sched_unpark(XrtScheduler *, XrtTaskPark);
 /* A host operation can finish on a thread outside the scheduler. Its stable
  * wait is counted while its result is pending. The host retires that thread
  * before releasing the wait. If execution stops first, retire takes over:

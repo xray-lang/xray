@@ -865,48 +865,47 @@ static XrtTaskStep invoke(XrtTask *t) {
 static void task_watch(XrtTask *t) {
     atomic_fetch_or_explicit(&t->life, TASK_LIFE_WATCHED, memory_order_seq_cst);
 }
-/* Wakes the task parked at epoch, once: see xrt_sched_park_arm. */
-static void park_wake(XrtScheduler *s,XrtTask *t,uint64_t epoch) {
+/* Wakes the task parked at epoch, once: see xrt_sched_park_arm. Returns
+ * whether this wakeup was the one that did. */
+static bool park_wake(XrtScheduler *s,XrtTask *t,uint64_t epoch) {
     uint64_t word=atomic_load_explicit(&t->park,memory_order_acquire);
     for (;;) {
-        if (xrt_park_epoch(word)!=epoch) return;
+        if (xrt_park_epoch(word)!=epoch) return false;
         unsigned next;
         switch (xrt_park_phase(word)) {
         case XRT_PARK_ARMED: case XRT_PARK_ARMED_CANCEL: next=XRT_PARK_WOKEN; break;
         case XRT_PARK_PARKED: case XRT_PARK_PARKED_MASKED: next=XRT_PARK_IDLE; break;
         case XRT_PARK_REVOKING: next=XRT_PARK_REVOKED; break;
-        default: return;
+        default: return false;
         }
         if (atomic_compare_exchange_weak_explicit(&t->park,&word,xrt_park_word(epoch,next),
                 memory_order_acq_rel,memory_order_acquire)) {
             if (next==XRT_PARK_IDLE) sched_ready(s,t);
-            return;
+            return true;
         }
     }
 }
 /* Under the lock: the root's own wakeup, or the wakeup of the root
  * continuation that took the root's pending wait over. */
-static void root_unpark_locked(XrtScheduler *s,uint64_t epoch) {
-    if (epoch!=s->root_epoch) return;
+static bool root_unpark_locked(XrtScheduler *s,uint64_t epoch) {
+    if (epoch!=s->root_epoch) return false;
     XrtTask *adopted=s->root_adopted;
     if (adopted) {
         s->root_adopted=NULL;
         ++s->root_epoch;
-        park_wake(s,adopted,xrt_park_epoch(atomic_load_explicit(&adopted->park,memory_order_acquire)));
-        return;
+        return park_wake(s,adopted,xrt_park_epoch(atomic_load_explicit(&adopted->park,memory_order_acquire)));
     }
     s->root_woken=true;
     xrt_sched_wake_root(s);
+    return true;
 }
-XR_FUNC void xrt_sched_unpark(XrtScheduler *s,XrtTaskPark park) {
-    if (!s || s->disposing) return;
-    if (park.task) {
-        park_wake(s,park.task,park.epoch);
-        return;
-    }
+XR_FUNC bool xrt_sched_unpark(XrtScheduler *s,XrtTaskPark park) {
+    if (!s || s->disposing) return false;
+    if (park.task) return park_wake(s,park.task,park.epoch);
     xrt_sched_lock(s);
-    root_unpark_locked(s,park.epoch);
+    bool woken=root_unpark_locked(s,park.epoch);
     xrt_sched_unlock(s);
+    return woken;
 }
 /* Under the lock, holding the REVOKING phase of a parked registration:
  * revocation completes the registration, whose wakeup then arrives as
