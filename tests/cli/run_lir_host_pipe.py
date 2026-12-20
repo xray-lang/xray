@@ -102,6 +102,7 @@ def main() -> None:
         ("write_cancel", b"pipe write cancelled and retired\n", []),
         ("recovered_wait", b"", []),
         ("wrapper_defer", b"cleanup\n", []),
+        ("pipe_close_defer", b"cleanup\n", []),
         ("pipe_presence_defer", b"pipe check cleanup\npipe check cleanup\npipe presence\n", []),
         ("nil_return_defer", b"inner cleanup\nouter cleanup\nabsent capture with closed channel\n", []),
         ("pipe_projection_defer", b"checked pipe cleanup\nchecked pipe present\n", []),
@@ -248,11 +249,7 @@ def main() -> None:
             rejected = work / f"{source.stem}.out"
             vm = run([binary, "run", source], work, f"{source.stem}-vm")
             native = run([binary, "build", "--native", source, "-o", rejected], work, f"{source.stem}-build")
-            if source.stem == "pipe_close_defer_unsupported":
-                require_refusal(binary, "test_lir_cli_host_pipe/" + source.stem, source, diagnostic.encode(),
-                                (vm, native), (rejected,))
-            else:
-                assert vm == native == (1, b"", f"{source}:{diagnostic}\n".encode()), (source, vm, native)
+            assert vm == native == (1, b"", f"{source}:{diagnostic}\n".encode()), (source, vm, native)
             assert not rejected.exists(), rejected
 
         for private in ("__pipeOpen", "__pipeRead", "__pipeWrite", "__pipeClose", "__processTryWait", "__processSpawn"):
@@ -284,8 +281,6 @@ def main() -> None:
         assert vm == native and vm[0] == 1 and not vm[1], (vm, native)
         assert vm[2] == b"[Uncaught Panic] E0430: array index out of range: 1 (length 1)\n", vm
 
-        reject(fixtures / "pipe_close_defer_unsupported.xr",
-               "8:5: CLASS_METHOD_REF is not supported by LIR lowering yet")
         reject(fixtures / "read_nosuspend.xr",
                "3:14: error: declared no_suspend function may suspend or call an unqualified callable. "
                "Reason readOnce -> read -> __pipeRead (suspending operation)")

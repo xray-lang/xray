@@ -174,13 +174,8 @@
     "entry": "tests/fixtures/lir_cli/buffer_scoped/suspension.xr",
     "origin": "entry"
   },
-  "test_lir_cli_host_directory/cleanup_loop_path_reused": {
-    "diagnostic": ":844:29: CLASS_METHOD_REF is not supported by LIR lowering yet",
-    "entry": "tests/fixtures/lir_cli/host_directory/cleanup_loop_path_reused.xr",
-    "origin": "io/io.xr"
-  },
   "test_lir_cli_host_directory/cleanup_partial": {
-    "diagnostic": ":624:9: cleanup frontier, captures or exit order is invalid",
+    "diagnostic": ":623:9: cleanup frontier, captures or exit order is invalid",
     "entry": "tests/fixtures/lir_cli/host_directory/cleanup_partial.xr",
     "origin": "io/io.xr"
   },
@@ -198,11 +193,6 @@
     "diagnostic": ":416:5: cleanup frontier, captures or exit order is invalid",
     "entry": "tests/fixtures/lir_cli/host_pipe/exec_result.xr",
     "origin": "os/os.xr"
-  },
-  "test_lir_cli_host_pipe/pipe_close_defer_unsupported": {
-    "diagnostic": ":8:5: CLASS_METHOD_REF is not supported by LIR lowering yet",
-    "entry": "tests/fixtures/lir_cli/host_pipe/pipe_close_defer_unsupported.xr",
-    "origin": "entry"
   },
   "test_lir_cli_host_pipe/reversed-endpoints": {
     "diagnostic": ":259:12: checked Pipe constructor must preserve the endpoint roles in the new Pipe",
@@ -222,11 +212,6 @@
   "test_lir_cli_json_scalar/json_path_other_union_reject": {
     "diagnostic": ":2:11: ARRAY_NEW is not supported by LIR lowering yet",
     "entry": "tests/fixtures/lir_cli/json_scalar/json_path_other_union_reject.xr",
-    "origin": "entry"
-  },
-  "test_lir_cli_json_scalar/loop_path_edit_active_cleanup_reject": {
-    "diagnostic": ":6:13: INVOKE is not supported by LIR lowering yet",
-    "entry": "tests/fixtures/lir_cli/json_scalar/loop_path_edit_active_cleanup_reject.xr",
     "origin": "entry"
   },
   "test_lir_cli_module_state/byte-sender": {

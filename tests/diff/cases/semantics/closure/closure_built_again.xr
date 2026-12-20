@@ -1,0 +1,59 @@
+// anchor: closure-built-again
+// A closure written in a loop is a new value with its own captures in every
+// round, also when it is named, copied, passed on, or left behind early.
+
+fn apply(x: i64, f: fn(i64) -> i64) -> i64 { return f(x) }
+fn each(items: Array<i64>, body: fn(i64)) { for (x in items) { body(x) } }
+
+fn named(n: i64) -> i64 {
+    var total = 0
+    for (i in 0..n) {
+        const add = (x: i64) => x + i
+        const times = (x: i64) => x * i
+        const again = add
+        total = total + apply(1, add) + apply(10, times) + apply(100, again)
+    }
+    return total
+}
+fn besideOlder(n: i64, k: i64) -> i64 {
+    const add = (x: i64) => x + k
+    var total = 0
+    for (i in 0..n) { total = total + apply(i, (x: i64) => x * i) + apply(i, add) }
+    return total + apply(1000, add)
+}
+fn nested(n: i64) -> i64 {
+    var total = 0
+    for (i in 0..n) {
+        for (j in 0..n) { total = total + apply(j, (x: i64) => x * 10 + i) }
+        total = total + apply(i, (x: i64) => x + n)
+    }
+    return total
+}
+fn writing(n: i64) -> i64 {
+    var total = 0
+    for (i in 0..n) { each([1, 2, 3], (x) => { total = total + x * i }) }
+    return total
+}
+fn early(n: i64) -> i64 {
+    var total = 0
+    var i = 0
+    while (i < n) {
+        const f = (x: i64) => x + i
+        i = i + 1
+        if (i == 2) { continue }
+        total = total + apply(10, f)
+        if (total > 100) { break }
+    }
+    return total
+}
+
+const seen = Atomic<i64>(0)
+fn count(body: nosuspend fn()) { body() }
+fn counted(n: i64) -> i64 {
+    for (i in 0..n) { count(() => { seen.fetchAdd(1) }) }
+    return n
+}
+
+print(named(4), besideOlder(4, 3), nested(3))
+print(writing(5), early(5), early(20))
+print(counted(3) + counted(4), seen.load())

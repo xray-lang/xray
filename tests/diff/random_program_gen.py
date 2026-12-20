@@ -248,7 +248,6 @@ class Function:
     parameters: list[Parameter] = field(default_factory=list)
     raises: str | None = None
     receiver: str | None = None
-    alone: bool = True  # reaches no module binding, not even through a call
 
     def needs_statement(self) -> bool:
         return any(p.mode == "ref" for p in self.parameters)
@@ -381,7 +380,6 @@ class Generator:
         self.barrier: int | None = None  # places below it need capture admission
         self.guarded = False  # inside a scope that registered a cleanup
         self.in_cleanup = False
-        self.matching = True  # this function may use match, else class methods
         self.types: dict[int, object] = {}
         self.bare: set[int] = set()
         self.reused: set[str] = set()  # names that more than one binding has
@@ -418,7 +416,7 @@ class Generator:
                 continue
             seen.add(place.x)
             if self.barrier is not None and index < self.barrier:
-                if place.narrowed or not self.may_capture():
+                if place.narrowed or place.repeated and (place.writable or place.counter):
                     continue
                 if place.function and (place.ty not in CAPTURED or place.writable and place.ty != "i64"):
                     continue
@@ -865,8 +863,6 @@ class Generator:
         return self.rng.choice(enums) if enums and self.chance(0.5) else self.rng.choice(INTS + ("bool", "string"))
 
     def select(self, ty, depth: int) -> Expr | None:
-        if not self.matching and self.barrier is None:
-            return None
         kind = self.match_kind()
         scrutinee = self.expr(kind, depth)
         patterns, made, subject = self.arms(kind, ty, lambda result: self.expr(result, min(depth, 1)))
@@ -904,21 +900,15 @@ class Generator:
         return Expr(f"{place.x}({', '.join(a.x for a in arguments)})", f"{place.p}({', '.join(a.p for a in arguments)})")
 
     def callable_here(self, function: Function) -> bool:
-        if function.needs_statement() or function.raises and function.raises != self.raising:
-            return False
-        return self.barrier is None or function.alone or self.may_capture()
-
-    def may_capture(self) -> bool:
-        """A closure that captures is lowered only where it is built once."""
-        return not self.loops and self.function is not None and self.function.x == "main"
+        return not function.needs_statement() and (not function.raises or function.raises == self.raising)
 
     def call(self, ty, depth: int) -> Expr | None:
         found: list[tuple[Function, Expr | None]] = [
             (f, None) for f in self.functions if f.returns == ty and self.callable_here(f)
         ]
         for place in self.visible():
-            # Neither a closure nor a function with a match can call a method yet.
-            if place.ty[0] == "class" and self.barrier is None and not self.matching:
+            # A closure cannot call a method yet.
+            if place.ty[0] == "class" and self.barrier is None:
                 nominal = next(n for n in self.classes if n.name == place.ty[1])
                 receiver = Expr(place.x, place.p)
                 found += [(m, receiver) for m in nominal.methods if m.returns == ty and self.callable_here(m)]
@@ -1393,7 +1383,7 @@ class Generator:
         step_form = self.chance(0.35)
         variable = Place(self.unique("ix"), self.unique("t"), "i64", function=self.function)
         if step_form:
-            variable.counter = True
+            variable.counter, variable.repeated = True, bool(self.loops)
             start, count, step = self.rng.randrange(-3, 4), self.rng.randrange(0, 7), self.rng.choice((1, 1, 2, -1))
             end = start + count * (1 if step > 0 else -1)
             advance = {1: "++", -1: "--", 2: " += 2"}[step]
@@ -1451,8 +1441,6 @@ class Generator:
         return [Statement([f"if ({condition.x}) {{", inner, "}"], [f"if {condition.p}:", inner])]
 
     def match_statement(self, depth: int) -> list[Statement]:
-        if not self.matching:
-            return []
         kind = self.match_kind()
         scrutinee = self.expr(kind, 2)
 
@@ -1567,7 +1555,6 @@ class Generator:
         for _ in range(self.rng.randrange(1, 3)):
             method = Function(self.unique("m"), self.unique("t"), self.rng.choice(FIELDS), receiver=nominal.name)
             before, frame, self.function = len(self.places), self.frame, method
-            self.matching = self.chance(0.7)
             parameter = Parameter(self.declare("i64", parameter=True))
             method.parameters.append(parameter)
             self.places.append(Place("this", "self", ("class", nominal.name), function=method))
@@ -1616,7 +1603,7 @@ class Generator:
         function = Function(self.unique("fn"), self.unique("t"), self.value_type())
         if self.chance(0.12):
             function.returns = ("tuple", self.rng.choice(TUPLED), self.rng.choice(TUPLED))
-        self.function, self.matching = function, self.chance(0.7)
+        self.function = function
         before, frame = len(self.places), self.frame
         self.frame = before
         recursive = self.chance(0.2)
@@ -1663,8 +1650,6 @@ class Generator:
         references = [p for p in function.parameters if p.mode == "ref"]
         del self.places[before:]
         self.frame, self.function, self.raising = frame, None, None
-        shared = {p.p for p in self.places} | {f.p for f in self.functions if not f.alone}
-        function.alone = shared.isdisjoint(re.findall(r"\w+", "\n".join(body.python(set(), 0))))
         self.functions.append(function)
         spelled, received = [], []
         for parameter in function.parameters:
@@ -1719,7 +1704,7 @@ class Generator:
         for _ in range(self.rng.randrange(1, 6)):
             functions.append(self.declare_function())
         main = Function("main", "main")
-        self.function, self.matching = main, not self.classes or self.chance(0.5)
+        self.function = main
         module = list(self.places)
         before = len(self.places)
         self.frame = before

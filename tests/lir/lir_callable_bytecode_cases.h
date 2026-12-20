@@ -210,9 +210,13 @@ static void callable_frame_receiving(const XrRbcProgram *program) {
             CHECK(replaced);
         }
         if (scenario==13) capture=(XrRbcCallableValue){XR_RBC_CALLABLE_SCALAR,XR_POD_I64};
+        /* Writing the environment again is sound once its closure has no later use. */
+        bool repeated=scenario==9 || scenario==10;
         XrRbcExecution *execution=NULL;
-        CHECK(xr_rbc_module_prepare(&raw.module,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID);
-        CHECK(!execution);
+        CHECK(xr_rbc_module_prepare(&raw.module,0,NULL,0,xr_rbc_program_locations(program),&execution)==
+            (repeated ? XR_RBC_OK : XR_RBC_INVALID));
+        CHECK(!execution==!repeated);
+        xr_rbc_execution_free(&execution);
     }
     callable_raw_free(&raw);
 }

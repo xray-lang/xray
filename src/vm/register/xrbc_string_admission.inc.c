@@ -33,7 +33,12 @@ static bool rbc_held_state(uint8_t state) { return state == RBC_HELD_WIDE || sta
 typedef struct RbcSpillState { uint32_t origin; uint8_t state; } RbcSpillState;
 /* For a function value, scope is its storage class and lexical the scope that
  * owns it. An edge passes both to the argument it fills. */
-typedef struct RbcValueEdgeState { RbcSpillState value; uint32_t scope, lexical; bool worker_function; } RbcValueEdgeState;
+typedef struct RbcValueEdgeState {
+    RbcSpillState value;
+    uint32_t scope, lexical;
+    bool worker_function;
+    uint64_t environments;
+} RbcValueEdgeState;
 typedef enum RbcScopePipeFailure {
     RBC_SCOPE_PIPE_CLEAR, RBC_SCOPE_PIPE_PROCESS, RBC_SCOPE_PIPE_CAPTURED,
     RBC_SCOPE_PIPE_FIRST_CLOSED, RBC_SCOPE_PIPE_BOTH_CLOSED
@@ -179,6 +184,7 @@ static bool rbc_strings_value(RbcStringAdmission *s, XrRbcOperands v) {
             state[v.a] = state[v.b];
             uint32_t *scopes = rbc_scope_state(s);
             if (scopes) scopes[v.a + 1] = scopes[v.b + 1];
+            rbc_environment_register_define(s, v.a, rbc_environment_register(s, v.b));
             s->origin[v.a] = kind == XR_RBC_FUNCTION ? s->function->register_callables[v.a] : s->origin[v.b];
             return true;
         }
@@ -332,7 +338,10 @@ static bool rbc_strings_call(RbcStringAdmission *s, XrRbcOperands v) {
         rbc_managed_kind(callee->result_kind) ? RBC_STRING_OWNED : RBC_BITS;
     s->origin[v.a] = callee->result_kind == XR_RBC_FUNCTION ? s->module->callable_results[v.immediate] :
         (s->state[v.a] == RBC_BITS ? 0 : callee->result_kind);
-    if (callee->result_kind == XR_RBC_FUNCTION) rbc_scope_define(s, v.a, rbc_scope_current(s));
+    if (callee->result_kind == XR_RBC_FUNCTION) {
+        rbc_scope_define(s, v.a, rbc_scope_current(s));
+        rbc_environment_register_define(s, v.a, 0);
+    }
     return true;
 }
 static bool rbc_group_live(const RbcStringAdmission *s) {
@@ -699,6 +708,8 @@ static bool rbc_string_merge(RbcStringAdmission *to, const RbcStringAdmission *f
             else return false;
         }
         if (merged.storage!=a.storage || merged.scope!=a.scope || merged.worker_function!=a.worker_function) { to_functions[v]=merged; *changed=true; }
+        uint64_t mask = rbc_environment_value(to, v), joined = mask | rbc_environment_value(from, v);
+        if (merged.storage && joined != mask) { rbc_environment_value_define(to, v, joined); *changed = true; }
     }
     for (size_t n = 0; n < from->function->aggregate_value_count; ++n) {
         uint8_t initialized = to->aggregates[n] & from->aggregates[n];
@@ -747,6 +758,11 @@ static bool rbc_string_merge(RbcStringAdmission *to, const RbcStringAdmission *f
             }
             uint8_t joined = to->state[r] == from->state[r] ? to->state[r] : RBC_FUNCTION;
             if (to->state[r] != joined) { to->state[r] = joined; *changed = true; }
+            uint64_t mask = rbc_environment_register(to, r), environments = mask | rbc_environment_register(from, r);
+            if (rbc_function_state(joined) && environments != mask) {
+                rbc_environment_register_define(to, r, environments);
+                *changed = true;
+            }
             continue;
         }
         if (kind == XR_RBC_FUNCTION || kind == XR_RBC_I64_BINDING || kind == XR_RBC_CAPTURED_CELL ||

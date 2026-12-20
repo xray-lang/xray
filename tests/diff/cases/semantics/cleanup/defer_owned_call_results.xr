@@ -1,0 +1,91 @@
+// anchor: defer-owned-call-results
+// A call under an active defer may return any owner, may suspend and may
+// throw. The result lives on the normal path only, and the defer runs on both.
+
+import time
+
+enum Fault { Low, Named { what: string } }
+
+class Report {
+    const name: string
+    const items: Array<i64>
+    init(name: string, items: Array<i64>) { this.name = name; this.items = items }
+    size() -> i64 { return len(this.items) }
+    checked(limit: i64) throws(Fault) -> string {
+        if (len(this.items) > limit) { throw Fault.Named { what: this.name } }
+        return this.name + "!"
+    }
+}
+
+fn quick(n: i64) throws(Fault) -> Report {
+    if (n < 0) { throw Fault.Low }
+    return Report("quick${n}", [n, n])
+}
+fn slow(n: i64) throws(Fault) -> Report {
+    time.sleep(1)
+    if (n < 0) { throw Fault.Named { what: "slow${n}" } }
+    return Report("slow${n}", [n, n, n])
+}
+fn list(n: i64) throws(Fault) -> Array<string> {
+    if (n == 0) { throw Fault.Low }
+    return ["a${n}", "b${n}"]
+}
+fn maybe(n: i64) throws(Fault) -> Report? {
+    time.sleep(1)
+    if (n < 0) { throw Fault.Low }
+    if (n == 0) { return null }
+    return Report("maybe${n}", [n])
+}
+
+fn propagated(n: i64) throws(Fault) -> Report {
+    const held = "held${n}"
+    defer { print("leave", n) }
+    const first = quick(n + 1)
+    const second = slow(n)
+    print(held, first.checked(2), second.size())
+    return second
+}
+
+fn both(n: i64) {
+    try {
+        const r = propagated(n)
+        print("got", r.name, r.checked(2))
+    } catch (error) {
+        match (error) {
+            Fault.Low => print("low"),
+            Fault.Named { what } => print("named", what),
+        }
+    }
+}
+
+fn caughtInside(n: i64) -> i64 {
+    defer { print("outer", n) }
+    var total = 0
+    for (i in 0..3) {
+        defer { print("round", i) }
+        try {
+            const names = list(i)
+            const found = maybe(n - i)
+            total = total + len(names)
+            if (found != null) { total = total + 10 * found!.size() }
+        } catch (error) {
+            print("caught", i)
+        }
+    }
+    return total
+}
+
+fn inTheDefer(n: i64) {
+    defer {
+        const late = try! slow(n)
+        print(late.name, late.size(), try! late.checked(9))
+        print((try? slow(-n)) == null)
+    }
+    print("body", n)
+}
+
+both(1)
+both(-1)
+both(-9)
+print(caughtInside(2))
+inTheDefer(4)

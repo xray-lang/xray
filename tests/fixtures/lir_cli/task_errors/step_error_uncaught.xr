@@ -1,0 +1,14 @@
+// An error thrown after a suspension reaches the top level with its payload.
+
+import time
+
+enum Fault { Text { what: string }, Code { n: i64 } }
+
+fn slow(n: i64) throws(Fault) -> i64 {
+    time.sleep(1)
+    if (n == 2) { throw Fault.Text { what: "two" } }
+    return n
+}
+
+print(slow(1))
+print(slow(2))

@@ -818,16 +818,17 @@ static bool lir_cleanup_invoke_shape(const XrLirModule *m, const XrLirFunctionDa
     /* Outside every boundary the landing first names the error it carries. */
     if (first->op == XR_LIR_REPLACED_ERROR_ENTER && failure->instruction_count > 1)
         first = &failure->instructions[1].view;
-    if (call->type == XR_LIR_STRING) {
-        /* The same-scope normal receiver owns the String. A non-cancellable
-         * callee sends its business error directly to the handler. */
+    if (xr_lir_invoke_edge_owner_type(m, call->type)) {
+        /* The same-scope normal receiver owns the result. Only a cancellable
+         * callee needs a dispatch; one built before the callee's facts were
+         * final stays correct, and pruning removes it later. */
         uint32_t normal = call->edges[0].target;
         const XrLirBlockData *success = &f->blocks[normal - 1];
         if (!call->callee || call->callee > m->function_count) return false;
         bool cancellable = m->functions[call->callee - 1].may_cancel;
-        if ((cancellable && !f->may_cancel) || cancellable != xr_lir_invoke_dispatch(f, call->edges[1].target) ||
+        if ((cancellable && (!f->may_cancel || !xr_lir_invoke_dispatch(f, call->edges[1].target))) ||
             lir_cleanup_frontier(f, normal) != frontier || !success->parameter_count ||
-            f->values[success->parameters[0] - 1].type != XR_LIR_STRING) return false;
+            f->values[success->parameters[0] - 1].type != call->type) return false;
     } else if (call->type != XR_LIR_UNIT && !lir_cleanup_scalar(call->type)) return false;
     if (exit->op == XR_LIR_FAIL_BR) {
         const XrLirInstructionView *forward = lir_invoke_cleanup_catch(m, f, g, owner, failed, frontier);

@@ -308,6 +308,7 @@ static XrLirType lower_constructed_type(const Lower *c, XrXirType type) {
 static bool lower_is_fieldless_nominal_enum(const Lower *, XrXirType);
 static bool lower_receive_error_union(Lower *, XrXirType, const XrXirTypeNode *);
 static bool lower_is_reportable_error_enum(const Lower *, XrXirType);
+static bool lower_record_error_bound(Lower *, XrXirType);
 
 static bool lower_os_capture_class(const Lower *c, XrXirType type) {
     static const char owner[] = "stdlib-module-v1:module=2:os:path=8:os/os.xr";
@@ -1310,7 +1311,6 @@ static bool lower_known(const XrXirInstruction *instruction) {
 }
 
 static bool lower_empty_error(XrXirType);
-static bool lower_cleanup_pipe_endpoint_site(const Lower *, const XrXirFunction *, uint32_t, uint32_t);
 static bool lower_cleanup_pipe_read_site(const Lower *, const XrXirFunction *, uint32_t, uint32_t);
 static bool lower_cleanup_process_wait_site(const void *, const XrXirFunction *, uint32_t, uint32_t);
 static bool lower_invoke_array_ref(const Lower *c, XrXirType type) {
@@ -2659,7 +2659,7 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
         return failure->frontier == normal->frontier &&
             (propagated || asserted || caught) &&
             (call->type == XR_XIR_UNIT || lower_cleanup_scalar(call->type) ||
-                call->type == XR_XIR_STRING) &&
+                xr_lir_invoke_edge_owner_type(c->module, result)) &&
             (lower_is_reportable_error_enum(c, callee->error_type) || (empty_error && asserted));
     }
     if (exit->op==XR_XIR_JUMP)
@@ -3076,16 +3076,6 @@ static bool lower_pipe_constructor_return(const Lower *c, const XrXirFunction *f
     const XrXirBlock *block, const XrXirInstruction *ret) {
     return block->frontier && block->count >= 2 && ret->op == XR_XIR_RETURN &&
         lower_place_definition(f, ret->args[0]) == ret - 1 && lower_cleanup_pipe_constructor(c, ret - 1);
-}
-
-static bool lower_cleanup_pipe_endpoint_site(const Lower *c, const XrXirFunction *caller,
-    uint32_t frontier, uint32_t producer) {
-    if (!lower_lexical_defer_frontier(caller, frontier)) return false;
-    const XrXirInstruction *ref = &caller->instructions[producer], *call = ref + 1;
-    const XrXirInstruction *opened = lower_place_definition(caller, ref->args[0]);
-    return call->op == XR_XIR_CALL_INDIRECT && !call->args[1] && call->type == XR_XIR_I64 &&
-        opened && opened->op == XR_XIR_NULLABLE_UNWRAP &&
-        lower_cleanup_pipe_wrapper(c, lower_place_definition(caller, opened->args[0]));
 }
 
 /* A freshly checked Pipe already has its class bound. Project the getter's
@@ -9565,8 +9555,6 @@ static XrXirType lower_initializer_throw_type(const Lower *c,const XrXirFunction
     XrXirType delivered=lower_origin_error(c,f,origin);
     return origin->targets[1]==block && delivered!=XR_XIR_UNIT && delivered!=XR_XIR_NEVER ? delivered : XR_XIR_ERROR;
 }
-
-static bool lower_record_error_bound(Lower *, XrXirType);
 
 static bool lower_initializer_error_union(Lower *c, const XrXirType *escaping, uint32_t count, XrLirType *error) {
     if (!count) return true;

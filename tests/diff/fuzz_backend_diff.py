@@ -122,9 +122,6 @@ KNOWN_DEFECTS = (
           "refused", "assignment target must be variable"),
     Known("a cast of f64 to itself has no implementation",
           "print(1.5 as f64)\n", Outcome("ok", "", b"1.5\n"), "both-wrong", "has no admitted bytecode implementation: fcast"),
-    Known("a function with a match cannot call a class method",
-          "class C { m(v: i64) -> i64 { return v } }\nfn f(x: i64, g: C) -> i64 { return match (x) { 4 => g.m(1), _ => 2 } }\n"
-          "print(f(4, C()))\n", Outcome("ok", "", b"1\n"), "refused", "CLASS_METHOD_REF is not supported"),
     Known("a cleanup block directly inside a match arm yields malformed XIR",
           'fn f(a: i64) {\n    match (a) {\n        1 => {\n            defer { print("d") }\n            print("x")\n        },\n'
           '        _ => { print("y") }\n    }\n}\nf(1)\n', Outcome("ok", "", b"x\nd\n"), "refused",
@@ -132,9 +129,9 @@ KNOWN_DEFECTS = (
     Known("a cleanup block cannot read a `var` of the loop body around it",
           "for (i in 0..2) {\n    var v = i\n    defer { print(v) }\n}\n", Outcome("ok", "", b"0\n1\n"), "refused",
           "constructed XIR failed checking"),
-    Known("a closure that captures cannot be built in a loop",
-          "var v = 1\nfn f(a: i64) {\n    for (i in 0..2) { print([1, 2].reduce((x, y) => x + v, 0)) }\n}\nf(4)\n",
-          Outcome("ok", "", b"2\n2\n"), "both-wrong", "frame environments require a single activation"),
+    Known("a closure cannot capture a `var` of the loop body around it",
+          "for (i in 0..2) {\n    var v = i\n    print([1, 2].reduce((x, y) => x + v, 0))\n}\n",
+          Outcome("ok", "", b"0\n2\n"), "refused", "constructed XIR failed checking"),
     Known("a scalar bound in a loop cannot be passed by ref",
           "fn g(a: ref i64) { a += 1 }\nfor (i in 0..2) {\n    var v = i\n    g(ref v)\n    print(v)\n}\n",
           Outcome("ok", "", b"1\n2\n"), "refused", "scalar Cell construction may repeat"),

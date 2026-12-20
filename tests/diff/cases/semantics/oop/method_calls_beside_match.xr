@@ -1,0 +1,61 @@
+// anchor: method-calls-beside-match
+// A match with blocks, payloads or a wildcard leaves the method calls of the
+// same function alone, whether they stand before, inside or after it.
+
+enum Event { Named { what: string }, Tick, Moved { x: i64, y: i64 } }
+
+class Counter {
+    count: i64
+    init(start: i64) { this.count = start }
+    bump(by: i64) -> i64 { this.count = this.count + by; return this.count }
+    get() -> i64 { return this.count }
+}
+class Loud extends Counter {
+    init(start: i64) { super(start) }
+    override get() -> i64 { return this.count * 100 }
+}
+
+fn after(k: i64, c: Counter) -> i64 {
+    match (k) { 1 => { print("one") }, _ => { print("more") } }
+    return c.get()
+}
+fn inside(e: Event, c: Counter) -> i64 {
+    return match (e) {
+        Event.Named { what } => c.bump(len(what)),
+        Event.Moved { x, y } => c.bump(x * y) + c.get(),
+        Event.Tick => c.get(),
+    }
+}
+fn around(e: Event) -> i64 {
+    const c = Counter(5)
+    c.bump(1)
+    match (e) {
+        Event.Named { what } => { print(what, c.bump(10)) },
+        _ => { print("other", c.get()) },
+    }
+    return Counter(6).get() + c.get()
+}
+fn fail(n: i64) throws(Event) -> Counter {
+    if (n == 0) { throw Event.Named { what: "zero" } }
+    if (n < 0) { throw Event.Tick }
+    return Counter(n)
+}
+fn caught(n: i64) {
+    try {
+        const c = fail(n)
+        print(c.get(), fail(n).bump(1))
+    } catch (error) {
+        match (error) {
+            Event.Named { what } => print("named", what),
+            _ => print("another"),
+        }
+    }
+}
+
+print(after(1, Counter(4)), after(2, Loud(4)))
+print(inside(Event.Tick, Counter(4)), inside(Event.Named { what: "abc" }, Counter(4)),
+    inside(Event.Moved { x: 2, y: 3 }, Loud(4)))
+print(around(Event.Tick), around(Event.Named { what: "abc" }))
+caught(3)
+caught(0)
+caught(-1)

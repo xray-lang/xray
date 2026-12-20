@@ -34,7 +34,8 @@ static bool rbc_value_flow_read(RbcStringAdmission *state, const XrRbcValueCode 
         if (!live.storage || !rbc_scope_contains(rbc_function_scopes(state->module,state->function),
                 live.scope,rbc_scope_current(state))) return false;
         *output=(RbcValueEdgeState){.value={rbc_value_signature(state->module,code,value),RBC_FUNCTION},
-            .scope=live.storage, .lexical=live.scope, .worker_function=live.worker_function};
+            .scope=live.storage, .lexical=live.scope, .worker_function=live.worker_function,
+            .environments=rbc_environment_value(state,value)};
         return true;
     }
     const XrLirHomeBinding *binding=rbc_value_binding(code,value);
@@ -53,6 +54,7 @@ static bool rbc_value_flow_read(RbcStringAdmission *state, const XrRbcValueCode 
         output->value=(RbcSpillState){state->origin[location.index],state->state[location.index]};
         const uint32_t *scopes=rbc_scope_state(state);
         if (scopes) output->scope=scopes[location.index+1];
+        output->environments=rbc_environment_register(state,location.index);
     }
     return output->value.state!=RBC_EMPTY;
 }
@@ -66,6 +68,7 @@ static bool rbc_value_flow_write(RbcStringAdmission *state, const XrRbcValueCode
         if (!functions || !incoming.scope || incoming.scope>3) return false;
         functions[value]=(RbcFunctionFlow){.scope=rbc_scope_current(state), .storage=(uint8_t)incoming.scope,
             .worker_function=incoming.worker_function};
+        rbc_environment_value_define(state,value,incoming.environments);
         return true;
     }
     const XrLirHomeBinding *binding=rbc_value_binding(code,value);
@@ -89,6 +92,7 @@ static bool rbc_value_flow_write(RbcStringAdmission *state, const XrRbcValueCode
     state->state[index]=incoming.value.state; state->origin[index]=incoming.value.origin;
     uint32_t *scopes=rbc_scope_state(state);
     if (scopes) scopes[index+1]=incoming.scope;
+    rbc_environment_register_define(state,index,incoming.environments);
     return true;
 }
 static bool rbc_value_flow_bits(RbcStringAdmission *state, const XrRbcValueCode *code, uint32_t value) {
@@ -417,23 +421,25 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     }
     case XR_RBC_VALUE_FUNCTION_NEW: {
         const XrRbcFunction *callee=&state->module->functions[access.index];
+        uint64_t environments=0;
         for (uint32_t p=0;p<access.count;++p) {
             if (!rbc_value_flow_read(state,code,code->arguments[access.first+p],&incoming)) return false;
+            if (incoming.value.state==RBC_FUNCTION) environments|=incoming.environments;
             if (p==callee->capture_count ? incoming.value.state!=RBC_STATE_BORROWED :
                 callee->captures[p].kind==XR_RBC_CALLABLE_BINDING ? incoming.value.state!=RBC_CELL_BORROWED :
                 callee->captures[p].kind==XR_RBC_CALLABLE_FUNCTION ? incoming.value.state!=RBC_FUNCTION :
                 incoming.value.state!=RBC_BITS) return false;
         }
         if (access.window) {
-            size_t home=state->function->aggregate_value_count+access.window-1;
-            if (state->aggregates[home]) return false;
-            state->aggregates[home]=1;
+            if (!rbc_environment_build(state,access.window,environments)) return false;
+            environments|=rbc_environment_bit(access.window);
         }
         const XrRbcCallableEntry *entries = xr_rbc_module_callable_entries(state->module);
         bool worker_function = rbc_worker_callback_entry(state->module, &entries[access.index]) &&
             rbc_value_home(code, access.result)->transport == XR_LIR_CALLABLE_TRANSPORT_OWNED;
         return rbc_value_flow_write(state, code, access.result,
-            (RbcValueEdgeState){.scope=access.window ? 3u : 1u, .worker_function=worker_function});
+            (RbcValueEdgeState){.scope=access.window ? 3u : 1u, .worker_function=worker_function,
+                .environments=environments});
     }
     case XR_RBC_VALUE_FUNCTION_ALIAS:
         if (!rbc_value_flow_read(state,code,access.source,&incoming)) return false;

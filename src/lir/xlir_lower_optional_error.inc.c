@@ -99,7 +99,10 @@ static bool lower_optional_error_shape(const Lower *c,const XrXirFunction *f,
     const uint8_t *uses,uint32_t block) {
     const XrXirBlock *join=&f->blocks[block];
     const XrXirInstruction *phi=&f->instructions[join->first];
+    /* A cleanup body is verified as code under a frontier is: its landings
+     * hand the error on, so the join stays. */
     if (join->count!=3 || join->frontier || uses[join->first] ||
+        c->source->declarations->functions[c->function].cleanup_owner ||
         phi[1].op!=XR_XIR_NULLABLE_NONE || !xr_xir_type_is_nullable(c->source->types,phi[1].type) ||
         phi[2].op!=XR_XIR_JUMP ||
         !lower_optional_result_join(f,block,phi+1))

@@ -1,0 +1,14 @@
+// An error without a payload, thrown after a suspension, reaches the top level.
+
+import time
+
+enum Fault { A, B }
+
+fn slow(n: i64) throws(Fault) -> i64 {
+    time.sleep(1)
+    if (n == 2) { throw Fault.B }
+    return n
+}
+
+print(slow(1))
+print(slow(2))
