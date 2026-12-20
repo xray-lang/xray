@@ -42,22 +42,16 @@ typedef struct OwnerKind {
     XrtManagedOps ops;
 } OwnerKind;
 enum { OWNER_KIND_EMPTY, OWNER_KIND_BUILDING, OWNER_KIND_READY };
-/* A monitored execution can use several allocation budgets. The domain
- * lives until the last of those owners, including any escaped backing. */
-typedef struct XrtLiveValueDomain {
-    _Atomic(int32_t) references;
-    _Atomic(size_t) bytes, objects;
-} XrtLiveValueDomain;
-
 struct XrtBillingOwner {
     _Atomic(int32_t) references;
     xr_lock_t lock;
     _Atomic(size_t) bytes, blocks, allocations, fail_after;
-    XrtLiveValueDomain *live_values;
+    bool tracks_live_values; /* Fixed before the first allocation. */
     _Atomic(bool) closed;
     size_t limit;
     XrtManagedAllocator allocator;
     _Atomic(size_t) finalizers;
+    _Atomic(size_t) live_bytes, live_objects;
     XrtManagedOps *weak_ops;
     OwnerKind kinds[XRT_OWNER_KIND_COUNT];
 };
@@ -125,6 +119,8 @@ XRAY_API XrtManagedStatus xrt_billing_owner_new(const XrtManagedAllocator *input
     atomic_init(&owner->closed, false);
     owner->limit = limit; owner->allocator = allocator; owner->weak_ops = NULL;
     atomic_init(&owner->finalizers, 0);
+    atomic_init(&owner->live_bytes, 0);
+    atomic_init(&owner->live_objects, 0);
     *output = owner;
     return XRT_MANAGED_OK;
 }
@@ -136,12 +132,8 @@ XRAY_API void xrt_billing_owner_drop(XrtBillingOwner *owner) {
     XR_CHECK(!owner->weak_ops && atomic_load(&owner->bytes) == sizeof(*owner) &&
         atomic_load(&owner->blocks) == 1, "the last billing lease follows every physical free");
     XR_CHECK(!xrt_billing_finalizer_count(owner), "the last billing lease follows every host finalizer");
-    XrtLiveValueDomain *live = owner->live_values;
-    if (live && metadata_last(&live->references)) {
-        XR_CHECK(!atomic_load(&live->bytes) && !atomic_load(&live->objects),
-            "the last monitoring lease follows every committed backing");
-        xr_free(live);
-    }
+    XR_CHECK(!atomic_load(&owner->live_bytes) && !atomic_load(&owner->live_objects),
+        "the last billing lease follows every counted backing");
     XrtManagedAllocator allocator = owner->allocator;
     allocator.deallocate(allocator.context, owner, sizeof(*owner));
     lease_drop(allocator.lease);
@@ -179,56 +171,42 @@ XRAY_API XrtBillingStats xrt_billing_owner_stats(XrtBillingOwner *owner) {
         atomic_load(&owner->allocations), atomic_load(&owner->fail_after), atomic_load(&owner->closed)};
 }
 
-XR_FUNCDEF XrtManagedStatus xrt_billing_track_live_values(XrtBillingOwner *owner,
-    const XrtBillingOwner *parent) {
-    XRT_PROVEN(owner && !owner->live_values && (!parent || parent->live_values) &&
+XR_FUNCDEF void xrt_billing_track_live_values(XrtBillingOwner *owner) {
+    XRT_PROVEN(owner && !owner->tracks_live_values &&
         xr_signed_rc_read(&owner->references) == -1 && atomic_load(&owner->allocations) == 1,
-        "live tracking starts on a fresh unshared billing owner under a tracking parent");
-    XrtLiveValueDomain *live = parent ? parent->live_values : NULL;
-    if (live) {
-        if (!xr_signed_rc_retain(&live->references)) return XRT_MANAGED_REFCOUNT;
-    } else {
-        /* Execution instrumentation outlives even a child allocation budget. */
-        live = xr_malloc(sizeof(*live));
-        if (!live) return XRT_MANAGED_OOM;
-        atomic_init(&live->references, -1);
-        atomic_init(&live->bytes, 0);
-        atomic_init(&live->objects, 0);
-    }
-    owner->live_values = live;
-    return XRT_MANAGED_OK;
+        "live tracking starts on a fresh unshared billing owner");
+    owner->tracks_live_values = true;
 }
 XR_FUNCDEF bool xrt_billing_tracks_live_values(const XrtBillingOwner *owner) {
-    return owner && owner->live_values;
+    return owner && owner->tracks_live_values;
 }
 XR_FUNCDEF bool xrt_billing_live_values(const XrtBillingOwner *owner, XrtManagedLiveValues *output) {
     if (!output || !xrt_billing_tracks_live_values(owner)) return false;
-    const XrtLiveValueDomain *live = owner->live_values;
     *output = (XrtManagedLiveValues){
-        atomic_load_explicit(&live->bytes, memory_order_relaxed),
-        atomic_load_explicit(&live->objects, memory_order_relaxed)};
+        atomic_load_explicit(&owner->live_bytes, memory_order_relaxed),
+        atomic_load_explicit(&owner->live_objects, memory_order_relaxed)};
     return true;
 }
 /* The literal registry caches program-owned bytes; its lazy first use is
  * not a guest heap allocation. A thawed copy has a fresh ordinary header. */
 static const uint32_t literal_backing = UINT32_C(0x40000000);
 XR_FUNCDEF void xrt_managed_mark_literal_pending(XrtManagedHeader *value) {
-    if (!value->ops->billing->live_values) return;
+    if (!value->ops->billing->tracks_live_values) return;
     XR_CHECK(xr_signed_rc_read(&value->references) == 1, "only the unpublished literal is classified");
     atomic_store_explicit(&value->flags, literal_backing, memory_order_relaxed);
 }
-static XrtLiveValueDomain *live_value_domain(const XrtManagedHeader *value) {
+/* The owner that counts this value, or NULL when nothing does. */
+static XrtBillingOwner *live_value_owner(const XrtManagedHeader *value) {
     const XrtManagedOps *ops = value->ops;
-    XrtLiveValueDomain *live = ops->billing->live_values;
-    return live && (!xr_signed_rc_immortal(&ops->references) ||
+    return ops->billing->tracks_live_values && (!xr_signed_rc_immortal(&ops->references) ||
         ops == &ops->billing->kinds[XRT_OWNER_KIND_BUFFER_BYTES].ops) &&
-        !(atomic_load_explicit(&value->flags, memory_order_relaxed) & literal_backing) ? live : NULL;
+        !(atomic_load_explicit(&value->flags, memory_order_relaxed) & literal_backing) ? ops->billing : NULL;
 }
 static void live_value_retire(const XrtManagedHeader *value, size_t extent) {
-    XrtLiveValueDomain *live = live_value_domain(value);
+    XrtBillingOwner *live = live_value_owner(value);
     if (!live) return;
-    size_t bytes = atomic_fetch_sub_explicit(&live->bytes, extent, memory_order_relaxed);
-    size_t objects = atomic_fetch_sub_explicit(&live->objects, 1, memory_order_relaxed);
+    size_t bytes = atomic_fetch_sub_explicit(&live->live_bytes, extent, memory_order_relaxed);
+    size_t objects = atomic_fetch_sub_explicit(&live->live_objects, 1, memory_order_relaxed);
     XR_CHECK(bytes >= extent && objects, "retirement consumes a counted value exactly once");
 }
 
@@ -895,8 +873,8 @@ XR_FUNCDEF XrtManagedStatus xrt_managed_grow_unique_scalar_tail(XrtManagedHeader
             xr_signed_rc_initialize(&replacement->references);
             atomic_init(&replacement->flags, 0);
             memcpy((unsigned char *)replacement + spec->capacity_offset, &capacity, sizeof(capacity));
-            XrtLiveValueDomain *live = live_value_domain(replacement);
-            if (live) atomic_fetch_add_explicit(&live->bytes, bytes - previous, memory_order_relaxed);
+            XrtBillingOwner *live = live_value_owner(replacement);
+            if (live) atomic_fetch_add_explicit(&live->live_bytes, bytes - previous, memory_order_relaxed);
             *binding = replacement;
             *grown = replacement;
             billing_refund(billing, previous);
@@ -1150,10 +1128,10 @@ XRAY_API XrtManagedStatus xrt_managed_commit(XrtManagedPending *pending, XrtMana
         allocation_owned_children(pending->value, bytes, &children)),
         "a committed payload keeps its prepared extent and owned length");
 #endif
-    XrtLiveValueDomain *live = live_value_domain(pending->value);
+    XrtBillingOwner *live = live_value_owner(pending->value);
     if (live) {
-        atomic_fetch_add_explicit(&live->bytes, pending->allocation_bytes, memory_order_relaxed);
-        atomic_fetch_add_explicit(&live->objects, 1, memory_order_relaxed);
+        atomic_fetch_add_explicit(&live->live_bytes, pending->allocation_bytes, memory_order_relaxed);
+        atomic_fetch_add_explicit(&live->live_objects, 1, memory_order_relaxed);
     }
     *output = pending->value;
     *pending = (XrtManagedPending){0};

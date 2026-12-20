@@ -39,4 +39,4 @@ fn run() throws(net.NetError) {
     net.close(control)
 }
 try! run()
-print(runtime.finalizerCount())
+print(runtime.liveHandles())

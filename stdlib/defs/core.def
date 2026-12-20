@@ -1571,7 +1571,7 @@ module io {
 module runtime {
   fn __liveBytes {
     signature: "(): i64"
-    doc: "Live memory bytes in the current execution-local reclamation domain"
+    doc: "Live value bytes of the current execution"
     vm: "runtime_live_bytes"
     aot: "xr_aot_runtime_live_bytes"
     argc: 0
@@ -1584,7 +1584,7 @@ module runtime {
 
   fn __liveObjects {
     signature: "(): i64"
-    doc: "Live object count in the current execution-local reclamation domain"
+    doc: "Live values of the current execution"
     vm: "runtime_live_objects"
     aot: "xr_aot_runtime_live_objects"
     argc: 0
@@ -1595,11 +1595,11 @@ module runtime {
     visibility: "internal"
   }
 
-  fn __finalizerCount {
+  fn __liveHandles {
     signature: "(): i64"
-    doc: "Registered finalizers in the current execution-local reclamation domain"
-    vm: "runtime_finalizer_count"
-    aot: "xr_aot_runtime_finalizer_count"
+    doc: "Host resources the current execution holds open"
+    vm: "runtime_live_handles"
+    aot: "xr_aot_runtime_live_handles"
     argc: 0
     arg_spec: ""
     aot_direct: false

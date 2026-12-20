@@ -100,7 +100,7 @@ static XrtManagedStatus native_atomic_cell_ops(struct XrtNativeValues *values) {
 }
 
 static XrtManagedHeader *native_atomic_new(XrtExec *exec, AtomicInitial initial, uint32_t source) {
-    struct XrtNativeValues *values = native_values(exec, source);
+    struct XrtNativeValues *values = native_family(exec, source);
     XrtManagedStatus status = native_atomic_cell_ops(values);
     XrtManagedSlotConstruction init = {.initialize=atomic_cell_initialize, .finish=atomic_cell_finish, .context=&initial};
     XrtManagedHeader *cell = NULL;

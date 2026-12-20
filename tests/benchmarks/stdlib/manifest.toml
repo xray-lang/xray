@@ -345,11 +345,11 @@ metrics = ["wall_ns"]
 compare = ["vm"]
 
 [[benchmark]]
-id = "runtime.cycle.contract"
+id = "runtime.counters.contract"
 module = "runtime"
 suite = "stdlib/runtime"
 kind = "tiny_helper"
-source = "tests/benchmarks/stdlib/runtime/runtime_cycle_toggle.xr"
+source = "tests/benchmarks/stdlib/runtime/runtime_counter_reads.xr"
 warmup = 1
 iterations = 5
 quick_iterations = 2

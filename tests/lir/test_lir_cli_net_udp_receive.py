@@ -26,7 +26,7 @@ fn waitForDatagram(ready: Atomic<i64>) throws(net.NetError) -> i64 {
 }
 
 fn observe() {
-    const base = runtime.finalizerCount()
+    const base = runtime.liveHandles()
     const ready = Atomic<i64>(0)
     var child = go waitForDatagram(ready)
     const deadline = time.monotonic() + 4000
@@ -36,7 +36,7 @@ fn observe() {
     assert(child.poll() == null)
     child.cancel()
     assert(child.awaitResult().ordinal == 2)
-    assert(runtime.finalizerCount() == base)
+    assert(runtime.liveHandles() == base)
 }
 fn acknowledge(conn: net.NetConn, host: string, port: i64) {
     try { assert(net.sendTo(conn, Array<u8>([10]), host, port, 2000) == 1) }

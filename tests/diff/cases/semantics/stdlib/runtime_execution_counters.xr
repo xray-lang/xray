@@ -1,0 +1,82 @@
+// The runtime counters describe the whole execution. Whichever task, generator
+// body or parallel lane reads them, and whichever one opened a resource, every
+// reader gets the same answer.
+import io
+import parallel
+import runtime
+import { Path } from path
+
+fn opened(file: string) -> io.LineIterator? {
+    return io.lines(Path(file))
+}
+
+fn readsHandles() -> i64 {
+    return runtime.liveHandles()
+}
+
+fn readsObjects() -> i64 {
+    return runtime.liveObjects()
+}
+
+fn yieldsHandles() -> Iterator<i64> {
+    yield runtime.liveHandles()
+}
+
+fn opens(file: string, ready: Sender<i64>, resume: Receiver<i64>) {
+    const mine = opened(file)
+    print("task, after its own open:", runtime.liveHandles())
+    ready.send(1)
+    resume.recv()
+    print("task still holds it:", mine != null)
+}
+
+fn tasks(file: string) {
+    const held = opened(file)
+    print("worker task:", await go readsHandles())
+    print("main task:", await go(main) readsHandles())
+    print("entry holds one:", held != null)
+}
+
+fn lanes(file: string) {
+    const held = opened(file)
+    const seen = try! parallel.map(0..8, (i) => runtime.liveHandles())
+    var agree = len(seen) == 8
+    for (count in seen) { agree = agree && count == 1 }
+    print("parallel lanes agree:", agree)
+    print("entry holds one:", held != null)
+}
+
+fn generators(file: string) {
+    const held = opened(file)
+    for (count in yieldsHandles()) { print("generator body:", count) }
+    print("entry holds one:", held != null)
+}
+
+fn crossed(file: string) {
+    const (ready, readyRx) = Channel<i64>(1)
+    const (resume, resumeRx) = Channel<i64>(1)
+    const worker = go opens(file, ready, resumeRx)
+    readyRx.recv()
+    print("entry sees the task's file:", runtime.liveHandles())
+    resume.send(1)
+    await worker
+    print("after the task:", runtime.liveHandles())
+}
+
+fn objects() {
+    var held: Array<string> = []
+    for (i in 0..50) { held.push("value ${i}") }
+    print("worker sees the entry's values:", await go readsObjects() >= 50)
+    print(len(held))
+}
+
+const file = io.tempFile()!.toString()
+print(io.writeFile(Path(file), "a\nb\n"))
+print("start:", runtime.liveHandles())
+tasks(file)
+lanes(file)
+generators(file)
+crossed(file)
+objects()
+print("end:", runtime.liveHandles())
+print(io.remove(Path(file)))

@@ -99,7 +99,7 @@ def main():
                     source = workspace / "teardown.xr"
                     settings = (f'const operation = "{operation}"\nconst cancel = {str(cancel).lower()}\n'
                                 f"const port = {port}\nconst controlPort = {ctl}\n")
-                    source.write_text(settings + fixture + "\ncheck()\nprint(runtime.finalizerCount())\n", encoding="utf-8")
+                    source.write_text(settings + fixture + "\ncheck()\nprint(runtime.liveHandles())\n", encoding="utf-8")
                     native = workspace / ("teardown.exe" if os.name == "nt" else "teardown")
                     run_product([cli, "build", source, "-o", native], workspace, env)
                     confirm_binary(native)

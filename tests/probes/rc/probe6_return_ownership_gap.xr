@@ -114,8 +114,8 @@ fn test_move_parameter_result_transfers_ownership() {
 fn test_native_owned_return_uses_stdlib_summary() {
     var before = runtime.liveObjects()
     for (var i = 0; i < 5000; i++) {
-        var snapshot = runtime.info()
-        assert(snapshot.liveObjects >= 0)
+        var label = i.toString()
+        assert(len(label) > 0)
     }
     assert(runtime.liveObjects() - before < 100)
 }

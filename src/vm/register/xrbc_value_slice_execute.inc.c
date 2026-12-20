@@ -35,7 +35,7 @@ static XrtManagedStatus rbc_value_slice_step(const XrRbcModule *module,XrRbcStac
         XrtBoundClass storage = {0};
         const XrtManagedHeader *owner = NULL;
         const XrLirValueHome *storage_home = rbc_value_home(activation->code, args[0]);
-        status = rbc_value_buffer_binding(module, stack, storage_home->type, &storage);
+        status = rbc_value_buffer_binding(stack, storage_home->type, &storage);
         if (status == XRT_MANAGED_OK)
             status = rbc_value_borrow_header(rbc_value_origin(activation, args[0]), storage_home, &owner);
         if (status != XRT_MANAGED_OK) return status;
@@ -44,7 +44,7 @@ static XrtManagedStatus rbc_value_slice_step(const XrRbcModule *module,XrRbcStac
         XrtBoundClass pointer = {0};
         const XrtManagedHeader *ptr = NULL;
         const XrLirValueHome *pointer_home = rbc_value_home(activation->code, args[1]);
-        status = rbc_value_buffer_binding(module, stack, pointer_home->type, &pointer);
+        status = rbc_value_buffer_binding(stack, pointer_home->type, &pointer);
         if (status == XRT_MANAGED_OK)
             status = rbc_value_borrow_header(rbc_value_origin(activation, args[1]), pointer_home, &ptr);
         if (status != XRT_MANAGED_OK) return status;
