@@ -1,0 +1,4 @@
+struct Row { items: [u8; 2] }
+var row = Row{items: [1, 2]}
+const value: i64 = -1
+row.items[0] = value

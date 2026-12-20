@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import re
@@ -9,6 +10,53 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.lir_refusal import require_refusal
+
+
+def check_timeout(argv, cwd, label, env):
+    """The process started by the fixture owns a second group in our session."""
+    import fcntl
+    from xray_process import run_child
+
+    child = cwd / f"{label}-timeout.py"
+    ready = child.with_suffix(".ready")
+    child.write_text("""import fcntl, os, time
+from pathlib import Path
+assert os.getpgrp() == os.getpid() != os.getsid(0) == os.getppid()
+with Path(__file__).open('rb') as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    ready = Path(__file__).with_suffix('.ready')
+    ready.touch()
+    deadline = time.monotonic() + 20
+    while ready.exists() and time.monotonic() < deadline:
+        time.sleep(0.01)
+""", encoding="utf-8")
+
+    @contextmanager
+    def wait_for_group():
+        yield
+        deadline = time.monotonic() + 15
+        while not ready.exists():
+            if time.monotonic() >= deadline:
+                raise AssertionError(f"{label}: child group did not start")
+            time.sleep(0.01)
+
+    try:
+        run_child(list(map(str, argv)), cwd=cwd, env=dict(env, XRAY_PROCESS_PROBE_SCRIPT=str(child)),
+                  stdin=subprocess.DEVNULL, timeout=0, spawn_guard=wait_for_group)
+    except subprocess.TimeoutExpired:
+        with child.open("rb") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as error:
+                raise AssertionError(f"{label}: child group survived timeout") from error
+    else:
+        raise AssertionError(f"{label}: expected timeout")
+    finally:
+        ready.unlink(missing_ok=True)
 
 
 # A task step reads its failure context once into a local.
@@ -191,13 +239,20 @@ def main() -> None:
             if name == "recovered_wait":
                 outcome = (1, b"", f"[Uncaught Panic] E0445: pipe retired\n    at {source}:25:5\n".encode())
             assert vm == native == outcome, (name, vm, native)
+            if name == "argv_spawn" and sys.platform == "linux":
+                check_timeout([binary, "run", source], cwd, "vm", runtime_env)
+                check_timeout([program], cwd, "native", runtime_env)
             print(f"{name} matched on both products")
 
         def reject(source, diagnostic):
             rejected = work / f"{source.stem}.out"
             vm = run([binary, "run", source], work, f"{source.stem}-vm")
             native = run([binary, "build", "--native", source, "-o", rejected], work, f"{source.stem}-build")
-            assert vm == native == (1, b"", f"{source}:{diagnostic}\n".encode()), (source, vm, native)
+            if source.stem == "pipe_close_defer_unsupported":
+                require_refusal(binary, "test_lir_cli_host_pipe/" + source.stem, source, diagnostic.encode(),
+                                (vm, native), (rejected,))
+            else:
+                assert vm == native == (1, b"", f"{source}:{diagnostic}\n".encode()), (source, vm, native)
             assert not rejected.exists(), rejected
 
         for private in ("__pipeOpen", "__pipeRead", "__pipeWrite", "__pipeClose", "__processTryWait", "__processSpawn"):
@@ -277,8 +332,9 @@ def main() -> None:
         vm = run([binary, "run", result_source], work, "foreign-capture-vm", capture_env)
         native = run([binary, "build", "--native", result_source, "-o", foreign_result],
                      work, "foreign-capture-build", capture_env)
-        assert vm == native and vm[0] == 1 and not vm[1] and not foreign_result.exists(), (vm, native)
-        assert vm[2] == f"{os_module}:288:5: cleanup frontier, captures or exit order is invalid\n".encode(), vm
+        require_refusal(binary, "test_lir_cli_host_pipe/foreign-capture", result_source,
+                        b":288:5: cleanup frontier, captures or exit order is invalid\n",
+                        (vm, native), (foreign_result,), stdlib=stdlib)
         os_module.write_bytes(os_source)
 
         result_source = fixtures / "exec_result.xr"
@@ -295,8 +351,9 @@ def main() -> None:
             vm = run([binary, "run", result_source], work, f"{label}-vm", capture_env)
             native = run([binary, "build", "--native", result_source, "-o", forbidden],
                          work, f"{label}-build", capture_env)
-            assert vm == native and vm[0] == 1 and not vm[1] and not forbidden.exists(), (vm, native)
-            assert vm[2] == diagnostic, vm
+            require_refusal(binary, "test_lir_cli_host_pipe/" + label, result_source,
+                            diagnostic.removeprefix(str(os_module).encode()),
+                            (vm, native), (forbidden,), stdlib=stdlib)
         os_module.write_bytes(os_source)
 
         sys_module = stdlib / "sys/sys.xr"
@@ -311,8 +368,9 @@ def main() -> None:
         vm = run([binary, "run", constructor], work, "reversed-endpoints-vm", capture_env)
         native = run([binary, "build", "--native", constructor, "-o", reversed_output],
                      work, "reversed-endpoints-build", capture_env)
-        assert vm == native and vm[0] == 1 and not vm[1] and not reversed_output.exists(), (vm, native)
-        assert vm[2].endswith(b"checked Pipe constructor must preserve the endpoint roles in the new Pipe\n"), vm
+        require_refusal(binary, "test_lir_cli_host_pipe/reversed-endpoints", constructor,
+                        b"checked Pipe constructor must preserve the endpoint roles in the new Pipe\n",
+                        (vm, native), (reversed_output,), stdlib=stdlib)
 
         read_call = b"return __pipeRead(this._readHandle, maxBytes)"
         assert original.count(read_call) == 1
@@ -322,8 +380,9 @@ def main() -> None:
         vm = run([binary, "run", read], work, "unsupported-read-role-vm", capture_env)
         native = run([binary, "build", "--native", read, "-o", read_output],
                      work, "unsupported-read-role-build", capture_env)
-        assert vm == native and vm[0] == 1 and not vm[1] and not read_output.exists(), (vm, native)
-        assert vm[2] == f"{os_module}:270:5: CLASS_METHOD_REF is not supported by LIR lowering yet\n".encode(), vm
+        require_refusal(binary, "test_lir_cli_host_pipe/unsupported-read-role", read,
+                        b":270:5: CLASS_METHOD_REF is not supported by LIR lowering yet\n",
+                        (vm, native), (read_output,), stdlib=stdlib)
 
 
 if __name__ == "__main__":

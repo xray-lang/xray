@@ -227,9 +227,9 @@ static bool statement(SourceContext *ctx, AstNode *node, bool top) {
          node->type==AST_DESTRUCTURE_DECL || node->type==AST_DESTRUCTURE_ASSIGN ||
          node->type==AST_EXPR_STMT || node->type==AST_INC || node->type==AST_DEC ||
          node->type==AST_RETURN_STMT || node->type==AST_THROW_STMT || node->type==AST_YIELD_STMT);
-    SourceLexicalTemporary *parent=ctx->bodies[ctx->function].lexical_temporary;
-    bool ok=(!temporary || source_lexical_temporary(ctx,node,true)) && source_statement_body(ctx,node,top);
-    if (ok && temporary && !ctx->returned) ok=source_lexical_temporary(ctx,node,false);
+    SourceLexicalTemporary parent=ctx->bodies[ctx->function].lexical_temporary;
+    bool ok=(!temporary || source_lexical_temporary(ctx,node,parent,true)) && source_statement_body(ctx,node,top);
+    if (ok && temporary && !ctx->returned) ok=source_lexical_temporary(ctx,node,parent,false);
     ctx->bodies[ctx->function].lexical_temporary=parent;
     ctx->debug_point=saved;ctx->debug_function=function;
     ctx->debug_entry=entry;ctx->debug_jump_entry=jump_entry;return ok;

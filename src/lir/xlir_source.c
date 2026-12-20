@@ -12,13 +12,16 @@
  *   Failure transfers diagnostic owners without allocating during cleanup.
  */
 #include "xlir_source.h"
+#include "base/xchecks.h"
 #include "xlir_builder.h"
 #include "xlir_inline.h"
+#include "xlir_internal.h"
 #include "xlir_sccp.h"
 #include "xlir_test_plan_internal.h"
 #include "shared/xr_string_core.h"
 #include "toolchain/xcompiler_session.h"
 #include "xir/xxir_builtin_stdlib.h"
+#include "xir/xxir_declarations.h"
 #include "xir/xxir_generic.h"
 #include "xir/xxir_source_query_internal.h"
 #include "xir/xxir_specialization_bindings.h"
@@ -163,17 +166,20 @@ static XrXirStatus source_receive_test_plan(void *context, const XrXirSpecializa
     return XR_XIR_OK;
 }
 
-typedef struct SourceRoleFilter {
-    const char *text;
-} SourceRoleFilter;
-
-static uint32_t source_select_roles(XrLirTestPlan *plan, SourceRoleFilter filter) {
-    size_t length = filter.text ? strlen(filter.text) : 0;
+/* Select before assigning deadlines so every timed action belongs to the
+ * same set of roots that will be compiled for this process. */
+static uint32_t source_select_roles(XrLirTestPlan *plan, const XrXirArtifact *checked,
+    XrLirTestSelection selection) {
+    size_t length = selection.substring ? strlen(selection.substring) : 0;
+    uint32_t target = selection.panic_name ? source_find_test(checked, selection.panic_name) : UINT32_MAX;
     uint32_t tests = 0, active = 0;
     for (uint32_t i = 0; i < plan->role_count; ++i) {
         XrLirTestBinding *row = &plan->roles[i];
-        if (row->role == XR_XIR_TEST_ROLE_SKIP || (row->role == XR_XIR_TEST_ROLE_TEST &&
-            length && !xr_string_core_contains(row->name, row->name_length, filter.text, length))) {
+        bool exclude = row->role == XR_XIR_TEST_ROLE_SKIP;
+        if (row->role == XR_XIR_TEST_ROLE_TEST)
+            exclude = selection.panic_name ? row->function != target || !row->panic_code :
+                length && !xr_string_core_contains(row->name, row->name_length, selection.substring, length);
+        if (exclude) {
             row->function = UINT32_MAX;
         } else {
             ++active;
@@ -199,6 +205,28 @@ static XrLirStatus source_lower_selected(const XrLirLowerRequest *request, XrLir
     return XR_LIR_OK;
 }
 
+/* The binding ABI alone loses argument labels and the checked effect contract.
+ * Compare the declaration before specialization changes its function ordinal. */
+static bool source_math_interface_matches(const XrXirArtifact *checked, uint32_t index,
+    const XrXirBuiltinFunction *exported) {
+    const XrXirDeclarations *declarations = xr_xir_compile_artifact_module(checked)->declarations;
+    if (declarations->functions[index].promises != exported->promises) return false;
+    const XrXirParameterNames *labels = xr_xir_parameter_names_find(declarations,
+        XR_XIR_PARAMETER_FUNCTION, index, 0);
+    if (!labels || labels->parameter_offset || labels->count != exported->parameter_count || !labels->names)
+        return false;
+    for (uint32_t p = 0; p < labels->count; ++p) {
+        const XrXirLiteral label = exported->parameters[p].name;
+        if (!label.bytes || !label.length || label.length != labels->names[p].length ||
+            !labels->names[p].bytes ||
+            !xr_lir_internal_name_bytes_equal(label.bytes, labels->names[p].bytes, label.length)) return false;
+    }
+    const XrXirEffectFacts facts = xr_xir_checked_effects_read(checked, index);
+    return facts.status == XR_XIR_OK && facts.control.suspend == exported->control.suspend &&
+        facts.control.throws == exported->control.throws && facts.root.requires_root == exported->root.requires_root &&
+        facts.root.unresolved == exported->root.unresolved && facts.root.requires_pinned == exported->root.requires_pinned;
+}
+
 /* The archive's fingerprint covers its dependency-free module source. Use the
  * Checked declaration owner before consulting that snapshot's bytes. Name or
  * signature alone cannot identify code supplied by the installed archive. */
@@ -206,7 +234,8 @@ static uint32_t source_math_archive_binding(const XrXirSourceResult *source,
     const XrXirArtifact *closed, const XrXirBuiltinStdlibModule *archive) {
     static const char name[] = "lerp";
     const XrXirTarget *target = xr_xir_compile_artifact_target(source->checked);
-    if (!archive || !target || !xr_xir_target_equal(&archive->producer_target, target)) return 0;
+    if (!archive || !target || !xr_xir_target_equal(&archive->producer_target, target) ||
+        !archive->bindings || !archive->functions || !archive->canonical.bytes || !archive->canonical.length) return 0;
     const XrXirBuiltinFunction *exported = NULL;
     for (uint32_t i = 0; i < archive->binding_count; ++i) {
         const XrXirBuiltinScalarBinding *binding = &archive->bindings[i];
@@ -214,12 +243,12 @@ static uint32_t source_math_archive_binding(const XrXirSourceResult *source,
             binding->function_row >= archive->function_count)
             continue;
         const XrXirBuiltinFunction *row = &archive->functions[binding->function_row];
-        if (row->name.length != sizeof(name) - 1 || memcmp(row->name.bytes, name, sizeof(name) - 1))
+        if (!row->name.bytes || row->name.length != sizeof(name) - 1 || memcmp(row->name.bytes, name, sizeof(name) - 1))
             continue;
         if (exported) return 0;
         exported = row;
     }
-    if (!exported || exported->parameter_count != 3 || exported->result.array ||
+    if (!exported || exported->parameter_count != 3 || !exported->parameters || exported->result.array ||
         exported->result.scalar != XR_XIR_F64 || exported->error != XR_XIR_NEVER) return 0;
     for (uint32_t i = 0; i < exported->parameter_count; ++i) {
         const XrXirBuiltinParameter *parameter = &exported->parameters[i];
@@ -264,7 +293,7 @@ static uint32_t source_math_archive_binding(const XrXirSourceResult *source,
             if (function->parameters[p] != XR_XIR_F64) return 0;
         checked_lerp = i;
     }
-    if (checked_lerp == UINT32_MAX) return 0;
+    if (checked_lerp == UINT32_MAX || !source_math_interface_matches(source->checked, checked_lerp, exported)) return 0;
     const XrXirModule *specialized = xr_xir_compile_artifact_module(closed);
     uint32_t selected = 0;
     for (uint32_t i = 0; i < specialized->function_count; ++i) {
@@ -295,9 +324,38 @@ static void source_suspend_report(const XrXirArtifact *closed, XrLirSuspendRepor
     *output = report;
 }
 
+/* Query helpers can return unsupported while selecting an implementation.
+ * Only the final lowering verdict rejects an accepted source program.
+ * The entry identifies the program, while the original diagnostic may
+ * point into an imported module. Read the borrowed function name before
+ * retiring the specialized artifact. The compiler call site needs only
+ * its file name and line, independent of the build machine's directories. */
+#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
+static void source_report_refusal(const char *entry, const XrXirArtifact *closed,
+    const XrLirLowerFailure *failure) {
+    const XrLirDiagnostic *d = &failure->diagnostic;
+    const XrXirModule *module = xr_xir_compile_artifact_module(closed);
+    const XrXirFunction *fn = module && module->functions && d->function &&
+        d->function <= module->function_count ? &module->functions[d->function - 1] : NULL;
+    bool named = fn && fn->name && fn->name_length;
+    const char *name = named ? fn->name : "<module>";
+    const int length = named ? (int)(fn->name_length < 192 ? fn->name_length : 192) : 8;
+    const char *base = failure->site_file ? failure->site_file : "<unknown>";
+    for (const char *p = base; *p; ++p)
+        if (*p == '/' || *p == '\\') base = p + 1;
+    fprintf(stderr, "compiler defect: Checked program rejected by LIR\nprogram: %s\n%s:%u:%u: %s\n"
+        "function: %.*s (%u), block: %u, instruction: %u\nsite: %s:%u\n",
+        entry, failure->owned_path ? failure->owned_path : entry,
+        d->source.line, d->source.column, d->message, length, name,
+        d->function, d->block, d->instruction, base, failure->site_line);
+    fflush(stderr);
+    XR_CHECK(false, "lowering must implement every accepted program");
+}
+#endif
+
 static XrLirSourceStatus source_compile(const XrLirSourceRequest *request, const char *test_name,
     const XrXirBuiltinStdlibModule *archive, const struct XrNativePackagePlan *package,
-    XrLirLowered *output, XrLirTestPlan **plan_output, const SourceRoleFilter *filter,
+    XrLirLowered *output, XrLirTestPlan **plan_output, const XrLirTestSelection *filter,
     bool catalog, XrLirSuspendReport *report, XrLirSourceFailure *failure) {
     if (!request || !request->resources || !request->entry_path || !request->entry_path[0] ||
         (plan_output ? *plan_output != NULL :
@@ -350,9 +408,9 @@ static XrLirSourceStatus source_compile(const XrLirSourceRequest *request, const
         plan = source_test_plan(source.checked, request->resources, catalog ? &source_sha256 : NULL);
         if (!plan) goto cleanup;
         if (filter) {
-            active_count = source_select_roles(plan, *filter);
+            active_count = source_select_roles(plan, source.checked, *filter);
             if (!active_count) {
-                status = XR_LIR_SOURCE_OK;
+                status = filter->panic_name ? XR_LIR_SOURCE_TEST_SELECTION_FAILED : XR_LIR_SOURCE_OK;
                 goto cleanup;
             }
             if (xr_compile_resources_calloc(request->resources, active_count, sizeof(*active),
@@ -396,6 +454,10 @@ static XrLirSourceStatus source_compile(const XrLirSourceRequest *request, const
     else
         lower_status = xr_lir_lower_program_with_archive(&lower_request,
             source_math_archive_binding(&source, closed, archive), &lowered, &failure->lower);
+#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
+    if (lower_status != XR_LIR_OK && lower_status != XR_LIR_OUT_OF_MEMORY)
+        source_report_refusal(request->entry_path, closed, &failure->lower);
+#endif
     if (lower_status != XR_LIR_OK) goto cleanup;
 
     status = XR_LIR_SOURCE_OK;
@@ -459,9 +521,9 @@ XR_FUNC XrLirSourceStatus xr_lir_compile_test_plan(const XrLirSourceRequest *req
 }
 
 XR_FUNC XrLirSourceStatus xr_lir_compile_test_plan_selected(const XrLirSourceRequest *request,
-    const char *filter, XrLirTestPlan **output, XrLirSourceFailure *failure) {
-    if (!output) return XR_LIR_SOURCE_BAD_ARGUMENT;
-    const SourceRoleFilter selection = {.text=filter};
+    XrLirTestSelection selection, XrLirTestPlan **output, XrLirSourceFailure *failure) {
+    if (!output || (selection.panic_name && (selection.substring || !*selection.panic_name)))
+        return XR_LIR_SOURCE_BAD_ARGUMENT;
     return source_compile(request, NULL, NULL, NULL, NULL, output, &selection, false, NULL, failure);
 }
 

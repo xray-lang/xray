@@ -3,18 +3,18 @@
 from __future__ import annotations
 
 import argparse
-import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest import proc
 from xraytest.diagnostics import fixture_stderr
+from xraytest.lir_refusal import paranoid_build, read_catalogue, valid_lowering_refusal
 
 INVOKE_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures/lir_cli/invoke_try_assert"
-INVOKE_CASES = json.loads((INVOKE_FIXTURES / "cases.json").read_text(encoding="utf-8"))
+INVOKE_CASES = read_catalogue(INVOKE_FIXTURES / "cases.json")
 
 
 def invoke_case(name: str) -> tuple[Path, str, int, str]:
@@ -23,7 +23,7 @@ def invoke_case(name: str) -> tuple[Path, str, int, str]:
 
 
 BEHAVIOR_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures/lir_cli/await_cancel"
-BEHAVIOR_CASES = json.loads((BEHAVIOR_FIXTURES / "cases.json").read_text(encoding="utf-8"))
+BEHAVIOR_CASES = read_catalogue(BEHAVIOR_FIXTURES / "cases.json")
 
 
 def behavior_case(name: str) -> tuple[Path, str, int, str]:
@@ -92,12 +92,18 @@ def main() -> int:
     binary = args.binary.resolve()
     env = dict(os.environ, PYTHONUTF8="1", NO_COLOR="1")
     failures = []
+
+    def run(command):
+        result = proc.run(command, cwd=args.root, env=env, timeout=30)
+        if result.timed_out:
+            raise AssertionError(f"Timed out: {result.argv!r}")
+        return result
+
     with tempfile.TemporaryDirectory(prefix="await-cancel-") as directory:
         for name, source in REJECTED.items():
             if args.case and args.case != name:
                 continue
-            result = subprocess.run([str(binary), "check", str(source)], cwd=args.root,
-                                    env=env, capture_output=True, timeout=30)
+            result = run([binary, "check", source])
             diagnostic = (source.name + INVOKE_CASES[source.stem]["source_error"]).encode("utf-8")
             lines = result.stderr.splitlines()
             matches = bool(lines and lines[0].endswith(diagnostic))
@@ -112,26 +118,27 @@ def main() -> int:
             if refusal is not None:
                 # Both engines stop at the recorded diagnostic. The expected
                 # run stays in the manifest for the build that gets past it.
-                product = Path(directory) / name
-                command = ["run", str(source)] if args.engine == "vm" else ["build", str(source), "-o", str(product)]
-                result = subprocess.run([str(binary), *command], cwd=args.root, env=env, capture_output=True, timeout=30)
-                actual = (result.stdout, result.returncode, result.stderr)
-                expected = (b"", 1, f"{source}{refusal}\n".encode("utf-8"))
-                if actual != expected or product.exists():
-                    failures.append(f"{name}: recorded refusal {expected!r}, got {actual!r}")
+                products = Path(directory) / name
+                products.mkdir()
+                product = products / ("program.exe" if os.name == "nt" else "program")
+                command = ["run", source] if args.engine == "vm" else ["build", source, "-o", product]
+                result = run([binary, *command])
+                actual = (result.returncode, result.stdout, result.stderr)
+                if (not valid_lowering_refusal(source, refusal, actual, paranoid=paranoid_build(binary))
+                        or any(products.iterdir())):
+                    failures.append(f"{name}: recorded refusal {refusal!r}, got {actual!r}")
                 else:
                     print(f"REFUSED {args.engine} {name}")
                 continue
             command = [str(binary), "run", str(source)]
             if args.engine == "native":
                 executable = Path(directory) / (name + (".exe" if os.name == "nt" else ""))
-                built = subprocess.run([str(binary), "build", str(source), "-o", str(executable)],
-                                       cwd=args.root, env=env, capture_output=True, timeout=30)
+                built = run([binary, "build", source, "-o", executable])
                 if built.returncode:
                     failures.append(f"{name}: build failed\n{built.stdout!r}\n{built.stderr!r}")
                     continue
                 command = [str(executable)]
-            result = subprocess.run(command, cwd=args.root, env=env, capture_output=True, timeout=30)
+            result = run(command)
             actual = (result.stdout, result.returncode, result.stderr)
             expected = (stdout.encode(), status, fixture_stderr(stderr, source))
             if actual != expected:

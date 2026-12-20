@@ -6,9 +6,13 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
 from test_lir_c_native import run
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.toolchain import add_native_sanitizers, native_sanitizer_flags
 
 
 def abs_generated(args):
@@ -394,6 +398,7 @@ int main(void) {
     )
     binary = root / ("consumer.exe" if os.name == "nt" else "consumer")
     public_include = args.internal_include.parent / "include"
+    sanitizer_flags, sanitizer_libs = native_sanitizer_flags(args)
     if args.kind == "msvc":
         crt = {"MultiThreaded": "/MT", "MultiThreadedDebug": "/MTd",
                "MultiThreadedDLL": "/MD", "MultiThreadedDebugDLL": "/MDd"}
@@ -403,22 +408,18 @@ int main(void) {
         if args.interface:
             command += ["/DXRAY_TEST_MATH_INTERFACE", "/D_CRT_SECURE_NO_WARNINGS",
                         "/I" + str(args.internal_include)]
+        command += sanitizer_flags
         if args.asan:
-            command += ["/fsanitize=address", "/Zi"]
-        if args.ubsan and "clang" in args.compiler.name.lower():
-            command += ["/clang:-fsanitize=undefined"]
-        if args.asan:
-            command += ["/link", "/INCREMENTAL:NO"]
+            command += ["/Zi", "/link", "/INCREMENTAL:NO"]
+        elif sanitizer_libs:
+            command += ["/link", *sanitizer_libs]
     else:
         command = [args.compiler, "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic",
                    "-I" + str(public_include), consumer, args.archive, "-o", binary]
         command += ["-ladvapi32", "-luserenv", "-lws2_32"] if os.name == "nt" else ["-lm", "-pthread"]
         if args.interface:
             command += ["-DXRAY_TEST_MATH_INTERFACE", "-I" + str(args.internal_include)]
-        if args.asan:
-            command.append("-fsanitize=address")
-        if args.ubsan:
-            command.append("-fsanitize=undefined")
+        command += sanitizer_flags
         if args.tsan:
             command.extend(["-fsanitize=thread", "-fno-omit-frame-pointer"])
     run(command, cwd=root)
@@ -499,8 +500,7 @@ def main():
     parser.add_argument("--kind", choices=["msvc", "gnu"], required=True)
     parser.add_argument("--msvc-runtime")
     parser.add_argument("--work", type=Path, required=True)
-    parser.add_argument("--asan", action="store_true")
-    parser.add_argument("--ubsan", action="store_true")
+    add_native_sanitizers(parser)
     parser.add_argument("--tsan", action="store_true")
     parser.add_argument("native_test", nargs=argparse.REMAINDER)
     args = parser.parse_args()

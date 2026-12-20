@@ -1199,6 +1199,53 @@ static void array_vm_result(void *context) {
         int64_t value; memcpy(&value, &item.value.u64, sizeof(value)); result->value += value;
     } else result->value += item.value.i64;
 }
+static uint32_t array_failure_source(const XrRbcProgram *program, XrRbcValueOperation operation,
+    unsigned line, unsigned column, unsigned end_column) {
+    const XrRbcModule *module = xr_rbc_program_view(program);
+    for (size_t f = 0; f < module->function_count; ++f) {
+        const XrRbcFunction *body = &module->functions[f];
+        const XrRbcValueCode *code = xr_rbc_module_value_code(module, (uint32_t)f);
+        for (size_t pc = 0; pc < body->code_count; ++pc) {
+            uint32_t word = body->code[pc], index = word >> 16;
+            if (xr_rbc_word_op(word) != XR_RBC_VALUE_ACCESS) continue;
+            CHECK(code && code->accesses && index < code->access_count);
+            const XrRbcValueAccess *access = &code->accesses[index];
+            if (access->operation != operation ||
+                (operation == XR_RBC_VALUE_ARRAY && access->index != XR_LIR_ARRAY_OP_REPEAT)) continue;
+            CHECK(body->source_ids && pc < body->source_id_count);
+            uint32_t id = body->source_ids[pc];
+            const XrtSourceLocation *point = xrt_locations_get(xr_rbc_program_locations(program), id);
+            CHECK(point && point->line == line && point->column == column);
+            CHECK(point->end_line == line && point->end_column == end_column);
+            CHECK(point->path_length == 10 && !memcmp(point->path, "array-c.xr", 10));
+            return id;
+        }
+    }
+    CHECK(false);
+    return 0;
+}
+
+/* Several fixture instructions have identical spans. Give just the repeat
+ * instruction's source ID a distinct path in a second, independently owned map. */
+static XrRbcExecution *array_repeat_probe(const XrRbcProgram *program, uint32_t source) {
+    const XrtLocationOwner *locations = xr_rbc_program_locations(program);
+    const size_t count = xrt_locations_count(locations);
+    CHECK(source && source <= count && count <= UINT32_MAX && count <= SIZE_MAX / sizeof(XrtSourceLocation));
+    XrtSourceLocation *rows = xr_malloc(count * sizeof(*rows));
+    CHECK(rows);
+    for (size_t i = 0; i < count; ++i) rows[i] = *xrt_locations_get(locations, (uint32_t)(i + 1));
+    rows[source - 1].path = "repeat.xr";
+    rows[source - 1].path_length = sizeof("repeat.xr") - 1;
+    XrtLocationOwner *tagged = NULL;
+    CHECK(xrt_locations_create(rows, count, &tagged) == XRT_LOCATION_OK);
+    xr_free(rows);
+    XrRbcExecution *probe = NULL;
+    CHECK(xr_rbc_module_prepare(xr_rbc_program_view(program), 0, NULL, 0, tagged, &probe) == XR_RBC_OK);
+    xrt_locations_release(tagged);
+    xr_rbc_execution_enable_fatal_trace(probe);
+    return probe;
+}
+
 static void array_vm_fixture(const char *name,int64_t expected) {
     XrLirModule *m=NULL;XrLirFunction root={0};
     if (!strncmp(name, "nullable-array-", 15))
@@ -1218,17 +1265,28 @@ static void array_vm_fixture(const char *name,int64_t expected) {
     CHECK(xr_rbc_program_prepare(program,NULL,0,&execution)==XR_RBC_OK);
     bool negative = !strncmp(name,"repeat-negative",15);
     if (negative || !strncmp(name,"state-uninitialized",19)) {
-        unsigned line = negative ? 3u : !strcmp(name,"state-uninitialized-read") ? 37u : 41u;
-        const XrtLocationOwner *locations = xr_rbc_program_locations(program);
-        bool found = false;
-        for (uint32_t id = 1; id <= xrt_locations_count(locations); ++id) {
-            const XrtSourceLocation *point = xrt_locations_get(locations, id);
-            if (point->line == line && (!negative || point->column == 1)) found = true;
-        }
-        CHECK(found);
+        const bool read = !strcmp(name, "state-uninitialized-read");
+        const bool indirect = !strcmp(name, "state-uninitialized-ref-write");
+        const unsigned line = negative ? 3u : read ? 37u : 41u;
+        const unsigned column = negative ? 1u : read ? 9u : 7u;
+        const unsigned end = negative ? 9u : read || indirect ? 15u : 14u;
+        XrRbcValueOperation operation = negative ? XR_RBC_VALUE_ARRAY : read ? XR_RBC_VALUE_STATE_READ :
+            indirect ? XR_RBC_VALUE_BINDING_WRITE : XR_RBC_VALUE_STATE_WRITE;
+        uint32_t source = array_failure_source(program, operation, line, column, end);
+        XrRbcExecution *probe = negative ? array_repeat_probe(program, source) : NULL;
         xr_rbc_program_destroy(program);
-        VM_FATAL_ARG(xr_rbc_execution_run(execution), negative ? VM_OUT_OF_RANGE : VM_UNINITIALIZED, name);
-        xr_rbc_execution_free(&execution);
+        const char *panic_text = negative ? VM_OUT_OF_RANGE : VM_UNINITIALIZED;
+        VM_FATAL_ARG(xr_rbc_execution_run(execution), panic_text, name);
+        char traced[192];
+        int size = snprintf(traced, sizeof(traced), "%sStack trace:\n    at array-c.xr:%u:%u\n", panic_text, line, column);
+        CHECK(size > 0 && (size_t)size < sizeof(traced));
+        xr_rbc_execution_enable_fatal_trace(execution);
+        VM_FATAL_ARG(xr_rbc_execution_run(execution), traced, name);
+        CHECK(xr_rbc_execution_free(&execution) == XR_OS_IO_OK);
+        if (negative) {
+            VM_FATAL_ARG(xr_rbc_execution_run(probe), VM_OUT_OF_RANGE "Stack trace:\n    at repeat.xr:3:1\n", name);
+            CHECK(xr_rbc_execution_free(&probe) == XR_OS_IO_OK);
+        }
         return;
     }
     XrRbcOutcome *outcome=xr_rbc_execution_run(execution);
@@ -1292,6 +1350,80 @@ static void frame_scalar_cell_admission(void) {
     OK(xr_lir_block_may_repeat(c.module,loop,&repeat));CHECK(repeat);xr_lir_module_destroy(c.module);
 }
 
+/* The 65th retain sits in a straight-line block in the first callee and in
+ * a loop in the second. Both callees get a fresh inline allowance. */
+static void frame_check_sites(void) {
+    CArrayFixture c={0}; OK(xr_lir_module_create(NULL,&c.module));
+    XrLirFunction root={0},callee[2]={0};
+    XrLirFunctionSpec spec={.name="root",.name_length=4,.result=XR_LIR_I64};
+    OK(xr_lir_declare_function(c.module,&spec,&root));
+    const XrLirType string=XR_LIR_STRING;
+    spec.parameters=&string; spec.parameter_count=1;
+    for (uint32_t n=0;n<2;++n) {
+        spec.name=n?"next":"many";
+        OK(xr_lir_declare_function(c.module,&spec,&callee[n]));
+        OK(xr_lir_define_function(c.module,callee[n]));
+        XrLirBlock body={0}; XrLirValue input={0};
+        OK(xr_lir_add_block(c.module,callee[n],NULL,0,&body));
+        OK(xr_lir_set_entry(c.module,callee[n],body));
+        OK(xr_lir_function_parameter(c.module,callee[n],0,&input));
+        for (uint32_t i=0;i<64;++i) {
+            XrLirValue copy=ca_value(&c,body,XR_LIR_STRING_RETAIN,XR_LIR_STRING,&input,1);
+            ca_effect(&c,body,XR_LIR_STRING_DROP,copy);
+        }
+        XrLirBlock last=body;
+        if (n) {
+            OK(xr_lir_add_block(c.module,callee[n],NULL,0,&last));
+            OK(xr_lir_set_terminator(c.module,body,&(XrLirInstruction){.op=XR_LIR_BR,.type=XR_LIR_UNIT,
+                .edge_count=1,.edges={{last,NULL,0}}}));
+        }
+        XrLirValue copy=ca_value(&c,last,XR_LIR_STRING_RETAIN,XR_LIR_STRING,&input,1);
+        ca_effect(&c,last,XR_LIR_STRING_DROP,copy);
+        if (n) {
+            XrLirValue flag={0};
+            OK(xr_lir_add_block(c.module,callee[n],NULL,0,&body));
+            OK(xr_lir_emit_value(c.module,last,&(XrLirInstruction){.op=XR_LIR_CONST,.type=XR_LIR_I1},&flag));
+            OK(xr_lir_set_terminator(c.module,last,&(XrLirInstruction){.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,
+                .operands=&flag,.operand_count=1,.edge_count=2,.edges={{last,NULL,0},{body,NULL,0}}}));
+        }
+        /* A search keeps the callee's owners in a Frame instead of C locals. */
+        XrLirValue search[]={input,input};
+        ca_return(&c,body,ca_value(&c,body,XR_LIR_STRING_LAST_INDEX_OF,XR_LIR_I64,search,2));
+    }
+    OK(xr_lir_define_function(c.module,root));
+    XrLirBlock body={0}; OK(xr_lir_add_block(c.module,root,NULL,0,&body));
+    OK(xr_lir_set_entry(c.module,root,body));
+    XrLirValue text=ca_text(&c,body,"x",1),result[2]={0};
+    for (uint32_t n=0;n<2;++n) {
+        XrLirInstruction call={.op=XR_LIR_CALL,.type=XR_LIR_I64,.callee=callee[n],.operands=&text,.operand_count=1};
+        OK(xr_lir_emit_value(c.module,body,&call,&result[n]));
+    }
+    ca_effect(&c,body,XR_LIR_STRING_DROP,text);
+    ca_return(&c,body,ca_binary(&c,body,XR_LIR_ADD,result[0],result[1]));
+    OK(xr_lir_module_finish(c.module,NULL));
+    XrCompileResourceLimits limits={XR_COMPILE_MEMORY_ORDINARY,0,false};
+    XrCompileResources *resources=NULL;
+    CHECK(xr_compile_resources_new(&limits,&resources)==XR_COMPILE_RESOURCE_OK);
+    XrLirCRequest request={.module=c.module,.entry=root,.resources=resources,.translation_unit="frame-sites.c"};
+    XrLirCOutput output={0};
+    CHECK(xr_lir_emit_c(&request,&output,NULL)==XR_LIR_C_OK);
+    const char *call="xrl_require_payload(&xrl_root, &xrl_frame_";
+    const char *site=strstr(output.bytes,call);
+    CHECK(site && !strstr(site+1,call));
+    CHECK(strstr(site,"2, &xrl_frame, &xrl_payload, UINT32_C(")==site+strlen(call));
+    const char *source=strstr(site,"UINT32_C(");
+    const char *retain=strstr(site,"XRT_MANAGED_REFCOUNT, UINT32_C(");
+    CHECK(source && retain && !strncmp(source,strstr(retain,"UINT32_C("),strcspn(source,")")+1));
+    const char *enters[]={"xrl_enter_payload(&xrl_frame_2,","xrl_enter_payload(&xrl_frame_3,"};
+    for (uint32_t n=0;n<2;++n) {
+        size_t count=0;
+        for (const char *p=output.bytes;(p=strstr(p,enters[n]))!=NULL;++p) ++count;
+        CHECK(count==64+n);
+    }
+    xr_lir_c_output_free(&output); xr_compile_resources_release(resources);
+    xr_lir_module_destroy(c.module);
+}
+
 int main(int argc, char **argv) {
     if (vm_death_child(argc, argv)) {
         if (!strcmp(vm_death_name, "fixed_bytecode_case")) { fixed_bytecode_execution(); return 2; }
@@ -1302,6 +1434,7 @@ int main(int argc, char **argv) {
     inline_array_external_result();
     inline_array_callable_reachability();
     if (argc == 3) { array_c_output(argv[1], argv[2]); return 0; }
+    frame_check_sites();
     for (NullableArrayCase scenario = NULLABLE_ARRAY_WRONG_SOME; scenario <= NULLABLE_ARRAY_WRONG_USE; ++scenario) {
         XrLirFunction root = {0};
         xr_lir_module_destroy(nullable_array_fixture(XR_LIR_U8, scenario, &root));

@@ -164,10 +164,6 @@ if(MSVC)
 else()
     set(skeleton_provider_kind gnu)
 endif()
-set(skeleton_native_options)
-if(ENABLE_ASAN)
-    list(APPEND skeleton_native_options --asan)
-endif()
 add_test(NAME skeleton_diff COMMAND ${XRAY_PYTHON} -X utf8
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/test_skeleton_diff.py
     --vm-driver $<TARGET_FILE:lir_vm_run> --c-driver $<TARGET_FILE:lir_c_run>
@@ -175,7 +171,7 @@ add_test(NAME skeleton_diff COMMAND ${XRAY_PYTHON} -X utf8
     --compiler "${CMAKE_C_COMPILER}" --kind "${skeleton_provider_kind}"
     --include ${CMAKE_CURRENT_SOURCE_DIR}/include --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
-    --work ${CMAKE_CURRENT_BINARY_DIR}/skeleton-diff ${skeleton_native_options})
+    --work ${CMAKE_CURRENT_BINARY_DIR}/skeleton-diff ${XRAY_NATIVE_TEST_SANITIZERS})
 set_tests_properties(skeleton_diff PROPERTIES LABELS "unit;vm;lir;native;fast" TIMEOUT 120)
 
 add_test(NAME rbc_opcode_reads COMMAND ${XRAY_PYTHON} -X utf8
@@ -188,7 +184,7 @@ add_test(NAME lir_spill_cfg COMMAND ${XRAY_PYTHON} -X utf8
     --kind "${skeleton_provider_kind}" --include ${CMAKE_CURRENT_SOURCE_DIR}/include
     --source-root ${CMAKE_CURRENT_SOURCE_DIR} --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
-    --work ${CMAKE_CURRENT_BINARY_DIR}/lir-spill-cfg ${skeleton_native_options})
+    --work ${CMAKE_CURRENT_BINARY_DIR}/lir-spill-cfg ${XRAY_NATIVE_TEST_SANITIZERS})
 set_tests_properties(lir_spill_cfg PROPERTIES LABELS "unit;vm;lir;native;ownership" TIMEOUT 180)
 
 add_test(NAME f64_negate_native COMMAND ${XRAY_PYTHON} -X utf8
@@ -196,7 +192,7 @@ add_test(NAME f64_negate_native COMMAND ${XRAY_PYTHON} -X utf8
     --driver $<TARGET_FILE:test_lir_bytecode_source> --compiler "${CMAKE_C_COMPILER}"
     --kind "${skeleton_provider_kind}"
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
-    --work ${CMAKE_CURRENT_BINARY_DIR}/f64-negate-native ${skeleton_native_options})
+    --work ${CMAKE_CURRENT_BINARY_DIR}/f64-negate-native ${XRAY_NATIVE_TEST_SANITIZERS})
 set_tests_properties(f64_negate_native PROPERTIES LABELS "unit;vm;lir;native;fast" TIMEOUT 60)
 
 add_test(NAME i64_equality_native COMMAND ${XRAY_PYTHON} -X utf8
@@ -205,7 +201,7 @@ add_test(NAME i64_equality_native COMMAND ${XRAY_PYTHON} -X utf8
     --kind "${skeleton_provider_kind}" --include ${CMAKE_CURRENT_SOURCE_DIR}/include
     --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
-    --work ${CMAKE_CURRENT_BINARY_DIR}/i64-equality-native ${skeleton_native_options})
+    --work ${CMAKE_CURRENT_BINARY_DIR}/i64-equality-native ${XRAY_NATIVE_TEST_SANITIZERS})
 set_tests_properties(i64_equality_native PROPERTIES LABELS "unit;vm;lir;native;fast" TIMEOUT 60)
 
 add_test(NAME f64_family_native COMMAND ${XRAY_PYTHON} -X utf8
@@ -214,7 +210,7 @@ add_test(NAME f64_family_native COMMAND ${XRAY_PYTHON} -X utf8
     --cxx-compiler "${CMAKE_CXX_COMPILER}" --kind "${skeleton_provider_kind}"
     --include ${CMAKE_CURRENT_SOURCE_DIR}/include --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
-    --work ${CMAKE_CURRENT_BINARY_DIR}/f64-family-native ${skeleton_native_options})
+    --work ${CMAKE_CURRENT_BINARY_DIR}/f64-family-native ${XRAY_NATIVE_TEST_SANITIZERS})
 set_tests_properties(f64_family_native PROPERTIES LABELS "unit;vm;lir;native;fast" TIMEOUT 120)
 add_test(NAME f64_text_native COMMAND ${XRAY_PYTHON} -X utf8
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/test_f64_text_native.py
@@ -223,7 +219,7 @@ add_test(NAME f64_text_native COMMAND ${XRAY_PYTHON} -X utf8
     --source-root ${CMAKE_CURRENT_SOURCE_DIR} --include ${CMAKE_CURRENT_SOURCE_DIR}/include
     --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
-    --work ${CMAKE_CURRENT_BINARY_DIR}/f64-text-native ${skeleton_native_options})
+    --work ${CMAKE_CURRENT_BINARY_DIR}/f64-text-native ${XRAY_NATIVE_TEST_SANITIZERS})
 set_tests_properties(f64_text_native PROPERTIES LABELS "unit;vm;lir;native;ownership;float" TIMEOUT 120)
 add_test(NAME f64_i64_native COMMAND ${XRAY_PYTHON} -X utf8
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/test_f64_i64_native.py
@@ -233,7 +229,7 @@ add_test(NAME f64_i64_native COMMAND ${XRAY_PYTHON} -X utf8
     --source-root ${CMAKE_CURRENT_SOURCE_DIR} --include ${CMAKE_CURRENT_SOURCE_DIR}/include
     --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
-    --work ${CMAKE_CURRENT_BINARY_DIR}/f64-i64-native ${skeleton_native_options})
+    --work ${CMAKE_CURRENT_BINARY_DIR}/f64-i64-native ${XRAY_NATIVE_TEST_SANITIZERS})
 set_tests_properties(f64_i64_native PROPERTIES LABELS "unit;vm;lir;native;float" TIMEOUT 180)
 
 # Unix register tests already link the native process and pipe providers.

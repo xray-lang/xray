@@ -297,6 +297,9 @@ static bool native_compile(NativeCommand *command, const XtcHostToolchainView *h
         native_arg(command, source) && native_join(command, "/Fo", object);
 #if XRT_NATIVE_ASAN
     if (okay) okay = native_arg(command, "/fsanitize=address");
+    /* MSVC requires debug information for ASan under /WX. Keep it in
+     * each object so concurrent compilers never share a PDB. */
+    if (okay && !host->msvc.clang) okay = native_arg(command, "/Z7");
 #endif
 #if XRT_NATIVE_UBSAN
     if (okay) okay = native_arg(command, "/clang:-fsanitize=undefined") &&
@@ -386,7 +389,9 @@ static bool native_link(NativeCommand *command, const XtcHostToolchainView *host
         okay = native_arg(command, host->libraries[i]);
 #if XR_OS_WINDOWS
 #if XRT_NATIVE_ASAN
-    if (okay) okay = native_arg(command, XRT_BUILD_ASAN_WINDOWS_IMPORT) &&
+    /* MSVC objects request /InferAsanLibs for their own CRT. Only clang-cl
+     * needs its dynamic runtime and thunk passed to the linker here. */
+    if (okay && host->msvc.clang) okay = native_arg(command, XRT_BUILD_ASAN_WINDOWS_IMPORT) &&
         native_arg(command, "/INCLUDE:__asan_seh_interceptor") &&
         native_join(command, "/WHOLEARCHIVE:", XRT_BUILD_ASAN_WINDOWS_THUNK);
 #elif XRT_NATIVE_UBSAN

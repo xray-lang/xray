@@ -14,6 +14,9 @@
 #include "lir/xlir_source.h"
 #include "lir/xlir_test_plan.h"
 #include "test_role_session_selection.h"
+#ifdef _WIN32
+#include "../unit/test_win_compat.h"
+#endif
 #include <stdio.h>
 #include <string.h>
 
@@ -39,6 +42,9 @@ static XrLirFunction fixture_export(const XrLirModule *module, const char *name)
 }
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+    xr_test_suppress_dialogs();
+#endif
     bool optimize = false, test_plan = false, hosted = false, valid = argc >= 3 && argc <= 8;
     const char *stdlib = NULL, *test_name = NULL, *session_name = NULL, *export_name = NULL, *hosted_root = NULL;
     for (int i = 3; i < argc; ++i) {

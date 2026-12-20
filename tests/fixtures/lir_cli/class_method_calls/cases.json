@@ -45,6 +45,19 @@
   "instance_through_type": {
     "source_error": ":4:15: error: type-qualified access requires a static method"
   },
+  "match_payload_scope": {
+    "exit": 0,
+    "stdout": "first\nleft-7\nsecond\nright-8\nfirst\nleft-7\nsecond\nright-8\ntrue\n",
+    "stderr": ""
+  },
+  "match_callback_return": {
+    "lowering_error": ":3:4: owned function lexical extent is unresolved is not supported by LIR lowering yet"
+  },
+  "match_callback_field": {
+    "exit": 0,
+    "stdout": "left-7 right-8\nleft-7 right-8\ntrue\n",
+    "stderr": ""
+  },
   "catch_payload_scope": {
     "exit": 0,
     "stdout": "42\nmiss-1\nother-2\n42\n42\nmiss-1\nother-2\n42\ntrue\n",

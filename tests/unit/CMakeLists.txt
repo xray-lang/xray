@@ -173,6 +173,16 @@ add_xray_python_unit_test(test_tiered_test_runner test_t_runner.py)
 set_tests_properties(test_tiered_test_runner PROPERTIES
     ENVIRONMENT "XRAY_T_RUNNER_BUILD=${CMAKE_BINARY_DIR}")
 add_xray_python_unit_test(test_regression_report test_regression_report.py)
+add_xray_python_unit_test(test_lir_counters test_lir_counters.py)
+add_xray_python_unit_test(test_generated_c_size test_generated_c_size.py)
+add_xray_python_unit_test(test_lir_refusal test_lir_refusal.py)
+add_xray_python_unit_test(test_scheduler_stress_runner test_scheduler_stress.py)
+add_xray_python_unit_test(test_backend_diff_runner test_backend_diff.py)
+add_xray_python_unit_test(test_backend_diff_coverage test_backend_diff_coverage.py)
+add_test(NAME lir_counters
+    COMMAND ${XRAY_PYTHON} -B ${CMAKE_SOURCE_DIR}/scripts/check_lir_counters.py
+        --report ${CMAKE_BINARY_DIR}/lir-counters.json)
+set_tests_properties(lir_counters PROPERTIES LABELS "unit;lir;regression" TIMEOUT 30)
 add_xray_python_unit_test(test_tsan_focused_runner test_tsan_focused.py)
 add_xray_python_unit_test(test_canonical_program_test_profile
     test_canonical_program_test_profile.py)
@@ -1167,6 +1177,13 @@ set_tests_properties(test_native_declaration_schema PROPERTIES LABELS "stdlib;me
 add_test(NAME test_regression_corpus_ratchet
     COMMAND ${XRAY_PYTHON} ${CMAKE_SOURCE_DIR}/tests/unit/frontend/test_regression_corpus_ratchet.py)
 set_tests_properties(test_regression_corpus_ratchet PROPERTIES LABELS "unit;frontend;regression" TIMEOUT 30)
+  foreach(component IN ITEMS inputs runner smoke corpus variation semantics host host_blocking parallel timing refusals)
+    add_test(NAME test_acceptance_${component}
+        COMMAND ${XRAY_PYTHON} -B -X utf8
+                "${CMAKE_SOURCE_DIR}/tests/unit/frontend/test_acceptance_${component}.py")
+    set_tests_properties(test_acceptance_${component} PROPERTIES
+        LABELS "unit;frontend;regression" TIMEOUT 120)
+endforeach()
 # The shared value ABI remains independent of stdlib implementation choices.
 add_executable(test_hosted_value_abi stdlib/test_hosted_value_abi.c)
 target_include_directories(test_hosted_value_abi PRIVATE ${CMAKE_SOURCE_DIR}/include)

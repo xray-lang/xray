@@ -1,0 +1,455 @@
+"""Exercise the admission report with simulated observations and smoke receipts only."""
+from __future__ import annotations
+
+import base64
+from collections import Counter, defaultdict
+from contextlib import redirect_stdout, redirect_stderr
+from copy import deepcopy
+from io import StringIO
+import json
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
+import acceptance_corpus as gate
+from test_acceptance_smoke import _record
+
+ROOT = gate.ROOT
+
+
+def stage(data=b"", *, status="pass", message="", code=0):
+    err = (message + "\n").encode() if message else b""
+    return dict(status=status, first_diagnostic=message, exit_code=code, seconds=0.01,
+                stdout_bytes=len(data), stdout_sha256=gate.inputs.digest(data),
+                stderr_bytes=len(err), stderr_sha256=gate.inputs.digest(err))
+
+
+def program(key, group="source", **fields):
+    return dict(id=key, path=key, text=None, group=group, sha256=gate.inputs.digest(key.encode()),
+                args=[], stdin=None, stdin_sha256=gate.EMPTY, test=False, smoke_ids=[],
+                fixed_ids=[], exclusive=False) | fields
+
+
+def observation(item):
+    row = {k: v for k, v in item.items() if k not in {"text", "test"}}
+    row.update(workers=2, has_tests=item["test"], check=stage(), vm=stage(b"1\n"),
+               build=stage(), native=stage(b"1\n"))
+    if item["id"] == "refusal.xr":
+        reject(row, "refusal.xr:2:4: error: E0331: bad expression")
+    return row
+
+
+def reject(row, message):
+    for name in ("check", "vm", "build"):
+        row[name] = stage(status="rejected", message=message, code=1)
+    row["native"] = {"status": "not_run", "reason": "build failed"}
+
+
+def trace_stage(output, data, error=b""):
+    output.update(stdout_bytes=len(data), stdout_sha256=gate.inputs.digest(data),
+                  stdout_base64=base64.b64encode(data).decode("ascii"),
+                  stderr_bytes=len(error), stderr_sha256=gate.inputs.digest(error),
+                  stderr_base64=base64.b64encode(error).decode("ascii"))
+
+
+class TestProcessEvidence(unittest.TestCase):
+    def test_interrupted_file_keeps_unstarted_tests_distinct_from_skips(self):
+        item = program("interrupted.xr", test=True)
+        row = observation(item)
+        row["test"] = stage(status="failure", code=1)
+        report = dict(path=str(ROOT / item["path"]), tests=3, passed=0, failed=1,
+                      skipped=1, timeouts=0, errors=0, notRun=1,
+                      cases=[dict(name="active", status="failed"),
+                             dict(name="excluded", status="skipped"),
+                             dict(name="later", status="not_run")])
+        row["test"]["file"] = report
+        scope = {"programs": [item], "groups": {"source": 1}}
+        total = gate.validate(scope, [row], ROOT)
+        self.assertEqual(total["pending_tests"], 1)
+        self.assertEqual(total["stages"]["test"], {"failure": 1})
+        self.assertEqual(gate.runner.compare([row], [row]), [])
+        prior = deepcopy(row)
+        prior["test"]["file"]["cases"][2]["status"] = "passed"
+        prior["test"]["file"].update(passed=1, notRun=0)
+        self.assertIn("interrupted.xr::later: passed -> not_run", gate.runner.compare([prior], [row]))
+        for field, value in (("notRun", 0), ("notRun", True), ("notRun", 2),
+                             ("tests", 4), ("failed", 0), ("skipped", 2), ("errors", 1)):
+            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                gate.validate_stage(dict(row, test=dict(row["test"], file=dict(report, **{field: value}))),
+                                    "test", ROOT)
+        del report["notRun"]
+        with self.assertRaises(ValueError):
+            gate.validate_stage(row, "test", ROOT)
+        report.update(notRun=1, passed=1, failed=0)
+        report["cases"][0]["status"] = "passed"
+        with self.assertRaises(ValueError):
+            gate.validate_stage(row, "test", ROOT)
+        report.update(error="the test process ended", errors=1)
+        gate.validate_stage(row, "test", ROOT)
+        row["test"].update(status="pass", exit_code=0)
+        with self.assertRaises(ValueError):
+            gate.validate_stage(row, "test", ROOT)
+
+    def test_terminated_probe_is_retained_but_cannot_replace_a_regression_report(self):
+        item = program("waiting.xr", test=True)
+        row = observation(item)
+        for status, exit_code in (("timeout", None), ("crash", -6)):
+            with self.subTest(status=status):
+                row["test"] = stage(status=status, code=exit_code)
+                totals = gate.validate({"programs": [item], "groups": {"source": 1}}, [row], ROOT)
+                self.assertEqual(totals["stages"]["test"], {status: 1})
+                with self.assertRaisesRegex(ValueError, "missing test report"):
+                    gate.validate_stage(dict(row, group="regression"), "test", ROOT)
+        row["test"] = stage()
+        with self.assertRaisesRegex(ValueError, "missing test report"):
+            gate.validate_stage(row, "test", ROOT)
+
+    def test_pending_tests_only_follow_a_real_file_error(self):
+        item = program("setup.xr", test=True)
+        row = observation(item)
+        row["test"] = stage(status="failure", code=1)
+        report = dict(path=str(ROOT / item["path"]), tests=2, cases=[], errors=1,
+                      error="module initialization failed: stopped")
+        row["test"]["file"] = report
+        for skipped in (0, 1):
+            if skipped:
+                report.update(skipped=1, cases=[{"name": "later", "status": "skipped"}],
+                              error="setup.xr:1:1: deadline requires a guarded test-only root")
+            totals = gate.validate({"programs": [item], "groups": {"source": 1}}, [row], ROOT)
+            self.assertEqual(totals["pending_tests"], 2 - skipped)
+            self.assertEqual(totals["stages"]["test"], {"failure": 1})
+        report["cases"][0]["status"] = "passed"
+        with self.assertRaisesRegex(ValueError, "invalid test cases"):
+            gate.validate_stage(row, "test", ROOT)
+        report.update(cases=[], skipped=0, errors=0)
+        with self.assertRaisesRegex(ValueError, "invalid test cases"):
+            gate.validate_stage(row, "test", ROOT)
+
+
+def load_json(path):
+    return json.loads(path.read_bytes())
+
+
+def read_rows(path):
+    return [json.loads(line) for line in path.read_bytes().splitlines()]
+
+
+class GateTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # This synthetic checkout contains only the smoke catalogue, regression
+        # cases and two local programs. Its inventory has no dynamic fixtures.
+        cls.enterClassContext(patch.dict(gate.runner.semantics._RULES, {}, clear=True))
+        cls.enterClassContext(patch.dict(gate.runner.refusals.RULES, {}, clear=True))
+        temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temp.cleanup)
+        cls.work = Path(temp.name).resolve()
+        cls.binary = cls.work / "synthetic"
+        cls.binary.write_bytes(b"NOT A PRODUCT")
+        cls.smoke_path = cls.work / "results.json"
+        cls.ports = cls.work / "ports"
+        cls.ports.mkdir()
+        # Use the checked-in smoke metadata and its existing synthetic fixture generator.
+        smoke = gate.inputs.run_smoke
+        src, paired, fixed, _ = gate.inputs._smoke(ROOT)
+        directory = ROOT / "tests/smoke"
+        cases = smoke.load_cases(directory / "cases.json", ROOT, src)
+        original = load_json(directory / "original-baseline.json")
+        dirs = {c["id"]: cls.work / "run-test" / f"{i:03d}" for i, c in enumerate(cases)}
+        rows = [_record(smoke, case, src[case["path"]], cls.binary, cls.work, i, dirs)
+                for i, case in enumerate(cases)]
+        head = gate.inputs._git(ROOT, "rev-parse", "HEAD").strip()
+        identity = dict(product="xray-lang", target="synthetic-target", buildProfile="synthetic",
+                        commit=head, features=["vm", "aot"], dirty=False)
+        cls.cli = dict(identity=identity, sha256=gate.sha256(cls.binary))
+        programs = [program("ordinary.xr"), program("refusal.xr")]
+        for name, spec in src.items():
+            key = "import:" + Path(name).stem if spec.group == "stdlib" else name
+            data = spec.text.encode() if spec.text is not None else (ROOT / name).read_bytes()
+            programs.append(program(key, spec.group, path=None if spec.text is not None else name,
+                                    text=spec.text, sha256=gate.inputs.digest(data),
+                                    smoke_ids=paired[name], fixed_ids=fixed.get(name, [])))
+        source_sha = {k: p["sha256"] for p in programs for k in p["smoke_ids"]}
+        for row in rows:
+            row["source_sha256"] = source_sha[row["id"]]
+        counts = Counter(r["status"] for r in rows)
+        cls.smoke = dict(schema=1, identity=identity, gate="pass", binary=str(cls.binary),
+                         binary_sha256=cls.cli["sha256"], cases=rows, single_worker_byte_failures=0,
+                         manifest_sha256=gate.sha256(directory / "cases.json"),
+                         original_baseline_sha256=gate.sha256(directory / "original-baseline.json"),
+                         counts={k: counts[k] for k in ("pass", "gap", "fail", "not_run")},
+                         metrics=smoke.fixed_metrics(original, cases, rows))
+        cls.smoke_path.write_bytes(gate.encoded(cls.smoke))
+        # Only test identities are read. All statuses below are simulated.
+        names = sorted(gate.regression.read_baseline(ROOT / "tests/regression/xir_passing.txt"))
+        cls.test_cases = defaultdict(list)
+        for key in names:
+            path, name = key.split("::", 1)
+            cls.test_cases["tests/regression/" + path].append({"name": name, "status": "passed"})
+        programs += [program(p, "regression", test=True) for p in cls.test_cases]
+        programs.sort(key=lambda p: p["id"])
+        core = dict(programs=programs, regression_baseline=names, head=head,
+                    groups=dict(Counter(p["group"] for p in programs)), support=[])
+        ports = dict(head="e" * 40, programs=[program("port.xr", "ports")], groups={"ports": 1})
+        cls.inventory = {"schema": 1, "core": core, "ports": ports}
+        cls.baseline = cls.work / "baseline"
+        status = cls.measure(cls.baseline)
+        if status:
+            raise AssertionError(f"synthetic gate is unexpectedly stale: {status}")
+
+    @classmethod
+    def measure(cls, output):
+        def simulate(root, programs, binary, *, on_done, **kwargs):
+            result = []
+            for item in programs:
+                row = observation(item)
+                rule = gate.runner.trace_rule(row)
+                if rule is not None:
+                    source = str(root / item["path"])
+                    product = str(cls.work / "program")
+                    row["check"]["argv"] = [str(binary), "check", source]
+                    row["build"]["argv"] = [str(binary), "build", source, "-o", product]
+                    row["vm"]["argv"] = [str(binary), "run", source]
+                    row["native"]["argv"] = [product]
+                    case = next(c for c in json.loads((ROOT / "tests/smoke/cases.json").read_bytes())["cases"]
+                                if c["id"] == row["id"])
+                    for stage_name in ("vm", "native"):
+                        row[stage_name]["trace_catalog_sha256"] = rule[0]
+                        trace_stage(row[stage_name], (ROOT / case["stdout"]).read_bytes())
+                if row["group"] == "regression":
+                    cases = cls.test_cases[row["path"]]
+                    row["test"] = stage() | {"file": dict(path=str(root / row["path"]),
+                                                         cases=cases, tests=len(cases))}
+                result.append(row)
+            for row in reversed(result):
+                on_done(row["id"], row)
+            return result
+
+        def head(root):
+            return cls.inventory["core" if root == ROOT else "ports"]["head"]
+
+        with (patch.object(gate, "product", return_value=cls.cli),
+              patch.object(gate, "clean_head", head),
+              patch.object(gate.inputs, "discover", return_value=cls.inventory),
+              patch.object(gate.runner, "run_programs", simulate), redirect_stdout(StringIO())):
+            return gate.measure(ROOT, cls.binary, output, 2, cls.ports, None, cls.smoke_path)
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(dir=self.work)
+        self.addCleanup(temp.cleanup)
+        self.folder = Path(temp.name)
+        self.candidate = self.folder / "candidate"
+        shutil.copytree(self.baseline, self.candidate)
+        self.path = self.candidate / "report.json"
+        self.report = load_json(self.path)
+
+    def write_rows(self, rows, scope="core"):
+        path = self.candidate / f"{scope}.jsonl"
+        path.write_bytes(b"".join(gate.encoded(r) for r in rows))
+        self.report["scopes"][scope].update(summary=gate.runner.summarize(rows), sha256=gate.sha256(path))
+        self.path.write_bytes(gate.encoded(self.report))
+
+    def compare(self):
+        with redirect_stdout(StringIO()):
+            return gate.check(self.baseline, self.candidate)
+
+    def test_replay_uses_original_reports_and_separate_ports(self):
+        with patch.object(gate.runner, "run_programs", side_effect=AssertionError("unexpected execution")):
+            self.assertEqual(self.compare(), [])
+        self.assertEqual(self.report["smoke"]["metrics"]["original_total"], 60)
+        self.assertTrue(self.report["smoke"]["source_hashes_recorded"])
+        self.assertEqual(self.report["scopes"]["ports"]["summary"]["equal"], 1)
+        self.assertEqual(self.report["regression"]["gate"], 0)
+
+    def test_missing_original_never_passes_even_with_a_progress_file(self):
+        for name in ("inputs.json", "core.jsonl", "ports.jsonl", "xir_passing.txt",
+                     "regression.json", "smoke.zip", "report.json"):
+            with self.subTest(name=name):
+                path = self.candidate / name
+                old = path.read_bytes()
+                path.unlink()
+                try:
+                    with redirect_stderr(StringIO()), redirect_stdout(StringIO()):
+                        self.assertEqual(gate.main(["check", "--baseline", str(self.baseline),
+                                                    "--candidate", str(self.candidate)]), 2)
+                finally:
+                    path.write_bytes(old)
+
+    def test_missing_input_stream_prevents_publication(self):
+        source = self.work / "run-test/000/run.stdout"
+        raw = source.read_bytes()
+        self.addCleanup(source.write_bytes, raw)
+        source.unlink()
+        destination = self.folder / "missing-log"
+        with self.assertRaises(OSError):
+            self.measure(destination)
+        self.assertFalse((destination / "report.json").exists())
+
+    def test_missing_archived_output_even_with_updated_archive_hash(self):
+        path = self.candidate / "smoke.zip"
+        originals = self.report["smoke"]["catalog_artifacts"]
+        for missing in ("000/run.stdout", next(n for n in originals if n.endswith("/suite.c")),
+                        next(n for n in originals if n.endswith("/crypto_suite_0-native.json"))):
+            with self.subTest(missing=missing):
+                with zipfile.ZipFile(self.baseline / "smoke.zip") as src, zipfile.ZipFile(path, "w") as dest:
+                    for item in src.namelist():
+                        if item != missing:
+                            dest.writestr(item, src.read(item))
+                self.report["smoke"]["sha256"] = gate.sha256(path)
+                self.path.write_bytes(gate.encoded(self.report))
+                with self.assertRaises(KeyError):
+                    gate.load(self.candidate)
+
+    def test_fixed_diagnostic_drift_is_detected_at_an_unchanged_score(self):
+        before, _ = gate.load(self.baseline)
+        after = deepcopy(before)
+        gap = next(r for r in after["smoke_evidence"]["rows"].values() if r["status"] == "gap")
+        gap["first_diagnostic"] += " changed"
+        with redirect_stdout(StringIO()):
+            errors = gate.compare_smoke(before, after)
+        self.assertTrue(any("first diagnostic" in reason for reason in errors))
+
+    def test_measure_returns_gate_failure_for_new_unrecorded_pass(self):
+        cases = next(iter(self.test_cases.values()))
+        cases.append({"name": "new_record", "status": "passed"})
+        self.addCleanup(cases.pop)
+        changed = self.folder / "unrecorded"
+        self.assertEqual(self.measure(changed), 1)
+        report, _ = gate.load(changed)
+        self.assertEqual(len(report["regression"]["unrecorded"]), 1)
+        self.assertTrue(report["regression"]["unrecorded"][0].endswith("::new_record"))
+
+    def test_archived_trace_requires_the_original_build_and_all_runs(self):
+        case = next(c for c in load_json(ROOT / "tests/smoke/cases.json")["cases"]
+                    if c["id"] == "native:demos/05-concurrency/channels.xr")
+        row = next(r for r in self.smoke["cases"] if r["id"] == case["id"])
+        gate.validate_smoke_trace(row, case, str(self.binary), ROOT)
+        for i, field in ((0, "argv"), (1, "argv"), (2, "argv"), (2, "exit_code")):
+            altered = deepcopy(row)
+            altered["commands"][i][field] = ["substitute"] if field == "argv" else 1
+            with self.subTest(stage=i, field=field), self.assertRaises(ValueError):
+                gate.validate_smoke_trace(altered, case, str(self.binary), ROOT)
+        with self.assertRaises(ValueError):
+            gate.validate_smoke_trace(dict(row, commands=row["commands"][:-1]), case, str(self.binary), ROOT)
+
+    def test_reviewed_schedule_does_not_claim_byte_equality(self):
+        rows = read_rows(self.candidate / "core.jsonl")
+        item = next(r for r in rows if r["id"] == "demos/05-concurrency/shared_data.xr")
+        _, accepted = gate.runner.trace_rule(item)
+        different = next(s for s in accepted if gate.inputs.digest(s) != item["native"]["stdout_sha256"])
+        original = self.report["scopes"]["core"]["summary"]["equal"]
+        trace_stage(item["native"], different)
+        self.write_rows(rows)
+        self.assertEqual(self.compare(), [])
+        self.assertEqual(self.report["scopes"]["core"]["summary"]["equal"], original - 1)
+        self.assertEqual(self.report["scopes"]["core"]["summary"]["reviewed_trace"], 1)
+        trace_stage(item["vm"], different)
+        self.write_rows(rows)
+        self.assertEqual(self.compare(), [])
+        self.assertEqual(self.report["scopes"]["core"]["summary"]["equal"], original)
+
+    def test_reviewed_schedules_require_both_complete_streams_and_original_commands(self):
+        rows = read_rows(self.candidate / "core.jsonl")
+        item = next(r for r in rows if r["id"] == "demos/05-concurrency/channels.xr")
+        raw = base64.b64decode(item["vm"]["stdout_base64"])
+        bad = raw.replace(b"processed job 1", b"processed job 0")
+        self.assertNotEqual(raw, bad)
+        for stage_name in ("vm", "native"):
+            for output, error in ((bad, b""), (raw + b"extra", b""), (raw, b"unexpected")):
+                with self.subTest(stage=stage_name, error=error):
+                    altered = deepcopy(item)
+                    trace_stage(altered[stage_name], output, error)
+                    with self.assertRaises(ValueError):
+                        gate.validate({"programs": [next(p for p in self.inventory["core"]["programs"]
+                                                        if p["id"] == item["id"])], "groups": {"demos": 1}},
+                                      [altered], ROOT, self.binary)
+        for field, value in (("argv", ["different"]), ("exit_code", 1), ("trace_catalog_sha256", "0" * 64),
+                             ("stdout_base64", "")):
+            altered = deepcopy(item)
+            altered["native"][field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                gate.validate_trace_calls(altered, ROOT, self.binary, gate.runner.trace_rule(altered))
+                gate.validate_stage(altered, "native", ROOT, gate.runner.trace_rule(altered))
+
+    def test_case_loss_cannot_be_offset_by_a_repair(self):
+        rows = read_rows(self.candidate / "core.jsonl")
+        by_id = {r["id"]: r for r in rows}
+        reject(by_id["ordinary.xr"], "ordinary.xr:2:4: error: E0331: bad expression")
+        by_id["refusal.xr"].update(check=stage(), vm=stage(b"ok"), build=stage(), native=stage(b"ok"))
+        total = self.report["scopes"]["core"]["summary"]["equal"]
+        self.write_rows(rows)
+        self.assertEqual(total, self.report["scopes"]["core"]["summary"]["equal"])
+        self.assertTrue(any("ordinary.xr" in reason for reason in self.compare()))
+
+    def test_complete_first_diagnostic_matters_even_if_code_is_unchanged(self):
+        rows = read_rows(self.candidate / "core.jsonl")
+        reject(next(r for r in rows if r["id"] == "refusal.xr"),
+               "refusal.xr:2:4: error: E0331: different expression")
+        self.write_rows(rows)
+        self.assertTrue(any("diagnostic" in reason for reason in self.compare()))
+
+    def test_accepted_output_drift_on_both_backends_is_not_a_gain(self):
+        rows = read_rows(self.candidate / "ports.jsonl")
+        rows[0].update(vm=stage(b"2\n"), native=stage(b"2\n"))
+        self.write_rows(rows, "ports")
+        self.assertTrue(any("ports: port.xr: native accepted output" in reason for reason in self.compare()))
+
+    def test_native_execution_and_agreement_must_not_decrease(self):
+        rows = read_rows(self.candidate / "ports.jsonl")
+        rows[0]["native"] = stage(status="failure", message="unexpected", code=4)
+        self.write_rows(rows, "ports")
+        errors = self.compare()
+        self.assertTrue(any("native fell" in e for e in errors))
+        self.assertTrue(any("equal fell" in e for e in errors))
+
+    def test_complete_but_stale_regression_list_is_a_failed_gate(self):
+        rows = read_rows(self.candidate / "core.jsonl")
+        test = next(r["test"] for r in rows if "test" in r)
+        test["file"]["cases"][0]["status"] = "skipped"
+        with redirect_stdout(StringIO()):
+            evidence = gate.regression_evidence(self.candidate, ROOT, self.inventory["core"], rows, write=True)
+        self.assertEqual(evidence["gate"], 1)
+        self.report["regression"] = evidence
+        self.write_rows(rows)
+        self.assertTrue(any("newly missing" in reason for reason in self.compare()))
+
+    def test_cannot_substitute_independent_regression_summary(self):
+        path = self.candidate / "regression.json"
+        data = load_json(path)
+        data["files"].pop()
+        path.write_bytes(gate.encoded(data))
+        self.report["regression"]["sha256"] = gate.sha256(path)
+        self.path.write_bytes(gate.encoded(self.report))
+        with self.assertRaisesRegex(ValueError, "differs from test observations"):
+            gate.load(self.candidate)
+
+    def test_dirty_or_incomparable_binary_and_tampered_summaries(self):
+        for section, key, value in (("identity", "dirty", True), ("identity", "buildProfile", "different"),
+                                    ("identity", "target", "another"), ("metrics", "original_pass", 1000),
+                                    ("summary", "equal", 1000)):
+            with self.subTest(key=key):
+                report = deepcopy(self.report)
+                parts = dict(identity=report["compiler"]["identity"], metrics=report["smoke"]["metrics"],
+                             summary=report["scopes"]["core"]["summary"])
+                parts[section][key] = value
+                self.path.write_bytes(gate.encoded(report))
+                with self.assertRaises(ValueError):
+                    self.compare()
+
+    def test_malformed_observation_does_not_earn_accepted_credit(self):
+        for field, value in (("exit_code", 1), ("stdout_sha256", "x" * 64), ("status", "not_run")):
+            with self.subTest(field=field):
+                rows = read_rows(self.candidate / "ports.jsonl")
+                rows[0]["vm"][field] = value
+                self.write_rows(rows, "ports")
+                with self.assertRaises(ValueError):
+                    gate.load(self.candidate)
+
+
+if __name__ == "__main__":
+    unittest.main()

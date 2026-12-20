@@ -7,6 +7,7 @@
  * lir_catalog_root_driver.c - Execute a Checked stdlib dependency selected by its root
  */
 #include "lir_catalog_execution.h"
+#include "vm/register/xrbc_code_owner.h"
 #include "runtime/native/xnative_execution.h"
 #include "shared/xr_value_format_core.h"
 #include "xir/xxir_core_source_identity.h"
@@ -258,24 +259,34 @@ static void cold_check_site(const XrtSourceLocation *actual, const ColdSite *exp
     CHECK(actual->column == expected->column && actual->end_column == expected->end_column);
 }
 
-/* Check the precise bytecode site while its source owner is still live.
- * The process driver checks termination and both streams. */
+/* The trace reports the failing start. Check the complete span on that
+ * operation, not on an unrelated word that shares its line. */
 static bool cold_site(const XrRbcProgram *program, const void *observation) {
     const ColdSite *site = observation;
     if (!site->line) return false;
     const XrRbcModule *module = xr_rbc_program_view(program);
+    size_t matches = 0;
     for (size_t i = 0; i < module->function_count; ++i) {
         const XrRbcFunction *body = &module->functions[i];
-        for (size_t pc = 0; pc < body->source_id_count; ++pc) {
+        const XrRbcValueCode *code = xr_rbc_module_value_code(module, (uint32_t)i);
+        for (size_t pc = 0; pc < body->code_count; ++pc) {
+            uint32_t word = body->code[pc];
+            if (site->line == 15) {
+                if (xr_rbc_word_op(word) != XR_RBC_DIV) continue;
+            } else {
+                if (xr_rbc_word_op(word) != XR_RBC_VALUE_ACCESS) continue;
+                CHECK(code && code->accesses && (word >> 16) < code->access_count);
+                if (code->accesses[word >> 16].operation != XR_RBC_VALUE_PANIC_ERROR) continue;
+            }
+            CHECK(body->source_ids && pc < body->source_id_count);
             const XrtSourceLocation *actual = xrt_locations_get(xr_rbc_program_locations(program), body->source_ids[pc]);
-            if (!actual || actual->line != site->line || actual->column != site->column ||
-                actual->end_column != site->end_column) continue;
+            if (!actual || actual->line != site->line || actual->column != site->column) continue;
             cold_check_site(actual, site);
-            return true;
+            ++matches;
         }
     }
-    CHECK(false);
-    return false;
+    CHECK(matches == 1);
+    return true;
 }
 
 static int cold_command(const XrXirCompileContext *context, int argc, char **argv) {

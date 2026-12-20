@@ -143,7 +143,7 @@ static XrLirOwnershipFactKind lir_plan_transfer(const XrLirModule *m, const XrLi
     /* Hold and unhold move the same owner into and out of its held chain. */
     if (v->op == XR_LIR_ARRAY_HOLD || v->op == XR_LIR_ARRAY_UNHOLD ||
         v->op == XR_LIR_STRING_HOLD || v->op == XR_LIR_STRING_UNHOLD) return XR_LIR_OWNERSHIP_HOLD_TRANSFER;
-    if (v->op == XR_LIR_STRING_HELD_DROP || v->op == XR_LIR_ARRAY_HELD_DROP ||
+    if (v->op == XR_LIR_HELD_DROP ||
         v->op == XR_LIR_STRING_DROP || v->op == XR_LIR_ARRAY_DROP ||
         v->op == XR_LIR_VALUE_DROP || v->op == XR_LIR_MAP_DROP || v->op == XR_LIR_SET_DROP)
         return XR_LIR_OWNERSHIP_RELEASE;
@@ -460,8 +460,7 @@ static XrLirStatus lir_plan_collect(const XrLirModule *m, XrLirOwnershipPlan *pl
                 } else if (v->result && xr_lir_block_owner_type(m,v->type) && !lir_plan_value(plan,f,
                     XR_LIR_OWNERSHIP_RESULT_OWNER,function,b + 1,i + 1,v->result,0)) return XR_LIR_OUT_OF_MEMORY;
                 if (v->op == XR_LIR_CLASS_ARRAY_SHIFT_I64 || v->op == XR_LIR_CLASS_ARRAY_PUSH || v->op == XR_LIR_CLASS_ARRAY_REPEAT_BYTES ||
-                    v->op == XR_LIR_CLASS_ARRAY_SET || v->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH ||
-                    v->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 || v->op == XR_LIR_CLASS_ARRAY_PUSH_STATUS) {
+                    v->op == XR_LIR_CLASS_ARRAY_SET) {
                     XrLirType payload;
                     const XrLirRecordField *fields;
                     uint32_t count;
@@ -480,7 +479,7 @@ static XrLirStatus lir_plan_collect(const XrLirModule *m, XrLirOwnershipPlan *pl
                         .type=receiver ? f->values[receiver - 1].type : XR_LIR_TYPE_INVALID,
                         .set_operation=v->op})) return XR_LIR_OUT_OF_MEMORY;
                 }
-                if ((v->op == XR_LIR_CHECKED_ARRAY_PUSH || v->op == XR_LIR_CHECKED_CAPTURE_PUSH) &&
+                if (v->op == XR_LIR_CHECKED_ARRAY_PUSH &&
                     !lir_plan_add(plan,(XrLirOwnershipFact){.kind=XR_LIR_OWNERSHIP_ARRAY_OPERATION,
                         .function=function,.block=b + 1,.instruction=i + 1,.value=v->operands[0],
                         .type=XR_LIR_ARRAY_CELL,.array_element=f->values[v->operands[0] - 1].array_element,

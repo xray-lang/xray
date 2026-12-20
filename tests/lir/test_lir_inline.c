@@ -213,6 +213,31 @@ static void test_structure(void) {
     m = inline_and_retire(make_twice(2)); XrLirModule *folded = NULL; OK(xr_lir_sccp(m, &folded)); xr_lir_module_destroy(m);
     CHECK(run_function(folded, 0, NULL, 0) == 31);
 }
+static void test_managed_candidates(void) {
+    XrLirModule *m = make_twice(2), *out = NULL;
+    OK(xr_lir_inline_managed(m, &out));
+    CHECK(!out && calls_to(m, 0, 2) == 2);
+    OK(xr_lir_verify(m, NULL));
+    CHECK(run_function(m, 0, NULL, 0) == 31);
+
+    m = make_loop();
+    OK(xr_lir_inline_managed(m, &out));
+    CHECK(out && out != m && calls_to(m, 0, 2) == 1);
+    xr_lir_module_destroy(m);
+    OK(xr_lir_verify(out, NULL));
+    CHECK(calls_to(out, 0, 2) == 0);
+    xr_lir_module_destroy(out);
+
+    /* A self-edge on the only block must fail before candidate selection. */
+    m = NULL; out = NULL; OK(xr_lir_module_create(NULL, &m));
+    XrLirFunction root = test_function(m, "root", NULL, 0, XR_LIR_I64), helper = chooser(m);
+    XrLirBlock b = test_block(m, root, NULL, 0); OK(xr_lir_set_entry(m, root, b));
+    call_value(m, b, helper, test_constant(m, b, XR_LIR_I64, 0));
+    test_branch(m, b, b, NULL, 0);
+    CHECK(xr_lir_module_finish(m, NULL) == XR_LIR_VERIFY_ERROR);
+    CHECK(xr_lir_inline_managed(m, &out) == XR_LIR_INVALID_ARGUMENT && !out);
+    xr_lir_module_destroy(m);
+}
 static void test_noreturn_and_api(void) {
     XrLirModule *m = NULL, *out = NULL; CHECK(xr_lir_inline(NULL, &out) == XR_LIR_INVALID_ARGUMENT && !out);
     OK(xr_lir_module_create(NULL, &m)); CHECK(xr_lir_inline(m, &out) == XR_LIR_INVALID_ARGUMENT && !out);
@@ -294,7 +319,7 @@ static void emit_c(XrLirModule *m, const char *path) {
 }
 int main(int argc, char **argv) {
     if (argc == 1) {
-        test_structure(); test_noreturn_and_api(); test_owned_metadata();
+        test_structure(); test_managed_candidates(); test_noreturn_and_api(); test_owned_metadata();
         const char *names[] = {"twice", "growth", "later", "nested", "mutual", "oversized"};
         const uint64_t answers[] = {31, 440, 47, 12, 6, 41};
         for (size_t i = 0; i < 6; ++i) {

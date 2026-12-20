@@ -19,6 +19,9 @@
 #include "lir_vm_result_report.h"
 #include "os/os_thread.h"
 #include "os/os_time.h"
+#ifdef _WIN32
+#include "../unit/test_win_compat.h"
+#endif
 #include <stdio.h>
 #include <string.h>
 
@@ -247,6 +250,9 @@ static XrRbcOutcome *run_with_execution_deadline(XrRbcExecution *execution) {
 }
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+    xr_test_suppress_dialogs();
+#endif
     bool twice = false, optimize = false, test_plan = false, retry_first = false, defer_close = false;
     bool hosted = false, execution_deadline = false;
     SessionRequestMode mode = SESSION_REQUEST_NONE;

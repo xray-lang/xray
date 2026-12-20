@@ -3107,7 +3107,9 @@ dump(some_obj)                 // debug output, with type info and structure
 - Arguments are evaluated left to right, exactly once each, before rendering begins.
 - Multiple arguments are separated by exactly one space.
 - Exactly one newline is appended; `print()` with no arguments writes that newline and nothing else.
-- Output goes to stdout. Formatting runs user code, so `print` can panic through it; it has no error channel of its own.
+- `print` writes to stdout. User code called during formatting can panic.
+- On targets with an operating system, a write or flush failure in `print` or another output operation with no error result immediately terminates the process with exit code 74 in both the VM and native runtime. This includes an in-process embedding host. Even inside a `defer`, no further cleanup runs. Bytes already written remain written. A broken pipe produces no diagnostic. For other failures the runtime tries to report the operation, source location and system error code to stderr.
+- To handle output failures, use an interface with an explicit result such as `io.writeStdout` or `io.writeStderr`. On targets that support processes, a host that must survive can run the program in a child process.
 - `dump` is for debugging; output includes type tags and internal structure.
 ### 4.11 Worked Examples
 

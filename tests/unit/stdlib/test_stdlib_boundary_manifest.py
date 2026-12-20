@@ -779,6 +779,37 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
                     )
                 )
 
+    def test_dual_backend_measures_the_exact_native_output(self) -> None:
+        entry = {
+            "id": "ws.protocol.contract", "module": "ws", "kind": "protocol_helper",
+            "source": "protocol.xr", "warmup": 1, "iterations": 2, "quick_iterations": 1,
+            "compare": ["vm", "aot"], "vm_budget_ratio": 2.0,
+        }
+        suffix = ".exe" if sys.platform == "win32" else ""
+        with tempfile.TemporaryDirectory(prefix="stdlib benchmark ") as tmp:
+            root = Path(tmp)
+            compiler = root / "build" / ("xray" + suffix)
+            compiler.parent.mkdir()
+            compiler.touch(mode=0o755)
+            binary = root / (entry["id"] + suffix)
+            binary.write_bytes(b"native artifact")
+            with mock.patch.object(benchmark_runner, "ROOT", root), mock.patch.object(
+                benchmark_runner.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)
+            ) as build, mock.patch.object(
+                benchmark_runner, "run_sample", return_value=(0, b"ok\n", b"", 10)
+            ) as sample:
+                executable = benchmark_runner.find_xray(None)
+                self.assertEqual(compiler.resolve(), executable)
+                result = benchmark_runner.execute(entry, executable, True, root)
+            self.assertEqual(1, build.call_count)
+            self.assertEqual(
+                [str(executable), "build", "--native", "-o", str(binary), str(root / entry["source"])],
+                build.call_args.args[0],
+            )
+            self.assertEqual(4, sample.call_count)
+            self.assertEqual([[str(binary)]] * 2, [call.args[0] for call in sample.call_args_list[-2:]])
+            self.assertEqual(binary.stat().st_size, result["aot_binary_size_bytes"])
+
     def test_vm_only_benchmark_never_builds_or_runs_aot(self) -> None:
         entry = {
             "id": "regex.escape.contract",

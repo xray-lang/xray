@@ -13,7 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lir'))
 from test_lir_carriers_native import _f64_profile, _f64_reject, _f64_options
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from xraytest.toolchain import archive_link_arguments, native_c11_options
+from xraytest.toolchain import (add_native_sanitizers, archive_link_arguments, native_c11_options,
+                                native_sanitizer_flags)
 
 MODES = ('raw', 'sccp', 'inline', 'sccp-inline-inline-sccp')
 PANIC = b'[Uncaught Panic] E0422: numeric conversion is out of range\n'
@@ -147,8 +148,12 @@ def main():
     parser.add_argument('--library', type=Path, nargs='+', required=True)
     parser.add_argument('--kind', choices=('msvc', 'gnu'), required=True)
     parser.add_argument('--msvc-runtime', default='MultiThreaded')
-    parser.add_argument('--asan', action='store_true')
-    args = parser.parse_args();args.work.mkdir(parents=True, exist_ok=True)
+    add_native_sanitizers(parser)
+    args = parser.parse_args()
+    sanitizer_flags, sanitizer_libs = native_sanitizer_flags(args)
+    if args.asan:
+        sanitizer_flags.append('/Zi' if args.kind == 'msvc' else '-g')
+    args.work.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix='conversion-', dir=args.work)).resolve()
     records, products, inputs = [], [], {}
 
@@ -174,10 +179,9 @@ def main():
             # Match the CLI's IEEE contract, including literal division by zero.
             values += ['/clang:-ffp-contract=off'] if 'clang' in args.compiler.name.lower() else ['/fp:precise','/wd4723']
             if cpp:values += ['/EHsc']
-            if args.asan:values += ['/fsanitize=address','/clang:-fsanitize=undefined','/Zi']
-            return values
+            return values + sanitizer_flags
         return ['-std=c++17' if cpp else '-std=c11','-Wall','-Wextra','-Werror','-pedantic','-O2','-fno-lto',
-                *(['-fsanitize=address,undefined','-g'] if args.asan else [])]
+                *sanitizer_flags]
 
     def compile_command(source, obj, cpp=False):
         compiler = args.cxx_compiler if cpp else args.compiler
@@ -193,7 +197,7 @@ def main():
         options = [flag for flag in flags(cpp) if flag != '/EHsc']
         compiler = args.cxx_compiler if cpp else args.compiler
         command = [compiler,*options,*objects,*archive_link_arguments(args.library, driver=args.kind)]
-        command += ['/Fe:'+str(executable),'/link','/INCREMENTAL:NO'] if args.kind == 'msvc' else [
+        command += ['/Fe:'+str(executable),'/link','/INCREMENTAL:NO',*sanitizer_libs] if args.kind == 'msvc' else [
             ('-Wl,-dead_strip' if sys.platform == 'darwin' else '-Wl,--gc-sections'),
             '-lm','-pthread','-o',executable]
         run('link-'+name,command,stdout=None)

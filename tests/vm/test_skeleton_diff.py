@@ -9,7 +9,8 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from xraytest.toolchain import archive_link_arguments, native_runtime_link_inputs
+from xraytest.toolchain import (add_native_sanitizers, archive_link_arguments, native_runtime_link_inputs,
+                                native_sanitizer_options)
 
 
 def main():
@@ -23,7 +24,7 @@ def main():
     parser.add_argument('--library', type=Path, nargs='+', required=True)
     parser.add_argument('--msvc-runtime', default='MultiThreaded')
     parser.add_argument('--work', type=Path, required=True)
-    parser.add_argument('--asan', action='store_true')
+    add_native_sanitizers(parser)
     args = parser.parse_args()
     args.runtime_archives, args.runtime_system_libraries = native_runtime_link_inputs(args.library)
     args.work.mkdir(parents=True, exist_ok=True)
@@ -32,7 +33,7 @@ def main():
                 'systemLibraries': args.runtime_system_libraries,
                 'headerSHA256': hashlib.sha256((args.include / 'xray_native_runtime.h').read_bytes()).hexdigest(),
                 'compiler': str(args.compiler), 'kind': args.kind, 'msvcRuntime': args.msvc_runtime,
-                'asan': args.asan}
+                'asan': args.asan, 'ubsan': args.ubsan}
     (root / 'identity.json').write_text(json.dumps(identity, indent=2) + '\n')
 
     def invoke(folder, label, command):
@@ -142,17 +143,11 @@ def main():
                        '/I' + str(args.include), adapter, *archive_link_arguments(args.library, driver=args.kind), '/Fe:' + str(executable)]
             if args.compiler.name.lower() in ('cl', 'cl.exe'):
                 command.insert(1, '/experimental:c11atomics')
-            if args.asan:
-                command += ['/fsanitize=address', '/Zi']
-                if 'clang' in args.compiler.name.lower():
-                    command += ['/clang:-fsanitize=undefined']
-                command += ['/link', '/INCREMENTAL:NO']
         else:
             strip = '-Wl,-dead_strip' if sys.platform == 'darwin' else '-Wl,--gc-sections'
             command = [args.compiler, '-std=c11', '-Wall', '-Wextra', '-Werror', '-pedantic', '-O2',
                        '-I' + str(args.include), adapter, *archive_link_arguments(args.library, driver=args.kind), strip, '-pthread', '-o', executable]
-            if args.asan:
-                command += ['-fsanitize=address,undefined', '-g']
+        command += native_sanitizer_options(args)
         invoke(folder, 'compile-c', command)
         native = invoke(folder, 'native', [executable])
         if native.stdout != expected or native.stderr:

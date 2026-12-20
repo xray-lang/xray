@@ -242,8 +242,7 @@ static void hold_block(Hold *c, uint32_t block) {
             }
         }
         int operation = hold_array_operation(c, &v);
-        if ((v.op >= XR_LIR_ARRAY_HOLD && v.op <= XR_LIR_ARRAY_HELD_LEN) ||
-            (v.op >= XR_LIR_STRING_HOLD && v.op <= XR_LIR_STRING_HELD_LEN)) {
+        if (xr_lir_held_chain_op(v.op)) {
             uint32_t owner = v.operands[0];
             size_t at = c->first[block] + n;
             c->source[at] = owner;
@@ -440,7 +439,7 @@ static void hold_project(void *context, uint32_t block, uint32_t ordinal, XrLirI
     switch (role) {
     case HOLD_ROLE_JOIN: v->op = XR_LIR_OP_INVALID; break;
     case HOLD_ROLE_VIEW: break;
-    case HOLD_ROLE_DROP: v->op = XR_LIR_ARRAY_HELD_DROP; break;
+    case HOLD_ROLE_DROP: v->op = XR_LIR_HELD_DROP; break;
     case HOLD_ROLE_GET: v->op = XR_LIR_ARRAY_HELD_GET; v->intrinsic = 0; break;
     case HOLD_ROLE_LEN: v->op = XR_LIR_ARRAY_HELD_LEN; v->intrinsic = 0; break;
     case HOLD_ROLE_TEXT_LEN: v->op = XR_LIR_STRING_HELD_LEN; break;

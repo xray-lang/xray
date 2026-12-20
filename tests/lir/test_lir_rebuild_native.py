@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from xraytest.toolchain import archive_link_arguments
+from xraytest.toolchain import add_native_sanitizers, archive_link_arguments, native_sanitizer_options
 from xraytest.artifacts import complete_native_artifacts
 
 
@@ -33,7 +33,7 @@ def main():
     parser.add_argument('--library', type=Path, nargs='+', required=True)
     parser.add_argument('--msvc-runtime', default='MultiThreaded')
     parser.add_argument('--work', type=Path, required=True)
-    parser.add_argument('--asan', action='store_true')
+    add_native_sanitizers(parser)
     args = parser.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix='lir-rebuild-', dir=args.work))
@@ -60,18 +60,12 @@ def main():
                    'MultiThreadedDLL': '/MD', 'MultiThreadedDebugDLL': '/MDd'}[args.msvc_runtime]
             command = [args.compiler, '/nologo', '/std:c11', '/W4', '/WX', '/O2', '/utf-8', crt,
                        '/I' + str(args.include), harness, *archive_link_arguments(args.library, driver=args.kind), '/Fe:' + str(executable)]
-            if args.asan:
-                command += ['/fsanitize=address', '/Zi']
-                if 'clang' in args.compiler.name.lower():
-                    command += ['/clang:-fsanitize=undefined']
-                command += ['/link', '/INCREMENTAL:NO']
         else:
             command = [args.compiler, '-std=c11', '-Wall', '-Wextra', '-Werror', '-pedantic', '-O2',
                        '-I' + str(args.include), harness, *archive_link_arguments(args.library, driver=args.kind),
                            ('-Wl,-dead_strip' if sys.platform == 'darwin' else '-Wl,--gc-sections'),
                            '-pthread', '-o', executable]
-            if args.asan:
-                command += ['-fsanitize=address,undefined', '-g']
+        command += native_sanitizer_options(args)
         run(command, root)
         native = run([executable], root)
         vm = run([args.driver, case], root)

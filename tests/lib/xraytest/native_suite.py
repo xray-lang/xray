@@ -3,10 +3,11 @@
 import os
 import sys
 
-from .toolchain import archive_link_arguments, native_c11_options
+from .toolchain import archive_link_arguments, native_c11_options, native_sanitizer_flags
 
 
 def compile_command(args, source, executable):
+    flags, runtime = native_sanitizer_flags(args)
     if args.kind == 'msvc':
         crt = {'MultiThreaded': '/MT', 'MultiThreadedDebug': '/MTd',
                'MultiThreadedDLL': '/MD', 'MultiThreadedDebugDLL': '/MDd'}[args.msvc_runtime]
@@ -15,11 +16,10 @@ def compile_command(args, source, executable):
                    source, '/Fe:' + str(executable),
                    '/Fo' + str(executable.with_suffix('.obj'))]
         command += ['/clang:-fno-lto'] if 'clang' in args.compiler.name.lower() else ['/GL-']
+        command += flags
         if args.asan:
-            command += ['/fsanitize=address', '/Zi']
-            if 'clang' in args.compiler.name.lower():
-                command += ['/clang:-fsanitize=undefined']
-        command += ['/link', *archive_link_arguments(args.library, driver=args.kind)]
+            command += ['/Zi']
+        command += ['/link', *archive_link_arguments(args.library, driver=args.kind), *runtime]
         if args.asan:
             command += ['/INCREMENTAL:NO']
     else:
@@ -28,8 +28,9 @@ def compile_command(args, source, executable):
                    '-I' + str(args.source_root / 'src'), source, *archive_link_arguments(args.library, driver=args.kind),
                        ('-Wl,-dead_strip' if sys.platform == 'darwin' else '-Wl,--gc-sections'),
                        '-pthread', '-o', executable]
+        command += flags
         if args.asan:
-            command += ['-fsanitize=address,undefined', '-g']
+            command += ['-g']
     return command
 
 

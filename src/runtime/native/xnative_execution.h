@@ -52,8 +52,7 @@ typedef struct XrtHostClockFailure {
 
 typedef enum XrtExecutionFailureKind {
     /* Zero is the empty failure slot used by batch, Plan and VM joins. */
-    XRT_FAILURE_OUTPUT = 1,
-    XRT_FAILURE_TYPED_PANIC,
+    XRT_FAILURE_TYPED_PANIC = 1,
     XRT_FAILURE_HOST_CLOCK,
     XRT_FAILURE_VALUE,
     XRT_FAILURE_NULL_UNWRAP,
@@ -146,7 +145,6 @@ typedef struct XrtAliveReport {
     XrtTaskRow tasks[XRT_TASK_ROWS];
 } XrtAliveReport;
 typedef union XrtExecutionFailureDetail {
-    XrtOutputFailure output;
     XrtArithmeticPanic panic;
     XrtHostClockFailure clock;
     XrtValueFailure value;
@@ -332,10 +330,21 @@ typedef struct XrtTestRetirementHook {
     XrtSynchronousRoot retiring;
     void *context;
 } XrtTestRetirementHook;
-typedef struct XrtTestActionOptions {
-    uint32_t milliseconds, source_id;
+/* Borrowed until the action and its workers have stopped. Only the thread
+ * reporting a fatal panic may publish its code, without allocating. A report
+ * without a name belongs to no action. */
+typedef struct XrtTestActionReport {
     const char *name;
     size_t name_length;
+    void (*diagnostic)(void *context, const void *bytes, size_t length);
+    void (*panic)(void *context, uint32_t code);
+    /* Takes the place of PANIC while the module initializes before the action. */
+    void (*initialization)(void *context, uint32_t code);
+    void *context;
+} XrtTestActionReport;
+typedef struct XrtTestActionOptions {
+    uint32_t milliseconds, source_id;
+    const XrtTestActionReport *report;
 } XrtTestActionOptions;
 /* A nonzero budget applies to the action between entry and ordinary return.
  * This private entry has no deadline wakeup for a suspended continuation. */
@@ -363,7 +372,7 @@ XR_FUNC void xrt_temp_failure_report(const XrtSourceLocation *source);
 XR_FUNC XR_NORET void xrt_fatal_output(XrtExec *, XrtIoResult failure, XrtOutputOperation operation, uint32_t source_id);
 /* A parallel host may serialize stdout records on this thread. The context
  * must remain live until the binding is cleared. The guard is always released
- * before publishing a write failure into the execution boundary. */
+ * before a write or flush failure terminates the process. */
 typedef void (*XrtStdoutGuard)(void *context, bool acquire);
 typedef struct XrtStdoutBinding { XrtStdoutGuard guard; void *context; } XrtStdoutBinding;
 XR_FUNC void xrt_stdout_set_guard(XrtStdoutGuard, void *context);
@@ -392,8 +401,6 @@ XR_FUNC bool xrt_execution_loan_run(const XrtExecutionLoan *, struct XrtManagedR
 XR_FUNC bool xrt_execution_atomic_step(XrtValueRoot *, XrtBillingOwner *, const XrtSourceMap *,
     XrtSynchronousRoot, void *context, XrtExecutionFailure *failure);
 XR_FUNC XR_NORET void xrt_physical_exit(const XrtSourceMap *, XrtExecutionFailure failure);
-XR_FUNC XR_NORET void xrt_output_exit(const XrtSourceMap *map, XrtIoResult failure,
-    XrtOutputOperation operation, uint32_t source_id);
 /* The monotonic clock a timer needs could not be read. */
 XR_FUNC XR_NORET void xrt_fatal_timer_clock(XrtExec *, uint32_t source_id);
 XR_FUNC void xrt_execution_cleanup_failure_report(const XrtLocationOwner *, const XrtExecutionFailure *);

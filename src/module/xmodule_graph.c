@@ -8,7 +8,7 @@
  */
 #include "xmodule_graph.h"
 #include "xmodule_compile_internal.h"
-#include "../xir/xxir_library_catalog.h"
+#include "../xir/xxir_library_catalog_internal.h"
 #include "xstdlib_embedded.h"
 #include "xsemver.h"
 #include "../frontend/parser/xast.h"
@@ -190,7 +190,8 @@ static void graph_resolve_dependency(ModuleWork *work, XrModuleGraph *graph, int
 }
 static void graph_checked_imports(ModuleWork *work, XrModuleGraph *graph, int from) {
     const XrModuleResourceBinding *owner = graph->specs[from].resource;
-    if (!owner || !owner->checked || (owner->dependency_count && !owner->dependencies)) {
+    const XrXirLibraryCatalog *catalog=graph->resolver->config.catalog;
+    if (!xir_library_catalog_owns(catalog,owner) || (owner->dependency_count && !owner->dependencies)) {
         module_status(work,XR_MODULE_INVALID); return;
     }
     const XrXirModule *checked=xr_xir_compile_artifact_module(owner->checked);
@@ -202,7 +203,7 @@ static void graph_checked_imports(ModuleWork *work, XrModuleGraph *graph, int fr
     for (uint32_t e = 0; e < owner->dependency_count && ((work)->status == XR_MODULE_OK); ++e) {
         if (!(e&63u) && !module_status(work,xr_module_status_from_resource(xr_compile_session_poll(graph->compiler_session)))) break;
         const XrModuleResourceBinding *edge = owner->dependencies[e];
-        if (!edge || edge->checked != owner->checked || !edge->canonical ||
+        if (!xir_library_catalog_owns(catalog,edge) || edge->checked != owner->checked || !edge->canonical ||
             edge->checked_module!=actual->dependencies[e]) { module_status(work,XR_MODULE_INVALID); break; }
         bool internal=edge->authority.kind==XR_MODULE_IDENTITY_MEMORY;
         if (internal ? edge->logical_path || edge->source_locator || edge->authority.physical_root ||

@@ -1,0 +1,41 @@
+import runtime
+
+enum Choice {
+    First { name: string, index: i64 },
+    Second { name: string, index: i64 }
+}
+
+class Writer {
+    first(name: string, index: i64) -> string {
+        print("first")
+        return name + "-" + string(index)
+    }
+
+    second(name: string, index: i64) -> string {
+        print("second")
+        return name + "-" + string(index)
+    }
+}
+
+fn resolve(value: fn() -> i64) -> i64 { return value() }
+
+fn read(value: Choice) -> string {
+    const writer = Writer()
+    return match (value) {
+        Choice.First { index, name } => writer.first(name, resolve(fn() -> i64 { return index })),
+        Choice.Second { name, index } => match (value) {
+            Choice.First { name: other, index: number } => writer.first(other, number),
+            Choice.Second { name: label, index: number } => writer.second(label, number),
+        },
+    }
+}
+
+fn trial(index: i64) {
+    print(read(Choice.First { name: "left", index: index }))
+    print(read(Choice.Second { name: "right", index: index + 1 }))
+}
+
+trial(7)
+const warm = runtime.liveBytes()
+trial(7)
+print(runtime.liveBytes() == warm)

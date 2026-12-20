@@ -688,7 +688,6 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         i->op == XR_LIR_CLASS_ARRAY_SHIFT_I64 || i->op == XR_LIR_CLASS_ARRAY_PUSH || i->op == XR_LIR_CLASS_ARRAY_REPEAT_BYTES ||
         i->op == XR_LIR_CLASS_ARRAY_SET || i->op == XR_LIR_CLEANUP_CLASS_BOOL_CLEAR ||
         i->op == XR_LIR_CLEANUP_CLASS_READ_RELEASE ||
-        i->op == XR_LIR_CLASS_ARRAY_PUSH_STATUS ||
         i->op == XR_LIR_CLASS_ATOMIC_I64_RMW || i->op == XR_LIR_VALUE_RETAIN || i->op == XR_LIR_VALUE_DROP ||
         i->op == XR_LIR_CLASS_ADOPT || i->op == XR_LIR_CLASS_IS ||
         i->op == XR_LIR_SUM_NEW || i->op == XR_LIR_SUM_TAG || i->op == XR_LIR_SUM_GET || i->op == XR_LIR_SUM_TAKE ||
@@ -831,10 +830,9 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     case XR_LIR_ARRAY_BORROW: case XR_LIR_ARRAY_REF_READ: case XR_LIR_ARRAY_REF_WRITE: return true;
     case XR_LIR_SLICE_CLEANUP: case XR_LIR_SLICE_FORMAL_CLEANUP: return true;
     case XR_LIR_ARRAY_HOLD: case XR_LIR_ARRAY_UNHOLD: case XR_LIR_ARRAY_HELD_GET:
-    case XR_LIR_ARRAY_HELD_DROP:
+    case XR_LIR_HELD_DROP:
     case XR_LIR_ARRAY_HELD_SET: case XR_LIR_ARRAY_HELD_PUSH: case XR_LIR_ARRAY_HELD_LEN: return true;
     case XR_LIR_PARAMETER_ADOPT: return xr_lir_consumable_type(i->type);
-    case XR_LIR_STRING_HELD_DROP:
     case XR_LIR_STRING_HOLD: case XR_LIR_STRING_UNHOLD: case XR_LIR_STRING_HELD_APPEND: case XR_LIR_STRING_HELD_LEN:
         return true;
     case XR_LIR_VIEW_FRAME_ENTER: case XR_LIR_VIEW_FRAME_LEAVE: return false;
@@ -1007,7 +1005,7 @@ static bool rbc_lir_closure(const XrLirModule *input, uint32_t *ids, uint32_t *m
                 }
                 if (i.op == XR_LIR_GO || i.op == XR_LIR_SCOPED_GO || i.op == XR_LIR_CALL ||
                     i.op == XR_LIR_INVOKE || i.op == XR_LIR_FUNCTION_REF || i.op == XR_LIR_GENERATOR_NEW ||
-                    i.op == XR_LIR_CHECKED_DIRECT_CALL || i.op == XR_LIR_CLASS_I64_REF_CALL || xr_lir_checked_sync_call(i.op)) {
+                    i.op == XR_LIR_CLASS_I64_REF_CALL || xr_lir_checked_sync_call(i.op)) {
                     uint32_t mapped = mapping[i.callee - 1];
                     if (rbc_lir_package(mapped) && i.op != XR_LIR_CALL) {
                         rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED, "package C binding requires a direct call", i.source);
@@ -3659,7 +3657,8 @@ typedef struct RbcTestAction {
     const XrtTestRetirementHook *hook;
     const XrtHostExecutionControl *control;
     XrRbcTestActionStage stage;
-    const XrLirTestPlanRole *role;
+    const XrtTestActionReport *report;
+    XrtTestActionReport initialization;
 } RbcTestAction;
 
 static XrtExecutionStatus rbc_test_step(void *context, XrtModuleLayout *layout, XrtModuleState *state, bool initialize) {
@@ -3678,9 +3677,14 @@ static XrtExecutionStatus rbc_test_step(void *context, XrtModuleLayout *layout, 
     if (action->status != XR_RBC_OK) return XRT_EXECUTION_FAILURE;
     if (!initialize) action->stage = XR_RBC_TEST_ACTION_INVOKE;
     XrtTestActionOptions budget = {0};
-    if (!initialize && action->role) {
-        budget.name = action->role->name;
-        budget.name_length = action->role->name_length;
+    if (!initialize) budget.report = action->report;
+    else if (action->report && action->report->initialization) {
+        /* A panic here is not the action's, so it must not confirm one. */
+        action->initialization = *action->report;
+        action->initialization.name = NULL;
+        action->initialization.name_length = 0;
+        action->initialization.panic = action->report->initialization;
+        budget.report = &action->initialization;
     }
     if (!initialize && session->deadline_milliseconds)
         budget.milliseconds = session->deadline_milliseconds[action->action];
@@ -3700,11 +3704,12 @@ static XrtExecutionStatus rbc_test_step(void *context, XrtModuleLayout *layout, 
 
 static XrRbcStatus rbc_test_session_run(XrRbcTestSession *session, uint32_t action,
     const XrtTestRetirementHook *hook, const XrtHostExecutionControl *control,
-    const XrLirTestPlanRole *role, XrRbcOutcome **output, XrRbcTestActionStage *stage) {
+    const XrtTestActionReport *report, XrRbcOutcome **output, XrRbcTestActionStage *stage) {
     if (stage) *stage = XR_RBC_TEST_ACTION_REJECTED;
     if (!session || action >= session->count || !output || *output ||
         (control && !control->current)) return XR_RBC_INVALID;
-    RbcTestAction request = {session, XR_RBC_INVALID, action, output, hook, control, XR_RBC_TEST_ACTION_REJECTED, role};
+    RbcTestAction request = {.session=session, .status=XR_RBC_INVALID, .action=action, .output=output, .hook=hook,
+        .control=control, .stage=XR_RBC_TEST_ACTION_REJECTED, .report=report};
     xrt_test_session_run(session->owner, rbc_test_step, &request);
     if (stage) *stage = request.stage;
     return request.status;
@@ -3720,8 +3725,8 @@ XR_FUNC XrRbcStatus xr_rbc_test_session_run_with_retirement_hook(XrRbcTestSessio
 }
 
 XR_FUNC XrRbcStatus xr_rbc_test_session_run_detailed(XrRbcTestSession *session, uint32_t action,
-    const XrLirTestPlanRole *role, XrRbcOutcome **output, XrRbcTestActionStage *stage) {
-    return rbc_test_session_run(session, action, NULL, NULL, role, output, stage);
+    const XrtTestActionReport *report, XrRbcOutcome **output, XrRbcTestActionStage *stage) {
+    return rbc_test_session_run(session, action, NULL, NULL, report, output, stage);
 }
 
 XR_FUNC XrRbcStatus xr_rbc_test_session_run_controlled(XrRbcTestSession *session, uint32_t action,

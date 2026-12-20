@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from xraytest import proc
 from xraytest.artifacts import complete_native_artifacts
+from xraytest.diagnostics import fixture_stderr
 from xraytest.toolchain import CC_DRIVER_MSVC, native_c11_options
 
 
@@ -105,24 +107,70 @@ print(9)
 """)
     assert stage("shadow-vm", [binary, "run", shadow]) == (0, b"7\n9\n", b"")
     assert stage("shadow-native", [build("shadow", shadow)]) == (0, b"7\n9\n", b"")
-    # A closed reader ends the program quietly. A descriptor that cannot be
-    # written names the failing print, and both executors name it alike.
     lost = write("lost-output.xr", 'print("a")\nprint("b")\n')
+    cleanup = write("cleanup.xr", """import time
+import io
+fn waiting() -> i64 {
+    time.sleep(60000)
+    return 1
+}
+fn run() {
+    defer { io.writeStderr("outer\\n") }
+    defer { print("inner") }
+    var pending = go waiting()
+    pending.cancel()
+    const value = await pending
+    print(value)
+}
+run()
+""")
+    explicit = write("explicit.xr", """import io
+if (io.writeStdout("out")) {
+    print(io.writeStderr("err"))
+} else {
+    io.writeStderr("refused")
+}
+""")
     unwritable = work / "read-only-output"
     unwritable.write_bytes(b"")
-    reports = []
-    for executor, command in (("vm", [binary, "run", lost]), ("native", [build("lost", lost)])):
-        read_end, write_end = os.pipe()
-        os.close(read_end)
-        with os.fdopen(write_end, "wb", buffering=0) as stream:
-            closed = subprocess.run(command, cwd=work, env=env, timeout=30, stdout=stream, stderr=subprocess.PIPE)
-        assert (closed.returncode, closed.stderr) == (74, b""), (executor, closed)
-        with unwritable.open("rb") as stream:
-            refused = subprocess.run(command, cwd=work, env=env, timeout=30, stdout=stream, stderr=subprocess.PIPE)
-        assert refused.returncode == 74, (executor, refused)
-        reports.append(refused.stderr)
-    assert reports[0] == reports[1], reports
-    assert b"output write failed at " in reports[0] and b"lost-output.xr:1:1-1:1 " in reports[0], reports
+
+    def redirected(label, command, sink, side="stdout"):
+        if sink == "pipe":
+            # Close the read end before launching the child to avoid a race.
+            read_end, write_end = os.pipe()
+            os.close(read_end)
+            stream = os.fdopen(write_end, "wb", buffering=0)
+        else:
+            stream = unwritable.open("rb")
+        other = "stderr" if side == "stdout" else "stdout"
+        with stream:
+            result = subprocess.run(command, cwd=work, env=env, timeout=30,
+                                    **{side: stream, other: subprocess.PIPE})
+        observed = getattr(result, other)
+        name = f"{label}-{side}-{sink}"
+        (work / f"{name}.{other}").write_bytes(observed)
+        (work / f"{name}.exit").write_text(str(result.returncode))
+        return result.returncode, observed
+
+    system = "win32=5" if os.name == "nt" else f"errno={errno.EBADF}"
+    for source, site in ((lost, "1:1"), (cleanup, "9:13")):
+        expected = fixture_stderr(f"xray: output write failed at {{source}}:{site}-{site} [{system}]\n", source)
+        native = build("lost" if source == lost else "cleanup", source)
+        control = (0, b"a\nb\n", b"") if source == lost else (
+            1, b"inner\n", fixture_stderr("outer\n[Uncaught Cancellation] at {source}:11:5-11:5\n", source))
+        for executor, command in (("vm", [binary, "run", source]), ("native", [native])):
+            label = f"{source.stem}-{executor}"
+            assert stage(label, command) == control, label
+            assert redirected(label, command, "pipe") == (74, b""), label
+            assert redirected(label, command, "readonly") == (74, expected), label
+
+    for executor, command in (("vm", [binary, "run", explicit]), ("native", [build("explicit", explicit)])):
+        label = f"explicit-{executor}"
+        assert stage(label, command) == (0, b"outtrue\n", b"err"), label
+        for sink in ("pipe", "readonly"):
+            assert redirected(label, command, sink) == (0, b"refused"), label
+            assert redirected(label, command, sink, "stderr") == (0, b"outfalse\n"), label
+    assert not unwritable.read_bytes()
 
     denied = write("test-owner.xr", """import os
 @test

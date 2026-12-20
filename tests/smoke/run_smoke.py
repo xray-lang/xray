@@ -14,8 +14,9 @@ from functools import partial
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from xraytest import proc
+from xraytest import lir_refusal, proc
 from xraytest.native_suite import native_suite_command
+from xraytest.toolchain import add_native_sanitizers
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from xray_progress import SINGLE_WORKER_BYTE_CASES, fixed_metrics
 from suite_catalog import SOURCE as TESTING_SOURCE, SuiteCommands, expected_catalog
@@ -198,6 +199,44 @@ def classify(case: dict, result: proc.ProcResult, diagnostic: str,
     return "pass", "output matches"
 
 
+def check_lowering_gap(case, result, stage, binary, source, root, work, receipt):
+    """Prove the registered refusal before removing this command's working directory."""
+    key = "smoke/" + case["path"]
+    fixture = lir_refusal.additional_refusals()[key]
+    diagnostic = case["gap"]["first_diagnostic"]
+    if (stage != ("build" if case["mode"] == "build-run" else "run")
+            or case["exit_code"] != 1 or case["gap"].get("stage") is not None
+            or source != root / fixture["entry"] or fixture["entry"] != case["path"]
+            or fixture["origin"] != "entry" or diagnostic != case["path"] + fixture["diagnostic"]):
+        return "fail", "lowering gap changed its program, stage or diagnostic"
+    try:
+        lir_refusal.require_refusal(binary, key, source, fixture["diagnostic"].encode(), [result],
+                                     (work / "program", work / "program.exe", work / "program.c"),
+                                     report=receipt.append)
+    except (AssertionError, OSError, ValueError) as error:
+        return "fail", str(error)
+    return "gap", case["gap"]["feature"] + ": " + diagnostic
+
+
+def report_refusals(cases, rows, report=print):
+    """Publish one checked site only after both engines agreed on the complete refusal."""
+    pairs = {}
+    for case, row in zip(cases, rows, strict=True):
+        if row["status"] == "gap" and "lowering_refusal" in row:
+            pairs.setdefault(case["path"], []).append(row)
+    failures = []
+    for pair in pairs.values():
+        if (len(pair) == 2 and {row["commands"][0]["stage"] for row in pair} == {"run", "build"}
+                and len({(row["source_sha256"], row["commands"][0]["stderr_sha256"],
+                          row["lowering_refusal"]) for row in pair}) == 1):
+            report(pair[0]["lowering_refusal"])
+        else:
+            for row in pair:
+                row.update(status="fail", reason="missing or inconsistent lowering refusal")
+                failures.append(row)
+    return failures
+
+
 def execute(case: dict, spec: Source, binary: Path, root: Path, work: Path,
             logs: Path, timeout: float, suites: SuiteCommands | None = None,
             crypto_suites: CryptoCommands | None = None) -> dict:
@@ -205,6 +244,7 @@ def execute(case: dict, spec: Source, binary: Path, root: Path, work: Path,
     if spec.text is not None:
         source = work / "source.xr"
         source.write_text(spec.text, encoding="utf-8", newline="\n")
+    source_sha256 = hashlib.sha256(source.read_bytes()).hexdigest()
     environment = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), NO_COLOR="1")
     commands = []
 
@@ -231,7 +271,7 @@ def execute(case: dict, spec: Source, binary: Path, root: Path, work: Path,
             program = [executable]
             result = invoke(stage, program)
         elif result.ok:
-            return {"id": case["id"], "group": "native", "status": "fail",
+            return {"id": case["id"], "source_sha256": source_sha256, "group": "native", "status": "fail",
                     "reason": "successful build produced no executable", "commands": commands,
                     "log_directory": str(logs)}
     else:
@@ -251,7 +291,7 @@ def execute(case: dict, spec: Source, binary: Path, root: Path, work: Path,
     label = spec.path
     if gap_stage == "suite" and result.ok:
         group = "native" if case["mode"] == "build-run" else spec.group
-        failure = {"id": case["id"], "group": group, "status": "fail", "executed": True,
+        failure = {"id": case["id"], "source_sha256": source_sha256, "group": group, "status": "fail", "executed": True,
                    "commands": commands, "log_directory": str(logs)}
         original_stdout = rooted_file(root, case["stdout"]).read_bytes()
         if result.stdout != original_stdout or result.stderr:
@@ -260,7 +300,11 @@ def execute(case: dict, spec: Source, binary: Path, root: Path, work: Path,
         result = invoke(stage, [binary, "test", source])
     diagnostic = first_diagnostic(result.stderr, root, source, label)
     expected = expected_traces(case, root) or expected_channels(case, root) or rooted_file(root, case["stdout"]).read_bytes()
-    status, reason = classify(case, result, diagnostic, expected, stage)
+    receipt = []
+    if case["expect"] == "gap" and "smoke/" + spec.path in lir_refusal.additional_refusals():
+        status, reason = check_lowering_gap(case, result, stage, binary, source, root, work, receipt)
+    else:
+        status, reason = classify(case, result, diagnostic, expected, stage)
     suite = None
     if case.get("suite") is not None and result.ok and stage in ("run",):
         try:
@@ -268,10 +312,13 @@ def execute(case: dict, spec: Source, binary: Path, root: Path, work: Path,
         except (OSError, ValueError, KeyError, TypeError) as error:
             status, reason = "fail", str(error)
             suite = {"status": "fail", "reason": reason, "executed": False}
-    row = {"id": case["id"], "group": "native" if case["mode"] == "build-run" else spec.group,
+    row = {"id": case["id"], "source_sha256": source_sha256,
+            "group": "native" if case["mode"] == "build-run" else spec.group,
             "status": status, "reason": reason, "executed": True, "exit_code": result.returncode,
             "first_diagnostic": diagnostic, "commands": commands,
             "seconds": round(time.monotonic() - started, 3), "log_directory": str(logs)}
+    if receipt:
+        row["lowering_refusal"], = receipt
     if byte_receipt is not None:
         row["byte_receipt"] = byte_receipt
     if suite is not None:
@@ -307,21 +354,32 @@ def main() -> int:
     parser.add_argument("--include", type=Path, required=True)
     parser.add_argument("--library", nargs="+", required=True)
     parser.add_argument("--msvc-runtime", default="MultiThreaded")
-    parser.add_argument("--asan", action="store_true")
+    add_native_sanitizers(parser)
     args = parser.parse_args()
     root, binary, output = args.source_root.resolve(), args.binary.resolve(), args.output.resolve()
     args.source_root = root
     if not 0 < args.timeout <= 30:
         parser.error("--timeout must be positive and at most 30 seconds")
     manifest = args.manifest or root / "tests/smoke/cases.json"
+    baseline_path = root / "tests/smoke/original-baseline.json"
+    inputs = {"binary_sha256": binary, "manifest_sha256": manifest, "original_baseline_sha256": baseline_path}
+
+    def fingerprints():
+        hashes = {}
+        for name, path in inputs.items():
+            with path.open("rb") as stream:
+                hashes[name] = hashlib.file_digest(stream, "sha256").hexdigest()
+        return hashes
+
     output.mkdir(parents=True, exist_ok=True)
     report = output / "results.json"
     report.write_text(json.dumps({"schema": 1, "gate": "running", "binary": str(binary)}) + "\n",
                       encoding="utf-8")
     try:
+        hashes = fingerprints()
         sources = discover(root)
         cases = load_cases(manifest, root, sources)
-        baseline = json.loads((root / "tests/smoke/original-baseline.json").read_text(encoding="utf-8"))
+        baseline = json.loads(baseline_path.read_bytes())
         version = proc.run([binary, "--version", "--json"], cwd=root, timeout=args.timeout)
         if not version.ok:
             raise ValueError("could not identify the smoke executable")
@@ -345,7 +403,7 @@ def main() -> int:
                           args.timeout, suites, crypto_suites)
         results.append(row)
         print(f"{row['status'].upper()} {row['id']}: {row['reason']}", flush=True)
-    for row in verify_pairs(cases, results):
+    for row in verify_pairs(cases, results) + report_refusals(cases, results):
         print(f"FAIL {row['id']}: {row['reason']}", flush=True)
     byte_failures = 0
     for case, row in zip(cases, results):
@@ -363,7 +421,11 @@ def main() -> int:
     counts = {status: sum(row["status"] == status for row in results) for status in ("pass", "gap", "fail")}
     counts["not_run"] = sum(row.get("executed") is False for row in results)
     failed = bool(counts["fail"] or byte_failures)
+    if fingerprints() != hashes:
+        print("smoke: executable or test inputs changed during the run", file=sys.stderr)
+        failed = True
     report.write_text(json.dumps({"schema": 1, "gate": "fail" if failed else "pass", "binary": str(binary),
+        **hashes,
         "identity": identity, "summary": line, "counts": counts, "metrics": metrics,
         "single_worker_byte_failures": byte_failures, "cases": results}, indent=2) + "\n", encoding="utf-8")
     print(line)

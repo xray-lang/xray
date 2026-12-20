@@ -206,15 +206,20 @@ static void expose_pending_group(void *context) {
     while (atomic_load_explicit(&read->checked, memory_order_acquire) != 2) xr_thread_yield();
 }
 
+static void check_pending_group(const XrtModuleState *state, XrtModuleAccess slots[2]) {
+    for (unsigned i = 0; i < 2; ++i) {
+        OK(xrt_module_access(state, i, slots + i));
+        CHECK(slots[i].reference && !xrt_module_reference_ready(slots[i].reference));
+    }
+    CHECK(slots[0].reference != slots[1].reference);
+}
+
 static void *read_published_group(void *context) {
     GroupReader *reader = context;
     GroupRead *read = reader->read;
     while (!atomic_load_explicit(&read->preparing, memory_order_acquire)) xr_thread_yield();
     XrtModuleAccess slots[2];
-    for (unsigned i = 0; i < 2; ++i) {
-        OK(xrt_module_access(read->view, i, slots + i));
-        CHECK(!xrt_module_reference_ready(slots[i].reference));
-    }
+    check_pending_group(read->view, slots);
 
     XrtModuleRef *prior = NULL;
     const void *payload = NULL;
@@ -242,8 +247,13 @@ static void atomic_i64_group_span(void) {
     _Static_assert(sizeof(group) == 2 * sizeof(int64_t), "I64 group has contiguous object bytes");
     _Static_assert(offsetof(struct Group, second) == sizeof(int64_t), "the second field follows the first");
     XrtBillingStats before = xrt_billing_owner_stats(billing);
-    XrtModuleRef *first = NULL, *second = NULL;
-    CHECK(!first && !second);
+    /* A short span truncates the second field before the final size check. */
+    REJECT_PROVEN("a compiled scalar group packs admitted values",
+        xrt_module_initialize_i64_group(state, 0, 2, &group, sizeof(group) - 1));
+    REJECT_PROVEN("a compiled scalar group has its exact packed size",
+        xrt_module_initialize_i64_group(state, 0, 2, &group, sizeof(group) + 1));
+    XrtModuleAccess slots[2];
+    check_pending_group(state, slots);
     same_bill(billing, before);
 
     audit.fail_at = audit.calls + 1;
@@ -251,7 +261,7 @@ static void atomic_i64_group_span(void) {
     CHECK(audit.calls == audit.fail_at);
     same_bill(billing, before);
     CHECK(xrt_billing_owner_stats(billing).allocations == before.allocations);
-    CHECK(!first && !second);
+    check_pending_group(state, slots);
     XrtModuleRef *published = NULL;
     int64_t observed = 0;
     OK(xrt_module_reference(state, 2, &published));
@@ -270,8 +280,10 @@ static void atomic_i64_group_span(void) {
     for (unsigned i = 0; i < 2; ++i) CHECK(xr_thread_join(workers[i], NULL) == 0);
     audit.before_allocate = NULL;
     OK(xrt_module_ready(state, 0));
+    XrtModuleRef *first = NULL, *second = NULL;
     OK(xrt_module_reference(state, 0, &first));
     OK(xrt_module_reference(state, 1, &second));
+    CHECK(first == slots[0].reference && second == slots[1].reference);
     int64_t first_value = 0, second_value = 0;
     OK(xrt_module_copy(first, &first_value));
     OK(xrt_module_copy(second, &second_value));
@@ -1391,6 +1403,7 @@ int main(int argc, char **argv) {
     if (argc == 2 && rejection_probe(argv[1])) {
         compact_array_state(false,false); compact_array_state(true,false);
         compact_array_state(false,true); compact_array_state(true,true);
+        atomic_i64_group_span();
         return 1;
     }
 #endif

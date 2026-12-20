@@ -33,7 +33,7 @@ def main():
     parser.add_argument("--library", type=Path, nargs="+", required=True)
     parser.add_argument("--kind", choices=("msvc", "gnu"), required=True)
     parser.add_argument("--msvc-runtime", default="MultiThreaded")
-    parser.add_argument("--asan", action="store_true")
+    harness.add_native_sanitizers(parser)
     parser.add_argument("--command-timeout", type=int, default=120,
                         help="seconds allowed for one compiler, link or run step")
     args = parser.parse_args()

@@ -32,7 +32,7 @@ typedef struct XrCliTestCompileFailure {
     char *text;
 } XrCliTestCompileFailure;
 /* A requested failure owns its rendered text; release it with xr_compile_resources_free. */
-XR_FUNC int xr_cli_lir_compile_test_plan(const char *input, const char *filter, bool quiet,
+XR_FUNC int xr_cli_lir_compile_test_plan(const char *input, XrLirTestSelection selection, bool quiet,
     XrLirTestPlan **output, XrCliTestCompileFailure *cause);
 XR_FUNC int xr_cli_lir_publish(XrCompileResources *resources, const char *path,
     const void *bytes, size_t length, bool executable);

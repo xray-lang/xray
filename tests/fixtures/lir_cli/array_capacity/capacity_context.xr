@@ -1,0 +1,24 @@
+var calls = 0
+fn amount() -> i64 {
+    calls += 1
+    return 4
+}
+
+fn make() -> Array<string> {
+    return Array.withCapacity(capacity: amount())
+}
+
+fn take(values: Array<i64>) -> i64 {
+    return values.capacity
+}
+
+fn use() {
+    var words = make()
+    print(calls, len(words), words.capacity >= 4)
+    words.push("owned")
+    const saved = words
+    words = Array.withCapacity(amount())
+    print(calls, len(words), saved[0])
+    print(take(Array.withCapacity(amount())) >= 4, calls)
+}
+use()

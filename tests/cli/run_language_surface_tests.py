@@ -25,6 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from xraytest.diagnostics import fixture_stderr
+from xraytest.lir_refusal import paranoid_build, valid_lowering_refusal
 
 XRAY = None
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures" / "xir_language"
@@ -70,15 +71,24 @@ class LanguageSurface(unittest.TestCase):
             self.check_program(program, case["stdout"].encode("utf-8"), stderr or None)
 
     def check_refusal(self, program, refusal):
+        filename, separator, detail = refusal.partition(":")
+        origin = program.parent / filename
+        self.assertTrue(separator and origin.parent == program.parent and origin.is_file(), refusal)
+        paranoid = paranoid_build(Path(XRAY))
+        diagnostics = []
         with tempfile.TemporaryDirectory(prefix="xray-lang-") as directory:
             exe = Path(directory) / "program.exe"
             for backend, argv in (("vm", ["run", str(program)]), ("native", ["build", str(program), "-o", str(exe)])):
                 with self.subTest(backend=backend):
                     result = run([XRAY, *argv])
-                    expected = f"{program.parent}{os.sep}{refusal}".encode("utf-8")
-                    self.assertEqual((result.returncode, result.stdout, result.stderr.rstrip()), (1, b"", expected),
-                                     "the recorded refusal changed; delete or update lowering_refusal")
-            self.assertFalse(exe.exists())
+                    actual = result.returncode, result.stdout, result.stderr
+                    diagnostics.append(result.stderr)
+                    self.assertTrue(valid_lowering_refusal(
+                        program, separator + detail, actual, paranoid=paranoid, diagnostic_path=origin),
+                        (refusal, actual))
+            self.assertFalse(os.path.lexists(exe))
+            self.assertEqual(len(diagnostics), 2)
+            self.assertEqual(diagnostics[0], diagnostics[1])
 
     def check_reject(self, source, fragment):
         result = run([XRAY, "check", str(source)])

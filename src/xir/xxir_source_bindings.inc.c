@@ -73,7 +73,7 @@ static bool source_binding(SourceContext *ctx, AstNode *node, bool top) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         if (source_text_same(ctx, NULL, p->name, decl->name)) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "duplicate local name");
     }
-    symbol = source_alloc(ctx, 1, sizeof(*symbol));
+    symbol = source_name_allocate(ctx);
     if (!symbol) return false;
     XrXirType logical_type=initial.type;
     *symbol=(SourceName){.node=node,.kind=logical_type==XR_XIR_UNIT&&decl->is_const?SOURCE_UNIT_LOCAL:SOURCE_LOCAL,

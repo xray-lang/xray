@@ -12,7 +12,7 @@ import argparse
 from collections import Counter
 from datetime import datetime, timezone
 import json
-from math import comb
+from math import ceil, comb, isfinite
 import os
 from pathlib import Path
 import platform
@@ -28,6 +28,7 @@ import task362_workloads as workload
 
 
 SIDES = ("baseline", "candidate")
+FAST_BASELINE = "d2694072b2f976d27c5b8cdf08a0b708d1911dc7"
 ROUNDS = 11
 OFFSETS = native.string_code_offsets(4)
 EXE = ".exe" if os.name == "nt" else ""
@@ -204,6 +205,15 @@ def growth(rows: list[dict], review: list[str]):
     return metrics
 
 
+def check_text_size(commit: str, before: int, after: int, stop: list) -> int:
+    if min(before, after) <= 0:
+        raise ValueError("Empty instruction section")
+    limit = 100 if commit == FAST_BASELINE else 110
+    if after * 100 > before * limit:
+        stop.append(f"Corpus .text exceeds {limit}% of baseline ({before} to {after})")
+    return limit
+
+
 def sizes(products: list[Product], args, report: dict):
     inputs = args.work / "inputs"
     corpus = list(workload.corpus(products[1].root, inputs))
@@ -230,9 +240,9 @@ def sizes(products: list[Product], args, report: dict):
     totals = {side: {metric: sum(r[side][metric] for r in common)
                      for metric in ("cBytes", "normalizedC", "text", "labels")} for side in SIDES}
     before, after = (totals[side]["text"] for side in SIDES)
-    report["size"] = dict(common=len(common), total=len(corpus), totals=totals, textGrowth=after/before - 1)
-    if after * 10 > before * 11:
-        report["stop"].append(f"Corpus .text exceeds 110% of baseline ({before} to {after})")
+    limit = check_text_size(products[0].identity["commit"], before, after, report["stop"])
+    report["size"] = dict(common=len(common), total=len(corpus), totals=totals,
+                          textLimitPercent=limit, textGrowth=after/before - 1)
     for depth in workload.DEPTHS:
         for points in (workload.POINTS if depth <= 8 else (1,)):
             for throwing in (False, True):
@@ -319,7 +329,10 @@ def sample(product: Product, exe: Path, scale: workload.Scale, key: str) -> floa
     row = product.run(key, [exe], allowed=(scale.exit,))
     if (stream(row, "stdout"), stream(row, "stderr")) != (scale.output, scale.error):
         raise ValueError(f"{product.side} {key}: payload differs from oracle")
-    return row["processWallSeconds"] * 1e9
+    elapsed_ns = row["processWallSeconds"] * 1e9
+    if not isfinite(elapsed_ns) or elapsed_ns <= 0:
+        raise ValueError(f"{product.side} {key}: invalid elapsed time")
+    return elapsed_ns
 
 
 def side_order(products, round_number, offset):
@@ -327,27 +340,41 @@ def side_order(products, round_number, offset):
     return products[::-1] if (round_number + OFFSETS.index(offset)) % 2 else products
 
 
+def sample_spread(values: list) -> dict:
+    ordered = sorted(values)
+    center = median(ordered)
+    return dict(mad=median(abs(v - center) for v in ordered),
+                p95=ordered[ceil(len(ordered) * 0.95) - 1], peak=ordered[-1])
+
+
 def compare_case(name: str, samples: list, sides: list, stop: list):
+    required = {(i, o) for i in range(ROUNDS) for o in OFFSETS}
+    observed = {(r.get("round"), r.get("offset")) for r in samples}
+    if (tuple(sides) != SIDES or len(samples) != len(required) or observed != required
+            or any(type(r[k]) is not int for k in ("round", "offset") for r in samples)):
+        raise ValueError(f"{name}: expected one paired sample per round and placement")
+    if any(type(r.get(s)) not in (int, float) or not isfinite(r[s]) for r in samples for s in sides):
+        raise ValueError(f"{name}: missing or invalid measurement")
     per_layout = {s: {o: median(r[s] for r in samples if r["offset"] == o) for o in OFFSETS} for s in sides}
     medians = {s: median(data.values()) for s, data in per_layout.items()}
     if min(medians.values()) <= 0:
         raise ValueError(f"{name}: invalid differential median")
-    result = {"nsByLayout": per_layout, "medianNs": medians}
-    if len(sides) == 2:
-        delta = medians["candidate"] - medians["baseline"]
-        result["deltaNs"] = delta
-        # Exact one-sided paired sign test on the independent round blocks.
-        # The four placements in a block are not independent repetitions.
-        changes = [median(r["candidate"] - r["baseline"] for r in samples if r["round"] == i)
-                   for i in range(ROUNDS)]
-        nonzero = sum(change != 0 for change in changes)
-        positive = sum(change > 0 for change in changes)
-        prob = sum(comb(nonzero, k) for k in range(positive, nonzero + 1)) / (2**nonzero)
-        result.update(pairedRoundDeltaNs=changes, slowerSignTestP=prob)
-        if name in ("fib", "fibd") and delta > 0 and prob < 0.05:
-            stop.append(f"{name} slower beyond noise, one-sided paired sign p={prob:.5g}")
-        if name == "throws" and delta >= 1:
-            stop.append(f"throws slower by {delta:.4g} ns, review §3.6 compensation")
+    result = {"nsByLayout": per_layout, "medianNs": medians,
+              "spreadNs": {s: sample_spread([r[s] for r in samples]) for s in sides}}
+    delta = medians["candidate"] - medians["baseline"]
+    result["deltaNs"] = delta
+    # Exact one-sided paired sign test on the independent round blocks.
+    # The four placements in a block are not independent repetitions.
+    changes = [median(r["candidate"] - r["baseline"] for r in samples if r["round"] == i)
+               for i in range(ROUNDS)]
+    nonzero = sum(change != 0 for change in changes)
+    positive = sum(change > 0 for change in changes)
+    prob = sum(comb(nonzero, k) for k in range(positive, nonzero + 1)) / (2**nonzero)
+    result.update(pairedRoundDeltaNs=changes, slowerSignTestP=prob)
+    if name in ("fib", "fibd") and delta > 0 and prob < 0.05:
+        stop.append(f"{name} slower beyond noise, one-sided paired sign p={prob:.5g}")
+    if name == "throws" and delta >= 1:
+        stop.append(f"throws slower by {delta:.4g} ns, review §3.6 compensation")
     return result
 
 
@@ -425,7 +452,8 @@ def publish(args, report):
                   "", "|Build|C bytes|Normalized C|bb labels|.text|", "|---|---:|---:|---:|---:|"]
         for side, values in sizes["totals"].items():
             lines.append(f"|{side}|{values['cBytes']}|{values['normalizedC']}|{values['labels']}|{values['text']}|")
-        lines += ["", f"Combined instruction section growth {sizes['textGrowth']:+.3%}", "",
+        lines += ["", f"Combined instruction section growth {sizes['textGrowth']:+.3%}. "
+                  f"Limit {sizes['textLimitPercent']}% of the baseline.", "",
                   "## Synthetic grid", "", "|Depth|Points per level|Throwing|Baseline .text|Candidate .text|"
                   "Candidate C|Owner clears|Shared rungs|", "|---:|---:|---|---:|---:|---:|---:|---:|"]
         for r in report["grid"]:
@@ -468,6 +496,13 @@ def publish(args, report):
         for name, case in report["cases"].items():
             values = [case.get("medianNs", {}).get(side) for side in SIDES] + [case.get("deltaNs")]
             lines.append(f"|{name}|" + "|".join("—" if v is None else f"{v:.5f}" for v in values) + "|")
+        lines += ["", "Dispersion across all timed samples in ns per unit of work. "
+                  "MAD is the median absolute deviation from the pooled median. "
+                  "P95 uses the nearest rank.", "",
+                  "|Case|Build|MAD|P95|Peak|", "|---|---|---:|---:|---:|"]
+        for name, case in report["cases"].items():
+            for side, stats in case.get("spreadNs", {}).items():
+                lines.append(f"|{name}|{side}|{stats['mad']:.5f}|{stats['p95']:.5f}|{stats['peak']:.5f}|")
         for name, case in report["cases"].items():
             for side, builds in case.get("builds", {}).items():
                 if builds and "rejected" in builds[0]:

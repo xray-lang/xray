@@ -174,21 +174,37 @@ static bool source_hir_binding_emitted(SourceContext *ctx,const XrHirBindingActi
         return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"typed emission changed its actual storage or place owner");
     if(value&&value->type!=type)return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"typed binding emission changed its type");
     SourceFunction *function=&ctx->bodies[ctx->function];
-    SourceHirProjection *projection=source_alloc(ctx,1,sizeof(*projection));if(!projection)return false;
+    if(ctx->diagnostic.status!=XR_XIR_OK)return false;
+    SourceHirProjection *head=function->typed_projections,*projection;
+    uint8_t spare;
+    if(head&&head->spare) {
+        projection=head+1;
+        spare=(uint8_t)(head->spare-1);
+    } else {
+        /* Keep small functions small. Later blocks amortize owner headers
+         * without moving earlier records or borrowing another body's tail. */
+        uint32_t count=head?16u:4u;
+        projection=source_recipe_storage(ctx,count,sizeof(*projection));
+        if(!projection)return false;
+        spare=(uint8_t)(count-1);
+    }
     bool instruction=function->count>before;
     uint32_t id=instruction&&(!value||value->type==XR_XIR_UNIT)?function->recipes[function->count-1].value:
         value?value->id:UINT32_MAX;
-    *projection=(SourceHirProjection){function->typed_projections,action->use,id,instruction?id:UINT32_MAX,
+    *projection=(SourceHirProjection){head,action->use,id,instruction?id:UINT32_MAX,
         function->block_count?function->current_block.identity:UINT32_MAX,checked.formal,checked.argument,type,
-        instruction,value&&value->type!=XR_XIR_UNIT&&value->id!=UINT32_MAX,false};
+        instruction,value&&value->type!=XR_XIR_UNIT&&value->id!=UINT32_MAX,false,spare};
     function->typed_projections=projection;
     return source_lexical_binding_event(ctx, action, value);
 }
 static bool source_hir_discard_to(SourceContext *ctx,const SourceHirProjection *stop) {
     SourceFunction *body=&ctx->bodies[ctx->function];
-    for(SourceHirProjection *use=body->typed_projections;use!=stop;use=use->next) {
+    while(body->typed_projections!=stop) {
+        SourceHirProjection *use=body->typed_projections;
         if(!use||xr_hir_body_retire(ctx->typed_body,use->use)!=XR_XIR_OK)
             return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"discarded region has no actual typed use");
+        body->typed_projections=use->next;
+        *use=(SourceHirProjection){0};
     }
     return true;
 }

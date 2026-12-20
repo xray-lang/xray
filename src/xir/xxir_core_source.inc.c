@@ -199,13 +199,11 @@ static bool source_core_query(SourceContext *ctx, const SourceContext *core, uin
         if (!source_copy_bytes(ctx,NULL,syntax,&fact,sizeof(fact))) return false;
     }
     for (uint32_t e=0;e<core->query.expression_count;++e) {
-        XrXirSourceExpression *records=source_query_append(ctx,ctx->query.expressions,
-            &ctx->query.expression_count,&ctx->expression_capacity,sizeof(*records));
-        if (!records) return false;
-        ctx->query.expressions=records;
-        records[ctx->query.expression_count-1]=core->query.expressions[e];
-        records[ctx->query.expression_count-1].range.module=module;
-        records[ctx->query.expression_count-1].type=source_core_query_type(records[ctx->query.expression_count-1].type,first,actions);
+        XrXirSourceExpression *record = source_query_expression_slot(ctx);
+        if (!record) return false;
+        *record = core->query.expressions[e];
+        record->range.module = module;
+        record->type = source_core_query_type(record->type,first,actions);
     }
     if (!source_core_query_references(ctx,core,module,first)) return false;
     for (uint32_t i=0;i<SOURCE_CORE_ASSERTIONS;++i) owners[i]=core->bodies[1+i].declaration+first;
@@ -328,7 +326,7 @@ static bool source_core_install(SourceContext *ctx, const SourceContext *core,
     SourceCoreMap map={.literal=literal};
     if (!module->types || module->types->count!=SOURCE_CORE_TYPES || !ctx->prelude_module)
         return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"assertion call requires the prelude");
-    const SourceName *failure=find_name(ctx,ctx->names[ctx->prelude_module-1],"TestFailure");
+    const SourceName *failure=find_name(ctx,ctx->names[ctx->prelude_module-1],XIR_TEST_FAILURE_NAME);
     if (!failure || failure->kind!=SOURCE_NOMINAL || !xr_xir_type_is_enum(&ctx->types,failure->type))
         return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"assertion prelude lacks TestFailure");
     for (uint32_t t=0;t<SOURCE_CORE_TYPES;++t) {

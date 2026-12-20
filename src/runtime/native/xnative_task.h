@@ -132,9 +132,8 @@ struct XrtScheduler {
     bool disposing, root_cancel_mask, root_woken;
     /* The program allows its root to continue on any worker. */
     bool root_roams;
-    /* The test runner owns this name through the last worker join. */
-    const char *test_name;
-    size_t test_name_length;
+    /* The test runner owns this report through the last worker join. */
+    const struct XrtTestActionReport *test_report;
     /* While a root continuation runs, the root's parked private wakeup it
      * adopted, if still pending, and the top frame of the root's chain when
      * it took over, below which its failures never unwind. */

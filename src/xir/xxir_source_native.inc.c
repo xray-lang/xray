@@ -17,11 +17,9 @@ static const char *source_owned_text(SourceContext *ctx, const char *text) {
 }
 static bool source_query_target_selected_reference(SourceContext *ctx, XrXirSourceRange range, XrXirSourceRange selection,
     uint32_t declaration, XrXirSourceAccess access) {
-    XrXirSourceReference *records = source_query_append(ctx, ctx->query.references,
-        &ctx->query.reference_count, &ctx->reference_capacity, sizeof(*records));
-    if (!records) return false;
-    ctx->query.references = records;
-    records[ctx->query.reference_count - 1] = (XrXirSourceReference) {range, declaration, declaration, access};
+    XrXirSourceReference *record = source_query_reference_slot(ctx);
+    if (!record) return false;
+    *record = (XrXirSourceReference) {range, declaration, declaration, access};
     return source_query_syntax_reference(ctx, selection);
 }
 static bool source_query_target_reference(SourceContext *ctx, XrXirSourceRange range,

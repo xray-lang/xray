@@ -773,6 +773,7 @@ add_test(NAME test_lir_cli_g11_observation
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
         --fixtures tests/fixtures/lir_cli/await_cancel --case observe --case parent_scope_cancel --case all_cancel --case first_cancel
+        --case a11_generic_business --case a12_declared_indirect --case scope_failure --case scope_independent
         --case timeout_unit --case timeout_unit_uncaught --case timeout_unit_caught
         --case timeout_unit_owned --case timeout_unit_active_defer
         --case timeout_success --case timeout_expired --case timeout_parenthesized_read --case timeout_i64_limits

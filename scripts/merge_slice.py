@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish an exact reviewed linear candidate after Task339 verification.
+"""Publish an exact reviewed linear candidate after checking the host and sanitizer evidence.
 
 The review pins an official CI attempt and its ZIPs. Release evidence
 refers to closed runner receipts. SAN approval covers the exact patch.
@@ -19,6 +19,7 @@ from urllib.request import Request, urlopen
 from zipfile import ZipFile
 
 from current_gate_inventory import gate_shard, gate_tests
+from report_lir_refusals import refusal_owners
 import xray_progress
 from xray_slot import Lease, save_json
 from xray_process import RecoveryRequired
@@ -37,6 +38,7 @@ HOST_TARGETS = {
     "ubuntu-24.04-arm": ("linux-arm64", "linux-aarch64"),
 }
 SAN_SHARDS = 3
+UBSAN_JOB = "Current gates (clang 18 UBSan + paranoid)"
 
 
 def san_job(index: int) -> str:
@@ -45,6 +47,7 @@ def san_job(index: int) -> str:
 
 CI_REPO = "xray-lang/xray"
 CI_API = f"https://api.github.com/repos/{CI_REPO}/actions"
+CHECKOUT_STEP = "Run actions/checkout@v4"
 UPLOAD_STEP = "Run actions/upload-artifact@v4"
 UPLOAD_REGISTRATION_DELAY = timedelta(seconds=5)
 ARTIFACT_PAGE_SIZE = 100
@@ -291,11 +294,12 @@ def valid_argv(argv) -> bool:
     return isinstance(argv, list) and bool(argv) and all(isinstance(arg, str) and arg for arg in argv)
 
 
-def verify_current(package: ZipFile, host: str, candidate: str, tests: set[str], logs: Path, log: dict,
-                   profile: str = "Release", prefix: str = "", registered=None) -> None:
-    """Check one gate package; `registered` is the whole inventory a shard must still find registered."""
-    prefix = prefix or (host if profile == "Release" else "san")
-    registered = tests if registered is None else registered
+def verify_current(root: Path, package: ZipFile, host: str, candidate: str, tests: set[str],
+                   logs: Path, log: dict, *, shard: int | None = 0) -> tuple[set[str], dict[str, str], set[str]]:
+    """Derive the exact test selection from the reviewed source and the signed-off registration."""
+    # Release hosts use zero. The standalone UBSan build has no shard.
+    profile = "Release" if shard == 0 else "Debug"
+    prefix = "ubsan18" if shard is None else f"san-{shard}of{SAN_SHARDS}" if shard else host
     directory = "current-evidence" if profile == "Release" else "sanitizer-evidence"
 
     def read(member: str, destination: str) -> bytes:
@@ -308,8 +312,15 @@ def verify_current(package: ZipFile, host: str, candidate: str, tests: set[str],
     source = native_path(host, cache["CMAKE_HOME_DIRECTORY"])
     if build != source / "build":
         raise ValueError(f"{prefix}: artifact cache is not the workflow build")
-    if profile == "Debug" and any(cache.get(option) != "ON"
-                                  for option in ("ENABLE_ASAN", "ENABLE_UBSAN", "XR_XIR_PARANOID")):
+    if shard is None:
+        disabled = ("ENABLE_ASAN", "ENABLE_TSAN", "ENABLE_MSAN", "ENABLE_FUZZING", "ENABLE_SANITIZERS")
+        if (host != "ubuntu-24.04" or cache.get("CMAKE_C_COMPILER") != "/usr/bin/clang-18" or
+                cache.get("CMAKE_CXX_COMPILER") != "/usr/bin/clang++-18" or
+                cache.get("ENABLE_UBSAN") != "ON" or cache.get("XR_XIR_PARANOID") != "ON" or
+                any(cache.get(option) != "OFF" for option in disabled)):
+            raise ValueError("ubsan18: expected standalone clang 18 UBSan with paranoid mode")
+    elif shard and any(cache.get(option) != "ON"
+                       for option in ("ENABLE_ASAN", "ENABLE_UBSAN", "XR_XIR_PARANOID")):
         raise ValueError("Sanitizer build lacks ASan, UBSan or paranoid mode")
 
     exe = "xray.exe" if host == "windows-2022" else "xray"
@@ -317,7 +328,9 @@ def verify_current(package: ZipFile, host: str, candidate: str, tests: set[str],
     expected = {"identity", "ctest-list", "current-tests"}
     if len(commands) != len(expected) or {row["name"] for row in commands} != expected:
         raise ValueError(f"{prefix}: incomplete current gate commands")
-    for row in commands:
+    owners = {}
+    # Validate the registration before checking the selection, regardless of receipt order.
+    for row in sorted(commands, key=lambda item: item["name"] == "current-tests"):
         name, argv = row["name"], row["command"]
         if row.get("exit") != 0 or not valid_argv(argv):
             raise ValueError(f"{prefix}: {name} did not complete successfully")
@@ -343,10 +356,22 @@ def verify_current(package: ZipFile, host: str, candidate: str, tests: set[str],
             if name == "identity" and stream == "stdout":
                 verify_identity(content, candidate, host, profile)
             if name == "ctest-list" and stream == "stdout":
-                if not 0 <= row.get("seconds", -1) <= 5 or not registered <= registry_names(content):
+                registered = registry_names(content)
+                if not 0 <= row.get("seconds", -1) <= 5 or not tests <= registered:
                     raise ValueError(f"{prefix}: incomplete or slow CTest registration")
+                if profile == "Debug":
+                    owners = refusal_owners(json.loads(content), root)
+                    index, count = (1, 1) if shard is None else (shard, SAN_SHARDS)
+                    tests = set(gate_shard(tests, index, count, owners=owners.values()))
     if junit_outcomes(read(f"{directory}/current.xml", "current.xml")) != dict.fromkeys(tests, "run"):
         raise ValueError(f"{prefix}: current gates did not execute and pass the exact test list")
+    if profile == "Debug":
+        reports = json.loads(read(f"{directory}/lowering-refusals.json", "lowering-refusals.json"))
+        expected_keys = {key for key, owner in owners.items() if owner in tests}
+        if (not isinstance(reports, list) or len(reports) != len(expected_keys) or
+                {row["key"] for row in reports} != expected_keys):
+            raise ValueError(f"{prefix}: lowering refusals differ from the selected tests")
+    return registered, owners, tests
 
 
 def release_receipt(paths: dict, host: str, sha: str, expected_host: str, logs: Path, log: dict, side: str):
@@ -485,15 +510,28 @@ def official_run_artifacts(run_id: int, logs: Path, log: dict) -> dict[int, tupl
         page += 1
 
 
+def step_outcomes(job: dict, label: str) -> tuple[str | None, ...]:
+    return tuple(step.get("conclusion") if step.get("status") == "completed" else None
+                 for step in job["steps"] if step.get("name") == label)
+
+
 def verified_ci_package(run: dict, job: dict, artifact: dict, name: str, required_steps: list[str],
                         run_artifacts: dict[int, tuple[str, datetime]],
                         logs: Path, log: dict) -> ZipFile:
-    steps = job["steps"]
-    for step_name in ["Run actions/checkout@v4", *required_steps, UPLOAD_STEP]:
-        matches = [step for step in steps if step.get("name") == step_name]
-        if len(matches) != 1 or matches[0].get("status") != "completed" or matches[0].get("conclusion") != "success":
+    # The host matrix records both conditional checkouts under the same name.
+    # Only a manual receipt run can select the second, byte-exact checkout.
+    checkout = step_outcomes(job, CHECKOUT_STEP)
+    if job["name"] in HOST_JOBS.values():
+        exact = run.get("event") == "workflow_dispatch" and checkout == ("skipped", "success")
+        preserve = step_outcomes(job, "Preserve byte-exact checkout settings")
+        if (not exact and checkout != ("success", "skipped")) or preserve != ("success" if exact else "skipped",):
+            raise ValueError(f"{job['name']}: expected mutually exclusive host checkout steps")
+    elif checkout != ("success",):
+        raise ValueError(f"{job['name']}: expected a single successful checkout")
+    for step_name in [*required_steps, UPLOAD_STEP]:
+        if step_outcomes(job, step_name) != ("success",):
             raise ValueError(f"{job['name']}: missing or failed CI step {step_name}")
-    upload = next(step for step in steps if step["name"] == UPLOAD_STEP)
+    upload = next(step for step in job["steps"] if step["name"] == UPLOAD_STEP)
     artifact_id = artifact.get("id")
     if type(artifact_id) is not int or artifact_id <= 0:
         raise ValueError(f"{job['name']}: missing official artifact ID")
@@ -547,10 +585,8 @@ def verify_metadata_ownership(root: Path, changed: list[str], logs: Path, log: d
     log["gates"][name] = "PASS"
 
 
-def verify_task339(root: Path, candidate: str, review: dict, logs: Path, log: dict) -> None:
-    for key in ("reviewEvidence", "l0Log"):
-        archive(review[key], key + ".log", logs, log)
-    ci = review["ci"]
+def verify_ci(root: Path, candidate: str, ci: dict, logs: Path, log: dict) -> set[str]:
+    """Validate one official attempt and return the covered sanitizer tests for ownership review."""
     run_id, attempt = ci.get("runId"), ci.get("runAttempt")
     if type(run_id) is not int or type(attempt) is not int or min(run_id, attempt) <= 0:
         raise ValueError("CI evidence requires a positive official run and attempt")
@@ -572,25 +608,57 @@ def verify_task339(root: Path, candidate: str, review: dict, logs: Path, log: di
         return matches[0]
 
     run_artifacts = official_run_artifacts(run_id, logs, log)
-    for host, title in HOST_JOBS.items():
+    host_jobs = {host: official_job(title) for host, title in HOST_JOBS.items()}
+    if len({step_outcomes(job, CHECKOUT_STEP) for job in host_jobs.values()}) != 1:
+        raise ValueError("Host checkout selection differs within the same workflow attempt")
+    for host, job in host_jobs.items():
         kind = "Windows" if host == "windows-2022" else "Unix"
-        steps = [f"Configure {kind} Ninja Release", f"Build {kind} all without exclusions",
+        builder = "macOS" if host == "macos-latest" else kind
+        steps = [f"Configure {builder} Ninja Release", f"Build {builder} all without exclusions",
                  f"Independently rebuild {kind} CLI", f"Verify {kind} current gates"]
-        with verified_ci_package(run, official_job(title), ci["artifacts"][host], "current-" + host,
+        with verified_ci_package(run, job, ci["artifacts"][host], "current-" + host,
                                  steps, run_artifacts, logs, log) as package:
-            verify_current(package, host, candidate, current_gate_tests(root, candidate, host), logs, log)
+            verify_current(root, package, host, candidate, current_gate_tests(root, candidate, host), logs, log)
     log["gates"]["L1"] = "PASS"
 
     required = current_gate_tests(root, candidate, "ubuntu-24.04")
-    steps = ["Configure combined sanitizers", "Build current products and kernels", "Verify exact CLI and current gates"]
+    steps = ["Configure combined sanitizers", "Build current products and kernels", "Verify exact CLI and current gates",
+             "Verify lowering failures against the programs in this shard"]
+    inventory = None
+    covered = set()
     for index in range(1, SAN_SHARDS + 1):
         shard = f"{index}of{SAN_SHARDS}"
         with verified_ci_package(run, official_job(san_job(index)), ci["artifacts"]["san-" + str(index)],
                                  "current-sanitizers-" + shard, steps, run_artifacts, logs, log) as package:
-            verify_current(package, "ubuntu-24.04", candidate, set(gate_shard(required, index, SAN_SHARDS)),
-                           logs, log, "Debug", prefix="san-" + shard, registered=required)
+            registered, owners, selected = verify_current(
+                root, package, "ubuntu-24.04", candidate, required, logs, log, shard=index)
+        if inventory is None:
+            inventory = registered, owners
+        elif inventory != (registered, owners):
+            raise ValueError(f"san-{shard}: inconsistent CTest registration or lowering refusal ownership")
+        if covered & selected:
+            raise ValueError(f"san-{shard}: overlapping sanitizer shards")
+        covered.update(selected)
+    if covered != required | set(owners.values()):
+        raise ValueError("Incomplete combined sanitizer coverage")
     log["gates"]["combinedSan"] = "PASS"
 
+    steps = ["Configure clang 18 with UBSan only", "Build current products and kernels",
+             "Verify exact CLI and current gates", "Verify lowering failures against all current gates"]
+    with verified_ci_package(run, official_job(UBSAN_JOB), ci["artifacts"]["ubsan18"], "current-ubsan18",
+                             steps, run_artifacts, logs, log) as package:
+        _, standalone_owners, standalone_tests = verify_current(
+            root, package, "ubuntu-24.04", candidate, required, logs, log, shard=None)
+    if standalone_owners != owners or standalone_tests != covered:
+        raise ValueError("ubsan18: gate selection or lowering refusal ownership differs from combined sanitizers")
+    log["gates"]["ubsan18"] = "PASS"
+    return covered
+
+
+def verify_task339(root: Path, candidate: str, review: dict, logs: Path, log: dict) -> None:
+    for key in ("reviewEvidence", "l0Log"):
+        archive(review[key], key + ".log", logs, log)
+    covered = verify_ci(root, candidate, review["ci"], logs, log)
     paths = log["reviewScope"]["affected_san"]
     if paths:
         log["gates"]["affectedSan"] = "FAIL"
@@ -600,7 +668,7 @@ def verify_task339(root: Path, candidate: str, review: dict, logs: Path, log: di
         if (not log["reviewScope"]["independent"] or proof.get("approved") is not True or
                 proof.get("reviewer") != review["reviewer"] or proof.get("candidate") != candidate or
                 proof.get("base") != review["reviewedBase"] or proof.get("paths") != paths or
-                not isinstance(proof.get("tests"), list) or sorted(proof["tests"]) != sorted(required) or
+                not isinstance(proof.get("tests"), list) or sorted(proof["tests"]) != sorted(covered) or
                 not isinstance(proof.get("coverage"), str) or not proof["coverage"].strip()):
             raise ValueError("Affected sanitizer coverage must be independently approved for the exact scope and combined suite")
         log["gates"]["affectedSan"] = "PASS"
@@ -682,12 +750,12 @@ def main() -> int:
     parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--integration", type=Path, default=Path(r"E:\xray\wt\int"))
     parser.add_argument("--queue", type=Path, default=Path(r"D:\xray-build\queue"))
-    parser.add_argument("--docs", type=Path, required=True, help="Current Task339 documentation checkout")
+    parser.add_argument("--docs", type=Path, required=True, help="Current architecture plan checkout")
     args = parser.parse_args()
     for name in ("repo", "integration", "queue", "review", "docs"):
         setattr(args, name, getattr(args, name).resolve())
-    if not (args.docs / "tasks" / "339-direct-cutover-to-target-architecture-cn.md").is_file():
-        parser.error("--docs must identify the current Task339 documentation checkout")
+    if not (args.docs / "tasks" / "387-target-architecture-refactor-master-plan-cn.md").is_file():
+        parser.error("--docs must identify the current architecture plan checkout")
     review = review_request(args)
     started = time.time()
     with Lease(args.queue, "queue", capacity=1, payload={"branch": args.branch, "review": review}) as lease:
@@ -695,7 +763,8 @@ def main() -> int:
         logs.mkdir(parents=True)
         log = {"schema": 1, "sequence": lease.record["sequence"], "branch": args.branch,
                "review": review, "started": started, "processingStarted": time.time(),
-               "state": "RUNNING", "gates": {"L1": "NOT_RUN", "combinedSan": "NOT_RUN", "affectedSan": "NOT_RUN"}}
+               "state": "RUNNING", "gates": {"L1": "NOT_RUN", "combinedSan": "NOT_RUN",
+                                              "ubsan18": "NOT_RUN", "affectedSan": "NOT_RUN"}}
         save_json(logs / "result.json", log)
         try:
             integrate(args, review, log, logs)
