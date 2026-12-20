@@ -67,12 +67,18 @@ static bool source_library_view(SourceContext *ctx,uint32_t module,
  * import shape for this immutable template. A different structural budget
  * must still admit the complete input before any reachable subset is used. */
 static bool source_library_admitted(const SourceContext *ctx,const XrXirArtifact *artifact) {
+#if XR_XIR_PARANOID
+    (void)ctx;
+    (void)artifact;
+    return false;
+#else
     const XrXirCompileLimits *a=&artifact->context.limits,*b=&ctx->compile.limits;
     return artifact->module.stage==XR_XIR_CHECKED && !artifact->evaluation_only &&
         artifact->module.provenance && artifact->module.provenance->kind==XR_XIR_EVIDENCE_TEMPLATE &&
         artifact->source_facts && artifact->checked_effects &&
         a->functions==b->functions && a->parameters==b->parameters && a->blocks==b->blocks &&
         a->instructions==b->instructions && a->frame_bytes==b->frame_bytes;
+#endif
 }
 static const XrXirModule *source_library_module(SourceContext *ctx,uint32_t module) {
     if (!source_request_poll(ctx,NULL)) return NULL;
@@ -94,7 +100,7 @@ static const XrXirModule *source_library_module(SourceContext *ctx,uint32_t modu
     if(library->linkage_kind!=XR_XIR_LIBRARY||!library->function_count){
         source_fail(ctx,NULL,XR_XIR_BAD_STAGE,"Checked library kind is required");return NULL;
     }
-    if (XR_XIR_PARANOID || !catalog || !source_library_admitted(ctx,artifact)) {
+    if (!catalog || !source_library_admitted(ctx,artifact)) {
         const XrXirConstruction *construction=xr_xir_compile_artifact_construction(artifact);
         XrXirStatus status=xir_compile_verify_effects_input(&ctx->compile,(XirEffectInput){library,construction,ctx->request},NULL,NULL);
         if(status!=XR_XIR_OK){source_fail(ctx,NULL,status,"Checked library verification failed");return NULL;}

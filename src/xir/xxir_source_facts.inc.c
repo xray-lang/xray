@@ -225,7 +225,10 @@ XR_FUNC XrXirStatus xir_source_facts_prepare_decoded(XrXirArtifact *artifact,
     XrXirDiagnostic *diagnostic, XrCompileRequestControl *control) {
     if (!artifact || !xir_compile_context_valid(&artifact->context) ||
         artifact->source_facts || artifact->checked_effects) return XR_XIR_BAD_STRUCTURE;
-    if (XR_XIR_PARANOID || !artifact->module.provenance ||
+#if XR_XIR_PARANOID
+    return source_facts_prepare(artifact,diagnostic,control);
+#else
+    if (!artifact->module.provenance ||
         artifact->module.provenance->kind!=XR_XIR_EVIDENCE_TEMPLATE)
         return source_facts_prepare(artifact,diagnostic,control);
     /* The decoder owns this unpublished template. Its fresh facts collector
@@ -235,6 +238,7 @@ XR_FUNC XrXirStatus xir_source_facts_prepare_decoded(XrXirArtifact *artifact,
     if (status==XR_XIR_OK) status=xir_effects_retain(&artifact->context,
         artifact->source_facts->effects,&artifact->checked_effects,control);
     return status;
+#endif
 }
 
 XR_FUNC XrXirStatus xir_source_facts_acquire(const XrXirArtifact *artifact,
