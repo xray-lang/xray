@@ -1575,10 +1575,21 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         break;
     case XR_LIR_RET:
         access.operation = XR_RBC_VALUE_RETURN;
-        if (i->operand_count && (rbc_lir_callable_type(c->input,rbc_lir_value_type(c,i->operands[0])) ||
-                rbc_lir_captured_cell(c->input,rbc_lir_value_type(c,i->operands[0])) ||
-                rbc_lir_slice_type(c->input,rbc_lir_value_type(c,i->operands[0]))))
-            access.index=rbc_lir_callable_event(c,XR_LIR_OWNERSHIP_RETURN_TRANSFER,i->operands[0]);
+        if (i->operand_count) {
+            XrLirType type = rbc_lir_value_type(c, access.source);
+            bool callable = rbc_lir_callable_type(c->input, type);
+            if (callable || rbc_lir_captured_cell(c->input, type) || rbc_lir_slice_type(c->input, type))
+                access.index = rbc_lir_callable_event(c, XR_LIR_OWNERSHIP_RETURN_TRANSFER, access.source);
+            if (callable) {
+                if (!access.index)
+                    return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "callable return has no transfer event");
+                /* A Frame environment dies with this activation. Use the same
+                 * LIR transport as the native return, including scoped aliases. */
+                XrLirCallableTransport transport = c->homes->events[access.index - 1].callable_transport;
+                if (transport != XR_LIR_CALLABLE_TRANSPORT_OWNED && transport != XR_LIR_CALLABLE_TRANSPORT_BORROW)
+                    return rbc_lir_fail(c, XR_RBC_COMPILE_UNSUPPORTED, "Frame environment cannot escape its activation");
+            }
+        }
         break;
     case XR_LIR_INVOKE: case XR_LIR_INVOKE_INDIRECT:
         *handled=true;

@@ -1830,7 +1830,8 @@ static bool rbc_lir_deadline_guard(const RbcLirCompiler *c, const XrLirInstructi
 }
 
 static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i) {
-    if (xr_lir_test_deadline_guard(i->op, i->bits) && !c->deadline_root) return false;
+    if (xr_lir_test_deadline_guard(i->op, i->bits) && !c->deadline_root)
+        return rbc_lir_fail(c, XR_RBC_COMPILE_UNSUPPORTED, "test deadline guard requires a selected deadline");
     uint32_t result = i->result ? c->slots[i->result] : 0;
     switch (i->op) {
     case XR_LIR_SCOPE_BEGIN:
@@ -3161,6 +3162,9 @@ static XrRbcCompileStatus rbc_lir_build(const XrLirModule *input, const uint32_t
         xr_free(c.value_edges);
         xr_lir_loop_reads_free(&c.loop_reads);
         if (!success) {
+            /* A failed emitter must never publish a partially built module,
+             * even if it returned false without recording a diagnostic. */
+            rbc_lir_fail(&c, XR_RBC_COMPILE_UNSUPPORTED, "register instruction emission failed");
             rbc_lir_value_code_free(c.value_code);
             xr_free(c.code);
             xr_free(c.constants);
@@ -3480,6 +3484,9 @@ static XrRbcCompileStatus rbc_compile_module(const XrLirModule *input, XrLirFunc
                 "cannot own the immutable code image", (XrLirSource){0});
             goto done;
         }
+#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
+        /* Check the compiler's sealed image here. Raw modules always pass
+         * through the full receiver in xr_rbc_module_prepare. */
         XrRbcStatus admitted = xr_rbc_module_admit(&p->module, p->locations);
         if (admitted != XR_RBC_OK) {
             status = admitted == XR_RBC_OUT_OF_MEMORY ? XR_RBC_COMPILE_OUT_OF_MEMORY :
@@ -3488,6 +3495,7 @@ static XrRbcCompileStatus rbc_compile_module(const XrLirModule *input, XrLirFunc
                 (XrLirSource) {0});
             goto done;
         }
+#endif
         *output = p;
         p = NULL;
         *d = (XrRbcCompileDiagnostic) {0};
@@ -3762,11 +3770,7 @@ XR_FUNC XrRbcStatus xr_rbc_program_prepare(const XrRbcProgram *p, const uint64_t
             (type == XR_LIR_RUNE && !xr_text_rune_is_scalar(bits)))
             return XR_RBC_INVALID;
     }
-#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
-    XrRbcStatus status = xr_rbc_module_admit(&p->module, p->locations);
-    if (status != XR_RBC_OK) return status;
-#endif
-    return xr_rbc_module_prepare_admitted(&p->module, 0, arguments, count, p->locations, output);
+    return xr_rbc_module_prepare_sealed(&p->module, arguments, count, p->locations, output);
 }
 
 XR_FUNC bool xr_rbc_program_receives_text_result(const XrRbcProgram *program) {

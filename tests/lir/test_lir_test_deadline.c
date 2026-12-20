@@ -137,6 +137,7 @@ int main(int argc, char **argv) {
     if (automatic) {
         CHECK(xr_rbc_test_session_compile(initializer.module, initializer, actions, count, &session, &diagnostic) ==
             XR_RBC_COMPILE_UNSUPPORTED && !session);
+        CHECK(diagnostic.status == XR_RBC_COMPILE_UNSUPPORTED && strstr(diagnostic.message, "selected deadline"));
         CHECK(xr_rbc_test_session_compile_with_deadline(plan, role, actions, count, milliseconds - 1, &session,
             &diagnostic) == XR_RBC_COMPILE_INVALID && !session);
     }

@@ -220,14 +220,13 @@ static inline uint32_t xr_rbc_array_ref_family(XrRbcRegisterKind kind) {
     return XR_RBC_ARRAY_FAMILY_COUNT;
 }
 
-/* Compiler publication and public raw preparation use this complete receiver.
+/* Raw preparation and paranoid compiler checks use this complete receiver.
  * It does not allocate an execution or retain the borrowed module/locations. */
 XR_FUNC XrRbcStatus xr_rbc_module_admit(const XrRbcModule *, const XrtLocationOwner *);
 
-/* Private receiving path for an immutable module that has already passed
- * complete admission. Runtime entry arguments and allocation failures remain
- * checked. Public raw callers use xr_rbc_module_prepare instead. */
-XR_FUNC XrRbcStatus xr_rbc_module_prepare_admitted(const XrRbcModule *, uint32_t entry,
+/* Private entry for a sealed compiler program. Runtime entry arguments and
+ * allocation failures remain checked. Raw callers use xr_rbc_module_prepare. */
+XR_FUNC XrRbcStatus xr_rbc_module_prepare_sealed(const XrRbcModule *,
     const uint64_t *arguments, size_t argument_count, XrtLocationOwner *, XrRbcExecution **);
 /* Only the synchronous test-session owner supplies this matching State pair. */
 XR_FUNC XrRbcStatus xr_rbc_module_prepare_test_action(const XrRbcModule *, uint32_t entry,

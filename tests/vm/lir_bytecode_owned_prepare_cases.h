@@ -4,7 +4,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * lir_bytecode_owned_prepare_cases.h - One admission, independent preparations
+ * lir_bytecode_owned_prepare_cases.h - Sealed programs and raw admission
  */
 static XrRbcProgram *owned_prepare_fixture(void) {
     XrLirModule *module = NULL;
@@ -55,9 +55,14 @@ static void owned_prepare_result(XrRbcExecution **execution) {
 }
 
 static void owned_program_admission(void) {
+#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
+    const unsigned passes = 1;
+#else
+    const unsigned passes = 0;
+#endif
     compile_admission_calls = admission_source_map_passes = 0;
     XrRbcProgram *program = owned_prepare_fixture();
-    CHECK(compile_admission_calls == 1 && admission_source_map_passes == 1);
+    CHECK(compile_admission_calls == passes && admission_source_map_passes == passes);
     size_t baseline = live_allocations;
     uint64_t argument = 1;
     XrRbcExecution *execution = NULL;
@@ -66,9 +71,8 @@ static void owned_program_admission(void) {
         owned_prepare_result(&execution);
         CHECK(live_allocations == baseline);
     }
-#if !defined(XR_XIR_PARANOID) || !XR_XIR_PARANOID
-    CHECK(compile_admission_calls == 1 && admission_source_map_passes == 1);
-#endif
+    /* The compiler publishes once. Each subsequent pass belongs to the VM. */
+    CHECK(compile_admission_calls == passes && admission_source_map_passes == 4 * passes);
     const XrRbcModule *view = xr_rbc_program_view(program);
     CHECK(view->function_count == 1);
     XrRbcModule raw = *view;
@@ -85,13 +89,16 @@ static void owned_program_admission(void) {
     function.register_kind_count = 0;
     CHECK(xr_rbc_module_prepare(&raw, 0, &argument, 1,
         xr_rbc_program_locations(program), &execution) == XR_RBC_INVALID && !execution);
-    function = view->functions[0];
-    raw.functions=view->functions;
+    raw.functions = view->functions;
+    /* Neither the lease nor the exact sealed address makes a raw call trusted. */
+    const XrRbcModule *receivers[] = {&raw, view, view};
     unsigned before = admission_source_map_passes;
-    CHECK(xr_rbc_module_prepare(&raw, 0, &argument, 1,
-        xr_rbc_program_locations(program), &execution) == XR_RBC_OK);
-    CHECK(admission_source_map_passes == before + 1);
-    owned_prepare_result(&execution);
+    for (unsigned n = 0; n < sizeof(receivers) / sizeof(*receivers); ++n) {
+        CHECK(xr_rbc_module_prepare(receivers[n], 0, &argument, 1,
+            xr_rbc_program_locations(program), &execution) == XR_RBC_OK);
+        CHECK(admission_source_map_passes == before + n + 1);
+        owned_prepare_result(&execution);
+    }
     xr_free(code);
     CHECK(live_allocations == baseline);
     argument = 2;
@@ -120,7 +127,7 @@ static void owned_program_admission(void) {
     xr_rbc_program_destroy(program);
     CHECK(!live_allocations);
 #if !defined(XR_XIR_PARANOID) || !XR_XIR_PARANOID
-    printf("Owned preparation: one publication admission, no repeated pass; failure sites: %zu\n", count);
+    printf("Owned preparation: no publication or preparation admission; failure sites: %zu\n", count);
 #else
     printf("Owned preparation: one publication admission, PARANOID recheck; failure sites: %zu\n", count);
 #endif

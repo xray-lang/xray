@@ -7575,7 +7575,9 @@ Xray 当前没有 JIT。默认 `xray run` 和默认 `xray build` 使用字节码
 
 ### 17.3 字节码与 VM
 
-`src/frontend/codegen/xcompiler.c` 运行分析流水线（类型推断、单态化、逃逸分析）后委托 Xi IR 流水线 `xi_pipeline_compile_program` 完成 lowering、验证、优化与字节码发射，产物是 `XrProto`；它没有独立于 Xi IR 的字节码生成路径。opcode 的唯一清单是 `src/runtime/value/xinstruction_table.h`，VM 实现在 `src/vm/`。VM 使用寄存器式指令布局，并包含属性/调用快路径以及 coroutine、错误通道、tail-call 等专用 opcode。
+寄存器 VM 只信任同一进程内由 LIR 生成并封装为不可变程序的字节码。常规 Release 构建在发布和准备执行该程序时均不重复全量准入。启用 `XR_XIR_PARANOID` 时，发布前和每次准备执行时都要复验整个程序。
+
+原始字节码入口每次准备执行都必须完整校验模块描述符、全部指令（包括不可达指令）和源码位置映射，即使传入的是上述程序的借用视图。所有构建都保留入口参数检查、所有权与生命周期管理、执行所需的存储分配和失败处理。
 
 独立 `.xrc` 产品已移除；`xray compile file.xr` 必须使用 `--format c|header --output FILE.c|FILE.h` 显式生成供编译器开发使用的离线 C 源/头文件字节码容器。`bytecode`/`bc` 格式和 `.xrc` 输出会在创建 isolate 前拒绝，运行时也不会执行 XRC。这里的 `--format c` 是**字节码容器的 C 表示**，不是 native AOT C 后端。
 

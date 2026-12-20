@@ -147,7 +147,7 @@ static XrtManagedStatus counted_metadata_allocate(XrtBillingOwner *billing,size_
 #undef xrt_managed_retain
 #undef xrt_inline_value_replace
 #undef xrt_locations_count
-// Scope fault injection to the actual common admission called before publish.
+// Observe the full receiver separately from code generation and execution.
 static XrRbcStatus compile_admission(const XrRbcModule *module,const XrtLocationOwner *locations) {
     ++compile_admission_calls;
     in_compile_admission=true;admission_attempts=0;
@@ -246,13 +246,17 @@ static void callable_factory_failures(bool scopes) {
 }
 
 static void callable_frame_factory_rejection(void) {
-    XrLirModule *module=NULL; XrLirFunction root={0};
-    callable_factory_fixture(&module,&root,true);
-    XrRbcProgram *program=NULL;
-    // A captured Frame closure cannot outlive the factory activation.
-    CHECK(xr_rbc_compile(module,root,&program,NULL)==XR_RBC_COMPILE_UNSUPPORTED);
-    CHECK(!program && !live_allocations);
-    xr_lir_module_destroy(module);
+    for (unsigned scoped = 0; scoped < 2; ++scoped) {
+        XrLirModule *module = NULL;
+        XrLirFunction root = {0};
+        callable_factory_fixture_mode(&module, &root, true, scoped != 0);
+        XrRbcProgram *program = NULL;
+        XrRbcCompileDiagnostic diagnostic = {0};
+        CHECK(xr_rbc_compile(module, root, &program, &diagnostic) == XR_RBC_COMPILE_UNSUPPORTED);
+        CHECK(!program && !live_allocations);
+        CHECK(strstr(diagnostic.message, "Frame environment cannot escape"));
+        xr_lir_module_destroy(module);
+    }
 }
 
 static void callable_compiler_failures(void) {
@@ -556,10 +560,25 @@ static void compiled_spills(void) {
     CHECK(xr_rbc_compile(m,root,&program,&diagnostic)==XR_RBC_COMPILE_OK);
     CHECK(xr_rbc_program_view(program)->functions[0].spill_count);
     uint64_t bits=0;CHECK(execute(program,NULL,0,&bits)==XR_RBC_OK&&bits==259);
+    // The raw receiver always checks the index, immutable IN rows and spill
+    // rows, even for a borrowed view of a sealed compiler program.
+    const XrRbcModule *view=xr_rbc_program_view(program);
+    XrtLocationOwner *locations=xr_rbc_program_locations(program);
+    size_t baseline=live_allocations;
+    CHECK(compile_admission(view,locations)==XR_RBC_OK && admission_attempts==3);
+    for(unsigned point=1;point<=3;++point) {
+        XrRbcExecution *execution=NULL;
+        attempts=0;fail_at=point;
+        CHECK(xr_rbc_module_prepare(view,0,NULL,0,locations,&execution)==XR_RBC_OUT_OF_MEMORY);
+        CHECK(!execution && live_allocations==baseline);
+        fail_at=SIZE_MAX;
+        CHECK(xr_rbc_module_prepare(view,0,NULL,0,locations,&execution)==XR_RBC_OK);
+        xr_rbc_execution_free(&execution);
+        CHECK(live_allocations==baseline);
+    }
     xr_rbc_program_destroy(program);program=NULL;CHECK(!live_allocations);
-    // The index, immutable IN rows and separate spill rows all fail before
-    // publication. Recovery repeats the real admission, without an Execution.
-    CHECK(admission_attempts==3);
+#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
+    // Paranoid compilation also has to roll back each failure before publication.
     for(unsigned point=1;point<=3;++point) {
         admission_failure=point;
         CHECK(xr_rbc_compile(m,root,&program,&diagnostic)==XR_RBC_COMPILE_OUT_OF_MEMORY);
@@ -569,6 +588,7 @@ static void compiled_spills(void) {
         CHECK(execute(program,NULL,0,&bits)==XR_RBC_OK && bits==259);
         xr_rbc_program_destroy(program);program=NULL;CHECK(!live_allocations);
     }
+#endif
     fail_allocation_size=((size_t)input.value_count+1)*sizeof(uint32_t);
     CHECK(xr_rbc_compile(m,root,&program,&diagnostic)==XR_RBC_COMPILE_OUT_OF_MEMORY);
     CHECK(!program&&!fail_allocation_size&&!live_allocations);
@@ -961,7 +981,7 @@ static void tuple_outcome_buffer_failure(void) {
     const uint32_t references = atomic_load(&code->references);
     XrRbcExecution *execution = NULL;
     fail_allocation_size = type->size;
-    CHECK(xr_rbc_module_prepare_admitted(module, 0, NULL, 0, xr_rbc_program_locations(program), &execution) ==
+    CHECK(xr_rbc_program_prepare(program, NULL, 0, &execution) ==
         XR_RBC_OUT_OF_MEMORY);
     CHECK(!fail_allocation_size && !execution && live_allocations == live_before);
     CHECK(atomic_load(&code->references) == references);

@@ -7622,7 +7622,9 @@ Both paths share the parser, analyzer, module graph, **Xi IR**, and runtime sema
 
 ### 17.3 Bytecode and VM
 
-`src/frontend/codegen/xcompiler.c` runs the analysis pipeline (type inference, monomorphization, escape analysis) and then delegates to the Xi IR pipeline `xi_pipeline_compile_program` for lowering, verification, optimization, and bytecode emission, producing an `XrProto`; there is no bytecode path independent of Xi IR. The single opcode list is `src/runtime/value/xinstruction_table.h`; the VM lives in `src/vm/`. Its register-oriented instruction set includes property/call fast paths and dedicated coroutine, error-channel, and tail-call operations.
+The register VM trusts only bytecode generated from LIR and sealed as an immutable program in the same process. A regular Release build omits full admission at publication and when preparing that program for execution. With `XR_XIR_PARANOID` enabled, the VM rechecks the entire program before publication and at each preparation.
+
+The raw bytecode entry point must validate module descriptors, all instructions (including unreachable ones) and source mappings on every preparation, even for a borrowed view of such a program. All builds retain entry argument checks, ownership and lifetime management, execution storage allocation and failure handling.
 
 The standalone `.xrc` product is removed. `xray compile file.xr` requires explicit `--format c|header --output FILE.c|FILE.h` to emit an offline C source/header bytecode container for compiler development. The `bytecode`/`bc` formats and `.xrc` outputs are rejected before isolate creation, and the runtime does not execute XRC. `--format c` here is **not** the native AOT C backend.
 

@@ -34,8 +34,8 @@ typedef struct {
     char path[256], message[192];
 } XrRbcCompileDiagnostic;
 
-// Entry identifies the execution root. Only its direct-call closure is
-// admitted, but the whole input is verified at this trust boundary. Output
+// Entry identifies the execution root in the compiler's finished LIR.
+// Paranoid builds recheck the input and the sealed bytecode image. Output
 // must initially be NULL and remains NULL on failure. INTCAST converts between
 // signed and unsigned integers of widths 8, 16, 32 and 64. ITOF rounds
 // each of those widths directly to the requested F32 or F64 precision.
@@ -88,8 +88,9 @@ XR_FUNC void xr_rbc_program_destroy(XrRbcProgram *program);
 XR_FUNC XrRbcStatus xr_rbc_program_prepare(const XrRbcProgram *program, const uint64_t *arguments,
     size_t argument_count, XrRbcExecution **output);
 // The view and everything reachable through it borrow the immutable program.
-// Publication completes bytecode admission once; preparation consumes that
-// owned result. Writing through a cast or changing nested descriptors violates
+// Program preparation trusts the sealed image outside paranoid builds.
+// Passing this view to raw preparation always requires full admission.
+// Writing through a cast or changing nested descriptors violates
 // this API, including while no execution is active. Opaque metadata owners
 // expose lifetime operations, not mutation of the admitted representation.
 XR_FUNC const XrRbcModule *xr_rbc_program_view(const XrRbcProgram *program);

@@ -1749,12 +1749,22 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
     return XR_RBC_OK;
 }
 
-XR_FUNC XrRbcStatus xr_rbc_module_prepare_admitted(const XrRbcModule *module, uint32_t entry,
+/* Only a compiler program or a retained environment tied to its original
+ * code owner reaches this path. A raw module always goes through admission. */
+static XrRbcStatus rbc_prepare_sealed(const RbcPrepareRequest *request, XrRbcExecution **output) {
+#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
+    XrRbcStatus status = xr_rbc_module_admit(request->module, request->locations);
+    if (status != XR_RBC_OK) return status;
+#endif
+    return rbc_prepare(request, output);
+}
+
+XR_FUNC XrRbcStatus xr_rbc_module_prepare_sealed(const XrRbcModule *module,
     const uint64_t *arguments, size_t argument_count, XrtLocationOwner *locations,
     XrRbcExecution **output) {
-    RbcPrepareRequest request={.module=module,.entry=entry,.arguments=arguments,
+    RbcPrepareRequest request={.module=module,.entry=0,.arguments=arguments,
         .argument_count=argument_count,.locations=locations};
-    return rbc_prepare(&request,output);
+    return rbc_prepare_sealed(&request, output);
 }
 
 XR_FUNC XrRbcStatus xr_rbc_module_prepare_test_action(const XrRbcModule *module, uint32_t entry,
@@ -1763,7 +1773,7 @@ XR_FUNC XrRbcStatus xr_rbc_module_prepare_test_action(const XrRbcModule *module,
     if (!module || !!module->state_spec != !!state || !billing != !state) return XR_RBC_INVALID;
     RbcPrepareRequest request={.module=module,.entry=entry,.locations=locations,
         .shared_layout=layout,.shared_state=state,.session_billing=billing};
-    return rbc_prepare(&request,output);
+    return rbc_prepare_sealed(&request, output);
 }
 
 XR_FUNC XrRbcStatus xr_rbc_owned_function_prepare(const XrtFunction *borrowed,
@@ -1776,14 +1786,11 @@ XR_FUNC XrRbcStatus xr_rbc_owned_function_prepare(const XrtFunction *borrowed,
     XrtManagedStatus native=rbc_owned_function_borrow(&owned,&received);
     XrRbcStatus status=native==XRT_MANAGED_OOM ? XR_RBC_OUT_OF_MEMORY : XR_RBC_INVALID;
     if (native==XRT_MANAGED_OK && received.entry->kind==XR_RBC_CALLABLE_ENTRY_CODE) {
-        status=xr_rbc_module_admit(received.code->module,received.code->locations);
-        if (status==XR_RBC_OK) {
-            RbcPrepareRequest request={.module=received.code->module,.entry=received.function,
-                .arguments=arguments,.argument_count=argument_count,
-                .locations=received.code->locations,.owned_function=&owned,
-                .json_capture_type=received.json_type,.json_capture_plan=received.json_plan};
-            status=rbc_prepare(&request,empty);
-        }
+        RbcPrepareRequest request={.module=received.code->module,.entry=received.function,
+            .arguments=arguments,.argument_count=argument_count,
+            .locations=received.code->locations,.owned_function=&owned,
+            .json_capture_type=received.json_type,.json_capture_plan=received.json_plan};
+        status=rbc_prepare_sealed(&request, empty);
     }
     xrt_managed_drop(owned.owner);
     return status;
@@ -1809,7 +1816,7 @@ XR_FUNC XrRbcStatus xr_rbc_owned_json_prepare(XrRbcOwnedJson *value, XrRbcCodeLe
     RbcPrepareRequest request = {.module=owner->module, .entry=entry,
         .locations=owner->locations, .json_input=value,
         .json_capture_type=value->type, .json_capture_plan=value->plan};
-    return rbc_prepare(&request, empty);
+    return rbc_prepare_sealed(&request, empty);
 }
 
 XR_FUNC XrRbcStatus xr_rbc_module_prepare(const XrRbcModule *module, uint32_t entry,
@@ -1820,7 +1827,9 @@ XR_FUNC XrRbcStatus xr_rbc_module_prepare(const XrRbcModule *module, uint32_t en
         return XR_RBC_INVALID;
     XrRbcStatus status = xr_rbc_module_admit(module, locations);
     if (status != XR_RBC_OK) return status;
-    return xr_rbc_module_prepare_admitted(module, entry, arguments, argument_count, locations, output);
+    RbcPrepareRequest request={.module=module,.entry=entry,.arguments=arguments,
+        .argument_count=argument_count,.locations=locations};
+    return rbc_prepare(&request, output);
 }
 
 static XrtManagedStatus rbc_argument_readonly(void *context, XrtPlaceAction action) {
