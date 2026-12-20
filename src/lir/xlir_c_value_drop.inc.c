@@ -44,6 +44,13 @@ static bool c_value_helper_use(LirC *c, uint32_t type, uint8_t uses) {
     c->value_types->rows[type - 1].helper_uses |= uses;
     return true;
 }
+/* The value plan of an outcome that holds owners, or zero when its bytes are
+ * the whole value. */
+static uint32_t c_step_owning_row(const LirC *c, uint32_t value) {
+    const XrLirValueHome *home = c->homes ? &c->homes->values[value] : NULL;
+    if (!home || !home->type || !c->value_types || home->type > c->value_types->count) return 0;
+    return xrt_value_spec_owner_free(&c->value_types->rows[home->type - 1].spec) ? 0 : home->type;
+}
 /* Retires the owners of the value home at payload + offset and leaves its
  * bytes zero, the empty value. */
 static void c_value_drop_home(LirC *c, uint32_t type, const char *payload, size_t offset) {
