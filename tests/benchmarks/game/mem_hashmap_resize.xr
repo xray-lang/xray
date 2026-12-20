@@ -5,6 +5,8 @@
 //
 // Usage: xray gc_hashmap_resize.xr -- [iterations]
 
+import os
+
 struct ValueRecord {
     v: i64
 }
@@ -70,5 +72,5 @@ fn run(n: i64) {
     print("Phase 3 (nested maps): check=" + deepCheck.toString())
 }
 
-var n = len(process.args) > 0 ? i64.tryParse(process.args[0]) ?? 500 : 500
+var n = len(os.args()) > 0 ? i64.tryParse(os.args()[0]) ?? 500 : 500
 run(n)

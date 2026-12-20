@@ -1,6 +1,8 @@
 // Binary Trees Benchmark - Xray AOT version
 // All functions fully typed for AOT compilation
 
+import os
+
 class Tree {
     left: Tree?
     right: Tree?
@@ -59,5 +61,5 @@ fn run(maxDepth: i64) {
           checksum(longLivedTree).toString())
 }
 
-var maxDepth = len(process.args) > 0 ? i64.tryParse(process.args[0]) ?? 16 : 16
+var maxDepth = len(os.args()) > 0 ? i64.tryParse(os.args()[0]) ?? 16 : 16
 run(maxDepth)

@@ -1,12 +1,14 @@
+import os
+
 var parsed = 77
 var fallback = 88
 
-if (len(process.args) > 0) {
-    parsed = i64.tryParse(process.args[0]) ?? parsed
+if (len(os.args()) > 0) {
+    parsed = i64.tryParse((try! os.args())[0]) ?? parsed
 }
 
-if (len(process.args) > 1) {
-    fallback = i64.tryParse(process.args[1]) ?? fallback
+if (len(os.args()) > 1) {
+    fallback = i64.tryParse((try! os.args())[1]) ?? fallback
 }
 
 fn echo_arg(value: i64) -> i64 {

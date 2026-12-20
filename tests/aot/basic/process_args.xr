@@ -1,13 +1,15 @@
-// AOT test: standalone process.args is available in synchronous programs.
+// AOT test: standalone os.args() is available in synchronous programs.
 
-print(len(process.args))
-if (len(process.args) > 0) {
-    print(process.args[0])
+import os
+
+print(len(os.args()))
+if (len(os.args()) > 0) {
+    print((try! os.args())[0])
 } else {
     print("none")
 }
-if (len(process.args) > 1) {
-    print(process.args[1])
+if (len(os.args()) > 1) {
+    print((try! os.args())[1])
 } else {
     print("none")
 }

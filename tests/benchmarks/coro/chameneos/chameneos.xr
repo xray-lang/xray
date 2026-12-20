@@ -2,15 +2,16 @@
 // Chameneos-Redux (CLBG 经典并发 benchmark)
 // N 个变色龙在"会合点"两两配对交换颜色
 // 测试对称会合效率和协程调度吞吐
+import os
 import time
 
 var N_MEETINGS = 600000  // 会合次数
 var N_CHAMENEOS = 4      // 变色龙数量
-if (len(process.args) > 0) {
-    N_MEETINGS = i64.tryParse(process.args[0]) ?? N_MEETINGS
+if (len(os.args()) > 0) {
+    N_MEETINGS = i64.tryParse((try! os.args())[0]) ?? N_MEETINGS
 }
-if (len(process.args) > 1) {
-    N_CHAMENEOS = i64.tryParse(process.args[1]) ?? N_CHAMENEOS
+if (len(os.args()) > 1) {
+    N_CHAMENEOS = i64.tryParse((try! os.args())[1]) ?? N_CHAMENEOS
 }
 if (N_CHAMENEOS < 2) {
     N_CHAMENEOS = 2

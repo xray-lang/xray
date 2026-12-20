@@ -1,3 +1,5 @@
+import os
+
 /*
  * echo_server.xr - xray WebSocket echo server for benchmarking
  *
@@ -11,8 +13,8 @@ import ws
 import { WsConn } from ws
 
 var port = 9001
-if (len(process.args) > 0) {
-    port = i64.tryParse(process.args[0]) ?? 9001
+if (len(os.args()) > 0) {
+    port = i64.tryParse((try! os.args())[0]) ?? 9001
 }
 
 print("xray WebSocket Echo Server on port " + string(port))

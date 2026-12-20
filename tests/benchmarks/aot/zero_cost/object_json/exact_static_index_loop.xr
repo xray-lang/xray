@@ -1,3 +1,5 @@
+import os
+
 fn run(n: i64) -> i64 {
     var point: Map<string, i64> = { "x": 1, "y": 2 }
     var i = 0
@@ -12,7 +14,7 @@ fn run(n: i64) -> i64 {
 }
 
 var iterations = 2000000
-if (len(process.args) > 0) {
-    iterations = i64.tryParse(process.args[0]) ?? iterations
+if (len(os.args()) > 0) {
+    iterations = i64.tryParse((try! os.args())[0]) ?? iterations
 }
 print(run(iterations))

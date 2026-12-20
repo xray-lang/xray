@@ -1,3 +1,5 @@
+import os
+
 /*
 ** knucleotide.xr - K-Nucleotide 频率统计基准测试 xray 版本
 ** 作者：xingleixu@gmail.com
@@ -112,8 +114,8 @@ fn print_count(seq, frag) {
 
 // 执行
 var n = 1000
-if (len(process.args) > 0) {
-    n = i64.parse(process.args[0])
+if (len(os.args()) > 0) {
+    n = i64.parse((try! os.args())[0])
 }
 make_cumulative(hs_probs)
 var seq = generate_sequence(n * 5)

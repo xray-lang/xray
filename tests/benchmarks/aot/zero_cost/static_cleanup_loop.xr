@@ -1,6 +1,8 @@
+import os
+
 var iterations = 1000000
-if (len(process.args) > 0) {
-    iterations = i64.tryParse(process.args[0]) ?? iterations
+if (len(os.args()) > 0) {
+    iterations = i64.tryParse((try! os.args())[0]) ?? iterations
 }
 
 fn run_cleanup_loop(count: i64) -> i64 {

@@ -1,6 +1,8 @@
+import os
+
 fn count_args() -> i64 {
     Coro.yield()
-    return len(process.args)
+    return len((try! os.args()))
 }
 
 var task = go count_args()

@@ -1,11 +1,12 @@
 // 作者：xingleixu@gmail.com
 // 大量取消测试 (Cancel Storm)
 // 创建 N 个协程后立即取消，测试 cancel 路径效率
+import os
 import time
 
 var N = 100000  // 协程数量
-if (len(process.args) > 0) {
-    N = i64.tryParse(process.args[0]) ?? N
+if (len(os.args()) > 0) {
+    N = i64.tryParse((try! os.args())[0]) ?? N
 }
 
 print("=== Cancel Storm 测试 ===")

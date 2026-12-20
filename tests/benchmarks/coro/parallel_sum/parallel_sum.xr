@@ -1,16 +1,17 @@
 // 作者：xingleixu@gmail.com
 // 并行求和测试
 // 将大数组分成 N 份，并行计算部分和，最后汇总
+import os
 import time
 var N = 8
 // 并行度
 var SIZE = 10000000
 // 数组大小（1000万）
-if (len(process.args) > 0) {
-    N = i64.tryParse(process.args[0]) ?? N
+if (len(os.args()) > 0) {
+    N = i64.tryParse((try! os.args())[0]) ?? N
 }
-if (len(process.args) > 1) {
-    SIZE = i64.tryParse(process.args[1]) ?? SIZE
+if (len(os.args()) > 1) {
+    SIZE = i64.tryParse((try! os.args())[1]) ?? SIZE
 }
 print("=== 并行求和测试 ===")
 print("并行度:", N)

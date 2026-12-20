@@ -1,3 +1,5 @@
+import os
+
 fn check() -> i64 {
     Coro.yield()
     if (!__file__.endsWith("script_info_runtime.xr")) {
@@ -6,13 +8,7 @@ fn check() -> i64 {
     if (len(__dir__) <= 0) {
         return 2
     }
-    if (!process.file.endsWith("script_info_runtime.xr")) {
-        return 3
-    }
-    if (len(process.dir) <= 0) {
-        return 4
-    }
-    if (len(process.args) != 0) {
+    if (len((try! os.args())) != 0) {
         return 5
     }
     return 0

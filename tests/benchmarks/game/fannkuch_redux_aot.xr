@@ -1,3 +1,5 @@
+import os
+
 /*
 ** fannkuch_redux_aot.xr - Fannkuch-Redux Benchmark (AOT typed version)
 */
@@ -79,5 +81,5 @@ fn fannkuch(n: i64) {
     print("Pfannkuchen(" + n + ") = " + maxFlips)
 }
 
-var n = len(process.args) > 0 ? i64.tryParse(process.args[0]) ?? 10 : 10
+var n = len(os.args()) > 0 ? i64.tryParse(os.args()[0]) ?? 10 : 10
 fannkuch(n)

@@ -2,15 +2,16 @@
 // 动态任务池测试 (Work Pool)
 // 固定 N 个 worker 从共享队列取任务执行
 // 测试负载均衡 + 队列竞争 + 实际服务器模式
+import os
 import time
 
 var WORKERS = 8        // worker 数量
 var TASKS = 100000     // 任务总数
-if (len(process.args) > 0) {
-    WORKERS = i64.tryParse(process.args[0]) ?? WORKERS
+if (len(os.args()) > 0) {
+    WORKERS = i64.tryParse((try! os.args())[0]) ?? WORKERS
 }
-if (len(process.args) > 1) {
-    TASKS = i64.tryParse(process.args[1]) ?? TASKS
+if (len(os.args()) > 1) {
+    TASKS = i64.tryParse((try! os.args())[1]) ?? TASKS
 }
 
 print("=== Work Pool 测试 ===")

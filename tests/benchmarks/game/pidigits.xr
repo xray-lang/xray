@@ -1,5 +1,7 @@
 // pidigits - Exact translation from Lua version
 // Signed BigInt: {sign: 1|-1, digits: [low..high]}
+import os
+
 struct BigInt {
     sign: i64
     digits: Array<i64>
@@ -277,5 +279,5 @@ fn pidigits(n: i64) {
     }
 }
 
-var n = len(process.args) > 0 ? i64.tryParse(process.args[0]) ?? 30 : 30
+var n = len(os.args()) > 0 ? i64.tryParse(os.args()[0]) ?? 30 : 30
 pidigits(n)

@@ -1,3 +1,5 @@
+import os
+
 /*
  * bench_client.xr - xray WebSocket benchmark client
  *
@@ -13,8 +15,8 @@ import ws
 import time
 
 var url = "ws://127.0.0.1:9001"
-if (len(process.args) > 0) {
-    url = process.args[0]
+if (len(os.args()) > 0) {
+    url = (try! os.args())[0]
 }
 
 fn make_text(size) {

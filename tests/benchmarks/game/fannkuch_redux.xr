@@ -1,3 +1,5 @@
+import os
+
 /*
 ** fannkuch_redux.xr - Fannkuch-Redux Benchmark Xray版本
 **
@@ -106,7 +108,7 @@ fn fannkuch(n) {
 
 // 获取命令行参数或使用默认值
 var n = 10
-if (len(process.args) > 0) {
-    n = i64.parse(process.args[0])
+if (len(os.args()) > 0) {
+    n = i64.parse((try! os.args())[0])
 }
 fannkuch(n)

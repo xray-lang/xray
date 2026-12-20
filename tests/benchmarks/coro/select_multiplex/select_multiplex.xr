@@ -5,11 +5,12 @@
 //
 // [已知问题] select + default 分支 busy-loop 会饿死生产者，
 //            导致 4000 条消息就超时。详见 issue 报告。
+import os
 import time
 
 var MSGS = 1000        // 每个生产者发送的消息数
-if (len(process.args) > 0) {
-    MSGS = i64.tryParse(process.args[0]) ?? MSGS
+if (len(os.args()) > 0) {
+    MSGS = i64.tryParse((try! os.args())[0]) ?? MSGS
 }
 
 const PRODUCERS = 4

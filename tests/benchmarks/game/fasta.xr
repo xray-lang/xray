@@ -1,3 +1,5 @@
+import os
+
 /**
  * fasta.xr - FASTA DNA 序列生成基准测试 xray 版本
  * 
@@ -125,7 +127,7 @@ fn random_fasta(id, desc, chars, probs, count) {
  */
 fn main() {
     // 序列长度参数（从命令行读取，默认 1000）
-    var n = len(process.args) > 0 ? i64.tryParse(process.args[0]) ?? 1000 : 1000
+    var n = len((try! os.args())) > 0 ? i64.tryParse((try! os.args())[0]) ?? 1000 : 1000
     // 预处理：将概率转换为累积概率
     make_cumulative(iub_probs)
     make_cumulative(hs_probs)

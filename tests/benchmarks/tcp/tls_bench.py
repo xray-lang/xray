@@ -191,7 +191,7 @@ def parse_results(stdout):
 def run_xray_tls_client(xray_bin, host, port, mode, cert_file, timeout):
     env = os.environ.copy()
     env["SSL_CERT_FILE"] = str(cert_file)
-    cmd = [xray_bin, str(SCRIPT_DIR / "tls_client.xr"), "--", host, str(port), mode]
+    cmd = [xray_bin, str(SCRIPT_DIR / "tls_client.xr"), host, str(port), mode]
     proc = subprocess.run(cmd, text=True, encoding="utf-8", errors="strict",
                           capture_output=True, env=env, timeout=timeout)
     if proc.returncode != 0:

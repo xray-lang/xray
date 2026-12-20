@@ -1,3 +1,4 @@
+import os
 import { Semaphore, CountdownLatch, EventCount, WorkQueue, ResultGroup } from sync
 // Work pool benchmark using ResultGroup for batched result aggregation.
 
@@ -6,14 +7,14 @@ import time
 var WORKERS = 8
 var TASKS = 100000
 var BATCH = 64
-if (len(process.args) > 0) {
-    WORKERS = i64.tryParse(process.args[0]) ?? WORKERS
+if (len(os.args()) > 0) {
+    WORKERS = i64.tryParse((try! os.args())[0]) ?? WORKERS
 }
-if (len(process.args) > 1) {
-    TASKS = i64.tryParse(process.args[1]) ?? TASKS
+if (len(os.args()) > 1) {
+    TASKS = i64.tryParse((try! os.args())[1]) ?? TASKS
 }
-if (len(process.args) > 2) {
-    BATCH = i64.tryParse(process.args[2]) ?? BATCH
+if (len(os.args()) > 2) {
+    BATCH = i64.tryParse((try! os.args())[2]) ?? BATCH
 }
 if (WORKERS < 1) {
     WORKERS = 1

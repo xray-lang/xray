@@ -1,3 +1,5 @@
+import os
+
 struct Profile {
     id: i64
     active: bool
@@ -18,7 +20,7 @@ fn run(n: i64) -> i64 {
 }
 
 var iterations = 20000
-if (len(process.args) > 0) {
-    iterations = i64.tryParse(process.args[0]) ?? iterations
+if (len(os.args()) > 0) {
+    iterations = i64.tryParse((try! os.args())[0]) ?? iterations
 }
 print(run(iterations))

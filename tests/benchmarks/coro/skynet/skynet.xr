@@ -3,6 +3,7 @@
 // 经典的协程性能测试，创建树形结构的协程
 // 每个节点创建10个子节点，叶节点返回自己的序号
 // 最终汇总所有叶节点的值
+import os
 import time
 
 fn recv_int(ch: Channel<i64>, fallback: i64) -> i64 {
@@ -51,7 +52,7 @@ fn calc_total(depth: i64) -> i64 {
 }
 
 // 主程序
-const depth = len(process.args) > 0 ? (i64.tryParse(process.args[0]) ?? 6) : 6
+const depth = len(os.args()) > 0 ? (i64.tryParse(os.args()[0]) ?? 6) : 6
 print("=== Skynet 测试 ===")
 print("深度:", depth)
 print("预计协程数:", calc_total(depth))

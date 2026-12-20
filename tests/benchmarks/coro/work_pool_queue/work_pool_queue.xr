@@ -1,3 +1,4 @@
+import os
 import { Semaphore, CountdownLatch, EventCount, WorkQueue, ResultGroup } from sync
 // Native sharded work queue benchmark.
 
@@ -5,11 +6,11 @@ import time
 
 var WORKERS = 8
 var TASKS = 100000
-if (len(process.args) > 0) {
-    WORKERS = i64.tryParse(process.args[0]) ?? WORKERS
+if (len(os.args()) > 0) {
+    WORKERS = i64.tryParse((try! os.args())[0]) ?? WORKERS
 }
-if (len(process.args) > 1) {
-    TASKS = i64.tryParse(process.args[1]) ?? TASKS
+if (len(os.args()) > 1) {
+    TASKS = i64.tryParse((try! os.args())[1]) ?? TASKS
 }
 if (WORKERS < 1) {
     WORKERS = 1

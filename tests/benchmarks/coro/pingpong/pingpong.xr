@@ -1,11 +1,12 @@
 // 作者：xingleixu@gmail.com
 // 协程切换性能测试（pingpong）
 // 两个协程通过 channel 互相发送消息，测试切换延迟
+import os
 import time
 var N = 1000000
 // 默认100万次
-if (len(process.args) > 0) {
-    N = i64.tryParse(process.args[0]) ?? N
+if (len(os.args()) > 0) {
+    N = i64.tryParse((try! os.args())[0]) ?? N
 }
 print("=== Pingpong 测试 ===")
 print("消息次数:", N)

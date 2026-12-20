@@ -2,15 +2,16 @@
 // 多级管道测试 (Pipeline)
 // 数据流经 N 级处理阶段，每级一个协程
 // 测试管道吞吐量 + 背压 + 多级通道串联
+import os
 import time
 
 var STAGES = 100     // 管道级数
 var ITEMS = 100000   // 数据项数
-if (len(process.args) > 0) {
-    STAGES = i64.tryParse(process.args[0]) ?? STAGES
+if (len(os.args()) > 0) {
+    STAGES = i64.tryParse((try! os.args())[0]) ?? STAGES
 }
-if (len(process.args) > 1) {
-    ITEMS = i64.tryParse(process.args[1]) ?? ITEMS
+if (len(os.args()) > 1) {
+    ITEMS = i64.tryParse((try! os.args())[1]) ?? ITEMS
 }
 
 print("=== Pipeline 测试 ===")
