@@ -61,5 +61,40 @@
     "unset_env": ["TMPDIR", "TMP", "TEMP"],
     "stdout_windows_utf8": "C:\\Windows\\Temp\n",
     "stdout_posix_utf8": "/tmp\n"
+  },
+  "arguments": {
+    "source": "arguments.xr",
+    "arguments": ["plain", "", "two words", "--sandbox", "--", "-h", "quoted \"value\\", "雪"],
+    "set_env": {},
+    "unset_env": [],
+    "stdout_utf8": "8\n[plain]\n[]\n[two words]\n[--sandbox]\n[--]\n[-h]\n[quoted \"value\\]\n[雪]\n"
+  },
+  "no_arguments": {
+    "source": "arguments.xr",
+    "set_env": {},
+    "unset_env": [],
+    "stdout_utf8": "0\n"
+  },
+  "host_bytes": {
+    "source": "host_bytes.xr",
+    "arguments": ["a\udcff", "ok"],
+    "set_env": {"XRAY_HOST_ENV_TEST_BYTES": "\udcffz", "TMPDIR": "\udcff", "TMP": "", "TEMP": "xray-temp"},
+    "unset_env": ["XRAY_HOST_ENV_TEST_MISSING"],
+    "stdout_windows_utf8": "[97, 237, 179, 191]\n[111, 107]\nUtf8Error.InvalidUtf8\n[237, 179, 191, 122]\ntrue\nUtf8Error.InvalidUtf8\nUtf8Error.InvalidUtf8\nxray-temp\n",
+    "stdout_posix_utf8": "[97, 255]\n[111, 107]\nUtf8Error.InvalidUtf8\n[255, 122]\ntrue\nUtf8Error.InvalidUtf8\nUtf8Error.InvalidUtf8\nxray-temp\n"
+  },
+  "deleted_directory": {
+    "source": "lost_directory.xr",
+    "directory": "deleted",
+    "set_env": {},
+    "unset_env": [],
+    "stdout_utf8": ".: read: the working directory is unavailable\n"
+  },
+  "directory_name_is_not_text": {
+    "source": "lost_directory.xr",
+    "directory": "\udcff",
+    "set_env": {},
+    "unset_env": [],
+    "stdout_utf8": "not text: {work}/\ufffd\n"
   }
 }

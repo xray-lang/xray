@@ -1,4 +1,4 @@
-"""Check controlled environment reads and writes through the register VM and native executable."""
+"""Check the environment, arguments and working directory a program sees through the register VM and native executable."""
 
 from __future__ import annotations
 
@@ -40,8 +40,8 @@ def main() -> None:
     failures = []
     records = []
 
-    def run(label, command, environment):
-        result = proc.run(command, cwd=work, env=environment, timeout=30)
+    def run(label, command, environment, cwd=work):
+        result = proc.run(command, cwd=cwd, env=environment, timeout=30)
         (work / f"{label}.stdout").write_bytes(result.stdout)
         (work / f"{label}.stderr").write_bytes(result.stderr)
         records.append({"name": label, "argv": result.argv, "exit": result.returncode,
@@ -56,9 +56,36 @@ def main() -> None:
     if not version.ok or version.stderr:
         raise SystemExit(f"could not identify xray; artifacts: {work}")
 
+    # POSIX alone can run a program in a directory that is gone or is not text.
+    # macOS file systems refuse to create the second one.
+    def run_case(label, command, environment, directory):
+        if directory is None:
+            return run(label, command, environment)
+        place = work / directory
+        place.mkdir(exist_ok=True)
+        if directory == "deleted":
+            command = ["/bin/sh", "-c", 'rmdir "$0" && exec "$@"', place, *command]
+        return run(label, command, environment, place)
+
+    def unavailable(directory):
+        if directory is None:
+            return None
+        if os.name == "nt":
+            return "Windows keeps the working directory open and its name is text"
+        try:
+            (work / directory).mkdir()
+        except OSError as error:
+            return f"the file system refuses the name: {error.strerror}"
+        (work / directory).rmdir()
+        return None
+
     executables = {}
     for name, case in cases.items():
         if args.case and name not in args.case:
+            continue
+        directory, arguments = case.get("directory"), case.get("arguments", [])
+        if reason := unavailable(directory):
+            print(f"skipped {name}: {reason}")
             continue
         source = fixtures / case["source"]
         if source not in executables:
@@ -81,12 +108,12 @@ def main() -> None:
         output_key = "stdout_utf8"
         if output_key not in case:
             output_key = "stdout_windows_utf8" if os.name == "nt" else "stdout_posix_utf8"
-        expected = (0, case[output_key].encode("utf-8"), b"", False)
-        vm = observed(run(name + "-vm", [binary, "run", source], runtime_env))
+        expected = (0, case[output_key].replace("{work}", str(work)).encode("utf-8"), b"", False)
+        vm = observed(run_case(name + "-vm", [binary, "run", source, *arguments], runtime_env, directory))
         if vm != expected:
             failures.append((name, "VM result", vm, expected))
         if executable := executables[source]:
-            native = observed(run(name + "-native", [executable], runtime_env))
+            native = observed(run_case(name + "-native", [executable, *arguments], runtime_env, directory))
             if native != expected or native != vm:
                 failures.append((name, "native result and VM parity", native, vm, expected))
 

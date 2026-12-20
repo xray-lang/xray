@@ -2,10 +2,10 @@ import os
 import { Pipe, Process, ProcessOptions } from sys
 
 fn exercise() {
-    const windows = os.platform() == "windows"
-    const program = os.getenv("XRAY_PROCESS_PROBE_EXE")!
-    const cwd = windows ? os.getenv("SystemRoot")! : "/"
-    const args: Array<string> = ["-I", os.getenv("XRAY_PROCESS_PROBE_SCRIPT")!, cwd, "quoted \"value\\", ""]
+    const windows = os.platform() == os.Platform.Windows
+    const program = try! os.env("XRAY_PROCESS_PROBE_EXE")!
+    const cwd = windows ? try! os.env("SystemRoot")! : "/"
+    const args: Array<string> = ["-I", try! os.env("XRAY_PROCESS_PROBE_SCRIPT")!, cwd, "quoted \"value\\", ""]
     const environment: Map<string, string> = {"XRAY_ARGV_FRAME_MESSAGE": "from argv", "XRAY_UNUSED": "other"}
     const input = Pipe.open()!
     const out = Pipe.open()!

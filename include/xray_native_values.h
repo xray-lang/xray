@@ -243,23 +243,18 @@ typedef struct XrtNativeFileWrite {
 /* Borrows data through one synchronous host transfer. A refusal returns -1,
  * and a short transfer returns its actual byte count. */
 XRAY_API int64_t xrt_native_host_file_write(uint32_t callable, const XrtNativeFileWrite *, uint32_t source_id);
-typedef struct XrtNativeHostStringLookup {
-    const XrtValueImage *image;
-    uint32_t result_type;
-    const XrtManagedHeader *name;
-} XrtNativeHostStringLookup;
-/* Environment lookup borrows a name. Account queries have no name operand.
- * A query returns an owned String, including an empty value, or NULL for
- * None. Check for cancellation before replacing the caller's Nullable home. */
-XRAY_API XrtManagedHeader *xrt_native_host_optional_string_query(uint32_t callable,
-    const XrtNativeHostStringLookup *, uint32_t source_id);
+/* Host bytes as an owned Array<u8>, or NULL when the host has no such value.
+ * Only an environment value borrows a name; other queries pass NULL. Blocks
+ * hold NUL-terminated entries. The bytes need not be UTF-8. */
+XRAY_API XrtManagedHeader *xrt_native_host_bytes_query(uint32_t callable, const XrtManagedHeader *name,
+    uint32_t source_id);
+/* Records what main received. A program that reads its arguments calls this
+ * before its entry. */
+XRAY_API void xrt_native_program_arguments(int count, char **values);
 /* Borrow whole Strings synchronously. An unset supplies no value backing.
  * Check the execution status before using the result of a host operation. */
 XRAY_API bool xrt_native_host_environment_edit(uint32_t callable, const XrtManagedHeader *name,
     const XrtManagedHeader *value, uint32_t source_id);
-/* Publish an owned Array<String> after releasing the process snapshot.
- * Failure returns NULL and publishes no owner. */
-XRAY_API XrtManagedHeader *xrt_native_host_environment_snapshot(uint32_t source_id);
 /* The admitted Path home must match the canonical type in its receiving image. */
 XRAY_API bool xrt_native_host_chdir(const XrtManagedHeader *, const XrtValueImage *, uint32_t type, uint32_t source_id);
 XRAY_API bool xrt_native_host_chmod(const XrtManagedHeader *, const XrtValueImage *, uint32_t type, int64_t mode,

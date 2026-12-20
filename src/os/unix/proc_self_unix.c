@@ -130,7 +130,7 @@ static XrOsIoStatus proc_self_account_text(const XrOsIoPolicy *policy, bool home
         if (io.status == XR_OS_IO_OK) {
             const char *text = home ? found->pw_dir : found->pw_name;
             size_t length = 0;
-            if (proc_self_utf8(&io, text, &length)) {
+            if (io_length(&io, text, &length)) {
                 if (home && !length) io_status(&io, XR_OS_IO_BAD_ARGUMENT);
                 else {
                     result = io_alloc(&io, length + 1);
@@ -158,16 +158,13 @@ XR_FUNC XrOsIoStatus xr_os_io_system_homedir(const XrOsIoPolicy *policy, char **
  * outside this lock. */
 static pthread_mutex_t environment_lock = PTHREAD_MUTEX_INITIALIZER;
 
-XR_FUNC XrOsIoStatus xr_os_io_environment_get(const XrOsIoPolicy *policy,
+XR_FUNC XrOsIoStatus xr_os_io_environment_bytes(const XrOsIoPolicy *policy,
     const char *name, char **output) {
     if (!io_policy_valid(policy) || !name || !output || *output) return XR_OS_IO_BAD_ARGUMENT;
-    XrIoContext io = {policy, XR_OS_IO_OK};
     if (!*name || strchr(name, '=')) return XR_OS_IO_BAD_ARGUMENT;
-    size_t length = 0;
-    if (!proc_self_utf8(&io, name, &length)) return io.status;
-
+    XrIoContext io = {policy, XR_OS_IO_OK};
     char *result = NULL;
-    size_t capacity = 0;
+    size_t length = 0, capacity = 0;
     for (;;) {
         if (pthread_mutex_lock(&environment_lock) != 0) {
             io_status(&io, XR_OS_IO_IO);
@@ -176,21 +173,30 @@ XR_FUNC XrOsIoStatus xr_os_io_environment_get(const XrOsIoPolicy *policy,
         const char *value = getenv(name);
         if (!value) io_status(&io, XR_OS_IO_NOT_FOUND);
         else (void)io_length(&io, value, &length);
-        if (io.status == XR_OS_IO_OK && length < capacity) {
-            memcpy(result, value, length + 1);
-            (void)pthread_mutex_unlock(&environment_lock);
-            break;
-        }
+        const bool complete = io.status == XR_OS_IO_OK && length < capacity;
+        if (complete) memcpy(result, value, length + 1);
         (void)pthread_mutex_unlock(&environment_lock);
-        if (io.status != XR_OS_IO_OK) break;
+        if (complete || io.status != XR_OS_IO_OK) break;
         io_free(&io, result);
         capacity = length + 1;
         result = io_alloc(&io, capacity);
         if (!result) break;
     }
-    if (io.status == XR_OS_IO_OK) (void)proc_self_utf8(&io, result, &length);
     if (io.status == XR_OS_IO_OK) *output = result;
     else io_free(&io, result);
+    return io.status;
+}
+
+XR_FUNC XrOsIoStatus xr_os_io_environment_get(const XrOsIoPolicy *policy,
+    const char *name, char **output) {
+    if (!io_policy_valid(policy) || !name || !output || *output) return XR_OS_IO_BAD_ARGUMENT;
+    XrIoContext io = {policy, XR_OS_IO_OK};
+    size_t length = 0;
+    if (!proc_self_utf8(&io, name, &length)) return io.status;
+    char *value = NULL;
+    io_status(&io, xr_os_io_environment_bytes(policy, name, &value));
+    if (io.status == XR_OS_IO_OK && proc_self_utf8(&io, value, &length)) *output = value;
+    else io_free(&io, value);
     return io.status;
 }
 
@@ -224,103 +230,67 @@ XR_FUNC XrOsIoStatus xr_os_io_environment_set(const XrOsIoPolicy *policy,
     return XR_OS_IO_OK;
 }
 
-typedef struct PosixEnvironmentBlock {
-    XrOsIoPolicy memory;
-    size_t used;
-    unsigned char entries[];
-} PosixEnvironmentBlock;
-
-/* The storage is private and large enough to attempt a bounded copy.
- * No policy or request callbacks run while libc storage is borrowed. */
-static bool posix_environment_copy(PosixEnvironmentBlock *block, size_t capacity) {
-#if defined(XR_OS_MACOS)
-    char *const *entries = *_NSGetEnviron();
-#else
-    char *const *entries = environ;
-#endif
+/* Joins ENTRIES as terminated strings and returns the bytes they need. Nothing
+ * is written past CAPACITY, so a short buffer only measures. */
+static size_t proc_self_join(char *const *entries, size_t count, char *block, size_t capacity) {
     size_t used = 0;
-    for (; entries && *entries; ++entries) {
-        const size_t remaining = capacity - used;
-        if (remaining <= sizeof(size_t)) return false;
-        const size_t text_capacity = remaining - sizeof(size_t);
-        const size_t length = strnlen(*entries, text_capacity);
-        if (length == text_capacity) return false;
-        memcpy(block->entries + used, &length, sizeof(length));
-        used += sizeof(length);
-        memcpy(block->entries + used, *entries, length + 1);
-        used += length + 1;
+    for (size_t i = 0; i < count && entries[i]; ++i) {
+        const size_t size = strlen(entries[i]) + 1;
+        if (used <= capacity && size <= capacity - used) memcpy(block + used, entries[i], size);
+        used += size;
     }
-    block->used = used;
-    return true;
+    return used;
 }
 
-static XrOsIoStatus posix_environment_snapshot_lock(void *context, bool (*current)(void *, size_t), size_t work) {
+XR_FUNC XrOsIoStatus xr_os_io_environment_block(const XrOsIoPolicy *policy, char **output, size_t *length) {
+    if (!io_policy_valid(policy) || !output || *output || !length) return XR_OS_IO_BAD_ARGUMENT;
+    XrIoContext io = {policy, XR_OS_IO_OK};
+    char *block = NULL;
+    size_t capacity = 0;
     for (;;) {
-        if (!current(context, work)) return XR_OS_IO_CANCELLED;
-        const int locked = pthread_mutex_trylock(&environment_lock);
-        if (!locked) return XR_OS_IO_OK;
-        if (locked != EBUSY || pthread_mutex_lock(&environment_lock) != 0) return XR_OS_IO_IO;
-        (void)pthread_mutex_unlock(&environment_lock);
-    }
-}
-
-XR_FUNC XrOsIoStatus xr_os_io_environment_snapshot_open(const XrOsIoPolicy *memory,
-    XrOsEnvironmentSnapshot *snapshot, void *context, bool (*current)(void *context, size_t work)) {
-    if (!io_policy_valid(memory) || !snapshot || snapshot->block || !current) return XR_OS_IO_BAD_ARGUMENT;
-    if (!current(context, 1)) return XR_OS_IO_CANCELLED;
-
-    XrIoContext io = {memory, XR_OS_IO_OK};
-    size_t capacity = 256;
-    for (;;) {
-        PosixEnvironmentBlock *block = io_alloc(&io, sizeof(*block) + capacity);
-        if (!block) return io.status;
-
-        const XrOsIoStatus locked = posix_environment_snapshot_lock(context, current, capacity);
-        bool complete = false;
-        if (locked == XR_OS_IO_OK) {
-            complete = posix_environment_copy(block, capacity);
-            (void)pthread_mutex_unlock(&environment_lock);
+        if (pthread_mutex_lock(&environment_lock) != 0) {
+            io_free(&io, block);
+            return XR_OS_IO_IO;
         }
-        if (complete) {
-            block->memory = *memory;
-            snapshot->block = block;
+#if defined(XR_OS_MACOS)
+        char *const *entries = *_NSGetEnviron();
+#else
+        char *const *entries = environ;
+#endif
+        const size_t needed = entries ? proc_self_join(entries, SIZE_MAX, block, capacity) : 0;
+        (void)pthread_mutex_unlock(&environment_lock);
+        if (block && needed <= capacity) {
+            block[needed] = '\0';
+            *output = block;
+            *length = needed;
             return XR_OS_IO_OK;
         }
         io_free(&io, block);
-        if (locked != XR_OS_IO_OK) return locked;
-        if (capacity > (SIZE_MAX - sizeof(*block)) / 2) return XR_OS_IO_OVERFLOW;
-        capacity *= 2;
+        capacity = needed;
+        block = io_alloc(&io, capacity + 1);
+        if (!block) return io.status;
     }
 }
 
-XR_FUNC XrOsIoStatus xr_os_io_environment_snapshot_each(const XrOsIoPolicy *policy,
-    const XrOsEnvironmentSnapshot *snapshot, bool (*current)(void *context, size_t work),
-    XrOsIoStatus (*visitor)(void *context, const char *text, size_t length)) {
-    if (!io_policy_valid(policy) || !snapshot || !snapshot->block || !current || !visitor)
-        return XR_OS_IO_BAD_ARGUMENT;
-    const PosixEnvironmentBlock *block = snapshot->block;
-    size_t offset = 0;
-    while (offset < block->used) {
-        size_t length;
-        memcpy(&length, block->entries + offset, sizeof(length));
-        offset += sizeof(length);
-        if (!current(policy->context, length + 1)) return XR_OS_IO_CANCELLED;
-        const char *entry = (const char *)block->entries + offset;
-        const XrOsIoStatus visited = visitor(policy->context, entry, length);
-        if (visited != XR_OS_IO_OK) return visited;
-        offset += length + 1;
-    }
-    return current(policy->context, 1) ? XR_OS_IO_OK : XR_OS_IO_CANCELLED;
+static int program_argument_count;
+static char *const *program_argument_values;
+
+XR_FUNC void xr_os_program_arguments_set(int count, char *const *values) {
+    program_argument_count = count > 0 ? count : 0;
+    program_argument_values = values;
 }
 
-XR_FUNC XrOsIoStatus xr_os_io_environment_snapshot_close(XrOsEnvironmentSnapshot *snapshot) {
-    if (!snapshot) return XR_OS_IO_BAD_ARGUMENT;
-    PosixEnvironmentBlock *block = snapshot->block;
-    if (block) {
-        const XrOsIoPolicy memory = block->memory;
-        snapshot->block = NULL;
-        memory.free(memory.context, block);
-    }
+XR_FUNC XrOsIoStatus xr_os_io_program_arguments(const XrOsIoPolicy *policy, char **output, size_t *length) {
+    if (!io_policy_valid(policy) || !output || *output || !length) return XR_OS_IO_BAD_ARGUMENT;
+    XrIoContext io = {policy, XR_OS_IO_OK};
+    const size_t count = (size_t)program_argument_count;
+    const size_t needed = proc_self_join(program_argument_values, count, NULL, 0);
+    char *block = io_alloc(&io, needed + 1);
+    if (!block) return io.status;
+    (void)proc_self_join(program_argument_values, count, block, needed);
+    block[needed] = '\0';
+    *output = block;
+    *length = needed;
     return XR_OS_IO_OK;
 }
 

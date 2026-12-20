@@ -95,8 +95,8 @@ XR_FUNC int cmd_toolchain(const XrCliInvocation *inv) {
         (inv->options.count && (!inv->options.spec || !inv->options.present)))return XR_CLI_EXIT_USAGE;
     const char *action=inv->positionals[0];bool use=!strcmp(action,"use"),reset=!strcmp(action,"reset");
     bool list=!strcmp(action,"list"),path_only=!strcmp(action,"config-path"),probe=!strcmp(action,"probe");
-    if(inv->passthrough_argc || (!probe && (xr_cli_opt_present(&inv->options,"provider") ||
-        xr_cli_opt_present(&inv->options,"profile") || xr_cli_opt_present(&inv->options,"refresh"))))return XR_CLI_EXIT_USAGE;
+    if(!probe && (xr_cli_opt_present(&inv->options,"provider") ||
+        xr_cli_opt_present(&inv->options,"profile") || xr_cli_opt_present(&inv->options,"refresh")))return XR_CLI_EXIT_USAGE;
     if(!probe && ((!use && !reset && !list && !path_only) || inv->positional_count!=(use ? 2 : 1) ||
         (!use && (xr_cli_opt_present(&inv->options,"cc") || xr_cli_opt_present(&inv->options,"zig"))) ||
         (path_only && xr_cli_opt_present(&inv->options,"target")) ||

@@ -1,3 +1,4 @@
+import os
 import io
 import path
 
@@ -19,7 +20,7 @@ var resolvedFile = io.realpath(file)!
 print(len(resolvedDir.toString()) > 0)
 print(len(resolvedFile.toString()) > 0)
 
-var oldCwd = io.cwd()
+var oldCwd = os.cwd()
 print(io.chdir(dir))
 print(io.realpath(path.from("."))!.toString() == resolvedDir.toString())
 print(io.chdir(oldCwd))

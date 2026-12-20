@@ -1,6 +1,8 @@
-// os — typed public process/environment surface over private platform syscalls.
+// os — facts about the host, and the process this program runs in.
 
 import sys
+import { Path } from path
+import { IoError } from "std/io/_error"
 import { Pipe, Process, ProcessOptions } from sys
 
 const EXEC_READ_CHUNK_BYTES: i64 = 65536
@@ -65,105 +67,145 @@ fn _capturePipe(readEnd: i64, writeEnd: i64, maxBytes: i64) -> _CapturedOutput? 
     return null
 }
 
-// Path separator and line ending are derived from the platform name rather
-// than queried, so the host reports one fact and the two spellings of it
-// cannot disagree.
-export fn platform() -> string { return __platform() }
-export fn arch() -> string { return __arch() }
-export fn sep() -> string {
-    if (__platform() == "windows") { return "\\" }
-    return "/"
+export enum Platform { MacOS, Linux, Windows, Other }
+
+fn _hostPlatform() -> Platform {
+    const name = __platform()
+    if (name == "darwin") { return Platform.MacOS }
+    if (name == "linux") { return Platform.Linux }
+    if (name == "windows") { return Platform.Windows }
+    return Platform.Other
 }
-export fn eol() -> string {
-    if (__platform() == "windows") { return "\r\n" }
+const _windows: bool = __platform() == "windows"
+
+fn _lineEnding() -> string {
+    if (_windows) { return "\r\n" }
     return "\n"
 }
+export const eol: string = _lineEnding()
 
-export fn getenv(name: string) -> string? {
-    if (len(name) == 0) { return null }
-    return __getenv(name)
-}
-export fn setenv(name: string, value: string) -> bool {
-    if (len(name) == 0) { return false }
-    return __setenv(name, value)
-}
-export fn unsetenv(name: string) -> bool {
-    if (len(name) == 0) { return false }
-    return __unsetenv(name)
-}
-// Entries without a separator, or with an empty name, are not bindings.
-// Keeping that rule here gives the VM and AOT leaves one shared policy owner.
-export fn environ() -> Map<string, string> {
-    var out = Map<string, string>()
-    for (entry in __environBlock()) {
-        var eq = entry.indexOf("=")
-        if (eq <= 0) { continue }
-        out.set(entry.slice(0, eq), entry.slice(eq + 1))
-    }
-    return out
-}
-export fn exit(code: i64 = 0) { __exit(code) }
-export fn getpid() -> i64 { return __getpid() }
-export fn getcwd() -> string { return __getcwd() }
+export fn platform() -> Platform { return _hostPlatform() }
+export fn arch() -> string { return __arch() }
 export fn hostname() -> string { return __hostname() }
-// The environment names the temporary root; the platform default applies only
-// when nothing does. An empty value is not an answer and does not stop the
-// chain. No host call is involved, so this belongs here rather than in C.
-export fn tmpdir() -> string {
-    var named = __getenv("TMPDIR")
-    if (named != null && len(named!) > 0) { return named! }
-    named = __getenv("TMP")
-    if (named != null && len(named!) > 0) { return named! }
-    named = __getenv("TEMP")
-    if (named != null && len(named!) > 0) { return named! }
-    if (platform() == "windows") { return "C:\\Windows\\Temp" }
-    return "/tmp"
-}
-// The host answer wins; environment fallback policy is shared by both
-// backends in this source body instead of being duplicated in native code.
-export fn username() -> string? {
-    var system = __systemUsername()
-    if (system != null && len(system!) > 0) { return system }
-    if (platform() == "windows") {
-        var named = __getenv("USERNAME")
-        if (named != null && len(named!) > 0) { return named }
-    }
-    var user = __getenv("USER")
-    if (user != null && len(user!) > 0) { return user }
-    var login = __getenv("LOGNAME")
-    if (login != null && len(login!) > 0) { return login }
-    return null
-}
-// The environment wins over the host's record, which is what lets a caller
-// redirect the home directory for a process. USERPROFILE is consulted only on
-// Windows, where it is the platform's own spelling of the same thing.
-export fn homedir() -> string? {
-    var home = __getenv("HOME")
-    if (home != null && len(home!) > 0) { return home }
-    if (platform() == "windows") {
-        var profile = __getenv("USERPROFILE")
-        if (profile != null && len(profile!) > 0) { return profile }
-    }
-    var system = __systemHomedir()
-    if (system != null && len(system!) > 0) { return system }
-    return null
-}
-export fn uid() -> i64? { return __uid() }
-export fn gid() -> i64? { return __gid() }
 export fn cpuCount() -> i64 {
-    var count = __cpuCount()
+    const count = __cpuCount()
     if (count > 0) { return count }
     return 1
 }
-export fn ppid() -> i64 { return __ppid() }
-export fn kill(pid: i64, signal: i64 = 15) -> bool { return __kill(pid, signal) }
 export fn totalMemory() -> i64 { return __totalMemory() }
 export fn freeMemory() -> i64 { return __freeMemory() }
-export fn uptime() -> f64 { return __uptime() }
-export fn loadavg() -> Array<f64>? { return __loadavg() }
+// Milliseconds since the host started.
+export fn uptime() -> i64 { return (__uptime() * 1000.0) as i64 }
+// Averages over one, five and fifteen minutes, or null on a host without them.
+export fn loadAverage() -> Array<f64>? { return __loadavg() }
+
+// Arguments and environment entries are host bytes. The functions that return
+// text check it, and the ones that end in Bytes return what the host holds.
+fn _entries(block: Array<u8>) -> Array<Array<u8>> {
+    var out: Array<Array<u8>> = []
+    var start = 0
+    for (var i = 0; i < len(block); i++) {
+        if (block[i] != 0) { continue }
+        var entry: Array<u8> = []
+        entry.appendFrom(block[start:i])
+        out.push(entry)
+        start = i + 1
+    }
+    return out
+}
+
+// The arguments a program was started with, without the program's own name.
+export fn argsBytes() -> Array<Array<u8>> { return _entries(__argumentBlock()!) }
+export fn args() throws(Utf8Error) -> Array<string> {
+    var out: Array<string> = []
+    for (entry in argsBytes()) { out.push(string.fromUtf8(entry[:])) }
+    return out
+}
+
+// Null means that no such variable is set. No variable has a name that is
+// empty or contains "=" or NUL.
+export fn envBytes(name: string) -> Array<u8>? { return __envValue(name) }
+export fn env(name: string) throws(Utf8Error) -> string? {
+    const value = __envValue(name)
+    if (value == null) { return null }
+    return string.fromUtf8(value![:])
+}
+// Entries without a separator, or with an empty name, are not variables. When
+// the host holds one name twice, the first is the one that env reads.
+export fn environment() throws(Utf8Error) -> Map<string, string> {
+    var out = Map<string, string>()
+    for (entry in _entries(__environmentBlock()!)) {
+        const text = string.fromUtf8(entry[:])
+        const eq = text.indexOf("=")
+        if (eq <= 0) { continue }
+        const name = text.slice(0, eq)
+        if (out.get(name) == null) { out.set(name, text.slice(eq + 1)) }
+    }
+    return out
+}
+// False means that the host refused the change. Children inherit the result.
+export fn setEnv(name: string, value: string) -> bool { return __setenv(name, value) }
+export fn unsetEnv(name: string) -> bool { return __unsetenv(name) }
+
+export fn pid() -> i64 { return __getpid() }
+export fn parentPid() -> i64 { return __ppid() }
+export fn uid() -> i64? { return __uid() }
+export fn gid() -> i64? { return __gid() }
+
+// A chain of sources goes on past a value that is empty or is not text,
+// because neither one answers the question.
+fn _answer(value: Array<u8>?) -> string? {
+    if (value == null || len(value!) == 0) { return null }
+    return try? string.fromUtf8(value![:])
+}
+fn _firstVariable(names: Array<string>) -> string? {
+    for (name in names) {
+        const value = _answer(__envValue(name))
+        if (value != null) { return value }
+    }
+    return null
+}
+// The account record decides who the user is; variables only fill in for it.
+export fn username() -> string? {
+    const account = _answer(__accountName())
+    if (account != null) { return account }
+    if (_windows) { return _firstVariable(["USERNAME"]) }
+    return _firstVariable(["USER", "LOGNAME"])
+}
+// Variables win over the account record, so that a caller can move the home
+// directory of a process.
+export fn homeDir() -> Path? {
+    var found: string? = null
+    if (_windows) { found = _firstVariable(["HOME", "USERPROFILE"]) }
+    else { found = _firstVariable(["HOME"]) }
+    if (found == null) { found = _answer(__accountHome()) }
+    if (found == null) { return null }
+    return Path(found!)
+}
+export fn tempDir() -> Path {
+    const found = _firstVariable(["TMPDIR", "TMP", "TEMP"])
+    if (found != null) { return Path(found!) }
+    if (_windows) { return Path("C:\\Windows\\Temp") }
+    return Path("/tmp")
+}
+export fn cwd() throws(IoError) -> Path {
+    const held = __workingDirectory()
+    if (held == null) {
+        throw IoError.Failed { path: ".", action: "read", reason: "the working directory is unavailable" }
+    }
+    const name = held!
+    const text = _answer(name)
+    if (text == null) { throw IoError.InvalidUtf8 { path: string.fromUtf8Lossy(name[:]) } }
+    return Path(text!)
+}
+
+// Ends the process at once. Pending defer blocks do not run.
+export fn exit(code: i64 = 0) { __exit(code) }
+// False means that the host refused, as for a process that does not exist.
+export fn kill(pid: i64, signal: i64 = 15) -> bool { return __kill(pid, signal) }
 
 fn _spawnExecChild(command: string, stdoutWrite: i64, stderrWrite: i64) -> Process? {
-    if (platform() == "windows") {
+    if (_windows) {
         const id = __execShellSpawn(command, stdoutWrite, stderrWrite)
         if (id <= 0) { return null }
         return Process(id, false)

@@ -2213,12 +2213,12 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     case XR_RBC_VALUE_HOST_LOAD_AVERAGE:
         return !a.source && !a.other && !a.index && !a.first && !a.count && !a.window &&
             rbc_value_host_nullable_backing(module, code, a.result, XRT_VALUE_ARRAY_F64);
-    case XR_RBC_VALUE_HOST_OPTIONAL_STRING_QUERY:
+    case XR_RBC_VALUE_HOST_BYTES_QUERY:
         return !a.other && !a.first && !a.count && !a.window &&
-            xr_native_host_shape(a.index) == XR_NATIVE_HOST_OPTIONAL_STRING_QUERY &&
-            (a.index == XR_NATIVE_CALLABLE_OS_GETENV ?
+            xr_native_host_shape(a.index) == XR_NATIVE_HOST_BYTES_QUERY &&
+            (a.index == XR_NATIVE_CALLABLE_OS_ENV_VALUE ?
                 rbc_value_string(module, code, a.source, false) : !a.source) &&
-            rbc_value_host_nullable_backing(module, code, a.result, XRT_VALUE_STRING);
+            rbc_value_host_nullable_backing(module, code, a.result, XRT_VALUE_ARRAY_U8);
     case XR_RBC_VALUE_HOST_STRING_QUERY:
         return !a.source && !a.other && !a.first && !a.count && !a.window &&
             xr_native_host_shape(a.index) == XR_NATIVE_HOST_OWNED_STRING_QUERY &&
@@ -2233,11 +2233,6 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return xrt_value_image_io_path_shape(xr_rbc_module_value_image(module), home->type) &&
             rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
     }
-    case XR_RBC_VALUE_HOST_ENVIRONMENT_SNAPSHOT:
-        return owned && !function->cleanup_only && a.index == XR_NATIVE_CALLABLE_OS_ENVIRON_BLOCK &&
-            !a.source && !a.other && !a.first && !a.count && !a.window &&
-            rbc_value_array(module, code, a.result, true) &&
-            rbc_value_kind(module, code, a.result) == XRT_VALUE_ARRAY_STRING;
     case XR_RBC_VALUE_HOST_ENVIRONMENT_EDIT: {
         const uint32_t arity = xr_native_host_environment_edit_arity(a.index);
         return owned && !function->cleanup_only && arity && !a.first && !a.count && !a.window &&

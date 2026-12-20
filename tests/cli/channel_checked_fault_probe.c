@@ -125,7 +125,7 @@ int main(int argc, char **argv) {
         CHECK(!strcmp(argv[1], "projection"));
         fault_site = PROJECTION;
     }
-    (void)task_program_main(1, argv);
+    (void)task_program_main();
     CHECK(!"a refused channel allocation must terminate the process");
     return 1;
 }

@@ -628,7 +628,7 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
             run.call_args.kwargs["timeout"],
         )
         self.assertEqual(
-            [str(root / "xray"), "run", str(case), "--", "--mode", "two words"],
+            [str(root / "xray"), "run", str(case), "--mode", "two words"],
             run.call_args.args[0],
         )
         self.assertEqual(b"", run.call_args.kwargs["input"])

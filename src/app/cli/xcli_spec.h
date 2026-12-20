@@ -84,7 +84,7 @@ struct XrCliCommandSpec {
     const XrCliOptionSpec *options; /* NULL-terminated array */
     int positional_min;
     int positional_max;     /* -1 = unlimited */
-    bool allow_passthrough; /* support `--` separator */
+    bool program_arguments; /* whatever follows the first positional belongs to the program it names */
     bool hidden;            /* hide from help listing */
     XrCliHandler handler;   /* NULL if has subcommands */
 
@@ -102,8 +102,9 @@ struct XrCliInvocation {
     XrCliOptionMap options;
     int positional_count;
     const char **positionals;
-    int passthrough_argc; /* args after `--` */
-    char **passthrough_argv;
+    int program_argc; /* arguments of the named program, not interpreted here */
+    char **program_argv;
+    bool help; /* --help was given where an option may stand; nothing else is set */
 };
 
 /* ========== Option Map Accessors ========== */

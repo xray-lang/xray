@@ -59,7 +59,7 @@ fn test_backslash_follows_host_filesystem_rules() {
         expect(io.isDir(deep))
         var names = io.readDir(root)!
         expectEqual(len(names), 1)
-        if (os.platform() == "windows") {
+        if (os.platform() == os.Platform.Windows) {
             expect(io.isDir(Path(root.toString() + "/back")))
             expect(io.isDir(Path(root.toString() + "/back/slash")))
             expectEqual(names[0].toString(), "back")

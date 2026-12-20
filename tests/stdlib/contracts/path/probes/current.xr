@@ -4,7 +4,7 @@ import os
 var joined = path.join(path.from("foo"), path.from("bar"), path.from("baz"))
 var normalized = path.normalize(path.from("/usr/local/../bin/./xray"))
 var parsed = path.parse(path.from("/home/user/file.txt"))
-if (os.platform() == "windows") {
+if (os.platform() == os.Platform.Windows) {
     assert(path.sep == "\\")
     assert(joined.toString() == "foo\\bar\\baz")
     assert(normalized.toString() == "\\usr\\bin\\xray")

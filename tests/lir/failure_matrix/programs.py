@@ -113,7 +113,7 @@ def program(site: str, owner: str, family: str) -> str:
         imports += "import time\n"
         fault = "if (kind == 8) { time.sleep(1) }"
     elif native_source(site, family):
-        head += "nosuspend fn query(kind: i64) { if (os.uptime() < 0.0) { print(kind) } }\n"
+        head += "nosuspend fn query(kind: i64) { if (os.uptime() < 0) { print(kind) } }\n"
         fault = "query(kind)"
     elif family == "cancel":
         imports += "import time\n"
@@ -130,7 +130,7 @@ def program(site: str, owner: str, family: str) -> str:
     setup = ""
     finish = ""
     entry = "exercise(0, kind, twice)"
-    arg = 'const kind = len(os.getenv("XR_MATRIX")!)\n    const twice = len(os.getenv("XR_DOUBLE")!)'
+    arg = 'const kind = len((try! os.env("XR_MATRIX"))!)\n    const twice = len((try! os.env("XR_DOUBLE"))!)'
     if site == "defer":
         action = "if (n == 0) { defer {\n    " + fault + "\n    } }"
     elif site == "deep":
@@ -157,7 +157,7 @@ fn first(n: i64, kind: i64) {
             # Only the caller may suspend. The native callback selects the
             # cancellation site by returning its lane result to that caller.
             return f"""{imports}{head}nosuspend fn exercise(n: i64) -> i64 {{
-    const kind = len(os.getenv("XR_MATRIX")!)
+    const kind = len((try! os.env("XR_MATRIX"))!)
     return n + kind
 }}
 fn visit() -> i64 {{
@@ -219,12 +219,12 @@ def error_program(site, resource):
     """Propagate an actual declared error through each available call boundary."""
     imports = "import os\n"
     head = SUPPORT + resource.helpers
-    args = 'const kind = len(os.getenv("XR_MATRIX")!)\n    const twice = len(os.getenv("XR_DOUBLE")!)'
+    args = 'const kind = len((try! os.env("XR_MATRIX"))!)\n    const twice = len((try! os.env("XR_DOUBLE"))!)'
     fault = "if (kind == 10) { throw Failure.Bad }"
     if site == "vm_native":
         # os.uptime has a scalar ABI. Translate the injected host sentinel at
         # the typed wrapper, without manufacturing an error in the OS ABI.
-        fault = "if (os.uptime() < 0.0) { throw Failure.Bad }"
+        fault = "if (os.uptime() < 0) { throw Failure.Bad }"
     head += """nosuspend fn attempt(n: i64, kind: i64, twice: i64) throws(Failure) {
     defer { print("retire"); if (twice == 2) { print(42 / n) } }
     """ + fault + """

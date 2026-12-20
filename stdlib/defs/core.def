@@ -993,17 +993,15 @@ module os {
     return_ownership: "fresh"
   }
 
-  fn __getenv {
-    signature: "(name: string): string?"
-    doc: "Get environment variable"
-    host_leaf: "blocking-env-get"
-    vm: "os_getenv"
-    aot: "xrt_os_getenv"
+  fn __envValue {
+    signature: "(name: string): Array<u8>?"
+    doc: "One environment value as host bytes, or null when it is not set"
+    host_leaf: "host-bytes"
+    vm: ""
     argc: 1
     arg_spec: "s"
-    aot_direct: true
-    link_object: false
     layer: "system"
+    visibility: "internal"
     return_ownership: "fresh"
   }
 
@@ -1031,16 +1029,15 @@ module os {
     layer: "system"
   }
 
-  fn __environBlock {
-    signature: "(): Array<string>"
-    doc: "Host environment block as raw NAME=VALUE entries"
-    vm: "os_environ_block"
-    aot: "xrt_os_environ_block"
+  fn __environmentBlock {
+    signature: "(): Array<u8>?"
+    doc: "The environment as NUL-terminated NAME=VALUE entries"
+    host_leaf: "host-bytes"
+    vm: ""
     argc: 0
     arg_spec: ""
-    aot_direct: true
-    link_object: false
     layer: "system"
+    visibility: "internal"
     return_ownership: "fresh"
   }
 
@@ -1088,17 +1085,15 @@ module os {
     layer: "system"
   }
 
-  fn __getcwd {
-    signature: "(): string"
-    doc: "Get current working directory"
-    host_leaf: "owned-string-query"
-    vm: "os_getcwd"
-    aot: "xrt_os_getcwd"
+  fn __workingDirectory {
+    signature: "(): Array<u8>?"
+    doc: "The working directory as host bytes, or null when the host cannot name it"
+    host_leaf: "host-bytes"
+    vm: ""
     argc: 0
     arg_spec: ""
-    aot_direct: true
-    link_object: false
     layer: "system"
+    visibility: "internal"
     return_ownership: "fresh"
   }
 
@@ -1116,29 +1111,39 @@ module os {
     return_ownership: "fresh"
   }
 
-  fn __systemUsername {
-    signature: "(): string?"
-    doc: "Get the host-reported current user name"
-    vm: "os_system_username"
-    aot: "xrt_os_system_username"
+  fn __accountName {
+    signature: "(): Array<u8>?"
+    doc: "Name in the effective user account record as host bytes, or null without one"
+    host_leaf: "host-bytes"
+    vm: ""
     argc: 0
     arg_spec: ""
-    aot_direct: true
-    link_object: false
     layer: "system"
+    visibility: "internal"
     return_ownership: "fresh"
   }
 
-  fn __systemHomedir {
-    signature: "(): string?"
-    doc: "Get user home directory"
-    vm: "os_system_homedir"
-    aot: "xrt_os_system_homedir"
+  fn __accountHome {
+    signature: "(): Array<u8>?"
+    doc: "Home directory in the effective user account record as host bytes, or null without one"
+    host_leaf: "host-bytes"
+    vm: ""
     argc: 0
     arg_spec: ""
-    aot_direct: true
-    link_object: false
     layer: "system"
+    visibility: "internal"
+    return_ownership: "fresh"
+  }
+
+  fn __argumentBlock {
+    signature: "(): Array<u8>?"
+    doc: "Program arguments as NUL-terminated entries, without the program name"
+    host_leaf: "host-bytes"
+    vm: ""
+    argc: 0
+    arg_spec: ""
+    layer: "system"
+    visibility: "internal"
     return_ownership: "fresh"
   }
 

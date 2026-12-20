@@ -688,10 +688,10 @@ static inline bool xr_lir_cancel_point(XrLirOp op, uint64_t bits) {
      * deliver revocation at their explicit poll after releasing the handle. */
     switch (op) {
     case XR_LIR_HOST_PATH_BOOL: case XR_LIR_HOST_PATH_CLASS:
-    case XR_LIR_HOST_OPTIONAL_STRING_QUERY: case XR_LIR_HOST_TEXT_RESULT:
+    case XR_LIR_HOST_TEXT_RESULT:
     case XR_LIR_HOST_DIRECTORY: case XR_LIR_HOST_IDENTITY_QUERY:
     case XR_LIR_HOST_LOAD_AVERAGE: case XR_LIR_HOST_PROCESS_SIGNAL:
-    case XR_LIR_HOST_ENVIRONMENT_EDIT: case XR_LIR_HOST_ENVIRONMENT_SNAPSHOT:
+    case XR_LIR_HOST_ENVIRONMENT_EDIT:
     case XR_LIR_HOST_CHDIR: case XR_LIR_HOST_CHMOD: case XR_LIR_HOST_PIPE_OPEN:
     case XR_LIR_HOST_EXEC_SHELL_SPAWN: case XR_LIR_HOST_PROCESS_TRY_WAIT:
     case XR_LIR_HOST_PROCESS_SPAWN:

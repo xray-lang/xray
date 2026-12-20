@@ -6,13 +6,13 @@ class WorkingPath extends path.Path {
     init(raw: string) { super(raw) }
 }
 
-const initial = os.getcwd()
+const initial = os.cwd().raw
 print(!io.chdir(path.from("missing")))
-print(os.getcwd() == initial)
+print(os.cwd().raw == initial)
 print(!io.chdir(path.from("file")))
-print(os.getcwd() == initial)
+print(os.cwd().raw == initial)
 print(io.chdir(WorkingPath("目录")))
-print(os.getcwd() != initial)
+print(os.cwd().raw != initial)
 print(io.exists(path.from("marker.txt")))
 print(io.chdir(path.from("..")))
-print(os.getcwd() == initial)
+print(os.cwd().raw == initial)

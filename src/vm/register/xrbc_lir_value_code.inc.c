@@ -1177,8 +1177,8 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_HOST_LOAD_AVERAGE:
         access.operation = XR_RBC_VALUE_HOST_LOAD_AVERAGE;
         break;
-    case XR_LIR_HOST_OPTIONAL_STRING_QUERY:
-        access.operation = XR_RBC_VALUE_HOST_OPTIONAL_STRING_QUERY;
+    case XR_LIR_HOST_BYTES_QUERY:
+        access.operation = XR_RBC_VALUE_HOST_BYTES_QUERY;
         access.index = (uint32_t)i->bits;
         break;
     case XR_LIR_HOST_STRING_QUERY:
@@ -1187,10 +1187,6 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         break;
     case XR_LIR_HOST_CHDIR: case XR_LIR_HOST_CHMOD:
         access.operation = i->op == XR_LIR_HOST_CHMOD ? XR_RBC_VALUE_HOST_CHMOD : XR_RBC_VALUE_HOST_CHDIR;
-        access.index = (uint32_t)i->bits;
-        break;
-    case XR_LIR_HOST_ENVIRONMENT_SNAPSHOT:
-        access.operation = XR_RBC_VALUE_HOST_ENVIRONMENT_SNAPSHOT;
         access.index = (uint32_t)i->bits;
         break;
     case XR_LIR_HOST_ENVIRONMENT_EDIT:

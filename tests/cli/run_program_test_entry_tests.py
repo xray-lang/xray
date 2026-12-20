@@ -74,15 +74,15 @@ fn skipped() { assert(false) }
 import "./shared"
 var count: i64 = 0
 @before_all
-fn setup() { count = shared.initial(); print(os.getpid()); print(os.ppid()) }
+fn setup() { count = shared.initial(); print(os.pid()); print(os.parentPid()) }
 @test
-fn first() { expectEqual(count, 41); count = 42; print(os.getpid()) }
+fn first() { expectEqual(count, 41); count = 42; print(os.pid()) }
 @test(panics: "E0445")
-fn expected() { expectEqual(count, 41); print(os.getpid()); assert(false, "expected") }
+fn expected() { expectEqual(count, 41); print(os.pid()); assert(false, "expected") }
 @test
-fn second() { expectEqual(count, 42); print(os.getpid()) }
+fn second() { expectEqual(count, 42); print(os.pid()) }
 @after_all
-fn teardown() { print(os.getpid()) }
+fn teardown() { print(os.pid()) }
 '''
         with tempfile.TemporaryDirectory(prefix="xray-test-pids-") as directory:
             root = Path(directory)
@@ -157,7 +157,7 @@ fn teardown() { print(os.getpid()) }
         source = '''import os
 @test
 fn aborted() {
-    const pid = os.getpid()
+    const pid = os.pid()
     if (pid > 0) { print(os.kill(pid, 9)) }
 }
 @test
@@ -467,7 +467,7 @@ fn isolated() { counter = counter + 1; assert(counter == 1) }
         for i in range(count):
             text = fixture.read_text(encoding="utf-8")
             if announce_pid:
-                text = "import os\n" + text.replace("    print(101)", "    print(os.getpid())\n    print(101)", 1)
+                text = "import os\n" + text.replace("    print(101)", "    print(os.pid())\n    print(101)", 1)
             for marker in (101, 201, 301):
                 text = text.replace(f"print({marker})", f"print({marker + i})")
             if failing:

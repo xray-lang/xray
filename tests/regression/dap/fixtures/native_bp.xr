@@ -19,7 +19,7 @@ fn compute(a: i64, b: i64) -> i64 {
 fn main() {
     var x = 10
     var y = 32
-    if (os.getenv("XRAY_DAP_FIXTURE_Y") != null) {
+    if (try! os.env("XRAY_DAP_FIXTURE_Y") != null) {
         y = 33
     }
     var z = compute(x, y)  // BREAKPOINT

@@ -122,6 +122,10 @@ static int dispatch_new_handler(const XrCliCommandSpec *spec, XrCliHandler handl
     if (rc != XR_CLI_EXIT_OK) {
         return (int) rc;
     }
+    if (inv.help) {
+        xr_cli_print_command_help(spec);
+        return XR_CLI_EXIT_OK;
+    }
 
     int result = handler(&inv);
     xr_cli_invocation_free(&inv);
@@ -250,14 +254,6 @@ int xr_cli_main(int argc, char **argv) {
                 return XR_CLI_EXIT_OK;
             }
             return dispatch_new_handler(spec, spec->handler, cmd_argc - 1, cmd_argv + 1, &ctx);
-        }
-
-        /* --help check before full parse */
-        for (int i = 1; i < cmd_argc; i++) {
-            if (strcmp(cmd_argv[i], "--help") == 0 || strcmp(cmd_argv[i], "-h") == 0) {
-                xr_cli_print_command_help(spec);
-                return XR_CLI_EXIT_OK;
-            }
         }
 
         /* Dispatch via unified parser -> handler */

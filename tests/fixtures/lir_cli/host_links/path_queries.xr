@@ -2,6 +2,7 @@
 // when the host has no answer. The fixture gate creates "probe-target" and
 // the "probe-link" junction, because a real symlink needs a privilege the
 // test must not assume.
+import os
 import io
 import path
 
@@ -21,9 +22,9 @@ fn main() {
     print("target=" + string(path.basename(link!) == "probe-target"))
     const followed = io.realpath(path.Path("probe-link"))
     print("follow=" + string(followed != null && path.basename(followed!) == "probe-target"))
-    const previous = io.cwd()
+    const previous = try! os.cwd()
     assert(io.chdir(path.Path("probe-target")))
-    const current = io.realpath(io.cwd())
+    const current = io.realpath(try! os.cwd())
     assert(io.chdir(previous))
     print("chdir-resolved=" + string(current != null && followed != null && current!.toString() == followed!.toString()))
 }

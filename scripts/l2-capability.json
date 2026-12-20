@@ -939,7 +939,6 @@
         "src/xir/xxir_os_native.h",
         "src/xir/xxir_os_exec_native.h",
         "src/xir/xxir_instance_exec_pipe.inc.c",
-        "src/xir/xxir_os_system_native.h",
         "src/xir/xxir_sys_native.h",
         "src/xir/xxir_source_io.inc.c",
         "src/xir/xxir_source_os.inc.c",

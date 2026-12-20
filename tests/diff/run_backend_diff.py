@@ -345,9 +345,7 @@ def run_backend(
     config: RunnerConfig, kind: str, case: Path, args: list[str], stdin_bytes: bytes
 ) -> BackendResult:
     if kind == "vm":
-        cmd = [config.xray, "run", case]
-        if args:
-            cmd.extend(["--", *args])
+        cmd = [config.xray, "run", case, *args]
         buildlog = b""
     elif kind in BINARY_BACKENDS:
         rel = rel_path(case)

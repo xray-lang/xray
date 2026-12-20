@@ -1,7 +1,7 @@
 import os
 
 fn query(name: string) {
-    const result = os.getenv(name)
+    const result = try! os.env(name)
     if (result == null) { print("absent") }
     else { print("present") }
 }

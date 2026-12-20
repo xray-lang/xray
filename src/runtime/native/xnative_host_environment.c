@@ -4,21 +4,19 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xnative_host_environment.c - Publish owned environment and account text
+ * xnative_host_environment.c - Host bytes a program may read, and environment edits
  */
-#include "xnative_host_environment.h"
 #include "xnative_array_backing.h"
-#include "xnative_array_ops.h"
 #include "xnative_blocking.h"
 #include "xnative_execution.h"
 #include "xnative_host_io.h"
 #include "xnative_status.h"
 #include "xnative_string_backing.h"
-#include "xnative_task_record.h"
 #include "xnative_values.h"
 #include "xray_native_values.h"
 #include "base/xchecks.h"
 #include "os/os_proc.h"
+#include "os/xcwd_owned.h"
 #include "shared/xnative_host_leaf.h"
 #include <string.h>
 
@@ -28,68 +26,75 @@ static bool environment_name_valid(const XrtStringBacking *name) {
     return name->length && !memchr(name->bytes, '=', name->length) && !memchr(name->bytes, 0, name->length);
 }
 
-static XrOsIoStatus host_string_lookup(const XrOsIoPolicy *policy, uint32_t callable,
-    const XrtStringBacking *name, uint32_t source, char **scratch) {
-    if (callable == XR_NATIVE_CALLABLE_OS_GETENV) {
-        return environment_name_valid(name) ? xr_os_io_environment_get(policy, name->bytes, scratch) :
+static XrOsIoStatus host_bytes_read(const XrOsIoPolicy *policy, uint32_t callable,
+    const XrtStringBacking *name, uint32_t source, char **output, size_t *length) {
+    switch (callable) {
+    case XR_NATIVE_CALLABLE_OS_ENV_VALUE:
+        return environment_name_valid(name) ? xr_os_io_environment_bytes(policy, name->bytes, output) :
             XR_OS_IO_NOT_FOUND;
+    case XR_NATIVE_CALLABLE_OS_WORKING_DIRECTORY: return xr_os_io_getcwd_bytes(policy, output);
+    case XR_NATIVE_CALLABLE_OS_ENVIRONMENT_BLOCK: return xr_os_io_environment_block(policy, output, length);
+    case XR_NATIVE_CALLABLE_OS_ARGUMENT_BLOCK: return xr_os_io_program_arguments(policy, output, length);
+    default: break;
     }
-    const bool username = callable == XR_NATIVE_CALLABLE_OS_SYSTEM_USERNAME;
-    XrtBlockingCall call = {.operation=username ? "os.username" : "os.homedir", .source_id=source};
+    /* An account record may come from a directory service. */
+    const bool home = callable == XR_NATIVE_CALLABLE_OS_ACCOUNT_HOME;
+    XrtBlockingCall call = {.operation=home ? "os.homeDir" : "os.username", .source_id=source};
     xrt_blocking_enter(&call);
-    XrOsIoStatus result = username ? xr_os_io_system_username(policy, scratch) :
-        xr_os_io_system_homedir(policy, scratch);
+    const XrOsIoStatus status = home ? xr_os_io_system_homedir(policy, output) :
+        xr_os_io_system_username(policy, output);
     xrt_blocking_leave(&call);
-    return result;
+    return status;
 }
 
-XR_UNUSED static bool host_optional_string_admits(uint32_t callable, const XrtManagedHeader *name) {
-    return xr_native_host_shape(callable) == XR_NATIVE_HOST_OPTIONAL_STRING_QUERY &&
-        (callable == XR_NATIVE_CALLABLE_OS_GETENV ? xrt_backing_string_matches(name) : name == NULL);
+/* The host may be unable to name its directory or account. That is an answer
+ * for the caller to act on, while running out of memory never is. */
+static bool host_bytes_absent(uint32_t callable, XrOsIoStatus status) {
+    const bool may_refuse = callable == XR_NATIVE_CALLABLE_OS_WORKING_DIRECTORY ||
+        callable == XR_NATIVE_CALLABLE_OS_ACCOUNT_NAME || callable == XR_NATIVE_CALLABLE_OS_ACCOUNT_HOME;
+    return status == XR_OS_IO_NOT_FOUND || (may_refuse && status != XR_OS_IO_OUT_OF_MEMORY);
 }
 
-XR_FUNC XrtHostStringLookup xrt_host_optional_string_read(XrtBillingOwner *billing, const XrtBackingTypes *types,
-    uint32_t callable, const XrtManagedHeader *name, uint32_t source, XrtManagedHeader **empty) {
-    XRT_PROVEN(empty && !*empty && billing && types && types->string && host_optional_string_admits(callable, name),
-        "a host String query reads its admitted operand into an empty output");
-    XrOsIoPolicy policy = xrt_host_io_policy(billing);
-    char *scratch = NULL;
-    XrtHostStringLookup result = {.host=host_string_lookup(&policy, callable,
-        (const XrtStringBacking *)name, source, &scratch)};
-    if (result.host != XR_OS_IO_OK) {
-        if (result.host == XR_OS_IO_NOT_FOUND) result.host = XR_OS_IO_OK;
-        return result;
-    }
-    XR_CHECK(scratch, "a successful host lookup owns its terminated UTF-8 result");
-    result.managed = xrt_string_backing_create(types, scratch, strlen(scratch), 0, empty);
-    policy.free(policy.context, scratch);
-    result.present = result.managed == XRT_MANAGED_OK;
-    return result;
-}
-
-XR_FUNC XrtHostStringLookup xrt_host_optional_string_lookup(uint32_t callable, const XrtManagedHeader *name,
-    uint32_t source_id, XrtManagedHeader **empty) {
-    XRT_PROVEN(host_optional_string_admits(callable, name) && empty && !*empty,
-        "the compiler pairs a host String query with its operand and an empty output");
-    XrtValueRoot *execution = xrt_value_root_current(source_id);
+XRAY_API XrtManagedHeader *xrt_native_host_bytes_query(uint32_t callable, const XrtManagedHeader *name,
+    uint32_t source) {
+    XRT_PROVEN(xr_native_host_shape(callable) == XR_NATIVE_HOST_BYTES_QUERY &&
+        (callable == XR_NATIVE_CALLABLE_OS_ENV_VALUE ? xrt_backing_string_matches(name) : name == NULL),
+        "the compiler pairs a host byte query with its operand");
+    XrtValueRoot *execution = xrt_value_root_current(source);
     XrtBillingOwner *billing = NULL;
     const XrtBackingTypes *types = NULL;
     XrtManagedStatus status = xrt_native_values_prepare(execution, &billing);
     if (status == XRT_MANAGED_OK) status = xrt_native_values_backings(execution, &types);
-    if (status != XRT_MANAGED_OK) return (XrtHostStringLookup){.managed=status};
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
 
-    const XrtHostExecutionControl *control = callable == XR_NATIVE_CALLABLE_OS_GETENV ?
-        NULL : xrt_execution_host_control();
-    if (control && !control->current(control->context))
-        return (XrtHostStringLookup){.host=XR_OS_IO_CANCELLED};
-    XrtHostStringLookup result = xrt_host_optional_string_read(billing, types, callable, name, source_id, empty);
-    if (result.managed != XRT_MANAGED_OK || result.host != XR_OS_IO_OK) return result;
-    if (control && !control->current(control->context)) {
-        xrt_managed_drop(*empty);
-        *empty = NULL;
-        return (XrtHostStringLookup){.host=XR_OS_IO_CANCELLED};
+    const XrOsIoPolicy policy = xrt_host_io_policy(billing);
+    char *bytes = NULL;
+    size_t length = SIZE_MAX;
+    const XrOsIoStatus host = host_bytes_read(&policy, callable, (const XrtStringBacking *)name, source,
+        &bytes, &length);
+    if (host != XR_OS_IO_OK) {
+        if (!host_bytes_absent(callable, host))
+            xrt_fatal_status(xrt_exec_current(), xrt_host_io_failure(host), source);
+        return NULL;
     }
-    return result;
+    XR_CHECK(bytes, "a successful host read owns its terminated bytes");
+    if (length == SIZE_MAX) length = strlen(bytes);
+    XrtManagedHeader *made = NULL;
+    status = xrt_array_backing_u8_create(types, (const uint8_t *)bytes, length, length, &made);
+    policy.free(policy.context, bytes);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
+    return made;
+}
+
+XRAY_API void xrt_native_program_arguments(int count, char **values) {
+#if defined(XR_OS_WINDOWS)
+    /* Narrow arguments went through a code page; the provider reads the
+     * original command line instead. */
+    (void)count;
+    (void)values;
+#else
+    xr_os_program_arguments_set(count - 1, values + 1);
+#endif
 }
 
 /* The provider borrows this query during the synchronous edit only. Its policy
@@ -128,129 +133,4 @@ XRAY_API bool xrt_native_host_environment_edit(uint32_t callable, const XrtManag
     }
     if (host != XR_OS_IO_OK) xrt_fatal_status(xrt_exec_current(), xrt_host_io_failure(host), source);
     return applied;
-}
-
-enum { ENVIRONMENT_ARRAY, ENVIRONMENT_SLOTS };
-
-typedef struct XrtHostEnvironmentBuild {
-    const XrtHostExecutionControl *control;
-    XrOsIoPolicy memory;
-    XrtManagedFrame *frame;
-    const XrtBackingTypes *types;
-    XrtManagedStatus managed;
-} XrtHostEnvironmentBuild;
-
-static bool environment_snapshot_current(void *context, size_t work) {
-    const XrtHostEnvironmentBuild *build = context;
-    (void)work;
-    return !build->control || build->control->current(build->control->context);
-}
-
-static XrOsIoStatus environment_snapshot_allocate(void *context, size_t size, void **output) {
-    const XrtHostEnvironmentBuild *build = context;
-    return build->memory.alloc(build->memory.context, size, output);
-}
-
-static void environment_snapshot_free(void *context, void *memory) {
-    const XrtHostEnvironmentBuild *build = context;
-    build->memory.free(build->memory.context, memory);
-}
-
-static XrOsIoStatus environment_snapshot_entry(void *context, const char *text, size_t length) {
-    XrtHostEnvironmentBuild *build = context;
-    XrtManagedHeader *entry = NULL;
-    build->managed = xrt_string_backing_create(build->types, text, length, 0, &entry);
-    if (build->managed != XRT_MANAGED_OK) return XR_OS_IO_BAD_ARGUMENT;
-
-    const XrtPlace array = {.frame=build->frame, .slot=ENVIRONMENT_ARRAY, .nulls=XRT_PLACE_NONNULL};
-    const XrtArrayUpdate push = {.operation=XRT_ARRAY_UPDATE_PUSH,
-        .item={.kind=XRT_BACKING_ARRAY_STRING, .value.string=(XrtStringBacking *)entry}};
-    build->managed = xrt_array_update_place(array, XRT_BACKING_ARRAY_STRING, build->types, &push);
-    /* The append retains the String it stores. */
-    xrt_managed_drop(entry);
-    return build->managed == XRT_MANAGED_OK ? XR_OS_IO_OK : XR_OS_IO_BAD_ARGUMENT;
-}
-
-XR_FUNC XrOsIoStatus xrt_host_environment_snapshot_close(XrtHostEnvironmentRetry *owner,
-    XrtEnvironmentSnapshotCloser close) {
-    void *block = owner->snapshot.block;
-    if (!block) return XR_OS_IO_OK;
-    XrOsIoStatus status = close(&owner->snapshot);
-    XR_CHECK(owner->snapshot.block == (status == XR_OS_IO_OK ? NULL : block),
-        "environment close consumes only after success");
-    return status;
-}
-
-XR_FUNC XrtHostEnvironmentResult xrt_host_environment_snapshot_read(XrtValueRoot *call, XrtValueRoot *owner,
-    const XrtHostExecutionControl *control, XrtEnvironmentSnapshotCloser close_snapshot, XrtManagedHeader **empty) {
-    XrtManagedRoot *frame_root = xrt_native_values_existing_root(call);
-    XRT_PROVEN(close_snapshot && empty && !*empty, "a snapshot has a closer and an empty output");
-    XRT_PROVEN(frame_root, "an environment snapshot runs inside its activation");
-
-    XrtHostEnvironmentResult result = {0};
-    XrtHostEnvironmentBuild build = {.control=control};
-    XrtBillingOwner *billing = NULL;
-    result.managed = xrt_native_values_prepare(call, &billing);
-    if (result.managed == XRT_MANAGED_OK) result.managed = xrt_native_values_backings(call, &build.types);
-    if (result.managed != XRT_MANAGED_OK) return result;
-    build.memory = xrt_host_io_policy(billing);
-
-    XrtHostEnvironmentRetry *pending = NULL;
-    result.managed = xrt_native_environment_snapshot_prepare(owner, billing, &pending);
-    if (result.managed != XRT_MANAGED_OK) return result;
-    result.managed = xrt_managed_frame_enter(frame_root, ENVIRONMENT_SLOTS, &build.frame);
-    if (result.managed == XRT_MANAGED_OK) {
-        XrtManagedHeader *array = NULL;
-        result.managed = xrt_array_backing_string_create(build.types, NULL, 0, 0, &array);
-        if (result.managed == XRT_MANAGED_OK) result.managed = xrt_managed_slot_adopt(build.frame, ENVIRONMENT_ARRAY, &array);
-        xrt_managed_drop(array);
-    }
-    if (result.managed == XRT_MANAGED_OK) {
-        result.host = xr_os_io_environment_snapshot_open(&build.memory, &pending->snapshot,
-            &build, environment_snapshot_current);
-        if (result.host == XR_OS_IO_OK) {
-            XR_CHECK(pending->snapshot.block, "successful acquisition owns a process snapshot");
-            pending->registered = true;
-            xrt_billing_finalizer_register(billing);
-            const XrOsIoPolicy visit = {&build, environment_snapshot_allocate, environment_snapshot_free};
-            result.host = xr_os_io_environment_snapshot_each(&visit, &pending->snapshot,
-                environment_snapshot_current, environment_snapshot_entry);
-            result.managed = build.managed;
-        }
-    }
-    result.close = xrt_host_environment_snapshot_close(pending, close_snapshot);
-    if (result.close == XR_OS_IO_OK) xrt_native_environment_snapshot_release(owner, pending);
-    if (result.managed == XRT_MANAGED_OK && result.host == XR_OS_IO_OK && result.close == XR_OS_IO_OK) {
-        if (!environment_snapshot_current(&build, 1)) result.host = XR_OS_IO_CANCELLED;
-        else {
-            XR_CHECK(xrt_managed_slot_take(build.frame, ENVIRONMENT_ARRAY, empty) == XRT_MANAGED_OK,
-                "the complete environment Array leaves its local staging frame");
-        }
-    }
-    if (build.frame)
-        XR_CHECK(xrt_managed_frame_leave(frame_root, build.frame) == XRT_MANAGED_OK,
-            "every snapshot attempt retires its unpublished value staging");
-    return result;
-}
-
-XRAY_API XrtManagedHeader *xrt_native_host_environment_snapshot(uint32_t source) {
-    XrtValueRoot *call = xrt_value_root_current(source);
-    XrtScheduler *scheduler = xrt_execution_tasks();
-    XrtValueRoot *owner = scheduler ? scheduler->values : call;
-    XrtManagedHeader *made = NULL;
-    const XrtHostEnvironmentResult result = xrt_host_environment_snapshot_read(call, owner,
-        xrt_execution_host_control(), xr_os_io_environment_snapshot_close, &made);
-    if (made && (result.managed != XRT_MANAGED_OK ||
-            result.host != XR_OS_IO_OK || result.close != XR_OS_IO_OK)) {
-        xrt_managed_drop(made);
-        made = NULL;
-    }
-    if (result.managed != XRT_MANAGED_OK)
-        xrt_fatal_managed(xrt_exec_current(), result.managed, source);
-    else if (result.host != XR_OS_IO_OK || result.close != XR_OS_IO_OK) {
-        XrOsIoStatus status = result.host != XR_OS_IO_OK ? result.host : result.close;
-        if (status == XR_OS_IO_CANCELLED) (void)xrt_fail_cancel(xrt_exec_current(), source);
-        else xrt_fatal_status(xrt_exec_current(), xrt_host_io_failure(status), source);
-    }
-    return made;
 }

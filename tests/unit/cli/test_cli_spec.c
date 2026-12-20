@@ -35,7 +35,7 @@ TEST(spec_find_command_run) {
     ASSERT_NOT_NULL(spec);
     ASSERT_STR_EQ(spec->name, "run");
     ASSERT_NOT_NULL(spec->options);
-    ASSERT_FALSE(spec->allow_passthrough);
+    ASSERT_TRUE(spec->program_arguments);
 }
 
 TEST(spec_source_repl_namespace_registered) {
@@ -43,7 +43,7 @@ TEST(spec_source_repl_namespace_registered) {
     ASSERT_NOT_NULL(spec);
     ASSERT_EQ_INT(spec->positional_min,0);
     ASSERT_EQ_INT(spec->positional_max,0);
-    ASSERT_FALSE(spec->allow_passthrough);
+    ASSERT_FALSE(spec->program_arguments);
     ASSERT_EQ_INT(xr_cli_option_count(spec->options),1);
     char *argv[]={"--module-id","genuine-session"};XrCliInvocation invocation={0};
     XrCliContext context={.program="xray"};
@@ -87,7 +87,7 @@ TEST(spec_toolchain_preferences_registered) {
     ASSERT_EQ_INT(xr_cli_option_count(spec->options),7);
     ASSERT_EQ_INT(spec->positional_min,1);
     ASSERT_EQ_INT(spec->positional_max,2);
-    ASSERT_FALSE(spec->allow_passthrough);
+    ASSERT_FALSE(spec->program_arguments);
 }
 
 TEST(spec_aliases_removed) {
@@ -605,31 +605,46 @@ TEST(parse_cmd_no_positionals) {
     xr_cli_invocation_free(&inv);
 }
 
-TEST(parse_cmd_passthrough) {
-    /* No product command accepts `--` arguments today, so the separator
-     * contract is exercised on a local spec rather than through one. */
-    static const XrCliCommandSpec passthrough = {
-        .name = "passthrough", .options = NULL, .positional_min = 1,
-        .positional_max = 1, .allow_passthrough = true};
-    const XrCliCommandSpec *spec = &passthrough;
+/* After the program file nothing is an option of `xray run` any more. */
+TEST(parse_run_program_arguments) {
+    const XrCliCommandSpec *spec = xr_cli_find_command("run");
     ASSERT_NOT_NULL(spec);
 
     XrCliContext ctx = {.program = "xray"};
     XrCliInvocation inv;
-    char *argv[] = {"file.xr", "--", "arg1", "arg2"};
+    char *argv[] = {"--sandbox", "file.xr", "--sandbox=1", "--", "-h", "", "other.xr"};
 
-    XrCliExitCode rc = xr_cli_parse_command(spec, 4, argv, &ctx, &inv);
+    XrCliExitCode rc = xr_cli_parse_command(spec, 7, argv, &ctx, &inv);
     ASSERT_EQ_INT(rc, XR_CLI_EXIT_OK);
+    ASSERT_TRUE(xr_cli_opt_bool(&inv.options, "sandbox"));
+    ASSERT_FALSE(inv.help);
     ASSERT_EQ_INT(inv.positional_count, 1);
     ASSERT_STR_EQ(inv.positionals[0], "file.xr");
-    ASSERT_EQ_INT(inv.passthrough_argc, 2);
-    ASSERT_STR_EQ(inv.passthrough_argv[0], "arg1");
-    ASSERT_STR_EQ(inv.passthrough_argv[1], "arg2");
-
+    ASSERT_EQ_INT(inv.program_argc, 5);
+    ASSERT_TRUE(inv.program_argv == argv + 2);
     xr_cli_invocation_free(&inv);
+
+    rc = xr_cli_parse_command(spec, 1, argv + 1, &ctx, &inv);
+    ASSERT_EQ_INT(rc, XR_CLI_EXIT_OK);
+    ASSERT_EQ_INT(inv.program_argc, 0);
+    xr_cli_invocation_free(&inv);
+
+    char *missing[] = {"--"};
+    ASSERT_EQ_INT(xr_cli_parse_command(spec, 1, missing, &ctx, &inv), XR_CLI_EXIT_USAGE);
 }
 
-TEST(parse_cmd_passthrough_rejected) {
+TEST(parse_cmd_help) {
+    XrCliContext ctx = {.program = "xray"};
+    XrCliInvocation inv;
+    char *argv[] = {"file.xr", "-h"};
+    ASSERT_EQ_INT(xr_cli_parse_command(xr_cli_find_command("check"), 2, argv, &ctx, &inv), XR_CLI_EXIT_OK);
+    ASSERT_TRUE(inv.help);
+    char *run[] = {"--help", "file.xr"};
+    ASSERT_EQ_INT(xr_cli_parse_command(xr_cli_find_command("run"), 2, run, &ctx, &inv), XR_CLI_EXIT_OK);
+    ASSERT_TRUE(inv.help);
+}
+
+TEST(parse_cmd_separator_rejected) {
     const XrCliCommandSpec *spec = xr_cli_find_command("check");
     ASSERT_NOT_NULL(spec);
 
@@ -775,8 +790,9 @@ RUN_TEST(parse_cmd_short_with_value);
 RUN_TEST(parse_cmd_unknown_option);
 RUN_TEST(parse_cmd_missing_value);
 RUN_TEST(parse_cmd_no_positionals);
-RUN_TEST(parse_cmd_passthrough);
-RUN_TEST(parse_cmd_passthrough_rejected);
+RUN_TEST(parse_run_program_arguments);
+RUN_TEST(parse_cmd_help);
+RUN_TEST(parse_cmd_separator_rejected);
 
 RUN_TEST_SUITE("Help Generation");
 RUN_TEST(help_print_usage_no_crash);

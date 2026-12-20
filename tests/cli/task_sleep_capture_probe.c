@@ -67,9 +67,8 @@ static void observe_print(const XrtPrintPiece *pieces, uint32_t count, uint32_t 
 #include "task_program.inc"
 #undef main
 
-int main(int argc, char **argv) {
-    (void)argc;
-    (void)task_program_main(1, argv);
+int main(void) {
+    (void)task_program_main();
     CHECK(!"a refused capture must terminate the process");
     return 1;
 }

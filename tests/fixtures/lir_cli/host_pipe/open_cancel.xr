@@ -26,7 +26,7 @@ fn worker() {
     assert(io.realpath(path.from(".")) != null)
     const temp = io.tempFile()!
     assert(io.remove(temp))
-    const snapshot = os.environ()
+    const snapshot = try! os.environment()
     assert(snapshot["XRAY_WORKERS"] == "1")
     print("pipe published and retired")
     Task.checkCancelled()

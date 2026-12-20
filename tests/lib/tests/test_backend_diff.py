@@ -294,7 +294,7 @@ class RunnerCommandTest(unittest.TestCase):
             [Path(sys.executable), "run", case],
         )
 
-    def test_vm_command_keeps_program_arguments_after_a_separator(self):
+    def test_vm_command_passes_program_arguments_after_the_case(self):
         with tempfile.TemporaryDirectory(prefix="xt_backend_diff_command_args.") as tmp:
             root = Path(tmp)
             case = root / "case.xr"
@@ -305,7 +305,7 @@ class RunnerCommandTest(unittest.TestCase):
 
         self.assertEqual(
             run.call_args.args[0],
-            [Path(sys.executable), "run", case, "--", "a", "b"],
+            [Path(sys.executable), "run", case, "a", "b"],
         )
 
     def test_aot_build_command_is_the_ordinary_build(self):

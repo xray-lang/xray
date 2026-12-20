@@ -142,6 +142,7 @@ typedef struct LirC {
     bool unwind_open, unwind_transfer;
     bool pending_return;
     bool host_path_pair, host_text_result, host_directory, json_host_result;
+    bool program_arguments; /* main records its arguments before the entry */
     XrLirStateLayout state_layout;
     XrtBillingOwner *value_billing;
     XrLirValueLayouts *value_layouts;
@@ -831,9 +832,9 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
      * They do not by themselves turn the function into a task step. */
     switch (v->op) {
     case XR_LIR_HOST_ONCE_GATE:
-    case XR_LIR_HOST_OPTIONAL_STRING_QUERY: case XR_LIR_HOST_STRING_QUERY:
+    case XR_LIR_HOST_BYTES_QUERY: case XR_LIR_HOST_STRING_QUERY:
     case XR_LIR_HOST_PATH_BOOL: case XR_LIR_HOST_PATH_CLASS: case XR_LIR_HOST_CHDIR: case XR_LIR_HOST_CHMOD:
-    case XR_LIR_HOST_ENVIRONMENT_EDIT: case XR_LIR_HOST_ENVIRONMENT_SNAPSHOT:
+    case XR_LIR_HOST_ENVIRONMENT_EDIT:
     case XR_LIR_HOST_PROCESS_SPAWN: case XR_LIR_HOST_EXEC_SHELL_SPAWN: case XR_LIR_HOST_PROCESS_TRY_WAIT:
     case XR_LIR_HOST_PROCESS_SIGNAL: case XR_LIR_HOST_PIPE_OPEN: case XR_LIR_HOST_PIPE_CLOSE:
     case XR_LIR_HOST_PIPE_CLEANUP_CLOSE: case XR_LIR_HOST_PIPE_CLEANUP_FINISH:
@@ -4486,40 +4487,11 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
     if (c.status == XR_LIR_C_OK && root_kind == LIR_C_HOSTED)
         c_hosted_entry(&c, entry.result);
     if (c.status == XR_LIR_C_OK && root_kind == LIR_C_STANDALONE) {
-        /* A program built by `xray build` owns no resource profile, so it
-         * refuses the product options instead of silently running without
-         * them. Exit codes follow the CLI model: 3 unavailable, 2 usage. The
-         * command paths answer the same option with 1 because there the
-         * requested execution failed, while a program built without the
-         * feature can only report it as unavailable. */
-        c_text(&c, "\nstatic int xrl_reject_options(int argc, char **argv) {\n"
-            "    for (int i = 1; i < argc; ++i) {\n"
-            "        if (strcmp(argv[i], \"--\") == 0) break;\n"
-            "        if (strncmp(argv[i], \"--\", 2) != 0) continue;\n"
-            "        if (strncmp(argv[i], \"--sandbox\", 9) == 0\n"
-            "                && (argv[i][9] == '\\0' || argv[i][9] == '=')) {\n"
-            "            fputs(\"error: --sandbox is not available in a generated program\\n\",\n"
-            "                stderr);\n"
-            "            fprintf(stderr, \"Usage: %s\\n\", argv[0]);\n"
-            "            return 3;\n"
-            "        }\n"
-            "        fprintf(stderr, \"error: unknown option %s\\n\", argv[i]);\n"
-            "        fprintf(stderr, \"Usage: %s\\n\", argv[0]);\n"
-            "        return 2;\n"
-            "    }\n"
-            "    return 0;\n"
-            "}\n");
-        if (c_managed_leaf(entry.result))
-            c_text(&c, "int main(int argc, char **argv) {\n"
-                "    int rejected = xrl_reject_options(argc, argv);\n"
-                "    if (rejected) return rejected;\n"
-                "    XrtManagedHeader *result = xray_lir_entry();\n"
-                "    xrt_managed_drop(result);\n    return 0;\n}\n");
-        else
-            c_text(&c, "int main(int argc, char **argv) {\n"
-                "    int rejected = xrl_reject_options(argc, argv);\n"
-                "    if (rejected) return rejected;\n"
-                "    (void)xray_lir_entry();\n    return 0;\n}\n");
+        /* Every argument belongs to the program, whatever it looks like. */
+        c_text(&c, c.program_arguments ? "\nint main(int argc, char **argv) {\n"
+            "    xrt_native_program_arguments(argc, argv);\n" : "\nint main(void) {\n");
+        c_text(&c, c_managed_leaf(entry.result) ? "    xrt_managed_drop(xray_lir_entry());\n    return 0;\n}\n" :
+            "    (void)xray_lir_entry();\n    return 0;\n}\n");
     }
     c_verify_text(&c);
 

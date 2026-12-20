@@ -3,14 +3,14 @@ import os
 fn inspect() {
     assert(os.totalMemory() > 0)
     assert(os.freeMemory() >= 0)
-    assert(os.ppid() >= 0)
-    assert(os.uptime() >= 0.0)
-    assert(os.kill(os.getpid(), 0))
+    assert(os.parentPid() >= 0)
+    assert(os.uptime() >= 0)
+    assert(os.kill(os.pid(), 0))
     const uid = os.uid()
     const gid = os.gid()
     if (uid != null) { assert(uid! >= 0) }
     if (gid != null) { assert(gid! >= 0) }
-    const average = os.loadavg()
+    const average = os.loadAverage()
     if (average != null) { assert(len(average!) == 3) }
     assert(false, "queries complete")
 }

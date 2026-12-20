@@ -74,7 +74,7 @@ class Acceptance(unittest.TestCase):
         self.results["run"] = self.results["native"] = (0, b"\xff\n", b"no newline")
         rows = self.measure()
         self.assertEqual(self.invoked, ["check", "run", "build", "native"])
-        self.assertEqual(self.inputs["run"][1][3:], ["--", "a b", "-c"])
+        self.assertEqual(self.inputs["run"][1][3:], ["a b", "-c"])
         self.assertEqual(self.inputs["native"][1][1:], ["a b", "-c"])
         self.assertEqual(self.inputs["native"][1][0], self.inputs["build"][1][-1])
         self.assertEqual(self.inputs["run"][0], self.inputs["native"][0])

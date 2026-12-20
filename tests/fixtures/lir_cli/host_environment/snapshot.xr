@@ -1,26 +1,26 @@
 import os
 
-fn __environBlock() -> Array<string> {
+fn __environmentBlock() -> Array<string> {
     return ["guest-only"]
 }
 
 fn readSnapshot(key: string) -> string {
-    const snapshot = os.environ()
+    const snapshot = try! os.environment()
     return snapshot[key]
 }
 
 fn main() {
-    print(__environBlock()[0] == "guest-only")
+    print(__environmentBlock()[0] == "guest-only")
     const key = "XRAY_HOST_ENV_SNAPSHOT_变量"
     const empty = "XRAY_HOST_ENV_SNAPSHOT_EMPTY"
     const absent = "XRAY_HOST_ENV_SNAPSHOT_MISSING"
-    const before = os.environ()
+    const before = try! os.environment()
     print(before[key] == "原值")
     print(before[empty] == "")
     print(before.get(absent) == null)
-    print(os.setenv(key, "雪-値"))
-    print(os.unsetenv(empty))
-    const after = os.environ()
+    print(os.setEnv(key, "雪-値"))
+    print(os.unsetEnv(empty))
+    const after = try! os.environment()
     print(after[key] == "雪-値")
     print(after.get(empty) == null)
     print(before[key] == "原值")

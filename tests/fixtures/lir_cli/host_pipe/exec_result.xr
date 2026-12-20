@@ -6,7 +6,7 @@ fn exercise() {
     const stderr = Pipe.open()!
     const args: Array<string> = ["-c",
         "import os, sys; os.write(1, bytes((0, 255, 128, 17, 89))); os.write(2, bytes((255, 0, 128, 10))); sys.exit(47)"]
-    const child = Process.spawn(os.getenv("XRAY_PROCESS_PROBE_EXE")!, args,
+    const child = Process.spawn(try! os.env("XRAY_PROCESS_PROBE_EXE")!, args,
         ProcessOptions(null, null, null, stdout.writeEnd(), stderr.writeEnd()))!
     assert(stdout.closeWrite() && stderr.closeWrite())
 

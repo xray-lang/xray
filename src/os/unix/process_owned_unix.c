@@ -69,11 +69,6 @@ static void process_build_free(void *context, void *storage) {
     process_free(&build->memory, storage);
 }
 
-static bool process_snapshot_current(void *context, size_t work) {
-    (void)work;
-    return process_current(context);
-}
-
 static XrOsIoStatus process_append_environment(ProcessBuild *build, char *entry) {
     OwnedProcess *state = build->state;
     if (state->environment_count + 1 == state->environment_capacity) {
@@ -93,14 +88,34 @@ static XrOsIoStatus process_append_environment(ProcessBuild *build, char *entry)
     return XR_OS_IO_OK;
 }
 
-static XrOsIoStatus process_copy_environment(void *context, const char *entry, size_t length) {
-    ProcessBuild *build = context;
+static XrOsIoStatus process_copy_environment(ProcessBuild *build, const char *entry, size_t length) {
     char *copy = NULL;
     XrOsIoStatus status = process_build_allocate(build, length + 1, (void **)&copy);
     if (status != XR_OS_IO_OK) return status;
     memcpy(copy, entry, length + 1);
     status = process_append_environment(build, copy);
     if (status != XR_OS_IO_OK) process_build_free(build, copy);
+    return status;
+}
+
+static XrOsIoStatus process_inherit_environment(ProcessBuild *build) {
+    OwnedProcess *state = build->state;
+    const XrOsIoPolicy policy = {build, process_build_allocate, process_build_free};
+    char *block = NULL;
+    size_t length = 0;
+    XrOsIoStatus status = xr_os_io_environment_block(&policy, &block, &length);
+    if (status != XR_OS_IO_OK) return status;
+    status = process_build_allocate(build, 2 * sizeof(*state->environment), (void **)&state->environment);
+    if (status == XR_OS_IO_OK) {
+        state->environment_capacity = 2;
+        state->environment[0] = NULL;
+        for (size_t at = 0; at < length && status == XR_OS_IO_OK;) {
+            const size_t size = strlen(block + at);
+            status = process_copy_environment(build, block + at, size);
+            at += size + 1;
+        }
+    }
+    process_build_free(build, block);
     return status;
 }
 
@@ -241,7 +256,6 @@ static XrOsIoStatus process_environment(ProcessBuild *build, const XrOsProcessRe
 static XrOsIoStatus process_prepare_text(ProcessBuild *build, const XrOsProcessRequest *request,
     XrOsProcessRefusal *refusal) {
     OwnedProcess *state = build->state;
-    XrOsIoPolicy policy = {build, process_build_allocate, process_build_free};
     if (request->argument_count > SIZE_MAX / sizeof(*state->arguments) - 2) return XR_OS_IO_OVERFLOW;
     size_t bytes = (request->argument_count + 2) * sizeof(*state->arguments);
     XrOsIoStatus status = process_build_allocate(build, bytes, (void **)&state->arguments);
@@ -259,16 +273,7 @@ static XrOsIoStatus process_prepare_text(ProcessBuild *build, const XrOsProcessR
         if (status != XR_OS_IO_OK || *refusal) return status;
     }
 
-    XrOsEnvironmentSnapshot snapshot = {0};
-    status = xr_os_io_environment_snapshot_open(&policy, &snapshot, build, process_snapshot_current);
-    if (status != XR_OS_IO_OK) return status;
-    status = process_build_allocate(build, 2 * sizeof(*state->environment), (void **)&state->environment);
-    if (status == XR_OS_IO_OK) {
-        state->environment_capacity = 2;
-        state->environment[0] = NULL;
-        status = xr_os_io_environment_snapshot_each(&policy, &snapshot, process_snapshot_current, process_copy_environment);
-    }
-    (void)xr_os_io_environment_snapshot_close(&snapshot);
+    status = process_inherit_environment(build);
     if (status == XR_OS_IO_OK) status = process_resolve(build, refusal);
     return status != XR_OS_IO_OK || *refusal ? status : process_environment(build, request, refusal);
 }

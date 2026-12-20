@@ -21,38 +21,38 @@ fn test_username() {
 
 @test
 fn test_homedir() {
-    var home = os.homedir()
+    var home = os.homeDir()
     expect(home != null)
-    expect(len(home!) > 0)
+    expect(len(home!.raw) > 0)
 }
 
 @test
 fn test_homedir_skips_empty_home_env() {
-    var oldHome = os.getenv("HOME")
-    os.setenv("HOME", "")
+    var oldHome = try! os.env("HOME")
+    os.setEnv("HOME", "")
 
-    var home = os.homedir()
+    var home = os.homeDir()
     expect(home != null)
-    expect(len(home!) > 0)
+    expect(len(home!.raw) > 0)
 
     if (oldHome != null) {
-        os.setenv("HOME", oldHome ?? "")
+        os.setEnv("HOME", oldHome ?? "")
     } else {
-        os.unsetenv("HOME")
+        os.unsetEnv("HOME")
     }
 }
 
 @test
 fn test_uid() {
     var id = os.uid()
-    if (os.platform() == "windows") { expect(id == null) }
+    if (os.platform() == os.Platform.Windows) { expect(id == null) }
     else { expect(id != null && id! >= 0) }
 }
 
 @test
 fn test_gid() {
     var id = os.gid()
-    if (os.platform() == "windows") { expect(id == null) }
+    if (os.platform() == os.Platform.Windows) { expect(id == null) }
     else { expect(id != null && id! >= 0) }
 }
 
@@ -80,16 +80,16 @@ fn test_freeMemory() {
 @test
 fn test_uptime() {
     var up = os.uptime()
-    // System must have been running for at least 1 second
-    expect(up > 1.0)
+    // Milliseconds: the system has been running for at least one second.
+    expect(up > 1000)
 }
 
 @test
 fn test_loadavg() {
-    var avg = os.loadavg()
-    if (os.platform() == "windows") {
+    var avg = os.loadAverage()
+    if (os.platform() == os.Platform.Windows) {
         expect(avg == null)
-    } else if (os.platform() == "linux" || os.platform() == "darwin") {
+    } else if (os.platform() == os.Platform.Linux || os.platform() == os.Platform.MacOS) {
         expect(avg != null)
         var samples = avg!
         expectEqual(len(samples), 3)
@@ -106,7 +106,7 @@ fn test_loadavg() {
 
 @test
 fn test_ppid() {
-    var ppid = os.ppid()
+    var ppid = os.parentPid()
     expect(ppid > 0)
 }
 
@@ -122,7 +122,7 @@ fn test_clock() {
 fn test_exec_echo() {
     var result = os.exec("echo hello")
     expect(result != null)
-    var expected = os.platform() == "windows" ? "hello\r\n" : "hello\n"
+    var expected = os.platform() == os.Platform.Windows ? "hello\r\n" : "hello\n"
     expectEqual(execText(result!.stdout), expected)
     expectEqual(result!.exitCode, 0)
     expectEqual(result!.stdoutTruncated, false)
@@ -133,7 +133,7 @@ fn test_exec_echo() {
 fn test_exec_stderr() {
     var result = os.exec("echo error_msg>&2")
     expect(result != null)
-    var expected = os.platform() == "windows" ? "error_msg\r\n" : "error_msg\n"
+    var expected = os.platform() == os.Platform.Windows ? "error_msg\r\n" : "error_msg\n"
     const actual = execText(result!.stderr)
     if (actual != expected || result!.exitCode != 0) {
         print("exec stderr actual byte length:")
@@ -164,7 +164,7 @@ fn test_exec_exit_code() {
 
 @test
 fn test_exec_command_output() {
-    if (os.platform() == "windows") {
+    if (os.platform() == os.Platform.Windows) {
         // Windows echo adds \r\n; printf not available
         var result = os.exec("echo abc")
         expect(result != null)
@@ -178,7 +178,7 @@ fn test_exec_command_output() {
 
 @test
 fn test_exec_byte_capture_limits() {
-    var command = os.platform() == "windows" ? "echo 123456789" : "printf 123456789"
+    var command = os.platform() == os.Platform.Windows ? "echo 123456789" : "printf 123456789"
     var result = os.exec(command, 4, 0)
     expect(result != null)
     expectEqual(execText(result!.stdout), "1234")
@@ -191,15 +191,15 @@ fn test_exec_byte_capture_limits() {
 
 @test
 fn test_setenv_return_value() {
-    var ok = os.setenv("XRAY_TEST_RET", "val")
+    var ok = os.setEnv("XRAY_TEST_RET", "val")
     expectEqual(ok, true)
-    os.unsetenv("XRAY_TEST_RET")
+    os.unsetEnv("XRAY_TEST_RET")
 }
 
 @test
 fn test_unsetenv_return_value() {
-    os.setenv("XRAY_TEST_UNSET", "val")
-    var ok = os.unsetenv("XRAY_TEST_UNSET")
+    os.setEnv("XRAY_TEST_UNSET", "val")
+    var ok = os.unsetEnv("XRAY_TEST_UNSET")
     expectEqual(ok, true)
 }
 

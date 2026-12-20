@@ -71,7 +71,7 @@ fn test_touch_and_chmod() {
     io.chmod(tmp, 420)
     var st = io.stat(tmp)
     // Windows does not support Unix file permissions; skip mode check
-    if (os.platform() != "windows") {
+    if (os.platform() != os.Platform.Windows) {
         expectEqual(st!.mode, 420)
     }
     io.remove(tmp)
@@ -79,18 +79,18 @@ fn test_touch_and_chmod() {
 
 @test
 fn test_realpath() {
-    var cwd = io.cwd()
+    var cwd = try! os.cwd()
     var resolved = io.realpath(path.from("."))!
     expectEqual(resolved.toString(), cwd.toString())
 }
 
 @test
 fn test_chdir() {
-    var original = io.cwd()
+    var original = try! os.cwd()
     var tmpDir = io.tempDir()!
     var tmpDirReal = io.realpath(tmpDir)!
     io.chdir(tmpDir)
-    expectEqual(io.cwd().toString(), tmpDirReal.toString())
+    expectEqual((try! os.cwd()).toString(), tmpDirReal.toString())
     io.chdir(original)
     io.removeAll(tmpDir)
 }

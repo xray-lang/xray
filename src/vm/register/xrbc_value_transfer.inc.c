@@ -590,7 +590,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             rbc_value_flow_bits(state, code, args[2]) &&
             rbc_value_flow_bits(state, code, args[3]);
     }
-    case XR_RBC_VALUE_HOST_OPTIONAL_STRING_QUERY:
+    case XR_RBC_VALUE_HOST_BYTES_QUERY:
         return !access.source || rbc_value_flow_read(state, code, access.source, &incoming);
     case XR_RBC_VALUE_HOST_FILE_STANDARD:
         return rbc_value_flow_bits(state, code, access.source);
@@ -643,7 +643,6 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_HOST_PIPE_CLEANUP_CLOSE:
         return rbc_value_flow_bits(state, code, access.source) && rbc_value_flow_bits(state, code, access.other);
     case XR_RBC_VALUE_HOST_STRING_QUERY: case XR_RBC_VALUE_HOST_LOAD_AVERAGE:
-    case XR_RBC_VALUE_HOST_ENVIRONMENT_SNAPSHOT:
     case XR_RBC_VALUE_HOST_PIPE_OPEN:
     case XR_RBC_VALUE_HOST_DIRECTORY_CLEANUP_POLL:
     case XR_RBC_VALUE_HOST_PIPE_CLEANUP_FINISH:

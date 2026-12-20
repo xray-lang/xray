@@ -175,24 +175,21 @@ XrCliExitCode xr_cli_parse_command(const XrCliCommandSpec *spec, int argc, char 
     }
 
     /* Parse arguments */
-    bool passthrough = false;
-    int passthrough_start = -1;
-
     for (int i = 0; i < argc; i++) {
         const char *arg = argv[i];
         XR_DCHECK(arg != NULL, "argv element is NULL");
 
-        /* `--` separator: everything after goes to passthrough */
+        if (strcmp(arg, "--help") == 0 || strcmp(arg, "-h") == 0) {
+            xr_free(positionals);
+            xr_cli_invocation_free(inv);
+            inv->help = true;
+            return XR_CLI_EXIT_OK;
+        }
         if (strcmp(arg, "--") == 0) {
-            if (!spec->allow_passthrough) {
-                xr_cli_error(spec->name, "'--' separator not supported by this command");
-                xr_free(positionals);
-                xr_cli_invocation_free(inv);
-                return XR_CLI_EXIT_USAGE;
-            }
-            passthrough = true;
-            passthrough_start = i + 1;
-            break;
+            xr_cli_error(spec->name, "'--' separator not supported by this command");
+            xr_free(positionals);
+            xr_cli_invocation_free(inv);
+            return XR_CLI_EXIT_USAGE;
         }
 
         /* Long option: --foo or --foo=value */
@@ -255,12 +252,11 @@ XrCliExitCode xr_cli_parse_command(const XrCliCommandSpec *spec, int argc, char 
 
         /* Positional argument */
         positionals[pos_count++] = arg;
-    }
-
-    /* Handle passthrough args */
-    if (passthrough && passthrough_start >= 0 && passthrough_start < argc) {
-        inv->passthrough_argc = argc - passthrough_start;
-        inv->passthrough_argv = argv + passthrough_start;
+        if (spec->program_arguments) {
+            inv->program_argc = argc - i - 1;
+            inv->program_argv = argv + i + 1;
+            break;
+        }
     }
 
     /* Validate positional arity */

@@ -24,8 +24,8 @@ static bool source_os_declare(SourceContext *ctx) {
         if(!source_request_poll(ctx,NULL))return false;
         if(!source_os_module(ctx,m) || source_owned_checked(&ctx->graph->specs[m]))continue;
         ctx->module=m;
-        for(uint32_t item=0;item<sizeof(xir_os_native_ids)/sizeof(*xir_os_native_ids);++item) {
-            uint32_t id=xir_os_native_ids[item];
+        for(uint32_t item=0;item<XIR_OS_NATIVES;++item) {
+            uint32_t id=xir_os_native_at(item);
             const XrNativeCallableDeclaration *native=xr_native_callable_by_id(id);
             if(!native || !native->member || !native->member->name)
                 return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"os callable declaration is missing");
@@ -49,17 +49,14 @@ static bool source_os_declare(SourceContext *ctx) {
             case XR_NATIVE_TERM_I64:result=XR_XIR_I64;break;
             case XR_NATIVE_TERM_F64:result=XR_XIR_F64;break;
             case XR_NATIVE_TERM_STRING:result=XR_XIR_STRING;break;
-            case XR_NATIVE_TERM_NULLABLE_STRING:case XR_NATIVE_TERM_NULLABLE_I64:
-                if(!source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_NULLABLE,
-                    .element=member->result==XR_NATIVE_TERM_NULLABLE_I64?XR_XIR_I64:XR_XIR_STRING},&result))return false;
+            case XR_NATIVE_TERM_NULLABLE_I64:
+                if(!source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_NULLABLE,.element=XR_XIR_I64},&result))
+                    return false;
                 break;
-            case XR_NATIVE_TERM_ARRAY_STRING:
-                if(!source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,
-                    .element=XR_XIR_STRING},&result))return false;
-                break;
-            case XR_NATIVE_TERM_NULLABLE_ARRAY_F64: {
+            case XR_NATIVE_TERM_NULLABLE_ARRAY_U8:case XR_NATIVE_TERM_NULLABLE_ARRAY_F64: {
+                const XrXirType element=member->result==XR_NATIVE_TERM_NULLABLE_ARRAY_U8?XR_XIR_U8:XR_XIR_F64;
                 XrXirType array=XR_XIR_UNIT;
-                if(!source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=XR_XIR_F64},&array) ||
+                if(!source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=element},&array) ||
                     !source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_NULLABLE,.element=array},&result))return false;
                 break;
             }

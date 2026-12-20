@@ -8,8 +8,8 @@
  * xcwd_owned.h - One policy-owned current-directory query for OS consumers
  *
  * KEY CONCEPT:
- *   Only a complete, strictly encoded directory is published. Capacity growth
- *   spends the caller's policy and never decodes an insufficient OS buffer.
+ *   Only a complete directory is published. Capacity growth spends the
+ *   caller's policy and never decodes an insufficient OS buffer.
  */
 #ifndef XCWD_OWNED_H
 #define XCWD_OWNED_H
@@ -17,11 +17,12 @@
 #if defined(XR_OS_WINDOWS)
 #include "../base/xwindows_utf8.h"
 #else
-#include "../shared/xr_utf8_core.h"
 #include <unistd.h>
 #endif
+#include "../shared/xr_utf8_core.h"
 
-static inline XrOsIoStatus xr_os_io_getcwd_owned(const XrOsIoPolicy *policy,char **output) {
+/* The directory as host bytes, which need not be UTF-8. */
+static inline XrOsIoStatus xr_os_io_getcwd_bytes(const XrOsIoPolicy *policy,char **output) {
     if(!io_policy_valid(policy) || !output || *output)return XR_OS_IO_BAD_ARGUMENT;
     XrIoContext io={policy,XR_OS_IO_OK};
 #if defined(XR_OS_WINDOWS)
@@ -41,7 +42,7 @@ static inline XrOsIoStatus xr_os_io_getcwd_owned(const XrOsIoPolicy *policy,char
         }
         if(io.status==XR_OS_IO_OK && (!wide[0] || wide[length]))io_status(&io,XR_OS_IO_BAD_ARGUMENT);
         char *text=NULL;
-        if(io.status==XR_OS_IO_OK)io_status(&io,xr_win_utf16_text_owned(policy,wide,&text));
+        if(io.status==XR_OS_IO_OK)io_status(&io,xr_win_utf16_bytes_owned(policy,wide,&text));
         io_free(&io,wide);
         if(io.status==XR_OS_IO_OK)*output=text;
         else io_free(&io,text);
@@ -59,12 +60,23 @@ static inline XrOsIoStatus xr_os_io_getcwd_owned(const XrOsIoPolicy *policy,char
             capacity*=2;continue;
         }
         size_t length=0;
-        if(io_length(&io,text,&length) && (!length || xr_utf8_core_scan_strict((const uint8_t *)text,length).error!=XR_UTF8_OK))
+        if(io_length(&io,text,&length) && !length)
             io_status(&io,XR_OS_IO_BAD_ARGUMENT);
         if(io.status==XR_OS_IO_OK)*output=text;
         else io_free(&io,text);
         return io.status;
     }
 #endif
+}
+/* The same directory when it is UTF-8, and BAD_ARGUMENT when it is not. */
+static inline XrOsIoStatus xr_os_io_getcwd_owned(const XrOsIoPolicy *policy,char **output) {
+    char *text=NULL;
+    const XrOsIoStatus status=xr_os_io_getcwd_bytes(policy,output&&!*output?&text:output);
+    if(status!=XR_OS_IO_OK)return status;
+    if(xr_utf8_core_scan_strict((const uint8_t *)text,strlen(text)).error!=XR_UTF8_OK) {
+        policy->free(policy->context,text);
+        return XR_OS_IO_BAD_ARGUMENT;
+    }
+    *output=text;return XR_OS_IO_OK;
 }
 #endif // XCWD_OWNED_H

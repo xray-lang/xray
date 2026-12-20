@@ -1129,16 +1129,11 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_HOST_CHMOD:
             return !f->cleanup_owner && v->bits == XR_NATIVE_CALLABLE_IO_CHMOD && v->type == XR_LIR_I1 &&
                 xr_lir_host_path_class(m, a) && b == XR_LIR_I64;
-        case XR_LIR_HOST_ENVIRONMENT_SNAPSHOT:
-            return !f->cleanup_owner && v->bits == XR_NATIVE_CALLABLE_OS_ENVIRON_BLOCK && v->type == XR_LIR_ARRAY &&
-                (!v->result || (v->result <= f->value_count && f->values[v->result - 1].array_element == XR_LIR_STRING));
-        case XR_LIR_HOST_OPTIONAL_STRING_QUERY: {
-            XrLirTypeView shape;
-            const uint32_t operands = v->bits == XR_NATIVE_CALLABLE_OS_GETENV ? 1u : 0u;
+        case XR_LIR_HOST_BYTES_QUERY: {
+            const uint32_t operands = v->bits == XR_NATIVE_CALLABLE_OS_ENV_VALUE ? 1u : 0u;
             return v->operand_count == operands && (!operands || a == XR_LIR_STRING) && v->bits <= UINT32_MAX &&
-                xr_native_host_shape((uint32_t)v->bits) == XR_NATIVE_HOST_OPTIONAL_STRING_QUERY &&
-                xr_lir_type_view(m, v->type, &shape) == XR_LIR_OK &&
-                shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_STRING;
+                xr_native_host_shape((uint32_t)v->bits) == XR_NATIVE_HOST_BYTES_QUERY &&
+                xr_lir_nullable_array_element(m, v->type) == XR_LIR_U8;
         }
         case XR_LIR_HOST_TEXT_RESULT: {
             XrLirTypeView shape;
@@ -1629,12 +1624,12 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_HOST_PATH_BOOL &&
         v->op != XR_LIR_HOST_FILE_OPEN_WRITE && v->op != XR_LIR_HOST_FILE_CLOSE && v->op != XR_LIR_HOST_FILE_WRITE &&
         v->op != XR_LIR_HOST_FILE_STANDARD && v->op != XR_LIR_HOST_FILE_FLUSH &&
-        v->op != XR_LIR_HOST_PATH_CLASS && v->op != XR_LIR_HOST_FILE_READ && v->op != XR_LIR_HOST_OPTIONAL_STRING_QUERY &&
+        v->op != XR_LIR_HOST_PATH_CLASS && v->op != XR_LIR_HOST_FILE_READ && v->op != XR_LIR_HOST_BYTES_QUERY &&
         v->op != XR_LIR_HOST_TEXT_RESULT && v->op != XR_LIR_HOST_STRING_QUERY &&
         v->op != XR_LIR_HOST_IDENTITY_QUERY && v->op != XR_LIR_HOST_PROCESS_TRY_WAIT && v->op != XR_LIR_HOST_LOAD_AVERAGE &&
         v->op != XR_LIR_HOST_PROCESS_SIGNAL && v->op != XR_LIR_HOST_EXEC_SHELL_SPAWN &&
         v->op != XR_LIR_HOST_PROCESS_SPAWN && v->op != XR_LIR_HOST_ENVIRONMENT_EDIT &&
-        v->op != XR_LIR_HOST_ENVIRONMENT_SNAPSHOT && v->op != XR_LIR_HOST_CHDIR &&
+        v->op != XR_LIR_HOST_CHDIR &&
         v->op != XR_LIR_HOST_CHMOD && v->op != XR_LIR_HOST_DIRECTORY &&
         v->op != XR_LIR_NET_RESOLVE && v->op != XR_LIR_NET_CONNECT &&
         v->op != XR_LIR_NET_CONN_CODE && v->op != XR_LIR_NET_CONN_IS_TLS && v->op != XR_LIR_NET_TLS_PROTOCOL &&

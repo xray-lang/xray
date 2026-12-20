@@ -307,7 +307,6 @@ static const XlspSymbolInfo g_xlsp_stdlib_io_symbols[] = {
     {"chmod", XLSP_SYM_FUNCTION, "fn(path: Path, mode: i64): bool", "", NULL, 0},
     {"chdir", XLSP_SYM_FUNCTION, "fn(path: Path): bool", "", NULL, 0},
     {"copyFile", XLSP_SYM_FUNCTION, "fn(src: Path, dst: Path): bool", "", NULL, 0},
-    {"cwd", XLSP_SYM_FUNCTION, "fn(): Path", "", NULL, 0},
     {"exists", XLSP_SYM_FUNCTION, "fn(path: Path): bool", "", NULL, 0},
     {"fileSize", XLSP_SYM_FUNCTION, "fn(path: Path): i64", "", NULL, 0},
     {"isDir", XLSP_SYM_FUNCTION, "fn(path: Path): bool", "", NULL, 0},
@@ -344,7 +343,7 @@ static const XlspSymbolInfo g_xlsp_stdlib_io_symbols[] = {
     {"LineIterator", XLSP_SYM_CLASS, "type LineIterator", "Class type", NULL, 0},
     {"BufWriter", XLSP_SYM_CLASS, "type BufWriter", "Class type", NULL, 0},
 };
-#define GEN_XLSP_STDLIB_IO_SYMBOL_COUNT 41
+#define GEN_XLSP_STDLIB_IO_SYMBOL_COUNT 40
 
 // log module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_log_symbols[] = {
@@ -500,34 +499,37 @@ static const XlspSymbolInfo g_xlsp_stdlib_net_symbols[] = {
 
 // os module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_os_symbols[] = {
-    {"platform", XLSP_SYM_FUNCTION, "fn(): string", "", NULL, 0},
+    {"platform", XLSP_SYM_FUNCTION, "fn(): Platform", "", NULL, 0},
     {"arch", XLSP_SYM_FUNCTION, "fn(): string", "", NULL, 0},
-    {"sep", XLSP_SYM_FUNCTION, "fn(): string", "", NULL, 0},
-    {"eol", XLSP_SYM_FUNCTION, "fn(): string", "", NULL, 0},
-    {"getenv", XLSP_SYM_FUNCTION, "fn(name: string): string?", "", NULL, 0},
-    {"setenv", XLSP_SYM_FUNCTION, "fn(name: string, value: string): bool", "", NULL, 0},
-    {"unsetenv", XLSP_SYM_FUNCTION, "fn(name: string): bool", "", NULL, 0},
-    {"environ", XLSP_SYM_FUNCTION, "fn(): Map<string, string>", "", NULL, 0},
-    {"exit", XLSP_SYM_FUNCTION, "fn(code?: i64): ()", "", NULL, 0},
-    {"getpid", XLSP_SYM_FUNCTION, "fn(): i64", "", NULL, 0},
-    {"getcwd", XLSP_SYM_FUNCTION, "fn(): string", "", NULL, 0},
     {"hostname", XLSP_SYM_FUNCTION, "fn(): string", "", NULL, 0},
-    {"tmpdir", XLSP_SYM_FUNCTION, "fn(): string", "", NULL, 0},
-    {"username", XLSP_SYM_FUNCTION, "fn(): string?", "", NULL, 0},
-    {"homedir", XLSP_SYM_FUNCTION, "fn(): string?", "", NULL, 0},
-    {"uid", XLSP_SYM_FUNCTION, "fn(): i64?", "", NULL, 0},
-    {"gid", XLSP_SYM_FUNCTION, "fn(): i64?", "", NULL, 0},
     {"cpuCount", XLSP_SYM_FUNCTION, "fn(): i64", "", NULL, 0},
-    {"ppid", XLSP_SYM_FUNCTION, "fn(): i64", "", NULL, 0},
-    {"kill", XLSP_SYM_FUNCTION, "fn(pid: i64, signal?: i64): bool", "", NULL, 0},
     {"totalMemory", XLSP_SYM_FUNCTION, "fn(): i64", "", NULL, 0},
     {"freeMemory", XLSP_SYM_FUNCTION, "fn(): i64", "", NULL, 0},
-    {"uptime", XLSP_SYM_FUNCTION, "fn(): f64", "", NULL, 0},
-    {"loadavg", XLSP_SYM_FUNCTION, "fn(): Array<f64>?", "", NULL, 0},
+    {"uptime", XLSP_SYM_FUNCTION, "fn(): i64", "", NULL, 0},
+    {"loadAverage", XLSP_SYM_FUNCTION, "fn(): Array<f64>?", "", NULL, 0},
+    {"argsBytes", XLSP_SYM_FUNCTION, "fn(): Array<Array<u8>>", "", NULL, 0},
+    {"args", XLSP_SYM_FUNCTION, "fn() throws(Utf8Error): Array<string>", "", NULL, 0},
+    {"envBytes", XLSP_SYM_FUNCTION, "fn(name: string): Array<u8>?", "", NULL, 0},
+    {"env", XLSP_SYM_FUNCTION, "fn(name: string) throws(Utf8Error): string?", "", NULL, 0},
+    {"environment", XLSP_SYM_FUNCTION, "fn() throws(Utf8Error): Map<string, string>", "", NULL, 0},
+    {"setEnv", XLSP_SYM_FUNCTION, "fn(name: string, value: string): bool", "", NULL, 0},
+    {"unsetEnv", XLSP_SYM_FUNCTION, "fn(name: string): bool", "", NULL, 0},
+    {"pid", XLSP_SYM_FUNCTION, "fn(): i64", "", NULL, 0},
+    {"parentPid", XLSP_SYM_FUNCTION, "fn(): i64", "", NULL, 0},
+    {"uid", XLSP_SYM_FUNCTION, "fn(): i64?", "", NULL, 0},
+    {"gid", XLSP_SYM_FUNCTION, "fn(): i64?", "", NULL, 0},
+    {"username", XLSP_SYM_FUNCTION, "fn(): string?", "", NULL, 0},
+    {"homeDir", XLSP_SYM_FUNCTION, "fn(): Path?", "", NULL, 0},
+    {"tempDir", XLSP_SYM_FUNCTION, "fn(): Path", "", NULL, 0},
+    {"cwd", XLSP_SYM_FUNCTION, "fn() throws(IoError): Path", "", NULL, 0},
+    {"exit", XLSP_SYM_FUNCTION, "fn(code?: i64): ()", "", NULL, 0},
+    {"kill", XLSP_SYM_FUNCTION, "fn(pid: i64, signal?: i64): bool", "", NULL, 0},
     {"exec", XLSP_SYM_FUNCTION, "fn(command: string, maxStdoutBytes?: i64, maxStderrBytes?: i64): ExecResult?", "", NULL, 0},
+    {"eol", XLSP_SYM_CONSTANT, "string", "", NULL, 0},
     {"ExecResult", XLSP_SYM_CLASS, "type ExecResult", "Class type", NULL, 0},
+    {"Platform", XLSP_SYM_CLASS, "type Platform", "Enum type", NULL, 0},
 };
-#define GEN_XLSP_STDLIB_OS_SYMBOL_COUNT 26
+#define GEN_XLSP_STDLIB_OS_SYMBOL_COUNT 29
 
 // parallel module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_parallel_symbols[] = {

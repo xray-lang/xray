@@ -2,7 +2,7 @@ import os
 
 fn checkExec() {
     assert(os.exec("") == null)
-    const command = os.platform() == "windows" ? "\"%XRAY_OS_CAPTURE_PYTHON%\" \"%XRAY_OS_CAPTURE_CHILD%\"" :
+    const command = os.platform() == os.Platform.Windows ? "\"%XRAY_OS_CAPTURE_PYTHON%\" \"%XRAY_OS_CAPTURE_CHILD%\"" :
         "\"$XRAY_OS_CAPTURE_PYTHON\" \"$XRAY_OS_CAPTURE_CHILD\""
     const first = os.exec(command, 7, 9)
     assert(first != null)

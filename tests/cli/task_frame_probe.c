@@ -42,9 +42,9 @@ static void probe_free(void *frame) {
 #include "task_program.inc"
 #undef main
 
-int main(int argc, char **argv) {
+int main(void) {
     (void)probe_caller;
-    int status = task_program_main(argc, argv);
+    int status = task_program_main();
     if (!status && probes == 2 && first_pending && second_ready && allocations == 1 &&
         allocations_at_ready == 1 && frees == 1 && !caller_spills) return 0;
     fprintf(stderr, "status=%d probes=%u first_pending=%d second_ready=%d frames=%u at_ready=%u freed=%u caller_spills=%u\n",

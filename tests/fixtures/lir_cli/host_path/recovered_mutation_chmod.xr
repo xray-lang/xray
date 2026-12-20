@@ -4,14 +4,14 @@ import path
 
 fn checked() {
     const key = "XRAY_TEST_RECOVERED_HOST_ENV"
-    assert(os.setenv(key, "retained"))
-    const snapshot = os.environ()
-    assert(os.unsetenv(key))
-    const before = os.getcwd()
+    assert(os.setEnv(key, "retained"))
+    const snapshot = try! os.environment()
+    assert(os.unsetEnv(key))
+    const before = (try! os.cwd()).raw
 
     print(io.chmod(path.from("file\0ignored"), 256))
 
-    assert(os.getcwd() == before)
+    assert((try! os.cwd()).raw == before)
     print(snapshot[key])
 }
 

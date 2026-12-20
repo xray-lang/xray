@@ -26,7 +26,7 @@ fn test_lists_every_level_relative_to_the_root() {
     var root = tree("rdr_tree")
     var names = sortedNames(io.readDirRecursive(root)!)
     expectEqual(len(names), 6)
-    if (os.platform() == "windows") {
+    if (os.platform() == os.Platform.Windows) {
         expectEqual(names[0], "a")
         expectEqual(names[1], "a\\b")
         expectEqual(names[2], "a\\b\\c")
@@ -58,7 +58,7 @@ fn test_a_symlinked_directory_is_listed_but_not_entered() {
     var sawLink = false
     var sawHidden = false
     var hiddenName = "link/hidden"
-    if (os.platform() == "windows") { hiddenName = "link\\hidden" }
+    if (os.platform() == os.Platform.Windows) { hiddenName = "link\\hidden" }
     for (var i = 0; i < len(names); i++) {
         if (names[i] == "link") { sawLink = true }
         if (names[i] == hiddenName) { sawHidden = true }

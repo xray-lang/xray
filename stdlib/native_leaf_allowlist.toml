@@ -965,23 +965,23 @@ deletion_trigger = "When a general host path call exposes drive-relative resolut
 
 [[leaf]]
 module = "os"
-symbol = "__execShellSpawn"
+symbol = "__accountHome"
 class = "host_abi_leaf"
-abi = "Start the system shell with the specified output pipe tokens and return the process token."
+abi = "geteuid(2) then getpwuid_r(3), reading pw_dir; Win32 GetUserProfileDirectoryW"
 ownership = "fresh"
 effect = "nothrow"
-provider = "The owned host process adapter prepares the platform shell and redirects output into execution-owned pipes."
-deletion_trigger = "When an equivalent general process spawn can bind the same execution-owned output endpoints."
+provider = "src/runtime/native/xnative_host_environment.c xrt_native_host_bytes_query over xr_os_io_system_homedir, as a blocking host call because the password database may live on a network"
+deletion_trigger = "when Xray source can issue the getpwuid_r(3) lookup itself; the uid-then-lookup pair is one query and has no smaller form"
 
 [[leaf]]
 module = "os"
-symbol = "__execPipeClose"
+symbol = "__accountName"
 class = "host_abi_leaf"
-abi = "Close the supplied shell capture endpoint tokens and return a boolean status."
+abi = "geteuid(2) then getpwuid_r(3), reading pw_name; Win32 GetUserNameW"
 ownership = "fresh"
 effect = "nothrow"
-provider = "xrt_native_exec_pipe_close retires the endpoints from the execution root; the declaration in stdlib/defs/core.def marks the boolean result fresh."
-deletion_trigger = "When a general host-resource close can retire the same execution-local token pair."
+provider = "src/runtime/native/xnative_host_environment.c xrt_native_host_bytes_query over xr_os_io_system_username, as a blocking host call because the password database may live on a network. It never falls back to the environment; os.xr owns that order"
+deletion_trigger = "when Xray source can issue the getpwuid_r(3) lookup itself"
 
 [[leaf]]
 module = "os"
@@ -995,6 +995,16 @@ deletion_trigger = "when the compiler exposes the target architecture to Xray so
 
 [[leaf]]
 module = "os"
+symbol = "__argumentBlock"
+class = "host_abi_leaf"
+abi = "the argument vector main received; Win32 GetCommandLineW, split by the rules of the C runtime"
+ownership = "fresh"
+effect = "nothrow"
+provider = "src/runtime/native/xnative_host_environment.c xrt_native_host_bytes_query over xr_os_io_program_arguments. xray run records the arguments after the program file, and a generated main records its own"
+deletion_trigger = "when Xray source declares its own entry point and receives the arguments there"
+
+[[leaf]]
+module = "os"
 symbol = "__cpuCount"
 class = "host_abi_leaf"
 abi = "sysconf(3) _SC_NPROCESSORS_ONLN; Win32 GetSystemInfo"
@@ -1005,13 +1015,43 @@ deletion_trigger = "when Xray source can issue the sysconf(3) call itself; norma
 
 [[leaf]]
 module = "os"
-symbol = "__environBlock"
+symbol = "__envValue"
 class = "host_abi_leaf"
-abi = "reads the libc global `environ` array -- not a syscall; Win32 GetEnvironmentStringsW with UTF-8 transcoding"
+abi = "getenv(3); Win32 GetEnvironmentVariableW"
 ownership = "fresh"
 effect = "nothrow"
-provider = "src/runtime/native/xnative_host_environment.c xrt_native_host_environment_snapshot over xr_os_io_environment_snapshot_open, which copies the block under the lock that edits take"
-deletion_trigger = "when os.xr can iterate the environment over a smaller pair of leaves (a count and an index read) instead of receiving the whole block flattened by C"
+provider = "src/runtime/native/xnative_host_environment.c xrt_native_host_bytes_query over xr_os_io_environment_bytes. POSIX copies the value under the lock that edits take; Windows reads the Win32 block, which edits also write. The bytes are not validated: os.xr owns the text form"
+deletion_trigger = "when Xray source can read the process environment itself"
+
+[[leaf]]
+module = "os"
+symbol = "__environmentBlock"
+class = "host_abi_leaf"
+abi = "reads the libc global `environ` array -- not a syscall; Win32 GetEnvironmentStringsW"
+ownership = "fresh"
+effect = "nothrow"
+provider = "src/runtime/native/xnative_host_environment.c xrt_native_host_bytes_query over xr_os_io_environment_block, one copy of the whole block made under the lock that edits take. os.xr splits entries and validates text"
+deletion_trigger = "when Xray source can read the process environment itself"
+
+[[leaf]]
+module = "os"
+symbol = "__execPipeClose"
+class = "host_abi_leaf"
+abi = "Close the supplied shell capture endpoint tokens and return a boolean status."
+ownership = "fresh"
+effect = "nothrow"
+provider = "xrt_native_exec_pipe_close retires the endpoints from the execution root; the declaration in stdlib/defs/core.def marks the boolean result fresh."
+deletion_trigger = "When a general host-resource close can retire the same execution-local token pair."
+
+[[leaf]]
+module = "os"
+symbol = "__execShellSpawn"
+class = "host_abi_leaf"
+abi = "Start the system shell with the specified output pipe tokens and return the process token."
+ownership = "fresh"
+effect = "nothrow"
+provider = "The owned host process adapter prepares the platform shell and redirects output into execution-owned pipes."
+deletion_trigger = "When an equivalent general process spawn can bind the same execution-owned output endpoints."
 
 [[leaf]]
 module = "os"
@@ -1032,26 +1072,6 @@ ownership = "none"
 effect = "nothrow"
 provider = "src/runtime/native/xnative_values.c xrt_os_free_memory over xr_os_io_free_memory, one implementation per host system"
 deletion_trigger = "when Xray source can issue the per-platform memory query itself; there is no smaller boundary, since each platform answers this through a different mechanism"
-
-[[leaf]]
-module = "os"
-symbol = "__getcwd"
-class = "host_abi_leaf"
-abi = "getcwd(3); Win32 GetCurrentDirectoryW"
-ownership = "fresh"
-effect = "nothrow"
-provider = "src/runtime/native/xnative_values.c xrt_native_host_string_create over src/os/xcwd_owned.h"
-deletion_trigger = "when Xray source can issue the platform working-directory query directly"
-
-[[leaf]]
-module = "os"
-symbol = "__getenv"
-class = "host_abi_leaf"
-abi = "getenv(3); Win32 GetEnvironmentVariableW"
-ownership = "fresh"
-effect = "nothrow"
-provider = "src/runtime/native/xnative_host_environment.c xrt_host_optional_string_lookup over xr_os_io_environment_get. POSIX copies the value under the lock that edits take; Windows reads the Win32 block, which edits also write"
-deletion_trigger = "when Xray source can read the process environment itself"
 
 [[leaf]]
 module = "os"
@@ -1135,26 +1155,6 @@ deletion_trigger = "when Xray source can write the process environment itself"
 
 [[leaf]]
 module = "os"
-symbol = "__systemHomedir"
-class = "host_abi_leaf"
-abi = "getuid(2) then getpwuid_r(3), reading pw_dir; Win32 GetUserProfileDirectoryW"
-ownership = "fresh"
-effect = "nothrow"
-provider = "src/runtime/native/xnative_host_environment.c over xr_os_io_system_homedir, as a blocking host call because the password database may live on a network"
-deletion_trigger = "when Xray source can issue the getpwuid(3) lookup itself; the uid-then-lookup pair is one query and has no smaller form"
-
-[[leaf]]
-module = "os"
-symbol = "__systemUsername"
-class = "host_abi_leaf"
-abi = "getuid(2) then getpwuid_r(3), reading pw_name; Win32 GetUserNameW"
-ownership = "fresh"
-effect = "nothrow"
-provider = "src/runtime/native/xnative_host_environment.c over xr_os_io_system_username, as a blocking host call because the password database may live on a network. It never falls back to the environment; os.xr owns that order"
-deletion_trigger = "when Xray source can issue the getpwuid_r(3) lookup itself"
-
-[[leaf]]
-module = "os"
 symbol = "__totalMemory"
 class = "host_abi_leaf"
 abi = "macOS sysctlbyname(3) \"hw.memsize\"; Linux sysinfo(2); Win32 GlobalMemoryStatusEx"
@@ -1192,6 +1192,16 @@ ownership = "none"
 effect = "nothrow"
 provider = "src/runtime/native/xnative_values.c xrt_os_uptime over xr_os_io_uptime"
 deletion_trigger = "when Xray source can issue the boot-time query itself; the boot-time-to-uptime subtraction could move to os.xr first, but only once the leaf reports the boot instant rather than the difference"
+
+[[leaf]]
+module = "os"
+symbol = "__workingDirectory"
+class = "host_abi_leaf"
+abi = "getcwd(3); Win32 GetCurrentDirectoryW"
+ownership = "fresh"
+effect = "nothrow"
+provider = "src/runtime/native/xnative_host_environment.c xrt_native_host_bytes_query over src/os/xcwd_owned.h. Null means the host cannot name the directory, as when it was deleted"
+deletion_trigger = "when Xray source can issue the platform working-directory query directly"
 
 # ============================================================================
 # regex -- Unicode table ABI leaves

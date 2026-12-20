@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "evidence_scope": "generated-provider-path; binding and tests require build-bound evidence",
-  "leaf_count": 167,
+  "leaf_count": 168,
   "leaves": [
     {
       "symbol": "crypto.__fillRandomBytes",
@@ -2279,8 +2279,65 @@
       }
     },
     {
+      "symbol": "os.__accountHome",
+      "signature": "(): Array<u8>?",
+      "declared": false,
+      "admitted": false,
+      "blocking_reasons": [
+        "missing-provider-declaration"
+      ],
+      "declaration": null,
+      "logical_declaration_sha256": null,
+      "binding": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-compiled-runtime-evidence"
+      },
+      "testing": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-build-bound-program-evidence"
+      }
+    },
+    {
+      "symbol": "os.__accountName",
+      "signature": "(): Array<u8>?",
+      "declared": false,
+      "admitted": false,
+      "blocking_reasons": [
+        "missing-provider-declaration"
+      ],
+      "declaration": null,
+      "logical_declaration_sha256": null,
+      "binding": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-compiled-runtime-evidence"
+      },
+      "testing": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-build-bound-program-evidence"
+      }
+    },
+    {
       "symbol": "os.__arch",
       "signature": "(): string",
+      "declared": false,
+      "admitted": false,
+      "blocking_reasons": [
+        "missing-provider-declaration"
+      ],
+      "declaration": null,
+      "logical_declaration_sha256": null,
+      "binding": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-compiled-runtime-evidence"
+      },
+      "testing": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-build-bound-program-evidence"
+      }
+    },
+    {
+      "symbol": "os.__argumentBlock",
+      "signature": "(): Array<u8>?",
       "declared": false,
       "admitted": false,
       "blocking_reasons": [
@@ -2317,8 +2374,27 @@
       }
     },
     {
-      "symbol": "os.__environBlock",
-      "signature": "(): Array<string>",
+      "symbol": "os.__envValue",
+      "signature": "(name: string): Array<u8>?",
+      "declared": false,
+      "admitted": false,
+      "blocking_reasons": [
+        "missing-provider-declaration"
+      ],
+      "declaration": null,
+      "logical_declaration_sha256": null,
+      "binding": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-compiled-runtime-evidence"
+      },
+      "testing": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-build-bound-program-evidence"
+      }
+    },
+    {
+      "symbol": "os.__environmentBlock",
+      "signature": "(): Array<u8>?",
       "declared": false,
       "admitted": false,
       "blocking_reasons": [
@@ -2433,44 +2509,6 @@
     {
       "symbol": "os.__freeMemory",
       "signature": "(): i64",
-      "declared": false,
-      "admitted": false,
-      "blocking_reasons": [
-        "missing-provider-declaration"
-      ],
-      "declaration": null,
-      "logical_declaration_sha256": null,
-      "binding": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-compiled-runtime-evidence"
-      },
-      "testing": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-build-bound-program-evidence"
-      }
-    },
-    {
-      "symbol": "os.__getcwd",
-      "signature": "(): string",
-      "declared": false,
-      "admitted": false,
-      "blocking_reasons": [
-        "missing-provider-declaration"
-      ],
-      "declaration": null,
-      "logical_declaration_sha256": null,
-      "binding": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-compiled-runtime-evidence"
-      },
-      "testing": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-build-bound-program-evidence"
-      }
-    },
-    {
-      "symbol": "os.__getenv",
-      "signature": "(name: string): string?",
       "declared": false,
       "admitted": false,
       "blocking_reasons": [
@@ -2670,44 +2708,6 @@
       }
     },
     {
-      "symbol": "os.__systemHomedir",
-      "signature": "(): string?",
-      "declared": false,
-      "admitted": false,
-      "blocking_reasons": [
-        "missing-provider-declaration"
-      ],
-      "declaration": null,
-      "logical_declaration_sha256": null,
-      "binding": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-compiled-runtime-evidence"
-      },
-      "testing": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-build-bound-program-evidence"
-      }
-    },
-    {
-      "symbol": "os.__systemUsername",
-      "signature": "(): string?",
-      "declared": false,
-      "admitted": false,
-      "blocking_reasons": [
-        "missing-provider-declaration"
-      ],
-      "declaration": null,
-      "logical_declaration_sha256": null,
-      "binding": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-compiled-runtime-evidence"
-      },
-      "testing": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-build-bound-program-evidence"
-      }
-    },
-    {
       "symbol": "os.__totalMemory",
       "signature": "(): i64",
       "declared": false,
@@ -2767,6 +2767,25 @@
     {
       "symbol": "os.__uptime",
       "signature": "(): f64",
+      "declared": false,
+      "admitted": false,
+      "blocking_reasons": [
+        "missing-provider-declaration"
+      ],
+      "declaration": null,
+      "logical_declaration_sha256": null,
+      "binding": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-compiled-runtime-evidence"
+      },
+      "testing": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-build-bound-program-evidence"
+      }
+    },
+    {
+      "symbol": "os.__workingDirectory",
+      "signature": "(): Array<u8>?",
       "declared": false,
       "admitted": false,
       "blocking_reasons": [

@@ -13,7 +13,6 @@
 #include "xray_native_task_array.h"
 #include "runtime/native/xnative_string_backing_ops.h"
 #include "runtime/native/xnative_array_ops.h"
-#include "runtime/native/xnative_host_environment.h"
 #include "runtime/native/xnative_map_backing.h"
 #include "runtime/native/xnative_set_backing.h"
 #include "runtime/native/xnative_values.h"
@@ -2369,18 +2368,15 @@ static XrtManagedStatus rbc_value_host_file_write(XrRbcStack *stack, RbcValueAct
     return XRT_MANAGED_OK;
 }
 
-static XrtManagedStatus rbc_value_host_optional_string_query(RbcValueActivation *activation, XrRbcValueAccess access,
+static XrtManagedStatus rbc_value_host_bytes_query(RbcValueActivation *activation, XrRbcValueAccess access,
     uint32_t source) {
     const XrtStringBacking *name = NULL;
     if (access.source) {
         XrtManagedStatus status = rbc_value_string_borrow(activation, access.source, &name);
         if (status != XRT_MANAGED_OK) return status;
     }
-    const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
-    XrtNativeHostStringLookup call = {activation->image, home->type, (const XrtManagedHeader *)name};
-    XrtManagedHeader *made = xrt_native_host_optional_string_query(access.index, &call, source);
-    if (xrt_exec_current()->status != XRT_STATUS_OK) return XRT_MANAGED_OK;
-    return rbc_value_store_nullable(activation, home, XRT_MANAGED_OK, made);
+    XrtManagedHeader *made = xrt_native_host_bytes_query(access.index, (const XrtManagedHeader *)name, source);
+    return rbc_value_store_nullable(activation, rbc_value_home(activation->code, access.result), XRT_MANAGED_OK, made);
 }
 
 /* Tasks share the plans and the billing owner of their execution, so a class
@@ -4530,9 +4526,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         status = rbc_value_store_nullable(activation, home, XRT_MANAGED_OK, made);
         break;
     }
-    case XR_RBC_VALUE_HOST_OPTIONAL_STRING_QUERY:
-        status = rbc_value_host_optional_string_query(activation, access, source);
-        if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
+    case XR_RBC_VALUE_HOST_BYTES_QUERY:
+        status = rbc_value_host_bytes_query(activation, access, source);
         break;
     case XR_RBC_VALUE_HOST_STRING_QUERY: {
         const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
@@ -4560,13 +4555,6 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
             output->bits = chmod ? xrt_host_chmod_bound(path, binding.plan, mode, source) :
                 xrt_host_chdir_bound(path, binding.plan, source);
         if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
-        break;
-    }
-    case XR_RBC_VALUE_HOST_ENVIRONMENT_SNAPSHOT: {
-        const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
-        XrtManagedHeader *made = xrt_native_host_environment_snapshot(source);
-        if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
-        status = rbc_value_store_owner(activation, home->first_owner, XRT_MANAGED_OK, made);
         break;
     }
     case XR_RBC_VALUE_HOST_ENVIRONMENT_EDIT: {

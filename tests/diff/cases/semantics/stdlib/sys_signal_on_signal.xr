@@ -7,7 +7,7 @@ const hits = Atomic<i64>(0)
 
 print(sys.onSignal(Signal.INT, () => { hits.fetchAdd(1) }))
 print(sys.onSignal(Signal.KILL, () => { hits.fetchAdd(100) }))
-print(os.kill(os.getpid(), 2))
+print(os.kill(os.pid(), 2))
 
 var spins = 0
 while (hits.load() == 0 && spins < 100) {

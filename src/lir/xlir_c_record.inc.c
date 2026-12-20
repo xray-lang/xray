@@ -59,12 +59,11 @@ static bool c_record_point(const XrLirInstructionView *v) {
         v->op == XR_LIR_CLASS_ADOPT ||
         v->op == XR_LIR_HOST_FILE_OPEN_WRITE || v->op == XR_LIR_HOST_FILE_CLOSE || v->op == XR_LIR_HOST_FILE_WRITE ||
         v->op == XR_LIR_HOST_FILE_STANDARD || v->op == XR_LIR_HOST_FILE_FLUSH ||
-        v->op == XR_LIR_HOST_PATH_CLASS || v->op == XR_LIR_HOST_FILE_READ || v->op == XR_LIR_HOST_OPTIONAL_STRING_QUERY ||
+        v->op == XR_LIR_HOST_PATH_CLASS || v->op == XR_LIR_HOST_FILE_READ || v->op == XR_LIR_HOST_BYTES_QUERY ||
         v->op == XR_LIR_HOST_TEXT_RESULT || v->op == XR_LIR_HOST_LOAD_AVERAGE || v->op == XR_LIR_HOST_DIRECTORY ||
         v->op == XR_LIR_HOST_PROCESS_SIGNAL || v->op == XR_LIR_HOST_EXEC_SHELL_SPAWN ||
         v->op == XR_LIR_HOST_PROCESS_SPAWN ||
-        v->op == XR_LIR_HOST_ENVIRONMENT_EDIT ||
-        v->op == XR_LIR_HOST_ENVIRONMENT_SNAPSHOT || v->op == XR_LIR_HOST_CHDIR || v->op == XR_LIR_HOST_CHMOD ||
+        v->op == XR_LIR_HOST_ENVIRONMENT_EDIT || v->op == XR_LIR_HOST_CHDIR || v->op == XR_LIR_HOST_CHMOD ||
         v->op == XR_LIR_HOST_PIPE_OPEN ||
         v->op == XR_LIR_HOST_PIPE_CLOSE ||
         v->op == XR_LIR_HOST_PIPE_CLEANUP_CLOSE || v->op == XR_LIR_HOST_PIPE_CLEANUP_FINISH ||
@@ -244,26 +243,21 @@ static void c_class_owner_field(LirC *c, const XrLirInstructionView *v, uint32_t
     c_frame_home_replace(c, home->first_owner);
     c_text(c, "xrl_made);\n    }\n");
 }
-static void c_host_optional_string_query(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+static void c_host_bytes_query(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     const XrLirValueHome *home = &c->homes->values[v->result];
     const XrtValueImage *image = xr_lir_value_image_view(c->value_image);
     XR_CHECK(image->types[home->type - 1].kind == XRT_VALUE_NULLABLE && home->owner_count == 1,
-        "verified host String result has one Nullable owner");
+        "verified host bytes have one Nullable owner");
+    c->program_arguments |= v->bits == XR_NATIVE_CALLABLE_OS_ARGUMENT_BLOCK;
     c_values_ensure(c, source);
     c_nullable_home_open(c);
-    c_format(c, "xrt_native_host_optional_string_query(UINT32_C(%" PRIu64 "), &(XrtNativeHostStringLookup){"
-        ".image=&xrl_value_image, .result_type=UINT32_C(%" PRIu32 "), .name=(const XrtManagedHeader *)",
-        v->bits, home->type);
-    if (v->operand_count) c_value(c, v->operands[0]);
-    else c_text(c, "NULL");
-    c_format(c, "}, UINT32_C(%" PRIu32 "));\n", source);
-    /* A failed lookup produced no optional, even when absence would
-     * have been represented by the same null owner. */
-    uint32_t status = c_failure_status(c);
-    if (status) c_format(c, "      v%u = %s->status;\n      if (!v%u) {\n", status, c_exec(c), status);
-    else c_status_leave(c, "      ");
+    c_format(c, "xrt_native_host_bytes_query(UINT32_C(%" PRIu64 "), ", v->bits);
+    if (v->operand_count) {
+        c_text(c, "(const XrtManagedHeader *)");
+        c_value(c, v->operands[0]);
+    } else c_text(c, "NULL");
+    c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
     c_nullable_home_close(c, v->result);
-    if (status) c_text(c, "    }\n");
 }
 static void c_host_load_average(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     const XrLirValueHome *home = &c->homes->values[v->result];
@@ -510,8 +504,8 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_status_leave(c, "    ");
         return;
     }
-    if (v->op == XR_LIR_HOST_OPTIONAL_STRING_QUERY) {
-        c_host_optional_string_query(c, v, source);
+    if (v->op == XR_LIR_HOST_BYTES_QUERY) {
+        c_host_bytes_query(c, v, source);
         return;
     }
     if (v->op == XR_LIR_HOST_CHDIR || v->op == XR_LIR_HOST_CHMOD) {
@@ -527,14 +521,6 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         }
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
         c_status_leave(c, "    ");
-        return;
-    }
-    if (v->op == XR_LIR_HOST_ENVIRONMENT_SNAPSHOT) {
-        const XrLirValueHome *home = &c->homes->values[v->result];
-        c_format(c, "    { XrtManagedHeader *xrl_made = xrt_native_host_environment_snapshot(UINT32_C(%" PRIu32 "));\n", source);
-        c_status_leave(c, "      ");
-        c_frame_home_store(c, home->first_owner);
-        c_text(c, "xrl_made); }\n");
         return;
     }
     if (v->op == XR_LIR_HOST_ENVIRONMENT_EDIT) {

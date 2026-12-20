@@ -51,8 +51,8 @@ static XrtManagedStatus observed_frame(size_t size, void **empty) {
 #include "task_program.inc"
 #undef main
 
-int main(int argc, char **argv) {
-    int status = channel_program_main(argc, argv);
+int main(void) {
+    int status = channel_program_main();
 #if defined(XR_CHANNEL_EXPECT_PENDING)
     /* The root parks on its first receive. The producer parks on its second
      * send. Each has a distinct activation and resumes its own operation. */

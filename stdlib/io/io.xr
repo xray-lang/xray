@@ -366,7 +366,6 @@ export fn copyFile(src: Path, dst: Path) -> bool {
     return published
 }
 
-export fn cwd() -> Path { return Path(os.getcwd()) }
 export fn exists(path: Path) -> bool { return __stat(path) != null }
 export fn fileSize(path: Path) -> i64 {
     var raw = __stat(path)
@@ -485,7 +484,7 @@ export fn stat(path: Path) -> FileStat? {
 // separator in every temporary path built on it. Only the unique-name
 // creation is left to the host, because it has to be atomic.
 fn _tempRoot() -> string {
-    const root=os.tmpdir()
+    const root=os.tempDir().raw
     const windows=pathutil.sep=="\\"
     const prefix=pathlex.root(root,windows)
     var end=len(root)

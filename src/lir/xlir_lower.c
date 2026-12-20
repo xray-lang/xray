@@ -4219,11 +4219,11 @@ static XrNativeHostShape lower_host_abi(const Lower *c, uint32_t function, uint3
         shape == XR_NATIVE_HOST_LOAD_AVERAGE || shape == XR_NATIVE_HOST_PROCESS_SIGNAL ||
         shape == XR_NATIVE_HOST_EXEC_SHELL_SPAWN || shape == XR_NATIVE_HOST_PROCESS_TRY_WAIT ||
         shape == XR_NATIVE_HOST_PROCESS_SPAWN ||
-        shape == XR_NATIVE_HOST_ENVIRONMENT_EDIT || shape == XR_NATIVE_HOST_ENVIRONMENT_SNAPSHOT ||
+        shape == XR_NATIVE_HOST_ENVIRONMENT_EDIT || shape == XR_NATIVE_HOST_BYTES_QUERY ||
         shape == XR_NATIVE_HOST_PIPE_OPEN || shape == XR_NATIVE_HOST_PIPE_CLOSE ||
         shape == XR_NATIVE_HOST_PIPE_READ || shape == XR_NATIVE_HOST_PIPE_WRITE)
         return xir_native_callable_verify(source, function) == XR_XIR_OK ? shape : XR_NATIVE_HOST_NONE;
-    if (shape == XR_NATIVE_HOST_OPTIONAL_STRING_QUERY || shape == XR_NATIVE_HOST_OWNED_STRING_QUERY) {
+    if (shape == XR_NATIVE_HOST_OWNED_STRING_QUERY) {
         bool qualified = xir_os_native_signature(id, source->types, body->parameters, body->parameter_count,
             body->result, body->error_type) && xir_os_native_scope(source->declarations, function, source->function_count);
         return qualified ? shape : XR_NATIVE_HOST_NONE;
@@ -4258,7 +4258,6 @@ static XrLirOp lower_inline_host_operation(uint32_t callable) {
     case XR_NATIVE_HOST_PROCESS_TRY_WAIT: return XR_LIR_HOST_PROCESS_TRY_WAIT;
     case XR_NATIVE_HOST_PROCESS_SPAWN: return XR_LIR_HOST_PROCESS_SPAWN;
     case XR_NATIVE_HOST_ENVIRONMENT_EDIT: return XR_LIR_HOST_ENVIRONMENT_EDIT;
-    case XR_NATIVE_HOST_ENVIRONMENT_SNAPSHOT: return XR_LIR_HOST_ENVIRONMENT_SNAPSHOT;
     case XR_NATIVE_HOST_CWD_CHANGE: return XR_LIR_HOST_CHDIR;
     case XR_NATIVE_HOST_FILE_MODE_CHANGE: return XR_LIR_HOST_CHMOD;
     case XR_NATIVE_HOST_PIPE_OPEN: return XR_LIR_HOST_PIPE_OPEN;
@@ -9005,7 +9004,7 @@ static bool lower_host_function(Lower *c, uint32_t index) {
     case XR_NATIVE_HOST_FILE_OPEN_WRITE: operation = XR_LIR_HOST_FILE_OPEN_WRITE; break;
     case XR_NATIVE_HOST_FILE_OPEN_READ: case XR_NATIVE_HOST_FILE_STAT: operation = XR_LIR_HOST_PATH_CLASS; break;
     case XR_NATIVE_HOST_FILE_READ: operation = XR_LIR_HOST_FILE_READ; break;
-    case XR_NATIVE_HOST_OPTIONAL_STRING_QUERY: operation = XR_LIR_HOST_OPTIONAL_STRING_QUERY; break;
+    case XR_NATIVE_HOST_BYTES_QUERY: operation = XR_LIR_HOST_BYTES_QUERY; break;
     case XR_NATIVE_HOST_OWNED_STRING_QUERY: operation = XR_LIR_HOST_STRING_QUERY; break;
     case XR_NATIVE_HOST_IDENTITY_QUERY: operation = XR_LIR_HOST_IDENTITY_QUERY; break;
     case XR_NATIVE_HOST_LOAD_AVERAGE: operation = XR_LIR_HOST_LOAD_AVERAGE; break;
@@ -9015,7 +9014,6 @@ static bool lower_host_function(Lower *c, uint32_t index) {
     case XR_NATIVE_HOST_PROCESS_TRY_WAIT: operation = XR_LIR_HOST_PROCESS_TRY_WAIT; break;
     case XR_NATIVE_HOST_PROCESS_SPAWN: operation = XR_LIR_HOST_PROCESS_SPAWN; break;
     case XR_NATIVE_HOST_ENVIRONMENT_EDIT: operation = XR_LIR_HOST_ENVIRONMENT_EDIT; break;
-    case XR_NATIVE_HOST_ENVIRONMENT_SNAPSHOT: operation = XR_LIR_HOST_ENVIRONMENT_SNAPSHOT; break;
     case XR_NATIVE_HOST_CWD_CHANGE: operation = XR_LIR_HOST_CHDIR; break;
     case XR_NATIVE_HOST_FILE_MODE_CHANGE: operation = XR_LIR_HOST_CHMOD; break;
     case XR_NATIVE_HOST_PIPE_OPEN: operation = XR_LIR_HOST_PIPE_OPEN; break;

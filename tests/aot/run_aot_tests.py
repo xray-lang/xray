@@ -205,7 +205,7 @@ def run_positive(config: Config, xr_file: Path, ws: workspace.Workspace) -> Case
     if expected is None and not config.disable_run_cache and (run_dir / "pass").is_file():
         return CaseVerdict(name, Status.PASS.value, "cached")
 
-    vm = proc.run([config.xray, "run", xr_file, *(["--", *args] if args else [])],
+    vm = proc.run([config.xray, "run", xr_file, *args],
                   timeout=config.case_timeout)
     aot = proc.run([bin_out, *args], timeout=config.case_timeout)
 

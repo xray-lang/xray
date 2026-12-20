@@ -101,12 +101,10 @@ static int run_driver(int argc,char **argv) {
     const char *positionals[128];CHECK(argc<=129);
     invocation.positionals=positionals;
     for(int i=1;i<argc;++i) {
-        if(strcmp(argv[i],"--")==0) {
-            invocation.passthrough_argv=argv+i+1;invocation.passthrough_argc=argc-i-1;
-            break;
-        }
-        if(strcmp(argv[i],"--sandbox")==0) sandbox=true;
-        else positionals[invocation.positional_count++]=argv[i];
+        if(strcmp(argv[i],"--sandbox")==0) {sandbox=true;continue;}
+        positionals[invocation.positional_count++]=argv[i];
+        invocation.program_argv=argv+i+1;invocation.program_argc=argc-i-1;
+        break;
     }
 #if RUN_OWNER_INJECTED
     verify_boundaries(&invocation);
