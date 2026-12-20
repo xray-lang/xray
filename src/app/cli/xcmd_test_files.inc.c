@@ -154,8 +154,9 @@ static bool test_interruption(TestReportBytes *out, const TestProgress *progress
 }
 
 /* The process ended before its file did. The running test fails with the
- * panic it reported, or is an error when nothing says why; tests that never
- * started are listed as such. */
+ * panic it reported. Any other end is an error, whose message carries the
+ * panic of a hook or of the module's initialization; tests that never started
+ * are listed as such. */
 static bool test_report_ended(TestJobs *jobs, TestFileRun *run, TestReportFile *report, const char *path,
     const TestProgress *progress, int code) {
     run->counts = (TestResults){.failed = 1, .executed = progress->running};
@@ -177,10 +178,10 @@ static bool test_report_ended(TestJobs *jobs, TestFileRun *run, TestReportFile *
         ? report->diagnostic.data : NULL;
     size_t length = report->diagnostic.length;
     while (panic && length && panic[length - 1] == '\n') --length;
-    if (current) current->status = panic ? TEST_REPORT_FAILED : TEST_REPORT_ERROR;
+    if (current) current->status = panic && !progress->initializing ? TEST_REPORT_FAILED : TEST_REPORT_ERROR;
     else ++report->errors;
     TestReportBytes *cause = current ? &current->cause : &report->error;
-    if (!panic || !current || progress->role != XR_XIR_TEST_ROLE_TEST) {
+    if (!panic || !current || progress->role != XR_XIR_TEST_ROLE_TEST || progress->initializing) {
         if (!test_interruption(cause, progress, current, status)) return false;
         if (panic && !test_report_text(cause, "\n")) return false;
     }

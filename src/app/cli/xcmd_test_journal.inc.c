@@ -19,6 +19,7 @@ typedef enum TestEventKind {
     TEST_EVENT_ACTION,   /* index is the role, followed by the declaration name */
     TEST_EVENT_PANIC,    /* the child fills a fixed slot during its selected test */
     TEST_EVENT_DIAGNOSTIC, /* fatal reporter bytes, then the actual code */
+    TEST_EVENT_INITIALIZATION, /* that code, when module initialization panicked */
     TEST_EVENT_END,      /* the test at index has its status, then the cause */
     TEST_EVENT_DONE      /* a TestFileOutcome, then the file's own error */
 } TestEventKind;
@@ -62,7 +63,7 @@ typedef struct TestProgress {
     XrXirTestRole role;
     uint32_t panic_code;
     uint32_t index;
-    bool running, done;
+    bool running, initializing, done;
 } TestProgress;
 
 static void test_journal_write(TestJournal *journal, TestEvent event, const void *head, size_t head_length,
@@ -129,6 +130,10 @@ static void test_journal_finish_diagnostic(void *context, uint32_t code) {
     test_journal_write(context, (TestEvent){.kind=TEST_EVENT_DIAGNOSTIC, .index=code}, NULL, 0, NULL, 0);
 }
 
+static void test_journal_finish_initialization(void *context, uint32_t code) {
+    test_journal_write(context, (TestEvent){.kind=TEST_EVENT_INITIALIZATION, .index=code}, NULL, 0, NULL, 0);
+}
+
 static bool test_journal_confirm_panic(TestJournal *journal, long end, uint32_t expected) {
     TestPanicReceipt slot;
     FILE *stream = journal->stream;
@@ -183,7 +188,8 @@ static bool test_journal_read(const uint8_t *bytes, size_t size, TestReportFile 
     for (size_t at = 0; test_journal_next(bytes, size, &at, &event, &payload);) {
         const size_t length = (size_t)event.length;
         if (event.status > TEST_REPORT_SKIPPED || progress->done || progress->panic_code ||
-            (file->diagnostic.length && event.kind != TEST_EVENT_DIAGNOSTIC)) return false;
+            (file->diagnostic.length && event.kind != TEST_EVENT_DIAGNOSTIC &&
+             event.kind != TEST_EVENT_INITIALIZATION)) return false;
         switch ((TestEventKind)event.kind) {
         case TEST_EVENT_CASE:
             if (event.index != file->tests) return false;
@@ -218,6 +224,11 @@ static bool test_journal_read(const uint8_t *bytes, size_t size, TestReportFile 
                 file->diagnostic.resources = resources;
                 if (!length || !test_report_write(&file->diagnostic, payload, length)) return false;
             }
+            break;
+        case TEST_EVENT_INITIALIZATION:
+            if (!progress->name || !event.index || length || !file->diagnostic.length) return false;
+            progress->panic_code = event.index;
+            progress->initializing = true;
             break;
         case TEST_EVENT_END:
             if (event.index >= file->tests) return false;

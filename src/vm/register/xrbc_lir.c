@@ -3658,6 +3658,7 @@ typedef struct RbcTestAction {
     const XrtHostExecutionControl *control;
     XrRbcTestActionStage stage;
     const XrtTestActionReport *report;
+    XrtTestActionReport initialization;
 } RbcTestAction;
 
 static XrtExecutionStatus rbc_test_step(void *context, XrtModuleLayout *layout, XrtModuleState *state, bool initialize) {
@@ -3677,6 +3678,14 @@ static XrtExecutionStatus rbc_test_step(void *context, XrtModuleLayout *layout, 
     if (!initialize) action->stage = XR_RBC_TEST_ACTION_INVOKE;
     XrtTestActionOptions budget = {0};
     if (!initialize) budget.report = action->report;
+    else if (action->report && action->report->initialization) {
+        /* A panic here is not the action's, so it must not confirm one. */
+        action->initialization = *action->report;
+        action->initialization.name = NULL;
+        action->initialization.name_length = 0;
+        action->initialization.panic = action->report->initialization;
+        budget.report = &action->initialization;
+    }
     if (!initialize && session->deadline_milliseconds)
         budget.milliseconds = session->deadline_milliseconds[action->action];
     XrRbcOutcome *outcome = xr_rbc_execution_run_test_action(session->pending,
@@ -3699,7 +3708,8 @@ static XrRbcStatus rbc_test_session_run(XrRbcTestSession *session, uint32_t acti
     if (stage) *stage = XR_RBC_TEST_ACTION_REJECTED;
     if (!session || action >= session->count || !output || *output ||
         (control && !control->current)) return XR_RBC_INVALID;
-    RbcTestAction request = {session, XR_RBC_INVALID, action, output, hook, control, XR_RBC_TEST_ACTION_REJECTED, report};
+    RbcTestAction request = {.session=session, .status=XR_RBC_INVALID, .action=action, .output=output, .hook=hook,
+        .control=control, .stage=XR_RBC_TEST_ACTION_REJECTED, .report=report};
     xrt_test_session_run(session->owner, rbc_test_step, &request);
     if (stage) *stage = request.stage;
     return request.status;

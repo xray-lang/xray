@@ -1854,7 +1854,7 @@ XR_FUNC XrtExecutionStatus xrt_run_embedded_test_action(const XrtLocationOwner *
     XrtExecutionFailure *failure, XrtSynchronousRoot root, void *context, XrtValueRoot *strings,
     XrtMetadataCloser close_metadata, const XrtTestRetirementHook *retirement,
     const XrtHostExecutionControl *control, XrtTestActionOptions budget) {
-    if ((budget.report && (!budget.report->name || !budget.report->name_length)) ||
+    if ((budget.report && !budget.report->name != !budget.report->name_length) ||
         budget.milliseconds > INT32_MAX || (budget.source_id &&
         (!budget.milliseconds || !locations || budget.source_id > xrt_locations_count(locations))))
         return XRT_EXECUTION_INVALID;
@@ -2301,7 +2301,7 @@ static XR_NORET void panic_fatal(XrtExecutionBinding *binding, const XrtExec *ex
     fatal_claim();
     (void)xrt_io_flush_stdout();
     const XrtTestActionReport *report = binding->tasks ? binding->tasks->test_report : NULL;
-    if (report) {
+    if (report && report->name) {
         bool named = !xrt_io_write(2, "[Test] ", sizeof("[Test] ") - 1).failed;
         named &= !xrt_io_write(2, report->name, report->name_length).failed;
         named &= !xrt_io_write(2, "\n", 1).failed;

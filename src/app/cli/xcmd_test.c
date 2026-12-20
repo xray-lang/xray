@@ -303,6 +303,7 @@ static bool test_run_action(TestFile *file, uint32_t action, const TestOptions *
     } else if (file->journal.stream) {
         report.diagnostic = test_journal_diagnostic;
         report.panic = test_journal_finish_diagnostic;
+        report.initialization = test_journal_finish_initialization;
         report.context = &file->journal;
     }
     XrRbcStatus status = xr_rbc_test_session_run_detailed(file->session, selected->session_index, &report, &outcome, &stage);

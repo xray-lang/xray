@@ -331,12 +331,15 @@ typedef struct XrtTestRetirementHook {
     void *context;
 } XrtTestRetirementHook;
 /* Borrowed until the action and its workers have stopped. Only the thread
- * reporting a fatal panic may publish its code, without allocating. */
+ * reporting a fatal panic may publish its code, without allocating. A report
+ * without a name belongs to no action. */
 typedef struct XrtTestActionReport {
     const char *name;
     size_t name_length;
     void (*diagnostic)(void *context, const void *bytes, size_t length);
     void (*panic)(void *context, uint32_t code);
+    /* Takes the place of PANIC while the module initializes before the action. */
+    void (*initialization)(void *context, uint32_t code);
     void *context;
 } XrtTestActionReport;
 typedef struct XrtTestActionOptions {
