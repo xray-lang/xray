@@ -401,23 +401,16 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
     def test_os_process_surface_has_one_source_model(self) -> None:
         source = (ROOT / "stdlib/os/os.xr").read_text(encoding="utf-8")
         definitions = (ROOT / "stdlib/defs/core.def").read_text(encoding="utf-8")
-        binding = (ROOT / "stdlib/os/os.c").read_text(encoding="utf-8")
-        aot = (ROOT / "src/aot/xrt_os.h").read_text(encoding="utf-8")
         sys_source = (ROOT / "stdlib/sys/sys.xr").read_text(encoding="utf-8")
-        sys_provider = (ROOT / "src/coro/xsys_provider.c").read_text(encoding="utf-8")
-        sys_aot = (ROOT / "src/aot/xrt_sys.h").read_text(encoding="utf-8")
         self.assertNotIn("export fn spawn(", source)
         self.assertNotIn("fn __spawn {", definitions)
-        self.assertNotIn("os_spawn", binding)
         self.assertIn("static spawn(program: string", sys_source)
-        self.assertIn("var code = this.tryWait()", sys_source)
-        self.assertIn("time.sleep(1)", sys_source)
         self.assertNotIn("fn __processWait {", definitions)
-        self.assertNotIn("xr_sys_provider_process_wait", sys_provider)
-        self.assertNotIn("xrt_sys_process_wait", sys_aot)
         self.assertEqual(1, definitions.count("  fn __kill {"))
-        self.assertNotIn("xrt_os_kill(XrValue", aot)
         self.assertIn("if (count > 0) { return count }", source)
+        # The modules hold policy only; their C bindings served a retired VM.
+        for module in ("os", "sys"):
+            self.assertEqual([], sorted((ROOT / "stdlib" / module).glob("*.c")))
 
     def test_time_sleep_has_one_coroutine_timer_contract(self) -> None:
         time_source = (ROOT / "stdlib/time/time.xr").read_text(encoding="utf-8")

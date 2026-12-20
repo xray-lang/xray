@@ -7,12 +7,9 @@
  *
  * xr_os_core.h - Runtime-neutral OS stdlib core helpers.
  *
- * One owner for the parts of the OS surface that neither runtime gets to spell
- * differently: the platform/arch ladders and the pure arithmetic that
- * normalizes raw syscall output. Both the VM stdlib
- * (stdlib/os/os.c) and the freestanding AOT runtime (src/aot/xrt_os.h) call in
- * here, so everything stays header-only static inline and touches no allocator
- * and no value representation - the caller supplies both.
+ * The platform/arch ladders and the pure arithmetic that normalizes raw
+ * syscall output. Everything stays header-only static inline and touches no
+ * allocator and no value representation - the caller supplies both.
  *
  * Deliberately absent: anything the public Xray module already owns. Path
  * separator, line ending, homedir and username resolution, and NAME=VALUE
