@@ -213,14 +213,14 @@ XRAY_API size_t xrt_print_text_rune(char *out, uint64_t rune, uint32_t source_lo
 // execution. Source zero is unknown; nonzero IDs belong to its prepared map.
 // Realtime/monotonic read failures and any reading beyond INT64_MAX end the
 // current execution as a host-clock failure, independently of output or panic.
-// All four clock operations leave the failure on the current execution
+// All three clock operations leave the failure on the current execution
 // and return zero. Check the status before publishing the result. Process
 // CPU time may legitimately be zero. These calls do not allocate or suspend.
 XRAY_API int64_t xrt_clock_realtime_nanos(uint32_t source_id);
 XRAY_API int64_t xrt_clock_process_cpu_nanos(uint32_t source_id);
 XRAY_API int64_t xrt_clock_monotonic_nanos(uint32_t source_id);
-// Minutes east of UTC at this exact Unix timestamp in seconds. A timestamp
-// outside the host calendar range ends the execution as a host-clock failure.
+// Seconds east of UTC at this exact Unix timestamp in seconds. A timestamp
+// outside the host calendar range is a numeric range panic.
 XRAY_API int64_t xrt_clock_utc_offset_at(int64_t seconds, uint32_t source_id);
 XRAY_API int64_t xrt_os_cpu_count(uint32_t source_id);
 XRAY_API void xrt_native_mem_fence(int64_t ordering);

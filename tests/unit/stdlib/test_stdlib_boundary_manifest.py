@@ -419,23 +419,16 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
         self.assertNotIn("xrt_os_kill(XrValue", aot)
         self.assertIn("if (count > 0) { return count }", source)
 
-    def test_time_sleep_has_one_coroutine_timer_contract(self) -> None:
+    def test_every_wait_uses_the_one_delay_rule(self) -> None:
         time_source = (ROOT / "stdlib/time/time.xr").read_text(encoding="utf-8")
-        time_provider = (ROOT / "stdlib/time/time.c").read_text(encoding="utf-8")
-        vm = (ROOT / "src/vm/xvm_chan_ops.c").read_text(encoding="utf-8")
-        aot = (ROOT / "src/coro/xaot_runtime.c").read_text(encoding="utf-8")
-        block = (ROOT / "src/coro/xblock_core.c").read_text(encoding="utf-8")
-        block_header = (ROOT / "src/coro/xblock.h").read_text(encoding="utf-8")
+        timer = (ROOT / "src/runtime/native/xnative_timer.h").read_text(encoding="utf-8")
 
-        self.assertIn("export fn sleep(ms: i64)", time_source)
-        self.assertIn("if (ms <= 0) { return }", time_source)
-        self.assertIn("ms > 86400000 ? 86400000 : ms", time_source)
-        self.assertIn("#define XR_TIME_SLEEP_MAX_MS INT64_C(86400000)", block_header)
-        self.assertIn("milliseconds = xr_time_sleep_normalize_ms(milliseconds);", block)
-        self.assertIn("ms = xr_time_sleep_normalize_ms(ms);", time_provider)
-        self.assertIn("XrCoroBlockResult sleep_result = xr_coro_sleep(coro, milliseconds);", vm)
-        self.assertIn("XrCoroBlockResult block = xr_coro_sleep(ctx->coro, milliseconds);", aot)
-        self.assertNotIn("xr_time_sleep_ms", vm)
+        self.assertIn("export fn sleep(ms: i64) {\n    __sleep(ms)\n}", time_source)
+        self.assertIn("static inline int64_t xrt_timer_delay(int64_t ms)", timer)
+        native = ROOT / "src/runtime/native"
+        limited = [path.name for path in sorted(native.iterdir())
+                   if "XRT_TIMER_MAX_DELAY_MS" in path.read_text(encoding="utf-8")]
+        self.assertEqual(["xnative_timer.h"], limited)
 
     def test_io_directory_policy_is_source_owned(self) -> None:
         source = (ROOT / "stdlib/io/io.xr").read_text(encoding="utf-8")

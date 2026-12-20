@@ -51,10 +51,10 @@ def main() -> int:
             ('clocks', 'import time as Lib\n'
              'const first=Lib.nanos()\nLib.sleep(-1)\nLib.sleep(0)\nLib.sleep(1)\n'
              'const last=Lib.nanos()\nconst micro=Lib.micros()\nconst milli=Lib.monotonic()\n'
-             'const cpu=Lib.clock()\nconst nextCpu=Lib.clock()\n'
-             'const offset=Lib.localOffset()\nconst oldOffset=Lib.localOffsetAt(0)\n'
+             'const cpu=Lib.cpuNanos()\nconst nextCpu=Lib.cpuNanos()\n'
+             'const offset=Lib.localOffset(Lib.now())\nconst oldOffset=Lib.localOffset(0)\n'
              'print(last-first>=1000000,micro/1000<=milli,nextCpu>=cpu,Lib.now()>0,\n'
-             'offset>=-1440 && offset<=1440,oldOffset>=-1440 && oldOffset<=1440)\n',
+             'offset>=-86400000 && offset<=86400000,oldOffset>=-86400000 && oldOffset<=86400000)\n',
              b'true true true true true true\n'),
         ]
 

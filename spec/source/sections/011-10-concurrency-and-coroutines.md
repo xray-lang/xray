@@ -231,7 +231,7 @@ const pair: (Sender<i64>, Receiver<i64>) = Channel(3)   // 元素类型由类型
 | `isClosed()` | `() -> bool` | 两端均支持；结果只作提示 |
 | `capacity` | `i64`（属性） | 两端均可读取容量 |
 
-**超时语义**：`ms` 必须是 `0..86_400_000` 范围内的 `i64`；越界在 Channel 操作前产生 `NumericRange`。零毫秒只尝试一次队列操作。正毫秒从首次尝试记录单一单调截止时间，反复等待或重新登记不能延长期限；宿主必须提供有效时钟，读数失败、为零或倒退产生 `HostError`，不冒充超时。发送关闭返回 `SendResult.Closed`，接收关闭且排空返回 `Recv.Closed`。receiver、消息和毫秒表达式按源码顺序各求值一次，Unit 消息也保留求值副作用；等待期间复用原值。peer 完成与 timeout/cancel 的首个原子终态决定结果，已提交交付不可撤回。两方法保守视为可能挂起，零毫秒不改变这一静态效果。
+**超时语义**：`ms` 是 `i64` 毫秒。零或负数表示已经到期，只尝试一次队列操作，因此可以直接传入剩余时间。时长没有上限，超出单调时钟范围的按它能表示的最长时长等待。`Task.timeout`、`select` 的 `after` 和 `time.sleep` 对时长采用同一规则；已经到期的 `after` 是一个就绪分支，与其他就绪分支一起随机选择（§10.6）。正毫秒从首次尝试记录单一单调截止时间，反复等待或重新登记不能延长期限；宿主必须提供有效时钟，读数失败、为零或倒退产生 `HostError`，不冒充超时。发送关闭返回 `SendResult.Closed`，接收关闭且排空返回 `Recv.Closed`。receiver、消息和毫秒表达式按源码顺序各求值一次，Unit 消息也保留求值副作用；等待期间复用原值。peer 完成与 timeout/cancel 的首个原子终态决定结果，已提交交付不可撤回。两方法保守视为可能挂起，零毫秒不改变这一静态效果。
 
 完整类型及操作族的当前实现资格见 §17。
 
@@ -829,7 +829,7 @@ Capacity defaults to zero. The element type must be known at construction: write
 | `isClosed()` | `() -> bool` | Available on both endpoints; advisory only |
 | `capacity` | `i64` (property) | Capacity, readable on either endpoint |
 
-**Timeout semantics**: `ms` must be an `i64` in `0..86_400_000`; an out-of-range value raises `NumericRange` before the Channel operation. Zero milliseconds performs one queue attempt. A positive duration establishes one monotonic deadline at the first attempt; repeated waits or registration cannot extend it. The host must supply a valid clock; a failed, zero or backward reading raises `HostError` rather than becoming a timeout. A closed send returns `SendResult.Closed`; a closed and drained receive returns `Recv.Closed`. Evaluate the receiver, message and duration once in source order, including Unit message side effects, and retain those values across waits. The first atomic terminal transition arbitrates peer completion against timeout/cancellation; a committed delivery cannot be withdrawn. Both methods conservatively may suspend, including a statically zero duration.
+**Timeout semantics**: `ms` is a number of milliseconds in an `i64`. Zero or a negative value is already due and performs one queue attempt, so the time left can be passed as it is. There is no upper limit; a duration beyond the range of the monotonic clock waits for the longest duration it can express. `Task.timeout`, the `after` arm of `select`, and `time.sleep` read a duration the same way; an `after` arm already due is a ready arm and takes part in the random choice among ready arms (§10.6). A positive duration establishes one monotonic deadline at the first attempt; repeated waits or registration cannot extend it. The host must supply a valid clock; a failed, zero or backward reading raises `HostError` rather than becoming a timeout. A closed send returns `SendResult.Closed`; a closed and drained receive returns `Recv.Closed`. Evaluate the receiver, message and duration once in source order, including Unit message side effects, and retain those values across waits. The first atomic terminal transition arbitrates peer completion against timeout/cancellation; a committed delivery cannot be withdrawn. Both methods conservatively may suspend, including a statically zero duration.
 
 Current implementation qualification of complete type and operation families is specified in §17.
 

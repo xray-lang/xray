@@ -59,7 +59,7 @@ static void due_after_cascade(XrtScheduler *s, Clock *clock) {
     CHECK(!xrt_sched_timer_pending(s));
 }
 static void tick_boundaries(XrtScheduler *s, Clock *clock) {
-    const int64_t delays[] = {1048591, 1025, 1023, 7, 1, 86400000};
+    const int64_t delays[] = {1048591, 1025, 1023, 7, 1, INT64_C(34560000000)};
     enum { N = sizeof(delays) / sizeof(delays[0]) };
     XrtTimerEntry entries[N] = {0};
     Observation outcomes[N] = {0};
@@ -82,15 +82,16 @@ static void tick_boundaries(XrtScheduler *s, Clock *clock) {
         CHECK(outcomes[i].at >= expected && outcomes[i].at - expected < MS);
         CHECK(!entries[i].wheel);
     }
-    CHECK(clock->sleeps < 14 && clock->slept == outcomes[5].at - start);
+    CHECK(clock->slept == outcomes[5].at - start);
 }
 static void bounds_and_budget(XrtScheduler *s, Clock *clock) {
     XrtTimerEntry entries[200] = {0};
     Observation o = {.clock=clock};
     uint64_t generation = 0;
     unsigned reads = clock->reads;
-    CHECK(xrt_sched_timer_arm_wake(s, entries, -1, mark, &o, &generation) == XRT_MANAGED_BOUNDS);
-    CHECK(xrt_sched_timer_arm_wake(s, entries, 86400001, mark, &o, &generation) == XRT_MANAGED_BOUNDS);
+    OK(xrt_sched_timer_arm_wake(s, entries, -1, mark, &o, &generation));
+    CHECK(o.calls == 1 && o.event == XRT_TIMER_DUE && reads == clock->reads);
+    o = (Observation){.clock=clock};
     OK(xrt_sched_timer_arm_wake(s, entries, 0, mark, &o, &generation));
     CHECK(o.calls == 1 && o.event == XRT_TIMER_DUE && reads == clock->reads);
     for (unsigned i = 0; i < 200; ++i) OK(xrt_sched_timer_arm_wake(s, entries+i, 1, mark, &o, &generation));
@@ -205,8 +206,7 @@ static void guarded_sleep_outcomes(Clock *clock,XrtScheduler *scheduler) {
     XrtTaskResult result={0};
     XrtExecutionFailure failure={0};
     CHECK(!xrt_native_sleep_guard_begin(0,&token,&saved,false,0) && !token.ready);
-    VM_FATAL(xrt_native_sleep_guard_begin(-1,&token,&saved,false,1),
-        VM_VALUE_FAILURE(6,"sleep.xr:1:1"));
+    CHECK(!xrt_native_sleep_guard_begin(-1,&token,&saved,false,1) && !token.ready);
 
     CHECK(!xrt_native_sleep_guard_begin(8,&token,&saved,false,0) && token.ready);
     CHECK(xrt_native_sleep_guard_resume(&token,(XrtTaskResult){.kind=XRT_TASK_CANCELLED,.source_id=1,.cancel_scope=issuer},&saved,0));

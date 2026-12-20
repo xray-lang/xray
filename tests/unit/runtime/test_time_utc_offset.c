@@ -65,19 +65,24 @@ static void query_boundaries(void) {
         ++failures;
     }
     if (select_zone("PST8")) {
-        expect_offset(INT64_C(1704067200), -480);
+        expect_offset(INT64_C(1704067200), -28800);
 #ifndef XR_OS_WINDOWS
-        expect_offset(0, -480);
-        expect_offset(-1, -480);
+        expect_offset(0, -28800);
+        expect_offset(-1, -28800);
 #endif
     }
     if (select_zone("NPT-5:45"))
-        expect_offset(INT64_C(1735675200), 345);
+        expect_offset(INT64_C(1735675200), 20700);
+#ifndef XR_OS_WINDOWS
+    /* A historical local mean time keeps its seconds. */
+    if (select_zone("LMT-8:05:43"))
+        expect_offset(0, 29143);
+#endif
     if (select_zone("PST8PDT")) {
-        expect_offset(INT64_C(1710064799), -480);
-        expect_offset(INT64_C(1710064800), -420);
-        expect_offset(INT64_C(1730624399), -420);
-        expect_offset(INT64_C(1730624400), -480);
+        expect_offset(INT64_C(1710064799), -28800);
+        expect_offset(INT64_C(1710064800), -25200);
+        expect_offset(INT64_C(1730624399), -25200);
+        expect_offset(INT64_C(1730624400), -28800);
     }
 }
 

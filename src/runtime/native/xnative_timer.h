@@ -7,7 +7,14 @@
 #define XNATIVE_TIMER_H
 #include "xnative_managed.h"
 
-#define XRT_TIMER_MAX_DELAY_MS INT64_C(86400000)
+/* The longest delay a nanosecond clock can express, about 292 years. */
+#define XRT_TIMER_MAX_DELAY_MS (INT64_MAX / INT64_C(1000000))
+
+/* One rule for every wait: a delay already in the past is due now, and one
+ * beyond the clock's range waits for the longest delay it can express. */
+static inline int64_t xrt_timer_delay(int64_t ms) {
+    return ms < 0 ? 0 : ms > XRT_TIMER_MAX_DELAY_MS ? XRT_TIMER_MAX_DELAY_MS : ms;
+}
 
 struct XrtScheduler;
 typedef struct XrtTimerWheel XrtTimerWheel;

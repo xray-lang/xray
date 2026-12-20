@@ -1,7 +1,7 @@
 // datetime - pure-Xray DateTime calendar algorithms.
 //
 // The platform-dependent shell is deliberately tiny and lives in `time`:
-// `time.now()`, `time.localOffset()`, and `time.localOffsetAt(ts)`.
+// `time.now()` and `time.localOffset(at)`.
 // Construction, civil calendar conversion, parsing, formatting, arithmetic,
 // and comparison are ordinary Xray code so VM and AOT share one semantic source.
 
@@ -200,7 +200,7 @@ export class DateTime {
     }
 
     toLocal() -> DateTime {
-        return DateTime(this._timestamp, this._millisecond, time.localOffsetAt(this._timestamp),
+        return DateTime(this._timestamp, this._millisecond, _offsetMinutes(this._timestamp),
                         false)
     }
 
@@ -307,8 +307,10 @@ export fn parse(s: string, format: string = "ISO8601") -> DateTime? {
     return DateTime(wall - zone! * 60, ms, 0, true)
 }
 
+fn _offsetMinutes(seconds: i64) -> i64 { return time.localOffset(seconds * 1000) / 60000 }
+
 export fn offset() -> i64 {
-    return time.localOffset()
+    return time.localOffset(time.now()) / 60000
 }
 
 fn _isLeapYear(year: i64) -> bool {
@@ -401,13 +403,13 @@ fn _partsFromRaw(timestamp: i64, tzOffset: i64, isUtc: bool) -> DateTimeParts {
 // valid readings are an overlap and the earlier wins; none is a gap, read with
 // the offset before the transition so the wall time moves forward past it.
 fn _localInstant(wall: i64) -> i64 {
-    var early = time.localOffsetAt(wall - SECONDS_PER_DAY)
-    var late = time.localOffsetAt(wall + SECONDS_PER_DAY)
+    var early = _offsetMinutes(wall - SECONDS_PER_DAY)
+    var late = _offsetMinutes(wall + SECONDS_PER_DAY)
     var first = wall - early * 60
     if (early == late) { return first }
     var second = wall - late * 60
-    var firstValid = time.localOffsetAt(first) == early
-    var secondValid = time.localOffsetAt(second) == late
+    var firstValid = _offsetMinutes(first) == early
+    var secondValid = _offsetMinutes(second) == late
     if (firstValid && secondValid) {
         if (second < first) { return second }
         return first
@@ -418,7 +420,7 @@ fn _localInstant(wall: i64) -> i64 {
 
 fn _fromLocalWall(wall: i64, millisecond: i64) -> DateTime {
     var t = _localInstant(wall)
-    return DateTime(t, millisecond, time.localOffsetAt(t), false)
+    return DateTime(t, millisecond, _offsetMinutes(t), false)
 }
 
 fn _createWithZone(year: i64, month: i64, day: i64, hour: i64, minute: i64, second: i64,

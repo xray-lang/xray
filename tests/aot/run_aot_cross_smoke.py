@@ -56,7 +56,7 @@ TIME_SOURCE = (
     "import time\n\n"
     "print(time.now() > 0)\n"
     "print(time.nanos() > 0)\n"
-    "print(time.clock() >= 0)\n"
+    "print(time.cpuNanos() >= 0)\n"
 )
 SHARED_SOURCE = "export fn answer() -> i64 {\n    return 42\n}\n"
 SHARED_MANIFEST = """[package]

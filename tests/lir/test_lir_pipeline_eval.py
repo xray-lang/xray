@@ -185,13 +185,14 @@ def failure_rows(args, folder, source, mode, executable):
 def check_offsets(output, runs):
     fields = output.splitlines()
     assert len(fields) == runs * 6
-    def host_offset(seconds):
+    def host_offset(milliseconds):
+        seconds = milliseconds // 1000
         local = datetime.datetime(*time.localtime(seconds)[:6])
         utc = datetime.datetime(*time.gmtime(seconds)[:6])
-        return int((local - utc).total_seconds() / 60)
+        return int((local - utc).total_seconds()) * 1000
     for run in range(runs):
         fixed = [int(x) for x in fields[run * 6:run * 6 + 6]]
-        assert fixed[:3] == [host_offset(t) for t in (0, 1700000000, 1719792000)]
+        assert fixed[:3] == [host_offset(t) for t in (0, 1700000000000, 1719792000000)]
         assert fixed[4] in (host_offset(fixed[3]), host_offset(fixed[5]))
 
 
@@ -260,10 +261,10 @@ def main():
         b'print(left.read()+right.read())\n')
     cases.append(('diamond', diamond, b'23\n'))
     clock_entry = inputs / 'clock-properties.xr'
-    clock_entry.write_text('import time\nfn verifyClocks()->i64 {\n const a=time.nanos()\n const ms=time.monotonic()\n const b=time.nanos()\n const cpu1=time.clock()\n const cpu2=time.clock()\n const now=time.now()\n if(a>0 && b>=a && a/1000000<=ms && ms<=b/1000000 && cpu1>=0 && cpu2>=cpu1 && now>0){return 1}\n return 0\n}\nprint(verifyClocks())\n', encoding='utf-8')
+    clock_entry.write_text('import time\nfn verifyClocks()->i64 {\n const a=time.nanos()\n const ms=time.monotonic()\n const b=time.nanos()\n const cpu1=time.cpuNanos()\n const cpu2=time.cpuNanos()\n const now=time.now()\n if(a>0 && b>=a && a/1000000<=ms && ms<=b/1000000 && cpu1>=0 && cpu2>=cpu1 && now>0){return 1}\n return 0\n}\nprint(verifyClocks())\n', encoding='utf-8')
     cases.append(('clock-properties', clock_entry, b'1\n'))
     offset_entry = inputs / 'offset-values.xr'
-    offset_entry.write_text('import time\nfn offsets(){\nprint(time.localOffsetAt(0))\nprint(time.localOffsetAt(1700000000))\nprint(time.localOffsetAt(1719792000))\nconst before=time.now()/1000\nconst actual=time.localOffset()\nconst after=time.now()/1000\nprint(before)\nprint(actual)\nprint(after)\n}\noffsets()\n', encoding='utf-8')
+    offset_entry.write_text('import time\nfn offsets(){\nprint(time.localOffset(0))\nprint(time.localOffset(1700000000000))\nprint(time.localOffset(1719792000000))\nconst before=time.now()\nconst actual=time.localOffset(time.now())\nconst after=time.now()\nprint(before)\nprint(actual)\nprint(after)\n}\noffsets()\n', encoding='utf-8')
     cases.append(('offset-values', offset_entry, None))
     compiler = Path(shutil.which(str(args.compiler)) or args.compiler).resolve()
     assert compiler.is_file()

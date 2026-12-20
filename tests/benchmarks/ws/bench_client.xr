@@ -37,13 +37,13 @@ fn bench_echo(label, payload, is_binary, count) {
     if (warmup > count) { warmup = count }
     for (var i = 0; i < warmup; i++) {
         ws.send(conn, payload, is_binary)
-        ws.recv(conn, null)
+        ws.recv(conn)
     }
 
     var t0 = time.monotonic()
     for (var i = 0; i < count; i++) {
         ws.send(conn, payload, is_binary)
-        var r = ws.recv(conn, null)
+        var r = ws.recv(conn)
         if (r == null || r.error) {
             print("  " + label + "  ERROR at msg " + string(i))
             ws.close(conn)

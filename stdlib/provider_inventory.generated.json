@@ -3556,7 +3556,7 @@
       "blocking_reasons": [],
       "declaration": {
         "contract": "xray.runtime.provider.v1/clock",
-        "operation": "xray.runtime.provider-operation.v1/clock/utc-offset-minutes-at",
+        "operation": "xray.runtime.provider-operation.v1/clock/utc-offset-seconds-at",
         "logical": {
           "parameters": [
             {

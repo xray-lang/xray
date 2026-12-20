@@ -5705,13 +5705,13 @@ TEST(source_owner_clock_provider_is_exact_across_private_executors) {
                                  "fn answer() -> i64 {\n"
                                  "  const wall = time.now()\n"
                                  "  const monotonic = time.monotonic()\n"
-                                 "  const cpu = time.clock()\n"
-                                 "  const offset = time.localOffsetAt(0)\n"
+                                 "  const cpu = time.cpuNanos()\n"
+                                 "  const offset = time.localOffset(0)\n"
                                  "  if (wall <= 0) { return 0 }\n"
                                  "  if (monotonic <= 0) { return 0 }\n"
                                  "  if (cpu < 0) { return 0 }\n"
-                                 "  if (offset < -1440) { return 0 }\n"
-                                 "  if (offset > 1440) { return 0 }\n"
+                                 "  if (offset < -86400000) { return 0 }\n"
+                                 "  if (offset > 86400000) { return 0 }\n"
                                  "  return 1\n"
                                  "}\n";
     SourceBuildFixture fixture;

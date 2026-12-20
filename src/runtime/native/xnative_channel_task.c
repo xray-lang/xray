@@ -341,9 +341,7 @@ static XrtChannelStringResult channel_string_timeout_begin(XrtManagedHeader *end
     XRT_PROVEN(scheduler && empty && !empty->operation && !empty->ready, "a timed operation begins on an empty token");
     XrtExec *exec = xrt_exec_current();
     XrtChannelStringResult answer = {0};
-    if (ms < 0 || ms > XRT_TIMER_MAX_DELAY_MS) {
-        xrt_fatal_typed(exec, XR_ERR_OVERFLOW, source);
-    }
+    ms = xrt_timer_delay(ms);
     /* An operation that completes now needs no deadline and no waiter. */
     answer.tag = sending ? xrt_native_channel_string_try_send(endpoint, value, source) :
         xrt_native_channel_string_try_recv(endpoint, &answer.value, source);
@@ -418,9 +416,7 @@ static XrtChannelI64Result channel_i64_timeout_begin(XrtManagedHeader *endpoint,
     int64_t ms, XrtChannelI64Wait *empty, uint32_t source) {
     XRT_PROVEN(empty && !empty->ready && !empty->operation, "a timed operation begins on an empty token");
     XrtExec *exec = xrt_exec_current();
-    if (ms < 0 || ms > XRT_TIMER_MAX_DELAY_MS) {
-        xrt_fatal_typed(exec, XR_ERR_OVERFLOW, source);
-    }
+    ms = xrt_timer_delay(ms);
     /* An operation that completes now needs no deadline and no waiter. */
     uint32_t tag = sending ? xrt_native_channel_i64_try_send(endpoint, value, source) :
         xrt_native_channel_i64_try_recv(endpoint, &value, source);

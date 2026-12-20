@@ -42,7 +42,7 @@ fn test_text_echo() {
     }
     var msg = "Hello from xray client!"
     ws.send(conn, msg, null)
-    var resp = ws.recv(conn, null)
+    var resp = ws.recv(conn)
     var ok = resp != null && resp.data == msg
     ws.close(conn, null, null)
     report("C2 text echo", ok, ok ? null : "mismatch")
@@ -60,7 +60,7 @@ fn test_multiple_messages() {
     for (var i = 0; i < count; i = i + 1) {
         var msg = "msg-" + i.toString()
         ws.send(conn, msg, null)
-        var resp = ws.recv(conn, null)
+        var resp = ws.recv(conn)
         if (resp != null && resp.data == msg) {
             success = success + 1
         }
@@ -114,7 +114,7 @@ fn test_ping() {
     var ok = ws.ping(conn)
     // Verify echo still works after ping
     ws.send(conn, "after-ping", null)
-    var resp = ws.recv(conn, null)
+    var resp = ws.recv(conn)
     var echo_ok = resp != null && resp.data == "after-ping"
     ws.close(conn, null, null)
     report("C7 ping", ok && echo_ok, null)

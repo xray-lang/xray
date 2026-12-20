@@ -195,7 +195,7 @@ static XrtManagedStatus task_timeout_locked(XrtScheduler *s, XrtTaskHandle input
         return status;
     }
     XrtTaskTimeout *wait = storage;
-    int64_t delay = milliseconds < 0 ? 0 : milliseconds > XRT_TIMER_MAX_DELAY_MS ? XRT_TIMER_MAX_DELAY_MS : milliseconds;
+    int64_t delay = xrt_timer_delay(milliseconds);
     *wait = (XrtTaskTimeout){.scheduler=s,.input=input,.observation=observer,.milliseconds=delay,.source=source,.owners=1};
     /* The timer starts only when its contender is dispatched. An input that
      * finishes while the forward contender is parked first queues its resume. */

@@ -16,18 +16,18 @@ fn test_time_now() {
     expectEqual(t > 1000000000000, true)  // 大于 2001 年的时间戳
 }
 
-// ===== time.clock =====
-// 返回 CPU 时钟时间（毫秒）
+// ===== time.cpuNanos =====
+// 返回 CPU 时钟时间（纳秒）
 
 @test
-fn test_time_clock() {
-    var start = time.clock()
+fn test_time_cpu() {
+    var start = time.cpuNanos()
     // 做一些简单计算
     var sum = 0
     for (i in 0..100) {
         sum = sum + i
     }
-    var end = time.clock()
+    var end = time.cpuNanos()
     expectEqual(end >= start, true)
 }
 

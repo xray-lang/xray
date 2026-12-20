@@ -21,7 +21,7 @@ class TimeServices(unittest.TestCase):
         path.write_text(text, encoding="utf-8", newline="\n")
         return path
 
-    def execute(self, text, native):
+    def execute(self, text, native, zone=None):
         """Return (returncode, stdout, stderr, elapsed seconds) of one backend."""
         with tempfile.TemporaryDirectory(prefix="xray-time-") as directory:
             path = self.source(directory, text)
@@ -33,7 +33,8 @@ class TimeServices(unittest.TestCase):
             else:
                 command = [XRAY, "run", str(path)]
             started = time.monotonic()
-            result = run(command)
+            environment = {**os.environ, "TZ": zone} if zone else None
+            result = run(command, env=environment)
             return result.returncode, result.stdout.decode(), result.stderr.decode(), time.monotonic() - started
 
     def both(self, text):
@@ -74,11 +75,11 @@ class TimeServices(unittest.TestCase):
 
     def test_cpu_clock_does_not_exceed_wall_budget_and_offset_is_sane(self):
         program = ("import time\n"
-                   "const cpu: i64 = time.clock()\n"
+                   "const cpu: i64 = time.cpuNanos()\n"
                    "print(cpu >= 0)\n"
-                   "const off: i64 = time.localOffsetAt(0)\n"
-                   "print(off >= -1440)\n"
-                   "print(off <= 1440)\n")
+                   "const off: i64 = time.localOffset(0)\n"
+                   "print(off >= -86400000)\n"
+                   "print(off <= 86400000)\n")
         for native, (code, out, err, _) in self.both(program):
             self.assertEqual((code, out, err), (0, "true\ntrue\ntrue\n", ""))
 
@@ -103,11 +104,24 @@ class TimeServices(unittest.TestCase):
         for native, (code, out, err, _) in self.both(program):
             self.assertEqual((code, out, err), (0, "body\ntrue\n", ""))
 
+    @unittest.skipUnless(os.name == "nt", "other hosts represent every instant an i64 of milliseconds names")
     def test_unrepresentable_offset_is_a_numeric_range_panic(self):
-        program = "import time\nprint(time.localOffsetAt(9223372036854775807))\n"
+        program = "import time\nprint(time.localOffset(9223372036854775807))\n"
         for native, (code, out, err, _) in self.both(program):
             self.assertEqual((code, out), (1, ""))
             self.assertIn("E0422", err)
+
+    @unittest.skipIf(os.name == "nt", "the zone needs POSIX rules with seconds")
+    def test_offset_keeps_the_seconds_of_a_local_mean_time(self):
+        program = ("import time\n"
+                   "for (at in [-1, 0, 999, 1700000000000, -2208988800000]) {\n"
+                   "    print(time.localOffset(at))\n"
+                   "}\n")
+        for zone, offset in (("LMT-8:05:43", 29143000), ("LMT+4:56:02", -17762000)):
+            for native in (False, True):
+                with self.subTest(zone=zone, native=native):
+                    code, out, err, _ = self.execute(program, native, zone)
+                    self.assertEqual((code, out, err), (0, f"{offset}\n" * 5, ""))
 
 
 if __name__ == "__main__":

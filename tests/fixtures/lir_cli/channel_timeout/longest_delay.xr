@@ -1,0 +1,30 @@
+import time
+
+// The longest delay an i64 can ask for is still only a limit: the peer wins.
+const FOREVER: i64 = 9223372036854775807
+
+fn send(tx: Sender<i64>, text: Sender<string>) {
+    time.sleep(2)
+    tx.send(41)
+    time.sleep(2)
+    text.send("hello")
+    time.sleep(2)
+    tx.send(42)
+}
+
+fn example() {
+    const (tx, rx) = Channel<i64>(0)
+    const (text, words) = Channel<string>(0)
+    const worker = go send(tx, text)
+    print(match (rx.recvTimeout(FOREVER)) { Recv.Value { value: n } => n, _ => -1 })
+    match (words.recvTimeout(FOREVER)) {
+        Recv.Value { value } => print(value),
+        _ => print("nothing"),
+    }
+    select {
+        value from rx => { print(value) }
+        after FOREVER => { print("due") }
+    }
+    await worker
+}
+example()

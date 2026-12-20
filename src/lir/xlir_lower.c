@@ -3262,7 +3262,7 @@ static bool lower_process_body(const XrXirFunction *f, const uint8_t *blocks, ui
 
 static bool lower_process_wait_body(const Lower *c, uint32_t target) {
     static const uint8_t waiting[] = {4,2,1,1,2,6,3,1,3,2}, polling[] = {4,3,1,6,3,1,2},
-        sleeping[] = {3,1,1,3,2,1,3};
+        sleeping[] = {2};
     static const LowerProcessInstruction wait[] = {
         { .op = XR_XIR_CLASS_GET, .immediate = 1 },
         { .op = XR_XIR_CONST_BOOL },
@@ -3311,19 +3311,7 @@ static bool lower_process_wait_body(const Lower *c, uint32_t target) {
         { .op = XR_XIR_CELL_READ, .first = 11 },
         { .op = XR_XIR_RETURN, .first = 19 }
     }, sleep[] = {
-        { .op = XR_XIR_CONST_INT },
-        { .op = XR_XIR_LE_INT, .second = 1 },
-        { .op = XR_XIR_BRANCH, .first = 2, .target = 1, .other = 2 },
-        { .op = XR_XIR_RETURN },
-        { .op = XR_XIR_JUMP, .target = 3 },
-        { .op = XR_XIR_CONST_INT, .immediate = 86400000 },
-        { .op = XR_XIR_GT_INT, .second = 6 },
-        { .op = XR_XIR_BRANCH, .first = 7, .target = 4, .other = 5 },
-        { .op = XR_XIR_CONST_INT, .immediate = 86400000 },
-        { .op = XR_XIR_JUMP, .target = 6 },
-        { .op = XR_XIR_JUMP, .target = 6 },
-        { .op = XR_XIR_PHI, .second = 4 },
-        { .op = XR_XIR_TIMER_AFTER_MS, .first = 12 },
+        { .op = XR_XIR_TIMER_AFTER_MS },
         { .op = XR_XIR_RETURN }
     };
     const XrXirModule *source = c->source;
@@ -3344,12 +3332,10 @@ static bool lower_process_wait_body(const Lower *c, uint32_t target) {
         optional->element != XR_XIR_I64 || try_wait->operand_count != 1 || try_wait->operands[0] != 9) return false;
     int64_t host = try_wait->instructions[9].immediate;
     uint32_t fields[2];
-    static const uint32_t timer_edges[] = {4,9,5,0};
     return host >= 0 && (uint64_t)host < source->function_count &&
         lower_host_abi(c, (uint32_t)host, fields) == XR_NATIVE_HOST_PROCESS_TRY_WAIT &&
         timer->result == XR_XIR_UNIT && lower_process_body(timer, sleeping, sizeof(sleeping), sleep, sizeof(sleep) / sizeof(sleep[0])) &&
-        timer->parameters[0] == XR_XIR_I64 && timer->operand_count == 4 &&
-        !memcmp(timer->operands, timer_edges, sizeof(timer_edges));
+        timer->parameters[0] == XR_XIR_I64 && !timer->operand_count;
 }
 
 static bool lower_cleanup_process_wait_site(const void *context, const XrXirFunction *caller,

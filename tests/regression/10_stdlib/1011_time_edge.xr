@@ -30,11 +30,11 @@ fn test_now_advances() {
     expect(t2 > t1)
 }
 
-// ===== time.clock accumulates =====
+// ===== time.cpuNanos accumulates =====
 
 @test
 fn test_clock_non_negative() {
-    var c = time.clock()
+    var c = time.cpuNanos()
     expect(c >= 0)
 }
 

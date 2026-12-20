@@ -1,0 +1,67 @@
+import time
+
+// A period is added to the previous time, so a late round catches up.
+fn rounds(count: i64, period: i64) -> bool {
+    const start = time.monotonic()
+    var next = start
+    var early = 0
+    for (var i = 0; i < count; i++) {
+        next = next + period
+        if (i == 2) { time.sleep(period * 3) }
+        time.sleepUntil(next)
+        if (time.monotonic() < next) { early = early + 1 }
+    }
+    return early == 0 && next == start + count * period
+}
+
+fn past() {
+    time.sleepUntil(time.monotonic())
+    time.sleepUntil(0)
+    time.sleepUntil(-9223372036854775808)
+    time.sleepMicros(0)
+    time.sleepMicros(-1)
+    time.sleepMicros(-9223372036854775808)
+    print("past")
+}
+
+fn micros(us: i64) -> bool {
+    const start = time.micros()
+    time.sleepMicros(us)
+    return time.micros() - start >= us
+}
+
+fn cleanup() {
+    defer {
+        time.sleepMicros(1200)
+        time.sleepUntil(time.monotonic() + 2)
+        print("cleaned")
+    }
+    print("body")
+}
+
+fn forever() -> i64 {
+    time.sleepUntil(9223372036854775807)
+    return 1
+}
+
+fn unbounded() -> i64 {
+    time.sleepMicros(9223372036854775807)
+    return 1
+}
+
+fn interrupted() {
+    var first = go forever()
+    var second = go unbounded()
+    time.sleep(2)
+    first.cancel()
+    second.cancel()
+    print(first.awaitResult().ordinal)
+    print(second.awaitResult().ordinal)
+}
+
+print(rounds(8, 2))
+past()
+print(micros(1))
+print(micros(1500))
+cleanup()
+interrupted()

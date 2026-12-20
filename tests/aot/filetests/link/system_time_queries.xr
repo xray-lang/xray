@@ -1,7 +1,7 @@
-import { now, monotonic, nanos, micros, clock } from time
+import { now, monotonic, nanos, micros, cpuNanos } from time
 
 print(now() > 0 &&
       monotonic() >= 0 &&
       nanos() >= 0 &&
       micros() >= 0 &&
-      clock() >= 0)
+      cpuNanos() >= 0)

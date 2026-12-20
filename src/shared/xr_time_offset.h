@@ -30,7 +30,7 @@ static inline int64_t xr_time_calendar_day(const struct tm *value) {
 }
 
 /* Failure publishes no result and never substitutes a different timestamp.
- * A sub-minute historical offset is truncated toward zero. */
+ * The offset is in seconds, which keeps historical local mean times exact. */
 static inline bool xr_time_utc_offset_at(int64_t seconds, int64_t *result_out) {
     if (!result_out)
         return false;
@@ -51,7 +51,7 @@ static inline bool xr_time_utc_offset_at(int64_t seconds, int64_t *result_out) {
     int64_t offset = days * 86400 + ((int64_t) local_tm.tm_hour - utc_tm.tm_hour) * 3600 +
                      ((int64_t) local_tm.tm_min - utc_tm.tm_min) * 60 + local_tm.tm_sec -
                      utc_tm.tm_sec;
-    *result_out = offset / 60;
+    *result_out = offset;
     return true;
 }
 

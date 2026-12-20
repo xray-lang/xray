@@ -11,7 +11,7 @@ fn configure(server: http.Server, port: i64, running: Atomic<bool>) {
         return HttpResponse(HttpVersion.Http1, status, "OK", Headers(), [])
     })
     ws.serve(port, fn(conn: ref WsConn) {
-        const message = conn.recv(1000)
+        const message = conn.recvTimeout(1000)
         if (message != null) { conn.sendText("received") }
     }, running)
 }

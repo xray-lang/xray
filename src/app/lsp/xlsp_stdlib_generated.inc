@@ -669,15 +669,16 @@ static const XlspSymbolInfo g_xlsp_stdlib_text_symbols[] = {
 // time module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_time_symbols[] = {
     {"now", XLSP_SYM_FUNCTION, "fn(): i64", "", NULL, 0},
-    {"clock", XLSP_SYM_FUNCTION, "fn(): i64", "", NULL, 0},
     {"monotonic", XLSP_SYM_FUNCTION, "fn(): i64", "", NULL, 0},
     {"micros", XLSP_SYM_FUNCTION, "fn(): i64", "", NULL, 0},
     {"nanos", XLSP_SYM_FUNCTION, "fn(): i64", "", NULL, 0},
-    {"localOffsetAt", XLSP_SYM_FUNCTION, "fn(timestamp: i64): i64", "", NULL, 0},
-    {"localOffset", XLSP_SYM_FUNCTION, "fn(): i64", "", NULL, 0},
+    {"cpuNanos", XLSP_SYM_FUNCTION, "fn(): i64", "", NULL, 0},
+    {"localOffset", XLSP_SYM_FUNCTION, "fn(at: i64): i64", "", NULL, 0},
     {"sleep", XLSP_SYM_FUNCTION, "fn(ms: i64): ()", "", NULL, 0},
+    {"sleepUntil", XLSP_SYM_FUNCTION, "fn(at: i64): ()", "", NULL, 0},
+    {"sleepMicros", XLSP_SYM_FUNCTION, "fn(us: i64): ()", "", NULL, 0},
 };
-#define GEN_XLSP_STDLIB_TIME_SYMBOL_COUNT 8
+#define GEN_XLSP_STDLIB_TIME_SYMBOL_COUNT 9
 
 // toml module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_toml_symbols[] = {
@@ -756,7 +757,8 @@ static const XlspSymbolInfo g_xlsp_stdlib_ws_symbols[] = {
     {"connect", XLSP_SYM_FUNCTION, "fn(url: string, options?: WsConnectOptions?): WsConn", "", NULL, 0},
     {"sendText", XLSP_SYM_FUNCTION, "fn(conn: ref WsConn, data: string): bool", "", NULL, 0},
     {"sendBytes", XLSP_SYM_FUNCTION, "fn(conn: ref WsConn, data: Array<u8>, binary?: bool): bool", "", NULL, 0},
-    {"recv", XLSP_SYM_FUNCTION, "fn(conn: ref WsConn, timeout?: i64): WsMessage?", "", NULL, 0},
+    {"recv", XLSP_SYM_FUNCTION, "fn(conn: ref WsConn): WsMessage?", "", NULL, 0},
+    {"recvTimeout", XLSP_SYM_FUNCTION, "fn(conn: ref WsConn, timeout: i64): WsMessage?", "", NULL, 0},
     {"ping", XLSP_SYM_FUNCTION, "fn(conn: ref WsConn): bool", "", NULL, 0},
     {"close", XLSP_SYM_FUNCTION, "fn(conn: ref WsConn, code?: i64, reason?: string): bool", "", NULL, 0},
     {"serve", XLSP_SYM_FUNCTION, "fn(port: i64, handler: escaping sendable fn(ref WsConn), running: Atomic<bool>, maxMessage?: i64): bool", "", NULL, 0},
@@ -769,7 +771,7 @@ static const XlspSymbolInfo g_xlsp_stdlib_ws_symbols[] = {
     {"WsMessage", XLSP_SYM_CLASS, "type WsMessage", "Class type", NULL, 0},
     {"WsConn", XLSP_SYM_CLASS, "type WsConn", "Class type", NULL, 0},
 };
-#define GEN_XLSP_STDLIB_WS_SYMBOL_COUNT 32
+#define GEN_XLSP_STDLIB_WS_SYMBOL_COUNT 33
 
 // xml module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_xml_symbols[] = {

@@ -108,6 +108,13 @@ XR_FUNC void xr_xir_channel_select_drop(XrXirChannelSelect *select) {
     xr_xir_domain_deallocate(domain,select,select->bytes);
     xr_xir_compile_type_arena_drop(arena);xr_xir_domain_drop(domain);xr_xir_value_graph_end();
 }
+/* A delay already past is due at once, and one beyond the clock's range waits
+ * for the longest delay it can express, as at run time. */
+static uint64_t channel_select_duration(const XrXirChannelSelectRequest *request) {
+    const int64_t longest=INT64_MAX/INT64_C(1000000);
+    if(!request->has_timeout||request->timeout_ms<=0)return 0;
+    return (uint64_t)(request->timeout_ms<longest?request->timeout_ms:longest)*UINT64_C(1000000);
+}
 XR_FUNC XrXirValueStatus xr_xir_channel_select_begin(const XrXirChannelSelectRequest *request,
     XrXirValueAdmission *admission,XrXirChannelSelect **output) {
     if(!request||!output||*output||!admission_domain_current(admission)||!admission->arena||
@@ -115,7 +122,6 @@ XR_FUNC XrXirValueStatus xr_xir_channel_select_begin(const XrXirChannelSelectReq
     if(!request->count||(request->has_default&&request->has_timeout))return XR_XIR_VALUE_UNSUPPORTED;
     if((!request->has_timeout&&(request->timeout_ms||request->now_ns))||
         (request->has_timeout&&request->timeout_ms>0&&!request->now_ns))return XR_XIR_VALUE_BAD_ARGUMENT;
-    if(request->has_timeout&&(request->timeout_ms<0||(uint64_t)request->timeout_ms>UINT64_C(86400000)))return XR_XIR_VALUE_BOUNDS;
     uint64_t bytes=sizeof(XrXirChannelSelect)+(uint64_t)request->count*(sizeof(ChannelSelectArm)+sizeof(uint32_t));
     if(bytes>SIZE_MAX||!channel_work(admission,request->count))return XR_XIR_VALUE_LIMIT;
     if(!xr_xir_domain_retain(admission->domain))return XR_XIR_VALUE_REFCOUNT_LIMIT;
@@ -133,7 +139,7 @@ XR_FUNC XrXirValueStatus xr_xir_channel_select_begin(const XrXirChannelSelectReq
     select->domain=admission->domain;select->arena=(XrXirTypeArena *)admission->arena;
     select->bytes=(size_t)bytes;select->count=request->count;select->has_default=request->has_default;
     select->has_timeout=request->has_timeout;select->start_ns=select->last_ns=request->now_ns;
-    select->duration_ns=request->has_timeout?(uint64_t)request->timeout_ms*UINT64_C(1000000):0;
+    select->duration_ns=channel_select_duration(request);
     for(uint32_t i=0;i<select->count&&status==XR_XIR_VALUE_OK;++i)
         status=channel_select_arm_prepare(select,&request->channels[i],i,admission);
     if(status==XR_XIR_VALUE_OK)*output=select;else xr_xir_channel_select_drop(select);

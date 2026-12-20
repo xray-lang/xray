@@ -375,7 +375,7 @@
 10_stdlib/1002_json_string.xr::test_unicode_lowercase
 10_stdlib/1002_json_string.xr::test_unicode_object_keys
 10_stdlib/1002_json_string.xr::test_unicode_uppercase
-10_stdlib/1010_time.xr::test_time_clock
+10_stdlib/1010_time.xr::test_time_cpu
 10_stdlib/1010_time.xr::test_time_monotonic
 10_stdlib/1010_time.xr::test_time_now
 10_stdlib/1010_time.xr::test_time_sleep
@@ -386,7 +386,7 @@
 10_stdlib/1011_time_edge.xr::test_sleep_small
 10_stdlib/1011_time_edge.xr::test_sleep_zero
 10_stdlib/1030_module_import.xr::test_module_method_call
-10_stdlib/1030_module_import.xr::test_time_clock
+10_stdlib/1030_module_import.xr::test_time_cpu
 10_stdlib/1030_module_import.xr::test_time_milliseconds
 10_stdlib/1030_module_import.xr::test_time_monotonic
 10_stdlib/1030_module_import.xr::test_time_now
@@ -401,10 +401,10 @@
 10_stdlib/1041_imported_instance_field_substitution.xr::two_type_parameters_substitute_positionally
 10_stdlib/1060_simd_intrinsic_same_name.xr::test_user_simd_names_are_not_intrinsics
 10_stdlib/1199_time_units.xr::test_cpu_clock_is_nonnegative_and_advances_monotonically
-10_stdlib/1199_time_units.xr::test_local_offset_is_local_offset_at_now
+10_stdlib/1199_time_units.xr::test_local_offset_holds_for_the_whole_second
 10_stdlib/1199_time_units.xr::test_monotonic_micros_and_nanos_share_one_clock
 10_stdlib/1199_time_units.xr::test_monotonic_never_goes_backwards
-10_stdlib/1199_time_units.xr::test_offset_is_in_minutes_and_within_the_utc_range
+10_stdlib/1199_time_units.xr::test_offset_is_in_milliseconds_and_within_the_utc_range
 10_stdlib/1199_time_units.xr::test_wall_clock_is_in_milliseconds
 10_stdlib/1308_xml_basic.xr::test_create_element
 10_stdlib/1308_xml_basic.xr::test_parse_attrs

@@ -71,7 +71,7 @@ fn test_ws_self_connect() {
         return
     } else {
         conn1.sendText("hello self")
-        var resp = conn1.recv(5000)
+        var resp = conn1.recvTimeout(5000)
         if (resp != null && resp!.data != null && string.fromUtf8(resp!.data![:]) == "hello self") {
             passed = passed + 1
         } else {
@@ -90,7 +90,7 @@ fn test_ws_self_connect() {
         for (var i = 0; i < count; i = i + 1) {
             var m = "self-msg-" + i.toString()
             conn2.sendText(m)
-            var resp = conn2.recv(5000)
+            var resp = conn2.recvTimeout(5000)
             if (resp != null && resp!.data != null && string.fromUtf8(resp!.data![:]) == m) {
                 success = success + 1
             }
@@ -114,7 +114,7 @@ fn test_ws_self_connect() {
         for (var i = 0; i < 5; i = i + 1) {
             var m = "client" + c.toString() + "-" + i.toString()
             conn.sendText(m)
-            var resp = conn.recv(5000)
+            var resp = conn.recvTimeout(5000)
             if (resp == null || resp!.data == null || string.fromUtf8(resp!.data![:]) != m) {
                 allOk = false
                 break

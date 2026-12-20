@@ -73,6 +73,8 @@ export class OsRwLock {
     wrunlock() { this._state.store(0, Ordering.Release) }
 }
 
+const _NANOS_PER_MILLI: i64 = 1000000
+
 // Waiters observe an epoch. Unlocking around the wait remains source policy;
 // the only host interaction is yielding the current OS thread.
 export class OsCondvar {
@@ -89,13 +91,14 @@ export class OsCondvar {
         mutex.lock()
     }
 
-    waitFor(mutex: OsMutex, timeoutNs: i64) -> bool {
-        if (timeoutNs <= 0) { return false }
+    // False once `timeout` milliseconds pass without a signal.
+    waitFor(mutex: OsMutex, timeout: i64) -> bool {
+        if (timeout <= 0) { return false }
         const observed = this._epoch.load(Ordering.Acquire)
-        const deadline = time.nanos() + timeoutNs
+        const start = time.nanos()
         mutex.unlock()
         while (this._epoch.load(Ordering.Acquire) == observed) {
-            if (time.nanos() >= deadline) {
+            if ((time.nanos() - start) / _NANOS_PER_MILLI >= timeout) {
                 mutex.lock()
                 return false
             }

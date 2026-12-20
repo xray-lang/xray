@@ -14,8 +14,8 @@ const before = time.nanos()
 time.sleep(2)
 const after = time.nanos()
 print(time.now())
-print(time.clock() >= 0)
-print(time.localOffsetAt(0))
+print(time.cpuNanos() >= 0)
+print(time.localOffset(0))
 print(time.micros() >= after / 1000 && time.monotonic() >= after / 1000000)
 print(after - before >= 2000000)
 '''
@@ -56,7 +56,7 @@ def main():
         rows = stdout.splitlines()
         assert len(rows) == 5 and rows[1] == b'true' and rows[3:] == [b'true', b'true'], (label, rows)
         assert started - 5 <= int(rows[0]) / 1000 <= finished + 5, (label, rows[0], started, finished)
-        assert -1440 <= int(rows[2]) <= 1440, (label, rows[2])
+        assert -86400000 <= int(rows[2]) <= 86400000, (label, rows[2])
 
     try:
         version, _, _ = invoke('version', binary, ['--version', '--json'], os.environ.copy())

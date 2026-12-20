@@ -202,7 +202,7 @@ static XrtManagedStatus timer_arm(XrtScheduler *s, XrtTimerEntry *entry, int64_t
     void *context, uint64_t *generation, bool locked) {
     XRT_PROVEN(s && !s->disposing && s->values && entry && !atomic_load_explicit(&entry->wheel, memory_order_relaxed) &&
         notify && generation, "a timer arms an idle entry on a live scheduler");
-    if (ms < 0 || ms > XRT_TIMER_MAX_DELAY_MS) return XRT_MANAGED_BOUNDS;
+    ms = xrt_timer_delay(ms);
     if (entry->generation == UINT64_MAX) return XRT_MANAGED_LIMIT;
     if (!ms) {
         *generation = ++entry->generation;

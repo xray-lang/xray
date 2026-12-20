@@ -7,7 +7,7 @@ const m = sys.OsMutex()
 const cv = sys.OsCondvar()
 
 m.lock()
-print(cv.waitFor(m, 1000000))
+print(cv.waitFor(m, 1))
 m.unlock()
 
 cv.signal()

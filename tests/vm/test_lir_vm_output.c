@@ -238,12 +238,12 @@ int main(int argc, char **argv) {
     if (!strcmp(mode, "offset-source")) {
         XrRbcProgram *program = from_source("import time\n"
             "fn offsets(){\n"
-            "print(time.localOffsetAt(0))\n"
-            "print(time.localOffsetAt(1700000000))\n"
-            "print(time.localOffsetAt(1719792000))\n"
-            "const before=time.now()/1000\n"
-            "const actual=time.localOffset()\n"
-            "const after=time.now()/1000\n"
+            "print(time.localOffset(0))\n"
+            "print(time.localOffset(1700000000000))\n"
+            "print(time.localOffset(1719792000000))\n"
+            "const before=time.now()\n"
+            "const actual=time.localOffset(time.now())\n"
+            "const after=time.now()\n"
             "print(before)\n"
             "print(actual)\n"
             "print(after)\n"
@@ -258,7 +258,7 @@ int main(int argc, char **argv) {
     if (!strcmp(mode, "clock-source")) {
         XrRbcProgram *program = from_source("import time\nfn check()->i64{\n"
             "const a=time.nanos()\nconst b=time.nanos()\n"
-            "if(a>0 && b>=a && time.clock()>=0 && time.now()>0){return 1}\n"
+            "if(a>0 && b>=a && time.cpuNanos()>=0 && time.now()>0){return 1}\n"
             "return 0}\nprint(check())\n");
         for (unsigned i=0; i<2; ++i) {
             XrRbcOutcome *outcome = invoke(program);

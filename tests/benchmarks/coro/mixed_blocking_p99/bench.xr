@@ -36,7 +36,7 @@ fn worker(released: i64, rounds: i64, seed: i64, delay: i64, samples: Sender<i64
 
 fn run(batches: i64, jobs: i64, rounds: i64, gap: i64, delay: i64) {
     const (samples, results) = Channel<i64>(batches * jobs)
-    const cpu = time.clock()
+    const cpu = time.cpuNanos()
     const start = time.nanos()
     for (batch in 0..batches) {
         const released = time.nanos()
@@ -49,7 +49,7 @@ fn run(batches: i64, jobs: i64, rounds: i64, gap: i64, delay: i64) {
         time.sleep(gap)
     }
     print(time.nanos() - start)
-    print(time.clock() - cpu)
+    print((time.cpuNanos() - cpu) / 1000000)
     for (job in 0..batches * jobs) {
         print(results.recvOr(0))
     }

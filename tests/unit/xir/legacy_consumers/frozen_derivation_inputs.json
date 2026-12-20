@@ -500,6 +500,12 @@
       "raw_sha256": "ee330504e157f30db15eb9db896fcc90f0885b0410fa4d206e9be26a170fa9fd",
       "lf_sha256": "ee330504e157f30db15eb9db896fcc90f0885b0410fa4d206e9be26a170fa9fd",
       "scope": "DERIVATION_EVIDENCE_ONLY_NOT_CURRENT_PRODUCT_INPUT_OR_COMPLIANCE"
+    },
+    "stdlib/time/time.xr": {
+      "snapshot": "frozen_derivation_inputs/stdlib/time/time.xr.input",
+      "raw_sha256": "d2ab56ef604ba773bf9625efd67450d343e2da2b0a9ec2f179d01ab07cc2bc72",
+      "lf_sha256": "d2ab56ef604ba773bf9625efd67450d343e2da2b0a9ec2f179d01ab07cc2bc72",
+      "scope": "DERIVATION_EVIDENCE_ONLY_NOT_CURRENT_PRODUCT_INPUT_OR_COMPLIANCE"
     }
   }
 }
