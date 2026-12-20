@@ -8,7 +8,12 @@
  */
 static bool xr_rbc_callable_scalar_valid(XrRbcCallableValue value, uint64_t bits) {
     if (value.kind != XR_RBC_CALLABLE_SCALAR) return true;
-    return (value.type != XR_POD_BOOL || bits <= 1) && (value.type != XR_POD_U8 || bits <= UINT8_MAX);
+    if (value.type == XR_POD_F32) return lir_f32_bits_valid(bits);
+    /* A host may pass arbitrary bits through a raw entry. Require the same
+     * signed extension and scalar bounds as a typed store. */
+    XrtValueKind kind;
+    uint64_t storage;
+    return xr_pod_value_kind((XrPodScalar)value.type, &kind) && rbc_state_scalar_store(kind, bits, &storage);
 }
 
 static bool xr_rbc_callable_arguments_valid(const XrRbcModule *module, const XrRbcFunction *callee,
