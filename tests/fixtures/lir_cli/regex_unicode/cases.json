@@ -1,0 +1,7 @@
+{
+  "captures": {
+    "exit": 0,
+    "stdout": "[ab][][][b]\n[a][]\n[][ab]\n[ab][ab][a]\n[a][][][b]\n<a|><|b>\n3-3[]\n[a][b]\n[a][a]\n[a]\n",
+    "stderr": ""
+  }
+}

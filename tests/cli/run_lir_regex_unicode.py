@@ -1,8 +1,9 @@
-"""Exercise the private Regex Unicode leaves in the register and native products."""
+"""Exercise Regex Unicode leaves and capture isolation in the register and native products."""
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 from pathlib import Path
 import shutil
@@ -58,6 +59,16 @@ def main() -> None:
     native = run("private-native", [binary, "build", private, "-o", work / "rejected"])
     assert register == native and register[:2] == (1, b""), (register, native)
     assert b"import requires an exported declaration" in register[2], register
+    env["XRAY_STDLIB_PATH"] = str(root / "stdlib")
+    case = json.loads((fixtures / "cases.json").read_text(encoding="utf-8"))["captures"]
+    source = fixtures / "captures.xr"
+    expected = (case["exit"], case["stdout"].encode(), case["stderr"].encode())
+    assert run("captures-check", [binary, "check", source]) == (0, b"", b"")
+    assert run("captures-register", [binary, "run", source]) == expected
+    executable = work / ("captures.exe" if os.name == "nt" else "captures")
+    command = [binary, "build", "--cc", args.compiler.resolve(), source, "-o", executable]
+    assert run("captures-build", command)[0] == 0
+    assert run("captures-native", [executable]) == expected
     complete_native_artifacts(work)
 
 
