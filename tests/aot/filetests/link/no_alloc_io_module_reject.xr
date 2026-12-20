@@ -1,7 +1,8 @@
 import io
+import path
 
-fn xray_no_alloc_io_cwd_reject() -> Path {
-    return io.cwd()
+fn xray_no_alloc_io_realpath_reject() -> string {
+    return (try! io.realpath(path.from("."))).raw
 }
 
-print(xray_no_alloc_io_cwd_reject())
+print(xray_no_alloc_io_realpath_reject())

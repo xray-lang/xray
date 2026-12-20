@@ -1,12 +1,21 @@
-import { BufWriter, flushWriter } from io
+import { BufWriter, File, IoError, OpenMode, describe } from io
 import path
 
-fn run() {
-    var writer = BufWriter(path.from("missing/child.bin"), 1)
-    var payload: Array<u8> = [0 as u8, 255 as u8]
-    print(writer.writeBytes(payload))
-    print(flushWriter(writer))
-    print(writer.size())
+fn queue(writer: BufWriter, text: string) {
+    try { writer.writeString(text); print("held") } catch (e: IoError) { print(describe(e)) }
 }
 
-run()
+fn run() throws(IoError) {
+    try { File.open(path.from("missing/child.bin"), OpenMode.Truncate) } catch (e: IoError) { print(describe(e)) }
+
+    // The file cannot be written, which the first real request finds out.
+    // Every later call repeats that answer, and the file is still closed.
+    const writer = BufWriter(File.open(path.from("read-only.bin")), 8)
+    queue(writer, "text")
+    try { writer.flush() } catch (e: IoError) { print(describe(e)) }
+    queue(writer, "more")
+    try { writer.close() } catch (e: IoError) { print(describe(e)) }
+    queue(writer, "after close")
+}
+
+try! run()

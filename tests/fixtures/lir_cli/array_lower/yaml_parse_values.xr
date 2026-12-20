@@ -9,10 +9,10 @@ fn exercise() {
     print(yaml.asInt(yaml.get(parsed, "item")!)!)
 
     const target = path.Path("yaml-api-roundtrip.tmp")
-    print(yaml.writeFile(target, parsed))
+    try! yaml.writeFile(target, parsed)
     const roundTrip = try! yaml.parseFile(target, strict: true)
     print(yaml.asInt(yaml.get(roundTrip, "item")!)!)
-    print(io.remove(target))
+    try! io.remove(target)
     try {
         yaml.parseFile(target)
     } catch (error: YamlError) {

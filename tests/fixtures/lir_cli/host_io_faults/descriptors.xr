@@ -1,0 +1,18 @@
+import { File, IoError, describe, readFile } from io
+import path
+
+// Opens files until the process has no descriptor left.
+fn exhaust() -> string {
+    var held: Array<File> = []
+    while (len(held) < 4096) {
+        try { held.push(File.open(path.from("data.txt"))) }
+        catch (e: IoError) {
+            for (file in held) { try! file.close() }
+            return describe(e)
+        }
+    }
+    return "no limit"
+}
+
+print(exhaust())
+print(try! readFile(path.from("data.txt")))

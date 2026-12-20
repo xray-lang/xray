@@ -1,10 +1,12 @@
 import io
+import { IoError } from io
 import path
 
-fn examine() {
+fn run() throws(IoError) {
     const file = path.Path("read-lines-field-test.bin")
-    const bytes: Array<u8> = [65, 13, 10, 13, 10, 255, 10, 90]
-    assert(io.writeFileBytes(file, bytes))
+    const missing = path.Path("read-lines-missing-test.bin")
+    try { print(len(io.readLines(missing))) } catch (e: IoError) { print(io.describe(e)) }
+    io.writeFile(file, "A\r\n\r\n中\nZ")
     const lines = io.readLines(file)
     print(len(lines))
     print(lines[0])
@@ -12,10 +14,11 @@ fn examine() {
     print(lines[2])
     print(lines[3])
 
-    const empty = path.Path("read-lines-empty-field-test.txt")
-    assert(io.writeFile(empty, ""))
-    print(len(io.readLines(empty)))
-    print(len(io.readLines(path.Path("read-lines-missing-field-test.txt"))))
+    io.writeFile(file, "")
+    print(len(io.readLines(file)))
+    const bytes: Array<u8> = [65, 10, 255, 10]
+    io.writeFileBytes(file, bytes[:])
+    try { print(len(io.readLines(file))) } catch (e: IoError) { print(io.describe(e)) }
 }
 
-examine()
+try! run()

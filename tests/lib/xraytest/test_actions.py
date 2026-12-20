@@ -13,8 +13,8 @@ ORDINARY_STDERR = r"""import io
 
 @test
 fn subject() {
-    io.writeStderr("[Test] subject\n[Uncaught Panic] E0413: guest text\n")
-    io.writeStderr("[Test] subject\n[Uncaught Panic] E0445: another copy\n")
+    try! io.writeStderr("[Test] subject\n[Uncaught Panic] E0413: guest text\n")
+    try! io.writeStderr("[Test] subject\n[Uncaught Panic] E0445: another copy\n")
     assert(false, "actual assertion\n[Test] subject\n[Uncaught Panic] E0445: inside")
 }
 
@@ -55,19 +55,19 @@ PANIC_STDERR = r"""import io
 
 @test(panics: "E0445")
 fn line() {
-    io.writeStderr("before\n")
+    try! io.writeStderr("before\n")
     assert(false, "actual")
 }
 
 @test(panics: "E0445")
 fn fragment() {
-    io.writeStderr("before")
+    try! io.writeStderr("before")
     assert(false, "actual")
 }
 
 @test(panics: "E0413")
 fn lookalike() {
-    io.writeStderr("[Test] lookalike\n[Uncaught Panic] E0413: guest text\n")
+    try! io.writeStderr("[Test] lookalike\n[Uncaught Panic] E0413: guest text\n")
     assert(false, "actual")
 }
 

@@ -1,5 +1,12 @@
 import io
+import { IoError } from io
 import path
-print(io.mkdirp(path.Path("probe-root/child/grandchild")))
-print(io.mkdirp(path.Path("probe-root/child/grandchild")))
-print(io.mkdirp(path.Path("occupied/child/grandchild")))
+
+fn attempt(action: fn() throws(IoError)) {
+    try { action(); print("done") } catch (e: IoError) { print(io.describe(e)) }
+}
+
+attempt(() => io.mkdirp(path.from("probe-root/child/grandchild")))
+attempt(() => io.mkdirp(path.from("probe-root/child/grandchild")))
+attempt(() => io.mkdirp(path.from("occupied/child/grandchild")))
+attempt(() => io.mkdirp(path.from("must-not-exist\0ignored/child")))

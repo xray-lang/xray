@@ -1,17 +1,15 @@
-true
 start: 0
 worker task: 1
 main task: 1
-entry holds one: true
+entry holds one: 1
 parallel lanes agree: true
-entry holds one: true
+entry holds one: 1
 generator body: 1
-entry holds one: true
+entry holds one: 1
 task, after its own open: 1
 entry sees the task's file: 1
-task still holds it: true
+task still holds it: 1
 after the task: 0
 worker sees the entry's values: true
 50
 end: 0
-true

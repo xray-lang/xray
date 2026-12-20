@@ -9,6 +9,7 @@
 #ifndef XIO_POLICY_INTERNAL_H
 #define XIO_POLICY_INTERNAL_H
 #include "xio_policy.h"
+#include "xio_refusal.h"
 #include <string.h>
 #include <errno.h>
 
@@ -58,5 +59,44 @@ static inline XrOsIoStatus io_errno_status(int error) {
     if (error == EEXIST) return XR_OS_IO_EXISTS;
     if (error == EINVAL) return XR_OS_IO_BAD_ARGUMENT;
     return XR_OS_IO_IO;
+}
+static inline int64_t io_errno_refusal(int error) {
+    switch (error) {
+    case ENOENT: return XR_IO_NOT_FOUND;
+    case EACCES: case EPERM: return XR_IO_PERMISSION_DENIED;
+    case EISDIR: return XR_IO_IS_DIRECTORY;
+    case ENOTDIR: return XR_IO_NOT_DIRECTORY;
+    case EEXIST: return XR_IO_ALREADY_EXISTS;
+#if ENOTEMPTY != EEXIST
+    case ENOTEMPTY: return XR_IO_DIRECTORY_NOT_EMPTY;
+#endif
+    case ENOSPC: return XR_IO_NO_SPACE;
+#if defined(EDQUOT)
+    case EDQUOT: return XR_IO_QUOTA_EXCEEDED;
+#endif
+    case EMFILE: case ENFILE: return XR_IO_TOO_MANY_OPEN_FILES;
+    case EROFS: return XR_IO_READ_ONLY_FILE_SYSTEM;
+    case EXDEV: return XR_IO_DIFFERENT_FILE_SYSTEMS;
+    case EBUSY: case ETXTBSY: return XR_IO_IN_USE;
+    case ELOOP: case EMLINK: return XR_IO_TOO_MANY_LINKS;
+    case ENAMETOOLONG: return XR_IO_NAME_TOO_LONG;
+    case EPIPE: return XR_IO_BROKEN_PIPE;
+    case EIO: case ENXIO: case ENODEV: return XR_IO_DEVICE_ERROR;
+    case EINVAL: return XR_IO_INVALID_ARGUMENT;
+    case EBADF: return XR_IO_FILE_CLOSED;
+    case ENOSYS: case ENOTSUP: return XR_IO_NOT_SUPPORTED;
+#if defined(EOPNOTSUPP) && EOPNOTSUPP != ENOTSUP
+    case EOPNOTSUPP: return XR_IO_NOT_SUPPORTED;
+#endif
+    case EFBIG: case EOVERFLOW: return XR_IO_FILE_TOO_LARGE;
+    default: return XR_IO_SYSTEM_ERROR | (uint32_t)error;
+    }
+}
+/* Only memory of this process running out ends a file request; every other
+ * error number is a refusal, which the caller publishes with OK. */
+static inline XrOsIoStatus io_errno_refused(int error) {
+    if (error == ENOMEM) return XR_OS_IO_OUT_OF_MEMORY;
+    xr_io_refuse(io_errno_refusal(error));
+    return XR_OS_IO_OK;
 }
 #endif /* XIO_POLICY_INTERNAL_H */

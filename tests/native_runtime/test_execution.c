@@ -31,6 +31,7 @@
 #include "runtime/native/xnative_string_backing_ops.h"
 #include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_blocking.h"
+#include "base/xio_refusal.h"
 #include "base/xmalloc.h"
 #include "os/os_proc.h"
 #include "os/os_thread.h"
@@ -1488,7 +1489,7 @@ static void managed_chdir_root(void *context) {
     if (!managed_ok(xrt_managed_slot_borrow(frame, 1, &target))) return;
     if (!managed_ok(xrt_native_values_prepare(xrt_value_root_current(1), &probe->billing))) return;
     probe->changed = xrt_native_host_chdir(target, &image, 3, 1);
-    CHECK(!probe->invalid_span);
+    CHECK(!probe->invalid_span || (!probe->changed && xr_io_refusal() == XR_IO_NUL_IN_PATH));
     if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
 }
 
@@ -1534,11 +1535,6 @@ static void managed_host_chdir(void) {
                 &control), VALUE_AT(3, "host-chdir-control.xr"), directory);
             continue;
         }
-        if (scenario == 6) {
-            VM_FATAL_ARG(xrt_run_embedded_owned_controlled(where, &failure, managed_chdir_root, &probe, &root,
-                &control), VALUE_AT(1, "host-chdir-control.xr"), directory);
-            continue;
-        }
         const XrtExecutionStatus run = xrt_run_embedded_owned_controlled(where, &failure,
             managed_chdir_root, &probe, &root, &control);
         const bool committed = scenario == 3 || scenario == 4;
@@ -1553,6 +1549,7 @@ static void managed_host_chdir(void) {
 #endif
         }
         if (scenario == 4) CHECK(run == XRT_EXECUTION_COMPLETED && probe.changed);
+        else if (scenario == 6) CHECK(run == XRT_EXECUTION_COMPLETED && !probe.changed);
         else {
             XrXirValueStatus expected = XR_XIR_VALUE_CANCELLED;
             CHECK(run == XRT_EXECUTION_FAILURE && !probe.changed && failure.kind == XRT_FAILURE_VALUE &&
@@ -2255,17 +2252,8 @@ static void managed_host_file_read(void) {
     CHECK(SLOT_INTO(frame, DIRECTORY_PATH, xrt_string_backing_create(&backings, ".", 1, 0, &slot_out)) == XRT_MANAGED_OK);
     const XrtStringBacking *directory = (const XrtStringBacking *)host_file_borrow(frame, DIRECTORY_PATH);
     opened = file_open_into(frame, DIRECTORY, binding, &policy, directory, false);
-    CHECK(opened.managed == XRT_MANAGED_OK && opened.host == XR_OS_IO_OK);
-#if defined(XR_OS_WINDOWS)
-    CHECK(!opened.opened);
-#else
-    CHECK(opened.opened);
-    before = xrt_billing_owner_stats(billing);
-    check_file_read_result(file_read_into(frame, RESULT, binding, host_file_borrow(frame, DIRECTORY), &backings, 1), false);
-    after = xrt_billing_owner_stats(billing);
-    CHECK(after.bytes == before.bytes && after.blocks == before.blocks && after.allocations == before.allocations + 1);
-    CHECK(host_file_borrow(frame, RESULT) == prior);
-#endif
+    CHECK(opened.managed == XRT_MANAGED_OK && opened.host == XR_OS_IO_OK && !opened.opened);
+    CHECK(xr_io_refusal() == XR_IO_IS_DIRECTORY);
 
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
     CHECK(!xrt_billing_finalizer_count(billing));

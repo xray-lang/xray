@@ -1408,10 +1408,8 @@ XR_FUNC XrtStatus xrt_execution_link_result(XrtExec *exec, const XrtManagedHeade
     XrtHostLinkResult result = xrt_host_link_text_publish(path, follow, source_id, empty);
     if (exec->status != XRT_STATUS_OK) return exec->status;
     if (result.managed != XRT_MANAGED_OK) xrt_fatal_managed(exec, result.managed, source_id);
-    if (result.host == XR_OS_IO_UNSUPPORTED) xrt_fatal_status(exec, XR_XIR_VALUE_UNSUPPORTED, source_id);
     if (result.host == XR_OS_IO_CANCELLED) return xrt_fail_cancel(exec, source_id);
-    if (xrt_host_link_fault(result.host, follow))
-        xrt_fatal_status(exec, xrt_host_io_failure(result.host), source_id);
+    if (result.host != XR_OS_IO_OK) xrt_fatal_status(exec, xrt_host_io_failure(result.host), source_id);
     return XRT_STATUS_OK;
 }
 

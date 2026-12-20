@@ -58,7 +58,12 @@
   },
   "read_io": {
     "exit": 0,
-    "stdout": "A\u0000é\nrejected\n",
+    "stdout": "A\u0000é\nnot UTF-8 text: strict-invalid.txt\n",
+    "stderr": ""
+  },
+  "read_lines": {
+    "exit": 0,
+    "stdout": "a\ntrue\nΩ\nnot UTF-8 text: strict-lines.bin\nb\nc\ntrue\ntrue\n",
     "stderr": ""
   },
   "resumed_window": {

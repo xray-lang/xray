@@ -195,27 +195,27 @@
     "origin": "entry"
   },
   "test_lir_cli_host_directory/cleanup_loop_path_reused": {
-    "diagnostic": ":844:29: CLASS_METHOD_REF is not supported by LIR lowering yet",
+    "diagnostic": ":802:29: CLASS_METHOD_REF is not supported by LIR lowering yet",
     "entry": "tests/fixtures/lir_cli/host_directory/cleanup_loop_path_reused.xr",
     "origin": "io/io.xr"
   },
   "test_lir_cli_host_directory/cleanup_partial": {
-    "diagnostic": ":624:9: cleanup frontier, captures or exit order is invalid",
+    "diagnostic": ":582:9: cleanup frontier, captures or exit order is invalid",
     "entry": "tests/fixtures/lir_cli/host_directory/cleanup_partial.xr",
     "origin": "io/io.xr"
   },
   "test_lir_cli_host_pipe/foreign-capture": {
-    "diagnostic": ":288:5: cleanup frontier, captures or exit order is invalid",
+    "diagnostic": ":293:5: cleanup frontier, captures or exit order is invalid",
     "entry": "tests/fixtures/lir_cli/host_pipe/capture_result_defer.xr",
     "origin": "os/os.xr"
   },
   "test_lir_cli_host_pipe/foreign-exec-result": {
-    "diagnostic": ":417:5: cleanup frontier, captures or exit order is invalid",
+    "diagnostic": ":422:5: cleanup frontier, captures or exit order is invalid",
     "entry": "tests/fixtures/lir_cli/host_pipe/exec_result.xr",
     "origin": "os/os.xr"
   },
   "test_lir_cli_host_pipe/missing-result-cleanup": {
-    "diagnostic": ":416:5: cleanup frontier, captures or exit order is invalid",
+    "diagnostic": ":421:5: cleanup frontier, captures or exit order is invalid",
     "entry": "tests/fixtures/lir_cli/host_pipe/exec_result.xr",
     "origin": "os/os.xr"
   },
@@ -225,12 +225,12 @@
     "origin": "entry"
   },
   "test_lir_cli_host_pipe/reversed-endpoints": {
-    "diagnostic": ":259:12: checked Pipe constructor must preserve the endpoint roles in the new Pipe",
+    "diagnostic": ":264:12: checked Pipe constructor must preserve the endpoint roles in the new Pipe",
     "entry": "tests/fixtures/lir_cli/host_pipe/capture_constructor_defer.xr",
     "origin": "os/os.xr"
   },
   "test_lir_cli_host_pipe/unsupported-read-role": {
-    "diagnostic": ":270:5: CLASS_METHOD_REF is not supported by LIR lowering yet",
+    "diagnostic": ":275:5: CLASS_METHOD_REF is not supported by LIR lowering yet",
     "entry": "tests/fixtures/lir_cli/host_pipe/capture_read_defer.xr",
     "origin": "os/os.xr"
   },

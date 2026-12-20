@@ -3109,7 +3109,7 @@ dump(some_obj)                 // debug output, with type info and structure
 - Exactly one newline is appended; `print()` with no arguments writes that newline and nothing else.
 - `print` writes to stdout. User code called during formatting can panic.
 - On targets with an operating system, a write or flush failure in `print` or another output operation with no error result immediately terminates the process with exit code 74 in both the VM and native runtime. This includes an in-process embedding host. Even inside a `defer`, no further cleanup runs. Bytes already written remain written. A broken pipe produces no diagnostic. For other failures the runtime tries to report the operation, source location and system error code to stderr.
-- To handle output failures, use an interface with an explicit result such as `io.writeStdout` or `io.writeStderr`. On targets that support processes, a host that must survive can run the program in a child process.
+- To handle output failures, use `io.writeStdout` or `io.writeStderr`, which throw `io.IoError` on failure (§15.1.1). On targets that support processes, a host that must survive can run the program in a child process.
 - `dump` is for debugging; output includes type tags and internal structure.
 ### 4.11 Worked Examples
 
@@ -7303,12 +7303,25 @@ The complete constraints and operation admission follow §9.2/§10.9: the type r
 
 | Module | Topic | Key APIs |
 |--|--|--|
-| `io` | file I/O + filesystem | `readFile` `writeFile` `readFileBytes` `writeFileBytes` `exists` `mkdir` `mkdirp` `remove` `readDir` `stat` `readStdin` |
+| `io` | file I/O + filesystem | `readFile` `writeFile` `readFileBytes` `writeFileBytes` `exists` `mkdir` `mkdirp` `remove` `readDir` `stat` `readStdin` `File` `BufReader` `BufWriter` `IoError` |
 | `path` | path manipulation | `join` `dirname` `basename` `extname` `normalize` `hasRoot` `isAbsolute` `resolve` `relative` `parse` `format` |
 | `os` | OS interface | `platform()` `arch()` `sep()` `eol()` `getenv` `setenv` `environ` `exit` `getpid` `getcwd` `chdir` `hostname` `tmpdir` `homedir` `cpuCount` `sleep` `exec` |
 
 > Xray has **no** standalone `fs` module; filesystem operations live in `io`. Process arguments / process information are exposed through the global `process` object (`process.args` / `process.file` / `process.dir`, see §16.5), not `os`.
 > `os.platform()` / `os.arch()` query host facts; `os.sep()` / `os.eol()` are derived from the platform name in the Xray module.
+
+#### 15.1.1 File Operation Failures
+
+An `io` operation that fails throws `io.IoError`; it does not report the failure in its result. The variants are `NotFound`, `PermissionDenied`, `IsDirectory`, `NotDirectory`, `InvalidUtf8` and `Failed` for every other reason. Each variant carries the refused path; `Failed` also names the operation and a readable reason. `io.describe(e)` returns a one-line message. `os.chdir` uses the same error type.
+
+Only `exists`, `isFile`, `isDir` and `isSymlink` answer with a bool, which is `false` when the query fails.
+
+- `File.open(path, mode)` takes `Read`, `Truncate` or `Append`, and defaults to `Read`. `read(maxBytes)` returns at most `maxBytes` bytes; an empty array means the end. `write` returns only after all bytes are written. `close()` may be called again.
+- `BufReader(file).readLine()` returns `null` at the end. The trailing `\n` or `\r\n` is not part of the line. A line that is not valid UTF-8 throws `InvalidUtf8`.
+- `BufWriter(file, capacity)` has handed every byte to the file only after `flush()` or `close()`. After a failed write, later operations throw the same error. A buffer dropped without `flush` or `close` is not written.
+- `copyFile` opens the source before it touches the target, and copies the permission bits with the content. An unreadable source, or a source and target that are the same file, leaves the target unchanged; a copy that fails later can leave a partial target.
+- `stat` returns a `FileStat` whose times are milliseconds since 1970-01-01 and whose `mode` holds the 12 permission bits.
+- `print` and `io.writeStdout` write to the same stdout in the order of the calls.
 
 ### 15.2 Networking
 

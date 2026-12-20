@@ -106,7 +106,12 @@ XR_FUNC XrtHostTempResult xrt_host_temp_publish(const XrtManagedHeader *root, bo
     if (*retained || *empty) return (XrtHostTempResult){.managed=XRT_MANAGED_ARGUMENT};
     XRT_PROVEN(xrt_backing_string_matches(root), "a temporary path is made under a String root");
     XrOsFileTempMode mode = xr_os_io_temp_mode(directory);
-    if (mode == XR_OS_TEMP_UNAVAILABLE) return (XrtHostTempResult){.host=XR_OS_IO_UNSUPPORTED};
+    const XrtStringBacking *root_text = (const XrtStringBacking *)root;
+    if (!xrt_host_io_begin(root_text->bytes, root_text->length)) return (XrtHostTempResult){0};
+    if (mode == XR_OS_TEMP_UNAVAILABLE) {
+        xr_io_refuse(XR_IO_NOT_SUPPORTED);
+        return (XrtHostTempResult){0};
+    }
     if (current && !current(context)) return (XrtHostTempResult){.host=XR_OS_IO_CANCELLED};
 
     XrtValueRoot *execution = xrt_value_root_current(source_id);
@@ -124,7 +129,6 @@ XR_FUNC XrtHostTempResult xrt_host_temp_publish(const XrtManagedHeader *root, bo
         if (result.managed != XRT_MANAGED_OK) return result;
     }
     XrOsFileTempOwner *owner = retry ? &retry->owner : &inline_owner;
-    const XrtStringBacking *root_text = (const XrtStringBacking *)root;
     const XrOsIoPolicy policy = xrt_host_io_policy(billing);
     const XrOsFileTempRequest request = {&policy,{root_text->bytes,root_text->length},&preparation,temp_current,temp_prepare};
     bool created = false;
@@ -188,7 +192,7 @@ XR_FUNC XrtStatus xrt_execution_temp_path(XrtExec *exec, const XrtManagedHeader 
     /* A missing receiver and a transport allocation failure cannot promise
      * an empty optional. Only an ordinary host refusal yields None. */
     if (result.host == XR_OS_IO_UNSUPPORTED) xrt_fatal_status(exec, XR_XIR_VALUE_UNSUPPORTED, source);
-    if (result.host == XR_OS_IO_OUT_OF_MEMORY || result.host == XR_OS_IO_MEMORY_LIMIT)
+    if (result.host != XR_OS_IO_OK)
         xrt_fatal_status(exec, xrt_host_io_failure(result.host), source);
     return XRT_STATUS_OK;
 }

@@ -40,7 +40,7 @@ function(cache_reject_unowned_calls)
 endfunction()
 cache_reject_unowned_calls()
 set(CACHE_RESOURCE_SOURCES
-    "${CACHE_RESOURCE_ROOT}/src/base/xio_policy.c"
+    "${CACHE_RESOURCE_ROOT}/src/base/xio_policy.c" "${CACHE_RESOURCE_ROOT}/src/base/xio_refusal.c"
     "${CACHE_RESOURCE_ROOT}/src/base/xsha256.c"
     "${CACHE_RESOURCE_ROOT}/src/incremental/xr_cache_key.c"
     "${CACHE_RESOURCE_ROOT}/src/incremental/xr_cache_store.c")

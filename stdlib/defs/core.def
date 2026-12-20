@@ -1305,6 +1305,16 @@ module io {
     visibility: "internal"
   }
 
+  fn __ioRefusal {
+    signature: "(): i64"
+    doc: "Why the last file request of this thread was refused, or zero"
+    vm: ""
+    argc: 0
+    arg_spec: ""
+    layer: "system"
+    visibility: "internal"
+  }
+
   fn __fileOpen {
     signature: "(path: Path): __FileStorage?"
     doc: "Open a file for binary reading"

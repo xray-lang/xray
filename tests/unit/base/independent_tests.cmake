@@ -59,7 +59,7 @@ endif()
 # The filesystem kernel has no parser, Checked artifact or executor dependency.
 set_property(TARGET test_fs_atomic PROPERTY LINK_LIBRARIES xray_compile_resources)
 target_sources(test_fs_atomic PRIVATE
-    "${PROJECT_SOURCE_DIR}/src/base/xio_policy.c"
+    "${PROJECT_SOURCE_DIR}/src/base/xio_policy.c" "${PROJECT_SOURCE_DIR}/src/base/xio_refusal.c"
     "${PROJECT_SOURCE_DIR}/src/base/xfileio.c"
     "${PROJECT_SOURCE_DIR}/src/base/xutf8.c")
 if(WIN32)

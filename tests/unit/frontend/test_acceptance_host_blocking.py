@@ -213,7 +213,7 @@ class HostBlocking(unittest.TestCase):
 
     def test_exhaustion_requires_the_complete_fatal_diagnostic(self):
         diagnostic = ("[Fatal] E0704: blocking call thread limit exhausted (2 blocked, 1 tasks waiting, limit 1)\n"
-                      "  2 stopped in __fileOpen at io.xr:52:23\n")
+                      f"  2 stopped in __fileOpen at io.xr:{cli.open_position()}\n")
         with (tempfile.TemporaryDirectory() as directory, patch.object(host.os, "mkfifo", create=True),
               patch.object(Path, "lstat", return_value=SimpleNamespace(st_mode=stat.S_IFIFO)),
               patch.object(cli, "wait_marker") as wait, patch.object(subprocess, "Popen") as popen):

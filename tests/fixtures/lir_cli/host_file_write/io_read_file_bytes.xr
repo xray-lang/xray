@@ -1,21 +1,16 @@
-import { readFileBytes } from io
+import { IoError, describe, readFileBytes } from io
 import path
 
-fn show(result: Array<u8>?) {
-    if (result == null) {
-        print(-1)
-        return
-    }
-    var bytes = result!
-    print(len(bytes))
-    for (var i = 0; i < len(bytes); i++) {
-        print(bytes[i] as i64)
+fn show(name: string) {
+    try {
+        const bytes = readFileBytes(path.from(name))
+        print(len(bytes))
+        for (byte in bytes) { print(byte as i64) }
+    } catch (e: IoError) {
+        print(describe(e))
     }
 }
 
-fn run() {
-    show(readFileBytes(path.from("read.bin")))
-    show(readFileBytes(path.from("empty.bin")))
-    show(readFileBytes(path.from("missing.bin")))
-}
-run()
+show("read.bin")
+show("empty.bin")
+show("missing.bin")

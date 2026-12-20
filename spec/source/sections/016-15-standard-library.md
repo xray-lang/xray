@@ -22,12 +22,25 @@ order: 016
 
 | 模块 | 主题 | 关键 API |
 |--|--|--|
-| `io` | 文件 IO + 文件系统 | `readFile` `writeFile` `readFileBytes` `writeFileBytes` `exists` `mkdir` `mkdirp` `remove` `readDir` `stat` `readStdin` |
+| `io` | 文件 IO + 文件系统 | `readFile` `writeFile` `readFileBytes` `writeFileBytes` `exists` `mkdir` `mkdirp` `remove` `readDir` `stat` `readStdin` `File` `BufReader` `BufWriter` `IoError` |
 | `path` | 路径操作 | `join` `dirname` `basename` `extname` `normalize` `hasRoot` `isAbsolute` `resolve` `relative` `parse` `format` |
 | `os` | 操作系统接口 | `platform()` `arch()` `sep()` `eol()` `getenv` `setenv` `environ` `exit` `getpid` `getcwd` `chdir` `hostname` `tmpdir` `homedir` `cpuCount` `sleep` `exec` |
 
 > xray **没有**独立的 `fs` 模块，文件系统操作在 `io` 中；进程参数 / 进程信息走全局 `process` 对象（`process.args` / `process.file` / `process.dir`，见 §16.5），不在 `os` 中。
 > `os.platform()` / `os.arch()` 查询主机事实；`os.sep()` / `os.eol()` 在 Xray 模块中从平台名派生。
+
+#### 15.1.1 文件操作的失败
+
+`io` 的操作失败时抛出 `io.IoError`，不用返回值表示失败。`IoError` 的变体有 `NotFound`、`PermissionDenied`、`IsDirectory`、`NotDirectory`、`InvalidUtf8`，以及覆盖其余原因的 `Failed`。每个变体都带被拒绝的路径；`Failed` 另有操作名和可读的原因。`io.describe(e)` 给出一行说明。`os.chdir` 使用同一错误类型。
+
+只有 `exists`、`isFile`、`isDir`、`isSymlink` 以 bool 回答，查询不到时为 `false`。
+
+- `File.open(path, mode)` 的模式为 `Read`、`Truncate` 或 `Append`，默认 `Read`。`read(maxBytes)` 返回至多 `maxBytes` 个字节，空数组表示到达末尾。`write` 写完全部字节才返回。`close()` 可重复调用。
+- `BufReader(file).readLine()` 在末尾返回 `null`，行尾的 `\n` 或 `\r\n` 不属于行内容。不是合法 UTF-8 的行抛出 `InvalidUtf8`。
+- `BufWriter(file, capacity)` 的字节在 `flush()` 或 `close()` 之后才全部交给文件。写入失败后，后续操作抛出同一错误。没有 `flush` 或 `close` 就丢弃的缓冲不会写出。
+- `copyFile` 在源打开之后才触碰目标，权限位随内容一起复制。源不可读，或源和目标是同一个文件时，目标不变；复制中途失败时，目标可能只写入了一部分。
+- `stat` 返回 `FileStat`，其中时间以毫秒计，从 1970-01-01 起算；`mode` 为 12 个权限位。
+- `print` 与 `io.writeStdout` 写入同一条 stdout，先后次序与调用次序一致。
 
 ### 15.2 网络
 
@@ -170,12 +183,25 @@ quoted导入`"std/path/posix"`／`"std/path/windows"`提供独立`PosixPath`／`
 
 | Module | Topic | Key APIs |
 |--|--|--|
-| `io` | file I/O + filesystem | `readFile` `writeFile` `readFileBytes` `writeFileBytes` `exists` `mkdir` `mkdirp` `remove` `readDir` `stat` `readStdin` |
+| `io` | file I/O + filesystem | `readFile` `writeFile` `readFileBytes` `writeFileBytes` `exists` `mkdir` `mkdirp` `remove` `readDir` `stat` `readStdin` `File` `BufReader` `BufWriter` `IoError` |
 | `path` | path manipulation | `join` `dirname` `basename` `extname` `normalize` `hasRoot` `isAbsolute` `resolve` `relative` `parse` `format` |
 | `os` | OS interface | `platform()` `arch()` `sep()` `eol()` `getenv` `setenv` `environ` `exit` `getpid` `getcwd` `chdir` `hostname` `tmpdir` `homedir` `cpuCount` `sleep` `exec` |
 
 > Xray has **no** standalone `fs` module; filesystem operations live in `io`. Process arguments / process information are exposed through the global `process` object (`process.args` / `process.file` / `process.dir`, see §16.5), not `os`.
 > `os.platform()` / `os.arch()` query host facts; `os.sep()` / `os.eol()` are derived from the platform name in the Xray module.
+
+#### 15.1.1 File Operation Failures
+
+An `io` operation that fails throws `io.IoError`; it does not report the failure in its result. The variants are `NotFound`, `PermissionDenied`, `IsDirectory`, `NotDirectory`, `InvalidUtf8` and `Failed` for every other reason. Each variant carries the refused path; `Failed` also names the operation and a readable reason. `io.describe(e)` returns a one-line message. `os.chdir` uses the same error type.
+
+Only `exists`, `isFile`, `isDir` and `isSymlink` answer with a bool, which is `false` when the query fails.
+
+- `File.open(path, mode)` takes `Read`, `Truncate` or `Append`, and defaults to `Read`. `read(maxBytes)` returns at most `maxBytes` bytes; an empty array means the end. `write` returns only after all bytes are written. `close()` may be called again.
+- `BufReader(file).readLine()` returns `null` at the end. The trailing `\n` or `\r\n` is not part of the line. A line that is not valid UTF-8 throws `InvalidUtf8`.
+- `BufWriter(file, capacity)` has handed every byte to the file only after `flush()` or `close()`. After a failed write, later operations throw the same error. A buffer dropped without `flush` or `close` is not written.
+- `copyFile` opens the source before it touches the target, and copies the permission bits with the content. An unreadable source, or a source and target that are the same file, leaves the target unchanged; a copy that fails later can leave a partial target.
+- `stat` returns a `FileStat` whose times are milliseconds since 1970-01-01 and whose `mode` holds the 12 permission bits.
+- `print` and `io.writeStdout` write to the same stdout in the order of the calls.
 
 ### 15.2 Networking
 

@@ -296,14 +296,14 @@ fn done() { print(11) }
             root = Path(directory)
             first = test_actions.write_source(root, "a.xr", test_actions.ORDINARY_STDERR)
             second = root / "b.xr"
-            second.write_text('import io\n@test\nfn partial() { io.writeStderr("log"); assert(false, "real") }\n',
+            second.write_text('import io\n@test\nfn partial() { try! io.writeStderr("log"); assert(false, "real") }\n',
                               encoding="utf-8")
             third = root / "c.xr"
             third.write_text(r'''import io
 import os
 @test
 fn leaves() {
-    io.writeStderr("[Test] leaves\n[Uncaught Panic] E0413: guest text\n")
+    try! io.writeStderr("[Test] leaves\n[Uncaught Panic] E0413: guest text\n")
     os.exit(1)
 }
 ''', encoding="utf-8")
@@ -355,12 +355,12 @@ fn worker() { var t = go fail(); print(await t) }
 @test(panics: "E0446")
 fn unwrap() { var t = go raiseError(); print(try! await t) }
 @test(panics: "E0445")
-fn binary() { io.writeStderr("a\0b"); assert(false, "actual") }
+fn binary() { try! io.writeStderr("a\0b"); assert(false, "actual") }
 '''}, 0, "--jobs", "1", contains=("3 passed, 0 failed",))
         self.invoke({"main_test.xr": r'''import io
 @before_each
 fn setup() {
-    io.writeStderr("[Test] subject\n[Uncaught Panic] E0445: guest text\n")
+    try! io.writeStderr("[Test] subject\n[Uncaught Panic] E0445: guest text\n")
     assert(false, "hook")
 }
 @test(panics: "E0445")

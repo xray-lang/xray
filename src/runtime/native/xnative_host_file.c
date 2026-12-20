@@ -9,6 +9,7 @@
 #include "xnative_host_file.h"
 #include "xnative_backing_types.h"
 #include "xnative_blocking.h"
+#include "xnative_host_io.h"
 #include "xnative_status.h"
 #include "xnative_managed.h"
 #include "base/xchecks.h"
@@ -89,6 +90,7 @@ XR_FUNC XrtManagedStatus xrt_host_file_standard(XrtBoundClass binding, int64_t s
 static XrtHostFileOpen host_file_open(XrtBoundClass binding, const XrOsIoPolicy *policy,
     const XrtStringBacking *text, XrOsFileAction action, bool append, uint32_t source_id, XrtManagedHeader **empty) {
     XRT_PROVEN(text && empty && !*empty && host_file_storage(binding), "a file opens through the File binding");
+    if (!xrt_host_io_begin(text->bytes, text->length)) return (XrtHostFileOpen){0};
     XrtManagedPending pending = {0};
     XrtHostFileOpen result = {.managed=xrt_managed_prepare(binding.ops, sizeof(XrtHostFile), &pending)};
     if (result.managed != XRT_MANAGED_OK) return result;
@@ -123,9 +125,11 @@ XR_FUNC XrtHostFileRead xrt_host_file_read(XrtBoundClass binding, const XrtManag
     XrtHostFile *file = (XrtHostFile *)value;
     /* Keep the historical byte Array extent and finish all allocation before
      * the provider can advance this file's position. */
-    if (max_bytes < 0 || max_bytes > INT32_MAX || (!file->standard && !file->owner.state) ||
-        (max_bytes && (file->standard ? file->standard != 1 : !xr_os_io_file_readable_sync(&file->owner))))
-        return (XrtHostFileRead){0};
+    xr_io_refuse(!file->standard && !file->owner.state ? XR_IO_FILE_CLOSED :
+        max_bytes < 0 || max_bytes > INT32_MAX ? XR_IO_INVALID_ARGUMENT :
+        max_bytes && (file->standard ? file->standard != 1 : !xr_os_io_file_readable_sync(&file->owner)) ?
+        XR_IO_NOT_READABLE : XR_IO_DONE);
+    if (xr_io_refusal() != XR_IO_DONE) return (XrtHostFileRead){0};
     if ((uint64_t)max_bytes > SIZE_MAX - sizeof(XrtArrayBacking))
         return (XrtHostFileRead){.managed=XRT_MANAGED_OVERFLOW};
     size_t capacity = (size_t)max_bytes;
@@ -159,6 +163,7 @@ XR_FUNC XrtManagedStatus xrt_host_file_close(XrtBoundClass binding, const XrtMan
         "close takes a File");
     XrtHostFile *file = (XrtHostFile *)value;
     bool result = false;
+    xr_io_refuse(XR_IO_DONE);
     XrOsIoStatus status = host_file_close_owned(file, &result);
     /* A File belongs to one task and its operations finish before the next
      * begins, so close never finds one in progress. */
@@ -174,8 +179,10 @@ XR_FUNC XrOsIoStatus xrt_host_file_flush(XrtBoundClass binding, const XrtManaged
     const XrtHostFile *file = (const XrtHostFile *)value;
     if (!file->standard) {
         *flushed = file->owner.state != NULL;
+        xr_io_refuse(*flushed ? XR_IO_DONE : XR_IO_FILE_CLOSED);
         return XR_OS_IO_OK;
     }
+    xr_io_refuse(XR_IO_DONE);
     XrtBlockingCall call = {.operation="__fileFlush",.source_id=source_id};
     const XrOsBlockingObserver observer = host_file_observer(&call);
     XrOsIoStatus status = xr_os_io_stream_flush_observed(file->standard - 1,&observer);
@@ -203,7 +210,9 @@ XR_FUNC XrOsIoStatus xrt_host_file_write(XrtBoundClass binding, XrNativeHostShap
         return XR_OS_IO_BAD_ARGUMENT;
     }
     XrtHostFile *file = (XrtHostFile *)input.file;
-    if ((!file->standard && !file->owner.state) || input.offset < 0) { *result = -1; return XR_OS_IO_OK; }
+    xr_io_refuse(!file->standard && !file->owner.state ? XR_IO_FILE_CLOSED :
+        input.offset < 0 ? XR_IO_INVALID_ARGUMENT : XR_IO_DONE);
+    if (xr_io_refusal() != XR_IO_DONE) { *result = -1; return XR_OS_IO_OK; }
     if ((uint64_t)input.offset >= length) { *result = 0; return XR_OS_IO_OK; }
 
     size_t start = (size_t)input.offset;

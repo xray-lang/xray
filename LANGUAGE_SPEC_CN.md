@@ -3080,7 +3080,7 @@ dump(some_obj)                 // 调试输出，含类型信息与结构布局
 - 末尾恰好追加一个换行；`print()` 无参数时只输出这一个换行。
 - `print` 写入 stdout。格式化调用的用户代码可能引发 panic。
 - 在有操作系统的目标上，`print` 等不返回错误的输出操作一旦写入或刷新失败，VM 和原生运行时都立即以退出码 74 终止进程，包括进程内的嵌入宿主。即使正在执行 `defer`，也不再运行其余清理。已写出的字节不回滚。断管时不打印诊断，其他情况尽力向 stderr 报告失败操作、源位置和系统错误码。
-- 需要处理输出失败时，可用 `io.writeStdout` 或 `io.writeStderr` 等显式返回结果的接口。支持进程的目标上，需要存活的宿主可把程序放在子进程中执行。
+- 需要处理输出失败时，可用 `io.writeStdout` 或 `io.writeStderr`；它们在失败时抛出 `io.IoError`（§15.1.1）。支持进程的目标上，需要存活的宿主可把程序放在子进程中执行。
 - `dump` 用于调试，输出格式包含类型标注与对象内部结构。
 ### 4.11 完整可运行示例
 
@@ -7256,12 +7256,25 @@ print(len(empty))           // 0
 
 | 模块 | 主题 | 关键 API |
 |--|--|--|
-| `io` | 文件 IO + 文件系统 | `readFile` `writeFile` `readFileBytes` `writeFileBytes` `exists` `mkdir` `mkdirp` `remove` `readDir` `stat` `readStdin` |
+| `io` | 文件 IO + 文件系统 | `readFile` `writeFile` `readFileBytes` `writeFileBytes` `exists` `mkdir` `mkdirp` `remove` `readDir` `stat` `readStdin` `File` `BufReader` `BufWriter` `IoError` |
 | `path` | 路径操作 | `join` `dirname` `basename` `extname` `normalize` `hasRoot` `isAbsolute` `resolve` `relative` `parse` `format` |
 | `os` | 操作系统接口 | `platform()` `arch()` `sep()` `eol()` `getenv` `setenv` `environ` `exit` `getpid` `getcwd` `chdir` `hostname` `tmpdir` `homedir` `cpuCount` `sleep` `exec` |
 
 > xray **没有**独立的 `fs` 模块，文件系统操作在 `io` 中；进程参数 / 进程信息走全局 `process` 对象（`process.args` / `process.file` / `process.dir`，见 §16.5），不在 `os` 中。
 > `os.platform()` / `os.arch()` 查询主机事实；`os.sep()` / `os.eol()` 在 Xray 模块中从平台名派生。
+
+#### 15.1.1 文件操作的失败
+
+`io` 的操作失败时抛出 `io.IoError`，不用返回值表示失败。`IoError` 的变体有 `NotFound`、`PermissionDenied`、`IsDirectory`、`NotDirectory`、`InvalidUtf8`，以及覆盖其余原因的 `Failed`。每个变体都带被拒绝的路径；`Failed` 另有操作名和可读的原因。`io.describe(e)` 给出一行说明。`os.chdir` 使用同一错误类型。
+
+只有 `exists`、`isFile`、`isDir`、`isSymlink` 以 bool 回答，查询不到时为 `false`。
+
+- `File.open(path, mode)` 的模式为 `Read`、`Truncate` 或 `Append`，默认 `Read`。`read(maxBytes)` 返回至多 `maxBytes` 个字节，空数组表示到达末尾。`write` 写完全部字节才返回。`close()` 可重复调用。
+- `BufReader(file).readLine()` 在末尾返回 `null`，行尾的 `\n` 或 `\r\n` 不属于行内容。不是合法 UTF-8 的行抛出 `InvalidUtf8`。
+- `BufWriter(file, capacity)` 的字节在 `flush()` 或 `close()` 之后才全部交给文件。写入失败后，后续操作抛出同一错误。没有 `flush` 或 `close` 就丢弃的缓冲不会写出。
+- `copyFile` 在源打开之后才触碰目标，权限位随内容一起复制。源不可读，或源和目标是同一个文件时，目标不变；复制中途失败时，目标可能只写入了一部分。
+- `stat` 返回 `FileStat`，其中时间以毫秒计，从 1970-01-01 起算；`mode` 为 12 个权限位。
+- `print` 与 `io.writeStdout` 写入同一条 stdout，先后次序与调用次序一致。
 
 ### 15.2 网络
 

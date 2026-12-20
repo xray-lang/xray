@@ -33,7 +33,7 @@ add_executable(test_module_owner test_module_owner.c "${generated}"
     "${XR_ROOT}/src/module/xmodule_fingerprint.c" "${XR_ROOT}/src/module/stdlib_embedded.c"
     "${XR_ROOT}/src/module/xlockfile.c" "${XR_ROOT}/src/module/xsemver.c"
     "${XR_ROOT}/src/xir/xxir_library_catalog.c" "${XR_ROOT}/src/base/xhashmap.c"
-    "${XR_ROOT}/src/base/xio_policy.c" "${XR_ROOT}/src/base/xfileio.c"
+    "${XR_ROOT}/src/base/xio_policy.c" "${XR_ROOT}/src/base/xio_refusal.c" "${XR_ROOT}/src/base/xfileio.c"
     "${XR_ROOT}/src/os/win/fs_win.c" "${XR_ROOT}/src/os/win/dir_win.c"
     "${XR_ROOT}/src/os/win/file_read_win.c" "${XR_ROOT}/src/os/win/proc_self_win.c")
 target_link_libraries(test_module_owner PRIVATE xray_compiler_parser compile_owner_core bcrypt userenv)

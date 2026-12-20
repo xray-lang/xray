@@ -11,9 +11,11 @@ nosuspend fn indirectPollTask() {
 nosuspend fn dormantPollTask() {
     const cb = pollTask
 }
-nosuspend fn pollHost() -> bool {
-    return io.readDir(path.Path(".")) != null
+nosuspend fn listed(dir: path.Path) -> bool {
+    try { return len(io.readDir(dir)) >= 0 }
+    catch (e: io.IoError) { return false }
 }
+nosuspend fn pollHost() -> bool { return listed(path.Path(".")) }
 nosuspend fn pure() -> bool { return true }
 nosuspend fn invoke(cb: nosuspend fn() -> bool) -> bool { return cb() }
 nosuspend fn ignore(cb: nosuspend fn() -> bool) -> bool { return false }
@@ -29,7 +31,7 @@ nosuspend fn knownHost() -> bool {
     return cb()
 }
 nosuspend fn captured(dir: string) -> bool {
-    const cb = fn() -> bool { return io.readDir(path.Path(dir)) != null }
+    const cb = fn() -> bool { return listed(path.Path(dir)) }
     return cb()
 }
 nosuspend fn duringCleanup() { defer { print(pollHost()) } }

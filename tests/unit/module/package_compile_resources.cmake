@@ -36,7 +36,7 @@ function(package_reject_unowned_calls)
 endfunction()
 package_reject_unowned_calls()
 set(PACKAGE_RESOURCE_COMMON
-    "${PACKAGE_RESOURCE_ROOT}/src/base/xio_policy.c")
+    "${PACKAGE_RESOURCE_ROOT}/src/base/xio_policy.c" "${PACKAGE_RESOURCE_ROOT}/src/base/xio_refusal.c")
 add_executable(test_semver_compile_resources
     "${CMAKE_CURRENT_LIST_DIR}/test_semver_compile_resources.c"
     "${PACKAGE_RESOURCE_ROOT}/src/module/xsemver.c" ${PACKAGE_RESOURCE_COMMON})

@@ -67,6 +67,14 @@ def best_peer_latency(command, directory, limit_ns):
     raise AssertionError((command, samples, limit_ns))
 
 
+def open_position():
+    """Where the io module asks the host for a file."""
+    source = Path(__file__).resolve().parents[2] / "stdlib/io/io.xr"
+    (line, text), = ((n, text) for n, text in enumerate(source.read_text(encoding="utf-8").splitlines(), 1)
+                     if "__fileOpen(" in text)
+    return f"{line}:{text.index('__fileOpen(') + 1}"
+
+
 def run_capacity(command, directory, grow=False, full_stderr=False):
     directory.mkdir()
     plan = host.case("capacity") if grow else host.EXHAUST
@@ -99,7 +107,7 @@ def run_capacity(command, directory, grow=False, full_stderr=False):
                     if not full_stderr:
                         diagnostic = (
                             r"\[Fatal\] E0704: blocking call thread limit exhausted \(2 blocked, "
-                            r"1 tasks waiting, limit 1\)\n  2 stopped in __fileOpen at [^\n]*io\.xr:52:23\n"
+                            r"1 tasks waiting, limit 1\)\n  2 stopped in __fileOpen at [^\n]*io\.xr:" + open_position() + r"\n"
                         )
                         assert re.fullmatch(diagnostic, stderr), (command, stderr)
             finally:

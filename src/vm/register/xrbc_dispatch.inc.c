@@ -1157,6 +1157,8 @@ XR_RBC_CASE(CALLN) {
         XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_os_cpu_count((uint32_t)id); break;
     case XR_RBC_NATIVE_OS_GETPID:
         XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_os_getpid((uint32_t)id); break;
+    case XR_RBC_NATIVE_IO_REFUSAL:
+        XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_io_refusal((uint32_t)id); break;
     case XR_RBC_NATIVE_OS_TOTAL_MEMORY:
     case XR_RBC_NATIVE_OS_FREE_MEMORY:
     case XR_RBC_NATIVE_OS_PPID:

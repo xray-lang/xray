@@ -205,6 +205,8 @@ fn test_unsetenv_return_value() {
 
 @test
 fn test_chdir_invalid_path() {
-    var ok = io.chdir(path.from("/nonexistent_xray_test_path_12345"))
-    expectEqual(ok, false)
+    var refused = false
+    try { os.chdir(path.from("/nonexistent_xray_test_path_12345")) }
+    catch (e: io.IoError) { refused = match (e) { io.IoError.NotFound { path } => true, _ => false } }
+    expect(refused)
 }

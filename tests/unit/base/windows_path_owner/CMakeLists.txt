@@ -14,7 +14,7 @@ if(WINDOWS_PATH_SANITIZE)
 endif()
 foreach(mode injected production)
     add_executable(test_windows_path_${mode} test_windows_path.c
-        "${XR_ROOT}/src/base/xio_policy.c" "${XR_ROOT}/src/base/xfileio.c"
+        "${XR_ROOT}/src/base/xio_policy.c" "${XR_ROOT}/src/base/xio_refusal.c" "${XR_ROOT}/src/base/xfileio.c"
         "${XR_ROOT}/src/os/win/fs_win.c" "${XR_ROOT}/src/os/win/dir_win.c"
         "${XR_ROOT}/src/os/win/file_read_win.c")
     if(mode STREQUAL "production")

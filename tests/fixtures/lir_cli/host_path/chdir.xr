@@ -1,18 +1,23 @@
 import io
+import { IoError } from io
 import os
 import path
+
+fn attempt(action: fn() throws(IoError)) {
+    try { action(); print("done") } catch (e: IoError) { print(io.describe(e)) }
+}
 
 class WorkingPath extends path.Path {
     init(raw: string) { super(raw) }
 }
 
 const initial = os.getcwd()
-print(!io.chdir(path.from("missing")))
+attempt(() => os.chdir(path.from("missing")))
+attempt(() => os.chdir(path.from("file")))
+attempt(() => os.chdir(path.from("目录\0ignored")))
 print(os.getcwd() == initial)
-print(!io.chdir(path.from("file")))
-print(os.getcwd() == initial)
-print(io.chdir(WorkingPath("目录")))
+attempt(() => os.chdir(WorkingPath("目录")))
 print(os.getcwd() != initial)
 print(io.exists(path.from("marker.txt")))
-print(io.chdir(path.from("..")))
+attempt(() => os.chdir(path.from("..")))
 print(os.getcwd() == initial)

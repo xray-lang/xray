@@ -1,6 +1,13 @@
 import io
+import { IoError } from io
 import os
 import path
+
+fn rename() {
+    defer { print("paths retired") }
+    try { io.rename(path.from("must-stay"), path.from("must-not-exist\0suffix")) }
+    catch (e: IoError) { print(io.describe(e)) }
+}
 
 fn checked() {
     const key = "XRAY_TEST_RECOVERED_HOST_ENV"
@@ -9,7 +16,8 @@ fn checked() {
     assert(os.unsetenv(key))
     const before = os.getcwd()
 
-    assert(!io.chdir(path.from("absent-directory")))
+    try { os.chdir(path.from("absent-directory")) } catch (e: IoError) { print(io.describe(e)) }
+    rename()
     assert(os.getcwd() == before)
     print(snapshot[key])
 }

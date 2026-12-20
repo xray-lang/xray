@@ -62,8 +62,9 @@ def main():
             "ws_registered_close_payload": None,
         },
         "temp": {
-            "http_formdata_pure_direct": b"true\n" * 11 + b"false\n0\ntrue\n4\ntrue\nfalse\n0\n",
-            "io_path_result_shared_core": b"true\n" * 14,
+            "http_formdata_pure_direct": b"true\n" * 10 + b"false\n0\ntrue\n4\nfalse\n0\n",
+            "io_path_result_shared_core": (b"true\nnot found\nnot found\nread: not a symbolic link\n" +
+                                           b"true\n" * 6),
         },
     }[sys.argv[3]]
     with TemporaryDirectory(prefix="xray-stdlib-products-") as directory:
@@ -74,7 +75,7 @@ def main():
             empty.mkdir()
             env["XRAY_STDLIB_PATH"] = str(empty)
         if sys.argv[3] == "temp":
-            # Multipart creates upload fixtures under io.tempDir().
+            # Multipart creates upload fixtures in a temporary directory.
             env["TMPDIR"] = directory
 
         def run(command):

@@ -1,0 +1,58 @@
+// What the io and os modules share: why the host refused a request, and the
+// working directory. A leaf answers a refused request with an empty value and
+// records the reason; this file is the only reader of that record.
+import { Path } from path
+import { IoError } from "std/io/_error"
+
+// Reasons that a caller acts on. The numbers are XrIoRefusal in
+// src/base/xio_refusal.h, and every host uses the same ones.
+export const NOT_FOUND: i64 = 1
+export const SAME_FILE: i64 = -1
+export const BAD_ARGUMENT: i64 = 19
+export const TOO_LARGE: i64 = 24
+
+fn _phrase(reason: i64) -> string {
+    if (reason >= 4294967296) { return "system error ${reason - 4294967296}" }
+    return match (reason) {
+        -1 => "source and target are the same file",
+        6 => "already exists",
+        7 => "directory is not empty",
+        8 => "no space left",
+        9 => "disk quota exceeded",
+        10 => "too many open files",
+        11 => "file system is read-only",
+        12 => "on different file systems",
+        13 => "in use",
+        14 => "too many symbolic links",
+        15 => "name is too long",
+        16 => "broken pipe",
+        17 => "device error",
+        18 => "path contains a NUL byte",
+        19 => "invalid argument",
+        20 => "file is closed",
+        21 => "not supported on this system",
+        22 => "file is not open for reading",
+        23 => "file is not open for writing",
+        24 => "file is too large",
+        25 => "not a symbolic link",
+        _ => "no progress"
+    }
+}
+
+// Why the last request was refused. Read it before the next request.
+export fn refusal() -> i64 { return __ioRefusal() }
+
+export fn failure(reason: i64, path: string, action: string) -> IoError {
+    return match (reason) {
+        1 => IoError.NotFound { path: path },
+        2 => IoError.PermissionDenied { path: path },
+        3 => IoError.IsDirectory { path: path },
+        4 => IoError.NotDirectory { path: path },
+        5 => IoError.InvalidUtf8 { path: path },
+        _ => IoError.Failed { path: path, action: action, reason: _phrase(reason) }
+    }
+}
+
+export fn changeDirectory(path: Path) throws(IoError) {
+    if (!__chdir(path)) { throw failure(__ioRefusal(), path.raw, "enter") }
+}

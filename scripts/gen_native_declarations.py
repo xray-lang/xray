@@ -2226,6 +2226,7 @@ def render_io_file_callables(declarations):
          (storage,), 'bool', 'BOOL', ''),
         ('__fileStandard', '(stream: i64): __FileStorage', 'i', 'IO_FILE_STANDARD',
          (('stream', 'i64', 'I64'),), '__FileStorage', 'FILE_STORAGE', 'fresh'),
+        ('__ioRefusal', '(): i64', '', 'IO_REFUSAL', (), 'i64', 'I64', ''),
     )
     lines, rows = [], []
     for ordinal, (name, signature, arguments, identity, parameters, result, term, ownership) in enumerate(contracts, 1):
@@ -2242,16 +2243,18 @@ def render_io_file_callables(declarations):
                 '', '', False, '', '', 'normal', '', '', 'value', False, None, (), ''):
             raise ValueError('Filesystem owner callable differs from its complete source contract: ' + name)
         symbol = 'xr_native_' + identity.lower()
-        lines += ['static const XrNativeParameter ' + symbol + '_parameters[] = {']
-        for parameter_name, parameter_type, parameter_term in parameters:
-            lines += ['    {"' + parameter_name + '", "' + parameter_type + '", XR_NATIVE_TERM_' +
-                      parameter_term + ', false, false, false},']
-        lines += ['};']
+        formals = symbol + '_parameters' if parameters else 'NULL'
+        if parameters:
+            lines += ['static const XrNativeParameter ' + formals + '[] = {']
+            for parameter_name, parameter_type, parameter_term in parameters:
+                lines += ['    {"' + parameter_name + '", "' + parameter_type + '", XR_NATIVE_TERM_' +
+                          parameter_term + ', false, false, false},']
+            lines += ['};']
         lines += ['static const XrNativeMemberDeclaration ' + symbol + ' = {',
             '    ' + str(ordinal) + ', ' + c_string(name) + ', ' + c_string(signature) + ', ' +
             c_string(result) + ', 0, 0, XR_NATIVE_RECEIVER_READ,',
             '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,',
-            '    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, ' + symbol + '_parameters, ' + str(len(parameters)) +
+            '    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, ' + formals + ', ' + str(len(parameters)) +
             ', XR_NATIVE_TERM_' + term, '};']
         rows += ['    {XR_NATIVE_CALLABLE_' + identity + ', NULL, &' + symbol + ', NULL, false, "io", "stdlib/defs/core.def", FINGERPRINT}']
     return lines, rows

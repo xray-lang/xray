@@ -2,7 +2,8 @@ import { writeFile } from io
 import path
 
 fn run() {
-    print(writeFile(path.from("whole-utf8.bin"), "中\0B\r\n"))
+    try! writeFile(path.from("whole-utf8.bin"), "中\0B\r\n")
+    print("written")
 }
 
 run()

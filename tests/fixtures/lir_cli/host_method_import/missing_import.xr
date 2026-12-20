@@ -4,9 +4,5 @@
 // failure.
 import io
 
-const made = io.tempDir()
-if (made == null) {
-    print("none")
-} else {
-    print(made!.toString())
-}
+const made = try! io.createTempDir()
+print(made.toString())

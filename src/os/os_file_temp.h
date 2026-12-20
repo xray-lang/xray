@@ -38,7 +38,8 @@ XR_FUNC XrOsFileTempMode xr_os_io_temp_mode(bool directory);
  * must retire any previous candidate. No request callback/context is retained.
  * Each of at most 32 random candidates is prepared before exclusive creation.
  * Collisions never grant ownership of, truncate or delete an existing node.
- * Output changes only on OK: false means ordinary refusal/no created object;
+ * Output changes only on OK: false means no created object, for the reason
+ * that xr_io_refusal names;
  * true in OWNED mode retains the real new object in owner. Its failed
  * cleanup can retain owner even though no result was published. Typed failure
  * preserves output and no failed guest is replayed.

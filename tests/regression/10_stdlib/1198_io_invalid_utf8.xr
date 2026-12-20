@@ -1,4 +1,4 @@
-// Reading a file whose bytes are not valid UTF-8 answers null rather than
+// Reading a file whose bytes are not valid UTF-8 is refused rather than
 // publishing a string with no payload. Interning rejects such bytes and
 // answers NULL; the value constructor only asserts against that, so an
 // optimized build used to hand back a string that faulted on first use.
@@ -15,36 +15,34 @@ fn writeInvalidUtf8(target: Path) {
     bytes.push(98)
     bytes.push(97)
     bytes.push(100)
-    io.writeFileBytes(target, bytes)
+    try! io.writeFileBytes(target, bytes[:])
 }
 
 @test
 fn test_read_file_rejects_invalid_utf8() {
-    var tmp = io.tempFile()!
+    var tmp = try! io.createTempFile()
     writeInvalidUtf8(tmp)
-    // Compared with `==` rather than expectEqual: a string value carrying a
-    // NULL payload compares equal to null under expectEqual while `==`
-    // reports it as non-null, so only `==` distinguishes the defect.
-    expect(io.readFile(tmp) == null)
-    io.remove(tmp)
+    var refused = ""
+    try { print(len(io.readFile(tmp))) } catch (e: io.IoError) { refused = io.describe(e) }
+    expectEqual(refused, "not UTF-8 text: " + tmp.toString())
+    try! io.remove(tmp)
 }
 
 @test
 fn test_read_file_bytes_still_returns_the_raw_bytes() {
-    var tmp = io.tempFile()!
+    var tmp = try! io.createTempFile()
     writeInvalidUtf8(tmp)
-    var raw = io.readFileBytes(tmp)
-    expect(raw != null)
-    expectEqual(len(raw!), 7)
-    expectEqual(raw![0], 255)
-    io.remove(tmp)
+    var raw = try! io.readFileBytes(tmp)
+    expectEqual(len(raw), 7)
+    expectEqual(raw[0], 255)
+    try! io.remove(tmp)
 }
 
 @test
 fn test_valid_utf8_is_unaffected() {
-    var tmp = io.tempFile()!
-    io.writeFile(tmp, "hello\nworld\n")
-    expectEqual(io.readFile(tmp) ?? "", "hello\nworld\n")
-    expectEqual(len(io.readLines(tmp)), 2)
-    io.remove(tmp)
+    var tmp = try! io.createTempFile()
+    try! io.writeFile(tmp, "hello\nworld\n")
+    expectEqual(try! io.readFile(tmp), "hello\nworld\n")
+    expectEqual(len(try! io.readLines(tmp)), 2)
+    try! io.remove(tmp)
 }

@@ -1,20 +1,24 @@
 import io
 
-var input = io.File.stdin()
-var output = io.File.stdout()
-var alias = output
-print(input.writeString("wrong", 0))
-print(output.read(1) == null)
-print(input.close())
-print(input.read(1) == null)
-print(alias.close())
-print(output.flush())
-print(output.writeString("closed", 0))
-print(output.close())
-var bytes = io.readStdinBytes()!
-var fresh = io.File.stdout()
-print(fresh.write(bytes, 1))
-print(fresh.flush())
-print(fresh.close())
-print(io.writeStdout("again"))
-print(io.writeStderr("error\n"))
+fn attempt(name: string, action: fn() throws(io.IoError)) {
+    try { action(); print("${name} done") }
+    catch (e: io.IoError) { print("${name}: ${io.describe(e)}") }
+}
+
+const input = io.File.stdin()
+const output = io.File.stdout()
+const alias = output
+attempt("write to stdin", () => input.writeString("wrong"))
+attempt("read from stdout", () => { output.read(1) })
+attempt("close stdin", () => input.close())
+attempt("read after close", () => { input.read(1) })
+attempt("close alias", () => alias.close())
+attempt("write after close", () => output.writeString("closed"))
+attempt("close again", () => output.close())
+// Closing a File only ends that object; the process stream stays open.
+const bytes = try! io.readStdinBytes()
+const fresh = io.File.stdout()
+try! fresh.write(bytes[1:])
+try! fresh.close()
+try! io.writeStdout("again\n")
+try! io.writeStderr("error\n")

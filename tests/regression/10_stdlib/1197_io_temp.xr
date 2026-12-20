@@ -21,46 +21,41 @@ fn restoreTmpdir(saved: string?) -> bool {
 
 @test
 fn test_temp_dir_is_created_and_is_a_directory() {
-    var dir = io.tempDir()
-    expect(dir != null)
-    expect(io.isDir(dir!))
-    io.removeAll(dir!)
+    var dir = try! io.createTempDir()
+    expect(io.isDir(dir))
+    try! io.removeAll(dir)
 }
 
 @test
 fn test_temp_file_is_created_and_is_a_file() {
-    var file = io.tempFile()
-    expect(file != null)
-    expect(io.isFile(file!))
-    io.remove(file!)
+    var file = try! io.createTempFile()
+    expect(io.isFile(file))
+    try! io.remove(file)
 }
 
 @test
 fn test_a_trailing_separator_in_the_root_is_not_doubled() {
     const saved = os.getenv("TMPDIR")
-    var base = io.tempDir()!
+    var base = try! io.createTempDir()
     var set = false
     var restored = false
     var dir: Path? = null
     {
         defer { restored = restoreTmpdir(saved) }
         set = os.setenv("TMPDIR", base.toString() + "/")
-        if (set) { dir = io.tempDir() }
+        if (set) { dir = try! io.createTempDir() }
     }
-    var removedDir = true
-    if (dir != null) { removedDir = io.removeAll(dir!) }
-    var removedBase = io.removeAll(base)
+    if (dir != null) { try! io.removeAll(dir!) }
+    try! io.removeAll(base)
     expect(restored)
     expect(set)
     expect(dir != null)
     expectEqual(hasDoubleSlash(dir!.toString()), false)
-    expect(removedDir)
-    expect(removedBase)
 }
 
 @test
 fn test_the_root_comes_from_the_environment() {
-    var base = io.tempDir()!
+    var base = try! io.createTempDir()
     const saved = os.getenv("TMPDIR")
     var set = false
     var restored = false
@@ -68,22 +63,21 @@ fn test_the_root_comes_from_the_environment() {
     {
         defer { restored = restoreTmpdir(saved) }
         set = os.setenv("TMPDIR", base.toString())
-        if (set) { inner = io.tempDir() }
+        if (set) { inner = try! io.createTempDir() }
     }
-    var removedBase = io.removeAll(base)
+    try! io.removeAll(base)
     expect(restored)
     expect(set)
     expect(inner != null)
     // Created inside the root the environment named.
     expect(inner!.toString().indexOf(base.toString()) == 0)
-    expect(removedBase)
 }
 
 @test
 fn test_two_calls_do_not_collide() {
-    var a = io.tempDir()!
-    var b = io.tempDir()!
+    var a = try! io.createTempDir()
+    var b = try! io.createTempDir()
     expect(a.toString() != b.toString())
-    io.removeAll(a)
-    io.removeAll(b)
+    try! io.removeAll(a)
+    try! io.removeAll(b)
 }

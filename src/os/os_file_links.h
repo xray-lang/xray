@@ -15,7 +15,7 @@
 #define XR_OS_FILE_LINKS_H
 #include "os_file_mutation.h"
 
-/* NULL text denotes an ordinary absent/refused result. Present text is strict
+/* NULL text denotes a refusal named by xr_io_refusal. Present text is strict
  * NUL-terminated UTF-8, owned by the exact policy and freed through policy.free.
  * Outputs start empty and remain empty on typed failure. */
 typedef struct XrOsFileLinkText { char *text; size_t length; } XrOsFileLinkText;
@@ -23,7 +23,7 @@ typedef struct XrOsFileLinkText { char *text; size_t length; } XrOsFileLinkText;
 /* Both spans are validated before creating the named link. Relative source
  * text is preserved and interpreted relative to the link directory. Windows
  * detects existing directories there; absent targets retain its file default.
- * OS refusal returns OK+false. Typed faults preserve the boolean output.
+ * A refusal returns OK+false and records its reason. Typed faults preserve the boolean output.
  * Current borrows policy.context synchronously; a post-write refusal does not
  * undo the link. No fallback changes the requested link into a junction. */
 XR_FUNC XrOsIoStatus xr_os_io_path_symlink(const XrOsIoPolicy *policy,

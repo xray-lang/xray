@@ -88,6 +88,16 @@ deletion_trigger = "When general host handle projection can preserve standard-st
 
 [[leaf]]
 module = "io"
+symbol = "__ioRefusal"
+class = "runtime_leaf"
+abi = "none; the reason the runtime recorded while it served the last file request"
+ownership = "none"
+effect = "nothrow"
+provider = "src/runtime/native/xnative_host_path.c xrt_io_refusal, which reads the thread's record in src/base/xio_refusal.c. The operating-system layer writes it wherever a request is refused; the numbers are src/base/xio_refusal.h"
+deletion_trigger = "when a leaf can declare the error it throws, so the reason returns with the request that was refused"
+
+[[leaf]]
+module = "io"
 symbol = "__FileStorage"
 class = "runtime_leaf"
 abi = "Private host-storage type carrying a file handle with managed cleanup."
@@ -103,8 +113,8 @@ class = "native_record_shape_leaf"
 abi = "none; a record layout, not a call"
 ownership = "none"
 effect = "nothrow"
-provider = "declaration only (stdlib/defs/core.def). VM materialises it via xr_stdlib_record_class_get(X, \"io\", \"__FileStat\") in stdlib/io/io.c; AOT ignores the class and builds an anonymous struct object in src/aot/xrt_io.h"
-deletion_trigger = "when a .def entry can return a structural record declared by io.xr, so the ten stat fields can cross the host boundary without a native record class"
+provider = "declaration only (stdlib/defs/core.def). Both engines fill it from the row that src/runtime/native/xnative_host_stat.c xrt_host_stat_row projects out of the platform metadata"
+deletion_trigger = "when a .def entry can return a structural record declared by io.xr, so the stat fields can cross the host boundary without a native record class"
 
 [[leaf]]
 module = "io"
@@ -113,7 +123,7 @@ class = "host_abi_leaf"
 abi = "chdir(2); Win32 SetCurrentDirectory"
 ownership = "none"
 effect = "nothrow"
-provider = "kernel via libc. VM stdlib/io/io.c io_chdir -> src/os/unix/fs_unix.c xr_fs_chdir; AOT src/aot/xrt_io.h calls chdir directly. Same syscall, two call paths"
+provider = "kernel via libc or Win32. Both engines call src/runtime/native/xnative_host_path.c xrt_host_chdir_bound -> src/os xr_os_io_chdir. io/_host.xr owns the call, because os.chdir and the io module share its error rule. The reason for a refusal is recorded for io.__ioRefusal."
 deletion_trigger = "when Xray source can issue the chdir(2) call itself; the leaf is already the minimal form of this boundary, so nothing smaller has to exist first"
 
 [[leaf]]
@@ -133,27 +143,27 @@ class = "host_abi_leaf"
 abi = "closedir(3); Win32 FindClose"
 ownership = "none"
 effect = "nothrow"
-provider = "libc or Win32. VM stdlib/io/io.c io_dirClose and AOT src/aot/xrt_io.h xrt_io_dir_close release the opaque iterator token created by io.__dirOpen. io.xr owns lexical cleanup with defer, including early returns from the entry loop"
+provider = "libc or Win32. Both engines call src/runtime/native/xnative_host_directory.c xrt_host_directory_close, which retires the cursor that io.__dirOpen registered with the execution. A cursor left open is closed when the execution ends"
 deletion_trigger = "when Xray has a native opaque resource type whose deterministic destroy hook can own a directory iterator directly; the close operation itself is already the minimal boundary"
 
 [[leaf]]
 module = "io"
 symbol = "__dirNext"
 class = "host_abi_leaf"
-abi = "readdir(3); Win32 FindNextFileA, with the first FindFirstFileA result consumed before advancing"
+abi = "readdir(3); Win32 FindNextFileW, with the first FindFirstFileW result consumed before advancing"
 ownership = "fresh"
 effect = "nothrow"
-provider = "libc or Win32. VM stdlib/io/io.c io_dirNext and AOT src/aot/xrt_io.h xrt_io_dir_next return one freshly owned entry name, or null at end/error. Entry filtering, deterministic sorting, and array growth are source-owned in io.xr"
+provider = "libc or Win32. Both engines call src/runtime/native/xnative_host_directory.c xrt_host_directory_next, which answers one freshly owned entry name, or null at the end or on a refusal. It skips the entries for the directory itself and its parent; sorting and recursion are source-owned in io.xr. The reason for a refusal is recorded for io.__ioRefusal."
 deletion_trigger = "when Xray source can issue the platform directory-iteration ABI itself; one-entry-at-a-time advancement is already the minimal boundary"
 
 [[leaf]]
 module = "io"
 symbol = "__dirOpen"
 class = "host_abi_leaf"
-abi = "opendir(3); Win32 FindFirstFileA"
+abi = "opendir(3); Win32 FindFirstFileW"
 ownership = "none"
 effect = "nothrow"
-provider = "libc or Win32. VM stdlib/io/io.c io_dirOpen and AOT src/aot/xrt_io.h xrt_io_dir_open allocate an opaque iterator token, returning 0 on failure. No directory aggregation policy remains native"
+provider = "libc or Win32. Both engines call src/runtime/native/xnative_host_directory.c xrt_host_directory_open, which answers an opaque cursor token, or 0 on a refusal. No directory aggregation policy remains native. The reason for a refusal is recorded for io.__ioRefusal."
 deletion_trigger = "when Xray has a native opaque resource type whose deterministic destroy hook can own a directory iterator directly; the open operation itself is already the minimal boundary"
 
 [[leaf]]
@@ -163,8 +173,8 @@ class = "host_abi_leaf"
 abi = "close(2); Win32 CRT _close"
 ownership = "none"
 effect = "nothrow"
-provider = "kernel via libc. VM stdlib/io/io.c io_fileClose; AOT src/aot/xrt_io.h xrt_io_file_close. Both refuse handle <= 2, because 0, 1 and 2 are the reserved standard streams and closing one would cost the process its output"
-deletion_trigger = "when a .def entry can declare an opaque handle type io.xr owns, so the descriptor stops travelling as a bare i64 that any arithmetic can produce; the syscall underneath is already the minimal form of this boundary"
+provider = "kernel via libc or Win32. Both engines call src/runtime/native/xnative_host_file.c xrt_host_file_close on the owned storage. Closing a closed file again succeeds, and a borrowed standard stream stays open. The reason for a refusal is recorded for io.__ioRefusal."
+deletion_trigger = "when Xray source can issue the close request itself; the storage already owns the descriptor, and its last release closes it"
 
 [[leaf]]
 module = "io"
@@ -173,8 +183,8 @@ class = "host_abi_leaf"
 abi = "fflush(3) on stdout or stderr, reaching write(2); no call at all for any other handle"
 ownership = "none"
 effect = "nothrow"
-provider = "libc stdio. VM stdlib/io/io.c io_fileFlush; AOT src/aot/xrt_io.h xrt_io_file_flush. Only handles 1 and 2 reach a syscall: a plain descriptor carries no C-runtime buffering, so flushing one is a no-op that reports success"
-deletion_trigger = "when writes to the standard streams no longer pass through C-runtime buffering -- that is, when nothing else in the process writes stdout through a FILE* and the ordering this leaf exists to preserve stops mattering. print() is the one that does today (src/runtime/value/xvalue_print.c on the VM, xrt_print on the AOT side)"
+provider = "libc stdio. Both engines call src/runtime/native/xnative_host_file.c xrt_host_file_flush. Only standard output and standard error reach a system call: an opened file carries no C-runtime buffering, so flushing it succeeds without one. The reason for a refusal is recorded for io.__ioRefusal."
+deletion_trigger = "when writes to the standard streams no longer pass through C-runtime buffering, so the ordering between print and io.stdout no longer depends on it"
 
 [[leaf]]
 module = "io"
@@ -203,8 +213,8 @@ class = "host_abi_leaf"
 abi = "read(2), retried on EINTR; fread(3) for handle 0. Win32 CRT _read"
 ownership = "fresh"
 effect = "nothrow"
-provider = "kernel via libc. VM stdlib/io/io.c io_fileRead; AOT src/aot/xrt_io.h xrt_io_read_handle_chunk. One read into a freshly allocated byte array, no drain loop; a zero-length result is EOF. Handle 0 is read through the C runtime's stdin stream on both sides. io.xr owns whole-file and whole-stdin aggregation, the 2 GiB ceiling and UTF-8 validation"
-deletion_trigger = "same as io.__fileOpen: when a .def entry can declare an opaque handle type io.xr owns. The chunked-read shape itself is already what io.xr's BufReader is built on and does not need to change"
+provider = "kernel via libc or Win32. Both engines call src/runtime/native/xnative_host_file.c xrt_host_file_read: one read into a freshly allocated byte array without a drain loop, where a zero-length result is the end of the file and null is a refusal. io.xr owns whole-file aggregation, the size limit and UTF-8 validation. The reason for a refusal is recorded for io.__ioRefusal."
+deletion_trigger = "when Xray source can issue the read request into an array it owns"
 
 [[leaf]]
 module = "io"
@@ -253,8 +263,8 @@ class = "host_abi_leaf"
 abi = "mkdir(2), plus a second stat(2) on EEXIST"
 ownership = "none"
 effect = "nothrow"
-provider = "kernel. VM stdlib/io/io.c io_mkdir -> src/os/unix/fs_unix.c xr_fs_mkdir; AOT src/aot/xrt_io.h inlines mkdir and its own EEXIST fallback. The EEXIST-is-success rule is errno classification, which is policy the module body should own"
-deletion_trigger = "when a leaf can report its errno to Xray source, so io.xr can express \"EEXIST over an existing directory counts as success\" instead of the C side deciding it"
+provider = "kernel via libc or Win32. Both engines call src/runtime/native/xnative_host_path.c -> src/os xr_os_io_path_mkdir. An existing directory counts as success there. The reason for a refusal is recorded for io.__ioRefusal."
+deletion_trigger = "when io.xr decides that an existing directory counts as success, which the recorded refusal already lets it do"
 
 [[leaf]]
 module = "io"
@@ -280,11 +290,11 @@ deletion_trigger = "when Xray source can issue the realpath(3) call itself; syml
 module = "io"
 symbol = "__remove"
 class = "host_abi_leaf"
-abi = "remove(3), reaching unlink(2) or rmdir(2); Win32 VM path additionally SetFileAttributesA(FILE_ATTRIBUTE_NORMAL) first"
+abi = "remove(3), reaching unlink(2) or rmdir(2); Win32 DeleteFileW or RemoveDirectoryW"
 ownership = "none"
 effect = "nothrow"
-provider = "libc. VM stdlib/io/io.c io_remove; AOT src/aot/xrt_io.h xrt_io_remove. Identical on POSIX; on Windows only the VM clears the read-only attribute before the call"
-deletion_trigger = "when Xray source can issue the remove(3) call itself, and the Windows read-only clearing step is either adopted by both backends or dropped"
+provider = "libc or Win32. Both engines call src/runtime/native/xnative_host_path.c -> src/os xr_os_io_path_remove, which removes a file, a link or an empty directory on every host; Windows clears the read-only attribute first. The reason for a refusal is recorded for io.__ioRefusal."
+deletion_trigger = "when Xray source can issue the remove(3) call itself"
 
 [[leaf]]
 module = "io"
@@ -293,17 +303,17 @@ class = "host_abi_leaf"
 abi = "rename(2)"
 ownership = "none"
 effect = "nothrow"
-provider = "kernel via libc. VM stdlib/io/io.c io_rename and AOT src/aot/xrt_io.h xrt_io_rename both call rename directly with no errno branch"
+provider = "kernel via libc or Win32. Both engines call src/runtime/native/xnative_host_path.c -> src/os xr_os_io_path_rename. The reason for a refusal is recorded for io.__ioRefusal."
 deletion_trigger = "when Xray source can issue the rename(2) call itself; the atomic rename has no smaller form"
 
 [[leaf]]
 module = "io"
 symbol = "__rmdir"
 class = "host_abi_leaf"
-abi = "rmdir(2); Win32 RemoveDirectoryA"
+abi = "rmdir(2); Win32 RemoveDirectoryW"
 ownership = "none"
 effect = "nothrow"
-provider = "kernel via libc. VM stdlib/io/io.c io_rmdir and AOT src/aot/xrt_io.h xrt_io_rmdir both call it directly"
+provider = "kernel via libc or Win32. Both engines call src/runtime/native/xnative_host_path.c -> src/os xr_os_io_path_rmdir. The reason for a refusal is recorded for io.__ioRefusal."
 deletion_trigger = "when Xray source can issue the rmdir(2) call itself; the leaf is already the minimal form of this boundary"
 
 [[leaf]]
@@ -313,7 +323,7 @@ class = "host_abi_leaf"
 abi = "stat(2) plus lstat(2) -- the second call only to derive the symlink flag, since stat follows links; Win32 CRT stat plus GetFileAttributesA"
 ownership = "fresh"
 effect = "nothrow"
-provider = "kernel. The private __FileStat boundary has twelve fields, including nullable uid/gid (Unix supplies real IDs and Windows supplies absence) and the target file identity as device and file number, which io.copyFile compares. stdlib/io/io.c preserves that shape for its VM consumer; io.xr projects it into public FileStat. The old xrt_io_stat direct provider is retired rather than retaining non-nullable identity fields"
+provider = "kernel. Both engines call src/runtime/native/xnative_host_stat.c xrt_host_stat_query. The private __FileStat boundary has twelve fields, including nullable uid and gid (Unix supplies real IDs and Windows supplies absence) and the target file identity as device and file number, which io.copyFile compares. io.xr projects it into public FileStat. The reason for a refusal is recorded for io.__ioRefusal."
 deletion_trigger = "when Xray source can issue the stat(2)/lstat(2) pair itself; every path-metadata policy above that pair already lives in io.xr"
 
 [[leaf]]

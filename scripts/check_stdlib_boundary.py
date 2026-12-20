@@ -438,7 +438,7 @@ def check_l2_thinning(root: Path) -> list[str]:
             )
 
     required_source_markers = {
-        "io": ("class BufReader", "class BufWriter", "class LineIterator", "class FileStat"),
+        "io": ("class File", "class BufReader", "class BufWriter", "struct FileStat"),
         "os": ("class ExecResult",),
         "net": ("class DialOptions", "class Endpoint", "class IpAddress", "fn lastError"),
     }
@@ -474,14 +474,13 @@ def check_l2_thinning(root: Path) -> list[str]:
     if triggers != expected_triggers:
         errors.append("regex reassessment triggers must match the task-256 terminal decision")
 
-    # io.chdir is the sole owner of a process-working-directory change. The
-    # check is about the whole tree, not about the header the old runtime used
-    # to keep the alias in: any reintroduction of the retired symbol is a second
-    # authority, wherever it lands.
-    if re.search(r"\bos\.chdir\b", core_def) or any(
+    # One leaf changes the working directory of the process. The check is about
+    # the whole tree: any reintroduction of the retired runtime symbol is a
+    # second authority, wherever it lands.
+    if len(re.findall(r"(?m)^\s+fn\s+__chdir\s*\{", core_def)) != 1 or any(
         re.search(r"\bxrt_os_chdir\b", text) for _, text in repository_text(root)
     ):
-        errors.append("duplicate os.chdir boundary must not return; io.chdir is the sole owner")
+        errors.append("the working directory must change through the one __chdir leaf")
     return errors
 
 

@@ -36,7 +36,7 @@ target_sources(xray_xir_source PRIVATE
     ../module/xmodule_graph.c ../module/xmodule_position.c ../module/xmodule_resolver.c ../module/xmodule_identity.c ../module/xmodule_overlay.c
     ../module/xmodule_fingerprint.c
     ../module/xlockfile.c ../module/xsemver.c ../module/stdlib_embedded.c
-    ../base/xhashmap.c ../base/xfileio.c ../base/xio_policy.c ../base/xtoml.c
+    ../base/xhashmap.c ../base/xfileio.c ../base/xio_policy.c ../base/xio_refusal.c ../base/xtoml.c
     ../shared/xr_core_intrinsic_registry.c)
 if(WIN32)
     target_sources(xray_xir_source PRIVATE ../os/win/fs_win.c ../os/win/dir_win.c ../os/win/file_read_win.c ../os/win/proc_self_win.c)

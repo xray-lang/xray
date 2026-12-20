@@ -1,21 +1,19 @@
-import { File, exists } from io
+import { File, OpenMode, exists } from io
 import time
 import path
 
 fn blocking() -> i64 {
-    const entered = File.openWrite(path.from("entered"), false)!
-    entered.close()
-    var opened = File.open(path.from("data.fifo"))
-    if (opened == null) { return -1 }
-    var file = opened!
-    file.close()
+    const entered = try! File.open(path.from("entered"), OpenMode.Truncate)
+    try! entered.close()
+    const file = try! File.open(path.from("data.fifo"))
+    try! file.close()
     return 41
 }
 
 fn unrelated() -> i64 {
     while (!exists(path.from("observe"))) { time.sleep(1) }
-    const progress = File.openWrite(path.from("progress"), false)!
-    progress.close()
+    const progress = try! File.open(path.from("progress"), OpenMode.Truncate)
+    try! progress.close()
     return 1
 }
 

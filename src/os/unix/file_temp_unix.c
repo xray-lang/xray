@@ -46,17 +46,6 @@ static bool file_temp_current(void *context) {
     return !request->current || request->current(request->context);
 }
 
-static XrOsIoStatus file_temp_error(int error) {
-    switch (error) {
-    case EACCES: case EPERM: case ENOENT: case ENOTDIR: case EROFS: case ELOOP:
-    case ENAMETOOLONG: case ENOSPC: case EMLINK: case EDQUOT:
-        return XR_OS_IO_OK;
-    case EMFILE: case ENFILE: return XR_OS_IO_MEMORY_LIMIT;
-    case EOVERFLOW: return XR_OS_IO_OVERFLOW;
-    default: return io_errno_status(error);
-    }
-}
-
 static void file_temp_leaf(char *name) {
     static const char hex[] = "0123456789abcdef";
     unsigned char random[16];
@@ -98,7 +87,7 @@ static XrOsIoStatus file_temp_commit(XrOsFileTempRequest *request, const char *r
 #else
         parent = open(root, O_SEARCH | O_CLOEXEC);
 #endif
-        if (parent < 0) io.status = file_temp_error(errno);
+        if (parent < 0) io.status = io_errno_refused(errno);
     }
     for (unsigned attempt = 0; parent >= 0 && attempt < 32; ++attempt) {
         if (!file_temp_current(request)) { io.status = XR_OS_IO_CANCELLED; break; }
@@ -111,12 +100,13 @@ static XrOsIoStatus file_temp_commit(XrOsFileTempRequest *request, const char *r
             break;
         }
         int error = errno;
-        if (error != EEXIST) { io.status = file_temp_error(error); break; }
+        if (error != EEXIST) { io.status = io_errno_refused(error); break; }
+        if (attempt == 31) xr_io_refuse(XR_IO_ALREADY_EXISTS);
     }
     /* Both platforms consume the descriptor even on a late close error.
      * After exclusive creation commits, retirement cannot change the result. */
-    if (parent >= 0 && close(parent) != 0 && !*created)
-        io_status(&io, io_errno_status(errno));
+    if (parent >= 0 && close(parent) != 0 && !*created && io.status == XR_OS_IO_OK)
+        io.status = io_errno_refused(errno);
     io_free(&io, candidate);
     return io.status;
 }
@@ -132,8 +122,8 @@ static XrOsIoStatus file_temp_create(const XrOsFileTempRequest *request,
     XrOsIoStatus status = metadata_path_owned(&proxy, request->root.text, request->root.length,
         file_temp_current, &root);
     bool committed = false;
-    if (status == XR_OS_IO_OK && request->root.length)
-        status = file_temp_commit(&work, root, directory, &committed);
+    if (status == XR_OS_IO_OK && !request->root.length) xr_io_refuse(XR_IO_NOT_FOUND);
+    else if (status == XR_OS_IO_OK) status = file_temp_commit(&work, root, directory, &committed);
     if (root) proxy.free(proxy.context, root);
     if (status == XR_OS_IO_OK) *created = committed;
     return status;

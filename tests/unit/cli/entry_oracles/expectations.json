@@ -173,7 +173,7 @@
         "Program stdin is distinct from forbidden stdin source; P13 must provide this existing IO surface"
       ],
       "sources": {
-        "root.xr": "import io\nvar file = io.File.stdin()\nvar first = file.read(3)\nvar second = file.read(3)\nvar third = file.read(3)\nprint(first != null && len(first!) == 3 && first![0] == 0 && first![2] == 255)\nprint(second != null && len(second!) == 2 && second![0] == 65 && second![1] == 10)\nprint(third != null && len(third!) == 0)\n"
+        "root.xr": "import io\nconst file = io.File.stdin()\nconst first = try! file.read(3)\nconst second = try! file.read(3)\nconst third = try! file.read(3)\nprint(len(first) == 3 && first[0] == 0 && first[2] == 255)\nprint(len(second) == 2 && second[0] == 65 && second[1] == 10)\nprint(len(third) == 0)\n"
       }
     },
     {

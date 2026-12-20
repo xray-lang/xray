@@ -1,28 +1,24 @@
-import { File } from io
+import { File, IoError, OpenMode } from io
 import path
 
-fn openAndClose() {
-    var opened = File.openWrite(path.from("preserved"), true)
-    print(opened != null)
-    const alias = opened!
-    print(alias.close())
-    print(opened!.close())
-
-    var truncated = File.openWrite(path.from("truncated"), false)
-    print(truncated != null)
-    print(truncated!.close())
+fn openAndClose() throws(IoError) {
+    const opened = File.open(path.from("preserved"), OpenMode.Append)
+    const alias = opened
+    alias.close()
+    opened.close()
+    File.open(path.from("truncated"), OpenMode.Truncate).close()
+    print("closed")
 }
 
-fn retireOnReturn() {
-    const opened = File.openWrite(path.from("implicit"), true)
-    assert(opened != null)
+fn retireOnReturn() throws(IoError) {
+    const opened = File.open(path.from("implicit"), OpenMode.Append)
+    opened.writeString("")
 }
 
-fn run() {
+fn run() throws(IoError) {
     openAndClose()
-    for (var i = 0; i < 160; i = i + 1) {
-        retireOnReturn()
-    }
+    for (var i = 0; i < 160; i = i + 1) { retireOnReturn() }
+    print("retired")
 }
 
-run()
+try! run()

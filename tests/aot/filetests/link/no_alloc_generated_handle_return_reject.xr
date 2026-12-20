@@ -3,7 +3,7 @@ import os
 import path
 
 fn xray_no_alloc_io_stat_handle_reject(pathValue: Path) -> bool {
-    return io.stat(pathValue) != null
+    return (try! io.stat(pathValue)).size >= 0
 }
 
 fn xray_no_alloc_os_exec_handle_reject(cmd: string) -> bool {

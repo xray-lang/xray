@@ -102,6 +102,8 @@ static XrOsIoStatus host_realpath_offset(const XrOsIoPolicy *policy, const XrOsF
 XR_FUNC XrtHostLinkResult xrt_host_link_text_publish(const XrtManagedHeader *path, bool follow,
     uint32_t source_id, XrtManagedHeader **empty) {
     XRT_PROVEN(empty && !*empty && xrt_backing_string_matches(path), "a link query reads a String path");
+    const XrtStringBacking *text = (const XrtStringBacking *)path;
+    if (!xrt_host_io_begin(text->bytes, text->length)) return (XrtHostLinkResult){0};
     XrtValueRoot *execution = xrt_value_root_current(source_id);
     XrtHostLinkResult result = {0};
     XrtBillingOwner *billing = NULL;
@@ -112,7 +114,6 @@ XR_FUNC XrtHostLinkResult xrt_host_link_text_publish(const XrtManagedHeader *pat
     if (result.managed != XRT_MANAGED_OK) return result;
 
     XrOsIoPolicy policy = xrt_host_io_policy(billing);
-    const XrtStringBacking *text = (const XrtStringBacking *)path;
     const XrOsPathSpan span = {text->bytes, text->length};
     XrOsFileLinkText answer = {0};
     HostLinkRequest request = {.billed=policy, .control=xrt_execution_host_control()};
@@ -125,9 +126,13 @@ XR_FUNC XrtHostLinkResult xrt_host_link_text_publish(const XrtManagedHeader *pat
     if (follow && result.host == XR_OS_IO_OK && answer.text)
         result.host = host_realpath_offset(&policy, &answer, &skip);
 #endif
-    /* Every answer the host cannot give is this leaf's empty optional: a
-     * missing path, a leaf that is not a link, a target outside the proven
-     * native bound, or a refusal after the query began. */
+    /* Every answer the host cannot give is this leaf's empty optional, with
+     * the reason recorded: a missing path, a leaf that is not a link, or a
+     * link or platform the query does not understand. */
+    if (result.host == XR_OS_IO_UNSUPPORTED) {
+        xr_io_refuse(XR_IO_NOT_SUPPORTED);
+        result.host = XR_OS_IO_OK;
+    }
     const bool present = result.host == XR_OS_IO_OK && answer.text != NULL;
     XrtManagedHeader *made = NULL;
     if (present)
@@ -139,9 +144,6 @@ XR_FUNC XrtHostLinkResult xrt_host_link_text_publish(const XrtManagedHeader *pat
         xrt_managed_drop(made);
         return result;
     }
-    /* A recoverable close failure is the query's own host status, which the
-     * caller maps to the empty optional; only a still-open handle here would
-     * mean the transport broke its contract. */
     XR_CHECK(!owner->handle, "a successful link query closes its handle before publishing");
     *empty = made;
     result.present = present;

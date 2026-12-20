@@ -1,4 +1,4 @@
-import { File } from io
+import { writeFile } from io
 import path
 import time
 
@@ -22,8 +22,7 @@ fn update() {
         TaskResult.Cancelled => print("early timer fired"),
         _ => print("late timer was not cancelled"),
     }
-    const marker = File.openWrite(path.from("host.done"), false)!
-    assert(marker.close())
+    try! writeFile(path.from("host.done"), "")
 }
 
 go(main) update()

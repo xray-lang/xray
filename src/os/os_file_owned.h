@@ -69,7 +69,9 @@ typedef struct XrOsFileProgress {
 
 /* Synchronous opens publish an address-stable owner only after a
  * successful open. The path is borrowed and the allocation policy outlives
- * the owner. An ordinary refusal publishes opened=false and no owner. */
+ * the owner. A refusal publishes opened=false and no owner, and
+ * xr_io_refusal names its reason; a directory is refused as IS_DIRECTORY on
+ * every host. */
 XR_FUNC XrOsIoStatus xr_os_io_file_open_read_sync(const XrOsIoPolicy *memory,
     XrOsPathSpan path, XrOsFileOwner *owner, bool *opened);
 XR_FUNC XrOsIoStatus xr_os_io_file_open_write_sync(const XrOsIoPolicy *memory,

@@ -14,9 +14,9 @@ print(built.body.contains("Content-Disposition: form-data; name=\"name\"\r\n\r\n
 print(built.body.contains("\r\n\r\nXray\r\n"))
 print(built.body.endsWith("--\r\n"))
 
-var dir = io.tempDir()!
+var dir = try! io.createTempDir()
 var uploadPath = path.join(dir, path.from("upload.txt"))
-print(io.writeFile(uploadPath, "file-data"))
+try! io.writeFile(uploadPath, "file-data")
 var fileForm = http.formData()
 print(fileForm.appendFile("upload", uploadPath))
 var fileBuilt = fileForm.build()
@@ -32,7 +32,7 @@ print(unlimited.append("field", "abcd"))
 print(unlimited.totalSize)
 
 var bigPath = path.join(dir, path.from("big.bin"))
-print(io.writeFile(bigPath, "abcd"))
+try! io.writeFile(bigPath, "abcd")
 var fileLimited = formData(0, 3)
 print(fileLimited.appendFile("file", bigPath))
 print(fileLimited.totalSize)

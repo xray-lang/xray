@@ -410,7 +410,7 @@ static const XmcpGeneratedStdlibSymbol _symbols_http[] = {
     {.name = "CookieJar.maxCookies", .signature = ": i64", .summary = "",},
     {.name = "FormData", .signature = "FormData", .summary = "",},
     {.name = "FormData.append", .signature = "(name: string, value: string): bool", .summary = "",},
-    {.name = "FormData.appendFile", .signature = "(name: string, path: Path): bool", .summary = "",},
+    {.name = "FormData.appendFile", .signature = "(name: string, path: Path) throws(IoError): bool", .summary = "",},
     {.name = "FormData.boundary", .signature = ": string", .summary = "",},
     {.name = "FormData.build", .signature = "(): MultipartBody", .summary = "",},
     {.name = "FormData.fields", .signature = ": Array<_FormField>", .summary = "",},
@@ -645,34 +645,29 @@ static const XmcpGeneratedStdlibSymbol _symbols_http2[] = {
 
 static const XmcpGeneratedStdlibSymbol _symbols_io[] = {
     {.name = "BufReader", .signature = "BufReader", .summary = "",},
-    {.name = "BufReader.close", .signature = "(): bool", .summary = "",},
-    {.name = "BufReader.open", .signature = "(path: Path, chunkSize: i64 = 131072): BufReader?", .summary = "",},
-    {.name = "BufReader.readLine", .signature = "(): string?", .summary = "",},
+    {.name = "BufReader.close", .signature = "() throws(Failure): ()", .summary = "",},
+    {.name = "BufReader.init", .signature = "(file: File): ()", .summary = "",},
+    {.name = "BufReader.readLine", .signature = "() throws(Failure): string?", .summary = "",},
     {.name = "BufWriter", .signature = "BufWriter", .summary = "",},
-    {.name = "BufWriter.bytes", .signature = "(): Array<u8>", .summary = "",},
-    {.name = "BufWriter.init", .signature = "(path: Path, capacity: i64 = 131072): ()", .summary = "",},
-    {.name = "BufWriter.path", .signature = "(): Path", .summary = "",},
-    {.name = "BufWriter.reset", .signature = "(): ()", .summary = "",},
-    {.name = "BufWriter.size", .signature = "(): i64", .summary = "",},
-    {.name = "BufWriter.write", .signature = "(data: Slice<u8>): i64", .summary = "",},
-    {.name = "BufWriter.writeBytes", .signature = "(data: Array<u8>): i64", .summary = "",},
-    {.name = "BufWriter.writeString", .signature = "(data: string): i64", .summary = "",},
+    {.name = "BufWriter.close", .signature = "() throws(Failure): ()", .summary = "",},
+    {.name = "BufWriter.flush", .signature = "() throws(Failure): ()", .summary = "",},
+    {.name = "BufWriter.init", .signature = "(file: File, capacity: i64 = 131072): ()", .summary = "",},
+    {.name = "BufWriter.write", .signature = "(data: Slice<u8>) throws(Failure): ()", .summary = "",},
+    {.name = "BufWriter.writeString", .signature = "(text: string) throws(Failure): ()", .summary = "",},
     {.name = "File", .signature = "File", .summary = "",},
-    {.name = "File.close", .signature = "(): bool", .summary = "",},
-    {.name = "File.flush", .signature = "(): bool", .summary = "",},
-    {.name = "File.open", .signature = "(path: Path): File?", .summary = "",},
-    {.name = "File.openWrite", .signature = "(path: Path, append: bool): File?", .summary = "",},
-    {.name = "File.read", .signature = "(maxBytes: i64 = 131072): Array<u8>?", .summary = "",},
+    {.name = "File.close", .signature = "() throws(Failure): ()", .summary = "",},
+    {.name = "File.open", .signature = "(path: Path, mode: OpenMode = OpenMode.Read) throws(Failure): File", .summary = "",},
+    {.name = "File.path", .signature = "(): Path", .summary = "",},
+    {.name = "File.read", .signature = "(maxBytes: i64 = 131072) throws(Failure): Array<u8>", .summary = "",},
     {.name = "File.stderr", .signature = "(): File", .summary = "",},
     {.name = "File.stdin", .signature = "(): File", .summary = "",},
     {.name = "File.stdout", .signature = "(): File", .summary = "",},
-    {.name = "File.write", .signature = "(data: Array<u8>, offset: i64): i64", .summary = "",},
-    {.name = "File.writeString", .signature = "(data: string, offset: i64): i64", .summary = "",},
+    {.name = "File.write", .signature = "(data: Slice<u8>) throws(Failure): ()", .summary = "",},
+    {.name = "File.writeString", .signature = "(text: string) throws(Failure): ()", .summary = "",},
     {.name = "FileStat", .signature = "FileStat", .summary = "",},
     {.name = "FileStat.atime", .signature = ": i64", .summary = "",},
     {.name = "FileStat.ctime", .signature = ": i64", .summary = "",},
     {.name = "FileStat.gid", .signature = ": i64?", .summary = "",},
-    {.name = "FileStat.init", .signature = "(size: i64, mode: i64, mtime: i64, atime: i64, ctime: i64, uid: i64?, gid: i64?, isFile: bool, isDir: bool, isSymlink: bool): ()", .summary = "",},
     {.name = "FileStat.isDir", .signature = ": bool", .summary = "",},
     {.name = "FileStat.isFile", .signature = ": bool", .summary = "",},
     {.name = "FileStat.isSymlink", .signature = ": bool", .summary = "",},
@@ -680,45 +675,41 @@ static const XmcpGeneratedStdlibSymbol _symbols_io[] = {
     {.name = "FileStat.mtime", .signature = ": i64", .summary = "",},
     {.name = "FileStat.size", .signature = ": i64", .summary = "",},
     {.name = "FileStat.uid", .signature = ": i64?", .summary = "",},
-    {.name = "LineIterator", .signature = "LineIterator", .summary = "",},
-    {.name = "LineIterator.hasNext", .signature = "(): bool", .summary = "",},
-    {.name = "LineIterator.init", .signature = "(reader: BufReader): ()", .summary = "",},
-    {.name = "LineIterator.next", .signature = "(): string?", .summary = "",},
-    {.name = "appendFile", .signature = "(path: Path, data: string): bool", .summary = "",},
-    {.name = "chdir", .signature = "(path: Path): bool", .summary = "",},
-    {.name = "chmod", .signature = "(path: Path, mode: i64): bool", .summary = "",},
-    {.name = "copyFile", .signature = "(src: Path, dst: Path): bool", .summary = "",},
-    {.name = "cwd", .signature = "(): Path", .summary = "",},
+    {.name = "OpenMode", .signature = "enum OpenMode", .summary = "",},
+    {.name = "OpenMode.Append", .signature = "OpenMode.Append", .summary = "Enum variant",},
+    {.name = "OpenMode.Read", .signature = "OpenMode.Read", .summary = "Enum variant",},
+    {.name = "OpenMode.Truncate", .signature = "OpenMode.Truncate", .summary = "Enum variant",},
+    {.name = "appendFile", .signature = "(path: Path, text: string) throws(Failure): ()", .summary = "",},
+    {.name = "chmod", .signature = "(path: Path, mode: i64) throws(Failure): ()", .summary = "",},
+    {.name = "copyFile", .signature = "(source: Path, target: Path) throws(Failure): ()", .summary = "",},
+    {.name = "createTempDir", .signature = "() throws(Failure): Path", .summary = "",},
+    {.name = "createTempFile", .signature = "() throws(Failure): Path", .summary = "",},
+    {.name = "describe", .signature = "(e: Failure): string", .summary = "",},
     {.name = "exists", .signature = "(path: Path): bool", .summary = "",},
-    {.name = "fileSize", .signature = "(path: Path): i64", .summary = "",},
-    {.name = "flushWriter", .signature = "(writer: BufWriter): bool", .summary = "",},
     {.name = "isDir", .signature = "(path: Path): bool", .summary = "",},
     {.name = "isFile", .signature = "(path: Path): bool", .summary = "",},
     {.name = "isSymlink", .signature = "(path: Path): bool", .summary = "",},
-    {.name = "lines", .signature = "(path: Path): LineIterator?", .summary = "",},
-    {.name = "mkdir", .signature = "(path: Path): bool", .summary = "",},
-    {.name = "mkdirp", .signature = "(path: Path): bool", .summary = "",},
-    {.name = "readDir", .signature = "(path: Path): Array<Path>?", .summary = "",},
-    {.name = "readDirRecursive", .signature = "(path: Path): Array<Path>?", .summary = "",},
-    {.name = "readFile", .signature = "(path: Path): string?", .summary = "",},
-    {.name = "readFileBytes", .signature = "(path: Path): Array<u8>?", .summary = "",},
-    {.name = "readLines", .signature = "(path: Path): Array<string>", .summary = "",},
-    {.name = "readStdin", .signature = "(): string?", .summary = "",},
-    {.name = "readStdinBytes", .signature = "(): Array<u8>?", .summary = "",},
-    {.name = "readlink", .signature = "(path: Path): Path?", .summary = "",},
-    {.name = "realpath", .signature = "(path: Path): Path?", .summary = "",},
-    {.name = "remove", .signature = "(path: Path): bool", .summary = "",},
-    {.name = "removeAll", .signature = "(path: Path): bool", .summary = "",},
-    {.name = "rename", .signature = "(old: Path, newPath: Path): bool", .summary = "",},
-    {.name = "stat", .signature = "(path: Path): FileStat?", .summary = "",},
-    {.name = "symlink", .signature = "(source: Path, link: Path): bool", .summary = "",},
-    {.name = "tempDir", .signature = "(): Path?", .summary = "",},
-    {.name = "tempFile", .signature = "(): Path?", .summary = "",},
-    {.name = "touch", .signature = "(path: Path): bool", .summary = "",},
-    {.name = "writeFile", .signature = "(path: Path, data: string): bool", .summary = "",},
-    {.name = "writeFileBytes", .signature = "(path: Path, data: Array<u8>): bool", .summary = "",},
-    {.name = "writeStderr", .signature = "(data: string): bool", .summary = "",},
-    {.name = "writeStdout", .signature = "(data: string): bool", .summary = "",},
+    {.name = "mkdir", .signature = "(path: Path) throws(Failure): ()", .summary = "",},
+    {.name = "mkdirp", .signature = "(path: Path) throws(Failure): ()", .summary = "",},
+    {.name = "readDir", .signature = "(path: Path) throws(Failure): Array<Path>", .summary = "",},
+    {.name = "readDirRecursive", .signature = "(path: Path) throws(Failure): Array<Path>", .summary = "",},
+    {.name = "readFile", .signature = "(path: Path) throws(Failure): string", .summary = "",},
+    {.name = "readFileBytes", .signature = "(path: Path) throws(Failure): Array<u8>", .summary = "",},
+    {.name = "readLines", .signature = "(path: Path) throws(Failure): Array<string>", .summary = "",},
+    {.name = "readStdin", .signature = "() throws(Failure): string", .summary = "",},
+    {.name = "readStdinBytes", .signature = "() throws(Failure): Array<u8>", .summary = "",},
+    {.name = "readlink", .signature = "(path: Path) throws(Failure): Path", .summary = "",},
+    {.name = "realpath", .signature = "(path: Path) throws(Failure): Path", .summary = "",},
+    {.name = "remove", .signature = "(path: Path) throws(Failure): ()", .summary = "",},
+    {.name = "removeAll", .signature = "(path: Path) throws(Failure): ()", .summary = "",},
+    {.name = "rename", .signature = "(source: Path, target: Path) throws(Failure): ()", .summary = "",},
+    {.name = "stat", .signature = "(path: Path) throws(Failure): FileStat", .summary = "",},
+    {.name = "symlink", .signature = "(source: Path, link: Path) throws(Failure): ()", .summary = "",},
+    {.name = "touch", .signature = "(path: Path) throws(Failure): ()", .summary = "",},
+    {.name = "writeFile", .signature = "(path: Path, text: string) throws(Failure): ()", .summary = "",},
+    {.name = "writeFileBytes", .signature = "(path: Path, data: Slice<u8>) throws(Failure): ()", .summary = "",},
+    {.name = "writeStderr", .signature = "(text: string) throws(Failure): ()", .summary = "",},
+    {.name = "writeStdout", .signature = "(text: string) throws(Failure): ()", .summary = "",},
 };
 
 static const XmcpGeneratedStdlibSymbol _symbols_json[] = {
@@ -957,6 +948,7 @@ static const XmcpGeneratedStdlibSymbol _symbols_os[] = {
     {.name = "ExecResult.stdout", .signature = ": Array<u8>", .summary = "",},
     {.name = "ExecResult.stdoutTruncated", .signature = ": bool", .summary = "",},
     {.name = "arch", .signature = "(): string", .summary = "",},
+    {.name = "chdir", .signature = "(path: Path) throws(IoError): ()", .summary = "",},
     {.name = "cpuCount", .signature = "(): i64", .summary = "",},
     {.name = "environ", .signature = "(): Map<string, string>", .summary = "",},
     {.name = "eol", .signature = "(): string", .summary = "",},
@@ -1448,13 +1440,13 @@ static const XmcpGeneratedStdlibSymbol _symbols_toml[] = {
     {.name = "newArray", .signature = "(): TomlArray", .summary = "",},
     {.name = "newTable", .signature = "(): TomlTable", .summary = "",},
     {.name = "parse", .signature = "(data: string): TomlValue", .summary = "",},
-    {.name = "parseFile", .signature = "(path: Path): TomlValue", .summary = "",},
+    {.name = "parseFile", .signature = "(path: Path) throws(IoError): TomlValue", .summary = "",},
     {.name = "parseReport", .signature = "(data: string): TomlParseReport", .summary = "",},
     {.name = "stringValue", .signature = "(value: string): TomlValue", .summary = "",},
     {.name = "stringify", .signature = "(value: TomlValue): string", .summary = "",},
     {.name = "tableSet", .signature = "(table: TomlTable, key: string, value: TomlValue): ()", .summary = "",},
     {.name = "tableValue", .signature = "(value: TomlTable): TomlValue", .summary = "",},
-    {.name = "writeFile", .signature = "(path: Path, value: TomlValue): bool", .summary = "",},
+    {.name = "writeFile", .signature = "(path: Path, value: TomlValue) throws(IoError): ()", .summary = "",},
 };
 
 static const XmcpGeneratedStdlibSymbol _symbols_url[] = {
@@ -1636,7 +1628,7 @@ static const XmcpGeneratedStdlibSymbol _symbols_xml[] = {
     {.name = "tag", .signature = "(node: XmlNode): string?", .summary = "",},
     {.name = "text", .signature = "(content: string): XmlNode", .summary = "",},
     {.name = "textContent", .signature = "(node: XmlNode): string", .summary = "",},
-    {.name = "writeFile", .signature = "(path: Path, node: XmlNode, indent: i64 = 0, declaration: bool = true, encoding: string = \"UTF-8\"): bool", .summary = "",},
+    {.name = "writeFile", .signature = "(path: Path, node: XmlNode, indent: i64 = 0, declaration: bool = true, encoding: string = \"UTF-8\") throws(IoError): ()", .summary = "",},
 };
 
 static const XmcpGeneratedStdlibSymbol _symbols_yaml[] = {
@@ -1712,7 +1704,7 @@ static const XmcpGeneratedStdlibSymbol _symbols_yaml[] = {
     {.name = "stringify", .signature = "(value: YamlValue, indent: i64 = 2): string", .summary = "",},
     {.name = "taggedContent", .signature = "(value: YamlValue): YamlValue?", .summary = "",},
     {.name = "taggedValue", .signature = "(tag: YamlTag, value: YamlValue): YamlValue", .summary = "",},
-    {.name = "writeFile", .signature = "(path: Path, value: YamlValue): bool", .summary = "",},
+    {.name = "writeFile", .signature = "(path: Path, value: YamlValue) throws(IoError): ()", .summary = "",},
 };
 
 XR_DATADEF const XmcpGeneratedTopic xmcp_generated_topics[] = {
@@ -2047,7 +2039,7 @@ XR_DATADEF const XmcpGeneratedStdlibEntry xmcp_generated_stdlib[] = {
         .body =
             "# http module\n" "\n" "HTTP client and server (REST API, routing, middleware).\n" "\n" "Usage: `import http` then call `http.function()`.\n" "\n" "### Methods and body readers\n" "Construct an open method token with `HttpMethod(token)`. The constructor trims and uppercases a valid token and throws `HttpError.InvalidMethod` for an invalid token. The resulting `token` is read-only. `HttpMethod.fromToken(token)` returns null on failure. Standard factories such as `HttpMethod.get()` and `HttpMethod.post()` return their methods without a checked error. On both requests and responses, `text()` reports invalid UTF-8 as `Utf8Error`, and `jsonWithRest<T>()` reports it as `JSON.ParseError.InvalidSyntax`.\n" "\n" "## API\n" "\n" "| Symbol | Signature | Summary |\n" "|--|--|--|\n" "| `ChunkedBody` | `ChunkedBody` |  |\n" "| `ChunkedBody.body` | `: string` |  |\n" "| `ChunkedBody.consumedBytes` | `: i64` |  |\n" "| `ChunkedBody.getTrailer` | `(name: string): string?` |  |\n"
             "| `ChunkedBody.getTrailers` | `(name: string): Array<string>` |  |\n" "| `ChunkedBody.init` | `(body: string, trailers: Headers, consumedBytes: i64): ()` |  |\n" "| `ChunkedBody.trailers` | `: Headers` |  |\n" "| `Cookie` | `Cookie` |  |\n" "| `Cookie.domain` | `: string` |  |\n" "| `Cookie.expires` | `: i64` |  |\n" "| `Cookie.hostOnly` | `: bool` |  |\n" "| `Cookie.httpOnly` | `: bool` |  |\n" "| `Cookie.init` | `(name: string, value: string, domain: string, path: string, expires: i64 = 0, secure: bool = false, httpOnly: bool = false, sameSite: string = \"\", hostOnly: bool = false): ()` |  |\n" "| `Cookie.isExpired` | `(nowSeconds: i64 = 0): bool` |  |\n" "| `Cookie.matches` | `(domain: string, path: string, isSecure: bool = false, nowSeconds: i64 = 0): bool` |  |\n" "| `Cookie.name` | `: string` |  |\n" "| `Cookie.path` | `: string` |  |\n" "| `Cookie.sameSite` | `: string` |  |\n" "| `Cookie.secure` | `: bool` |  |\n" "| `Cookie.serialize` | `(): string` |  |\n"
-            "| `Cookie.value` | `: string` |  |\n" "| `CookieJar` | `CookieJar` |  |\n" "| `CookieJar.add` | `(cookie: Cookie, nowSeconds: i64 = 0): ()` |  |\n" "| `CookieJar.addFromResponse` | `(setCookieHeaders: Array<string>, requestDomain: string, requestPath: string, nowSeconds: i64 = 0): ()` |  |\n" "| `CookieJar.cleanup` | `(nowSeconds: i64 = 0): ()` |  |\n" "| `CookieJar.clear` | `(): ()` |  |\n" "| `CookieJar.clearDomain` | `(domain: string): ()` |  |\n" "| `CookieJar.cookies` | `: Array<Cookie>` |  |\n" "| `CookieJar.count` | `(): i64` |  |\n" "| `CookieJar.getHeader` | `(domain: string, path: string, isSecure: bool = false, nowSeconds: i64 = 0): string?` |  |\n" "| `CookieJar.init` | `(maxCookies: i64 = 300): ()` |  |\n" "| `CookieJar.maxCookies` | `: i64` |  |\n" "| `FormData` | `FormData` |  |\n" "| `FormData.append` | `(name: string, value: string): bool` |  |\n" "| `FormData.appendFile` | `(name: string, path: Path): bool` |  |\n" "| `FormData.boundary` | `: string` |  |\n"
+            "| `Cookie.value` | `: string` |  |\n" "| `CookieJar` | `CookieJar` |  |\n" "| `CookieJar.add` | `(cookie: Cookie, nowSeconds: i64 = 0): ()` |  |\n" "| `CookieJar.addFromResponse` | `(setCookieHeaders: Array<string>, requestDomain: string, requestPath: string, nowSeconds: i64 = 0): ()` |  |\n" "| `CookieJar.cleanup` | `(nowSeconds: i64 = 0): ()` |  |\n" "| `CookieJar.clear` | `(): ()` |  |\n" "| `CookieJar.clearDomain` | `(domain: string): ()` |  |\n" "| `CookieJar.cookies` | `: Array<Cookie>` |  |\n" "| `CookieJar.count` | `(): i64` |  |\n" "| `CookieJar.getHeader` | `(domain: string, path: string, isSecure: bool = false, nowSeconds: i64 = 0): string?` |  |\n" "| `CookieJar.init` | `(maxCookies: i64 = 300): ()` |  |\n" "| `CookieJar.maxCookies` | `: i64` |  |\n" "| `FormData` | `FormData` |  |\n" "| `FormData.append` | `(name: string, value: string): bool` |  |\n" "| `FormData.appendFile` | `(name: string, path: Path) throws(IoError): bool` |  |\n" "| `FormData.boundary` | `: string` |  |\n"
             "| `FormData.build` | `(): MultipartBody` |  |\n" "| `FormData.fields` | `: Array<_FormField>` |  |\n" "| `FormData.init` | `(maxTotalSize: i64, maxFileSize: i64): ()` |  |\n" "| `FormData.maxFileSize` | `: i64` |  |\n" "| `FormData.maxTotalSize` | `: i64` |  |\n" "| `FormData.totalSize` | `: i64` |  |\n" "| `Headers` | `Headers` |  |\n" "| `Headers.add` | `(name: string, value: string) throws(HttpError): ()` |  |\n" "| `Headers.contains` | `(name: string): bool` |  |\n" "| `Headers.entries` | `(): Array<(string, string)>` |  |\n" "| `Headers.get` | `(name: string): string?` |  |\n" "| `Headers.getAll` | `(name: string): Array<string>` |  |\n" "| `Headers.init` | `(): ()` |  |\n" "| `Headers.set` | `(name: string, value: string) throws(HttpError): ()` |  |\n" "| `http.HttpError` | `enum HttpError` |  |\n" "| `http.HttpError.ConnectionFailed` | `HttpError.ConnectionFailed { target: string }` | Enum variant |\n"
             "| `http.HttpError.InvalidHeaderName` | `HttpError.InvalidHeaderName { name: string }` | Enum variant |\n" "| `http.HttpError.InvalidHeaderValue` | `HttpError.InvalidHeaderValue { value: string }` | Enum variant |\n" "| `http.HttpError.InvalidMethod` | `HttpError.InvalidMethod { method: string }` | Enum variant |\n" "| `http.HttpError.InvalidUrl` | `HttpError.InvalidUrl { url: string }` | Enum variant |\n" "| `http.HttpError.ProtocolError` | `HttpError.ProtocolError { reason: string }` | Enum variant |\n" "| `http.HttpError.UnsupportedVersion` | `HttpError.UnsupportedVersion { version: HttpVersion }` | Enum variant |\n" "| `http.HttpError.WriteFailed` | `HttpError.WriteFailed` | Enum variant |\n" "| `HttpMethod` | `HttpMethod` |  |\n" "| `HttpMethod.delete` | `(): HttpMethod` |  |\n" "| `HttpMethod.fromToken` | `(token: string): HttpMethod?` |  |\n" "| `HttpMethod.get` | `(): HttpMethod` |  |\n" "| `HttpMethod.head` | `(): HttpMethod` |  |\n"
             "| `HttpMethod.init` | `(token: string) throws(HttpError): ()` |  |\n" "| `HttpMethod.options` | `(): HttpMethod` |  |\n" "| `HttpMethod.patch` | `(): HttpMethod` |  |\n" "| `HttpMethod.post` | `(): HttpMethod` |  |\n" "| `HttpMethod.put` | `(): HttpMethod` |  |\n" "| `HttpMethod.toString` | `(): string` |  |\n" "| `HttpMethod.token` | `: string` |  |\n" "| `HttpRequest` | `HttpRequest` |  |\n" "| `HttpRequest.body` | `: Array<u8>` |  |\n" "| `HttpRequest.contentLength` | `: i64` |  |\n" "| `HttpRequest.headers` | `: Headers` |  |\n" "| `HttpRequest.init` | `(method: HttpMethod, path: string, query: QueryParams, headers: Headers, body: Array<u8>, contentLength: i64, params: Map<string, string>): ()` |  |\n" "| `HttpRequest.json` | `() throws(JSON.ParseError): T` |  |\n" "| `HttpRequest.jsonObject` | `() throws(JSON.ParseError): JSON.Object` |  |\n" "| `HttpRequest.jsonValue` | `() throws(JSON.ParseError): JSON.Value` |  |\n"
@@ -2077,12 +2069,13 @@ XR_DATADEF const XmcpGeneratedStdlibEntry xmcp_generated_stdlib[] = {
     },
     {
         .module = "io",
-        .summary = "File I/O operations",
+        .summary = "Files, directories, links and standard streams",
         .body =
-            "# io module\n" "\n" "File I/O operations.\n" "\n" "Usage: `import io` then call `io.function()`.\n" "\n" "## API\n" "\n" "| Symbol | Signature | Summary |\n" "|--|--|--|\n" "| `BufReader` | `BufReader` |  |\n" "| `BufReader.close` | `(): bool` |  |\n" "| `BufReader.open` | `(path: Path, chunkSize: i64 = 131072): BufReader?` |  |\n" "| `BufReader.readLine` | `(): string?` |  |\n" "| `BufWriter` | `BufWriter` |  |\n" "| `BufWriter.bytes` | `(): Array<u8>` |  |\n" "| `BufWriter.init` | `(path: Path, capacity: i64 = 131072): ()` |  |\n" "| `BufWriter.path` | `(): Path` |  |\n" "| `BufWriter.reset` | `(): ()` |  |\n" "| `BufWriter.size` | `(): i64` |  |\n" "| `BufWriter.write` | `(data: Slice<u8>): i64` |  |\n" "| `BufWriter.writeBytes` | `(data: Array<u8>): i64` |  |\n" "| `BufWriter.writeString` | `(data: string): i64` |  |\n" "| `File` | `File` |  |\n" "| `File.close` | `(): bool` |  |\n" "| `File.flush` | `(): bool` |  |\n" "| `File.open` | `(path: Path): File?` |  |\n"
-            "| `File.openWrite` | `(path: Path, append: bool): File?` |  |\n" "| `File.read` | `(maxBytes: i64 = 131072): Array<u8>?` |  |\n" "| `File.stderr` | `(): File` |  |\n" "| `File.stdin` | `(): File` |  |\n" "| `File.stdout` | `(): File` |  |\n" "| `File.write` | `(data: Array<u8>, offset: i64): i64` |  |\n" "| `File.writeString` | `(data: string, offset: i64): i64` |  |\n" "| `FileStat` | `FileStat` |  |\n" "| `FileStat.atime` | `: i64` |  |\n" "| `FileStat.ctime` | `: i64` |  |\n" "| `FileStat.gid` | `: i64?` |  |\n" "| `FileStat.init` | `(size: i64, mode: i64, mtime: i64, atime: i64, ctime: i64, uid: i64?, gid: i64?, isFile: bool, isDir: bool, isSymlink: bool): ()` |  |\n" "| `FileStat.isDir` | `: bool` |  |\n" "| `FileStat.isFile` | `: bool` |  |\n" "| `FileStat.isSymlink` | `: bool` |  |\n" "| `FileStat.mode` | `: i64` |  |\n" "| `FileStat.mtime` | `: i64` |  |\n" "| `FileStat.size` | `: i64` |  |\n" "| `FileStat.uid` | `: i64?` |  |\n" "| `LineIterator` | `LineIterator` |  |\n"
-            "| `LineIterator.hasNext` | `(): bool` |  |\n" "| `LineIterator.init` | `(reader: BufReader): ()` |  |\n" "| `LineIterator.next` | `(): string?` |  |\n" "| `io.appendFile` | `(path: Path, data: string): bool` |  |\n" "| `io.chdir` | `(path: Path): bool` |  |\n" "| `io.chmod` | `(path: Path, mode: i64): bool` |  |\n" "| `io.copyFile` | `(src: Path, dst: Path): bool` |  |\n" "| `io.cwd` | `(): Path` |  |\n" "| `io.exists` | `(path: Path): bool` |  |\n" "| `io.fileSize` | `(path: Path): i64` |  |\n" "| `io.flushWriter` | `(writer: BufWriter): bool` |  |\n" "| `io.isDir` | `(path: Path): bool` |  |\n" "| `io.isFile` | `(path: Path): bool` |  |\n" "| `io.isSymlink` | `(path: Path): bool` |  |\n" "| `io.lines` | `(path: Path): LineIterator?` |  |\n" "| `io.mkdir` | `(path: Path): bool` |  |\n" "| `io.mkdirp` | `(path: Path): bool` |  |\n" "| `io.readDir` | `(path: Path): Array<Path>?` |  |\n" "| `io.readDirRecursive` | `(path: Path): Array<Path>?` |  |\n"
-            "| `io.readFile` | `(path: Path): string?` |  |\n" "| `io.readFileBytes` | `(path: Path): Array<u8>?` |  |\n" "| `io.readLines` | `(path: Path): Array<string>` |  |\n" "| `io.readStdin` | `(): string?` |  |\n" "| `io.readStdinBytes` | `(): Array<u8>?` |  |\n" "| `io.readlink` | `(path: Path): Path?` |  |\n" "| `io.realpath` | `(path: Path): Path?` |  |\n" "| `io.remove` | `(path: Path): bool` |  |\n" "| `io.removeAll` | `(path: Path): bool` |  |\n" "| `io.rename` | `(old: Path, newPath: Path): bool` |  |\n" "| `io.stat` | `(path: Path): FileStat?` |  |\n" "| `io.symlink` | `(source: Path, link: Path): bool` |  |\n" "| `io.tempDir` | `(): Path?` |  |\n" "| `io.tempFile` | `(): Path?` |  |\n" "| `io.touch` | `(path: Path): bool` |  |\n" "| `io.writeFile` | `(path: Path, data: string): bool` |  |\n" "| `io.writeFileBytes` | `(path: Path, data: Array<u8>): bool` |  |\n" "| `io.writeStderr` | `(data: string): bool` |  |\n" "| `io.writeStdout` | `(data: string): bool` |  |\n" "",
+            "# io module\n" "\n" "Files, directories, links and standard streams. A failed operation throws `io.IoError`; `io.describe(e)` turns it into a one-line message. Only `exists`, `isFile`, `isDir` and `isSymlink` answer `false` instead. `File.open(path, mode)` gives unbuffered access, `BufReader(file)` reads lines and `BufWriter(file, capacity)` collects small writes; call its `flush` or `close` before dropping it.\n" "\n" "Usage: `import io` then call `io.function()`.\n" "\n" "## API\n" "\n" "| Symbol | Signature | Summary |\n" "|--|--|--|\n" "| `BufReader` | `BufReader` |  |\n" "| `BufReader.close` | `() throws(Failure): ()` |  |\n" "| `BufReader.init` | `(file: File): ()` |  |\n" "| `BufReader.readLine` | `() throws(Failure): string?` |  |\n" "| `BufWriter` | `BufWriter` |  |\n" "| `BufWriter.close` | `() throws(Failure): ()` |  |\n" "| `BufWriter.flush` | `() throws(Failure): ()` |  |\n" "| `BufWriter.init` | `(file: File, capacity: i64 = 131072): ()` |  |\n"
+            "| `BufWriter.write` | `(data: Slice<u8>) throws(Failure): ()` |  |\n" "| `BufWriter.writeString` | `(text: string) throws(Failure): ()` |  |\n" "| `File` | `File` |  |\n" "| `File.close` | `() throws(Failure): ()` |  |\n" "| `File.open` | `(path: Path, mode: OpenMode = OpenMode.Read) throws(Failure): File` |  |\n" "| `File.path` | `(): Path` |  |\n" "| `File.read` | `(maxBytes: i64 = 131072) throws(Failure): Array<u8>` |  |\n" "| `File.stderr` | `(): File` |  |\n" "| `File.stdin` | `(): File` |  |\n" "| `File.stdout` | `(): File` |  |\n" "| `File.write` | `(data: Slice<u8>) throws(Failure): ()` |  |\n" "| `File.writeString` | `(text: string) throws(Failure): ()` |  |\n" "| `FileStat` | `FileStat` |  |\n" "| `FileStat.atime` | `: i64` |  |\n" "| `FileStat.ctime` | `: i64` |  |\n" "| `FileStat.gid` | `: i64?` |  |\n" "| `FileStat.isDir` | `: bool` |  |\n" "| `FileStat.isFile` | `: bool` |  |\n" "| `FileStat.isSymlink` | `: bool` |  |\n" "| `FileStat.mode` | `: i64` |  |\n"
+            "| `FileStat.mtime` | `: i64` |  |\n" "| `FileStat.size` | `: i64` |  |\n" "| `FileStat.uid` | `: i64?` |  |\n" "| `io.OpenMode` | `enum OpenMode` |  |\n" "| `io.OpenMode.Append` | `OpenMode.Append` | Enum variant |\n" "| `io.OpenMode.Read` | `OpenMode.Read` | Enum variant |\n" "| `io.OpenMode.Truncate` | `OpenMode.Truncate` | Enum variant |\n" "| `io.appendFile` | `(path: Path, text: string) throws(Failure): ()` |  |\n" "| `io.chmod` | `(path: Path, mode: i64) throws(Failure): ()` |  |\n" "| `io.copyFile` | `(source: Path, target: Path) throws(Failure): ()` |  |\n" "| `io.createTempDir` | `() throws(Failure): Path` |  |\n" "| `io.createTempFile` | `() throws(Failure): Path` |  |\n" "| `io.describe` | `(e: Failure): string` |  |\n" "| `io.exists` | `(path: Path): bool` |  |\n" "| `io.isDir` | `(path: Path): bool` |  |\n" "| `io.isFile` | `(path: Path): bool` |  |\n" "| `io.isSymlink` | `(path: Path): bool` |  |\n" "| `io.mkdir` | `(path: Path) throws(Failure): ()` |  |\n"
+            "| `io.mkdirp` | `(path: Path) throws(Failure): ()` |  |\n" "| `io.readDir` | `(path: Path) throws(Failure): Array<Path>` |  |\n" "| `io.readDirRecursive` | `(path: Path) throws(Failure): Array<Path>` |  |\n" "| `io.readFile` | `(path: Path) throws(Failure): string` |  |\n" "| `io.readFileBytes` | `(path: Path) throws(Failure): Array<u8>` |  |\n" "| `io.readLines` | `(path: Path) throws(Failure): Array<string>` |  |\n" "| `io.readStdin` | `() throws(Failure): string` |  |\n" "| `io.readStdinBytes` | `() throws(Failure): Array<u8>` |  |\n" "| `io.readlink` | `(path: Path) throws(Failure): Path` |  |\n" "| `io.realpath` | `(path: Path) throws(Failure): Path` |  |\n" "| `io.remove` | `(path: Path) throws(Failure): ()` |  |\n" "| `io.removeAll` | `(path: Path) throws(Failure): ()` |  |\n" "| `io.rename` | `(source: Path, target: Path) throws(Failure): ()` |  |\n" "| `io.stat` | `(path: Path) throws(Failure): FileStat` |  |\n" "| `io.symlink` | `(source: Path, link: Path) throws(Failure): ()` |  |\n"
+            "| `io.touch` | `(path: Path) throws(Failure): ()` |  |\n" "| `io.writeFile` | `(path: Path, text: string) throws(Failure): ()` |  |\n" "| `io.writeFileBytes` | `(path: Path, data: Slice<u8>) throws(Failure): ()` |  |\n" "| `io.writeStderr` | `(text: string) throws(Failure): ()` |  |\n" "| `io.writeStdout` | `(text: string) throws(Failure): ()` |  |\n" "",
         .symbols = _symbols_io,
         .symbol_count = (int)(sizeof(_symbols_io) / sizeof(_symbols_io[0])),
     },
@@ -2147,8 +2140,9 @@ XR_DATADEF const XmcpGeneratedStdlibEntry xmcp_generated_stdlib[] = {
         .module = "os",
         .summary = "Operating system interface (environment, bounded process-byte capture, signals)",
         .body =
-            "# os module\n" "\n" "Operating system interface with byte-preserving, independently bounded stdout and stderr capture. Load averages are absent when unavailable; an actual observation contains three samples. Query failures are errors, not absence.\n" "\n" "Usage: `import os` then call `os.function()`.\n" "\n" "## API\n" "\n" "| Symbol | Signature | Summary |\n" "|--|--|--|\n" "| `ExecResult` | `ExecResult` |  |\n" "| `ExecResult.exitCode` | `: i64` |  |\n" "| `ExecResult.init` | `(stdout: Array<u8>, stderr: Array<u8>, exitCode: i64, stdoutTruncated: bool, stderrTruncated: bool): ()` |  |\n" "| `ExecResult.stderr` | `: Array<u8>` |  |\n" "| `ExecResult.stderrTruncated` | `: bool` |  |\n" "| `ExecResult.stdout` | `: Array<u8>` |  |\n" "| `ExecResult.stdoutTruncated` | `: bool` |  |\n" "| `os.arch` | `(): string` |  |\n" "| `os.cpuCount` | `(): i64` |  |\n" "| `os.environ` | `(): Map<string, string>` |  |\n" "| `os.eol` | `(): string` |  |\n"
-            "| `os.exec` | `(command: string, maxStdoutBytes: i64 = DEFAULT_EXEC_CAPTURE_BYTES, maxStderrBytes: i64 = DEFAULT_EXEC_CAPTURE_BYTES): ExecResult?` |  |\n" "| `os.exit` | `(code: i64 = 0): ()` |  |\n" "| `os.freeMemory` | `(): i64` |  |\n" "| `os.getcwd` | `(): string` |  |\n" "| `os.getenv` | `(name: string): string?` |  |\n" "| `os.getpid` | `(): i64` |  |\n" "| `os.gid` | `(): i64?` |  |\n" "| `os.homedir` | `(): string?` |  |\n" "| `os.hostname` | `(): string` |  |\n" "| `os.kill` | `(pid: i64, signal: i64 = 15): bool` |  |\n" "| `os.loadavg` | `(): Array<f64>?` |  |\n" "| `os.platform` | `(): string` |  |\n" "| `os.ppid` | `(): i64` |  |\n" "| `os.sep` | `(): string` |  |\n" "| `os.setenv` | `(name: string, value: string): bool` |  |\n" "| `os.tmpdir` | `(): string` |  |\n" "| `os.totalMemory` | `(): i64` |  |\n" "| `os.uid` | `(): i64?` |  |\n" "| `os.unsetenv` | `(name: string): bool` |  |\n" "| `os.uptime` | `(): f64` |  |\n" "| `os.username` | `(): string?` |  |\n" "",
+            "# os module\n" "\n" "Operating system interface with byte-preserving, independently bounded stdout and stderr capture. Load averages are absent when unavailable; an actual observation contains three samples. Query failures are errors, not absence.\n" "\n" "Usage: `import os` then call `os.function()`.\n" "\n" "## API\n" "\n" "| Symbol | Signature | Summary |\n" "|--|--|--|\n" "| `ExecResult` | `ExecResult` |  |\n" "| `ExecResult.exitCode` | `: i64` |  |\n" "| `ExecResult.init` | `(stdout: Array<u8>, stderr: Array<u8>, exitCode: i64, stdoutTruncated: bool, stderrTruncated: bool): ()` |  |\n" "| `ExecResult.stderr` | `: Array<u8>` |  |\n" "| `ExecResult.stderrTruncated` | `: bool` |  |\n" "| `ExecResult.stdout` | `: Array<u8>` |  |\n" "| `ExecResult.stdoutTruncated` | `: bool` |  |\n" "| `os.arch` | `(): string` |  |\n" "| `os.chdir` | `(path: Path) throws(IoError): ()` |  |\n" "| `os.cpuCount` | `(): i64` |  |\n" "| `os.environ` | `(): Map<string, string>` |  |\n"
+            "| `os.eol` | `(): string` |  |\n" "| `os.exec` | `(command: string, maxStdoutBytes: i64 = DEFAULT_EXEC_CAPTURE_BYTES, maxStderrBytes: i64 = DEFAULT_EXEC_CAPTURE_BYTES): ExecResult?` |  |\n" "| `os.exit` | `(code: i64 = 0): ()` |  |\n" "| `os.freeMemory` | `(): i64` |  |\n" "| `os.getcwd` | `(): string` |  |\n" "| `os.getenv` | `(name: string): string?` |  |\n" "| `os.getpid` | `(): i64` |  |\n" "| `os.gid` | `(): i64?` |  |\n" "| `os.homedir` | `(): string?` |  |\n" "| `os.hostname` | `(): string` |  |\n" "| `os.kill` | `(pid: i64, signal: i64 = 15): bool` |  |\n" "| `os.loadavg` | `(): Array<f64>?` |  |\n" "| `os.platform` | `(): string` |  |\n" "| `os.ppid` | `(): i64` |  |\n" "| `os.sep` | `(): string` |  |\n" "| `os.setenv` | `(name: string, value: string): bool` |  |\n" "| `os.tmpdir` | `(): string` |  |\n" "| `os.totalMemory` | `(): i64` |  |\n" "| `os.uid` | `(): i64?` |  |\n" "| `os.unsetenv` | `(name: string): bool` |  |\n" "| `os.uptime` | `(): f64` |  |\n"
+            "| `os.username` | `(): string?` |  |\n" "",
         .symbols = _symbols_os,
         .symbol_count = (int)(sizeof(_symbols_os) / sizeof(_symbols_os[0])),
     },
@@ -2260,8 +2254,8 @@ XR_DATADEF const XmcpGeneratedStdlibEntry xmcp_generated_stdlib[] = {
             "| `TomlDiagnostic.message` | `: string` |  |\n" "| `toml.TomlErrorKind` | `enum TomlErrorKind` |  |\n" "| `toml.TomlErrorKind.DuplicateKey` | `TomlErrorKind.DuplicateKey` | Enum variant |\n" "| `toml.TomlErrorKind.InvalidEscape` | `TomlErrorKind.InvalidEscape` | Enum variant |\n" "| `toml.TomlErrorKind.InvalidKey` | `TomlErrorKind.InvalidKey` | Enum variant |\n" "| `toml.TomlErrorKind.InvalidNumber` | `TomlErrorKind.InvalidNumber` | Enum variant |\n" "| `toml.TomlErrorKind.InvalidValue` | `TomlErrorKind.InvalidValue` | Enum variant |\n" "| `toml.TomlErrorKind.SyntaxError` | `TomlErrorKind.SyntaxError` | Enum variant |\n" "| `toml.TomlErrorKind.TableConflict` | `TomlErrorKind.TableConflict` | Enum variant |\n" "| `toml.TomlErrorKind.UnterminatedString` | `TomlErrorKind.UnterminatedString` | Enum variant |\n" "| `TomlFloat` | `TomlFloat` |  |\n" "| `TomlFloat.init` | `(value: f64, text: string = \"\"): ()` |  |\n" "| `TomlFloat.text` | `: string` |  |\n"
             "| `TomlFloat.toString` | `(): string` |  |\n" "| `TomlFloat.value` | `: f64` |  |\n" "| `TomlParseReport` | `TomlParseReport` |  |\n" "| `TomlParseReport.data` | `: TomlValue` |  |\n" "| `TomlParseReport.errors` | `: Array<TomlDiagnostic>` |  |\n" "| `TomlParseReport.init` | `(data: TomlValue, errors: Array<TomlDiagnostic>, lines: i64, keys: i64): ()` |  |\n" "| `TomlParseReport.keys` | `: i64` |  |\n" "| `TomlParseReport.lines` | `: i64` |  |\n" "| `TomlTable` | `TomlTable` |  |\n" "| `TomlTable.containsKey` | `(key: string): bool` |  |\n" "| `TomlTable.finish` | `(): TomlValue` |  |\n" "| `TomlTable.get` | `(key: string): TomlValue?` |  |\n" "| `TomlTable.init` | `(): ()` |  |\n" "| `TomlTable.keys` | `(): Array<string>` |  |\n" "| `TomlTable.set` | `(key: string, value: TomlValue): ()` |  |\n" "| `toml.TomlValue` | `enum TomlValue` |  |\n" "| `toml.TomlValue.Array` | `TomlValue.Array { items: Array<TomlValue> }` | Enum variant |\n"
             "| `toml.TomlValue.Bool` | `TomlValue.Bool { value: bool }` | Enum variant |\n" "| `toml.TomlValue.DateTime` | `TomlValue.DateTime { raw: string }` | Enum variant |\n" "| `toml.TomlValue.Float` | `TomlValue.Float { value: TomlFloat }` | Enum variant |\n" "| `toml.TomlValue.Int` | `TomlValue.Int { value: i64 }` | Enum variant |\n" "| `toml.TomlValue.String` | `TomlValue.String { value: string }` | Enum variant |\n" "| `toml.TomlValue.Table` | `TomlValue.Table { keys: Array<string>, values: Array<TomlValue> }` | Enum variant |\n" "| `toml.arrayPush` | `(array: TomlArray, value: TomlValue): ()` |  |\n" "| `toml.arrayValue` | `(value: TomlArray): TomlValue` |  |\n" "| `toml.asBool` | `(value: TomlValue): bool?` |  |\n" "| `toml.asDateTime` | `(value: TomlValue): TomlDateTime?` |  |\n" "| `toml.asFloat` | `(value: TomlValue): f64?` |  |\n" "| `toml.asInt` | `(value: TomlValue): i64?` |  |\n" "| `toml.asString` | `(value: TomlValue): string?` |  |\n"
-            "| `toml.at` | `(value: TomlValue, index: i64): TomlValue?` |  |\n" "| `toml.boolValue` | `(value: bool): TomlValue` |  |\n" "| `toml.dateTimeValue` | `(value: string): TomlValue` |  |\n" "| `toml.floatValue` | `(value: f64): TomlValue` |  |\n" "| `toml.get` | `(value: TomlValue, key: string): TomlValue?` |  |\n" "| `toml.intValue` | `(value: i64): TomlValue` |  |\n" "| `toml.isTable` | `(value: TomlValue): bool` |  |\n" "| `toml.length` | `(value: TomlValue): i64` |  |\n" "| `toml.newArray` | `(): TomlArray` |  |\n" "| `toml.newTable` | `(): TomlTable` |  |\n" "| `toml.parse` | `(data: string): TomlValue` |  |\n" "| `toml.parseFile` | `(path: Path): TomlValue` |  |\n" "| `toml.parseReport` | `(data: string): TomlParseReport` |  |\n" "| `toml.stringValue` | `(value: string): TomlValue` |  |\n" "| `toml.stringify` | `(value: TomlValue): string` |  |\n" "| `toml.tableSet` | `(table: TomlTable, key: string, value: TomlValue): ()` |  |\n" "| `toml.tableValue` | `(value: TomlTable): TomlValue` |  |\n"
-            "| `toml.writeFile` | `(path: Path, value: TomlValue): bool` |  |\n" "",
+            "| `toml.at` | `(value: TomlValue, index: i64): TomlValue?` |  |\n" "| `toml.boolValue` | `(value: bool): TomlValue` |  |\n" "| `toml.dateTimeValue` | `(value: string): TomlValue` |  |\n" "| `toml.floatValue` | `(value: f64): TomlValue` |  |\n" "| `toml.get` | `(value: TomlValue, key: string): TomlValue?` |  |\n" "| `toml.intValue` | `(value: i64): TomlValue` |  |\n" "| `toml.isTable` | `(value: TomlValue): bool` |  |\n" "| `toml.length` | `(value: TomlValue): i64` |  |\n" "| `toml.newArray` | `(): TomlArray` |  |\n" "| `toml.newTable` | `(): TomlTable` |  |\n" "| `toml.parse` | `(data: string): TomlValue` |  |\n" "| `toml.parseFile` | `(path: Path) throws(IoError): TomlValue` |  |\n" "| `toml.parseReport` | `(data: string): TomlParseReport` |  |\n" "| `toml.stringValue` | `(value: string): TomlValue` |  |\n" "| `toml.stringify` | `(value: TomlValue): string` |  |\n" "| `toml.tableSet` | `(table: TomlTable, key: string, value: TomlValue): ()` |  |\n"
+            "| `toml.tableValue` | `(value: TomlTable): TomlValue` |  |\n" "| `toml.writeFile` | `(path: Path, value: TomlValue) throws(IoError): ()` |  |\n" "",
         .symbols = _symbols_toml,
         .symbol_count = (int)(sizeof(_symbols_toml) / sizeof(_symbols_toml[0])),
     },
@@ -2298,7 +2292,7 @@ XR_DATADEF const XmcpGeneratedStdlibEntry xmcp_generated_stdlib[] = {
             "| `xml.XmlErrorKind.UnterminatedComment` | `XmlErrorKind.UnterminatedComment` | Enum variant |\n" "| `xml.XmlErrorKind.UnterminatedDoctype` | `XmlErrorKind.UnterminatedDoctype` | Enum variant |\n" "| `xml.XmlErrorKind.UnterminatedPI` | `XmlErrorKind.UnterminatedPI` | Enum variant |\n" "| `XmlName` | `XmlName` |  |\n" "| `XmlName.init` | `(prefix: string, local: string): ()` |  |\n" "| `XmlName.local` | `: string` |  |\n" "| `XmlName.prefix` | `: string` |  |\n" "| `XmlName.qualified` | `(): string` |  |\n" "| `xml.XmlNode` | `enum XmlNode` |  |\n" "| `xml.XmlNode.CData` | `XmlNode.CData { content: string }` | Enum variant |\n" "| `xml.XmlNode.Comment` | `XmlNode.Comment { content: string }` | Enum variant |\n" "| `xml.XmlNode.Document` | `XmlNode.Document { children: Array<XmlNode> }` | Enum variant |\n" "| `xml.XmlNode.Element` | `XmlNode.Element { name: XmlName, attributes: Array<XmlAttribute>, children: Array<XmlNode> }` | Enum variant |\n"
             "| `xml.XmlNode.ProcessingInstruction` | `XmlNode.ProcessingInstruction { target: string, data: string }` | Enum variant |\n" "| `xml.XmlNode.Text` | `XmlNode.Text { content: string }` | Enum variant |\n" "| `XmlParseReport` | `XmlParseReport` |  |\n" "| `XmlParseReport.diagnostics` | `: Array<XmlDiagnostic>` |  |\n" "| `XmlParseReport.doc` | `: XmlNode?` |  |\n" "| `XmlParseReport.init` | `(doc: XmlNode?, diagnostics: Array<XmlDiagnostic>): ()` |  |\n" "| `xml.attr` | `(node: XmlNode, key: string): string?` |  |\n" "| `xml.attributes` | `(node: XmlNode): Array<XmlAttribute>` |  |\n" "| `xml.cdata` | `(content: string): XmlNode` |  |\n" "| `xml.children` | `(node: XmlNode): Array<XmlNode>` |  |\n" "| `xml.comment` | `(content: string): XmlNode` |  |\n" "| `xml.document` | `(children: Array<XmlNode>? = null): XmlNode` |  |\n" "| `xml.element` | `(tag: string, attrs: Array<XmlAttribute>? = null, children: Array<XmlNode>? = null): XmlNode` |  |\n"
             "| `xml.namespace` | `(node: XmlNode, prefix: string): string?` |  |\n" "| `xml.nodeText` | `(node: XmlNode): string?` |  |\n" "| `xml.parse` | `(data: string, preserveWhitespace: bool = false, preserveComments: bool = false, preserveCData: bool = true, validateEntities: bool = true) throws(XmlError): XmlNode` |  |\n" "| `xml.parseFile` | `(path: Path, preserveWhitespace: bool = false, preserveComments: bool = false, preserveCData: bool = true, validateEntities: bool = true) throws(XmlError): XmlNode` |  |\n" "| `xml.parseReport` | `(data: string, preserveWhitespace: bool = false, preserveComments: bool = false, preserveCData: bool = true, validateEntities: bool = true): XmlParseReport` |  |\n" "| `xml.qualifiedName` | `(node: XmlNode): XmlName?` |  |\n" "| `xml.stringify` | `(node: XmlNode, indent: i64 = 0, declaration: bool = true, encoding: string = \"UTF-8\"): string` |  |\n" "| `xml.tag` | `(node: XmlNode): string?` |  |\n" "| `xml.text` | `(content: string): XmlNode` |  |\n"
-            "| `xml.textContent` | `(node: XmlNode): string` |  |\n" "| `xml.writeFile` | `(path: Path, node: XmlNode, indent: i64 = 0, declaration: bool = true, encoding: string = \"UTF-8\"): bool` |  |\n" "",
+            "| `xml.textContent` | `(node: XmlNode): string` |  |\n" "| `xml.writeFile` | `(path: Path, node: XmlNode, indent: i64 = 0, declaration: bool = true, encoding: string = \"UTF-8\") throws(IoError): ()` |  |\n" "",
         .symbols = _symbols_xml,
         .symbol_count = (int)(sizeof(_symbols_xml) / sizeof(_symbols_xml[0])),
     },
@@ -2311,7 +2305,7 @@ XR_DATADEF const XmcpGeneratedStdlibEntry xmcp_generated_stdlib[] = {
             "| `yaml.YamlErrorKind.MaxDepthExceeded` | `YamlErrorKind.MaxDepthExceeded` | Enum variant |\n" "| `yaml.YamlErrorKind.UnsupportedFeature` | `YamlErrorKind.UnsupportedFeature` | Enum variant |\n" "| `yaml.YamlErrorKind.UnsupportedTag` | `YamlErrorKind.UnsupportedTag` | Enum variant |\n" "| `YamlParseReport` | `YamlParseReport` |  |\n" "| `YamlParseReport.anchors` | `: i64` |  |\n" "| `YamlParseReport.data` | `: YamlValue` |  |\n" "| `YamlParseReport.diagnostics` | `: Array<YamlDiagnostic>` |  |\n" "| `YamlParseReport.init` | `(data: YamlValue, diagnostics: Array<YamlDiagnostic>, anchors: i64): ()` |  |\n" "| `YamlTag` | `YamlTag` |  |\n" "| `YamlTag.handle` | `: string` |  |\n" "| `YamlTag.init` | `(handle: string, suffix: string): ()` |  |\n" "| `YamlTag.suffix` | `: string` |  |\n" "| `yaml.YamlValue` | `enum YamlValue` |  |\n" "| `yaml.YamlValue.Alias` | `YamlValue.Alias { anchor: YamlAnchor }` | Enum variant |\n"
             "| `yaml.YamlValue.Binary` | `YamlValue.Binary { bytes: Array<u8> }` | Enum variant |\n" "| `yaml.YamlValue.Boolean` | `YamlValue.Boolean { value: bool }` | Enum variant |\n" "| `yaml.YamlValue.Float` | `YamlValue.Float { value: f64 }` | Enum variant |\n" "| `yaml.YamlValue.Integer` | `YamlValue.Integer { value: i64 }` | Enum variant |\n" "| `yaml.YamlValue.Mapping` | `YamlValue.Mapping { keys: Array<string>, values: Array<YamlValue> }` | Enum variant |\n" "| `yaml.YamlValue.Null` | `YamlValue.Null` | Enum variant |\n" "| `yaml.YamlValue.Sequence` | `YamlValue.Sequence { items: Array<YamlValue> }` | Enum variant |\n" "| `yaml.YamlValue.String` | `YamlValue.String { value: string }` | Enum variant |\n" "| `yaml.YamlValue.Tagged` | `YamlValue.Tagged { tag: YamlTag, children: Array<YamlValue> }` | Enum variant |\n" "| `yaml.aliasValue` | `(name: string): YamlValue` |  |\n" "| `yaml.asAlias` | `(value: YamlValue): YamlAnchor?` |  |\n" "| `yaml.asBinary` | `(value: YamlValue): Array<u8>?` |  |\n"
             "| `yaml.asBool` | `(value: YamlValue): bool?` |  |\n" "| `yaml.asFloat` | `(value: YamlValue): f64?` |  |\n" "| `yaml.asInt` | `(value: YamlValue): i64?` |  |\n" "| `yaml.asSequence` | `(value: YamlValue): Array<YamlValue>?` |  |\n" "| `yaml.asString` | `(value: YamlValue): string?` |  |\n" "| `yaml.asTag` | `(value: YamlValue): YamlTag?` |  |\n" "| `yaml.at` | `(value: YamlValue, index: i64): YamlValue?` |  |\n" "| `yaml.binaryValue` | `(value: Array<u8>): YamlValue` |  |\n" "| `yaml.boolValue` | `(value: bool): YamlValue` |  |\n" "| `yaml.floatValue` | `(value: f64): YamlValue` |  |\n" "| `yaml.get` | `(value: YamlValue, key: string): YamlValue?` |  |\n" "| `yaml.intValue` | `(value: i64): YamlValue` |  |\n" "| `yaml.isNull` | `(value: YamlValue): bool` |  |\n" "| `yaml.keys` | `(value: YamlValue): Array<string>` |  |\n" "| `yaml.length` | `(value: YamlValue): i64` |  |\n" "| `yaml.mappingValue` | `(keys: Array<string>, values: Array<YamlValue>): YamlValue?` |  |\n"
-            "| `yaml.nullValue` | `(): YamlValue` |  |\n" "| `yaml.parse` | `(data: string, strict: bool = false) throws(YamlError): YamlValue` |  |\n" "| `yaml.parseAll` | `(data: string) throws(YamlError): Array<YamlValue>` |  |\n" "| `yaml.parseFile` | `(path: Path, strict: bool = false) throws(YamlError): YamlValue` |  |\n" "| `yaml.parseReport` | `(data: string): YamlParseReport` |  |\n" "| `yaml.parseStrict` | `(data: string) throws(YamlError): YamlValue` |  |\n" "| `yaml.sequenceValue` | `(items: Array<YamlValue>): YamlValue` |  |\n" "| `yaml.stringValue` | `(value: string): YamlValue` |  |\n" "| `yaml.stringify` | `(value: YamlValue, indent: i64 = 2): string` |  |\n" "| `yaml.taggedContent` | `(value: YamlValue): YamlValue?` |  |\n" "| `yaml.taggedValue` | `(tag: YamlTag, value: YamlValue): YamlValue` |  |\n" "| `yaml.writeFile` | `(path: Path, value: YamlValue): bool` |  |\n" "",
+            "| `yaml.nullValue` | `(): YamlValue` |  |\n" "| `yaml.parse` | `(data: string, strict: bool = false) throws(YamlError): YamlValue` |  |\n" "| `yaml.parseAll` | `(data: string) throws(YamlError): Array<YamlValue>` |  |\n" "| `yaml.parseFile` | `(path: Path, strict: bool = false) throws(YamlError): YamlValue` |  |\n" "| `yaml.parseReport` | `(data: string): YamlParseReport` |  |\n" "| `yaml.parseStrict` | `(data: string) throws(YamlError): YamlValue` |  |\n" "| `yaml.sequenceValue` | `(items: Array<YamlValue>): YamlValue` |  |\n" "| `yaml.stringValue` | `(value: string): YamlValue` |  |\n" "| `yaml.stringify` | `(value: YamlValue, indent: i64 = 2): string` |  |\n" "| `yaml.taggedContent` | `(value: YamlValue): YamlValue?` |  |\n" "| `yaml.taggedValue` | `(tag: YamlTag, value: YamlValue): YamlValue` |  |\n" "| `yaml.writeFile` | `(path: Path, value: YamlValue) throws(IoError): ()` |  |\n" "",
         .symbols = _symbols_yaml,
         .symbol_count = (int)(sizeof(_symbols_yaml) / sizeof(_symbols_yaml[0])),
     },

@@ -2421,9 +2421,6 @@ static XrtManagedStatus rbc_value_host_text_result(XrRbcStack *stack,
     if (access.index != XR_NATIVE_CALLABLE_IO_MAKE_TEMP_DIR && access.index != XR_NATIVE_CALLABLE_IO_MAKE_TEMP_FILE)
         return XRT_MANAGED_ARGUMENT;
     const bool directory = access.index == XR_NATIVE_CALLABLE_IO_MAKE_TEMP_DIR;
-    /* A platform without the primitive yields the empty optional. */
-    if (xr_os_io_temp_mode(directory) == XR_OS_TEMP_UNAVAILABLE)
-        return rbc_value_store_nullable(activation, home, XRT_MANAGED_OK, NULL);
     XrtBoundClass path = {0};
     const XrtValueImage *image = activation->image;
     if (!image || !home->type || home->type > image->type_count) return XRT_MANAGED_ARGUMENT;

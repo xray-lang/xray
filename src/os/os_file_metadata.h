@@ -32,9 +32,10 @@ typedef struct XrOsFileMetadataOwner { intptr_t handle; } XrOsFileMetadataOwner;
  * policy.context; cleanup never needs current or retains the borrowed context.
  * Owner must start empty. Each acquired handle gets one close attempt before
  * publication. A caller retries retained owners only after execution drains.
- * Ordinary path refusal publishes present=false; typed faults preserve output.
- * Size is bytes, mode is the platform's permission bits masked by 0777, and
- * times are integer Unix-epoch seconds. Windows ctime is creation time, as in
+ * A path refusal publishes present=false and records its reason for
+ * xr_io_refusal; typed faults preserve output. Size is bytes, mode is the
+ * platform's permission bits masked by 07777, and times are integer Unix-epoch
+ * milliseconds. Windows ctime is creation time, as in
  * its CRT stat convention; uid/gid are absent and mode does not describe ACLs.
  * Metadata follows the target while is_symlink describes the named leaf.
  * On Windows this includes name-surrogate reparse routes such as junctions,

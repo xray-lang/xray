@@ -1785,10 +1785,6 @@ XRAY_API XrtManagedHeader *xrt_native_host_text_result(uint32_t callable, const 
     }
     XRT_PROVEN(callable == XR_NATIVE_CALLABLE_IO_MAKE_TEMP_DIR || callable == XR_NATIVE_CALLABLE_IO_MAKE_TEMP_FILE,
         "the remaining host text queries create temporary paths");
-    /* A platform without the creation primitive leaves the validated empty
-     * optional; the receiving binding is still required, so nothing is
-     * published before it exists. */
-    if (xr_os_io_temp_mode(directory) == XR_OS_TEMP_UNAVAILABLE) return NULL;
     (void)xrt_execution_temp_path(exec, call->operand, directory, &path, source, &made);
     return made;
 }
@@ -2000,9 +1996,10 @@ XRAY_API XrtNativeDirectoryStatus xrt_native_host_directory_next_checked(const X
 
     XrtHostDirectoryName name = {0};
     XrOsIoStatus host = xrt_host_directory_next(call->token, &name);
-    if (host != XR_OS_IO_OK && host != XR_OS_IO_END)
-        return directory_status(source, NATIVE_DIRECTORY_NEXT, host, XRT_MANAGED_OK);
-    if (host == XR_OS_IO_END) return 0;
+    /* A refused read is an empty entry with the reason recorded; the end of
+     * the directory is one without. */
+    if (host == XR_OS_IO_END || host == XR_OS_IO_IO) return 0;
+    if (host != XR_OS_IO_OK) return directory_status(source, NATIVE_DIRECTORY_NEXT, host, XRT_MANAGED_OK);
     status = xrt_string_backing_create(types, name.text.bytes, name.text.length, 0, empty);
     xrt_host_directory_name_drop(&name);
     return status == XRT_MANAGED_OK ? 0 : directory_status(source, NATIVE_DIRECTORY_NEXT, host, status);

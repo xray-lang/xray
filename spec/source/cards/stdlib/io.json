@@ -1,5 +1,5 @@
 {
   "module": "io",
-  "summary": "File I/O operations",
-  "lead": "File I/O operations."
+  "summary": "Files, directories, links and standard streams",
+  "lead": "Files, directories, links and standard streams. A failed operation throws `io.IoError`; `io.describe(e)` turns it into a one-line message. Only `exists`, `isFile`, `isDir` and `isSymlink` answer `false` instead. `File.open(path, mode)` gives unbuffered access, `BufReader(file)` reads lines and `BufWriter(file, capacity)` collects small writes; call its `flush` or `close` before dropping it."
 }

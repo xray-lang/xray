@@ -1,0 +1,14 @@
+import { BufReader, File, IoError, describe } from io
+
+fn serve() throws(IoError) {
+    const input = BufReader(File.stdin())
+    const output = File.stdout()
+    while (true) {
+        const line = input.readLine()
+        if (line == null) { break }
+        output.writeString("[${line!}]\n")
+    }
+    output.writeString("end\n")
+}
+
+try { serve() } catch (e: IoError) { print(describe(e)) }

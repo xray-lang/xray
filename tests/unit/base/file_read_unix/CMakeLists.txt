@@ -10,7 +10,7 @@ if(NOT TARGET xray_compile_resources)
     add_subdirectory("${XR_ROOT}/src/base" compiler-resources EXCLUDE_FROM_ALL)
 endif()
 add_executable(test_file_read_unix ../test_file_read_unix.c
-    "${XR_ROOT}/src/base/xio_policy.c" "${XR_ROOT}/src/os/unix/file_read_unix.c")
+    "${XR_ROOT}/src/base/xio_policy.c" "${XR_ROOT}/src/base/xio_refusal.c" "${XR_ROOT}/src/os/unix/file_read_unix.c")
 target_link_libraries(test_file_read_unix PRIVATE xray_compile_resources)
 target_include_directories(test_file_read_unix PRIVATE "${XR_ROOT}/src")
 target_compile_features(test_file_read_unix PRIVATE c_std_11)

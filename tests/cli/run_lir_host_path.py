@@ -39,11 +39,15 @@ def stat_observations(path, is_link):
         ctime_ns = getattr(metadata, "st_birthtime_ns", metadata.st_ctime_ns)
         ids = [False, False]
     else:
-        mode = metadata.st_mode & 0o777
+        mode = metadata.st_mode & 0o7777
         ctime_ns = metadata.st_ctime_ns
         ids = [True, metadata.st_uid, True, metadata.st_gid]
-    return [True, metadata.st_size, mode, metadata.st_mtime_ns // 10**9,
-            metadata.st_atime_ns // 10**9, ctime_ns // 10**9, *ids, is_file, is_dir, is_link]
+    return [True, metadata.st_size, mode, metadata.st_mtime_ns // 10**6,
+            metadata.st_atime_ns // 10**6, ctime_ns // 10**6, *ids, is_file, is_dir, is_link]
+
+
+def lines(*texts):
+    return "".join(text + "\n" for text in texts).encode("utf-8")
 
 
 def observer_stdlib(work, root, fixtures):
@@ -126,13 +130,13 @@ def check_long_relative_path(work, fixtures, binary, run):
     built = run([binary, "build", source, "-o", executable], work, "realpath-build")
     assert built[0] == 0 and not built[2] and executable.is_file(), built
     native = run([executable], cwd, "realpath-native")
-    assert vm == native == (0, b"true\ntrue\n", b""), (vm, native)
+    absent = f"true\nno such file: {segment}/{segment}/{segment}/{segment}/absent.txt\n".encode()
+    assert vm == native == (0, absent, b""), (vm, native)
     print("long relative realpath: both backends found the file and rejected the missing path")
 
 
-
 def check_chmod(work, fixtures, binary, run):
-    for name in ("chmod", "chmod_nul", "chmod_bad_mode", "chmod_unrelated"):
+    for name in ("chmod", "chmod_unrelated"):
         source = fixtures / (name + ".xr")
         vm_dir, native_dir = work / (name + "-vm"), work / (name + "-native")
         for cwd in (vm_dir, native_dir):
@@ -154,13 +158,12 @@ def check_chmod(work, fixtures, binary, run):
             assert built[0] == 0 and not built[2] and output.is_file(), built
             native = run([output], native_dir, "native")
             assert vm == native, (name, vm, native)
-            if name == "chmod":
-                assert vm == (0, b"true\ntrue\nfalse\n", b""), vm
-            else:
-                assert vm[0] == 1 and not vm[1] and b"XR_RUN_6002: value operation rejected (status 1)" in vm[2], vm
-            expected = (0o400, 0o600) if name == "chmod" else (0o600, 0o400)
+            assert vm == (0, lines("done", "done", "no such file: absent",
+                                   "cannot change 可写.txt: invalid argument",
+                                   "cannot change 可写.txt: invalid argument",
+                                   "cannot change 可写.txt\0ignored: path contains a NUL byte"), b""), vm
             for cwd in (vm_dir, native_dir):
-                for leaf, mode, data in zip(("权限.txt", "可写.txt"), expected, (b"keep", b"persist")):
+                for leaf, mode, data in zip(("权限.txt", "可写.txt"), (0o400, 0o600), (b"keep", b"persist")):
                     path = cwd / leaf
                     observed = path.stat()
                     if os.name == "nt":
@@ -177,8 +180,7 @@ def check_chmod(work, fixtures, binary, run):
 
 
 def check_symlink(work, fixtures, binary, run):
-    names = ("symlink", "symlink_source_nul", "symlink_name_nul", "symlink_unrelated_target",
-             "symlink_unrelated_name")
+    names = ("symlink", "symlink_unrelated_target", "symlink_unrelated_name")
     for name in names:
         source = fixtures / (name + ".xr")
         vm_dir, native_dir = work / (name + "-vm"), work / (name + "-native")
@@ -202,13 +204,11 @@ def check_symlink(work, fixtures, binary, run):
         assert built[0] == 0 and not built[2] and output.is_file(), built
         native = run([output], native_dir, "native")
         assert vm == native, (name, vm, native)
-        if name != "symlink":
-            assert vm[0] == 1 and not vm[1] and b"XR_RUN_6002: value operation rejected (status 1)" in vm[2], vm
-            for cwd in (vm_dir, native_dir):
-                assert not os.path.lexists(cwd / "链接" / "file-link")
-            continue
 
-        expected = (0, b"true\ntrue\ntrue\nfalse\nfalse\n", b"")
+        expected = (0, lines("done", "done", "done", "cannot create 链接/occupied: already exists",
+                             "no such file: missing-parent/link",
+                             "cannot create 链接/nul-link: path contains a NUL byte",
+                             "cannot create 链接/nul-link\0ignored: path contains a NUL byte"), b"")
         if os.name == "nt" and vm != expected:
             try:
                 os.symlink("目标.txt", vm_dir / "链接" / "host-capability-check")
@@ -229,6 +229,7 @@ def check_symlink(work, fixtures, binary, run):
             assert (parent / "dir-link" / "marker").read_bytes() == b"directory target"
             assert not (parent / "missing-link").exists()
             assert (parent / "occupied").read_bytes() == b"keep"
+            assert not os.path.lexists(parent / "nul-link")
             assert (cwd / "真实目录").read_bytes() == b"decoy"
             assert not (cwd / "missing-parent").exists()
     print("symlink: both backends agree on real relative file, directory and dangling links and refusal")
@@ -243,7 +244,6 @@ def main() -> None:
     root, binary = args.root.resolve(), args.binary.resolve()
     sys.path.insert(0, str(root / "scripts"))
     sys.path.insert(0, str(root / "tests/lib"))
-    from xraytest.diagnostics import fixture_stderr
     from xray_process import run_child
 
     fixtures = root / "tests/fixtures/lir_cli/host_path"
@@ -262,10 +262,11 @@ def main() -> None:
     old_time_ns = 946684800 * 10**9
 
     def run_path_case(command, cwd, name, *, limit=False, stdlib=None):
-        if name != "touch_nul":
+        if name != "touch":
             return run(command, cwd, "run", limit=limit, stdlib=stdlib)
-        # Scope the timestamp observation to the rejected operation. In
-        # particular the native compiler works in this same directory.
+        # The refused request must not reach the file its path starts with.
+        # Scope the observation to the program itself, because the native
+        # compiler works in this same directory.
         sentinel = cwd / "file"
         os.utime(sentinel, ns=(old_time_ns, old_time_ns))
         result = run(command, cwd, "run", limit=limit, stdlib=stdlib)
@@ -282,28 +283,19 @@ def main() -> None:
         stdlib = observer_stdlib(work, root, fixtures)
         private_types = ("file_storage_private", "file_stat_private")
         chdir_rejections = ("chdir_string", "chdir_unrelated")
-        io_source = root / "stdlib/io/io.xr"
-        io_lines = io_source.read_text(encoding="utf-8").splitlines()
-
-        def mutation_failure(operation):
-            site, = (f"{n}:{line.index('__' + operation + '(') + 1}"
-                     for n, line in enumerate(io_lines, 1) if line.startswith(f"export fn {operation}("))
-            return fixture_stderr(f"XR_RUN_6002: value operation rejected (status 1) at {{source}}:{site}-{site}\n",
-                                  io_source)
-
-        mutations = tuple("recovered_mutation_" + op for op in ("chdir", "chmod", "mkdir", "rename"))
-        for name in ("mkdir", "mkdirp", "nul_path", "chdir", "chdir_nul", *chdir_rejections,
-                     "rename", "rename_nul_source", "rename_nul_destination", "recovered_mutation", *mutations,
-                     "remove", "remove_nul", "rmdir", "rmdir_nul", "touch", "touch_nul", "symlink_same_directory",
-                     "file_open_write", "file_open_refused", "file_stat", "file_stat_nul",
+        # A path through a file is not found on Windows, which looks at the
+        # parent only as a directory that might be there.
+        through_file = "no such file: file/child" if os.name == "nt" else "not a directory: file/child"
+        for name in ("mkdir", "mkdirp", "chdir", *chdir_rejections, "rename", "recovered_mutation", "remove", "rmdir",
+                     "touch", "symlink_same_directory", "file_open_write", "file_open_refused", "file_stat",
                      "file_stat_public", "file_identity", *private_types):
             source = fixtures / (name + ".xr")
-            mirrored = stdlib if name in ("rmdir", "rmdir_nul") else None
+            mirrored = stdlib if name == "rmdir" else None
             vm_dir, native_dir = work / (name + "-vm"), work / (name + "-native")
             for cwd in (vm_dir, native_dir):
                 cwd.mkdir()
                 (cwd / "file").write_bytes(b"keep")
-                if name in ("chdir", "chdir_nul"):
+                if name in ("chdir", "file_open_refused"):
                     (cwd / "目录").mkdir()
                     (cwd / "目录" / "marker.txt").write_bytes(b"child-only")
                 if name == "mkdirp":
@@ -312,7 +304,7 @@ def main() -> None:
                     (cwd / "起点.txt").write_bytes(b"old\x00bytes")
                     (cwd / "source").write_bytes(b"new")
                     (cwd / "occupied").write_bytes(b"existing")
-                elif name in ("rename_nul_source", "rename_nul_destination", "remove_nul", "recovered_mutation", *mutations):
+                if name in ("rename", "remove", "recovered_mutation"):
                     (cwd / "must-stay").write_bytes(b"untouched")
                 if name in ("remove", "rmdir"):
                     (cwd / "nonempty").mkdir()
@@ -321,7 +313,7 @@ def main() -> None:
                     (cwd / "删除.txt").write_bytes(b"removed\x00file")
                     link_directory(cwd)
                     (cwd / "target-dir" / "sentinel").write_bytes(b"linked file")
-                if name in ("rmdir", "rmdir_nul"):
+                if name == "rmdir":
                     (cwd / "空目录").mkdir()
                 if name == "touch":
                     (cwd / "文件.txt").write_bytes(b"before\0after")
@@ -343,47 +335,61 @@ def main() -> None:
             if name in chdir_rejections:
                 assert vm == built and vm[0] == 1 and not vm[1] and not output.exists(), (name, vm, built)
                 assert b"error: expression cannot satisfy its declared type" in vm[2], (name, vm)
-            elif name == "unregistered" or name in private_types:
+            elif name in private_types:
                 assert vm == built, (name, vm, built)
                 assert vm[0] == 1 and not vm[1] and not output.exists(), (name, vm)
-                expected = (b"import requires an exported declaration" if name in private_types else
-                            b"function without a scalar body is not supported by LIR lowering yet")
-                assert expected in vm[2], vm
+                assert b"import requires an exported declaration" in vm[2], vm
             else:
                 assert built[0] == 0 and not built[2], (name, built)
                 native = run_path_case([output], native_dir, name, limit=limited)
                 assert vm == native, (name, vm, native)
-                if name == "mkdir":
-                    assert vm == (0, b"true\ntrue\nfalse\nfalse\n", b""), vm
-                    assert all((cwd / "目录").is_dir() and not (cwd / "missing").exists()
-                               for cwd in (vm_dir, native_dir)), name
-                elif name == "mkdirp":
-                    assert vm == (0, b"true\ntrue\nfalse\n", b""), vm
-                    for cwd in (vm_dir, native_dir):
+                collision = "cannot rename source: already exists" if os.name == "nt" else "done"
+                expected = {
+                    "mkdir": ("done", "done", "not a directory: file", "no such file: missing/child",
+                              "cannot create must-not-exist\0ignored: path contains a NUL byte"),
+                    "mkdirp": ("done", "done", "not a directory: occupied",
+                               "cannot create must-not-exist\0ignored: path contains a NUL byte"),
+                    "chdir": ("no such file: missing", "not a directory: file",
+                              "cannot enter 目录\0ignored: path contains a NUL byte", "true",
+                              "done", "true", "true", "done", "true"),
+                    "rename": ("done", "no such file: 起点.txt", "no such file: missing/child", collision,
+                               "cannot rename must-stay: path contains a NUL byte",
+                               "cannot rename must-stay\0suffix: path contains a NUL byte"),
+                    "recovered_mutation": ("no such file: absent-directory",
+                                           "cannot rename must-stay: path contains a NUL byte",
+                                           "paths retired", "retained"),
+                    "remove": ("done", "no such file: 删除.txt", "cannot remove nonempty: directory is not empty",
+                               "done", "no such file: link-dir",
+                               "cannot remove must-stay\0ignored: path contains a NUL byte"),
+                    "rmdir": ("true", "false", "false", "false", "false"),
+                    "touch": ("done", "done", "done", "no such file: missing/child",
+                              "cannot touch file\0suffix: path contains a NUL byte"),
+                    "symlink_same_directory": ("done",),
+                    "file_open_write": ("closed", "retired"),
+                    "file_open_refused": ("no such file: missing/child", "no such file: missing/child",
+                                          "no such file: missing", "is a directory: 目录", "is a directory: 目录",
+                                          through_file, "cannot open file\0ignored: path contains a NUL byte"),
+                    "file_stat": ("true", "true", "false", "true", "true", "false", "false", "false", "false",
+                                  "false"),
+                    "file_stat_public": ("8", "-7", "true", "false", "true", "no such file: 不存在", through_file),
+                    "file_identity": ("cannot copy to sample.txt: source and target are the same file",
+                                      "cannot copy to hard-link: source and target are the same file",
+                                      "cannot copy to sample.txt: source and target are the same file",
+                                      "done", "done", "true", "true", "false", "false"),
+                }[name]
+                assert vm == (0, lines(*expected), b""), (name, vm)
+                for cwd in (vm_dir, native_dir):
+                    assert not (cwd / "missing").exists() or name == "symlink_same_directory", name
+                    assert not (cwd / "must-not-exist").exists(), name
+                    if name in ("rename", "remove", "recovered_mutation"):
+                        assert (cwd / "must-stay").read_bytes() == b"untouched", name
+                    if name == "mkdir":
+                        assert (cwd / "目录").is_dir(), name
+                    elif name == "mkdirp":
                         assert (cwd / "probe-root" / "child" / "grandchild").is_dir(), name
                         assert (cwd / "occupied").read_bytes() == b"sentinel", name
-                        assert not (cwd / "occupied" / "child").exists(), name
-                elif name == "chdir":
-                    assert vm == (0, b"true\n" * 9, b""), vm
-                elif name == "chdir_nul":
-                    assert vm[0] == 1 and not vm[1] and b"XR_RUN_6002: value operation rejected (status 1)" in vm[2], vm
-                elif name in ("recovered_mutation", *mutations):
-                    if name == "recovered_mutation":
-                        assert vm == (0, b"retained\n", b""), vm
-                    else:
-                        expected = mutation_failure(name.removeprefix("recovered_mutation_"))
-                        assert vm == (1, b"", expected), (name, vm, expected)
-                    for cwd in (vm_dir, native_dir):
-                        assert (cwd / "must-stay").read_bytes() == b"untouched"
-                        assert not (cwd / "must-not-exist").exists()
-                elif name in ("nul_path", "file_stat_nul"):
-                    assert vm[0] == 1 and not vm[1] and b"XR_RUN_6002: value operation rejected (status 1)" in vm[2], vm
-                    assert all(not (cwd / "must-not-exist").exists() for cwd in (vm_dir, native_dir)), name
-                elif name == "rename":
-                    collision = b"false\n" if os.name == "nt" else b"true\n"
-                    assert vm == (0, b"true\nfalse\n" + collision, b""), vm
-                    for cwd in (vm_dir, native_dir):
-                        assert not (cwd / "起点.txt").exists() and not (cwd / "missing").exists(), name
+                    elif name == "rename":
+                        assert not (cwd / "起点.txt").exists(), name
                         assert (cwd / "到达.txt").read_bytes() == b"old\x00bytes"
                         if os.name == "nt":
                             assert (cwd / "source").read_bytes() == b"new"
@@ -391,69 +397,33 @@ def main() -> None:
                         else:
                             assert not (cwd / "source").exists()
                             assert (cwd / "occupied").read_bytes() == b"new"
-                elif name in ("rename_nul_source", "rename_nul_destination", "remove_nul", "rmdir_nul"):
-                    assert vm[0] == 1 and not vm[1] and b"XR_RUN_6002: value operation rejected (status 1)" in vm[2], vm
-                    for cwd in (vm_dir, native_dir):
-                        if name == "rmdir_nul":
-                            assert (cwd / "空目录").is_dir(), name
-                        else:
-                            assert (cwd / "must-stay").read_bytes() == b"untouched", name
-                        assert not (cwd / "must-not-exist").exists()
-                elif name == "remove":
-                    assert vm == (0, b"true\nfalse\nfalse\ntrue\nfalse\n", b""), vm
-                    for cwd in (vm_dir, native_dir):
+                    elif name == "remove":
                         assert not (cwd / "删除.txt").exists() and not os.path.lexists(cwd / "link-dir"), name
                         assert (cwd / "nonempty" / "child").read_bytes() == b"nonempty", name
                         assert (cwd / "target-dir" / "sentinel").read_bytes() == b"linked file", name
-                elif name == "rmdir":
-                    assert vm == (0, b"true\nfalse\nfalse\nfalse\n", b""), vm
-                    for cwd in (vm_dir, native_dir):
+                    elif name == "rmdir":
                         assert not (cwd / "空目录").exists(), name
                         assert (cwd / "nonempty" / "child").read_bytes() == b"nonempty", name
-                elif name == "symlink_same_directory":
-                    assert vm == (0, b"true\n", b""), vm
-                    for cwd in (vm_dir, native_dir):
+                    elif name == "symlink_same_directory":
                         link = cwd / "missing"
                         assert link.is_symlink() and os.readlink(link) == "file"
-                elif name == "touch":
-                    assert vm == (0, b"true\ntrue\ntrue\nfalse\n", b""), vm
-                    for cwd in (vm_dir, native_dir):
+                    elif name == "touch":
                         for name_to_touch in ("文件.txt", "目录"):
                             metadata = (cwd / name_to_touch).stat()
                             assert metadata.st_atime_ns > old_time_ns and metadata.st_mtime_ns > old_time_ns
                         assert (cwd / "文件.txt").read_bytes() == b"before\0after"
                         assert (cwd / "created").is_file() and (cwd / "created").stat().st_size == 0
-                        assert not (cwd / "missing").exists()
-                elif name == "touch_nul":
-                    assert vm[0] == 1 and not vm[1] and b"XR_RUN_6002: value operation rejected (status 1)" in vm[2], vm
-                elif name == "file_open_write":
-                    assert vm == (0, b"true\n" * 5, b""), vm
-                    for cwd in (vm_dir, native_dir):
+                    elif name == "file_open_write":
                         assert (cwd / "preserved").read_bytes() == b"preserve"
                         assert (cwd / "truncated").read_bytes() == b""
                         assert (cwd / "implicit").is_file()
-                elif name == "file_stat":
-                    expected = b"true\n8\ntrue\nfalse\ntrue\ntrue\nfalse\nfalse\n-1\nfalse\n"
-                    assert vm == (0, expected, b""), vm
-                    for cwd in (vm_dir, native_dir):
+                    elif name in ("file_stat", "file_stat_public"):
                         assert (cwd / "数据.txt").read_bytes() == b"snapshot"
                         assert (cwd / "目录").is_dir() and not (cwd / "不存在").exists()
-                elif name == "file_identity":
-                    assert vm == (0, b"false\nfalse\nfalse\ntrue\ntrue\ntrue\ntrue\nfalse\nfalse\n", b""), vm
-                    for cwd in (vm_dir, native_dir):
-                        assert (cwd / "sample.txt").read_bytes() == b"sample", name
-                        assert (cwd / "hard-link").read_bytes() == b"sample", name
-                        assert (cwd / "copy.txt").read_bytes() == b"sample", name
-                        assert (cwd / "other.txt").read_bytes() == b"sample", name
+                    elif name == "file_identity":
+                        for leaf in ("sample.txt", "hard-link", "copy.txt", "other.txt"):
+                            assert (cwd / leaf).read_bytes() == b"sample", (name, leaf)
                         assert not (cwd / "不存在").exists(), name
-                elif name == "file_stat_public":
-                    assert vm == (0, b"8\ntrue\n-7\n0\n0\ntrue\ntrue\ntrue\n", b""), vm
-                    for cwd in (vm_dir, native_dir):
-                        assert (cwd / "数据.txt").read_bytes() == b"snapshot"
-                        assert not (cwd / "不存在").exists()
-                else:
-                    assert vm == (0, b"true\n", b""), vm
-                    assert all(not (cwd / "missing").exists() for cwd in (vm_dir, native_dir)), name
             assert all((cwd / "file").read_bytes() == b"keep" for cwd in (vm_dir, native_dir)), name
             print(f"{name}: VM and native agree on output, exit and filesystem effects")
         check_stat_observer(work, stdlib, binary, run)

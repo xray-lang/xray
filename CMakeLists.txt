@@ -1047,6 +1047,8 @@ if("${CMAKE_CURRENT_SOURCE_DIR}/stdlib/cluster/cluster.xr" IN_LIST XRAY_STDLIB_S
         "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/cluster/_task_watch.xr")
 endif()
 list(APPEND XRAY_STDLIB_EMBEDDED_DEPENDENCIES
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/io/_error.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/io/_host.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/path/_lexical.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/path/logical.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/path/posix.xr"
@@ -1500,7 +1502,7 @@ include(src/app/toolchain/xir_target.cmake)
 
 add_library(xray_host_toolchain STATIC src/app/toolchain/xtc_host_toolchain.c
     src/app/toolchain/xtc_discovery.c
-    src/base/xio_policy.c src/base/xfileio.c src/os/${XIR_NATIVE_OS}/fs_${XIR_NATIVE_OS}.c)
+    src/base/xio_policy.c src/base/xio_refusal.c src/base/xfileio.c src/os/${XIR_NATIVE_OS}/fs_${XIR_NATIVE_OS}.c)
 target_link_libraries(xray_host_toolchain PUBLIC xray_toolchain_process xray_xir_target)
 if(WIN32)
     target_link_libraries(xray_host_toolchain PRIVATE shell32 ole32 uuid)

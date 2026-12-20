@@ -38,6 +38,49 @@ static inline bool xr_win_path_error_refused(DWORD error) {
     default: return false;
     }
 }
+static inline int64_t io_windows_refusal(DWORD error) {
+    switch (error) {
+    case ERROR_FILE_NOT_FOUND: case ERROR_PATH_NOT_FOUND: case ERROR_INVALID_DRIVE:
+    case ERROR_BAD_NETPATH: case ERROR_BAD_NET_NAME: return XR_IO_NOT_FOUND;
+    case ERROR_ACCESS_DENIED: case ERROR_SHARING_VIOLATION: case ERROR_LOCK_VIOLATION:
+    case ERROR_PRIVILEGE_NOT_HELD: return XR_IO_PERMISSION_DENIED;
+    case ERROR_DIRECTORY: return XR_IO_NOT_DIRECTORY;
+    case ERROR_ALREADY_EXISTS: case ERROR_FILE_EXISTS: return XR_IO_ALREADY_EXISTS;
+    case ERROR_DIR_NOT_EMPTY: return XR_IO_DIRECTORY_NOT_EMPTY;
+    case ERROR_DISK_FULL: case ERROR_HANDLE_DISK_FULL: return XR_IO_NO_SPACE;
+    case ERROR_DISK_QUOTA_EXCEEDED: return XR_IO_QUOTA_EXCEEDED;
+    case ERROR_TOO_MANY_OPEN_FILES: return XR_IO_TOO_MANY_OPEN_FILES;
+    case ERROR_WRITE_PROTECT: return XR_IO_READ_ONLY_FILE_SYSTEM;
+    case ERROR_NOT_SAME_DEVICE: return XR_IO_DIFFERENT_FILE_SYSTEMS;
+    case ERROR_BUSY: case ERROR_DELETE_PENDING: return XR_IO_IN_USE;
+    case ERROR_CANT_RESOLVE_FILENAME: return XR_IO_TOO_MANY_LINKS;
+    case ERROR_FILENAME_EXCED_RANGE: case ERROR_BUFFER_OVERFLOW: return XR_IO_NAME_TOO_LONG;
+    case ERROR_BROKEN_PIPE: case ERROR_NO_DATA: case ERROR_PIPE_NOT_CONNECTED: return XR_IO_BROKEN_PIPE;
+    case ERROR_NOT_READY: case ERROR_CRC: case ERROR_GEN_FAILURE: case ERROR_IO_DEVICE: return XR_IO_DEVICE_ERROR;
+    case ERROR_INVALID_NAME: case ERROR_BAD_PATHNAME: case ERROR_INVALID_PARAMETER: return XR_IO_INVALID_ARGUMENT;
+    case ERROR_NOT_A_REPARSE_POINT: return XR_IO_NOT_A_LINK;
+    case ERROR_INVALID_HANDLE: return XR_IO_FILE_CLOSED;
+    case ERROR_NOT_SUPPORTED: case ERROR_INVALID_FUNCTION: return XR_IO_NOT_SUPPORTED;
+    case ERROR_FILE_TOO_LARGE: return XR_IO_FILE_TOO_LARGE;
+    default: return XR_IO_SYSTEM_ERROR | error;
+    }
+}
+/* Memory of this process running out and cancellation end a file request;
+ * every other error is a refusal, which the caller publishes with OK. */
+static inline XrOsIoStatus io_windows_refused(DWORD error) {
+    switch (error) {
+    case ERROR_NOT_ENOUGH_MEMORY: case ERROR_OUTOFMEMORY: return XR_OS_IO_OUT_OF_MEMORY;
+    case ERROR_NOT_ENOUGH_QUOTA: case ERROR_MAX_THRDS_REACHED: return XR_OS_IO_MEMORY_LIMIT;
+    case ERROR_OPERATION_ABORTED: return XR_OS_IO_CANCELLED;
+    default: xr_io_refuse(io_windows_refusal(error)); return XR_OS_IO_OK;
+    }
+}
+/* Marks a path this platform cannot name, for a caller that reports it. */
+static inline void xr_win_path_refuse(bool *platform_refusal, int64_t reason) {
+    if (!platform_refusal) return;
+    *platform_refusal = true;
+    xr_io_refuse(reason);
+}
 static inline XrOsIoStatus xr_win_utf8_owned_classified(const XrOsIoPolicy *policy,
     const char *text, wchar_t **output, size_t *units, bool *platform_refusal) {
     if (!io_policy_valid(policy) || !text || !output) return XR_OS_IO_BAD_ARGUMENT;
@@ -52,7 +95,7 @@ static inline XrOsIoStatus xr_win_utf8_owned_classified(const XrOsIoPolicy *poli
         if (!count) return io_windows_status(GetLastError());
     }
     if (count >= 32768) {
-        if (platform_refusal) *platform_refusal = true;
+        xr_win_path_refuse(platform_refusal, XR_IO_NAME_TOO_LONG);
         return XR_OS_IO_OVERFLOW;
     }
     size_t bytes = ((size_t)count + 1) * sizeof(wchar_t);
@@ -81,7 +124,7 @@ static inline bool xr_win_path_component_classified(XrIoContext *io, const wchar
     if (!length) return true;
     if (!((io)->status == XR_OS_IO_OK)) return false;
     if (text[length - 1] == L'.' || text[length - 1] == L' ') {
-        if (platform_refusal) *platform_refusal = true;
+        xr_win_path_refuse(platform_refusal, XR_IO_INVALID_ARGUMENT);
         return io_status(io, XR_OS_IO_BAD_ARGUMENT);
     }
     wchar_t stem[8]; size_t count = 0;
@@ -104,7 +147,7 @@ static inline bool xr_win_path_component_classified(XrIoContext *io, const wchar
             (count == 7 && !memcmp(stem, L"CONOUT$", 7 * sizeof(wchar_t)));
     }
     if (!device) return true;
-    if (platform_refusal) *platform_refusal = true;
+    xr_win_path_refuse(platform_refusal, XR_IO_INVALID_ARGUMENT);
     return io_status(io, XR_OS_IO_BAD_ARGUMENT);
 }
 static inline bool xr_win_path_component(XrIoContext *io, const wchar_t *text, size_t length) {
@@ -175,10 +218,10 @@ static inline const wchar_t *xr_win_full_path(XrIoContext *io, const wchar_t *wi
     }
     if (io->status == XR_OS_IO_OK && !count) {
         DWORD error = GetLastError();
-        if (platform_refusal && xr_win_path_error_refused(error)) *platform_refusal = true;
+        if (xr_win_path_error_refused(error)) xr_win_path_refuse(platform_refusal, io_windows_refusal(error));
         io_status(io, io_windows_status(error));
     } else if (io->status == XR_OS_IO_OK && count >= capacity) {
-        if (platform_refusal) *platform_refusal = true;
+        xr_win_path_refuse(platform_refusal, XR_IO_NAME_TOO_LONG);
         io_status(io, XR_OS_IO_OVERFLOW);
     }
     if (io->status == XR_OS_IO_OK && absolute[count])
@@ -196,7 +239,7 @@ static inline XrOsIoStatus xr_win_path_locator_owned_classified(const XrOsIoPoli
     wchar_t *wide = *slot;
     XrIoContext io = {policy, XR_OS_IO_OK};
     if (count >= 32768) {
-        if (platform_refusal) *platform_refusal = true;
+        xr_win_path_refuse(platform_refusal, XR_IO_NAME_TOO_LONG);
         return XR_OS_IO_OVERFLOW;
     }
     if (!count || (count >= 4 && wide[0] == L'\\' && wide[1] == L'\\' &&
@@ -225,7 +268,7 @@ static inline XrOsIoStatus xr_win_path_locator_owned_classified(const XrOsIoPoli
             bool drive = xr_win_drive_rooted(absolute, length) && absolute[2] == L'\\';
             bool unc = double_slash && xr_win_has_unc_root(absolute + 2, length - 2);
             if (!drive && !unc) {
-                if (platform_refusal) *platform_refusal = true;
+                xr_win_path_refuse(platform_refusal, XR_IO_INVALID_ARGUMENT);
                 io_status(&io, XR_OS_IO_BAD_ARGUMENT);
             } else if (rooted || length >= MAX_PATH - 12) {
                 if (count < MAX_PATH - 12)
@@ -238,7 +281,7 @@ static inline XrOsIoStatus xr_win_path_locator_owned_classified(const XrOsIoPoli
     }
     size_t locator_length = prefix + length - skip;
     if (io.status == XR_OS_IO_OK && locator_length >= 32768) {
-        if (platform_refusal) *platform_refusal = true;
+        xr_win_path_refuse(platform_refusal, XR_IO_NAME_TOO_LONG);
         io_status(&io, XR_OS_IO_OVERFLOW);
     }
     wchar_t *locator = NULL;

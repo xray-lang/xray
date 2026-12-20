@@ -9,10 +9,9 @@ class Holder {
 }
 
 const target = path.from("module-const-file-owners.txt")
-const written = io.writeFile(target, "kept")
-const holder = Holder(File.open(target)!)
-const files: Array<File> = [File.open(target)!]
+try! io.writeFile(target, "kept")
+const holder = Holder(try! File.open(target))
+const files: Array<File> = [try! File.open(target)]
 
-print(written)
-print(len(holder.file.read(16)!))
-print(len(files[0].read(16)!))
+print(len(try! holder.file.read(16)))
+print(len(try! files[0].read(16)))

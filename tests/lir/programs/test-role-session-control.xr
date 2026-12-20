@@ -2,20 +2,20 @@ import io
 import path
 
 var state: i64 = 41
-assert(io.readDir(path.Path("test-action-empty")) != null)
+assert(len(try! io.readDir(path.Path("test-action-empty"))) == 0)
 print(17)
 
 @test
 fn selected_control() {
     state = state + 1
     print(state)
-    assert(io.readDir(path.Path("test-action-empty")) != null)
+    assert(len(try! io.readDir(path.Path("test-action-empty"))) == 0)
     print(99)
 }
 
 @after_each
 fn after_control() {
     assert(state == 42)
-    assert(io.readDir(path.Path("test-action-empty")) != null)
+    assert(len(try! io.readDir(path.Path("test-action-empty"))) == 0)
     print(43)
 }

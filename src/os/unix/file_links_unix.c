@@ -22,14 +22,14 @@
 static bool file_links_current(const XrOsIoPolicy *policy,bool (*current)(void *),XrIoContext *io) {
     return !current || current(policy->context) || io_status(io,XR_OS_IO_CANCELLED);
 }
-static XrOsIoStatus file_links_error(int error) {
-    if (error==ENOENT || error==ENOTDIR || error==EACCES || error==EPERM || error==ELOOP ||
-        error==ENAMETOOLONG || error==EINVAL || error==EEXIST || error==EROFS || error==ENOSPC)
-        return XR_OS_IO_OK;
-#if defined(EDQUOT)
-    if (error==EDQUOT) return XR_OS_IO_OK;
-#endif
-    return error==EOVERFLOW ? XR_OS_IO_OVERFLOW : io_errno_status(error);
+/* Link text and resolved paths come from the file system, which accepts any
+ * bytes; a name that is not UTF-8 has no String to publish. */
+static XrOsIoStatus file_links_text_owned(const XrOsIoPolicy *policy,const char *raw,size_t length,
+    bool (*current)(void *),char **text) {
+    if (xr_utf8_core_scan_strict((const uint8_t *)raw,length).error!=XR_UTF8_OK) {
+        xr_io_refuse(XR_IO_INVALID_UTF8);return XR_OS_IO_OK;
+    }
+    return metadata_path_owned(policy,raw,length,current,text);
 }
 static void *file_links_allocate(XrIoContext *io,size_t bytes) {
     void *data=io_alloc(io,bytes);
@@ -44,7 +44,7 @@ XR_FUNC XrOsIoStatus xr_os_io_path_symlink(const XrOsIoPolicy *policy,
     if (io.status==XR_OS_IO_OK) io_status(&io,metadata_path_owned(policy,link.text,link.length,current,&name));
     if (io.status==XR_OS_IO_OK && file_links_current(policy,current,&io)) {
         changed=symlink(target,name)==0;
-        if (!changed) io_status(&io,file_links_error(errno));
+        if (!changed) io_status(&io,io_errno_refused(errno));
     }
     io_free(&io,name);io_free(&io,target);
     if (io.status==XR_OS_IO_OK) (void)file_links_current(policy,current,&io);
@@ -64,10 +64,11 @@ XR_FUNC XrOsIoStatus xr_os_io_path_readlink(const XrOsIoPolicy *policy,
         char *raw=file_links_allocate(&io,capacity);
         if (!raw) break;
         ssize_t read=readlink(name,raw,capacity);int error=errno;
-        if (read<0) io_status(&io,file_links_error(error));
+        if (read<0 && error==EINVAL) xr_io_refuse(XR_IO_NOT_A_LINK);
+        else if (read<0) io_status(&io,io_errno_refused(error));
         else if ((size_t)read<capacity) {
             length=(size_t)read;
-            io_status(&io,metadata_path_owned(policy,raw,length,current,&text));
+            io_status(&io,file_links_text_owned(policy,raw,length,current,&text));
         }
         io_free(&io,raw);
         if (read<0 || (size_t)read<capacity || io.status!=XR_OS_IO_OK) break;
@@ -93,7 +94,7 @@ XR_FUNC XrOsIoStatus xr_os_io_path_realpath(const XrOsIoPolicy *policy,
          * their native PATH_MAX, including its terminator. Failed contents
          * are unspecified and are never scanned or published. */
         char *resolved=realpath(name,raw);
-        if (!resolved) io_status(&io,file_links_error(errno));
+        if (!resolved) io_status(&io,io_errno_refused(errno));
         else if (resolved!=raw) io_status(&io,XR_OS_IO_BAD_ARGUMENT);
         else {
             while (length<(size_t)PATH_MAX && raw[length]) {
@@ -101,7 +102,7 @@ XR_FUNC XrOsIoStatus xr_os_io_path_realpath(const XrOsIoPolicy *policy,
                 ++length;
             }
             if (!length || length==(size_t)PATH_MAX) io_status(&io,XR_OS_IO_BAD_ARGUMENT);
-            if (io.status==XR_OS_IO_OK) io_status(&io,metadata_path_owned(policy,raw,length,current,&text));
+            if (io.status==XR_OS_IO_OK) io_status(&io,file_links_text_owned(policy,raw,length,current,&text));
         }
     }
     io_free(&io,raw);

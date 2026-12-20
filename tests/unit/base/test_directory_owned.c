@@ -168,10 +168,12 @@ static int directory_windows(void){
  CHECK(xr_os_io_directory_close(&owner)==XR_OS_IO_OK&&RemoveDirectoryW(leaf));
  CHECK(swprintf_s(leaf,4096,L"%ls\\entry-00",root)>0&&WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,leaf,-1,empty,sizeof(empty),NULL,NULL)>0);
  bool file_opened=true;XrOsDirectoryRequest regular={&policy,{empty,strlen(empty)},&query,test_directory_current};
- CHECK(xr_os_io_directory_open(&regular,&owner,&file_opened)==XR_OS_IO_OK&&!file_opened&&!owner.state);
+ CHECK(xr_os_io_directory_open(&regular,&owner,&file_opened)==XR_OS_IO_OK&&!file_opened&&!owner.state&&
+    xr_io_refusal()==XR_IO_NOT_DIRECTORY);
  char absent[16384];CHECK(snprintf(absent,sizeof(absent),"%s\\absent",path)>0);
  bool opened=true;XrOsDirectoryRequest missing={&policy,{absent,strlen(absent)},&query,test_directory_current};
- CHECK(xr_os_io_directory_open(&missing,&owner,&opened)==XR_OS_IO_OK&&!opened&&!owner.state);
+ CHECK(xr_os_io_directory_open(&missing,&owner,&opened)==XR_OS_IO_OK&&!opened&&!owner.state&&
+    xr_io_refusal()==XR_IO_NOT_FOUND);
  for(unsigned n=0;n<80;++n){CHECK(swprintf_s(leaf,4096,L"%ls\\entry-%02u",root,n)>0&&DeleteFileW(leaf));}
  CHECK(swprintf_s(leaf,4096,L"%ls\\%ls",root,long_name)>0&&DeleteFileW(leaf));
  CHECK(RemoveDirectoryW(root)&&RemoveDirectoryW(parent)&&RemoveDirectoryW(base));
@@ -361,14 +363,16 @@ static int directory_unix_edges(const char *root) {
     CHECK(xr_os_io_directory_close(&owner) == XR_OS_IO_OK && rmdir(path) == 0);
     XrOsDirectoryRequest request = {&policy, {path, strlen(path)}, &query, test_directory_current};
     bool opened = true;
-    CHECK(xr_os_io_directory_open(&request, &owner, &opened) == XR_OS_IO_OK && !opened && !owner.state);
+    CHECK(xr_os_io_directory_open(&request, &owner, &opened) == XR_OS_IO_OK && !opened && !owner.state &&
+        xr_io_refusal() == XR_IO_NOT_FOUND);
 
     char entry[64];
     directory_entry_name(entry, sizeof(entry), 0);
     directory_entry_path(path, sizeof(path), root, entry);
     request.path = (XrOsPathSpan){path, strlen(path)};
     opened = true;
-    CHECK(xr_os_io_directory_open(&request, &owner, &opened) == XR_OS_IO_OK && !opened && !owner.state);
+    CHECK(xr_os_io_directory_open(&request, &owner, &opened) == XR_OS_IO_OK && !opened && !owner.state &&
+        xr_io_refusal() == XR_IO_NOT_DIRECTORY);
     request.path = (XrOsPathSpan){"x\0y", 3};
     opened = true;
     CHECK(xr_os_io_directory_open(&request, &owner, &opened) == XR_OS_IO_BAD_ARGUMENT && opened && !owner.state);

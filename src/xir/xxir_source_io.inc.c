@@ -11,11 +11,14 @@
  *   substitute for the declaring function's normal public field-read access.
  */
 #include "xxir_io_native.h"
-static bool source_io_module(SourceContext *ctx,uint32_t module) {
+static bool source_io_module_file(SourceContext *ctx,uint32_t module,const char *file) {
     const XrModuleSpec *spec=&ctx->graph->specs[module];
     return spec->authority.kind==XR_MODULE_IDENTITY_STDLIB && spec->authority.namespace_id &&
         source_text_same(ctx,NULL,spec->authority.namespace_id,"io") && spec->logical_path &&
-        source_text_same(ctx,NULL,spec->logical_path,"io/io.xr");
+        source_text_same(ctx,NULL,spec->logical_path,file);
+}
+static bool source_io_module(SourceContext *ctx,uint32_t module) {
+    return source_io_module_file(ctx,module,"io/io.xr");
 }
 #include "xxir_source_file_stat.inc.c"
 static bool source_io_types(SourceContext *ctx) {
@@ -70,18 +73,22 @@ static bool source_io_declare(SourceContext *ctx) {
         XR_NATIVE_CALLABLE_IO_DIR_OPEN,XR_NATIVE_CALLABLE_IO_DIR_NEXT,XR_NATIVE_CALLABLE_IO_DIR_CLOSE,
         XR_NATIVE_CALLABLE_IO_FILE_OPEN,XR_NATIVE_CALLABLE_IO_FILE_OPEN_WRITE,XR_NATIVE_CALLABLE_IO_FILE_READ,
         XR_NATIVE_CALLABLE_IO_FILE_WRITE,XR_NATIVE_CALLABLE_IO_FILE_WRITE_STR,XR_NATIVE_CALLABLE_IO_FILE_FLUSH,
-        XR_NATIVE_CALLABLE_IO_FILE_CLOSE,XR_NATIVE_CALLABLE_IO_FILE_STANDARD};
+        XR_NATIVE_CALLABLE_IO_FILE_CLOSE,XR_NATIVE_CALLABLE_IO_FILE_STANDARD,XR_NATIVE_CALLABLE_IO_REFUSAL};
     for(uint32_t m=0;m<ctx->module_count;++m) {
         if(!source_request_poll(ctx,NULL))return false;
-        if(!source_io_module(ctx,m) || source_owned_checked(&ctx->graph->specs[m]))continue;
+        const bool host=source_io_module_file(ctx,m,"io/_host.xr");
+        if((!host && !source_io_module(ctx,m)) || source_owned_checked(&ctx->graph->specs[m]))continue;
         ctx->module=m;XrXirType file_stat=XR_XIR_UNIT,optional_string=XR_XIR_UNIT;
-        SourceName *carrier=find_name(ctx,ctx->names[m],"__FileStat");
-        if(!carrier || carrier->kind!=SOURCE_NOMINAL || !xir_file_stat_type(&ctx->types,carrier->type))
-            return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"io file metadata identity is missing");
-        if(!source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_NULLABLE,.element=carrier->type},&file_stat))return false;
+        if(!host) {
+            SourceName *carrier=find_name(ctx,ctx->names[m],"__FileStat");
+            if(!carrier || carrier->kind!=SOURCE_NOMINAL || !xir_file_stat_type(&ctx->types,carrier->type))
+                return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"io file metadata identity is missing");
+            if(!source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_NULLABLE,.element=carrier->type},&file_stat))return false;
+        }
         if(!source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_NULLABLE,.element=XR_XIR_STRING},&optional_string))return false;
         for(uint32_t n=0;n<sizeof(ids)/sizeof(*ids);++n) {
             uint32_t id=ids[n];const XirIoNativeContract *contract=xir_io_native_contract(id);
+            if(xir_io_host_leaf(id)!=host)continue;
             uint32_t count=contract->count;
             const XrNativeCallableDeclaration *native=xr_native_callable_by_id(id);
             if(!native || !native->member || !native->member->name)
@@ -89,7 +96,8 @@ static bool source_io_declare(SourceContext *ctx) {
             if(find_name(ctx,ctx->names[m],native->member->name))continue;
             if(ctx->function_count>=ctx->function_capacity)
                 return source_fail(ctx,NULL,XR_XIR_BUDGET,"io native callable inventory exhausted");
-            XrXirType *parameters=source_alloc(ctx,count,sizeof(*parameters));if(!parameters)return false;
+            XrXirType *parameters=count?source_alloc(ctx,count,sizeof(*parameters)):NULL;
+            if(count && !parameters)return false;
             XrXirType result=XR_XIR_UNIT;
             const XirIoFileTerms *terms=xir_io_file_terms_of(id);
             if(terms) {

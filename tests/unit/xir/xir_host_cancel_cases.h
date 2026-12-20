@@ -16,8 +16,8 @@ static void host_cancel_facts(const XrXirArtifact *artifact) {
         {"closedPure",false}, {"closedHost",true}, {"mutablePure",false}, {"mutableHost",true},
         {"cleanupPure",false}, {"cleanupHost",true},
         {"captured",true}, {"duringCleanup",true}, {"fallback",false}, {"omitted",true},
-        {"supplied",false}, {"instantiated",true}, {"readDir",true}, {"_readDirNames",true},
-        {"_scanDirNames",true}, {"__dirOpen",true}, {"__dirNext",true}, {"__dirClose",true},
+        {"supplied",false}, {"instantiated",true}, {"listed",true}, {"readDir",true},
+        {"_names",true}, {"__dirOpen",true}, {"__dirNext",true}, {"__dirClose",true},
         {"__fileRead",false}, {"__fileOpen",false}, {"__getcwd",false}
     };
     const XrXirModule *module = xr_xir_compile_artifact_module(artifact);
@@ -27,8 +27,11 @@ static void host_cancel_facts(const XrXirArtifact *artifact) {
         CHECK(xr_xir_compile_specialization_control(artifact, index, &facts) == XR_XIR_OK);
         if (facts.sync_cancel != cases[i].polls)
             fprintf(stderr, "synchronous cancellation mismatch for %s\n", cases[i].name);
+        /* Listing a directory reports a host refusal as an error. */
+        bool refuses = !strcmp(cases[i].name, "readDir") || !strcmp(cases[i].name, "_names");
         CHECK(facts.sync_cancel == cases[i].polls && facts.suspend == XR_XIR_EFFECT_NONE &&
-            !facts.suspend_conditional && facts.throws == XR_XIR_EFFECT_NONE);
+            !facts.suspend_conditional &&
+            facts.throws == (refuses ? XR_XIR_EFFECT_MAY : XR_XIR_EFFECT_NONE));
     }
     facts = (XrXirFunctionEffects){XR_XIR_EFFECT_UNKNOWN, XR_XIR_EFFECT_MAY, true, true};
     CHECK(xr_xir_compile_specialization_control(artifact, module->function_count, &facts) == XR_XIR_BAD_VALUE);

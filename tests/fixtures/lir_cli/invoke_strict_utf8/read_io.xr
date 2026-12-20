@@ -1,14 +1,19 @@
 import io
+import { IoError } from io
 import path
+import { Path } from path
+
+fn show(target: Path) {
+    try { print(io.readFile(target)) } catch (e: IoError) { print(io.describe(e)) }
+}
 
 fn probe() {
     const valid = path.from("strict-valid.txt")
     const invalid = path.from("strict-invalid.txt")
-    if (io.writeFile(valid, "A\0é")) {
-        print(io.readFile(valid) ?? "missing")
-    }
-    if (io.writeFileBytes(invalid, [192 as u8, 128 as u8])) {
-        print(io.readFile(invalid) ?? "rejected")
-    }
+    const overlong: Array<u8> = [192 as u8, 128 as u8]
+    try! io.writeFile(valid, "A\0é")
+    try! io.writeFileBytes(invalid, overlong[:])
+    show(valid)
+    show(invalid)
 }
 probe()

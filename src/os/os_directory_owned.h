@@ -22,8 +22,8 @@ typedef struct XrOsDirectoryRequest {
 } XrOsDirectoryRequest;
 typedef struct XrOsDirectoryText { char *bytes; size_t length; } XrOsDirectoryText;
 
-/* Owner starts empty. OK publishes opened; false is a concrete path/OS
- * refusal. Typed failure preserves opened and can retain a cursor if its
+/* Owner starts empty. OK publishes opened; false is a path or OS refusal
+ * that xr_io_refusal names. Typed failure preserves opened and can retain a cursor if its
  * cleanup close failed. The stable policy's context/callbacks must survive
  * the last close and the last returned-name free. Neither request nor
  * current/context is retained. */

@@ -2,5 +2,5 @@ import io
 import path
 
 print(11)
-print(io.mkdir(path.from("leaf")))
+try! io.mkdir(path.from("leaf"))
 print(22)

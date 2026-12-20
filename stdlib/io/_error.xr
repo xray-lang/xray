@@ -1,0 +1,12 @@
+// What a failed operation on a named file reports. Modules that name files
+// share this one enum and export it themselves, so a program never writes the
+// name of this module.
+
+export enum IoError {
+    NotFound { path: string },
+    PermissionDenied { path: string },
+    IsDirectory { path: string },
+    NotDirectory { path: string },
+    InvalidUtf8 { path: string },
+    Failed { path: string, action: string, reason: string }
+}

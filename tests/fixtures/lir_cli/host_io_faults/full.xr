@@ -1,0 +1,46 @@
+import { BufWriter, File, IoError, OpenMode, describe, writeFile } from io
+import path
+
+const FULL = "full.bin"
+
+fn report(step: string, refused: IoError?) {
+    print("${step}: ${refused == null ? "done" : describe(refused!)}")
+}
+
+fn filled(size: i64) -> Array<u8> {
+    var bytes = Array<u8>()
+    for (var i = 0; i < size; i++) { bytes.push(65) }
+    return bytes
+}
+
+// Every step that could lose bytes reports it, and so does the close after it.
+fn direct(bytes: Array<u8>) {
+    var refused: IoError? = null
+    const file = try! File.open(path.from(FULL), OpenMode.Append)
+    try { file.write(bytes[:]) } catch (e: IoError) { refused = e }
+    report("write", refused)
+    try! file.close()
+}
+
+fn buffered(bytes: Array<u8>, flush: bool) {
+    const writer = BufWriter(try! File.open(path.from(FULL), OpenMode.Append), 100000)
+    try! writer.write(bytes[:])
+    if (flush) {
+        var refused: IoError? = null
+        try { writer.flush() } catch (e: IoError) { refused = e }
+        report("flush", refused)
+        var later: IoError? = null
+        try { writer.writeString("more") } catch (e: IoError) { later = e }
+        report("write after it", later)
+    }
+    var closed: IoError? = null
+    try { writer.close() } catch (e: IoError) { closed = e }
+    report("close", closed)
+}
+
+const bytes = filled(50000)
+direct(bytes)
+buffered(bytes, true)
+buffered(bytes, false)
+try! writeFile(path.from("small.txt"), "goes on")
+print("goes on")

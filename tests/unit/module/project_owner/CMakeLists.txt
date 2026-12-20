@@ -25,7 +25,7 @@ target_sources(test_project_owner PRIVATE
  "${XR_ROOT}/src/module/xmodule_identity_view.c" "${XR_ROOT}/src/module/xsemver.c"
  "${XR_ROOT}/src/module/xlockfile.c" "${XR_ROOT}/src/base/xtoml.c"
  "${XR_ROOT}/src/base/xhashmap.c" "${XR_ROOT}/src/base/xfileio.c"
- "${XR_ROOT}/src/base/xio_policy.c" "${XR_ROOT}/src/base/xsha256.c"
+ "${XR_ROOT}/src/base/xio_policy.c" "${XR_ROOT}/src/base/xio_refusal.c" "${XR_ROOT}/src/base/xsha256.c"
  "${XR_ROOT}/src/os/win/fs_win.c" "${XR_ROOT}/src/os/win/dir_win.c"
  "${XR_ROOT}/src/os/win/file_read_win.c" "${XR_ROOT}/src/os/win/proc_self_win.c")
 target_link_libraries(test_project_owner PRIVATE xray_compile_resources compile_owner_core bcrypt userenv)

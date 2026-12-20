@@ -22,7 +22,7 @@
   },
   "read_lines": {
     "exit": 0,
-    "stdout": "4\nA\ntrue\n�\nZ\n0\n0\n",
+    "stdout": "no such file: read-lines-missing-test.bin\n4\nA\ntrue\n中\nZ\n0\nnot UTF-8 text: read-lines-field-test.bin\n",
     "stderr": ""
   },
   "matrix_field": {

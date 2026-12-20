@@ -25,20 +25,12 @@ static void *file_links_allocate(XrIoContext *io,size_t bytes) {
     if (!data && io->status==XR_OS_IO_OK) io_status(io,XR_OS_IO_BAD_ARGUMENT);
     return data;
 }
-static bool file_links_refused(DWORD error) {
-    return xr_win_path_error_refused(error) || error==ERROR_CANT_ACCESS_FILE || error==ERROR_CANT_RESOLVE_FILENAME ||
-        error==ERROR_ALREADY_EXISTS || error==ERROR_FILE_EXISTS || error==ERROR_PRIVILEGE_NOT_HELD ||
-        error==ERROR_NOT_A_REPARSE_POINT || error==ERROR_DISK_FULL || error==ERROR_HANDLE_DISK_FULL;
-}
-static XrOsIoStatus file_links_error(DWORD error) {
-    return file_links_refused(error) ? XR_OS_IO_OK : io_windows_status(error);
-}
 static XrOsIoStatus file_links_locator(const XrOsIoPolicy *policy,XrOsPathSpan path,
     bool (*current)(void *),wchar_t **output,bool *refused) {
     char *name=NULL;*refused=false;
     XrOsIoStatus status=metadata_path_owned(policy,path.text,path.length,current,&name);
     if (status!=XR_OS_IO_OK) return status;
-    if (path.length>(size_t)32767*3) *refused=true;
+    if (path.length>(size_t)32767*3) xr_win_path_refuse(refused,XR_IO_NAME_TOO_LONG);
     else {
         status=xr_win_utf8_path_owned_classified(policy,name,output,refused);
         if (*refused) status=XR_OS_IO_OK;
@@ -56,7 +48,12 @@ static XrOsIoStatus file_links_wide_text(XrIoContext *io,const wchar_t *wide,siz
         if (!wide[i]) return XR_OS_IO_BAD_ARGUMENT;
     }
     int count=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,wide,(int)units,NULL,0,NULL,NULL);
-    if (!count) return io_windows_status(GetLastError());
+    if (!count) {
+        DWORD error=GetLastError();
+        if (error!=ERROR_NO_UNICODE_TRANSLATION) return io_windows_status(error);
+        xr_io_refuse(XR_IO_INVALID_UTF8);
+        return XR_OS_IO_OK;
+    }
     char *text=file_links_allocate(io,(size_t)count+1);
     if (!text) return io->status;
     if (file_links_current(io->policy,current,io)) {
@@ -98,7 +95,7 @@ static bool file_links_target_directory(XrIoContext *io,const wchar_t *target,co
          * probe is resolved, so the symbolic link retains its target text. */
         XrIoContext resolution = {io->policy, XR_OS_IO_OK};
         if (units >= 32768) {
-            *refused = true;
+            xr_win_path_refuse(refused, XR_IO_NAME_TOO_LONG);
             probe = NULL;
         } else probe = xr_win_full_path(&resolution, query, local, &scratch, NULL, refused);
         if (!*refused) io_status(io, resolution.status);
@@ -113,8 +110,8 @@ static bool file_links_target_directory(XrIoContext *io,const wchar_t *target,co
         else {
             DWORD error=GetLastError();
             if (error!=ERROR_FILE_NOT_FOUND && error!=ERROR_PATH_NOT_FOUND) {
-                if (file_links_refused(error)) *refused=true;
-                else io_status(io,io_windows_status(error));
+                *refused=true;
+                io_status(io,io_windows_refused(error));
             }
         }
     }
@@ -128,7 +125,7 @@ XR_FUNC XrOsIoStatus xr_os_io_path_symlink(const XrOsIoPolicy *policy,
     bool source_refused=false,link_refused=false,directory=false,changed=false;
     io_status(&io,metadata_path_owned(policy,source.text,source.length,current,&raw));
     if (io.status==XR_OS_IO_OK) {
-        if (source.length>(size_t)32767*3) source_refused=true;
+        if (source.length>(size_t)32767*3) xr_win_path_refuse(&source_refused,XR_IO_NAME_TOO_LONG);
         else {
             io_status(&io,xr_win_utf8_owned_classified(policy,raw,&target,NULL,&source_refused));
             if (source_refused) io.status=XR_OS_IO_OK;
@@ -141,13 +138,7 @@ XR_FUNC XrOsIoStatus xr_os_io_path_symlink(const XrOsIoPolicy *policy,
     if (io.status==XR_OS_IO_OK && !source_refused && !link_refused && file_links_current(policy,current,&io)) {
         DWORD flags=SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE | (directory?SYMBOLIC_LINK_FLAG_DIRECTORY:0);
         changed=CreateSymbolicLinkW(name,target,flags)!=0;
-        if (!changed) {
-            DWORD error=GetLastError();
-            /* This API's concrete invalid-parameter refusal is not a UTF
-             * decoder error. Older Windows may reject its unprivileged flag. */
-            io_status(&io,(error==ERROR_INVALID_PARAMETER || error==ERROR_NOT_SUPPORTED || error==ERROR_INVALID_FUNCTION)?
-                XR_OS_IO_OK:file_links_error(error));
-        }
+        if (!changed) io_status(&io,io_windows_refused(GetLastError()));
     }
     io_free(&io,name);io_free(&io,target);io_free(&io,raw);
     if (io.status==XR_OS_IO_OK) (void)file_links_current(policy,current,&io);
@@ -162,7 +153,7 @@ static XrOsIoStatus file_links_open(const wchar_t *name,DWORD flags,
     XrOsFileMetadataOwner *owner,bool *present) {
     HANDLE handle=CreateFileW(name,FILE_READ_ATTRIBUTES,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,
         NULL,OPEN_EXISTING,FILE_FLAG_BACKUP_SEMANTICS|flags,NULL);
-    if (handle==INVALID_HANDLE_VALUE) return file_links_error(GetLastError());
+    if (handle==INVALID_HANDLE_VALUE) return io_windows_refused(GetLastError());
     owner->handle=(intptr_t)handle;*present=true;return XR_OS_IO_OK;
 }
 static bool file_links_reparse_span(size_t bytes,size_t offset,size_t length) {
@@ -175,7 +166,7 @@ static XrOsIoStatus file_links_reparse(XrIoContext *io,HANDLE handle,
     DWORD returned=0;XrOsIoStatus status=XR_OS_IO_OK;
     if (!file_links_current(io->policy,current,io)) status=io->status;
     else if (!DeviceIoControl(handle,FSCTL_GET_REPARSE_POINT,NULL,0,data,MAXIMUM_REPARSE_DATA_BUFFER_SIZE,&returned,NULL))
-        status=file_links_error(GetLastError());
+        status=io_windows_refused(GetLastError());
     else {
         uint32_t tag=0,flags=0;uint16_t bytes=0,offset=0,length=0,print_offset=0,print_length=0;
         if (returned<8 || returned>MAXIMUM_REPARSE_DATA_BUFFER_SIZE) status=XR_OS_IO_BAD_ARGUMENT;
@@ -211,14 +202,14 @@ static XrOsIoStatus file_links_reparse(XrIoContext *io,HANDLE handle,
 static XrOsIoStatus file_links_final(XrIoContext *io,HANDLE handle,
     bool (*current)(void *),XrOsFileLinkText *output) {
     DWORD capacity=GetFinalPathNameByHandleW(handle,NULL,0,FILE_NAME_NORMALIZED|VOLUME_NAME_DOS);
-    if (!capacity) return file_links_error(GetLastError());
+    if (!capacity) return io_windows_refused(GetLastError());
     for (;;) {
         if ((uint64_t)capacity>SIZE_MAX/sizeof(wchar_t)) return XR_OS_IO_OVERFLOW;
         if (!file_links_current(io->policy,current,io)) return io->status;
         wchar_t *wide=file_links_allocate(io,(size_t)capacity*sizeof(*wide));
         if (!wide) return io->status;
         DWORD length=GetFinalPathNameByHandleW(handle,wide,capacity,FILE_NAME_NORMALIZED|VOLUME_NAME_DOS);
-        if (!length) {XrOsIoStatus status=file_links_error(GetLastError());io_free(io,wide);return status;}
+        if (!length) {XrOsIoStatus status=io_windows_refused(GetLastError());io_free(io,wide);return status;}
         if (length>=capacity) {
             io_free(io,wide);
             if (capacity==UINT32_MAX) return XR_OS_IO_OVERFLOW;

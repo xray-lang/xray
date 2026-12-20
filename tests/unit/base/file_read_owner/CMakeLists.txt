@@ -10,7 +10,7 @@ get_filename_component(XR_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../.." ABSOLUTE)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 enable_testing()
 add_executable(test_file_read_owner ../test_file_read_windows.c
-    "${XR_ROOT}/src/base/xio_policy.c" "${XR_ROOT}/src/os/win/file_read_win.c")
+    "${XR_ROOT}/src/base/xio_policy.c" "${XR_ROOT}/src/base/xio_refusal.c" "${XR_ROOT}/src/os/win/file_read_win.c")
 target_include_directories(test_file_read_owner PRIVATE "${XR_ROOT}/src")
 target_compile_definitions(test_file_read_owner PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 if(MSVC)

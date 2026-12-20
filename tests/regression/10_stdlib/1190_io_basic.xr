@@ -1,167 +1,167 @@
 // 1190_io_basic.xr - IO module basic tests
 
 import io
+import os
 import path
 
 // ===== Temp file + read/write =====
 
 @test
 fn test_temp_file() {
-    var tmp = io.tempFile()!
+    var tmp = try! io.createTempFile()
     expect(io.exists(tmp))
-    io.remove(tmp)
+    try! io.remove(tmp)
 }
 
 @test
 fn test_write_read_file() {
-    var tmp = io.tempFile()!
-    io.writeFile(tmp, "hello\nworld\ntest")
-    var content = io.readFile(tmp)
+    var tmp = try! io.createTempFile()
+    try! io.writeFile(tmp, "hello\nworld\ntest")
+    var content = try! io.readFile(tmp)
     expectEqual(content, "hello\nworld\ntest")
-    io.remove(tmp)
+    try! io.remove(tmp)
 }
 
 @test
 fn test_read_lines() {
-    var tmp = io.tempFile()!
-    io.writeFile(tmp, "line1\nline2\nline3")
-    var lines = io.readLines(tmp)
+    var tmp = try! io.createTempFile()
+    try! io.writeFile(tmp, "line1\nline2\nline3")
+    var lines = try! io.readLines(tmp)
     expectEqual(lines[0], "line1")
     expectEqual(lines[1], "line2")
     expectEqual(lines[2], "line3")
-    io.remove(tmp)
+    try! io.remove(tmp)
 }
 
 @test
 fn test_append_file() {
-    var tmp = io.tempFile()!
-    io.writeFile(tmp, "hello")
-    io.appendFile(tmp, " world")
-    var content = io.readFile(tmp)
+    var tmp = try! io.createTempFile()
+    try! io.writeFile(tmp, "hello")
+    try! io.appendFile(tmp, " world")
+    var content = try! io.readFile(tmp)
     expectEqual(content, "hello world")
-    io.remove(tmp)
+    try! io.remove(tmp)
 }
 
 // ===== File info =====
 
 @test
 fn test_file_stat() {
-    var tmp = io.tempFile()!
-    io.writeFile(tmp, "test content")
-    var st = io.stat(tmp)
-    expect(st != null)
-    expectEqual(st!.size, 12)
-    expectEqual(st!.isFile, true)
-    io.remove(tmp)
+    var tmp = try! io.createTempFile()
+    try! io.writeFile(tmp, "test content")
+    var st = try! io.stat(tmp)
+    expectEqual(st.size, 12)
+    expect(st.isFile)
+    try! io.remove(tmp)
 }
 
 @test
 fn test_is_file() {
-    var tmp = io.tempFile()!
-    io.writeFile(tmp, "x")
+    var tmp = try! io.createTempFile()
+    try! io.writeFile(tmp, "x")
     expectEqual(io.isFile(tmp), true)
     expectEqual(io.isDir(tmp), false)
-    io.remove(tmp)
+    try! io.remove(tmp)
 }
 
 @test
 fn test_file_size() {
-    var tmp = io.tempFile()!
-    io.writeFile(tmp, "12345")
-    expectEqual(io.fileSize(tmp), 5)
-    io.remove(tmp)
+    var tmp = try! io.createTempFile()
+    try! io.writeFile(tmp, "12345")
+    expectEqual((try! io.stat(tmp)).size, 5)
+    try! io.remove(tmp)
 }
 
 // ===== Directory operations =====
 
 @test
 fn test_mkdir_and_isdir() {
-    var tmpDir = io.tempDir()!
+    var tmpDir = try! io.createTempDir()
     expectEqual(io.isDir(tmpDir), true)
-    io.removeAll(tmpDir)
+    try! io.removeAll(tmpDir)
 }
 
 @test
 fn test_mkdirp() {
-    var tmpDir = io.tempDir()!
+    var tmpDir = try! io.createTempDir()
     var nested = path.join(tmpDir, path.from("a/b/c"))
-    io.mkdirp(nested)
+    try! io.mkdirp(nested)
     expectEqual(io.isDir(nested), true)
-    io.removeAll(tmpDir)
+    try! io.removeAll(tmpDir)
 }
 
 @test
 fn test_read_dir() {
-    var tmpDir = io.tempDir()!
-    io.writeFile(path.join(tmpDir, path.from("file1.txt")), "f1")
-    io.writeFile(path.join(tmpDir, path.from("file2.txt")), "f2")
-    var entries = io.readDir(tmpDir)!
+    var tmpDir = try! io.createTempDir()
+    try! io.writeFile(path.join(tmpDir, path.from("file1.txt")), "f1")
+    try! io.writeFile(path.join(tmpDir, path.from("file2.txt")), "f2")
+    var entries = try! io.readDir(tmpDir)
     expect(len(entries) >= 2)
     expectEqual(entries[0].toString(), "file1.txt")
     expectEqual(entries[1].toString(), "file2.txt")
-    io.removeAll(tmpDir)
+    try! io.removeAll(tmpDir)
 }
 
 // ===== Copy and rename =====
 
 @test
 fn test_copy_file() {
-    var src = io.tempFile()!
-    io.writeFile(src, "copy test")
+    var src = try! io.createTempFile()
+    try! io.writeFile(src, "copy test")
     var dst = path.from(src.toString() + ".copy")
-    io.copyFile(src, dst)
+    try! io.copyFile(src, dst)
     expectEqual(io.exists(dst), true)
-    expectEqual(io.readFile(dst), "copy test")
-    io.remove(src)
-    io.remove(dst)
+    expectEqual(try! io.readFile(dst), "copy test")
+    try! io.remove(src)
+    try! io.remove(dst)
 }
 
 @test
 fn test_rename() {
-    var src = io.tempFile()!
-    io.writeFile(src, "rename test")
+    var src = try! io.createTempFile()
+    try! io.writeFile(src, "rename test")
     var dst = path.from(src.toString() + ".renamed")
-    io.rename(src, dst)
+    try! io.rename(src, dst)
     expectEqual(io.exists(src), false)
     expectEqual(io.exists(dst), true)
-    expectEqual(io.readFile(dst), "rename test")
-    io.remove(dst)
+    expectEqual(try! io.readFile(dst), "rename test")
+    try! io.remove(dst)
 }
 
 // ===== Touch and chmod =====
 
 @test
 fn test_touch() {
-    var tmp = io.tempFile()!
-    io.remove(tmp)
-    io.touch(tmp)
+    var tmp = try! io.createTempFile()
+    try! io.remove(tmp)
+    try! io.touch(tmp)
     expectEqual(io.exists(tmp), true)
-    expectEqual(io.fileSize(tmp), 0)
-    io.remove(tmp)
+    expectEqual((try! io.stat(tmp)).size, 0)
+    try! io.remove(tmp)
 }
 
 // ===== cwd / realpath =====
 
 @test
 fn test_cwd() {
-    var cwd = io.cwd()
-    expect(len(cwd.toString()) > 0)
+    var cwd = os.getcwd()
+    expect(len(cwd) > 0)
 }
 
 @test
 fn test_realpath() {
-    var cwd = io.cwd()
-    var resolved = io.realpath(path.from("."))!
-    expectEqual(resolved.toString(), cwd.toString())
+    var cwd = os.getcwd()
+    var resolved = try! io.realpath(path.from("."))
+    expectEqual(resolved.toString(), cwd)
 }
 
 // ===== removeAll =====
 
 @test
 fn test_remove_all() {
-    var tmpDir = io.tempDir()!
-    io.mkdirp(path.join(tmpDir, path.from("sub/dir")))
-    io.writeFile(path.join(tmpDir, path.from("sub/file.txt")), "data")
-    io.removeAll(tmpDir)
+    var tmpDir = try! io.createTempDir()
+    try! io.mkdirp(path.join(tmpDir, path.from("sub/dir")))
+    try! io.writeFile(path.join(tmpDir, path.from("sub/file.txt")), "data")
+    try! io.removeAll(tmpDir)
     expectEqual(io.exists(tmpDir), false)
 }

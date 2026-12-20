@@ -1,7 +1,13 @@
 import io
+import { IoError } from io
 import path
 
-print(io.mkdir(path.from("目录")))
-print(io.mkdir(path.from("目录")))
-print(io.mkdir(path.from("file")))
-print(io.mkdir(path.from("missing/child")))
+fn attempt(action: fn() throws(IoError)) {
+    try { action(); print("done") } catch (e: IoError) { print(io.describe(e)) }
+}
+
+attempt(() => io.mkdir(path.from("目录")))
+attempt(() => io.mkdir(path.from("目录")))
+attempt(() => io.mkdir(path.from("file")))
+attempt(() => io.mkdir(path.from("missing/child")))
+attempt(() => io.mkdir(path.from("must-not-exist\0ignored")))

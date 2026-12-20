@@ -170,7 +170,8 @@ static int temp_collisions(const char *root,bool directory) {
     XrOsIoPolicy policy=test_policy();XrOsFileTempOwner owner={0};bool created=true;
     XrOsFileTempRequest request={&policy,{root,strlen(root)},&metadata_memory,test_current,temp_prepare};
     temp_entropy_mode=2;
-    CHECK((directory?xr_os_io_temp_directory(&request,&owner,&created):xr_os_io_temp_file(&request,&owner,&created))==XR_OS_IO_OK&&!created&&!owner.state&&temp_exists(collision));
+    CHECK((directory?xr_os_io_temp_directory(&request,&owner,&created):xr_os_io_temp_file(&request,&owner,&created))==XR_OS_IO_OK&&!created&&!owner.state&&
+        temp_exists(collision)&&xr_io_refusal()==XR_IO_ALREADY_EXISTS);
     temp_drop_prepared();temp_entropy_mode=1;temp_entropy_calls=0;
     CHECK(temp_create_case(root,directory,&owner,&created)&&strcmp(temp_prepared,collision));
     CHECK(xr_os_io_temp_finish(&policy,&owner,false)==XR_OS_IO_OK&&!owner.state);temp_drop_prepared();temp_entropy_mode=0;
@@ -375,7 +376,7 @@ static int temp_exclusive(const char *root, bool directory) {
     CHECK(!metadata_memory.live && !metadata_memory.held);
     temp_close_error = false;
     temp_committed = false;
-    CHECK(create(&request, &owner, &created) == XR_OS_IO_OK && !created);
+    CHECK(create(&request, &owner, &created) == XR_OS_IO_OK && !created && xr_io_refusal() == XR_IO_ALREADY_EXISTS);
     CHECK(!temp_committed && temp_create_calls == 33 && temp_close_calls == (directory ? 4u : 5u) && !owner.state);
     CHECK(!stat(temp_candidate, &info));
     if (directory) CHECK(S_ISDIR(info.st_mode) && !rmdir(temp_candidate));

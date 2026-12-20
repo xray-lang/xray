@@ -1,22 +1,19 @@
 import io
+import { IoError } from io
 import path
 
-const measured = io.stat(path.from("数据.txt"))
-if (measured != null) {
-    const original = measured!
-    const alias = original
-    print(alias.size)
-    print(alias.isFile)
-    alias.uid = -7
-    const uid = original.uid
-    if (uid != null) { print(uid!) }
-    original.gid = 0
-    const saved = alias.gid
-    if (saved != null) { print(saved!) }
-    alias.gid = null
-    if (saved != null) { print(saved!) }
-    print(original.gid == null)
-    original.uid = null
-    print(alias.uid == null)
+fn run() throws(IoError) {
+    const measured = io.stat(path.from("数据.txt"))
+    // The answer is a value: changing a copy leaves the original alone.
+    var copied = measured
+    copied.size = -7
+    print(measured.size)
+    print(copied.size)
+    print(measured.isFile)
+    print(measured.isDir)
+    print((measured.uid == null) == (measured.gid == null))
+    try { io.stat(path.from("不存在")) } catch (e: IoError) { print(io.describe(e)) }
+    try { io.stat(path.from("file/child")) } catch (e: IoError) { print(io.describe(e)) }
 }
-print(io.stat(path.from("不存在")) == null)
+
+try! run()

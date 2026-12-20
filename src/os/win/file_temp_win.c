@@ -55,10 +55,6 @@ static bool file_temp_api(FileTempApi *api) {
     memcpy(&api->create,&create,sizeof(create));memcpy(&api->error,&error,sizeof(error));
     return api->create && api->error;
 }
-static bool file_temp_refused(DWORD error) {
-    return xr_win_path_error_refused(error) || error==ERROR_DIRECTORY || error==ERROR_DISK_FULL ||
-        error==ERROR_HANDLE_DISK_FULL || error==ERROR_WRITE_PROTECT;
-}
 static XrOsIoStatus file_temp_close(HANDLE *handle) {
     if(!*handle)return XR_OS_IO_OK;
     if(!CloseHandle(*handle))return XR_OS_IO_IO;
@@ -99,10 +95,11 @@ static XrOsIoStatus file_temp_create(const XrOsFileTempRequest *request,
     FileTempWork work={request,XR_OS_IO_OK};XrOsIoPolicy proxy={&work,file_temp_allocate,file_temp_free};
     XrIoContext io={&proxy,XR_OS_IO_OK};char *root=NULL;wchar_t *locator=NULL;bool refused=false;
     XrOsIoStatus status=metadata_path_owned(&proxy,request->root.text,request->root.length,file_temp_current,&root);
-    if(status==XR_OS_IO_OK && request->root.length>(size_t)32767*3)refused=true;
+    if(status==XR_OS_IO_OK && request->root.length>(size_t)32767*3)xr_win_path_refuse(&refused,XR_IO_NAME_TOO_LONG);
     if(status==XR_OS_IO_OK && !refused && request->root.length)
         status=xr_win_utf8_path_owned_classified(&proxy,root,&locator,&refused);
     if(refused)status=XR_OS_IO_OK;
+    if(status==XR_OS_IO_OK && !request->root.length)xr_io_refuse(XR_IO_NOT_FOUND);
     FileTempState *state=NULL;
     if(status==XR_OS_IO_OK && !refused && request->root.length && file_temp_current(&work)) {
         if(request->root.length>SIZE_MAX-37 || request->root.length>(size_t)INT_MAX-37)status=XR_OS_IO_OVERFLOW;
@@ -120,8 +117,7 @@ static XrOsIoStatus file_temp_create(const XrOsFileTempRequest *request,
         state->parent=CreateFileW(locator,access,FILE_SHARE_READ|FILE_SHARE_WRITE,NULL,
             OPEN_EXISTING,FILE_FLAG_BACKUP_SEMANTICS,NULL);
         if(state->parent==INVALID_HANDLE_VALUE) {
-            state->parent=NULL;DWORD error=GetLastError();
-            if(file_temp_refused(error))refused=true;else status=io_windows_status(error);
+            state->parent=NULL;refused=true;status=io_windows_refused(GetLastError());
         }
     }
     if(status==XR_OS_IO_OK && state && !refused && state->parent) {
@@ -155,9 +151,9 @@ static XrOsIoStatus file_temp_create(const XrOsFileTempRequest *request,
             }
             if(state->child){status=XR_OS_IO_IO;break;}
             DWORD error=api.error(called);
-            if(error==ERROR_FILE_EXISTS || error==ERROR_ALREADY_EXISTS)continue;
-            if(file_temp_refused(error))refused=true;else status=io_windows_status(error);
-            break;
+            refused=true;status=io_windows_refused(error);
+            if(error!=ERROR_FILE_EXISTS && error!=ERROR_ALREADY_EXISTS)break;
+            refused=attempt==31;
         }
     }
     if(status==XR_OS_IO_OK && !file_temp_current(&work))status=work.status;

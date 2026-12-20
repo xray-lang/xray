@@ -230,6 +230,9 @@ XRAY_API int64_t xrt_os_total_memory(uint32_t source_id);
 XRAY_API int64_t xrt_os_free_memory(uint32_t source_id);
 XRAY_API int64_t xrt_os_getpid(uint32_t source_id);
 XRAY_API int64_t xrt_os_ppid(uint32_t source_id);
+/* Why this thread's last file request was refused, zero when it was done. The
+ * numbers are XrIoRefusal. */
+XRAY_API int64_t xrt_io_refusal(uint32_t source_id);
 XRAY_API bool xrt_os_kill(int64_t pid, int64_t signal, uint32_t source_id);
 XRAY_API double xrt_os_uptime(uint32_t source_id);
 /* Relinquish the current OS thread without yielding its Xray task. */

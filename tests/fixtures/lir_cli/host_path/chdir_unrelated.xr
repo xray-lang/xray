@@ -1,8 +1,8 @@
-import io
+import os
 
 class Unrelated {
     raw: string
     init(raw: string) { this.raw = raw }
 }
 
-print(io.chdir(Unrelated("目录")))
+try! os.chdir(Unrelated("目录"))

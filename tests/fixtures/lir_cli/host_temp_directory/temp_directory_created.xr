@@ -1,26 +1,17 @@
-// A temporary directory leaf publishes an owned path or None. The program's
-// entry installs the receiving binding that carries a rollback obligation, so
-// both backends must create a real directory and report the same facts. The
-// generated name is host-formatted, so only its presence and uniqueness are
-// pinned, not its length.
+// A temporary directory exists when its path is returned, and no two calls
+// return the same one. The generated name is host-formatted, so only its
+// presence and uniqueness are pinned, not its length.
 import io
+import { IoError } from io
 import path
 
-fn exists(root: Path) -> bool {
-    return io.stat(root) != null
+fn run() throws(IoError) {
+    const made = io.createTempDir()
+    print("directory=" + string(io.stat(made).isDir))
+    print("empty=" + string(len(io.readDir(made)) == 0))
+    print("named=" + string(len(path.basename(made)) > 0))
+    const second = io.createTempDir()
+    print("differs=" + string(path.basename(made) != path.basename(second)))
 }
 
-fn main() {
-    const made = io.tempDir()
-    print("made=" + string(made != null))
-    if (made == null) { return }
-    const dir = made!
-    print("exists=" + string(exists(dir)))
-    print("named=" + string(len(path.basename(dir)) > 0))
-    const second = io.tempDir()
-    print("second=" + string(second != null))
-    if (second == null) { return }
-    print("differs=" + string(path.basename(dir) != path.basename(second!)))
-}
-
-main()
+try! run()

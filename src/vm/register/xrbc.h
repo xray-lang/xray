@@ -590,6 +590,7 @@ typedef enum XrRbcNativeKind {
     XR_RBC_NATIVE_OS_FREE_MEMORY,
     XR_RBC_NATIVE_OS_PPID,
     XR_RBC_NATIVE_OS_GETPID,
+    XR_RBC_NATIVE_IO_REFUSAL,
     XR_RBC_NATIVE_COUNT
 } XrRbcNativeKind;
 

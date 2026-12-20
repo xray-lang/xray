@@ -1,17 +1,48 @@
-// io — typed filesystem composition over a private syscall boundary.
+// io — files, directories and links.
 //
-// Native entry points are deliberately internal `__*` primitives. Resource
-// ownership, buffering, line iteration, Path shaping, and public value types
-// live here so VM and AOT compile the same Xray semantics.
+// The `__*` leaves are single host requests. Buffering, retries, text checks,
+// tree walks and the public types live here, so both backends share them.
+// Every operation that can fail throws IoError and names the path.
 import os
 import { Path } from path
 import path as pathutil
 import "std/path/_lexical" as pathlex
+import { IoError as Failure } from "std/io/_error"
+import "std/io/_host" as host
+
+export { IoError } from "std/io/_error"
 
 const READ_CHUNK_SIZE: i64 = 131072
 const MAX_IN_MEMORY_READ_BYTES: i64 = 2147483647
 
-export final class FileStat {
+// One sentence for a person. A caller that decides by cause matches instead.
+export fn describe(e: Failure) -> string {
+    return match (e) {
+        Failure.NotFound { path } => "no such file: ${path}",
+        Failure.PermissionDenied { path } => "permission denied: ${path}",
+        Failure.IsDirectory { path } => "is a directory: ${path}",
+        Failure.NotDirectory { path } => "not a directory: ${path}",
+        Failure.InvalidUtf8 { path } => "not UTF-8 text: ${path}",
+        Failure.Failed { path, action, reason } => "cannot ${action} ${path}: ${reason}"
+    }
+}
+
+// Call this right after the refused request, before any other one.
+fn _refused(name: string, action: string) -> Failure {
+    return host.failure(host.refusal(), name, action)
+}
+
+fn _text(bytes: Slice<u8>, name: string) throws(Failure) -> string {
+    try {
+        return string.fromUtf8(bytes)
+    } catch (e: Utf8Error) {
+        throw Failure.InvalidUtf8 { path: name }
+    }
+}
+
+// Times are milliseconds since 1970. `mode` holds the permission bits that
+// chmod takes. stat follows links; isSymlink is about the path itself.
+export struct FileStat {
     size: i64
     mode: i64
     mtime: i64
@@ -22,575 +53,502 @@ export final class FileStat {
     isFile: bool
     isDir: bool
     isSymlink: bool
-
-    init(size: i64, mode: i64, mtime: i64, atime: i64, ctime: i64,
-                uid: i64?, gid: i64?, isFile: bool, isDir: bool, isSymlink: bool) {
-        this.size = size
-        this.mode = mode
-        this.mtime = mtime
-        this.atime = atime
-        this.ctime = ctime
-        this.uid = uid
-        this.gid = gid
-        this.isFile = isFile
-        this.isDir = isDir
-        this.isSymlink = isSymlink
-    }
 }
 
-// File is a synchronous byte stream. The last storage owner releases the
-// resource. Explicit close retires it early and reports the close result.
-// Standard stream wrappers borrow the process stream.
+export enum OpenMode { Read, Truncate, Append }
+
+// An open byte stream. The last owner closes it without reporting an error,
+// so close a file that was written: the last part can fail there.
 export final class File {
     private _storage: __FileStorage
+    private _name: string
+    private _standard: bool
 
-    private init(storage: __FileStorage) {
+    private init(storage: __FileStorage, name: string, standard: bool) {
         this._storage = storage
+        this._name = name
+        this._standard = standard
     }
 
-    static open(path: Path) -> File? {
-        var storage = __fileOpen(path)
-        if (storage == null) { return null }
-        return File(storage!)
+    static open(path: Path, mode: OpenMode = OpenMode.Read) throws(Failure) -> File {
+        const storage = mode == OpenMode.Read ? __fileOpen(path) : __fileOpenWrite(path, mode == OpenMode.Append)
+        if (storage == null) { throw _refused(path.raw, "open") }
+        return File(storage!, path.raw, false)
     }
 
-    // `append` keeps what the file already holds; otherwise it is truncated.
-    static openWrite(path: Path, append: bool) -> File? {
-        var storage = __fileOpenWrite(path, append)
-        if (storage == null) { return null }
-        return File(storage!)
+    // The standard streams stay open for the rest of the program. Closing one
+    // of these objects ends that object only.
+    static stdin() -> File { return File(__fileStandard(0), "<stdin>", true) }
+    static stdout() -> File { return File(__fileStandard(1), "<stdout>", true) }
+    static stderr() -> File { return File(__fileStandard(2), "<stderr>", true) }
+
+    path() -> Path { return Path(this._name) }
+
+    // At most maxBytes. An empty result is the end of the input.
+    read(maxBytes: i64 = 131072) throws(Failure) -> Array<u8> {
+        const chunk = __fileRead(this._storage, maxBytes)
+        if (chunk == null) { throw _refused(this._name, "read") }
+        return chunk!
     }
 
-    static stdin() -> File { return File(__fileStandard(0)) }
-    static stdout() -> File { return File(__fileStandard(1)) }
-    static stderr() -> File { return File(__fileStandard(2)) }
-
-    read(maxBytes: i64 = 131072) -> Array<u8>? {
-        if (maxBytes < 0) { return null }
-        return __fileRead(this._storage, maxBytes)
+    // Writes all of it. After an error, part of it may have been written.
+    write(data: Slice<u8>) throws(Failure) {
+        // The host request takes an owner, and one request may accept a part.
+        const bytes: Array<u8> = copy data
+        var offset = 0
+        while (true) {
+            const accepted = __fileWrite(this._storage, bytes, offset)
+            if (accepted < 0 || (accepted == 0 && offset < len(bytes))) { throw _refused(this._name, "write") }
+            offset = offset + accepted
+            if (offset >= len(bytes)) { break }
+        }
+        this._settle()
     }
 
-    // One write, reporting what the stream accepted. `offset` indexes into the
-    // caller's buffer, not the file: the file position is the descriptor's own.
-    // Retrying a short write is the caller's job -- see _drainBytes.
-    write(data: Array<u8>, offset: i64) -> i64 {
-        return __fileWrite(this._storage, data, offset)
+    writeString(text: string) throws(Failure) {
+        // Offsets count bytes; len(text) would count characters.
+        const total = len(text.bytes())
+        var offset = 0
+        while (true) {
+            const accepted = __fileWriteStr(this._storage, text, offset)
+            if (accepted < 0 || (accepted == 0 && offset < total)) { throw _refused(this._name, "write") }
+            offset = offset + accepted
+            if (offset >= total) { break }
+        }
+        this._settle()
     }
 
-    writeString(data: string, offset: i64) -> i64 {
-        return __fileWriteStr(this._storage, data, offset)
+    // A standard stream passes everything on before a write returns, which
+    // keeps the order between print and these writes.
+    private _settle() throws(Failure) {
+        if (this._standard && !__fileFlush(this._storage)) { throw _refused(this._name, "write") }
     }
 
-    // Standard output and error also flush pending host stdio. An open
-    // unbuffered file has no pending bytes. A closed wrapper returns false.
-    flush() -> bool {
-        return __fileFlush(this._storage)
-    }
-
-    close() -> bool {
-        return __fileClose(this._storage)
-    }
-}
-
-// Whole-input reads are a source-level buffering policy over the one-read file
-// descriptor leaf. Array growth is amortised, and the explicit ceiling matches
-// the largest byte array either backend can represent. The leaf owns only one
-// host read; EOF, retry progression, aggregation and text validation live here.
-fn _readAll(file: File) -> Array<u8>? {
-    var out: Array<u8> = []
-    while (true) {
-        var chunk = file.read(READ_CHUNK_SIZE)
-        if (chunk == null) { return null }
-        if (len(chunk!) == 0) { return out }
-        if (len(out) > MAX_IN_MEMORY_READ_BYTES - len(chunk!)) { return null }
-        for (var i = 0; i < len(chunk!); i++) { out.push(chunk![i]) }
-    }
-    return null
-}
-
-fn _readPathBytes(path: Path) -> Array<u8>? {
-    var file = File.open(path)
-    if (file == null) { return null }
-    var out = _readAll(file!)
-    file!.close()
-    return out
-}
-
-fn _decodeUtf8(bytes: Array<u8>) -> string? {
-    try {
-        return string.fromUtf8(bytes[:])
-    } catch (e: Utf8Error) {
-        return null
+    // Closing again does nothing.
+    close() throws(Failure) {
+        if (!__fileClose(this._storage)) { throw _refused(this._name, "close") }
     }
 }
 
+// Lines of an open File, standard input included. A line is returned as soon
+// as its end arrives.
 export final class BufReader {
     private _file: File
     private _buffer: Array<u8>
     private _cursor: i64
-    private _chunkSize: i64
-    private _eof: bool
+    private _ended: bool
 
-    private init(file: File, chunkSize: i64) {
+    init(file: File) {
         this._file = file
-        this._buffer = Array<u8>(0)
+        this._buffer = Array<u8>()
         this._cursor = 0
-        this._chunkSize = chunkSize
-        this._eof = false
+        this._ended = false
     }
 
-    static open(path: Path, chunkSize: i64 = 131072) -> BufReader? {
-        if (chunkSize <= 0) { return null }
-        var file = File.open(path)
-        if (file == null) { return null }
-        return BufReader(file!, chunkSize)
-    }
-
-    private fill() -> bool {
-        if (this._eof) { return false }
-        var chunk = this._file.read(this._chunkSize)
-        if (chunk == null || len(chunk!) == 0) {
-            this._buffer = Array<u8>(0)
-            this._cursor = 0
-            this._eof = true
-            return false
-        }
-        this._buffer = chunk!
+    private _fill() throws(Failure) -> bool {
+        if (this._ended) { return false }
+        const chunk = this._file.read(READ_CHUNK_SIZE)
         this._cursor = 0
-        return true
+        this._ended = len(chunk) == 0
+        this._buffer = chunk
+        return !this._ended
     }
 
-    readLine() -> string? {
-        var out = Array<u8>()
+    // The line without its "\n" or "\r\n", or null at the end of the input.
+    readLine() throws(Failure) -> string? {
+        // The start of a line that continues past the buffer.
+        var carried = Array<u8>()
         while (true) {
-            if (this._cursor >= len(this._buffer) && !this.fill()) {
-                if (len(out) == 0) { return null }
-                return string.fromUtf8Lossy(out[:])
+            if (this._cursor >= len(this._buffer) && !this._fill()) {
+                if (len(carried) == 0) { return null }
+                return _text(carried[:], this._file.path().raw)
             }
-            var value = this._buffer[this._cursor]
-            this._cursor = this._cursor + 1
-            if (value == 10) {
-                if (len(out) > 0 && out[len(out) - 1] == 13) { out.pop() }
-                return string.fromUtf8Lossy(out[:])
+            const buffer = this._buffer
+            const start = this._cursor
+            var end = start
+            while (end < len(buffer) && buffer[end] != 10) { end++ }
+            const found = end < len(buffer)
+            this._cursor = end + 1
+            if (!found || len(carried) > 0) {
+                for (var i = start; i < end; i++) { carried.push(buffer[i]) }
+                if (!found) { continue }
+                if (len(carried) > 0 && carried[len(carried) - 1] == 13) { carried.pop() }
+                return _text(carried[:], this._file.path().raw)
             }
-            out.push(value)
+            if (end > start && buffer[end - 1] == 13) { end-- }
+            return _text(buffer[start:end], this._file.path().raw)
         }
         return null
     }
 
-    close() -> bool {
-        this._eof = true
-        return this._file.close()
-    }
+    close() throws(Failure) { this._file.close() }
 }
 
-export final class LineIterator {
-    private _reader: BufReader
-    private _next: string?
-    private _done: bool
-
-    init(reader: BufReader) {
-        this._reader = reader
-        this._next = null
-        this._done = false
-        this._next = reader.readLine()
-        if (this._next == null) {
-            this._done = true
-            reader.close()
-        }
-    }
-
-    private advance() {
-        this._next = this._reader.readLine()
-        if (this._next == null) {
-            this._done = true
-            this._reader.close()
-        }
-    }
-
-    hasNext() -> bool { return !this._done }
-
-    next() -> string? {
-        if (this._done) { return null }
-        var value = this._next
-        this.advance()
-        return value
-    }
-}
-
-// Writing is open, drain, close. Each of the three rules below is policy, which
-// is why it lives here rather than behind the host boundary:
-//
-//   - the drain loop, which keeps a short write (a signal, a full pipe) from
-//     silently truncating the output;
-//   - "no progress is a failure", so a stream that accepts nothing is not
-//     retried forever;
-//   - "a failed close is a failed write", because a deferred write can fail at
-//     close and nowhere earlier.
-//
-// The host boundary underneath is one write that reports what it accepted.
-fn _drainBytes(file: File, data: Array<u8>) -> bool {
-    var off = 0
-    while (off < len(data)) {
-        var n = file.write(data, off)
-        if (n <= 0) { return false }
-        off = off + n
-    }
-    return true
-}
-
-// The offset counts bytes, so the bound has to be the byte length: len(data)
-// would be the scalar count and would stop early on any non-ASCII content.
-fn _drainStr(file: File, data: string) -> bool {
-    var off = 0
-    var total = len(data.bytes())
-    while (off < total) {
-        var n = file.writeString(data, off)
-        if (n <= 0) { return false }
-        off = off + n
-    }
-    return true
-}
-
-// The close is issued before the drain result is consulted, so a failed write
-// still releases the descriptor.
-fn _publishStr(path: Path, data: string, append: bool) -> bool {
-    var file = File.openWrite(path, append)
-    if (file == null) { return false }
-    var ok = _drainStr(file!, data)
-    return file!.close() && ok
-}
-
-fn _publishBytes(path: Path, data: Array<u8>, append: bool) -> bool {
-    var file = File.openWrite(path, append)
-    if (file == null) { return false }
-    var ok = _drainBytes(file!, data)
-    return file!.close() && ok
-}
-
-// Transfer bytes directly like print(), including on Windows. Flush the
-// borrowed stream once after the complete string has been accepted.
-// Dropping this wrapper leaves the process stream open for other users.
-fn _writeStdStream(file: File, data: string) -> bool {
-    return _drainStr(file, data) && file.flush()
-}
-
-// BufWriter batches byte writes in memory. Each flush rewrites the destination
-// from the current buffer. Reset clears the buffer for the next file image.
-//
-// The publish step is `io.flushWriter(w)` rather than a `w.flush()` method, and
-// deliberately so: a method on a stdlib class that reaches a suspending leaf
-// through an Xray function does not survive coroutine lowering today, because
-// two of the compiler's four suspendability oracles seed only from `net`. This
-// is the same shape net.xr already uses -- every one of its I/O entry points is
-// a module-level function over an opaque handle, and not one is a method. See
-// blockers/a-stdlib-class-method-cannot-reach-suspending-leaf-indirectly.md.
+// Buffered output to an open File. Nothing is written when a BufWriter is
+// dropped: call close, which sends the rest and reports whether it arrived.
+// After a failed write every later call throws that error again.
 export final class BufWriter {
-    private _path: Path
+    private _file: File
     private _buffer: Array<u8>
+    private _capacity: i64
+    private _failure: Failure?
 
-    init(path: Path, capacity: i64 = 131072) {
-        this._path = path
+    init(file: File, capacity: i64 = 131072) {
+        this._file = file
         this._buffer = Array<u8>()
-        this._buffer.reserve(capacity)
+        this._capacity = capacity
+        this._failure = null
+        if (capacity > 0) { this._buffer.reserve(capacity) }
     }
 
-    write(data: Slice<u8>) -> i64 {
-        // End the source borrow before growing the buffer.
-        var chunk: Array<u8> = copy data[:]
-        var count = len(chunk)
-        for (var i = 0; i < count; i++) { this._buffer.push(chunk[i]) }
-        return count
+    write(data: Slice<u8>) throws(Failure) {
+        // Ends the loan of the caller before this object changes.
+        const bytes: Array<u8> = copy data
+        if (len(this._buffer) + len(bytes) > this._capacity) { this.flush() }
+        if (this._failure != null) { throw this._failure! }
+        if (len(bytes) >= this._capacity) {
+            this._send(bytes)
+            return
+        }
+        // Filled outside the object, where a push is one store.
+        var buffer = this._buffer
+        this._buffer = Array<u8>()
+        for (value in bytes) { buffer.push(value) }
+        this._buffer = buffer
     }
 
-    writeBytes(data: Array<u8>) -> i64 { return this.write(data[:]) }
-
-    writeString(data: string) -> i64 {
-        var bytes = data.copyBytes()
-        return this.write(bytes[:])
+    private _send(bytes: Array<u8>) throws(Failure) {
+        try {
+            this._file.write(bytes[:])
+        } catch (e: Failure) {
+            this._failure = e
+            throw e
+        }
     }
 
-    path() -> Path { return this._path }
+    writeString(text: string) throws(Failure) { this.write(text.bytes()) }
 
-    bytes() -> Array<u8> { return this._buffer }
+    flush() throws(Failure) {
+        if (this._failure != null) { throw this._failure! }
+        if (len(this._buffer) == 0) { return }
+        this._send(this._buffer)
+        this._buffer.clear()
+    }
 
-    reset() { this._buffer.clear() }
-
-    size() -> i64 { return len(this._buffer) }
+    // The file is closed even when the last write failed. Without a buffer,
+    // a later write goes to the closed file and is refused there.
+    close() throws(Failure) {
+        this._capacity = 0
+        try {
+            this.flush()
+        } catch (e: Failure) {
+            try { this._file.close() } catch (ignored: Failure) { }
+            throw e
+        }
+        this._file.close()
+    }
 }
 
-export fn flushWriter(writer: BufWriter) -> bool {
-    return _publishBytes(writer.path(), writer.bytes(), false)
-}
-
-export fn appendFile(path: Path, data: string) -> bool { return _publishStr(path, data, true) }
-export fn chmod(path: Path, mode: i64) -> bool { return __chmod(path, mode) }
-export fn chdir(path: Path) -> bool { return __chdir(path) }
-// A copy is a read-write pump over the two handles. The platform zero-copy
-// calls that used to back this (fcopyfile, sendfile, CopyFileA) are gone: only
-// the VM ever had them, so the two backends disagreed on what a copy reached,
-// and the pump is the same policy on both. The destination's close is part of
-// the result because a deferred write can fail there; the source's is not,
-// which is what the C implementation already did.
-fn _pump(input: File, output: File) -> bool {
+// Pipes and standard input have no size to ask for.
+fn _readAll(file: File) throws(Failure) -> Array<u8> {
+    var out: Array<u8> = []
     while (true) {
-        var chunk = input.read(65536)
-        if (chunk == null) { return false }
-        if (len(chunk!) == 0) { return true }
-        if (!_drainBytes(output, chunk!)) { return false }
+        const chunk = file.read(READ_CHUNK_SIZE)
+        if (len(chunk) == 0) { return out }
+        if (len(out) > MAX_IN_MEMORY_READ_BYTES - len(chunk)) {
+            throw host.failure(host.TOO_LARGE, file.path().raw, "read")
+        }
+        for (var i = 0; i < len(chunk); i++) { out.push(chunk[i]) }
     }
-    return true
+    return out
 }
 
-// Copying a file onto itself would truncate it before reading it, through the
-// same name or another link to it, so it is refused when both names denote one
-// file (equal device and file number, as stat reports them for the target).
-fn _sameFile(a: Path, b: Path) -> bool {
-    var left = __stat(a)
-    var right = __stat(b)
-    return left != null && right != null && left!.device == right!.device && left!.inode == right!.inode
-}
-
-export fn copyFile(src: Path, dst: Path) -> bool {
-    if (_sameFile(src, dst)) { return false }
-    var input = File.open(src)
-    if (input == null) { return false }
-    var output = File.openWrite(dst, false)
-    if (output == null) {
-        input!.close()
-        return false
+export fn readFileBytes(path: Path) throws(Failure) -> Array<u8> {
+    const file = File.open(path)
+    const metadata = __stat(path)
+    if (metadata == null || !metadata!.isFile) { return _readAll(file) }
+    if (metadata!.size >= MAX_IN_MEMORY_READ_BYTES) {
+        throw host.failure(host.TOO_LARGE, path.raw, "read")
     }
-    var ok = _pump(input!, output!)
-    var published = output!.close() && ok
-    input!.close()
-    return published
+    // The size is a hint: some files report zero, and a file can grow. One
+    // byte more than the size shows whether anything follows.
+    var out = file.read(metadata!.size + 1)
+    const rest = _readAll(file)
+    if (len(rest) > 0) { out.appendFrom(rest[:]) }
+    return out
 }
 
-export fn cwd() -> Path { return Path(os.getcwd()) }
+export fn readFile(path: Path) throws(Failure) -> string {
+    const bytes = readFileBytes(path)
+    return _text(bytes[:], path.raw)
+}
+
+export fn readLines(path: Path) throws(Failure) -> Array<string> {
+    const reader = BufReader(File.open(path))
+    var out: Array<string> = []
+    while (true) {
+        const line = reader.readLine()
+        if (line == null) { return out }
+        out.push(line!)
+    }
+    return out
+}
+
+export fn readStdinBytes() throws(Failure) -> Array<u8> { return _readAll(File.stdin()) }
+export fn readStdin() throws(Failure) -> string {
+    const bytes = readStdinBytes()
+    return _text(bytes[:], "<stdin>")
+}
+
+fn _publish(path: Path, data: Slice<u8>, mode: OpenMode) throws(Failure) {
+    const file = File.open(path, mode)
+    file.write(data)
+    file.close()
+}
+
+fn _publishText(path: Path, text: string, mode: OpenMode) throws(Failure) {
+    const file = File.open(path, mode)
+    file.writeString(text)
+    file.close()
+}
+
+export fn writeFile(path: Path, text: string) throws(Failure) { _publishText(path, text, OpenMode.Truncate) }
+export fn writeFileBytes(path: Path, data: Slice<u8>) throws(Failure) { _publish(path, data, OpenMode.Truncate) }
+export fn appendFile(path: Path, text: string) throws(Failure) { _publishText(path, text, OpenMode.Append) }
+export fn writeStdout(text: string) throws(Failure) { File.stdout().writeString(text) }
+export fn writeStderr(text: string) throws(Failure) { File.stderr().writeString(text) }
+
+export fn stat(path: Path) throws(Failure) -> FileStat {
+    const raw = __stat(path)
+    if (raw == null) { throw _refused(path.raw, "inspect") }
+    const found = raw!
+    return FileStat{size: found.size, mode: found.mode, mtime: found.mtime, atime: found.atime,
+        ctime: found.ctime, uid: found.uid, gid: found.gid, isFile: found.isFile, isDir: found.isDir,
+        isSymlink: found.isSymlink}
+}
+
+// These four answer false when the host does not say, for example without
+// permission to look. stat reports why.
 export fn exists(path: Path) -> bool { return __stat(path) != null }
-export fn fileSize(path: Path) -> i64 {
-    var raw = __stat(path)
-    if (raw == null) { return -1 }
-    return raw!.size
-}
-export fn isDir(path: Path) -> bool {
-    var raw = __stat(path)
-    return raw != null && raw!.isDir
-}
 export fn isFile(path: Path) -> bool {
-    var raw = __stat(path)
+    const raw = __stat(path)
     return raw != null && raw!.isFile
 }
+export fn isDir(path: Path) -> bool {
+    const raw = __stat(path)
+    return raw != null && raw!.isDir
+}
 // The question is about the named entry, not its target: a link whose target
-// is missing is still a link. Only a link has a link text to read.
-export fn isSymlink(path: Path) -> bool {
-    return __readlink(path) != null
-}
-export fn mkdir(path: Path) -> bool { return __mkdir(path) }
-// Each mutation uses an exact original prefix. Lexical normalization could
-// change the meaning of a parent traversal after a filesystem link.
-fn _ensureDir(dir: Path) -> bool {
-    if (__mkdir(dir)) { return true }
-    return isDir(dir)
+// is missing is still a link.
+export fn isSymlink(path: Path) -> bool { return __readlink(path) != null }
+
+export fn chmod(path: Path, mode: i64) throws(Failure) {
+    // A host would drop the bits it does not know.
+    if (mode < 0 || mode > 0o7777) { throw host.failure(host.BAD_ARGUMENT, path.raw, "change") }
+    if (!__chmod(path, mode)) { throw _refused(path.raw, "change") }
 }
 
-export fn mkdirp(path: Path) -> bool {
-    const raw=path.toString()
-    if (len(raw)==0) { return false }
-    const windows=pathutil.sep=="\\"
-    const prefix=pathlex.root(raw,windows)
-    if (!prefix.valid || prefix.end==len(raw)) { return isDir(path) }
-    // A root, share or namespace is observed, never created as an ancestor.
-    if (prefix.end>0 && !isDir(Path(raw.slice(0,prefix.end)))) { return false }
-    var i=prefix.end
-    while (i<len(raw)) {
-        if (pathlex.separator(raw.slice(i,i+1),windows,prefix.verbatim)) {
-            if (i>prefix.end && !pathlex.separator(raw.slice(i-1,i),windows,prefix.verbatim)) {
-                if (!_ensureDir(Path(raw.slice(0,i)))) { return false }
-            }
+// Updates the times of an existing file or directory, or creates the file.
+export fn touch(path: Path) throws(Failure) {
+    if (__utimeNow(path)) { return }
+    const reason = host.refusal()
+    if (reason != host.NOT_FOUND) { throw host.failure(reason, path.raw, "touch") }
+    _publishText(path, "", OpenMode.Append)
+}
+
+// Two names can denote one file through a link, and opening the target would
+// empty it. The host numbers of the file decide, not the names.
+fn _sameFile(a: Path, b: Path) -> bool {
+    const left = __stat(a)
+    if (left == null) { return false }
+    const right = __stat(b)
+    return right != null && left!.device == right!.device && left!.inode == right!.inode
+}
+
+// Copies the content and the permission bits. The source is open before the
+// target is touched. A copy that fails later can leave a partial target.
+export fn copyFile(source: Path, target: Path) throws(Failure) {
+    const input = File.open(source)
+    const mode = stat(source).mode
+    if (_sameFile(source, target)) { throw host.failure(host.SAME_FILE, target.raw, "copy to") }
+    const output = File.open(target, OpenMode.Truncate)
+    while (true) {
+        const chunk = input.read(READ_CHUNK_SIZE)
+        if (len(chunk) == 0) { break }
+        output.write(chunk[:])
+    }
+    output.close()
+    chmod(target, mode)
+}
+
+export fn rename(source: Path, target: Path) throws(Failure) {
+    if (__rename(source, target)) { return }
+    const reason = host.refusal()
+    // The host does not say which name was missing. With the source still
+    // there, it was the directory of the target.
+    const missing = reason == host.NOT_FOUND && (exists(source) || isSymlink(source)) ? target : source
+    throw host.failure(reason, missing.raw, "rename")
+}
+
+export fn symlink(source: Path, link: Path) throws(Failure) {
+    if (!__symlink(source, link)) { throw _refused(link.raw, "create") }
+}
+export fn readlink(path: Path) throws(Failure) -> Path {
+    const raw = __readlink(path)
+    if (raw == null) { throw _refused(path.raw, "read") }
+    return Path(raw!)
+}
+export fn realpath(path: Path) throws(Failure) -> Path {
+    const raw = __realpath(path)
+    if (raw == null) { throw _refused(path.raw, "resolve") }
+    return Path(raw!)
+}
+
+// An existing directory is fine; another existing entry is NotDirectory.
+export fn mkdir(path: Path) throws(Failure) {
+    if (!__mkdir(path)) { throw _refused(path.raw, "create") }
+}
+
+// A host can refuse to create a directory that is already there, such as a
+// mount point. What matters is that the directory exists.
+fn _ensureDir(path: Path) throws(Failure) {
+    if (__mkdir(path)) { return }
+    const reason = host.refusal()
+    if (!isDir(path)) { throw host.failure(reason, path.raw, "create") }
+}
+
+fn _requireDir(path: Path) throws(Failure) {
+    if (!stat(path).isDir) { throw Failure.NotDirectory { path: path.raw } }
+}
+
+// Each step creates an exact prefix of the path. Normalizing it first could
+// change what ".." means behind a link.
+export fn mkdirp(path: Path) throws(Failure) {
+    const raw = path.raw
+    const windows = pathutil.sep == "\\"
+    const prefix = pathlex.root(raw, windows)
+    if (!prefix.valid || prefix.end == len(raw)) {
+        _requireDir(path)
+        return
+    }
+    // A root, share or namespace is there or not; it is never created.
+    if (prefix.end > 0) { _requireDir(Path(raw.slice(0, prefix.end))) }
+    for (var i = prefix.end + 1; i < len(raw); i++) {
+        if (pathlex.separator(raw.slice(i, i + 1), windows, prefix.verbatim) &&
+            !pathlex.separator(raw.slice(i - 1, i), windows, prefix.verbatim)) {
+            _ensureDir(Path(raw.slice(0, i)))
         }
-        i=i+1
     }
-    return _ensureDir(path)
-}
-export fn readFile(path: Path) -> string? {
-    var bytes = _readPathBytes(path)
-    if (bytes == null) { return null }
-    return _decodeUtf8(bytes!)
-}
-export fn readFileBytes(path: Path) -> Array<u8>? { return _readPathBytes(path) }
-export fn readStdin() -> string? {
-    var bytes = _readAll(File.stdin())
-    if (bytes == null) { return null }
-    return _decodeUtf8(bytes!)
-}
-export fn readStdinBytes() -> Array<u8>? { return _readAll(File.stdin()) }
-export fn remove(path: Path) -> bool { return __remove(path) }
-// Removal descends into real directories only. A symlink is removed as the
-// link it is, never followed, so a link pointing outside the tree cannot make
-// the walk delete anything beyond it. The depth ceiling matches the recursive
-// listing's; the C implementation had none and a deep enough tree exhausted
-// the stack. A directory's own removal is attempted even when a child failed,
-// which reports the failure while still clearing what it can.
-fn _removeTree(path: Path, depth: i64) -> bool {
-    if (depth >= 64) { return false }
-    var metadata = __stat(path)
-    // stat follows links, so a dangling symlink has no metadata. Removing it
-    // directly preserves the no-follow rule even when its target was already
-    // removed earlier in the directory walk.
-    if (metadata == null) { return __remove(path) }
-    if (!metadata!.isDir || metadata!.isSymlink) { return __remove(path) }
-
-    var names = _readDirNames(path)
-    if (names == null) { return false }
-    var ok = true
-    for (var i = 0; i < len(names!); i++) {
-        var child = pathutil.join(path, Path(names![i]))
-        if (!_removeTree(child, depth + 1)) { ok = false }
-    }
-    return __rmdir(path) && ok
+    _ensureDir(path)
 }
 
-export fn removeAll(path: Path) -> bool {
-    return _removeTree(path, 0)
-}
-export fn rename(old: Path, newPath: Path) -> bool { return __rename(old, newPath) }
-export fn symlink(source: Path, link: Path) -> bool { return __symlink(source, link) }
-// Update the timestamps first and fall back to creating the file, in that
-// order: a directory accepts the timestamp update but cannot be created as a
-// file, so trying creation first would report failure for a path that touch
-// handles. Appending nothing creates a missing file without truncating an
-// existing one.
-export fn touch(path: Path) -> bool {
-    if (__utimeNow(path)) { return true }
-    return _publishStr(path, "", true)
-}
-export fn writeFile(path: Path, data: string) -> bool { return _publishStr(path, data, false) }
-export fn writeFileBytes(path: Path, data: Array<u8>) -> bool {
-    return _publishBytes(path, data, false)
-}
-export fn writeStderr(data: string) -> bool { return _writeStdStream(File.stderr(), data) }
-export fn writeStdout(data: string) -> bool { return _writeStdStream(File.stdout(), data) }
-
-export fn stat(path: Path) -> FileStat? {
-    var raw = __stat(path)
-    if (raw == null) { return null }
-    return FileStat(raw!.size, raw!.mode, raw!.mtime, raw!.atime, raw!.ctime,
-                    raw!.uid, raw!.gid, raw!.isFile, raw!.isDir, raw!.isSymlink)
-}
-
-// The root comes from the os module, which owns the environment chain. Any
-// trailing separator is trimmed here so the join never doubles one -- macOS
-// sets TMPDIR with a trailing slash, and the old C join produced a doubled
-// separator in every temporary path built on it. Only the unique-name
-// creation is left to the host, because it has to be atomic.
+// The unique name and the creation are one host request, so no other program
+// can take the name in between. The os module decides where.
 fn _tempRoot() -> string {
-    const root=os.tmpdir()
-    const windows=pathutil.sep=="\\"
-    const prefix=pathlex.root(root,windows)
-    var end=len(root)
-    while (end>prefix.end && pathlex.separator(root.slice(end-1,end),windows,prefix.verbatim)) {
-        end=end-1
+    const root = os.tmpdir()
+    const windows = pathutil.sep == "\\"
+    const prefix = pathlex.root(root, windows)
+    var end = len(root)
+    while (end > prefix.end && pathlex.separator(root.slice(end - 1, end), windows, prefix.verbatim)) {
+        end = end - 1
     }
-    return root.slice(0,end)
+    return root.slice(0, end)
+}
+export fn createTempDir() throws(Failure) -> Path {
+    const root = _tempRoot()
+    const made = __makeTempDir(root)
+    if (made == null) { throw _refused(root, "create in") }
+    return made!
+}
+export fn createTempFile() throws(Failure) -> Path {
+    const root = _tempRoot()
+    const made = __makeTempFile(root)
+    if (made == null) { throw _refused(root, "create in") }
+    return made!
 }
 
-export fn tempDir() -> Path? {
-    return __makeTempDir(_tempRoot())
-}
-
-export fn tempFile() -> Path? {
-    return __makeTempFile(_tempRoot())
-}
-
-export fn readlink(path: Path) -> Path? {
-    var raw = __readlink(path)
-    if (raw == null) { return null }
-    return Path(raw!)
-}
-
-export fn realpath(path: Path) -> Path? {
-    var raw = __realpath(path)
-    if (raw == null) { return null }
-    return Path(raw!)
-}
-
-fn _scanDirNames(path: Path) -> Array<string>? {
-    var handle = __dirOpen(path)
-    if (handle == 0) { return null }
-    defer { __dirClose(handle) }
+// Sorted, so that callers do not depend on the order of the host.
+fn _names(path: Path) throws(Failure) -> Array<string> {
+    const cursor = __dirOpen(path)
+    if (cursor == 0) { throw _refused(path.raw, "list") }
     var names: Array<string> = []
     while (true) {
-        const name = __dirNext(handle)
-        if (name == null) { return names }
-        // The host cursor omits the two navigation entries and returns every other name.
+        const name = __dirNext(cursor)
+        if (name == null) { break }
         names.push(name!)
     }
-    return null
-}
-
-fn _readDirNames(path: Path) -> Array<string>? {
-    var read = _scanDirNames(path)
-    if (read == null) { return null }
-    // Release the host cursor before the in-memory sort.
-    var names = read!
+    // The end of the directory records no refusal.
+    const reason = host.refusal()
+    __dirClose(cursor)
+    if (reason != 0) { throw host.failure(reason, path.raw, "list") }
     names.sort()
     return names
 }
 
-// A path that cannot be listed answers null rather than an empty array: an
-// empty directory and a path that is not a directory are different answers,
-// and returning the same value for both hides the second. Names are sorted so
-// callers do not inherit platform-specific directory iteration order.
-export fn readDir(path: Path) -> Array<Path>? {
-    var raws = _readDirNames(path)
-    if (raws == null) { return null }
+// The names in a directory, without "." and "..".
+export fn readDir(path: Path) throws(Failure) -> Array<Path> {
     var out: Array<Path> = []
-    for (var i = 0; i < len(raws!); i++) { out.push(Path(raws![i])) }
+    for (name in _names(path)) { out.push(Path(name)) }
     return out
 }
 
-// Entries use host-native relative paths; the walk stops at 64 levels. A symlinked directory is listed
-// but not descended into, so a cycle through one cannot make the walk repeat.
-fn _walkDir(full: string, rel: string, depth: i64, out: ref Array<string>) {
-    if (depth >= 64) { return }
-    var names = _readDirNames(Path(full))
-    if (names == null) { return }
-    for (var i = 0; i < len(names!); i++) {
-        var name = names![i]
-        var childFull = pathutil.join(Path(full),Path(name)).raw
-        var childRel = pathutil.join(Path(rel),Path(name)).raw
-        out.push(childRel)
-        var child = Path(childFull)
-        var metadata = __stat(child)
-        if (metadata != null && metadata!.isDir && !metadata!.isSymlink) {
-            _walkDir(childFull, childRel, depth + 1, ref out)
+// A link to a directory is an entry, not a directory to walk: it can lead out
+// of the tree or back into it.
+fn _isTree(path: Path) -> bool {
+    const raw = __stat(path)
+    return raw != null && raw!.isDir && !raw!.isSymlink
+}
+
+fn _pushReversed(pending: ref Array<string>, directory: Path, names: Array<string>) {
+    for (var i = len(names) - 1; i >= 0; i--) {
+        pending.push(pathutil.join(directory, Path(names[i])).raw)
+    }
+}
+
+// Every entry below a directory as a path relative to it, each directory
+// before its content.
+export fn readDirRecursive(path: Path) throws(Failure) -> Array<Path> {
+    var out: Array<Path> = []
+    var pending: Array<string> = []
+    _pushReversed(ref pending, Path(""), _names(path))
+    while (len(pending) > 0) {
+        const entry = Path(pending.pop()!)
+        out.push(entry)
+        const full = pathutil.join(path, entry)
+        if (_isTree(full)) { _pushReversed(ref pending, entry, _names(full)) }
+    }
+    return out
+}
+
+// A file, a link or an empty directory. A link is removed, not its target.
+export fn remove(path: Path) throws(Failure) {
+    if (!__remove(path)) { throw _refused(path.raw, "remove") }
+}
+
+// Removes a directory with its content. It goes on past an entry that cannot
+// be removed and then throws the first error.
+export fn removeAll(path: Path) throws(Failure) {
+    if (!_isTree(path)) {
+        remove(path)
+        return
+    }
+    var first: Failure? = null
+    var directories: Array<Path> = [path]
+    for (var i = 0; i < len(directories); i++) {
+        const directory = directories[i]
+        try {
+            for (name in _names(directory)) {
+                const child = pathutil.join(directory, Path(name))
+                if (_isTree(child)) { directories.push(child) }
+                else if (!__remove(child) && first == null) { first = _refused(child.raw, "remove") }
+            }
+        } catch (e: Failure) {
+            if (first == null) { first = e }
         }
     }
-}
-
-export fn readDirRecursive(path: Path) -> Array<Path>? {
-    if (!isDir(path)) { return null }
-    var raw: Array<string> = []
-    _walkDir(path.toString(), "", 0, ref raw)
-    var out: Array<Path> = []
-    for (var i = 0; i < len(raw); i++) { out.push(Path(raw[i])) }
-    return out
-}
-
-export fn lines(path: Path) -> LineIterator? {
-    var reader = BufReader.open(path)
-    if (reader == null) { return null }
-    return LineIterator(reader!)
-}
-
-export fn readLines(path: Path) -> Array<string> {
-    var iterator = lines(path)
-    var out = Array<string>()
-    if (iterator == null) { return out }
-    while (iterator!.hasNext()) {
-        var line = iterator!.next()
-        if (line != null) { out.push(line!) }
+    while (len(directories) > 0) {
+        const directory = directories.pop()!
+        if (!__remove(directory) && first == null) { first = _refused(directory.raw, "remove") }
     }
-    return out
+    if (first != null) { throw first! }
 }

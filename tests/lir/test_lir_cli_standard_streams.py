@@ -24,11 +24,14 @@ def main():
             (large, b"262162\ntrue\ntrue\ntrue\n", b""),
             (b"", b"0\nfalse\nfalse\nfalse\n", b""),
         ],
-        fixtures / "io_stdin_binary.xr": [(b"\0\x1a\xffA\n", b"true\n" * 4, b"")],
+        fixtures / "io_stdin_binary.xr": [(b"\0\x1a\xffA\n", b"true\n" * 3, b"")],
         fixtures / "io_raw_streams.xr": [(b"", b"stdout-without-newline", b"stderr-without-newline")],
         fixtures / "io_borrowed_streams.xr": [
-            (b"x" + payload, b"-1\ntrue\ntrue\ntrue\ntrue\nfalse\n-1\ntrue\n" + payload +
-             b"5\ntrue\ntrue\nagaintrue\ntrue\n", b"error\n"),
+            (b"x" + payload, b"write to stdin: cannot write <stdin>: file is not open for writing\n"
+             b"read from stdout: cannot read <stdout>: file is not open for reading\nclose stdin done\n"
+             b"read after close: cannot read <stdin>: file is closed\nclose alias done\n"
+             b"write after close: cannot write <stdout>: file is closed\nclose again done\n" + payload +
+             b"again\n", b"error\n"),
         ],
     }
     with TemporaryDirectory(prefix="xray-streams-") as directory:

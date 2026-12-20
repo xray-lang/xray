@@ -2,24 +2,18 @@
 import io
 import path
 
-var root = io.tempDir()!
+var root = try! io.createTempDir()
 var file = path.join(root, path.from("touch.txt"))
 
-print(io.touch(file))
+try! io.touch(file)
 print(io.exists(file))
-print(io.fileSize(file))
+print((try! io.stat(file)).size)
 
-print(io.writeFile(file, "payload"))
-var before = io.stat(file)
-print(before != null)
-print(io.touch(file))
-var after = io.stat(file)
-print(after != null)
-print(io.readFile(file) == "payload")
-if (before != null && after != null) {
-    print(after.mtime >= before.mtime)
-} else {
-    print(false)
-}
+try! io.writeFile(file, "payload")
+var before = try! io.stat(file)
+try! io.touch(file)
+var after = try! io.stat(file)
+print(try! io.readFile(file) == "payload")
+print(after.mtime >= before.mtime)
 
-print(io.removeAll(root))
+try! io.removeAll(root)
