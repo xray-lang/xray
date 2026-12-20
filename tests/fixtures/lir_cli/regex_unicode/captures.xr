@@ -1,0 +1,30 @@
+import regex
+
+// A failed alternative must restore the captures of its pending sibling.
+var fallback = regex.find(regex.compile("((a)(b)x|a(b))"), "ab")!
+print("[${fallback.groups[1]}][${fallback.groups[2]}][${fallback.groups[3]}][${fallback.groups[4]}]")
+
+// Ties retain branch priority. A longer match at the same start replaces it.
+var tie = regex.fullFind(regex.compile("(a)|(a)"), "a")!
+print("[${tie.groups[1]}][${tie.groups[2]}]")
+var longer = regex.find(regex.compile("(a)|(ab)"), "ab")!
+print("[${longer.groups[1]}][${longer.groups[2]}]")
+
+// Later failed extensions cannot overwrite a previously selected capture.
+var saved = regex.find(regex.compile("((a)b)+"), "aba")!
+print("[${saved.text}][${saved.groups[1]}][${saved.groups[2]}]")
+
+var repeated = regex.compile("(a)|(b)")
+var matches = regex.findAll(repeated, "ab")
+print("[${matches[0].groups[1]}][${matches[0].groups[2]}][${matches[1].groups[1]}][${matches[1].groups[2]}]")
+print(regex.replaceAll(repeated, "ab", "<$1|$2>"))
+var end = regex.find(regex.compile("($)"), "abc")!
+print("${end.start}-${end.end}[${end.groups[1]}]")
+
+// Skipping a group in the last iteration preserves its earlier capture.
+var skip = regex.fullFind(regex.compile("(a(b)?)+"), "aba")!
+print("[${skip.groups[1]}][${skip.groups[2]}]")
+var nullable = regex.find(regex.compile("((a?)*)b"), "ab")!
+print("[${nullable.groups[1]}][${nullable.groups[2]}]")
+var lazy = regex.find(regex.compile("(a+?)"), "aaa")!
+print("[${lazy.groups[1]}]")

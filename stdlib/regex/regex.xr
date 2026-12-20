@@ -17,7 +17,7 @@
 // capability, so assigning a scalar field of a parameter is E0353; marking it
 // `ref` then makes recursion impossible because a borrowed ref cannot be
 // passed to another ref parameter (E0352). Array *elements* of a read
-// parameter are writable, so all mutable state lives in Array<i64> fields.
+// parameter are writable, so the parser stores its mutable state in arrays.
 
 export final class Regex {
     pattern: string
@@ -1247,107 +1247,111 @@ fn rxNextScalarBoundary(text: Array<u8>, pos: i64) -> i64 {
     return pos + (decoded & 255)
 }
 
-// Execution scratch: thread lists, capture snapshots and the dedup marks.
-// Two preallocated lists are swapped rather than reallocated per byte.
+// Ready lists preserve branch priority. Each queued pc has one contiguous
+// block of offsets in the same order. A fresh start always comes last and
+// reads the empty snapshot without inserting a block into the pool.
 class RxX {
-    clist: Array<i64> = Array<i64>()      // pc per current thread
-    ccap: Array<i64> = Array<i64>()       // snapshot offset per current thread
+    clist: Array<i64> = Array<i64>()
     nlist: Array<i64> = Array<i64>()
-    ncap: Array<i64> = Array<i64>()
-    cpool: Array<i64> = Array<i64>()      // capture snapshots for clist
-    npool: Array<i64> = Array<i64>()      // ... for nlist
-    seen: Array<i64> = Array<i64>()       // pc -> generation, dedup
-    stack: Array<i64> = Array<i64>()      // explicit epsilon-closure stack
+    queued: Array<i64> = Array<i64>()    // pc -> last position that queued it
+    empty: Array<i64> = Array<i64>()
+    cpool: Array<i64> = Array<i64>()
+    npool: Array<i64> = Array<i64>()
+    seen: Array<i64> = Array<i64>()      // pc -> last position visited
+    stack: Array<i64> = Array<i64>()
     best: Array<i64> = Array<i64>()
-    st: Array<i64> = Array<i64>()         // [0]=gen [1]=matched
+    saved: Array<i64> = Array<i64>()
 }
 
-const RXX_GEN: i64 = 0
-const RXX_MATCHED: i64 = 1
-
-// Append a capture snapshot onto one of the two pools and return its offset.
-// srcOff < 0 means "all -1". Arrays cannot be passed as mutable parameters
-// (a plain Array parameter is a read capability, and a `ref` one cannot be
-// passed on), so the pools are reached through the owning object instead.
-fn rxSnapCopy(x: RxX, toNext: bool, fromNext: bool, ncaps: i64, srcOff: i64) -> i64 {
-    var off = len(x.cpool)
-    if (toNext) { off = len(x.npool) }
-    var i = 0
-    while (i < ncaps) {
-        var v = -1
-        if (srcOff >= 0) {
-            if (fromNext) { v = x.npool[srcOff + i] } else { v = x.cpool[srcOff + i] }
-        }
-        if (toNext) { x.npool.push(v) } else { x.cpool.push(v) }
-        i = i + 1
+// Only the first path to reach a successor can contribute to the match.
+// Discard competing paths before storing their capture offsets.
+fn rxQueue(x: RxX, pc: i64, pos: i64) {
+    if (pc < 0 || x.queued[pc] == pos) { return }
+    x.queued[pc] = pos
+    x.nlist.push(pc)
+    var slot = 0
+    var offsets = x.saved
+    var count = len(offsets)
+    while (slot < count) {
+        x.npool.push(offsets[slot])
+        slot = slot + 1
     }
-    return off
 }
 
-// Add pc, and everything reachable from it through epsilon transitions, to the
-// current or next thread list. Explicit stack, never recursion: the C
-// add_thread recursed with a 512-byte frame per level (xregex_nfa.c:233-284),
-// and Xray bounds recursion depth anyway.
-fn rxAddThread(x: RxX, prog: Array<i64>, text: Array<u8>, tbase: i64, toNext: bool,
-               pc0: i64, snap0: i64, pos: i64, ncaps: i64, gen: i64) {
+// Walk the preferred branch first. A pending alternative saves its pc on
+// the stack. Captures written above it save the old offset and a negative
+// slot marker, so resuming the alternative restores exactly those writes.
+fn rxAdvanceThread(x: RxX, prog: Array<i64>, text: Array<u8>, startAt: i64,
+                   pos: i64, entry: i64, b: i64) -> bool {
+    var pc = entry
     var base = prog[PH_INST_BASE]
-    x.stack.push(pc0)
-    x.stack.push(snap0)
-    while (len(x.stack) > 0) {
-        var snap = x.stack.pop()!
-        var pc = x.stack.pop()!
-        if (pc < 0) { continue }
-        if (x.seen[pc] == gen) { continue }
-        x.seen[pc] = gen
-        var op = prog[base + pc * INST_STRIDE + IN_OP]
-        var out = prog[base + pc * INST_STRIDE + IN_OUT]
-        var out1 = prog[base + pc * INST_STRIDE + IN_OUT1]
-        var arg = prog[base + pc * INST_STRIDE + IN_ARG]
-        if (op == OP_NOP) {
-            x.stack.push(out)
-            x.stack.push(snap)
-        } else if (op == OP_ALT) {
-            // push the low-priority branch first so the high-priority one is
-            // popped, and marked seen, first
-            x.stack.push(out1)
-            x.stack.push(snap)
-            x.stack.push(out)
-            x.stack.push(snap)
+    while (pc >= 0 && x.seen[pc] != pos) {
+        x.seen[pc] = pos
+        var inst = base + pc * INST_STRIDE
+        var op = prog[inst + IN_OP]
+        if (op == OP_ALT) {
+            x.stack.push(prog[inst + IN_OUT1])
+            pc = prog[inst + IN_OUT]
+            continue
         } else if (op == OP_CAPTURE) {
-            var ns = rxSnapCopy(x, toNext, toNext, ncaps, snap)
-            if (toNext) { x.npool[ns + arg] = pos } else { x.cpool[ns + arg] = pos }
-            x.stack.push(out)
-            x.stack.push(ns)
-        } else if (op == OP_EMPTY_WIDTH) {
-            if (rxCheckEmptyWidth(text, tbase, pos, arg)) {
-                x.stack.push(out)
-                x.stack.push(snap)
+            var slot = prog[inst + IN_ARG]
+            if (len(x.stack) > 0) {
+                x.stack.push(x.saved[slot])
+                x.stack.push(-slot - 1)
             }
-        } else if (op == OP_FAIL) {
-            // the thread dies here
-        } else {
-            if (toNext) {
-                x.nlist.push(pc)
-                x.ncap.push(snap)
-            } else {
-                x.clist.push(pc)
-                x.ccap.push(snap)
+            x.saved[slot] = pos
+            pc = prog[inst + IN_OUT]
+            continue
+        } else if (op == OP_NOP) {
+            pc = prog[inst + IN_OUT]
+            continue
+        } else if (op == OP_EMPTY_WIDTH) {
+            if (!rxCheckEmptyWidth(text, startAt, pos, prog[inst + IN_ARG])) { break }
+            pc = prog[inst + IN_OUT]
+            continue
+        } else if (op == OP_MATCH) {
+            return true
+        }
+        if (b < 0 || op == OP_FAIL) { break }
+        var out = prog[inst + IN_OUT]
+        var arg = prog[inst + IN_ARG]
+        var accepts = false
+        if (op == OP_BYTE) {
+            if (b == arg) { accepts = true }
+        } else if (op == OP_BYTE_RANGE) {
+            var lo = arg & 65535
+            var hi = arg >> 16
+            if (b >= lo && b <= hi) { accepts = true }
+        } else if (op == OP_CONT) {
+            if (b >= 128 && b <= 191) { accepts = true }
+        } else if (op == OP_UNICODE_RANGE) {
+            // Check the whole scalar here, but consume only the lead
+            // byte; the remaining bytes are eaten by the CONT chain
+            // whose base is in IN_OUT1, entered at (width - 2).
+            var dec2 = rxDecodeUtf8(text, pos)
+            if (dec2 >= 0) {
+                var cp2 = dec2 >> 8
+                var w = dec2 & 255
+                var ub = prog[PH_UNI_BASE]
+                var propId = prog[ub + arg * UNI_STRIDE]
+                var negd = prog[ub + arg * UNI_STRIDE + 1]
+                var has = __unicodeHasProp(cp2, propId)
+                if (negd == 1) { has = !has }
+                if (has) {
+                    accepts = true
+                    if (w > 1) { out = prog[inst + IN_OUT1] + (w - 2) }
+                }
             }
         }
+        if (accepts) { rxQueue(x, out, pos) }
+        break
     }
+    return false
 }
 
-// Search text[at..len). On success writes prog[PH_NCAPS] byte offsets into
-// `caps` (-1 for groups that did not participate) and returns true.
-// `anchored` restricts the search to start exactly at `at`.
-// The execution scratch is rebuilt per search. Reusing it across the repeated
-// searches that count/findAll/replace/split perform would save one object, ten
-// arrays and one push per instruction each time -- measurably the dominant cost
-// -- but it cannot be written that way here: the double buffer is swapped by
-// assigning clist/nlist, and a class-typed parameter is a read capability, so
-// the swap only compiles while `x` is a local. Doing it would mean carrying a
-// phase bit in x.st and selecting the physical array at every access. Recorded
-// as the next optimisation rather than attempted here.
+// Visit each instruction once per byte position, in branch priority order.
+// Test consuming instructions during the same walk and queue only successors
+// that can actually advance. The final position still admits empty matches.
 fn rxSearch(prog: Array<i64>, text: Array<u8>, at: i64, anchored: bool,
             caps: ref Array<i64>) -> bool {
     if (len(prog) == 0) { return false }
@@ -1361,131 +1365,88 @@ fn rxSearch(prog: Array<i64>, text: Array<u8>, at: i64, anchored: bool,
     if (startAt < 0) { startAt = 0 }
     if (startAt > n) { return false }
 
-    var x = RxX()
-    var i = 0
-    while (i < ninst) {
-        x.seen.push(-1)
-        i = i + 1
-    }
-    x.st.push(0)
-    x.st.push(0)
-    i = 0
-    while (i < ncaps) {
-        x.best.push(-1)
-        i = i + 1
+    // Skip impossible starts only when a byte test is mandatory. Stop at
+    // the first branch or assertion so nullable prefixes still see EOF.
+    var low = -1
+    var high = 255
+    var head = start
+    var remaining = ninst
+    while (head >= 0 && remaining > 0) {
+        remaining = remaining - 1
+        var lead = base + head * INST_STRIDE
+        var kind = prog[lead + IN_OP]
+        if (kind == OP_CAPTURE || kind == OP_NOP) {
+            head = prog[lead + IN_OUT]
+            continue
+        }
+        if (kind == OP_BYTE) {
+            low = prog[lead + IN_ARG]
+            high = low
+        } else if (kind == OP_BYTE_RANGE) {
+            var range = prog[lead + IN_ARG]
+            low = range & 65535
+            high = range >> 16
+        }
+        break
     }
 
-    var gen = 0
+    var x = RxX()
+    x.seen = Array<i64>(ninst, -1)
+    x.queued = Array<i64>(ninst, -1)
+    x.empty = Array<i64>(ncaps, -1)
     var matched = false
     var pos = startAt
-    while (true) {
-        // leftmost: stop injecting new start points once something matched
-        if (!matched) {
-            if (!anchored || pos == startAt) {
-                var s0 = rxSnapCopy(x, false, false, ncaps, -1)
-                rxAddThread(x, prog, text, startAt, false, start, s0, pos, ncaps, gen)
+    while (pos <= n) {
+        // The end sentinel permits assertions and matches but consumes no byte.
+        var b = -1
+        if (pos < n) { b = text[pos] as i64 }
+        if (!matched && (!anchored || pos == startAt)) {
+            if (b >= low && b <= high) { x.clist.push(start) }
+            else if (len(x.clist) == 0) {
+                pos = pos + 1
+                continue
             }
-        }
-        if (len(x.clist) == 0) {
-            if (matched) { break }
-            if (anchored && pos > startAt) { break }
-            if (pos > n) { break }
-        }
-        if (pos > n) { break }
-
-        gen = gen + 1
-        x.nlist.clear()
-        x.ncap.clear()
+        } else if (len(x.clist) == 0) { break }
         x.npool.clear()
+        x.nlist.clear()
 
         var k = 0
-        var stop = false
-        while (k < len(x.clist)) {
-            var pc = x.clist[k]
-            var snap = x.ccap[k]
-            var op = prog[base + pc * INST_STRIDE + IN_OP]
-            if (op == OP_MATCH) {
-                // Mine 1 (KEPT): leftmost-longest (POSIX), not leftmost-first.
-                // The C loop just overwrote best_caps on every MATCH
-                // (xregex_nfa.c:527-539/915-927), which only yields the longest
-                // match because of the order its thread list happened to be in.
-                // The rule is stated directly here instead: an earlier start
-                // always wins, and at an equal start the longer end wins.
-                var cs = x.cpool[snap]
-                var ce = x.cpool[snap + 1]
-                var better = !matched
-                if (matched) {
-                    if (cs < x.best[0]) { better = true }
-                    else if (cs == x.best[0] && ce > x.best[1]) { better = true }
+        while (k < len(x.clist) || len(x.stack) > 0) {
+            var pc = start
+            if (len(x.stack) > 0) {
+                pc = x.stack.pop()!
+                while (pc < 0) {
+                    var old = x.stack.pop()!
+                    x.saved[-pc - 1] = old
+                    pc = x.stack.pop()!
                 }
-                if (better) {
-                    var m = 0
-                    while (m < ncaps) {
-                        x.best[m] = x.cpool[snap + m]
-                        m = m + 1
-                    }
+            } else {
+                pc = x.clist[k]
+                var offset = k * ncaps
+                if (offset < len(x.cpool)) {
+                    var pool = x.cpool
+                    x.saved = copy pool[offset:offset + ncaps]
+                } else {
+                    x.saved = x.empty
+                }
+                k = k + 1
+            }
+            if (rxAdvanceThread(x, prog, text, startAt, pos, pc, b)) {
+                // Prefer the leftmost start, then the longest match at that start.
+                if (!matched || x.saved[0] < x.best[0] || (x.saved[0] == x.best[0] && x.saved[1] > x.best[1])) {
+                    x.best = x.saved
                 }
                 matched = true
-                // Mine 2 (KEPT): under UNGREEDY the run stops at the first
-                // match (nfa.c:532/920).
-                if (ungreedy) {
-                    stop = true
-                    k = len(x.clist)
-                }
-            } else if (pos < n) {
-                var out = prog[base + pc * INST_STRIDE + IN_OUT]
-                var out1 = prog[base + pc * INST_STRIDE + IN_OUT1]
-                var arg = prog[base + pc * INST_STRIDE + IN_ARG]
-                var b = text[pos] as i64
-                var adv = -1
-                if (op == OP_BYTE) {
-                    if (b == arg) { adv = 1 }
-                } else if (op == OP_BYTE_RANGE) {
-                    var lo = arg & 65535
-                    var hi = arg >> 16
-                    if (b >= lo && b <= hi) { adv = 1 }
-                } else if (op == OP_CONT) {
-                    if (b >= 128 && b <= 191) { adv = 1 }
-                } else if (op == OP_UNICODE_RANGE) {
-                    // Check the whole scalar here, but consume only the lead
-                    // byte; the remaining bytes are eaten by the CONT chain
-                    // whose base is in IN_OUT1, entered at (width - 2).
-                    var dec2 = rxDecodeUtf8(text, pos)
-                    if (dec2 >= 0) {
-                        var cp2 = dec2 >> 8
-                        var w = dec2 & 255
-                        var ub = prog[PH_UNI_BASE]
-                        var propId = prog[ub + arg * UNI_STRIDE]
-                        var negd = prog[ub + arg * UNI_STRIDE + 1]
-                        var has = __unicodeHasProp(cp2, propId)
-                        if (negd == 1) { has = !has }
-                        if (has) {
-                            adv = 1
-                            if (w > 1) { out = out1 + (w - 2) }
-                        }
-                    }
-                }
-                if (adv > 0) {
-                    var ns = rxSnapCopy(x, true, false, ncaps, snap)
-                    rxAddThread(x, prog, text, startAt, true, out, ns, pos + 1, ncaps, gen)
-                }
+                if (ungreedy) { break }
             }
-            k = k + 1
         }
-        if (stop) { break }
-
-        // swap the double buffers
-        var tl = x.clist
+        if (matched && ungreedy) { break }
+        var list = x.clist
         x.clist = x.nlist
-        x.nlist = tl
-        var tc = x.ccap
-        x.ccap = x.ncap
-        x.ncap = tc
-        var tp = x.cpool
+        x.nlist = list
+        var previous = x.cpool
         x.cpool = x.npool
-        x.npool = tp
-
-        if (pos >= n) { break }
+        x.npool = previous
         pos = pos + 1
     }
 
