@@ -21,8 +21,6 @@ RANDOM_BYTES_FIXTURE = ROOT / "tests/aot/basic/crypto_random_bytes_typed_error.x
 DECRYPT_FIXTURE = ROOT / "tests/aot/basic/crypto_decrypt_typed_error.xr"
 CORE_DEF = ROOT / "stdlib/defs/core.def"
 CRYPTO_SOURCE = ROOT / "stdlib/crypto/crypto.xr"
-VM_RUNTIME = ROOT / "stdlib/crypto/crypto.c"
-AOT_RUNTIME = ROOT / "src/aot/xrt_crypto.h"
 EXPECTED_OUTPUT = (
     b"true\n"
     b"CryptoError.InvalidLength\n"

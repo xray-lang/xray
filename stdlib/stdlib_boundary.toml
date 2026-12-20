@@ -54,7 +54,7 @@ layer = "L1"
 policy = "xray_semantic"
 semantic_source = "stdlib/math/math.xr"
 public_native = []
-private_native_sources = ["stdlib/math/math.c"]
+private_native_sources = ["src/runtime/native/xnative_float.c"]
 private_native_reason = "libm routines whose accuracy contract Xray arithmetic cannot restate, plus the system entropy source, consumed by math.xr"
 perf_suite = "stdlib/math"
 
@@ -106,7 +106,7 @@ semantic_source = "stdlib/regex/regex.xr"
 # Regex, RegexMatch, flag policy, caching and every module function are source
 # declarations. Literal syntax canonicalizes to the source Regex constructor.
 public_native = []
-private_native_sources = ["stdlib/regex/*.c"]
+private_native_sources = ["src/runtime/native/xnative_unicode.c"]
 private_native_reason = "Canonical Unicode property table queries"
 perf_suite = "stdlib/regex"
 
@@ -349,7 +349,7 @@ layer = "L3"
 policy = "xray_semantic"
 semantic_source = "stdlib/crypto/crypto.xr"
 public_native = []
-private_native_sources = ["stdlib/crypto/*.c"]
+private_native_sources = ["src/runtime/native/xnative_array_ops.c"]
 private_native_reason = "Platform CSPRNG and constant-time comparison consumed by crypto.xr"
 perf_suite = "stdlib/crypto"
 
