@@ -35,6 +35,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from xraytest import lir_refusal, proc
+from xraytest.build_limits import native_build_seconds
 from xraytest.diagnostics import fixture_stderr
 from xraytest.scheduler_cases import scheduler_inputs
 
@@ -138,6 +139,7 @@ def main() -> int:
         parser.error("no runnable cases matched")
 
     paranoid = lir_refusal.paranoid_build(binary)
+    build_seconds = native_build_seconds(binary, args.timeout)
     specs = lir_refusal.additional_refusals()
     for case in cases:
         if case.key in specs:
@@ -167,7 +169,7 @@ def main() -> int:
         command = [binary, "build", *(["-c"] if emit else []), source, "-o", target]
         if args.compiler and not emit:
             command += ["--cc", args.compiler]
-        result = execute(command, env, args.timeout)
+        result = execute(command, env, build_seconds)
         product = target if result[0] == 0 and target.is_file() else None
         return result, product
 

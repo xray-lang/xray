@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from xraytest.lir_refusal import paranoid_build, publish_refusal, read_catalogue, valid_lowering_refusal
 from xraytest import proc
 from xraytest.artifacts import complete_native_artifacts
+from xraytest.build_limits import native_build_seconds
 from xraytest.diagnostics import fixture_stderr
 
 
@@ -73,9 +74,8 @@ def main() -> None:
             environment.pop(variable, None)
     failures = []
 
-    # A program gets 30 seconds. Emitting and compiling C gets longer: one
-    # fixture imports io and path and generates about a megabyte of C, which a
-    # sanitizer build on a slow or shared runner compiles in over 30 seconds.
+    build_seconds = native_build_seconds(binary)
+
     def run(label, command, *, trace=False, set_env=None, timeout=30):
         child_env = environment.copy()
         if set_env is not None:
@@ -118,7 +118,7 @@ def main() -> None:
         command = [binary, "build", source, "-o", executable]
         if args.compiler:
             command += ["--cc", args.compiler]
-        return run(label + "-build", command)
+        return run(label + "-build", command, timeout=build_seconds)
 
     identity = run("version", [binary, "--version", "--json"])
     if identity[0] or identity[2]:
@@ -174,7 +174,7 @@ def main() -> None:
             name: run_fixture(name + "-vm", [binary, "run", source], case)
             for name, case in variants
         }
-        emitted = run(label + "-c", [binary, "build", "-c", source, "-o", generated])
+        emitted = run(label + "-c", [binary, "build", "-c", source, "-o", generated], timeout=build_seconds)
         if not variant_sources and "source_error" in first_case:
             expected = (source.name + first_case["source_error"]).encode("utf-8")
             lines = checked[2].splitlines()
