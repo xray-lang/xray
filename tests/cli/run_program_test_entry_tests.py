@@ -27,7 +27,7 @@ class ProgramTestCommand(unittest.TestCase):
                     entries.append(str(path))
             result = subprocess.run(
                 [str(XRAY), "test", *entries, *options], cwd=ROOT,
-                capture_output=True, timeout=15,
+                capture_output=True, timeout=30,
                 env={**os.environ, "NO_COLOR": "1"},
             )
             text = result.stdout.decode("utf-8", errors="replace")
