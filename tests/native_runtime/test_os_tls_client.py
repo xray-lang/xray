@@ -571,7 +571,8 @@ def main():
             check_managed(binary, workspace, mode)
         for ordinary_workers in (False, True):
             for mode in ("managed-async-write", "managed-async-write-timeout",
-                         "managed-async-write-close", "managed-async-write-cancel"):
+                         "managed-async-write-close", "managed-async-write-cancel",
+                         "managed-async-write-timeout-between", "managed-async-write-cancel-between"):
                 check_managed_write(binary, workspace, mode, ordinary_workers=ordinary_workers)
             for mode in ("managed-async-read", "managed-async-close", "managed-async-alias-close",
                          "managed-async-abandon-read", "managed-async-register-oom", "managed-async-cancel", "managed-async-timeout",

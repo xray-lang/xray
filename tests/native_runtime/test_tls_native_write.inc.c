@@ -11,16 +11,27 @@ typedef struct TlsWriteProbe {
     const uint8_t *bytes;
     size_t length;
     atomic_bool parked;
-    bool close;
+    bool close, between;
 } TlsWriteProbe;
 
 static void drop_tls_write(void *context) { (void)context; }
 
+/* Stay between two records until the interruption is due, so that it cannot
+ * meet a record in flight. */
+static bool tls_write_rests(const TlsWriteProbe *probe, XrtTaskResult wake) {
+    const XrtTlsWriteTask *write = &probe->operation;
+    return probe->between && write->result.count && !write->record_active && wake.kind != XRT_TASK_CANCELLED &&
+        !xrt_sched_cancel_due(xrt_execution_tasks()) && xr_time_monotonic_ms() < write->deadline;
+}
+
 static XrtTaskStep resume_tls_write(void *context, XrtTaskResult wake) {
     TlsWriteProbe *probe = context;
-    XrtTaskHandle wait = xrt_tls_write_task_step(&probe->operation, probe->bytes, probe->length, wake, 1);
+    const bool rests = tls_write_rests(probe, wake);
+    XrtTaskHandle wait = rests ? XRT_TASK_YIELD :
+        xrt_tls_write_task_step(&probe->operation, probe->bytes, probe->length, wake, 1);
     if (wait) {
-        if (wait == XRT_TASK_PARKED && !atomic_exchange_explicit(&probe->parked, true, memory_order_acq_rel)) {
+        const bool ready = probe->between ? rests : wait == XRT_TASK_PARKED;
+        if (ready && !atomic_exchange_explicit(&probe->parked, true, memory_order_acq_rel)) {
             FILE *notice = fopen("write-armed", "wb");
             CHECK(notice && fclose(notice) == 0);
         }
@@ -58,18 +69,35 @@ static XrtTaskStep start_tls_write_control(void *context, uint32_t role, const i
     return control_tls_write(context, (XrtTaskResult){0});
 }
 
+/* A write that stops before its first record sends nothing, and the
+ * connection stays usable. */
+static void cancel_unstarted_tls_write(XrtNetPoller *poller, XrtManagedHeader *owner, const XrtValuePlan *plan) {
+    const uint8_t unsent = 0x21;
+    XrtTlsWriteTask write = {0};
+    XrtTlsWriteResult result = {0};
+    CHECK(xrt_tls_write_task_begin(&write, poller, owner, plan, 1, 0) == XRT_MANAGED_OK);
+    CHECK(!xrt_tls_write_task_step(&write, &unsent, 1, (XrtTaskResult){.kind=XRT_TASK_CANCELLED,.source_id=1}, 1));
+    CHECK(xrt_tls_write_task_finish(&write, &result) == XRT_MANAGED_OK);
+    CHECK(result.outcome == XR_OS_TLS_CANCELLED && !result.count);
+    xrt_tls_write_task_drop(&write);
+}
+
 static void consume_tls_write(XrtNetPoller *poller, XrtManagedHeader *owner,
     const XrtValuePlan *plan, XrtBillingOwner *billing, const char *mode) {
-    const bool timeout = !strcmp(mode, "managed-async-write-timeout");
+    const bool timeout_between = !strcmp(mode, "managed-async-write-timeout-between");
+    const bool cancel_between = !strcmp(mode, "managed-async-write-cancel-between");
+    const bool timeout = timeout_between || !strcmp(mode, "managed-async-write-timeout");
     const bool close = !strcmp(mode, "managed-async-write-close");
-    const bool cancel = !strcmp(mode, "managed-async-write-cancel");
+    const bool cancel = cancel_between || !strcmp(mode, "managed-async-write-cancel");
     const bool interrupted = timeout || close || cancel;
     const size_t length = 16 * 1024 * 1024;
     uint8_t *bytes = malloc(length);
     CHECK(bytes);
     for (size_t i = 0; i < length; ++i) bytes[i] = (uint8_t)(i * 29u + 0x80u);
-    TlsWriteProbe probe = {.bytes=bytes,.length=length,.close=close};
+    TlsWriteProbe probe = {.bytes=bytes,.length=length,.close=close,
+        .between=timeout_between || cancel_between};
     atomic_init(&probe.parked, false);
+    cancel_unstarted_tls_write(poller, owner, plan);
     bool changed = false;
     uint64_t now = xr_time_monotonic_ms();
     CHECK(xrt_connect_socket_set_deadline(owner, plan, (int64_t)now, 0, &changed) == XRT_MANAGED_OK && changed);

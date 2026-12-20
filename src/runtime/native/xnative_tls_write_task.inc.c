@@ -47,11 +47,15 @@ static void tls_write_complete(XrtTlsWriteTask *task, XrOsTlsStatus outcome) {
         xrt_tls_stream_poll_socket(task->stream) == XR_INVALID_SOCKET);
 }
 
-static void tls_write_interrupt(XrtTlsWriteTask *task, XrOsTlsStatus outcome) {
-    if (task->record_active) {
-        (void)xrt_tls_stream_cancel(task->stream);
-        task->record_active = false;
-    }
+/* A write that stops part way closes the connection. A record in flight
+ * cannot be taken back, and a cancelled task never reports how many records
+ * the peer already has. Closing between two records as well keeps the result
+ * independent of the moment the interruption arrives. A write that sent
+ * nothing leaves the connection usable. */
+static void tls_write_end(XrtTlsWriteTask *task, XrOsTlsStatus outcome) {
+    const bool partial = task->result.count && task->result.count < task->length;
+    if (task->record_active || partial) xrt_tls_stream_close_transport(task->stream);
+    task->record_active = false;
     tls_write_complete(task, outcome);
 }
 
@@ -72,11 +76,11 @@ XR_FUNC XrtTaskHandle xrt_tls_write_task_step(XrtTlsWriteTask *task, const uint8
         }
     }
     if (cancelled) {
-        tls_write_interrupt(task, XR_OS_TLS_CANCELLED);
+        tls_write_end(task, XR_OS_TLS_CANCELLED);
         return NULL;
     }
     if (!task->carrier || !xrt_connect_secure_io_lock(task->connection, task->carrier)) {
-        tls_write_interrupt(task, XR_OS_TLS_CLOSED);
+        tls_write_end(task, XR_OS_TLS_CLOSED);
         return NULL;
     }
     XrOsTlsStatus outcome = observed;
@@ -114,7 +118,7 @@ XR_FUNC XrtTaskHandle xrt_tls_write_task_step(XrtTlsWriteTask *task, const uint8
         outcome = tls_ready_failure(armed);
     }
     if (outcome == XR_OS_TLS_WRITTEN && task->result.count < length) return XRT_TASK_YIELD;
-    tls_write_interrupt(task, outcome);
+    tls_write_end(task, outcome);
     return NULL;
 }
 
