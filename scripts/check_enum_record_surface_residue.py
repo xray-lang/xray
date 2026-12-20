@@ -104,7 +104,7 @@ def _collect_current_declarations(token_sets):
                         f"{path}:{token.line}: enum methods no longer use 'fn'"
                     )
                     break
-                if token.spelling in ("@", "static", "ref", "move"):
+                if token.spelling in ("@", "static", "ref", "move", "unsafe"):
                     break
                 if token.kind != "identifier":
                     cursor += 1

@@ -470,6 +470,8 @@ static XrXirStatus class_declaration_method(const XirClassMethodRead *input, uin
     status = class_method_declared_no_suspend(input, parent, &promised, control);
     if (status != XR_XIR_OK) return status;
     const XrXirFunctionIdentity *identity = &input->domain->declarations->functions[entry];
+    if ((identity->promises ^ input->domain->declarations->functions[parent].promises) & XR_XIR_FUNCTION_UNSAFE)
+        return XR_XIR_BAD_TYPE;
     return promised && !(identity->promises & XR_XIR_FUNCTION_NO_SUSPEND) ? XR_XIR_BAD_TYPE : XR_XIR_OK;
 }
 

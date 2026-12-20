@@ -1767,7 +1767,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         const XrLirValueData *formal = &f->values[v->operands[0] - 1];
         if (!formal->parameter || formal->block || v->type != formal->type || v->edge_count ||
             !lir_consumed_formal(f, v->operands[0]) ||
-            (formal->type == XR_LIR_ARRAY && !xr_lir_identity_free_owner(XR_LIR_ARRAY, formal->array_element)))
+            (formal->type == XR_LIR_ARRAY && !xr_lir_identity_free_owner(XR_LIR_ARRAY, formal->array_element) &&
+                !xr_lir_inline_array_ordinal(m, formal->array_element)))
             goto invalid;
         return XR_LIR_OK;
     }

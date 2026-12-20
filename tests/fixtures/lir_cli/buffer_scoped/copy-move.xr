@@ -1,8 +1,8 @@
 import mem
 
 fn transfer() -> i64 {
-    var source = mem.allocZeroed(8)
-    var target = mem.allocZeroed(8)
+    var source = mem.Buffer(8)
+    var target = mem.Buffer(8)
     unsafe {
         const input = source.borrowPtr()
         const output = target.borrowPtr()
@@ -23,7 +23,7 @@ fn transfer() -> i64 {
 }
 
 fn overlap() {
-    var buffer = mem.allocZeroed(8)
+    var buffer = mem.Buffer(8)
     unsafe {
         const bytes = buffer.borrowPtr()
         bytes[0] = 1

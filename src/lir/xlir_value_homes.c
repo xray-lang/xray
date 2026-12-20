@@ -1046,6 +1046,7 @@ XR_FUNCDEF uint32_t xr_lir_landing_formal(const XrLirModule *module, uint32_t fu
     for (uint32_t k = 0; k < f->consumed_parameter_count && !landing; ++k) {
         uint32_t p = f->consumed_parameters[k];
         if (p < f->parameter_count && f->parameter_types[p] == f->result &&
+            (f->result != XR_LIR_ARRAY || xr_lir_identity_free_owner(f->result, f->array_result)) &&
             (f->result == XR_LIR_MAP_STRING_I64 ? lir_landing_map(module, f, f->parameters[p], scratch) :
                 lir_landing_chain(f, f->parameters[p], f->result, scratch))) landing = p + 1;
     }

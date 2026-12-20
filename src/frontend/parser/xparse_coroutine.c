@@ -800,8 +800,8 @@ AstNode *xr_parse_move_expr(Parser *parser) {
  *
  * The braces delimit a statement block whose trailing expression (if any)
  * becomes the value of the unsafe expression. The wrapper is semantically
- * transparent — it only marks a region where the analyzer permits extern calls
- * and raw-pointer dereference. Used both as a value (var r = unsafe { sqrt(2.0) }
+ * transparent — it only marks a region where the analyzer permits extern calls,
+ * unsafe fn calls and raw-pointer dereference. Used both as a value (var r = unsafe { sqrt(2.0) }
  * — a single trailing expression) and as a statement block executed for effect
  * (unsafe { p[0] = 1; p[1] = 2; free(p) }).
  */
@@ -811,6 +811,10 @@ AstNode *xr_parse_unsafe_expr(Parser *parser) {
     int line = parser->previous.line;
     int column = parser->previous.column;
 
+    if (xr_parser_check(parser, TK_FN) || xr_parser_check_modified_fn(parser)) {
+        xr_parser_error_at_previous(parser, "unsafe fn declares a module function or a method, not a local function or a function value");
+        return NULL;
+    }
     do {
         xr_parser_consume(parser, TK_LBRACE, "expected '{' after 'unsafe'");
         if (!xr_parser_healthy(parser)) return NULL;

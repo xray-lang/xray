@@ -156,7 +156,7 @@ static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescrip
             xr_lir_class_payload(c->module, field, NULL) && !xr_lir_class_storage(c->module, field);
         if (good && !(field == XR_LIR_STRING || field == XR_LIR_I64 || field == XR_LIR_I1 || field == XR_LIR_F64 ||
             field == XR_LIR_RUNE || xr_lir_channel_endpoint(field) ||
-            (!class_type && (xr_lir_map_value_type(c->module, field) ||
+            (!class_type && (lir_inline_scalar(field) || xr_lir_map_value_type(c->module, field) ||
                 xr_lir_record_scalar_optional(c->module, field) || xr_lir_json_scalar_type(c->module, field) ||
                 owned_class || xr_lir_internal_fixed_array_type(c->module, field) ||
                 (xr_xir_type_is_enum(c->source->types, member.type) &&

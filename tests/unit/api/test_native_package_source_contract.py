@@ -68,7 +68,7 @@ def main():
         check(xray, root, declaration('safe ') + CALL)
         check(xray, root, declaration() + f'unsafe {{ {CALL}}}\n')
         check(xray, root, declaration('main safe ') + CALL)
-        check(xray, root, declaration() + CALL, 'foreign call requires an unsafe block')
+        check(xray, root, declaration() + CALL, "call to unsafe function 'fixture_double' requires an unsafe block")
         check(xray, root, declaration('safe ') + 'go fixture_double(21)\n',
               'foreign declaration requires a direct call')
         check(xray, root, declaration('main safe ') + f'fn work() {{ {CALL}}}\ngo work()\n',

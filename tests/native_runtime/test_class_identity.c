@@ -1134,6 +1134,27 @@ static void protected_slot_field(void) {
     xrt_billing_owner_drop(billing);
 }
 
+/* Freshly allocated memory is never zero here, so a byte that reads as zero was
+ * cleared by the storage itself. */
+static bool poison_allocator_retain(void *context) {
+    ++*(size_t *)context;
+    return true;
+}
+static void poison_allocator_drop(void *context) {
+    --*(size_t *)context;
+}
+static void *poison_allocator_alloc(void *context, size_t bytes) {
+    (void)context;
+    void *memory = xr_malloc(bytes);
+    if (memory) memset(memory, 0xa5, bytes);
+    return memory;
+}
+static void poison_allocator_free(void *context, void *memory, size_t bytes) {
+    (void)context;
+    (void)bytes;
+    xr_free(memory);
+}
+
 static void buffer_storage_ownership(void) {
     static const XrtValueImageType types[] = {
         {.kind=XRT_VALUE_RECORD,.size=1,.alignment=1},
@@ -1149,8 +1170,11 @@ static void buffer_storage_ownership(void) {
             .element=7,.class_storage=XR_NATIVE_DECLARATION_BUFFER_PTR},
     };
     static const XrtValueImage storage_image = {.types=types,.type_count=8,.owned_offsets=class_owned,.owned_count=1};
+    size_t leases = 0;
+    const XrtManagedAllocator allocator = {&leases, poison_allocator_alloc, poison_allocator_free,
+        {&leases, poison_allocator_retain, poison_allocator_drop}};
     XrtBillingOwner *billing = NULL, *foreign_billing = NULL;
-    OK(xrt_billing_owner_new(NULL, SIZE_MAX, &billing));
+    OK(xrt_billing_owner_new(&allocator, SIZE_MAX, &billing));
     OK(xrt_billing_owner_new(NULL, SIZE_MAX, &foreign_billing));
     xrt_billing_track_live_values(billing);
     XrtValueImagePlans *plans = NULL;
@@ -1193,11 +1217,14 @@ static void buffer_storage_ownership(void) {
     OK(SLOT_INTO(frame, 1, xrt_buffer_storage_allocate(buffer, aligned, 16, 4096, &slot_out)));
     OK(xrt_buffer_storage_bytes(slot_owner(frame, 1), buffer, &bytes, &length));
     CHECK(bytes && !((uintptr_t)bytes % 4096) && length == 16);
+    for (size_t i = 0; i < length; ++i) CHECK(!bytes[i]);
+    memset((uint8_t *)bytes, 0x5a, length);
     bool resized = false;
     OK(xrt_buffer_storage_resize(slot_owner(frame, 1), buffer, 31, &resized));
     CHECK(resized);
     OK(xrt_buffer_storage_bytes(slot_owner(frame, 1), buffer, &bytes, &length));
     CHECK(bytes && !((uintptr_t)bytes % 4096) && length == 31);
+    for (size_t i = 0; i < length; ++i) CHECK(bytes[i] == (i < 16 ? 0x5a : 0));
     OK(xrt_managed_slot_drop(frame, 1));
     OK(SLOT_INTO(frame, 1, xrt_buffer_storage_allocate(buffer, zeroed, 0, 0, &slot_out)));
     OK(xrt_buffer_storage_bytes(slot_owner(frame, 1), buffer, &bytes, &length));

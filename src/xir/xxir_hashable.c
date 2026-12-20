@@ -171,7 +171,7 @@ static XrXirStatus hashable_method(const XrXirCompileContext *work,const XirMeta
         id->member_access==XR_XIR_MEMBER_PRIVATE || id->member_access>XR_XIR_MEMBER_PROTECTED ||
         id->native_callable || id->cleanup_owner ||
         id->capture_owner || id->capture_count || id->test_role ||
-        (id->promises&(XR_XIR_FUNCTION_GENERATOR|XR_XIR_FUNCTION_REST)) ||
+        (id->promises&(XR_XIR_FUNCTION_GENERATOR|XR_XIR_FUNCTION_REST|XR_XIR_FUNCTION_UNSAFE)) ||
         id->module>=d->declarations->module_count)return XR_XIR_BAD_TYPE;
     const XrXirNominalTable *table=d->types->nominals;
     if(!table->declarations && !table->identities)return XR_XIR_BAD_TYPE;

@@ -312,7 +312,7 @@ static XrXirStatus declaration_module_shape(const XrXirDeclarations *d, uint32_t
             return XR_XIR_BAD_STRUCTURE;
         if (d->functions[module->initializer].module != m || d->functions[module->initializer].exported ||
             d->functions[module->initializer].test_role ||
-            (d->functions[module->initializer].promises & XR_XIR_FUNCTION_GENERATOR) ||
+            (d->functions[module->initializer].promises & (XR_XIR_FUNCTION_GENERATOR | XR_XIR_FUNCTION_UNSAFE)) ||
             d->functions[module->initializer].nominal_owner || module->initializer == d->entry_function) return XR_XIR_BAD_STRUCTURE;
     }
     return XR_XIR_OK;
@@ -393,9 +393,15 @@ static XrXirStatus declarations_verify(const XrXirCompileContext *compile_contex
             (!!d->functions[i].nominal_owner != (d->functions[i].method_kind != XR_XIR_NON_MEMBER)) ||
             (d->functions[i].promises & ~(XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_GENERATOR |
                 XR_XIR_FUNCTION_REST | XR_XIR_FUNCTION_OVERRIDE | XR_XIR_FUNCTION_DECLARED_NO_SUSPEND |
-                XR_XIR_FUNCTION_PACKAGE_C_FLAGS)) ||
+                XR_XIR_FUNCTION_UNSAFE | XR_XIR_FUNCTION_PACKAGE_C_FLAGS)) ||
+            ((d->functions[i].promises & XR_XIR_FUNCTION_UNSAFE) &&
+             (d->functions[i].cleanup_owner || d->functions[i].capture_owner || d->functions[i].native_callable ||
+              d->functions[i].test_role ||
+              (d->functions[i].method_kind != XR_XIR_NON_MEMBER &&
+               d->functions[i].method_kind != XR_XIR_READ_METHOD &&
+               d->functions[i].method_kind != XR_XIR_STATIC_METHOD))) ||
             ((d->functions[i].promises & XR_XIR_FUNCTION_PACKAGE_C_FLAGS) &&
-             ((d->functions[i].promises & ~XR_XIR_FUNCTION_PACKAGE_C_FLAGS) ||
+             ((d->functions[i].promises & ~(XR_XIR_FUNCTION_PACKAGE_C_FLAGS | XR_XIR_FUNCTION_UNSAFE)) ||
               !(d->functions[i].promises & XR_XIR_FUNCTION_PACKAGE_C) ||
               ((d->functions[i].promises & XR_XIR_FUNCTION_PACKAGE_C_MAIN) &&
                (d->functions[i].promises & XR_XIR_FUNCTION_PACKAGE_C_PINNED)) ||
@@ -418,7 +424,8 @@ static XrXirStatus declarations_verify(const XrXirCompileContext *compile_contex
               (d->functions[i].promises & XR_XIR_FUNCTION_NO_SUSPEND)))) return XR_XIR_BAD_STRUCTURE;
     if (kind == XR_XIR_PROGRAM && (d->functions[d->entry_function].module != d->root_module ||
         d->functions[d->entry_function].nominal_owner || d->functions[d->entry_function].test_role ||
-        (d->functions[d->entry_function].promises & XR_XIR_FUNCTION_GENERATOR))) return XR_XIR_BAD_STRUCTURE;
+        (d->functions[d->entry_function].promises & (XR_XIR_FUNCTION_GENERATOR | XR_XIR_FUNCTION_UNSAFE))))
+        return XR_XIR_BAD_STRUCTURE;
     XrXirStatus status = declaration_modules(work, d, functions, control);
     if(status==XR_XIR_OK)status=declaration_type_bindings_verify(compile_context,d,types,kind,control);
     if(status==XR_XIR_OK)status=declaration_map_literals_verify(compile_context,d);

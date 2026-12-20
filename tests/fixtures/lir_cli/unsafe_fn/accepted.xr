@@ -1,0 +1,109 @@
+import { peek, Counter } from "./provider"
+import "./provider"
+
+unsafe fn plain(value: i64) -> i64 { return value + 1 }
+unsafe nosuspend fn quick(value: i64) -> i64 { return value * 2 }
+unsafe fn pick<T>(value: T) -> T { return value }
+unsafe fn count(...values: i64) -> i64 { return len(values) }
+
+// The marker does not open an unsafe block, so the recursive call needs one.
+unsafe fn depth(n: i64) -> i64 {
+    if (n == 0) { return 0 }
+    return unsafe { depth(n - 1) } + 1
+}
+
+enum Fault { Negative }
+unsafe fn checked(value: i64) throws(Fault) -> i64 {
+    if (value < 0) { throw Fault.Negative }
+    return value
+}
+
+unsafe fn upTo(n: i64) -> Iterator<i64> {
+    for (var i = 0; i < n; i++) { yield i }
+}
+
+unsafe fn counted(...values: i64) -> i64 {
+    defer { print("counted") }
+    return len(values)
+}
+
+class Base {
+    unsafe fn name() -> i64 { return 1 }
+}
+class Derived extends Base {
+    override unsafe fn name() -> i64 {
+        defer { print("derived") }
+        return 2
+    }
+}
+
+struct Point {
+    x: i64
+    unsafe fn shifted(by: i64) -> i64 { return this.x + by }
+    static unsafe fn zero() -> i64 { return 0 }
+}
+
+enum Level {
+    Low, High
+    unsafe fn rank() -> i64 { return this.ordinal }
+    static unsafe fn top() -> i64 { return 9 }
+}
+
+fn spawned() -> i64 {
+    var task = unsafe { go plain(70) }
+    return await task
+}
+
+fn cleanup() {
+    defer { unsafe { print(plain(40)) } }
+    print("body")
+}
+
+fn functions() {
+    print(unsafe { plain(1) })
+    print(unsafe { quick(21) })
+    print(unsafe { pick<i64>(3) + pick(4) })
+    print(unsafe { count(1, 2, 3) })
+    print(unsafe { depth(4) })
+    print(unsafe { counted(1, 2) })
+    for (value in unsafe { upTo(2) }) { print(value) }
+}
+
+fn errors() {
+    try {
+        print(unsafe { checked(5) })
+        print(unsafe { checked(-5) })
+    } catch (error) {
+        print("caught")
+    }
+}
+
+fn methods() {
+    var base: Base = Derived()
+    print(unsafe { base.name() })
+    var point = Point{x: 5}
+    print(unsafe { point.shifted(2) + Point.zero() })
+    var level = Level.High
+    print(unsafe { level.rank() + Level.top() })
+}
+
+// A safe closure around the call is an ordinary function value.
+fn closures() {
+    var wrapped = fn(value: i64) -> i64 { return unsafe { plain(value) } }
+    print(wrapped(9))
+}
+
+fn modules() {
+    print(unsafe { peek(6) + provider.peek(6, 10) })
+    var counter = Counter(10)
+    print(counter.next())
+    print(unsafe { counter.advance(5) + provider.Counter.origin() })
+}
+
+functions()
+errors()
+methods()
+closures()
+modules()
+print(spawned())
+cleanup()

@@ -157,7 +157,8 @@ static bool enum_method_starts(Parser *parser) {
     return parser && (xr_parser_check(parser, TK_AT) || xr_parser_check(parser, TK_STATIC) ||
                       xr_parser_check(parser, TK_REF) || xr_parser_check_name(parser, "ref") ||
                       xr_parser_check(parser, TK_MOVE) || xr_parser_check_name(parser, "move") ||
-                      xr_parser_check(parser, TK_FN) || enum_name_starts_method(parser));
+                      xr_parser_check(parser, TK_UNSAFE) || xr_parser_check(parser, TK_FN) ||
+                      enum_name_starts_method(parser));
 }
 
 static AstNode *parse_enum_method(Parser *parser, bool is_static, XrParamMode receiver_mode) {
@@ -417,10 +418,23 @@ AstNode *xr_parse_enum_declaration(Parser *parser) {
             receiver_mode_span = (XrNameSpan){parser->previous.line, parser->previous.column};
         }
 
+        XrFunctionModifiers modifiers = {0};
+        if (xr_parser_check(parser, TK_UNSAFE)) {
+            if (!xr_parser_check_modified_fn(parser)) {
+                xr_parser_error_at_current(parser, "write an unsafe method as 'unsafe fn name(...)'");
+                break;
+            }
+            if (!xr_parser_take_modified_fn(parser, &modifiers)) break;
+            if (modifiers.nosuspend.span.line) {
+                xr_parser_error_at_current(parser, "nosuspend fn requires a named class method");
+                break;
+            }
+        }
+
         AstNode *method = parse_enum_method(parser, is_static, receiver_mode);
         if (!xr_parser_healthy(parser)) return NULL;
         if (method) {
-
+            method->as.method_decl.modifiers = xr_parser_keep_modifiers(parser, &modifiers);
             method->as.method_decl.receiver_mode_span = receiver_mode_span;
             method->as.method_decl.attributes = attributes;
             method->as.method_decl.attr_count = attr_count;

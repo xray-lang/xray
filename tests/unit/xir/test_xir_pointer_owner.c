@@ -40,7 +40,7 @@ int main(void) {
     XrXirDomain *domain=NULL;CHECK(xr_xir_domain_new(1048576,&domain)==XR_XIR_VALUE_OK);
     XrXirDomainStats frame=xr_xir_domain_stats(domain);
     XrXirValue storage={0},pointer={0},read={0},offset={0};
-    CHECK(xr_xir_buffer_storage_new(domain,8,0,true,&storage)==XR_XIR_VALUE_OK);
+    CHECK(xr_xir_buffer_storage_new(domain,8,0,&storage)==XR_XIR_VALUE_OK);
     CHECK(xr_xir_buffer_storage_pointer(&storage,arena,writable,&pointer)==XR_XIR_VALUE_OK);
     CHECK(xr_xir_pointer_store(&pointer,3,42)==XR_XIR_VALUE_OK);
     CHECK(xr_xir_pointer_readonly(&pointer,arena,readonly,&read)==XR_XIR_VALUE_OK);
@@ -56,7 +56,7 @@ int main(void) {
     CHECK(!xr_xir_pointer_buffer_range(&pointer,&storage,-1,&range) && range==77);
     CHECK(!xr_xir_pointer_buffer_range(&read,&storage,1,&range) && range==77);
     XrXirValue other={0},other_pointer={0},null_pointer={0};
-    CHECK(xr_xir_buffer_storage_new(domain,8,0,true,&other)==XR_XIR_VALUE_OK);
+    CHECK(xr_xir_buffer_storage_new(domain,8,0,&other)==XR_XIR_VALUE_OK);
     CHECK(xr_xir_buffer_storage_pointer(&other,arena,writable,&other_pointer)==XR_XIR_VALUE_OK);
     CHECK(!xr_xir_pointer_buffer_range(&pointer,&other,1,&range) && range==77);
     CHECK(!xr_xir_pointer_buffer_range(&other_pointer,&storage,1,&range) && range==77);

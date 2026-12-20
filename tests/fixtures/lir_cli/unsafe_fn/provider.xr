@@ -1,0 +1,15 @@
+// The caller of every declaration here has to keep a promise the compiler
+// cannot check, so each one is marked unsafe.
+export unsafe fn peek(value: i64, step: i64 = 1) -> i64 { return value + step }
+
+export class Counter {
+    start: i64
+    init(start: i64) { this.start = start }
+    unsafe fn advance(by: i64) -> i64 {
+        this.start += by
+        return this.start
+    }
+    static unsafe fn origin() -> i64 { return 100 }
+    // A safe method keeps the promise for its callers.
+    next() -> i64 { return unsafe { this.advance(1) } }
+}

@@ -83,12 +83,14 @@ typedef struct XrXirFunctionIdentity {
 #define XR_XIR_FUNCTION_DECLARED_NO_SUSPEND 16u
 /* A bodyless declaration owned by the source project's native package. */
 #define XR_XIR_FUNCTION_PACKAGE_C 32u
-#define XR_XIR_FUNCTION_PACKAGE_C_SAFE 64u
+/* The caller answers for a condition the callee cannot check, so every call
+ * sits in an unsafe block and the function never becomes a value. */
+#define XR_XIR_FUNCTION_UNSAFE 64u
 #define XR_XIR_FUNCTION_PACKAGE_C_MAIN 128u
 #define XR_XIR_FUNCTION_PACKAGE_C_BLOCKS 256u
 /* Runs only on a thread of its own; never together with MAIN. */
 #define XR_XIR_FUNCTION_PACKAGE_C_PINNED 512u
-#define XR_XIR_FUNCTION_PACKAGE_C_FLAGS (XR_XIR_FUNCTION_PACKAGE_C | XR_XIR_FUNCTION_PACKAGE_C_SAFE | \
+#define XR_XIR_FUNCTION_PACKAGE_C_FLAGS (XR_XIR_FUNCTION_PACKAGE_C | \
     XR_XIR_FUNCTION_PACKAGE_C_MAIN | XR_XIR_FUNCTION_PACKAGE_C_BLOCKS | XR_XIR_FUNCTION_PACKAGE_C_PINNED)
 typedef struct XrXirSlot {
     uint32_t module;

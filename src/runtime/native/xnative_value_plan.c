@@ -365,8 +365,9 @@ static bool record_payload_enum(const XrtValuePlan *plan) {
 static bool record_field(const XrtValuePlan *plan, bool named, bool scalar_optionals) {
     if (plan->class_payload_only) return false;
     XrtValueKind kind = plan->view.kind;
-    return kind == XRT_VALUE_I64 || kind == XRT_VALUE_BOOL || kind == XRT_VALUE_F64 || kind == XRT_VALUE_RUNE ||
-        plan->view.json_scalar || (!named && (kind == XRT_VALUE_U8 || kind == XRT_VALUE_MAP_STRING_JSON_SCALAR ||
+    size_t width, alignment;
+    return (kind != XRT_VALUE_UNIT && scalar_layout(kind, &width, &alignment)) || kind == XRT_VALUE_FIXED_INT ||
+        plan->view.json_scalar || (!named && (kind == XRT_VALUE_MAP_STRING_JSON_SCALAR ||
             kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING ||
             readonly_class_map_kind(kind) || kind == XRT_VALUE_MAP_STRING_RECORD ||
             (kind == XRT_VALUE_NULLABLE && plan->view.nullable.element->view.kind == XRT_VALUE_MAP_STRING_STRING) ||
@@ -379,8 +380,7 @@ static bool record_field(const XrtValuePlan *plan, bool named, bool scalar_optio
         kind == XRT_VALUE_STRING || kind == XRT_VALUE_ARRAY_I64 || kind == XRT_VALUE_ARRAY_U8 ||
         xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_has_fields(kind) ||
         (kind == XRT_VALUE_CLASS && (named || !plan->view.class_storage)) ||
-        (named && (kind == XRT_VALUE_ARRAY_STRING || kind == XRT_VALUE_FIXED_INT ||
-            xrt_value_kind_is_atomic(kind) ||
+        (named && (kind == XRT_VALUE_ARRAY_STRING || xrt_value_kind_is_atomic(kind) ||
             record_map_kind(kind) || record_checked_array(&plan->view) || xrt_value_kind_is_task_array(kind) ||
             class_only_field(&plan->view) ||
             class_reference_array(&plan->view) || class_record_array(&plan->view) || record_payload_enum(plan))) ||

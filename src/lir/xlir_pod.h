@@ -42,4 +42,9 @@ static inline XrPodScalar lir_pod_scalar(XrLirType type) {
     }
 }
 
+/* A scalar that stores its own bytes inline in a value record or tuple. */
+static inline bool lir_inline_scalar(XrLirType type) {
+    return type != XR_LIR_UNIT && lir_pod_scalar(type) < XR_POD_SCALAR_COUNT;
+}
+
 #endif // XLIR_POD_H

@@ -1,0 +1,9 @@
+fn count(...values: i64) -> i64 {
+    const size = len(values)
+    defer { print(size) }
+    print("body")
+    return size + 1
+}
+
+print(count(5, 6, 7))
+print(count())

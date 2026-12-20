@@ -1029,7 +1029,7 @@ static void module_interface_fingerprints(const char *stdlib_path) {
     CHECK(!memcmp(&leaf_inputs, &changed, sizeof(changed)));
     request.entry_path = entry;
 
-    enum { BODY_EDIT, EXPORT_ORDER, LABEL_ORDER, RESULT_TYPE, SLOT_READ, OTHER_SLOT_READ,
+    enum { BODY_EDIT, EXPORT_ORDER, LABEL_ORDER, RESULT_TYPE, UNSAFE_MARK, SLOT_READ, OTHER_SLOT_READ,
         TEXT_SLOT, OTHER_TEXT_SLOT };
     const struct { const char *source; bool same; } revisions[] = {
         [BODY_EDIT] = {"var bias: i64 = 2\nvar offset: i64 = 2\n"
@@ -1044,6 +1044,9 @@ static void module_interface_fingerprints(const char *stdlib_path) {
         [RESULT_TYPE] = {"var bias: i64 = 2\nvar offset: i64 = 2\n"
          "export fn combine(left: i64, right: i64) -> i64 { return left + right }\n"
          "export fn identity(value: bool) -> i64 { if (value) { return 1 }; return 0 }\n", false},
+        [UNSAFE_MARK] = {"var bias: i64 = 2\nvar offset: i64 = 2\n"
+         "export fn combine(left: i64, right: i64) -> i64 { return left + right }\n"
+         "export unsafe fn identity(value: bool) -> bool { return value }\n", false},
         [SLOT_READ] = {"var bias: i64 = 2\nvar offset: i64 = 2\n"
          "export fn combine(left: i64, right: i64) -> i64 { return left + bias }\n"
          "export fn identity(value: bool) -> bool { return value }\n", false},

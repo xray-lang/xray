@@ -173,7 +173,6 @@ tests/diff/cases/semantics/oop/class_native_receiver_as_value.xr  # error: metho
 tests/diff/cases/semantics/oop/class_native_ref_field_ownership.xr  # error: method declaration contract is not admitted
 tests/diff/cases/semantics/oop/computed_accessor_inheritance.xr  # error: computed accessors were removed; use an explicit method
 tests/diff/cases/semantics/oop/enum_nullable_materialize.xr  # error: method declaration contract is not admitted
-tests/diff/cases/semantics/oop/fixed_array_ref_whole_store.xr  # error: source declaration type structure is invalid
 tests/diff/cases/semantics/oop/function_typed_field_call.xr  # error: optional index and call chains are not implemented
 tests/diff/cases/semantics/oop/generic_class_constructor_lambda_return.xr  # error: declared no_suspend function may suspend or call an unqualified callable. Reason init via init paramete
 tests/diff/cases/semantics/oop/generic_instance_in_declared_member_types.xr  # error: constructed XIR failed checking at function 0 block 0 instruction 14 (status 3)

@@ -1,0 +1,6 @@
+// mem.alloc, mem.allocZeroed and mem.allocAligned were removed: Buffer is the one
+// constructor and its bytes always start at zero.
+
+import mem
+
+print(len(mem.allocZeroed(8)))

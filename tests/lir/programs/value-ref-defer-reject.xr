@@ -1,0 +1,14 @@
+// The moved value would have to be assembled after the last cleanup.
+struct Point { x: i64 }
+
+fn step(p: ref Point) -> i64 {
+    defer { print("done") }
+    p.x = p.x + 1
+    return p.x
+}
+
+fn run() {
+    var point = Point{x: 0}
+    print(step(ref point), point.x)
+}
+run()

@@ -82,6 +82,7 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
                 lower_module_cell(c, c->function, value) == UINT32_MAX;
         }
     }
+    lower_moved_ref_promotions(f);
     uint8_t *paired_takes = unpaired_takes ? lower_alloc(c, f->value_count, 1) : NULL;
     if (unpaired_takes && !paired_takes) return false;
     /* Only identity-free uses may remove a Cell. An ordinary call or a Cell
@@ -103,7 +104,7 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
             for (uint32_t a = op->op == XR_XIR_PHI ? 1u : 0u; a < count;
                  a += op->op == XR_XIR_PHI ? 2u : 1u) {
                 uint32_t value = lower_operand_at(source, op, a);
-                if (f->promoted_arrays[value]) {
+                if (f->promoted_arrays[value] && !lower_moved_ref_argument(c, source, op, value)) {
                     XrXirType payload = xr_xir_cell_element(c->source->types, xr_xir_operand_type(source, value));
                     bool callable = xr_xir_type_is_callable(c->source->types, payload);
                     bool place = op->op == XR_XIR_CELL_PLACE && !xr_xir_type_is_class(c->source->types, payload);

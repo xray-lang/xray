@@ -34,7 +34,7 @@ static bool current_can_start_top_level_after_recovery(Parser *parser) {
            xr_parser_check(parser, TK_COMPTIME) || xr_parser_check(parser, TK_TYPE_ALIAS) ||
            xr_parser_check(parser, TK_IMPORT) || xr_parser_check(parser, TK_EXPORT) ||
            xr_parser_check_name(parser, "asm") || xr_parser_check_name(parser, "extern") ||
-           (!parser->scope_depth && xr_parser_check_nosuspend_fn(parser));
+           (!parser->scope_depth && xr_parser_check_modified_fn(parser));
 }
 
 static bool current_starts_removed_binding_declaration(Parser *parser, const char *spelling) {
@@ -62,11 +62,9 @@ static bool current_starts_unsafe_extern(Parser *parser) {
 
 /* ========== Function Parsing ========== */
 
-static bool parse_function_prefix(Parser *parser, XrNosuspendDeclSyntax *syntax) {
-    if (!parser->scope_depth && xr_parser_check_nosuspend_fn(parser)) {
-        *syntax = xr_parser_take_nosuspend_fn(parser);
-        return xr_parser_healthy(parser);
-    }
+static bool parse_function_prefix(Parser *parser, XrFunctionModifiers *modifiers) {
+    if (!parser->scope_depth && xr_parser_check_modified_fn(parser))
+        return xr_parser_take_modified_fn(parser, modifiers);
     return xr_parser_match(parser, TK_FN);
 }
 
@@ -708,8 +706,8 @@ static AstNode *xr_parse_attributed_declaration(Parser *parser) {
     }
 
     // Function/test metadata.
-    XrNosuspendDeclSyntax nosuspend = {0};
-    if (parse_function_prefix(parser, &nosuspend)) {
+    XrFunctionModifiers modifiers = {0};
+    if (parse_function_prefix(parser, &modifiers)) {
         if (!validate_attribute_target(parser, attributes, attr_count, XR_ATTR_TARGET_FUNCTION))
             return NULL;
         if (derive_flags != 0) {
@@ -725,7 +723,7 @@ static AstNode *xr_parse_attributed_declaration(Parser *parser) {
             return NULL;
         func->as.function_decl.attributes = attributes;
         func->as.function_decl.attr_count = attr_count;
-        func->as.function_decl.nosuspend = nosuspend;
+        func->as.function_decl.modifiers = xr_parser_keep_modifiers(parser, &modifiers);
         return mark_direct_visibility(func, is_exported);
     }
 
@@ -2261,10 +2259,10 @@ AstNode *xr_parse_declaration(Parser *parser) {
         return xr_parse_attributed_declaration(parser);
     }
 
-    XrNosuspendDeclSyntax nosuspend = {0};
-    if (parse_function_prefix(parser, &nosuspend)) {
+    XrFunctionModifiers modifiers = {0};
+    if (parse_function_prefix(parser, &modifiers)) {
         AstNode *function = xr_parse_function_declaration(parser);
-        if (function) function->as.function_decl.nosuspend = nosuspend;
+        if (function) function->as.function_decl.modifiers = xr_parser_keep_modifiers(parser, &modifiers);
         return function;
     }
 

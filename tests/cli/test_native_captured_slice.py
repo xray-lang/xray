@@ -5,7 +5,7 @@ if __name__ == "__main__":
     cases = {"captured_array": '''import mem
 export fn probe() -> i64 {
     var source: Array<u8> = [7 as u8, 9 as u8]
-    var out = mem.alloc(2)
+    var out = mem.Buffer(2)
     unsafe {
         mem.withSliceMut<u8>(out.borrowPtr(), 2, ref out,
             fn(destination: ref Slice<u8>) {

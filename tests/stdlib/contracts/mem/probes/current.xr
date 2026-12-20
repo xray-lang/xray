@@ -1,23 +1,23 @@
 import mem
 
 fn run() {
-    var source = mem.allocZeroed(8)
-    var target = mem.allocZeroed(8)
+    var source = mem.Buffer(8)
+    var target = mem.Buffer(8)
     var sourcePtr = unsafe { source.borrowPtr() }
     var targetPtr = unsafe { target.borrowPtr() }
-    mem.set(sourcePtr, 90, 8)
-    mem.copy(targetPtr, sourcePtr, 8)
-    assert(mem.compare(sourcePtr, targetPtr, 8) == 0)
-    mem.set(sourcePtr, 17, 8)
-    mem.move(targetPtr, sourcePtr, 8)
-    assert(mem.compare(sourcePtr, targetPtr, 8) == 0)
+    unsafe { mem.set(sourcePtr, 90, 8) }
+    unsafe { mem.copy(targetPtr, sourcePtr, 8) }
+    assert(unsafe { mem.compare(sourcePtr, targetPtr, 8) } == 0)
+    unsafe { mem.set(sourcePtr, 17, 8) }
+    unsafe { mem.move(targetPtr, sourcePtr, 8) }
+    assert(unsafe { mem.compare(sourcePtr, targetPtr, 8) } == 0)
     unsafe {
         assert(targetPtr[0] == 17)
         assert(targetPtr[7] == 17)
     }
     print("{\"case\":\"alloc-bulk-semantics\",\"outcome\":\"value\",\"value\":true,\"error\":null,\"effects\":{\"bytes\":\"copied-and-moved\"}}")
 
-    var owner = mem.allocZeroed(4)
+    var owner = mem.Buffer(4)
     unsafe {
         mem.withSliceMut<u8>(owner.borrowPtr(), len(owner), ref owner,
             fn(view: MutSlice<u8>) {
@@ -25,7 +25,7 @@ fn run() {
                 view[3] = 99
             })
     }
-    assert(owner.resize(12))
+    owner.resize(12)
     assert(len(owner) == 12)
     {
         var view: Slice<u8> = owner.asBytes()

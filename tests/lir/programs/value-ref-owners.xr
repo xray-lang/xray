@@ -1,0 +1,119 @@
+// A ref parameter that owns managed storage leaves every other holder of the
+// same value unchanged.
+struct Entry {
+    id: i64
+    name: string
+}
+
+struct Log {
+    name: string
+    ids: Array<i64>
+
+    ref add(tag: string, id: i64) -> i64 {
+        this.name = this.name + tag
+        this.ids.push(id)
+        return len(this.ids)
+    }
+}
+
+fn append(entries: ref Array<Entry>, id: i64) { entries.push(Entry{id: id, name: "n${id}"}) }
+
+fn fill(entries: ref Array<Entry>, n: i64) -> i64 {
+    var i = 0
+    while (i < n) {
+        if (i % 2 == 0) { append(ref entries, i) } else { entries[len(entries) - 1] = Entry{id: i * 10, name: "odd"} }
+        i = i + 1
+    }
+    return len(entries)
+}
+
+fn rows(table: ref Array<Array<u8>>, n: i64) {
+    if (n == 0) { return }
+    table.push([n as u8, 1])
+    rows(ref table, n - 1)
+    table[0] = [len(table) as u8]
+}
+
+fn swap(a: ref Array<Entry>, b: ref Array<Entry>) {
+    var held = a
+    a = b
+    b = held
+}
+
+fn total(entries: ref Array<Entry>) -> i64 {
+    var sum = 0
+    for (entry in entries) { sum = sum + entry.id }
+    return sum
+}
+
+fn extend(log: ref Log, n: i64) -> string {
+    if (n == 0) {
+        log.name = log.name + "."
+        return log.name
+    }
+    log.add("k${n}", n)
+    return extend(ref log, n - 1)
+}
+
+fn clear(entries: ref Array<Entry>, table: ref Array<Array<u8>>) {
+    entries = []
+    table = [[7]]
+}
+
+fn grow(n: i64) -> i64 {
+    var entries: Array<Entry> = []
+    for (i in 0..n) { append(ref entries, i) }
+    return len(entries)
+}
+
+var shared: Array<Entry> = []
+var table: Array<Array<u8>> = [[9]]
+var log = Log{name: "g", ids: [1]}
+print(fill(ref shared, 5), shared[1].id, shared[2].name, total(ref shared))
+rows(ref table, 3)
+print(len(table), table[0][0], table[1][0], table[3][0])
+print(log.add("b", 2), log.name, extend(ref log, 3), len(log.ids))
+
+fn locals() {
+    var a: Array<Entry> = [Entry{id: 1, name: "a"}]
+    var b: Array<Entry> = []
+    var kept = a
+    print(fill(ref b, 3), len(a), len(b))
+    swap(ref a, ref b)
+    print(len(a), len(b), b[0].name, len(kept))
+    for (i in 0..4) {
+        fill(ref a, i)
+        if (i == 2) {
+            a = kept
+            continue
+        }
+        print(i, len(a), total(ref a))
+    }
+    print(len(kept), kept[0].name)
+    var rowsA: Array<Array<u8>> = [[1], [2]]
+    var rowsB = rowsA
+    rows(ref rowsA, 2)
+    print(len(rowsA), rowsA[0][0], len(rowsB), rowsB[0][0])
+    clear(ref a, ref rowsA)
+    print(len(a), len(rowsA), rowsA[0][0])
+    swap(ref shared, ref a)
+    print(len(shared), len(a))
+
+    var x = Log{name: "x", ids: []}
+    var y = x
+    print(x.add("1", 1), len(y.ids), y.name)
+    for (i in 0..3) {
+        var z = x
+        if (i == 1) { continue }
+        z.add("-${i}", i)
+        print(z.name, len(z.ids), len(x.ids))
+    }
+    if (len(x.ids) > 0) {
+        print(extend(ref x, 2), y.name)
+        return
+    }
+    print("unreached")
+}
+
+locals()
+print(grow(200000))

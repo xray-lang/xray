@@ -1,9 +1,9 @@
-// mem.alloc / allocAligned / allocZeroed return managed Buffer handles.
+// Buffer owns zeroed bytes, optionally aligned.
 // Raw pointer access is only available through unsafe Buffer.borrowPtr().
 import mem
 
 fn run() {
-    var p = mem.alloc(16)
+    var p = mem.Buffer(16)
     print(len(p))
     var pp = unsafe {
         p.borrowPtr()
@@ -36,20 +36,20 @@ fn run() {
         }
     }
     // aligned allocation
-    var q = mem.allocAligned(128, 64)
+    var q = mem.Buffer(128, 64)
     print(len(q))
     var qp = unsafe {
         q.borrowPtr()
     }
-    mem.set(qp, 5, 128)
+    unsafe { mem.set(qp, 5, 128) }
     unsafe {
         print(qp[0])
     }
     unsafe {
         print(qp[127])
     }
-    // zeroed allocation
-    var z = mem.allocZeroed(8)
+    // a new buffer reads as zero
+    var z = mem.Buffer(8)
     print(len(z))
     var zp = unsafe {
         z.borrowPtr()
@@ -66,8 +66,8 @@ fn run() {
     unsafe {
         print(zp[3])
     }
-    // resize keeps existing bytes and updates the Buffer length.
-    print(p.resize(64))
+    // resize keeps existing bytes, updates the length and zeroes what it adds.
+    p.resize(64)
     print(len(p))
     var rp = unsafe {
         p.borrowPtr()
@@ -77,6 +77,9 @@ fn run() {
     }
     unsafe {
         print(rp[15])
+    }
+    unsafe {
+        print(rp[63])
     }
     print("ok")
 }

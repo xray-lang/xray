@@ -218,7 +218,10 @@ static void hover_declaration(LspHoverBuilder *b,const XrXirSourceView *v,const 
     }
     if(d->kind==XR_XIR_SOURCE_FUNCTION) {
         if(fact->role==XR_XIR_SOURCE_SYNTAX_CLOSURE)hover_text(b,"fn");
-        else {hover_text(b,"fn ");hover_qualified_name(b,v,d);}
+        else {
+            hover_text(b,fact->flags&XR_XIR_SOURCE_SYNTAX_UNSAFE?"unsafe fn ":"fn ");
+            hover_qualified_name(b,v,d);
+        }
         hover_text(b,"(");uint32_t index=0,shown=0;
         for(uint32_t i=0;i<v->declaration_count&&b->status==XR_XIR_OK;++i) {
             const XrXirSourceDeclaration *p=&v->declarations[i];

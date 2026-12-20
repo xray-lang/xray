@@ -2,7 +2,7 @@
 import mem
 
 fn run() {
-    var buffer = mem.allocZeroed(96)
+    var buffer = mem.Buffer(96)
     var p = unsafe {
         buffer.borrowPtr()
     }

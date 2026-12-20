@@ -1,0 +1,109 @@
+// A ref parameter of an inline value edits the caller's binding: a module
+// slot, a local of a loop or another ref parameter.
+enum Kind {
+    Idle,
+    Busy
+}
+
+struct Point {
+    x: i64
+    y: f64
+
+    ref step(by: i64) -> i64 {
+        this.x = this.x + by
+        return this.x * 2
+    }
+
+    ref twice(by: i64) -> bool {
+        this.step(by)
+        return this.step(by) > 10
+    }
+
+    ref reset() {
+        this.x = 0
+        this.y = 0.5
+    }
+}
+
+fn swap(a: ref Point, b: ref Point) {
+    var held = a
+    a = b
+    b = held
+}
+
+fn edit(p: ref Point, bytes: ref [u8; 3], flag: ref bool) -> string {
+    p.x = p.x + (bytes[0] as i64)
+    bytes[1] = 99
+    flag = !flag
+    if (p.x > 5) { return "big ${p.x}" }
+    p.y = 7.0
+    return "small"
+}
+
+fn descend(p: ref Point, n: i64) -> i64 {
+    if (n == 0) { return p.x }
+    p.x = p.x + n
+    return descend(ref p, n - 1)
+}
+
+fn climb(p: ref Point) {
+    while (p.x < 20) { p.x = p.x + 3 }
+}
+
+fn narrow(a: ref i32, b: ref u16, c: ref i64?) {
+    a = a + 1
+    if (a > 3) {
+        b = b + 1
+        c = null
+    } else {
+        c = a as i64
+    }
+}
+
+fn begin(kind: ref Kind) { kind = Kind.Busy }
+fn relabel(pair: ref (i64, string)) { pair = (4, "four") }
+fn untouched(p: ref Point) -> f64 { return p.y }
+
+var first = Point{x: 1, y: 1.5}
+var second = Point{x: 2, y: 2.5}
+swap(ref first, ref second)
+print(first.x, first.y, second.x, second.y)
+print(first.step(4), first.x, first.twice(3), first.x)
+
+fn locals() {
+    var a = Point{x: 10, y: 1.0}
+    var b = Point{x: 20, y: 2.0}
+    var copy = a
+    swap(ref a, ref b)
+    print(a.x, b.x, copy.x)
+    var bytes: [u8; 3] = [1, 2, 3]
+    var other = bytes
+    var flag = false
+    print(edit(ref a, ref bytes, ref flag), bytes[1], other[1], flag, a.x)
+    a.x = 1
+    print(edit(ref a, ref bytes, ref flag), flag, a.y)
+    print(descend(ref a, 5), a.x)
+    for (i in 0..4) {
+        if (i % 2 == 0) { a.step(i) } else { a.reset() }
+        if (i == 2) { b = a }
+    }
+    print(a.x, a.y, b.x)
+    climb(ref a)
+    print(a.x, untouched(ref a))
+
+    var small: i32 = 1
+    var wide: u16 = 65535
+    var maybe: i64? = 4
+    for (i in 0..3) {
+        narrow(ref small, ref wide, ref maybe)
+        print(small, wide, maybe == null)
+    }
+    var kind = Kind.Idle
+    begin(ref kind)
+    var pair = (1, "one")
+    relabel(ref pair)
+    var (number, name) = pair
+    print(kind == Kind.Busy, number, name)
+}
+
+locals()

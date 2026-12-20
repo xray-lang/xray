@@ -47,7 +47,9 @@
     "stderr": ""
   },
   "nullable-ref": {
-    "lowering_error": ":2:4: function parameter type is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "true false\n",
+    "stderr": ""
   },
   "nullable-state": {
     "lowering_error": ":2:7: module slot payload type is not supported by LIR lowering yet"
