@@ -1,24 +1,26 @@
-import sys
+import os
 import time
 
-fn readPending(token: i64, ready: Sender<i64>) {
-    const pipe = sys.Pipe(token, -1)
+fn readPending(reader: os.PipeReader, ready: Sender<i64>) {
     ready.send(1)
-    const result = pipe.read(8)
-    assert(result == null, "cancelled read returned a result")
+    reader.read(8)
+    assert(false, "cancelled read returned")
 }
 
 fn run() {
-    const pipe = sys.Pipe.open()!
+    const pipe = try! os.pipe()
     const (ready, started) = Channel<i64>(1)
-    var child = go readPending(pipe.readEnd(), ready)
+    var child = go readPending(pipe.reader, ready)
     started.recv()
     time.sleep(25)
-    assert(!pipe.closeRead(), "the pending read must still own its endpoint")
     child.cancel()
     assert(child.awaitResult().ordinal == 2)
-    assert(pipe.closeRead(), "the worker must release its endpoint before task completion")
-    assert(pipe.closeWrite())
+
+    // The cancelled read gave its end back, so the stream goes on.
+    assert(pipe.writer.write(Array<u8>([5])))
+    print(pipe.reader.read())
+    pipe.reader.close()
+    pipe.writer.close()
     print("pipe read cancelled and retired")
 }
 

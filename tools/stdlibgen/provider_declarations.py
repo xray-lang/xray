@@ -26,7 +26,6 @@ HOST_PROPERTIES = frozenset({
 })
 IDENTITY_PROPERTIES = frozenset({"provider_contract", "provider_operation"})
 PROPERTIES = LOGICAL_PROPERTIES | HOST_PROPERTIES | IDENTITY_PROPERTIES
-PIPE_RESOURCE = "xray.runtime.resource.v1/pipe-endpoint"
 
 
 @dataclass(frozen=True)
@@ -127,7 +126,7 @@ def choice_set(props: Mapping[str, object], suffix: str, choices: set[str],
 
 
 def parse_resources(raw: str, parameters: tuple[LogicalParameter, ...], result: str,
-                    context: str, operation: str) -> tuple[ResourceTransition, ...]:
+                    context: str) -> tuple[ResourceTransition, ...]:
     def unique_object(pairs):
         values = {}
         for key, value in pairs:
@@ -157,11 +156,8 @@ def parse_resources(raw: str, parameters: tuple[LogicalParameter, ...], result: 
         parameter = re.fullmatch(r"parameter\.([0-9]+)", row["value"])
         if parameter:
             index = int(parameter.group(1))
-            successful_close = (operation == "xray.runtime.provider-operation.v1/io/pipe-close"
-                                and result == "bool" and len(parameters) == 1 and index == 0
-                                and row["resource"] == PIPE_RESOURCE)
             if (index >= len(parameters) or parameters[index] != LogicalParameter("i64", "in", "trivial")
-                    or row["action"] != "consume" or row["when"] != ("result-true" if successful_close else "call-enter")):
+                    or row["action"] != "consume" or row["when"] != "call-enter"):
                 fail(context, "provider_resources has an invalid parameter token transition")
         elif row["value"] in {"result.some.0", "result.some.1"}:
             if (result != "(i64, i64)?" or row["action"] != "acquire"
@@ -205,7 +201,7 @@ def parse_provider_declaration(props: Mapping[str, object], parameter_types: Seq
         normalized.append(LogicalParameter(prefix[2] if prefix else spelling, mode, owner))
     parameters = tuple(normalized)
     resources = parse_resources(text_property(props, "provider_resources", context),
-                                parameters, result_type, context, operation)
+                                parameters, result_type, context)
     logical = ProviderLogicalDeclaration(
         parameters=parameters, result_type=result_type,
         result_owner=choice(props, "result_owner", {"trivial", "owned", "borrowed"}, context),
@@ -277,23 +273,14 @@ def admission_reasons(declaration: ProviderDeclaration) -> tuple[str, ...]:
         "i64-nullary-u64": ((), "i64"),
         "i64-nullary-i64": ((), "i64"),
         "i64-unary-status-out": (("i64",), "i64"),
-        "optional-i64-pair-pipe-create": ((), "(i64, i64)?"),
-        "bool-i64-pipe-close": (("i64",), "bool"),
     }
     actual = (tuple(parameter.type for parameter in logical.parameters), logical.result_type)
     if not typed and host.adapter not in shapes:
         reasons.append("host-adapter-not-implemented")
     elif not typed and actual != shapes[host.adapter]:
         reasons.append("declared-signature-does-not-match-explicit-host-adapter")
-    expected_resources = ()
-    if host.adapter == "optional-i64-pair-pipe-create":
-        expected_resources = tuple(ResourceTransition(
-            PIPE_RESOURCE, f"result.some.{index}", "acquire", "result-present") for index in (0, 1))
-    elif host.adapter == "bool-i64-pipe-close":
-        expected_resources = (ResourceTransition(
-            PIPE_RESOURCE, "parameter.0", "consume", "result-true"),)
-    if logical.resources != expected_resources:
-        reasons.append("declared-resources-do-not-match-explicit-host-adapter")
+    if logical.resources:
+        reasons.append("resource-transition-binding-not-implemented")
     return tuple(reasons)
 
 

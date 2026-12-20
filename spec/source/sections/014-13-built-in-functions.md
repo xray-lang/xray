@@ -57,7 +57,7 @@ order: 014
 
 普通泛型 Array<T>/callable<T> 的家族名在定义处可得；T 自身、含开放参数的名义类型及 T? 的完整查询、Error existential 的具体动态 enum 名、`typeName<T>()` 与完整反射仍未接通。这是当前实现准入边界，保留上述合法语言形式；后续须在 Checked 上保留查询、特化并复验，不回到 AST 补造能力。查询不授予可见性、构造或约束权限。
 
-全局只读环境值不是函数：`process`（入口参数/文件/目录信息）、`__file__`、`__dir__`。它们由真实文件/项目入口初始化；纯 `eval` 场景中 `process` 可为 `null`。
+全局只读环境值不是函数：`__file__`、`__dir__`。它们由真实文件/项目入口初始化。程序参数使用 `os.args()`（§16.5）。
 
 <!-- xr-source:example builtin-typeOf-is -->
 ```xray @id=builtin-typeOf-is
@@ -153,7 +153,7 @@ The current XIR value-query subset admits `typeName(value)` only when no lexical
 
 Generic Array<T>/callable<T> family names are available at the definition. Queries of T itself, nominal types with open arguments and T?, concrete dynamic enum names through Error existentials, `typeName<T>()` and full reflection remain unimplemented. This admission boundary preserves those legal language forms. Their later implementation must retain the query in Checked, specialize and recheck it without revisiting AST to invent capabilities. The query grants no visibility, construction or constraint authority.
 
-The global read-only environment values are not functions: `process` (entry arguments/file/directory), `__file__`, and `__dir__`. They are initialized for a real file/project entry; `process` may be `null` in a pure `eval` context.
+The global read-only environment values are not functions: `__file__` and `__dir__`. They are initialized for a real file/project entry. Use `os.args()` for program arguments (§16.5).
 
 <!-- xr-source:example builtin-typeOf-is -->
 ```xray @id=builtin-typeOf-is

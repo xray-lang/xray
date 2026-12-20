@@ -2127,32 +2127,6 @@ XRAY_API int64_t xrt_native_protected_i64_read(XrtManagedHeader *owner, uint32_t
     return result;
 }
 
-typedef struct XrtCheckedCapture {
-    const XrtValueImage *image;
-    uint32_t type;
-    const void *row;
-    uint32_t source;
-    XrtManagedHeader *made;
-} XrtCheckedCapture;
-
-static void capture_class_turn(void *context) {
-    XrtCheckedCapture *capture = context;
-    capture->made = xrt_native_class_create(capture->image, capture->type, capture->row, capture->source);
-}
-
-XRAY_API XrtManagedHeader *xrt_native_capture_class_create_checked(const XrtValueImage *image,
-    uint32_t type, const void *row, uint32_t source) {
-    XRT_PROVEN(xrt_value_image_capture_class(image, type) || xrt_value_image_exec_result_class(image, type),
-        "a capture constructor has a Capture or ExecResult class");
-    XrtCheckedCapture capture = {image, type, row, source, NULL};
-    if (xrt_native_pipe_call_checked(capture_class_turn, &capture, source)) {
-        XR_CHECK(capture.made, "a completed capture has one class owner");
-        return capture.made;
-    }
-    xrt_managed_drop(capture.made);
-    return NULL;
-}
-
 XRAY_API const void *xrt_native_class_field(const XrtManagedHeader *owner, const XrtValueImage *image,
     uint32_t type, uint32_t field, uint32_t source) {
     XrtBoundClass binding = native_bound_class(xrt_exec_current(), image, type, source);
@@ -3583,14 +3557,6 @@ XRAY_API void xrt_native_array_get(const XrtManagedHeader *array, XrtBackingArra
     if (status == XRT_MANAGED_BOUNDS)
         xrt_fatal_index(xrt_exec_current(), source_id, index, ((const XrtArrayBacking *)array)->length);
     native_status_failure(status, source_id);
-}
-XRAY_API XrtManagedStatus xrt_native_capture_byte_get(const XrtManagedHeader *array, int64_t index, uint8_t *byte) {
-    XRT_PROVEN(byte, "a captured byte has a destination");
-    XrtArrayItem item = {0};
-    const XrtManagedStatus status = xrt_array_backing_get((const XrtArrayBacking *)array,
-        XRT_BACKING_ARRAY_U8, index, &item);
-    if (status == XRT_MANAGED_OK) *byte = item.value.u8;
-    return status;
 }
 static XR_AINLINE XrtManagedStatus native_array_string_read_copy(const XrtManagedHeader *array, int64_t index,
     XrtManagedHeader **out) {

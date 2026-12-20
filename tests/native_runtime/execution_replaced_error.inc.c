@@ -36,7 +36,8 @@ typedef struct OrdinalProbe {
     ReplacedProbe base;
     size_t allowance;
 } OrdinalProbe;
-static void ordinal_body(OrdinalProbe *probe, bool publish) {
+static void constructed_ordinal(void *context) {
+    OrdinalProbe *probe = context;
     ReplacedProbe *base = &probe->base;
     const XrtValueImageType type = {.kind=XRT_VALUE_SUM, .size=1, .alignment=1, .sum_tag_size=1, .variant_count=2};
     const XrtValueImageVariant variants[2] = {{0}, {0}};
@@ -52,12 +53,6 @@ static void ordinal_body(OrdinalProbe *probe, bool publish) {
     replaced_word(base, 0);
     replaced_word(base, 1);
 
-    if (publish) {
-        uint8_t error = 1;
-        CHECK(xrt_fail_uncaught_error(xrt_exec_current(), &image, base->metadata, base->used,
-            &error, sizeof(error)) == XRT_STATUS_ERROR);
-        return;
-    }
     /* Warm the failure descriptor before denying either allocation. */
     XrtManagedHeader *ordinal = NULL;
     CHECK(xrt_failure_snapshot(xrt_value_root_active(), (XrtTaskResult){.kind=XRT_TASK_ERROR, .value=1},
@@ -88,9 +83,6 @@ static void ordinal_body(OrdinalProbe *probe, bool publish) {
     CHECK(data && *data == 1 && exec->status == XRT_STATUS_OK);
     xrt_managed_drop(saved);
 }
-
-static void constructed_ordinal(void *context) { ordinal_body(context, false); }
-static void pipe_business_error(void *context) { ordinal_body(context, true); }
 
 static void replaced_producer(void *context) {
     ReplacedProbe *probe = context;

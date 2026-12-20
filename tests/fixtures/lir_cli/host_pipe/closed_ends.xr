@@ -1,0 +1,31 @@
+import os
+
+fn run() throws(os.ProcessError) {
+    const payload = Array<u8>([1, 2])
+    const first = os.pipe()
+    first.writer.close()
+    first.writer.close()
+    assert(!first.writer.write(payload))
+    print(len(first.reader.read()))
+    first.reader.close()
+    first.reader.close()
+    print(len(first.reader.read()))
+
+    // Nobody can read the bytes any more.
+    const second = os.pipe()
+    second.reader.close()
+    print(second.writer.write(payload))
+
+    // A closed end stays closed, also when the host gives out new pipes.
+    const third = os.pipe()
+    assert(third.writer.write(payload))
+    first.reader.close()
+    second.reader.close()
+    assert(!second.writer.write(payload))
+    print(third.reader.read())
+    second.writer.close()
+    third.writer.close()
+    third.reader.close()
+}
+
+run()

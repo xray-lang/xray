@@ -1,0 +1,68 @@
+// anchor: os-run-direct
+// os.run and os.runShell collect both streams, keep the exit status, cut each
+// stream at its limit and name the reason when nothing could start.
+
+import os
+import { Path } from path
+
+fn show(status: os.ExitStatus) -> string {
+    return match (status) {
+        os.ExitStatus.Exited { code } => "exit ${code}",
+        os.ExitStatus.Signaled { signal } => "signal ${signal}",
+    }
+}
+
+fn attempt(program: string, cwd: Path? = null) {
+    try {
+        const result = os.run(program, cwd: cwd)
+        print(program, show(result.status()))
+    } catch (error) {
+        match (error) {
+            os.ProcessError.NotFound { program: name } => print("not found", name),
+            os.ProcessError.PermissionDenied { program: name } => print("denied", name),
+            os.ProcessError.NotExecutable { program: name } => print("not executable", name),
+            os.ProcessError.BadDirectory { path } => print("bad directory", path),
+            os.ProcessError.Failed { action, reason } => print(action, "failed:", reason),
+        }
+    }
+}
+
+// No shell reads the arguments, so they arrive as they are.
+const plain = os.run("printf", ["%s|", "a b", "$HOME", "*", "", "quote\"'"])
+print(plain.text())
+print(len(plain.stderr), show(plain.status()), plain.status().isSuccess())
+print(plain.stdoutTruncated, plain.stderrTruncated)
+
+const failed = os.runShell("printf err >&2; exit 7")
+print(len(failed.stdout), failed.errorText(), show(failed.status()), failed.status().isSuccess())
+
+// Both streams are read at once, so a full pipe never blocks the child.
+const large = os.runShell("awk 'BEGIN { for (i = 0; i < 200000; i++) { printf \"x\"; printf \"y\" > \"/dev/stderr\" } }'")
+print(len(large.stdout), len(large.stderr), large.stdoutTruncated, large.stderrTruncated)
+
+const bounded = os.run("printf", ["123456789"], maxOutputBytes: 4)
+print(bounded.text(), bounded.stdoutTruncated, bounded.stderrTruncated)
+const exact = os.run("printf", ["1234"], maxOutputBytes: 4)
+print(exact.text(), exact.stdoutTruncated)
+const none = os.run("printf", ["1234"], maxOutputBytes: 0)
+print(len(none.stdout), none.stdoutTruncated)
+
+const placed = os.run("pwd", cwd: Path("/"), env: {"XRAY_RUN_TEST": "unused"})
+print(placed.text())
+const named = os.runShell("printf %s \"$XRAY_RUN_TEST\"", env: {"XRAY_RUN_TEST": "hello"})
+print(named.text())
+
+const killed = os.runShell("kill -9 $$")
+print(show(killed.status()))
+
+try {
+    print(os.run("printf", ["\\377"]).text())
+} catch (error) {
+    print("not text")
+}
+
+attempt("no-such-program-xyz")
+attempt("")
+attempt("/")
+attempt("true", Path("/no/such/directory"))
+attempt("true")

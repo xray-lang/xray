@@ -35,7 +35,7 @@ static bool rbc_aggregate_state_transfer(RbcStringAdmission *s, XrRbcAggregateAc
 }
 
 static bool rbc_nullable_transfer(RbcStringAdmission *s, XrRbcAggregateAccess access) {
-    bool process = access.operation == XR_RBC_NULLABLE_PROCESS_WAIT;
+    bool process = access.operation == XR_RBC_NULLABLE_PROCESS_POLL;
     if (process && rbc_array_state(s, access.result) != RBC_BITS) return false;
     bool direct = process || access.operation == XR_RBC_NULLABLE_NONE || access.operation == XR_RBC_NULLABLE_IDENTITY;
     if (direct) { s->aggregates[access.destination] = 1; return true; }

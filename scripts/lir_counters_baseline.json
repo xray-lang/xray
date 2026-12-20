@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "counts": {
-    "lower_unsupported_calls": 409,
-    "lir_operations": 354,
-    "stdlib_name_comparisons": 32,
+    "lower_unsupported_calls": 403,
+    "lir_operations": 341,
+    "stdlib_name_comparisons": 15,
     "other_unsupported_sites": 49
   },
   "reviewed_comparisons": [
@@ -34,8 +34,6 @@
     "src/lir/xlir_lower.c memcmp(f->operands,args,sizeof(args))",
     "src/lir/xlir_lower.c memcmp(owner->name,canonical,sizeof(canonical)-1) \"stdlib-module-v1:module=3:net:path=10:net/net.xr\"",
     "src/lir/xlir_lower.c memcmp(owner->name,canonical,sizeof(canonical)-1) \"stdlib-module-v1:module=3:net:path=10:net/net.xr\"",
-    "src/lir/xlir_lower.c memcmp(shape.module.bytes,owner,sizeof(owner)-1) \"stdlib-module-v1:module=2:os:path=8:os/os.xr\"",
-    "src/lir/xlir_lower.c memcmp(timer->operands,timer_edges,sizeof(timer_edges))",
     "src/lir/xlir_lower_record_types.inc.c memcmp(description.module.bytes,XR_NATIVE_BUFFER_STORAGE_MODULE,description.module.length)",
     "src/lir/xlir_record_identity.inc.c memcmp(a,b,length)",
     "src/lir/xlir_record_identity.inc.c memcmp(a->module,b->module,a->module_length)",
@@ -53,15 +51,11 @@
     "src/lir/xlir_types.inc.c memcmp(identity.module,XIR_PRELUDE_CANONICAL,identity.module_length)",
     "src/lir/xlir_types.inc.c memcmp(identity.module,XIR_PRELUDE_CANONICAL,identity.module_length)",
     "src/lir/xlir_types.inc.c memcmp(identity.module,canonical,identity.module_length)",
-    "src/lir/xlir_types.inc.c memcmp(identity.module,module,sizeof(module)-1) \"stdlib-module-v1:module=3:sys:path=10:sys/sys.xr\"",
-    "src/lir/xlir_types.inc.c memcmp(identity.module,module,sizeof(module)-1) \"stdlib-module-v1:module=3:sys:path=10:sys/sys.xr\"",
-    "src/lir/xlir_types.inc.c memcmp(identity.module,owner,sizeof(owner)-1) \"stdlib-module-v1:module=2:os:path=8:os/os.xr\"",
-    "src/lir/xlir_types.inc.c memcmp(identity.module,owner,sizeof(owner)-1) \"stdlib-module-v1:module=2:os:path=8:os/os.xr\"",
     "src/lir/xlir_value_number.c memcmp(&entry->key,key,sizeof(*key))",
     "src/lir/xlir_verify.c memcmp(array_operations,m->array_operations,sizeof(array_operations))",
     "src/lir/xlir_verify.c memcmp(array_ref_operations,m->array_ref_operations,sizeof(array_ref_operations))",
     "src/lir/xlir_verify.c memcmp(identity->module,XIR_PRELUDE_CANONICAL,identity->module_length)",
-    "src/lir/xlir_verify.c memcmp(next->captures,group_flow.captures,sizeof(next->captures))",
+    "src/lir/xlir_verify.c memcmp(next->results,group_flow.results,sizeof(next->results))",
     "src/lir/xlir_verify.c memcmp(target+1,live,bytes)",
     "src/lir/xlir_verify.c memcmp(v->edges[0].arguments,v->edges[1].arguments,(size_t)forwarded_count*sizeof(*v->edges[0].arguments))"
   ]

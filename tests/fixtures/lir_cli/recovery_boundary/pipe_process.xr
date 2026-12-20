@@ -1,14 +1,18 @@
-import { Pipe, Process } from sys
+import os
 
 fn probe() {
-    const first = Pipe.open()!
-    const second = Pipe.open()!
-    assert(first.readEnd() != second.readEnd())
-    assert(first.close())
-    assert(second.close())
-    assert(Process.spawn("") == null)
-    var missing = Process(1)
-    assert(missing.tryWait()! == -1)
+    const first = try! os.pipe()
+    const second = try! os.pipe()
+    assert(first.writer.write([7]))
+    first.writer.close()
+    assert(len(first.reader.read(8)) == 1)
+    first.reader.close()
+    first.reader.close()
+    second.reader.close()
+    second.writer.close()
+    assert((try? os.run("")) == null)
+    const ran = try! os.runShell("exit 3")
+    assert(!ran.status().isSuccess())
     assert(false, "retired endpoints")
 }
 fn retire() {

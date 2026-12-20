@@ -375,7 +375,7 @@ XR_FUNC XrLirHostExternal xr_lir_host_external(XrLirExternKind kind) {
     case XR_LIR_EXTERN_RUNTIME_LIVE_BYTES: return (XrLirHostExternal){"xrt_runtime_live_bytes", XR_LIR_I64, 0};
     case XR_LIR_EXTERN_RUNTIME_LIVE_OBJECTS: return (XrLirHostExternal){"xrt_runtime_live_objects", XR_LIR_I64, 0};
     case XR_LIR_EXTERN_RUNTIME_SHARED_BYTES: return (XrLirHostExternal){"xrt_runtime_shared_bytes", XR_LIR_I64, 0};
-    case XR_LIR_EXTERN_SYS_THREAD_YIELD: return (XrLirHostExternal){"xrt_sys_thread_yield", XR_LIR_UNIT, 0};
+    case XR_LIR_EXTERN_SYS_THREAD_PAUSE: return (XrLirHostExternal){"xrt_sys_thread_pause", XR_LIR_UNIT, 1};
     default: return (XrLirHostExternal){0};
     }
 }
@@ -791,7 +791,6 @@ static bool lir_instruction_copy(XrLirModule *m, uint32_t function, const XrLirI
     }
     if (input->op == XR_LIR_GO || input->op == XR_LIR_SCOPED_GO || input->op == XR_LIR_CALL || input->op == XR_LIR_INVOKE ||
         input->op == XR_LIR_FUNCTION_REF || input->op == XR_LIR_GENERATOR_NEW ||
-        xr_lir_checked_sync_call(input->op) ||
         xr_lir_guarded_call(input->op) || input->op == XR_LIR_GUARDED_CLASS_SLOT_READ || input->op == XR_LIR_GUARDED_CLASS_SLOT_WRITE || input->op == XR_LIR_CLASS_I64_REF_CALL) {
         if (!lir_function(m, input->callee)) {
             lir_fail(m, XR_LIR_INVALID_ARGUMENT);

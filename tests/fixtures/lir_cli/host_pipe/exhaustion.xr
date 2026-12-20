@@ -1,17 +1,27 @@
-import sys
+import os
+
+fn refusal(error: os.ProcessError) -> string {
+    return match (error) {
+        os.ProcessError.Failed { action, reason } => "${action}: ${reason}",
+        _ => "another error",
+    }
+}
 
 fn run() {
-    const reserve = sys.Pipe.open()!
-    var opened = 0
-    while (opened < 64 && sys.Pipe.open() != null) {
-        opened += 1
+    var held: Array<os.Pipe> = []
+    var message = ""
+    while (message == "" && len(held) < 64) {
+        try { held.push(os.pipe()) } catch (error) { message = refusal(error) }
     }
-    assert(opened > 0 && opened < 64)
-    assert(reserve.close())
-    const recovered = sys.Pipe.open()
-    assert(recovered != null)
-    assert(recovered!.close())
-    print("pipe exhaustion and recovery")
+    assert(len(held) > 0 && len(held) < 64)
+    print(message)
+
+    // Without a free handle no child can be given its pipes either.
+    const launched = try? os.run("sh", ["-c", "exit 0"])
+    print(launched == null)
+    for (pipe in held) { pipe.reader.close(); pipe.writer.close() }
+    const recovered = try! os.run("sh", ["-c", "exit 0"])
+    print(recovered.status().isSuccess())
 }
 
 run()

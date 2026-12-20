@@ -1,3 +1,0 @@
-import { closeDuplicateInScopeForProbe } from os
-
-closeDuplicateInScopeForProbe(-1)

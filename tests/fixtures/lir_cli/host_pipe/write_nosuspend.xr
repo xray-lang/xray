@@ -1,7 +1,7 @@
-import sys
+import os
 
-nosuspend fn writeOnce(pipe: sys.Pipe, bytes: Array<u8>) -> i64 {
-    return pipe.write(bytes)
+nosuspend fn writeOnce(writer: os.PipeWriter, bytes: Array<u8>) -> bool {
+    return writer.write(bytes)
 }
 
 print(0)

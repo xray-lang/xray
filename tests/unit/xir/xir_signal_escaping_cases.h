@@ -71,7 +71,7 @@ static void signal_escaping_contracts(void) {
     CHECK(xir_native_callable_verify(&changed, native) == XR_XIR_BAD_TYPE);
     functions[native] = module->functions[native];
     CHECK(xir_native_callable_verify(&changed, native) == XR_XIR_OK);
-    uint32_t ordinary = root_find(module, "__threadYield");
+    uint32_t ordinary = root_find(module, "__threadPause");
     CHECK(ordinary < module->function_count);
     functions[ordinary].escaping_parameters = forged[0];
     functions[ordinary].escaping_parameter_count = 1;

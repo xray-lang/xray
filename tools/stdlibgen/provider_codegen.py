@@ -17,8 +17,6 @@ ADAPTERS = {
     "i64-nullary-u64": "XR_STDLIB_PROVIDER_I64_NULLARY_U64",
     "i64-nullary-i64": "XR_STDLIB_PROVIDER_I64_NULLARY_I64",
     "i64-unary-status-out": "XR_STDLIB_PROVIDER_I64_UNARY_STATUS_OUT",
-    "optional-i64-pair-pipe-create": "XR_STDLIB_PROVIDER_OPTIONAL_I64_PAIR_PIPE_CREATE",
-    "bool-i64-pipe-close": "XR_STDLIB_PROVIDER_BOOL_I64_PIPE_CLOSE",
 }
 EFFECTS = {"none": 0, "reads-clock": 8, "reads-process": 16,
            "reads-environment": 32, "io": 64,
@@ -29,8 +27,6 @@ HOST_PROTOTYPES = {
     "i64-nullary-u64": "uint64_t (*)(void)",
     "i64-nullary-i64": "int64_t (*)(void)",
     "i64-unary-status-out": "bool (*)(int64_t, int64_t *)",
-    "bool-i64-pipe-close": "int (*)(XrPipeHandle)",
-    "optional-i64-pair-pipe-create": "int (*)(XrPipe *, const XrPipeOptions *)",
 }
 
 
@@ -173,27 +169,6 @@ def host_adapter_body(declaration: ProviderDeclaration) -> tuple[str, str, list[
         return "I64_UNARY", "int64_t argument, int64_t *result_out", [
             f"    return {host.symbol}(argument, result_out) ?",
             "           XR_PROVIDER_CALL_OK : XR_PROVIDER_CALL_FAILED;"]
-    if host.adapter == "bool-i64-pipe-close":
-        return "BOOL_I64_UNARY", "int64_t argument, bool *result_out", [
-            "    if (!result_out) return XR_PROVIDER_CALL_FAILED;",
-            "    XrPipeHandle handle = (XrPipeHandle)argument;",
-            "    if ((int64_t)handle != argument) {",
-            "        *result_out = false;",
-            "        return XR_PROVIDER_CALL_OK;",
-            "    }",
-            f"    *result_out = {host.symbol}(handle) == 0;",
-            "    return XR_PROVIDER_CALL_OK;"]
-    if host.adapter == "optional-i64-pair-pipe-create":
-        return ("OPTIONAL_I64_PAIR_NULLARY",
-                "bool *present_out, int64_t *first_out, int64_t *second_out", [
-                    "    if (!present_out || !first_out || !second_out)",
-                    "        return XR_PROVIDER_CALL_FAILED;",
-                    "    XrPipe pipe = {XR_PIPE_INVALID, XR_PIPE_INVALID};",
-                    f"    bool present = {host.symbol}(&pipe, NULL) == 0;",
-                    "    *present_out = present;",
-                    "    *first_out = present ? (int64_t)pipe.read : 0;",
-                    "    *second_out = present ? (int64_t)pipe.write : 0;",
-                    "    return XR_PROVIDER_CALL_OK;"])
     raise ValueError("provider declaration has no admitted host adapter")
 
 

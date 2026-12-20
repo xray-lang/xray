@@ -8,16 +8,15 @@
  */
 #include "xnative_host_process.h"
 #include "xnative_array_backing.h"
-#include "xnative_class_array.h"
 #include "xnative_execution.h"
 #include "xnative_host_io.h"
 #include "xnative_status.h"
 #include "xnative_string_backing.h"
-#include "xnative_task_record.h"
 #include "xnative_values.h"
 #include "xray_native_runtime.h"
 #include "xray_native_values.h"
 #include "base/xchecks.h"
+#include "os/os_thread.h"
 #include "os/os_time.h"
 #include <string.h>
 
@@ -26,22 +25,40 @@ struct XrtHostProcess {
     XrOsProcessOwner child;
     XrtHostPipeStdio staged_stdio;
     int64_t token;
-    bool busy;
+    bool busy, swept;
 };
 
 static XrtValueRoot *process_root(uint32_t source) {
     return xrt_value_root_active() ? xrt_execution_resource_root(source) : NULL;
 }
 
-static XrtHostProcess *process_claim(XrtHostProcesses *list, int64_t token) {
-    if (!list || token <= 0) return NULL;
+typedef struct XrtProcessClaim {
+    XrtHostProcess *entry;
+    bool busy; /* another thread holds this child for one host call */
+} XrtProcessClaim;
+
+static XrtProcessClaim process_try_claim(XrtHostProcesses *list, int64_t token) {
+    XrtProcessClaim claim = {0};
+    if (!list || token <= 0) return claim;
     xr_lock_acquire(&list->lock);
     XrtHostProcess *entry = list->first;
     while (entry && entry->token != token) entry = entry->next;
-    if (entry && entry->busy) entry = NULL;
-    if (entry) entry->busy = true;
+    claim.busy = entry && entry->busy;
+    if (entry && !claim.busy) {
+        entry->busy = true;
+        claim.entry = entry;
+    }
     xr_lock_release(&list->lock);
-    return entry;
+    return claim;
+}
+
+/* The holder makes one nonblocking host call, so waiting for it is short. */
+static XrtHostProcess *process_claim(XrtHostProcesses *list, int64_t token) {
+    for (;;) {
+        const XrtProcessClaim claim = process_try_claim(list, token);
+        if (!claim.busy) return claim.entry;
+        xr_thread_yield();
+    }
 }
 
 static void process_release(XrtHostProcesses *list, XrtHostProcess *entry, int64_t token) {
@@ -105,6 +122,27 @@ static XrOsIoStatus process_prepare(XrtHostProcess *entry, const XrtHostProcessR
     return status == XR_OS_IO_OK ? retired : status;
 }
 
+/* An abandoned child whose end the host had not confirmed keeps no token.
+ * Each launch finishes the ones that have ended since, so a program that
+ * abandons children in a loop does not collect them until its exit. */
+static void process_sweep(XrtHostProcesses *list, const XrOsIoPolicy *policy) {
+    for (;;) {
+        xr_lock_acquire(&list->lock);
+        XrtHostProcess *entry = list->first;
+        while (entry && (entry->token || entry->busy || entry->swept)) entry = entry->next;
+        if (entry) entry->busy = entry->swept = true;
+        xr_lock_release(&list->lock);
+        if (!entry) break;
+        bool closed = false;
+        const XrOsIoStatus status = process_retire(entry, xr_os_io_process_close, &closed);
+        if (status == XR_OS_IO_OK && closed) process_dispose(list, entry, policy);
+        else process_release(list, entry, 0);
+    }
+    xr_lock_acquire(&list->lock);
+    for (XrtHostProcess *entry = list->first; entry; entry = entry->next) entry->swept = false;
+    xr_lock_release(&list->lock);
+}
+
 XR_FUNC XrtHostProcessStart xrt_host_process_spawn(const XrtHostProcessRequest *request, uint32_t source) {
     XrtValueRoot *root = process_root(source);
     if (!root || root->implicit || !request) return (XrtHostProcessStart){.status=XR_OS_IO_BAD_ARGUMENT};
@@ -121,6 +159,7 @@ XR_FUNC XrtHostProcessStart xrt_host_process_spawn(const XrtHostProcessRequest *
     XR_CHECK(list, "a prepared explicit Root has a process list");
 
     const XrOsIoPolicy policy = xrt_host_io_policy(billing);
+    process_sweep(list, &policy);
     void *storage = NULL;
     XrOsIoStatus status = policy.alloc(policy.context, sizeof(XrtHostProcess), &storage);
     if (status != XR_OS_IO_OK) return (XrtHostProcessStart){.status=status};
@@ -141,13 +180,14 @@ XR_FUNC XrtHostProcessStart xrt_host_process_spawn(const XrtHostProcessRequest *
         process_release(list, entry, token);
         return (XrtHostProcessStart){.token=token};
     }
+    if (status == XR_OS_IO_OK && !token && !refusal) refusal = XR_OS_PROCESS_REFUSED;
 
     /* A refused launch or a detached child leaves nothing to own. */
     bool closed = false;
     const XrOsIoStatus retired = process_retire(entry, xr_os_io_process_close, &closed);
     if (retired == XR_OS_IO_OK && closed) process_dispose(list, entry, &policy);
     else process_release(list, entry, 0);
-    return (XrtHostProcessStart){.status=status == XR_OS_IO_OK ? retired : status, .token=token};
+    return (XrtHostProcessStart){.status=status == XR_OS_IO_OK ? retired : status, .token=token, .refusal=refusal};
 }
 
 static int64_t process_publish(XrtHostProcessStart result, uint32_t source) {
@@ -156,7 +196,7 @@ static int64_t process_publish(XrtHostProcessStart result, uint32_t source) {
         return 0;
     }
     if (result.status != XR_OS_IO_OK) xrt_fatal_status(xrt_exec_current(), xrt_host_io_failure(result.status), source);
-    return result.token;
+    return result.refusal ? -(int64_t)result.refusal : result.token;
 }
 
 static XrOsProcessText process_text_view(const XrtManagedHeader *owner) {
@@ -181,10 +221,15 @@ static XrtHostProcessStart process_spawn_arguments(const XrtNativeProcessArgumen
     const XrtArrayBacking *keys = (const XrtArrayBacking *)input->environment_keys;
     const XrtArrayBacking *values = (const XrtArrayBacking *)input->environment_values;
     const XrOsProcessText cwd = input->cwd ? process_text_view(input->cwd) : (XrOsProcessText){0};
-    XrtHostProcessRequest request = {.launch={.program=process_text_view(input->program),
+    const XrOsProcessText program = process_text_view(input->program);
+    const bool shell = input->mode == XRT_PROCESS_SHELL;
+    XrtHostProcessRequest request = {.shell=shell ? &program : NULL,
+        .launch={.program=shell ? (XrOsProcessText){0} : program,
         .argument_count=arguments->length, .cwd=input->cwd ? &cwd : NULL,
-        .environment_count=keys ? keys->length : 0, .detached=input->detached}};
-    if (!request.launch.program.length || (keys && keys->length != values->length)) return (XrtHostProcessStart){0};
+        .environment_count=keys ? keys->length : 0, .detached=input->mode == XRT_PROCESS_DETACHED}};
+    if (shell && arguments->length) return (XrtHostProcessStart){.status=XR_OS_IO_BAD_ARGUMENT};
+    if (!shell && !program.length) return (XrtHostProcessStart){.refusal=XR_OS_PROCESS_NOT_FOUND};
+    if (keys && keys->length != values->length) return (XrtHostProcessStart){.refusal=XR_OS_PROCESS_BAD_TEXT};
     for (size_t stream = 0; stream < 3; ++stream) {
         request.stdio.tokens[stream] = input->tokens[stream];
         request.stdio.redirected[stream] = input->redirected[stream];
@@ -229,26 +274,14 @@ XRAY_API int64_t xrt_native_process_spawn(const XrtNativeProcessArguments *input
         (!input->environment_values || xrt_backing_array_matches(input->environment_values, XRT_BACKING_ARRAY_STRING)),
         "a process launch uses String paths and arrays of String");
     /* The optional arguments can be absent independently at run time. */
-    if (!!input->environment_keys != !!input->environment_values) {
+    if (!!input->environment_keys != !!input->environment_values ||
+        input->mode < XRT_PROCESS_PROGRAM || input->mode > XRT_PROCESS_SHELL)
         xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_ARGUMENT, source);
-    }
     return process_publish(process_spawn_arguments(input, source), source);
 }
 
-XRAY_API int64_t xrt_native_exec_shell_spawn(const XrtManagedHeader *command, int64_t stdout_token,
-    int64_t stderr_token, uint32_t source) {
-    XRT_PROVEN(xrt_backing_string_matches(command), "a shell command is a String");
-    const XrOsProcessText shell = process_text_view(command);
-    if (!shell.length || memchr(shell.text, 0, shell.length)) return 0;
-    const XrtHostProcessRequest request = {.shell=&shell,
-        .stdio={.tokens={0,stdout_token,stderr_token},.redirected={false,true,true}}};
-    return process_publish(xrt_host_process_spawn(&request, source), source);
-}
-
-XR_FUNC XrOsIoStatus xrt_host_process_poll(int64_t token, XrOsProcessProgress *output, uint32_t source) {
-    XrtHostProcesses *list = xrt_native_values_processes(process_root(source), NULL);
-    XrtHostProcess *entry = output ? process_claim(list, token) : NULL;
-    if (!entry) return XR_OS_IO_BAD_ARGUMENT;
+static XrOsIoStatus process_poll_claimed(XrtHostProcesses *list, XrtHostProcess *entry, int64_t token,
+    XrOsProcessProgress *output) {
     const XrtHostExecutionControl *control = xrt_execution_host_control();
     XrOsProcessProgress observed = {0};
     XrOsIoStatus status = XR_OS_IO_CANCELLED;
@@ -259,6 +292,12 @@ XR_FUNC XrOsIoStatus xrt_host_process_poll(int64_t token, XrOsProcessProgress *o
     process_release(list, entry, token);
     if (status == XR_OS_IO_OK) *output = observed;
     return status;
+}
+
+XR_FUNC XrOsIoStatus xrt_host_process_poll(int64_t token, XrOsProcessProgress *output, uint32_t source) {
+    XrtHostProcesses *list = xrt_native_values_processes(process_root(source), NULL);
+    XrtHostProcess *entry = output ? process_claim(list, token) : NULL;
+    return entry ? process_poll_claimed(list, entry, token, output) : XR_OS_IO_BAD_ARGUMENT;
 }
 
 static XrOsIoStatus process_leave(int64_t token, XrtHostProcessRetirement retire, bool *closed, uint32_t source) {
@@ -276,114 +315,60 @@ static XrOsIoStatus process_leave(int64_t token, XrtHostProcessRetirement retire
     return status;
 }
 
-/* Keeps a child that could not be retired for the Root's drain, out of reach
- * of its token. */
-static void process_abandon(int64_t token, uint32_t source) {
+/* Keeps a child that could not be retired for a later sweep, out of reach of
+ * its token. */
+static void process_orphan(int64_t token, uint32_t source) {
     XrtHostProcesses *list = xrt_native_values_processes(process_root(source), NULL);
     XrtHostProcess *entry = process_claim(list, token);
     if (entry) process_release(list, entry, 0);
 }
 
-XRAY_API bool xrt_native_process_try_wait(int64_t token, int64_t *code, uint32_t source) {
-    XR_CHECK(code, "a verified Process poll supplies its nullable payload");
+/* The exit code and the signal of an observed exit in one integer: the signal
+ * in the upper half and the unsigned 32-bit code in the lower one. The host no
+ * longer knowing how a child ended is -1. */
+static int64_t process_outcome(const XrOsProcessProgress *progress) {
+    return (int64_t)((uint64_t)(uint32_t)progress->signal << 32 | (uint32_t)progress->code);
+}
+
+XRAY_API bool xrt_native_process_poll(int64_t token, int64_t *outcome, uint32_t source) {
+    XR_CHECK(outcome, "a verified process poll supplies its nullable payload");
+    XrtHostProcesses *list = xrt_native_values_processes(process_root(source), NULL);
     XrOsProcessProgress progress = {0};
-    const XrOsIoStatus status = xrt_host_process_poll(token, &progress, source);
+    XrOsIoStatus status = XR_OS_IO_OK;
+    const XrtProcessClaim claim = process_try_claim(list, token);
+    if (claim.busy) return false;
+    if (!claim.entry) {
+        *outcome = -1;
+        return true;
+    }
+    status = process_poll_claimed(list, claim.entry, token, &progress);
     if (status == XR_OS_IO_CANCELLED) {
         (void)xrt_fail_cancel(xrt_exec_current(), source);
         return false;
     }
     if (status == XR_OS_IO_OK && !progress.exited) return false;
-    *code = status == XR_OS_IO_OK ? progress.code : -1;
+    *outcome = status == XR_OS_IO_OK ? process_outcome(&progress) : -1;
     /* An observed exit ends the ownership, so finished children cost nothing
      * and do not accumulate. */
     bool released = false;
     if (status == XR_OS_IO_OK) (void)process_leave(token, xr_os_io_process_release, &released, source);
-    if (!released) process_abandon(token, source);
+    if (!released) process_orphan(token, source);
     return true;
 }
 
-typedef struct CheckedProcessWait {
-    const XrtNativeClassField *process;
-    const XrtClassFieldAccess *bound;
-    XrtSleepWait *sleep;
-    XrtTaskResult dependency;
-    int64_t *result;
-    uint32_t source;
-    bool done;
-} CheckedProcessWait;
-
-static const void *process_wait_field(const CheckedProcessWait *wait, uint32_t field) {
-    if (wait->bound) {
-        const XrtValuePlan *type = NULL;
-        const void *value = NULL;
-        const XrtManagedStatus status = xrt_class_field_borrow(wait->bound->instance,
-            wait->bound->plan, field, &type, &value);
-        if (status != XRT_MANAGED_OK) {
-            xrt_fatal_managed(xrt_exec_current(), status, wait->source);
-        }
-        return value;
-    }
-    const XrtNativeClassField *process = wait->process;
-    return xrt_native_class_field(process->instance, process->image, process->type, field, wait->source);
+XRAY_API bool xrt_native_process_signal(int64_t token, int64_t signal, uint32_t source) {
+    bool sent = false;
+    const XrOsIoStatus status = xrt_host_process_kill(token, signal, &sent, source);
+    if (status == XR_OS_IO_CANCELLED) (void)xrt_fail_cancel(xrt_exec_current(), source);
+    return status == XR_OS_IO_OK && sent;
 }
 
-static void process_wait_close_flag(const CheckedProcessWait *wait) {
-    const uint8_t closed = 0;
-    if (wait->bound) {
-        const XrtManagedStatus status = xrt_class_scalar_field_write(wait->bound->instance, wait->bound->plan, 1,
-            &closed, sizeof(closed));
-        if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, wait->source);
-    } else {
-        XrtNativeClassField flag = *wait->process;
-        flag.field = 1;
-        xrt_native_class_scalar_field_write(&flag, &closed, sizeof(closed), wait->source);
-    }
-}
-
-static void process_wait_turn(void *context) {
-    CheckedProcessWait *wait = context;
-    if (wait->sleep->ready) {
-        if (xrt_native_task_result_status(wait->dependency, wait->source) ||
-            xrt_native_sleep_finish(wait->sleep, wait->source)) return;
-    }
-    const uint8_t *open = process_wait_field(wait, 1);
-    if (!open) return;
-    if (!*open) {
-        *wait->result = -1;
-        wait->done = true;
-        return;
-    }
-    int64_t token;
-    const void *bytes = process_wait_field(wait, 0);
-    if (!bytes) return;
-    memcpy(&token, bytes, sizeof(token));
-    do {
-        if (xrt_native_process_try_wait(token, wait->result, wait->source)) {
-            process_wait_close_flag(wait);
-            wait->done = xrt_exec_current()->status == XRT_STATUS_OK;
-            return;
-        }
-        if (xrt_exec_current()->status != XRT_STATUS_OK ||
-            (!xrt_native_task_cancel_masked() && xrt_native_task_checkpoint_status(wait->source)) ||
-            xrt_native_sleep_park_begin(1, wait->sleep, wait->source)) return;
-    } while (!wait->sleep->ready);
-}
-
-static bool process_wait_checked(CheckedProcessWait wait) {
-    if (!xrt_native_pipe_call_checked(process_wait_turn, &wait, wait.source)) xrt_native_sleep_drop(wait.sleep);
-    return wait.done;
-}
-
-XRAY_API bool xrt_native_process_wait_checked(const XrtNativeClassField *process, XrtSleepWait *sleep,
-    XrtTaskResult dependency, int64_t *result, uint32_t source) {
-    return process_wait_checked((CheckedProcessWait){.process=process,.sleep=sleep,
-        .dependency=dependency,.result=result,.source=source});
-}
-
-XR_FUNC bool xrt_host_process_wait_bound_checked(const XrtClassFieldAccess *process, XrtSleepWait *sleep,
-    XrtTaskResult dependency, int64_t *result, uint32_t source) {
-    return process_wait_checked((CheckedProcessWait){.bound=process,.sleep=sleep,
-        .dependency=dependency,.result=result,.source=source});
+XRAY_API bool xrt_native_process_abandon(int64_t token, uint32_t source) {
+    bool closed = false;
+    if (token <= 0) return false;
+    const XrOsIoStatus status = process_leave(token, xr_os_io_process_close, &closed, source);
+    if (!closed) process_orphan(token, source);
+    return status == XR_OS_IO_OK;
 }
 
 XR_FUNC XrOsIoStatus xrt_host_process_kill(int64_t token, int64_t signal, bool *sent, uint32_t source) {

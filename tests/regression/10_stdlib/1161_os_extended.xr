@@ -1,14 +1,9 @@
-// 1161_os_extended.xr - OS module extended tests (user info, sysinfo, exec)
+// 1161_os_extended.xr - OS module extended tests (user info, sysinfo, processes)
 
 import os
 import io
 import path
 import time
-
-// Shell output remains bytes until these text assertions strictly decode it.
-fn execText(data: Array<u8>) -> string {
-    return (try? string.fromUtf8(data[:]))!
-}
 
 // ===== User Information =====
 
@@ -119,72 +114,47 @@ fn test_clock() {
 // ===== Process Execution =====
 
 @test
-fn test_exec_echo() {
-    var result = os.exec("echo hello")
-    expect(result != null)
-    var expected = os.platform() == os.Platform.Windows ? "hello\r\n" : "hello\n"
-    expectEqual(execText(result!.stdout), expected)
-    expectEqual(result!.exitCode, 0)
-    expectEqual(result!.stdoutTruncated, false)
-    expectEqual(result!.stderrTruncated, false)
+fn test_shell_output() {
+    const result = try! os.runShell("echo hello")
+    const expected = os.platform() == os.Platform.Windows ? "hello\r\n" : "hello\n"
+    expectEqual(try! result.text(), expected)
+    expect(result.status().isSuccess())
+    expectEqual(result.stdoutTruncated, false)
+    expectEqual(result.stderrTruncated, false)
 }
 
 @test
-fn test_exec_stderr() {
-    var result = os.exec("echo error_msg>&2")
-    expect(result != null)
-    var expected = os.platform() == os.Platform.Windows ? "error_msg\r\n" : "error_msg\n"
-    const actual = execText(result!.stderr)
-    if (actual != expected || result!.exitCode != 0) {
-        print("exec stderr actual byte length:")
-        print(len(result!.stderr))
-        print("exec stderr first 64 bytes (decimal):")
-        for (var i = 0; i < len(result!.stderr) && i < 64; i++) {
-            print(result!.stderr[i] as i64)
-        }
-        print("exec stderr exitCode:")
-        print(result!.exitCode)
-        print("exec stderr stdoutTruncated/stderrTruncated:")
-        print(result!.stdoutTruncated)
-        print(result!.stderrTruncated)
-        print("exec stderr expected length and text:")
-        print(len(expected))
-        print(expected)
-    }
-    expectEqual(actual, expected)
-    expectEqual(result!.exitCode, 0)
+fn test_shell_errors() {
+    const result = try! os.runShell("echo error_msg>&2")
+    const expected = os.platform() == os.Platform.Windows ? "error_msg\r\n" : "error_msg\n"
+    expectEqual(try! result.errorText(), expected)
+    expectEqual(len(result.stdout), 0)
+    expect(result.status().isSuccess())
 }
 
 @test
-fn test_exec_exit_code() {
-    var result = os.exec("exit 42")
-    expect(result != null)
-    expectEqual(result!.exitCode, 42)
+fn test_shell_exit_code() {
+    const result = try! os.runShell("exit 42")
+    expect(!result.status().isSuccess())
+    expect(match (result.status()) {
+        os.ExitStatus.Exited { code } => code == 42,
+        os.ExitStatus.Signaled { signal } => signal < 0,
+    })
 }
 
 @test
-fn test_exec_command_output() {
-    if (os.platform() == os.Platform.Windows) {
-        // Windows echo adds \r\n; printf not available
-        var result = os.exec("echo abc")
-        expect(result != null)
-        expect(len(result!.stdout) > 0)
-    } else {
-        var result = os.exec("printf 'abc'")
-        expect(result != null)
-        expectEqual(execText(result!.stdout), "abc")
-    }
+fn test_run_limits() {
+    const result = try! os.runShell("echo 123456789", maxOutputBytes: 4)
+    expectEqual(try! result.text(), "1234")
+    expectEqual(result.stdoutTruncated, true)
+    expectEqual(len(result.stderr), 0)
+    expectEqual(result.stderrTruncated, false)
 }
 
 @test
-fn test_exec_byte_capture_limits() {
-    var command = os.platform() == os.Platform.Windows ? "echo 123456789" : "printf 123456789"
-    var result = os.exec(command, 4, 0)
-    expect(result != null)
-    expectEqual(execText(result!.stdout), "1234")
-    expectEqual(result!.stdoutTruncated, true)
-    expectEqual(len(result!.stderr), 0)
-    expectEqual(result!.stderrTruncated, false)
+fn test_run_unknown_program() {
+    expect((try? os.run("xray-test-no-such-program")) == null)
+    expect((try? os.start("xray-test-no-such-program")) == null)
 }
 
 // ===== Edge Cases =====

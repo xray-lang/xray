@@ -17,53 +17,12 @@
 
 #include <string.h>
 
-/* Register task receivers require the fixed private capture carrier. The
- * code-owned image retains the nominal plan used to match the actual result. */
-static inline bool xrt_value_image_capture_class(const XrtValueImage *image, uint32_t type) {
-    if (!image || !image->types || !image->slots || !type || type > image->type_count) return false;
-    const XrtValueImageType *cls = &image->types[type - 1];
-    if (cls->kind != XRT_VALUE_CLASS || cls->class_parent || cls->class_storage ||
-        !cls->element || cls->element >= type) return false;
-    const XrtValueImageType *payload = &image->types[cls->element - 1];
-    if (payload->kind != XRT_VALUE_RECORD || payload->field_count != 2 || payload->owned_count != 1 ||
-        payload->dynamic_owners || payload->first_field > image->slot_count ||
-        image->slot_count - payload->first_field < 2) return false;
-    const XrtValueImageSlot *fields = image->slots + payload->first_field;
-    return !fields[0].flags && !fields[1].flags &&
-        fields[0].type && fields[0].type < cls->element && fields[1].type && fields[1].type < cls->element &&
-        image->types[fields[0].type - 1].kind == XRT_VALUE_ARRAY_U8 &&
-        image->types[fields[1].type - 1].kind == XRT_VALUE_BOOL;
-}
-
-/* Checked ExecResult creation also verifies the public physical field contract.
- * The receiving plan remains the same plan later used to publish Some. */
-static inline bool xrt_value_image_exec_result_class(const XrtValueImage *image, uint32_t type) {
-    static const XrtValueKind kinds[] = {XRT_VALUE_ARRAY_U8, XRT_VALUE_ARRAY_U8, XRT_VALUE_I64, XRT_VALUE_BOOL, XRT_VALUE_BOOL};
-    static const char *const names[] = {"stdout", "stderr", "exitCode", "stdoutTruncated", "stderrTruncated"};
-    if (!image || !image->types || !image->slots || !image->names || !type || type > image->type_count) return false;
-    const XrtValueImageType *cls = &image->types[type - 1];
-    if (cls->kind != XRT_VALUE_CLASS || cls->class_parent || cls->class_storage ||
-        !cls->element || cls->element >= type) return false;
-    const XrtValueImageType *row = &image->types[cls->element - 1];
-    if (row->kind != XRT_VALUE_RECORD || row->field_count != sizeof(kinds) / sizeof(kinds[0]) ||
-        row->owned_count != 2 || row->dynamic_owners || row->first_field > image->slot_count ||
-        row->field_count > image->slot_count - row->first_field) return false;
-    for (uint32_t i = 0; i < row->field_count; ++i) {
-        const XrtValueImageSlot *field = &image->slots[row->first_field + i];
-        size_t length = strlen(names[i]);
-        if (!field->type || field->type >= cls->element || image->types[field->type - 1].kind != kinds[i] ||
-            field->flags != XRT_VALUE_FIELD_MUTABLE || field->name_length != length ||
-            field->name_offset > image->name_bytes || length > image->name_bytes - field->name_offset ||
-            memcmp(image->names + field->name_offset, names[i], length)) return false;
-    }
-    return true;
-}
-
-static inline bool xrt_value_image_capture_result(const XrtValueImage *image, uint32_t type) {
+static inline bool xrt_value_image_nullable_bytes(const XrtValueImage *image, uint32_t type) {
     if (!image || !image->types || !type || type > image->type_count) return false;
     const XrtValueImageType *optional = &image->types[type - 1];
-    return optional->kind == XRT_VALUE_NULLABLE && optional->nullable_element < type &&
-        xrt_value_image_capture_class(image, optional->nullable_element);
+    return optional->kind == XRT_VALUE_NULLABLE && optional->nullable_element &&
+        optional->nullable_element <= image->type_count &&
+        image->types[optional->nullable_element - 1].kind == XRT_VALUE_ARRAY_U8;
 }
 
 /* An Atomic field is admitted in a class payload, never in an ordinary
@@ -397,6 +356,19 @@ static inline bool xrt_value_image_ordinary_class(const XrtValueImage *image, ui
         image->types[type->element - 1].kind == XRT_VALUE_RECORD &&
         type->size == sizeof(XrtManagedHeader *) && type->alignment == _Alignof(XrtManagedHeader *) &&
         type->owned_count == 1 && !type->dynamic_owners;
+}
+
+/* An instance no task can change: no base class and no assignable field. The
+ * fields' own types were admitted with the class that the compiler emitted. */
+static inline bool xrt_value_image_shared_class(const XrtValueImage *image, uint32_t id) {
+    if (!image || !image->types || !id || id > image->type_count || !xrt_value_image_ordinary_class(image, id) ||
+        image->types[id - 1].class_parent) return false;
+    const XrtValueImageType *row = &image->types[image->types[id - 1].element - 1];
+    if (row->field_count && (!image->slots || row->first_field >= image->slot_count ||
+        row->field_count > image->slot_count - row->first_field)) return false;
+    for (uint32_t i = 0; i < row->field_count; ++i)
+        if (image->slots[row->first_field + i].flags & XRT_VALUE_FIELD_MUTABLE) return false;
+    return true;
 }
 
 static inline bool xrt_value_image_sum_fields(const XrtValueImage *image, uint32_t index, bool array_row) {

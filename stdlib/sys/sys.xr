@@ -1,179 +1,217 @@
-// sys process handles and OS-thread synchronization.
+// sys: OS threads, the locks that block them, and dynamic libraries.
 //
 // The C layer exposes only private double-underscore helpers. This script
-// layer keeps the public surface typed and small: Process, Pipe, Dylib, and
-// portable signal names. ProcessOptions grows only through general process
-// capability fields; stdio redirection reuses Pipe rather than splitting
-// reader/writer endpoint classes prematurely. Synchronization policy is
-// source-owned and built from atomic runtime primitives; native code is kept
-// only for direct host ABI operations.
+// layer keeps the public surface typed and small. The locks are built from
+// atomics here; native code only gives up the processor for a waiting thread.
 
 import time
-import {Path} from path
+import { Path } from path
+import { Signal } from os
 
 export enum BarrierError {
     InvalidBarrierParties
 }
 
-fn _spinAcquire(flag: Atomic<bool>) {
-    while (true) {
-        var (_, acquired) = flag.compareExchange(false, true, Ordering.AcquireRelease)
-        if (acquired) { return }
-        __threadYield()
+const _YIELD_ROUNDS: i64 = 64
+const _LONGEST_PAUSE: i64 = 1000
+
+// Gives up the processor while a condition is not there yet. A short wait only
+// yields; a longer one sleeps, for up to one millisecond at a time, so that it
+// does not keep a core busy.
+fn _pause(round: i64) {
+    if (round < _YIELD_ROUNDS) {
+        __threadPause(0)
+        return
     }
+    var micros = 20 * (round - _YIELD_ROUNDS + 1)
+    if (micros > _LONGEST_PAUSE) { micros = _LONGEST_PAUSE }
+    __threadPause(micros)
 }
 
-export class OsMutex {
-    private _locked: Atomic<bool>
+// Blocks the OS thread, so it is for code under sys.Thread.spawn. Tasks wait
+// with sync.Mutex. The lock is held for the time of the callback and cannot be
+// left behind; a callback that takes the same lock again waits forever.
+export final class OsMutex implements Sendable {
+    const _locked: Atomic<bool>
 
-    init() {
-        this._locked = Atomic<bool>(false)
-    }
+    init() { this._locked = Atomic<bool>(false) }
 
-    lock() { _spinAcquire(this._locked) }
-
-    unlock() { this._locked.store(false, Ordering.Release) }
-
-    tryLock() -> bool {
-        var (_, acquired) = this._locked.compareExchange(false, true, Ordering.AcquireRelease)
+    _tryAcquire() -> bool {
+        const (_, acquired) = this._locked.compareExchange(false, true, Ordering.AcquireRelease)
         return acquired
     }
+
+    _acquire() {
+        var round = 0
+        while (!this._tryAcquire()) {
+            _pause(round)
+            round = round + 1
+        }
+    }
+
+    _release() { this._locked.store(false, Ordering.Release) }
+
+    withLock(body: nosuspend fn()) {
+        this._acquire()
+        defer { this._release() }
+        body()
+    }
+
+    // False means that another thread holds the lock and the body did not run.
+    tryWithLock(body: nosuspend fn()) -> bool {
+        if (!this._tryAcquire()) { return false }
+        defer { this._release() }
+        body()
+        return true
+    }
 }
 
-// A negative state denotes a writer; non-negative values count readers.
-export class OsRwLock {
-    private _state: Atomic<i64>
+// Many readers or one writer. A waiting writer holds back new readers, so a
+// steady stream of them cannot keep it out.
+export final class OsRwLock implements Sendable {
+    // The number of readers inside, or -1 for a writer.
+    const _state: Atomic<i64>
+    const _waitingWriters: Atomic<i64>
 
     init() {
         this._state = Atomic<i64>(0)
+        this._waitingWriters = Atomic<i64>(0)
     }
 
-    rdlock() {
-        while (true) {
-            var current = this._state.load(Ordering.Acquire)
-            if (current >= 0) {
-                var (_, acquired) = this._state.compareExchange(
-                    current, current + 1, Ordering.AcquireRelease)
-                if (acquired) { return }
-            }
-            __threadYield()
+    _tryRead() -> bool {
+        if (this._waitingWriters.load(Ordering.Acquire) > 0) { return false }
+        const current = this._state.load(Ordering.Acquire)
+        if (current < 0) { return false }
+        const (_, acquired) = this._state.compareExchange(current, current + 1, Ordering.AcquireRelease)
+        return acquired
+    }
+
+    read(body: nosuspend fn()) {
+        var round = 0
+        while (!this._tryRead()) {
+            _pause(round)
+            round = round + 1
         }
+        defer { this._state.fetchSub(1, Ordering.Release) }
+        body()
     }
 
-    rdunlock() { this._state.fetchSub(1, Ordering.Release) }
-
-    wrlock() {
+    _acquireWrite() {
+        this._waitingWriters.fetchAdd(1, Ordering.AcquireRelease)
+        var round = 0
         while (true) {
-            var (_, acquired) = this._state.compareExchange(0, -1, Ordering.AcquireRelease)
-            if (acquired) { return }
-            __threadYield()
+            const (_, acquired) = this._state.compareExchange(0, -1, Ordering.AcquireRelease)
+            if (acquired) { break }
+            _pause(round)
+            round = round + 1
         }
+        this._waitingWriters.fetchSub(1, Ordering.AcquireRelease)
     }
 
-    wrunlock() { this._state.store(0, Ordering.Release) }
+    write(body: nosuspend fn()) {
+        this._acquireWrite()
+        defer { this._state.store(0, Ordering.Release) }
+        body()
+    }
 }
 
-// Waiters observe an epoch. Unlocking around the wait remains source policy;
-// the only host interaction is yielding the current OS thread.
-export class OsCondvar {
-    private _epoch: Atomic<i64>
+// Wakes threads that wait for a change. Both waits are for use inside
+// withLock of the mutex they name: they let go of it while they wait and hold
+// it again when they return. A wake may come early, so the caller checks its
+// condition in a loop.
+export final class OsCondvar implements Sendable {
+    const _epoch: Atomic<i64>
 
-    init() {
-        this._epoch = Atomic<i64>(0)
-    }
+    init() { this._epoch = Atomic<i64>(0) }
 
     wait(mutex: OsMutex) {
         const observed = this._epoch.load(Ordering.Acquire)
-        mutex.unlock()
-        while (this._epoch.load(Ordering.Acquire) == observed) { __threadYield() }
-        mutex.lock()
-    }
-
-    waitFor(mutex: OsMutex, timeoutNs: i64) -> bool {
-        if (timeoutNs <= 0) { return false }
-        const observed = this._epoch.load(Ordering.Acquire)
-        const deadline = time.nanos() + timeoutNs
-        mutex.unlock()
+        mutex._release()
+        var round = 0
         while (this._epoch.load(Ordering.Acquire) == observed) {
-            if (time.nanos() >= deadline) {
-                mutex.lock()
-                return false
-            }
-            __threadYield()
+            _pause(round)
+            round = round + 1
         }
-        mutex.lock()
-        return true
+        mutex._acquire()
     }
 
-    signal() { this._epoch.fetchAdd(1, Ordering.Release) }
+    // False means that the time passed without a wake.
+    waitFor(mutex: OsMutex, timeoutMs: i64) -> bool {
+        const observed = this._epoch.load(Ordering.Acquire)
+        const started = time.nanos()
+        mutex._release()
+        var round = 0
+        var woken = true
+        while (this._epoch.load(Ordering.Acquire) == observed) {
+            if ((time.nanos() - started) / 1000000 >= timeoutMs) {
+                woken = false
+                break
+            }
+            _pause(round)
+            round = round + 1
+        }
+        mutex._acquire()
+        return woken
+    }
 
-    broadcast() { this._epoch.fetchAdd(1, Ordering.Release) }
+    // Every waiting thread wakes and checks its condition.
+    wake() { this._epoch.fetchAdd(1, Ordering.Release) }
 }
 
-export class OsBarrier {
-    private _parties: i64
-    private _arrived: Atomic<i64>
-    private _generation: Atomic<i64>
+// Holds threads back until a fixed number of them has arrived. Arrivals form
+// groups of that size in the order they come, so more threads than that may
+// use one barrier.
+export final class OsBarrier implements Sendable {
+    const _parties: i64
+    const _arrivals: Atomic<i64>
 
     init(parties: i64) throws(BarrierError) {
         if (parties <= 0) { throw BarrierError.InvalidBarrierParties }
         this._parties = parties
-        this._arrived = Atomic<i64>(0)
-        this._generation = Atomic<i64>(0)
+        this._arrivals = Atomic<i64>(0)
     }
 
-    wait() -> bool {
-        const generation = this._generation.load(Ordering.Acquire)
-        const position = this._arrived.fetchAdd(1, Ordering.AcquireRelease) + 1
-        if (position == this._parties) {
-            this._arrived.store(0, Ordering.Release)
-            this._generation.fetchAdd(1, Ordering.AcquireRelease)
-            return true
+    wait() {
+        const before = this._arrivals.fetchAdd(1, Ordering.AcquireRelease)
+        const complete = before - before % this._parties + this._parties
+        var round = 0
+        while (this._arrivals.load(Ordering.Acquire) < complete) {
+            _pause(round)
+            round = round + 1
         }
-        while (this._generation.load(Ordering.Acquire) == generation) { __threadYield() }
-        return true
     }
 }
 
-export class OsOnce {
-    private const _gate: Atomic<bool>
-    private _done: Atomic<bool>
+// Runs a body once, however many threads ask for it. Every call returns after
+// the body has ended.
+export final class OsOnce implements Sendable {
+    // 0 before the first call, 1 while the body runs, 2 after it.
+    const _state: Atomic<i64>
 
-    init() {
-        this._gate = __onceGate()
-        this._done = Atomic<bool>(false)
-    }
+    init() { this._state = Atomic<i64>(0) }
 
-    call(body: fn()) {
-        if (this._done.load(Ordering.Acquire)) { return }
-        __onceAcquire(this._gate)
-        defer { this._gate.store(false, Ordering.Release) }
-        if (!this._done.load(Ordering.Acquire)) {
+    call(body: nosuspend fn()) {
+        if (this._state.load(Ordering.Acquire) == 2) { return }
+        const (_, first) = this._state.compareExchange(0, 1, Ordering.AcquireRelease)
+        if (first) {
             body()
-            this._done.store(true, Ordering.Release)
+            this._state.store(2, Ordering.Release)
+            return
+        }
+        var round = 0
+        while (this._state.load(Ordering.Acquire) != 2) {
+            _pause(round)
+            round = round + 1
         }
     }
 }
 
-export fn threadYield() { __threadYield() }
+// Lets another thread run on this processor.
+export fn threadYield() { __threadPause(0) }
 
 export fn pinToCpu(cpu: i64) -> bool {
     if (cpu < 0) { return false }
     return __pinToCpu(cpu)
-}
-
-export enum Signal {
-    TERM,
-    KILL,
-    INT
-}
-
-fn _signalCode(signal: Signal) -> i64 {
-    return match (signal) {
-        Signal.TERM => 15,
-        Signal.KILL => 9,
-        Signal.INT => 2,
-    }
 }
 
 // KILL cannot be caught: the kernel terminates the process without delivering
@@ -181,157 +219,13 @@ fn _signalCode(signal: Signal) -> i64 {
 // leaving the request to fail further down for a reason the caller cannot see.
 // It stays in the enum because sending it is both legal and common.
 export fn onSignal(signal: Signal, handler: escaping fn()) -> bool {
-    if (signal == Signal.KILL) { return false }
-    return __onSignal(_signalCode(signal), handler)
-}
-
-export class Pipe {
-    _readHandle: i64
-    _writeHandle: i64
-
-    init(readHandle: i64, writeHandle: i64) {
-        this._readHandle = readHandle
-        this._writeHandle = writeHandle
+    if (signal == Signal.Kill) { return false }
+    const number: i64 = match (signal) {
+        Signal.Terminate => 15,
+        Signal.Kill => 9,
+        Signal.Interrupt => 2,
     }
-
-    readEnd() -> i64 { return this._readHandle }
-
-    writeEnd() -> i64 { return this._writeHandle }
-
-    read(maxBytes: i64 = 8192) -> Array<u8>? {
-        if (this._readHandle < 0 || maxBytes < 0) { return null }
-        return __pipeRead(this._readHandle, maxBytes)
-    }
-
-    write(data: Array<u8>) -> i64 {
-        if (this._writeHandle < 0) { return -1 }
-        return __pipeWrite(this._writeHandle, data)
-    }
-
-    closeRead() -> bool {
-        if (this._readHandle < 0) { return true }
-        var ok = __pipeClose(this._readHandle)
-        if (ok) { this._readHandle = -1 }
-        return ok
-    }
-
-    closeWrite() -> bool {
-        if (this._writeHandle < 0) { return true }
-        var ok = __pipeClose(this._writeHandle)
-        if (ok) { this._writeHandle = -1 }
-        return ok
-    }
-
-    close() -> bool {
-        var r = true
-        if (this._readHandle >= 0) {
-            r = __pipeClose(this._readHandle)
-            if (r) { this._readHandle = -1 }
-        }
-        var w = true
-        if (this._writeHandle >= 0) {
-            w = __pipeClose(this._writeHandle)
-            if (w) { this._writeHandle = -1 }
-        }
-        if (r) { return w }
-        return false
-    }
-
-    static open() -> Pipe? {
-        // Allocate the result before acquiring the two host endpoints.
-        var pipe = Pipe(-1, -1)
-        var ends = __pipeOpen()
-        if (ends == null) { return null }
-        pipe._readHandle = ends![0]
-        pipe._writeHandle = ends![1]
-        return pipe
-    }
-}
-
-export class ProcessOptions {
-    cwd: string?
-    env: Map<string, string>?
-    stdin: i64?
-    stdout: i64?
-    stderr: i64?
-    detached: bool
-
-    init(cwd: string? = null, env: Map<string, string>? = null, stdin: i64? = null,
-                stdout: i64? = null, stderr: i64? = null, detached: bool = false) {
-        this.cwd = cwd
-        this.env = env
-        this.stdin = stdin
-        this.stdout = stdout
-        this.stderr = stderr
-        this.detached = detached
-    }
-}
-
-export class Process {
-    _id: i64
-    _open: bool
-
-    init(id: i64, detached: bool = false) {
-        this._id = id
-        this._open = id > 0 && !detached
-    }
-
-    id() -> i64 { return this._id }
-
-    wait() -> i64 {
-        if (!this._open) { return -1 }
-        while (true) {
-            var code = this.tryWait()
-            if (code != null) { return code! }
-            time.sleep(1)
-        }
-        return -1
-    }
-
-    tryWait() -> i64? {
-        if (!this._open) { return -1 }
-        var code = __processTryWait(this._id)
-        if (code != null) {
-            this._open = false
-        }
-        return code
-    }
-
-    kill(signal: Signal = Signal.TERM) -> bool {
-        if (!this._open) { return false }
-        return __processKill(this._id, _signalCode(signal))
-    }
-
-    static spawn(program: string, args: Array<string> = Array<string>(), options: ProcessOptions? = null) -> Process? {
-        var cwd: string? = null
-        var envKeys: Array<string>? = null
-        var envValues: Array<string>? = null
-        var stdinRead: i64? = null
-        var stdoutWrite: i64? = null
-        var stderrWrite: i64? = null
-        var detached = false
-        if (options != null) {
-            cwd = options!.cwd
-            if (options!.env != null) {
-                envKeys = options!.env!.keys()
-                envValues = options!.env!.values()
-            }
-            if (options!.stdin != null) {
-                stdinRead = options!.stdin
-            }
-            if (options!.stdout != null) {
-                stdoutWrite = options!.stdout
-            }
-            if (options!.stderr != null) {
-                stderrWrite = options!.stderr
-            }
-            detached = options!.detached
-        }
-        var id = __processSpawn(program, args, cwd, envKeys, envValues,
-            stdinRead, stdoutWrite, stderrWrite, detached)
-        if (id <= 0) { return null }
-        return Process(id, detached)
-    }
+    return __onSignal(number, handler)
 }
 
 export enum ThreadLocalError {
@@ -374,14 +268,14 @@ export class ThreadLocal<T, E: Error> {
         var armed = false
         defer {
             if (armed) {
-                this._lock.lock()
-                defer { this._lock.unlock() }
+                this._lock._acquire()
+                defer { this._lock._release() }
                 this._initializing.delete(key)
             }
         }
         {
-            this._lock.lock()
-            defer { this._lock.unlock() }
+            this._lock._acquire()
+            defer { this._lock._release() }
             _threadLocalPruneDeadSlots(ref this._values)
             if (this._values.containsKey(key)) {
                 return this._values[key]
@@ -398,8 +292,8 @@ export class ThreadLocal<T, E: Error> {
         var value = init()
         var result = value
         {
-            this._lock.lock()
-            defer { this._lock.unlock() }
+            this._lock._acquire()
+            defer { this._lock._release() }
             _threadLocalPruneDeadSlots(ref this._values)
             _threadLocalPruneDeadFlags(ref this._initializing)
             if (!this._values.containsKey(key)) {
@@ -414,8 +308,8 @@ export class ThreadLocal<T, E: Error> {
 
     set(value: T) {
         var key = __threadLocalId()
-        this._lock.lock()
-        defer { this._lock.unlock() }
+        this._lock._acquire()
+        defer { this._lock._release() }
         _threadLocalPruneDeadSlots(ref this._values)
         if (this._values.containsKey(key)) {
             this._values[key] = value

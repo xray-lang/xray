@@ -1,5 +1,0 @@
-import sys
-const once = sys.OsOnce()
-once.call(() => {
-})
-sys.__onceAcquire(Atomic<bool>(false))

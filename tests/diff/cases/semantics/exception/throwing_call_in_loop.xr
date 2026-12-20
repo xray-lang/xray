@@ -1,0 +1,45 @@
+// anchor: throwing-call-in-loop
+// A call in a loop that may suspend, may throw and borrows a temporary array.
+// It returns, throws in a late round, and is cancelled while it waits.
+
+import time
+
+enum Refused { At { round: i64 } }
+
+fn step(round: i64, last: i64, words: Array<string> = []) throws(Refused) -> Array<i64> {
+    time.sleep(1)
+    if (round == last) { throw Refused.At { round: round } }
+    return [round, len(words)]
+}
+
+fn every(rounds: i64, last: i64) throws(Refused) -> i64 {
+    defer { print("left the loop") }
+    var sum = 0
+    for (var r = 0; r < rounds; r++) {
+        step(r, last)
+        sum = sum + step(r, last, ["a", "b"])[1]
+    }
+    return sum
+}
+
+fn attempt(rounds: i64, last: i64) -> i64 {
+    try {
+        return every(rounds, last)
+    } catch (e) {
+        return match (e) { Refused.At { round } => -round }
+    }
+}
+
+print(attempt(4, -1))
+print(attempt(4, 2))
+
+var task = go attempt(1000000, -1)
+time.sleep(20)
+task.cancel()
+match (task.awaitResult()) {
+    TaskResult.Cancelled => print("cancelled"),
+    _ => print("not reached"),
+}
+
+for (var r = 0; r < 3; r++) { step(r, -1) }
+print("end")

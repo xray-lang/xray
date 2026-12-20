@@ -1108,98 +1108,6 @@ XR_FUNC bool xr_lir_class_payload(const XrLirModule *m, XrLirType type, XrLirTyp
     return true;
 }
 
-XR_FUNC bool xr_lir_sys_pipe_class(const XrLirModule *m, XrLirType pipe) {
-    static const char module[] = "stdlib-module-v1:module=3:sys:path=10:sys/sys.xr";
-    XrLirType payload;
-    XrLirRecordIdentity identity;
-    const XrLirRecordField *fields;
-    uint32_t count;
-    if (!xr_lir_class_payload(m, pipe, &payload) || xr_lir_class_parent(m, pipe) ||
-        !xr_lir_block_owner_type(m, pipe) || xr_lir_record_identity(m, payload, &identity) != XR_LIR_OK ||
-        !identity.exported || identity.native_id || identity.argument_count || !identity.module || !identity.name ||
-        identity.module_length != sizeof(module) - 1 || memcmp(identity.module, module, sizeof(module) - 1) ||
-        identity.name_length != sizeof("Pipe") - 1 || memcmp(identity.name, "Pipe", sizeof("Pipe") - 1) ||
-        xr_lir_aggregate_fields(m, payload, &fields, &count) != XR_LIR_OK || count != 2)
-        return false;
-    static const char *const names[] = {"_readHandle","_writeHandle"};
-    for (uint32_t i = 0; i < 2; ++i) {
-        size_t length = strlen(names[i]);
-        if (fields[i].type != XR_LIR_I64 || !(fields[i].flags & XR_LIR_RECORD_MUTABLE) ||
-            !fields[i].name || fields[i].name_length != length || memcmp(fields[i].name, names[i], length))
-            return false;
-    }
-    return true;
-}
-
-XR_FUNC bool xr_lir_sys_process_class(const XrLirModule *m, XrLirType type) {
-    static const char module[] = "stdlib-module-v1:module=3:sys:path=10:sys/sys.xr";
-    XrLirType payload;
-    XrLirRecordIdentity identity;
-    const XrLirRecordField *fields;
-    uint32_t count;
-    return xr_lir_class_payload(m, type, &payload) && !xr_lir_class_parent(m, type) &&
-        xr_lir_record_identity(m, payload, &identity) == XR_LIR_OK && identity.exported &&
-        !identity.native_id && !identity.argument_count && identity.module && identity.name &&
-        identity.module_length == sizeof(module) - 1 && !memcmp(identity.module, module, sizeof(module) - 1) &&
-        identity.name_length == sizeof("Process") - 1 && !memcmp(identity.name, "Process", sizeof("Process") - 1) &&
-        xr_lir_aggregate_fields(m, payload, &fields, &count) == XR_LIR_OK && count == 2 &&
-        fields[0].type == XR_LIR_I64 && fields[1].type == XR_LIR_I1;
-}
-
-XR_FUNC bool xr_lir_capture_class(const XrLirModule *module, XrLirType type) {
-    static const char owner[] = "stdlib-module-v1:module=2:os:path=8:os/os.xr";
-    XrLirType payload;
-    XrLirRecordIdentity identity;
-    const XrLirRecordField *fields;
-    uint32_t count;
-    return xr_lir_class_payload(module, type, &payload) && !xr_lir_class_parent(module, type) &&
-        xr_lir_record_identity(module, payload, &identity) == XR_LIR_OK && !identity.native_id &&
-        !identity.exported && !identity.argument_count && identity.module_length == sizeof(owner) - 1 &&
-        !memcmp(identity.module, owner, sizeof(owner) - 1) && identity.name_length == sizeof("_CapturedOutput") - 1 &&
-        !memcmp(identity.name, "_CapturedOutput", sizeof("_CapturedOutput") - 1) &&
-        xr_lir_aggregate_fields(module, payload, &fields, &count) == XR_LIR_OK && count == 2 &&
-        fields[0].type == XR_LIR_ARRAY && fields[0].array_element == XR_LIR_U8 && !fields[0].flags &&
-        fields[1].type == XR_LIR_I1 && !fields[1].flags;
-}
-
-/* Actual publications still compare the arriving Class with its receiving plan. */
-XR_FUNC bool xr_lir_capture_result_type(const XrLirModule *module, XrLirType type) {
-    XrLirTypeView optional;
-    return xr_lir_type_view(module, type, &optional) == XR_LIR_OK && optional.kind == XR_LIR_TYPE_NULLABLE &&
-        xr_lir_capture_class(module, optional.element);
-}
-
-XR_FUNC bool xr_lir_exec_result_class(const XrLirModule *module, XrLirType type) {
-    static const char owner[] = "stdlib-module-v1:module=2:os:path=8:os/os.xr";
-    static const char name[] = "ExecResult";
-    static const XrLirType field_types[] = {XR_LIR_ARRAY, XR_LIR_ARRAY, XR_LIR_I64, XR_LIR_I1, XR_LIR_I1};
-    static const char *const field_names[] = {"stdout", "stderr", "exitCode", "stdoutTruncated", "stderrTruncated"};
-    XrLirType payload;
-    XrLirRecordIdentity identity;
-    const XrLirRecordField *fields;
-    uint32_t count;
-    if (!xr_lir_class_payload(module, type, &payload) || xr_lir_class_parent(module, type) ||
-        xr_lir_class_storage(module, type) || xr_lir_record_identity(module, payload, &identity) != XR_LIR_OK ||
-        identity.native_id || !identity.exported || identity.argument_count ||
-        identity.module_length != sizeof(owner) - 1 || memcmp(identity.module, owner, sizeof(owner) - 1) ||
-        identity.name_length != sizeof(name) - 1 || memcmp(identity.name, name, sizeof(name) - 1) ||
-        xr_lir_aggregate_fields(module, payload, &fields, &count) != XR_LIR_OK || count != sizeof(field_types) / sizeof(field_types[0]))
-        return false;
-    for (uint32_t i = 0; i < count; ++i) {
-        size_t length = strlen(field_names[i]);
-        if (fields[i].name_length != length || memcmp(fields[i].name, field_names[i], length) ||
-            fields[i].type != field_types[i] || fields[i].flags != XR_LIR_RECORD_MUTABLE ||
-            (fields[i].type == XR_LIR_ARRAY && fields[i].array_element != XR_LIR_U8)) return false;
-    }
-    return true;
-}
-
-XR_FUNC bool xr_lir_exec_result_optional(const XrLirModule *module, XrLirType type) {
-    XrLirTypeView optional;
-    return xr_lir_type_view(module, type, &optional) == XR_LIR_OK && optional.kind == XR_LIR_TYPE_NULLABLE &&
-        xr_lir_exec_result_class(module, optional.element);
-}
-
 #include "../xir/xxir_path_prelude.h"
 XR_FUNC bool xr_lir_host_path_class(const XrLirModule *m, XrLirType type) {
     XrLirType payload;
@@ -1271,6 +1179,27 @@ XR_FUNC bool xr_lir_context_class(const XrLirModule *m,XrLirType type) {
         xr_lir_aggregate_fields(m,payload,&fields,&count)!=XR_LIR_OK || count!=1) return false;
     return fields->flags==XR_LIR_RECORD_PRIVATE && fields->type==XR_LIR_I64 &&
         fields->name_length==sizeof("_chain")-1 && !memcmp(fields->name,"_chain",fields->name_length);
+}
+/* An Atomic field is a handle that tasks may share; the field itself is as
+ * fixed as the others. */
+static bool lir_shared_class(const XrLirModule *m, XrLirType type, uint32_t depth) {
+    enum { SHARED_CLASS_DEPTH = 8 };
+    XrLirType payload;
+    const XrLirRecordField *fields = NULL;
+    uint32_t count = 0;
+    if (depth == SHARED_CLASS_DEPTH || type < XR_LIR_TYPE_COUNT || !xr_lir_class_payload(m, type, &payload) ||
+        xr_lir_class_parent(m, type) || xr_lir_class_storage(m, type) ||
+        xr_lir_aggregate_fields(m, payload, &fields, &count) != XR_LIR_OK) return false;
+    for (uint32_t i = 0; i < count; ++i) {
+        XrLirType field = fields[i].type;
+        if ((fields[i].flags & XR_LIR_RECORD_MUTABLE) ||
+            ((field < XR_LIR_I1 || field > XR_LIR_F64) && field != XR_LIR_RUNE && field != XR_LIR_STRING &&
+                !xr_lir_task_atomic_argument(field) && !lir_shared_class(m, field, depth + 1))) return false;
+    }
+    return true;
+}
+XR_FUNC bool xr_lir_shared_class(const XrLirModule *m, XrLirType type) {
+    return lir_shared_class(m, type, 0);
 }
 XR_FUNC XrLirType xr_lir_class_parent(const XrLirModule *m, XrLirType type) {
     return xr_lir_class_payload(m, type, NULL) ? m->types[type - XR_LIR_TYPE_COUNT].class_parent : XR_LIR_TYPE_INVALID;

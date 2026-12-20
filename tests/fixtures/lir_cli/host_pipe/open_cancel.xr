@@ -1,7 +1,6 @@
 import io
 import os
 import path
-import sys
 
 const (ready, started) = Channel<i64>(1)
 const (resume, gate) = Channel<i64>(0)
@@ -21,8 +20,9 @@ fn rendezvous() {
 
 fn worker() {
     rendezvous()
-    const pipe = sys.Pipe.open()!
-    assert(pipe.close())
+    const pipe = try! os.pipe()
+    pipe.reader.close()
+    pipe.writer.close()
     assert(io.realpath(path.from(".")) != null)
     const temp = io.tempFile()!
     assert(io.remove(temp))

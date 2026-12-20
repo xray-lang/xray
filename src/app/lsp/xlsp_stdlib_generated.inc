@@ -524,12 +524,23 @@ static const XlspSymbolInfo g_xlsp_stdlib_os_symbols[] = {
     {"cwd", XLSP_SYM_FUNCTION, "fn() throws(IoError): Path", "", NULL, 0},
     {"exit", XLSP_SYM_FUNCTION, "fn(code?: i64): ()", "", NULL, 0},
     {"kill", XLSP_SYM_FUNCTION, "fn(pid: i64, signal?: i64): bool", "", NULL, 0},
-    {"exec", XLSP_SYM_FUNCTION, "fn(command: string, maxStdoutBytes?: i64, maxStderrBytes?: i64): ExecResult?", "", NULL, 0},
+    {"pipe", XLSP_SYM_FUNCTION, "fn() throws(ProcessError): Pipe", "", NULL, 0},
+    {"start", XLSP_SYM_FUNCTION, "fn(program: string, args?: Array<string>, cwd?: Path?, env?: Map<string, string>?, stdin?: PipeReader?, stdout?: PipeWriter?, stderr?: PipeWriter?) throws(ProcessError): Process", "", NULL, 0},
+    {"startDetached", XLSP_SYM_FUNCTION, "fn(program: string, args?: Array<string>, cwd?: Path?, env?: Map<string, string>?, stdin?: PipeReader?, stdout?: PipeWriter?, stderr?: PipeWriter?) throws(ProcessError): i64", "", NULL, 0},
+    {"run", XLSP_SYM_FUNCTION, "fn(program: string, args?: Array<string>, cwd?: Path?, env?: Map<string, string>?, maxOutputBytes?: i64) throws(ProcessError): Output", "", NULL, 0},
+    {"runShell", XLSP_SYM_FUNCTION, "fn(command: string, cwd?: Path?, env?: Map<string, string>?, maxOutputBytes?: i64) throws(ProcessError): Output", "", NULL, 0},
     {"eol", XLSP_SYM_CONSTANT, "string", "", NULL, 0},
-    {"ExecResult", XLSP_SYM_CLASS, "type ExecResult", "Class type", NULL, 0},
     {"Platform", XLSP_SYM_CLASS, "type Platform", "Enum type", NULL, 0},
+    {"Signal", XLSP_SYM_CLASS, "type Signal", "Enum type", NULL, 0},
+    {"ProcessError", XLSP_SYM_CLASS, "type ProcessError", "Enum type", NULL, 0},
+    {"ExitStatus", XLSP_SYM_CLASS, "type ExitStatus", "Enum type", NULL, 0},
+    {"PipeReader", XLSP_SYM_CLASS, "type PipeReader", "Class type", NULL, 0},
+    {"PipeWriter", XLSP_SYM_CLASS, "type PipeWriter", "Class type", NULL, 0},
+    {"Pipe", XLSP_SYM_CLASS, "type Pipe", "Class type", NULL, 0},
+    {"Process", XLSP_SYM_CLASS, "type Process", "Class type", NULL, 0},
+    {"Output", XLSP_SYM_CLASS, "type Output", "Class type", NULL, 0},
 };
-#define GEN_XLSP_STDLIB_OS_SYMBOL_COUNT 29
+#define GEN_XLSP_STDLIB_OS_SYMBOL_COUNT 40
 
 // parallel module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_parallel_symbols[] = {
@@ -642,15 +653,11 @@ static const XlspSymbolInfo g_xlsp_stdlib_sys_symbols[] = {
     {"OsCondvar", XLSP_SYM_CLASS, "type OsCondvar", "Class type", NULL, 0},
     {"OsBarrier", XLSP_SYM_CLASS, "type OsBarrier", "Class type", NULL, 0},
     {"OsOnce", XLSP_SYM_CLASS, "type OsOnce", "Class type", NULL, 0},
-    {"Signal", XLSP_SYM_CLASS, "type Signal", "Enum type", NULL, 0},
-    {"Pipe", XLSP_SYM_CLASS, "type Pipe", "Class type", NULL, 0},
-    {"ProcessOptions", XLSP_SYM_CLASS, "type ProcessOptions", "Class type", NULL, 0},
-    {"Process", XLSP_SYM_CLASS, "type Process", "Class type", NULL, 0},
     {"ThreadLocalError", XLSP_SYM_CLASS, "type ThreadLocalError", "Enum type", NULL, 0},
     {"ThreadLocal", XLSP_SYM_CLASS, "type ThreadLocal", "Class type", NULL, 0},
     {"Dylib", XLSP_SYM_CLASS, "type Dylib", "Class type", NULL, 0},
 };
-#define GEN_XLSP_STDLIB_SYS_SYMBOL_COUNT 16
+#define GEN_XLSP_STDLIB_SYS_SYMBOL_COUNT 12
 
 // text module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_text_symbols[] = {

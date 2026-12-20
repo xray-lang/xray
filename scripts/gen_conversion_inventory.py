@@ -62,11 +62,6 @@ def governed_exclusion_reason(rel: str) -> str | None:
             return reason
     if rel.startswith("tests/stdlib/contracts/") and rel.endswith("/probes/legacy.xr"):
         return "cross_version_legacy_contract_probe"
-    name = Path(rel).name
-    if rel.startswith("tests/vm/") and (
-        name.startswith("sys_process_") or name.startswith("sys_pipe_")
-    ):
-        return "requires_sys_test_profile_and_lifecycle_expectations"
     return None
 
 

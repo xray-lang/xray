@@ -1,4 +1,0 @@
-import sys
-
-sys.Process.spawn("", [])
-print("process-orphan")

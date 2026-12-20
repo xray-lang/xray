@@ -192,10 +192,6 @@
     X(SCOPE_WATCH_UNIT, AB) \
     X(SCOPE_AWAIT_UNIT, AB) \
     X(SCOPE_WATCH_RESULT, ABC) \
-    X(SCOPE_DRAIN_PENDING, A) \
-    X(SCOPE_CAPTURE_DRAINED, A) \
-    X(SCOPE_CAPTURE_OPEN, AB) \
-    X(SCOPE_PROPAGATE_PENDING, NONE) \
     X(F32_TO_F64, AB)                                                                              \
     X(F32_NEG, AB)                                                                                 \
     X(F32_ADD, ABC)                                                                                \
@@ -323,7 +319,7 @@ static inline bool xr_rbc_op_is_exit(uint32_t op) {
     return op == XR_RBC_RET || op == XR_RBC_RET0 || op == XR_RBC_ARITHMETIC_PANIC || op == XR_RBC_TASK_RAISE_CANCEL ||
         op == XR_RBC_CHANNEL_SEND_RAISE || op == XR_RBC_SLEEP_RAISE || op == XR_RBC_TASK_AWAIT_RAISE || op == XR_RBC_TASK_AWAIT_RAISE_BORROWED ||
         op == XR_RBC_SCOPE_RAISE_DRAINED || op == XR_RBC_SCOPE_RAISE_OPEN ||
-        op == XR_RBC_SCOPE_PROPAGATE_PENDING || op == XR_RBC_TEST_RAISE_DEADLINE ||
+        op == XR_RBC_TEST_RAISE_DEADLINE ||
         op == XR_RBC_FAIL_RETURN;
 }
 
@@ -365,11 +361,11 @@ typedef struct {
  * continuation consumes. THREAD_JOIN never takes XR_RBC_AWAIT_COMPLETION. */
 typedef enum XrRbcAwaitMode {
     XR_RBC_AWAIT_I64, XR_RBC_AWAIT_UNIT, XR_RBC_AWAIT_MANAGED, XR_RBC_AWAIT_COMPLETION,
-    XR_RBC_AWAIT_OWNED_I64, XR_RBC_AWAIT_OWNED_UNIT, XR_RBC_AWAIT_OWNED_CAPTURE
+    XR_RBC_AWAIT_OWNED_I64, XR_RBC_AWAIT_OWNED_UNIT, XR_RBC_AWAIT_OWNED_BYTES
 } XrRbcAwaitMode;
 
 static inline bool xr_rbc_consuming_await(uint32_t mode) {
-    return mode == XR_RBC_AWAIT_OWNED_I64 || mode == XR_RBC_AWAIT_OWNED_UNIT || mode == XR_RBC_AWAIT_OWNED_CAPTURE;
+    return mode == XR_RBC_AWAIT_OWNED_I64 || mode == XR_RBC_AWAIT_OWNED_UNIT || mode == XR_RBC_AWAIT_OWNED_BYTES;
 }
 
 typedef enum XrRbcRegisterKind {
@@ -385,13 +381,13 @@ typedef enum XrRbcRegisterKind {
     XR_RBC_TASK_I64, XR_RBC_TASK_UNIT, XR_RBC_TASK_GROUP, XR_RBC_TASK_STRING, XR_RBC_TASK_ARRAY_I64,
     XR_RBC_ARRAY_BOOL, XR_RBC_ARRAY_BOOL_CELL, XR_RBC_ARRAY_BOOL_REF,
     XR_RBC_ARRAY_U32, XR_RBC_ARRAY_U32_CELL, XR_RBC_ARRAY_U32_REF,
-    XR_RBC_TASK_CAPTURE, XR_RBC_TASK_BOOL, XR_RBC_TASK_AGGREGATE,
+    XR_RBC_TASK_BYTES, XR_RBC_TASK_BOOL, XR_RBC_TASK_AGGREGATE,
     XR_RBC_REGISTER_KIND_COUNT
 } XrRbcRegisterKind;
 
 static inline bool xr_rbc_task_kind(XrRbcRegisterKind kind) {
     return kind == XR_RBC_TASK_BOOL || kind == XR_RBC_TASK_I64 || kind == XR_RBC_TASK_UNIT || kind == XR_RBC_TASK_STRING ||
-        kind == XR_RBC_TASK_ARRAY_I64 || kind == XR_RBC_TASK_CAPTURE || kind == XR_RBC_TASK_AGGREGATE;
+        kind == XR_RBC_TASK_ARRAY_I64 || kind == XR_RBC_TASK_BYTES || kind == XR_RBC_TASK_AGGREGATE;
 }
 /* A worker's business error is not part of the register kind: the typed flow
  * records it as the owned handle's origin. */
@@ -446,11 +442,11 @@ typedef enum XrRbcAggregateOperation {
     XR_RBC_BOXED_FIELD, XR_RBC_BOXED_PRESENT, XR_RBC_BOXED_TAKE,
     XR_RBC_BOXED_STATE_READ, XR_RBC_BOXED_STATE_WRITE,
     XR_RBC_BOXED_STATE_CONSTRUCT, XR_RBC_BOXED_STATE_INITIALIZE,
-    XR_RBC_AGGREGATE_UPDATE, XR_RBC_NULLABLE_PROCESS_WAIT
+    XR_RBC_AGGREGATE_UPDATE, XR_RBC_NULLABLE_PROCESS_POLL
 } XrRbcAggregateOperation;
 static inline bool xr_rbc_nullable_operation(XrRbcAggregateOperation operation) {
     return (operation >= XR_RBC_NULLABLE_NONE && operation <= XR_RBC_NULLABLE_UNWRAP) ||
-        operation == XR_RBC_NULLABLE_PROCESS_WAIT;
+        operation == XR_RBC_NULLABLE_PROCESS_POLL;
 }
 typedef struct XrRbcAggregateAccess {
     XrRbcAggregateOperation operation;
@@ -584,7 +580,7 @@ typedef enum XrRbcNativeKind {
     XR_RBC_NATIVE_RUNTIME_LIVE_BYTES,
     XR_RBC_NATIVE_RUNTIME_LIVE_OBJECTS,
     XR_RBC_NATIVE_RUNTIME_SHARED_BYTES,
-    XR_RBC_NATIVE_SYS_THREAD_YIELD,
+    XR_RBC_NATIVE_SYS_THREAD_PAUSE,
     XR_RBC_NATIVE_OS_TOTAL_MEMORY,
     XR_RBC_NATIVE_OS_UPTIME,
     XR_RBC_NATIVE_OS_FREE_MEMORY,

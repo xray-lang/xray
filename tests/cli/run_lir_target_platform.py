@@ -215,17 +215,18 @@ def main() -> None:
         built = run([binary, "build", barrier, "-o", barrier_binary], native_dir, "barrier-build")
         assert built == (0, f"Built: {barrier_binary}\n".encode(), b""), built
         native = run([barrier_binary], native_cwd.resolve(), "barrier")
-        assert vm == native == (0, b"true\ntrue\n", b""), (vm, native)
+        assert vm == native == (0, b"passed twice\ntrue\n", b""), (vm, native)
 
         private_queries = [(name, "os") for name in (
             "__platform", "__arch", "__cpuCount", "__hostname", "__workingDirectory", "__uid", "__gid",
             "__totalMemory", "__freeMemory", "__uptime", "__getpid", "__ppid", "__loadavg", "__kill",
             "__envValue", "__environmentBlock", "__argumentBlock", "__accountName", "__accountHome",
         )]
-        for private, owner in [*private_queries, ("__threadYield", "sys")]:
+        for private, owner in [*private_queries, ("__threadPause", "sys")]:
             source = fixtures / "private_platform.xr" if private == "__platform" else work / f"{private}.xr"
+            arguments = "0" if private == "__threadPause" else ""
             if private != "__platform":
-                source.write_text(f"import {{ {private} }} from {owner}\n\n{private}()\n", encoding="utf-8")
+                source.write_text(f"import {{ {private} }} from {owner}\n\n{private}({arguments})\n", encoding="utf-8")
             vm = run([binary, "run", source], vm_dir, private)
             rejected = native_dir / (f"{private}-rejected.exe" if os.name == "nt" else f"{private}-rejected")
             native = run([binary, "build", source, "-o", rejected], native_dir, private)

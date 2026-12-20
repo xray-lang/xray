@@ -120,6 +120,9 @@ XR_FUNC XrLirStatus xr_lir_nullable_type(XrLirModule *, XrLirType element, XrLir
 /* Array payloads retain their element family beyond the ordinary type view. */
 XR_FUNC XrLirStatus xr_lir_nullable_array_type(XrLirModule *, XrLirType array_element, XrLirType *output);
 XR_FUNC XrLirType xr_lir_nullable_array_element(const XrLirModule *, XrLirType);
+static inline bool xr_lir_nullable_bytes(const XrLirModule *m, XrLirType type) {
+    return xr_lir_nullable_array_element(m, type) == XR_LIR_U8;
+}
 /* Tuple identity consists of its ordered field types. Positional fields have
  * no name, visibility or mutation metadata. The module owns the copied fields. */
 XR_FUNC XrLirStatus xr_lir_tuple_type(XrLirModule *, const XrLirRecordField *, uint32_t count, XrLirType *output);
@@ -172,16 +175,10 @@ static inline bool xr_lir_tuple_scalar_array_element(XrLirType element) {
 }
 XR_FUNC bool xr_lir_tuple_field_type(const XrLirModule *, XrLirType, XrLirType array_element);
 XR_FUNC bool xr_lir_class_payload(const XrLirModule *, XrLirType, XrLirType *);
-XR_FUNC bool xr_lir_sys_process_class(const XrLirModule *, XrLirType);
-XR_FUNC bool xr_lir_sys_pipe_class(const XrLirModule *, XrLirType);
 /* A synchronous capability over the caller's original Class binding. */
 XR_FUNC XrLirStatus xr_lir_class_ref_type(XrLirModule *, XrLirType, XrLirType *);
 XR_FUNC XrLirType xr_lir_class_ref_payload(const XrLirModule *, XrLirType);
 XR_FUNC bool xr_lir_host_path_class(const XrLirModule *, XrLirType);
-XR_FUNC bool xr_lir_capture_result_type(const XrLirModule *, XrLirType);
-XR_FUNC bool xr_lir_capture_class(const XrLirModule *, XrLirType);
-XR_FUNC bool xr_lir_exec_result_class(const XrLirModule *, XrLirType);
-XR_FUNC bool xr_lir_exec_result_optional(const XrLirModule *, XrLirType);
 XR_FUNC uint32_t xr_lir_class_storage(const XrLirModule *, XrLirType);
 XR_FUNC bool xr_lir_class_protected_slot_field(const XrLirModule *, XrLirType receiver, uint64_t field);
 XR_FUNC bool xr_lir_class_release_shape(const XrLirModule *, XrLirType receiver, uint64_t path, bool counted);
@@ -231,13 +228,17 @@ static inline bool xr_lir_task_callable_argument(const XrLirModule *module, XrLi
     XrLirTypeView shape;
     return xr_lir_type_view(module, type, &shape) == XR_LIR_OK && shape.kind == XR_LIR_TYPE_CALLABLE;
 }
-/* A class a task may take as an argument: a sealed prelude ContextKey or
- * Context, each immutable after construction so the worker borrows a
- * retained owner and nothing else, or a network handle wrapper whose
- * storage family the runtime checks against the actual backing. */
+/* A class without a base class or native storage whose fields are scalars,
+ * Strings and other such classes, none of them assignable. Nothing can
+ * change an instance, so tasks share one by retaining it. The source rules
+ * already allow only Sendable arguments, and a Sendable class has no
+ * subclass that could add a field. */
+XR_FUNC bool xr_lir_shared_class(const XrLirModule *, XrLirType);
+/* A class a task may take as an argument: a shared class, or a network
+ * handle wrapper whose storage family the runtime checks against the
+ * actual backing. */
 static inline bool xr_lir_task_class_argument(const XrLirModule *m, XrLirType type) {
-    return xr_lir_task_key_argument(m, type) || xr_lir_context_class(m, type) ||
-        xr_lir_net_argument_storage(m, type);
+    return xr_lir_shared_class(m, type) || xr_lir_net_argument_storage(m, type);
 }
 static inline bool xr_lir_task_atomic_argument(XrLirType type) {
     return type == XR_LIR_ATOMIC_I64 || type == XR_LIR_ATOMIC_BOOL;

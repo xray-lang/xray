@@ -1,71 +1,8 @@
 // os — facts about the host, and the process this program runs in.
 
-import sys
+import time
 import { Path } from path
 import { IoError } from "std/io/_error"
-import { Pipe, Process, ProcessOptions } from sys
-
-const EXEC_READ_CHUNK_BYTES: i64 = 65536
-const DEFAULT_EXEC_CAPTURE_BYTES: i64 = 16777216
-const MAX_EXEC_CAPTURE_BYTES: i64 = 2147483647
-
-export final class ExecResult {
-    stdout: Array<u8>
-    stderr: Array<u8>
-    exitCode: i64
-    stdoutTruncated: bool
-    stderrTruncated: bool
-
-    init(stdout: Array<u8>, stderr: Array<u8>, exitCode: i64,
-                stdoutTruncated: bool, stderrTruncated: bool) {
-        this.stdout = stdout
-        this.stderr = stderr
-        this.exitCode = exitCode
-        this.stdoutTruncated = stdoutTruncated
-        this.stderrTruncated = stderrTruncated
-    }
-}
-
-final class _CapturedOutput implements Sendable {
-    const bytes: Array<u8>
-    const truncated: bool
-
-    init(bytes: Array<u8>, truncated: bool) {
-        this.bytes = bytes
-        this.truncated = truncated
-    }
-}
-
-// A capture limit bounds retained memory, not pipe progress. Once the limit is
-// reached the reader keeps draining so a child cannot deadlock on a full pipe.
-fn _capturePipe(readEnd: i64, writeEnd: i64, maxBytes: i64) -> _CapturedOutput? {
-    const chunkBytes = EXEC_READ_CHUNK_BYTES
-    defer { __execPipeClose(readEnd, writeEnd) }
-    const pipe = Pipe(readEnd, writeEnd)
-    var out = Array<u8>()
-    // Negative means a byte arrived after the retention budget was exhausted.
-    var available = maxBytes
-    while (true) {
-        const chunk = pipe.read(chunkBytes)
-        if (chunk == null) { return null }
-        const bytes = chunk!
-        if (len(bytes) == 0) { return _CapturedOutput(out, available < 0) }
-
-        if (available <= 0) {
-            available = -1
-            continue
-        }
-        var take = len(bytes)
-        if (take > available) {
-            take = available
-            available = -1
-        } else {
-            available = available - take
-        }
-        out.appendFrom(bytes[:take])
-    }
-    return null
-}
 
 export enum Platform { MacOS, Linux, Windows, Other }
 
@@ -201,76 +138,376 @@ export fn cwd() throws(IoError) -> Path {
 
 // Ends the process at once. Pending defer blocks do not run.
 export fn exit(code: i64 = 0) { __exit(code) }
-// False means that the host refused, as for a process that does not exist.
+// Sends a signal by number to any process. False means that the host refused,
+// as for a process that does not exist.
 export fn kill(pid: i64, signal: i64 = 15) -> bool { return __kill(pid, signal) }
 
-fn _spawnExecChild(command: string, stdoutWrite: i64, stderrWrite: i64) -> Process? {
-    if (_windows) {
-        const id = __execShellSpawn(command, stdoutWrite, stderrWrite)
-        if (id <= 0) { return null }
-        return Process(id, false)
+// Signals that every host knows. Windows has only termination, so there each
+// of them ends the process at once.
+export enum Signal { Terminate, Kill, Interrupt }
+
+fn _signalNumber(signal: Signal) -> i64 {
+    return match (signal) {
+        Signal.Terminate => 15,
+        Signal.Kill => 9,
+        Signal.Interrupt => 2,
     }
-    const args: Array<string> = ["-c", command]
-    return sys.Process.spawn("/bin/sh", args,
-        ProcessOptions(null, null, null, stdoutWrite, stderrWrite))
 }
 
-// Shell execution is source-owned composition over the typed process and pipe
-// resources. Both output streams are byte arrays: a child may emit embedded
-// NUL or invalid UTF-8, so decoding belongs to the caller's declared protocol.
-export fn exec(command: string, maxStdoutBytes: i64 = DEFAULT_EXEC_CAPTURE_BYTES,
-               maxStderrBytes: i64 = DEFAULT_EXEC_CAPTURE_BYTES) -> ExecResult? {
-    if (len(command) == 0 || maxStdoutBytes < 0 || maxStderrBytes < 0 ||
-        maxStdoutBytes > MAX_EXEC_CAPTURE_BYTES || maxStderrBytes > MAX_EXEC_CAPTURE_BYTES) {
-        return null
+export enum ProcessError {
+    NotFound { program: string },
+    PermissionDenied { program: string },
+    NotExecutable { program: string },
+    BadDirectory { path: string },
+    Failed { action: string, reason: string }
+}
+
+// How a process ended. A process that asked for an exit code has Exited, and
+// one that a signal ended has Signaled.
+export enum ExitStatus {
+    Exited { code: i64 },
+    Signaled { signal: i64 }
+
+    isSuccess() -> bool {
+        return match (this) {
+            ExitStatus.Exited { code } => code == 0,
+            ExitStatus.Signaled { signal } => false,
+        }
+    }
+}
+
+// The host reports an end as one integer: the code in the low half, and the
+// signal above it. It is negative when the host no longer knows the answer.
+fn _exitStatus(outcome: i64) -> ExitStatus {
+    const signal = outcome >> 32
+    if (signal > 0) { return ExitStatus.Signaled { signal: signal } }
+    return ExitStatus.Exited { code: outcome }
+}
+
+// ---- Pipes ----
+
+const _CHUNK_BYTES: i64 = 65536
+
+// No pipe holds more than this at a time.
+const _LONGEST_READ: i64 = 1048576
+
+// The end of a pipe that bytes come out of. It can be read in another task.
+export final class PipeReader implements Sendable {
+    const _handle: i64
+
+    init(handle: i64) { this._handle = handle }
+
+    // Waits for at least one byte and returns no more than maxBytes, which is
+    // taken as 1 when it is less. An empty result is the end of the stream, or
+    // of a reader that was closed.
+    read(maxBytes: i64 = 65536) -> Array<u8> {
+        var limit = maxBytes
+        if (limit < 1) { limit = 1 }
+        if (limit > _LONGEST_READ) { limit = _LONGEST_READ }
+        const chunk = __pipeRead(this._handle, limit)
+        if (chunk == null) { return Array<u8>() }
+        return chunk!
     }
 
-    var stdoutRead = -1
-    var stdoutWrite = -1
-    var stderrRead = -1
-    var stderrWrite = -1
-    defer { __execPipeClose(stdoutRead, stdoutWrite) }
-    defer { __execPipeClose(stderrRead, stderrWrite) }
-
-    const stdoutOpened = __execPipeOpen()
-    if (stdoutOpened == null) { return null }
-    const stdoutEnds = stdoutOpened!
-    stdoutRead = stdoutEnds[0]
-    stdoutWrite = stdoutEnds[1]
-
-    const stderrOpened = __execPipeOpen()
-    if (stderrOpened == null) { return null }
-    const stderrEnds = stderrOpened!
-    stderrRead = stderrEnds[0]
-    stderrWrite = stderrEnds[1]
-
-    const spawned = _spawnExecChild(command, stdoutWrite, stderrWrite)
-    if (spawned == null) { return null }
-    const process = spawned!
-
-    // Process.spawn borrows redirection endpoints. The parent must close both
-    // write ends before waiting, otherwise EOF can never reach the readers.
-    const stdoutWriteClosed = __execPipeCloseWrite(stdoutWrite)
-    const stderrWriteClosed = __execPipeCloseWrite(stderrWrite)
-    if (stdoutWriteClosed) { stdoutWrite = -1 }
-    if (stderrWriteClosed) { stderrWrite = -1 }
-    var stdoutCapture: _CapturedOutput? = null
-    var stderrCapture: _CapturedOutput? = null
-    var exitCode = -1
-    scope {
-        const stdoutTask = go _capturePipe(stdoutRead, stdoutWrite, maxStdoutBytes)
-        const stderrTask = go _capturePipe(stderrRead, stderrWrite, maxStderrBytes)
-        exitCode = process.wait()
-        stdoutCapture = await stdoutTask
-        stderrCapture = await stderrTask
+    readAll() -> Array<u8> {
+        var out = Array<u8>()
+        while (true) {
+            const chunk = this.read()
+            if (len(chunk) == 0) { return out }
+            out.appendFrom(chunk[:])
+        }
+        return out
     }
 
-    if (!stdoutWriteClosed || !stderrWriteClosed) { return null }
-    const stdout = stdoutCapture
-    if (stdout == null) { return null }
-    const output = stdout!
-    const stderr = stderrCapture
-    if (stderr == null) { return null }
-    const errors = stderr!
-    return ExecResult(output.bytes, errors.bytes, exitCode, output.truncated, errors.truncated)
+    close() { __pipeClose(this._handle) }
+}
+
+// The end of a pipe that bytes go into. The reader sees the end of the stream
+// when every writer is closed.
+export final class PipeWriter implements Sendable {
+    const _handle: i64
+
+    init(handle: i64) { this._handle = handle }
+
+    // Writes all the bytes. False means that nobody can read them any more.
+    write(data: Array<u8>) -> bool { return __pipeWrite(this._handle, data) == len(data) }
+
+    close() { __pipeClose(this._handle) }
+}
+
+export final class Pipe implements Sendable {
+    const reader: PipeReader
+    const writer: PipeWriter
+
+    init(reader: PipeReader, writer: PipeWriter) {
+        this.reader = reader
+        this.writer = writer
+    }
+}
+
+export fn pipe() throws(ProcessError) -> Pipe {
+    const ends = __pipeOpen()
+    if (ends == null) {
+        throw ProcessError.Failed { action: "open a pipe", reason: "the host has no handle left" }
+    }
+    const pair = ends!
+    return Pipe(PipeReader(pair[0]), PipeWriter(pair[1]))
+}
+
+// ---- Child processes ----
+
+const _MODE_PROGRAM: i64 = 0
+const _MODE_DETACHED: i64 = 1
+const _MODE_SHELL: i64 = 2
+
+// A refusal arrives as a negative number in place of the process id.
+fn _refusal(code: i64, program: string, cwd: Path?) -> ProcessError {
+    if (code == -1) { return ProcessError.NotFound { program: program } }
+    if (code == -2) { return ProcessError.PermissionDenied { program: program } }
+    if (code == -3) { return ProcessError.NotExecutable { program: program } }
+    if (code == -4) {
+        var path = ""
+        if (cwd != null) { path = cwd!.raw }
+        return ProcessError.BadDirectory { path: path }
+    }
+    var reason = "the host refused"
+    if (code == -5) { reason = "an argument or a variable holds a NUL, or a variable has no valid name" }
+    if (code == -6) { reason = "a pipe end is closed" }
+    if (code == -7) { reason = "the arguments and the environment are too long" }
+    if (code == -8) { reason = "the host has no process or handle left" }
+    return ProcessError.Failed { action: "start " + program, reason: reason }
+}
+
+// The id of the new child, or its refusal.
+fn _request(program: string, args: Array<string>, cwd: Path?, env: Map<string, string>?,
+            stdin: i64?, stdout: i64?, stderr: i64?, mode: i64) -> i64 {
+    var directory: string? = null
+    if (cwd != null) { directory = cwd!.raw }
+    var names: Array<string>? = null
+    var values: Array<string>? = null
+    if (env != null) {
+        names = env!.keys()
+        values = env!.values()
+    }
+    return __processSpawn(program, args, directory, names, values, stdin, stdout, stderr, mode)
+}
+
+// A child that start made. One that still runs when this program ends is
+// stopped with it; startDetached makes one that is not.
+export class Process {
+    _id: i64
+    _ended: bool
+    _outcome: i64
+
+    init(id: i64) {
+        this._id = id
+        this._ended = false
+        this._outcome = 0
+    }
+
+    pid() -> i64 { return this._id }
+
+    // The host may give the id to another process once the end was seen, so
+    // the answer is kept and the host is not asked again.
+    _hasEnded() -> bool {
+        if (this._ended) { return true }
+        const outcome = __processPoll(this._id)
+        if (outcome == null) { return false }
+        this._outcome = outcome!
+        this._ended = true
+        return true
+    }
+
+    // Null means that the child still runs.
+    tryWait() -> ExitStatus? {
+        if (!this._hasEnded()) { return null }
+        return _exitStatus(this._outcome)
+    }
+
+    // Waits for the end. Later calls return the same status.
+    wait() -> ExitStatus {
+        while (!this._hasEnded()) { time.sleep(1) }
+        return _exitStatus(this._outcome)
+    }
+
+    // False means that the child has ended, or that the host refused.
+    kill(signal: Signal = Signal.Terminate) -> bool {
+        if (this._ended) { return false }
+        return __processSignal(this._id, _signalNumber(signal))
+    }
+}
+
+fn _readEnd(end: PipeReader?) -> i64? {
+    if (end == null) { return null }
+    return end!._handle
+}
+fn _writeEnd(end: PipeWriter?) -> i64? {
+    if (end == null) { return null }
+    return end!._handle
+}
+fn _startWith(program: string, args: Array<string>, cwd: Path?, env: Map<string, string>?,
+              stdin: PipeReader?, stdout: PipeWriter?, stderr: PipeWriter?, mode: i64) -> i64 {
+    const id = _request(program, args, cwd, env, _readEnd(stdin), _writeEnd(stdout), _writeEnd(stderr), mode)
+    if (stdin != null) { stdin!.close() }
+    if (stdout != null) { stdout!.close() }
+    if (stderr != null) { stderr!.close() }
+    return id
+}
+
+// Starts a program and returns while it runs. The arguments reach it as they
+// are, because no shell reads them. A program name without a separator is
+// looked up on PATH. The variables in env are added to the ones this process
+// has.
+//
+// A pipe end given here belongs to the child from now on: this side of it is
+// closed, also when the start fails. A stream without a pipe is the one of
+// this process.
+export fn start(program: string, args: Array<string> = [], cwd: Path? = null,
+                env: Map<string, string>? = null, stdin: PipeReader? = null,
+                stdout: PipeWriter? = null, stderr: PipeWriter? = null)
+    throws(ProcessError) -> Process {
+    const id = _startWith(program, args, cwd, env, stdin, stdout, stderr, _MODE_PROGRAM)
+    if (id < 0) { throw _refusal(id, program, cwd) }
+    return Process(id)
+}
+
+// As start, for a child that goes on after this program ends. The result is
+// its process id; nothing here can wait for it.
+export fn startDetached(program: string, args: Array<string> = [], cwd: Path? = null,
+                        env: Map<string, string>? = null, stdin: PipeReader? = null,
+                        stdout: PipeWriter? = null, stderr: PipeWriter? = null)
+    throws(ProcessError) -> i64 {
+    const id = _startWith(program, args, cwd, env, stdin, stdout, stderr, _MODE_DETACHED)
+    if (id < 0) { throw _refusal(id, program, cwd) }
+    return id
+}
+
+// What a finished program left behind. The streams are bytes, because a
+// program may write anything; text and errorText check that they are text.
+export class Output {
+    const stdout: Array<u8>
+    const stderr: Array<u8>
+    const stdoutTruncated: bool
+    const stderrTruncated: bool
+    const _outcome: i64
+
+    init(outcome: i64, stdout: Array<u8>, stderr: Array<u8>,
+         stdoutTruncated: bool, stderrTruncated: bool) {
+        this._outcome = outcome
+        this.stdout = stdout
+        this.stderr = stderr
+        this.stdoutTruncated = stdoutTruncated
+        this.stderrTruncated = stderrTruncated
+    }
+
+    status() -> ExitStatus { return _exitStatus(this._outcome) }
+
+    text() throws(Utf8Error) -> string { return _text(this.stdout) }
+    errorText() throws(Utf8Error) -> string { return _text(this.stderr) }
+}
+
+fn _text(bytes: Array<u8>) throws(Utf8Error) -> string { return string.fromUtf8(bytes[:]) }
+
+const _MAX_OUTPUT_BYTES: i64 = 1099511627776
+
+// Reads to the end of the stream, whatever the limit is, so that the child
+// never waits for a full pipe. Null means that the stream broke off.
+fn _drain(handle: i64, limit: i64) -> Array<u8>? {
+    var out = Array<u8>()
+    while (true) {
+        const chunk = __pipeRead(handle, _CHUNK_BYTES)
+        if (chunk == null) { return null }
+        const bytes = chunk!
+        if (len(bytes) == 0) { return out }
+        var take = limit - len(out)
+        if (take > len(bytes)) { take = len(bytes) }
+        if (take > 0) { out.appendFrom(bytes[:take]) }
+    }
+    return null
+}
+
+fn _abandon(id: i64, output: i64, errors: i64) {
+    if (id > 0) { __processAbandon(id) }
+    __pipeClose(output)
+    __pipeClose(errors)
+}
+
+// Owns the child and both readers from here on. A cancelled caller leaves
+// through the same defer, so no child outlives the call that made it.
+fn _collect(id: i64, output: i64, errors: i64, limit: i64) -> Output? {
+    var live = id
+    defer { _abandon(live, output, errors) }
+    // One byte past the limit tells a full stream from a longer one.
+    const errorTask = go _drain(errors, limit + 1)
+    const read = _drain(output, limit + 1)
+    const readErrors = await errorTask
+    var outcome: i64? = null
+    while (outcome == null) {
+        outcome = __processPoll(id)
+        if (outcome == null) { time.sleep(1) }
+    }
+    live = 0
+    if (read == null || readErrors == null) { return null }
+    var out = read!
+    var err = readErrors!
+    const outLonger = len(out) > limit
+    const errLonger = len(err) > limit
+    if (outLonger) { out.pop() }
+    if (errLonger) { err.pop() }
+    return Output(outcome!, out, err, outLonger, errLonger)
+}
+
+fn _closePair(ends: (i64, i64)?) {
+    if (ends == null) { return }
+    const pair = ends!
+    __pipeClose(pair[0])
+    __pipeClose(pair[1])
+}
+
+fn _runWith(program: string, args: Array<string>, cwd: Path?, env: Map<string, string>?,
+            maxOutputBytes: i64, mode: i64) throws(ProcessError) -> Output {
+    var limit = maxOutputBytes
+    if (limit < 0) { limit = 0 }
+    if (limit > _MAX_OUTPUT_BYTES) { limit = _MAX_OUTPUT_BYTES }
+    const first = __pipeOpen()
+    const second = __pipeOpen()
+    if (first == null || second == null) {
+        _closePair(first)
+        _closePair(second)
+        throw ProcessError.Failed { action: "start " + program, reason: "the host has no handle left" }
+    }
+    const output = first!
+    const errors = second!
+    const id = _request(program, args, cwd, env, null, output[1], errors[1], mode)
+    // The readers see the end only when this side holds no writer.
+    __pipeClose(output[1])
+    __pipeClose(errors[1])
+    if (id < 0) {
+        __pipeClose(output[0])
+        __pipeClose(errors[0])
+        throw _refusal(id, program, cwd)
+    }
+    const finished = _collect(id, output[0], errors[0], limit)
+    if (finished == null) {
+        throw ProcessError.Failed { action: "read the output of " + program, reason: "the pipe broke off" }
+    }
+    return finished!
+}
+
+// Runs a program to its end and collects what it writes. The arguments reach
+// it as they are, because no shell reads them. A program name without a
+// separator is looked up on PATH. The variables in env are added to the ones
+// this process has. Each stream keeps up to maxOutputBytes and the result says
+// whether there was more.
+export fn run(program: string, args: Array<string> = [], cwd: Path? = null,
+              env: Map<string, string>? = null, maxOutputBytes: i64 = 16777216)
+    throws(ProcessError) -> Output {
+    return _runWith(program, args, cwd, env, maxOutputBytes, _MODE_PROGRAM)
+}
+
+// As run, for one command line of the system's shell: /bin/sh, or cmd.exe on
+// Windows. Text from outside the program does not belong in the command.
+export fn runShell(command: string, cwd: Path? = null, env: Map<string, string>? = null,
+                   maxOutputBytes: i64 = 16777216) throws(ProcessError) -> Output {
+    return _runWith(command, [], cwd, env, maxOutputBytes, _MODE_SHELL)
 }

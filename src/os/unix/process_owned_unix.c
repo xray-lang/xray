@@ -278,11 +278,6 @@ static XrOsIoStatus process_prepare_text(ProcessBuild *build, const XrOsProcessR
     return status != XR_OS_IO_OK || *refusal ? status : process_environment(build, request, refusal);
 }
 
-XR_FUNC XrOsIoStatus xr_os_io_process_prepare_shell(const XrOsIoPolicy *memory,
-    const XrOsProcessQuery *query,const XrOsProcessRequest *request,
-    const XrOsProcessText *command,XrOsProcessOwner *owner,XrOsProcessRefusal *refusal) {
-    (void)memory;(void)query;(void)request;(void)command;(void)owner;(void)refusal;return XR_OS_IO_UNSUPPORTED;
-}
 XR_FUNC XrOsIoStatus xr_os_io_process_prepare(const XrOsIoPolicy *memory,
     const XrOsProcessQuery *query,const XrOsProcessRequest *request,XrOsProcessOwner *owner,XrOsProcessRefusal *refusal) {
     if (!io_policy_valid(memory) || !request || !owner || owner->state || owner->busy || !refusal ||
@@ -321,6 +316,19 @@ XR_FUNC XrOsIoStatus xr_os_io_process_prepare(const XrOsIoPolicy *memory,
     }
     owner->busy = false;
     return status;
+}
+
+XR_FUNC XrOsIoStatus xr_os_io_process_prepare_shell(const XrOsIoPolicy *memory,
+    const XrOsProcessQuery *query,const XrOsProcessRequest *request,
+    const XrOsProcessText *command,XrOsProcessOwner *owner,XrOsProcessRefusal *refusal) {
+    if (!request || !command || request->program.length || request->argument_count || request->detached)
+        return XR_OS_IO_BAD_ARGUMENT;
+    const XrOsProcessText arguments[] = {{"-c", 2}, *command};
+    XrOsProcessRequest shell = *request;
+    shell.program = (XrOsProcessText){"/bin/sh", 7};
+    shell.arguments = arguments;
+    shell.argument_count = 2;
+    return xr_os_io_process_prepare(memory, query, &shell, owner, refusal);
 }
 
 static XrOsProcessRefusal process_refusal(uint32_t error, bool directory) {

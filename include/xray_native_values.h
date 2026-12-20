@@ -86,8 +86,6 @@ XRAY_API XrtManagedHeader *xrt_native_protected_i64_create(const XrtValueImage *
     uint32_t type, int64_t initial, uint32_t source_id);
 XRAY_API XrtManagedHeader *xrt_native_class_create(const XrtValueImage *, uint32_t type, const void *row,
     uint32_t source_id);
-XRAY_API XrtManagedHeader *xrt_native_capture_class_create_checked(const XrtValueImage *,
-    uint32_t type, const void *row, uint32_t source);
 XRAY_API const void *xrt_native_class_field(const XrtManagedHeader *, const XrtValueImage *,
     uint32_t type, uint32_t field, uint32_t source_id);
 /* Uses the already-bound image and live receiver. A nonzero nested field

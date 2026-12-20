@@ -4,7 +4,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xr_win_command_line.h - Program arguments of a Windows command line
+ * xr_win_command_line.h - Windows command lines read and written as text
  *
  * KEY CONCEPT:
  *   Windows hands a process one line of text. A program whose C entry point
@@ -46,5 +46,21 @@ static inline size_t xr_win_command_line_split(const uint16_t *line, size_t coun
         }
         output[used++] = 0;
     }
+}
+
+/* Windows starts a .bat or .cmd file through its command interpreter, which
+ * reads the arguments again by rules of its own. No quoting protects them, so
+ * such a file cannot be started as a program. A path may end in dots and
+ * spaces that the system ignores. */
+static inline bool xr_win_batch_file(const uint16_t *path, size_t length) {
+    while (length && (path[length - 1] == '.' || path[length - 1] == ' ')) --length;
+    if (length < 4 || path[length - 4] != '.') return false;
+    char tail[3];
+    for (size_t i = 0; i < 3; ++i) {
+        const uint16_t unit = path[length - 3 + i];
+        tail[i] = unit < 128 ? (char)(unit >= 'A' && unit <= 'Z' ? unit + ('a' - 'A') : unit) : 0;
+    }
+    return (tail[0] == 'b' && tail[1] == 'a' && tail[2] == 't') ||
+        (tail[0] == 'c' && tail[1] == 'm' && tail[2] == 'd');
 }
 #endif // XR_WIN_COMMAND_LINE_H

@@ -9,6 +9,7 @@
 #include "../os_process_owned.h"
 #include "../os_proc.h"
 #include "../file_metadata_path.inc.h"
+#include "../../shared/xr_win_command_line.h"
 #include <limits.h>
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -132,7 +133,7 @@ static XrOsIoStatus owned_process_prepare(const XrOsIoPolicy *memory,
         if(!*texts[at+i*2]||strchr(texts[at+i*2],'='))refused=XR_OS_PROCESS_BAD_TEXT;
     }
     if(build.status!=XR_OS_IO_OK||refused)goto done;
-    if(!*texts[0]){refused=XR_OS_PROCESS_NOT_FOUND;goto done;}
+    if(!shell&&!*texts[0]){refused=XR_OS_PROCESS_NOT_FOUND;goto done;}
     XrProcMemory text_memory={&build,owned_process_text_allocate,owned_process_free};
     ProcBuild text={.memory=text_memory,.status=XR_PROC_OK,.query_context=&build,.current=owned_process_current};
     if(shell)command=owned_process_shell_command(&text,texts[0],&program,&refused);
@@ -149,6 +150,7 @@ static XrOsIoStatus owned_process_prepare(const XrOsIoPolicy *memory,
         if(!length||length>=needed){DWORD error=GetLastError();proc_free(&text,resolved);refused=length?XR_OS_PROCESS_ACCEPTED:owned_process_refusal(error);status=refused?XR_OS_IO_OK:owned_process_error(error);goto done;}
         proc_free(&text,program);program=resolved;
     }
+    if(!shell&&xr_win_batch_file((const uint16_t *)program,wcslen(program))){refused=XR_OS_PROCESS_NOT_EXECUTABLE;goto done;}
     state->inherited=GetEnvironmentStringsW();if(!state->inherited){status=owned_process_error(GetLastError());goto done;}
     text.inherited=state->inherited;
     const char **keys=NULL,**values=NULL;

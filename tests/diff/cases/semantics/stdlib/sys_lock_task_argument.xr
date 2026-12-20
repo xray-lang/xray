@@ -1,0 +1,15 @@
+// anchor: sys-lock-task-argument
+// A sys lock is Sendable, so a task may be given one.
+
+import sys
+
+fn add(m: sys.OsMutex, sum: Atomic<i64>, n: i64) -> i64 {
+    m.withLock(() => { sum.store(sum.load() + n) })
+    return n
+}
+
+const m = sys.OsMutex()
+const sum = Atomic<i64>(0)
+const a = go add(m, sum, 3)
+const b = go add(m, sum, 4)
+print(await a + await b, sum.load())

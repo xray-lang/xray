@@ -531,199 +531,6 @@ static void native_guarded_steps(XrtNativeClassField release, XrtManagedHeader *
     }
 }
 
-typedef struct OnceGateRace OnceGateRace;
-typedef struct OnceGateActor {
-    OnceGateRace *race;
-    XrtOnceGateWait wait;
-    bool first;
-    unsigned resumes, drops;
-} OnceGateActor;
-
-struct OnceGateRace {
-    XrtManagedHeader *gate;
-    XrtTaskHandle first;
-    atomic_bool first_queued, second_queued;
-};
-
-static void once_gate_actor_drop(void *data) {
-    OnceGateActor *actor = data;
-    xrt_native_once_gate_drop(&actor->wait);
-    ++actor->drops;
-}
-
-static XrtTaskStep once_gate_actor_resume(void *data, XrtTaskResult input) {
-    OnceGateActor *actor = data;
-    ++actor->resumes;
-    /* A cancelled wait ends without the token; the step leaves with it. */
-    if (xrt_native_once_gate_finish(&actor->wait, input, 1)) return (XrtTaskStep){.failed=true};
-    CHECK(!actor->first && xrt_native_atomic_bool_load(actor->race->gate, XR_ORDER_ACQUIRE, 1));
-    xrt_native_atomic_bool_store(actor->race->gate, false, XR_ORDER_RELEASE, 1);
-    return (XrtTaskStep){.result.value=81};
-}
-
-static XrtTaskStep once_gate_actor_step(OnceGateActor *actor);
-
-static XrtTaskStep once_gate_actor_retry(void *data, XrtTaskResult input) {
-    CHECK(input.kind == XRT_TASK_VALUE);
-    return once_gate_actor_step(data);
-}
-
-static XrtTaskStep once_gate_actor_step(OnceGateActor *actor) {
-    OnceGateRace *race = actor->race;
-    if (!actor->first && !atomic_load_explicit(&race->first_queued, memory_order_acquire))
-        return (XrtTaskStep){.wait_for=XRT_TASK_YIELD, .resume=once_gate_actor_retry,
-            .frame=actor, .drop_frame=once_gate_actor_drop, .wait_source=1};
-    CHECK(!xrt_native_once_gate_acquire(race->gate, &actor->wait, 1));
-    atomic_store_explicit(actor->first ? &race->first_queued : &race->second_queued,
-        true, memory_order_release);
-    return (XrtTaskStep){.wait_for=actor->wait.channel.ready, .resume=once_gate_actor_resume,
-        .frame=actor, .drop_frame=once_gate_actor_drop,
-        .wait_source=1, .cancel_masked=actor->wait.channel.masked};
-}
-
-static XrtTaskStep once_gate_actor_start(void *data, uint32_t worker, const int64_t *args, uint32_t count) {
-    (void)worker;
-    (void)args;
-    CHECK(!count);
-    return once_gate_actor_step(data);
-}
-
-static void once_gate_control_drop(void *unused) { (void)unused; }
-
-static XrtTaskStep once_gate_control(void *data, XrtTaskResult input) {
-    OnceGateRace *race = data;
-    CHECK(input.kind == XRT_TASK_VALUE);
-    if (!atomic_load_explicit(&race->second_queued, memory_order_acquire))
-        return (XrtTaskStep){.wait_for=XRT_TASK_YIELD, .resume=once_gate_control,
-            .frame=race, .drop_frame=once_gate_control_drop, .wait_source=1};
-    CHECK(xrt_native_atomic_bool_load(race->gate, XR_ORDER_ACQUIRE, 1));
-    xrt_native_task_cancel(race->first, 1);
-    xrt_native_atomic_bool_store(race->gate, false, XR_ORDER_RELEASE, 1);
-    return (XrtTaskStep){.result.kind=XRT_TASK_VALUE};
-}
-
-static XrtTaskStep once_gate_control_start(void *data, uint32_t worker, const int64_t *args, uint32_t count) {
-    (void)worker;
-    (void)args;
-    CHECK(!count);
-    return once_gate_control(data, (XrtTaskResult){.kind=XRT_TASK_VALUE});
-}
-
-typedef struct OnceGateAbandon {
-    XrtManagedHeader *gate;
-    atomic_bool waiting;
-    bool concurrent;
-} OnceGateAbandon;
-
-static XrtTaskStep once_gate_abandon_task(void *data, uint32_t worker, const int64_t *args, uint32_t count) {
-    (void)worker;
-    (void)args;
-    CHECK(!count);
-    OnceGateAbandon *abandon = data;
-    XrtOnceGateWait unpublished = {0};
-    CHECK(!xrt_native_once_gate_acquire(abandon->gate, &unpublished, 1));
-    if (abandon->concurrent) atomic_store_explicit(&abandon->waiting, true, memory_order_release);
-    else xrt_native_atomic_bool_store(abandon->gate, false, XR_ORDER_RELEASE, 1);
-    /* A publisher that won the receive must hand back the token if this
-     * activation retires before publishing its pending Step. */
-    xrt_native_once_gate_drop(&unpublished);
-    CHECK(!unpublished.gate && !unpublished.channel.ready);
-    return (XrtTaskStep){.result.kind=XRT_TASK_VALUE};
-}
-
-static void *once_gate_release_thread(void *data) {
-    OnceGateAbandon *abandon = data;
-    while (!atomic_load_explicit(&abandon->waiting, memory_order_acquire)) xr_thread_yield();
-    xrt_native_atomic_bool_store(abandon->gate, false, XR_ORDER_RELEASE, 1);
-    return NULL;
-}
-
-static void once_gate_abandon_trial(XrtScheduler *scheduler, XrtManagedHeader *gate, bool concurrent) {
-    OnceGateAbandon abandon = {.gate=gate, .concurrent=concurrent};
-    atomic_init(&abandon.waiting, false);
-    xr_thread_t releaser = {0};
-    if (concurrent) CHECK(xr_thread_create(&releaser, once_gate_release_thread, &abandon));
-    XrtTaskHandle actor = 0;
-    if (!managed_ok(xrt_sched_spawn(scheduler, once_gate_abandon_task, &abandon, 0, NULL, 0, &actor))) return;
-    XrtTaskResult result = {0};
-    if (!managed_ok(xrt_sched_await(scheduler, actor, &result))) return;
-    CHECK(result.kind == XRT_TASK_VALUE);
-    xrt_native_task_release(actor, 1);
-    if (concurrent) CHECK(xr_thread_join(releaser, NULL) == 0);
-}
-
-static void once_gate_cancel_trial(XrtScheduler *scheduler, XrtManagedHeader *gate) {
-    OnceGateRace race = {.gate=gate};
-    atomic_init(&race.first_queued, false);
-    atomic_init(&race.second_queued, false);
-    OnceGateActor first = {.race=&race, .first=true}, second = {.race=&race};
-    XrtTaskHandle other = 0, release = 0;
-    if (!managed_ok(xrt_sched_spawn(scheduler, once_gate_actor_start, &first, 0, NULL, 0, &race.first))) return;
-    if (!managed_ok(xrt_sched_spawn(scheduler, once_gate_actor_start, &second, 0, NULL, 0, &other))) return;
-    if (!managed_ok(xrt_sched_spawn(scheduler, once_gate_control_start, &race, 0, NULL, 0, &release))) return;
-    XrtTaskResult result = {0};
-    if (!managed_ok(xrt_sched_await(scheduler, release, &result))) return;
-    CHECK(result.kind == XRT_TASK_VALUE);
-    if (!managed_ok(xrt_sched_await(scheduler, race.first, &result))) return;
-    CHECK(result.kind == XRT_TASK_CANCELLED);
-    if (!managed_ok(xrt_sched_await(scheduler, other, &result))) return;
-    CHECK(result.kind == XRT_TASK_VALUE && result.value == 81);
-    xrt_native_task_release(release, 1);
-    xrt_native_task_release(race.first, 1);
-    xrt_native_task_release(other, 1);
-    CHECK(!first.wait.gate && !second.wait.gate && second.resumes == 1);
-}
-
-static void once_gate_runtime_root(void *data) {
-    (void)data;
-    XrtScheduler *scheduler = xrt_execution_tasks();
-    scheduler->requested_workers = 1;
-    XrtManagedRoot *root = test_root();
-    if (!root) return;
-    XrtManagedFrame *frame = NULL;
-    if (!managed_ok(xrt_managed_frame_enter(root, 1, &frame))) return;
-    slot_keep(frame, 0, xrt_native_once_gate_new(1));
-    XrtManagedHeader *gate = NULL;
-    if (!managed_ok(xrt_managed_slot_borrow(frame, 0, &gate))) return;
-    XrtOnceGateWait immediate = {0};
-    CHECK(xrt_native_once_gate_acquire(gate, &immediate, 1) && !immediate.gate);
-
-    XrtBillingOwner *billing = NULL;
-    if (!managed_ok(xrt_native_values_prepare(scheduler->values, &billing))) return;
-    XrtOnceGateWait denied = {0};
-    xrt_billing_owner_fail_after(billing, 0);
-    VM_FATAL(xrt_native_once_gate_new(1), VALUE_AT(3, "once-gate-runtime.xr"));
-    VM_FATAL(xrt_native_once_gate_acquire(gate, &denied, 1), VALUE_AT(3, "once-gate-runtime.xr"));
-    xrt_billing_owner_fail_after(billing, SIZE_MAX);
-    CHECK(!denied.gate && !denied.channel.operation && !denied.channel.ready &&
-        xrt_native_atomic_bool_load(gate, XR_ORDER_ACQUIRE, 1));
-
-    once_gate_cancel_trial(scheduler, gate);
-    CHECK(xrt_native_once_gate_acquire(gate, &immediate, 1) && !immediate.gate);
-    once_gate_abandon_trial(scheduler, gate, false);
-    for (unsigned i = 0; i < 12; ++i) {
-        CHECK(xrt_native_once_gate_acquire(gate, &immediate, 1) && !immediate.gate);
-        once_gate_abandon_trial(scheduler, gate, true);
-    }
-    CHECK(!xrt_sched_frames_held(scheduler) && !xrt_sched_live(scheduler));
-    CHECK(xrt_native_once_gate_acquire(gate, &immediate, 1) && !immediate.gate);
-    xrt_native_atomic_bool_store(gate, false, XR_ORDER_RELEASE, 1);
-    if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
-}
-
-static void once_gate_runtime(void) {
-    XrtLocationOwner *map = locations("once-gate-runtime.xr");
-    XrtValueRoot owner = {0};
-    XrtBillingOwner *billing = NULL;
-    if (!managed_ok(xrt_native_values_prepare(&owner, &billing))) return;
-    CHECK(xrt_billing_owner_retain(billing));
-    XrtExecutionFailure failure = {0};
-    CHECK(xrt_run_embedded_owned(map, &failure, once_gate_runtime_root, NULL, &owner) == XRT_EXECUTION_COMPLETED);
-    CHECK(xrt_value_root_empty(&owner) && xrt_billing_owner_stats(billing).blocks == 1);
-    xrt_billing_owner_drop(billing);
-    xrt_locations_release(map);
-}
-
 typedef struct ProtectedEditTrial {
     XrtManagedHeader *slot;
     unsigned entries;
@@ -767,7 +574,7 @@ static void malformed_scope_result(void) {
     XrtTaskScope *scope = xrt_native_scope_open(1);
     XrtTaskHandle task = 0;
     CHECK(scope && xrt_sched_promise(scheduler, &task) == XRT_MANAGED_OK);
-    CHECK(xrt_sched_resolve(scheduler, task, (XrtTaskResult){.kind=XRT_TASK_NULLABLE_CAPTURE}) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_resolve(scheduler, task, (XrtTaskResult){.kind=XRT_TASK_NULLABLE_ARRAY_U8}) == XRT_MANAGED_OK);
     xrt_native_scope_watch_unit(scope, task);
     XrtTaskResult result = {0};
     CHECK(!xrt_native_scope_await_unit(scope, &result, 1));
@@ -803,11 +610,6 @@ static void guarded_slot_snapshot(void) {
     if (!managed_ok(xrt_managed_slot_borrow(frame, 1, &payload[1]))) return;
 #if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
     REJECT_PROVEN("a successful scalar scope observation has a value", malformed_scope_result());
-    REJECT_PROVEN("a nullable class call ends with the expected result or a failure",
-        xrt_native_task_receive_exec_result((XrtTaskResult){.kind=XRT_TASK_VALUE}, true, NULL, 0, NULL, 1));
-    REJECT_PROVEN("a nullable class result has its declared backing",
-        xrt_native_task_receive_nullable_capture((XrtTaskResult){.kind=XRT_TASK_NULLABLE_CAPTURE, .managed=payload[1]},
-            true, NULL, 0, NULL, 1));
     XrtTaskArgument malformed = {.kind=XRT_TASK_ARGUMENT_BOOL, .as.scalar=2};
     REJECT_PROVEN("a Bool task argument has a canonical representation",
         xrt_native_task_spawn_arguments_status(guarded_step_leaf_start, &malformed, 1, 1, NULL, 0));
@@ -894,14 +696,6 @@ static void guarded_slot_snapshot(void) {
 }
 
 static void native_unit_guard_root(void *data) {
-    XrtTaskResult failed = {.kind=XRT_TASK_CANCELLED, .source_id=1};
-    CHECK(!xrt_native_task_receive_nullable_capture(failed, true, NULL, 0, NULL, 1));
-    CHECK(xrt_exec_current()->status == XRT_STATUS_CANCEL);
-    XrtExecutionFailure observed = {0};
-    xrt_exec_take(xrt_exec_current(), &observed);
-    CHECK(observed.kind == XRT_FAILURE_VALUE && observed.detail.value.status == XR_XIR_VALUE_CANCELLED &&
-        observed.detail.value.source_id == 1);
-    xrt_execution_failure_drop(&observed);
     guarded_slot_snapshot();
     static const size_t owned[] = {0};
     static const XrtValueImageSlot field[] = {{.type=1,.name_length=4}};
@@ -974,21 +768,19 @@ static void native_unit_guard_root(void *data) {
     native_guarded_steps(probe.release, held, billing, frame);
 
     /* A failure after parking must terminate inside the resumed step. */
-    XrtManagedHeader *gate = NULL, *instance_with_gate = NULL;
-    slot_keep(frame, 0, xrt_native_once_gate_new(1));
-    if (!managed_ok(xrt_managed_slot_borrow(frame, 0, &gate))) return;
-    slot_keep(frame, 1, xrt_native_class_create(&image, 3, &gate, 1));
-    if (!managed_ok(xrt_managed_slot_borrow(frame, 1, &instance_with_gate))) return;
-    XrtOnceGateWait wait = {0};
-    CHECK(xrt_native_once_gate_acquire(gate, &wait, 1) && !wait.gate);
-    GuardedCallerProbe suspended = {.child={.release={instance_with_gate, &image, 3, 0}, .held=gate,
+    XrtManagedHeader *busy = NULL, *lock = NULL;
+    slot_keep(frame, 0, xrt_native_atomic_bool_new(true, 1));
+    if (!managed_ok(xrt_managed_slot_borrow(frame, 0, &busy))) return;
+    slot_keep(frame, 1, xrt_native_class_create(&image, 3, &busy, 1));
+    if (!managed_ok(xrt_managed_slot_borrow(frame, 1, &lock))) return;
+    GuardedCallerProbe suspended = {.child={.release={lock, &image, 3, 0}, .held=busy,
         .mode=GUARDED_RESUME_PANIC}};
     if (vm_death_enter(__func__, __LINE__, 1, "-", VM_REM_ZERO)) {
         CHECK(xrt_execution_task_guard(guarded_caller_start, &suspended, &failure));
         (void)xrt_execution_task_guard(guarded_step_drive, &suspended.child, &failure);
         exit(2);
     }
-    xrt_native_cleanup_class_bool_clear(instance_with_gate, &image, 3, 0, 0, 1);
+    xrt_native_cleanup_class_bool_clear(lock, &image, 3, 0, 0, 1);
     if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
 }
 
@@ -3967,7 +3759,7 @@ static void managed_nullable_bytes_result(void) {
     xrt_locations_release(owner);
 }
 
-typedef enum PipeOpenCheck { PIPE_OPEN_DIRECT, PIPE_OPEN_NATIVE, PIPE_OPEN_CLEANUP } PipeOpenCheck;
+typedef enum PipeOpenCheck { PIPE_OPEN_DIRECT, PIPE_OPEN_NATIVE } PipeOpenCheck;
 
 typedef struct PipeOpenRequest {
     unsigned polls, cancel_at;
@@ -4025,15 +3817,8 @@ static void controlled_pipe_open(void *context) {
     XrtExec *exec = xrt_exec_current();
     CHECK(exec->status == XRT_STATUS_CANCEL);
     CHECK(xrt_unwind_begin(exec));
-    if (request->check == PIPE_OPEN_CLEANUP) {
-        xrt_native_exec_pipe_cleanup_close(-1, -1, 0);
-        xrt_native_exec_pipe_cleanup_close(prior_read, prior_write, 0);
-        CHECK(!xrt_native_exec_pipe_close(prior_read, -1, 0));
-        CHECK(!xrt_native_exec_pipe_close_write(prior_write, 0));
-    } else {
-        CHECK(xrt_native_exec_pipe_close(prior_read, prior_write, 0));
-        CHECK(!xrt_native_exec_pipe_close(prior_read, prior_write, 0));
-    }
+    CHECK(xrt_native_pipe_close(prior_read, 0) && xrt_native_pipe_close(prior_write, 0));
+    CHECK(!xrt_native_pipe_close(prior_read, 0) && !xrt_native_pipe_close(prior_write, 0));
     const XrtBillingStats after = xrt_billing_owner_stats(prior_billing);
     CHECK(after.bytes == before.bytes + request->reserved_bytes &&
         after.blocks == before.blocks + (request->reserved != NULL));
@@ -4082,159 +3867,6 @@ static void managed_host_pipe_open_failure(bool retire_prior, PipeOpenCheck chec
     xrt_locations_release(owner);
 }
 
-typedef struct PipeWrapperRun {
-    XrtLocationOwner *locations;
-    bool oom, double_fault, nested;
-    unsigned cleanups;
-    int64_t read_token, write_token;
-} PipeWrapperRun;
-
-static void pipe_wrapper_open(void *context) {
-    PipeWrapperRun *run = context;
-    XrtManagedRoot *root = xrt_native_managed_root(1);
-    XrtManagedFrame *child = NULL;
-    if (!managed_ok(xrt_managed_frame_enter(root, 1, &child))) return;
-    if (run->double_fault) {
-        CHECK(xrt_fail_cancel(xrt_exec_current(), 1) == XRT_STATUS_CANCEL);
-        return;
-    }
-    if (run->oom) {
-        XrtBillingOwner *billing = NULL;
-        if (!managed_ok(xrt_native_values_prepare(xrt_execution_resource_root(1), &billing))) return;
-        xrt_billing_owner_fail_after(billing, 0);
-    }
-    bool opened = xrt_native_pipe_open(&run->read_token, &run->write_token, 1);
-    CHECK(opened && xrt_exec_current()->status == XRT_STATUS_OK);
-    if (!managed_ok(xrt_managed_frame_leave(root, child))) return;
-}
-
-static void pipe_wrapper_root(void *context) {
-    PipeWrapperRun *run = context;
-    XrtManagedRoot *root = xrt_native_managed_root(2);
-    XrtManagedFrame *caller = NULL;
-    if (!managed_ok(xrt_managed_frame_enter(root, 1, &caller))) return;
-    bool opened = xrt_native_pipe_call_checked(pipe_wrapper_open, run, 2);
-    CHECK(xrt_managed_frame_boundary(root) == caller);
-    ++run->cleanups;
-    if (opened) {
-        CHECK(xrt_native_exec_pipe_close(run->read_token, run->write_token, 2));
-        if (!managed_ok(xrt_managed_frame_leave(root, caller))) return;
-        return;
-    }
-    CHECK(run->double_fault && run->cleanups == 1);
-    if (run->nested) {
-        PipeWrapperRun inner = {.oom=true};
-        XrtValueRoot values = {0};
-        XrtExecutionFailure failure = {0};
-        (void)xrt_run_embedded_owned(run->locations, &failure, pipe_wrapper_root, &inner, &values);
-        CHECK(false);
-    }
-    xrt_fatal_static(xrt_exec_current(), 420, "cleanup failed", 2);
-}
-
-static void managed_pipe_wrapper_failures(void) {
-    const XrtSourceLocation locations[] = {{"sys.xr",6,243,20,243,20},{"cleanup.xr",10,3,13,3,13}};
-    XrtLocationOwner *owner = NULL;
-    CHECK(xrt_locations_create(locations, 2, &owner) == XRT_LOCATION_OK);
-    for (unsigned turn = 0; turn < 5; ++turn) {
-        PipeWrapperRun run = {.locations=owner,.oom=turn == 2,.double_fault=turn == 0 || turn == 4,.nested=turn == 4};
-        XrtValueRoot values = {0};
-        XrtExecutionFailure failure = {0};
-        if (run.nested || run.oom) {
-            VM_FATAL(xrt_run_embedded_owned(owner, &failure, pipe_wrapper_root, &run, &values),
-                VM_VALUE_FAILURE(3,"sys.xr:243:20-243:20"));
-        } else if (run.double_fault) {
-            const char *expected = "xray: double fault in cleanup\nOriginal failure:\n"
-                "[Uncaught Cancellation] at sys.xr:243:20-243:20\n" "Cleanup failure:\n"
-                "[Uncaught Panic] E0420: cleanup failed\n    at cleanup.xr:3:13\n";
-            if (vm_death_enter_report(__func__, __LINE__, 1, "-", expected, strlen(expected), 70, "")) {
-                (void)xrt_run_embedded_owned(owner, &failure, pipe_wrapper_root, &run, &values);
-                exit(2);
-            }
-        } else {
-            CHECK(xrt_run_embedded_owned(owner, &failure, pipe_wrapper_root, &run, &values) == XRT_EXECUTION_COMPLETED);
-            CHECK(run.cleanups == 1 && xrt_value_root_empty(&values));
-        }
-    }
-    xrt_locations_release(owner);
-}
-
-typedef struct PipeCleanupRun {
-    unsigned mode, completed_closes;
-} PipeCleanupRun;
-
-static void pipe_cleanup_body_failure(void *context) {
-    (void)context;
-    CHECK(xrt_fail_cancel(xrt_exec_current(), 1) == XRT_STATUS_CANCEL);
-}
-
-static void pipe_cleanup_run(void *context) {
-    PipeCleanupRun *run = context;
-    int64_t outer_read = -1, outer_write = -1, inner_read = -1, inner_write = -1;
-    CHECK(xrt_native_pipe_open(&outer_read, &outer_write, 1));
-    CHECK(xrt_native_pipe_open(&inner_read, &inner_write, 1));
-    OrdinalProbe probe = {0};
-    if (run->mode == 1 || run->mode == 3)
-        CHECK(!xrt_native_pipe_call_checked(pipe_cleanup_body_failure, NULL, 1));
-    if (run->mode == 4 || run->mode == 5)
-        CHECK(!xrt_native_pipe_call_checked(pipe_business_error, &probe, 1));
-    xrt_native_exec_pipe_cleanup_close(inner_read, inner_write, 2);
-    CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
-    ++run->completed_closes;
-    if (run->mode == 1 || run->mode == 2) {
-        CHECK(run->completed_closes == 1);
-        xrt_fatal_status(xrt_exec_current(), XR_XIR_VALUE_IO, 2);
-    }
-    xrt_native_exec_pipe_cleanup_close(outer_read, outer_write, 3);
-    CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
-    ++run->completed_closes;
-    CHECK(!xrt_native_exec_pipe_close(outer_read, outer_write, 3));
-    CHECK(!xrt_native_exec_pipe_close(inner_read, inner_write, 2));
-    if (run->mode == 3) {
-        CHECK(run->completed_closes == 2);
-        xrt_fatal_status(xrt_exec_current(), XR_XIR_VALUE_BAD_ARGUMENT, 3);
-    }
-    if (run->mode == 5) xrt_fatal_static(xrt_exec_current(), 420, "cleanup failed", 3);
-    CHECK(xrt_native_exec_pipe_cleanup_finish() == (run->mode == 4 ? XRT_STATUS_ERROR : XRT_STATUS_OK));
-}
-
-static void managed_pipe_cleanup_failures(void) {
-    const XrtSourceLocation locations[] = {{"body.xr",7,1,1,1,1},
-        {"stderr.xr",9,2,1,2,1},{"stdout.xr",9,3,1,3,1}};
-    XrtLocationOwner *owner = NULL;
-    CHECK(xrt_locations_create(locations, 3, &owner) == XRT_LOCATION_OK);
-    for (unsigned mode = 0; mode < 6; ++mode) {
-        PipeCleanupRun run = {.mode=mode};
-        XrtExecutionFailure failure = {0};
-        XrtValueRoot values = {0};
-        if (mode == 1 || mode == 3) {
-            const char *expected = mode == 1 ?
-                "xray: double fault in cleanup\nOriginal failure:\n" "[Uncaught Cancellation] at body.xr:1:1-1:1\n"
-                "Cleanup failure:\n" VM_VALUE_FAILURE(10,"stderr.xr:2:1-2:1") :
-                "xray: double fault in cleanup\nOriginal failure:\n[Uncaught Cancellation] at body.xr:1:1-1:1\n"
-                "Cleanup failure:\n" VM_VALUE_FAILURE(1,"stdout.xr:3:1-3:1");
-            if (vm_death_enter_report(__func__, __LINE__, mode, "-", expected, strlen(expected), 70, "")) {
-                (void)xrt_run_embedded_owned(owner, &failure, pipe_cleanup_run, &run, &values);
-                exit(2);
-            }
-        } else if (mode == 2) {
-            VM_FATAL(xrt_run_embedded_owned(owner, &failure, pipe_cleanup_run, &run, &values),
-                VM_VALUE_FAILURE(10,"stderr.xr:2:1-2:1"));
-        } else if (mode == 5) {
-            VM_FATAL(xrt_run_embedded_owned(owner, &failure, pipe_cleanup_run, &run, &values),
-                "[Uncaught Panic] E0420: cleanup failed\n[Replaced Error] E.B\n");
-        } else if (mode == 4) {
-            CHECK(xrt_run_embedded_owned(owner, &failure, pipe_cleanup_run, &run, &values) == XRT_EXECUTION_FAILURE);
-            CHECK(xrt_value_root_empty(&values) && run.completed_closes == 2 && failure.kind == XRT_FAILURE_UNCAUGHT_ERROR);
-            xrt_execution_failure_drop(&failure);
-        } else {
-            CHECK(xrt_run_embedded_owned(owner, &failure, pipe_cleanup_run, &run, &values) == XRT_EXECUTION_COMPLETED);
-            CHECK(xrt_value_root_empty(&values) && run.completed_closes == 2);
-        }
-    }
-    xrt_locations_release(owner);
-}
-
 typedef struct PipeCancelObservation {
     bool native, retired;
 } PipeCancelObservation;
@@ -4263,9 +3895,9 @@ static XrtTaskStep cancel_pipe_open_after_prior_pair(void *context, uint32_t wor
         write = result.write_token;
     }
     CHECK(read > 0 && write == read + 1 && read != reader);
-    CHECK(xrt_native_exec_pipe_close(read, write, 0));
-    CHECK(xrt_native_exec_pipe_close(reader, writer, 0));
-    CHECK(!xrt_native_exec_pipe_close(reader, writer, 0));
+    CHECK(xrt_native_pipe_close(read, 0) && xrt_native_pipe_close(write, 0));
+    CHECK(xrt_native_pipe_close(reader, 0) && xrt_native_pipe_close(writer, 0));
+    CHECK(!xrt_native_pipe_close(reader, 0) && !xrt_native_pipe_close(writer, 0));
     observation->retired = true;
     CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
     CHECK(xrt_native_task_checkpoint_status(0) == XRT_STATUS_CANCEL);
@@ -4329,7 +3961,6 @@ int main(int argc, char **argv) {
 #endif
     if (vm_death_child(argc, argv)) {
         if (!strcmp(vm_death_name, "boundary_root")) frame_boundary_guard();
-        if (!strcmp(vm_death_name, "once_gate_runtime_root")) once_gate_runtime();
         if (!strcmp(vm_death_name, "guarded_slot_snapshot") || !strcmp(vm_death_name, "native_unit_guard_root") ||
             !strcmp(vm_death_name, "native_guarded_caller_checks") || !strcmp(vm_death_name, "native_guarded_steps"))
             native_unit_guard_resource_failure();
@@ -4358,8 +3989,6 @@ int main(int argc, char **argv) {
         VM_REPLAY(managed_bound_pipe_write(vm_death_argument[0] == '1'));
         VM_REPLAY(managed_host_pipe_open_failure(vm_death_argument[0] == '1',
             (PipeOpenCheck)(vm_death_argument[1] - '0')));
-        VM_REPLAY(managed_pipe_wrapper_failures());
-        VM_REPLAY(managed_pipe_cleanup_failures());
         VM_REPLAY(managed_message_owner());
         VM_REPLAY(managed_assertion_owner());
         VM_REPLAY(managed_replaced_error());
@@ -4392,7 +4021,6 @@ int main(int argc, char **argv) {
         native_unit_guard_resource_failure();
         REJECT_PROVEN("a process launch uses String paths and arrays of String",
             xrt_native_process_spawn(&(XrtNativeProcessArguments){0}, 1));
-        REJECT_PROVEN("a shell command is a String", xrt_native_exec_shell_spawn(NULL, 0, 0, 1));
         REJECT_PROVEN("a temporary creation has both output addresses",
             xrt_host_temp_publish(NULL, false, NULL, NULL, NULL, 1, NULL, NULL));
         REJECT_PROVEN("a guarded String receive has a result",
@@ -4407,13 +4035,10 @@ int main(int argc, char **argv) {
             xrt_native_local_class_ref(NULL, 0, (XrtPlace){0}, &(XrtScopedFrameSlot){0}));
         REJECT_PROVEN("a local class loan has binding and place addresses",
             xrt_native_local_class_ref_place(NULL, NULL, NULL));
-        REJECT_PROVEN("a capture constructor has a Capture or ExecResult class",
-            xrt_native_capture_class_create_checked(NULL, 0, NULL, 1));
         REJECT_PROVEN("a class operation has its field descriptor and destination",
             xrt_native_class_atomic_i64_rmw(NULL, 1, false, XR_ORDER_SEQ_CST, 1));
         REJECT_PROVEN("a parallel range has its callbacks",
             xrt_native_parallel_plan_i64(NULL, 0, 0, 0, 0, 0, NULL, 0, 1));
-        REJECT_PROVEN("a captured byte has a destination", xrt_native_capture_byte_get(NULL, 0, NULL));
         XrtManagedHeader *made = NULL;
         REJECT_PROVEN("a standard stream has an empty File destination",
             xrt_host_file_standard((XrtBoundClass){0}, 1, &made));
@@ -4438,7 +4063,6 @@ int main(int argc, char **argv) {
 #endif
     frame_boundary_guard();
     native_unit_guard_resource_failure();
-    once_gate_runtime();
     test_action_deadline();
     failure_classes();
     managed_scopes();
@@ -4465,9 +4089,6 @@ int main(int argc, char **argv) {
     managed_host_pipe_open_failure(false, PIPE_OPEN_DIRECT);
     managed_host_pipe_open_failure(true, PIPE_OPEN_DIRECT);
     managed_host_pipe_open_failure(true, PIPE_OPEN_NATIVE);
-    managed_host_pipe_open_failure(true, PIPE_OPEN_CLEANUP);
-    managed_pipe_wrapper_failures();
-    managed_pipe_cleanup_failures();
     managed_host_pipe_task_cancellation(false);
     managed_host_pipe_task_cancellation(true);
     managed_bound_pipe_read();

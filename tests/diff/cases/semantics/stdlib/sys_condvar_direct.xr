@@ -1,15 +1,14 @@
-// sys.OsCondvar uses a pthread-style external sys.OsMutex. The timed wait keeps
-// this differential case deterministic and avoids blocking the test runner.
+// anchor: sys-condvar-direct
+// A timed wait on sys.OsCondvar gives the mutex back, ends without a wake and
+// holds the mutex again.
 
 import sys
 
 const m = sys.OsMutex()
 const cv = sys.OsCondvar()
 
-m.lock()
-print(cv.waitFor(m, 1000000))
-m.unlock()
-
-cv.signal()
-cv.broadcast()
-print(true)
+m.withLock(() => {
+    print(cv.waitFor(m, 1))
+    print(m.tryWithLock(() => { print("not reached") }))
+})
+print(m.tryWithLock(() => { cv.wake() }))

@@ -58,12 +58,12 @@ typedef enum XrOsProcessRefusal {
 XR_FUNC XrOsIoStatus xr_os_io_process_prepare(const XrOsIoPolicy *memory,
     const XrOsProcessQuery *query,const XrOsProcessRequest *request,
     XrOsProcessOwner *owner,XrOsProcessRefusal *refusal);
-/* Explicit system-shell transport, independent of ordinary argv encoding.
- * The request supplies environment/cwd/stdio only: program, arguments and
- * detached must be empty. Windows resolves its actual system cmd.exe and
- * passes the strict command span as the raw tail of /D /S /C. Request and
- * command are borrowed synchronously; all owner/start/close rules above apply.
- * Other platforms currently return UNSUPPORTED without publishing output. */
+/* Runs one command line of the host's system shell. The request supplies
+ * environment, cwd and stdio only: program, arguments and detached must be
+ * empty. POSIX passes the command to /bin/sh -c; Windows resolves its actual
+ * system cmd.exe and passes the strict command span as the raw tail of
+ * /D /S /C, outside ordinary argv encoding. Request and command are borrowed
+ * synchronously; all owner/start/close rules above apply. */
 XR_FUNC XrOsIoStatus xr_os_io_process_prepare_shell(const XrOsIoPolicy *memory,
     const XrOsProcessQuery *query,const XrOsProcessRequest *request,
     const XrOsProcessText *command,XrOsProcessOwner *owner,XrOsProcessRefusal *refusal);

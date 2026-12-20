@@ -228,34 +228,24 @@ static void nested_execution(const char *path, bool string_output, unsigned kind
     }
 }
 
-static void cancel_body(void *context) {
-    (void)context;
-    CHECK(xrt_fail_cancel(xrt_exec_current(), 1) == XRT_STATUS_CANCEL);
-}
-
-/* Exercise both places an embedded execution can park a cancellation.
- * A successful print leaves that cancellation available to the host. */
+/* A successful print during an unwind leaves the parked cancellation
+ * available to the host. */
 static void cleanup_print(void *context) {
-    bool pending = *(bool *)context;
+    (void)context;
     XrtExec *exec = xrt_exec_current();
-    if (pending) {
-        CHECK(!xrt_native_pipe_call_checked(cancel_body, NULL, 1));
-    } else {
-        cancel_body(NULL);
-        CHECK(xrt_unwind_begin(exec));
-    }
+    CHECK(xrt_fail_cancel(exec, 1) == XRT_STATUS_CANCEL);
+    CHECK(xrt_unwind_begin(exec));
     xrt_print_line(&(XrtPrintPiece){"cleanup", 7}, 1, 2);
-    if (pending) CHECK(xrt_native_exec_pipe_cleanup_finish() == XRT_STATUS_CANCEL);
-    else xrt_unwind_end(exec);
+    xrt_unwind_end(exec);
 }
 
-static int embedded_cleanup(const char *kind, bool pending) {
+static int embedded_cleanup(const char *kind) {
     const XrtSourceLocation sites[] = {{"cancel.xr", 9, 1, 1, 0, 0}, {"cleanup.xr", 10, 3, 5, 0, 0}};
     XrtLocationOwner *owner = NULL;
     CHECK(xrt_locations_create(sites, 2, &owner) == XRT_LOCATION_OK);
     if (strcmp(kind, "ok")) prepare_output(kind);
     XrtExecutionFailure failure = {0};
-    CHECK(xrt_run_embedded(owner, &failure, cleanup_print, &pending) == XRT_EXECUTION_FAILURE);
+    CHECK(xrt_run_embedded(owner, &failure, cleanup_print, NULL) == XRT_EXECUTION_FAILURE);
     CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED &&
         failure.detail.value.source_id == 1);
     xrt_execution_failure_drop(&failure);
@@ -267,8 +257,7 @@ int main(int argc, char **argv) {
     CHECK(argc >= 2);
     const char *mode = argv[1];
     if (!strncmp(mode, "host-", 5)) {
-        CHECK(argc == 3 && (!strcmp(argv[2], "unwind") || !strcmp(argv[2], "pending")));
-        return embedded_cleanup(mode + 5, !strcmp(argv[2], "pending"));
+        return embedded_cleanup(mode + 5);
     }
     if (!strcmp(mode, "literal-repeat") || !strcmp(mode, "string-repeat")) {
         XrRbcProgram *program = from_source(!strcmp(mode,"string-repeat") ?

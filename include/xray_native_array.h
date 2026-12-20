@@ -193,7 +193,6 @@ XRAY_API XrtManagedStatus xrt_native_array_timing_equal(const XrtManagedHeader *
  * updates leave the status on the current execution. */
 XRAY_API void xrt_native_array_get(const XrtManagedHeader *, XrtBackingArrayKind,
     int64_t index, XrtArrayItem *output, uint32_t source_id);
-XRAY_API XrtManagedStatus xrt_native_capture_byte_get(const XrtManagedHeader *, int64_t index, uint8_t *byte);
 /* Keep the Array live while its String is borrowed and retained. Return the
  * new reference for the caller to store. */
 XRAY_API XrtManagedHeader *xrt_native_array_string_read_copy(const XrtManagedHeader *, int64_t index,

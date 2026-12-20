@@ -48,14 +48,31 @@ L0 在特化后判定类型是否可能成环，L1 允许通过 `weak` 显式断
 - **公平性**：调度顺序不暴露用户级优先级；程序不得依赖任务的启动顺序或完成顺序。
 - **栈**：只有可能挂起的函数保存跨挂起点的状态；不挂起的调用使用普通调用栈，深递归受其容量限制。hosted 目标上每个任务的普通调用至少有 8 MiB 栈；Linux 的主线程跟随系统栈限制，低于 8 MiB 时启动打印警告。栈溢出打印 `stack overflow` 诊断与调用栈，然后以失败状态结束程序；它不展开，不可捕获。freestanding 目标的栈由目标清单给出。
 
-### 16.5 进程级全局访问
+### 16.5 进程与环境
 
-- `process`（全局内置，无需 import）：进程自身信息。
-- `os`（需 `import os`）：操作系统、环境、进程控制。
+进程自身的信息、环境变量和子进程都在 `os` 模块中（需 `import os`），没有全局的 `process` 对象。完整类型及操作族的当前实现资格见 §17。
 
-完整类型及操作族的当前实现资格见 §17。
+> **命名约定**：`os.*` 使用 xray 的 camelCase 名称（`os.args()` / `os.env(name)` / `os.cwd()` / `os.pid()`），不沿用 POSIX 或 Node.js 的名称。
 
-> **命名约定**：`os.*` 以 POSIX 函数名为主（`getenv` / `getcwd` / `getpid`）；不随 Node.js。Node 风格的 `process.env` 映射不提供，请用 `os.getenv(name)` / `os.environ()`。
+- **主机文本**：参数和环境变量的值来自主机，不保证是 UTF-8。`os.args()`、`os.env(name)` 和 `os.environment()` 遇到无效文本时抛出 `Utf8Error`；`os.argsBytes()` 和 `os.envBytes(name)` 返回原始字节。`os.args()` 不包含程序名。
+- **启动程序**：`os.run(program, args)` 等待程序结束并返回 `Output`；`os.start(program, args)` 立即返回 `Process`；`os.startDetached` 启动的程序在本程序结束后继续运行。参数按原样传给程序，不经过 shell。需要 shell 语法时使用 `os.runShell(command)`，外部输入不应拼进命令。
+- **失败**：程序无法启动时抛出 `ProcessError`。程序启动后以非零码结束不是错误，由 `ExitStatus` 表示。
+- **输出**：`Output` 的 `stdout` 和 `stderr` 是字节，各自最多保留 `maxOutputBytes` 字节，并用 `stdoutTruncated` / `stderrTruncated` 报告是否截断；`text()` / `errorText()` 校验 UTF-8。
+- **生命周期**：`os.start` 启动的子进程在本程序结束时一并停止。等待子进程和读写管道是挂起点，不占用 worker。
+
+<!-- xr-source:example runtime-child-processes -->
+```xray @id=runtime-child-processes @check
+import os
+import path
+
+const build = try! os.run("make", ["all"], cwd: path.from("build"))
+print(build.status().isSuccess())
+
+const child = try! os.start("sleep", ["1"])
+child.kill()
+child.wait()
+```
+<!-- /xr-source -->
 
 详见 `stdlib/os/`。
 
@@ -212,14 +229,31 @@ Identity objects, intern caches and weak handles obey the same publication invar
 - **Fairness**: scheduling order exposes no user-level priorities; programs must not rely on the order in which tasks start or finish.
 - **Stack**: only functions that may suspend keep state across a suspension point; non-suspending calls use the ordinary call stack, so deep recursion is bounded by its capacity. On hosted targets every task's ordinary calls have at least 8 MiB of stack; the Linux main thread follows the system stack limit and warns at startup when that is below 8 MiB. A stack overflow prints a `stack overflow` diagnostic and the call stack, then ends the program with a failure status; it does not unwind and cannot be caught. On freestanding targets the target manifest gives the stack.
 
-### 16.5 Process-Level Global Access
+### 16.5 Processes and Environment
 
-- `process` (global builtin, no import required): self-process information.
-- `os` (requires `import os`): operating system, environment, process control.
+Information about the process itself, environment variables and child processes belong to the `os` module (requires `import os`). There is no global `process` object. Current implementation qualification of complete type and operation families is specified in §17.
 
-Current implementation qualification of complete type and operation families is specified in §17.
+> **Naming convention**: `os.*` uses Xray's camelCase names (`os.args()` / `os.env(name)` / `os.cwd()` / `os.pid()`) and follows neither POSIX nor Node.js names.
 
-> **Naming convention**: `os.*` follows POSIX function names (`getenv` / `getcwd` / `getpid`); it does not track Node.js. Node-style `process.env` mapping is not provided — use `os.getenv(name)` / `os.environ()`.
+- **Host text**: arguments and environment values come from the host and need not be UTF-8. `os.args()`, `os.env(name)` and `os.environment()` throw `Utf8Error` for invalid text; `os.argsBytes()` and `os.envBytes(name)` return the original bytes. `os.args()` does not include the program name.
+- **Starting programs**: `os.run(program, args)` waits for the end and returns an `Output`; `os.start(program, args)` returns a `Process` at once; a program started by `os.startDetached` goes on after this program ends. Arguments reach the program unchanged, without a shell. Use `os.runShell(command)` for shell syntax, and do not build the command from outside input.
+- **Failures**: a program that cannot be started throws a `ProcessError`. A program that started and ended with a nonzero code is not an error; its `ExitStatus` reports it.
+- **Output**: `stdout` and `stderr` of an `Output` are bytes. Each keeps at most `maxOutputBytes` bytes, and `stdoutTruncated` / `stderrTruncated` report a cut; `text()` / `errorText()` validate UTF-8.
+- **Lifetime**: a child started by `os.start` is stopped when this program ends. Waiting for a child and reading or writing a pipe are suspension points and do not hold a worker.
+
+<!-- xr-source:example runtime-child-processes -->
+```xray @id=runtime-child-processes @check
+import os
+import path
+
+const build = try! os.run("make", ["all"], cwd: path.from("build"))
+print(build.status().isSuccess())
+
+const child = try! os.start("sleep", ["1"])
+child.kill()
+child.wait()
+```
+<!-- /xr-source -->
 
 See `stdlib/os/` for details.
 

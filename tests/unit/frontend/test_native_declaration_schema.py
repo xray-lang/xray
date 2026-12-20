@@ -620,35 +620,36 @@ class StringBuilder {
                 schema.channel_result_rows(root)
 
 
-class SysThreadYieldDeclaration(unittest.TestCase):
+class SysThreadPauseDeclaration(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         sys.path.insert(0, str(ROOT / 'tools' / 'stdlibgen'))
         from stdlibgen import parse_defs
         cls.declarations = parse_defs(ROOT)
 
-    def test_thread_yield_is_one_private_system_leaf(self):
-        lines, rows = schema.render_sys_thread_yield(self.declarations)
+    def test_thread_pause_is_one_private_system_leaf(self):
+        lines, rows = schema.render_sys_thread_pause(self.declarations)
         self.assertEqual(len(rows), 1)
-        self.assertIn('XR_NATIVE_CALLABLE_SYS_THREAD_YIELD, NULL,', rows[0])
+        self.assertIn('XR_NATIVE_CALLABLE_SYS_THREAD_PAUSE, NULL,', rows[0])
         self.assertIn('NULL, false, "sys", "stdlib/defs/core.def", FINGERPRINT', rows[0])
-        self.assertIn('"__threadYield", "(): ()", "()"', '\n'.join(lines))
-        self.assertIn('NULL, 0, XR_NATIVE_TERM_UNIT', '\n'.join(lines))
+        self.assertIn('"__threadPause", "(microseconds: i64): ()", "()"', '\n'.join(lines))
+        self.assertIn('xr_native_sys_thread_pause_parameters, 1, XR_NATIVE_TERM_UNIT', '\n'.join(lines))
 
-    def test_thread_yield_rejects_missing_duplicate_and_changed_contracts(self):
-        row = next(row for row in self.declarations if row.module == 'sys' and row.name == '__threadYield')
+    def test_thread_pause_rejects_missing_duplicate_and_changed_contracts(self):
+        row = next(row for row in self.declarations if row.module == 'sys' and row.name == '__threadPause')
         for changed in [[item for item in self.declarations if item is not row], self.declarations + [row]]:
             with self.assertRaises(ValueError):
-                schema.render_sys_thread_yield(changed)
-        for field, value in [('signature', '(): i64'), ('argc', '1'), ('arg_spec', 'v'),
+                schema.render_sys_thread_pause(changed)
+        for field, value in [('signature', '(): ()'), ('argc', '0'), ('arg_spec', ''),
                              ('visibility', 'public'), ('effect', 'nothrow'), ('allocation', 'no_heap'),
                              ('return_ownership', 'fresh'), ('layer', 'pure'), ('vm', 'sys_task_yield'),
                              ('aot', 'other_provider'), ('aot_direct', False), ('aot_kind', 'builtin'),
                              ('link_object', 'other_provider'), ('vm_binding', 'yieldable'),
                              ('vm_ifdef', 'OTHER'), ('define', 'OTHER'), ('ret', 'i64'),
                              ('semantic_intrinsic', True), ('caps', ('task',)), ('suspension_kind', 'task')]:
+            self.assertNotEqual(getattr(row, field), value)
             with self.subTest(field=field), self.assertRaises(ValueError):
-                schema.render_sys_thread_yield([replace(item, **{field: value}) if item is row else item
+                schema.render_sys_thread_pause([replace(item, **{field: value}) if item is row else item
                                               for item in self.declarations])
 
 
@@ -1030,72 +1031,62 @@ class OsSystemDeclarations(unittest.TestCase):
                                                        for item in self.declarations])
 
 
-class SysPipeDeclarations(unittest.TestCase):
+class OsProcessLeafDeclarations(unittest.TestCase):
+    leaves = ('__pipeOpen', '__pipeRead', '__pipeWrite', '__pipeClose', '__processSpawn',
+              '__processPoll', '__processSignal', '__processAbandon')
+
     @classmethod
     def setUpClass(cls):
         sys.path.insert(0, str(ROOT / 'tools/stdlibgen'))
         from stdlibgen import parse_defs
         cls.declarations = parse_defs(ROOT)
 
-    def test_pipe_heads_and_true_close_transition_are_exact(self):
-        lines, rows = schema.render_sys_pipes(self.declarations)
-        self.assertEqual(len(rows), 4)
-        for row, name in zip(rows, ('OPEN', 'READ', 'WRITE', 'CLOSE')):
-            self.assertIn('XR_NATIVE_CALLABLE_SYS_PIPE_' + name + ', NULL,', row)
-        self.assertIn('XR_NATIVE_TERM_NULLABLE_I64_PAIR', '\n'.join(lines))
-        self.assertIn('XR_NATIVE_TERM_NULLABLE_ARRAY_U8', '\n'.join(lines))
-        close = next(r for r in self.declarations if r.module == 'sys' and r.name == '__pipeClose')
-        self.assertEqual(close.provider_declaration.logical.resources[0].when, 'result-true')
+    def test_every_process_and_pipe_leaf_has_one_head(self):
+        lines, rows = schema.render_os_process_leaves(self.declarations)
+        text = '\n'.join(lines)
+        self.assertEqual({leaf[0] for leaf in schema.OS_PROCESS_LEAVES}, set(self.leaves))
+        self.assertEqual(len(rows), len(self.leaves))
+        for row, leaf in zip(rows, schema.OS_PROCESS_LEAVES):
+            self.assertIn('XR_NATIVE_CALLABLE_' + leaf[1] + ', NULL,', row)
+            self.assertIn('NULL, false, "os", "stdlib/defs/core.def", FINGERPRINT', row)
+            self.assertIn('"' + leaf[0] + '"', text)
+        self.assertIn('XR_NATIVE_TERM_NULLABLE_I64_PAIR', text)
 
-    def test_pipe_complete_contract_mutations_are_rejected(self):
-        for name in ('__pipeOpen', '__pipeRead', '__pipeWrite', '__pipeClose'):
-            row = next(r for r in self.declarations if r.module == 'sys' and r.name == name)
+    def test_process_and_pipe_leaves_are_private_to_os(self):
+        owners = {(row.module, row.visibility) for row in self.declarations if row.name in self.leaves}
+        self.assertEqual(owners, {('os', 'internal')})
+
+    def test_process_leaves_have_no_legacy_provider(self):
+        from stdlibgen import unique_vm_binding_entries, emit_aot_methods, emit_driver_metadata, emit_provider_aot_sources, parse_def_metadata
+        bound = unique_vm_binding_entries(self.declarations)
+        for row in self.declarations:
+            if row.name in self.leaves:
+                self.assertNotIn(row, bound)
+        entries, constants, _, _, enums, _, native_classes, *_ = parse_def_metadata(ROOT)
+        without = [row for row in entries if row.name not in self.leaves]
+        self.assertEqual(emit_aot_methods(entries, constants, enums, native_classes),
+                         emit_aot_methods(without, constants, enums, native_classes))
+        self.assertEqual(emit_driver_metadata(entries, constants), emit_driver_metadata(without, constants))
+        self.assertEqual(emit_provider_aot_sources(entries), emit_provider_aot_sources(without))
+
+    def test_complete_contract_is_required(self):
+        for name in self.leaves:
+            row = next(r for r in self.declarations if r.module == 'os' and r.name == name)
             for changed in ([r for r in self.declarations if r is not row], self.declarations + [row]):
                 with self.subTest(name=name), self.assertRaises(ValueError):
-                    schema.render_sys_pipes(changed)
-            changes = [('module', 'other'), ('signature', '(): bool'), ('argc', '9'), ('arg_spec', 's'),
-                ('visibility', 'public'), ('effect', 'other'), ('allocation', 'no_heap'),
+                    schema.render_os_process_leaves(changed)
+            changes = [('module', 'other'), ('name', '__other'), ('signature', '(): bool'), ('argc', '10'),
+                ('arg_spec', 'x'), ('visibility', 'public'), ('effect', 'other'), ('allocation', 'no_heap'),
                 ('return_ownership', 'borrowed'), ('layer', 'core'), ('vm', 'other'), ('aot', 'other'),
-                ('aot_direct', False), ('aot_kind', 'builtin'), ('link_object', 'other'),
-                ('vm_binding', 'other'), ('vm_ifdef', 'OTHER'), ('define', 'OTHER'), ('ret', 'i64'),
-                ('semantic_intrinsic', True), ('caps', ('task',)), ('suspension_kind', 'task'),
-                ('provider_declaration', object())]
-            for key, value in changes:
-                with self.subTest(name=name, field=key), self.assertRaises(ValueError):
-                    schema.render_sys_pipes([replace(r, **{key: value}) if r is row else r for r in self.declarations])
-
-
-class SysProcessDeclarations(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        sys.path.insert(0, str(ROOT / 'tools/stdlibgen'))
-        from stdlibgen import parse_defs
-        cls.declarations = parse_defs(ROOT)
-
-    def test_process_complete_nine_parameter_contract(self):
-        lines, rows = schema.render_sys_processes(self.declarations)
-        self.assertEqual(len(rows), 3)
-        self.assertIn('XR_NATIVE_TERM_NULLABLE_ARRAY_STRING', '\n'.join(lines))
-        for row, name in zip(rows, ('SPAWN', 'TRY_WAIT', 'KILL')):
-            self.assertIn('XR_NATIVE_CALLABLE_SYS_PROCESS_' + name + ', NULL,', row)
-
-    def test_process_complete_contract_mutations_are_rejected(self):
-        for name in ('__processSpawn', '__processTryWait', '__processKill'):
-            row = next(r for r in self.declarations if r.module == 'sys' and r.name == name)
-            for changed in ([r for r in self.declarations if r is not row], self.declarations + [row]):
-                with self.subTest(name=name), self.assertRaises(ValueError):
-                    schema.render_sys_processes(changed)
-            changes = [('module', 'other'), ('signature', '(): bool'), ('argc', '10'), ('arg_spec', 's'),
-                ('visibility', 'public'), ('effect', 'other'), ('allocation', 'no_heap'),
-                ('return_ownership', 'borrowed'), ('layer', 'core'), ('vm', 'other'), ('aot', 'other'),
-                ('aot_direct', False), ('aot_kind', 'builtin'), ('link_object', 'other'),
+                ('aot_direct', True), ('aot_kind', 'method'), ('link_object', 'other'),
                 ('vm_binding', 'yieldable'), ('vm_ifdef', 'OTHER'), ('define', 'OTHER'), ('ret', 'i64'),
                 ('semantic_intrinsic', True), ('caps', ('task',)), ('suspension_kind', 'task'),
                 ('provider_declaration', object())]
             for key, value in changes:
                 self.assertNotEqual(getattr(row, key), value)
                 with self.subTest(name=name, field=key), self.assertRaises(ValueError):
-                    schema.render_sys_processes([replace(r, **{key: value}) if r is row else r for r in self.declarations])
+                    schema.render_os_process_leaves([replace(r, **{key: value}) if r is row else r
+                                                     for r in self.declarations])
 
 
 class SysDylibDeclarations(unittest.TestCase):
@@ -1131,104 +1122,6 @@ class SysDylibDeclarations(unittest.TestCase):
                 self.assertNotEqual(getattr(row, key), value)
                 with self.subTest(name=name, field=key), self.assertRaises(ValueError):
                     schema.render_sys_dylibs([replace(r, **{key: value}) if r is row else r for r in self.declarations])
-
-
-class ShellCaptureCleanupDeclarations(unittest.TestCase):
-    pipe_names = ('__execPipeClose', '__execPipeCloseWrite', '__execPipeOpen')
-
-    @classmethod
-    def setUpClass(cls):
-        sys.path.insert(0, str(ROOT / 'tools/stdlibgen'))
-        from stdlibgen import parse_defs
-        cls.declarations = parse_defs(ROOT)
-
-    def test_shell_spawn_has_no_legacy_provider(self):
-        from stdlibgen import unique_vm_binding_entries, emit_aot_methods, emit_driver_metadata, emit_provider_aot_sources, parse_def_metadata
-        lines, rows = schema.render_os_exec_shell_spawn(self.declarations)
-        self.assertEqual(len(rows), 1)
-        self.assertIn('XR_NATIVE_CALLABLE_OS_EXEC_SHELL_SPAWN', rows[0])
-        self.assertIn('XR_NATIVE_TERM_STRING', '\n'.join(lines))
-        row = next(r for r in self.declarations if r.module == 'os' and r.name == '__execShellSpawn')
-        self.assertNotIn(row, unique_vm_binding_entries(self.declarations))
-        entries, constants, _, _, enums, _, native_classes, *_ = parse_def_metadata(ROOT)
-        without = [r for r in entries if not (r.module == 'os' and r.name == '__execShellSpawn')]
-        self.assertEqual(emit_aot_methods(entries, constants, enums, native_classes),
-                         emit_aot_methods(without, constants, enums, native_classes))
-        self.assertEqual(emit_driver_metadata(entries, constants), emit_driver_metadata(without, constants))
-        self.assertEqual(emit_provider_aot_sources(entries), emit_provider_aot_sources(without))
-
-    def test_shell_spawn_complete_contract_is_required(self):
-        row = next(r for r in self.declarations if r.module == 'os' and r.name == '__execShellSpawn')
-        for changed in ([r for r in self.declarations if r is not row], self.declarations + [row]):
-            with self.assertRaises(ValueError):
-                schema.render_os_exec_shell_spawn(changed)
-        changes = [('module', 'sys'), ('name', '__other'), ('signature', '(command: string, stdoutToken: i64, stderrToken: i64): i64 throws(Error)'),
-            ('argc', '2'), ('arg_spec', 'iii'), ('visibility', 'public'), ('effect', 'other'), ('allocation', 'no_heap'),
-            ('return_ownership', 'borrowed'), ('layer', 'core'), ('vm', 'sys_process_spawn'), ('aot', 'xrt_process_spawn'),
-            ('aot_direct', True), ('aot_kind', 'method'), ('link_object', 'other'), ('vm_binding', 'yieldable'),
-            ('vm_ifdef', 'OTHER'), ('define', 'OTHER'), ('ret', 'i64'), ('semantic_intrinsic', True),
-            ('provider_declaration', object()), ('caps', ('task',)), ('suspension_kind', 'task')]
-        for key, value in changes:
-            self.assertNotEqual(getattr(row, key), value)
-            with self.subTest(field=key), self.assertRaises(ValueError):
-                schema.render_os_exec_shell_spawn([replace(r, **{key: value}) if r is row else r for r in self.declarations])
-        for signature in ('(command: ref string, stdoutToken: i64, stderrToken: i64): i64',
-                '(command: string, stdoutToken: i64, stderrToken: i64): i64?',
-                '(command: string, stdoutToken: i64, ...stderrToken: i64): i64',
-                'nosuspend (command: string, stdoutToken: i64, stderrToken: i64): i64'):
-            with self.subTest(signature=signature), self.assertRaises(ValueError):
-                schema.render_os_exec_shell_spawn([replace(r, signature=signature) if r is row else r for r in self.declarations])
-
-    def test_cleanup_has_no_legacy_provider(self):
-        from stdlibgen import unique_vm_binding_entries, emit_aot_methods, emit_driver_metadata, emit_provider_aot_sources, parse_def_metadata
-        lines, rows = schema.render_os_exec_pipe_resources(self.declarations)
-        self.assertEqual(len(rows), len(self.pipe_names))
-        self.assertIn('{XR_NATIVE_CALLABLE_OS_EXEC_PIPE_CLOSE,', rows[0])
-        self.assertIn('{XR_NATIVE_CALLABLE_OS_EXEC_PIPE_CLOSE_WRITE,', rows[1])
-        self.assertIn('{XR_NATIVE_CALLABLE_OS_EXEC_PIPE_OPEN,', rows[2])
-        self.assertIn('XR_NATIVE_TERM_BOOL', '\n'.join(lines))
-        for row in self.declarations:
-            if row.module == 'os' and row.name in self.pipe_names:
-                self.assertNotIn(row, unique_vm_binding_entries(self.declarations))
-        entries, constants, _, _, enums, _, native_classes, *_ = parse_def_metadata(ROOT)
-        without = [r for r in entries if not (r.module == 'os' and r.name in self.pipe_names)]
-        self.assertEqual(emit_aot_methods(entries, constants, enums, native_classes),
-                         emit_aot_methods(without, constants, enums, native_classes))
-        self.assertEqual(emit_driver_metadata(entries, constants), emit_driver_metadata(without, constants))
-        self.assertEqual(emit_provider_aot_sources(entries), emit_provider_aot_sources(without))
-
-    def test_cleanup_complete_contract_is_required(self):
-        row = next(r for r in self.declarations if r.module == 'os' and r.name == '__execPipeClose')
-        for changed in ([r for r in self.declarations if r is not row], self.declarations + [row]):
-            with self.assertRaises(ValueError):
-                schema.render_os_exec_pipe_resources(changed)
-        changes = [('module', 'sys'), ('name', '__other'), ('signature', '(readToken: i64, writeToken: i64): bool throws(Error)'),
-            ('argc', '1'), ('arg_spec', 'iv'), ('visibility', 'public'), ('effect', 'other'), ('allocation', 'no_heap'),
-            ('return_ownership', 'borrowed'), ('layer', 'core'), ('vm', 'sys_pipe_close'), ('aot', 'xrt_pipe_close'),
-            ('aot_direct', True), ('aot_kind', 'method'), ('link_object', 'other'), ('vm_binding', 'yieldable'),
-            ('vm_ifdef', 'OTHER'), ('define', 'OTHER'), ('ret', 'i64'), ('semantic_intrinsic', True),
-            ('provider_declaration', object()), ('caps', ('task',)), ('suspension_kind', 'task')]
-        for key, value in changes:
-            self.assertNotEqual(getattr(row, key), value)
-            with self.subTest(field=key), self.assertRaises(ValueError):
-                schema.render_os_exec_pipe_resources([replace(r, **{key: value}) if r is row else r for r in self.declarations])
-        for signature in ('(readToken: i64, writeToken: i64): ()', '(readToken: ref i64, writeToken: i64): bool',
-                '(readToken: i64, writeToken: string): bool', '(...readToken: i64): bool',
-                'nosuspend (readToken: i64, writeToken: i64): bool'):
-            with self.subTest(signature=signature), self.assertRaises(ValueError):
-                schema.render_os_exec_pipe_resources([replace(r, signature=signature) if r is row else r for r in self.declarations])
-        write_only = next(r for r in self.declarations if r.module == 'os' and r.name == '__execPipeCloseWrite')
-        for changed in ([r for r in self.declarations if r is not write_only], self.declarations + [write_only],
-                        [replace(r, visibility='public') if r is write_only else r for r in self.declarations],
-                        [replace(r, signature='(writeToken: string): bool') if r is write_only else r
-                         for r in self.declarations]):
-            with self.assertRaises(ValueError):
-                schema.render_os_exec_pipe_resources(changed)
-        open_pipe = next(r for r in self.declarations if r.module == 'os' and r.name == '__execPipeOpen')
-        for changed in ([r for r in self.declarations if r is not open_pipe], self.declarations + [open_pipe],
-                        [replace(r, signature='(): (i64, i64)') if r is open_pipe else r for r in self.declarations]):
-            with self.assertRaises(ValueError):
-                schema.render_os_exec_pipe_resources(changed)
 
 
 class PathCurrentDirectoryDeclarations(unittest.TestCase):

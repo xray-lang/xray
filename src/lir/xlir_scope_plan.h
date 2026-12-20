@@ -11,15 +11,13 @@
 typedef struct XrLirScopePlan {
     uint32_t group, frontier, join_block, normal_block, error_block, member_count;
     uint32_t observed_count;
-    uint32_t watched_spawn[XR_LIR_SCOPE_CAPTURE_SLOTS], observed_await[XR_LIR_SCOPE_CAPTURE_SLOTS];
-    uint32_t observer_cell[XR_LIR_SCOPE_CAPTURE_SLOTS], observer_read[XR_LIR_SCOPE_CAPTURE_SLOTS];
-    bool process_wait;
+    uint32_t watched_spawn[XR_LIR_SCOPE_RESULT_SLOTS], observed_await[XR_LIR_SCOPE_RESULT_SLOTS];
+    uint32_t observer_cell[XR_LIR_SCOPE_RESULT_SLOTS], observer_read[XR_LIR_SCOPE_RESULT_SLOTS];
     /* The members' business error union; Never when no member may throw. */
     XrXirType error;
 } XrLirScopePlan;
 
 XR_FUNC const XrXirFunction *xr_lir_checked_sleep_wrapper(const XrXirModule *, const XrXirInstruction *);
-typedef bool (*XrLirScopeProcessProof)(const void *, const XrXirFunction *, uint32_t frontier, uint32_t producer);
 
 /* A direct spawn carries its actual worker and operands. The source reference
  * for an immediately invoked capture-free literal can therefore be redundant. */
@@ -93,7 +91,7 @@ static inline bool xr_lir_scope_store_observation(const XrXirModule *m, const Xr
  * synthetic defer remains active on both successors. Read existing ordinals
  * directly so that cold Checked and warm specializations have one contract. */
 static inline const char *xr_lir_scope_plan(const XrXirModule *m, const XrXirFunction *f, uint32_t body,
-    XrLirScopeProcessProof process_proof, const void *proof_context, XrLirScopePlan *out) {
+    XrLirScopePlan *out) {
     const XrXirBlock *block = &f->blocks[body];
     const XrXirInstruction *begin = &f->instructions[block->first];
     if (begin->op != XR_XIR_SCOPE_BEGIN || !block->frontier ||
@@ -131,7 +129,7 @@ static inline const char *xr_lir_scope_plan(const XrXirModule *m, const XrXirFun
                     plan.join_block = b;
                 } else if (op->op == XR_XIR_TASK_AWAIT) {
                     const XrXirInstruction *spawn = xr_lir_scope_observed_await(m,f,b,op);
-                    if (!spawn || plan.observed_count == XR_LIR_SCOPE_CAPTURE_SLOTS ||
+                    if (!spawn || plan.observed_count == XR_LIR_SCOPE_RESULT_SLOTS ||
                         (plan.observed_count && (spawn->type != f->instructions[plan.watched_spawn[0]].type ||
                          xr_xir_task_element(m->types,spawn->type) == XR_XIR_UNIT ||
                          spawn == &f->instructions[plan.watched_spawn[0]])))
@@ -199,15 +197,6 @@ static inline const char *xr_lir_scope_plan(const XrXirModule *m, const XrXirFun
                 if (xr_lir_checked_sleep_wrapper(m, op)) checked_wait = true;
                 else additional_body = true;
                 break;
-            case XR_XIR_CLASS_METHOD_REF:
-            case XR_XIR_CALL_INDIRECT: {
-                bool reference = op->op == XR_XIR_CLASS_METHOD_REF;
-                uint32_t producer = part->first + n - !reference;
-                if (process_proof && (reference || n) && process_proof(proof_context,f,plan.frontier,producer))
-                    plan.process_wait = checked_wait = true;
-                else additional_body = true;
-                break;
-            }
             default: additional_body = true; break;
             }
         }

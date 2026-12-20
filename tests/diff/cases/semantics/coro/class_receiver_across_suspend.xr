@@ -1,0 +1,46 @@
+// anchor: class-receiver-across-suspend
+// A class instance stays alive in a function that suspends between its
+// method calls, and a Sendable one is handed to a task as an argument.
+
+import time
+
+class Box {
+    n: i64
+    name: string
+    init(n: i64, name: string) { this.n = n; this.name = name }
+    bump() { time.sleep(1); this.n = this.n + 1 }
+}
+fn both(a: Box, b: Box, times: i64) -> i64 {
+    for (i in 0..times) { a.bump(); time.sleep(1); b.bump() }
+    return a.n * 100 + b.n + len(a.name) + len(b.name)
+}
+fn exchange(a: Box, b: Box) { time.sleep(1); a.n = b.n; time.sleep(1); b.n = 0 }
+fn joined(a: Box, b: Box) -> string { time.sleep(1); return a.name + b.name }
+fn temporary(a: Box) -> i64 { exchange(Box(1, "t"), a); return a.n }
+
+final class Token implements Sendable {
+    const id: i64
+    const name: string
+    init(id: i64, name: string) { this.id = id; this.name = name }
+    weight() -> i64 { return this.id + len(this.name) }
+}
+fn weigh(t: Token, times: i64) -> i64 {
+    var total = 0
+    for (i in 0..times) { time.sleep(1); total = total + t.weight() }
+    return total
+}
+fn weighed(id: i64) -> i64 {
+    const t = Token(id, "n${id}")
+    const first = go weigh(t, 2)
+    const second = go weigh(t, 3)
+    const a = await first
+    const b = await second
+    return a + b + t.weight()
+}
+
+const x = Box(1, "x".repeat(3))
+const y = Box(5, "yy")
+print(both(x, y, 3))
+exchange(x, y)
+print(x.n, y.n, joined(x, y), temporary(x))
+print(weighed(4), weighed(12))

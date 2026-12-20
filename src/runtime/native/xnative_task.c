@@ -1219,10 +1219,6 @@ XR_UNUSED static bool task_result_shape(const XrtTaskResult *result) {
         return task_aggregate_plan(result->managed) != NULL;
     if (result->kind == XRT_TASK_NULLABLE_ARRAY_U8)
         return !result->managed || xrt_backing_array_matches(result->managed, XRT_BACKING_ARRAY_U8);
-    if (result->kind == XRT_TASK_NULLABLE_CAPTURE)
-        return !result->managed || xrt_capture_result_class_backing(result->managed);
-    if (result->kind == XRT_TASK_NULLABLE_EXEC_RESULT)
-        return !result->managed || xrt_exec_result_class_backing(result->managed);
     return result->managed != NULL;
 }
 
@@ -1417,7 +1413,7 @@ XR_FUNC XrtManagedStatus xrt_sched_poll_into(XrtScheduler *s, XrtTaskHandle id, 
             return status;
         }
         case XRT_TASK_ARRAY_STRING: case XRT_TASK_NET_SOCKET:
-        case XRT_TASK_NULLABLE_ARRAY_U8: case XRT_TASK_NULLABLE_CAPTURE: case XRT_TASK_NULLABLE_EXEC_RESULT:
+        case XRT_TASK_NULLABLE_ARRAY_U8:
             XRT_PROVEN(false, "a polled task result has an observable success type"); XR_UNREACHABLE();
         case XRT_TASK_STRING: case XRT_TASK_ARRAY_I64:
             XRT_PROVEN(success_kind == (result.kind == XRT_TASK_STRING ? XRT_VALUE_STRING : XRT_VALUE_ARRAY_I64) &&
@@ -2293,51 +2289,13 @@ XR_FUNCDEF XrtStatus xrt_task_result_fail(XrtExec *exec, XrtTaskResult result, u
             .source_id=result.source_id ? result.source_id : source,.cancel_scope=result.cancel_scope});
     return XRT_STATUS_OK;
 }
-XR_UNUSED static bool task_nullable_kind(XrtTaskResultKind kind) {
-    return kind == XRT_TASK_NULLABLE_ARRAY_U8 || kind == XRT_TASK_NULLABLE_CAPTURE ||
-        kind == XRT_TASK_NULLABLE_EXEC_RESULT;
-}
 XRAY_API uint8_t xrt_native_task_result_status(XrtTaskResult result,uint32_t source) {
     return (uint8_t)xrt_task_result_fail(xrt_exec_current(),result,source);
-}
-/* Produce a complete owner before replacing anything in the receiving
- * activation. The scheduler still owns a borrowed result until observation
- * ends, so its reference must be acquired before retiring that observation. */
-static XrtManagedHeader *task_receive_nullable(XrtTaskResult result, bool borrowed, XrtTaskResultKind expected,
-    const XrtValueImage *image, uint32_t type, const XrtValuePlan *bound, const XrtManagedHeader *previous,
-    uint32_t source) {
-    XrtManagedHeader *owner = !borrowed && xrt_task_managed_kind(result.kind) ? result.managed : NULL;
-    if (result.kind != expected || result.failure) {
-        xrt_managed_drop(owner);
-        XrtStatus failed = xrt_task_result_fail(xrt_exec_current(), result, source);
-        XRT_PROVEN(failed != XRT_STATUS_OK, "a nullable class call ends with the expected result or a failure");
-        (void)failed;
-        return NULL;
-    }
-    const XrtValuePlan *plan = bound;
-    XRT_PROVEN(task_result_shape(&result), "a nullable class result has its declared backing");
-    XrtManagedStatus status = XRT_MANAGED_OK;
-    if (!plan) status = xrt_native_values_optional_element(xrt_value_root_active(), image, type, &plan);
-    XRT_PROVEN(status != XRT_MANAGED_OK || (expected == XRT_TASK_NULLABLE_EXEC_RESULT ?
-        xrt_exec_result_class_plan(plan) : xrt_capture_result_class_plan(plan)),
-        "a nullable class result names the receiving class plan");
-    /* The incoming and displaced owners must both belong to the actual receiving plan. */
-    if (status == XRT_MANAGED_OK &&
-        ((result.managed && !xrt_class_backing_matches(result.managed, plan)) ||
-        (previous && !xrt_class_backing_matches(previous, plan))))
-        status = XRT_MANAGED_ARGUMENT;
-    if (status == XRT_MANAGED_OK && result.managed && borrowed) {
-        if (xrt_managed_retain(result.managed)) owner = result.managed;
-        else status = XRT_MANAGED_REFCOUNT;
-    }
-    if (status == XRT_MANAGED_OK) return owner;
-    xrt_managed_drop(owner);
-    xrt_fatal_managed(xrt_exec_current(), status, source);
 }
 /* A managed result has the awaited kind and its exact backing. A nullable
  * result arrives only through its receiving entry. */
 XR_UNUSED static bool task_managed_result_matches(XrtTaskResult result, XrtTaskResultKind expected) {
-    if (!xrt_task_managed_kind(expected) || task_nullable_kind(expected) ||
+    if (!xrt_task_managed_kind(expected) || expected == XRT_TASK_NULLABLE_ARRAY_U8 ||
         result.kind != expected || !result.managed) return false;
     if (expected == XRT_TASK_NET_SOCKET)
         return xrt_class_backing_storage(result.managed, XR_NATIVE_DECLARATION_NET_CONN_STORAGE);
@@ -2354,14 +2312,6 @@ XRAY_API XrtManagedHeader *xrt_native_task_copy_managed(XrtTaskResult result, Xr
     XRT_PROVEN(task_managed_result_matches(result, expected), "a managed task result has the awaited kind");
     if (xrt_managed_retain(result.managed)) return result.managed;
     xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_REFCOUNT, source);
-}
-XRAY_API XrtManagedHeader *xrt_native_task_receive_nullable_capture(XrtTaskResult result, bool borrowed,
-    const XrtValueImage *image, uint32_t type, const XrtManagedHeader *previous, uint32_t source) {
-    return task_receive_nullable(result, borrowed, XRT_TASK_NULLABLE_CAPTURE, image, type, NULL, previous, source);
-}
-XRAY_API XrtManagedHeader *xrt_native_task_receive_exec_result(XrtTaskResult result, bool borrowed,
-    const XrtValueImage *image, uint32_t type, const XrtManagedHeader *previous, uint32_t source) {
-    return task_receive_nullable(result, borrowed, XRT_TASK_NULLABLE_EXEC_RESULT, image, type, NULL, previous, source);
 }
 /* The byte Array a resumable call produced, or NULL for None. A failed
  * result records its failure and returns NULL; an owned result it drops. */
@@ -2449,16 +2399,16 @@ static uint8_t task_await_complete_owned(XrtTaskHandle id, XrtTaskResult result,
 XRAY_API uint8_t xrt_native_task_await_complete_owned(XrtTaskHandle id, XrtTaskResult result, uint32_t source) {
     return task_await_complete_owned(id, result, XRT_TASK_VALUE, source);
 }
-XRAY_API uint8_t xrt_native_task_await_complete_capture(XrtTaskHandle id, XrtTaskResult result, uint32_t source) {
-    /* The receiver copied the borrowed capture before giving up the Task.
+XRAY_API uint8_t xrt_native_task_await_complete_bytes(XrtTaskHandle id, XrtTaskResult result, uint32_t source) {
+    /* The receiver copied the borrowed bytes before giving up the Task.
      * A failed copy already published its failure, including cancellation. */
     XrtExec *exec = xrt_exec_current();
     if (exec->status != XRT_STATUS_OK) {
         XR_CHECK(xrt_sched_unwind_release(xrt_execution_tasks(), id) == XRT_MANAGED_OK,
-            "a failed capture releases its tracked Task once");
+            "a failed receive releases its tracked Task once");
         return (uint8_t)exec->status;
     }
-    return task_await_complete_owned(id, result, XRT_TASK_NULLABLE_CAPTURE, source);
+    return task_await_complete_owned(id, result, XRT_TASK_NULLABLE_ARRAY_U8, source);
 }
 XRAY_API XrtTaskHandle xrt_native_task_timeout_start(XrtTaskHandle input, int64_t milliseconds, uint32_t source,
     void *fresh_frame, XrtTaskFrameDrop drop) {

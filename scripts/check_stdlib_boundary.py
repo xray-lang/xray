@@ -439,7 +439,7 @@ def check_l2_thinning(root: Path) -> list[str]:
 
     required_source_markers = {
         "io": ("class BufReader", "class BufWriter", "class LineIterator", "class FileStat"),
-        "os": ("class ExecResult",),
+        "os": ("class Process", "class Output", "class Pipe", "enum ProcessError"),
         "net": ("class DialOptions", "class Endpoint", "class IpAddress", "fn lastError"),
     }
     for name, markers in required_source_markers.items():

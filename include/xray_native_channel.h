@@ -30,23 +30,6 @@ typedef struct XrtChannelI64Wait {
     /* Cancellation mask of the step that parks on this token. */
     bool masked;
 } XrtChannelI64Wait;
-/* Internal OsOnce gate: its private Boolean view follows the real token.
- * An unfinished acquisition owns a wait and returns any delivered token
- * before dropping it. Successful acquisition leaves release to its caller. */
-typedef struct XrtOnceGateWait {
-    XrtChannelI64Wait channel;
-    XrtManagedHeader *gate;
-} XrtOnceGateWait;
-/* Returns the owned gate, or NULL with the failure pending. */
-XRAY_API XrtManagedHeader *xrt_native_once_gate_new(uint32_t source);
-/* Acquisition returns false when the caller must park on the wait. It
- * returns true when it took the token or failed. On failure the execution
- * holds the status and the wait stays empty. */
-XRAY_API bool xrt_native_once_gate_acquire(XrtManagedHeader *, XrtOnceGateWait *empty, uint32_t source);
-/* Returns true, with the failure pending, when the wait ended without the
- * token. */
-XRAY_API bool xrt_native_once_gate_finish(XrtOnceGateWait *, XrtTaskResult, uint32_t source);
-XRAY_API void xrt_native_once_gate_drop(XrtOnceGateWait *);
 /* Both members fill a register, so a result passes through calls unchanged. */
 typedef struct XrtChannelI64Result {
     uint64_t tag;

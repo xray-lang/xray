@@ -47,6 +47,12 @@ static XrOsIoStatus observed_realpath(const XrOsIoPolicy *policy, XrOsPathSpan p
 #include "../../src/runtime/native/xnative_host_links.c"
 #undef xr_os_io_path_realpath
 
+static void realpath_text(const XrtManagedHeader *owner, const char *expected) {
+    CHECK(xrt_backing_string_matches(owner));
+    const XrtStringBacking *value = (const XrtStringBacking *)owner;
+    CHECK(value->length == strlen(expected) && !memcmp(value->bytes, expected, value->length));
+}
+
 static void realpath_publish(void *context) {
     const RealpathProbe *probe = context;
     enum { RESULT, STAGE, PATH, SLOT_COUNT };
@@ -75,7 +81,7 @@ static void realpath_publish(void *context) {
         XrtHostLinkResult cancelled = xrt_host_link_text_publish(call.operand, true, 1, &made);
         CHECK(cancelled.host == XR_OS_IO_CANCELLED && cancelled.managed == XRT_MANAGED_OK);
         CHECK(!made && value->present && !host_environment_slot(frame, STAGE));
-        host_environment_value(host_environment_slot(frame, RESULT), "prior");
+        realpath_text(host_environment_slot(frame, RESULT), "prior");
         if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
         return;
     }
@@ -94,7 +100,7 @@ static void realpath_publish(void *context) {
     CHECK(!host_environment_slot(frame, STAGE));
     if (probe->expected) {
         CHECK(value->present);
-        host_environment_value(host_environment_slot(frame, RESULT), probe->expected);
+        realpath_text(host_environment_slot(frame, RESULT), probe->expected);
     } else CHECK(!value->present && !host_environment_slot(frame, RESULT));
     if (!managed_ok(xrt_managed_frame_leave(root, frame))) return;
 }

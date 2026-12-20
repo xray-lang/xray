@@ -62,8 +62,8 @@ class ConstraintPredicateInventoryTest(unittest.TestCase):
         data = inventory.build_inventory(ROOT)
         private = [row for row in data["items"] if row.get("internal")]
         expected = {"crypto": 2, "io": 37, "math": 28, "mem": 19,
-                    "net": 37, "os": 25, "path": 3, "regex": 2, "runtime": 4,
-                    "sys": 18, "time": 5}
+                    "net": 37, "os": 30, "path": 3, "regex": 2, "runtime": 4,
+                    "sys": 9, "time": 5}
         self.assertEqual(sum(expected.values()), len(private))
         self.assertEqual(expected, {module: sum(row["namespace"] == module for row in private)
                                     for module in sorted(expected)})
@@ -80,10 +80,10 @@ class ConstraintPredicateInventoryTest(unittest.TestCase):
             "net.__tcpWrite": "(conn: NetConn, data: Array<u8>): i64",
             "net.__writeBytes": "(conn: NetConn, data: Array<u8>): i64",
             "net.__shutdownDirection": "(conn: NetConn, direction: i64): bool",
-            "os.__execPipeCloseWrite": "(writeToken: i64): bool",
-            "os.__execPipeOpen": "(): (i64, i64)?",
-            "sys.__onceGate": "(): Atomic<bool>",
-            "sys.__onceAcquire": "(gate: Atomic<bool>): ()",
+            "os.__pipeOpen": "(): (i64, i64)?",
+            "os.__pipeClose": "(handle: i64): bool",
+            "os.__processPoll": "(id: i64): i64?",
+            "sys.__threadPause": "(microseconds: i64): ()",
         }
         for qualified, signature in signatures.items():
             with self.subTest(qualified=qualified):

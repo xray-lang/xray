@@ -1,0 +1,18 @@
+true
+exit 7 exit 7 exit 7
+false
+true
+true signal 9
+true signal 15
+captured exit 0
+trouble exit 3
+true
+false
+to the child exit 0
+0
+0
+true
+false 0
+exit 0
+start true failed: an argument or a variable holds a NUL, or a variable has no valid name
+true

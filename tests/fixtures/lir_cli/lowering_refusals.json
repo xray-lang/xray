@@ -179,31 +179,6 @@
     "entry": "tests/fixtures/lir_cli/host_directory/cleanup_partial.xr",
     "origin": "io/io.xr"
   },
-  "test_lir_cli_host_pipe/foreign-capture": {
-    "diagnostic": ":288:5: cleanup frontier, captures or exit order is invalid",
-    "entry": "tests/fixtures/lir_cli/host_pipe/capture_result_defer.xr",
-    "origin": "os/os.xr"
-  },
-  "test_lir_cli_host_pipe/foreign-exec-result": {
-    "diagnostic": ":417:5: cleanup frontier, captures or exit order is invalid",
-    "entry": "tests/fixtures/lir_cli/host_pipe/exec_result.xr",
-    "origin": "os/os.xr"
-  },
-  "test_lir_cli_host_pipe/missing-result-cleanup": {
-    "diagnostic": ":416:5: cleanup frontier, captures or exit order is invalid",
-    "entry": "tests/fixtures/lir_cli/host_pipe/exec_result.xr",
-    "origin": "os/os.xr"
-  },
-  "test_lir_cli_host_pipe/reversed-endpoints": {
-    "diagnostic": ":259:12: checked Pipe constructor must preserve the endpoint roles in the new Pipe",
-    "entry": "tests/fixtures/lir_cli/host_pipe/capture_constructor_defer.xr",
-    "origin": "os/os.xr"
-  },
-  "test_lir_cli_host_pipe/unsupported-read-role": {
-    "diagnostic": ":270:5: CLASS_METHOD_REF is not supported by LIR lowering yet",
-    "entry": "tests/fixtures/lir_cli/host_pipe/capture_read_defer.xr",
-    "origin": "os/os.xr"
-  },
   "test_lir_cli_json_scalar/invoke_move_array_reject": {
     "diagnostic": ":6:5: INVOKE is not supported by LIR lowering yet",
     "entry": "tests/fixtures/lir_cli/json_scalar/invoke_move_array_reject.xr",
@@ -228,16 +203,6 @@
     "diagnostic": ":20:5: TLS read provider linkage is not supported by LIR lowering yet",
     "entry": "{work}/main.xr",
     "origin": "net/net.xr"
-  },
-  "test_lir_cli_os_capture_return/duplicate": {
-    "diagnostic": ":284:5: task scope with non-linear body control flow is not supported by LIR lowering yet",
-    "entry": "{work}/duplicate.xr",
-    "origin": "os/os.xr"
-  },
-  "test_lir_cli_os_capture_return/scoped": {
-    "diagnostic": ":77:5: task scope with an unsupported observed result is not supported by LIR lowering yet",
-    "entry": "{work}/scoped.xr",
-    "origin": "os/os.xr"
   },
   "test_lir_test_deadline/declared": {
     "diagnostic": ":3:4: test deadline requires a synchronous action throwing only TestFailure is not supported by LIR lowering yet",

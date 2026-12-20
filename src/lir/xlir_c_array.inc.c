@@ -480,13 +480,6 @@ static void c_array_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
             c_leave_pending(c, "    ");
             return;
         }
-        if (v->bits == XR_LIR_MANAGED_PIPE_CALL || v->bits == XR_LIR_MANAGED_PIPE_ROOT) {
-            c_text(c, "    xrt_fail_pipe_call(");
-            c_value(c, v->operands[0]);
-            c_text(c, ");\n");
-            c_leave_pending(c, "    ");
-            return;
-        }
         if (v->bits == XR_LIR_MANAGED_NULL_UNWRAP) {
             c_format(c, "    xrt_fatal_null_unwrap(%s, UINT32_C(%" PRIu32 "));\n", c_exec(c), source);
             return;

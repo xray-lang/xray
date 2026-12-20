@@ -381,7 +381,7 @@ static inline bool xr_type_is_named_class(const XrType *t, const char *name) {
  * instance always carries the XrClassInfo it was declared from.
  *
  * Not every named-class test wants this. Stdlib classes that are themselves
- * written in xray — sys.Process, sys.Pipe — are ordinary user classes to the
+ * written in xray — os.Process, os.Pipe — are ordinary user classes to the
  * analyzer and do carry a class_ref, so the lints over them keep using
  * xr_type_is_named_class. */
 static inline bool xr_type_is_builtin_named_class(const XrType *t, const char *name) {

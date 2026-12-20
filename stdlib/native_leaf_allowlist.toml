@@ -1035,26 +1035,6 @@ deletion_trigger = "when Xray source can read the process environment itself"
 
 [[leaf]]
 module = "os"
-symbol = "__execPipeClose"
-class = "host_abi_leaf"
-abi = "Close the supplied shell capture endpoint tokens and return a boolean status."
-ownership = "fresh"
-effect = "nothrow"
-provider = "xrt_native_exec_pipe_close retires the endpoints from the execution root; the declaration in stdlib/defs/core.def marks the boolean result fresh."
-deletion_trigger = "When a general host-resource close can retire the same execution-local token pair."
-
-[[leaf]]
-module = "os"
-symbol = "__execShellSpawn"
-class = "host_abi_leaf"
-abi = "Start the system shell with the specified output pipe tokens and return the process token."
-ownership = "fresh"
-effect = "nothrow"
-provider = "The owned host process adapter prepares the platform shell and redirects output into execution-owned pipes."
-deletion_trigger = "When an equivalent general process spawn can bind the same execution-owned output endpoints."
-
-[[leaf]]
-module = "os"
 symbol = "__exit"
 class = "host_abi_leaf"
 abi = "exit(3)"
@@ -1203,6 +1183,86 @@ effect = "nothrow"
 provider = "src/runtime/native/xnative_host_environment.c xrt_native_host_bytes_query over src/os/xcwd_owned.h. Null means the host cannot name the directory, as when it was deleted"
 deletion_trigger = "when Xray source can issue the platform working-directory query directly"
 
+[[leaf]]
+module = "os"
+symbol = "__pipeClose"
+class = "host_abi_leaf"
+abi = "close(2); Win32 CloseHandle"
+ownership = "none"
+effect = "nothrow"
+provider = "src/runtime/native/xnative_host_pipe.c xrt_native_pipe_close, which retires one endpoint from its execution root"
+deletion_trigger = "when the runtime offers a typed descriptor handle whose release Xray source can express"
+
+[[leaf]]
+module = "os"
+symbol = "__pipeOpen"
+class = "host_abi_leaf"
+abi = "pipe2(2), or pipe(2) plus fcntl(2) FD_CLOEXEC; Win32 CreatePipe"
+ownership = "fresh"
+effect = "nothrow"
+provider = "src/runtime/native/xnative_host_pipe.c xrt_native_pipe_open over src/os/os_pipe_owned.h. Both endpoints belong to the execution root and close with it"
+deletion_trigger = "when Xray source can issue the pipe(2) call itself; the FD_CLOEXEC step has to stay attached to the creation, because splitting it reintroduces the fork race it exists to close"
+
+[[leaf]]
+module = "os"
+symbol = "__pipeRead"
+class = "host_abi_leaf"
+abi = "read(2) on a nonblocking descriptor; Win32 ReadFile on a helper thread"
+ownership = "fresh"
+effect = "suspends"
+provider = "src/runtime/native/xnative_host_pipe.c xrt_native_pipe_read_begin, which parks the calling task until the endpoint is ready"
+deletion_trigger = "when a pipe descriptor can be awaited from Xray source, so that the read loop is Xray code"
+
+[[leaf]]
+module = "os"
+symbol = "__pipeWrite"
+class = "host_abi_leaf"
+abi = "write(2) on a nonblocking descriptor; Win32 WriteFile on a helper thread"
+ownership = "none"
+effect = "suspends"
+provider = "src/runtime/native/xnative_host_pipe.c xrt_native_pipe_write_begin, which parks the calling task until the endpoint is ready"
+deletion_trigger = "when a pipe descriptor can be awaited from Xray source, so that the write loop is Xray code"
+
+[[leaf]]
+module = "os"
+symbol = "__processAbandon"
+class = "host_abi_leaf"
+abi = "kill(2) with SIGKILL and waitpid(2); Win32 TerminateJobObject"
+ownership = "none"
+effect = "nothrow"
+provider = "src/runtime/native/xnative_host_process.c over src/os/os_process_owned.h. It ends a child whose caller left before the end was seen"
+deletion_trigger = "when a cancelled task can own a child as an ordinary Xray value whose release ends it"
+
+[[leaf]]
+module = "os"
+symbol = "__processPoll"
+class = "host_abi_leaf"
+abi = "waitid(2) with WNOHANG and WNOWAIT, then waitpid(2) once the exit was seen; Win32 WaitForSingleObject with a zero timeout plus GetExitCodeProcess"
+ownership = "none"
+effect = "nothrow"
+provider = "src/runtime/native/xnative_host_process.c xrt_native_process_poll. An observed exit reaps the child and ends its ownership"
+deletion_trigger = "when Xray source can issue the waitpid(2) call itself; the non-blocking poll is already the minimal form of this boundary"
+
+[[leaf]]
+module = "os"
+symbol = "__processSignal"
+class = "host_abi_leaf"
+abi = "kill(2); Win32 TerminateProcess"
+ownership = "none"
+effect = "nothrow"
+provider = "src/runtime/native/xnative_host_process.c over src/os/os_process_owned.h. Only a child that the execution root still owns is signalled, so a reused id is never reached"
+deletion_trigger = "when Xray source can issue the kill(2) call itself"
+
+[[leaf]]
+module = "os"
+symbol = "__processSpawn"
+class = "host_abi_leaf"
+abi = "fork(2), then setpgid(2), dup2(2), chdir(2) and execve(2); a detached spawn adds setsid(2) and a second fork(2). Win32 uses CreateProcessW inside a job object. It is a hand-written fork/exec, not posix_spawn(3)"
+ownership = "none"
+effect = "nothrow"
+provider = "src/runtime/native/xnative_host_process.c xrt_native_process_spawn over src/os/os_process_owned.h. The child belongs to the execution root until its exit is observed, and its token is the host PID"
+deletion_trigger = "when Xray source can run code between fork(2) and execve(2), where allocating or calling back into the runtime is not safe. Until then the sequence cannot be split"
+
 # ============================================================================
 # regex -- Unicode table ABI leaves
 # ============================================================================
@@ -1286,7 +1346,7 @@ provider = "src/runtime/native/xnative_values.c xrt_runtime_shared_bytes, which 
 deletion_trigger = "when the shared synchronization counter is readable from Xray source; it is process-wide state with no execution-local form, so it needs a runtime surface of its own"
 
 # ============================================================================
-# sys -- processes, pipes, signals and dynamic libraries
+# sys -- threads, signals and dynamic libraries
 # ============================================================================
 #
 # As with os, both backends share one runtime entry per leaf. A leaf without a
@@ -1294,29 +1354,9 @@ deletion_trigger = "when the shared synchronization counter is readable from Xra
 
 [[leaf]]
 module = "sys"
-symbol = "__onceGate"
-class = "runtime_leaf"
-abi = "Create the managed Atomic<bool> gate used by OsOnce."
-ownership = "fresh"
-effect = "nothrow"
-provider = "xrt_native_once_gate_new creates a boolean atomic backing used by the once-acquire operation."
-deletion_trigger = "When a source atomic supports the same scheduler-integrated once wait."
-
-[[leaf]]
-module = "sys"
-symbol = "__onceAcquire"
-class = "runtime_leaf"
-abi = "Acquire an OsOnce gate or wait for its owner to complete."
-ownership = "none"
-effect = "nothrow,suspends"
-provider = "The shared native atomic backing synchronizes gate acquisition with the scheduler wait path."
-deletion_trigger = "When source atomic wait and wake can express the same once acquisition."
-
-[[leaf]]
-module = "sys"
-symbol = "__threadYield"
+symbol = "__threadPause"
 class = "host_abi_leaf"
-abi = "sched_yield(2); Win32 SwitchToThread"
+abi = "sched_yield(2) or nanosleep(2); Win32 SwitchToThread or Sleep"
 ownership = "none"
 effect = "nothrow"
 provider = "the host OS scheduler through src/os/os_thread.h"
@@ -1381,76 +1421,6 @@ ownership = "none"
 effect = "nothrow"
 provider = "none today: LIR lowering refuses the call, so neither backend can reach it. The host layer is src/os/os_signal.h"
 deletion_trigger = "when signal delivery is a scheduler surface -- a channel or an awaitable the runtime posts to -- so sys.xr can receive signals instead of registering a C-side callback"
-
-[[leaf]]
-module = "sys"
-symbol = "__pipeClose"
-class = "host_abi_leaf"
-abi = "close(2); Win32 CloseHandle"
-ownership = "none"
-effect = "nothrow"
-provider = "src/runtime/native/xnative_host_pipe.c xrt_native_pipe_close, which retires one endpoint from its execution root"
-deletion_trigger = "when the runtime offers a typed descriptor handle whose release Xray source can express"
-
-[[leaf]]
-module = "sys"
-symbol = "__pipeOpen"
-class = "host_abi_leaf"
-abi = "pipe2(2), or pipe(2) plus fcntl(2) FD_CLOEXEC; Win32 CreatePipe"
-ownership = "fresh"
-effect = "nothrow"
-provider = "src/runtime/native/xnative_host_pipe.c xrt_native_pipe_open over src/os/os_pipe_owned.h. Both endpoints belong to the execution root and close with it"
-deletion_trigger = "when Xray source can issue the pipe(2) call itself; the FD_CLOEXEC step has to stay attached to the creation, because splitting it reintroduces the fork race it exists to close"
-
-[[leaf]]
-module = "sys"
-symbol = "__pipeRead"
-class = "host_abi_leaf"
-abi = "read(2) on a nonblocking descriptor; Win32 ReadFile on a helper thread"
-ownership = "fresh"
-effect = "suspends"
-provider = "src/runtime/native/xnative_host_pipe.c xrt_native_pipe_read_begin, which parks the calling task until the endpoint is ready"
-deletion_trigger = "when a pipe descriptor can be awaited from Xray source, so that the read loop is Xray code"
-
-[[leaf]]
-module = "sys"
-symbol = "__pipeWrite"
-class = "host_abi_leaf"
-abi = "write(2) on a nonblocking descriptor; Win32 WriteFile on a helper thread"
-ownership = "none"
-effect = "suspends"
-provider = "src/runtime/native/xnative_host_pipe.c xrt_native_pipe_write_begin, which parks the calling task until the endpoint is ready"
-deletion_trigger = "when a pipe descriptor can be awaited from Xray source, so that the write loop is Xray code"
-
-[[leaf]]
-module = "sys"
-symbol = "__processKill"
-class = "host_abi_leaf"
-abi = "kill(2); Win32 TerminateProcess"
-ownership = "none"
-effect = "nothrow"
-provider = "none today: LIR lowering refuses the call, so neither backend can reach it. The host layer is src/os/os_process_owned.h xr_os_io_process_kill"
-deletion_trigger = "when Xray source can issue the kill(2) call itself"
-
-[[leaf]]
-module = "sys"
-symbol = "__processSpawn"
-class = "host_abi_leaf"
-abi = "fork(2), then setpgid(2), dup2(2), chdir(2) and execve(2); a detached spawn adds setsid(2) and a second fork(2). Win32 uses CreateProcessW inside a job object. It is a hand-written fork/exec, not posix_spawn(3)"
-ownership = "none"
-effect = "nothrow"
-provider = "src/runtime/native/xnative_host_process.c xrt_native_process_spawn over src/os/os_process_owned.h. The child belongs to the execution root until its exit is observed, and its token is the host PID"
-deletion_trigger = "when Xray source can run code between fork(2) and execve(2), where allocating or calling back into the runtime is not safe. Until then the sequence cannot be split"
-
-[[leaf]]
-module = "sys"
-symbol = "__processTryWait"
-class = "host_abi_leaf"
-abi = "waitid(2) with WNOHANG and WNOWAIT, then waitpid(2) once the exit was seen; Win32 WaitForSingleObject with a zero timeout plus GetExitCodeProcess"
-ownership = "none"
-effect = "nothrow"
-provider = "src/runtime/native/xnative_host_process.c xrt_native_process_try_wait. An observed exit reaps the child and ends its ownership"
-deletion_trigger = "when Xray source can issue the waitpid(2) call itself; the non-blocking poll is already the minimal form of this boundary"
 
 [[leaf]]
 module = "sys"

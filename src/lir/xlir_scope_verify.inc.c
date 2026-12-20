@@ -7,7 +7,6 @@ static bool lir_scope_operation(const XrLirModule *m, const XrLirFunctionData *f
     case XR_LIR_SCOPE_BEGIN: case XR_LIR_SCOPED_GO: case XR_LIR_SCOPE_JOIN:
     case XR_LIR_SCOPE_WATCH_UNIT: case XR_LIR_SCOPE_AWAIT_UNIT:
     case XR_LIR_SCOPE_WATCH_RESULT: case XR_LIR_SCOPE_AWAIT_RESULT:
-    case XR_LIR_CHECKED_PROCESS_WAIT: case XR_LIR_SCOPE_DRAIN_PENDING:
     case XR_LIR_STRING_DROP: case XR_LIR_TASK_RELEASE: case XR_LIR_CHANNEL_SEND: case XR_LIR_CHANNEL_CLOSE:
     case XR_LIR_BR: case XR_LIR_CONDBR: case XR_LIR_SLEEP_GUARD: case XR_LIR_SCOPE_DRAIN_SLEEP:
     case XR_LIR_SCOPE_JOIN_CHECK: case XR_LIR_SCOPE_FINISH_OK: case XR_LIR_SCOPE_RAISE_DRAINED: case XR_LIR_SCOPE_OPEN_FAILED:
@@ -20,16 +19,15 @@ static bool lir_scope_operation(const XrLirModule *m, const XrLirFunctionData *f
     case XR_LIR_STATE_REFERENCE:
         return xr_lir_channel_endpoint(f->values[op->result - 1].state_reference.payload);
     case XR_LIR_NULLABLE_IS_SOME:
-        return xr_lir_capture_result_type(m,f->values[op->operands[0] - 1].type);
+        return xr_lir_nullable_bytes(m,f->values[op->operands[0] - 1].type);
     case XR_LIR_VALUE_RETAIN:
-        return xr_lir_capture_result_type(m,op->type);
+        return xr_lir_nullable_bytes(m,op->type);
     case XR_LIR_CELL_READ:
         return op->type == XR_LIR_I64 && f->values[op->operands[0] - 1].type == XR_LIR_I64_CELL;
     case XR_LIR_VALUE_DROP:
         return xr_lir_net_argument_storage(m,f->values[op->operands[0] - 1].type) ||
             xr_lir_channel_endpoint(f->values[op->operands[0] - 1].type) ||
-            xr_lir_capture_result_type(m,f->values[op->operands[0] - 1].type) ||
-            xr_lir_sys_process_class(m,f->values[op->operands[0] - 1].type);
+            xr_lir_nullable_bytes(m,f->values[op->operands[0] - 1].type);
     case XR_LIR_CONST:
         return op->type == XR_LIR_I64 || op->type == XR_LIR_I1;
     case XR_LIR_ICMP:

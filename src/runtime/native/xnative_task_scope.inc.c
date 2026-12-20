@@ -12,7 +12,7 @@ struct XrtTaskScope {
     XrtScheduler *scheduler;
     XrtTaskScope *next, **link;
     XrtTask *members;
-    XrtTaskHandle join, observed[XRT_SCOPE_CAPTURE_SLOTS];
+    XrtTaskHandle join, observed[XRT_SCOPE_RESULT_SLOTS];
     void *reserved_frame;
     XrtTaskFrameDrop reserved_drop;
     bool enclosing_mask, body_raised;
@@ -159,7 +159,7 @@ static void scope_release_observed(XrtTaskScope *scope, uint32_t slot) {
 }
 
 static void scope_destroy(XrtTaskScope *scope, bool unwinding) {
-    for (uint32_t slot = 0; slot < XRT_SCOPE_CAPTURE_SLOTS; ++slot)
+    for (uint32_t slot = 0; slot < XRT_SCOPE_RESULT_SLOTS; ++slot)
         scope_release_observed(scope,slot);
     while (scope->members) scope_release_member(scope,scope->members);
     *scope->link = scope->next;
@@ -336,16 +336,6 @@ XRAY_API XrtTaskScope *xrt_native_scope_open_reserved(size_t size, uint32_t sour
     return scope;
 }
 
-typedef struct ScopeSubmitFailure {
-    XrtManagedStatus status;
-    uint32_t source;
-} ScopeSubmitFailure;
-
-static void scope_publish_submit_failure(void *context) {
-    const ScopeSubmitFailure *failure = context;
-    xrt_fatal_managed(xrt_exec_current(), failure->status, failure->source);
-}
-
 XRAY_API bool xrt_native_scope_guard(XrtTaskScope *scope, void (*operation)(void *), void *context) {
     if (scope->body_raised || scope->closed) return false;
     if (xrt_execution_task_guard(operation,context,&scope->body_failure)) return true;
@@ -365,7 +355,7 @@ XRAY_API bool xrt_native_scope_body_failed(const XrtTaskScope *scope) {
 
 static void scope_watch(XrtTaskScope *scope, uint32_t slot, XrtTaskHandle task) {
     XR_CHECK(scope && scope->scheduler == xrt_execution_tasks() && !scope->closed &&
-        slot < XRT_SCOPE_CAPTURE_SLOTS && !scope->observed[slot] && (!!task != scope->body_raised),
+        slot < XRT_SCOPE_RESULT_SLOTS && !scope->observed[slot] && (!!task != scope->body_raised),
         "checked scope takes its fresh task owner");
     scope->observed[slot] = task;
 }
@@ -374,16 +364,12 @@ XRAY_API void xrt_native_scope_watch_unit(XrtTaskScope *scope, XrtTaskHandle tas
     scope_watch(scope,0,task);
 }
 
-XRAY_API void xrt_native_scope_watch_capture(XrtTaskScope *scope, uint32_t slot, XrtTaskHandle task) {
-    scope_watch(scope,slot,task);
-}
-
 XRAY_API void xrt_native_scope_watch_result(XrtTaskScope *scope, uint32_t slot, XrtTaskHandle task) {
     scope_watch(scope,slot,task);
 }
 
 static XrtTaskHandle scope_await_observed(XrtTaskScope *scope, uint32_t slot, XrtTaskResult *result, uint32_t source) {
-    XR_CHECK(scope && slot < XRT_SCOPE_CAPTURE_SLOTS && scope->observed[slot] && result,
+    XR_CHECK(scope && slot < XRT_SCOPE_RESULT_SLOTS && scope->observed[slot] && result,
         "await needs the scope's explicit observer");
     if (scope->body_raised || scope->closed) return 0;
     bool ready = false;
@@ -394,10 +380,6 @@ static XrtTaskHandle scope_await_observed(XrtTaskScope *scope, uint32_t slot, Xr
 
 XRAY_API XrtTaskHandle xrt_native_scope_await_unit(XrtTaskScope *scope, XrtTaskResult *result, uint32_t source) {
     return scope_await_observed(scope,0,result,source);
-}
-
-XRAY_API XrtTaskHandle xrt_native_scope_await_capture(XrtTaskScope *scope, uint32_t slot, XrtTaskResult *result, uint32_t source) {
-    return scope_await_observed(scope,slot,result,source);
 }
 
 XRAY_API XrtTaskHandle xrt_native_scope_await_result(XrtTaskScope *scope, uint32_t slot, XrtTaskResult *result, uint32_t source) {
@@ -426,22 +408,21 @@ XRAY_API bool xrt_native_scope_finish_unit(XrtTaskScope *scope, XrtTaskResult re
 
 XRAY_API bool xrt_native_scope_finish_i64(XrtTaskScope *scope, uint32_t slot, XrtTaskResult result,
     int64_t *output, uint32_t source) {
-    XR_CHECK(scope && slot < XRT_SCOPE_CAPTURE_SLOTS && scope->observed[slot] && output,
+    XR_CHECK(scope && slot < XRT_SCOPE_RESULT_SLOTS && scope->observed[slot] && output,
         "finishing scalar await requires the live observation owner");
     bool ok = scope_finish_value(scope,result,source);
     if (ok) *output = result.value;
     scope_release_observed(scope,slot);
     return ok;
 }
-static bool scope_finish_capture(XrtTaskScope *scope, uint32_t slot, XrtTaskResult result,
-    const XrtValueImage *image, uint32_t type, const XrtValuePlan *plan, const XrtManagedHeader *previous,
+XRAY_API bool xrt_native_scope_finish_bytes(XrtTaskScope *scope, uint32_t slot, XrtTaskResult result,
     XrtManagedHeader **empty, uint32_t source) {
-    XR_CHECK(scope && slot < XRT_SCOPE_CAPTURE_SLOTS && scope->observed[slot] && empty && !*empty,
-        "capture publication needs the live observation owner and an empty result");
+    XR_CHECK(scope && slot < XRT_SCOPE_RESULT_SLOTS && scope->observed[slot] && empty && !*empty,
+        "publishing bytes needs the live observation owner and an empty result");
     bool published = false;
     if (!scope->body_raised && !scope->closed) {
         XrtExec *exec = xrt_exec_current();
-        *empty = task_receive_nullable(result, true, XRT_TASK_NULLABLE_CAPTURE, image, type, plan, previous, source);
+        *empty = xrt_native_task_receive_nullable_bytes(result, true, source);
         published = exec->status == XRT_STATUS_OK;
         if (!published) {
             xrt_exec_take(exec, &scope->body_failure);
@@ -450,17 +431,6 @@ static bool scope_finish_capture(XrtTaskScope *scope, uint32_t slot, XrtTaskResu
     }
     scope_release_observed(scope, slot);
     return published;
-}
-
-XRAY_API bool xrt_native_scope_finish_capture(XrtTaskScope *scope, uint32_t slot, XrtTaskResult result,
-    const XrtValueImage *image, uint32_t type, const XrtManagedHeader *previous, XrtManagedHeader **empty,
-    uint32_t source) {
-    return scope_finish_capture(scope, slot, result, image, type, NULL, previous, empty, source);
-}
-
-XR_FUNC bool xrt_native_scope_finish_capture_plan(XrtTaskScope *scope, uint32_t slot, XrtTaskResult result,
-    const XrtValuePlan *plan, const XrtManagedHeader *previous, XrtManagedHeader **empty, uint32_t source) {
-    return scope_finish_capture(scope, slot, result, NULL, 0, plan, previous, empty, source);
 }
 
 XRAY_API void *xrt_native_scope_reserved(XrtTaskScope *scope, XrtTaskFrameDrop drop) {
@@ -510,13 +480,6 @@ static void scope_raise_sleep(void *context) {
 XRAY_API void xrt_native_scope_sleep_failure(XrtTaskScope *scope, XrtSleepFailure failure) {
     bool completed = xrt_native_scope_guard(scope, scope_raise_sleep, &failure);
     XR_CHECK(!completed, "a failed scope timer supplies a pending exit");
-}
-
-XRAY_API bool xrt_native_scope_accept_pipe_failure(XrtTaskScope *scope) {
-    if (!scope || scope->scheduler != xrt_execution_tasks() || scope->body_raised || scope->closed ||
-        !xrt_execution_take_pipe_failure(&scope->body_failure)) return false;
-    scope->body_raised = true;
-    return true;
 }
 
 XRAY_API XrtTaskHandle xrt_native_scope_join_handle(XrtTaskScope *scope, uint32_t source) {
@@ -600,34 +563,4 @@ XRAY_API void xrt_native_scope_drained_fail(XrtTaskScope *scope, uint32_t source
         XRT_PROVEN(status != XRT_STATUS_OK, "a scope raised after its body failed holds that failure");
         (void)status;
     }
-}
-
-typedef struct ScopeDrainedFailure {
-    XrtTaskScope *scope;
-    uint32_t source;
-} ScopeDrainedFailure;
-
-/* Records the drained scope's failure on the execution; the checked call
- * around it reads the status and keeps the failure pending for its cleanup. */
-static void scope_raise_drained_failure(void *context) {
-    const ScopeDrainedFailure *failure = context;
-    xrt_native_scope_drained_fail(failure->scope, failure->source);
-}
-
-XRAY_API void xrt_native_scope_capture_drained(XrtTaskScope *scope, uint32_t source) {
-    XrtScheduler *scheduler = scope->scheduler;
-    bool enclosing_mask = scope->enclosing_mask;
-    ScopeDrainedFailure failure = {scope, source};
-    bool completed = xrt_native_pipe_call_checked(scope_raise_drained_failure, &failure, source);
-    /* The synchronous catch restores its caller's mask. Restore the lexical
-     * mask from before the cancel-masked drain after that catch has returned. */
-    xrt_sched_set_cancel_mask(scheduler, enclosing_mask);
-    XR_CHECK(!completed, "drained scope failure reaches the outer Pipe cleanup");
-}
-
-XRAY_API void xrt_native_scope_capture_open(XrtManagedStatus status, uint32_t source) {
-    XR_CHECK(status != XRT_MANAGED_OK, "failed scope preparation has a status to capture");
-    ScopeSubmitFailure failure = {status, source};
-    bool completed = xrt_native_pipe_call_checked(scope_publish_submit_failure, &failure, source);
-    XR_CHECK(!completed, "failed scope preparation reaches the outer Pipe cleanup");
 }

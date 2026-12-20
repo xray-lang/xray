@@ -14,12 +14,10 @@ fn probeCommand() -> string {
     return "printf xray-stdlib-oracle"
 }
 
-const result = os.exec(probeCommand())
-assert(result != null)
-var stdout = result!.stdout
-assert((try! string.fromUtf8(stdout[:])) == "xray-stdlib-oracle")
-assert(len(result!.stderr) == 0)
-assert(result!.exitCode == 0)
-assert(!result!.stdoutTruncated)
-assert(!result!.stderrTruncated)
+const result = try! os.runShell(probeCommand())
+assert((try! result.text()) == "xray-stdlib-oracle")
+assert(len(result.stderr) == 0)
+assert(result.status().isSuccess())
+assert(!result.stdoutTruncated)
+assert(!result.stderrTruncated)
 print("{\"case\":\"exec-result\",\"outcome\":\"value\",\"value\":true,\"error\":null,\"effects\":{\"process\":\"exit-0\"}}")

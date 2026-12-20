@@ -11,17 +11,17 @@ enum { RBC_BITS, RBC_STRING_BORROWED, RBC_STRING_OWNED, RBC_CELL_BORROWED,
        RBC_ARRAY_REF_CELL, RBC_ARRAY_REF_STATE, RBC_ARRAY_REF_FORMAL, RBC_ARRAY_REF_CAPTURED,
        RBC_VIEW_FRAME, RBC_VIEW_CELL, RBC_VIEW_SLICE, RBC_VIEW_RETURNED, RBC_FUNCTION, RBC_FUNCTION_OWNED, RBC_CAPTURED_CELL,
        RBC_SLICE_BORROWED, RBC_HELD_WIDE, RBC_HELD_BYTE, RBC_TASK_OWNED, RBC_GROUP_OWNED, RBC_GROUP_DRAINED,
-       RBC_TASK_BORROWED, RBC_TASK_TRACKED, RBC_GROUP_WATCHED, RBC_GROUP_CAPTURE_FIRST,
-       RBC_GROUP_CAPTURE_LAST = RBC_GROUP_CAPTURE_FIRST + (1 << XRT_SCOPE_CAPTURE_SLOTS) - 2,
-       RBC_GROUP_I64_FIRST, RBC_GROUP_I64_LAST = RBC_GROUP_I64_FIRST + (1 << XRT_SCOPE_CAPTURE_SLOTS) - 2 };
+       RBC_TASK_BORROWED, RBC_TASK_TRACKED, RBC_GROUP_WATCHED, RBC_GROUP_BYTES_FIRST,
+       RBC_GROUP_BYTES_LAST = RBC_GROUP_BYTES_FIRST + (1 << XRT_SCOPE_RESULT_SLOTS) - 2,
+       RBC_GROUP_I64_FIRST, RBC_GROUP_I64_LAST = RBC_GROUP_I64_FIRST + (1 << XRT_SCOPE_RESULT_SLOTS) - 2 };
 static inline uint32_t rbc_scope_observed_mask(uint8_t state) {
     if (state >= RBC_GROUP_I64_FIRST && state <= RBC_GROUP_I64_LAST) return state - RBC_GROUP_I64_FIRST + 1;
-    return state >= RBC_GROUP_CAPTURE_FIRST && state <= RBC_GROUP_CAPTURE_LAST ?
-        (uint32_t)(state - RBC_GROUP_CAPTURE_FIRST + 1) : 0;
+    return state >= RBC_GROUP_BYTES_FIRST && state <= RBC_GROUP_BYTES_LAST ?
+        (uint32_t)(state - RBC_GROUP_BYTES_FIRST + 1) : 0;
 }
 static inline uint8_t rbc_scope_observed_state(uint32_t mask, bool scalar) {
     if (mask && scalar) return (uint8_t)(RBC_GROUP_I64_FIRST + mask - 1);
-    return mask ? (uint8_t)(RBC_GROUP_CAPTURE_FIRST + mask - 1) : RBC_GROUP_OWNED;
+    return mask ? (uint8_t)(RBC_GROUP_BYTES_FIRST + mask - 1) : RBC_GROUP_OWNED;
 }
 static bool rbc_function_state(uint8_t state) { return state == RBC_FUNCTION || state == RBC_FUNCTION_OWNED; }
 /* A task parameter, or a call argument, borrows an owner that outlives it. */
@@ -39,10 +39,6 @@ typedef struct RbcValueEdgeState {
     bool worker_function;
     uint64_t environments;
 } RbcValueEdgeState;
-typedef enum RbcScopePipeFailure {
-    RBC_SCOPE_PIPE_CLEAR, RBC_SCOPE_PIPE_PROCESS, RBC_SCOPE_PIPE_CAPTURED,
-    RBC_SCOPE_PIPE_FIRST_CLOSED, RBC_SCOPE_PIPE_BOTH_CLOSED
-} RbcScopePipeFailure;
 typedef struct RbcStringAdmission {
     const XrRbcModule *module;
     const XrRbcFunction *function;
@@ -53,7 +49,6 @@ typedef struct RbcStringAdmission {
     RbcValueEdgeState *value_edges;
     size_t value_edge_capacity;
     uint32_t tracked_tasks;
-    RbcScopePipeFailure scope_pipe_failure;
     /* Outgoing spill arguments written since the last call. A run stays in
      * one block and ends at the CALL whose callee expects exactly that many. */
     uint32_t outgoing;
@@ -269,21 +264,6 @@ static bool rbc_strings_cell(RbcStringAdmission *s, XrRbcOperands v) {
 }
 #include "xrbc_state_transfer.inc.c"
 static bool rbc_string_exit(const RbcStringAdmission *);
-static uint32_t rbc_pipe_cleanup_source(const XrRbcModule *, const XrRbcFunction *,
-    const XrRbcValueCode *, bool references[2]);
-
-/* Scalar and typed calls share the executable Pipe cleanup proof. */
-static bool rbc_scope_pipe_call(RbcStringAdmission *s, const XrRbcFunction *target,
-    const XrRbcValueCode *code) {
-    if (s->scope_pipe_failure == RBC_SCOPE_PIPE_CLEAR) return true;
-    if (s->scope_pipe_failure != RBC_SCOPE_PIPE_CAPTURED &&
-        s->scope_pipe_failure != RBC_SCOPE_PIPE_FIRST_CLOSED) return false;
-    bool references[2];
-    if (!target || !rbc_pipe_cleanup_source(s->module,target,code,references)) return false;
-    s->scope_pipe_failure = s->scope_pipe_failure == RBC_SCOPE_PIPE_CAPTURED ?
-        RBC_SCOPE_PIPE_FIRST_CLOSED : RBC_SCOPE_PIPE_BOTH_CLOSED;
-    return true;
-}
 
 #include "xrbc_value_transfer.inc.c"
 
@@ -292,7 +272,6 @@ static bool rbc_strings_call(RbcStringAdmission *s, XrRbcOperands v) {
     if ((f->register_kinds && rbc_register_kind(f, v.a) != XR_RBC_CALL_WINDOW) ||
         s->state[v.a] == RBC_STRING_OWNED || s->state[v.a] == RBC_CELL_OWNED) return false;
     if (v.op == XR_RBC_CALLN) {
-        if (s->scope_pipe_failure != RBC_SCOPE_PIPE_CLEAR) return false;
         XrRbcNativeShape shape = xr_rbc_native_shape(s->module->natives[v.immediate]);
         if (!shape.window_inputs || (shape.requires_typed_window &&
             s->state[v.a] != RBC_EMPTY && s->state[v.a] != RBC_BITS)) return false;
@@ -306,7 +285,6 @@ static bool rbc_strings_call(RbcStringAdmission *s, XrRbcOperands v) {
     }
     const XrRbcFunction *callee = &s->module->functions[v.immediate];
     const XrRbcValueCode *receiving=xr_rbc_module_value_code(s->module,v.immediate);
-    if (!rbc_scope_pipe_call(s,callee,receiving)) return false;
     for (uint32_t p=0;receiving && receiving->parameters && p<receiving->parameter_count;++p)
         if (rbc_value_i64_ref(s->module,receiving,receiving->parameters[p])) return false;
     bool split = rbc_callable_split_formals(s->module, callee);
@@ -351,7 +329,7 @@ static bool rbc_group_live(const RbcStringAdmission *s) {
     return false;
 }
 static bool rbc_string_exit(const RbcStringAdmission *s) {
-    if (rbc_scope_current(s) || s->scope_pipe_failure != RBC_SCOPE_PIPE_CLEAR) return false;
+    if (rbc_scope_current(s)) return false;
     for (uint32_t r = 0; r < s->function->register_count; ++r)
         if (s->state[r] == RBC_TASK_OWNED || s->state[r] == RBC_TASK_TRACKED ||
             s->state[r] == RBC_STRING_OWNED || s->state[r] == RBC_CELL_OWNED ||
@@ -445,12 +423,6 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
             if (s->state[v.a] != RBC_GROUP_OWNED || s->state[v.b] != RBC_BITS) return false;
             s->state[v.a] = RBC_EMPTY;
             return rbc_string_exit(s);
-        case XR_RBC_SCOPE_CAPTURE_OPEN:
-            if (s->scope_pipe_failure != RBC_SCOPE_PIPE_CLEAR || s->state[v.a] != RBC_GROUP_OWNED ||
-                s->state[v.b] != RBC_BITS || s->origin[v.b] != v.a + 1) return false;
-            s->state[v.a] = RBC_EMPTY;
-            s->scope_pipe_failure = RBC_SCOPE_PIPE_CAPTURED;
-            break;
         case XR_RBC_SCOPE_JOIN:
         case XR_RBC_SCOPE_JOIN_ERROR:
             if (s->state[v.a] != RBC_GROUP_OWNED) return false;
@@ -462,15 +434,10 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
             break;
         case XR_RBC_SCOPE_DRAIN_SLEEP:
         case XR_RBC_SCOPE_DRAIN_SUBMIT:
-        case XR_RBC_SCOPE_DRAIN_PENDING:
         case XR_RBC_SCOPE_JOIN_CHECK:
             if (s->state[v.a] != RBC_GROUP_OWNED &&
-                !((v.op == XR_RBC_SCOPE_DRAIN_SUBMIT || v.op == XR_RBC_SCOPE_DRAIN_PENDING) &&
+                !(v.op == XR_RBC_SCOPE_DRAIN_SUBMIT &&
                     (s->state[v.a] == RBC_GROUP_WATCHED || rbc_scope_observed_mask(s->state[v.a])))) return false;
-            if (v.op == XR_RBC_SCOPE_DRAIN_PENDING) {
-                if (s->scope_pipe_failure != RBC_SCOPE_PIPE_PROCESS) return false;
-                s->scope_pipe_failure = RBC_SCOPE_PIPE_CLEAR;
-            }
             s->state[v.a] = RBC_GROUP_DRAINED;
             if (v.op == XR_RBC_SCOPE_JOIN_CHECK) {
                 if (!rbc_bits_destination(s,v.b)) return false;
@@ -484,15 +451,6 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
         case XR_RBC_SCOPE_RAISE_DRAINED:
             if (s->state[v.a] != RBC_GROUP_DRAINED) return false;
             s->state[v.a] = RBC_EMPTY;
-            return rbc_string_exit(s);
-        case XR_RBC_SCOPE_CAPTURE_DRAINED:
-            if (s->scope_pipe_failure != RBC_SCOPE_PIPE_CLEAR || s->state[v.a] != RBC_GROUP_DRAINED) return false;
-            s->state[v.a] = RBC_EMPTY;
-            s->scope_pipe_failure = RBC_SCOPE_PIPE_CAPTURED;
-            break;
-        case XR_RBC_SCOPE_PROPAGATE_PENDING:
-            if (s->scope_pipe_failure != RBC_SCOPE_PIPE_BOTH_CLOSED) return false;
-            s->scope_pipe_failure = RBC_SCOPE_PIPE_CLEAR;
             return rbc_string_exit(s);
         case XR_RBC_TASK_SPAWN: case XR_RBC_TASK_SPAWN_MAIN:
         case XR_RBC_TASK_SPAWN_BACKGROUND: case XR_RBC_TASK_SPAWN_MAIN_BACKGROUND:
@@ -692,7 +650,7 @@ static bool rbc_string_merge(RbcStringAdmission *to, const RbcStringAdmission *f
         *seen = *changed = true;
         return true;
     }
-    if (to->tracked_tasks != from->tracked_tasks || to->scope_pipe_failure != from->scope_pipe_failure) return false;
+    if (to->tracked_tasks != from->tracked_tasks) return false;
     uint32_t *to_scopes = rbc_scope_state(to), *from_scopes = rbc_scope_state(from);
     if (to_scopes && to_scopes[0] != from_scopes[0]) return false;
     RbcFunctionFlow *to_functions=rbc_function_liveness(to),*from_functions=rbc_function_liveness(from);
@@ -1097,7 +1055,7 @@ static bool rbc_tracked_task_word(const RbcStringAdmission *s, XrRbcOperands v, 
     case XR_RBC_VALUE_ACCESS: {
         const XrRbcValueCode *code = rbc_value_code(s->module,s->function);
         XrRbcValueOperation operation = code->accesses[v.immediate].operation;
-        if (operation == XR_RBC_VALUE_TASK_CAPTURE_RESULT || operation == XR_RBC_VALUE_DROP || operation == XR_RBC_VALUE_EDGE ||
+        if (operation == XR_RBC_VALUE_TASK_BYTES_RESULT || operation == XR_RBC_VALUE_DROP || operation == XR_RBC_VALUE_EDGE ||
             operation == XR_RBC_VALUE_COPY || operation == XR_RBC_VALUE_MOVE) return true;
         if (operation != XR_RBC_VALUE_TASK_OWNER_SPAWN) return false;
         /* Both forms of spawn must immediately register their new owner. */

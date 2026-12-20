@@ -283,7 +283,7 @@ def check_original_catalogs(args, root, *, migrated_json=False):
     }
     expected_counts = {
         translation: 5,
-        "1160_os_basic": 15,
+        "1160_os_basic": 14,
         "1162_os_home": 3,
         "1421_datetime_format": 13,
         "1422_datetime_calc": 21,
