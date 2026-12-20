@@ -33,6 +33,7 @@
 #include "shared/xr_value_format_core.h"
 #include "vm/register/xrbc_lir.h"
 #include <inttypes.h>
+#include <limits.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -49,7 +50,6 @@
 typedef struct TestOptions {
     const char *filter;
     const char *child;
-    const char *journal_path;
     FILE *panic_receipt;
     bool quiet, verbose, fail_fast;
 } TestOptions;
@@ -370,7 +370,7 @@ static TestReportStatus test_isolated(TestFile *file, const XrLirTestPlanRole *r
     XrProcessStatus status = XTC_PROCESS_OUT_OF_MEMORY;
     long receipt_end = -1;
     char *executable = NULL, *name = NULL;
-    char parent[24];
+    char parent[24], journal[24];
     (void)snprintf(parent, sizeof(parent), "%" PRId64, xr_proc_self_pid());
     if (xr_compile_resources_new(&limits, &resources) == XR_COMPILE_RESOURCE_OK) {
         XrOsIoPolicy policy = xr_compile_io_policy(resources);
@@ -385,7 +385,9 @@ static TestReportStatus test_isolated(TestFile *file, const XrLirTestPlanRole *r
             spec.argv[1] = "--xray-test-child";
             spec.argv[2] = file->path;
             spec.argv[3] = name;
-            spec.argv[4] = options->journal_path;
+            spec.shared_file = test_journal_handle(file->journal.stream);
+            (void)snprintf(journal, sizeof(journal), "%" PRIdPTR, spec.shared_file);
+            spec.argv[4] = journal;
             spec.argv[5] = parent;
             status = xtc_process_prepare(resources, &spec, &process);
             if (status == XTC_PROCESS_OK) {

@@ -59,6 +59,8 @@ typedef struct XrProcessSpec {
      * Observations are provisional until run succeeds; the callback owns its
      * rollback. No image callback occurs during failure cleanup. */
     XrProcImageObserver image_observer;
+    /* The caller owns this optional native file throughout each run. */
+    intptr_t shared_file;
 } XrProcessSpec;
 
 typedef struct XrProcessByteBuffer {
@@ -94,6 +96,7 @@ typedef struct XrProcessView {
     size_t output_limit;
     XrProcImageMode image_mode;
     XrProcCompletionPolicy completion_policy;
+    intptr_t shared_file;
 } XrProcessView;
 
 XR_FUNC void xtc_process_spec_init(XrProcessSpec *spec, const char *executable,

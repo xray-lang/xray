@@ -39,19 +39,56 @@ typedef struct TestJournal {
     bool failed;
 } TestJournal;
 
-/* Each process opens its own journal before any guest worker can launch
- * another program. The nested runner receives the path, never the stream. */
-static FILE *test_journal_open(const char *path, const char *mode) {
-    FILE *stream = xr_file_open(path, mode);
-#if !XR_OS_WINDOWS
-    if (stream) {
-        int fd = fileno(stream);
-        int flags = fcntl(fd, F_GETFD);
-        if (flags < 0 || fcntl(fd, F_SETFD, flags | FD_CLOEXEC) < 0) {
-            fclose(stream);
-            return NULL;
-        }
+/* The supervisor owns the journal before it launches the file. The OS
+ * reclaims it after the last process exits, including fatal output errors. */
+static FILE *test_journal_create(const char *path) {
+#if XR_OS_WINDOWS
+    /* Exclusive creation, temporary storage and deletion on last close. */
+    return xr_file_open(path, "w+bxTD");
+#else
+    int fd = open(path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    if (fd < 0) return NULL;
+    if (unlink(path) != 0) {
+        close(fd);
+        return NULL;
     }
+    if (fd <= STDERR_FILENO) {
+        int moved = fcntl(fd, F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
+        close(fd);
+        if (moved < 0) return NULL;
+        fd = moved;
+    }
+    FILE *stream = fdopen(fd, "r+b");
+    if (!stream) close(fd);
+    return stream;
+#endif
+}
+
+static intptr_t test_journal_handle(FILE *stream) {
+#if XR_OS_WINDOWS
+    return _get_osfhandle(_fileno(stream));
+#else
+    return fileno(stream);
+#endif
+}
+
+/* Each reader or writer takes its turn after the previous process has
+ * flushed or exited. No descendant needs the original path. */
+static FILE *test_journal_inherit(const char *number) {
+    char *end = NULL;
+    intmax_t value = strtoimax(number, &end, 10);
+    if (end == number || *end || value <= 0 || value > INTPTR_MAX) return NULL;
+#if XR_OS_WINDOWS
+    int fd = _open_osfhandle((intptr_t)value, _O_BINARY | _O_RDWR);
+    if (fd < 0) return NULL;
+    FILE *stream = _fdopen(fd, "r+b");
+    if (!stream) _close(fd);
+#else
+    if (value <= STDERR_FILENO || value > INT_MAX) return NULL;
+    int fd = (int)value;
+    if (fcntl(fd, F_SETFD, FD_CLOEXEC) < 0) return NULL;
+    FILE *stream = fdopen(fd, "r+b");
+    if (!stream) close(fd);
 #endif
     return stream;
 }
@@ -100,8 +137,8 @@ static long test_journal_reserve_panic(TestJournal *journal) {
     return end;
 }
 
-static FILE *test_journal_open_panic(const char *path) {
-    FILE *stream = test_journal_open(path, "r+b");
+static FILE *test_journal_open_panic(const char *number) {
+    FILE *stream = test_journal_inherit(number);
     if (!stream) return NULL;
     TestEvent event;
     TestPanicReceipt slot;

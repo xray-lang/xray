@@ -479,9 +479,10 @@ fn isolated() { counter = counter + 1; assert(counter == 1) }
         return paths
 
     def run_job_files(self, root, paths, options, markers, *, cancel=False, break_stdout=False):
+        # A fatal output error or a killed supervisor cannot run its normal cleanup.
+        env = dict(os.environ, NO_COLOR="1", TEMP=str(root), TMP=str(root), TMPDIR=str(root))
         with subprocess.Popen([XRAY, "test", *reversed(paths), *options], cwd=root,
-                              stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                              env={**os.environ, "NO_COLOR": "1"}) as child:
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env) as child:
             with ThreadPoolExecutor(max_workers=1) as reader, ExitStack() as watched:
                 try:
                     watch_files = cancel or break_stdout
@@ -520,6 +521,7 @@ fn isolated() { counter = counter + 1; assert(counter == 1) }
                     if child.poll() is None:
                         child.kill()
                         child.wait(timeout=5)
+        self.assertEqual(list(root.glob("xray-test-*")), [])
         return child.returncode, output, errors
 
     def test_file_jobs_rendezvous_and_sorted_report(self):
@@ -580,8 +582,9 @@ fn isolated() { counter = counter + 1; assert(counter == 1) }
         with tempfile.TemporaryDirectory(prefix="xray-test-panic-output-") as directory:
             root = Path(directory)
             source = test_actions.write_source(root, "test-role-panic-output.xr", test_actions.PANIC_OUTPUT)
+            env = dict(os.environ, TEMP=str(root), TMP=str(root), TMPDIR=str(root))
             command = [XRAY, "test", source, "--jobs", "1"]
-            control = subprocess.run(command, cwd=ROOT, capture_output=True, timeout=30)
+            control = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, timeout=30)
             self.assertEqual((control.returncode, control.stdout), (0, b"payload\n"), control.stderr)
             report = root / "report.json"
             unwritable = root / "read-only"
@@ -592,17 +595,19 @@ fn isolated() { counter = counter + 1; assert(counter == 1) }
                     reader, writer = os.pipe()
                     os.close(reader)
                     with os.fdopen(writer, "wb", buffering=0) as stream:
-                        result = subprocess.run(command + options, cwd=ROOT, stdout=stream,
+                        result = subprocess.run(command + options, cwd=ROOT, env=env, stdout=stream,
                                                 stderr=subprocess.PIPE, timeout=30)
                     self.assertEqual((result.returncode, result.stderr), (74, b""))
                     self.assertFalse(report.exists())
+                    self.assertEqual(list(root.glob("xray-test-*")), [])
                 with self.subTest(options=options, stdout="read-only file"):
                     with unwritable.open("rb") as stream:
-                        refused = subprocess.run(command + options, cwd=ROOT, stdout=stream,
+                        refused = subprocess.run(command + options, cwd=ROOT, env=env, stdout=stream,
                                                  stderr=subprocess.PIPE, timeout=30)
                     self.assertEqual(refused.returncode, 74, refused.stderr)
                     self.assertEqual(refused.stderr, b"xray test: cannot write standard output\n")
                     self.assertFalse(report.exists())
+                    self.assertEqual(list(root.glob("xray-test-*")), [])
 
     def test_file_jobs_broken_stdout_is_fatal_before_report_publication(self):
         with tempfile.TemporaryDirectory(prefix="xray-test-job-output-failure-") as directory:

@@ -117,6 +117,10 @@ typedef struct XrProcSpawnOptions {
     /* Optional OS failure code captured before spawn cleanup. Zero means
      * no raw host error was reported. Borrowed for the spawn call only. */
     uint32_t *os_error;
+    /* Optional extra file shared with this child at the same native number.
+     * Borrowed through spawn. The caller passes an inheritable Windows handle
+     * or a close-on-exec POSIX descriptor above stderr. Zero means none. */
+    intptr_t shared_file;
 } XrProcSpawnOptions;
 
 typedef struct XrProcImagePumpResult {

@@ -175,7 +175,7 @@ XR_FUNC XrOsProcStatus xr_proc_spawn(const char *prog, const char *const argv[],
         (o->image_mode == XR_PROC_IMAGES_WINDOWS_TREE && (!o->new_process_group || o->detached))) return XR_PROC_INVALID_ARGUMENT;
     ProcBuild b = {.memory=o->memory,.status=XR_PROC_OK};
     wchar_t *command = NULL, *program = NULL, *cwd = NULL, *environment = NULL;
-    HANDLE job = NULL, redirected[3] = {NULL, NULL, NULL};
+    HANDLE job = NULL, redirected[4] = {NULL, NULL, NULL, NULL};
     STARTUPINFOEXW si = {0}; PROCESS_INFORMATION pi = {0}; bool attributes_ready = false, started = false;
     si.StartupInfo.cb = sizeof(si); int slot = -1;
     ProcDebug *debug = NULL;
@@ -248,7 +248,12 @@ XR_FUNC XrOsProcStatus xr_proc_spawn(const char *prog, const char *const argv[],
         si.lpAttributeList = proc_alloc(&b, size); if (!si.lpAttributeList) goto done;
         if (!InitializeProcThreadAttributeList(si.lpAttributeList, 1, 0, &size)) { b.status = proc_build_last_error(&b); goto done; }
         attributes_ready = true;
-        if (!UpdateProcThreadAttribute(si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, redirected, sizeof(redirected), NULL, NULL)) { b.status = proc_build_last_error(&b); goto done; }
+        /* The first three handles are private duplicates. The optional file
+         * belongs to the caller and keeps its number across CreateProcess. */
+        redirected[3] = (HANDLE)o->shared_file;
+        SIZE_T bytes = (o->shared_file ? 4u : 3u) * sizeof(HANDLE);
+        if (!UpdateProcThreadAttribute(si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, redirected,
+                bytes, NULL, NULL)) { b.status = proc_build_last_error(&b); goto done; }
         si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
         si.StartupInfo.hStdInput = redirected[0]; si.StartupInfo.hStdOutput = redirected[1]; si.StartupInfo.hStdError = redirected[2];
     }

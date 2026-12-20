@@ -15,6 +15,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <signal.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -56,6 +57,8 @@ XR_FUNC XrOsProcStatus xr_proc_last_error(void) {
 }
 
 static XrOsProcStatus proc_spawn_options_valid(const XrProcSpawnOptions *o) {
+    if (o->shared_file && (o->shared_file <= STDERR_FILENO || o->shared_file > INT_MAX))
+        return XR_PROC_INVALID_ARGUMENT;
     if (o->env_count && (!o->env_keys || !o->env_values)) return XR_PROC_INVALID_ARGUMENT;
     for (size_t i = 0; i < o->env_count; ++i) {
         const char *key = o->env_keys[i];
@@ -203,6 +206,8 @@ static XrOsProcStatus proc_spawn(const char *prog, const char *const argv[],
         if (sigaction(SIGPIPE, &pipe_default, NULL) != 0 ||
             sigprocmask(SIG_SETMASK, &unblocked, NULL) != 0) goto child_failed;
         if (proc_dup_stdio(o) != 0 || (o->cwd && *o->cwd && chdir(o->cwd) != 0)) goto child_failed;
+        /* Leave the parent's descriptor closed on every other exec. */
+        if (o->shared_file && fcntl((int)o->shared_file, F_SETFD, 0) < 0) goto child_failed;
         if (exact_environment) execve(prog, (char *const *)argv, exact_environment);
         else if (o->complete_environment) execve(prog, (char *const *)argv, environment);
         else {

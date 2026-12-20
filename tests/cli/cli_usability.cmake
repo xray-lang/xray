@@ -82,6 +82,7 @@ add_test(NAME test_cli_test_jobs
         ProgramTestCommand.test_file_jobs_fail_fast_keeps_inflight_cleanup
         ProgramTestCommand.test_file_jobs_console_owns_diagnostics_in_serial_file_order
         ProgramTestCommand.test_cancelled_file_jobs_keep_prior_report
+        ProgramTestCommand.test_killed_supervisor_takes_its_test_process_along
         ProgramTestCommand.test_file_jobs_keep_string_and_integer_records_whole
         ProgramTestCommand.test_expected_panic_broken_stdout_is_fatal
         ProgramTestCommand.test_file_jobs_broken_stdout_is_fatal_before_report_publication)

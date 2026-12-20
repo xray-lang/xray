@@ -412,6 +412,7 @@ XR_FUNC XrProcessStatus xtc_process_prepare(XrCompileResources *r, const XrProce
     p->spec.image_mode = spec->image_mode; p->spec.image_observer = spec->image_observer;
 
     p->spec.completion_policy = spec->completion_policy;
+    p->spec.shared_file = spec->shared_file;
     p->resources = r; p->spec.timeout_ms = spec->timeout_ms; p->spec.output_limit = spec->output_limit;
     s = process_copy(r, spec->executable, &p->spec.executable); if (s != XTC_PROCESS_OK) goto fail;
     if (!process_absolute(p->spec.executable)) { s = XTC_PROCESS_INVALID; goto fail; }
@@ -473,6 +474,7 @@ XR_FUNC XrProcessStatus xtc_process_clone_observed(const XrToolchainProcess *sou
     copy->spec.timeout_ms = source->spec.timeout_ms; copy->spec.output_limit = source->spec.output_limit;
     copy->spec.image_mode = XR_PROC_IMAGES_WINDOWS_TREE; copy->spec.image_observer = *observer;
     copy->spec.completion_policy = source->spec.completion_policy;
+    copy->spec.shared_file = source->spec.shared_file;
     status = process_clone_text(resources, source->spec.executable, &copy->spec.executable);
     if (status != XTC_PROCESS_OK) goto fail;
     status = process_clone_text(resources, source->spec.cwd, &copy->spec.cwd);
@@ -505,7 +507,7 @@ XR_FUNC XrProcessStatus xtc_process_view(const XrToolchainProcess *p, XrProcessV
     if (!p || !output) return XTC_PROCESS_INVALID;
     *output = (XrProcessView){p->spec.executable, p->spec.cwd, p->spec.argv, p->argc,
         p->spec.env_keys, p->spec.env_values, p->spec.env_count, p->spec.timeout_ms,
-        p->spec.output_limit, p->spec.image_mode, p->spec.completion_policy};
+        p->spec.output_limit, p->spec.image_mode, p->spec.completion_policy, p->spec.shared_file};
     return XTC_PROCESS_OK;
 }
 static XrProcessStatus process_capture_init(XrCompileResources *r, XtcCapture *c, size_t limit) {
@@ -597,6 +599,7 @@ XR_FUNC XrProcessStatus xtc_process_run(const XrToolchainProcess *p,
     options.memory = (XrProcMemory){r, process_allocate, process_release};
     options.cwd = p->spec.cwd; options.env_keys = p->spec.env_keys; options.env_values = p->spec.env_values; options.env_count = p->spec.env_count;
     options.complete_environment = true; options.new_process_group = true;
+    options.shared_file = p->spec.shared_file;
     options.image_mode = p->spec.image_mode; options.image_observer = p->spec.image_observer;
 
     options.completion_policy = revoke_on_root_exit ? XR_PROC_COMPLETE_TREE : p->spec.completion_policy;

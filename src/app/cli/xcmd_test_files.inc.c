@@ -42,11 +42,11 @@ typedef struct TestJobs {
 
 XR_FUNC int xr_cli_test_file(const char *path, const char *journal, const char *supervisor,
     const char *flags, const char *filter) {
-    TestOptions options = {.filter = filter, .journal_path = journal, .quiet = strchr(flags, 'q') != NULL,
+    TestOptions options = {.filter = filter, .quiet = strchr(flags, 'q') != NULL,
         .verbose = strchr(flags, 'v') != NULL, .fail_fast = strchr(flags, 'f') != NULL};
     TestReport report = {0};
     TestResults counts = {0};
-    FILE *stream = test_child_begin(supervisor) ? test_journal_open(journal, "w+b") : NULL;
+    FILE *stream = test_child_begin(supervisor) ? test_journal_inherit(journal) : NULL;
     if (!stream || !test_report_allocate(&report)) {
         if (stream) fclose(stream);
         return XR_CLI_EXIT_INTERNAL;
@@ -120,8 +120,10 @@ static bool test_follow(TestJobs *jobs, TestFileRun *run, const XrPipe pipes[2],
 }
 
 /* A child alone on the console keeps the supervisor's own streams. */
-static bool test_run_process(TestJobs *jobs, TestFileRun *run, const char *path, const char *journal, int *code) {
-    char supervisor[24], flags[8];
+static bool test_run_process(TestJobs *jobs, TestFileRun *run, const char *path, FILE *stream, int *code) {
+    char supervisor[24], flags[8], journal[24];
+    intptr_t handle = test_journal_handle(stream);
+    (void)snprintf(journal, sizeof(journal), "%" PRIdPTR, handle);
     (void)snprintf(supervisor, sizeof(supervisor), "%" PRId64, xr_proc_self_pid());
     (void)snprintf(flags, sizeof(flags), "-%s%s%s", jobs->options->quiet ? "q" : "",
         jobs->options->verbose ? "v" : "", jobs->options->fail_fast ? "f" : "");
@@ -131,7 +133,7 @@ static bool test_run_process(TestJobs *jobs, TestFileRun *run, const char *path,
     XrProcId child = XR_PROC_INVALID;
     bool okay = !jobs->piped || (xr_pipe_create(&pipes[0], NULL) == 0 && xr_pipe_create(&pipes[1], NULL) == 0);
     if (okay) {
-        const XrProcSpawnOptions options = {.memory = xr_proc_system_memory(),
+        const XrProcSpawnOptions options = {.memory = xr_proc_system_memory(), .shared_file = handle,
             .has_stdout = jobs->piped, .stdout_write = pipes[0].write,
             .has_stderr = jobs->piped, .stderr_write = pipes[1].write};
         okay = xr_proc_spawn(jobs->executable, argv, &options, &child) == XR_PROC_OK;
@@ -193,21 +195,20 @@ static bool test_report_ended(TestJobs *jobs, TestFileRun *run, TestReportFile *
         test_report_format(line, ", %" PRIu64 " test(s) not run\n", run->counts.not_run);
 }
 
-static bool test_settle(TestJobs *jobs, TestFileRun *run, const char *path, const char *journal, int code) {
-    XrOsIoPolicy policy = xr_compile_io_policy(run->row.json.resources);
+static bool test_settle(TestJobs *jobs, TestFileRun *run, const char *path, FILE *journal, int code) {
     TestReportFile report = {.owner = &run->row, .error = {.resources = run->row.json.resources}};
     TestProgress progress = {0};
     uint8_t *bytes = NULL;
-    size_t size = 0;
-    XrOsIoStatus read = xr_os_io_read_regular_file(&policy, journal, TEST_JOURNAL_LIMIT, &bytes, &size);
-    bool okay = read == XR_OS_IO_OK ? test_journal_read(bytes, size, &report, &run->counts, &progress) :
-        read == XR_OS_IO_NOT_FOUND;
+    if (fseek(journal, 0, SEEK_END) != 0) return false;
+    long size = ftell(journal);
+    if (size < 0 || (size_t)size > TEST_JOURNAL_LIMIT || fseek(journal, 0, SEEK_SET) != 0) return false;
+    if (size && xr_compile_resources_alloc(run->row.json.resources, (size_t)size, (void **)&bytes)
+            != XR_COMPILE_RESOURCE_OK) return false;
+    bool okay = (!size || fread(bytes, 1, (size_t)size, journal) == (size_t)size) &&
+        test_journal_read(bytes, (size_t)size, &report, &run->counts, &progress);
     if (okay && !progress.done) {
         /* The child has already said why its own standard output failed. */
-        if (!jobs->piped && code == TEST_OUTPUT_FAILED) {
-            (void)xr_os_io_remove(&policy, journal);
-            test_output_failed(NULL);
-        }
+        if (!jobs->piped && code == TEST_OUTPUT_FAILED) test_output_failed(NULL);
         okay = test_report_ended(jobs, run, &report, path, &progress, code);
     } else if (okay && code != 0) {
         /* A finished file can still fail while its process shuts down. */
@@ -220,7 +221,6 @@ static bool test_settle(TestJobs *jobs, TestFileRun *run, const char *path, cons
     if (okay && jobs->report) okay = test_report_file_rows(&report, path);
     test_report_file_close(&report);
     xr_compile_resources_free(bytes);
-    (void)xr_os_io_remove(&policy, journal);
     return okay && !run->row.failed;
 }
 
@@ -232,16 +232,18 @@ static void test_run_claimed(TestJobs *jobs, int index) {
         XrOsIoPolicy policy = xr_compile_io_policy(run->row.json.resources);
         run->output.resources = run->diagnostics.resources = run->row.json.resources;
         unsigned char random[16];
-        char name[64] = "xray-test-", *journal = NULL;
+        char name[64] = "xray-test-", *location = NULL;
         size_t length = strlen(name);
         xr_random_bytes(random, sizeof(random));
         for (size_t i = 0; i < sizeof(random); ++i, length += 2)
             (void)snprintf(name + length, sizeof(name) - length, "%02x", random[i]);
         int code = -1;
-        run->failed = xr_path_join_owned(&policy, jobs->temporary, name, &journal) != XR_OS_IO_OK ||
-            !test_run_process(jobs, run, path, journal, &code) || run->failed ||
+        FILE *journal = xr_path_join_owned(&policy, jobs->temporary, name, &location) == XR_OS_IO_OK
+            ? test_journal_create(location) : NULL;
+        xr_compile_resources_free(location);
+        run->failed = !journal || !test_run_process(jobs, run, path, journal, &code) || run->failed ||
             !test_settle(jobs, run, path, journal, code);
-        xr_compile_resources_free(journal);
+        if (journal && fclose(journal) != 0) run->failed = true;
     }
     if (run->failed || (jobs->options->fail_fast && run->counts.failed)) test_stop_jobs(jobs);
 }
@@ -299,7 +301,7 @@ static bool test_run_parallel(TestJobs *jobs, int count) {
     return completed;
 }
 
-/* The directory for journals, as UTF-8 like every path given to a child. */
+/* The directory for temporary journals, as UTF-8. */
 static bool test_temporary(const XrOsIoPolicy *policy, char **output) {
 #if XR_OS_WINDOWS
     static const char *const names[] = {"TEMP", "TMP"};
