@@ -22,6 +22,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import acceptance_refusals as refusals
+import acceptance_reviews as reviews
 from stdlib_symbol_inventory import c_definition_names
 
 STRING = rb'"(?:\\.|[^"\\])*"'
@@ -521,7 +522,15 @@ def compare_functions(before: dict, after: dict, failures: list[str]) -> Counter
     return counts
 
 
-def compare(before: tuple, after: tuple) -> tuple[dict, list[str]]:
+def reviewed_inputs(before: list[dict], after: list[dict], records: dict[str, dict]) -> dict[str, dict]:
+    if not records:
+        return {}
+    from acceptance_runner import input_changes
+
+    return reviews.accepted(input_changes(before, after), records)
+
+
+def compare(before: tuple, after: tuple, records: dict[str, dict] | None = None) -> tuple[dict, list[str]]:
     old_cli, old_inputs, old_rows = before
     new_cli, new_inputs, new_rows = after
     for field in ("target", "buildProfile"):
@@ -534,17 +543,31 @@ def compare(before: tuple, after: tuple) -> tuple[dict, list[str]]:
     new = {src["id"]: (src, row) for src, row in zip(new_inputs, new_rows, strict=True)}
     failures, lhs, rhs, added = [], [], [], []
     reviewed_refusals = {"source": [], "lowering": []}
+    records = records or {}
+    accepted = reviewed_inputs(old_inputs, new_inputs, records)
     functions = Counter()
     for key in sorted(old.keys() | new.keys()):
         if key not in new:
-            failures.append(f"{key}: missing input")
+            if key not in accepted:
+                failures.append(f"{key}: missing input")
             continue
         source, current = new[key]
         require("probe_root" not in source, f"{key}: unexpected candidate C generation probe")
         if key in old:
             previous, prior = old[key]
-            if any(previous[field] != source[field] for field in ("sha256", "group", "path", "aliases")):
+            rewritten = any(previous[field] != source[field] for field in ("sha256", "group", "path"))
+            # Another invocation of the same source has a review of its own, which
+            # the acceptance comparison verifies. It does not change this output.
+            invocations = set(previous["aliases"]) ^ set(source["aliases"])
+            if (rewritten and key not in accepted) or invocations - records.keys():
                 failures.append(f"{key}: changed input requires review")
+                continue
+            if rewritten:
+                # The sizes of two different programs say nothing about the compiler.
+                if prior["status"] == "pass" and current["status"] != "pass":
+                    failures.append(f"{key}: C generation lost: {current['first_diagnostic']}")
+                elif current["status"] == "failure" and prior["status"] != "failure":
+                    failures.append(f"{key}: changed input failed after check")
                 continue
             if "probe_root" in previous:
                 refusals.verify_transition(previous, prior, source, current, emission=True)
@@ -588,7 +611,8 @@ def compare(before: tuple, after: tuple) -> tuple[dict, list[str]]:
 
     return dict(before=previous, after=current, functions=dict(functions), newly_generated=totals(added),
                 stdlib=dict(before=library(lhs), after=library(rhs), newly_generated=library(added)),
-                reviewed_refusals=reviewed_refusals, new_ids=[row["id"] for row in added]), failures
+                reviewed_refusals=reviewed_refusals, reviewed_inputs=sorted(accepted),
+                new_ids=[row["id"] for row in added]), failures
 
 
 def main(argv=None) -> int:
@@ -609,7 +633,7 @@ def main(argv=None) -> int:
                               args.output.resolve(), args.jobs)
             failures = []
         else:
-            summary, failures = compare(load(args.baseline), load(args.candidate))
+            summary, failures = compare(load(args.baseline), load(args.candidate), reviews.load())
         print(json.dumps(summary, sort_keys=True))
         for error in failures:
             print(error, file=sys.stderr)

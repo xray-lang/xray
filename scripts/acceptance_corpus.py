@@ -13,12 +13,14 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests/smoke"))
 import acceptance_inputs as inputs
 import check_regression_corpus as regression
+import acceptance_reviews as reviews
 import acceptance_runner as runner
 import acceptance_smoke
 from xray_progress import fixed_metrics
@@ -439,7 +441,7 @@ def load(directory: Path) -> tuple[dict, dict]:
     return report, groups
 
 
-def compare_smoke(prior: dict, actual: dict) -> list[str]:
+def compare_smoke(prior: dict, actual: dict, accepted=frozenset()) -> list[str]:
     before, after = prior["smoke_evidence"], actual["smoke_evidence"]
     failures = []
     if before["original"] != after["original"]:
@@ -462,6 +464,9 @@ def compare_smoke(prior: dict, actual: dict) -> list[str]:
             continue
         if case != after["cases"][key]:
             failures.append(f"smoke: {key}: passing case or oracle changed")
+        if case["path"] in accepted:
+            # The new text was run against its own expected output before archiving.
+            continue
         for cmd in old["commands"]:
             stage = cmd["stage"]
             if stage == "run" and (case.get("stdout_traces") or case.get("stdout_channels")):
@@ -508,7 +513,18 @@ def verify_refusal_origins(revision: str, rows: list[dict]) -> None:
             require(row.get("probe_root") == str(ROOT), f"{key}: missing original refusal probe")
 
 
-def check(baseline: Path, candidate: Path) -> list[str]:
+def _others(rows: dict, accepted: dict, verified: set[str]) -> dict:
+    rest = {key: row for key, row in rows.items() if key not in accepted}
+    return runner.paired_summary(runner.summarize(list(rest.values())), rest, verified & rest.keys())
+
+
+def _unreviewed(changes: list[dict], accepted: dict) -> list[dict]:
+    """The gate confirms a new program that carries its own expectations by running it."""
+    return [c for c in changes if c["id"] not in accepted
+            and not (c["change"] == "added" and c["after"]["oracle"])]
+
+
+def check(baseline: Path, candidate: Path, records: dict[str, dict] | None = None) -> list[str]:
     prior, before = load(baseline)
     actual, after = load(candidate)
     for report, groups in ((prior, before), (actual, after)):
@@ -516,9 +532,16 @@ def check(baseline: Path, candidate: Path) -> list[str]:
     for field in ("target", "buildProfile"):
         require(prior["compiler"]["identity"][field] == actual["compiler"]["identity"][field],
                 f"cannot compare different {field} values")
-    failures = compare_smoke(prior, actual)
+    # Reviews cover this repository's own programs. The ports have their own history.
+    changes = runner.input_changes(before["core"], after["core"])
+    accepted = reviews.accepted(changes, records or {})
+    tests = {row["id"]: runner._cases(row) for row in after["core"]}
+    failures = compare_smoke(prior, actual, accepted)
     for name in sorted(set(prior["recorded_tests"]) - set(actual["recorded_tests"])):
-        failures.append(f"regression: {name}: removed from pass baseline")
+        file, _, test = ("tests/regression/" + name).partition("::")
+        # A reviewed file may drop a test, but not keep one that stopped passing.
+        if file not in accepted or test in tests.get(file, {}):
+            failures.append(f"regression: {name}: removed from pass baseline")
     for field in ("missing", "unrecorded"):
         for name in sorted(set(actual["regression"][field]) - set(prior["regression"][field])):
             failures.append(f"regression: {name}: newly {field}")
@@ -527,7 +550,8 @@ def check(baseline: Path, candidate: Path) -> list[str]:
         if group not in after:
             failures.append(f"{group}: missing inventory")
             continue
-        failures.extend(f"{group}: {error}" for error in runner.compare(before[group], after[group]))
+        approved = accepted if group == "core" else {}
+        failures.extend(f"{group}: {error}" for error in runner.compare(before[group], after[group], approved))
         old, new = runner._index(before[group]), runner._index(after[group])
         differences = runner.schedule_changes(old, new)
         verified = runner.verified_semantics(old, new)
@@ -541,11 +565,61 @@ def check(baseline: Path, candidate: Path) -> list[str]:
         for metric in ("reviewed_trace", "reviewed_semantic"):
             print(f"{group} {metric}: {left[metric]} -> {right[metric]}")
         for field in STRENGTH:
+            print(f"{group} {field}: {left[field]} -> {right[field]}")
+        if approved:
+            # A reviewed program was judged on its own. Its gain or loss must not
+            # move the totals that stand for every other program.
+            print(f"{group} reviewed inputs: {sorted(approved)}")
+            left, right = (_others(rows, approved, verified) for rows in (old, new))
+        for field in STRENGTH:
             previous, current = left[field], right[field]
-            print(f"{group} {field}: {previous} -> {current}")
             if current < previous and not (field == "equal" and previous - current <= len(drops)):
                 failures.append(f"{group}: {field} fell from {previous} to {current}")
+    pending = _unreviewed(changes, accepted)
+    if pending:
+        print(f"{len(pending)} input changes have no review. Before merging, look at each one, then run\n"
+              f"  python3 scripts/acceptance_corpus.py review --baseline "
+              f"{prior['compiler']['identity'].get('commit')} --record")
     return failures
+
+
+def _snapshot(revision: str, folder: Path) -> list[dict]:
+    """Read the committed bytes. A working tree can hold converted line endings."""
+    subprocess.run(["git", "clone", "--quiet", "--shared", "--no-tags", "--no-checkout", str(ROOT), str(folder)],
+                   check=True)
+    subprocess.run(["git", "-C", str(folder), "-c", "core.autocrlf=false", "checkout", "--quiet", "--detach",
+                    revision], check=True)
+    # The gate measures on Linux, where some host fixtures have other expectations.
+    return inputs.discover(folder.resolve(strict=True), platform="linux")["core"]["programs"]
+
+
+def review(baseline: str, candidate: str, *, write=False, path: Path = reviews.FILE) -> int:
+    """List the input changes that a branch makes and the gate would refuse."""
+    target = inputs._git(ROOT, "rev-parse", "--verify", candidate + "^{commit}").strip()
+    origin = inputs._git(ROOT, "merge-base", baseline, target).strip()
+    with tempfile.TemporaryDirectory(prefix="xr-review-") as directory:
+        before, after = (_snapshot(revision, Path(directory) / name)
+                         for name, revision in (("before", origin), ("after", target)))
+    changes = runner.input_changes(before, after)
+    records = reviews.load(path)
+    accepted = reviews.accepted(changes, records)
+    pending = _unreviewed(changes, accepted)
+    print(f"{origin[:10]}..{target[:10]}: {len(changes)} input changes, {len(accepted)} reviewed, "
+          f"{len(pending)} to review")
+    for change in pending:
+        detail = f" ({', '.join(change['fields'])})" if change["fields"] else ""
+        print(f"  {change['change']} {change['id']}{detail}")
+    if not write:
+        return int(bool(pending))
+    for change in pending:
+        previous = records.get(change["id"], {})
+        kept = {"exit": previous["exit"]} if "exit" in previous and change["change"] != "removed" else {}
+        records[change["id"]] = reviews.record(change) | kept
+    if pending:
+        path.write_bytes(reviews.render(records))
+        print(f"recorded {len(pending)} in {path.name}. "
+              'A program that has to fail without a recorded output also needs its "exit" status there.')
+    return 0
 
 
 def main(argv=None) -> int:
@@ -564,6 +638,10 @@ def main(argv=None) -> int:
     compare = commands.add_parser("check", help="fail if any accepted input regresses")
     compare.add_argument("--baseline", type=Path, required=True)
     compare.add_argument("--candidate", type=Path, required=True)
+    audit = commands.add_parser("review", help="list the input changes between two commits that need a review")
+    audit.add_argument("--baseline", default="origin/main", help="commit to compare with, from their merge base")
+    audit.add_argument("--candidate", default="HEAD", help="commit that holds the changes")
+    audit.add_argument("--record", action="store_true", help="record every listed change as reviewed")
     args = parser.parse_args(argv)
     try:
         if args.action == "list":
@@ -573,7 +651,9 @@ def main(argv=None) -> int:
             return measure(args.root.resolve(strict=True), args.xray.resolve(strict=True), args.output.resolve(), args.jobs,
                            args.ports.resolve(strict=True) if args.ports else None, args.scratch,
                            args.smoke_report.resolve(strict=True))
-        failures = check(args.baseline, args.candidate)
+        if args.action == "review":
+            return review(args.baseline, args.candidate, write=args.record)
+        failures = check(args.baseline, args.candidate, reviews.load())
         for error in failures:
             print(error, file=sys.stderr)
         return int(bool(failures))

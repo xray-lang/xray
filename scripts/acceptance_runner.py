@@ -19,6 +19,7 @@ from xraytest import platform, scheduler
 from xray_process import run_child
 import acceptance_inputs as inputs
 import acceptance_refusals as refusals
+import acceptance_reviews as reviews
 import acceptance_semantics as semantics
 import acceptance_usage as usage
 import trace_oracle
@@ -546,14 +547,42 @@ def _host_pair(left: dict, right: dict) -> bool:
             and len({(proof["start_ns"], proof["pid"]) for proof in runs}) == 4)
 
 
-def compare(baseline_rows: list[dict], rows: list[dict]) -> list[str]:
+def _reviewed_failure(row: dict, review: dict) -> bool:
+    """A stated exit stands in for an oracle only if both engines fail alike with it."""
+    return _verdict(row) in {"nonzero", "equal"} and row["vm"]["exit_code"] == review["exit"]
+
+
+def _compare_reviewed(key: str, old: dict, new: dict, has_exit: bool) -> list[str]:
+    """A rewritten program may say something else, but it still has to run as well as before."""
+    errors = []
+    if not has_exit:
+        verdict = _verdict(old)
+        if verdict != "unmatched" and _verdict(new) not in {verdict, "equal"}:
+            errors.append(f"{key}: lost backend agreement")
+        for stage in STAGES:
+            if old[stage]["status"] != new[stage]["status"] and new[stage]["status"] not in ACCEPTED:
+                errors.append(f"{key}: {stage} {old[stage]['status']} -> {new[stage]['status']}")
+    if "test" in new and new["test"]["status"] not in {"pass", old.get("test", {}).get("status")}:
+        errors.append(f"{key}: test {old.get('test', {}).get('status')} -> {new['test']['status']}")
+    previous = _cases(old)
+    for name, status in sorted(_cases(new).items()):
+        if status not in {"passed", previous.get(name)}:
+            errors.append(f"{key}::{name}: {previous.get(name)} -> {status}")
+    return errors
+
+
+def compare(baseline_rows: list[dict], rows: list[dict], records: dict[str, dict] | None = None) -> list[str]:
     """An unrelated gain never offsets lost coverage or diagnostic drift."""
     before, current = _index(baseline_rows), _index(rows)
     errors = []
+    changes = input_changes(baseline_rows, rows)
+    accepted = reviews.accepted(changes, records or {})
     schedules = schedule_changes(before, current)
     verified = verified_semantics(before, current)
-    for change in input_changes(baseline_rows, rows):
+    for change in changes:
         key = change["id"]
+        if key in accepted:
+            continue
         if change["change"] == "changed":
             for field in change["fields"]:
                 errors.append(f"{key}: changed input {field}: {change['before'][field]!r} -> {change['after'][field]!r}")
@@ -564,8 +593,11 @@ def compare(baseline_rows: list[dict], rows: list[dict]) -> list[str]:
             errors.append(f"{key}: missing program {change['before']['sha256']}")
     for key in sorted(current):
         new = current[key]
+        review = accepted.get(key, {})
+        if "exit" in review and not _reviewed_failure(new, review):
+            errors.append(f"{key}: backends do not share the reviewed exit status {review['exit']}")
         if key not in before:
-            if _verdict(new) not in {"equal", "rejected", "unnumbered_rejection"}:
+            if "exit" not in review and _verdict(new) not in {"equal", "rejected", "unnumbered_rejection"}:
                 errors.append(f"{key}: new program lacks backend agreement")
             if "test" in new and new["test"]["status"] != "pass":
                 file = new["test"].get("file")
@@ -584,6 +616,9 @@ def compare(baseline_rows: list[dict], rows: list[dict]) -> list[str]:
             errors.append(f"{key}: four independent successful executions required")
         if "host_fixture" in old and not _host_pair(old, new):
             errors.append(f"{key}: expected four successful host fixture executions")
+        if review:
+            errors.extend(_compare_reviewed(key, old, new, "exit" in review))
+            continue
         reviewed = key in schedules or key in verified
         if not reviewed and verdict != "unmatched" and _verdict(new) not in {verdict, "equal"}:
             errors.append(f"{key}: lost backend agreement")
