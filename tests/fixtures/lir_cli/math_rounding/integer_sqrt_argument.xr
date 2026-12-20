@@ -1,2 +1,4 @@
-fn root(x: i64) -> f64 { return x.sqrt(2) }
+import math
+
+fn root(x: i64) -> f64 { return math.sqrt(x) }
 print(root(4))

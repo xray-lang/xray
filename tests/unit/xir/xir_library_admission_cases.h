@@ -86,8 +86,10 @@ static void admission_decode(const XrXirCompileContext *context,const XrXirCheck
     CHECK(source_fixture_compile_live==live && source_fixture_compile_bytes==held);
 }
 
-/* Produce a real module, then destroy the producing session and packet before
- * importing through a catalog rooted in the consumer's empty directory. */
+/* Produce a module without dependencies under the identity of math, then
+ * destroy the producing session and packet before importing through a catalog
+ * rooted in the consumer's empty directory. The shipped module is not used,
+ * because its assertions add the prelude to the packet. */
 static XrXirLibraryCatalog *admission_catalog(XrXirCompileContext *context,XrXirSourceRequest receiver) {
     XrModuleIdentityAuthority math={XR_MODULE_IDENTITY_STDLIB,"math",XR_SOURCE_TEXT_STDLIB};
     XrCompilerSession *session=NULL;
@@ -95,7 +97,10 @@ static XrXirLibraryCatalog *admission_catalog(XrXirCompileContext *context,XrXir
     XrXirSourceRequest request={session,XR_SOURCE_TEXT_STDLIB "/math/math.xr",&math,context,
         XR_SOURCE_TEXT_STDLIB,NULL,XR_XIR_LIBRARY,NULL,XR_XIR_HOST_TARGET};
     XrXirSourceResult producer={0}; XrXirSourceDiagnostic diagnostic={0};
-    XrXirStatus status=xr_xir_compile_source_check(&request,&producer,&diagnostic,NULL);
+    static const char source[]="export const PI: f64 = 3.5\n"
+        "export fn lerp(a: f64, b: f64, t: f64) -> f64 { return a + (b - a) * t }\n";
+    const XrXirSourceText text={"math/math.xr",source,sizeof(source)-1};
+    XrXirStatus status=xr_xir_compile_source_check_text(&request,&text,&producer,&diagnostic,NULL);
     if (status!=XR_XIR_OK) fprintf(stderr,"Math producer %u: %s\n",status,diagnostic.message);
     CHECK(status==XR_XIR_OK);
     XrXirCheckedPacket packet={0};

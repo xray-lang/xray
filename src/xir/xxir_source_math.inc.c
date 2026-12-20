@@ -22,15 +22,15 @@ static bool source_math_declare(SourceContext *ctx) {
         if(!source_request_poll(ctx,NULL))return false;
         if(!source_math_module(ctx,m) || source_owned_checked(&ctx->graph->specs[m]))continue;
         ctx->module=m;
-        for(uint32_t id=XR_NATIVE_CALLABLE_MATH_ABS;id<=XR_NATIVE_CALLABLE_MATH_EXPM1;++id) {
+        for(uint32_t n=0;n<XIR_MATH_NATIVE_COUNT;++n) {
             if(!source_request_poll(ctx,NULL))return false;
-            const XirMathNativeShape *shape=xir_math_native_shape(id);
+            const XirMathNativeShape *shape=&xir_math_native_shapes[n];
+            const uint32_t id=shape->id;
             const XrNativeCallableDeclaration *native=xr_native_callable_by_id(id);
-            if(!shape || !native || !native->member)
+            if(!native || !native->member)
                 return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"math callable authority is inconsistent");
-            XrXirType parameters[2]={shape->integer_input?XR_XIR_I64:XR_XIR_F64,
-                shape->integer_input?XR_XIR_I64:XR_XIR_F64};
-            XrXirType result=shape->integer_result?XR_XIR_I64:XR_XIR_F64;
+            const XrXirType result=shape->integer?XR_XIR_I64:XR_XIR_F64;
+            const XrXirType parameters[2]={result,result};
             if(!xir_math_native_signature(id,shape->count?parameters:NULL,shape->count,result,XR_XIR_NEVER))
                 return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"math callable declaration differs from its governed signature");
             if(find_name(ctx,ctx->names[m],native->member->name))continue;

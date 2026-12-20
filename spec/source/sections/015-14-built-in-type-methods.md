@@ -20,11 +20,8 @@ order: 015
 | `abs()` | `() -> i64` | 绝对值 |
 | `toString()` | `() -> string` | 十进制字符串 |
 | `toBigInt()` | `() -> BigInt` | 转 BigInt |
-| `toF64()` | `() -> f64` | 转 f64 |
 | `toHex()` | `() -> string` | 十六进制字符串 |
 | `max(other)` / `min(other)` | `(i64) -> i64` | 双值最值 |
-| `sqrt()` | `() -> f64` | 平方根 |
-| `pow(exp)` | `(f64) -> f64` | 幂运算 |
 | `checkedAdd(other)` / `checkedSub(other)` / `checkedMul(other)` | `(i64) -> i64?` | 溢出返回 `null` |
 | `saturatingAdd(other)` / `saturatingSub(other)` / `saturatingMul(other)` | `(i64) -> i64` | 溢出饱和到 `i64` 边界 |
 | `wrappingAdd(other)` / `wrappingSub(other)` / `wrappingMul(other)` | `(i64) -> i64` | 显式二补码环绕 |
@@ -40,14 +37,10 @@ order: 015
 
 | 方法 | 签名 | 说明 |
 |--|--|--|
-| `abs()` | `() -> f64` | 绝对值 |
 | `toString()` | `() -> string` | 字符串化 |
 | `toFixed(decimals?)` | `(i64?) -> string` | 固定位数小数字符串 |
-| `toI64()` | `() -> i64` | 转 i64 |
-| `floor()` / `ceil()` / `round()` | `() -> i64` | 取整 |
-| `sqrt()` | `() -> f64` | 平方根 |
-| `pow(exp)` | `(f64) -> f64` | 幂运算 |
-| `isNaN()` | `() -> bool` | 是否为 IEEE NaN |
+
+数值类型之间用 `as` 转换。取整、平方根、乘方和 NaN 判断由 `math` 模块提供（见 §15.7）。
 
 ### 14.3 `BigInt` 方法
 
@@ -422,11 +415,8 @@ This section summarizes the methods, signatures, and behavior of each built-in t
 | `abs()` | `() -> i64` | absolute value |
 | `toString()` | `() -> string` | decimal string |
 | `toBigInt()` | `() -> BigInt` | convert to BigInt |
-| `toF64()` | `() -> f64` | convert to f64 |
 | `toHex()` | `() -> string` | hexadecimal string |
 | `max(other)` / `min(other)` | `(i64) -> i64` | binary max/min |
-| `sqrt()` | `() -> f64` | square root |
-| `pow(exp)` | `(f64) -> f64` | power |
 | `checkedAdd(other)` / `checkedSub(other)` / `checkedMul(other)` | `(i64) -> i64?` | returns `null` on overflow |
 | `saturatingAdd(other)` / `saturatingSub(other)` / `saturatingMul(other)` | `(i64) -> i64` | clamps overflow to the `i64` boundary |
 | `wrappingAdd(other)` / `wrappingSub(other)` / `wrappingMul(other)` | `(i64) -> i64` | explicit two's-complement wrap |
@@ -442,14 +432,10 @@ This section summarizes the methods, signatures, and behavior of each built-in t
 
 | Method | Signature | Description |
 |--|--|--|
-| `abs()` | `() -> f64` | absolute value |
 | `toString()` | `() -> string` | string conversion |
 | `toFixed(decimals?)` | `(i64?) -> string` | fixed-decimal string |
-| `toI64()` | `() -> i64` | convert to i64 |
-| `floor()` / `ceil()` / `round()` | `() -> i64` | rounding |
-| `sqrt()` | `() -> f64` | square root |
-| `pow(exp)` | `(f64) -> f64` | power |
-| `isNaN()` | `() -> bool` | whether the value is IEEE NaN |
+
+Convert between numeric types with `as`. Rounding, square roots, powers and the NaN test belong to the `math` module (see §15.7).
 
 ### 14.3 `BigInt` Methods
 

@@ -15,18 +15,12 @@ class i64 {
     // @native-operation INTEGER_TO_STRING allocation=may_heap failures=allocation,retain,limit ownership=owned
     toString() -> string
     toBigInt() -> BigInt
-    // @native-operation INTEGER_TO_F64 allocation=no_heap failures=none ownership=owned
-    toF64() -> f64
     // @native-operation INTEGER_TO_HEX allocation=may_heap failures=allocation,retain,limit ownership=owned
     toHex() -> string
     // @native-operation INTEGER_MAX allocation=no_heap failures=none ownership=owned
     max(other: i64) -> i64
     // @native-operation INTEGER_MIN allocation=no_heap failures=none ownership=owned
     min(other: i64) -> i64
-    // @native-operation INTEGER_SQRT allocation=no_heap failures=none ownership=owned
-    sqrt() -> f64
-    // @native-operation INTEGER_POW allocation=no_heap failures=none ownership=owned
-    pow(exp: f64) -> f64
     // @native-operation INTEGER_CHECKED_ADD allocation=may_heap failures=allocation,retain,limit ownership=owned
     checkedAdd(other: i64) -> i64?
     // @native-operation INTEGER_CHECKED_SUB allocation=may_heap failures=allocation,retain,limit ownership=owned

@@ -2,10 +2,7 @@ import math
 import { floor as namedFloor } from math
 
 fn row(x: f64) {
-    print(math.floor(x))
-    print(math.ceil(x))
-    print(math.round(x))
-    print(math.trunc(x))
+    print(math.floor(x), math.ceil(x), math.round(x), math.trunc(x))
 }
 
 fn __floor(x: f64) -> i64 {
@@ -22,7 +19,16 @@ row(0.5)
 row(-0.5)
 row(-2.25)
 row(-2.5)
-row(9223372036854774784.0)
-row(-9223372036854775808.0)
-print(namedFloor(-1.25))
+row(2.5)
+row(4503599627370495.5)
+row(-4503599627370495.5)
+row(4503599627370496.0)
+row(9223372036854775808.0)
+row(-1e300)
+row(1.0 / 0.0)
+row(-1.0 / 0.0)
+row(0.0 / 0.0)
+const folded = comptime math.floor(-1.25)
+print(folded, comptime math.round(0.5), comptime math.ceil(-0.5), comptime math.trunc(1e300))
+print(namedFloor(-1.25), math.floor(-1.25) as i64)
 print(__floor(-1.25))

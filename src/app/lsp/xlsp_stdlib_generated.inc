@@ -372,10 +372,10 @@ static const XlspSymbolInfo g_xlsp_stdlib_math_symbols[] = {
     {"sqrt", XLSP_SYM_FUNCTION, "fn(x: f64): f64", "", NULL, 0},
     {"pow", XLSP_SYM_FUNCTION, "fn(base: f64, exp: f64): f64", "", NULL, 0},
     {"abs", XLSP_SYM_FUNCTION, "fn(x: f64): f64", "", NULL, 0},
-    {"floor", XLSP_SYM_FUNCTION, "fn(x: f64): i64", "", NULL, 0},
-    {"ceil", XLSP_SYM_FUNCTION, "fn(x: f64): i64", "", NULL, 0},
-    {"round", XLSP_SYM_FUNCTION, "fn(x: f64): i64", "", NULL, 0},
-    {"trunc", XLSP_SYM_FUNCTION, "fn(x: f64): i64", "", NULL, 0},
+    {"trunc", XLSP_SYM_FUNCTION, "fn(x: f64): f64", "", NULL, 0},
+    {"floor", XLSP_SYM_FUNCTION, "fn(x: f64): f64", "", NULL, 0},
+    {"ceil", XLSP_SYM_FUNCTION, "fn(x: f64): f64", "", NULL, 0},
+    {"round", XLSP_SYM_FUNCTION, "fn(x: f64): f64", "", NULL, 0},
     {"sin", XLSP_SYM_FUNCTION, "fn(x: f64): f64", "", NULL, 0},
     {"cos", XLSP_SYM_FUNCTION, "fn(x: f64): f64", "", NULL, 0},
     {"tan", XLSP_SYM_FUNCTION, "fn(x: f64): f64", "", NULL, 0},
@@ -398,12 +398,13 @@ static const XlspSymbolInfo g_xlsp_stdlib_math_symbols[] = {
     {"lerp", XLSP_SYM_FUNCTION, "fn(a: f64, b: f64, t: f64): f64", "", NULL, 0},
     {"degToRad", XLSP_SYM_FUNCTION, "fn(deg: f64): f64", "", NULL, 0},
     {"radToDeg", XLSP_SYM_FUNCTION, "fn(rad: f64): f64", "", NULL, 0},
-    {"sign", XLSP_SYM_FUNCTION, "fn(x: f64): i64", "", NULL, 0},
+    {"sign", XLSP_SYM_FUNCTION, "fn(x: f64): f64", "", NULL, 0},
     {"isNaN", XLSP_SYM_FUNCTION, "fn(x: f64): bool", "", NULL, 0},
+    {"isInf", XLSP_SYM_FUNCTION, "fn(x: f64): bool", "", NULL, 0},
     {"isFinite", XLSP_SYM_FUNCTION, "fn(x: f64): bool", "", NULL, 0},
-    {"min", XLSP_SYM_FUNCTION, "fn(...args: f64): f64", "", NULL, 0},
-    {"max", XLSP_SYM_FUNCTION, "fn(...args: f64): f64", "", NULL, 0},
-    {"clamp", XLSP_SYM_FUNCTION, "fn(x: f64, min: f64, max: f64): f64", "", NULL, 0},
+    {"min", XLSP_SYM_FUNCTION, "fn(a: f64, b: f64): f64", "", NULL, 0},
+    {"max", XLSP_SYM_FUNCTION, "fn(a: f64, b: f64): f64", "", NULL, 0},
+    {"clamp", XLSP_SYM_FUNCTION, "fn(x: f64, low: f64, high: f64): f64", "", NULL, 0},
     {"random", XLSP_SYM_FUNCTION, "fn(): f64", "", NULL, 0},
     {"randomInt", XLSP_SYM_FUNCTION, "fn(min: i64, max: i64): i64", "", NULL, 0},
     {"PI", XLSP_SYM_CONSTANT, "f64", "", NULL, 0},
@@ -421,7 +422,7 @@ static const XlspSymbolInfo g_xlsp_stdlib_math_symbols[] = {
     {"INF", XLSP_SYM_CONSTANT, "f64", "", NULL, 0},
     {"NAN", XLSP_SYM_CONSTANT, "f64", "", NULL, 0},
 };
-#define GEN_XLSP_STDLIB_MATH_SYMBOL_COUNT 51
+#define GEN_XLSP_STDLIB_MATH_SYMBOL_COUNT 52
 
 // mem module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_mem_symbols[] = {

@@ -98,7 +98,7 @@ class SavingsAccount extends BankAccount {
         this.interestRate = rate
     }
 
-    ref applyInterest() {        var interest = ((this.getBalance() as f64) * this.interestRate).floor()
+    ref applyInterest() {        var interest = ((this.getBalance() as f64) * this.interestRate) as i64
         this.addAmount(interest)
     }
 }

@@ -1,9 +1,0 @@
-import math
-
-fn __abs(x: f64) -> f64 { return 17.0 }
-fn shared(bytes: Slice<u8>, x: f64) {
-    print(len(bytes), x.abs(), math.abs(x), __abs(x))
-}
-const bytes: Array<u8> = [1, 2]
-shared(bytes[:], -11.0)
-shared(bytes[:], -0.0)

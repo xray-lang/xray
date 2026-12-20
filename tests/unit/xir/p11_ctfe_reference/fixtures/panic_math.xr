@@ -1,3 +1,3 @@
 import math
-const failed = comptime math.floor(1.0/0.0)
+const failed = comptime (math.floor(1.0/0.0) as i64)
 print(failed)

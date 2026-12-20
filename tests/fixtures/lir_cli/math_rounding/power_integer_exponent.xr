@@ -1,2 +1,4 @@
-fn f(x:f64,y:i64)->f64{return x.pow(y)}
-print(f(2.0,3))
+import math
+
+fn f(x: f64, y: i64) -> f64 { return math.pow(x, y) }
+print(f(2.0, 3))

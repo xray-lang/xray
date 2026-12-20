@@ -3,13 +3,15 @@
 //
 // Run: xray demos/03-oop/structs_and_interfaces.xr
 
+import math
+
 // === Struct (value type, no inheritance) ===
 struct Vec2 {
     x: f64
     y: f64
 
     length() -> f64 {
-        return (this.x * this.x + this.y * this.y).sqrt()
+        return math.sqrt(this.x * this.x + this.y * this.y)
     }
 
     add(other: Vec2) -> Vec2 {

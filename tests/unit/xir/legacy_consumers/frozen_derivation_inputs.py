@@ -13,7 +13,7 @@ def resolve(root: Path, relative: str, expected_lf_sha256: str) -> Path:
 
 
 def resolve_model_input(root: Path, relative: str, expected_lf_sha256: str) -> Path:
-    """Read original derivation evidence for the historical coroutine models."""
+    """Read original derivation evidence for the historical models."""
     return _resolve(root, relative, expected_lf_sha256, model_sources=True)
 
 
@@ -23,7 +23,7 @@ def _resolve(root: Path, relative: str, expected_lf_sha256: str, *, model_source
             or '..' in path.parts or str(path) != relative):
         raise ValueError('Derivation input requires a canonical repository path')
     raw_manifest = (HERE / 'frozen_derivation_inputs.json').read_bytes()
-    if hashlib.sha256(raw_manifest).hexdigest() != '9fbe10e8ace2381275718077199d17cba5320e39c371933785880cbd9279a278':
+    if hashlib.sha256(raw_manifest).hexdigest() != '40d6c1079be4ef109c9d702a98d40651c937ff891de52eb9be9f9ce5e4a88e61':
         raise ValueError('Frozen provenance manifest changed')
     manifest = json.loads(raw_manifest)
     if manifest.get('schema') != 1 or manifest.get('source_commit') != COHORT:
@@ -31,7 +31,7 @@ def _resolve(root: Path, relative: str, expected_lf_sha256: str, *, model_source
     entry = manifest['entries'].get(relative)
     source_fixture = relative.endswith('.xr') and relative.startswith((
         'tests/regression/11_coroutine/', 'tests/diff/cases/semantics/coro/',
-        'tests/unit/xir/legacy_consumers/fixtures/'))
+        'tests/diff/cases/semantics/stdlib/', 'tests/unit/xir/legacy_consumers/fixtures/'))
     if entry is None or (source_fixture and not model_sources):
         return root / relative
     if (not (source_fixture or relative.startswith(('spec/', 'stdlib/', 'src/'))

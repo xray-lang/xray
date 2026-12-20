@@ -2036,7 +2036,13 @@ static void c_float_conversion(LirC *c, const XrLirInstructionView *v) {
         c_text(c, ";\n");
     } else {
         uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
-        c_text(c, "    { uint64_t xrl_bits;\n        memcpy(&xrl_bits, &");
+        /* Only a value outside the exact endpoints, or NaN, needs the runtime,
+         * which reports it. Every other conversion is one host instruction. */
+        c_text(c, "    if (");
+        c_value(c, v->operands[0]); c_text(c, " >= -9223372036854775808.0 && ");
+        c_value(c, v->operands[0]); c_text(c, " < 9223372036854775808.0) {\n        ");
+        c_value(c, v->result); c_text(c, " = (int64_t)");
+        c_value(c, v->operands[0]); c_text(c, ";\n    } else {\n        uint64_t xrl_bits;\n        memcpy(&xrl_bits, &");
         c_value(c, v->operands[0]); c_text(c, ", sizeof(xrl_bits));\n        ");
         c_value(c, v->result);
         c_format(c, " = xrt_f64_to_i64(%s, xrl_bits, UINT32_C(%" PRIu32 "));\n", c_exec(c), source);

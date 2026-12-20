@@ -147,7 +147,7 @@ typedef struct Lower {
     XrLirFunction *consuming;
     uint8_t **consumed;
     XrLirFunction *nullable_equal; /* Indexed by the checked nullable type's constructed ordinal. */
-    XrLirFunction math_lerp, math_abs;
+    XrLirFunction math_lerp;
     XrLirFunction math_externals[XR_LIR_EXTERN_MATH_RANDOM_INT + 1];
     XrXirType json_scalar_array_element[XR_XIR_JSON_ARM_COUNT];
     XrLirFunction json_scalar_array[XR_XIR_JSON_ARM_COUNT];
@@ -1175,9 +1175,6 @@ static uint32_t lower_string_test_selector(XrNativeIntrinsicImplementation imple
 static XrLirOp lower_intrinsic_operation(const XrXirInstruction *instruction) {
     const XrNativeIntrinsicDeclaration *call = xr_xir_intrinsic(instruction->immediate);
     if (!call) return XR_LIR_OP_INVALID;
-    if (xr_xir_intrinsic_math_id(call))
-        return instruction->type == XR_XIR_F64 && instruction->args[1] == call->member->parameter_count + 1
-            ? XR_LIR_CALL : XR_LIR_OP_INVALID;
     if (call->implementation == XR_NATIVE_INTRINSIC_IMPLEMENTATION_STRING_SLICE)
         return instruction->type == XR_XIR_STRING && instruction->args[1] == 3 ? XR_LIR_STRING_SLICE : XR_LIR_OP_INVALID;
     if (lower_string_test_selector(call->implementation) != UINT32_MAX)
@@ -6191,14 +6188,6 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         uint32_t operand_count = op->args[1];
         for (uint32_t a = 0; a < operand_count; ++a)
             if (!lower_value(f, f->source->operands[op->args[0] + a], &args[a])) return false;
-        if (operation == XR_LIR_CALL) {
-            uint32_t math = xr_xir_intrinsic_math_id(intrinsic);
-            XrLirFunction target = math == XR_NATIVE_CALLABLE_MATH_ABS ? c->math_abs :
-                c->math_externals[lower_math_external_kind(math)];
-            XrLirInstruction call = {.op=XR_LIR_CALL, .type=XR_LIR_F64, .callee=target,
-                .operands=args, .operand_count=operand_count, .source=lower_source(c)};
-            return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &call, &f->values[result]));
-        }
         if (operation == XR_LIR_STRING_TEST) {
             XrLirInstruction test = {.op=operation, .type=XR_LIR_I1,
                 .operands=args, .operand_count=operand_count, .bits=lower_string_test_selector(intrinsic->implementation),
@@ -8994,8 +8983,7 @@ static bool lower_host_function(Lower *c, uint32_t index) {
     uint32_t math = lower_math_native_id(c, index);
     XrLirExternKind math_external = lower_math_external_kind(math);
     if (math_external) return lower_math_external_body(c, c->functions[index], math_external);
-    if (math == XR_NATIVE_CALLABLE_MATH_ABS) return lower_math_abs_body(c, c->functions[index]);
-    if (math) return lower_math_rounding_body(c, c->functions[index], math);
+    if (math) return lower_math_abs_body(c, c->functions[index]);
     uint32_t fields[2] = {0};
     XrNativeHostShape shape = lower_host_abi(c, index, fields);
     XrLirOp operation;
@@ -9958,36 +9946,17 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
     /* Slice contracts refer to the final function directory. Declare the
      * ordinary entry before receiving them; no source body is executed here. */
     if (good && c.views && !local && !exporting) good = lower_wrapper(&c, program_entry, &entry);
-    bool needs_abs = false;
     for (uint32_t f = 0; good && f < source->function_count; ++f) {
         if (!c.active[f]) continue;
         const XrXirFunction *function = &source->functions[f];
         LowerFunction context = {.owner=&c, .source=function};
-        uint32_t native_math = lower_math_native_id(&c, f);
-        if (native_math == XR_NATIVE_CALLABLE_MATH_ABS) c.math_abs = c.functions[f];
-        XrLirExternKind math_kind = lower_math_external_kind(native_math);
+        XrLirExternKind math_kind = lower_math_external_kind(lower_math_native_id(&c, f));
         if (math_kind != XR_LIR_EXTERN_NONE) good = lower_math_declare_external(&c, math_kind);
         for (uint32_t i = 0; good && i < function->instruction_count; ++i) {
             const XrXirInstruction *op = &function->instructions[i];
-            if (op->op == XR_XIR_CALL_INTRINSIC) {
-                uint32_t math = xr_xir_intrinsic_math_id(xr_xir_intrinsic(op->immediate));
-                if (math == XR_NATIVE_CALLABLE_MATH_ABS) needs_abs = true;
-                else if (math) good = lower_math_declare_external(&c, lower_math_external_kind(math));
-            }
-            if (!good) break;
             XrXirType optional = lower_nullable_equality_type(&context, op);
             if (optional != XR_XIR_UNIT) good = lower_define_nullable_equality(&c, optional);
         }
-    }
-    /* Reuse the verified math.abs body when present. A method-only program
-     * gets one copy of the same pure body before slice facts are published. */
-    if (good && needs_abs && !c.math_abs.id) {
-        const XrLirType input = XR_LIR_F64;
-        const char name[] = "xrt_intrinsic_f64_abs";
-        const XrLirFunctionSpec spec = {.name=name, .name_length=sizeof(name) - 1,
-            .parameters=&input, .parameter_count=1, .result=XR_LIR_F64};
-        good = lower_build(&c, xr_lir_declare_function(c.module, &spec, &c.math_abs)) &&
-            lower_math_abs_body(&c, c.math_abs);
     }
     for (XrXirJsonArm arm = 0; good && arm < XR_XIR_JSON_ARM_COUNT; ++arm)
         if (c.json_scalar_array_element[arm])

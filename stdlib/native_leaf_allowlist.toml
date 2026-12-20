@@ -1588,16 +1588,6 @@ deletion_trigger = "when Xray arithmetic can state the real cube root, exact for
 
 [[leaf]]
 module = "math"
-symbol = "__ceil"
-class = "machine_intrinsic_leaf"
-abi = "ceil(3)"
-ownership = "none"
-effect = "nothrow"
-provider = "no host call. src/lir/xlir_math_lower.inc.c writes the body in LIR, which both engines execute"
-deletion_trigger = "when Xray arithmetic can state the smallest integral value not below the operand to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
-
-[[leaf]]
-module = "math"
 symbol = "__cos"
 class = "machine_intrinsic_leaf"
 abi = "cos(3)"
@@ -1635,16 +1625,6 @@ ownership = "none"
 effect = "nothrow"
 provider = "the platform's libm, through src/runtime/native/xnative_float.c on both engines"
 deletion_trigger = "when Xray arithmetic can state exp(x) - 1 without the cancellation that subtracting 1 afterwards causes near zero to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
-
-[[leaf]]
-module = "math"
-symbol = "__floor"
-class = "machine_intrinsic_leaf"
-abi = "floor(3)"
-ownership = "none"
-effect = "nothrow"
-provider = "no host call. src/lir/xlir_math_lower.inc.c writes the body in LIR, which both engines execute"
-deletion_trigger = "when Xray arithmetic can state the largest integral value not above the operand to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
 
 [[leaf]]
 module = "math"
@@ -1718,16 +1698,6 @@ deletion_trigger = "when Xray arithmetic can state exponentiation, including the
 
 [[leaf]]
 module = "math"
-symbol = "__round"
-class = "machine_intrinsic_leaf"
-abi = "round(3)"
-ownership = "none"
-effect = "nothrow"
-provider = "no host call. src/lir/xlir_math_lower.inc.c writes the body in LIR, which both engines execute"
-deletion_trigger = "when Xray arithmetic can state rounding to nearest with halfway cases away from zero to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
-
-[[leaf]]
-module = "math"
 symbol = "__sin"
 class = "machine_intrinsic_leaf"
 abi = "sin(3)"
@@ -1775,16 +1745,6 @@ ownership = "none"
 effect = "nothrow"
 provider = "the platform's libm, through src/runtime/native/xnative_float.c on both engines"
 deletion_trigger = "when Xray arithmetic can state the hyperbolic tangent to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
-
-[[leaf]]
-module = "math"
-symbol = "__trunc"
-class = "machine_intrinsic_leaf"
-abi = "trunc(3)"
-ownership = "none"
-effect = "nothrow"
-provider = "no host call. src/lir/xlir_math_lower.inc.c writes the body in LIR, which both engines execute"
-deletion_trigger = "when Xray arithmetic can state rounding toward zero to the accuracy libm is required to deliver. A polynomial written in Xray would answer a nearby number, and the difference is observable: the VM would then disagree with the AOT backend, which emits the libm call directly"
 
 [[leaf]]
 module = "math"

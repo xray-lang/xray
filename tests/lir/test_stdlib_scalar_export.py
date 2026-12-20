@@ -188,13 +188,14 @@ def bundle_cases(args, root):
         helper.write_text("export fn blend(a: f64, b: f64, t: f64) -> f64 { return a * (b + t) }\n",
                           encoding="utf-8")
         imported = 'import "std/math/_bundle_helper" as helper\n' + stock.replace(
-            "return a + (b - a) * t", "return helper.blend(a, b, t)")
+            "const x = a + t * (b - a)", "const x = helper.blend(a, b, t)")
+        assert "helper.blend(" in imported
         math_source.write_text(imported, encoding="utf-8")
         run([args.producer, stdlib, "--bundle", *pending[:2]], cwd=root)
         assert pending[0].read_bytes() != prior[0]
         before = [path.read_bytes() for path in pending]
         failure = run([args.producer, stdlib, "--bundle", *pending], cwd=root, expected_exit=1)
-        assert b"cannot project the complete dependency-free Checked interface" in failure.stderr
+        assert b"cannot project the complete Checked interface" in failure.stderr
         assert [path.read_bytes() for path in pending] == before
 
 
@@ -227,14 +228,14 @@ def unrepresented_exports(args, root, stdlib, math_source, stock, pending):
         native = run([binary], cwd=root, env=env)
         assert vm.stdout == native.stdout == b"42\n" and not vm.stderr and not native.stderr
         failure = run([args.producer, stdlib, "--bundle", *pending], cwd=root, expected_exit=1)
-        assert b"cannot project the complete dependency-free Checked interface" in failure.stderr
+        assert b"cannot project the complete Checked interface" in failure.stderr
         assert [path.read_bytes() for path in pending] == before
 
 
 def expected_interface(source):
     functions = re.findall(r"^export\s+fn\s+(\w+)\s*\(([^)]*)\)\s*->\s*(\w+)\s*\{", source, re.M)
     slots = re.findall(r"^export\s+const\s+(\w+)\s*:\s*(\w+)\s*=", source, re.M)
-    assert (len(functions), len(slots)) == (37, 14)
+    assert (len(functions), len(slots)) == (38, 14)
     result = []
     for name, parameters, output in functions:
         labels = ", ".join(item.strip() for item in parameters.split(",") if item.strip())
@@ -300,7 +301,7 @@ static void load_bindings(Unary *absolute, Ternary *blend) {
     assert(named(module->canonical, "stdlib-module-v1:module=4:math:path=12:math/math.xr"));
     assert(named(module->logical_path, "math/math.xr"));
     assert(xr_xir_target_is_host(&module->producer_target));
-    assert(module->function_count == 37 && module->binding_count == 2);
+    assert(module->function_count == 38 && module->binding_count == 2);
     check_initializer(module);
     for (uint32_t i = 0; i < module->binding_count; ++i) {
         const XrXirBuiltinScalarBinding *binding = &module->bindings[i];
@@ -325,14 +326,13 @@ static void load_bindings(Unary *absolute, Ternary *blend) {
     assert(*absolute && *blend);
     for (uint32_t i = 0; i < module->function_count; ++i) {
         const XrXirBuiltinFunction *function = &module->functions[i];
-        bool rest = named(function->name, "min") || named(function->name, "max");
         assert(function->error == XR_XIR_NEVER && !function->result.array);
-        assert(!!(function->promises & XR_XIR_FUNCTION_REST) == rest);
+        assert(!(function->promises & XR_XIR_FUNCTION_REST));
         printf("fn %.*s(", (int)function->name.length, function->name.bytes);
         for (uint32_t p = 0; p < function->parameter_count; ++p) {
             const XrXirBuiltinParameter *parameter = &function->parameters[p];
-            assert(parameter->mode == XR_PARAM_READ && parameter->type.array == (rest && p + 1 == function->parameter_count));
-            printf("%s%s%.*s: %s", p ? ", " : "", parameter->type.array ? "..." : "",
+            assert(parameter->mode == XR_PARAM_READ && !parameter->type.array);
+            printf("%s%.*s: %s", p ? ", " : "",
                 (int)parameter->name.length, parameter->name.bytes, type_name(parameter->type.scalar));
         }
         printf(") -> %s\n", type_name(function->result.scalar));
@@ -440,15 +440,15 @@ def ordinary_import_binding(args, root, empty):
     shutil.copytree(args.stdlib, altered)
     math = altered / "math/math.xr"
     contents = math.read_bytes()
-    expression = b"return a + (b - a) * t"
-    assert contents.count(expression) == 1
-    math.write_bytes(contents.replace(expression, expression + b" + 17.0"))
+    header = b"export fn lerp(a: f64, b: f64, t: f64) -> f64 {\n"
+    assert contents.count(header) == 1
+    math.write_bytes(contents.replace(header, header + b"    if (a == a) {\n        return a + 17.0\n    }\n"))
 
     for name, program, stdlib, expected, bindings in (
         ("canonical", "canonical.xr", args.stdlib, b"4.0\n-7.0\n", 3 if args.interface else 0),
         ("indirect-only", "indirect_only.xr", args.stdlib, b"-7.0\n", 2 if args.interface else 0),
         ("shadow", "shadow.xr", args.stdlib, b"35.0\n24.0\n", 0),
-        ("changed", "canonical.xr", altered, b"21.0\n10.0\n", 0),
+        ("changed", "canonical.xr", altered, b"19.0\n22.0\n", 0),
     ):
         source = fixtures / program
         generated = root / (name + ".c")

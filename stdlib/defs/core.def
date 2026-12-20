@@ -201,45 +201,6 @@ module math {
     layer: "core"
   }
 
-  fn __floor {
-    signature: "(x: f64): i64"
-    doc: "Floor to integer"
-    effect: "nothrow"
-    vm: "math_floor"
-    aot: "builtin"
-    argc: 1
-    aot_direct: true
-    aot_kind: "builtin"
-    link_object: false
-    layer: "core"
-  }
-
-  fn __ceil {
-    signature: "(x: f64): i64"
-    doc: "Ceiling to integer"
-    effect: "nothrow"
-    vm: "math_ceil"
-    aot: "builtin"
-    argc: 1
-    aot_direct: true
-    aot_kind: "builtin"
-    link_object: false
-    layer: "core"
-  }
-
-  fn __round {
-    signature: "(x: f64): i64"
-    doc: "Round to nearest integer"
-    effect: "nothrow"
-    vm: "math_round"
-    aot: "builtin"
-    argc: 1
-    aot_direct: true
-    aot_kind: "builtin"
-    link_object: false
-    layer: "core"
-  }
-
   fn __sqrt {
     signature: "(x: f64): f64"
     doc: "Square root"
@@ -492,19 +453,6 @@ module math {
     doc: "Cube root"
     effect: "nothrow"
     vm: "math_cbrt"
-    aot: "builtin"
-    argc: 1
-    aot_direct: true
-    aot_kind: "builtin"
-    link_object: false
-    layer: "core"
-  }
-
-  fn __trunc {
-    signature: "(x: f64): i64"
-    doc: "Truncate toward zero"
-    effect: "nothrow"
-    vm: "math_trunc"
     aot: "builtin"
     argc: 1
     aot_direct: true

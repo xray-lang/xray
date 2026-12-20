@@ -11,5 +11,4 @@ export fn saturated(value:i64,other:i64)->i64 { return value.saturatingMul(other
 export fn saturatedAdd(value:i64,other:i64)->i64 { return value.saturatingAdd(other) }
 export fn saturatedSub(value:i64,other:i64)->i64 { return value.saturatingSub(other) }
 export fn text(value:i64)->string { return value.toString() }
-export fn floating(value:i64)->f64 { return value.toF64() }
 export fn hexadecimal(value:i64)->string { return value.toHex() }

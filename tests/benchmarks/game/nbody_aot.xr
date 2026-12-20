@@ -3,6 +3,8 @@
 ** Uses typed Json struct for Body.
 */
 
+import math
+
 const PI: f64 = 3.141592653589793
 const SOLAR_MASS: f64 = 4.0 * PI * PI
 const DAYS_PER_YEAR: f64 = 365.24
@@ -22,7 +24,7 @@ fn applyPair(bi: ref Body, bj: ref Body, dt: f64) {
     var dy = bi.y - bj.y
     var dz = bi.z - bj.z
     var dsq = dx*dx + dy*dy + dz*dz
-    var d = dsq.sqrt()
+    var d = math.sqrt(dsq)
     var mag = dt / (dsq * d)
     bi.vx = bi.vx - dx * bj.mass * mag
     bi.vy = bi.vy - dy * bj.mass * mag
@@ -57,25 +59,25 @@ fn energy(b0: Body, b1: Body, b2: Body, b3: Body, b4: Body) -> f64 {
     e = e + 0.5 * b3.mass * (b3.vx*b3.vx + b3.vy*b3.vy + b3.vz*b3.vz)
     e = e + 0.5 * b4.mass * (b4.vx*b4.vx + b4.vy*b4.vy + b4.vz*b4.vz)
     var dx = b0.x - b1.x; var dy = b0.y - b1.y; var dz = b0.z - b1.z
-    e = e - (b0.mass * b1.mass) / (dx*dx + dy*dy + dz*dz).sqrt()
+    e = e - (b0.mass * b1.mass) / math.sqrt(dx*dx + dy*dy + dz*dz)
     dx = b0.x - b2.x; dy = b0.y - b2.y; dz = b0.z - b2.z
-    e = e - (b0.mass * b2.mass) / (dx*dx + dy*dy + dz*dz).sqrt()
+    e = e - (b0.mass * b2.mass) / math.sqrt(dx*dx + dy*dy + dz*dz)
     dx = b0.x - b3.x; dy = b0.y - b3.y; dz = b0.z - b3.z
-    e = e - (b0.mass * b3.mass) / (dx*dx + dy*dy + dz*dz).sqrt()
+    e = e - (b0.mass * b3.mass) / math.sqrt(dx*dx + dy*dy + dz*dz)
     dx = b0.x - b4.x; dy = b0.y - b4.y; dz = b0.z - b4.z
-    e = e - (b0.mass * b4.mass) / (dx*dx + dy*dy + dz*dz).sqrt()
+    e = e - (b0.mass * b4.mass) / math.sqrt(dx*dx + dy*dy + dz*dz)
     dx = b1.x - b2.x; dy = b1.y - b2.y; dz = b1.z - b2.z
-    e = e - (b1.mass * b2.mass) / (dx*dx + dy*dy + dz*dz).sqrt()
+    e = e - (b1.mass * b2.mass) / math.sqrt(dx*dx + dy*dy + dz*dz)
     dx = b1.x - b3.x; dy = b1.y - b3.y; dz = b1.z - b3.z
-    e = e - (b1.mass * b3.mass) / (dx*dx + dy*dy + dz*dz).sqrt()
+    e = e - (b1.mass * b3.mass) / math.sqrt(dx*dx + dy*dy + dz*dz)
     dx = b1.x - b4.x; dy = b1.y - b4.y; dz = b1.z - b4.z
-    e = e - (b1.mass * b4.mass) / (dx*dx + dy*dy + dz*dz).sqrt()
+    e = e - (b1.mass * b4.mass) / math.sqrt(dx*dx + dy*dy + dz*dz)
     dx = b2.x - b3.x; dy = b2.y - b3.y; dz = b2.z - b3.z
-    e = e - (b2.mass * b3.mass) / (dx*dx + dy*dy + dz*dz).sqrt()
+    e = e - (b2.mass * b3.mass) / math.sqrt(dx*dx + dy*dy + dz*dz)
     dx = b2.x - b4.x; dy = b2.y - b4.y; dz = b2.z - b4.z
-    e = e - (b2.mass * b4.mass) / (dx*dx + dy*dy + dz*dz).sqrt()
+    e = e - (b2.mass * b4.mass) / math.sqrt(dx*dx + dy*dy + dz*dz)
     dx = b3.x - b4.x; dy = b3.y - b4.y; dz = b3.z - b4.z
-    e = e - (b3.mass * b4.mass) / (dx*dx + dy*dy + dz*dz).sqrt()
+    e = e - (b3.mass * b4.mass) / math.sqrt(dx*dx + dy*dy + dz*dz)
     return e
 }
 

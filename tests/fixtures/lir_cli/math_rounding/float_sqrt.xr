@@ -1,7 +1,9 @@
-fn root(x: f64) -> f64 { return x.sqrt() }
+import math
+
+fn root(x: f64) -> f64 { return math.sqrt(x) }
 
 fn length(x: f64, y: f64) -> f64 {
-    return (x * x + y * y).sqrt()
+    return math.sqrt(x * x + y * y)
 }
 
 const compileTime = comptime root(81.0)

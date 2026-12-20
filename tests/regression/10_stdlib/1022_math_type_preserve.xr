@@ -1,169 +1,117 @@
-// 1022_math_type_preserve.xr - Math module declared return types and edge cases
+// 1022_math_type_preserve.xr - Declared result types of the math module
 //
-// math no longer preserves the integer shape of its arguments. Every operand is
-// declared f64 and the declaration is the whole truth: floor/ceil/round/trunc
-// answer i64 because that is what they declare, while abs/min/max/clamp answer
-// f64 whether the argument was written 3 or 3.0. The cases below lock that
-// declared typing, not the old int-in/int-out polymorphism.
+// Every function of math answers the type it declares, however its arguments
+// are written. The rounding functions, sign, min, max, clamp and abs answer
+// f64. A caller that needs an integer writes the conversion.
 
 import math
 
-// ===== Declared return type: floor/ceil/round answer i64 =====
+// ===== Rounding answers f64 =====
 
 @test
-fn test_floor_returns_int() {
-    var r = math.floor(3.7)
-    expectEqual(r, 3)
-    expectEqual(typeName(r) == "i64", true)
+fn test_rounding_returns_f64() {
+    expectEqual(typeName(math.floor(3.7)), "f64")
+    expectEqual(typeName(math.ceil(3.2)), "f64")
+    expectEqual(typeName(math.round(3.5)), "f64")
+    expectEqual(typeName(math.trunc(3.7)), "f64")
 }
 
 @test
-fn test_floor_int_passthrough() {
-    var r = math.floor(5)
-    expectEqual(r, 5)
-    expectEqual(typeName(r) == "i64", true)
+fn test_rounding_integer_literals() {
+    expectEqual(math.floor(5), 5.0)
+    expectEqual(math.ceil(7), 7.0)
+    expectEqual(math.round(10), 10.0)
+    expectEqual(math.trunc(5), 5.0)
 }
 
 @test
-fn test_ceil_returns_int() {
-    var r = math.ceil(3.2)
-    expectEqual(r, 4)
-    expectEqual(typeName(r) == "i64", true)
+fn test_rounding_converts_to_integer() {
+    const whole = math.floor(3.7) as i64
+    expectEqual(whole, 3)
+    expectEqual(typeName(whole), "i64")
 }
 
 @test
-fn test_ceil_int_passthrough() {
-    var r = math.ceil(7)
-    expectEqual(r, 7)
-    expectEqual(typeName(r) == "i64", true)
+fn test_rounding_negative() {
+    expectEqual(math.floor(-3.2), -4.0)
+    expectEqual(math.ceil(-3.7), -3.0)
+    expectEqual(math.round(-3.4), -3.0)
+    expectEqual(math.round(-3.5), -4.0)
+    expectEqual(math.trunc(-3.7), -3.0)
+}
+
+// A value outside the integer range has no fraction. It is returned unchanged,
+// and only an explicit conversion can fail.
+@test
+fn test_rounding_outside_integer_range() {
+    expectEqual(math.floor(1e300), 1e300)
+    expectEqual(math.ceil(-1e300), -1e300)
+    expectEqual(math.round(math.INF), math.INF)
+    expect(math.isNaN(math.trunc(math.NAN)))
+}
+
+@test(panics: "E0422")
+fn test_conversion_outside_integer_range() {
+    const x = math.INF
+    print(math.floor(x) as i64)
 }
 
 @test
-fn test_round_returns_int() {
-    var r = math.round(3.5)
-    expectEqual(r, 4)
-    expectEqual(typeName(r) == "i64", true)
+fn test_rounding_keeps_negative_zero() {
+    expectEqual(1.0 / math.floor(-0.0), -math.INF)
+    expectEqual(1.0 / math.ceil(-0.3), -math.INF)
+    expectEqual(1.0 / math.round(-0.3), -math.INF)
+    expectEqual(1.0 / math.trunc(-0.3), -math.INF)
 }
 
 @test
-fn test_round_int_passthrough() {
-    var r = math.round(10)
-    expectEqual(r, 10)
-    expectEqual(typeName(r) == "i64", true)
+fn test_round_below_half() {
+    expectEqual(math.round(0.49999999999999994), 0.0)
+    expectEqual(math.round(0.5), 1.0)
 }
 
-// ===== Declared return type: min/max always answer f64 =====
+// ===== min and max take two operands =====
 
 @test
-fn test_min_int_literals_return_f64() {
-    var r = math.min(3, 7)
-    expectEqual(r, 3.0)
-    expectEqual(typeName(r) == "f64", true)
-}
-
-@test
-fn test_min_float_returns_float() {
-    var r = math.min(3.5, 7.2)
-    expect(r > 3.4 && r < 3.6)
-    expectEqual(typeName(r) == "f64", true)
+fn test_min_max_return_f64() {
+    expectEqual(typeName(math.min(3, 7)), "f64")
+    expectEqual(typeName(math.max(3, 7)), "f64")
+    expectEqual(math.min(3, 7), 3.0)
+    expectEqual(math.max(3.5, 7.25), 7.25)
 }
 
 @test
-fn test_max_int_literals_return_f64() {
-    var r = math.max(3, 7)
-    expectEqual(r, 7.0)
-    expectEqual(typeName(r) == "f64", true)
+fn test_min_max_nan() {
+    expect(math.isNaN(math.min(math.NAN, 1.0)))
+    expect(math.isNaN(math.min(1.0, math.NAN)))
+    expect(math.isNaN(math.max(math.NAN, 1.0)))
+    expect(math.isNaN(math.max(1.0, math.NAN)))
 }
 
 @test
-fn test_max_float_returns_float() {
-    var r = math.max(3.5, 7.2)
-    expect(r > 7.1 && r < 7.3)
-    expectEqual(typeName(r) == "f64", true)
+fn test_min_max_zeros() {
+    expectEqual(1.0 / math.min(0.0, -0.0), -math.INF)
+    expectEqual(1.0 / math.min(-0.0, 0.0), -math.INF)
+    expectEqual(1.0 / math.max(0.0, -0.0), math.INF)
+    expectEqual(1.0 / math.max(-0.0, 0.0), math.INF)
 }
 
-// ===== min/max variadic =====
+// ===== clamp, abs and sign answer f64 =====
 
 @test
-fn test_min_variadic() {
-    expectEqual(math.min(5, 3, 8, 1, 9), 1.0)
-    expectEqual(math.min(10, 20, 30), 10.0)
-}
-
-@test
-fn test_max_variadic() {
-    expectEqual(math.max(5, 3, 8, 1, 9), 9.0)
-    expectEqual(math.max(10, 20, 30), 30.0)
-}
-
-// ===== clamp always answers f64 =====
-
-@test
-fn test_clamp_int_literals_return_f64() {
-    var r = math.clamp(5, 0, 10)
-    expectEqual(r, 5.0)
-    expectEqual(typeName(r) == "f64", true)
+fn test_clamp_returns_f64() {
+    expectEqual(typeName(math.clamp(5, 0, 10)), "f64")
+    expectEqual(math.clamp(-5, 0, 10), 0.0)
 }
 
 @test
-fn test_clamp_below_returns_f64() {
-    var r = math.clamp(-5, 0, 10)
-    expectEqual(r, 0.0)
-    expectEqual(typeName(r) == "f64", true)
-}
-
-// ===== abs always answers f64 =====
-
-@test
-fn test_abs_int_literal_returns_f64() {
-    var r = math.abs(-42)
-    expectEqual(r, 42.0)
-    expectEqual(typeName(r) == "f64", true)
+fn test_abs_returns_f64() {
+    expectEqual(typeName(math.abs(-42)), "f64")
+    expectEqual(math.abs(-3.25), 3.25)
 }
 
 @test
-fn test_abs_float_returns_float() {
-    var r = math.abs(-3.14)
-    expect(r > 3.13 && r < 3.15)
-    expectEqual(typeName(r) == "f64", true)
-}
-
-// ===== trunc answers i64 =====
-
-@test
-fn test_trunc_positive() {
-    expectEqual(math.trunc(3.7), 3)
-    expectEqual(typeName(math.trunc(3.7)) == "i64", true)
-}
-
-@test
-fn test_trunc_negative() {
-    expectEqual(math.trunc(-3.7), -3)
-}
-
-@test
-fn test_trunc_int_passthrough() {
-    var r = math.trunc(5)
-    expectEqual(r, 5)
-    expectEqual(typeName(r) == "i64", true)
-}
-
-// ===== Negative floor/ceil =====
-
-@test
-fn test_floor_negative() {
-    expectEqual(math.floor(-3.2), -4)
-    expectEqual(math.floor(-3.7), -4)
-}
-
-@test
-fn test_ceil_negative() {
-    expectEqual(math.ceil(-3.2), -3)
-    expectEqual(math.ceil(-3.7), -3)
-}
-
-@test
-fn test_round_negative() {
-    expectEqual(math.round(-3.4), -3)
-    expectEqual(math.round(-3.5), -4)
+fn test_sign_returns_f64() {
+    expectEqual(typeName(math.sign(-42)), "f64")
+    expectEqual(math.sign(-42), -1.0)
 }

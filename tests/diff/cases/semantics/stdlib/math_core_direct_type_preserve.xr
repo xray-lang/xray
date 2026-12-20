@@ -1,7 +1,6 @@
-// AOT core-math direct calls answer the type math.xr declares, on both backends.
-// abs/min/max/clamp are f64 in and f64 out for every call shape, including one
-// written entirely in integer literals; only floor/ceil/round/trunc and sign
-// answer i64, because that is what their signatures say.
+// Core math calls answer the type math.xr declares, on both back ends. Every
+// function here is f64 in and f64 out, including a call written entirely in
+// integer literals.
 import math
 import { min as mmin, max as mmax, clamp as cclamp } from math
 
@@ -13,25 +12,26 @@ var amin = math.abs(math.MIN_I64 as f64)
 print(typeName(amin))
 print(amin > 0.0)
 
-var mn = math.min(3, 7, 5)
+var mn = math.min(3, 7)
 print(typeName(mn))
 print(mn)
 
-var mx = math.max(3, 7, 5)
+var mx = math.max(3, 7)
 print(typeName(mx))
 print(mx)
 
-var cl = math.clamp(5, 10, 0)
+var cl = math.clamp(5, 0, 10)
 print(typeName(cl))
 print(cl)
 
-print(mmin(9, 4, 6))
-print(mmax(9, 4, 6))
-print(cclamp(15, 10, 0))
+print(mmin(9, 4))
+print(mmax(9, 4))
+print(cclamp(15, 0, 10))
 
 print(typeName(math.min(3.5, 7.2)))
-print(math.clamp(5.5, 10.0, 0.0))
+print(math.clamp(5.5, 0.0, 10.0))
 
+print(typeName(math.floor(1.8)))
 print(math.floor(1.8))
 print(math.ceil(1.2))
 print(math.round(1.6))
@@ -58,6 +58,7 @@ print(math.expm1(0))
 print(math.lerp(2, 4, 0.25))
 print(math.degToRad(0))
 print(math.radToDeg(0))
+print(typeName(math.sign(-10)))
 print(math.sign(-10))
 print(math.isNaN(math.sqrt(-1)))
 print(math.isFinite(1))

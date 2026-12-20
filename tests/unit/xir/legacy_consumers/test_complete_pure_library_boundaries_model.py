@@ -183,7 +183,9 @@ class CompletePureLibraryBoundaries(unittest.TestCase):
     def test_all_original_math_call_occurrences_and_aliases_remain(self):
         from collections import Counter
         import re
-        text=(m.ROOT/m._SYSTEM_PROGRAMS['math_core_direct_type_preserve']).read_text(encoding='utf-8')
+        from frozen_derivation_inputs import resolve_model_input
+        path=m._SYSTEM_PROGRAMS['math_core_direct_type_preserve']
+        text=resolve_model_input(m.ROOT,path,m._INPUTS[path]).read_text(encoding='utf-8')
         declared=re.findall(r'\bmath\.([A-Za-z0-9_]+)\s*\(',text)
         for alias,name in [('mmin','min'),('mmax','max'),('cclamp','clamp')]:declared.extend([name]*len(re.findall(r'\b'+alias+r'\s*\(',text)))
         values,calls=m.math_core_trace();self.assertEqual(len(values),45);self.assertEqual(len(calls),42);self.assertEqual(Counter(calls),Counter(declared))

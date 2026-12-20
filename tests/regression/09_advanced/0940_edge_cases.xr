@@ -121,7 +121,7 @@ fn test_zero_division_float() {
     var nan = 0.0 / 0.0
     expectEqual(inf > 1.0, true)
     expectEqual(neg_inf < -1.0, true)
-    expectEqual(nan.isNaN(), true)
+    expectEqual(nan != nan, true)
 }
 
 // ===== 字符串边界 =====

@@ -200,7 +200,7 @@ BinOp ::= '+' | '-' | '*' | '/' | '%'
 **特殊语义**：
 - `i64 / 0` → 运行时抛 `XR_ERR_DIV_BY_ZERO` (E0420)。
 - `i64 % 0` → 运行时抛 `XR_ERR_MOD_BY_ZERO` (E0421)。
-- 结果类型为 `f64`/`f32` 的除法遵循 IEEE-754：`1.0 / 0.0` 产生 `+inf`，`-1.0 / 0.0` 产生 `-inf`，`0.0 / 0.0` 产生 `NaN`；可用 `x.isNaN()` 或 `math.isNaN(x)` 检测 NaN。
+- 结果类型为 `f64`/`f32` 的除法遵循 IEEE-754：`1.0 / 0.0` 产生 `+inf`，`-1.0 / 0.0` 产生 `-inf`，`0.0 / 0.0` 产生 `NaN`；用 `math.isNaN(x)` 检测 NaN。
 - `%` 仅接受整数操作数；静态类型包含 f64 的求模（如 `5.0 % 2.0`）在分析期编译错误。运行时 `XR_ERR_TYPE_MISMATCH` (E0404) 仅作为动态兜底。
 - 整数溢出：见 §2.3.1。
 - `string + string` 拼接的时间复杂度为 O(n)。循环追加和已有片段的拼接见 §14.15。
@@ -1006,7 +1006,7 @@ An operand made of literals only has no type of its own. Such an operand is buil
 **Special semantics**:
 - `i64 / 0` → throws `XR_ERR_DIV_BY_ZERO` (E0420) at runtime.
 - `i64 % 0` → throws `XR_ERR_MOD_BY_ZERO` (E0421) at runtime.
-- Division whose result type is `f64`/`f32` follows IEEE-754: `1.0 / 0.0` produces `+inf`, `-1.0 / 0.0` produces `-inf`, and `0.0 / 0.0` produces `NaN`; use `x.isNaN()` or `math.isNaN(x)` to test NaN.
+- Division whose result type is `f64`/`f32` follows IEEE-754: `1.0 / 0.0` produces `+inf`, `-1.0 / 0.0` produces `-inf`, and `0.0 / 0.0` produces `NaN`; use `math.isNaN(x)` to test for NaN.
 - `%` accepts integer operands only; modulo with a static type that contains f64 (e.g. `5.0 % 2.0`) is a compile-time analyzer error. Runtime `XR_ERR_TYPE_MISMATCH` (E0404) remains only as a dynamic fallback.
 - Integer overflow: see §2.3.1.
 - `string + string` concatenation takes O(n) time. See §14.15 for repeated appends and joining existing parts.

@@ -64,28 +64,20 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
         self.assertEqual("Array<T>", declaration["signature"])
         self.assertEqual("struct", declaration["declaration_kind"])
 
-    def test_binary64_conversion_and_square_root_have_owned_admitted_operations(self) -> None:
+    def test_binary64_conversions_have_owned_admitted_operations(self) -> None:
         entries = [entry for entry in inventory.collect_native_types(ROOT)
                    if entry["namespace"] == "f64"]
         declaration = next(entry for entry in entries if entry["kind"] == "type")
         self.assertEqual((declaration["native_type_id"], declaration["declaration_kind"]), (13, "class"))
         members = [entry for entry in entries if entry["kind"] != "type"]
-        self.assertEqual(len(members), 12)
+        self.assertEqual(len(members), 4)
         admitted = [entry for entry in members if entry["xir_admitted"]]
-        self.assertEqual(len(admitted), 10)
+        self.assertEqual(len(admitted), 2)
         member = next(m for m in admitted if m["operation"] == "F64_TRY_PARSE")
         self.assertEqual((member["name"], member["kind"], member["operation"],
                           member["allocation"], member["ownership"]),
                          ("tryParse", "static-method", "F64_TRY_PARSE", "may_heap", "owned"))
         self.assertEqual(member["failures"], ["allocation", "retain", "limit"])
-        sqrt = next(m for m in admitted if m["operation"] == "FLOAT_SQRT")
-        self.assertEqual((sqrt["name"], sqrt["kind"], sqrt["allocation"], sqrt["ownership"]),
-                         ("sqrt", "method", "no_heap", "owned"))
-        self.assertEqual(sqrt["failures"], [])
-        power = next(m for m in admitted if m["operation"] == "FLOAT_POW")
-        self.assertEqual((power["name"], power["kind"], power["allocation"], power["ownership"]),
-                         ("pow", "method", "no_heap", "owned"))
-        self.assertEqual(power["failures"], [])
 
 
     def test_admitted_operations_have_exact_admission_contracts(self) -> None:
@@ -272,7 +264,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
     def test_combined_container_and_scalar_owners(self) -> None:
         entries = inventory.collect_native_types(ROOT)
         cases = (("Map", 10, 13, "struct"), ("Set", 11, 15, "struct"),
-                 ("i64", 12, 29, "class"), ("f64", 13, 12, "class"),
+                 ("i64", 12, 26, "class"), ("f64", 13, 4, "class"),
                  ("bool", 14, 2, "class"), ("rune", 15, 6, "class"))
         for name, identity, member_count, kind in cases:
             with self.subTest(name=name):

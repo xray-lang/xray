@@ -1543,10 +1543,12 @@ static void test_stdlib_math_lerp(void) {
             UINT64_C(0x4010000000000000), false},
         {{UINT64_C(0x4014000000000000), UINT64_C(0xc008000000000000), UINT64_C(0x3ff8000000000000)},
             UINT64_C(0xc01c000000000000), false},
-        /* The product rounds to one. Fusing the final add would produce a negative value. */
-        {{UINT64_C(0xbff0000000000000), UINT64_C(0x3cb0000000000000), UINT64_C(0x3feffffffffffffe)}, 0, false},
-        {{UINT64_C(0x8000000000000000), UINT64_C(0x8000000000000000), UINT64_C(0xbff0000000000000)},
-            UINT64_C(0x8000000000000000), false},
+        /* -0.3 to 0.2 at 0.6 is zero, and 0.1 to 0.2 at 0.1 ends in an even bit.
+         * Fusing either product into the final add changes both results. */
+        {{UINT64_C(0xbfd3333333333333), UINT64_C(0x3fc999999999999a), UINT64_C(0x3fe3333333333333)}, 0, false},
+        {{UINT64_C(0x3fb999999999999a), UINT64_C(0x3fc999999999999a), UINT64_C(0x3fb999999999999a)},
+            UINT64_C(0x3fbc28f5c28f5c2a), false},
+        {{UINT64_C(0x8000000000000000), UINT64_C(0x8000000000000000), UINT64_C(0xbff0000000000000)}, 0, false},
         {{0, 1, UINT64_C(0x3ff0000000000000)}, 1, false},
         {{UINT64_C(0x3ff0000000000000), UINT64_C(0x7ff0000000000000), UINT64_C(0x3ff0000000000000)},
             UINT64_C(0x7ff0000000000000), false},
