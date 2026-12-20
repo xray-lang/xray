@@ -381,7 +381,6 @@ class Generator:
         self.barrier: int | None = None  # places below it need capture admission
         self.guarded = False  # inside a scope that registered a cleanup
         self.in_cleanup = False
-        self.matching = True  # this function may use match, else class methods
         self.types: dict[int, object] = {}
         self.bare: set[int] = set()
         self.reused: set[str] = set()  # names that more than one binding has
@@ -865,8 +864,6 @@ class Generator:
         return self.rng.choice(enums) if enums and self.chance(0.5) else self.rng.choice(INTS + ("bool", "string"))
 
     def select(self, ty, depth: int) -> Expr | None:
-        if not self.matching and self.barrier is None:
-            return None
         kind = self.match_kind()
         scrutinee = self.expr(kind, depth)
         patterns, made, subject = self.arms(kind, ty, lambda result: self.expr(result, min(depth, 1)))
@@ -917,8 +914,8 @@ class Generator:
             (f, None) for f in self.functions if f.returns == ty and self.callable_here(f)
         ]
         for place in self.visible():
-            # Neither a closure nor a function with a match can call a method yet.
-            if place.ty[0] == "class" and self.barrier is None and not self.matching:
+            # A closure cannot call a method yet.
+            if place.ty[0] == "class" and self.barrier is None:
                 nominal = next(n for n in self.classes if n.name == place.ty[1])
                 receiver = Expr(place.x, place.p)
                 found += [(m, receiver) for m in nominal.methods if m.returns == ty and self.callable_here(m)]
@@ -1451,8 +1448,6 @@ class Generator:
         return [Statement([f"if ({condition.x}) {{", inner, "}"], [f"if {condition.p}:", inner])]
 
     def match_statement(self, depth: int) -> list[Statement]:
-        if not self.matching:
-            return []
         kind = self.match_kind()
         scrutinee = self.expr(kind, 2)
 
@@ -1567,7 +1562,6 @@ class Generator:
         for _ in range(self.rng.randrange(1, 3)):
             method = Function(self.unique("m"), self.unique("t"), self.rng.choice(FIELDS), receiver=nominal.name)
             before, frame, self.function = len(self.places), self.frame, method
-            self.matching = self.chance(0.7)
             parameter = Parameter(self.declare("i64", parameter=True))
             method.parameters.append(parameter)
             self.places.append(Place("this", "self", ("class", nominal.name), function=method))
@@ -1616,7 +1610,7 @@ class Generator:
         function = Function(self.unique("fn"), self.unique("t"), self.value_type())
         if self.chance(0.12):
             function.returns = ("tuple", self.rng.choice(TUPLED), self.rng.choice(TUPLED))
-        self.function, self.matching = function, self.chance(0.7)
+        self.function = function
         before, frame = len(self.places), self.frame
         self.frame = before
         recursive = self.chance(0.2)
@@ -1719,7 +1713,7 @@ class Generator:
         for _ in range(self.rng.randrange(1, 6)):
             functions.append(self.declare_function())
         main = Function("main", "main")
-        self.function, self.matching = main, not self.classes or self.chance(0.5)
+        self.function = main
         module = list(self.places)
         before = len(self.places)
         self.frame = before

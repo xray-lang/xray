@@ -2433,8 +2433,8 @@ static LowerGuardOwners lower_scope_guard_owners(LowerFunction *f, uint32_t fron
  * which the selected edges move or retire. */
 static bool lower_invoke_owner_parameter(const Lower *c, XrXirType type) {
     XrLirType carrier = lower_type(c, type);
-    if (xr_lir_invoke_string_array_enum(c->module, carrier))
-        return xr_xir_type_is_enum(c->source->types, type);
+    if (xr_xir_type_is_enum(c->source->types, type) &&
+        xr_lir_invoke_owned_sum_type(c->module, carrier)) return true;
     if ((xr_lir_invoke_scalar_union(c->module, carrier) || xr_lir_invoke_collection_union(c->module, carrier) ||
             xr_lir_invoke_record_union(c->module, carrier)) &&
         !xir_json_encoding_union(c->source->types, type)) return false;
@@ -2576,7 +2576,7 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
             continue;
         }
         if (lower_invoke_owner_parameter(c, type)) {
-            if ((indirect || lower_empty_error(error)) && xr_lir_invoke_string_array_enum(c->module, carrier))
+            if ((indirect || lower_empty_error(error)) && xr_lir_invoke_owned_sum_type(c->module, carrier))
                 return false;
             const XrXirTypes *types = c->source->types;
             if (xr_xir_operand_type(f, argument) != type ||

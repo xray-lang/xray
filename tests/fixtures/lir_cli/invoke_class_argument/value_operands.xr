@@ -1,0 +1,58 @@
+// Throwing functions and methods borrow enum and struct values that own storage.
+// The caller keeps its value on both the returning and the throwing edge.
+enum E { Bad { name: string } }
+enum V { Int { value: i64 }, Text { value: string }, Pair { a: string, b: Array<i64> }, None }
+enum T { Leaf { name: string }, Node { items: Array<T> } }
+enum K { Low, High }
+struct Name{ raw: string; tags: Array<string> }
+struct Point{ x: i64; y: i64 }
+class Box {
+    total: i64
+    last: string
+    init() { this.total = 0; this.last = "" }
+    put(v: V, t: T) throws(E) {
+        match (v) {
+            V.Int { value } => { this.total += value },
+            V.Text { value } => { this.total += len(value) },
+            V.Pair { a, b } => { this.total += len(a) * 10 + len(b) },
+            V.None => { throw E.Bad { name: "none" } },
+        }
+        this.last = label(t)
+    }
+    name(n: Name, p: Point, k: K) throws(E) -> bool {
+        if (p.x < 0) { throw E.Bad { name: n.raw } }
+        this.last = n.raw + (k == K.High ? "!" : "")
+        this.total += p.x + len(n.tags)
+        return p.y > 0
+    }
+}
+fn label(t: T) -> string {
+    match (t) {
+        T.Leaf { name } => { return name },
+        T.Node { items } => { return "node ${len(items)}" },
+    }
+}
+fn weight(v: V, t: T) throws(E) -> i64 {
+    if (label(t) == "node 0") { throw E.Bad { name: "empty" } }
+    match (v) { V.Pair { a, b } => { return len(a) + len(b) }, _ => { return 0 } }
+}
+fn relay(box: Box, v: V, n: Name) throws(E) {
+    box.put(v, T.Node { items: [T.Leaf { name: "a" }] })
+    box.name(n, Point{ x: 1, y: 2 }, K.Low)
+}
+fn run() throws(E) {
+    const box = Box()
+    const pair = V.Pair { a: "ab", b: [1] }
+    const n = Name{ raw: "file", tags: ["x", "y"] }
+    for (i in 0..50) {
+        relay(box, pair, n)
+        box.put(V.Text { value: "n${i}" }, T.Leaf { name: "leaf ${i}" })
+        if (!box.name(Name{ raw: "r${i}", tags: [] }, Point{ x: i, y: 1 }, K.High)) { print("bad") }
+    }
+    print(box.total, box.last, n.raw, len(n.tags))
+    try { box.name(n, Point{ x: -1, y: 0 }, K.Low) } catch (e: E) { match (e) { E.Bad { name } => { print(name) } } }
+    try { weight(pair, T.Node { items: [] }) } catch (e: E) { match (e) { E.Bad { name } => { print(name) } } }
+    print(weight(pair, T.Leaf { name: "one" }), weight(pair, T.Node { items: [T.Leaf { name: "two" }] }))
+    box.put(V.None, T.Leaf { name: "never" })
+}
+try { run() } catch (e: E) { match (e) { E.Bad { name } => { print("caught", name) } } }

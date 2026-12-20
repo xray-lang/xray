@@ -1,0 +1,23 @@
+// A match with block arms keeps direct method calls in the same body.
+enum E { Bad }
+enum X { Io { message: string }, Other }
+class F { n: i64
+    init() { this.n = 1 }
+    add(k: i64) { this.n += k }
+    risk(k: i64) throws(E) { if (k > 9) { throw E.Bad } }
+}
+fn run(x: X) {
+    const f = F()
+    match (x) { X.Io { message } => { print(message) }, _ => { print("o") } }
+    f.add(1)
+    print(f.n)
+}
+fn guarded(x: X) throws(E) {
+    const f = F()
+    f.risk(1)
+    match (x) { X.Io { message } => { print(message) }, _ => { print("o") } }
+    f.risk(12)
+}
+run(X.Other)
+run(X.Io { message: "io" })
+try { guarded(X.Io { message: "late" }) } catch (e: E) { print("caught") }

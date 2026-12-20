@@ -586,6 +586,29 @@ TEST(invalid_loop_label_recovers_without_revisiting_tokens) {
     teardown();
 }
 
+TEST(misplaced_union_name_recovers_without_revisiting_tokens) {
+    // `union` is a keyword, so this call starts a declaration. A body without
+    // its closing brace used to diagnose the same token forever.
+    setup();
+    Parser parser;
+    DiagSink sink;
+    XrArena *arena = NULL;
+    AstNode *ast = parse_recoverable("fn run() {\n"
+                                     "    union(7)\n"
+                                     "    if (true) { print(1) }\n"
+                                     "    return\n"
+                                     "}\n"
+                                     "var after = 1\n",
+                                     &parser, &sink, 0, &arena);
+
+    ASSERT_NOT_NULL(ast);
+    ASSERT_TRUE(parser.had_error != 0);
+    ASSERT_TRUE(sink.count >= 1 && sink.count < 32);
+
+    release_arena(arena);
+    teardown();
+}
+
 TEST(override_modifier_has_exact_declaration_scope) {
     static const char *const rejected[] = {
         "class A { override static value() {} }",
@@ -739,6 +762,7 @@ RUN_TEST(select_closed_missing_receiver_keeps_following_declaration);
 RUN_TEST(malformed_match_arrow_recovers_without_null_assignment_lhs);
 RUN_TEST(malformed_type_list_recovers_without_unbounded_growth);
 RUN_TEST(invalid_loop_label_recovers_without_revisiting_tokens);
+RUN_TEST(misplaced_union_name_recovers_without_revisiting_tokens);
 RUN_TEST(override_modifier_has_exact_declaration_scope);
 RUN_TEST(removed_oop_member_modifier_drops_invalid_member);
 RUN_TEST(removed_top_level_oop_modifier_drops_invalid_class);

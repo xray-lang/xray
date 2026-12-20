@@ -691,11 +691,15 @@ AstNode *xr_parse_union_declaration(Parser *parser) {
 
     while (xr_parser_healthy(parser) && !xr_parser_check(parser, TK_RBRACE) && !xr_parser_check(parser, TK_EOF)) {
         if (parser->panic_mode) {
+            const char *before_sync = parser->current.start;
             do {
                 xr_parser_synchronize(parser);
                 if (!xr_parser_healthy(parser)) return NULL;
             } while (0);
-            if (xr_parser_check(parser, TK_RBRACE) || xr_parser_check(parser, TK_EOF))
+            /* A token that starts a statement is left for the outer parser:
+             * the closing brace was skipped or is missing. */
+            if (xr_parser_check(parser, TK_RBRACE) || xr_parser_check(parser, TK_EOF) ||
+                parser->current.start == before_sync)
                 break;
             parser->panic_mode = 0;
         }
