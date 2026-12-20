@@ -1,0 +1,124 @@
+name: Paired timing diagnostics
+
+on:
+  push:
+    branches: ['candidate/388-paired-timing-hosts']
+    paths: ['.github/workflows/paired-timing-probe.yml']
+
+permissions:
+  contents: read
+
+env:
+  BASELINE: 7f6152a4fd905d8c87efac2a80f7371e4bd7f876
+  CANDIDATE: 641f111ffc5dbe28e89e2ce9feaf15a531846439
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+  XRAY_WORKERS: '2'
+  VSLANG: '1033'
+
+jobs:
+  pair:
+    name: Paired timing on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            cc: clang
+            cxx: clang++
+          - os: ubuntu-24.04-arm
+            cc: clang-18
+            cxx: clang++-18
+          - os: windows-2022
+            cc: cl
+            cxx: cl
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASELINE }}
+          path: baseline
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CANDIDATE }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18 ninja-build
+      - if: runner.os == 'macOS'
+        run: command -v ninja || brew install ninja
+      - name: Build both clean Release compilers before measuring
+        shell: python
+        run: |
+          import subprocess
+          for side in ("baseline", "candidate"):
+              subprocess.run(["cmake", "-S", side, "-B", side + "-build", "-G", "Ninja",
+                              "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_C_COMPILER=${{ matrix.cc }}",
+                              "-DCMAKE_CXX_COMPILER=${{ matrix.cxx }}"], check=True)
+              subprocess.run(["cmake", "--build", side + "-build", "--parallel", "4",
+                              "--target", "xray"], check=True)
+      - name: Measure unchanged inputs and verify four independent executions per program
+        shell: python
+        run: |
+          import json
+          import os
+          from pathlib import Path
+          import platform
+          import sys
+          root = Path.cwd().resolve()
+          sys.path.insert(0, str(root / "candidate/scripts"))
+          import acceptance_corpus as corpus
+          import acceptance_runner as runner
+
+          keys = {"tests/benchmarks/stdlib/regex/engine_workload.xr",
+                  "bench/native/coro/call_abi/product_stored.xr"}
+          evidence = root / "evidence"
+          evidence.mkdir()
+          (evidence / "host.json").write_text(json.dumps({
+              "platform": platform.platform(), "machine": platform.machine(),
+              "run": os.environ["GITHUB_RUN_ID"], "attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+              "workflow": os.environ["GITHUB_SHA"]}), encoding="utf-8")
+          measurements = []
+          for side in ("baseline", "candidate"):
+              tree = root / side
+              binary = root / (side + "-build") / ("xray.exe" if os.name == "nt" else "xray")
+              cli = corpus.product(tree, binary)
+              identity = cli["identity"]
+              if identity["commit"] != os.environ[side.upper()] or identity["buildProfile"] != "Release":
+                  raise ValueError(f"incorrect {side} compiler")
+              print(side, cli, flush=True)
+              programs = corpus.inputs.discover(tree)["core"]["programs"]
+              selected = [p for p in programs if p["id"] in keys]
+              if {p["id"] for p in selected if runner.semantics.reviewed(p)} != keys or len(selected) != 2:
+                  raise ValueError(f"unreviewed or missing input on {side}")
+              rows = runner.run_programs(tree, selected, binary, jobs=1, timeout=30)
+              data = {"compiler": cli, "inputs": selected, "rows": rows}
+              (evidence / (side + ".json")).write_bytes(corpus.encoded(data))
+              for row in rows:
+                  print(side, row["id"], [(stage, row[stage]["status"], row[stage].get("seconds"))
+                         for stage in runner.STAGES], flush=True)
+              if corpus.product(tree, binary) != cli:
+                  raise ValueError(f"{side} changed during measurement")
+              measurements.append(rows)
+          failures = runner.compare(*measurements)
+          (evidence / "comparison.json").write_bytes(corpus.encoded(failures))
+          for error in failures:
+              print(error, file=sys.stderr)
+          raise SystemExit(int(bool(failures)))
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: paired-timing-${{ matrix.os }}
+          path: evidence
+          if-no-files-found: error
