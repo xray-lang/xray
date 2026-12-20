@@ -2879,7 +2879,7 @@
       }
     },
     {
-      "symbol": "runtime.__finalizerCount",
+      "symbol": "runtime.__liveBytes",
       "signature": "(): i64",
       "declared": false,
       "admitted": false,
@@ -2898,7 +2898,7 @@
       }
     },
     {
-      "symbol": "runtime.__liveBytes",
+      "symbol": "runtime.__liveHandles",
       "signature": "(): i64",
       "declared": false,
       "admitted": false,

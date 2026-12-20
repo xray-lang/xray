@@ -37,15 +37,12 @@ XR_FUNC XrtManagedStatus xrt_native_failure_prepare(XrtValueRoot *, const XrtRun
     XrtManagedPayloadOwners, XrtManagedPending *);
 /* A non-allocating check for services shared with other task roots. */
 XR_FUNC bool xrt_native_values_has_billing(const XrtValueRoot *, const XrtBillingOwner *);
-/* Open a fresh budget attached to an existing live value domain. */
-XR_FUNC XrtManagedStatus xrt_native_values_prepare_in_domain(XrtValueRoot *, const XrtBillingOwner *);
-/* A monitored child opens a fresh budget but contributes to the same domain.
- * An unmonitored parent leaves the child's budget on its usual lazy path. */
-XR_FUNC XrtManagedStatus xrt_native_values_prepare_child(XrtValueRoot *, const XrtValueRoot *parent);
-/* Open a private value context billed to the submitting execution. */
+/* Open a private value context billed to the submitting execution. Every
+ * activation of one execution shares its owner, so the owner's budget and
+ * counters cover the execution as a whole. */
 XR_FUNC XrtManagedStatus xrt_native_values_prepare_shared_billing(XrtValueRoot *, XrtBillingOwner *);
-/* Reads the real owning domain, including a worker borrowing the same bill.
- * A missing or untracked owner leaves the output untouched. */
+/* Reads the root's billing owner. A missing or untracked owner leaves the
+ * output untouched. */
 XR_FUNC bool xrt_native_values_live_counters(const XrtValueRoot *, XrtManagedLiveValues *);
 /* Borrow the same pair of descriptors for native and bytecode operations in this root. */
 XR_FUNC XrtManagedStatus xrt_native_values_channel_i64(XrtValueRoot *, const XrtChannelTypes **, XrtValuePlan **);

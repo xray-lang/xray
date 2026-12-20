@@ -1,52 +1,29 @@
-// runtime — reclamation-domain introspection composed in Xray over private
-// scalar counter reads.
+// runtime — live-value and open-handle counters of the running program.
 //
-// Reclamation is per-coroutine reference counting and nothing else, so there is
-// no collection event to observe or control; this module reports state and
-// changes none. The native entry points are internal `__*` primitives that
-// answer raw counters. Which counters make up a snapshot, and the derived
-// kilobyte reading, are decided here so VM and AOT compile the same Xray
-// semantics rather than one restatement each.
+// Reclamation is reference counting and nothing else: there is no collection
+// event to observe or control, and no collector catches a value that a strong
+// cycle keeps alive. These readings find such a leak. Read a counter before
+// and after the work under test; a count that does not return is a leak.
+//
+// The native entry points are internal `__*` primitives that answer raw
+// counters, so every execution mode reads the same storage. Each reading is
+// independent: work on another task may run between two of them.
 
-const BYTES_PER_KB: f64 = 1024.0
-
-export final class RuntimeInfo {
-    liveBytes: i64
-    liveKB: f64
-    liveObjects: i64
-    finalizerCount: i64
-
-    init(liveBytes: i64, liveKB: f64, liveObjects: i64, finalizerCount: i64) {
-        this.liveBytes = liveBytes
-        this.liveKB = liveKB
-        this.liveObjects = liveObjects
-        this.finalizerCount = finalizerCount
-    }
-}
-
-// A typed view of the current execution-local reclamation domain. The scalar
-// reads are deliberately assembled here: native code exposes counters, never
-// an Xray object shape. The kilobyte reading is derived from the captured byte
-// count rather than fetched independently.
-export fn info() -> RuntimeInfo {
-    var bytes = __liveBytes()
-    return RuntimeInfo(bytes, (bytes.toF64()) / BYTES_PER_KB,
-                       __liveObjects(), __finalizerCount())
-}
-
-// Live memory bytes in the current execution-local reclamation domain.
+// Bytes held by the live values of this execution, all of its tasks included.
+// A program that reads this or liveObjects counts every allocation and release.
 export fn liveBytes() -> i64 {
     return __liveBytes()
 }
 
-// Live object count in the same domain.
+// Live values of this execution, all of its tasks included.
 export fn liveObjects() -> i64 {
     return __liveObjects()
 }
 
-// Registered finalizers in the current execution-local reclamation domain.
-export fn finalizerCount() -> i64 {
-    return __finalizerCount()
+// Host resources this execution holds open, whichever task opened them: files,
+// directories, sockets, TLS sessions and child processes.
+export fn liveHandles() -> i64 {
+    return __liveHandles()
 }
 
 // Live bytes of shared synchronization storage (channels, atomic cells and once

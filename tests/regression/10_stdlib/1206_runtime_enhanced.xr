@@ -40,18 +40,6 @@
 // bugs during the May 2026 burn-in.
 
 import runtime
-// @test runtime.info exposes the backend-independent RC counter set
-@test
-fn test_mem_info_keys() {
-    var info = runtime.info()
-    // Live memory + object stats
-    expect(info.liveBytes >= 0)
-    expect(info.liveKB >= 0.0)
-    expect(info.liveObjects >= 0)
-    expect(info.finalizerCount >= 0)
-    expect(runtime.finalizerCount() >= 0)
-}
-
 
 // @test runtime.liveBytes decreases after collect with dead objects
 @test

@@ -1231,7 +1231,7 @@ provider = "src/base/xunicode.c xr_unicode_is_property"
 deletion_trigger = "rewriting it would fork a shared definition: several hundred code-point ranges whose owner is the unicode tables. It goes with __unicodePropId, when those tables are Xray"
 
 # ============================================================================
-# runtime -- reclamation-domain introspection
+# runtime -- live-value and open-handle counters
 # ============================================================================
 #
 # None of these crosses a host ABI. They read counters the native runtime
@@ -1247,7 +1247,7 @@ abi = "none; reads a live-byte counter"
 ownership = "none"
 effect = "nothrow"
 provider = "src/runtime/native/xnative_values.c xrt_runtime_live_bytes. It reads the live-value counters of the current execution's billing owner, which both backends keep only for a program that references __liveBytes or __liveObjects"
-deletion_trigger = "when the reclamation domain's counters are readable from Xray source, which needs the runtime to expose the domain as a value rather than as ambient per-coroutine state"
+deletion_trigger = "when an execution's counters are readable from Xray source, which needs the runtime to expose the execution as a value rather than as ambient state"
 
 [[leaf]]
 module = "runtime"
@@ -1257,17 +1257,17 @@ abi = "none; reads a live-object counter"
 ownership = "none"
 effect = "nothrow"
 provider = "src/runtime/native/xnative_values.c xrt_runtime_live_objects. It reads the same billing-owner counters as __liveBytes"
-deletion_trigger = "when the reclamation domain's counters are readable from Xray source, which needs the runtime to expose the domain as a value rather than as ambient per-coroutine state"
+deletion_trigger = "when an execution's counters are readable from Xray source, which needs the runtime to expose the execution as a value rather than as ambient state"
 
 [[leaf]]
 module = "runtime"
-symbol = "__finalizerCount"
+symbol = "__liveHandles"
 class = "runtime_leaf"
-abi = "none; reads a registered-finalizer counter"
+abi = "none; reads an open-handle counter"
 ownership = "none"
 effect = "nothrow"
-provider = "src/runtime/native/xnative_values.c xrt_runtime_finalizer_count. It reads the finalization obligations of the current execution's billing owner and answers 0 before the first owned resource"
-deletion_trigger = "when the reclamation domain's counters are readable from Xray source, which needs the runtime to expose the domain as a value rather than as ambient per-coroutine state"
+provider = "src/runtime/native/xnative_values.c xrt_runtime_live_handles. It reads the open host resources of the billing owner that all work of the execution shares, and answers 0 before the first owned resource"
+deletion_trigger = "when an execution's counters are readable from Xray source, which needs the runtime to expose the execution as a value rather than as ambient state"
 
 [[leaf]]
 module = "runtime"

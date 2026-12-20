@@ -1,0 +1,17 @@
+true
+start: 0
+worker task: 1
+main task: 1
+entry holds one: true
+parallel lanes agree: true
+entry holds one: true
+generator body: 1
+entry holds one: true
+task, after its own open: 1
+entry sees the task's file: 1
+task still holds it: true
+after the task: 0
+worker sees the entry's values: true
+50
+end: 0
+true

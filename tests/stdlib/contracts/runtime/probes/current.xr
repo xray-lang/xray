@@ -1,13 +1,9 @@
 import runtime
 
-// cycle-collector-toggle 没有后继：收集器本身没了（任务 247），所以这里也没有
-// 可观察的对照项。契约里该 case 已登记 classification = "removed"。
+// The collector toggle has no successor to observe: the contract registers
+// that case as removed.
 
 assert(runtime.liveBytes() >= 0)
 assert(runtime.liveObjects() >= 0)
-assert(runtime.finalizerCount() >= 0)
-var info = runtime.info()
-assert(info.liveBytes >= 0)
-assert(info.liveObjects >= 0)
-assert(info.finalizerCount >= 0)
+assert(runtime.liveHandles() == 0)
 print("{\"case\":\"heap-counters\",\"outcome\":\"value\",\"value\":true,\"error\":null,\"effects\":{}}")

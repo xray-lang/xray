@@ -35,4 +35,4 @@ fn serve() throws(net.NetError) {
 }
 
 try! serve()
-print(runtime.finalizerCount())
+print(runtime.liveHandles())

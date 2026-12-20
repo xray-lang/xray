@@ -369,7 +369,7 @@ XR_FUNC XrLirHostExternal xr_lir_host_external(XrLirExternKind kind) {
     case XR_LIR_EXTERN_OS_GETPID: return (XrLirHostExternal){"xrt_os_getpid", XR_LIR_I64, 0};
     case XR_LIR_EXTERN_OS_PPID: return (XrLirHostExternal){"xrt_os_ppid", XR_LIR_I64, 0};
     case XR_LIR_EXTERN_OS_UPTIME: return (XrLirHostExternal){"xrt_os_uptime", XR_LIR_F64, 0};
-    case XR_LIR_EXTERN_RUNTIME_FINALIZER_COUNT: return (XrLirHostExternal){"xrt_runtime_finalizer_count", XR_LIR_I64, 0};
+    case XR_LIR_EXTERN_RUNTIME_LIVE_HANDLES: return (XrLirHostExternal){"xrt_runtime_live_handles", XR_LIR_I64, 0};
     case XR_LIR_EXTERN_RUNTIME_LIVE_BYTES: return (XrLirHostExternal){"xrt_runtime_live_bytes", XR_LIR_I64, 0};
     case XR_LIR_EXTERN_RUNTIME_LIVE_OBJECTS: return (XrLirHostExternal){"xrt_runtime_live_objects", XR_LIR_I64, 0};
     case XR_LIR_EXTERN_RUNTIME_SHARED_BYTES: return (XrLirHostExternal){"xrt_runtime_shared_bytes", XR_LIR_I64, 0};

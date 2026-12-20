@@ -89,6 +89,6 @@ log.info("server started", {"port": 8080, "host": "localhost"})
 // Memory module
 import runtime
 runtime.liveObjects()
-let stats: runtime.RuntimeInfo = runtime.info()
-print(stats.liveBytes)
-print(stats.liveObjects)
+let live: i64 = runtime.liveBytes()
+print(live)
+print(runtime.liveHandles())

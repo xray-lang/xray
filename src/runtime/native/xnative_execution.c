@@ -1865,7 +1865,7 @@ XR_FUNC XrtExecutionStatus xrt_run_embedded_test_action(const XrtLocationOwner *
 struct XrtTestSession {
     XrtModuleLayout *layout;
     XrtModuleState *state;
-    const XrtBillingOwner *monitoring_billing; /* Borrowed from State. */
+    XrtBillingOwner *billing; /* Borrowed from State, which every action shares. */
     XrtValueRoot native_root;
     const XrtNativeTestFile *native_file;
     XrtLocationOwner *locations;
@@ -1882,13 +1882,12 @@ XR_FUNC XrtManagedStatus xrt_test_session_create(const XrtModuleLayoutSpec *spec
     if (spec) {
         XrtBillingOwner *billing = NULL;
         status = xrt_billing_owner_new(NULL, SIZE_MAX, &billing);
-        if (status == XRT_MANAGED_OK && track_live_values)
-            status = xrt_billing_track_live_values(billing, NULL);
+        if (status == XRT_MANAGED_OK && track_live_values) xrt_billing_track_live_values(billing);
         if (status == XRT_MANAGED_OK)
             status = xrt_module_layout_new(billing, spec, code, &session->layout);
         if (status == XRT_MANAGED_OK)
             status = xrt_module_state_new(session->layout, billing, &session->state);
-        if (status == XRT_MANAGED_OK && track_live_values) session->monitoring_billing = billing;
+        if (status == XRT_MANAGED_OK) session->billing = billing;
         if (billing) xrt_billing_owner_drop(billing);
     }
     if (status != XRT_MANAGED_OK) {
@@ -1899,8 +1898,8 @@ XR_FUNC XrtManagedStatus xrt_test_session_create(const XrtModuleLayoutSpec *spec
     return XRT_MANAGED_OK;
 }
 
-XR_FUNCDEF const XrtBillingOwner *xrt_test_session_monitoring_billing(const XrtTestSession *session) {
-    return session->monitoring_billing;
+XR_FUNCDEF XrtBillingOwner *xrt_test_session_billing(const XrtTestSession *session) {
+    return session->billing;
 }
 
 XR_FUNC XrtExecutionStatus xrt_test_session_run(XrtTestSession *session, XrtTestSessionStep step,
@@ -1964,8 +1963,8 @@ static XrtExecutionStatus native_test_step(void *context, XrtModuleLayout *layou
     }
     root->track_live_values = execution_tracks_live_values(file->flags);
     XrtBillingOwner *billing = NULL;
-    XrtManagedStatus status = session->monitoring_billing
-        ? xrt_native_values_prepare_in_domain(root, session->monitoring_billing)
+    XrtManagedStatus status = session->billing
+        ? xrt_native_values_prepare_shared_billing(root, session->billing)
         : xrt_native_values_prepare(root, &billing);
     if (status != XRT_MANAGED_OK) {
         *action->failure = (XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,

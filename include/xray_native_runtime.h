@@ -235,7 +235,7 @@ XRAY_API double xrt_os_uptime(uint32_t source_id);
 /* Relinquish the current OS thread without yielding its Xray task. */
 XRAY_API void xrt_sys_thread_yield(uint32_t source_id);
 /* Read actual registered host release obligations. */
-XRAY_API int64_t xrt_runtime_finalizer_count(uint32_t source_id);
+XRAY_API int64_t xrt_runtime_live_handles(uint32_t source_id);
 XRAY_API int64_t xrt_runtime_live_bytes(uint32_t source_id);
 XRAY_API int64_t xrt_runtime_live_objects(uint32_t source_id);
 /* Read process-wide live backing bytes owned by shared synchronization objects. */

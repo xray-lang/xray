@@ -29,7 +29,7 @@ order: 023
 | `parallel` | 结构化 CPU 并行 |
 | `path` | 路径操作 |
 | `regex` | 正则 |
-| `runtime` | 运行时信息与堆内省 |
+| `runtime` | 存活值、打开句柄与共享同步存储的计数 |
 | `sync` | 协程同步原语 |
 | `sys` | OS 线程与底层同步接口 |
 | `text` | Unicode 文本变换 |
@@ -67,7 +67,7 @@ The full set of 27 stdlib modules (native, pure Xray, or mixed) is documented in
 | `parallel` | structured CPU parallelism |
 | `path` | path manipulation |
 | `regex` | regular expressions |
-| `runtime` | runtime information and heap introspection |
+| `runtime` | counters of live values, open handles and shared synchronization storage |
 | `sync` | coroutine synchronization primitives |
 | `sys` | OS-thread and low-level synchronization surface |
 | `text` | Unicode text transforms |

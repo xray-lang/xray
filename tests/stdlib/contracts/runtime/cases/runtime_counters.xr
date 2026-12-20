@@ -1,0 +1,7 @@
+// VM/AOT contract: each counter reads the running execution on both backends.
+import runtime
+
+print(runtime.liveBytes() >= 0)
+print(runtime.liveObjects() >= 0)
+print(runtime.liveHandles())
+print(runtime.sharedBytes() >= 0)
