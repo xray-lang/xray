@@ -185,8 +185,8 @@ XR_FUNC bool xr_lir_tuple_field_type(const XrLirModule *m, XrLirType type, XrLir
     XrLirTypeView shape;
     bool optional_i64 = xr_lir_type_view(m, type, &shape) == XR_LIR_OK &&
         shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_I64;
-    return !array_element && (type == XR_LIR_I64 || type == XR_LIR_U8 || type == XR_LIR_I1 || type == XR_LIR_F64 ||
-        type == XR_LIR_RUNE || xr_lir_recursive_array_sum_type(m, type) || xr_lir_map_element(type) ||
+    return !array_element && (lir_inline_scalar(type) || xr_lir_internal_fixed_array_type(m, type) ||
+        xr_lir_recursive_array_sum_type(m, type) || xr_lir_map_element(type) ||
         xr_lir_json_scalar_type(m, type) || xr_lir_json_map_element(m, type) || xr_lir_record_map_element(m, type) ||
         type == XR_LIR_STRING || optional_i64 || xr_lir_channel_endpoint(type) || xr_lir_inline_aggregate_type(m, type) ||
         lir_payloadless_nominal_enum(m, type) || xr_lir_timeout_union(m,type,NULL) ||
@@ -486,7 +486,7 @@ static bool lir_record_fields_valid(const XrLirModule *m, const XrLirRecordField
                     xr_lir_channel_endpoint(field.type) ||
                     (allow_class_fields && xr_lir_readonly_class_map(field.type) &&
                         !(field.flags & XR_LIR_RECORD_MUTABLE)) ||
-                    (!allow_class_fields && (xr_lir_map_value_type(m, field.type) ||
+                    (!allow_class_fields && (lir_inline_scalar(field.type) || xr_lir_map_value_type(m, field.type) ||
                         xr_lir_record_scalar_optional(m, field.type) || xr_lir_json_scalar_type(m, field.type) ||
                         xr_lir_internal_fixed_array_type(m, field.type) || xr_lir_record_rune_enum(m, field.type) ||
                         xr_lir_invoke_string_array_enum(m, field.type) || xr_lir_record_callback_enum(m, field.type))) ||

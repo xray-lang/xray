@@ -171,7 +171,8 @@ static inline bool xr_lir_identity_free_owner(XrLirType type, XrLirType element)
         element == XR_LIR_U64 || element == XR_LIR_F64 || element == XR_LIR_STRING);
 }
 /* Formal types that may receive a transferred reference. The verifier also
- * requires an Array formal's element to satisfy xr_lir_identity_free_owner. */
+ * requires an Array formal's element to satisfy xr_lir_identity_free_owner
+ * or to have its own inline Array row. */
 static inline bool xr_lir_consumable_type(XrLirType type) {
     return type == XR_LIR_STRING || type == XR_LIR_ARRAY || type == XR_LIR_MAP_STRING_I64;
 }

@@ -204,15 +204,16 @@ static bool lower_consuming_call(LowerFunction *f, uint32_t b, const XrXirInstru
     return true;
 }
 
-/* The twin's entry block adopts each consumed formal before any other use. */
+/* The entry block adopts each consumed formal before any other use. */
 static bool lower_adopt_formals(LowerFunction *f) {
     Lower *c = f->owner;
-    if (!f->consuming) return true;
-    const uint8_t *formals = c->consumed[c->function];
+    const uint8_t *formals = f->consuming ? c->consumed[c->function] : NULL;
     for (uint32_t p = 0; p < f->source->parameter_count; ++p) {
-        if (!lower_formal_consumed(formals[p])) continue;
+        bool moved = lower_moved_ref_adopted(c, f->source, p);
+        if (!moved && (!formals || !lower_formal_consumed(formals[p]))) continue;
         XrLirValue formal = f->values[p];
-        XrLirInstruction adopt = {.op = XR_LIR_PARAMETER_ADOPT, .type = lower_type(c, f->source->parameters[p]),
+        XrLirInstruction adopt = {.op = XR_LIR_PARAMETER_ADOPT,
+            .type = moved ? XR_LIR_ARRAY : lower_type(c, f->source->parameters[p]),
             .operands = &formal, .operand_count = 1, .source = lower_source(c)};
         if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[0], &adopt, &f->values[p]))) return false;
     }

@@ -699,6 +699,41 @@ add_test(NAME lir_sum_carrier_gate COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURC
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
     --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/sum-carrier-gate" ${lir_c_native_options})
 set_tests_properties(lir_sum_carrier_gate PROPERTIES LABELS "unit;lir;native" TIMEOUT 180)
+# A ref parameter whose payload has no reference carrier travels by value. The
+# owners program appends 200000 times through such a parameter, so a copy of the
+# backing at each call would exceed the command budget.
+set(lir_value_record-scalar-widths "-128 65535 -2147483648 4294967295 18446744073709551615 1.5 255 -32768 true z -1,127 0 2147483647 0 0 3.0 0 32767 true z -1,-1 11 6 8 70,-65537 65535 255 4")
+set(lir_value_value-ref-parameters "2 2.5 1 1.5,12 6 true 12,20 10 10,big 21 99 2 true 21,small false 7.0,17 17,0 0.5 2,21 0.5,2 65535 false,3 65535 false,4 0 true,true 4 four")
+set(lir_value_value-ref-owners "3 30 n4 44,4 4 3 1,2 gb gbk3k2k1. 5,2 1 2,2 1 a 1,0 2 12,1 3 12,3 3 13,1 a,4 4 2 1,0 1 7,0 3,1 0 x,x1-0 2 1,x1-2 2 1,x1k2k1. x,200000")
+foreach(program IN ITEMS record-scalar-widths value-ref-parameters value-ref-owners)
+    string(REPLACE "-" "_" case "lir_${program}")
+    add_test(NAME ${case} COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_sum_types.py"
+        --vm-driver $<TARGET_FILE:lir_vm_run> --source-driver $<TARGET_FILE:lir_c_run>
+        --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"
+        --include "${PROJECT_SOURCE_DIR}/include" --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
+        --program tests/lir/programs/${program}.xr --expect "${lir_value_${program}}" --command-timeout 30
+        --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
+        --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/${program}" ${lir_c_native_options})
+    set_tests_properties(${case} PROPERTIES LABELS "unit;lir;vm;native;ownership" TIMEOUT 120)
+endforeach()
+set(lir_refuse_throws "INVOKE is not supported")
+set(lir_refuse_suspends "by-value ref parameter of a function that may be cancelled")
+set(lir_refuse_defer "by-value ref parameter of a function with a defer")
+set(lir_refuse_capture "FUNCTION_REF captured physical binding transport")
+foreach(reason IN ITEMS throws suspends capture defer)
+    set(program value-ref-${reason}-reject)
+    add_test(NAME lir_value_ref_${reason}_reject COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_sum_types.py"
+        --vm-driver $<TARGET_FILE:lir_vm_run> --source-driver $<TARGET_FILE:lir_c_run>
+        --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"
+        --include "${PROJECT_SOURCE_DIR}/include" --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
+        --program tests/lir/programs/${program}.xr --refuse "${lir_refuse_${reason}}" --command-timeout 30
+        --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
+        --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/${program}" ${lir_c_native_options})
+    set_tests_properties(lir_value_ref_${reason}_reject PROPERTIES LABELS "unit;lir;vm;native" TIMEOUT 120)
+endforeach()
+add_test(NAME test_lir_cli_value_refs COMMAND ${XRAY_PYTHON}
+    "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_value_refs.py" $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
+set_tests_properties(test_lir_cli_value_refs PROPERTIES LABELS "lir;cli;vm;native" TIMEOUT 120)
 add_test(NAME lir_sum_tag_width COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_sum_tag_width.py"
     --vm-driver $<TARGET_FILE:lir_vm_run> --source-driver $<TARGET_FILE:lir_c_run>
     --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"

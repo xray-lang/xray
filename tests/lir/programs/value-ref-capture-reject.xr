@@ -1,0 +1,14 @@
+// The closure would keep a binding that ends with the moved value.
+struct Point { x: i64 }
+
+fn step(p: ref Point) -> i64 {
+    var read = fn() -> i64 { return p.x }
+    p.x = p.x + 1
+    return read()
+}
+
+fn run() -> i64 {
+    var point = Point{x: 0}
+    return step(ref point) + point.x
+}
+print(run())
