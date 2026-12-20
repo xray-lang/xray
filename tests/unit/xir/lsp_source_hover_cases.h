@@ -63,7 +63,8 @@ static XrXirStatus lsp_hover_typed_once(const char *root,XrCompileResourceLimits
 #define HOVER_DISPLAY_TYPE "Array<Array<Array<Array<Array<Array<Array<Array<Array<string>>>>>>>>>"
     static const char typed[]="fn nested(rows:" HOVER_SOURCE_TYPE ")->" HOVER_SOURCE_TYPE " { return rows }\n"
         "fn generic<T>(x:T)->T { return x }\n"
-        "fn apply(action:fn(ref i64)->i64,value:ref i64)->i64 { return action(ref value) }\n";
+        "fn apply(action:fn(ref i64)->i64,value:ref i64)->i64 { return action(ref value) }\n"
+        "unsafe fn poke(at:i64)->i64 { return at }\n";
     XlspSourceDocument doc={uri,typed,strlen(uri),sizeof(typed)-1,9};
     if(status==XR_XIR_OK)status=xlsp_source_snapshot_build(&request,&doc,1,0,&snapshot,NULL,NULL);
     xr_compile_session_free(session);session=NULL;
@@ -78,6 +79,11 @@ static XrXirStatus lsp_hover_typed_once(const char *root,XrCompileResourceLimits
     if(status==XR_XIR_OK) {
         status=xlsp_source_hover(snapshot,uri,strlen(uri),(XrLspPosition){2,10},&text);
         if(status==XR_XIR_OK)CHECK(!strcmp(text.text,"parameter action: fn(ref i64) -> i64 [root: UNRESOLVED]"));
+    }
+    if(status==XR_XIR_OK) {
+        xlsp_source_hover_free(&text);
+        status=xlsp_source_hover(snapshot,uri,strlen(uri),(XrLspPosition){3,11},&text);
+        if(status==XR_XIR_OK)CHECK(!strcmp(text.text,"unsafe fn poke(at: i64) -> i64"));
     }
 done:
     xlsp_source_hover_free(&text);xlsp_source_snapshot_free(snapshot);

@@ -51,10 +51,10 @@ fn xray_codegen_opaque(value: u64) -> u64 {
 fn xray_mem_bulk(dst: i64, src: i64, n: i64) -> i64 {
     var d = mem.mutPtr<u8>(dst)
     var s = mem.mutPtr<u8>(src)
-    mem.copy(d, s, n)
-    mem.move(d, s, n)
-    mem.set(d, 0, n)
-    return mem.compare(d, s, n)
+    unsafe { mem.copy(d, s, n) }
+    unsafe { mem.move(d, s, n) }
+    unsafe { mem.set(d, 0, n) }
+    return unsafe { mem.compare(d, s, n) }
 }
 
 fn xray_mem_mmio_shape(addr: i64) -> i64 {

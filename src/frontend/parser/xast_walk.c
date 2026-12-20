@@ -899,7 +899,8 @@ static bool write_payload(const AstNode *n, SigBuf *s) {
         case AST_FUNCTION_DECL:
         case AST_FUNCTION_EXPR:
             sig_name(s, "name", n->as.function_decl.name);
-            if (n->as.function_decl.nosuspend.span.line) sig_add(s, " nosuspend");
+            if (n->as.function_decl.modifiers.unsafe.span.line) sig_add(s, " unsafe");
+            if (n->as.function_decl.modifiers.nosuspend.span.line) sig_add(s, " nosuspend");
             if (n->as.function_decl.throws_clause.syntax != XR_THROWS_OMITTED) {
                 sig_add(s, " throws=%u", (unsigned) n->as.function_decl.throws_clause.syntax);
                 sig_type_ref(s, n->as.function_decl.throws_clause.type);
@@ -939,7 +940,8 @@ static bool write_payload(const AstNode *n, SigBuf *s) {
             return true;
         case AST_METHOD_DECL:
             sig_name(s, "name", n->as.method_decl.name);
-            if (n->as.method_decl.nosuspend.span.line) sig_add(s, " nosuspend");
+            if (n->as.method_decl.modifiers.unsafe.span.line) sig_add(s, " unsafe");
+            if (n->as.method_decl.modifiers.nosuspend.span.line) sig_add(s, " nosuspend");
             if (n->as.method_decl.throws_clause.syntax != XR_THROWS_OMITTED) {
                 sig_add(s, " throws=%u", (unsigned) n->as.method_decl.throws_clause.syntax);
                 sig_type_ref(s, n->as.method_decl.throws_clause.type);
@@ -973,7 +975,7 @@ static bool write_payload(const AstNode *n, SigBuf *s) {
             return true;
         case AST_INTERFACE_METHOD:
             sig_name(s, "name", n->as.interface_method.name);
-            if (n->as.interface_method.nosuspend.span.line) sig_add(s, " nosuspend");
+            if (n->as.interface_method.modifiers.nosuspend.span.line) sig_add(s, " nosuspend");
             if (n->as.interface_method.throws_clause.syntax != XR_THROWS_OMITTED) {
                 sig_add(s, " throws=%u", (unsigned) n->as.interface_method.throws_clause.syntax);
                 sig_type_ref(s, n->as.interface_method.throws_clause.type);

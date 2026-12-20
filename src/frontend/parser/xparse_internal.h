@@ -157,9 +157,10 @@ XR_FUNC void xr_parser_observe_arrow(Parser *parser, const Token *token, bool va
 
 // Soft-keyword helpers: TK_NAME tokens whose lexeme equals the given string.
 XR_FUNC bool xr_parser_check_name(Parser *parser, const char *name);
-XR_FUNC bool xr_parser_check_nosuspend_fn(Parser *parser);
-/* Consume a previously confirmed adjacent declaration prefix. */
-XR_FUNC XrNosuspendDeclSyntax xr_parser_take_nosuspend_fn(Parser *parser);
+/* True at 'unsafe' or 'nosuspend' when modifiers alone lead to 'fn' on this line. */
+XR_FUNC bool xr_parser_check_modified_fn(Parser *parser);
+/* Consumes the confirmed modifiers and 'fn'. Reports a repeated or misplaced one. */
+XR_FUNC bool xr_parser_take_modified_fn(Parser *parser, XrFunctionModifiers *modifiers);
 XR_FUNC bool xr_parser_match_name(Parser *parser, const char *name);
 
 /* ========== Error Helpers ========== */

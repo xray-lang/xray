@@ -100,7 +100,8 @@ XR_FUNC XrXirStatus xr_xir_compile_source_snapshot_syntax_copy(XrXirSourceSnapsh
         bool absent=fact->role==XR_XIR_SOURCE_SYNTAX_NONE||fact->role==XR_XIR_SOURCE_SYNTAX_CLOSURE||fact->role==XR_XIR_SOURCE_SYNTAX_RECEIVER;
         if((uint32_t)fact->role>XR_XIR_SOURCE_SYNTAX_UNRESOLVED||fact->name.module!=decl->range.module||fact->name.module>=view->module_count||
             (fact->role!=XR_XIR_SOURCE_SYNTAX_UNRESOLVED&&!query_syntax_range(view,fact->name,absent))||
-            (fact->flags&~(XR_XIR_SOURCE_SYNTAX_STATIC|XR_XIR_SOURCE_SYNTAX_INFERRED_BINDING))||
+            (fact->flags&~(XR_XIR_SOURCE_SYNTAX_STATIC|XR_XIR_SOURCE_SYNTAX_INFERRED_BINDING|XR_XIR_SOURCE_SYNTAX_UNSAFE))||
+            ((fact->flags&XR_XIR_SOURCE_SYNTAX_UNSAFE)&&(absent||decl->kind!=XR_XIR_SOURCE_FUNCTION))||
             ((fact->flags&XR_XIR_SOURCE_SYNTAX_STATIC)&&fact->role!=XR_XIR_SOURCE_SYNTAX_METHOD)||
             ((fact->flags&XR_XIR_SOURCE_SYNTAX_INFERRED_BINDING)&&
                 (fact->role!=XR_XIR_SOURCE_SYNTAX_NAME||decl->kind!=XR_XIR_SOURCE_BINDING)))return XR_XIR_BAD_STRUCTURE;

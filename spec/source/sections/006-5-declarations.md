@@ -116,8 +116,8 @@ var (q, r) = divmod(17, 5)
 
 <!-- xr-source:grammar 006-5-declarations-grammar-02 -->
 ```ebnf
-FnDecl ::= AttrList? Visibility? 'nosuspend'? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
-           // The nosuspend modifier is allowed on module-level declarations.
+FnDecl ::= AttrList? Visibility? 'unsafe'? 'nosuspend'? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+           // The unsafe and nosuspend modifiers are allowed on module-level declarations.
 ThrowsClause ::= 'throws' ('(' Type ')')?
 ParamList ::= Param (',' Param)* ','?
 Param     ::= Identifier ':' ParamType ('=' Expression)?
@@ -494,6 +494,49 @@ allow = []
 
 模块级函数、class 方法和接口方法要求用 `nosuspend fn` 声明不挂起承诺。函数自身的承诺和参数的 callable 类型由各自的源位置表达。参数写作 `callback: nosuspend fn(T) -> R`。接口见证与 class 覆写的定义检查、跨包派发规则见 [执行模型 §3.2](spec/source/accepted/335-coroutine-execution-and-scheduler-cn.md#32-动态派发的挂起推导c2)。
 
+#### `unsafe fn`：由调用者保证前提的函数
+
+有些函数的前提编译器查不了，例如"这个地址起的 `count` 个字节可读"。用 `unsafe fn` 声明它们，调用处就必须写 `unsafe { }`：
+
+<!-- xr-source:example decl-unsafe-fn -->
+```xray @id=decl-unsafe-fn
+import mem
+
+// 调用者保证：从 address 起的 count 个字节有效。
+unsafe fn total(address: Ptr<u8>, count: i64) -> i64 {
+    var sum = 0
+    for (var i = 0; i < count; i++) {
+        sum += unsafe { address[i] } as i64
+    }
+    return sum
+}
+
+// buffer 同时给出地址和长度，所以这个函数自己就能保证前提，调用者不用写 unsafe。
+fn totalOf(buffer: mem.Buffer) -> i64 {
+    return unsafe { total(buffer.borrowPtr(), len(buffer)) }
+}
+
+fn main() {
+    var buffer = mem.Buffer(4)
+    unsafe { mem.set(buffer.borrowPtr(), 2, len(buffer)) }
+    print(totalOf(buffer))   // 输出：8
+}
+
+main()
+```
+<!-- /xr-source -->
+
+规则：
+
+- 模块级函数，以及 class、struct 和 enum 的静态方法与实例方法都可以标记。`unsafe` 写在 `nosuspend` 之前，其他修饰符写在 `unsafe` 之前，如 `private static unsafe fn`。构造器、运算符、局部函数、匿名函数和测试函数不能标记。
+- 调用必须直接写在 `unsafe { }` 内，包括 `go` 调用和其他模块的函数。`for` 循环隐式调用的 `iterator()` 也受同样的检查。
+- 标记不会让函数体变成 `unsafe` 块。体内读写裸指针或调用其他 `unsafe fn`，仍要写 `unsafe { }`。
+- `unsafe fn` 不是函数值：不能赋给变量、作为实参传递，也不能取成绑定方法值。需要函数值时，写一个自己保证前提的普通函数或闭包来包装它。
+- 接口方法不能标记，`unsafe` 方法也不能实现接口要求。重写方法的标记必须与被重写的方法相同。
+- 标记是公开签名的一部分，计入模块接口摘要。
+
+标准库中，凡是由调用者保证地址有效的函数都应声明为 `unsafe fn`。能自己检查清楚的函数不标记。
+
 #### 完整可运行示例
 
 当匿名函数字面量直接处于已声明的 `no_suspend` callable 期望上下文时，该上下文为这个新函数建立必须验证的承诺。函数体在定义处按当前泛型约束检查，未知或可能挂起的调用均拒绝；特化不得补足缺失证明。捕获的普通 callable 不会因此获得承诺。该期望上下文也可由 §2.8 的 `nosuspend fn` 类型前缀直接给出；已构造的普通函数值不能按实现体推导强化；脱离受限上下文的匿名函数仍是普通 callable。
@@ -547,11 +590,12 @@ ClassDecl ::= AttrList? Visibility? 'final'? 'class' Identifier TypeParams?
               ('extends' NamedType)?
               ('implements' NamedType (',' NamedType)*)?
               '{' ClassMember* '}'
-ClassMember ::= FieldDecl | MethodDecl | NosuspendMethodDecl | InitDecl | StaticBlock
+ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | InitDecl | StaticBlock
 StaticBlock ::= 'static' Block
 FieldDecl ::= Modifier* Identifier ':' Type ('=' Expression)?
 MethodDecl ::= Modifier* MethodSignature Block
-NosuspendMethodDecl ::= Modifier* 'nosuspend' 'fn' MethodSignature Block
+UnsafeMethodDecl ::= Modifier* 'unsafe' 'fn' MethodSignature Block
+NosuspendMethodDecl ::= Modifier* 'unsafe'? 'nosuspend' 'fn' MethodSignature Block
 MethodSignature ::= Identifier '(' ParamList? ')' ThrowsClause? ReturnType?
 InitDecl ::= 'init' '(' ParamList? ')' ThrowsClause? Block
 Modifier  ::= 'private' | 'protected' | 'static' | 'const'
@@ -791,7 +835,7 @@ StructDecl ::= AttrList? Visibility? 'packed'? 'struct' Identifier TypeParams?
                ('align' '(' IntegerLiteral ')')?
                ('implements' NamedType (',' NamedType)*)?
                '{' StructMember* '}'
-StructMember ::= FieldDecl | MethodDecl | InitDecl | StaticBlock
+StructMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | InitDecl | StaticBlock
 ```
 <!-- /xr-source -->
 
@@ -1010,8 +1054,8 @@ EnumDecl       ::= AttrList? Visibility? 'enum' Identifier TypeParams?
 EnumVariant    ::= Identifier
                  | Identifier '{' EnumFieldDecl (',' EnumFieldDecl)* ','? '}'
 EnumFieldDecl  ::= Identifier ':' Type
-EnumMethod     ::= ('ref' | 'move')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
-                 | 'static' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+EnumMethod     ::= ('ref' | 'move')? ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+                 | 'static' ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
 ```
 <!-- /xr-source -->
 
@@ -1452,8 +1496,8 @@ The new XIR admits flat Tuple `var` / `const` destructuring with identifier or `
 
 <!-- xr-source:grammar 006-5-declarations-grammar-02 -->
 ```ebnf
-FnDecl ::= AttrList? Visibility? 'nosuspend'? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
-           // The nosuspend modifier is allowed on module-level declarations.
+FnDecl ::= AttrList? Visibility? 'unsafe'? 'nosuspend'? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+           // The unsafe and nosuspend modifiers are allowed on module-level declarations.
 ThrowsClause ::= 'throws' ('(' Type ')')?
 ParamList ::= Param (',' Param)* ','?
 Param     ::= Identifier ':' ParamType ('=' Expression)?
@@ -1823,6 +1867,50 @@ Run `xray verify --contract perf-contracts.toml`. Missing symbols, unknown artif
 
 Write `nosuspend fn` on a module-level function, class method or interface method requirement to promise non-suspension. A function's own promise and a callable parameter's type appear at their respective source locations. Write the parameter as `callback: nosuspend fn(T) -> R`. See [execution model §3.2](spec/source/accepted/335-coroutine-execution-and-scheduler-cn.md#32-动态派发的挂起推导c2) for definition-time checks on witnesses and overrides and for dispatch across packages.
 
+#### `unsafe fn`: the caller keeps the promise
+
+Some functions have preconditions the compiler cannot check, such as "`count` bytes starting at this address are readable". Declare them `unsafe fn`, and every call must appear in `unsafe { }`:
+
+<!-- xr-source:example decl-unsafe-fn -->
+```xray @id=decl-unsafe-fn
+import mem
+
+// The caller promises that count bytes starting at address are valid.
+unsafe fn total(address: Ptr<u8>, count: i64) -> i64 {
+    var sum = 0
+    for (var i = 0; i < count; i++) {
+        sum += unsafe { address[i] } as i64
+    }
+    return sum
+}
+
+// A buffer gives both the address and the length, so this function keeps the
+// promise itself and its callers need no unsafe block.
+fn totalOf(buffer: mem.Buffer) -> i64 {
+    return unsafe { total(buffer.borrowPtr(), len(buffer)) }
+}
+
+fn main() {
+    var buffer = mem.Buffer(4)
+    unsafe { mem.set(buffer.borrowPtr(), 2, len(buffer)) }
+    print(totalOf(buffer))   // prints 8
+}
+
+main()
+```
+<!-- /xr-source -->
+
+Rules:
+
+- Module-level functions and the static and instance methods of classes, structs and enums can be marked. Write `unsafe` before `nosuspend`, and every other modifier before `unsafe`, as in `private static unsafe fn`. Constructors, operators, local functions, function literals and test functions cannot be marked.
+- The call must appear directly inside `unsafe { }`. That includes `go` calls and functions of another module. The implicit `iterator()` call of a `for` loop is checked the same way.
+- The marker does not turn the body into an `unsafe` block. Reading or writing a raw pointer in the body, or calling another `unsafe fn`, still needs `unsafe { }`.
+- An `unsafe fn` is not a function value: it cannot be assigned, passed as an argument, or taken as a bound method value. Where a function value is needed, wrap it in an ordinary function or closure that keeps the promise itself.
+- An interface method cannot be marked, and an `unsafe` method cannot satisfy an interface requirement. An override must be marked exactly when the method it overrides is.
+- The marker is part of the public signature and counts in the module interface digest.
+
+In the standard library, every function whose caller must guarantee a valid address should be declared `unsafe fn`. A function that can check its own precondition is not marked.
+
 #### Worked Examples
 
 A function literal directly checked against an explicitly declared `no_suspend` callable context receives that obligation for its new function definition. Its body is checked under the current generic constraints; unknown or potentially suspending calls reject, and specialization cannot supply a missing proof. Captured ordinary callables do not acquire the promise. The `nosuspend fn` type prefix in §2.8 can directly supply this expected context. Inference from the body cannot strengthen an already constructed ordinary function value. Without a restricted context, a function literal remains an ordinary callable.
@@ -1876,11 +1964,12 @@ ClassDecl ::= AttrList? Visibility? 'final'? 'class' Identifier TypeParams?
               ('extends' NamedType)?
               ('implements' NamedType (',' NamedType)*)?
               '{' ClassMember* '}'
-ClassMember ::= FieldDecl | MethodDecl | NosuspendMethodDecl | InitDecl | StaticBlock
+ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | InitDecl | StaticBlock
 StaticBlock ::= 'static' Block
 FieldDecl ::= Modifier* Identifier ':' Type ('=' Expression)?
 MethodDecl ::= Modifier* MethodSignature Block
-NosuspendMethodDecl ::= Modifier* 'nosuspend' 'fn' MethodSignature Block
+UnsafeMethodDecl ::= Modifier* 'unsafe' 'fn' MethodSignature Block
+NosuspendMethodDecl ::= Modifier* 'unsafe'? 'nosuspend' 'fn' MethodSignature Block
 MethodSignature ::= Identifier '(' ParamList? ')' ThrowsClause? ReturnType?
 InitDecl ::= 'init' '(' ParamList? ')' ThrowsClause? Block
 Modifier  ::= 'private' | 'protected' | 'static' | 'const'
@@ -2120,7 +2209,7 @@ StructDecl ::= AttrList? Visibility? 'packed'? 'struct' Identifier TypeParams?
                ('align' '(' IntegerLiteral ')')?
                ('implements' NamedType (',' NamedType)*)?
                '{' StructMember* '}'
-StructMember ::= FieldDecl | MethodDecl | InitDecl | StaticBlock
+StructMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | InitDecl | StaticBlock
 ```
 <!-- /xr-source -->
 
@@ -2339,8 +2428,8 @@ EnumDecl       ::= AttrList? Visibility? 'enum' Identifier TypeParams?
 EnumVariant    ::= Identifier
                  | Identifier '{' EnumFieldDecl (',' EnumFieldDecl)* ','? '}'
 EnumFieldDecl  ::= Identifier ':' Type
-EnumMethod     ::= ('ref' | 'move')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
-                 | 'static' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+EnumMethod     ::= ('ref' | 'move')? ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+                 | 'static' ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
 ```
 <!-- /xr-source -->
 

@@ -6,7 +6,7 @@ fn run() {
     const input = unsafe { source.borrowPtr() }
     const output = unsafe { target.borrowPtr() }
     const before = target.asBytes()
-    mem.copy(output, input, 8)
+    unsafe { mem.copy(output, input, 8) }
     print(before[0])
 }
 run()

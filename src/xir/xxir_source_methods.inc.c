@@ -65,6 +65,7 @@ static bool source_static_select(SourceContext *ctx, AstNode *node, SourceName *
 }
 static bool source_static_value(SourceContext *ctx, AstNode *node, SourceStaticMethod *selected,
     SourceExpectedType expected, SourceValue *value) {
+    if (!source_unsafe_value(ctx, node, selected->method->index)) return false;
     const XrXirFunction *function = &ctx->functions[selected->method->index];
     uint32_t count = function->parameter_count;
     for (uint32_t p = 0; p < count; ++p) {
@@ -322,6 +323,7 @@ static bool source_member_value(SourceContext *ctx, AstNode *node, SourceName *b
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "static method value requires type-qualified access");
     if (identity->member_access && ctx->identities[ctx->function].nominal_owner != identity->nominal_owner)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "method value requires its declaration owner");
+    if (!source_unsafe_value(ctx, node, method->index)) return false;
     if(source_class_virtual_method(ctx,method)) {
         if(type_arguments->count)return source_fail(ctx,node,XR_XIR_BAD_TYPE,"virtual class method requires a closed declaration");
         return source_class_method_reference(ctx,node,receiver,method,value);
@@ -387,7 +389,7 @@ static bool source_nominal_methods(SourceContext *ctx, uint32_t *next) {
             if (!node || node->type != AST_METHOD_DECL)
                 return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"nominal method declaration is malformed");
             MethodDeclNode *method = &node->as.method_decl;
-            if (method->nosuspend.span.line && (owner->node->type != AST_CLASS_DECL || method->is_constructor))
+            if (method->modifiers.nosuspend.span.line && (owner->node->type != AST_CLASS_DECL || method->is_constructor))
                 return source_fail(ctx, node, XR_XIR_BAD_TYPE, "nosuspend fn requires an ordinary class method");
             if (method->is_constructor) {
                 if (enumeration) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"enum variants provide construction");
@@ -430,8 +432,9 @@ static bool source_nominal_methods(SourceContext *ctx, uint32_t *next) {
             ctx->identities[index] = (XrXirFunctionIdentity) {owner->module,
                 access ? 0 : ctx->nominals.declarations[d].exported, d + 1, access, 0,
                 method->is_override?XR_XIR_FUNCTION_OVERRIDE:0, method->is_static ? XR_XIR_STATIC_METHOD : XR_XIR_READ_METHOD, 0, 0, 0, 0, 0, 0};
-            if (method->nosuspend.span.line)
+            if (method->modifiers.nosuspend.span.line)
                 ctx->identities[index].promises |= XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_DECLARED_NO_SUSPEND;
+            if (method->modifiers.unsafe.span.line) ctx->identities[index].promises |= XR_XIR_FUNCTION_UNSAFE;
             symbol->kind = SOURCE_FUNCTION; symbol->index = index; symbol->module = owner->module;
             SourceFunction *body = &ctx->bodies[index]; body->node = node; body->module = owner->module;
             if(!source_method_parameter_scope(ctx,node,&body->parameter_scope))return false;
@@ -440,7 +443,8 @@ static bool source_nominal_methods(SourceContext *ctx, uint32_t *next) {
                 source_query_range(ctx, node, method->name))) return false;
             body->declaration = symbol->declaration;
             if (!source_query_syntax_role(ctx, symbol->declaration, XR_XIR_SOURCE_SYNTAX_METHOD,
-                method->is_static ? XR_XIR_SOURCE_SYNTAX_STATIC : 0) ||
+                (method->is_static ? XR_XIR_SOURCE_SYNTAX_STATIC : 0) |
+                (method->modifiers.unsafe.span.line ? XR_XIR_SOURCE_SYNTAX_UNSAFE : 0)) ||
                 !source_query_mode(ctx, symbol->declaration, method->receiver_mode, method->receiver_mode_span)) return false;
             if (!source_method_scope(ctx, owner, index)) return false;
             uint32_t offset = method->is_static ? 0 : 1;

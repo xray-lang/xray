@@ -5,12 +5,12 @@ fn run() {
     var target = mem.Buffer(8)
     var sourcePtr = unsafe { source.borrowPtr() }
     var targetPtr = unsafe { target.borrowPtr() }
-    mem.set(sourcePtr, 90, 8)
-    mem.copy(targetPtr, sourcePtr, 8)
-    assert(mem.compare(sourcePtr, targetPtr, 8) == 0)
-    mem.set(sourcePtr, 17, 8)
-    mem.move(targetPtr, sourcePtr, 8)
-    assert(mem.compare(sourcePtr, targetPtr, 8) == 0)
+    unsafe { mem.set(sourcePtr, 90, 8) }
+    unsafe { mem.copy(targetPtr, sourcePtr, 8) }
+    assert(unsafe { mem.compare(sourcePtr, targetPtr, 8) } == 0)
+    unsafe { mem.set(sourcePtr, 17, 8) }
+    unsafe { mem.move(targetPtr, sourcePtr, 8) }
+    assert(unsafe { mem.compare(sourcePtr, targetPtr, 8) } == 0)
     unsafe {
         assert(targetPtr[0] == 17)
         assert(targetPtr[7] == 17)

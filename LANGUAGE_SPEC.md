@@ -1030,7 +1030,7 @@ unsafe {
 ```
 <!-- /xr-source -->
 
-`Ptr<T>` is read-only; writes require `MutPtr<T>`. `unsafe` does not bypass that type rule. Raw pointer access performs no null or bounds checks, so the caller must guarantee address validity, lifetime, alignment, and aliasing correctness.
+`Ptr<T>` is read-only; writes require `MutPtr<T>`. `unsafe` does not bypass that type rule. Raw pointer access performs no null or bounds checks, so the caller must guarantee address validity, lifetime, alignment, and aliasing correctness. A function that reads or writes memory by address is declared `unsafe fn` (§5.2), which puts that responsibility at the call, as in `unsafe { mem.copy(dst, src, count) }`.
 
 `usize` / `isize` use one target-ABI scalar descriptor across FFI calls, `mem.load/store<T>`, extern-layout fields, and generated C. The VM, AOT backend, and layout introspection must use the compilation target's width and alignment; cross-compilation never derives language semantics from the build host's `sizeof(size_t)`.
 
@@ -2025,7 +2025,7 @@ UnaryExpr ::= ('-' | '+' | '!' | '~') UnaryExpr
 
 #### `unsafe { }`
 
-`unsafe { ... }` is an explicit FFI/raw-pointer boundary expression. Inside the block, xray permits calls to `extern "C"` functions, reads/writes through `Ptr<T>` / `MutPtr<T>` foreign memory, and `deref()` calls that dereference raw pointers.
+`unsafe { ... }` is an explicit FFI/raw-pointer boundary expression. Inside the block, xray permits calls to `extern "C"` functions and to `unsafe fn` functions (§5.2), reads/writes through `Ptr<T>` / `MutPtr<T>` foreign memory, and `deref()` calls that dereference raw pointers.
 
 <!-- xr-source:example 004-3-expressions-example-002 -->
 ```xray
@@ -2044,6 +2044,8 @@ unsafe {
 <!-- /xr-source -->
 
 `unsafe` does not change the expression's result type; in a multi-statement block, the trailing expression statement yields the block value, otherwise the result is `()`. `unsafe` also does not disable ordinary type checking: `Ptr<T>` is still read-only, and writes require `MutPtr<T>`; null pointers, bounds, lifetimes, and alignment remain the caller's responsibility.
+
+The permission covers only code written directly in the block. A closure or a `defer { }` inside the block has a body of its own, which needs its own `unsafe { }` for these operations; so does the body of an `unsafe fn`.
 
 #### `comptime expr` / `comptime { ... }`
 
@@ -3253,8 +3255,8 @@ The new XIR admits flat Tuple `var` / `const` destructuring with identifier or `
 
 <!-- xr-source:grammar 006-5-declarations-grammar-02 -->
 ```ebnf
-FnDecl ::= AttrList? Visibility? 'nosuspend'? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
-           // The nosuspend modifier is allowed on module-level declarations.
+FnDecl ::= AttrList? Visibility? 'unsafe'? 'nosuspend'? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+           // The unsafe and nosuspend modifiers are allowed on module-level declarations.
 ThrowsClause ::= 'throws' ('(' Type ')')?
 ParamList ::= Param (',' Param)* ','?
 Param     ::= Identifier ':' ParamType ('=' Expression)?
@@ -3624,6 +3626,50 @@ Run `xray verify --contract perf-contracts.toml`. Missing symbols, unknown artif
 
 Write `nosuspend fn` on a module-level function, class method or interface method requirement to promise non-suspension. A function's own promise and a callable parameter's type appear at their respective source locations. Write the parameter as `callback: nosuspend fn(T) -> R`. See [execution model §3.2](spec/source/accepted/335-coroutine-execution-and-scheduler-cn.md#32-动态派发的挂起推导c2) for definition-time checks on witnesses and overrides and for dispatch across packages.
 
+#### `unsafe fn`: the caller keeps the promise
+
+Some functions have preconditions the compiler cannot check, such as "`count` bytes starting at this address are readable". Declare them `unsafe fn`, and every call must appear in `unsafe { }`:
+
+<!-- xr-source:example decl-unsafe-fn -->
+```xray
+import mem
+
+// The caller promises that count bytes starting at address are valid.
+unsafe fn total(address: Ptr<u8>, count: i64) -> i64 {
+    var sum = 0
+    for (var i = 0; i < count; i++) {
+        sum += unsafe { address[i] } as i64
+    }
+    return sum
+}
+
+// A buffer gives both the address and the length, so this function keeps the
+// promise itself and its callers need no unsafe block.
+fn totalOf(buffer: mem.Buffer) -> i64 {
+    return unsafe { total(buffer.borrowPtr(), len(buffer)) }
+}
+
+fn main() {
+    var buffer = mem.Buffer(4)
+    unsafe { mem.set(buffer.borrowPtr(), 2, len(buffer)) }
+    print(totalOf(buffer))   // prints 8
+}
+
+main()
+```
+<!-- /xr-source -->
+
+Rules:
+
+- Module-level functions and the static and instance methods of classes, structs and enums can be marked. Write `unsafe` before `nosuspend`, and every other modifier before `unsafe`, as in `private static unsafe fn`. Constructors, operators, local functions, function literals and test functions cannot be marked.
+- The call must appear directly inside `unsafe { }`. That includes `go` calls and functions of another module. The implicit `iterator()` call of a `for` loop is checked the same way.
+- The marker does not turn the body into an `unsafe` block. Reading or writing a raw pointer in the body, or calling another `unsafe fn`, still needs `unsafe { }`.
+- An `unsafe fn` is not a function value: it cannot be assigned, passed as an argument, or taken as a bound method value. Where a function value is needed, wrap it in an ordinary function or closure that keeps the promise itself.
+- An interface method cannot be marked, and an `unsafe` method cannot satisfy an interface requirement. An override must be marked exactly when the method it overrides is.
+- The marker is part of the public signature and counts in the module interface digest.
+
+In the standard library, every function whose caller must guarantee a valid address should be declared `unsafe fn`. A function that can check its own precondition is not marked.
+
 #### Worked Examples
 
 A function literal directly checked against an explicitly declared `no_suspend` callable context receives that obligation for its new function definition. Its body is checked under the current generic constraints; unknown or potentially suspending calls reject, and specialization cannot supply a missing proof. Captured ordinary callables do not acquire the promise. The `nosuspend fn` type prefix in §2.8 can directly supply this expected context. Inference from the body cannot strengthen an already constructed ordinary function value. Without a restricted context, a function literal remains an ordinary callable.
@@ -3677,11 +3723,12 @@ ClassDecl ::= AttrList? Visibility? 'final'? 'class' Identifier TypeParams?
               ('extends' NamedType)?
               ('implements' NamedType (',' NamedType)*)?
               '{' ClassMember* '}'
-ClassMember ::= FieldDecl | MethodDecl | NosuspendMethodDecl | InitDecl | StaticBlock
+ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | InitDecl | StaticBlock
 StaticBlock ::= 'static' Block
 FieldDecl ::= Modifier* Identifier ':' Type ('=' Expression)?
 MethodDecl ::= Modifier* MethodSignature Block
-NosuspendMethodDecl ::= Modifier* 'nosuspend' 'fn' MethodSignature Block
+UnsafeMethodDecl ::= Modifier* 'unsafe' 'fn' MethodSignature Block
+NosuspendMethodDecl ::= Modifier* 'unsafe'? 'nosuspend' 'fn' MethodSignature Block
 MethodSignature ::= Identifier '(' ParamList? ')' ThrowsClause? ReturnType?
 InitDecl ::= 'init' '(' ParamList? ')' ThrowsClause? Block
 Modifier  ::= 'private' | 'protected' | 'static' | 'const'
@@ -3921,7 +3968,7 @@ StructDecl ::= AttrList? Visibility? 'packed'? 'struct' Identifier TypeParams?
                ('align' '(' IntegerLiteral ')')?
                ('implements' NamedType (',' NamedType)*)?
                '{' StructMember* '}'
-StructMember ::= FieldDecl | MethodDecl | InitDecl | StaticBlock
+StructMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | InitDecl | StaticBlock
 ```
 <!-- /xr-source -->
 
@@ -4140,8 +4187,8 @@ EnumDecl       ::= AttrList? Visibility? 'enum' Identifier TypeParams?
 EnumVariant    ::= Identifier
                  | Identifier '{' EnumFieldDecl (',' EnumFieldDecl)* ','? '}'
 EnumFieldDecl  ::= Identifier ':' Type
-EnumMethod     ::= ('ref' | 'move')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
-                 | 'static' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+EnumMethod     ::= ('ref' | 'move')? ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+                 | 'static' ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
 ```
 <!-- /xr-source -->
 
@@ -7346,7 +7393,7 @@ Decimal text parsing is owned by exact scalar static namespaces: `i64.parse(s)` 
 |--|--|
 | `log` | `debug` / `info` / `warn` / `error` / `fatal` / `child()`, source-position toggles, async write mode |
 | `runtime` | `liveBytes()` `liveObjects()` `info()` |
-| `mem` | `Buffer(size, align = 0)` owns bytes that start at zero, bytes added by `resize(size)` are zero too, and a negative `size` panics; `pageAlloc()` / `pageFree()`; `mem.copy()` / `move()` / `set()` / `compare()`; `volatileLoad()` / `volatileStore()`; `fence()` |
+| `mem` | `Buffer(size, align = 0)` owns bytes that start at zero, bytes added by `resize(size)` are zero too, and a negative `size` panics; `pageAlloc()` / `pageFree()`; `copy()` / `move()` / `set()` / `compare()` are `unsafe fn`, because the caller guarantees that `count` bytes are valid; `volatileLoad()` / `volatileStore()`; `fence()` |
 | `sync` | coroutine-domain synchronization: `Mutex.lock(fn(ref T))` / `tryLock(fn(ref T))`, `RwLock.read(fn(T))` / `write(fn(ref T))`, `Once` `Barrier` `Condvar` `CachePadded` `fence()`, with explicit `import sync`, with lock callbacks, unlock publication and qualification specified in §10.9 and §17 |
 | `sys` | low-level OS/thread surface: compiler-defined `sys.Thread.spawn(body)`, plus `ThreadLocal`, `OsMutex`, `OsRwLock`, `OsCondvar`, `OsBarrier`, `OsOnce`, process/dylib/pipe handles, `threadYield()`, `pinToCpu()`, and `onSignal()`; use `os.cpuCount()` for host CPU topology and `time.sleep(ms)` for coroutine-friendly delays |
 
@@ -7530,7 +7577,7 @@ These rules grant no additional raw-pointer permission. The safety boundary in �
 
 **Escape hatches (exhaustive)**: the following capabilities can introduce a data race. Their consequences are **implementation-defined and may include memory corruption**; the proof obligation is the user's:
 
-- Any raw memory access inside an `unsafe` block
+- Any raw memory access inside an `unsafe` block, including one made through an `unsafe fn` or a foreign function
 - The writable raw pointer from `Array.mutPtr()` (as an **argument** a pointer crosses a coroutine boundary without passing through value-publication checking)
 - `mem.volatileLoad` / `volatileStore` / `fence` / `pageAlloc`
 - The body of a `sys.Thread`
@@ -9375,8 +9422,8 @@ Binding ::= DeclarationPattern (':' Type)? ('=' Expression)?
 DeclarationPattern ::= Identifier
                 |  '[' DeclarationPattern (',' DeclarationPattern)* ','? ']'
                 |  '(' DeclarationPattern (',' DeclarationPattern)+ ','? ')'
-FnDecl ::= AttrList? Visibility? 'nosuspend'? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
-           // The nosuspend modifier is allowed on module-level declarations.
+FnDecl ::= AttrList? Visibility? 'unsafe'? 'nosuspend'? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+           // The unsafe and nosuspend modifiers are allowed on module-level declarations.
 ExternBlock ::= 'extern' '"C"' '{' ExternFnDecl+ '}'
 ExternFnDecl ::= Visibility? 'pinned'? 'fn' Identifier '(' ParamList? ')' ReturnType? ';'?
 ParamList ::= Param (',' Param)* ','?
@@ -9396,18 +9443,19 @@ ClassDecl ::= AttrList? Visibility? 'final'? 'class' Identifier TypeParams?
               ('extends' NamedType)?
               ('implements' NamedType (',' NamedType)*)?
               '{' ClassMember* '}'
-ClassMember ::= FieldDecl | MethodDecl | NosuspendMethodDecl | InitDecl | StaticBlock
+ClassMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | NosuspendMethodDecl | InitDecl | StaticBlock
 StaticBlock ::= 'static' Block
 FieldDecl ::= Modifier* Identifier ':' Type ('=' Expression)?
 MethodDecl ::= Modifier* MethodSignature Block
-NosuspendMethodDecl ::= Modifier* 'nosuspend' 'fn' MethodSignature Block
+UnsafeMethodDecl ::= Modifier* 'unsafe' 'fn' MethodSignature Block
+NosuspendMethodDecl ::= Modifier* 'unsafe'? 'nosuspend' 'fn' MethodSignature Block
 MethodSignature ::= Identifier '(' ParamList? ')' ThrowsClause? ReturnType?
 InitDecl ::= 'init' '(' ParamList? ')' ThrowsClause? Block
 StructDecl ::= AttrList? Visibility? 'packed'? 'struct' Identifier TypeParams?
                ('align' '(' IntegerLiteral ')')?
                ('implements' NamedType (',' NamedType)*)?
                '{' StructMember* '}'
-StructMember ::= FieldDecl | MethodDecl | InitDecl | StaticBlock
+StructMember ::= FieldDecl | MethodDecl | UnsafeMethodDecl | InitDecl | StaticBlock
 InterfaceDecl ::= Visibility? 'interface' Identifier TypeParams?
                   ('extends' NamedType (',' NamedType)*)?
                   '{' InterfaceMember* '}'
@@ -9418,8 +9466,8 @@ EnumDecl       ::= AttrList? Visibility? 'enum' Identifier TypeParams?
 EnumVariant    ::= Identifier
                  | Identifier '{' EnumFieldDecl (',' EnumFieldDecl)* ','? '}'
 EnumFieldDecl  ::= Identifier ':' Type
-EnumMethod     ::= ('ref' | 'move')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
-                 | 'static' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+EnumMethod     ::= ('ref' | 'move')? ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+                 | 'static' ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
 BackingValue   ::= IntLiteral | FloatLiteral | StringLiteral | BoolLiteral
 TypeAliasDecl ::= Visibility? 'type' Identifier AliasTypeParams? '=' Type
 ImportDecl ::= 'import' ImportMembers 'from' ImportModule

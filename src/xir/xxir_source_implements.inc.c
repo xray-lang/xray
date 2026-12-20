@@ -142,6 +142,9 @@ static bool source_implementation_bindings(SourceContext *ctx, XrXirImplementati
         if (!source_copy_bytes(ctx, owner->node, name, requirement->name.bytes, requirement->name.length)) goto done;
         SourceName *method = find_name(ctx,ctx->nominal_methods[owner->index],name);
         if (!method) { source_fail(ctx,owner->node,XR_XIR_BAD_TYPE,"explicit implementation is missing a method"); goto done; }
+        if (ctx->identities[method->index].promises & XR_XIR_FUNCTION_UNSAFE) {
+            source_unsafe_fail(ctx,method->node,method->index,"unsafe method '%.*s' cannot implement an interface requirement"); goto done;
+        }
         if (ctx->identities[method->index].method_kind != XR_XIR_READ_METHOD ||
             ctx->generics[method->index].parameter_count != nominal_count + requirement->own_parameter_count) {
             source_fail(ctx,method->node,XR_XIR_BAD_TYPE,"interface implementation requires a read instance method with matching own parameters"); goto done;
@@ -276,6 +279,9 @@ static bool source_implementations_bind(SourceContext *ctx) {
         const char *reason = NULL;
         status = xr_hir_escape_function_match(&ctx->functions[f], &ctx->functions[base->index], &reason);
         if (status != XR_XIR_OK) return source_fail(ctx, ctx->bodies[f].node, status, reason);
+        if ((identity->promises ^ ctx->identities[base->index].promises) & XR_XIR_FUNCTION_UNSAFE)
+            return source_unsafe_fail(ctx, ctx->bodies[f].node, f,
+                "override '%.*s' must be unsafe exactly when the method it overrides is");
         bool declared = false;
         status = xir_compile_class_method_declared_no_suspend(&module, f, &declared, ctx->request);
         if (status != XR_XIR_OK) return source_fail(ctx, ctx->bodies[f].node, status,

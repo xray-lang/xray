@@ -193,6 +193,7 @@ typedef enum XrXirSourceSyntaxRole {
 } XrXirSourceSyntaxRole;
 #define XR_XIR_SOURCE_SYNTAX_STATIC 1u
 #define XR_XIR_SOURCE_SYNTAX_INFERRED_BINDING 2u
+#define XR_XIR_SOURCE_SYNTAX_UNSAFE 4u
 typedef struct XrXirSourceDeclarationSyntax {
     XrXirSourceRange name;
     XrXirSourceSyntaxRole role;

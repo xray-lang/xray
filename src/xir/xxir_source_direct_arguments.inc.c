@@ -76,6 +76,7 @@ static bool source_expectation_coordinates(SourceContext *ctx,AstNode *node,Sour
 static bool source_direct_arguments(SourceContext *ctx, AstNode *node,
     const SourceDirectRequest *request, SourceDirectArguments *output) {
     *output = (SourceDirectArguments){0};
+    if (!source_unsafe_call(ctx,node,request->function)) return false;
     SourceCallSyntax syntax;if (!source_call_syntax(ctx,node,&syntax)) return false;
     bool expectation=source_expectation_owner(ctx,request->function);
     if (expectation && !source_expectation_coordinates(ctx,node,&syntax)) return false;

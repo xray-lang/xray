@@ -152,7 +152,7 @@ L0 在特化后判定类型是否可能成环，L1 允许通过 `weak` 显式断
 
 **逃逸口（穷举）**：以下能力可以引入数据竞争。它们的后果是**实现定义的，可能包含内存损坏**，证明责任在使用者：
 
-- `unsafe` 块内的一切原始内存访问
+- `unsafe` 块内的一切原始内存访问，包括经 `unsafe fn` 和外部函数进行的访问
 - `Array.mutPtr()` 产生的可写原始指针（指针作为**实参**跨协程边界时不经过值发布检查）
 - `mem.volatileLoad` / `volatileStore` / `fence` / `pageAlloc`
 - `sys.Thread` 的线程体
@@ -316,7 +316,7 @@ These rules grant no additional raw-pointer permission. The safety boundary in �
 
 **Escape hatches (exhaustive)**: the following capabilities can introduce a data race. Their consequences are **implementation-defined and may include memory corruption**; the proof obligation is the user's:
 
-- Any raw memory access inside an `unsafe` block
+- Any raw memory access inside an `unsafe` block, including one made through an `unsafe fn` or a foreign function
 - The writable raw pointer from `Array.mutPtr()` (as an **argument** a pointer crosses a coroutine boundary without passing through value-publication checking)
 - `mem.volatileLoad` / `volatileStore` / `fence` / `pageAlloc`
 - The body of a `sys.Thread`

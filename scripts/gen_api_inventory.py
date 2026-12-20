@@ -331,7 +331,7 @@ def parse_exported_names(text: str) -> list[str]:
     recognized.
     """
     pattern = re.compile(
-        r"(?m)^export\s+(?:(?:final|packed)\s+)?"
+        r"(?m)^export\s+(?:(?:final|packed|unsafe|nosuspend)\s+)*"
         r"(?:fn|class|struct|union|interface|enum|type|const|shared)\s+"
         r"([A-Za-z_][A-Za-z0-9_]*)"
     )
@@ -353,7 +353,7 @@ CLASS_RE = re.compile(
     r"(?:\s+implements\s+[^{}]+)?\s*\{"
 )
 TOP_FN_RE = re.compile(
-    r"(?m)^(?:export\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*"
+    r"(?m)^(?:export\s+)?(?P<unsafe>unsafe\s+)?(?:nosuspend\s+)?fn\s+(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*"
     r"(?:<[^>]+>)?\("
 )
 TOP_CONST_RE = re.compile(
@@ -365,6 +365,7 @@ TYPE_ALIAS_RE = re.compile(
 )
 MEMBER_METHOD_RE = re.compile(
     r"^\s*(?:(?P<static>static)\s+|(?P<receiver>ref)\s+)?"
+    r"(?:(?:unsafe\s+)?(?:nosuspend\s+)?fn\s+)?"
     r"(?P<name>[A-Za-z_][A-Za-z0-9_]*)(?P<generics><[^>]+>)?\s*\("
 )
 MEMBER_SIGNATURE_START_RE = MEMBER_METHOD_RE
@@ -433,7 +434,7 @@ def parse_top_functions(text: str) -> list[tuple[re.Match[str], str, str, str | 
         if parsed is None:
             continue
         params, ret = parsed
-        out.append((match, match.group(1), params, ret))
+        out.append((match, match.group("name"), params, ret))
     return out
 
 
@@ -992,6 +993,7 @@ def collect_pure_stdlib(root: Path) -> list[dict[str, Any]]:
                     name=name,
                     kind="function",
                     signature=normalize_signature(params, ret, source_throws_clause(text, text.find("(", match.start(), match.end()))),
+                    summary="Call inside unsafe { }." if match.group("unsafe") else "",
                     source=rel(root, path),
                     line=line_for_offset(text, match.start()),
                     doc_surface=surface,

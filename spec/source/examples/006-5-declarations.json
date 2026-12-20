@@ -128,6 +128,17 @@
       }
     }
   },
+  "decl-unsafe-fn": {
+    "fence": "xray @id=decl-unsafe-fn",
+    "code": "import mem\n\n// 调用者保证：从 address 起的 count 个字节有效。\nunsafe fn total(address: Ptr<u8>, count: i64) -> i64 {\n    var sum = 0\n    for (var i = 0; i < count; i++) {\n        sum += unsafe { address[i] } as i64\n    }\n    return sum\n}\n\n// buffer 同时给出地址和长度，所以这个函数自己就能保证前提，调用者不用写 unsafe。\nfn totalOf(buffer: mem.Buffer) -> i64 {\n    return unsafe { total(buffer.borrowPtr(), len(buffer)) }\n}\n\nfn main() {\n    var buffer = mem.Buffer(4)\n    unsafe { mem.set(buffer.borrowPtr(), 2, len(buffer)) }\n    print(totalOf(buffer))   // 输出：8\n}\n\nmain()",
+    "trivia": {
+      "en": {
+        "2": "\n\n// The caller promises that count bytes starting at address are valid.\n",
+        "55": "\n\n// A buffer gives both the address and the length, so this function keeps the\n// promise itself and its callers need no unsafe block.\n",
+        "126": "   // prints 8\n"
+      }
+    }
+  },
   "006-5-declarations-example-020": {
     "fence": "xray",
     "code": "fn apply(f: fn(i64) -> i64, x: i64) -> i64 {\n    return f(x)\n}\n\nfn main() {\n    var base = 10\n    var addBase = fn(x: i64) -> i64 { return x + base }   // 闭包捕获 base\n    print(addBase(5))            // 输出：15\n    print(apply(addBase, 7))     // 输出：17（函数作为参数传入）\n}\n\nmain()",

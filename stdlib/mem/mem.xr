@@ -130,24 +130,30 @@ export fn pageFree(ptr: MutPtr<u8>, bytes: i64) -> bool {
     return __pageFree(ptr, bytes)
 }
 
-// Bulk byte policy is source-owned. The compiler lowers the non-overlapping
-// pointer operation to its native fast path; fill and comparison remain simple
-// Xray loops that optimizers may recognize. Only overlap-tolerant move needs a
-// host primitive because Xray intentionally has no pointer-order comparison.
-export fn copy(dst: MutPtr<u8>, src: Ptr<u8>, n: i64) {
-    if (n > 0) { unsafe { dst.copyFromNonOverlapping(src, n) } }
+// Bulk byte operations. No address carries a length, so the caller answers for
+// every byte of each range: it must be live, and writable where it is written.
+// A count of zero or less touches nothing and accepts null.
+//
+// Only the overlap-tolerant move needs a host primitive, because Xray
+// intentionally has no pointer-order comparison. Copy lowers to the native fast
+// path; fill and comparison are loops that optimizers recognize.
+
+// The two ranges must not overlap; move accepts any overlap.
+export unsafe fn copy(dst: MutPtr<u8>, src: Ptr<u8>, count: i64) {
+    if (count > 0) { unsafe { dst.copyFromNonOverlapping(src, count) } }
 }
-export fn move(dst: MutPtr<u8>, src: Ptr<u8>, n: i64) {
-    if (n > 0) { __move(dst, src, n) }
+export unsafe fn move(dst: MutPtr<u8>, src: Ptr<u8>, count: i64) {
+    if (count > 0) { __move(dst, src, count) }
 }
-export fn set(dst: MutPtr<u8>, byte: i64, n: i64) {
+export unsafe fn set(dst: MutPtr<u8>, byte: u8, count: i64) {
     var output = dst
-    for (var i = 0; i < n; i++) { unsafe { output[i] = (byte & 255) as u8 } }
+    for (var i = 0; i < count; i++) { unsafe { output[i] = byte } }
 }
-export fn compare(a: Ptr<u8>, b: Ptr<u8>, n: i64) -> i64 {
-    for (var i = 0; i < n; i++) {
-        var av = (unsafe { a[i] }) as i64
-        var bv = (unsafe { b[i] }) as i64
+// Orders by the first differing byte, unsigned: -1, 0 or 1.
+export unsafe fn compare(a: Ptr<u8>, b: Ptr<u8>, count: i64) -> i64 {
+    for (var i = 0; i < count; i++) {
+        var av = unsafe { a[i] }
+        var bv = unsafe { b[i] }
         if (av < bv) { return -1 }
         if (av > bv) { return 1 }
     }

@@ -41,7 +41,7 @@ fn run() {
     var qp = unsafe {
         q.borrowPtr()
     }
-    mem.set(qp, 5, 128)
+    unsafe { mem.set(qp, 5, 128) }
     unsafe {
         print(qp[0])
     }

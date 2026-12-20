@@ -129,7 +129,7 @@ static bool current_can_start_class_member_after_recovery(Parser *parser) {
     if (!xr_parser_healthy(parser)) return false;
     return xr_parser_check(parser, TK_NAME) || xr_parser_check(parser, TK_PRIVATE) ||
            xr_parser_check(parser, TK_PROTECTED) || xr_parser_check(parser, TK_CONST) ||
-           xr_parser_check(parser, TK_STATIC) ||
+           xr_parser_check(parser, TK_STATIC) || xr_parser_check(parser, TK_UNSAFE) ||
            xr_parser_check(parser, TK_FINAL) || xr_parser_check(parser, TK_OPERATOR);
 }
 
@@ -328,7 +328,7 @@ AstNode *xr_parse_class_declaration(Parser *parser) {
         // Skip unknown tokens to avoid infinite loop
         if (!xr_parser_check(parser, TK_NAME) && !xr_parser_check(parser, TK_PRIVATE) &&
             !xr_parser_check(parser, TK_PROTECTED) && !xr_parser_check(parser, TK_CONST) &&
-            !xr_parser_check(parser, TK_STATIC) &&
+            !xr_parser_check(parser, TK_STATIC) && !xr_parser_check(parser, TK_UNSAFE) &&
             !xr_parser_check(parser, TK_FINAL) && !xr_parser_check(parser, TK_OPERATOR) &&
             !xr_parser_check(parser, TK_AT)) {
             do {
@@ -564,7 +564,8 @@ AstNode *xr_parse_struct_declaration(Parser *parser) {
         // Skip unknown tokens
         if (!xr_parser_check(parser, TK_NAME) && !xr_parser_check(parser, TK_PRIVATE) &&
             !xr_parser_check(parser, TK_PROTECTED) && !xr_parser_check(parser, TK_CONST) &&
-            !xr_parser_check(parser, TK_STATIC) && !xr_parser_check(parser, TK_OPERATOR) &&
+            !xr_parser_check(parser, TK_STATIC) && !xr_parser_check(parser, TK_UNSAFE) &&
+            !xr_parser_check(parser, TK_OPERATOR) &&
             !xr_parser_check(parser, TK_AT)) {
             do {
                 xr_parser_error_expected_name(parser, "expected field or method name in struct");
@@ -931,13 +932,20 @@ AstNode *xr_parse_field_declaration(Parser *parser, bool class_member, bool *is_
                                               "'final' applies only to class declarations");
     }
 
-    XrNosuspendDeclSyntax nosuspend = {0};
-    if (class_member && xr_parser_check_nosuspend_fn(parser)) {
-        nosuspend = xr_parser_take_nosuspend_fn(parser);
-        if (!xr_parser_healthy(parser)) return NULL;
-        if (receiver_mode != XR_PARAM_READ || !xr_parser_check(parser, TK_NAME) ||
-            xr_parser_check_name(parser, XR_INIT_MEMBER_NAME)) {
+    XrFunctionModifiers modifiers = {0};
+    if (xr_parser_check(parser, TK_UNSAFE) && !xr_parser_check_modified_fn(parser)) {
+        xr_parser_error_at_current(parser, "write an unsafe method as 'unsafe fn name(...)'");
+        return NULL;
+    }
+    if ((class_member || xr_parser_check(parser, TK_UNSAFE)) && xr_parser_check_modified_fn(parser)) {
+        if (!xr_parser_take_modified_fn(parser, &modifiers)) return NULL;
+        bool named = xr_parser_check(parser, TK_NAME) && !xr_parser_check_name(parser, XR_INIT_MEMBER_NAME);
+        if (modifiers.nosuspend.span.line && (!class_member || receiver_mode != XR_PARAM_READ || !named)) {
             xr_parser_error_at_current(parser, "nosuspend fn requires a named class method");
+            return NULL;
+        }
+        if (!named) {
+            xr_parser_error_at_current(parser, "unsafe fn requires a named method");
             return NULL;
         }
     }
@@ -1035,8 +1043,9 @@ AstNode *xr_parse_field_declaration(Parser *parser, bool class_member, bool *is_
 
     // Distinguish field and method: methods have a parameter list, generic params, or constructor.
     bool method_start = xr_parser_check(parser, TK_LPAREN) || xr_parser_check(parser, TK_LT) || is_constructor;
-    if (nosuspend.span.line && !method_start) {
-        xr_parser_error_at_current(parser, "nosuspend fn requires a method parameter list");
+    if ((modifiers.unsafe.span.line || modifiers.nosuspend.span.line) && !method_start) {
+        xr_parser_error_at_current(parser, modifiers.unsafe.span.line ?
+            "unsafe fn requires a method parameter list" : "nosuspend fn requires a method parameter list");
         return NULL;
     }
     if (method_start) {
@@ -1062,7 +1071,7 @@ AstNode *xr_parse_field_declaration(Parser *parser, bool class_member, bool *is_
             method->as.method_decl.receiver_mode_span = receiver_mode_span;
             method->as.method_decl.is_override = is_override;
             method->as.method_decl.is_protected = is_protected;
-            method->as.method_decl.nosuspend = nosuspend;
+            method->as.method_decl.modifiers = modifiers;
             if (method->as.method_decl.is_constructor && attr_count > 0) {
                 do {
                     xr_parser_error(parser, "method attributes cannot annotate a constructor");
@@ -2291,10 +2300,15 @@ AstNode *xr_parse_interface_member(Parser *parser) {
         receiver_mode_span = (XrNameSpan){parser->previous.line, parser->previous.column};
     }
 
-    XrNosuspendDeclSyntax nosuspend = {0};
-    if (xr_parser_check_nosuspend_fn(parser)) {
-        nosuspend = xr_parser_take_nosuspend_fn(parser);
-        if (!xr_parser_healthy(parser)) return NULL;
+    XrFunctionModifiers modifiers = {0};
+    if (xr_parser_check_modified_fn(parser)) {
+        if (!xr_parser_take_modified_fn(parser, &modifiers)) return NULL;
+        /* A caller that reaches a method through its interface cannot see which
+         * implementation runs, so no implementation may ask it for an unsafe block. */
+        if (modifiers.unsafe.span.line) {
+            xr_parser_error_at_previous(parser, "an interface method cannot be unsafe");
+            return NULL;
+        }
         if (!xr_parser_check(parser, TK_NAME)) {
             xr_parser_error_at_current(parser, "nosuspend fn requires a named interface method");
             return NULL;
@@ -2501,7 +2515,7 @@ AstNode *xr_parse_interface_member(Parser *parser) {
     method->as.interface_method.attr_count = attr_count;
     method->as.interface_method.type_params = type_params;
     method->as.interface_method.type_param_count = type_param_count;
-    method->as.interface_method.nosuspend = nosuspend;
+    method->as.interface_method.modifiers = modifiers;
     method->as.interface_method.receiver_mode = receiver_mode;
 
         method->as.interface_method.receiver_mode_span = receiver_mode_span;
