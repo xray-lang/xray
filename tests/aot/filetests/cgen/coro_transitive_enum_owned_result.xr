@@ -21,7 +21,7 @@ fn step() {
 }
 
 fn worker(n: i64) -> Outcome {
-    var owned = Outcome.Echo { id: 1, generation: 2, payload: mem.allocZeroed(n) }
+    var owned = Outcome.Echo { id: 1, generation: 2, payload: mem.Buffer(n) }
     step()
     return owned
 }

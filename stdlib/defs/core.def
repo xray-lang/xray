@@ -1701,7 +1701,7 @@ module mem {
 
   fn __alloc {
     signature: "(n: i64): __BufferStorage"
-    doc: "Allocate n uninitialized bytes in a private managed storage handle"
+    doc: "Allocate n zero-initialized bytes in a private managed storage handle"
     vm: "mem_alloc"
     aot: "xrt_mem_alloc"
     argc: 1

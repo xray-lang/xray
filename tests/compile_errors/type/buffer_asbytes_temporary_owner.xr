@@ -1,4 +1,4 @@
 import mem
 
-var view: Slice<u8> = mem.alloc(8).asBytes()
+var view: Slice<u8> = mem.Buffer(8).asBytes()
 print(len(view))

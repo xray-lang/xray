@@ -27,13 +27,13 @@
 static const char input[]=
     "import mem\n"
     "fn edit(view:MutSlice<u8>){view[0]=7}\n"
-    "export fn exercise()->i64{var buffer=mem.allocZeroed(4);"
+    "export fn exercise()->i64{var buffer=mem.Buffer(4);"
     "unsafe{mem.withSliceMut<u8>(buffer.borrowPtr(),len(buffer),ref buffer,edit)};"
     "const view=buffer.asBytes();assert(view[0]==7);return 42}\n"
-    "export fn rawLifetime()->i64{var buffer=mem.allocZeroed(4);unsafe{"
+    "export fn rawLifetime()->i64{var buffer=mem.Buffer(4);unsafe{"
     "const p=buffer.borrowPtr();const q=p;mem.withSliceMut<u8>(p,len(buffer),ref buffer,fn(v:MutSlice<u8>){v[0]=7});"
     "q[0]=9};const result=buffer.asBytes();assert(result[0]==9);return 42}\n"
-    "export fn shadow()->i64{var buffer=mem.allocZeroed(4);unsafe{"
+    "export fn shadow()->i64{var buffer=mem.Buffer(4);unsafe{"
     "mem.withSliceMut<u8>(buffer.borrowPtr(),len(buffer),ref buffer,fn(view:MutSlice<u8>){view[0]=7})};"
     "var view=buffer.asBytes();assert(view[0]==7);return 42}\n";
 static uint64_t held(XrCompileResources *resources) {
@@ -57,16 +57,16 @@ static XrXirStatus source_check(const XrXirCompileContext *context,const char *s
 static void source_refusals(const XrXirCompileContext *context,const char *stdlib) {
     const char *const cases[]={
         "fn bad(v:MutSlice<u8>){v[0]=1}\n",
-        "import mem\nexport fn edit(v:MutSlice<u8>){v[0]=1}\nfn bad(){var b=mem.allocZeroed(4);unsafe{mem.withSliceMut<u8>(b.borrowPtr(),len(b),ref b,edit)}}\n",
-        "import mem\nfn bad(callback:fn(MutSlice<u8>)){var b=mem.allocZeroed(4);unsafe{mem.withSliceMut<u8>(b.borrowPtr(),len(b),ref b,callback)}}\n",
-        "import mem\nfn edit(v:MutSlice<u8>){v[0]=1}\nfn bad(){var b=mem.allocZeroed(4);var a:Array<u8>=[1];var v:MutSlice<u8>=a[:];edit(v);unsafe{mem.withSliceMut<u8>(b.borrowPtr(),len(b),ref b,edit)}}\n",
-        "import mem\nfn edit(v:MutSlice<u8>){v[0]=1}\nfn bad(){var b=mem.allocZeroed(4);const saved=[edit];unsafe{mem.withSliceMut<u8>(b.borrowPtr(),len(b),ref b,edit)}}\n",
-        "import mem\nfn bad(){var b=mem.allocZeroed(4);var other=mem.allocZeroed(4);unsafe{mem.withSliceMut<u8>(other.borrowPtr(),len(b),ref b,fn(v:MutSlice<u8>){v[0]=7})}}\n",
+        "import mem\nexport fn edit(v:MutSlice<u8>){v[0]=1}\nfn bad(){var b=mem.Buffer(4);unsafe{mem.withSliceMut<u8>(b.borrowPtr(),len(b),ref b,edit)}}\n",
+        "import mem\nfn bad(callback:fn(MutSlice<u8>)){var b=mem.Buffer(4);unsafe{mem.withSliceMut<u8>(b.borrowPtr(),len(b),ref b,callback)}}\n",
+        "import mem\nfn edit(v:MutSlice<u8>){v[0]=1}\nfn bad(){var b=mem.Buffer(4);var a:Array<u8>=[1];var v:MutSlice<u8>=a[:];edit(v);unsafe{mem.withSliceMut<u8>(b.borrowPtr(),len(b),ref b,edit)}}\n",
+        "import mem\nfn edit(v:MutSlice<u8>){v[0]=1}\nfn bad(){var b=mem.Buffer(4);const saved=[edit];unsafe{mem.withSliceMut<u8>(b.borrowPtr(),len(b),ref b,edit)}}\n",
+        "import mem\nfn bad(){var b=mem.Buffer(4);var other=mem.Buffer(4);unsafe{mem.withSliceMut<u8>(other.borrowPtr(),len(b),ref b,fn(v:MutSlice<u8>){v[0]=7})}}\n",
         "import mem\nfn bad(p:MutPtr<u8>,b:ref mem.Buffer){unsafe{mem.withSliceMut<u8>(p,len(b),ref b,fn(v:MutSlice<u8>){v[0]=7})}}\n",
-        "import mem\nfn bad(){var b=mem.allocZeroed(4);unsafe{const p=b.borrowPtr();const q=p;mem.withSliceMut<u8>(p,len(b),ref b,fn(v:MutSlice<u8>){unsafe{q[0]=9};v[0]=7})}}\n",
-        "import mem\nfn bad(){var b=mem.allocZeroed(4);unsafe{const p=b.borrowPtr();const q=p;mem.withSliceMut<u8>(p,len(b),ref b,fn(v:MutSlice<u8>){unsafe{assert(q[0]==0)};v[0]=7})}}\n",
-        "import mem\nfn bad(){var b=mem.allocZeroed(4);unsafe{mem.withSliceMut<u8>(b.borrowPtr(),len(b),ref b,fn(v:MutSlice<u8>){b.resize(8);v[0]=7})}}\n",
-        "import mem\nfn bad(){var b=mem.allocZeroed(4);unsafe{mem.withSliceMut<u8>(b.borrowPtr(),len(b),ref b,fn(v:MutSlice<u8>){b=mem.allocZeroed(8);v[0]=7})}}\n"
+        "import mem\nfn bad(){var b=mem.Buffer(4);unsafe{const p=b.borrowPtr();const q=p;mem.withSliceMut<u8>(p,len(b),ref b,fn(v:MutSlice<u8>){unsafe{q[0]=9};v[0]=7})}}\n",
+        "import mem\nfn bad(){var b=mem.Buffer(4);unsafe{const p=b.borrowPtr();const q=p;mem.withSliceMut<u8>(p,len(b),ref b,fn(v:MutSlice<u8>){unsafe{assert(q[0]==0)};v[0]=7})}}\n",
+        "import mem\nfn bad(){var b=mem.Buffer(4);unsafe{mem.withSliceMut<u8>(b.borrowPtr(),len(b),ref b,fn(v:MutSlice<u8>){b.resize(8);v[0]=7})}}\n",
+        "import mem\nfn bad(){var b=mem.Buffer(4);unsafe{mem.withSliceMut<u8>(b.borrowPtr(),len(b),ref b,fn(v:MutSlice<u8>){b=mem.Buffer(8);v[0]=7})}}\n"
     };
     uint64_t frame=held(context->resources);
     for(size_t i=0;i<sizeof(cases)/sizeof(*cases);++i) {

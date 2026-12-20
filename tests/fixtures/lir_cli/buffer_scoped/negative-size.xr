@@ -1,0 +1,6 @@
+import { Buffer } from mem
+
+fn sized(size: i64) -> i64 { return len(Buffer(size)) }
+
+print(sized(0))
+print(sized(-1))

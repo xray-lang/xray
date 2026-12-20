@@ -9,7 +9,7 @@ export fn makeOwnedArray(value: i64) -> Array<i64> {
 }
 
 export fn makeOwnedBuffer(size: i64) -> Buffer {
-    var buffer = mem.allocZeroed(size)
+    var buffer = mem.Buffer(size)
     return buffer
 }
 

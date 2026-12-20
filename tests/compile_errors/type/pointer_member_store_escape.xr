@@ -5,7 +5,7 @@ class PtrBox {
 }
 
 fn run() {
-    var buffer = mem.alloc(8)
+    var buffer = mem.Buffer(8)
     var box = PtrBox()
     box.ptr = unsafe { buffer.borrowPtr() }
 }

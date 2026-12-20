@@ -1,4 +1,4 @@
 import mem
 
-var buf = mem.alloc(4)
+var buf = mem.Buffer(4)
 print(buf[0])

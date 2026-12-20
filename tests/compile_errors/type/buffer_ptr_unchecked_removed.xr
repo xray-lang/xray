@@ -1,4 +1,4 @@
 import mem
 
-var b = mem.alloc(8)
+var b = mem.Buffer(8)
 unsafe { b.ptrUnchecked() }
