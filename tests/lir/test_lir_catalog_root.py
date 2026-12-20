@@ -13,6 +13,14 @@ from test_lir_pipeline_eval import compile_command
 from test_lir_test_role_startup import invoke
 
 
+# The groups compare the VM with native programs, so most of them compile the
+# generated C without optimization: a JSON program is over a megabyte of C, and
+# optimizing it takes most of a group's time. The groups named here still
+# optimize, and cover the plain catalog, scalar and collection decoding, class
+# decoding and encoding. The test_lir_cli_* tests use the flags of `xray build`.
+OPTIMIZED_GROUPS = frozenset(("root", "json_public", "json_public_class_defaults", "json_public_aggregate_encode"))
+
+
 def require(condition, evidence):
     if not condition:
         raise RuntimeError(evidence)
@@ -20,8 +28,8 @@ def require(condition, evidence):
 
 def check_native_pair(args, work, generated, binary, vm, expected, *, document_reader=False):
     require(vm == (0, expected, b"") and generated.is_file() and not binary.exists(), (vm, work))
-    command = dynamic_compile_command if document_reader else compile_command
-    build = invoke(work, "native-build", command(args, generated, binary), timeout=args.host_c_compile_timeout or 30)
+    command = generated_compile_command(args, generated, binary, document_reader=document_reader)
+    build = invoke(work, "native-build", command, timeout=args.host_c_compile_timeout or 30)
     require(build[0] == 0 and binary.is_file(), (build, work))
     native = invoke(work, "native", [binary])
     require(native == vm, (vm, native, work))
@@ -218,7 +226,7 @@ def run_cold_assertions(args, work, fixtures):
         locations = {tuple(map(int, re.findall(rb"UINT32_C\(([0-9]+)\)", line)))
                      for line in generated.read_bytes().splitlines() if b"cold_assertion.xr" in line}
         require(expected_locations <= locations, (locations, case))
-        build = invoke(case, "native-build", compile_command(args, generated, binary))
+        build = invoke(case, "native-build", generated_compile_command(args, generated, binary))
         require(build[0] == 0 and binary.is_file(), (build, case))
         native = invoke(case, "native", [binary])
         require(native == vm and not source.exists(), (vm, native, case))
@@ -246,7 +254,7 @@ def run_cold_scalar_format(args, work, fixtures):
     vm = invoke(work, "vm-and-emit", [*prefix, consumer / "success.xr", generated, "both"])
     expected = b"-9223372036854775808\n18446744073709551615\n-0.0\n1.25\ntrue\n12\n"
     require(vm == (0, expected, b"") and generated.is_file(), (vm, work))
-    build = invoke(work, "native-build", compile_command(args, generated, binary))
+    build = invoke(work, "native-build", generated_compile_command(args, generated, binary))
     require(build[0] == 0 and binary.is_file(), (build, work))
     native = invoke(work, "native", [binary])
     require(native == vm and not source.exists(), (vm, native, work))
@@ -280,22 +288,20 @@ def run_cold_pair(args, work, mode, root, packet, digest, consumer, expected, *,
     check_native_pair(args, work, generated, binary, vm, expected,
                       document_reader=document_reader or mode in document_modes)
 
-def dynamic_compile_command(args, generated, binary):
-    command = compile_command(args, generated, binary)
-    if args.asan:
-        # Use the sanitizer Debug optimization level for the full document reader.
-        release, debug = ("/O2", "/Od") if args.kind == "msvc" else ("-O2", "-O0")
-        command[command.index(release)] = debug
-    return command
+def generated_compile_command(args, generated, binary, *, document_reader=False):
+    # An instrumented document reader takes too long to optimize in any group.
+    optimize = args.optimize and not (args.asan and document_reader)
+    return compile_command(args, generated, binary, optimize=optimize)
 
 
 def build_public_json_document(args, work, fixture, binary, *, env=None):
-    if args.asan or args.host_c_compile_timeout is not None:
-        # Keep the Xray command at 30 seconds even when the host C toolchain needs longer.
+    if args.asan or args.host_c_compile_timeout is not None or not args.optimize:
+        # An ordinary `xray build` always optimizes, so compile its C here for any other level.
+        # This also keeps the Xray command at 30 seconds when the host C toolchain needs longer.
         source = work / "public-json.c"
         emit = invoke(work, "emit", [args.binary, "build", "--c-only", fixture, "-o", source], env=env)
         require(emit[0] == 0 and source.is_file(), (emit, work))
-        command = dynamic_compile_command(args, source, binary)
+        command = generated_compile_command(args, source, binary, document_reader=True)
     else:
         command = [args.binary, "build", "--native", fixture, "-o", binary]
     build = invoke(work, "build", command, env=env, timeout=args.host_c_compile_timeout or 30)
@@ -2432,13 +2438,12 @@ def main():
     parser.add_argument("--group", choices=("all", *groups), default="all")
     parser.add_argument("--host-c-compile-timeout", type=int)
     args = parser.parse_args()
+    require(OPTIMIZED_GROUPS <= groups.keys(), sorted(OPTIMIZED_GROUPS - groups.keys()))
     args.work.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix=f"catalog-root-{args.group}-", dir=args.work)).resolve()
-    if args.group == "all":
-        for run in groups.values():
-            run(args, work)
-    else:
-        groups[args.group](args, work)
+    for name in groups if args.group == "all" else (args.group,):
+        args.optimize = name in OPTIMIZED_GROUPS
+        groups[name](args, work)
     print(f"Catalog root execution controls passed in {work}")
 
 
