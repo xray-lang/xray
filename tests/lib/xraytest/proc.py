@@ -14,9 +14,11 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import shutil
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -85,6 +87,132 @@ def _terminate_windows_tree(proc: "subprocess.Popen") -> None:
         proc.kill()
 
 
+# How long a timed-out command may take to show its stacks, how many of its
+# processes are looked at and how much of each is printed.
+STACK_SECONDS = 15.0
+STACK_PROCESSES = 4
+STACK_BYTES = 256 * 1024
+
+
+def _tool_output(argv: Sequence, timeout: float) -> bytes:
+    """Run a diagnostic tool and return its output, or why there is none."""
+    try:
+        done = subprocess.run(
+            argv,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            timeout=timeout,
+            check=False,
+            start_new_session=True,
+        )
+    except subprocess.TimeoutExpired:
+        return f"{argv[0]} did not finish in {timeout:.0f} s\n".encode()
+    except OSError as error:
+        return f"{argv[0]}: {error.strerror}\n".encode()
+    return done.stdout
+
+
+def _live_processes(root: int) -> list:
+    """The command and its live descendants as (pid, name), the command first."""
+    children, names = {}, {}
+    for line in _tool_output(["ps", "-A", "-o", "pid=,ppid=,stat=,comm="], 5).decode("utf-8", "replace").splitlines():
+        fields = line.split(None, 3)
+        # A zombie has no threads left to look at.
+        if len(fields) < 4 or not fields[0].isdecimal() or fields[2].startswith("Z"):
+            continue
+        pid, parent = int(fields[0]), int(fields[1])
+        children.setdefault(parent, []).append(pid)
+        names[pid] = fields[3]
+    if not names:
+        return [(root, "")]  # No process list here: look at the command alone.
+    found, pending = [], [root] if root in names else []
+    while pending:
+        pid = pending.pop(0)
+        found.append((pid, names[pid]))
+        pending.extend(children.get(pid, ()))
+    return found
+
+
+def _linux_thread_states(pid: int) -> bytes:
+    """What the kernel says about each thread, which needs no debugger."""
+    try:
+        tasks = sorted(Path(f"/proc/{pid}/task").iterdir(), key=lambda entry: int(entry.name))
+    except OSError:
+        return b"the process has exited\n"
+    rows = []
+    for task in tasks:
+        facts = []
+        for name in ("comm", "wchan", "syscall"):
+            try:
+                facts.append(f"{name}={(task / name).read_text().strip()}")
+            except OSError:
+                facts.append(f"{name}=?")
+        rows.append(f"thread {task.name}: {' '.join(facts)}\n")
+    return "".join(rows).encode()
+
+
+def _linux_debugger(pid: int, timeout: float) -> list | None:
+    """The command that prints every thread's stack, or None without a debugger."""
+    # Distributions may install LLDB under its version number only.
+    names = ["lldb", *(f"lldb-{version}" for version in range(30, 13, -1))]
+    if gdb := shutil.which("gdb"):
+        command = [gdb, "-nx", "-batch", "-p", str(pid), "-ex", "thread apply all backtrace"]
+    elif lldb := next(filter(None, map(shutil.which, names)), None):
+        command = [lldb, "--no-lldbinit", "--batch", "-p", str(pid), "-o", "thread list", "-o", "thread backtrace all"]
+    else:
+        return None
+    # Yama lets a process trace only its own descendants, and the debugger is
+    # a sibling of the command. CI runners may raise it without a password.
+    # We cannot kill what runs as root, so it brings its own time limit.
+    try:
+        restricted = Path("/proc/sys/kernel/yama/ptrace_scope").read_text().strip() != "0"
+    except OSError:
+        restricted = False
+    if restricted and os.geteuid() and os.environ.get("CI") and (sudo := shutil.which("sudo")):
+        command = [sudo, "-n", "timeout", "-s", "KILL", f"{timeout:.0f}", *command]
+    return command
+
+
+def _thread_stacks(pid: int, timeout: float) -> bytes:
+    if sys.platform == "darwin":
+        text = _tool_output(["/usr/bin/sample", str(pid), "1", "-mayDie", "-file", "/dev/stdout"], timeout)
+        # Statistics and the list of loaded libraries follow the stacks.
+        return text.partition(b"\nTotal number in stack")[0]
+    command = _linux_debugger(pid, timeout)
+    stacks = _tool_output(command, timeout + 1) if command else b"neither gdb nor lldb is installed\n"
+    return _linux_thread_states(pid) + stacks
+
+
+def _report_hang(proc: "subprocess.Popen", argv: Sequence, timeout: float) -> None:
+    """Print where the threads of a timed-out command are, before it is killed.
+
+    A hang often leaves no output, and the stacks are gone with the process.
+    They go straight to stderr: every suite gets them without changing how it
+    reports a timeout. This is best effort and never changes the verdict.
+    """
+    if sys.platform not in ("darwin", "linux"):
+        return
+    parts = [f"---- still running after {timeout:g} s: {' '.join(argv)}\n".encode()]
+    try:
+        processes = _live_processes(proc.pid)
+        if not processes:
+            parts.append(b"the command has exited; a process it left behind holds its output open\n")
+        # A debugger spends seconds on symbols, so look at all of them at once.
+        with ThreadPoolExecutor(STACK_PROCESSES) as looking:
+            chosen = processes[:STACK_PROCESSES]
+            found = list(looking.map(lambda process: _thread_stacks(process[0], STACK_SECONDS), chosen))
+        for (pid, name), text in zip(chosen, found):
+            parts.append(f"---- threads of {pid} {name}\n".encode())
+            parts.append(text[:STACK_BYTES] + (b"\n(cut)" if len(text) > STACK_BYTES else b"") + b"\n")
+        if len(processes) > STACK_PROCESSES:
+            parts.append(f"{len(processes) - STACK_PROCESSES} more processes\n".encode())
+    except OSError as error:
+        parts.append(f"cannot read the threads: {error}\n".encode())
+    parts.append(b"---- end of threads\n")
+    print(b"".join(parts).decode("utf-8", "replace"), end="", file=sys.stderr, flush=True)
+
+
 @contextmanager
 def terminate_tree(proc: "subprocess.Popen"):
     """Terminate an owned Popen tree and let the caller drain/reap it within the cleanup budget."""
@@ -115,9 +243,10 @@ def run(
 ) -> ProcResult:
     """Run one command to completion and capture its byte streams.
 
-    timeout terminates the whole child tree and returns timed_out=True with
-    whatever was captured, rather than raising, so a runner records a timeout
-    as an ordinary red verdict instead of aborting the whole suite.
+    timeout prints the stacks of the command's threads to our stderr, then
+    terminates the whole child tree and returns timed_out=True with whatever
+    was captured, rather than raising, so a runner records a timeout as an
+    ordinary red verdict instead of aborting the whole suite.
 
     check=True raises CommandError on a non-zero exit, for setup steps whose
     failure should stop the run (probe compiles, fixture builds). Gate cases
@@ -159,6 +288,7 @@ def run(
         out, err = proc.communicate(input=stdin, timeout=timeout)
     except subprocess.TimeoutExpired:
         timed_out = True
+        _report_hang(proc, argv, timeout)
         with terminate_tree(proc) as cleanup_timeout:
             out, err = proc.communicate(timeout=cleanup_timeout)
 
@@ -214,6 +344,7 @@ def run_passthrough(
     try:
         return proc.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
+        _report_hang(proc, argv, timeout)
         with terminate_tree(proc) as cleanup_timeout:
             proc.wait(timeout=cleanup_timeout)
         return 124

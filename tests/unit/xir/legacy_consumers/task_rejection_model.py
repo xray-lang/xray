@@ -24,7 +24,7 @@ _INPUTS = {'scripts/xray_process.py': '66d440668626d773dc709e37801f8c40030502ecb
  'tests/diff/cases/semantics/coro/task_transfer_return_native_class.xr': '68952e6c3b9d277b1e6fcb47c5f98e0657638f89fdcc00bdb0843d1c7b2549f7',
  'tests/lib/xraytest/__init__.py': '39d234cb4da7097df911c0a99fdfabe7fcc829beeefc536ab1108503217b640d',
  'tests/lib/xraytest/platform.py': 'c03df3dc8b3381586b2d8832edde82cc5bcdaa6c745bf291e6d7826f338bce53',
- 'tests/lib/xraytest/proc.py': '36caec2f8154e3e10283fd9076c187f940b1543cb62a3b37b6d36bfe98481bec',
+ 'tests/lib/xraytest/proc.py': '3544814ea61d3fcfdc4e69eade74c96a862b0b3df8de8ceffda5a4bc26d251d3',
  'tests/unit/xir/legacy_consumers/build_source_rejection_owner.py': 'd256154dd986b1811435360ea39db6dd429ef823027ac37964cee03bfdc77505',
  'tests/unit/xir/legacy_consumers/fixtures/source_rejection_controls/direct_class.xr': '36a881ed7694d823946f159e01bdb539571bb5f9d34a261716e53d3dd161a12e',
  'tests/unit/xir/legacy_consumers/fixtures/source_rejection_controls/go_i64.xr': 'a2aab9569362f06c064851cf5390a243c9ded84855fa7b2547addf761bcced9b',
