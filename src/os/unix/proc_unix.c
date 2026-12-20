@@ -11,7 +11,6 @@
 #include "proc_group_unix.h"
 #include "../os_exec_fd.h"
 #include "../../base/xmalloc.h"
-#include <stdatomic.h>
 
 #include <errno.h>
 #include <fcntl.h>
@@ -24,19 +23,25 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#define PROC_GROUP_CAPACITY 64
-static atomic_int proc_groups[PROC_GROUP_CAPACITY];
-static int proc_group_slot(XrProcId pid) {
-    for (int i = 0; i < PROC_GROUP_CAPACITY; ++i)
-        if (atomic_load_explicit(&proc_groups[i], memory_order_acquire) == (pid_t)pid) return i;
-    return -1;
+/* An owned group says so in its id, above the pid bits, so telling it from an
+ * ordinary child needs no table and puts no limit on the number of groups. */
+#define PROC_GROUP_OWNER (INT64_C(1) << 32)
+typedef struct ProcChild { pid_t pid; bool group; } ProcChild;
+static bool proc_child(XrProcId id, ProcChild *child) {
+    const XrProcId pid = id & ~PROC_GROUP_OWNER;
+    if (id <= 0 || pid <= 0 || (XrProcId)(pid_t)pid != pid) { errno = EINVAL; return false; }
+    *child = (ProcChild){(pid_t)pid, pid != id};
+    return true;
 }
-static int proc_group_reserve(void) {
-    for (int i = 0; i < PROC_GROUP_CAPACITY; ++i) {
-        int empty = 0;
-        if (atomic_compare_exchange_strong(&proc_groups[i], &empty, -1)) return i;
-    }
-    return -1;
+/* Only an unreaped child keeps its pid from being reused. Ask the kernel
+ * before signaling, so a stale id reaches no unrelated process. */
+static bool proc_group_owned(XrProcId id, ProcChild *child) {
+    if (!proc_child(id, child)) return false;
+    if (!child->group) { errno = EINVAL; return false; }
+    siginfo_t info = {0}; int result;
+    do { result = waitid(P_PID, (id_t)child->pid, &info, WEXITED | WNOWAIT | WNOHANG); }
+    while (result < 0 && errno == EINTR);
+    return result == 0;
 }
 
 static XrOsProcStatus proc_system_alloc(void *context, size_t bytes, void **out) {
@@ -134,6 +139,10 @@ static bool proc_report_pipe(int report[2]) {
     return true;
 }
 
+/* The child's failure report: errno, with a mark when the working directory
+ * rather than the program was refused. */
+#define PROC_REPORT_DIRECTORY (INT64_C(1) << 32)
+
 static XrOsProcStatus proc_spawn(const char *prog, const char *const argv[],
     char *const exact_environment[], const XrProcSpawnOptions *o, XrProcId *output) {
     if (o && o->os_error) *o->os_error = 0;
@@ -150,11 +159,8 @@ static XrOsProcStatus proc_spawn(const char *prog, const char *const argv[],
     XrOsProcStatus status = proc_spawn_options_valid(o);
     if (status != XR_PROC_OK) return status;
     char **environment = NULL; size_t count = 0;
-    int report[2] = {-1, -1}, detached_pipe[2] = {-1, -1}; pid_t pid = -1; int group_slot = -1;
-    if (o->new_process_group) {
-        group_slot = proc_group_reserve();
-        if (group_slot < 0) return XR_PROC_BUDGET;
-    }
+    int report[2] = {-1, -1}, detached_pipe[2] = {-1, -1}; pid_t pid = -1;
+    if (o->directory_refused) *o->directory_refused = false;
     if (o->complete_environment && !exact_environment) {
         if (o->env_count >= SIZE_MAX / sizeof(char *)) { status = XR_PROC_OVERFLOW; goto done; }
         status = m.alloc(m.context, (o->env_count + 1) * sizeof(char *), (void **)&environment);
@@ -202,7 +208,10 @@ static XrOsProcStatus proc_spawn(const char *prog, const char *const argv[],
         sigemptyset(&unblocked);
         if (sigaction(SIGPIPE, &pipe_default, NULL) != 0 ||
             sigprocmask(SIG_SETMASK, &unblocked, NULL) != 0) goto child_failed;
-        if (proc_dup_stdio(o) != 0 || (o->cwd && *o->cwd && chdir(o->cwd) != 0)) goto child_failed;
+        if (proc_dup_stdio(o) != 0) goto child_failed;
+        if (o->cwd && *o->cwd && chdir(o->cwd) != 0) {
+            (void)proc_write_i64(report[1], errno | PROC_REPORT_DIRECTORY); _exit(127);
+        }
         if (exact_environment) execve(prog, (char *const *)argv, exact_environment);
         else if (o->complete_environment) execve(prog, (char *const *)argv, environment);
         else {
@@ -216,7 +225,9 @@ static XrOsProcStatus proc_spawn(const char *prog, const char *const argv[],
     int64_t failure = 0; ssize_t received;
     do { received = read(report[0], &failure, sizeof(failure)); } while (received < 0 && errno == EINTR);
     if (received != 0) {
-        if (received > 0) errno = (int)failure;
+        if (received > 0) errno = (int)(failure & ~PROC_REPORT_DIRECTORY);
+        if (received == (ssize_t)sizeof(failure) && o->directory_refused)
+            *o->directory_refused = (failure & PROC_REPORT_DIRECTORY) != 0;
         if (received < 0 || received == (ssize_t)sizeof(failure)) os_error = errno;
         status = received > 0 && received != sizeof(failure) ? XR_PROC_IO : xr_proc_last_error();
         /* A complete exec failure report is followed by _exit. Only an
@@ -235,11 +246,9 @@ static XrOsProcStatus proc_spawn(const char *prog, const char *const argv[],
         }
         *output = detached_pid;
     } else {
-        if (group_slot >= 0) atomic_store_explicit(&proc_groups[group_slot], pid, memory_order_release);
-        *output = (XrProcId)pid;
+        *output = o->new_process_group ? (XrProcId)pid | PROC_GROUP_OWNER : (XrProcId)pid;
     }
  done:
-    if (status != XR_PROC_OK && group_slot >= 0) atomic_store(&proc_groups[group_slot], 0);
     for (int i = 0; i < 2; ++i) { if (report[i] >= 0) close(report[i]); if (detached_pipe[i] >= 0) close(detached_pipe[i]); }
     for (size_t i = 0; i < count; ++i) m.free(m.context, environment[i]);
     if (environment) m.free(m.context, environment);
@@ -252,9 +261,9 @@ XR_FUNC XrOsProcStatus xr_proc_spawn(const char *prog, const char *const argv[],
     return proc_spawn(prog, argv, NULL, options, output);
 }
 
-XR_FUNC XrOsProcStatus xr_proc_group_spawn_exact(const char *program, char *const argv[],
+XR_FUNC XrOsProcStatus xr_proc_spawn_exact(const char *program, char *const argv[],
     char *const environment[], const XrProcSpawnOptions *options, XrProcId *output) {
-    if (!options || !options->new_process_group || !environment) return XR_PROC_INVALID_ARGUMENT;
+    if (!options || options->new_process_group == options->detached || !environment) return XR_PROC_INVALID_ARGUMENT;
     struct sigaction child_action;
     if (sigaction(SIGCHLD, NULL, &child_action) != 0) return xr_proc_last_error();
     if (child_action.sa_handler == SIG_IGN || (child_action.sa_flags & SA_NOCLDWAIT)) return XR_PROC_UNSUPPORTED;
@@ -282,132 +291,107 @@ static int proc_group_terminate(pid_t pid) {
 
 /* A group owner retains its unreaped leader until descendants are stopped. */
 XR_FUNC XrOsProcStatus xr_proc_release(XrProcId *owner) {
-    if (!owner || *owner<=0 || (XrProcId)(pid_t)*owner!=*owner) return XR_PROC_INVALID_ARGUMENT;
+    ProcChild child;
+    if (!owner || !proc_child(*owner, &child)) return XR_PROC_INVALID_ARGUMENT;
     /* Forgetting an unreaped child would leak a zombie. An explicit reaper
      * provider is required before a POSIX group may relinquish its owner. */
     return XR_PROC_UNSUPPORTED;
 }
-XR_FUNC int xr_proc_close(XrProcId pid) {
-    if (pid <= 0 || (XrProcId)(pid_t)pid != pid) { errno = EINVAL; return -1; }
-    int slot = proc_group_slot(pid);
-    if (slot < 0) { errno = EINVAL; return -1; }
-    /* A registered leader remains unreaped, so both identifiers still name
-     * this owner while termination is sent. Release the slot only after reap. */
-    const int stop_error = proc_group_terminate((pid_t)pid);
+XR_FUNC int xr_proc_close(XrProcId id) {
+    ProcChild child;
+    if (!proc_group_owned(id, &child)) { if (errno == ECHILD) errno = EINVAL; return -1; }
+    /* The leader is unreaped, so both identifiers still name this owner
+     * while termination is sent. */
+    const int stop_error = proc_group_terminate(child.pid);
     pid_t result;
-    do { result = waitpid((pid_t)pid, NULL, stop_error ? WNOHANG : 0); } while (result < 0 && errno == EINTR);
+    do { result = waitpid(child.pid, NULL, stop_error ? WNOHANG : 0); } while (result < 0 && errno == EINTR);
     if (result == 0 || (result < 0 && errno != ECHILD)) {
         if (stop_error) errno = stop_error;
         return -1;
     }
-    atomic_store_explicit(&proc_groups[slot], 0, memory_order_release);
     if (stop_error) errno = stop_error;
     return stop_error ? -1 : 0;
 }
-static XrProcWaitResult proc_group_wait(XrProcId pid, bool block, int *exit_code) {
+
+XR_FUNC XrProcWaitResult xr_proc_group_poll(XrProcId id, bool block, XrProcGroupExit *output) {
+    ProcChild child;
+    if (!proc_child(id, &child)) return XR_PROC_WAIT_ERROR;
     siginfo_t info = {0}; int result;
-    do { result = waitid(P_PID, (id_t)pid, &info, WEXITED | WNOWAIT | (block ? 0 : WNOHANG)); }
+    do { result = waitid(P_PID, (id_t)child.pid, &info, WEXITED | WNOWAIT | (block ? 0 : WNOHANG)); }
     while (result < 0 && errno == EINTR);
     if (result < 0) return XR_PROC_WAIT_ERROR;
     if (!info.si_pid) return XR_PROC_WAIT_RUNNING;
-    if (exit_code) *exit_code = info.si_code == CLD_EXITED ? info.si_status : -1;
+    if (output) *output = info.si_code == CLD_EXITED ?
+        (XrProcGroupExit){.code = info.si_status} : (XrProcGroupExit){.code = -1, .signal = info.si_status};
     return XR_PROC_WAIT_EXITED;
 }
 
-XR_FUNC int xr_proc_group_close_poll(XrProcId *owner) {
-    if (!owner || *owner <= 0 || (XrProcId)(pid_t)*owner != *owner) { errno = EINVAL; return -1; }
-    const pid_t pid = (pid_t)*owner;
-    const int slot = proc_group_slot(*owner);
-    if (slot < 0) { errno = EINVAL; return -1; }
-    if (proc_group_wait(*owner, false, NULL) == XR_PROC_WAIT_ERROR) {
-        if (errno == ECHILD) {
-            atomic_store_explicit(&proc_groups[slot], 0, memory_order_release);
-            *owner = XR_PROC_INVALID;
-        }
-        return -1;
-    }
-    /* The wait above leaves the leader unreaped while the group is signaled.
-     * Embedders must reserve reaping these children for the owning API. */
-    const int stop_error = proc_group_terminate(pid);
-    if (stop_error) { errno = stop_error; return -1; }
+/* Reap the leader without waiting. The waits above leave it unreaped while the
+ * group is signaled; embedders must reserve reaping these children. */
+static int proc_group_reap(XrProcId *owner, pid_t pid) {
     pid_t result;
     do { result = waitpid(pid, NULL, WNOHANG); } while (result < 0 && errno == EINTR);
     if (result == 0) return 0;
     if (result < 0 && errno != ECHILD) return -1;
-    atomic_store_explicit(&proc_groups[slot], 0, memory_order_release);
     *owner = XR_PROC_INVALID;
     return result == pid ? 1 : -1;
 }
-
-int xr_proc_wait(XrProcId pid, int *exit_code) {
-    if (pid <= 0 || (XrProcId)(pid_t)pid != pid) {
-        if (exit_code) {
-            *exit_code = -1;
-        }
-        return -1;
-    }
-    if (proc_group_slot(pid) >= 0) return proc_group_wait(pid, true, exit_code) == XR_PROC_WAIT_EXITED ? 0 : -1;
-    int status = 0;
-    pid_t r;
-    do {
-        r = waitpid((pid_t) pid, &status, 0);
-    } while (r < 0 && errno == EINTR);
-    if (r < 0) {
-        if (exit_code) {
-            *exit_code = -1;
-        }
-        return -1;
-    }
-    if (exit_code) {
-        if (WIFEXITED(status)) {
-            *exit_code = WEXITSTATUS(status);
-        } else {
-            *exit_code = -1;
-        }
-    }
-    return 0;
+static bool proc_group_retirable(XrProcId *owner, ProcChild *child) {
+    if (!owner) { errno = EINVAL; return false; }
+    if (proc_group_owned(*owner, child)) return true;
+    if (errno == ECHILD) *owner = XR_PROC_INVALID;
+    return false;
+}
+XR_FUNC int xr_proc_group_close_poll(XrProcId *owner) {
+    ProcChild child;
+    if (!proc_group_retirable(owner, &child)) return -1;
+    const int stop_error = proc_group_terminate(child.pid);
+    if (stop_error) { errno = stop_error; return -1; }
+    return proc_group_reap(owner, child.pid);
+}
+XR_FUNC int xr_proc_group_release_poll(XrProcId *owner) {
+    ProcChild child;
+    return proc_group_retirable(owner, &child) ? proc_group_reap(owner, child.pid) : -1;
+}
+XR_FUNC int64_t xr_proc_group_pid(XrProcId id) {
+    ProcChild child;
+    return proc_child(id, &child) ? (int64_t)child.pid : -1;
 }
 
-XrProcWaitResult xr_proc_try_wait(XrProcId pid, int *exit_code) {
-    if (pid <= 0 || (XrProcId)(pid_t)pid != pid) {
-        if (exit_code) {
-            *exit_code = -1;
+static XrProcWaitResult proc_wait(XrProcId id, bool block, int *exit_code) {
+    ProcChild child = {0};
+    XrProcGroupExit exited = {.code = -1};
+    XrProcWaitResult result = XR_PROC_WAIT_ERROR;
+    if (proc_child(id, &child)) {
+        if (child.group) result = xr_proc_group_poll(id, block, &exited);
+        else {
+            int status = 0;
+            pid_t reaped;
+            do { reaped = waitpid(child.pid, &status, block ? 0 : WNOHANG); } while (reaped < 0 && errno == EINTR);
+            if (reaped >= 0) result = reaped ? XR_PROC_WAIT_EXITED : XR_PROC_WAIT_RUNNING;
+            if (reaped > 0 && WIFEXITED(status)) exited.code = WEXITSTATUS(status);
         }
-        return XR_PROC_WAIT_ERROR;
     }
-    if (proc_group_slot(pid) >= 0) return proc_group_wait(pid, false, exit_code);
-    int status = 0;
-    pid_t r;
-    do {
-        r = waitpid((pid_t) pid, &status, WNOHANG);
-    } while (r < 0 && errno == EINTR);
-    if (r == 0) {
-        return XR_PROC_WAIT_RUNNING;
-    }
-    if (r < 0) {
-        if (exit_code) {
-            *exit_code = -1;
-        }
-        return XR_PROC_WAIT_ERROR;
-    }
-    if (exit_code) {
-        *exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-    }
-    return XR_PROC_WAIT_EXITED;
+    if (exit_code && result != XR_PROC_WAIT_RUNNING) *exit_code = exited.code;
+    return result;
+}
+int xr_proc_wait(XrProcId id, int *exit_code) {
+    return proc_wait(id, true, exit_code) == XR_PROC_WAIT_EXITED ? 0 : -1;
+}
+XrProcWaitResult xr_proc_try_wait(XrProcId id, int *exit_code) {
+    return proc_wait(id, false, exit_code);
 }
 
-int xr_proc_kill(XrProcId pid, int signal) {
-    if (pid <= 0 || (XrProcId)(pid_t)pid != pid || signal <= 0) {
-        return -1;
-    }
-    return kill((pid_t) pid, signal) == 0 ? 0 : -1;
+int xr_proc_kill(XrProcId id, int signal) {
+    ProcChild child;
+    if (signal <= 0 || !proc_child(id, &child)) return -1;
+    return kill(child.pid, signal) == 0 ? 0 : -1;
 }
 
-int xr_proc_kill_tree(XrProcId pid, int signal) {
-    if (pid <= 0 || (XrProcId)(pid_t)pid != pid || signal <= 0)
-        return -1;
-    if (proc_group_slot(pid) < 0) { errno = EINVAL; return -1; }
-    return proc_group_signal((pid_t)pid, signal) == 0 || errno == ESRCH ? 0 : -1;
+int xr_proc_kill_tree(XrProcId id, int signal) {
+    ProcChild child;
+    if (signal <= 0 || !proc_group_owned(id, &child)) { errno = EINVAL; return -1; }
+    return proc_group_signal(child.pid, signal) == 0 || errno == ESRCH ? 0 : -1;
 }
 
 XR_FUNC XrOsProcStatus xr_proc_pump_images(XrProcId pid, XrProcImagePumpResult *output) {

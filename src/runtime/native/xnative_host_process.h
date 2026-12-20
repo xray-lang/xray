@@ -24,6 +24,8 @@ typedef struct XrtHostProcessRequest {
     XrtHostPipeStdioRequest stdio;
 } XrtHostProcessRequest;
 
+/* The token is the child's host PID. An unreaped child keeps its PID, and the
+ * token dies with the observed exit, so no later child can answer to it. */
 typedef struct XrtHostProcessStart {
     XrOsIoStatus status;
     int64_t token;

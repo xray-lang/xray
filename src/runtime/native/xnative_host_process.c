@@ -65,9 +65,10 @@ static void process_dispose(XrtHostProcesses *list, XrtHostProcess *entry, const
     policy->free(policy->context, entry);
 }
 
-static XrOsIoStatus process_retire(XrtHostProcess *entry, bool *closed) {
+typedef XrOsIoStatus (*XrtHostProcessRetirement)(XrOsProcessOwner *, bool *);
+static XrOsIoStatus process_retire(XrtHostProcess *entry, XrtHostProcessRetirement retire, bool *closed) {
     const XrOsIoStatus stdio_status = xrt_host_pipe_stdio_close(&entry->staged_stdio);
-    const XrOsIoStatus child_status = xr_os_io_process_close(&entry->child, closed);
+    const XrOsIoStatus child_status = retire(&entry->child, closed);
     if (stdio_status != XR_OS_IO_OK) return stdio_status;
     return child_status;
 }
@@ -82,10 +83,12 @@ static XrOsIoStatus process_billing_status(XrtManagedStatus status) {
 }
 
 static XrOsIoStatus process_prepare(XrtHostProcess *entry, const XrtHostProcessRequest *request,
-    const XrOsIoPolicy *policy, const XrtHostExecutionControl *control, uint32_t source, bool *created) {
+    const XrOsIoPolicy *policy, const XrtHostExecutionControl *control, uint32_t source,
+    XrOsProcessRefusal *refusal) {
     bool attached = false;
     XrOsIoStatus status = xrt_host_pipe_stdio_copy(&request->stdio, &entry->staged_stdio,
         &attached, source);
+    if (status == XR_OS_IO_OK && !attached) *refusal = XR_OS_PROCESS_BAD_STDIO;
     if (status == XR_OS_IO_OK && attached) {
         XrOsProcessRequest launch = request->launch;
         for (size_t stream = 0; stream < 3; ++stream) {
@@ -95,8 +98,8 @@ static XrOsIoStatus process_prepare(XrtHostProcess *entry, const XrtHostProcessR
         const XrOsProcessQuery query = control ? (XrOsProcessQuery){control->context, control->current} :
             (XrOsProcessQuery){0};
         status = request->shell
-            ? xr_os_io_process_prepare_shell(policy, control ? &query : NULL, &launch, request->shell, &entry->child, created)
-            : xr_os_io_process_prepare(policy, control ? &query : NULL, &launch, &entry->child, created);
+            ? xr_os_io_process_prepare_shell(policy, control ? &query : NULL, &launch, request->shell, &entry->child, refusal)
+            : xr_os_io_process_prepare(policy, control ? &query : NULL, &launch, &entry->child, refusal);
     }
     XrOsIoStatus retired = xrt_host_pipe_stdio_close(&entry->staged_stdio);
     return status == XR_OS_IO_OK ? retired : status;
@@ -116,8 +119,6 @@ XR_FUNC XrtHostProcessStart xrt_host_process_spawn(const XrtHostProcessRequest *
     if (prepared != XRT_MANAGED_OK) return (XrtHostProcessStart){.status=process_billing_status(prepared)};
     XrtHostProcesses *list = xrt_native_values_processes(root, NULL);
     XR_CHECK(list, "a prepared explicit Root has a process list");
-    const int64_t token = xrt_host_token_reserve(1);
-    if (!token) return (XrtHostProcessStart){.status=XR_OS_IO_OVERFLOW};
 
     const XrOsIoPolicy policy = xrt_host_io_policy(billing);
     void *storage = NULL;
@@ -131,23 +132,22 @@ XR_FUNC XrtHostProcessStart xrt_host_process_spawn(const XrtHostProcessRequest *
     list->first = entry;
     xr_lock_release(&list->lock);
 
-    bool created = false;
-    status = process_prepare(entry, request, &policy, control, source, &created);
+    XrOsProcessRefusal refusal = XR_OS_PROCESS_ACCEPTED;
+    status = process_prepare(entry, request, &policy, control, source, &refusal);
     if (status == XR_OS_IO_OK && control && !control->current(control->context)) status = XR_OS_IO_CANCELLED;
-    if (status == XR_OS_IO_OK && created) {
-        status = xr_os_io_process_start(&entry->child);
-        if (status == XR_OS_IO_OK) {
-            process_release(list, entry, token);
-            return (XrtHostProcessStart){.token=token};
-        }
-        if (status == XR_OS_IO_NOT_FOUND) status = XR_OS_IO_OK;
+    if (status == XR_OS_IO_OK && !refusal) status = xr_os_io_process_start(&entry->child, &refusal);
+    const int64_t token = status == XR_OS_IO_OK && !refusal ? xr_os_io_process_pid(&entry->child) : 0;
+    if (token && !request->launch.detached) {
+        process_release(list, entry, token);
+        return (XrtHostProcessStart){.token=token};
     }
 
+    /* A refused launch or a detached child leaves nothing to own. */
     bool closed = false;
-    const XrOsIoStatus retired = process_retire(entry, &closed);
+    const XrOsIoStatus retired = process_retire(entry, xr_os_io_process_close, &closed);
     if (retired == XR_OS_IO_OK && closed) process_dispose(list, entry, &policy);
     else process_release(list, entry, 0);
-    return (XrtHostProcessStart){.status=status == XR_OS_IO_OK ? retired : status};
+    return (XrtHostProcessStart){.status=status == XR_OS_IO_OK ? retired : status, .token=token};
 }
 
 static int64_t process_publish(XrtHostProcessStart result, uint32_t source) {
@@ -261,6 +261,29 @@ XR_FUNC XrOsIoStatus xrt_host_process_poll(int64_t token, XrOsProcessProgress *o
     return status;
 }
 
+static XrOsIoStatus process_leave(int64_t token, XrtHostProcessRetirement retire, bool *closed, uint32_t source) {
+    XrtBillingOwner *billing = NULL;
+    XrtHostProcesses *list = xrt_native_values_processes(process_root(source), &billing);
+    XrtHostProcess *entry = closed ? process_claim(list, token) : NULL;
+    if (!entry) return XR_OS_IO_BAD_ARGUMENT;
+    bool disposed = false;
+    const XrOsIoStatus status = process_retire(entry, retire, &disposed);
+    if (status == XR_OS_IO_OK && disposed) {
+        const XrOsIoPolicy policy = xrt_host_io_policy(billing);
+        process_dispose(list, entry, &policy);
+    } else process_release(list, entry, token);
+    if (status == XR_OS_IO_OK) *closed = disposed;
+    return status;
+}
+
+/* Keeps a child that could not be retired for the Root's drain, out of reach
+ * of its token. */
+static void process_abandon(int64_t token, uint32_t source) {
+    XrtHostProcesses *list = xrt_native_values_processes(process_root(source), NULL);
+    XrtHostProcess *entry = process_claim(list, token);
+    if (entry) process_release(list, entry, 0);
+}
+
 XRAY_API bool xrt_native_process_try_wait(int64_t token, int64_t *code, uint32_t source) {
     XR_CHECK(code, "a verified Process poll supplies its nullable payload");
     XrOsProcessProgress progress = {0};
@@ -271,6 +294,11 @@ XRAY_API bool xrt_native_process_try_wait(int64_t token, int64_t *code, uint32_t
     }
     if (status == XR_OS_IO_OK && !progress.exited) return false;
     *code = status == XR_OS_IO_OK ? progress.code : -1;
+    /* An observed exit ends the ownership, so finished children cost nothing
+     * and do not accumulate. */
+    bool released = false;
+    if (status == XR_OS_IO_OK) (void)process_leave(token, xr_os_io_process_release, &released, source);
+    if (!released) process_abandon(token, source);
     return true;
 }
 
@@ -370,18 +398,7 @@ XR_FUNC XrOsIoStatus xrt_host_process_kill(int64_t token, int64_t signal, bool *
 }
 
 XR_FUNC XrOsIoStatus xrt_host_process_close(int64_t token, bool *closed, uint32_t source) {
-    XrtBillingOwner *billing = NULL;
-    XrtHostProcesses *list = xrt_native_values_processes(process_root(source), &billing);
-    XrtHostProcess *entry = closed ? process_claim(list, token) : NULL;
-    if (!entry) return XR_OS_IO_BAD_ARGUMENT;
-    bool disposed = false;
-    const XrOsIoStatus status = process_retire(entry, &disposed);
-    if (status == XR_OS_IO_OK && disposed) {
-        const XrOsIoPolicy policy = xrt_host_io_policy(billing);
-        process_dispose(list, entry, &policy);
-    } else process_release(list, entry, token);
-    if (status == XR_OS_IO_OK) *closed = disposed;
-    return status;
+    return process_leave(token, xr_os_io_process_close, closed, source);
 }
 
 XR_FUNC XrOsIoStatus xrt_host_processes_drain(XrtHostProcesses *list, XrtBillingOwner *billing) {
@@ -397,7 +414,7 @@ XR_FUNC XrOsIoStatus xrt_host_processes_drain(XrtHostProcesses *list, XrtBilling
             XR_CHECK(!entry->busy, "all callers have left before Root process retirement");
             entry->busy = true;
             bool closed = false;
-            XrOsIoStatus result = process_retire(entry, &closed);
+            XrOsIoStatus result = process_retire(entry, xr_os_io_process_close, &closed);
             if (status == XR_OS_IO_OK) status = result;
             if (result == XR_OS_IO_OK && closed) process_dispose(list, entry, &policy);
             else process_release(list, entry, entry->token);

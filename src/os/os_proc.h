@@ -35,10 +35,11 @@ extern "C" {
 
 // Opaque process handle. Positive on success, -1 on error.
 //
-// On POSIX this is the pid_t value returned by fork(); on Windows
-// the numeric PID maps to internally tracked process and job handles. Callers must not assume the int64_t is a Win32 HANDLE
-// or a pid_t — go through xr_proc_wait / xr_proc_self_pid for
-// cross-platform behaviour.
+// On POSIX the low 32 bits are the pid_t value returned by fork() and the
+// bits above them mark an owned process group; on Windows the numeric PID
+// maps to internally tracked process and job handles. Callers must not
+// assume the int64_t is a Win32 HANDLE or a pid_t — go through
+// xr_proc_wait / xr_proc_self_pid for cross-platform behaviour.
 typedef int64_t XrProcId;
 
 #define XR_PROC_INVALID ((XrProcId) - 1)
@@ -117,6 +118,9 @@ typedef struct XrProcSpawnOptions {
     /* Optional OS failure code captured before spawn cleanup. Zero means
      * no raw host error was reported. Borrowed for the spawn call only. */
     uint32_t *os_error;
+    /* Optional, POSIX only: true when the host refused `cwd` rather than the
+     * program. Borrowed for the spawn call only. */
+    bool *directory_refused;
 } XrProcSpawnOptions;
 
 typedef struct XrProcImagePumpResult {

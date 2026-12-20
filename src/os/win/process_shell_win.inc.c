@@ -29,7 +29,7 @@ static wchar_t *owned_process_system_shell(ProcBuild *text) {
     }
     return program;
 }
-static wchar_t *owned_process_shell_command(ProcBuild *text,const char *command,wchar_t **program,bool *refused) {
+static wchar_t *owned_process_shell_command(ProcBuild *text,const char *command,wchar_t **program,XrOsProcessRefusal *refused) {
     *program=owned_process_system_shell(text);if(!*program)return NULL;
     wchar_t *raw=proc_wide(text,command);if(!raw)return NULL;
     size_t executable=0,length=0;wchar_t *output=NULL;
@@ -41,7 +41,7 @@ static wchar_t *owned_process_shell_command(ProcBuild *text,const char *command,
     size_t capacity=executable+separators+length+3;
     /* The Win32 command-line bound includes prefix, both outer quotes and
      * terminator. cmd may independently reject its own smaller shell limits. */
-    if(capacity>32767){*refused=true;goto done;}
+    if(capacity>32767){*refused=XR_OS_PROCESS_TOO_LONG;goto done;}
     output=proc_alloc(text,capacity*sizeof(*output));if(!output)goto done;
     size_t at=0;proc_emit(text,output,&at,L'"');
     proc_text_copy(text,output+at,*program,executable*sizeof(*output));at+=executable;

@@ -24,21 +24,40 @@ typedef struct XrOsProcessRequest {
     intptr_t streams[3];
     bool redirected[3],detached;
 } XrOsProcessRequest;
-typedef struct XrOsProcessProgress { bool exited; int64_t code; } XrOsProcessProgress;
+/* signal names the signal that ended the leader, or zero after an exit. */
+typedef struct XrOsProcessProgress { bool exited; int64_t code; int32_t signal; } XrOsProcessProgress;
+
+/* Why the host would not run the request. These are ordinary outcomes that a
+ * program may handle; an XrOsIoStatus other than OK is not. */
+typedef enum XrOsProcessRefusal {
+    XR_OS_PROCESS_ACCEPTED,
+    XR_OS_PROCESS_NOT_FOUND,       /* no such program */
+    XR_OS_PROCESS_NOT_PERMITTED,   /* the program may not be run */
+    XR_OS_PROCESS_NOT_EXECUTABLE,  /* the file is not a program for this host */
+    XR_OS_PROCESS_BAD_DIRECTORY,   /* the working directory cannot be entered */
+    XR_OS_PROCESS_BAD_TEXT,        /* NUL in a text, or a malformed environment name */
+    XR_OS_PROCESS_BAD_STDIO,       /* a redirection endpoint is closed or the wrong end */
+    XR_OS_PROCESS_TOO_LONG,        /* arguments and environment exceed the host limit */
+    XR_OS_PROCESS_EXHAUSTED,       /* no process or descriptor left */
+    XR_OS_PROCESS_REFUSED          /* any other host refusal */
+} XrOsProcessRefusal;
 
 /* Zero-initialize a stable owner. Copies have no authority. The policy context
  * outlives close; the request, query and all text are borrowed only by prepare.
- * Windows prepares a suspended child; POSIX stages an explicit executable
- * path, argv, cwd and environment for start. POSIX callers must serialize
+ * Windows prepares a suspended child; POSIX stages the resolved executable,
+ * argv, cwd and environment for start. POSIX callers must serialize
  * operations on the owner and preserve ordinary waitable children. The
- * embedding host must reserve reaping those children for this API. Ordinary
- * prepare refusal is OK/false; typed failures preserve output. Every failure
- * may retain an owner and must be followed by close. No PID is exposed.
+ * embedding host must reserve reaping those children for this API. Prepare and
+ * start report an ordinary refusal as OK with a reason; typed failures
+ * preserve output. Every failure may retain an owner and must be followed by
+ * close. A program name without a separator is looked up on the caller's PATH,
+ * where POSIX skips entries that are not absolute. A relative program path is
+ * resolved against the caller's directory, never against the request's cwd.
  * Redirection handles are borrowed while prepare takes its own copies.
  * Neither this API nor a borrowed handle grants script or Root authority. */
 XR_FUNC XrOsIoStatus xr_os_io_process_prepare(const XrOsIoPolicy *memory,
     const XrOsProcessQuery *query,const XrOsProcessRequest *request,
-    XrOsProcessOwner *owner,bool *created);
+    XrOsProcessOwner *owner,XrOsProcessRefusal *refusal);
 /* Explicit system-shell transport, independent of ordinary argv encoding.
  * The request supplies environment/cwd/stdio only: program, arguments and
  * detached must be empty. Windows resolves its actual system cmd.exe and
@@ -47,14 +66,16 @@ XR_FUNC XrOsIoStatus xr_os_io_process_prepare(const XrOsIoPolicy *memory,
  * Other platforms currently return UNSUPPORTED without publishing output. */
 XR_FUNC XrOsIoStatus xr_os_io_process_prepare_shell(const XrOsIoPolicy *memory,
     const XrOsProcessQuery *query,const XrOsProcessRequest *request,
-    const XrOsProcessText *command,XrOsProcessOwner *owner,bool *created);
-/* C-only commit after result admission. Successful start is the last fallible
- * publication step. POSIX reports exec refusal here and currently requires a
- * path containing a slash and a non-detached request. On Windows a detached
- * child becomes independent only on success; close then releases handles. */
-XR_FUNC XrOsIoStatus xr_os_io_process_start(XrOsProcessOwner *owner);
+    const XrOsProcessText *command,XrOsProcessOwner *owner,XrOsProcessRefusal *refusal);
+/* C-only commit after result admission. An accepted start is the last fallible
+ * publication step; POSIX reports exec refusal here. A detached child becomes
+ * independent only on success, and close then only releases its handles. */
+XR_FUNC XrOsIoStatus xr_os_io_process_start(XrOsProcessOwner *owner,XrOsProcessRefusal *refusal);
+/* The host PID of a started child, or zero. It names a detached child too, and
+ * cannot be reused while the owner still holds an unreaped leader. */
+XR_FUNC int64_t xr_os_io_process_pid(XrOsProcessOwner *owner);
 /* Nonblocking leader query; descendants do not delay an observed leader exit.
- * The process/job remains owned until close, including after this query. */
+ * The process/job remains owned until close or release. */
 XR_FUNC XrOsIoStatus xr_os_io_process_poll(XrOsProcessOwner *owner,XrOsProcessProgress *output);
 XR_FUNC XrOsIoStatus xr_os_io_process_kill(XrOsProcessOwner *owner,int64_t signal,bool *sent);
 /* Nonblocking retirement. Windows confirms job termination; POSIX signals the
@@ -63,4 +84,8 @@ XR_FUNC XrOsIoStatus xr_os_io_process_kill(XrOsProcessOwner *owner,int64_t signa
  * Already-started detached children are never killed.
  * Closing requires no allocation, request query, or guest execution. */
 XR_FUNC XrOsIoStatus xr_os_io_process_close(XrOsProcessOwner *owner,bool *closed);
+/* Retirement after an observed exit: reaps the leader and leaves descendants
+ * running, so a daemon started through a helper survives it. Otherwise follows
+ * close. A leader that is still running stays owned and reports OK/false. */
+XR_FUNC XrOsIoStatus xr_os_io_process_release(XrOsProcessOwner *owner,bool *closed);
 #endif // XR_OS_PROCESS_OWNED_H
