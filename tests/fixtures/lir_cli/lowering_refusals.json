@@ -14,6 +14,26 @@
     "entry": "tests/lir/programs/sum-no-carrier.xr",
     "origin": "entry"
   },
+  "lir_value_ref_capture_reject/value-ref-capture-reject": {
+    "diagnostic": ":5:9: FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet",
+    "entry": "tests/lir/programs/value-ref-capture-reject.xr",
+    "origin": "entry"
+  },
+  "lir_value_ref_defer_reject/value-ref-defer-reject": {
+    "diagnostic": ":4:4: by-value ref parameter of a function with a defer is not supported by LIR lowering yet",
+    "entry": "tests/lir/programs/value-ref-defer-reject.xr",
+    "origin": "entry"
+  },
+  "lir_value_ref_suspends_reject/value-ref-suspends-reject": {
+    "diagnostic": ":5:4: by-value ref parameter of a function that may be cancelled is not supported by LIR lowering yet",
+    "entry": "tests/lir/programs/value-ref-suspends-reject.xr",
+    "origin": "entry"
+  },
+  "lir_value_ref_throws_reject/value-ref-throws-reject": {
+    "diagnostic": ":12:11: INVOKE is not supported by LIR lowering yet",
+    "entry": "tests/lir/programs/value-ref-throws-reject.xr",
+    "origin": "entry"
+  },
   "set_i64_source_products/captured": {
     "diagnostic": ":3:11: FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet",
     "entry": "tests/fixtures/set_i64_physical/unsupported/captured.xr",

@@ -24,7 +24,9 @@
     "source_error": ":4:1: error: value mutation requires a mutable named root"
   },
   "ref_parameter": {
-    "lowering_error": ":2:4: function parameter type is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "1\n",
+    "stderr": ""
   },
   "owned_class_field": {
     "exit": 0,

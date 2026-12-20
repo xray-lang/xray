@@ -10,6 +10,7 @@ static XrLirType lower_record_place_type(const Lower *c, const XrXirFunction *f,
     const XrXirInstruction *place) {
     if (!place || place->op != XR_XIR_CELL_PLACE || !xr_xir_type_is_struct(c->source->types, place->type))
         return XR_LIR_TYPE_INVALID;
+    if (lower_moved_ref_formal(c, f, place->args[0])) return lower_type(c, place->type);
     const XrXirInstruction *binding = lower_place_definition(f, place->args[0]);
     if (!binding || (binding->op != XR_XIR_CELL_NEW && binding->op != XR_XIR_SLOT_LOAD) ||
         xr_xir_cell_element(c->source->types, binding->type) != place->type)

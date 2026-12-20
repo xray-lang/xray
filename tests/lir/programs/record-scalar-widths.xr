@@ -1,0 +1,57 @@
+// Every scalar width keeps its own bytes in a record and in a tuple.
+struct Widths {
+    a: i8
+    b: u16
+    c: i32
+    d: u32
+    e: u64
+    f: f32
+    g: u8
+    h: i16
+    i: bool
+    j: rune
+    k: i64
+}
+
+struct Pair {
+    left: i32
+    right: i32
+}
+
+struct Outer {
+    pairs: Array<Pair>
+    one: Pair
+    bytes: [u8; 4]
+}
+
+fn split(v: i64) -> (i32, u16, [u8; 4]) {
+    var bytes: [u8; 4] = [1, 2, 3, 4]
+    bytes[0] = v as u8
+    return (v as i32, v as u16, bytes)
+}
+
+fn add(p: Pair) -> i32 { return p.left + p.right }
+
+fn run() {
+    var w = Widths{a: -128, b: 65535, c: -2147483648, d: 4294967295, e: 18446744073709551615, f: 1.5,
+        g: 255, h: -32768, i: true, j: 'z', k: -1}
+    print(w.a, w.b, w.c, w.d, w.e, w.f, w.g, w.h, w.i, w.j, w.k)
+    w.a = w.a - 1
+    w.b = w.b + 1
+    w.c = w.c - 1
+    w.d = w.d + 1
+    w.e = w.e + 1
+    w.f = w.f * 2.0
+    w.g = w.g + 1
+    w.h = w.h - 1
+    print(w.a, w.b, w.c, w.d, w.e, w.f, w.g, w.h, w.i, w.j, w.k)
+    var outer = Outer{pairs: [Pair{left: 1, right: 2}], one: Pair{left: 3, right: -4}, bytes: [9, 8, 7, 6]}
+    outer.pairs = [outer.one, Pair{left: 5, right: 6}]
+    outer.one.left = 10
+    outer.bytes[2] = 70
+    print(add(outer.pairs[0]), add(outer.pairs[1]), add(outer.one), outer.bytes[1], outer.bytes[2])
+    var (low, half, bytes) = split(-65537)
+    print(low, half, bytes[0], bytes[3])
+}
+
+run()

@@ -1,7 +1,9 @@
 struct Entry { title: string }
 fn replace(v: ref Map<string, Entry>?) { v = null }
 fn run() {
-    var rows: Map<string, Entry>? = null
+    var rows: Map<string, Entry>? = {"a": Entry{title: "kept"}}
+    var kept = rows
     replace(ref rows)
+    print(rows == null, kept == null)
 }
 run()

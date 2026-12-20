@@ -620,9 +620,35 @@ static void boxed_entry_frontier(void) {
     xr_lir_module_destroy(m);
     xr_compile_resources_release(resources);
 }
+static void scalar_field_widths(void) {
+    const XrLirType widths[] = {XR_LIR_I1, XR_LIR_I8, XR_LIR_I16, XR_LIR_I32, XR_LIR_I64, XR_LIR_U8, XR_LIR_U16,
+        XR_LIR_U32, XR_LIR_U64, XR_LIR_F32, XR_LIR_F64, XR_LIR_RUNE};
+    enum { COUNT = sizeof(widths) / sizeof(*widths) };
+    static const char names[COUNT + 1] = "abcdefghijkl";
+    XrLirModule *m = NULL;
+    OK(xr_lir_module_create(NULL, &m));
+    XrLirRecordField members[COUNT] = {0};
+    for (uint32_t n = 0; n < COUNT; ++n) members[n].type = widths[n];
+    XrLirType aggregates[2];
+    OK(xr_lir_tuple_type(m, members, COUNT, &aggregates[0]));
+    for (uint32_t n = 0; n < COUNT; ++n) {
+        members[n].name = &names[n];
+        members[n].name_length = 1;
+    }
+    XrLirRecordIdentity identity = {.module="test", .module_length=4, .name="Widths", .name_length=6};
+    OK(xr_lir_record_type(m, &identity, members, COUNT, &aggregates[1]));
+    for (uint32_t a = 0; a < 2; ++a) {
+        const XrLirRecordField *fields = NULL;
+        uint32_t count = 0;
+        OK(xr_lir_aggregate_fields(m, aggregates[a], &fields, &count));
+        CHECK(count == COUNT);
+        for (uint32_t n = 0; n < COUNT; ++n) CHECK(fields[n].type == widths[n]);
+    }
+    xr_lir_module_destroy(m);
+}
 static void record_field_frontier(void) {
     const XrLirType rejected[] = {XR_LIR_ARRAY, XR_LIR_MAP_STRING_I64_REF, XR_LIR_PTR,
-        XR_LIR_STATE, XR_LIR_STRING_CELL, XR_LIR_UNIT, XR_LIR_I8};
+        XR_LIR_STATE, XR_LIR_STRING_CELL, XR_LIR_UNIT};
     for (size_t n = 0; n < sizeof(rejected) / sizeof(*rejected) + 2; ++n) {
         XrLirModule *m = NULL; OK(xr_lir_module_create(NULL, &m));
         XrLirType field = XR_LIR_TYPE_INVALID, output = XR_LIR_I64;
@@ -719,6 +745,7 @@ int main(int argc, char **argv) {
     const XrLirType types[] = {XR_LIR_I8, XR_LIR_U16, XR_LIR_U64, XR_LIR_PTR};
     if (argc == 1) {
         test_frontier(); record_metadata(); record_identity_cases(); boxed_entry_frontier(); record_field_frontier();
+        scalar_field_widths();
         map_literal_metadata();
         map_literal_operand_boundaries();
         for(unsigned mode=0;mode<4;++mode)for(unsigned rewrite=0;rewrite<2;++rewrite)map_literal_products(mode,rewrite!=0,NULL);

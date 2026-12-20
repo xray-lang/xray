@@ -1,0 +1,16 @@
+// A cancelled await would lose the edits made before it.
+struct Point { x: i64 }
+fn read() -> i64 { return 1 }
+
+fn step(p: ref Point) {
+    p.x = p.x + 1
+    var task = go read()
+    p.x = p.x + await task
+}
+
+fn run() -> i64 {
+    var point = Point{x: 0}
+    step(ref point)
+    return point.x
+}
+print(run())
