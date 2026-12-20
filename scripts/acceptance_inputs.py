@@ -115,14 +115,14 @@ def _smoke(root: Path) -> tuple[dict, dict, dict, dict]:
 
 
 # Successful array fixtures use their existing sibling output verbatim.
-# A bounds panic instead identifies the exact statement in this checkout.
+# A bounds panic instead names the rejected index and the array length.
 _ARRAY_RUNTIME = {
     "callable_string_binding": (0, ""),
     "class_recursive_read": (0, ""),
     "fixed_field_order": (0, ""),
     "view_copy_wide": (0, ""),
     "view_display": (0, ""),
-    "panic_fixed_field_bounds": (1, "XR_RUN_6002: value operation rejected (status 6) at {source}:4:5-4:5\n"),
+    "panic_fixed_field_bounds": (1, "[Uncaught Panic] E0430: array index out of range: 2 (length 2)\n"),
 }
 
 

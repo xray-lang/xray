@@ -103,19 +103,18 @@ class SmallCatalog(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "conflicting"):
             inputs._fixtures(self.root)
 
-    def test_bounds_panic_binds_both_streams_exit_and_complete_location(self):
+    def test_bounds_panic_binds_both_streams_exit_code_index_and_length(self):
         key = "tests/fixtures/lir_cli/array_lower/panic_fixed_field_bounds.xr"
-        source = self.put(key, b"")
-        escaped = str(source).replace("\\", "\\x5c")
-        diagnostic = f"XR_RUN_6002: value operation rejected (status 6) at {escaped}:4:5-4:5\n".encode()
+        self.put(key, b"")
+        diagnostic = b"[Uncaught Panic] E0430: array index out of range: 2 (length 2)\n"
         oracle = inputs._fixtures(self.root)[key]["oracle"]
         self.assertEqual(oracle, inputs._oracle(1, b"", diagnostic))
         for code, out, err in (
             (0, b"", diagnostic), (2, b"", diagnostic), (1, b"extra\n", diagnostic),
             (1, b"", diagnostic[:-1]), (1, b"", diagnostic + b"extra\n"),
-            (1, b"", diagnostic.replace(b"status 6", b"status 7")),
-            (1, b"", diagnostic.replace(b":4:5-4:5", b":4:6-4:6")),
-            (1, b"", diagnostic.replace(escaped.encode(), source.name.encode())),
+            (1, b"", diagnostic.replace(b"E0430", b"E0445")),
+            (1, b"", diagnostic.replace(b"range: 2", b"range: 3")),
+            (1, b"", diagnostic.replace(b"length 2", b"length 3")),
         ):
             with self.subTest(code=code, stdout=out, stderr=err):
                 actual = dict(status="failure" if code else "pass", exit_code=code,
