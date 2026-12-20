@@ -434,7 +434,7 @@ AstNode *xr_parse_enum_declaration(Parser *parser) {
         AstNode *method = parse_enum_method(parser, is_static, receiver_mode);
         if (!xr_parser_healthy(parser)) return NULL;
         if (method) {
-            method->as.method_decl.modifiers = modifiers;
+            method->as.method_decl.modifiers = xr_parser_keep_modifiers(parser, &modifiers);
             method->as.method_decl.receiver_mode_span = receiver_mode_span;
             method->as.method_decl.attributes = attributes;
             method->as.method_decl.attr_count = attr_count;

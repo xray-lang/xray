@@ -723,7 +723,7 @@ static AstNode *xr_parse_attributed_declaration(Parser *parser) {
             return NULL;
         func->as.function_decl.attributes = attributes;
         func->as.function_decl.attr_count = attr_count;
-        func->as.function_decl.modifiers = modifiers;
+        func->as.function_decl.modifiers = xr_parser_keep_modifiers(parser, &modifiers);
         return mark_direct_visibility(func, is_exported);
     }
 
@@ -2262,7 +2262,7 @@ AstNode *xr_parse_declaration(Parser *parser) {
     XrFunctionModifiers modifiers = {0};
     if (parse_function_prefix(parser, &modifiers)) {
         AstNode *function = xr_parse_function_declaration(parser);
-        if (function) function->as.function_decl.modifiers = modifiers;
+        if (function) function->as.function_decl.modifiers = xr_parser_keep_modifiers(parser, &modifiers);
         return function;
     }
 

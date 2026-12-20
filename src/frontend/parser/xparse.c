@@ -397,6 +397,13 @@ bool xr_parser_take_modified_fn(Parser *parser, XrFunctionModifiers *modifiers) 
     return xr_parser_healthy(parser);
 }
 
+const XrFunctionModifiers *xr_parser_keep_modifiers(Parser *parser, const XrFunctionModifiers *modifiers) {
+    if (!modifiers->unsafe.span.line && !modifiers->nosuspend.span.line) return NULL;
+    XrFunctionModifiers *kept = ast_alloc(parser->compiler_session, sizeof(*kept));
+    if (kept) *kept = *modifiers;
+    return kept;
+}
+
 // Advance to next token
 void xr_parser_advance(Parser *parser) {
     if (!xr_parser_healthy(parser)) return;

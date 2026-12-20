@@ -389,7 +389,7 @@ static bool source_nominal_methods(SourceContext *ctx, uint32_t *next) {
             if (!node || node->type != AST_METHOD_DECL)
                 return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"nominal method declaration is malformed");
             MethodDeclNode *method = &node->as.method_decl;
-            if (method->modifiers.nosuspend.span.line && (owner->node->type != AST_CLASS_DECL || method->is_constructor))
+            if (xr_function_is_nosuspend(method->modifiers) && (owner->node->type != AST_CLASS_DECL || method->is_constructor))
                 return source_fail(ctx, node, XR_XIR_BAD_TYPE, "nosuspend fn requires an ordinary class method");
             if (method->is_constructor) {
                 if (enumeration) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"enum variants provide construction");
@@ -432,9 +432,9 @@ static bool source_nominal_methods(SourceContext *ctx, uint32_t *next) {
             ctx->identities[index] = (XrXirFunctionIdentity) {owner->module,
                 access ? 0 : ctx->nominals.declarations[d].exported, d + 1, access, 0,
                 method->is_override?XR_XIR_FUNCTION_OVERRIDE:0, method->is_static ? XR_XIR_STATIC_METHOD : XR_XIR_READ_METHOD, 0, 0, 0, 0, 0, 0};
-            if (method->modifiers.nosuspend.span.line)
+            if (xr_function_is_nosuspend(method->modifiers))
                 ctx->identities[index].promises |= XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_DECLARED_NO_SUSPEND;
-            if (method->modifiers.unsafe.span.line) ctx->identities[index].promises |= XR_XIR_FUNCTION_UNSAFE;
+            if (xr_function_is_unsafe(method->modifiers)) ctx->identities[index].promises |= XR_XIR_FUNCTION_UNSAFE;
             symbol->kind = SOURCE_FUNCTION; symbol->index = index; symbol->module = owner->module;
             SourceFunction *body = &ctx->bodies[index]; body->node = node; body->module = owner->module;
             if(!source_method_parameter_scope(ctx,node,&body->parameter_scope))return false;
@@ -444,7 +444,7 @@ static bool source_nominal_methods(SourceContext *ctx, uint32_t *next) {
             body->declaration = symbol->declaration;
             if (!source_query_syntax_role(ctx, symbol->declaration, XR_XIR_SOURCE_SYNTAX_METHOD,
                 (method->is_static ? XR_XIR_SOURCE_SYNTAX_STATIC : 0) |
-                (method->modifiers.unsafe.span.line ? XR_XIR_SOURCE_SYNTAX_UNSAFE : 0)) ||
+                (xr_function_is_unsafe(method->modifiers) ? XR_XIR_SOURCE_SYNTAX_UNSAFE : 0)) ||
                 !source_query_mode(ctx, symbol->declaration, method->receiver_mode, method->receiver_mode_span)) return false;
             if (!source_method_scope(ctx, owner, index)) return false;
             uint32_t offset = method->is_static ? 0 : 1;

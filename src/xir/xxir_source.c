@@ -3711,7 +3711,7 @@ static bool source_package_c_declaration(SourceContext *ctx, AstNode *node, XrXi
     if (decl->extern_flags & XR_EXTERN_REENTERS)
         return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "foreign reentry requires a verified callback bridge");
     if (!source_text_same(ctx, node, decl->extern_abi, "C") || decl->body || decl->type_param_count ||
-        decl->modifiers.unsafe.span.line || decl->modifiers.nosuspend.span.line || decl->attr_count ||
+        xr_function_is_unsafe(decl->modifiers) || xr_function_is_nosuspend(decl->modifiers) || decl->attr_count ||
         decl->param_count != 1 || !decl->params || !decl->params[0] ||
         decl->params[0]->passing_mode != XR_PARAM_READ || decl->params[0]->is_rest || decl->params[0]->default_value)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "foreign declaration requires the C signature fn(value: i64) -> i64");
@@ -3729,9 +3729,9 @@ static bool declare_function(SourceContext *ctx, AstNode *node, uint32_t index) 
         (!decl->is_extern && !decl->body) || decl->param_count > 65536 || decl->param_count < 0)
         return source_fail_feature(ctx, node, XR_XIR_BAD_STRUCTURE, "this function declaration syntax");
     XrXirFunctionIdentity identity = {.module = ctx->module, .exported = node->is_exported};
-    if (decl->modifiers.nosuspend.span.line)
+    if (xr_function_is_nosuspend(decl->modifiers))
         identity.promises |= XR_XIR_FUNCTION_NO_SUSPEND | XR_XIR_FUNCTION_DECLARED_NO_SUSPEND;
-    if (decl->modifiers.unsafe.span.line) identity.promises |= XR_XIR_FUNCTION_UNSAFE;
+    if (xr_function_is_unsafe(decl->modifiers)) identity.promises |= XR_XIR_FUNCTION_UNSAFE;
     if (decl->is_extern && !source_package_c_declaration(ctx, node, &identity)) return false;
     if (!source_test_role(ctx, node, &identity)) return false;
     if (identity.test_role && (identity.promises & XR_XIR_FUNCTION_UNSAFE))

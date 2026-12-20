@@ -51,11 +51,20 @@ typedef struct XrFunctionModifierSyntax {
 } XrFunctionModifierSyntax;
 
 /* Modifiers directly before 'fn', in their one accepted order. A zero span
- * line means the modifier is absent. */
+ * line means the modifier is absent. Declarations point to this record and
+ * hold NULL when nothing is written, so a rare modifier does not enlarge
+ * every syntax node. */
 typedef struct XrFunctionModifiers {
     XrFunctionModifierSyntax unsafe;
     XrFunctionModifierSyntax nosuspend;
 } XrFunctionModifiers;
+
+static inline bool xr_function_is_unsafe(const XrFunctionModifiers *modifiers) {
+    return modifiers && modifiers->unsafe.span.line;
+}
+static inline bool xr_function_is_nosuspend(const XrFunctionModifiers *modifiers) {
+    return modifiers && modifiers->nosuspend.span.line;
+}
 
 typedef enum XrExternFunctionFlags {
     XR_EXTERN_UNSAFE_BLOCK = 1u,
@@ -87,7 +96,7 @@ typedef struct FunctionDeclNode {
     int type_param_count;
     uint32_t symbol_id;        // Unique ID from analyzer; 0 = unresolved / anonymous
     XrThrowsClause throws_clause;
-    XrFunctionModifiers modifiers;
+    const XrFunctionModifiers *modifiers;
 } FunctionDeclNode;
 
 /* ========== OOP: class / struct / interface / methods ========== */
@@ -141,7 +150,7 @@ typedef struct InterfaceMethodNode {
     int type_param_count;
     XrNameSpan receiver_mode_span;
     XrParamMode receiver_mode;  // read / ref / move receiver contract
-    XrFunctionModifiers modifiers;
+    const XrFunctionModifiers *modifiers;
 } InterfaceMethodNode;
 
 // Property signature inside an interface body, e.g. `length: int` or
@@ -197,7 +206,7 @@ typedef struct MethodDeclNode {
     AstNode **base_args;
     XrGenericParam **type_params;  // Method-local generic type parameters (with constraints)
     XrGenericParam **conditions;  // Declaration-owned requirements on enclosing or own parameters
-    XrFunctionModifiers modifiers;
+    const XrFunctionModifiers *modifiers;
     XrNameSpan receiver_mode_span;
     XrParamMode receiver_mode;
     OperatorType op_type;

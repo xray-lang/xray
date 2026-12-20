@@ -1071,7 +1071,7 @@ AstNode *xr_parse_field_declaration(Parser *parser, bool class_member, bool *is_
             method->as.method_decl.receiver_mode_span = receiver_mode_span;
             method->as.method_decl.is_override = is_override;
             method->as.method_decl.is_protected = is_protected;
-            method->as.method_decl.modifiers = modifiers;
+            method->as.method_decl.modifiers = xr_parser_keep_modifiers(parser, &modifiers);
             if (method->as.method_decl.is_constructor && attr_count > 0) {
                 do {
                     xr_parser_error(parser, "method attributes cannot annotate a constructor");
@@ -2515,7 +2515,7 @@ AstNode *xr_parse_interface_member(Parser *parser) {
     method->as.interface_method.attr_count = attr_count;
     method->as.interface_method.type_params = type_params;
     method->as.interface_method.type_param_count = type_param_count;
-    method->as.interface_method.modifiers = modifiers;
+    method->as.interface_method.modifiers = xr_parser_keep_modifiers(parser, &modifiers);
     method->as.interface_method.receiver_mode = receiver_mode;
 
         method->as.interface_method.receiver_mode_span = receiver_mode_span;

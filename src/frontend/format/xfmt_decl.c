@@ -188,13 +188,13 @@ static void xfmt_emit_borrow_origins(XrFmtContext *ctx, XrBorrowOriginSyntaxStat
 
 /* A member writes 'fn' only after a modifier; a function always writes it. */
 static bool xfmt_emit_function_modifiers(XrFmtContext *ctx, const XrFunctionModifiers *modifiers) {
-    if (!modifiers->unsafe.span.line && !modifiers->nosuspend.span.line) return false;
-    if (modifiers->unsafe.span.line) {
+    if (!modifiers) return false;
+    if (xr_function_is_unsafe(modifiers)) {
         xfmt_write_str(ctx, "unsafe");
         xfmt_write_inline_block_comments(ctx, modifiers->unsafe.comments);
         xfmt_write_char(ctx, ' ');
     }
-    if (modifiers->nosuspend.span.line) {
+    if (xr_function_is_nosuspend(modifiers)) {
         xfmt_write_str(ctx, "nosuspend");
         xfmt_write_inline_block_comments(ctx, modifiers->nosuspend.comments);
         xfmt_write_char(ctx, ' ');
@@ -227,7 +227,7 @@ XR_FUNC void xfmt_emit_function_decl(XrFmtContext *ctx, AstNode *node) {
     if (fn->extern_flags & XR_EXTERN_MAIN) xfmt_write_str(ctx, "main ");
     if (fn->extern_flags & XR_EXTERN_PINNED) xfmt_write_str(ctx, "pinned ");
     if (fn->extern_flags & XR_EXTERN_SAFE) xfmt_write_str(ctx, "safe ");
-    if (!xfmt_emit_function_modifiers(ctx, &fn->modifiers)) xfmt_write_str(ctx, "fn ");
+    if (!xfmt_emit_function_modifiers(ctx, fn->modifiers)) xfmt_write_str(ctx, "fn ");
     xfmt_write_str(ctx, fn->name);
     xfmt_emit_generic_params(ctx, fn->type_params, fn->type_param_count);
 
@@ -518,7 +518,7 @@ XR_FUNC void xfmt_emit_class_decl(XrFmtContext *ctx, AstNode *node) {
             xfmt_write_str(ctx, "ref ");
         else if (!m->is_constructor && m->receiver_mode == XR_PARAM_MOVE)
             xfmt_write_str(ctx, "move ");
-        xfmt_emit_function_modifiers(ctx, &m->modifiers);
+        xfmt_emit_function_modifiers(ctx, m->modifiers);
         if (m->is_constructor || m->is_static_constructor) {
             xfmt_write_str(ctx, XR_INIT_MEMBER_NAME);
         } else if (m->is_operator && m->op_type == OPTYPE_LEN) {
@@ -652,7 +652,7 @@ XR_FUNC void xfmt_emit_interface_decl(XrFmtContext *ctx, AstNode *node) {
             xfmt_write_str(ctx, "ref ");
         else if (m->receiver_mode == XR_PARAM_MOVE)
             xfmt_write_str(ctx, "move ");
-        xfmt_emit_function_modifiers(ctx, &m->modifiers);
+        xfmt_emit_function_modifiers(ctx, m->modifiers);
         xfmt_write_str(ctx, m->name);
         xfmt_emit_generic_params(ctx, m->type_params, m->type_param_count);
         xfmt_write_char(ctx, '(');
@@ -735,7 +735,7 @@ XR_FUNC void xfmt_emit_enum_decl(XrFmtContext *ctx, AstNode *node) {
         } else if (m->receiver_mode == XR_PARAM_MOVE) {
             xfmt_write_str(ctx, "move ");
         }
-        xfmt_emit_function_modifiers(ctx, &m->modifiers);
+        xfmt_emit_function_modifiers(ctx, m->modifiers);
         xfmt_write_str(ctx, m->name);
         xfmt_emit_generic_params(ctx, m->type_params, m->type_param_count);
         xfmt_write_char(ctx, '(');

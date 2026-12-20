@@ -161,6 +161,8 @@ XR_FUNC bool xr_parser_check_name(Parser *parser, const char *name);
 XR_FUNC bool xr_parser_check_modified_fn(Parser *parser);
 /* Consumes the confirmed modifiers and 'fn'. Reports a repeated or misplaced one. */
 XR_FUNC bool xr_parser_take_modified_fn(Parser *parser, XrFunctionModifiers *modifiers);
+/* The record a declaration points to, or NULL when no modifier is written. */
+XR_FUNC const XrFunctionModifiers *xr_parser_keep_modifiers(Parser *parser, const XrFunctionModifiers *modifiers);
 XR_FUNC bool xr_parser_match_name(Parser *parser, const char *name);
 
 /* ========== Error Helpers ========== */

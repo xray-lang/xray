@@ -63,28 +63,28 @@ static void check_declaration_syntax(XrCompilerSession *session) {
         "fn nosuspend() {}\n");
     CHECK(program->as.program.count == 7);
     AstNode **items = program->as.program.statements;
-    check_span(items[0]->as.function_decl.modifiers.nosuspend.span, 1, 1);
+    check_span(items[0]->as.function_decl.modifiers->nosuspend.span, 1, 1);
     CHECK(items[0]->line == 1 && items[0]->column == 14);
     CHECK(items[1]->is_exported);
-    check_span(items[1]->as.function_decl.modifiers.nosuspend.span, 2, 8);
+    check_span(items[1]->as.function_decl.modifiers->nosuspend.span, 2, 8);
     CHECK(items[2]->as.function_decl.attr_count == 1);
-    check_span(items[2]->as.function_decl.modifiers.nosuspend.span, 4, 1);
+    check_span(items[2]->as.function_decl.modifiers->nosuspend.span, 4, 1);
 
     ClassDeclNode *base = &items[3]->as.class_decl;
     CHECK(base->method_count == 3);
-    check_span(base->methods[0]->as.method_decl.modifiers.nosuspend.span, 6, 5);
+    check_span(base->methods[0]->as.method_decl.modifiers->nosuspend.span, 6, 5);
     CHECK(base->methods[1]->as.method_decl.is_static);
-    check_span(base->methods[1]->as.method_decl.modifiers.nosuspend.span, 7, 12);
-    check_span(base->methods[2]->as.method_decl.modifiers.nosuspend.span, 0, 0);
+    check_span(base->methods[1]->as.method_decl.modifiers->nosuspend.span, 7, 12);
+    CHECK(!base->methods[2]->as.method_decl.modifiers);
     MethodDeclNode *override = &items[4]->as.class_decl.methods[0]->as.method_decl;
     CHECK(override->is_override);
-    check_span(override->modifiers.nosuspend.span, 11, 14);
+    check_span(override->modifiers->nosuspend.span, 11, 14);
 
     InterfaceDeclNode *iface = &items[5]->as.interface_decl;
     CHECK(iface->method_count == 2);
-    check_span(iface->methods[0]->as.interface_method.modifiers.nosuspend.span, 14, 5);
-    check_span(iface->methods[1]->as.interface_method.modifiers.nosuspend.span, 0, 0);
-    check_span(items[6]->as.function_decl.modifiers.nosuspend.span, 0, 0);
+    check_span(iface->methods[0]->as.interface_method.modifiers->nosuspend.span, 14, 5);
+    CHECK(!iface->methods[1]->as.interface_method.modifiers);
+    CHECK(!items[6]->as.function_decl.modifiers);
 
     char signature[1024];
     CHECK(xr_ast_node_signature(items[0], signature, sizeof(signature)) &&
@@ -100,7 +100,7 @@ static void check_declaration_syntax(XrCompilerSession *session) {
     program = parse(session, "var nosuspend = 1\nvar observed = nosuspend\nfn plain() {}\n");
     CHECK(program->as.program.count == 3);
     CHECK(program->as.program.statements[2]->type == AST_FUNCTION_DECL);
-    check_span(program->as.program.statements[2]->as.function_decl.modifiers.nosuspend.span, 0, 0);
+    CHECK(!program->as.program.statements[2]->as.function_decl.modifiers);
     xr_program_destroy(program);
 
     program = parse(session, "class C { nosuspend m() {} }");
@@ -108,19 +108,19 @@ static void check_declaration_syntax(XrCompilerSession *session) {
     CHECK(ordinary->field_count == 1 && ordinary->method_count == 1);
     CHECK(!strcmp(ordinary->fields[0]->as.field_decl.name, "nosuspend"));
     CHECK(!strcmp(ordinary->methods[0]->as.method_decl.name, "m"));
-    check_span(ordinary->methods[0]->as.method_decl.modifiers.nosuspend.span, 0, 0);
+    CHECK(!ordinary->methods[0]->as.method_decl.modifiers);
     xr_program_destroy(program);
 
     program = parse(session, "unsafe fn read() {}\nunsafe nosuspend fn both() {}\n"
         "class C { static unsafe fn value() {} }\nfn plain() {}\n");
     CHECK(program->as.program.count == 4);
     items = program->as.program.statements;
-    check_span(items[0]->as.function_decl.modifiers.unsafe.span, 1, 1);
-    check_span(items[0]->as.function_decl.modifiers.nosuspend.span, 0, 0);
-    check_span(items[1]->as.function_decl.modifiers.unsafe.span, 2, 1);
-    check_span(items[1]->as.function_decl.modifiers.nosuspend.span, 2, 8);
+    check_span(items[0]->as.function_decl.modifiers->unsafe.span, 1, 1);
+    check_span(items[0]->as.function_decl.modifiers->nosuspend.span, 0, 0);
+    check_span(items[1]->as.function_decl.modifiers->unsafe.span, 2, 1);
+    check_span(items[1]->as.function_decl.modifiers->nosuspend.span, 2, 8);
     AstNode *member = items[2]->as.class_decl.methods[0];
-    check_span(member->as.method_decl.modifiers.unsafe.span, 3, 18);
+    check_span(member->as.method_decl.modifiers->unsafe.span, 3, 18);
     CHECK(xr_ast_node_signature(items[0], signature, sizeof(signature)) && strstr(signature, " unsafe"));
     CHECK(xr_ast_node_signature(member, signature, sizeof(signature)) && strstr(signature, " unsafe"));
     CHECK(xr_ast_node_signature(items[3], signature, sizeof(signature)) && !strstr(signature, " unsafe"));
