@@ -1,0 +1,3 @@
+export final class Sink{bytes:Array<u8>;init(){this.bytes=[]};take(v:Slice<u8>){this.bytes.appendFrom(v)}}
+var current:Sink=Sink()
+export fn shared()->Sink{return current}

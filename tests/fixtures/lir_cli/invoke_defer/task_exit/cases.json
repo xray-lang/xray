@@ -10,5 +10,6 @@
       ".wait_for=XRT_TASK_YIELD": 2
     }
   },
+  "loop_call_cancel": {"exit": 0, "stdout": "6\nread input\n2\n", "stderr": "", "set_env": {"XRAY_WORKERS": "2"}},
   "panic": {"exit": 1, "stdout": "body\nenter\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"}
 }

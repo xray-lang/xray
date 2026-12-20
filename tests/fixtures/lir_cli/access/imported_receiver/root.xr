@@ -1,0 +1,3 @@
+import {Sink,Refusal} from "./lib"
+export fn created()->i64{var text="abc";const sink=Sink();sink.take(text.bytes());return len(sink.bytes)}
+export fn opened()throws(Refusal)->i64{var text="abc";const sink=Sink.open(1);sink.take(text.bytes());return len(sink.bytes)}

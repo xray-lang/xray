@@ -12,7 +12,8 @@ static XrXirStatus effect_checked_access_read(const XrXirCompileContext *context
         !xir_effects_context_matches(context,effects,module->function_count) || function>=effects->count)
         return XR_XIR_BAD_STRUCTURE;
     const EffectCheckedRoots *roots=effects->checked_roots;
-    return roots->node[roots->function[function].root].access_denied ? XR_XIR_UNRESOLVED : XR_XIR_OK;
+    const EffectCheckNode *root=&roots->node[roots->function[function].root];
+    return root->access_denied || root->access_open ? XR_XIR_UNRESOLVED : XR_XIR_OK;
 }
 XR_FUNC XrXirStatus xir_effects_default_access_site(const XrXirCompileContext *context,
     const XrXirEffects *effects,XirEffectInput input,uint32_t caller,uint32_t instruction) {
@@ -51,12 +52,7 @@ XR_FUNC XrXirStatus xir_effects_class_call_access_site(const XrXirCompileContext
     const XrXirDeclarations *d=module->declarations;
     if (!d || !d->functions || !d->modules || d->functions[caller].module>=d->module_count ||
         d->functions[callee].module>=d->module_count) return XR_XIR_BAD_STRUCTURE;
-    if (op->op==XR_XIR_INVOKE || d->functions[caller].module!=d->functions[callee].module) {
-        bool declared_default=false;
-        XrXirStatus status=xir_effect_evidence_is_instance(module) ?
-            xir_compile_default_call_origin(context,module,caller,instruction,callee,&declared_default) : XR_XIR_OK;
-        if (status!=XR_XIR_OK) return status;
-        if (!declared_default) return XR_XIR_UNRESOLVED;
-    }
+    /* The fact is closed over every body the callee can enter, in its own
+     * module or another one, and says nothing about how it returned. */
     return effect_checked_access_read(context,effects,module,callee);
 }

@@ -326,7 +326,7 @@ static bool rbc_lir_value_invoke(RbcLirCompiler *c,const XrLirInstructionView *i
         XrLirInstructionView read;
         xr_lir_instruction_view(c->input,(XrLirBlock){c->input,c->function.id,failure.target},0,&read);
         if (read.op==XR_LIR_FAIL_STATUS) {
-            if (c->dispatch_marks[failure.target]!=SIZE_MAX)
+            if (c->dispatches[failure.target].mark!=SIZE_MAX)
                 return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"dispatch block has two marked calls");
             mark=c->code_count+1;
             if (!rbc_lir_emit(c,XR_RBC_CANCEL_MARK,0,0,0,0) || !rbc_lir_emit(c,XR_RBC_JMP,0,0,0,0)) return false;

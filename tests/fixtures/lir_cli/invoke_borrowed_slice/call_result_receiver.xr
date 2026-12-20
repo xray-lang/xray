@@ -1,0 +1,42 @@
+enum Refusal { TooMany { limit: i64 } }
+
+final class Sink {
+    private _bytes: Array<u8>
+    private _limit: i64
+
+    init(limit: i64) {
+        this._bytes = Array<u8>()
+        this._limit = limit
+    }
+
+    static open(limit: i64) throws(Refusal) -> Sink {
+        if (limit < 0) { throw Refusal.TooMany { limit: limit } }
+        return Sink(limit)
+    }
+
+    write(data: Slice<u8>) throws(Refusal) {
+        if (len(this._bytes) + len(data) > this._limit) { throw Refusal.TooMany { limit: this._limit } }
+        this._bytes.appendFrom(data)
+    }
+
+    size() -> i64 { return len(this._bytes) }
+}
+
+// The receiver came back from a call that can throw; it cannot own the text or
+// the local Array the argument borrows.
+fn save(limit: i64, text: string) throws(Refusal) -> i64 {
+    const sink = Sink.open(limit)
+    const tail: Array<u8> = [33, 10]
+    sink.write(text.bytes())
+    sink.write(tail[:])
+    return sink.size()
+}
+
+fn report(limit: i64, text: string) {
+    try { print(save(limit, text)) }
+    catch (e: Refusal) { match (e) { Refusal.TooMany { limit } => print("limit ${limit}") } }
+}
+
+report(16, "hello")
+report(4, "hello")
+report(-1, "hello")

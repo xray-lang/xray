@@ -71,6 +71,24 @@ static bool effect_default_access_local(const XrXirFunction *function,
     default: return false;
     }
 }
+/* Operations on immutable values. Strings, numbers and enums without a
+ * payload own no storage that a loan can name, so reading, comparing or
+ * printing them cannot reach one. */
+static bool effect_default_access_value(const XrXirTypes *types, const XrXirFunction *function,
+    const XrXirInstruction *op) {
+    switch (op->op) {
+    case XR_XIR_CALL_INTRINSIC: case XR_XIR_STRING_INDEX_OF: case XR_XIR_STRING_LAST_INDEX_OF:
+        return true;
+    case XR_XIR_TO_STRING: case XR_XIR_EQUAL: {
+        XrXirType type = xr_xir_operand_type(function, op->args[0]);
+        if (type == XR_XIR_STRING || type == XR_XIR_BOOL || type == XR_XIR_RUNE || xr_xir_type_is_number(type))
+            return true;
+        if (op->op == XR_XIR_TO_STRING || !xr_xir_type_is_enum(types, type)) return false;
+        return !xr_xir_type_node(types, type)->nominal.field_count;
+    }
+    default: return false;
+    }
+}
 static bool effect_default_access_scalar_slot(const XrXirModule *module,uint32_t function,
     const XrXirInstruction *op) {
     const XrXirDeclarations *d=module->declarations;
@@ -78,10 +96,10 @@ static bool effect_default_access_scalar_slot(const XrXirModule *module,uint32_t
         function>=module->function_count || op->immediate<0 || (uint64_t)op->immediate>=d->slot_count)
         return false;
     const XrXirSlot *slot=&d->slots[op->immediate];
-    bool scalar=slot->type==XR_XIR_BOOL || slot->type==XR_XIR_RUNE || xr_xir_type_is_number(slot->type);
+    bool scalar=slot->type==XR_XIR_BOOL || slot->type==XR_XIR_RUNE || slot->type==XR_XIR_STRING ||
+        xr_xir_type_is_number(slot->type);
     /* Loading an immutable scalar has no referent that can overlap a loan.
      * Declaration, import, initialization and ordinary ROOT checks still apply. */
     return scalar && !slot->mutable && op->type==slot->type &&
-        d->functions[function].module==slot->module &&
         xr_xir_module_imports(d,d->functions[function].module,slot->module);
 }
