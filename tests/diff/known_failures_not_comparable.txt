@@ -98,7 +98,6 @@ tests/diff/cases/semantics/exception/array_class_throw_cleanup_lifetime.xr  # er
 tests/diff/cases/semantics/exception/core_assertion_channels.xr  # throwing State callback needs a verified synchronous frame is not supported by LIR lowering yet
 tests/diff/cases/semantics/exception/defer_nested_function_call.xr  # error: E0392: defer may suspend or create a task. Reason $cleanup4 via $cleanup4 parameter `cleanup` (unqualif
 tests/diff/cases/semantics/exception/fixed_array_index_oob_panic_shape_ref.xr  # unsupported field reference projection is not supported by LIR lowering yet
-tests/diff/cases/semantics/exception/fixed_array_index_oob_panic_shape_write.xr  # error: fixed array index assignment requires a mutable stored binding
 tests/diff/cases/semantics/exception/match_non_exhaustive_panic_shape.xr  # MATCH_FAIL is not supported by LIR lowering yet
 tests/diff/cases/semantics/exception/nested_defer.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws
 tests/diff/cases/semantics/exception/panic_exception_shape_load.xr  # error: indirect call has no generic declaration parameters
