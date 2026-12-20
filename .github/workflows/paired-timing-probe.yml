@@ -18,22 +18,22 @@ env:
 
 jobs:
   pair:
-    name: Paired timing on ${{ matrix.os }}
+    name: Paired timing on ${{ matrix.os }} with ${{ matrix.cc }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
-            cc: clang
-            cxx: clang++
+          - os: ubuntu-24.04
+            cc: gcc
+            cxx: g++
           - os: ubuntu-24.04-arm
+            cc: gcc
+            cxx: g++
+          - os: ubuntu-24.04
             cc: clang-18
             cxx: clang++-18
-          - os: windows-2022
-            cc: cl
-            cxx: cl
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,16 +48,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: amd64
-      - if: runner.os == 'Linux'
+      - name: Install the Linux toolchains
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang-18 ninja-build
-      - if: runner.os == 'macOS'
-        run: command -v ninja || brew install ninja
+          sudo apt-get install -y clang-18 gcc g++ ninja-build
       - name: Build both clean Release compilers before measuring
         shell: python
         run: |
@@ -119,6 +113,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: paired-timing-${{ matrix.os }}
+          name: paired-timing-${{ matrix.os }}-${{ matrix.cc }}
           path: evidence
           if-no-files-found: error
