@@ -527,6 +527,16 @@ class EmptySelectionTest(unittest.TestCase):
         self.assertTrue(build.call_args.kwargs["include_xray"])
         ctest.assert_called_once()
 
+    def test_broad_tiers_build_helpers_with_different_ctest_names(self):
+        names = ["skeleton_diff", "native_runtime_output"]
+        for tier in ("t1", "t2"):
+            with self.subTest(tier=tier):
+                result, output, build, ctest = self.run_selection(
+                    [names, names, names], tier=tier, expect_corpus=True)
+                self.assertEqual(result, 0, output)
+                self.assertTrue(build.call_args.kwargs["build_all"])
+                ctest.assert_called_once()
+
     def test_complete_t3_builds_all_targets_after_inventory_refresh(self):
         initial = ["lir_c_value_transfers"]
         refreshed = initial + ["lir_assertion"]
@@ -542,15 +552,17 @@ class EmptySelectionTest(unittest.TestCase):
         self.assertEqual(command[command.index("-E") + 1],
                          runner.exact_ctest_regex((runner.XI_GENERATOR_FAST,)))
 
-    def test_focused_t3_builds_selected_targets(self):
+    def test_focused_tiers_build_selected_targets(self):
         names = ["lir_assertion"]
-        result, output, build, ctest = self.run_selection(
-            [names, names, names], tier="t3", extra=["-R", "^lir_assertion$"])
-        self.assertEqual(result, 0, output)
-        build.assert_called_once()
-        self.assertFalse(build.call_args.kwargs["build_all"])
-        self.assertEqual(build.call_args.args[1], names)
-        ctest.assert_called_once()
+        for tier in ("t1", "t2", "t3"):
+            with self.subTest(tier=tier):
+                result, output, build, ctest = self.run_selection(
+                    [names, names, names], tier=tier, extra=["-R", "^lir_assertion$"])
+                self.assertEqual(result, 0, output)
+                build.assert_called_once()
+                self.assertFalse(build.call_args.kwargs["build_all"])
+                self.assertEqual(build.call_args.args[1], names)
+                ctest.assert_called_once()
 
     def test_complete_t3_preserves_explicit_no_build(self):
         names = ["lir_assertion"]

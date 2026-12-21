@@ -3,42 +3,30 @@
 
 WHY TIERS, AND WHY THIS PARTICULAR CUT
 
-A full `ctest -j16` run is ~8 minutes, and the cost is not spread across the
-tests -- a handful of lanes decide the wall time because each one declares most
-of the machine (PROCESSORS 4..16, or RUN_SERIAL) and so cannot overlap with the
-others. Measured, 18 cores:
+A warm Release tree on macOS arm64 took 37m17s for t3 with 16 jobs on
+18 cores. The serial asan_focused and tsan_focused lanes took 1766s and
+145s respectively, including their own builds. Tests that reserve several
+cores can also delay unrelated work, so the short tiers keep a narrower
+inventory. The timings below are individual observations from December 2026.
+The broad runs included failures. Scheduling and cached builds can make
+adjacent tiers finish in a different order.
 
-    backend_diff                    141s
-    asan_focused                    139s   (RUN_SERIAL; builds an ASan compiler)
-    aot_filetests                   105s
-    aot_standalone_suite             70s
-    ------------------------------------
-    ~250 in-process tests            <1s   each; ~20s for all of them together
+Each run reports what it did not cover. The exhaustive generator self-test
+replaces its fast profile in t3. Corpus sharding via XR_SHARDS is opt-in,
+is reported on every sharded run, and is rejected by t3.
 
-The load-bearing property is NOT "how many tests" and not even "does this test
-spawn a C compiler" -- it is "does this test occupy the whole machine". While
-one of those lanes runs, everything scheduled beside it is starved, and ctest
-charges that starvation to the innocent test: test_arena reports 0.02s on its
-own and 9.85s inside a full run. That is the cut below.
+Focused builds resolve selected test names to build targets. Unfiltered t1,
+t2 and t3 runs build all targets because CTest names can differ from their
+executables or name scripts that consume targets with other names.
 
-Each tier is a superset of the one before it. Nothing is sampled or truncated
-inside a tier by default -- a tier either runs a suite completely or does not
-claim it -- and every run prints what it did not cover, so a green t0 is never
-mistaken for a green suite. XR_SHARDS can trade corpus coverage for speed, but
-it is opt-in, it says so on every run, and t3 refuses it.
-
-Focused builds resolve selected test names to build targets. The complete t3
-suite builds all targets because CTest names can differ from their executables
-or name scripts that consume targets with other names.
-
-USAGE                                          measured, warm tree, 18 cores
-    scripts/t.py t0      after an edit         exact LIR/VM/native kernel smoke
-    scripts/t.py infra   test-runner-only edit exact Python self-tests
-    scripts/t.py t0 -R <re>  one test          ~3s   (builds only that test)
-    scripts/t.py t1      before a commit       ~1min
-    scripts/t.py t2      before a push         ~4min
-    scripts/t.py t3      periodic / release    everything, ~8min
-    scripts/t.py auto    pick a tier from the working-tree diff
+USAGE                                           measured wall time
+    python3 scripts/t.py t0       kernel smoke    7.5s
+    python3 scripts/t.py infra    runner self-tests
+    python3 scripts/t.py t0 -R '^test_tiered_test_runner$'   1.5s
+    python3 scripts/t.py t1       before a commit 6m24s
+    python3 scripts/t.py t2       before a push   6m12s
+    python3 scripts/t.py t3       full suite     37m17s
+    python3 scripts/t.py auto     pick a tier from the working-tree diff
 
 Extra arguments are forwarded to ctest, e.g.
     scripts/t.py t1 --rerun-failed
@@ -576,7 +564,7 @@ def build_selected(build_dir: Path, selected: Sequence[str], jobs: int,
                    build_all: bool = False) -> bool:
     """Build exactly what this run needs.
 
-    Complete t3 builds Ninja's all target to supply executables and script
+    Broad tiers build Ninja's all target to supply executables and script
     dependencies whose targets differ from CTest names. Other runs build the
     matching targets and `xray` for script-driven tests. An exact profile may
     opt out when its inventory contains no product-CLI test.
@@ -797,7 +785,7 @@ def _run_main(argv: List[str]) -> int:
             return 1
         print_exact_inventory("CTest names", selected)
 
-    build_all = tier == "t3" and not focused_selection
+    build_all = tier in ("t1", "t2", "t3") and not focused_selection
     if not platform.env_flag("XR_NO_BUILD"):
         if not build_selected(
             build_dir,
