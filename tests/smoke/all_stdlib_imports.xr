@@ -17,7 +17,6 @@ import parallel
 import path
 import regex
 import runtime
-import simd
 import sync
 import sys
 import text

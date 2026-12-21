@@ -59,17 +59,6 @@ private_native_reason = "libm routines whose accuracy contract Xray arithmetic c
 perf_suite = "stdlib/math"
 
 [[module]]
-name = "simd"
-public = true
-layer = "L1"
-policy = "xray_semantic"
-semantic_source = "stdlib/simd/simd.xr"
-public_native = []
-def_migration_complete = true
-aot_helper_forbidden = true
-perf_suite = "stdlib/simd"
-
-[[module]]
 name = "path"
 public = true
 layer = "L4"
@@ -129,16 +118,6 @@ public_native = []
 private_native_sources = ["src/runtime/native/xnative_buffer_storage.c"]
 private_native_reason = "Private allocator, page, overlap-move and machine-intrinsic leaves consumed by mem.xr"
 perf_suite = "stdlib/mem"
-
-[[module]]
-name = "codegen"
-public = true
-layer = "L1"
-policy = "xray_semantic"
-semantic_source = "stdlib/codegen/codegen.xr"
-public_native = []
-def_migration_complete = true
-perf_suite = "stdlib/codegen"
 
 [[module]]
 name = "runtime"

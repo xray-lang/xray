@@ -2,17 +2,14 @@
 """Manifest-first AOT link smoke: typed plans reach the link command.
 
 The broad source/code-shape matrix lives in run_aot_filetests.py --mode link.
-This gate stays deliberately small and proves four things:
+This gate stays deliberately small and proves three things:
 
   - the language surface exposes exactly the nine public attributes, and none of
     the retired ones came back;
   - an audited prebuilt dynamic library declared in xray.toml (not in source)
     links and runs;
   - reachability decides what gets linked -- a core math call pulls -lm and not
-    the hosted umbrella runtime;
-  - explicit SIMD intent stays *scoped*: AVX2/AVX-512 belong to attributed
-    function islands, so the translation unit keeps its baseline target and
-    runtime dispatch stays valid on older CPUs.
+    the hosted umbrella runtime.
 
 Replaces run_aot_link_command_tests.sh.
 """
@@ -52,11 +49,6 @@ FFI_XR_SOURCE = """extern "C" {
 }
 print(unsafe { manifestAdd1(41) })
 """
-
-SIMD_XR_SOURCE = """import { Capabilities } from simd
-print(Capabilities.nativeBytes())
-"""
-
 
 class Recorder:
     """Accumulates PASS/FAIL lines in the shell runner's output shape."""
@@ -248,80 +240,7 @@ unit = "fixture"
         else:
             rec.bad("core math native binary links", math.combined_text(), 120)
 
-        # 4. SIMD intent stays scoped to attributed islands (x86_64 only).
-        if host_platform.machine() in ("x86_64", "AMD64"):
-            simd_src = ws.write("simd-intent.xr", SIMD_XR_SOURCE)
-            for mode in ("avx2", "avx512", "dispatch"):
-                r = proc.run(
-                    [xray, "build", "--native", "--simd", mode, "--rebuild",
-                     "--dump-link-command", "--dump-link-manifest",
-                     "--cache-dir", ws.path(f"cache-simd-{mode}"),
-                     "-o", ws.path(f"simd-{mode}"), simd_src],
-                    timeout=timeout,
-                )
-                if not r.ok:
-                    rec.bad(f"semantic SIMD {mode} native build succeeds",
-                            r.combined_text(), 160)
-                    continue
-                rec.ok(f"semantic SIMD {mode} native build succeeds")
-                log = r.combined_text()
-                rec.contains(log, '"provider_cc_flags": []',
-                             f"semantic SIMD {mode} does not use raw manifest flags")
-                if mode == "avx2":
-                    rec.not_contains(log, "-mavx2",
-                                     "AVX2 intent does not retarget the whole GNU translation unit")
-                elif mode == "avx512":
-                    rec.not_contains(log, "-mavx512f",
-                                     "AVX-512 intent does not retarget the whole GNU translation unit")
-                else:
-                    rec.not_contains(log, "-mavx2", "dispatch keeps baseline compile target")
-                    rec.not_contains(log, "-mavx512f",
-                                     "dispatch keeps AVX-512 in attributed islands")
-
-            dispatch_src = PROJECT_DIR / "tests/aot/filetests/cgen/simd_x86_runtime_dispatch.xr"
-            r = proc.run(
-                [xray, "build", "--native", "--simd", "dispatch", "--rebuild",
-                 "--dump-link-command", "--dump-link-manifest",
-                 "--cache-dir", ws.path("cache-simd-dispatch-islands"),
-                 "-o", ws.path("simd-dispatch-islands"), dispatch_src],
-                timeout=timeout,
-            )
-            if r.ok:
-                rec.ok("dispatch AVX2/AVX-512 attributed islands compile at baseline")
-                log = r.combined_text()
-                rec.not_contains(log, "-mavx2", "dispatch island fixture has no global AVX2 flag")
-                rec.not_contains(log, "-mavx512f",
-                                 "dispatch island fixture has no global AVX-512 flag")
-            else:
-                rec.bad("dispatch AVX2/AVX-512 attributed islands compile at baseline",
-                        r.combined_text(), 180)
-
-            for mode in ("avx2", "avx512"):
-                static_src = PROJECT_DIR / f"tests/aot/filetests/cgen/simd_x86_static_{mode}_island.xr"
-                r = proc.run(
-                    [xray, "build", "--native", "--simd", mode, "--rebuild",
-                     "--dump-link-command", "--dump-link-manifest",
-                     "--cache-dir", ws.path(f"cache-simd-static-{mode}-islands"),
-                     "-o", ws.path(f"simd-static-{mode}-islands"), static_src],
-                    timeout=timeout,
-                )
-                if not r.ok:
-                    rec.bad(f"static {mode} attributed island compiles at baseline",
-                            r.combined_text(), 180)
-                    continue
-                rec.ok(f"static {mode} attributed island compiles with a scoped unit target")
-                log = r.combined_text()
-                if mode == "avx2":
-                    rec.contains(log, "-mavx2", "static avx2 vector-bearing unit receives AVX2")
-                    rec.not_contains(log, "-mavx512f",
-                                     "static avx2 unit does not receive AVX-512")
-                else:
-                    rec.contains(log, "-mavx512f",
-                                 "static avx512 vector-bearing unit receives AVX-512")
-                    rec.not_contains(log, "-mavx2",
-                                     "static avx512 unit does not receive a separate AVX2 flag")
-
-        # 5. Export and link-symbol policy must reach the generated C and object.
+        # 4. Export and link-symbol policy must reach the generated C and object.
         free_dir = ws.subdir("freestanding")
         shutil.copy2(PROJECT_DIR / "tests/aot/filetests/link/freestanding_symbol_attrs.xr",
                      free_dir / "main.xr")

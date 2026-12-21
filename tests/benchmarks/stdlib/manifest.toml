@@ -2,26 +2,13 @@ schema = 2
 raw_samples_required = true
 minimum_release_repetitions = 5
 governed_suites = [
-  "stdlib/_probe", "stdlib/base64", "stdlib/cluster", "stdlib/codegen", "stdlib/compress", "stdlib/crypto", "stdlib/http2",
+  "stdlib/_probe", "stdlib/base64", "stdlib/cluster", "stdlib/compress", "stdlib/crypto", "stdlib/http2",
   "stdlib/csv", "stdlib/datetime", "stdlib/encoding", "stdlib/http", "stdlib/io",
   "stdlib/log", "stdlib/math", "stdlib/mem", "stdlib/net", "stdlib/os", "stdlib/parallel",
-  "stdlib/path", "stdlib/regex", "stdlib/runtime", "stdlib/simd",
+  "stdlib/path", "stdlib/regex", "stdlib/runtime",
   "stdlib/sync", "stdlib/sys", "stdlib/test_yield", "stdlib/text", "stdlib/time",
   "stdlib/toml", "stdlib/url", "stdlib/ws", "stdlib/xml", "stdlib/yaml",
 ]
-
-[[benchmark]]
-id = "codegen.controls.contract"
-module = "codegen"
-suite = "stdlib/codegen"
-kind = "tiny_helper"
-source = "tests/diff/cases/semantics/stdlib/codegen_controls_shared_core.xr"
-warmup = 1
-iterations = 5
-quick_iterations = 2
-metrics = ["wall_ns"]
-compare = ["vm", "aot"]
-vm_budget_ratio = 50.0
 
 [[benchmark]]
 id = "base64.contract"
@@ -356,19 +343,6 @@ quick_iterations = 2
 metrics = ["wall_ns"]
 compare = ["vm", "aot"]
 vm_budget_ratio = 20.0
-
-[[benchmark]]
-id = "simd.vectors.contract"
-module = "simd"
-suite = "stdlib/simd"
-kind = "cpu_kernel"
-source = "tests/diff/cases/semantics/stdlib/simd_portable_integer_vectors.xr"
-warmup = 1
-iterations = 5
-quick_iterations = 2
-metrics = ["wall_ns"]
-compare = ["vm", "aot"]
-vm_budget_ratio = 80.0
 
 [[benchmark]]
 id = "sync.cachepadded.contract"

@@ -334,7 +334,7 @@ class InventoryTests(unittest.TestCase):
         (self.root / "demos").mkdir()
         for name in ("README.md", "README_CN.md"):
             (self.root / name).write_text("```xray\nprint(1)\n```\n```xr\nprint(2)\n```\n", encoding="utf-8")
-        for name in ("io", "_probe", "codegen", "json"):
+        for name in ("io", "_probe", "json"):
             directory = self.root / "stdlib" / name
             directory.mkdir(parents=True)
             (directory / "other.xr").write_text("", encoding="utf-8")

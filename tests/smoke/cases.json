@@ -466,14 +466,6 @@
       "stdout": "tests/smoke/expected/one.txt"
     },
     {
-      "id": "stdlib/simd/simd.xr",
-      "path": "stdlib/simd/simd.xr",
-      "mode": "run",
-      "expect": "pass",
-      "exit_code": 0,
-      "stdout": "tests/smoke/expected/one.txt"
-    },
-    {
       "id": "stdlib/sync/sync.xr",
       "path": "stdlib/sync/sync.xr",
       "mode": "run",
@@ -908,14 +900,6 @@
     {
       "id": "native:stdlib/runtime/runtime.xr",
       "path": "stdlib/runtime/runtime.xr",
-      "mode": "build-run",
-      "expect": "pass",
-      "exit_code": 0,
-      "stdout": "tests/smoke/expected/one.txt"
-    },
-    {
-      "id": "native:stdlib/simd/simd.xr",
-      "path": "stdlib/simd/simd.xr",
       "mode": "build-run",
       "expect": "pass",
       "exit_code": 0,

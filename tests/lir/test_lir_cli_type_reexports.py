@@ -36,14 +36,13 @@ def main():
             elif native.exists():
                 raise AssertionError(f"unexpected artifact for {source}")
 
-        exercise(root / "tests/diff/cases/semantics/stdlib/simd_intrinsic_identity_alias.xr",
-                 b"OK simd intrinsic identity alias\n")
-        (work / "vectors.xr").write_bytes(b'export { U32x4 as Words } from simd\n')
-        entry = work / "vectors_only.xr"
-        entry.write_bytes(b'import { Words as Alias } from "./vectors"\n'
-                          b"var x=Alias.splat(23).bitXor(Alias.splat(21))\n"
-                          b"print(x.extract(0))\n")
-        exercise(entry, b"2\n")
+        (work / "options.xr").write_bytes(b'export { Base64EncodeOptions as Options } from base64\n')
+        entry = work / "options_only.xr"
+        entry.write_bytes(b'import { Base64EncodeOptions as Aliased } from base64\n'
+                          b'import { Options as Alias } from "./options"\n'
+                          b"var x=Alias()\nx.padding=false\nvar y=Aliased()\n"
+                          b"print(x.padding, y.padding)\n")
+        exercise(entry, b"false true\n")
         (work / "owner.xr").write_bytes(
             b"export struct Box { value:i64 init(v:i64){this.value=v} }\n"
             b"struct Private { value:i64 }\nexport struct Other { value:i64 }\n"

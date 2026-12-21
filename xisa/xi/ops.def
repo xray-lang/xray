@@ -42,39 +42,6 @@
   :observable ()
   :targets (vm-bytecode aot-c aot-verify))
 
-(define-xi-op xi.target.simd.bytes
-  :class constant
-  :arity variadic
-  :own-use borrow
-  :speculation safe
-  :vn-kind pure
-  :effects ()
-  :requires ()
-  :observable ()
-  :targets (vm-bytecode aot-c aot-verify))
-
-(define-xi-op xi.target.simd.accelerated
-  :class constant
-  :arity variadic
-  :own-use borrow
-  :speculation safe
-  :vn-kind pure
-  :effects ()
-  :requires ()
-  :observable ()
-  :targets (vm-bytecode aot-c aot-verify))
-
-(define-xi-op xi.target.simd.runtime-selected
-  :class constant
-  :arity variadic
-  :own-use borrow
-  :speculation safe
-  :vn-kind pure
-  :effects ()
-  :requires ()
-  :observable ()
-  :targets (vm-bytecode aot-c aot-verify))
-
 (define-xi-op xi.add
   :class arithmetic
   :arity 2
@@ -289,32 +256,6 @@
   :effects ()
   :requires ()
   :observable ()
-  :targets (vm-bytecode aot-c aot-verify))
-
-; Semantic-neutral native code-shape controls.  OPAQUE is deliberately not
-; value-numberable or speculation-safe: its output must not inherit exact
-; constant knowledge.  COMPILER_FENCE carries only Xi scheduling effects; the
-; analyzer effect summary remains pure/nothrow.
-(define-xi-op xi.codegen.opaque
-  :class pure
-  :arity 1
-  :result-ownership borrowed
-  :own-use borrow
-  :effects ()
-  :requires ()
-  :observable (codegen-control)
-  :targets (vm-bytecode aot-c aot-verify))
-
-(define-xi-op xi.codegen.compiler-fence
-  :class memory-write
-  :arity 0
-  :result-kind void
-  :result-ownership none
-  :own-use borrow
-  :tbaa-group top
-  :effects (side-effect memory-read memory-write)
-  :requires ()
-  :observable (compiler-order)
   :targets (vm-bytecode aot-c aot-verify))
 
 (define-xi-op xi.eq
@@ -2404,229 +2345,6 @@
   :observable ()
   :targets (vm-bytecode aot-c aot-verify))
 
-(define-xi-op xi.vec.load
-  :class vector
-  :arity variadic
-  :own-use borrow
-  :tbaa-group top
-  :effects (may-throw memory-read)
-  :requires ()
-  :observable ()
-  :targets (vm-bytecode aot-c aot-verify))
-
-(define-xi-op xi.vec.store
-  :class vector
-  :arity variadic
-  :result-ownership none
-  :own-use borrow
-  :tbaa-group top
-  :effects (side-effect may-throw memory-write)
-  :requires ()
-  :observable ()
-  :targets (vm-bytecode aot-c aot-verify))
-
-(define-xi-op xi.vec.splat
-  :class vector
-  :arity variadic
-  :own-use borrow
-  :speculation safe
-  :vn-kind pure
-  :effects ()
-  :requires ()
-  :observable ()
-  :targets (vm-bytecode aot-c aot-verify))
-
-(define-xi-op xi.vec.extract
-  :class vector
-  :arity variadic
-  :own-use borrow
-  :effects (may-throw)
-  :requires ()
-  :observable ()
-  :targets (vm-bytecode aot-c aot-verify))
-
-(define-xi-op xi.vec.replace
-  :class vector
-  :arity variadic
-  :own-use borrow
-  :effects (may-throw)
-  :requires ()
-  :observable ()
-  :targets (vm-bytecode aot-c aot-verify))
-
-(define-xi-op xi.vec.add
-  :class vector
-  :arity variadic
-  :own-use borrow
-  :speculation safe
-  :vn-kind pure
-  :algebraic (associative commutative)
-  :effects ()
-  :requires ()
-  :observable ()
-  :targets (vm-bytecode aot-c aot-verify))
-
-(define-xi-op xi.vec.sub
-  :class vector
-  :arity variadic
-  :own-use borrow
-  :speculation safe
-  :vn-kind pure
-  :effects ()
-  :requires ()
-  :observable ()
-  :targets (vm-bytecode aot-c aot-verify))
-
-(define-xi-op xi.vec.mul
-  :class vector
-  :arity variadic
-  :own-use borrow
-  :speculation safe
-  :vn-kind pure
-  :algebraic (associative commutative)
-  :effects ()
-  :requires ()
-  :observable ()
-  :targets (vm-bytecode aot-c aot-verify))
-
-(define-xi-op xi.vec.bit.and
-  :class vector
-  :arity variadic
-  :own-use borrow
-  :speculation safe
-  :vn-kind pure
-  :algebraic (associative commutative)
-  :effects ()
-  :requires ()
-  :observable ()
-  :targets (vm-bytecode aot-c aot-verify))
-
-(define-xi-op xi.vec.bit.or
-  :class vector
-  :arity variadic
-  :own-use borrow
-  :speculation safe
-  :vn-kind pure
-  :algebraic (associative commutative)
-  :effects ()
-  :requires ()
-  :observable ()
-  :targets (vm-bytecode aot-c aot-verify))
-
-(define-xi-op xi.vec.bit.xor
-  :class vector
-  :arity variadic
-  :own-use borrow
-  :speculation safe
-  :vn-kind pure
-  :algebraic (associative commutative)
-  :effects ()
-  :requires ()
-  :observable ()
-  :targets (vm-bytecode aot-c aot-verify))
-
-(define-xi-op xi.vec.bit.not
-  :class vector
-  :arity variadic
-  :own-use borrow
-  :speculation safe
-  :vn-kind pure
-  :effects ()
-  :requires ()
-  :observable ()
-  :targets (vm-bytecode aot-c aot-verify))
-
-(define-xi-op xi.vec.shl
-  :class vector
-  :arity variadic
-  :own-use borrow
-  :speculation safe
-  :vn-kind pure
-  :effects ()
-  :requires ()
-  :observable ()
-  :targets (vm-bytecode aot-c aot-verify))
-
-(define-xi-op xi.vec.shr
-  :class vector
-  :arity variadic
-  :own-use borrow
-  :speculation safe
-  :vn-kind pure
-  :effects ()
-  :requires ()
-  :observable ()
-  :targets (vm-bytecode aot-c aot-verify))
-
-(define-xi-op xi.vec.reinterpret
-  :class vector
-  :arity variadic
-  :own-use borrow
-  :speculation safe
-  :vn-kind pure
-  :effects ()
-  :requires ()
-  :observable ()
-  :targets (vm-bytecode aot-c aot-verify))
-
-(define-xi-op xi.vec.shuffle
-  :class vector
-  :arity variadic
-  :own-use borrow
-  :speculation safe
-  :vn-kind pure
-  :effects ()
-  :requires ()
-  :observable ()
-  :targets (vm-bytecode aot-c aot-verify))
-
-(define-xi-op xi.vec.widen.mul
-  :class vector
-  :arity variadic
-  :own-use borrow
-  :speculation safe
-  :vn-kind pure
-  :effects ()
-  :requires ()
-  :observable ()
-  :targets (vm-bytecode aot-c aot-verify))
-
-; Two-input 32-bit deinterleave (NEON uzp1/uzp2). ODD_LANES selects odd lanes.
-(define-xi-op xi.vec.unzip
-  :class vector
-  :arity 2
-  :own-use borrow
-  :speculation safe
-  :vn-kind pure
-  :effects ()
-  :requires ()
-  :observable ()
-  :targets (aot-c aot-verify))
-
-; Widening multiply of a contiguous 32-bit half (NEON umull/umull2).
-; ODD_LANES selects the high half.
-(define-xi-op xi.vec.widen.mul.half
-  :class vector
-  :arity 2
-  :own-use borrow
-  :speculation safe
-  :vn-kind pure
-  :effects ()
-  :requires ()
-  :observable ()
-  :targets (aot-c aot-verify))
-
-(define-xi-op xi.vec.reduce.add
-  :class vector
-  :arity variadic
-  :own-use borrow
-  :speculation safe
-  :vn-kind pure
-  :effects ()
-  :requires ()
-  :observable ()
-  :targets (vm-bytecode aot-c aot-verify))
-
 ; Canonical PSC-bound anonymous leaf value-product construction. This is a
 ; proof operation: executable layout and lowering remain TargetPlan work.
 (define-xi-op xi.value.product.construct
@@ -2833,32 +2551,10 @@
     xi.import.ref
     xi.source.move
     xi.stack.alloc
-    xi.vec.load
-    xi.vec.store
-    xi.vec.splat
-    xi.vec.extract
-    xi.vec.replace
-    xi.vec.add
-    xi.vec.sub
-    xi.vec.mul
-    xi.vec.bit.and
-    xi.vec.bit.or
-    xi.vec.bit.xor
-    xi.vec.bit.not
-    xi.vec.shl
-    xi.vec.shr
-    xi.vec.reinterpret
-    xi.vec.shuffle
-    xi.vec.widen.mul
-    xi.vec.unzip
-    xi.vec.widen.mul.half
-    xi.vec.reduce.add
   ))
 
 (define-xi-semantic-owner shared-semantic-kernel
   :operations (
-    xi.codegen.opaque
-    xi.codegen.compiler-fence
     xi.copy
     xi.static.addr
     xi.atomic.load
@@ -2869,9 +2565,6 @@
     xi.owner.forward
     xi.target.sizeof
     xi.target.alignof
-    xi.target.simd.bytes
-    xi.target.simd.accelerated
-    xi.target.simd.runtime-selected
     xi.slice.window
     xi.array.data.ptr
     xi.static.bytes.ptr
@@ -3001,36 +2694,6 @@
     (semantic-plan "src/plan/semantic/xr_semantic_ops.c" "xr_semantic_op_contract")
     (vm "src/ir/xi_emit_eh.c" "XR_OWNER_FORWARD_OWNER_APPLY")
     (cgen "src/aot/xi_cgen.c" "cg_owner_forward_adapter_name")
-  ))
-
-(define-xi-observable-owner shared.codegen-opaque
-  :category shared-semantic-kernel
-  :operations (xi.codegen.opaque)
-  :consumers (
-    semantic-plan
-    vm
-    cgen
-  )
-  :cgen-adapter xr_codegen_opaque_plan_core
-  :production-bindings (
-    (semantic-plan "src/plan/semantic/xr_semantic_ops.c" "xr_semantic_op_contract")
-    (vm "src/ir/xi_emit.c" "XR_CODEGEN_OPAQUE_OWNER_PLAN")
-    (cgen "src/aot/xi_cgen.c" "cg_codegen_opaque_adapter_name")
-  ))
-
-(define-xi-observable-owner shared.codegen-compiler-fence
-  :category shared-semantic-kernel
-  :operations (xi.codegen.compiler-fence)
-  :consumers (
-    semantic-plan
-    vm
-    cgen
-  )
-  :cgen-adapter xr_codegen_fence_plan_core
-  :production-bindings (
-    (semantic-plan "src/plan/semantic/xr_semantic_ops.c" "xr_semantic_op_contract")
-    (vm "src/ir/xi_emit.c" "XR_CODEGEN_FENCE_OWNER_PLAN")
-    (cgen "src/aot/xi_cgen.c" "cg_codegen_fence_adapter_name")
   ))
 
 (define-xi-observable-owner shared.copy
@@ -3174,25 +2837,6 @@
     (semantic-plan "src/plan/semantic/xr_semantic_ops.c" "xr_semantic_op_contract")
     (vm "src/ir/xi_emit.c" "XR_TARGET_LAYOUT_QUERY_OWNER_APPLY")
     (cgen "src/aot/xi_cgen.c" "cg_target_layout_query_adapter_name")
-  ))
-
-(define-xi-observable-owner shared.target-simd-query
-  :category shared-semantic-kernel
-  :operations (
-    xi.target.simd.bytes
-    xi.target.simd.accelerated
-    xi.target.simd.runtime-selected
-  )
-  :consumers (
-    semantic-plan
-    vm
-    cgen
-  )
-  :cgen-adapter xr_target_simd_query_core
-  :production-bindings (
-    (semantic-plan "src/plan/semantic/xr_semantic_ops.c" "xr_semantic_op_contract")
-    (vm "src/ir/xi_emit_call.c" "XR_TARGET_SIMD_QUERY_OWNER_APPLY")
-    (cgen "src/aot/xi_cgen.c" "cg_target_simd_query_adapter_name")
   ))
 
 (define-xi-observable-owner shared.numeric-neg

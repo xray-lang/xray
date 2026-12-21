@@ -1,5 +1,3 @@
-import codegen
-
 fn isJsonInt(value: JSON.Value) -> i64 {
     return JSON.isInt(value) ? 1 : 0
 }
@@ -8,7 +6,7 @@ fn run(n: i64) -> i64 {
     var i = 0
     var total = 0
     while (i < n) {
-        total = total + isJsonInt(codegen.opaque(i))
+        total = total + isJsonInt(i)
         i = i + 1
     }
     return total

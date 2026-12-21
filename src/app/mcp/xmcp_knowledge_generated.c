@@ -237,11 +237,6 @@ static const XmcpGeneratedStdlibSymbol _symbols_cluster[] = {
     {.name = "validTopicPattern", .signature = "(pattern: string): bool", .summary = "",},
 };
 
-static const XmcpGeneratedStdlibSymbol _symbols_codegen[] = {
-    {.name = "compilerFence", .signature = "(): ()", .summary = "",},
-    {.name = "opaque", .signature = "(value: T): T", .summary = "",},
-};
-
 static const XmcpGeneratedStdlibSymbol _symbols_compress[] = {
     {.name = "adler32", .signature = "(data: Slice<u8>): i64", .summary = "",},
     {.name = "crc32", .signature = "(data: Slice<u8>): i64", .summary = "",},
@@ -1070,141 +1065,6 @@ static const XmcpGeneratedStdlibSymbol _symbols_runtime[] = {
     {.name = "sharedBytes", .signature = "(): i64", .summary = "",},
 };
 
-static const XmcpGeneratedStdlibSymbol _symbols_simd[] = {
-    {.name = "Capabilities", .signature = "Capabilities", .summary = "",},
-    {.name = "Capabilities.isAccelerated", .signature = "(): bool", .summary = "",},
-    {.name = "Capabilities.isRuntimeSelected", .signature = "(): bool", .summary = "",},
-    {.name = "Capabilities.isScalable", .signature = "(): bool", .summary = "",},
-    {.name = "Capabilities.nativeBytes", .signature = "(): i64", .summary = "",},
-    {.name = "U32x16", .signature = "U32x16", .summary = "",},
-    {.name = "U32x16.fromLanes", .signature = "(lanes: [u32; 16]): U32x16", .summary = "",},
-    {.name = "U32x16.splat", .signature = "(value: u32): U32x16", .summary = "",},
-    {.name = "U32x16.swapAdjacent", .signature = "(): U32x16", .summary = "",},
-    {.name = "U32x16.widenMulEven", .signature = "(other: U32x16): U64x8", .summary = "",},
-    {.name = "U32x16.widenMulOdd", .signature = "(other: U32x16): U64x8", .summary = "",},
-    {.name = "U32x4", .signature = "U32x4", .summary = "",},
-    {.name = "U32x4.add", .signature = "(other: U32x4): U32x4", .summary = "",},
-    {.name = "U32x4.bitAnd", .signature = "(other: U32x4): U32x4", .summary = "",},
-    {.name = "U32x4.bitNot", .signature = "(): U32x4", .summary = "",},
-    {.name = "U32x4.bitOr", .signature = "(other: U32x4): U32x4", .summary = "",},
-    {.name = "U32x4.bitXor", .signature = "(other: U32x4): U32x4", .summary = "",},
-    {.name = "U32x4.extract", .signature = "(lane: i64): u32", .summary = "",},
-    {.name = "U32x4.fromLanes", .signature = "(lanes: [u32; 4]): U32x4", .summary = "",},
-    {.name = "U32x4.load", .signature = "(data: Slice<u32>, offset: i64 = 0): U32x4", .summary = "",},
-    {.name = "U32x4.mul", .signature = "(other: U32x4): U32x4", .summary = "",},
-    {.name = "U32x4.reinterpretU64", .signature = "(): U64x2", .summary = "",},
-    {.name = "U32x4.reinterpretU8", .signature = "(): U8x16", .summary = "",},
-    {.name = "U32x4.replace", .signature = "(lane: i64, value: u32): U32x4", .summary = "",},
-    {.name = "U32x4.shiftLeft", .signature = "(bits: i64): U32x4", .summary = "",},
-    {.name = "U32x4.shiftRight", .signature = "(bits: i64): U32x4", .summary = "",},
-    {.name = "U32x4.shuffle", .signature = "(i0: i64, i1: i64, i2: i64, i3: i64): U32x4", .summary = "",},
-    {.name = "U32x4.splat", .signature = "(value: u32): U32x4", .summary = "",},
-    {.name = "U32x4.store", .signature = "(output: MutSlice<u32>, offset: i64 = 0): ()", .summary = "",},
-    {.name = "U32x4.sub", .signature = "(other: U32x4): U32x4", .summary = "",},
-    {.name = "U32x4.swapAdjacent", .signature = "(): U32x4", .summary = "",},
-    {.name = "U32x4.unzipEven", .signature = "(other: U32x4): U32x4", .summary = "",},
-    {.name = "U32x4.unzipOdd", .signature = "(other: U32x4): U32x4", .summary = "",},
-    {.name = "U32x4.widenMulEven", .signature = "(other: U32x4): U64x2", .summary = "",},
-    {.name = "U32x4.widenMulHigh", .signature = "(other: U32x4): U64x2", .summary = "",},
-    {.name = "U32x4.widenMulLow", .signature = "(other: U32x4): U64x2", .summary = "",},
-    {.name = "U32x4.widenMulOdd", .signature = "(other: U32x4): U64x2", .summary = "",},
-    {.name = "U32x8", .signature = "U32x8", .summary = "",},
-    {.name = "U32x8.fromLanes", .signature = "(lanes: [u32; 8]): U32x8", .summary = "",},
-    {.name = "U32x8.splat", .signature = "(value: u32): U32x8", .summary = "",},
-    {.name = "U32x8.swapAdjacent", .signature = "(): U32x8", .summary = "",},
-    {.name = "U32x8.widenMulEven", .signature = "(other: U32x8): U64x4", .summary = "",},
-    {.name = "U32x8.widenMulOdd", .signature = "(other: U32x8): U64x4", .summary = "",},
-    {.name = "U32xNative", .signature = "U32xNative", .summary = "",},
-    {.name = "U32xNative.fromLanes", .signature = "(lanes: [u32; 16]): U32xNative", .summary = "",},
-    {.name = "U32xNative.swapAdjacent", .signature = "(): U32xNative", .summary = "",},
-    {.name = "U32xNative.widenMulEven", .signature = "(other: U32xNative): U64xNative", .summary = "",},
-    {.name = "U64x2", .signature = "U64x2", .summary = "",},
-    {.name = "U64x2.add", .signature = "(other: U64x2): U64x2", .summary = "",},
-    {.name = "U64x2.bitAnd", .signature = "(other: U64x2): U64x2", .summary = "",},
-    {.name = "U64x2.bitNot", .signature = "(): U64x2", .summary = "",},
-    {.name = "U64x2.bitOr", .signature = "(other: U64x2): U64x2", .summary = "",},
-    {.name = "U64x2.bitXor", .signature = "(other: U64x2): U64x2", .summary = "",},
-    {.name = "U64x2.extract", .signature = "(lane: i64): u64", .summary = "",},
-    {.name = "U64x2.fromLanes", .signature = "(lanes: [u64; 2]): U64x2", .summary = "",},
-    {.name = "U64x2.load", .signature = "(data: Slice<u64>, offset: i64 = 0): U64x2", .summary = "",},
-    {.name = "U64x2.mul", .signature = "(other: U64x2): U64x2", .summary = "",},
-    {.name = "U64x2.reduceAdd", .signature = "(): u64", .summary = "",},
-    {.name = "U64x2.reinterpretU32", .signature = "(): U32x4", .summary = "",},
-    {.name = "U64x2.reinterpretU8", .signature = "(): U8x16", .summary = "",},
-    {.name = "U64x2.replace", .signature = "(lane: i64, value: u64): U64x2", .summary = "",},
-    {.name = "U64x2.shiftLeft", .signature = "(bits: i64): U64x2", .summary = "",},
-    {.name = "U64x2.shiftRight", .signature = "(bits: i64): U64x2", .summary = "",},
-    {.name = "U64x2.shuffle", .signature = "(i0: i64, i1: i64): U64x2", .summary = "",},
-    {.name = "U64x2.splat", .signature = "(value: u64): U64x2", .summary = "",},
-    {.name = "U64x2.store", .signature = "(output: MutSlice<u64>, offset: i64 = 0): ()", .summary = "",},
-    {.name = "U64x2.sub", .signature = "(other: U64x2): U64x2", .summary = "",},
-    {.name = "U64x2.swapLanes", .signature = "(): U64x2", .summary = "",},
-    {.name = "U64x4", .signature = "U64x4", .summary = "",},
-    {.name = "U64x4.add", .signature = "(other: U64x4): U64x4", .summary = "",},
-    {.name = "U64x4.bitXor", .signature = "(other: U64x4): U64x4", .summary = "",},
-    {.name = "U64x4.fromLanes", .signature = "(lanes: [u64; 4]): U64x4", .summary = "",},
-    {.name = "U64x4.load", .signature = "(data: Slice<u64>, offset: i64 = 0): U64x4", .summary = "",},
-    {.name = "U64x4.reduceAdd", .signature = "(): u64", .summary = "",},
-    {.name = "U64x4.reinterpretU32", .signature = "(): U32x8", .summary = "",},
-    {.name = "U64x4.reinterpretU8", .signature = "(): U8x32", .summary = "",},
-    {.name = "U64x4.shiftLeft", .signature = "(bits: i64): U64x4", .summary = "",},
-    {.name = "U64x4.shiftRight", .signature = "(bits: i64): U64x4", .summary = "",},
-    {.name = "U64x4.store", .signature = "(output: MutSlice<u64>, offset: i64 = 0): ()", .summary = "",},
-    {.name = "U64x4.swapAdjacent", .signature = "(): U64x4", .summary = "",},
-    {.name = "U64x8", .signature = "U64x8", .summary = "",},
-    {.name = "U64x8.add", .signature = "(other: U64x8): U64x8", .summary = "",},
-    {.name = "U64x8.bitXor", .signature = "(other: U64x8): U64x8", .summary = "",},
-    {.name = "U64x8.fromLanes", .signature = "(lanes: [u64; 8]): U64x8", .summary = "",},
-    {.name = "U64x8.load", .signature = "(data: Slice<u64>, offset: i64 = 0): U64x8", .summary = "",},
-    {.name = "U64x8.reinterpretU32", .signature = "(): U32x16", .summary = "",},
-    {.name = "U64x8.shiftLeft", .signature = "(bits: i64): U64x8", .summary = "",},
-    {.name = "U64x8.shiftRight", .signature = "(bits: i64): U64x8", .summary = "",},
-    {.name = "U64x8.store", .signature = "(output: MutSlice<u64>, offset: i64 = 0): ()", .summary = "",},
-    {.name = "U64x8.swapAdjacent", .signature = "(): U64x8", .summary = "",},
-    {.name = "U64xNative", .signature = "U64xNative", .summary = "",},
-    {.name = "U64xNative.add", .signature = "(other: U64xNative): U64xNative", .summary = "",},
-    {.name = "U64xNative.bitXor", .signature = "(other: U64xNative): U64xNative", .summary = "",},
-    {.name = "U64xNative.fromLanes", .signature = "(lanes: [u64; 8]): U64xNative", .summary = "",},
-    {.name = "U64xNative.load", .signature = "(data: Slice<u64>, offset: i64 = 0): U64xNative", .summary = "",},
-    {.name = "U64xNative.mul", .signature = "(other: U64xNative): U64xNative", .summary = "",},
-    {.name = "U64xNative.shiftRight", .signature = "(bits: i64): U64xNative", .summary = "",},
-    {.name = "U64xNative.splat", .signature = "(value: u64): U64xNative", .summary = "",},
-    {.name = "U64xNative.store", .signature = "(output: MutSlice<u64>, offset: i64 = 0): ()", .summary = "",},
-    {.name = "U64xNative.swapAdjacent", .signature = "(): U64xNative", .summary = "",},
-    {.name = "U8x16", .signature = "U8x16", .summary = "",},
-    {.name = "U8x16.bitAnd", .signature = "(other: U8x16): U8x16", .summary = "",},
-    {.name = "U8x16.bitNot", .signature = "(): U8x16", .summary = "",},
-    {.name = "U8x16.bitOr", .signature = "(other: U8x16): U8x16", .summary = "",},
-    {.name = "U8x16.bitXor", .signature = "(other: U8x16): U8x16", .summary = "",},
-    {.name = "U8x16.extract", .signature = "(lane: i64): u8", .summary = "",},
-    {.name = "U8x16.fromLanes", .signature = "(lanes: [u8; 16]): U8x16", .summary = "",},
-    {.name = "U8x16.load", .signature = "(data: Slice<u8>, offset: i64 = 0): U8x16", .summary = "",},
-    {.name = "U8x16.reinterpretU32", .signature = "(): U32x4", .summary = "",},
-    {.name = "U8x16.reinterpretU64", .signature = "(): U64x2", .summary = "",},
-    {.name = "U8x16.replace", .signature = "(lane: i64, value: u8): U8x16", .summary = "",},
-    {.name = "U8x16.splat", .signature = "(value: u8): U8x16", .summary = "",},
-    {.name = "U8x16.store", .signature = "(output: MutSlice<u8>, offset: i64 = 0): ()", .summary = "",},
-    {.name = "U8x32", .signature = "U8x32", .summary = "",},
-    {.name = "U8x32.bitXor", .signature = "(other: U8x32): U8x32", .summary = "",},
-    {.name = "U8x32.fromLanes", .signature = "(lanes: [u8; 32]): U8x32", .summary = "",},
-    {.name = "U8x32.load", .signature = "(data: Slice<u8>, offset: i64 = 0): U8x32", .summary = "",},
-    {.name = "U8x32.reinterpretU32", .signature = "(): U32x8", .summary = "",},
-    {.name = "U8x32.reinterpretU64", .signature = "(): U64x4", .summary = "",},
-    {.name = "U8x32.store", .signature = "(output: MutSlice<u8>, offset: i64 = 0): ()", .summary = "",},
-    {.name = "U8x64", .signature = "U8x64", .summary = "",},
-    {.name = "U8x64.bitXor", .signature = "(other: U8x64): U8x64", .summary = "",},
-    {.name = "U8x64.fromLanes", .signature = "(lanes: [u8; 64]): U8x64", .summary = "",},
-    {.name = "U8x64.load", .signature = "(data: Slice<u8>, offset: i64 = 0): U8x64", .summary = "",},
-    {.name = "U8x64.reinterpretU32", .signature = "(): U32x16", .summary = "",},
-    {.name = "U8x64.reinterpretU64", .signature = "(): U64x8", .summary = "",},
-    {.name = "U8x64.store", .signature = "(output: MutSlice<u8>, offset: i64 = 0): ()", .summary = "",},
-    {.name = "U8xNative", .signature = "U8xNative", .summary = "",},
-    {.name = "U8xNative.bitXor", .signature = "(other: U8xNative): U8xNative", .summary = "",},
-    {.name = "U8xNative.load", .signature = "(data: Slice<u8>, offset: i64 = 0): U8xNative", .summary = "",},
-    {.name = "U8xNative.reinterpretU32", .signature = "(): U32xNative", .summary = "",},
-    {.name = "U8xNative.reinterpretU64", .signature = "(): U64xNative", .summary = "",},
-};
-
 static const XmcpGeneratedStdlibSymbol _symbols_sync[] = {
     {.name = "Barrier", .signature = "Barrier", .summary = "",},
     {.name = "Barrier.init", .signature = "(parties: i64): ()", .summary = "",},
@@ -1904,8 +1764,8 @@ XR_DATADEF const XmcpGeneratedTopic xmcp_generated_topics[] = {
         .title = "Testing",
         .aliases_csv = "test,expect,expectEqual,expectThrows,TestFailure,unit_test",
         .body =
-            "[Language reference](#12-\xe6\xb5\x8b\xe8\xaf\x95\xe7\xb3\xbb\xe7\xbb\x9f-testing)\n" "\n" "## Testing\n" "\n" "Tests and hooks implicitly declare throws(TestFailure). A failed expectation fails the item and the runner continues. An assert failure is fatal. A test marked @test(panics: \"E0430\") runs in a child process and requires exit code 1 and the specified diagnostic on stderr.\n" "\n" "### Basic test\n" "```xray\n" "@test\n" "fn test_addition() {\n" "    expectEqual(1 + 1, 2)\n" "}\n" "\n" "@test\n" "fn test_with_assertions() {\n" "    var result = compute()\n" "    expectEqual(result, 42)\n" "    expect(result > 0)\n" "}\n" "```\n" "\n" "### Async test\n" "```xray\n" "@test\n" "fn test_async_fetch() {\n" "    var task = go fetch_data(\"http://...\")\n" "    var result = await task\n" "    expectEqual(result.status, 200)\n" "}\n" "```\n" "\n" "### Attributes\n" "```xray\n" "import codegen\n" "\n" "@test                                 // mark as a test\n" "fn test_basic() { return }\n" "\n"
-            "@test(skip)                           // skip this test\n" "fn test_wip() { return }\n" "\n" "@before_each\n" "fn reset_fixture() { resetState() }\n" "\n" "@deprecated(\"use newAPI() instead\")\n" "fn oldAPI() { return }\n" "\n" "@inline\n" "fn smallHotHelper(value: u64) -> u64 { return value ^ (value >> 33) }\n" "\n" "@noinline\n" "fn measuredDispatchBoundary(value: u64) -> u64 { return smallHotHelper(value) }\n" "\n" "fn measuredKernel(value: u64) -> u64 {\n" "    var hidden = codegen.opaque(value)\n" "    codegen.compilerFence()\n" "    return measuredDispatchBoundary(hidden)\n" "}\n" "```\n" "\n" "### Run tests\n" "Run with `xray test <file_or_dir>`.\n" "",
+            "[Language reference](#12-\xe6\xb5\x8b\xe8\xaf\x95\xe7\xb3\xbb\xe7\xbb\x9f-testing)\n" "\n" "## Testing\n" "\n" "Tests and hooks implicitly declare throws(TestFailure). A failed expectation fails the item and the runner continues. An assert failure is fatal. A test marked @test(panics: \"E0430\") runs in a child process and requires exit code 1 and the specified diagnostic on stderr.\n" "\n" "### Basic test\n" "```xray\n" "@test\n" "fn test_addition() {\n" "    expectEqual(1 + 1, 2)\n" "}\n" "\n" "@test\n" "fn test_with_assertions() {\n" "    var result = compute()\n" "    expectEqual(result, 42)\n" "    expect(result > 0)\n" "}\n" "```\n" "\n" "### Async test\n" "```xray\n" "@test\n" "fn test_async_fetch() {\n" "    var task = go fetch_data(\"http://...\")\n" "    var result = await task\n" "    expectEqual(result.status, 200)\n" "}\n" "```\n" "\n" "### Attributes\n" "```xray\n" "@test                                 // mark as a test\n" "fn test_basic() { return }\n" "\n"
+            "@test(skip)                           // skip this test\n" "fn test_wip() { return }\n" "\n" "@before_each\n" "fn reset_fixture() { resetState() }\n" "\n" "@deprecated(\"use newAPI() instead\")\n" "fn oldAPI() { return }\n" "\n" "@inline\n" "fn smallHotHelper(value: u64) -> u64 { return value ^ (value >> 33) }\n" "\n" "@noinline\n" "fn measuredDispatchBoundary(value: u64) -> u64 { return smallHotHelper(value) }\n" "```\n" "\n" "### Run tests\n" "Run with `xray test <file_or_dir>`.\n" "",
     },
     {
         .id = "types",
@@ -1981,15 +1841,6 @@ XR_DATADEF const XmcpGeneratedStdlibEntry xmcp_generated_stdlib[] = {
             "| `cluster.registerTask` | `(name: string, task: Task<T, E>): bool` |  |\n" "| `cluster.self` | `(): string` |  |\n" "| `cluster.send` | `(topic: string, envelope: move Buffer, hopLimit: i64 = TOPIC_DEFAULT_HOP_LIMIT): ClusterDelivery` |  |\n" "| `cluster.shouldJoinDiscoveredNode` | `(selfName: string, connectedNames: Array<string>, tombstones: Array<string>, announcement: ClusterDiscoveryAnnouncement, expectedClusterHash: u64): bool` |  |\n" "| `cluster.start` | `(config: ClusterConfig): bool` |  |\n" "| `cluster.stop` | `(): ()` |  |\n" "| `cluster.tombstoneIsLive` | `(markedAtMs: i64, nowMs: i64): bool` |  |\n" "| `cluster.topicMatches` | `(pattern: string, topic: string): bool` |  |\n" "| `cluster.validCoroutineName` | `(name: string): bool` |  |\n" "| `cluster.validNodeName` | `(name: string): bool` |  |\n" "| `cluster.validTopicName` | `(topic: string): bool` |  |\n" "| `cluster.validTopicPattern` | `(pattern: string): bool` |  |\n" "",
         .symbols = _symbols_cluster,
         .symbol_count = (int)(sizeof(_symbols_cluster) / sizeof(_symbols_cluster[0])),
-    },
-    {
-        .module = "codegen",
-        .summary = "Semantic-neutral native code-shape controls for measured low-level paths",
-        .body =
-            "# codegen module\n" "\n" "Compiler-owned controls for the rare low-level path whose native shape is part of a verified performance contract. `opaque<T>(value)` preserves the exact integer or pointer type and value while hiding it from native constant propagation; `compilerFence()` blocks compiler reordering across the point but is not a CPU memory fence.\n" "\n" "Usage: `import codegen` then call `codegen.function()`.\n" "\n" "### Scope and verification\n" "- `opaque` accepts integer scalars and `Ptr<T>`/`MutPtr<T>` only; it allocates nothing and does not change ownership, provenance, effects, or ABI.\n" "- `compilerFence` affects compiler scheduling only. Use synchronization or atomic APIs for inter-thread ordering.\n" "- These controls must be justified by benchmark and generated-code evidence. They are not a mechanism for enabling ordinary language optimizations.\n" "\n" "## API\n" "\n" "| Symbol | Signature | Summary |\n" "|--|--|--|\n" "| `codegen.compilerFence` | `(): ()` |  |\n"
-            "| `codegen.opaque` | `(value: T): T` |  |\n" "",
-        .symbols = _symbols_codegen,
-        .symbol_count = (int)(sizeof(_symbols_codegen) / sizeof(_symbols_codegen[0])),
     },
     {
         .module = "compress",
@@ -2193,25 +2044,6 @@ XR_DATADEF const XmcpGeneratedStdlibEntry xmcp_generated_stdlib[] = {
         .symbol_count = (int)(sizeof(_symbols_runtime) / sizeof(_symbols_runtime[0])),
     },
     {
-        .module = "simd",
-        .summary = "Portable fixed-width and runtime-native integer vectors",
-        .body =
-            "# simd module\n" "\n" "Portable 128-bit, 256-bit, and 512-bit integer-vector operations plus a bounded runtime-native family for scalable targets. The APIs have matching scalar semantics in the VM and on targets without matching vector instructions; native AOT lowers supported operations according to the selected target.\n" "\n" "Usage: `import simd` then call `simd.function()`.\n" "\n" "### Vector types\n" "- `U8x16`, `U32x4`, and `U64x2` are the portable 128-bit baseline.\n" "- `U8x32`, `U32x8`, and `U64x4` provide 256-bit operations for algorithms that select a wide path.\n" "- `U8x64`, `U32x16`, and `U64x8` provide the AVX-512F-width operations used by 64-byte stripe algorithms.\n" "- `U8xNative`, `U32xNative`, and `U64xNative` carry only the active runtime-selected prefix, with a 64-byte storage ceiling and a portable 16-byte fallback.\n"
-            "- `Capabilities.nativeBytes()` returns the selected active width; it is at least 16 bytes. `Capabilities.isScalable()` distinguishes a runtime-scalable plan from a fixed-width or x86-dispatch plan.\n" "\n" "### Loading and storing\n" "`load` borrows a `Slice<T>`, and `store` borrows a writable `MutSlice<T>`. The optional offset is measured in elements. `fromLanes` constructs a vector from a fixed array, including the 16-lane `U32xNative` and 8-lane `U64xNative` storage. `splat` fills the active lanes with one value where that operation is available.\n" "\n" "### Target lowering\n"
-            "Native lowering is available for AArch64 NEON and SVE, x86 SSE2/AVX2/AVX-512F, PowerPC64 VSX, and LoongArch64 LSX. Use `--target aarch64-linux-musl --simd sve` for a scalable plan: hardware VLs select a bounded 16-, 32-, or 64-byte active prefix, while fixed-width vector types retain their exact public width. The SVE plan disables unsafe implicit LLVM auto-vectorization and uses explicit predicated intrinsics for runtime-native operations. Use `--simd avx512` for an explicit AVX-512F target or `--simd dispatch` for x86 CPU/OS selection across 16, 32, and 64 bytes. VSX is supported on both `powerpc64-linux-musl` and `powerpc64le-linux-musl`; use `--simd vsx` for an explicit Power8-baseline target plan. Use `--target loongarch64-linux-musl --simd lsx` for the fixed 128-bit LSX lane; `auto` remains scalar because LSX is not assumed by the base target triple.\n" "\n" "### Operations\n"
-            "The vector types provide lane extraction and replacement, integer arithmetic, bitwise operations, shifts, shuffles, widening multiplication, reductions, and bit-preserving reinterpretation where supported by the type. Shuffle lane arguments must be compile-time integers within the vector's lane range. Reinterpretation is endian-neutral: u8 zero is the least-significant byte of numeric lane zero, so VM, scalar AOT, and native SIMD produce identical lane values on little- and big-endian targets.\n" "\n" "### Example\n" "```xray\n" "import { Capabilities, U32x4 } from simd\n" "\n" "fn main() {\n" "    var words = Array<u32>([1, 2, 3, 4])\n" "    var view: Slice<u32> = words[:]\n" "    var result = U32x4.load(view).add(U32x4.splat(10))\n" "\n" "    print(result.extract(2))\n" "    print(Capabilities.nativeBytes() >= 16)\n" "}\n" "\n" "main()\n" "```\n" "\n" "## API\n" "\n" "| Symbol | Signature | Summary |\n" "|--|--|--|\n" "| `Capabilities` | `Capabilities` |  |\n"
-            "| `Capabilities.isAccelerated` | `(): bool` |  |\n" "| `Capabilities.isRuntimeSelected` | `(): bool` |  |\n" "| `Capabilities.isScalable` | `(): bool` |  |\n" "| `Capabilities.nativeBytes` | `(): i64` |  |\n" "| `U32x16` | `U32x16` |  |\n" "| `U32x16.fromLanes` | `(lanes: [u32; 16]): U32x16` |  |\n" "| `U32x16.splat` | `(value: u32): U32x16` |  |\n" "| `U32x16.swapAdjacent` | `(): U32x16` |  |\n" "| `U32x16.widenMulEven` | `(other: U32x16): U64x8` |  |\n" "| `U32x16.widenMulOdd` | `(other: U32x16): U64x8` |  |\n" "| `U32x4` | `U32x4` |  |\n" "| `U32x4.add` | `(other: U32x4): U32x4` |  |\n" "| `U32x4.bitAnd` | `(other: U32x4): U32x4` |  |\n" "| `U32x4.bitNot` | `(): U32x4` |  |\n" "| `U32x4.bitOr` | `(other: U32x4): U32x4` |  |\n" "| `U32x4.bitXor` | `(other: U32x4): U32x4` |  |\n" "| `U32x4.extract` | `(lane: i64): u32` |  |\n" "| `U32x4.fromLanes` | `(lanes: [u32; 4]): U32x4` |  |\n" "| `U32x4.load` | `(data: Slice<u32>, offset: i64 = 0): U32x4` |  |\n"
-            "| `U32x4.mul` | `(other: U32x4): U32x4` |  |\n" "| `U32x4.reinterpretU64` | `(): U64x2` |  |\n" "| `U32x4.reinterpretU8` | `(): U8x16` |  |\n" "| `U32x4.replace` | `(lane: i64, value: u32): U32x4` |  |\n" "| `U32x4.shiftLeft` | `(bits: i64): U32x4` |  |\n" "| `U32x4.shiftRight` | `(bits: i64): U32x4` |  |\n" "| `U32x4.shuffle` | `(i0: i64, i1: i64, i2: i64, i3: i64): U32x4` |  |\n" "| `U32x4.splat` | `(value: u32): U32x4` |  |\n" "| `U32x4.store` | `(output: MutSlice<u32>, offset: i64 = 0): ()` |  |\n" "| `U32x4.sub` | `(other: U32x4): U32x4` |  |\n" "| `U32x4.swapAdjacent` | `(): U32x4` |  |\n" "| `U32x4.unzipEven` | `(other: U32x4): U32x4` |  |\n" "| `U32x4.unzipOdd` | `(other: U32x4): U32x4` |  |\n" "| `U32x4.widenMulEven` | `(other: U32x4): U64x2` |  |\n" "| `U32x4.widenMulHigh` | `(other: U32x4): U64x2` |  |\n" "| `U32x4.widenMulLow` | `(other: U32x4): U64x2` |  |\n" "| `U32x4.widenMulOdd` | `(other: U32x4): U64x2` |  |\n" "| `U32x8` | `U32x8` |  |\n"
-            "| `U32x8.fromLanes` | `(lanes: [u32; 8]): U32x8` |  |\n" "| `U32x8.splat` | `(value: u32): U32x8` |  |\n" "| `U32x8.swapAdjacent` | `(): U32x8` |  |\n" "| `U32x8.widenMulEven` | `(other: U32x8): U64x4` |  |\n" "| `U32x8.widenMulOdd` | `(other: U32x8): U64x4` |  |\n" "| `U32xNative` | `U32xNative` |  |\n" "| `U32xNative.fromLanes` | `(lanes: [u32; 16]): U32xNative` |  |\n" "| `U32xNative.swapAdjacent` | `(): U32xNative` |  |\n" "| `U32xNative.widenMulEven` | `(other: U32xNative): U64xNative` |  |\n" "| `U64x2` | `U64x2` |  |\n" "| `U64x2.add` | `(other: U64x2): U64x2` |  |\n" "| `U64x2.bitAnd` | `(other: U64x2): U64x2` |  |\n" "| `U64x2.bitNot` | `(): U64x2` |  |\n" "| `U64x2.bitOr` | `(other: U64x2): U64x2` |  |\n" "| `U64x2.bitXor` | `(other: U64x2): U64x2` |  |\n" "| `U64x2.extract` | `(lane: i64): u64` |  |\n" "| `U64x2.fromLanes` | `(lanes: [u64; 2]): U64x2` |  |\n" "| `U64x2.load` | `(data: Slice<u64>, offset: i64 = 0): U64x2` |  |\n" "| `U64x2.mul` | `(other: U64x2): U64x2` |  |\n"
-            "| `U64x2.reduceAdd` | `(): u64` |  |\n" "| `U64x2.reinterpretU32` | `(): U32x4` |  |\n" "| `U64x2.reinterpretU8` | `(): U8x16` |  |\n" "| `U64x2.replace` | `(lane: i64, value: u64): U64x2` |  |\n" "| `U64x2.shiftLeft` | `(bits: i64): U64x2` |  |\n" "| `U64x2.shiftRight` | `(bits: i64): U64x2` |  |\n" "| `U64x2.shuffle` | `(i0: i64, i1: i64): U64x2` |  |\n" "| `U64x2.splat` | `(value: u64): U64x2` |  |\n" "| `U64x2.store` | `(output: MutSlice<u64>, offset: i64 = 0): ()` |  |\n" "| `U64x2.sub` | `(other: U64x2): U64x2` |  |\n" "| `U64x2.swapLanes` | `(): U64x2` |  |\n" "| `U64x4` | `U64x4` |  |\n" "| `U64x4.add` | `(other: U64x4): U64x4` |  |\n" "| `U64x4.bitXor` | `(other: U64x4): U64x4` |  |\n" "| `U64x4.fromLanes` | `(lanes: [u64; 4]): U64x4` |  |\n" "| `U64x4.load` | `(data: Slice<u64>, offset: i64 = 0): U64x4` |  |\n" "| `U64x4.reduceAdd` | `(): u64` |  |\n" "| `U64x4.reinterpretU32` | `(): U32x8` |  |\n" "| `U64x4.reinterpretU8` | `(): U8x32` |  |\n"
-            "| `U64x4.shiftLeft` | `(bits: i64): U64x4` |  |\n" "| `U64x4.shiftRight` | `(bits: i64): U64x4` |  |\n" "| `U64x4.store` | `(output: MutSlice<u64>, offset: i64 = 0): ()` |  |\n" "| `U64x4.swapAdjacent` | `(): U64x4` |  |\n" "| `U64x8` | `U64x8` |  |\n" "| `U64x8.add` | `(other: U64x8): U64x8` |  |\n" "| `U64x8.bitXor` | `(other: U64x8): U64x8` |  |\n" "| `U64x8.fromLanes` | `(lanes: [u64; 8]): U64x8` |  |\n" "| `U64x8.load` | `(data: Slice<u64>, offset: i64 = 0): U64x8` |  |\n" "| `U64x8.reinterpretU32` | `(): U32x16` |  |\n" "| `U64x8.shiftLeft` | `(bits: i64): U64x8` |  |\n" "| `U64x8.shiftRight` | `(bits: i64): U64x8` |  |\n" "| `U64x8.store` | `(output: MutSlice<u64>, offset: i64 = 0): ()` |  |\n" "| `U64x8.swapAdjacent` | `(): U64x8` |  |\n" "| `U64xNative` | `U64xNative` |  |\n" "| `U64xNative.add` | `(other: U64xNative): U64xNative` |  |\n" "| `U64xNative.bitXor` | `(other: U64xNative): U64xNative` |  |\n" "| `U64xNative.fromLanes` | `(lanes: [u64; 8]): U64xNative` |  |\n"
-            "| `U64xNative.load` | `(data: Slice<u64>, offset: i64 = 0): U64xNative` |  |\n" "| `U64xNative.mul` | `(other: U64xNative): U64xNative` |  |\n" "| `U64xNative.shiftRight` | `(bits: i64): U64xNative` |  |\n" "| `U64xNative.splat` | `(value: u64): U64xNative` |  |\n" "| `U64xNative.store` | `(output: MutSlice<u64>, offset: i64 = 0): ()` |  |\n" "| `U64xNative.swapAdjacent` | `(): U64xNative` |  |\n" "| `U8x16` | `U8x16` |  |\n" "| `U8x16.bitAnd` | `(other: U8x16): U8x16` |  |\n" "| `U8x16.bitNot` | `(): U8x16` |  |\n" "| `U8x16.bitOr` | `(other: U8x16): U8x16` |  |\n" "| `U8x16.bitXor` | `(other: U8x16): U8x16` |  |\n" "| `U8x16.extract` | `(lane: i64): u8` |  |\n" "| `U8x16.fromLanes` | `(lanes: [u8; 16]): U8x16` |  |\n" "| `U8x16.load` | `(data: Slice<u8>, offset: i64 = 0): U8x16` |  |\n" "| `U8x16.reinterpretU32` | `(): U32x4` |  |\n" "| `U8x16.reinterpretU64` | `(): U64x2` |  |\n" "| `U8x16.replace` | `(lane: i64, value: u8): U8x16` |  |\n" "| `U8x16.splat` | `(value: u8): U8x16` |  |\n"
-            "| `U8x16.store` | `(output: MutSlice<u8>, offset: i64 = 0): ()` |  |\n" "| `U8x32` | `U8x32` |  |\n" "| `U8x32.bitXor` | `(other: U8x32): U8x32` |  |\n" "| `U8x32.fromLanes` | `(lanes: [u8; 32]): U8x32` |  |\n" "| `U8x32.load` | `(data: Slice<u8>, offset: i64 = 0): U8x32` |  |\n" "| `U8x32.reinterpretU32` | `(): U32x8` |  |\n" "| `U8x32.reinterpretU64` | `(): U64x4` |  |\n" "| `U8x32.store` | `(output: MutSlice<u8>, offset: i64 = 0): ()` |  |\n" "| `U8x64` | `U8x64` |  |\n" "| `U8x64.bitXor` | `(other: U8x64): U8x64` |  |\n" "| `U8x64.fromLanes` | `(lanes: [u8; 64]): U8x64` |  |\n" "| `U8x64.load` | `(data: Slice<u8>, offset: i64 = 0): U8x64` |  |\n" "| `U8x64.reinterpretU32` | `(): U32x16` |  |\n" "| `U8x64.reinterpretU64` | `(): U64x8` |  |\n" "| `U8x64.store` | `(output: MutSlice<u8>, offset: i64 = 0): ()` |  |\n" "| `U8xNative` | `U8xNative` |  |\n" "| `U8xNative.bitXor` | `(other: U8xNative): U8xNative` |  |\n" "| `U8xNative.load` | `(data: Slice<u8>, offset: i64 = 0): U8xNative` |  |\n"
-            "| `U8xNative.reinterpretU32` | `(): U32xNative` |  |\n" "| `U8xNative.reinterpretU64` | `(): U64xNative` |  |\n" "",
-        .symbols = _symbols_simd,
-        .symbol_count = (int)(sizeof(_symbols_simd) / sizeof(_symbols_simd[0])),
-    },
-    {
         .module = "sync",
         .summary = "Coroutine-domain synchronization primitives",
         .body =
@@ -2316,7 +2148,7 @@ XR_DATADEF const XmcpGeneratedStdlibEntry xmcp_generated_stdlib[] = {
         .symbol_count = (int)(sizeof(_symbols_yaml) / sizeof(_symbols_yaml[0])),
     },
 };
-XR_DATADEF const int xmcp_generated_stdlib_count = 33;
+XR_DATADEF const int xmcp_generated_stdlib_count = 31;
 
 XR_DATADEF const char xmcp_generated_cheatsheet[] =
     "# Xray Language Cheatsheet\n" "\n" "## Basics\n" "```xray\n" "var x = 1                         // type inferred as i64\n" "var name: string = \"Alice\"        // explicit type\n" "var count: i64                    // no initializer: zero value used\n" "var maybeName: string?            // OK: defaults to null\n" "var empty: string = \"\"            // string requires an explicit initializer\n" "```\n" "```xray\n" "const PI = 3.14159\n" "const MAX_LEN: i64 = 1024\n" "```\n" "```xray\n" "fn add(a: i64, b: i64) -> i64 {\n" "    return a + b\n" "}\n" "\n" "fn greet(name: string) -> () {         // explicit Unit\n" "    print(\"Hi ${name}\")\n" "}\n" "\n" "fn echo(x: i64) {                       // omitted return type = ()\n" "    print(x)\n" "}\n" "```\n" "```xray\n" "// \xe2\x94\x80\xe2\x94\x80 Arrow lambda: each parameter may be annotated or inferred independently \xe2\x94\x80\xe2\x94\x80\n" "arr.map(x => x * 2)\n" "var add = (x: i64, y) => x + y\n" "\n"

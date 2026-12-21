@@ -122,8 +122,8 @@ def document_state(root: Path, docs: Path) -> dict:
 def fixed_metrics(baseline: dict, cases: list[dict], results: list[dict]) -> dict:
     """Keep the original denominator and require real VM/native paired repairs."""
     original = baseline["cases"]
-    if len(original) != 60 or len({row["id"] for row in original}) != 60:
-        raise ValueError("original smoke baseline must contain exactly 60 unique cases")
+    if len(original) != 59 or len({row["id"] for row in original}) != 59:
+        raise ValueError("original smoke baseline must contain exactly 59 unique cases")
     failed = {row["id"] for row in original if row["group"] == "demos" and row["expect"] == "gap"}
     if len(failed) != 20:
         raise ValueError("original smoke baseline must contain 20 failed demos")

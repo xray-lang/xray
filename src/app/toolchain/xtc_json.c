@@ -35,8 +35,6 @@ static void xtc_json_write_required_codegen(FILE *out, uint32_t required) {
     } capabilities[] = {
         {XR_TOOLCHAIN_CODEGEN_FORCE_INLINE, "forceInline"},
         {XR_TOOLCHAIN_CODEGEN_PRESERVE_CALL, "preserveCall"},
-        {XR_TOOLCHAIN_CODEGEN_VALUE_OPAQUE, "valueOpaque"},
-        {XR_TOOLCHAIN_CODEGEN_COMPILER_FENCE, "compilerFence"},
     };
     bool first = true;
     fputc('[', out);
@@ -141,10 +139,6 @@ XR_FUNC bool xtc_probe_json_write(FILE *out, const char *requested_target,
     xtc_json_write_string(out, xtc_json_capability_name(result->force_inline));
     fputs(",\"preserveCall\":", out);
     xtc_json_write_string(out, xtc_json_capability_name(result->preserve_call));
-    fputs(",\"valueOpaque\":", out);
-    xtc_json_write_string(out, xtc_json_capability_name(result->value_opaque));
-    fputs(",\"compilerFence\":", out);
-    xtc_json_write_string(out, xtc_json_capability_name(result->compiler_fence));
     fputs("},\"diagnostics\":[", out);
     for (size_t i = 0; i < result->diagnostic_count; i++) {
         if (i)

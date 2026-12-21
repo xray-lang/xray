@@ -31,9 +31,7 @@ typedef enum XrToolchainCapabilityState {
 typedef enum XrToolchainCodegenCapability {
     XR_TOOLCHAIN_CODEGEN_FORCE_INLINE = 1u << 0,
     XR_TOOLCHAIN_CODEGEN_PRESERVE_CALL = 1u << 1,
-    XR_TOOLCHAIN_CODEGEN_VALUE_OPAQUE = 1u << 2,
-    XR_TOOLCHAIN_CODEGEN_COMPILER_FENCE = 1u << 3,
-    XR_TOOLCHAIN_CODEGEN_ALL = (1u << 4) - 1u,
+    XR_TOOLCHAIN_CODEGEN_ALL = (1u << 2) - 1u,
 } XrToolchainCodegenCapability;
 
 typedef struct XrToolchainDiagnostic {
@@ -66,8 +64,6 @@ typedef struct XrToolchainProbeResult {
     XrToolchainCapabilityState lto;
     XrToolchainCapabilityState force_inline;
     XrToolchainCapabilityState preserve_call;
-    XrToolchainCapabilityState value_opaque;
-    XrToolchainCapabilityState compiler_fence;
     XrToolchainDiagnostic diagnostics[XTC_MAX_DIAGNOSTICS];
     size_t diagnostic_count;
     char probe_id[40];

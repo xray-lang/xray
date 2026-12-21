@@ -79,7 +79,7 @@ class MetricsTests(unittest.TestCase):
             rows[key]["commands"][-1].update(stdout_sha256="a" * 64, stderr_sha256=hashlib.sha256(b"").hexdigest())
         value = self.metrics()
         self.assertEqual((value["original_paired_pass"], value["original_bytes_equal"]), (2, 2))
-        self.assertEqual(len(value["original_bytes_unavailable_ids"]), 58)
+        self.assertEqual(len(value["original_bytes_unavailable_ids"]), 57)
         rows[native]["commands"][-1]["stderr_sha256"] = "b" * 64
         self.assertEqual(self.metrics()["original_bytes_equal"], 0)
         rows[native]["commands"][0]["timed_out"] = True

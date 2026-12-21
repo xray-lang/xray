@@ -24,8 +24,9 @@ paths use `#xray-N` to identify the Nth Xray fence.
 
 ## Current architecture baseline
 
-The input identities in `original-baseline.json` remain frozen at 60, including
-20 originally failing demos. Its historical verdicts do not override the current
+The input identities in `original-baseline.json` remain frozen at 59, including
+20 originally failing demos. The frozen set began with 60 cases; the `simd` row
+left with the module itself, since a removed module has no source to run. Its historical verdicts do not override the current
 architecture manifest. The execution cutover explicitly rebases `cases.json`.
 Subsequent passing-case demotion or removal is rejected by `smoke_ratchet`.
 Every original source and oracle is retained, including catalogs for currently

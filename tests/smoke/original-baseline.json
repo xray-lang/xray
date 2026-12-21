@@ -346,13 +346,6 @@
       "group": "other"
     },
     {
-      "id": "stdlib/simd/simd.xr",
-      "path": "stdlib/simd/simd.xr",
-      "mode": "run",
-      "expect": "gap",
-      "group": "other"
-    },
-    {
       "id": "stdlib/sync/sync.xr",
       "path": "stdlib/sync/sync.xr",
       "mode": "run",
