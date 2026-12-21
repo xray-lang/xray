@@ -20,7 +20,13 @@
 #endif
 #include <windows.h>
 
-#if defined(__SANITIZE_ADDRESS__)
+/* Some clang-cl versions expose ASan only through the feature test.
+ * An instrumented vectored handler can fault on a new thread before
+ * the sanitizer has initialized that thread. */
+#ifndef __has_feature
+#define __has_feature(x) 0
+#endif
+#if defined(__SANITIZE_ADDRESS__) || __has_feature(address_sanitizer)
 #define STACK_SANITIZED 1
 #else
 #define STACK_SANITIZED 0
