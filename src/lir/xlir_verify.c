@@ -3163,9 +3163,12 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
                         error = "task scope edge escapes its registered frontier";
                     group_flow.group = group;
                     LirTaskGroupFlow *next = &incoming_groups[edge->target - 1];
-                    if (target[0] && (next->group != group ||
-                        memcmp(next->results,group_flow.results,sizeof(next->results))))
-                        error = "incoming task groups or their observed results disagree at join";
+                    if (target[0]) {
+                        bool same = next->group == group;
+                        for (uint32_t slot = 0; slot < XR_LIR_SCOPE_RESULT_SLOTS; ++slot)
+                            same = same && next->results[slot] == group_flow.results[slot];
+                        if (!same) error = "incoming task groups or their observed results disagree at join";
+                    }
                     *next = group_flow;
                 }
                 /* An operation that fails, a spawn or a Task Array read, leaves
