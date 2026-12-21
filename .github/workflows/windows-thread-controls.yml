@@ -1,0 +1,45 @@
+name: Windows instrumented task controls
+
+on:
+  push:
+    branches: ['candidate/*-matrix-diagnosis']
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    env:
+      NO_COLOR: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONUTF8: '1'
+      VSLANG: '1033'
+      ASAN_OPTIONS: abort_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+        with:
+          persist-credentials: false
+      - run: git config --local core.autocrlf false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Reproduce task failures and collect both control traces
+        run: python -B -X utf8 tests/lir/failure_matrix/windows_threads.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-thread-controls-${{ github.sha }}
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/thread-evidence/**
+            !${{ runner.temp }}/thread-evidence/**/guest.exe
