@@ -33,8 +33,7 @@
 # tests/regression/nondeterministic_cases.txt, which makes the gate treat them
 # as skipped: a case that decides at random produced no verdict, so it is
 # neither a new failure nor evidence that a baselined entry is fixed. Without
-# that, this gate reported a coin flip. See
-# blockers/r3-8-stdlib-data-fuzzer-crashes-on-its-own-seed.md.
+# that, this gate reported a coin flip.
 #
 # WHAT THE RE-CAPTURE MOVED
 #

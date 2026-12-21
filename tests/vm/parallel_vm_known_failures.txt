@@ -25,7 +25,7 @@
 # something these cases did: parallel_plan_vm_scaling_baseline is also driven
 # by run_parallel_plan_scaling_gate.py, which IS registered (the
 # parallel_plan_vm_scaling_gate ctest entry) and is red on the same
-# diagnostic. blockers/b-current-census-report.md records the family.
+# diagnostic.
 parallel_plan_fallback_single_lane
 parallel_plan_for_each_vm_batch
 parallel_plan_map_vm_batch

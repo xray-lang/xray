@@ -10,8 +10,9 @@
 // the runtime's canonical Unicode property tables; they contain no regex
 // object, cache, parser or matching policy.
 //
-// Layout of the compiled program image, the AST and every constant below is
-// fixed by analysis/r3-6-5-regex-xray-design.md.
+// The compiled program image, the AST and every constant below form one
+// layout that the parser, compiler and matcher in this file share; change
+// them together.
 //
 // One Xray fact shapes the code: a class-typed parameter is a read
 // capability, so assigning a scalar field of a parameter is E0353; marking it

@@ -42,7 +42,6 @@ luac.out
 .idea/
 .crossnote/
 .cursor/
-!.cursor/cli.json
 .windsurf/
 .devin/
 .kiro/
