@@ -8,12 +8,15 @@
  */
 #include "lir/xlir_builder.h"
 #include "lir/xlir_c.h"
+#include "lir/xlir_verify.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); exit(1); } } while (0)
 #define OK(c) CHECK((c) == XR_LIR_OK)
+
+#include "lir_string_map_lookup_fixture.h"
 
 static XrLirModule *module;
 static XrLirFunction root;
@@ -534,6 +537,46 @@ static void scalar_export_publication(void) {
     xr_lir_c_output_free(&output);
 }
 
+static void string_map_lookup_result(void) {
+    StringMapLookup test = string_map_lookup();
+    XrLirFunctionData *f = &test.module->functions[test.root.id - 1];
+    XrLirInstructionView *lookup = &f->blocks[0].instructions[2].view;
+    CHECK(lookup->op == XR_LIR_CALL_INTRINSIC && lookup->result == test.result.id);
+    XrLirValueData *destination = &f->values[lookup->result - 1];
+    XrLirType wrong = f->values[test.array.id - 1].type;
+    CHECK(destination->type == lookup->type && wrong != lookup->type);
+    XrCompileResources *r = resources();
+    XrLirCRequest request = {test.module, test.root, r, "map_lookup", NULL};
+    XrLirCOutput output = {0};
+    XrLirCDiagnostic diagnostic = {0};
+    XrLirDiagnostic verify = {0};
+    OK(xr_lir_verify(test.module, &verify));
+    CHECK(xr_lir_emit_c(&request, &output, &diagnostic) == XR_LIR_C_OK);
+    CHECK(output.bytes && strstr(output.bytes, "xrt_native_map_string_get("));
+    xr_lir_c_output_free(&output);
+    destination->type = wrong;
+    const char *reasons[] = {"instruction result definition is inconsistent",
+                             "instruction type or signature mismatch"};
+    for (unsigned i = 0; i < 2; ++i) {
+        /* First change only the destination, then make the instruction
+         * agree with it while still violating the lookup signature. */
+        if (i) lookup->type = wrong;
+        verify = (XrLirDiagnostic){0};
+        CHECK(xr_lir_verify(test.module, &verify) == XR_LIR_VERIFY_ERROR);
+        CHECK(verify.function == test.root.id && verify.block == 1 && verify.instruction == 3);
+        CHECK(!strcmp(verify.message, reasons[i]));
+        diagnostic = (XrLirCDiagnostic){0};
+        CHECK(xr_lir_emit_c(&request, &output, &diagnostic) == XR_LIR_C_INVALID_LIR);
+        CHECK(!output.bytes && !output.length);
+#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
+        CHECK(!strcmp(diagnostic.message, reasons[i]));
+#else
+        CHECK(!strcmp(diagnostic.message, "String Map lookup lost its exact nullable owner layout"));
+#endif
+    }
+    xr_compile_resources_release(r);
+    xr_lir_module_destroy(test.module);
+}
 int main(int argc, char **argv) {
     if (argc == 3) {
         unsigned kind, opcode; char extra;
@@ -546,6 +589,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     CHECK(argc == 1);
+    string_map_lookup_result();
     nullable_float_scalar_transport();
     scalar_export_publication();
     const char *cases[] = {"divrem", "arithmetic", "extremes", "overflow", "fib", "swap", "self",
