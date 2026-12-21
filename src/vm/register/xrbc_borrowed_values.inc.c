@@ -114,6 +114,24 @@ static XrRbcStatus rbc_borrowed_home_admit(const XrRbcModule *module,const XrRbc
         valid=homes->transfers[n].transfer_mode==XR_LIR_OWNERSHIP_TRANSFER_BORROW;
     return valid ? XR_RBC_OK : XR_RBC_INVALID;
 }
+/* Full receiving layout admission of an image that the caller supplied. */
+static XrRbcStatus rbc_value_image_admit(const XrtValueImage *image) {
+    XrtBillingOwner *billing=NULL;
+    XrtManagedStatus status=xrt_billing_owner_new(NULL,SIZE_MAX,&billing);
+    if (status==XRT_MANAGED_OK) status=xrt_value_image_admit(billing,image);
+    xrt_billing_owner_drop(billing);
+    if (status==XRT_MANAGED_OK) return XR_RBC_OK;
+    return status==XRT_MANAGED_OOM ? XR_RBC_OUT_OF_MEMORY : XR_RBC_INVALID;
+}
+/* A raw State description may name an image of its own, which admission of
+ * the borrowed directory never sees. Its shape check accepts layouts that the
+ * runtime refuses, so it receives the same full admission. */
+static XrRbcStatus rbc_detached_state_image_admit(const XrRbcModule *module) {
+    const XrtModuleLayoutSpec *spec=module->state_spec;
+    if (!spec || xr_rbc_module_code_owner(module) || spec->values==module->borrowed_value_image)
+        return XR_RBC_OK;
+    return rbc_value_image_admit(spec->values);
+}
 static XrRbcStatus rbc_borrowed_values_admit(const XrRbcModule *module) {
     if (xr_rbc_module_code_owner(module)) return XR_RBC_OK;
     if (!module->borrowed_value_codes)
@@ -124,11 +142,8 @@ static XrRbcStatus rbc_borrowed_values_admit(const XrRbcModule *module) {
     if (image) {
         if (image->type_count && !image->types) return XR_RBC_INVALID;
         for (uint32_t n=0;n<image->type_count;++n) if (image->types[n].kind==XRT_VALUE_ENVIRONMENT) return XR_RBC_INVALID;
-        XrtBillingOwner *billing=NULL;
-        XrtManagedStatus status=xrt_billing_owner_new(NULL,SIZE_MAX,&billing);
-        if (status==XRT_MANAGED_OK) status=xrt_value_image_admit(billing,image);
-        xrt_billing_owner_drop(billing);
-        if (status!=XRT_MANAGED_OK) return status==XRT_MANAGED_OOM ? XR_RBC_OUT_OF_MEMORY : XR_RBC_INVALID;
+        XrRbcStatus admitted=rbc_value_image_admit(image);
+        if (admitted!=XR_RBC_OK) return admitted;
     }
     const XrRbcCallableEntry *entries=module->borrowed_callable_entries;
     for (size_t n=0;n<module->function_count;++n) {

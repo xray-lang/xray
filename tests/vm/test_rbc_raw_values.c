@@ -111,6 +111,27 @@ static void scalar_entry_receives_state_descriptions(void) {
     XrRbcOutcome *outcome = xr_rbc_execution_run(execution); uint64_t result = 0;
     CHECK(outcome && xr_rbc_outcome_bits(outcome,&result) && result == 42);
     xr_rbc_execution_free(&execution); xr_rbc_outcome_free(&outcome);
+    /* A State description with its own image: the spans agree with each
+     * other, yet an i64 of size one is not a layout the runtime accepts. */
+    XrtModuleLayoutSpec spec = *module.state_spec;
+    XrtValueImage image = *spec.values;
+    XrtValueImageType types[8]; XrtModuleSlotSpec slot = spec.slots[0];
+    CHECK(image.type_count && image.type_count <= 8 && spec.slot_count == 1);
+    memcpy(types,image.types,image.type_count * sizeof(*types));
+    image.types = types; spec.values = &image; spec.slots = &slot; module.state_spec = &spec;
+    XrtBillingOwner *billing = NULL; CHECK(xrt_billing_owner_new(NULL,SIZE_MAX,&billing) == XRT_MANAGED_OK);
+    XrtValueImageType *word = &types[slot.type - 1];
+    CHECK(word->kind == XRT_VALUE_I64 && word->size == 8 && !slot.offset);
+    word->size = word->alignment = slot.size = slot.alignment = 1;
+    spec.payload_size = spec.payload_alignment = 1;
+    CHECK(xrt_value_image_admit(billing,&image) == XRT_MANAGED_ARGUMENT);
+    CHECK(xr_rbc_module_prepare(&module,1,NULL,0,xr_rbc_program_locations(program),&execution) ==
+        XR_RBC_INVALID && !execution);
+    word->size = word->alignment = slot.size = slot.alignment = 8;
+    spec.payload_size = spec.payload_alignment = 8;
+    CHECK(xrt_value_image_admit(billing,&image) == XRT_MANAGED_OK);
+    CHECK(xr_rbc_module_prepare(&module,1,NULL,0,xr_rbc_program_locations(program),&execution) == XR_RBC_OK);
+    xr_rbc_execution_free(&execution); xrt_billing_owner_drop(billing);
     xr_rbc_program_destroy(program); xr_lir_module_destroy(input);
 }
 static void scalar_and_mapping(void) {

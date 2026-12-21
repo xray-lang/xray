@@ -968,6 +968,8 @@ static XrRbcStatus xr_rbc_module_valid(const XrRbcModule *module) {
     for (size_t f = 0; f < module->function_count; ++f)
         if (!rbc_aggregate_metadata_valid(module, &module->functions[f])) return XR_RBC_INVALID;
     if (!xr_rbc_state_layout_valid(module)) return XR_RBC_INVALID;
+    XrRbcStatus state_image=rbc_detached_state_image_admit(module);
+    if (state_image!=XR_RBC_OK) return state_image;
     for (size_t f = 0; f < module->function_count; ++f) {
         const XrRbcFunction *function = &module->functions[f];
         if (!rbc_aggregate_calls_valid(module, function)) return XR_RBC_INVALID;
