@@ -6,12 +6,13 @@ import sys
 from .toolchain import archive_link_arguments, native_c11_options, native_sanitizer_flags
 
 
-def compile_command(args, source, executable):
+def compile_command(args, source, executable, *, optimize=True):
     flags, runtime = native_sanitizer_flags(args)
     if args.kind == 'msvc':
         crt = {'MultiThreaded': '/MT', 'MultiThreadedDebug': '/MTd',
                'MultiThreadedDLL': '/MD', 'MultiThreadedDebugDLL': '/MDd'}[args.msvc_runtime]
-        command = [args.compiler, '/nologo', *native_c11_options(args.compiler, driver=args.kind), '/W4', '/WX', '/O2', '/utf-8', crt,
+        command = [args.compiler, '/nologo', *native_c11_options(args.compiler, driver=args.kind), '/W4', '/WX',
+                   '/O2' if optimize else '/Od', '/utf-8', crt,
                    '/I' + str(args.include), '/I' + str(args.source_root / 'src'),
                    source, '/Fe:' + str(executable),
                    '/Fo' + str(executable.with_suffix('.obj'))]
@@ -24,7 +25,7 @@ def compile_command(args, source, executable):
             command += ['/INCREMENTAL:NO']
     else:
         command = [args.compiler, '-std=c11', '-Wall', '-Wextra', '-Werror', '-pedantic',
-                   '-O2', '-fno-lto', '-I' + str(args.include),
+                   '-O2' if optimize else '-O0', '-fno-lto', '-I' + str(args.include),
                    '-I' + str(args.source_root / 'src'), source, *archive_link_arguments(args.library, driver=args.kind),
                        ('-Wl,-dead_strip' if sys.platform == 'darwin' else '-Wl,--gc-sections'),
                        '-pthread', '-o', executable]
@@ -35,10 +36,7 @@ def compile_command(args, source, executable):
 
 
 def native_suite_command(args, generated, executable, *, optimize=True):
-    command = compile_command(args, generated, executable)
-    if not optimize:
-        enabled, disabled = ("/O2", "/Od") if args.kind == "msvc" else ("-O2", "-O0")
-        command[command.index(enabled)] = disabled
+    command = compile_command(args, generated, executable, optimize=optimize)
     tests = args.source_root / "tests/lir"
     command[command.index(generated):command.index(generated)] = [
         ("/I" if args.kind == "msvc" else "-I") + str(tests),

@@ -346,7 +346,7 @@ foreach(catalog_group IN ITEMS root record_map_calls ordinary_bool_map ordinary_
                catalog_group MATCHES "^json_(read_require|materialized_record_(array|map)|public_(records|classes))$") OR
               (CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$" AND
                catalog_group MATCHES "^json_(read_require|read_required_classes|materialized_record_(array|map)|public_(records|classes|class_defaults))$"))))
-        # Time optimized C compilation separately from the Xray product commands.
+        # Time C compilation separately from the Xray product commands.
         set(catalog_native_build_options --host-c-compile-timeout 60)
     endif()
     add_test(NAME test_lir_catalog_${catalog_group} COMMAND ${XRAY_PYTHON} -X utf8
@@ -357,7 +357,7 @@ foreach(catalog_group IN ITEMS root record_map_calls ordinary_bool_map ordinary_
         --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
         --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/catalog-root" --group "${catalog_group}" ${lir_c_native_options} ${catalog_native_build_options})
     # Each command keeps its own watchdog. The aggregate allows for sequential
-    # optimized host builds, including all 14 parse-with-rest programs on macOS.
+    # host builds, including all 14 parse-with-rest programs on macOS.
     set(catalog_timeout 120)
     if((WIN32 AND NOT catalog_group STREQUAL "root") OR
             (CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND catalog_group STREQUAL "json_parse_with_rest"))
