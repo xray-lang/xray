@@ -1,0 +1,5 @@
+# The `simd` module was removed, so the import must not resolve. Module
+# resolution reports this before it has a source position, hence `--> ?`.
+# The message does not name the module yet; 001_gc_module_removed pins that.
+--> ?
+module not found

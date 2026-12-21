@@ -21,8 +21,8 @@ import tomllib
 sys.dont_write_bytecode = True
 SCHEMA = 1
 BASELINE = "tests/smoke/original-baseline.json"
-BASELINE_SHA = "f623f9bf7a99791cc8a9f5c88c8d8ad64518a0d42d2063b59a57b6f368c1d576"
-ALL29_SHA = "2214bfd3a30b78e313eab71cad4ee93dffc4034ba50f6a3c9007b991191b429e"
+BASELINE_SHA = "fa87d42ef68bd07b5d4b176c76664c6381d1d9f9a1ce9d6714b1799cdab7f155"
+ALL29_SHA = "efab1bc91c510ffa70621f997fdd9f753c489cafe4f8155c383eab12c592018c"
 BASE64_BUG = "canonical-trailing-bits"
 HOST_FORMAT = {"macos": "mach-o", "windows": "pe"}
 SHA = re.compile(r"[0-9a-f]{64}")
@@ -137,8 +137,8 @@ def inventory(checkout, all29_raw, allow_base64, canonical_observation, parse_ob
         PurePosixPath(row["id"]).parts[1]: row["path"]
         for row in rows if row["id"].startswith("stdlib/")
     }
-    need(len(rows) == len({r["id"] for r in rows}) == 60 and len(modules) == 29,
-         "expected the original 60 entries and 29 stdlib modules")
+    need(len(rows) == len({r["id"] for r in rows}) == 59 and len(modules) == 28,
+         "expected the original 59 entries and 28 stdlib modules")
     need(digest(all29_raw) == ALL29_SHA and all29_raw == (
         "".join(f"import {name}\n" for name in sorted(modules)) + "print(42)\n"
     ).encode(), "all29 must be the canonical print(42) fixture")

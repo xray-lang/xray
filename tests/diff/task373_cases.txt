@@ -90,6 +90,3 @@ tests/diff/cases/semantics/output/print_group_atomic_on_panic_success.xr
 tests/diff/cases/semantics/stdlib/cluster_wire_protocol_pure_direct.xr
 tests/diff/cases/semantics/stdlib/parallel_plan_map_cleanup_after_panic.xr
 tests/diff/cases/semantics/stdlib/parallel_plan_map_cleanup_after_panic_into.xr
-tests/diff/cases/semantics/stdlib/simd_intrinsic_identity_alias.xr
-tests/diff/cases/semantics/stdlib/simd_portable_integer_vectors.xr
-tests/diff/cases/semantics/stdlib/simd_top_level_shared_vectors.xr

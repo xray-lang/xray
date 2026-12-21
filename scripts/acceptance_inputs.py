@@ -109,7 +109,7 @@ def _smoke(root: Path) -> tuple[dict, dict, dict, dict]:
         seen.add(key)
         fixed[name].append(key)
         groups["native" if case["mode"] == "build-run" else sources[name].group] += 1
-    if original["schema"] != 1 or groups != {"demos": 22, "stdlib": 29, "readme": 6, "native": 3}:
+    if original["schema"] != 1 or groups != {"demos": 22, "stdlib": 28, "readme": 6, "native": 3}:
         raise ValueError(f"wrong fixed smoke denominator: {groups}")
     return sources, pairs, fixed, oracles
 

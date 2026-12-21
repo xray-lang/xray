@@ -59,17 +59,6 @@ private_native_reason = "libm routines whose accuracy contract Xray arithmetic c
 perf_suite = "stdlib/math"
 
 [[module]]
-name = "simd"
-public = true
-layer = "L1"
-policy = "xray_semantic"
-semantic_source = "stdlib/simd/simd.xr"
-public_native = []
-def_migration_complete = true
-aot_helper_forbidden = true
-perf_suite = "stdlib/simd"
-
-[[module]]
 name = "path"
 public = true
 layer = "L4"

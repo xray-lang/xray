@@ -56,7 +56,6 @@ def main():
             "http_redirect_status_direct": b"false\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\nfalse\n",
             "mem_fence_shared_core": b"7\n42\n41\nfenced\n",
             "parallel_default_options": None,
-            "simd_top_level_shared_vectors": b"OK simd top-level shared vectors\n",
             "ws_close_code_fastpath_direct": b"false\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\nfalse\n",
             "ws_connect_options_type_surface": None,
             "ws_registered_close_payload": None,

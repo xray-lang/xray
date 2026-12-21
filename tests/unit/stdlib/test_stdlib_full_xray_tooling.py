@@ -105,10 +105,10 @@ class ProductProbeTest(unittest.TestCase):
         self.assertEqual("successful build produced no executable", result.first_refusal.diagnostic)
         self.assertFalse(result.passed)
 
-    def test_fixed_29_modules_come_from_the_original_manifest(self) -> None:
+    def test_fixed_28_modules_come_from_the_original_manifest(self) -> None:
         manifest = {str(row["name"]) for row in probe.load_manifest(ROOT).modules}
         fixed = probe.fixed_modules(ROOT, manifest)
-        self.assertEqual(29, len(fixed))
+        self.assertEqual(28, len(fixed))
         self.assertEqual({"_probe", "test_yield"}, manifest - set(fixed))
         self.assertTrue(all((ROOT / probe.PROBE_ROOT / name / probe.PROBE_RELATIVE).is_file()
                             for name in fixed))

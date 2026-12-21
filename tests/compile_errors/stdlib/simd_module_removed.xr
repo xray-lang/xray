@@ -1,0 +1,8 @@
+// simd_module_removed.xr
+// Expected: Compile error - the simd module was removed. It had no compiler
+// lowering: every vector operation ran as a scalar loop and was slower than a
+// plain slice loop. Vector support returns through slice-loop vectorization.
+
+import simd
+
+print(1)

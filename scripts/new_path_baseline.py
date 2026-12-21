@@ -461,7 +461,7 @@ def census(args, root, smoke):
 
 def report_census(rows, no_native):
     passed = [r for r in rows if r["vm"]]
-    print(f"\nfixed 60 rows: {len(rows)}; VM pass {len(passed)}; C emitted "
+    print(f"\nfixed rows: {len(rows)}; VM pass {len(passed)}; C emitted "
           f"{sum(r['c_emitted'] for r in rows)}" +
           ("" if no_native else f"; native pass {sum(bool(r['native']) for r in rows)}"))
     groups = collections.Counter()
