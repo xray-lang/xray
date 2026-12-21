@@ -517,6 +517,68 @@ static void inline_code_retirement(void) {
 #include "lir_slice_bytecode_cases.h"
 #include "lir_string_append_cases.h"
 #include "rbc_map_literal_cases.h"
+#include "../lir/lir_string_map_lookup_fixture.h"
+static void string_map_lookup_destination(void) {
+    StringMapLookup test = string_map_lookup();
+    XrRbcProgram *program = compile(test.module, test.root);
+    const XrRbcModule *view = xr_rbc_program_view(program);
+    XrtLocationOwner *locations = xr_rbc_program_locations(program);
+    const XrRbcValueCode *code = xr_rbc_module_value_code(view, 0);
+    const XrRbcFunction *function = &view->functions[0];
+    CHECK(view->function_count == 1 && code && code->homes);
+    unsigned lookups = 0;
+    for (size_t pc = 0; pc < function->code_count; ++pc) {
+        uint32_t word = function->code[pc];
+        if (xr_rbc_word_op(word) != XR_RBC_MAP_READ) continue;
+        CHECK((word >> 16) < code->access_count);
+        XrRbcValueAccess *read = (XrRbcValueAccess *)(void *)&code->accesses[word >> 16];
+        CHECK(read->operation == XR_RBC_VALUE_MAP && read->index == XR_LIR_MAP_OP_GET);
+        CHECK(read->result == test.result.id);
+        const XrLirValueHome *text = &code->homes->values[read->result];
+        const XrLirValueHome *array = &code->homes->values[test.array.id];
+        CHECK(text->type && array->type && text->type != array->type);
+        CHECK(text->owner_count == 1 && array->owner_count == 1);
+        const XrtValueImage *image = xr_rbc_module_value_image(view);
+        CHECK(image && text->type <= image->type_count && array->type <= image->type_count);
+        const XrtValueImageType *a = &image->types[text->type - 1], *b = &image->types[array->type - 1];
+        CHECK(a->kind == XRT_VALUE_NULLABLE && b->kind == XRT_VALUE_NULLABLE && a->size == b->size);
+        CHECK(a->nullable_element && a->nullable_element < text->type);
+        CHECK(b->nullable_element && b->nullable_element < array->type);
+        CHECK(image->types[a->nullable_element - 1].kind == XRT_VALUE_STRING);
+        CHECK(image->types[b->nullable_element - 1].kind == XRT_VALUE_ARRAY_I64);
+        CHECK(xr_rbc_value_instruction_valid(view, function, pc));
+        XrRbcExecution *execution = NULL;
+        CHECK(xr_rbc_module_prepare(view, 0, NULL, 0, locations, &execution) == XR_RBC_OK);
+        xr_rbc_execution_free(&execution);
+        read->result = test.array.id;
+        CHECK(!xr_rbc_value_instruction_valid(view, function, pc));
+        receiving_map_refused(view, locations);
+        read->result = test.result.id;
+        CHECK(xr_rbc_value_instruction_valid(view, function, pc));
+        ++lookups;
+    }
+    CHECK(lookups == 1);
+    XrRbcExecution *execution = NULL;
+    CHECK(xr_rbc_module_prepare(view, 0, NULL, 0, locations, &execution) == XR_RBC_OK);
+    uint64_t answer = 0;
+    XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
+    CHECK(outcome && xr_rbc_outcome_status(outcome) == XR_RBC_OK &&
+        xr_rbc_outcome_bits(outcome, &answer) && answer == 42);
+    xr_rbc_execution_free(&execution);
+    xr_rbc_outcome_free(&outcome);
+    xr_rbc_program_destroy(program);
+#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
+    XrLirFunctionData *f = &test.module->functions[test.root.id - 1];
+    f->values[test.result.id - 1].type = f->values[test.array.id - 1].type;
+    XrRbcCompileDiagnostic diagnostic = {0};
+    program = NULL;
+    CHECK(xr_rbc_compile(test.module, test.root, &program, &diagnostic) == XR_RBC_COMPILE_INVALID && !program);
+    CHECK(diagnostic.function == test.root.id && diagnostic.block == 1 && diagnostic.instruction == 3);
+    CHECK(!strcmp(diagnostic.message, "instruction result definition is inconsistent"));
+#endif
+    xr_lir_module_destroy(test.module);
+}
+
 int main(int argc, char **argv) {
     if (vm_death_child(argc, argv)) {
         VM_REPLAY(receiving_map_message_lifetime());
@@ -529,6 +591,7 @@ int main(int argc, char **argv) {
     CHECK(callee->parameter_count == 1 && callee->homes->values[callee->parameters[0]].parameter == 1);
     xr_lir_module_destroy(module); run_after_input_retirement(program,4);
     allocation_failures(); scalar_state(); scalar_body_calls(); string_outcome_lifetime();
+    string_map_lookup_destination();
     array_binding_calls(); array_outcome_lifetime(); map_outcome_lifetime(); pod_outcome_lifetime(); inline_code_retirement();
     slice_bytecode_retirement(); slice_bytecode_lossy_utf8();
     string_append_retirement(); string_binding_retirement(); CHECK(!compiler_live_allocations);

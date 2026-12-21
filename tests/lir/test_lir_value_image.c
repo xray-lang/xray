@@ -3097,21 +3097,37 @@ static void string_map_image_carries_independent_owner(void) {
     storage->result.present = 1;
     /* Like generated code, a lookup's String or None replaces the result. */
     bool found = true;
+    XrtManagedHeader *old = storage->result.owner;
+    CHECK(old && xr_signed_rc_read(&old->references) == 1 && xr_signed_rc_read(&value->references) == 1);
+    REJECT_PROVEN("a String Map read names a whole Map, a String key and a true-empty output",
+        xrt_map_string_get(backing, (XrtStringBacking *)key, &found, &storage->result.owner));
+    REJECT_PROVEN("a String Map read names a whole Map, a String key and a true-empty output",
+        xrt_map_string_get(backing, (XrtStringBacking *)miss, &found, &storage->result.owner));
+    /* Hold a witness across each replacement so the old owner remains observable. */
+    CHECK(xrt_managed_retain(old));
     XrtManagedHeader *made = NULL;
     MANAGED(xrt_map_string_get(backing, (XrtStringBacking *)miss, &found, &made));
     CHECK(!found && !made);
     xrt_managed_home_replace(&storage->result.owner, made);
     storage->result.present = 0;
-    CHECK(!storage->result.owner);
+    CHECK(!storage->result.owner && xr_signed_rc_read(&old->references) == 1);
+    CHECK(xr_signed_rc_read(&value->references) == 1);
+    xrt_managed_home_replace(&storage->result.owner, old);
+    storage->result.present = 1;
+    CHECK(xrt_managed_retain(old));
     MANAGED(xrt_map_string_get(backing, (XrtStringBacking *)key, &found, &made));
-    CHECK(found && made);
+    CHECK(found && made == value && xr_signed_rc_read(&value->references) == 2);
+    CHECK(storage->result.owner == old && xr_signed_rc_read(&old->references) == 2);
     xrt_managed_home_replace(&storage->result.owner, made);
     storage->result.present = 1;
+    CHECK(storage->result.owner == value && xr_signed_rc_read(&old->references) == 1);
+    xrt_managed_drop(old);
     OptionalString published = {0};
     MANAGED(xrt_value_move_empty(optional_plan, &storage->result, &published));
     xrt_value_drop(owned_plan, &moved);
     CHECK(!moved && !storage->result.owner && !storage->result.present);
     const XrtStringBacking *string = (const XrtStringBacking *)published.payload;
+    CHECK(published.payload == value && xr_signed_rc_read(&value->references) == 1);
     CHECK(published.tag == 1 && string->length == 5 && !memcmp(string->bytes, "value", 5));
     xrt_value_drop(optional_plan, &published);
     CHECK(!published.tag && !published.payload);
@@ -3165,6 +3181,7 @@ int main(int argc, char **argv) {
 #if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
     if (argc == 2 && rejection_probe(argv[1])) {
         check_value_owners();
+        string_map_image_carries_independent_owner();
         return 1;
     }
 #endif
