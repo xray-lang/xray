@@ -98,6 +98,7 @@ endmacro()
 
 if(WIN32)
     add_executable(test_windows_utf8 base/test_windows_utf8.c)
+    target_sources(test_windows_utf8 PRIVATE ${CMAKE_SOURCE_DIR}/src/base/xio_refusal.c)
     target_link_libraries(test_windows_utf8 PRIVATE xray_compile_resources)
     target_include_directories(test_windows_utf8 PRIVATE ${CMAKE_SOURCE_DIR}/src)
     if(MSVC)

@@ -7,6 +7,7 @@ get_filename_component(PROCESS_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUT
 include("${PROCESS_ROOT}/src/app/toolchain/xir_process.cmake")
 add_executable(test_toolchain_process_owned
     "${CMAKE_CURRENT_LIST_DIR}/test_toolchain_process_owned.c"
+    "${PROCESS_ROOT}/src/base/xio_refusal.c"
     "${PROCESS_ROOT}/src/base/xutf8.c"
     "${PROCESS_ROOT}/src/os/win/proc_self_win.c"
     "${PROCESS_ROOT}/src/os/win/time_win.c")
