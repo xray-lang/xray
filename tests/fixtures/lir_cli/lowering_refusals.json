@@ -195,7 +195,7 @@
     "origin": "entry"
   },
   "test_lir_cli_host_directory/cleanup_partial": {
-    "diagnostic": ":623:9: cleanup frontier, captures or exit order is invalid",
+    "diagnostic": ":582:9: cleanup frontier, captures or exit order is invalid",
     "entry": "tests/fixtures/lir_cli/host_directory/cleanup_partial.xr",
     "origin": "io/io.xr"
   },

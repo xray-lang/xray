@@ -23,7 +23,7 @@ PROGRAMS = {
     _LOAD: "c685264f6fec748e6deabc8df840ed8d75d9eafdd1f27c7c0f8e747dc705cce3",
     _PID: "50050a4464cb8a5339f5684630abad56cb6bccb1777661df082793165f5154c5",
     _SYSTEM: "18d6c185b203a7bf437c59525c7fbdac2f3ba5de355a09db45b14c5b43d0a413",
-    _CLOCKS: "7ec718f6da1bf46936ea21b42bcbf0b3713e1184b8c29529d03f19c5bd660c50",
+    _CLOCKS: "6a8c48a742bee425c7a0719427bf1bf27b5b78aa3854ae5ce9617f60b775f239",
 }
 TRACED = frozenset((_SYSTEM, _LOAD, _CLOCKS))
 
@@ -193,13 +193,13 @@ def _clocks(stdout: bytes, evidence: dict, first: dict, last: dict) -> bool:
     start, end = evidence["start_ns"], evidence["end_ns"]
     (_, kind, cpu_ns), = _readings(evidence)
     seconds = first["offset_s"]
-    return (kind == "cpu" and 0 <= cpu_ns < 2**63 and cpu_ns // 1_000_000 == cpu
+    return (kind == "cpu" and 0 <= cpu_ns < 2**63 and cpu_ns == cpu
             and _positive(start) and _positive(end) and start <= ns
             and ns // 1000 <= us and us // 1000 <= ms <= end // 1_000_000
             and ns <= end and us <= end // 1000 and _wall(wall, evidence)
             and (first["tz"] is None or isinstance(first["tz"], str)) and first["tz"] == last["tz"]
             and type(seconds) is int and type(last["offset_s"]) is int and seconds == last["offset_s"]
-            and -86400 <= seconds <= 86400 and offset == int(seconds / 60))
+            and -86400 <= seconds <= 86400 and offset == seconds * 1000)
 
 
 def matches(key: str, stdout: bytes, evidence: dict) -> bool:

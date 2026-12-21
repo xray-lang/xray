@@ -178,7 +178,7 @@ class FixtureAuthorities(unittest.TestCase):
                 for output in (good, good.replace(b"000\ntrue", b"123\ntrue", 1)):
                     self.assertEqual(clocks.main(), 0)
                 for output in (good.replace(b"1700", b"1701"), good.replace(b"true", b"false", 1),
-                               good + b"extra\n", good.replace(b"\n0\n", b"\n9999\n")):
+                               good + b"extra\n", good.replace(b"\n0\n", b"\n86400001\n")):
                     with self.subTest(output=output), self.assertRaises(AssertionError):
                         clocks.main()
 

@@ -37,7 +37,7 @@ OUTPUTS = {
     PID: b"201\n", TEMP: "/tmp/路径 1\n".encode(),
     SYSTEM: b"262144\n62464\n102.0\n201\n",
     LOAD: b"true\n3\n0.25\n1.0\n1.25\n",
-    CLOCKS: b"8000166666\n8000167\n8001\n1700000000000\n1032\n-30\n",
+    CLOCKS: b"8000166666\n8000167\n8001\n1700000000000\n1032999999\n-1859000\n",
 }
 
 
@@ -134,7 +134,7 @@ class HostOutputs(unittest.TestCase):
     def test_clocks_check_order_scaling_epoch_timezone_and_the_actual_child_cpu(self):
         data = observation(CLOCKS)
         for index, wrong in enumerate(((8000166665, 8001000002, 8000999000), (8000165, 8001001),
-                                       (7999, 8002), (1699999999999, 1700000000002), (32, 1033), (-31, 30))):
+                                       (7999, 8002), (1699999999999, 1700000000002), (1032999998, 1033000000), (-1860000, -30))):
             for replacement in wrong:
                 lines = OUTPUTS[CLOCKS].split(b"\n")
                 lines[index] = str(replacement).encode()
@@ -142,7 +142,7 @@ class HostOutputs(unittest.TestCase):
         for name, bad in (("offset_s", 0), ("tz", "UTC"), ("offset_s", -1859.0)):
             self.assertFalse(host.matches(CLOCKS, OUTPUTS[CLOCKS], dict(data, after=dict(data["after"], **{name: bad}))))
         zero = dict(data, syscalls=CPU.replace("tv_sec=1, tv_nsec=32999999", "tv_sec=0, tv_nsec=500000"))
-        self.assertTrue(host.matches(CLOCKS, OUTPUTS[CLOCKS].replace(b"1032", b"0"), zero))
+        self.assertTrue(host.matches(CLOCKS, OUTPUTS[CLOCKS].replace(b"1032999999", b"500000"), zero))
 
     def test_trace_thread_ids_and_runtime_clock_bounds(self):
         realtime = OTHER.replace("MONOTONIC", "REALTIME").replace(

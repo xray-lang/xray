@@ -3,7 +3,7 @@ fn receiveBatches() {
     const conn = ws.connect(url, WsConnectOptions(5000, 0, 0, 1))
     assert(conn.isOpen())
     for (i in 0..192) {
-        const message = conn.recv(5000)!
+        const message = conn.recvTimeout(5000)!
         assert(message.error == null && message.binary)
         const bytes = message.data!
         assert(len(bytes) == 1 && bytes[0] == (i as u8))
@@ -29,13 +29,13 @@ fn bufferedExtendedFrames() {
     prefix.push(129)
     const conn = WsConn(socket, true, "", null, 126, prefix)
     for (i in 0..150) {
-        const message = conn.recv(5000)!
+        const message = conn.recvTimeout(5000)!
         assert(message.error == null && message.binary)
         const bytes = message.data!
         assert(len(bytes) == 126 && bytes[0] == ((i ^ 254) as u8) && bytes[124] == 254)
     }
     assert(conn.ping())
-    assert(conn.recv(5000)!.text()! == "ok")
+    assert(conn.recvTimeout(5000)!.text()! == "ok")
     assert(len(prefix) == 20101 && prefix[8] == 0 && prefix[20100] == 129)
     conn.close()
 }
