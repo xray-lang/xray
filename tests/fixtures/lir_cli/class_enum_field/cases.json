@@ -5,7 +5,9 @@
     "stderr": "[Uncaught Error] Signal.Stopped\n"
   },
   "ordinary_record": {
-    "lowering_error": ":5:11: record field has no canonical physical carrier is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "true\n",
+    "stderr": ""
   },
   "payload_enum": {
     "lowering_error": ":6:20: class enum field requires a payloadless nominal enum is not supported by LIR lowering yet"

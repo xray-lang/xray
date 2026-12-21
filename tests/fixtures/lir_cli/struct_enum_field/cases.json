@@ -1,0 +1,35 @@
+{
+  "construct_read_write": {
+    "exit": 0,
+    "stdout": "standard required false\nstandard optional false\nurl required true\nstandard required false\nurl 3\nUrlSafe\n1\nstandard required false\nurl forbidden false\ntrue\ntrue\n",
+    "stderr": ""
+  },
+  "pass_return_ref": {
+    "exit": 0,
+    "stdout": "default: standard required false\nexplicit: url forbidden false\nnamed: standard optional false\nstandard required false\nurl required false\nurl optional true\nurl required false\nurl optional true\n",
+    "stderr": ""
+  },
+  "module_values": {
+    "exit": 0,
+    "stdout": "url false\nstandard true\nurl true\nstandard false\nstandard false\nurl false\ntrue\n",
+    "stderr": ""
+  },
+  "embedded_values": {
+    "exit": 0,
+    "stdout": "std url inner\nurl std inner\npicked url\ntrue\ntrue\na url\nb std\nurl\npair url 4\n",
+    "stderr": ""
+  },
+  "optional_and_thrown": {
+    "exit": 0,
+    "stdout": "url none\ntrue\ntrue\nnone url\ntrue\ntrue\nurl 2\n",
+    "stderr": ""
+  },
+  "wide_tags": {
+    "exit": 0,
+    "stdout": "299 255 x 2\n256 255 x! 3\ntrue\n7\n3\n256\n",
+    "stderr": ""
+  },
+  "payload_enum": {
+    "lowering_error": ":5:1: record field has no canonical physical carrier is not supported by LIR lowering yet"
+  }
+}

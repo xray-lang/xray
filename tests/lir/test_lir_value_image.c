@@ -2999,6 +2999,76 @@ static void inline_json_fields_keep_class_payloads_separate(void) {
     owner_drop(&owner);
 }
 
+/* A value record stores fieldless enum tags, bare or optional, and can then
+ * be embedded like any other value. The class row keeps its own field checks. */
+static void inline_enum_tag_fields_keep_class_payloads_separate(void) {
+    XrLirModule *module = NULL;
+    XrLirType level, maybe, row, optional, outer, class_type;
+    LIR(xr_lir_module_create(NULL, &module));
+    const XrLirSumVariant variants[] = {{.name="Normal",.name_length=6},{.name="Urgent",.name_length=6}};
+    const XrLirRecordIdentity identity = {.module="tests.lir.value_image",
+        .module_length=sizeof("tests.lir.value_image")-1,.name="Level",.name_length=sizeof("Level")-1};
+    LIR(xr_lir_internal_payloadless_enum_type(module, &identity, variants, 2, &level));
+    LIR(xr_lir_nullable_type(module, level, &maybe));
+    const XrLirRecordField fields[] = {{"level",5,level,0,0},{"flag",4,XR_LIR_I1,0,0},{"next",4,maybe,0,0}};
+    XrLirRecordIdentity record = identity, wrapper = identity, class_row = identity;
+    record.name = "EnumRecord"; record.name_length = sizeof("EnumRecord") - 1;
+    wrapper.name = "EnumWrapper"; wrapper.name_length = sizeof("EnumWrapper") - 1;
+    class_row.name = "EnumClass"; class_row.name_length = sizeof("EnumClass") - 1;
+    LIR(xr_lir_record_type(module, &record, fields, 3, &row));
+    LIR(xr_lir_nullable_type(module, row, &optional));
+    const XrLirRecordField wrapped[] = {{"inner",5,row,0,0},{"count",5,XR_LIR_I64,0,0}};
+    LIR(xr_lir_record_type(module, &wrapper, wrapped, 2, &outer));
+    LIR(xr_lir_internal_named_class_type(module, &class_row, fields, 1, XR_LIR_TYPE_INVALID, &class_type));
+    LIR(xr_lir_module_finish(module, NULL));
+    XrLirType restricted;
+    CHECK(xr_lir_class_payload(module, class_type, &restricted));
+    CHECK(xr_lir_inline_aggregate_type(module, row) && !xr_lir_inline_aggregate_type(module, restricted));
+
+    Owner owner; owner_new(&owner, SIZE_MAX);
+    XrLirValueLayouts *layouts = NULL;
+    XrLirValueImage *image = NULL;
+    const XrLirValueLayoutKey roots[] = {{optional,0,0},{outer,0,0},{class_type,0,0}};
+    LAYOUT(xr_lir_value_layouts_create(module, roots, 3, owner.billing, &layouts));
+    LAYOUT(xr_lir_value_image_create(layouts, owner.billing, &image));
+    const XrtValuePlan *plan = NULL;
+    uint32_t optional_id, outer_id, class_id;
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[0], &plan, &optional_id));
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[1], &plan, &outer_id));
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[2], &plan, &class_id));
+    const XrtValueImage *view = xr_lir_value_image_view(image);
+    uint32_t inline_row = view->types[optional_id - 1].nullable_element - 1;
+    uint32_t class_payload = view->types[class_id - 1].element - 1;
+    CHECK(view->types[inline_row].flags == XRT_VALUE_RECORD_ENUM_TAGS);
+    CHECK(!view->types[outer_id - 1].flags && !view->types[class_payload].flags);
+    CHECK(!view->types[inline_row].owned_count && !view->types[inline_row].dynamic_owners);
+
+    XrtValueImageType forged_types[32];
+    CHECK(view->type_count <= sizeof(forged_types) / sizeof(*forged_types));
+    memcpy(forged_types, view->types, view->type_count * sizeof(*forged_types));
+    XrtValueImage forged = *view;
+    forged.types = forged_types;
+    forged_types[class_payload].flags = XRT_VALUE_RECORD_ENUM_TAGS;
+    CHECK(admit_image(owner.billing, &forged) == XRT_MANAGED_ARGUMENT);
+    forged_types[class_payload] = view->types[class_payload];
+    forged_types[outer_id - 1].flags = XRT_VALUE_RECORD_ENUM_TAGS;
+    CHECK(admit_image(owner.billing, &forged) == XRT_MANAGED_ARGUMENT);
+    forged_types[outer_id - 1] = view->types[outer_id - 1];
+    forged_types[inline_row].flags = XRT_VALUE_RECORD_SCALAR_OPTIONALS;
+    CHECK(admit_image(owner.billing, &forged) == XRT_MANAGED_ARGUMENT);
+    forged_types[inline_row].flags = 0;
+    CHECK(admit_image(owner.billing, &forged) == XRT_MANAGED_ARGUMENT);
+    MANAGED(admit_image(owner.billing, view));
+    XrtValueImagePlans *bound = NULL;
+    MANAGED(xrt_value_image_bind(owner.billing, view, (XrtManagedLease){0}, &bound));
+    xrt_value_image_drop(&bound);
+
+    xr_lir_value_image_destroy(image);
+    xr_lir_value_layouts_destroy(layouts);
+    xr_lir_module_destroy(module);
+    owner_drop(&owner);
+}
+
 static void string_map_image_carries_independent_owner(void) {
     Owner owner;
     owner_new(&owner, SIZE_MAX);
@@ -3177,6 +3247,7 @@ int main(int argc, char **argv) {
     imported_nullable_array_elements_are_remapped();
     payloadless_enums_keep_their_tuple_field_identity();
     inline_json_fields_keep_class_payloads_separate();
+    inline_enum_tag_fields_keep_class_payloads_separate();
     failures_and_empty();
     deep_single_inventory();
     rejects_forged_display_closure();

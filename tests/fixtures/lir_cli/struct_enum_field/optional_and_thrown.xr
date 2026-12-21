@@ -1,0 +1,48 @@
+enum Alphabet { Standard, UrlSafe }
+enum Fault { Short, Long }
+
+struct Report {
+    alphabet: Alphabet?
+    fault: Fault?
+    last: Fault
+}
+
+struct Wrapper {
+    report: Report
+    count: i64
+}
+
+fn check(n: i64) throws(Fault) -> i64 {
+    if (n < 0) { throw Fault.Short }
+    if (n > 9) { throw Fault.Long }
+    return n
+}
+
+fn name(report: Report) -> string {
+    const alphabet = report.alphabet
+    if (alphabet == null) { return "none" }
+    return match (alphabet) { Alphabet.Standard => "std", Alphabet.UrlSafe => "url" }
+}
+
+fn exercise() {
+    var report = Report{ alphabet: Alphabet.UrlSafe, last: Fault.Long }
+    const empty = Report{ fault: Fault.Short, last: Fault.Short }
+    print(name(report) + " " + name(empty))
+    print(report.fault == null)
+    print(empty.fault == Fault.Short)
+    const kept = report
+    report.alphabet = null
+    report.fault = Fault.Long
+    print(name(report) + " " + name(kept))
+    print(report.fault == Fault.Long)
+    try {
+        check(12)
+    } catch (error: Fault) {
+        report.last = error
+    }
+    print(report.last == Fault.Long)
+    const wrapper = Wrapper{ report: kept, count: 2 }
+    print(name(wrapper.report) + " " + string(wrapper.count))
+}
+
+exercise()

@@ -1,0 +1,60 @@
+enum Alphabet { Standard, UrlSafe }
+
+struct Options {
+    alphabet: Alphabet
+    label: string
+}
+
+struct Outer {
+    inner: Options
+    tag: Alphabet
+}
+
+class Codec {
+    options: Options
+    init(options: Options) { this.options = options }
+    urlSafe() -> bool { return this.options.alphabet == Alphabet.UrlSafe }
+}
+
+fn name(value: Alphabet) -> string {
+    return match (value) { Alphabet.Standard => "std", Alphabet.UrlSafe => "url" }
+}
+
+fn pick(present: bool) -> Options? {
+    if (present) { return Options{ alphabet: Alphabet.UrlSafe, label: "picked" } }
+    return null
+}
+
+fn pair() -> (Options, i64) {
+    return (Options{ alphabet: Alphabet.UrlSafe, label: "pair" }, 4)
+}
+
+fn exercise() {
+    var outer = Outer{ inner: Options{ alphabet: Alphabet.UrlSafe, label: "inner" }, tag: Alphabet.Standard }
+    const saved = outer
+    outer.inner.alphabet = Alphabet.Standard
+    outer.tag = Alphabet.UrlSafe
+    print(name(outer.inner.alphabet) + " " + name(outer.tag) + " " + outer.inner.label)
+    print(name(saved.inner.alphabet) + " " + name(saved.tag) + " " + saved.inner.label)
+
+    const found = pick(true)
+    if (found != null) { print(found.label + " " + name(found.alphabet)) }
+    print(pick(false) == null)
+
+    const codec = Codec(Options{ alphabet: Alphabet.UrlSafe, label: "codec" })
+    print(codec.urlSafe())
+
+    var rows: Array<Options> = []
+    rows.push(Options{ alphabet: Alphabet.UrlSafe, label: "a" })
+    rows.push(Options{ alphabet: Alphabet.Standard, label: "b" })
+    for (row in rows) { print(row.label + " " + name(row.alphabet)) }
+
+    var table: Map<string, Options> = {}
+    table["key"] = Options{ alphabet: Alphabet.UrlSafe, label: "mapped" }
+    print(name(table["key"].alphabet))
+
+    const (first, count) = pair()
+    print(first.label + " " + name(first.alphabet) + " " + string(count))
+}
+
+exercise()

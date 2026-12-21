@@ -475,7 +475,8 @@ static bool lir_record_fields_valid(const XrLirModule *m, const XrLirRecordField
             (field.flags & ~(XR_LIR_RECORD_PRIVATE|XR_LIR_RECORD_PROTECTED|XR_LIR_RECORD_MUTABLE)) ||
             ((field.flags & (XR_LIR_RECORD_PRIVATE|XR_LIR_RECORD_PROTECTED)) == (XR_LIR_RECORD_PRIVATE|XR_LIR_RECORD_PROTECTED)) ||
             field.type >= XR_LIR_TYPE_COUNT + earlier ||
-            (!allow_class_fields && xr_lir_class_optional_enum(m, field.type)) ||
+            (!allow_class_fields && xr_lir_class_optional_enum(m, field.type) &&
+                !xr_lir_record_optional_tag_enum(m, field.type)) ||
             (field.type == XR_LIR_ARRAY ? field.array_element >= XR_LIR_TYPE_COUNT + earlier ||
                 !(xr_lir_class_array_field_supported(field.array_element, (field.flags & XR_LIR_RECORD_MUTABLE) != 0) ||
                     (allow_class_fields && (matrix || replaceable || recursive_array)) ||
@@ -488,7 +489,8 @@ static bool lir_record_fields_valid(const XrLirModule *m, const XrLirRecordField
                         !(field.flags & XR_LIR_RECORD_MUTABLE)) ||
                     (!allow_class_fields && (lir_inline_scalar(field.type) || xr_lir_map_value_type(m, field.type) ||
                         xr_lir_record_scalar_optional(m, field.type) || xr_lir_json_scalar_type(m, field.type) ||
-                        xr_lir_internal_fixed_array_type(m, field.type) || xr_lir_record_rune_enum(m, field.type) ||
+                        xr_lir_internal_fixed_array_type(m, field.type) || xr_lir_record_tag_enum(m, field.type) ||
+                        xr_lir_record_rune_enum(m, field.type) ||
                         xr_lir_invoke_string_array_enum(m, field.type) || xr_lir_record_callback_enum(m, field.type))) ||
                     xr_lir_inline_aggregate_type(m, field.type) || xr_lir_class_payload(m, field.type, NULL) ||
                     class_field))) return false;
