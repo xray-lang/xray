@@ -440,9 +440,12 @@ def ordinary_import_binding(args, root, empty):
     shutil.copytree(args.stdlib, altered)
     math = altered / "math/math.xr"
     contents = math.read_bytes()
-    header = b"export fn lerp(a: f64, b: f64, t: f64) -> f64 {\n"
+    # A Windows checkout may store the source with CRLF line endings.
+    newline = b"\r\n" if b"\r\n" in contents else b"\n"
+    header = b"export fn lerp(a: f64, b: f64, t: f64) -> f64 {" + newline
     assert contents.count(header) == 1
-    math.write_bytes(contents.replace(header, header + b"    if (a == a) {\n        return a + 17.0\n    }\n"))
+    body = (b"    if (a == a) {", b"        return a + 17.0", b"    }")
+    math.write_bytes(contents.replace(header, header + b"".join(line + newline for line in body)))
 
     for name, program, stdlib, expected, bindings in (
         ("canonical", "canonical.xr", args.stdlib, b"4.0\n-7.0\n", 3 if args.interface else 0),
