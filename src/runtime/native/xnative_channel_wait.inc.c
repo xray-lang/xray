@@ -445,36 +445,6 @@ XR_FUNC XrtManagedStatus xrt_channel_array_u8_recv_finish(XrtChannelI64Wait *wai
     return status;
 }
 
-XR_FUNC XrtManagedStatus xrt_channel_once_recv_take(XrtChannelI64Wait *wait, int64_t *token, XrtChannelResult *result) {
-    XRT_PROVEN(wait && wait->operation && !wait->operation->held && token && result,
-        "a Once receive takes from its own parked receive");
-    XrtChannelWait *operation = wait->operation;
-    const XrtValuePlan *element = xrt_channel_endpoint_i64_plan(&operation->endpoint->header, XRT_VALUE_RECEIVER_I64);
-    bool ready = false;
-    XrtManagedStatus status = xrt_channel_wait_take(operation, element, token, &ready, result);
-    XRT_PROVEN(status != XRT_MANAGED_OK || ready, "a settled Once receive has its token");
-    if (status == XRT_MANAGED_OK) xrt_native_channel_i64_wait_drop(wait);
-    return status;
-}
-
-XR_FUNC XrtManagedStatus xrt_channel_once_recv_begin(XrtScheduler *scheduler, XrtManagedHeader *receiver,
-    XrtChannelI64Wait *empty, int64_t *token, XrtChannelResult *result) {
-    const XrtValuePlan *element = xrt_channel_endpoint_i64_plan(receiver, XRT_VALUE_RECEIVER_I64);
-    XRT_PROVEN(scheduler && scheduler == xrt_execution_tasks() && scheduler->core && !scheduler->disposing &&
-        element && empty && !empty->operation && !empty->ready && token && result,
-        "a Once receive starts from an empty wait on an integer receiver of a live scheduler");
-    XrtChannelWait *operation = NULL;
-    XrtManagedStatus status = wait_new((ChannelEndpoint *)receiver, element, NULL, (XrtChannelWake){0}, scheduler, &operation);
-    if (status != XRT_MANAGED_OK) return status;
-    *empty = (XrtChannelI64Wait){.operation=operation};
-    if (((ChannelParkedReceive *)operation)->park.epoch) {
-        empty->ready = XRT_TASK_PARKED;
-        empty->masked = xrt_sched_cancel_masked(scheduler);
-        return XRT_MANAGED_OK;
-    }
-    return xrt_channel_once_recv_take(empty, token, result);
-}
-
 XR_FUNC bool xrt_channel_held_take(XrtChannelWait *w, int64_t *value, bool *sending, XrtChannelResult *result) {
     if (!w || !w->held || w->state != WAIT_DONE) return false;
     ChannelHeld *h = (ChannelHeld *)w;

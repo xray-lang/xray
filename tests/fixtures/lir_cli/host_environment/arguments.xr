@@ -1,0 +1,5 @@
+import os
+
+const given = os.args()
+print(len(given))
+for (argument in given) { print("[" + argument + "]") }

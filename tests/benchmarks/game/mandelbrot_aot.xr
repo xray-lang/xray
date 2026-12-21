@@ -1,3 +1,5 @@
+import os
+
 /*
 ** mandelbrot_aot.xr - Mandelbrot benchmark (AOT typed version)
 */
@@ -37,5 +39,5 @@ fn run(size: i64) {
     print("Points in set: " + count)
 }
 
-var size: i64 = len(process.args) > 0 ? i64.tryParse(process.args[0]) ?? 200 : 200
+var size: i64 = len(os.args()) > 0 ? i64.tryParse(os.args()[0]) ?? 200 : 200
 run(size)

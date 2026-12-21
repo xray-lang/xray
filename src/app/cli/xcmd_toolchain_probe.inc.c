@@ -16,7 +16,7 @@
 #include "os/os_fs.h"
 
 static int toolchain_probe(XrCompileState *state, const XrCliInvocation *inv) {
-    if (inv->positional_count != 1 || inv->passthrough_argc) return XR_CLI_EXIT_USAGE;
+    if (inv->positional_count != 1) return XR_CLI_EXIT_USAGE;
     const char *target_name = xr_cli_opt_string(&inv->options, "target", "native");
     XrToolchainTarget target = {0};
     char error[256];

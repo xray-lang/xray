@@ -3,15 +3,16 @@
 // 1 个 CPU 密集型协程（死循环计算）+ N 个短任务协程
 // 测试调度器能否公平调度，不让长任务饿死短任务
 // DURATION_MS 是安全上限；短任务完成后会停止 CPU hog。
+import os
 import time
 
 var SHORT_TASKS = 100    // 短任务数量
 var DURATION_MS = 2000   // 最长持续时间(ms)
-if (len(process.args) > 0) {
-    SHORT_TASKS = i64.tryParse(process.args[0]) ?? SHORT_TASKS
+if (len(os.args()) > 0) {
+    SHORT_TASKS = i64.tryParse((try! os.args())[0]) ?? SHORT_TASKS
 }
-if (len(process.args) > 1) {
-    DURATION_MS = i64.tryParse(process.args[1]) ?? DURATION_MS
+if (len(os.args()) > 1) {
+    DURATION_MS = i64.tryParse((try! os.args())[1]) ?? DURATION_MS
 }
 
 print("=== Starvation 测试 ===")

@@ -6,8 +6,7 @@ fn __platform() -> string { return "user __platform" }
 print(os.platform())
 print(platform())
 print(__platform())
-print(os.sep() == "\\")
-print(os.eol() == "\r\n")
+print(os.eol == "\r\n")
 
 fn arch() -> string { return "user arch" }
 fn __arch() -> string { return "user __arch" }
@@ -20,12 +19,12 @@ print(os.cpuCount())
 print(__cpuCount())
 
 fn hostname() -> string { return os.hostname() }
-fn cwd() -> string { return os.getcwd() }
+fn cwd() -> string { return (try! os.cwd()).raw }
 
 const machine = hostname()
 const directory = cwd()
-print(len(machine) > 0 && machine == os.getenv("XRAY_TEST_OS_HOSTNAME")!)
-print(directory == os.getenv("XRAY_TEST_OS_CWD")!)
+print(len(machine) > 0 && machine == os.env("XRAY_TEST_OS_HOSTNAME")!)
+print(directory == os.env("XRAY_TEST_OS_CWD")!)
 
 const uid = os.uid()
 const gid = os.gid()

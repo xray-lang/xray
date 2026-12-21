@@ -1,8 +1,15 @@
-// sys.OsBarrier is cyclic. parties=1 keeps VM/AOT output deterministic while
-// still exercising reuse across generations.
+// anchor: sys-barrier-direct
+// sys.OsBarrier is ready for the next round as soon as one is complete.
 
 import sys
 
 const b = try! sys.OsBarrier(1)
-print(b.wait())
-print(b.wait())
+b.wait()
+b.wait()
+print("passed twice")
+try {
+    sys.OsBarrier(0)
+    print("not reached")
+} catch (e) {
+    print(e == sys.BarrierError.InvalidBarrierParties)
+}

@@ -554,13 +554,13 @@ module crypto {
 }
 
 module sys {
-  fn __threadYield {
-    signature: "(): ()"
-    doc: "Yield the current OS thread to another runnable OS thread"
-    vm: "sys_thread_yield"
-    aot: "xrt_sys_thread_yield"
-    argc: 0
-    arg_spec: ""
+  fn __threadPause {
+    signature: "(microseconds: i64): ()"
+    doc: "Give up the processor, or sleep the current OS thread for about the given time"
+    vm: "sys_thread_pause"
+    aot: "xrt_sys_thread_pause"
+    argc: 1
+    arg_spec: "v"
     aot_direct: true
     link_object: false
     layer: "system"
@@ -671,169 +671,6 @@ module sys {
     visibility: "internal"
     return_ownership: "fresh"
   }
-
-  fn __processSpawn {
-    signature: "(program: string, args: Array<string>, cwd: string?, envKeys: Array<string>?, envValues: Array<string>?, stdinRead: i64?, stdoutWrite: i64?, stderrWrite: i64?, detached: bool): i64"
-    doc: "Spawn a process and return an opaque process handle token, or -1 on failure"
-    vm: "sys_process_spawn"
-    aot: "xrt_sys_process_spawn"
-    argc: 9
-    arg_spec: "svvvvvvvv"
-    aot_direct: true
-    link_object: false
-    layer: "system"
-    visibility: "internal"
-  }
-
-  fn __processTryWait {
-    signature: "(id: i64): i64?"
-    doc: "Poll a process handle token; return null while running, exit code when finished, or -1 on failure"
-    vm: "sys_process_try_wait"
-    aot: "xrt_sys_process_try_wait"
-    argc: 1
-    arg_spec: "v"
-    aot_direct: true
-    link_object: false
-    layer: "system"
-    visibility: "internal"
-  }
-
-  fn __processKill {
-    signature: "(id: i64, signal: i64): bool"
-    doc: "Send a portable process signal to a process handle token"
-    vm: "sys_process_kill"
-    aot: "xrt_sys_process_kill"
-    argc: 2
-    arg_spec: "vv"
-    aot_direct: true
-    link_object: false
-    layer: "system"
-    visibility: "internal"
-  }
-
-  fn __pipeOpen {
-    signature: "(): (i64, i64)?"
-    doc: "Create an anonymous pipe and return read/write endpoint tokens"
-    vm: "sys_pipe_open"
-    aot: "xrt_sys_pipe_open"
-    argc: 0
-    arg_spec: ""
-    aot_direct: true
-    link_object: false
-    layer: "system"
-    visibility: "internal"
-    effect: "nothrow"
-    provider_contract: "xray.runtime.provider.v1/io"
-    provider_operation: "xray.runtime.provider-operation.v1/io/pipe-open"
-    provider_parameter_modes: ""
-    provider_parameter_owners: ""
-    provider_result_owner: "trivial"
-    provider_error: "none"
-    provider_panic: "none"
-    provider_suspend: "never"
-    provider_refusal: "trap"
-    provider_resources: [{"resource":"xray.runtime.resource.v1/pipe-endpoint","value":"result.some.0","action":"acquire","when":"result-present"},{"resource":"xray.runtime.resource.v1/pipe-endpoint","value":"result.some.1","action":"acquire","when":"result-present"}]
-    provider_effects: "io"
-    provider_threads: "any"
-    provider_reentry: "allowed"
-    provider_callbacks: "none"
-    provider_platforms: "linux,macos,windows"
-    provider_profiles: "hosted"
-    provider_adapter: "optional-i64-pair-pipe-create"
-    provider_host_header: "os/os_pipe.h"
-    provider_host_symbol: "xr_pipe_create"
-  }
-
-  fn __onceGate {
-    signature: "(): Atomic<bool>"
-    doc: "Create the owned gate for an OsOnce instance"
-    vm: "sys_once_gate"
-    aot: "xrt_native_once_gate_new"
-    argc: 0
-    arg_spec: ""
-    aot_direct: true
-    link_object: false
-    layer: "system"
-    visibility: "internal"
-    return_ownership: "fresh"
-  }
-
-  fn __onceAcquire {
-    signature: "(gate: Atomic<bool>): ()"
-    doc: "Acquire an OsOnce gate, parking the calling task while it is held"
-    vm: "sys_once_acquire_yieldable"
-    vm_binding: "yieldable"
-    aot: "xrt_native_once_gate_acquire"
-    argc: 1
-    arg_spec: "v"
-    aot_direct: true
-    link_object: false
-    layer: "system"
-    visibility: "internal"
-    effect: "nothrow"
-  }
-
-  fn __pipeRead {
-    signature: "(handle: i64, maxBytes: i64): Array<u8>?"
-    doc: "Read one chunk from a pipe endpoint"
-    vm: "sys_pipe_read_yieldable"
-    vm_binding: "yieldable"
-    aot: "xrt_sys_pipe_read"
-    argc: 2
-    arg_spec: "vv"
-    aot_direct: true
-    link_object: false
-    layer: "system"
-    visibility: "internal"
-    return_ownership: "fresh"
-  }
-
-  fn __pipeWrite {
-    signature: "(handle: i64, data: Array<u8>): i64"
-    doc: "Write one chunk to a pipe endpoint"
-    vm: "sys_pipe_write_yieldable"
-    vm_binding: "yieldable"
-    aot: "xrt_sys_pipe_write"
-    argc: 2
-    arg_spec: "vv"
-    aot_direct: true
-    link_object: false
-    layer: "system"
-    visibility: "internal"
-  }
-
-  fn __pipeClose {
-    signature: "(handle: i64): bool"
-    doc: "Close a pipe endpoint"
-    vm: "sys_pipe_close"
-    aot: "xrt_sys_pipe_close"
-    argc: 1
-    arg_spec: "v"
-    aot_direct: true
-    link_object: false
-    layer: "system"
-    visibility: "internal"
-    effect: "nothrow"
-    provider_contract: "xray.runtime.provider.v1/io"
-    provider_operation: "xray.runtime.provider-operation.v1/io/pipe-close"
-    provider_parameter_modes: "in"
-    provider_parameter_owners: "trivial"
-    provider_result_owner: "trivial"
-    provider_error: "none"
-    provider_panic: "none"
-    provider_suspend: "never"
-    provider_refusal: "trap"
-    provider_resources: [{"resource":"xray.runtime.resource.v1/pipe-endpoint","value":"parameter.0","action":"consume","when":"result-true"}]
-    provider_effects: "io"
-    provider_threads: "any"
-    provider_reentry: "allowed"
-    provider_callbacks: "none"
-    provider_platforms: "linux,macos,windows"
-    provider_profiles: "hosted"
-    provider_adapter: "bool-i64-pipe-close"
-    provider_host_header: "os/os_pipe.h"
-    provider_host_symbol: "xr_pipe_close"
-  }
 }
 
 module regex {
@@ -859,60 +696,86 @@ module regex {
 }
 
 module os {
-  fn __execShellSpawn {
-    signature: "(command: string, stdoutToken: i64, stderrToken: i64): i64"
-    doc: "Prepare and publish a system shell with owned output redirections"
-    vm: ""
-    aot: ""
-    argc: 3
-    arg_spec: "sii"
-    aot_direct: false
-    link_object: false
-    layer: "system"
-    visibility: "internal"
-    return_ownership: "fresh"
-  }
-
-  fn __execPipeClose {
-    signature: "(readToken: i64, writeToken: i64): bool"
-    doc: "Close shell capture endpoints owned by the current execution root"
-    vm: ""
-    aot: ""
-    argc: 2
-    arg_spec: "ii"
-    aot_direct: false
-    link_object: false
-    layer: "system"
-    visibility: "internal"
-    return_ownership: "fresh"
-  }
-
-  fn __execPipeCloseWrite {
-    signature: "(writeToken: i64): bool"
-    doc: "Close a shell capture write endpoint owned by the current execution root"
-    vm: ""
-    aot: ""
-    argc: 1
-    arg_spec: "i"
-    aot_direct: false
-    link_object: false
-    layer: "system"
-    visibility: "internal"
-    return_ownership: "fresh"
-  }
-
-  fn __execPipeOpen {
+  fn __pipeOpen {
     signature: "(): (i64, i64)?"
-    doc: "Open shell capture endpoints owned by the current execution root"
+    doc: "Open a pipe whose read and write ends belong to the execution root"
     vm: ""
-    aot: ""
     argc: 0
     arg_spec: ""
-    aot_direct: false
-    link_object: false
     layer: "system"
     visibility: "internal"
     return_ownership: "fresh"
+  }
+
+  fn __pipeRead {
+    signature: "(handle: i64, maxBytes: i64): Array<u8>?"
+    doc: "Read up to maxBytes; empty at the end of the stream, null when the end is not open for reading"
+    vm: ""
+    argc: 2
+    arg_spec: "ii"
+    layer: "system"
+    visibility: "internal"
+    return_ownership: "fresh"
+  }
+
+  fn __pipeWrite {
+    signature: "(handle: i64, data: Array<u8>): i64"
+    doc: "Write the bytes; -1 when no reader is left or the end is not open for writing"
+    vm: ""
+    argc: 2
+    arg_spec: "iv"
+    layer: "system"
+    visibility: "internal"
+  }
+
+  fn __pipeClose {
+    signature: "(handle: i64): bool"
+    doc: "Close one end; false when it was not open"
+    vm: ""
+    argc: 1
+    arg_spec: "i"
+    layer: "system"
+    visibility: "internal"
+  }
+
+  fn __processSpawn {
+    signature: "(program: string, args: Array<string>, cwd: string?, envKeys: Array<string>?, envValues: Array<string>?, stdinRead: i64?, stdoutWrite: i64?, stderrWrite: i64?, mode: i64): i64"
+    doc: "Start a child and return its process id, or the negated reason the host refused it"
+    vm: ""
+    argc: 9
+    arg_spec: "svvvvvvvi"
+    layer: "system"
+    visibility: "internal"
+  }
+
+  fn __processPoll {
+    signature: "(id: i64): i64?"
+    doc: "The exit of an owned child, or null while it runs: the code in the low half, the ending signal in the high half"
+    vm: ""
+    argc: 1
+    arg_spec: "i"
+    layer: "system"
+    visibility: "internal"
+  }
+
+  fn __processSignal {
+    signature: "(id: i64, signal: i64): bool"
+    doc: "Signal an owned child that has not been observed to end"
+    vm: ""
+    argc: 2
+    arg_spec: "ii"
+    layer: "system"
+    visibility: "internal"
+  }
+
+  fn __processAbandon {
+    signature: "(id: i64): bool"
+    doc: "Kill an owned child and leave its retirement to the execution root; false when none has this id"
+    vm: ""
+    argc: 1
+    arg_spec: "i"
+    layer: "system"
+    visibility: "internal"
   }
 
   fn __platform {
@@ -941,17 +804,15 @@ module os {
     return_ownership: "fresh"
   }
 
-  fn __getenv {
-    signature: "(name: string): string?"
-    doc: "Get environment variable"
-    host_leaf: "blocking-env-get"
-    vm: "os_getenv"
-    aot: "xrt_os_getenv"
+  fn __envValue {
+    signature: "(name: string): Array<u8>?"
+    doc: "One environment value as host bytes, or null when it is not set"
+    host_leaf: "host-bytes"
+    vm: ""
     argc: 1
     arg_spec: "s"
-    aot_direct: true
-    link_object: false
     layer: "system"
+    visibility: "internal"
     return_ownership: "fresh"
   }
 
@@ -979,16 +840,15 @@ module os {
     layer: "system"
   }
 
-  fn __environBlock {
-    signature: "(): Array<string>"
-    doc: "Host environment block as raw NAME=VALUE entries"
-    vm: "os_environ_block"
-    aot: "xrt_os_environ_block"
+  fn __environmentBlock {
+    signature: "(): Array<u8>?"
+    doc: "The environment as NUL-terminated NAME=VALUE entries"
+    host_leaf: "host-bytes"
+    vm: ""
     argc: 0
     arg_spec: ""
-    aot_direct: true
-    link_object: false
     layer: "system"
+    visibility: "internal"
     return_ownership: "fresh"
   }
 
@@ -1036,17 +896,15 @@ module os {
     layer: "system"
   }
 
-  fn __getcwd {
-    signature: "(): string"
-    doc: "Get current working directory"
-    host_leaf: "owned-string-query"
-    vm: "os_getcwd"
-    aot: "xrt_os_getcwd"
+  fn __workingDirectory {
+    signature: "(): Array<u8>?"
+    doc: "The working directory as host bytes, or null when the host cannot name it"
+    host_leaf: "host-bytes"
+    vm: ""
     argc: 0
     arg_spec: ""
-    aot_direct: true
-    link_object: false
     layer: "system"
+    visibility: "internal"
     return_ownership: "fresh"
   }
 
@@ -1064,29 +922,39 @@ module os {
     return_ownership: "fresh"
   }
 
-  fn __systemUsername {
-    signature: "(): string?"
-    doc: "Get the host-reported current user name"
-    vm: "os_system_username"
-    aot: "xrt_os_system_username"
+  fn __accountName {
+    signature: "(): Array<u8>?"
+    doc: "Name in the effective user account record as host bytes, or null without one"
+    host_leaf: "host-bytes"
+    vm: ""
     argc: 0
     arg_spec: ""
-    aot_direct: true
-    link_object: false
     layer: "system"
+    visibility: "internal"
     return_ownership: "fresh"
   }
 
-  fn __systemHomedir {
-    signature: "(): string?"
-    doc: "Get user home directory"
-    vm: "os_system_homedir"
-    aot: "xrt_os_system_homedir"
+  fn __accountHome {
+    signature: "(): Array<u8>?"
+    doc: "Home directory in the effective user account record as host bytes, or null without one"
+    host_leaf: "host-bytes"
+    vm: ""
     argc: 0
     arg_spec: ""
-    aot_direct: true
-    link_object: false
     layer: "system"
+    visibility: "internal"
+    return_ownership: "fresh"
+  }
+
+  fn __argumentBlock {
+    signature: "(): Array<u8>?"
+    doc: "Program arguments as NUL-terminated entries, without the program name"
+    host_leaf: "host-bytes"
+    vm: ""
+    argc: 0
+    arg_spec: ""
+    layer: "system"
+    visibility: "internal"
     return_ownership: "fresh"
   }
 

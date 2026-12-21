@@ -1,0 +1,14 @@
+import os
+import { IoError } from "std/io/_error"
+
+fn describe(error: IoError) -> string {
+    match (error) {
+        IoError.Failed { path, action, reason } => { return path + ": " + action + ": " + reason },
+        IoError.InvalidUtf8 { path } => { return "not text: " + path },
+        _ => { return "other" }
+    }
+}
+fn show() {
+    try { print(os.cwd().raw) } catch (e: IoError) { print(describe(e)) }
+}
+show()

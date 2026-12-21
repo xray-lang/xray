@@ -1,4 +1,6 @@
 // Structural width constraints were removed; project the named field explicitly.
+import os
+
 struct NamedAge {
     name: string
     age: i64
@@ -26,7 +28,7 @@ fn run(n: i64) -> i64 {
 }
 
 var iterations = 2000000
-if (len(process.args) > 0) {
-    iterations = i64.tryParse(process.args[0]) ?? iterations
+if (len(os.args()) > 0) {
+    iterations = i64.tryParse((try! os.args())[0]) ?? iterations
 }
 print(run(iterations))

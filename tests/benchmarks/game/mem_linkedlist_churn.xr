@@ -5,6 +5,8 @@
 //
 // Usage: xray gc_linkedlist_churn.xr -- [iterations]
 
+import os
+
 final class ListNode {
     value: i64
     next: ListNode?
@@ -68,5 +70,5 @@ fn run(n: i64) {
     print("Phase 3 (long lists x" + n + "): sum=" + total)
 }
 
-var n = len(process.args) > 0 ? i64.tryParse(process.args[0]) ?? 1000 : 1000
+var n = len(os.args()) > 0 ? i64.tryParse(os.args()[0]) ?? 1000 : 1000
 run(n)

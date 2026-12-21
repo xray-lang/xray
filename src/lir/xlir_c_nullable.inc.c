@@ -8,7 +8,7 @@
  */
 static bool c_nullable_managed_point(LirC *c, const XrLirInstructionView *v) {
     return v->op == XR_LIR_CHECKED_NULLABLE_I64_UNWRAP || v->op == XR_LIR_HOST_IDENTITY_QUERY ||
-        v->op == XR_LIR_HOST_PROCESS_TRY_WAIT ||
+        v->op == XR_LIR_HOST_PROCESS_POLL ||
         ((v->op == XR_LIR_NULLABLE_NONE || v->op == XR_LIR_NULLABLE_SOME) &&
          xr_lir_boxed_type(c->request->module, v->type));
 }
@@ -20,10 +20,10 @@ static void c_nullable_instruction(LirC *c, const XrLirInstructionView *v) {
         c_status_leave(c, "    ");
         return;
     }
-    if (v->op == XR_LIR_HOST_PROCESS_TRY_WAIT) {
+    if (v->op == XR_LIR_HOST_PROCESS_POLL) {
         uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
         c_format(c, "    v%" PRIu32 " = (%s){0};\n", v->result, c_type(c, v->type));
-        c_format(c, "    v%" PRIu32 ".tag = xrt_native_process_try_wait(", v->result);
+        c_format(c, "    v%" PRIu32 ".tag = xrt_native_process_poll(", v->result);
         c_value(c, v->operands[0]);
         c_format(c, ", &v%" PRIu32 ".payload, UINT32_C(%" PRIu32 "));\n", v->result, source);
         c_status_leave(c, "    ");

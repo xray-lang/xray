@@ -240,9 +240,7 @@ def run_vm_cases(root: Path, contract: dict[str, Any], xray: Path) -> int:
             extra_args = shlex.split(lines[0]) if lines else []
         stdin_path = Path(f"{case_path}.stdin")
         stdin = stdin_path.read_bytes() if stdin_path.is_file() else b""
-        command = [str(xray), "run", str(case_path)]
-        if extra_args:
-            command.extend(["--", *extra_args])
+        command = [str(xray), "run", str(case_path), *extra_args]
         try:
             result = subprocess.run(
                 command,

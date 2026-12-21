@@ -15,8 +15,8 @@ fn hasDoubleSlash(text: string) -> bool {
 }
 
 fn restoreTmpdir(saved: string?) -> bool {
-    if (saved != null) { return os.setenv("TMPDIR", saved!) }
-    return os.unsetenv("TMPDIR")
+    if (saved != null) { return os.setEnv("TMPDIR", saved!) }
+    return os.unsetEnv("TMPDIR")
 }
 
 @test
@@ -35,14 +35,14 @@ fn test_temp_file_is_created_and_is_a_file() {
 
 @test
 fn test_a_trailing_separator_in_the_root_is_not_doubled() {
-    const saved = os.getenv("TMPDIR")
+    const saved = try! os.env("TMPDIR")
     var base = try! io.createTempDir()
     var set = false
     var restored = false
     var dir: Path? = null
     {
         defer { restored = restoreTmpdir(saved) }
-        set = os.setenv("TMPDIR", base.toString() + "/")
+        set = os.setEnv("TMPDIR", base.toString() + "/")
         if (set) { dir = try! io.createTempDir() }
     }
     if (dir != null) { try! io.removeAll(dir!) }
@@ -56,13 +56,13 @@ fn test_a_trailing_separator_in_the_root_is_not_doubled() {
 @test
 fn test_the_root_comes_from_the_environment() {
     var base = try! io.createTempDir()
-    const saved = os.getenv("TMPDIR")
+    const saved = try! os.env("TMPDIR")
     var set = false
     var restored = false
     var inner: Path? = null
     {
         defer { restored = restoreTmpdir(saved) }
-        set = os.setenv("TMPDIR", base.toString())
+        set = os.setEnv("TMPDIR", base.toString())
         if (set) { inner = try! io.createTempDir() }
     }
     try! io.removeAll(base)

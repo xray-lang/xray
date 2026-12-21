@@ -1524,7 +1524,7 @@ static XrXirStatus effect_check_collect(EffectCheckBuild *build) {
         build->roots->function[f].throws = error == XR_XIR_NEVER ? XR_XIR_EFFECT_NONE : XR_XIR_EFFECT_MAY;
         row.default_callback = build->roots->function[f].default_callback;
         if (xr_native_host_may_cancel(row.native_callable)) build->roots->node[row.root].sync_cancel = true;
-        if (identity && identity->functions && (xir_sys_native_suspends(identity->functions[f].native_callable) ||
+        if (identity && identity->functions && (xir_os_native_suspends(identity->functions[f].native_callable) ||
             xir_net_native_suspends(identity->functions[f].native_callable)))
             effect_check_suspend_seed(build->roots, row.root, 2, UINT32_MAX);
         for (uint32_t p = 0; p < body->parameter_count; ++p) {

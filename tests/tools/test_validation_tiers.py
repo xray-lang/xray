@@ -159,7 +159,7 @@ class TierTests(unittest.TestCase):
                      "tests/unit/base/test_file_metadata.c",
                      "src/xir/xxir_instance_system.inc.c", "tests/unit/base/test_system_queries.c",
                      "src/xir/xxir_instance_sys_tokens.inc.c",
-                     "src/xir/xxir_os_system_native.h",
+                     "src/xir/xxir_os_native.h",
                      "src/xir/xxir_file_stat_native.h", "src/xir/xxir_source_file_stat.inc.c",
                      "src/xir/xxir_instance_file_metadata.inc.c", "src/xir/xxir_nominal.inc.c",
                      "src/xir/xxir_nominal_native.inc.c", "src/xir/xxir_nominal_access.inc.c",
@@ -213,44 +213,19 @@ class TierTests(unittest.TestCase):
                 self.assertNotIn("native-runtime", plan["groups"])
         self.assertEqual(len(xray_l1.tier_plan(ROOT, "L1")["tests"]), 30)
 
-    def test_pipe_product_and_test_leaves_select_both_carriers(self):
-        for path in ("tests/unit/xir/pipe_runtime/test_pipe_source.c",
-                     "tests/unit/xir/pipe_runtime/test_pipe_native.c",
-                     "tests/unit/xir/pipe_runtime/pipe_cases.h",
-                     "tests/unit/xir/pipe_runtime/pipe_runtime.h",
-                     "tests/unit/xir/pipe_runtime/pipe_runtime.cmake",
-                     "src/xir/xxir_instance_pipe.inc.c",
-                     "src/xir/xxir_instance_pipe_owner.inc.c",
-                     "src/xir/xxir_sys_pipe_native.h"):
+    def test_pipe_and_process_sources_select_the_product_runs(self):
+        for path in ("stdlib/os/os.xr", "stdlib/time/time.xr", "src/os/os_pipe_owned.h",
+                     "src/os/win/pipe_owned_win.c", "src/os/unix/pipe_owned_unix.c",
+                     "src/os/os_process_owned.h", "src/os/win/process_owned_win.c",
+                     "src/os/win/process_shell_win.inc.c", "src/os/win/proc_text_win.inc.c",
+                     "src/os/unix/process_owned_unix.c",
+                     "tests/regression/10_stdlib/1161_os_extended.xr"):
             with self.subTest(path=path):
                 plan = xray_l1.tier_plan(ROOT, "L2", changed=[path])
                 self.assertIn("host-os", plan["groups"])
-                self.assertTrue({"test_xir_pipe_source", "test_xir_pipe_native"} <= set(plan["tests"]))
-                self.assertTrue({"test_xir_pipe_source", "test_xir_pipe_native"} <= set(plan["targets"]))
-                self.assertNotIn("native-runtime", plan["groups"])
-        self.assertEqual(len(xray_l1.tier_plan(ROOT, "L1")["tests"]), 30)
-
-    def test_process_product_and_test_leaves_select_both_carriers(self):
-        for path in ("stdlib/os/os.xr", "stdlib/time/time.xr", "src/os/os_process_owned.h", "src/os/win/process_owned_win.c",
-                     "src/os/win/process_shell_win.inc.c", "src/xir/xxir_instance_exec_shell.inc.c",
-                     "src/xir/xxir_os_exec_native.h", "src/xir/xxir_instance_exec_pipe.inc.c",
-                     "src/os/win/proc_text_win.inc.c", "src/os/unix/process_owned_unix.c",
-                     "tests/regression/10_stdlib/1161_os_extended.xr",
-                     "tests/unit/xir/process_runtime/test_process_source.c",
-                     "tests/unit/xir/process_runtime/test_process_native.c",
-                     "tests/unit/xir/process_runtime/process_cases.h",
-                     "tests/unit/xir/process_runtime/process_runtime.h",
-                     "tests/unit/xir/process_runtime/process_complete_os_source.h",
-                     "tests/unit/xir/process_runtime/process_complete_os_runtime.h",
-                     "tests/unit/xir/process_runtime/process_runtime.cmake",
-                     "src/xir/xxir_instance_process.inc.c",
-                     "src/xir/xxir_instance_process_owner.inc.c",
-                     "src/xir/xxir_sys_process_native.h"):
-            with self.subTest(path=path):
-                plan = xray_l1.tier_plan(ROOT, "L2", changed=[path])
-                self.assertIn("host-os", plan["groups"])
-                self.assertTrue({"test_xir_process_source", "test_xir_process_native"} <= set(plan["tests"]))
-                self.assertTrue({"test_xir_process_source", "test_xir_process_native"} <= set(plan["targets"]))
+                self.assertTrue({"os_pipe_owned", "test_lir_cli_host_pipe",
+                                 "test_lir_cli_process_lifecycle"} <= set(plan["tests"]))
+                self.assertIn("test_os_pipe_owned", plan["targets"])
                 self.assertNotIn("native-runtime", plan["groups"])
         self.assertEqual(len(xray_l1.tier_plan(ROOT, "L1")["tests"]), 30)
 

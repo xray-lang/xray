@@ -539,23 +539,21 @@ def main() -> int:
                     f"native independent output failed: {executed.stdout!r} {executed.stderr!r}")
         pipe_source = Path(temporary) / "pipe.xr"
         pipe_source.write_text(
-            "import sys\n"
+            "import os\n"
             "fn answer() -> i64 {\n"
-            "  var opened = sys.Pipe.open()\n"
-            "  if (opened == null) { return 0 }\n"
-            "  var ready = opened!\n"
-            "  var live = move ready\n"
-            "  var readClosed = live.closeRead()\n"
-            "  var writeClosed = live.closeWrite()\n"
-            "  var closed = (move live).close()\n"
-            "  if (!readClosed || !writeClosed || !closed) { return 0 }\n"
+            "  const pipe = try! os.pipe()\n"
+            "  if (!pipe.writer.write([7])) { return 0 }\n"
+            "  pipe.writer.close()\n"
+            "  const received = pipe.reader.read()\n"
+            "  pipe.reader.close()\n"
+            "  if (len(received) != 1) { return 0 }\n"
             "  return 1\n"
             "}\nprint(answer())\n", encoding="utf-8")
         built = invoke(args.binary, "build", "--native", str(pipe_source), "-o", str(executable))
-        require(built.returncode == 0, f"native Pipe build failed: {built.stdout} {built.stderr}")
+        require(built.returncode == 0, f"native pipe build failed: {built.stdout} {built.stderr}")
         executed = invoke_bytes(executable)
         require(executed.returncode == 0 and executed.stdout == b"1\n",
-                f"native Pipe open/close failed: {executed.stdout!r} {executed.stderr!r}")
+                f"native pipe transfer failed: {executed.stdout!r} {executed.stderr!r}")
         for name in ("time_now.xr", "time_sleep.xr"):
             built = invoke(args.binary, "build", "--native", str(args.fixtures / name),
                            "-o", str(executable))

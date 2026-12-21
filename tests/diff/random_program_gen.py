@@ -248,7 +248,6 @@ class Function:
     parameters: list[Parameter] = field(default_factory=list)
     raises: str | None = None
     receiver: str | None = None
-    alone: bool = True  # reaches no module binding, not even through a call
 
     def needs_statement(self) -> bool:
         return any(p.mode == "ref" for p in self.parameters)
@@ -417,7 +416,7 @@ class Generator:
                 continue
             seen.add(place.x)
             if self.barrier is not None and index < self.barrier:
-                if place.narrowed or not self.may_capture():
+                if place.narrowed or place.repeated and (place.writable or place.counter):
                     continue
                 if place.function and (place.ty not in CAPTURED or place.writable and place.ty != "i64"):
                     continue
@@ -901,13 +900,7 @@ class Generator:
         return Expr(f"{place.x}({', '.join(a.x for a in arguments)})", f"{place.p}({', '.join(a.p for a in arguments)})")
 
     def callable_here(self, function: Function) -> bool:
-        if function.needs_statement() or function.raises and function.raises != self.raising:
-            return False
-        return self.barrier is None or function.alone or self.may_capture()
-
-    def may_capture(self) -> bool:
-        """A closure that captures is lowered only where it is built once."""
-        return not self.loops and self.function is not None and self.function.x == "main"
+        return not function.needs_statement() and (not function.raises or function.raises == self.raising)
 
     def call(self, ty, depth: int) -> Expr | None:
         found: list[tuple[Function, Expr | None]] = [
@@ -1390,7 +1383,7 @@ class Generator:
         step_form = self.chance(0.35)
         variable = Place(self.unique("ix"), self.unique("t"), "i64", function=self.function)
         if step_form:
-            variable.counter = True
+            variable.counter, variable.repeated = True, bool(self.loops)
             start, count, step = self.rng.randrange(-3, 4), self.rng.randrange(0, 7), self.rng.choice((1, 1, 2, -1))
             end = start + count * (1 if step > 0 else -1)
             advance = {1: "++", -1: "--", 2: " += 2"}[step]
@@ -1657,8 +1650,6 @@ class Generator:
         references = [p for p in function.parameters if p.mode == "ref"]
         del self.places[before:]
         self.frame, self.function, self.raising = frame, None, None
-        shared = {p.p for p in self.places} | {f.p for f in self.functions if not f.alone}
-        function.alone = shared.isdisjoint(re.findall(r"\w+", "\n".join(body.python(set(), 0))))
         self.functions.append(function)
         spelled, received = [], []
         for parameter in function.parameters:

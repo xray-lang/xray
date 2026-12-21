@@ -2,15 +2,16 @@
 // 哲学家就餐测试 (Dining Philosophers)
 // N 个哲学家围坐圆桌，用 channel 模拟叉子的获取和释放
 // 测试通道方案解决经典同步问题的效率
+import os
 import time
 
 var N = 5            // 哲学家数量
 var MEALS = 100000   // 每人进餐次数
-if (len(process.args) > 0) {
-    N = i64.tryParse(process.args[0]) ?? N
+if (len(os.args()) > 0) {
+    N = i64.tryParse((try! os.args())[0]) ?? N
 }
-if (len(process.args) > 1) {
-    MEALS = i64.tryParse(process.args[1]) ?? MEALS
+if (len(os.args()) > 1) {
+    MEALS = i64.tryParse((try! os.args())[1]) ?? MEALS
 }
 
 print("=== Dining Philosophers 测试 ===")

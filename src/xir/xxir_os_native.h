@@ -15,93 +15,184 @@
 #define XXIR_OS_NATIVE_H
 #include "xxir_declarations.h"
 #include "xxir_types.h"
-#include "xxir_os_system_native.h"
-#include "xxir_os_exec_native.h"
 #include "../shared/xnative_declaration.h"
 #include <string.h>
 
-static const uint32_t xir_os_native_ids[]={
-    XR_NATIVE_CALLABLE_OS_PLATFORM,XR_NATIVE_CALLABLE_OS_ARCH,XR_NATIVE_CALLABLE_OS_GETENV,
-    XR_NATIVE_CALLABLE_OS_SETENV,XR_NATIVE_CALLABLE_OS_UNSETENV,XR_NATIVE_CALLABLE_OS_ENVIRON_BLOCK,
-    XR_NATIVE_CALLABLE_OS_EXIT,XR_NATIVE_CALLABLE_OS_GETPID,XR_NATIVE_CALLABLE_OS_GETCWD,
-    XR_NATIVE_CALLABLE_OS_HOSTNAME,XR_NATIVE_CALLABLE_OS_SYSTEM_USERNAME,XR_NATIVE_CALLABLE_OS_SYSTEM_HOMEDIR,
-    XR_NATIVE_CALLABLE_OS_CPU_COUNT,XR_NATIVE_CALLABLE_OS_UID,XR_NATIVE_CALLABLE_OS_GID,XR_NATIVE_CALLABLE_OS_PPID,
-    XR_NATIVE_CALLABLE_OS_KILL,XR_NATIVE_CALLABLE_OS_TOTAL_MEMORY,XR_NATIVE_CALLABLE_OS_FREE_MEMORY,
-    XR_NATIVE_CALLABLE_OS_UPTIME,XR_NATIVE_CALLABLE_OS_LOADAVG,XR_NATIVE_CALLABLE_OS_EXEC_PIPE_CLOSE,
-    XR_NATIVE_CALLABLE_OS_EXEC_SHELL_SPAWN,XR_NATIVE_CALLABLE_OS_EXEC_PIPE_CLOSE_WRITE,
-    XR_NATIVE_CALLABLE_OS_EXEC_PIPE_OPEN
+enum { XIR_OS_PARAMETERS = 9 };
+typedef struct XirOsParameter {
+    const char *name;
+    XrNativeTypeTerm type;
+} XirOsParameter;
+/* One row per leaf. Its signature text follows from the names and terms. */
+typedef struct XirOsContract {
+    uint32_t id;
+    const char *name;
+    XrNativeTypeTerm result;
+    uint32_t parameter_count;
+    XirOsParameter parameters[XIR_OS_PARAMETERS];
+} XirOsContract;
+
+#define XIR_OS_LEAF(id, name, term, ...) \
+    {XR_NATIVE_CALLABLE_OS_##id, name, XR_NATIVE_TERM_##term, \
+        sizeof((const XirOsParameter[]){__VA_ARGS__}) / sizeof(XirOsParameter), {__VA_ARGS__}}
+#define XIR_OS_QUERY(id, name, term) {XR_NATIVE_CALLABLE_OS_##id, name, XR_NATIVE_TERM_##term, 0, {{NULL, XR_NATIVE_TERM_UNIT}}}
+#define XIR_OS_PARAMETER(name, term) {name, XR_NATIVE_TERM_##term}
+static const XirOsContract xir_os_contracts[] = {
+    XIR_OS_QUERY(PLATFORM, "__platform", STRING),
+    XIR_OS_QUERY(ARCH, "__arch", STRING),
+    XIR_OS_LEAF(ENV_VALUE, "__envValue", NULLABLE_ARRAY_U8, XIR_OS_PARAMETER("name", STRING)),
+    XIR_OS_LEAF(SETENV, "__setenv", BOOL, XIR_OS_PARAMETER("name", STRING), XIR_OS_PARAMETER("value", STRING)),
+    XIR_OS_LEAF(UNSETENV, "__unsetenv", BOOL, XIR_OS_PARAMETER("name", STRING)),
+    XIR_OS_QUERY(ENVIRONMENT_BLOCK, "__environmentBlock", NULLABLE_ARRAY_U8),
+    XIR_OS_QUERY(ARGUMENT_BLOCK, "__argumentBlock", NULLABLE_ARRAY_U8),
+    XIR_OS_LEAF(EXIT, "__exit", UNIT, XIR_OS_PARAMETER("code", I64)),
+    XIR_OS_QUERY(GETPID, "__getpid", I64),
+    XIR_OS_QUERY(WORKING_DIRECTORY, "__workingDirectory", NULLABLE_ARRAY_U8),
+    XIR_OS_QUERY(HOSTNAME, "__hostname", STRING),
+    XIR_OS_QUERY(ACCOUNT_NAME, "__accountName", NULLABLE_ARRAY_U8),
+    XIR_OS_QUERY(ACCOUNT_HOME, "__accountHome", NULLABLE_ARRAY_U8),
+    XIR_OS_QUERY(CPU_COUNT, "__cpuCount", I64),
+    XIR_OS_QUERY(UID, "__uid", NULLABLE_I64),
+    XIR_OS_QUERY(GID, "__gid", NULLABLE_I64),
+    XIR_OS_QUERY(PPID, "__ppid", I64),
+    XIR_OS_LEAF(KILL, "__kill", BOOL, XIR_OS_PARAMETER("pid", I64), XIR_OS_PARAMETER("signal", I64)),
+    XIR_OS_QUERY(TOTAL_MEMORY, "__totalMemory", I64),
+    XIR_OS_QUERY(FREE_MEMORY, "__freeMemory", I64),
+    XIR_OS_QUERY(UPTIME, "__uptime", F64),
+    XIR_OS_QUERY(LOADAVG, "__loadavg", NULLABLE_ARRAY_F64),
+    XIR_OS_QUERY(PIPE_OPEN, "__pipeOpen", NULLABLE_I64_PAIR),
+    XIR_OS_LEAF(PIPE_READ, "__pipeRead", NULLABLE_ARRAY_U8, XIR_OS_PARAMETER("handle", I64),
+        XIR_OS_PARAMETER("maxBytes", I64)),
+    XIR_OS_LEAF(PIPE_WRITE, "__pipeWrite", I64, XIR_OS_PARAMETER("handle", I64), XIR_OS_PARAMETER("data", ARRAY_U8)),
+    XIR_OS_LEAF(PIPE_CLOSE, "__pipeClose", BOOL, XIR_OS_PARAMETER("handle", I64)),
+    XIR_OS_LEAF(PROCESS_SPAWN, "__processSpawn", I64, XIR_OS_PARAMETER("program", STRING),
+        XIR_OS_PARAMETER("args", ARRAY_STRING), XIR_OS_PARAMETER("cwd", NULLABLE_STRING),
+        XIR_OS_PARAMETER("envKeys", NULLABLE_ARRAY_STRING), XIR_OS_PARAMETER("envValues", NULLABLE_ARRAY_STRING),
+        XIR_OS_PARAMETER("stdinRead", NULLABLE_I64), XIR_OS_PARAMETER("stdoutWrite", NULLABLE_I64),
+        XIR_OS_PARAMETER("stderrWrite", NULLABLE_I64), XIR_OS_PARAMETER("mode", I64)),
+    XIR_OS_LEAF(PROCESS_POLL, "__processPoll", NULLABLE_I64, XIR_OS_PARAMETER("id", I64)),
+    XIR_OS_LEAF(PROCESS_SIGNAL, "__processSignal", BOOL, XIR_OS_PARAMETER("id", I64), XIR_OS_PARAMETER("signal", I64)),
+    XIR_OS_LEAF(PROCESS_ABANDON, "__processAbandon", BOOL, XIR_OS_PARAMETER("id", I64))
 };
-static inline bool xir_os_native_id(uint32_t id) {
-    return xir_os_exec_native_id(id) || xir_os_system_contract(id)!=NULL || id==XR_NATIVE_CALLABLE_OS_PLATFORM || id==XR_NATIVE_CALLABLE_OS_ARCH || id==XR_NATIVE_CALLABLE_OS_GETENV || id==XR_NATIVE_CALLABLE_OS_SETENV || id==XR_NATIVE_CALLABLE_OS_UNSETENV || id==XR_NATIVE_CALLABLE_OS_ENVIRON_BLOCK || id==XR_NATIVE_CALLABLE_OS_EXIT || id==XR_NATIVE_CALLABLE_OS_GETPID || id==XR_NATIVE_CALLABLE_OS_GETCWD || id==XR_NATIVE_CALLABLE_OS_HOSTNAME || id==XR_NATIVE_CALLABLE_OS_SYSTEM_USERNAME || id==XR_NATIVE_CALLABLE_OS_SYSTEM_HOMEDIR || id==XR_NATIVE_CALLABLE_OS_CPU_COUNT;
+#undef XIR_OS_PARAMETER
+#undef XIR_OS_QUERY
+#undef XIR_OS_LEAF
+
+enum { XIR_OS_NATIVES = sizeof(xir_os_contracts) / sizeof(*xir_os_contracts) };
+static inline const XirOsContract *xir_os_contract(uint32_t id) {
+    for (uint32_t i = 0; i < XIR_OS_NATIVES; ++i)
+        if (xir_os_contracts[i].id == id) return xir_os_contracts + i;
+    return NULL;
 }
-static inline bool xir_os_native_signature(uint32_t id,const XrXirTypes *types,const XrXirType *parameters,
-    uint32_t count,XrXirType result,XrXirType error) {
-    if(id==XR_NATIVE_CALLABLE_OS_EXEC_PIPE_OPEN)return xir_os_exec_open_signature(types,parameters,count,result,error);
-    if(xir_os_exec_native_id(id))return xir_os_exec_native_signature(id,parameters,count,result,error);
-    const XrNativeCallableDeclaration *native=xr_native_callable_by_id(id);
-    if(!xir_os_native_id(id) || !native || native->owner || native->error_e_type || native->ctfe || !native->namespace_id ||
-        strcmp(native->namespace_id,"os") || !native->source_path ||
-        strcmp(native->source_path,"stdlib/defs/core.def") || !native->member) return false;
-    const XrNativeMemberDeclaration *member=native->member;
-    const XirOsSystemContract *system=xir_os_system_contract(id);
-    if(system)return xir_os_system_signature(system,member,types,parameters,count,result,error);
-    if(id==XR_NATIVE_CALLABLE_OS_CPU_COUNT)return member->name && !strcmp(member->name,"__cpuCount") &&
-        member->signature && !strcmp(member->signature,"(): i64") && member->result_text && !strcmp(member->result_text,"i64") &&
-        !member->is_public && !member->is_method && !member->is_static && !member->lowered &&
-        member->receiver==XR_NATIVE_RECEIVER_READ && member->operation==XR_NATIVE_OPERATION_NONE &&
-        member->allocation==XR_NATIVE_ALLOCATION_UNKNOWN && member->failures && !*member->failures &&
-        member->ownership==XR_NATIVE_RESULT_OWNERSHIP_OWNED && !member->parameters && !member->parameter_count &&
-        member->result==XR_NATIVE_TERM_I64 && !parameters && !count && result==XR_XIR_I64 && error==XR_XIR_NEVER;
-    bool pid=id==XR_NATIVE_CALLABLE_OS_GETPID;
-    bool username=id==XR_NATIVE_CALLABLE_OS_SYSTEM_USERNAME,homedir=id==XR_NATIVE_CALLABLE_OS_SYSTEM_HOMEDIR;
-    bool environment=id==XR_NATIVE_CALLABLE_OS_GETENV,remove=id==XR_NATIVE_CALLABLE_OS_UNSETENV;
-    bool snapshot=id==XR_NATIVE_CALLABLE_OS_ENVIRON_BLOCK,terminate=id==XR_NATIVE_CALLABLE_OS_EXIT;
-    bool setter=id==XR_NATIVE_CALLABLE_OS_SETENV || remove;
-    const char *name=homedir?"__systemHomedir":username?"__systemUsername":id==XR_NATIVE_CALLABLE_OS_HOSTNAME?"__hostname":id==XR_NATIVE_CALLABLE_OS_GETCWD?"__getcwd":pid?"__getpid":terminate?"__exit":snapshot?"__environBlock":remove?"__unsetenv":setter?"__setenv":environment?"__getenv":id==XR_NATIVE_CALLABLE_OS_PLATFORM?"__platform":"__arch";
-    if(!member->name || strcmp(member->name,name) || !member->signature ||
-        strcmp(member->signature,username||homedir?"(): string?":pid?"(): i64":terminate?"(code: i64): ()":snapshot?"(): Array<string>":remove?"(name: string): bool":setter?"(name: string, value: string): bool":environment?"(name: string): string?":"(): string") ||
-        !member->result_text || strcmp(member->result_text,pid?"i64":terminate?"()":snapshot?"Array<string>":setter?"bool":environment||username||homedir?"string?":"string") ||
-        member->is_public || member->is_method || member->is_static ||
-        member->receiver!=XR_NATIVE_RECEIVER_READ || member->operation!=XR_NATIVE_OPERATION_NONE ||
-        member->allocation!=(pid?XR_NATIVE_ALLOCATION_NO_HEAP:XR_NATIVE_ALLOCATION_UNKNOWN) ||
-        !member->failures || (pid?strcmp(member->failures,"none")!=0:*member->failures!=0) ||
-        member->ownership!=XR_NATIVE_RESULT_OWNERSHIP_OWNED || error!=XR_XIR_NEVER) return false;
-    if(pid)return !member->parameters && !member->parameter_count && !parameters && !count &&
-        member->result==XR_NATIVE_TERM_I64 && result==XR_XIR_I64;
-    if(username||homedir) {
-        const XrXirTypeNode *node=xr_xir_type_node(types,result);
-        return !member->parameters && !member->parameter_count && !parameters && !count &&
-            member->result==XR_NATIVE_TERM_NULLABLE_STRING && node && node->kind==XR_XIR_TYPE_NULLABLE &&
-            !node->parameter_span && node->element==XR_XIR_STRING;
+static inline bool xir_os_native_id(uint32_t id) { return xir_os_contract(id) != NULL; }
+/* A leaf whose tokens only the os module itself may name. */
+static inline bool xir_os_process_id(uint32_t id) {
+    return (id >= XR_NATIVE_CALLABLE_OS_PIPE_OPEN && id <= XR_NATIVE_CALLABLE_OS_PROCESS_SIGNAL) ||
+        id == XR_NATIVE_CALLABLE_OS_PROCESS_ABANDON;
+}
+/* A pipe transfer parks the calling task until the other end is ready. */
+static inline bool xir_os_native_suspends(uint32_t id) {
+    return id == XR_NATIVE_CALLABLE_OS_PIPE_READ || id == XR_NATIVE_CALLABLE_OS_PIPE_WRITE;
+}
+/* The spelling of TERM in a declaration, or NULL for one no leaf uses. */
+static inline const char *xir_os_term_text(XrNativeTypeTerm term) {
+    switch (term) {
+    case XR_NATIVE_TERM_UNIT: return "()";
+    case XR_NATIVE_TERM_BOOL: return "bool";
+    case XR_NATIVE_TERM_I64: return "i64";
+    case XR_NATIVE_TERM_F64: return "f64";
+    case XR_NATIVE_TERM_STRING: return "string";
+    case XR_NATIVE_TERM_ARRAY_U8: return "Array<u8>";
+    case XR_NATIVE_TERM_ARRAY_STRING: return "Array<string>";
+    case XR_NATIVE_TERM_NULLABLE_I64: return "i64?";
+    case XR_NATIVE_TERM_NULLABLE_STRING: return "string?";
+    case XR_NATIVE_TERM_NULLABLE_ARRAY_U8: return "Array<u8>?";
+    case XR_NATIVE_TERM_NULLABLE_ARRAY_F64: return "Array<f64>?";
+    case XR_NATIVE_TERM_NULLABLE_ARRAY_STRING: return "Array<string>?";
+    case XR_NATIVE_TERM_NULLABLE_I64_PAIR: return "(i64, i64)?";
+    default: return NULL;
     }
-    if(terminate) {
-        const XrNativeParameter *parameter=member->parameters;
-        return count==1 && parameters && parameters[0]==XR_XIR_I64 && result==XR_XIR_UNIT &&
-            member->result==XR_NATIVE_TERM_UNIT && member->parameter_count==1 && parameter &&
-            parameter->name && !strcmp(parameter->name,"code") && parameter->type_text &&
-            !strcmp(parameter->type_text,"i64") && parameter->type==XR_NATIVE_TERM_I64 &&
-            !parameter->optional && !parameter->variadic;
+}
+static inline bool xir_os_text(const char **at, const char *piece) {
+    const size_t length = piece ? strlen(piece) : 0;
+    if (!length || strncmp(*at, piece, length)) return false;
+    *at += length;
+    return true;
+}
+static inline bool xir_os_signature_text(const XirOsContract *contract, const char *text) {
+    if (!text || !xir_os_text(&text, "(")) return false;
+    for (uint32_t i = 0; i < contract->parameter_count; ++i)
+        if ((i && !xir_os_text(&text, ", ")) || !xir_os_text(&text, contract->parameters[i].name) ||
+            !xir_os_text(&text, ": ") || !xir_os_text(&text, xir_os_term_text(contract->parameters[i].type))) return false;
+    return xir_os_text(&text, "): ") && xir_os_text(&text, xir_os_term_text(contract->result)) && !*text;
+}
+static inline bool xir_os_nullable(const XrXirTypes *types, XrXirType type, XrXirType *inner) {
+    const XrXirTypeNode *node = xr_xir_type_node(types, type);
+    if (!node || node->kind != XR_XIR_TYPE_NULLABLE || node->parameter_span) return false;
+    *inner = node->element;
+    return true;
+}
+static inline bool xir_os_array(const XrXirTypes *types, XrXirType type, XrXirType element) {
+    const XrXirTypeNode *node = xr_xir_type_node(types, type);
+    return node && node->kind == XR_XIR_TYPE_ARRAY && !node->parameter_span && node->element == element;
+}
+static inline bool xir_os_i64_pair(const XrXirTypes *types, XrXirType type) {
+    const XrXirTypeNode *pair = xr_xir_type_node(types, type);
+    return pair && pair->kind == XR_XIR_TYPE_TUPLE && !pair->parameter_span && pair->parameter_count == 2 &&
+        pair->parameters && pair->parameters[0].type == XR_XIR_I64 && !pair->parameters[0].mode &&
+        pair->parameters[1].type == XR_XIR_I64 && !pair->parameters[1].mode;
+}
+/* Whether TYPE is exactly what TERM declares. */
+static inline bool xir_os_type(const XrXirTypes *types, XrNativeTypeTerm term, XrXirType type) {
+    XrXirType inner = XR_XIR_NEVER;
+    switch (term) {
+    case XR_NATIVE_TERM_UNIT: return type == XR_XIR_UNIT;
+    case XR_NATIVE_TERM_BOOL: return type == XR_XIR_BOOL;
+    case XR_NATIVE_TERM_I64: return type == XR_XIR_I64;
+    case XR_NATIVE_TERM_F64: return type == XR_XIR_F64;
+    case XR_NATIVE_TERM_STRING: return type == XR_XIR_STRING;
+    case XR_NATIVE_TERM_ARRAY_U8: return xir_os_array(types, type, XR_XIR_U8);
+    case XR_NATIVE_TERM_ARRAY_STRING: return xir_os_array(types, type, XR_XIR_STRING);
+    case XR_NATIVE_TERM_NULLABLE_I64: return xir_os_nullable(types, type, &inner) && inner == XR_XIR_I64;
+    case XR_NATIVE_TERM_NULLABLE_STRING: return xir_os_nullable(types, type, &inner) && inner == XR_XIR_STRING;
+    case XR_NATIVE_TERM_NULLABLE_ARRAY_U8:
+        return xir_os_nullable(types, type, &inner) && xir_os_array(types, inner, XR_XIR_U8);
+    case XR_NATIVE_TERM_NULLABLE_ARRAY_F64:
+        return xir_os_nullable(types, type, &inner) && xir_os_array(types, inner, XR_XIR_F64);
+    case XR_NATIVE_TERM_NULLABLE_ARRAY_STRING:
+        return xir_os_nullable(types, type, &inner) && xir_os_array(types, inner, XR_XIR_STRING);
+    case XR_NATIVE_TERM_NULLABLE_I64_PAIR:
+        return xir_os_nullable(types, type, &inner) && xir_os_i64_pair(types, inner);
+    default: return false;
     }
-    if(snapshot) {
-        const XrXirTypeNode *node=xr_xir_type_node(types,result);
-        return !member->parameters && !member->parameter_count && !parameters && !count &&
-            member->result==XR_NATIVE_TERM_ARRAY_STRING && node && node->kind==XR_XIR_TYPE_ARRAY &&
-            !node->parameter_span && node->element==XR_XIR_STRING;
+}
+static inline bool xir_os_native_signature(uint32_t id, const XrXirTypes *types, const XrXirType *parameters,
+    uint32_t count, XrXirType result, XrXirType error) {
+    const XirOsContract *contract = xir_os_contract(id);
+    const XrNativeCallableDeclaration *native = xr_native_callable_by_id(id);
+    if (!contract || !native || native->owner || native->error_e_type || native->ctfe || !native->namespace_id ||
+        strcmp(native->namespace_id, "os") || !native->source_path ||
+        strcmp(native->source_path, "stdlib/defs/core.def") || !native->member) return false;
+    const XrNativeMemberDeclaration *member = native->member;
+    const bool no_heap = id == XR_NATIVE_CALLABLE_OS_GETPID;
+    if (!member->name || strcmp(member->name, contract->name) ||
+        !xir_os_signature_text(contract, member->signature) ||
+        !member->result_text || strcmp(member->result_text, xir_os_term_text(contract->result)) ||
+        member->is_public || member->is_method || member->is_static || member->lowered ||
+        member->receiver != XR_NATIVE_RECEIVER_READ || member->operation != XR_NATIVE_OPERATION_NONE ||
+        member->allocation != (no_heap ? XR_NATIVE_ALLOCATION_NO_HEAP : XR_NATIVE_ALLOCATION_UNKNOWN) ||
+        !member->failures || strcmp(member->failures, no_heap ? "none" : "") ||
+        member->ownership != XR_NATIVE_RESULT_OWNERSHIP_OWNED || member->result != contract->result ||
+        member->parameter_count != contract->parameter_count || count != contract->parameter_count ||
+        !!parameters != !!count || !!member->parameters != !!count || error != XR_XIR_NEVER) return false;
+    for (uint32_t i = 0; i < count; ++i) {
+        const XrNativeParameter *parameter = member->parameters + i;
+        const XirOsParameter *wanted = contract->parameters + i;
+        if (!parameter->name || strcmp(parameter->name, wanted->name) || !parameter->type_text ||
+            strcmp(parameter->type_text, xir_os_term_text(wanted->type)) || parameter->type != wanted->type ||
+            parameter->optional || parameter->variadic || !xir_os_type(types, wanted->type, parameters[i])) return false;
     }
-    if(!environment && !setter)return !member->parameters && !member->parameter_count &&
-        member->result==XR_NATIVE_TERM_STRING && !parameters && !count && result==XR_XIR_STRING;
-    uint32_t expected=setter&&!remove?2u:1u;
-    if(count!=expected || !parameters || member->parameter_count!=expected || !member->parameters)return false;
-    for(uint32_t p=0;p<expected;++p) {
-        const XrNativeParameter *parameter=member->parameters+p;
-        if(!parameter->name || strcmp(parameter->name,p?"value":"name") || !parameter->type_text ||
-            strcmp(parameter->type_text,"string") || parameter->type!=XR_NATIVE_TERM_STRING ||
-            parameter->optional || parameter->variadic || parameters[p]!=XR_XIR_STRING)return false;
-    }
-    if(setter)return member->result==XR_NATIVE_TERM_BOOL && result==XR_XIR_BOOL;
-    const XrXirTypeNode *node=xr_xir_type_node(types,result);
-    return member->result==XR_NATIVE_TERM_NULLABLE_STRING && node && node->kind==XR_XIR_TYPE_NULLABLE &&
-        !node->parameter_span && node->element==XR_XIR_STRING;
+    return xir_os_type(types, contract->result, result);
 }
 static inline bool xir_os_native_scope(const XrXirDeclarations *declarations,
     uint32_t function,uint32_t count) {

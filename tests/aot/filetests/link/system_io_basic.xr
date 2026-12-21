@@ -1,3 +1,4 @@
+import os
 import io
 import os
 import path
@@ -65,11 +66,11 @@ var recursive = try! io.readDirRecursive(root)
 print(len(recursive) >= 4)
 
 var resolvedDir = try! io.realpath(dir)
-var oldCwd = os.getcwd()
+var oldCwd = (try! os.cwd()).raw
 print(len(oldCwd) > 0)
 print(len(resolvedDir.toString()) > 0)
 try! os.chdir(dir)
-print(os.getcwd() == resolvedDir.toString())
+print((try! os.cwd()).raw == resolvedDir.toString())
 try! os.chdir(path.from(oldCwd))
 
 var link = path.join(root, path.from("sample-link.txt"))

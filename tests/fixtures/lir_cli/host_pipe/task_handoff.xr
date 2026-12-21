@@ -1,28 +1,37 @@
-import sys
+import os
 
-fn closeInWorker(endpoint: i64) {
-    var pipe = sys.Pipe(endpoint, -1)
-    assert(pipe.closeRead())
+// The task owns its end: the other side only keeps a name for it.
+fn consume(reader: os.PipeReader) -> i64 {
+    var total = 0
+    for (byte in reader.readAll()) { total += byte as i64 }
+    reader.close()
+    return total
 }
 
-fn openInWorker() -> i64 {
-    const pipe = sys.Pipe.open()!
-    assert(pipe.closeWrite())
-    return pipe.readEnd()
+fn fill(writer: os.PipeWriter, rounds: i64) {
+    const block = Array<u8>(1000, 1)
+    for (var i = 0; i < rounds; i++) { assert(writer.write(block)) }
+    writer.close()
+}
+
+fn fillBoth(pipe: os.Pipe, value: i64) {
+    assert(pipe.writer.write(Array<u8>([value as u8, 2])))
+    pipe.writer.close()
 }
 
 fn run() {
-    const pipe = sys.Pipe.open()!
-    const endpoint = pipe.readEnd()
-    scope { go closeInWorker(endpoint) }
-    assert(!pipe.closeRead())
-    assert(pipe.closeWrite())
+    const pipe = try! os.pipe()
+    const total = go consume(pipe.reader)
+    const filled = go fill(pipe.writer, 300)
+    await filled
+    print(await total)
+    assert(len(pipe.reader.read()) == 0)
+    assert(!pipe.writer.write(Array<u8>([1])))
 
-    const pending = go openInWorker()
-    const returned = await pending
-    var workerPipe = sys.Pipe(returned, -1)
-    assert(workerPipe.closeRead())
-    print("pipe task handoff")
+    const whole = try! os.pipe()
+    const filledBoth = go fillBoth(whole, 40)
+    await filledBoth
+    print(consume(whole.reader))
 }
 
 run()

@@ -64,20 +64,17 @@ XRAY_API void *xrt_native_sleep_spill(size_t frame_size, XrtSleepWait *, uint32_
 
 typedef enum XrtTaskResultKind {
     XRT_TASK_VALUE, XRT_TASK_ERROR, XRT_TASK_CANCELLED, XRT_TASK_STRING, XRT_TASK_ARRAY_I64,
-    /* Internal resumable call results and the private OS capture task. */
+    /* Internal resumable call results. */
     XRT_TASK_ARRAY_STRING, XRT_TASK_NET_SOCKET,
-    /* A null managed field is None. Some owns the Array or Class. */
+    /* Also the result of a Task<Array<u8>?>. A null managed field is None. */
     XRT_TASK_NULLABLE_ARRAY_U8,
-    XRT_TASK_NULLABLE_CAPTURE,
-    XRT_TASK_NULLABLE_EXEC_RESULT,
     /* A worker returned a complete owned TaskResult as its success value. */
     XRT_TASK_AGGREGATE
 } XrtTaskResultKind;
 static inline bool xrt_task_managed_kind(XrtTaskResultKind kind) {
     return kind == XRT_TASK_STRING || kind == XRT_TASK_ARRAY_I64 ||
         kind == XRT_TASK_ARRAY_STRING || kind == XRT_TASK_NET_SOCKET ||
-        kind == XRT_TASK_NULLABLE_ARRAY_U8 || kind == XRT_TASK_NULLABLE_CAPTURE ||
-        kind == XRT_TASK_NULLABLE_EXEC_RESULT || kind == XRT_TASK_AGGREGATE;
+        kind == XRT_TASK_NULLABLE_ARRAY_U8 || kind == XRT_TASK_AGGREGATE;
 }
 /* Move an inline result into the worker's immutable success snapshot. */
 XRAY_API XrtManagedHeader *xrt_native_task_aggregate_take(const struct XrtValueImage *, uint32_t type,
@@ -194,23 +191,16 @@ XRAY_API void xrt_native_scope_watch_unit(XrtTaskScope *, XrtTaskHandle);
 XRAY_API XrtTaskHandle xrt_native_scope_await_unit(XrtTaskScope *, XrtTaskResult *, uint32_t source_id);
 XRAY_API bool xrt_native_scope_finish_i64(XrtTaskScope *, uint32_t slot, XrtTaskResult, int64_t *, uint32_t source_id);
 XRAY_API bool xrt_native_scope_finish_unit(XrtTaskScope *, XrtTaskResult, uint32_t source_id);
-/* A capture uses the group's own handle until the verified destination
+/* An awaited result uses the group's own handle until the verified destination
  * has either published its owner or transferred the original failure. */
-enum { XRT_SCOPE_CAPTURE_SLOTS = 2 };
-XRAY_API void xrt_native_scope_watch_capture(XrtTaskScope *, uint32_t slot, XrtTaskHandle);
+enum { XRT_SCOPE_RESULT_SLOTS = 2 };
 XRAY_API void xrt_native_scope_watch_result(XrtTaskScope *, uint32_t slot, XrtTaskHandle);
-XRAY_API XrtTaskHandle xrt_native_scope_await_capture(XrtTaskScope *, uint32_t slot, XrtTaskResult *, uint32_t source_id);
 XRAY_API XrtTaskHandle xrt_native_scope_await_result(XrtTaskScope *, uint32_t slot, XrtTaskResult *, uint32_t source_id);
 /* Borrow the reserved storage to protect worker formals before the first
  * member can start. The group drops these owners unless a suspension takes it. */
 XRAY_API void *xrt_native_scope_reserved(XrtTaskScope *, XrtTaskFrameDrop);
 XRAY_API void *xrt_native_scope_take_frame(XrtTaskScope *);
 XRAY_API void xrt_native_scope_sleep_failure(XrtTaskScope *, XrtSleepFailure);
-/* The pending cause moves into the group before a drain can suspend. The
- * selected failure moves back into the execution for its outer Pipe defers. */
-XRAY_API bool xrt_native_scope_accept_pipe_failure(XrtTaskScope *);
-XRAY_API void xrt_native_scope_capture_drained(XrtTaskScope *, uint32_t source_id);
-XRAY_API void xrt_native_scope_capture_open(XrtManagedStatus, uint32_t source_id);
 XRAY_API XrtTaskHandle xrt_native_scope_join_handle(XrtTaskScope *, uint32_t source_id);
 XRAY_API XrtTaskHandle xrt_native_scope_poll(XrtTaskScope *, void **frame, XrtTaskResult *, uint32_t source_id);
 /* Finish the join and leave its failure pending for the caller's landing. */
@@ -272,7 +262,7 @@ XRAY_API XrtTaskHandle xrt_native_task_spawn_endpoint_i64_status(XrtNativeTaskOw
 typedef enum XrtTaskArgumentKind {
     XRT_TASK_ARGUMENT_I64, XRT_TASK_ARGUMENT_SENDER_I64, XRT_TASK_ARGUMENT_RECEIVER_I64,
     XRT_TASK_ARGUMENT_SENDER_STRING, XRT_TASK_ARGUMENT_RECEIVER_STRING, XRT_TASK_ARGUMENT_STRING,
-    XRT_TASK_ARGUMENT_PRELUDE_CLASS, XRT_TASK_ARGUMENT_ATOMIC_I64, XRT_TASK_ARGUMENT_TASK,
+    XRT_TASK_ARGUMENT_SHARED_CLASS, XRT_TASK_ARGUMENT_ATOMIC_I64, XRT_TASK_ARGUMENT_TASK,
     XRT_TASK_ARGUMENT_ATOMIC_BOOL, XRT_TASK_ARGUMENT_NET_LISTENER, XRT_TASK_ARGUMENT_NET_CONN,
     XRT_TASK_ARGUMENT_BOOL, XRT_TASK_ARGUMENT_FUNCTION, XRT_TASK_ARGUMENT_FORWARDED_FUNCTION
 } XrtTaskArgumentKind;
@@ -332,15 +322,10 @@ XRAY_API XrtManagedHeader *xrt_native_task_copy_managed(XrtTaskResult, XrtTaskRe
  * result is recorded on the execution and leaves the home alone. */
 XRAY_API XrtManagedHeader *xrt_native_task_receive_nullable_bytes(XrtTaskResult, bool borrowed,
     uint32_t source_id);
-/* Return one owner or NULL for None. The previous value is borrowed for
- * backing validation only. A failed receive leaves it untouched. */
-XRAY_API XrtManagedHeader *xrt_native_task_receive_nullable_capture(XrtTaskResult, bool borrowed,
-    const struct XrtValueImage *, uint32_t type, const XrtManagedHeader *previous, uint32_t source_id);
-XRAY_API XrtManagedHeader *xrt_native_task_receive_exec_result(XrtTaskResult, bool borrowed,
-    const struct XrtValueImage *, uint32_t type, const XrtManagedHeader *previous, uint32_t source_id);
-XRAY_API bool xrt_native_scope_finish_capture(XrtTaskScope *, uint32_t slot, XrtTaskResult,
-    const struct XrtValueImage *, uint32_t type, const XrtManagedHeader *previous, XrtManagedHeader **empty,
-    uint32_t source_id);
+/* Publishes an awaited byte Array result, or NULL for None, and retires the
+ * observation. False keeps the failure in the group for its drain. */
+XRAY_API bool xrt_native_scope_finish_bytes(XrtTaskScope *, uint32_t slot, XrtTaskResult,
+    XrtManagedHeader **empty, uint32_t source_id);
 /* Allocate a zeroed continuation in the current execution. An empty output
  * remains empty on failure so its caller can finish lexical cleanup. */
 XRAY_API XrtManagedStatus xrt_native_task_frame_allocate_checked(size_t size, void **empty);
@@ -408,7 +393,7 @@ XRAY_API void xrt_native_task_local_owner_store(XrtTaskLocalOwners, uint32_t slo
 XRAY_API XrtTaskHandle xrt_native_task_local_owner_take(XrtTaskLocalOwners *, uint32_t slot);
 XRAY_API void xrt_native_task_local_owners_drop(XrtTaskLocalOwners *);
 XRAY_API uint8_t xrt_native_task_await_complete_owned(XrtTaskHandle, XrtTaskResult, uint32_t source_id);
-XRAY_API uint8_t xrt_native_task_await_complete_capture(XrtTaskHandle, XrtTaskResult, uint32_t source_id);
+XRAY_API uint8_t xrt_native_task_await_complete_bytes(XrtTaskHandle, XrtTaskResult, uint32_t source_id);
 /* Fail with an awaited failure through a borrowed handle, which stays with its owner. */
 XRAY_API void xrt_native_task_await_fail_borrowed(XrtTaskResult, uint32_t source_id);
 /* Consume a pending request at a language cancellation checkpoint. */

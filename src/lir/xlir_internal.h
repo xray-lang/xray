@@ -227,8 +227,7 @@ static inline uint32_t xr_lir_internal_block_group(const XrLirModule *m, uint32_
     const XrLirInstructionView *first = &block->instructions[0].view;
     if (first->op == XR_LIR_CALL && first->callee == block->cleanup->frontier) return 0;
     if (first->op == XR_LIR_SCOPE_OPEN_STATUS || first->op == XR_LIR_SCOPE_DRAIN_SLEEP ||
-        first->op == XR_LIR_SCOPE_DRAIN_SUBMIT || first->op == XR_LIR_SCOPE_DRAIN_PENDING ||
-        first->op == XR_LIR_SCOPE_CAPTURE_DRAINED || first->op == XR_LIR_SCOPE_FINISH_OK) return 0;
+        first->op == XR_LIR_SCOPE_DRAIN_SUBMIT || first->op == XR_LIR_SCOPE_FINISH_OK) return 0;
     const XrLirFunctionData *helper = &m->functions[block->cleanup->frontier - 1];
     if (helper->cleanup_owner != function || !helper->cleanup_registration) return 0;
     const XrLirBlockData *origin = &f->blocks[helper->cleanup_registration - 1];
@@ -240,7 +239,6 @@ static inline uint32_t xr_lir_internal_block_group(const XrLirModule *m, uint32_
 
 /* Only the source Lower or a verified rebuild supplies this static role and
  * the actual SSA captures from its registration point. */
-XR_FUNC bool xr_lir_internal_pipe_closer(const XrLirFunctionData *);
 XR_FUNC XrLirStatus xr_lir_internal_cleanup_block(XrLirModule *, XrLirBlock, uint32_t frontier,
     uint32_t registration, const XrLirValue *captures, uint32_t count);
 
@@ -296,15 +294,14 @@ static inline bool xr_lir_internal_suspend_point(XrLirOp op) {
         op == XR_LIR_NET_TCP_READ_OWNED || op == XR_LIR_NET_STREAM_READ_OWNED || op == XR_LIR_NET_WRITE || op == XR_LIR_NET_UDP_SEND ||
         op == XR_LIR_NET_READ_INTO ||
         op == XR_LIR_HOST_PIPE_READ || op == XR_LIR_HOST_PIPE_WRITE ||
-        op == XR_LIR_CHECKED_PROCESS_WAIT ||
-        op == XR_LIR_HOST_ONCE_ACQUIRE || op == XR_LIR_GENERATOR_YIELD || xr_lir_channel_wait_guard(op) || op == XR_LIR_CHANNEL_SEND ||
+        op == XR_LIR_GENERATOR_YIELD || xr_lir_channel_wait_guard(op) || op == XR_LIR_CHANNEL_SEND ||
         op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHECKED_STRING_RECV ||
         op == XR_LIR_CHANNEL_RECV_OR || op == XR_LIR_CHANNEL_SEND_TIMEOUT ||
         op == XR_LIR_CHANNEL_RECV_TIMEOUT || op == XR_LIR_SLEEP_GUARD || op == XR_LIR_SLEEP ||
         op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT ||
         op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || xr_lir_task_timeout(op) || op == XR_LIR_SCOPE_DRAIN_SLEEP ||
         op == XR_LIR_SCOPE_JOIN_CHECK || op == XR_LIR_SCOPE_DRAIN_SUBMIT || op == XR_LIR_SCOPE_AWAIT_UNIT ||
-        op == XR_LIR_SCOPE_AWAIT_RESULT || op == XR_LIR_SCOPE_DRAIN_PENDING;
+        op == XR_LIR_SCOPE_AWAIT_RESULT;
 }
 
 static inline const XrLirInstructionView *xr_lir_internal_value_definition(
@@ -688,13 +685,12 @@ static inline bool xr_lir_cancel_point(XrLirOp op, uint64_t bits) {
      * deliver revocation at their explicit poll after releasing the handle. */
     switch (op) {
     case XR_LIR_HOST_PATH_BOOL: case XR_LIR_HOST_PATH_CLASS:
-    case XR_LIR_HOST_OPTIONAL_STRING_QUERY: case XR_LIR_HOST_TEXT_RESULT:
+    case XR_LIR_HOST_TEXT_RESULT:
     case XR_LIR_HOST_DIRECTORY: case XR_LIR_HOST_IDENTITY_QUERY:
     case XR_LIR_HOST_LOAD_AVERAGE: case XR_LIR_HOST_PROCESS_SIGNAL:
-    case XR_LIR_HOST_ENVIRONMENT_EDIT: case XR_LIR_HOST_ENVIRONMENT_SNAPSHOT:
+    case XR_LIR_HOST_ENVIRONMENT_EDIT:
     case XR_LIR_HOST_CHDIR: case XR_LIR_HOST_CHMOD: case XR_LIR_HOST_PIPE_OPEN:
-    case XR_LIR_HOST_EXEC_SHELL_SPAWN: case XR_LIR_HOST_PROCESS_TRY_WAIT:
-    case XR_LIR_HOST_PROCESS_SPAWN:
+    case XR_LIR_HOST_PROCESS_POLL: case XR_LIR_HOST_PROCESS_SPAWN:
         return bits <= UINT32_MAX && xr_native_host_may_cancel((uint32_t)bits);
     case XR_LIR_NET_LISTEN: case XR_LIR_HOST_DIRECTORY_CLEANUP_POLL:
     case XR_LIR_TASK_CHECK_CANCELLED: return true;

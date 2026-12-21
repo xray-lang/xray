@@ -265,9 +265,7 @@ tests/diff/cases/semantics/stdlib/runtime_domain_bytes.xr  # module slot payload
 tests/diff/cases/semantics/stdlib/sync_module_import.xr  # error: struct declaration contract is not admitted
 tests/diff/cases/semantics/stdlib/sync_namespace_import.xr  # error: struct declaration contract is not admitted
 tests/diff/cases/semantics/stdlib/sys_dylib_direct.xr  # error: import requires an exported declaration
-tests/diff/cases/semantics/stdlib/sys_process_direct.xr  # error: Array member has no admitted value-operation contract
-tests/diff/cases/semantics/stdlib/sys_signal_on_signal.xr  # module slot payload type is not supported by LIR lowering yet
-tests/diff/cases/semantics/stdlib/sys_thread_os_primitives_cross_thread.xr  # error: GO target requires the current instance root execution
+tests/diff/cases/semantics/stdlib/sys_signal_on_signal.xr  # function without a scalar body is not supported by LIR lowering yet
 tests/diff/cases/semantics/stdlib/sys_thread_utils_direct.xr  # TIMER_AFTER_MS is not supported by LIR lowering yet
 tests/diff/cases/semantics/stdlib/sys_threadlocal_basic.xr  # error: GO target requires the current instance root execution
 tests/diff/cases/semantics/stdlib/sys_threadlocal_init_throw_retry.xr  # class without a proven acyclic allocation layout is not supported by LIR lowering yet

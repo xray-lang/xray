@@ -16,75 +16,34 @@
 #include "xxir_declarations.h"
 #include "xxir_types.h"
 #include "../shared/xnative_declaration.h"
-#include "xxir_sys_pipe_native.h"
-#include "xxir_sys_process_native.h"
 #include "xxir_sys_dylib_native.h"
 #include <string.h>
 
 static inline bool xir_sys_thread_token_id(uint32_t id) {
     return id==XR_NATIVE_CALLABLE_SYS_THREAD_LOCAL_ID || id==XR_NATIVE_CALLABLE_SYS_THREAD_LOCAL_ALIVE;
 }
-static inline bool xir_sys_once_id(uint32_t id) {
-    return id == XR_NATIVE_CALLABLE_SYS_ONCE_GATE || id == XR_NATIVE_CALLABLE_SYS_ONCE_ACQUIRE;
-}
-static inline bool xir_sys_native_suspends(uint32_t id) {
-    return xir_sys_pipe_can_suspend(id) || id == XR_NATIVE_CALLABLE_SYS_ONCE_ACQUIRE;
-}
-static inline bool xir_sys_once_signature(uint32_t id, const XrXirTypes *types,
-    const XrXirType *parameters, uint32_t count, XrXirType result, XrXirType error) {
-    const bool acquire = id == XR_NATIVE_CALLABLE_SYS_ONCE_ACQUIRE;
-    const XrNativeCallableDeclaration *native = xr_native_callable_by_id(id);
-    if (!types || error != XR_XIR_NEVER || !native || native->owner || native->error_e_type ||
-        native->ctfe || !native->namespace_id || strcmp(native->namespace_id, "sys") ||
-        !native->source_path || strcmp(native->source_path, "stdlib/defs/core.def") || !native->member)
-        return false;
-    const XrNativeMemberDeclaration *member = native->member;
-    if (!member->name || strcmp(member->name, acquire ? "__onceAcquire" : "__onceGate") ||
-        !member->signature || strcmp(member->signature, acquire ? "(gate: Atomic<bool>): ()" : "(): Atomic<bool>") ||
-        !member->result_text || strcmp(member->result_text, acquire ? "()" : "Atomic<bool>") ||
-        member->result != (acquire ? XR_NATIVE_TERM_UNIT : XR_NATIVE_TERM_ATOMIC_BOOL) ||
-        member->is_public || member->is_method || member->is_static || member->lowered ||
-        member->receiver != XR_NATIVE_RECEIVER_READ || member->operation != XR_NATIVE_OPERATION_NONE ||
-        member->allocation != XR_NATIVE_ALLOCATION_UNKNOWN || !member->failures || *member->failures ||
-        member->ownership != XR_NATIVE_RESULT_OWNERSHIP_OWNED ||
-        member->parameter_count != (acquire ? 1u : 0u) || count != member->parameter_count)
-        return false;
-    if (!acquire) return !parameters && !member->parameters && xr_xir_atomic_element(types, result) == XR_XIR_BOOL;
-    const XrNativeParameter *gate = member->parameters;
-    return gate && gate->name && !strcmp(gate->name, "gate") && gate->type_text &&
-        !strcmp(gate->type_text, "Atomic<bool>") && gate->type == XR_NATIVE_TERM_ATOMIC_BOOL &&
-        !gate->optional && !gate->variadic && !gate->escaping && parameters &&
-        xr_xir_atomic_element(types, parameters[0]) == XR_XIR_BOOL && result == XR_XIR_UNIT;
-}
 static inline bool xir_sys_direct_native_id(uint32_t id) {
-    return id==XR_NATIVE_CALLABLE_SYS_ON_SIGNAL || xir_sys_thread_token_id(id) || xir_sys_pipe_id(id) || xir_sys_process_id(id) ||
-        xir_sys_dylib_id(id) || xir_sys_once_id(id);
+    return id==XR_NATIVE_CALLABLE_SYS_ON_SIGNAL || xir_sys_thread_token_id(id) ||
+        xir_sys_dylib_id(id);
 }
 static inline bool xir_sys_native_id(uint32_t id) {
-    return id==XR_NATIVE_CALLABLE_SYS_THREAD_YIELD || id==XR_NATIVE_CALLABLE_SYS_PIN_TO_CPU ||
+    return id==XR_NATIVE_CALLABLE_SYS_THREAD_PAUSE || id==XR_NATIVE_CALLABLE_SYS_PIN_TO_CPU ||
         xir_sys_direct_native_id(id);
 }
-static const uint32_t xir_sys_native_ids[]={XR_NATIVE_CALLABLE_SYS_THREAD_YIELD,
+static const uint32_t xir_sys_native_ids[]={XR_NATIVE_CALLABLE_SYS_THREAD_PAUSE,
     XR_NATIVE_CALLABLE_SYS_PIN_TO_CPU,XR_NATIVE_CALLABLE_SYS_ON_SIGNAL,
     XR_NATIVE_CALLABLE_SYS_THREAD_LOCAL_ID,XR_NATIVE_CALLABLE_SYS_THREAD_LOCAL_ALIVE,
-    XR_NATIVE_CALLABLE_SYS_PIPE_OPEN,XR_NATIVE_CALLABLE_SYS_PIPE_READ,
-    XR_NATIVE_CALLABLE_SYS_PIPE_WRITE,XR_NATIVE_CALLABLE_SYS_PIPE_CLOSE,
-    XR_NATIVE_CALLABLE_SYS_PROCESS_SPAWN,XR_NATIVE_CALLABLE_SYS_PROCESS_TRY_WAIT,XR_NATIVE_CALLABLE_SYS_PROCESS_KILL,
     XR_NATIVE_CALLABLE_SYS_DYLIB_OPEN,XR_NATIVE_CALLABLE_SYS_DYLIB_SYMBOL,XR_NATIVE_CALLABLE_SYS_DYLIB_CLOSE,
-    XR_NATIVE_CALLABLE_SYS_DYLIB_LAST_ERROR, XR_NATIVE_CALLABLE_SYS_ONCE_GATE,
-    XR_NATIVE_CALLABLE_SYS_ONCE_ACQUIRE};
+    XR_NATIVE_CALLABLE_SYS_DYLIB_LAST_ERROR};
 static inline bool xir_sys_native_signature(uint32_t id,const XrXirTypes *types,const XrXirType *parameters,
     uint32_t count,XrXirType result,XrXirType error) {
-    if (xir_sys_once_id(id)) return xir_sys_once_signature(id, types, parameters, count, result, error);
     if(xir_sys_dylib_id(id))return xir_sys_dylib_signature(id,types,parameters,count,result,error);
-    if(xir_sys_process_id(id))return xir_sys_process_signature(id,types,parameters,count,result,error);
-    if(xir_sys_pipe_id(id))return xir_sys_pipe_signature(id,types,parameters,count,result,error);
     const XrNativeCallableDeclaration *native=xr_native_callable_by_id(id);
     bool pin=id==XR_NATIVE_CALLABLE_SYS_PIN_TO_CPU,signal=id==XR_NATIVE_CALLABLE_SYS_ON_SIGNAL;
     bool token=id==XR_NATIVE_CALLABLE_SYS_THREAD_LOCAL_ID,alive=id==XR_NATIVE_CALLABLE_SYS_THREAD_LOCAL_ALIVE;
-    const char *name=signal?"__onSignal":pin?"__pinToCpu":token?"__threadLocalId":alive?"__threadLocalAlive":"__threadYield";
+    const char *name=signal?"__onSignal":pin?"__pinToCpu":token?"__threadLocalId":alive?"__threadLocalAlive":"__threadPause";
     const char *signature=signal?"(signal: i64, handler: escaping fn(): ()): bool":
-        pin?"(cpu: i64): bool":token?"(): i64":alive?"(id: i64): bool":"(): ()";
+        pin?"(cpu: i64): bool":token?"(): i64":alive?"(id: i64): bool":"(microseconds: i64): ()";
     if(!xir_sys_native_id(id) || !native || native->owner || native->error_e_type || native->ctfe || !native->namespace_id ||
         strcmp(native->namespace_id,"sys") || !native->source_path ||
         strcmp(native->source_path,"stdlib/defs/core.def") || !native->member) return false;
@@ -109,15 +68,14 @@ static inline bool xir_sys_native_signature(uint32_t id,const XrXirTypes *types,
             handler->result==XR_XIR_UNIT && handler->element==XR_XIR_NEVER &&
             handler->flags==XR_XIR_CALLABLE_ROOT_UNRESOLVED;
     }
-    if(!pin && !alive)return
-        !member->parameters && !member->parameter_count &&
-        member->result==(token?XR_NATIVE_TERM_I64:XR_NATIVE_TERM_UNIT) && !parameters && !count &&
-        result==(token?XR_XIR_I64:XR_XIR_UNIT);
+    if(token)return !member->parameters && !member->parameter_count &&
+        member->result==XR_NATIVE_TERM_I64 && !parameters && !count && result==XR_XIR_I64;
     const XrNativeParameter *parameter=member->parameters;
     return parameter && member->parameter_count==1 && count==1 && parameters && parameters[0]==XR_XIR_I64 &&
-        parameter->name && !strcmp(parameter->name,alive?"id":"cpu") && parameter->type_text && !strcmp(parameter->type_text,"i64") &&
+        parameter->name && !strcmp(parameter->name,alive?"id":pin?"cpu":"microseconds") && parameter->type_text && !strcmp(parameter->type_text,"i64") &&
         parameter->type==XR_NATIVE_TERM_I64 && !parameter->optional && !parameter->variadic &&
-        member->result==XR_NATIVE_TERM_BOOL && result==XR_XIR_BOOL;
+        member->result==(pin || alive?XR_NATIVE_TERM_BOOL:XR_NATIVE_TERM_UNIT) &&
+        result==(pin || alive?XR_XIR_BOOL:XR_XIR_UNIT);
 }
 static inline bool xir_sys_native_scope(const XrXirDeclarations *declarations,
     uint32_t function,uint32_t count) {

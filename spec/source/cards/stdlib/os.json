@@ -1,5 +1,5 @@
 {
   "module": "os",
-  "summary": "Operating system interface (environment, bounded process-byte capture, signals)",
-  "lead": "Operating system interface with byte-preserving, independently bounded stdout and stderr capture. Load averages are absent when unavailable; an actual observation contains three samples. Query failures are errors, not absence."
+  "summary": "Operating system interface (arguments, environment, host facts, child processes, pipes)",
+  "lead": "Operating system interface. `os.args()` and `os.env(name)` read host text and throw `Utf8Error` when it is not UTF-8; `os.argsBytes()` and `os.envBytes(name)` return the bytes. `os.run(program, args)` runs a program to its end and returns an `Output` with bounded stdout and stderr bytes, `text()` and `status()`; `os.start` returns a `Process` at once, and `os.startDetached` starts one that outlives this program. Arguments are passed unchanged, without a shell; `os.runShell(command)` uses the system shell. A program that does not start throws a `ProcessError`; a nonzero exit code is an `ExitStatus`, not an error. `os.pipe()` connects the streams of children. Load averages are absent when unavailable; an actual observation contains three samples."
 }

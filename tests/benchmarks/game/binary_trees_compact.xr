@@ -1,5 +1,7 @@
 // Binary Trees Benchmark - Compact mode version
 // Uses a named recursive class for child links.
+import os
+
 final class Tree {
     left: Tree?
     right: Tree?
@@ -59,5 +61,5 @@ fn run(maxDepth: i64) {
 }
 
 // Read depth from command line, default 16
-var maxDepth = len(process.args) > 0 ? i64.tryParse(process.args[0]) ?? 16 : 16
+var maxDepth = len(os.args()) > 0 ? i64.tryParse(os.args()[0]) ?? 16 : 16
 run(maxDepth)

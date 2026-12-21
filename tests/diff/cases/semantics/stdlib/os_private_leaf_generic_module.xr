@@ -3,4 +3,4 @@
 // invokes root and checks that its process id is positive.
 import os
 
-fn root() -> i64 { return os.getpid() }
+fn root() -> i64 { return os.pid() }

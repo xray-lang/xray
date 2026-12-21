@@ -203,72 +203,6 @@ static void scope_open_oom(XrtScheduler *scheduler, size_t fatal_at) {
     xrt_billing_owner_fail_after(scheduler->billing,SIZE_MAX);
 }
 
-static void pipe_body_failure(void *context) {
-    (void)context;
-    CHECK(xrt_fail_cancel(xrt_exec_current(), 1) == XRT_STATUS_CANCEL);
-}
-
-static void scope_pending_pipe_failure(void *context) {
-    const bool fail_close = *(const bool *)context;
-    XrtScheduler *scheduler = xrt_execution_tasks();
-    XrtTaskScope *scope = xrt_native_scope_open_reserved(sizeof(int64_t), 1);
-    int64_t reader[2] = {-1, -1}, writer[2] = {-1, -1};
-    CHECK(xrt_native_pipe_open(&reader[0], &writer[0], 1));
-    CHECK(xrt_native_pipe_open(&reader[1], &writer[1], 1));
-    ScopeWorker worker = {0};
-    CHECK(xrt_sched_promise(scheduler, &worker.input) == XRT_MANAGED_OK);
-    CHECK(xrt_sched_promise(scheduler, &worker.cleanup) == XRT_MANAGED_OK);
-    xrt_native_task_release(scope_worker_spawn(scheduler, scope, &worker), 1);
-    CHECK(xrt_sched_drain(scheduler) == XRT_MANAGED_OK && worker.starts == 1);
-
-    CHECK(!xrt_native_pipe_call_checked(pipe_body_failure, NULL, 1));
-    CHECK(xrt_native_scope_accept_pipe_failure(scope));
-    void *frame = NULL;
-    XrtTaskResult result = {0};
-    XrtTaskHandle join = xrt_native_scope_poll(scope, &frame, &result, 2);
-    CHECK(frame && join);
-    CHECK(xrt_sched_drain(scheduler) == XRT_MANAGED_OK && worker.resumes == 1 && !worker.drops);
-    CHECK(xrt_sched_resolve(scheduler, worker.cleanup, (XrtTaskResult){.value=19}) == XRT_MANAGED_OK);
-    CHECK(xrt_sched_await(scheduler, join, &result) == XRT_MANAGED_OK);
-    CHECK(worker.cleanups == 1 && worker.drops == 1);
-    CHECK(result.failure && result.failure->kind == XRT_FAILURE_VALUE && result.failure->detail.value.source_id == 1);
-    xrt_native_task_frame_free(frame);
-    xrt_native_task_release(worker.input, 1);
-    xrt_native_task_release(worker.cleanup, 1);
-    CHECK(!xrt_sched_cancel_masked(scheduler));
-    xrt_sched_set_cancel_mask(scheduler, true);
-    xrt_native_scope_capture_drained(scope, 2);
-    CHECK(!xrt_sched_cancel_masked(scheduler));
-    CHECK(!scheduler->scopes && !xrt_sched_live(scheduler));
-    for (unsigned pipe = 0; pipe < 2; ++pipe) {
-        xrt_native_exec_pipe_cleanup_close(reader[pipe], writer[pipe], 2);
-        CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
-        CHECK(!xrt_native_exec_pipe_close(reader[pipe], writer[pipe], 2));
-    }
-    if (fail_close) {
-        xrt_fatal_status(xrt_exec_current(), XR_XIR_VALUE_IO, 2);
-    }
-    CHECK(xrt_fail_pipe_call(1) == XRT_STATUS_CANCEL);
-}
-
-static void scope_pipe_pending_checks(void) {
-    const XrtSourceLocation source[] = {{"wait.xr",7,1,1,1,1},{"close.xr",8,2,1,2,1}};
-    XrtLocationOwner *locations = NULL;
-    CHECK(xrt_locations_create(source,2,&locations) == XRT_LOCATION_OK);
-    {
-        bool fail_close = false;
-        XrtExecutionFailure caught = {0};
-        XrtValueRoot values = {0};
-        CHECK(xrt_run_embedded_owned(locations,&caught,scope_pending_pipe_failure,&fail_close,&values) ==
-            XRT_EXECUTION_FAILURE);
-        CHECK(xrt_value_root_empty(&values));
-        CHECK(caught.kind == XRT_FAILURE_VALUE);
-        CHECK(caught.detail.value.status == XR_XIR_VALUE_CANCELLED && caught.detail.value.source_id == 1);
-        xrt_execution_failure_drop(&caught);
-    }
-    xrt_locations_release(locations);
-}
-
 static void scope_kernel(void *context) {
     XrtScheduler *s = xrt_execution_tasks();
     scope_open_oom(s,SIZE_MAX);
@@ -410,12 +344,6 @@ static void scope_deaths(const XrtLocationOwner *locations) {
     if (vm_death_enter_report(__func__, __LINE__, 1, "-", double_fault, strlen(double_fault), 70, "")) {
         unsigned trial = 8;
         (void)xrt_run_embedded(where,&failure,scope_death_trial,&trial);
-        exit(2);
-    }
-    if (vm_death_enter_report(__func__, __LINE__, 1, "-", double_fault, strlen(double_fault), 70, "")) {
-        bool close_failed = true;
-        XrtValueRoot values = {0};
-        (void)xrt_run_embedded_owned(where,&failure,scope_pending_pipe_failure,&close_failed,&values);
         exit(2);
     }
     xrt_locations_release(where);

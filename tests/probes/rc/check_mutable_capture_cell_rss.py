@@ -158,7 +158,7 @@ def main() -> int:
     source = args.source.resolve()
     cwd = source.parents[3]
     max_growth = args.max_growth_mib * 1024 * 1024
-    assert_bounded("VM", [str(xray), "run", str(source), "--"], cwd, args.small, args.large,
+    assert_bounded("VM", [str(xray), "run", str(source)], cwd, args.small, args.large,
                    max_growth)
 
     with tempfile.TemporaryDirectory(prefix="xray-task254-") as temp:

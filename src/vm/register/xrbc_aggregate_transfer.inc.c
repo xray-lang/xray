@@ -35,7 +35,7 @@ static bool rbc_aggregate_state_transfer(RbcStringAdmission *s, XrRbcAggregateAc
 }
 
 static bool rbc_nullable_transfer(RbcStringAdmission *s, XrRbcAggregateAccess access) {
-    bool process = access.operation == XR_RBC_NULLABLE_PROCESS_WAIT;
+    bool process = access.operation == XR_RBC_NULLABLE_PROCESS_POLL;
     if (process && rbc_array_state(s, access.result) != RBC_BITS) return false;
     bool direct = process || access.operation == XR_RBC_NULLABLE_NONE || access.operation == XR_RBC_NULLABLE_IDENTITY;
     if (direct) { s->aggregates[access.destination] = 1; return true; }
@@ -82,8 +82,6 @@ static bool rbc_aggregate_transfer(RbcStringAdmission *s, uint32_t index) {
     if (access.operation == XR_RBC_FUNCTION_REFERENCE) {
         uint32_t frame_scope = 0;
         if (access.destination) {
-            size_t home = s->function->aggregate_value_count + access.destination - 1;
-            if (s->aggregates[home]) return false;
             for (uint32_t p = 0; p < access.count; ++p) {
                 XrRbcArrayLocation location = s->function->aggregate_operands[access.first + p];
                 uint8_t state = rbc_array_state(s, location);
@@ -94,13 +92,14 @@ static bool rbc_aggregate_transfer(RbcStringAdmission *s, uint32_t index) {
                 if (kind == XR_RBC_STATE ? state != RBC_STATE_BORROWED :
                     kind == XR_RBC_I64_BINDING ? state != RBC_CELL_BORROWED : state != RBC_BITS) return false;
             }
-            s->aggregates[home] = 1;
+            if (!rbc_environment_build(s, access.destination, 0)) return false;
         }
         uint32_t r = access.result.index;
         if (s->state[r] != RBC_EMPTY && !rbc_function_state(s->state[r])) return false;
         s->state[r] = !access.destination ?
             RBC_FUNCTION_OWNED : RBC_FUNCTION;
         s->origin[r] = access.slot;
+        rbc_environment_register_define(s, r, access.destination ? rbc_environment_bit(access.destination) : 0);
         rbc_scope_define(s, r, s->state[r] == RBC_FUNCTION && rbc_scope_captured_cells(s->function) ?
             frame_scope : rbc_scope_current(s));
         return true;

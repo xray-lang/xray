@@ -125,7 +125,7 @@ HOST_C_FIXTURE_EXACT_TYPE_RE = re.compile(
 # The emitter no longer names host warnings; a scalar rename that reaches one is
 # still rejected here.
 HOST_ENTRY_ABI_EXPECTATION = Path("tests/cli/run_lir_commands.py")
-HOST_ENTRY_ABI_REQUIRED = 'int main(int argc, char **argv)'
+HOST_ENTRY_ABI_REQUIRED = 'int main(void)'
 HOST_ENTRY_ABI_FORBIDDEN = re.compile(r"\b(?:i64|u8|f64)\s+main\s*\(")
 HOST_WARNING_FORBIDDEN = "-Wimplicit-i64-conversion"
 LSP_CANONICAL_DOC_EXPECTATION = Path("tests/unit/lsp/test_lsp_document.c")
@@ -632,7 +632,7 @@ def self_test() -> int:
         for rel in PUBLIC_BINDING_FILES + PUBLIC_TEXT_FILES + SCRIPT_SOURCE_OWNERS:
             _write(root / rel, "exact surface\n")
         _write(root / "src/frontend/parser/xparse_type.c", "exact scalar parser\n")
-        entry_expectation = 'assert "int main(int argc, char **argv)" in generated_text\n'
+        entry_expectation = 'assert "int main(void)" in generated_text\n'
         _write(root / HOST_ENTRY_ABI_EXPECTATION, entry_expectation)
         _write(root / "tests/unit/module/host_fixture.c",
                'write_fixture_file("oracle.c", "int x(void) { return 1; }\\n");\n')

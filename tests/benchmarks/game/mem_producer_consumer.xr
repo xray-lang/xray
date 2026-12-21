@@ -7,6 +7,8 @@
 // Usage: xray gc_producer_consumer.xr -- [iterations]
 
 // A queue has shared mutable identity; its elements keep their declared value type.
+import os
+
 final class Queue<T> {
     data: Array<T?>
     head: i64
@@ -133,5 +135,5 @@ fn run(n: i64) {
     print("Phase 3 (cross-ref x" + (n * 100) + "): checksum=" + checksum)
 }
 
-var n = len(process.args) > 0 ? i64.tryParse(process.args[0]) ?? 500 : 500
+var n = len(os.args()) > 0 ? i64.tryParse(os.args()[0]) ?? 500 : 500
 run(n)

@@ -1,3 +1,4 @@
+import os
 fn isJsonInt(value: JSON.Value) -> i64 {
     return JSON.isInt(value) ? 1 : 0
 }
@@ -13,7 +14,7 @@ fn run(n: i64) -> i64 {
 }
 
 var iterations = 200000
-if (len(process.args) > 0) {
-    iterations = i64.tryParse(process.args[0]) ?? iterations
+if (len(os.args()) > 0) {
+    iterations = i64.tryParse((try! os.args())[0]) ?? iterations
 }
 print(run(iterations))

@@ -11,6 +11,7 @@
 #include "xmalloc.h"
 #include "xio_policy.inc.h"
 #include "../shared/xr_win_utf.h"
+#include "../shared/xr_wtf8_core.h"
 typedef enum XrWinPathStatus {
     XR_WIN_PATH_OK, XR_WIN_PATH_INVALID, XR_WIN_PATH_LIMIT, XR_WIN_PATH_OOM
 } XrWinPathStatus;
@@ -342,6 +343,21 @@ static inline XrOsIoStatus xr_win_utf16_text_owned(const XrOsIoPolicy *policy,
     else *output = bytes;
     return io.status;
 }
+/* Host text as bytes: an unpaired surrogate is kept instead of refused. */
+static inline XrOsIoStatus xr_win_utf16_bytes_owned(const XrOsIoPolicy *policy,
+    const wchar_t *text, char **output) {
+    if (!io_policy_valid(policy) || !text || !output) return XR_OS_IO_BAD_ARGUMENT;
+    XrIoContext io = {policy, XR_OS_IO_OK};
+    const size_t units = wcslen(text);
+    if (units > (SIZE_MAX - 1) / 3) return XR_OS_IO_OVERFLOW;
+    const size_t size = xr_wtf8_from_utf16((const uint16_t *)text, units, NULL);
+    char *bytes = io_alloc(&io, size + 1);
+    if (!bytes) return io.status;
+    (void)xr_wtf8_from_utf16((const uint16_t *)text, units, bytes);
+    bytes[size] = 0;
+    *output = bytes;
+    return XR_OS_IO_OK;
+}
 static inline void xr_win_utf8_arguments_free(int count, char **arguments) {
     if (!arguments) return;
     for (int i = 0; i < count; ++i) xr_free(arguments[i]);
@@ -354,7 +370,7 @@ static inline char **xr_win_utf16_arguments(int count, wchar_t **arguments, XrWi
     if (!result) { *status = XR_WIN_PATH_OOM; return NULL; }
     for (int i = 0; i < count; ++i) {
         XrOsIoPolicy policy = xr_os_io_system_policy();
-        XrOsIoStatus converted = xr_win_utf16_text_owned(&policy, arguments[i], &result[i]);
+        XrOsIoStatus converted = xr_win_utf16_bytes_owned(&policy, arguments[i], &result[i]);
         *status = converted == XR_OS_IO_OK ? XR_WIN_PATH_OK : converted == XR_OS_IO_OVERFLOW ? XR_WIN_PATH_LIMIT :
             converted == XR_OS_IO_OUT_OF_MEMORY ? XR_WIN_PATH_OOM : XR_WIN_PATH_INVALID;
         if (!result[i]) { xr_win_utf8_arguments_free(count, result); return NULL; }

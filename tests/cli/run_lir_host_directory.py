@@ -81,6 +81,7 @@ def main() -> None:
             "cleanup_next": f"{name}\ntrue\n".encode(), "cleanup_next_non_tail": f"{name}\ntrue\n".encode(),
             "cleanup_loop": b"3\n0\n", "cleanup_loop_late_control": b"7\n3\n",
             "cleanup_loop_retired": b"2\n0\n",
+            "cleanup_loop_path_reused": b"3\n",
             "cleanup_loop_live_owner": b"2\n1\n1\n0\n1\n0\n",
             "cleanup_loop_present_name": b"7\n0\n",
             "cleanup_loop_path_formal": b"1\n1\n0\n-1\n",
@@ -122,11 +123,9 @@ def main() -> None:
             "cleanup_loop_checked_append_close_failure": append_close,
         }
         partial = point("CleanupPartial", "defer { __dirClose(second)")
-        reused = point("LoopPathReused", "return len(directory.toString())")
         rejections = {
             "private_leaf": f"{fixtures / 'private_leaf.xr'}:1:1: error: import requires an exported declaration\n",
             "cleanup_partial": f"{io_source}:{partial}: cleanup frontier, captures or exit order is invalid\n",
-            "cleanup_loop_path_reused": f"{io_source}:{reused}: CLASS_METHOD_REF is not supported by LIR lowering yet\n",
         }
 
         def execute(index, case):

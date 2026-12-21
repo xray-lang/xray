@@ -40,8 +40,6 @@ typedef struct XrtValueBinding {
     struct XrOsFileMetadataOwner *metadata;
 } XrtValueBinding;
 typedef XrOsIoStatus (*XrtMetadataCloser)(struct XrOsFileMetadataOwner *);
-struct XrOsEnvironmentSnapshot;
-typedef XrOsIoStatus (*XrtEnvironmentSnapshotCloser)(struct XrOsEnvironmentSnapshot *);
 
 /* One synchronous thread binding is restored on every normal or failed exit. */
 XR_FUNC XrtValueBinding xrt_value_root_bind(XrtValueBinding);

@@ -2,15 +2,16 @@
 // 惊群测试 (Thundering Herd)
 // N 个协程同时等待同一个 channel，然后一次性全部唤醒
 // 测试调度器在大量协程同时就绪时的处理效率
+import os
 import time
 
 var N = 10000    // 等待协程数
 var ROUNDS = 10  // 轮数
-if (len(process.args) > 0) {
-    N = i64.tryParse(process.args[0]) ?? N
+if (len(os.args()) > 0) {
+    N = i64.tryParse((try! os.args())[0]) ?? N
 }
-if (len(process.args) > 1) {
-    ROUNDS = i64.tryParse(process.args[1]) ?? ROUNDS
+if (len(os.args()) > 1) {
+    ROUNDS = i64.tryParse((try! os.args())[1]) ?? ROUNDS
 }
 
 print("=== Thundering Herd 测试 ===")

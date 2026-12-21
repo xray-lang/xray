@@ -1,7 +1,7 @@
 // Deterministic local server benchmark. The runner owns the client peer.
 import net
 import os
-var port = i64.tryParse(os.getenv("XRAY_BENCH_PORT")!)!
+var port = i64.tryParse(os.env("XRAY_BENCH_PORT")!)!
 var listener = net.listen(port, 8)
 var conn = net.accept(listener)!
 var buf = Array<u8>(4)

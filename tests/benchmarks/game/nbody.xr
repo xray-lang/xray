@@ -1,3 +1,5 @@
+import os
+
 /*
 ** nbody.xr - N-Body Benchmark Xray版本
 **
@@ -172,7 +174,7 @@ fn advance(bodies: ref Array<Body>, dt: f64) {
 // 主程序
 fn main() {
     // 迭代次数（从命令行读取，默认 500000）
-    var n = len(process.args) > 0 ? i64.tryParse(process.args[0]) ?? 500000 : 500000
+    var n = len((try! os.args())) > 0 ? i64.tryParse((try! os.args())[0]) ?? 500000 : 500000
     // 创建天体系统
     var bodies = createBodies()
     // 初始化：调整动量使系统质心静止

@@ -1,5 +1,7 @@
 // Binary Trees Benchmark - Map-backed node version.
 
+import os
+
 class MapTree {
     children: Map<string, MapTree?>
 
@@ -48,5 +50,5 @@ fn run(maxDepth: i64) {
     print("long lived tree of depth ${maxDepth}\t check: ${checksum(longLivedTree)}")
 }
 
-var maxDepth = len(process.args) > 0 ? i64.tryParse(process.args[0]) ?? 16 : 16
+var maxDepth = len(os.args()) > 0 ? i64.tryParse(os.args()[0]) ?? 16 : 16
 run(maxDepth)

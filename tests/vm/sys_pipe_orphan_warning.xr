@@ -1,4 +1,0 @@
-import sys
-
-sys.Pipe.open()
-print("pipe-orphan")

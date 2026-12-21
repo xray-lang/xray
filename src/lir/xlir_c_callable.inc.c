@@ -168,8 +168,8 @@ static bool c_callable_admit(LirC *c, const XrLirInstructionView *v) {
         }
         c->runtime |= owned;
         if (v->operand_count) {
-            if (!owned && fact.constructor_may_repeat) {
-                c_error(c,XR_LIR_C_UNSUPPORTED,"reentered Frame environments require independent capture snapshots"); return false;
+            if (!owned && fact.environment_may_linger) {
+                c_error(c,XR_LIR_C_UNSUPPORTED,"a closure of an earlier round is used after its captures are written again"); return false;
             }
             for (uint32_t p = 0; p < v->operand_count; ++p) {
                 XrLirType type = c_value_type(c,v->operands[p]); XrLirTypeLayout layout;

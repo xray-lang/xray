@@ -64,7 +64,7 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_HOST_FILE_OPEN_WRITE, XR_RBC_VALUE_HOST_FILE_CLOSE, XR_RBC_VALUE_HOST_FILE_WRITE,
     XR_RBC_VALUE_HOST_FILE_STANDARD, XR_RBC_VALUE_HOST_FILE_FLUSH,
     XR_RBC_VALUE_STRING_BYTE_LENGTH,
-    XR_RBC_VALUE_HOST_PATH_CLASS, XR_RBC_VALUE_HOST_FILE_READ, XR_RBC_VALUE_HOST_OPTIONAL_STRING_QUERY,
+    XR_RBC_VALUE_HOST_PATH_CLASS, XR_RBC_VALUE_HOST_FILE_READ, XR_RBC_VALUE_HOST_BYTES_QUERY,
     /* A textual leaf: the callable in index selects creation or path query. */
     XR_RBC_VALUE_HOST_TEXT_RESULT,
     /* Directory uses a checked callable id and a scalar or managed home. */
@@ -157,10 +157,9 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_HOST_LOAD_AVERAGE,
     XR_RBC_VALUE_HOST_PROCESS_SIGNAL, XR_RBC_VALUE_HOST_ENVIRONMENT_EDIT,
     XR_RBC_VALUE_NET_ACCEPT, XR_RBC_VALUE_NET_ACCEPT_DEADLINE,
-    XR_RBC_VALUE_HOST_ENVIRONMENT_SNAPSHOT,
     XR_RBC_VALUE_BUFFER_ALLOC, XR_RBC_VALUE_BUFFER_LENGTH,
     XR_RBC_VALUE_HOST_CHDIR, XR_RBC_VALUE_BUFFER_BORROW_PTR,
-    XR_RBC_VALUE_HOST_PIPE_OPEN, XR_RBC_VALUE_HOST_PIPE_CLOSE,
+    XR_RBC_VALUE_HOST_PIPE_OPEN, XR_RBC_VALUE_HOST_TOKEN_CLOSE,
     XR_RBC_VALUE_BUFFER_RESIZE, XR_RBC_VALUE_HOST_CHMOD,
     XR_RBC_VALUE_BUFFER_PTR_READONLY, XR_RBC_VALUE_BUFFER_PTR_OFFSET,
     XR_RBC_VALUE_BUFFER_PTR_LOAD, XR_RBC_VALUE_BUFFER_PTR_STORE,
@@ -170,7 +169,6 @@ typedef enum XrRbcValueOperation {
     /* Net TLS borrows source storage and other hostname, reads the deadline
      * from window and borrows the one ALPN byte array in the argument span. */
     XR_RBC_VALUE_NET_TLS_HANDSHAKE,
-    XR_RBC_VALUE_HOST_ONCE_GATE, XR_RBC_VALUE_HOST_ONCE_ACQUIRE,
     XR_RBC_VALUE_NET_CONN_SET_DEADLINE,
     /* An owned Net read takes source storage, other is the length bound and
      * window is the absolute deadline. The result owns a nullable byte Array. */
@@ -198,15 +196,11 @@ typedef enum XrRbcValueOperation {
      * released its owners. */
     XR_RBC_VALUE_FAIL_RETURN,
     XR_RBC_VALUE_NET_LISTENER_CODE, XR_RBC_VALUE_NET_STREAM_READ_OWNED, XR_RBC_VALUE_NET_WRITE,
-    XR_RBC_VALUE_CHECKED_PIPE_CALL, XR_RBC_VALUE_NET_CONN_SHUTDOWN, XR_RBC_VALUE_NET_READ_INTO,
-    XR_RBC_VALUE_NET_SOCKET_FD, XR_RBC_VALUE_HOST_EXEC_SHELL_SPAWN,
+    XR_RBC_VALUE_NET_CONN_SHUTDOWN, XR_RBC_VALUE_NET_READ_INTO,
+    XR_RBC_VALUE_NET_SOCKET_FD,
     XR_RBC_VALUE_CHECKED_STRING_RECV, XR_RBC_VALUE_NET_TLS_PROTOCOL,
     XR_RBC_VALUE_HOST_PROCESS_SPAWN, XR_RBC_VALUE_NET_SOCKET_ERRNO, XR_RBC_VALUE_NET_UDP_BIND,
-    XR_RBC_VALUE_HOST_PIPE_CLEANUP_CLOSE, XR_RBC_VALUE_HOST_PIPE_CLEANUP_FINISH,
-    XR_RBC_VALUE_TASK_CAPTURE_RESULT,
-    XR_RBC_VALUE_CHECKED_CAPTURE_NEW, XR_RBC_VALUE_SCOPE_AWAIT_RESULT,
-    XR_RBC_VALUE_CHECKED_CAPTURE_BYTE, XR_RBC_VALUE_CHECKED_PROCESS_WAIT,
-    XR_RBC_VALUE_CHECKED_CAPTURE_PUSH, XR_RBC_VALUE_CHECKED_CAPTURE_EMPTY,
+    XR_RBC_VALUE_TASK_BYTES_RESULT, XR_RBC_VALUE_SCOPE_AWAIT_RESULT,
     XR_RBC_VALUE_NET_UDP_MULTICAST_BIND, XR_RBC_VALUE_NET_UDP_SEND,
     XR_RBC_VALUE_NET_UDP_PEER_HOST, XR_RBC_VALUE_NET_UDP_PEER_PORT,
     XR_RBC_VALUE_CLASS_REFERENCE_CLEAR, XR_RBC_VALUE_NET_TLS_SERVER_CONTEXT,
@@ -297,24 +291,10 @@ static inline bool rbc_value_checked_managed(XrRbcValueOperation operation) {
         operation == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE || operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_PUSH ||
         operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64 || operation == XR_RBC_VALUE_CHECKED_DIRECT_CALL ||
         operation == XR_RBC_VALUE_CHECKED_NULLABLE_I64_UNWRAP ||
-        operation == XR_RBC_VALUE_CHECKED_PIPE_CALL || operation == XR_RBC_VALUE_CHECKED_STRING_RECV ||
-        operation == XR_RBC_VALUE_CHECKED_CAPTURE_NEW ||
-        operation == XR_RBC_VALUE_SCOPE_AWAIT_RESULT || operation == XR_RBC_VALUE_CHECKED_CAPTURE_BYTE ||
-        operation == XR_RBC_VALUE_CHECKED_PROCESS_WAIT || operation == XR_RBC_VALUE_CHECKED_CAPTURE_PUSH ||
-        operation == XR_RBC_VALUE_CHECKED_CAPTURE_EMPTY;
+        operation == XR_RBC_VALUE_CHECKED_STRING_RECV || operation == XR_RBC_VALUE_SCOPE_AWAIT_RESULT;
 }
 static inline bool rbc_value_checked_primitive(XrRbcValueOperation operation) {
     return operation == XR_RBC_VALUE_HOST_DIRECTORY_NEXT_CHECKED || rbc_value_checked_managed(operation);
-}
-
-static inline XrRbcValueAccess rbc_capture_new_access(XrRbcValueAccess access) {
-    return (XrRbcValueAccess){.operation=XR_RBC_VALUE_CLASS_NEW,.result=access.result,.first=access.first,
-        .count=access.index ? access.index : 2};
-}
-
-static inline XrRbcValueAccess rbc_capture_push_access(XrRbcValueAccess access) {
-    return (XrRbcValueAccess){.operation=XR_RBC_VALUE_ARRAY,.index=XR_LIR_ARRAY_OP_PUSH,
-        .first=access.first,.count=2,.window=access.index};
 }
 
 /* A read operand of an owner word, resolved once at emission: the payload
@@ -396,7 +376,6 @@ typedef struct XrRbcValueCode {
     size_t display_count;
     const uint32_t *scope_values; /* Physical scope ordinal -> original SSA capability. */
     uint32_t scope_count;
-    uint32_t process_constructor_source; /* Eager allocation uses the verified constructor's first owning instruction. */
 } XrRbcValueCode;
 
 static inline bool rbc_value_boolean(const XrRbcValueCode *code, uint32_t value) {

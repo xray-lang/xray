@@ -1,0 +1,16 @@
+fn edits() {
+    var doc: JSON.Object = {"live": null}
+    for (i in [1, 2, 3]) {
+        defer { print("cleanup") }
+        try {
+            JSON.set(doc, ["current"], i)
+            JSON.set(doc, ["absent", "deeper"], i)
+            print("unreachable")
+        } catch (error: JSON.PathError) {
+            print(error == JSON.PathError.NotFound)
+        }
+    }
+    print(try! JSON.stringify(doc))
+}
+
+edits()

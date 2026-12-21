@@ -50,10 +50,11 @@ typedef struct XrLirCallableValueFact {
     XrLirScopedValueKind kind;
     XrLirType cell_payload;
     XrLirCellTransport cell_transport;
-    /* Only a captured FRAME FUNCTION_REF uses this fact. False proves its
-     * block cannot repeat within one activation; true requires independent
+    /* Only a captured FRAME FUNCTION_REF uses this fact. False proves that
+     * no use can see the environment of an earlier execution, so the
+     * constructor may write the same one again; true requires independent
      * capture snapshots. Other rows leave it false without an execution proof. */
-    bool constructor_may_repeat;
+    bool environment_may_linger;
 } XrLirCallableValueFact;
 
 typedef struct XrLirCallableFunctionFacts {

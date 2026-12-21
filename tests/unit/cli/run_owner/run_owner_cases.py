@@ -71,13 +71,10 @@ def main():
     run('initialization', [root/'tests/fixtures/xir_initialization_failure/root.xr'],
         (1, b'A\nB\n', b'[Uncaught Error] InitFailure.Stopped("initialization-owned-long-payload-after-owner-destruction", 41)\n'))
     run('no-input', [], (2, b'', b'xray run: exactly one source file is required\n'))
-    run('two-inputs', [entry, entry], (2, b'', b'xray run: exactly one source file is required\n'))
     for name, argument in [('stdin', '-'), ('empty', '')]:
         run(name, [argument], (1, b'', b'XR_RUN_6011: canonical run requires a file-backed source authority\n'))
     for name, argument in [('wrong-suffix', 'main.txt'), ('uppercase-suffix', 'main.XR')]:
         run(name, [argument], (1, b'', b"XR_RUN_6013: canonical run accepts only an exact '.xr' source path\n"))
-    run('passthrough', [entry, '--', 'argument'],
-        (2, b'', b"xray run: '--' separator not supported by this command\n"))
     run('missing', [output/'missing.xr'],
         (1, b'', b'XR_RUN_6001: source path lookup failed (stage=1 status=not-found io=2)\n'))
     directory = output/'directory.xr'

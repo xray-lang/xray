@@ -156,7 +156,7 @@ XR_UNUSED static bool task_managed_argument_matches(XrtTaskArgument value) {
     case XRT_TASK_ARGUMENT_RECEIVER_I64: return xrt_channel_endpoint_matches(value.as.managed, XRT_VALUE_RECEIVER_I64);
     case XRT_TASK_ARGUMENT_SENDER_STRING: return xrt_channel_endpoint_matches(value.as.managed, XRT_VALUE_SENDER_STRING);
     case XRT_TASK_ARGUMENT_RECEIVER_STRING: return xrt_channel_endpoint_matches(value.as.managed, XRT_VALUE_RECEIVER_STRING);
-    case XRT_TASK_ARGUMENT_PRELUDE_CLASS: return xrt_class_task_argument_backing(value.as.managed);
+    case XRT_TASK_ARGUMENT_SHARED_CLASS: return xrt_class_shared_backing(value.as.managed);
     case XRT_TASK_ARGUMENT_NET_LISTENER: return xrt_class_net_backing_storage(value.as.managed) == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE;
     case XRT_TASK_ARGUMENT_NET_CONN: return xrt_class_net_backing_storage(value.as.managed) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE;
     case XRT_TASK_ARGUMENT_STRING: return xrt_backing_string_matches(value.as.managed);

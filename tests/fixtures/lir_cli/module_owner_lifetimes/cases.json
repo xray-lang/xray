@@ -16,7 +16,7 @@
   },
   "defer_exec": {
     "exit": 0,
-    "stdout": "body\ntrue\n",
+    "stdout": "body\nhi\n\ntrue\n",
     "stderr": ""
   },
   "defer_module_reads": {

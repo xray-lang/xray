@@ -6,6 +6,7 @@
 // 2. 使用正则表达式去除描述行和换行符，记录清理后长度
 // 3. 使用 9 个 DNA 模式匹配并计数
 // 4. 使用 5 个"魔术"正则模式替换，记录最终长度
+import os
 import regex
 
 // 计数正则匹配次数（使用新的 regex.count API）
@@ -70,7 +71,7 @@ fn main() throws(regex.RegexError) {
     // 生成测试数据（从命令行读取，默认 100000）
     // n = 100000 生成约 1MB 数据，用于基准测试
     // n = 1000 生成约 10KB 数据，用于快速验证
-    var n = len(process.args) > 0 ? i64.tryParse(process.args[0]) ?? 100000 : 100000
+    var n = len((try! os.args())) > 0 ? i64.tryParse((try! os.args())[0]) ?? 100000 : 100000
     var data = generateFasta(n)
     var initialLen = len(data.bytes())
     // 步骤 1：移除 FASTA 描述行和换行符

@@ -1,7 +1,7 @@
 import os
 
 const name = os.username()
-const home = os.homedir()
+const home = os.homeDir()
 print(name != null && len(name!) > 0)
-print(home != null && len(home!) > 0)
-print(home != null && home! == "xray-home-override")
+print(home != null && len(home!.raw) > 0)
+print(home != null && home!.raw == "xray-home-override")

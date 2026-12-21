@@ -113,13 +113,6 @@ static bool lower_array_cells_inventory(LowerFunction *f) {
             cells->indices[v] = ++count;
         }
     XR_DCHECK(count == cells->count, "physical Cell inventory keeps one owner per constructor");
-    uint32_t capture_owner = 0;
-    if (f->capture_byte_cell) {
-        uint32_t value = f->values[f->capture_byte_cell - 1].id;
-        if (!value || value > function->value_count || !cells->indices[value - 1])
-            return lower_unsupported(c, "capture append lost its local byte buffer");
-        capture_owner = cells->indices[value - 1];
-    }
     for (uint32_t v = 0; v < function->value_count; ++v) {
         const XrLirInstructionView *op = xr_lir_internal_value_definition(function, v + 1);
         if (op && (op->op == XR_LIR_ARRAY_BORROW || op->op == XR_LIR_MAP_BORROW || op->op == XR_LIR_SET_BORROW ||
@@ -141,21 +134,11 @@ static bool lower_array_cells_inventory(LowerFunction *f) {
             }
             frontier = parent;
         }
-        if (capture_owner && lower_cleanup_nil_return(c, f->source, &f->source->blocks[b])) {
-            /* This return has no data use. Keep the buffer through its
-             * lexical close and retire it on the exit itself. */
-            cells->use[(size_t)b * cells->count + capture_owner - 1] |= LOWER_CELL_LIVE_USE;
-        }
-        /* A body-local guard moves ordinary execution to a fresh block whose
-         * failure successors retire the buffer independently. */
-        uint32_t guarded_exit = capture_owner && f->exits && f->exits[b].id && f->exits[b].id != f->blocks[b].id ?
-            f->exits[b].id : 0;
         /* A failure edge splits a body into pieces joined by the normal
          * edges of their FAIL_BR terminators. */
         for (uint32_t id = f->blocks[b].id, piece = 0; id && piece <= function->block_count; ++piece) {
             const XrLirBlockData *block = &function->blocks[id - 1];
             lower_array_cells_scan_body(cells, b, block);
-            uint32_t current = id;
             id = 0;
             if (block->instruction_count) {
                 const XrLirInstructionView *term = &block->instructions[block->instruction_count - 1].view;
@@ -164,9 +147,6 @@ static bool lower_array_cells_inventory(LowerFunction *f) {
                 if (term->op == XR_LIR_CHECKED_EMPTY_ARRAY)
                     lower_array_cells_scan_body(cells, b, &function->blocks[term->edges[0].target - 1]);
                 if (term->op == XR_LIR_FAIL_BR && block->terminated) id = term->edges[0].target;
-                else if (guarded_exit && current != guarded_exit &&
-                    (xr_lir_pending_cleanup_failure(term->op) || term->op == XR_LIR_CHECKED_EMPTY_ARRAY))
-                    id = term->edges[0].target;
             }
         }
         const XrXirInstruction *call = lower_term(c, f->source, b);

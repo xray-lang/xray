@@ -3838,13 +3838,6 @@ static bool source_resolved_identity(SourceContext *ctx, const XrModuleSpec *spe
 #include "xxir_source_unicode.inc.c"
 #include "xxir_source_crypto.inc.c"
 #include "xxir_source_math.inc.c"
-static bool source_optional_pipe_tokens(SourceContext *ctx, XrXirType *result) {
-    XrXirCallableParameter *pair = source_alloc(ctx, 2, sizeof(*pair));
-    if (!pair) return false;
-    pair[0] = pair[1] = (XrXirCallableParameter){.type=XR_XIR_I64};
-    return source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_TUPLE,.parameters=pair,.parameter_count=2}, result) &&
-        source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_NULLABLE,.element=*result}, result);
-}
 #include "xxir_source_sys.inc.c"
 #include "xxir_source_net.inc.c"
 #include "xxir_source_path_native.inc.c"
@@ -4002,7 +3995,7 @@ static bool collect_declarations(SourceContext *ctx) {
     for(uint32_t m=0;m<count;++m) {
         if(!source_request_poll(ctx,NULL))return false;
         if(!source_os_module(ctx,m) || source_owned_checked(&ctx->graph->specs[m]))continue;
-        uint32_t natives=(uint32_t)(sizeof(xir_os_native_ids)/sizeof(*xir_os_native_ids));
+        uint32_t natives=XIR_OS_NATIVES;
         if(natives>UINT32_MAX-capacity)return source_fail(ctx,NULL,XR_XIR_OVERFLOW,"os native callable capacity overflow");
         capacity+=natives;
     }

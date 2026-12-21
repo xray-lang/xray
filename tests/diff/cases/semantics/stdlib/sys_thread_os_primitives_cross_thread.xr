@@ -1,79 +1,136 @@
 // anchor: sys-thread-os-primitives-cross-thread
-// Real OS-thread pressure for sys.Os* primitives. The output observes only
-// deterministic final values, so VM and AOT may schedule threads differently.
+// The sys locks under several OS threads. The output holds only final values,
+// so the threads may run in any order.
 
 import sys
 
+// ---- A mutex keeps a read and a write together ----
+
 const m = sys.OsMutex()
-const guarded = Atomic<i64>(0)
+const low = Atomic<i64>(0)
+const high = Atomic<i64>(0)
+
+fn bump() {
+    m.withLock(() => {
+        low.store(low.load(Ordering.Relaxed) + 1, Ordering.Relaxed)
+        high.store(high.load(Ordering.Relaxed) + 2, Ordering.Relaxed)
+    })
+}
 
 fn bumpMany(n: i64) -> i64 {
-    for (var i = 0; i < n; i++) {
-        m.lock()
-        var cur = guarded.load(Ordering.Relaxed)
-        guarded.store(cur + 1, Ordering.Relaxed)
-        m.unlock()
-    }
+    for (i in 0..n) { bump() }
     return n
 }
 
-var t1 = sys.Thread.spawn(bumpMany(200))
-var t2 = sys.Thread.spawn(bumpMany(200))
-var t3 = sys.Thread.spawn(bumpMany(200))
-var t4 = sys.Thread.spawn(bumpMany(200))
-print(t1.join() + t2.join() + t3.join() + t4.join())
-print(guarded.load(Ordering.Relaxed))
+const t1 = sys.Thread.spawn(bumpMany(500))
+const t2 = sys.Thread.spawn(bumpMany(500))
+const t3 = sys.Thread.spawn(bumpMany(500))
+print(t1.join() + t2.join() + t3.join(), low.load(), high.load())
+
+// ---- A writer gets in between readers that never stop ----
+
+const rw = sys.OsRwLock()
+const stop = Atomic<bool>(false)
+const torn = Atomic<i64>(0)
+
+fn look() {
+    rw.read(() => {
+        if (low.load(Ordering.Relaxed) * 2 != high.load(Ordering.Relaxed)) { torn.fetchAdd(1) }
+    })
+}
+
+fn keepLooking() -> i64 {
+    while (!stop.load(Ordering.Acquire)) { look() }
+    return 1
+}
+
+fn writeMany(n: i64) -> i64 {
+    for (i in 0..n) {
+        rw.write(() => {
+            low.fetchAdd(1, Ordering.Relaxed)
+            high.fetchAdd(2, Ordering.Relaxed)
+        })
+    }
+    stop.store(true, Ordering.Release)
+    return n
+}
+
+const r1 = sys.Thread.spawn(keepLooking())
+const r2 = sys.Thread.spawn(keepLooking())
+const w = sys.Thread.spawn(writeMany(50))
+print(w.join(), r1.join() + r2.join(), torn.load())
+
+// ---- A wake reaches a thread that waits for a change ----
 
 const cm = sys.OsMutex()
 const cv = sys.OsCondvar()
 const state = Atomic<i64>(0)
 
-cm.lock()
-var producer = sys.Thread.spawn(fn() -> i64 {
-    cm.lock()
-    state.store(7, Ordering.Release)
-    cv.signal()
-    cm.unlock()
+fn produce() -> i64 {
+    cm.withLock(() => { state.store(7, Ordering.Release) })
+    cv.wake()
     return 9
-})
-while (state.load(Ordering.Acquire) == 0) {
-    cv.wait(cm)
 }
-print(state.load(Ordering.Acquire))
-cm.unlock()
-print(producer.join())
+
+const producer = sys.Thread.spawn(produce())
+cm.withLock(() => {
+    while (state.load(Ordering.Acquire) == 0) { cv.waitFor(cm, 1000) }
+})
+print(state.load(Ordering.Acquire), producer.join())
+
+// ---- Nobody passes a barrier alone ----
 
 const barrier = try! sys.OsBarrier(3)
 const arrived = Atomic<i64>(0)
 
-var b1 = sys.Thread.spawn(fn() -> i64 {
+fn meet() -> i64 {
     arrived.fetchAdd(1, Ordering.AcquireRelease)
     barrier.wait()
     return arrived.load(Ordering.Acquire)
-})
-var b2 = sys.Thread.spawn(fn() -> i64 {
-    arrived.fetchAdd(1, Ordering.AcquireRelease)
-    barrier.wait()
-    return arrived.load(Ordering.Acquire)
-})
-arrived.fetchAdd(1, Ordering.AcquireRelease)
-print(barrier.wait())
-print(b1.join() + b2.join() + arrived.load(Ordering.Acquire))
-
-const once = sys.OsOnce()
-const onceCount = Atomic<i64>(0)
-
-fn runOnce() -> i64 {
-    once.call(fn() {
-        onceCount.fetchAdd(1, Ordering.AcquireRelease)
-    })
-    return onceCount.load(Ordering.Acquire)
 }
 
-var o1 = sys.Thread.spawn(runOnce())
-var o2 = sys.Thread.spawn(runOnce())
-var o3 = sys.Thread.spawn(runOnce())
-print(o1.join() >= 1)
-print(o2.join() >= 1)
-print(o3.join() >= 1)
-print(onceCount.load(Ordering.Acquire))
+const b1 = sys.Thread.spawn(meet())
+const b2 = sys.Thread.spawn(meet())
+const mine = meet()
+print(mine, b1.join(), b2.join())
+
+// ---- More threads than a barrier counts still pass in full groups ----
+
+const pairs = try! sys.OsBarrier(2)
+const rounds = Atomic<i64>(0)
+const entered = Atomic<i64>(0)
+const passed = Atomic<i64>(0)
+
+// The rounds are shared and their number is even, so nobody is left over.
+fn meetOften() -> i64 {
+    var alone = 0
+    while (rounds.fetchAdd(1, Ordering.AcquireRelease) < 800) {
+        entered.fetchAdd(1, Ordering.AcquireRelease)
+        pairs.wait()
+        const through = passed.fetchAdd(1, Ordering.AcquireRelease) + 1
+        const there = entered.load(Ordering.Acquire)
+        if (through > there - there % 2) { alone = alone + 1 }
+    }
+    return alone
+}
+
+const p1 = sys.Thread.spawn(meetOften())
+const p2 = sys.Thread.spawn(meetOften())
+const p3 = sys.Thread.spawn(meetOften())
+const aloneHere = meetOften()
+print(aloneHere + p1.join() + p2.join() + p3.join(), passed.load())
+
+// ---- The body runs once, and every caller sees it done ----
+
+const once = sys.OsOnce()
+const count = Atomic<i64>(0)
+
+fn runOnce() -> i64 {
+    once.call(() => { count.fetchAdd(1, Ordering.AcquireRelease) })
+    return count.load(Ordering.Acquire)
+}
+
+const o1 = sys.Thread.spawn(runOnce())
+const o2 = sys.Thread.spawn(runOnce())
+const o3 = sys.Thread.spawn(runOnce())
+print(o1.join(), o2.join(), o3.join(), count.load())

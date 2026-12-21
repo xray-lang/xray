@@ -67,8 +67,8 @@ static void measured_free(void *frame) {
 #include "task_program.inc"
 #undef main
 
-int main(int argc, char **argv) {
-    int status = task_program_main(argc, argv);
+int main(void) {
+    int status = task_program_main();
     size_t total = task_bytes + frame_bytes;
     printf("task=%zu frame=%zu payload=%zu total=%zu bytes\n", task_bytes, frame_bytes, payload_bytes, total);
     if (!status && isolated && spawns == 1 && spills == 1 && releases == 1 && frame_bytes >= payload_bytes &&

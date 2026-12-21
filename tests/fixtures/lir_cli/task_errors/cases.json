@@ -11,7 +11,9 @@
   "direct_zero_arg_error": {"exit": 0, "stdout": "zero\nround-1\nround-2\n", "stderr": ""},
   "step_error_words": {"exit": 0, "stdout": "at step 0 10 -3\nat step 1 11 -3\ntrue 18446744073709551615\nfalse 18446744073709551615\nLevel.Mid grade step 4 4\nLevel.High grade step 5 5\nplain\nplain\npassed\n", "stderr": ""},
   "test_role_step_error": {"exit": 1, "stdout": "", "stderr": "[Uncaught Error] TestFailure.Failed(\"sum\", 5, 5)\n"},
-  "unsupported_wide_step_error": {"exit": 0, "stdout": "one\ntwo\n", "stderr": "", "native_lowering_error": ":7:11: suspending call has an unsupported result or error payload"},
+  "step_error_uncaught": {"exit": 1, "stdout": "1\n", "stderr": "[Uncaught Error] Fault.Text(\"two\")\n"},
+  "step_error_uncaught_unit": {"exit": 1, "stdout": "1\n", "stderr": "[Uncaught Error] Fault.B\n"},
+  "wide_step_error": {"exit": 0, "stdout": "one\ntwo\n", "stderr": ""},
   "await_i64": {"exit": 0, "stdout": "42\nb failed\n", "stderr": ""},
   "await_result": {"exit": 0, "stdout": "42\nerror\n", "stderr": ""},
   "await_result_variants": {

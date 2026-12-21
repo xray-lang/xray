@@ -15,6 +15,7 @@
 #include "xcli_lir.h"
 #include "xcli_vm_package.h"
 #include "api/xsource_authority.h"
+#include "os/os_proc.h"
 #include "vm/register/xrbc_lir.h"
 #include "vm/register/xrbc_process.h"
 #include "shared/xr_value_format_core.h"
@@ -86,8 +87,8 @@ XR_FUNC int cmd_run(const XrCliInvocation *inv) {
     if (_setmode(_fileno(stdout), _O_BINARY) == -1 ||
         _setmode(_fileno(stderr), _O_BINARY) == -1) return XR_CLI_EXIT_INTERNAL;
 #endif
-    if (inv->positional_count != 1 || !inv->positionals || inv->passthrough_argc) {
-        xr_cli_error("run", "one source file and no passthrough arguments are required");
+    if (inv->positional_count != 1 || !inv->positionals) {
+        xr_cli_error("run", "one source file is required");
         return XR_CLI_EXIT_USAGE;
     }
     const char *input = inv->positionals[0];
@@ -128,6 +129,9 @@ XR_FUNC int cmd_run(const XrCliInvocation *inv) {
     /* Preparation moves the admitted value code into its execution image. */
     const bool host_text = xr_rbc_program_receives_text_result(program);
     if (result == XR_CLI_EXIT_OK) {
+        /* Never a null vector: the program has these arguments, even none. */
+        static char *const no_arguments[] = {NULL};
+        xr_os_program_arguments_set(inv->program_argc, inv->program_argv ? inv->program_argv : no_arguments);
         XrRbcExecution *execution = NULL;
         XrRbcStatus status = xr_rbc_program_prepare(program, NULL, 0, &execution);
         const char *backtrace=getenv("XRAY_BACKTRACE");

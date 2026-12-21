@@ -1,7 +1,7 @@
-import sys
+import sync
 import time
 
-const once = sys.OsOnce()
+const once = sync.Once()
 const entered = Atomic<bool>(false)
 const waiting = Atomic<bool>(false)
 const done = Atomic<bool>(false)

@@ -180,12 +180,12 @@ static void facts_boundaries(const FactsFixture *f, const XrLirCallableFacts *co
     CHECK(root.values[f->frame.id].type == root.values[f->owned.id].type &&
         !root.values[f->frame.id].persistent && root.values[f->owned.id].persistent &&
         root.values[f->owned.id].constructor_storage == XR_LIR_CLOSURE_OWNED &&
-        !root.values[f->frame.id].constructor_may_repeat && !root.values[f->owned.id].constructor_may_repeat &&
-        !root.values[f->last_alias.id].constructor_may_repeat);
+        !root.values[f->frame.id].environment_may_linger && !root.values[f->owned.id].environment_may_linger &&
+        !root.values[f->last_alias.id].environment_may_linger);
     CHECK(formals.values[1].parameter == 1 && !formals.values[1].persistent &&
         formals.values[2].parameter == 2 && formals.values[2].persistent && !formals.values[2].known_target &&
         hidden.values[1].parameter == 1 && hidden.values[1].persistent && !hidden.values[1].known_target &&
-        !formals.values[1].constructor_may_repeat);
+        !formals.values[1].environment_may_linger);
     CHECK(root.values[f->returned.id].operation == XR_LIR_CALL && root.values[f->returned.id].persistent &&
         !root.values[f->returned.id].known_target && root.values[f->returned.id].origin == f->returned.id);
     CHECK(root.capture_count == 3 && root.values[f->owned.id].capture_count == 1 &&
@@ -423,7 +423,7 @@ static void facts_scalar_empty(void) {
 
 #include "lir_callable_construction_fixture.h"
 static void facts_construction_reentry(void) {
-    for (unsigned shape = 0; shape < 4; ++shape) {
+    for (unsigned shape = 0; shape < 5; ++shape) {
         XrLirModule *module = NULL; XrLirFunction root = {0}; XrLirValue reference = {0};
         callable_construction_fixture(shape, &module, &root, &reference);
         XrLirCallableFacts *copy = NULL;
@@ -437,7 +437,7 @@ static void facts_construction_reentry(void) {
         const XrLirCallableValueFact *row = &received.values[reference.id];
         CHECK(row->kind == XR_LIR_SCOPED_VALUE_FUNCTION && row->operation == XR_LIR_FUNCTION_REF &&
             row->constructor_storage == XR_LIR_CLOSURE_FRAME && row->capture_count == 1 && row->block != 1 &&
-            row->constructor_may_repeat == (shape >= 2));
+            row->environment_may_linger == (shape >= 4));
         xr_lir_callable_facts_destroy(copy); CHECK(!facts_live && !live_bytes);
     }
 }

@@ -371,15 +371,11 @@ XR_FUNC XrtManagedStatus xrt_class_backing_bind(XrtBillingOwner *,
  * unchanged through synchronous allocator callbacks. The new instance is
  * returned through the true-empty output, which stays empty on failure. */
 XR_FUNC XrtManagedStatus xrt_class_create(XrtManagedOps *, const void *row, XrtManagedHeader **empty);
-XR_FUNC bool xrt_class_task_argument_backing(const XrtManagedHeader *);
+XR_FUNC bool xrt_class_shared_backing(const XrtManagedHeader *);
 /* The chain a Context owns, if the owner is one. */
 XR_FUNC bool xrt_class_context_chain(const XrtManagedHeader *, int64_t *chain);
 XR_FUNC uint32_t xrt_class_net_backing_storage(const XrtManagedHeader *);
 XR_FUNC bool xrt_class_backing_matches(const XrtManagedHeader *, const XrtValuePlan *expected);
-XR_FUNC bool xrt_capture_result_class_plan(const XrtValuePlan *);
-XR_FUNC bool xrt_capture_result_class_backing(const XrtManagedHeader *);
-XR_FUNC bool xrt_exec_result_class_plan(const XrtValuePlan *);
-XR_FUNC bool xrt_exec_result_class_backing(const XrtManagedHeader *);
 XR_FUNC bool xrt_class_ops_match(const XrtManagedOps *, const XrtValuePlan *expected);
 XR_FUNC bool xrt_class_backing_storage(const XrtManagedHeader *, uint32_t native_id);
 XR_FUNC XrtManagedStatus xrt_tls_context_bind(XrtBillingOwner *, const XrtValuePlan *, XrtManagedOps **);

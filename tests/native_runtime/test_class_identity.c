@@ -540,7 +540,7 @@ static void worker_key_image_identity(XrtBillingOwner *billing,XrtManagedFrame *
     const Payload value={7};
     OK(class_into(frame,0,first.ops,&value));
     const XrtManagedHeader *owner=slot_owner(frame,0);
-    CHECK(xrt_class_task_argument_backing(owner) && xrt_class_backing_matches(owner,first.plan));
+    CHECK(xrt_class_shared_backing(owner) && xrt_class_backing_matches(owner,first.plan));
     CHECK(!xrt_class_backing_matches(owner,second.plan) && !xrt_class_backing_assignable(owner,second.plan));
     OK(xrt_managed_slot_drop(frame,0));
     xrt_value_image_drop(&b);

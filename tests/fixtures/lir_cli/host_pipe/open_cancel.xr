@@ -1,7 +1,6 @@
 import io
 import os
 import path
-import sys
 
 const (ready, started) = Channel<i64>(1)
 const (resume, gate) = Channel<i64>(0)
@@ -21,11 +20,12 @@ fn rendezvous() {
 
 fn worker() {
     rendezvous()
-    const pipe = sys.Pipe.open()!
-    assert(pipe.close())
+    const pipe = try! os.pipe()
+    pipe.reader.close()
+    pipe.writer.close()
     assert(path.isAbsolute(try! io.realpath(path.from("."))))
     try! io.remove(try! io.createTempFile())
-    const snapshot = os.environ()
+    const snapshot = try! os.environment()
     assert(snapshot["XRAY_WORKERS"] == "1")
     print("pipe published and retired")
     Task.checkCancelled()

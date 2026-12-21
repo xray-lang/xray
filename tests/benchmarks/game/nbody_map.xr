@@ -1,3 +1,5 @@
+import os
+
 /*
 ** nbody_map.xr - N-Body Benchmark (Map version for comparison)
 **
@@ -101,7 +103,7 @@ fn advance(bodies: ref Array<Map<string, f64>>, dt: f64) {
 }
 
 fn main() {
-    var n = len(process.args) > 0 ? i64.tryParse(process.args[0]) ?? 500000 : 500000
+    var n = len((try! os.args())) > 0 ? i64.tryParse((try! os.args())[0]) ?? 500000 : 500000
     var bodies = createBodies()
     offsetMomentum(ref bodies)
     print(energy(bodies))

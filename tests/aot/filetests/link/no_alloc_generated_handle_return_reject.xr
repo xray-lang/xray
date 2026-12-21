@@ -6,9 +6,9 @@ fn xray_no_alloc_io_stat_handle_reject(pathValue: Path) -> bool {
     return (try! io.stat(pathValue)).size >= 0
 }
 
-fn xray_no_alloc_os_exec_handle_reject(cmd: string) -> bool {
-    return os.exec(cmd) != null
+fn xray_no_alloc_os_run_handle_reject(program: string) -> bool {
+    return (try? os.run(program)) != null
 }
 
 print(xray_no_alloc_io_stat_handle_reject(path.from(".")))
-print(xray_no_alloc_os_exec_handle_reject("true"))
+print(xray_no_alloc_os_run_handle_reject("true"))

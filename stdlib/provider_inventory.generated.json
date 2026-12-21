@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "evidence_scope": "generated-provider-path; binding and tests require build-bound evidence",
-  "leaf_count": 164,
+  "leaf_count": 160,
   "leaves": [
     {
       "symbol": "crypto.__fillRandomBytes",
@@ -2222,8 +2222,65 @@
       }
     },
     {
+      "symbol": "os.__accountHome",
+      "signature": "(): Array<u8>?",
+      "declared": false,
+      "admitted": false,
+      "blocking_reasons": [
+        "missing-provider-declaration"
+      ],
+      "declaration": null,
+      "logical_declaration_sha256": null,
+      "binding": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-compiled-runtime-evidence"
+      },
+      "testing": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-build-bound-program-evidence"
+      }
+    },
+    {
+      "symbol": "os.__accountName",
+      "signature": "(): Array<u8>?",
+      "declared": false,
+      "admitted": false,
+      "blocking_reasons": [
+        "missing-provider-declaration"
+      ],
+      "declaration": null,
+      "logical_declaration_sha256": null,
+      "binding": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-compiled-runtime-evidence"
+      },
+      "testing": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-build-bound-program-evidence"
+      }
+    },
+    {
       "symbol": "os.__arch",
       "signature": "(): string",
+      "declared": false,
+      "admitted": false,
+      "blocking_reasons": [
+        "missing-provider-declaration"
+      ],
+      "declaration": null,
+      "logical_declaration_sha256": null,
+      "binding": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-compiled-runtime-evidence"
+      },
+      "testing": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-build-bound-program-evidence"
+      }
+    },
+    {
+      "symbol": "os.__argumentBlock",
+      "signature": "(): Array<u8>?",
       "declared": false,
       "admitted": false,
       "blocking_reasons": [
@@ -2260,8 +2317,8 @@
       }
     },
     {
-      "symbol": "os.__environBlock",
-      "signature": "(): Array<string>",
+      "symbol": "os.__envValue",
+      "signature": "(name: string): Array<u8>?",
       "declared": false,
       "admitted": false,
       "blocking_reasons": [
@@ -2279,65 +2336,8 @@
       }
     },
     {
-      "symbol": "os.__execPipeClose",
-      "signature": "(readToken: i64, writeToken: i64): bool",
-      "declared": false,
-      "admitted": false,
-      "blocking_reasons": [
-        "missing-provider-declaration"
-      ],
-      "declaration": null,
-      "logical_declaration_sha256": null,
-      "binding": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-compiled-runtime-evidence"
-      },
-      "testing": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-build-bound-program-evidence"
-      }
-    },
-    {
-      "symbol": "os.__execPipeCloseWrite",
-      "signature": "(writeToken: i64): bool",
-      "declared": false,
-      "admitted": false,
-      "blocking_reasons": [
-        "missing-provider-declaration"
-      ],
-      "declaration": null,
-      "logical_declaration_sha256": null,
-      "binding": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-compiled-runtime-evidence"
-      },
-      "testing": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-build-bound-program-evidence"
-      }
-    },
-    {
-      "symbol": "os.__execPipeOpen",
-      "signature": "(): (i64, i64)?",
-      "declared": false,
-      "admitted": false,
-      "blocking_reasons": [
-        "missing-provider-declaration"
-      ],
-      "declaration": null,
-      "logical_declaration_sha256": null,
-      "binding": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-compiled-runtime-evidence"
-      },
-      "testing": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-build-bound-program-evidence"
-      }
-    },
-    {
-      "symbol": "os.__execShellSpawn",
-      "signature": "(command: string, stdoutToken: i64, stderrToken: i64): i64",
+      "symbol": "os.__environmentBlock",
+      "signature": "(): Array<u8>?",
       "declared": false,
       "admitted": false,
       "blocking_reasons": [
@@ -2376,44 +2376,6 @@
     {
       "symbol": "os.__freeMemory",
       "signature": "(): i64",
-      "declared": false,
-      "admitted": false,
-      "blocking_reasons": [
-        "missing-provider-declaration"
-      ],
-      "declaration": null,
-      "logical_declaration_sha256": null,
-      "binding": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-compiled-runtime-evidence"
-      },
-      "testing": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-build-bound-program-evidence"
-      }
-    },
-    {
-      "symbol": "os.__getcwd",
-      "signature": "(): string",
-      "declared": false,
-      "admitted": false,
-      "blocking_reasons": [
-        "missing-provider-declaration"
-      ],
-      "declaration": null,
-      "logical_declaration_sha256": null,
-      "binding": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-compiled-runtime-evidence"
-      },
-      "testing": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-build-bound-program-evidence"
-      }
-    },
-    {
-      "symbol": "os.__getenv",
-      "signature": "(name: string): string?",
       "declared": false,
       "admitted": false,
       "blocking_reasons": [
@@ -2556,6 +2518,82 @@
       }
     },
     {
+      "symbol": "os.__pipeClose",
+      "signature": "(handle: i64): bool",
+      "declared": false,
+      "admitted": false,
+      "blocking_reasons": [
+        "missing-provider-declaration"
+      ],
+      "declaration": null,
+      "logical_declaration_sha256": null,
+      "binding": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-compiled-runtime-evidence"
+      },
+      "testing": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-build-bound-program-evidence"
+      }
+    },
+    {
+      "symbol": "os.__pipeOpen",
+      "signature": "(): (i64, i64)?",
+      "declared": false,
+      "admitted": false,
+      "blocking_reasons": [
+        "missing-provider-declaration"
+      ],
+      "declaration": null,
+      "logical_declaration_sha256": null,
+      "binding": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-compiled-runtime-evidence"
+      },
+      "testing": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-build-bound-program-evidence"
+      }
+    },
+    {
+      "symbol": "os.__pipeRead",
+      "signature": "(handle: i64, maxBytes: i64): Array<u8>?",
+      "declared": false,
+      "admitted": false,
+      "blocking_reasons": [
+        "missing-provider-declaration"
+      ],
+      "declaration": null,
+      "logical_declaration_sha256": null,
+      "binding": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-compiled-runtime-evidence"
+      },
+      "testing": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-build-bound-program-evidence"
+      }
+    },
+    {
+      "symbol": "os.__pipeWrite",
+      "signature": "(handle: i64, data: Array<u8>): i64",
+      "declared": false,
+      "admitted": false,
+      "blocking_reasons": [
+        "missing-provider-declaration"
+      ],
+      "declaration": null,
+      "logical_declaration_sha256": null,
+      "binding": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-compiled-runtime-evidence"
+      },
+      "testing": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-build-bound-program-evidence"
+      }
+    },
+    {
       "symbol": "os.__platform",
       "signature": "(): string",
       "declared": false,
@@ -2594,46 +2632,84 @@
       }
     },
     {
+      "symbol": "os.__processAbandon",
+      "signature": "(id: i64): bool",
+      "declared": false,
+      "admitted": false,
+      "blocking_reasons": [
+        "missing-provider-declaration"
+      ],
+      "declaration": null,
+      "logical_declaration_sha256": null,
+      "binding": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-compiled-runtime-evidence"
+      },
+      "testing": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-build-bound-program-evidence"
+      }
+    },
+    {
+      "symbol": "os.__processPoll",
+      "signature": "(id: i64): i64?",
+      "declared": false,
+      "admitted": false,
+      "blocking_reasons": [
+        "missing-provider-declaration"
+      ],
+      "declaration": null,
+      "logical_declaration_sha256": null,
+      "binding": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-compiled-runtime-evidence"
+      },
+      "testing": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-build-bound-program-evidence"
+      }
+    },
+    {
+      "symbol": "os.__processSignal",
+      "signature": "(id: i64, signal: i64): bool",
+      "declared": false,
+      "admitted": false,
+      "blocking_reasons": [
+        "missing-provider-declaration"
+      ],
+      "declaration": null,
+      "logical_declaration_sha256": null,
+      "binding": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-compiled-runtime-evidence"
+      },
+      "testing": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-build-bound-program-evidence"
+      }
+    },
+    {
+      "symbol": "os.__processSpawn",
+      "signature": "(program: string, args: Array<string>, cwd: string?, envKeys: Array<string>?, envValues: Array<string>?, stdinRead: i64?, stdoutWrite: i64?, stderrWrite: i64?, mode: i64): i64",
+      "declared": false,
+      "admitted": false,
+      "blocking_reasons": [
+        "missing-provider-declaration"
+      ],
+      "declaration": null,
+      "logical_declaration_sha256": null,
+      "binding": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-compiled-runtime-evidence"
+      },
+      "testing": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-build-bound-program-evidence"
+      }
+    },
+    {
       "symbol": "os.__setenv",
       "signature": "(name: string, value: string): bool",
-      "declared": false,
-      "admitted": false,
-      "blocking_reasons": [
-        "missing-provider-declaration"
-      ],
-      "declaration": null,
-      "logical_declaration_sha256": null,
-      "binding": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-compiled-runtime-evidence"
-      },
-      "testing": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-build-bound-program-evidence"
-      }
-    },
-    {
-      "symbol": "os.__systemHomedir",
-      "signature": "(): string?",
-      "declared": false,
-      "admitted": false,
-      "blocking_reasons": [
-        "missing-provider-declaration"
-      ],
-      "declaration": null,
-      "logical_declaration_sha256": null,
-      "binding": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-compiled-runtime-evidence"
-      },
-      "testing": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-build-bound-program-evidence"
-      }
-    },
-    {
-      "symbol": "os.__systemUsername",
-      "signature": "(): string?",
       "declared": false,
       "admitted": false,
       "blocking_reasons": [
@@ -2710,6 +2786,25 @@
     {
       "symbol": "os.__uptime",
       "signature": "(): f64",
+      "declared": false,
+      "admitted": false,
+      "blocking_reasons": [
+        "missing-provider-declaration"
+      ],
+      "declaration": null,
+      "logical_declaration_sha256": null,
+      "binding": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-compiled-runtime-evidence"
+      },
+      "testing": {
+        "state": "NOT_VERIFIED",
+        "reason": "requires-build-bound-program-evidence"
+      }
+    },
+    {
+      "symbol": "os.__workingDirectory",
+      "signature": "(): Array<u8>?",
       "declared": false,
       "admitted": false,
       "blocking_reasons": [
@@ -2993,265 +3088,8 @@
       }
     },
     {
-      "symbol": "sys.__onceAcquire",
-      "signature": "(gate: Atomic<bool>): ()",
-      "declared": false,
-      "admitted": false,
-      "blocking_reasons": [
-        "missing-provider-declaration"
-      ],
-      "declaration": null,
-      "logical_declaration_sha256": null,
-      "binding": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-compiled-runtime-evidence"
-      },
-      "testing": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-build-bound-program-evidence"
-      }
-    },
-    {
-      "symbol": "sys.__onceGate",
-      "signature": "(): Atomic<bool>",
-      "declared": false,
-      "admitted": false,
-      "blocking_reasons": [
-        "missing-provider-declaration"
-      ],
-      "declaration": null,
-      "logical_declaration_sha256": null,
-      "binding": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-compiled-runtime-evidence"
-      },
-      "testing": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-build-bound-program-evidence"
-      }
-    },
-    {
       "symbol": "sys.__pinToCpu",
       "signature": "(cpu: i64): bool",
-      "declared": false,
-      "admitted": false,
-      "blocking_reasons": [
-        "missing-provider-declaration"
-      ],
-      "declaration": null,
-      "logical_declaration_sha256": null,
-      "binding": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-compiled-runtime-evidence"
-      },
-      "testing": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-build-bound-program-evidence"
-      }
-    },
-    {
-      "symbol": "sys.__pipeClose",
-      "signature": "(handle: i64): bool",
-      "declared": true,
-      "admitted": true,
-      "blocking_reasons": [],
-      "declaration": {
-        "contract": "xray.runtime.provider.v1/io",
-        "operation": "xray.runtime.provider-operation.v1/io/pipe-close",
-        "logical": {
-          "parameters": [
-            {
-              "type": "i64",
-              "mode": "in",
-              "owner": "trivial"
-            }
-          ],
-          "result_type": "bool",
-          "result_owner": "trivial",
-          "error": "none",
-          "panic": "none",
-          "suspend": "never",
-          "refusal": "trap",
-          "resources": [
-            {
-              "resource": "xray.runtime.resource.v1/pipe-endpoint",
-              "value": "parameter.0",
-              "action": "consume",
-              "when": "result-true"
-            }
-          ],
-          "effects": [
-            "io"
-          ],
-          "threads": "any",
-          "reentry": "allowed",
-          "callbacks": "none",
-          "platforms": [
-            "linux",
-            "macos",
-            "windows"
-          ],
-          "profiles": [
-            "hosted"
-          ]
-        },
-        "host": {
-          "adapter": "bool-i64-pipe-close",
-          "header": "os/os_pipe.h",
-          "symbol": "xr_pipe_close"
-        }
-      },
-      "logical_declaration_sha256": "15f4bace5abc6ad107a7dfa55888ff3ca4a30a42606cb1daa574a6d08b5b8f38",
-      "binding": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-compiled-runtime-evidence"
-      },
-      "testing": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-build-bound-program-evidence"
-      }
-    },
-    {
-      "symbol": "sys.__pipeOpen",
-      "signature": "(): (i64, i64)?",
-      "declared": true,
-      "admitted": true,
-      "blocking_reasons": [],
-      "declaration": {
-        "contract": "xray.runtime.provider.v1/io",
-        "operation": "xray.runtime.provider-operation.v1/io/pipe-open",
-        "logical": {
-          "parameters": [],
-          "result_type": "(i64, i64)?",
-          "result_owner": "trivial",
-          "error": "none",
-          "panic": "none",
-          "suspend": "never",
-          "refusal": "trap",
-          "resources": [
-            {
-              "resource": "xray.runtime.resource.v1/pipe-endpoint",
-              "value": "result.some.0",
-              "action": "acquire",
-              "when": "result-present"
-            },
-            {
-              "resource": "xray.runtime.resource.v1/pipe-endpoint",
-              "value": "result.some.1",
-              "action": "acquire",
-              "when": "result-present"
-            }
-          ],
-          "effects": [
-            "io"
-          ],
-          "threads": "any",
-          "reentry": "allowed",
-          "callbacks": "none",
-          "platforms": [
-            "linux",
-            "macos",
-            "windows"
-          ],
-          "profiles": [
-            "hosted"
-          ]
-        },
-        "host": {
-          "adapter": "optional-i64-pair-pipe-create",
-          "header": "os/os_pipe.h",
-          "symbol": "xr_pipe_create"
-        }
-      },
-      "logical_declaration_sha256": "ee1b2d917d6bfde3fe320dc1df655019ca4b1beca767fa117ab53a18b56b08ab",
-      "binding": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-compiled-runtime-evidence"
-      },
-      "testing": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-build-bound-program-evidence"
-      }
-    },
-    {
-      "symbol": "sys.__pipeRead",
-      "signature": "(handle: i64, maxBytes: i64): Array<u8>?",
-      "declared": false,
-      "admitted": false,
-      "blocking_reasons": [
-        "missing-provider-declaration"
-      ],
-      "declaration": null,
-      "logical_declaration_sha256": null,
-      "binding": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-compiled-runtime-evidence"
-      },
-      "testing": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-build-bound-program-evidence"
-      }
-    },
-    {
-      "symbol": "sys.__pipeWrite",
-      "signature": "(handle: i64, data: Array<u8>): i64",
-      "declared": false,
-      "admitted": false,
-      "blocking_reasons": [
-        "missing-provider-declaration"
-      ],
-      "declaration": null,
-      "logical_declaration_sha256": null,
-      "binding": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-compiled-runtime-evidence"
-      },
-      "testing": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-build-bound-program-evidence"
-      }
-    },
-    {
-      "symbol": "sys.__processKill",
-      "signature": "(id: i64, signal: i64): bool",
-      "declared": false,
-      "admitted": false,
-      "blocking_reasons": [
-        "missing-provider-declaration"
-      ],
-      "declaration": null,
-      "logical_declaration_sha256": null,
-      "binding": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-compiled-runtime-evidence"
-      },
-      "testing": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-build-bound-program-evidence"
-      }
-    },
-    {
-      "symbol": "sys.__processSpawn",
-      "signature": "(program: string, args: Array<string>, cwd: string?, envKeys: Array<string>?, envValues: Array<string>?, stdinRead: i64?, stdoutWrite: i64?, stderrWrite: i64?, detached: bool): i64",
-      "declared": false,
-      "admitted": false,
-      "blocking_reasons": [
-        "missing-provider-declaration"
-      ],
-      "declaration": null,
-      "logical_declaration_sha256": null,
-      "binding": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-compiled-runtime-evidence"
-      },
-      "testing": {
-        "state": "NOT_VERIFIED",
-        "reason": "requires-build-bound-program-evidence"
-      }
-    },
-    {
-      "symbol": "sys.__processTryWait",
-      "signature": "(id: i64): i64?",
       "declared": false,
       "admitted": false,
       "blocking_reasons": [
@@ -3307,8 +3145,8 @@
       }
     },
     {
-      "symbol": "sys.__threadYield",
-      "signature": "(): ()",
+      "symbol": "sys.__threadPause",
+      "signature": "(microseconds: i64): ()",
       "declared": false,
       "admitted": false,
       "blocking_reasons": [

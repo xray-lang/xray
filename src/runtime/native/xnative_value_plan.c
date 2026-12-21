@@ -1478,44 +1478,18 @@ XR_FUNCDEF uint32_t xrt_class_net_backing_storage(const XrtManagedHeader *owner)
     const XrtValuePlan *actual = class_backing_plan(owner);
     return actual ? actual->view.net_wrapper_storage : 0;
 }
-/* A ContextKey or a Context: the sealed prelude classes a task may take. */
-XR_FUNCDEF bool xrt_class_task_argument_backing(const XrtManagedHeader *owner) {
-    const XrtValuePlan *actual=class_backing_plan(owner);
-    return actual && (actual->view.task_local_key || actual->view.context_snapshot);
+/* An instance no task can change: no base class, no native storage and no
+ * assignable field. */
+XR_FUNCDEF bool xrt_class_shared_backing(const XrtManagedHeader *owner) {
+    const XrtValuePlan *actual = class_backing_plan(owner);
+    if (!actual || actual->view.class_parent || actual->view.class_storage || !actual->view.element) return false;
+    const XrtValuePlanSpec *row = &actual->view.element->view;
+    for (size_t i = 0; i < row->field_count; ++i)
+        if (row->fields[i].flags & XRT_VALUE_FIELD_MUTABLE) return false;
+    return true;
 }
 XR_FUNCDEF bool xrt_class_backing_matches(const XrtManagedHeader *owner, const XrtValuePlan *expected) {
     return expected && class_backing_plan(owner) == expected;
-}
-XR_FUNCDEF bool xrt_capture_result_class_plan(const XrtValuePlan *plan) {
-    if (!plan || plan->view.kind != XRT_VALUE_CLASS || plan->view.class_parent || plan->view.class_storage ||
-        !plan->view.element) return false;
-    const XrtValuePlanSpec *row = &plan->view.element->view;
-    return row->kind == XRT_VALUE_RECORD && row->field_count == 2 && row->owned_count == 1 &&
-        !row->dynamic_owners && !row->fields[0].flags && !row->fields[1].flags &&
-        row->fields[0].type->view.kind == XRT_VALUE_ARRAY_U8 && row->fields[1].type->view.kind == XRT_VALUE_BOOL;
-}
-XR_FUNCDEF bool xrt_capture_result_class_backing(const XrtManagedHeader *owner) {
-    return xrt_capture_result_class_plan(class_backing_plan(owner));
-}
-XR_FUNCDEF bool xrt_exec_result_class_plan(const XrtValuePlan *plan) {
-    static const XrtValueKind kinds[] = {XRT_VALUE_ARRAY_U8, XRT_VALUE_ARRAY_U8, XRT_VALUE_I64,
-        XRT_VALUE_BOOL, XRT_VALUE_BOOL};
-    static const char *const names[] = {"stdout", "stderr", "exitCode", "stdoutTruncated", "stderrTruncated"};
-    if (!plan || plan->view.kind != XRT_VALUE_CLASS || plan->view.class_parent || plan->view.class_storage ||
-        !plan->view.element) return false;
-    const XrtValuePlanSpec *row = &plan->view.element->view;
-    if (row->kind != XRT_VALUE_RECORD || row->field_count != sizeof(kinds) / sizeof(kinds[0]) ||
-        row->owned_count != 2 || row->dynamic_owners) return false;
-    for (size_t i = 0; i < row->field_count; ++i) {
-        const XrtValueSlotSpec *slot = &row->fields[i];
-        size_t length = strlen(names[i]);
-        if (slot->flags != XRT_VALUE_FIELD_MUTABLE || slot->type->view.kind != kinds[i] ||
-            !slot->name || slot->name_length != length || memcmp(slot->name, names[i], length)) return false;
-    }
-    return true;
-}
-XR_FUNCDEF bool xrt_exec_result_class_backing(const XrtManagedHeader *owner) {
-    return xrt_exec_result_class_plan(class_backing_plan(owner));
 }
 XR_FUNCDEF bool xrt_class_ops_match(const XrtManagedOps *ops, const XrtValuePlan *expected) {
     const XrtRuntimeTypeSpec *physical = NULL;

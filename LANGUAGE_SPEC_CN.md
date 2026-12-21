@@ -6182,9 +6182,11 @@ MoveExpr ::= 'move' Identifier
 | `Atomic<T>` | 经受控原子方法修改内部值 |
 | `sync.Mutex<T>` | `lock<U>(body: fn(ref T) -> U) -> U`，`tryLock<U>(body: fn(ref T) -> U) -> U?` |
 | `sync.RwLock<T>` | `read<U>(body: fn(T) -> U) -> U`，`write<U>(body: fn(ref T) -> U) -> U` |
-| `sys.OsMutex` / `sys.OsRwLock` 等 | 阻塞 OS 线程的同步操作 |
+| `sys.OsMutex` | `withLock(body: nosuspend fn())`，`tryWithLock(body: nosuspend fn()) -> bool` |
+| `sys.OsRwLock` | `read(body: nosuspend fn())`，`write(body: nosuspend fn())` |
+| `sys.OsCondvar` / `sys.OsBarrier` / `sys.OsOnce` | 阻塞 OS 线程的等待与一次性执行 |
 
-Mutex 与 RwLock 的回调默认不逃逸。写回调的 `ref T` 指向锁内实际值，不能存储或逃逸。获得独占锁后，值遵循 §16.3.1 的独占降带或 COW 规则，在解锁前重新提升可达对象。读回调使用普通 READ 值合同。协程域回调允许挂起，等待者不阻塞 worker。取消通过清理释放锁，已经完成的修改保留，锁不引入 poisoning 状态。具体入口的当前实现资格见 §17。
+Mutex 与 RwLock 的回调默认不逃逸。写回调的 `ref T` 指向锁内实际值，不能存储或逃逸。获得独占锁后，值遵循 §16.3.1 的独占降带或 COW 规则，在解锁前重新提升可达对象。读回调使用普通 READ 值合同。协程域回调允许挂起，等待者不阻塞 worker。取消通过清理释放锁，已经完成的修改保留，锁不引入 poisoning 状态。`sys.Os*` 锁的回调不能挂起，锁不持有数据，等待者占用所在的 OS 线程；锁在回调返回时释放，没有单独的加锁或解锁操作。具体入口的当前实现资格见 §17。
 
 #### `Atomic<T>` — 无锁原子类型
 
@@ -6790,7 +6792,7 @@ fn measuredDispatchBoundary(value: u64) -> u64 { return smallHotHelper(value) }
 
 普通泛型 Array<T>/callable<T> 的家族名在定义处可得；T 自身、含开放参数的名义类型及 T? 的完整查询、Error existential 的具体动态 enum 名、`typeName<T>()` 与完整反射仍未接通。这是当前实现准入边界，保留上述合法语言形式；后续须在 Checked 上保留查询、特化并复验，不回到 AST 补造能力。查询不授予可见性、构造或约束权限。
 
-全局只读环境值不是函数：`process`（入口参数/文件/目录信息）、`__file__`、`__dir__`。它们由真实文件/项目入口初始化；纯 `eval` 场景中 `process` 可为 `null`。
+全局只读环境值不是函数：`__file__`、`__dir__`。它们由真实文件/项目入口初始化。程序参数使用 `os.args()`（§16.5）。
 
 <!-- xr-source:example builtin-typeOf-is -->
 ```xray
@@ -7244,10 +7246,10 @@ print(len(empty))           // 0
 |--|--|--|
 | `io` | 文件 IO + 文件系统 | `readFile` `writeFile` `readFileBytes` `writeFileBytes` `exists` `mkdir` `mkdirp` `remove` `readDir` `stat` `readStdin` `File` `BufReader` `BufWriter` `IoError` |
 | `path` | 路径操作 | `join` `dirname` `basename` `extname` `normalize` `hasRoot` `isAbsolute` `resolve` `relative` `parse` `format` |
-| `os` | 操作系统接口 | `platform()` `arch()` `sep()` `eol()` `getenv` `setenv` `environ` `exit` `getpid` `getcwd` `chdir` `hostname` `tmpdir` `homedir` `cpuCount` `sleep` `exec` |
+| `os` | 操作系统接口、环境与子进程 | `platform()` `arch()` `eol` `args()` `argsBytes()` `env()` `envBytes()` `environment()` `setEnv()` `unsetEnv()` `exit()` `pid()` `parentPid()` `cwd()` `homeDir()` `tempDir()` `hostname()` `username()` `cpuCount()` `run()` `runShell()` `start()` `startDetached()` `pipe()` `kill()` |
 
-> xray **没有**独立的 `fs` 模块，文件系统操作在 `io` 中；进程参数 / 进程信息走全局 `process` 对象（`process.args` / `process.file` / `process.dir`，见 §16.5），不在 `os` 中。
-> `os.platform()` / `os.arch()` 查询主机事实；`os.sep()` / `os.eol()` 在 Xray 模块中从平台名派生。
+> xray **没有**独立的 `fs` 模块，文件系统操作在 `io` 中；进程参数、环境变量和子进程在 `os` 中（见 §16.5）；改变工作目录使用 `io.chdir`。
+> `os.platform()` / `os.arch()` 报告程序的目标平台；`os.eol` 和 `path.sep` 由平台派生。
 
 #### 15.1.1 文件操作的失败
 
@@ -7356,7 +7358,7 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 | `runtime` | `liveBytes()` `liveObjects()` `liveHandles()` `sharedBytes()` |
 | `mem` | `Buffer(size, align = 0)` 拥有一段从零开始的字节，`resize(size)` 新增的部分同样为零，`size` 为负时 panic；`pageAlloc()` / `pageFree()`；`unsafe fn` 形式的 `copy()` / `move()` / `set()` / `compare()`，`count` 个字节的有效性由调用者保证；`volatileLoad()` / `volatileStore()`；`fence()` |
 | `sync` | 协程域同步：`Mutex.lock(fn(ref T))` / `tryLock(fn(ref T))`、`RwLock.read(fn(T))` / `write(fn(ref T))`、`Once` `Barrier` `Condvar` `CachePadded` `fence()` 等，需显式 `import sync`；锁回调、解锁发布与实现资格见 §10.9、§17 |
-| `sys` | OS / 线程底层接口：编译器定义的 `sys.Thread.spawn(body)`，以及 `ThreadLocal`、`OsMutex` `OsRwLock` `OsCondvar` `OsBarrier` `OsOnce`、process/dylib/pipe handle、`threadYield()`、`pinToCpu()`、`onSignal()`；主机 CPU 拓扑统一使用 `os.cpuCount()`，协程友好延时统一使用 `time.sleep(ms)` |
+| `sys` | OS / 线程底层接口：编译器定义的 `sys.Thread.spawn(body)`，以及 `ThreadLocal`、`OsMutex` `OsRwLock` `OsCondvar` `OsBarrier` `OsOnce`、`Dylib`、`threadYield()`、`pinToCpu()`、`onSignal()`；子进程和管道在 `os` 中；主机 CPU 拓扑统一使用 `os.cpuCount()`，协程友好延时统一使用 `time.sleep(ms)` |
 
 ### 15.10 并行
 
@@ -7434,14 +7436,31 @@ L0 在特化后判定类型是否可能成环，L1 允许通过 `weak` 显式断
 - **公平性**：调度顺序不暴露用户级优先级；程序不得依赖任务的启动顺序或完成顺序。
 - **栈**：只有可能挂起的函数保存跨挂起点的状态；不挂起的调用使用普通调用栈，深递归受其容量限制。hosted 目标上每个任务的普通调用至少有 8 MiB 栈；Linux 的主线程跟随系统栈限制，低于 8 MiB 时启动打印警告。栈溢出打印 `stack overflow` 诊断与调用栈，然后以失败状态结束程序；它不展开，不可捕获。freestanding 目标的栈由目标清单给出。
 
-### 16.5 进程级全局访问
+### 16.5 进程与环境
 
-- `process`（全局内置，无需 import）：进程自身信息。
-- `os`（需 `import os`）：操作系统、环境、进程控制。
+进程自身的信息、环境变量和子进程都在 `os` 模块中（需 `import os`），没有全局的 `process` 对象。完整类型及操作族的当前实现资格见 §17。
 
-完整类型及操作族的当前实现资格见 §17。
+> **命名约定**：`os.*` 使用 xray 的 camelCase 名称（`os.args()` / `os.env(name)` / `os.cwd()` / `os.pid()`），不沿用 POSIX 或 Node.js 的名称。
 
-> **命名约定**：`os.*` 以 POSIX 函数名为主（`getenv` / `getcwd` / `getpid`）；不随 Node.js。Node 风格的 `process.env` 映射不提供，请用 `os.getenv(name)` / `os.environ()`。
+- **主机文本**：参数和环境变量的值来自主机，不保证是 UTF-8。`os.args()`、`os.env(name)` 和 `os.environment()` 遇到无效文本时抛出 `Utf8Error`；`os.argsBytes()` 和 `os.envBytes(name)` 返回原始字节。`os.args()` 不包含程序名。
+- **启动程序**：`os.run(program, args)` 等待程序结束并返回 `Output`；`os.start(program, args)` 立即返回 `Process`；`os.startDetached` 启动的程序在本程序结束后继续运行。参数按原样传给程序，不经过 shell。需要 shell 语法时使用 `os.runShell(command)`，外部输入不应拼进命令。
+- **失败**：程序无法启动时抛出 `ProcessError`。程序启动后以非零码结束不是错误，由 `ExitStatus` 表示。
+- **输出**：`Output` 的 `stdout` 和 `stderr` 是字节，各自最多保留 `maxOutputBytes` 字节，并用 `stdoutTruncated` / `stderrTruncated` 报告是否截断；`text()` / `errorText()` 校验 UTF-8。
+- **生命周期**：`os.start` 启动的子进程在本程序结束时一并停止。等待子进程和读写管道是挂起点，不占用 worker。
+
+<!-- xr-source:example runtime-child-processes -->
+```xray @check
+import os
+import path
+
+const build = try! os.run("make", ["all"], cwd: path.from("build"))
+print(build.status().isSuccess())
+
+const child = try! os.start("sleep", ["1"])
+child.kill()
+child.wait()
+```
+<!-- /xr-source -->
 
 详见 `stdlib/os/`。
 

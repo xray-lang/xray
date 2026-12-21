@@ -16,9 +16,9 @@ fn run() throws(IoError) {
     print("target=" + string(path.basename(io.readlink(path.Path("probe-link"))) == "probe-target"))
     const followed = io.realpath(path.Path("probe-link"))
     print("follow=" + string(path.basename(followed) == "probe-target"))
-    const previous = path.from(os.getcwd())
+    const previous = path.from((try! os.cwd()).raw)
     os.chdir(path.Path("probe-target"))
-    const current = io.realpath(path.from(os.getcwd()))
+    const current = io.realpath(path.from((try! os.cwd()).raw))
     os.chdir(previous)
     print("chdir-resolved=" + string(current.toString() == followed.toString()))
 }

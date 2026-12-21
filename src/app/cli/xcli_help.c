@@ -147,8 +147,8 @@ void xr_cli_print_command_help(const XrCliCommandSpec *spec) {
         }
     }
 
-    if (spec->allow_passthrough) {
-        printf(" [-- args...]");
+    if (spec->program_arguments) {
+        printf(" [args...]");
     }
 
     printf("\n");

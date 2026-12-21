@@ -10,15 +10,15 @@ try! io.writeFile(file, "mode")
 
 try! io.chmod(file, 420)
 var st = try! io.stat(file)
-print(os.platform() == "windows" || st.mode == 420)
+print(os.platform() == os.Platform.Windows || st.mode == 420)
 
 try! io.chmod(file, 0)
 var st2 = try! io.stat(file)
-print(os.platform() == "windows" || st2.mode == 0)
+print(os.platform() == os.Platform.Windows || st2.mode == 0)
 
 // The bits above the nine permissions are part of the mode.
 try! io.chmod(file, 0o1640)
-print(os.platform() == "windows" || (try! io.stat(file)).mode == 0o1640)
+print(os.platform() == os.Platform.Windows || (try! io.stat(file)).mode == 0o1640)
 
 try! io.removeAll(root)
 print(!io.exists(root))

@@ -1,4 +1,4 @@
-// homedir consults the environment before the host's own record, which is
+// homeDir consults the environment before the host's own record, which is
 // what lets a process redirect its home directory. An empty value is not an
 // answer and does not stop the chain.
 
@@ -6,25 +6,25 @@ import os
 
 @test
 fn test_environment_wins_over_the_host_record() {
-    var saved = os.getenv("HOME")
-    expect(os.setenv("HOME", "/tmp/xray-home-probe"))
-    expectEqual(os.homedir() ?? "", "/tmp/xray-home-probe")
-    if (saved != null) { os.setenv("HOME", saved!) }
+    var saved = try! os.env("HOME")
+    expect(os.setEnv("HOME", "/tmp/xray-home-probe"))
+    expectEqual(os.homeDir()!.raw, "/tmp/xray-home-probe")
+    if (saved != null) { os.setEnv("HOME", saved!) }
 }
 
 @test
 fn test_an_empty_value_is_not_an_answer() {
-    var saved = os.getenv("HOME")
-    expect(os.setenv("HOME", ""))
+    var saved = try! os.env("HOME")
+    expect(os.setEnv("HOME", ""))
     // Falls through to the host record rather than answering the empty string.
-    var home = os.homedir()
-    expect(home == null || len(home!) > 0)
-    if (saved != null) { os.setenv("HOME", saved!) }
+    var home = os.homeDir()
+    expect(home == null || len(home!.raw) > 0)
+    if (saved != null) { os.setEnv("HOME", saved!) }
 }
 
 @test
 fn test_answers_something_in_a_normal_environment() {
-    var home = os.homedir()
+    var home = os.homeDir()
     expect(home != null)
-    expect(len(home!) > 0)
+    expect(len(home!.raw) > 0)
 }

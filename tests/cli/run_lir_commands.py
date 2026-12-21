@@ -372,7 +372,8 @@ def main() -> None:
                      "enum_array_decode", "enum_encode", "invoke_owned_input",
                      "borrow_register_pressure", "optional_business_error", "invoke_borrowed_array",
                      "json_path_carrier", "public_record_parse", "invoke_live_record", "public_nested_record_parse",
-                     "invoke_live_json_object", "public_loop_path_edit"):
+                     "invoke_live_json_object", "public_loop_path_edit",
+                     "loop_path_edit_active_cleanup"):
             source = json_fixtures / (name + ".xr")
             json_cases.append((source, source.with_suffix(".out")))
         state = fixtures / "json_state" / "module_state.xr"
@@ -453,22 +454,14 @@ def main() -> None:
             (json_fixtures / "json_path_other_union_reject.xr", b"ARRAY_NEW is not supported by LIR lowering yet"),
             (json_fixtures / "contains_path_wrong_root.xr", b"JSON path requires a JSON.Value or JSON.Object root"),
             (json_fixtures / "get_path_type_reject.xr", b"JSON path target has no admitted decoder"),
-            (json_fixtures / "loop_path_edit_active_cleanup_reject.xr",
-             b":6:13: INVOKE is not supported by LIR lowering yet"),
             (fixtures / "json_state" / "immutable_rejected.xr", b"assignment requires a mutable binding"),
         ):
             name = "json-" + source.stem
             executable = work / (name + (".exe" if os.name == "nt" else ""))
-            lowering = source.stem in ("invoke_move_array_reject", "json_path_other_union_reject",
-                                        "loop_path_edit_active_cleanup_reject")
+            lowering = source.stem in ("invoke_move_array_reject", "json_path_other_union_reject")
             status = lowering_exit(binary) if lowering else 1
             vm = run(name + "-vm", [binary, "run", source], status)
             refused = run(name + "-build", [binary, "build", "--native", source, "-o", executable], status)
-            if source.stem == "loop_path_edit_active_cleanup_reject":
-                # The scoped JSON call still needs an unsupported Invoke
-                # contract. Frontend admission and the exact site matter.
-                checked = run(name + "-check", [binary, "check", source], 0)
-                assert checked.stdout == checked.stderr == b"", checked
             if lowering:
                 require_refusal(binary, "test_lir_cli_json_scalar/" + source.stem, source, diagnostic,
                                 (vm, refused), (executable,))
@@ -539,7 +532,7 @@ def main() -> None:
 
     generated = work / "hello.c"
     run("c-only", [binary, "build", fixtures / "hello.xr", "--c-only", "-o", generated], 0)
-    assert "int main(int argc, char **argv)" in generated.read_text(encoding="utf-8")
+    assert "int main(void)" in generated.read_text(encoding="utf-8")
     for flag, path in (([], work / "protected.exe"), (["--c-only"], generated)):
         path.write_bytes(sentinel)
         run("invalid-" + path.suffix[1:],

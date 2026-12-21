@@ -1,16 +1,17 @@
 // 作者：xingleixu@gmail.com
 // 环形消息传递测试
 // N 个协程组成环，消息在环中传递 M 轮
+import os
 import time
 var N = 1000
 // 协程数量
 var M = 1000
 // 消息轮数
-if (len(process.args) > 0) {
-    N = i64.tryParse(process.args[0]) ?? N
+if (len(os.args()) > 0) {
+    N = i64.tryParse((try! os.args())[0]) ?? N
 }
-if (len(process.args) > 1) {
-    M = i64.tryParse(process.args[1]) ?? M
+if (len(os.args()) > 1) {
+    M = i64.tryParse((try! os.args())[1]) ?? M
 }
 print("=== Ring 测试 ===")
 print("协程数量:", N)

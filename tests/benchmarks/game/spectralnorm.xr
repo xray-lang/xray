@@ -1,3 +1,5 @@
+import os
+
 /*
 ** spectralnorm.xr - Spectral Norm Benchmark Xray版本
 **
@@ -85,8 +87,8 @@ fn spectralnorm(n) {
 
 // 运行基准测试
 var n = 500
-if (len(process.args) > 0) {
-    n = i64.parse(process.args[0])
+if (len(os.args()) > 0) {
+    n = i64.parse((try! os.args())[0])
 }
 var result = spectralnorm(n)
 print(result)

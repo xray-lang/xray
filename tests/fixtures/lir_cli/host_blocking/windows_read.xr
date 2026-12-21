@@ -20,7 +20,7 @@ fn readPipe(pipeName: string) {
 }
 
 fn run() {
-    const pipeName = os.getenv("XRAY_TEST_READ_PIPE")!
+    const pipeName = try! os.env("XRAY_TEST_READ_PIPE")!
     const reader = go readPipe(pipeName)
     await reader
 }

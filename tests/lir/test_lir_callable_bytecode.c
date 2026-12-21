@@ -569,14 +569,22 @@ static void direct_weakened_formal(bool prefix) {
     execute(program,42);
 }
 static void frame_construction_proofs(void) {
-    for (unsigned shape=0;shape<4;++shape) {
+    for (unsigned shape=0;shape<5;++shape) {
         XrLirModule *module=NULL; XrLirFunction root={0}; XrLirValue reference={0};
         callable_construction_fixture(shape,&module,&root,&reference);
         XrRbcProgram *program=NULL; XrRbcCompileDiagnostic diagnostic={0};
         XrRbcCompileStatus status=xr_rbc_compile(module,root,&program,&diagnostic);
-        if (shape>=2) {
+        if (shape==4) {
             CHECK(status==XR_RBC_COMPILE_UNSUPPORTED && !program);
-            CHECK(strstr(diagnostic.message,"single activation construction"));
+            CHECK(strstr(diagnostic.message,"earlier round"));
+            /* Bytecode admission finds the stale closure without the compiler's fact. */
+            XrLirCallableFunctionFacts facts={0};
+            OK(xr_lir_callable_facts_function(module->callable_facts,root.id,&facts));
+            XrLirCallableValueFact *row=(XrLirCallableValueFact *)&facts.values[reference.id];
+            CHECK(row->environment_may_linger);
+            row->environment_may_linger=false;
+            status=xr_rbc_compile(module,root,&program,&diagnostic);
+            CHECK(status!=XR_RBC_COMPILE_OK && !program);
             xr_lir_module_destroy(module); continue;
         }
         CHECK(status==XR_RBC_COMPILE_OK && program);

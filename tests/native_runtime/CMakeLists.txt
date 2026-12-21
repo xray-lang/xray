@@ -645,7 +645,7 @@ if(XR_XIR_PARANOID)
     xray_proven_rejections(test_lir_value_image 375)
     xray_proven_rejections(test_lir_value_layout 49)
     xray_proven_rejections(test_xir_channel_select 2)
-    xray_proven_rejections(test_native_execution 22)
+    xray_proven_rejections(test_native_execution 17)
     xray_proven_rejections(test_native_sched_tasks 3)
 endif()
 

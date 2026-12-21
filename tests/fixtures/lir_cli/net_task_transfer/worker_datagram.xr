@@ -2,7 +2,7 @@ import net
 import os
 
 fn peerPort() -> i64 {
-    const addressPort = os.getenv("XRAY_TEST_NET_UDP_PORT")!
+    const addressPort = try! os.env("XRAY_TEST_NET_UDP_PORT")!
     const digits = addressPort.bytes()
     var port = 0
     for (var i = 0; i < len(digits); i++) {

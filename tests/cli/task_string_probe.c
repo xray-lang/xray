@@ -134,13 +134,12 @@ static void check_counters(void) {
 
 int main(int argc, char **argv) {
 #ifdef XR_TASK_EXPECT_UNWIND
-    if (argc == 2 && !strcmp(argv[1], "--cancel")) {
-        cancel_pending = true;
-        argv[--argc] = NULL;
-    }
-    return task_program_main(argc, argv);
+    cancel_pending = argc == 2 && !strcmp(argv[1], "--cancel");
+    return task_program_main();
 #else
-    int result = task_program_main(argc, argv);
+    (void)argc;
+    (void)argv;
+    int result = task_program_main();
     check_counters();
     return result;
 #endif

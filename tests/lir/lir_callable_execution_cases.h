@@ -319,10 +319,10 @@ static void callable_frame_frontiers(const XrLirModule *module, XrLirFunction ro
 }
 
 static void callable_vm_execution(void) {
-    for (unsigned shape = 0; shape < 4; ++shape) {
+    for (unsigned shape = 0; shape < 5; ++shape) {
         XrLirModule *module = NULL; XrLirFunction root = {0}; XrLirValue reference = {0};
         callable_construction_fixture(shape, &module, &root, &reference);
-        if (shape < 2) callable_c_frame(module, root);
+        if (shape < 4) callable_c_frame(module, root);
         else callable_c_rejected(module, root, XR_LIR_C_UNSUPPORTED);
         xr_lir_module_destroy(module);
     }

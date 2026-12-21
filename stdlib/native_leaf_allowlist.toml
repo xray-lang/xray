@@ -970,42 +970,48 @@ deletion_trigger = "When a general host path call exposes drive-relative resolut
 # os
 # ============================================================================
 #
-# The AOT halves of this module live in `src/aot/xrt_os.h`, a freestanding
-# header-only runtime whose helpers are all `static inline`. It does not link
-# `src/os/`, so with one exception -- os.__getpid, which both backends reach
-# through `src/shared/xr_os_core.h` -- every leaf here has two independent
-# implementations. Where they reach different entry points the provider field
-# says which.
+# Both backends call the same runtime entry for every leaf, and that entry
+# reaches the host only through `src/os/`.
 
 [[leaf]]
 module = "os"
-symbol = "__execShellSpawn"
+symbol = "__accountHome"
 class = "host_abi_leaf"
-abi = "Start the system shell with the specified output pipe tokens and return the process token."
+abi = "geteuid(2) then getpwuid_r(3), reading pw_dir; Win32 GetUserProfileDirectoryW"
 ownership = "fresh"
 effect = "nothrow"
-provider = "The owned host process adapter prepares the platform shell and redirects output into execution-owned pipes."
-deletion_trigger = "When an equivalent general process spawn can bind the same execution-owned output endpoints."
+provider = "src/runtime/native/xnative_host_environment.c xrt_native_host_bytes_query over xr_os_io_system_homedir, as a blocking host call because the password database may live on a network"
+deletion_trigger = "when Xray source can issue the getpwuid_r(3) lookup itself; the uid-then-lookup pair is one query and has no smaller form"
 
 [[leaf]]
 module = "os"
-symbol = "__execPipeClose"
+symbol = "__accountName"
 class = "host_abi_leaf"
-abi = "Close the supplied shell capture endpoint tokens and return a boolean status."
+abi = "geteuid(2) then getpwuid_r(3), reading pw_name; Win32 GetUserNameW"
 ownership = "fresh"
 effect = "nothrow"
-provider = "xrt_native_exec_pipe_close retires the endpoints from the execution root; the declaration in stdlib/defs/core.def marks the boolean result fresh."
-deletion_trigger = "When a general host-resource close can retire the same execution-local token pair."
+provider = "src/runtime/native/xnative_host_environment.c xrt_native_host_bytes_query over xr_os_io_system_username, as a blocking host call because the password database may live on a network. It never falls back to the environment; os.xr owns that order"
+deletion_trigger = "when Xray source can issue the getpwuid_r(3) lookup itself"
 
 [[leaf]]
 module = "os"
 symbol = "__arch"
 class = "build_identity_leaf"
-abi = "none; a compile-time constant string chosen by an #if ladder over XR_ARCH_*"
+abi = "none; a constant string chosen from the compilation target"
 ownership = "fresh"
 effect = "nothrow"
-provider = "the preprocessor. VM stdlib/os/os.c os_arch; AOT src/aot/xrt_os.h xrt_os_arch_cstr. Two copies of the same ladder; neither calls uname(2) or sysctl(3)"
+provider = "the compiler: src/lir/xlir_lower.c lower_os_target_name names the architecture of the target, so a cross build answers for the target and not for the build host"
 deletion_trigger = "when the compiler exposes the target architecture to Xray source as a constant, at which point os.xr can name it without a call"
+
+[[leaf]]
+module = "os"
+symbol = "__argumentBlock"
+class = "host_abi_leaf"
+abi = "the argument vector main received; Win32 GetCommandLineW, split by the rules of the C runtime"
+ownership = "fresh"
+effect = "nothrow"
+provider = "src/runtime/native/xnative_host_environment.c xrt_native_host_bytes_query over xr_os_io_program_arguments. xray run records the arguments after the program file, and a generated main records its own"
+deletion_trigger = "when Xray source declares its own entry point and receives the arguments there"
 
 [[leaf]]
 module = "os"
@@ -1014,18 +1020,28 @@ class = "host_abi_leaf"
 abi = "sysconf(3) _SC_NPROCESSORS_ONLN; Win32 GetSystemInfo"
 ownership = "none"
 effect = "nothrow"
-provider = "libc and the Win32 API. VM stdlib/os/os.c os_cpuCount; AOT src/aot/xrt_os.h xrt_os_cpu_count. Both return the raw host count; os.xr alone normalizes non-positive answers to one"
+provider = "src/runtime/native/xnative_execution.c xrt_os_cpu_count over src/os/os_thread.h. It returns the raw host count; os.xr alone normalizes non-positive answers to one"
 deletion_trigger = "when Xray source can issue the sysconf(3) call itself; normalization already lives in os.xr and the leaf is otherwise minimal"
 
 [[leaf]]
 module = "os"
-symbol = "__environBlock"
+symbol = "__envValue"
 class = "host_abi_leaf"
-abi = "reads the libc global `environ` array -- not a syscall; Win32 GetEnvironmentStringsA on the VM and GetEnvironmentStringsW plus UTF-8 transcoding on AOT"
+abi = "getenv(3); Win32 GetEnvironmentVariableW"
 ownership = "fresh"
 effect = "nothrow"
-provider = "the C library's process-global environment block. VM stdlib/os/os.c; AOT src/aot/xrt_os.h. The two agree on POSIX and reach different Win32 entry points"
-deletion_trigger = "when os.xr can iterate the environment over a smaller pair of leaves (a count and an index read) instead of receiving the whole block flattened by C, and the two Windows spellings are reconciled"
+provider = "src/runtime/native/xnative_host_environment.c xrt_native_host_bytes_query over xr_os_io_environment_bytes. POSIX copies the value under the lock that edits take; Windows reads the Win32 block, which edits also write. The bytes are not validated: os.xr owns the text form"
+deletion_trigger = "when Xray source can read the process environment itself"
+
+[[leaf]]
+module = "os"
+symbol = "__environmentBlock"
+class = "host_abi_leaf"
+abi = "reads the libc global `environ` array -- not a syscall; Win32 GetEnvironmentStringsW"
+ownership = "fresh"
+effect = "nothrow"
+provider = "src/runtime/native/xnative_host_environment.c xrt_native_host_bytes_query over xr_os_io_environment_block, one copy of the whole block made under the lock that edits take. os.xr splits entries and validates text"
+deletion_trigger = "when Xray source can read the process environment itself"
 
 [[leaf]]
 module = "os"
@@ -1034,7 +1050,7 @@ class = "host_abi_leaf"
 abi = "exit(3)"
 ownership = "none"
 effect = "nothrow"
-provider = "libc. VM stdlib/os/os.c os_exit; AOT src/aot/xrt_os.h xrt_os_exit. One line each"
+provider = "src/runtime/native/xnative_execution.c xrt_fatal_process_exit, which calls exit(3): C streams are flushed and atexit handlers run, but no pending defer does"
 deletion_trigger = "when Xray source can terminate the process itself; process exit runs the C library's atexit handlers and flushes its streams, which no Xray-side construct currently stands for"
 
 [[leaf]]
@@ -1044,37 +1060,17 @@ class = "host_abi_leaf"
 abi = "macOS mach_host_self() plus host_statistics64(HOST_VM_INFO64), a Mach trap rather than a POSIX call; Linux sysinfo(2); Win32 GlobalMemoryStatusEx"
 ownership = "none"
 effect = "nothrow"
-provider = "the kernel. VM stdlib/os/os.c os_freeMemory; AOT src/aot/xrt_os.h xrt_os_free_memory. Two implementations, same per-platform entry points"
+provider = "src/runtime/native/xnative_values.c xrt_os_free_memory over xr_os_io_free_memory, one implementation per host system"
 deletion_trigger = "when Xray source can issue the per-platform memory query itself; there is no smaller boundary, since each platform answers this through a different mechanism"
-
-[[leaf]]
-module = "os"
-symbol = "__getcwd"
-class = "host_abi_leaf"
-abi = "getcwd(3); Win32 GetCurrentDirectoryA"
-ownership = "fresh"
-effect = "nothrow"
-provider = "libc. VM stdlib/os/os.c -> src/os/unix/fs_unix.c xr_fs_getcwd; AOT src/aot/xrt_os.h calls getcwd directly, because it does not link fs_unix.c"
-deletion_trigger = "when Xray source can issue the platform working-directory query directly. os is the sole native owner today; io.cwd composes os.getcwd instead of carrying a duplicate leaf"
-
-[[leaf]]
-module = "os"
-symbol = "__getenv"
-class = "host_abi_leaf"
-abi = "getenv(3); Win32 GetEnvironmentVariableA on the VM and the CRT getenv on AOT"
-ownership = "fresh"
-effect = "nothrow"
-provider = "the C library's process-global environment. VM stdlib/os/os.c, which on Windows reads the Win32 environment block into a 32 KB thread-local buffer; AOT src/aot/xrt_os.h, which uses the CRT view. The two can disagree on Windows, where the CRT copy and the Win32 block are not the same store"
-deletion_trigger = "when Xray source can read the process environment itself, and the Windows CRT-versus-Win32 split is resolved so one store is authoritative"
 
 [[leaf]]
 module = "os"
 symbol = "__getpid"
 class = "host_abi_leaf"
-abi = "getpid(2); Win32 CRT _getpid(3)"
+abi = "getpid(2); Win32 GetCurrentProcessId"
 ownership = "none"
 effect = "nothrow"
-provider = "the kernel. This is the one leaf in this allowlist whose VM and AOT halves and the direct target-leaf path all call the same function: src/shared/xr_os_core.h xr_os_core_getpid"
+provider = "src/runtime/native/xnative_values.c xrt_os_getpid"
 deletion_trigger = "when Xray source can issue the getpid(2) call itself; the leaf is already the minimal form of this boundary"
 
 [[leaf]]
@@ -1084,47 +1080,47 @@ class = "host_abi_leaf"
 abi = "getgid(2); Unix returns the real ID, including a present zero; Windows has no equivalent and returns absence"
 ownership = "fresh"
 effect = "nothrow"
-provider = "the kernel through the nullable identity boundary shared by the current VM and Checked-C path; stdlib/os/os.c preserves nullable results for its VM consumer. The old xrt_os_gid direct provider is retired"
+provider = "src/runtime/native/xnative_values.c over xr_os_io_gid, which separates an absent identity from the present id zero"
 deletion_trigger = "when Xray source can issue the getgid(2) call itself; the leaf is already the minimal form of this boundary"
 
 [[leaf]]
 module = "os"
 symbol = "__hostname"
 class = "host_abi_leaf"
-abi = "gethostname(2); on Windows the VM uses the Winsock gethostname behind WSAStartup/WSACleanup while AOT uses GetComputerNameA"
+abi = "gethostname(2); Win32 GetComputerNameExW"
 ownership = "fresh"
 effect = "nothrow"
-provider = "the kernel on POSIX. VM stdlib/os/os.c os_hostname; AOT src/aot/xrt_os.h xrt_os_hostname. The Windows halves cross different ABIs and can return different names"
-deletion_trigger = "when Xray source can issue the gethostname(2) call itself, and the two Windows spellings are reconciled so the leaf has one meaning"
+provider = "src/runtime/native/xnative_values.c xrt_native_host_string_create over xr_os_io_hostname"
+deletion_trigger = "when Xray source can issue the gethostname(2) call itself"
 
 [[leaf]]
 module = "os"
 symbol = "__kill"
 class = "host_abi_leaf"
-abi = "kill(2); Windows does not support it and both backends answer false"
+abi = "kill(2) for a positive pid; on Windows signal 0 asks whether the process exists and every other signal terminates it"
 ownership = "none"
 effect = "nothrow"
-provider = "the kernel. One exact two-argument .def entry reaches VM os_kill and AOT xrt_os_kill_signal; the SIGTERM default exists only on the public os.xr function"
+provider = "src/runtime/native/xnative_values.c xrt_os_kill over xr_os_io_kill, which refuses zero and negative ids on every host. The SIGTERM default exists only on the public os.xr function"
 deletion_trigger = "when Xray source can issue the kill(2) call itself; the leaf is already the minimal exact-arity boundary"
 
 [[leaf]]
 module = "os"
 symbol = "__loadavg"
 class = "host_abi_leaf"
-abi = "getloadavg(3) on the VM for every non-Windows platform; on AOT, getloadavg(3) except on Linux, where it reads sysinfo(2) si.loads scaled by 65536"
+abi = "getloadavg(3); Linux sysinfo(2); Windows has no load average and answers absence"
 ownership = "fresh"
 effect = "nothrow"
-provider = "libc on the VM (stdlib/os/os.c os_loadavg) and, on Linux, the kernel directly on AOT (src/aot/xrt_os.h xrt_os_loadavg). The two cross different ABIs on Linux"
-deletion_trigger = "when the two backends agree on one entry point for the load average and Xray source can issue it; until then the leaf has two meanings on Linux"
+provider = "src/runtime/native/xnative_values.c xrt_native_os_loadavg over xr_os_io_loadavg"
+deletion_trigger = "when Xray source can issue the load-average query itself"
 
 [[leaf]]
 module = "os"
 symbol = "__platform"
 class = "build_identity_leaf"
-abi = "none; a compile-time constant string chosen by an #if ladder over XR_OS_*"
+abi = "none; a constant string chosen from the compilation target"
 ownership = "fresh"
 effect = "nothrow"
-provider = "the preprocessor. VM stdlib/os/os.c os_platform; AOT src/aot/xrt_os.h xrt_os_platform_cstr. Two copies of the same ladder; neither queries the host. os.xr derives sep() and eol() from this value rather than asking again"
+provider = "the compiler: src/lir/xlir_lower.c lower_os_target_name names the system of the target. os.xr derives sep() and eol() from this value rather than asking again"
 deletion_trigger = "when the compiler exposes the target platform to Xray source as a constant, at which point os.xr can name it without a call"
 
 [[leaf]]
@@ -1134,38 +1130,18 @@ class = "host_abi_leaf"
 abi = "getppid(2); Win32 CreateToolhelp32Snapshot plus Process32First/Process32Next and GetCurrentProcessId"
 ownership = "none"
 effect = "nothrow"
-provider = "the kernel. VM stdlib/os/os.c os_ppid; AOT src/aot/xrt_os.h xrt_os_ppid. Two implementations, same per-platform entry points"
+provider = "src/runtime/native/xnative_values.c xrt_os_ppid over the host parent query, one implementation per host system"
 deletion_trigger = "when Xray source can issue the getppid(2) call itself; on Windows the snapshot walk would additionally have to become expressible, since there is no direct call for it"
 
 [[leaf]]
 module = "os"
 symbol = "__setenv"
 class = "host_abi_leaf"
-abi = "setenv(3) with overwrite=1; on Windows the VM writes both SetEnvironmentVariableA and the CRT _putenv_s, while AOT writes only _putenv_s"
+abi = "setenv(3) with overwrite=1; Win32 SetEnvironmentVariableW"
 ownership = "none"
 effect = "nothrow"
-provider = "the C library's process-global environment. VM stdlib/os/os.c os_setenv; AOT src/aot/xrt_os.h xrt_os_setenv. The single-write AOT path leaves the Win32 block stale"
-deletion_trigger = "when Xray source can write the process environment itself, and the Windows CRT-versus-Win32 split is resolved so one store is authoritative"
-
-[[leaf]]
-module = "os"
-symbol = "__systemHomedir"
-class = "host_abi_leaf"
-abi = "getuid(2) then getpwuid(3), reading pw_dir; Windows has no equivalent path here and both backends answer null"
-ownership = "fresh"
-effect = "nothrow"
-provider = "libc's password database. VM stdlib/os/os.c os_system_homedir; AOT src/aot/xrt_os.h xrt_os_system_homedir. Two implementations, same entry points"
-deletion_trigger = "when Xray source can issue the getpwuid(3) lookup itself; the uid-then-lookup pair is one query and has no smaller form"
-
-[[leaf]]
-module = "os"
-symbol = "__systemUsername"
-class = "host_abi_leaf"
-abi = "getuid(2) then getpwuid(3), reading pw_name; Win32 GetUserNameA"
-ownership = "fresh"
-effect = "nothrow"
-provider = "libc's password database. VM stdlib/os/os.c returns null when getpwuid fails; AOT src/aot/xrt_os.h then falls back to the USER and LOGNAME variables, so it can answer non-null where the VM answers null -- divergence 2 of blockers/a-stdlib-vm-aot-leaf-semantic-divergence.md"
-deletion_trigger = "when the compiler owner picks whether the environment fallback is canonical (divergence 2 of blockers/a-stdlib-vm-aot-leaf-semantic-divergence.md), after which the fallback is an os.xr branch over a leaf that only does the getpwuid(3) lookup"
+provider = "src/runtime/native/xnative_host_environment.c xrt_native_host_environment_edit over xr_os_io_environment_set. Reads and edits share one name rule and, on POSIX, one lock"
+deletion_trigger = "when Xray source can write the process environment itself"
 
 [[leaf]]
 module = "os"
@@ -1174,7 +1150,7 @@ class = "host_abi_leaf"
 abi = "macOS sysctlbyname(3) \"hw.memsize\"; Linux sysinfo(2); Win32 GlobalMemoryStatusEx"
 ownership = "none"
 effect = "nothrow"
-provider = "the kernel. VM stdlib/os/os.c os_totalMemory; AOT src/aot/xrt_os.h xrt_os_total_memory. Two implementations, same per-platform entry points"
+provider = "src/runtime/native/xnative_values.c over xr_os_io_total_memory, one implementation per host system"
 deletion_trigger = "when Xray source can issue the per-platform memory query itself; each platform answers this through a different mechanism, so there is no smaller shared boundary"
 
 [[leaf]]
@@ -1184,28 +1160,118 @@ class = "host_abi_leaf"
 abi = "getuid(2); Unix returns the real ID, including a present zero; Windows has no equivalent and returns absence"
 ownership = "fresh"
 effect = "nothrow"
-provider = "the kernel through the nullable identity boundary shared by the current VM and Checked-C path; stdlib/os/os.c preserves nullable results for its VM consumer. The old xrt_os_uid direct provider is retired"
+provider = "src/runtime/native/xnative_values.c over xr_os_io_uid, which separates an absent identity from the present id zero"
 deletion_trigger = "when Xray source can issue the getuid(2) call itself; the leaf is already the minimal form of this boundary"
 
 [[leaf]]
 module = "os"
 symbol = "__unsetenv"
 class = "host_abi_leaf"
-abi = "unsetenv(3); on Windows the VM writes both SetEnvironmentVariableA(NULL) and _putenv_s, while AOT writes only _putenv_s with an empty value"
+abi = "unsetenv(3); Win32 SetEnvironmentVariableW with a null value"
 ownership = "none"
 effect = "nothrow"
-provider = "the C library's process-global environment. VM stdlib/os/os.c os_unsetenv; AOT src/aot/xrt_os.h xrt_os_unsetenv. The single-write AOT path leaves the Win32 block stale"
-deletion_trigger = "when Xray source can write the process environment itself, and the Windows CRT-versus-Win32 split is resolved so one store is authoritative"
+provider = "src/runtime/native/xnative_host_environment.c xrt_native_host_environment_edit, the same entry as os.__setenv"
+deletion_trigger = "when Xray source can write the process environment itself"
 
 [[leaf]]
 module = "os"
 symbol = "__uptime"
 class = "host_abi_leaf"
-abi = "macOS sysctlbyname(3) \"kern.boottime\" with time(2), falling back to clock_gettime(2) CLOCK_MONOTONIC; Linux sysinfo(2) with the same fallback; Win32 GetTickCount64"
+abi = "macOS sysctlbyname(3) \"kern.boottime\" with gettimeofday(2); Linux sysinfo(2); Win32 GetTickCount64"
 ownership = "none"
 effect = "nothrow"
-provider = "the kernel. VM stdlib/os/os.c os_uptime; AOT src/aot/xrt_os.h xrt_os_uptime. Two implementations, same per-platform entry points"
+provider = "src/runtime/native/xnative_values.c xrt_os_uptime over xr_os_io_uptime"
 deletion_trigger = "when Xray source can issue the boot-time query itself; the boot-time-to-uptime subtraction could move to os.xr first, but only once the leaf reports the boot instant rather than the difference"
+
+[[leaf]]
+module = "os"
+symbol = "__workingDirectory"
+class = "host_abi_leaf"
+abi = "getcwd(3); Win32 GetCurrentDirectoryW"
+ownership = "fresh"
+effect = "nothrow"
+provider = "src/runtime/native/xnative_host_environment.c xrt_native_host_bytes_query over src/os/xcwd_owned.h. Null means the host cannot name the directory, as when it was deleted"
+deletion_trigger = "when Xray source can issue the platform working-directory query directly"
+
+[[leaf]]
+module = "os"
+symbol = "__pipeClose"
+class = "host_abi_leaf"
+abi = "close(2); Win32 CloseHandle"
+ownership = "none"
+effect = "nothrow"
+provider = "src/runtime/native/xnative_host_pipe.c xrt_native_pipe_close, which retires one endpoint from its execution root"
+deletion_trigger = "when the runtime offers a typed descriptor handle whose release Xray source can express"
+
+[[leaf]]
+module = "os"
+symbol = "__pipeOpen"
+class = "host_abi_leaf"
+abi = "pipe2(2), or pipe(2) plus fcntl(2) FD_CLOEXEC; Win32 CreatePipe"
+ownership = "fresh"
+effect = "nothrow"
+provider = "src/runtime/native/xnative_host_pipe.c xrt_native_pipe_open over src/os/os_pipe_owned.h. Both endpoints belong to the execution root and close with it"
+deletion_trigger = "when Xray source can issue the pipe(2) call itself; the FD_CLOEXEC step has to stay attached to the creation, because splitting it reintroduces the fork race it exists to close"
+
+[[leaf]]
+module = "os"
+symbol = "__pipeRead"
+class = "host_abi_leaf"
+abi = "read(2) on a nonblocking descriptor; Win32 ReadFile on a helper thread"
+ownership = "fresh"
+effect = "suspends"
+provider = "src/runtime/native/xnative_host_pipe.c xrt_native_pipe_read_begin, which parks the calling task until the endpoint is ready"
+deletion_trigger = "when a pipe descriptor can be awaited from Xray source, so that the read loop is Xray code"
+
+[[leaf]]
+module = "os"
+symbol = "__pipeWrite"
+class = "host_abi_leaf"
+abi = "write(2) on a nonblocking descriptor; Win32 WriteFile on a helper thread"
+ownership = "none"
+effect = "suspends"
+provider = "src/runtime/native/xnative_host_pipe.c xrt_native_pipe_write_begin, which parks the calling task until the endpoint is ready"
+deletion_trigger = "when a pipe descriptor can be awaited from Xray source, so that the write loop is Xray code"
+
+[[leaf]]
+module = "os"
+symbol = "__processAbandon"
+class = "host_abi_leaf"
+abi = "kill(2) with SIGKILL and waitpid(2); Win32 TerminateJobObject"
+ownership = "none"
+effect = "nothrow"
+provider = "src/runtime/native/xnative_host_process.c over src/os/os_process_owned.h. It ends a child whose caller left before the end was seen"
+deletion_trigger = "when a cancelled task can own a child as an ordinary Xray value whose release ends it"
+
+[[leaf]]
+module = "os"
+symbol = "__processPoll"
+class = "host_abi_leaf"
+abi = "waitid(2) with WNOHANG and WNOWAIT, then waitpid(2) once the exit was seen; Win32 WaitForSingleObject with a zero timeout plus GetExitCodeProcess"
+ownership = "none"
+effect = "nothrow"
+provider = "src/runtime/native/xnative_host_process.c xrt_native_process_poll. An observed exit reaps the child and ends its ownership"
+deletion_trigger = "when Xray source can issue the waitpid(2) call itself; the non-blocking poll is already the minimal form of this boundary"
+
+[[leaf]]
+module = "os"
+symbol = "__processSignal"
+class = "host_abi_leaf"
+abi = "kill(2); Win32 TerminateProcess"
+ownership = "none"
+effect = "nothrow"
+provider = "src/runtime/native/xnative_host_process.c over src/os/os_process_owned.h. Only a child that the execution root still owns is signalled, so a reused id is never reached"
+deletion_trigger = "when Xray source can issue the kill(2) call itself"
+
+[[leaf]]
+module = "os"
+symbol = "__processSpawn"
+class = "host_abi_leaf"
+abi = "fork(2), then setpgid(2), dup2(2), chdir(2) and execve(2); a detached spawn adds setsid(2) and a second fork(2). Win32 uses CreateProcessW inside a job object. It is a hand-written fork/exec, not posix_spawn(3)"
+ownership = "none"
+effect = "nothrow"
+provider = "src/runtime/native/xnative_host_process.c xrt_native_process_spawn over src/os/os_process_owned.h. The child belongs to the execution root until its exit is observed, and its token is the host PID"
+deletion_trigger = "when Xray source can run code between fork(2) and execve(2), where allocating or calling back into the runtime is not safe. Until then the sequence cannot be split"
 
 # ============================================================================
 # regex -- Unicode table ABI leaves
@@ -1290,40 +1356,17 @@ provider = "src/runtime/native/xnative_values.c xrt_runtime_shared_bytes, which 
 deletion_trigger = "when the shared synchronization counter is readable from Xray source; it is process-wide state with no execution-local form, so it needs a runtime surface of its own"
 
 # ============================================================================
-# sys -- processes, pipes, signals and dynamic libraries
+# sys -- threads, signals and dynamic libraries
 # ============================================================================
 #
-# As with os, the AOT halves are freestanding `static inline` helpers in
-# `src/aot/xrt_sys.h` that do not link `src/os/`. Two leaves here park the
-# coroutine on the VM and block the OS thread on AOT; that is recorded per
-# leaf, because a leaf with two concurrency behaviours cannot be reduced to one
-# Xray body until they agree.
+# As with os, both backends share one runtime entry per leaf. A leaf without a
+# provider is declared in sys.xr but has no lowering yet.
 
 [[leaf]]
 module = "sys"
-symbol = "__onceGate"
-class = "runtime_leaf"
-abi = "Create the managed Atomic<bool> gate used by OsOnce."
-ownership = "fresh"
-effect = "nothrow"
-provider = "xrt_native_once_gate_new creates a boolean atomic backing used by the once-acquire operation."
-deletion_trigger = "When a source atomic supports the same scheduler-integrated once wait."
-
-[[leaf]]
-module = "sys"
-symbol = "__onceAcquire"
-class = "runtime_leaf"
-abi = "Acquire an OsOnce gate or wait for its owner to complete."
-ownership = "none"
-effect = "nothrow,suspends"
-provider = "The shared native atomic backing synchronizes gate acquisition with the scheduler wait path."
-deletion_trigger = "When source atomic wait and wake can express the same once acquisition."
-
-[[leaf]]
-module = "sys"
-symbol = "__threadYield"
+symbol = "__threadPause"
 class = "host_abi_leaf"
-abi = "sched_yield(2); Win32 SwitchToThread"
+abi = "sched_yield(2) or nanosleep(2); Win32 SwitchToThread or Sleep"
 ownership = "none"
 effect = "nothrow"
 provider = "the host OS scheduler through src/os/os_thread.h"
@@ -1336,7 +1379,7 @@ class = "host_abi_leaf"
 abi = "pthread_setaffinity_np(3); Win32 SetThreadAffinityMask"
 ownership = "none"
 effect = "nothrow"
-provider = "the host OS affinity API through src/os/os_thread.h"
+provider = "none today: LIR lowering refuses the call, so neither backend can reach it. The host layer is src/os/os_thread.h xr_thread_pin_to_cpu"
 deletion_trigger = "none while thread affinity remains an operating-system capability"
 
 [[leaf]]
@@ -1346,27 +1389,27 @@ class = "host_abi_leaf"
 abi = "dlclose(3); Win32 FreeLibrary"
 ownership = "none"
 effect = "nothrow"
-provider = "the dynamic linker via libc. VM stdlib/sys/sys.c -> src/os/unix/dylib_unix.c xr_dylib_close, which returns void so the VM always answers true; AOT src/aot/xrt_sys.h returns dlclose's own result. The return values mean different things"
-deletion_trigger = "when the two backends agree on whether the return reports the unload result, and Xray source can issue the dlclose(3) call itself"
+provider = "none today: LIR lowering refuses the call, so neither backend can reach it. The host layer is src/os/os_dylib_owned.h xr_os_io_dylib_close, which reports whether the image was released"
+deletion_trigger = "when Xray source can issue the dlclose(3) call itself"
 
 [[leaf]]
 module = "sys"
 symbol = "__dylibLastError"
 class = "host_abi_leaf"
-abi = "dlerror(3) on the VM; on AOT no call at all -- it reads a thread-local buffer the open/symbol/close wrappers filled, using FormatMessageA on Windows"
+abi = "dlerror(3); Win32 FormatMessageW over the last error"
 ownership = "fresh"
 effect = "nothrow"
-provider = "libc on the VM (src/os/unix/dylib_unix.c, a bare dlerror whose one-shot result another caller can consume first) and an XR_THREAD_LOCAL char buffer in src/aot/xrt_sys.h on AOT. The mechanisms are unrelated"
-deletion_trigger = "when a failing dylib leaf returns its error text in its own result, so neither a one-shot dlerror nor a thread-local buffer has to carry it between two calls"
+provider = "none today: LIR lowering refuses the call, so neither backend can reach it. The host layer is src/os/os_dylib_owned.h xr_os_io_dylib_last_error"
+deletion_trigger = "when a failing dylib leaf returns its error text in its own result, so a one-shot dlerror does not have to carry it between two calls"
 
 [[leaf]]
 module = "sys"
 symbol = "__dylibOpen"
 class = "host_abi_leaf"
-abi = "dlopen(3) with RTLD_NOW|RTLD_LOCAL; Win32 LoadLibraryA"
+abi = "dlopen(3) with RTLD_NOW|RTLD_LOCAL; Win32 LoadLibraryW"
 ownership = "none"
 effect = "nothrow"
-provider = "the dynamic linker via libc. VM stdlib/sys/sys.c -> src/os/unix/dylib_unix.c xr_dylib_open; AOT src/aot/xrt_sys.h carries its own copy"
+provider = "none today: LIR lowering refuses the call, so neither backend can reach it. The host layer is src/os/os_dylib_owned.h xr_os_io_dylib_open"
 deletion_trigger = "when Xray source can issue the dlopen(3) call itself; loading a foreign image is the boundary and has no smaller form"
 
 [[leaf]]
@@ -1376,7 +1419,7 @@ class = "host_abi_leaf"
 abi = "dlerror(3) to clear, then dlsym(3); Win32 GetProcAddress"
 ownership = "none"
 effect = "nothrow"
-provider = "the dynamic linker via libc. VM stdlib/sys/sys.c -> src/os/unix/dylib_unix.c xr_dylib_sym; AOT src/aot/xrt_sys.h carries its own copy"
+provider = "none today: LIR lowering refuses the call, so neither backend can reach it. The host layer is src/os/os_dylib_owned.h xr_os_io_dylib_symbol"
 deletion_trigger = "when Xray source can issue the dlsym(3) call itself; the clear-then-lookup pair is one query, because dlsym reports failure only through dlerror"
 
 [[leaf]]
@@ -1386,78 +1429,8 @@ class = "host_abi_leaf"
 abi = "sigaction(2) with sigemptyset(3), restricted to SIGTERM and SIGINT; Win32 signal(3)"
 ownership = "none"
 effect = "nothrow"
-provider = "the kernel installs the handler, but delivery is the Xray runtime's. The VM spawns a dedicated C-function coroutine that polls the pending bits on the timer wheel every 10 ms and calls the closure; AOT stores the closure in a global slot whose pending bits are consumed only inside threadYield, so an AOT program that never yields the OS thread may never run the handler"
-deletion_trigger = "when signal delivery is a scheduler surface both backends share -- a channel or an awaitable the runtime posts to -- so sys.xr can receive signals instead of registering a C-side callback"
-
-[[leaf]]
-module = "sys"
-symbol = "__pipeClose"
-class = "host_abi_leaf"
-abi = "close(2); Win32 CloseHandle"
-ownership = "none"
-effect = "nothrow"
-provider = "the kernel. VM stdlib/sys/sys.c -> src/os/unix/pipe_unix.c xr_pipe_close; AOT src/aot/xrt_sys.h xrt_sys_pipe_close_handle carries its own copy"
-deletion_trigger = "when the runtime offers a typed descriptor handle whose release Xray source can express, which is the same capability blockers/a-stdlib-no-write-side-file-descriptor-leaf.md asks for on the io side"
-
-[[leaf]]
-module = "sys"
-symbol = "__pipeOpen"
-class = "host_abi_leaf"
-abi = "pipe(2) plus fcntl(2) F_GETFD/F_SETFD to set FD_CLOEXEC; Win32 CreatePipe"
-ownership = "fresh"
-effect = "nothrow"
-provider = "the kernel. VM stdlib/sys/sys.c -> src/os/unix/pipe_unix.c xr_pipe_create; AOT src/aot/xrt_sys.h xrt_sys_pipe_create carries its own copy"
-deletion_trigger = "when Xray source can issue the pipe(2) call itself; the FD_CLOEXEC step has to stay attached to the creation, because splitting it reintroduces the fork race it exists to close"
-
-[[leaf]]
-module = "sys"
-symbol = "__pipeRead"
-class = "host_abi_leaf"
-abi = "read(2); the VM additionally uses fcntl(2) to set O_NONBLOCK for the attempt and restore the original flags afterwards"
-ownership = "fresh"
-effect = "suspends"
-provider = "the kernel read, plus the Xray scheduler on the VM: stdlib/sys/sys.c retries through xr_pipe_try_read and yields for 1 ms on EAGAIN, except on Windows where it degrades to a blocking read. AOT src/aot/xrt_sys.h blocks unconditionally"
-deletion_trigger = "when a pipe descriptor can be registered with the netpoll and awaited from Xray source, so the retry loop is Xray code and the AOT half stops blocking its worker"
-
-[[leaf]]
-module = "sys"
-symbol = "__pipeWrite"
-class = "host_abi_leaf"
-abi = "write(2); the VM additionally uses fcntl(2) to set O_NONBLOCK for the attempt and restore the original flags afterwards"
-ownership = "none"
-effect = "suspends"
-provider = "the kernel write, plus the Xray scheduler on the VM (stdlib/sys/sys.c, yielding for 1 ms on EAGAIN). AOT src/aot/xrt_sys.h blocks unconditionally"
-deletion_trigger = "when a pipe descriptor can be registered with the netpoll and awaited from Xray source, so the retry loop is Xray code and the AOT half stops blocking its worker"
-
-[[leaf]]
-module = "sys"
-symbol = "__processKill"
-class = "host_abi_leaf"
-abi = "kill(2); Win32 TerminateProcess"
-ownership = "none"
-effect = "nothrow"
-provider = "the kernel. VM stdlib/sys/sys.c -> src/os/unix/proc_unix.c xr_proc_kill, which signals the whole process group with kill(-pid) for a detached child; AOT src/aot/xrt_sys.h has no negative-pid branch, so it signals only the child"
-deletion_trigger = "when the two backends agree on whether a detached child is signalled as a group, and Xray source can issue the kill(2) call itself"
-
-[[leaf]]
-module = "sys"
-symbol = "__processSpawn"
-class = "host_abi_leaf"
-abi = "fork(2), then dup2(2), chdir(2), setenv(3), execvp(3) and waitpid(2); a detached spawn adds pipe(2), setsid(2) and a second fork(2). Win32 uses the CreateProcessW family. It is a hand-written fork/exec, not posix_spawn(3)"
-ownership = "none"
-effect = "nothrow"
-provider = "kernel process syscalls. VM stdlib/sys/sys.c -> src/os/unix/proc_unix.c xr_proc_spawn_ex; AOT src/aot/xrt_sys.h xrt_sys_process_spawn is an independent copy of the same sequence"
-deletion_trigger = "when Xray source can run code between fork(2) and execvp(3) -- the redirections, the directory change and the environment writes all happen in the child, where allocating or calling back into the runtime is not safe. Until then the sequence cannot be split"
-
-[[leaf]]
-module = "sys"
-symbol = "__processTryWait"
-class = "host_abi_leaf"
-abi = "waitpid(2) with WNOHANG; Win32 WaitForSingleObject with a zero timeout plus GetExitCodeProcess"
-ownership = "none"
-effect = "nothrow"
-provider = "the kernel. VM stdlib/sys/sys.c -> src/os/unix/proc_unix.c xr_proc_try_wait; AOT src/aot/xrt_sys.h carries its own copy"
-deletion_trigger = "when Xray source can issue the waitpid(2) call itself; the non-blocking poll is already the minimal form of this boundary"
+provider = "none today: LIR lowering refuses the call, so neither backend can reach it. The host layer is src/os/os_signal.h"
+deletion_trigger = "when signal delivery is a scheduler surface -- a channel or an awaitable the runtime posts to -- so sys.xr can receive signals instead of registering a C-side callback"
 
 [[leaf]]
 module = "sys"
@@ -1466,8 +1439,8 @@ class = "runtime_leaf"
 abi = "none; a lookup in the runtime's live-id table under a spinlock, whose backoff uses sched_yield(3) or Sleep(0)"
 ownership = "none"
 effect = "nothrow"
-provider = "the Xray runtime's own registry. VM src/coro/xthread_obj.c xr_thread_obj_threadlocal_id_alive; AOT src/aot/xrt_sys.h xrt_sys_thread_local_alive. Two independent registries; both answer true on allocation failure"
-deletion_trigger = "when the thread-local registry is one surface both backends share and Xray source can query it; today the two id spaces are disjoint, so the same program can get different answers"
+provider = "none today: LIR lowering refuses the call, so neither backend can reach it"
+deletion_trigger = "when a thread-local value is an ordinary language feature, so that no id has to be checked"
 
 [[leaf]]
 module = "sys"
@@ -1476,8 +1449,8 @@ class = "runtime_leaf"
 abi = "none; reads a thread-local slot and an atomically incremented counter. The C11 _Thread_local ABI is the compiler's, not pthread_key_create(3)"
 ownership = "none"
 effect = "nothrow"
-provider = "the Xray runtime's own registry. VM src/coro/xthread_obj.c xr_thread_obj_threadlocal_current_id; AOT src/aot/xrt_sys.h xrt_threadlocal_current_id. Two independent registries whose id spaces do not agree"
-deletion_trigger = "when the thread-local registry is one surface both backends share and Xray source can query it"
+provider = "none today: LIR lowering refuses the call, so neither backend can reach it"
+deletion_trigger = "when a thread-local value is an ordinary language feature, so that no id has to be handed out"
 
 # ============================================================================
 # time

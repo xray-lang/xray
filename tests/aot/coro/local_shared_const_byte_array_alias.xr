@@ -1,3 +1,5 @@
+import os
+
 fn worker(src: Array<u8>) -> i64 {
     return (src[0] as i64)
 }
@@ -18,5 +20,5 @@ fn runMode(mode: string, src: Array<u8>) {
 
 var data = Array<u8>(0)
 data.push(42)
-var mode = len(process.args) > 0 ? process.args[0] : "parallel"
+var mode = len(os.args()) > 0 ? os.args()[0] : "parallel"
 runMode(mode, data)

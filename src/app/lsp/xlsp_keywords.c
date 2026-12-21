@@ -38,6 +38,6 @@ const char *xr_builtins[] = {
     source_name,
 #include "../../../shared/xr_core_intrinsic.def"
 #undef XR_CORE_INTRINSIC
-    "Coro", "CoroPool", "__dir__", "__file__", "process", "bool", "chr", "copy", "dump",
+    "Coro", "CoroPool", "__dir__", "__file__", "bool", "chr", "copy", "dump",
     "len", "rune",
     "string",       "typeName",  "typeOf",        NULL};

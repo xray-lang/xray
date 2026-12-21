@@ -1,3 +1,5 @@
+import os
+
 /**
  * 作者：xingleixu@gmail.com
  * 
@@ -53,8 +55,8 @@ fn mandelbrot(size) {
 
 // 主程序
 var size = 1000
-if (len(process.args) > 0) {
-    size = i64.parse(process.args[0])
+if (len(os.args()) > 0) {
+    size = i64.parse((try! os.args())[0])
 }
 var count = mandelbrot(size)
 print("xray mandelbrot")

@@ -1,16 +1,17 @@
 // Blocking storm benchmark for handoff M budget diagnostics.
 // Requires XR_BUILD_TEST_MODULES=ON because it uses test_yield.blocking_sleep.
 
+import os
 import time
 import test_yield
 
 var TASKS = 32
 var BLOCK_MS = 25
-if (len(process.args) > 0) {
-    TASKS = i64.tryParse(process.args[0]) ?? TASKS
+if (len(os.args()) > 0) {
+    TASKS = i64.tryParse((try! os.args())[0]) ?? TASKS
 }
-if (len(process.args) > 1) {
-    BLOCK_MS = i64.tryParse(process.args[1]) ?? BLOCK_MS
+if (len(os.args()) > 1) {
+    BLOCK_MS = i64.tryParse((try! os.args())[1]) ?? BLOCK_MS
 }
 
 fn blocking_task(id: i64) -> i64 {

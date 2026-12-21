@@ -83,8 +83,9 @@ def main() -> None:
                                stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr, timeout=30)
         return status, out.read_bytes(), err.read_bytes()
 
-    platform_name = {"win32": b"windows", "linux": b"linux", "darwin": b"darwin"}[sys.platform]
-    windows_fact = b"true\n" if platform_name == b"windows" else b"false\n"
+    platform_name = {"win32": b"Platform.Windows", "linux": b"Platform.Linux",
+                     "darwin": b"Platform.MacOS"}[sys.platform]
+    windows_fact = b"true\n" if sys.platform == "win32" else b"false\n"
     architecture = {
         "amd64": "x64",
         "x86_64": "x64",
@@ -93,7 +94,7 @@ def main() -> None:
         "ppc64le": "ppc64",
         "loongarch64": "loongarch64",
     }[platform.machine().lower()]
-    expected_prefix = (platform_name + b"\nuser platform\nuser __platform\n" + windows_fact * 2 +
+    expected_prefix = (platform_name + b"\nuser platform\nuser __platform\n" + windows_fact +
                        architecture.encode() + b"\nuser arch\nuser __arch\n")
     with tempfile.TemporaryDirectory(prefix="target-platform-", dir=args.output.resolve()) as directory:
         work = Path(directory)
@@ -138,7 +139,7 @@ def main() -> None:
             assert int(total) == memory > 0 and not empty, (stdout, memory)
             assert 0 < int(available) <= memory, (stdout, memory)
             assert int(parent) == os.getpid(), (stdout, os.getpid())
-            seconds = float(elapsed)
+            seconds = int(elapsed) / 1000
             # Linux sysinfo rounds uptime to seconds, whereas /proc reports fractions.
             assert 0 <= seconds and start - 1.0 <= seconds <= end + 1.0, (start, seconds, end)
 
@@ -214,16 +215,18 @@ def main() -> None:
         built = run([binary, "build", barrier, "-o", barrier_binary], native_dir, "barrier-build")
         assert built == (0, f"Built: {barrier_binary}\n".encode(), b""), built
         native = run([barrier_binary], native_cwd.resolve(), "barrier")
-        assert vm == native == (0, b"true\ntrue\n", b""), (vm, native)
+        assert vm == native == (0, b"passed twice\ntrue\n", b""), (vm, native)
 
         private_queries = [(name, "os") for name in (
-            "__platform", "__arch", "__cpuCount", "__hostname", "__getcwd", "__uid", "__gid",
+            "__platform", "__arch", "__cpuCount", "__hostname", "__workingDirectory", "__uid", "__gid",
             "__totalMemory", "__freeMemory", "__uptime", "__getpid", "__ppid", "__loadavg", "__kill",
+            "__envValue", "__environmentBlock", "__argumentBlock", "__accountName", "__accountHome",
         )]
-        for private, owner in [*private_queries, ("__threadYield", "sys")]:
+        for private, owner in [*private_queries, ("__threadPause", "sys")]:
             source = fixtures / "private_platform.xr" if private == "__platform" else work / f"{private}.xr"
+            arguments = "0" if private == "__threadPause" else ""
             if private != "__platform":
-                source.write_text(f"import {{ {private} }} from {owner}\n\n{private}()\n", encoding="utf-8")
+                source.write_text(f"import {{ {private} }} from {owner}\n\n{private}({arguments})\n", encoding="utf-8")
             vm = run([binary, "run", source], vm_dir, private)
             rejected = native_dir / (f"{private}-rejected.exe" if os.name == "nt" else f"{private}-rejected")
             native = run([binary, "build", source, "-o", rejected], native_dir, private)

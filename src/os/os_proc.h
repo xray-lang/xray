@@ -35,10 +35,11 @@ extern "C" {
 
 // Opaque process handle. Positive on success, -1 on error.
 //
-// On POSIX this is the pid_t value returned by fork(); on Windows
-// the numeric PID maps to internally tracked process and job handles. Callers must not assume the int64_t is a Win32 HANDLE
-// or a pid_t — go through xr_proc_wait / xr_proc_self_pid for
-// cross-platform behaviour.
+// On POSIX the low 32 bits are the pid_t value returned by fork() and the
+// bits above them mark an owned process group; on Windows the numeric PID
+// maps to internally tracked process and job handles. Callers must not
+// assume the int64_t is a Win32 HANDLE or a pid_t — go through
+// xr_proc_wait / xr_proc_self_pid for cross-platform behaviour.
 typedef int64_t XrProcId;
 
 #define XR_PROC_INVALID ((XrProcId) - 1)
@@ -121,6 +122,9 @@ typedef struct XrProcSpawnOptions {
      * Borrowed through spawn. The caller passes an inheritable Windows handle
      * or a close-on-exec POSIX descriptor above stderr. Zero means none. */
     intptr_t shared_file;
+    /* Optional, POSIX only: true when the host refused `cwd` rather than the
+     * program. Borrowed for the spawn call only. */
+    bool *directory_refused;
 } XrProcSpawnOptions;
 
 typedef struct XrProcImagePumpResult {
@@ -204,23 +208,40 @@ XR_FUNC bool xr_proc_follow_parent(XrProcId parent, int code);
 // alongside the binary (e.g. the stdlib directory).
 XR_FUNC int xr_proc_self_exe_path(char *buf, size_t size);
 
-/* Owned UTF-8 process queries use the caller's mandatory I/O policy. Output
- * must be NULL and changes only on OK. Free through that same policy. Empty
- * environment values are owned empty strings; an absent key is NOT_FOUND.
- * The OS environment is observed during this call, not retained or frozen as
- * a whole. OS/libc internal storage is outside the caller allocation domain. */
+/* Owned process queries use the caller's mandatory I/O policy. Output must be
+ * NULL and changes only on OK. Free through that same policy. The path and
+ * host name are UTF-8. The OS environment is observed during a call, not
+ * retained. OS/libc internal storage is outside the caller allocation domain. */
 XR_FUNC XrOsIoStatus xr_os_io_self_exe_path(const XrOsIoPolicy *policy, char **output);
 /* Windows observes the logical DNS hostname, including the OS cluster name.
  * The successful UTF-8 result is policy-owned; unavailable names are failures. */
 XR_FUNC XrOsIoStatus xr_os_io_hostname(const XrOsIoPolicy *policy, char **output);
-/* The current thread's user name is policy-owned UTF-8. Query failures do not
- * establish absence, including when the thread is impersonating a client. */
+/* Account and environment queries return host bytes, which need not be UTF-8.
+ * POSIX passes its bytes through. Windows text is UTF-16, so an unpaired
+ * surrogate keeps its own three-byte form (WTF-8). Every output is
+ * policy-owned and terminated; a block's length leaves out that last NUL. */
+
+/* The effective user's account record. NOT_FOUND means it has none; other
+ * failures do not establish absence. Windows reads the current thread's user,
+ * including one it impersonates, and needs Windows 8 for the home directory. */
 XR_FUNC XrOsIoStatus xr_os_io_system_username(const XrOsIoPolicy *policy, char **output);
-/* The effective user's profile root uses a borrowed pseudo token on Windows
- * 8 or newer. Query failure does not establish absence. */
 XR_FUNC XrOsIoStatus xr_os_io_system_homedir(const XrOsIoPolicy *policy, char **output);
+/* One value, or NOT_FOUND. The text form refuses a value or a name that is
+ * not UTF-8 with BAD_ARGUMENT. */
+XR_FUNC XrOsIoStatus xr_os_io_environment_bytes(const XrOsIoPolicy *policy,
+    const char *name, char **output);
 XR_FUNC XrOsIoStatus xr_os_io_environment_get(const XrOsIoPolicy *policy,
     const char *name, char **output);
+/* The whole environment as NUL-terminated NAME=VALUE entries in host order. */
+XR_FUNC XrOsIoStatus xr_os_io_environment_block(const XrOsIoPolicy *policy,
+    char **output, size_t *length);
+/* The arguments the program received, as NUL-terminated entries without the
+ * program's own name. The setter borrows VALUES for the rest of the process
+ * and runs before a second thread exists. Until it runs there are none on
+ * POSIX, while Windows reads the command line of the process. */
+XR_FUNC void xr_os_program_arguments_set(int count, char *const *values);
+XR_FUNC XrOsIoStatus xr_os_io_program_arguments(const XrOsIoPolicy *policy,
+    char **output, size_t *length);
 /* NULL value ensures the key is absent; a nonNULL empty value sets an empty
  * string. A normal OS refusal publishes false; allocation and control failure preserve
  * output. The synchronous check borrows policy.context only until this returns.
@@ -228,20 +249,6 @@ XR_FUNC XrOsIoStatus xr_os_io_environment_get(const XrOsIoPolicy *policy,
  * and writers outside this pair require separate coordination with mutation. */
 XR_FUNC XrOsIoStatus xr_os_io_environment_set(const XrOsIoPolicy *policy,
     const char *name, const char *value, bool (*current)(void *context), bool *output);
-/* A snapshot retains its block until close succeeds. The POSIX snapshot owns
- * its policy, whose context must remain live through close. Open borrows the
- * current callback/context only while obtaining the snapshot. */
-typedef struct XrOsEnvironmentSnapshot { void *block; } XrOsEnvironmentSnapshot;
-XR_FUNC XrOsIoStatus xr_os_io_environment_snapshot_open(const XrOsIoPolicy *memory,
-    XrOsEnvironmentSnapshot *snapshot, void *context, bool (*current)(void *context, size_t work));
-/* Iteration borrows policy/context and passes a terminated entry to the
- * synchronous visitor. POSIX entries preserve raw bytes. Windows entries
- * are strictly converted UTF-8. The guest validates the text it publishes. */
-XR_FUNC XrOsIoStatus xr_os_io_environment_snapshot_each(const XrOsIoPolicy *policy,
-    const XrOsEnvironmentSnapshot *snapshot, bool (*current)(void *context, size_t work),
-    XrOsIoStatus (*visitor)(void *context, const char *text, size_t length));
-/* Failure preserves the handle, allowing its real owner to retry explicitly. */
-XR_FUNC XrOsIoStatus xr_os_io_environment_snapshot_close(XrOsEnvironmentSnapshot *snapshot);
 /* Terminates this process using C exit cleanup. Status is the low 32 bits of
  * code interpreted as signed; host wait/status representation stays native. */
 XR_FUNC_NORET void xr_proc_self_exit(int64_t code);

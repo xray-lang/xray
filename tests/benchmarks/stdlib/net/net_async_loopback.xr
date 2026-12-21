@@ -2,7 +2,7 @@
 import net
 import { DialOptions } from net
 import os
-var port = i64.tryParse(os.getenv("XRAY_BENCH_PORT")!)!
+var port = i64.tryParse(os.env("XRAY_BENCH_PORT")!)!
 var conn = net.dial("127.0.0.1", port, DialOptions(5000))
 var ping = "ping".copyBytes()
 var buf = Array<u8>(4)

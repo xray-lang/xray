@@ -1,3 +1,4 @@
+import os
 import io
 import { IoError } from io
 import os
@@ -38,7 +39,7 @@ var resolvedFile = try! io.realpath(file)
 print(len(resolvedDir.toString()) > 0)
 print(len(resolvedFile.toString()) > 0)
 
-var oldCwd = path.from(os.getcwd())
+var oldCwd = path.from((try! os.cwd()).raw)
 try! os.chdir(dir)
 print(try! io.realpath(path.from(".")).toString() == resolvedDir.toString())
 try! os.chdir(oldCwd)

@@ -31,10 +31,11 @@ def main():
             "parallel_reduce_vm_batch": b"500500\n32\n",
         },
         "sys": {
-            "sys_condvar_direct": b"false\ntrue\n",
-            "sys_mutex_direct": b"true\ntrue\ntrue\n",
-            "sys_once_direct": b"1\n",
-            "sys_rwlock_direct": b"true\ntrue\n",
+            "sys_barrier_direct": None,
+            "sys_condvar_direct": None,
+            "sys_mutex_direct": None,
+            "sys_once_direct": None,
+            "sys_rwlock_direct": None,
         },
         "embedded_formats": {
             "encoding_hex_encode": None,

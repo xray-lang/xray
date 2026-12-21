@@ -1,5 +1,6 @@
 // 1190_io_basic.xr - IO module basic tests
 
+import os
 import io
 import os
 import path
@@ -144,13 +145,13 @@ fn test_touch() {
 
 @test
 fn test_cwd() {
-    var cwd = os.getcwd()
+    var cwd = (try! os.cwd()).raw
     expect(len(cwd) > 0)
 }
 
 @test
 fn test_realpath() {
-    var cwd = os.getcwd()
+    var cwd = (try! os.cwd()).raw
     var resolved = try! io.realpath(path.from("."))
     expectEqual(resolved.toString(), cwd)
 }

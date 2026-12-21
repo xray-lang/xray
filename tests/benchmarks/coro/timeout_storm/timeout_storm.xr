@@ -1,13 +1,14 @@
+import os
 import time
 
 var COUNT = 1000
 var TIMEOUT_MS = 10
 
-if (len(process.args) > 0) {
-    COUNT = i64.tryParse(process.args[0]) ?? COUNT
+if (len(os.args()) > 0) {
+    COUNT = i64.tryParse((try! os.args())[0]) ?? COUNT
 }
-if (len(process.args) > 1) {
-    TIMEOUT_MS = i64.tryParse(process.args[1]) ?? TIMEOUT_MS
+if (len(os.args()) > 1) {
+    TIMEOUT_MS = i64.tryParse((try! os.args())[1]) ?? TIMEOUT_MS
 }
 
 fn recv_timeout_worker(ch: Channel<i64>, timeout_ms: i64) -> bool {

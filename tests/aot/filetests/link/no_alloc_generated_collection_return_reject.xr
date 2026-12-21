@@ -1,13 +1,13 @@
 import os
 
 fn xray_no_alloc_os_loadavg_reject() -> i64 {
-    var samples = os.loadavg()
+    var samples = os.loadAverage()
     if (samples == null) { return 0 }
     return len(samples!)
 }
 
 fn xray_no_alloc_os_environ_reject() -> i64 {
-    return len(os.environ())
+    return len(try! os.environment())
 }
 
 print(xray_no_alloc_os_loadavg_reject())

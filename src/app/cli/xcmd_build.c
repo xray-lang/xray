@@ -37,8 +37,8 @@ XR_FUNC int cmd_build(const XrCliInvocation *inv) {
     if (_setmode(_fileno(stdout), _O_BINARY) == -1 ||
         _setmode(_fileno(stderr), _O_BINARY) == -1) return XR_CLI_EXIT_INTERNAL;
 #endif
-    if (inv->positional_count != 1 || !inv->positionals || inv->passthrough_argc) {
-        xr_cli_error("build", "one source file and no passthrough arguments are required");
+    if (inv->positional_count != 1 || !inv->positionals) {
+        xr_cli_error("build", "one source file is required");
         return XR_CLI_EXIT_USAGE;
     }
     const char *input = inv->positionals[0];

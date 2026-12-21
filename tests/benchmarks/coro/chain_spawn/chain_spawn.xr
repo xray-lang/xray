@@ -2,11 +2,12 @@
 // 链式递归创建测试 (Chain Spawn)
 // 协程 A spawn B, B spawn C, ... 形成深度链
 // 测试递归创建深度 + 调度器栈管理
+import os
 import time
 
 var DEPTH = 100000  // 链深度
-if (len(process.args) > 0) {
-    DEPTH = i64.tryParse(process.args[0]) ?? DEPTH
+if (len(os.args()) > 0) {
+    DEPTH = i64.tryParse((try! os.args())[0]) ?? DEPTH
 }
 
 print("=== Chain Spawn 测试 ===")

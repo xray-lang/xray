@@ -236,7 +236,7 @@ XRAY_API int64_t xrt_io_refusal(uint32_t source_id);
 XRAY_API bool xrt_os_kill(int64_t pid, int64_t signal, uint32_t source_id);
 XRAY_API double xrt_os_uptime(uint32_t source_id);
 /* Relinquish the current OS thread without yielding its Xray task. */
-XRAY_API void xrt_sys_thread_yield(uint32_t source_id);
+XRAY_API void xrt_sys_thread_pause(int64_t microseconds, uint32_t source_id);
 /* Read actual registered host release obligations. */
 XRAY_API int64_t xrt_runtime_live_handles(uint32_t source_id);
 XRAY_API int64_t xrt_runtime_live_bytes(uint32_t source_id);
@@ -248,30 +248,31 @@ XRAY_API int64_t xrt_runtime_shared_bytes(uint32_t source_id);
 /* Open both endpoints together. The active root owns their OS handles.
  * A false result leaves the two distinct token fields untouched. */
 XRAY_API bool xrt_native_pipe_open(int64_t *read_token, int64_t *write_token, uint32_t source_id);
-/* The generated wrapper receives its exact caller-owned result through
- * context. On false, propagate an already pending status immediately.
- * Otherwise run the verified synchronous cleanup before consuming the
- * caller's failure witness. */
-XRAY_API bool xrt_native_pipe_call_checked(XrtSynchronousRoot wrapper, void *context, uint32_t source_id);
-XRAY_API XrtStatus xrt_fail_pipe_call(uint64_t witness);
 XRAY_API bool xrt_native_pipe_close(int64_t token, uint32_t source_id);
-XRAY_API int64_t xrt_native_exec_shell_spawn(const struct XrtManagedHeader *command, int64_t stdout_token,
-    int64_t stderr_token, uint32_t source_id);
-XRAY_API bool xrt_native_process_try_wait(int64_t token, int64_t *code, uint32_t source_id);
-/* A verified Process call has one borrowed frame. Null optional owners and
- * the stream flags carry absence without widening authority to raw handles. */
+/* The program text of a shell launch is the whole command line of the host's
+ * system shell, and its argument list is empty. */
+typedef enum XrtProcessMode {
+    XRT_PROCESS_PROGRAM, XRT_PROCESS_DETACHED, XRT_PROCESS_SHELL
+} XrtProcessMode;
+/* A verified launch has one borrowed frame. Null optional owners and the
+ * stream flags carry absence without widening authority to raw handles. */
 typedef struct XrtNativeProcessArguments {
     const struct XrtManagedHeader *program, *arguments, *cwd, *environment_keys, *environment_values;
     int64_t tokens[3];
-    bool redirected[3], detached;
+    bool redirected[3];
+    int64_t mode;
 } XrtNativeProcessArguments;
+/* The child's token, which is its host PID, or minus the XrOsProcessRefusal
+ * that says why the host would not run it. */
 XRAY_API int64_t xrt_native_process_spawn(const XrtNativeProcessArguments *, uint32_t source_id);
-XRAY_API bool xrt_native_exec_pipe_close(int64_t read_token, int64_t write_token, uint32_t source_id);
-XRAY_API bool xrt_native_exec_pipe_close_write(int64_t write_token, uint32_t source_id);
-/* A close failure terminates immediately, including during cleanup.
- * Finish transfers a parked cancellation or error after successful closes. */
-XRAY_API void xrt_native_exec_pipe_cleanup_close(int64_t read_token, int64_t write_token, uint32_t source_id);
-XRAY_API XrtStatus xrt_native_exec_pipe_cleanup_finish(void);
+/* False while the child runs. An observed exit retires the token and stores
+ * the signal in the upper half and the 32-bit exit code in the lower half of
+ * the outcome, or -1 when the host no longer knows how the child ended. */
+XRAY_API bool xrt_native_process_poll(int64_t token, int64_t *outcome, uint32_t source_id);
+XRAY_API bool xrt_native_process_signal(int64_t token, int64_t signal, uint32_t source_id);
+/* Gives up a child nobody will wait for. The child is ended and its token is
+ * retired at once. Runs while a cancellation unwinds; a dead token is false. */
+XRAY_API bool xrt_native_process_abandon(int64_t token, uint32_t source_id);
 
 // Report division (420) or modulo (421) by zero, or a numeric conversion
 // out of range (422). The source id must be zero or in the active image map.

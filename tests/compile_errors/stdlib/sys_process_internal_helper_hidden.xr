@@ -1,3 +1,0 @@
-import sys
-
-print(sys.__processSpawn("sh", [], null))

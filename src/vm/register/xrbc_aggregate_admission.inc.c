@@ -60,7 +60,7 @@ static bool rbc_aggregate_state_type(const XrRbcModule *module, uint32_t aggrega
 static bool rbc_nullable_access_valid(const XrRbcModule *module, const XrRbcFunction *f,
     XrRbcAggregateAccess access) {
     bool identity = access.operation == XR_RBC_NULLABLE_IDENTITY;
-    bool process = access.operation == XR_RBC_NULLABLE_PROCESS_WAIT;
+    bool process = access.operation == XR_RBC_NULLABLE_PROCESS_POLL;
     if (access.first || access.count || (!identity && !process && access.slot) || access.callee || access.window) return false;
     bool create = identity || process || access.operation == XR_RBC_NULLABLE_NONE || access.operation == XR_RBC_NULLABLE_SOME;
     uint32_t home = create ? access.destination : access.source;
@@ -71,8 +71,8 @@ static bool rbc_nullable_access_valid(const XrRbcModule *module, const XrRbcFunc
         return type.element == XR_POD_I64 && !access.source && !access.result.index && !access.result.spill &&
             xr_native_host_shape(access.slot) == XR_NATIVE_HOST_IDENTITY_QUERY;
     if (process)
-        return xr_rbc_module_code_owner(module) && !f->cleanup_only && type.element == XR_POD_I64 &&
-            !access.source && access.slot == XR_NATIVE_CALLABLE_SYS_PROCESS_TRY_WAIT &&
+        return xr_rbc_module_code_owner(module) && type.element == XR_POD_I64 &&
+            !access.source && access.slot == XR_NATIVE_CALLABLE_OS_PROCESS_POLL &&
             rbc_aggregate_bits_location(f, access.result);
     if (access.operation == XR_RBC_NULLABLE_NONE)
         return !access.source && !access.result.index && !access.result.spill;

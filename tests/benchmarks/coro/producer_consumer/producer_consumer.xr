@@ -1,6 +1,7 @@
 // 作者：xingleixu@gmail.com
 // 生产者消费者测试
 // M 个生产者生产数据，N 个消费者消费数据
+import os
 import time
 var PRODUCERS = 10
 // 生产者数量
@@ -8,14 +9,14 @@ var CONSUMERS = 10
 // 消费者数量
 var ITEMS = 100000
 // 总生产数量
-if (len(process.args) > 0) {
-    PRODUCERS = i64.tryParse(process.args[0]) ?? PRODUCERS
+if (len(os.args()) > 0) {
+    PRODUCERS = i64.tryParse((try! os.args())[0]) ?? PRODUCERS
 }
-if (len(process.args) > 1) {
-    CONSUMERS = i64.tryParse(process.args[1]) ?? CONSUMERS
+if (len(os.args()) > 1) {
+    CONSUMERS = i64.tryParse((try! os.args())[1]) ?? CONSUMERS
 }
-if (len(process.args) > 2) {
-    ITEMS = i64.tryParse(process.args[2]) ?? ITEMS
+if (len(os.args()) > 2) {
+    ITEMS = i64.tryParse((try! os.args())[2]) ?? ITEMS
 }
 print("=== 生产者消费者测试 ===")
 print("生产者:", PRODUCERS)

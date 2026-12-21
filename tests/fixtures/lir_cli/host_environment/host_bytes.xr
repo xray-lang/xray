@@ -1,0 +1,14 @@
+import os
+
+fn isText(value: string?) -> bool { return value != null }
+
+// Arguments and environment entries need not be UTF-8. The byte forms keep
+// every one of them, and the text forms refuse instead of altering it.
+for (argument in os.argsBytes()) { print(argument) }
+try { print(len(os.args())) } catch (e: Utf8Error) { print(e) }
+print(os.envBytes("XRAY_HOST_ENV_TEST_BYTES")!)
+print(os.envBytes("XRAY_HOST_ENV_TEST_MISSING") == null)
+try { print(isText(os.env("XRAY_HOST_ENV_TEST_BYTES"))) } catch (e: Utf8Error) { print(e) }
+try { print(len(os.environment())) } catch (e: Utf8Error) { print(e) }
+// A chain of sources passes over a value that is not text.
+print(os.tempDir().raw)

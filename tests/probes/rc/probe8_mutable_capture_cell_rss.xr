@@ -2,6 +2,7 @@
 // The process-level harness runs 2,000,000 iterations and rejects linear RSS
 // growth; the live-object assertion catches the same leak inside the VM heap.
 
+import os
 import runtime
 
 fn mutate_through_capture(i: i64) -> i64 {
@@ -15,7 +16,7 @@ fn mutate_through_capture(i: i64) -> i64 {
 
 // The harness always passes a decimal count, and int(s) now throws on anything
 // else (spec 13.2) instead of yielding a null to fall back from.
-var rounds = len(process.args) > 0 ? i64.parse(process.args[0]) : 2000000
+var rounds = len(os.args()) > 0 ? i64.tryParse(os.args()[0])! : 2000000
 var before = runtime.liveObjects()
 var checksum = 0
 var i = 0

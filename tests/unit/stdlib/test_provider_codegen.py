@@ -71,13 +71,13 @@ class ProviderCodegenTests(unittest.TestCase):
                               host=replace(self.clock.host, adapter="i64-nullary-i64",
                                            header="shared/xr_os_core.h", symbol="xr_os_core_getpid"))
         entry = SimpleNamespace(symbol="sample.__probe", provider_declaration=declaration)
-        self.assertEqual(13, len(admitted_entries([*self.entries, entry])))
+        self.assertEqual(11, len(admitted_entries([*self.entries, entry])))
         generated = emit_provider_descriptors([*self.entries, entry])
         self.assertIn('"xray.runtime.provider-operation.v1/environment/probe"', generated)
         self.assertIn('"xr_os_core_getpid"', generated)
         self.assertIn("XR_STDLIB_PROVIDER_I64_NULLARY_I64", generated)
         native = emit_provider_aot_sources([*self.entries, entry])
-        self.assertIn("XR_AOT_NATIVE_PROVIDER_SOURCE_COUNT 13u", native)
+        self.assertIn("XR_AOT_NATIVE_PROVIDER_SOURCE_COUNT 11u", native)
         self.assertEqual(native, emit_provider_aot_sources(list(reversed([*self.entries, entry]))))
 
     def test_aot_provider_sources_are_not_published(self):
@@ -90,8 +90,6 @@ class ProviderCodegenTests(unittest.TestCase):
         self.assertFalse((ROOT / "src/aot/program/xr_provider_aot_sources_gen.inc.c").exists())
         self.assertIn("xr_time_utc_offset_at(argument, result_out)", generated)
         self.assertIn("*result_out = xr_os_core_getpid();", generated)
-        self.assertIn("xr_pipe_create(&pipe, NULL)", generated)
-        self.assertIn("_Generic(&xr_pipe_create", generated)
         for forbidden in ("GetProcessTimes(", "CreatePipe(", "mktime(", "XrValue", "xrt_"):
             self.assertNotIn(forbidden, generated)
 

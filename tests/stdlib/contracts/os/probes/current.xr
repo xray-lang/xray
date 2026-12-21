@@ -1,25 +1,23 @@
 import os
 
-assert(len(os.platform()) > 0)
+assert(os.platform() != os.Platform.Other)
 assert(len(os.arch()) > 0)
 assert(os.cpuCount() >= 1)
 assert(len(os.hostname()) > 0)
-assert(os.getenv("XRAY_STDLIB_LEGACY_ORACLE_MISSING_221") == null)
+assert(os.env("XRAY_STDLIB_LEGACY_ORACLE_MISSING_221") == null)
 print("{\"case\":\"query-parity\",\"outcome\":\"value\",\"value\":true,\"error\":null,\"effects\":{}}")
 
 fn probeCommand() -> string {
-    if (os.platform() == "windows") {
+    if (os.platform() == os.Platform.Windows) {
         return "set /p =xray-stdlib-oracle<nul&exit /b 0"
     }
     return "printf xray-stdlib-oracle"
 }
 
-const result = os.exec(probeCommand())
-assert(result != null)
-var stdout = result!.stdout
-assert((try! string.fromUtf8(stdout[:])) == "xray-stdlib-oracle")
-assert(len(result!.stderr) == 0)
-assert(result!.exitCode == 0)
-assert(!result!.stdoutTruncated)
-assert(!result!.stderrTruncated)
+const result = try! os.runShell(probeCommand())
+assert((try! result.text()) == "xray-stdlib-oracle")
+assert(len(result.stderr) == 0)
+assert(result.status().isSuccess())
+assert(!result.stdoutTruncated)
+assert(!result.stderrTruncated)
 print("{\"case\":\"exec-result\",\"outcome\":\"value\",\"value\":true,\"error\":null,\"effects\":{\"process\":\"exit-0\"}}")

@@ -2,11 +2,12 @@
 // 并发素数筛 (Concurrent Sieve of Eratosthenes)
 // 经典 CSP 管道模式：每个素数一个协程做过滤器
 // 测试管道吞吐量 + 大量协程级联通信
+import os
 import time
 
 var N = 10000  // 找到前 N 个素数
-if (len(process.args) > 0) {
-    N = i64.tryParse(process.args[0]) ?? N
+if (len(os.args()) > 0) {
+    N = i64.tryParse((try! os.args())[0]) ?? N
 }
 
 print("=== 并发素数筛测试 ===")

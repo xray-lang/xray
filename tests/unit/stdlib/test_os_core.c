@@ -5,14 +5,13 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * test_os_core.c - Unit tests for runtime-neutral OS core helpers
+ * test_os_core.c - Unit tests for host processes, threads and pipes
  */
 
 #include "../test_framework.h"
 #include "os/os_pipe.h"
 #include "os/os_proc.h"
 #include "os/os_thread.h"
-#include "shared/xr_os_core.h"
 
 #include <errno.h>
 #include <limits.h>
@@ -28,74 +27,6 @@
 #include <signal.h>
 #endif
 #endif
-
-TEST(os_core_platform_matches_target) {
-#ifdef XR_OS_WINDOWS
-    ASSERT_STR_EQ(xr_os_core_platform(), "windows");
-#elif defined(XR_OS_MACOS)
-    ASSERT_STR_EQ(xr_os_core_platform(), "darwin");
-#elif defined(XR_OS_LINUX)
-    ASSERT_STR_EQ(xr_os_core_platform(), "linux");
-#elif defined(XR_OS_BSD)
-    ASSERT_STR_EQ(xr_os_core_platform(), "freebsd");
-#else
-    ASSERT_STR_EQ(xr_os_core_platform(), "unknown");
-#endif
-}
-
-TEST(os_core_arch_matches_target) {
-#ifdef XR_ARCH_ARM64
-    ASSERT_STR_EQ(xr_os_core_arch(), "arm64");
-#elif defined(XR_ARCH_X86_64)
-    ASSERT_STR_EQ(xr_os_core_arch(), "x64");
-#elif defined(XR_ARCH_X86)
-    ASSERT_STR_EQ(xr_os_core_arch(), "x86");
-#elif defined(XR_ARCH_ARM)
-    ASSERT_STR_EQ(xr_os_core_arch(), "arm");
-#elif defined(XR_ARCH_POWERPC64)
-    ASSERT_STR_EQ(xr_os_core_arch(), "ppc64");
-#elif defined(XR_ARCH_RISCV64)
-    ASSERT_STR_EQ(xr_os_core_arch(), "riscv64");
-#else
-    ASSERT_STR_EQ(xr_os_core_arch(), "unknown");
-#endif
-}
-
-TEST(os_core_memory_bytes_converts_units) {
-    ASSERT_EQ_INT(xr_os_core_memory_bytes(128, 4096), 524288);
-    ASSERT_EQ_INT(xr_os_core_memory_bytes(0, 4096), 0);
-    ASSERT_EQ_INT(xr_os_core_memory_bytes(128, 0), 0);
-}
-
-TEST(os_core_memory_bytes_saturates_int64) {
-    ASSERT_EQ_INT(xr_os_core_memory_bytes(UINT64_MAX, 2), INT64_MAX);
-}
-
-TEST(os_core_seconds_from_nsec_normalizes) {
-    ASSERT_FLOAT_EQ(xr_os_core_seconds_from_nsec(2, 500000000), 2.5, 0.000001);
-    ASSERT_FLOAT_EQ(xr_os_core_seconds_from_nsec(-1, 500000000), 0.0, 0.000001);
-    ASSERT_FLOAT_EQ(xr_os_core_seconds_from_nsec(2, -1), 2.0, 0.000001);
-}
-
-TEST(os_core_uptime_from_boot_seconds_clamps_negative_elapsed) {
-    ASSERT_FLOAT_EQ(xr_os_core_uptime_from_boot_seconds(120, 100), 20.0, 0.000001);
-    ASSERT_FLOAT_EQ(xr_os_core_uptime_from_boot_seconds(100, 100), 0.0, 0.000001);
-    ASSERT_FLOAT_EQ(xr_os_core_uptime_from_boot_seconds(90, 100), 0.0, 0.000001);
-}
-
-TEST(os_core_loadavg_helpers_normalize_values) {
-    double avg[3] = {1.0, 1.0, 1.0};
-    xr_os_core_loadavg_zero(avg);
-    ASSERT_FLOAT_EQ(avg[0], 0.0, 0.000001);
-    ASSERT_FLOAT_EQ(avg[1], 0.0, 0.000001);
-    ASSERT_FLOAT_EQ(avg[2], 0.0, 0.000001);
-
-    xr_os_core_loadavg_set(avg, 1.25, -2.0, 3.5);
-    ASSERT_FLOAT_EQ(avg[0], 1.25, 0.000001);
-    ASSERT_FLOAT_EQ(avg[1], 0.0, 0.000001);
-    ASSERT_FLOAT_EQ(avg[2], 3.5, 0.000001);
-    ASSERT_FLOAT_EQ(xr_os_core_loadavg_from_fixed(65536 * 2), 2.0, 0.000001);
-}
 
 #ifndef XR_OS_WINDOWS
 TEST(os_proc_effective_account_text) {
@@ -358,17 +289,6 @@ TEST(os_pipe_round_trips_bytes) {
 }
 
 TEST_MAIN_BEGIN()
-
-RUN_TEST_SUITE("OS Core - platform");
-RUN_TEST(os_core_platform_matches_target);
-RUN_TEST(os_core_arch_matches_target);
-
-RUN_TEST_SUITE("OS Core - system metrics");
-RUN_TEST(os_core_memory_bytes_converts_units);
-RUN_TEST(os_core_memory_bytes_saturates_int64);
-RUN_TEST(os_core_seconds_from_nsec_normalizes);
-RUN_TEST(os_core_uptime_from_boot_seconds_clamps_negative_elapsed);
-RUN_TEST(os_core_loadavg_helpers_normalize_values);
 
 RUN_TEST_SUITE("OS Proc");
 RUN_TEST(os_proc_try_wait_reports_running_then_killed);

@@ -3,7 +3,8 @@
 #define LIR_CALLABLE_CONSTRUCTION_FIXTURE_H
 
 /* Shapes: a nonentry constructor, an unrelated preceding loop, a self-cycle
- * containing the constructor, and a two-block constructor cycle. */
+ * containing the constructor, a two-block constructor cycle, and a self-cycle
+ * that calls the closure of the round before. */
 static void callable_construction_fixture(unsigned shape, XrLirModule **output,
     XrLirFunction *root, XrLirValue *reference) {
     XrLirModule *m = NULL; OK(xr_lir_module_create(NULL, &m));
@@ -23,7 +24,7 @@ static void callable_construction_fixture(unsigned shape, XrLirModule **output,
     OK(xr_lir_declare_function(m, &spec, root)); OK(xr_lir_define_function(m, *root));
     XrLirBlock entry = {0}, construct = {0}, loop = {0}, returned = {0};
     OK(xr_lir_add_block(m, *root, NULL, 0, &entry)); OK(xr_lir_set_entry(m, *root, entry));
-    OK(xr_lir_add_block(m, *root, NULL, 0, &construct));
+    OK(xr_lir_add_block(m, *root, &callable, shape == 4, &construct));
     if (shape == 1 || shape == 3) OK(xr_lir_add_block(m, *root, NULL, 0, &loop));
     OK(xr_lir_add_block(m, *root, NULL, 0, &returned));
     XrLirValue seed = {0}, condition = {0};
@@ -33,6 +34,14 @@ static void callable_construction_fixture(unsigned shape, XrLirModule **output,
     OK(xr_lir_emit_value(m, entry, &instruction, &condition));
     XrLirInstruction branch = {.op=XR_LIR_BR, .type=XR_LIR_UNIT, .edge_count=1,
         .edges={{.target=shape == 1 ? loop : construct}}};
+    XrLirValue earlier = {0}, seen = {0};
+    if (shape == 4) {
+        instruction = (XrLirInstruction){.op=XR_LIR_FUNCTION_REF, .type=callable, .callee=leaf,
+            .bits=XR_LIR_CLOSURE_FRAME, .operands=&seed, .operand_count=1};
+        OK(xr_lir_emit_value(m, entry, &instruction, &earlier));
+        branch.edges[0] = (XrLirEdge){construct, &earlier, 1};
+        OK(xr_lir_block_parameter(m, construct, 0, &seen));
+    }
     OK(xr_lir_set_terminator(m, entry, &branch));
     if (shape == 1) {
         branch = (XrLirInstruction){.op=XR_LIR_CONDBR, .type=XR_LIR_UNIT, .operands=&condition,
@@ -44,13 +53,16 @@ static void callable_construction_fixture(unsigned shape, XrLirModule **output,
     OK(xr_lir_emit_value(m, construct, &instruction, reference));
     XrLirValue result = {0};
     instruction = (XrLirInstruction){.op=XR_LIR_CALL_INDIRECT, .type=scalar,
-        .operands=reference, .operand_count=1};
+        .operands=shape == 4 ? &seen : reference, .operand_count=1};
     OK(xr_lir_emit_value(m, construct, &instruction, &result));
     branch = (XrLirInstruction){.op=XR_LIR_BR, .type=XR_LIR_UNIT, .edge_count=1,
         .edges={{.target=shape == 3 ? loop : returned}}};
     if (shape == 2) branch = (XrLirInstruction){.op=XR_LIR_CONDBR, .type=XR_LIR_UNIT,
         .operands=&condition, .operand_count=1, .edge_count=2,
         .edges={{.target=construct}, {.target=returned}}};
+    if (shape == 4) branch = (XrLirInstruction){.op=XR_LIR_CONDBR, .type=XR_LIR_UNIT,
+        .operands=&condition, .operand_count=1, .edge_count=2,
+        .edges={{construct, reference, 1}, {.target=returned}}};
     OK(xr_lir_set_terminator(m, construct, &branch));
     if (shape == 3) {
         branch = (XrLirInstruction){.op=XR_LIR_CONDBR, .type=XR_LIR_UNIT, .operands=&condition,

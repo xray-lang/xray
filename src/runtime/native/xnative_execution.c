@@ -66,7 +66,6 @@ typedef struct XrtExecutionBinding {
     XrtExecutionFailure *failure;
     /* A pending cause borrows the failure slot only after filling it. A host's
      * untouched output otherwise need not contain any initialized fields. */
-    bool pipe_pending;
     XrtValueRoot *strings;
     const XrtHostExecutionControl *host_control;
     bool host_text;
@@ -222,7 +221,6 @@ XR_FUNC bool xrt_execution_task_step(XrtValueRoot *values, XrtSynchronousRoot ru
     xrt_cleanup_move(&step.exec, &current_execution->exec);
     step.previous = current_execution;
     step.failure = failure;
-    step.pipe_pending = false;
     XrtValueBinding previous_values = {0};
     if (values) {
         step.strings = values;
@@ -277,7 +275,6 @@ XR_FUNC void xrt_execution_loop(XrtSynchronousRoot body, XrtExecutionCaught caug
     loop.exec = (XrtExec){0};
     loop.previous = current_execution;
     loop.failure = failure;
-    loop.pipe_pending = false;
     /* The loop runs other tasks' steps, which the observer does not watch. */
     loop.fatal_observer = NULL;
     loop.fatal_context = NULL;
@@ -368,19 +365,7 @@ static XrtExecutionBinding *execution_record(XrtExec *exec, XrtExecutionFailure 
     XrtExecutionBinding *binding = exec_binding(exec);
     XR_CHECK(binding && binding->failure && exec->status == XRT_STATUS_OK,
         "a context holds one pending failure until its receiver takes it");
-    /* A Pipe cleanup preserves the pending error for a replacement report.
-     * A fault during cancellation instead carries both causes. */
-    if (binding->pipe_pending) {
-        binding->pipe_pending = false;
-        if (owned.kind == XRT_FAILURE_CLEANUP_DOUBLE) {
-            xrt_execution_failure_drop(binding->failure);
-            *binding->failure = owned;
-        } else if (binding->failure->kind == XRT_FAILURE_UNCAUGHT_ERROR) {
-            XR_CHECK(!owned.replaced && !binding->failure->replaced, "a Pipe error is replaced once");
-            owned.replaced = binding->failure->detail.error;
-            *binding->failure = owned;
-        } else execution_cleanup_pair(binding->failure, &owned);
-    } else *binding->failure = owned;
+    *binding->failure = owned;
     return binding;
 }
 static XR_NORET void execution_terminate(XrtExecutionBinding *binding) {
@@ -412,7 +397,7 @@ XR_FUNCDEF XrtStatus xrt_fail_publish(XrtExec *exec, XrtExecutionFailure owned) 
         (owned.kind == XRT_FAILURE_VALUE && owned.detail.value.status == XR_XIR_VALUE_CANCELLED),
         "only a declared error or cancellation has a status");
     XrtExecutionBinding *binding = exec_binding(exec);
-    XR_CHECK(binding && binding->failure && exec->status == XRT_STATUS_OK && !binding->pipe_pending,
+    XR_CHECK(binding && binding->failure && exec->status == XRT_STATUS_OK,
         "a status receiver has an empty pending record");
     *binding->failure = owned;
     return exec->status = owned.kind == XRT_FAILURE_UNCAUGHT_ERROR ? XRT_STATUS_ERROR : XRT_STATUS_CANCEL;
@@ -512,46 +497,6 @@ XR_FUNC XR_NORET void xrt_fatal_cleanup_take(XrtExecutionFailure *original,
     XrtExecutionFailure pair = *original;
     *original = (XrtExecutionFailure){0};
     execution_fatal(xrt_exec_current(), pair);
-}
-
-/* A checked Pipe call keeps a non-fatal failure pending in the owner's record
- * while the generated cleanup edge runs; the edge finishes it below. */
-XRAY_API bool xrt_native_pipe_call_checked(XrtSynchronousRoot wrapper, void *context, uint32_t source) {
-    XrtExecutionBinding *owner = current_execution;
-    XR_CHECK(owner && wrapper && source <= owner->map.count && !owner->pipe_pending,
-        "a checked Pipe wrapper belongs to one synchronous caller");
-    const XrtExecutionFrameBoundary caller = xrt_execution_frame_boundary(xrt_value_root_current(source));
-    XrtExecutionFailure failure = {0};
-    bool completed = xrt_execution_task_guard(wrapper, context, &failure);
-    xrt_execution_finish_frames(caller, completed);
-    if (!completed) {
-        *owner->failure = failure;
-        owner->pipe_pending = true;
-    }
-    return completed;
-}
-
-XR_FUNC bool xrt_execution_take_pipe_failure(XrtExecutionFailure *empty) {
-    XrtExecutionBinding *binding = current_execution;
-    if (!binding || !binding->pipe_pending) return false;
-    XR_CHECK(empty && !empty->kind, "moving a Pipe failure needs an empty destination");
-    *empty = *binding->failure;
-    *binding->failure = (XrtExecutionFailure){0};
-    binding->pipe_pending = false;
-    return true;
-}
-
-XRAY_API XrtStatus xrt_fail_pipe_call(uint64_t witness) {
-    XrtExecutionFailure failure = {0};
-    XR_CHECK(witness == 1 && xrt_execution_take_pipe_failure(&failure),
-        "only the verified cleanup edge can finish its Pipe failure");
-    return xrt_fail_rethrow_take(xrt_exec_current(), &failure);
-}
-
-XRAY_API XrtStatus xrt_native_exec_pipe_cleanup_finish(void) {
-    XrtExecutionBinding *binding = current_execution;
-    XR_CHECK(binding, "Pipe cleanup finishes in its active execution");
-    return binding->pipe_pending ? xrt_fail_pipe_call(1) : XRT_STATUS_OK;
 }
 
 XR_FUNC const XrtHostExecutionControl *xrt_execution_host_control(void) {
@@ -2512,9 +2457,10 @@ XRAY_API int64_t xrt_clock_process_cpu_nanos(uint32_t source_id) {
 XRAY_API int64_t xrt_clock_monotonic_nanos(uint32_t source_id) {
     return clock_read(xrt_exec_current(), 3, source_id);
 }
-XRAY_API void xrt_sys_thread_yield(uint32_t source_id) {
+XRAY_API void xrt_sys_thread_pause(int64_t microseconds, uint32_t source_id) {
     (void)source_id;
-    xr_thread_yield();
+    if (microseconds > 0) xr_time_sleep_ns((uint64_t)(microseconds < 1000000 ? microseconds : 1000000) * 1000u);
+    else xr_thread_yield();
 }
 
 XRAY_API void xrt_native_mem_fence(int64_t ordering) {

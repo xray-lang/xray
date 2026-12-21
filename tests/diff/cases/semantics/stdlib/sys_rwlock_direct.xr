@@ -1,12 +1,15 @@
-// sys.OsRwLock is an OS-domain primitive. Keep this case single-threaded so
-// VM/AOT differential output stays deterministic.
+// anchor: sys-rwlock-direct
+// Readers share sys.OsRwLock with each other; a writer has it alone.
 
 import sys
 
 const rw = sys.OsRwLock()
-rw.rdlock()
-print(true)
-rw.rdunlock()
-rw.wrlock()
-print(true)
-rw.wrunlock()
+var log = ""
+
+rw.read(() => {
+    rw.read(() => { log = log + "r" })
+    log = log + "R"
+})
+rw.write(() => { log = log + "w" })
+rw.read(() => { log = log + "r" })
+print(log)

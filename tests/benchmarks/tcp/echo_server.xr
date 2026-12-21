@@ -1,6 +1,7 @@
 // TCP benchmark server for xray
 // Usage: xray echo_server.xr [-- port mode extra]
 
+import os
 import net
 import { NetConn } from net
 import time
@@ -125,18 +126,18 @@ fn handleConn(conn: NetConn, mode: string, extra: i64) {
 }
 
 var port = 9001
-if (len(process.args) > 0) {
-    port = i64.tryParse(process.args[0]) ?? 9001
+if (len(os.args()) > 0) {
+    port = i64.tryParse((try! os.args())[0]) ?? 9001
 }
 
 var mode = "stream"
-if (len(process.args) > 1) {
-    mode = process.args[1]
+if (len(os.args()) > 1) {
+    mode = (try! os.args())[1]
 }
 
 var extra = 67108864
-if (len(process.args) > 2) {
-    extra = i64.tryParse(process.args[2]) ?? extra
+if (len(os.args()) > 2) {
+    extra = i64.tryParse((try! os.args())[2]) ?? extra
 }
 
 var listener = net.listen(port, 1024)

@@ -3,8 +3,9 @@ import os
 // The call opens pipes and waits for a child under its own cleanups.
 fn run() {
     defer {
-        const result = os.exec("echo hi")
-        print(result != null && result!.exitCode == 0)
+        const result = try! os.runShell("echo hi")
+        print(try! result.text())
+        print(result.status().isSuccess())
     }
     print("body")
 }

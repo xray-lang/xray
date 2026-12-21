@@ -83,7 +83,7 @@ def build_go_server(source, output):
 
 def server_command(name, port, xray_bin):
     if name == "xray":
-        return [str(xray_bin), str(SCRIPT_DIR / "http_server.xr"), "--", str(port)]
+        return [str(xray_bin), str(SCRIPT_DIR / "http_server.xr"), str(port)]
     if name == "go":
         output = SCRIPT_DIR / executable_name("http_server_go")
         source = SCRIPT_DIR / "http_server.go"

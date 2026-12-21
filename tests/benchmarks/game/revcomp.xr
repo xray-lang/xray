@@ -2,6 +2,8 @@
 // Reverse Complement Benchmark - Xray 版本
 // 读取 FASTA 格式 DNA 序列，输出反向补码
 // DNA 补码映射表
+import os
+
 var COMP = { "A" : "T", "a" : "T", "T" : "A", "t" : "A", "C" : "G", "c" : "G", "G" : "C", "g" : "C", "U" : "A", "u" : "A", "M" : "K", "m" : "K", "R" : "Y", "r" : "Y", "W" : "W", "w" : "W", "S" : "S", "s" : "S", "Y" : "R", "y" : "R", "K" : "M", "k" : "M", "V" : "B", "v" : "B", "H" : "D", "h" : "D", "D" : "H", "d" : "H", "B" : "V", "b" : "V", "N" : "N", "n" : "N" }
 
 // 反向补码一个序列（优化版：使用 translateBytes 一次遍历）
@@ -88,6 +90,6 @@ fn generateFasta(n: i64) -> string {
 }
 
 // 主程序 - 性能基准测试（从命令行读取，默认 250000）
-var n = len(process.args) > 0 ? i64.tryParse(process.args[0]) ?? 250000 : 250000
+var n = len(os.args()) > 0 ? i64.tryParse(os.args()[0]) ?? 250000 : 250000
 var input = generateFasta(n)
 processFasta(input)

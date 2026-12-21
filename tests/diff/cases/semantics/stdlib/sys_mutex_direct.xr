@@ -1,16 +1,16 @@
 // anchor: sys-mutex-direct
-// OS-domain sys.OsMutex is a non-generic native handle. This single-thread case
-// pins constructor + lock/unlock/tryLock in both VM and standalone AOT.
+// sys.OsMutex holds the lock for the time of a callback and tells a caller
+// that cannot have it.
 
 import sys
 
 const m = sys.OsMutex()
-print(m.tryLock())
-m.unlock()
+var runs = 0
 
-m.lock()
-print(true)
-m.unlock()
-
-print(m.tryLock())
-m.unlock()
+m.withLock(() => { runs = runs + 1 })
+print(m.tryWithLock(() => { runs = runs + 10 }))
+m.withLock(() => {
+    print(m.tryWithLock(() => { runs = runs + 100 }))
+})
+print(m.tryWithLock(() => { runs = runs + 1000 }))
+print(runs)

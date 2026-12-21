@@ -7,8 +7,7 @@ import path
 
 @test
 fn test_platform() {
-    var p = os.platform()
-    expect(p == "darwin" || p == "linux" || p == "windows")
+    expect(os.platform() != os.Platform.Other)
 }
 
 @test
@@ -18,14 +17,8 @@ fn test_arch() {
 }
 
 @test
-fn test_sep() {
-    var s = os.sep()
-    expect(s == "/" || s == "\\")
-}
-
-@test
 fn test_eol() {
-    var e = os.eol()
+    var e = os.eol
     expect(e == "\n" || e == "\r\n")
 }
 
@@ -33,44 +26,44 @@ fn test_eol() {
 
 @test
 fn test_getenv_path() {
-    var path = os.getenv("PATH")
+    var path = try! os.env("PATH")
     expect(path != null)
     expect(len(path!) > 0)
 }
 
 @test
 fn test_getenv_nonexistent() {
-    var val = os.getenv("XRAY_TEST_NONEXISTENT_VAR_12345")
+    var val = try! os.env("XRAY_TEST_NONEXISTENT_VAR_12345")
     expectEqual(val, null)
 }
 
 @test
 fn test_setenv_getenv() {
-    os.setenv("XRAY_TEST_VAR", "hello_xray")
-    var val = os.getenv("XRAY_TEST_VAR")
+    os.setEnv("XRAY_TEST_VAR", "hello_xray")
+    var val = try! os.env("XRAY_TEST_VAR")
     expectEqual(val, "hello_xray")
 
     // cleanup
-    os.unsetenv("XRAY_TEST_VAR")
-    var val2 = os.getenv("XRAY_TEST_VAR")
+    os.unsetEnv("XRAY_TEST_VAR")
+    var val2 = try! os.env("XRAY_TEST_VAR")
     expectEqual(val2, null)
 }
 
 @test
 fn test_setenv_overwrite() {
-    os.setenv("XRAY_TEST_OW", "first")
-    expectEqual(os.getenv("XRAY_TEST_OW"), "first")
+    os.setEnv("XRAY_TEST_OW", "first")
+    expectEqual(try! os.env("XRAY_TEST_OW"), "first")
 
-    os.setenv("XRAY_TEST_OW", "second")
-    expectEqual(os.getenv("XRAY_TEST_OW"), "second")
+    os.setEnv("XRAY_TEST_OW", "second")
+    expectEqual(try! os.env("XRAY_TEST_OW"), "second")
 
-    os.unsetenv("XRAY_TEST_OW")
+    os.unsetEnv("XRAY_TEST_OW")
 }
 
 @test
 fn test_environ() {
-    os.setenv("XRAY_TEST_ENV_EMPTY", "")
-    var env = os.environ()
+    os.setEnv("XRAY_TEST_ENV_EMPTY", "")
+    var env = try! os.environment()
     // PATH should exist; Windows may store it as "Path"
     var path = env.get("PATH")
     if (path == null) {
@@ -80,20 +73,20 @@ fn test_environ() {
     var empty = env.get("XRAY_TEST_ENV_EMPTY")
     expect(empty != null)
     expectEqual(empty!, "")
-    os.unsetenv("XRAY_TEST_ENV_EMPTY")
+    os.unsetEnv("XRAY_TEST_ENV_EMPTY")
 }
 
 // ===== Process Info =====
 
 @test
 fn test_getpid() {
-    var pid = os.getpid()
+    var pid = os.pid()
     expect(pid > 0)
 }
 
 @test
 fn test_getcwd() {
-    var cwd = os.getcwd()
+    var cwd = (try! os.cwd()).raw
     expect(len(cwd) > 0)
 }
 
@@ -105,36 +98,36 @@ fn test_hostname() {
 
 @test
 fn test_tmpdir() {
-    var tmp = os.tmpdir()
+    var tmp = os.tempDir().raw
     expect(len(tmp) > 0)
 }
 
 @test
 fn test_tmpdir_skips_empty_env_candidate() {
-    var oldTmpdir = os.getenv("TMPDIR")
-    var oldTmp = os.getenv("TMP")
-    var oldTemp = os.getenv("TEMP")
+    var oldTmpdir = try! os.env("TMPDIR")
+    var oldTmp = try! os.env("TMP")
+    var oldTemp = try! os.env("TEMP")
 
-    os.setenv("TMPDIR", "")
-    os.setenv("TMP", "/tmp/xray_tmpdir_fallback")
-    os.setenv("TEMP", "/tmp/xray_tmpdir_wrong")
+    os.setEnv("TMPDIR", "")
+    os.setEnv("TMP", "/tmp/xray_tmpdir_fallback")
+    os.setEnv("TEMP", "/tmp/xray_tmpdir_wrong")
 
-    expectEqual(os.tmpdir(), "/tmp/xray_tmpdir_fallback")
+    expectEqual(os.tempDir().raw, "/tmp/xray_tmpdir_fallback")
 
     if (oldTmpdir != null) {
-        os.setenv("TMPDIR", oldTmpdir ?? "")
+        os.setEnv("TMPDIR", oldTmpdir ?? "")
     } else {
-        os.unsetenv("TMPDIR")
+        os.unsetEnv("TMPDIR")
     }
     if (oldTmp != null) {
-        os.setenv("TMP", oldTmp ?? "")
+        os.setEnv("TMP", oldTmp ?? "")
     } else {
-        os.unsetenv("TMP")
+        os.unsetEnv("TMP")
     }
     if (oldTemp != null) {
-        os.setenv("TEMP", oldTemp ?? "")
+        os.setEnv("TEMP", oldTemp ?? "")
     } else {
-        os.unsetenv("TEMP")
+        os.unsetEnv("TEMP")
     }
 }
 
@@ -142,15 +135,15 @@ fn test_tmpdir_skips_empty_env_candidate() {
 
 @test
 fn test_chdir() {
-    var original = os.getcwd()
-    var tmp = os.tmpdir()
+    var original = (try! os.cwd()).raw
+    var tmp = os.tempDir().raw
 
     try! os.chdir(path.from(tmp))
-    var newCwd = os.getcwd()
+    var newCwd = (try! os.cwd()).raw
     // Should have changed (may differ due to symlink resolution)
     expect(len(newCwd) > 0)
 
     // Restore
     try! os.chdir(path.from(original))
-    expectEqual(os.getcwd(), original)
+    expectEqual((try! os.cwd()).raw, original)
 }

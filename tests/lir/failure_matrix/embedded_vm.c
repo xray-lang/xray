@@ -6,7 +6,7 @@
 
 XR_FUNC int cmd_run(const XrCliInvocation *inv) {
     if (!getenv("XR_MATRIX_EMBED")) return matrix_process_run(inv);
-    if (!inv || inv->positional_count != 1 || !inv->positionals || inv->passthrough_argc)
+    if (!inv || inv->positional_count != 1 || !inv->positionals)
         return XR_CLI_EXIT_USAGE;
 #if XR_OS_WINDOWS
     if (_setmode(_fileno(stdout), _O_BINARY) == -1 ||

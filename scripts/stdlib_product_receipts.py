@@ -289,9 +289,7 @@ def capture_case(proc, checkout, output, tag, case, binary, image, timeout, buil
     record = {"source_sha256": case.source_sha256}
     with TemporaryDirectory(prefix="xray-stdlib-native-") as temporary:
         program = Path(temporary) / ("program.exe" if image["format"] == "pe" else "program")
-        command = [binary, "run", source]
-        if case.args:
-            command += ["--", *case.args]
+        command = [binary, "run", source, *case.args]
         record["vm"], _ = capture_stage(proc, checkout, output, tag, "vm", command, source, case.stdin, timeout)
         record["build"], _ = capture_stage(
             proc, checkout, output, tag, "build", [binary, "build", "--native", source, "-o", program],
@@ -409,7 +407,7 @@ def expected_commands(vm, build, native, compiler, case, host):
         return path.replace("\\", "/")
     run, compile = vm["argv"], build["argv"]
     need(len(run) >= 3 and run[:2] == [compiler, "run"] and
-         run[3:] == (["--", *case.args] if case.args else []) and
+         run[3:] == [*case.args] and
          ("/" + normalized(run[2])).endswith("/" + case.source),
          "unexpected register VM invocation")
     need(len(compile) == 6 and compile[:3] == [compiler, "build", "--native"] and

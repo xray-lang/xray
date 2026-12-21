@@ -1,3 +1,5 @@
+import os
+
 /*
  * xray_echo_server.xr - WebSocket echo server for functional testing
  *
@@ -9,10 +11,10 @@ import ws
 import { WsConn } from ws
 
 var port = 9100
-if (len(process.args) > 0) {
+if (len(os.args()) > 0) {
     // int(s) throws on a non-decimal argument (spec 13.2) rather than
     // yielding a null to fall back from.
-    port = i64.parse(process.args[0])
+    port = i64.tryParse((try! os.args())[0])!
 }
 
 print("=== WebSocket Echo Server (Pure Benchmark) ===")

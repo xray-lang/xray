@@ -8,7 +8,10 @@ fn show(value: string?) {
     print("value:" + value!)
 }
 
-show(os.getenv("XRAY_HOST_ENV_TEST_VALUE"))
-show(os.getenv("XRAY_HOST_ENV_TEST_MISSING"))
-show(os.getenv("XRAY_HOST_ENV_TEST_EMPTY"))
-show(os.getenv("XRAY_HOST_ENV_TEST_VALUE\0ignored"))
+show(os.env("XRAY_HOST_ENV_TEST_VALUE"))
+show(os.env("XRAY_HOST_ENV_TEST_MISSING"))
+show(os.env("XRAY_HOST_ENV_TEST_EMPTY"))
+// No host variable can have these names, and no prefix of one answers for it.
+show(os.env("XRAY_HOST_ENV_TEST_VALUE\0ignored"))
+show(os.env("XRAY_HOST_ENV_TEST_VALUE=snow"))
+show(os.env(""))

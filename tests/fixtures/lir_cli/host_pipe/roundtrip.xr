@@ -1,33 +1,27 @@
-import sys
+import os
 
-fn run() {
-    const pipe = sys.Pipe.open()!
+fn run() throws(os.ProcessError) {
+    const pipe = os.pipe()
     const payload = Array<u8>([0, 128, 255])
-    assert(pipe.write(Array<u8>()) == 0)
-    assert(pipe.write(payload) == 3)
-    const wrongEnd = sys.Pipe(-1, pipe.readEnd())
-    assert(wrongEnd.write(payload) == -1)
-    const stale = sys.Pipe(-1, pipe.writeEnd())
-    assert(pipe.closeWrite())
-    assert(stale.write(payload) == -1)
-    assert(pipe.write(payload) == -1)
-
-    const first = pipe.read(2)!
-    const short = pipe.read(8)!
-    const eof = pipe.read(8)!
+    assert(pipe.writer.write(Array<u8>()))
+    assert(pipe.writer.write(payload))
+    const first = pipe.reader.read(2)
+    const short = pipe.reader.read()
     assert(len(first) == 2 && first[0] == 0 && first[1] == 128)
     assert(len(short) == 1 && short[0] == 255)
-    assert(len(eof) == 0)
     assert(len(payload) == 3 && payload[0] == 0 && payload[1] == 128 && payload[2] == 255)
-    assert(pipe.close())
-    print(first[0])
-    print(first[1])
-    print(short[0])
+    print(first)
+    print(short)
 
-    const broken = sys.Pipe.open()!
-    assert(broken.closeRead())
-    assert(broken.write(payload) == -1)
-    assert(broken.closeWrite())
+    // A limit below one still asks for one byte, so that an empty result
+    // always is the end of the stream.
+    assert(pipe.writer.write(payload))
+    print(pipe.reader.read(0))
+    print(pipe.reader.read(-5))
+    pipe.writer.close()
+    print(pipe.reader.readAll())
+    print(pipe.reader.read())
+    pipe.reader.close()
 }
 
 run()

@@ -157,7 +157,9 @@ static XrXirType lower_catch_union_type(Lower *c, const XrXirType *members, uint
     bool good = true;
     for (uint32_t p = 0; good && p < set.count; ++p) {
         XrXirType member = set.members[p].type;
-        good = lower_is_reportable_error_enum(c, member) && lower_receive_type(c, member);
+        /* An initializer joins errors before the module's bounds are recorded. */
+        good = lower_is_reportable_error_enum(c, member) && lower_record_error_bound(c, member) &&
+            lower_receive_type(c, member);
         if (good) physical_members[p] = lower_type(c, member);
     }
     XrLirType physical = XR_LIR_TYPE_INVALID;

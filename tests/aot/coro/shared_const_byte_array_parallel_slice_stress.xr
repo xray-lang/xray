@@ -1,8 +1,9 @@
+import os
 import { Semaphore, CountdownLatch, EventCount, WorkQueue, ResultGroup } from sync
-var WORKERS = len(process.args) > 0 ? (i64.tryParse(process.args[0]) ?? 8) : 8
-var SIZE = len(process.args) > 1 ? (i64.tryParse(process.args[1]) ?? 1048576) : 1048576
-var ITERS = len(process.args) > 2 ? (i64.tryParse(process.args[2]) ?? 10) : 10
-var BLOCK = len(process.args) > 3 ? (i64.tryParse(process.args[3]) ?? 32768) : 32768
+var WORKERS = len(os.args()) > 0 ? (i64.tryParse(os.args()[0]) ?? 8) : 8
+var SIZE = len(os.args()) > 1 ? (i64.tryParse(os.args()[1]) ?? 1048576) : 1048576
+var ITERS = len(os.args()) > 2 ? (i64.tryParse(os.args()[2]) ?? 10) : 10
+var BLOCK = len(os.args()) > 3 ? (i64.tryParse(os.args()[3]) ?? 32768) : 32768
 
 if (WORKERS < 1) {
     WORKERS = 1

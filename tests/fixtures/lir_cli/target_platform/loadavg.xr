@@ -1,6 +1,6 @@
 import os
 
-const reading = os.loadavg()
+const reading = os.loadAverage()
 print(reading != null)
 if (reading != null) {
     const values = reading!

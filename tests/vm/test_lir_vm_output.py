@@ -108,9 +108,8 @@ def main():
     for mode in ('nested', 'nested-string'):
         for kind in range(6):
             run(mode, str(kind))
-    for state in ('unwind', 'pending'):
-        for kind in ('ok', 'write', 'flush', 'pipe', 'pipe-flush'):
-            run('host-' + kind, state, pipe=kind.startswith('pipe'))
+    for kind in ('ok', 'write', 'flush', 'pipe', 'pipe-flush'):
+        run('host-' + kind, pipe=kind.startswith('pipe'))
     for mode in ('panic-div', 'panic-rem', 'panic-bad-sink'):
         for order in ('program-first', 'outcome-first'):
             run(mode, order)

@@ -1,0 +1,72 @@
+// anchor: os-process-direct
+// os.start runs a child next to the program. Its pipes carry bytes both ways,
+// its end is seen once and kept, and a pipe end given to it is closed here.
+
+import os
+import { Path } from path
+
+fn show(status: os.ExitStatus) -> string {
+    return match (status) {
+        os.ExitStatus.Exited { code } => "exit ${code}",
+        os.ExitStatus.Signaled { signal } => "signal ${signal}",
+    }
+}
+
+fn lossy(bytes: Array<u8>) -> string { return string.fromUtf8Lossy(bytes[:]) }
+
+// The end is kept: asking again gives the same answer.
+const simple = os.start("sh", ["-c", "exit 7"])
+print(simple.pid() > 0)
+print(show(simple.wait()), show(simple.wait()), show(simple.tryWait()!))
+print(simple.kill())
+
+const asleep = os.start("sleep", ["100"])
+print(asleep.tryWait() == null)
+print(asleep.kill(os.Signal.Kill), show(asleep.wait()))
+const asked = os.start("sleep", ["100"])
+print(asked.kill(), show(asked.wait()))
+
+// Output of a child.
+const out = os.pipe()
+const speaker = os.start("sh", ["-c", "printf captured"], stdout: out.writer)
+print(lossy(out.reader.readAll()), show(speaker.wait()))
+out.reader.close()
+
+const errors = os.pipe()
+const complainer = os.start("sh", ["-c", "printf trouble >&2; exit 3"], stderr: errors.writer)
+print(lossy(errors.reader.readAll()), show(complainer.wait()))
+errors.reader.close()
+
+// Input for a child, and its answer.
+const input = os.pipe()
+const answer = os.pipe()
+const cat = os.start("cat", stdin: input.reader, stdout: answer.writer)
+print(input.writer.write("to the child".copyBytes()))
+input.writer.close()
+print(input.writer.write([1]))
+print(lossy(answer.reader.readAll()), show(cat.wait()))
+print(len(answer.reader.read()))
+answer.reader.close()
+print(len(answer.reader.read()))
+
+// A start that fails closes the ends it was given too.
+const unused = os.pipe()
+print((try? os.start("no-such-program-xyz", stdout: unused.writer)) == null)
+print(unused.writer.write([1]), len(unused.reader.readAll()))
+unused.reader.close()
+
+const placed = os.start("sh", ["-c", "test \"$(pwd)\" = / && test \"$XRAY_START_TEST\" = hello"],
+    cwd: Path("/"), env: {"XRAY_START_TEST": "hello"})
+print(show(placed.wait()))
+
+try {
+    const broken = os.start("true", env: {"BAD=KEY": "x"})
+    print(show(broken.wait()))
+} catch (error) {
+    match (error) {
+        os.ProcessError.Failed { action, reason } => print(action, "failed:", reason),
+        _ => print("another error"),
+    }
+}
+
+print(os.startDetached("true") > 0)

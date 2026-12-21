@@ -137,12 +137,12 @@
     {
       "id": "C09",
       "entry": "run",
-      "basis": "Module initializer has no script arguments",
+      "basis": "Everything after the program file belongs to the program",
       "product_status": "NOT_RUN",
       "expected": {
-        "exit": 1,
-        "stdout_hex": "",
-        "stderr_hex": "58525f52554e5f363031303a2061206d6f64756c6520696e697469616c697a657220646f6573206e6f742061636365707420617267756d656e74730a"
+        "exit": 0,
+        "stdout_hex": "34320a",
+        "stderr_hex": ""
       },
       "argv": [
         "run",

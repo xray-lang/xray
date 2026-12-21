@@ -11,6 +11,7 @@
 // Before task 252 the AOT process retained every cycle until exit.  The VM
 // already satisfied the same bounded-growth assertion.
 
+import os
 import runtime
 
 class ArenaCycleNode {
@@ -46,8 +47,8 @@ fn run_one_execution(count: i64) -> i64 {
 
 // The harness always passes decimal counts, and int(s) now throws on anything
 // else (spec 13.2) instead of yielding a null to fall back from.
-var rounds = len(process.args) > 0 ? i64.parse(process.args[0]) : 2000
-var cycles_per_round = len(process.args) > 1 ? i64.parse(process.args[1]) : 32
+var rounds = len(os.args()) > 0 ? i64.tryParse(os.args()[0])! : 2000
+var cycles_per_round = len(os.args()) > 1 ? i64.tryParse(os.args()[1])! : 32
 var objects_before = runtime.liveObjects()
 var bytes_before = runtime.liveBytes()
 var total = 0

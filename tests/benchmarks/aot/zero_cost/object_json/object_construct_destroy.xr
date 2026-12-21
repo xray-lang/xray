@@ -1,3 +1,5 @@
+import os
+
 struct Point {
     x: i64
     y: i64
@@ -15,7 +17,7 @@ fn run(n: i64) -> i64 {
 }
 
 var iterations = 200000
-if (len(process.args) > 0) {
-    iterations = i64.tryParse(process.args[0]) ?? iterations
+if (len(os.args()) > 0) {
+    iterations = i64.tryParse((try! os.args())[0]) ?? iterations
 }
 print(run(iterations))

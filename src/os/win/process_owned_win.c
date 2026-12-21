@@ -9,6 +9,7 @@
 #include "../os_process_owned.h"
 #include "../os_proc.h"
 #include "../file_metadata_path.inc.h"
+#include "../../shared/xr_win_command_line.h"
 #include <limits.h>
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -16,7 +17,10 @@
 #include <windows.h>
 #include "proc_text_win.inc.c"
 
-#define OWNED_PROCESS_KILLED ((DWORD)0xE0000001u)
+/* Windows has no signals. A termination requested here ends the child with a
+ * private exit code that carries the signal number in its low byte. */
+#define OWNED_PROCESS_SIGNALED ((DWORD)0xE0585200u)
+#define OWNED_PROCESS_KILLED (OWNED_PROCESS_SIGNALED|9u)
 typedef struct OwnedProcessState {
     XrOsProcessOwner *anchor;
     XrOsIoPolicy memory;
@@ -37,10 +41,18 @@ static XrOsIoStatus owned_process_error(DWORD error) {
     if(error==ERROR_ARITHMETIC_OVERFLOW)return XR_OS_IO_OVERFLOW;
     return XR_OS_IO_IO;
 }
-static bool owned_process_refusal(DWORD error) {
-    return error==ERROR_FILE_NOT_FOUND||error==ERROR_PATH_NOT_FOUND||error==ERROR_DIRECTORY||
-        error==ERROR_ACCESS_DENIED||error==ERROR_BAD_EXE_FORMAT||error==ERROR_EXE_MACHINE_TYPE_MISMATCH||
-        error==ERROR_INVALID_NAME||error==ERROR_BAD_PATHNAME||error==ERROR_FILENAME_EXCED_RANGE;
+/* ACCEPTED means that the error is not an ordinary refusal. */
+static XrOsProcessRefusal owned_process_refusal(DWORD error) {
+    switch(error) {
+        case ERROR_FILE_NOT_FOUND:case ERROR_PATH_NOT_FOUND:case ERROR_INVALID_NAME:
+        case ERROR_BAD_PATHNAME:return XR_OS_PROCESS_NOT_FOUND;
+        case ERROR_ACCESS_DENIED:return XR_OS_PROCESS_NOT_PERMITTED;
+        case ERROR_BAD_EXE_FORMAT:case ERROR_EXE_MACHINE_TYPE_MISMATCH:return XR_OS_PROCESS_NOT_EXECUTABLE;
+        case ERROR_DIRECTORY:return XR_OS_PROCESS_BAD_DIRECTORY;
+        case ERROR_FILENAME_EXCED_RANGE:return XR_OS_PROCESS_TOO_LONG;
+        case ERROR_TOO_MANY_OPEN_FILES:return XR_OS_PROCESS_EXHAUSTED;
+        default:return XR_OS_PROCESS_ACCEPTED;
+    }
 }
 static OwnedProcessState *owned_process_state(XrOsProcessOwner *owner) {
     OwnedProcessState *state=owner?owner->state:NULL;return state&&state->anchor==owner?state:NULL;
@@ -76,7 +88,9 @@ static XrOsIoStatus owned_process_text_status(XrOsProcStatus status) {
         status==XR_PROC_OVERFLOW||status==XR_PROC_BUDGET?XR_OS_IO_OVERFLOW:
         status==XR_PROC_INVALID_ARGUMENT?XR_OS_IO_BAD_ARGUMENT:XR_OS_IO_IO;
 }
-static char *owned_process_text(OwnedProcessBuild *build,XrOsProcessText text) {
+/* Strings are valid UTF-8, so the only text a host cannot take holds a NUL. */
+static char *owned_process_text(OwnedProcessBuild *build,XrOsProcessText text,XrOsProcessRefusal *refused) {
+    if(text.length&&memchr(text.text,0,text.length)){*refused=XR_OS_PROCESS_BAD_TEXT;return NULL;}
     XrOsIoPolicy bridge={build,owned_process_allocate,owned_process_free};char *output=NULL;
     XrOsIoStatus status=metadata_path_owned(&bridge,text.text,text.length,owned_process_current,&output);
     if(status!=XR_OS_IO_OK)build->status=status;
@@ -85,9 +99,9 @@ static char *owned_process_text(OwnedProcessBuild *build,XrOsProcessText text) {
 #include "process_shell_win.inc.c"
 static XrOsIoStatus owned_process_prepare(const XrOsIoPolicy *memory,
     const XrOsProcessQuery *query,const XrOsProcessRequest *request,
-    const XrOsProcessText *shell,XrOsProcessOwner *owner,bool *created) {
+    const XrOsProcessText *shell,XrOsProcessOwner *owner,XrOsProcessRefusal *refusal) {
     if(!memory||!memory->context||!memory->alloc||!memory->free||!request||!owner||owner->state||owner->busy||
-        !created||(query&&!query->current)||(request->argument_count&&!request->arguments)||
+        !refusal||(query&&!query->current)||(request->argument_count&&!request->arguments)||
         (request->environment_count&&(!request->env_keys||!request->env_values)))return XR_OS_IO_BAD_ARGUMENT;
     if(shell&&(request->program.text||request->program.length||request->arguments||request->argument_count||request->detached))
         return XR_OS_IO_BAD_ARGUMENT;
@@ -96,7 +110,7 @@ static XrOsIoStatus owned_process_prepare(const XrOsIoPolicy *memory,
     owner->busy=true;OwnedProcessBuild build={memory,query,XR_OS_IO_OK};OwnedProcessState *state=NULL;
     XrOsIoStatus status=owned_process_allocate(&build,sizeof(*state),(void **)&state);
     char **texts=NULL;wchar_t *program=NULL,*command=NULL,*cwd=NULL,*environment=NULL;
-    STARTUPINFOEXW startup={0};bool attributes=false,refused=false;
+    STARTUPINFOEXW startup={0};bool attributes=false;XrOsProcessRefusal refused=XR_OS_PROCESS_ACCEPTED;
     size_t count=0;
     if(status!=XR_OS_IO_OK)goto done;
     memset(state,0,sizeof(*state));state->anchor=owner;state->memory=*memory;state->detached=request->detached;owner->state=state;
@@ -106,19 +120,20 @@ static XrOsIoStatus owned_process_prepare(const XrOsIoPolicy *memory,
     count=request->argument_count+3+request->environment_count*2;
     if(count>SIZE_MAX/sizeof(*texts)){build.status=XR_OS_IO_OVERFLOW;goto done;}
     status=owned_process_allocate(&build,count*sizeof(*texts),(void **)&texts);if(status!=XR_OS_IO_OK)goto done;
-    memset(texts,0,count*sizeof(*texts));texts[0]=owned_process_text(&build,shell?*shell:request->program);
-    for(size_t i=0;i<request->argument_count&&build.status==XR_OS_IO_OK;++i)
-        texts[i+1]=owned_process_text(&build,request->arguments[i]);
+    memset(texts,0,count*sizeof(*texts));texts[0]=owned_process_text(&build,shell?*shell:request->program,&refused);
+    for(size_t i=0;i<request->argument_count&&build.status==XR_OS_IO_OK&&!refused;++i)
+        texts[i+1]=owned_process_text(&build,request->arguments[i],&refused);
     size_t at=request->argument_count+2;
-    if(request->cwd&&build.status==XR_OS_IO_OK)texts[at]=owned_process_text(&build,*request->cwd);
+    if(request->cwd&&build.status==XR_OS_IO_OK&&!refused)texts[at]=owned_process_text(&build,*request->cwd,&refused);
     ++at;
-    for(size_t i=0;i<request->environment_count&&build.status==XR_OS_IO_OK;++i) {
-        texts[at+i*2]=owned_process_text(&build,request->env_keys[i]);
-        texts[at+i*2+1]=owned_process_text(&build,request->env_values[i]);
-        if(build.status==XR_OS_IO_OK&&(!*texts[at+i*2]||strchr(texts[at+i*2],'=')))refused=true;
+    for(size_t i=0;i<request->environment_count&&build.status==XR_OS_IO_OK&&!refused;++i) {
+        texts[at+i*2]=owned_process_text(&build,request->env_keys[i],&refused);
+        if(build.status!=XR_OS_IO_OK||refused)break;
+        texts[at+i*2+1]=owned_process_text(&build,request->env_values[i],&refused);
+        if(!*texts[at+i*2]||strchr(texts[at+i*2],'='))refused=XR_OS_PROCESS_BAD_TEXT;
     }
-    if(build.status!=XR_OS_IO_OK)goto done;
-    if(!*texts[0]||refused){refused=true;goto done;}
+    if(build.status!=XR_OS_IO_OK||refused)goto done;
+    if(!shell&&!*texts[0]){refused=XR_OS_PROCESS_NOT_FOUND;goto done;}
     XrProcMemory text_memory={&build,owned_process_text_allocate,owned_process_free};
     ProcBuild text={.memory=text_memory,.status=XR_PROC_OK,.query_context=&build,.current=owned_process_current};
     if(shell)command=owned_process_shell_command(&text,texts[0],&program,&refused);
@@ -132,9 +147,10 @@ static XrOsIoStatus owned_process_prepare(const XrOsIoPolicy *memory,
         wchar_t *resolved=proc_alloc(&text,(size_t)needed*sizeof(wchar_t));
         if(!resolved){status=owned_process_text_status(text.status);goto done;}
         DWORD length=SearchPathW(NULL,program,L".exe",needed,resolved,NULL);
-        if(!length||length>=needed){DWORD error=GetLastError();proc_free(&text,resolved);refused=!length&&owned_process_refusal(error);status=refused?XR_OS_IO_OK:owned_process_error(error);goto done;}
+        if(!length||length>=needed){DWORD error=GetLastError();proc_free(&text,resolved);refused=length?XR_OS_PROCESS_ACCEPTED:owned_process_refusal(error);status=refused?XR_OS_IO_OK:owned_process_error(error);goto done;}
         proc_free(&text,program);program=resolved;
     }
+    if(!shell&&xr_win_batch_file((const uint16_t *)program,wcslen(program))){refused=XR_OS_PROCESS_NOT_EXECUTABLE;goto done;}
     state->inherited=GetEnvironmentStringsW();if(!state->inherited){status=owned_process_error(GetLastError());goto done;}
     text.inherited=state->inherited;
     const char **keys=NULL,**values=NULL;
@@ -198,34 +214,40 @@ done:
     owned_process_free(&build,command);owned_process_free(&build,program);
     if(texts){for(size_t i=0;i<count;++i)owned_process_free(&build,texts[i]);owned_process_free(&build,texts);}
     if(build.status!=XR_OS_IO_OK)status=build.status;
-    if(status==XR_OS_IO_OK)*created=!refused&&state&&state->prepared;
+    if(status==XR_OS_IO_OK)*refusal=refused;
     owner->busy=false;return status;
 }
 XR_FUNC XrOsIoStatus xr_os_io_process_prepare(const XrOsIoPolicy *memory,
-    const XrOsProcessQuery *query,const XrOsProcessRequest *request,XrOsProcessOwner *owner,bool *created) {
-    return owned_process_prepare(memory,query,request,NULL,owner,created);
+    const XrOsProcessQuery *query,const XrOsProcessRequest *request,XrOsProcessOwner *owner,XrOsProcessRefusal *refusal) {
+    return owned_process_prepare(memory,query,request,NULL,owner,refusal);
 }
 XR_FUNC XrOsIoStatus xr_os_io_process_prepare_shell(const XrOsIoPolicy *memory,
     const XrOsProcessQuery *query,const XrOsProcessRequest *request,
-    const XrOsProcessText *command,XrOsProcessOwner *owner,bool *created) {
+    const XrOsProcessText *command,XrOsProcessOwner *owner,XrOsProcessRefusal *refusal) {
     if(!command)return XR_OS_IO_BAD_ARGUMENT;
-    return owned_process_prepare(memory,query,request,command,owner,created);
+    return owned_process_prepare(memory,query,request,command,owner,refusal);
 }
-XR_FUNC XrOsIoStatus xr_os_io_process_start(XrOsProcessOwner *owner) {
+static XrOsIoStatus owned_process_detach_job(OwnedProcessState *state) {
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits={0};
+    if(!QueryInformationJobObject(state->job,JobObjectExtendedLimitInformation,&limits,sizeof(limits),NULL))
+        return owned_process_error(GetLastError());
+    limits.BasicLimitInformation.LimitFlags&=~JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    return SetInformationJobObject(state->job,JobObjectExtendedLimitInformation,&limits,sizeof(limits))
+        ? XR_OS_IO_OK : owned_process_error(GetLastError());
+}
+XR_FUNC XrOsIoStatus xr_os_io_process_start(XrOsProcessOwner *owner,XrOsProcessRefusal *refusal) {
     OwnedProcessState *state=owned_process_state(owner);
-    if(!state||owner->busy||!state->prepared||state->started||!state->process||!state->thread||!state->job)return XR_OS_IO_BAD_ARGUMENT;
-    owner->busy=true;XrOsIoStatus status=XR_OS_IO_OK;
-    if(state->detached) {
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits={0};
-        if(!QueryInformationJobObject(state->job,JobObjectExtendedLimitInformation,&limits,sizeof(limits),NULL))status=owned_process_error(GetLastError());
-        else {limits.BasicLimitInformation.LimitFlags&=~JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-            if(!SetInformationJobObject(state->job,JobObjectExtendedLimitInformation,&limits,sizeof(limits)))status=owned_process_error(GetLastError());}
-    }
+    if(!state||!refusal||owner->busy||!state->prepared||state->started||!state->process||!state->thread||!state->job)return XR_OS_IO_BAD_ARGUMENT;
+    owner->busy=true;XrOsIoStatus status=state->detached?owned_process_detach_job(state):XR_OS_IO_OK;
     if(status==XR_OS_IO_OK) {
         if(ResumeThread(state->thread)==(DWORD)-1)status=owned_process_error(GetLastError());
-        else {state->started=true;state->independent=state->detached;}
+        else {state->started=true;state->independent=state->detached;*refusal=XR_OS_PROCESS_ACCEPTED;}
     }
     owner->busy=false;return status;
+}
+XR_FUNC int64_t xr_os_io_process_pid(XrOsProcessOwner *owner) {
+    const OwnedProcessState *state=owned_process_state(owner);
+    return state&&state->started?(int64_t)GetProcessId(state->process):0;
 }
 XR_FUNC XrOsIoStatus xr_os_io_process_poll(XrOsProcessOwner *owner,XrOsProcessProgress *output) {
     OwnedProcessState *state=owned_process_state(owner);
@@ -234,8 +256,11 @@ XR_FUNC XrOsIoStatus xr_os_io_process_poll(XrOsProcessOwner *owner,XrOsProcessPr
     DWORD wait=WaitForSingleObject(state->process,0),code=0;
     if(wait==WAIT_OBJECT_0) {
         if(!GetExitCodeProcess(state->process,&code))status=owned_process_error(GetLastError());
-        else {progress.exited=true;progress.code=code==OWNED_PROCESS_KILLED?-1:
-            code<=INT32_MAX?(int64_t)code:(int64_t)code-INT64_C(4294967296);}
+        else {
+            progress.exited=true;
+            progress.signal=(code&~(DWORD)0xFFu)==OWNED_PROCESS_SIGNALED?(int32_t)(code&0xFFu):0;
+            progress.code=progress.signal?-1:code<=INT32_MAX?(int64_t)code:(int64_t)code-INT64_C(4294967296);
+        }
     } else if(wait!=WAIT_TIMEOUT)status=owned_process_error(GetLastError());
     if(status==XR_OS_IO_OK)*output=progress;
     owner->busy=false;return status;
@@ -243,9 +268,9 @@ XR_FUNC XrOsIoStatus xr_os_io_process_poll(XrOsProcessOwner *owner,XrOsProcessPr
 XR_FUNC XrOsIoStatus xr_os_io_process_kill(XrOsProcessOwner *owner,int64_t signal,bool *sent) {
     OwnedProcessState *state=owned_process_state(owner);
     if(!state||owner->busy||!sent||!state->started||state->independent||state->terminating)return XR_OS_IO_BAD_ARGUMENT;
-    if(signal<=0||signal>INT_MAX){*sent=false;return XR_OS_IO_OK;}
+    if(signal<=0||signal>0xFF){*sent=false;return XR_OS_IO_OK;}
     owner->busy=true;XrOsIoStatus status=XR_OS_IO_OK;
-    if(TerminateProcess(state->process,OWNED_PROCESS_KILLED))*sent=true;
+    if(TerminateProcess(state->process,OWNED_PROCESS_SIGNALED|(DWORD)signal))*sent=true;
     else {DWORD error=GetLastError();if(error==ERROR_ACCESS_DENIED)*sent=false;else status=owned_process_error(error);}
     owner->busy=false;return status;
 }
@@ -283,4 +308,16 @@ XR_FUNC XrOsIoStatus xr_os_io_process_close(XrOsProcessOwner *owner,bool *closed
     XrOsIoPolicy memory=state->memory;owner->state=NULL;memory.free(memory.context,state);*closed=true;
 done:
     owner->busy=false;return status;
+}
+XR_FUNC XrOsIoStatus xr_os_io_process_release(XrOsProcessOwner *owner,bool *closed) {
+    OwnedProcessState *state=owned_process_state(owner);
+    if(state&&closed&&!owner->busy&&state->started&&!state->independent&&!state->terminating) {
+        DWORD wait=WaitForSingleObject(state->process,0);
+        if(wait==WAIT_TIMEOUT){*closed=false;return XR_OS_IO_OK;}
+        if(wait!=WAIT_OBJECT_0)return owned_process_error(GetLastError());
+        XrOsIoStatus status=owned_process_detach_job(state);
+        if(status!=XR_OS_IO_OK)return status;
+        state->independent=true;
+    }
+    return xr_os_io_process_close(owner,closed);
 }

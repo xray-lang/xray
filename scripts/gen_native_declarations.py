@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Project governed native value declarations into shared compiler metadata."""
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass
 import argparse
 import hashlib
 import json
@@ -1240,25 +1240,28 @@ def render_math_callables(declarations):
     return lines, rows
 
 
-def render_sys_thread_yield(declarations):
-    candidates = [row for row in declarations if row.module == 'sys' and row.name == '__threadYield']
+def render_sys_thread_pause(declarations):
+    candidates = [row for row in declarations if row.module == 'sys' and row.name == '__threadPause']
     if len(candidates) != 1:
-        raise ValueError('Thread yield requires its sole governed declaration')
+        raise ValueError('Thread pause requires its sole governed declaration')
     row = candidates[0]
     if (row.signature, row.argc, row.arg_spec, row.visibility, row.effect, row.allocation,
             row.return_ownership, row.layer, row.vm, row.aot, row.aot_direct,
             row.aot_kind, row.link_object, row.vm_binding, row.vm_ifdef, row.define,
             row.ret, row.semantic_intrinsic, row.provider_declaration, row.caps, row.suspension_kind) != (
-            '(): ()', '0', '', 'internal', '', '', '', 'system', 'sys_thread_yield',
-            'xrt_sys_thread_yield', True, 'method', '', 'normal', '', '', 'value', False, None, (), ''):
-        raise ValueError('Thread yield differs from its complete source contract')
+            '(microseconds: i64): ()', '1', 'v', 'internal', '', '', '', 'system', 'sys_thread_pause',
+            'xrt_sys_thread_pause', True, 'method', '', 'normal', '', '', 'value', False, None, (), ''):
+        raise ValueError('Thread pause differs from its complete source contract')
     return [
-        'static const XrNativeMemberDeclaration xr_native_sys_thread_yield = {',
-        '    1, "__threadYield", "(): ()", "()", 0, 0, XR_NATIVE_RECEIVER_READ,',
+        'static const XrNativeParameter xr_native_sys_thread_pause_parameters[] = {',
+        '    {"microseconds", "i64", XR_NATIVE_TERM_I64, false, false, false},',
+        '};',
+        'static const XrNativeMemberDeclaration xr_native_sys_thread_pause = {',
+        '    1, "__threadPause", "(microseconds: i64): ()", "()", 0, 0, XR_NATIVE_RECEIVER_READ,',
         '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,',
-        '    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_UNIT',
+        '    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_sys_thread_pause_parameters, 1, XR_NATIVE_TERM_UNIT',
         '};'], [
-        '    {XR_NATIVE_CALLABLE_SYS_THREAD_YIELD, NULL, &xr_native_sys_thread_yield, NULL, false, "sys", "stdlib/defs/core.def", FINGERPRINT}']
+        '    {XR_NATIVE_CALLABLE_SYS_THREAD_PAUSE, NULL, &xr_native_sys_thread_pause, NULL, false, "sys", "stdlib/defs/core.def", FINGERPRINT}']
 
 
 def render_sys_signal(declarations):
@@ -1504,206 +1507,6 @@ def render_net_connect(declarations):
         ]
         rows.append(f'    {{XR_NATIVE_CALLABLE_{identity}, NULL, &{symbol}, NULL, false, '
                     '"net", "stdlib/defs/core.def", FINGERPRINT}')
-    return lines, rows
-
-
-def render_sys_once(declarations):
-    contracts = (
-        ('__onceGate', 'SYS_ONCE_GATE', 'Atomic<bool>', 'ATOMIC_BOOL', (),
-         'sys_once_gate', 'xrt_native_once_gate_new', 'normal', 'fresh', ''),
-        ('__onceAcquire', 'SYS_ONCE_ACQUIRE', '()', 'UNIT', (('gate', 'Atomic<bool>', 'ATOMIC_BOOL'),),
-         'sys_once_acquire_yieldable', 'xrt_native_once_gate_acquire', 'yieldable', '', 'nothrow'),
-    )
-    lines, rows = [], []
-    for ordinal, contract in enumerate(contracts, 1):
-        name, identity, result, term, parameters, vm, aot, binding, ownership, effect = contract
-        signature = '(' + ', '.join(p + ': ' + t for p, t, _ in parameters) + '): ' + result
-        matches = [row for row in declarations if row.module == 'sys' and row.name == name]
-        if len(matches) != 1:
-            raise ValueError('Once requires its sole governed declaration: ' + name)
-        row = matches[0]
-        if (row.signature, row.argc, row.arg_spec, row.visibility, row.layer, row.effect,
-            row.allocation, row.return_ownership, row.vm, row.vm_binding, row.aot, row.aot_direct,
-            row.aot_kind, row.link_object, row.vm_ifdef, row.define, row.ret, row.semantic_intrinsic,
-            row.caps, row.suspension_kind, row.provider_declaration) != (
-                signature, str(len(parameters)), 'v' * len(parameters), 'internal', 'system', effect,
-                '', ownership, vm, binding, aot, True, 'method', '', '', '', 'value', False, (), '', None):
-            raise ValueError('Once differs from its governed declaration: ' + name)
-        symbol = 'xr_native_' + identity.lower()
-        parameter_symbol = symbol + '_parameters' if parameters else 'NULL'
-        if parameters:
-            lines += ['static const XrNativeParameter ' + parameter_symbol + '[] = {']
-            lines += [f'    {{{c_string(p)}, {c_string(t)}, XR_NATIVE_TERM_{k}, false, false, false}},'
-                      for p, t, k in parameters]
-            lines += ['};']
-        lines += [
-            f'static const XrNativeMemberDeclaration {symbol} = {{',
-            f'    {ordinal}, {c_string(name)}, {c_string(signature)}, {c_string(result)}, 0, 0, XR_NATIVE_RECEIVER_READ,',
-            '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,',
-            f'    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, {parameter_symbol}, {len(parameters)}, XR_NATIVE_TERM_{term}',
-            '};',
-        ]
-        rows.append(f'    {{XR_NATIVE_CALLABLE_{identity}, NULL, &{symbol}, NULL, false, '
-                    '"sys", "stdlib/defs/core.def", FINGERPRINT}')
-    return lines, rows
-
-
-def render_sys_pipes(declarations):
-    contracts = (
-        ('__pipeOpen', '(): (i64, i64)?', 'SYS_PIPE_OPEN', 'NULLABLE_I64_PAIR', '(i64, i64)?', (), 'sys_pipe_open'),
-        ('__pipeRead', '(handle: i64, maxBytes: i64): Array<u8>?', 'SYS_PIPE_READ', 'NULLABLE_ARRAY_U8', 'Array<u8>?', (('handle', 'i64', 'I64'), ('maxBytes', 'i64', 'I64')), 'sys_pipe_read'),
-        ('__pipeWrite', '(handle: i64, data: Array<u8>): i64', 'SYS_PIPE_WRITE', 'I64', 'i64', (('handle', 'i64', 'I64'), ('data', 'Array<u8>', 'ARRAY_U8')), 'sys_pipe_write'),
-        ('__pipeClose', '(handle: i64): bool', 'SYS_PIPE_CLOSE', 'BOOL', 'bool', (('handle', 'i64', 'I64'),), 'sys_pipe_close'),
-    )
-    expected_provider = {
-        'contract': 'xray.runtime.provider.v1/io',
-        'operation': 'xray.runtime.provider-operation.v1/io/pipe-open',
-        'logical': {'parameters': (), 'result_type': '(i64, i64)?', 'result_owner': 'trivial',
-            'error': 'none', 'panic': 'none', 'suspend': 'never', 'refusal': 'trap',
-            'resources': tuple({'resource': 'xray.runtime.resource.v1/pipe-endpoint',
-                'value': 'result.some.' + str(i), 'action': 'acquire', 'when': 'result-present'} for i in range(2)),
-            'effects': ('io',), 'threads': 'any', 'reentry': 'allowed', 'callbacks': 'none',
-            'platforms': ('linux', 'macos', 'windows'), 'profiles': ('hosted',)},
-        'host': {'adapter': 'optional-i64-pair-pipe-create', 'header': 'os/os_pipe.h', 'symbol': 'xr_pipe_create'}}
-    expected_close = {
-        'contract': 'xray.runtime.provider.v1/io',
-        'operation': 'xray.runtime.provider-operation.v1/io/pipe-close',
-        'logical': {'parameters': ({'type': 'i64', 'mode': 'in', 'owner': 'trivial'},),
-            'result_type': 'bool', 'result_owner': 'trivial', 'error': 'none', 'panic': 'none',
-            'suspend': 'never', 'refusal': 'trap',
-            'resources': ({'resource': 'xray.runtime.resource.v1/pipe-endpoint',
-                'value': 'parameter.0', 'action': 'consume', 'when': 'result-true'},),
-            'effects': ('io',), 'threads': 'any', 'reentry': 'allowed', 'callbacks': 'none',
-            'platforms': ('linux', 'macos', 'windows'), 'profiles': ('hosted',)},
-        'host': {'adapter': 'bool-i64-pipe-close', 'header': 'os/os_pipe.h', 'symbol': 'xr_pipe_close'}}
-    lines, rows = [], []
-    for at, (name, signature, identity, term, result, parameters, vm) in enumerate(contracts):
-        candidates = [r for r in declarations if r.module == 'sys' and r.name == name]
-        if len(candidates) != 1:
-            raise ValueError('Pipe callable requires its sole governed declaration: ' + name)
-        row = candidates[0]
-        suspend = at in (1, 2)
-        if (row.signature, row.argc, row.arg_spec, row.visibility, row.effect, row.allocation,
-                row.return_ownership, row.layer, row.vm, row.aot, row.aot_direct,
-                row.aot_kind, row.link_object, row.vm_binding, row.vm_ifdef, row.define,
-                row.ret, row.semantic_intrinsic, row.caps, row.suspension_kind) != (
-                signature, str(len(parameters)), 'v' * len(parameters), 'internal', 'nothrow' if at in (0, 3) else '', '',
-                'fresh' if at == 1 else '', 'system', vm + ('_yieldable' if suspend else ''),
-                'xrt_' + vm, True, 'method', '', 'yieldable' if suspend else 'normal', '', '', 'value', False, (), ''):
-            raise ValueError('Pipe callable differs from its complete source contract: ' + name)
-        try:
-            provider = asdict(row.provider_declaration) if row.provider_declaration else None
-        except TypeError as error:
-            raise ValueError('Malformed pipe provider: ' + name) from error
-        if provider != (expected_provider if at == 0 else expected_close if at == 3 else None):
-            raise ValueError('Pipe provider differs from its complete source contract: ' + name)
-        symbol = 'xr_native_' + identity.lower()
-        if parameters:
-            lines += ['static const XrNativeParameter ' + symbol + '_parameters[] = {']
-            lines += ['    {' + c_string(n) + ', ' + c_string(t) + ', XR_NATIVE_TERM_' + k + ', false, false, false},' for n, t, k in parameters]
-            lines += ['};']
-        lines += ['static const XrNativeMemberDeclaration ' + symbol + ' = {',
-            '    ' + str(at + 6) + ', ' + c_string(name) + ', ' + c_string(signature) + ', ' + c_string(result) + ', 0, 0, XR_NATIVE_RECEIVER_READ,',
-            '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,',
-            '    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, ' + (symbol + '_parameters' if parameters else 'NULL') + ', ' + str(len(parameters)) + ', XR_NATIVE_TERM_' + term, '};']
-        rows += ['    {XR_NATIVE_CALLABLE_' + identity + ', NULL, &' + symbol + ', NULL, false, "sys", "stdlib/defs/core.def", FINGERPRINT}']
-    return lines, rows
-
-
-def render_sys_processes(declarations):
-    contracts = (
-        ('__processSpawn', '(program: string, args: Array<string>, cwd: string?, envKeys: Array<string>?, envValues: Array<string>?, stdinRead: i64?, stdoutWrite: i64?, stderrWrite: i64?, detached: bool): i64', 'SYS_PROCESS_SPAWN', 'I64', 'i64', (('program', 'string', 'STRING'), ('args', 'Array<string>', 'ARRAY_STRING'), ('cwd', 'string?', 'NULLABLE_STRING'), ('envKeys', 'Array<string>?', 'NULLABLE_ARRAY_STRING'), ('envValues', 'Array<string>?', 'NULLABLE_ARRAY_STRING'), ('stdinRead', 'i64?', 'NULLABLE_I64'), ('stdoutWrite', 'i64?', 'NULLABLE_I64'), ('stderrWrite', 'i64?', 'NULLABLE_I64'), ('detached', 'bool', 'BOOL')), 'sys_process_spawn'),
-        ('__processTryWait', '(id: i64): i64?', 'SYS_PROCESS_TRY_WAIT', 'NULLABLE_I64', 'i64?', (('id', 'i64', 'I64'),), 'sys_process_try_wait'),
-        ('__processKill', '(id: i64, signal: i64): bool', 'SYS_PROCESS_KILL', 'BOOL', 'bool', (('id', 'i64', 'I64'), ('signal', 'i64', 'I64')), 'sys_process_kill'),
-    )
-    lines, rows = [], []
-    for at, (name, signature, identity, term, result, parameters, vm) in enumerate(contracts):
-        candidates = [r for r in declarations if r.module == 'sys' and r.name == name]
-        if len(candidates) != 1:
-            raise ValueError('Process callable requires its sole governed declaration: ' + name)
-        row = candidates[0]
-        if (row.signature, row.argc, row.arg_spec, row.visibility, row.effect, row.allocation,
-                row.return_ownership, row.layer, row.vm, row.aot, row.aot_direct,
-                row.aot_kind, row.link_object, row.vm_binding, row.vm_ifdef, row.define,
-                row.ret, row.semantic_intrinsic, row.provider_declaration, row.caps, row.suspension_kind) != (
-                signature, str(len(parameters)), 'svvvvvvvv' if at == 0 else 'v' * len(parameters),
-                'internal', '', '', '', 'system', vm, 'xrt_' + vm, True, 'method', '', 'normal', '', '',
-                'value', False, None, (), ''):
-            raise ValueError('Process callable differs from its complete source contract: ' + name)
-        symbol = 'xr_native_' + identity.lower()
-        lines += ['static const XrNativeParameter ' + symbol + '_parameters[] = {']
-        lines += ['    {' + c_string(n) + ', ' + c_string(t) + ', XR_NATIVE_TERM_' + k + ', false, false, false},' for n, t, k in parameters]
-        lines += ['};', 'static const XrNativeMemberDeclaration ' + symbol + ' = {',
-            '    ' + str(at + 10) + ', ' + c_string(name) + ', ' + c_string(signature) + ', ' + c_string(result) + ', 0, 0, XR_NATIVE_RECEIVER_READ,',
-            '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,',
-            '    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, ' + symbol + '_parameters, ' + str(len(parameters)) + ', XR_NATIVE_TERM_' + term, '};']
-        rows += ['    {XR_NATIVE_CALLABLE_' + identity + ', NULL, &' + symbol + ', NULL, false, "sys", "stdlib/defs/core.def", FINGERPRINT}']
-    return lines, rows
-
-
-def render_os_exec_shell_spawn(declarations):
-    candidates = [r for r in declarations if r.module == 'os' and r.name == '__execShellSpawn']
-    if len(candidates) != 1:
-        raise ValueError('System shell spawn requires its sole governed declaration')
-    row = candidates[0]
-    if (row.signature, row.argc, row.arg_spec, row.visibility, row.effect, row.allocation,
-            row.return_ownership, row.layer, row.vm, row.aot, row.aot_direct, row.aot_kind,
-            row.link_object, row.vm_binding, row.vm_ifdef, row.define, row.ret,
-            row.semantic_intrinsic, row.provider_declaration, row.caps, row.suspension_kind) != (
-            '(command: string, stdoutToken: i64, stderrToken: i64): i64', '3', 'sii', 'internal', '', '', 'fresh', 'system', '', '', False, '',
-            '', 'normal', '', '', 'value', False, None, (), ''):
-        raise ValueError('System shell spawn differs from its complete source contract')
-    return [
-        'static const XrNativeParameter xr_native_os_exec_shell_spawn_parameters[] = {',
-        '    {"command", "string", XR_NATIVE_TERM_STRING, false, false, false},',
-        '    {"stdoutToken", "i64", XR_NATIVE_TERM_I64, false, false, false},',
-        '    {"stderrToken", "i64", XR_NATIVE_TERM_I64, false, false, false},',
-        '};',
-        'static const XrNativeMemberDeclaration xr_native_os_exec_shell_spawn = {',
-        '    1, "__execShellSpawn", "(command: string, stdoutToken: i64, stderrToken: i64): i64", "i64", 0, 0, XR_NATIVE_RECEIVER_READ,',
-        '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,',
-        '    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_os_exec_shell_spawn_parameters, 3, XR_NATIVE_TERM_I64,',
-        '};',
-    ], ['    {XR_NATIVE_CALLABLE_OS_EXEC_SHELL_SPAWN, NULL, &xr_native_os_exec_shell_spawn, NULL, false, "os", "stdlib/defs/core.def", FINGERPRINT}']
-
-
-def render_os_exec_pipe_resources(declarations):
-    lines, rows = [], []
-    contracts = (
-        ('__execPipeClose', 'pipe_close', ('readToken', 'writeToken'), 'bool', 'BOOL'),
-        ('__execPipeCloseWrite', 'pipe_close_write', ('writeToken',), 'bool', 'BOOL'),
-        ('__execPipeOpen', 'pipe_open', (), '(i64, i64)?', 'NULLABLE_I64_PAIR'),
-    )
-    for name, operation, parameters, result, term in contracts:
-        symbol = 'xr_native_os_exec_' + operation
-        identity = 'OS_EXEC_' + operation.upper()
-        signature = '(' + ', '.join(parameter + ': i64' for parameter in parameters) + '): ' + result
-        count = len(parameters)
-        candidates = [r for r in declarations if r.module == 'os' and r.name == name]
-        if len(candidates) != 1:
-            raise ValueError('Shell capture cleanup requires its sole governed declaration: ' + name)
-        row = candidates[0]
-        if (row.signature, row.argc, row.arg_spec, row.visibility, row.effect, row.allocation,
-                row.return_ownership, row.layer, row.vm, row.aot, row.aot_direct, row.aot_kind,
-                row.link_object, row.vm_binding, row.vm_ifdef, row.define, row.ret,
-                row.semantic_intrinsic, row.provider_declaration, row.caps, row.suspension_kind) != (
-                signature, str(count), 'i' * count, 'internal', '', '', 'fresh', 'system', '', '', False, '',
-                '', 'normal', '', '', 'value', False, None, (), ''):
-            raise ValueError('Shell capture cleanup differs from its complete source contract: ' + name)
-        operands = 'NULL'
-        if parameters:
-            operands = symbol + '_parameters'
-            lines += [f'static const XrNativeParameter {operands}[] = {{']
-            lines += [f'    {{"{parameter}", "i64", XR_NATIVE_TERM_I64, false, false, false}},' for parameter in parameters]
-            lines += ['};']
-        lines += [
-            f'static const XrNativeMemberDeclaration {symbol} = {{',
-            f'    1, "{name}", "{signature}", "{result}", 0, 0, XR_NATIVE_RECEIVER_READ,',
-            '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,',
-            f'    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, {operands}, {count}, XR_NATIVE_TERM_{term},',
-            '};',
-        ]
-        rows += [f'    {{XR_NATIVE_CALLABLE_{identity}, NULL, &{symbol}, NULL, false, "os", "stdlib/defs/core.def", FINGERPRINT}}']
     return lines, rows
 
 
@@ -2088,9 +1891,9 @@ def render_host_leaves(declarations, stat_fields):
     by_module = {
         'io': implementations,
         'os': {
-            '__getenv': ('blocking-env-get', 'XR_NATIVE_BLOCKING_ENV_GET(XR_NATIVE_CALLABLE_OS_GETENV)'),
-            '__getcwd': ('owned-string-query', 'XR_NATIVE_OWNED_STRING_QUERY(XR_NATIVE_CALLABLE_OS_GETCWD)'),
             '__hostname': ('owned-string-query', 'XR_NATIVE_OWNED_STRING_QUERY(XR_NATIVE_CALLABLE_OS_HOSTNAME)'),
+            **{name: ('host-bytes', 'XR_NATIVE_HOST_BYTES(XR_NATIVE_CALLABLE_' + identity + ')')
+               for name, identity, _ in OS_BYTE_QUERIES},
         },
     }
     lines = ['/* Generated by gen_native_declarations.py; do not edit. */']
@@ -2145,8 +1948,18 @@ def render_os_getpid(declarations):
 
 
 def render_os_callables(declarations):
+    text = ('name', 'string', 'STRING')
+    contracts = (
+        ('platform', '(): string', (), 'STRING', 'fresh'),
+        ('arch', '(): string', (), 'STRING', 'fresh'),
+        ('setenv', '(name: string, value: string): bool', (text, ('value', 'string', 'STRING')), 'BOOL', ''),
+        ('unsetenv', '(name: string): bool', (text,), 'BOOL', ''),
+        ('exit', '(code: i64): ()', (('code', 'i64', 'I64'),), 'UNIT', ''),
+        ('getpid', '', (), '', ''),
+        ('hostname', '(): string', (), 'STRING', 'fresh'),
+    )
     lines, rows = [], []
-    for ordinal, name in enumerate(('platform', 'arch', 'getenv', 'setenv', 'unsetenv', 'environBlock', 'exit', 'getpid', 'getcwd', 'hostname', 'systemUsername', 'systemHomedir')):
+    for ordinal, (name, signature, parameters, term, ownership) in enumerate(contracts, 1):
         if name == 'getpid':
             pid_lines, pid_rows = render_os_getpid(declarations)
             lines += pid_lines
@@ -2156,36 +1969,116 @@ def render_os_callables(declarations):
         if len(candidates) != 1:
             raise ValueError('OS host fact requires its sole governed declaration: ' + name)
         row = candidates[0]
-        environment, setter, remove = name == 'getenv', name == 'setenv', name == 'unsetenv'
-        snapshot, terminate, username = name == 'environBlock', name == 'exit', name in ('systemUsername', 'systemHomedir')
-        provider = 'environ_block' if snapshot else 'system_username' if name == 'systemUsername' else 'system_homedir' if username else name
-        signature = '(code: i64): ()' if terminate else '(): Array<string>' if snapshot else '(name: string): bool' if remove else '(name: string, value: string): bool' if setter else '(name: string): string?' if environment else '(): string?' if username else '(): string'
-        result = '()' if terminate else 'Array<string>' if snapshot else 'bool' if setter or remove else 'string?' if environment or username else 'string'
+        spec = ''.join('v' if kind == 'i64' else 's' for _, kind, _ in parameters)
         if (row.signature, row.argc, row.arg_spec, row.visibility, row.effect, row.allocation,
                 row.return_ownership, row.layer, row.vm, row.aot, row.aot_direct,
                 row.aot_kind, row.link_object, row.vm_binding, row.vm_ifdef, row.define,
                 row.ret, row.semantic_intrinsic, row.provider_declaration, row.caps, row.suspension_kind) != (
-                signature, '2' if setter else '1' if environment or remove or terminate else '0', 'ss' if setter else 's' if environment or remove else 'v' if terminate else '', 'internal', '', '', '' if setter or remove or terminate else 'fresh', 'system', 'os_' + provider,
-                'xrt_os_' + provider, True, 'method', '', 'normal', '', '', 'value', False, None, (), ''):
+                signature, str(len(parameters)), spec, 'internal', '', '', ownership, 'system', 'os_' + name,
+                'xrt_os_' + name, True, 'method', '', 'normal', '', '', 'value', False, None, (), ''):
             raise ValueError('OS host fact differs from its complete source contract: ' + name)
-        symbol = 'xr_native_os_' + provider
-        if terminate:
-            lines += ['static const XrNativeParameter ' + symbol + '_parameters[] = {',
-                '    {"code", "i64", XR_NATIVE_TERM_I64, false, false, false},', '};']
-        if environment or setter or remove:
-            lines += ['static const XrNativeParameter ' + symbol + '_parameters[] = {',
-                '    {"name", "string", XR_NATIVE_TERM_STRING, false, false, false},']
-            if setter:
-                lines += ['    {"value", "string", XR_NATIVE_TERM_STRING, false, false, false},']
-            lines += ['};']
-        lines += ['static const XrNativeMemberDeclaration ' + symbol + ' = {',
-            '    ' + str(ordinal + 1) + ', "__' + name + '", ' + c_string(signature) + ', ' + c_string(result) + ', 0, 0, XR_NATIVE_RECEIVER_READ,',
-            '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,',
-            '    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, ' + (symbol + '_parameters, 1, XR_NATIVE_TERM_UNIT' if terminate else symbol + '_parameters, 1, XR_NATIVE_TERM_BOOL' if remove else symbol + '_parameters, 2, XR_NATIVE_TERM_BOOL' if setter else symbol + '_parameters, 1, XR_NATIVE_TERM_NULLABLE_STRING' if environment else
-                'NULL, 0, XR_NATIVE_TERM_ARRAY_STRING' if snapshot else 'NULL, 0, XR_NATIVE_TERM_NULLABLE_STRING' if username else 'NULL, 0, XR_NATIVE_TERM_STRING'), '};']
-        rows += ['    {XR_NATIVE_CALLABLE_OS_' + provider.upper() + ', NULL, &' + symbol + ', NULL, false, "os", "stdlib/defs/core.def", FINGERPRINT}']
+        host_lines, host_rows = render_os_member(ordinal, '__' + name, signature, 'OS_' + name.upper(), parameters, term)
+        lines += host_lines
+        rows += host_rows
     return lines, rows
 
+
+def render_os_member(ordinal, name, signature, identity, parameters, term):
+    symbol = 'xr_native_' + identity.lower()
+    lines = []
+    if parameters:
+        lines += ['static const XrNativeParameter ' + symbol + '_parameters[] = {']
+        lines += ['    {' + c_string(label) + ', ' + c_string(kind) + ', XR_NATIVE_TERM_' + kind_term +
+                  ', false, false, false},' for label, kind, kind_term in parameters]
+        lines += ['};']
+    lines += ['static const XrNativeMemberDeclaration ' + symbol + ' = {',
+        '    ' + str(ordinal) + ', ' + c_string(name) + ', ' + c_string(signature) + ', ' +
+        c_string(signature.split('): ')[1]) + ', 0, 0, XR_NATIVE_RECEIVER_READ,',
+        '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,',
+        '    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, ' + (symbol + '_parameters' if parameters else 'NULL') +
+        ', ' + str(len(parameters)) + ', XR_NATIVE_TERM_' + term, '};']
+    return lines, ['    {XR_NATIVE_CALLABLE_' + identity + ', NULL, &' + symbol +
+                   ', NULL, false, "os", "stdlib/defs/core.def", FINGERPRINT}']
+
+
+# Host text that need not be UTF-8 reaches os.xr as bytes through one leaf shape.
+OS_BYTE_QUERIES = (
+    ('__envValue', 'OS_ENV_VALUE', (('name', 'string', 'STRING'),)),
+    ('__environmentBlock', 'OS_ENVIRONMENT_BLOCK', ()),
+    ('__workingDirectory', 'OS_WORKING_DIRECTORY', ()),
+    ('__accountName', 'OS_ACCOUNT_NAME', ()),
+    ('__accountHome', 'OS_ACCOUNT_HOME', ()),
+    ('__argumentBlock', 'OS_ARGUMENT_BLOCK', ()),
+)
+
+
+def render_os_byte_queries(declarations):
+    lines, rows = [], []
+    for ordinal, (name, identity, parameters) in enumerate(OS_BYTE_QUERIES, 22):
+        candidates = [row for row in declarations if row.module == 'os' and row.name == name]
+        if len(candidates) != 1:
+            raise ValueError('OS byte query requires its sole governed declaration: ' + name)
+        row = candidates[0]
+        signature = '(' + ', '.join(f'{label}: {kind}' for label, kind, _ in parameters) + '): Array<u8>?'
+        if (row.signature, row.argc, row.arg_spec, row.visibility, row.effect, row.allocation,
+                row.return_ownership, row.layer, row.vm, row.aot, row.aot_direct, row.aot_kind,
+                row.link_object, row.vm_binding, row.vm_ifdef, row.define, row.ret,
+                row.semantic_intrinsic, row.provider_declaration, row.caps, row.suspension_kind,
+                row.host_leaf) != (
+                signature, str(len(parameters)), 's' * len(parameters), 'internal', '', '', 'fresh', 'system',
+                '', '', False, '', '', 'normal', '', '', 'value', False, None, (), '', 'host-bytes'):
+            raise ValueError('OS byte query differs from its complete source contract: ' + name)
+        host_lines, host_rows = render_os_member(ordinal, name, signature, identity, parameters, 'NULLABLE_ARRAY_U8')
+        lines += host_lines
+        rows += host_rows
+    return lines, rows
+
+
+# Child processes and the pipes that connect them. The execution root owns every
+# endpoint and child, so a leaf only ever sees a token.
+OS_PROCESS_LEAVES = (
+    ('__pipeOpen', 'OS_PIPE_OPEN', (), '(i64, i64)?', 'NULLABLE_I64_PAIR'),
+    ('__pipeRead', 'OS_PIPE_READ', (('handle', 'i64'), ('maxBytes', 'i64')), 'Array<u8>?', 'NULLABLE_ARRAY_U8'),
+    ('__pipeWrite', 'OS_PIPE_WRITE', (('handle', 'i64'), ('data', 'Array<u8>')), 'i64', 'I64'),
+    ('__pipeClose', 'OS_PIPE_CLOSE', (('handle', 'i64'),), 'bool', 'BOOL'),
+    ('__processSpawn', 'OS_PROCESS_SPAWN',
+     (('program', 'string'), ('args', 'Array<string>'), ('cwd', 'string?'), ('envKeys', 'Array<string>?'),
+      ('envValues', 'Array<string>?'), ('stdinRead', 'i64?'), ('stdoutWrite', 'i64?'), ('stderrWrite', 'i64?'),
+      ('mode', 'i64')), 'i64', 'I64'),
+    ('__processPoll', 'OS_PROCESS_POLL', (('id', 'i64'),), 'i64?', 'NULLABLE_I64'),
+    ('__processSignal', 'OS_PROCESS_SIGNAL', (('id', 'i64'), ('signal', 'i64')), 'bool', 'BOOL'),
+    ('__processAbandon', 'OS_PROCESS_ABANDON', (('id', 'i64'),), 'bool', 'BOOL'),
+)
+OS_PROCESS_TERMS = {
+    'string': 'STRING', 'i64': 'I64', 'i64?': 'NULLABLE_I64', 'string?': 'NULLABLE_STRING',
+    'Array<u8>': 'ARRAY_U8', 'Array<string>': 'ARRAY_STRING', 'Array<string>?': 'NULLABLE_ARRAY_STRING',
+}
+
+
+def render_os_process_leaves(declarations):
+    lines, rows = [], []
+    for ordinal, (name, identity, parameters, result, term) in enumerate(
+            OS_PROCESS_LEAVES, 22 + len(OS_BYTE_QUERIES)):
+        candidates = [row for row in declarations if row.module == 'os' and row.name == name]
+        if len(candidates) != 1:
+            raise ValueError('OS process leaf requires its sole governed declaration: ' + name)
+        row = candidates[0]
+        signature = '(' + ', '.join(f'{label}: {kind}' for label, kind in parameters) + '): ' + result
+        arguments = ''.join({'string': 's', 'i64': 'i'}.get(kind, 'v') for _, kind in parameters)
+        fresh = 'fresh' if name in ('__pipeOpen', '__pipeRead') else ''
+        if (row.signature, row.argc, row.arg_spec, row.visibility, row.effect, row.allocation,
+                row.return_ownership, row.layer, row.vm, row.aot, row.aot_direct, row.aot_kind,
+                row.link_object, row.vm_binding, row.vm_ifdef, row.define, row.ret,
+                row.semantic_intrinsic, row.provider_declaration, row.caps, row.suspension_kind,
+                row.host_leaf) != (
+                signature, str(len(parameters)), arguments, 'internal', '', '', fresh, 'system',
+                '', '', False, '', '', 'normal', '', '', 'value', False, None, (), '', ''):
+            raise ValueError('OS process leaf differs from its complete source contract: ' + name)
+        leaf_lines, leaf_rows = render_os_member(ordinal, name, signature, identity,
+            [(label, kind, OS_PROCESS_TERMS[kind]) for label, kind in parameters], term)
+        lines += leaf_lines
+        rows += leaf_rows
+    return lines, rows
 
 
 def render_io_file_callables(declarations):
@@ -2403,7 +2296,7 @@ def render_unicode_callable(root, decoder, lossy, declarations):
     math_lines, math_rows = render_math_callables(declarations)
     buffer_lines += math_lines
     buffer_rows += math_rows
-    sys_lines, sys_rows = render_sys_thread_yield(declarations)
+    sys_lines, sys_rows = render_sys_thread_pause(declarations)
     buffer_lines += sys_lines
     buffer_rows += sys_rows
     signal_lines, signal_rows = render_sys_signal(declarations)
@@ -2418,21 +2311,18 @@ def render_unicode_callable(root, decoder, lossy, declarations):
     connect_lines, connect_rows = render_net_connect(declarations)
     buffer_lines += connect_lines
     buffer_rows += connect_rows
-    once_lines, once_rows = render_sys_once(declarations)
-    buffer_lines += once_lines
-    buffer_rows += once_rows
-    pipe_lines, pipe_rows = render_sys_pipes(declarations)
-    buffer_lines += pipe_lines
-    buffer_rows += pipe_rows
-    process_lines, process_rows = render_sys_processes(declarations)
-    buffer_lines += process_lines
-    buffer_rows += process_rows
     dylib_lines, dylib_rows = render_sys_dylibs(declarations)
     buffer_lines += dylib_lines
     buffer_rows += dylib_rows
     os_lines, os_rows = render_os_callables(declarations)
     buffer_lines += os_lines
     buffer_rows += os_rows
+    byte_lines, byte_rows = render_os_byte_queries(declarations)
+    buffer_lines += byte_lines
+    buffer_rows += byte_rows
+    process_lines, process_rows = render_os_process_leaves(declarations)
+    buffer_lines += process_lines
+    buffer_rows += process_rows
     cpu_lines, cpu_rows = render_cpu_callables(declarations)
     buffer_lines += cpu_lines
     buffer_rows += cpu_rows
@@ -2451,12 +2341,6 @@ def render_unicode_callable(root, decoder, lossy, declarations):
     path_host_lines, path_host_rows = render_path_host_facts(declarations)
     buffer_lines += path_host_lines
     buffer_rows += path_host_rows
-    exec_lines, exec_rows = render_os_exec_pipe_resources(declarations)
-    buffer_lines += exec_lines
-    buffer_rows += exec_rows
-    shell_lines, shell_rows = render_os_exec_shell_spawn(declarations)
-    buffer_lines += shell_lines
-    buffer_rows += shell_rows
     digest = hashlib.sha256((root / 'stdlib/defs/core.def').read_text(encoding='utf-8').encode('utf-8')).digest()
     fingerprint = '{{' + ','.join(str(byte) for byte in digest) + '}}'
     return buffer_lines + [

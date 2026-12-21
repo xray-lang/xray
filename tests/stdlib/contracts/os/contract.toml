@@ -1,6 +1,6 @@
 schema = 1
 module = "os"
-contract_revision = 4
+contract_revision = 5
 legacy_commit = "971205b8e773e1d3eeaeafb9432355cf8be038e6"
 legacy_oracle = "executable"
 legacy_cases_manifest = "tests/stdlib/contracts/os/legacy_expected.jsonl"
@@ -15,7 +15,10 @@ legacy_public_surface = [
 ]
 intentional_semantic_changes = [
   "os is a permanent L2 syscall shell; the .def signatures are the typed contract",
-  "exec captures bytes with independent bounds instead of assuming subprocess output is UTF-8 text",
+  "exec is replaced by run, which takes a program and its arguments, and runShell, which takes one command line",
+  "a child that does not start is a ProcessError with its reason instead of a null result",
+  "captured output is bytes with a bound for each stream; text() and errorText() check that it is UTF-8",
+  "os owns child processes and pipes; os.start and os.pipe compose without a shell",
   "process CPU time has one owner in time.clock; the redundant os.clock surface is removed",
   "coroutine suspension has one owner in time.sleep; the backend-divergent os.sleep surface is removed",
 ]
@@ -34,4 +37,4 @@ new_behavior = "platform/arch/cpuCount/env queries return consistent typed value
 [[legacy_behavior]]
 id = "exec-result"
 classification = "required"
-new_behavior = "exec composes sys.Process and Pipe in Xray, captures stdout/stderr as bounded byte arrays, and reports independent truncation"
+new_behavior = "runShell composes the process and pipe leaves in Xray, captures stdout/stderr as bounded byte arrays, and reports independent truncation"

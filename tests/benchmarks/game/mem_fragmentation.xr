@@ -6,6 +6,8 @@
 //
 // Usage: xray gc_fragmentation.xr -- [iterations]
 
+import os
+
 struct SmallItem {
     kind: string
     id: i64
@@ -173,5 +175,5 @@ fn run(n: i64) {
     print("Phase 3 (size mixing x" + n + "): final array length=" + lastLen)
 }
 
-var n = len(process.args) > 0 ? i64.tryParse(process.args[0]) ?? 500 : 500
+var n = len(os.args()) > 0 ? i64.tryParse(os.args()[0]) ?? 500 : 500
 run(n)

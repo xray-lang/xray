@@ -144,7 +144,7 @@ def main() -> int:
     require_rss_bound = args.require_rss_bound or os.name != "nt"
     assert_bound(
         "VM",
-        [str(xray), "run", str(source), "--"],
+        [str(xray), "run", str(source)],
         cwd,
         args.small,
         args.large,

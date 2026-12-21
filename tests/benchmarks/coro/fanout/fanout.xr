@@ -1,16 +1,17 @@
 // 作者：xingleixu@gmail.com
 // 扇出扇入测试（Fan-out/Fan-in）
 // 一个分发器将任务分发给 N 个工作协程，然后收集结果
+import os
 import time
 var N = 1000
 // 工作协程数量
 var TASKS = 100000
 // 任务数量
-if (len(process.args) > 0) {
-    N = i64.tryParse(process.args[0]) ?? N
+if (len(os.args()) > 0) {
+    N = i64.tryParse((try! os.args())[0]) ?? N
 }
-if (len(process.args) > 1) {
-    TASKS = i64.tryParse(process.args[1]) ?? TASKS
+if (len(os.args()) > 1) {
+    TASKS = i64.tryParse((try! os.args())[1]) ?? TASKS
 }
 print("=== Fanout 测试 ===")
 print("工作协程:", N)

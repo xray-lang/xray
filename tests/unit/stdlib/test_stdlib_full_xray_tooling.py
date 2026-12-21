@@ -431,7 +431,7 @@ class NativeLeafAllowlistTest(unittest.TestCase):
             audience="production",
             semantic_source="stdlib/defs/core.def",
             xray_body=False,
-            handwritten_c_body="stdlib/os/os.c",
+            handwritten_c_body="src/runtime/native/xnative_values.c",
             generated_c_only=False,
             native_leaf=True,
             leaf_class="host_api_leaf",

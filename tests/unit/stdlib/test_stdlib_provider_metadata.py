@@ -24,11 +24,6 @@ CLOCK_OPERATIONS = {
     "xray.runtime.provider-operation.v1/clock/process-cpu-nanos",
     "xray.runtime.provider-operation.v1/clock/utc-offset-minutes-at",
 }
-IO_CONTRACT = "xray.runtime.provider.v1/io"
-IO_OPERATIONS = {
-    "xray.runtime.provider-operation.v1/io/pipe-open",
-    "xray.runtime.provider-operation.v1/io/pipe-close",
-}
 
 
 def provider_def(extra: str = "", signature: str = "(): i64", argc: int = 0) -> str:
@@ -45,11 +40,6 @@ def provider_def(extra: str = "", signature: str = "(): i64", argc: int = 0) -> 
     }
     if signature.endswith(": i64") and argc == 1:
         descriptor["provider_adapter"] = "i64-unary-status-out"
-    elif signature.endswith(": bool") and argc == 1:
-        descriptor["provider_adapter"] = "bool-i64-pipe-close"
-        descriptor["provider_resources"] = [{"resource": "xray.runtime.resource.v1/pipe-endpoint",
-                                             "value": "parameter.0", "action": "consume",
-                                             "when": "call-enter"}]
     descriptor_text = "".join(f"    {key}: {json.dumps(value)}\n"
                                for key, value in descriptor.items())
     return (
@@ -92,7 +82,7 @@ class ProviderMetadataTests(unittest.TestCase):
 
     def test_repository_provider_metadata_is_exact(self) -> None:
         entries = [entry for entry in parse_defs(ROOT) if entry.provider_declaration]
-        self.assertEqual(12, len(entries))
+        self.assertEqual(10, len(entries))
         self.assertEqual({"mem.__alloc", "mem.__allocZeroed", "mem.__allocAligned", "mem.__bufferLength"},
                          {entry.symbol for entry in entries if entry.module == "mem"})
         entropy = next(entry for entry in entries if entry.symbol == "crypto.__fillRandomBytes")
@@ -101,30 +91,19 @@ class ProviderMetadataTests(unittest.TestCase):
         clock_entries = [
             entry for entry in entries if entry.provider_declaration.contract == CLOCK_CONTRACT
         ]
-        io_entries = [entry for entry in entries if entry.provider_declaration.contract == IO_CONTRACT]
         self.assertEqual(4, len(clock_entries))
         self.assertEqual(CLOCK_OPERATIONS, {entry.provider_declaration.operation for entry in clock_entries})
-        self.assertEqual(2, len(io_entries))
-        self.assertEqual(IO_OPERATIONS, {entry.provider_declaration.operation for entry in io_entries})
         self.assertTrue(all(entry.visibility == "internal" for entry in entries))
         self.assertTrue(all(entry.effect == "nothrow" for entry in entries))
         self.assertTrue(all(entry.provider_declaration is not None for entry in entries))
         process = next(entry for entry in entries if entry.symbol == "os.__getpid")
         self.assertEqual("xray.runtime.provider.v1/process", process.provider_declaration.contract)
         self.assertEqual("i64-nullary-i64", process.provider_declaration.host.adapter)
-        pipe_close = next(entry for entry in io_entries if entry.name == "__pipeClose")
-        self.assertEqual("sys", pipe_close.module)
-        self.assertEqual("(handle: i64): bool", pipe_close.signature)
-        self.assertEqual("1", pipe_close.argc)
-        self.assertEqual("v", pipe_close.arg_spec)
+        self.assertFalse({"os", "sys"} & {entry.module for entry in entries if "ipe" in entry.name})
 
     def test_nullary_and_unary_i64_leaves_are_accepted(self) -> None:
         self.assertEqual(CLOCK_CONTRACT, self.parse(provider_def())[0].provider_declaration.contract)
         unary = provider_def(signature="(seconds: i64): i64", argc=1)
-        self.assertEqual(1, len(self.parse(unary)))
-
-    def test_unary_i64_bool_leaf_is_accepted(self) -> None:
-        unary = provider_def(signature="(value: i64): bool", argc=1)
         self.assertEqual(1, len(self.parse(unary)))
 
     def test_contract_and_operation_must_be_paired(self) -> None:

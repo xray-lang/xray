@@ -135,7 +135,7 @@ def main() -> int:
 
         consumer = write_consumer(root / "consumer", checksum)
         check_positive(binary, home, "project lock authority", consumer)
-        dump = invoke(binary, home, "run", consumer, "--dump-bytecode")
+        dump = invoke(binary, home, "run", "--dump-bytecode", consumer)
         require_failure(
             dump,
             "retired project lock bytecode route",

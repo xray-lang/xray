@@ -1,6 +1,7 @@
 // Xray TLS benchmark client.
 // Called by tls_bench.py; prints RESULT lines parsed by the Python harness.
 
+import os
 import net
 import { DialOptions, NetConn } from net
 import time
@@ -166,18 +167,18 @@ fn benchLarge(host: string, port: i64, sizeMb: i64) {
 }
 
 var host = "localhost"
-if (len(process.args) > 0) {
-    host = process.args[0]
+if (len(os.args()) > 0) {
+    host = (try! os.args())[0]
 }
 
 var port = 9443
-if (len(process.args) > 1) {
-    port = i64.tryParse(process.args[1]) ?? 9443
+if (len(os.args()) > 1) {
+    port = i64.tryParse((try! os.args())[1]) ?? 9443
 }
 
 var mode = "all"
-if (len(process.args) > 2) {
-    mode = process.args[2]
+if (len(os.args()) > 2) {
+    mode = (try! os.args())[2]
 }
 
 if (!net.hasTLS()) {

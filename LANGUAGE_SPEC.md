@@ -6231,9 +6231,11 @@ Copyable Sendable values crossing tasks preserve logical copies. Noncopyable Sen
 | `Atomic<T>` | Internal mutation through controlled atomic methods |
 | `sync.Mutex<T>` | `lock<U>(body: fn(ref T) -> U) -> U`, `tryLock<U>(body: fn(ref T) -> U) -> U?` |
 | `sync.RwLock<T>` | `read<U>(body: fn(T) -> U) -> U`, `write<U>(body: fn(ref T) -> U) -> U` |
-| `sys.OsMutex` / `sys.OsRwLock` and related types | Synchronization operations that block an OS thread |
+| `sys.OsMutex` | `withLock(body: nosuspend fn())`, `tryWithLock(body: nosuspend fn()) -> bool` |
+| `sys.OsRwLock` | `read(body: nosuspend fn())`, `write(body: nosuspend fn())` |
+| `sys.OsCondvar` / `sys.OsBarrier` / `sys.OsOnce` | Waiting and one-time execution that block an OS thread |
 
-Mutex and RwLock callbacks are nonescaping by default. A writing callback's `ref T` refers to the actual locked value and cannot be stored or escape. After exclusive locking, the value follows the exclusive demotion or COW rules of §16.3.1, with reachable objects re-promoted before unlock. Reading callbacks use the ordinary READ value contract. Coroutine-domain callbacks may suspend, and waiting leaves the worker available. Cancellation releases the lock through cleanup, completed modifications remain, and locking introduces no poisoning state. Current entry-point qualification is specified in §17.
+Mutex and RwLock callbacks are nonescaping by default. A writing callback's `ref T` refers to the actual locked value and cannot be stored or escape. After exclusive locking, the value follows the exclusive demotion or COW rules of §16.3.1, with reachable objects re-promoted before unlock. Reading callbacks use the ordinary READ value contract. Coroutine-domain callbacks may suspend, and waiting leaves the worker available. Cancellation releases the lock through cleanup, completed modifications remain, and locking introduces no poisoning state. A callback of a `sys.Os*` lock cannot suspend. These locks hold no data, and a waiter keeps its OS thread. The lock is released when the callback returns; there is no separate lock or unlock operation. Current entry-point qualification is specified in §17.
 
 #### `Atomic<T>` — lock-free atomic type
 
@@ -6840,7 +6842,7 @@ The current XIR value-query subset admits `typeName(value)` only when no lexical
 
 Generic Array<T>/callable<T> family names are available at the definition. Queries of T itself, nominal types with open arguments and T?, concrete dynamic enum names through Error existentials, `typeName<T>()` and full reflection remain unimplemented. This admission boundary preserves those legal language forms. Their later implementation must retain the query in Checked, specialize and recheck it without revisiting AST to invent capabilities. The query grants no visibility, construction or constraint authority.
 
-The global read-only environment values are not functions: `process` (entry arguments/file/directory), `__file__`, and `__dir__`. They are initialized for a real file/project entry; `process` may be `null` in a pure `eval` context.
+The global read-only environment values are not functions: `__file__` and `__dir__`. They are initialized for a real file/project entry. Use `os.args()` for program arguments (§16.5).
 
 <!-- xr-source:example builtin-typeOf-is -->
 ```xray
@@ -7291,10 +7293,10 @@ The complete constraints and operation admission follow §9.2/§10.9: the type r
 |--|--|--|
 | `io` | file I/O + filesystem | `readFile` `writeFile` `readFileBytes` `writeFileBytes` `exists` `mkdir` `mkdirp` `remove` `readDir` `stat` `readStdin` `File` `BufReader` `BufWriter` `IoError` |
 | `path` | path manipulation | `join` `dirname` `basename` `extname` `normalize` `hasRoot` `isAbsolute` `resolve` `relative` `parse` `format` |
-| `os` | OS interface | `platform()` `arch()` `sep()` `eol()` `getenv` `setenv` `environ` `exit` `getpid` `getcwd` `chdir` `hostname` `tmpdir` `homedir` `cpuCount` `sleep` `exec` |
+| `os` | OS interface, environment and child processes | `platform()` `arch()` `eol` `args()` `argsBytes()` `env()` `envBytes()` `environment()` `setEnv()` `unsetEnv()` `exit()` `pid()` `parentPid()` `cwd()` `homeDir()` `tempDir()` `hostname()` `username()` `cpuCount()` `run()` `runShell()` `start()` `startDetached()` `pipe()` `kill()` |
 
-> Xray has **no** standalone `fs` module; filesystem operations live in `io`. Process arguments / process information are exposed through the global `process` object (`process.args` / `process.file` / `process.dir`, see §16.5), not `os`.
-> `os.platform()` / `os.arch()` query host facts; `os.sep()` / `os.eol()` are derived from the platform name in the Xray module.
+> Xray has **no** standalone `fs` module; filesystem operations live in `io`. Process arguments, environment variables and child processes belong to `os` (see §16.5); `io.chdir` changes the working directory.
+> `os.platform()` / `os.arch()` report the target of the program; `os.eol` and `path.sep` are derived from the platform.
 
 #### 15.1.1 File Operation Failures
 
@@ -7403,7 +7405,7 @@ Decimal text parsing is owned by exact scalar static namespaces: `i64.parse(s)` 
 | `runtime` | `liveBytes()` `liveObjects()` `liveHandles()` `sharedBytes()` |
 | `mem` | `Buffer(size, align = 0)` owns bytes that start at zero, bytes added by `resize(size)` are zero too, and a negative `size` panics; `pageAlloc()` / `pageFree()`; `copy()` / `move()` / `set()` / `compare()` are `unsafe fn`, because the caller guarantees that `count` bytes are valid; `volatileLoad()` / `volatileStore()`; `fence()` |
 | `sync` | coroutine-domain synchronization: `Mutex.lock(fn(ref T))` / `tryLock(fn(ref T))`, `RwLock.read(fn(T))` / `write(fn(ref T))`, `Once` `Barrier` `Condvar` `CachePadded` `fence()`, with explicit `import sync`, with lock callbacks, unlock publication and qualification specified in §10.9 and §17 |
-| `sys` | low-level OS/thread surface: compiler-defined `sys.Thread.spawn(body)`, plus `ThreadLocal`, `OsMutex`, `OsRwLock`, `OsCondvar`, `OsBarrier`, `OsOnce`, process/dylib/pipe handles, `threadYield()`, `pinToCpu()`, and `onSignal()`; use `os.cpuCount()` for host CPU topology and `time.sleep(ms)` for coroutine-friendly delays |
+| `sys` | low-level OS/thread surface: compiler-defined `sys.Thread.spawn(body)`, plus `ThreadLocal`, `OsMutex`, `OsRwLock`, `OsCondvar`, `OsBarrier`, `OsOnce`, `Dylib`, `threadYield()`, `pinToCpu()`, and `onSignal()`; child processes and pipes belong to `os`; use `os.cpuCount()` for host CPU topology and `time.sleep(ms)` for coroutine-friendly delays |
 
 ### 15.10 Parallelism
 
@@ -7481,14 +7483,31 @@ Identity objects, intern caches and weak handles obey the same publication invar
 - **Fairness**: scheduling order exposes no user-level priorities; programs must not rely on the order in which tasks start or finish.
 - **Stack**: only functions that may suspend keep state across a suspension point; non-suspending calls use the ordinary call stack, so deep recursion is bounded by its capacity. On hosted targets every task's ordinary calls have at least 8 MiB of stack; the Linux main thread follows the system stack limit and warns at startup when that is below 8 MiB. A stack overflow prints a `stack overflow` diagnostic and the call stack, then ends the program with a failure status; it does not unwind and cannot be caught. On freestanding targets the target manifest gives the stack.
 
-### 16.5 Process-Level Global Access
+### 16.5 Processes and Environment
 
-- `process` (global builtin, no import required): self-process information.
-- `os` (requires `import os`): operating system, environment, process control.
+Information about the process itself, environment variables and child processes belong to the `os` module (requires `import os`). There is no global `process` object. Current implementation qualification of complete type and operation families is specified in §17.
 
-Current implementation qualification of complete type and operation families is specified in §17.
+> **Naming convention**: `os.*` uses Xray's camelCase names (`os.args()` / `os.env(name)` / `os.cwd()` / `os.pid()`) and follows neither POSIX nor Node.js names.
 
-> **Naming convention**: `os.*` follows POSIX function names (`getenv` / `getcwd` / `getpid`); it does not track Node.js. Node-style `process.env` mapping is not provided — use `os.getenv(name)` / `os.environ()`.
+- **Host text**: arguments and environment values come from the host and need not be UTF-8. `os.args()`, `os.env(name)` and `os.environment()` throw `Utf8Error` for invalid text; `os.argsBytes()` and `os.envBytes(name)` return the original bytes. `os.args()` does not include the program name.
+- **Starting programs**: `os.run(program, args)` waits for the end and returns an `Output`; `os.start(program, args)` returns a `Process` at once; a program started by `os.startDetached` goes on after this program ends. Arguments reach the program unchanged, without a shell. Use `os.runShell(command)` for shell syntax, and do not build the command from outside input.
+- **Failures**: a program that cannot be started throws a `ProcessError`. A program that started and ended with a nonzero code is not an error; its `ExitStatus` reports it.
+- **Output**: `stdout` and `stderr` of an `Output` are bytes. Each keeps at most `maxOutputBytes` bytes, and `stdoutTruncated` / `stderrTruncated` report a cut; `text()` / `errorText()` validate UTF-8.
+- **Lifetime**: a child started by `os.start` is stopped when this program ends. Waiting for a child and reading or writing a pipe are suspension points and do not hold a worker.
+
+<!-- xr-source:example runtime-child-processes -->
+```xray @check
+import os
+import path
+
+const build = try! os.run("make", ["all"], cwd: path.from("build"))
+print(build.status().isSuccess())
+
+const child = try! os.start("sleep", ["1"])
+child.kill()
+child.wait()
+```
+<!-- /xr-source -->
 
 See `stdlib/os/` for details.
 
