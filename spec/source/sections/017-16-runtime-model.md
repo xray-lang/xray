@@ -120,7 +120,6 @@ L0 在特化后判定类型是否可能成环，L1 允许通过 `weak` 显式断
 以下行为**不**建立 happens-before，不得用于同步：
 
 - `Task.yieldNow()`：它是调度让出点，不是同步点。
-- `codegen.compilerFence()`：只阻止有内存效果的操作跨越该编译器调度点，不是 CPU 屏障，不建立 happens-before，不能修复数据竞争（见 §12）。
 - `Ordering.Relaxed` 的原子操作：保证该位置的访问不撕裂，不建立与其他位置的顺序关系。
 - 对象回收 / RC 归零：回收点虽然精确（§16.8），但不建立跨执行体的顺序关系，因此不能用来承载同步语义。
 - sysmon 心跳与 `XRAY_SYSMON_CANCEL_MS` 取消标记。
@@ -284,7 +283,6 @@ Reference-count updates are themselves memory accesses: concurrent retain/releas
 The following establish **no** happens-before and must not be used to synchronise:
 
 - `Task.yieldNow()`: a scheduling yield point, not a synchronisation point.
-- `codegen.compilerFence()`: it only prevents memory-effecting operations from moving across that compiler scheduling point. It is not a CPU fence, establishes no happens-before, and cannot repair a data race (see §12).
 - Atomic operations with `Ordering.Relaxed`: they keep that location's accesses from tearing; they order nothing with respect to other locations.
 - Object reclamation or an RC reaching zero establishes no synchronization edge. The release timing in §16.8 therefore cannot carry a cross-agent ordering relation.
 - The sysmon heartbeat and the `XRAY_SYSMON_CANCEL_MS` cancellation flag.

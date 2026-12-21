@@ -237,11 +237,6 @@ static const XmcpGeneratedStdlibSymbol _symbols_cluster[] = {
     {.name = "validTopicPattern", .signature = "(pattern: string): bool", .summary = "",},
 };
 
-static const XmcpGeneratedStdlibSymbol _symbols_codegen[] = {
-    {.name = "compilerFence", .signature = "(): ()", .summary = "",},
-    {.name = "opaque", .signature = "(value: T): T", .summary = "",},
-};
-
 static const XmcpGeneratedStdlibSymbol _symbols_compress[] = {
     {.name = "adler32", .signature = "(data: Slice<u8>): i64", .summary = "",},
     {.name = "crc32", .signature = "(data: Slice<u8>): i64", .summary = "",},
@@ -1904,8 +1899,8 @@ XR_DATADEF const XmcpGeneratedTopic xmcp_generated_topics[] = {
         .title = "Testing",
         .aliases_csv = "test,expect,expectEqual,expectThrows,TestFailure,unit_test",
         .body =
-            "[Language reference](#12-\xe6\xb5\x8b\xe8\xaf\x95\xe7\xb3\xbb\xe7\xbb\x9f-testing)\n" "\n" "## Testing\n" "\n" "Tests and hooks implicitly declare throws(TestFailure). A failed expectation fails the item and the runner continues. An assert failure is fatal. A test marked @test(panics: \"E0430\") runs in a child process and requires exit code 1 and the specified diagnostic on stderr.\n" "\n" "### Basic test\n" "```xray\n" "@test\n" "fn test_addition() {\n" "    expectEqual(1 + 1, 2)\n" "}\n" "\n" "@test\n" "fn test_with_assertions() {\n" "    var result = compute()\n" "    expectEqual(result, 42)\n" "    expect(result > 0)\n" "}\n" "```\n" "\n" "### Async test\n" "```xray\n" "@test\n" "fn test_async_fetch() {\n" "    var task = go fetch_data(\"http://...\")\n" "    var result = await task\n" "    expectEqual(result.status, 200)\n" "}\n" "```\n" "\n" "### Attributes\n" "```xray\n" "import codegen\n" "\n" "@test                                 // mark as a test\n" "fn test_basic() { return }\n" "\n"
-            "@test(skip)                           // skip this test\n" "fn test_wip() { return }\n" "\n" "@before_each\n" "fn reset_fixture() { resetState() }\n" "\n" "@deprecated(\"use newAPI() instead\")\n" "fn oldAPI() { return }\n" "\n" "@inline\n" "fn smallHotHelper(value: u64) -> u64 { return value ^ (value >> 33) }\n" "\n" "@noinline\n" "fn measuredDispatchBoundary(value: u64) -> u64 { return smallHotHelper(value) }\n" "\n" "fn measuredKernel(value: u64) -> u64 {\n" "    var hidden = codegen.opaque(value)\n" "    codegen.compilerFence()\n" "    return measuredDispatchBoundary(hidden)\n" "}\n" "```\n" "\n" "### Run tests\n" "Run with `xray test <file_or_dir>`.\n" "",
+            "[Language reference](#12-\xe6\xb5\x8b\xe8\xaf\x95\xe7\xb3\xbb\xe7\xbb\x9f-testing)\n" "\n" "## Testing\n" "\n" "Tests and hooks implicitly declare throws(TestFailure). A failed expectation fails the item and the runner continues. An assert failure is fatal. A test marked @test(panics: \"E0430\") runs in a child process and requires exit code 1 and the specified diagnostic on stderr.\n" "\n" "### Basic test\n" "```xray\n" "@test\n" "fn test_addition() {\n" "    expectEqual(1 + 1, 2)\n" "}\n" "\n" "@test\n" "fn test_with_assertions() {\n" "    var result = compute()\n" "    expectEqual(result, 42)\n" "    expect(result > 0)\n" "}\n" "```\n" "\n" "### Async test\n" "```xray\n" "@test\n" "fn test_async_fetch() {\n" "    var task = go fetch_data(\"http://...\")\n" "    var result = await task\n" "    expectEqual(result.status, 200)\n" "}\n" "```\n" "\n" "### Attributes\n" "```xray\n" "@test                                 // mark as a test\n" "fn test_basic() { return }\n" "\n"
+            "@test(skip)                           // skip this test\n" "fn test_wip() { return }\n" "\n" "@before_each\n" "fn reset_fixture() { resetState() }\n" "\n" "@deprecated(\"use newAPI() instead\")\n" "fn oldAPI() { return }\n" "\n" "@inline\n" "fn smallHotHelper(value: u64) -> u64 { return value ^ (value >> 33) }\n" "\n" "@noinline\n" "fn measuredDispatchBoundary(value: u64) -> u64 { return smallHotHelper(value) }\n" "```\n" "\n" "### Run tests\n" "Run with `xray test <file_or_dir>`.\n" "",
     },
     {
         .id = "types",
@@ -1981,15 +1976,6 @@ XR_DATADEF const XmcpGeneratedStdlibEntry xmcp_generated_stdlib[] = {
             "| `cluster.registerTask` | `(name: string, task: Task<T, E>): bool` |  |\n" "| `cluster.self` | `(): string` |  |\n" "| `cluster.send` | `(topic: string, envelope: move Buffer, hopLimit: i64 = TOPIC_DEFAULT_HOP_LIMIT): ClusterDelivery` |  |\n" "| `cluster.shouldJoinDiscoveredNode` | `(selfName: string, connectedNames: Array<string>, tombstones: Array<string>, announcement: ClusterDiscoveryAnnouncement, expectedClusterHash: u64): bool` |  |\n" "| `cluster.start` | `(config: ClusterConfig): bool` |  |\n" "| `cluster.stop` | `(): ()` |  |\n" "| `cluster.tombstoneIsLive` | `(markedAtMs: i64, nowMs: i64): bool` |  |\n" "| `cluster.topicMatches` | `(pattern: string, topic: string): bool` |  |\n" "| `cluster.validCoroutineName` | `(name: string): bool` |  |\n" "| `cluster.validNodeName` | `(name: string): bool` |  |\n" "| `cluster.validTopicName` | `(topic: string): bool` |  |\n" "| `cluster.validTopicPattern` | `(pattern: string): bool` |  |\n" "",
         .symbols = _symbols_cluster,
         .symbol_count = (int)(sizeof(_symbols_cluster) / sizeof(_symbols_cluster[0])),
-    },
-    {
-        .module = "codegen",
-        .summary = "Semantic-neutral native code-shape controls for measured low-level paths",
-        .body =
-            "# codegen module\n" "\n" "Compiler-owned controls for the rare low-level path whose native shape is part of a verified performance contract. `opaque<T>(value)` preserves the exact integer or pointer type and value while hiding it from native constant propagation; `compilerFence()` blocks compiler reordering across the point but is not a CPU memory fence.\n" "\n" "Usage: `import codegen` then call `codegen.function()`.\n" "\n" "### Scope and verification\n" "- `opaque` accepts integer scalars and `Ptr<T>`/`MutPtr<T>` only; it allocates nothing and does not change ownership, provenance, effects, or ABI.\n" "- `compilerFence` affects compiler scheduling only. Use synchronization or atomic APIs for inter-thread ordering.\n" "- These controls must be justified by benchmark and generated-code evidence. They are not a mechanism for enabling ordinary language optimizations.\n" "\n" "## API\n" "\n" "| Symbol | Signature | Summary |\n" "|--|--|--|\n" "| `codegen.compilerFence` | `(): ()` |  |\n"
-            "| `codegen.opaque` | `(value: T): T` |  |\n" "",
-        .symbols = _symbols_codegen,
-        .symbol_count = (int)(sizeof(_symbols_codegen) / sizeof(_symbols_codegen[0])),
     },
     {
         .module = "compress",
@@ -2316,7 +2302,7 @@ XR_DATADEF const XmcpGeneratedStdlibEntry xmcp_generated_stdlib[] = {
         .symbol_count = (int)(sizeof(_symbols_yaml) / sizeof(_symbols_yaml[0])),
     },
 };
-XR_DATADEF const int xmcp_generated_stdlib_count = 33;
+XR_DATADEF const int xmcp_generated_stdlib_count = 32;
 
 XR_DATADEF const char xmcp_generated_cheatsheet[] =
     "# Xray Language Cheatsheet\n" "\n" "## Basics\n" "```xray\n" "var x = 1                         // type inferred as i64\n" "var name: string = \"Alice\"        // explicit type\n" "var count: i64                    // no initializer: zero value used\n" "var maybeName: string?            // OK: defaults to null\n" "var empty: string = \"\"            // string requires an explicit initializer\n" "```\n" "```xray\n" "const PI = 3.14159\n" "const MAX_LEN: i64 = 1024\n" "```\n" "```xray\n" "fn add(a: i64, b: i64) -> i64 {\n" "    return a + b\n" "}\n" "\n" "fn greet(name: string) -> () {         // explicit Unit\n" "    print(\"Hi ${name}\")\n" "}\n" "\n" "fn echo(x: i64) {                       // omitted return type = ()\n" "    print(x)\n" "}\n" "```\n" "```xray\n" "// \xe2\x94\x80\xe2\x94\x80 Arrow lambda: each parameter may be annotated or inferred independently \xe2\x94\x80\xe2\x94\x80\n" "arr.map(x => x * 2)\n" "var add = (x: i64, y) => x + y\n" "\n"

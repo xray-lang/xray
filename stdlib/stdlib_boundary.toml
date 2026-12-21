@@ -131,16 +131,6 @@ private_native_reason = "Private allocator, page, overlap-move and machine-intri
 perf_suite = "stdlib/mem"
 
 [[module]]
-name = "codegen"
-public = true
-layer = "L1"
-policy = "xray_semantic"
-semantic_source = "stdlib/codegen/codegen.xr"
-public_native = []
-def_migration_complete = true
-perf_suite = "stdlib/codegen"
-
-[[module]]
 name = "runtime"
 public = true
 layer = "L0"

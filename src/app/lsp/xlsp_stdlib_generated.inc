@@ -133,13 +133,6 @@ static const XlspSymbolInfo g_xlsp_stdlib_cluster_symbols[] = {
 };
 #define GEN_XLSP_STDLIB_CLUSTER_SYMBOL_COUNT 96
 
-// codegen module symbols
-static const XlspSymbolInfo g_xlsp_stdlib_codegen_symbols[] = {
-    {"opaque", XLSP_SYM_FUNCTION, "fn(value: T): T", "", NULL, 0},
-    {"compilerFence", XLSP_SYM_FUNCTION, "fn(): ()", "", NULL, 0},
-};
-#define GEN_XLSP_STDLIB_CODEGEN_SYMBOL_COUNT 2
-
 // compress module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_compress_symbols[] = {
     {"gzip", XLSP_SYM_FUNCTION, "fn(data: Slice<u8>, level?: i64): Array<u8>", "wrap and compress. The trailer carries the CRC-32 of the input and its", NULL, 0},
@@ -843,7 +836,6 @@ static const XlspModuleInfo g_xlsp_stdlib_modules[] = {
     {"Coro", "Coro standard library module", g_xlsp_stdlib_coro_symbols, GEN_XLSP_STDLIB_CORO_SYMBOL_COUNT},
     {"base64", "base64 standard library module", g_xlsp_stdlib_base64_symbols, GEN_XLSP_STDLIB_BASE64_SYMBOL_COUNT},
     {"cluster", "cluster standard library module", g_xlsp_stdlib_cluster_symbols, GEN_XLSP_STDLIB_CLUSTER_SYMBOL_COUNT},
-    {"codegen", "codegen standard library module", g_xlsp_stdlib_codegen_symbols, GEN_XLSP_STDLIB_CODEGEN_SYMBOL_COUNT},
     {"compress", "compress standard library module", g_xlsp_stdlib_compress_symbols, GEN_XLSP_STDLIB_COMPRESS_SYMBOL_COUNT},
     {"crypto", "crypto standard library module", g_xlsp_stdlib_crypto_symbols, GEN_XLSP_STDLIB_CRYPTO_SYMBOL_COUNT},
     {"csv", "csv standard library module", g_xlsp_stdlib_csv_symbols, GEN_XLSP_STDLIB_CSV_SYMBOL_COUNT},

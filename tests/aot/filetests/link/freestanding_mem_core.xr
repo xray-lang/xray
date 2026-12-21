@@ -1,5 +1,4 @@
 import mem
-import codegen
 
 struct XrayMemHeader {
     tag: u8
@@ -36,16 +35,6 @@ fn xray_mem_bits(x: i64, n: i64) -> i64 {
     return x.popcount() + x.leadingZeros() + x.trailingZeros() +
         x.rotateLeft(n) + x.rotateRight(n) + x.wrappingAdd(n) +
         x.wrappingSub(n) + x.wrappingMul(n)
-}
-
-fn xray_codegen_fenced_opaque(value: u64) -> u64 {
-    var hidden = codegen.opaque(value)
-    codegen.compilerFence()
-    return hidden
-}
-
-fn xray_codegen_opaque(value: u64) -> u64 {
-    return codegen.opaque(value)
 }
 
 fn xray_mem_bulk(dst: i64, src: i64, n: i64) -> i64 {

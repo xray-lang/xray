@@ -88,35 +88,6 @@ static const char xtc_probe_preserve_call_c[] =
     "#endif\n"
     "static XTC_PRESERVE_CALL int plus_one(int value) { return value + 1; }\n"
     "int main(void) { return plus_one(0) != 1; }\n";
-static const char xtc_probe_value_opaque_c[] = "#include <stdint.h>\n"
-                                               "#if defined(_MSC_VER)\n"
-                                               "#include <intrin.h>\n"
-                                               "#pragma intrinsic(_ReadWriteBarrier)\n"
-                                               "#endif\n"
-                                               "static int64_t opaque(int64_t value) {\n"
-                                               "#if defined(_MSC_VER)\n"
-                                               "  volatile int64_t hidden = value;\n"
-                                               "  _ReadWriteBarrier();\n"
-                                               "  return hidden;\n"
-                                               "#elif defined(__GNUC__) || defined(__clang__)\n"
-                                               "  __asm__ __volatile__(\"\" : \"+r\"(value));\n"
-                                               "#else\n"
-                                               "#error provider_has_no_register_opacity_construct\n"
-                                               "#endif\n"
-                                               "  return value;\n"
-                                               "}\n"
-                                               "int main(void) { return opaque(7) != 7; }\n";
-static const char xtc_probe_compiler_fence_c[] =
-    "#if defined(_MSC_VER)\n"
-    "#include <intrin.h>\n"
-    "#pragma intrinsic(_ReadWriteBarrier)\n"
-    "static void fence(void) { _ReadWriteBarrier(); }\n"
-    "#elif defined(__GNUC__) || defined(__clang__)\n"
-    "static void fence(void) { __asm__ __volatile__(\"\" ::: \"memory\"); }\n"
-    "#else\n"
-    "#error provider_has_no_compiler_fence_construct\n"
-    "#endif\n"
-    "int main(void) { fence(); return 0; }\n";
 
 #define XTC_PROBE_COMPILE_TIMEOUT_MS 30000u
 #define XTC_PROBE_CROSS_ZIG_TIMEOUT_MS 60000u
@@ -899,28 +870,20 @@ static bool xtc_probe_candidate(const XrToolchainProbeOptions *options,
     } while (0)
     XTC_PROBE_CODEGEN_CAP(force_inline, xtc_probe_force_inline_c);
     XTC_PROBE_CODEGEN_CAP(preserve_call, xtc_probe_preserve_call_c);
-    XTC_PROBE_CODEGEN_CAP(value_opaque, xtc_probe_value_opaque_c);
-    XTC_PROBE_CODEGEN_CAP(compiler_fence, xtc_probe_compiler_fence_c);
 #undef XTC_PROBE_CODEGEN_CAP
     uint32_t missing_codegen = 0;
     if (result->force_inline != XR_TOOLCHAIN_CAPABILITY_OK)
         missing_codegen |= XR_TOOLCHAIN_CODEGEN_FORCE_INLINE;
     if (result->preserve_call != XR_TOOLCHAIN_CAPABILITY_OK)
         missing_codegen |= XR_TOOLCHAIN_CODEGEN_PRESERVE_CALL;
-    if (result->value_opaque != XR_TOOLCHAIN_CAPABILITY_OK)
-        missing_codegen |= XR_TOOLCHAIN_CODEGEN_VALUE_OPAQUE;
-    if (result->compiler_fence != XR_TOOLCHAIN_CAPABILITY_OK)
-        missing_codegen |= XR_TOOLCHAIN_CODEGEN_COMPILER_FENCE;
     missing_codegen &= options->required_codegen_capabilities;
     if (missing_codegen != 0) {
         result->selection.reason = XR_TOOLCHAIN_REASON_CODEGEN_CAPABILITY_UNSUPPORTED;
         snprintf(detail, sizeof(detail),
                  "provider lacks required native code-shape capabilities 0x%x "
-                 "(forceInline=%s preserveCall=%s valueOpaque=%s compilerFence=%s)",
+                 "(forceInline=%s preserveCall=%s)",
                  missing_codegen, xtc_capability_state_name(result->force_inline),
-                 xtc_capability_state_name(result->preserve_call),
-                 xtc_capability_state_name(result->value_opaque),
-                 xtc_capability_state_name(result->compiler_fence));
+                 xtc_capability_state_name(result->preserve_call));
         xtc_probe_add_diagnostic(result, result->selection.reason, "codegen-capability", detail);
         goto failed;
     }

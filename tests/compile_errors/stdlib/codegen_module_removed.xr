@@ -1,0 +1,8 @@
+// codegen_module_removed.xr
+// Expected: Compile error - the codegen module was removed. Its opaque()
+// lowered to an identity function and compilerFence() to an empty one, so
+// neither was an optimization barrier.
+
+import { opaque } from codegen
+
+print(opaque(1))

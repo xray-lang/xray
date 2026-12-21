@@ -68,7 +68,7 @@ def discover(root: Path) -> dict[str, Source]:
             key = f"{name}#xray-{number}"
             sources[key] = Source(key, "readme", "run", block)
     for directory in sorted((root / "stdlib").iterdir()):
-        if directory.name in {"_probe", "codegen"} or not directory.is_dir():
+        if directory.name == "_probe" or not directory.is_dir():
             continue
         entry = directory / f"{directory.name}.xr"
         if entry.is_file():
