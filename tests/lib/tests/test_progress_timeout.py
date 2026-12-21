@@ -11,6 +11,7 @@ import re
 import sys
 import time
 import unittest
+from unittest import mock
 
 from _support import bootstrap_xraytest
 
@@ -149,6 +150,9 @@ class EnvTimeoutTest(unittest.TestCase):
         self.assertEqual(platform.env_timeout("XT_TO", 120), 120.0)
 
 
+# These cases time the kill. Looking at the threads first takes as long as the
+# host's debugger does.
+@mock.patch.object(proc, "_report_hang", new=mock.Mock())
 class ProcTimeoutTest(unittest.TestCase):
     def test_timeout_kills_and_flags(self):
         # A child that would sleep well past the timeout must be terminated and

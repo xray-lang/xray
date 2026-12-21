@@ -13,6 +13,7 @@
 #include "runtime/native/xnative_host_nullable.h"
 #include "runtime/native/xnative_net_listener.h"
 #include "runtime/native/xnative_task.h"
+#include "runtime/native/xnative_task_record.h"
 #include "runtime/native/xnative_tls_client.h"
 #include "runtime/native/xnative_tls_native.h"
 #include "runtime/native/xnative_tls_task.h"

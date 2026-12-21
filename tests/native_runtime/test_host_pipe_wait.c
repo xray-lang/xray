@@ -205,6 +205,111 @@ static void withdraw(void *context) {
     CHECK(!xrt_sched_has_runnable(scheduler));
 }
 
+/* A producer whose event wakes nobody and arrives after the entry thread
+ * went to sleep until the execution is still. */
+typedef enum AbandonedCase {
+    /* The receiver left, and the program ends. */
+    ABANDONED_AT_END,
+    /* The receiver left, and the root waits for something else. */
+    ABANDONED_IN_AWAIT,
+    /* Another wakeup resumed the receiver, which waits for something else. */
+    ABANDONED_WOKEN,
+    ABANDONED_CASES
+} AbandonedCase;
+
+typedef struct AbandonedWait {
+    XrtExternalWait wait;
+    xr_thread_t producer;
+    atomic_bool noticed;
+    AbandonedCase kind;
+    XrtTaskHandle never;
+} AbandonedWait;
+
+static bool revoke_abandoned(void *context) {
+    (void)context;
+    return false;
+}
+
+static void retire_abandoned(void *context) {
+    AbandonedWait *probe = context;
+    atomic_store_explicit(&probe->noticed, true, memory_order_release);
+    CHECK(xr_thread_join(probe->producer, NULL) == 0);
+}
+
+static void *deliver_late(void *context) {
+    AbandonedWait *probe = context;
+    /* The entry thread has nothing left to do but sleep. */
+    xr_time_sleep_ns(UINT64_C(50000000));
+    xrt_sched_external_complete(&probe->wait);
+    for (unsigned retry = 0; retry < 5000 && !atomic_load_explicit(&probe->noticed, memory_order_acquire); ++retry)
+        xr_time_sleep_ns(UINT64_C(1000000));
+    /* Nothing else can wake the entry now, so report the hang from here. */
+    CHECK(atomic_load_explicit(&probe->noticed, memory_order_acquire));
+    return NULL;
+}
+
+static XrtTaskPark arm_abandoned(AbandonedWait *probe) {
+    CHECK(xrt_sched_external_arm(xrt_execution_tasks(), revoke_abandoned, retire_abandoned, probe, &probe->wait) ==
+        XRT_MANAGED_OK);
+    const XrtTaskPark park = probe->wait.park;
+    CHECK(xr_thread_create(&probe->producer, deliver_late, probe));
+    return park;
+}
+
+static XrtTaskStep finish_woken(void *context, XrtTaskResult wake) {
+    (void)context;
+    return (XrtTaskStep){.result=wake};
+}
+
+static XrtTaskStep await_never(void *context, XrtTaskResult wake) {
+    (void)wake;
+    AbandonedWait *probe = context;
+    return (XrtTaskStep){.wait_for=probe->never, .resume=finish_woken, .frame=probe, .drop_frame=drop_borrowed_frame};
+}
+
+static XrtTaskStep start_woken(void *context, uint32_t id, const int64_t *args, uint32_t count) {
+    (void)id;
+    (void)args;
+    CHECK(!count);
+    AbandonedWait *probe = context;
+    XrtScheduler *scheduler = xrt_execution_tasks();
+    const XrtTaskPark park = arm_abandoned(probe);
+    CHECK(xrt_sched_unpark(scheduler, park) && !xrt_sched_unpark(scheduler, park));
+    return (XrtTaskStep){.wait_for=XRT_TASK_PARKED, .resume=await_never, .frame=probe, .drop_frame=drop_borrowed_frame};
+}
+
+static void abandon(void *context) {
+    AbandonedWait *probe = context;
+    XrtScheduler *scheduler = xrt_execution_tasks();
+    CHECK(xrt_sched_promise(scheduler, &probe->never) == XRT_MANAGED_OK);
+    XrtTaskHandle task = NULL;
+    if (probe->kind == ABANDONED_WOKEN) {
+        CHECK(xrt_sched_spawn(scheduler, start_woken, probe, 0, NULL, 0, &task) == XRT_MANAGED_OK);
+    } else {
+        (void)arm_abandoned(probe);
+        xrt_sched_external_forget_receiver(&probe->wait);
+    }
+    /* Nobody has resolved the promise. The await can say so only once the
+     * producer's event is in. */
+    XrtTaskResult result = {0};
+    if (probe->kind != ABANDONED_AT_END)
+        CHECK(xrt_sched_await(scheduler, task ? task : probe->never, &result) == XRT_MANAGED_DEADLOCK);
+    CHECK(xrt_sched_resolve(scheduler, probe->never, (XrtTaskResult){0}) == XRT_MANAGED_OK);
+    if (task) {
+        CHECK(xrt_sched_await(scheduler, task, &result) == XRT_MANAGED_OK && result.kind == XRT_TASK_VALUE);
+        CHECK(xrt_sched_release(scheduler, task) == XRT_MANAGED_OK);
+    }
+    CHECK(xrt_sched_release(scheduler, probe->never) == XRT_MANAGED_OK);
+}
+
+static void check_abandoned(XrtLocationOwner *locations, AbandonedCase kind) {
+    AbandonedWait probe = {.kind=kind};
+    atomic_init(&probe.noticed, false);
+    XrtExecutionFailure failure = {0};
+    CHECK(xrt_run_embedded(locations, &failure, abandon, &probe) == XRT_EXECUTION_COMPLETED);
+    CHECK(atomic_load_explicit(&probe.noticed, memory_order_relaxed) && !probe.wait.scheduler);
+}
+
 int main(int argc, char **argv) {
     bool child = vm_death_child(argc, argv);
     XrtLocationOwner *locations = NULL;
@@ -227,6 +332,7 @@ int main(int argc, char **argv) {
     CHECK(!unopened.retired && !atomic_load(&unopened.notifications));
     CHECK(xrt_run_embedded(locations, &failure, cancel, &stopped) == XRT_EXECUTION_COMPLETED);
     CHECK(stopped.retired == 1 && atomic_load(&stopped.notifications) == 1 && !stopped.wait.scheduler);
+    for (unsigned kind = 0; kind < ABANDONED_CASES; ++kind) check_abandoned(locations, (AbandonedCase)kind);
     xrt_locations_release(locations);
     return 0;
 }

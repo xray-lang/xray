@@ -79,7 +79,8 @@ typedef struct XrtTlsWriteResult {
 } XrtTlsWriteResult;
 
 /* One task owns the TLS claim. It borrows the original bytes for each step and
- * the OS provider owns the current record while waiting for readiness. */
+ * the OS provider owns the current record while waiting for readiness. A write
+ * that sent something and then stops early closes the connection. */
 typedef struct XrtTlsWriteTask {
     XrtNetPoller *poller;
     XrtBillingOwner *wait_billing;

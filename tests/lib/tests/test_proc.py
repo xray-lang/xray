@@ -2,6 +2,8 @@
 raises with full context. Uses the test's own interpreter as the child.
 """
 
+import contextlib
+import io
 import sys
 import unittest
 
@@ -50,10 +52,6 @@ class RunTest(unittest.TestCase):
         self.assertEqual(r.stdout_text(), "text")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class MissingExecutableTest(unittest.TestCase):
     """A missing tool is a red verdict, not a traceback.
 
@@ -72,3 +70,52 @@ class MissingExecutableTest(unittest.TestCase):
     def test_missing_binary_with_check_raises_command_error(self):
         with self.assertRaises(proc.CommandError):
             proc.run(["/nonexistent/xray_tool_that_is_absent"], check=True)
+
+
+@unittest.skipIf(sys.platform not in ("darwin", "linux"), "thread stacks need a POSIX host")
+class HangReportTest(unittest.TestCase):
+    """A timed-out command tells where it was before it is killed."""
+
+    def _timeout(self, runner, script, timeout):
+        report = io.StringIO()
+        with contextlib.redirect_stderr(report):
+            result = runner([PY, "-c", script], timeout=timeout)
+        return result, report.getvalue()
+
+    def test_names_every_thread_of_the_command_and_its_child(self):
+        child = "import os,time;print(os.getpid(),flush=True);time.sleep(60)"
+        script = (
+            "import subprocess,sys,threading,time\n"
+            f"child=subprocess.Popen([sys.executable,'-c',{child!r}],stdout=subprocess.PIPE,text=True)\n"
+            "other=threading.Thread(target=time.sleep,args=(60,),daemon=True);other.start()\n"
+            "print(threading.get_native_id(),other.native_id,child.stdout.readline().strip(),flush=True)\n"
+            "time.sleep(60)")
+        result, report = self._timeout(proc.run, script, 3)
+        self.assertTrue(result.timed_out)
+        self.assertEqual(result.stderr, b"")
+        main, other, nested = result.stdout.decode().split()
+        stacks, nested_stacks = report.split(f"---- threads of {nested} ")
+        self.assertIn(main, stacks.split("---- threads of ", 1)[1])
+        self.assertIn(other, stacks)
+        self.assertIn("thread", nested_stacks.lower())
+        self.assertTrue(report.endswith("---- end of threads\n"))
+
+    def test_says_that_only_a_leftover_process_holds_the_output(self):
+        script = "import subprocess,sys;subprocess.Popen([sys.executable,'-c','import time;time.sleep(60)'])"
+        result, report = self._timeout(proc.run, script, 2)
+        self.assertTrue(result.timed_out)
+        self.assertIn("the command has exited", report)
+
+    def test_a_passthrough_command_is_reported_too(self):
+        code, report = self._timeout(proc.run_passthrough, "import time;time.sleep(60)", 1)
+        self.assertEqual(code, 124)
+        self.assertIn("---- threads of ", report)
+
+    def test_a_command_that_finishes_prints_nothing(self):
+        result, report = self._timeout(proc.run, "pass", 30)
+        self.assertTrue(result.ok)
+        self.assertEqual(report, "")
+
+
+if __name__ == "__main__":
+    unittest.main()
