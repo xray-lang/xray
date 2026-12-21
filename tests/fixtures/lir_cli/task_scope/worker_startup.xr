@@ -1,0 +1,13 @@
+fn worker(n: i64) -> i64 {
+    Task.yieldNow()
+    return n + 1
+}
+
+fn exercise() {
+    print("entered")
+    const task = go worker(41)
+    print(await task)
+    print("done")
+}
+
+exercise()

@@ -15,6 +15,12 @@
       "XRAY_WORKERS": "4"
     }
   },
+  "worker_startup": {
+    "exit": 0,
+    "stdout": "entered\n42\ndone\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "2"}
+  },
   "module_const": {"exit": 0, "stdout": "saved-host\n72\nsaved-host\n", "stderr": ""},
   "copy_move": {"exit": 0, "stdout": "[41, 2, 3, 99]\n41\n[1, 22, 3]\n", "stderr": ""},
   "scoped_endpoints": {"exit": 0, "stdout": "10\n10\n3\n", "stderr": ""},

@@ -2,7 +2,7 @@ name: Task362 instrumented failure matrix
 
 on:
   push:
-    branches: ['probe/task362-matrix/**']
+    branches: ['probe/task362-matrix/**', 'candidate/*-windows-stack']
   workflow_dispatch:
 
 permissions:
@@ -59,6 +59,7 @@ jobs:
           brew list --versions llvm || brew install llvm
           echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
       - name: Build the isolated CLI and observer
+        id: build
         shell: python
         run: |
           import os, pathlib, platform, shutil, subprocess
@@ -86,6 +87,16 @@ jobs:
                           "-R", "^test_lir_failure_matrix_driver$"], check=True)
       - name: Verify all 490 coordinates and host instrumentation
         run: python -B -X utf8 tests/lir/failure_matrix/check_ci.py
+      - name: Check worker startup on both instrumented backends
+        if: runner.os == 'Windows' && !cancelled() && steps.build.outcome == 'success'
+        shell: python
+        run: |
+          import os, pathlib, subprocess, sys
+          temp = pathlib.Path(os.environ["RUNNER_TEMP"])
+          binary = temp / "matrix-build/tests/lir/failure_matrix/xray_task362.exe"
+          subprocess.run([sys.executable, "-B", "-X", "utf8", "tests/cli/run_lir_invoke_try_assert.py",
+                          "--root", ".", "--binary", binary, "--fixtures", "tests/fixtures/lir_cli/task_scope",
+                          "--case", "worker_startup", "--output", temp / "worker-startup"], check=True)
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -95,5 +106,8 @@ jobs:
             ${{ runner.temp }}/matrix-build/CMakeCache.txt
             ${{ runner.temp }}/matrix-build/tests/lir/failure_matrix/private/xray_native_link_paths.h
             ${{ runner.temp }}/matrix-results/**
+            ${{ runner.temp }}/worker-startup/**/*.json
+            ${{ runner.temp }}/worker-startup/**/*.stdout
+            ${{ runner.temp }}/worker-startup/**/*.stderr
             !${{ runner.temp }}/matrix-results/**/guest
             !${{ runner.temp }}/matrix-results/**/guest.exe
