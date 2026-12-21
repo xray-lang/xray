@@ -159,7 +159,7 @@ static void invalid_process(void *context) {
     bool closed = false;
     CHECK(xrt_host_process_close(token, &closed, 1) == XR_OS_IO_BAD_ARGUMENT && !closed);
     int64_t code = 42;
-    CHECK(xrt_native_process_try_wait(token, &code, 1) && code == -1);
+    CHECK(xrt_native_process_poll(token, &code, 1) && code == -1);
 }
 
 static XrtManagedHeader *borrow_argument(XrtManagedFrame *frame, size_t slot) {
@@ -255,18 +255,21 @@ static void system_shell(void *context) {
     const XrtBackingTypes *types = NULL;
     XrtManagedFrame *frame = open_frame(root, &types);
     slot_keep(frame, 1, xrt_native_string_create(command, sizeof(command) - 1, 1));
-    XrtManagedHeader *text = NULL;
-    CHECK(xrt_managed_slot_borrow(frame, 1, &text) == XRT_MANAGED_OK);
-    const int64_t token = xrt_native_exec_shell_spawn(text, output[1], error[1], 1);
-    CHECK(token > 0 && xrt_managed_slot_drop(frame, 1) == XRT_MANAGED_OK);
+    CHECK(SLOT_INTO(frame, 0, xrt_array_backing_string_create(types, NULL, 0, 0, &slot_out)) == XRT_MANAGED_OK);
+    const XrtNativeProcessArguments input = {.program=borrow_argument(frame, 1), .arguments=borrow_argument(frame, 0),
+        .tokens={0,output[1],error[1]}, .redirected={false,true,true}, .mode=XRT_PROCESS_SHELL};
+    int64_t token = xrt_native_process_spawn(&input, 1);
+    CHECK(token > 0 && xrt_managed_slot_drop(frame, 0) == XRT_MANAGED_OK &&
+        xrt_managed_slot_drop(frame, 1) == XRT_MANAGED_OK);
     CHECK(xrt_native_pipe_close(output[1], 1) && xrt_native_pipe_close(error[1], 1));
     await_exit(token, 17);
     int64_t code = 0;
-    CHECK(xrt_native_process_try_wait(token, &code, 1) && code == 17);
+    CHECK(xrt_native_process_poll(token, &code, 1) && code == 17);
+    /* An observed exit retires the token. */
+    invalid_process(&token);
     check_pipe(frame, output[0], "shell-out\r\n", sizeof("shell-out\r\n") - 1);
     check_pipe(frame, error[0], "shell-err\r\n", sizeof("shell-err\r\n") - 1);
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
-    close_process(token);
 }
 
 static bool request_current(void *context) {
@@ -305,7 +308,7 @@ static void held_child(void *context) {
         CHECK(probe->child && WaitForSingleObject(probe->child, 0) == WAIT_TIMEOUT);
         probe->token = child.token;
         int64_t code = 42;
-        CHECK(!xrt_native_process_try_wait(child.token, &code, 1) && code == 42);
+        CHECK(!xrt_native_process_poll(child.token, &code, 1) && code == 42);
         if (probe->kill) {
             bool sent = false;
             CHECK(xrt_host_process_kill(child.token, 15, &sent, 1) == XR_OS_IO_OK && sent);
@@ -360,8 +363,9 @@ static XrtTaskStep cancel_spawn(void *context, uint32_t worker, const int64_t *a
     CHECK(child.status == XR_OS_IO_OK && child.token > 0);
     await_exit(child.token, 19);
     int64_t code = 0;
-    CHECK(xrt_native_process_try_wait(child.token, &code, 1) && code == 19);
-    close_process(child.token);
+    CHECK(xrt_native_process_poll(child.token, &code, 1) && code == 19);
+    int64_t retired = child.token;
+    invalid_process(&retired);
     CHECK(xrt_exec_current()->status == XRT_STATUS_OK);
     CHECK(xrt_native_task_checkpoint_status(1) == XRT_STATUS_CANCEL);
     return (XrtTaskStep){0};
