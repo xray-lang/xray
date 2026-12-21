@@ -469,6 +469,15 @@ static void mixed_scalar_callback(XrLirType scalar, uint64_t maximum) {
     args[3] = ca_constant(&c, block, 1);
     ca_return(&c, block, ca_value(&c, block, XR_LIR_CALL_INDIRECT, XR_LIR_I64, args, 4));
     OK(xr_lir_module_finish(c.module, NULL));
+    if (scalar == XR_LIR_U32) {
+        /* The execution entry has no raw U32 argument transport. */
+        XrRbcProgram *rejected = NULL;
+        XrRbcCompileDiagnostic diagnostic = {0};
+        CHECK(xr_rbc_compile(c.module, root, &rejected, &diagnostic) == XR_RBC_COMPILE_UNSUPPORTED);
+        CHECK(!rejected && strstr(diagnostic.message, "raw U32 argument"));
+        xr_lir_module_destroy(c.module);
+        return;
+    }
     XrRbcProgram *program = compile(c.module, root);
     xr_lir_module_destroy(c.module);
     const XrRbcModule *module = xr_rbc_program_view(program);
@@ -1435,6 +1444,13 @@ int main(int argc, char **argv) {
     nullable_scalar_callback(XR_LIR_F64, UINT64_C(0x4001000000000000), true);
     mixed_scalar_callback(XR_LIR_I1, 1);
     mixed_scalar_callback(XR_LIR_U8, UINT8_MAX);
+    mixed_scalar_callback(XR_LIR_I8, INT8_MAX);
+    mixed_scalar_callback(XR_LIR_I16, INT16_MAX);
+    mixed_scalar_callback(XR_LIR_I32, INT32_MAX);
+    mixed_scalar_callback(XR_LIR_U16, UINT16_MAX);
+    mixed_scalar_callback(XR_LIR_U32, UINT32_MAX);
+    mixed_scalar_callback(XR_LIR_RUNE, UINT32_C(0x10ffff));
+    mixed_scalar_callback(XR_LIR_F32, UINT32_C(0x7f800000));
     nullable_array_direct_boundary();
     owned_zero_capture();
     supported_and_rejected_captures();

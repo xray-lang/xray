@@ -29,6 +29,10 @@ static void test_raw_callable_contracts(void) {
     XrRbcModule module = {.functions=functions, .function_count=3, .callable_types=types, .callable_type_count=2};
     uint64_t bits = 0;
     CHECK(execute(&module, 0, NULL, 0, &bits) == XR_RBC_OK && bits == 42);
+    /* Matching scalar IDs alone cannot give a raw module a typed image. */
+    types[0].result.type = types[1].result.type = XR_POD_I32;
+    reject_prepare(&module, 0, NULL, 0);
+    types[0].result.type = types[1].result.type = XR_POD_I64;
     reference.slot = root_signatures[0] = 2;
     CHECK(execute(&module, 0, NULL, 0, &bits) == XR_RBC_OK && bits == 42);
     reference.slot = root_signatures[0] = 1;

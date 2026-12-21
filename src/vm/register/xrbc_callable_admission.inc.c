@@ -54,9 +54,14 @@ static bool rbc_callable_signature_home_type(const XrtValueImage *image, uint32_
 
 static bool rbc_callable_value_valid(const XrRbcModule *m, XrRbcCallableValue value, size_t before) {
     switch (value.kind) {
-    case XR_RBC_CALLABLE_SCALAR:
-        return value.type == XR_POD_UNIT || value.type == XR_POD_BOOL || value.type == XR_POD_I64 ||
-            value.type == XR_POD_U8 || value.type == XR_POD_U64 || value.type == XR_POD_F64;
+    case XR_RBC_CALLABLE_SCALAR: {
+        if (value.type == XR_POD_UNIT || value.type == XR_POD_BOOL || value.type == XR_POD_I64 ||
+            value.type == XR_POD_U8 || value.type == XR_POD_U64 || value.type == XR_POD_F64) return true;
+        /* Only the compiler's own image has exact scalar types to match
+         * against the signature. Keep the raw register ABI closed. */
+        const XrRbcCodeOwner *owner = xr_rbc_module_code_owner(m);
+        return owner && owner->values && value.type < XR_POD_SCALAR_COUNT;
+    }
     case XR_RBC_CALLABLE_REFERENCE:
         return value.type == XR_RBC_STRING || value.type == XR_RBC_MAP_STRING_I64 || value.type == XR_RBC_SET_I64 || rbc_array_kind((XrRbcRegisterKind)value.type);
     case XR_RBC_CALLABLE_I64_REF: return value.type == XR_POD_I64;

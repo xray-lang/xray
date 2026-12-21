@@ -1,0 +1,14 @@
+fn f(g: fn(i32) -> i32) -> i32 { return g(3) }
+print(f(x => x + 1))
+fn byteCall(g: fn(i8) -> i8) -> i8 { return g(3) }
+fn shortCall(g: fn(i16) -> i16) -> i16 { return g(3) }
+fn unsignedCall(g: fn(u16) -> u16) -> u16 { return g(3) }
+fn floatCall(g: fn(f32) -> f32) -> f32 { return g(3) }
+print(byteCall(x => x + 1))
+print(shortCall(x => x + 1))
+print(unsignedCall(x => x + 1))
+print(floatCall(x => x + 1))
+print(byteCall(x => x + 125))
+print(shortCall(x => x + 32765))
+print(f(x => x + 2147483645))
+print(unsignedCall(x => x + 65533))

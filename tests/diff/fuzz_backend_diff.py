@@ -79,10 +79,10 @@ class Outcome:
 
 @dataclass(frozen=True)
 class Known:
-    """A recorded compiler defect, with the smallest program that shows it.
+    """A recorded compiler defect or a positive regression control.
 
     The program runs before the random ones. When its verdict changes, the run
-    fails until the entry is deleted, so the table cannot outlive a defect.
+    fails until the entry is removed or updated to require agreement.
     `tolerated` entries also excuse random programs that fail the same way; the
     others are forms the generator avoids because they would hide the rest.
     """
@@ -154,10 +154,11 @@ KNOWN_DEFECTS = (
           "enum E { A }\nfn g(v: i64) throws(E) -> i64 {\n    if (v > 1) { throw E.A }\n    return v\n}\n"
           "fn f() {\n    var k: bool? = false\n    try { print(g(1)) } catch (h) {}\n    print(k)\n}\nf()\n",
           Outcome("ok", "", b"1\nfalse\n"), "refused", "non-scalar state across a catch predecessor", tolerated=True),
-    Known("a function that reads a module array some 250 times is refused by the VM alone",
+    # Keep the original register-pressure case as a positive control. It must
+    # also stop excusing unrelated VM refusals in generated programs.
+    Known("spilled module array borrows preserve their address",
           "const t = [1, 2]\nfn f(a: i64) {\n" + "    if (len(t) < a) { return }\n" * 300 + "    print(a)\n}\nf(1)\n",
-          Outcome("ok", "", b"1\n"), "vm-wrong", "does not satisfy runtime admission|exceed register capacity",
-          tolerated=True),
+          Outcome("ok", "", b"1\n"), AGREE, r"^$"),
     Known("comparing an integer with itself does not survive the C compiler",
           "fn f(a: i64) { print(a == a) }\nf(3)\n", Outcome("ok", "", b"true\n"),
           "native-wrong", "self-comparison|tautological", tolerated=True, varies=True),

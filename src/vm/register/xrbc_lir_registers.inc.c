@@ -198,6 +198,13 @@ static bool rbc_lir_held(RbcLirCompiler *c, uint32_t value) {
     return c->typed_values && xr_lir_value_held(c->input, handle) &&
         xr_lir_value_type(c->input, handle, &type) == XR_LIR_OK && type == XR_LIR_ARRAY;
 }
+/* Borrowed fields and module Arrays carry addresses even when their
+ * source type is managed. Spill the same representation as the register. */
+static bool rbc_lir_reference_spill(RbcLirCompiler *c, uint32_t value, XrLirType type) {
+    if (type != XR_LIR_STRING && type != XR_LIR_ARRAY && type != XR_LIR_MAP_STRING_I64 && type != XR_LIR_SET_I64)
+        return false;
+    return rbc_lir_register_kind(c, value, type) != XR_RBC_BITS;
+}
 #include "xrbc_lir_spill_edges.inc.c"
 static bool rbc_lir_pin_value(RbcLirCompiler *c, uint32_t value, uint32_t budget) {
     if (rbc_lir_common_value(c, value)) return true;
@@ -455,7 +462,7 @@ static bool rbc_lir_spill_slots(RbcLirCompiler *c, uint32_t window) {
             if (rbc_lir_common_value(c, v)) continue;
             XrLirType type=rbc_lir_value_type(c,v);
             if (type >= XR_LIR_TYPE_COUNT || type == XR_LIR_FUNCTION_SCOPE) continue;
-            if((type==XR_LIR_MAP_STRING_I64 || type==XR_LIR_STRING || type==XR_LIR_ARRAY)!=(pool==0))continue;
+            if (rbc_lir_reference_spill(c, v, type) != (pool == 0)) continue;
             if(c->slot_count<budget)c->slots[v]=c->slot_count++;
             else {
                 if(c->spill_count==XR_RBC_SPILL_COUNT_MAX)
