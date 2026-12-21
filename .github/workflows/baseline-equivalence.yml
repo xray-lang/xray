@@ -38,7 +38,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 13b479e265fb84d1c8a66e9c10686be4791f590f
+          ref: d2ae640d0ae1d7c140b1f6cf0414ec3344e2884a
           path: adjusted
           persist-credentials: false
       - name: Build both Release compilers with the same flags
