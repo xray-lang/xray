@@ -208,7 +208,10 @@
     X(F64_TO_F32, AB)                                                                              \
     X(RUNE_IS_LETTER, AB)                                                                          \
     X(RUNE_IS_NUMBER, AB)                                                                          \
-    X(RUNE_IS_ALPHANUMERIC, AB)
+    X(RUNE_IS_ALPHANUMERIC, AB)                                                                    \
+    X(VALUE_BYTE_EDGE, ABX)                                                                        \
+    X(VALUE_BYTE_COPY, ABX)                                                                        \
+    X(VALUE_BYTE_DROP, ABX)
 
 typedef enum {
 #define XR_RBC_ENUM(name, format) XR_RBC_##name,

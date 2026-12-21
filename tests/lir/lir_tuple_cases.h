@@ -3,7 +3,8 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * lir_tuple_cases.h - Exact I64 tuples survive owner retirement and raw admission
+ * lir_tuple_cases.h - Exact I64 tuples and owner-free records survive owner
+ * retirement and raw admission
  */
 #include "lir_tuple_fixture.h"
 
@@ -178,5 +179,115 @@ static void tuple_group_admission(void) {
     CHECK(xr_rbc_outcome_bits(outcome, &bits) && bits == 99);
     xr_rbc_outcome_free(&outcome);
     xr_rbc_execution_free(&execution);
+    xr_rbc_program_destroy(program);
+}
+
+/* An owner-free record carried around a loop, passed to itself on the back
+ * edge, retained for one field read and released takes the byte words for its
+ * edges, copy and drops. Owned code must carry exactly those words; raw code
+ * may carry them or the generic word, and never another byte word. */
+static XrLirModule *byte_record_fixture(void) {
+    CArrayFixture c = {0};
+    OK(xr_lir_module_create(NULL, &c.module));
+    XrLirType record = 0;
+    XrLirRecordField pair[] = {{"low", 3, XR_LIR_I64, 0, 0}, {"high", 4, XR_LIR_I64, 0, 0}};
+    OK(xr_lir_record_type(c.module, &(XrLirRecordIdentity){.module="test", .module_length=4,
+        .name="Pair", .name_length=4}, pair, 2, &record));
+    XrLirFunction root = {0};
+    XrLirFunctionSpec spec = {.name="byte_record", .name_length=11, .result=XR_LIR_I64};
+    OK(xr_lir_declare_function(c.module, &spec, &root));
+    OK(xr_lir_define_function(c.module, root));
+    XrLirType carried[] = {record, XR_LIR_I64, XR_LIR_I64}, finished[] = {record, XR_LIR_I64};
+    XrLirBlock entry = {0}, loop = {0}, done = {0};
+    OK(xr_lir_add_block(c.module, root, NULL, 0, &entry));
+    OK(xr_lir_add_block(c.module, root, carried, 3, &loop));
+    OK(xr_lir_add_block(c.module, root, finished, 2, &done));
+    OK(xr_lir_set_entry(c.module, root, entry));
+    XrLirValue fields[] = {ca_constant(&c, entry, -17), ca_constant(&c, entry, 42)};
+    XrLirValue initial[] = {ca_value(&c, entry, XR_LIR_RECORD_NEW, record, fields, 2),
+        ca_constant(&c, entry, 0), ca_constant(&c, entry, 0)};
+    XrLirInstruction branch = {.op=XR_LIR_BR, .type=XR_LIR_UNIT, .edge_count=1, .edges={{loop, initial, 3}}};
+    OK(xr_lir_set_terminator(c.module, entry, &branch));
+    XrLirValue at[3], out[2];
+    for (uint32_t p = 0; p < 3; ++p) OK(xr_lir_block_parameter(c.module, loop, p, &at[p]));
+    for (uint32_t p = 0; p < 2; ++p) OK(xr_lir_block_parameter(c.module, done, p, &out[p]));
+    XrLirValue copy = ca_value(&c, loop, XR_LIR_VALUE_RETAIN, record, &at[0], 1), field = {0};
+    XrLirInstruction get = {.op=XR_LIR_RECORD_FIELD, .type=XR_LIR_I64, .operands=&copy, .operand_count=1, .bits=1};
+    OK(xr_lir_emit_value(c.module, loop, &get, &field));
+    ca_effect(&c, loop, XR_LIR_VALUE_DROP, copy);
+    XrLirValue total = ca_binary(&c, loop, XR_LIR_ADD, at[2], field);
+    XrLirValue count = ca_binary(&c, loop, XR_LIR_ADD, at[1], ca_constant(&c, loop, 1));
+    XrLirValue operands[] = {count, ca_constant(&c, loop, 5)}, condition = {0};
+    XrLirInstruction compare = {.op=XR_LIR_ICMP, .type=XR_LIR_I1, .predicate=XR_LIR_LT,
+        .operands=operands, .operand_count=2};
+    OK(xr_lir_emit_value(c.module, loop, &compare, &condition));
+    XrLirValue back[] = {at[0], count, total}, leave[] = {at[0], total};
+    branch = (XrLirInstruction){.op=XR_LIR_CONDBR, .type=XR_LIR_UNIT, .operands=&condition, .operand_count=1,
+        .edge_count=2, .edges={{loop, back, 3}, {done, leave, 2}}};
+    OK(xr_lir_set_terminator(c.module, loop, &branch));
+    get.operands = &out[0];
+    get.bits = 0;
+    OK(xr_lir_emit_value(c.module, done, &get, &field));
+    ca_effect(&c, done, XR_LIR_VALUE_DROP, out[0]);
+    ca_return(&c, done, ca_binary(&c, done, XR_LIR_ADD, out[1], field));
+    OK(xr_lir_module_finish(c.module, NULL));
+    return c.module;
+}
+static size_t byte_record_count(const XrRbcFunction *function, XrRbcOp op) {
+    size_t count = 0;
+    for (size_t pc = 0; pc < function->code_count; ++pc) count += xr_rbc_word_op(function->code[pc]) == op;
+    return count;
+}
+static uint64_t byte_record_run(const XrRbcProgram *program) {
+    XrRbcExecution *execution = NULL;
+    CHECK(xr_rbc_program_prepare(program, NULL, 0, &execution) == XR_RBC_OK && execution);
+    XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
+    uint64_t bits = 0;
+    CHECK(xr_rbc_outcome_bits(outcome, &bits));
+    xr_rbc_outcome_free(&outcome);
+    xr_rbc_execution_free(&execution);
+    return bits;
+}
+static bool byte_record_valid(const XrRbcModule *module, size_t pc, XrRbcOp op) {
+    const XrRbcFunction *root = &module->functions[0];
+    uint32_t *words = (uint32_t *)root->code, saved = words[pc];
+    words[pc] = (saved & ~255u) | op;
+    bool valid = xr_rbc_value_instruction_valid(module, root, pc);
+    words[pc] = saved;
+    return valid;
+}
+static void byte_record_words(void) {
+    XrLirModule *module = byte_record_fixture();
+    XrRbcProgram *program = NULL;
+    XrRbcCompileDiagnostic diagnostic = {0};
+    CHECK(xr_rbc_compile(module, (XrLirFunction){module, 1}, &program, &diagnostic) == XR_RBC_COMPILE_OK);
+    xr_lir_module_destroy(module);
+    const XrRbcModule *owned = xr_rbc_program_view(program);
+    const XrRbcFunction *root = &owned->functions[0];
+    const XrRbcValueCode *code = xr_rbc_module_value_code(owned, 0);
+    CHECK(code && byte_record_count(root, XR_RBC_VALUE_BYTE_EDGE) == 3 &&
+        byte_record_count(root, XR_RBC_VALUE_BYTE_COPY) == 1 &&
+        byte_record_count(root, XR_RBC_VALUE_BYTE_DROP) == 2);
+    for (size_t pc = 0; pc < root->code_count; ++pc) {
+        uint32_t word = root->code[pc];
+        if (xr_rbc_word_op(word) != XR_RBC_VALUE_ACCESS) continue;
+        XrRbcValueOperation operation = code->accesses[word >> 16].operation;
+        CHECK(operation != XR_RBC_VALUE_EDGE && operation != XR_RBC_VALUE_COPY && operation != XR_RBC_VALUE_DROP);
+    }
+    /* Five turns read 42 from the copy; the exit reads -17 from the carried record. */
+    CHECK(byte_record_run(program) == 193);
+    XrRbcModule raw = *owned;
+    raw.code_lease = (XrRbcCodeLease){0};
+    CHECK(raw.borrowed_value_codes && raw.borrowed_value_code_count == 1 && raw.borrowed_value_image);
+    for (size_t pc = 0; pc < root->code_count; ++pc) {
+        XrRbcOp op = xr_rbc_word_op(root->code[pc]);
+        if (op < XR_RBC_VALUE_BYTE_EDGE || op > XR_RBC_VALUE_BYTE_DROP) continue;
+        XrRbcOp other = op == XR_RBC_VALUE_BYTE_EDGE ? XR_RBC_OWNER_EDGE :
+            op == XR_RBC_VALUE_BYTE_COPY ? XR_RBC_VALUE_BYTE_DROP : XR_RBC_VALUE_BYTE_COPY;
+        CHECK(byte_record_valid(owned, pc, op) && !byte_record_valid(owned, pc, XR_RBC_VALUE_ACCESS) &&
+            !byte_record_valid(owned, pc, other));
+        CHECK(byte_record_valid(&raw, pc, op) && byte_record_valid(&raw, pc, XR_RBC_VALUE_ACCESS) &&
+            !byte_record_valid(&raw, pc, other));
+    }
     xr_rbc_program_destroy(program);
 }

@@ -17,6 +17,7 @@
 #include "xray_native_pod.h"
 #include "lir/xlir_map.h"
 #include "xray_native_value_image.h"
+#include "runtime/native/xnative_value_image.h"
 
 /* Check a typed word after its module and home directories are available. */
 XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *, const XrRbcFunction *, size_t pc);
@@ -481,6 +482,93 @@ static inline bool rbc_value_owner_edge(const XrRbcValueCode *code, XrRbcValueAc
     const XrLirHomeTransfer *transfer = &homes->transfers[edge->first];
     return code->arguments[access.first] == transfer->source && code->arguments[access.first + 1] == transfer->target;
 }
+/* A local record or tuple without owner leaves, in its own Frame payload
+ * home and reached directly rather than through a binding, formal, borrow,
+ * view, Cell, callable transport, shared chain or value-home row. Its value
+ * is exactly its bytes: the generic step copies them with memmove, clears
+ * them with memset, and publishes an edge through its static spans. */
+static inline bool rbc_value_byte_local(const XrtValueImage *image, const XrRbcValueCode *code, uint32_t value) {
+    const XrLirValueHomes *homes = code->homes;
+    if (!image || !image->types || !homes || !homes->values || !code->locations || !value ||
+        value > code->value_count || value > homes->value_count) return false;
+    const XrLirValueHome *home = &homes->values[value];
+    if (!home->type || home->type > image->type_count || home->parameter || home->borrow_source ||
+        home->owner_count || !home->size || home->offset == SIZE_MAX || home->size > SIZE_MAX - home->offset ||
+        home->transport != XR_LIR_CALLABLE_TRANSPORT_NONE || home->cell_transport || home->view_workspace ||
+        home->view_storage != XR_LIR_SLICE_STORAGE_NONE || home->literal_borrow || home->module_array_slot ||
+        home->stationary_owner || home->landing || home->value_home || home->temporary_value_home ||
+        code->locations[value].kind != XR_RBC_VALUE_NOWHERE || (homes->bindings && homes->bindings[value].type) ||
+        (home->byte_count && !homes->bytes) || home->first_bytes > homes->byte_count ||
+        home->byte_count > homes->byte_count - home->first_bytes) return false;
+    const XrtValueImageType *row = &image->types[home->type - 1];
+    if (!xrt_value_kind_has_fields(row->kind) || !xrt_value_image_type_owner_free(row) ||
+        row->size != home->size || xrt_value_image_record_has_atomic_field(image, row)) return false;
+    for (size_t b = 0; b < home->byte_count; ++b) {
+        XrLirHomeBytes span = homes->bytes[home->first_bytes + b];
+        if (span.offset > home->size || span.size > home->size - span.offset) return false;
+    }
+    return true;
+}
+/* Two such values of one type whose payload bytes do not overlap. */
+static inline bool rbc_value_byte_pair(const XrRbcValueCode *code, uint32_t to, uint32_t from) {
+    const XrLirValueHome *a = &code->homes->values[to], *b = &code->homes->values[from];
+    return a->type == b->type && a->size == b->size &&
+        (a->offset + a->size <= b->offset || b->offset + b->size <= a->offset);
+}
+enum { XR_RBC_BYTE_EDGE_TRANSFERS = 16 };
+/* An edge whose every transfer copies such a value into another of its type
+ * or passes it to itself, whose remaining pairs all name typed targets, and
+ * whose destinations overlap none of its sources apart from those passed to
+ * themselves. The generic transaction snapshots every source and then writes
+ * each destination's spans in transfer order, so a value passed to itself
+ * keeps its bytes; copying the other spans straight from the unchanged
+ * sources in that order writes the same bytes. */
+static inline bool rbc_value_byte_edge(const XrtValueImage *image, const XrRbcValueCode *code,
+    XrRbcValueAccess access) {
+    const XrLirValueHomes *homes = code->homes;
+    if (access.operation != XR_RBC_VALUE_EDGE || access.result || access.source || access.other || access.window ||
+        access.index == UINT32_MAX || !homes || !homes->edges || access.index >= homes->edge_count ||
+        !homes->transfers || access.first > code->argument_count ||
+        access.count > (code->argument_count - access.first) / 2 || (access.count && !code->arguments)) return false;
+    const XrLirHomeEdge *edge = &homes->edges[access.index];
+    if (edge->direct_header_move || !edge->count || edge->count > XR_RBC_BYTE_EDGE_TRANSFERS ||
+        edge->first > homes->transfer_count || edge->count > homes->transfer_count - edge->first) return false;
+    const XrLirHomeTransfer *transfers = homes->transfers + edge->first;
+    for (size_t p = 0; p < edge->count; ++p) {
+        const XrLirHomeTransfer *transfer = &transfers[p];
+        if (transfer->source_workspace || transfer->target_workspace ||
+            transfer->borrowed_owner_workspace != SIZE_MAX || transfer->source_storage != XR_LIR_SLICE_STORAGE_NONE ||
+            transfer->hold_transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_NONE ||
+            (transfer->transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_NONE &&
+                transfer->transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_BORROW &&
+                transfer->transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_COPY &&
+                transfer->transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_MOVE) ||
+            !rbc_value_byte_local(image, code, transfer->source) ||
+            !rbc_value_byte_local(image, code, transfer->target)) return false;
+    }
+    for (size_t p = 0; p < edge->count; ++p)
+        for (size_t q = 0; q < edge->count; ++q)
+            if ((p != q || transfers[p].target != transfers[p].source) &&
+                !rbc_value_byte_pair(code, transfers[p].target, transfers[q].source)) return false;
+    for (uint32_t p = 0; p < access.count; ++p) {
+        uint32_t target = code->arguments[access.first + (size_t)p * 2 + 1];
+        if (!target || target > homes->value_count || !homes->values[target].type) return false;
+    }
+    return true;
+}
+/* A copy between two such values: the generic step moves the whole value. */
+static inline bool rbc_value_byte_copy(const XrtValueImage *image, const XrRbcValueCode *code,
+    XrRbcValueAccess access) {
+    return access.operation == XR_RBC_VALUE_COPY && !access.other && access.result != access.source &&
+        rbc_value_byte_local(image, code, access.result) && rbc_value_byte_local(image, code, access.source) &&
+        rbc_value_byte_pair(code, access.result, access.source);
+}
+/* A drop of such a value: the generic step clears its bytes. */
+static inline bool rbc_value_byte_drop(const XrtValueImage *image, const XrRbcValueCode *code,
+    XrRbcValueAccess access) {
+    return access.operation == XR_RBC_VALUE_DROP && !access.result && !access.other &&
+        rbc_value_byte_local(image, code, access.source);
+}
 static inline XrtValueKind rbc_value_home_kind(const XrtValueImage *image, const XrRbcValueCode *code, uint32_t value) {
     return image->types[code->homes->values[value].type - 1].kind;
 }
@@ -621,13 +709,15 @@ static inline bool rbc_value_call_word(const XrtValueImage *image, const XrRbcVa
     return true;
 }
 /* Owner words run on an owned activation's Frame view and otherwise take the
- * generic step for the same access. */
+ * generic step for the same access. The byte words move no owner but follow
+ * the same rule. */
 static inline bool rbc_value_owner_word(XrRbcOp op) {
     return (op >= XR_RBC_OWNER_DROP && op <= XR_RBC_OWNER_RETURN) || op == XR_RBC_OWNER_MAP_INDEX ||
         op == XR_RBC_OWNER_ARRAY_HOLD || op == XR_RBC_OWNER_ARRAY_UNHOLD || op == XR_RBC_OWNER_ADOPT ||
-        op == XR_RBC_OWNER_STRING_APPEND;
+        op == XR_RBC_OWNER_STRING_APPEND || (op >= XR_RBC_VALUE_BYTE_EDGE && op <= XR_RBC_VALUE_BYTE_DROP);
 }
 XR_STATIC_ASSERT(XR_RBC_OWNER_RETURN - XR_RBC_OWNER_DROP == 10, "the eleven owner words are adjacent");
+XR_STATIC_ASSERT(XR_RBC_VALUE_BYTE_DROP - XR_RBC_VALUE_BYTE_EDGE == 2, "the three byte words are adjacent");
 /* Emission and admission select every word from the same admitted access
  * description and its image: a specialized word only where its static
  * premises hold. A direct call
@@ -653,12 +743,15 @@ static inline XrRbcOp rbc_value_access_opcode(const XrtValueImage *image, const 
         code->homes->values[access.result].literal_borrow) return XR_RBC_STRING_LITERAL_BORROW;
     if (access.operation == XR_RBC_VALUE_DROP && !access.result && !access.other &&
         rbc_value_header_owner(image, code, access.source)) return XR_RBC_OWNER_DROP;
+    if (rbc_value_byte_drop(image, code, access)) return XR_RBC_VALUE_BYTE_DROP;
+    if (rbc_value_byte_copy(image, code, access)) return XR_RBC_VALUE_BYTE_COPY;
     if (access.operation == XR_RBC_VALUE_COPY && !access.other && access.result != access.source &&
         rbc_value_header_owner(image, code, access.result) && rbc_value_header_owner(image, code, access.source) &&
         code->homes->values[access.result].type == code->homes->values[access.source].type)
         return XR_RBC_OWNER_COPY;
     if (access.operation == XR_RBC_VALUE_EDGE && !access.result && !access.source && rbc_value_owner_edge(code, access))
         return XR_RBC_OWNER_EDGE;
+    if (rbc_value_byte_edge(image, code, access)) return XR_RBC_VALUE_BYTE_EDGE;
     if (rbc_value_array_word(image, code, access, XR_LIR_ARRAY_OP_GET)) return XR_RBC_OWNER_ARRAY_GET;
     if (rbc_value_array_word(image, code, access, XR_LIR_ARRAY_OP_LEN)) return XR_RBC_OWNER_ARRAY_LEN;
     if (rbc_value_binding_copy(image, code, access)) return XR_RBC_OWNER_CELL_READ;

@@ -359,6 +359,9 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
         case XR_RBC_OWNER_DROP:
         case XR_RBC_OWNER_COPY:
         case XR_RBC_OWNER_EDGE:
+        case XR_RBC_VALUE_BYTE_EDGE:
+        case XR_RBC_VALUE_BYTE_COPY:
+        case XR_RBC_VALUE_BYTE_DROP:
         case XR_RBC_OWNER_ARRAY_GET:
         case XR_RBC_OWNER_MAP_INDEX:
         case XR_RBC_OWNER_ARRAY_HOLD:
@@ -1048,6 +1051,7 @@ static bool rbc_tracked_task_word(const RbcStringAdmission *s, XrRbcOperands v, 
     switch (v.op) {
     case XR_RBC_TASK_TRACK: case XR_RBC_JMP: case XR_RBC_MOV: case XR_RBC_RELOAD: case XR_RBC_SPILL:
     case XR_RBC_LOADI: case XR_RBC_LOADK: case XR_RBC_OWNER_DROP: case XR_RBC_OWNER_COPY: case XR_RBC_OWNER_EDGE:
+    case XR_RBC_VALUE_BYTE_EDGE: case XR_RBC_VALUE_BYTE_COPY: case XR_RBC_VALUE_BYTE_DROP:
     case XR_RBC_CANCEL_CLEAR: case XR_RBC_ARITHMETIC_PANIC:
         return true;
     case XR_RBC_TASK_AWAIT:
