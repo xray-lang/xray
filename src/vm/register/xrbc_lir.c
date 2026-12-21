@@ -1846,7 +1846,8 @@ static bool rbc_lir_deadline_guard(const RbcLirCompiler *c, const XrLirInstructi
 }
 
 static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i) {
-    if (xr_lir_test_deadline_guard(i->op, i->bits) && !c->deadline_root) return false;
+    if (xr_lir_test_deadline_guard(i->op, i->bits) && !c->deadline_root)
+        return rbc_lir_fail(c, XR_RBC_COMPILE_UNSUPPORTED, "test deadline guard requires a selected deadline");
     uint32_t result = i->result ? c->slots[i->result] : 0;
     switch (i->op) {
     case XR_LIR_SCOPE_BEGIN:
@@ -3171,6 +3172,9 @@ static XrRbcCompileStatus rbc_lir_build(const XrLirModule *input, const uint32_t
         xr_free(c.value_edges);
         xr_lir_loop_reads_free(&c.loop_reads);
         if (!success) {
+            /* An emitter that returns false without recording a diagnostic
+             * must still not publish a partially built module. */
+            rbc_lir_fail(&c, XR_RBC_COMPILE_UNSUPPORTED, "register instruction emission failed");
             rbc_lir_value_code_free(c.value_code);
             xr_free(c.code);
             xr_free(c.constants);
