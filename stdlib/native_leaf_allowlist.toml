@@ -39,8 +39,7 @@
 # The distinction that makes `deletion_trigger` load-bearing: several leaves
 # below cross a host ABI through a loop or a branch that belongs in Xray. Their
 # class is honest about which boundary they cross; their deletion trigger names
-# the capability gap that keeps the loop in C. `analysis/a-stdlib-native-leaf-
-# dossier.md` records which of them are not minimal boundaries.
+# the capability gap that keeps the loop in C.
 
 schema = 1
 
@@ -554,8 +553,7 @@ deletion_trigger = "when Xray can mark a store as one the optimiser may not elid
 # independent implementations. They share only the header-only socket shims in
 # `src/os/os_net.h` and, under a coroutine, one netpoll instance. Where a leaf
 # reaches different syscalls or offers a capability on one backend only, the
-# provider field records it; TLS is the largest such split and is filed as
-# divergence 3 of blockers/a-stdlib-vm-aot-leaf-semantic-divergence.md.
+# provider field records it; TLS is the largest such split.
 #
 # A third of this module's leaves cross no host ABI at all: they read a field
 # of a runtime-owned socket handle, or a per-worker thread-local. Those are
@@ -839,7 +837,7 @@ class = "security_provider_leaf"
 abi = "OpenSSL SSL_CTX_set_alpn_protos(3), SSL_new(3), SSL_set_fd(3), SSL_set_tlsext_host_name(3) for SNI, SSL_connect(3) (the client-side SSL_do_handshake), SSL_get_error(3), and SSL_shutdown(3)/SSL_free(3) plus close(2) on failure"
 ownership = "none"
 effect = "suspends"
-provider = "OpenSSL, on the VM only (src/io/xnet_provider.c configures the Xray-encoded ALPN offer before src/io/xtls_provider.c xr_tls_conn_handshake_try; WANT_READ/WANT_WRITE park the coroutine on the netpoll). The standalone AOT runtime links no TLS engine and src/aot/xrt_net.h closes the connection and returns NETERR_TLS -- divergence 3 of blockers/a-stdlib-vm-aot-leaf-semantic-divergence.md"
+provider = "OpenSSL, on the VM only (src/io/xnet_provider.c configures the Xray-encoded ALPN offer before src/io/xtls_provider.c xr_tls_conn_handshake_try; WANT_READ/WANT_WRITE park the coroutine on the netpoll). The standalone AOT runtime links no TLS engine and src/aot/xrt_net.h closes the connection and returns NETERR_TLS"
 deletion_trigger = "never on the security grounds alone: a TLS handshake reimplemented in Xray would move certificate validation and the record layer out of an audited provider. The leaf changes only when the provider changes, and it can narrow once both backends link the same one"
 
 [[leaf]]

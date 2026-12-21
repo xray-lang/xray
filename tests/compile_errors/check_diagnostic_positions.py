@@ -55,8 +55,7 @@ CHECK_LINE_RE = re.compile(
 # The original 00f665c5c baseline across 882 cases / 903 diagnostics had 250
 # diagnostics with a line but no column. The current 889-case corpus has 239;
 # keep ratcheting this number down whenever a position-losing site is fixed.
-# The 12 diagnostics with no line remain traced in
-# blockers/9-diagnostic-positions-degenerate.md.
+# The 12 diagnostics with no line at all ratchet the same way.
 NO_COLUMN_BUDGET = 239
 NO_LINE_BUDGET = 12
 

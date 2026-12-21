@@ -46,6 +46,5 @@
 # uninitialized read explains all four observations at once, including why they
 # land differently run to run and why CSV and XML both show it.
 #
-# See blockers/r3-8-stdlib-data-fuzzer-crashes-on-its-own-seed.md. Fixing
-# xcoro_heap.h:346 should delete all three lines below.
+# Fixing xcoro_heap.h:346 should delete all three lines below.
 tests/regression/10_stdlib/1305_csv_basic.xr
