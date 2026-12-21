@@ -13,13 +13,14 @@ import hashlib
 def check_offsets(output, runs):
     fields = output.splitlines()
     assert len(fields) == runs * 6
-    def host_offset(seconds):
+    def host_offset(milliseconds):
+        seconds = milliseconds // 1000
         local = datetime.datetime(*time.localtime(seconds)[:6])
         utc = datetime.datetime(*time.gmtime(seconds)[:6])
-        return int((local - utc).total_seconds() / 60)
+        return int((local - utc).total_seconds()) * 1000
     for run in range(runs):
         fixed = [int(x) for x in fields[run * 6:run * 6 + 6]]
-        assert fixed[:3] == [host_offset(t) for t in (0, 1700000000, 1719792000)]
+        assert fixed[:3] == [host_offset(t) for t in (0, 1700000000000, 1719792000000)]
         assert fixed[4] in (host_offset(fixed[3]), host_offset(fixed[5]))
 
 
@@ -185,9 +186,9 @@ resume("root")
                 expected * (2 if '--twice' in options else 1), b''), (options, result)
         assert path.read_bytes() == original_bytes
 
-        run('clock-properties', 'import time\nfn verifyClocks()->i64 {\n const a=time.nanos()\n const ms=time.monotonic()\n const b=time.nanos()\n const cpu1=time.clock()\n const cpu2=time.clock()\n const now=time.now()\n if(a>0 && b>=a && a/1000000<=ms && ms<=b/1000000 && cpu1>=0 && cpu2>=cpu1 && now>0){return 1}\n return 0\n}\nprint(verifyClocks())\n', stdout=b'1\n')
+        run('clock-properties', 'import time\nfn verifyClocks()->i64 {\n const a=time.nanos()\n const ms=time.monotonic()\n const b=time.nanos()\n const cpu1=time.cpuNanos()\n const cpu2=time.cpuNanos()\n const now=time.now()\n if(a>0 && b>=a && a/1000000<=ms && ms<=b/1000000 && cpu1>=0 && cpu2>=cpu1 && now>0){return 1}\n return 0\n}\nprint(verifyClocks())\n', stdout=b'1\n')
         offset = root / 'offset-values.xr'
-        offset.write_text('import time\nfn offsets(){\nprint(time.localOffsetAt(0))\nprint(time.localOffsetAt(1700000000))\nprint(time.localOffsetAt(1719792000))\nconst before=time.now()/1000\nconst actual=time.localOffset()\nconst after=time.now()/1000\nprint(before)\nprint(actual)\nprint(after)\n}\noffsets()\n', encoding='utf-8')
+        offset.write_text('import time\nfn offsets(){\nprint(time.localOffset(0))\nprint(time.localOffset(1700000000000))\nprint(time.localOffset(1719792000000))\nconst before=time.now()\nconst actual=time.localOffset(time.now())\nconst after=time.now()\nprint(before)\nprint(actual)\nprint(after)\n}\noffsets()\n', encoding='utf-8')
         for options in ([], ['--twice'], ['--optimize'], ['--twice', '--optimize']):
             result = subprocess.run([args.driver, str(offset), '--stdlib', str(stdlib), *options],
                                     capture_output=True, timeout=15)

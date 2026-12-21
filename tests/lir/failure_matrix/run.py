@@ -113,7 +113,7 @@ def oracle(cell, variant, source, root=ROOT):
         if builtin:
             source = root / "stdlib/time/time.xr"
         lines = source.read_text(encoding="utf-8").splitlines()
-        token = "__sleep(bounded)" if builtin else "job.cancel()"
+        token = "__sleep(ms)" if builtin else "job.cancel()"
         (number, line), = [(i, line) for i, line in enumerate(lines, 1) if token in line]
         loc = f"{number}:{line.index(token) + 1}"
         message = f"[Uncaught Cancellation] at {{source}}:{loc}-{loc}\n"

@@ -17,8 +17,8 @@ fn fragments() throws(net.NetError) {
         2, 2, 0, 255, 128, 0
     ]
     assert(net.writeBytes(peer, wire) == len(wire))
-    const text = client.recv(5000)!
-    const binary = client.recv(5000)!
+    const text = client.recvTimeout(5000)!
+    const binary = client.recvTimeout(5000)!
     assert(!text.binary && text.text() == "é")
     const data = binary.data!
     assert(binary.binary && len(data) == 2 && data[0] == 0 && data[1] == 255)

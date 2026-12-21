@@ -6,7 +6,7 @@ fn exchange(conn: WsConn) {
     assert(conn.isOpen())
     // The peer waits for this frame before sending application bytes.
     assert(conn.ping())
-    const message = conn.recv(5000)!
+    const message = conn.recvTimeout(5000)!
     if (message.error != null) {
         print(message.error!)
     } else {
@@ -32,7 +32,7 @@ fn coalesced(count: i64) {
     assert(conn.isOpen())
     assert(conn.ping())
     for (i in 0..count) {
-        const message = conn.recv(5000)!
+        const message = conn.recvTimeout(5000)!
         assert(message.error == null)
         if (message.binary) {
             const bytes = message.data!
@@ -51,8 +51,8 @@ fn bufferedServer() {
     const conn = WsConn(socket, true, "", null, 2, prefix)
     prefix[0] = 0
     assert(conn.ping())
-    print(conn.recv(5000)!.text()!)
-    print(conn.recv(5000)!.text()!)
+    print(conn.recvTimeout(5000)!.text()!)
+    print(conn.recvTimeout(5000)!.text()!)
     assert(len(prefix) == 7 && prefix[0] == 0)
     conn.close()
 }

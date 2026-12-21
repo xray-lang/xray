@@ -17,7 +17,7 @@ fn receive(mode: i64) {
     if (mode == 0) { delay = 0 }
     if (mode == 5) {
         delay = -1
-        assert(tx.trySend("unconsumed") == SendResult.Sent)
+        assert(tx.trySend("already there") == SendResult.Sent)
     }
     var worker = go(main) haltOnResult(rx, ready, output, delay)
     assert(started.recvOr(0) == 1)
@@ -25,20 +25,14 @@ fn receive(mode: i64) {
     if (mode == 3) { tx.close() }
     if (mode == 4) { worker.cancel() }
     match (worker.awaitResult()) {
-        TaskResult.Success { value: _ } => assert(mode < 4),
+        TaskResult.Success { value: _ } => assert(mode != 4),
         TaskResult.Cancelled => {
             assert(mode == 4)
             print("cancelled")
         },
         _ => assert(false),
     }
-    if (mode == 5) {
-        match (rx.tryRecv()) {
-            Recv.Value { value } => print(value),
-            _ => assert(false),
-        }
-    }
-    if (mode < 4) {
+    if (mode != 4) {
         match (reports.tryRecv()) {
             Recv.Value { value } => print(value),
             _ => assert(false),

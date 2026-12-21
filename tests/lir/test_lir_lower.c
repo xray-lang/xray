@@ -1452,7 +1452,7 @@ static void imported_time(const char *programs) {
     CHECK(count > 0 && (size_t)count < sizeof(stdlib));
     SourceFixture fixture = source_fixture_stdlib("import time\nprint(1)\n", stdlib);
     const XrXirModule *source = xr_xir_compile_artifact_module(fixture.closed);
-    CHECK(source->declarations->module_count == 2 && source->declarations->slot_count == 3);
+    CHECK(source->declarations->module_count == 2 && source->declarations->slot_count == 4);
     XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
     XrLirLowered output = {0};
     OK(xr_lir_lower_program_checked(&request, &output, NULL));
@@ -1482,7 +1482,7 @@ static void clock_sources(const char *programs) {
     int count=snprintf(stdlib, sizeof(stdlib), "%s/../../../stdlib", programs);
     CHECK(count > 0 && (size_t)count < sizeof(stdlib));
     SourceFixture fixture=source_fixture_stdlib("import time\nprint(time.nanos())\n"
-        "print(time.monotonic())\nprint(time.now())\nprint(time.clock())\n", stdlib);
+        "print(time.monotonic())\nprint(time.now())\nprint(time.cpuNanos())\n", stdlib);
     XrLirLowered output={0};
     XrLirLowerRequest request={fixture.closed, fixture.source.snapshot, false, false};
     OK(xr_lir_lower_program_checked(&request, &output, NULL)); source_fixture_free(&fixture);
@@ -1501,7 +1501,7 @@ static void clock_sources(const char *programs) {
     xr_lir_lowered_free(&output);
 }
 static void offset_sources(void) {
-    SourceFixture fixture=source_fixture("import time\nprint(time.localOffsetAt(1700000000))\nprint(time.localOffset())\n");
+    SourceFixture fixture=source_fixture("import time\nprint(time.localOffset(1700000000000))\n");
     XrLirLowered output={0};XrLirLowerRequest request={fixture.closed,fixture.source.snapshot,false, false};
     OK(xr_lir_lower_program_checked(&request,&output,NULL));source_fixture_free(&fixture);
     unsigned offsets=0;

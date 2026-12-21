@@ -25,7 +25,7 @@
 XR_FUNC uint64_t observed_realtime(void);
 XR_FUNC uint64_t observed_cpu(void);
 XR_FUNC uint64_t observed_monotonic(void);
-XR_FUNC bool observed_offset(int64_t seconds, int64_t *minutes);
+XR_FUNC bool observed_offset(int64_t seconds, int64_t *offset);
 #include "runtime/native/xnative_execution.c"
 #undef xr_time_realtime_ns
 #undef xr_time_process_cpu_ns
@@ -35,13 +35,30 @@ XR_FUNC bool observed_offset(int64_t seconds, int64_t *minutes);
 static uint64_t readings[3] = {1000000, 0, 2000000};
 XR_FUNC uint64_t observed_realtime(void) { return readings[0]; }
 XR_FUNC uint64_t observed_cpu(void) { return readings[1]; }
-XR_FUNC uint64_t observed_monotonic(void) { return readings[2]; }
+
+/* One clock for the program's readings and the scheduler's timers. Each reading
+ * costs the program time; each wait ends exactly when its timer asks. */
+#define READING_COST UINT64_C(100000)
+static uint64_t simulated;
+static bool simulating;
+static uint64_t simulated_read(void *context) { (void)context; return simulated; }
+static void simulated_sleep(void *context, uint64_t delay) { (void)context; simulated += delay; }
+XR_FUNC uint64_t observed_monotonic(void) {
+    if (!simulating) return readings[2];
+    if (!simulated) {
+        CHECK(xrt_sched_timer_clock(xrt_execution_tasks(),
+            (XrtTimerClock){simulated_read, simulated_sleep, NULL}) == XRT_MANAGED_OK);
+        simulated = UINT64_C(5000000);
+    }
+    return simulated += READING_COST;
+}
 static int64_t last_seconds;
 static bool expect_range;
-XR_FUNC bool observed_offset(int64_t seconds, int64_t *minutes) {
-    if (expect_range) CHECK(seconds == INT64_MAX);
+XR_FUNC bool observed_offset(int64_t seconds, int64_t *offset) {
     last_seconds = seconds;
-    return xr_time_utc_offset_at(seconds, minutes);
+    /* Hosts differ in the last instant their calendar can represent, and some
+     * reach past every instant a Source program can name in milliseconds. */
+    return !expect_range && xr_time_utc_offset_at(seconds, offset);
 }
 static const XrtSourceLocation points[] = {
     {"clock.xr", 8, 7, 9, 7, 12}, {"outer.xr", 8, 8, 2, 8, 4}};
@@ -106,7 +123,7 @@ static void embedded_offset(void) {
     XrtExecutionFailure failure = {0};
     expect_range = true;
     VM_FATAL(xrt_run_embedded(owner, &failure, invoke, &call),
-        "xray: host clock utc-offset out of range at clock.xr:7:9-7:12\n");
+        VM_OUT_OF_RANGE);
     expect_range = false;
     call.seconds = 1700000000;
     CHECK(xrt_run_embedded(owner, &failure, invoke, &call) == XRT_EXECUTION_COMPLETED && call.after);
@@ -133,10 +150,9 @@ static void nested(void) {
     CHECK(call.after && call.result == 2000000);
     xrt_locations_release(owner);
 }
-#define OFFSET_FAILURE "xray: host clock utc-offset out of range at <embedded stdlib>/time/time.xr:45:5-45:5\n"
 static void source_failure(bool offset) {
     SourceFixture source = source_fixture(offset ?
-        "import time\nprint(time.localOffsetAt(9223372036854775807))\nprint(99)\n" :
+        "import time\nprint(time.localOffset(9223372036854775807))\nprint(99)\n" :
         "import time\nprint(time.nanos())\nprint(99)\n");
     XrLirLowered lir = {0};
     XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false};
@@ -149,17 +165,59 @@ static void source_failure(bool offset) {
     CHECK(xr_rbc_program_prepare(program, NULL, 0, &execution) == XR_RBC_OK);
     if (!offset) readings[2] = 0;
     expect_range = offset;
-    VM_FATAL_ARG(xr_rbc_execution_run(execution), offset ? OFFSET_FAILURE :
-        "xray: host clock monotonic read failed at <embedded stdlib>/time/time.xr:40:5-40:5\n",
+    VM_FATAL_ARG(xr_rbc_execution_run(execution), offset ? VM_OUT_OF_RANGE :
+        "xray: host clock monotonic read failed at <embedded stdlib>/time/time.xr:39:5-39:5\n",
         offset ? "offset" : "nanos");
     expect_range = false;
     xr_rbc_execution_free(&execution);
     xr_rbc_program_destroy(program);
     readings[2] = 2000000;
 }
+/* Rounds added to the previous time keep the schedule whatever each round
+ * costs, and a late task returns at once until it has caught up. */
+static void schedule(void) {
+    SourceFixture source = source_fixture(
+        "import time\n"
+        "fn scheduled(rounds: i64) {\n"
+        "    const start = time.monotonic()\n"
+        "    var next = start\n"
+        "    var late = 0\n"
+        "    for (i in 0..rounds) {\n"
+        "        next = next + 5\n"
+        "        if (i == 100) { time.sleep(21) }\n"
+        "        if (time.monotonic() >= next) { late = late + 1 }\n"
+        "        time.sleepUntil(next)\n"
+        "        assert(time.monotonic() >= next)\n"
+        "    }\n"
+        "    const spent = time.monotonic() - start\n"
+        "    assert(late == 4)\n"
+        "    assert(spent >= rounds * 5 && spent <= rounds * 5 + 2)\n"
+        "}\n"
+        "fn repeated(rounds: i64) {\n"
+        "    const start = time.monotonic()\n"
+        "    for (i in 0..rounds) { time.monotonic(); time.sleep(5) }\n"
+        "    assert(time.monotonic() - start > rounds * 5 + rounds / 10)\n"
+        "}\n"
+        "scheduled(1000)\nrepeated(1000)\n");
+    XrLirLowered lir = {0};
+    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false};
+    OK(xr_lir_lower_program_checked(&request, &lir, NULL));
+    XrRbcProgram *program = NULL;
+    CHECK(xr_rbc_compile(lir.module, lir.entry, &program, NULL) == XR_RBC_COMPILE_OK);
+    source_fixture_free(&source); xr_lir_lowered_free(&lir);
+    XrRbcExecution *execution = NULL;
+    CHECK(xr_rbc_program_prepare(program, NULL, 0, &execution) == XR_RBC_OK);
+    simulating = true;
+    XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
+    simulating = false;
+    CHECK(outcome && simulated > UINT64_C(10000000000));
+    xr_rbc_outcome_free(&outcome);
+    xr_rbc_execution_free(&execution);
+    xr_rbc_program_destroy(program);
+}
 static void emit_offset_range(const char *path, unsigned mode) {
     SourceFixture source=source_fixture("import time\nfn invalid(){\n"
-        "time.localOffsetAt(9223372036854775807)\nprint(99)\n}\ninvalid()\n");
+        "time.localOffset(9223372036854775807)\nprint(99)\n}\ninvalid()\n");
     XrLirLowered lir={0};XrLirLowerRequest request={source.closed,source.source.snapshot,false, false};
     OK(xr_lir_lower_program_checked(&request,&lir,NULL));source_fixture_free(&source);
     unsigned passes=mode==0?0:mode==3?4:1;
@@ -178,7 +236,7 @@ static void emit_offset_range(const char *path, unsigned mode) {
     XrRbcExecution *execution=NULL;CHECK(xr_rbc_program_prepare(program,NULL,0,&execution)==XR_RBC_OK);
     char argument[2] = {(char)('0' + mode), 0};
     expect_range = true;
-    VM_FATAL_ARG(xr_rbc_execution_run(execution), OFFSET_FAILURE, argument);
+    VM_FATAL_ARG(xr_rbc_execution_run(execution), VM_OUT_OF_RANGE, argument);
     expect_range = false;
     xr_rbc_execution_free(&execution);
     xr_rbc_program_destroy(program);
@@ -206,6 +264,11 @@ int main(int argc, char **argv) {
     }
     if (argc==4 && !strcmp(argv[1],"emit-offset") && strlen(argv[3])==1 && argv[3][0]>='0' && argv[3][0]<='3') {
         emit_offset_range(argv[2],(unsigned)(argv[3][0]-'0'));return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "schedule")) {
+        schedule();
+        puts("Scheduled waits neither drift nor lose a late round");
+        return 0;
     }
     if (argc > 1 && !strcmp(argv[1], "offset")) {
         embedded_offset();

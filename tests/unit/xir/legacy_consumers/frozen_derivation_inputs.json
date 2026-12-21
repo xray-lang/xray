@@ -512,6 +512,12 @@
       "raw_sha256": "ed86297b0fc6c1bf2f6fa5ebe975f065454775865009d48b2be0d7426efa46c4",
       "lf_sha256": "ed86297b0fc6c1bf2f6fa5ebe975f065454775865009d48b2be0d7426efa46c4",
       "scope": "DERIVATION_EVIDENCE_ONLY_NOT_CURRENT_PRODUCT_INPUT_OR_COMPLIANCE"
+    },
+    "stdlib/time/time.xr": {
+      "snapshot": "frozen_derivation_inputs/stdlib/time/time.xr.input",
+      "raw_sha256": "d2ab56ef604ba773bf9625efd67450d343e2da2b0a9ec2f179d01ab07cc2bc72",
+      "lf_sha256": "d2ab56ef604ba773bf9625efd67450d343e2da2b0a9ec2f179d01ab07cc2bc72",
+      "scope": "DERIVATION_EVIDENCE_ONLY_NOT_CURRENT_PRODUCT_INPUT_OR_COMPLIANCE"
     }
   }
 }

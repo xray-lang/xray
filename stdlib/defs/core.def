@@ -140,7 +140,7 @@ module time {
 
   fn __utcOffsetAt {
     signature: "(seconds: i64): i64"
-    doc: "Minutes east of UTC at a Unix timestamp in seconds"
+    doc: "Seconds east of UTC at a Unix timestamp in seconds"
     vm: "time_utcOffsetAt"
     aot: "xrt_time_utc_offset_at"
     argc: 1
@@ -150,7 +150,7 @@ module time {
     layer: "system"
     visibility: "internal"
     provider_contract: "xray.runtime.provider.v1/clock"
-    provider_operation: "xray.runtime.provider-operation.v1/clock/utc-offset-minutes-at"
+    provider_operation: "xray.runtime.provider-operation.v1/clock/utc-offset-seconds-at"
     provider_parameter_modes: "in"
     provider_parameter_owners: "trivial"
     provider_result_owner: "trivial"
@@ -172,7 +172,7 @@ module time {
 
   fn __sleep {
     signature: "(ms: i64): ()"
-    doc: "Sleep for milliseconds"
+    doc: "Sleep for milliseconds; zero or less returns at once"
     effect: "nothrow"
     vm: "xr_time_sleep"
     vm_binding: "yieldable"

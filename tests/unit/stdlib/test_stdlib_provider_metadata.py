@@ -22,7 +22,7 @@ CLOCK_OPERATIONS = {
     "xray.runtime.provider-operation.v1/clock/realtime-nanos",
     "xray.runtime.provider-operation.v1/clock/monotonic-nanos",
     "xray.runtime.provider-operation.v1/clock/process-cpu-nanos",
-    "xray.runtime.provider-operation.v1/clock/utc-offset-minutes-at",
+    "xray.runtime.provider-operation.v1/clock/utc-offset-seconds-at",
 }
 
 

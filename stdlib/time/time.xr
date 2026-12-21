@@ -9,53 +9,65 @@
 // tracks wall time and can step backwards when the host is adjusted, the
 // monotonic clock only ever advances and is the one durations must be measured
 // against, and the CPU clock accumulates only while this process runs.
+//
+// A plain number here is milliseconds, the unit of every timeout and deadline
+// in the standard library. A reading in another unit says so in its name.
 
 const NANOS_PER_MILLI: i64 = 1000000
 const NANOS_PER_MICRO: i64 = 1000
+const MICROS_PER_MILLI: i64 = 1000
 const MILLIS_PER_SECOND: i64 = 1000
 
-// Milliseconds since the Unix epoch, from the wall clock.
+// Wall time since the Unix epoch. It can step when the host is adjusted.
 export fn now() -> i64 {
     return __realtimeNanos() / NANOS_PER_MILLI
 }
 
-// Milliseconds of CPU time this process has consumed.
-export fn clock() -> i64 {
-    return __cpuNanos() / NANOS_PER_MILLI
-}
-
-// Milliseconds from the monotonic clock. Only differences are meaningful; the
-// origin is unspecified and differs between platforms and between runs.
+// The clock to measure and to build deadlines with. Only differences are
+// meaningful; the origin differs between platforms and between runs.
 export fn monotonic() -> i64 {
     return __monotonicNanos() / NANOS_PER_MILLI
 }
 
-// Microseconds from the same monotonic clock as `monotonic`.
+// The same clock as `monotonic`, in microseconds.
 export fn micros() -> i64 {
     return __monotonicNanos() / NANOS_PER_MICRO
 }
 
-// Nanoseconds from the same monotonic clock as `monotonic`, unscaled.
+// The same clock as `monotonic`, in nanoseconds.
 export fn nanos() -> i64 {
     return __monotonicNanos()
 }
 
-// Minutes east of UTC at a Unix timestamp in seconds. West of UTC is negative.
-export fn localOffsetAt(timestamp: i64) -> i64 {
-    return __utcOffsetAt(timestamp)
+// CPU time this process has consumed, in nanoseconds.
+export fn cpuNanos() -> i64 {
+    return __cpuNanos()
 }
 
-// Minutes east of UTC for the current wall time. This is `localOffsetAt` asked
-// about now, which is what makes the two agree across a daylight-saving step.
-export fn localOffset() -> i64 {
-    return __utcOffsetAt(now() / MILLIS_PER_SECOND)
+// What to add to the wall time `at` to read it as local time. East of UTC is
+// positive. The second holding `at` is asked for, also before the epoch.
+export fn localOffset(at: i64) -> i64 {
+    const before = at % MILLIS_PER_SECOND < 0 ? 1 : 0
+    return __utcOffsetAt(at / MILLIS_PER_SECOND - before) * MILLIS_PER_SECOND
 }
 
-// Suspend the current coroutine for at least the requested number of
-// milliseconds. Validation and the public contract live here; the runtime
-// leaf only owns timer-wheel integration and resumption.
+// Suspend the current coroutine for at least this long. Zero and negative
+// return at once, so the time left until a deadline can be passed as it is.
 export fn sleep(ms: i64) {
-    if (ms <= 0) { return }
-    const bounded = ms > 86400000 ? 86400000 : ms
-    __sleep(bounded)
+    __sleep(ms)
+}
+
+// Suspend until the `monotonic` clock reaches `at`. Adding the period to the
+// previous `at` gives a schedule that does not drift, which repeated `sleep`
+// cannot do. A time already past returns at once, so a late task catches up.
+export fn sleepUntil(at: i64) {
+    const current = monotonic()
+    if (at > current) { __sleep(at - current) }
+}
+
+// Suspend for at least this many microseconds. Other tasks run meanwhile; how
+// close the wakeup comes depends on the platform's timer.
+export fn sleepMicros(us: i64) {
+    const rest = us % MICROS_PER_MILLI > 0 ? 1 : 0
+    __sleep(us / MICROS_PER_MILLI + rest)
 }

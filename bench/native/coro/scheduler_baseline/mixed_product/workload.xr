@@ -29,7 +29,7 @@ fn run(count: i64, rate: i64, lightRounds: i64, blockRounds: i64, delay: i64) {
     const warm = go compute(1, 1)
     assert(await warm == 16580732)
     var tasks: Array<Task<i64, Never>> = []
-    const cpu = time.clock()
+    const cpu = time.cpuNanos()
     const start = time.nanos()
     for (i in 0..count) {
         const until = start + i * 1000000000 / rate - time.nanos()
@@ -44,7 +44,7 @@ fn run(count: i64, rate: i64, lightRounds: i64, blockRounds: i64, delay: i64) {
     }
     const results = Task.all(tasks)
     const elapsed = time.nanos() - start
-    const used = time.clock() - cpu
+    const used = (time.cpuNanos() - cpu) / 1000000
     print(start)
     print(elapsed)
     print(used)

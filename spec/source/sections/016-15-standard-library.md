@@ -48,7 +48,7 @@ order: 016
 |--|--|--|
 | `net` | TCP / UDP / TLS socket + DNS | `listen` `dial` `accept` `readInto` `readBytes` `writeBytes` `copy` `copyBidirectional` `setDeadline` `lastError` `lookup` `TlsClientContext` `TlsServerContext` `NetConn` `NetListener` |
 | `http` | HTTP / HTTPS 客户端 + 服务端 + HTTP/2 | `request` `h2Request` `listen` `router` `routeHandler` `requestText` `responseText` `parseResponseText` |
-| `ws` | WebSocket | `connect` `serve` `send` `recv` `close` `parseFrame` `parseUrl` `parseUpgradeRequest` `clientHandshakeRequest` |
+| `ws` | WebSocket | `connect` `serve` `send` `recv` `recvTimeout` `close` `parseFrame` `parseUrl` `parseUpgradeRequest` `clientHandshakeRequest` |
 | `url` | URL 解析与构造 | `URL` `QueryParams` `parse` `format` `parseQuery` `encode` `decode` |
 
 > DNS 查询通过 `net.lookup(host)` 完成；没有独立的 `dns` 模块。
@@ -104,8 +104,12 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 
 | 模块 | 关键 API |
 |--|--|
-| `time` | `now()` `monotonic()` `clock()` `micros()` `nanos()` `sleep(ms)` `localOffset()` `localOffsetAt()` |
+| `time` | `now()` `monotonic()` `micros()` `nanos()` `cpuNanos()` `localOffset(at)` `sleep(ms)` `sleepUntil(at)` `sleepMicros(us)` |
 | `datetime` | `DateTime` 及 `now()` `utc()` `create()` `createUTC()` `fromTimestamp()` `parse()` 等工厂（详见 §14.13） |
+
+标准库中没写单位的超时、截止时间和时长一律是毫秒，其他单位写进名字，如 `nanos`、`sleepMicros`。`now` 读墙钟，可能随系统校时跳变；测量时长和计算截止时间用 `monotonic`，`micros` 和 `nanos` 是同一时钟的更细读数。`localOffset(at)` 返回墙钟时刻 `at` 的本地偏移，`at + time.localOffset(at)` 即本地时间，东为正；宿主日历不能表示的时刻产生 `NumericRange`。
+
+`sleep` 和 `sleepMicros` 保证至少挂起所给的时长，实际精度由平台计时器决定。零或负数立即返回。`sleepUntil(at)` 挂起到 `monotonic()` 达到 `at`，已经过去的时刻立即返回，因此每轮把周期加到上一个时刻上，周期不会漂移。
 
 ### 15.7 数学
 
@@ -216,7 +220,7 @@ Only `exists`, `isFile`, `isDir` and `isSymlink` answer with a bool, which is `f
 |--|--|--|
 | `net` | TCP / UDP / TLS sockets + DNS | `listen` `dial` `accept` `readInto` `readBytes` `writeBytes` `copy` `copyBidirectional` `setDeadline` `lastError` `lookup` `TlsClientContext` `TlsServerContext` `NetConn` `NetListener` |
 | `http` | HTTP / HTTPS client + server + HTTP/2 | `request` `h2Request` `listen` `router` `routeHandler` `requestText` `responseText` `parseResponseText` |
-| `ws` | WebSocket | `connect` `serve` `send` `recv` `close` `parseFrame` `parseUrl` `parseUpgradeRequest` `clientHandshakeRequest` |
+| `ws` | WebSocket | `connect` `serve` `send` `recv` `recvTimeout` `close` `parseFrame` `parseUrl` `parseUpgradeRequest` `clientHandshakeRequest` |
 | `url` | URL parsing and construction | `URL` `QueryParams` `parse` `format` `parseQuery` `encode` `decode` |
 
 > DNS lookups go through `net.lookup(host)`; there is no standalone `dns` module.
@@ -272,8 +276,12 @@ If you handle the upgrade yourself, pass any frame bytes already read as the fin
 
 | Module | Key APIs |
 |--|--|
-| `time` | `now()` `monotonic()` `clock()` `micros()` `nanos()` `sleep(ms)` `localOffset()` `localOffsetAt()` |
+| `time` | `now()` `monotonic()` `micros()` `nanos()` `cpuNanos()` `localOffset(at)` `sleep(ms)` `sleepUntil(at)` `sleepMicros(us)` |
 | `datetime` | `DateTime` plus factories such as `now()` `utc()` `create()` `createUTC()` `fromTimestamp()` and `parse()` (see §14.13) |
+
+Every timeout, deadline and duration in the standard library that names no unit is in milliseconds. Any other unit is part of the name, as in `nanos` and `sleepMicros`. `now` reads the wall clock, which can step when the host is adjusted; measure durations and build deadlines with `monotonic`, whose finer readings are `micros` and `nanos`. `localOffset(at)` is the local offset at the wall time `at`, so `at + time.localOffset(at)` is local time, with east positive; an instant the host calendar cannot represent raises `NumericRange`.
+
+`sleep` and `sleepMicros` suspend for at least the given duration; how close the wakeup comes depends on the platform timer. Zero and negative values return at once. `sleepUntil(at)` suspends until `monotonic()` reaches `at` and returns at once for a time already past, so adding the period to the previous time keeps a schedule from drifting.
 
 ### 15.7 Math
 

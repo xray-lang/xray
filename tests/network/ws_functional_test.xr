@@ -55,7 +55,7 @@ fn test_send_recv() -> bool {
     print("  已发送: " + testMsg)
 
     // 接收回显
-    var msg = conn.recv(5000)
+    var msg = conn.recvTimeout(5000)
     if (msg == null || msg!.error != null) {
         print("  接收失败")
         conn.close()
@@ -98,7 +98,7 @@ fn test_multiple_messages() -> bool {
 
     for (m in messages) {
         conn.sendText(m)
-        var resp = conn.recv(5000)
+        var resp = conn.recvTimeout(5000)
         if (resp != null && resp!.error == null) {
             var t = resp!.text()
             if (t != null && t! == m) {

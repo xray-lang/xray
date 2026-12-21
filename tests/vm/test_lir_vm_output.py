@@ -12,13 +12,14 @@ import time
 def check_offsets(output, runs):
     fields = output.splitlines()
     assert len(fields) == runs * 6
-    def host_offset(seconds):
+    def host_offset(milliseconds):
+        seconds = milliseconds // 1000
         local = datetime.datetime(*time.localtime(seconds)[:6])
         utc = datetime.datetime(*time.gmtime(seconds)[:6])
-        return int((local - utc).total_seconds() / 60)
+        return int((local - utc).total_seconds()) * 1000
     for run in range(runs):
         fixed = [int(x) for x in fields[run * 6:run * 6 + 6]]
-        assert fixed[:3] == [host_offset(t) for t in (0, 1700000000, 1719792000)]
+        assert fixed[:3] == [host_offset(t) for t in (0, 1700000000000, 1719792000000)]
         assert fixed[4] in (host_offset(fixed[3]), host_offset(fixed[5]))
 
 

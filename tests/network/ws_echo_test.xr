@@ -28,7 +28,7 @@ if (conn.error != null) {
 
     // Receive echo
     print("Waiting for echo...")
-    var msg = conn.recv(5000)
+    var msg = conn.recvTimeout(5000)
     if (msg == null) {
         print("recv returned null (timeout)")
     } else if (msg!.error != null) {

@@ -221,8 +221,7 @@ XRAY_API size_t xrt_print_text_rune(char *out, uint64_t rune, uint32_t source_lo
 }
 
 XR_FUNC bool xrt_clock_failure_format(const XrtSourceMap *map, XrtHostClockFailure failure, const XrValueFormatSink *sink) {
-    const char *clock = failure.kind == 1 ? "realtime" : failure.kind == 2 ? "process-cpu" :
-        failure.kind == 4 ? "utc-offset" : "monotonic";
+    const char *clock = failure.kind == 1 ? "realtime" : failure.kind == 2 ? "process-cpu" : "monotonic";
     const char *reason = failure.reason == XRT_CLOCK_OUT_OF_RANGE ? " out of range at " : " read failed at ";
     return sink && xr_value_format_text(*sink, "xray: host clock ") && xr_value_format_text(*sink, clock) &&
         xr_value_format_text(*sink, reason) && diagnostic_location(*sink, map, failure.source_id) &&

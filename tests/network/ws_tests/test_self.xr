@@ -47,7 +47,7 @@ go fn() {
         failed = failed + 1
     } else {
         conn1.sendText("hello self")
-        var resp = conn1.recv(5000)
+        var resp = conn1.recvTimeout(5000)
         if (resp != null && resp!.text() == "hello self") {
             print("  PASS  I1 local echo")
             passed = passed + 1
@@ -69,7 +69,7 @@ go fn() {
         for (var i = 0; i < count; i = i + 1) {
             var msg = "self-msg-" + i.toString()
             conn2.sendText(msg)
-            var resp = conn2.recv(5000)
+            var resp = conn2.recvTimeout(5000)
             if (resp != null && resp!.text() == msg) {
                 success = success + 1
             }
@@ -95,7 +95,7 @@ go fn() {
         for (var i = 0; i < 5; i = i + 1) {
             var msg = "client" + c.toString() + "-" + i.toString()
             conn.sendText(msg)
-            var resp = conn.recv(5000)
+            var resp = conn.recvTimeout(5000)
             if (resp == null || resp!.text() != msg) {
                 allOk = false
                 break

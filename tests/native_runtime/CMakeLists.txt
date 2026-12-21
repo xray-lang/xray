@@ -462,6 +462,8 @@ set_tests_properties(native_clock_standalone PROPERTIES LABELS "unit;native-runt
 
 add_test(NAME native_offset_scope COMMAND test_native_clock offset)
 set_tests_properties(native_offset_scope PROPERTIES LABELS "unit;native-runtime;fast" TIMEOUT 30)
+add_test(NAME native_schedule_scope COMMAND test_native_clock schedule)
+set_tests_properties(native_schedule_scope PROPERTIES LABELS "unit;native-runtime;fast" TIMEOUT 30)
 
 # Supply the scheduler test's gated hostname entry point and the real OS
 # implementation in the test executable. Production keeps its original symbol.

@@ -1,5 +1,0 @@
-fn example() {
-    const (tx, rx) = Channel<i64>(1)
-    tx.sendTimeout(17, -1)
-}
-example()

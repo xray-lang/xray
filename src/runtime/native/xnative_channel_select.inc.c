@@ -441,7 +441,7 @@ static void deadline_stop(XrtChannelDeadline *d) {
 XR_FUNC XrtManagedStatus xrt_channel_deadline_new(XrtScheduler *s, int64_t ms, XrtChannelDeadline **empty) {
     XRT_PROVEN(s && !s->disposing && s->values && empty && !*empty,
         "a select deadline is made on a live scheduler into an empty output");
-    if (ms < 0 || ms > XRT_TIMER_MAX_DELAY_MS) return XRT_MANAGED_BOUNDS;
+    ms = xrt_timer_delay(ms);
     XrtManagedStatus status = s->billing ? XRT_MANAGED_OK : xrt_native_values_prepare(s->values, &s->billing);
     void *block = NULL;
     if (status == XRT_MANAGED_OK) status = xrt_sched_meta_allocate(s, sizeof(XrtChannelDeadline), &block);

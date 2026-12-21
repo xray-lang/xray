@@ -12,6 +12,8 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from xraytest.toolchain import archive_link_arguments, install_native_runtime, native_c11_options
 
+OFFSET_FAILURE = b'[Uncaught Panic] E0422: numeric conversion is out of range\n'
+
 
 def header_clients(build, logs, libraries):
     build, logs = build.resolve(), logs.resolve()
@@ -221,11 +223,11 @@ def main():
             assert b'AFTER_CALL' not in process.stderr and b'EXIT_CALLBACK' not in process.stderr
             if mode not in ('bad-source', 'offset-bad-source'):
                 offset = mode.startswith('offset-')
-                reason = b'out of range' if offset or mode == 'range' else b'read failed'
+                reason = b'out of range' if mode == 'range' else b'read failed'
                 source = b'unknown source' if mode in ('unknown', 'offset-unknown') else b'clock.xr:7:9-7:12'
-                kind = b'utc-offset' if offset else b'monotonic'
                 assert process.returncode == 1
-                assert process.stderr == b'xray: host clock ' + kind + b' ' + reason + b' at ' + source + b'\n'
+                assert process.stderr == (OFFSET_FAILURE if offset else
+                    b'xray: host clock monotonic ' + reason + b' at ' + source + b'\n'), process.stderr
         # The original complete Source call discards the result; all four
         # optimization orders must retain its execution-ending range failure.
         clients = header_clients(Path(args.build), args.logs, args.library)
@@ -236,7 +238,11 @@ def main():
                                      capture_output=True, timeout=30)
             assert (emitted.returncode, emitted.stdout, emitted.stderr) == (0, b'', b''), emitted.stderr
             adapter = generated.with_name(generated.stem + '-client.c')
-            adapter.write_text('#include <stdio.h>\n#include <stdlib.h>\n#include "' + generated.name +
+            # A host calendar may represent every instant the program can name,
+            # so the call is given seconds that no host represents.
+            adapter.write_text('#include <stdio.h>\n#include <stdlib.h>\n#include "xray_native_runtime.h"\n'
+                '#define xrt_clock_utc_offset_at(seconds, source) '
+                '((void)(seconds), xrt_clock_utc_offset_at(INT64_MAX, source))\n#include "' + generated.name +
                 '"\nstatic void late(void){fputs("EXIT_CALLBACK",stderr); }\n'
                 'int main(void){if(atexit(late))return 2;(void)xray_lir_entry();'
                 'fputs("AFTER_CALL",stderr);return 77;}\n', encoding='ascii')
@@ -255,8 +261,7 @@ def main():
             (args.logs / (generated.stem + '.stderr')).write_bytes(ran.stderr)
             (args.logs / (generated.stem + '.exit')).write_text(str(ran.returncode))
             assert ran.returncode == 1 and not ran.stdout
-            assert ran.stderr == (b'xray: host clock utc-offset out of range at '
-                b'<embedded stdlib>/time/time.xr:45:5-45:5\n'), ran.stderr
+            assert ran.stderr == OFFSET_FAILURE, ran.stderr
         return
     if args.suite == 'output':
         code, output, error = run('raw-values', mode='values')

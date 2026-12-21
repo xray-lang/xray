@@ -667,6 +667,7 @@ export fn pongFrame(data: Array<u8>? = null, mask: bool = true) -> Array<u8> {
 const _WS_MAX_MESSAGE_BYTES = 67108864
 const _WS_READ_CHUNK = 8192
 const _WS_ACCEPT_POLL_MS = 100
+const _LATEST_DEADLINE: i64 = 9223372036854775807
 const _WS_UPGRADE_MAX_BYTES = 16384
 const _WS_CLOSE_NORMAL = 1000
 const _WS_CLOSE_GOING_AWAY = 1001
@@ -847,11 +848,21 @@ export final class WsConn {
 
     // Reassemble the next application message. Control frames (ping/pong/close)
     // are handled inline and never surface. A returned message with a non-null
-    // error marks a clean close or a fault; null means the read deadline
-    // elapsed with no complete frame.
-    recv(timeout: i64 = -1) -> WsMessage? {
+    // error marks a clean close or a fault. This waits without a limit, so null
+    // appears only with recvTimeout.
+    recv() -> WsMessage? { return this._recvUntil(0) }
+
+    // Null means `timeout` milliseconds passed with no complete message.
+    recvTimeout(timeout: i64) -> WsMessage? {
+        const current = time.monotonic()
+        if (timeout > _LATEST_DEADLINE - current) { return this._recvUntil(0) }
+        return this._recvUntil(timeout > 0 ? current + timeout : current)
+    }
+
+    // A zero deadline is none at all, as for one the clock cannot reach.
+    private _recvUntil(deadline: i64) -> WsMessage? {
         if (this._conn == null) { return WsMessage(null, false, "closed") }
-        net.setReadDeadline(this._conn!, timeout >= 0 ? time.monotonic() + timeout : 0)
+        net.setReadDeadline(this._conn!, deadline)
         while (true) {
             // RFC 6455 §§5.1, 5.5: enforce both directions of masking.
             // Control frames have their own limit, independent of messages.
@@ -1070,8 +1081,10 @@ export fn sendBytes(conn: ref WsConn, data: Array<u8>, binary: bool = false) -> 
     return conn.sendBytes(data, binary)
 }
 
-export fn recv(conn: ref WsConn, timeout: i64 = -1) -> WsMessage? {
-    return conn.recv(timeout)
+export fn recv(conn: ref WsConn) -> WsMessage? { return conn.recv() }
+
+export fn recvTimeout(conn: ref WsConn, timeout: i64) -> WsMessage? {
+    return conn.recvTimeout(timeout)
 }
 
 export fn ping(conn: ref WsConn) -> bool { return conn.ping() }

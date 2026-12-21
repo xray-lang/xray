@@ -1,0 +1,27 @@
+// A delay already past is due now: nothing waits, and nothing is refused.
+fn numbers(wait: i64) {
+    const (tx, rx) = Channel<i64>(1)
+    print(rx.recvTimeout(wait).ordinal)
+    print(tx.sendTimeout(1, wait) == SendResult.Sent)
+    print(tx.sendTimeout(2, wait) == SendResult.Timeout)
+    print(rx.recvOr(0))
+    select {
+        value from rx => { print(value) }
+        after wait => { print("due") }
+    }
+}
+
+fn texts(wait: i64) {
+    const (tx, rx) = Channel<string>(0)
+    print(rx.recvTimeout(wait).ordinal)
+    print(tx.sendTimeout("unsent", wait) == SendResult.Timeout)
+    select {
+        value from rx => { print(value) }
+        after wait => { print("due") }
+    }
+}
+
+numbers(-1)
+texts(-1)
+numbers(-9223372036854775808)
+texts(-9223372036854775808)

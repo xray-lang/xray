@@ -1,7 +1,6 @@
 // The three clocks are read once each by a private nanosecond leaf; every
 // public reading is that leaf scaled in Xray. These check the scaling and the
-// derived relation between localOffset and localOffsetAt, which is what moving
-// the policy out of C is supposed to guarantee.
+// unit and rounding of the local offset.
 
 import time
 
@@ -34,25 +33,27 @@ fn test_monotonic_never_goes_backwards() {
 
 @test
 fn test_cpu_clock_is_nonnegative_and_advances_monotonically() {
-    var first = time.clock()
+    var first = time.cpuNanos()
     expect(first >= 0)
     var i = 0
     var sink = 0
     while (i < 200000) { sink = sink + i; i++ }
     expect(sink > 0)
-    expect(time.clock() >= first)
+    expect(time.cpuNanos() >= first)
 }
 
 @test
-fn test_local_offset_is_local_offset_at_now() {
-    // The two are one fact asked two ways. Deriving the first from the second
-    // is the reason only one host call remains behind them.
-    expectEqual(time.localOffset(), time.localOffsetAt(time.now() / 1000))
+fn test_local_offset_holds_for_the_whole_second() {
+    // The second holding the instant is asked for, on both sides of the epoch.
+    expectEqual(time.localOffset(1700000000000), time.localOffset(1700000000999))
+    expectEqual(time.localOffset(0), time.localOffset(999))
+    expectEqual(time.localOffset(-1000), time.localOffset(-1))
 }
 
 @test
-fn test_offset_is_in_minutes_and_within_the_utc_range() {
-    var off = time.localOffsetAt(0)
-    // Real zones span UTC-12:00 to UTC+14:00; anything outside is not minutes.
-    expect(off >= -720 && off <= 840)
+fn test_offset_is_in_milliseconds_and_within_the_utc_range() {
+    var off = time.localOffset(1700000000000)
+    // Real zones span UTC-12:00 to UTC+14:00 in steps of a quarter hour.
+    expect(off >= -43200000 && off <= 50400000)
+    expectEqual(off % 900000, 0)
 }

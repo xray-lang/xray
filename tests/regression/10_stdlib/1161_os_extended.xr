@@ -107,7 +107,7 @@ fn test_ppid() {
 
 @test
 fn test_clock() {
-    var t = time.clock()
+    var t = time.cpuNanos()
     expect(t >= 0)
 }
 

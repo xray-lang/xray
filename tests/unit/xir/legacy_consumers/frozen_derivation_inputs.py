@@ -23,7 +23,7 @@ def _resolve(root: Path, relative: str, expected_lf_sha256: str, *, model_source
             or '..' in path.parts or str(path) != relative):
         raise ValueError('Derivation input requires a canonical repository path')
     raw_manifest = (HERE / 'frozen_derivation_inputs.json').read_bytes()
-    if hashlib.sha256(raw_manifest).hexdigest() != '40d6c1079be4ef109c9d702a98d40651c937ff891de52eb9be9f9ce5e4a88e61':
+    if hashlib.sha256(raw_manifest).hexdigest() != 'b7fe8b71ec5a997591a75abcf810a338cf4b0a1366bf2b42c8c4ed3562105a31':
         raise ValueError('Frozen provenance manifest changed')
     manifest = json.loads(raw_manifest)
     if manifest.get('schema') != 1 or manifest.get('source_commit') != COHORT:

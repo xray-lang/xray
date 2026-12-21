@@ -2478,7 +2478,7 @@ XRAY_API int64_t xrt_clock_utc_offset_at(int64_t seconds, uint32_t source_id) {
     const XrtExecutionBinding *binding = current_execution;
     XR_CHECK(binding && source_id <= binding->map.count,
         "UTC offset queries require an active execution and registered source id");
-    int64_t minutes = 0;
-    if (xr_time_utc_offset_at(seconds, &minutes)) return minutes;
-    clock_fatal(xrt_exec_current(), 4, source_id, XRT_CLOCK_OUT_OF_RANGE);
+    int64_t offset = 0;
+    if (xr_time_utc_offset_at(seconds, &offset)) return offset;
+    xrt_fatal_typed(xrt_exec_current(), XR_ERR_OVERFLOW, source_id);
 }

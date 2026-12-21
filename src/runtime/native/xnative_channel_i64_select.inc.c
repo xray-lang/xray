@@ -157,8 +157,8 @@ static XrtChannelI64SelectResult channel_i64_select_begin(XrtExec *exec, const X
     xrt_native_channel_i64_select_arms_drop(owned, count);
     if (storage) xrt_managed_metadata_free(scheduler->billing, storage, bytes);
     if (status == XRT_MANAGED_OK && fallback == XRT_SELECT_I64_AFTER) {
-        if (ms < 0 || ms > XRT_TIMER_MAX_DELAY_MS) status = XRT_MANAGED_BOUNDS;
-        else if (!ms) status = xrt_channel_deadline_new(scheduler, 0, &empty->deadline);
+        ms = xrt_timer_delay(ms);
+        if (!ms) status = xrt_channel_deadline_new(scheduler, 0, &empty->deadline);
     }
     if (status != XRT_MANAGED_OK) {
         xrt_native_channel_i64_select_drop(empty);

@@ -13,8 +13,8 @@ fn test_time_now() {
 }
 
 @test
-fn test_time_clock() {
-    var c = time.clock()
+fn test_time_cpu() {
+    var c = time.cpuNanos()
     expectEqual(c >= 0, true)
 }
 

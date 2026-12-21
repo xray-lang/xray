@@ -1456,8 +1456,7 @@ deletion_trigger = "when a thread-local value is an ordinary language feature, s
 # time
 # ============================================================================
 #
-# All four leaves read a clock. `time.__utcOffsetAt` is the only leaf in the
-# whole allowlist whose VM and AOT halves call the same function.
+# Both engines call the same runtime function for every leaf of this module.
 
 [[leaf]]
 module = "time"
@@ -1466,7 +1465,7 @@ class = "runtime_leaf"
 abi = "Xray scheduler timer-wheel suspension and coroutine resumption"
 ownership = "none"
 effect = "nothrow,suspends"
-provider = "the runtime timer wheel; time.xr owns validation and maximum-duration policy"
+provider = "the runtime timer wheel in src/runtime/native/xnative_sleep.c, which applies the one rule of every wait: a delay already past is due at once, and there is no other limit"
 deletion_trigger = "none while source-level sleep requires scheduler integration"
 
 [[leaf]]
@@ -1476,7 +1475,7 @@ class = "host_abi_leaf"
 abi = "clock_gettime(2) CLOCK_PROCESS_CPUTIME_ID, falling back to clock(3) where that clock id is absent; Win32 GetProcessTimes"
 ownership = "none"
 effect = "nothrow"
-provider = "kernel clock via libc. VM stdlib/time/time.c -> src/os/os_time.h xr_time_process_cpu_ns; AOT src/aot/xrt_time.h xrt_platform_process_cpu_ns, which reuses the same shared clock on a native build and inlines clock_gettime on a cross target"
+provider = "kernel clock via libc: src/runtime/native/xnative_execution.c xrt_clock_process_cpu_nanos -> src/os/os_time.h xr_time_process_cpu_ns"
 deletion_trigger = "when Xray source can issue the clock_gettime(2) call itself; the leaf answers the raw counter and applies no policy, so nothing has to move to time.xr first"
 
 [[leaf]]
@@ -1486,8 +1485,8 @@ class = "host_abi_leaf"
 abi = "clock_gettime(2) CLOCK_MONOTONIC; Win32 QueryPerformanceCounter"
 ownership = "none"
 effect = "nothrow"
-provider = "kernel clock via libc, but through different paths: the VM calls src/coro/xworker.c xr_runtime_current_monotonic_ns, which returns the runtime's virtual tick under deterministic mode, while AOT calls src/aot/xrt_time.h xrt_platform_monotonic_ns and always reads the real clock. Deterministic mode therefore exists on the VM only"
-deletion_trigger = "when deterministic mode is expressible on both backends -- until then the leaf is the only place the virtual clock can be substituted -- and Xray source can issue the clock_gettime(2) call itself"
+provider = "kernel clock via libc: src/runtime/native/xnative_execution.c xrt_clock_monotonic_nanos -> src/os/os_time.h xr_time_monotonic_ns"
+deletion_trigger = "when Xray source can issue the clock_gettime(2) call itself; the leaf answers nanoseconds and applies no policy"
 
 [[leaf]]
 module = "time"
@@ -1496,17 +1495,17 @@ class = "host_abi_leaf"
 abi = "clock_gettime(2) CLOCK_REALTIME; Win32 GetSystemTimePreciseAsFileTime"
 ownership = "none"
 effect = "nothrow"
-provider = "kernel clock via libc. VM stdlib/time/time.c -> src/os/os_time.h xr_time_realtime_ns; AOT src/aot/xrt_time.h xrt_platform_realtime_ns, sharing the same implementation on a native build and inlining clock_gettime on a cross target"
+provider = "kernel clock via libc: src/runtime/native/xnative_execution.c xrt_clock_realtime_nanos -> src/os/os_time.h xr_time_realtime_ns"
 deletion_trigger = "when Xray source can issue the clock_gettime(2) call itself; the leaf answers nanoseconds and applies no policy, so the epoch and unit choices already live in time.xr"
 
 [[leaf]]
 module = "time"
 symbol = "__utcOffsetAt"
 class = "host_abi_leaf"
-abi = "localtime_r(3) and gmtime_r(3), then mktime(3) and difftime(3) over the two broken-down times; Win32 localtime_s and gmtime_s"
+abi = "localtime_r(3) and gmtime_r(3), then calendar arithmetic over the two broken-down times; Win32 localtime_s and gmtime_s"
 ownership = "none"
 effect = "nothrow"
-provider = "libc, reading the process-global time-zone state that tzset(3) installs. Both backends call the same function -- xr_time_utc_offset_at in src/shared/xr_time_offset.h -- which makes this the one leaf here with a single implementation"
+provider = "libc, reading the process-global time-zone state that tzset(3) installs. src/runtime/native/xnative_execution.c xrt_clock_utc_offset_at -> src/shared/xr_time_offset.h xr_time_utc_offset_at"
 deletion_trigger = "when Xray gains a time-zone database surface, so the local-minus-UTC delta can be computed in time.xr instead of through the C library's process-global TZ state"
 
 [[leaf]]

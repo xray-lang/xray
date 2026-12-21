@@ -1,4 +1,5 @@
 {
+  "schedule": {"exit": 0, "stdout": "true\npast\ntrue\ntrue\nbody\ncleaned\n2\n2\n", "stderr": ""},
   "guarded_scalar_return": {"exit": 0, "stdout": "-16\n-22\n9223372036854775806\n9\n10\n11\n12\n", "stderr": ""},
   "guarded_callback": {"exit": 0, "stdout": "9223372036854775809\n9223372036854775807\n", "stderr": ""},
   "class_receiver": {"exit": 0, "stdout": "71\ntrue\nfalse\n", "stderr": ""},
@@ -34,7 +35,7 @@
   },
   "bounds": {
     "exit": 0,
-    "stdout": "0\n2\n2\n2\n",
+    "stdout": "0\n2\n2\n2\ntimed out\n2\ntimed out\n2\ntimed out\n2\n9\n9\n",
     "stderr": ""
   }
 }
