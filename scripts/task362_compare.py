@@ -226,7 +226,7 @@ def check_grid_output(product, tag, path, depth, points):
     expected = sum(1000 // (257 - k) for k in range(1, depth * points + 1))
     expected += sum(len(f"layer{i}=257") for i in range(depth))
     for mode, argv in (("vm", [product.cli, "run", path]), ("native", [product.work / (tag + EXE)])):
-        row = product.run(f"{tag}.{mode}", argv)
+        row = product.run(f"{tag}.{mode}.run", argv)
         if stream(row, "stdout").replace(b"\r\n", b"\n") != f"{expected}\n".encode() or stream(row, "stderr"):
             raise ValueError(f"Unexpected {mode} output for {product.side} {tag}")
     return expected

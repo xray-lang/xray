@@ -77,6 +77,30 @@ class EvidenceTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     compare.baseline_input(path, {}, depth, points)
 
+    def test_grid_execution_preserves_build_streams(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            compilation = root / "grid.native.stdout"
+            compilation.write_bytes(b"build")
+            keys = []
+
+            class Product:
+                cli, work, side = root / "compiler", root, "baseline"
+
+                def run(self, key, argv):
+                    keys.append(key)
+                    streams = {}
+                    for channel, data in (("stdout", b"13\r\n"), ("stderr", b"")):
+                        path = root / f"{key}.{channel}"
+                        with path.open("xb") as stream:
+                            stream.write(data)
+                        streams[channel] = {"path": path}
+                    return {"streams": streams}
+
+            self.assertEqual(compare.check_grid_output(Product(), "grid", root / "grid.xr", 1, 1), 13)
+            self.assertEqual(keys, ["grid.vm.run", "grid.native.run"])
+            self.assertEqual(compilation.read_bytes(), b"build")
+
     def test_failure_path_rejects_changed_work_or_lost_errors(self):
         source = """volatile uint8_t xrl_status = xrl_f3(v0, &v1, &v2);
 static uint8_t xrl_f3(int64_t p0, int64_t *xrl_success, XrlValue_5 *xrl_error) {
