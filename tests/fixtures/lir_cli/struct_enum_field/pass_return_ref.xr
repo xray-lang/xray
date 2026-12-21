@@ -1,0 +1,49 @@
+enum Alphabet { Standard, UrlSafe }
+enum Padding { Required, Optional, Forbidden }
+
+struct Options {
+    alphabet: Alphabet = Alphabet.Standard
+    padding: Padding = Padding.Required
+    strict: bool = false
+}
+
+fn describe(options: Options) -> string {
+    const alphabet = match (options.alphabet) { Alphabet.Standard => "standard", Alphabet.UrlSafe => "url" }
+    const padding = match (options.padding) {
+        Padding.Required => "required", Padding.Optional => "optional", Padding.Forbidden => "forbidden"
+    }
+    return alphabet + " " + padding + " " + string(options.strict)
+}
+
+fn encode(text: string, options: Options = Options{}) -> string {
+    return text + ": " + describe(options)
+}
+
+fn flip(options: Options) -> Options {
+    var copy = options
+    copy.alphabet = match (options.alphabet) {
+        Alphabet.Standard => Alphabet.UrlSafe, Alphabet.UrlSafe => Alphabet.Standard
+    }
+    return copy
+}
+
+fn relax(options: ref Options) {
+    options.padding = Padding.Optional
+    options.strict = true
+}
+
+fn exercise() {
+    print(encode("default"))
+    print(encode("explicit", Options{ alphabet: Alphabet.UrlSafe, padding: Padding.Forbidden }))
+    print(encode("named", options: Options{ padding: Padding.Optional }))
+    var options = Options{ alphabet: Alphabet.UrlSafe }
+    const original = options
+    print(describe(flip(options)))
+    print(describe(options))
+    relax(ref options)
+    print(describe(options))
+    print(describe(original))
+    print(describe(flip(flip(options))))
+}
+
+exercise()

@@ -1,0 +1,48 @@
+enum Alphabet { Standard, UrlSafe }
+enum Padding { Required, Optional, Forbidden }
+
+struct Options {
+    alphabet: Alphabet = Alphabet.Standard
+    padding: Padding = Padding.Required
+    strict: bool = false
+}
+
+struct Plain {
+    alphabet: Alphabet
+    count: i64
+}
+
+fn alphabetName(value: Alphabet) -> string {
+    return match (value) { Alphabet.Standard => "standard", Alphabet.UrlSafe => "url" }
+}
+
+fn paddingName(value: Padding) -> string {
+    return match (value) {
+        Padding.Required => "required", Padding.Optional => "optional", Padding.Forbidden => "forbidden"
+    }
+}
+
+fn show(options: Options) {
+    print(alphabetName(options.alphabet) + " " + paddingName(options.padding) + " " + string(options.strict))
+}
+
+fn exercise() {
+    show(Options{})
+    show(Options{ padding: Padding.Optional })
+    show(Options{ strict: true, alphabet: Alphabet.UrlSafe })
+    show(Options())
+    const plain = Plain{ alphabet: Alphabet.UrlSafe, count: 3 }
+    print(alphabetName(plain.alphabet) + " " + string(plain.count))
+    print(plain.alphabet.name)
+    print(plain.alphabet.ordinal)
+    var options = Options{}
+    const before = options
+    options.alphabet = Alphabet.UrlSafe
+    options.padding = Padding.Forbidden
+    show(before)
+    show(options)
+    print(options.alphabet != before.alphabet)
+    print(options.padding == Padding.Forbidden)
+}
+
+exercise()

@@ -485,12 +485,21 @@ static inline bool xr_lir_class_optional_enum(const XrLirModule *m, XrLirType ty
     const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
     return data && data->shape.kind == XR_LIR_TYPE_NULLABLE && xr_lir_class_enum_payload(m, data->shape.element);
 }
-static inline bool xr_lir_internal_class_only_field(const XrLirModule *m, XrLirType type) {
+/* A fieldless nominal enum, including one that is also thrown, is stored as
+ * its variant tag alone in a class or value record field. */
+static inline bool xr_lir_record_tag_enum(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
+    return data && data->shape.kind == XR_LIR_TYPE_SUM && data->record.name &&
+        !data->record.argument_count && !data->fields;
+}
+/* An optional fieldless enum keeps its presence byte beside the tag. */
+static inline bool xr_lir_record_optional_tag_enum(const XrLirModule *m, XrLirType type) {
+    const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
+    return data && data->shape.kind == XR_LIR_TYPE_NULLABLE && xr_lir_record_tag_enum(m, data->shape.element);
+}
+static inline bool xr_lir_internal_class_only_field(const XrLirModule *m, XrLirType type) {
     return xr_lir_internal_optional_i64_field(m, type) || xr_lir_json_scalar_type(m, type) ||
-        xr_lir_class_optional_enum(m, type) ||
-        (data && data->shape.kind == XR_LIR_TYPE_SUM && data->record.name &&
-            !data->record.argument_count && !data->fields);
+        xr_lir_class_optional_enum(m, type) || xr_lir_record_tag_enum(m, type);
 }
 static inline bool xr_lir_class_scalar_field_supported(const XrLirModule *m, XrLirType type) {
     return type == XR_LIR_I1 || type == XR_LIR_I64 || type == XR_LIR_F64 ||

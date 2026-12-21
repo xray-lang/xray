@@ -1,0 +1,5 @@
+enum Count { Exact { value: i64 }, Unknown }
+struct Report { count: Count
+ label: string }
+fn label(report: Report) -> string { return report.label }
+print(label(Report{ count: Count.Exact { value: 1 }, label: "payload" }))

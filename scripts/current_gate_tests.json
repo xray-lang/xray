@@ -253,6 +253,7 @@
     "test_lir_cli_host_method_import",
     "test_cli_method_import_visibility",
     "test_lir_cli_class_enum_field",
+    "test_lir_cli_struct_enum_field",
     "test_lir_cli_enum_equality",
     "test_lir_cli_enum_fallback",
     "test_lir_cli_module_owner_lifetimes",

@@ -292,6 +292,12 @@ static bool class_optional_enum(const XrtValuePlanSpec *spec) {
     return xrt_value_plan_is_recursive_array_sum(element) || xrt_value_spec_payloadless_sum(&element->view) ||
         xrt_value_plan_array_sum(&element->view, false);
 }
+/* A value record flagged for enum tags stores a fieldless enum directly or
+ * behind one Nullable layer. */
+static bool record_enum_tag_field(const XrtValuePlanSpec *spec) {
+    return xrt_value_spec_payloadless_sum(spec) || (spec->kind == XRT_VALUE_NULLABLE && spec->nullable.element &&
+        xrt_value_spec_payloadless_sum(&spec->nullable.element->view));
+}
 static bool class_only_field(const XrtValuePlanSpec *spec) {
     return class_optional_enum(spec) || xrt_value_spec_optional_i64(spec) ||
         xrt_value_spec_payloadless_sum(spec) || spec->json_scalar;
@@ -318,7 +324,7 @@ static bool class_string_value_valid(const XrtManagedHeader *owner, uint8_t pres
 }
 static bool plan_has_class_only_fields(const XrtValuePlanSpec *spec) {
     if (spec->kind != XRT_VALUE_RECORD || spec->record_scalar_optionals || spec->record_json_fields ||
-        spec->record_array_rows) return false;
+        spec->record_array_rows || spec->record_enum_tags) return false;
     for (size_t i = 0; i < spec->field_count; ++i) {
         const XrtValueSlotSpec *field = &spec->fields[i];
         const XrtValuePlanSpec *member = &field->type->view;
@@ -411,7 +417,8 @@ static bool zero_bytes_are_null(void);
 static uint32_t slot_owner_depth(const XrtValueSlotSpec *, size_t count);
 
 static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *slots, size_t count, bool record) {
-    const bool extended_record_fields = spec->record_scalar_optionals || spec->record_json_fields || spec->record_array_rows;
+    const bool extended_record_fields = spec->record_scalar_optionals || spec->record_json_fields ||
+        spec->record_array_rows || spec->record_enum_tags;
     if (extended_record_fields && !count) return false;
     /* Portable C has no empty structure. Its one private padding byte carries
      * no language field and is shared with bytecode's physical home. A declared
@@ -421,7 +428,7 @@ static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *s
             (spec->alignment & (spec->alignment - 1)) == 0 && spec->size == spec->alignment;
     bool named = spec->kind == XRT_VALUE_RECORD;
     bool timeout_union = record && timeout_tuple_union(spec,slots);
-    bool dynamic = false, scalar_optional_field = false, json_field = false, array_rows = false;
+    bool dynamic = false, scalar_optional_field = false, json_field = false, array_rows = false, enum_tag = false;
     size_t end = 0, alignment = 1, owned = 0;
     for (size_t i = 0; i < count; ++i) {
         XrtValueSlotSpec field = slots[i];
@@ -435,8 +442,9 @@ static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *s
              * certified by its own flag. Class-only rows remain separate. */
             if ((type->json_scalar && !spec->record_json_fields) ||
                 (xrt_value_spec_optional_i64(type) && !spec->record_scalar_optionals) ||
-                xrt_value_kind_is_atomic(type->kind) || xrt_value_spec_payloadless_sum(type) ||
-                class_optional_enum(type) || class_reference_array(type) || class_recursive_array(type) ||
+                xrt_value_kind_is_atomic(type->kind) ||
+                (record_enum_tag_field(type) ? !spec->record_enum_tags : class_optional_enum(type)) ||
+                class_reference_array(type) || class_recursive_array(type) ||
                 (inline_record_array(type) && (!snapshot || field.flags)) ||
                 xrt_value_plan_is_recursive_array_sum(field.type) ||
                 (field.flags && (writable_class_map(type) || class_string_matrix(type) ||
@@ -444,6 +452,7 @@ static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *s
             scalar_optional_field |= type->kind == XRT_VALUE_NULLABLE && scalar_optional(field.type);
             json_field |= type->json_scalar;
             array_rows |= snapshot;
+            enum_tag |= record_enum_tag_field(type);
         }
         dynamic |= type->dynamic_owners;
         if (field.flags && (!named || field.flags != XRT_VALUE_FIELD_MUTABLE ||
@@ -465,7 +474,8 @@ static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *s
     size_t required = named && spec->alignment > alignment ? spec->alignment : alignment;
     if (!required || (required & (required - 1))) return false;
     return (!spec->record_scalar_optionals || scalar_optional_field) &&
-        (!spec->record_json_fields || json_field) && spec->record_array_rows == array_rows && dynamic == spec->dynamic_owners &&
+        (!spec->record_json_fields || json_field) && spec->record_array_rows == array_rows &&
+        spec->record_enum_tags == enum_tag && dynamic == spec->dynamic_owners &&
         (!dynamic || zero_bytes_are_null()) &&
         owned == spec->owned_count && required == spec->alignment &&
         end <= SIZE_MAX - (required - 1) && spec->size == ((end + required - 1) & ~(required - 1));
@@ -580,7 +590,7 @@ XR_FUNC bool xrt_host_stat_row_matches(const XrtValuePlanSpec *spec) {
 static bool class_payload_valid(const XrtValuePlanSpec *spec) {
     if (!spec->element || spec->element->view.kind != XRT_VALUE_RECORD || spec->element->local_channel ||
         spec->element->view.record_scalar_optionals || spec->element->view.record_json_fields ||
-        spec->element->view.record_array_rows)
+        spec->element->view.record_array_rows || spec->element->view.record_enum_tags)
         return false;
     if (spec->class_storage == XR_NATIVE_DECLARATION_FILE_STAT)
         return !spec->class_parent && xrt_host_stat_row_matches(&spec->element->view);
@@ -745,8 +755,8 @@ static bool spec_valid(const XrtValuePlanSpec *spec, bool recursive_array, const
             spec->kind != XRT_VALUE_ENVIRONMENT &&
             !xrt_value_kind_has_fields(spec->kind)) ||
         (spec->json_scalar && spec->kind != XRT_VALUE_SUM) ||
-        ((spec->record_scalar_optionals || spec->record_json_fields || spec->record_array_rows) &&
-            spec->kind != XRT_VALUE_RECORD) ||
+        ((spec->record_scalar_optionals || spec->record_json_fields || spec->record_array_rows ||
+            spec->record_enum_tags) && spec->kind != XRT_VALUE_RECORD) ||
         (spec->net_wrapper_storage && !net_wrapper_storage_valid(spec)) ||
         (spec->task_local_key && !task_key_class_valid(spec)) ||
         (spec->context_snapshot && !context_class_valid(spec)) ||

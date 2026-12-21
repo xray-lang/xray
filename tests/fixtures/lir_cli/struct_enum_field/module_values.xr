@@ -1,0 +1,31 @@
+enum Alphabet { Standard, UrlSafe }
+
+struct Options {
+    alphabet: Alphabet = Alphabet.UrlSafe
+    padding: bool = true
+}
+
+const URL_SAFE = Options{ alphabet: Alphabet.UrlSafe, padding: false }
+const STANDARD = Options{ alphabet: Alphabet.Standard }
+var current = Options{}
+
+fn describe(options: Options) -> string {
+    const alphabet = match (options.alphabet) { Alphabet.Standard => "standard", Alphabet.UrlSafe => "url" }
+    return alphabet + " " + string(options.padding)
+}
+
+fn update() {
+    current.alphabet = Alphabet.Standard
+    current.padding = false
+}
+
+print(describe(URL_SAFE))
+print(describe(STANDARD))
+print(describe(current))
+update()
+print(describe(current))
+var copy = URL_SAFE
+copy.alphabet = Alphabet.Standard
+print(describe(copy))
+print(describe(URL_SAFE))
+print(URL_SAFE.alphabet == Alphabet.UrlSafe)
