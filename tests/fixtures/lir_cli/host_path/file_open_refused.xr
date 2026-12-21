@@ -1,4 +1,14 @@
-import { File } from io
+import { File, IoError, OpenMode, describe } from io
 import path
 
-print(File.openWrite(path.from("missing/child"), false) == null)
+fn attempt(name: string, mode: OpenMode) {
+    try { File.open(path.from(name), mode); print("opened") } catch (e: IoError) { print(describe(e)) }
+}
+
+attempt("missing/child", OpenMode.Truncate)
+attempt("missing/child", OpenMode.Append)
+attempt("missing", OpenMode.Read)
+attempt("目录", OpenMode.Read)
+attempt("目录", OpenMode.Truncate)
+attempt("file/child", OpenMode.Read)
+attempt("file\0ignored", OpenMode.Truncate)

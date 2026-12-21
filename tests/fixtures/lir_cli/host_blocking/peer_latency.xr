@@ -1,21 +1,21 @@
-import { File } from io
+import { File, OpenMode } from io
 import path
 import time
 
 fn blocked() -> i64 {
-    const file = File.open(path.from("data.fifo"))!
+    const file = try! File.open(path.from("data.fifo"))
     const other = go peer(time.nanos())
-    const bytes = file.read(1)!
-    file.close()
+    const bytes = try! file.read(1)
+    try! file.close()
     assert(len(bytes) == 1 && bytes[0] == 65)
     return await other
 }
 
 fn peer(start: i64) -> i64 {
     const waited = time.nanos() - start
-    const progress = File.openWrite(path.from("progress"), false)!
-    progress.writeString("${waited}", 0)
-    progress.close()
+    const progress = try! File.open(path.from("progress"), OpenMode.Truncate)
+    try! progress.writeString("${waited}")
+    try! progress.close()
     return 1
 }
 

@@ -3,7 +3,7 @@ import path
 
 nosuspend fn read() -> i64 {
     defer { print(14) }
-    return io.fileSize(path.from("file.txt"))
+    return io.exists(path.from("file.txt")) ? 7 : 0
 }
 
 nosuspend fn invoke(callback: nosuspend fn() -> i64) -> i64 {

@@ -29,6 +29,7 @@ typedef struct DirectoryOwned {
 #endif
     int descriptor;
     XrOsIoStatus failure;
+    int64_t refusal;
     bool ended;
     bool busy;
 } DirectoryOwned;
@@ -52,14 +53,13 @@ static void directory_free(void *context, void *memory) {
     query->policy->free(query->policy->context, memory);
 }
 
-static XrOsIoStatus directory_open_error(int error) {
-    switch (error) {
-    case EACCES: case EPERM: case ENOENT: case ENOTDIR: case ELOOP: case ENAMETOOLONG:
-        return XR_OS_IO_OK;
-    case EMFILE: case ENFILE: return XR_OS_IO_MEMORY_LIMIT;
-    case EOVERFLOW: return XR_OS_IO_OVERFLOW;
-    default: return io_errno_status(error);
-    }
+/* A refused read ends this cursor: IO, with the reason recorded. */
+static XrOsIoStatus directory_refused(int error) {
+    XrOsIoStatus status = io_errno_refused(error);
+    return status == XR_OS_IO_OK ? XR_OS_IO_IO : status;
+}
+static XrOsIoStatus directory_damaged(void) {
+    return directory_refused(EIO);
 }
 
 XR_FUNC XrOsIoStatus xr_os_io_directory_close(XrOsDirectoryOwner *owner) {
@@ -69,7 +69,7 @@ XR_FUNC XrOsIoStatus xr_os_io_directory_close(XrOsDirectoryOwner *owner) {
     if (state->busy) return XR_OS_IO_BAD_ARGUMENT;
 
     /* On Linux and Darwin the close error can follow descriptor retirement. */
-    XrOsIoStatus status = close(state->descriptor) == 0 ? XR_OS_IO_OK : io_errno_status(errno);
+    XrOsIoStatus status = close(state->descriptor) == 0 ? XR_OS_IO_OK : directory_refused(errno);
     XrOsIoPolicy policy = state->policy;
     owner->state = NULL;
     if (state->batch) policy.free(policy.context, state->batch);
@@ -101,7 +101,7 @@ XR_FUNC XrOsIoStatus xr_os_io_directory_open(const XrOsDirectoryRequest *request
             if (descriptor >= 0) break;
             int error = errno;
             if (error == EINTR) continue;
-            io_status(&io, directory_open_error(error));
+            io_status(&io, io_errno_refused(error));
             break;
         }
     }
@@ -160,18 +160,18 @@ static XrOsIoStatus directory_record(const DirectoryOwned *state, DirectoryRecor
     const unsigned char *entry = state->batch + state->offset;
     const size_t header = offsetof(struct dirent64, d_name);
     const size_t available = state->limit - state->offset;
-    if (available <= header) return XR_OS_IO_IO;
+    if (available <= header) return directory_damaged();
 
     uint16_t bytes;
     uint64_t inode;
     memcpy(&bytes, entry + offsetof(struct dirent64, d_reclen), sizeof(bytes));
-    if (bytes <= header || bytes > available || bytes % sizeof(uint64_t)) return XR_OS_IO_IO;
+    if (bytes <= header || bytes > available || bytes % sizeof(uint64_t)) return directory_damaged();
     memcpy(&inode, entry + offsetof(struct dirent64, d_ino), sizeof(inode));
     record->bytes = bytes;
     if (!inode) return XR_OS_IO_OK;
     const char *name = (const char *)entry + header;
     const char *end = memchr(name, 0, bytes - header);
-    if (!end || end == name) return XR_OS_IO_IO;
+    if (!end || end == name) return directory_damaged();
     record->name = name;
     record->length = (size_t)(end - name);
     return XR_OS_IO_OK;
@@ -205,31 +205,31 @@ static XrOsIoStatus directory_record(const DirectoryOwned *state, DirectoryRecor
     uint32_t bytes;
     attribute_set_t returned;
     size_t field = sizeof(bytes) + sizeof(returned);
-    if (available < field) return XR_OS_IO_IO;
+    if (available < field) return directory_damaged();
     memcpy(&bytes, entry, sizeof(bytes));
     /* The final group may lack padding when it consumes the remaining buffer. */
-    if (bytes < field || bytes > available || (bytes % 8 && state->remaining != 1)) return XR_OS_IO_IO;
+    if (bytes < field || bytes > available || (bytes % 8 && state->remaining != 1)) return directory_damaged();
     memcpy(&returned, entry + sizeof(bytes), sizeof(returned));
     if ((returned.commonattr & ~(ATTR_CMN_RETURNED_ATTRS | ATTR_CMN_ERROR | ATTR_CMN_NAME)) ||
-        returned.volattr || returned.dirattr || returned.fileattr || returned.forkattr) return XR_OS_IO_IO;
+        returned.volattr || returned.dirattr || returned.fileattr || returned.forkattr) return directory_damaged();
 
     if (returned.commonattr & ATTR_CMN_ERROR) {
         uint32_t error;
-        if (bytes - field < sizeof(error)) return XR_OS_IO_IO;
+        if (bytes - field < sizeof(error)) return directory_damaged();
         memcpy(&error, entry + field, sizeof(error));
-        if (error) return error <= INT_MAX ? io_errno_status((int)error) : XR_OS_IO_IO;
+        if (error) return error <= INT_MAX ? directory_refused((int)error) : directory_damaged();
         field += sizeof(error);
     }
     attrreference_t reference;
-    if (!(returned.commonattr & ATTR_CMN_NAME) || bytes - field < sizeof(reference)) return XR_OS_IO_IO;
+    if (!(returned.commonattr & ATTR_CMN_NAME) || bytes - field < sizeof(reference)) return directory_damaged();
     memcpy(&reference, entry + field, sizeof(reference));
-    if (reference.attr_dataoffset < 0) return XR_OS_IO_IO;
+    if (reference.attr_dataoffset < 0) return directory_damaged();
     size_t offset = (size_t)reference.attr_dataoffset;
     size_t length = reference.attr_length;
     if (offset < sizeof(reference) || offset % sizeof(uint32_t) || offset > bytes - field ||
-        length < 2 || length > bytes - field - offset) return XR_OS_IO_IO;
+        length < 2 || length > bytes - field - offset) return directory_damaged();
     const char *name = (const char *)entry + field + offset;
-    if (memchr(name, 0, length) != name + length - 1) return XR_OS_IO_IO;
+    if (memchr(name, 0, length) != name + length - 1) return directory_damaged();
     *record = (DirectoryRecord){name, length - 1, bytes};
     return XR_OS_IO_OK;
 }
@@ -248,13 +248,13 @@ static XrOsIoStatus directory_fetch(DirectoryOwned *state, DirectoryQuery *query
         if (!count) { state->ended = true; return XR_OS_IO_END; }
         if (count > 0) {
             state->offset = 0;
-            return directory_accept_batch(state, (size_t)count) ? XR_OS_IO_OK : XR_OS_IO_IO;
+            return directory_accept_batch(state, (size_t)count) ? XR_OS_IO_OK : directory_damaged();
         }
         if (error == DIRECTORY_SMALL_BATCH) {
             XrOsIoStatus status = directory_resize(state);
             if (status != XR_OS_IO_OK) return status;
         } else if (error != EINTR) {
-            return io_errno_status(error);
+            return directory_refused(error);
         }
     }
     return XR_OS_IO_CANCELLED;
@@ -267,8 +267,10 @@ static bool directory_dot_name(const DirectoryRecord *record) {
 
 static XrOsIoStatus directory_publish(const DirectoryOwned *state, DirectoryQuery *query,
     const DirectoryRecord *record, XrOsDirectoryText *output) {
-    if (xr_utf8_core_scan_strict((const uint8_t *)record->name, record->length).error != XR_UTF8_OK)
-        return XR_OS_IO_BAD_ARGUMENT;
+    if (xr_utf8_core_scan_strict((const uint8_t *)record->name, record->length).error != XR_UTF8_OK) {
+        xr_io_refuse(XR_IO_INVALID_UTF8);
+        return XR_OS_IO_IO;
+    }
     XrIoContext io = {&state->policy, XR_OS_IO_OK};
     char *name = io_alloc(&io, record->length + 1);
     if (!name) {
@@ -307,11 +309,17 @@ XR_FUNC XrOsIoStatus xr_os_io_directory_next(XrOsDirectoryOwner *owner,
         return XR_OS_IO_BAD_ARGUMENT;
     DirectoryOwned *state = owner->state;
     if (state->busy) return XR_OS_IO_BAD_ARGUMENT;
-    if (state->failure != XR_OS_IO_OK) return state->failure;
+    if (state->failure != XR_OS_IO_OK) {
+        if (state->failure == XR_OS_IO_IO) xr_io_refuse(state->refusal);
+        return state->failure;
+    }
     state->busy = true;
     DirectoryQuery query = {&state->policy, context, current};
     XrOsIoStatus status = directory_next(state, &query, output);
-    if (status != XR_OS_IO_OK && status != XR_OS_IO_END) state->failure = status;
+    if (status != XR_OS_IO_OK && status != XR_OS_IO_END) {
+        state->failure = status;
+        state->refusal = xr_io_refusal();
+    }
     state->busy = false;
     return status;
 }

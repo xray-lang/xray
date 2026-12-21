@@ -1,18 +1,18 @@
-import { File } from io
+import { File, OpenMode } from io
 import path
 
 fn blocked() -> i64 {
-    const file = File.openWrite(path.from("data.fifo"), true)!
+    const file = try! File.open(path.from("data.fifo"), OpenMode.Append)
     const other = go peer()
-    const written = file.writeString("A", 0)
-    file.close()
-    print(written)
+    try! file.writeString("A")
+    try! file.close()
+    print(1)
     return await other
 }
 
 fn peer() -> i64 {
-    const progress = File.openWrite(path.from("progress"), false)!
-    progress.close()
+    const progress = try! File.open(path.from("progress"), OpenMode.Truncate)
+    try! progress.close()
     return 1
 }
 

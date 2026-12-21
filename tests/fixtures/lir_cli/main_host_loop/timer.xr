@@ -1,4 +1,4 @@
-import { File, realpath } from io
+import { realpath, writeFile } from io
 import path
 import time
 
@@ -7,10 +7,9 @@ fn publish() {
     print("timer start")
     time.sleep(5)
     assert(Task.isMain())
-    assert(realpath(path.from(".")) != null)
+    assert(path.isAbsolute(try! realpath(path.from("."))))
     print("timer resume")
-    const marker = File.openWrite(path.from("host.done"), false)!
-    assert(marker.close())
+    try! writeFile(path.from("host.done"), "")
 }
 
 print("guest root")

@@ -1,10 +1,10 @@
-// A root the host cannot use is the leaf's null result, not an execution
-// failure: the program continues and reports the empty optional.
+// A root the host cannot use is an ordinary error: the program continues.
 import io
+import { IoError } from io
 
-fn main() {
-    const made = io.tempFile()
-    print("made=" + string(made == null))
+try {
+    io.createTempFile()
+    print("made")
+} catch (e: IoError) {
+    print(io.describe(e))
 }
-
-main()

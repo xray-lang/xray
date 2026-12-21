@@ -4,7 +4,7 @@ endif()
 foreach(mode injected production)
     add_executable(test_windows_path_${mode}
         "${CMAKE_CURRENT_LIST_DIR}/windows_path_owner/test_windows_path.c"
-        "${PROJECT_SOURCE_DIR}/src/base/xio_policy.c"
+        "${PROJECT_SOURCE_DIR}/src/base/xio_policy.c" "${PROJECT_SOURCE_DIR}/src/base/xio_refusal.c"
         "${PROJECT_SOURCE_DIR}/src/base/xfileio.c"
         "${PROJECT_SOURCE_DIR}/src/os/win/fs_win.c"
         "${PROJECT_SOURCE_DIR}/src/os/win/dir_win.c"

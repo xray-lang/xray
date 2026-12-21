@@ -86,7 +86,8 @@ def main() -> None:
             "cleanup_loop_path_formal": b"1\n1\n0\n-1\n",
             "cleanup_loop_checked_array": b"1\n1\n0\n-1\n",
             "cleanup_loop_optional_array": b"true\n0\ntrue\n0\ntrue\n1\nmarker\n",
-            "read_dir_real_names": f"4\n.hidden\nalpha\nzeta\n{name}\n0\ntrue\ntrue\n".encode(),
+            "read_dir_real_names": (f"4\n.hidden\nalpha\nzeta\n{name}\n0\nno such file: missing\n"
+                                    "not a directory: one/alpha\n").encode(),
             "cleanup_managed_exit": b"23\n",
             "cleanup_cross_frame": b"71\n23\n",
             "cleanup_loop_checked_array_prior_owner": b"2\n",

@@ -1,0 +1,2 @@
+export enum Refusal{None}
+export final class Sink{bytes:Array<u8>;init(){this.bytes=[]};static open(n:i64)throws(Refusal)->Sink{if(n<0){throw Refusal.None};return Sink()};take(v:Slice<u8>){this.bytes.appendFrom(v)}}

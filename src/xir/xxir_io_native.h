@@ -50,7 +50,8 @@ static const XirIoNativeContract xir_io_file_contracts[]={
     {XR_NATIVE_CALLABLE_IO_FILE_WRITE_STR,3,0,"__fileWriteStr","(file: __FileStorage, data: string, offset: i64): i64"},
     {XR_NATIVE_CALLABLE_IO_FILE_FLUSH,1,0,"__fileFlush","(file: __FileStorage): bool"},
     {XR_NATIVE_CALLABLE_IO_FILE_CLOSE,1,0,"__fileClose","(file: __FileStorage): bool"},
-    {XR_NATIVE_CALLABLE_IO_FILE_STANDARD,1,0,"__fileStandard","(stream: i64): __FileStorage"}
+    {XR_NATIVE_CALLABLE_IO_FILE_STANDARD,1,0,"__fileStandard","(stream: i64): __FileStorage"},
+    {XR_NATIVE_CALLABLE_IO_REFUSAL,0,0,"__ioRefusal","(): i64"}
 };
 /* Exact result and parameter terms for the descriptor leaves, in contract order. */
 typedef struct XirIoFileTerms {
@@ -66,7 +67,8 @@ static const XirIoFileTerms xir_io_file_terms[]={
     {XR_NATIVE_CALLABLE_IO_FILE_WRITE_STR,XR_NATIVE_TERM_I64,{XR_NATIVE_TERM_FILE_STORAGE,XR_NATIVE_TERM_STRING,XR_NATIVE_TERM_I64},"i64"},
     {XR_NATIVE_CALLABLE_IO_FILE_FLUSH,XR_NATIVE_TERM_BOOL,{XR_NATIVE_TERM_FILE_STORAGE},"bool"},
     {XR_NATIVE_CALLABLE_IO_FILE_CLOSE,XR_NATIVE_TERM_BOOL,{XR_NATIVE_TERM_FILE_STORAGE},"bool"},
-    {XR_NATIVE_CALLABLE_IO_FILE_STANDARD,XR_NATIVE_TERM_FILE_STORAGE,{XR_NATIVE_TERM_I64},"__FileStorage"}
+    {XR_NATIVE_CALLABLE_IO_FILE_STANDARD,XR_NATIVE_TERM_FILE_STORAGE,{XR_NATIVE_TERM_I64},"__FileStorage"},
+    {XR_NATIVE_CALLABLE_IO_REFUSAL,XR_NATIVE_TERM_I64,{XR_NATIVE_TERM_UNADMITTED},"i64"}
 };
 static inline const XirIoFileTerms *xir_io_file_terms_of(uint32_t id) {
     for(uint32_t n=0;n<sizeof(xir_io_file_terms)/sizeof(*xir_io_file_terms);++n)
@@ -169,7 +171,7 @@ static inline bool xir_io_file_native_signature(uint32_t id,const XrXirTypes *ty
         m->lowered || m->receiver!=XR_NATIVE_RECEIVER_READ || m->operation!=XR_NATIVE_OPERATION_NONE ||
         m->allocation!=XR_NATIVE_ALLOCATION_UNKNOWN || !m->failures || *m->failures ||
         m->ownership!=XR_NATIVE_RESULT_OWNERSHIP_OWNED || m->result!=terms->result_term ||
-        m->parameter_count!=contract->count || count!=m->parameter_count || !parameters ||
+        m->parameter_count!=contract->count || count!=m->parameter_count || (count && !parameters) ||
         !xir_io_call_type(types,terms->result_term,result) || error!=XR_XIR_NEVER)return false;
     for(uint32_t p=0;p<count;++p)
         if(!m->parameters || m->parameters[p].type!=terms->parameter_terms[p] ||
@@ -216,14 +218,20 @@ static inline bool xir_io_native_signature(uint32_t id,const XrXirTypes *types,
     }
     return true;
 }
+/* io/_host.xr owns what the io and os modules share: the reason of a refused
+ * request and the working directory. Every other leaf belongs to io/io.xr. */
+static inline bool xir_io_host_leaf(uint32_t id) {
+    return id==XR_NATIVE_CALLABLE_IO_REFUSAL || id==XR_NATIVE_CALLABLE_IO_CHDIR;
+}
 static inline bool xir_io_native_module_scope(const XrXirDeclarations *scope,uint32_t function,uint32_t count) {
-    static const char identity[]="stdlib-module-v1:module=2:io:path=8:io/io.xr";
     if(!scope || !scope->functions || !scope->modules || function>=count)return false;
+    const char *identity=xir_io_host_leaf(scope->functions[function].native_callable)?
+        "stdlib-module-v1:module=2:io:path=11:io/_host.xr":"stdlib-module-v1:module=2:io:path=8:io/io.xr";
     uint32_t caller=scope->functions[function].module;
     if(caller>=scope->module_count)return false;
     const XrXirSourceModule *module=scope->modules+caller;
-    return module->name && module->name_length==sizeof(identity)-1 && !module->lexical_scope &&
-        !memcmp(module->name,identity,sizeof(identity)-1);
+    return module->name && module->name_length==strlen(identity) && !module->lexical_scope &&
+        !memcmp(module->name,identity,module->name_length);
 }
 static inline bool xir_io_native_scope(const XrXirDeclarations *scope,const XrXirTypes *types,
     uint32_t function,uint32_t count,XrXirType path,uint32_t *field) {

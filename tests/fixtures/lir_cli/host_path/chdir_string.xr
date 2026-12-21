@@ -1,3 +1,3 @@
-import io
+import os
 
-print(io.chdir("目录"))
+try! os.chdir("目录")

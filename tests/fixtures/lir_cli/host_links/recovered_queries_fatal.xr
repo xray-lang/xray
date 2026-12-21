@@ -1,16 +1,12 @@
 import io
+import { IoError } from io
 import path
 
 fn checked() {
-    const resolved = io.realpath(path.Path("."))
-    assert(resolved != null)
-    const previous = resolved!
-    {
-        assert(io.tempFile() == null)
-        assert(io.tempDir() == null)
-        assert(io.readlink(path.Path(".")) == null)
-        assert(false, "queries complete")
-    }
+    const previous = try! io.realpath(path.Path("."))
+    try { io.createTempFile() } catch (e: IoError) { print(io.describe(e)) }
+    try { io.createTempDir() } catch (e: IoError) { print(io.describe(e)) }
+    assert(false, "queries complete")
     print(path.isAbsolute(previous))
 }
 

@@ -1,7 +1,7 @@
-import { cwd as currentDir } from io
+import { getcwd as currentDir } from os
 
-fn xray_no_alloc_io_cwd_selective_reject() -> Path {
+fn xray_no_alloc_os_getcwd_selective_reject() -> string {
     return currentDir()
 }
 
-print(xray_no_alloc_io_cwd_selective_reject())
+print(xray_no_alloc_os_getcwd_selective_reject())

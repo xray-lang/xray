@@ -2430,8 +2430,8 @@ static LowerGuardOwners lower_scope_guard_owners(LowerFunction *f, uint32_t fron
  * which the selected edges move or retire. */
 static bool lower_invoke_owner_parameter(const Lower *c, XrXirType type) {
     XrLirType carrier = lower_type(c, type);
-    if (xr_lir_invoke_string_array_enum(c->module, carrier))
-        return xr_xir_type_is_enum(c->source->types, type);
+    if (xr_xir_type_is_enum(c->source->types, type) &&
+        xr_lir_invoke_owned_sum_type(c->module, carrier)) return true;
     if ((xr_lir_invoke_scalar_union(c->module, carrier) || xr_lir_invoke_collection_union(c->module, carrier) ||
             xr_lir_invoke_record_union(c->module, carrier)) &&
         !xir_json_encoding_union(c->source->types, type)) return false;
@@ -2573,7 +2573,7 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
             continue;
         }
         if (lower_invoke_owner_parameter(c, type)) {
-            if ((indirect || lower_empty_error(error)) && xr_lir_invoke_string_array_enum(c->module, carrier))
+            if ((indirect || lower_empty_error(error)) && xr_lir_invoke_owned_sum_type(c->module, carrier))
                 return false;
             const XrXirTypes *types = c->source->types;
             if (xr_xir_operand_type(f, argument) != type ||
@@ -4189,13 +4189,15 @@ static XrLirExternKind lower_host_external(const Lower *c, uint32_t function) {
     uint32_t id = c->source->declarations->functions[function].native_callable;
     if (!(id == XR_NATIVE_CALLABLE_SYS_THREAD_YIELD || id == XR_NATIVE_CALLABLE_OS_TOTAL_MEMORY ||
         id == XR_NATIVE_CALLABLE_OS_FREE_MEMORY || id == XR_NATIVE_CALLABLE_OS_UPTIME ||
-        id == XR_NATIVE_CALLABLE_OS_GETPID || id == XR_NATIVE_CALLABLE_OS_PPID || xir_runtime_native_id(id)) ||
+        id == XR_NATIVE_CALLABLE_OS_GETPID || id == XR_NATIVE_CALLABLE_OS_PPID ||
+        id == XR_NATIVE_CALLABLE_IO_REFUSAL || xir_runtime_native_id(id)) ||
         xir_native_callable_verify(c->source, function) != XR_XIR_OK) return XR_LIR_EXTERN_NONE;
     switch (id) {
     case XR_NATIVE_CALLABLE_OS_TOTAL_MEMORY: return XR_LIR_EXTERN_OS_TOTAL_MEMORY;
     case XR_NATIVE_CALLABLE_OS_FREE_MEMORY: return XR_LIR_EXTERN_OS_FREE_MEMORY;
     case XR_NATIVE_CALLABLE_OS_GETPID: return XR_LIR_EXTERN_OS_GETPID;
     case XR_NATIVE_CALLABLE_OS_PPID: return XR_LIR_EXTERN_OS_PPID;
+    case XR_NATIVE_CALLABLE_IO_REFUSAL: return XR_LIR_EXTERN_IO_REFUSAL;
     case XR_NATIVE_CALLABLE_OS_UPTIME: return XR_LIR_EXTERN_OS_UPTIME;
     case XR_NATIVE_CALLABLE_SYS_THREAD_YIELD: return XR_LIR_EXTERN_SYS_THREAD_YIELD;
     case XR_NATIVE_CALLABLE_RUNTIME_LIVE_HANDLES: return XR_LIR_EXTERN_RUNTIME_LIVE_HANDLES;

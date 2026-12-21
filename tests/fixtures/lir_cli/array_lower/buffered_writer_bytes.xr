@@ -1,18 +1,20 @@
-import { BufWriter } from io
+import { BufWriter, File, OpenMode, readFileBytes, remove } from io
 import path
 
 fn example() {
-    var writer = BufWriter(path.from("unused"), 2)
-    var input: Array<u8> = [65 as u8, 66 as u8]
-    print(writer.writeBytes(input))
-    var snapshot = writer.bytes()
-    print(writer.write(snapshot[:]))
-    print(writer.size())
-    print(len(snapshot))
-    print(writer.bytes()[3])
-    writer.reset()
-    print(writer.size())
-    print(len(snapshot))
+    const target = path.from("buffered-writer-bytes.tmp")
+    const writer = BufWriter(try! File.open(target, OpenMode.Truncate), 4)
+    const input: Array<u8> = [65 as u8, 66 as u8, 67 as u8]
+    try! writer.write(input[:])
+    try! writer.write(input[1:])
+    print(len(try! readFileBytes(target)))
+    try! writer.write(input[:0])
+    try! writer.close()
+    const written = try! readFileBytes(target)
+    print(len(written))
+    print(written[3])
+    print(written[4])
+    try! remove(target)
 }
 
 example()

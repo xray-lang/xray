@@ -10,14 +10,10 @@
 
 #include "../os_fs.h"
 #include "../../base/xwindows_utf8.h"
-#include "../../shared/xr_io_core.h"
 #include <io.h>
+#include <limits.h>
 #include <sys/stat.h>
 
-static bool mutation_errno_refused(int error) {
-    return error == EACCES || error == EPERM || error == EINVAL || error == ENOENT ||
-        error == ENOTDIR || error == ENAMETOOLONG || error == ERANGE;
-}
 XR_FUNC XrOsIoStatus xr_os_io_chdir(const XrOsIoPolicy *policy, const char *path,
     bool (*current)(void *context), bool *output) {
     if (!io_policy_valid(policy) || !path || !output) return XR_OS_IO_BAD_ARGUMENT;
@@ -31,10 +27,7 @@ XR_FUNC XrOsIoStatus xr_os_io_chdir(const XrOsIoPolicy *policy, const char *path
         else {
             SetLastError(ERROR_SUCCESS);
             changed = SetCurrentDirectoryW(wide) != 0;
-            if (!changed) {
-                DWORD error = GetLastError();
-                if (!xr_win_path_error_refused(error)) io_status(&io, io_windows_status(error));
-            }
+            if (!changed) io_status(&io, io_windows_refused(GetLastError()));
         }
     }
     io_free(&io, wide);
@@ -43,9 +36,9 @@ XR_FUNC XrOsIoStatus xr_os_io_chdir(const XrOsIoPolicy *policy, const char *path
 }
 XR_FUNC XrOsIoStatus xr_os_io_chmod(const XrOsIoPolicy *policy, const char *path, int64_t mode_value,
     bool (*current)(void *context), bool *output) {
-    int mode = 0;
-    if (!io_policy_valid(policy) || !path || !output || !xr_io_core_chmod_mode(mode_value, &mode))
+    if (!io_policy_valid(policy) || !path || !output || mode_value < 0 || mode_value > INT_MAX)
         return XR_OS_IO_BAD_ARGUMENT;
+    const int mode = (int)mode_value;
     if (current && !current(policy->context)) return XR_OS_IO_CANCELLED;
     XrIoContext io = {policy, XR_OS_IO_OK}; wchar_t *wide = NULL;
     bool refused = false, changed = false;
@@ -56,7 +49,7 @@ XR_FUNC XrOsIoStatus xr_os_io_chmod(const XrOsIoPolicy *policy, const char *path
         else {
             errno = 0;
             changed = _wchmod(wide, mode) == 0;
-            if (!changed && !mutation_errno_refused(errno)) io_status(&io, io_errno_status(errno));
+            if (!changed) io_status(&io, io_errno_refused(errno));
         }
     }
     io_free(&io, wide);

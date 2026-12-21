@@ -145,10 +145,14 @@ static bool lower_class_target_fits(const Lower *c, const XrXirFunction *body,
         if (call->op == XR_XIR_INVOKE_INDIRECT && lower_invoke_array_ref(c, expected)) continue;
         bool read_json_object = call->op == XR_XIR_INVOKE_INDIRECT &&
             xr_xir_json_object_type(c->source->types, expected);
+        /* The checked call itself decides which struct and enum values it can
+         * borrow, after their physical types are received. */
+        bool read_value = exact && call->op == XR_XIR_INVOKE_INDIRECT &&
+            (xr_xir_type_is_enum(c->source->types, expected) || xr_xir_type_is_struct(c->source->types, expected));
         bool read_array = call->op != XR_XIR_INVOKE_INDIRECT &&
             xr_xir_type_is_array(c->source->types, expected);
         if ((expected != XR_XIR_I64 && expected != XR_XIR_BOOL && expected != XR_XIR_STRING &&
-            !xr_xir_type_is_class(c->source->types, expected) && !read_json_object && !read_array &&
+            !xr_xir_type_is_class(c->source->types, expected) && !read_json_object && !read_array && !read_value &&
             !(exact && call->op == XR_XIR_CALL_INDIRECT &&
                 lower_class_payloadless_read(c, target->function, p + 1, expected))) ||
             xr_xir_declared_parameter_mode(c->source->types, expected, callee->consume_parameters,
@@ -290,7 +294,11 @@ static bool lower_class_calls_plan(Lower *c, uint32_t function) {
     LowerClassCallPlan *plan = &c->class_calls[function];
     plan->planned = true;
     XirLexicalFunction lexical = {0};
-    if (xr_xir_compile_lexical_function(closed,function,&lexical) != XR_XIR_OK) return true;
+    /* Lexical facts only show that a method value has a name. A body without
+     * them still calls directly: a call right after its only reference sees
+     * the receiver of that reference, named or not. */
+    XrXirStatus resolved = xr_xir_compile_lexical_function(closed,function,&lexical);
+    if (resolved != XR_XIR_OK && resolved != XR_XIR_UNRESOLVED) return true;
 
     uint8_t *uses = xir_compile_calloc(context,body->instruction_count,1,&status);
     if (!lower_class_call_status(c,status)) return false;

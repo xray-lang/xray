@@ -19,6 +19,7 @@ import crypto
 import http2
 import { Http2Error } from http2
 import io
+import { IoError } from io
 import net
 import { DialOptions, NetConn, NetError, NetListener } from net
 import path as pathutil
@@ -1084,13 +1085,10 @@ export class FormData {
         return true
     }
 
-    appendFile(name: string, path: Path) -> bool {
-        var data = io.readFile(path)
-        if (data == null) { return false }
-
-        var content = data!
-        var size = len(content.bytes())
-        if (size <= 0) { return false }
+    // False means a size limit; a file that cannot be read throws.
+    appendFile(name: string, path: Path) throws(IoError) -> bool {
+        const content = io.readFile(path)
+        const size = len(content.bytes())
         if (_limitExceeded(this.maxFileSize, 0, size)) { return false }
         if (_limitExceeded(this.maxTotalSize, this.totalSize, size)) { return false }
 

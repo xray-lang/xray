@@ -23,9 +23,8 @@ fn worker() {
     rendezvous()
     const pipe = sys.Pipe.open()!
     assert(pipe.close())
-    assert(io.realpath(path.from(".")) != null)
-    const temp = io.tempFile()!
-    assert(io.remove(temp))
+    assert(path.isAbsolute(try! io.realpath(path.from("."))))
+    try! io.remove(try! io.createTempFile())
     const snapshot = os.environ()
     assert(snapshot["XRAY_WORKERS"] == "1")
     print("pipe published and retired")

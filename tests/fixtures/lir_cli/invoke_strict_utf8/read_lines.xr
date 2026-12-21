@@ -1,0 +1,20 @@
+import { BufReader, File, IoError, describe, writeFileBytes } from io
+import path
+
+fn run() throws(IoError) {
+    const target = path.from("strict-lines.bin")
+    const bytes: Array<u8> = [97, 13, 10, 13, 10, 206, 169, 10, 65, 255, 10, 98, 10, 99]
+    writeFileBytes(target, bytes[:])
+    const reader = BufReader(File.open(target))
+    print(reader.readLine() ?? "missing")
+    print((reader.readLine() ?? "missing") == "")
+    print(reader.readLine() ?? "missing")
+    // The refused line is read; the reader goes on with the next one.
+    try { print(reader.readLine() ?? "missing") } catch (e: IoError) { print(describe(e)) }
+    print(reader.readLine() ?? "missing")
+    print(reader.readLine() ?? "missing")
+    print(reader.readLine() == null)
+    print(reader.readLine() == null)
+}
+
+try! run()

@@ -84,6 +84,8 @@ typedef struct EffectCheckNode {
     bool task_creation, sync_cancel, sync_cancel_capture, restricted, conversion, type_bound, refined_type_bound;
     uint8_t refined_conversion;
     bool queued, deferred, cell_parameter, spawn, tuple, capture_contents, access_denied, value_upper, contents_value;
+    /* A call through a value stays open until every target is linked. */
+    bool access_open;
     /* ACCESS, ORIGIN and WRITE module terms; see xxir_effect_module_access.inc.c. */
     uint32_t module_seeds, module_sets[3];
 } EffectCheckNode;
@@ -1179,7 +1181,10 @@ static bool effect_check_instruction_metadata(EffectCheckBuild *build, uint32_t 
     if (control.suspend == XR_XIR_EFFECT_MAY) effect_check_suspend_seed(build->roots, row.root, 2, i);
     if (xr_xir_op_is_spawn(op->op) || op->op == XR_XIR_TASK_TIMEOUT || op->op == XR_XIR_CHANNEL_PRODUCE ||
         op->op == XR_XIR_CHANNEL_MERGE) build->roots->node[row.root].task_creation = true;
-    if (!effect_default_access_local(function,op) && !effect_default_access_scalar_slot(build->module,f,op))
+    if (op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE_INDIRECT)
+        build->roots->node[row.root].access_open=true;
+    else if (!effect_default_access_local(function,op) && !effect_default_access_value(build->module->types,function,op) &&
+        !effect_default_access_scalar_slot(build->module,f,op))
         build->roots->node[row.root].access_denied=true;
     const XrXirTypeNode *suspend_signature = xr_xir_callable_signature(build->module->types, op->type);
     bool callable = suspend_signature != NULL;
@@ -2447,6 +2452,11 @@ static XrXirStatus effect_check_effect_projection(EffectCheckBuild *build) {
     EffectCheckedRoots *roots = build->roots;
     for (uint32_t p = 0; p < roots->pending_count; ++p) {
         if (!effect_check_poll(build)) return build->status;
+        if (roots->pending[p].kind == EFFECT_CHECK_HIGHER_ORDER)
+            roots->node[roots->pending[p].node].access_open = false;
+    }
+    for (uint32_t p = 0; p < roots->pending_count; ++p) {
+        if (!effect_check_poll(build)) return build->status;
         EffectCheckPending *pending = &roots->pending[p];
         if (pending->kind != EFFECT_CHECK_HIGHER_ORDER) continue;
         for (uint32_t a = roots->node[pending->node].aliases; a != UINT32_MAX; a = roots->alias[a].next)
@@ -2466,6 +2476,7 @@ static XrXirStatus effect_check_effect_projection(EffectCheckBuild *build) {
             effect_check_precise_capture, &resolve, &complete, &remainder);
         if (build->status != XR_XIR_OK) return build->status;
         effect_check_indirect_sync_cancel(roots, pending);
+        if (!complete || resolve.foreign) roots->node[pending->node].access_open = true;
         if ((!complete || resolve.foreign) && pending->result != UINT32_MAX)
             effect_check_derived_seed(roots, pending->result,
                 effect_check_type_mask(effect_check_types_read(build), pending->result_type),
@@ -2747,7 +2758,7 @@ static bool effect_check_scoped_callback(EffectCheckedRoots *roots, const Effect
     if (callback->parameters != 1 || callback->words != 1) return false;
     uint64_t cell = UINT64_C(1) << (EFFECT_ROOT_FACTS + callback->parameters);
     return !node->deferred &&
-        !node->access_denied && !(effect_check_bits(roots, callback->root)[0] & ~cell);
+        !node->access_denied && !node->access_open && !(effect_check_bits(roots, callback->root)[0] & ~cell);
 }
 static bool effect_check_apply(EffectCheckedRoots *roots, uint32_t output, const EffectCheckCall *call) {
     if (call->fixed_effects) return false;
@@ -2955,7 +2966,7 @@ static bool effect_check_evaluate(EffectCheckedRoots *roots, uint32_t node) {
     for (uint32_t c = roots->node[node].calls; c != UINT32_MAX; c = roots->call[c].next)
         changed |= effect_check_apply(roots, node, &roots->call[c]);
     uint8_t mask = roots->node[node].closed | (uint8_t)(effect_check_bits(roots, node)[0] & EFFECT_ROOT_MASK);
-    bool access_denied = roots->node[node].access_denied;
+    bool access_denied = roots->node[node].access_denied || (node == root && roots->node[node].access_open);
     if (roots->node[node].deferred) mask |= EFFECT_ROOT_UNRESOLVED;
     for (uint32_t a = roots->node[node].aliases; a != UINT32_MAX; a = roots->alias[a].next) {
         if (!roots->alias[a].root) continue;

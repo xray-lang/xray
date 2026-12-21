@@ -94,6 +94,10 @@ static XrOsIoStatus directory_billing_status(XrtManagedStatus status) {
 XR_FUNC XrOsIoStatus xrt_host_directory_open(XrOsPathSpan path, int64_t *token) {
     XrtValueRoot *root = xrt_value_root_active();
     if (!root || root->implicit || !path.text || !token) return XR_OS_IO_BAD_ARGUMENT;
+    if (!xrt_host_io_begin(path.text, path.length)) {
+        *token = 0;
+        return XR_OS_IO_OK;
+    }
 #if defined(XR_OS_WINDOWS) || defined(XR_OS_LINUX) || defined(XR_OS_MACOS)
     const XrtHostExecutionControl *control = xrt_execution_host_control();
     if (control && !control->current(control->context)) return XR_OS_IO_CANCELLED;
@@ -176,6 +180,7 @@ XR_FUNC XrOsIoStatus xrt_host_directory_next(int64_t token, XrtHostDirectoryName
     XrtValueRoot *root = xrt_value_root_active();
     if (!root || root->implicit || token <= 0 || !output || output->text.bytes ||
         output->text.length || output->billing) return XR_OS_IO_BAD_ARGUMENT;
+    xr_io_refuse(XR_IO_DONE);
 #if defined(XR_OS_WINDOWS) || defined(XR_OS_LINUX) || defined(XR_OS_MACOS)
     XrtBillingOwner *billing = NULL;
     XrtHostDirectories *list = xrt_native_values_directories(root, &billing);

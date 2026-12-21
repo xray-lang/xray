@@ -1,7 +1,7 @@
 {
   "temp_directory_created": {
     "exit": 0,
-    "stdout": "made=true\nexists=true\nnamed=true\nsecond=true\ndiffers=true\n",
+    "stdout": "directory=true\nempty=true\nnamed=true\ndiffers=true\n",
     "stderr": "",
     "temp_directories": 2
   },
@@ -10,7 +10,7 @@
   },
   "temp_directory_refused": {
     "exit": 0,
-    "stdout": "made=true\n",
+    "stdout": "no such file: missing-temp-root\n",
     "stderr": "",
     "set_env": {
       "TEMP": "missing-temp-root",

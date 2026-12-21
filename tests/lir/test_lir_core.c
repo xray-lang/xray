@@ -261,7 +261,8 @@ static void scalar_union_invoke_shape(void) {
     OK(xr_lir_sum_type(module, owned, 1, empty_arm, 2, &missing));
     CHECK(xr_lir_invoke_scalar_union(module, owned_union) && xr_lir_invoke_edge_owner_type(module, owned_union));
     CHECK(xr_lir_invoke_scalar_union(module, scalar_union) && !xr_lir_invoke_edge_owner_type(module, scalar_union));
-    CHECK(!xr_lir_invoke_scalar_union(module, repeated) && !xr_lir_invoke_edge_owner_type(module, repeated));
+    /* An enum may carry the same owner in several members; a union may not. */
+    CHECK(!xr_lir_invoke_scalar_union(module, repeated) && xr_lir_invoke_edge_owner_type(module, repeated));
     CHECK(!xr_lir_invoke_scalar_union(module, missing) && !xr_lir_invoke_edge_owner_type(module, missing));
     xr_lir_module_destroy(module);
 }

@@ -9,12 +9,17 @@
 #ifndef XNATIVE_HOST_IO_H
 #define XNATIVE_HOST_IO_H
 #include "base/xio_policy.h"
+#include "base/xio_refusal.h"
 #include "shared/xr_value_status.h"
 #include "xray_native_string_value.h"
 #include "xray_native_managed.h"
 
 XR_FUNC XrOsIoPolicy xrt_host_io_policy(XrtBillingOwner *);
 XR_FUNC XrXirValueStatus xrt_host_io_failure(XrOsIoStatus);
+/* Starts one file request on this thread: forgets the last refusal, and
+ * refuses a path no file system can name. The request records its own refusal
+ * with xr_io_refuse, where xrt_io_refusal reads it. */
+XR_FUNC bool xrt_host_io_begin(const char *path, size_t length);
 /* Runtime resource tokens never recycle or alias another resource family. */
 XR_FUNC int64_t xrt_host_token_reserve(unsigned consecutive);
 /* Private entry shared by the register VM and matching generated C. */

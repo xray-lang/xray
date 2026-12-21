@@ -1,0 +1,9 @@
+import { File, writeStdout } from io
+
+const output = File.stdout()
+for (var i = 0; i < 300; i++) {
+    print("print ${i}")
+    try! output.writeString("file ${i}\n")
+    print("again ${i}")
+    try! writeStdout("module ${i}\n")
+}

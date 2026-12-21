@@ -35,7 +35,7 @@ if(WIN32 OR XR_XIR_POSIX_SDK_ARCHITECTURE)
     endif()
     if(WIN32)
         add_library(xray_xir_publication STATIC ${CMAKE_CURRENT_LIST_DIR}/xtc_xir_publication.c
-            ${CMAKE_CURRENT_LIST_DIR}/../../base/xio_policy.c)
+            ${CMAKE_CURRENT_LIST_DIR}/../../base/xio_policy.c ${CMAKE_CURRENT_LIST_DIR}/../../base/xio_refusal.c)
         target_link_libraries(xray_xir_publication PUBLIC xray_xir_target bcrypt)
         target_compile_features(xray_xir_publication PUBLIC c_std_11)
         set_target_properties(xray_xir_publication PROPERTIES C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
@@ -53,7 +53,7 @@ if(NOT WIN32)
     # needs the POSIX.1-2008 surface requested explicitly, and Darwin hides
     # O_NOFOLLOW under that request unless its own extensions are enabled.
     add_library(xray_xir_publication STATIC ${CMAKE_CURRENT_LIST_DIR}/xtc_xir_publication.c
-        ${CMAKE_CURRENT_LIST_DIR}/../../base/xio_policy.c)
+        ${CMAKE_CURRENT_LIST_DIR}/../../base/xio_policy.c ${CMAKE_CURRENT_LIST_DIR}/../../base/xio_refusal.c)
     # The scalar runtime archive owns the CSPRNG object; generated programs and
     # the runtime SDK link that archive by path, so it must stay there.
     target_link_libraries(xray_xir_publication PUBLIC xray_compile_resources xray_xir_scalar)

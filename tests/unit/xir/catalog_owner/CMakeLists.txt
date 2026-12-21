@@ -13,7 +13,7 @@ endif()
 add_executable(test_catalog_owner test_catalog_owner.c
     "${XR_ROOT}/src/xir/xxir_library_catalog.c"
     "${XR_ROOT}/src/module/xmodule_identity.c"
-    "${XR_ROOT}/src/base/xio_policy.c"
+    "${XR_ROOT}/src/base/xio_policy.c" "${XR_ROOT}/src/base/xio_refusal.c"
     "${XR_ROOT}/src/base/xfileio.c")
 target_link_libraries(test_catalog_owner PRIVATE compile_owner_core)
 target_compile_definitions(test_catalog_owner PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)

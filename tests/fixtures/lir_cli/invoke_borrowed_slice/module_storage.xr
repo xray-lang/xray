@@ -1,0 +1,46 @@
+// A script lends a module array and goes on declaring mutable bindings. Each
+// new binding holds values that own their storage, so no earlier loan can
+// reach it.
+struct Entry {
+    size: i64
+    owner: i64?
+    names: Array<string>
+}
+struct Report {
+    first: Entry
+    label: string
+}
+class Box {
+    value: i64
+    init(value: i64) { this.value = value }
+}
+
+fn lend(data: Slice<u8>) -> i64 { return len(data) }
+fn inspect(size: i64) -> Entry { return Entry{size: size, owner: null, names: ["a"]} }
+
+var bytes: Array<u8> = [1, 2, 3]
+print(lend(bytes[:]))
+var entry = inspect(4)
+entry.size = 5
+print(entry.size)
+print(lend(bytes[1:]))
+var report = Report{first: entry, label: "all"}
+print(report.first.size + len(report.label))
+var boxes = [Box(6), Box(7)]
+print(boxes[1].value)
+bytes.push(4)
+print(lend(bytes[:]))
+
+// A constant object binding publishes a handle, and lends bytes afterwards.
+final class Sink {
+    private _bytes: Array<u8>
+    init() { this._bytes = Array<u8>() }
+    static open() -> Sink { return Sink() }
+    write(data: Slice<u8>) { this._bytes.appendFrom(data) }
+    size() -> i64 { return len(this._bytes) }
+}
+const sink = Sink.open()
+const alias = sink
+sink.write(bytes[1:])
+alias.write(bytes[:])
+print(sink.size())

@@ -6,12 +6,12 @@
   },
   "const_file": {
     "exit": 0,
-    "stdout": "true\n4\ntrue\n",
+    "stdout": "4\n0\n",
     "stderr": ""
   },
   "const_file_owners": {
     "exit": 0,
-    "stdout": "true\n4\n4\n",
+    "stdout": "4\n4\n",
     "stderr": ""
   },
   "defer_exec": {

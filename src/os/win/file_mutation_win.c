@@ -17,7 +17,7 @@ static XrOsIoStatus file_mutation_locator(const XrOsIoPolicy *policy, XrOsPathSp
     *refused = false;
     if (status != XR_OS_IO_OK) return status;
     /* Full UTF validation precedes this UTF-16 capacity consequence. */
-    if (path.length > (size_t)32767 * 3) *refused = true;
+    if (path.length > (size_t)32767 * 3) xr_win_path_refuse(refused, XR_IO_NAME_TOO_LONG);
     else {
         status = xr_win_utf8_path_owned_classified(policy, terminated, output, refused);
         if (*refused) status = XR_OS_IO_OK;
@@ -25,15 +25,6 @@ static XrOsIoStatus file_mutation_locator(const XrOsIoPolicy *policy, XrOsPathSp
     policy->free(policy->context, terminated);
     if (status == XR_OS_IO_OK && current && !current(policy->context)) status = XR_OS_IO_CANCELLED;
     return status;
-}
-static bool file_mutation_refused(DWORD error) {
-    return xr_win_path_error_refused(error) || error == ERROR_ALREADY_EXISTS || error == ERROR_FILE_EXISTS ||
-        error == ERROR_DIR_NOT_EMPTY || error == ERROR_NOT_SAME_DEVICE || error == ERROR_CANT_ACCESS_FILE ||
-        error == ERROR_DELETE_PENDING || error == ERROR_DISK_FULL ||
-        error == ERROR_HANDLE_DISK_FULL;
-}
-static XrOsIoStatus file_mutation_error(DWORD error) {
-    return file_mutation_refused(error) ? XR_OS_IO_OK : io_windows_status(error);
 }
 static XrOsIoStatus file_mutation_closed(XrOsFileMetadataOwner *owner, XrOsIoStatus status) {
     XrOsIoStatus closed = xr_os_io_file_metadata_close(owner);
@@ -55,9 +46,10 @@ static XrOsIoStatus file_mutation_directory(const XrOsIoPolicy *policy, XrOsPath
             DWORD error = GetLastError();
             if (create && (error == ERROR_ALREADY_EXISTS || error == ERROR_FILE_EXISTS)) {
                 DWORD attributes = GetFileAttributesW(wide);
-                if (attributes != INVALID_FILE_ATTRIBUTES) changed = (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
-                else io_status(&io, file_mutation_error(GetLastError()));
-            } else io_status(&io, file_mutation_error(error));
+                if (attributes == INVALID_FILE_ATTRIBUTES) io_status(&io, io_windows_refused(GetLastError()));
+                else if (attributes & FILE_ATTRIBUTE_DIRECTORY) changed = true;
+                else xr_io_refuse(XR_IO_NOT_DIRECTORY);
+            } else io_status(&io, io_windows_refused(error));
         }
     }
     io_free(&io, wide);
@@ -83,7 +75,7 @@ XR_FUNC XrOsIoStatus xr_os_io_path_rename(const XrOsIoPolicy *policy,
         io_status(&io, file_mutation_locator(policy, new_path, current, &to, &to_refused));
     if (io.status == XR_OS_IO_OK && !from_refused && !to_refused && file_mutation_current(policy, current, &io)) {
         changed = MoveFileExW(from, to, 0) != 0;
-        if (!changed) io_status(&io, file_mutation_error(GetLastError()));
+        if (!changed) io_status(&io, io_windows_refused(GetLastError()));
     }
     io_free(&io, to); io_free(&io, from);
     if (io.status == XR_OS_IO_OK) *output = changed;
@@ -95,24 +87,23 @@ static bool file_mutation_remove_handle(const XrOsIoPolicy *policy, bool (*curre
     FILE_ATTRIBUTE_TAG_INFO tag;
     HANDLE handle = (HANDLE)owner->handle;
     if (!GetFileInformationByHandleEx(handle, FileAttributeTagInfo, &tag, sizeof(tag))) {
-        io_status(io, io_windows_status(GetLastError()));
+        io_status(io, io_windows_refused(GetLastError()));
         return false;
     }
-    if ((tag.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !IsReparseTagNameSurrogate(tag.ReparseTag)) return false;
     if (tag.FileAttributes & FILE_ATTRIBUTE_READONLY) {
         FILE_BASIC_INFO basic = {0};
         basic.FileAttributes = tag.FileAttributes & ~FILE_ATTRIBUTE_READONLY;
         if (!basic.FileAttributes) basic.FileAttributes = FILE_ATTRIBUTE_NORMAL;
         if (!file_mutation_current(policy, current, io)) return false;
         if (!SetFileInformationByHandle(handle, FileBasicInfo, &basic, sizeof(basic))) {
-            io_status(io, file_mutation_error(GetLastError()));
+            io_status(io, io_windows_refused(GetLastError()));
             return false;
         }
     }
     if (!file_mutation_current(policy, current, io)) return false;
     FILE_DISPOSITION_INFO disposition = {TRUE};
     if (!SetFileInformationByHandle(handle, FileDispositionInfo, &disposition, sizeof(disposition))) {
-        io_status(io, file_mutation_error(GetLastError()));
+        io_status(io, io_windows_refused(GetLastError()));
         return false;
     }
     return true;
@@ -125,13 +116,13 @@ XR_FUNC XrOsIoStatus xr_os_io_path_remove(const XrOsIoPolicy *policy,
     io_status(&io, file_mutation_locator(policy, path, current, &wide, &refused));
     if (io.status == XR_OS_IO_OK && !refused && file_mutation_current(policy, current, &io)) {
         DWORD attributes = GetFileAttributesW(wide);
-        if (attributes == INVALID_FILE_ATTRIBUTES) io_status(&io, file_mutation_error(GetLastError()));
+        if (attributes == INVALID_FILE_ATTRIBUTES) io_status(&io, io_windows_refused(GetLastError()));
         else {
             DWORD access = DELETE | FILE_READ_ATTRIBUTES;
             if (attributes & FILE_ATTRIBUTE_READONLY) access |= FILE_WRITE_ATTRIBUTES;
             HANDLE handle = CreateFileW(wide, access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                 NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
-            if (handle == INVALID_HANDLE_VALUE) io_status(&io, file_mutation_error(GetLastError()));
+            if (handle == INVALID_HANDLE_VALUE) io_status(&io, io_windows_refused(GetLastError()));
             else {
                 owner->handle = (intptr_t)handle;
                 changed = file_mutation_remove_handle(policy, current, owner, &io);
@@ -152,13 +143,13 @@ XR_FUNC XrOsIoStatus xr_os_io_path_utime_now(const XrOsIoPolicy *policy,
     if (io.status == XR_OS_IO_OK && !refused && file_mutation_current(policy, current, &io)) {
         HANDLE handle = CreateFileW(wide, FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
             NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
-        if (handle == INVALID_HANDLE_VALUE) io_status(&io, file_mutation_error(GetLastError()));
+        if (handle == INVALID_HANDLE_VALUE) io_status(&io, io_windows_refused(GetLastError()));
         else {
             owner->handle = (intptr_t)handle;
             FILETIME now; GetSystemTimeAsFileTime(&now);
             if (file_mutation_current(policy, current, &io)) {
                 changed = SetFileTime(handle, NULL, &now, &now) != 0;
-                if (!changed) io_status(&io, file_mutation_error(GetLastError()));
+                if (!changed) io_status(&io, io_windows_refused(GetLastError()));
             }
         }
     }

@@ -6,5 +6,5 @@ class PermissionsPath extends path.Path {
 }
 
 print(11)
-print(io.chmod(PermissionsPath("权限.txt"), 256))
+try! io.chmod(PermissionsPath("权限.txt"), 256)
 print(22)

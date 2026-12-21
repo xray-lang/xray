@@ -1,0 +1,16 @@
+import io
+import { IoError } from io
+import path
+
+fn attempt(action: fn() throws(IoError)) {
+    try { action(); print("done") } catch (e: IoError) { print(io.describe(e)) }
+}
+
+attempt(() => { io.readFile(path.from("closed.txt")) })
+attempt(() => io.writeFile(path.from("readonly.txt"), "new"))
+attempt(() => io.copyFile(path.from("closed.txt"), path.from("target.txt")))
+attempt(() => { io.readDir(path.from("tree/closed")) })
+// Neither walk leaves out what it could not read.
+attempt(() => { io.readDirRecursive(path.from("tree")) })
+attempt(() => io.removeAll(path.from("tree/closed")))
+print(io.exists(path.from("tree/closed/inner")))

@@ -1,9 +1,18 @@
 import io
+import { IoError } from io
 import path
 
-var paths = io.readDir(path.Path("one"))!
-print(len(paths))
-for (var i = 0; i < len(paths); i++) { print(paths[i].toString()) }
-print(len(io.readDir(path.Path("empty"))!))
-print(io.readDir(path.Path("missing")) == null)
-print(io.readDir(path.Path("one/alpha")) == null)
+fn show(name: string) {
+    try {
+        const paths = io.readDir(path.Path(name))
+        print(len(paths))
+        for (entry in paths) { print(entry.toString()) }
+    } catch (e: IoError) {
+        print(io.describe(e))
+    }
+}
+
+show("one")
+show("empty")
+show("missing")
+show("one/alpha")

@@ -1,6 +1,9 @@
 // os — typed public process/environment surface over private platform syscalls.
 
 import sys
+import { Path } from path
+import { IoError } from "std/io/_error"
+import "std/io/_host" as host
 import { Pipe, Process, ProcessOptions } from sys
 
 const EXEC_READ_CHUNK_BYTES: i64 = 65536
@@ -105,6 +108,8 @@ export fn environ() -> Map<string, string> {
 export fn exit(code: i64 = 0) { __exit(code) }
 export fn getpid() -> i64 { return __getpid() }
 export fn getcwd() -> string { return __getcwd() }
+// The working directory belongs to the whole process, not to one task.
+export fn chdir(path: Path) throws(IoError) { host.changeDirectory(path) }
 export fn hostname() -> string { return __hostname() }
 // The environment names the temporary root; the platform default applies only
 // when nothing does. An empty value is not an answer and does not stop the

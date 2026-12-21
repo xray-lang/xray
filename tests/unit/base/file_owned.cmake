@@ -1,4 +1,5 @@
-add_executable(test_os_file_owned "${CMAKE_CURRENT_LIST_DIR}/test_file_owned.c")
+add_executable(test_os_file_owned "${CMAKE_CURRENT_LIST_DIR}/test_file_owned.c"
+    "${PROJECT_SOURCE_DIR}/src/base/xio_refusal.c")
 target_include_directories(test_os_file_owned PRIVATE "${PROJECT_SOURCE_DIR}/src")
 set_target_properties(test_os_file_owned PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
 if(MSVC)

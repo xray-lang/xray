@@ -1,7 +1,7 @@
 {
   "temp_file_created": {
     "exit": 0,
-    "stdout": "made=true\nstat=true\nfile=true\ndir=false\nnamed=true\nsecond=true\ndiffers=true\n",
+    "stdout": "file=true\ndir=false\nsize=0\nnamed=true\ndiffers=true\nleft=false\n",
     "stderr": ""
   },
   "temp_file_not_public": {
@@ -9,7 +9,7 @@
   },
   "temp_file_refused": {
     "exit": 0,
-    "stdout": "made=true\n",
+    "stdout": "no such file: missing-temp-root\n",
     "stderr": "",
     "set_env": {
       "TEMP": "missing-temp-root",

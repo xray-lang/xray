@@ -8,7 +8,7 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 get_filename_component(XR_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../.." ABSOLUTE)
 add_executable(test_xtoml "${CMAKE_CURRENT_LIST_DIR}/../test_xtoml.c"
-    "${XR_ROOT}/src/base/xtoml.c" "${XR_ROOT}/src/base/xio_policy.c"
+    "${XR_ROOT}/src/base/xtoml.c" "${XR_ROOT}/src/base/xio_policy.c" "${XR_ROOT}/src/base/xio_refusal.c"
     "${XR_ROOT}/src/base/xcompile_resources.c")
 target_include_directories(test_xtoml PRIVATE "${XR_ROOT}/src")
 target_compile_definitions(test_xtoml PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
@@ -22,7 +22,7 @@ enable_testing()
 add_test(NAME test_xtoml COMMAND test_xtoml)
 set_tests_properties(test_xtoml PROPERTIES LABELS "unit;metadata;ownership;budget" TIMEOUT 120)
 add_executable(test_xtoml_allocations "${CMAKE_CURRENT_LIST_DIR}/../test_xtoml_allocations.c"
-    "${XR_ROOT}/src/base/xio_policy.c")
+    "${XR_ROOT}/src/base/xio_policy.c" "${XR_ROOT}/src/base/xio_refusal.c")
 target_include_directories(test_xtoml_allocations PRIVATE "${XR_ROOT}/src")
 target_compile_definitions(test_xtoml_allocations PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 if(MSVC)

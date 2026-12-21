@@ -1,7 +1,7 @@
 {
   "path_queries": {
     "exit": 0,
-    "stdout": "resolved=true\nabsolute=true\nstable=true\nmissing=true\nplain=true\nmissinglink=true\nlink=true\ntarget=true\nfollow=true\nchdir-resolved=true\n",
+    "stdout": "absolute=true\nstable=true\nno such file: probe-missing\ncannot read probe-target: not a symbolic link\nno such file: probe-missing\ntarget=true\nfollow=true\nchdir-resolved=true\n",
     "stderr": "",
     "directory_link": [
       "probe-target",
@@ -15,7 +15,7 @@
   },
   "recovered_queries": {
     "exit": 0,
-    "stdout": "true\n",
+    "stdout": "no such file: missing-temp-root\nno such file: missing-temp-root\ncannot read .: not a symbolic link\ntrue\n",
     "stderr": "",
     "set_env": {
       "TEMP": "missing-temp-root",
@@ -25,8 +25,8 @@
   },
   "recovered_queries_fatal": {
     "exit": 1,
-    "stdout": "",
-    "stderr": "[Uncaught Panic] E0445: queries complete\n    at {raw_source}:12:9\n",
+    "stdout": "no such file: missing-temp-root\nno such file: missing-temp-root\n",
+    "stderr": "[Uncaught Panic] E0445: queries complete\n    at {raw_source}:9:5\n",
     "set_env": {
       "TEMP": "missing-temp-root",
       "TMP": "missing-temp-root",

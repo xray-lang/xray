@@ -2,80 +2,76 @@
   "recovered_path": {
     "stdout_utf8": "path retired\n",
     "seed_hex": {},
-    "final_hex": {
-      "probe.bin": "70726f6265"
-    }
+    "final_hex": {"probe.bin": "70726f6265"}
   },
   "recovered_path_fatal": {
     "stdout_utf8": "",
     "seed_hex": {},
-    "final_hex": {
-      "probe.bin": "70726f6265"
-    },
+    "final_hex": {"probe.bin": "70726f6265"},
     "exit": 1,
     "stderr_utf8": "[Uncaught Panic] E0445: path retired\n    at {raw_source}:13:5\n"
   },
   "file_read_bytes": {
-    "stdout_utf8": "0\n2\n0\n13\n3\n10\n128\n255\n0\ntrue\n-1\n",
+    "stdout_utf8": "0\n2\n0\n13\n3\n10\n128\n255\n0\ncannot read read-界.bin: file is closed\n",
     "seed_hex": {"read-界.bin": "000d0a80ff"},
     "final_hex": {"read-界.bin": "000d0a80ff"}
   },
   "file_read_rejected": {
-    "stdout_utf8": "true\ntrue\ntrue\n-1\n0\ntrue\ntrue\ntrue\n0\n1\ntrue\n",
+    "stdout_utf8": "no such file: missing.bin\ncannot read read.bin: invalid argument\ncannot read read.bin: invalid argument\ncannot write read.bin: file is not open for writing\n0\ncannot read read.bin: file is closed\ncannot read writer.bin: file is not open for reading\n0\n",
     "seed_hex": {"read.bin": "000d0a80ff", "writer.bin": "aa"},
     "final_hex": {"read.bin": "000d0a80ff", "writer.bin": "aa7a"},
     "absent": ["missing.bin"]
   },
   "file_live_handles": {
-    "stdout_utf8": "0\ntrue\n0\n1\ntrue\n0\n1\ntrue\n0\n",
+    "stdout_utf8": "0\nno such file: does-not-exist\n0\n1\n0\n1\n1\n0\n",
     "seed_hex": {"actual.txt": "73746f7265642062797465730a"},
     "final_hex": {"actual.txt": "73746f7265642062797465730a"},
     "absent": ["does-not-exist"]
   },
   "io_read_file_bytes": {
-    "stdout_utf8": "5\n0\n13\n10\n128\n255\n0\n-1\n",
+    "stdout_utf8": "5\n0\n13\n10\n128\n255\n0\nno such file: missing.bin\n",
     "seed_hex": {"read.bin": "000d0a80ff", "empty.bin": ""},
     "final_hex": {"read.bin": "000d0a80ff", "empty.bin": ""},
     "absent": ["missing.bin"]
   },
   "file_write_bytes": {
-    "stdout_utf8": "5\ntrue\n2\n1\ntrue\n",
+    "stdout_utf8": "written\n",
     "seed_hex": {"bytes.bin": "73656564", "cursor.bin": "6f6c642064617461"},
     "final_hex": {"bytes.bin": "73656564000a0d1a80", "cursor.bin": "414242"}
   },
   "file_write_bytes_limits": {
-    "stdout_utf8": "-1\n0\n0\n0\ntrue\n-1\n-1\n",
+    "stdout_utf8": "accepted\ncannot write unchanged.bin: file is closed\ncannot write unchanged.bin: file is closed\n",
     "seed_hex": {"unchanged.bin": "6b656570"},
     "final_hex": {"unchanged.bin": "6b656570"}
   },
   "file_write_string": {
-    "stdout_utf8": "4\n2\ntrue\n",
+    "stdout_utf8": "written\n",
     "seed_hex": {"string.bin": "73656564"},
-    "final_hex": {"string.bin": "73656564b8ad00420d0a"}
+    "final_hex": {"string.bin": "73656564e4b8ad00420d0a"}
   },
   "file_write_string_limits": {
-    "stdout_utf8": "-1\n0\n0\n0\ntrue\n-1\n-1\n",
+    "stdout_utf8": "accepted\ncannot write unchanged.bin: file is closed\ncannot write unchanged.bin: file is closed\n",
     "seed_hex": {"unchanged.bin": "6b656570"},
     "final_hex": {"unchanged.bin": "6b656570"}
   },
   "bufwriter_flush": {
-    "stdout_utf8": "3\n5\n8\ntrue\ntrue\n8\n8\ntrue\n0\n2\ntrue\n2\n",
-    "seed_hex": {"accumulated.bin": "6f6c6420636f6e74656e7473", "reset.bin": "646f206e6f74206b656570"},
-    "final_hex": {"accumulated.bin": "4100ffe4b8ad0d0a", "reset.bin": "005a"}
+    "stdout_utf8": "done\n",
+    "seed_hex": {"accumulated.bin": "6f6c6420636f6e74656e7473", "dropped.bin": "646f206e6f74206b656570"},
+    "final_hex": {"accumulated.bin": "4100ffe4b8ad0d0a", "dropped.bin": ""}
   },
   "bufwriter_flush_refused": {
-    "stdout_utf8": "2\nfalse\n2\n",
-    "seed_hex": {},
-    "final_hex": {},
+    "stdout_utf8": "no such file: missing/child.bin\nheld\ncannot write read-only.bin: file is not open for writing\ncannot write read-only.bin: file is not open for writing\ncannot write read-only.bin: file is not open for writing\ncannot write read-only.bin: file is not open for writing\n",
+    "seed_hex": {"read-only.bin": "6b656570"},
+    "final_hex": {"read-only.bin": "6b656570"},
     "absent": ["missing", "missing/child.bin"]
   },
   "io_write_file_bytes": {
-    "stdout_utf8": "true\n",
+    "stdout_utf8": "written\n",
     "seed_hex": {"whole-bytes.bin": "6f6c6420636f6e74656e7473"},
     "final_hex": {"whole-bytes.bin": "000d0a7f80ff"}
   },
   "io_write_file_utf8": {
-    "stdout_utf8": "true\n",
+    "stdout_utf8": "written\n",
     "seed_hex": {"whole-utf8.bin": "6f6c6420636f6e74656e7473"},
     "final_hex": {"whole-utf8.bin": "e4b8ad00420d0a"}
   }

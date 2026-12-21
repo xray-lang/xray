@@ -14,6 +14,7 @@ import text as textutil
 // Anchors resolve inline during parsing; tag syntax raises a typed YamlError.
 
 import io
+import { IoError } from io
 import math
 
 const YAML_MAX_DEPTH = 256
@@ -1412,12 +1413,16 @@ export fn parseAll(data: string) throws(YamlError) -> Array<YamlValue> {
     return values
 }
 
-export fn parseFile(path: Path, strict: bool = false) throws(YamlError) -> YamlValue {
-    const content = io.readFile(path)
-    if (content == null) {
-        throw YamlError.Io { message: "Failed to read file" }
+fn _readText(path: Path) throws(YamlError) -> string {
+    try {
+        return io.readFile(path)
+    } catch (e: IoError) {
+        throw YamlError.Io { message: io.describe(e) }
     }
-    return parse(content!, strict: strict)
+}
+
+export fn parseFile(path: Path, strict: bool = false) throws(YamlError) -> YamlValue {
+    return parse(_readText(path), strict: strict)
 }
 
 export fn stringify(value: YamlValue, indent: i64 = 2) -> string {
@@ -1426,6 +1431,6 @@ export fn stringify(value: YamlValue, indent: i64 = 2) -> string {
     return _emitValue(value, 0, resolvedIndent)
 }
 
-export fn writeFile(path: Path, value: YamlValue) -> bool {
-    return io.writeFile(path, stringify(value))
+export fn writeFile(path: Path, value: YamlValue) throws(IoError) {
+    io.writeFile(path, stringify(value))
 }

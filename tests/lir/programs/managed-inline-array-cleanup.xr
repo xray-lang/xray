@@ -6,7 +6,7 @@ struct Entry {
 }
 
 fn prepareFault() {
-    print(io.fileSize(path.from("file.txt")))
+    print((try! io.stat(path.from("file.txt"))).size)
 }
 
 fn construct() {

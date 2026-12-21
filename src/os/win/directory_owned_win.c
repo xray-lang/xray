@@ -21,6 +21,7 @@ typedef struct DirectoryOwned {
     unsigned char *batch;
     size_t capacity,offset;
     XrOsIoStatus status;
+    int64_t refusal;
     bool started,buffered,ended,closing;
 } DirectoryOwned;
 typedef struct DirectoryQuery {
@@ -57,7 +58,8 @@ static XrOsIoStatus directory_locator(const DirectoryQuery *query,XrOsPathSpan p
     XrOsIoPolicy temporary={ (void *)query,directory_allocate,directory_free };
     char *raw=NULL;XrOsIoStatus status=metadata_path_owned(&temporary,path.text,path.length,directory_borrow_current,&raw);
     if(status!=XR_OS_IO_OK)return status;
-    if(!path.length || path.length>(size_t)32767*3)*refused=true;
+    if(!path.length)xr_win_path_refuse(refused,XR_IO_NOT_FOUND);
+    else if(path.length>(size_t)32767*3)xr_win_path_refuse(refused,XR_IO_NAME_TOO_LONG);
     else {
         status=xr_win_utf8_path_owned_classified(&temporary,raw,wide,refused);
         if(*refused)status=XR_OS_IO_OK;
@@ -86,13 +88,13 @@ XR_FUNC XrOsIoStatus xr_os_io_directory_open(const XrOsDirectoryRequest *request
         state->handle=CreateFileW(wide,FILE_LIST_DIRECTORY,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,
             NULL,OPEN_EXISTING,FILE_FLAG_BACKUP_SEMANTICS,NULL);
         if(state->handle==INVALID_HANDLE_VALUE) {
-            DWORD error=GetLastError();refused=xr_win_path_error_refused(error);
-            if(!refused)status=io_windows_status(error);
+            refused=true;status=io_windows_refused(GetLastError());
         }else if(!directory_current(&query))status=XR_OS_IO_CANCELLED;
         else {
             FILE_STANDARD_INFO information={0};
-            if(!GetFileInformationByHandleEx(state->handle,FileStandardInfo,&information,sizeof(information)))status=io_windows_status(GetLastError());
-            else refused=!information.Directory;
+            if(!GetFileInformationByHandleEx(state->handle,FileStandardInfo,&information,sizeof(information))) {
+                refused=true;status=io_windows_refused(GetLastError());
+            }else if(!information.Directory)xr_win_path_refuse(&refused,XR_IO_NOT_DIRECTORY);
         }
     }
     if(wide)request->policy->free(request->policy->context,wide);
@@ -115,23 +117,31 @@ static XrOsIoStatus directory_resize(DirectoryOwned *state) {
     if(state->batch)state->policy.free(state->policy.context,state->batch);
     state->batch=batch;state->capacity=capacity;return XR_OS_IO_OK;
 }
+/* A refused read ends this cursor: IO, with the reason recorded. */
+static XrOsIoStatus directory_refused(DWORD error) {
+    XrOsIoStatus status=io_windows_refused(error);
+    return status==XR_OS_IO_OK?XR_OS_IO_IO:status;
+}
+static XrOsIoStatus directory_name_refused(void) {
+    xr_io_refuse(XR_IO_INVALID_UTF8);return XR_OS_IO_IO;
+}
 static XrOsIoStatus directory_validate(DirectoryOwned *state,const DirectoryQuery *query) {
     const size_t header=offsetof(FILE_ID_BOTH_DIR_INFO,FileName);size_t offset=0;
     for(;;) {
         if(!directory_current(query))return XR_OS_IO_CANCELLED;
         size_t remaining=state->capacity-offset;
-        if(remaining<header)return XR_OS_IO_BAD_ARGUMENT;
+        if(remaining<header)return directory_refused(ERROR_IO_DEVICE);
         const FILE_ID_BOTH_DIR_INFO *entry=(const void *)(state->batch+offset);
         size_t next=entry->NextEntryOffset,span=next?next:remaining;
         if((next && (next%8u || next<header || next>remaining)) || !entry->FileNameLength ||
-            entry->FileNameLength%sizeof(WCHAR) || entry->FileNameLength>span-header)return XR_OS_IO_BAD_ARGUMENT;
+            entry->FileNameLength%sizeof(WCHAR) || entry->FileNameLength>span-header)return directory_refused(ERROR_IO_DEVICE);
         size_t units=entry->FileNameLength/sizeof(WCHAR);
         for(size_t n=0;n<units;++n) {
             if(!(n&4095u) && !directory_current(query))return XR_OS_IO_CANCELLED;
-            uint16_t value=entry->FileName[n];if(!value)return XR_OS_IO_BAD_ARGUMENT;
+            uint16_t value=entry->FileName[n];if(!value)return directory_refused(ERROR_IO_DEVICE);
             if(value>=0xD800 && value<=0xDBFF) {
-                if(++n==units || entry->FileName[n]<0xDC00 || entry->FileName[n]>0xDFFF)return XR_OS_IO_BAD_ARGUMENT;
-            }else if(value>=0xDC00 && value<=0xDFFF)return XR_OS_IO_BAD_ARGUMENT;
+                if(++n==units || entry->FileName[n]<0xDC00 || entry->FileName[n]>0xDFFF)return directory_name_refused();
+            }else if(value>=0xDC00 && value<=0xDFFF)return directory_name_refused();
         }
         if(!next)return XR_OS_IO_OK;
         offset+=next;
@@ -153,7 +163,7 @@ static XrOsIoStatus directory_fetch(DirectoryOwned *state,const DirectoryQuery *
         }
         DWORD error=GetLastError();
         if(error==ERROR_NO_MORE_FILES){state->ended=true;return XR_OS_IO_END;}
-        if(error!=ERROR_MORE_DATA)return io_windows_status(error);
+        if(error!=ERROR_MORE_DATA)return directory_refused(error);
         /* The documented same-API sample retries the unchanged information
          * class after more-data; a successful restart alone switches classes. */
         XrOsIoStatus status=directory_resize(state);if(status!=XR_OS_IO_OK)return status;
@@ -163,7 +173,7 @@ static XrOsIoStatus directory_text(DirectoryOwned *state,const DirectoryQuery *q
     const FILE_ID_BOTH_DIR_INFO *entry,XrOsDirectoryText *output) {
     size_t units=entry->FileNameLength/sizeof(WCHAR);if(units>INT_MAX)return XR_OS_IO_OVERFLOW;
     int bytes=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,entry->FileName,(int)units,NULL,0,NULL,NULL);
-    if(!bytes)return io_windows_status(GetLastError());
+    if(!bytes)return directory_refused(GetLastError());
     XrOsIoStatus status=XR_OS_IO_OK;char *text=directory_memory(&state->policy,(size_t)bytes+1,&status);
     if(!text)return status;
     if(!directory_current(query))status=XR_OS_IO_CANCELLED;
@@ -179,6 +189,7 @@ XR_FUNC XrOsIoStatus xr_os_io_directory_next(XrOsDirectoryOwner *owner,
     if(!owner || !owner->state || !output || output->bytes || output->length)return XR_OS_IO_BAD_ARGUMENT;
     DirectoryOwned *state=owner->state;
     if(state->closing)return XR_OS_IO_BAD_ARGUMENT;
+    if(state->status==XR_OS_IO_IO)xr_io_refuse(state->refusal);
     if(state->status!=XR_OS_IO_OK)return state->status;
     DirectoryQuery query={&state->policy,context,current};XrOsIoStatus status=XR_OS_IO_OK;
     for(;;) {
@@ -192,6 +203,6 @@ XR_FUNC XrOsIoStatus xr_os_io_directory_next(XrOsDirectoryOwner *owner,
         if(next)state->offset+=next;else state->buffered=false;
         if(!dot)return XR_OS_IO_OK;
     }
-    if(status!=XR_OS_IO_END)state->status=status;
+    if(status!=XR_OS_IO_END){state->status=status;state->refusal=xr_io_refusal();}
     return status;
 }

@@ -78,6 +78,8 @@ XR_FUNC XrtHostStatResult xrt_host_stat_result(XrtBoundClass binding, const XrtM
         type.kind == XRT_VALUE_CLASS && type.class_storage == XR_NATIVE_DECLARATION_FILE_STAT &&
         xrt_backing_string_matches(path), "a stat query reads a String path through the FileStat binding");
 #endif
+    const XrtStringBacking *text = (const XrtStringBacking *)path;
+    if (!xrt_host_io_begin(text->bytes, text->length)) return (XrtHostStatResult){0};
     XrtHostStatResult result = {0};
     XrtHostStatQuery query = {0};
     result.managed = xrt_native_values_stat_prepare(xrt_value_root_current(source_id), &query.billing, &query.owner);

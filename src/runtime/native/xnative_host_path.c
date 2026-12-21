@@ -19,6 +19,7 @@
 #include "os/os_fs.h"
 #include "shared/xnative_host_leaf.h"
 #include "xray_native_values.h"
+#include <limits.h>
 
 /* The policy releases scratch by address. Keep the exact reservation in the
  * allocation while preserving the allocator's alignment for OS conversion. */
@@ -51,6 +52,18 @@ static void host_path_free(void *context, void *memory) {
 
 XR_FUNC XrOsIoPolicy xrt_host_io_policy(XrtBillingOwner *billing) {
     return (XrOsIoPolicy){billing, host_path_allocate, host_path_free};
+}
+
+XR_FUNC bool xrt_host_io_begin(const char *path, size_t length) {
+    xr_io_refuse(XR_IO_DONE);
+    if (length > INT_MAX) xr_io_refuse(XR_IO_NAME_TOO_LONG);
+    else if (memchr(path, 0, length)) xr_io_refuse(XR_IO_NUL_IN_PATH);
+    return xr_io_refusal() == XR_IO_DONE;
+}
+
+XRAY_API int64_t xrt_io_refusal(uint32_t source_id) {
+    (void)xrt_value_root_current(source_id);
+    return xr_io_refusal();
 }
 
 XR_FUNC XrXirValueStatus xrt_host_io_failure(XrOsIoStatus status) {
@@ -95,6 +108,8 @@ static bool host_path_bool(XrtExec *exec, uint32_t callable, const XrtStringBack
     XRT_PROVEN(text && xr_native_blocking_path_count(callable) == (destination ? 2u : 1u) &&
         (!controlled || xrt_backing_string_matches((const XrtManagedHeader *)text)),
         "the compiler pairs a path query with its callable and String operands");
+    if (!xrt_host_io_begin(text->bytes, text->length) ||
+        (destination && !xrt_host_io_begin(destination->bytes, destination->length))) return false;
     XrtBillingOwner *billing = NULL;
     XrOsFileMetadataOwner *owner = NULL;
     XrtManagedStatus prepared = xrt_native_values_prepare(root, &billing);
@@ -187,8 +202,7 @@ XRAY_API bool xrt_native_host_path_pair_bool(uint32_t callable, const XrtStringB
 
 static XrOsIoStatus host_mutation_path(const XrtStringBacking *text, HostPathRequest *request,
     const int64_t *mode, bool *changed) {
-    if (text->length == SIZE_MAX) return XR_OS_IO_OVERFLOW;
-    if (memchr(text->bytes, 0, text->length)) return XR_OS_IO_BAD_ARGUMENT;
+    if (!xrt_host_io_begin(text->bytes, text->length)) return XR_OS_IO_OK;
     if (!host_path_request_current(request)) return XR_OS_IO_CANCELLED;
 
     const XrOsIoPolicy policy = {request, host_path_request_allocate, host_path_request_free};

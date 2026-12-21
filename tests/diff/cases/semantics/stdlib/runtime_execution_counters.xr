@@ -6,8 +6,8 @@ import parallel
 import runtime
 import { Path } from path
 
-fn opened(file: string) -> io.LineIterator? {
-    return io.lines(Path(file))
+fn opened(file: string) -> io.File {
+    return try! io.File.open(Path(file))
 }
 
 fn readsHandles() -> i64 {
@@ -27,14 +27,14 @@ fn opens(file: string, ready: Sender<i64>, resume: Receiver<i64>) {
     print("task, after its own open:", runtime.liveHandles())
     ready.send(1)
     resume.recv()
-    print("task still holds it:", mine != null)
+    print("task still holds it:", len(try! mine.read(1)))
 }
 
 fn tasks(file: string) {
     const held = opened(file)
     print("worker task:", await go readsHandles())
     print("main task:", await go(main) readsHandles())
-    print("entry holds one:", held != null)
+    print("entry holds one:", len(try! held.read(1)))
 }
 
 fn lanes(file: string) {
@@ -43,13 +43,13 @@ fn lanes(file: string) {
     var agree = len(seen) == 8
     for (count in seen) { agree = agree && count == 1 }
     print("parallel lanes agree:", agree)
-    print("entry holds one:", held != null)
+    print("entry holds one:", len(try! held.read(1)))
 }
 
 fn generators(file: string) {
     const held = opened(file)
     for (count in yieldsHandles()) { print("generator body:", count) }
-    print("entry holds one:", held != null)
+    print("entry holds one:", len(try! held.read(1)))
 }
 
 fn crossed(file: string) {
@@ -70,8 +70,8 @@ fn objects() {
     print(len(held))
 }
 
-const file = io.tempFile()!.toString()
-print(io.writeFile(Path(file), "a\nb\n"))
+const file = (try! io.createTempFile()).toString()
+try! io.writeFile(Path(file), "a\nb\n")
 print("start:", runtime.liveHandles())
 tasks(file)
 lanes(file)
@@ -79,4 +79,4 @@ generators(file)
 crossed(file)
 objects()
 print("end:", runtime.liveHandles())
-print(io.remove(Path(file)))
+try! io.remove(Path(file))

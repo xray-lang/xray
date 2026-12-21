@@ -7,6 +7,7 @@ import text
 // use the low-level `src/base/xtoml` parser.
 
 import io
+import { IoError } from io
 import math
 
 const TOML_MAX_DEPTH = 256
@@ -1021,16 +1022,12 @@ export fn stringify(value: TomlValue) -> string {
     return _valueText(value)
 }
 
-export fn parseFile(path: Path) -> TomlValue {
-    var content = io.readFile(path)
-    if (content == null) {
-        return _emptyTable()
-    }
-    return parse(content!)
+export fn parseFile(path: Path) throws(IoError) -> TomlValue {
+    return parse(io.readFile(path))
 }
 
-export fn writeFile(path: Path, value: TomlValue) -> bool {
-    return io.writeFile(path, stringify(value))
+export fn writeFile(path: Path, value: TomlValue) throws(IoError) {
+    io.writeFile(path, stringify(value))
 }
 
 export fn newTable() -> TomlTable {

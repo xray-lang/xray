@@ -116,7 +116,7 @@ static XrOsIoStatus owned_file_path(const XrOsIoPolicy *memory, const XrOsFileQu
     XrOsIoStatus status = metadata_path_owned(&policy, request->path, request->path_length,
                                               owned_file_conversion_current, &text);
     if (status == XR_OS_IO_OK && request->path_length > (size_t) 32767 * 3)
-        *refused = true;
+        xr_win_path_refuse(refused, XR_IO_NAME_TOO_LONG);
     if (status == XR_OS_IO_OK && !*refused) {
         status = xr_win_utf8_path_owned_classified(&policy, text, output, refused);
         if (*refused)
@@ -161,12 +161,21 @@ static HANDLE owned_file_open(const wchar_t *path, XrOsFileAction action, bool a
 static DWORD owned_file_transfer_length(size_t length) {
     return length > MAXDWORD ? MAXDWORD : (DWORD)length;
 }
-static XrOsIoStatus owned_file_sync_open_error(DWORD error) {
-    if (error == ERROR_DISK_FULL || error == ERROR_HANDLE_DISK_FULL || error == ERROR_DISK_QUOTA_EXCEEDED)
-        return XR_OS_IO_OK;
-    XrOsFileProgress result = {0};
-    owned_file_result_error(&result, error, true);
-    return result.status;
+static XrOsIoStatus owned_file_refused(int64_t reason) {
+    xr_io_refuse(reason);
+    return XR_OS_IO_IO;
+}
+static XrOsIoStatus owned_file_transfer_error(DWORD error) {
+    XrOsIoStatus status = io_windows_refused(error);
+    return status == XR_OS_IO_OK ? XR_OS_IO_IO : status;
+}
+/* Windows reports a directory as access denied. */
+static XrOsIoStatus owned_file_open_refused(const wchar_t *path, DWORD error) {
+    DWORD attributes = error == ERROR_ACCESS_DENIED ? GetFileAttributesW(path) : INVALID_FILE_ATTRIBUTES;
+    if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY))
+        return io_windows_refused(error);
+    xr_io_refuse(XR_IO_IS_DIRECTORY);
+    return XR_OS_IO_OK;
 }
 
 /* A console read waits for input. A pipe read waits for a peer unless bytes
@@ -208,7 +217,7 @@ XR_FUNC XrOsIoStatus xr_os_io_file_open_observed(const XrOsIoPolicy *memory, XrO
             file->type = GetFileType(handle);
             owner->state = file;
         } else {
-            status = owned_file_sync_open_error(error);
+            status = owned_file_open_refused(wide, error);
             memory->free(memory->context, file);
         }
     }
@@ -239,7 +248,7 @@ XR_FUNC XrOsIoStatus xr_os_io_file_read_observed(XrOsFileOwner *owner, uint8_t *
     if (!file || !received || (capacity && !bytes) ||
         (observer && (!observer->begin || !observer->end))) return XR_OS_IO_BAD_ARGUMENT;
     if (!capacity) { *received = 0; return XR_OS_IO_OK; }
-    if (file->action != XR_OS_FILE_OPEN_READ) return XR_OS_IO_IO;
+    if (file->action != XR_OS_FILE_OPEN_READ) return owned_file_refused(XR_IO_NOT_READABLE);
 
     HANDLE handle = file->handle;
     DWORD requested = owned_file_transfer_length(capacity);
@@ -251,8 +260,7 @@ XR_FUNC XrOsIoStatus xr_os_io_file_read_observed(XrOsFileOwner *owner, uint8_t *
     if (observer) observer->end(observer->context);
     owner->busy = false;
     XrOsFileProgress result = owned_file_handle_result(okay, count, error, true);
-    if (result.status != XR_OS_IO_OK) return result.status;
-    if (!result.success) return XR_OS_IO_IO;
+    if (!result.success) return owned_file_transfer_error(error);
     *received = result.count;
     return XR_OS_IO_OK;
 }
@@ -268,7 +276,7 @@ XR_FUNC XrOsIoStatus xr_os_io_file_write_observed(XrOsFileOwner *owner, const ui
     if (!file || !written || (length && !bytes) ||
         (observer && (!observer->begin || !observer->end))) return XR_OS_IO_BAD_ARGUMENT;
     if (!length) { *written = 0; return XR_OS_IO_OK; }
-    if (file->action != XR_OS_FILE_OPEN_WRITE) return XR_OS_IO_IO;
+    if (file->action != XR_OS_FILE_OPEN_WRITE) return owned_file_refused(XR_IO_NOT_WRITABLE);
 
     HANDLE handle = file->handle;
     DWORD requested = owned_file_transfer_length(length);
@@ -280,10 +288,8 @@ XR_FUNC XrOsIoStatus xr_os_io_file_write_observed(XrOsFileOwner *owner, const ui
     if (observer) observer->end(observer->context);
     owner->busy = false;
     if (!okay) {
-        XrOsFileProgress result = {0};
-        owned_file_result_error(&result, error, false);
-        if (result.status != XR_OS_IO_OK) return result.status;
-        if (!count) return XR_OS_IO_IO;
+        XrOsIoStatus status = owned_file_transfer_error(error);
+        if (status != XR_OS_IO_IO || !count) return status;
     }
     *written = count;
     return XR_OS_IO_OK;
@@ -300,7 +306,7 @@ static XrOsIoStatus standard_stream_transfer(int stream, uint8_t *input, const u
     size_t length, size_t *actual, const XrOsBlockingObserver *observer) {
     HANDLE handle = GetStdHandle(stream == 0 ? STD_INPUT_HANDLE :
         stream == 1 ? STD_OUTPUT_HANDLE : STD_ERROR_HANDLE);
-    if (!handle || handle == INVALID_HANDLE_VALUE) return XR_OS_IO_IO;
+    if (!handle || handle == INVALID_HANDLE_VALUE) return owned_file_refused(XR_IO_FILE_CLOSED);
     DWORD requested = owned_file_transfer_length(length), count = 0;
     /* A write-only pipe cannot be probed with PeekNamedPipe. Use the
      * ordinary observed file-write hint until a wait is established. */
@@ -311,22 +317,21 @@ static XrOsIoStatus standard_stream_transfer(int stream, uint8_t *input, const u
     DWORD error = okay ? ERROR_SUCCESS : GetLastError();
     if (observer) observer->end(observer->context);
     XrOsFileProgress result = owned_file_handle_result(okay, count, error, input != NULL);
-    if (result.status != XR_OS_IO_OK) return result.status;
-    if (!result.success) return XR_OS_IO_IO;
+    if (!result.success) return owned_file_transfer_error(error);
     *actual = result.count;
     return XR_OS_IO_OK;
 }
 
 static XrOsIoStatus standard_stream_flush(int stream, const XrOsBlockingObserver *observer) {
     HANDLE handle = GetStdHandle(stream == 1 ? STD_OUTPUT_HANDLE : STD_ERROR_HANDLE);
-    if (!handle || handle == INVALID_HANDLE_VALUE) return XR_OS_IO_IO;
+    if (!handle || handle == INVALID_HANDLE_VALUE) return owned_file_refused(XR_IO_FILE_CLOSED);
     if (observer) observer->begin(observer->context, XR_OS_WAIT_STORAGE);
     (void)_set_doserrno(0);
     int result = fflush(stream == 1 ? stdout : stderr);
     unsigned long error = 0;
     if (result) (void)_get_doserrno(&error);
     if (observer) observer->end(observer->context);
-    return result ? owned_file_error(error) : XR_OS_IO_OK;
+    return result ? owned_file_transfer_error(error) : XR_OS_IO_OK;
 }
 
 #include "../file_standard.inc.c"
@@ -348,7 +353,7 @@ XR_FUNC XrOsIoStatus xr_os_io_file_close_sync(XrOsFileOwner *owner, bool *closed
     }
     owner->busy = false;
     if (error == ERROR_SUCCESS) *closed = true;
-    return error == ERROR_SUCCESS ? XR_OS_IO_OK : owned_file_error(error);
+    return error == ERROR_SUCCESS ? XR_OS_IO_OK : owned_file_transfer_error(error);
 }
 static void owned_file_stream_io(OwnedFileOp *op) {
     errno = 0;

@@ -333,7 +333,7 @@ def main() -> None:
         native = run([binary, "build", "--native", result_source, "-o", foreign_result],
                      work, "foreign-capture-build", capture_env)
         require_refusal(binary, "test_lir_cli_host_pipe/foreign-capture", result_source,
-                        b":288:5: cleanup frontier, captures or exit order is invalid\n",
+                        b":293:5: cleanup frontier, captures or exit order is invalid\n",
                         (vm, native), (foreign_result,), stdlib=stdlib)
         os_module.write_bytes(os_source)
 
@@ -342,9 +342,9 @@ def main() -> None:
         assert len(re.findall(second_cleanup, os_source)) == 1
         for label, source, diagnostic in (
             ("missing-result-cleanup", re.sub(second_cleanup, b"", os_source),
-             f"{os_module}:416:5: cleanup frontier, captures or exit order is invalid\n".encode()),
+             f"{os_module}:421:5: cleanup frontier, captures or exit order is invalid\n".encode()),
             ("foreign-exec-result", re.sub(rb"\bExecResult\b", b"ForeignExecResult", os_source),
-             f"{os_module}:417:5: cleanup frontier, captures or exit order is invalid\n".encode()),
+             f"{os_module}:422:5: cleanup frontier, captures or exit order is invalid\n".encode()),
         ):
             os_module.write_bytes(source)
             forbidden = work / f"{label}.out"
@@ -381,7 +381,7 @@ def main() -> None:
         native = run([binary, "build", "--native", read, "-o", read_output],
                      work, "unsupported-read-role-build", capture_env)
         require_refusal(binary, "test_lir_cli_host_pipe/unsupported-read-role", read,
-                        b":270:5: CLASS_METHOD_REF is not supported by LIR lowering yet\n",
+                        b":275:5: CLASS_METHOD_REF is not supported by LIR lowering yet\n",
                         (vm, native), (read_output,), stdlib=stdlib)
 
 

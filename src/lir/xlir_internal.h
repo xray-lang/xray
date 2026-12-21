@@ -846,7 +846,7 @@ static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType
     if (type == XR_LIR_STRING || type == XR_LIR_ARRAY || type == XR_LIR_ATOMIC_I64 ||
         xr_lir_json_scalar_type(m, type) || xr_lir_map_value_type(m, type) ||
         (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type)) ||
-        xr_lir_invoke_string_array_enum(m, type) || xr_lir_internal_task_result(m, type) ||
+        xr_lir_invoke_owned_sum_type(m, type) || xr_lir_internal_task_result(m, type) ||
         (xr_lir_boxed_type(m, type) &&
             (xr_lir_invoke_scalar_union(m, type) || xr_lir_invoke_collection_union(m, type) ||
                 xr_lir_invoke_record_union(m, type)))) return true;

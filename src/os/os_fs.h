@@ -66,7 +66,7 @@ XR_FUNC XrOsIoStatus xr_os_io_getcwd(const XrOsIoPolicy *policy, char *out, size
  * before the OS mutation. NULL selects ordinary uncontrolled OS use. Temporary
  * storage is freed unconditionally, including after current refuses.
  * Output is mandatory and changes only on OK: true for a completed mutation,
- * false for a classified platform refusal. Protocol/resource faults stay typed. */
+ * false for a platform refusal that xr_io_refusal names. Protocol/resource faults stay typed. */
 XR_FUNC XrOsIoStatus xr_os_io_chdir(const XrOsIoPolicy *policy, const char *path,
     bool (*current)(void *context), bool *output);
 /* Mode must fit a nonnegative C int, preserving the stdlib conversion range.

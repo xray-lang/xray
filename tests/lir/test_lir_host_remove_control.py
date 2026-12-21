@@ -44,10 +44,12 @@ def build_native(args, work, source, stdlib):
 
 
 def cancelled_at(stdlib, operation):
-    """A cancelled mutation names the one host call inside its exported io function."""
+    """A cancelled mutation names the first host call inside its exported io function."""
     lines = (stdlib / "io/io.xr").read_text(encoding="utf-8").splitlines()
-    site, = (f"{number}:{line.index('__' + operation + '(') + 1}" for number, line in enumerate(lines, 1)
-             if line.startswith("export fn ") and f"__{operation}(" in line)
+    name = "observeRmdir" if operation == "rmdir" else operation
+    start, = (number for number, line in enumerate(lines) if line.startswith(f"export fn {name}("))
+    number = next(number for number in range(start, len(lines)) if f"__{operation}(" in lines[number])
+    site = f"{number + 1}:{lines[number].index('__' + operation + '(') + 1}"
     return fixture_stderr(f"[Uncaught Cancellation] at {{source}}:{site}-{site}\n", stdlib / "io/io.xr")
 
 
@@ -63,7 +65,7 @@ def check_mutation(directory, driver, source, stdlib, operation, mode):
     elif operation != "mkdir":
         leaf.write_bytes(b"original")
     if mode == "run":
-        expected = (b"11\ntrue\n22\n", b"")
+        expected = (b"11\n22\n", b"")
         status = 0
     else:
         expected = (b"11\n", cancelled_at(stdlib, operation))

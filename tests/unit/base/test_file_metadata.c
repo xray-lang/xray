@@ -194,8 +194,8 @@ static int verify_fields(void) {
     reset_memory();
     CHECK(xr_os_io_file_metadata(&policy, paths.utf8, strlen(paths.utf8), test_current, &owner, &result) == XR_OS_IO_OK);
     CHECK(result.present && result.size == 6 && result.is_file && !result.is_dir && !result.is_symlink &&
-        !result.uid.present && !result.gid.present && result.mtime == 1500000003 &&
-        result.atime == 1500000002 && result.ctime == 1500000001 && result.mode == (_S_IREAD | _S_IWRITE));
+        !result.uid.present && !result.gid.present && result.mtime == 1500000003000 &&
+        result.atime == 1500000002000 && result.ctime == 1500000001000 && result.mode == (_S_IREAD | _S_IWRITE));
     CHECK(!metadata_memory.live && !metadata_memory.held && !kernel_handles && !owner.handle);
     char span[65536]; size_t length = strlen(paths.utf8);
     CHECK(length + 1 < sizeof(span)); memcpy(span, paths.utf8, length);
@@ -304,7 +304,7 @@ static int verify_failures(void) {
     CHECK(wide_join(missing_wide, paths.root, L"missing-entry"));
     CHECK(xr_win_utf16_to_utf8(missing_wide, wcslen(missing_wide), missing, sizeof(missing)));
     CHECK(xr_os_io_file_metadata(&policy, missing, strlen(missing), NULL, &owner, &output) ==
-        XR_OS_IO_OK && !output.present);
+        XR_OS_IO_OK && !output.present && xr_io_refusal() == XR_IO_NOT_FOUND);
     CHECK(!metadata_memory.live && !metadata_memory.held && !kernel_handles);
     printf("metadata: %zu observed allocation failures, limit, cancel, protocol and retained-close cleanup\n", sites);
     return 1;
@@ -335,8 +335,10 @@ int main(void) {
     if (length < 0 || (size_t)length >= sizeof(file)) return 1;
     int descriptor = open(file, O_CREAT | O_EXCL | O_WRONLY, 0600);
     if (descriptor < 0) return 1;
+    static const struct timespec times[2] = {{1500000002, 345999999}, {1500000003, 678000000}};
     static const uint8_t bytes[] = {0, 0xff, 42};
     bool written = write(descriptor, bytes, sizeof(bytes)) == (ssize_t)sizeof(bytes);
+    if (futimens(descriptor, times) || fchmod(descriptor, 04600)) return 1;
     if (close(descriptor) || !written) return 1;
     length = snprintf(link, sizeof(link), "%s/link", root);
     if (length < 0 || (size_t)length >= sizeof(link) || symlink(file, link)) return 1;
@@ -346,10 +348,15 @@ int main(void) {
     int passed = !stat(file, &reference) && xr_os_io_file_metadata(&policy, link, strlen(link),
         test_current, &owner, &output) == XR_OS_IO_OK && output.present && output.size == (int64_t)sizeof(bytes) &&
         output.uid.present && output.uid.value == (int64_t)reference.st_uid &&
-        output.gid.present && output.gid.value == (int64_t)reference.st_gid && output.mode == 0600 &&
-        output.mtime == reference.st_mtime && output.atime == reference.st_atime && output.ctime == reference.st_ctime &&
+        output.gid.present && output.gid.value == (int64_t)reference.st_gid && output.mode == 04600 &&
+        output.mtime == 1500000003678 && output.atime == 1500000002345 &&
+        output.ctime / 1000 == (int64_t)reference.st_ctime &&
         output.is_file && !output.is_dir && output.is_symlink && !owner.handle && !metadata_memory.live && !metadata_memory.held;
+    passed = passed && xr_os_io_file_metadata(&policy, root, strlen(root), NULL, &owner, &output) == XR_OS_IO_OK &&
+        output.present && output.is_dir;
     if (unlink(link) || unlink(file) || rmdir(root)) passed = 0;
+    passed = passed && xr_os_io_file_metadata(&policy, root, strlen(root), NULL, &owner, &output) == XR_OS_IO_OK &&
+        !output.present && xr_io_refusal() == XR_IO_NOT_FOUND;
     return passed ? 0 : 1;
 }
 #endif

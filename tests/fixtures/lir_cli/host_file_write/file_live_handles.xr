@@ -1,27 +1,23 @@
-import { File } from io
+import { File, IoError, describe } from io
 import path
 import runtime
 
-fn openThenDrop() {
-    var opened = File.open(path.from("actual.txt"))
-    if (opened == null) { print("open refused"); return }
-    var file = opened!
+fn openThenDrop() throws(IoError) {
+    const file = File.open(path.from("actual.txt"))
     print(runtime.liveHandles())
-    print(file.read(1) != null)
+    print(len(file.read(1)))
 }
 
-
-fn exercise() {
+fn exercise() throws(IoError) {
     print(runtime.liveHandles())
-    print(File.open(path.from("does-not-exist")) == null)
+    try { File.open(path.from("does-not-exist")) } catch (e: IoError) { print(describe(e)) }
     print(runtime.liveHandles())
-    var opened = File.open(path.from("actual.txt"))
-    if (opened == null) { print("open refused"); return }
-    var file = opened!
+    const file = File.open(path.from("actual.txt"))
     print(runtime.liveHandles())
-    print(file.close())
+    file.close()
     print(runtime.liveHandles())
     openThenDrop()
     print(runtime.liveHandles())
 }
-exercise()
+
+try! exercise()

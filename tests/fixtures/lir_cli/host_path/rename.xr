@@ -1,6 +1,14 @@
 import io
+import { IoError } from io
 import path
 
-print(io.rename(path.from("起点.txt"), path.from("到达.txt")))
-print(io.rename(path.from("起点.txt"), path.from("missing")))
-print(io.rename(path.from("source"), path.from("occupied")))
+fn attempt(action: fn() throws(IoError)) {
+    try { action(); print("done") } catch (e: IoError) { print(io.describe(e)) }
+}
+
+attempt(() => io.rename(path.from("起点.txt"), path.from("到达.txt")))
+attempt(() => io.rename(path.from("起点.txt"), path.from("missing")))
+attempt(() => io.rename(path.from("source"), path.from("missing/child")))
+attempt(() => io.rename(path.from("source"), path.from("occupied")))
+attempt(() => io.rename(path.from("must-stay"), path.from("must-not-exist\0suffix")))
+attempt(() => io.rename(path.from("must-stay\0suffix"), path.from("must-not-exist")))

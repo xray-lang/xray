@@ -6,12 +6,19 @@ import path
 import { Path } from path
 
 fn tree(name: string) throws(TestFailure) -> Path {
-    var root = path.join(io.tempDir()!, path.from(name))
-    expect(io.mkdirp(path.join(root, path.from("a/b/c"))))
-    expect(io.writeFile(path.join(root, path.from("top")), "t"))
-    expect(io.writeFile(path.join(root, path.from("a/f1")), "1"))
-    expect(io.writeFile(path.join(root, path.from("a/b/f2")), "2"))
+    var root = path.join(try! io.createTempDir(), path.from(name))
+    try! io.mkdirp(path.join(root, path.from("a/b/c")))
+    try! io.writeFile(path.join(root, path.from("top")), "t")
+    try! io.writeFile(path.join(root, path.from("a/f1")), "1")
+    try! io.writeFile(path.join(root, path.from("a/b/f2")), "2")
     return root
+}
+
+fn refusal(target: Path) -> string {
+    try {
+        print(len(io.readDirRecursive(target)))
+        return ""
+    } catch (e: io.IoError) { return io.describe(e) }
 }
 
 fn sortedNames(entries: Array<Path>) -> Array<string> {
@@ -24,7 +31,7 @@ fn sortedNames(entries: Array<Path>) -> Array<string> {
 @test
 fn test_lists_every_level_relative_to_the_root() {
     var root = tree("rdr_tree")
-    var names = sortedNames(io.readDirRecursive(root)!)
+    var names = sortedNames(try! io.readDirRecursive(root))
     expectEqual(len(names), 6)
     if (os.platform() == "windows") {
         expectEqual(names[0], "a")
@@ -41,19 +48,19 @@ fn test_lists_every_level_relative_to_the_root() {
         expectEqual(names[4], "a/f1")
         expectEqual(names[5], "top")
     }
-    io.removeAll(root)
+    try! io.removeAll(root)
 }
 
 @test
 fn test_a_symlinked_directory_is_listed_but_not_entered() {
-    var outside = path.join(io.tempDir()!, path.from("rdr_outside"))
-    expect(io.mkdirp(outside))
-    expect(io.writeFile(path.join(outside, path.from("hidden")), "x"))
+    var outside = path.join(try! io.createTempDir(), path.from("rdr_outside"))
+    try! io.mkdirp(outside)
+    try! io.writeFile(path.join(outside, path.from("hidden")), "x")
 
     var root = tree("rdr_link")
-    expect(io.symlink(outside, path.join(root, path.from("link"))))
+    try! io.symlink(outside, path.join(root, path.from("link")))
 
-    var names = sortedNames(io.readDirRecursive(root)!)
+    var names = sortedNames(try! io.readDirRecursive(root))
     // The link itself appears; what it points at does not.
     var sawLink = false
     var sawHidden = false
@@ -66,17 +73,17 @@ fn test_a_symlinked_directory_is_listed_but_not_entered() {
     expect(sawLink)
     expectEqual(sawHidden, false)
 
-    io.removeAll(root)
-    io.removeAll(outside)
+    try! io.removeAll(root)
+    try! io.removeAll(outside)
 }
 
 @test
-fn test_a_path_that_is_not_a_directory_answers_null() {
-    var file = path.join(io.tempDir()!, path.from("rdr_file"))
-    expect(io.writeFile(file, "x"))
-    expect(io.readDirRecursive(file) == null)
-    io.remove(file)
+fn test_a_path_that_is_not_a_directory_is_refused() {
+    var file = path.join(try! io.createTempDir(), path.from("rdr_file"))
+    try! io.writeFile(file, "x")
+    expectEqual(refusal(file), "not a directory: " + file.toString())
+    try! io.remove(file)
 
-    var missing = path.join(io.tempDir()!, path.from("rdr_absent"))
-    expect(io.readDirRecursive(missing) == null)
+    var missing = path.join(try! io.createTempDir(), path.from("rdr_absent"))
+    expectEqual(refusal(missing), "no such file: " + missing.toString())
 }

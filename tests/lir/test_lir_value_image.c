@@ -1972,7 +1972,8 @@ static void inline_arrays_keep_their_element_plan(XrLirType leaf) {
     LIR(xr_lir_sum_type(module, members, 2, variants, 2, &mixed));
     LIR(xr_lir_sum_type(module, other_members, 2, variants, 2, &unrelated));
     CHECK(xr_lir_invoke_edge_owner_type(module, mixed));
-    CHECK(!xr_lir_invoke_edge_owner_type(module, unrelated));
+    /* An enum of ordinary owners also moves over an edge, by its own plan. */
+    CHECK(xr_lir_invoke_edge_owner_type(module, unrelated));
     CHECK(xr_lir_internal_invoke_result_type(module, optional));
     const XrLirType invoke_elements[] = {XR_LIR_I1, XR_LIR_I64, XR_LIR_U8, XR_LIR_F64, XR_LIR_STRING};
     for (size_t i = 0; i < sizeof(invoke_elements) / sizeof(*invoke_elements); ++i) {

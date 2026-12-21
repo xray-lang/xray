@@ -1,8 +1,14 @@
 import io
+import { IoError } from io
 import path
 
-print(io.remove(path.from("删除.txt")))
-print(io.remove(path.from("删除.txt")))
-print(io.remove(path.from("nonempty")))
-print(io.remove(path.from("link-dir")))
-print(io.remove(path.from("link-dir")))
+fn attempt(action: fn() throws(IoError)) {
+    try { action(); print("done") } catch (e: IoError) { print(io.describe(e)) }
+}
+
+attempt(() => io.remove(path.from("删除.txt")))
+attempt(() => io.remove(path.from("删除.txt")))
+attempt(() => io.remove(path.from("nonempty")))
+attempt(() => io.remove(path.from("link-dir")))
+attempt(() => io.remove(path.from("link-dir")))
+attempt(() => io.remove(path.from("must-stay\0ignored")))

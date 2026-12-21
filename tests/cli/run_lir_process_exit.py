@@ -115,7 +115,7 @@ fn waiting() -> i64 {
     return 1
 }
 fn run() {
-    defer { io.writeStderr("outer\\n") }
+    defer { try! io.writeStderr("outer\\n") }
     defer { print("inner") }
     var pending = go waiting()
     pending.cancel()
@@ -125,10 +125,14 @@ fn run() {
 run()
 """)
     explicit = write("explicit.xr", """import io
-if (io.writeStdout("out")) {
-    print(io.writeStderr("err"))
+fn attempt(action: fn() throws(io.IoError)) -> string {
+    try { action(); return "written" } catch (e: io.IoError) { return io.describe(e) }
+}
+const first = attempt(() => io.writeStdout("out"))
+if (first == "written") {
+    print(" " + attempt(() => io.writeStderr("err")))
 } else {
-    io.writeStderr("refused")
+    try! io.writeStderr(first)
 }
 """)
     unwritable = work / "read-only-output"
@@ -166,10 +170,12 @@ if (io.writeStdout("out")) {
 
     for executor, command in (("vm", [binary, "run", explicit]), ("native", [build("explicit", explicit)])):
         label = f"explicit-{executor}"
-        assert stage(label, command) == (0, b"outtrue\n", b"err"), label
-        for sink in ("pipe", "readonly"):
-            assert redirected(label, command, sink) == (0, b"refused"), label
-            assert redirected(label, command, sink, "stderr") == (0, b"outfalse\n"), label
+        assert stage(label, command) == (0, b"out written\n", b"err"), label
+        readonly = b"permission denied: <std%s>" if os.name == "nt" else (
+            b"cannot write <std%s>: file is not open for writing")
+        for sink, refused in (("pipe", b"cannot write <std%s>: broken pipe"), ("readonly", readonly)):
+            assert redirected(label, command, sink) == (0, refused % b"out"), label
+            assert redirected(label, command, sink, "stderr") == (0, b"out " + refused % b"err" + b"\n"), label
     assert not unwritable.read_bytes()
 
     denied = write("test-owner.xr", """import os

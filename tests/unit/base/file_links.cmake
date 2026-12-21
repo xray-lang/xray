@@ -1,4 +1,5 @@
-add_executable(test_os_file_links "${CMAKE_CURRENT_LIST_DIR}/test_file_links.c")
+add_executable(test_os_file_links "${CMAKE_CURRENT_LIST_DIR}/test_file_links.c"
+    "${PROJECT_SOURCE_DIR}/src/base/xio_refusal.c")
 target_include_directories(test_os_file_links PRIVATE "${PROJECT_SOURCE_DIR}/src")
 set_target_properties(test_os_file_links PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
 if(MSVC)

@@ -73,11 +73,13 @@ static int mutation_directories_and_rename(void) {
     CHECK(xr_os_io_path_mkdir(&policy, mutation_span(directory_utf8), test_current, &changed) == XR_OS_IO_OK && changed);
     changed = false;
     CHECK(xr_os_io_path_mkdir(&policy, mutation_span(directory_utf8), NULL, &changed) == XR_OS_IO_OK && changed);
-    CHECK(xr_os_io_path_mkdir(&policy, mutation_span(paths.utf8), NULL, &changed) == XR_OS_IO_OK && !changed);
+    CHECK(xr_os_io_path_mkdir(&policy, mutation_span(paths.utf8), NULL, &changed) == XR_OS_IO_OK && !changed &&
+        xr_io_refusal() == XR_IO_NOT_DIRECTORY);
     CHECK(xr_os_io_path_rmdir(&policy, mutation_span(directory_utf8), test_current, &changed) == XR_OS_IO_OK && changed);
-    CHECK(xr_os_io_path_rmdir(&policy, mutation_span(directory_utf8), NULL, &changed) == XR_OS_IO_OK && !changed);
+    CHECK(xr_os_io_path_rmdir(&policy, mutation_span(directory_utf8), NULL, &changed) == XR_OS_IO_OK && !changed &&
+        xr_io_refusal() == XR_IO_NOT_FOUND);
     CHECK(xr_os_io_path_rename(&policy, mutation_span(paths.utf8), mutation_span(protected_utf8),
-        test_current, &changed) == XR_OS_IO_OK && !changed);
+        test_current, &changed) == XR_OS_IO_OK && !changed && xr_io_refusal() == XR_IO_ALREADY_EXISTS);
     CHECK(GetFileAttributesW(paths.extended) != INVALID_FILE_ATTRIBUTES &&
         GetFileAttributesW(paths.marker) != INVALID_FILE_ATTRIBUTES);
     CHECK(xr_os_io_path_rename(&policy, mutation_span(paths.utf8), mutation_span(renamed_utf8),
@@ -142,7 +144,8 @@ static int mutation_remove_leaf(void) {
     char root[65536], route[65536];
     CHECK(mutation_wide_span(paths.root, root, sizeof(root)) && mutation_wide_span(paths.junction, route, sizeof(route)));
     reset_memory();
-    CHECK(xr_os_io_path_remove(&policy, mutation_span(root), NULL, &owner, &changed) == XR_OS_IO_OK && !changed);
+    CHECK(xr_os_io_path_remove(&policy, mutation_span(root), NULL, &owner, &changed) == XR_OS_IO_OK && !changed &&
+        xr_io_refusal() == XR_IO_DIRECTORY_NOT_EMPTY);
     CHECK(xr_os_io_path_remove(&policy, mutation_span(route), test_current, &owner, &changed) == XR_OS_IO_OK && changed);
     paths.junction_created = false;
     CHECK(GetFileAttributesW(paths.junction) == INVALID_FILE_ATTRIBUTES &&
@@ -169,7 +172,13 @@ static int mutation_remove_leaf(void) {
     CHECK(GetFileAttributesW(paths.extended) == INVALID_FILE_ATTRIBUTES);
     paths.file_created = false;
     changed = true;
-    CHECK(xr_os_io_path_remove(&policy, mutation_span(paths.utf8), NULL, &owner, &changed) == XR_OS_IO_OK && !changed);
+    CHECK(xr_os_io_path_remove(&policy, mutation_span(paths.utf8), NULL, &owner, &changed) == XR_OS_IO_OK && !changed &&
+        xr_io_refusal() == XR_IO_NOT_FOUND);
+    wchar_t empty[32768]; char empty_utf8[65536];
+    CHECK(wide_join(empty, paths.root, L"empty") && mutation_wide_span(empty, empty_utf8, sizeof(empty_utf8)));
+    CHECK(directory_operation(empty, true));
+    CHECK(xr_os_io_path_remove(&policy, mutation_span(empty_utf8), NULL, &owner, &changed) == XR_OS_IO_OK && changed);
+    CHECK(GetFileAttributesW(empty) == INVALID_FILE_ATTRIBUTES);
     puts("file mutation: readonly leaf removal, real junction target protected, partial-clear cancellation and delete-pending close retry");
     return 1;
 }
@@ -194,9 +203,18 @@ int main(void) {
     int passed = xr_os_io_path_mkdir(&policy, from, test_current, &changed) == XR_OS_IO_OK && changed &&
         xr_os_io_path_mkdir(&policy, from, NULL, &changed) == XR_OS_IO_OK && changed &&
         xr_os_io_path_utime_now(&policy, from, test_current, &owner, &changed) == XR_OS_IO_OK && changed &&
+        xr_os_io_path_remove(&policy, (XrOsPathSpan){root, strlen(root)}, NULL, &owner, &changed) == XR_OS_IO_OK &&
+        !changed && xr_io_refusal() == XR_IO_DIRECTORY_NOT_EMPTY &&
         xr_os_io_path_rename(&policy, from, to, NULL, &changed) == XR_OS_IO_OK && changed &&
+        xr_os_io_path_rename(&policy, from, to, NULL, &changed) == XR_OS_IO_OK && !changed &&
+        xr_io_refusal() == XR_IO_NOT_FOUND &&
         xr_os_io_path_rmdir(&policy, to, NULL, &changed) == XR_OS_IO_OK && changed &&
+        xr_os_io_path_rmdir(&policy, to, NULL, &changed) == XR_OS_IO_OK && !changed &&
+        xr_io_refusal() == XR_IO_NOT_FOUND &&
         xr_os_io_path_remove(&policy, to, NULL, &owner, &changed) == XR_OS_IO_OK && !changed &&
+        xr_io_refusal() == XR_IO_NOT_FOUND &&
+        xr_os_io_path_mkdir(&policy, to, NULL, &changed) == XR_OS_IO_OK && changed &&
+        xr_os_io_path_remove(&policy, to, NULL, &owner, &changed) == XR_OS_IO_OK && changed &&
         !owner.handle && !metadata_memory.live && !metadata_memory.held;
     (void)rmdir(path); (void)rmdir(renamed); if (rmdir(root)) passed = 0;
     return passed ? 0 : 1;

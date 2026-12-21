@@ -1,24 +1,25 @@
-import { BufWriter, flushWriter } from io
+import { BufWriter, File, IoError, OpenMode } from io
 import path
 
-fn run() {
-    var writer = BufWriter(path.from("accumulated.bin"), 1)
-    var prefix: Array<u8> = [65 as u8, 0 as u8, 255 as u8]
-    print(writer.writeBytes(prefix))
-    print(writer.writeString("中\r\n"))
-    print(writer.size())
-    print(flushWriter(writer))
-    print(flushWriter(writer))
-    print(writer.size())
-
-    var resetWriter = BufWriter(path.from("reset.bin"), 1)
-    print(resetWriter.writeString("erase me"))
-    print(flushWriter(resetWriter))
-    resetWriter.reset()
-    print(resetWriter.size())
-    print(resetWriter.writeString("\0Z"))
-    print(flushWriter(resetWriter))
-    print(resetWriter.size())
+fn create(name: string) throws(IoError) -> BufWriter {
+    return BufWriter(File.open(path.from(name), OpenMode.Truncate), 4)
 }
 
-run()
+fn run() throws(IoError) {
+    // The second piece does not fit, so the first goes out before it.
+    const writer = create("accumulated.bin")
+    const prefix: Array<u8> = [65 as u8, 0 as u8, 255 as u8]
+    writer.write(prefix[:])
+    writer.writeString("中\r\n")
+    writer.flush()
+    writer.flush()
+    writer.close()
+    writer.close()
+
+    // What is never flushed or closed never arrives.
+    const dropped = create("dropped.bin")
+    dropped.writeString("no")
+    print("done")
+}
+
+try! run()

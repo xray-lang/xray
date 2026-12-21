@@ -1,79 +1,71 @@
 // removeAll descends into real directories only. A symlink is removed as the
-// link it is and never followed, so nothing outside the tree is touched. The
-// walk stops at 64 levels, and a tree deeper than that is refused whole rather
-// than partially deleted.
+// link it is and never followed, so nothing outside the tree is touched.
 
 import io
 import path
 import { Path } from path
 
+fn refusal(target: Path) -> string {
+    try {
+        io.removeAll(target)
+        return ""
+    } catch (e: io.IoError) { return io.describe(e) }
+}
+
 fn tree(name: string) throws(TestFailure) -> Path {
-    var root = path.join(io.tempDir()!, path.from(name))
-    expect(io.mkdirp(path.join(root, path.from("a/b/c"))))
-    expect(io.writeFile(path.join(root, path.from("top")), "t"))
-    expect(io.writeFile(path.join(root, path.from("a/f1")), "1"))
-    expect(io.writeFile(path.join(root, path.from("a/b/f2")), "2"))
+    var root = path.join(try! io.createTempDir(), path.from(name))
+    try! io.mkdirp(path.join(root, path.from("a/b/c")))
+    try! io.writeFile(path.join(root, path.from("top")), "t")
+    try! io.writeFile(path.join(root, path.from("a/f1")), "1")
+    try! io.writeFile(path.join(root, path.from("a/b/f2")), "2")
     return root
 }
 
 @test
 fn test_removes_a_whole_tree() {
     var root = tree("rmall_tree")
-    expect(io.removeAll(root))
+    try! io.removeAll(root)
     expectEqual(io.exists(root), false)
 }
 
 @test
 fn test_removes_a_single_file() {
-    var target = path.join(io.tempDir()!, path.from("rmall_single"))
-    expect(io.writeFile(target, "x"))
-    expect(io.removeAll(target))
+    var target = path.join(try! io.createTempDir(), path.from("rmall_single"))
+    try! io.writeFile(target, "x")
+    try! io.removeAll(target)
     expectEqual(io.exists(target), false)
 }
 
 @test
 fn test_missing_path_is_reported_as_failure() {
-    var missing = path.join(io.tempDir()!, path.from("rmall_absent"))
-    expectEqual(io.removeAll(missing), false)
+    var missing = path.join(try! io.createTempDir(), path.from("rmall_absent"))
+    expectEqual(refusal(missing), "no such file: " + missing.toString())
 }
 
 @test
 fn test_a_symlink_is_removed_without_following_it() {
-    var outside = path.join(io.tempDir()!, path.from("rmall_outside"))
-    const madeOutside = io.mkdirp(outside)
-    if (!madeOutside) { print("removeAll symlink stage=mkdirp-outside actual:"); print(madeOutside) }
-    expect(madeOutside)
+    var outside = path.join(try! io.createTempDir(), path.from("rmall_outside"))
+    try! io.mkdirp(outside)
     var keep = path.join(outside, path.from("keep"))
-    const wroteKeep = io.writeFile(keep, "keep me")
-    if (!wroteKeep) { print("removeAll symlink stage=write-keep actual:"); print(wroteKeep) }
-    expect(wroteKeep)
+    try! io.writeFile(keep, "keep me")
 
     var root = tree("rmall_link")
-    const madeLink = io.symlink(outside, path.join(root, path.from("link")))
-    if (!madeLink) { print("removeAll symlink stage=create-link actual:"); print(madeLink) }
-    expect(madeLink)
+    try! io.symlink(outside, path.join(root, path.from("link")))
 
-    const removedRoot = io.removeAll(root)
-    if (!removedRoot) { print("removeAll symlink stage=remove-root actual:"); print(removedRoot) }
-    expect(removedRoot)
-    const rootExists = io.exists(root)
-    if (rootExists) { print("removeAll symlink stage=root-still-exists actual:"); print(rootExists) }
-    expectEqual(rootExists, false)
+    try! io.removeAll(root)
+    expect(!io.exists(root))
     // The link is gone with the tree; what it pointed at is untouched.
-    const keepExists = io.exists(keep)
-    if (!keepExists) { print("removeAll symlink stage=keep-missing actual:"); print(keepExists) }
-    expect(keepExists)
-    io.removeAll(outside)
+    expect(io.exists(keep))
+    try! io.removeAll(outside)
 }
 
 @test
-fn test_a_tree_deeper_than_the_ceiling_is_refused_whole() {
-    var root = path.join(io.tempDir()!, path.from("rmall_deep"))
+fn test_removes_a_tree_of_any_depth() {
+    var root = path.join(try! io.createTempDir(), path.from("rmall_deep"))
     var deep = root.toString()
     for (var i = 0; i < 70; i++) { deep = deep + "/d" }
-    expect(io.mkdirp(Path(deep)))
-
-    // Refused, and nothing below it was removed on the way down.
-    expectEqual(io.removeAll(root), false)
+    try! io.mkdirp(Path(deep))
     expect(io.isDir(Path(deep)))
+    try! io.removeAll(root)
+    expect(!io.exists(root))
 }

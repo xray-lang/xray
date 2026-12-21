@@ -6,6 +6,7 @@ import text
 // level filtering, file output, and fatal exit semantics live here.
 
 import io
+import { IoError } from io
 import os
 
 export enum LogLevel {
@@ -135,7 +136,8 @@ fn _writeRaw(output: Path?, line: string) {
     if (output == null) {
         print(line)
     } else {
-        io.appendFile(output!, line + "\n")
+        // A program keeps running when its log cannot be written.
+        try { io.appendFile(output!, line + "\n") } catch (e: IoError) { }
     }
 }
 

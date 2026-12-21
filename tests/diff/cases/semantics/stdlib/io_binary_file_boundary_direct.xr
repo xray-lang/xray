@@ -20,29 +20,18 @@ fn rollingHash(data: Array<u8>) -> i64 {
     return acc
 }
 
-var root = io.tempDir()!
+var root = try! io.createTempDir()
 var file = path.join(root, path.from("all-bytes.bin"))
 var payload = allBytes()
 
-print(io.writeFileBytes(file, payload))
-const read = io.readFileBytes(file)
-print(read != null)
-if (read != null) {
-    print(len(read))
-    print(read[0])
-    print(read[1])
-    print(read[127])
-    print(read[128])
-    print(read[255])
-    print(rollingHash(read!) == 290104970)
-} else {
-    print(0)
-    print(0)
-    print(0)
-    print(0)
-    print(0)
-    print(0)
-    print(false)
-}
+try! io.writeFileBytes(file, payload[:])
+const read = try! io.readFileBytes(file)
+print(len(read))
+print(read[0])
+print(read[1])
+print(read[127])
+print(read[128])
+print(read[255])
+print(rollingHash(read) == 290104970)
 
-print(io.removeAll(root))
+try! io.removeAll(root)

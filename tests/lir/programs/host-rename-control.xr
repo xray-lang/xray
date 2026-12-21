@@ -6,5 +6,5 @@ class DestinationPath extends path.Path {
 }
 
 print(11)
-print(io.rename(path.from("源文件"), DestinationPath("leaf")))
+try! io.rename(path.from("源文件"), DestinationPath("leaf"))
 print(22)

@@ -1,6 +1,6 @@
 {
   "missing_import": {
-    "source_error": ":11:17: error: method requires importing the module that declares its receiver type"
+    "source_error": ":8:12: error: method requires importing the module that declares its receiver type"
   },
   "_source_name_leaf": {
     "exit": 0,

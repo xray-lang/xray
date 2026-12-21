@@ -156,8 +156,10 @@ static int links_visible_results(void) {
         text.text&&!strcmp(text.text,"."));links_text_free(&policy,&text);
     CHECK(xr_os_io_path_readlink(&policy,links_span(links_paths.dangling_utf8),NULL,&owner,&text)==XR_OS_IO_OK&&
         text.text&&!strcmp(text.text,missing));links_text_free(&policy,&text);
-    CHECK(xr_os_io_path_realpath(&policy,links_span(links_paths.dangling_utf8),NULL,&owner,&text)==XR_OS_IO_OK&&!text.text);
-    CHECK(xr_os_io_path_readlink(&policy,links_span(paths.utf8),NULL,&owner,&text)==XR_OS_IO_OK&&!text.text);
+    CHECK(xr_os_io_path_realpath(&policy,links_span(links_paths.dangling_utf8),NULL,&owner,&text)==XR_OS_IO_OK&&!text.text&&
+        xr_io_refusal()==XR_IO_NOT_FOUND);
+    CHECK(xr_os_io_path_readlink(&policy,links_span(paths.utf8),NULL,&owner,&text)==XR_OS_IO_OK&&!text.text&&
+        xr_io_refusal()==XR_IO_NOT_A_LINK);
     CHECK(xr_os_io_path_realpath(&policy,links_span(paths.utf8),test_current,&owner,&text)==XR_OS_IO_OK&&text.text);
     CHECK(links_reference_final(paths.extended,&text));links_text_free(&policy,&text);
     CHECK(xr_os_io_path_realpath(&policy,links_span(links_paths.directory_utf8),NULL,&owner,&text)==XR_OS_IO_OK&&text.text);
@@ -334,12 +336,17 @@ int main(int argc,char **argv) {
         xr_os_io_path_readlink(&policy,links_span(dangling),NULL,&owner,&text)==XR_OS_IO_OK&&text.text&&!strcmp(text.text,"absent");
     links_text_free(&policy,&text);
     passed=passed&&xr_os_io_path_symlink(&policy,links_span("."),links_span(directory),NULL,&made)==XR_OS_IO_OK&&made;
+    passed=passed&&xr_os_io_path_symlink(&policy,links_span("."),links_span(directory),NULL,&made)==XR_OS_IO_OK&&!made&&
+        xr_io_refusal()==XR_IO_ALREADY_EXISTS;
+    passed=passed&&xr_os_io_path_readlink(&policy,links_span(file),NULL,&owner,&text)==XR_OS_IO_OK&&!text.text&&
+        xr_io_refusal()==XR_IO_NOT_A_LINK;
 #if defined(PATH_MAX) && PATH_MAX > 0 && (defined(XR_OS_LINUX) || defined(XR_OS_MACOS))
     passed=passed&&xr_os_io_path_realpath(&policy,links_span(name),test_current,&owner,&text)==XR_OS_IO_OK&&text.text;
     if(text.text){struct stat actual,expected;passed=passed&&!stat(text.text,&actual)&&!stat(file,&expected)&&
         actual.st_dev==expected.st_dev&&actual.st_ino==expected.st_ino;}
     links_text_free(&policy,&text);
-    passed=passed&&xr_os_io_path_realpath(&policy,links_span(dangling),NULL,&owner,&text)==XR_OS_IO_OK&&!text.text;
+    passed=passed&&xr_os_io_path_realpath(&policy,links_span(dangling),NULL,&owner,&text)==XR_OS_IO_OK&&!text.text&&
+        xr_io_refusal()==XR_IO_NOT_FOUND;
     passed=passed&&xr_os_io_path_realpath(&policy,links_span(directory),NULL,&owner,&text)==XR_OS_IO_OK&&text.text;
     if(text.text){struct stat actual,expected;passed=passed&&!stat(text.text,&actual)&&!stat(root,&expected)&&
         actual.st_dev==expected.st_dev&&actual.st_ino==expected.st_ino;}

@@ -116,6 +116,7 @@ static XrRbcNativeKind rbc_lir_scalar_host_native(XrLirExternKind kind) {
     case XR_LIR_EXTERN_OS_FREE_MEMORY: return XR_RBC_NATIVE_OS_FREE_MEMORY;
     case XR_LIR_EXTERN_OS_GETPID: return XR_RBC_NATIVE_OS_GETPID;
     case XR_LIR_EXTERN_OS_PPID: return XR_RBC_NATIVE_OS_PPID;
+    case XR_LIR_EXTERN_IO_REFUSAL: return XR_RBC_NATIVE_IO_REFUSAL;
     case XR_LIR_EXTERN_OS_UPTIME: return XR_RBC_NATIVE_OS_UPTIME;
     case XR_LIR_EXTERN_SYS_THREAD_YIELD: return XR_RBC_NATIVE_SYS_THREAD_YIELD;
     case XR_LIR_EXTERN_RUNTIME_LIVE_HANDLES: return XR_RBC_NATIVE_RUNTIME_LIVE_HANDLES;
@@ -150,6 +151,14 @@ typedef struct {
     uint16_t constant;
     bool known, pooled, materialize;
 } RbcLirImmediate;
+/* A dispatch block reads the pending status first. One call or await enters it
+ * through its error edge and leaves a CANCEL_MARK whose JMP word joins the
+ * block's status landing. Either side may be emitted first: a loop header can
+ * place the dispatch block ahead of the call. SIZE_MAX marks a side that has
+ * not been emitted. */
+typedef struct {
+    size_t mark, landing;
+} RbcLirDispatch;
 typedef struct {
     const XrLirModule *input;
     XrLirFunction function;
@@ -171,10 +180,10 @@ typedef struct {
     /* The marked point is a cleanup call, whose landing restores the
      * cancellation mask the call raised. */
     bool cancel_masked;
-    /* Per block: the JMP word of the CANCEL_MARK a call or await left for the
-     * dispatch block its error edge enters, which reads the status first;
-     * SIZE_MAX when none waits. */
-    size_t *dispatch_marks;
+    /* Per block. While early_dispatch is set, the block being emitted is a
+     * dispatch block whose call or await comes later. */
+    RbcLirDispatch *dispatches;
+    bool early_dispatch;
     /* Per task group value, where its join starts,
      * or SIZE_MAX; and the CANCEL_MARK words of the operations in its body that
      * land there, with the group in place of a block. */
@@ -1586,13 +1595,18 @@ static bool rbc_lir_failure_edge(RbcLirCompiler *c, const XrLirInstructionView *
 /* Only a business error defines E. A failure still transfers every other
  * argument to the dispatch block before entering its status landing. */
 static bool rbc_lir_dispatch_landing(RbcLirCompiler *c, size_t mark, XrLirEdgeView edge) {
-    if (mark == SIZE_MAX || c->dispatch_marks[edge.target] != SIZE_MAX)
+    RbcLirDispatch *dispatch = &c->dispatches[edge.target];
+    if (mark == SIZE_MAX || dispatch->mark != SIZE_MAX)
         return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "dispatch requires exactly one marked failure point");
     if (!xr_rbc_jump(&c->code[mark], mark, c->code_count, c->code_count + 1))
         return rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "failure point exceeds jump encoding");
     if (edge.argument_count && !rbc_lir_value_edge(c, edge, 2, 1, false)) return false;
-    c->dispatch_marks[edge.target] = c->code_count;
-    return rbc_lir_emit(c, XR_RBC_JMP, 0, 0, 0, 0);
+    dispatch->mark = c->code_count;
+    if (!rbc_lir_emit(c, XR_RBC_JMP, 0, 0, 0, 0)) return false;
+    if (dispatch->landing != SIZE_MAX &&
+        !xr_rbc_jump(&c->code[dispatch->mark], dispatch->mark, dispatch->landing, c->code_count))
+        return rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "failure point exceeds jump encoding");
+    return true;
 }
 /* The pending status is defined at the marked landing, never along
  * the ordinary path. Publish a spilled status here before the edge can
@@ -1688,8 +1702,10 @@ static bool rbc_lir_task_await(RbcLirCompiler *c, const XrLirInstructionView *i)
 static bool rbc_lir_failure_branch(RbcLirCompiler *c, const XrLirInstructionView *i) {
     XrLirEdgeView failure;
     size_t mark = c->cancel_mark;
+    bool early = c->early_dispatch;
     c->cancel_mark = SIZE_MAX;
-    if (mark == SIZE_MAX)
+    c->early_dispatch = false;
+    if (early ? mark != SIZE_MAX : mark == SIZE_MAX)
         return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "failure edge has no marked failure point");
     if (!rbc_lir_failure_edge(c, i, &failure) || !rbc_lir_edge(c, i->edges[0], 1)) return false;
     size_t landing = c->code_count;
@@ -1707,6 +1723,10 @@ static bool rbc_lir_failure_branch(RbcLirCompiler *c, const XrLirInstructionView
             return false;
     }
     if (!rbc_lir_edge(c, failure, 2)) return false;
+    if (early) {
+        c->dispatches[c->diagnostic->block].landing = landing;
+        return true;
+    }
     if (!xr_rbc_jump(&c->code[mark], mark, landing, c->code_count))
         return rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "failure point exceeds jump encoding");
     return true;
@@ -2099,14 +2119,13 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
     case XR_LIR_CONDBR: return rbc_lir_conditional(c, i);
     /* The failure branch emits the status read at the cancellation landing. */
     case XR_LIR_FAIL_STATUS:
-        /* A dispatch block takes the mark its INVOKE left. */
-        if (c->dispatch_marks && c->cancel_mark == SIZE_MAX &&
-            c->dispatch_marks[c->diagnostic->block] != SIZE_MAX) {
-            c->cancel_mark = c->dispatch_marks[c->diagnostic->block];
-            c->dispatch_marks[c->diagnostic->block] = SIZE_MAX;
-        }
-        if (c->cancel_mark == SIZE_MAX)
+        /* A dispatch block takes the mark its call left, or records its
+         * landing for a call that is still to come. */
+        if (c->cancel_mark != SIZE_MAX) return true;
+        if (!c->dispatches || c->diagnostic->instruction != 1)
             return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "failure status has no marked failure point");
+        c->cancel_mark = c->dispatches[c->diagnostic->block].mark;
+        c->early_dispatch = c->cancel_mark == SIZE_MAX;
         return true;
     case XR_LIR_FAIL_BR:
         return rbc_lir_failure_branch(c, i);
@@ -2604,10 +2623,12 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
     if (!c->blocks)
         return rbc_lir_fail(c, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot allocate block offsets");
     if (c->view.may_cancel) {
-        c->dispatch_marks = xr_malloc(count * sizeof(*c->dispatch_marks));
-        if (!c->dispatch_marks)
+        if (count > SIZE_MAX / sizeof(*c->dispatches))
+            return rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "dispatch table exceeds address space");
+        c->dispatches = xr_malloc(count * sizeof(*c->dispatches));
+        if (!c->dispatches)
             return rbc_lir_fail(c, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot allocate dispatch marks");
-        for (size_t b = 0; b < count; ++b) c->dispatch_marks[b] = SIZE_MAX;
+        for (size_t b = 0; b < count; ++b) c->dispatches[b] = (RbcLirDispatch){SIZE_MAX, SIZE_MAX};
     }
     XrLirBlock first;
     xr_lir_block_at(c->input, c->function, 0, &first);
@@ -2692,6 +2713,9 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
         if (!xr_rbc_jump(&c->code[patch.pc], patch.pc, c->blocks[patch.block], c->code_count))
             return rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "branch exceeds jump encoding");
     }
+    for (size_t b = 0; c->dispatches && b < count; ++b)
+        if (c->dispatches[b].landing != SIZE_MAX && c->dispatches[b].mark == SIZE_MAX)
+            return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "failure status has no marked failure point");
     for (size_t i = 0; i < c->scope_failure_count; ++i) {
         RbcLirPatch failure = c->scope_failures[i];
         if (!c->scope_joins || c->scope_joins[failure.block] == SIZE_MAX)
@@ -3147,7 +3171,7 @@ static XrRbcCompileStatus rbc_lir_build(const XrLirModule *input, const uint32_t
         bool success = rbc_lir_function(&c, &((XrRbcFunction *) p->module.functions)[f]);
         source_id = c.source_id;
         xr_free(c.blocks);
-        xr_free(c.dispatch_marks);
+        xr_free(c.dispatches);
         xr_free(c.failure_arguments);
         xr_free(c.scope_joins);
         xr_free(c.scope_failures);

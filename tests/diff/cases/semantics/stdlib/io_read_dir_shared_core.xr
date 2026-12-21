@@ -1,15 +1,32 @@
 import io
+import { IoError } from io
 import path
 
-var root = io.tempDir()!
+fn kind(action: fn() throws(IoError)) -> string {
+    try {
+        action()
+        return "done"
+    } catch (e: IoError) {
+        return match (e) {
+            IoError.NotFound { path } => "not found",
+            IoError.PermissionDenied { path } => "permission denied",
+            IoError.IsDirectory { path } => "is a directory",
+            IoError.NotDirectory { path } => "not a directory",
+            IoError.InvalidUtf8 { path } => "invalid utf-8",
+            IoError.Failed { path, action, reason } => action + ": " + reason,
+        }
+    }
+}
+
+var root = try! io.createTempDir()
 print(len(root.toString()) > 0)
 
 var nested = path.join(root, path.from("a/b"))
-print(io.mkdirp(nested))
-print(io.writeFile(path.join(root, path.from("top.txt")), "top"))
-print(io.writeFile(path.join(nested, path.from("deep.txt")), "deep"))
+try! io.mkdirp(nested)
+try! io.writeFile(path.join(root, path.from("top.txt")), "top")
+try! io.writeFile(path.join(nested, path.from("deep.txt")), "deep")
 
-var entries = io.readDir(root)!
+var entries = try! io.readDir(root)
 var hasTop = false
 var hasA = false
 var hasDot = false
@@ -26,15 +43,13 @@ print(hasA)
 print(!hasDot)
 print(!hasDotDot)
 
-// _readDirNames returns from inside its iterator loop at EOF. Repeating that
-// path under a low descriptor limit catches a missing deferred close.
-var reopened = true
-for (var attempt = 0; attempt < 128; attempt++) {
-    if (io.readDir(root) == null) { reopened = false }
-}
-print(reopened)
+// Repeating this under a low descriptor limit catches a directory that is
+// left open at its end.
+var entryCount = 0
+for (var attempt = 0; attempt < 128; attempt++) { entryCount += len(try! io.readDir(root)) }
+print(entryCount)
 
-var recursive = io.readDirRecursive(root)!
+var recursive = try! io.readDirRecursive(root)
 var hasRecursiveTop = false
 var hasRecursiveA = false
 var hasRecursiveAB = false
@@ -51,7 +66,7 @@ print(hasRecursiveA)
 print(hasRecursiveAB)
 print(hasRecursiveDeep)
 
-var missing = io.readDirRecursive(path.join(root, path.from("missing")))
-print(missing == null ? 0 : len(missing!))
+print(kind(() => { io.readDirRecursive(path.join(root, path.from("missing"))) }))
+print(kind(() => { io.readDir(path.join(root, path.from("top.txt"))) }))
 
-print(io.removeAll(root))
+try! io.removeAll(root)

@@ -6,6 +6,7 @@
 // unit tests and non-stdlib tooling boundaries.
 
 import io
+import { IoError } from io
 
 const XML_MAX_DEPTH = 256
 
@@ -1089,15 +1090,19 @@ export fn parseReport(data: string, preserveWhitespace: bool = false,
     return XmlParseReport(doc, parser.errors)
 }
 
+fn _readText(path: Path) throws(XmlError) -> string {
+    try {
+        return io.readFile(path)
+    } catch (e: IoError) {
+        throw XmlError.Io { message: io.describe(e) }
+    }
+}
+
 export fn parseFile(path: Path, preserveWhitespace: bool = false,
                       preserveComments: bool = false,
                       preserveCData: bool = true,
                       validateEntities: bool = true) throws(XmlError) -> XmlNode {
-    var content = io.readFile(path)
-    if (content == null) {
-        throw XmlError.Io { message: "Failed to read file" }
-    }
-    return parse(content!, preserveWhitespace: preserveWhitespace, preserveComments: preserveComments, preserveCData: preserveCData, validateEntities: validateEntities)
+    return parse(_readText(path), preserveWhitespace: preserveWhitespace, preserveComments: preserveComments, preserveCData: preserveCData, validateEntities: validateEntities)
 }
 
 export fn stringify(node: XmlNode, indent: i64 = 0,
@@ -1123,8 +1128,8 @@ export fn stringify(node: XmlNode, indent: i64 = 0,
 
 export fn writeFile(path: Path, node: XmlNode, indent: i64 = 0,
                       declaration: bool = true,
-                      encoding: string = "UTF-8") -> bool {
-    return io.writeFile(path, stringify(node, indent: indent, declaration: declaration, encoding: encoding))
+                      encoding: string = "UTF-8") throws(IoError) {
+    io.writeFile(path, stringify(node, indent: indent, declaration: declaration, encoding: encoding))
 }
 
 // ===== Builders =====

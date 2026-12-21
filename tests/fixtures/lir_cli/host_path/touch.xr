@@ -1,7 +1,13 @@
 import io
+import { IoError } from io
 import path
 
-print(io.touch(path.from("文件.txt")))
-print(io.touch(path.from("目录")))
-print(io.touch(path.from("created")))
-print(io.touch(path.from("missing/child")))
+fn attempt(action: fn() throws(IoError)) {
+    try { action(); print("done") } catch (e: IoError) { print(io.describe(e)) }
+}
+
+attempt(() => io.touch(path.from("文件.txt")))
+attempt(() => io.touch(path.from("目录")))
+attempt(() => io.touch(path.from("created")))
+attempt(() => io.touch(path.from("missing/child")))
+attempt(() => io.touch(path.from("file\0suffix")))

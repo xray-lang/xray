@@ -1,17 +1,18 @@
-import { File } from io
+import { File, IoError, OpenMode, describe } from io
 import path
 
-fn run() {
-    const output = File.openWrite(path.from("unchanged.bin"), true)!
-    var payload: Array<u8> = [65 as u8]
-    var empty = Array<u8>()
-    print(output.write(payload, -1))
-    print(output.write(payload, len(payload)))
-    print(output.write(payload, 9223372036854775807))
-    print(output.write(empty, 0))
-    print(output.close())
-    print(output.write(payload, 0))
-    print(output.write(empty, 0))
+fn attempt(output: File, data: Slice<u8>) {
+    try { output.write(data); print("accepted") } catch (e: IoError) { print(describe(e)) }
 }
 
-run()
+fn run() throws(IoError) {
+    const output = File.open(path.from("unchanged.bin"), OpenMode.Append)
+    const payload: Array<u8> = [65 as u8]
+    attempt(output, payload[1:])
+    output.close()
+    output.close()
+    attempt(output, payload[:])
+    attempt(output, payload[1:])
+}
+
+try! run()

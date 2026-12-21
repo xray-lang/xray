@@ -125,16 +125,16 @@ static void file_sync_close_refused(XrOsFileOwner *owner) {
 static void file_sync_execute(XrOsPathSpan path, const FileNativePath *native,
     const uint8_t *expected, size_t length) {
 #if defined(XR_OS_WINDOWS)
-    CHECK(owned_file_sync_open_error(ERROR_DISK_FULL) == XR_OS_IO_OK);
-    CHECK(owned_file_sync_open_error(ERROR_HANDLE_DISK_FULL) == XR_OS_IO_OK);
-    CHECK(owned_file_sync_open_error(ERROR_DISK_QUOTA_EXCEEDED) == XR_OS_IO_OK);
-    CHECK(owned_file_sync_open_error(ERROR_OUTOFMEMORY) == XR_OS_IO_OUT_OF_MEMORY);
+    CHECK(io_windows_refused(ERROR_DISK_FULL) == XR_OS_IO_OK && xr_io_refusal() == XR_IO_NO_SPACE);
+    CHECK(io_windows_refused(ERROR_HANDLE_DISK_FULL) == XR_OS_IO_OK && xr_io_refusal() == XR_IO_NO_SPACE);
+    CHECK(io_windows_refused(ERROR_DISK_QUOTA_EXCEEDED) == XR_OS_IO_OK && xr_io_refusal() == XR_IO_QUOTA_EXCEEDED);
+    CHECK(io_windows_refused(ERROR_OUTOFMEMORY) == XR_OS_IO_OUT_OF_MEMORY);
 #else
-    CHECK(owned_file_open_error(ENOSPC) == XR_OS_IO_OK);
+    CHECK(io_errno_refused(ENOSPC) == XR_OS_IO_OK && xr_io_refusal() == XR_IO_NO_SPACE);
 #if defined(EDQUOT)
-    CHECK(owned_file_open_error(EDQUOT) == XR_OS_IO_OK);
+    CHECK(io_errno_refused(EDQUOT) == XR_OS_IO_OK && xr_io_refusal() == XR_IO_QUOTA_EXCEEDED);
 #endif
-    CHECK(owned_file_open_error(ENOMEM) == XR_OS_IO_OUT_OF_MEMORY);
+    CHECK(io_errno_refused(ENOMEM) == XR_OS_IO_OUT_OF_MEMORY);
 #endif
     XrOsIoPolicy memory = {&file_live, file_memory, file_memory_free};
     XrOsFileOwner owner = {0};
@@ -169,6 +169,11 @@ static void file_sync_execute(XrOsPathSpan path, const FileNativePath *native,
     CHECK(separator && separator > path.text);
     XrOsPathSpan directory = {path.text, (size_t)(separator - path.text)};
     CHECK(xr_os_io_file_open_write_sync(&memory, directory, false, &owner, &opened) == XR_OS_IO_OK && !opened);
+    CHECK(xr_io_refusal() == XR_IO_IS_DIRECTORY);
+    CHECK(!owner.state && !owner.busy && !file_live && !file_bytes);
+    opened = true;
+    CHECK(xr_os_io_file_open_read_sync(&memory, directory, &owner, &opened) == XR_OS_IO_OK && !opened);
+    CHECK(xr_io_refusal() == XR_IO_IS_DIRECTORY);
     CHECK(!owner.state && !owner.busy && !file_live && !file_bytes);
     file_sync_contents(native, expected, length);
 
@@ -227,6 +232,7 @@ static void file_sync_read_sequence(XrOsFileOwner *owner, const uint8_t *expecte
 
     size_t written = 123;
     CHECK(xr_os_io_file_write_sync(owner, expected, 1, &written) == XR_OS_IO_IO && written == 123);
+    CHECK(xr_io_refusal() == XR_IO_NOT_WRITABLE);
     CHECK(xr_os_io_file_write_sync(owner, NULL, 0, &written) == XR_OS_IO_OK && written == 0);
 
     CHECK(xr_os_io_file_read_sync(owner, NULL, 0, &received) == XR_OS_IO_OK && received == 0);

@@ -7,6 +7,6 @@ fn construct() {
     print(len(names))
 }
 
-print(io.fileSize(path.from("file.txt")))
+print((try! io.stat(path.from("file.txt"))).size)
 construct()
 print(22)

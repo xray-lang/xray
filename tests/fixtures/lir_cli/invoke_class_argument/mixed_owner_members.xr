@@ -1,0 +1,52 @@
+// Each member of the enum owns different storage. The caller keeps the value
+// after the call, whether it returned or threw.
+enum Payload { Name { text: string }, Data { bytes: Array<u8> }, Rows { names: Array<string> }, Nothing }
+enum Refused { Why { text: string } }
+
+final class Sink {
+    private _seen: i64
+    init() { this._seen = 0 }
+    take(value: Payload, fail: bool) throws(Refused) -> i64 {
+        this._seen = this._seen + 1
+        if (fail) { throw Refused.Why { text: "call ${this._seen}" } }
+        return match (value) {
+            Payload.Name { text } => len(text),
+            Payload.Data { bytes } => len(bytes),
+            Payload.Rows { names } => len(names),
+            Payload.Nothing => 0
+        }
+    }
+}
+
+fn make(n: i64) -> Payload {
+    if (n % 4 == 0) { return Payload.Name { text: "name ${n}" } }
+    if (n % 4 == 1) { return Payload.Data { bytes: Array<u8>(n, 7) } }
+    if (n % 4 == 2) { return Payload.Rows { names: ["a${n}", "b${n}"] } }
+    return Payload.Nothing
+}
+
+fn size(value: Payload) -> i64 {
+    return match (value) {
+        Payload.Name { text } => len(text),
+        Payload.Data { bytes } => len(bytes),
+        Payload.Rows { names } => len(names),
+        Payload.Nothing => 0
+    }
+}
+
+fn drive() -> i64 {
+    const sink = Sink()
+    var total = 0
+    for (var i = 0; i < 64; i++) {
+        const value = make(i)
+        try { total = total + sink.take(value, i % 3 == 0) }
+        catch (e: Refused) {
+            match (e) { Refused.Why { text } => { total = total + len(text) + 3 } }
+        }
+        total = total + size(value)
+        try { total = total + sink.take(make(i + 1), i % 5 == 0) }
+        catch (e: Refused) { total = total + 1 }
+    }
+    return total
+}
+print(drive())

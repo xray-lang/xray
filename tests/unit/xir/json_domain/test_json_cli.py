@@ -70,7 +70,7 @@ def check_capabilities(binary: Path, work: Path) -> None:
         ("fn callback(value:i64)->i64{return value}\n", "fn(i64)->i64"),
         ("struct HasCallback{f:fn(i64)->i64}\n", "HasCallback"),
         ("class Plain{}\n", "Plain"),
-        ("import {FileStat} from io\n", "FileStat"),
+        ("import {File} from io\n", "File"),
         ("", "Map<i64, string>"),
     )
     for index, (declaration, subject) in enumerate(forms):

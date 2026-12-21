@@ -35,29 +35,19 @@ static OwnedFileState *owned_file_sync_state(const XrOsFileOwner *owner) {
         (file->action == XR_OS_FILE_OPEN_READ || file->action == XR_OS_FILE_OPEN_WRITE) ? file : NULL;
 }
 
-static XrOsIoStatus owned_file_open_error(int error) {
-    switch (error) {
-    case EACCES: case EPERM: case ENOENT: case ENOTDIR: case EISDIR:
-    case ELOOP: case EROFS: case ENAMETOOLONG: case ENXIO: case ENOSPC:
-#if defined(EDQUOT)
-    case EDQUOT:
-#endif
-        return XR_OS_IO_OK;
-    case EMFILE: case ENFILE: return XR_OS_IO_MEMORY_LIMIT;
-    case EOVERFLOW: return XR_OS_IO_OVERFLOW;
-    default: return io_errno_status(error);
-    }
-}
-
 /* Opening a FIFO waits for its other end. */
 static XrOsBlockingWait owned_file_open_wait(const char *name) {
     struct stat info;
     return stat(name, &info) == 0 && S_ISFIFO(info.st_mode) ? XR_OS_WAIT_PEER : XR_OS_WAIT_STORAGE;
 }
 
+static bool owned_file_stream_mode(mode_t mode) {
+    return !S_ISREG(mode) && !S_ISDIR(mode);
+}
+
 static bool owned_file_stream(int descriptor) {
     struct stat info;
-    return fstat(descriptor, &info) == 0 && !S_ISREG(info.st_mode) && !S_ISDIR(info.st_mode);
+    return fstat(descriptor, &info) == 0 && owned_file_stream_mode(info.st_mode);
 }
 
 /* A stream transfer waits for a peer unless the descriptor is ready now. A
@@ -92,12 +82,19 @@ XR_FUNC XrOsIoStatus xr_os_io_file_open_observed(const XrOsIoPolicy *memory, XrO
             error = descriptor < 0 ? errno : 0;
         } while (error == EINTR);
         if (observer) observer->end(observer->context);
+        struct stat info = {0};
+        if (descriptor >= 0 && fstat(descriptor, &info) == 0 && S_ISDIR(info.st_mode)) {
+            /* POSIX opens a directory for reading and refuses only the read. */
+            (void)close(descriptor);
+            descriptor = -1;
+            error = EISDIR;
+        }
         if (descriptor >= 0) {
             *file = (OwnedFileState){.anchor=owner,.memory=*memory,.descriptor=descriptor,.action=action,
-                .stream=owned_file_stream(descriptor)};
+                .stream=info.st_mode && owned_file_stream_mode(info.st_mode)};
             owner->state = file;
         } else {
-            io_status(&io, owned_file_open_error(error));
+            io_status(&io, io_errno_refused(error));
             io_free(&io, file);
         }
     }
@@ -122,13 +119,15 @@ XR_FUNC bool xr_os_io_file_readable_sync(const XrOsFileOwner *owner) {
     return file && file->action == XR_OS_FILE_OPEN_READ;
 }
 
+static XrOsIoStatus owned_file_refused(int64_t reason) {
+    xr_io_refuse(reason);
+    return XR_OS_IO_IO;
+}
+
 static XrOsIoStatus owned_file_transfer_error(int error) {
-    switch (error) {
-    case ENOMEM: return XR_OS_IO_OUT_OF_MEMORY;
-    case EOVERFLOW: return XR_OS_IO_OVERFLOW;
-    case ECANCELED: return XR_OS_IO_CANCELLED;
-    default: return XR_OS_IO_IO;
-    }
+    if (error == ECANCELED) return XR_OS_IO_CANCELLED;
+    XrOsIoStatus status = io_errno_refused(error);
+    return status == XR_OS_IO_OK ? XR_OS_IO_IO : status;
 }
 
 static size_t owned_file_transfer_limit(void) {
@@ -146,7 +145,7 @@ XR_FUNC XrOsIoStatus xr_os_io_file_read_observed(XrOsFileOwner *owner, uint8_t *
     if (!file || !received || (capacity && !bytes) ||
         (observer && (!observer->begin || !observer->end))) return XR_OS_IO_BAD_ARGUMENT;
     if (!capacity) { *received = 0; return XR_OS_IO_OK; }
-    if (file->action != XR_OS_FILE_OPEN_READ) return XR_OS_IO_IO;
+    if (file->action != XR_OS_FILE_OPEN_READ) return owned_file_refused(XR_IO_NOT_READABLE);
 
     size_t limit = owned_file_transfer_limit();
     size_t requested = capacity < limit ? capacity : limit;
@@ -189,7 +188,7 @@ XR_FUNC XrOsIoStatus xr_os_io_file_write_observed(XrOsFileOwner *owner, const ui
     if (!file || !written || (length && !bytes) ||
         (observer && (!observer->begin || !observer->end))) return XR_OS_IO_BAD_ARGUMENT;
     if (!length) { *written = 0; return XR_OS_IO_OK; }
-    if (file->action != XR_OS_FILE_OPEN_WRITE) return XR_OS_IO_IO;
+    if (file->action != XR_OS_FILE_OPEN_WRITE) return owned_file_refused(XR_IO_NOT_WRITABLE);
 
     size_t limit = owned_file_transfer_limit(), requested = length < limit ? length : limit;
     int descriptor = file->descriptor;
@@ -227,6 +226,13 @@ XR_FUNC XrOsIoStatus xr_os_io_file_write_sync(XrOsFileOwner *owner, const uint8_
     return xr_os_io_file_write_observed(owner, bytes, length, written, NULL);
 }
 
+/* EBADF says both that a descriptor is closed and that it is open the other way. */
+static XrOsIoStatus standard_stream_error(int descriptor, int error, bool output) {
+    if (error == EBADF && fcntl(descriptor, F_GETFD) != -1)
+        return owned_file_refused(output ? XR_IO_NOT_WRITABLE : XR_IO_NOT_READABLE);
+    return owned_file_transfer_error(error);
+}
+
 /* Borrowed output descriptors cannot have their signal policy changed.
  * Match native output's per-call containment and standalone SIGPIPE policy. */
 static XrOsIoStatus standard_stream_transfer(int stream, uint8_t *input, const uint8_t *output,
@@ -249,7 +255,7 @@ static XrOsIoStatus standard_stream_transfer(int stream, uint8_t *input, const u
         int retired = xr_os_pipe_guard_end(&guard, error == EPIPE);
         if (!count) error = retired;
     }
-    if (error) return owned_file_transfer_error(error);
+    if (error) return standard_stream_error(descriptor, error, output != NULL);
     *actual = (size_t)count;
     return XR_OS_IO_OK;
 }
@@ -267,7 +273,7 @@ static XrOsIoStatus standard_stream_flush(int stream, const XrOsBlockingObserver
     error = result ? errno : 0;
     if (observer) observer->end(observer->context);
     int retired = xr_os_pipe_guard_end(&guard, error == EPIPE);
-    if (result) return owned_file_transfer_error(error);
+    if (result) return standard_stream_error(stream == 1 ? STDOUT_FILENO : STDERR_FILENO, error, true);
     return retired ? owned_file_transfer_error(retired) : XR_OS_IO_OK;
 }
 
@@ -280,7 +286,7 @@ XR_FUNC XrOsIoStatus xr_os_io_file_close_sync(XrOsFileOwner *owner, bool *closed
     if (file->anchor != owner) return XR_OS_IO_BAD_ARGUMENT;
     owner->busy = true;
     /* Linux and Darwin retire this descriptor before reporting close errors. */
-    XrOsIoStatus status = close(file->descriptor) == 0 ? XR_OS_IO_OK : io_errno_status(errno);
+    XrOsIoStatus status = close(file->descriptor) == 0 ? XR_OS_IO_OK : owned_file_transfer_error(errno);
     XrOsIoPolicy memory = file->memory;
     owner->state = NULL;
     memory.free(memory.context, file);

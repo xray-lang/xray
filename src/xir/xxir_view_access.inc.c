@@ -246,6 +246,8 @@ static bool view_reach_step(ViewReach *r) {
 }
 static bool view_reach_type_apart(ViewReach *r, XrXirType type, uint32_t depth);
 static bool view_reach_fields_apart(ViewReach *r, const XrXirNominalDeclaration *d, uint32_t depth) {
+    /* An open file is a host handle; it keeps no storage of the program. */
+    if (d->native.native_id == XR_NATIVE_DECLARATION_FILE_STORAGE) return true;
     if (d->native.native_id || d->parameter_count || d->kind > XR_XIR_NOMINAL_CLASS ||
         (d->field_count && !d->fields)) return false;
     for (uint32_t f = 0; f < d->field_count; ++f)
@@ -797,6 +799,24 @@ static XrXirStatus view_access_callback_actual(void *context,const XirCallbackLo
         (loan->element!=XR_XIR_I64 && loan->element!=XR_XIR_U8)) return XR_XIR_UNRESOLVED;
     return view_access_callable_captures(a,walk->event,actual->callback);
 }
+/* A Class handle carries only its instance. An Array carries its elements and
+ * a struct or enum its fields, so they publish nothing more than those do. */
+static XrXirStatus view_access_published_storage(ViewAccess *a,XrXirType type,uint32_t depth,bool *output) {
+    const XrXirTypes *types=a->resolver->check.module->types;
+    const XrXirTypeNode *node=xr_xir_type_node(types,type);
+    *output=view_access_scalar_storage(type) || type==XR_XIR_STRING || xr_xir_type_is_class(types,type);
+    if (*output || !node || node->parameter_span || depth>=16u) return XR_XIR_OK;
+    if (node->kind==XR_XIR_TYPE_NULLABLE || node->kind==XR_XIR_TYPE_ARRAY)
+        return view_access_published_storage(a,node->element,depth+1u,output);
+    if (!xr_xir_type_is_struct(types,type) && !xr_xir_type_is_enum(types,type))
+        return view_access_plain_storage(a,type,output);
+    for (uint32_t f=0;f<node->nominal.field_count;++f) {
+        XrXirStatus status=view_access_published_storage(a,node->nominal.fields[f],depth+1u,output);
+        if (status!=XR_XIR_OK || !*output) return status;
+    }
+    *output=true;
+    return XR_XIR_OK;
+}
 static XrXirStatus view_access_instruction(ViewAccess *a,const XrXirViewOwnerEvent *event) {
     const XrXirInstruction *op=a->body->instructions+event->instruction;
     const XrXirTypes *types=a->resolver->check.module->types;const uint8_t *flags=a->resolver->check.flags;
@@ -816,15 +836,9 @@ static XrXirStatus view_access_instruction(ViewAccess *a,const XrXirViewOwnerEve
                  * Ordinary IR, Cell origin and runtime publication checks retain authority. */
                 if (view_access_scalar_storage(scalar)) return XR_XIR_OK;
                 const XrXirTypeNode *array=xr_xir_type_node(types,scalar);
-                /* A nullable Class still carries only an owning instance
-                 * handle. Publishing its Cell does not access Class fields. */
-                bool storage=scalar==XR_XIR_STRING || xr_xir_type_is_class(types,scalar) ||
-                    xr_xir_type_is_class(types,xr_xir_nullable_element(types,scalar)) ||
-                    (array && array->kind==XR_XIR_TYPE_ARRAY && view_access_scalar_storage(array->element));
-                if (!storage) {
-                    XrXirStatus classified=view_access_plain_storage(a,scalar,&storage);
-                    if (classified!=XR_XIR_OK) return classified;
-                }
+                bool storage=false;
+                XrXirStatus classified=view_access_published_storage(a,scalar,0,&storage);
+                if (classified!=XR_XIR_OK) return classified;
                 if (storage && !view_flags_at(types,flags,payload) &&
                     !view_flags_at(types,flags,array && array->kind==XR_XIR_TYPE_ARRAY?array->element:scalar) &&
                     a->cells && a->cells->owner &&
@@ -937,9 +951,11 @@ static XrXirStatus view_access_instruction(ViewAccess *a,const XrXirViewOwnerEve
             }
             bool read=op->op==XR_XIR_CELL_READ || op->op==XR_XIR_CLASS_GET || op->op==XR_XIR_CLASS_METHOD_REF ||
                 role==XR_XIR_OPERAND_READ || (receiver_read && p==0);
-            /* Storing a class handle makes its fields accessible through the array.
-             * Check publication against live loans on the stored object as a write. */
-            bool publish_class=object && op->op==XR_XIR_ARRAY_PUSH && p==1;
+            /* Storing a class handle makes its fields accessible through the array
+             * or module binding. Check publication against live loans on the stored
+             * object as a write. */
+            bool publish_class=object && ((op->op==XR_XIR_ARRAY_PUSH && p==1) ||
+                op->op==XR_XIR_SLOT_INIT || op->op==XR_XIR_SLOT_STORE);
             if (object && op->op==XR_XIR_ARRAY_NEW && place==XR_XIR_PLACE_NONE && role==XR_XIR_OPERAND_VALUE) {
                 const XrXirTypeNode *array=xr_xir_type_node(types,op->type);
                 publish_class=array && array->kind==XR_XIR_TYPE_ARRAY && array->element==type &&

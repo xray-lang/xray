@@ -1,20 +1,37 @@
 import io
+import { IoError } from io
 import path
 
-var root = io.tempDir()!
+fn kind(action: fn() throws(IoError)) -> string {
+    try {
+        action()
+        return "done"
+    } catch (e: IoError) {
+        return match (e) {
+            IoError.NotFound { path } => "not found",
+            IoError.PermissionDenied { path } => "permission denied",
+            IoError.IsDirectory { path } => "is a directory",
+            IoError.NotDirectory { path } => "not a directory",
+            IoError.InvalidUtf8 { path } => "invalid utf-8",
+            IoError.Failed { path, action, reason } => action + ": " + reason,
+        }
+    }
+}
+
+var root = try! io.createTempDir()
 print(len(root.toString()) > 0)
 
 var nested = path.join(root, path.from("x/y"))
 var file = path.join(nested, path.from("a.txt"))
 var top = path.join(root, path.from("top.txt"))
-print(io.mkdirp(nested))
-print(io.writeFile(file, "a"))
-print(io.writeFile(top, "b"))
+try! io.mkdirp(nested)
+try! io.writeFile(file, "a")
+try! io.writeFile(top, "b")
 
-print(io.removeAll(file))
+try! io.removeAll(file)
 print(!io.exists(file))
-print(io.writeFile(file, "again"))
+try! io.writeFile(file, "again")
 
-print(io.removeAll(root))
+try! io.removeAll(root)
 print(!io.exists(root))
-print(!io.removeAll(root))
+print(kind(() => io.removeAll(root)))

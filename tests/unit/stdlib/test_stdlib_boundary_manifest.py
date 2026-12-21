@@ -8,6 +8,7 @@ import contextlib
 import dataclasses
 import importlib.util
 import io
+import re
 import shutil
 import subprocess
 import sys
@@ -426,36 +427,24 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
         self.assertIn("XrCoroBlockResult block = xr_coro_sleep(ctx->coro, milliseconds);", aot)
         self.assertNotIn("xr_time_sleep_ms", vm)
 
-    def test_io_directory_policy_is_source_owned(self) -> None:
+    def test_io_reports_every_failure_as_an_error(self) -> None:
         source = (ROOT / "stdlib/io/io.xr").read_text(encoding="utf-8")
         definitions = (ROOT / "stdlib/defs/core.def").read_text(encoding="utf-8")
-        binding = (ROOT / "stdlib/io/io.c").read_text(encoding="utf-8")
-        provider = (ROOT / "src/io/xfile_provider.c").read_text(encoding="utf-8")
-        provider_header = (ROOT / "src/io/xfile_provider.h").read_text(encoding="utf-8")
-        aot = (ROOT / "src/aot/xrt_io.h").read_text(encoding="utf-8")
 
-        self.assertIn("return Path(os.getcwd())", source)
-        self.assertIn("defer { __dirClose(handle) }", source)
-        self.assertIn("var name = __dirNext(handle)", source)
+        # These answer a question or name a stream. Anything else can be
+        # refused by the host, and the refusal has to reach the caller.
+        total = {"describe", "exists", "isFile", "isDir", "isSymlink"}
+        functions = dict(re.findall(r"(?m)^export fn (\w+)\([^)]*\)([^{\n]*)\{", source))
+        self.assertEqual(total, {name for name, rest in functions.items() if "throws(Failure)" not in rest})
+        self.assertIn("copyFile", functions)
+
+        # One entry at a time crosses the host; order and recursion do not.
         self.assertIn("names.sort()", source)
-        self.assertIn('name! != "." && name! != ".."', source)
-        for native in ("__dirOpen", "__dirNext", "__dirClose"):
+        for native in ("__dirOpen", "__dirNext", "__dirClose", "__ioRefusal"):
             self.assertEqual(1, definitions.count(f"  fn {native} {{"))
-        self.assertIn("  fn __fileWriteStr {", definitions)
-        self.assertIn("#include <sys/stat.h>", provider)
-        self.assertIn("#define XR_FILE_CREATE_MODE (_S_IREAD | _S_IWRITE)", provider)
-
-        removed = {
-            "source": (source, ("__cwd", "__readDir")),
-            "definitions": (definitions, ("  fn __cwd {", "  fn __readDir {")),
-            "binding": (binding, ("io_cwd", "io_readDir", "XrFileDirEntries")),
-            "provider": (provider, ("xr_file_dir_entries_read", "file_dir_entries_push")),
-            "provider_header": (provider_header, ("XrFileDirEntries", "xr_file_dir_entries_read")),
-            "aot": (aot, ("xrt_io_cwd", "xrt_io_read_dir", "xrt_io_dir_for_each_entry")),
-        }
-        for owner, (text, tokens) in removed.items():
-            for token in tokens:
-                self.assertNotIn(token, text, f"{owner} still contains retired {token}")
+        for retired in ("__cwd", "__readDir", "lastError"):
+            self.assertNotIn(retired, source)
+            self.assertNotIn(f"  fn {retired} {{", definitions)
 
     def test_http2_transport_policy_is_source_owned(self) -> None:
         source = (ROOT / "stdlib/http2/http2.xr").read_text(encoding="utf-8")

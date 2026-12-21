@@ -1,6 +1,6 @@
 add_executable(test_hashmap util/test_hashmap.c
     "${CMAKE_SOURCE_DIR}/src/base/xhashmap.c"
-    "${CMAKE_SOURCE_DIR}/src/base/xio_policy.c")
+    "${CMAKE_SOURCE_DIR}/src/base/xio_policy.c" "${CMAKE_SOURCE_DIR}/src/base/xio_refusal.c")
 target_link_libraries(test_hashmap PRIVATE xray_compile_resources)
 target_include_directories(test_hashmap PRIVATE "${CMAKE_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_features(test_hashmap PRIVATE c_std_11)

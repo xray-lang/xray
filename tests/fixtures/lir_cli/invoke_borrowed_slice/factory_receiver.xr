@@ -1,0 +1,55 @@
+// The receiver comes from a function that reads strings, compares enum tags
+// and calls methods. None of that can reach the array that is lent later.
+enum Mode { Plain, Strict }
+enum Refusal { Empty, Long { limit: i64 } }
+
+const MARK = "/"
+
+final class Name {
+    raw: string
+    init(raw: string) { this.raw = raw }
+    toString() -> string { return this.raw }
+    isNested() -> bool { return this.raw.contains(MARK) }
+}
+
+final class Writer {
+    target: Name
+    limit: i64
+    queue: Array<u8>
+    init(target: Name, limit: i64) {
+        this.target = target
+        this.limit = limit
+        this.queue = []
+    }
+    write(data: Slice<u8>) throws(Refusal) {
+        if (len(data) == 0) { throw Refusal.Empty }
+        if (len(this.queue) + len(data) > this.limit) { throw Refusal.Long{limit: this.limit} }
+        const own = copy data
+        for (value in own) { this.queue.push(value) }
+    }
+}
+
+fn create(raw: string, mode: Mode) throws(Refusal) -> Writer {
+    const name = Name(raw)
+    if (mode == Mode.Strict && name.isNested()) { throw Refusal.Long{limit: 0} }
+    if (name.toString().indexOf("!") >= 0) { throw Refusal.Empty }
+    return Writer(name, 4)
+}
+
+fn attempt(raw: string, mode: Mode, count: i64) {
+    const bytes: Array<u8> = [65, 66, 67, 68, 69]
+    try {
+        const writer = create(raw, mode)
+        writer.write(bytes[0:count])
+        writer.write(bytes[:1])
+        print("${writer.target.raw} ${len(writer.queue)}")
+    } catch (error: Refusal) {
+        print(match (error) { Refusal.Empty => -1, Refusal.Long { limit } => limit })
+    }
+}
+
+attempt("a/b", Mode.Plain, 3)
+attempt("a/b", Mode.Strict, 3)
+attempt("ab", Mode.Strict, 4)
+attempt("a!", Mode.Plain, 1)
+attempt("ab", Mode.Plain, 0)

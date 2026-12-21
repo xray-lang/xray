@@ -6,43 +6,50 @@
 import io
 import path
 
+fn refusal(target: Path) -> string {
+    try {
+        io.touch(target)
+        return ""
+    } catch (e: io.IoError) { return io.describe(e) }
+}
+
 fn scratch(name: string) -> Path {
-    return path.join(io.tempDir()!, path.from(name))
+    return path.join(try! io.createTempDir(), path.from(name))
 }
 
 @test
 fn test_creates_a_missing_file_empty() {
     var target = scratch("touch_new")
     expectEqual(io.exists(target), false)
-    expect(io.touch(target))
+    try! io.touch(target)
     expect(io.isFile(target))
-    expectEqual(io.fileSize(target), 0)
-    io.remove(target)
+    expectEqual((try! io.stat(target)).size, 0)
+    try! io.remove(target)
 }
 
 @test
 fn test_does_not_truncate_an_existing_file() {
     var target = scratch("touch_existing")
-    expect(io.writeFile(target, "hello"))
-    expect(io.touch(target))
-    expectEqual(io.fileSize(target), 5)
-    expectEqual(io.readFile(target) ?? "", "hello")
-    io.remove(target)
+    try! io.writeFile(target, "hello")
+    try! io.touch(target)
+    expectEqual((try! io.stat(target)).size, 5)
+    expectEqual(try! io.readFile(target), "hello")
+    try! io.remove(target)
 }
 
 @test
 fn test_succeeds_on_a_directory() {
     var dir = scratch("touch_dir")
-    expect(io.mkdirp(dir))
+    try! io.mkdirp(dir)
     // The timestamp update accepts a directory; creation would not.
-    expect(io.touch(dir))
+    try! io.touch(dir)
     expect(io.isDir(dir))
-    io.removeAll(dir)
+    try! io.removeAll(dir)
 }
 
 @test
 fn test_fails_when_the_parent_is_missing() {
     var orphan = path.join(scratch("touch_absent_parent"), path.from("child"))
-    expectEqual(io.touch(orphan), false)
+    expectEqual(refusal(orphan), "no such file: " + orphan.toString())
     expectEqual(io.exists(orphan), false)
 }

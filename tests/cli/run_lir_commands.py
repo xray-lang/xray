@@ -155,7 +155,8 @@ def main() -> None:
                            "latent_reference.xr", "immutable_scalar.xr", "bound_method_receiver.xr",
                            "default_class_borrowed_input.xr", "default_class_unknown.xr",
                            "default_class_opaque.xr", "default_class_native.xr",
-                           "imported_ordinary/root.xr")
+                           "imported_ordinary/root.xr", "imported_receiver/root.xr",
+                           "nominal_equality.xr", "string_equality.xr")
         for name in accepted_access:
             checked = run("access-" + name.replace("/", "-") + "-check",
                           [binary, "check", access / name], 0)
@@ -167,13 +168,12 @@ def main() -> None:
             ("default_class_existing_alias_read.xr", b"(CALL_DEFAULT)"),
             ("default_class_wrong_type.xr", b"expression cannot satisfy its declared type"),
             ("imported_slot/root.xr", b"(CALL_DEFAULT)"),
+            ("imported_receiver_slot/root.xr", b"(CALL)"),
             ("cleanup_hidden.xr", b"(CALL_DEFAULT)"),
             ("mutable_scalar.xr", b"(CALL_DEFAULT)"),
             ("immutable_reference.xr", b"(CALL_DEFAULT)"),
             ("aggregate_equality.xr", b"(CALL_DEFAULT)"),
-            ("nominal_equality.xr", b"(CALL_DEFAULT)"),
             ("generic_equality.xr", b"(CALL_DEFAULT)"),
-            ("string_equality.xr", b"(CALL_DEFAULT)"),
             ("access_before_nosuspend.xr", b"(ARRAY_SET)"),
             ("access_before_root.xr", b"(ARRAY_SET)"),
         )

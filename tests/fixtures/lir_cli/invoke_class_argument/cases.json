@@ -8,5 +8,16 @@
     "exit": 0,
     "stdout": "11\n-9\n1\n102\n1p\nnone\n1\n2\n2\n4\n-5\n0\n24\ncx\n",
     "stderr": ""
-  }
+  },
+  "value_operands": {
+    "exit": 0,
+    "stdout": "2565 r49! file 2\nfile\nempty\n3 3\ncaught none\n",
+    "stderr": ""
+  },
+  "method_after_match": {
+    "exit": 0,
+    "stdout": "o\n2\nio\n2\nlate\ncaught\n",
+    "stderr": ""
+  },
+  "mixed_owner_members": {"exit": 0, "stdout": "1781\n", "stderr": ""}
 }

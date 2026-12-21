@@ -19,12 +19,12 @@ fn test_formdata_text_build() {
 
 @test
 fn test_formdata_file_build() {
-    var dir = io.tempDir()!
+    var dir = try! io.createTempDir()
     var uploadPath = path.join(dir, path.from("upload.txt"))
-    expect(io.writeFile(uploadPath, "file-data"))
+    try! io.writeFile(uploadPath, "file-data")
 
     var form = http.formData()
-    expect(form.appendFile("upload", uploadPath))
+    expect((try! form.appendFile("upload", uploadPath)))
 
     var built = form.build()
     expect(built.body.contains("name=\"upload\"; filename=\"upload.txt\""))
@@ -45,12 +45,12 @@ fn test_formdata_limits() {
 
 @test
 fn test_formdata_file_limit() {
-    var dir = io.tempDir()!
+    var dir = try! io.createTempDir()
     var bigPath = path.join(dir, path.from("big.bin"))
-    expect(io.writeFile(bigPath, "abcd"))
+    try! io.writeFile(bigPath, "abcd")
 
     var limited = formData(0, 3)
-    expect(!limited.appendFile("file", bigPath))
+    expect(!(try! limited.appendFile("file", bigPath)))
     expectEqual(limited.totalSize, 0)
 }
 
