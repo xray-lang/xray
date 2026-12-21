@@ -2971,7 +2971,6 @@ static XR_AINLINE XrtManagedStatus native_array_repeat(const XrtArrayItem *item,
 XRAY_API XrtManagedHeader *xrt_native_array_repeat(const XrtArrayItem *item, int64_t length, uint32_t source_id) {
     if (length < 0) {
         xrt_typed_panic(422, source_id);
-        return NULL;
     }
     XrtManagedHeader *made=NULL;
     XrtManagedStatus status = native_array_repeat(item, length, source_id, &made);
@@ -2997,7 +2996,6 @@ XRAY_API XrtManagedHeader *xrt_native_array_with_capacity(XrtBackingArrayKind ki
     uint32_t source_id) {
     if (capacity < 0) {
         xrt_typed_panic(422, source_id);
-        return NULL;
     }
     XrtManagedHeader *made = NULL;
     XrtManagedStatus status = native_array_with_capacity(kind, capacity, source_id, &made);
@@ -3030,7 +3028,6 @@ XRAY_API XrtManagedHeader *xrt_native_array_reserve(const XrtManagedHeader *arra
     int64_t capacity, uint32_t source_id) {
     if (capacity < 0) {
         xrt_typed_panic(422,source_id);
-        return NULL;
     }
     const XrtBackingTypes *types = NULL;
     XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source_id),&types);
@@ -3145,7 +3142,6 @@ XRAY_API XrtManagedHeader *xrt_native_map_create(const XrtMapInput *input, uint3
     if (status == XRT_MANAGED_OK) status = xrt_map_backing_create(types, input->keys, input->values, input->count, &made);
     if (status == XRT_MANAGED_OK) return made;
     xrt_native_managed_failure(status, source_id);
-    return NULL;
 }
 XRAY_API bool xrt_native_map_get(const XrtManagedHeader *map, const XrtStringBacking *key,
     int64_t *value, uint32_t source_id) {
@@ -3186,7 +3182,6 @@ static XrtManagedHeader *native_collection_project(const XrtManagedHeader *colle
     XrtManagedHeader *pin = (XrtManagedHeader *)collection, *made = NULL;
     if (!xrt_managed_retain(pin)) {
         xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, source_id);
-        return NULL;
     }
     const XrtBackingTypes *types = NULL;
     XrtBoundInlineArray array = {0};
@@ -3211,7 +3206,6 @@ static XrtManagedHeader *native_collection_project(const XrtManagedHeader *colle
     xrt_managed_drop(pin);
     if (status == XRT_MANAGED_OK) return made;
     xrt_native_managed_failure(status, source_id);
-    return NULL;
 }
 XRAY_API XrtManagedHeader *xrt_native_map_project(const XrtManagedHeader *map,
     XrtMapProjection projection, uint32_t source_id) {
@@ -3301,7 +3295,6 @@ XRAY_API XrtManagedHeader *xrt_native_set_create(const XrtSetInput *input, uint3
     if (status==XRT_MANAGED_OK) status=xrt_set_backing_create(types,input->values,input->count,&made);
     if (status==XRT_MANAGED_OK) return made;
     xrt_native_managed_failure(status,source_id);
-    return NULL;
 }
 XRAY_API bool xrt_native_set_contains(const XrtManagedHeader *set, int64_t key, uint32_t source_id) {
     bool found=false;
