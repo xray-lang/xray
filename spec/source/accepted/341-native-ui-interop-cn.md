@@ -88,13 +88,23 @@ Xray 的挂起是推导出来的：一个深层辅助函数加了一次 Channel 
 
 ```xray
 unsafe extern "C" {
-    handle Image release sg_destroy_image          // 拥有式
-    main handle Widget tracked release qx_delete   // 主线程、可失效；未被收养时由 Xray 释放
-    main handle Label: Widget                      // 句柄子类型：Label 可以当 Widget 用
+    handle Image(release: sg_destroy_image)
+    handle Widget(thread: main, validity: tracked, release: qx_delete)
+    handle Label extends Widget
 }
 ```
 
-**拥有式（`release f`）。** 最后一个 Xray 引用释放的那一刻调用 `f`，时机与规范 §16.8 的回收点完全一致。这不是用户可见的析构：只能挂一个 C 函数，不能挂 Xray 代码，`f` 不能回调进 Xray（契约上不允许 `reenters`）。带 `main` 的句柄只会在主线程上释放，因为它到达不了别的线程。
+**声明形式（2026-12-08 裁决）。** 根类型以 `handle 名称` 开头，可在名称后加一组具名的编译期契约。以下三个标签只在这组括号内识别，每个至多一次。顺序无关，生成绑定依次输出 `thread`、`validity`、`release`；多行时允许尾逗号。没有契约项时省略括号。未知标签、重复项、位置参数、空括号及运行时表达式均为编译错误。
+
+| 契约项 | 绑定作者声明的事实 | 根类型省略此项时 |
+|---|---|---|
+| `thread: main` | 句柄只能在主线程域使用和释放 | 类型本身不声明主线程亲和；能否跨任务传递仍由 Sendable 规则决定 |
+| `validity: tracked` | 宿主可以先销毁对象，绑定须接入真实销毁通知，使所有引用观察到同一次失效 | 声明者须保证对象在 Xray 可使用该句柄期间有效 |
+| `release: f` | `f` 是绑定到的原生释放函数名；Xray 持有释放责任时调用它 | Xray 只释放自身的句柄状态，原生资源的释放由宿主负责 |
+
+子类型写作 `handle Label extends Widget`，继承父类型的线程、失效和释放契约以及方法别名。子类型不能重写或重复声明这些契约。以父类型引用同一对象时沿用相同的失效状态和释放责任。根类型与子类型都可在声明末尾接 §4.6 的方法别名块；类型契约与方法别名因此有各自明确的位置。编译器只接纳本节的句柄声明形式。
+
+**拥有式（`release: f`）。** Xray 仍负有释放责任且对象存活时，最后一个 Xray 引用释放的那一刻调用 `f`，时机与规范 §16.8 的回收点完全一致。这不是用户可见的析构：只能挂一个 C 函数，不能挂 Xray 代码，`f` 不能回调进 Xray（契约上不允许 `reenters`）。声明 `thread: main` 的句柄只会在主线程上释放，因为它到达不了别的线程。
 
 **可失效式（`tracked`）。** 对象的生命周期归 C/C++（父子树、窗口关闭）。shim 为每个对象分配一个小令牌 `{对象指针, 计数}`，对象销毁时把指针清零：Qt 用 `destroyed` 信号，GTK 用 weak ref，wxWidgets 用 `wxTrackable`。Xray 的句柄持有令牌；每次调用先读一次令牌指针，为空就以明确的诊断 panic（"Widget 已被销毁"）。成本是一次读和一次分支。
 
@@ -156,10 +166,10 @@ unsafe extern "C" {
 ```xray
 // 由 xray bind 生成，使用者不直接看到
 unsafe extern "C" {
-    main handle Widget tracked release qx_delete
-    main handle Label: Widget
-    main handle PushButton: Widget
-    main handle VBox
+    handle Widget(thread: main, validity: tracked, release: qx_delete)
+    handle Label extends Widget
+    handle PushButton extends Widget
+    handle VBox(thread: main)
 
     main safe fn qx_label_new(text: Utf16) -> Label
     main safe fn qx_label_set_text(w: Label, text: Utf16) reenters
@@ -175,7 +185,7 @@ unsafe extern "C" {
 unsafe extern "C" {
     main safe fn qx_label_set_text(w: Label, text: Utf16) reenters
     main safe fn qx_label_text(w: Label) -> string
-    main handle Label: Widget {
+    handle Label extends Widget {
         setText = qx_label_set_text      // 接收者就是第一个参数，契约照搬原声明
         text = qx_label_text
     }
@@ -298,3 +308,5 @@ var saved: fn() = () -> label.setText("y")   // 错误：局部变量上的函�
 5. **已裁决（2026-11-10）：采用 C1**，C++ 只经生成的 C shim，后端只生成 C；发布构建把 shim 与生成的 C 静态链接并开 ThinLTO（C++ 库本身按其发布形态链接，例如 Qt 仍是动态库），开发构建用动态绑定包。测量见[决策记录](../../../../xray-docs/analysis/341-decision-5-cpp-through-c-shims-2026-11-10-cn.md)。
 6. **已裁决（2026-11-10）**：首发第一方包是 Dear ImGui + SDL3（窗口、输入、输入法与渲染都用 SDL3，取代 sokol_app + sokol_gfx）；wxWidgets 定为第二个官方包；Qt6 与 GTK4 只作为生成器的验证对象。实施前用真实中文输入法验收 ImGui 的输入体验。实测见[决策记录](../../../../xray-docs/analysis/341-decision-6-first-party-ui-packages-2026-11-10-cn.md)。
 7. **已裁决（2026-11-10）**：保留 `main fn`、`sendable fn`、`safe`、`main`、`reenters`、`blocks`、`handle`、`tracked`、`release`、`adopt`、`notified`、`permanent`、`CStr`、`Utf16`；主线程任务写作 `go(main) f()`，另加 `Task.isMain()`，不新建 `mainthread` 模块；句柄上的方法用类型体里的方法别名（§4.6）。依据见[决策记录](../../../../xray-docs/analysis/341-decision-7-spellings-and-method-aliases-2026-11-10-cn.md)。
+
+   **句柄声明修订（2026-12-08）。** 句柄类型采用 §4.3 的具名契约和 `extends` 子类型写法。函数声明的 `main safe fn`、函数类型的 `main fn` 和参数上的 `adopt` 继续适用各自的原规则。
