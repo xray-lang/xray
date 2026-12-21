@@ -24,11 +24,13 @@ import sys
 sys.dont_write_bytecode = True
 import array_access_benchmark as bench
 import new_path_baseline as native
+import task362_propagation as propagation
 import task362_workloads as workload
 
 
 SIDES = ("baseline", "candidate")
 FAST_BASELINE = "d2694072b2f976d27c5b8cdf08a0b708d1911dc7"
+ADJUSTED_BASELINE = "d2ae640d0ae1d7c140b1f6cf0414ec3344e2884a"
 ROUNDS = 11
 OFFSETS = native.string_code_offsets(4)
 EXE = ".exe" if os.name == "nt" else ""
@@ -208,10 +210,26 @@ def growth(rows: list[dict], review: list[str]):
 def check_text_size(commit: str, before: int, after: int, stop: list) -> int:
     if min(before, after) <= 0:
         raise ValueError("Empty instruction section")
-    limit = 100 if commit == FAST_BASELINE else 110
+    limit = 100 if commit in (FAST_BASELINE, ADJUSTED_BASELINE) else 110
     if after * 100 > before * limit:
         stop.append(f"Corpus .text exceeds {limit}% of baseline ({before} to {after})")
     return limit
+
+
+def baseline_input(source: Path, record: dict, depth=0, points=0) -> Path:
+    adapted = propagation.explicit_input(source, depth, points)
+    record["explicit"] = dict(source=str(adapted), sha256=bench.digest(adapted))
+    return adapted
+
+
+def check_grid_output(product, tag, path, depth, points):
+    expected = sum(1000 // (257 - k) for k in range(1, depth * points + 1))
+    expected += sum(len(f"layer{i}=257") for i in range(depth))
+    for mode, argv in (("vm", [product.cli, "run", path]), ("native", [product.work / (tag + EXE)])):
+        row = product.run(f"{tag}.{mode}", argv)
+        if stream(row, "stdout").replace(b"\r\n", b"\n") != f"{expected}\n".encode() or stream(row, "stderr"):
+            raise ValueError(f"Unexpected {mode} output for {product.side} {tag}")
+    return expected
 
 
 def sizes(products: list[Product], args, report: dict):
@@ -251,14 +269,20 @@ def sizes(products: list[Product], args, report: dict):
                 row = dict(depth=depth, points=points, throwing=throwing, source=str(source),
                            sha256=bench.digest(source))
                 report["grid"].append(row)
-                for product in products:
-                    data = row[product.side] = product.size(tag, source)
+                explicit = throwing and products[0].identity["commit"] == propagation.EXPLICIT
+                original = baseline_input(source, row, depth, points) if explicit else source
+                for product, path in zip(products, (original, source), strict=True):
+                    data = row[product.side] = product.size(tag, path)
                     if "failure" in data:
                         report["failures"].append(f"{product.side} {tag}: {data['failure']}")
                     if "rejected" in data:
                         raise RuntimeError(f"Grid rejected at {product.side} {tag}")
                     if data["divisions"] != depth * points:
                         raise RuntimeError(f"Grid lost a division at {product.side} {tag}")
+                    if explicit and "failure" not in data:
+                        generated = (product.work / (tag + ".c")).read_text(encoding="utf-8")
+                        data["calls"] = propagation.check_calls(generated, depth, points)
+                        data["verifiedOutput"] = check_grid_output(product, tag, path, depth, points)
     report["cleanup"] = audit_grid(report["grid"], report["stop"])
     report["growth"] = growth(report["grid"], report["review"])
 
@@ -389,15 +413,20 @@ def costs(products: list[Product], args, report: dict):
             case["inputs"].append(dict(source=str(path), sha256=bench.digest(path), units=scale.units,
                                        stdout=scale.output.decode(), stderr=scale.error.decode(), exit=scale.exit))
             inputs.append(path)
+        explicit = name == "throws" and products[0].identity["commit"] == propagation.EXPLICIT
         admitted = []
         for p in products:
             builds = case["builds"][p.side] = []
             for i, path in enumerate(inputs):
                 tag = f"{name}-{i}"
+                if explicit and p.side == "baseline":
+                    path = baseline_input(path, case["inputs"][i])
                 generated, data = p.generate(tag, path)
                 builds.append(data)
                 if generated is None:
                     raise RuntimeError(f"{p.side} rejected {name}-{i}")
+                if explicit:
+                    data["calls"] = propagation.check_calls(generated.read_text(encoding="utf-8"), 0, 0)
                 data["layouts"] = build_layouts(p, pads[p.side], tag, generated)
             if all("layouts" in b for b in builds):
                 admitted.append(p)

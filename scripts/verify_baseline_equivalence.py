@@ -14,7 +14,7 @@ import task362_compare as comparison
 import task362_workloads as workloads
 
 ORIGINAL = comparison.FAST_BASELINE
-ADJUSTED = "d2ae640d0ae1d7c140b1f6cf0414ec3344e2884a"
+ADJUSTED = comparison.ADJUSTED_BASELINE
 
 
 def inputs(root, directory):

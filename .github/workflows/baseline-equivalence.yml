@@ -3,12 +3,6 @@ name: Verify historical compiler equivalence
 on:
   workflow_call:
   workflow_dispatch:
-  push:
-    branches: ['candidate/**']
-    paths:
-      - '.github/workflows/baseline-equivalence.yml'
-      - 'scripts/verify_baseline_equivalence.py'
-      - 'scripts/test_baseline_equivalence.py'
 
 permissions:
   contents: read
