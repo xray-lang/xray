@@ -14,6 +14,7 @@ from _support import load_module
 
 
 size = load_module("generated_c_size", Path(__file__).resolve().parents[3] / "scripts/check_generated_c_size.py")
+from acceptance_runner import input_changes
 C = b"static int f(void) { return 1; }\n"
 CLI = {"target": "host", "buildProfile": "Release"}
 CHECKOUT = Path(__file__).resolve().parent / "source"
@@ -56,7 +57,8 @@ def rejection():
 
 def source(key, group="source"):
     return dict(id=key, group=group, sha256=sha256(key.encode()).hexdigest(),
-                path=None, text=key, aliases=[])
+                path=None, text=key, aliases=[], args=[], stdin=None,
+                stdin_sha256=sha256(b"").hexdigest(), test=False)
 
 
 def snapshot(*rows):
@@ -224,6 +226,36 @@ class Comparison(unittest.TestCase):
         self.assertIn("C generation lost", size.compare(left, right)[1][0])
         with self.assertRaisesRegex(ValueError, "buildProfile"):
             size.compare(left, ({**CLI, "buildProfile": "Debug"}, right[1], right[2]))
+
+
+    def test_review_replaces_a_size_comparison_but_not_the_generated_program(self):
+        before = snapshot(generated("same"), generated("edited", C.ljust(200)), generated("gone"))
+        after = deepcopy(snapshot(generated("same"), generated("edited", C.replace(b"return", b" " * 99 + b"return"))))
+        after[1][1].update(text="new text", sha256=sha256(b"new text").hexdigest())
+        records = {c["id"]: size.reviews.record(c) for c in input_changes(before[1], after[1])}
+        self.assertEqual(records.keys(), {"edited", "gone"})
+        self.assertEqual(len(size.compare(before, after)[1]), 2)
+        report, errors = size.compare(before, after, records)
+        self.assertEqual((errors, report["reviewed_inputs"]), ([], ["edited", "gone"]))
+        self.assertEqual(report["before"], report["after"])
+        for key in records:
+            self.assertEqual(len(size.compare(before, after, {key: records[key]})[1]), 1)
+        for status in ("rejected", "failure"):
+            after[2][1] = dict(id="edited", status=status, first_diagnostic="bad", exit_code=1)
+            self.assertEqual(size.compare(before, after, records)[1], ["edited: C generation lost: bad"])
+        before[2][1] = dict(id="edited", status="rejected", first_diagnostic="other", exit_code=1)
+        self.assertEqual(size.compare(before, after, records)[1], ["edited: changed input failed after check"])
+
+    def test_additional_invocation_needs_a_review_and_keeps_the_size_comparison(self):
+        before = snapshot(generated("case", C.ljust(200)))
+        after = deepcopy(before)
+        after[1][0]["aliases"] = ["case#xr-input"]
+        records = {"case#xr-input": {"input": "a" * 64}}
+        self.assertIn("changed input", size.compare(before, after)[1][0])
+        self.assertEqual(size.compare(before, after, records)[1], [])
+        body = C.replace(b"return", b" " * 200 + b"return")
+        after[2][0] = generated("case", body.ljust(200))
+        self.assertTrue(any("case: f -> f" in e for e in size.compare(before, after, records)[1]))
 
 
 class Evidence(unittest.TestCase):

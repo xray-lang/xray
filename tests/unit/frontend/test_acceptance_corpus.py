@@ -399,6 +399,97 @@ class GateTests(unittest.TestCase):
         self.write_rows(rows, "ports")
         self.assertTrue(any("ports: port.xr: native accepted output" in reason for reason in self.compare()))
 
+    def edit_inputs(self, edit):
+        """Change programs and their observations together, and seal both again."""
+        path = self.candidate / "inputs.json"
+        inventory = load_json(path)
+        core = inventory["core"]
+        rows = read_rows(self.candidate / "core.jsonl")
+        programs, rows = edit(core["programs"], rows)
+        core.update(programs=programs, groups=dict(Counter(p["group"] for p in programs)))
+        path.write_bytes(gate.encoded(inventory))
+        self.report["inputs_sha256"] = gate.sha256(path)
+        self.write_rows(rows)
+
+    def reviewed(self):
+        before, after = (read_rows(folder / "core.jsonl") for folder in (self.baseline, self.candidate))
+        return {c["id"]: gate.reviews.record(c) for c in gate.runner.input_changes(before, after)}
+
+    def check_reviewed(self, records):
+        with redirect_stdout(StringIO()) as log:
+            return gate.check(self.baseline, self.candidate, records), log.getvalue()
+
+    def test_reviewed_removal_explains_its_own_share_of_the_totals(self):
+        def remove(programs, rows):
+            return [[r for r in group if r["id"] != "ordinary.xr"] for group in (programs, rows)]
+
+        self.edit_inputs(remove)
+        errors, log = self.check_reviewed({})
+        self.assertIn("core: vm fell from", " ".join(errors))
+        self.assertTrue(any("ordinary.xr: missing program" in e for e in errors))
+        self.assertIn("1 input changes have no review", log)
+        records = self.reviewed()
+        errors, log = self.check_reviewed(records)
+        self.assertEqual(errors, [])
+        self.assertIn("core reviewed inputs: ['ordinary.xr']", log)
+        self.assertNotIn("have no review", log)
+
+    def test_reviewed_addition_does_not_pay_for_a_loss_elsewhere(self):
+        def grow(programs, rows):
+            added = [program(f"extra{i}.xr") for i in range(3)]
+            merged = sorted(programs + added, key=lambda p: p["id"])
+            return merged, sorted(rows + [observation(p) for p in added], key=lambda r: r["id"])
+
+        self.edit_inputs(grow)
+        records = self.reviewed()
+        self.assertEqual(self.check_reviewed(records)[0], [])
+        rows = read_rows(self.candidate / "core.jsonl")
+        reject(next(r for r in rows if r["id"] == "ordinary.xr"), "ordinary.xr:2:4: error: E0331: bad expression")
+        self.write_rows(rows)
+        errors, _ = self.check_reviewed(records)
+        for field in ("check", "vm", "native", "equal"):
+            self.assertTrue(any(f"core: {field} fell from" in e for e in errors), field)
+
+    def test_reviewed_file_may_retire_a_recorded_test_with_its_source(self):
+        name = min(self.inventory["core"]["regression_baseline"])
+        file, _, test = ("tests/regression/" + name).partition("::")
+
+        prior, before = gate.load(self.baseline)
+        for keep in (False, True):
+            with self.subTest(keep=keep):
+                after = deepcopy(before)
+                row = next(r for r in after["core"] if r["id"] == file)
+                row["sha256"] = gate.inputs.digest(b"rewritten")
+                if not keep:
+                    report = row["test"]["file"]
+                    report["cases"] = [c for c in report["cases"] if c["name"] != test]
+                actual = dict(prior, recorded_tests=sorted(set(prior["recorded_tests"]) - {name}))
+                records = {c["id"]: gate.reviews.record(c)
+                           for c in gate.runner.input_changes(before["core"], after["core"])}
+                with (patch.object(gate, "load", side_effect=[(prior, before), (actual, after)] * 2),
+                      patch.object(gate, "verify_refusal_origins"), redirect_stdout(StringIO())):
+                    errors = gate.check(self.baseline, self.candidate, records)
+                    self.assertTrue(any("removed from pass baseline" in e
+                                        for e in gate.check(self.baseline, self.candidate)))
+                self.assertEqual(errors, [f"regression: {name}: removed from pass baseline"] if keep else [])
+
+    def test_reviewed_demo_may_print_something_else(self):
+        prior = {"smoke_evidence": dict(original=1, cases={"demo": {"path": "demos/one.xr"}},
+                                        rows={"demo": dict(status="pass", exit_code=0, first_diagnostic="",
+                                                           commands=[stage(b"one") | dict(stage="run")])}),
+                 "smoke": dict(source_hashes_recorded=True, binary_hash_recorded=True,
+                               metrics=dict.fromkeys(("original_pass", "original_paired_pass", "original_bytes_equal",
+                                                      "original_failed_demo_repaired"), 1))}
+        actual = deepcopy(prior)
+        row = actual["smoke_evidence"]["rows"]["demo"]
+        row["commands"] = [stage(b"two") | dict(stage="run")]
+        with redirect_stdout(StringIO()):
+            self.assertEqual(gate.compare_smoke(prior, actual), ["smoke: demo: run output changed"])
+            self.assertEqual(gate.compare_smoke(prior, actual, {"demos/two.xr"}), ["smoke: demo: run output changed"])
+            self.assertEqual(gate.compare_smoke(prior, actual, {"demos/one.xr"}), [])
+            row["status"] = "fail"
+            self.assertTrue(gate.compare_smoke(prior, actual, {"demos/one.xr"}))
+
     def test_native_execution_and_agreement_must_not_decrease(self):
         rows = read_rows(self.candidate / "ports.jsonl")
         rows[0]["native"] = stage(status="failure", message="unexpected", code=4)

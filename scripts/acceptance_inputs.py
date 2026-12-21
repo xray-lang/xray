@@ -266,7 +266,7 @@ def host_plan(row: dict, platform: str):
     return plan
 
 
-def _inventory(root: Path, *, external: bool) -> dict:
+def _inventory(root: Path, *, external: bool, platform: str = sys.platform) -> dict:
     head, paths = _sources(root)
     sources, pairs, fixed, oracles = ({}, {}, {}, {}) if external else _smoke(root)
     fixtures = {} if external else _fixtures(root)
@@ -280,7 +280,7 @@ def _inventory(root: Path, *, external: bool) -> dict:
             continue
         group = "ports" if external else sources[name].group if name in sources else _group(name, regression)
         extras = {"oracle": oracles[name]} if name in oracles else fixtures.get(name)
-        plan = None if external else host_blocking.plan_for(name, sys.platform)
+        plan = None if external else host_blocking.plan_for(name, platform)
         if plan is not None:
             if extras:
                 raise ValueError(f"{name}: conflicting fixture settings")
@@ -340,7 +340,7 @@ def _inventory(root: Path, *, external: bool) -> dict:
     return inventory
 
 
-def discover(root: Path, ports: Path | None = None) -> dict:
-    core = _inventory(checkout(root), external=False)
+def discover(root: Path, ports: Path | None = None, *, platform: str = sys.platform) -> dict:
+    core = _inventory(checkout(root), external=False, platform=platform)
     external = _inventory(ports.resolve(strict=True), external=True) if ports is not None else None
     return {"schema": 1, "core": core, "ports": external}

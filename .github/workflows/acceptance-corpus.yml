@@ -58,6 +58,7 @@ jobs:
               python3 -B tests/unit/frontend/test_acceptance_workflow.py
               python3 -B tests/unit/frontend/test_acceptance_semantics.py
               python3 -B tests/unit/frontend/test_acceptance_refusals.py
+              python3 -B tests/unit/frontend/test_acceptance_reviews.py
               python3 -B tests/unit/frontend/test_acceptance_host.py
               python3 -B tests/unit/frontend/test_acceptance_host_blocking.py
               python3 -B tests/unit/frontend/test_acceptance_parallel.py
@@ -235,6 +236,7 @@ jobs:
           import sys
           sys.path.insert(0, "/tools/scripts")
           import acceptance_corpus as corpus
+          import acceptance_reviews as reviews
           import check_generated_c_size as emitted
 
           args = ["check"]
@@ -251,7 +253,7 @@ jobs:
               args.extend(["--" + scope, str(directory)])
               sizes.append(generated)
           status = corpus.main(args)
-          summary, failures = emitted.compare(*(emitted.load(folder) for folder in sizes))
+          summary, failures = emitted.compare(*(emitted.load(folder) for folder in sizes), reviews.load())
           print(json.dumps(summary, sort_keys=True))
           for error in failures:
               print(error, file=sys.stderr)

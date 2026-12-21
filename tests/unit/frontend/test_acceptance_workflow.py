@@ -23,6 +23,7 @@ JOBS = WORKFLOW["jobs"]
 SCRIPT = (ROOT / "scripts/measure_acceptance.sh").read_text(encoding="utf-8")
 BASH = Path(shutil.which("git")).parents[1] / "bin/bash.exe" if os.name == "nt" else "bash"
 BASE, HEAD = "a" * 40, "b" * 40
+REVIEWS = SimpleNamespace(load=dict)
 
 
 def shell(body, *, check=True, cwd=ROOT, **env):
@@ -302,10 +303,11 @@ find() {
         fake = SimpleNamespace(main=lambda args: observed.append(args) or 1)
         def report(commit):
             return json.dumps(dict(compiler=dict(identity=dict(commit=commit)))).encode()
-        size = SimpleNamespace(load=lambda folder: folder, compare=lambda a, b: ({}, []))
+        size = SimpleNamespace(load=lambda folder: folder, compare=lambda a, b, records: ({}, []))
         for pair in ((HEAD, BASE), (BASE, HEAD)):
             receipts = [report(commit) for commit in pair for _ in range(2)]
-            with patch.dict(sys.modules, acceptance_corpus=fake, check_generated_c_size=size), \
+            with patch.dict(sys.modules, acceptance_corpus=fake, acceptance_reviews=REVIEWS,
+                               check_generated_c_size=size), \
                     patch.object(sys, "path", sys.path.copy()), patch.object(sys, "argv", ["-", BASE, HEAD]), \
                     patch.object(Path, "read_bytes", side_effect=receipts), self.assertRaises(SystemExit) as error:
                 exec(body, {})
@@ -321,11 +323,12 @@ find() {
     def test_generated_c_must_use_the_same_binary_and_pass_its_own_gate(self):
         body, = snippets(JOBS["compare"]["steps"][-1]["run"])
         fake = SimpleNamespace(main=lambda args: 0)
-        size = SimpleNamespace(load=lambda folder: folder, compare=lambda a, b: ({}, ["function doubled"]))
+        size = SimpleNamespace(load=lambda folder: folder, compare=lambda a, b, records: ({}, ["function doubled"]))
         for swapped in (True, False):
             receipts = [json.dumps(dict(compiler=dict(identity=dict(commit=commit), sha256=digest))).encode()
                         for commit in (BASE, HEAD) for digest in ("one", "two" if swapped else "one")]
-            with patch.dict(sys.modules, acceptance_corpus=fake, check_generated_c_size=size), \
+            with patch.dict(sys.modules, acceptance_corpus=fake, acceptance_reviews=REVIEWS,
+                               check_generated_c_size=size), \
                     patch.object(sys, "path", sys.path.copy()), patch.object(sys, "argv", ["-", BASE, HEAD]), \
                     patch.object(Path, "read_bytes", side_effect=receipts), self.assertRaises(SystemExit) as error:
                 exec(body, {})
