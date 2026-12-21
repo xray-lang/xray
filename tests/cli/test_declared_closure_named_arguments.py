@@ -45,7 +45,8 @@ def main() -> None:
         ("fn outer()->i64{const base=7;fn add(a:i64,b:i64)->i64{return base+a+b};return add(b:2,1)};print(outer())", "positional argument follows a named argument"),
     ]
     with tempfile.TemporaryDirectory(prefix="declared-closure-names-") as directory:
-        root = Path(directory)
+        # The compiler reports canonical paths even when TMPDIR is a symlink.
+        root = Path(directory).resolve(strict=True)
         source = root / "program.xr"
         native = root / ("program.exe" if os.name == "nt" else "program")
         output = root / "program.c"
