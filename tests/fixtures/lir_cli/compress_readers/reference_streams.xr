@@ -13,6 +13,13 @@ fn verify() {
     for (var i = 0; i < 48; i++) { repeated = repeated + "ab" }
     print(try! string.fromUtf8(fixedOut[:]) == repeated)
 
+    // Stored blocks after a coded one start at the next whole byte, however far
+    // the decoder has read ahead: fixed, then an empty and a final stored block.
+    const mixed = try! encoding.hexDecode("4a4c4aa42904000000ffff010600f9ff00ff80010010")
+    const mixedOut = try! compress.inflate(mixed[:], 102)
+    print(try! string.fromUtf8(mixedOut[0:96]) == repeated &&
+        encoding.hexEncode(mixedOut[96:102]) == "00ff80010010")
+
     // The first member carries FEXTRA, FNAME, FCOMMENT and FHCRC.
     const gzipMembers = try! encoding.hexDecode("1f8b081e0000000000ff03006162637465737400636f6d6d656e7400e0e64b4c4aa42904006c4938c6600000001f8b08000000000000ff010600f9ff00ff8001001047aa8a8a060000000000")
     const joined = try! compress.gunzip(gzipMembers[:], 102)
