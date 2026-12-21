@@ -128,7 +128,8 @@ static int directory_faults(const char *root){
  directory_cancel_open=NULL;query.active=false;CHECK(xr_os_io_directory_close(&owner)==XR_OS_IO_OK&&!owner.state&&!directory_handles);directory_reset();
  for(unsigned fault=DIRECTORY_ODD_NAME;fault<=DIRECTORY_IO_ERROR;++fault){
   query=(TestDirectoryQuery){true,false};CHECK(directory_open_real(root,&owner));directory_fault=fault;
-  CHECK(xr_os_io_directory_next(&owner,&query,test_directory_current,&output)==(fault==DIRECTORY_IO_ERROR?XR_OS_IO_IO:XR_OS_IO_BAD_ARGUMENT));
+  CHECK(xr_os_io_directory_next(&owner,&query,test_directory_current,&output)==XR_OS_IO_IO);
+  CHECK(fault!=DIRECTORY_BAD_UTF||xr_io_refusal()==XR_IO_INVALID_UTF8);
   CHECK(!output.bytes&&!output.length);directory_fault=DIRECTORY_REAL;
   CHECK(xr_os_io_directory_close(&owner)==XR_OS_IO_OK&&!directory_handles);directory_reset();
  }
