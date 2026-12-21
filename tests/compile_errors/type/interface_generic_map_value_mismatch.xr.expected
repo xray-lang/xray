@@ -1,0 +1,2 @@
+--> 10:5 E0367
+Class 'Wrong' method 'get' does not match signature required by interface 'Source': expected 'fn() -> Map<string, i64>', found 'fn() -> Map<string, U>'

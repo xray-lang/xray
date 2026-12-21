@@ -1,0 +1,13 @@
+interface Source<T> {
+    get() -> Map<string, T>
+}
+
+class Wrong<U> implements Source<i64> {
+    value: U
+    init(value: U) {
+        this.value = value
+    }
+    get() -> Map<string, U> {
+        return { "a": this.value }
+    }
+}

@@ -169,6 +169,13 @@ static XrXirType member_node(MemberContext *c,XrXirTypeNode node) {
     for (uint32_t p=0;p<node.parameter_count;++p) member_span(c,&node,parameters[p].type);
     return member_node_raw(c,node);
 }
+/* Map values and Task or Iterator error types sit beside the element. A
+ * substitution that skips one keeps a type parameter of the interface inside a
+ * signature that is then read as belonging to the implementing declaration. */
+static bool member_has_second_component(const XrXirTypeNode *node) {
+    return node->kind == XR_XIR_TYPE_MAP || node->kind == XR_XIR_TYPE_TASK ||
+        node->kind == XR_XIR_TYPE_ITERATOR;
+}
 /* A complete descent may leave the immutable source descriptor unchanged.
  * Only identical pool IDs preserve its fields, flags and parameter modes. */
 static bool member_reuses_node(MemberContext *c, const MemberApplication *app,
@@ -176,7 +183,8 @@ static bool member_reuses_node(MemberContext *c, const MemberApplication *app,
     if (!((c)->status == XR_XIR_OK) || c->source != c->base) return false;
     uint32_t count = node->kind == XR_XIR_TYPE_CALLABLE ? node->parameter_count + 2 :
         node->kind == XR_XIR_TYPE_NOMINAL ? node->nominal.argument_count :
-        (node->kind == XR_XIR_TYPE_TUPLE || node->kind == XR_XIR_TYPE_UNION || node->kind==XR_XIR_TYPE_DATA_UNION) ? node->parameter_count : 1;
+        (node->kind == XR_XIR_TYPE_TUPLE || node->kind == XR_XIR_TYPE_UNION || node->kind==XR_XIR_TYPE_DATA_UNION) ? node->parameter_count :
+        member_has_second_component(node) ? 2 : 1;
     uint32_t span = 0;
     for (uint32_t i = 0; i < count; ++i) {
         if (!((c)->status == XR_XIR_OK)) return false;
@@ -185,6 +193,7 @@ static bool member_reuses_node(MemberContext *c, const MemberApplication *app,
             original = i == node->parameter_count ? node->result : node->parameters[i].type;
         else if (node->kind == XR_XIR_TYPE_NOMINAL) original = node->nominal.arguments[i];
         else if ((node->kind == XR_XIR_TYPE_TUPLE || node->kind == XR_XIR_TYPE_UNION || node->kind==XR_XIR_TYPE_DATA_UNION)) original = node->parameters[i].type;
+        else if (i && member_has_second_component(node)) original = node->result;
         XrXirType actual = member_remap(c,app,map,original);
         if (c->status != XR_XIR_OK || actual != original) return false;
         uint32_t child_span = xr_xir_type_span(&c->types,actual);
@@ -227,6 +236,10 @@ static XrXirType member_substitute_node(MemberContext *c, const MemberApplicatio
         node.nominal.fields = NULL; node.nominal.field_count = 0;
     } else {
         node.element = member_remap(c, app, map, node.element); member_span(c, &node, node.element);
+        if (member_has_second_component(&node)) {
+            node.result = member_remap(c, app, map, node.result);
+            member_span(c, &node, node.result);
+        }
     }
     return c->status == XR_XIR_OK ? member_node(c, node) : XR_XIR_UNIT;
 }
@@ -248,7 +261,8 @@ static XrXirType member_resolve(MemberContext *c, const MemberApplication *app,
         if (!node) { c->status = XR_XIR_BAD_TYPE; break; }
         uint32_t components = node->kind == XR_XIR_TYPE_NOMINAL ? node->nominal.argument_count :
             node->kind == XR_XIR_TYPE_CALLABLE ? node->parameter_count + 2 :
-            (node->kind == XR_XIR_TYPE_TUPLE || node->kind == XR_XIR_TYPE_UNION || node->kind==XR_XIR_TYPE_DATA_UNION) ? node->parameter_count : 1;
+            (node->kind == XR_XIR_TYPE_TUPLE || node->kind == XR_XIR_TYPE_UNION || node->kind==XR_XIR_TYPE_DATA_UNION) ? node->parameter_count :
+            member_has_second_component(node) ? 2 : 1;
         if (frame->next == components) {
             result = member_reuses_node(c,app,map,node) ? frame->source :
                 member_substitute_node(c,app,map,*node);
@@ -258,6 +272,7 @@ static XrXirType member_resolve(MemberContext *c, const MemberApplication *app,
             frame = frame->parent; continue;
         }
         XrXirType child = node->element;
+        if (frame->next && member_has_second_component(node)) child = node->result;
         if (node->kind == XR_XIR_TYPE_NOMINAL) child = node->nominal.arguments[frame->next];
         if ((node->kind == XR_XIR_TYPE_TUPLE || node->kind == XR_XIR_TYPE_UNION || node->kind==XR_XIR_TYPE_DATA_UNION)) child = node->parameters[frame->next].type;
         if (node->kind == XR_XIR_TYPE_CALLABLE && frame->next <= node->parameter_count)

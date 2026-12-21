@@ -1,0 +1,47 @@
+// anchor: interface-generic-second-argument
+// A generic interface member substitutes every type argument of its signature.
+// The value of a Map and the error type of a Task are second arguments: leaving
+// the interface parameter there rejects an implementation whose types match, and
+// accepts one that spells its own type parameter in that position.
+
+enum Refused { Closed }
+
+interface Source<T> {
+    all() -> Array<Map<string, T>>
+    pair() -> (Map<string, T>, T)
+    total(m: Map<string, T>) -> i64
+}
+
+interface Starter<E: Error & Sendable> {
+    start() -> Task<i64, E>
+}
+
+class Ints implements Source<i64> {
+    all() -> Array<Map<string, i64>> {
+        return [{ "a": 40, "b": 2 }]
+    }
+    pair() -> (Map<string, i64>, i64) {
+        return ({ "c": 3 }, 4)
+    }
+    total(m: Map<string, i64>) -> i64 {
+        return m["a"] + m["b"]
+    }
+}
+
+fn work() throws(Refused) -> i64 {
+    return 7
+}
+
+class Worker implements Starter<Refused> {
+    start() -> Task<i64, Refused> {
+        return go work()
+    }
+}
+
+fn take<S: Source<i64>>(source: S) -> i64 {
+    const pair = source.pair()
+    return source.total(source.all()[0]) + pair[0]["c"] + pair[1]
+}
+
+print(take(Ints()))
+print(len(Ints().all()))
