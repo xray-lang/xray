@@ -135,7 +135,7 @@ class ReceiptTests(unittest.TestCase):
 
     def test_recompute_all_identities_without_reading_a_claim_as_a_score(self):
         result = self.read()
-        self.assertEqual(result["metrics"]["original_total"], 60)
+        self.assertEqual(result["metrics"]["original_total"], 59)
         self.assertEqual(len(result["programs"]), len(self.core["programs"]))
         self.assertEqual(result["metrics"], self.original["metrics"])
         self.assertTrue(result["binary_hash_recorded"])

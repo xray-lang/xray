@@ -333,11 +333,18 @@ def execute(case: dict, spec: Source, binary: Path, root: Path, work: Path,
     return row
 
 
-def summary(results: list[dict]) -> str:
+def summary(results: list[dict], metrics: dict) -> str:
     fields = []
     for group in ("demos", "stdlib", "readme", "native", "combined"):
         selected = [row for row in results if row["group"] == group]
         fields.append(f"{group} {sum(row['status'] == 'pass' for row in selected)}/{len(selected)}")
+    total = metrics["original_total"]
+    fields.extend((
+        f"original {metrics['original_pass']}/{total}",
+        f"paired {metrics['original_paired_pass']}/{total}",
+        f"run-bytes-equal {metrics['original_bytes_equal']}/{total}",
+        f"original-failed-demos-repaired {metrics['original_failed_demo_repaired']}/{metrics['original_failed_demo_total']}",
+    ))
     return "smoke: " + " ".join(fields)
 
 
@@ -414,10 +421,7 @@ def main() -> int:
             byte_failures += 1
             print(f"FAIL {row['id']} single-worker bytes: {receipt['reason']}", flush=True)
     metrics = fixed_metrics(baseline, cases, results)
-    line = summary(results) + (f" original {metrics['original_pass']}/60"
-                              f" paired {metrics['original_paired_pass']}/60"
-                              f" run-bytes-equal {metrics['original_bytes_equal']}/60"
-                              f" original-failed-demos-repaired {metrics['original_failed_demo_repaired']}/20")
+    line = summary(results, metrics)
     counts = {status: sum(row["status"] == status for row in results) for status in ("pass", "gap", "fail")}
     counts["not_run"] = sum(row.get("executed") is False for row in results)
     failed = bool(counts["fail"] or byte_failures)

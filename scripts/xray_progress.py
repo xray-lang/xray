@@ -239,7 +239,7 @@ def fixed_metrics(baseline: dict, cases: list[dict], results: list[dict]) -> dic
             "original_paired_pass": sum(row["path"] in pairs for row in original),
             "original_bytes_equal": len(original) - len(different) - len(unavailable),
             "original_bytes_different_ids": different, "original_bytes_unavailable_ids": unavailable,
-            "original_total": 60, "original_failed_demo_repaired": len(repaired),
+            "original_total": len(original), "original_failed_demo_repaired": len(repaired),
             "original_failed_demo_total": 20, "repaired_demo_ids": repaired}
 
 

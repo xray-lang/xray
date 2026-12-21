@@ -31,6 +31,13 @@ class VerdictTests(unittest.TestCase):
         self.case.update(expect="gap", exit_code=1,
                          gap={"feature": "F04", "first_diagnostic": "unsupported"})
 
+    def test_summary_uses_the_fixed_metrics_denominators(self):
+        metrics = dict(original_total=59, original_pass=58, original_paired_pass=57,
+                       original_bytes_equal=56, original_failed_demo_repaired=19,
+                       original_failed_demo_total=20)
+        self.assertTrue(smoke.summary([], metrics).endswith(
+            " original 58/59 paired 57/59 run-bytes-equal 56/59 original-failed-demos-repaired 19/20"))
+
     def test_pass_requires_exact_output_and_empty_stderr(self):
         self.assertEqual(self.verdict(result()), "pass")
         self.assertEqual(self.verdict(result(stdout=b"2\n")), "fail")
