@@ -381,8 +381,8 @@ static int directory_unix_edges(const char *root) {
 #if defined(XR_OS_LINUX)
     directory_entry_path(path, sizeof(path), root, "removed");
     CHECK(mkdir(path, 0700) == 0 && directory_open_real(path, &owner) && rmdir(path) == 0);
-    CHECK(xr_os_io_directory_next(&owner, &query, test_directory_current, &name) == XR_OS_IO_NOT_FOUND &&
-        !name.bytes && !name.length);
+    CHECK(xr_os_io_directory_next(&owner, &query, test_directory_current, &name) == XR_OS_IO_IO &&
+        !name.bytes && !name.length && xr_io_refusal() == XR_IO_NOT_FOUND);
     CHECK(xr_os_io_directory_close(&owner) == XR_OS_IO_OK);
     directory_reset();
 
@@ -392,8 +392,8 @@ static int directory_unix_edges(const char *root) {
     directory_entry_path(invalid, sizeof(invalid), path, "file-\377");
     int file = open(invalid, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
     CHECK(file >= 0 && close(file) == 0 && directory_open_real(path, &owner));
-    CHECK(xr_os_io_directory_next(&owner, &query, test_directory_current, &name) == XR_OS_IO_BAD_ARGUMENT &&
-        !name.bytes && !name.length);
+    CHECK(xr_os_io_directory_next(&owner, &query, test_directory_current, &name) == XR_OS_IO_IO &&
+        !name.bytes && !name.length && xr_io_refusal() == XR_IO_INVALID_UTF8);
     CHECK(xr_os_io_directory_close(&owner) == XR_OS_IO_OK && unlink(invalid) == 0 && rmdir(path) == 0);
     directory_reset();
 #endif
