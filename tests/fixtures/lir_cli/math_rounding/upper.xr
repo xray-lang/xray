@@ -1,7 +1,7 @@
 import math
 
 fn checkedTrunc(x: f64) -> i64 {
-    return math.trunc(x)
+    return math.trunc(x) as i64
 }
 
 print(1)

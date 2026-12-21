@@ -1,0 +1,9 @@
+import math
+
+fn limit(x: f64, low: f64, high: f64) -> f64 {
+    return math.clamp(x, low, high)
+}
+
+print(limit(20.0, 18.0, 80.0))
+print(limit(20.0, 18.0, 0.0 / 0.0))
+print(999)

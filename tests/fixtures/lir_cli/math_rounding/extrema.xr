@@ -1,0 +1,22 @@
+import math
+
+fn row(a: f64, b: f64) {
+    print(math.min(a, b), math.max(a, b))
+}
+
+const nan = 0.0 / 0.0
+row(1.0, 2.0)
+row(2.0, 1.0)
+row(0.0, -0.0)
+row(-0.0, 0.0)
+row(nan, 1.0)
+row(1.0, nan)
+row(nan, nan)
+row(math.INF, -math.INF)
+row(3, 7)
+print(math.clamp(5.0, 0.0, 3.0), math.clamp(-5.0, 0.0, 3.0), math.clamp(2.0, 0.0, 3.0))
+print(math.clamp(nan, 0.0, 3.0), math.clamp(1.0, -math.INF, math.INF), math.clamp(4.0, 1.0, 1.0))
+print(math.sign(-2.5), math.sign(7.0), math.sign(0.0), math.sign(-0.0), math.sign(nan))
+print(math.isNaN(nan), math.isInf(nan), math.isFinite(nan))
+print(math.isNaN(math.INF), math.isInf(math.INF), math.isInf(-math.INF), math.isFinite(-math.INF))
+print(math.isNaN(1.0), math.isInf(math.MAX_F64), math.isFinite(math.MAX_F64))

@@ -10,8 +10,8 @@ fn xray_math_allowlist_max_int() -> i64 {
 }
 
 fn xray_math_allowlist_int_core(a: i64, b: i64) -> i64 {
-    var lo = min(a, b, 5)
-    var hi = max(a, b, 10)
+    var lo = min(min(a, b), 5)
+    var hi = max(max(a, b), 10)
     var c1 = clamp(a, 0, b)
     var c2 = math.clamp(b, a, 10)
     return lo + hi + c1 + c2

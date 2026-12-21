@@ -59,8 +59,7 @@ static bool interface_function(const CheckedMathInterface *view, uint32_t index)
 static bool interface_initializer(CheckedMathInterface *view) {
     const XrXirDeclarations *declarations = view->checked->declarations;
     const XrXirSourceModule *root = &declarations->modules[view->root];
-    if (root->initializer >= view->checked->function_count || root->dependency_count ||
-        root->lexical_scope || root->storage != XR_XIR_MODULE_FRESH_STORAGE) return false;
+    if (root->initializer >= view->checked->function_count || root->lexical_scope || root->storage != XR_XIR_MODULE_FRESH_STORAGE) return false;
     const XrXirFunction *initializer = &view->checked->functions[root->initializer];
     if (initializer->parameter_count || initializer->result != XR_XIR_UNIT ||
         (initializer->error_type != XR_XIR_NEVER && initializer->error_type != XR_XIR_ERROR) || initializer->operand_count ||
@@ -112,7 +111,8 @@ static bool interface_checked_slot(const CheckedMathInterface *view, const XrXir
 
 static bool interface_source(const XrXirSourceSnapshot *snapshot, CheckedMathInterface *view) {
     const XrXirSourceView *source = xr_xir_compile_source_snapshot_view(snapshot);
-    if (!source || !source->complete) return false;
+    if (!source || !source->complete ||
+        !xr_xir_builtin_dependencies_compiled(view->checked->declarations, view->root, source)) return false;
     const XrXirSourceModule *root = &view->checked->declarations->modules[view->root];
     uint32_t module = UINT32_MAX;
     const XrFingerprint empty = {0};
@@ -155,9 +155,14 @@ static bool prepare_interface(const XrXirSourceResult *source, const ScalarOutpu
     view->slots = xr_xir_compile_construction_slots(xr_xir_compile_artifact_construction(source->checked));
     if (!view->slots || view->slots->count != declarations->slot_count ||
         (view->slots->count && !view->slots->rows) ||
-        (checked->defaults && checked->defaults->count) || !interface_initializer(view) ||
+        !interface_initializer(view) ||
         xr_xir_compile_effects_analyze(source->checked, &view->effects) != XR_XIR_OK) return false;
 
+    /* The projected table has no column for a default value. */
+    for (uint32_t i = 0; checked->defaults && i < checked->defaults->count; ++i) {
+        const uint32_t function = checked->defaults->records[i].function;
+        if (function >= checked->function_count || declarations->functions[function].module == view->root) return false;
+    }
     for (uint32_t i = 0; i < view->slots->count; ++i) {
         const XrXirSlot *slot = &declarations->slots[i];
         const XrXirSlotFact *fact = &view->slots->rows[i];

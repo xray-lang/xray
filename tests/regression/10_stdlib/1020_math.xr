@@ -2,9 +2,8 @@
 // 作者：xingleixu@gmail.com
 // 测试：数学运算
 //
-// math declares every operand as f64, and the declaration is the whole truth.
-// abs/min/max answer f64 however the argument is spelled, so the expected
-// values below are written as floats; floor/ceil/round answer i64.
+// math declares f64 operands and f64 results, so the expected values below are
+// written as floats even where the argument is an integer literal.
 
 import math
 
@@ -47,23 +46,23 @@ fn test_min() {
 
 @test
 fn test_floor() {
-    expectEqual(math.floor(3.7), 3)
-    expectEqual(math.floor(3.2), 3)
-    expectEqual(math.floor(-3.2), -4)
+    expectEqual(math.floor(3.7), 3.0)
+    expectEqual(math.floor(3.2), 3.0)
+    expectEqual(math.floor(-3.2), -4.0)
 }
 
 @test
 fn test_ceil() {
-    expectEqual(math.ceil(3.2), 4)
-    expectEqual(math.ceil(3.7), 4)
-    expectEqual(math.ceil(-3.7), -3)
+    expectEqual(math.ceil(3.2), 4.0)
+    expectEqual(math.ceil(3.7), 4.0)
+    expectEqual(math.ceil(-3.7), -3.0)
 }
 
 @test
 fn test_round() {
-    expectEqual(math.round(3.4), 3)
-    expectEqual(math.round(3.5), 4)
-    expectEqual(math.round(3.6), 4)
+    expectEqual(math.round(3.4), 3.0)
+    expectEqual(math.round(3.5), 4.0)
+    expectEqual(math.round(3.6), 4.0)
 }
 
 // ===== 幂运算 =====

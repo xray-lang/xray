@@ -2,6 +2,9 @@
 ** knucleotide.xr - K-Nucleotide 频率统计基准测试 xray 版本
 ** 作者：xingleixu@gmail.com
 */
+
+import math
+
 const IM = 139968
 const IA = 3877
 const IC = 29573
@@ -52,13 +55,13 @@ fn format_float(value, decimals) {
         multiplier = multiplier * 10
     }
     var tmp = value * multiplier + 0.5
-    var rounded = tmp.floor() / multiplier
-    var int_part = rounded.floor()
+    var rounded = math.floor(tmp) / multiplier
+    var int_part = math.floor(rounded)
     var frac_part = rounded - int_part
     var frac_str = ""
     for (d in 0..decimals) {
         frac_part = frac_part * 10
-        var digit = frac_part.floor()
+        var digit = math.floor(frac_part)
         frac_str = frac_str + string((digit as i64))
         frac_part = frac_part - digit
     }

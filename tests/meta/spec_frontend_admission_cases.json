@@ -1250,8 +1250,8 @@
         "matching_bodies": 1,
         "occurrence": 0
       },
-      "body_sha256": "469708bc5948ec8e44da85cdaf0e450b0aaf4c17fef342ed546179e496c11965",
-      "responsibility": "Preserve explicit parse frontend observation; G13 mode remains independent",
+      "body_sha256": "7123b5a45813cf9c7b29f815e9b147eafc50a471e6ab264054e31a4dcab1943e",
+      "responsibility": "Preserve the parse gate for the Shape example after square roots moved to math. Original receipt IDs and hashes record the superseded example.",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
         "exit": 0
@@ -4062,8 +4062,8 @@
         "matching_bodies": 1,
         "occurrence": 0
       },
-      "body_sha256": "469708bc5948ec8e44da85cdaf0e450b0aaf4c17fef342ed546179e496c11965",
-      "responsibility": "Preserve explicit parse frontend observation; G13 mode remains independent",
+      "body_sha256": "7123b5a45813cf9c7b29f815e9b147eafc50a471e6ab264054e31a4dcab1943e",
+      "responsibility": "Preserve the parse gate for the Shape example after square roots moved to math. Original receipt IDs and hashes record the superseded example.",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
         "exit": 0

@@ -1,2 +1,0 @@
-fn f(x:f32)->f64{return x.pow(2.0)}
-print(f(2.0))

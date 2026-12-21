@@ -3,14 +3,14 @@
 CASES = [
  ('native',
   'fn has<T:Equal>(xs:Array<T>,needle:T)->bool{return xs.contains(...(needle,))}\n'
-  'export fn answer()->bool{const xs:Array<i64>=[3,7];const n:i8=127;const f:f64=-2.5;const r:rune=\'A\';'
+  'export fn answer()->bool{const xs:Array<i64>=[3,7];const n:i8=127;const r:rune=\'A\';'
   'return has<i64>(xs,7) && xs.indexOf(...(3,))==0 && n.wrappingAdd(...(1,))==(-128 as i8) && '
   '7.wrappingAdd(...(3,)).max(...(9,))==10 && "abc".contains(...("b",)) && '
   '"abcabc".indexOf(...("bc",2))==4 && "a\\0".repeat(...(2,))=="a\\0a\\0" && '
-  'f.abs(...())==2.5 && r.toUInt32(...())==65 && (true).toString(...())=="true"}\n'
-  'export fn square()->f64{return 9.sqrt(...())}\n',
-  'import {answer,square} from "./native-values"\nprint(comptime answer(),comptime square())\n',
-  b'true 3.0\n'),
+  'r.toUInt32(...())==65 && (true).toString(...())=="true"}\n'
+  'export fn magnitude()->i64{return (-9).abs(...())}\n',
+  'import {answer,magnitude} from "./native-values"\nprint(comptime answer(),comptime magnitude())\n',
+  b'true 9\n'),
  ('arrays',
   'fn append<T>(xs:ref Array<T>,value:T){xs.push(...(value,))}\n'
   'export fn inspect()->bool{var xs=Array<i64>.withCapacity(...(4,));append<i64>(ref xs,3);'

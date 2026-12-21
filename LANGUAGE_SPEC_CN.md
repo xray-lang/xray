@@ -2078,7 +2078,7 @@ BinOp ::= '+' | '-' | '*' | '/' | '%'
 **特殊语义**：
 - `i64 / 0` → 运行时抛 `XR_ERR_DIV_BY_ZERO` (E0420)。
 - `i64 % 0` → 运行时抛 `XR_ERR_MOD_BY_ZERO` (E0421)。
-- 结果类型为 `f64`/`f32` 的除法遵循 IEEE-754：`1.0 / 0.0` 产生 `+inf`，`-1.0 / 0.0` 产生 `-inf`，`0.0 / 0.0` 产生 `NaN`；可用 `x.isNaN()` 或 `math.isNaN(x)` 检测 NaN。
+- 结果类型为 `f64`/`f32` 的除法遵循 IEEE-754：`1.0 / 0.0` 产生 `+inf`，`-1.0 / 0.0` 产生 `-inf`，`0.0 / 0.0` 产生 `NaN`；用 `math.isNaN(x)` 检测 NaN。
 - `%` 仅接受整数操作数；静态类型包含 f64 的求模（如 `5.0 % 2.0`）在分析期编译错误。运行时 `XR_ERR_TYPE_MISMATCH` (E0404) 仅作为动态兜底。
 - 整数溢出：见 §2.3.1。
 - `string + string` 拼接的时间复杂度为 O(n)。循环追加和已有片段的拼接见 §14.15。
@@ -4360,6 +4360,8 @@ fn statusFromCode(code: i64) -> HttpStatus? {
 
 <!-- xr-source:example 006-5-declarations-example-040 -->
 ```xray @fragment
+import math
+
 enum Shape {
     Circle { radius: f64 },
     Rect { width: f64, height: f64 },
@@ -4371,7 +4373,7 @@ enum Shape {
             Shape.Rect { width, height } => width * height,
             Shape.Triangle { a, b, c } => {
                 var s = (a + b + c) / 2.0
-                return (s * (s-a) * (s-b) * (s-c)).sqrt()
+                return math.sqrt(s * (s-a) * (s-b) * (s-c))
             },
         }
     }
@@ -6845,11 +6847,8 @@ BigInt 使用 `123n` 字面量或 `i64.toBigInt()`；JSON 使用 `JSON.parse<T>`
 | `abs()` | `() -> i64` | 绝对值 |
 | `toString()` | `() -> string` | 十进制字符串 |
 | `toBigInt()` | `() -> BigInt` | 转 BigInt |
-| `toF64()` | `() -> f64` | 转 f64 |
 | `toHex()` | `() -> string` | 十六进制字符串 |
 | `max(other)` / `min(other)` | `(i64) -> i64` | 双值最值 |
-| `sqrt()` | `() -> f64` | 平方根 |
-| `pow(exp)` | `(f64) -> f64` | 幂运算 |
 | `checkedAdd(other)` / `checkedSub(other)` / `checkedMul(other)` | `(i64) -> i64?` | 溢出返回 `null` |
 | `saturatingAdd(other)` / `saturatingSub(other)` / `saturatingMul(other)` | `(i64) -> i64` | 溢出饱和到 `i64` 边界 |
 | `wrappingAdd(other)` / `wrappingSub(other)` / `wrappingMul(other)` | `(i64) -> i64` | 显式二补码环绕 |
@@ -6865,14 +6864,10 @@ BigInt 使用 `123n` 字面量或 `i64.toBigInt()`；JSON 使用 `JSON.parse<T>`
 
 | 方法 | 签名 | 说明 |
 |--|--|--|
-| `abs()` | `() -> f64` | 绝对值 |
 | `toString()` | `() -> string` | 字符串化 |
 | `toFixed(decimals?)` | `(i64?) -> string` | 固定位数小数字符串 |
-| `toI64()` | `() -> i64` | 转 i64 |
-| `floor()` / `ceil()` / `round()` | `() -> i64` | 取整 |
-| `sqrt()` | `() -> f64` | 平方根 |
-| `pow(exp)` | `(f64) -> f64` | 幂运算 |
-| `isNaN()` | `() -> bool` | 是否为 IEEE NaN |
+
+数值类型之间用 `as` 转换。取整、平方根、乘方和 NaN 判断由 `math` 模块提供（见 §15.7）。
 
 ### 14.3 `BigInt` 方法
 
@@ -7323,7 +7318,14 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 
 | 模块 | 关键 API |
 |--|--|
-| `math` | `sin` `cos` `tan` `log` `pow` `sqrt` `floor` `ceil` `round` `abs` `min` `max` 等；常量 `PI` / `E` / `MAX_I64` / `MIN_I64` |
+| `math` | 取整 `floor` `ceil` `round` `trunc`；比较 `min` `max` `clamp` `sign` `abs`；分类 `isNaN` `isInf` `isFinite`；`sqrt` `cbrt` `pow` `hypot` `fmod` `lerp`；指数与对数 `exp` `expm1` `log` `log2` `log10` `log1p`；三角与双曲函数；`degToRad` `radToDeg`；`random()` `randomInt(min, max)`；常量 `PI` `E` `TAU` `INF` `NAN` `EPSILON` `MAX_I64` `MIN_I64` `MAX_F64` 等 |
+
+除 `randomInt` 外，各函数的参数与结果都是 `f64`。参数全部写成整数字面量时也按 `f64` 计算，例如 `math.sqrt(2)`。
+
+- 取整函数不会失败。无穷大、NaN 和负零原样返回，`round` 在正中间时远离零取整。需要整数时写出转换 `math.floor(x) as i64`，超出整数范围时在转换处报 `E0422`。
+- `min` 与 `max` 各取两个参数。任一参数是 NaN 时结果是 NaN，并且 `-0.0` 小于 `0.0`。
+- `clamp(x, low, high)` 要求 `low <= high`，否则报 `E0445`。
+- `lerp(a, b, t)` 在 `t` 为 0 和 1 时精确等于 `a` 和 `b`，并随 `t` 单调变化。
 
 ### 15.8 文本
 

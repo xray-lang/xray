@@ -14,6 +14,8 @@
 ** 3. Atu(u,v) - 转置矩阵乘向量 v = A^T * u
 ** 4. AtAu(u,v,w) - 组合操作 v = A^T * A * u
 */
+
+import math
 // 计算矩阵元素 A(i,j)
 fn matrixA(i, j) {
     return 1.0 / ((i + j) * (i + j + 1) / 2 + i + 1)
@@ -78,7 +80,7 @@ fn spectralnorm(n) {
     // 计算 sqrt((u · v) / (v · v))
     var vBv = dot(u, v, n)
     var vv = dot(v, v, n)
-    return (vBv / vv).sqrt()
+    return math.sqrt(vBv / vv)
 }
 
 // 运行基准测试

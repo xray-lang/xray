@@ -31,7 +31,7 @@ L2_PUBLIC_NATIVE = {
 CONTRACT_FILES = ("contract.toml", "cases.jsonl", "diff_cases.txt")
 ABI_EVIDENCE = {
     "tests/unit/api/test_crypto_native_error_abi.py": (
-        "stdlib/crypto/crypto.c",
+        "stdlib/crypto/crypto.xr",
         "CryptoError.InvalidLength",
         "assert_vm_native_aot",
     ),

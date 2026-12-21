@@ -1248,6 +1248,8 @@ fn statusFromCode(code: i64) -> HttpStatus? {
 
 <!-- xr-source:example 006-5-declarations-example-040 -->
 ```xray @fragment
+import math
+
 enum Shape {
     Circle { radius: f64 },
     Rect { width: f64, height: f64 },
@@ -1259,7 +1261,7 @@ enum Shape {
             Shape.Rect { width, height } => width * height,
             Shape.Triangle { a, b, c } => {
                 var s = (a + b + c) / 2.0
-                return (s * (s-a) * (s-b) * (s-c)).sqrt()
+                return math.sqrt(s * (s-a) * (s-b) * (s-c))
             },
         }
     }
@@ -2622,6 +2624,8 @@ Instance and static methods may be defined inside `enum` bodies with the same sy
 
 <!-- xr-source:example 006-5-declarations-example-040 -->
 ```xray @fragment
+import math
+
 enum Shape {
     Circle { radius: f64 },
     Rect { width: f64, height: f64 },
@@ -2633,7 +2637,7 @@ enum Shape {
             Shape.Rect { width, height } => width * height,
             Shape.Triangle { a, b, c } => {
                 var s = (a + b + c) / 2.0
-                return (s * (s-a) * (s-b) * (s-c)).sqrt()
+                return math.sqrt(s * (s-a) * (s-b) * (s-c))
             },
         }
     }

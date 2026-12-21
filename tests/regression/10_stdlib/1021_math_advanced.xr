@@ -1,8 +1,8 @@
 // 1021_math_advanced.xr - Math module advanced tests
 // Tests functions not covered by 1020_math.xr
 //
-// clamp is declared (f64, f64, f64) -> f64, so its expected values are floats.
-// sign and randomInt still answer i64 and keep integer expectations.
+// clamp and sign answer f64, so their expected values are floats. randomInt
+// answers i64.
 
 import math
 
@@ -124,6 +124,22 @@ fn test_clamp_boundary() {
     expectEqual(math.clamp(10, 0, 10), 10.0)
 }
 
+@test
+fn test_clamp_nan_value() {
+    expect(math.isNaN(math.clamp(math.NAN, 0, 10)))
+}
+
+// Swapped bounds are a mistake in the caller. They are reported, not repaired.
+@test(panics: "E0445")
+fn test_clamp_swapped_bounds() {
+    math.clamp(5, 10, 0)
+}
+
+@test(panics: "E0445")
+fn test_clamp_nan_bound() {
+    math.clamp(5, 0, math.NAN)
+}
+
 // ===== randomInt =====
 
 @test
@@ -146,22 +162,28 @@ fn test_random_int_same() {
 
 @test
 fn test_sign_positive() {
-    expectEqual(math.sign(42), 1)
-    expectEqual(math.sign(0.5), 1)
+    expectEqual(math.sign(42), 1.0)
+    expectEqual(math.sign(0.5), 1.0)
 }
 
 @test
 fn test_sign_negative() {
-    expectEqual(math.sign(-42), -1)
-    expectEqual(math.sign(-0.5), -1)
+    expectEqual(math.sign(-42), -1.0)
+    expectEqual(math.sign(-0.5), -1.0)
 }
 
 @test
 fn test_sign_zero() {
-    expectEqual(math.sign(0), 0)
+    expectEqual(math.sign(0), 0.0)
+    expectEqual(1.0 / math.sign(-0.0), -math.INF)
 }
 
-// ===== isNaN / isFinite =====
+@test
+fn test_sign_nan() {
+    expect(math.isNaN(math.sign(math.NAN)))
+}
+
+// ===== isNaN / isInf / isFinite =====
 
 @test
 fn test_isNaN() {
@@ -169,6 +191,14 @@ fn test_isNaN() {
     expectEqual(math.isNaN(0), false)
     expectEqual(math.isNaN(3.14), false)
     expectEqual(math.isNaN(math.INF), false)
+}
+
+@test
+fn test_isInf() {
+    expectEqual(math.isInf(math.INF), true)
+    expectEqual(math.isInf(-math.INF), true)
+    expectEqual(math.isInf(math.NAN), false)
+    expectEqual(math.isInf(math.MAX_F64), false)
 }
 
 @test

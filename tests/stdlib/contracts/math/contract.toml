@@ -19,7 +19,8 @@ legacy_public_surface = [
 ]
 intentional_semantic_changes = [
   "core numeric semantics are owned by stdlib/math/math.xr as the sole source; the analyzer binds those declarations to compiler-owned intrinsic identities instead of matching module or function spelling",
-  "every math operand is declared f64 and the declaration is the whole truth: abs, min, max and clamp answer f64 for any argument spelling, so math.abs(-42) is 42.0",
+  "every math function except randomInt takes and answers f64 for any argument spelling, so math.abs(-42) is 42.0 and math.floor(3.7) is 3.0; a caller converts the result when it needs an integer",
+  "min and max take exactly two operands, and clamp reports swapped bounds as an assertion failure",
   "integer-domain absolute value, minimum and maximum belong on the integer type itself, not on a floating-point module",
 ]
 known_legacy_bugs = [
@@ -32,7 +33,7 @@ benchmark_suite = "stdlib/math"
 [[legacy_behavior]]
 id = "numeric-type-preservation"
 classification = "removed"
-new_behavior = "abs, min, max and clamp answer f64 for every argument spelling; only the entry points that declare i64 - floor, ceil, round, trunc, sign and randomInt - answer i64"
+new_behavior = "every function except randomInt answers f64 for every argument spelling"
 
 [[legacy_behavior]]
 id = "transcendental-parity"

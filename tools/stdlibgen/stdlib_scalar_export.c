@@ -209,7 +209,7 @@ static int produce(const char *stdlib, ScalarOutput *outputs, uint32_t count, co
     }
     if (interface_destination) {
         subject = NULL;
-        error = "project the complete dependency-free Checked interface";
+        error = "project the complete Checked interface";
         if (!prepare_interface(&source, outputs, &projection)) goto done;
     }
 

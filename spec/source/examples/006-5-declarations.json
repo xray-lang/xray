@@ -334,7 +334,7 @@
   },
   "006-5-declarations-example-040": {
     "fence": "xray @fragment",
-    "code": "enum Shape {\n    Circle { radius: f64 },\n    Rect { width: f64, height: f64 },\n    Triangle { a: f64, b: f64, c: f64 }\n\n    area() -> f64 {\n        return match (this) {\n            Shape.Circle { radius } => 3.14159 * radius * radius,\n            Shape.Rect { width, height } => width * height,\n            Shape.Triangle { a, b, c } => {\n                var s = (a + b + c) / 2.0\n                return (s * (s-a) * (s-b) * (s-c)).sqrt()\n            },\n        }\n    }\n\n    isRound() -> bool {\n        return match (this) {\n            Shape.Circle {} => true,\n            _               => false,\n        }\n    }\n}\n\nvar s = Shape.Circle { radius: 1.0 }\nprint(s.area())          // 3.14159\nprint(s.isRound())       // true"
+    "code": "import math\n\nenum Shape {\n    Circle { radius: f64 },\n    Rect { width: f64, height: f64 },\n    Triangle { a: f64, b: f64, c: f64 }\n\n    area() -> f64 {\n        return match (this) {\n            Shape.Circle { radius } => 3.14159 * radius * radius,\n            Shape.Rect { width, height } => width * height,\n            Shape.Triangle { a, b, c } => {\n                var s = (a + b + c) / 2.0\n                return math.sqrt(s * (s-a) * (s-b) * (s-c))\n            },\n        }\n    }\n\n    isRound() -> bool {\n        return match (this) {\n            Shape.Circle {} => true,\n            _               => false,\n        }\n    }\n}\n\nvar s = Shape.Circle { radius: 1.0 }\nprint(s.area())          // 3.14159\nprint(s.isRound())       // true"
   },
   "006-5-declarations-example-041": {
     "fence": "xray",

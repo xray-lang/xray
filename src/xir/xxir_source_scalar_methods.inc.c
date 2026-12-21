@@ -13,54 +13,20 @@ static uint32_t source_scalar_identity(XrXirType type) {
         type==XR_XIR_BOOL ? XR_NATIVE_DECLARATION_BOOLEAN :
         type==XR_XIR_RUNE ? XR_NATIVE_DECLARATION_RUNE : 0;
 }
-static bool source_float_rounding(SourceContext *ctx,SourceValue receiver,
-    XrNativeOperation operation,SourceValue *value) {
-    SourceValue integral,back,fraction,one,zero,high,low,condition;
-    /* Compare the exact fractional difference instead of adding 0.5 to x:
-     * that shortcut rounds adjacent half values and odd large integers wrong.
-     * A nonzero fraction implies magnitude below 2^52, so selected +/-1 fits.
-     * The sole conversion retains the normal numeric-range panic boundary. */
-    if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONVERT_NUMBER,XR_XIR_I64,{receiver.id,0},{0},0,{0}},&integral) ||
-        !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONVERT_NUMBER,XR_XIR_F64,{integral.id,0},{0},0,{0}},&back) ||
-        !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_SUB_FLOAT,XR_XIR_F64,{receiver.id,back.id},{0},0,{0}},&fraction) ||
-        !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},1,{0}},&one) ||
-        !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_FLOAT,XR_XIR_F64,{0},{0},0,{0}},&zero) ||
-        !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ADD_INT,XR_XIR_I64,{integral.id,one.id},{0},0,{0}},&high) ||
-        !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_SUB_INT,XR_XIR_I64,{integral.id,one.id},{0},0,{0}},&low)) return false;
-    if (operation==XR_NATIVE_OPERATION_FLOAT_FLOOR || operation==XR_NATIVE_OPERATION_FLOAT_CEIL) {
-        bool floor=operation==XR_NATIVE_OPERATION_FLOAT_FLOOR;
-        return source_recipe_record(ctx,(XrXirInstruction){floor ? XR_XIR_LT_FLOAT : XR_XIR_GT_FLOAT,
-                XR_XIR_BOOL,{fraction.id,zero.id},{0},0,{0}},&condition) &&
-            source_integer_pick(ctx,condition,floor ? low : high,integral,value);
-    }
-    SourceValue half,negative_half,selected;
-    return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_FLOAT,XR_XIR_F64,{0},{0},INT64_C(0x3fe0000000000000),{0}},&half) &&
-        source_recipe_record(ctx,(XrXirInstruction){XR_XIR_NEG_FLOAT,XR_XIR_F64,{half.id,0},{0},0,{0}},&negative_half) &&
-        source_recipe_record(ctx,(XrXirInstruction){XR_XIR_GE_FLOAT,XR_XIR_BOOL,{fraction.id,half.id},{0},0,{0}},&condition) &&
-        source_integer_pick(ctx,condition,high,integral,&selected) &&
-        source_recipe_record(ctx,(XrXirInstruction){XR_XIR_LE_FLOAT,XR_XIR_BOOL,{fraction.id,negative_half.id},{0},0,{0}},&condition) &&
-        source_integer_pick(ctx,condition,low,selected,value);
-}
 static bool source_scalar_call(SourceContext *ctx,AstNode *node,SourceValue receiver,SourceValue *value) {
     const XrNativeTypeDeclaration *native=xr_native_declaration_by_id(source_scalar_identity(receiver.type));
     if (!native || !source_native_admit(ctx,native)) return false;
     CallExprNode *call=&node->as.call_expr;
     const XrNativeMemberDeclaration *member=source_native_member(ctx,native,call->callee->as.member_access.name);
-    bool power=member && member->operation==XR_NATIVE_OPERATION_FLOAT_POW;
     if (!member || !member->is_public || !member->is_method || member->is_static ||
         member->receiver!=XR_NATIVE_RECEIVER_READ || member->operation==XR_NATIVE_OPERATION_NONE ||
-        member->parameter_count!=(power ? 1u : 0u) || call->type_arg_count || call->default_arg_count)
+        member->parameter_count || call->type_arg_count || call->default_arg_count)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"scalar method requires its exact admitted ordinary declaration");
     bool text=member->operation==XR_NATIVE_OPERATION_FLOAT_TO_STRING ||
         member->operation==XR_NATIVE_OPERATION_BOOL_TO_STRING || member->operation==XR_NATIVE_OPERATION_RUNE_TO_STRING;
-    if (!text && xr_xir_float_bits(receiver.type) && receiver.type!=XR_XIR_F64)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"floating operation requires the declared f64 receiver");
     if (!source_primitive_member_reference(ctx,call->callee,native,member)) return false;
-    uint32_t supplied, arity=member->parameter_count;
-    XrXirType parameter=XR_XIR_F64;
-    SourceValue argument={0};
-    if (!source_native_read_arguments(ctx,node,&(SourceNativeReadInput){.parameters=&parameter,.minimum=arity,.maximum=arity,
-        .values=&argument,.supplied=&supplied,.diagnostic="scalar method requires its exact admitted ordinary declaration",.native_owner=native->id})) return false;
+    uint32_t supplied;
+    if (!source_native_read_arguments(ctx,node,&(SourceNativeReadInput){.supplied=&supplied,.diagnostic="scalar method requires its exact admitted ordinary declaration",.native_owner=native->id})) return false;
     if (text) return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_TO_STRING,XR_XIR_STRING,{receiver.id,0},{0},0,{0}},value);
     switch (member->operation) {
     case XR_NATIVE_OPERATION_RUNE_IS_LETTER:
@@ -84,14 +50,6 @@ static bool source_scalar_call(SourceContext *ctx,AstNode *node,SourceValue rece
     }
     case XR_NATIVE_OPERATION_RUNE_TO_U32:
         return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_RUNE_TO_INTEGER,XR_XIR_U32,{receiver.id,0},{0},0,{0}},value);
-    case XR_NATIVE_OPERATION_FLOAT_ABS: case XR_NATIVE_OPERATION_FLOAT_SQRT: case XR_NATIVE_OPERATION_FLOAT_POW:
-        return source_f64_math(ctx, node, native, member, member->operation, receiver, power ? &argument : NULL, value);
-    case XR_NATIVE_OPERATION_FLOAT_TO_I64:
-        return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONVERT_NUMBER,XR_XIR_I64,{receiver.id,0},{0},0,{0}},value);
-    case XR_NATIVE_OPERATION_FLOAT_IS_NAN:
-        return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_NE_FLOAT,XR_XIR_BOOL,{receiver.id,receiver.id},{0},0,{0}},value);
-    case XR_NATIVE_OPERATION_FLOAT_FLOOR: case XR_NATIVE_OPERATION_FLOAT_CEIL: case XR_NATIVE_OPERATION_FLOAT_ROUND:
-        return source_float_rounding(ctx,receiver,member->operation,value);
     default: return source_fail(ctx,node,XR_XIR_BAD_TYPE,"scalar operation has no admitted recipe");
     }
 }

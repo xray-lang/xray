@@ -9,8 +9,10 @@
 #define XXIR_BUILTIN_STDLIB_H
 
 #include "xxir_effects.h"
+#include "xxir_source_query.h"
 #include "../base/xstable_id.h"
 #include "../shared/xr_param_mode.h"
+#include <string.h>
 
 /* The first module uses scalar types and Array<F64>. An array carries its
  * element type, so a producer's constructed type ordinal never crosses builds. */
@@ -58,8 +60,8 @@ typedef struct XrXirBuiltinScalarBinding {
 
 /* The initializer's slot indexes and the bindings' function indexes belong
  * to this table. A consumer must prove the same module, target and ABI before
- * using a binding. The Source fingerprint covers the dependency-free module
- * bytes checked by this producer. It does not authenticate a dependency graph. */
+ * using a binding. The Source fingerprint covers the bytes of this module
+ * alone, so both sides require xr_xir_builtin_dependencies_compiled. */
 typedef struct XrXirBuiltinStdlibModule {
     XrXirLiteral canonical, logical_path;
     XrXirTarget producer_target;
@@ -76,5 +78,23 @@ typedef struct XrXirBuiltinStdlibModule {
 } XrXirBuiltinStdlibModule;
 
 extern const XrXirBuiltinStdlibModule xray_stdlib_math_interface;
+
+/* A module compiled into the compiler, such as the prelude that declares
+ * assert, has no path in the Source snapshot. It changes only together with
+ * the archive, so one module fingerprint still identifies the whole source. */
+static inline bool xr_xir_builtin_dependencies_compiled(const XrXirDeclarations *declarations,
+    uint32_t module, const XrXirSourceView *source) {
+    const XrXirSourceModule *owner = &declarations->modules[module];
+    for (uint32_t d = 0; d < owner->dependency_count; ++d) {
+        if (owner->dependencies[d] >= declarations->module_count) return false;
+        const XrXirSourceModule *dependency = &declarations->modules[owner->dependencies[d]];
+        for (uint32_t i = 0; i < source->module_count; ++i) {
+            const XrXirSourceQueryModule *unit = &source->modules[i];
+            if (unit->path && unit->identity && strlen(unit->identity) == dependency->name_length &&
+                !memcmp(unit->identity, dependency->name, dependency->name_length)) return false;
+        }
+    }
+    return true;
+}
 
 #endif

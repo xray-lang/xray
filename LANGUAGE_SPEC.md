@@ -2106,7 +2106,7 @@ An operand made of literals only has no type of its own. Such an operand is buil
 **Special semantics**:
 - `i64 / 0` → throws `XR_ERR_DIV_BY_ZERO` (E0420) at runtime.
 - `i64 % 0` → throws `XR_ERR_MOD_BY_ZERO` (E0421) at runtime.
-- Division whose result type is `f64`/`f32` follows IEEE-754: `1.0 / 0.0` produces `+inf`, `-1.0 / 0.0` produces `-inf`, and `0.0 / 0.0` produces `NaN`; use `x.isNaN()` or `math.isNaN(x)` to test NaN.
+- Division whose result type is `f64`/`f32` follows IEEE-754: `1.0 / 0.0` produces `+inf`, `-1.0 / 0.0` produces `-inf`, and `0.0 / 0.0` produces `NaN`; use `math.isNaN(x)` to test for NaN.
 - `%` accepts integer operands only; modulo with a static type that contains f64 (e.g. `5.0 % 2.0`) is a compile-time analyzer error. Runtime `XR_ERR_TYPE_MISMATCH` (E0404) remains only as a dynamic fallback.
 - Integer overflow: see §2.3.1.
 - `string + string` concatenation takes O(n) time. See §14.15 for repeated appends and joining existing parts.
@@ -4383,6 +4383,8 @@ Instance and static methods may be defined inside `enum` bodies with the same sy
 
 <!-- xr-source:example 006-5-declarations-example-040 -->
 ```xray @fragment
+import math
+
 enum Shape {
     Circle { radius: f64 },
     Rect { width: f64, height: f64 },
@@ -4394,7 +4396,7 @@ enum Shape {
             Shape.Rect { width, height } => width * height,
             Shape.Triangle { a, b, c } => {
                 var s = (a + b + c) / 2.0
-                return (s * (s-a) * (s-b) * (s-c)).sqrt()
+                return math.sqrt(s * (s-a) * (s-b) * (s-c))
             },
         }
     }
@@ -6895,11 +6897,8 @@ This section summarizes the methods, signatures, and behavior of each built-in t
 | `abs()` | `() -> i64` | absolute value |
 | `toString()` | `() -> string` | decimal string |
 | `toBigInt()` | `() -> BigInt` | convert to BigInt |
-| `toF64()` | `() -> f64` | convert to f64 |
 | `toHex()` | `() -> string` | hexadecimal string |
 | `max(other)` / `min(other)` | `(i64) -> i64` | binary max/min |
-| `sqrt()` | `() -> f64` | square root |
-| `pow(exp)` | `(f64) -> f64` | power |
 | `checkedAdd(other)` / `checkedSub(other)` / `checkedMul(other)` | `(i64) -> i64?` | returns `null` on overflow |
 | `saturatingAdd(other)` / `saturatingSub(other)` / `saturatingMul(other)` | `(i64) -> i64` | clamps overflow to the `i64` boundary |
 | `wrappingAdd(other)` / `wrappingSub(other)` / `wrappingMul(other)` | `(i64) -> i64` | explicit two's-complement wrap |
@@ -6915,14 +6914,10 @@ This section summarizes the methods, signatures, and behavior of each built-in t
 
 | Method | Signature | Description |
 |--|--|--|
-| `abs()` | `() -> f64` | absolute value |
 | `toString()` | `() -> string` | string conversion |
 | `toFixed(decimals?)` | `(i64?) -> string` | fixed-decimal string |
-| `toI64()` | `() -> i64` | convert to i64 |
-| `floor()` / `ceil()` / `round()` | `() -> i64` | rounding |
-| `sqrt()` | `() -> f64` | square root |
-| `pow(exp)` | `(f64) -> f64` | power |
-| `isNaN()` | `() -> bool` | whether the value is IEEE NaN |
+
+Convert between numeric types with `as`. Rounding, square roots, powers and the NaN test belong to the `math` module (see §15.7).
 
 ### 14.3 `BigInt` Methods
 
@@ -7370,7 +7365,14 @@ If you handle the upgrade yourself, pass any frame bytes already read as the fin
 
 | Module | Key APIs |
 |--|--|
-| `math` | `sin` `cos` `tan` `log` `pow` `sqrt` `floor` `ceil` `round` `abs` `min` `max` etc.; constants `PI` / `E` / `MAX_I64` / `MIN_I64` |
+| `math` | rounding `floor` `ceil` `round` `trunc`; comparison `min` `max` `clamp` `sign` `abs`; classification `isNaN` `isInf` `isFinite`; `sqrt` `cbrt` `pow` `hypot` `fmod` `lerp`; exponents and logarithms `exp` `expm1` `log` `log2` `log10` `log1p`; trigonometric and hyperbolic functions; `degToRad` `radToDeg`; `random()` `randomInt(min, max)`; constants `PI` `E` `TAU` `INF` `NAN` `EPSILON` `MAX_I64` `MIN_I64` `MAX_F64` and others |
+
+Every function except `randomInt` takes and returns `f64`. A call written entirely in integer literals, such as `math.sqrt(2)`, is computed in `f64` as well.
+
+- The rounding functions never fail. They return infinities, NaN and negative zero unchanged, and `round` moves a half away from zero. Write the conversion when an integer is needed: `math.floor(x) as i64` reports `E0422` at the conversion when the value is outside the integer range.
+- `min` and `max` take two operands. The result is NaN when either operand is NaN, and `-0.0` is less than `0.0`.
+- `clamp(x, low, high)` requires `low <= high` and otherwise reports `E0445`.
+- `lerp(a, b, t)` is exactly `a` at 0 and exactly `b` at 1, and is monotonic in `t`.
 
 ### 15.8 Text
 

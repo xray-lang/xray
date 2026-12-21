@@ -10,6 +10,7 @@ un-coloured diagnostics whenever stderr is not a terminal (xr_diag_use_color in
 src/frontend/xdiag_fmt.h), and a runner always captures through a pipe.
 """
 
+import re
 from pathlib import Path
 from typing import Sequence
 
@@ -38,3 +39,13 @@ def fixture_stderr(expected: str, source: Path) -> bytes:
         for ch in raw
     )
     return expected.replace("{source}", escaped).replace("{raw_source}", raw).encode("utf-8")
+
+
+def stdlib_site(stderr: bytes) -> bytes:
+    """Name a fault site inside the standard library by its module file alone.
+
+    The install directory belongs to the host, and the line moves with every
+    edit of the module, so a fixture states only which module raised the fault.
+    """
+    return re.sub(rb"(?m)^    at [^\n]*[/\\]stdlib[/\\](\w+)[/\\](\w+\.xr):\d+:\d+(?=\r?$)",
+                  rb"    at {stdlib}/\1/\2", stderr)

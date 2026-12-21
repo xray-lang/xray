@@ -1,13 +1,8 @@
-// math — core numeric operations.
+// math: numeric functions and constants for f64.
 //
-// These source bodies are the VM/reference semantics.  The analyzer binds the
-// declarations to compiler-owned intrinsic identities, so AOT emits each
-// operation directly instead of discovering it by module or function spelling.
-//
-// Every operand is f64 and the declared signature is the whole truth.  math no
-// longer preserves the runtime shape of an integer argument: math.abs(-42)
-// answers 42.0, not 42.  Integer-domain minimum, maximum and absolute value
-// belong on the integer type itself, not on a floating-point module.
+// The rounding functions answer f64 as well. A caller that needs an integer
+// writes the conversion, math.floor(x) as i64, so the place where a value can
+// leave the integer range is visible in the source.
 
 export const PI: f64 = 3.14159265358979323846
 export const E: f64 = 2.71828182845904523536
@@ -38,20 +33,47 @@ export fn abs(x: f64) -> f64 {
     return __abs(x)
 }
 
-export fn floor(x: f64) -> i64 {
-    return __floor(x)
+// trunc, floor, ceil and round return infinities, NaN and the sign of zero
+// unchanged, and never fail. At or above 2^52 an f64 holds no fraction.
+export fn trunc(x: f64) -> f64 {
+    if (!(x > -4503599627370496.0 && x < 4503599627370496.0)) {
+        return x
+    }
+    const whole = (x as i64) as f64
+    if (whole == 0.0 && (x < 0.0 || 1.0 / x < 0.0)) {
+        return -0.0
+    }
+    return whole
 }
 
-export fn ceil(x: f64) -> i64 {
-    return __ceil(x)
+export fn floor(x: f64) -> f64 {
+    const whole = trunc(x)
+    if (whole > x) {
+        return whole - 1.0
+    }
+    return whole
 }
 
-export fn round(x: f64) -> i64 {
-    return __round(x)
+export fn ceil(x: f64) -> f64 {
+    const whole = trunc(x)
+    if (whole < x) {
+        return whole + 1.0
+    }
+    return whole
 }
 
-export fn trunc(x: f64) -> i64 {
-    return __trunc(x)
+// Halves round away from zero. Comparing the exact fraction, instead of adding
+// one half to x, keeps 0.49999999999999994 at zero.
+export fn round(x: f64) -> f64 {
+    const whole = trunc(x)
+    const fraction = x - whole
+    if (fraction >= 0.5) {
+        return whole + 1.0
+    }
+    if (fraction <= -0.5) {
+        return whole - 1.0
+    }
+    return whole
 }
 
 export fn sin(x: f64) -> f64 {
@@ -130,8 +152,21 @@ export fn expm1(x: f64) -> f64 {
     return __expm1(x)
 }
 
+// For finite a and b the result is exactly a at 0 and exactly b at 1, and it
+// never turns back while t grows. a + (b - a) * t has neither property.
 export fn lerp(a: f64, b: f64, t: f64) -> f64 {
-    return a + (b - a) * t
+    if ((a <= 0.0 && b >= 0.0) || (a >= 0.0 && b <= 0.0)) {
+        return t * b + (1.0 - t) * a
+    }
+    if (t == 1.0) {
+        return b
+    }
+    // Rounding can carry x past b near the end, so x is held on its own side.
+    const x = a + t * (b - a)
+    if ((t > 1.0) == (b > a)) {
+        return b > x ? b : x
+    }
+    return b < x ? b : x
 }
 
 export fn degToRad(deg: f64) -> f64 {
@@ -142,81 +177,60 @@ export fn radToDeg(rad: f64) -> f64 {
     return rad * (180.0 / PI)
 }
 
-export fn sign(x: f64) -> i64 {
+// Zero and NaN are returned unchanged.
+export fn sign(x: f64) -> f64 {
     if (x > 0.0) {
-        return 1
+        return 1.0
     }
     if (x < 0.0) {
-        return -1
+        return -1.0
     }
-    return 0
+    return x
 }
 
 export fn isNaN(x: f64) -> bool {
     return x != x
 }
 
+export fn isInf(x: f64) -> bool {
+    return x == INF || x == -INF
+}
+
 export fn isFinite(x: f64) -> bool {
     return x - x == 0.0
 }
 
-// IEEE-754 NaN propagation: any NaN argument produces NaN.  This is not fmin
-// semantics, which returns the non-NaN operand instead.
-export fn min(...args: f64) -> f64 {
-    if (len(args) == 0) {
-        return NAN
+// A NaN operand makes the result NaN, and -0.0 is less than 0.0, so the order
+// of the operands never matters.
+export fn min(a: f64, b: f64) -> f64 {
+    if (a < b || a != a) {
+        return a
     }
-    var result = args[0]
-    if (result != result) {
-        return result
+    if (a == b && a == 0.0 && 1.0 / a < 0.0) {
+        return a
     }
-    for (var i = 1; i < len(args); i++) {
-        var v = args[i]
-        if (v != v) {
-            return v
-        }
-        if (v < result) {
-            result = v
-        }
-    }
-    return result
+    return b
 }
 
-export fn max(...args: f64) -> f64 {
-    if (len(args) == 0) {
-        return NAN
+export fn max(a: f64, b: f64) -> f64 {
+    if (a > b || a != a) {
+        return a
     }
-    var result = args[0]
-    if (result != result) {
-        return result
+    if (a == b && a == 0.0 && 1.0 / a > 0.0) {
+        return a
     }
-    for (var i = 1; i < len(args); i++) {
-        var v = args[i]
-        if (v != v) {
-            return v
-        }
-        if (v > result) {
-            result = v
-        }
-    }
-    return result
+    return b
 }
 
-export fn clamp(x: f64, min: f64, max: f64) -> f64 {
-    if (x != x || min != min || max != max) {
-        return NAN
+// Swapped bounds are a mistake in the caller and are not repaired here. A NaN
+// x is returned unchanged.
+export fn clamp(x: f64, low: f64, high: f64) -> f64 {
+    assert(low <= high, "clamp needs low <= high")
+    if (x < low) {
+        return low
     }
-    var lo = min
-    var hi = max
-    if (lo > hi) {
-        lo = max
-        hi = min
-    }
-    if (x < lo) {
-        return lo
-    }
-    if (x > hi) {
-        return hi
+    if (x > high) {
+        return high
     }
     return x
 }

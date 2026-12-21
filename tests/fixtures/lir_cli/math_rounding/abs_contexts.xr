@@ -1,6 +1,8 @@
-fn magnitude(x: f64) -> f64 { return x.abs() }
+import math
+
+fn magnitude(x: f64) -> f64 { return math.abs(x) }
 fn withView(bytes: Slice<u8>, value: f64) -> f64 {
-    return bytes[0] == 9 ? value.abs() : 0.0
+    return bytes[0] == 9 ? math.abs(value) : 0.0
 }
 fn once() -> f64 {
     print("once")
@@ -9,7 +11,7 @@ fn once() -> f64 {
 const atCompileTime = comptime magnitude(-0.0)
 const unordered = comptime magnitude(0.0 / 0.0)
 const bytes: Array<u8> = [9]
-print(once().abs())
+print(math.abs(once()))
 print(magnitude(0.0), magnitude(-0.0), 1.0 / atCompileTime)
 print(magnitude(-5e-324), magnitude(5e-324))
 print(magnitude(-1.0 / 0.0), magnitude(1.0 / 0.0))

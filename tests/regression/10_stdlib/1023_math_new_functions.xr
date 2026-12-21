@@ -78,12 +78,12 @@ fn test_cbrt_negative() {
 
 @test
 fn test_trunc_positive_float() {
-    expectEqual(math.trunc(3.9), 3)
+    expectEqual(math.trunc(3.9), 3.0)
 }
 
 @test
 fn test_trunc_negative_float() {
-    expectEqual(math.trunc(-3.9), -3)
+    expectEqual(math.trunc(-3.9), -3.0)
 }
 
 // ===== fmod =====
@@ -131,14 +131,14 @@ fn test_expm1_one() {
 
 @test
 fn test_lerp_start() {
-    var r = math.lerp(0, 10, 0)
-    expect(r > -0.01 && r < 0.01)
+    expectEqual(math.lerp(0, 10, 0), 0.0)
+    expectEqual(math.lerp(0.5, 0.1, 0), 0.5)
 }
 
 @test
 fn test_lerp_end() {
-    var r = math.lerp(0, 10, 1)
-    expect(r > 9.99 && r < 10.01)
+    expectEqual(math.lerp(0, 10, 1), 10.0)
+    expectEqual(math.lerp(0.5, 0.1, 1), 0.1)
 }
 
 @test

@@ -1,2 +1,0 @@
-import math
-print(math.__floor(-1.25))

@@ -366,7 +366,6 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
 
     def test_regex_object_and_literal_policy_are_source_owned(self) -> None:
         source = (ROOT / "stdlib/regex/regex.xr").read_text(encoding="utf-8")
-        binding = (ROOT / "stdlib/regex/xregex_binding.c").read_text(encoding="utf-8")
         definitions = (ROOT / "stdlib/defs/core.def").read_text(encoding="utf-8")
         canonicalizer = (ROOT / "src/frontend/canonical/xcanon.c").read_text(encoding="utf-8")
         self.assertIn("export final class Regex {", source)
@@ -374,14 +373,6 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
         self.assertIn("fn rxParseFlags(", source)
         self.assertIn("this.prog = Array<i64>()", source)
         self.assertIn('xr_ast_new_expr(ctx->session, "regex", "Regex"', canonicalizer)
-        for retired in (
-            "make_regex",
-            "xr_regex_compile_literal",
-            "xr_regex_register_class",
-            "regex_parse_flags",
-            "regex_compile",
-        ):
-            self.assertNotIn(retired, binding)
         self.assertNotIn("class Regex {", definitions)
         self.assertNotIn("fn __regexNew {", definitions)
         self.assertNotIn("fn __regexParseFlags {", definitions)
@@ -389,13 +380,11 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
 
     def test_regex_match_shape_is_source_owned(self) -> None:
         source = (ROOT / "stdlib/regex/regex.xr").read_text(encoding="utf-8")
-        binding = (ROOT / "stdlib/regex/xregex_binding.c").read_text(encoding="utf-8")
         definitions = (ROOT / "stdlib/defs/core.def").read_text(encoding="utf-8")
         self.assertIn("export final class RegexMatch {", source)
         for field in ("start: i64", "end: i64", "text: string", "groups: Array<string>"):
             self.assertIn(field, source)
         for legacy_owner in ("XR_REGEX_MATCH_FIELD_", "regex_match_new", "__regexMatchNew"):
-            self.assertNotIn(legacy_owner, binding)
             self.assertNotIn(legacy_owner, definitions)
 
     def test_os_process_surface_has_one_source_model(self) -> None:

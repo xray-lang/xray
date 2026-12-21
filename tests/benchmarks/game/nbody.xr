@@ -14,6 +14,8 @@
 ** - 时间步长 dt = 0.01（天）
 ** - 太阳质量 = 1（归一化）
 */
+
+import math
 // 物理常量
 const PI = 3.141592653589793
 const DAYS_PER_YEAR = 365.24
@@ -117,7 +119,7 @@ fn energy(bodies: Array<Body>) -> f64 {
             var dx = bi.x - bj.x
             var dy = bi.y - bj.y
             var dz = bi.z - bj.z
-            var distance = (dx * dx + dy * dy + dz * dz).sqrt()
+            var distance = math.sqrt(dx * dx + dy * dy + dz * dz)
             e = e - (bi.mass * bj.mass) / distance
         }
     }
@@ -144,7 +146,7 @@ fn advance(bodies: ref Array<Body>, dt: f64) {
             var dy = bi.y - bj.y
             var dz = bi.z - bj.z
             var distanceSquared = dx * dx + dy * dy + dz * dz
-            var distance = distanceSquared.sqrt()
+            var distance = math.sqrt(distanceSquared)
             var mag = dt / (distanceSquared * distance)
             // 更新速度（牛顿第三定律：作用力与反作用力）
             bi.vx = bi.vx - dx * bj.mass * mag

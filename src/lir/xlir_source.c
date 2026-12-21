@@ -227,7 +227,7 @@ static bool source_math_interface_matches(const XrXirArtifact *checked, uint32_t
         facts.root.unresolved == exported->root.unresolved && facts.root.requires_pinned == exported->root.requires_pinned;
 }
 
-/* The archive's fingerprint covers its dependency-free module source. Use the
+/* The archive's fingerprint covers the source of one module. Use the
  * Checked declaration owner before consulting that snapshot's bytes. Name or
  * signature alone cannot identify code supplied by the installed archive. */
 static uint32_t source_math_archive_binding(const XrXirSourceResult *source,
@@ -284,7 +284,8 @@ static uint32_t source_math_archive_binding(const XrXirSourceResult *source,
         const XrXirSourceModule *owner = &declarations->modules[identity->module];
         if (owner->name_length != archive->canonical.length ||
             memcmp(owner->name, archive->canonical.bytes, archive->canonical.length)) continue;
-        if (checked_lerp != UINT32_MAX || owner->dependency_count ||
+        if (checked_lerp != UINT32_MAX ||
+            !xr_xir_builtin_dependencies_compiled(declarations, identity->module, view) ||
             function->parameter_count != 3 || function->result != XR_XIR_F64 ||
             function->error_type != XR_XIR_NEVER || function->consume_parameter_count ||
             function->escaping_parameter_count ||

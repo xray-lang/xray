@@ -60,10 +60,9 @@ class NativeDeclarations(unittest.TestCase):
         header, members = schema.parse_source(source, self.prelude)
         self.assertEqual(header[:3], (12, 'i64', ()))
         executable = [m for m in members if m.operation != 'NONE']
-        self.assertEqual(len(executable), 27)
+        self.assertEqual(len(executable), 24)
         self.assertEqual(next(m for m in members if m.name == 'tryParse').operation, 'I64_TRY_PARSE')
-        self.assertEqual(next(m for m in members if m.name == 'sqrt').operation, 'INTEGER_SQRT')
-        self.assertEqual(next(m for m in members if m.name == 'pow').operation, 'INTEGER_POW')
+        self.assertTrue({m.name for m in members}.isdisjoint({'toF64', 'sqrt', 'pow'}))
         self.assertEqual(next(m for m in members if m.name == 'toBigInt').operation, 'NONE')
         for changed in [source.replace('wrappingAdd(other: i64)', 'wrappingAdd(other: f64)'),
                         source.replace('abs() -> i64', 'abs() -> f64'),
@@ -75,12 +74,6 @@ class NativeDeclarations(unittest.TestCase):
                         source.replace('INTEGER_BYTESWAP allocation=no_heap', 'INTEGER_BYTESWAP allocation=may_heap'),
                         source.replace('rotateLeft(n: i64)', 'rotateLeft(n: u64)'),
                         source.replace('rotateRight(n: i64)', 'rotateRight(n?: i64)'),
-                        source.replace('sqrt() -> f64', 'sqrt() -> i64'),
-                        source.replace('sqrt() -> f64', 'sqrt(n: i64) -> f64'),
-                        source.replace('sqrt() -> f64', 'ref sqrt() -> f64'),
-                        source.replace('INTEGER_SQRT allocation=no_heap', 'INTEGER_SQRT allocation=may_heap'),
-                        source.replace('pow(exp: f64)', 'pow(exp: i64)'),
-                        source.replace('INTEGER_POW allocation=no_heap', 'INTEGER_POW allocation=may_heap'),
                         source.replace('// @native-type id=12', '// @native-type id=13')]:
             with self.assertRaises(ValueError):
                 schema.parse_source(changed, self.prelude)
@@ -151,8 +144,7 @@ class NativeDeclarations(unittest.TestCase):
         header, members = schema.parse_source(source, self.prelude)
         self.assertEqual(header[:3], (13, 'f64', ()))
         admitted = [m for m in members if m.operation != 'NONE']
-        self.assertEqual(len(admitted), 10)
-        self.assertEqual(next(m for m in admitted if m.name == 'pow').operation, 'FLOAT_POW')
+        self.assertEqual({m.name for m in admitted}, {'tryParse', 'toString'})
         member = next(m for m in admitted if m.operation == 'F64_TRY_PARSE')
         self.assertEqual((member.name, member.operation, member.static, member.lowered,
                           member.allocation, member.failures, member.ownership),
@@ -488,7 +480,7 @@ class StringBuilder {
                     self.assertNotEqual(target.stat().st_mtime_ns, expected[relative][1], relative)
 
     def test_scalar_complete_contracts_and_fail_closed_mutations(self):
-        for stem, identity, total, admitted in [('f64',13,12,10),('bool',14,2,2),('rune',15,6,6)]:
+        for stem, identity, total, admitted in [('f64',13,4,2),('bool',14,2,2),('rune',15,6,6)]:
             source = (ROOT / 'stdlib/types' / (stem+'.xr')).read_text(encoding='utf-8')
             header, members = schema.parse_source(source, self.prelude)
             self.assertEqual((identity,stem,()),header[:3])
@@ -496,14 +488,8 @@ class StringBuilder {
             self.assertEqual(admitted,len([m for m in members if m.operation!='NONE']))
             self.assertNotIn('xr_native_def_'+stem,embed.render(ROOT / 'stdlib/types'))
         bad = [
-            ('f64','abs() -> f64','abs() -> i64'),
-            ('f64','sqrt() -> f64','sqrt() -> i64'),
-            ('f64','FLOAT_SQRT allocation=no_heap','FLOAT_SQRT allocation=may_heap'),
-            ('f64','pow(exp: f64)','pow(exp: i64)'),
-            ('f64','FLOAT_POW allocation=no_heap','FLOAT_POW allocation=may_heap'),
-            ('f64','FLOAT_TO_I64 allocation=no_heap failures=numeric_range','FLOAT_TO_I64 allocation=no_heap failures=none'),
-            ('f64','FLOAT_FLOOR allocation=no_heap','FLOAT_FLOOR allocation=may_heap'),
-            ('f64','FLOAT_IS_NAN','UNKNOWN_OPERATION'),
+            ('f64','FLOAT_TO_STRING allocation=may_heap','FLOAT_TO_STRING allocation=no_heap'),
+            ('f64','FLOAT_TO_STRING','UNKNOWN_OPERATION'),
             ('bool','toString() -> string','toString() -> bool'),
             ('rune','toUInt32() -> u32','toUInt32() -> i64'),
             ('rune','toString() -> string','ref toString() -> string'),
@@ -729,21 +715,21 @@ class MathCallableDeclarations(unittest.TestCase):
 
     def test_typed_private_shapes_and_random_ctfe_boundary(self):
         lines, rows = schema.render_math_callables(self.declarations)
-        self.assertEqual(len(rows), 28)
-        self.assertEqual(sum(', true, "math",' in row for row in rows), 26)
+        self.assertEqual(len(rows), 24)
+        self.assertEqual(sum(', true, "math",' in row for row in rows), 22)
         for identity in (44, 45):
             self.assertTrue(any(row.startswith('    {' + str(identity) + ',') and
                                 ', false, "math",' in row for row in rows))
         text = '\n'.join(lines)
-        self.assertEqual(text.count('XR_NATIVE_ALLOCATION_UNKNOWN'), 28)
+        self.assertEqual(text.count('XR_NATIVE_ALLOCATION_UNKNOWN'), 24)
         self.assertNotIn('XR_NATIVE_ALLOCATION_NO_HEAP', text)
-        self.assertIn('"__floor", "(x: f64): i64", "i64"', text)
         self.assertIn('"__sqrt", "(x: f64): f64", "f64"', text)
         self.assertIn('"__randomInt", "(min: i64, max: i64): i64"', text)
         header = (ROOT / 'src/shared/xnative_declaration.h').read_text(encoding='utf-8')
         import re
         ids = [int(value) for value in re.findall(r'XR_NATIVE_CALLABLE_MATH_[A-Z0-9_]+ = (\d+)', header)]
-        self.assertEqual(ids, list(range(27, 55)))
+        # A retired identity stays unassigned: 28, 29, 30 and 51 were the rounding leaves.
+        self.assertEqual(ids, [id for id in range(27, 55) if id not in (28, 29, 30, 51)])
 
     def test_changed_shape_or_authority_is_rejected(self):
         row = next(row for row in self.declarations if row.module == 'math' and row.name == '__sqrt')

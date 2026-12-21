@@ -54,8 +54,8 @@ def main() -> int:
                     ['true' if v else 'false' for v in overflow]]
             for row in rows:
                 expected.extend((' '.join(str(v) for v in row) + '\n').encode())
-        body += 'print(7.checkedMul(6)==42,7.checkedMul(0)==0,(-42).toString(),42.toF64())\n'
-        expected.extend(b'true true -42 42.0\n')
+        body += 'print(7.checkedMul(6)==42,7.checkedMul(0)==0,(-42).toString())\n'
+        expected.extend(b'true true -42\n')
         for a, b in pairs:
             results = [a + b, a - b, a * b]
             for method, result in zip(('checkedAdd', 'checkedSub', 'checkedMul'), results):

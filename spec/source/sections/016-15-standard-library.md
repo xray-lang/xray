@@ -98,7 +98,14 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 
 | 模块 | 关键 API |
 |--|--|
-| `math` | `sin` `cos` `tan` `log` `pow` `sqrt` `floor` `ceil` `round` `abs` `min` `max` 等；常量 `PI` / `E` / `MAX_I64` / `MIN_I64` |
+| `math` | 取整 `floor` `ceil` `round` `trunc`；比较 `min` `max` `clamp` `sign` `abs`；分类 `isNaN` `isInf` `isFinite`；`sqrt` `cbrt` `pow` `hypot` `fmod` `lerp`；指数与对数 `exp` `expm1` `log` `log2` `log10` `log1p`；三角与双曲函数；`degToRad` `radToDeg`；`random()` `randomInt(min, max)`；常量 `PI` `E` `TAU` `INF` `NAN` `EPSILON` `MAX_I64` `MIN_I64` `MAX_F64` 等 |
+
+除 `randomInt` 外，各函数的参数与结果都是 `f64`。参数全部写成整数字面量时也按 `f64` 计算，例如 `math.sqrt(2)`。
+
+- 取整函数不会失败。无穷大、NaN 和负零原样返回，`round` 在正中间时远离零取整。需要整数时写出转换 `math.floor(x) as i64`，超出整数范围时在转换处报 `E0422`。
+- `min` 与 `max` 各取两个参数。任一参数是 NaN 时结果是 NaN，并且 `-0.0` 小于 `0.0`。
+- `clamp(x, low, high)` 要求 `low <= high`，否则报 `E0445`。
+- `lerp(a, b, t)` 在 `t` 为 0 和 1 时精确等于 `a` 和 `b`，并随 `t` 单调变化。
 
 ### 15.8 文本
 
@@ -246,7 +253,14 @@ If you handle the upgrade yourself, pass any frame bytes already read as the fin
 
 | Module | Key APIs |
 |--|--|
-| `math` | `sin` `cos` `tan` `log` `pow` `sqrt` `floor` `ceil` `round` `abs` `min` `max` etc.; constants `PI` / `E` / `MAX_I64` / `MIN_I64` |
+| `math` | rounding `floor` `ceil` `round` `trunc`; comparison `min` `max` `clamp` `sign` `abs`; classification `isNaN` `isInf` `isFinite`; `sqrt` `cbrt` `pow` `hypot` `fmod` `lerp`; exponents and logarithms `exp` `expm1` `log` `log2` `log10` `log1p`; trigonometric and hyperbolic functions; `degToRad` `radToDeg`; `random()` `randomInt(min, max)`; constants `PI` `E` `TAU` `INF` `NAN` `EPSILON` `MAX_I64` `MIN_I64` `MAX_F64` and others |
+
+Every function except `randomInt` takes and returns `f64`. A call written entirely in integer literals, such as `math.sqrt(2)`, is computed in `f64` as well.
+
+- The rounding functions never fail. They return infinities, NaN and negative zero unchanged, and `round` moves a half away from zero. Write the conversion when an integer is needed: `math.floor(x) as i64` reports `E0422` at the conversion when the value is outside the integer range.
+- `min` and `max` take two operands. The result is NaN when either operand is NaN, and `-0.0` is less than `0.0`.
+- `clamp(x, low, high)` requires `low <= high` and otherwise reports `E0445`.
+- `lerp(a, b, t)` is exactly `a` at 0 and exactly `b` at 1, and is monotonic in `t`.
 
 ### 15.8 Text
 

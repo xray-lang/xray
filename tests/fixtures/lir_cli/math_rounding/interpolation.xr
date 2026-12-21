@@ -1,0 +1,32 @@
+import math
+
+print(math.lerp(0.5, 0.1, 0.0), math.lerp(0.5, 0.1, 1.0))
+print(math.lerp(0.0, 10.0, 0.5), math.lerp(100.0, 200.0, 0.25), math.lerp(2.0, 4.0, 2.0), math.lerp(2.0, 4.0, -1.0))
+print(math.lerp(-1e308, 1e308, 0.5), math.lerp(-1.0, 1.0, 1.0), math.lerp(3.0, 3.0, 0.7))
+
+// A fixed generator keeps the pairs the same on both back ends.
+var state: u64 = 0x9e3779b97f4a7c15
+fn next() -> f64 {
+    state = state * 6364136223846793005 + 1442695040888963407
+    return (state >> 11) as f64 / 9007199254740992.0
+}
+
+var inexactEnds = 0
+var backwards = 0
+for (pair in 0..4000) {
+    const scale = pair % 2 == 0 ? 1.0 : 1000.0
+    const a = (next() - 0.3) * scale
+    const b = (next() - 0.3) * scale
+    if (math.lerp(a, b, 0.0) != a || math.lerp(a, b, 1.0) != b) {
+        inexactEnds += 1
+    }
+    var previous = a
+    for (step in 1..=16) {
+        const value = math.lerp(a, b, step as f64 / 16.0)
+        if (a <= b ? value < previous : value > previous) {
+            backwards += 1
+        }
+        previous = value
+    }
+}
+print(inexactEnds, backwards)

@@ -1,7 +1,7 @@
 import math
 
 fn checkedCeil(x: f64) -> i64 {
-    return math.ceil(x)
+    return math.ceil(x) as i64
 }
 
 print(1)

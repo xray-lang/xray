@@ -15,7 +15,7 @@ from xraytest.lir_refusal import paranoid_build, publish_refusal, read_catalogue
 from xraytest import proc
 from xraytest.artifacts import complete_native_artifacts
 from xraytest.build_limits import native_build_seconds
-from xraytest.diagnostics import fixture_stderr
+from xraytest.diagnostics import fixture_stderr, stdlib_site
 
 
 def main() -> None:
@@ -91,7 +91,7 @@ def main() -> None:
         (work / f"{label}.json").write_text(json.dumps(row, indent=2) + "\n", encoding="utf-8")
         if result.timed_out:
             failures.append((label, "timed out"))
-        return result.returncode, result.stdout, result.stderr
+        return result.returncode, result.stdout, stdlib_site(result.stderr)
 
     def run_fixture(label, command, case, *, trace=False):
         expected = case.get("temp_directories")
