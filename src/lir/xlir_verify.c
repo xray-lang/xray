@@ -1510,7 +1510,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
     if (v->op == XR_LIR_FAIL_STATUS || v->op == XR_LIR_FAIL_DOUBLE ||
         v->op == XR_LIR_FAIL_BR || v->op == XR_LIR_FAIL_RETURN) {
         bool value = v->op == XR_LIR_FAIL_STATUS || v->op == XR_LIR_FAIL_DOUBLE;
-        if (v->type != (value ? XR_LIR_U8 : XR_LIR_UNIT) || v->bits ||
+        if (v->type != (XrLirType)(value ? XR_LIR_U8 : XR_LIR_UNIT) || v->bits ||
             v->edge_count != (v->op == XR_LIR_FAIL_BR ? 2u : 0u)) goto invalid;
         for (uint32_t a = 0; a < v->operand_count; ++a)
             if (f->values[v->operands[a] - 1].type != XR_LIR_U8) goto invalid;
@@ -1603,7 +1603,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
     if (v->op == XR_LIR_PANIC_ERROR && v->edge_count == 1) edges = 1;
     if (v->op == XR_LIR_SCOPE_JOIN) {
         XrLirType error = v->operand_count == 1 ? xr_lir_internal_scope_error(m, f, v->operands[0]) : UINT32_MAX;
-        edges = error == UINT32_MAX ? UINT32_MAX : 1 + (error != 0) + xr_lir_await_landed(v);
+        edges = error == UINT32_MAX ? UINT32_MAX : 1u + (error != 0) + xr_lir_await_landed(v);
     }
     if (v->edge_count != edges || !lir_edges_valid(m, f, v)) {
         message = "control flow edge target or parameter signature mismatch";
