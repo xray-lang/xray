@@ -1,10 +1,8 @@
 name: Task362 size and call comparison
 
 on:
-  # Before the workflow exists on main, push the exact candidate commit
-  # to probe/task362-p6/<40-character baseline SHA>. No other push matches.
   push:
-    branches: ['probe/task362-p6/*']
+    branches: ['probe/task362-p6/*', 'candidate/*-baseline-equivalence', 'candidate/*-comparison-*']
   workflow_dispatch:
     inputs:
       baseline:
@@ -25,14 +23,74 @@ permissions:
   contents: read
 
 jobs:
-  compare:
+  select:
     if: github.event_name == 'workflow_dispatch' || !github.event.deleted
-    name: Task362 ${{ matrix.os }} (${{ matrix.cc }})
+    runs-on: ubuntu-24.04
+    outputs:
+      revisions: ${{ steps.plan.outputs.revisions }}
+      verify: ${{ steps.plan.outputs.verify }}
+      suite: ${{ steps.plan.outputs.suite }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Select immutable comparison inputs
+        id: plan
+        shell: python
+        env:
+          BASELINE: ${{ inputs.baseline }}
+          SUITE: ${{ inputs.suite }}
+        run: |
+          import json, os, re, sys
+          sys.path.insert(0, "scripts")
+          import task362_compare as comparison
+          env = os.environ
+          base, suite = env["BASELINE"], env["SUITE"]
+          if env["GITHUB_EVENT_NAME"] == "push":
+              suite = "all"
+              ref = env["GITHUB_REF_NAME"]
+              base = ref.removeprefix("probe/task362-p6/")
+              revisions = ([comparison.propagation.EXPLICIT, comparison.FAST_BASELINE]
+                           if ref.startswith("candidate/") else [base])
+          else:
+              revisions = [base]
+          if suite not in ("size", "cost", "all"):
+              raise SystemExit("Invalid comparison suite")
+          for revision in revisions:
+              if not re.fullmatch("[0-9a-f]{40}", revision) or revision == env["GITHUB_SHA"]:
+                  raise SystemExit("Require a different full lowercase commit SHA")
+              if revision == comparison.ADJUSTED_BASELINE:
+                  raise SystemExit("Request the original revision to verify its warning fixes first")
+          verify = comparison.FAST_BASELINE in revisions
+          pairs = [dict(original=rev, other=comparison.ADJUSTED_BASELINE if rev == comparison.FAST_BASELINE else rev)
+                   for rev in revisions]
+          with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              print(f"revisions={json.dumps(pairs)}", file=out)
+              print(f"verify={json.dumps(verify)}", file=out)
+              print(f"suite={suite}", file=out)
+
+  equivalence:
+    needs: select
+    if: needs.select.outputs.verify == 'true'
+    uses: ./.github/workflows/baseline-equivalence.yml
+
+  compare:
+    needs: [select, equivalence]
+    if: >-
+      !cancelled() && needs.select.result == 'success' &&
+      (needs.equivalence.result == 'success' ||
+       (needs.select.outputs.verify == 'false' && needs.equivalence.result == 'skipped'))
+    name: ${{ matrix.revision.original }} on ${{ matrix.os }} (${{ matrix.cc }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
+        revision: ${{ fromJSON(needs.select.outputs.revisions) }}
+        os: [windows-2022, ubuntu-24.04, ubuntu-24.04-arm, macos-latest]
         include:
           - os: windows-2022
             cc: cl.exe
@@ -61,18 +119,11 @@ jobs:
         id: refs
         shell: python
         env:
-          BASELINE: ${{ inputs.baseline }}
-          SUITE: ${{ inputs.suite }}
+          BASELINE: ${{ runner.os == 'macOS' && matrix.revision.original || matrix.revision.other }}
+          SUITE: ${{ needs.select.outputs.suite }}
         run: |
-          import os, pathlib, re
+          import os, pathlib
           base, suite = os.environ["BASELINE"], os.environ["SUITE"]
-          if os.environ["GITHUB_EVENT_NAME"] == "push":
-              base = os.environ["GITHUB_REF_NAME"].removeprefix("probe/task362-p6/")
-              suite = "all"
-          if suite not in ("size", "cost", "all"):
-              raise SystemExit("Invalid comparison suite")
-          if not re.fullmatch("[0-9a-f]{40}", base):
-              raise SystemExit("Pass the full lowercase baseline commit SHA")
           if base == os.environ["GITHUB_SHA"]:
               raise SystemExit("Baseline and candidate must be different commits")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as result:
@@ -99,7 +150,9 @@ jobs:
           path: candidate
           persist-credentials: false
       - name: Check section readers, ordering, workloads and stop conditions
-        run: python -B candidate/scripts/test_task362_compare.py
+        run: |
+          python -B candidate/scripts/test_task362_compare.py
+          python -B candidate/scripts/test_baseline_equivalence.py
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
         with:
@@ -145,7 +198,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: task373-symbols-${{ matrix.os }}-${{ github.sha }}-${{ github.run_attempt }}
+          name: task373-symbols-${{ matrix.os }}-${{ steps.refs.outputs.baseline }}-${{ github.sha }}-${{ github.run_attempt }}
           path: build-candidate/tests/native_runtime/results-failure-symbols/
           if-no-files-found: error
       - name: Compare on this runner
@@ -177,6 +230,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: task362-${{ steps.refs.outputs.suite }}-${{ matrix.os }}-${{ github.sha }}-${{ github.run_attempt }}
+          name: task362-${{ steps.refs.outputs.suite }}-${{ matrix.os }}-${{ steps.refs.outputs.baseline }}-${{ github.sha }}-${{ github.run_attempt }}
           path: task362-results/
           if-no-files-found: error

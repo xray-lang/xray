@@ -1,0 +1,55 @@
+name: Verify historical compiler equivalence
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      NO_COLOR: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONUTF8: '1'
+      CC: clang
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: driver
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python driver/scripts/test_baseline_equivalence.py
+      - uses: actions/checkout@v4
+        with:
+          ref: d2694072b2f976d27c5b8cdf08a0b708d1911dc7
+          path: original
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: d2ae640d0ae1d7c140b1f6cf0414ec3344e2884a
+          path: adjusted
+          persist-credentials: false
+      - name: Build both Release compilers with the same flags
+        run: |
+          for tree in original adjusted; do
+            (cd "$tree" && cmake --preset default -G Ninja -B "../build-$tree")
+            cmake --build "build-$tree" --parallel 4 --target xray
+          done
+      - name: Check all generated programs and instruction section sizes
+        run: >-
+          python driver/scripts/verify_baseline_equivalence.py
+          --baseline-root original --baseline-build build-original
+          --candidate-root adjusted --candidate-build build-adjusted
+          --work evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compiler-equivalence-${{ github.sha }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: error

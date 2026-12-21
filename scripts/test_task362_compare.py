@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 import task362_compare as compare
+import task362_propagation as propagation
 import task362_workloads as workloads
 
 
@@ -47,7 +48,8 @@ class EvidenceTests(unittest.TestCase):
     def test_size_limit_uses_verified_commit(self):
         original = "e86d3d1646b7aaf283d97953665a1b63f3c74fbc"
         fast = "d2694072b2f976d27c5b8cdf08a0b708d1911dc7"
-        for commit, bound in ((original, 110), (fast, 100)):
+        adjusted = "d2ae640d0ae1d7c140b1f6cf0414ec3344e2884a"
+        for commit, bound in ((original, 110), (fast, 100), (adjusted, 100)):
             for candidate in (bound - 1, bound, bound + 1):
                 with self.subTest(commit=commit, candidate=candidate):
                     stop = []
@@ -56,6 +58,82 @@ class EvidenceTests(unittest.TestCase):
                     self.assertEqual(bool(stop), candidate > bound)
         with self.assertRaises(ValueError):
             compare.check_text_size(original, 0, 1, [])
+
+    def test_explicit_propagation_preserves_original_inputs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for depth, points in [(0, 0), (1, 1), (8, 16), (56, 1)]:
+                source = workloads.grid(depth, points, True) if depth else workloads.throwing_fib(36).source
+                path = workloads.write(Path(tmp) / "input.xr", source)
+                record = {}
+                other = compare.baseline_input(path, record, depth, points)
+                self.assertEqual(record["explicit"]["sha256"], compare.bench.digest(other))
+                self.assertEqual(path.read_bytes(), source.encode())
+                name = "divisor" if depth else "fib"
+                for i in range(1, (depth * points if depth else 2) + 1):
+                    call = f"{name}(n - {i})"
+                    source = source.replace(call, f"(try {call})")
+                self.assertEqual(other.read_bytes(), source.encode())
+                path.write_bytes(source.replace("n - 1)", "n - 5)", 1).encode())
+                with self.assertRaises(ValueError):
+                    compare.baseline_input(path, {}, depth, points)
+
+    def test_grid_execution_preserves_build_streams(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            compilation = root / "grid.native.stdout"
+            compilation.write_bytes(b"build")
+            keys = []
+
+            class Product:
+                cli, work, side = root / "compiler", root, "baseline"
+
+                def run(self, key, argv):
+                    keys.append(key)
+                    streams = {}
+                    for channel, data in (("stdout", b"13\r\n"), ("stderr", b"")):
+                        path = root / f"{key}.{channel}"
+                        with path.open("xb") as stream:
+                            stream.write(data)
+                        streams[channel] = {"path": path}
+                    return {"streams": streams}
+
+            self.assertEqual(compare.check_grid_output(Product(), "grid", root / "grid.xr", 1, 1), 13)
+            self.assertEqual(keys, ["grid.vm.run", "grid.native.run"])
+            self.assertEqual(compilation.read_bytes(), b"build")
+
+    def test_failure_path_rejects_changed_work_or_lost_errors(self):
+        source = """volatile uint8_t xrl_status = xrl_f3(v0, &v1, &v2);
+static uint8_t xrl_f3(int64_t p0, int64_t *xrl_success, XrlValue_5 *xrl_error) {
+v1 = (int64_t)UINT64_C(1);
+v2 = ((uint64_t)p0 - (uint64_t)v1) & UINT64_C(18446744073709551615);
+memcpy(&v3, &v2, sizeof(v3));
+volatile uint8_t xrl_status = xrl_f2(v3, &v4, &v5);
+if (xrl_status == UINT8_C(0)) goto bb1;
+goto bb2;
+bb1: ;
+return UINT8_C(0);
+bb2: ;
+xrl_raised = v5;
+goto xrl_rung1;
+xrl_rung1: ;
+xrt_managed_home_clear(owner);
+*xrl_error = xrl_raised;
+return UINT8_C(1);
+}
+static uint8_t xrl_f2(int64_t p0, int64_t *xrl_success, XrlValue_5 *xrl_error) {
+return UINT8_C(0);
+}
+"""
+        record, = propagation.check_calls(source, 1, 1)
+        self.assertEqual(record["failure"], ["bb2", "xrl_rung1"])
+        for before, after in [
+            ("xrl_f2(v3", "xrl_f3(v3"), ("UINT64_C(1)", "UINT64_C(2)"),
+            ("goto bb2", "goto bb1"), ("goto xrl_rung1", "goto bb2"),
+            ("xrl_raised = v5", "xrl_raised = v4"), ("*xrl_error = xrl_raised", "*xrl_error = v4"),
+            ("xrt_managed_home_clear(owner);", ""), ("return UINT8_C(1)", "return UINT8_C(0)"),
+        ]:
+            with self.subTest(before=before), self.assertRaises(ValueError):
+                propagation.check_calls(source.replace(before, after), 1, 1)
 
     def test_samples_require_complete_pairs(self):
         rows = [dict(round=i, offset=o, baseline=4, candidate=i + 1)
