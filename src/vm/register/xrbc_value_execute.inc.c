@@ -5311,6 +5311,70 @@ static XR_NOINLINE XrRbcStatus xr_rbc_owner_edge_step(const XrRbcModule *module,
     return xr_rbc_values_step(module, stack, index, pc, rbc_value_source(module, stack, pc));
 }
 
+/* Byte words. Admission proved that every value they name is an owner-free
+ * record or tuple in its own payload home and that sources and destinations
+ * do not overlap, apart from a value an edge passes to itself, which keeps
+ * its bytes. Each word therefore writes exactly the bytes its generic step
+ * writes. Only an activation that is not current, or has no payload, takes
+ * the generic step for the same access. */
+static inline void rbc_value_bytes_copy(uint8_t *to, const uint8_t *from, size_t size) {
+    if (size > 16) { memcpy(to, from, size); return; }
+    if (size >= 8) {
+        uint64_t head, tail;
+        memcpy(&head, from, 8); memcpy(&tail, from + size - 8, 8);
+        memcpy(to, &head, 8); memcpy(to + size - 8, &tail, 8);
+    } else if (size >= 4) {
+        uint32_t head, tail;
+        memcpy(&head, from, 4); memcpy(&tail, from + size - 4, 4);
+        memcpy(to, &head, 4); memcpy(to + size - 4, &tail, 4);
+    } else if (size) {
+        to[0] = from[0]; to[size / 2] = from[size / 2]; to[size - 1] = from[size - 1];
+    }
+}
+static inline uint8_t *rbc_value_byte_payload(XrRbcStack *stack, uint32_t index, RbcValueActivation **output) {
+    RbcValueActivation *activation = rbc_value_owner_activation(stack, index);
+    *output = activation;
+    return activation ? activation->payload : NULL;
+}
+static XR_NOINLINE XrRbcStatus xr_rbc_byte_edge_step(const XrRbcModule *module, XrRbcStack *stack,
+    uint32_t index, size_t pc) {
+    RbcValueActivation *activation;
+    uint8_t *payload = rbc_value_byte_payload(stack, index, &activation);
+    if (XR_UNLIKELY(!payload)) return xr_rbc_values_step(module, stack, index, pc, rbc_value_source(module, stack, pc));
+    const XrLirValueHomes *homes = activation->code->homes;
+    const XrLirHomeEdge *edge = &homes->edges[activation->code->accesses[index].index];
+    const XrLirHomeTransfer *transfer = homes->transfers + edge->first, *end = transfer + edge->count;
+    for (; transfer < end; ++transfer) {
+        if (transfer->source == transfer->target) continue;
+        const XrLirValueHome *from = &homes->values[transfer->source], *to = &homes->values[transfer->target];
+        const XrLirHomeBytes *span = homes->bytes + to->first_bytes, *last = span + to->byte_count;
+        for (; span < last; ++span)
+            rbc_value_bytes_copy(payload + to->offset + span->offset, payload + from->offset + span->offset,
+                span->size);
+    }
+    return XR_RBC_OK;
+}
+static XR_NOINLINE XrRbcStatus xr_rbc_byte_copy_step(const XrRbcModule *module, XrRbcStack *stack,
+    uint32_t index, size_t pc) {
+    RbcValueActivation *activation;
+    uint8_t *payload = rbc_value_byte_payload(stack, index, &activation);
+    if (XR_UNLIKELY(!payload)) return xr_rbc_values_step(module, stack, index, pc, rbc_value_source(module, stack, pc));
+    const XrRbcValueAccess *access = &activation->code->accesses[index];
+    const XrLirValueHome *homes = activation->code->homes->values;
+    const XrLirValueHome *to = &homes[access->result];
+    rbc_value_bytes_copy(payload + to->offset, payload + homes[access->source].offset, to->size);
+    return XR_RBC_OK;
+}
+static XR_NOINLINE XrRbcStatus xr_rbc_byte_drop_step(const XrRbcModule *module, XrRbcStack *stack,
+    uint32_t index, size_t pc) {
+    RbcValueActivation *activation;
+    uint8_t *payload = rbc_value_byte_payload(stack, index, &activation);
+    if (XR_UNLIKELY(!payload)) return xr_rbc_values_step(module, stack, index, pc, rbc_value_source(module, stack, pc));
+    const XrLirValueHome *home = &activation->code->homes->values[activation->code->accesses[index].source];
+    memset(payload + home->offset, 0, home->size);
+    return XR_RBC_OK;
+}
+
 /* The Header of an owner word's resolved read operand: a local owner's or
  * literal keeper's own field, or a borrowed formal's through the caller owner
  * field its owner call recorded. NULL sends the word to the generic step,
