@@ -29,8 +29,8 @@ static inline int64_t xr_time_calendar_day(const struct tm *value) {
     return era * 146097 + year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
 }
 
-/* Failure publishes no result and never substitutes a different timestamp.
- * The offset is in seconds, which keeps historical local mean times exact. */
+/* Failure publishes no result. The offset is in seconds, which keeps
+ * historical local mean times exact. */
 static inline bool xr_time_utc_offset_at(int64_t seconds, int64_t *result_out) {
     if (!result_out)
         return false;
@@ -38,6 +38,20 @@ static inline bool xr_time_utc_offset_at(int64_t seconds, int64_t *result_out) {
     time_t probe = (time_t) seconds;
     if ((int64_t) probe != seconds)
         return false;
+#ifdef XR_OS_WINDOWS
+    /* The C runtime reads only the years 1970 through 3000. Gregorian dates
+     * repeat, weekday included, every 400 years, and the runtime's zone rules
+     * are the same for every later year, so ask about the same date in the
+     * cycle after 2370. A year that struct tm cannot hold is refused, as on
+     * other hosts. */
+    const int64_t cycle = INT64_C(146097) * 86400;
+    if (seconds < 0 || seconds >= 2 * cycle) {
+        const int64_t year = seconds / (cycle / 400);
+        if ((int) year != year)
+            return false;
+        probe = (time_t) (seconds % cycle + (seconds < 0 ? 2 : 1) * cycle);
+    }
+#endif
     struct tm local_tm;
     struct tm utc_tm;
 #ifdef XR_OS_WINDOWS

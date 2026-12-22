@@ -54,11 +54,17 @@ static void query_boundaries(void) {
         expect_offset(INT64_C(1704067200), 0);
         expect_refusal(INT64_MIN);
         expect_refusal(INT64_MAX);
-#ifdef XR_OS_WINDOWS
-        expect_refusal(-1);
-#else
-        expect_offset(-1, 0);
-#endif
+        /* Both ends of the first day before the epoch, 1601-01-01, which is one
+         * full calendar cycle before 2001-01-01, and years 1 and 9999. */
+        const int64_t instants[] = {-1,
+                                    -43200,
+                                    -86400,
+                                    -86401,
+                                    INT64_C(-11644473600),
+                                    INT64_C(-62135596800),
+                                    INT64_C(253402300799)};
+        for (size_t index = 0; index < sizeof(instants) / sizeof(instants[0]); ++index)
+            expect_offset(instants[index], 0);
     }
     if (xr_time_utc_offset_at(0, NULL)) {
         fprintf(stderr, "FAIL: null output accepted\n");
@@ -66,10 +72,8 @@ static void query_boundaries(void) {
     }
     if (select_zone("PST8")) {
         expect_offset(INT64_C(1704067200), -28800);
-#ifndef XR_OS_WINDOWS
         expect_offset(0, -28800);
         expect_offset(-1, -28800);
-#endif
     }
     if (select_zone("NPT-5:45"))
         expect_offset(INT64_C(1735675200), 20700);
